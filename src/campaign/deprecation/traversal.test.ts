@@ -243,7 +243,7 @@ describe('ZiplineManager & pure math helpers', () => {
     expect(t).toBe(1);
   });
 
-  it('shows [E] ZIPLINE prompt within 3.5 m, attaches without parking, preserves look, and launches on Space', () => {
+  it('shows [E] ZIPLINE prompt within 6.5 m (and along cable entry), attaches without parking, preserves look, and launches on Space', () => {
     const env = makeTestEnv();
     const onDetach = vi.fn();
     const mgr = new ZiplineManager(env.ctx, { onDetach });
@@ -254,16 +254,18 @@ describe('ZiplineManager & pure math helpers', () => {
       end: [0, 34, -64],
     });
 
-    // Outside 3.5 m -> no prompt.
+    // Outside 6.5 m behind start -> no prompt.
     env.ctx.player.position.set(0, 48, 8);
     mgr.update(0.016);
     expect(mgr.promptedId).toBeNull();
+    expect(mgr.promptedLabel).toBeNull();
     expect(env.hudFollowCalls.length).toBe(0);
 
-    // Inside 3.5 m -> shows [E] ZIPLINE prompt.
-    env.ctx.player.position.set(0, 48.5, 1.5);
+    // Inside widened 6.5 m grab zone (e.g., 5.2 m away) -> shows [E] ZIPLINE prompt.
+    env.ctx.player.position.set(0, 48.5, 5.2);
     mgr.update(0.016);
     expect(mgr.promptedId).toBe('canyon');
+    expect(mgr.promptedLabel).toBe('ZIPLINE');
     expect(env.hudFollowCalls[0]?.label).toBe('[E] ZIPLINE');
 
     // Press interact while looking sideways/up -> attaches without parking & preserves yaw/pitch.
@@ -274,6 +276,7 @@ describe('ZiplineManager & pure math helpers', () => {
     env.input.justPressed.clear();
 
     expect(mgr.riding).toBe(true);
+    expect(mgr.activeLabel).toBe('ZIPLINE');
     expect(env.ctx.player.parked).toBe(false);
     expect(env.ctx.player.yaw).toBeCloseTo(0.75, 5);
     expect(env.ctx.player.pitch).toBeCloseTo(0.35, 5);
