@@ -278,6 +278,12 @@ export interface VehiclePhysicsState {
   nozzleDeflect: number;
   /** Remaining seconds of Lancer "Dump-and-Burn" trailing jet-fuel afterburner torch. */
   dumpBurnTimer: number;
+  /** F-22 Raptor unlocked 360° roll & post-stall Maneuver Mode toggle. */
+  maneuverMode: boolean;
+  /** Visual/aerodynamic extra nose-up AoA angle during F-22 post-stall Cobra (radians, negative = nose up). */
+  aoaPitch: number;
+  /** 0..1 intensity of active 360° helical corkscrew roll (drives wingtip helix vapor trails). */
+  corkscrewPhase: number;
 }
 
 export interface VehicleInput {
@@ -293,6 +299,8 @@ export interface VehicleInput {
   reloadPressed: boolean;
   reloadHeld?: boolean;
   cameraTogglePressed: boolean;
+  /** F-22 Raptor Maneuver Mode (unlocked 360° roll / post-stall) toggle press. */
+  maneuverTogglePressed?: boolean;
   /** Jet pitch/roll mouse delta inputs. */
   lookX: number;
   lookY: number;
@@ -323,8 +331,10 @@ export interface VehicleHudData {
   readonly radarLockWarning?: boolean;
   readonly rwrLabel?: string;
   readonly vtolMode: boolean;
+  readonly maneuverMode?: boolean;
   readonly pitchRad: number;
   readonly rollRad: number;
+  readonly rollRateRad?: number;
   readonly altitudeM: number;
   readonly ccipWorld: readonly [number, number, number] | null;
   readonly ccipLabel: string;

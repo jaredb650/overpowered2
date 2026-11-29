@@ -513,5 +513,38 @@
   animation-duration: 0.72s;
 }
 
+/* 1P Inside-Cockpit Canopy & Glare Shield Overlays (edge-bleed prevents gaps during G-force parallax) */
+.gn-cockpit {
+  display: none;
+  position: absolute;
+  inset: -14px;
+  pointer-events: none;
+  will-change: transform;
+}
+.gn-cockpit-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.gn-ck-lamp {
+  fill: #274454;
+  transition: fill 0.15s ease;
+}
+.gn-cockpit.maneuver .gn-ck-lamp {
+  fill: #38e8ff;
+  filter: drop-shadow(0 0 6px #38e8ff);
+}
 
-
+/* F-22 Raptor Maneuver Mode (360° Roll & Post-Stall Unlocked) HUD highlights */
+.gn-jet-mode.maneuver {
+  border-color: #38e8ff;
+  background: rgba(4, 28, 38, 0.74);
+  color: #38e8ff;
+  box-shadow: 0 0 1.1rem rgba(56, 232, 255, 0.45);
+}
+.gn-veh-maneuver.active {
+  border-color: #38e8ff;
+  background: rgba(8, 56, 72, 0.82);
+  color: #7df3ff;
+  box-shadow: 0 0 0.8rem rgba(56, 232, 255, 0.4);
+}

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Action, Ctx } from '../core/contracts';
 import type { MissileTarget, SeatPanel } from '../core/gameplay';
 import { Flag, Label, Meter, Num, Shown, div, markup, span } from '../ui/dom';
-import type { HudViewMode } from './drive/types';
+import type { DriveVehicleId, HudViewMode } from './drive/types';
 import type { GunnerSeat, SeatRig } from './seat';
 import { VehicleVision } from './vision';
 import './gunner.css';
@@ -57,6 +57,116 @@ const PITCH_LADDER_SVG = `<svg class="gn-jet-svg" viewBox="-140 -140 280 280" ar
   <path d="M-64-32h32v8M32-32h32v8M-64-64h32v8M32-64h32v8M-64-96h32v8M32-96h32v8"/>
   <path stroke-dasharray="6 5" d="M-64 32h32v-8M32 32h32v-8M-64 64h32v-8M32 64h32v-8M-64 96h32v-8M32 96h32v-8"/>
 </svg>`;
+
+/**
+ * Bespoke 1P inside-cockpit canopy, glare shield, HUD combiner glass & MFD silhouette overlays per aircraft.
+ * Keeps the central sightline completely unobstructed while giving every airframe an authentic cockpit interior!
+ */
+const COCKPIT_OVERLAYS: Readonly<Partial<Record<DriveVehicleId, string>>> = {
+  // F-22 Raptor: Frameless stealth gold-tinted bubble canopy, faceted stealth glare shield, sleek HUD glass & twin cyan MFDs.
+  raptor: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="rap-gold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#e5b84b" stop-opacity="0.16"/>
+        <stop offset="22%" stop-color="#e5b84b" stop-opacity="0.03"/>
+        <stop offset="100%" stop-color="#0b151e" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="rap-dash" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#19232d"/>
+        <stop offset="100%" stop-color="#080c11"/>
+      </linearGradient>
+    </defs>
+    <rect width="1600" height="900" fill="url(#rap-gold)"/>
+    <path d="M0 0 H1600 V16 Q800 44 0 16 Z" fill="#0d131a" opacity="0.88"/>
+    <path d="M0 900 V690 L130 756 L475 756 L615 724 L985 724 L1125 756 L1470 756 L1600 690 V900 Z" fill="url(#rap-dash)" stroke="#2b3c4d" stroke-width="3"/>
+    <path d="M635 724 L670 546 L930 546 L965 724" fill="rgba(56,232,255,0.035)" stroke="rgba(82,255,168,0.42)" stroke-width="2.2"/>
+    <path d="M625 724 L658 552 M975 724 L942 552" stroke="#22303c" stroke-width="7" stroke-linecap="round"/>
+    <polygon points="390,774 590,774 580,876 376,876" fill="#06141a" stroke="#38e8ff" stroke-opacity="0.45" stroke-width="2"/>
+    <polygon points="1010,774 1210,774 1224,876 1020,876" fill="#06141a" stroke="#52ff88" stroke-opacity="0.45" stroke-width="2"/>
+    <rect x="650" y="756" width="300" height="84" rx="4" fill="#071318" stroke="#2e4454" stroke-width="2"/>
+    <path d="M404 824 H574 M412 802 H520 M1030 806 H1196 M1038 834 H1148" stroke="#38e8ff" stroke-opacity="0.26" stroke-width="2"/>
+    <circle cx="678" cy="778" r="5" class="gn-ck-lamp"/>
+    <circle cx="922" cy="778" r="5" class="gn-ck-lamp"/>
+    <path d="M18 0 L68 725 M1582 0 L1532 725" stroke="#18222c" stroke-width="14" opacity="0.55"/>
+  </svg>`,
+
+  // F/A-18E Super Hornet: Classic carrier fighter arched canopy bow + twin canopy mirrors + rugged glare shield & green DDIs.
+  hornet: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M-20 190 Q800 -55 1620 190 L1620 150 Q800 -95 -20 150 Z" fill="#13181e" stroke="#2f3b48" stroke-width="2.5"/>
+    <path d="M62 152 L132 764 M1538 152 L1468 764" stroke="#151b22" stroke-width="24"/>
+    <rect x="520" y="54" width="68" height="24" rx="6" fill="#1b222b" stroke="#3d4d5e" stroke-width="2"/>
+    <rect x="1012" y="54" width="68" height="24" rx="6" fill="#1b222b" stroke="#3d4d5e" stroke-width="2"/>
+    <rect x="766" y="42" width="68" height="22" rx="5" fill="#1b222b" stroke="#3d4d5e" stroke-width="2"/>
+    <path d="M0 900 V712 L135 762 L580 762 L630 718 L970 718 L1020 762 L1465 762 L1600 712 V900 Z" fill="#11161c" stroke="#2d3844" stroke-width="3"/>
+    <path d="M645 718 L672 548 L928 548 L955 718" fill="rgba(82,255,136,0.03)" stroke="rgba(82,255,136,0.44)" stroke-width="2.2"/>
+    <path d="M636 718 L660 554 M964 718 L940 554" stroke="#202933" stroke-width="8" stroke-linecap="round"/>
+    <rect x="408" y="780" width="184" height="96" rx="4" fill="#07160d" stroke="#52ff88" stroke-opacity="0.45" stroke-width="2"/>
+    <rect x="1008" y="780" width="184" height="96" rx="4" fill="#07160d" stroke="#52ff88" stroke-opacity="0.45" stroke-width="2"/>
+    <rect x="660" y="746" width="280" height="92" rx="4" fill="#09130f" stroke="#2c3d35" stroke-width="2"/>
+    <circle cx="620" cy="610" r="4" fill="#ff9f1c" opacity="0.72"/>
+    <circle cx="620" cy="628" r="4" fill="#52ff88" opacity="0.82"/>
+  </svg>`,
+
+  // AV-8B Harrier: Tight curved VTOL canopy hoop, raised boxy HUD combiner, compact jump-jet console.
+  harrier: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M84 900 Q112 150 800 34 Q1488 150 1516 900" fill="none" stroke="#161b1f" stroke-width="28"/>
+    <path d="M98 900 Q126 164 800 48 Q1474 164 1502 900" fill="none" stroke="#313c44" stroke-width="3"/>
+    <path d="M0 900 V738 L120 770 L610 770 L650 726 L950 726 L990 770 L1480 770 L1600 738 V900 Z" fill="#12171b" stroke="#2c363e" stroke-width="3"/>
+    <path d="M664 726 L682 554 L918 554 L936 726" fill="rgba(82,255,136,0.035)" stroke="rgba(82,255,136,0.45)" stroke-width="2.2"/>
+    <rect x="444" y="786" width="156" height="86" rx="3" fill="#08140d" stroke="#52ff88" stroke-opacity="0.42" stroke-width="2"/>
+    <rect x="1000" y="786" width="156" height="86" rx="3" fill="#08140d" stroke="#ffb84d" stroke-opacity="0.42" stroke-width="2"/>
+    <rect x="674" y="752" width="252" height="84" rx="3" fill="#0b1114" stroke="#2d3b44" stroke-width="2"/>
+  </svg>`,
+
+  // A-10 Warthog: Heavy armored titanium-bathtub squared windshield pillars, thick upper brow & analog CAS dashboard.
+  warthog: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0 H1600 V72 L1340 108 H260 L0 72 Z" fill="#171b18" stroke="#333c34" stroke-width="3"/>
+    <path d="M192 900 L254 96 L286 96 L228 900 Z" fill="#151916" stroke="#333c34" stroke-width="2.5"/>
+    <path d="M1408 900 L1346 96 L1314 96 L1372 900 Z" fill="#151916" stroke="#333c34" stroke-width="2.5"/>
+    <path d="M0 900 V716 L220 756 L600 756 L638 712 L962 712 L1000 756 L1380 756 L1600 716 V900 Z" fill="#141815" stroke="#364037" stroke-width="3"/>
+    <path d="M654 712 L674 550 L926 550 L946 712" fill="rgba(82,255,136,0.035)" stroke="rgba(82,255,136,0.46)" stroke-width="2.4"/>
+    <circle cx="465" cy="818" r="32" fill="#0a100c" stroke="#52ff88" stroke-opacity="0.4" stroke-width="2"/>
+    <circle cx="545" cy="818" r="28" fill="#0a100c" stroke="#ffb84d" stroke-opacity="0.4" stroke-width="2"/>
+    <rect x="1028" y="778" width="166" height="92" rx="3" fill="#09140b" stroke="#52ff88" stroke-opacity="0.45" stroke-width="2"/>
+    <rect x="668" y="742" width="264" height="86" rx="3" fill="#0d120e" stroke="#313d33" stroke-width="2"/>
+  </svg>`,
+
+  // B-1B Lancer: Strategic supersonic bomber flight deck with overhead panel, twin-pane mullion & panoramic dash.
+  lancer: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0 H1600 V116 L1280 144 H320 L0 116 Z" fill="#13171d" stroke="#2c3542" stroke-width="3"/>
+    <path d="M786 132 H814 L808 265 H792 Z" fill="#151a21" stroke="#303a47" stroke-width="2"/>
+    <path d="M0 116 L124 762 L84 768 L0 260 Z" fill="#13171d"/>
+    <path d="M1600 116 L1476 762 L1516 768 L1600 260 Z" fill="#13171d"/>
+    <path d="M0 900 V734 L160 756 H1440 L1600 734 V900 Z" fill="#11151b" stroke="#2f3a48" stroke-width="3"/>
+    <rect x="290" y="778" width="240" height="88" rx="4" fill="#081218" stroke="#52ff88" stroke-opacity="0.4" stroke-width="2"/>
+    <rect x="1070" y="778" width="240" height="88" rx="4" fill="#081218" stroke="#ff9f1c" stroke-opacity="0.4" stroke-width="2"/>
+    <rect x="590" y="774" width="420" height="92" rx="4" fill="#091016" stroke="#304052" stroke-width="2"/>
+    <path d="M480 42 H1120 M520 74 H1080" stroke="#39495c" stroke-width="2" stroke-dasharray="16 14" opacity="0.55"/>
+  </svg>`,
+
+  // Kestrel Attack Gunship: Faceted Apache-style armored flat-glass canopy struts & warm amber gunship MFDs.
+  kestrel: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0 H1600 V88 L1380 124 H220 L0 88 Z" fill="#161512" stroke="#3d372c" stroke-width="3"/>
+    <path d="M148 900 L226 112 L258 112 L184 900 Z" fill="#171612" stroke="#3d372c" stroke-width="2.5"/>
+    <path d="M1452 900 L1374 112 L1342 112 L1416 900 Z" fill="#171612" stroke="#3d372c" stroke-width="2.5"/>
+    <path d="M0 900 V730 L205 760 H1395 L1600 730 V900 Z" fill="#13120f" stroke="#3d362a" stroke-width="3"/>
+    <rect x="380" y="782" width="190" height="90" rx="4" fill="#161006" stroke="#ffb84d" stroke-opacity="0.48" stroke-width="2"/>
+    <rect x="1030" y="782" width="190" height="90" rx="4" fill="#161006" stroke="#ffb84d" stroke-opacity="0.48" stroke-width="2"/>
+    <rect x="640" y="774" width="320" height="94" rx="4" fill="#120e08" stroke="#3f3626" stroke-width="2"/>
+  </svg>`,
+
+  // Valkyrie Transport: Wide tactical utility helicopter cockpit with overhead switch console & center brow brace.
+  valkyrie: `<svg class="gn-cockpit-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0 H1600 V106 L1390 132 H210 L0 106 Z" fill="#151713" stroke="#343b2e" stroke-width="3"/>
+    <path d="M110 900 L185 118 L215 118 L145 900 Z" fill="#151713" stroke="#343b2e" stroke-width="2.5"/>
+    <path d="M1490 900 L1415 118 L1385 118 L1455 900 Z" fill="#151713" stroke="#343b2e" stroke-width="2.5"/>
+    <path d="M0 900 V738 L160 764 H1440 L1600 738 V900 Z" fill="#131512" stroke="#343b2e" stroke-width="3"/>
+    <rect x="420" y="784" width="180" height="84" rx="4" fill="#131109" stroke="#ffb84d" stroke-opacity="0.44" stroke-width="2"/>
+    <rect x="1000" y="784" width="180" height="84" rx="4" fill="#131109" stroke="#ffb84d" stroke-opacity="0.44" stroke-width="2"/>
+    <rect x="650" y="778" width="300" height="88" rx="4" fill="#10120e" stroke="#353d30" stroke-width="2"/>
+    <path d="M540 44 H1060 M580 74 H1020" stroke="#535e4a" stroke-width="2" stroke-dasharray="14 12" opacity="0.5"/>
+  </svg>`,
+};
 
 const _p = new THREE.Vector3();
 const NONE: readonly never[] = [];
@@ -207,6 +317,14 @@ export class GunnerHud implements SeatPanel {
   private readonly jetSpdVal: Num;
   private readonly jetAltVal: Num;
   private readonly jetModeBadge: Label;
+  private readonly jetModeManeuver: Flag;
+  private readonly vehManeuver: Label;
+  private readonly vehManeuverShown: Shown;
+  private readonly vehManeuverActive: Flag;
+  private readonly cockpitEl: HTMLElement;
+  private readonly cockpitShown: Shown;
+  private readonly cockpitManeuver: Flag;
+  private cockpitId: DriveVehicleId | null = null;
   private readonly ccipEl: HTMLElement;
   private readonly ccipShown: Shown;
   private readonly ccipLabel: Label;
@@ -318,7 +436,10 @@ export class GunnerHud implements SeatPanel {
     const chargeEl = div('gn-charge', span('gn-charge-lbl', 'LANCE CHARGE'), div('gn-charge-bar', chargeFill));
     const mslWarnEl = div('gn-msl-warn', '⚠ MISSILE LOCK // POP [Q] FLARES');
 
-    // Green Military Fighter Jet HUD (pitch ladder, left airspeed tape, right altitude tape, VTOL/JET badge).
+    // 1P inside-cockpit interior overlay (mounted behind HUD reticles & telemetry so instruments stay crisp!).
+    this.cockpitEl = div('gn-cockpit');
+
+    // Green Military Fighter Jet HUD (pitch ladder, left airspeed tape, right altitude tape, VTOL/JET/MANEUVER badge).
     this.jetLadder = div('gn-jet-ladder', markup(PITCH_LADDER_SVG));
     const jetSpdNum = span('gn-jet-num');
     const jetAltNum = span('gn-jet-num');
@@ -335,15 +456,17 @@ export class GunnerHud implements SeatPanel {
     const vehBoostFill = div('gn-veh-bfill');
     const vehSeatEl = span('gn-veh-pill');
     const vehSpecialEl = span('gn-veh-pill');
+    const vehManeuverEl = span('gn-veh-pill gn-veh-maneuver');
     const vehCamEl = span('gn-veh-pill');
     const vehVisionEl = span('gn-veh-pill');
     const vehEl = div('gn-veh',
       div('gn-veh-spd', vehSpdNum, span('gn-veh-unit', 'KM/H')),
       div('gn-veh-boost', span('gn-key', 'BOOST'), div('gn-veh-bbar', vehBoostFill)),
-      div('gn-veh-meta', vehSeatEl, vehSpecialEl, vehCamEl, vehVisionEl),
+      div('gn-veh-meta', vehSeatEl, vehSpecialEl, vehManeuverEl, vehCamEl, vehVisionEl),
     );
 
     this.el = div('gn',
+      this.cockpitEl,
       div('gn-corner gn-tl'), div('gn-corner gn-tr'), div('gn-corner gn-bl'), div('gn-corner gn-br'),
       tags,
       jetEl,
@@ -408,6 +531,9 @@ export class GunnerHud implements SeatPanel {
     this.vehSpecial = new Label(vehSpecialEl);
     this.vehSpecialActive = new Flag(vehSpecialEl, 'active');
     this.vehSpecialCool = new Flag(vehSpecialEl, 'cool');
+    this.vehManeuver = new Label(vehManeuverEl);
+    this.vehManeuverShown = new Shown(vehManeuverEl, 'inline-flex');
+    this.vehManeuverActive = new Flag(vehManeuverEl, 'active');
     this.vehCam = new Label(vehCamEl);
     this.vehVision = new Label(vehVisionEl);
     this.vehVisionActive = new Flag(vehVisionEl, 'active');
@@ -421,6 +547,9 @@ export class GunnerHud implements SeatPanel {
     this.jetSpdVal = new Num(jetSpdNum);
     this.jetAltVal = new Num(jetAltNum);
     this.jetModeBadge = new Label(jetModeEl);
+    this.jetModeManeuver = new Flag(jetModeEl, 'maneuver');
+    this.cockpitShown = new Shown(this.cockpitEl, 'block');
+    this.cockpitManeuver = new Flag(this.cockpitEl, 'maneuver');
     this.ccipShown = new Shown(this.ccipEl, 'block');
     this.ccipLabel = new Label(ccipLbl);
     this.ccipNapalm = new Flag(this.ccipEl, 'napalm');
@@ -432,6 +561,8 @@ export class GunnerHud implements SeatPanel {
     this.hullWarnShown.set(false);
     this.bootShown.set(false);
     this.vehBox.set(false);
+    this.vehManeuverShown.set(false);
+    this.cockpitShown.set(false);
     this.chargeBox.set(false);
     this.mslWarn.set(false);
     this.jetBox.set(false);
@@ -581,6 +712,9 @@ export class GunnerHud implements SeatPanel {
     const v = seat.vehicleHud;
     this.vehBox.set(v !== null);
     if (!v) {
+      this.vehManeuverShown.set(false);
+      this.cockpitShown.set(false);
+      this.cockpitManeuver.set(false);
       this.chargeBox.set(false);
       this.mslWarn.set(false);
       this.jetBox.set(false);
@@ -603,6 +737,26 @@ export class GunnerHud implements SeatPanel {
     }
     this.spinShown.set(v.hudMode !== 'passenger' && v.hudMode !== 'thermal');
 
+    // Inside-cockpit 1P interior overlay for every playable aircraft (zero exterior fuselage clipping!).
+    const cockpitSvg = COCKPIT_OVERLAYS[v.id];
+    const showCockpit = Boolean(
+      cockpitSvg
+      && v.cameraLabel === '1P'
+      && (v.hudMode === 'fighter' || v.hudMode === 'chopper'),
+    );
+    this.cockpitShown.set(showCockpit);
+    this.cockpitManeuver.set(showCockpit && Boolean(v.maneuverMode || (v.id === 'raptor' && v.specialActive)));
+    if (showCockpit) {
+      if (this.cockpitId !== v.id) {
+        this.cockpitId = v.id;
+        this.cockpitEl.setAttribute('data-aircraft', v.id);
+        this.cockpitEl.replaceChildren(markup(cockpitSvg!));
+      }
+      const gShiftX = Math.max(-10, Math.min(10, -(v.rollRateRad ?? 0) * 1.4));
+      const gShiftY = Math.max(-8, Math.min(8, v.pitchRad * 6));
+      this.cockpitEl.style.transform = `translate3d(${gShiftX.toFixed(1)}px,${gShiftY.toFixed(1)}px,0)`;
+    }
+
     this.vehSpd.set(Math.round(v.speedKmh));
     this.vehBoost.set(v.boost);
     this.vehBoosting.set(v.boosting);
@@ -610,6 +764,12 @@ export class GunnerHud implements SeatPanel {
     this.vehSpecial.set(v.specialActive ? `[Q] ${v.specialLabel} ON` : v.specialReady ? `[Q] ${v.specialLabel}` : `[Q] ${Math.ceil(v.specialFraction * 100)}%`);
     this.vehSpecialActive.set(v.specialActive);
     this.vehSpecialCool.set(!v.specialReady && !v.specialActive);
+    const isRaptor = v.id === 'raptor';
+    this.vehManeuverShown.set(isRaptor);
+    if (isRaptor) {
+      this.vehManeuver.set(v.maneuverMode ? '[G] MANEUVER ON' : '[G] MANEUVER OFF');
+      this.vehManeuverActive.set(Boolean(v.maneuverMode));
+    }
     this.vehCam.set(v.ammoMode ? `${v.ammoMode} // ${v.cameraLabel}` : `CAM ${v.cameraLabel}`);
     const visionOn = VehicleVision.enabled && this.rig.enemyVision !== false;
     this.vehVision.set(`[${this.visionKeyLabel(seat)}] VISION ${visionOn ? 'ON' : 'OFF'}`);
@@ -636,19 +796,24 @@ export class GunnerHud implements SeatPanel {
     if (isFighter) {
       const pitchPx = Math.round(v.pitchRad * 180);
       const rollDeg = ((-v.rollRad * 180) / Math.PI).toFixed(1);
-      this.jetLadder.style.transform = `translate3d(0,${pitchPx}px,0) rotate(${rollDeg}deg)`;
+      // Rotate before vertical pitch offset so the artificial horizon stays locked to world horizon across 360° rolls!
+      this.jetLadder.style.transform = `rotate(${rollDeg}deg) translate3d(0,${pitchPx}px,0)`;
       this.jetSpdVal.set(Math.round(v.speedKmh));
       this.jetAltVal.set(Math.round(v.altitudeM));
-      const modeText = v.id === 'raptor' && v.specialActive
-        ? 'COBRA AOA'
-        : v.id === 'lancer' && v.specialActive
-          ? 'DUMP & BURN'
-          : v.vtolMode
-            ? (v.id === 'harrier' || v.id === 'warthog' ? 'VTOL HOVER' : 'STOL LAUNCH')
-            : v.id === 'raptor'
-              ? 'STEALTH MACH'
-              : 'MACH JET';
+      const maneuverOn = isRaptor && Boolean(v.maneuverMode);
+      const modeText = isRaptor && v.specialActive
+        ? 'COBRA POST-STALL'
+        : maneuverOn
+          ? 'MANEUVER UNLOCKED'
+          : v.id === 'lancer' && v.specialActive
+            ? 'DUMP & BURN'
+            : v.vtolMode
+              ? (v.id === 'harrier' || v.id === 'warthog' ? 'VTOL HOVER' : 'STOL LAUNCH')
+              : isRaptor
+                ? 'STEALTH MACH'
+                : 'MACH JET';
       this.jetModeBadge.set(modeText);
+      this.jetModeManeuver.set(maneuverOn || (isRaptor && v.specialActive));
     }
 
     // Projected 3D tactical reticles (CCIP Bomb Ground Impact Point, Gun-Tracking Pipper, Missile Lock Diamond, AA Lead Pips).

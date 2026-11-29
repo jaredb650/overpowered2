@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
-import { clamp, damp, rand } from '../../core/math';
+import { clamp, damp, dampAngle, rand } from '../../core/math';
 import type { ModelMaterials } from '../../progression/modelkit';
 import { buildVehicleModel, type VehicleModelRig } from '../../vehicles/drive/models';
 import { EXPLOSIONS } from '../../weapons/data';
@@ -40,6 +40,7 @@ export type AiJetDoctrine =
   | 'escort_bomber';
 export type AiJetState = 'approach' | 'carrier_run' | 'dogfight' | 'evade' | 'extend' | 'dying';
 export type AiTacticalRole = 'hunter' | 'striker';
+export type AceManeuverKind = 'none' | 'corkscrew' | 'cobra' | 'split_s';
 
 export interface AiJetProfile {
   readonly kind: AiJetKind;
@@ -163,23 +164,23 @@ export const AI_JET_PROFILES: Record<AiJetKind, AiJetProfile> = {
     name: 'F-22 RAPTOR ACE',
     role: 'ace',
     doctrine: 'ace_interceptor',
-    maxHp: 540,
-    cruiseSpeed: 68,
-    boostSpeed: 104,
-    turnRate: 2.15,
-    pitchRate: 2.02,
+    maxHp: 620,
+    cruiseSpeed: 74,
+    boostSpeed: 112,
+    turnRate: 2.45,
+    pitchRate: 2.35,
     maxBank: 1.36,
     preferredAlt: 108,
     hitboxHalf: [5.8, 2.3, 6.8],
     hasGun: true,
-    gunDamage: 16,
-    gunRange: 245,
+    gunDamage: 17,
+    gunRange: 260,
     carrierStrikeDamage: 105,
     hasMissiles: true,
-    missileCooldown: 6.5,
-    flareCooldown: 6.2,
-    rewardCredits: 300,
-    rewardScore: 1000,
+    missileCooldown: 5.5,
+    flareCooldown: 5.2,
+    rewardCredits: 340,
+    rewardScore: 1200,
   },
 };
 
@@ -349,6 +350,15 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
   private orbitSide = 1;
   private wingSweep = 0;
   private afterburning = false;
+  /** Active F-22 Ace-exclusive post-stall / unlocked-roll maneuver (`'none'` on all non-Ace aircraft). */
+  aceManeuver: AceManeuverKind = 'none';
+  private aceManeuverTimer = 0;
+  private aceManeuverCd = 0;
+  private aceCobraCd = 0;
+  private aceRollDir = 1;
+  private aceRollRate = 0;
+  private aceAoaPitch = 0;
+  private aceVaporTimer = 0;
   private unmark: (() => void) | null = null;
   private readonly markerPos = new THREE.Vector3();
   private readonly strikeAnchor = new THREE.Vector3();
@@ -685,6 +695,13 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     this.bombSalvoLeft = 0;
     this.strafeBurstLeft = 0;
     this.rocketSalvoLeft = 0;
+    // F-22 Raptor Ace exclusive: break incoming gun/missile lines with an unlocked 360° helical corkscrew roll!
+    if (this.profile.role === 'ace' && this.aceManeuver === 'none' && this.aceManeuverCd <= 0) {
+      this.aceManeuver = 'corkscrew';
+      this.aceManeuverTimer = 1.35;
+      this.aceManeuverCd = 4.2;
+      this.aceRollDir = this.evadeDir;
+    }
     if (prev !== 'evade') this.cb.onStateChange?.(this, 'evade', prev);
     if (this.flareCooldown <= 0) {
       this.popFlares();
@@ -718,6 +735,8 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     this.bombSalvoLeft = 0;
     this.strafeBurstLeft = 0;
     this.rocketSalvoLeft = 0;
+    this.aceManeuver = 'none';
+    this.aceManeuverTimer = 0;
 
     // Notify wave director FIRST while position, velocity, yaw, pitch, roll are intact so multi-piece
     // wreckage & pilot ejection inherit the exact flight vector!
@@ -750,6 +769,14 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     this.strikeCooldown = Math.max(0, this.strikeCooldown - dt);
     this.lockSuppressed = Math.max(0, this.lockSuppressed - dt);
     this.retaliateTimer = Math.max(0, this.retaliateTimer - dt);
+    this.aceManeuverCd = Math.max(0, this.aceManeuverCd - dt);
+    this.aceCobraCd = Math.max(0, this.aceCobraCd - dt);
+    if (this.aceManeuverTimer > 0) {
+      this.aceManeuverTimer = Math.max(0, this.aceManeuverTimer - dt);
+      if (this.aceManeuverTimer <= 0) {
+        this.aceManeuver = 'none';
+      }
+    }
     if (playerCountermeasures) {
       this.playerLockProgress = 0;
     }
@@ -773,6 +800,20 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
         opponents,
         effectivePriority,
       );
+    }
+
+    // F-22 Ace high-G Cobra & Corkscrew double-helix wingtip condensation trails!
+    if (this.profile.role === 'ace' && (this.aceManeuver === 'corkscrew' || this.aceManeuver === 'cobra')) {
+      this.aceVaporTimer -= dt;
+      if (this.aceVaporTimer <= 0) {
+        this.aceVaporTimer = this.aceManeuver === 'corkscrew' ? 0.036 : 0.055;
+        _euler.set(this.pitch + this.aceAoaPitch, this.yaw, this.roll, 'YXZ');
+        _quat.setFromEuler(_euler);
+        for (const side of [-1, 1]) {
+          _v.set(side * 4.6, 0.7, -1.2).applyQuaternion(_quat).add(this.position);
+          this.ctx.fx?.smoke?.(_v, 0xe8f6ff, this.aceManeuver === 'cobra' ? 0.9 : 0.65, 0.68);
+        }
+      }
     }
 
     // Visual smoke trail when damaged below 48% HP.
@@ -1179,6 +1220,37 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
       targetSpeed = distAir > 160 ? this.profile.boostSpeed : this.profile.cruiseSpeed * (0.94 + this.skill * 0.22);
       this.afterburning = distAir > 160;
 
+      // F-22 Raptor Ace exclusive maneuvers: Cobra overshoot trap & inverted Split-S vertical reversal.
+      if (this.profile.role === 'ace') {
+        if (this.aceManeuver === 'none') {
+          this.forwardDir(_fwd);
+          _v.subVectors(airTarget.targetPos, this.position).normalize();
+          const targetAlign = _fwd.dot(_v);
+          const pursuerClosing = airTarget.targetVel.lengthSq() <= 1 || _v2.copy(airTarget.targetVel).normalize().dot(_v) < 0.2;
+          if (targetAlign < -0.58 && distAir < 175 && this.speed > 55 && pursuerClosing && this.aceCobraCd <= 0) {
+            this.aceManeuver = 'cobra';
+            this.aceManeuverTimer = 1.45;
+            this.aceCobraCd = 7.5;
+            this.aceManeuverCd = 3.2;
+            if (airTarget.isPlayer) {
+              this.ctx.hud?.feed?.('ACE RAPTOR EXECUTING COBRA — WATCH OVERSHOOT!', '#ff3864');
+            }
+          } else if (this.aceManeuverCd <= 0 && targetAlign < 0.35 && this.position.y > th.minAlt + 52 && distAir < 280) {
+            this.aceManeuver = 'split_s';
+            this.aceManeuverTimer = 1.65;
+            this.aceManeuverCd = 5.5;
+          }
+        }
+        if (this.aceManeuver === 'cobra') {
+          targetSpeed = 28;
+          this.afterburning = false;
+        } else if (this.aceManeuver === 'split_s') {
+          _aim.y = clamp(this.position.y - 45, th.minAlt + 12, th.maxAlt);
+          targetSpeed = this.profile.boostSpeed * 0.92;
+          this.afterburning = true;
+        }
+      }
+
       if (!airTarget.isPlayer) {
         this.playerLockProgress = Math.max(0, this.playerLockProgress - dt * 1.2);
       }
@@ -1422,11 +1494,12 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     const leadT = clamp(dist / 235, 0.08, 0.85);
     _v.copy(targetPos).addScaledVector(targetVel, leadT).sub(this.position).normalize();
     const align = _fwd.dot(_v);
+    const isAce = this.profile.role === 'ace';
 
     // 1. Autocannon tracer burst (ONLY on aircraft equipped with guns — never B-1 Lancer!)
     if (this.profile.hasGun && dist < this.profile.gunRange && align > 0.90 && this.gunCooldown <= 0) {
       if (this.gunBurstLeft <= 0) this.gunBurstLeft = this.team === 'ally' ? 5 : Math.round(4 + this.skill * 4);
-      const spread = this.team === 'ally' ? 0.022 : (1.1 - this.skill * 0.65) * 0.048;
+      const spread = this.team === 'ally' ? 0.022 : (1.1 - this.skill * 0.65) * (isAce ? 0.036 : 0.048);
       _v.x += rand(-spread, spread);
       _v.y += rand(-spread, spread);
       _v.z += rand(-spread, spread);
@@ -1456,6 +1529,8 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
       this.gunCooldown = this.gunBurstLeft > 0 ? (isHeavyGun ? 0.07 : 0.10) : rand(0.95, 1.9) * (1.2 - this.skill * 0.35);
     }
 
+    const lockAlignMin = isAce ? 0.68 : 0.80;
+
     // 2. Homing Air-to-Air Missile (Fox-2) with genuine radar/IR lock acquisition on the player!
     if (lockingPlayer && this.team === 'enemy') {
       const canAcquire = this.profile.hasMissiles &&
@@ -1463,10 +1538,10 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
         this.lockSuppressed <= 0 &&
         dist > 60 &&
         dist < 480 &&
-        align > 0.80;
+        align > lockAlignMin;
 
       if (canAcquire) {
-        const lockRate = (this.profile.role === 'ace' ? 0.62 : 0.48) * (0.85 + this.skill * 0.30);
+        const lockRate = (isAce ? 0.72 : 0.48) * (0.85 + this.skill * 0.30);
         this.playerLockProgress = Math.min(1, this.playerLockProgress + lockRate * dt);
         if (this.playerLockProgress >= 1) {
           this.playerLockProgress = 0;
@@ -1497,10 +1572,10 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
         this.missileCooldown <= 0 &&
         dist > 60 &&
         dist < 480 &&
-        align > 0.80;
+        align > lockAlignMin;
 
       if (canAcquireAlly) {
-        const lockRate = (this.profile.role === 'ace' ? 0.65 : 0.52) * (0.85 + this.skill * 0.30);
+        const lockRate = (isAce ? 0.75 : 0.52) * (0.85 + this.skill * 0.30);
         const prev = this.aiMissileLockProgress;
         this.aiMissileLockProgress = Math.min(1, this.aiMissileLockProgress + lockRate * dt);
         if (prev < 0.45 && this.aiMissileLockProgress >= 0.45) {
@@ -1556,25 +1631,58 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     const dz = target.z - this.position.z;
     const horiz = Math.max(0.01, Math.hypot(dx, dz));
 
+    const isCobra = this.aceManeuver === 'cobra';
+    const isCorkscrew = this.aceManeuver === 'corkscrew';
+    const isSplitS = this.aceManeuver === 'split_s';
+
+    const turnMult = isCobra ? 1.85 : isSplitS ? 1.35 : 1;
     const desiredYaw = Math.atan2(dx, dz);
     const yawErr = wrapAngle(desiredYaw - this.yaw);
-    const maxYawStep = this.profile.turnRate * (0.82 + this.skill * 0.35) * dt;
+    const maxYawStep = this.profile.turnRate * (0.82 + this.skill * 0.35) * turnMult * dt;
     const yawStep = clamp(yawErr, -maxYawStep, maxYawStep);
     this.yaw = wrapAngle(this.yaw + yawStep);
 
-    const desiredNosePitch = clamp(Math.atan2(dy, horiz), -0.78, 0.72);
+    const pitchLo = isSplitS ? -1.25 : isCobra ? -1.12 : -0.82;
+    const pitchHi = isSplitS ? 1.25 : isCobra ? 1.02 : 0.78;
+    const desiredNosePitch = clamp(Math.atan2(dy, horiz), -pitchHi, -pitchLo);
     const desiredPitch = -desiredNosePitch;
-    const maxPitchStep = this.profile.pitchRate * dt;
+    const maxPitchStep = this.profile.pitchRate * (isSplitS ? 1.35 : 1) * dt;
     const pitchDiff = clamp(desiredPitch - this.pitch, -maxPitchStep, maxPitchStep);
-    this.pitch = clamp(this.pitch + pitchDiff, -0.82, 0.78);
+    this.pitch = clamp(this.pitch + pitchDiff, pitchLo, pitchHi);
 
     const turnRateActual = dt > 0.0001 ? yawStep / dt : 0;
     const targetRoll = clamp((-turnRateActual / Math.max(0.6, this.profile.turnRate)) * this.profile.maxBank, -this.profile.maxBank, this.profile.maxBank);
-    this.roll = damp(this.roll, targetRoll, 5.2, dt);
 
-    this.speed = damp(this.speed, targetSpeed, 2.8, dt);
+    if (isCorkscrew) {
+      // Unlocked continuous 360-degree barrel/corkscrew roll!
+      this.aceRollRate = damp(this.aceRollRate, this.aceRollDir * 7.2, 8, dt);
+      this.roll = wrapAngle(this.roll + this.aceRollRate * dt);
+    } else if (isSplitS) {
+      // Roll fully inverted to pull through a vertical Split-S reversal!
+      this.aceRollRate = damp(this.aceRollRate, 0, 5, dt);
+      this.roll = dampAngle(this.roll, Math.PI, 6.4, dt);
+    } else {
+      this.aceRollRate = damp(this.aceRollRate, 0, 7, dt);
+      this.roll = dampAngle(this.roll, targetRoll, 5.2, dt);
+    }
+
+    // Visual high-AoA Cobra pitch kick (nose rises ~60 deg above flight vector while airbraking).
+    const aoaTarget = isCobra ? -1.05 : 0;
+    this.aceAoaPitch = damp(this.aceAoaPitch, aoaTarget, isCobra ? 6.5 : 4.8, dt);
+
+    const effTargetSpeed = isCobra ? Math.min(targetSpeed, 28) : targetSpeed;
+    this.speed = damp(this.speed, effTargetSpeed, isCobra ? 5.5 : 2.8, dt);
     this.forwardDir(_fwd);
     this.velocity.copy(_fwd).multiplyScalar(this.speed);
+
+    if (isCorkscrew) {
+      // Genuine 3D helical displacement perpendicular to forward velocity along rotated lift axis.
+      _euler.set(this.pitch, this.yaw, this.roll, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _v2.set(0, 1, 0).applyQuaternion(_quat);
+      this.velocity.addScaledVector(_v2, 24);
+    }
+
     this.position.addScaledVector(this.velocity, dt);
 
     if (this.position.y < this.theater.minAlt) {
@@ -1621,10 +1729,11 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
     this.center.copy(this.position);
     this.markerPos.set(this.position.x, this.position.y + (this.kind === 'lancer' ? 6.8 : 4.4), this.position.z);
 
+    const visualPitch = this.pitch + this.aceAoaPitch;
     this.rig.root.position.copy(this.position);
-    this.rig.root.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.rig.root.rotation.set(visualPitch, this.yaw, this.roll, 'YXZ');
 
-    // Animate Lancer variable-geometry swept wings & Raptor thrust-vectoring nozzles!
+    // Animate Lancer variable-geometry swept wings & Raptor differential thrust-vectoring nozzles!
     if (this.rig.wingsLeft && this.rig.wingsRight) {
       const wantSweep = clamp((this.speed - 36) / 36, 0, 1);
       this.wingSweep = damp(this.wingSweep, wantSweep, 3.5, dt);
@@ -1633,8 +1742,12 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
       this.rig.wingsRight.rotation.y = ang;
     }
     if (this.rig.nozzles) {
-      const defl = clamp(-this.pitch * 0.35, -0.35, 0.35);
-      for (const n of this.rig.nozzles) n.rotation.x = defl;
+      const baseDefl = clamp(-(this.pitch + this.aceAoaPitch * 0.75) * 0.45, -0.52, 0.52);
+      const diffRoll = clamp(this.aceRollRate * 0.06, -0.35, 0.35);
+      for (let i = 0; i < this.rig.nozzles.length; i++) {
+        const sideSign = i % 2 === 0 ? -1 : 1;
+        this.rig.nozzles[i].rotation.x = clamp(baseDefl + diffRoll * sideSign, -0.55, 0.55);
+      }
     }
     for (const g of this.rig.boostGlow) {
       g.visible = this.alive;
@@ -1644,7 +1757,7 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
 
     // Update Rapier hitbox collider transform so player gunfire & missiles hit accurately!
     if (this.collider && this.alive) {
-      _euler.set(this.pitch, this.yaw, this.roll, 'YXZ');
+      _euler.set(visualPitch, this.yaw, this.roll, 'YXZ');
       _quat.setFromEuler(_euler);
       this.collider.setTranslation(this.position);
       this.collider.setRotation(_quat);

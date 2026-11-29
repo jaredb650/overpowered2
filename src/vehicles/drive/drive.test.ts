@@ -1426,6 +1426,90 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
 
     mgr.clear();
   });
+
+  it('Raptor [G] Maneuver Mode unlocks 360-degree helical corkscrew rolls while Hornet stays bank-clamped', () => {
+    const h = makeDriveHarness();
+    const raptor = new DriveableVehicle(h.ctx, h.materials, h.seats, h.setHolstered, 'raptor', new THREE.Vector3(0, 80, 0), 0);
+    raptor.board(0);
+    // Enter Mach jet mode
+    raptor.phys.vtolMode = false;
+    raptor.phys.speed = 68;
+    raptor.phys.velocity.set(0, 0, 68);
+
+    // Toggle [G] ('grenade') Maneuver Mode ON
+    h.justPressed.add('grenade');
+    raptor.update(1 / 30);
+    h.justPressed.clear();
+    expect(raptor.phys.maneuverMode).toBe(true);
+
+    // Hold roll-right ('right') for 0.8s -> rolls well past standard bank limit (1.28 rad) and displaces laterally/vertically via corkscrew!
+    h.held.add('right');
+    let exceededBank = false;
+    let maxRollAbs = 0;
+    for (let i = 0; i < 24; i++) {
+      raptor.update(1 / 30);
+      maxRollAbs = Math.max(maxRollAbs, Math.abs(raptor.phys.roll));
+      if (Math.abs(raptor.phys.roll) > 1.28 + 0.35) exceededBank = true;
+    }
+    expect(exceededBank).toBe(true);
+    expect(maxRollAbs).toBeGreaterThan(1.65);
+    expect(raptor.phys.corkscrewPhase).toBeGreaterThan(0.2);
+    raptor.dispose();
+
+    // Non-Raptor jet (Hornet) must NOT toggle Maneuver Mode and stays clamped within standard bank limit!
+    h.held.clear();
+    const hornet = new DriveableVehicle(h.ctx, h.materials, h.seats, h.setHolstered, 'hornet', new THREE.Vector3(0, 80, 0), 0);
+    hornet.board(0);
+    hornet.phys.vtolMode = false;
+    hornet.phys.speed = 62;
+    hornet.phys.velocity.set(0, 0, 62);
+    h.justPressed.add('grenade');
+    hornet.update(1 / 30);
+    h.justPressed.clear();
+    expect(hornet.phys.maneuverMode).toBe(false);
+
+    h.held.add('right');
+    for (let i = 0; i < 24; i++) {
+      hornet.update(1 / 30);
+      expect(Math.abs(hornet.phys.roll)).toBeLessThanOrEqual(1.28 + 0.05);
+    }
+    hornet.dispose();
+  });
+
+  it('applies 1:1 360-degree camera roll and hides exterior body in 1P aircraft seats, while keeping 3P roll bounded and weapons non-positional', () => {
+    const h = makeDriveHarness();
+    const raptor = new DriveableVehicle(h.ctx, h.materials, h.seats, h.setHolstered, 'raptor', new THREE.Vector3(0, 90, 0), 0);
+    raptor.board(0);
+    raptor.phys.vtolMode = false;
+    raptor.phys.maneuverMode = true;
+    raptor.phys.roll = Math.PI * 0.85; // nearly inverted!
+
+    // Default 3P mode: exterior body visible, camera roll bounded to +-0.22 via sin(roll).
+    raptor.update(1 / 30);
+    expect(raptor.model.body.visible).toBe(true);
+    const seat3p = h.seats.seat as { view?: { roll?: number }; vehicleHud?: { maneuverMode?: boolean } };
+    expect(Math.abs(seat3p?.view?.roll ?? 0)).toBeLessThanOrEqual(0.23);
+    expect(seat3p?.vehicleHud?.maneuverMode).toBe(true);
+
+    // Firing primary cannon in 3P while occupied must play 2D (no spatial position attenuation) matching 1P volume!
+    h.audioPlay.mockClear();
+    h.held.add('fire');
+    raptor.update(1 / 30);
+    h.held.delete('fire');
+    const gunCall = h.audioPlay.mock.calls.find(([id]) => id === DRIVE_VEHICLES.raptor.seats[0]!.primary!.audio);
+    expect(gunCall).toBeTruthy();
+    expect(gunCall?.[1]?.position).toBeUndefined();
+
+    // Switch to 1P cockpit camera via [C] key: exterior body hides to prevent clipping, view rolls 1:1 with airframe!
+    raptor.phys.roll = Math.PI * 0.85;
+    (raptor as unknown as { keyCPressed: boolean }).keyCPressed = true;
+    raptor.update(1 / 30);
+    expect(raptor.model.body.visible).toBe(false);
+    const seat1p = h.seats.seat as { view?: { roll?: number } };
+    expect(seat1p?.view?.roll).toBeCloseTo(-raptor.phys.roll, 2);
+
+    raptor.dispose();
+  });
 });
 
 

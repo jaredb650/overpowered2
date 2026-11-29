@@ -687,5 +687,91 @@ describe('Explosive Jet Breakup, Ejected Pilot Fates & Real Falling Bombs', () =
 
     wreckage.dispose();
   });
+
+  it('keeps Aces F-22 Raptor exclusive and executes Ace-only corkscrew rolls and Cobra overshoot traps', () => {
+    const { ctx } = mockCtx();
+    const materials = new ModelMaterials(ctx);
+    const cbs = {
+      onGunShot: vi.fn(),
+      onMissileLaunch: vi.fn(),
+      onCarrierStrike: vi.fn(),
+      onKilled: vi.fn(),
+    };
+
+    // 1. Enemy F-22 Raptor Ace: pursuer directly on its 6 within 120 m triggers Pugachev's Cobra overshoot trap!
+    const ace = new AiCombatJet(
+      ctx,
+      materials,
+      'raptor',
+      'enemy',
+      new THREE.Vector3(0, 120, 100),
+      0, // flying +Z
+      0.95,
+      cbs,
+      undefined,
+      'hunter',
+    );
+    expect(ace.profile.role).toBe('ace');
+    expect(ace.aceManeuver).toBe('none');
+
+    // Player closing from behind on Ace's 6 (at z = 10, moving +Z at 70 m/s)
+    const pursuerPos = new THREE.Vector3(0, 120, 10);
+    const pursuerVel = new THREE.Vector3(0, 0, 70);
+    ace.update(1 / 30, pursuerPos, pursuerVel, true, []);
+    expect(ace.state).toBe('dogfight');
+    expect(ace.aceManeuver).toBe('cobra');
+
+    // 2. Fresh F-22 Ace taking fire & evading triggers unlocked 360-degree helical corkscrew roll!
+    const ace2 = new AiCombatJet(
+      ctx,
+      materials,
+      'raptor',
+      'enemy',
+      new THREE.Vector3(0, 120, 0),
+      0,
+      0.95,
+      cbs,
+      undefined,
+      'hunter',
+    );
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    ace2.applyDamage(40, ace2.position.clone(), 'player_gun', true);
+    randSpy.mockRestore();
+    expect(ace2.state).toBe('evade');
+    expect(ace2.aceManeuver).toBe('corkscrew');
+
+    // Step corkscrew and confirm unlocked roll exceeds standard maxBank
+    let exceededBank = false;
+    for (let i = 0; i < 20; i++) {
+      ace2.update(1 / 30, new THREE.Vector3(0, 120, -140), new THREE.Vector3(0, 0, 60), true, []);
+      if (Math.abs(ace2.roll) > ace2.profile.maxBank + 0.15) exceededBank = true;
+    }
+    expect(exceededBank).toBe(true);
+
+    // 3. Standard F/A-18 Hornet never enters Ace maneuvers even when pursued on its 6 or evading.
+    const hornet = new AiCombatJet(
+      ctx,
+      materials,
+      'hornet',
+      'enemy',
+      new THREE.Vector3(0, 120, 100),
+      0,
+      0.95,
+      cbs,
+      undefined,
+      'hunter',
+    );
+    expect(hornet.profile.role).not.toBe('ace');
+    hornet.update(1 / 30, pursuerPos, pursuerVel, true, []);
+    expect(hornet.aceManeuver).toBe('none');
+    const randSpy2 = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    hornet.applyDamage(40, hornet.position.clone(), 'player_gun', true);
+    randSpy2.mockRestore();
+    expect(hornet.aceManeuver).toBe('none');
+
+    ace.dispose();
+    ace2.dispose();
+    hornet.dispose();
+  });
 });
 

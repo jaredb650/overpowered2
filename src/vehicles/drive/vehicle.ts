@@ -335,8 +335,10 @@ export class DriveableVehicle {
       chargeFraction: 0,
       missileWarning: false,
       vtolMode: true,
+      maneuverMode: false,
       pitchRad: 0,
       rollRad: 0,
+      rollRateRad: 0,
       altitudeM: 0,
       ccipWorld: null,
       ccipLabel: 'CCIP HE',
@@ -602,10 +604,10 @@ export class DriveableVehicle {
       for (const p of this.model.fpHideParts) p.visible = !is1P;
     }
     const hideWholeBody = is1P && (
-      spec.hudMode === 'thermal'
+      spec.hudMode === 'fighter'
+      || spec.hudMode === 'thermal'
       || spec.hudMode === 'chopper'
       || (this.def.id === 'valkyrie' && spec.role === 'pilot')
-      || this.def.id === 'warthog'
     );
     this.model.body.visible = !hideWholeBody;
 
@@ -957,6 +959,23 @@ export class DriveableVehicle {
         this.thirdPerson = !this.thirdPerson;
         this.applySeatVisuals();
       }
+      if (this.inputScratch.maneuverTogglePressed && this.def.id === 'raptor' && this._seatIndex === 0) {
+        this.phys.maneuverMode = !this.phys.maneuverMode;
+        if (this.phys.maneuverMode && this.phys.vtolMode && this.phys.altitude > 2.0) {
+          this.phys.vtolMode = false;
+          this.phys.airThrottle = Math.max(this.phys.airThrottle, 0.78);
+        }
+        this.ctx.audio?.play?.('veh_seat_click', {
+          volume: 0.85,
+          pitch: this.phys.maneuverMode ? 1.38 : 0.82,
+        });
+        this.ctx.hud?.feed?.(
+          this.phys.maneuverMode
+            ? 'F-22 MANEUVER MODE ON — 360° ROLL & CORKSCREW UNLOCKED'
+            : 'F-22 MANEUVER MODE OFF — FLIGHT STABILIZER ACTIVE',
+          this.phys.maneuverMode ? '#38e8ff' : '#9fd8ff',
+        );
+      }
       if (this.ctx.input.pressed('melee') && this.def.seats.length > 1) {
         this.cycleOpenSeat();
       } else if (!this.activeSeatSpec.passengerWeapons) {
@@ -979,10 +998,9 @@ export class DriveableVehicle {
       const ownHandle = this.collider?.handle;
       stepVehiclePhysics(this.def, this.phys, this.inputScratch, dt, this.ctx.world, this.ctx.physics, driveActive, ownHandle, occupied);
 
-      // Boost ignition whoosh on rising edge!
+      // Boost ignition whoosh on rising edge! (Non-positional when occupied so 3P sounds identical to 1P!)
       if (occupied && this.phys.boosting && !this.wasBoosting) {
         this.ctx.audio?.play('veh_boost_whoosh', {
-          position: this.phys.position,
           volume: this.def.category === 'jet' ? 0.9 : 0.72,
           pitch: this.def.category === 'jet' ? 1.05 : this.def.category === 'moto' ? 1.25 : 1.0,
         });
@@ -1068,6 +1086,7 @@ export class DriveableVehicle {
     inp.reloadPressed = false;
     inp.reloadHeld = false;
     inp.cameraTogglePressed = false;
+    inp.maneuverTogglePressed = false;
     inp.lookX = 0;
     inp.lookY = 0;
     if (!occupied) {
@@ -1101,6 +1120,8 @@ export class DriveableVehicle {
     const isAir = this.def.category === 'helicopter' || this.def.category === 'jet';
     inp.cameraTogglePressed = this.keyCPressed || (!isAir && input.pressed('slide'));
     this.keyCPressed = false;
+    // F-22 Raptor [G] Maneuver Mode toggle (grenade key is unused while seated/holstered).
+    inp.maneuverTogglePressed = this.def.id === 'raptor' && input.pressed('grenade');
     inp.lookX = input.frameLook.x;
     inp.lookY = input.frameLook.y;
   }
@@ -1116,12 +1137,27 @@ export class DriveableVehicle {
       this.mouseIdleTimer += dt;
     }
     const scale = player.sensitivity * player.lookScale * (this.gunnerZoomed ? 0.55 : 1);
-    this.aimYaw = wrapAngle(this.aimYaw - look.x * scale);
-    this.aimPitch = clamp(
-      this.aimPitch - look.y * scale * (player.invertY ? -1 : 1),
-      spec.pitchMin,
-      spec.pitchMax,
-    );
+    const is1P = !this.thirdPerson || spec.chaseDist <= 0.5;
+    if (is1P && this.def.id === 'raptor' && this.phys.maneuverMode) {
+      // Align 1P cockpit mouse steering to the rolled 360° camera frame so pulling up/right
+      // ALWAYS pulls toward the top/right of your cockpit canopy — even completely inverted!
+      const camRoll = -this.phys.roll;
+      const cr = Math.cos(camRoll);
+      const sr = Math.sin(camRoll);
+      const mx = look.x * scale;
+      const my = -look.y * scale * (player.invertY ? -1 : 1);
+      const dRight = mx * cr - my * sr;
+      const dUp = mx * sr + my * cr;
+      this.aimYaw = wrapAngle(this.aimYaw - dRight);
+      this.aimPitch = clamp(this.aimPitch + dUp, spec.pitchMin, spec.pitchMax);
+    } else {
+      this.aimYaw = wrapAngle(this.aimYaw - look.x * scale);
+      this.aimPitch = clamp(
+        this.aimPitch - look.y * scale * (player.invertY ? -1 : 1),
+        spec.pitchMin,
+        spec.pitchMax,
+      );
+    }
 
     const desiredRelYaw = wrapAngle(this.aimYaw - this.phys.yaw);
     if (Number.isFinite(spec.turretSlew)) {
@@ -1136,7 +1172,7 @@ export class DriveableVehicle {
 
   private updateAimTarget(): void {
     const spec = this.activeSeatSpec;
-    _quat.setFromEuler(_euler.set(this.phys.pitch, this.phys.yaw, this.phys.roll));
+    _quat.setFromEuler(_euler.set(this.phys.pitch, this.phys.yaw, this.phys.maneuverMode ? 0 : this.phys.roll));
     _pivot.set(spec.chaseOffset[0], spec.chaseOffset[1], spec.chaseOffset[2])
       .applyQuaternion(_quat)
       .add(this.phys.position);
@@ -1157,7 +1193,10 @@ export class DriveableVehicle {
     _aim.set(Math.sin(this.aimYaw) * cp, Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
 
     if (!is1P) {
-      // Smoothly damped 3P chase camera (ZERO Shift boost stutter!).
+      // Smoothly damped 3P chase camera (ZERO Shift boost stutter & steady framing during 360° rolls!).
+      if (this.phys.maneuverMode) {
+        _quat.setFromEuler(_euler.set(this.phys.pitch, this.phys.yaw, 0));
+      }
       _pivot.set(spec.chaseOffset[0], spec.chaseOffset[1], spec.chaseOffset[2])
         .applyQuaternion(_quat)
         .add(this.phys.position);
@@ -1214,10 +1253,11 @@ export class DriveableVehicle {
     seat.view.pitch = this.aimPitch;
     // Camera looks down -Z, so positive camera rotation.z tilts LEFT; negate phys.roll (+ = right bank) so
     // banking right tilts the horizon/camera naturally to the right!
+    // In 1P fighter mode, roll 1:1 with the airframe (full 360° barrel rolls); in 3P, bound lean via sin(roll).
     seat.view.roll = !is1P
-      ? -this.phys.roll * 0.22
+      ? -Math.sin(this.phys.roll) * 0.22
       : spec.hudMode === 'fighter'
-        ? -this.phys.roll * 0.72
+        ? -this.phys.roll
         : spec.hudMode === 'chopper'
           ? -this.phys.roll * 0.36
           : spec.mountGun
@@ -1384,7 +1424,11 @@ export class DriveableVehicle {
       }
     }
     if (this.currentLockTarget && this.currentLockTarget !== this.prevLockTarget) {
-      this.ctx.audio?.play('quiver_lock', { position: this.phys.position, volume: 0.72, pitch: this.def.id === 'raptor' ? 1.18 : 1.05 });
+      this.ctx.audio?.play('quiver_lock', {
+        ...(this.occupied ? {} : { position: this.phys.position }),
+        volume: 0.72,
+        pitch: this.def.id === 'raptor' ? 1.18 : 1.05,
+      });
     }
     this.prevLockTarget = this.currentLockTarget;
 
@@ -1435,14 +1479,14 @@ export class DriveableVehicle {
       this.warningBeepTimer -= dt;
       if (this.warningBeepTimer <= 0) {
         this.warningBeepTimer = 0.14;
-        this.ctx.audio?.play('ui_click', { position: this.phys.position, volume: 0.78, pitch: 2.15 });
+        this.ctx.audio?.play('ui_click', { volume: 0.78, pitch: 2.15 });
       }
     } else if (this.radarLockWarning) {
       this.warningBeepTimer -= dt;
       if (this.warningBeepTimer <= 0) {
         // Authentic accelerating RWR lock chirp as enemy lock nears 100%!
         this.warningBeepTimer = clamp(0.42 - this.extRwrLockStrength * 0.24, 0.16, 0.42);
-        this.ctx.audio?.play('ui_click', { position: this.phys.position, volume: 0.56, pitch: 1.45 + this.extRwrLockStrength * 0.4 });
+        this.ctx.audio?.play('ui_click', { volume: 0.56, pitch: 1.45 + this.extRwrLockStrength * 0.4 });
       }
     } else {
       this.warningBeepTimer = 0;
@@ -1551,13 +1595,21 @@ export class DriveableVehicle {
       this.phys.boostLocked = false;
       this.dumpBurnWakeTimer = 0;
       this.popFlares();
-      this.ctx.audio?.play('veh_afterburner_ignite', { position: this.phys.position, volume: 1.0, pitch: 0.78 });
+      this.ctx.audio?.play('veh_afterburner_ignite', {
+        ...(this.occupied ? {} : { position: this.phys.position }),
+        volume: 1.0,
+        pitch: 0.78,
+      });
       this.ctx.hud?.feed?.('LANCER DUMP-AND-BURN // FUEL TORCH + FLARES', this.def.color);
       this.emitOrdnance('dump_burn', this.phys.position, this.phys.position, true);
     } else if (sp.id === 'overcharge') {
       this.phys.boostFuel = 1;
       this.phys.boostLocked = false;
-      this.ctx.audio?.play('steam_burst', { position: this.phys.position, volume: 0.85, pitch: 1.25 });
+      this.ctx.audio?.play('steam_burst', {
+        ...(this.occupied ? {} : { position: this.phys.position }),
+        volume: 0.85,
+        pitch: 1.25,
+      });
       this.ctx.combat?.explode?.(this.phys.position, {
         radius: 10.5,
         damage: 240,
@@ -1577,7 +1629,11 @@ export class DriveableVehicle {
       }
       this.phys.boostFuel = Math.min(1, this.phys.boostFuel + 0.35);
       this.phys.boostLocked = false;
-      this.ctx.audio?.play('steam_burst', { position: this.phys.position, volume: 0.72, pitch: 1.35 });
+      this.ctx.audio?.play('steam_burst', {
+        ...(this.occupied ? {} : { position: this.phys.position }),
+        volume: 0.72,
+        pitch: 1.35,
+      });
       this.ctx.hud?.feed?.(this.def.id === 'moto' ? 'STUNT WHEELIE!' : 'QUAD TURBO HOP!', this.def.color);
     }
   }
@@ -1596,7 +1652,11 @@ export class DriveableVehicle {
   private popFlares(): void {
     this.flareRemaining = 4.2;
     this.flareCooldown = this.def.id === 'lancer' ? 5.5 : this.def.stealth ? 6.5 : 9.5;
-    this.ctx.audio?.play('veh_flare_pop', { position: this.phys.position, volume: 0.92, pitch: 1.04 });
+    this.ctx.audio?.play('veh_flare_pop', {
+      ...(this.occupied ? {} : { position: this.phys.position }),
+      volume: 0.92,
+      pitch: 1.04,
+    });
     for (let i = 0; i < 8; i++) {
       const side = i % 2 === 0 ? 1 : -1;
       _origin.copy(this.phys.position).addScaledVector(_up, -0.4);
@@ -1887,7 +1947,11 @@ export class DriveableVehicle {
       vaporize: charge >= 0.75,
     });
     this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'plasma');
-    this.ctx.audio?.play(spec.audio, { position: _muzzle, volume: 0.95, pitch: 1.05 + charge * 0.45 });
+    this.ctx.audio?.play(spec.audio, {
+      ...(this.occupied ? {} : { position: _muzzle }),
+      volume: 0.95,
+      pitch: 1.05 + charge * 0.45,
+    });
     this.ctx.events.emit('vehicle:fx', {
       kind: 'ray',
       from: _muzzle,
@@ -2123,7 +2187,7 @@ export class DriveableVehicle {
       this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, spec.muzzleFlash);
     }
     this.ctx.audio?.play(m.audio, {
-      position: _muzzle,
+      ...(this.occupied ? {} : { position: _muzzle }),
       volume:
         m.kind === 'cannon' || m.kind === 'bomb' || m.kind === 'atgm' || m.audio === 'aircraft_missile_fire'
           ? 0.95
@@ -2219,7 +2283,7 @@ export class DriveableVehicle {
         },
       });
       this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon');
-      this.ctx.audio?.play('mgl_shot', { position: _muzzle, volume: 0.65, pitch: 0.98, pitchJitter: 0.05 });
+      this.ctx.audio?.play('mgl_shot', { volume: 0.65, pitch: 0.98, pitchJitter: 0.05 });
       return;
     }
 
@@ -2251,7 +2315,7 @@ export class DriveableVehicle {
       tracerFrom: _muzzle,
     });
     this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'rotary');
-    this.ctx.audio?.play('hmg_shot', { position: _muzzle, volume: 0.45, pitch: 1.38, pitchJitter: 0.06 });
+    this.ctx.audio?.play('hmg_shot', { volume: 0.45, pitch: 1.38, pitchJitter: 0.06 });
   }
 
   /** Bastion Deployed `[Q]` mobile bunker aura: heals nearby players & refills weapon reserves every 1.4 s! */
@@ -2606,20 +2670,15 @@ export class DriveableVehicle {
       }
     }
 
-    // F-22 Raptor high-G Cobra wingtip condensation trails!
-    if (this.phys.cobraTimer > 0) {
+    // F-22 Raptor 3D rolled wingtip condensation trails (Cobra AoA & Maneuver Mode corkscrew helix!).
+    if (this.phys.cobraTimer > 0 || this.phys.corkscrewPhase > 0.22) {
       this.cobraVaporTimer -= dt;
       if (this.cobraVaporTimer <= 0) {
-        this.cobraVaporTimer = 0.055;
-        const rx = Math.cos(this.phys.yaw);
-        const rz = -Math.sin(this.phys.yaw);
+        this.cobraVaporTimer = this.phys.corkscrewPhase > 0.22 ? 0.032 : 0.055;
+        _quat.setFromEuler(_euler.set(this.phys.pitch + this.phys.aoaPitch, this.phys.yaw, this.phys.roll));
         for (const side of [-1, 1]) {
-          _origin.set(
-            this.phys.position.x + rx * side * 4.5,
-            this.phys.position.y + 1.4,
-            this.phys.position.z + rz * side * 4.5,
-          );
-          this.ctx.fx?.smoke?.(_origin, 0xe8f6ff, 0.85, 0.75);
+          _origin.set(side * 4.6, 0.85, -1.2).applyQuaternion(_quat).add(this.phys.position);
+          this.ctx.fx?.smoke?.(_origin, 0xe8f6ff, this.phys.cobraTimer > 0 ? 0.9 : 0.65, 0.72);
         }
       }
     }
@@ -2672,7 +2731,7 @@ export class DriveableVehicle {
 
     const hoverBob = this.def.category === 'hover' ? Math.sin(this.clock * 4.2) * 0.065 : 0;
     body.position.y = (this.model.bodyBaseY ?? 0) + hoverBob;
-    body.rotation.set(this.phys.pitch, 0, this.phys.roll);
+    body.rotation.set(this.phys.pitch + this.phys.aoaPitch, 0, this.phys.roll);
 
     const remoteGunnerSpec = this.remoteGunnerSeat >= 1 ? this.def.seats[this.remoteGunnerSeat] : undefined;
     const remoteDrivesMain = Boolean(remoteGunnerSpec?.usesTurret && !this.activeSeatSpec.usesTurret);
@@ -2717,10 +2776,12 @@ export class DriveableVehicle {
       }
     }
 
-    // Animated 2D thrust-vectoring exhaust nozzles (F-22 Raptor)
+    // Animated differential 2D thrust-vectoring exhaust nozzles (F-22 Raptor: symmetric pitch + asymmetric roll!)
     if (this.model.nozzles) {
-      for (const noz of this.model.nozzles) {
-        noz.rotation.x = this.phys.nozzleDeflect;
+      const diffRoll = clamp(this.phys.rollRate * 0.055, -0.24, 0.24);
+      for (let i = 0; i < this.model.nozzles.length; i++) {
+        const side = i === 0 ? 1 : -1;
+        this.model.nozzles[i]!.rotation.x = clamp(this.phys.nozzleDeflect + side * diffRoll, -0.58, 0.58);
       }
     }
 
@@ -2909,7 +2970,7 @@ export class DriveableVehicle {
     if (this.def.category === 'jet') {
       parts.push(
         this.def.id === 'raptor'
-          ? 'SPACE TAKEOFF // SHIFT SUPERCRUISE // R MISSILES // Q COBRA+FLARES'
+          ? 'SPACE TAKEOFF // SHIFT SUPERCRUISE // G MANEUVER // R MISSILES // Q COBRA+FLARES'
           : this.def.id === 'lancer'
             ? 'SPACE TAKEOFF // SHIFT MACH SWEEP // R BOMBS // Q DUMP&BURN'
             : this.def.id === 'hornet'
@@ -3006,8 +3067,10 @@ export class DriveableVehicle {
     h.radarLockWarning = this.radarLockWarning;
     h.rwrLabel = this.extRwrLabel;
     h.vtolMode = this.phys.vtolMode;
+    h.maneuverMode = this.phys.maneuverMode;
     h.pitchRad = -this.phys.pitch;
     h.rollRad = this.phys.roll;
+    h.rollRateRad = this.phys.rollRate;
     h.altitudeM = this.phys.altitude;
     seat.vehicleHud = h;
   }

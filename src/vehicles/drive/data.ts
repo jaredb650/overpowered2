@@ -1299,8 +1299,8 @@ export const DRIVE_VEHICLES: Readonly<Record<DriveVehicleId, DriveVehicleDef>> =
         chaseDist: 14.6,
         chasePitchBias: 0.08,
         muzzleOffset: [0.65, 0.42, 4.2],
-        pitchMin: -1.35,
-        pitchMax: 1.35,
+        pitchMin: -1.48,
+        pitchMax: 1.48,
         turretSlew: Infinity,
         primary: {
           name: '20MM M61A2 VULCAN',

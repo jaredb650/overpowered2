@@ -75,7 +75,17 @@ export function createPhysicsState(position: THREE.Vector3, yaw: number, velocit
     wingSweep: 0,
     nozzleDeflect: 0,
     dumpBurnTimer: 0,
+    maneuverMode: false,
+    aoaPitch: 0,
+    corkscrewPhase: 0,
   };
+}
+
+function wrapRad(a: number): number {
+  let x = a;
+  while (x > Math.PI) x -= Math.PI * 2;
+  while (x < -Math.PI) x += Math.PI * 2;
+  return x;
 }
 
 /**
@@ -729,6 +739,10 @@ function stepJet(
   state.altitude = Math.max(0, state.position.y - groundY);
 
   if (!hasOccupant) {
+    state.maneuverMode = false;
+    state.aoaPitch = damp(state.aoaPitch, 0, 6, dt);
+    state.corkscrewPhase = damp(state.corkscrewPhase, 0, 8, dt);
+    state.rollRate = damp(state.rollRate, 0, 6, dt);
     const horizSpd = Math.hypot(state.velocity.x, state.velocity.z);
     // If bailed out in mid-air or at flight speed, jet drops out of the sky nose-down and explodes on impact!
     if (state.altitude > 3.5 || !state.vtolMode || horizSpd > 12 || state.abandonedFall) {
@@ -741,7 +755,7 @@ function stepJet(
       state.position.addScaledVector(state.velocity, dt);
       const divePitch = clamp(-Math.atan2(state.velocity.y, Math.max(8, Math.hypot(state.velocity.x, state.velocity.z))), -0.4, 1.1);
       state.pitch = damp(state.pitch, divePitch, 3.2, dt);
-      state.roll = damp(state.roll, 0.65, 1.8, dt);
+      state.roll = dampAngle(state.roll, 0.65, 1.8, dt);
       state.yaw += 0.45 * dt;
       if (state.position.y <= groundY) {
         const impact = Math.max(34, state.velocity.length() * 1.25);
@@ -773,7 +787,7 @@ function stepJet(
       state.grounded = false;
     }
     state.pitch = damp(state.pitch, 0, 6, dt);
-    state.roll = damp(state.roll, 0, 6, dt);
+    state.roll = dampAngle(state.roll, 0, 6, dt);
     state.altitude = Math.max(0, state.position.y - groundY);
     return;
   }
@@ -796,6 +810,9 @@ function stepJet(
 
   if (state.vtolMode) {
     // VTOL / STOL tarmac hover & launch mode: Space lifts off cleanly, Ctrl settles onto gear, WASD repositions!
+    state.aoaPitch = damp(state.aoaPitch, 0, 8, dt);
+    state.corkscrewPhase = damp(state.corkscrewPhase, 0, 10, dt);
+    state.rollRate = damp(state.rollRate, 0, 10, dt);
     if (driveActive && typeof input.targetAimYaw === 'number') {
       state.yaw = dampAngle(state.yaw, input.targetAimYaw, isRaptor ? 6.5 : 4.5, dt);
     }
@@ -820,7 +837,7 @@ function stepJet(
     const airBlend = clamp(state.altitude / 2.2, 0, 1);
     state.pitch = damp(state.pitch, clamp((vFwd / Math.max(10, vtolMax)) * 0.16, -0.22, 0.22) * airBlend, 6, dt);
     // Strafe right (vLeft < 0) => positive roll (banking right!).
-    state.roll = damp(state.roll, clamp((-vLeft / Math.max(10, vtolMax)) * 0.34, -0.4, 0.4) * airBlend, 6, dt);
+    state.roll = dampAngle(state.roll, clamp((-vLeft / Math.max(10, vtolMax)) * 0.34, -0.4, 0.4) * airBlend, 6, dt);
 
     // Non-VTOL conventional jets (Raptor, Hornet, Lancer) transition seamlessly into Mach flight once airborne + pushing forward!
     if (isStolJet && driveActive && ((state.altitude > 4.2 && (throttle > 0.15 || state.boosting)) || (state.altitude > 1.8 && state.boosting && throttle > 0.1))) {
@@ -829,19 +846,21 @@ function stepJet(
     }
   } else {
     // UNIFIED SMOOTH FORWARD JET FLIGHT MODE (single pitch/yaw/roll controller -> ZERO stutter!).
+    const maneuverActive = isRaptor && state.maneuverMode;
     const cobraActive = isRaptor && state.cobraTimer > 0;
     const dumpBurnActive = isLancer && state.dumpBurnTimer > 0;
 
     // Gentle auto-STOL touchdown if a conventional jet slows right down near the tarmac while holding descend/back.
     if (isStolJet && driveActive && state.altitude < 4.5 && climb < -0.2 && throttle < -0.1 && state.airThrottle < 0.52) {
       state.vtolMode = true;
+      state.maneuverMode = false;
     }
 
-    const minThrottle = cobraActive ? 0.3 : 0.45;
+    const minThrottle = cobraActive ? 0.26 : 0.45;
     const targetThrottle = (state.boosting || dumpBurnActive)
       ? 1.0
       : cobraActive
-        ? 0.34
+        ? (maneuverActive ? 0.28 : 0.34)
         : clamp(state.airThrottle + throttle * 0.85 * dt, minThrottle, 1.0);
     state.airThrottle = damp(state.airThrottle, targetThrottle, cobraActive ? 8.5 : 5, dt);
 
@@ -853,45 +872,101 @@ function stepJet(
       while (d < -Math.PI) d += Math.PI * 2;
       yawDiff = d;
     }
-    const turnAuthority = def.turnRate * (cobraActive ? 1.75 : 1.0);
-    const aimGain = isRaptor ? (cobraActive ? 4.4 : 3.2) : isHornet ? 2.6 : 2.1;
-    const yawDamp = isRaptor ? 11.0 : isHornet ? 8.5 : isLancer ? 5.8 : 6.5;
-    const pitchDamp = isRaptor ? (cobraActive ? 11.5 : 9.5) : isHornet ? 7.4 : isLancer ? 5.0 : 5.2;
+    const turnAuthority = def.turnRate * (
+      cobraActive
+        ? (maneuverActive ? 2.15 : 1.85)
+        : maneuverActive
+          ? 1.24
+          : 1.0
+    );
+    const aimGain = isRaptor
+      ? (cobraActive ? 4.8 : maneuverActive ? 3.8 : 3.2)
+      : isHornet ? 2.6 : 2.1;
+    const yawDamp = isRaptor ? (maneuverActive ? 13.0 : 11.0) : isHornet ? 8.5 : isLancer ? 5.8 : 6.5;
+    const pitchDamp = isRaptor
+      ? (cobraActive ? 13.0 : maneuverActive ? 11.2 : 9.5)
+      : isHornet ? 7.4 : isLancer ? 5.0 : 5.2;
     const rollDamp = isRaptor ? 8.8 : isHornet ? 7.0 : isLancer ? 4.8 : 5.4;
     const maxBank = isRaptor ? 1.36 : isHornet ? 1.22 : isLancer ? 0.98 : 1.05;
-    const velDamp = isRaptor ? (cobraActive ? 7.5 : 6.2) : isHornet ? 5.0 : isLancer ? 3.8 : 4.2;
+    // True post-stall momentum decoupling during Cobra: flight path drifts while nose whips freely; Shift snaps forward!
+    const velDamp = cobraActive && !state.boosting
+      ? (maneuverActive ? 1.15 : 1.85)
+      : isRaptor ? (maneuverActive ? 6.8 : 6.2) : isHornet ? 5.0 : isLancer ? 3.8 : 4.2;
 
-    const desiredYawRate = clamp(yawDiff * aimGain - steer * turnAuthority * 0.88, -turnAuthority * 1.25, turnAuthority * 1.25);
+    // In Raptor Maneuver Mode, A/D drives unlocked 360° roll & corkscrews instead of fighting yaw aim!
+    const yawSteerTerm = maneuverActive ? 0 : steer * turnAuthority * 0.88;
+    const desiredYawRate = clamp(yawDiff * aimGain - yawSteerTerm, -turnAuthority * 1.3, turnAuthority * 1.3);
     state.yawRate = damp(state.yawRate, desiredYawRate, yawDamp, dt);
     state.yaw += state.yawRate * dt;
 
     // Smooth pitch tracking toward pilot aim (pitch < 0 = nose UP in Three.js!).
-    const pitchLimit = isRaptor ? 1.18 : isHornet ? 1.06 : 0.92;
+    const pitchLimit = isRaptor ? (maneuverActive ? 1.46 : 1.18) : isHornet ? 1.06 : 0.92;
     if (driveActive && typeof input.targetAimPitch === 'number') {
-      const cobraNoseBias = cobraActive ? -0.34 : 0;
+      const cobraNoseBias = cobraActive ? (maneuverActive ? -0.44 : -0.34) : 0;
       const desiredPitch = clamp(-input.targetAimPitch + cobraNoseBias, -pitchLimit, pitchLimit);
       state.pitch = damp(state.pitch, desiredPitch, pitchDamp, dt);
     }
+    const targetAoa = cobraActive ? (maneuverActive ? -0.48 : -0.32) : 0;
+    state.aoaPitch = damp(state.aoaPitch, targetAoa, cobraActive ? 9.5 : 5.5, dt);
 
-    // FIXED BANK SIGN (+Z nose, +Y up, +X left): turning RIGHT (yawRate < 0, steer > 0) => POSITIVE roll (right wing drops)!
-    const bankCmd = clamp((-state.yawRate / Math.max(1, turnAuthority)) * (isRaptor ? 1.05 : 0.86) + steer * 0.36, -maxBank, maxBank);
-    state.roll = damp(state.roll, bankCmd, rollDamp, dt);
+    if (maneuverActive) {
+      // F-22 MANEUVER MODE: unlocked continuous 360° roll (A/D) with free attitude hold on release!
+      const rollAuthority = cobraActive ? 8.2 : 7.0;
+      const desiredRollRate = steer * rollAuthority;
+      state.rollRate = damp(state.rollRate, desiredRollRate, Math.abs(steer) > 0.05 ? 11.5 : 10.5, dt);
+      state.roll = wrapRad(state.roll + state.rollRate * dt);
+      state.corkscrewPhase = damp(
+        state.corkscrewPhase,
+        clamp(Math.abs(state.rollRate) / 4.2, 0, 1),
+        10,
+        dt,
+      );
+    } else {
+      // FIXED BANK SIGN (+Z nose, +Y up, +X left): turning RIGHT (yawRate < 0, steer > 0) => POSITIVE roll (right wing drops)!
+      const bankCmd = clamp((-state.yawRate / Math.max(1, turnAuthority)) * (isRaptor ? 1.05 : 0.86) + steer * 0.36, -maxBank, maxBank);
+      const prevRoll = state.roll;
+      state.roll = wrapRad(dampAngle(state.roll, bankCmd, rollDamp, dt));
+      state.rollRate = dt > 0.0001 ? wrapRad(state.roll - prevRoll) / dt : 0;
+      state.corkscrewPhase = damp(state.corkscrewPhase, 0, 8, dt);
+    }
 
     // Nose vector from (yaw, pitch).
     const nosePitch = -state.pitch;
     const cp = Math.cos(nosePitch);
-    const dirX = Math.sin(state.yaw) * cp;
-    const dirY = Math.sin(nosePitch);
-    const dirZ = Math.cos(state.yaw) * cp;
+    const sp = Math.sin(nosePitch);
+    const sy = Math.sin(state.yaw);
+    const cy = Math.cos(state.yaw);
+    const dirX = sy * cp;
+    const dirY = sp;
+    const dirZ = cy * cp;
 
     const targetSpeed = dumpBurnActive
       ? def.boostSpeed * 1.05
-      : state.boosting && !cobraActive
+      : state.boosting
         ? def.boostSpeed
         : def.maxSpeed * state.airThrottle;
-    const desiredVx = dirX * targetSpeed;
-    const desiredVy = dirY * targetSpeed + climb * (isRaptor ? 14 : 10);
-    const desiredVz = dirZ * targetSpeed;
+    let desiredVx = dirX * targetSpeed;
+    let desiredVy = dirY * targetSpeed + climb * (isRaptor ? (maneuverActive ? 20 : 14) : 10);
+    let desiredVz = dirZ * targetSpeed;
+
+    // Helical Corkscrew displacement: active 360° rolling in Maneuver Mode physically spirals the F-22
+    // perpendicular to its flight axis along its rotating local lift vector — dodging cannon streams & missiles!
+    if (maneuverActive && state.corkscrewPhase > 0.08) {
+      // Local right vector perpendicular to yaw (+X is left, so right is (-cy, 0, sy)).
+      const rightX = -cy;
+      const rightZ = sy;
+      // Local up vector perpendicular to forward nose vector.
+      const upX = -sy * sp;
+      const upY = cp;
+      const upZ = -cy * sp;
+      // Positive roll drops right wing -> top of aircraft tilts toward local right (+R).
+      const cr = Math.cos(state.roll);
+      const sr = Math.sin(state.roll);
+      const corkSpd = 26 * state.corkscrewPhase;
+      desiredVx += (upX * cr + rightX * sr) * corkSpd;
+      desiredVy += (upY * cr) * corkSpd;
+      desiredVz += (upZ * cr + rightZ * sr) * corkSpd;
+    }
 
     state.velocity.x = damp(state.velocity.x, desiredVx, velDamp, dt);
     state.velocity.y = damp(state.velocity.y, desiredVy, velDamp, dt);
@@ -907,7 +982,14 @@ function stepJet(
     state.wingSweep = damp(state.wingSweep, targetSweep, 3.2, dt);
   }
   if (isRaptor) {
-    const targetNozzle = clamp(-state.pitch * 0.42 + (state.cobraTimer > 0 ? 0.38 : 0) + clamp(climb * 0.18, -0.2, 0.2), -0.46, 0.46);
+    const targetNozzle = clamp(
+      -state.pitch * 0.42
+      + (state.cobraTimer > 0 ? 0.44 : 0)
+      + clamp(state.rollRate * 0.06, -0.22, 0.22)
+      + clamp(climb * 0.18, -0.2, 0.2),
+      -0.52,
+      0.52,
+    );
     state.nozzleDeflect = damp(state.nozzleDeflect, targetNozzle, 10, dt);
   }
 

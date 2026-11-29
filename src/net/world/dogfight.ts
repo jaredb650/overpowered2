@@ -222,7 +222,7 @@ class GuestAiJet implements ExtraTarget, MissileTarget {
       this.position.z = damp(this.position.z, this.targetPos.z, 14, dt);
       this.yaw = dampAngle(this.yaw, this.targetYaw, 14, dt);
       this.pitch = damp(this.pitch, this.targetPitch, 14, dt);
-      this.roll = damp(this.roll, this.targetRoll, 14, dt);
+      this.roll = dampAngle(this.roll, this.targetRoll, 14, dt);
     }
     this.velocity.lerp(this.targetVel, clamp(dt * 12, 0, 1));
     this.syncVisual(dt);
