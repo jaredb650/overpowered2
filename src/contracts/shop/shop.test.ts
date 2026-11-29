@@ -306,3 +306,36 @@ describe('implants', () => {
     expect(shop.credits).toBe(10_000 - IMPLANTS.berserk.price - 1500 - IMPLANTS.butcher.price);
   });
 });
+
+describe('cheat actions', () => {
+  it('unlocks every weapon in the shop regardless of wave cleared, resets on a new run, and still charges credits', () => {
+    breakAfter(0, 5000);
+    expect(shop.buy({ kind: 'weapon', id: 'lance' })).toBe(`Released after wave ${WEAPON_WARES.lance!.wave}`);
+    shop.setWeaponsUnlocked(true);
+    expect(shop.weaponOffers().every(o => !o.locked)).toBe(true);
+    expect(shop.buy({ kind: 'weapon', id: 'lance' })).toBeNull();
+    expect(r.weapons.owned.has('lance')).toBe(true);
+    expect(shop.credits).toBe(5000 - WEAPON_WARES.lance!.price);
+    // Reset puts wave locks back.
+    shop.reset();
+    expect(shop.weaponsUnlocked).toBe(false);
+    expect(shop.weaponOffers().find(o => o.act.id === 'piledriver')!.locked).toBe(true);
+  });
+
+  it('adds 1000 credits and unlocks shop weapons through Lab, emitting shop:refresh', async () => {
+    const { Lab } = await import('../../lab');
+    const ctx = r.ctx as Ctx & { contracts: { shop: CrucibleShop; wallet: CrucibleShop } };
+    ctx.contracts = { ...ctx.contracts, shop, wallet: shop } as typeof ctx.contracts;
+    const lab = Object.assign(Object.create(Lab.prototype), { ctx }) as InstanceType<typeof Lab>;
+    let refreshes = 0;
+    ctx.events.on('shop:refresh', () => refreshes++);
+    breakAfter(0, 0);
+    lab.addCredits(1000);
+    expect(shop.credits).toBe(1000);
+    expect(refreshes).toBe(1);
+    lab.unlockShopWeapons();
+    expect(shop.weaponsUnlocked).toBe(true);
+    expect(refreshes).toBe(2);
+    expect(shop.weaponOffers().every(o => !o.locked)).toBe(true);
+  });
+});

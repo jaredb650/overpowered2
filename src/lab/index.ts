@@ -99,6 +99,8 @@ export class Lab {
       giveAll: () => this.giveAll(),
       refillReserves: () => ctx.weapons.addAmmo(1),
       maxGrenades: () => ctx.weapons.addGrenades(TUNING.grenade.max),
+      addCredits: n => this.addCredits(n),
+      unlockShopWeapons: () => this.unlockShopWeapons(),
       gallery: () => this.gallery(),
       heavy: id => this.heavy(id),
       doorGun: () => ctx.progression.boardCallIn('doorGunner'),
@@ -158,6 +160,11 @@ export class Lab {
       this.changed();
       ctx.player.modifiers.invulnerable = false;
       ctx.weapons.modifiers.bottomlessMag = false;
+      if (ctx.contracts?.shop?.weaponsUnlocked) {
+        ctx.contracts.shop.setWeaponsUnlocked(false);
+        this.panel.syncShop(false);
+        ctx.events.emit('shop:refresh', {});
+      }
     });
     window.addEventListener('keydown', e => this.onKey(e), true);
     document.getElementById('game')!.addEventListener('mousedown', () => {
@@ -180,6 +187,27 @@ export class Lab {
   /** Every weapon in play, straight into the set: `give` would raise an unlock banner for each one, on every boot. */
   giveAll(): void {
     for (const id of WEAPON_ORDER) if (inPlay(id)) (this.ctx.weapons.owned as Set<WeaponId>).add(id);
+  }
+
+  /** Adds credits to the active shop or defense wallet (or dogfight carrier) and refreshes any open shop menu. */
+  addCredits(amount = 1000): void {
+    const wallet = this.ctx.contracts?.wallet;
+    if (wallet) {
+      wallet.earn(amount);
+    } else {
+      const carrier = (this.ctx.waves as unknown as { carrier?: { addCredits?(n: number): void } } | undefined)?.carrier;
+      carrier?.addCredits?.(amount);
+    }
+    this.ctx.events?.emit('shop:refresh', {});
+  }
+
+  /** Unlocks every weapon in the shop regardless of waves cleared and refreshes any open shop menu. */
+  unlockShopWeapons(): void {
+    const shop = this.ctx.contracts?.shop;
+    if (!shop) return;
+    shop.setWeaponsUnlocked(true);
+    this.panel?.syncShop(shop.weaponsUnlocked);
+    this.ctx.events?.emit('shop:refresh', {});
   }
 
   /** Progression's implant loadout (src/progression/implants.ts), which the interface does not carry. */
@@ -386,6 +414,7 @@ export class Lab {
     this.panel.syncMods(this.modHands.mods, this.modHands.fitted);
     this.panel.syncImplants(this.loadout.owned, this.loadout.fitted);
     this.panel.syncChips(this.chips.owned, this.chips.fitted, this.chips.slots);
+    this.panel.syncShop(this.ctx.contracts?.shop?.weaponsUnlocked ?? false);
     const { enemies, time } = this.ctx;
     const stats = this.game.stats();
     const world = this.paused ? 'paused' : `${time.slowmo.toFixed(2)}x`;

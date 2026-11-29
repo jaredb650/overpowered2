@@ -94,6 +94,11 @@ export class ShopScreen implements Screen {
     addEventListener('keydown', e => {
       if (this.hud.screens.name === 'shop' && e.code === 'KeyE' && !e.repeat) this.leave();
     });
+    this.ctx.events.on('shop:refresh', () => {
+      if (this.hud.screens.name !== 'shop') return;
+      this.confirm.close();
+      this.refresh(this.nav?.index ?? 0);
+    });
   }
 
   private refresh(keep: number): void {

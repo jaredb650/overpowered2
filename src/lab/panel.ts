@@ -103,6 +103,10 @@ export interface PanelActions {
   refillReserves(): void;
   /** Grenades to the carry limit: the arsenal box's floor is the only other way in. */
   maxGrenades(): void;
+  /** Adds credits to the active shop/defense wallet for testing purchases. */
+  addCredits(amount: number): void;
+  /** Unlocks all weapons in the shop regardless of wave cleared. */
+  unlockShopWeapons(): void;
   /** A weapon mod: hand it over, or fit it (granting it first) or take it off. */
   mod(id: ModId, act: ModCheat): void;
   /** An implant: hand it over, or fit it (granting it, opening every slot, and replacing its class) or take it off. */
@@ -149,6 +153,7 @@ export class LabPanel {
   private readonly implantButtons = new Map<ImplantId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
   private readonly chipButtons = new Map<ChipId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
   private chipSlotButton: HTMLButtonElement | null = null;
+  private shopWeaponsButton: HTMLButtonElement | null = null;
 
   /** `vehicles`: this map runs them. The Crucible does not, and a row of buttons that do nothing is a trap. */
   constructor(private readonly s: LabSettings, private readonly on: PanelActions, private readonly vehicles = true) {
@@ -269,7 +274,11 @@ export class LabPanel {
     this.button(kit, 'Give all weapons', () => this.on.giveAll());
     this.button(kit, 'Refill reserves', () => this.on.refillReserves());
     this.button(kit, 'Max grenades', () => this.on.maxGrenades());
+    this.button(kit, '+1000 credits', () => this.on.addCredits(1000));
     this.el.append(kit);
+    const shop = el('div', 'lab-row');
+    this.shopWeaponsButton = this.button(shop, 'Unlock all weapons in shop', () => this.on.unlockShopWeapons());
+    this.el.append(shop);
     this.check(this.el, 'God mode', 'god');
     // Every weapon by name, in key order: a family's members sit side by side.
     this.el.append(el('h2', '', 'DRAW A WEAPON'));
@@ -487,6 +496,11 @@ export class LabPanel {
       b.fit.classList.toggle('on', fitted.includes(id));
     }
     this.chipSlotButton?.classList.toggle('on', slots >= 2);
+  }
+
+  /** Lit while every weapon is unlocked in the shop regardless of wave cleared. */
+  syncShop(weaponsUnlocked: boolean): void {
+    this.shopWeaponsButton?.classList.toggle('on', weaponsUnlocked);
   }
 
   setStatus(text: string): void {

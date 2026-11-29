@@ -164,6 +164,11 @@ export class ProcurementScreen implements Screen {
       if (e.code === 'KeyE') this.leave();
       if (e.code === 'KeyX' || e.code === 'Delete') this.sellFocused();
     });
+    this.ctx.events.on('shop:refresh', () => {
+      if (this.hud.screens.name !== 'procurement') return;
+      this.confirm.close();
+      this.refresh(this.nav?.index ?? 0);
+    });
   }
 
   /** Co-op: the wave started under the open shop and it has been told to shut; and how long a wave has been seen running. */

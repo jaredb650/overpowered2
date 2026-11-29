@@ -42,6 +42,8 @@ export interface ShopView {
   chipSlots: number;
   /** The resupplies that would do nothing now: every reserve, the health or the armour already full. */
   full?: ReadonlySet<SupplyId>;
+  /** Cheat: every weapon in the shop is unlocked regardless of waves cleared. */
+  weaponsUnlocked?: boolean;
 }
 
 export interface ShopOffer {
@@ -82,7 +84,7 @@ export function weaponOffers(v: ShopView, wares = WEAPON_WARES): ShopOffer[] {
   return listedWeapons().map(id => {
     const ware = wares[id]!;
     const owned = v.owned.has(id);
-    const locked = lockOf(ware, v);
+    const locked = !v.weaponsUnlocked && lockOf(ware, v);
     const why = owned ? (issued(ware) ? 'Issued' : 'Owned') : locked ? lockLine(ware) : between(v) ?? afford(ware.price, v);
     const sale = owned ? { refund: refundFor(id, v, wares), sell: sellWhy(id, v, wares) } : {};
     return { act: { kind: 'weapon', id }, ware, owned, fitted: false, locked, why, ...sale };

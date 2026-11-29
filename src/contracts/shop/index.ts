@@ -18,6 +18,8 @@ declare module '../../core/contracts' {
   interface GameEvents {
     /** E at a supply pod: the HUD puts the Crucible's shop up and pauses the run under it. */
     'shop:open': Record<string, never>;
+    /** Cheat panel changed credits or shop locks: any open shop menu re-reads its offers. */
+    'shop:refresh': Record<string, never>;
   }
 }
 
@@ -45,6 +47,8 @@ export class CrucibleShop {
   credits = 0;
   /** Credits earned this run, for the tests. */
   earned = 0;
+  /** Cheat: every weapon in the shop is unlocked regardless of waves cleared. */
+  weaponsUnlocked = false;
   /** A wave has just been cleared: the break that follows is lengthened to `SUPPLY_BREAK` once it has begun. */
   private stretch = false;
 
@@ -68,6 +72,7 @@ export class CrucibleShop {
   reset(): void {
     this.credits = this.earned = 0;
     this.stretch = false;
+    this.weaponsUnlocked = false;
   }
 
   update(): void {
@@ -90,6 +95,11 @@ export class CrucibleShop {
     this.earned += amount;
   }
 
+  /** Cheat: unlocks (or re-locks) every weapon in the shop regardless of wave cleared. */
+  setWeaponsUnlocked(on: boolean): void {
+    this.weaponsUnlocked = on;
+  }
+
   get inBreak(): boolean {
     return SHOP_ANYTIME || this.ctx.waves.phase === 'intermission';
   }
@@ -103,6 +113,7 @@ export class CrucibleShop {
       owned: w.owned, mods: w.mods, fitted: w.fitted,
       implants: this.loadout.owned, implantsFitted: this.loadout.fitted, slots: this.loadout.slots,
       chips: this.chips.owned, chipsFitted: this.chips.fitted, chipSlots: this.chips.slots, full: this.full(),
+      weaponsUnlocked: this.weaponsUnlocked,
     };
   }
 
