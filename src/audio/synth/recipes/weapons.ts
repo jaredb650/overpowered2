@@ -419,7 +419,8 @@ export const weapons = [
     clank(s, s.r(760, 980), 0.8, 0.06);
     s.osc('sine', [[0, 200], [0.05, 120]], 0.09).env(perc(0.06, 0.6)).out();
   }),
-  r('grenade_explode', { dur: 2.6, n: 2, mix: 'blast', expect: { attackMs: [0, 12], minSub: 0.08 } }, s => {
+  // Synthesized fallback for grenade_explode_close / grenade_explode_far while samples load or if missing.
+  r('grenade_explode_synth', { dur: 2.6, n: 2, mix: 'blast', expect: { attackMs: [0, 12], minSub: 0.08 } }, s => {
     blast(s, { size: 0.8, crack: 1.1, crackle: 0.55, tail: 0.45 });
   }),
 

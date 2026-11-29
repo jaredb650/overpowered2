@@ -19,7 +19,7 @@ import { MIX } from './mix';
 import { Reactions, bodyHitLevels, hitWeight } from './reactions';
 import { ROOMS, ROOM_IDS, generateImpulse, measureT60, roomForZone } from './reverb';
 import { trimFor } from './synth/render';
-import { airCutoff, attenuation, wetness } from './voices';
+import { airCutoff, attenuation, distanceBlend, wetness } from './voices';
 import { TUNING, WEAPONS } from '../weapons/data';
 
 const RATE = 48000;
@@ -31,11 +31,15 @@ function sine(freq: number, seconds: number, envelope: (t: number) => number = (
 }
 
 describe('catalogue', () => {
-  it('resolves every alias, group member and stack layer', () => {
+  it('resolves every alias, group member, stack layer and distance blend', () => {
     for (const [alias, target] of Object.entries(ALIASES)) expect(CATALOG.has(target), `${alias} -> ${target}`).toBe(true);
     for (const def of CATALOG.values()) {
       for (const member of def.members ?? []) expect(lookup(member), `${def.id} member ${member}`).toBeDefined();
       for (const layer of def.layers ?? []) expect(lookup(layer.id), `${def.id} layer ${layer.id}`).toBeDefined();
+      if (def.distance) {
+        expect(lookup(def.distance.close), `${def.id} close ${def.distance.close}`).toBeDefined();
+        expect(lookup(def.distance.far), `${def.id} far ${def.distance.far}`).toBeDefined();
+      }
     }
   });
 
@@ -606,6 +610,29 @@ describe('distance', () => {
     expect(ratio(60)).toBeGreaterThan(ratio(20));
     expect(wetness(80, near, attenuation(80, near, far))).toBeLessThan(wetness(6, near, attenuation(6, near, far)));
     expect(wetness(far, near, 0)).toBe(0);
+  });
+
+  it('crossfades close and far recordings at equal power across [from, to]', () => {
+    expect(distanceBlend(0, 18, 45)).toEqual({ close: 1, far: 0 });
+    expect(distanceBlend(18, 18, 45)).toEqual({ close: 1, far: 0 });
+    const mid = distanceBlend(31.5, 18, 45);
+    expect(mid.close).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(mid.far).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(Math.hypot(mid.close, mid.far)).toBeCloseTo(1, 5);
+    expect(distanceBlend(45, 18, 45)).toEqual({ close: 0, far: 1 });
+    expect(distanceBlend(120, 18, 45)).toEqual({ close: 0, far: 1 });
+  });
+
+  it('wires grenade_explode to close and far recordings on disk with a synth fallback', () => {
+    const def = lookup('grenade_explode')!;
+    expect(def.kind).toBe('distance');
+    expect(def.distance).toEqual({ close: 'grenade_explode_close', far: 'grenade_explode_far', from: 18, to: 45 });
+    for (const id of [def.distance!.close, def.distance!.far]) {
+      const sampleDef = lookup(id)!;
+      expect(sampleDef.kind).toBe('sample');
+      expect(statSync(join(__dirname, '../../public/audio/sfx', sampleDef.file!)).size).toBeGreaterThan(1000);
+      expect(lookup(sampleDef.fallback!)?.kind).toBe('synth');
+    }
   });
 });
 

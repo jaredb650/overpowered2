@@ -12,13 +12,13 @@ import { clamp, damp, rand } from '../core/math';
 import { arbitrate } from './allocator';
 import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
-import { ALIASES, CATALOG, lookup, synthCount, type SoundDef } from './catalog';
+import { ALIASES, CATALOG, lookup, synthCount, type DistanceBlend, type SoundDef } from './catalog';
 import { PlayerFoley } from './foley';
 import { Mixer } from './mixer';
 import { MusicPlayer, type MusicSource } from './music';
 import { Reactions } from './reactions';
 import { roomForZone, type RoomId } from './reverb';
-import { DEAD_HANDLE, Voice, VoiceHandle, airCutoff, attenuation, kRate, wetness } from './voices';
+import { DEAD_HANDLE, Voice, VoiceHandle, airCutoff, attenuation, distanceBlend, kRate, wetness } from './voices';
 
 /**
  * Pool sizes are the ceiling. `VOICE_BUDGETS` in budget.ts is what the 3D and 2D pools may use together, which the
@@ -359,12 +359,54 @@ export class AudioEngine implements AudioSystem {
       this.play(members[i]!, options);
       return;
     }
+    if (def.kind === 'distance') {
+      this.playDistance(def.distance!, options);
+      return;
+    }
     // A sample that failed to load, or has not landed yet, still has something to say.
     if (!sound.buffers && def.fallback) {
       this.play(def.fallback, options);
       return;
     }
     this.startVoice(sound, options, NO_LAYER, 0);
+  }
+
+  private playDistance(blend: DistanceBlend, options: PlayOptions): void {
+    const ac = this.ac;
+    if (!ac) return;
+    const pos = options.position;
+    let d = 0;
+    if (pos) {
+      const dx = pos.x - this.listener.x;
+      const dy = pos.y - this.listener.y;
+      const dz = pos.z - this.listener.z;
+      d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!Number.isFinite(d)) {
+        this.counts.invalid++;
+        return;
+      }
+    }
+    const { close, far } = distanceBlend(d, blend.from, blend.to);
+    const resolve = (id: string): Sound | undefined => {
+      const s = this.find(id);
+      if (!s) return undefined;
+      return !s.buffers && s.def.fallback ? this.find(s.def.fallback) : s;
+    };
+    const closeSound = close > 0 ? resolve(blend.close) : undefined;
+    const farSound = far > 0 ? resolve(blend.far) : undefined;
+    if (closeSound && farSound) {
+      if (closeSound === farSound) {
+        // Both samples fell back to the same synth before loading finished: play it once at full level.
+        this.startVoice(closeSound, options, NO_LAYER, 0);
+        return;
+      }
+      const when = ac.currentTime + LAYER_LEAD;
+      this.startVoice(closeSound, options, { id: closeSound.def.id, volume: close }, when);
+      this.startVoice(farSound, options, { id: farSound.def.id, volume: far }, when);
+      return;
+    }
+    if (closeSound) this.startVoice(closeSound, options, NO_LAYER, 0);
+    else if (farSound) this.startVoice(farSound, options, NO_LAYER, 0);
   }
 
   playOneOf(ids: readonly string[], options?: PlayOptions): void {
@@ -377,7 +419,9 @@ export class AudioEngine implements AudioSystem {
     const when = ac.currentTime + LAYER_LEAD;
     for (const layer of layers) {
       const sound = this.find(layer.id);
-      if (sound && sound.def.kind !== 'stack' && sound.def.kind !== 'group') this.startVoice(sound, options, layer, when);
+      if (sound && sound.def.kind !== 'stack' && sound.def.kind !== 'group' && sound.def.kind !== 'distance') {
+        this.startVoice(sound, options, layer, when);
+      }
     }
   }
 

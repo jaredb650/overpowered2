@@ -31,7 +31,7 @@ function buildReport(engine: AudioEngine): { lines: Line[]; failures: number; se
   let seconds = 0;
   let bytes = 0;
   for (const def of CATALOG.values()) {
-    if (def.kind === 'group' || def.kind === 'stack') continue;
+    if (def.kind === 'group' || def.kind === 'stack' || def.kind === 'distance') continue;
     const buffers = engine.buffersOf(def.id);
     const stats = buffers.map(b => analyze(channelsOf(b), b.sampleRate));
     for (const b of buffers) {

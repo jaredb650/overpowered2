@@ -48,6 +48,14 @@ export function wetness(distance: number, near: number, attenuated: number): num
   return (1 + 2.2 * clamp((distance - near) / 60)) * Math.sqrt(attenuated);
 }
 
+/** Equal-power crossfade weights between a close and a far recording across `[from, to]` meters. */
+export function distanceBlend(distance: number, from: number, to: number): { close: number; far: number } {
+  if (distance <= from) return { close: 1, far: 0 };
+  if (distance >= to || to <= from) return { close: 0, far: 1 };
+  const angle = ((distance - from) / (to - from)) * Math.PI * 0.5;
+  return { close: Math.cos(angle), far: Math.sin(angle) };
+}
+
 export class Voice implements VoiceSlot {
   soundId: string | null = null;
   family: string | undefined = undefined;

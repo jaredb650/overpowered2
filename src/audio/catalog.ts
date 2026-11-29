@@ -16,7 +16,16 @@ import { vehicles } from './synth/recipes/vehicles';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
 
-export type SoundKind = 'sample' | 'synth' | 'group' | 'stack';
+export type SoundKind = 'sample' | 'synth' | 'group' | 'stack' | 'distance';
+
+export interface DistanceBlend {
+  readonly close: string;
+  readonly far: string;
+  /** Meters inside which only `close` plays. */
+  readonly from: number;
+  /** Meters beyond which only `far` plays. Equal-power crossfade between `from` and `to`. */
+  readonly to: number;
+}
 
 export interface SoundDef extends MixProfile {
   id: string;
@@ -33,6 +42,8 @@ export interface SoundDef extends MixProfile {
   members?: readonly string[];
   /** Stack: all of these on the same audio frame. */
   layers?: readonly SoundLayer[];
+  /** Distance: crossfades between a close and a far sound based on distance to the listener. */
+  distance?: DistanceBlend;
 }
 
 /** Lifts the first game's levels to use the headroom a 1.0 master gives. */
@@ -74,6 +85,10 @@ const samples: SoundDef[] = [
   sample('hellfire_shot.mp3', 'gun', 0.3, { maxVoices: 3 }),
 
   sample('rocket_explosion.mp3', 'blast', 0.25, { pitchJitter: 0.05 }),
+  // Owner-supplied close & distant grenade explosions (2026-11-29): close hits punchy above rocket (0.34 vs 0.277);
+  // far opens up beyond 18 m with wider near knee (28 m) so distant blasts carry across courtyards and streets.
+  { ...shot('grenade_explode_close', 'grenade_explode_close.mp3', 'blast', 0.34, 0.2581, { pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
+  { ...shot('grenade_explode_far', 'grenade_explode_far.mp3', 'blast', 0.32, 0.1020, { near: 28, far: 340, pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
   sample('hellfirebullet_explode.mp3', 'blastSmall', 0.25, { maxVoices: 4, perFrame: 2 }),
   sample('hellfirerocket_explode.mp3', 'blast', 0.7, { priority: 10, maxVoices: 3, duck: [0.55, 1.5] }),
   // Doc 05: the shell cascade's BRRRT is voices being cut at 20 Hz. Four voices, oldest out.
@@ -746,6 +761,15 @@ const stacks: SoundDef[] = [
   stack('perk_berserk', [{ id: 'perk_berserk1' }, { id: 'perk_berserk2' }, { id: 'perk_berserk3' }]),
 ];
 
+function distance(id: string, close: string, far: string, from: number, to: number, mix: MixClass = 'blast'): SoundDef {
+  return { ...MIX[mix], id, kind: 'distance', loop: false, distance: { close, far, from, to } };
+}
+
+const distances: SoundDef[] = [
+  // Close crack inside 18 m, equal-power crossfade across 18..45 m, pure distant boom beyond 45 m.
+  distance('grenade_explode', 'grenade_explode_close', 'grenade_explode_far', 18, 45),
+];
+
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
   ...pickups, ...progress, ...ui, ...world, ...vehicles, ...stealth,
@@ -784,7 +808,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...packs, ...groups, ...stacks,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...packs, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
