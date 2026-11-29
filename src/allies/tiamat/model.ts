@@ -50,7 +50,6 @@ export type TiamatClawAction =
   | 'idle'
   | 'windup'
   | 'sweep'
-  | 'slam'
   | 'grab_hold'
   | 'throw_release'
   | 'roar'
@@ -179,8 +178,10 @@ export class TiamatModel {
   private howitzerPitchCurr = 0;
   private lastAction: TiamatClawAction = 'idle';
   private animTime = 0;
+  private actionBlendLeft = 0;
+  private readonly prevActionQ = new Map<number, THREE.Quaternion>();
 
-  /** Fires true on the frame a heavy footfall lands so the controller can emit dust & stomps. */
+  /** Fires true on the frame a heavy footfall lands so the controller can emit dust & footsteps. */
   footstepNow = false;
   /** World side sign of the foot that just landed (+1 left, -1 right). */
   footstepSide = 1;
@@ -246,6 +247,19 @@ export class TiamatModel {
       this.char.setShadowActive?.(true);
       this.root.add(this.char.root);
       this.fallbackRoot.visible = false;
+
+      // CRITICAL: `this.char.root` stays at local (0,0,0) inside `this.root` (which carries TIAMAT's world
+      // position & yaw). Setting `treadmill = true` tells `HumanoidAnimator` to drive full Juggernaut walk &
+      // run leg strides directly from `_loco.speed` / `_loco.moveZ` and fire `onFootstep` on real foot plants!
+      const anim = this.char.anim as unknown as {
+        treadmill?: boolean;
+        onFootstep?: ((x: number, y: number, z: number, strength: number) => void) | null;
+      };
+      anim.treadmill = true;
+      anim.onFootstep = () => {
+        this.footstepNow = true;
+        this.footstepSide = this.footstepSide > 0 ? -1 : 1;
+      };
 
       // Reparent shoulder 105 mm howitzer, right-arm 30 mm vulcan, left siege claw, and twin eye anchors
       // directly onto the live skinned bones of the 22k-tri baked TIAMAT skeleton!
@@ -491,8 +505,9 @@ export class TiamatModel {
     const speed = Math.max(0, input.speed);
     const moving = speed > 0.25;
 
-    // Footstep cadence aligned with Juggernaut heavy stride
-    if (moving) {
+    // Synthetic footstep cadence only for headless/fallback proxy; when `this.char` is mounted,
+    // `HumanoidAnimator.onFootstep` fires `this.footstepNow = true` on real physical foot plants!
+    if (!this.char && moving) {
       const freq = 1.65 + clamp(speed / 10.5, 0, 1) * 1.15;
       this.stridePhase += dt * freq * Math.PI * 2;
       const half = Math.floor(this.stridePhase / Math.PI);
@@ -505,6 +520,11 @@ export class TiamatModel {
 
     // 1. Advance real baked `Character` + `HumanoidAnimator` when loaded
     if (this.char) {
+      if (input.clawAction !== this.lastAction && !this.isContinuousPhasePair(this.lastAction, input.clawAction)) {
+        this.captureBlendPose();
+        this.actionBlendLeft = 0.14;
+      }
+
       _loco.speed = speed;
       _loco.moveX = 0;
       _loco.moveZ = moving ? 1 : 0;
@@ -512,18 +532,13 @@ export class TiamatModel {
       _loco.aimPitch = clamp(input.headPitch, -0.45, 0.45);
       _loco.grounded = true;
 
-      // Trigger one-shot built-in animator actions on major transitions
-      if (input.clawAction !== this.lastAction) {
-        if (input.clawAction === 'roar' || input.clawAction === 'taunt_chestbeat') this.char.anim.play('roar', 0.85);
-        else if (input.clawAction === 'sweep' || input.clawAction === 'slam') this.char.anim.play('attackHeavy', 1.25);
-        else if (input.clawAction === 'throw_release') this.char.anim.play('throw', 1.35);
-      }
-
+      // Never trigger generic HumanoidAnimator clips (`attackHeavy` overhead slam, `roar`, `throw`) —
+      // our bespoke bone overrides drive every TIAMAT combat animation cleanly without mid-move cancelling!
       this.char.anim.setLocomotion(_loco);
       this.char.anim.update(dt, 0);
 
       // Layer custom expressive bone overrides on top of HumanoidAnimator for every heavy attack, mobile move, and taunt
-      this.applyCombatBoneOverrides(input);
+      this.applyCombatBoneOverrides(dt, input);
 
       if (input.hitFlash > 0.05) {
         (this.char as unknown as { hitFlash?: (n: number) => void }).hitFlash?.(input.hitFlash * 0.45);
@@ -613,7 +628,36 @@ export class TiamatModel {
     this.root.updateMatrixWorld(true);
   }
 
-  private applyCombatBoneOverrides(input: TiamatPoseInput): void {
+  private isContinuousPhasePair(from: TiamatClawAction, to: TiamatClawAction): boolean {
+    return (from === 'windup' && to === 'sweep')
+      || (from === 'vulcan_windup' && to === 'vulcan_fire')
+      || (from === 'howitzer_aim' && to === 'howitzer_fire')
+      || (from === 'palm_charge' && to === 'palm_blast_release')
+      || (from === 'grab_hold' && to === 'throw_release');
+  }
+
+  private captureBlendPose(): void {
+    const bones = this.char?.bones;
+    if (!bones) return;
+    const tracked = [
+      H.spine, H.chest, H.head,
+      H.upperArmL, H.foreArmL, H.upperArmR, H.foreArmR,
+      H.thighL, H.thighR, H.shinL, H.shinR,
+    ];
+    for (let i = 0; i < tracked.length; i++) {
+      const idx = tracked[i]!;
+      const b = bones[idx];
+      if (!b) continue;
+      let q = this.prevActionQ.get(idx);
+      if (!q) {
+        q = new THREE.Quaternion();
+        this.prevActionQ.set(idx, q);
+      }
+      q.copy(b.quaternion);
+    }
+  }
+
+  private applyCombatBoneOverrides(dt: number, input: TiamatPoseInput): void {
     const bones = this.char?.bones;
     if (!bones) return;
     const spine = bones[H.spine];
@@ -847,9 +891,64 @@ export class TiamatModel {
         _qOverride.setFromEuler(_euler.set(-0.78, 0, 0));
         foreR.quaternion.slerp(_qOverride, 0.92);
       }
+    } else if (input.clawAction === 'windup') {
+      // Coil torso hard right and draw the massive right-arm 30 mm minigun wide out to his right at chest height!
+      rightArmHandled = true;
+      const coil = 1 - Math.pow(1 - p, 2);
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.06 * coil, -0.28 * coil, 0.04 * coil));
+        spine.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.1 * coil, -0.64 * coil, 0.08 * coil));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-1.32 * coil - 0.14 * (1 - coil), -1.16 * coil, -0.58 * coil - 0.12 * (1 - coil)));
+        upperR.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.88 + 0.48 * coil, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperL && foreL) {
+        // Left siege claw braced forward-left to load rotational torque
+        _qOverride.setFromEuler(_euler.set(-0.72 * coil, 0.34 * coil, 0.34 * coil));
+        upperL.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(-0.78 * coil, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.84);
+      }
+    } else if (input.clawAction === 'sweep') {
+      // Brutal 160-degree horizontal right-arm 30 mm minigun swipe across his front (running legs stay free!)
+      rightArmHandled = true;
+      const swing = 1 - Math.pow(1 - clamp(p / 0.56, 0, 1), 3);
+      const settle = p > 0.72 ? clamp((p - 0.72) / 0.28, 0, 1) : 0;
+      const arc = Math.sin(clamp(p / 0.72, 0, 1) * Math.PI);
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.08 * arc, (-0.28 + swing * 0.62) * (1 - settle * 0.55), 0));
+        spine.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.16 * arc, (-0.64 + swing * 1.38) * (1 - settle * 0.55), -0.06 * swing * (1 - settle)));
+        chest.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperR && foreR) {
+        const yawR = (-1.16 + swing * 2.34) * (1 - settle * 0.45);
+        const pitchR = -1.36 + settle * 0.68;
+        const rollR = (-0.58 + swing * 0.84) * (1 - settle * 0.5);
+        _qOverride.setFromEuler(_euler.set(pitchR, yawR, rollR));
+        upperR.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(-0.40 + swing * 0.24 - settle * 0.45, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.96);
+      }
+      if (upperL && foreL) {
+        // Left siege claw counter-swings wide behind for momentum balance
+        _qOverride.setFromEuler(_euler.set(-0.72 + swing * 0.96, 0.34 - swing * 0.74, 0.34 + swing * 0.24));
+        upperL.quaternion.slerp(_qOverride, 0.84 * (1 - settle * 0.4));
+        _qOverride.setFromEuler(_euler.set(-0.78 + swing * 0.36, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.84 * (1 - settle * 0.4));
+      }
     }
 
-    // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt stance
+    // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt/melee stance
     if (!rightArmHandled && upperR && foreR) {
       const firing = input.vulcanSpinRate > 0.05;
       if (firing) {
@@ -889,35 +988,6 @@ export class TiamatModel {
             _qOverride.setFromEuler(_euler.set(0.16 * whip, 0.38 * whip - 0.18, 0));
             chest.quaternion.slerp(_qOverride, 0.68);
           }
-          break;
-        }
-        case 'windup': {
-          // Pull massive siege claw back and low for a devastating crowd sweep / vehicle uppercut while running!
-          _qOverride.setFromEuler(_euler.set(-0.25, -0.68 * p, 0.78 * p));
-          upperL.quaternion.slerp(_qOverride, 0.92);
-          _qOverride.setFromEuler(_euler.set(-0.72 * p, 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.92);
-          break;
-        }
-        case 'sweep': {
-          // Huge 200-degree horizontal clothesline & uppercut launch while striding!
-          const arc = Math.sin(p * Math.PI);
-          _qOverride.setFromEuler(_euler.set(-1.25 - arc * 0.42, -0.65 + p * 1.92, 0.65 - p * 0.45));
-          upperL.quaternion.slerp(_qOverride, 0.96);
-          _qOverride.setFromEuler(_euler.set(-0.25, 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.96);
-          if (chest) {
-            _qOverride.setFromEuler(_euler.set(0.1 * arc, -0.25 + p * 0.62, 0));
-            chest.quaternion.slerp(_qOverride, 0.62);
-          }
-          break;
-        }
-        case 'slam': {
-          const drop = clamp((p - 0.18) / 0.82);
-          _qOverride.setFromEuler(_euler.set(-2.35 + drop * 2.15, 0.12, 0.18));
-          upperL.quaternion.slerp(_qOverride, 0.96);
-          _qOverride.setFromEuler(_euler.set(-0.35 * (1 - drop), 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.96);
           break;
         }
         case 'roar': {
@@ -974,6 +1044,18 @@ export class TiamatModel {
     if (chest && input.clawAction === 'roar') {
       _qOverride.setFromEuler(_euler.set(-0.16, 0, 0));
       chest.quaternion.slerp(_qOverride, 0.52);
+    }
+
+    // Smoothly blend across discrete action transitions (zero popping on entry or exit!)
+    if (this.actionBlendLeft > 0) {
+      this.actionBlendLeft = Math.max(0, this.actionBlendLeft - dt);
+      const keepPrev = clamp(this.actionBlendLeft / 0.14, 0, 1);
+      if (keepPrev > 0.005) {
+        for (const [idx, prevQ] of this.prevActionQ) {
+          const b = bones[idx];
+          if (b) b.quaternion.slerp(prevQ, keepPrev);
+        }
+      }
     }
   }
 

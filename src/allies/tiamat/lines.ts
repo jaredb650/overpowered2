@@ -8,6 +8,7 @@ import type { Tone } from '../../enemies/commander/adaptations';
 
 export type TiamatLineKind =
   | 'deploy'
+  | 'death'
   | 'eyebeam'
   | 'throw'
   | 'melee'
@@ -195,10 +196,27 @@ export const TIAMAT_COMBAT_LINES: readonly TiamatLine[] = [
     tone: 'irritated',
     cue: 'arrogant booming mockery aimed at his contractor ally',
   },
+
+  // ---- Defeat / Chassis Disabled ----
+  {
+    id: 'tiamat.combat.death.1',
+    kind: 'death',
+    text: 'Impossible! This chassis will be rebuilt—and I will flatten this entire sector!',
+    tone: 'cracked',
+    cue: 'furious booming alien warlord roar cut off by static',
+  },
+  {
+    id: 'tiamat.combat.death.2',
+    kind: 'death',
+    text: 'Critical hull breach?! Remember this, vermin—TIAMAT does not stay buried!',
+    tone: 'irritated',
+    cue: 'outraged thunderous growl fading into radio static',
+  },
 ];
 
 const BY_KIND: Readonly<Record<TiamatLineKind, readonly TiamatLine[]>> = {
   deploy: TIAMAT_COMBAT_LINES.filter(l => l.kind === 'deploy'),
+  death: TIAMAT_COMBAT_LINES.filter(l => l.kind === 'death'),
   eyebeam: TIAMAT_COMBAT_LINES.filter(l => l.kind === 'eyebeam'),
   throw: TIAMAT_COMBAT_LINES.filter(l => l.kind === 'throw'),
   melee: TIAMAT_COMBAT_LINES.filter(l => l.kind === 'melee'),

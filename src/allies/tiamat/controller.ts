@@ -462,7 +462,6 @@ export class TiamatAlly {
     eyebeam: -1,
   };
   private meleeHitDone = false;
-  private meleeSlamMode = false;
   private grabCooldown = 0;
   private meleeCooldown = 0;
   private eyebeamCooldown = 5.0;
@@ -641,19 +640,19 @@ export class TiamatAlly {
     this.registerSoldierFoe();
     this.updateMarker();
 
-    // Dramatic landing dust ring, furnace embers & heavy thud
+    // Dramatic landing dust ring, furnace embers & TIAMAT bootup sequence (never stomp_impact!)
     const { fx, audio, render, camera } = this.ctx;
     fx.ring?.(this.position, UP, '#ff4e1c', 7.5);
     fx.smoke?.(_v0.copy(this.position).addScaledVector(UP, 0.8), 0x8b7d6b, 4.2, 2.2);
     fx.embers?.(_v0.copy(this.position).addScaledVector(UP, 2.2), 18, 2.4);
     render?.lights?.flash?.(_v0.copy(this.position).addScaledVector(UP, 2.6), 0xff4418, 24, 18, 0.28);
-    audio?.play?.('land_hard', { position: this.position, volume: 1.15, pitch: 0.62 });
-    audio?.play?.('stomp_impact', { position: this.position, volume: 0.95, pitch: 0.7 });
+    audio?.play?.('tiamat_bootup', { position: this.position, volume: 1.0, pitch: 1.0 });
+    audio?.play?.('tiamat_melee', { position: this.position, volume: 0.78, pitch: 0.85 });
     if (this.ctx.player?.position && this.ctx.player.position.distanceTo(this.position) < 28) {
       camera?.addTrauma?.(0.32);
     }
 
-    this.radio.bark('deploy', true);
+    this.radio.bark('deploy', this.position, true);
     this.ctx.hud?.feed?.('TIAMAT DEPLOYED — COUNCIL ANNIHILATION ENGINE ONLINE', '#ff4e26');
   }
 
@@ -713,6 +712,7 @@ export class TiamatAlly {
     this.ctx.audio?.play?.('vehicle_explode', { position: this.position, volume: 1.1, pitch: 0.75 });
     this.model.root.visible = false;
     this.deployed = false;
+    this.radio.bark('death', this.position, true);
     this.ctx.hud?.feed?.('TIAMAT CHASSIS DISABLED — REDEPLOY AT BADLANDS TERMINAL', '#ff4426');
   }
 
@@ -805,7 +805,7 @@ export class TiamatAlly {
   // ---- Main Frame Update ---------------------------------------------------------------------------------------
 
   update(dt: number): void {
-    this.radio.update(dt);
+    this.radio.update(dt, this.deployed ? this.position : null);
     this.rounds.update(dt);
     this.updateThrownBodies(dt);
     this.updatePalmOrbs(dt);
@@ -847,36 +847,26 @@ export class TiamatAlly {
     // 1. Acquire nearest/best hostile target (infantry crowd or enemy vehicle)
     this.acquireTarget();
 
-    // 2. Interrupt any taunt immediately if an enemy rushes into melee/grab distance!
-    if (this.isTauntAction(this.action)) {
-      const threatNear = this.countEnemiesWithin(this.position, TIAMAT_STATS.meleeRange) > 0
-        || this.findNearestGroundVehicle(TIAMAT_STATS.meleeRange) !== null;
-      if (threatNear) {
-        this.action = 'none';
-        this.actionClock = 0;
-        this.stopVulcanLoop();
-      }
-    }
-
-    // 3. Choose next primary action when idle
-    if (this.action === 'none') {
+    // 2. Strict animation completion lock: NEVER cancel an active primary action or an in-progress palm shot!
+    //    Wait until the current animation finishes cleanly before starting any new action.
+    if (this.action === 'none' && this.palmShotAnim <= 0) {
       this.choosePrimaryAction();
     }
 
-    // 4. Movement & steering (ZERO horizontal movement during stationary heavy attacks & taunts;
-    //    FULL running speed during melee sweeps, grabs, throws, and basic palm energy shots!)
+    // 3. Movement & steering (ZERO horizontal movement during stationary heavy attacks & taunts;
+    //    FULL running speed during horizontal minigun melee swipes, grabs, throws, and basic palm shots!)
     const speed = this.updateLocomotion(clampedDt);
     this.foeCenter.set(this.position.x, this.position.y + 2.05, this.position.z);
 
-    // 5. Advance active primary action (stationary windups/heavies, mobile melee/grab, or taunts)
+    // 4. Advance active primary action (stationary windups/heavies, mobile melee/grab, or taunts)
     this.updatePrimaryAction(clampedDt);
 
-    // 6. Basic mobile attack: uncharged crimson palm energy ball (only while moving/idle, only in front of him!)
-    if (this.action === 'none' && this.hasTarget) {
+    // 5. Basic mobile attack: uncharged crimson palm energy ball (only when no other anim is running, forward cone only!)
+    if (this.action === 'none' && this.palmShotAnim <= 0 && this.hasTarget) {
       this.tryMobilePalmShot();
     }
 
-    // 7. Sync world transform & procedural skeletal rig
+    // 6. Sync world transform & procedural skeletal rig
     this.model.root.position.copy(this.position);
     this.model.root.rotation.set(0, this.yaw, 0);
     this.populatePoseInput(speed);
@@ -944,7 +934,7 @@ export class TiamatAlly {
   }
 
   private choosePrimaryAction(): void {
-    // 1. Distance-based mobile melee / vehicle flip (works while running — ignores heavyRecovery!)
+    // 1. Distance-based mobile horizontal minigun melee swipe / vehicle flip (works while running!)
     const nearVehicle = this.findNearestGroundVehicle(TIAMAT_STATS.meleeRange);
     const nearWreck = this.findNearestTossableWreck(TIAMAT_STATS.meleeRange * 0.9);
     const nearCrowd = this.countEnemiesWithin(this.position, TIAMAT_STATS.meleeRange);
@@ -969,8 +959,10 @@ export class TiamatAlly {
       return;
     }
 
-    // 4. Expressive animated taunt after big kills, vehicle flips, or lulls when nobody is breathing down his neck
-    if (this.pendingTaunt && this.tauntCooldown <= 0 && nearCrowd === 0 && nearVehicle === null) {
+    // 4. Expressive animated taunt after big kills/flips when nobody is crowding him (plays to full completion!)
+    const tauntSafe = this.countEnemiesWithin(this.position, TIAMAT_STATS.meleeRange + 5.5) === 0
+      && this.findNearestGroundVehicle(TIAMAT_STATS.meleeRange + 5.5) === null;
+    if (this.pendingTaunt && this.tauntCooldown <= 0 && tauntSafe) {
       const t = this.pendingTaunt;
       this.pendingTaunt = null;
       this.startTaunt(t);
@@ -1146,7 +1138,7 @@ export class TiamatAlly {
   private onFootstep(): void {
     const { audio, fx, camera, player } = this.ctx;
     _v0.copy(this.position);
-    audio?.play?.('footstep_metal', { position: _v0, volume: 0.72, pitch: 0.54, pitchJitter: 0.05 });
+    audio?.play?.('tiamat_footstep', { position: _v0, volume: 0.92, pitch: 1.0, pitchJitter: 0.05 });
     fx.smoke?.(_v0.set(this.position.x, this.position.y + 0.15, this.position.z), 0x8a7d6a, 1.35, 0.75);
     if (player?.position) {
       const d = player.position.distanceTo(this.position);
@@ -1177,6 +1169,7 @@ export class TiamatAlly {
         this.tickHowitzerAim(dt);
         break;
       case 'howitzer_fire':
+        this.velocity.set(0, 0, 0);
         if (this.actionClock >= TIAMAT_STATS.howitzerFireDuration) {
           this.finishHeavyAction();
         }
@@ -1210,7 +1203,7 @@ export class TiamatAlly {
         }
         break;
       case 'melee_sweep':
-        if (!this.meleeHitDone && this.actionClock >= 0.12) {
+        if (!this.meleeHitDone && this.actionClock >= 0.14) {
           this.meleeHitDone = true;
           this.executeMeleeImpact();
         }
@@ -1238,6 +1231,7 @@ export class TiamatAlly {
   private startEyeBeamCharge(): void {
     this.action = 'eyebeam_charge';
     this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
     this.chargeStage = 0;
     this.beamHitBosses.clear();
     this.stopVulcanLoop();
@@ -1264,10 +1258,10 @@ export class TiamatAlly {
       volume: 0.52,
     }) ?? null;
 
-    // Planted foot stomp telegraph
-    this.ctx.audio?.play?.('stomp_impact', { position: this.position, volume: 0.72, pitch: 0.65 });
+    // Planted heavy stance footstep telegraph (never stomp_impact!)
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.95, pitch: 0.86 });
     this.ctx.fx.ring?.(this.position, UP, '#ff2e18', 4.5);
-    this.radio.bark('eyebeam');
+    this.radio.bark('eyebeam', this.position);
   }
 
   private tickEyeBeamCharge(dt: number): void {
@@ -1467,23 +1461,26 @@ export class TiamatAlly {
     this.finishHeavyAction();
   }
 
-  // ---- Stationary Heavy 2: Shoulder 105 mm Siege Howitzer (Planted Aim Windup -> Fire) -------------------------
+  // ---- Stationary Heavy 2: Shoulder 105 mm Siege Howitzer (Planted Aim Windup -> Fire, ZERO Movement!) ---------
 
   private startHowitzerAim(): void {
     this.action = 'howitzer_aim';
     this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
     this.howitzerLaserTick = 0;
     this.lockedAimPoint.copy(this.targetPoint);
 
-    // Planted artillery brace stomp & steam vent telegraph
-    this.ctx.audio?.play?.('stomp_impact', { position: this.position, volume: 0.85, pitch: 0.6 });
+    // Planted artillery brace footstep & steam vent telegraph (never stomp_impact!)
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.98, pitch: 0.84 });
     this.ctx.audio?.play?.('steam_burst', { position: this.position, volume: 0.62, pitch: 0.72 });
     this.ctx.fx.ring?.(this.position, UP, '#ffaa33', 4.8);
     this.ctx.fx.smoke?.(_v0.copy(this.position).addScaledVector(UP, 3.1), 0xb8b2a8, 1.8, 0.9);
-    if (Math.random() < 0.5) this.radio.bark('howitzer');
+    if (Math.random() < 0.5) this.radio.bark('howitzer', this.position);
   }
 
   private tickHowitzerAim(dt: number): void {
+    // Ironclad stationary lock while lining up the 105 mm siege cannon
+    this.velocity.set(0, 0, 0);
     if (this.hasTarget) {
       this.lockedAimPoint.lerp(this.targetPoint, Math.min(1, dt * 4.5));
     }
@@ -1505,6 +1502,8 @@ export class TiamatAlly {
   }
 
   private executeHowitzerShot(): void {
+    // NEVER fire the 105 mm while moving — guarantee planted zero velocity
+    this.velocity.set(0, 0, 0);
     this.action = 'howitzer_fire';
     this.actionClock = 0;
     this.howitzerCooldown = TIAMAT_STATS.howitzerCooldown;
@@ -1567,17 +1566,18 @@ export class TiamatAlly {
   private startVulcanWindup(): void {
     this.action = 'vulcan_windup';
     this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
     this.vulcanShotIn = 0;
     this.lockedAimPoint.copy(this.targetPoint);
 
-    this.ctx.audio?.play?.('stomp_impact', { position: this.position, volume: 0.65, pitch: 0.68 });
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.9, pitch: 0.9 });
     this.chargeLoop?.stop();
     this.chargeLoop = this.ctx.audio?.startLoop?.('railgun_charge_loop', {
       position: this.position,
       pitch: 0.35,
       volume: 0.36,
     }) ?? null;
-    if (Math.random() < 0.45) this.radio.bark('minigun');
+    if (Math.random() < 0.45) this.radio.bark('minigun', this.position);
   }
 
   private tickVulcanWindup(dt: number): void {
@@ -1620,7 +1620,8 @@ export class TiamatAlly {
       this.fireVulcanRound();
     }
 
-    if (this.actionClock >= TIAMAT_STATS.vulcanBurstDuration || !this.hasTarget) {
+    // Complete the full controlled burst cleanly (never cancel mid-animation!)
+    if (this.actionClock >= TIAMAT_STATS.vulcanBurstDuration) {
       this.stopVulcanLoop();
       this.vulcanCooldown = TIAMAT_STATS.vulcanCooldown;
       this.finishHeavyAction();
@@ -1704,6 +1705,7 @@ export class TiamatAlly {
   private startPalmBlastCharge(): void {
     this.action = 'palm_charge';
     this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
     this.chargeStage = 0;
     this.palmBlastReleased = false;
     this.lockedAimPoint.copy(this.targetPoint);
@@ -1715,9 +1717,9 @@ export class TiamatAlly {
       volume: 0.54,
     }) ?? null;
 
-    this.ctx.audio?.play?.('stomp_impact', { position: this.position, volume: 0.78, pitch: 0.62 });
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.94, pitch: 0.85 });
     this.ctx.fx.ring?.(this.position, UP, '#ff2614', 5.2);
-    if (Math.random() < 0.55) this.radio.bark('eyebeam');
+    if (Math.random() < 0.55) this.radio.bark('eyebeam', this.position);
   }
 
   private tickPalmBlastCharge(dt: number): void {
@@ -2080,9 +2082,9 @@ export class TiamatAlly {
 
     this.action = 'grab_hold';
     this.actionClock = 0;
-    this.ctx.audio?.play?.('metal_clang', { position: this.position, volume: 0.75, pitch: 0.65 });
+    this.ctx.audio?.play?.('tiamat_grab', { position: this.position, volume: 1.0, pitch: 1.0 });
     this.ctx.audio?.play?.('enemy_grunt', { position: victim.position, volume: 0.9, pitch: 1.08 });
-    this.radio.bark('throw');
+    this.radio.bark('throw', this.position);
   }
 
   private syncGrabbedEnemy(dt: number): void {
@@ -2157,7 +2159,7 @@ export class TiamatAlly {
     // Tracked high-speed kinetic bowling arc synced 1:1 with the real flying ragdoll!
     this.spawnThrownArc(_v0, _v2, e.uid);
 
-    this.ctx.audio?.play?.('sword_swing', { position: _v0, volume: 1.05, pitch: 0.48 });
+    this.ctx.audio?.play?.('tiamat_throw', { position: _v0, volume: 1.0, pitch: 1.0 });
     this.ctx.audio?.play?.('vox_death', { position: _v0, volume: 0.9, pitch: 1.18 });
     this.ctx.fx.ring?.(_v0, _throwLaunchDmg.dir, '#ff581c', 3.6);
     this.ctx.fx.vaporRing?.(_v0, _throwLaunchDmg.dir, 1.4);
@@ -2282,7 +2284,7 @@ export class TiamatAlly {
     fx.smoke?.(at, 0x8d7c6a, 2.8, 1.15);
     fx.sparks?.(at, UP, 18, 0xffaa44);
     audio?.play?.('body_thud', { position: at, volume: 1.05, pitch: 0.6 });
-    audio?.play?.('stomp_impact', { position: at, volume: 0.95, pitch: 0.78 });
+    audio?.play?.('tiamat_melee', { position: at, volume: 0.92, pitch: 0.95 });
 
     let bowled = 0;
     if (enemies?.query) {
@@ -2334,17 +2336,16 @@ export class TiamatAlly {
     e.position.y = gy;
   }
 
-  // ---- Mobile Distance-Based Attack: Crowd-Ragdolling Melee Sweep & Vehicle Flip -------------------------------
+  // ---- Mobile Distance-Based Attack: Horizontal 30 mm Minigun Swipe & Vehicle Flip -----------------------------
 
   private startMelee(isVehicleTarget: boolean): void {
     this.action = 'melee_windup';
     this.actionClock = 0;
     this.meleeHitDone = false;
-    this.meleeSlamMode = !isVehicleTarget && Math.random() < 0.35;
     this.meleeCooldown = TIAMAT_STATS.meleeCooldown;
 
     this.ctx.audio?.play?.('sword_swing', { position: this.position, volume: 0.95, pitch: 0.52 });
-    this.radio.bark(isVehicleTarget ? 'vehicle' : 'melee');
+    this.radio.bark(isVehicleTarget ? 'vehicle' : 'melee', this.position);
   }
 
   private executeMeleeImpact(): void {
@@ -2355,14 +2356,14 @@ export class TiamatAlly {
     fx.ring?.(_v0, UP, '#ff4e1c', 8.5);
     fx.smoke?.(_v0, 0x8f7e6a, 4.4, 1.8);
     fx.sparks?.(_v1.copy(_v0).addScaledVector(UP, 1.4), _fwd, 28, 0xffaa33);
-    audio?.play?.('stomp_impact', { position: _v0, volume: 1.15, pitch: 0.62 });
+    audio?.play?.('tiamat_melee', { position: _v0, volume: 1.08, pitch: 1.0 });
 
     if (player?.position) {
       const d = player.position.distanceTo(_v0);
       if (d < 26) camera?.addTrauma?.((1 - d / 26) * 0.28);
     }
 
-    // 1. Massive crowd-ragdolling blow across everyone in 9.6 m — seeds real airborne velocity so crowds fly!
+    // 1. Massive horizontal minigun clothesline across everyone in 9.6 m — seeds real airborne velocity so crowds fly!
     if (enemies?.query) {
       const hitCount = enemies.query(_v0, TIAMAT_STATS.meleeRadius, _queryHits);
       for (let i = 0; i < hitCount; i++) {
@@ -2384,7 +2385,7 @@ export class TiamatAlly {
       }
     }
 
-    // 2. Vehicle flipping! Uppercut live enemy vehicles AND toss wrecks sky-high!
+    // 2. Vehicle flipping! Swipe live enemy vehicles AND toss wrecks sky-high!
     const vehSys = this.vehicles;
     if (vehSys) {
       let flippedAny = false;
@@ -2434,10 +2435,6 @@ export class TiamatAlly {
 
   // ---- Expressive Animated Taunts ------------------------------------------------------------------------------
 
-  private isTauntAction(action: TiamatAction): action is TauntAction {
-    return action === 'taunt_chestbeat' || action === 'taunt_beckon' || action === 'taunt_flex';
-  }
-
   private pickRandomTaunt(): TauntAction {
     const r = Math.random();
     if (r < 0.36) return 'taunt_chestbeat';
@@ -2451,18 +2448,20 @@ export class TiamatAlly {
     }
   }
 
-  /** Manually triggers a specific animated taunt (also handy for testing / showcase). */
-  triggerTaunt(kind: TauntAction = this.pickRandomTaunt()): void {
+  /** Manually triggers a specific animated taunt (respects active animation unless `force = true`). */
+  triggerTaunt(kind: TauntAction = this.pickRandomTaunt(), force = false): void {
     if (!this.deployed || !this.alive) return;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0)) return;
     this.startTaunt(kind);
   }
 
   private startTaunt(kind: TauntAction): void {
     this.action = kind;
     this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
     this.tauntThumpStage = 0;
     this.tauntCooldown = TIAMAT_STATS.tauntCooldown;
-    this.radio.bark('kill');
+    this.radio.bark('kill', this.position);
   }
 
   private tickTaunt(dt: number): void {
@@ -2703,9 +2702,9 @@ export class TiamatAlly {
       }
       case 'melee_sweep': {
         const k = clamp(this.actionClock / TIAMAT_STATS.meleeSweepDuration);
-        p.clawAction = this.meleeSlamMode ? 'slam' : 'sweep';
+        p.clawAction = 'sweep';
         p.clawPhase = k;
-        p.clawGrip = 0.9;
+        p.clawGrip = 0.85;
         p.jawOpen = Math.max(p.jawOpen, 0.92 * (1 - k * 0.5));
         break;
       }
@@ -2768,7 +2767,7 @@ export class TiamatAlly {
     }
     if (this.killBurstCount >= 3) {
       this.killBurstCount = 0;
-      this.radio.bark('kill');
+      this.radio.bark('kill', this.position);
       this.queueTaunt(this.pickRandomTaunt());
     }
   }

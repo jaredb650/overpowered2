@@ -140,6 +140,13 @@ const samples: SoundDef[] = [
   sample('slide_ground.mp3', 'player', 0.25),
   sample('menu_select.wav', 'ui', 0.35),
 
+  // Owner-supplied TIAMAT sound effects (bootup, heavy footsteps, siege claw grab, meatbowling throw, horizontal minigun melee impact).
+  shot('tiamat_bootup', 'tiamat_bootup.mp3', 'blast', 0.42, 0.3444, { priority: 9, maxVoices: 2, near: 20, far: 180, send: 0.25, pitchJitter: 0.02 }),
+  shot('tiamat_footstep', 'tiamat_footstep.mp3', 'impact', 0.32, 0.7828, { priority: 6, maxVoices: 4, near: 12, far: 105, send: 0.16, pitchJitter: 0.06 }),
+  shot('tiamat_grab', 'tiamat_grab.mp3', 'impact', 0.34, 0.3838, { priority: 7, maxVoices: 2, near: 12, far: 95, send: 0.14, pitchJitter: 0.05 }),
+  shot('tiamat_melee', 'tiamat_melee.mp3', 'blast', 0.44, 0.5184, { priority: 8, maxVoices: 3, near: 16, far: 150, send: 0.22, pitchJitter: 0.05 }),
+  shot('tiamat_throw', 'tiamat_throw.mp3', 'impact', 0.38, 0.1519, { priority: 7, maxVoices: 2, near: 14, far: 120, send: 0.18, pitchJitter: 0.05 }),
+
   // In the assets but never referenced by the first game. Kept so nothing is lost.
   sample('222.mp3', 'enemyFx', 0.3),
   sample('3333.mp3', 'enemyFx', 0.3),
@@ -530,6 +537,7 @@ const destructionSamples: SoundDef[] = [
 ];
 
 
+
 /**
  * A gun shot set by how loud it lands rather than by its file's level: `level` is its place on the gun ladder and `loud`
  * is the file's own loudness (analyze.ts `loudness`, the loudest 50 ms), measured when it was added. Remeasure if a file
@@ -575,12 +583,8 @@ const gunShots: SoundDef[] = [
   // the bare SMG, with less of it in the room, as the SMG's suppressor is.
   shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.155, 0.206, { send: 0.2 }),
   shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.115, 0.118, { send: 0.08 }),
-  // The Shear AN-94 hyperburst rifle (owner, 2026-11-27, ShearShot.wav): sharp 1,800 RPM pulse crack between Gimlet and Harrow.
-  shot('shear_shot', 'guns/shear_shot.mp3', 'gun', 0.16, 0.2602, { send: 0.2, perFrame: 2 }),
   // The Bodkin flechette rifle (2026-11-27, local SA3 Medium hybrid + subtle hall tail): beefy bullpup punch + supersonic flechette whip shine.
   shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.22, 0.310, { send: 0.2 }),
-  // The Bodkin OICW 20 mm smart launcher (owner, 2026-11-27, bodkinGrenadeLaunc.mp3): snappy high-velocity 20 mm launch report over Gimlet's 40 mm tube.
-  shot('bodkin_oicw_shot', 'guns/bodkin_oicw_shot.mp3', 'gun', 0.2, 0.2789, { send: 0.22 }),
   // The Autoraffica (the owner's, 2026-11-16): a suppressed pistol fired three at a time, so under the suppressed SMG.
   shot('autoraffica_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.1, 0.243, { send: 0.08 }),
   // The Rivet through its suppressor mod (2026-11-22): reuses the suppressed 9 mm pistol sample at single-shot level.

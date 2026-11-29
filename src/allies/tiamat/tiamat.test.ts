@@ -104,10 +104,18 @@ function makeTiamatHarness() {
   };
 
   const time = { elapsed: 0, dt: 1 / 60, playerDt: 1 / 60 };
+  const commsLines: Array<{ kind: string; speaker?: string; text: string; ally?: boolean }> = [];
 
   const ctx = {
     time,
     allies: alliesHost,
+    events: {
+      emit: vi.fn((event: string, payload: unknown) => {
+        if (event === 'comms:line') {
+          commsLines.push(payload as { kind: string; speaker?: string; text: string; ally?: boolean });
+        }
+      }),
+    },
     render: {
       scene,
       camera: new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 1000),
@@ -231,6 +239,7 @@ function makeTiamatHarness() {
     registeredTargets,
     alliesHost,
     outpostSoldiers,
+    commsLines,
     step: (tiamat: TiamatAlly, seconds: number, dt = 0.04) => {
       const steps = Math.ceil(seconds / dt);
       for (let i = 0; i < steps; i++) {
@@ -248,7 +257,7 @@ describe('TIAMAT Bespoke Model & Voice Lines', () => {
     scene.add(model.root);
 
     const actions: TiamatClawAction[] = [
-      'idle', 'windup', 'sweep', 'slam', 'grab_hold', 'throw_release', 'roar',
+      'idle', 'windup', 'sweep', 'grab_hold', 'throw_release', 'roar',
       'vulcan_windup', 'vulcan_fire', 'howitzer_aim', 'howitzer_fire',
       'palm_charge', 'palm_blast_release', 'taunt_chestbeat', 'taunt_beckon', 'taunt_flex',
     ];
@@ -311,7 +320,7 @@ describe('TIAMAT Bespoke Model & Voice Lines', () => {
   it('defines combat lines across every category with unique IDs and non-repeating selection', () => {
     const ids = TIAMAT_COMBAT_LINES.map(l => l.id);
     expect(new Set(ids).size).toBe(TIAMAT_COMBAT_LINES.length);
-    const kinds: TiamatLineKind[] = ['deploy', 'eyebeam', 'throw', 'melee', 'vehicle', 'howitzer', 'minigun', 'kill'];
+    const kinds: TiamatLineKind[] = ['deploy', 'death', 'eyebeam', 'throw', 'melee', 'vehicle', 'howitzer', 'minigun', 'kill'];
     const picker = new TiamatLinePicker();
     for (const kind of kinds) {
       const a = picker.pick(kind);
@@ -451,10 +460,13 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(seenActions.has('eyebeam_fire')).toBe(true);
     expect(sawTwinBeams).toBe(true);
 
+    expect(h.sounds).toContain('tiamat_bootup');
+    expect(h.sounds).toContain('tiamat_footstep');
     expect(h.sounds).toContain('howitzer_shot');
     expect(h.sounds).toContain('minigun_fire_loop');
     expect(h.sounds).toContain('lance_thunder');
     expect(h.sounds).toContain('lance_giant_loop');
+    expect(h.sounds).not.toContain('stomp_impact');
 
     for (const b of h.blasts) {
       expect(b.selfDamage).toBe(0);
@@ -482,11 +494,14 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(victim.pinned).toBe(true);
     expect(victim.carried).toBe(true);
     expect(victim.position.y).toBeGreaterThan(0.5);
+    expect(h.sounds).toContain('tiamat_grab');
 
     // Step through throw release -> victim unpinned & hurled at blistering 64+ m/s with airborne=true!
     h.step(tiamat, 0.7, 0.04);
     expect(victim.pinned).toBe(false);
     expect(victim.carried).toBe(false);
+    expect(h.sounds).toContain('tiamat_throw');
+    expect(h.sounds).not.toContain('stomp_impact');
     const throwHit = h.appliedDamage.find(d => d.enemy === victim && d.info.source === 'ally_tiamat_throw');
     expect(throwHit).toBeDefined();
     expect(throwHit!.airborneAtHit).toBe(true);
@@ -497,7 +512,7 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     tiamat.dispose();
   });
 
-  it('ragdolls entire crowds into the air and flips live enemy vehicles while running on melee sweep', () => {
+  it('ragdolls entire crowds into the air and flips live enemy vehicles while running on horizontal minigun melee sweep', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
@@ -544,6 +559,8 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(meleeHits.length).toBeGreaterThanOrEqual(4);
     expect(meleeHits[0]!.airborneAtHit).toBe(true);
     expect(meleeHits[0]!.verticalAtHit).toBeGreaterThan(10);
+    expect(h.sounds).toContain('tiamat_melee');
+    expect(h.sounds).not.toContain('stomp_impact');
 
     expect(humvee.alive).toBe(false);
     expect(h.tossedWrecks.length).toBeGreaterThanOrEqual(1);
@@ -552,7 +569,7 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     tiamat.dispose();
   });
 
-  it('plays expressive animated taunts and immediately interrupts them if an enemy rushes into melee range', () => {
+  it('waits for animations to finish before starting another (zero mid-anim cancelling)', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
@@ -561,14 +578,52 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(tiamat.status.action).toBe('taunt_chestbeat');
     expect(tiamat.status.stationary).toBe(true);
 
+    // Attempting to trigger a second taunt mid-animation is ignored until the current one finishes!
+    tiamat.triggerTaunt('taunt_flex');
+    expect(tiamat.status.action).toBe('taunt_chestbeat');
+
     h.step(tiamat, 0.5, 0.04);
     expect(h.sounds).toContain('armour_crunch');
 
-    // Rush an enemy straight into melee range -> taunt cancels immediately into melee/grab!
-    h.step(tiamat, 0.6, 0.04);
+    // Even if enemies rush in mid-taunt, TIAMAT finishes his taunt animation cleanly before starting melee!
     h.alive.push(makeEnemy(50, 0, 4.0), makeEnemy(51, 1.5, 4.2));
-    h.step(tiamat, 0.08, 0.04);
+    h.step(tiamat, 0.2, 0.04);
+    expect(tiamat.status.action).toBe('taunt_chestbeat');
+
+    // Once the full chestbeat duration completes, he transitions cleanly into combat
+    h.step(tiamat, TIAMAT_STATS.tauntChestbeatDuration, 0.04);
     expect(tiamat.status.action).not.toBe('taunt_chestbeat');
+
+    tiamat.dispose();
+  });
+
+  it('routes combat barks to proximity-gated bottom-left chat (comms:line) while reserving the dialogue box for deploy & death', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+
+    // Deploy uses global dialogue box ONLY — does NOT emit bottom-left comms:line
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    expect(h.commsLines.length).toBe(0);
+
+    // Wait out deploy cooldown; place player FAR (> 65 m) away -> combat bark stays silent!
+    h.ctx.player.position.set(0, 0, -140);
+    h.step(tiamat, 5.0, 0.04);
+    tiamat.triggerTaunt('taunt_flex', true);
+    expect(h.commsLines.length).toBe(0);
+
+    // Move player within proximity (< 65 m) -> combat bark emits to bottom-left comms chat!
+    h.ctx.player.position.set(0, 0, -18);
+    h.step(tiamat, TIAMAT_STATS.tauntFlexDuration + 0.2, 0.04);
+    tiamat.triggerTaunt('taunt_beckon', true);
+    expect(h.commsLines.length).toBe(1);
+    expect(h.commsLines[0]!.speaker).toBe('TIAMAT');
+    expect(h.commsLines[0]!.ally).toBe(true);
+
+    // Defeat uses global dialogue box ONLY — does NOT add a bottom-left comms:line
+    const beforeDeathCount = h.commsLines.length;
+    tiamat.takeDamage(99999);
+    expect(tiamat.alive).toBe(false);
+    expect(h.commsLines.length).toBe(beforeDeathCount);
 
     tiamat.dispose();
   });

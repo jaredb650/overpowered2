@@ -1070,3 +1070,13 @@ soft clip for radio lines, level and pan by distance for shouts out to 45 m). A 
 flash, rocket, a pulled pin) plays over the rest, which drop to 35%. The level is Settings > Audio > Enemy voices, under master and
 effects. Where a line has a take, the synth grunt the comms used to make for it (`vox_scream` or the archetype's attack voice) is not
 played, so a man never has two voices.
+
+## TIAMAT custom sound effects
+
+Owner-provided 3D sound effects for TIAMAT (`src/allies/tiamat/`):
+- `tiamat_bootup` (`public/audio/sfx/tiamat_bootup.mp3`, loudness 0.3444, level 0.42): deployment boot-up sequence.
+- `tiamat_footstep` (`public/audio/sfx/tiamat_footstep.mp3`, loudness 0.7828, level 0.32): heavy stride footsteps and stance plants.
+- `tiamat_grab` (`public/audio/sfx/tiamat_grab.mp3`, loudness 0.3838, level 0.34): siege-claw grab snatch.
+- `tiamat_melee` (`public/audio/sfx/tiamat_melee.mp3`, loudness 0.5184, level 0.44): horizontal 30 mm minigun melee swipe and meatbowling impact.
+- `tiamat_throw` (`public/audio/sfx/tiamat_throw.mp3`, loudness 0.1519, level 0.38): meatbowling throw launch.
+
