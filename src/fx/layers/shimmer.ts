@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COMMON_VERT, OUTPUT_FRAG, SOFT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
+import { FrameGrab } from './frameGrab';
 import { ORDER, type FxUniforms } from './shared';
 
 /**
@@ -87,7 +88,7 @@ const _shimmerSphere = new THREE.Sphere();
 export class ShimmerLayer {
   readonly ring: InstanceRing;
   private readonly material: THREE.ShaderMaterial;
-  private grab: THREE.FramebufferTexture | null = null;
+  private readonly grab = new FrameGrab();
 
   constructor(scene: THREE.Scene, private readonly uniforms: FxUniforms, cap = 24) {
     this.ring = new InstanceRing(quad(), cap, ATTRS);
@@ -123,40 +124,18 @@ export class ShimmerLayer {
   }
 
   private readonly copyFrame = (renderer: THREE.WebGLRenderer): void => {
-    if (typeof renderer.copyFramebufferToTexture !== 'function') {
-      this.material.uniforms.uHasGrab!.value = 0;
-      return;
-    }
-    const rt = renderer.getRenderTarget();
-    // WebGL2 forbids copyTexSubImage2D from multisampled FBOs; skip rather than sampling black.
-    if (rt && rt.samples > 0) {
-      this.material.uniforms.uHasGrab!.value = 0;
-      return;
-    }
     const fallback = this.uniforms.uDepthRes.value;
-    const w = rt ? rt.width : (renderer.domElement?.width || fallback.x);
-    const h = rt ? rt.height : (renderer.domElement?.height || fallback.y);
-    if (w <= 0 || h <= 0) {
+    const snap = this.grab.capture(renderer, fallback.x, fallback.y);
+    if (!snap) {
       this.material.uniforms.uHasGrab!.value = 0;
       return;
     }
-    // Match the active target's exact format & type (e.g. R11F_G11F_B10F on hdrTarget) so WebGL2 copyTexSubImage2D never fails with INVALID_OPERATION.
-    const format = rt ? rt.texture.format : THREE.RGBAFormat;
-    const type = rt ? rt.texture.type : THREE.UnsignedByteType;
-    if (!this.grab || this.grab.image.width !== w || this.grab.image.height !== h || this.grab.format !== format || this.grab.type !== type) {
-      this.grab?.dispose();
-      const t = new THREE.FramebufferTexture(w, h);
-      t.format = format;
-      t.type = type;
-      t.minFilter = t.magFilter = THREE.LinearFilter;
-      this.grab = t;
-      this.material.uniforms.uGrab!.value = t;
-    }
-    const vw = rt && rt.viewport.z > 0 ? rt.viewport.z : w;
-    const vh = rt && rt.viewport.w > 0 ? rt.viewport.w : h;
-    (this.material.uniforms.uGrabRes!.value as THREE.Vector2).set(w, h);
-    (this.material.uniforms.uGrabEdge!.value as THREE.Vector2).set((vw - 0.5) / w, (vh - 0.5) / h);
-    renderer.copyFramebufferToTexture(this.grab);
+    this.material.uniforms.uGrab!.value = snap.texture;
+    (this.material.uniforms.uGrabRes!.value as THREE.Vector2).set(snap.width, snap.height);
+    (this.material.uniforms.uGrabEdge!.value as THREE.Vector2).set(
+      (snap.viewWidth - 0.5) / snap.width,
+      (snap.viewHeight - 0.5) / snap.height,
+    );
     this.material.uniforms.uHasGrab!.value = 1;
   };
 

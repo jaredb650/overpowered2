@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep, TAU } from '../../core/math';
+import { FrameGrab } from '../layers/frameGrab';
 import { ORDER } from '../layers/shared';
 
 const NOISE_GLSL = /* glsl */ `
@@ -340,7 +341,7 @@ export interface MegaBlastVisualFrame {
 
 /**
  * Pooled visual rigs for up to `cap` simultaneous mega-blasts.
- * Shares all 4 geometries and a single `FramebufferTexture` across all slots so co-op bursts
+ * Shares all 4 geometries and a single `FrameGrab` snapshot across all slots so co-op bursts
  * allocate zero GPU resources mid-fight.
  */
 export class MegaBlastVisualPool {
@@ -349,10 +350,11 @@ export class MegaBlastVisualPool {
   private readonly domeGeo: THREE.BufferGeometry;
   private readonly torusGeo: THREE.BufferGeometry;
   private readonly columnGeo: THREE.BufferGeometry;
-  private grab: THREE.FramebufferTexture | null = null;
+  private readonly grab = new FrameGrab();
   private readonly grabRes = new THREE.Vector2(1, 1);
   private readonly grabEdge = new THREE.Vector2(0.999, 0.999);
   private lastGrabFrame = -1;
+  private lastGrabOk = false;
   private disposed = false;
 
   constructor(private readonly scene: THREE.Scene | null, cap: number) {
@@ -492,43 +494,23 @@ export class MegaBlastVisualPool {
   }
 
   private readonly onBeforeRenderRefract = (renderer: THREE.WebGLRenderer): void => {
-    if (this.disposed || typeof renderer.copyFramebufferToTexture !== 'function') return;
+    if (this.disposed) return;
     const frame = renderer.info?.render?.frame ?? -1;
-    const rt = renderer.getRenderTarget();
-    if (rt && rt.samples > 0) {
-      for (let i = 0; i < this.rigs.length; i++) this.rigs[i]!.refractMat.uniforms.uHasGrab!.value = 0;
-      return;
-    }
-    const w = rt ? rt.width : renderer.domElement?.width ?? 0;
-    const h = rt ? rt.height : renderer.domElement?.height ?? 0;
-    if (w <= 0 || h <= 0) return;
-
-    // Match the bound target's exact format & type (e.g. R11F_G11F_B10F on hdrTarget) so WebGL2 copyTexSubImage2D succeeds.
-    const format = rt ? rt.texture.format : THREE.RGBAFormat;
-    const type = rt ? rt.texture.type : THREE.UnsignedByteType;
-    if (!this.grab || this.grab.image.width !== w || this.grab.image.height !== h || this.grab.format !== format || this.grab.type !== type) {
-      this.grab?.dispose();
-      const tex = new THREE.FramebufferTexture(w, h);
-      tex.format = format;
-      tex.type = type;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      this.grab = tex;
-      for (let i = 0; i < this.rigs.length; i++) {
-        this.rigs[i]!.refractMat.uniforms.uGrab!.value = tex;
-      }
-    }
-    const vw = rt && rt.viewport.z > 0 ? rt.viewport.z : w;
-    const vh = rt && rt.viewport.w > 0 ? rt.viewport.w : h;
-    this.grabRes.set(w, h);
-    this.grabEdge.set((vw - 0.5) / w, (vh - 0.5) / h);
-
     if (frame !== this.lastGrabFrame || frame < 0) {
       this.lastGrabFrame = frame;
-      renderer.copyFramebufferToTexture(this.grab);
+      const snap = this.grab.capture(renderer);
+      this.lastGrabOk = !!snap;
+      if (snap) {
+        this.grabRes.set(snap.width, snap.height);
+        this.grabEdge.set((snap.viewWidth - 0.5) / snap.width, (snap.viewHeight - 0.5) / snap.height);
+        for (let i = 0; i < this.rigs.length; i++) {
+          this.rigs[i]!.refractMat.uniforms.uGrab!.value = snap.texture;
+        }
+      }
     }
+    const has = this.lastGrabOk ? 1 : 0;
     for (let i = 0; i < this.rigs.length; i++) {
-      this.rigs[i]!.refractMat.uniforms.uHasGrab!.value = 1;
+      this.rigs[i]!.refractMat.uniforms.uHasGrab!.value = has;
     }
   };
 
@@ -683,7 +665,6 @@ export class MegaBlastVisualPool {
     this.domeGeo.dispose();
     this.torusGeo.dispose();
     this.columnGeo.dispose();
-    this.grab?.dispose();
-    this.grab = null;
+    this.grab.dispose();
   }
 }

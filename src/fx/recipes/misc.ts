@@ -56,7 +56,7 @@ export function smokePuff(core: FxCore, position: THREE.Vector3, color: THREE.Co
   _col.set(color).getHSL(_hsl);
   const peak = Math.max(_col.r, _col.g, _col.b);
   const isFire = _hsl.s > 0.45 && peak >= 0.45;
-  if (!isFire && _hsl.l < 0.38) _col.setHSL(_hsl.h, Math.min(_hsl.s, 0.25), 0.38);
+  if (!isFire && _hsl.l < 0.15) _col.setHSL(_hsl.h, Math.min(_hsl.s, 0.2), 0.15);
   hotInto(_c, _col, isFire ? 1.15 : 0.92);
   if (size > CUBE_LIMIT) {
     const s = core.smoke;
