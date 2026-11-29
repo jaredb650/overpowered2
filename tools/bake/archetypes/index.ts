@@ -7,9 +7,10 @@ import { civilian, press } from './civilians';
 import { contractor } from './contractor';
 import { bomber, drone, husk, juggernaut, leaper, skitter, stalker, titan, warden } from './creatures';
 import { brute, burner, gunner, riot, rocketeer, sniper, trooper } from './soldiers';
+import { tiamat } from './tiamat';
 
 export type Builder = (m: Model, sk: Sk, def: ArchetypeDef) => Record<string, Socket>;
 
 export const BUILDERS: Record<string, Builder> = {
-  husk, trooper, gunner, brute, stalker, rocketeer, sniper, riot, leaper, bomber, burner, warden, juggernaut, titan, skitter, drone, contractor, bailiff, bailiffHeavy, civilian, press,
+  husk, trooper, gunner, brute, stalker, rocketeer, sniper, riot, leaper, bomber, burner, warden, juggernaut, titan, skitter, drone, contractor, bailiff, bailiffHeavy, tiamat, civilian, press,
 };

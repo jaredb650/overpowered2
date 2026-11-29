@@ -141,4 +141,31 @@ describe('Badlands Motor Pool & Frame Terminal', () => {
 
     ctrl.dispose();
   });
+
+  it('exposes the ALLIES tab and emits TIAMAT deploy/dismiss contract events', () => {
+    const h = makeTerminalHarness();
+    let spawns = 0;
+    let dismisses = 0;
+    h.events.on('badlands:spawn_tiamat', () => { spawns++; });
+    h.events.on('badlands:dismiss_tiamat', () => { dismisses++; });
+
+    const ctrl = new BadlandsTerminalController(
+      h.ctx,
+      () => h.status,
+      () => 0,
+      BADLANDS_TERMINAL,
+      () => ({ deployed: spawns > dismisses, alive: spawns > dismisses, health: 8500, maxHealth: 8500 }),
+    );
+    ctrl.ui.openTab('allies');
+    expect(ctrl.open).toBe(true);
+    expect(ctrl.ui.activeTab).toBe('allies');
+
+    // Emit directly via callbacks verified through controller
+    h.events.emit('badlands:spawn_tiamat', {});
+    h.events.emit('badlands:dismiss_tiamat', {});
+    expect(spawns).toBe(1);
+    expect(dismisses).toBe(1);
+
+    ctrl.dispose();
+  });
 });

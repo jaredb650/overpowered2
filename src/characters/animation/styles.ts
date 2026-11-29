@@ -40,4 +40,5 @@ export const STYLES: Record<string, MoveStyle> = {
   bailiff: { ...base, hunch: 0.1, crouch: 0.93, cadence: 1.04, bounce: 0.85 },
   bailiffHeavy: { ...base, hunch: 0.15, crouch: 0.93, stance: 1.2, cadence: 0.92, armsOut: 0.35 },
   titan: { ...base, hunch: 0.24, crouch: 0.96, stance: 1.5, armsOut: 0.75, cadence: 0.98, bounce: 1.05, armLift: 0.3 },
+  tiamat: { ...base, hunch: 0.26, crouch: 0.94, stance: 1.48, armsOut: 0.84, cadence: 0.98, bounce: 1.08, armLift: 0.16 },
 };

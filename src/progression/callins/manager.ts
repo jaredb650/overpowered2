@@ -20,6 +20,7 @@ import { CALLIN_HOLD } from '../../input/bindings';
 import { CHIN_CANNON, Gun, M134 } from '../../vehicles/guns';
 import { SeatRig } from '../../vehicles/seat';
 import { BadlandsTerminalController } from '../../enemies/badlands/terminalUi';
+import { TIAMAT_STATS, TiamatAlly } from '../../allies/tiamat';
 import { BADLANDS_FRAME_PAD, BADLANDS_TERMINAL } from '../../world/map/badlands/plan';
 import { ENDLESS_WAR_FRAME_PAD, ENDLESS_WAR_NORTH_YAW, ENDLESS_WAR_TERMINAL } from '../../world/map/endlessWar/plan';
 import type { MapSpec } from '../../world/map/spec';
@@ -106,6 +107,8 @@ export class CallInManager implements CallinLink {
   readonly driveables: DriveableManager;
   /** The Distraint Frame, here for the same reason. Built the first time it is asked for. */
   private frameRig: Frame | null = null;
+  /** Autonomous TIAMAT boss ally deployed via the Badlands / Endless War terminal. */
+  private tiamatRig: TiamatAlly | null = null;
   /** Badlands Motor Pool & Frame Requisition Terminal kiosk controller (active only on Badlands). */
   private badlandsTerminal: BadlandsTerminalController | null = null;
   private readonly harrow: Ride<AttackMount>;
@@ -191,6 +194,8 @@ export class CallInManager implements CallinLink {
         if (typeof gy === 'number' && Number.isFinite(gy)) p.y = gy;
         return p;
       };
+      // Preload the baked 22k-tri TIAMAT character mesh so deploying him from the terminal is instantaneous
+      void ctx.characters?.load?.(['tiamat']).catch(() => {});
       this.badlandsTerminal = new BadlandsTerminalController(
         ctx,
         () => ({
@@ -202,6 +207,7 @@ export class CallInManager implements CallinLink {
         }),
         () => this.driveables.unoccupiedCount,
         terminalPos,
+        () => this.tiamatRig?.status ?? { deployed: false, alive: false, health: 0, maxHealth: TIAMAT_STATS.maxHealth },
       );
       ctx.events.on('badlands:spawn_frame', ({ board }) => {
         const loadout = loadFrameLoadout();
@@ -214,8 +220,21 @@ export class CallInManager implements CallinLink {
           ctx.hud.feed('DISTRAINT FRAME STAGED ON PAD — NEW LOADOUT READY', CALLINS.frame.color);
         }
       });
+      ctx.events.on('badlands:spawn_tiamat', () => {
+        const spawnAt = new THREE.Vector3(terminalPos[0] + 6.5, terminalPos[1], terminalPos[2] - 6.0);
+        const gy = ctx.world?.nav?.groundHeight?.(spawnAt.x, spawnAt.y + 4, spawnAt.z);
+        if (typeof gy === 'number' && Number.isFinite(gy)) spawnAt.y = gy;
+        const dx = ctx.player.position.x - spawnAt.x;
+        const dz = ctx.player.position.z - spawnAt.z;
+        const spawnYaw = dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : frameYaw;
+        this.tiamat.deploy(spawnAt, spawnYaw);
+      });
+      ctx.events.on('badlands:dismiss_tiamat', () => {
+        this.tiamatRig?.dismiss();
+      });
       ctx.events.on('run:start', () => {
         this.badlandsTerminal?.reset();
+        this.tiamatRig?.dismiss(true);
         this.frame.deploy(padForSlot(), frameYaw, loadFrameLoadout());
       });
       ctx.events.on('wave:clear', () => {
@@ -268,6 +287,14 @@ export class CallInManager implements CallinLink {
       this.linkFrame();
     }
     return this.frameRig;
+  }
+
+  /** Autonomous TIAMAT boss ally (`src/allies/tiamat`), built lazily when first deployed. */
+  get tiamat(): TiamatAlly {
+    if (!this.tiamatRig) {
+      this.tiamatRig = new TiamatAlly(this.ctx, this.kit.materials);
+    }
+    return this.tiamatRig;
   }
 
   // --- Co-op: this player's call-ins told to the others, and theirs played here (link.ts) -------------------------------
@@ -392,6 +419,7 @@ export class CallInManager implements CallinLink {
     }
 
     this.frameRig?.update(this.ctx.time.playerDt);
+    this.tiamatRig?.update(this.ctx.time.dt);
     this.badlandsTerminal?.update(!this.steering && !this.targeting.id && !this.seats.occupied);
     const canInteract = !this.steering && !this.targeting.id && !this.badlandsTerminal?.open;
     this.driveables.update(this.ctx.time.playerDt, canInteract);
@@ -679,6 +707,7 @@ export class CallInManager implements CallinLink {
     this.shut = false;
     this.badlandsTerminal?.reset();
     this.frameRig?.clear();
+    this.tiamatRig?.dismiss(true);
     this.driveables.clear();
     this.emplacements.clear();
     if (this.targeting.id) this.targeting.exit();

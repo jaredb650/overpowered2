@@ -36,16 +36,20 @@ declare module '../../core/contracts' {
     'badlands:spawn_frame': { board?: boolean };
     /** Badlands Terminal clears unoccupied vehicles left around the basin. */
     'badlands:clear_vehicles': Record<string, never>;
+    /** Badlands Terminal deploys (or redeploys at full HP) TIAMAT as an autonomous boss-tier ally. */
+    'badlands:spawn_tiamat': Record<string, never>;
+    /** Badlands Terminal recalls/dismisses TIAMAT back to standby. */
+    'badlands:dismiss_tiamat': Record<string, never>;
     /** Badlands Terminal opens the 3D Frame Loadout studio and returns to the terminal on Back. */
     'badlands:customize_frame': { onDone: () => void };
   }
 }
 
-export type BadlandsTerminalTab = 'frame' | 'ground' | 'rotorcraft' | 'aircraft';
+export type BadlandsTerminalTab = 'frame' | 'allies' | 'ground' | 'rotorcraft' | 'aircraft';
 
 export interface BadlandsVehicleChoice {
   readonly id: DriveVehicleId;
-  readonly tab: Exclude<BadlandsTerminalTab, 'frame'>;
+  readonly tab: Exclude<BadlandsTerminalTab, 'frame' | 'allies'>;
   readonly name: string;
   readonly role: string;
   readonly weapons: string;
@@ -200,12 +204,22 @@ export interface BadlandsFrameStatus {
   readonly loadout: FrameLoadout | null;
 }
 
+export interface BadlandsTiamatStatus {
+  readonly deployed: boolean;
+  readonly alive: boolean;
+  readonly health: number;
+  readonly maxHealth: number;
+}
+
 export interface BadlandsTerminalCallbacks {
   onSpawnFrame(boardNow: boolean): void;
   onSpawnVehicle(id: DriveVehicleId, boardNow: boolean): void;
+  onSpawnTiamat(): void;
+  onDismissTiamat(): void;
   onCustomizeFrame(onDone: () => void): void;
   onClearVehicles(): void;
   frameStatus(): BadlandsFrameStatus;
+  tiamatStatus(): BadlandsTiamatStatus;
   unoccupiedVehicleCount(): number;
 }
 
@@ -337,6 +351,12 @@ function ensureStyles(): void {
       border-color: rgba(255, 166, 48, 0.48);
       background: linear-gradient(135deg, rgba(24, 30, 42, 0.92), rgba(34, 24, 16, 0.84));
     }
+    .bl-card.tiamat-hero {
+      padding: 1.15rem 1.25rem;
+      gap: 0.95rem;
+      border-color: rgba(255, 78, 38, 0.58);
+      background: linear-gradient(135deg, rgba(32, 14, 18, 0.94), rgba(20, 14, 22, 0.9));
+    }
     .bl-card-h {
       display: flex;
       justify-content: space-between;
@@ -345,7 +365,8 @@ function ensureStyles(): void {
       flex-wrap: wrap;
     }
     .bl-card-name { font-size: 1.04rem; font-weight: 800; color: #ffffff; letter-spacing: 0.05em; }
-    .bl-card.frame-hero .bl-card-name { font-size: 1.24rem; }
+    .bl-card.frame-hero .bl-card-name,
+    .bl-card.tiamat-hero .bl-card-name { font-size: 1.24rem; }
     .bl-card-tag { font-size: 0.74rem; color: #38e8ff; font-weight: 700; white-space: nowrap; }
     .bl-card-tag.free { color: #6affb0; }
     .bl-card-sub { font-size: 0.8rem; color: #9eb7c7; line-height: 1.4; }
@@ -402,6 +423,12 @@ function ensureStyles(): void {
       color: #ffe8bd;
     }
     .bl-btn.primary:hover:not(:disabled) { background: #ff9f1c; color: #080a0d; }
+    .bl-btn.crimson {
+      border-color: #ff4e26;
+      background: rgba(255, 78, 38, 0.24);
+      color: #ffd8cc;
+    }
+    .bl-btn.crimson:hover:not(:disabled) { background: #ff4e26; color: #0b0506; }
     .bl-btn.ghost {
       border-color: rgba(157, 176, 189, 0.35);
       background: rgba(255, 255, 255, 0.05);
@@ -473,6 +500,7 @@ export class BadlandsTerminalUi {
         </div>
         <div class="bl-tabs">
           <button class="bl-tab" data-tab="frame" type="button">DISTRAINT FRAME</button>
+          <button class="bl-tab" data-tab="allies" type="button">ALLIES (1)</button>
           <button class="bl-tab" data-tab="ground" type="button">GROUND &amp; ARMOR (6)</button>
           <button class="bl-tab" data-tab="rotorcraft" type="button">ROTORCRAFT (2)</button>
           <button class="bl-tab" data-tab="aircraft" type="button">AIRCRAFT (5)</button>
@@ -495,7 +523,7 @@ export class BadlandsTerminalUi {
       this.renderModal();
     });
 
-    for (const tab of ['frame', 'ground', 'rotorcraft', 'aircraft'] as const) {
+    for (const tab of ['frame', 'allies', 'ground', 'rotorcraft', 'aircraft'] as const) {
       const btn = wrap.querySelector(`.bl-tab[data-tab="${tab}"]`) as HTMLButtonElement | null;
       if (!btn) continue;
       this.tabBtns[tab] = btn;
@@ -538,7 +566,7 @@ export class BadlandsTerminalUi {
 
   renderModal(): void {
     if (!this.bodyEl) return;
-    for (const tab of ['frame', 'ground', 'rotorcraft', 'aircraft'] as const) {
+    for (const tab of ['frame', 'allies', 'ground', 'rotorcraft', 'aircraft'] as const) {
       this.tabBtns[tab]?.classList.toggle('active', this.activeTab === tab);
     }
 
@@ -551,10 +579,14 @@ export class BadlandsTerminalUi {
     }
 
     this.bodyEl.replaceChildren();
-    this.bodyEl.classList.toggle('single', this.activeTab === 'frame');
+    this.bodyEl.classList.toggle('single', this.activeTab === 'frame' || this.activeTab === 'allies');
 
     if (this.activeTab === 'frame') {
       this.renderFrameTab();
+      return;
+    }
+    if (this.activeTab === 'allies') {
+      this.renderAlliesTab();
       return;
     }
 
@@ -665,6 +697,65 @@ export class BadlandsTerminalUi {
     this.bodyEl.appendChild(card);
   }
 
+  private renderAlliesTab(): void {
+    if (!this.bodyEl) return;
+    const status = this.cb.tiamatStatus();
+    const statusLine = status.deployed && status.alive
+      ? `FIELD STATUS: DEPLOYED · ${Math.ceil(status.health).toLocaleString('en-US')} / ${Math.round(status.maxHealth).toLocaleString('en-US')} HP`
+      : 'FIELD STATUS: ORBITAL STANDBY';
+
+    const card = document.createElement('div');
+    card.className = 'bl-card tiamat-hero';
+    card.innerHTML = `
+      <div class="bl-card-h">
+        <div>
+          <div class="bl-card-name">TIAMAT // COUNCIL ANNIHILATION ENGINE</div>
+          <div class="bl-card-sub" style="margin-top:0.2rem">${statusLine}</div>
+        </div>
+        <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap">
+          ${status.deployed && status.alive ? '<span class="bl-badge amber">ACTIVE ON FIELD</span>' : ''}
+          <span class="bl-badge">BOSS ALLY · FREE</span>
+        </div>
+      </div>
+
+      <div class="bl-card-sub">
+        Autonomous Council warlord bio-chimera. Charges straight into enemy lines at Juggernaut speed, throws live soldiers across the desert, flips enemy vehicles with his siege claw, and burns down entire columns.
+      </div>
+
+      <div class="bl-frame-grid">
+        <div class="bl-slot-box"><span class="bl-slot-k">OCULAR ARRAY</span><span class="bl-slot-v">Twin Red Eye-Beams</span></div>
+        <div class="bl-slot-box"><span class="bl-slot-k">LEFT SHOULDER</span><span class="bl-slot-v">105mm Siege Howitzer</span></div>
+        <div class="bl-slot-box"><span class="bl-slot-k">RIGHT FOREARM</span><span class="bl-slot-v">30mm 3-Barrel Vulcan</span></div>
+        <div class="bl-slot-box"><span class="bl-slot-k">LEFT SIEGE CLAW</span><span class="bl-slot-v">Grab &amp; Throw Humanoids</span></div>
+        <div class="bl-slot-box"><span class="bl-slot-k">HEAVY MELEE</span><span class="bl-slot-v">Crowd Ragdoll &amp; Vehicle Flip</span></div>
+        <div class="bl-slot-box"><span class="bl-slot-k">LOCOMOTION</span><span class="bl-slot-v">Fast Juggernaut Charge (10.8 m/s)</span></div>
+      </div>
+
+      <div class="bl-stats-bar">
+        <span>CHASSIS <strong>${Math.round(status.maxHealth).toLocaleString('en-US')} HP</strong></span>
+        <span>REGEN <strong>95 HP/s</strong></span>
+        <span>COMMS <strong>VOICED COMBAT NET</strong></span>
+        <span>FRIENDLY FIRE <strong>SAFE</strong></span>
+      </div>
+
+      <div class="bl-actions">
+        <button class="bl-btn crimson bl-tiamat-deploy" type="button">${status.deployed && status.alive ? 'REDEPLOY TIAMAT (FULL HP)' : 'DEPLOY TIAMAT (ALLY)'}</button>
+        <button class="bl-btn ghost bl-tiamat-dismiss" type="button" ${status.deployed && status.alive ? '' : 'disabled'}>DISMISS TIAMAT</button>
+      </div>
+    `;
+
+    card.querySelector('.bl-tiamat-deploy')?.addEventListener('click', () => {
+      this.cb.onSpawnTiamat();
+      this.close();
+    });
+    card.querySelector('.bl-tiamat-dismiss')?.addEventListener('click', () => {
+      this.cb.onDismissTiamat();
+      this.renderModal();
+    });
+
+    this.bodyEl.appendChild(card);
+  }
+
   dispose(): void {
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this.onKeyDown, true);
@@ -674,6 +765,13 @@ export class BadlandsTerminalUi {
     this.bodyEl = null;
   }
 }
+
+const DEFAULT_TIAMAT_STATUS: BadlandsTiamatStatus = {
+  deployed: false,
+  alive: false,
+  health: 0,
+  maxHealth: 8500,
+};
 
 /** World interaction controller for the Badlands / Endless War Motor Pool & Frame Terminal kiosk. */
 export class BadlandsTerminalController {
@@ -688,6 +786,7 @@ export class BadlandsTerminalController {
     private readonly getFrameStatus: () => BadlandsFrameStatus,
     private readonly getUnoccupiedVehicles: () => number,
     terminalPos: readonly [number, number, number] = BADLANDS_TERMINAL,
+    private readonly getTiamatStatus: () => BadlandsTiamatStatus = () => DEFAULT_TIAMAT_STATUS,
   ) {
     this.terminalPos = terminalPos;
     this.promptPos = new THREE.Vector3(terminalPos[0], terminalPos[1] + 2.5, terminalPos[2]);
@@ -700,6 +799,14 @@ export class BadlandsTerminalController {
         ctx.events.emit('badlands:spawn_vehicle', { id, board: boardNow });
         ctx.audio?.play?.('ui_confirm');
       },
+      onSpawnTiamat: () => {
+        ctx.events.emit('badlands:spawn_tiamat', {});
+        ctx.audio?.play?.('ui_confirm');
+      },
+      onDismissTiamat: () => {
+        ctx.events.emit('badlands:dismiss_tiamat', {});
+        ctx.audio?.play?.('ui_confirm');
+      },
       onCustomizeFrame: onDone => {
         ctx.events.emit('badlands:customize_frame', { onDone });
       },
@@ -708,6 +815,7 @@ export class BadlandsTerminalController {
         ctx.audio?.play?.('ui_confirm');
       },
       frameStatus: () => this.getFrameStatus(),
+      tiamatStatus: () => this.getTiamatStatus(),
       unoccupiedVehicleCount: () => this.getUnoccupiedVehicles(),
     });
   }

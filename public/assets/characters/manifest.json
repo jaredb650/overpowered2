@@ -265,6 +265,12 @@
    "triangles": 13938,
    "kind": "character"
   },
+  "pressMic": {
+   "file": "pressMic.bin",
+   "bytes": 25384,
+   "triangles": 900,
+   "kind": "prop"
+  },
   "civilian": {
    "file": "civilian.bin",
    "bytes": 483072,
@@ -277,11 +283,11 @@
    "triangles": 8977,
    "kind": "character"
   },
-  "pressMic": {
-   "file": "pressMic.bin",
-   "bytes": 25384,
-   "triangles": 900,
-   "kind": "prop"
+  "tiamat": {
+   "file": "tiamat.bin",
+   "bytes": 1096720,
+   "triangles": 21987,
+   "kind": "character"
   }
  }
 }
