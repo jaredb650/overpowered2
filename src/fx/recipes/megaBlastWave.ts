@@ -83,6 +83,7 @@ void main() {
 const REFRACT_FRAG = /* glsl */ `
 uniform sampler2D uGrab;
 uniform vec2 uGrabRes;
+uniform vec2 uGrabEdge;
 uniform float uHasGrab;
 uniform float uPower;
 varying vec3 vN;
@@ -100,9 +101,9 @@ void main() {
   if (mask <= 0.005) discard;
   vec2 uv = gl_FragCoord.xy / uGrabRes;
   vec2 shift = N.xy * (0.026 * rimBand + 0.006) * uPower;
-  vec2 uvR = clamp(uv + shift * 1.12, vec2(0.001), vec2(0.999));
-  vec2 uvG = clamp(uv + shift, vec2(0.001), vec2(0.999));
-  vec2 uvB = clamp(uv + shift * 0.86, vec2(0.001), vec2(0.999));
+  vec2 uvR = clamp(uv + shift * 1.12, vec2(0.001), uGrabEdge);
+  vec2 uvG = clamp(uv + shift, vec2(0.001), uGrabEdge);
+  vec2 uvB = clamp(uv + shift * 0.86, vec2(0.001), uGrabEdge);
   vec3 col = vec3(
     texture2D(uGrab, uvR).r,
     texture2D(uGrab, uvG).g,
@@ -209,9 +210,9 @@ void main() {
   float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float topLight = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
   float billow = smoothstep(0.24, 0.74, vLump);
-  vec3 shadowDust = vec3(0.08, 0.072, 0.068);
-  vec3 midDust = vec3(0.32, 0.27, 0.22);
-  vec3 litDust = vec3(0.54, 0.47, 0.39);
+  vec3 shadowDust = vec3(0.18, 0.16, 0.14);
+  vec3 midDust = vec3(0.38, 0.33, 0.28);
+  vec3 litDust = vec3(0.58, 0.52, 0.44);
   vec3 c = mix(shadowDust, midDust, billow * 0.7 + topLight * 0.3);
   c = mix(c, litDust, pow(topLight, 1.6) * 0.55);
   // Warm fireball light bouncing onto the inner face of the rolling dust wall early on.
@@ -270,12 +271,12 @@ void main() {
   if (uFade < 1.0 && mbBayer(gl_FragCoord.xy) > uFade) discard;
   float h = clamp(vLocal.y, 0.0, 1.0);
   float crease = smoothstep(0.30, 0.68, vLump);
-  // Incandescent yellow-white core cools through hot orange and deep ember into dirty charcoal soot.
+  // Incandescent yellow-white core cools through hot orange and deep ember into warm charcoal-ash smoke.
   vec3 whiteHot = vec3(1.0, 0.93, 0.72) * 8.5;
   vec3 orangeFire = vec3(1.0, 0.36, 0.05) * 4.8;
   vec3 ember = vec3(0.42, 0.09, 0.025) * 1.6;
-  vec3 charcoal = vec3(0.055, 0.048, 0.050);
-  vec3 dirtyCrown = vec3(0.14, 0.13, 0.13);
+  vec3 charcoal = vec3(0.18, 0.17, 0.175);
+  vec3 dirtyCrown = vec3(0.32, 0.31, 0.32);
 
   float cool = clamp(1.0 - uHeat, 0.0, 1.0);
   vec3 fire = mix(whiteHot, orangeFire, smoothstep(0.0, 0.34, cool));
@@ -350,6 +351,7 @@ export class MegaBlastVisualPool {
   private readonly columnGeo: THREE.BufferGeometry;
   private grab: THREE.FramebufferTexture | null = null;
   private readonly grabRes = new THREE.Vector2(1, 1);
+  private readonly grabEdge = new THREE.Vector2(0.999, 0.999);
   private lastGrabFrame = -1;
   private disposed = false;
 
@@ -385,6 +387,7 @@ export class MegaBlastVisualPool {
         uniforms: {
           uGrab: { value: null },
           uGrabRes: { value: this.grabRes },
+          uGrabEdge: { value: this.grabEdge },
           uHasGrab: { value: 0 },
           uPower: { value: 0 },
         },
@@ -492,23 +495,33 @@ export class MegaBlastVisualPool {
     if (this.disposed || typeof renderer.copyFramebufferToTexture !== 'function') return;
     const frame = renderer.info?.render?.frame ?? -1;
     const rt = renderer.getRenderTarget();
+    if (rt && rt.samples > 0) {
+      for (let i = 0; i < this.rigs.length; i++) this.rigs[i]!.refractMat.uniforms.uHasGrab!.value = 0;
+      return;
+    }
     const w = rt ? rt.width : renderer.domElement?.width ?? 0;
     const h = rt ? rt.height : renderer.domElement?.height ?? 0;
     if (w <= 0 || h <= 0) return;
 
-    if (!this.grab || this.grab.image.width !== w || this.grab.image.height !== h) {
+    // Match the bound target's exact format & type (e.g. R11F_G11F_B10F on hdrTarget) so WebGL2 copyTexSubImage2D succeeds.
+    const format = rt ? rt.texture.format : THREE.RGBAFormat;
+    const type = rt ? rt.texture.type : THREE.UnsignedByteType;
+    if (!this.grab || this.grab.image.width !== w || this.grab.image.height !== h || this.grab.format !== format || this.grab.type !== type) {
       this.grab?.dispose();
       const tex = new THREE.FramebufferTexture(w, h);
-      // Matches Renderer.hdrTarget half-float format; safe fallback on LDR targets too.
-      tex.type = rt ? THREE.HalfFloatType : THREE.UnsignedByteType;
+      tex.format = format;
+      tex.type = type;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       this.grab = tex;
-      this.grabRes.set(w, h);
       for (let i = 0; i < this.rigs.length; i++) {
         this.rigs[i]!.refractMat.uniforms.uGrab!.value = tex;
       }
     }
+    const vw = rt && rt.viewport.z > 0 ? rt.viewport.z : w;
+    const vh = rt && rt.viewport.w > 0 ? rt.viewport.w : h;
+    this.grabRes.set(w, h);
+    this.grabEdge.set((vw - 0.5) / w, (vh - 0.5) / h);
 
     if (frame !== this.lastGrabFrame || frame < 0) {
       this.lastGrabFrame = frame;

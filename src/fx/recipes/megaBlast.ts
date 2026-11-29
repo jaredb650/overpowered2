@@ -739,7 +739,7 @@ class MegaBlastRunner {
     const rad = rand(3, 14) * s;
     const h = rand(4, 22) * s * (1 - clamp((sl.age - 1.2) / 2.2, 0, 0.4));
     this._pos.set(sl.center.x + Math.cos(a) * rad, sl.floorY + h, sl.center.z + Math.sin(a) * rad);
-    fx.smoke?.(this._pos, sl.age < 0.7 ? 0x3a2a22 : 0x262426, rand(5, 9) * s, rand(1.4, 2.4));
+    fx.smoke?.(this._pos, sl.age < 0.7 ? 0x6e5c52 : 0x6c727a, rand(4.5, 8) * s, rand(1.2, 2.0));
     if (sl.age < 1.1) {
       fx.embers?.(this._pos, 6, 4 * s);
     }

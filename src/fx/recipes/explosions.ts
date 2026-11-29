@@ -62,7 +62,7 @@ const ROCKET: Recipe = {
   sparkColor: SPARK.amber,
   fire: FLAME,
   fireScale: 1,
-  smoke: 7,
+  smoke: 4,
   debris: 12,
   dust: true,
   scorch: 0.42,
@@ -81,7 +81,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     sparks: 34,
     debris: 16,
     fireScale: 0.85,
-    smoke: 5,
+    smoke: 3,
     embers: 6,
   },
   hellfire: {
@@ -95,7 +95,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     sparks: 90,
     sparkColor: SPARK.yellow,
     fireScale: 1.05,
-    smoke: 12,
+    smoke: 6,
     debris: 34,
     scorch: 0.45,
     embers: 50,
@@ -123,7 +123,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     sparks: 20,
     sparkColor: SPARK.yellow,
     fireScale: 0.8,
-    smoke: 3,
+    smoke: 2,
     debris: 6,
     embers: 4,
     lightGain: 0.6,
@@ -173,7 +173,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     sparkColor: SPARK.red,
     fire: ENEMY_FIRE,
     fireScale: 0.9,
-    smoke: 4,
+    smoke: 2,
     debris: 6,
     embers: 4,
     light: 0xff3050,
@@ -185,7 +185,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     chips: [[CHIP.orange, 50], [CHIP.amber, 34], [CHIP.yellow, 16]],
     sparks: 40,
     fireScale: 1.15,
-    smoke: 12,
+    smoke: 5,
     debris: 28,
     scorch: 0.5,
     embers: 24,
@@ -209,7 +209,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
   },
   /**
    * 105 mm Howitzer (shoulder-fired & mech arm): rolling orange fireball, bright incandescent core, shower of burning debris
-   * and rising glowing embers, brief lingering flames above the crater, warm fiery light, and dark smoke/dust behind it —
+   * and rising glowing embers, brief lingering flames above the crater, warm fiery light, and wispy smoke/dust behind it —
    * clearly punchier and fierier than `finisher` dust, yet smaller and quicker than the mech missile's `megaBlast`.
    */
   howitzer: {
@@ -226,7 +226,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     fireScale: 1.12,
     fireLife: 1.85,
     lingerFlames: 10,
-    smoke: 14,
+    smoke: 6,
     debris: 36,
     dust: true,
     scorch: 0.55,
@@ -254,7 +254,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     fireScale: 1.45,
     fireLife: 2.35,
     lingerFlames: 18,
-    smoke: 26,
+    smoke: 9,
     debris: 56,
     dust: true,
     scorch: 0.85,
@@ -274,8 +274,8 @@ export function hasExplosionRecipe(kind: string): kind is ExplosionRecipeKind {
 
 const RAY = hot(0xffd070, 5);
 /** Pulverised concrete, not bonfire smoke: lighter and more neutral than anything else in the game. */
-const NUKE_SMOKE = hot(0x8a8e96, 0.75);
-const NUKE_DARK = hot(0x5a5e68, 0.75);
+const NUKE_SMOKE = hot(0xb4bac2, 0.92);
+const NUKE_DARK = hot(0x8e949e, 0.9);
 
 const _p = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -323,15 +323,16 @@ function lobes(
   }
 }
 
-/** Cold, thin, and gone inside two seconds. The enemy must still be visible through it. */
+/** Cold, thin, and gone inside two seconds. Spread wide and capped so overlapping quads never turn black. */
 export function smokeColumn(core: FxCore, x: number, y: number, z: number, R: number, count: number): void {
   const b = core.birth;
   const s = core.smoke;
-  for (let i = 0; i < count; i++) {
-    const life = rand(1, 1.8);
-    s.begin(i % 3 ? SMOKE.mid : SMOKE.dark, 0.5, b, life, 0.14 * R, 0.33 * R, 2.2, 1 + 0.1 * R, 0.22, SmokeMode.Lit);
-    randomInBall(0.26 * R);
-    s.add(x + _p.x, y + Math.abs(_p.y) * 0.6, z + _p.z, _p.x * 1.6, rand(0.8, 1.5) * R * 0.5, _p.z * 1.6, rand(-0.5, 0.5));
+  const n = Math.min(count, 10);
+  for (let i = 0; i < n; i++) {
+    const life = rand(0.85, 1.45);
+    s.begin(i % 3 ? SMOKE.mid : SMOKE.dark, 0.26, b, life, 0.14 * R, 0.31 * R, 2.2, 1.1 + 0.1 * R, 0.28, SmokeMode.Lit);
+    randomInBall(0.38 * R);
+    s.add(x + _p.x, y + Math.abs(_p.y) * 0.65, z + _p.z, _p.x * 1.75, rand(0.9, 1.6) * R * 0.5, _p.z * 1.75, rand(-0.5, 0.5));
   }
 }
 
@@ -339,13 +340,14 @@ export function smokeColumn(core: FxCore, x: number, y: number, z: number, R: nu
 export function groundDust(core: FxCore, x: number, floorY: number, z: number, R: number, count: number): void {
   const s = core.smoke;
   const b = core.birth;
+  const n = Math.min(count, 16);
   const speed = 2.3 * R;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * 6.2832 + rand(-0.2, 0.2);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.2832 + rand(-0.2, 0.2);
     const c = Math.cos(a);
     const d = Math.sin(a);
-    s.begin(SMOKE.dust, 0.6, b, rand(0.5, 0.85), 0.11 * R, 0.24 * R, 4, 0.5, 0.12, SmokeMode.Lit);
-    s.add(x + c * 0.14 * R, floorY + 0.12 * R * 0.4, z + d * 0.14 * R, c * speed, rand(0.4, 1.2), d * speed, rand(-1, 1));
+    s.begin(SMOKE.dust, 0.3, b, rand(0.45, 0.8), 0.11 * R, 0.22 * R, 4, 0.5, 0.22, SmokeMode.Lit);
+    s.add(x + c * 0.22 * R, floorY + 0.12 * R * 0.4, z + d * 0.22 * R, c * speed, rand(0.4, 1.2), d * speed, rand(-1, 1));
   }
 }
 
@@ -511,7 +513,7 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
   // Stem first, so everything hot later draws over it.
   for (let i = 0; i < 38; i++) {
     const t = i / 38;
-    s.begin(i % 2 ? NUKE_DARK : NUKE_SMOKE, 0.95, b + t * 0.5, rand(5, 8), 0.09 * R, 0.2 * R, 0.5, 0.05 * R, 0.14, SmokeMode.Lit);
+    s.begin(i % 2 ? NUKE_DARK : NUKE_SMOKE, 0.42, b + t * 0.5, rand(5, 8), 0.09 * R, 0.2 * R, 0.5, 0.05 * R, 0.24, SmokeMode.Lit);
     s.add(x + rand(-0.09, 0.09) * R, y + t * 0.16 * R, z + rand(-0.09, 0.09) * R, rand(-1, 1), (0.12 + t * 0.4) * R, rand(-1, 1), rand(-0.3, 0.3));
   }
   // Cap: a dome that rolls outward as it climbs. Rim puffs rise slower than the crown.
@@ -520,7 +522,7 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
     const rim = Math.sqrt(Math.random());
     const c = Math.cos(a) * rim * 0.5 * R;
     const d = Math.sin(a) * rim * 0.5 * R;
-    s.begin(i % 3 ? NUKE_SMOKE : NUKE_DARK, 0.95, b + 0.2, rand(5, 8.5), 0.12 * R, 0.25 * R, 0.55, 0.05 * R, 0.14, SmokeMode.Lit);
+    s.begin(i % 3 ? NUKE_SMOKE : NUKE_DARK, 0.42, b + 0.2, rand(5, 8.5), 0.12 * R, 0.25 * R, 0.55, 0.05 * R, 0.24, SmokeMode.Lit);
     s.add(x + c * 0.5, y + 0.34 * R, z + d * 0.5, c * 0.5, (0.72 - rim * 0.3) * R, d * 0.5, rand(-0.25, 0.25));
   }
 

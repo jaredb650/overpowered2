@@ -45,12 +45,15 @@ const FRAG = /* glsl */ `
 uniform sampler2D uGrab;
 uniform float uClock;
 uniform vec2 uGrabRes;
+uniform vec2 uGrabEdge;
+uniform float uHasGrab;
 varying vec2 vUv;
 varying vec4 vP;
 varying float vViewZ;
 ${SOFT_FRAG}
 
 void main() {
+  if (uHasGrab < 0.5) discard;
   float k = vP.x;
   float r = length(vUv);
   vec2 off;
@@ -70,7 +73,8 @@ void main() {
   if (mask <= 0.003) discard;
   float m = min(mask * 4.0, 1.0) * softFade(vViewZ, 0.6);
   vec2 uv = gl_FragCoord.xy / uGrabRes;
-  vec3 col = texture2D(uGrab, uv + off).rgb;
+  vec2 sampleUv = clamp(uv + off, vec2(0.001), uGrabEdge);
+  vec3 col = texture2D(uGrab, sampleUv).rgb;
   gl_FragColor = vec4(col * m, m);
   ${OUTPUT_FRAG}
 }
@@ -95,6 +99,8 @@ export class ShimmerLayer {
         ...uniforms,
         uGrab: { value: null },
         uGrabRes: { value: new THREE.Vector2(1, 1) },
+        uGrabEdge: { value: new THREE.Vector2(0.999, 0.999) },
+        uHasGrab: { value: 0 },
         uClock: uniforms.uTime,
       },
       transparent: true,
@@ -117,18 +123,41 @@ export class ShimmerLayer {
   }
 
   private readonly copyFrame = (renderer: THREE.WebGLRenderer): void => {
-    const res = this.uniforms.uDepthRes.value;
-    if (!this.grab || this.grab.image.width !== res.x || this.grab.image.height !== res.y) {
+    if (typeof renderer.copyFramebufferToTexture !== 'function') {
+      this.material.uniforms.uHasGrab!.value = 0;
+      return;
+    }
+    const rt = renderer.getRenderTarget();
+    // WebGL2 forbids copyTexSubImage2D from multisampled FBOs; skip rather than sampling black.
+    if (rt && rt.samples > 0) {
+      this.material.uniforms.uHasGrab!.value = 0;
+      return;
+    }
+    const fallback = this.uniforms.uDepthRes.value;
+    const w = rt ? rt.width : (renderer.domElement?.width || fallback.x);
+    const h = rt ? rt.height : (renderer.domElement?.height || fallback.y);
+    if (w <= 0 || h <= 0) {
+      this.material.uniforms.uHasGrab!.value = 0;
+      return;
+    }
+    // Match the active target's exact format & type (e.g. R11F_G11F_B10F on hdrTarget) so WebGL2 copyTexSubImage2D never fails with INVALID_OPERATION.
+    const format = rt ? rt.texture.format : THREE.RGBAFormat;
+    const type = rt ? rt.texture.type : THREE.UnsignedByteType;
+    if (!this.grab || this.grab.image.width !== w || this.grab.image.height !== h || this.grab.format !== format || this.grab.type !== type) {
       this.grab?.dispose();
-      const t = new THREE.FramebufferTexture(res.x, res.y);
-      // The HDR target is half float, and a framebuffer copy needs matching formats.
-      t.type = THREE.HalfFloatType;
+      const t = new THREE.FramebufferTexture(w, h);
+      t.format = format;
+      t.type = type;
       t.minFilter = t.magFilter = THREE.LinearFilter;
       this.grab = t;
       this.material.uniforms.uGrab!.value = t;
-      (this.material.uniforms.uGrabRes!.value as THREE.Vector2).copy(res);
     }
+    const vw = rt && rt.viewport.z > 0 ? rt.viewport.z : w;
+    const vh = rt && rt.viewport.w > 0 ? rt.viewport.w : h;
+    (this.material.uniforms.uGrabRes!.value as THREE.Vector2).set(w, h);
+    (this.material.uniforms.uGrabEdge!.value as THREE.Vector2).set((vw - 0.5) / w, (vh - 0.5) / h);
     renderer.copyFramebufferToTexture(this.grab);
+    this.material.uniforms.uHasGrab!.value = 1;
   };
 
   /** Compiled in once the renderer publishes depth, so distortion stops at walls in front of it. */

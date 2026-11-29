@@ -12,9 +12,9 @@ import { FIRE, SPARK } from '../palette';
 import { tangents } from './bursts';
 
 const STRIDE = 6;
-/** Napalm smoke is the one black smoke: oily, thick, and lit from above like the rest. */
-const SOOT = hot(0x17130f, 0.75);
-const SOOT_LIGHT = hot(0x2a241e, 0.75);
+/** Napalm smoke is darker and warmer than regular smoke: oily charcoal, lit from above without crushing to black. */
+const SOOT = hot(0x70665c, 0.9);
+const SOOT_LIGHT = hot(0x8c8278, 0.92);
 const GLOW = hot(0xff5a14, 0.5);
 const LIGHT = 0xff7a30;
 
@@ -63,7 +63,7 @@ export function hose(core: FxCore, chain: Float32Array, count: number): void {
     }
     if (age > 0.22 && Math.random() < dt * SOOT_RATE * (age + 0.4)) {
       const size = 0.25 + age * 0.5;
-      s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.85, b, rand(1.1, 1.9), size, size * rand(2.2, 3), 1.2, 1.4, 0.12, SmokeMode.Lit);
+      s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.5, b, rand(1.1, 1.9), size, size * rand(2.2, 3), 1.2, 1.4, 0.22, SmokeMode.Lit);
       s.add(chain[o]! + rand(-0.1, 0.1), chain[o + 1]! + 0.15, chain[o + 2]! + rand(-0.1, 0.1), rand(-0.4, 0.4), rand(0.6, 1.4), rand(-0.4, 0.4), rand(-1, 1));
     }
     if (age > 0.12 && Math.random() < dt * DRIP_RATE) {
@@ -102,8 +102,8 @@ export function napalmSplash(core: FxCore, position: THREE.Vector3, normal: THRE
 }
 
 /**
- * One frame of a patch burning on its surface: tall licks of fire scattered over it, a glow on the surface, oily black
- * smoke, and on a wall drops of burning fuel running off it. `heat` 0..1 thins all of it.
+ * One frame of a patch burning on its surface: tall licks of fire scattered over it, a glow on the surface, oily
+ * charcoal smoke, and on a wall drops of burning fuel running off it. `heat` 0..1 thins all of it.
  */
 export function napalm(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void {
   const dt = core.ctx.time.dt;
@@ -133,7 +133,7 @@ export function napalm(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
   if (Math.random() < dt * 1.2 * heat * (0.5 + radius)) {
     const size = rand(0.35, 0.6) * (0.7 + radius * 0.4);
-    s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.8, b, rand(1.4, 2.2), size, size * rand(1.8, 2.5), 1, 1.6, 0.12, SmokeMode.Lit);
+    s.begin(Math.random() < 0.5 ? SOOT : SOOT_LIGHT, 0.46, b, rand(1.4, 2.2), size, size * rand(1.8, 2.5), 1, 1.6, 0.22, SmokeMode.Lit);
     s.add(position.x + normal.x * 0.3, position.y + normal.y * 0.3 + 0.7, position.z + normal.z * 0.3, rand(-0.3, 0.3), rand(0.8, 1.6), rand(-0.3, 0.3), rand(-1, 1));
   }
   if (wall && Math.random() < dt * 1.5 * heat) {

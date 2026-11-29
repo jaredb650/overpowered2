@@ -54,16 +54,19 @@ const CUBE_LIMIT = 1.2;
  */
 export function smokePuff(core: FxCore, position: THREE.Vector3, color: THREE.ColorRepresentation = 0x888888, size = 0.5, seconds = 1): void {
   _col.set(color).getHSL(_hsl);
-  hotInto(_c, color, _hsl.s > 0.4 ? 1.15 : 0.7);
+  const peak = Math.max(_col.r, _col.g, _col.b);
+  const isFire = _hsl.s > 0.45 && peak >= 0.45;
+  if (!isFire && _hsl.l < 0.38) _col.setHSL(_hsl.h, Math.min(_hsl.s, 0.25), 0.38);
+  hotInto(_c, _col, isFire ? 1.15 : 0.92);
   if (size > CUBE_LIMIT) {
     const s = core.smoke;
-    s.begin(_c, 0.55, core.birth, seconds, size * 0.6, size * 1.15, 2, 0.6, 0.2, SmokeMode.Lit);
+    s.begin(_c, 0.3, core.birth, seconds, size * 0.6, size * 1.15, 2, 0.6, 0.26, SmokeMode.Lit);
     s.add(position.x, position.y, position.z, rand(-0.4, 0.4), rand(0.4, 1.2), rand(-0.4, 0.4), rand(-0.4, 0.4));
     return;
   }
   core.puffs.add(
     position.x + rand(-0.05, 0.05), position.y + rand(-0.05, 0.05), position.z + rand(-0.05, 0.05),
-    rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), _c, 0.6, core.birth, seconds, size,
+    rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), _c, 0.55, core.birth, seconds, size,
   );
 }
 

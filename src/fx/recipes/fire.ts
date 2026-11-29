@@ -9,15 +9,15 @@ import { SmokeMode } from '../layers/smoke';
 import { hot } from '../layers/shared';
 import { FIRE, SPARK } from '../palette';
 
-/** Burnt-body smoke is dark and a little warm at the root, greying as it climbs: it is what is left of the fire. */
-const SOOT = hot(0x1c1815, 0.8);
-const SOOT_GREY = hot(0x4a4d55, 0.7);
-const WISP = hot(0x6a7078, 0.6);
+/** Smoke rising off burning wood and bodies: warm charcoal at the root, softening into pale grey wisps. */
+const SOOT = hot(0x807c78, 0.92);
+const SOOT_GREY = hot(0x989ca2, 0.92);
+const WISP = hot(0xb2b8c0, 0.92);
 const GLOW = hot(0xff5a14, 0.5);
 
 /**
  * One lick of flame at a point on a burning body, `size` metres across at its widest. `heat` 0..1: a dying fire is
- * shorter, redder and slower. A quarter of them throw a little soot off the top.
+ * shorter, redder and slower. A tenth of them throw a soft puff of grey smoke off the top.
  */
 export function flameLick(core: FxCore, x: number, y: number, z: number, size: number, heat: number): void {
   const b = core.birth;
@@ -30,7 +30,7 @@ export function flameLick(core: FxCore, x: number, y: number, z: number, size: n
   s.add(x, y, z, rand(-0.3, 0.3), rand(0.8, 1.9) * (0.6 + 0.4 * heat), rand(-0.3, 0.3), rand(-3, 3));
   if (Math.random() < 0.1) {
     const w = size * rand(0.9, 1.3);
-    s.begin(Math.random() < 0.5 ? SOOT : SOOT_GREY, 0.55, b, rand(1.1, 1.8), w * 0.7, w * rand(2, 2.8), 1.1, 1.5, 0.14, SmokeMode.Lit);
+    s.begin(Math.random() < 0.5 ? SOOT : SOOT_GREY, 0.34, b, rand(1.1, 1.8), w * 0.7, w * rand(2, 2.8), 1.1, 1.5, 0.24, SmokeMode.Lit);
     s.add(x, y + size * 0.6, z, rand(-0.25, 0.25), rand(0.9, 1.5), rand(-0.25, 0.25), rand(-1, 1));
   }
 }
@@ -40,7 +40,7 @@ export function smokeWisp(core: FxCore, x: number, y: number, z: number, size: n
   const s = core.smoke;
   const w = size * rand(0.7, 1.1);
   // Narrow and tall: it climbs faster than it spreads, so it reads as a thread and not as a cloud.
-  s.begin(Math.random() < 0.4 ? SOOT_GREY : WISP, 0.14 + 0.2 * strength, core.birth, rand(2, 3.2), w * 0.45, w * rand(1.5, 2.1), 0.5, 1.3, 0.25, SmokeMode.Lit);
+  s.begin(Math.random() < 0.4 ? SOOT_GREY : WISP, 0.14 + 0.18 * strength, core.birth, rand(2, 3.2), w * 0.45, w * rand(1.5, 2.1), 0.5, 1.3, 0.28, SmokeMode.Lit);
   s.add(x, y, z, rand(-0.08, 0.08), rand(0.5, 0.9), rand(-0.08, 0.08), rand(-0.5, 0.5));
 }
 

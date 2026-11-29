@@ -117,8 +117,8 @@ void main() {
     if (vErode.z < 0.5) {
       vec2 slope = (t.gb - 0.5) * 2.0;
       vec2 world = vec2(slope.x * vRot.x - slope.y * vRot.y, slope.x * vRot.y + slope.y * vRot.x);
-      // Cold overhead light on the billows, so the smoke keeps volume without any colour shift.
-      float lit = clamp(0.8 - world.y * 1.05 + world.x * 0.3, 0.42, 1.5);
+      // Overhead light on billows with a lifted ambient floor so shaded undersides stay grey under pbrNeutral.
+      float lit = clamp(0.95 - world.y * 0.55 + world.x * 0.18, 0.72, 1.35);
       col *= lit;
     } else if (vErode.z > 2.5) {
       // Cel-painted heat: each lobe has flat bands that step toward yellow at its core. The bands are

@@ -50,7 +50,7 @@ const SURFACES: Record<SurfaceKind, SurfaceFx> = {
   concrete: { ...BASE, chips: 9, shape: 'shard', dustSize: 0.32, sparks: 2, pop: hot(0xcfd8e0, 4) },
   metal: { ...BASE, chips: 3, chip: CHIP.steel, shape: 'plate', chipSize: 0.5, dust: null, sparks: 16, pop: POP_HOT, decal: 'bulletMetal', decalSize: 0.14 },
   grate: { ...BASE, chips: 2, chip: CHIP.steel, shape: 'plate', chipSize: 0.45, dust: null, sparks: 10, spark: SPARK.amber, pop: POP_HOT, decal: null },
-  dirt: { ...BASE, chips: 12, chip: CHIP.dirt, shape: 'gem', chipSpeed: 0.85, chipSize: 1.1, dust: hot(0x4a4238, 0.6), dustSize: 0.42 },
+  dirt: { ...BASE, chips: 12, chip: CHIP.dirt, shape: 'gem', chipSpeed: 0.85, chipSize: 1.1, dust: hot(0x9a8c78, 0.9), dustSize: 0.42 },
   glass: { ...BASE, chips: 14, chip: CHIP.glass, shape: 'shard', chipSpeed: 1, chipSize: 0.9, dust: null, sparks: 3, spark: SPARK.white, pop: POP_COLD, decal: 'bulletGlass', decalSize: 0.3 },
   flesh: { ...BASE },
   armor: { ...BASE, chips: 4, chip: CHIP.steel, shape: 'plate', chipSize: 0.6, dust: null, sparks: 12, spark: SPARK.white, pop: hot(0xffffff, 9), decal: null },

@@ -17,7 +17,7 @@ export const CHIP = {
   grey: hot(0x8a96a6, 0.7),
   greyLight: hot(0xcccccc, 0.9),
   white: hot(0xffffff, 1.4),
-  debris: hot(0x20262e, 0.5),
+  debris: hot(0x525a64, 0.8),
   cyan: hot(0x33ddff, 1.15),
   blueWhite: hot(0xbfe8ff, 1.3),
   magenta: hot(0xff2288, 1.15),
@@ -26,7 +26,7 @@ export const CHIP = {
   brassDark: hot(0xa87a22, 0.8),
   steel: hot(0x8fa2b4, 0.8),
   glass: hot(0xbfeaff, 1.1),
-  dirt: hot(0x3a3026, 0.75),
+  dirt: hot(0x5c4f40, 0.85),
   ice: hot(0x9fe6ff, 1.1),
   iceWhite: hot(0xe6f8ff, 1.3),
 };
@@ -66,15 +66,15 @@ export const FIRE = {
   glow: hot(0xff4a10, 0.34),
 };
 
-/** Cool and dark: smoke is the cold half of "hot on cold" and must never compete with the fire. */
+/** Atmospheric grey-slate smoke kept well above pbrNeutral's dark toe so plumes read soft and never crush to black. */
 export const SMOKE = {
-  dark: hot(0x38445a, 0.8),
-  mid: hot(0x56647a, 0.8),
-  light: hot(0x808c98, 0.7),
-  dust: hot(0x66788e, 0.6),
+  dark: hot(0x88929e, 0.95),
+  mid: hot(0xa2acb6, 0.95),
+  light: hot(0xbcc4cc, 0.95),
+  dust: hot(0xa8a6a0, 0.95),
   /** Footfall dust. Small and low, so it can be bright enough to show on a cold floor. Blasts must not use it. */
-  kick: hot(0x8fa0b4, 0.95),
-  trail: hot(0xcccccc, 0.8),
-  shell: hot(0xaaaaaa, 0.7),
+  kick: hot(0x9fb0c2, 0.95),
+  trail: hot(0xd2d6dc, 0.85),
+  shell: hot(0xb4b8be, 0.78),
   frost: hot(0xbfe8ff, 1.0),
 };
