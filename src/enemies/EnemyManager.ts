@@ -849,6 +849,9 @@ export class EnemyManager implements EnemySystem {
         ctx.coop?.world?.burnSpread?.(e, o);
       }
     }
+    if (e.alive) {
+      ctx.world?.objects?.fire?.addHeat(e.position, 1.4, 0.38, 'burning_enemy');
+    }
     if (!e.def.fireproof) this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', 3 + e.maxHealth * 0.03));
   }
 

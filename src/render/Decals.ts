@@ -3,6 +3,7 @@ import type { DecalKind, DecalSystem } from '../core/contracts';
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
+import { SCORCH_TILES, ScorchMap } from './ScorchMap';
 import {
   BIG_CELLS, BIG_ROOT, CELL, CELL_COUNT, DRAG_ASPECT, Flag, KIND_CELLS, chooseSplat, flagOf, flipsOf, isBloodCell, lipOf, printThin, type BigKind, type SplatHow,
 } from './decalSheet';
@@ -15,6 +16,7 @@ import {
  * with its own cursor, so a kind only ever overwrites its own oldest: bullet holes cannot erase blood, and a few big
  * stains cannot be pushed out by a thousand small ones. The order here is the order they are drawn in, bottom first:
  *
+ * - `scorchFloor`: persistent charred floor & ash tiles (`ScorchMap`, sixteen quads). Under blood so gore stays vivid on charred ground.
  * - `floor`: the tiles of old dried blood (`BloodMap`, sixteen quads). Not a ring to write to: the map moves them.
  * - `scorch`: burns. Under everything but those, so the blood of the man a rocket killed lands on the burn and not beneath it.
  * - `big`: large stains laid for coverage (a burst under a gib, a fan along a shot). Few, and kept longest.
@@ -24,9 +26,9 @@ import {
  * `capacity` is the room each ring has in the buffer and never changes. `limit` (`setLimit`, the "Mess" setting) is how
  * much of it is in use.
  */
-export type DecalRing = 'floor' | 'scorch' | 'big' | 'blood' | 'mark';
-export const DECAL_RINGS: readonly DecalRing[] = ['floor', 'scorch', 'big', 'blood', 'mark'];
-export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = { floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536 };
+export type DecalRing = 'scorchFloor' | 'floor' | 'scorch' | 'big' | 'blood' | 'mark';
+export const DECAL_RINGS: readonly DecalRing[] = ['scorchFloor', 'floor', 'scorch', 'big', 'blood', 'mark'];
+export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = { scorchFloor: SCORCH_TILES, floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536 };
 /** Which ring a kind lives in. A new kind needs a row here and in `KIND_CELLS` (`decalSheet.ts`). */
 export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   bullet: 'mark',
@@ -162,6 +164,8 @@ export class Decals implements DecalSystem {
   private looseCount = 0;
   /** Old blood kept in floor tiles once its decal is gone. */
   readonly floor: BloodMap;
+  /** Persistent charred floor & ash tiles stamped by wildfires, blasts, and burning structures. */
+  readonly scorchFloor: ScorchMap;
   private now = 0;
   private readonly fade = { value: 1 };
   /** Seconds a fade to nothing takes, 0 when none is running, and the world time it started. */
@@ -195,10 +199,11 @@ export class Decals implements DecalSystem {
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
+    const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;
     this.sheetS.value = atlas.surface;
     const own = {
-      opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opDepth: this.depth, opProj: this.proj,
+      opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opScorchMap: scorchMap, opDepth: this.depth, opProj: this.proj,
       opWorldTime: this.time, opFade: this.fade,
     };
     const hook: ShaderHook = shader => {
@@ -256,6 +261,11 @@ export class Decals implements DecalSystem {
       tile: (i, x, y, z, span) => this.tile(i, x, y, z, span),
     }, atlas.albedo, MAX_DECALS);
     bloodMap.value = this.floor.texture;
+    this.scorchFloor = new ScorchMap({
+      now: () => this.now,
+      tile: (i, x, y, z, span) => this.scorchTile(i, x, y, z, span),
+    });
+    scorchMap.value = this.scorchFloor.texture;
   }
 
   /**
@@ -287,6 +297,36 @@ export class Decals implements DecalSystem {
     r.flush = r.limit;
     const end = r.base + r.live;
     if (end > this.mesh.count) this.mesh.count = end;
+  }
+
+  private scorchTile(i: number, x: number, y: number, z: number, span: number): void {
+    const r = this.ring('scorchFloor');
+    const slot = r.base + i;
+    const o = slot * 16;
+    const m = this.matrices;
+    m.fill(0, o, o + 16);
+    if (span > 0) {
+      m[o] = span;
+      m[o + 6] = -span;
+      m[o + 9] = 1;
+      m[o + 12] = x;
+      m[o + 13] = y + 0.0005;
+      m[o + 14] = z;
+      m[o + 15] = 1;
+    }
+    const d = slot * 4;
+    this.data[d] = i;
+    this.data[d + 1] = -1e6;
+    this.data[d + 2] = Flag.ScorchFloor + 16;
+    this.data[d + 3] = 0;
+    r.live = r.limit;
+    r.flush = r.limit;
+    const end = r.base + r.live;
+    if (end > this.mesh.count) this.mesh.count = end;
+  }
+
+  stampScorchFloor(x: number, y: number, z: number, radius: number, strength = 0.85, ash = false): void {
+    this.scorchFloor.stamp(x, y, z, radius, strength, ash ? 0.72 : 0.18);
   }
 
   /** A cell's key from a point in the world: half-metre cells, a metre high, so a floor above is its own. Never 0. */
@@ -668,6 +708,7 @@ export class Decals implements DecalSystem {
     this.fading = 0;
     this.fade.value = 1;
     this.floor.clear();
+    this.scorchFloor.clear();
     for (const r of this.rings) {
       if (r.live > 0) {
         this.matrices.fill(0, r.base * 16, (r.base + r.live) * 16);

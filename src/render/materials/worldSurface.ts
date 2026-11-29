@@ -177,3 +177,42 @@ export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE
     shader.fragmentShader = f;
   };
 }
+
+function hash2(ix: number, iz: number, seed: number): number {
+  let h = (ix * 374761393 + iz * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function valueNoise2(x: number, z: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz, seed);
+  const b = hash2(ix + 1, iz, seed);
+  const c = hash2(ix, iz + 1, seed);
+  const d = hash2(ix + 1, iz + 1, seed);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Deterministic CPU puddle wetness evaluator mirroring the `OP_WET` multi-scale frequencies
+ * (`0.0067`, `0.029`, `0.13`) so systemic fire slows and extinguishes naturally over puddles.
+ * Returns 0 (dry) to 1 (standing puddle).
+ */
+export function samplePuddleWetness(x: number, z: number, mapWetness = 0.35): number {
+  if (mapWetness <= 0.01) return 0;
+  const wide = valueNoise2(x * 0.0067 * 8 + 1.36, z * 0.0067 * 8 + 1.36, 1);
+  const mid = valueNoise2(x * 0.029 * 8, z * 0.029 * 8, 2);
+  const fine = valueNoise2(x * 0.13 * 8 + 2.4, z * 0.13 * 8 + 2.4, 3);
+  const depth = mid * 0.5 + wide * 0.32 + fine * 0.18 + (mapWetness - 0.5) * 0.16;
+  return smoothstep(0.545, 0.6, depth);
+}

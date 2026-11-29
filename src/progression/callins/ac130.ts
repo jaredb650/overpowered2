@@ -652,7 +652,7 @@ export class Ac130 implements Aircraft {
     fx.ring(point, normal ?? UP, '#ffaa00', R * 2.4);
     fx.heatShimmer(point, R, 1.6);
     // A column of smoke that stays, so the box looks more wrecked with every shell.
-    fx.smoke(point, 0x2c3036, R * 0.8, 16);
+    fx.smoke(point, 0x6c747e, R * 0.7, 9);
     render.lights.flash(point, '#ffa040', 70, 55, 0.5);
     render.decals.add('crack', point, normal ?? UP, R * 0.8, rand(0, TAU));
     audio.layer([{ id: 'hellfirerocket_explode' }, { id: 'explosion_tank', volume: 0.8 }], { position: point });
@@ -688,7 +688,7 @@ export class Ac130 implements Aircraft {
     fx.ring(point, normal ?? UP, '#ffd080', R * 2.6);
     fx.ring(point, UP, '#ff8a30', R * 1.6);
     fx.heatShimmer(point, R, 3);
-    fx.smoke(point, 0x2a2e33, R * 1.1, 22);
+    fx.smoke(point, 0x68707a, R * 0.9, 12);
     fx.chips(point, '#ffb050', 60, true);
     render.lights.flash(point, '#ffb060', 140, 110, 0.9);
     render.decals.add('scorch', point, normal ?? UP, R * 0.9, rand(0, TAU));

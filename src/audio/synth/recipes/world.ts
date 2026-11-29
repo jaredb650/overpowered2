@@ -15,6 +15,17 @@ export const world = [
     s.noise('white').bp(6000, 0.9).am(s.wander(16, 0.3)).out(0.6);
     s.noise('pink').bp(2400, 2).out(0.22);
   }),
+  r('fire_roar_loop', { dur: 3.5, mix: 'loop3d', loop: true, seam: 0.6, over: { volume: 0.42, maxVoices: 3, near: 5, far: 55, send: 0.2 } }, s => {
+    // Low rushing draft + wandering flame turbulence + soft ember pops.
+    s.noise('brown').lp(220).gain(2.1).am(s.wander(2.2, 0.35)).out(0.95);
+    s.noise('pink').bp(520, 1.3).sweep(s.wander(1.6, 180)).am(s.wander(3.4, 0.45)).out(0.7);
+    s.grains(4.1, () => 9, 0.002).bp(2600, 1.8).out(0.55);
+  }),
+  r('fire_crackle', { dur: 0.35, n: 3, mix: 'enemyFx', over: { volume: 0.28, near: 3, far: 32, maxVoices: 4, perFrame: 2, pitchJitter: 0.16 } }, s => {
+    // Sharp timber pop + brief spark hiss.
+    s.noise('white', 0.014).hp(2400).env(perc(0.012, 1, 0.0005)).drive(2.4).out(1.1);
+    s.grains(0.28, t => 28 * Math.exp(-t * 9), 0.0016).bp(s.r(2200, 3800), 1.6).out(0.9);
+  }),
   r('crusher_slam', { dur: 1.5, mix: 'blastSmall', over: { volume: 0.86, airDelay: false, near: 14, far: 180 }, expect: { attackMs: [0, 8], minSub: 0.1 } }, s => {
     thump(s, 50, 0.42, 1, 3);
     clank(s, 240, 1, 0.34);

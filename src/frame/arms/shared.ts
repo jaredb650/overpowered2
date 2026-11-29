@@ -137,7 +137,7 @@ export function shellImpact(ctx: Ctx, kind: ImpactKind | 'howitzer', point: THRE
     fx.ring(point, UP, '#ffd8a0', H.shockRadius * 1.35);
     fx.sparks(point, n, 48, '#ffbb55');
     fx.chips(point, 0x6a645d, 36);
-    fx.smoke(_w.copy(point).setY(point.y + 3.2), 0x2c2825, 11, 5.5);
+    fx.smoke(_w.copy(point).setY(point.y + 3.2), 0x6e7278, 7.5, 3.0);
     fx.heatShimmer?.(point, H.blastRadius * 1.2, 1.8);
     render?.lights?.flash?.(_at, 0xffaa44, 14, H.shockRadius * 1.4, 0.35);
     render?.decals?.add?.('scorch', point, n, H.blastRadius * 1.15, rand(0, Math.PI * 2));

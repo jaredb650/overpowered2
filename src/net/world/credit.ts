@@ -54,7 +54,7 @@ const AWARDS: readonly AwardEvent['kind'][] = ['score', 'label', 'executed'];
 export type CreditRule = 'player' | 'ally' | 'linger';
 
 /** Time and the map. `fire` is the scratch damage's first value in EnemyManager, never emitted; `''` a scratch one never filled. */
-const LINGER = /^(|bleed|burn|fire|fell|crash|trample|hazard|coop|lava|crusher|electric|structural_collapse|chandelier|zipline_snap|elevator_breach|world_explosion)$/;
+const LINGER = /^(|bleed|burn|fire|world_fire|structure_fire|shack_fire|fell|crash|trample|hazard|coop|lava|crusher|electric|structural_collapse|chandelier|zipline_snap|elevator_breach|world_explosion)$/;
 /** Enemies' own weapons, the villain's devices, wrecks, and what a boss's death does to the field. */
 const ENEMY_MADE = /^(titan_death|frag|flashbang|smoke|manpads|mortar|mine|tripwire|claymore|snare|tank_cannon|enemy_emplacement|vehicle_ram|wreck_fire|wreck|vehicle_blast|crawler_cutter|crawler_missile|crawler_turret|crawler_lunge|crawler_mortar|crawler_steam|crawler_casemate|rival_rotary|rival_cannon|rival_missile|rival_stomp|flak_gun|aa_top_attack|sapper_charge|saltblood_technical|saltblood_bike|saltblood_fire|quist_grenade|quist_suicide|highway_enemy|carrier_destroyed|enemy_rocket|enemy_jet_gun|enemy_aam|orion_beam|orion_missile|orion_charge|orion_slam|orion_cleaver|orion_spire_beam|orion_plasma_ring)$/;
 /** Everything of a player's that is not a gun in the weapon table (authority.ts classes the same names for a claim). */

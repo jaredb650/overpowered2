@@ -563,6 +563,49 @@ export class Breakables {
     }
   }
 
+  /**
+   * Radiant heat from world fire: cooks off gas lines, generators, server racks, copiers, vending machines,
+   * and chars/shatters dividers, plants, and panes.
+   */
+  addThermalHeat(center: THREE.Vector3, radius: number, energy: number): void {
+    if (this.net?.guest || energy <= 0 || radius <= 0) return;
+    const r2 = (radius + 0.6) * (radius + 0.6);
+    for (const p of this.props) {
+      if (!p.alive) continue;
+      const dx = p.p.x - center.x, dy = (p.p.y + p.def.cy * 0.5) - center.y, dz = p.p.z - center.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r2) continue;
+      const falloff = Math.max(0.15, 1 - Math.sqrt(d2) / (radius + 0.6));
+      let mul = 0;
+      switch (p.kind) {
+        case 'gasline':
+        case 'generator':
+          mul = 20;
+          break;
+        case 'copier':
+        case 'rack':
+        case 'vending':
+        case 'microwave':
+          mul = 13;
+          break;
+        case 'plant':
+        case 'divider':
+          mul = 16;
+          break;
+        case 'pane':
+          mul = 7;
+          break;
+        case 'extinguisher':
+        case 'cooler':
+          mul = 4;
+          break;
+        default:
+          continue;
+      }
+      this.hurt(p, energy * mul * falloff, 'world_fire');
+    }
+  }
+
   /** True if something solid that is not this prop stands between it and `from`. */
   private behindWall(p: Prop, from: THREE.Vector3): boolean {
     _v.set(0, p.def.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p);
@@ -738,18 +781,20 @@ export class Breakables {
         fx.smoke(c, 0xdfe8ee, 1.6, 1.5);
         fx.chips(c, 0x9fd4ff, 30);
         this.pieces('glass', c.clone().setY(c.y + 0.6), 5, 0.08, [0.7, 0.85, 1], 4);
+        this.ctx.world?.objects?.fire?.extinguishRadius(c, 4.5);
         break;
       case 'extinguisher':
-        // A white cloud that hangs: cover for a few seconds, from whoever shot it.
+        // A white cloud that hangs: cover for a few seconds, from whoever shot it, and snuffs nearby fire.
         for (let i = 0; i < 6; i++) {
           _w.set((Math.random() - 0.5) * 3, 0.2 + Math.random() * 1.2, (Math.random() - 0.5) * 3).add(c);
           fx.smoke(_w, 0xeef2f4, 2.6 + Math.random(), 6 + Math.random() * 2);
         }
         this.pieces('plaster', c, 3, 0.07, [0.7, 0.08, 0.08], 6);
+        this.ctx.world?.objects?.fire?.extinguishRadius(c, 6.0);
         break;
       case 'copier':
         fx.chips(c, 0xf4f4ee, 50);
-        fx.smoke(c, 0x202022, 2.2, 3);
+        fx.smoke(c, 0x4a4e54, 2.2, 3);
         this.pieces('plaster', c.clone().setY(c.y + 0.6), 10, 0.12, [0.95, 0.95, 0.92], 6, 0.3, 0.02);
         break;
       case 'vending':
@@ -781,6 +826,10 @@ export class Breakables {
       fx.explosion(c, { radius: b.radius, kind: 'barrel', scale: b.scale });
       render.lights.flash(c, 0xff8a30, b.flash, b.radius * 2.4, 0.3 + b.scale * 0.15);
       render.decals?.add('scorch', _w.copy(p.p), UP, b.radius * 0.5);
+      render.decals?.stampScorchFloor?.(p.p.x, p.p.y, p.p.z, b.radius * 0.55, 0.9, false);
+      if (!this.net?.guest) {
+        this.ctx.world?.objects?.fire?.spillFuel(p.p, UP, Math.min(1.6, b.radius * 0.35), 'oil', 0.6);
+      }
     } else {
       fx.ring(c, UP, 0xdfeeff, b.radius * 1.2);
     }

@@ -951,5 +951,64 @@ describe('Destruction Overhaul — Material Matrix, Zero-Floating Solver, Concre
   });
 });
 
+describe('timber combustion, upward spread, and burn-through collapse', () => {
+  it('ignites load-bearing timber, spreads upward, collapses unsupported upper roof, and ignores concrete', () => {
+    const { manager } = makeEnv();
+    const cluster = manager.addCluster({
+      id: 'burn_frame_test',
+      label: 'TIMBER FRAME',
+      kind: 'shack',
+      value: 2000,
+      nodes: [
+        { id: 'post_low', pos: [0, 1.5, 0], half: [0.4, 1.5, 0.4], mat: 'plywood', hp: 80, tier: 0, anchored: true, kind: 'column', structuralMaterial: 'timber' },
+        { id: 'roof_high', pos: [0, 3.4, 0], half: [1.6, 0.4, 1.6], mat: 'plywood', hp: 90, tier: 0, anchored: false, supports: ['post_low'], kind: 'roof', structuralMaterial: 'timber' },
+        { id: 'concrete_ref', pos: [6, 1.5, 0], half: [1.0, 1.5, 0.4], mat: 'concrete', hp: 150, tier: 1, anchored: true, kind: 'wall', structuralMaterial: 'concrete' },
+      ],
+    });
+    physics.flushQueries();
 
+    const post = cluster.getNode('post_low')!;
+    const roof = cluster.getNode('roof_high')!;
+    const concrete = cluster.getNode('concrete_ref')!;
 
+    // Inject heat into both the concrete wall and the lower timber column.
+    manager.addThermalHeat(V(6, 1.5, 0), 3.0, 3.0, 'world_fire');
+    manager.addThermalHeat(V(0, 1.2, 0), 2.5, 2.5, 'world_fire');
+
+    // Step simulation so fire spreads upward and burns through the lower timber support.
+    for (let i = 0; i < 220; i++) {
+      manager.update(0.1);
+      if (post.state !== 'intact' && roof.state !== 'intact') break;
+    }
+
+    expect(concrete.state).toBe('intact');
+    expect(post.state).not.toBe('intact');
+    expect(roof.state).not.toBe('intact');
+    manager.clear();
+  });
+
+  it('extinguishes burning timber before burn-through collapse via extinguishRadius', () => {
+    const { manager } = makeEnv();
+    const cluster = manager.addCluster({
+      id: 'extinguish_frame_test',
+      label: 'TIMBER POST',
+      kind: 'shack',
+      value: 1000,
+      nodes: [
+        { id: 'post', pos: [20, 1.5, 0], half: [0.4, 1.5, 0.4], mat: 'plywood', hp: 80, tier: 0, anchored: true, kind: 'column', structuralMaterial: 'timber' },
+      ],
+    });
+    physics.flushQueries();
+    const post = cluster.getNode('post')!;
+
+    manager.addThermalHeat(V(20, 1.2, 0), 2.5, 2.2, 'world_fire');
+    for (let i = 0; i < 12; i++) manager.update(0.1);
+    expect(post.state).toBe('intact');
+
+    // Extinguish before burn-through and verify it stays standing indefinitely.
+    manager.extinguishRadius(V(20, 1.2, 0), 5.0);
+    for (let i = 0; i < 120; i++) manager.update(0.1);
+    expect(post.state).toBe('intact');
+    manager.clear();
+  });
+});

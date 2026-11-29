@@ -60,7 +60,7 @@ import {
 import { KH } from './killhouse/plan';
 import { LEVEL, RING } from './layout';
 import type { MapSpec } from './spec';
-import type { MapZone } from '../../core/contracts';
+import type { FireWindSpec, MapZone } from '../../core/contracts';
 import { ACTIVE } from '../../contracts/select';
 
 export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind';
@@ -85,6 +85,8 @@ export interface MapDef {
   readyLabel: string;
   /** Optional atmosphere preset ('night' default, 'dawn' for golden desert sunrise, 'overcast' for storm war front). */
   atmosphere?: 'night' | 'dawn' | 'overcast';
+  /** Optional atmospheric wind & dryness profile for systemic world fire. */
+  wind?: FireWindSpec;
   zoneOverride?(position: THREE.Vector3, zones: readonly MapZone[]): MapZone | null;
 }
 
@@ -124,6 +126,7 @@ const killhouse: MapDef = {
   stages: KILLHOUSE_STAGES,
   author: authorKillHouse,
   readyLabel: 'Lighting the floods',
+  wind: { dirX: 1, dirZ: 0, speed: 0.4, gust: 0.2, dryness: 0.75, wetness: 0.05 },
 };
 
 const O = OUTPOST_EXTENT;
@@ -141,6 +144,7 @@ const outpost: MapDef = {
   stages: OUTPOST_STAGES,
   author: authorOutpost,
   readyLabel: 'Lighting the wire',
+  wind: { dirX: 0.6, dirZ: 0.8, speed: 4.2, gust: 1.8, dryness: 0.85, wetness: 0.35 },
 };
 
 const F = FORT_EXTENT;
@@ -157,6 +161,7 @@ const fort: MapDef = {
   stages: FORT_STAGES,
   author: authorFort,
   readyLabel: 'Manning the walls',
+  wind: { dirX: -0.7, dirZ: 0.71, speed: 4.5, gust: 2.0, dryness: 0.88, wetness: 0.32 },
 };
 
 const H = HOLDFAST_BOUNDS;
@@ -174,6 +179,7 @@ const holdfast: MapDef = {
   stages: HOLDFAST_STAGES,
   author: authorHoldfast,
   readyLabel: 'Hanging out the washing',
+  wind: { dirX: 0.85, dirZ: 0.52, speed: 5.0, gust: 2.2, dryness: 0.55, wetness: 0.3 },
 };
 
 const OF = OFFICE_BOUNDS;
@@ -190,6 +196,7 @@ const office: MapDef = {
   stages: OFFICE_STAGES,
   author: authorOffice,
   readyLabel: 'Filing the paperwork',
+  wind: { dirX: 1, dirZ: 0, speed: 0.3, gust: 0.2, dryness: 0.75, wetness: 0.02 },
 };
 
 const range: MapDef = {
@@ -233,6 +240,7 @@ const rooftop: MapDef = {
   stages: ROOFTOP_STAGES,
   author: authorRooftop,
   readyLabel: 'Clearing the skyline',
+  wind: { dirX: -0.6, dirZ: 0.8, speed: 6.5, gust: 3.0, dryness: 0.65, wetness: 0.36 },
 };
 
 const CH = CHANCERY_BOUNDS;
@@ -248,6 +256,7 @@ const chancery: MapDef = {
   stages: CHANCERY_STAGES,
   author: authorChancery,
   readyLabel: 'Dimming the chandeliers',
+  wind: { dirX: 0.4, dirZ: 0.91, speed: 1.2, gust: 0.5, dryness: 0.75, wetness: 0.08 },
 };
 
 const BK = BANK_BOUNDS;
@@ -263,6 +272,7 @@ const bank: MapDef = {
   stages: BANK_STAGES,
   author: authorBank,
   readyLabel: 'Polishing the bullion',
+  wind: { dirX: 1, dirZ: 0, speed: 0.2, gust: 0.1, dryness: 0.75, wetness: 0.02 },
 };
 
 const DR = DESERT_BOUNDS;
@@ -279,6 +289,8 @@ const desert: MapDef = {
   author: authorDesert,
   readyLabel: 'Raising the dust',
   atmosphere: 'dawn',
+  // Barren desert sand does not carry runaway grass wildfires (dryness 0.35); fuel spills & wooden shacks still burn with desert breeze.
+  wind: { dirX: 0.92, dirZ: -0.39, speed: 5.5, gust: 2.5, dryness: 0.35, wetness: 0 },
 };
 
 const BD = BADLANDS_BOUNDS;
@@ -295,6 +307,7 @@ const badlands: MapDef = {
   author: authorBadlands,
   readyLabel: 'Opening the Badlands',
   atmosphere: 'dawn',
+  wind: { dirX: 0.78, dirZ: 0.62, speed: 5.8, gust: 2.6, dryness: 0.35, wetness: 0 },
 };
 
 const DF = DOGFIGHT_BOUNDS;
@@ -331,6 +344,7 @@ const airbase: MapDef = {
   author: authorAirbase,
   readyLabel: 'Spoofing Northern IFF',
   atmosphere: 'dawn',
+  wind: { dirX: 0.85, dirZ: -0.52, speed: 5.5, gust: 2.4, dryness: 0.45, wetness: 0.1 },
 };
 
 const ST = STRAIT_BOUNDS;
@@ -385,6 +399,7 @@ const endless_war: MapDef = {
   author: authorEndlessWar,
   readyLabel: 'Opening the Endless War front',
   atmosphere: ENDLESS_WAR_ATMOSPHERE,
+  wind: { dirX: 0.5, dirZ: 0.86, speed: 5.0, gust: 2.5, dryness: 0.72, wetness: 0.5 },
 };
 
 const OM = OPENMIND_BOUNDS;

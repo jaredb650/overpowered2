@@ -33,6 +33,8 @@ export interface SolverNodeView {
   readonly loadCapacity: number;
   readonly hp: number;
   readonly maxHp: number;
+  /** 0..1 thermal charring on combustible nodes (reduces compressive load capacity). */
+  readonly burnChar?: number;
   readonly initialSupportCount: number;
   readonly initialAnchoredSupportCount: number;
 }
@@ -572,7 +574,7 @@ function runVerticalOverloadPass(
   if (!hasAnyDamage) {
     for (let i = 0; i < cluster.nodes.length; i++) {
       const n = cluster.nodes[i]!;
-      if (n.state !== 'intact' || n.hp < n.maxHp) {
+      if (n.state !== 'intact' || n.hp < n.maxHp || (n.burnChar ?? 0) > 0.05) {
         hasAnyDamage = true;
         break;
       }
@@ -633,8 +635,9 @@ function runVerticalOverloadPass(
     const col = _activeColumnsScratch[c]!;
     const carried = _colLoads[c]!;
     const hpFrac = Math.max(0, Math.min(1, col.hp / Math.max(1, col.maxHp)));
-    // Damaged columns lose compressive strength quickly; pristine columns have full capacity.
-    const effectiveCap = col.loadCapacity * (0.3 + 0.7 * hpFrac);
+    const charFrac = Math.max(0, Math.min(1, col.burnChar ?? 0));
+    // Damaged or charred columns lose compressive strength rapidly; pristine columns have full capacity.
+    const effectiveCap = col.loadCapacity * (0.3 + 0.7 * hpFrac) * (1 - 0.65 * charFrac);
     if (carried > effectiveCap && effectiveCap > 0) {
       overloaded.push(col.id);
     }

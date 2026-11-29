@@ -1,6 +1,6 @@
 /** Everything the authored map declares besides static geometry. Filled in by the zone files, read by World. */
 import * as THREE from 'three';
-import type { DestructionTier, MapZone, SpawnPoint } from '../../core/contracts';
+import type { DestructionTier, FireWindSpec, MapZone, SpawnPoint } from '../../core/contracts';
 import type { EmplacementSpec } from '../../vehicles/emplacement';
 import type { StructuralClusterSpec } from '../destruction';
 import { Geo } from '../kit/geo';
@@ -154,6 +154,8 @@ export class MapSpec {
   readonly breakables: BreakableSpec[] = [];
   /** Optional fragile set-piece dressing kept in its own scene group so scripted events (like the Annex nuke) can vaporize it cleanly. */
   fragile: Geo | null = null;
+  /** Atmospheric wind and surface dryness profile for the systemic world fire simulation. */
+  wind: FireWindSpec = { dirX: 0.707, dirZ: 0.707, speed: 4.5, gust: 2.5, dryness: 1.0, wetness: 0.3 };
 
   zone(id: string, name: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
     this.zones.push({ id, name, bounds: new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)) });

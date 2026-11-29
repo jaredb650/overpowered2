@@ -111,6 +111,7 @@ export class World implements WorldSystem {
     }
     this.report.authorMs = Math.round(performance.now() - t0);
     def.author(kit, spec);
+    if (def.wind) spec.wind = def.wind;
 
     // Interactive objects add colliders and static trim, so they go before the AO bake and the nav sample.
     this.objects = new Objects(ctx, spec, kit, this.material);
@@ -166,6 +167,7 @@ export class World implements WorldSystem {
     this.objects.walls.attach(this.navGraph);
     this.objects.props.attach(this.navGraph);
     this.objects.destruction.attachNav(this.navGraph);
+    this.objects.fire.attachNav(this.navGraph);
     for (const c of spec.destructionClusters) this.objects.destruction.addCluster(c);
     this.objects.destruction.flushBatches();
     this.objects.walls.debris.warm();

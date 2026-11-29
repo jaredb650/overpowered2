@@ -449,16 +449,6 @@ peak at -0.3 dB (0 clipped), 160 kbit/s, measured loudness 0.376, on the `gun` m
 44.1 kHz, 141 ms lead-in cut, scaled -2.4 dB to avoid MP3 overshoot, faded out from 1.45 s to 1.709 s, peak at -0.5 dB (0 clipped),
 160 kbit/s, measured loudness 0.375, on `gunHeavy` at 0.25 on the ladder (`send` 0.26).
 
-**The Shear's shot** (2026-11-27, `guns/shear_shot.mp3`, the owner's `ShearShot.wav`): `shear_shot` replaces the borrowed pitched
-`harrow_shot` on the AN-94-inspired Shear hyperburst rifle. Source was a 1.20 s stereo 44.1 kHz WAV: averaged to mono at 44.1 kHz,
-faded out 0.96–1.16 s, peak at -1.22 dB (0 clipped), 160 kbit/s, measured loudness 0.2602, on the `gun` mix at 0.16 on the ladder
-(`send` 0.2, `perFrame` 2 so two-round 1,800 RPM hyperburst taps never collide on low-FPS frames).
-
-**The Bodkin OICW 20 mm launcher's shot** (2026-11-27, `guns/bodkin_oicw_shot.mp3`, the owner's `bodkinGrenadeLaunc.mp3`):
-`bodkin_oicw_shot` replaces the borrowed pitched `launcher_thump` on `OICW_LAUNCHER`. Source was a 2.00 s stereo 40 kHz WAV inside
-an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -1.29 dB (0 clipped), 160 kbit/s, measured loudness
-0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (0.19) and under `mgl_shot` (0.22).
-
 ## Sample packs
 
 Real recordings from free libraries. Sources, authors and licences for every file are in `docs/CREDITS.md`. One id holds all its variants, and pitch
@@ -510,7 +500,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Piledriver (the heavy machine gun on key 8):** `piledriver_fire` x3 (a crack over a 56 Hz blow that takes 0.2 s to go, the bolt running home after it), `piledriver_charge` (the charging handle hauled back and let go, in its reload)
 - **Kiln:** `flame_ignite`, `flame_hose_loop` (the napalm hose: a pressurised hiss, a low roar and the fuel sputtering; synthesized stand-in), `flame_splash` (a glob landing: a wet slap and a sizzle, 3D, 3 voices, at most one per 0.13 s; stand-in), `flame_stop`, `flame_burn_loop` (a burning body, 3D). `flame_loop`, the old puff stream's, is kept but no longer played
 - **Stakegun:** `stake_fire` (replaced by the owner's `stakegun_shot`), `stake_reload`, `stake_hit_wall`, `stake_hit_flesh`, `stake_twang`
-- **Grenades:** `grenade_pin`, `grenade_throw`, `grenade_bounce` x3, `grenade_explode` x2
+- **Grenades:** `grenade_pin`, `grenade_throw`, `grenade_bounce` x3, `grenade_explode_synth` x2 (synthesized fallback for `grenade_explode`). `grenade_explode` is a distance-blended entry (`kind: 'distance'`) crossfading between the owner's close and far recordings: `grenade_explode_close` (`grenade_explode_close.mp3`, 44.1 kHz stereo MP3 at 192 kbit/s, 3.0 s, measured loudness 0.2581, `blast` level 0.34, near 16 m / far 340 m, fallback `grenade_explode_synth`) inside 18 m, an equal-power crossfade across 18–45 m, and `grenade_explode_far` (`grenade_explode_far.mp3`, 44.1 kHz mono MP3 at 160 kbit/s, 3.0 s, measured loudness 0.1020, `blast` level 0.32, near 28 m / far 340 m, fallback `grenade_explode_synth`) from 45 m out
 - **Reload foley:** `reload_mag_out`, `reload_mag_in`, `reload_bolt`, `reload_shell_in` x3, `reload_pump`, `reload_rocket`, `reload_cell`
 - **Handling:** `weapon_dry`, `weapon_draw`, `weapon_draw_heavy`, `weapon_draw_blade`, `weapon_holster`
 - **Casings:** `casing_brass` x4, `casing_shotgun` x3, `casing_heavy` x3
@@ -572,7 +562,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 
 ### World
 
-`jump_pad_idle_loop`, `barrel_hiss_loop`, `crusher_slam`, `crusher_rise`, `electric_floor_loop`, `electric_zap` x3, `lava_loop`, `lava_burn`, `steam_burst`, `metal_groan` x3, `alarm_klaxon`, `amb_core`, `amb_foundry`, `amb_refinery`, `amb_scrapyard`, `amb_transit`, `amb_ring`. The `amb_*` beds run themselves.
+`jump_pad_idle_loop`, `barrel_hiss_loop`, `fire_roar_loop`, `fire_crackle` x3, `crusher_slam`, `crusher_rise`, `electric_floor_loop`, `electric_zap` x3, `lava_loop`, `lava_burn`, `steam_burst`, `metal_groan` x3, `alarm_klaxon`, `amb_core`, `amb_foundry`, `amb_refinery`, `amb_scrapyard`, `amb_transit`, `amb_ring`. The `amb_*` beds run themselves.
 
 ### Stealth (`synth/recipes/stealth.ts`)
 

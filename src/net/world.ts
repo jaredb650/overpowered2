@@ -30,6 +30,7 @@ import { WorldContext, type WorldModule } from './world/context';
 import { DogfightSync } from './world/dogfight';
 import { Driveables } from './world/driveables';
 import { EnemyFire } from './world/enemyFire';
+import { FireNet } from './world/fire';
 import { Fort } from './world/fort';
 import { Guns, type GunEvent } from './world/guns';
 import { Hits } from './world/hits';
@@ -72,6 +73,7 @@ export class CoopWorld {
   private readonly guns: Guns;
   private readonly pods: Pods;
   private readonly props: Props;
+  private readonly fireNet: FireNet;
   private readonly capture: Capture;
   private readonly vehicles: Vehicles;
   private readonly driveables: Driveables;
@@ -144,12 +146,13 @@ export class CoopWorld {
     this.warnings.onBlinded = () => this.crowd.blinded();
     this.pods = new Pods(w);
     this.props = new Props(w, this.credit, this.targeting);
+    this.fireNet = new FireNet(w);
     // A guest says so as its world comes up, and again once a second until the host has settled its seat (team.ts): the
     // spare for the session's own arrival word, which a host still booting does not hear. Every catch-up is safe twice.
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -247,6 +250,7 @@ export class CoopWorld {
     this.mission.begin();
     this.enemies.begin();
     this.props.begin();
+    this.fireNet.begin();
     if (!this.session.hosting) this.w.send({ t: 'worldsync' });
     for (const [id, same] of this.early) if (this.session.lobby.players.some(p => p.id === id && !p.away)) this.team.arrive(id, same);
     this.early.clear();
@@ -254,7 +258,7 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }

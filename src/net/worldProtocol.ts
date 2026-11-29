@@ -18,6 +18,7 @@ import type { SlowEvent } from './world/clock';
 import type { DogfightEvent } from './world/dogfight';
 import type { DriveablesEvent } from './world/driveables';
 import type { EnemyFireEvent } from './world/enemyFire';
+import type { FireSyncEvent } from './world/fire';
 import type { FortEvent } from './world/fort';
 import type { VillainPropsEvent } from './world/villainProps';
 import type { GunEvent } from './world/guns';
@@ -47,6 +48,7 @@ import { CREDIT_WIRE } from './world/credit';
 import { DOGFIGHT_WIRE } from './world/dogfight';
 import { DRIVEABLES_WIRE } from './world/driveables';
 import { ENEMY_FIRE_WIRE } from './world/enemyFire';
+import { FIRE_WIRE } from './world/fire';
 import { FORT_WIRE } from './world/fort';
 import { GUNS_WIRE } from './world/guns';
 import { HITS_WIRE } from './world/hits';
@@ -100,6 +102,7 @@ export type WorldEvent =
   | WhoEvent        // world/identity.ts: who
   | PodEvent        // world/pods.ts: pod
   | PropEvent       // world/props.ts: prop
+  | FireSyncEvent   // world/fire.ts: fire_cells, fire_ext
   /** Guest to host: my world is up, send me what lies in the shared world (world.ts `catchUp`). */
   | { t: 'worldsync' }
   | VehiclesEvent   // world/vehicles.ts: vehicles, wreck
@@ -133,6 +136,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...DOGFIGHT_WIRE,
   ...DRIVEABLES_WIRE,
   ...ENEMY_FIRE_WIRE,
+  ...FIRE_WIRE,
   ...FORT_WIRE,
   ...GUNS_WIRE,
   ...HITS_WIRE,

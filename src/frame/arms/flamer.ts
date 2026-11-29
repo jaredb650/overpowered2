@@ -394,7 +394,7 @@ export class FlamerArmGun implements FrameArmGun {
       this.fxAccum = 0;
       const tipDist = Math.max(1.2, reach * rand(0.55, 0.92));
       _pt.copy(muzzle).addScaledVector(dir, tipDist);
-      fx.smoke(_pt, 0x26201c, wide ? 1.5 : 1.15, 0.95);
+      fx.smoke(_pt, 0x5c544e, wide ? 1.5 : 1.15, 0.95);
       fx.embers?.(_pt, wide ? 6 : 4, wide ? 2.4 : 1.2);
     }
   }
@@ -442,9 +442,10 @@ export class FlamerArmGun implements FrameArmGun {
 
     if (struck > 0) hud.hitMarker?.('body');
 
-    // Damage map explosives & enemy vehicles at the jet focal area.
+    // Damage map explosives & enemy vehicles at the jet focal area, and ignite world fire.
     _pt.copy(origin).addScaledVector(dir, Math.min(reach, reach * 0.85));
     c.world?.objects?.damageExplosivesInRadius?.(_pt, 2.8, damage * 2, 'frame_flamer');
+    c.world?.objects?.fire?.addHeat(_pt, this.clock.mode === 'wide' ? 2.8 : 2.2, 0.72, 'frame_flamer');
     enemies.vehicles?.frameBlow?.(_pt, 2.8, damage, dir, 'frame_flamer');
   }
 
@@ -504,7 +505,7 @@ export const FLAMER_PLUGIN: ArmPlugin = {
     state.accum += dt * 16;
     if (state.accum < 1) return;
     state.accum -= Math.floor(state.accum);
-    ctx.fx.smoke(_pt.copy(_muzzle).addScaledVector(_bore, 6), 0x26201c, 1.1, 0.8);
+    ctx.fx.smoke(_pt.copy(_muzzle).addScaledVector(_bore, 6), 0x5c544e, 1.1, 0.8);
     ctx.render?.lights?.flash?.(_muzzle, 0xff6a18, 9, 14, 0.09);
   },
   remoteNews(ctx: Ctx, kind: MechKind, values: number[]): void {

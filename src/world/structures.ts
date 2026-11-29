@@ -445,6 +445,13 @@ class Piece implements Structure {
   tier: DestructionTier;
   readonly value: number;
   readonly label: string;
+  /** Thermal combustion state for wooden shacks and stalls. */
+  burnHeat = 0;
+  burning = false;
+  burnChar = 0;
+  burnCharQuant = 0;
+  burnTick = 0;
+  groanPlayed = false;
 
   constructor(readonly id: number, readonly kind: StructureKind, readonly spec: StructureSpec, readonly parts: Part[][], readonly openParts: Part[] | null) {
     this.stages = STAGES[kind];
@@ -508,6 +515,7 @@ export class Structures {
   private readonly dirty = new Set<Chunk>();
   private readonly gates: Piece[] = [];
   private readonly repairingPieces = new Set<Piece>();
+  private readonly burningPieces = new Set<Piece>();
   private readonly sweeps: StructureSweep[] = [];
   private nav: NavGraph | null = null;
   private attached = false;
@@ -638,7 +646,7 @@ export class Structures {
     const geo = new Geo();
     for (const c of this.dirty) {
       geo.clear();
-      for (const q of c.pieces) this.draw(geo, q.current, q.spec);
+      for (const q of c.pieces) this.draw(geo, q.current, q.spec, q.burnChar, q.burning);
       if (c.group) {
         this.root.remove(c.group);
         for (const m of c.group.children) (m as THREE.Mesh).geometry.dispose();
@@ -658,12 +666,24 @@ export class Structures {
     (this.ctx.render as { refreshStaticShadows?: () => void } | undefined)?.refreshStaticShadows?.();
   }
 
-  private draw(geo: Geo, parts: readonly Part[], s: StructureSpec): void {
+  private draw(geo: Geo, parts: readonly Part[], s: StructureSpec, burnChar = 0, burning = false): void {
     geo.push(s.x, s.y, s.z, s.yaw);
     for (const p of parts) {
       if (p.hidden) continue;
       const t = p.tint ?? 1, c = p.painted ? s.paint : undefined;
-      geo.use(p.mat).tint(t * (c?.[0] ?? 1), t * (c?.[1] ?? 1), t * (c?.[2] ?? 1));
+      let r = t * (c?.[0] ?? 1);
+      let g = t * (c?.[1] ?? 1);
+      let b = t * (c?.[2] ?? 1);
+      if (burnChar > 0.05 && p.mat === 'plywood') {
+        const k = Math.min(1, burnChar);
+        const tr = burning ? 0.25 : 0.14;
+        const tg = burning ? 0.068 : 0.12;
+        const tb = burning ? 0.025 : 0.12;
+        r = r + (tr - r) * k;
+        g = g + (tg - g) * k;
+        b = b + (tb - b) * k;
+      }
+      geo.use(p.mat).tint(r, g, b);
       const tilted = p.yaw !== undefined || p.pitch !== undefined || p.roll !== undefined;
       if (tilted) geo.push(p.x, p.y, p.z, p.yaw ?? 0, p.pitch ?? 0, p.roll ?? 0);
       const x = tilted ? 0 : p.x, y = tilted ? 0 : p.y, z = tilted ? 0 : p.z;
@@ -1030,8 +1050,16 @@ export class Structures {
         q.toWorld(p.x, p.y - p.hy + p.hy * 2 * y0! + hy, p.z, _p);
         _half.set(p.hx, hy, p.hz);
         this.fling(_p, centre, at, power, _v);
-        this.debris.throw(dMat, _p, _pq, _half, _v, at ? 14 : 5, p.tint ?? 1);
+        const burnSecs = (q.burning || q.burnChar > 0.45) && dMat === 'plywood' ? 3.5 + Math.random() * 3.5 : 0;
+        this.debris.throw(dMat, _p, _pq, _half, _v, at ? 14 : 5, p.tint ?? 1, undefined, burnSecs);
       }
+    }
+    if (q.burning || q.burnChar > 0.45) {
+      q.burning = false;
+      this.burningPieces.delete(q);
+      // Burning collapse leaves a blazing ember floor bed and scorched ground footprint.
+      this.ctx.world?.objects?.fire?.addHeat(centre, 2.8, 1.4, 'shack_collapse');
+      this.ctx.render?.decals?.stampScorchFloor?.(q.spec.x, q.spec.y, q.spec.z, Math.max(q.halfLength, q.halfDepth) * 1.45, 0.92, true);
     }
   }
 
@@ -1144,14 +1172,126 @@ export class Structures {
     return false;
   }
 
-  /** Call once per frame: runs nuke sweeps, repairs, lifts gates and redraws what changed. */
+  /** Injects thermal heat into nearby wooden shacks and stalls, igniting them once threshold is reached. */
+  addThermalHeat(center: THREE.Vector3, radius: number, energy: number): void {
+    if (energy <= 0 || radius <= 0 || this.link?.guest) return;
+    for (let i = 0; i < this.all.length; i++) {
+      const q = this.all[i]!;
+      if (q.index === q.stages.length - 1) continue;
+      if (q.kind !== 'stall' && !(q.kind === 'shack' && q.spec.look !== 'sheet')) continue;
+      const d = this.distance(q, center);
+      if (d > radius) continue;
+      const falloff = 1 - d / (radius + 0.5);
+      q.burnHeat += energy * Math.max(0.3, falloff);
+      if (!q.burning && q.burnHeat >= 0.85) {
+        q.burning = true;
+        q.burnChar = Math.max(q.burnChar, 0.15);
+        this.burningPieces.add(q);
+        const mid = q.toWorld(0, q.height * 0.5, 0, _p);
+        if (this.ctx.audio?.has?.('fire_crackle')) {
+          this.ctx.audio.play('fire_crackle', { position: mid, volume: 0.85 });
+        }
+      }
+    }
+  }
+
+  /** Snuffs burning wooden shacks/stalls inside `radius`. */
+  extinguishRadius(center: THREE.Vector3, radius: number): void {
+    for (const q of this.burningPieces) {
+      if (this.distance(q, center) > radius) continue;
+      q.burning = false;
+      q.burnHeat = 0;
+      this.burningPieces.delete(q);
+      if (q.chunk) this.dirty.add(q.chunk);
+      this.ctx.fx?.smokeWisp?.(q.toWorld(0, q.height * 0.5, 0, _p), 1.8, 0.5);
+    }
+  }
+
+  /** Number of currently burning wooden shacks/stalls (for diagnostics & tests). */
+  get burningCount(): number {
+    return this.burningPieces.size;
+  }
+
+  /** Call once per frame: runs nuke sweeps, burning structures, repairs, lifts gates and redraws what changed. */
   update(dt: number): void {
     this.time += dt;
     this.updateSweeps(dt);
+    this.updateBurning(dt);
     this.tendGates();
     this.updateRepairs(dt);
     this.debris.update(dt);
     this.redraw();
+  }
+
+  private updateBurning(dt: number): void {
+    if (this.burningPieces.size === 0 || dt <= 0) return;
+    const { fx, audio, enemies } = this.ctx;
+    for (const q of [...this.burningPieces]) {
+      if (q.index === q.stages.length - 1 || !q.burning) {
+        q.burning = false;
+        this.burningPieces.delete(q);
+        continue;
+      }
+      q.burnChar = Math.min(1, q.burnChar + dt * (q.kind === 'stall' ? 0.2 : 0.14));
+      const quant = Math.floor(q.burnChar * 3);
+      if (quant !== q.burnCharQuant) {
+        q.burnCharQuant = quant;
+        if (q.chunk) this.dirty.add(q.chunk);
+      }
+
+      // Eave & wall flames + rising embers
+      if (Math.random() < 10 * dt) {
+        q.toWorld(
+          (Math.random() * 2 - 1) * q.halfLength,
+          0.35 + Math.random() * q.height * 0.85,
+          (Math.random() * 2 - 1) * q.halfDepth,
+          _p,
+        );
+        fx?.flameLick?.(_p, 0.95 + q.burnChar * 0.65, 0.85 + q.burnChar * 0.25);
+        if (Math.random() < 0.35) fx?.embers?.(_p, 2, 0.5);
+      }
+
+      // Creaking warning groan before collapse
+      if (!q.groanPlayed && q.burnChar >= 0.65) {
+        q.groanPlayed = true;
+        const mid = q.toWorld(0, q.height * 0.5, 0, _p);
+        audio?.play?.('wood_crunch', { position: mid, volume: 0.75, pitch: 0.78, duration: 0.8 });
+      }
+
+      q.burnTick += dt;
+      if (q.burnTick >= 0.35) {
+        const tickDt = q.burnTick;
+        q.burnTick = 0;
+        const mid = q.toWorld(0, q.height * 0.45, 0, _c);
+
+        // Flashover: enemies sheltering inside or clinging to a burning shack burn rapidly (ZERO player damage!).
+        if (enemies?.query) {
+          const count = enemies.query(mid, Math.max(q.halfLength, q.halfDepth) + 1.4, this.near) || 0;
+          for (let i = 0; i < count; i++) {
+            const e = this.near[i]!;
+            if (!e.alive || Math.abs(e.position.y - q.spec.y) > q.height + 1.0) continue;
+            enemies.applyDamage(e, {
+              amount: 30 * tickDt,
+              type: 'fire',
+              point: _p.copy(e.position).setY(e.position.y + 0.9),
+              dir: UP,
+              force: 0,
+              source: 'shack_fire',
+            });
+            enemies.afflict?.(e, 'burn', 4.5);
+          }
+        }
+
+        // Spread to adjacent touching wooden shacks/stalls & immediate ground perimeter.
+        this.addThermalHeat(mid, Math.max(q.halfLength, q.halfDepth) + 2.2, 0.22 * tickDt);
+        this.ctx.world?.objects?.fire?.addHeat(mid, Math.max(q.halfLength, q.halfDepth) + 0.9, 0.2 * tickDt, 'burning_shack');
+      }
+
+      // Burn-through collapse!
+      if (q.burnChar >= 1.0) {
+        this.damage(q, q.health + 10);
+      }
+    }
   }
 
   private updateSweeps(dt: number): void {
@@ -1206,9 +1346,16 @@ export class Structures {
   reset(): void {
     this.sweeps.length = 0;
     this.repairingPieces.clear();
+    this.burningPieces.clear();
     for (const q of this.all) {
       q.repairing = -1;
       q.hostOpen = q.nearOpen = false;
+      q.burnHeat = 0;
+      q.burning = false;
+      q.burnChar = 0;
+      q.burnCharQuant = 0;
+      q.burnTick = 0;
+      q.groanPlayed = false;
       this.setStage(q, 0);
       if (q.open) this.setOpen(q, false);
       q.health = q.maxHealth;

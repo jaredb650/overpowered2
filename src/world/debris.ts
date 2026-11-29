@@ -42,6 +42,8 @@ interface Piece {
   r: number;
   g: number;
   b: number;
+  burnTimer: number;
+  heatClock: number;
   readonly half: THREE.Vector3;
   readonly p: THREE.Vector3;
   readonly q: THREE.Quaternion;
@@ -136,7 +138,7 @@ export class Debris {
       this.colorDirty.set(mat, false);
       const pool: Piece[] = Array.from({ length: cap }, () => ({
         mat, slot: -1, body: null, alive: false, born: 0, still: 0, restedAt: -1, restingIndex: -1,
-        r: 1, g: 1, b: 1,
+        r: 1, g: 1, b: 1, burnTimer: 0, heatClock: 0,
         half: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
       }));
       this.active.set(mat, []);
@@ -187,7 +189,17 @@ export class Debris {
   }
 
   /** Throws one box of `half` extents from `pos`, turned `q`, at `vel`, spinning up to `spin` rad/s about each axis. */
-  throw(mat: DebrisMat, pos: THREE.Vector3, q: THREE.Quaternion, half: THREE.Vector3, vel: THREE.Vector3, spin: number, tint?: number | readonly [number, number, number], again?: Piece): void {
+  throw(
+    mat: DebrisMat,
+    pos: THREE.Vector3,
+    q: THREE.Quaternion,
+    half: THREE.Vector3,
+    vel: THREE.Vector3,
+    spin: number,
+    tint?: number | readonly [number, number, number],
+    again?: Piece,
+    burnSeconds = 0,
+  ): void {
     this.ensure();
     const { R, world } = this.ctx.physics;
     const mesh = this.meshes.get(mat)!;
@@ -236,12 +248,19 @@ export class Debris {
     c.born = this.time;
     c.still = 0;
     c.restedAt = -1;
+    c.burnTimer = Math.max(again ? c.burnTimer : 0, burnSeconds);
+    c.heatClock = 0;
     c.half.copy(half);
     c.p.copy(pos);
     c.q.copy(q);
     this.moving.push(c);
     mesh.visible = true;
-    if (tint !== undefined) {
+    if (c.burnTimer > 0) {
+      // Charred coal tint triggers glowing ember seams on plywood shader.
+      c.r = 0.24; c.g = 0.065; c.b = 0.025;
+      mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
+      this.colorDirty.set(mat, true);
+    } else if (tint !== undefined) {
       if (typeof tint === 'number') { c.r = tint; c.g = tint; c.b = tint; }
       else { c.r = tint[0]; c.g = tint[1]; c.b = tint[2]; }
       mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
@@ -261,6 +280,10 @@ export class Debris {
       c.body.rotation(c.q);
       this.ctx.physics.world.removeRigidBody(c.body);
       c.body = null;
+    }
+    if (c.burnTimer > 0.5) {
+      // Flaming debris landing ignites grass/structures where it settles.
+      this.ctx.world?.objects?.fire?.addHeat(c.p, 1.5, 0.55, 'burning_debris');
     }
     c.restedAt = this.time;
     const at = this.moving.indexOf(c);
@@ -289,6 +312,7 @@ export class Debris {
     this.removeResting(c);
     c.alive = false;
     c.restedAt = -1;
+    c.burnTimer = 0;
 
     const mesh = this.meshes.get(c.mat)!;
     const active = this.active.get(c.mat)!;
@@ -322,6 +346,10 @@ export class Debris {
     if (!this.ready) return;
     this.time += dt;
     const t = DebrisTuning;
+    const fx = this.ctx.fx;
+    let burnTrails = 0;
+    const MAX_BURN_TRAILS = 16;
+
     for (let i = this.moving.length - 1; i >= 0; i--) {
       const c = this.moving[i]!;
       const body = c.body!;
@@ -329,6 +357,14 @@ export class Debris {
       body.rotation(c.q);
       body.linvel(c.v);
       this.write(c, 1);
+      if (c.burnTimer > 0) {
+        c.burnTimer = Math.max(0, c.burnTimer - dt);
+        if (burnTrails < MAX_BURN_TRAILS) {
+          burnTrails++;
+          if (Math.random() < 12 * dt) fx?.flameLick?.(c.p, 0.55, Math.min(1, c.burnTimer * 0.4));
+          if (Math.random() < 7 * dt) fx?.embers?.(c.p, 1, 0.25);
+        }
+      }
       if (c.v.lengthSq() < 0.09) c.still += dt;
       else c.still = 0;
       // Fallen off the world, or flying too long: let it go.
@@ -337,6 +373,28 @@ export class Debris {
     }
     for (let i = this.resting.length - 1; i >= 0; i--) {
       const c = this.resting[i]!;
+      if (c.burnTimer > 0) {
+        c.burnTimer = Math.max(0, c.burnTimer - dt);
+        c.heatClock += dt;
+        if (c.heatClock >= 0.75) {
+          c.heatClock = 0;
+          this.ctx.world?.objects?.fire?.addHeat(c.p, 1.3, 0.28, 'burning_debris');
+        }
+        if (burnTrails < MAX_BURN_TRAILS) {
+          burnTrails++;
+          if (Math.random() < 6 * dt) fx?.flameLick?.(c.p, 0.45, Math.min(1, c.burnTimer * 0.3));
+          else if (Math.random() < 3 * dt) fx?.smokeWisp?.(c.p, 0.6, 0.26);
+        }
+        if (c.burnTimer === 0) {
+          // Cooled to dark charcoal ash (clears coal-seam emissive trigger).
+          c.r = 0.14; c.g = 0.13; c.b = 0.13;
+          const mesh = this.meshes.get(c.mat);
+          if (mesh && c.slot >= 0) {
+            mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
+            this.colorDirty.set(c.mat, true);
+          }
+        }
+      }
       const age = this.time - c.restedAt - t.linger;
       if (age <= 0) continue;
       if (age >= t.shrink) this.retire(c);

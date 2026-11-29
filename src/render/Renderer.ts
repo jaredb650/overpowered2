@@ -503,6 +503,7 @@ export class Renderer implements RenderSystem {
         this.bloom.warm(this.renderer),
         this.composite.warm(this.renderer),
         this.decalSystem?.floor.warm(this.renderer),
+        this.decalSystem?.scorchFloor.warm(this.renderer),
         this.xray.warm(this.renderer, this.hdrColorOnly, this.camera),
       ]);
     } finally {
@@ -609,6 +610,7 @@ export class Renderer implements RenderSystem {
     this.emissiveLines.setVisible(next.msaa === 0);
     if (this.decalSystem) {
       this.decalSystem.floor.tileLimit = next.bloodTiles;
+      this.decalSystem.scorchFloor.tileLimit = next.bloodTiles;
       if (next.decalSheet !== this.worldMaterials.sheetScale) void this.resizeSheet(next.decalSheet);
     }
     this.resize();
@@ -854,8 +856,9 @@ export class Renderer implements RenderSystem {
 
     renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
 
-    // Dried stains go into the floor tiles before the decals are drawn, so one overwritten this frame is already there.
+    // Dried stains and charred scorch footprints go into floor tiles before the decals are drawn.
     this.decalSystem.floor.flush(renderer);
+    this.decalSystem.scorchFloor.flush(renderer);
     this.decalSystem.update(this.ctx ? this.ctx.time.elapsed : time, this.depthCopy.depthTexture!, camera);
     if (this.passes.decals && this.decalSystem.mesh.count > 0) {
       renderer.setRenderTarget(this.decalTarget);

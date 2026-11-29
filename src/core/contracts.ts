@@ -171,6 +171,8 @@ export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'scorch' | 's
 
 export interface DecalSystem {
   add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number): void;
+  /** Stamps a persistent floor scorch/ash mark onto the scorch atlas (`ScorchMap`). */
+  stampScorchFloor?(x: number, y: number, z: number, radius: number, strength?: number, ash?: boolean): void;
   clear(): void;
 }
 
@@ -1136,6 +1138,42 @@ export interface StructuralClusterLike {
   readonly center: THREE.Vector3;
 }
 
+export type FirePhase = 'unlit' | 'preheat' | 'igniting' | 'raging' | 'ember' | 'ash';
+
+export type FuelKind = 'grass' | 'wood' | 'oil' | 'napalm' | 'fabric' | 'concrete';
+
+export interface FireWindSpec {
+  /** Normalized horizontal wind vector X. */
+  readonly dirX: number;
+  /** Normalized horizontal wind vector Z. */
+  readonly dirZ: number;
+  /** Base wind speed in m/s (0 indoors, 6..12 outdoors). */
+  readonly speed: number;
+  /** Periodic gust amplitude in m/s. */
+  readonly gust: number;
+  /** 0 = damp/muddy, 1 = normal, 1.5 = bone-dry tinderbox. */
+  readonly dryness: number;
+  /** Base surface puddle wetness 0..1 fed to CPU puddle sampling (default 0.35). */
+  readonly wetness?: number;
+}
+
+export interface WorldFireSystem {
+  /** Injects thermal heat (and optional ignition energy) into the fire field. */
+  addHeat(pos: THREE.Vector3, radius: number, energy: number, source?: string): void;
+  /** Spills liquid accelerant (napalm / barrel oil) that burns hot even on concrete/metal. */
+  spillFuel(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, fuel: 'napalm' | 'oil', amount?: number): void;
+  /** Snuffs active fire cells, cools props/structures, and suppresses reignition in radius. */
+  extinguishRadius(pos: THREE.Vector3, radius: number): void;
+  /** High-explosive blast shockwave: snuffs weak flame cells at the core and flings embers outward. */
+  blastDisrupt(pos: THREE.Vector3, radius: number, incendiary?: boolean): void;
+  /** Continuous normalized fire heat at a world point (0 = cold, 1 = raging inferno). */
+  heatAt(pos: THREE.Vector3): number;
+  /** Current wind vector including gusts, written into `out`. */
+  windAt(out: THREE.Vector3): THREE.Vector3;
+  /** Number of currently active burning cells (diagnostic / tests). */
+  readonly activeCount: number;
+}
+
 /** Physics-enabled structural destruction engine interface exposed on WorldObjects. */
 export interface DestructionManagerLike {
   addCluster(spec: unknown): StructuralClusterLike;
@@ -1145,6 +1183,8 @@ export interface DestructionManagerLike {
   nukeSweep(epicenter: THREE.Vector3, maxRadius?: number): void;
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   damageCollider(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
+  addThermalHeat?(center: THREE.Vector3, radius: number, energy: number, source?: string): void;
+  extinguishRadius?(center: THREE.Vector3, radius: number): void;
   tryVehicleRam?(
     collider: RAPIER.Collider | null,
     ramClass: VehicleRamClass,
@@ -1190,6 +1230,8 @@ export interface WorldObjects {
   readonly structures?: readonly Structure[];
   /** Physics-enabled multi-node structural destruction manager. */
   readonly destruction?: DestructionManagerLike;
+  /** Systemic wind/slope-driven world fire simulation. */
+  readonly fire?: WorldFireSystem;
   /** Expanding nuke shockwave that shatters structural clusters and structures sequentially by distance. */
   nukeSweep?(center: THREE.Vector3, maxRadius?: number): void;
   /** Optional runtime hook invoked when a shot/hit strikes a non-explosive collider. Return true if handled. */

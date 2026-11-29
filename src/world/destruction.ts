@@ -237,6 +237,12 @@ export interface StructuralNode {
   readonly tiltHingeOffset: THREE.Vector3;
   tiltBlastOrigin: THREE.Vector3 | null;
   tiltIsNuke: boolean;
+  // Thermal combustion state (timber / drywall)
+  burnHeat: number;
+  burning: boolean;
+  burnChar: number;
+  burnTick: number;
+  burnCharQuant: number;
 }
 
 export class StructuralCluster implements StructuralClusterLike {
@@ -612,6 +618,11 @@ class StructuralNodeImpl implements StructuralNode {
   readonly tiltHingeOffset = new THREE.Vector3();
   tiltBlastOrigin: THREE.Vector3 | null = null;
   tiltIsNuke = false;
+  burnHeat = 0;
+  burning = false;
+  burnChar = 0;
+  burnTick = 0;
+  burnCharQuant = 0;
 
   _mesh: THREE.Mesh | null = null;
   _geom: THREE.BufferGeometry | null;
@@ -984,6 +995,7 @@ export class DestructionManager implements DestructionManagerLike {
   private readonly tilting: { cluster: StructuralCluster; node: StructuralNode }[] = [];
   private readonly buckling: BucklingEntry[] = [];
   private readonly bucklingIds = new Set<string>();
+  private readonly burningNodes = new Map<string, { cluster: StructuralCluster; node: StructuralNode }>();
   private readonly dynamicPool: DynamicEntry[] = [];
   private readonly rubbleMounds: RubbleMound[] = [];
   private readonly pendingHazards: PendingHazard[] = [];
@@ -2503,13 +2515,223 @@ export class DestructionManager implements DestructionManagerLike {
     }
   }
 
-  /** Advance splinters, buckling columns, sagging nodes, dynamic falling physics, kinetic crush, hazard chains, and nuke sweeps. */
+  private isCombustible(node: StructuralNode): boolean {
+    return node.structuralMaterial === 'timber' || node.structuralMaterial === 'drywall';
+  }
+
+  /** Number of currently burning structural nodes (for diagnostics & tests). */
+  get burningNodeCount(): number {
+    return this.burningNodes.size;
+  }
+
+  /** Injects thermal heat into nearby combustible (`timber` / `drywall`) structural nodes. */
+  addThermalHeat(center: THREE.Vector3, radius: number, energy: number, _source = 'fire'): void {
+    if (energy <= 0 || radius <= 0) return;
+    const MAX_BURNING_NODES = 48;
+    for (let ci = 0; ci < this.clusters.length; ci++) {
+      const cluster = this.clusters[ci]!;
+      const reach = radius + cluster.radius;
+      if (center.distanceToSquared(cluster.center) > reach * reach) continue;
+
+      // Lazy-fracture large combustible slabs/walls around heat source so fire burns holes locally.
+      if (energy >= 0.45) {
+        const snapshotLen = cluster.nodes.length;
+        for (let ni = 0; ni < snapshotLen; ni++) {
+          const n = cluster.nodes[ni]!;
+          if (n.state !== 'intact' || !n.lazyFracture || n.isFractureCell || !this.isCombustible(n)) continue;
+          const d = distanceToOrientedBox(center, n.basePos, n.half, n.baseQuat);
+          if (d > radius) continue;
+          const plan = resolveFractureGrid(n.spec, n.half, true);
+          if (plan) this.subdivideNodeAroundImpact(cluster, n, center, plan);
+        }
+      }
+
+      for (let ni = 0; ni < cluster.nodes.length; ni++) {
+        const node = cluster.nodes[ni]!;
+        if (node.state !== 'intact' || !this.isCombustible(node)) continue;
+        const d = distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat);
+        if (d > radius) continue;
+        const falloff = clamp(1 - d / (radius + 0.5), 0.3, 1);
+        node.burnHeat += energy * falloff;
+        if (!node.burning && node.burnHeat >= 0.85 && this.burningNodes.size < MAX_BURNING_NODES) {
+          this.igniteNode(cluster, node);
+        }
+      }
+    }
+  }
+
+  /** Snuffs burning structural nodes within `radius`. */
+  extinguishRadius(center: THREE.Vector3, radius: number): void {
+    const rSq = radius * radius;
+    for (const [key, entry] of this.burningNodes) {
+      const { node } = entry;
+      if (distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat) > radius && node.basePos.distanceToSquared(center) > rSq) continue;
+      node.burning = false;
+      node.burnHeat = 0;
+      this.burningNodes.delete(key);
+      this.applyCharVertexColors(node, false);
+      this.ctx.fx?.smokeWisp?.(node.basePos, 1.5, 0.45);
+    }
+  }
+
+  private igniteNode(cluster: StructuralCluster, node: StructuralNode): void {
+    if (node.burning) return;
+    this.promoteNodeFromBatch(cluster, node);
+    node.burning = true;
+    node.burnChar = Math.max(node.burnChar, 0.12);
+    node.burnTick = 0;
+    this.burningNodes.set(`${cluster.id}:${node.id}`, { cluster, node });
+    this.applyCharVertexColors(node, true);
+    if (this.ctx.audio?.has?.('fire_crackle')) {
+      this.ctx.audio.play('fire_crackle', { position: node.basePos, volume: 0.78 });
+    }
+  }
+
+  private applyCharVertexColors(node: StructuralNode, glowing: boolean): void {
+    const mesh = node.mesh;
+    if (!mesh) return;
+    const colAttr = mesh.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+    if (!colAttr) return;
+    const arr = colAttr.array as Uint8Array;
+    const rest = node.restColors;
+    const k = clamp(node.burnChar, 0, 1);
+    const tr = glowing ? 64 : 36;
+    const tg = glowing ? 17 : 33;
+    const tb = glowing ? 6 : 33;
+    const n = Math.min(arr.length, rest.length);
+    for (let i = 0; i < n; i += 4) {
+      arr[i] = Math.round(rest[i]! + (tr - rest[i]!) * k);
+      arr[i + 1] = Math.round(rest[i + 1]! + (tg - rest[i + 1]!) * k);
+      arr[i + 2] = Math.round(rest[i + 2]! + (tb - rest[i + 2]!) * k);
+    }
+    colAttr.needsUpdate = true;
+  }
+
+  private updateBurningNodes(dt: number): void {
+    if (this.burningNodes.size === 0 || dt <= 0) return;
+    const { fx, enemies } = this.ctx;
+    const MAX_BURNING_NODES = 48;
+
+    for (const [key, entry] of [...this.burningNodes]) {
+      const { cluster, node } = entry;
+      if (node.state === 'gone') {
+        node.burning = false;
+        this.burningNodes.delete(key);
+        continue;
+      }
+
+      // Flaming falling or recently collapsed beams trail fire & ignite their landing zone!
+      if (node.state === 'falling' || node.state === 'settled') {
+        node.burnTick += dt;
+        const pos = node.mesh ? node.mesh.position : node.basePos;
+        if (Math.random() < 8 * dt) {
+          fx?.flameLick?.(pos, 0.75, Math.max(0.25, 1 - node.burnTick * 0.18));
+        }
+        if (node.burnTick >= 0.45 && Math.random() < 3.5 * dt) {
+          this.ctx.world?.objects?.fire?.addHeat(pos, 1.8, 0.42, 'falling_timber');
+        }
+        if (node.burnTick >= 5.0) {
+          node.burning = false;
+          this.burningNodes.delete(key);
+          this.applyCharVertexColors(node, false);
+        }
+        continue;
+      }
+
+      // Intact or tilting burning timber/drywall node
+      const rate = node.structuralMaterial === 'drywall' ? 0.22 : 0.14;
+      const prevChar = node.burnChar;
+      node.burnChar = Math.min(1, node.burnChar + dt * rate);
+      const quant = Math.floor(node.burnChar * 5);
+      if (quant !== node.burnCharQuant) {
+        node.burnCharQuant = quant;
+        this.applyCharVertexColors(node, true);
+      }
+
+      if (Math.random() < 7 * dt) {
+        _v3.set(
+          node.basePos.x + (Math.random() * 2 - 1) * node.half.x,
+          node.basePos.y + (Math.random() * 2 - 1) * node.half.y,
+          node.basePos.z + (Math.random() * 2 - 1) * node.half.z,
+        );
+        fx?.flameLick?.(_v3, 0.8 + node.burnChar * 0.5, 0.8 + node.burnChar * 0.25);
+        if (Math.random() < 0.3) fx?.embers?.(_v3, 1, 0.4);
+      }
+
+      // Trigger Pass-4 compressive buckling checks as load-bearing timber chars through.
+      if (
+        node.supportRole === 'load_bearing' &&
+        ((prevChar < 0.35 && node.burnChar >= 0.35) || (prevChar < 0.65 && node.burnChar >= 0.65))
+      ) {
+        this.checkOverloadOnly(cluster, node.basePos);
+      }
+
+      node.burnTick += dt;
+      if (node.burnTick >= 0.35) {
+        const tickDt = node.burnTick;
+        node.burnTick = 0;
+
+        node.hp = Math.max(0, node.hp - node.maxHp * 0.11 * tickDt);
+
+        // Spread fire along cluster adjacency with 2.4× upward vertical climb bias!
+        const adj = cluster.adjacency.get(node.id);
+        if (adj) {
+          for (const nbId of adj) {
+            const nb = cluster.byId.get(nbId);
+            if (!nb || nb.state !== 'intact' || !this.isCombustible(nb)) continue;
+            const upward = nb.basePos.y > node.basePos.y + 0.18 ? 2.4 : nb.basePos.y < node.basePos.y - 0.18 ? 0.55 : 1.0;
+            nb.burnHeat += 0.36 * upward * tickDt;
+            if (!nb.burning && nb.burnHeat >= 0.85 && this.burningNodes.size < MAX_BURNING_NODES) {
+              this.igniteNode(cluster, nb);
+            }
+          }
+        }
+
+        // Feed heat back to world fire field beneath/around burning node.
+        this.ctx.world?.objects?.fire?.addHeat(node.basePos, Math.max(node.half.x, node.half.z) + 1.4, 0.35 * tickDt, 'burning_structure');
+
+        // Interior flashover against enemies (ZERO player self-hazard!).
+        if (enemies?.query) {
+          const count = enemies.query(node.basePos, Math.max(node.half.x, node.half.z) + 1.8, this.nearEnemies) || 0;
+          for (let i = 0; i < count; i++) {
+            const e = this.nearEnemies[i]!;
+            if (!e.alive || Math.abs(e.position.y - node.basePos.y) > node.half.y + 2.2) continue;
+            enemies.applyDamage(e, {
+              amount: 28 * tickDt,
+              type: 'fire',
+              point: _v4.copy(e.position).setY(e.position.y + 0.9),
+              dir: UP,
+              force: 0,
+              source: 'structure_fire',
+            });
+            enemies.afflict?.(e, 'burn', 4.5);
+          }
+        }
+      }
+
+      // Burn-through collapse! Node detaches into flaming dynamic body & cascades support loss.
+      if (node.burnChar >= 1.0 || node.hp <= 0) {
+        node.burnTick = 0;
+        if (node.state === 'tilting') {
+          this.releaseTiltingNodeNow(cluster, node, node.basePos, false);
+        } else if (node.state === 'intact') {
+          this.breakNode(cluster, node, node.basePos, false, false);
+          this.propagateSupportLoss(cluster, node.basePos, false);
+          this.checkClusterCollapse(cluster);
+        }
+      }
+    }
+  }
+
+  /** Advance splinters, burning timber, buckling columns, sagging nodes, dynamic falling physics, kinetic crush, hazard chains, and nuke sweeps. */
   update(dt: number): void {
     if (dt <= 0) return;
     this.time += dt;
 
     // 0. Advance pooled 3D splinters / shards / masonry chunks (O(1) when idle)
     this.splinters.update(dt);
+    // 0.5. Advance burning wooden/drywall structural nodes (charring, climb, buckling, collapse)
+    this.updateBurningNodes(dt);
 
     // 1. Expanding Nuke shockwave sweeps
     for (let i = this.sweeps.length - 1; i >= 0; i--) {
@@ -2702,7 +2924,7 @@ export class DestructionManager implements DestructionManagerLike {
   private detonateHazard(h: PendingHazard): void {
     const { fx, audio, render, camera, player, combat } = this.ctx;
     fx?.explosion?.(h.pos, { radius: h.radius, kind: 'barrel', scale: 1.7 });
-    fx?.smoke?.(h.pos, 0x36322e, 4.5, 4.0);
+    fx?.smoke?.(h.pos, 0x726c66, 4.0, 2.8);
     fx?.sparks?.(h.pos, UP, 28, 0xffaa33);
     render?.lights?.flash?.(h.pos, 0xff8022, 95, h.radius * 2.5, 0.55);
     audio?.play?.('explosion_tank', { position: h.pos, volume: 0.95 });
@@ -2765,6 +2987,7 @@ export class DestructionManager implements DestructionManagerLike {
     this.tilting.length = 0;
     this.buckling.length = 0;
     this.bucklingIds.clear();
+    this.burningNodes.clear();
     this.pendingHazards.length = 0;
     this.sweeps.length = 0;
     this.splinters.clear();

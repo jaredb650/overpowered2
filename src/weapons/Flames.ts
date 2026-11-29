@@ -437,7 +437,10 @@ export class Flames {
       best.age = 0;
       best.radius = Math.min(t.maxRadius, best.radius + t.grow);
       // The player's own napalm on a friend's patch makes it one that burns.
-      if (!cosmetic) best.cosmetic = false;
+      if (!cosmetic) {
+        best.cosmetic = false;
+        this.ctx.world?.objects?.fire?.spillFuel(point, normal, Math.min(2.4, best.radius), 'napalm', 0.65);
+      }
       return best;
     }
     const p = free ?? oldest;
@@ -452,6 +455,9 @@ export class Flames {
     p.cosmetic = cosmetic;
     this.patchCount++;
     this.ctx.render.decals.add('scorch', point, normal, rand(1.3, 1.8), rand(0, 6.28));
+    if (!cosmetic) {
+      this.ctx.world?.objects?.fire?.spillFuel(point, normal, t.radius, 'napalm', 0.75);
+    }
     return p;
   }
 
@@ -459,6 +465,7 @@ export class Flames {
     const t = TUNING.napalm.patch;
     const tick = Math.floor((this.clock - dt) / t.tick) !== Math.floor(this.clock / t.tick);
     const thin = Math.min(1, PATCH_BUDGET / this.patchCount);
+    const hasWorldFire = !!this.ctx.world?.objects?.fire;
     for (const p of this.patches) {
       if (!p.live) continue;
       p.age += dt;
@@ -467,8 +474,10 @@ export class Flames {
         this.patchCount--;
         continue;
       }
-      const heat = clamp((t.life - p.age) / t.fade);
-      this.ctx.fx.napalm?.(p.position, p.normal, p.radius, heat * thin);
+      if (!hasWorldFire) {
+        const heat = clamp((t.life - p.age) / t.fade);
+        this.ctx.fx.napalm?.(p.position, p.normal, p.radius, heat * thin);
+      }
       if (tick && !p.cosmetic) this.ignite(p);
     }
   }

@@ -55,6 +55,7 @@ export const DECAL_FRAG_PARS = /* glsl */ `
 uniform sampler2D opDecalA;
 uniform sampler2D opDecalS;
 uniform sampler2D opBloodMap;
+uniform sampler2D opScorchMap;
 uniform highp sampler2D opDepth;
 uniform vec2 opProj;
 uniform float opWorldTime;
@@ -91,7 +92,7 @@ vec2 opP = vOpUv;
 float opAge = max(opWorldTime - vOpDecal.y, 0.0);
 float opSeed = fract(vOpDecal.z);
 float opKind = mod(floor(vOpDecal.z), 8.0);
-bool opBlood = opKind > 0.5;
+bool opBlood = opKind > 0.5 && opKind < 4.5;
 vec4 opA;
 vec4 opS = vec4(0.5, 0.5, 1.0, 0.0);
 vec3 opTint = vec3(0.0);
@@ -124,6 +125,26 @@ if (opKind > 1.5 && opKind < 2.5) {
   opA = vec4(1.0, 1.0, 1.0, cover * mix(0.8, 0.98, opThick));
   // A rounded bead of liquid: the normal rolls across it.
   opTilt = vec2(0.0, clamp(across / max(halfW, 0.05), -1.0, 1.0) * 0.3 * round_);
+} else if (opKind > 4.5) {
+  // Persistent floor scorch & ash tile (ScorchMap): R = charcoal soot, G = pale ash crust.
+  vec2 sc = texture2D(opScorchMap, vOpRect.xy + opP * vOpRect.zw).rg;
+  float soot = sc.r;
+  float ash = sc.g;
+  float cover = max(soot, ash * 0.85);
+  if (cover < 0.015) discard;
+  vec2 m = opP * vOpSize * 3.5;
+  vec2 dmx = dFdx(m);
+  vec2 dmy = dFdy(m);
+  vec2 mFw = abs(dmx) + abs(dmy);
+  float near = 1.0 - smoothstep(0.08, 0.3, max(mFw.x, mFw.y));
+  vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.5);
+  float grain = mix(0.88, 1.12, det.g);
+  float ashMix = clamp(ash / max(cover, 0.05), 0.0, 1.0) * 0.85;
+  vec3 charcoalCol = vec3(0.042, 0.039, 0.036) * grain;
+  vec3 ashCol = vec3(0.24, 0.23, 0.22) * grain;
+  vec3 col = mix(charcoalCol, ashCol, ashMix);
+  opRough = 0.95;
+  opA = vec4(col, clamp(cover * 0.92, 0.0, 0.94));
 } else if (opKind > 3.5) {
   // A floor tile: every stain that dried on this floor, as one outline field. Drawn dry, under the fresh ones.
   float field = texture2D(opBloodMap, vOpRect.xy + opP * vOpRect.zw).r;

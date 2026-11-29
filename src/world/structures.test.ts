@@ -538,5 +538,34 @@ describe('destructible pillars, armor tiers, liquidation, and nukeSweep', () => 
     expect(farWall.stage).toBe('breached');
     expect(s.all.every(p => p.stage === 'breached')).toBe(true);
   });
-});
 
+  it('ignites wooden shacks via thermal heat until they collapse, ignores concrete walls, and extinguishes cleanly', () => {
+    reset();
+    // Stand player right next to the shack to verify zero self-hazard during combustion & collapse.
+    const takeDamage = (() => { let hits = 0; const fn = () => { hits++; }; (fn as unknown as { hits: () => number }).hits = () => hits; return fn; })();
+    (player as unknown as { takeDamage?: () => void }).takeDamage = takeDamage;
+    player.position.set(-8, 0, -8);
+
+    // Concrete wall ignores thermal fire heat.
+    walls.addThermalHeat(V(0, 0.5, 0), 4, 2.5);
+    for (let i = 0; i < 60; i++) walls.update(0.1);
+    expect(mid.stage).toBe('intact');
+
+    // Ignite wooden shack and extinguish it before it burns through.
+    walls.addThermalHeat(V(-8, 0.5, -8), 4, 1.8);
+    for (let i = 0; i < 10; i++) walls.update(0.1);
+    walls.extinguishRadius(V(-8, 0.5, -8), 6);
+    for (let i = 0; i < 60; i++) walls.update(0.1);
+    expect(shack.stage).toBe('intact');
+
+    // Re-ignite wooden shack and let it burn completely to collapse.
+    walls.addThermalHeat(V(-8, 0.5, -8), 4, 2.5);
+    for (let i = 0; i < 200; i++) {
+      walls.update(0.1);
+      if (shack.stage === 'breached') break;
+    }
+    expect(shack.stage).toBe('breached');
+    expect((takeDamage as unknown as { hits: () => number }).hits()).toBe(0);
+    player.position.set(100, 0, 100);
+  });
+});

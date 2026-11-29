@@ -11,6 +11,7 @@ import { FACE, Geo, type Mat } from './kit/geo';
 import type { Kit } from './kit/kit';
 import { Breakables, type PropLink } from './breakables';
 import { DestructionManager } from './destruction';
+import { FireSim } from './fire';
 import { Structures } from './structures';
 import { ballistic, type CrusherSpec, type ElectricSpec, type GantrySpec, type LaunchRampSpec, type MapSpec, type PadSpec, type ReactorSpec } from './map/spec';
 
@@ -92,6 +93,10 @@ interface Explosive {
   /** Its place in `explosives`: its number on the wire in co-op. */
   id: number;
   collider: RAPIER.Collider | null;
+  /** Thermal cook-off progress (0..1); detonates when reaching 1. */
+  heat: number;
+  nextHiss: number;
+  nextJet: number;
 }
 
 interface ChainEntry { e: Explosive; at: number; source: string; owner: string | null }
@@ -151,6 +156,8 @@ export class Objects implements WorldObjects {
   readonly props: Breakables;
   /** Physics-enabled multi-node structural destruction engine (clusters, load-bearing collapses, nuke sweeps). */
   readonly destruction: DestructionManager;
+  /** Systemic wind- and slope-driven world fire simulation. */
+  readonly fire: FireSim;
   private link: PropLink | null = null;
   /**
    * Co-op guest: seconds added to this game's clock for the machinery that runs on it (crushers, live plates, gantries, pads),
@@ -180,6 +187,21 @@ export class Objects implements WorldObjects {
     this.destruction = new DestructionManager(ctx, material, (c, r, d, s) => {
       this.walls.blast(c, r, d, s);
       this.blastOwn(c, r, d, s);
+    });
+    this.fire = new FireSim(ctx, spec.wind, {
+      heatStructures: (pos, radius, energy, source) => {
+        this.walls.addThermalHeat(pos, radius, energy);
+        this.destruction.addThermalHeat(pos, radius, energy, source);
+      },
+      heatProps: (pos, radius, energy) => {
+        this.props.addThermalHeat(pos, radius, energy);
+        this.heatExplosives(pos, radius, energy);
+      },
+      extinguishWorld: (pos, radius) => {
+        this.walls.extinguishRadius(pos, radius);
+        this.destruction.extinguishRadius(pos, radius);
+        this.coolExplosives(pos, radius);
+      },
     });
     this.root.add(this.walls.root, this.walls.debris.root, this.props.root, this.destruction.root);
   }
@@ -345,6 +367,7 @@ export class Objects implements WorldObjects {
     for (const s of specs) {
       const e: Explosive = {
         kind: s.kind, pos: s.pos, hp: 0, alive: false, respawnIn: 0, index: s.kind === 'barrel' ? bi++ : ti++, id: this.explosives.length, collider: null,
+        heat: 0, nextHiss: 0, nextJet: 0,
       };
       this.explosives.push(e);
       this.restore(e);
@@ -355,6 +378,9 @@ export class Objects implements WorldObjects {
     const barrel = e.kind === 'barrel';
     e.hp = barrel ? BARREL.hp : TANK.hp;
     e.alive = true;
+    e.heat = 0;
+    e.nextHiss = 0;
+    e.nextJet = 0;
     _v.set(e.pos.x, e.pos.y + (barrel ? 0.58 : 1.6), e.pos.z);
     _v2.set(barrel ? 0.42 : 1, barrel ? 0.58 : 1.6, barrel ? 0.42 : 1);
     const c = this.ctx.physics.addStaticBox(_v, _v2, null, 'metal');
@@ -498,6 +524,7 @@ export class Objects implements WorldObjects {
     fx.explosion(c, { radius: spec.radius, kind: 'barrel', scale: barrel ? 1 : 1.8 });
     render.lights.flash(c, 0xff8a30, barrel ? 40 : 90, spec.radius * 2.4, barrel ? 0.35 : 0.6);
     render.decals.add('scorch', e.pos, UP, spec.radius * 0.55);
+    render.decals?.stampScorchFloor?.(e.pos.x, e.pos.y, e.pos.z, spec.radius * 0.55, 0.95, false);
     audio.play(barrel ? 'explosion_barrel' : 'explosion_tank', { position: c });
     if (this.playerReal) {
       const d = player.position.distanceTo(c);
@@ -507,6 +534,7 @@ export class Objects implements WorldObjects {
     // and this player feels it.
     if (this.link?.guest) return this.link.feel(c, spec.radius, spec.damage, e.kind, source);
     this.link?.broke('x', e.id, source);
+    this.fire.spillFuel(e.pos, UP, barrel ? 1.5 : 2.6, 'oil', 0.75);
     events.emit('world:explosion', { position: c, radius: spec.radius, damage: spec.damage, kind: e.kind, source });
     // Combat skips the world for a blast the world set off, so a barrel against a wall wears it here.
     const chainSource = barrel ? 'barrel' : 'hazard_chain';
@@ -526,6 +554,32 @@ export class Objects implements WorldObjects {
     }
   }
 
+  /** Radiant heat from world fire cooks off fuel barrels and tanks until they hiss, vent flame, and blow. */
+  private heatExplosives(center: THREE.Vector3, radius: number, energy: number): void {
+    if (this.link?.guest || energy <= 0 || radius <= 0) return;
+    const reach = radius + 0.85;
+    const r2 = reach * reach;
+    for (const e of this.explosives) {
+      if (!e.alive) continue;
+      const dx = e.pos.x - center.x, dy = (e.pos.y + (e.kind === 'barrel' ? 0.6 : 1.4)) - center.y, dz = e.pos.z - center.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r2) continue;
+      const falloff = Math.max(0.2, 1 - Math.sqrt(d2) / reach);
+      const rate = e.kind === 'barrel' ? 0.34 : 0.18;
+      e.heat = Math.min(1.1, e.heat + energy * rate * falloff);
+    }
+  }
+
+  private coolExplosives(center: THREE.Vector3, radius: number): void {
+    const reach = radius + 0.85;
+    const r2 = reach * reach;
+    for (const e of this.explosives) {
+      if (!e.alive || e.heat <= 0) continue;
+      const dx = e.pos.x - center.x, dy = e.pos.y - center.y, dz = e.pos.z - center.z;
+      if (dx * dx + dy * dy + dz * dz <= r2) e.heat = 0;
+    }
+  }
+
   private tickExplosives(dt: number, now: number): void {
     // Co-op guest: the chain and the respawns are the host's, and reach here as its word.
     if (this.link?.guest) return;
@@ -538,7 +592,32 @@ export class Objects implements WorldObjects {
       else this.hurt(c.e, 1e6, c.source);
     }
     for (const e of this.explosives) {
-      if (e.alive) continue;
+      if (e.alive) {
+        if (e.heat > 0) {
+          if (e.heat >= 1) {
+            e.heat = 0;
+            this.detonate(e, 'world_fire');
+            continue;
+          }
+          // Pressurized flame vent + hissing warning before detonation.
+          if (e.heat > 0.32) {
+            const topY = e.kind === 'barrel' ? 1.22 : 3.2;
+            if (now >= e.nextJet) {
+              e.nextJet = now + 0.08;
+              _v.set(e.pos.x, e.pos.y + topY, e.pos.z);
+              this.ctx.fx.flameLick?.(_v, 0.55 + e.heat * 0.65);
+              this.ctx.fx.sparks(_v, UP, 3, 0xffaa33);
+            }
+            if (now >= e.nextHiss) {
+              e.nextHiss = now + Math.max(0.28, 0.75 - e.heat * 0.45);
+              _v.set(e.pos.x, e.pos.y + topY, e.pos.z);
+              this.ctx.audio.play('steam_burst', { position: _v, volume: 0.35 + e.heat * 0.35, pitch: 0.9 + e.heat * 0.7 });
+            }
+          }
+          e.heat = Math.max(0, e.heat - dt * 0.07);
+        }
+        continue;
+      }
       e.respawnIn -= dt;
       if (e.respawnIn > 0) continue;
       // Never back in a player's face: the host's own, or in co-op anyone's.
@@ -905,6 +984,7 @@ export class Objects implements WorldObjects {
     this.walls.update(dt);
     this.props.update(dt);
     this.destruction.update(dt);
+    this.fire.update(dt);
     if (this.playerReal && this.ctx.player.alive) {
       this.triggerPads();
       this.triggerRamps(dt);
@@ -916,16 +996,23 @@ export class Objects implements WorldObjects {
     this.chain.length = 0;
     for (const e of this.explosives) {
       if (!e.alive) this.restore(e);
-      else e.hp = e.kind === 'barrel' ? BARREL.hp : TANK.hp;
+      else {
+        e.hp = e.kind === 'barrel' ? BARREL.hp : TANK.hp;
+        e.heat = 0;
+        e.nextHiss = 0;
+        e.nextJet = 0;
+      }
     }
     this.setReactorState('stable');
     this.reactorHeat = 0;
     this.walls.reset();
     this.props.reset();
     this.destruction.reset();
+    this.fire.reset();
   }
 
   dispose(): void {
+    this.fire.dispose();
     this.destruction.dispose();
   }
 }

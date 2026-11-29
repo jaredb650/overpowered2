@@ -77,6 +77,8 @@ export class NavGraph implements NavQuery {
    * `locate`, `groundHeight` and RouteFinder.
    */
   blocked = new Uint8Array(0);
+  /** Soft hazard cost (0..4) stamped by active fire cells: enemies prefer routing around flames without getting trapped. */
+  hazard = new Uint8Array(0);
   nodeCount = 0;
 
   private linkStart = new Int32Array(1);
@@ -372,6 +374,7 @@ export class NavGraph implements NavQuery {
     this.computeClearance();
 
     this.blocked = new Uint8Array(n1);
+    this.hazard = new Uint8Array(n1);
     this.dist = new Int32Array(n1).fill(INF);
     this.next = new Int32Array(n1).fill(-1);
     this.nextKind = new Uint8Array(n1);
@@ -510,6 +513,39 @@ export class NavGraph implements NavQuery {
     this.forget = true;
   }
 
+  /**
+   * Adjusts soft hazard weight (clamped 0..4) on nav nodes near (x, y, z) within `radius`.
+   * Unlike `setBlocked`, hazard nodes remain walkable so enemies trapped in flames can still push through,
+   * while enemies with an alternate path steer around burning ground.
+   */
+  setHazard(x: number, z: number, y: number, radius: number, delta: number): void {
+    if (this.nodeCount === 0 || delta === 0) return;
+    const reach = Math.ceil(radius) + 1;
+    const r2 = radius * radius;
+    const cx = Math.floor(x - this.minX), cz = Math.floor(z - this.minZ);
+    let changed = false;
+    for (let iz = cz - reach; iz <= cz + reach; iz++) {
+      for (let ix = cx - reach; ix <= cx + reach; ix++) {
+        if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) continue;
+        const c = iz * this.nx + ix;
+        for (let i = this.colStart[c]!; i < this.colStart[c + 1]!; i++) {
+          const dx = this.px[i]! - x, dz = this.pz[i]! - z;
+          if (dx * dx + dz * dz > r2 || Math.abs(this.py[i]! - y) > 1.6) continue;
+          const prev = this.hazard[i]!;
+          const next = Math.max(0, Math.min(4, prev + delta));
+          if (next !== prev) {
+            this.hazard[i] = next;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      this.fullDoneForSeed = false;
+      this.dirty = this.hasTarget;
+    }
+  }
+
   // ---- flow field --------------------------------------------------------------------------------------------
 
   setTarget(position: THREE.Vector3): void {
@@ -582,7 +618,7 @@ export class NavGraph implements NavQuery {
       for (let r = inStart[u]!, end = inStart[u + 1]!; r < end; r++) {
         const v = inFrom[r]!;
         if (doneStamp[v] === pass || this.blocked[v]) continue;
-        const d = du + inCost[r]!;
+        const d = du + inCost[r]! + this.hazard[v]! * 18;
         if (stamp[v] !== pass || d < tent[v]!) {
           stamp[v] = pass;
           tent[v] = d;

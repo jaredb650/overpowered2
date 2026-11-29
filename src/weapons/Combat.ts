@@ -733,10 +733,13 @@ export class Combat implements CombatSystem {
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
       this.impact(wall.point, wall.normal, wall.surface, scale);
       if (spec.load === 'flechette') this.needles.stick(wall.point, st.dir);
-      else if (spec.load === 'api') c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
-      else if (spec.load === 'dragon') {
+      else if (spec.load === 'api') {
+        c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
+        if (!watching) c.world.objects?.fire?.addHeat(wall.point, 0.9, 0.35, spec.source);
+      } else if (spec.load === 'dragon') {
         c.fx.sparks(wall.point, wall.normal, 8, 0xff9a28);
         c.render.decals.add('scorch', wall.point, wall.normal, rand(0.32, 0.52), rand(0, 6.2832));
+        if (!watching) c.world.objects?.fire?.addHeat(wall.point, 1.2, 0.55, spec.source);
       }
       if (!watching) c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point);
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
@@ -1113,6 +1116,8 @@ export class Combat implements CombatSystem {
     c.audio.play('flame_splash', { position: center, volume: 0.9, pitch: 0.78 });
 
     if (!cosmetic) {
+      c.world.objects?.fire?.spillFuel(center, UP, Math.min(5.0, radius * 0.45), 'napalm', 1.2);
+      c.render.decals?.stampScorchFloor?.(center.x, center.y, center.z, Math.min(6.0, radius * 0.5), 0.9, false);
       const burnReach = Math.max(radius, 12);
       const n = c.enemies.query(center, burnReach, this.blastList) || 0;
       for (let i = 0; i < n; i++) {
@@ -1282,7 +1287,21 @@ export class Combat implements CombatSystem {
     c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
-    if (!spec.worldObject && !spec.playerOnly) c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
+    if (!spec.worldObject && !spec.playerOnly) {
+      c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
+    }
+    if (!spec.playerOnly) {
+      const incendiary = spec.kind === 'thermobaric'
+        || spec.kind === 'hellfire'
+        || spec.kind === 'hellfireBullet'
+        || spec.kind === 'nuke'
+        || spec.source.includes('napalm')
+        || spec.source.includes('_wp');
+      c.world.objects?.fire?.blastDisrupt(center, radius, incendiary);
+      if (radius >= 3.5) {
+        c.render.decals?.stampScorchFloor?.(center.x, center.y, center.z, radius * 0.45, 0.85, false);
+      }
+    }
 
     // A parked body feels nothing, and the player's eyes are up in a seat, not beside it.
     const eyeDist = c.player.parked ? Infinity : c.player.eye.distanceTo(center);
