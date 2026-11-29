@@ -191,33 +191,48 @@ export class TiamatModel {
     this.ensureBakedCharacter();
   }
 
-  /** Preloads the baked `tiamat` 22k-tri mesh + PBR atlas so deployment is instantaneous. */
+  /** Attaches the baked `tiamat` 22k-tri mesh + PBR atlas synchronously if preloaded, else loads and swaps in. */
   ensureBakedCharacter(): void {
     const lib = this.ctx?.characters;
     if (!lib || this.char || this.loadingChar || this.disposed) return;
+
+    const mountSpawned = (spawned: CharacterInstance): void => {
+      this.char = spawned;
+      this.char.root.position.set(0, 0, 0);
+      this.char.root.rotation.set(0, 0, 0);
+      this.char.setLod?.(0);
+      this.char.setShadowActive?.(true);
+      this.root.add(this.char.root);
+      this.fallbackRoot.visible = false;
+
+      // Reparent shoulder 105 mm howitzer, right-arm 30 mm vulcan, left siege claw, and twin eye anchors
+      // directly onto the live skinned bones of the 22k-tri baked TIAMAT skeleton!
+      this.attachGearToBones(
+        this.char.bones[H.chest]!,
+        this.char.bones[H.head]!,
+        this.char.bones[H.foreArmR]!,
+        this.char.bones[H.handL]!,
+      );
+      this.root.updateMatrixWorld(true);
+    };
+
+    // Fast path: if CallInManager already preloaded 'tiamat', spawn synchronously on Frame 0 (zero proxy flash!)
+    try {
+      const immediate = lib.spawn('tiamat');
+      if (immediate) {
+        mountSpawned(immediate);
+        return;
+      }
+    } catch {
+      // Not loaded yet — fall through to async load below.
+    }
+
     this.loadingChar = true;
     void lib
       .load(['tiamat'])
       .then(() => {
-        if (this.disposed) return;
-        const spawned = lib.spawn('tiamat');
-        this.char = spawned;
-        this.char.root.position.set(0, 0, 0);
-        this.char.root.rotation.set(0, 0, 0);
-        this.char.setLod?.(0);
-        this.char.setShadowActive?.(true);
-        this.root.add(this.char.root);
-        this.fallbackRoot.visible = false;
-
-        // Reparent shoulder 105 mm howitzer, right-arm 30 mm vulcan, left siege claw, and twin eye anchors
-        // directly onto the live skinned bones of the 22k-tri baked TIAMAT skeleton!
-        this.attachGearToBones(
-          this.char.bones[H.chest]!,
-          this.char.bones[H.head]!,
-          this.char.bones[H.foreArmR]!,
-          this.char.bones[H.handL]!,
-        );
-        this.root.updateMatrixWorld(true);
+        if (this.disposed || this.char) return;
+        mountSpawned(lib.spawn('tiamat'));
       })
       .catch(err => {
         console.warn('[tiamat] Failed to load baked tiamat character; keeping proxy rig', err);

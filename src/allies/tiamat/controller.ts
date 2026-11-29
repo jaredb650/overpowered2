@@ -376,6 +376,7 @@ export class TiamatAlly {
     this.vulcanSpin = 0;
     this.vulcanShotIn = 0;
 
+    this.model.ensureBakedCharacter();
     this.model.root.visible = true;
     this.model.root.position.copy(this.position);
     this.model.root.rotation.set(0, this.yaw, 0);

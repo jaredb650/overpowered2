@@ -14,8 +14,10 @@ import type { HumanoidAnimator } from './animation/index';
 import type { Manifest, Socket } from './format';
 import { ACTIVE } from '../contracts/select';
 import { fetchAsset } from '../core/fetchAsset';
+import { BUILD } from '../net/build';
 
 const BASE = 'assets/characters/';
+const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
 /**
  * Foreclosure fights Holdfast's militia, and nothing else does (docs/notes/characters.md, The militia): on its page these
  * load their bake in `militia/` instead, and the Riot carries `militiaShield` (the Bailiffs' `riotShield` stays dark).
@@ -76,7 +78,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
   constructor(private readonly ctx: Ctx) {}
 
   private getManifest(): Promise<Manifest> {
-    this.manifest ??= fetchAsset(`${BASE}manifest.json`, r => r.json() as Promise<Manifest>);
+    this.manifest ??= fetchAsset(`${BASE}manifest.json${VERSION_QS}`, r => r.json() as Promise<Manifest>).catch(err => {
+      this.manifest = null;
+      throw err;
+    });
     return this.manifest;
   }
 
@@ -85,14 +90,14 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     if (!p) {
       p = (async () => {
         const manifest = await this.getManifest();
-        const file = MILITIA.has(id) ? `militia/${id}.bin` : manifest.models[id]?.file;
+        const file = MILITIA.has(id) ? `militia/${id}.bin` : (manifest.models[id]?.file ?? `${id}.bin`);
         if (!file) throw new Error(`Model "${id}" is not baked. Run tools/bake/bake.ts ${id}`);
-        const model = parseModel(await fetchAsset(`${BASE}${file}`, r => r.arrayBuffer()));
+        const model = parseModel(await fetchAsset(`${BASE}${file}${VERSION_QS}`, r => r.arrayBuffer()));
         this.detail ??= createDetailTexture();
         const atlas = model.meta.atlas;
         const dir = BASE + file.slice(0, file.lastIndexOf('/') + 1);
         const [atlasA, atlasB] = atlas
-          ? await Promise.all([loadTexture(dir + atlas.albedo, true), loadTexture(dir + atlas.normal, false)])
+          ? await Promise.all([loadTexture(dir + atlas.albedo + VERSION_QS, true), loadTexture(dir + atlas.normal + VERSION_QS, false)])
           : [null, null];
         const character = model.meta.kind === 'character';
         const surface: SurfaceOptions = {
@@ -105,7 +110,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
         const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
         return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, surface, plain: null };
-      })();
+      })().catch(err => {
+        this.models.delete(id);
+        throw err;
+      });
       this.models.set(id, p);
     }
     return p;
@@ -116,7 +124,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     await Promise.all(ids.map(id => {
       let p = this.loading.get(id);
       if (!p) {
-        p = this.loadOne(id);
+        p = this.loadOne(id).catch(err => {
+          this.loading.delete(id);
+          throw err;
+        });
         this.loading.set(id, p);
       }
       return p;
