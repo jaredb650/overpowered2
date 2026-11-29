@@ -1,20 +1,26 @@
 /**
  * Unit tests for **TIAMAT** — Council Annihilation Engine (`src/allies/tiamat/`):
  *   - Bespoke 3D model hierarchy, twin distinct eye-beam sockets, 105 mm shoulder howitzer,
- *     30 mm arm vulcan, siege grab claw, and procedural jaw/stride animation.
+ *     30 mm arm vulcan, siege grab claw, left-palm crimson Lance emitter, and all combat/taunt animations.
  *   - Combat line bank completeness and non-repeating picker.
- *   - Autonomous AI: fast charge movement, twin red eye-beams (2 simultaneous pooled slots),
- *     humanoid grab-and-throw (`pinned`/`carried` + kinetic bowl impact), crowd-ragdoll melee &
- *     vehicle flipping (`wreck.toss`), shoulder 105 mm howitzer, and 30 mm arm minigun.
+ *   - Stationary heavy attacks with telegraphed windups (`vulcan_windup`, `howitzer_aim`, `eyebeam_charge`,
+ *     `palm_charge`) — zero horizontal movement during windup/fire and mutually exclusive cadence.
+ *   - Mobile basic uncharged crimson palm energy ball (fires while running, forward-cone ONLY).
+ *   - Distance-based running melee sweep, vehicle flipping, and high-velocity super meatbowling
+ *     (`e.airborne = true`, launch speed >= 60 m/s, synced bowling arc).
+ *   - Two-way enemy AI targeting: registers BOTH `FriendlyGroundTarget` (enemy vehicles) AND
+ *     `ctx.allies.extraFoeProvider` (enemy Outpost infantry bullets & RPG rockets hit TIAMAT).
+ *   - Expressive animated taunts (`taunt_chestbeat`, `taunt_beckon`, `taunt_flex`) with melee interrupt.
  */
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx, DamageInfo } from '../../core/contracts';
+import type { Foe, Soldier } from '../../enemies/outpost/soldier';
 import { activeRedBeamCount } from '../../fx/recipes/redBeam';
 import { ModelMaterials } from '../../progression/modelkit';
-import { TiamatAlly, TIAMAT_STATS } from './controller';
+import { isStationaryTiamatAction, TiamatAlly, TIAMAT_STATS, type TiamatAction } from './controller';
 import { TIAMAT_COMBAT_LINES, TiamatLinePicker, type TiamatLineKind } from './lines';
-import { TiamatModel, type TiamatPoseInput } from './model';
+import { TiamatModel, type TiamatClawAction, type TiamatPoseInput } from './model';
 
 function makeMaterials(scene: THREE.Scene): ModelMaterials {
   const ctx = {
@@ -34,6 +40,8 @@ interface FakeEnemy {
   dyingKind: 'none' | 'crash' | 'boss';
   pinned: boolean;
   carried: boolean;
+  airborne: boolean;
+  verticalSpeed: number;
   yaw: number;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -54,6 +62,8 @@ function makeEnemy(uid: number, x: number, z: number, opts?: Partial<FakeEnemy>)
     dyingKind: 'none',
     pinned: false,
     carried: false,
+    airborne: false,
+    verticalSpeed: 0,
     yaw: 0,
     position: pos,
     velocity: new THREE.Vector3(),
@@ -68,9 +78,10 @@ function makeTiamatHarness() {
   const scene = new THREE.Scene();
   const materials = makeMaterials(scene);
   const alive: FakeEnemy[] = [];
-  const appliedDamage: { enemy: FakeEnemy; info: DamageInfo }[] = [];
+  const appliedDamage: { enemy: FakeEnemy; info: DamageInfo; airborneAtHit: boolean; velAtHit: THREE.Vector3; verticalAtHit: number }[] = [];
   const blasts: { at: THREE.Vector3; source: string; selfDamage: number }[] = [];
   const sounds: string[] = [];
+  const tracers: { from: THREE.Vector3; to: THREE.Vector3; kind: string }[] = [];
   const tossedWrecks: THREE.Vector3[] = [];
   const liveVehicles: Array<{
     uid: number;
@@ -87,11 +98,16 @@ function makeTiamatHarness() {
     toss: (vel: THREE.Vector3) => void;
   }> = [];
   const registeredTargets = new Set<unknown>();
+  const outpostSoldiers: Array<{ e: { id: string; position: THREE.Vector3 }; foe: Foe | null }> = [];
+  const alliesHost: { extraFoeProvider: ((soldier: Soldier) => Foe | null) | null } = {
+    extraFoeProvider: null,
+  };
 
   const time = { elapsed: 0, dt: 1 / 60, playerDt: 1 / 60 };
 
   const ctx = {
     time,
+    allies: alliesHost,
     render: {
       scene,
       camera: new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 1000),
@@ -136,7 +152,9 @@ function makeTiamatHarness() {
       muzzleFlash: vi.fn(),
       vaporRing: vi.fn(),
       shellCasing: vi.fn(),
-      tracer: vi.fn(),
+      tracer: vi.fn((from: THREE.Vector3, to: THREE.Vector3, kind: string) => {
+        tracers.push({ from: from.clone(), to: to.clone(), kind });
+      }),
       explosion: vi.fn(),
       beam: vi.fn(),
       heatShimmer: vi.fn(),
@@ -150,6 +168,7 @@ function makeTiamatHarness() {
     },
     enemies: {
       alive,
+      outpost: { soldiers: outpostSoldiers },
       query: (center: THREE.Vector3, radius: number, out: FakeEnemy[]) => {
         let n = 0;
         const rSq = radius * radius;
@@ -175,7 +194,13 @@ function makeTiamatHarness() {
         return best;
       },
       applyDamage: (e: FakeEnemy, info: DamageInfo) => {
-        appliedDamage.push({ enemy: e, info: { ...info, point: info.point.clone(), dir: info.dir.clone() } });
+        appliedDamage.push({
+          enemy: e,
+          info: { ...info, point: info.point.clone(), dir: info.dir.clone() },
+          airborneAtHit: e.airborne,
+          velAtHit: e.velocity.clone(),
+          verticalAtHit: e.verticalSpeed,
+        });
         e.health -= info.amount;
         const killed = e.health <= 0;
         if (killed) e.alive = false;
@@ -199,10 +224,13 @@ function makeTiamatHarness() {
     appliedDamage,
     blasts,
     sounds,
+    tracers,
     liveVehicles,
     wrecks,
     tossedWrecks,
     registeredTargets,
+    alliesHost,
+    outpostSoldiers,
     step: (tiamat: TiamatAlly, seconds: number, dt = 0.04) => {
       const steps = Math.ceil(seconds / dt);
       for (let i = 0; i < steps; i++) {
@@ -214,29 +242,45 @@ function makeTiamatHarness() {
 }
 
 describe('TIAMAT Bespoke Model & Voice Lines', () => {
-  it('builds a bespoke horned ogre-robot rig with distinct twin eyes, 105mm shoulder howitzer, 30mm vulcan, and siege claw', () => {
+  it('builds a bespoke horned ogre-robot rig with twin eyes, howitzer, vulcan, siege claw, palm emitter, and all combat/taunt animations', () => {
     const scene = new THREE.Scene();
     const model = new TiamatModel(makeMaterials(scene));
     scene.add(model.root);
 
-    const pose: TiamatPoseInput = {
-      speed: 8.5,
-      charging: true,
-      headYaw: 0,
-      headPitch: 0,
-      jawOpen: 0.9,
-      eyeRage: 1,
-      howitzerYaw: 0,
-      howitzerPitch: 0.1,
-      vulcanPitch: 0,
-      vulcanYaw: 0,
-      vulcanSpinRate: 1,
-      clawAction: 'grab_hold',
-      clawPhase: 0.5,
-      clawGrip: 1,
-      hitFlash: 0,
-    };
-    model.update(0.1, pose);
+    const actions: TiamatClawAction[] = [
+      'idle', 'windup', 'sweep', 'slam', 'grab_hold', 'throw_release', 'roar',
+      'vulcan_windup', 'vulcan_fire', 'howitzer_aim', 'howitzer_fire',
+      'palm_charge', 'palm_blast_release', 'taunt_chestbeat', 'taunt_beckon', 'taunt_flex',
+    ];
+    for (const clawAction of actions) {
+      const pose: TiamatPoseInput = {
+        speed: clawAction === 'idle' ? 8.5 : 0,
+        charging: clawAction === 'idle',
+        headYaw: 0,
+        headPitch: 0,
+        jawOpen: 0.7,
+        eyeRage: clawAction === 'roar' ? 1 : 0.3,
+        howitzerYaw: 0,
+        howitzerPitch: 0.1,
+        vulcanPitch: 0,
+        vulcanYaw: 0,
+        vulcanSpinRate: clawAction === 'vulcan_fire' ? 1 : 0,
+        clawAction,
+        clawPhase: 0.5,
+        clawGrip: clawAction === 'grab_hold' ? 1 : 0.2,
+        hitFlash: 0,
+        palmShotPhase: clawAction === 'idle' ? 0.35 : 0,
+        palmChargeLevel: clawAction === 'palm_charge' ? 0.8 : 0,
+      };
+      model.update(0.05, pose);
+    }
+
+    // Verify anchor world positions in grab_hold pose
+    model.update(0.1, {
+      speed: 8.5, charging: true, headYaw: 0, headPitch: 0, jawOpen: 0.9, eyeRage: 1,
+      howitzerYaw: 0, howitzerPitch: 0.1, vulcanPitch: 0, vulcanYaw: 0, vulcanSpinRate: 1,
+      clawAction: 'grab_hold', clawPhase: 0.5, clawGrip: 1, hitFlash: 0,
+    });
 
     const eyeL = model.leftEyeWorld(new THREE.Vector3());
     const eyeR = model.rightEyeWorld(new THREE.Vector3());
@@ -245,22 +289,23 @@ describe('TIAMAT Bespoke Model & Voice Lines', () => {
     const vulcanMuzzle = model.vulcanMuzzle(new THREE.Vector3());
     const vulcanBore = model.vulcanBore(new THREE.Vector3());
     const clawGrip = model.clawGripWorld(new THREE.Vector3());
+    const leftPalm = model.leftPalmWorld(new THREE.Vector3());
 
-    // Twin eye sockets sit side-by-side inside TIAMAT's small, realistic Juggernaut-scale helmet (~3.0 m eye height)
     expect(eyeL.y).toBeGreaterThan(2.9);
     expect(eyeR.y).toBeGreaterThan(2.9);
     expect(eyeL.distanceTo(eyeR)).toBeGreaterThan(0.1);
     expect(eyeL.distanceTo(eyeR)).toBeLessThan(0.22);
 
-    // Shoulder 105 mm howitzer & forearm 30 mm vulcan both point forward (+Z)
     expect(howitzerMuzzle.y).toBeGreaterThan(2.8);
     expect(howitzerBore.z).toBeGreaterThan(0.8);
     expect(vulcanMuzzle.x).toBeLessThan(-0.5);
     expect(vulcanBore.z).toBeGreaterThan(0.7);
 
-    // Left siege claw lifts high when holding an enemy
     expect(clawGrip.x).toBeGreaterThan(0.5);
     expect(clawGrip.y).toBeGreaterThan(2.0);
+    expect(leftPalm.x).toBeGreaterThan(0.5);
+    expect(leftPalm.y).toBeGreaterThan(1.8);
+    model.dispose();
   });
 
   it('defines combat lines across every category with unique IDs and non-repeating selection', () => {
@@ -278,65 +323,186 @@ describe('TIAMAT Bespoke Model & Voice Lines', () => {
   });
 });
 
-describe('TIAMAT Autonomous Ally Combat', () => {
-  it('deploys cleanly, registers as a FriendlyGroundTarget, and charges quickly toward enemies', () => {
+describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbowling & Enemy AI Targeting', () => {
+  it('registers as BOTH a vehicle FriendlyGroundTarget AND an Outpost infantry Foe so enemy infantry shoot & damage him', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
 
-    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
-    expect(tiamat.deployed).toBe(true);
-    expect(tiamat.alive).toBe(true);
-    expect(tiamat.health).toBe(TIAMAT_STATS.maxHealth);
+    tiamat.deploy(new THREE.Vector3(0, 0, 20), 0);
     expect(h.registeredTargets.size).toBe(1);
+    expect(h.alliesHost.extraFoeProvider).not.toBeNull();
 
-    // Enemy 45 m ahead -> TIAMAT charges fast (> 8 m/s)
-    h.alive.push(makeEnemy(1, 0, 45));
-    const startZ = tiamat.position.z;
-    h.step(tiamat, 1.0, 0.04);
-    expect(tiamat.position.z - startZ).toBeGreaterThan(7.5);
+    // Enemy Outpost rifleman 30 m away queries extraFoeProvider -> targets TIAMAT!
+    const rifleman = { e: { id: 'trooper', position: new THREE.Vector3(0, 0, 50) }, foe: null as Foe | null };
+    h.outpostSoldiers.push(rifleman);
+    const foe = h.alliesHost.extraFoeProvider!(rifleman as unknown as Soldier);
+    expect(foe).not.toBeNull();
+    expect(foe!.alive).toBe(true);
+    rifleman.foe = foe;
 
+    // Enemy shoots TIAMAT -> tracer emitted & TIAMAT takes damage
+    const hpBefore = tiamat.health;
+    foe!.shotAt(new THREE.Vector3(0, 1.5, 50), 100, 0.5, 'trooper');
+    expect(tiamat.health).toBeLessThan(hpBefore);
+    expect(h.tracers.some(t => t.kind === 'enemy')).toBe(true);
+
+    // Enemy rocketeer launches RPG blast at TIAMAT -> delayed rocket damage lands!
+    const hpBeforeRocket = tiamat.health;
+    foe!.blast(new THREE.Vector3(0, 1.0, 20), 5, 120, 0.25, 'rocketeer');
+    h.step(tiamat, 0.35, 0.05);
+    expect(tiamat.health).toBeLessThan(hpBeforeRocket);
+
+    // Dismissing cleanly unhooks extraFoeProvider and clears soldier.foe!
     tiamat.dismiss();
-    expect(tiamat.deployed).toBe(false);
     expect(h.registeredTargets.size).toBe(0);
+    expect(h.alliesHost.extraFoeProvider).toBeNull();
+    expect(rifleman.foe).toBeNull();
     tiamat.dispose();
   });
 
-  it('grabs a nearby live humanoid, pins/carries them, and hurls them with lethal ragdoll impulse', () => {
+  it('fires basic uncharged crimson palm energy balls WHILE MOVING only at enemies in his forward cone', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0); // Facing +Z
+
+    // Put an enemy BEHIND TIAMAT (at -Z) and verify he does NOT immediately fire a palm shot backward on frame 1
+    const behind = makeEnemy(1, 0, -28, { health: 2000 });
+    h.alive.push(behind);
+    // Keep heavy recovery up while checking first 0.85 s
+    h.ctx.time.elapsed += 0.04;
+    tiamat.update(0.04);
+    expect(h.blasts.some(b => b.source === 'ally_tiamat_palm')).toBe(false);
+
+    // Now place an enemy directly IN FRONT (+Z, 38 m) so TIAMAT runs forward and fires uncharged red palm balls on the move!
+    h.alive.length = 0;
+    const front = makeEnemy(2, 0, 38, { health: 3000 });
+    h.alive.push(front);
+    tiamat.yaw = 0;
+
+    let firedWhileMoving = false;
+    const startZ = tiamat.position.z;
+    for (let i = 0; i < 45; i++) {
+      const prevRailCount = h.sounds.filter(s => s === 'railgun_fire').length;
+      h.ctx.time.elapsed += 0.04;
+      tiamat.update(0.04);
+      const nextRailCount = h.sounds.filter(s => s === 'railgun_fire').length;
+      if (nextRailCount > prevRailCount && tiamat.velocity.length() > 4) {
+        firedWhileMoving = true;
+      }
+    }
+
+    expect(tiamat.position.z - startZ).toBeGreaterThan(6);
+    expect(firedWhileMoving).toBe(true);
+    // Wait for palm orb to impact target
+    h.step(tiamat, 0.8, 0.04);
+    const palmBlasts = h.blasts.filter(b => b.source === 'ally_tiamat_palm');
+    expect(palmBlasts.length).toBeGreaterThanOrEqual(1);
+    expect(palmBlasts[0]!.selfDamage).toBe(0);
+    tiamat.dispose();
+  });
+
+  it('locks TIAMAT stationary during heavy windups and attacks (minigun, 105mm howitzer, eye-beams, charged palm blast) and rotates through all four', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
 
-    // Wait out initial grab cooldown (1.5 s) before putting a single soldier right in front of TIAMAT
-    h.step(tiamat, 1.6, 0.04);
-    const victim = makeEnemy(10, 0, 3.2);
-    const farTarget = makeEnemy(11, 0, 26);
-    h.alive.push(victim, farTarget);
+    // Place durable enemies at 75 m so TIAMAT cycles through his stationary heavy arsenal with windups!
+    const targetA = makeEnemy(31, 0, 75, { health: 50000 });
+    const targetB = makeEnemy(32, 3, 77, { health: 50000 });
+    h.alive.push(targetA, targetB);
 
-    // Step briefly -> TIAMAT snatches the close soldier into his claw
-    h.step(tiamat, 0.2, 0.04);
+    const seenActions = new Set<TiamatAction>();
+    let movedWhileStationary = false;
+    let sawTwinBeams = false;
+
+    for (let i = 0; i < 650; i++) {
+      // Keep enemies at 65 m so TIAMAT stays in ranged heavy-weapon band across the full rotation test
+      targetA.position.set(0, 0, tiamat.position.z + 65);
+      targetB.position.set(3, 0, tiamat.position.z + 67);
+
+      const prevX = tiamat.position.x;
+      const prevZ = tiamat.position.z;
+      h.ctx.time.elapsed += 0.04;
+      tiamat.update(0.04);
+
+      const act = tiamat.status.action;
+      seenActions.add(act);
+
+      if (isStationaryTiamatAction(act)) {
+        const moved = Math.hypot(tiamat.position.x - prevX, tiamat.position.z - prevZ);
+        if (moved > 0.01 || tiamat.velocity.length() > 0.01) {
+          movedWhileStationary = true;
+        }
+      }
+      if (act === 'eyebeam_fire' && activeRedBeamCount(h.ctx) >= 2) {
+        sawTwinBeams = true;
+      }
+    }
+
+    expect(movedWhileStationary).toBe(false);
+    // Every heavy attack must go through its telegraphed windup before firing!
+    expect(seenActions.has('vulcan_windup')).toBe(true);
+    expect(seenActions.has('vulcan_fire')).toBe(true);
+    expect(seenActions.has('howitzer_aim')).toBe(true);
+    expect(seenActions.has('howitzer_fire')).toBe(true);
+    expect(seenActions.has('palm_charge')).toBe(true);
+    expect(seenActions.has('palm_blast_release')).toBe(true);
+    expect(seenActions.has('eyebeam_charge')).toBe(true);
+    expect(seenActions.has('eyebeam_fire')).toBe(true);
+    expect(sawTwinBeams).toBe(true);
+
+    expect(h.sounds).toContain('howitzer_shot');
+    expect(h.sounds).toContain('minigun_fire_loop');
+    expect(h.sounds).toContain('lance_thunder');
+    expect(h.sounds).toContain('lance_giant_loop');
+
+    for (const b of h.blasts) {
+      expect(b.selfDamage).toBe(0);
+    }
+
+    tiamat.dispose();
+  });
+
+  it('grabs a nearby humanoid while running and SUPER-MEATBOWLS them at 64+ m/s with real airborne ragdoll velocity', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+
+    // Wait out initial grab cooldown (1.4 s)
+    h.step(tiamat, 1.5, 0.04);
+    const victim = makeEnemy(10, 0, 3.2);
+    const farSquad1 = makeEnemy(11, 0, 52);
+    const farSquad2 = makeEnemy(12, 1.5, 53);
+    h.alive.push(victim, farSquad1, farSquad2);
+
+    // Snatch victim and verify TIAMAT can STILL move while holding/chasing!
+    h.step(tiamat, 0.16, 0.04);
     expect(tiamat.status.action).toBe('grab_hold');
+    expect(tiamat.status.stationary).toBe(false);
     expect(victim.pinned).toBe(true);
     expect(victim.carried).toBe(true);
     expect(victim.position.y).toBeGreaterThan(0.5);
 
-    // Step through throw release -> victim unpinned and launched with ally_tiamat_throw crush force
+    // Step through throw release -> victim unpinned & hurled at blistering 64+ m/s with airborne=true!
     h.step(tiamat, 0.7, 0.04);
     expect(victim.pinned).toBe(false);
     expect(victim.carried).toBe(false);
     const throwHit = h.appliedDamage.find(d => d.enemy === victim && d.info.source === 'ally_tiamat_throw');
     expect(throwHit).toBeDefined();
-    expect(throwHit!.info.force).toBeGreaterThan(1500);
+    expect(throwHit!.airborneAtHit).toBe(true);
+    expect(Math.hypot(throwHit!.velAtHit.x, throwHit!.velAtHit.z)).toBeGreaterThanOrEqual(62);
+    expect(throwHit!.verticalAtHit).toBeGreaterThanOrEqual(10);
+    expect(throwHit!.info.severMult).toBe(0);
 
     tiamat.dispose();
   });
 
-  it('ragdolls entire crowds and flips live enemy vehicles into airborne spinning wrecks on melee sweep', () => {
+  it('ragdolls entire crowds into the air and flips live enemy vehicles while running on melee sweep', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
     h.step(tiamat, 1.2, 0.04);
 
-    // Put a live Humvee + squad of 4 soldiers right in front of TIAMAT
     const humveePos = new THREE.Vector3(0, 0, 4.5);
     const humvee = {
       uid: 99,
@@ -374,12 +540,11 @@ describe('TIAMAT Autonomous Ally Combat', () => {
 
     h.step(tiamat, 0.6, 0.04);
 
-    // All 4 squad members hit by crowd-ragdolling melee sweep
     const meleeHits = h.appliedDamage.filter(d => d.info.source === 'ally_tiamat_melee');
     expect(meleeHits.length).toBeGreaterThanOrEqual(4);
-    expect(meleeHits[0]!.info.force).toBeGreaterThan(1500);
+    expect(meleeHits[0]!.airborneAtHit).toBe(true);
+    expect(meleeHits[0]!.verticalAtHit).toBeGreaterThan(10);
 
-    // Humvee destroyed and flipped high into the air!
     expect(humvee.alive).toBe(false);
     expect(h.tossedWrecks.length).toBeGreaterThanOrEqual(1);
     expect(h.tossedWrecks[0]!.y).toBeGreaterThan(10);
@@ -387,34 +552,23 @@ describe('TIAMAT Autonomous Ally Combat', () => {
     tiamat.dispose();
   });
 
-  it('fires twin simultaneous Red Eye-Beams from both eye sockets plus shoulder 105mm howitzer and 30mm arm vulcan', () => {
+  it('plays expressive animated taunts and immediately interrupts them if an enemy rushes into melee range', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
 
-    // Place enemies at 50 m so howitzer, 30mm vulcan, and twin eye-beams all engage
-    const targetA = makeEnemy(31, 0, 50, { health: 5000 });
-    const targetB = makeEnemy(32, 2, 52, { health: 5000 });
-    h.alive.push(targetA, targetB);
+    tiamat.triggerTaunt('taunt_chestbeat');
+    expect(tiamat.status.action).toBe('taunt_chestbeat');
+    expect(tiamat.status.stationary).toBe(true);
 
-    let sawTwinBeams = false;
-    for (let i = 0; i < 160; i++) {
-      h.ctx.time.elapsed += 0.04;
-      tiamat.update(0.04);
-      if (tiamat.status.action === 'eyebeam_fire' && activeRedBeamCount(h.ctx) >= 2) {
-        sawTwinBeams = true;
-      }
-    }
+    h.step(tiamat, 0.5, 0.04);
+    expect(h.sounds).toContain('armour_crunch');
 
-    expect(sawTwinBeams).toBe(true);
-    expect(h.sounds).toContain('howitzer_shot');
-    expect(h.sounds).toContain('minigun_fire_loop');
-    expect(h.sounds).toContain('lance_thunder');
-
-    // Every TIAMAT explosion must deal zero self-damage to the player
-    for (const b of h.blasts) {
-      expect(b.selfDamage).toBe(0);
-    }
+    // Rush an enemy straight into melee range -> taunt cancels immediately into melee/grab!
+    h.step(tiamat, 0.6, 0.04);
+    h.alive.push(makeEnemy(50, 0, 4.0), makeEnemy(51, 1.5, 4.2));
+    h.step(tiamat, 0.08, 0.04);
+    expect(tiamat.status.action).not.toBe('taunt_chestbeat');
 
     tiamat.dispose();
   });

@@ -25,6 +25,7 @@ import {
   ModelBuilder,
   type ModelMaterials,
 } from '../../progression/modelkit';
+import { orbitalMaterials } from '../../progression/callins/orbital';
 
 function chamferBox(w: number, h: number, d: number, _bevel = 0.02): THREE.BufferGeometry {
   return new THREE.BoxGeometry(w, h, d);
@@ -45,6 +46,24 @@ function buildGunSpec(spec: GunSpec, materials: ModelMaterials): { root: THREE.G
   return { root, moving };
 }
 
+export type TiamatClawAction =
+  | 'idle'
+  | 'windup'
+  | 'sweep'
+  | 'slam'
+  | 'grab_hold'
+  | 'throw_release'
+  | 'roar'
+  | 'vulcan_windup'
+  | 'vulcan_fire'
+  | 'howitzer_aim'
+  | 'howitzer_fire'
+  | 'palm_charge'
+  | 'palm_blast_release'
+  | 'taunt_chestbeat'
+  | 'taunt_beckon'
+  | 'taunt_flex';
+
 export interface TiamatPoseInput {
   /** Horizontal travel speed in m/s (0 = idle, ~6.8 brisk stride, ~10.8 relentless charge). */
   speed: number;
@@ -64,9 +83,9 @@ export interface TiamatPoseInput {
   vulcanPitch: number;
   /** Right-arm 30 mm vulcan spin speed (0..1). */
   vulcanSpinRate: number;
-  /** Left siege-claw action animation mode. */
-  clawAction: 'idle' | 'windup' | 'sweep' | 'slam' | 'grab_hold' | 'throw_release' | 'roar';
-  /** Normalized 0..1 progress through the active claw/roar action. */
+  /** Upper-body / full-body combat action or animated taunt mode. */
+  clawAction: TiamatClawAction;
+  /** Normalized 0..1 progress through the active combat action or taunt. */
   clawPhase: number;
   /** 0 = claws splayed open, 1 = claws clamped tight around a grabbed soldier. */
   clawGrip: number;
@@ -76,6 +95,10 @@ export interface TiamatPoseInput {
   eyeRage: number;
   /** 0..1 brief white-hot damage flash when hit. */
   hitFlash: number;
+  /** 0 = inactive, >0..1 = snappy mobile left-arm uncharged red palm ball thrust overlay. */
+  palmShotPhase?: number;
+  /** 0..1 = growing unstable crimson Lance plasma orb charging in his left palm. */
+  palmChargeLevel?: number;
 }
 
 const CHASSIS_DARK = '#2c353b';
@@ -135,6 +158,11 @@ export class TiamatModel {
   private readonly clawMount = new THREE.Group();
   private readonly clawFingers: THREE.Group[] = [];
   private readonly clawGripAnchor = new THREE.Object3D();
+  private readonly leftPalmAnchor = new THREE.Object3D();
+  private readonly palmOrbMat: THREE.ShaderMaterial;
+  private readonly palmOrbGeo: THREE.IcosahedronGeometry;
+  private readonly palmChargeOrb: THREE.Mesh;
+  private readonly palmChargeHalo: THREE.Mesh;
 
   private readonly eyeAnchorL = new THREE.Object3D();
   private readonly eyeAnchorR = new THREE.Object3D();
@@ -149,7 +177,8 @@ export class TiamatModel {
   private howitzerRecoil = 0;
   private howitzerYawCurr = 0;
   private howitzerPitchCurr = 0;
-  private lastAction: TiamatPoseInput['clawAction'] = 'idle';
+  private lastAction: TiamatClawAction = 'idle';
+  private animTime = 0;
 
   /** Fires true on the frame a heavy footfall lands so the controller can emit dust & stomps. */
   footstepNow = false;
@@ -163,10 +192,23 @@ export class TiamatModel {
     this.buildFallbackProxy(materials);
     this.root.add(this.fallbackRoot);
 
-    // 2. Build live mounted heavy weapon rigs + eye sockets
+    // 2. Build live mounted heavy weapon rigs + eye sockets + left-palm crimson Lance charge orb
     this.howitzerMoving = this.buildShoulderHowitzer(materials);
     this.vulcanMoving = this.buildRightVulcan(materials);
     this.buildLeftSiegeClaw(materials);
+
+    // Left-palm crimson Lance energy charge orb (reuses Lance/Orbital plasma turbulence shader tinted blazing red)
+    this.palmOrbMat = orbitalMaterials().column;
+    this.palmOrbMat.uniforms.uRim!.value = new THREE.Color('#ff2210').multiplyScalar(3.4);
+    this.palmOrbMat.uniforms.uCore!.value = new THREE.Color('#fff2e4').multiplyScalar(6.4);
+    this.palmOrbGeo = new THREE.IcosahedronGeometry(1, 3);
+    this.palmChargeOrb = new THREE.Mesh(this.palmOrbGeo, this.palmOrbMat);
+    this.palmChargeHalo = new THREE.Mesh(this.palmOrbGeo, this.palmOrbMat);
+    this.palmChargeOrb.visible = false;
+    this.palmChargeHalo.visible = false;
+    this.palmChargeOrb.frustumCulled = false;
+    this.palmChargeHalo.frustumCulled = false;
+    this.leftPalmAnchor.add(this.palmChargeOrb, this.palmChargeHalo);
 
     // Twin eye-beam sockets & dynamic charge flare orbs (exact coordinates matching `tools/bake/archetypes/tiamat.ts`)
     this.eyeAnchorL.position.set(0.034 * TIAMAT_SCALE, 0.090 * TIAMAT_SCALE, 0.104 * TIAMAT_SCALE);
@@ -380,6 +422,10 @@ export class TiamatModel {
     // World anchor inside the 3-talon grip where grabbed soldiers are clutched
     this.clawGripAnchor.position.set(0, -0.28, 0.06);
     this.clawMount.add(this.clawGripAnchor);
+
+    // Emitter anchor slightly ahead of his open left palm for crimson Lance energy balls
+    this.leftPalmAnchor.position.set(0, -0.34, 0.14);
+    this.clawMount.add(this.leftPalmAnchor);
   }
 
   /** Kicks the 105 mm shoulder howitzer recoil slide backward on fire. */
@@ -433,9 +479,15 @@ export class TiamatModel {
     return this.clawGripAnchor.getWorldPosition(out);
   }
 
-  /** Advances TIAMAT's skinned Juggernaut locomotion, combat bone overrides, weapon recoil, and eye flare. */
+  /** World-space emitter center of TIAMAT's non-minigun left palm (fires crimson Lance energy balls). */
+  leftPalmWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.leftPalmAnchor.getWorldPosition(out);
+  }
+
+  /** Advances TIAMAT's skinned Juggernaut locomotion, combat bone overrides, weapon recoil, palm plasma orb, and eye flare. */
   update(dt: number, input: TiamatPoseInput): void {
     this.footstepNow = false;
+    this.animTime += dt;
     const speed = Math.max(0, input.speed);
     const moving = speed > 0.25;
 
@@ -462,28 +514,37 @@ export class TiamatModel {
 
       // Trigger one-shot built-in animator actions on major transitions
       if (input.clawAction !== this.lastAction) {
-        if (input.clawAction === 'roar') this.char.anim.play('roar', 0.9);
+        if (input.clawAction === 'roar' || input.clawAction === 'taunt_chestbeat') this.char.anim.play('roar', 0.85);
         else if (input.clawAction === 'sweep' || input.clawAction === 'slam') this.char.anim.play('attackHeavy', 1.25);
-        else if (input.clawAction === 'throw_release') this.char.anim.play('throw', 1.2);
+        else if (input.clawAction === 'throw_release') this.char.anim.play('throw', 1.35);
       }
 
       this.char.anim.setLocomotion(_loco);
       this.char.anim.update(dt, 0);
 
-      // Layer custom expressive upper-body bone overrides on top of HumanoidAnimator for:
-      //  - Left siege claw grab/hoist/throw/sweep
-      //  - Right-arm 30 mm vulcan aiming
-      //  - Twin Red Eye-Beam predatory glare stance
+      // Layer custom expressive bone overrides on top of HumanoidAnimator for every heavy attack, mobile move, and taunt
       this.applyCombatBoneOverrides(input);
 
       if (input.hitFlash > 0.05) {
         (this.char as unknown as { hitFlash?: (n: number) => void }).hitFlash?.(input.hitFlash * 0.45);
       }
     } else {
-      // Headless / pre-stream fallback arm poses so weapon & grab anchors behave identically
+      // Headless / pre-stream fallback arm poses so weapon, palm & grab anchors behave identically
       this.fallbackForeArmR.rotation.set(-Math.PI * 0.5 - clamp(input.vulcanPitch, -0.45, 0.55), 0, 0);
-      const liftY = input.clawAction === 'grab_hold' ? 0.96 * TIAMAT_SCALE + 1.15 : 0.96 * TIAMAT_SCALE;
-      this.fallbackHandL.position.set(0.86 * TIAMAT_SCALE * 0.55, liftY, input.clawAction === 'grab_hold' ? 0.65 : 0.08 * TIAMAT_SCALE);
+      const palmActive = (input.palmShotPhase ?? 0) > 0.01
+        || input.clawAction === 'palm_charge'
+        || input.clawAction === 'palm_blast_release';
+      const liftY = input.clawAction === 'grab_hold'
+        ? 0.96 * TIAMAT_SCALE + 1.15
+        : palmActive
+          ? 0.96 * TIAMAT_SCALE + 0.55
+          : 0.96 * TIAMAT_SCALE;
+      const pushZ = input.clawAction === 'grab_hold'
+        ? 0.65
+        : palmActive
+          ? 0.78
+          : 0.08 * TIAMAT_SCALE;
+      this.fallbackHandL.position.set(0.86 * TIAMAT_SCALE * 0.55, liftY, pushZ);
     }
     this.lastAction = input.clawAction;
 
@@ -528,24 +589,269 @@ export class TiamatModel {
     this.eyeFlareL.visible = rage > 0.02;
     this.eyeFlareR.visible = rage > 0.02;
 
+    // 6. Left-palm crimson Lance plasma charge orb (grows during palm_charge, flashes during palm_shot)
+    const charge = clamp(input.palmChargeLevel ?? 0, 0, 1);
+    const quickShot = clamp(input.palmShotPhase ?? 0, 0, 1);
+    const quickFlash = quickShot > 0.01 && quickShot < 0.45 ? Math.sin((quickShot / 0.45) * Math.PI) * 0.55 : 0;
+    const orbPower = Math.max(charge, quickFlash);
+    if (orbPower > 0.02) {
+      const pulse = 1 + Math.sin(this.animTime * (16 + charge * 26)) * (0.06 + charge * 0.1);
+      const coreR = charge > 0.02 ? (0.14 + charge * 0.64) * pulse : 0.24 * quickFlash;
+      this.palmOrbMat.uniforms.uTime!.value = this.animTime * 2.4;
+      this.palmOrbMat.uniforms.uPower!.value = 0.45 + orbPower * 0.95;
+      this.palmChargeOrb.visible = true;
+      this.palmChargeOrb.scale.setScalar(coreR);
+      this.palmChargeOrb.rotation.set(this.animTime * 3.2, this.animTime * 4.5, 0);
+      this.palmChargeHalo.visible = charge > 0.15;
+      this.palmChargeHalo.scale.setScalar(coreR * 1.48);
+      this.palmChargeHalo.rotation.set(-this.animTime * 2.1, this.animTime * 2.8, 0);
+    } else {
+      this.palmChargeOrb.visible = false;
+      this.palmChargeHalo.visible = false;
+    }
+
     this.root.updateMatrixWorld(true);
   }
 
   private applyCombatBoneOverrides(input: TiamatPoseInput): void {
     const bones = this.char?.bones;
     if (!bones) return;
+    const spine = bones[H.spine];
     const chest = bones[H.chest];
     const head = bones[H.head];
     const upperL = bones[H.upperArmL];
     const foreL = bones[H.foreArmL];
     const upperR = bones[H.upperArmR];
     const foreR = bones[H.foreArmR];
+    const thighL = bones[H.thighL];
+    const thighR = bones[H.thighR];
+    const shinL = bones[H.shinL];
+    const shinR = bones[H.shinR];
 
-    // Right arm carries the 30 mm rotary vulcan in a menacing low-ready combat bend when idle,
-    // snapping cleanly horizontal onto target when spinning/firing!
-    if (upperR && foreR) {
+    const p = clamp(input.clawPhase, 0, 1);
+    const vPitch = clamp(input.vulcanPitch, -0.45, 0.55);
+
+    // ---- Right arm (30 mm rotary vulcan) base posture — overridden below by specific full-body moves ----
+    let rightArmHandled = false;
+
+    if (input.clawAction === 'vulcan_windup' || input.clawAction === 'vulcan_fire') {
+      rightArmHandled = true;
+      const isFiring = input.clawAction === 'vulcan_fire';
+      const raise = isFiring ? 1 : clamp(p * 1.35, 0, 1);
+      const jitter = isFiring ? Math.sin(this.animTime * 55) * 0.045 : Math.sin(this.animTime * 28) * 0.02 * p;
+
+      // Planted wide gunnery stance: slight squat & twist right shoulder forward into the recoil
+      if (thighL && thighR && shinL && shinR) {
+        _qOverride.setFromEuler(_euler.set(-0.22 * raise, 0, 0.12 * raise));
+        thighL.quaternion.slerp(_qOverride, 0.72);
+        _qOverride.setFromEuler(_euler.set(-0.14 * raise, 0, -0.14 * raise));
+        thighR.quaternion.slerp(_qOverride, 0.72);
+        _qOverride.setFromEuler(_euler.set(0.28 * raise, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.72);
+        shinR.quaternion.slerp(_qOverride, 0.72);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.14 * raise + jitter * 0.5, -0.22 * raise, 0));
+        chest.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (upperR && foreR) {
+        const aimX = -0.22 - raise * (0.98 + vPitch) + jitter;
+        _qOverride.setFromEuler(_euler.set(aimX, 0.12 * raise, -0.12));
+        upperR.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-0.88 + raise * 0.56, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperL && foreL) {
+        // Left siege claw pulled back & braced out for counterweight
+        _qOverride.setFromEuler(_euler.set(-0.25 * raise, -0.32 * raise, 0.48 * raise));
+        upperL.quaternion.slerp(_qOverride, 0.82);
+        _qOverride.setFromEuler(_euler.set(-0.85 * raise, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.82);
+      }
+    } else if (input.clawAction === 'howitzer_aim' || input.clawAction === 'howitzer_fire') {
+      rightArmHandled = true;
+      const isFire = input.clawAction === 'howitzer_fire';
+      const brace = isFire ? 1 - p * 0.45 : clamp(p * 1.4, 0, 1);
+      const recoilKick = isFire ? Math.exp(-p * 5.0) * 0.42 : 0;
+
+      // Hunkered artillery crouch: knees bent deep, torso anchored down & angled left so the 105 mm locks on!
+      if (thighL && thighR && shinL && shinR) {
+        _qOverride.setFromEuler(_euler.set(-0.34 * brace, 0, 0.14 * brace));
+        thighL.quaternion.slerp(_qOverride, 0.78);
+        _qOverride.setFromEuler(_euler.set(-0.28 * brace, 0, -0.14 * brace));
+        thighR.quaternion.slerp(_qOverride, 0.78);
+        _qOverride.setFromEuler(_euler.set(0.46 * brace, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.78);
+        shinR.quaternion.slerp(_qOverride, 0.78);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.18 * brace - recoilKick * 0.5, 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.78);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.14 * brace - recoilKick, 0.24 * brace - recoilKick * 0.65, -0.06 * brace));
+        chest.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (upperL && foreL) {
+        // Left arm braced downward/outward stabilizing the left-shoulder cannon
+        _qOverride.setFromEuler(_euler.set(0.18 * brace - recoilKick * 0.6, -0.25 * brace, 0.52 * brace));
+        upperL.quaternion.slerp(_qOverride, 0.86);
+        _qOverride.setFromEuler(_euler.set(-0.55 * brace, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (upperR && foreR) {
+        // Right vulcan arm held low as anchor ballast
+        _qOverride.setFromEuler(_euler.set(0.15 * brace, -0.15 * brace, -0.35 * brace));
+        upperR.quaternion.slerp(_qOverride, 0.82);
+        _qOverride.setFromEuler(_euler.set(-0.65, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.82);
+      }
+    } else if (input.clawAction === 'palm_charge' || input.clawAction === 'palm_blast_release') {
+      rightArmHandled = true;
+      const isRelease = input.clawAction === 'palm_blast_release';
+      const chargeAmt = isRelease ? 1 : p;
+      const tremor = isRelease ? 0 : Math.sin(this.animTime * 44) * 0.04 * chargeAmt;
+
+      // Planted Kamehameha/iron-palm charging stance -> explosive forward palm blast!
+      if (thighL && thighR && shinL && shinR) {
+        _qOverride.setFromEuler(_euler.set(-0.26, 0, 0.14));
+        thighL.quaternion.slerp(_qOverride, 0.76);
+        _qOverride.setFromEuler(_euler.set(-0.18, 0, -0.14));
+        thighR.quaternion.slerp(_qOverride, 0.76);
+        _qOverride.setFromEuler(_euler.set(0.34, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.76);
+        shinR.quaternion.slerp(_qOverride, 0.76);
+      }
+      if (!isRelease) {
+        // Windup: coil torso back left, pull open left palm close to chest cradling the glowing crimson sun!
+        if (chest) {
+          _qOverride.setFromEuler(_euler.set(-0.08 * chargeAmt, -0.44 * chargeAmt + tremor, -0.06 * chargeAmt));
+          chest.quaternion.slerp(_qOverride, 0.88);
+        }
+        if (upperL && foreL) {
+          _qOverride.setFromEuler(_euler.set(-0.55 - 0.55 * chargeAmt + tremor, -0.52 * chargeAmt, 0.58 + 0.18 * chargeAmt));
+          upperL.quaternion.slerp(_qOverride, 0.94);
+          _qOverride.setFromEuler(_euler.set(-1.05 - 0.32 * chargeAmt, 0.25, 0));
+          foreL.quaternion.slerp(_qOverride, 0.94);
+        }
+        if (upperR && foreR) {
+          _qOverride.setFromEuler(_euler.set(0.22 * chargeAmt, -0.25 * chargeAmt, -0.45 * chargeAmt));
+          upperR.quaternion.slerp(_qOverride, 0.85);
+          _qOverride.setFromEuler(_euler.set(-0.52, 0, 0));
+          foreR.quaternion.slerp(_qOverride, 0.85);
+        }
+      } else {
+        // Release: violent forward torso snap + full left-arm palm shove!
+        const snap = 1 - Math.pow(1 - Math.min(1, p * 2.6), 3);
+        const kick = Math.sin(p * Math.PI) * 0.18;
+        if (chest) {
+          _qOverride.setFromEuler(_euler.set(0.16 * snap - kick, -0.44 + 0.86 * snap, 0.05 * snap));
+          chest.quaternion.slerp(_qOverride, 0.92);
+        }
+        if (upperL && foreL) {
+          _qOverride.setFromEuler(_euler.set(-1.1 - 0.42 * snap - clamp(input.headPitch, -0.4, 0.45), 0.18 * snap, 0.12));
+          upperL.quaternion.slerp(_qOverride, 0.96);
+          _qOverride.setFromEuler(_euler.set(-0.18 * (1 - snap * 0.7), 0, 0));
+          foreL.quaternion.slerp(_qOverride, 0.96);
+        }
+        if (upperR && foreR) {
+          _qOverride.setFromEuler(_euler.set(0.32 * snap, -0.28, -0.42));
+          upperR.quaternion.slerp(_qOverride, 0.85);
+          _qOverride.setFromEuler(_euler.set(-0.68, 0, 0));
+          foreR.quaternion.slerp(_qOverride, 0.85);
+        }
+      }
+    } else if (input.clawAction === 'taunt_chestbeat') {
+      rightArmHandled = true;
+      // 0..0.58: Two thunderous left-gauntlet chest thumps; 0.58..1.0: Both arms flung wide + skyward war roar!
+      const thump1 = p >= 0.08 && p < 0.32 ? Math.sin(((p - 0.08) / 0.24) * Math.PI) : 0;
+      const thump2 = p >= 0.34 && p < 0.58 ? Math.sin(((p - 0.34) / 0.24) * Math.PI) : 0;
+      const thump = Math.max(thump1, thump2);
+      const roar = p >= 0.58 ? Math.sin(clamp((p - 0.58) / 0.42, 0, 1) * Math.PI) : 0;
+
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.16 - roar * 0.24 + thump * 0.08, thump * 0.18, 0));
+        chest.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(-0.14 - roar * 0.48, Math.sin(p * Math.PI * 3) * 0.12, 0));
+        head.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (upperL && foreL) {
+        if (p < 0.58) {
+          _qOverride.setFromEuler(_euler.set(-0.92 - thump * 0.35, 0.45 + thump * 0.48, 0.35 - thump * 0.28));
+          upperL.quaternion.slerp(_qOverride, 0.94);
+          _qOverride.setFromEuler(_euler.set(-1.35 - thump * 0.42, 0, 0));
+          foreL.quaternion.slerp(_qOverride, 0.94);
+        } else {
+          _qOverride.setFromEuler(_euler.set(-0.68 - roar * 0.45, -0.45 * roar, 0.78 * roar + 0.25));
+          upperL.quaternion.slerp(_qOverride, 0.92);
+          _qOverride.setFromEuler(_euler.set(-0.55 + roar * 0.25, 0, 0));
+          foreL.quaternion.slerp(_qOverride, 0.92);
+        }
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-0.35 - roar * 0.65, 0.2 * roar, -0.25 - roar * 0.58));
+        upperR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-0.75 + roar * 0.32, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.88);
+      }
+    } else if (input.clawAction === 'taunt_beckon') {
+      rightArmHandled = true;
+      // Cocky extended left-arm point + two menacing talon curls ("come get some")
+      const extend = Math.sin(clamp(p, 0, 1) * Math.PI);
+      const beckon = Math.sin(p * Math.PI * 4) * 0.26 * extend;
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.08 * extend, 0.26 * extend, -0.05 * extend));
+        chest.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(-0.06, -0.18 * extend, 0.14 * extend));
+        head.quaternion.slerp(_qOverride, 0.82);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-1.38 * extend - 0.15, 0.08, 0.18));
+        upperL.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-0.25 - Math.max(0, beckon) * 1.45, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperR && foreR) {
+        // Right vulcan casually canted across hip
+        _qOverride.setFromEuler(_euler.set(-0.18, -0.12, -0.28));
+        upperR.quaternion.slerp(_qOverride, 0.82);
+        _qOverride.setFromEuler(_euler.set(-0.92, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.82);
+      }
+    } else if (input.clawAction === 'taunt_flex') {
+      rightArmHandled = true;
+      // Hulking brute flex: shoulders rolled back, both arms raised menacingly, claw snapping & barrels revving
+      const swell = Math.sin(p * Math.PI);
+      const shake = Math.sin(this.animTime * 36) * 0.05 * swell;
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.22 * swell, Math.sin(p * Math.PI * 2) * 0.16, 0));
+        chest.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(0.14 * swell, -Math.sin(p * Math.PI * 2) * 0.22, 0));
+        head.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-0.82 * swell - 0.2 + shake, -0.25 * swell, 0.72 * swell + 0.18));
+        upperL.quaternion.slerp(_qOverride, 0.92);
+        _qOverride.setFromEuler(_euler.set(-1.28 * swell - 0.25, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-0.88 * swell - 0.22 + shake, 0.22 * swell, -0.52 * swell - 0.15));
+        upperR.quaternion.slerp(_qOverride, 0.92);
+        _qOverride.setFromEuler(_euler.set(-0.78, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.92);
+      }
+    }
+
+    // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt stance
+    if (!rightArmHandled && upperR && foreR) {
       const firing = input.vulcanSpinRate > 0.05;
-      const vPitch = clamp(input.vulcanPitch, -0.45, 0.55);
       if (firing) {
         _qOverride.setFromEuler(_euler.set(-1.18 - vPitch, 0.05, -0.10));
         upperR.quaternion.slerp(_qOverride, 0.94);
@@ -560,12 +866,11 @@ export class TiamatModel {
       }
     }
 
-    // Left siege claw dramatic boss gestures (grab/hoist, throw, crowd sweep, vehicle uppercut, eye-beam roar)
-    if (upperL && foreL) {
-      const p = clamp(input.clawPhase, 0, 1);
+    // ---- Left siege claw mobile / eye-beam gestures ----
+    if (!rightArmHandled && upperL && foreL) {
       switch (input.clawAction) {
         case 'grab_hold': {
-          // Hoist grabbed soldier menacingly up & forward in his left siege claw!
+          // Hoist grabbed soldier menacingly up & forward in his left siege claw while striding!
           const lift = Math.min(1, p * 2.2);
           _qOverride.setFromEuler(_euler.set(-1.35 - lift * 0.95, 0.16, 0.28));
           upperL.quaternion.slerp(_qOverride, 0.94);
@@ -576,27 +881,35 @@ export class TiamatModel {
         case 'throw_release': {
           // Explosive forward bowling-ball whip!
           const whip = 1 - Math.pow(1 - p, 2);
-          _qOverride.setFromEuler(_euler.set(-2.3 + whip * 1.95, -0.32 * whip, 0.22));
-          upperL.quaternion.slerp(_qOverride, 0.95);
-          _qOverride.setFromEuler(_euler.set(-0.65 * (1 - whip), 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.95);
+          _qOverride.setFromEuler(_euler.set(-2.35 + whip * 2.1, -0.36 * whip, 0.22));
+          upperL.quaternion.slerp(_qOverride, 0.96);
+          _qOverride.setFromEuler(_euler.set(-0.68 * (1 - whip), 0, 0));
+          foreL.quaternion.slerp(_qOverride, 0.96);
+          if (chest) {
+            _qOverride.setFromEuler(_euler.set(0.16 * whip, 0.38 * whip - 0.18, 0));
+            chest.quaternion.slerp(_qOverride, 0.68);
+          }
           break;
         }
         case 'windup': {
-          // Pull massive siege claw back and low for a devastating crowd sweep / vehicle uppercut
-          _qOverride.setFromEuler(_euler.set(-0.25, -0.65 * p, 0.75 * p));
+          // Pull massive siege claw back and low for a devastating crowd sweep / vehicle uppercut while running!
+          _qOverride.setFromEuler(_euler.set(-0.25, -0.68 * p, 0.78 * p));
           upperL.quaternion.slerp(_qOverride, 0.92);
-          _qOverride.setFromEuler(_euler.set(-0.7 * p, 0, 0));
+          _qOverride.setFromEuler(_euler.set(-0.72 * p, 0, 0));
           foreL.quaternion.slerp(_qOverride, 0.92);
           break;
         }
         case 'sweep': {
-          // Huge 200-degree horizontal clothesline & uppercut launch!
+          // Huge 200-degree horizontal clothesline & uppercut launch while striding!
           const arc = Math.sin(p * Math.PI);
-          _qOverride.setFromEuler(_euler.set(-1.25 - arc * 0.4, -0.65 + p * 1.85, 0.65 - p * 0.45));
+          _qOverride.setFromEuler(_euler.set(-1.25 - arc * 0.42, -0.65 + p * 1.92, 0.65 - p * 0.45));
           upperL.quaternion.slerp(_qOverride, 0.96);
           _qOverride.setFromEuler(_euler.set(-0.25, 0, 0));
           foreL.quaternion.slerp(_qOverride, 0.96);
+          if (chest) {
+            _qOverride.setFromEuler(_euler.set(0.1 * arc, -0.25 + p * 0.62, 0));
+            chest.quaternion.slerp(_qOverride, 0.62);
+          }
           break;
         }
         case 'slam': {
@@ -608,15 +921,48 @@ export class TiamatModel {
           break;
         }
         case 'roar': {
-          // Spread arms wide & thrust chest out during twin red eye-beams!
-          _qOverride.setFromEuler(_euler.set(-0.55, -0.35, 0.62));
-          upperL.quaternion.slerp(_qOverride, 0.78);
-          _qOverride.setFromEuler(_euler.set(-0.75, 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.78);
+          // Spread arms wide & plant wide stance during twin red eye-beam charge & vaporization!
+          const power = 0.55 + 0.45 * Math.sin(this.animTime * 22) * 0.15;
+          _qOverride.setFromEuler(_euler.set(-0.62 * power, -0.38, 0.68));
+          upperL.quaternion.slerp(_qOverride, 0.86);
+          _qOverride.setFromEuler(_euler.set(-0.72, 0, 0));
+          foreL.quaternion.slerp(_qOverride, 0.86);
+          if (upperR && foreR) {
+            _qOverride.setFromEuler(_euler.set(-0.45, 0.25, -0.58));
+            upperR.quaternion.slerp(_qOverride, 0.82);
+            _qOverride.setFromEuler(_euler.set(-0.68, 0, 0));
+            foreR.quaternion.slerp(_qOverride, 0.82);
+          }
+          if (thighL && thighR && shinL && shinR) {
+            _qOverride.setFromEuler(_euler.set(-0.20, 0, 0.14));
+            thighL.quaternion.slerp(_qOverride, 0.68);
+            _qOverride.setFromEuler(_euler.set(-0.18, 0, -0.14));
+            thighR.quaternion.slerp(_qOverride, 0.68);
+            _qOverride.setFromEuler(_euler.set(0.26, 0, 0));
+            shinL.quaternion.slerp(_qOverride, 0.68);
+            shinR.quaternion.slerp(_qOverride, 0.68);
+          }
           break;
         }
-        default:
+        default: {
+          // Mobile uncharged crimson palm-shot overlay while running or standing!
+          const sp = clamp(input.palmShotPhase ?? 0, 0, 1);
+          if (sp > 0.01) {
+            const thrust = sp < 0.35
+              ? sp / 0.35
+              : Math.max(0, 1 - (sp - 0.35) / 0.65);
+            const aimP = clamp(input.headPitch, -0.38, 0.45);
+            _qOverride.setFromEuler(_euler.set(-1.38 * thrust - aimP * thrust, 0.16 * thrust, 0.14 * thrust));
+            upperL.quaternion.slerp(_qOverride, 0.92 * thrust);
+            _qOverride.setFromEuler(_euler.set(-0.22 * thrust, 0, 0));
+            foreL.quaternion.slerp(_qOverride, 0.9 * thrust);
+            if (chest) {
+              _qOverride.setFromEuler(_euler.set(0.06 * thrust, 0.22 * thrust, 0));
+              chest.quaternion.slerp(_qOverride, 0.45 * thrust);
+            }
+          }
           break;
+        }
       }
     }
 
@@ -626,8 +972,8 @@ export class TiamatModel {
       head.quaternion.slerp(_qOverride, clamp(input.eyeRage, 0, 0.92));
     }
     if (chest && input.clawAction === 'roar') {
-      _qOverride.setFromEuler(_euler.set(-0.12, 0, 0));
-      chest.quaternion.slerp(_qOverride, 0.45);
+      _qOverride.setFromEuler(_euler.set(-0.16, 0, 0));
+      chest.quaternion.slerp(_qOverride, 0.52);
     }
   }
 
@@ -640,5 +986,7 @@ export class TiamatModel {
       this.char = null;
     }
     this.eyeFlareMat.dispose();
+    this.palmOrbMat.dispose();
+    this.palmOrbGeo.dispose();
   }
 }
