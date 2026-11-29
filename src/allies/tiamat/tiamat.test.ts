@@ -16,6 +16,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx, DamageInfo } from '../../core/contracts';
 import type { Foe, Soldier } from '../../enemies/outpost/soldier';
+import type { Enemy } from '../../enemies/Enemy';
+import { Juggernaut } from '../../enemies/bosses';
+import { profileOf } from '../../enemies/reactions';
 import { activeRedBeamCount } from '../../fx/recipes/redBeam';
 import { ModelMaterials } from '../../progression/modelkit';
 import { isStationaryTiamatAction, TiamatAlly, TIAMAT_STATS, type TiamatAction } from './controller';
@@ -48,6 +51,10 @@ interface FakeEnemy {
   push: THREE.Vector3;
   def: { id: string; boss?: unknown };
   char: { root: THREE.Group };
+  maxHealth?: number;
+  armor?: number;
+  downed?: boolean;
+  entrance?: string;
 }
 
 function makeEnemy(uid: number, x: number, z: number, opts?: Partial<FakeEnemy>): FakeEnemy {
@@ -58,10 +65,14 @@ function makeEnemy(uid: number, x: number, z: number, opts?: Partial<FakeEnemy>)
     uid,
     alive: true,
     health: 120,
+    maxHealth: 120,
+    armor: 0,
     isBoss: false,
     dyingKind: 'none',
     pinned: false,
     carried: false,
+    downed: false,
+    entrance: 'none',
     airborne: false,
     verticalSpeed: 0,
     yaw: 0,
@@ -626,5 +637,125 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(h.commsLines.length).toBe(beforeDeathCount);
 
     tiamat.dispose();
+  });
+
+  it('grabs a Juggernaut, lifts it overhead, and rips it in half with ally_tiamat_rip (no boss_death, no stomp_impact)', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+
+    const jugg = makeEnemy(90, 0, 4.2, {
+      health: 2400,
+      maxHealth: 2400,
+      armor: 1200,
+      isBoss: true,
+      def: { id: 'juggernaut', boss: true },
+      downed: false,
+      entrance: 'none',
+    });
+    h.alive.push(jugg);
+
+    // First frame enters jugg_rip_lift and hoists the Juggernaut overhead!
+    h.step(tiamat, 0.08, 0.04);
+    expect(tiamat.status.action).toBe('jugg_rip_lift');
+    expect(tiamat.status.stationary).toBe(true);
+    expect(jugg.pinned).toBe(true);
+    expect(jugg.carried).toBe(true);
+
+    // Advance near end of lift -> Juggernaut is hoisted high overhead and tilted horizontal
+    h.step(tiamat, TIAMAT_STATS.juggRipLiftDuration - 0.12, 0.04);
+    expect(jugg.position.y).toBeGreaterThan(3.0);
+    expect(Math.abs(jugg.char.root.rotation.z)).toBeGreaterThan(1.0);
+
+    // Complete lift + tear -> executes lethal ally_tiamat_rip across abdomen
+    h.step(tiamat, TIAMAT_STATS.juggRipTearDuration + 0.2, 0.04);
+    const ripHit = h.appliedDamage.find(d => d.info.source === 'ally_tiamat_rip');
+    expect(ripHit).toBeDefined();
+    expect(ripHit!.info.region).toBe('abdomen');
+    expect(ripHit!.info.pierces).toBe(true);
+    expect(ripHit!.info.armorPiercing).toBe(true);
+    expect(jugg.alive).toBe(false);
+    expect(h.sounds).toContain('tiamat_grab');
+    expect(h.sounds).toContain('tiamat_melee');
+    expect(h.sounds).toContain('tiamat_throw');
+    expect(h.sounds).not.toContain('boss_death');
+    expect(h.sounds).not.toContain('stomp_impact');
+
+    tiamat.dispose();
+  });
+
+  it('suppresses Juggernaut boss_death sound & slowmo for TIAMAT kills while keeping player kills intact and keeping Juggernaut ragdoll-immune to non-TIAMAT sources', () => {
+    const fakeJugg = {
+      id: 'juggernaut',
+      isBoss: true,
+      maxHealth: 2400,
+      armor: 1200,
+      position: new THREE.Vector3(0, 0, 0),
+      center: new THREE.Vector3(0, 1.8, 0),
+      def: { id: 'juggernaut', machine: false, boss: {} },
+      char: { anim: { play: vi.fn() } },
+    } as unknown as Enemy;
+
+    // 1. Player & all non-TIAMAT sources still see profileOf(juggernaut) === null (cannot ragdoll Juggernauts)
+    expect(profileOf(fakeJugg)).toBeNull();
+
+    // 2. Juggernaut.filter caps player damage to maxHit, but allows TIAMAT rip takedown uncapped
+    const boss = new Juggernaut(fakeJugg);
+    const played: string[] = [];
+    const pushed: string[] = [];
+    const popped: string[] = [];
+    let hitStops = 0;
+    const world = {
+      now: 10,
+      ctx: {
+        audio: { play: (id: string) => { played.push(id); } },
+        time: {
+          hitStop: () => { hitStops++; },
+          pushScale: (id: string) => { pushed.push(id); },
+          popScale: (id: string) => { popped.push(id); },
+        },
+        render: { post: { flash: vi.fn() } },
+        camera: { addTrauma: vi.fn() },
+        player: { position: new THREE.Vector3(0, 0, 10) },
+        combat: { explode: vi.fn() },
+        gore: { gib: vi.fn() },
+      },
+    } as never;
+
+    const playerHit: DamageInfo = {
+      amount: 9999,
+      type: 'bullet',
+      point: new THREE.Vector3(),
+      dir: new THREE.Vector3(0, 0, 1),
+      force: 50,
+      source: 'rifle',
+    };
+    const ripHit: DamageInfo = {
+      amount: 9999,
+      type: 'melee',
+      point: new THREE.Vector3(),
+      dir: new THREE.Vector3(1, 0, 0),
+      force: 360,
+      source: 'ally_tiamat_rip',
+    };
+    expect(boss.filter(fakeJugg, world, 9999, playerHit)).toBeLessThan(500);
+    expect(boss.filter(fakeJugg, world, 9999, ripHit)).toBe(9999);
+
+    // 3. TIAMAT kill triggers ZERO boss_death audio, ZERO hitStop, ZERO bossDeath slowmo
+    boss.onDeath(fakeJugg, world, { ...playerHit, source: 'ally_tiamat_eyebeam' });
+    boss.finish(fakeJugg, world);
+    expect(played).not.toContain('boss_death');
+    expect(pushed).not.toContain('bossDeath');
+    expect(popped).not.toContain('bossDeath');
+    expect(hitStops).toBe(0);
+
+    // 4. Player kill STILL triggers boss_death audio, hitStop, and bossDeath slowmo as normal
+    const boss2 = new Juggernaut(fakeJugg);
+    boss2.onDeath(fakeJugg, world, playerHit);
+    boss2.finish(fakeJugg, world);
+    expect(played).toContain('boss_death');
+    expect(pushed).toContain('bossDeath');
+    expect(popped).toContain('bossDeath');
+    expect(hitStops).toBe(1);
   });
 });

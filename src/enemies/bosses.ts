@@ -309,12 +309,15 @@ export class Juggernaut implements BossController {
   maxHit = MAX_HIT_SHARE;
   private fullArmor = 1;
   private clock = 0;
+  private tiamatKill = false;
 
   constructor(e: Enemy) {
     this.fullArmor = Math.max(e.armor, 1);
   }
 
-  filter(e: Enemy, w: AiWorld, amount: number): number {
+  filter(e: Enemy, w: AiWorld, amount: number, d?: DamageInfo): number {
+    // TIAMAT's overhead rip-in-half takedown bypasses the per-hit boss cap so he can cleanly execute Juggernauts.
+    if (d?.source === 'ally_tiamat_rip') return amount;
     const stunned = w.now < this.stunnedUntil ? 1.6 : 1;
     return Math.min(amount * stunned, e.maxHealth * this.maxHit);
   }
@@ -341,12 +344,19 @@ export class Juggernaut implements BossController {
     bossFx(e, w, 'juggernautLimb');
   }
 
-  onDeath(e: Enemy, w: AiWorld): void {
-    w.ctx.audio.play('boss_death');
-    w.ctx.time.hitStop(0.14, 0.03);
-    w.ctx.time.pushScale('bossDeath', 0.4, 0.05, 0.5);
-    w.ctx.render.post.flash(0xffe0c0, 0.5, 0.2);
-    w.ctx.camera.addTrauma(0.6);
+  onDeath(e: Enemy, w: AiWorld, d?: DamageInfo): void {
+    // Juggernaut kills by TIAMAT must NOT trigger the global boss defeated stinger nor slowmo.
+    this.tiamatKill = typeof d?.source === 'string' && d.source.startsWith('ally_tiamat');
+    if (!this.tiamatKill) {
+      w.ctx.audio.play('boss_death');
+      w.ctx.time.hitStop(0.14, 0.03);
+      w.ctx.time.pushScale('bossDeath', 0.4, 0.05, 0.5);
+      w.ctx.render.post.flash(0xffe0c0, 0.5, 0.2);
+      w.ctx.camera.addTrauma(0.6);
+    } else {
+      const dist = w.ctx.player?.position?.distanceTo(e.position) ?? Infinity;
+      if (dist < 32) w.ctx.camera.addTrauma((1 - dist / 32) * 0.25);
+    }
     e.char.anim.play('stagger', 0.4);
     this.clock = 0;
   }
@@ -362,11 +372,13 @@ export class Juggernaut implements BossController {
   }
 
   finish(e: Enemy, w: AiWorld): void {
-    w.ctx.time.popScale('bossDeath');
+    if (!this.tiamatKill) {
+      w.ctx.time.popScale('bossDeath');
+      w.ctx.render.post.flash(0xffa060, 0.6, 0.3);
+      w.ctx.camera.addTrauma(0.7);
+    }
     // A guest draws the host's blast (`boom`); its own would be a second one.
     if (!onGuest(w)) w.ctx.combat.explode(e.center, { radius: 9, damage: 60, kind: 'rocket', source: 'juggernaut', team: 'player', selfDamage: 0 });
-    w.ctx.render.post.flash(0xffa060, 0.6, 0.3);
-    w.ctx.camera.addTrauma(0.7);
     w.ctx.gore.gib(e.char, e.center, 900);
   }
 }

@@ -361,7 +361,16 @@ const _kickDir = new THREE.Vector3();
 const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
+const _ripVel = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+/**
+ * Dedicated knockdown timing profile used ONLY when TIAMAT's horizontal minigun melee swipe (`ally_tiamat_melee`)
+ * ragdolls a Juggernaut. Never returned from `profileOf()`, so player and all other damage sources remain 100%
+ * unable to ragdoll Juggernauts.
+ */
+const TIAMAT_JUGG_RAGDOLL_PROFILE: ReactionProfile = {
+  stagger: 1.0, fall: 2.0, thrown: 1.0, reel: 0.9, trip: 0, lie: [1.1, 1.55], rise: 1.35, pain: 0.75, daze: 0.5, cooldown: 0.45,
+};
 
 const _knock: Knock = {};
 /** The one `Knock` every caller fills, all of it each time. */
@@ -1503,7 +1512,22 @@ export class DamageModel {
     let gibbed = false;
     let sliced = false;
 
-    if (e.boss) {
+    if (e.boss && e.def.id === 'juggernaut' && d.source === 'ally_tiamat_rip') {
+      // TIAMAT overhead rip-in-half takedown: bisect the Juggernaut cleanly across the abdomen into two
+      // violently separated ragdoll halves with ZERO boss_death stinger, ZERO slowmo, and ZERO delayed explosion.
+      this.platesOff(e, d.dir, 1.0);
+      _n.copy(d.dir);
+      if (_n.lengthSq() < 1e-4) _n.set(1, 0, 0);
+      else _n.normalize();
+      _ripVel.set(_n.x * 16, 6.2, _n.z * 16);
+      ctx.gore.sever(e.char, 'abdomen', d, _ripVel);
+      ctx.audio.play('gib_squelch', { position: d.point, volume: 1.0, pitch: 0.78 });
+      // Seed opposite velocity onto the remaining lower half (hips & legs) before ragdolling it away.
+      e.velocity.set(-_n.x * 13, 0, -_n.z * 13);
+      e.verticalSpeed = 4.6;
+      e.airborne = true;
+      this.ragdoll(e, d, force, undefined, true);
+    } else if (e.boss) {
       e.dyingKind = 'boss';
       e.dying = e.boss.deathSeconds;
       e.boss.onDeath(e, this.w, d);
@@ -1750,6 +1774,13 @@ export class DamageModel {
     unmoved(e, this.w.now, hx * shove, hz * shove);
 
     if (e.pinned) dropOff(e);
+
+    // TIAMAT is the ONLY entity allowed to ragdoll a Juggernaut on regular melee (`ally_tiamat_melee`).
+    // Player weapons, kicks, blasts, and all other sources still see `profileOf(juggernaut) === null`.
+    if (e.def.id === 'juggernaut' && d.source === 'ally_tiamat_melee') {
+      this.tiamatJuggernautRagdoll(e, d);
+      return;
+    }
 
     if (profile) {
       // A hit spoils his aim (R3b): decided here alone, by the machine that decides the hit.
@@ -2082,6 +2113,44 @@ export class DamageModel {
     e.push.z = pz;
     e.fallIn = fallIn;
     return false;
+  }
+
+  /**
+   * TIAMAT-exclusive Juggernaut ragdoll launch: sends a standing Juggernaut tumbling into an active
+   * physics ragdoll (`gore.knockdown`) on TIAMAT's horizontal 30 mm minigun swipe (`ally_tiamat_melee`).
+   * Player weapons, kicks, and all other non-TIAMAT sources never reach this path.
+   */
+  private tiamatJuggernautRagdoll(e: Enemy, d: DamageInfo): void {
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) {
+      _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    } else {
+      _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    }
+    const held = e.frozen > 0 || e.entrance !== 'none';
+    const launched = KNOCK_PASS && !held && (() => {
+      _kickLaunch.set(_kickDir.x * 16.5, 6.4, _kickDir.z * 16.5);
+      _kickTopple.copy(_kickDir).multiplyScalar(4.4);
+      const how = knockAs(_kickTopple, 1.0, false, d.point, undefined, undefined, undefined, 320, _kickLaunch);
+      return this.knockDown(e, _kickDir, 1.0, B.chest, TIAMAT_JUGG_RAGDOLL_PROFILE, false, how);
+    })();
+    if (launched) {
+      const found = this.found;
+      found.level = 'thrown';
+      found.strength = 1.0;
+      found.knockout = false;
+      found.tripped = false;
+      e.shock = 0;
+      e.reactAt = this.w.now + TIAMAT_JUGG_RAGDOLL_PROFILE.cooldown;
+      this.cryOut(e);
+      return;
+    }
+    // Fallback if gore ragdoll slots are temporarily full or mid-entrance: heavy shove.
+    e.push.x += _kickDir.x * 10;
+    e.push.z += _kickDir.z * 10;
+    unmoved(e, this.w.now, _kickDir.x * 10, _kickDir.z * 10);
+    e.char.anim.flinch(B.chest, _kickDir, 1, d.point);
+    this.cryOut(e);
   }
 
   /**

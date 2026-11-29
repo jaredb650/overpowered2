@@ -145,6 +145,12 @@ export const TIAMAT_STATS = {
   palmShotDamage: 105,
   palmShotConeDot: 0.55,
 
+  // Juggernaut Overhead Lift & Rip-in-Half Takedown
+  juggRipRange: 6.4,
+  juggRipLiftDuration: 0.92,
+  juggRipTearDuration: 0.85,
+  juggRipCooldown: 10.0,
+
   // Animated Taunts
   tauntCooldown: 14.0,
   tauntChestbeatDuration: 1.85,
@@ -164,6 +170,8 @@ export type TiamatAction =
   | 'palm_blast_release'
   | 'grab_hold'
   | 'throw_release'
+  | 'jugg_rip_lift'
+  | 'jugg_rip_tear'
   | 'melee_windup'
   | 'melee_sweep'
   | 'taunt_chestbeat'
@@ -173,7 +181,7 @@ export type TiamatAction =
 type HeavyKind = 'vulcan' | 'howitzer' | 'palm_blast' | 'eyebeam';
 type TauntAction = 'taunt_chestbeat' | 'taunt_beckon' | 'taunt_flex';
 
-/** Returns true for actions where TIAMAT plants his feet stationary (heavy windups/attacks + taunts). */
+/** Returns true for actions where TIAMAT plants his feet stationary (heavy windups/attacks, rip takedown, taunts). */
 export function isStationaryTiamatAction(action: TiamatAction): boolean {
   return action === 'vulcan_windup'
     || action === 'vulcan_fire'
@@ -183,6 +191,8 @@ export function isStationaryTiamatAction(action: TiamatAction): boolean {
     || action === 'howitzer_fire'
     || action === 'palm_charge'
     || action === 'palm_blast_release'
+    || action === 'jugg_rip_lift'
+    || action === 'jugg_rip_tear'
     || action === 'taunt_chestbeat'
     || action === 'taunt_beckon'
     || action === 'taunt_flex';
@@ -298,6 +308,20 @@ const _throwSplashDmg: DamageInfo = {
   source: 'ally_tiamat_throw',
   region: 'chest',
   severMult: 0.6,
+  gib: false,
+};
+
+const _juggRipDmg: DamageInfo = {
+  amount: 99999,
+  type: 'melee',
+  point: new THREE.Vector3(),
+  dir: new THREE.Vector3(),
+  force: 360,
+  source: 'ally_tiamat_rip',
+  region: 'abdomen',
+  severMult: 2.0,
+  armorPiercing: true,
+  pierces: true,
   gib: false,
 };
 
@@ -462,6 +486,8 @@ export class TiamatAlly {
     eyebeam: -1,
   };
   private meleeHitDone = false;
+  private juggRipExecuted = false;
+  private juggRipCooldown = 0;
   private grabCooldown = 0;
   private meleeCooldown = 0;
   private eyebeamCooldown = 5.0;
@@ -618,6 +644,8 @@ export class TiamatAlly {
     this.heavyLastUsed.palm_blast = -2;
     this.heavyLastUsed.eyebeam = -1;
     this.pendingTaunt = null;
+    this.juggRipCooldown = 0;
+    this.juggRipExecuted = false;
     this.grabCooldown = 1.4;
     this.meleeCooldown = 1.0;
     this.eyebeamCooldown = 4.5;
@@ -766,7 +794,7 @@ export class TiamatAlly {
       this.foeCenter.z + rand(-spread, spread),
     );
     this.ctx.fx.tracer?.(from, _hitPt, 'enemy');
-    // 3.26 m towering chassis catches most bursts unless the shooter is badly suppressed
+    // 3.55 m towering chassis catches most bursts unless the shooter is badly suppressed
     if (miss < 3.4 || Math.random() < 0.65) {
       this.takeDamage(damage, from);
     }
@@ -826,6 +854,7 @@ export class TiamatAlly {
 
     // Tick cooldowns
     if (this.heavyRecovery > 0) this.heavyRecovery = Math.max(0, this.heavyRecovery - clampedDt);
+    if (this.juggRipCooldown > 0) this.juggRipCooldown = Math.max(0, this.juggRipCooldown - clampedDt);
     if (this.grabCooldown > 0) this.grabCooldown = Math.max(0, this.grabCooldown - clampedDt);
     if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - clampedDt);
     if (this.eyebeamCooldown > 0) this.eyebeamCooldown = Math.max(0, this.eyebeamCooldown - clampedDt);
@@ -853,12 +882,12 @@ export class TiamatAlly {
       this.choosePrimaryAction();
     }
 
-    // 3. Movement & steering (ZERO horizontal movement during stationary heavy attacks & taunts;
+    // 3. Movement & steering (ZERO horizontal movement during stationary heavy attacks, rip takedown & taunts;
     //    FULL running speed during horizontal minigun melee swipes, grabs, throws, and basic palm shots!)
     const speed = this.updateLocomotion(clampedDt);
     this.foeCenter.set(this.position.x, this.position.y + 2.05, this.position.z);
 
-    // 4. Advance active primary action (stationary windups/heavies, mobile melee/grab, or taunts)
+    // 4. Advance active primary action (stationary windups/heavies, mobile melee/grab, rip takedown, or taunts)
     this.updatePrimaryAction(clampedDt);
 
     // 5. Basic mobile attack: uncharged crimson palm energy ball (only when no other anim is running, forward cone only!)
@@ -877,9 +906,11 @@ export class TiamatAlly {
       this.onFootstep();
     }
 
-    // Keep grabbed enemy locked tightly inside TIAMAT's siege claw after skeletal update!
+    // Keep grabbed enemy locked tightly inside TIAMAT's siege claw (or hoisted overhead during Juggernaut rip!)
     if (this.action === 'grab_hold' && this.grabbedEnemy) {
       this.syncGrabbedEnemy(clampedDt);
+    } else if ((this.action === 'jugg_rip_lift' || (this.action === 'jugg_rip_tear' && !this.juggRipExecuted)) && this.grabbedEnemy) {
+      this.syncGrabbedJuggernaut(clampedDt);
     }
 
     this.updateMarker();
@@ -922,7 +953,8 @@ export class TiamatAlly {
       const dSq = this.position.distanceToSquared(e.position);
       if (dSq > maxSq) continue;
       const dist = Math.sqrt(dSq);
-      const score = dist + (e.def.id === 'drone' ? 18 : 0);
+      const juggBonus = e.def.id === 'juggernaut' && this.juggRipCooldown <= 0 && dist < 34 ? -10 : 0;
+      const score = dist + (e.def.id === 'drone' ? 18 : 0) + juggBonus;
       if (score < bestScore) {
         bestScore = score;
         this.targetEnemy = e;
@@ -934,6 +966,15 @@ export class TiamatAlly {
   }
 
   private choosePrimaryAction(): void {
+    // 0. Priority Juggernaut Takedown: grab standing Juggernaut, hoist overhead, and rip him cleanly in half!
+    if (this.juggRipCooldown <= 0) {
+      const jugg = this.findGrabbableJuggernaut(TIAMAT_STATS.juggRipRange);
+      if (jugg) {
+        this.startJuggernautRip(jugg);
+        return;
+      }
+    }
+
     // 1. Distance-based mobile horizontal minigun melee swipe / vehicle flip (works while running!)
     const nearVehicle = this.findNearestGroundVehicle(TIAMAT_STATS.meleeRange);
     const nearWreck = this.findNearestTossableWreck(TIAMAT_STATS.meleeRange * 0.9);
@@ -1194,6 +1235,12 @@ export class TiamatAlly {
           this.action = 'none';
           this.actionClock = 0;
         }
+        break;
+      case 'jugg_rip_lift':
+        this.tickJuggernautRipLift();
+        break;
+      case 'jugg_rip_tear':
+        this.tickJuggernautRipTear();
         break;
       case 'melee_windup':
         if (this.actionClock >= TIAMAT_STATS.meleeWindup) {
@@ -2331,9 +2378,188 @@ export class TiamatAlly {
     if (!e) return;
     e.pinned = false;
     e.carried = false;
+    if (e.char?.root) e.char.root.rotation.set(0, e.yaw, 0);
     if (!restoreAlive) return;
     const gy = this.sampleGround(e.position.x, e.position.y + 3, e.position.z);
     e.position.y = gy;
+    if (e.char?.root) e.char.root.position.copy(e.position);
+  }
+
+  // ---- Juggernaut Takedown: Overhead Lift & Rip-in-Half (Zero boss_death stinger, Zero slowmo!) ----------------
+
+  private findGrabbableJuggernaut(maxDist: number): Enemy | null {
+    const alive = (this.ctx.enemies?.alive ?? []) as readonly Enemy[];
+    let best: Enemy | null = null;
+    let bestSq = maxDist * maxDist;
+    for (let i = 0; i < alive.length; i++) {
+      const e = alive[i]!;
+      if (
+        !e.alive
+        || e.dyingKind !== 'none'
+        || e.def.id !== 'juggernaut'
+        || e.pinned
+        || e.carried
+        || e.downed
+        || e.entrance !== 'none'
+      ) {
+        continue;
+      }
+      const dSq = this.position.distanceToSquared(e.position);
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private startJuggernautRip(jugg: Enemy): void {
+    this.grabbedEnemy = jugg;
+    this.juggRipExecuted = false;
+    jugg.pinned = true;
+    jugg.carried = true;
+    jugg.velocity.set(0, 0, 0);
+    jugg.push.set(0, 0, 0);
+    jugg.attack = null;
+    jugg.attackPhase = 'idle';
+
+    // Snap facing squarely toward the Juggernaut and plant feet stationary for the hoist
+    const dx = jugg.position.x - this.position.x;
+    const dz = jugg.position.z - this.position.z;
+    if (dx * dx + dz * dz > 0.04) this.yaw = Math.atan2(dx, dz);
+    this.velocity.set(0, 0, 0);
+
+    this.action = 'jugg_rip_lift';
+    this.actionClock = 0;
+    this.ctx.audio?.play?.('tiamat_grab', { position: this.position, volume: 1.08, pitch: 0.88 });
+    this.ctx.audio?.play?.('juggernaut_armor_break', { position: jugg.position, volume: 0.85, pitch: 0.92 });
+    this.ctx.fx.sparks?.(_v0.copy(jugg.position).addScaledVector(UP, 1.8), UP, 18, 0xffaa44);
+    this.radio.bark('melee', this.position);
+  }
+
+  private syncGrabbedJuggernaut(dt: number): void {
+    const jugg = this.grabbedEnemy;
+    if (!jugg || !jugg.alive || jugg.dyingKind !== 'none') {
+      this.releaseGrab(false);
+      this.action = 'none';
+      this.actionClock = 0;
+      return;
+    }
+
+    _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+
+    if (this.action === 'jugg_rip_lift') {
+      const t = clamp(this.actionClock / TIAMAT_STATS.juggRipLiftDuration);
+      const ease = t * t * (3 - 2 * t);
+      // Hoist the 3.1 m Juggernaut from chest height up overhead above TIAMAT's 3.55 m horns and tilt him horizontal!
+      const liftY = this.position.y + 0.65 + ease * 3.65;
+      const reachFwd = 1.65 - ease * 1.20;
+      jugg.position.set(
+        this.position.x + _fwd.x * reachFwd,
+        liftY,
+        this.position.z + _fwd.z * reachFwd,
+      );
+      jugg.velocity.set(0, 0, 0);
+      jugg.yaw = this.yaw + Math.PI;
+      if (jugg.char?.root) {
+        jugg.char.root.position.copy(jugg.position);
+        jugg.char.root.rotation.set(0, jugg.yaw, ease * Math.PI * 0.5);
+      }
+      if (Math.random() < dt * 10) {
+        this.ctx.fx.sparks?.(_v0.copy(jugg.position), UP, 4, 0xffbb55);
+      }
+    } else {
+      // Pre-rip overhead strain vibration right above TIAMAT's head!
+      const jitter = Math.sin(this.actionClock * 58) * 0.08;
+      jugg.position.set(
+        this.position.x + _fwd.x * 0.45 + _right.x * jitter,
+        this.position.y + 4.35 + Math.abs(jitter) * 0.5,
+        this.position.z + _fwd.z * 0.45 + _right.z * jitter,
+      );
+      jugg.velocity.set(0, 0, 0);
+      if (jugg.char?.root) {
+        jugg.char.root.position.copy(jugg.position);
+        jugg.char.root.rotation.set(0, jugg.yaw, Math.PI * 0.5 + jitter * 1.2);
+      }
+    }
+  }
+
+  private tickJuggernautRipLift(): void {
+    this.velocity.set(0, 0, 0);
+    const jugg = this.grabbedEnemy;
+    if (!jugg || !jugg.alive || jugg.dyingKind !== 'none') {
+      this.releaseGrab(false);
+      this.action = 'none';
+      this.actionClock = 0;
+      return;
+    }
+    if (this.actionClock >= TIAMAT_STATS.juggRipLiftDuration) {
+      this.action = 'jugg_rip_tear';
+      this.actionClock = 0;
+      this.juggRipExecuted = false;
+      this.ctx.audio?.play?.('armour_crunch', { position: jugg.position, volume: 1.0, pitch: 0.62 });
+    }
+  }
+
+  private tickJuggernautRipTear(): void {
+    this.velocity.set(0, 0, 0);
+    const t = clamp(this.actionClock / TIAMAT_STATS.juggRipTearDuration);
+    if (!this.juggRipExecuted && t >= 0.32) {
+      this.juggRipExecuted = true;
+      this.executeJuggernautRip();
+    }
+    if (this.actionClock >= TIAMAT_STATS.juggRipTearDuration) {
+      this.action = 'none';
+      this.actionClock = 0;
+    }
+  }
+
+  private executeJuggernautRip(): void {
+    const jugg = this.grabbedEnemy;
+    this.grabbedEnemy = null;
+    this.juggRipCooldown = TIAMAT_STATS.juggRipCooldown;
+    if (!jugg || !jugg.alive) return;
+
+    const { enemies, fx, audio, camera, player } = this.ctx;
+    _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    _v0.set(this.position.x + _fwd.x * 0.45, this.position.y + 4.0, this.position.z + _fwd.z * 0.45);
+
+    jugg.pinned = false;
+    jugg.carried = false;
+    jugg.position.copy(_v0);
+    if (jugg.char?.root) {
+      jugg.char.root.position.copy(_v0);
+      jugg.char.root.rotation.set(0, jugg.yaw, Math.PI * 0.5);
+      jugg.char.root.updateMatrixWorld(true);
+    }
+
+    // Apply lethal overhead rip-in-half damage (`ally_tiamat_rip`):
+    // - Bypasses boss per-hit cap & armor plates
+    // - Cleanly severs `abdomen` and launches upper & lower halves violently in opposite directions
+    // - Triggers ZERO boss_death stinger and ZERO slowmo!
+    _juggRipDmg.amount = Math.max((jugg.maxHealth || jugg.health || 5000) * 4 + (jugg.armor || 0) * 4 + 5000, 99999);
+    _juggRipDmg.point.copy(_v0);
+    _juggRipDmg.dir.copy(_right);
+    enemies?.applyDamage?.(jugg, _juggRipDmg);
+
+    // Visceral twin-direction blood spray, armor sparks & metallic tear crunch
+    fx.bloodJet?.(_v0, _right, 2.6);
+    fx.bloodJet?.(_v0, _v1.copy(_right).negate(), 2.6);
+    fx.ring?.(_v0, UP, '#ff2614', 6.4);
+    fx.sparks?.(_v0, UP, 34, 0xffbb44);
+    audio?.play?.('tiamat_melee', { position: _v0, volume: 1.08, pitch: 0.86 });
+    audio?.play?.('tiamat_throw', { position: _v0, volume: 0.96, pitch: 0.82 });
+    audio?.play?.('juggernaut_armor_break', { position: _v0, volume: 1.0, pitch: 0.78 });
+
+    if (player?.position) {
+      const d = player.position.distanceTo(_v0);
+      if (d < 30) camera?.addTrauma?.((1 - d / 30) * 0.34);
+    }
+
+    this.noteKill(true);
+    this.queueTaunt('taunt_chestbeat');
   }
 
   // ---- Mobile Distance-Based Attack: Horizontal 30 mm Minigun Swipe & Vehicle Flip -----------------------------
@@ -2363,7 +2589,9 @@ export class TiamatAlly {
       if (d < 26) camera?.addTrauma?.((1 - d / 26) * 0.28);
     }
 
-    // 1. Massive horizontal minigun clothesline across everyone in 9.6 m — seeds real airborne velocity so crowds fly!
+    // 1. Massive horizontal minigun clothesline across everyone in 9.6 m:
+    //    - Infantry get seeded airborne velocity so crowds launch flying!
+    //    - Juggernauts go directly into TIAMAT-exclusive real physics ragdoll (`tiamatJuggernautRagdoll`)!
     if (enemies?.query) {
       const hitCount = enemies.query(_v0, TIAMAT_STATS.meleeRadius, _queryHits);
       for (let i = 0; i < hitCount; i++) {
@@ -2373,12 +2601,15 @@ export class TiamatAlly {
         _dir.y = 0;
         if (_dir.lengthSq() < 0.04) _dir.copy(_fwd);
         _dir.normalize();
-        this.seedAirborneVelocity(e, _dir.x * 28, 14.0, _dir.z * 28);
-        _dir.y = 0.78;
+        const isJugg = (e as Enemy).def?.id === 'juggernaut';
+        if (!isJugg) {
+          this.seedAirborneVelocity(e, _dir.x * 28, 14.0, _dir.z * 28);
+        }
+        _dir.y = isJugg ? 0.35 : 0.78;
         _dir.normalize();
 
-        _meleeDmg.amount = e.isBoss ? 220 : 165;
-        _meleeDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
+        _meleeDmg.amount = e.isBoss ? 240 : 165;
+        _meleeDmg.point.set(e.position.x, e.position.y + (isJugg ? 1.8 : 1.0), e.position.z);
         _meleeDmg.dir.copy(_dir);
         const res = enemies.applyDamage(e, _meleeDmg);
         if (res.killed) this.noteKill();
@@ -2690,6 +2921,24 @@ export class TiamatAlly {
         p.clawPhase = k;
         p.clawGrip = 0.0;
         p.jawOpen = Math.max(p.jawOpen, 0.85 * (1 - k));
+        break;
+      }
+      case 'jugg_rip_lift': {
+        const k = clamp(this.actionClock / TIAMAT_STATS.juggRipLiftDuration);
+        p.clawAction = 'jugg_rip_lift';
+        p.clawPhase = k;
+        p.clawGrip = 1.0;
+        p.eyeRage = 0.45 + k * 0.45;
+        p.jawOpen = Math.max(p.jawOpen, 0.65 + k * 0.35);
+        break;
+      }
+      case 'jugg_rip_tear': {
+        const k = clamp(this.actionClock / TIAMAT_STATS.juggRipTearDuration);
+        p.clawAction = 'jugg_rip_tear';
+        p.clawPhase = k;
+        p.clawGrip = k < 0.34 ? 1.0 : 0.1;
+        p.eyeRage = k < 0.55 ? 1.0 : 1.0 - (k - 0.55) * 1.6;
+        p.jawOpen = Math.max(p.jawOpen, k < 0.65 ? 1.0 : 1.0 - (k - 0.65) * 2.4);
         break;
       }
       case 'melee_windup': {

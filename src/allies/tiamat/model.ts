@@ -1,18 +1,19 @@
 /**
  * Bespoke 3D visual rig for **TIAMAT** — Council Annihilation Engine (`TiamatModel`).
  *
- * Uses the full 22,000-triangle SDF-baked `tiamat` character mesh (`tools/bake/archetypes/tiamat.ts`) with
- * realistic Juggernaut-class heroic proportions (~3.26 m tall, muscular bio-chimera limbs, weathered Council
- * armor plates, small intimidating horned helmet hunkered deep inside an iron gorget between towering spiked
- * pauldrons) driven by `HumanoidAnimator` (`tiamat` heavy gait style), plus live articulated heavy weapons
- * mounted directly onto his skinned bones:
- *   - Left-shoulder **105 mm Siege Howitzer** (`HOWITZER_ARM`) on `bones[chest]` (outboard of left pauldron)
- *   - Right-forearm **30 mm 3-Barrel Rotary Vulcan** (`VULCAN30_ARM`) on `bones[foreArmR]`
- *   - Left-hand **Articulated 3-Talon Siege Grab Claw** on `bones[handL]` (`clawGripWorld` anchor)
- *   - **Twin Ocular Beam Sockets** (`leftEyeWorld` / `rightEyeWorld`) + rage flare lenses on `bones[head]`
+ * The body is the SDF-baked `tiamat` character mesh (`tools/bake/archetypes/tiamat.ts`): a Council Warlord chassis about a
+ * head taller than a Juggernaut (head top about 3.5 m), with canted war-pauldrons, a high crested collar, a furnace pack
+ * with an ammo drum, and **no right forearm**. It is driven by `HumanoidAnimator` (`tiamat` gait style). The heavy gear
+ * is built here and rides his skinned bones:
+ *   - **105 mm Siege Howitzer** (`HOWITZER_ARM`) on the left pauldron's gun deck, on `bones[chest]`
+ *   - **30 mm six-barrel rotary cannon** that *is* his right forearm: its origin is the elbow (`bones[foreArmR]`) and its
+ *     bore runs straight down the forearm bone, so it bolts onto the baked coupling cuff with nothing inside it to clip
+ *   - **Ammo belt** hanging from the cannon's feed rollers to the drum on the pack, re-hung every frame as a catenary
+ *   - **Three-talon siege claw** round the hub on the end of his left gauntlet (`bones[handL]`, `clawGripWorld`)
+ *   - **Twin ocular beam sockets** (`leftEyeWorld` / `rightEyeWorld`) and rage flare lenses on `bones[head]`
  *
- * Keeps a lightweight fallback proxy rig with identical Juggernaut proportions for synchronous headless unit tests
- * or the brief millisecond window before the baked mesh finishes streaming.
+ * A lightweight proxy with the same proportions and bone positions stands in for headless unit tests and for the moment
+ * before the baked mesh has streamed in.
  */
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx, LocomotionInput } from '../../core/contracts';
@@ -20,27 +21,83 @@ import { HumanoidBone as H } from '../../characters/rig';
 import { clamp } from '../../core/math';
 import type { GunSpec } from '../../vehicles/guns';
 import { HOWITZER_ARM } from '../../frame/models/howitzer105';
-import { VULCAN30_ARM } from '../../frame/models/vulcan30';
+import { ACROSS, ALONG_Z, prism } from '../../frame/models/shared';
 import {
   ModelBuilder,
   type ModelMaterials,
 } from '../../progression/modelkit';
 import { orbitalMaterials } from '../../progression/callins/orbital';
 
-function chamferBox(w: number, h: number, d: number, _bevel = 0.02): THREE.BufferGeometry {
-  return new THREE.BoxGeometry(w, h, d);
+const TAU = Math.PI * 2;
+
+/** A box with every edge chamfered: an eight-sided outline across X and Y, extruded along Z with a bevel. */
+function chamferBox(w: number, h: number, d: number, c = 0.02): THREE.BufferGeometry {
+  const k = Math.min(c, w * 0.3, h * 0.3);
+  const b = Math.min(k * 0.6, d * 0.25);
+  const x = w / 2 - b, y = h / 2 - b;
+  return prism([[-x + k, -y], [x - k, -y], [x, -y + k], [x, y - k], [x - k, y], [-x + k, y], [-x, y - k], [-x, -y + k]], d, b);
 }
 
-function buildGunSpec(spec: GunSpec, materials: ModelMaterials): { root: THREE.Group; moving: THREE.Group } {
+/** A side profile given as `[z, y]` points, extruded `width` across X. Place it with `rot: ACROSS`. */
+function sideProfile(points: readonly (readonly [number, number])[], width: number, bevel: number): THREE.BufferGeometry {
+  return prism(points.map(([z, y]) => [-z, y] as const), width, bevel);
+}
+
+function circlePath(x: number, y: number, r: number): THREE.Path {
+  const path = new THREE.Path();
+  path.absarc(x, y, r, 0, TAU, true);
+  return path;
+}
+
+function extrudeFlat(shape: THREE.Shape, depth: number, bevel: number, curveSegments = 6): THREE.BufferGeometry {
+  const core = Math.max(0.004, depth - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: core, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments,
+  });
+  return geo.translate(0, 0, -core / 2);
+}
+
+/** A flat ring facing along Z. */
+function ringPlate(outer: number, inner: number, depth: number, bevel = 0.004): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outer, 0, TAU, false);
+  shape.holes.push(circlePath(0, 0, inner));
+  return extrudeFlat(shape, depth, bevel, 10);
+}
+
+/**
+ * A barrel clamp facing along Z: one lobe round each barrel with a notch between lobes, a bore for every barrel, the
+ * spindle hole, and a lightening hole between each pair of barrels.
+ */
+function barrelClamp(depth: number, lobeR: number, boreR: number, vents: boolean): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < GUN.barrels; i++) {
+    const a = barrelAngle(i);
+    shape.absarc(Math.cos(a) * GUN.clusterR, Math.sin(a) * GUN.clusterR, lobeR, a - 1.25, a + 1.25, false);
+  }
+  shape.closePath();
+  for (let i = 0; i < GUN.barrels; i++) {
+    const a = barrelAngle(i);
+    shape.holes.push(circlePath(Math.cos(a) * GUN.clusterR, Math.sin(a) * GUN.clusterR, boreR));
+    if (vents) {
+      const v = a + Math.PI / GUN.barrels;
+      shape.holes.push(circlePath(Math.cos(v) * GUN.clusterR * 0.62, Math.sin(v) * GUN.clusterR * 0.62, 0.011));
+    }
+  }
+  shape.holes.push(circlePath(0, 0, 0.03));
+  return extrudeFlat(shape, depth, 0.005, 5);
+}
+
+function buildGunSpec(spec: GunSpec, materials: ModelMaterials, metal: THREE.Material): { root: THREE.Group; moving: THREE.Group } {
   const root = new THREE.Group();
   const bodyB = new ModelBuilder();
   spec.build(bodyB);
-  root.add(materials.group(bodyB, materials.nearby));
+  root.add(materials.group(bodyB, metal));
   const moving = new THREE.Group();
   if (spec.moving) {
     const movB = new ModelBuilder();
     spec.moving(movB);
-    moving.add(materials.group(movB, materials.nearby));
+    moving.add(materials.group(movB, metal));
   }
   root.add(moving);
   return { root, moving };
@@ -52,6 +109,8 @@ export type TiamatClawAction =
   | 'sweep'
   | 'grab_hold'
   | 'throw_release'
+  | 'jugg_rip_lift'
+  | 'jugg_rip_tear'
   | 'roar'
   | 'vulcan_windup'
   | 'vulcan_fire'
@@ -102,18 +161,84 @@ export interface TiamatPoseInput {
 
 const CHASSIS_DARK = '#2c353b';
 const CHASSIS_MID = '#424e56';
-const PISTON_STEEL = '#9ca7b0';
+const CHASSIS_OBSIDIAN = '#181d23';
+const CHASSIS_IRON = '#20262c';
+const PISTON_STEEL = '#8a95a0';
 const WAR_STRIPE_MAIN = '#b42018';
-const CLAW_TIP_STEEL = '#c8d2da';
+const CLAW_TIP_STEEL = '#b9c3cc';
+const SHELL_BRASS = '#b08a3c';
+const BORE_DARK = '#0b0d10';
+const VENT_AMBER = '#ffaa30';
 const EYE_CORE = '#ff3814';
 
-/** Exact Juggernaut-scale unit multiplier (`archetypes.ts` `tiamat` = 1.76). */
-const TIAMAT_SCALE = 1.76;
+/**
+ * His size and joints. These must match the `tiamat` row of `src/characters/archetypes.ts` (scale 1.94, bulk 1.52,
+ * reach 1.12): the proxy rig below stands its bones where `humanoidRig` puts the baked ones.
+ */
+const TIAMAT_SCALE = 1.94;
+/** Bind positions at modelling scale (multiply by `TIAMAT_SCALE`): chest, head, right elbow, left wrist. */
+const CHEST_Y = 1.25;
+const HEAD_Y = 1.62;
+const ELBOW_X = 0.416;
+const ELBOW_Y = 1.1714;
+const WRIST_X = 0.5056;
+const WRIST_Y = 0.8914;
+
+/**
+ * Where the gear meets the sculpt, in metres in the chest bone's space. From `TIAMAT_MOUNTS` in
+ * `tools/bake/archetypes/tiamat.ts`: `(point - [0, CHEST_Y, 0]) * TIAMAT_SCALE`. Re-bake and re-check both if either moves.
+ */
+const HOWITZER_DECK: readonly [number, number, number] = [0.44 * TIAMAT_SCALE, (1.64 - CHEST_Y) * TIAMAT_SCALE, -0.05 * TIAMAT_SCALE];
+const DRUM_PORT: readonly [number, number, number] = [-0.375 * TIAMAT_SCALE, (1.04 - CHEST_Y) * TIAMAT_SCALE, -0.215 * TIAMAT_SCALE];
+
+/**
+ * The rotary cannon, in metres along its bore from the elbow (+Z ahead, +Y up when he levels it, -X outboard).
+ * The baked coupling cuff ends at 0.29 m; the locking collar swallows that flange and the receiver starts behind it.
+ */
+const GUN = {
+  barrels: 6,
+  clusterR: 0.086,
+  barrelR: 0.029,
+  collarZ: 0.295,
+  receiverZ0: 0.34,
+  receiverZ1: 0.8,
+  bearingZ1: 0.94,
+  shroudZ0: 0.955,
+  shroudZ1: 1.39,
+  barrelZ0: 0.92,
+  barrelZ1: 2.03,
+  cageZ0: 1.9,
+  muzzleZ: 2.08,
+  /** Between the two feed rollers under the receiver: where the belt leaves the gun. */
+  feed: [0, -0.275, 0.52] as readonly [number, number, number],
+} as const;
+const barrelAngle = (i: number): number => (i / GUN.barrels) * TAU + Math.PI / GUN.barrels;
+
+/** The belt: one link every `BELT_PITCH` metres, lying across `BELT_WIDTH`. */
+const BELT_PITCH = 0.054;
+const BELT_WIDTH = 0.21;
+/** Enough links for 2.8 m: the longest reach measured across his poses is 2.3 m (cannon raised and firing). */
+const BELT_LINKS = 52;
+const BELT_MIN_LEN = 0.9;
+/** Slack is paid out up to here; past it the belt simply runs straighter. */
+const BELT_MAX_LEN = 2.45;
 
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _qOverride = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _beltA = new THREE.Vector3();
+const _beltB = new THREE.Vector3();
+const _beltT = new THREE.Vector3();
+const _beltX = new THREE.Vector3();
+const _beltY = new THREE.Vector3();
+const _beltN = new THREE.Vector3();
+const _beltGunX = new THREE.Vector3();
+const _beltDrumX = new THREE.Vector3();
+const _beltP = new THREE.Vector3();
+const _beltM = new THREE.Matrix4();
+const _beltInv = new THREE.Matrix4();
+const _beltHide = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const _loco: LocomotionInput = {
   speed: 0,
@@ -129,6 +254,11 @@ interface MovingParts {
   slide?: THREE.Object3D;
   slideRest?: THREE.Vector3;
 }
+
+const smooth01 = (t: number): number => {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+};
 
 export class TiamatModel {
   readonly root = new THREE.Group();
@@ -150,9 +280,30 @@ export class TiamatModel {
   private readonly howitzerMuzzleAnchor = new THREE.Object3D();
   private readonly howitzerMoving: MovingParts;
 
+  /**
+   * The metal every piece of gear is drawn in. The shared `solid` metal is the one that sits right beside the baked body
+   * (the brightened `nearby` one made the guns look pasted on); this is that metal with a trace of its own light, so the
+   * darkest plates still show their edges in an unlit corner.
+   */
+  private readonly gearMat: THREE.MeshStandardMaterial;
+
   private readonly vulcanMount = new THREE.Group();
   private readonly vulcanMuzzleAnchor = new THREE.Object3D();
   private readonly vulcanMoving: MovingParts;
+  private vulcanRecoil = 0;
+
+  // ---- Ammo belt: cannon feed rollers (on `vulcanMount`) to the drum port (on the chest bone) ------------------
+  private readonly beltGunAnchor = new THREE.Object3D();
+  private readonly beltDrumAnchor = new THREE.Object3D();
+  private readonly beltGeo: THREE.BufferGeometry;
+  private readonly beltMesh: THREE.InstancedMesh;
+  /** Horizontal heading from the gun to the drum, kept from the last frame it was well defined. */
+  private readonly beltDir = new THREE.Vector3(0, 0, -1);
+  /** A weight on a spring that trails the belt's middle, so the loop swings when he turns or swings the arm. */
+  private readonly beltSway = new THREE.Vector3();
+  private readonly beltSwayVel = new THREE.Vector3();
+  private beltLen = 0;
+  private beltFeed = 0;
 
   private readonly clawMount = new THREE.Group();
   private readonly clawFingers: THREE.Group[] = [];
@@ -188,15 +339,26 @@ export class TiamatModel {
 
   constructor(materials: ModelMaterials, private readonly ctx?: Ctx) {
     this.root.name = 'tiamat-ally';
+    this.gearMat = materials.ctx.render.materials.patch(
+      new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.68, roughness: 0.44, emissive: '#0d1116' }),
+    );
 
-    // 1. Build fallback proxy with exact Juggernaut-class proportions (3.26 m tall, small head)
+    // 1. Build the proxy with his proportions (3.5 m to the top of the helmet, small head)
     this.buildFallbackProxy(materials);
     this.root.add(this.fallbackRoot);
 
-    // 2. Build live mounted heavy weapon rigs + eye sockets + left-palm crimson Lance charge orb
+    // 2. Build live mounted heavy weapon rigs + ammo belt + eye sockets + left-palm crimson Lance charge orb
     this.howitzerMoving = this.buildShoulderHowitzer(materials);
     this.vulcanMoving = this.buildRightVulcan(materials);
     this.buildLeftSiegeClaw(materials);
+    this.beltGeo = buildBeltLink();
+    this.beltMesh = new THREE.InstancedMesh(this.beltGeo, this.gearMat, BELT_LINKS);
+    this.beltMesh.name = 'tiamat-ammo-belt';
+    this.beltMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // The links are placed in the root's space every frame and range over two metres: no bounds worth testing.
+    this.beltMesh.frustumCulled = false;
+    for (let i = 0; i < BELT_LINKS; i++) this.beltMesh.setMatrixAt(i, _beltHide);
+    this.root.add(this.beltMesh);
 
     // Left-palm crimson Lance energy charge orb (reuses Lance/Orbital plasma turbulence shader tinted blazing red)
     this.palmOrbMat = orbitalMaterials().column;
@@ -221,7 +383,7 @@ export class TiamatModel {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const flareGeo = new THREE.SphereGeometry(0.042, 10, 8);
+    const flareGeo = new THREE.SphereGeometry(0.046, 10, 8);
     this.eyeFlareL = new THREE.Mesh(flareGeo, this.eyeFlareMat);
     this.eyeFlareR = new THREE.Mesh(flareGeo, this.eyeFlareMat);
     this.eyeAnchorL.add(this.eyeFlareL);
@@ -230,11 +392,11 @@ export class TiamatModel {
     // Attach to fallback bones initially (reparented cleanly to real baked `Character` bones once ready!)
     this.attachGearToBones(this.fallbackChest, this.fallbackHead, this.fallbackForeArmR, this.fallbackHandL);
 
-    // 3. Kick off loading the real 22k-tri SDF-baked `tiamat` Character mesh when running in-game
+    // 3. Kick off loading the real SDF-baked `tiamat` Character mesh when running in-game
     this.ensureBakedCharacter();
   }
 
-  /** Attaches the baked `tiamat` 22k-tri mesh + PBR atlas synchronously if preloaded, else loads and swaps in. */
+  /** Attaches the baked `tiamat` mesh + PBR atlas synchronously if preloaded, else loads and swaps in. */
   ensureBakedCharacter(): void {
     const lib = this.ctx?.characters;
     if (!lib || this.char || this.loadingChar || this.disposed) return;
@@ -249,8 +411,8 @@ export class TiamatModel {
       this.fallbackRoot.visible = false;
 
       // CRITICAL: `this.char.root` stays at local (0,0,0) inside `this.root` (which carries TIAMAT's world
-      // position & yaw). Setting `treadmill = true` tells `HumanoidAnimator` to drive full Juggernaut walk &
-      // run leg strides directly from `_loco.speed` / `_loco.moveZ` and fire `onFootstep` on real foot plants!
+      // position & yaw). Setting `treadmill = true` tells `HumanoidAnimator` to drive full walk & run leg
+      // strides directly from `_loco.speed` / `_loco.moveZ` and fire `onFootstep` on real foot plants!
       const anim = this.char.anim as unknown as {
         treadmill?: boolean;
         onFootstep?: ((x: number, y: number, z: number, strength: number) => void) | null;
@@ -261,8 +423,8 @@ export class TiamatModel {
         this.footstepSide = this.footstepSide > 0 ? -1 : 1;
       };
 
-      // Reparent shoulder 105 mm howitzer, right-arm 30 mm vulcan, left siege claw, and twin eye anchors
-      // directly onto the live skinned bones of the 22k-tri baked TIAMAT skeleton!
+      // Reparent the shoulder howitzer, the arm cannon, the belt's drum port, the siege claw and the twin eye anchors
+      // onto the live skinned bones of the baked TIAMAT skeleton.
       this.attachGearToBones(
         this.char.bones[H.chest]!,
         this.char.bones[H.head]!,
@@ -304,20 +466,26 @@ export class TiamatModel {
     foreArmRBone: THREE.Object3D,
     handLBone: THREE.Object3D,
   ): void {
-    // Left-shoulder 105 mm howitzer turret mounted on a compact armored dorsal pylon over left pauldron
-    // (chest bone is at y = 1.25 * 1.76 = 2.20 m; left shoulder sits at x = +0.57, y = +0.41)
-    this.howitzerMount.position.set(0.68, 0.56, -0.14);
+    // The 105 mm howitzer's turret stands on the ring baked into the left pauldron's gun deck.
+    this.howitzerMount.position.set(HOWITZER_DECK[0], HOWITZER_DECK[1], HOWITZER_DECK[2]);
     this.howitzerMount.rotation.set(0, 0, 0);
     chestBone.add(this.howitzerMount);
 
-    // Right-forearm 30 mm 3-barrel vulcan clamped tightly along outer-front of TIAMAT's muscular right forearm
-    this.vulcanMount.position.set(-0.10, -0.30, 0.14);
-    this.vulcanMount.rotation.set(Math.PI * 0.5, 0, -0.16);
+    // The belt's far end: the feed throat on the ammo drum, on the right rear of the pack.
+    this.beltDrumAnchor.position.set(DRUM_PORT[0], DRUM_PORT[1], DRUM_PORT[2]);
+    chestBone.add(this.beltDrumAnchor);
+
+    // The rotary cannon IS the right forearm. Its origin is the elbow joint and its bore (+Z) runs straight down the
+    // forearm bone (-Y), the same line the baked coupling cuff is turned on, so there is nothing under it to clip. With
+    // the arm levelled, the cannon's +Y is up: cowl on top, feed rollers and belt underneath.
+    this.vulcanMount.position.set(0, 0, 0);
+    this.vulcanMount.rotation.set(Math.PI * 0.5, 0, 0);
     foreArmRBone.add(this.vulcanMount);
 
-    // Left-hand articulated 3-talon forged-steel siege claw fitted snugly onto his heavy left gauntlet
-    this.clawMount.position.set(0.03, -0.16, 0.03);
-    this.clawMount.rotation.set(0, 0, 0.18);
+    // The siege claw's hub sits on the ringed socket at the end of his left gauntlet: 0.42 m down the forearm's line
+    // from the wrist, turned so its own -Y runs along that line.
+    this.clawMount.position.set(0.127, -0.396, 0.028);
+    this.clawMount.rotation.set(-0.068, 0, 0.31);
     handLBone.add(this.clawMount);
 
     // Twin ocular red-beam sockets locked directly inside his sculpted visor slits on the head bone
@@ -325,49 +493,58 @@ export class TiamatModel {
     headBone.add(this.eyeAnchorR);
   }
 
-  /** Lightweight Juggernaut-proportioned fallback proxy used only in headless tests or before mesh streams in. */
+  /** Lightweight proxy with his proportions, used only in headless tests or before the mesh streams in. */
   private buildFallbackProxy(materials: ModelMaterials): void {
     const s = TIAMAT_SCALE;
     const b = new ModelBuilder();
-    // Realistic Juggernaut-ratio proxy: 3.26 m tall, broad hunched torso, athletic legs, small human-sized helmet
-    b.solid(chamferBox(0.96, 0.88, 0.64, 0.06), CHASSIS_DARK, { at: [0, 1.32 * s, 0] });
-    b.solid(chamferBox(0.58, 0.42, 0.44, 0.04), CHASSIS_MID, { at: [0, 1.0 * s, 0] });
+    // Broad chest over a narrow waist, long legs, small human-sized helmet: 3.5 m to the top of the head.
+    b.solid(chamferBox(1.1, 0.86, 0.62, 0.14), CHASSIS_DARK, { at: [0, 1.36 * s, 0] });
+    b.solid(chamferBox(0.6, 0.5, 0.42, 0.08), CHASSIS_MID, { at: [0, 1.05 * s, 0] });
     for (const side of [-1, 1] as const) {
-      b.cyl(0.18, 0.14, 0.85 * s, 10, CHASSIS_DARK, { at: [side * 0.28, 0.45 * s, 0] });
-      b.cyl(0.16, 0.13, 0.52 * s, 10, CHASSIS_MID, { at: [side * 0.66, 1.24 * s, 0.02], rot: [0, 0, side * 0.24] });
+      b.cyl(0.19, 0.13, 0.9 * s, 10, CHASSIS_DARK, { at: [side * 0.3, 0.46 * s, 0] });
+      b.cyl(0.17, 0.14, 0.34 * s, 10, CHASSIS_MID, { at: [side * 0.7, 1.32 * s, 0], rot: [0, 0, side * 0.34] });
     }
-    // Small human-sized head (~0.33 m wide)
-    b.solid(chamferBox(0.32, 0.36, 0.34, 0.04), CHASSIS_DARK, { at: [0, 1.71 * s, 0.04] });
+    // Small human-sized head (~0.36 m wide)
+    b.solid(chamferBox(0.36, 0.4, 0.38, 0.07), CHASSIS_DARK, { at: [0, 1.71 * s, 0.04] });
     this.fallbackRoot.add(materials.group(b, materials.nearby));
 
-    // Align fallback bone pivots with exact scaled `humanoidRig('tiamat')` positions
-    this.fallbackChest.position.set(0, 1.25 * s, 0);
-    this.fallbackHead.position.set(0, 1.62 * s, 0.02 * s);
-    this.fallbackForeArmR.position.set(-0.76 * s * 0.55, 1.18 * s, 0.04 * s);
-    this.fallbackHandL.position.set(0.86 * s * 0.55, 0.96 * s, 0.08 * s);
+    // The proxy's bone pivots stand where `humanoidRig('tiamat')` puts the baked ones.
+    this.fallbackChest.position.set(0, CHEST_Y * s, 0);
+    this.fallbackHead.position.set(0, HEAD_Y * s, 0.02 * s);
+    this.fallbackForeArmR.position.set(-ELBOW_X * s, ELBOW_Y * s, 0);
+    this.fallbackHandL.position.set(WRIST_X * s, WRIST_Y * s, 0.02 * s);
     this.fallbackRoot.add(this.fallbackChest, this.fallbackHead, this.fallbackForeArmR, this.fallbackHandL);
   }
 
   private buildShoulderHowitzer(materials: ModelMaterials): MovingParts {
-    // Sleek armored mounting bracket & rotary turret ring
-    const pylonB = new ModelBuilder();
-    pylonB.solid(chamferBox(0.24, 0.30, 0.28, 0.03), CHASSIS_DARK, { at: [-0.08, -0.10, 0] });
-    pylonB.cyl(0.13, 0.15, 0.12, 12, PISTON_STEEL, { at: [0, 0.06, 0] });
-    this.howitzerMount.add(materials.group(pylonB, materials.nearby));
+    // Turret race on the pauldron's baked deck ring.
+    const baseB = new ModelBuilder();
+    baseB.cyl(0.165, 0.185, 0.06, 16, CHASSIS_IRON, { at: [0, 0.03, 0] });
+    baseB.cyl(0.14, 0.14, 0.024, 16, PISTON_STEEL, { at: [0, 0.07, 0] });
+    this.howitzerMount.add(materials.group(baseB, this.gearMat));
 
-    this.howitzerYawPivot.position.set(0, 0.11, 0);
+    this.howitzerYawPivot.position.set(0, 0.08, 0);
     this.howitzerMount.add(this.howitzerYawPivot);
 
+    // Trunnion yoke: a bed plate and two cheeks the cannon elevates between.
     const yokeB = new ModelBuilder();
-    yokeB.solid(chamferBox(0.22, 0.24, 0.34, 0.03), CHASSIS_MID, { at: [0, 0.10, -0.02] });
-    yokeB.solid(chamferBox(0.05, 0.20, 0.26, 0.015), WAR_STRIPE_MAIN, { at: [0.12, 0.12, 0.0] });
-    this.howitzerYawPivot.add(materials.group(yokeB, materials.nearby));
+    yokeB.solid(chamferBox(0.38, 0.06, 0.32, 0.02), CHASSIS_DARK, { at: [0, 0.03, 0] });
+    const cheek: [number, number][] = [[-0.14, 0], [0.14, 0], [0.11, 0.2], [0.03, 0.27], [-0.05, 0.27], [-0.12, 0.2]];
+    for (const side of [-1, 1] as const) {
+      yokeB.solid(sideProfile(cheek, 0.04, 0.01), CHASSIS_MID, { at: [side * 0.178, 0.04, 0.01], rot: ACROSS });
+      yokeB.cyl(0.05, 0.05, 0.03, 10, PISTON_STEEL, { at: [side * 0.204, 0.2, 0.03], rot: [0, 0, Math.PI / 2] });
+    }
+    yokeB.solid(sideProfile([[-0.08, 0.05], [0.08, 0.05], [0.06, 0.15], [-0.07, 0.15]], 0.012, 0.004), WAR_STRIPE_MAIN, {
+      at: [0.202, 0.04, 0.01],
+      rot: ACROSS,
+    });
+    this.howitzerYawPivot.add(materials.group(yokeB, this.gearMat));
 
-    this.howitzerPitchPivot.position.set(0, 0.16, 0.04);
+    this.howitzerPitchPivot.position.set(0, 0.2, 0.03);
     this.howitzerYawPivot.add(this.howitzerPitchPivot);
 
-    // Real 105 mm Howitzer model scaled proportionally to TIAMAT's 3.26 m Juggernaut frame (0.28x)
-    const built = buildGunSpec(HOWITZER_ARM, materials);
+    // The real 105 mm howitzer model at 0.28: its receiver sits between the cheeks.
+    const built = buildGunSpec(HOWITZER_ARM, materials, this.gearMat);
     const cannonWrap = new THREE.Group();
     cannonWrap.scale.setScalar(0.28);
     cannonWrap.rotation.y = Math.PI; // Frame weapons point -Z; character faces +Z
@@ -375,7 +552,8 @@ export class TiamatModel {
     cannonWrap.add(built.root);
     this.howitzerPitchPivot.add(cannonWrap);
 
-    this.howitzerMuzzleAnchor.position.set(0, 0, 1.38);
+    // The muzzle brake's mouth: 3.96 model units ahead at 0.28, less the wrap's 0.06 set-back.
+    this.howitzerMuzzleAnchor.position.set(0, 0.011, 1.07);
     this.howitzerPitchPivot.add(this.howitzerMuzzleAnchor);
 
     return {
@@ -384,61 +562,170 @@ export class TiamatModel {
     };
   }
 
+  /**
+   * The 30 mm six-barrel rotary cannon that replaces his right forearm. Built in the mount's own space: origin on the
+   * elbow, +Z down the bore. Returns the barrel cluster, which spins about Z and slides back on recoil.
+   */
   private buildRightVulcan(materials: ModelMaterials): MovingParts {
-    // Compact armored recoil saddle clamping the 30 mm rotary cannon onto TIAMAT's right forearm
-    const clampB = new ModelBuilder();
-    clampB.solid(chamferBox(0.24, 0.22, 0.38, 0.03), CHASSIS_DARK, { at: [0, 0.04, -0.04] });
-    clampB.solid(chamferBox(0.05, 0.16, 0.28, 0.015), WAR_STRIPE_MAIN, { at: [-0.12, 0.04, -0.04] });
-    clampB.cyl(0.035, 0.035, 0.34, 8, PISTON_STEEL, { at: [0.11, 0.04, 0.02], rot: [Math.PI / 2, 0, 0] });
-    this.vulcanMount.add(materials.group(clampB, materials.nearby));
+    const b = new ModelBuilder();
 
-    // Real 30 mm 3-barrel GAU-19 Vulcan scaled proportionally to TIAMAT's muscular forearm (0.31x)
-    const built = buildGunSpec(VULCAN30_ARM, materials);
-    const gunWrap = new THREE.Group();
-    gunWrap.scale.setScalar(0.31);
-    gunWrap.rotation.y = Math.PI;
-    gunWrap.position.set(0, -0.04, 0.06);
-    gunWrap.add(built.root);
-    this.vulcanMount.add(gunWrap);
+    // Locking collar that swallows the baked cuff's flange, with six lugs and a crimson witness ring.
+    b.cyl(0.228, 0.228, 0.09, 16, CHASSIS_IRON, { at: [0, 0, GUN.collarZ], rot: ALONG_Z });
+    b.cyl(0.234, 0.234, 0.02, 16, WAR_STRIPE_MAIN, { at: [0, 0, GUN.collarZ + 0.012], rot: ALONG_Z });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      b.solid(chamferBox(0.06, 0.034, 0.07, 0.01), PISTON_STEEL, {
+        at: [Math.cos(a) * 0.236, Math.sin(a) * 0.236, GUN.collarZ - 0.008],
+        rot: [0, 0, a - Math.PI / 2],
+      });
+    }
 
-    this.vulcanMuzzleAnchor.position.set(0, -0.04, 1.08);
+    // Heavy breech housing: an eight-sided section down the bore, necked to the collar behind and the bearing ahead.
+    const recvLen = GUN.receiverZ1 - GUN.receiverZ0;
+    const recvMid = (GUN.receiverZ0 + GUN.receiverZ1) / 2;
+    b.cyl(0.2, 0.222, 0.06, 8, CHASSIS_DARK, { at: [0, 0, GUN.receiverZ0 + 0.005], rot: [Math.PI / 2, Math.PI / 8, 0] });
+    b.solid(chamferBox(0.4, 0.36, recvLen, 0.085), CHASSIS_OBSIDIAN, { at: [0, 0, recvMid] });
+
+    // Sloped top cowl with heat louvers and two thin amber vent slits.
+    b.solid(sideProfile([[0.37, 0.165], [0.82, 0.165], [0.73, 0.238], [0.43, 0.238], [0.37, 0.2]], 0.27, 0.02), CHASSIS_MID, { rot: ACROSS });
+    for (let i = 0; i < 4; i++) {
+      b.solid(chamferBox(0.2, 0.016, 0.034, 0.004), CHASSIS_IRON, { at: [0, 0.243, 0.465 + i * 0.075] });
+    }
+    for (let i = 0; i < 2; i++) {
+      b.glow(new THREE.BoxGeometry(0.15, 0.006, 0.012), VENT_AMBER, 3.0, { at: [0, 0.2405, 0.5025 + i * 0.15] });
+    }
+
+    // Inboard cheek armour with the crimson war-stripe; outboard, the rotor drive motor on its saddle.
+    const cheek: [number, number][] = [[0.38, -0.1], [0.76, -0.1], [0.8, -0.02], [0.75, 0.1], [0.41, 0.1], [0.38, 0.04]];
+    b.solid(sideProfile(cheek, 0.035, 0.01), CHASSIS_MID, { at: [0.2, 0, 0], rot: ACROSS });
+    b.solid(sideProfile([[0.47, -0.035], [0.7, -0.035], [0.72, 0.035], [0.49, 0.035]], 0.014, 0.004), WAR_STRIPE_MAIN, { at: [0.221, 0, 0], rot: ACROSS });
+    b.solid(sideProfile(cheek, 0.03, 0.008), CHASSIS_DARK, { at: [-0.198, 0, 0], rot: ACROSS });
+    b.cyl(0.082, 0.082, 0.3, 12, CHASSIS_IRON, { at: [-0.265, 0.02, 0.57], rot: ALONG_Z });
+    b.cyl(0.062, 0.07, 0.06, 12, PISTON_STEEL, { at: [-0.265, 0.02, 0.75], rot: ALONG_Z });
+    b.cyl(0.086, 0.086, 0.028, 12, SHELL_BRASS, { at: [-0.265, 0.02, 0.5], rot: ALONG_Z });
+    b.cyl(0.05, 0.05, 0.05, 10, BORE_DARK, { at: [-0.265, 0.02, 0.395], rot: ALONG_Z });
+
+    // Feed throat under the breech: a hood with two guide rollers. The belt leaves between them (`GUN.feed`).
+    b.solid(sideProfile([[0.4, -0.15], [0.66, -0.15], [0.63, -0.25], [0.6, -0.31], [0.44, -0.31], [0.41, -0.25]], 0.27, 0.014), CHASSIS_MID, { rot: ACROSS });
+    b.solid(sideProfile([[0.445, -0.26], [0.595, -0.26], [0.585, -0.325], [0.455, -0.325]], 0.225, 0.006), BORE_DARK, { rot: ACROSS });
+    for (const z of [0.44, 0.6]) {
+      b.cyl(0.034, 0.034, 0.3, 10, PISTON_STEEL, { at: [0, -0.305, z], rot: [0, 0, Math.PI / 2] });
+      for (const x of [-0.152, 0.152]) b.cyl(0.046, 0.046, 0.022, 10, CHASSIS_IRON, { at: [x, -0.305, z], rot: [0, 0, Math.PI / 2] });
+    }
+    b.solid(sideProfile([[0.43, -0.2], [0.62, -0.2], [0.61, -0.225], [0.44, -0.225]], 0.274, 0.004), WAR_STRIPE_MAIN, { rot: ACROSS });
+
+    // Front bearing: a stepped steel collar the barrel cluster turns in.
+    b.cyl(0.158, 0.19, 0.1, 16, PISTON_STEEL, { at: [0, 0, GUN.receiverZ1 + 0.045], rot: ALONG_Z });
+    b.cyl(0.14, 0.158, 0.05, 16, CHASSIS_IRON, { at: [0, 0, GUN.bearingZ1 - 0.03], rot: ALONG_Z });
+
+    // Ventilated cooling shroud: three rings and eight slats, open between, the barrels turning inside.
+    const shroudLen = GUN.shroudZ1 - GUN.shroudZ0;
+    const shroudMid = (GUN.shroudZ0 + GUN.shroudZ1) / 2;
+    b.solid(ringPlate(0.15, 0.122, 0.055), CHASSIS_MID, { at: [0, 0, GUN.shroudZ0 + 0.02] });
+    b.solid(ringPlate(0.155, 0.146, 0.018, 0.003), WAR_STRIPE_MAIN, { at: [0, 0, GUN.shroudZ0 + 0.02] });
+    b.solid(ringPlate(0.146, 0.126, 0.026), CHASSIS_DARK, { at: [0, 0, shroudMid] });
+    b.solid(ringPlate(0.15, 0.122, 0.05), CHASSIS_MID, { at: [0, 0, GUN.shroudZ1 - 0.025] });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.PI / 8;
+      b.solid(chamferBox(0.04, 0.013, shroudLen - 0.04, 0.004), CHASSIS_DARK, {
+        at: [Math.cos(a) * 0.138, Math.sin(a) * 0.138, shroudMid],
+        rot: [0, 0, a - Math.PI / 2],
+      });
+    }
+    // Stiffening spine from the cowl out along the top of the shroud, and twin recoil recuperators beneath it.
+    b.solid(sideProfile([[0.8, 0.15], [0.97, 0.15], [1.37, 0.146], [1.37, 0.172], [0.95, 0.205], [0.8, 0.205]], 0.06, 0.01), CHASSIS_IRON, { rot: ACROSS });
+    for (const x of [-0.105, 0.105]) {
+      b.cyl(0.034, 0.034, 0.44, 10, CHASSIS_IRON, { at: [x, -0.172, 1.0], rot: ALONG_Z });
+      b.cyl(0.02, 0.02, 0.2, 8, PISTON_STEEL, { at: [x, -0.172, 1.3], rot: ALONG_Z });
+      b.cyl(0.038, 0.038, 0.024, 10, SHELL_BRASS, { at: [x, -0.172, 1.21], rot: ALONG_Z });
+    }
+    this.vulcanMount.add(materials.group(b, this.gearMat));
+
+    // ---- The barrel cluster: spins about the bore and slides back on recoil -------------------------------------
+    const m = new ModelBuilder();
+    const barrelLen = GUN.barrelZ1 - GUN.barrelZ0;
+    const barrelMid = (GUN.barrelZ0 + GUN.barrelZ1) / 2;
+    m.cyl(0.026, 0.03, barrelLen, 8, CHASSIS_IRON, { at: [0, 0, barrelMid], rot: ALONG_Z });
+    for (let i = 0; i < GUN.barrels; i++) {
+      const a = barrelAngle(i);
+      const x = Math.cos(a) * GUN.clusterR, y = Math.sin(a) * GUN.clusterR;
+      m.cyl(0.036, 0.038, 0.17, 10, CHASSIS_DARK, { at: [x, y, GUN.barrelZ0 + 0.1], rot: ALONG_Z });
+      m.cyl(0.0395, 0.0395, 0.022, 10, SHELL_BRASS, { at: [x, y, GUN.barrelZ0 + 0.2], rot: ALONG_Z });
+      m.cyl(GUN.barrelR - 0.003, GUN.barrelR, barrelLen, 10, PISTON_STEEL, { at: [x, y, barrelMid], rot: ALONG_Z });
+      m.cyl(0.035, 0.033, 0.06, 10, CHASSIS_IRON, { at: [x, y, GUN.barrelZ1 - 0.02], rot: ALONG_Z });
+      m.cyl(0.017, 0.017, 0.03, 8, BORE_DARK, { at: [x, y, GUN.barrelZ1 + 0.002], rot: ALONG_Z });
+    }
+    // Rotor drive plate seated in the bearing mouth.
+    m.solid(ringPlate(0.132, 0.03, 0.04), CHASSIS_DARK, { at: [0, 0, GUN.bearingZ1 + 0.01] });
+    // Reinforced barrel clamps: one at the shroud's mouth, one mid-run, one under the flash cage.
+    for (const z of [GUN.shroudZ1 + 0.06, 1.67, GUN.cageZ0]) {
+      m.solid(barrelClamp(0.04, 0.045, GUN.barrelR + 0.002, true), CHASSIS_MID, { at: [0, 0, z] });
+      m.solid(barrelClamp(0.014, 0.049, GUN.barrelR + 0.001, false), CHASSIS_IRON, { at: [0, 0, z + 0.027] });
+    }
+    // Muzzle flash cage: six bars between a rear ring and a bright machined mouth ring.
+    const cageLen = GUN.muzzleZ - GUN.cageZ0;
+    m.solid(ringPlate(0.14, 0.112, 0.036), CHASSIS_DARK, { at: [0, 0, GUN.cageZ0 + 0.045] });
+    m.solid(ringPlate(0.14, 0.114, 0.034), CHASSIS_MID, { at: [0, 0, GUN.muzzleZ - 0.017] });
+    m.solid(ringPlate(0.142, 0.132, 0.012, 0.003), PISTON_STEEL, { at: [0, 0, GUN.muzzleZ - 0.004] });
+    for (let i = 0; i < GUN.barrels; i++) {
+      const a = (i / GUN.barrels) * TAU;
+      m.solid(chamferBox(0.026, 0.016, cageLen - 0.03, 0.005), CHASSIS_IRON, {
+        at: [Math.cos(a) * 0.127, Math.sin(a) * 0.127, GUN.cageZ0 + cageLen / 2 + 0.01],
+        rot: [0, 0, a - Math.PI / 2],
+      });
+    }
+    m.cyl(0.03, 0.022, 0.05, 6, CHASSIS_DARK, { at: [0, 0, GUN.barrelZ1 + 0.01], rot: ALONG_Z });
+
+    const barrels = materials.group(m, this.gearMat);
+    this.vulcanMount.add(barrels);
+
+    // The muzzle is the mouth of the flash cage, on the bore.
+    this.vulcanMuzzleAnchor.position.set(0, 0, GUN.muzzleZ);
     this.vulcanMount.add(this.vulcanMuzzleAnchor);
+    this.beltGunAnchor.position.set(GUN.feed[0], GUN.feed[1], GUN.feed[2]);
+    this.vulcanMount.add(this.beltGunAnchor);
 
-    return { barrels: built.moving };
+    return { barrels };
   }
 
   private buildLeftSiegeClaw(materials: ModelMaterials): void {
-    // Sleek, realistic hydraulic 3-talon siege gauntlet fitted cleanly onto TIAMAT's heavy left fist
-    const cuffB = new ModelBuilder();
-    cuffB.solid(chamferBox(0.24, 0.16, 0.24, 0.03), CHASSIS_DARK, { at: [0, 0.02, 0] });
-    cuffB.solid(chamferBox(0.05, 0.14, 0.18, 0.015), WAR_STRIPE_MAIN, { at: [0.12, 0.02, 0] });
-    cuffB.cyl(0.03, 0.03, 0.18, 8, PISTON_STEEL, { at: [0, 0.02, 0.12], rot: [0, 0, Math.PI / 2] });
-    this.clawMount.add(materials.group(cuffB, materials.nearby));
+    // Hub: a ring round the gauntlet's baked socket that the three talons hinge on. -Y runs out of the fist.
+    const hubB = new ModelBuilder();
+    hubB.cyl(0.176, 0.19, 0.07, 12, CHASSIS_DARK, { at: [0, 0.0, 0] });
+    hubB.cyl(0.196, 0.196, 0.018, 12, WAR_STRIPE_MAIN, { at: [0, 0.01, 0] });
+    hubB.cyl(0.15, 0.165, 0.035, 12, CHASSIS_IRON, { at: [0, -0.05, 0] });
+    this.clawMount.add(materials.group(hubB, this.gearMat));
 
-    const fingerAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
+    // One talon, drawn from the side: `z` out from the hub's axis, `y` down its length. A hooked sickle half a metre
+    // long behind an armoured knuckle. Rotating a finger about X closes its tip toward the axis.
+    const talon: [number, number][] = [
+      [-0.05, 0.035], [0.055, 0.035], [0.088, -0.06], [0.094, -0.19], [0.066, -0.32], [0.005, -0.42], [-0.08, -0.485],
+      [-0.03, -0.385], [0.008, -0.29], [0.02, -0.18], [0.008, -0.075], [-0.05, -0.02],
+    ];
+    const knuckle: [number, number][] = [[-0.045, 0.05], [0.07, 0.05], [0.108, -0.04], [0.104, -0.15], [0.06, -0.17], [0.03, -0.06], [-0.045, -0.01]];
+    const angles = [Math.PI / 2, Math.PI / 2 + TAU / 3, Math.PI / 2 + (2 * TAU) / 3];
     for (let i = 0; i < 3; i++) {
-      const a = fingerAngles[i]!;
+      const a = angles[i]!;
       const fingerPivot = new THREE.Group();
-      fingerPivot.position.set(Math.cos(a) * 0.11, -0.06, Math.sin(a) * 0.11);
+      fingerPivot.position.set(Math.cos(a) * 0.15, -0.035, Math.sin(a) * 0.15);
       fingerPivot.rotation.y = -a + Math.PI / 2;
 
       const fB = new ModelBuilder();
-      fB.solid(chamferBox(0.065, 0.20, 0.072, 0.014), CHASSIS_MID, { at: [0, -0.09, 0.015], rot: [0.22, 0, 0] });
-      fB.cyl(0.038, 0.008, 0.22, 4, CLAW_TIP_STEEL, {
-        at: [0, -0.25, 0.03],
-        rot: [-0.30, Math.PI / 4, 0],
-      });
-      fingerPivot.add(materials.group(fB, materials.nearby));
+      fB.solid(sideProfile(talon, 0.05, 0.016), CLAW_TIP_STEEL, { rot: ACROSS });
+      fB.solid(sideProfile(knuckle, 0.082, 0.014), CHASSIS_MID, { rot: ACROSS });
+      fB.solid(sideProfile([[0.085, -0.03], [0.112, -0.045], [0.108, -0.13], [0.085, -0.14]], 0.03, 0.006), WAR_STRIPE_MAIN, { rot: ACROSS });
+      fB.cyl(0.03, 0.03, 0.1, 10, PISTON_STEEL, { at: [0, 0.0, 0.0], rot: [0, 0, Math.PI / 2] });
+      fingerPivot.add(materials.group(fB, this.gearMat));
       this.clawMount.add(fingerPivot);
       this.clawFingers.push(fingerPivot);
     }
 
-    // World anchor inside the 3-talon grip where grabbed soldiers are clutched
-    this.clawGripAnchor.position.set(0, -0.28, 0.06);
+    // World anchor inside the three talons, where a grabbed soldier is clutched
+    this.clawGripAnchor.position.set(0, -0.3, 0);
     this.clawMount.add(this.clawGripAnchor);
 
-    // Emitter anchor slightly ahead of his open left palm for crimson Lance energy balls
-    this.leftPalmAnchor.position.set(0, -0.34, 0.14);
+    // Emitter just ahead of the hub's lens, cradled by the talons, for crimson Lance energy balls
+    this.leftPalmAnchor.position.set(0, -0.2, 0.05);
     this.clawMount.add(this.leftPalmAnchor);
   }
 
@@ -447,11 +734,9 @@ export class TiamatModel {
     this.howitzerRecoil = Math.min(1.2, this.howitzerRecoil + amount);
   }
 
-  /** Brief vibration/recoil pulse on the right-arm 30 mm vulcan barrel cluster. */
+  /** Brief recoil pulse on the right-arm 30 mm cannon: the barrel cluster slides back in its bearing. */
   kickVulcan(amount = 0.12): void {
-    if (this.vulcanMoving.barrels) {
-      this.vulcanMoving.barrels.position.z = Math.min(0.14, this.vulcanMoving.barrels.position.z + amount * 0.25);
-    }
+    this.vulcanRecoil = Math.min(0.05, this.vulcanRecoil + amount * 0.09);
   }
 
   /** World-space origin of TIAMAT's left ocular red-beam emitter. */
@@ -549,17 +834,18 @@ export class TiamatModel {
       const palmActive = (input.palmShotPhase ?? 0) > 0.01
         || input.clawAction === 'palm_charge'
         || input.clawAction === 'palm_blast_release';
+      const restY = WRIST_Y * TIAMAT_SCALE;
       const liftY = input.clawAction === 'grab_hold'
-        ? 0.96 * TIAMAT_SCALE + 1.15
+        ? restY + 1.3
         : palmActive
-          ? 0.96 * TIAMAT_SCALE + 0.55
-          : 0.96 * TIAMAT_SCALE;
+          ? restY + 0.7
+          : restY;
       const pushZ = input.clawAction === 'grab_hold'
         ? 0.65
         : palmActive
           ? 0.78
-          : 0.08 * TIAMAT_SCALE;
-      this.fallbackHandL.position.set(0.86 * TIAMAT_SCALE * 0.55, liftY, pushZ);
+          : 0.02 * TIAMAT_SCALE;
+      this.fallbackHandL.position.set(WRIST_X * TIAMAT_SCALE, liftY, pushZ);
     }
     this.lastAction = input.clawAction;
 
@@ -578,19 +864,16 @@ export class TiamatModel {
       this.howitzerMoving.slide.position.z += this.howitzerRecoil * 0.95;
     }
 
-    // 3. Right-arm 30 mm rotary vulcan barrel spin & recoil return
-    if (this.vulcanMoving.barrels && this.vulcanMoving.barrels.position.z > 0.001) {
-      this.vulcanMoving.barrels.position.z = Math.max(0, this.vulcanMoving.barrels.position.z - dt * 1.4);
-    }
-    if (input.vulcanSpinRate > 0.01) {
-      this.vulcanAngle += dt * (4 + input.vulcanSpinRate * 36);
-      if (this.vulcanMoving.barrels) {
-        this.vulcanMoving.barrels.rotation.z = this.vulcanAngle;
-      }
+    // 3. Right-arm 30 mm rotary cannon: barrel spin about the bore, and the cluster running back out after recoil
+    if (this.vulcanRecoil > 0) this.vulcanRecoil = Math.max(0, this.vulcanRecoil - dt * 0.45);
+    if (input.vulcanSpinRate > 0.01) this.vulcanAngle += dt * (4 + input.vulcanSpinRate * 36);
+    if (this.vulcanMoving.barrels) {
+      this.vulcanMoving.barrels.position.z = -this.vulcanRecoil;
+      this.vulcanMoving.barrels.rotation.z = this.vulcanAngle;
     }
 
-    // 4. Articulated 3-talon left siege claw grip
-    const gripAngle = 0.08 + clamp(input.clawGrip, 0, 1) * 0.54;
+    // 4. Articulated 3-talon left siege claw grip: splayed open at rest, hooked shut round whatever it holds
+    const gripAngle = -0.24 + clamp(input.clawGrip, 0, 1) * 0.6;
     for (let i = 0; i < this.clawFingers.length; i++) {
       this.clawFingers[i]!.rotation.x = gripAngle;
     }
@@ -626,6 +909,109 @@ export class TiamatModel {
     }
 
     this.root.updateMatrixWorld(true);
+
+    // 7. Re-hang the ammo belt between the cannon and the drum, now that every bone is where it will be drawn
+    this.updateBelt(dt, input.vulcanSpinRate);
+  }
+
+  /**
+   * Hangs the belt as a catenary from the cannon's feed rollers to the drum's feed throat, both read in world space after
+   * the bones have moved, so it follows the arm through every aim, swing and stride. The drum pays out and takes up
+   * slack: the belt is a little longer than the reach between the two ports, never taut and never dragging. Links sit a
+   * fixed pitch apart from the gun end, and creep toward the gun while the barrels turn.
+   */
+  private updateBelt(dt: number, spin: number): void {
+    const mesh = this.beltMesh;
+    this.beltGunAnchor.getWorldPosition(_beltA);
+    this.beltDrumAnchor.getWorldPosition(_beltB);
+
+    // Horizontal run and rise from the gun to the drum. With one port straight over the other, keep the last heading.
+    const dx = _beltB.x - _beltA.x, dz = _beltB.z - _beltA.z;
+    const rise = _beltB.y - _beltA.y;
+    let run = Math.hypot(dx, dz);
+    if (run > 0.03) this.beltDir.set(dx / run, 0, dz / run);
+    else run = 0.03;
+    const dir = this.beltDir;
+    const chord = Math.hypot(run, rise);
+
+    const want = clamp(chord * 1.16 + 0.2, BELT_MIN_LEN, BELT_MAX_LEN);
+    this.beltLen = this.beltLen > 0 ? this.beltLen + (want - this.beltLen) * (1 - Math.exp(-9 * dt)) : want;
+    const len = Math.max(this.beltLen, chord * 1.012 + 0.01);
+    this.beltLen = len;
+
+    // Catenary y = a cosh((x - x0) / a): solve sinh(u) / u = sqrt(len^2 - rise^2) / run for u = run / 2a by Newton,
+    // from a start to the right of the root so it only ever walks down onto it.
+    const k = Math.sqrt(len * len - rise * rise) / run;
+    let u = k < 3 ? Math.sqrt(6 * Math.max(k - 1, 1e-6)) : Math.log(2 * k) + Math.log(Math.log(2 * k));
+    for (let i = 0; i < 6; i++) {
+      const slope = Math.cosh(u) - k;
+      if (slope < 1e-6) break;
+      u -= (Math.sinh(u) - k * u) / slope;
+    }
+    const a = run / (2 * Math.max(u, 1e-4));
+    const x0 = run / 2 - a * Math.atanh(clamp(rise / len, -0.999, 0.999));
+    const sh0 = Math.sinh(-x0 / a);
+    const ch0 = Math.sqrt(1 + sh0 * sh0);
+
+    // The loop's middle trails on a spring, so it swings out when he turns and settles after.
+    const step = Math.min(dt, 0.05);
+    _beltP.addVectors(_beltA, _beltB).multiplyScalar(0.5);
+    if (this.beltSway.distanceToSquared(_beltP) > 1.2 * 1.2 || step <= 0) {
+      this.beltSway.copy(_beltP);
+      this.beltSwayVel.set(0, 0, 0);
+    } else {
+      this.beltSwayVel.x += ((_beltP.x - this.beltSway.x) * 70 - this.beltSwayVel.x * 10) * step;
+      this.beltSwayVel.y += ((_beltP.y - this.beltSway.y) * 70 - this.beltSwayVel.y * 10) * step;
+      this.beltSwayVel.z += ((_beltP.z - this.beltSway.z) * 70 - this.beltSwayVel.z * 10) * step;
+      this.beltSway.addScaledVector(this.beltSwayVel, step);
+    }
+    let swayX = this.beltSway.x - _beltP.x, swayY = this.beltSway.y - _beltP.y, swayZ = this.beltSway.z - _beltP.z;
+    const swayLen = Math.hypot(swayX, swayY, swayZ);
+    if (swayLen > 0.22) {
+      const f = 0.22 / swayLen;
+      swayX *= f; swayY *= f; swayZ *= f;
+    }
+
+    // Cartridges lie across the hanging plane, as a belt hangs. Near each port they turn to lie across that port's slot.
+    _beltN.set(-dir.z, 0, dir.x);
+    _beltGunX.setFromMatrixColumn(this.vulcanMount.matrixWorld, 0).normalize();
+    if (_beltGunX.dot(_beltN) < 0) _beltGunX.negate();
+    const drumParent = this.beltDrumAnchor.parent;
+    if (drumParent) _beltDrumX.setFromMatrixColumn(drumParent.matrixWorld, 0).normalize();
+    else _beltDrumX.copy(_beltN);
+    if (_beltDrumX.dot(_beltN) < 0) _beltDrumX.negate();
+
+    if (spin > 0.01) this.beltFeed = (this.beltFeed + dt * spin * 1.5) % BELT_PITCH;
+    _beltInv.copy(this.root.matrixWorld).invert();
+
+    for (let i = 0; i < BELT_LINKS; i++) {
+      const s = (i + 0.5) * BELT_PITCH - this.beltFeed;
+      if (s < 0 || s > len) {
+        mesh.setMatrixAt(i, _beltHide);
+        continue;
+      }
+      const q = s / a + sh0;
+      const ch = Math.sqrt(1 + q * q);
+      const x = x0 + a * Math.asinh(q);
+      const y = a * (ch - ch0);
+      const bow = Math.sin((s / len) * Math.PI);
+      _beltP.set(_beltA.x + dir.x * x + swayX * bow, _beltA.y + y + swayY * bow, _beltA.z + dir.z * x + swayZ * bow);
+      _beltT.set(dir.x / ch, q / ch, dir.z / ch);
+
+      const nearGun = 1 - smooth01(s / 0.3);
+      const nearDrum = 1 - smooth01((len - s) / 0.3);
+      _beltX.copy(_beltN)
+        .addScaledVector(_beltGunX, nearGun).addScaledVector(_beltN, -nearGun)
+        .addScaledVector(_beltDrumX, nearDrum).addScaledVector(_beltN, -nearDrum);
+      _beltX.addScaledVector(_beltT, -_beltX.dot(_beltT));
+      if (_beltX.lengthSq() < 1e-4) _beltX.copy(_beltN).addScaledVector(_beltT, -_beltN.dot(_beltT));
+      _beltX.normalize();
+      _beltY.crossVectors(_beltT, _beltX);
+
+      _beltM.makeBasis(_beltX, _beltY, _beltT).setPosition(_beltP).premultiply(_beltInv);
+      mesh.setMatrixAt(i, _beltM);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   private isContinuousPhasePair(from: TiamatClawAction, to: TiamatClawAction): boolean {
@@ -633,7 +1019,8 @@ export class TiamatModel {
       || (from === 'vulcan_windup' && to === 'vulcan_fire')
       || (from === 'howitzer_aim' && to === 'howitzer_fire')
       || (from === 'palm_charge' && to === 'palm_blast_release')
-      || (from === 'grab_hold' && to === 'throw_release');
+      || (from === 'grab_hold' && to === 'throw_release')
+      || (from === 'jugg_rip_lift' && to === 'jugg_rip_tear');
   }
 
   private captureBlendPose(): void {
@@ -747,7 +1134,7 @@ export class TiamatModel {
         // Right vulcan arm held low as anchor ballast
         _qOverride.setFromEuler(_euler.set(0.15 * brace, -0.15 * brace, -0.35 * brace));
         upperR.quaternion.slerp(_qOverride, 0.82);
-        _qOverride.setFromEuler(_euler.set(-0.65, 0, 0));
+        _qOverride.setFromEuler(_euler.set(-0.92, 0, 0));
         foreR.quaternion.slerp(_qOverride, 0.82);
       }
     } else if (input.clawAction === 'palm_charge' || input.clawAction === 'palm_blast_release') {
@@ -781,7 +1168,7 @@ export class TiamatModel {
         if (upperR && foreR) {
           _qOverride.setFromEuler(_euler.set(0.22 * chargeAmt, -0.25 * chargeAmt, -0.45 * chargeAmt));
           upperR.quaternion.slerp(_qOverride, 0.85);
-          _qOverride.setFromEuler(_euler.set(-0.52, 0, 0));
+          _qOverride.setFromEuler(_euler.set(-0.9, 0, 0));
           foreR.quaternion.slerp(_qOverride, 0.85);
         }
       } else {
@@ -801,7 +1188,7 @@ export class TiamatModel {
         if (upperR && foreR) {
           _qOverride.setFromEuler(_euler.set(0.32 * snap, -0.28, -0.42));
           upperR.quaternion.slerp(_qOverride, 0.85);
-          _qOverride.setFromEuler(_euler.set(-0.68, 0, 0));
+          _qOverride.setFromEuler(_euler.set(-1.0, 0, 0));
           foreR.quaternion.slerp(_qOverride, 0.85);
         }
       }
@@ -946,6 +1333,81 @@ export class TiamatModel {
         _qOverride.setFromEuler(_euler.set(-0.78 + swing * 0.36, 0, 0));
         foreL.quaternion.slerp(_qOverride, 0.84 * (1 - settle * 0.4));
       }
+    } else if (input.clawAction === 'jugg_rip_lift') {
+      // Plant wide power stance, seize the Juggernaut with BOTH arms, and heave him sky-high overhead!
+      rightArmHandled = true;
+      const hoist = p * p * (3 - 2 * p);
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.18 - hoist * 0.30, 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.22 - hoist * 0.38, 0, 0));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-1.15 - hoist * 1.65, 0.14 - hoist * 0.10, 0.24 + hoist * 0.16));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.62 + hoist * 0.34, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-1.10 - hoist * 1.60, -0.14 + hoist * 0.10, -0.24 - hoist * 0.16));
+        upperR.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.75 + hoist * 0.42, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (thighL && thighR && shinL && shinR) {
+        const brace = 0.22 - hoist * 0.08;
+        _qOverride.setFromEuler(_euler.set(-brace, 0, 0.14));
+        thighL.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(-brace, 0, -0.14));
+        thighR.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(brace * 1.4, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.85);
+        shinR.quaternion.slerp(_qOverride, 0.85);
+      }
+    } else if (input.clawAction === 'jugg_rip_tear') {
+      // Phase 0..0.32: trembling high-overhead strain; Phase 0.32..1.0: violent outward two-arm rip apart & roar!
+      rightArmHandled = true;
+      const strain = p < 0.32 ? p / 0.32 : 1;
+      const rip = p < 0.32 ? 0 : 1 - Math.pow(1 - clamp((p - 0.32) / 0.34, 0, 1), 3);
+      const settle = p > 0.76 ? clamp((p - 0.76) / 0.24, 0, 1) : 0;
+      const tremble = p < 0.32 ? Math.sin(this.animTime * 68) * 0.055 * strain : 0;
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set((-0.12 - rip * 0.14) * (1 - settle * 0.5), 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set((-0.16 - rip * 0.18) * (1 - settle * 0.5), 0, 0));
+        chest.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperL && foreL) {
+        const pitchL = -2.80 + rip * 1.38 + settle * 0.55;
+        const rollL = 0.40 + strain * 0.24 + rip * 0.72 + tremble;
+        _qOverride.setFromEuler(_euler.set(pitchL, -rip * 0.24, rollL));
+        upperL.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(-0.28 - rip * 0.16, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.96);
+      }
+      if (upperR && foreR) {
+        const pitchR = -2.70 + rip * 1.32 + settle * 0.65;
+        const rollR = -0.40 - strain * 0.24 - rip * 0.72 - tremble;
+        _qOverride.setFromEuler(_euler.set(pitchR, rip * 0.24, rollR));
+        upperR.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(-0.33 - rip * 0.18 - settle * 0.4, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.96);
+      }
+      if (thighL && thighR && shinL && shinR) {
+        const brace = (0.14 + rip * 0.12) * (1 - settle * 0.5);
+        _qOverride.setFromEuler(_euler.set(-brace, 0, 0.16));
+        thighL.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(-brace, 0, -0.16));
+        thighR.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(brace * 1.4, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.85);
+        shinR.quaternion.slerp(_qOverride, 0.85);
+      }
     }
 
     // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt/melee stance
@@ -957,11 +1419,13 @@ export class TiamatModel {
         _qOverride.setFromEuler(_euler.set(-0.34, 0, 0));
         foreR.quaternion.slerp(_qOverride, 0.94);
       } else {
-        // Heavy-gunner low-ready carry: upper arm slightly back, elbow bent forward so cannon angles menacingly ahead
+        // Heavy-gunner low-ready carry: upper arm slightly back, elbow bent forward so cannon angles menacingly ahead.
+        // The cannon is two metres from elbow to muzzle, so the elbow is bent well up and held there firmly: at a full
+        // charge the arm's swing must not dip the flash cage into the ground.
         _qOverride.setFromEuler(_euler.set(-0.22, -0.05, -0.14));
-        upperR.quaternion.slerp(_qOverride, 0.72);
-        _qOverride.setFromEuler(_euler.set(-0.88, 0, 0));
-        foreR.quaternion.slerp(_qOverride, 0.78);
+        upperR.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(-1.14, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.9);
       }
     }
 
@@ -1070,5 +1534,34 @@ export class TiamatModel {
     this.eyeFlareMat.dispose();
     this.palmOrbMat.dispose();
     this.palmOrbGeo.dispose();
+    this.root.remove(this.beltMesh);
+    this.beltMesh.dispose();
+    this.beltGeo.dispose();
+    this.gearMat.dispose();
   }
+}
+
+/**
+ * One link of the belt, built round its own origin: +Z along the belt, X across it (the cartridge's axis, nose to +X), Y
+ * through its thickness. A ribbed chute hoop, the two spine tabs that join it to the next hoop, and inside it a 30 mm
+ * round in its link.
+ */
+function buildBeltLink(): THREE.BufferGeometry {
+  const b = new ModelBuilder();
+  const w = BELT_WIDTH, t = 0.078, rib = 0.028;
+  // Chute hoop: two flat bars and two side cheeks.
+  for (const y of [-1, 1]) b.solid(chamferBox(w, 0.012, rib, 0.004), CHASSIS_MID, { at: [0, y * (t / 2), 0] });
+  for (const x of [-1, 1]) b.solid(chamferBox(0.014, t + 0.012, rib, 0.004), CHASSIS_DARK, { at: [x * (w / 2 - 0.007), 0, 0] });
+  // Spine tabs: they bridge the gap to the next hoop, so the chute reads as one flexing run.
+  for (const x of [-1, 1]) b.box(0.007, 0.03, BELT_PITCH, CHASSIS_IRON, { at: [x * (w / 2 - 0.012), 0, 0] });
+  // The round: brass case, rim, steel projectile with a dark nose band, and the link clip over the case.
+  const across: readonly [number, number, number] = [0, 0, Math.PI / 2];
+  b.cyl(0.0195, 0.0195, 0.108, 8, SHELL_BRASS, { at: [-0.026, 0, 0], rot: across });
+  b.cyl(0.0225, 0.0225, 0.008, 8, '#8a6a2c', { at: [-0.082, 0, 0], rot: across });
+  b.cyl(0.0185, 0.007, 0.056, 8, PISTON_STEEL, { at: [0.056, 0, 0], rot: across });
+  b.cyl(0.0195, 0.0195, 0.007, 8, WAR_STRIPE_MAIN, { at: [0.03, 0, 0], rot: across });
+  b.solid(chamferBox(0.06, 0.01, 0.046, 0.003), CHASSIS_IRON, { at: [-0.03, 0.021, 0] });
+  const geo = b.solidGeometry();
+  if (!geo) throw new Error('tiamat: empty belt link');
+  return geo;
 }

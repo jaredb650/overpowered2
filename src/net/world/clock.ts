@@ -349,6 +349,7 @@ export class Clock implements WorldModule, TimeGate {
   private bossKilled(event: KillEvent): void {
     const enemy = event.enemy as KillEvent['enemy'] & { def?: { name?: string; boss?: unknown } };
     if (!enemy.def?.boss) return;
+    if (typeof event.damage?.source === 'string' && event.damage.source.startsWith('ally_tiamat')) return;
     const slot = this.killer(enemy.uid);
     this.boss = { slot, label: enemy.def.name ?? enemy.id, at: performance.now() };
     this.board.name(slot, this.boss.label);
