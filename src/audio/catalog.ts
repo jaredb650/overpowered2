@@ -614,10 +614,10 @@ const gunShots: SoundDef[] = [
   shot('flail_shot', 'guns/flail_shot.mp3', 'gun', 0.175, 0.385, { send: 0.22 }),
   // Thermal brain chip visor toggle (owner, 2026-11-27, thermalActivate.mp3): crisp electronic optic hum/engage on the reward mix.
   shot('thermal_activate', 'thermal_activate.mp3', 'reward', 0.22, 0.1682, { maxVoices: 2, pitchJitter: 0.02 }),
-  // Sparta kick & head stomp (owner, 2026-11-27): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.
-  shot('kick_swing', 'kick_swing.mp3', 'player', 0.22, 0.1517, { maxVoices: 2, pitchJitter: 0.05 }),
-  shot('kick_impact', 'kick_impact.mp3', 'gore', 0.36, 0.4151, { maxVoices: 3, perFrame: 1, priority: 7, pitchJitter: 0.04, near: 6, far: 60 }),
-  shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.40, 0.3086, { maxVoices: 2, priority: 8, pitchJitter: 0.03, near: 8, far: 75 }),
+  // Sparta kick & head stomp (owner, 2026-11-27/29): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.
+  shot('kick_swing', 'kick_swing.mp3', 'player', 0.16, 0.1517, { maxVoices: 2, pitchJitter: 0.05 }),
+  shot('kick_impact', 'kick_impact.mp3', 'gore', 0.52, 0.3061, { critical: true, family: undefined, familyMax: undefined, maxVoices: 3, perFrame: 1, priority: 8, pitchJitter: 0.04, near: 8, far: 70, send: 0.12, duck: [0.18, 0.2] }),
+  shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
 ];

@@ -480,7 +480,8 @@ export class Kick {
     this.duration = STOMP.duration;
     const head = this.combat.headOf(stomp, this.contact);
     c.viewmodel.kick?.('stomp', STOMP.duration);
-    c.audio.play('stomp_hit', { position: head, pitchJitter: 0.03 });
+    const stompDelay = Math.max(0, (STOMP.impactAt - 0.035) / Math.max(0.25, c.time.slowmo || 1));
+    c.audio.play('stomp_hit', { delay: stompDelay, pitchJitter: 0.03 });
     // Slight upward hoist cue as the knee rips high, followed by the hard downward plunge right before impact.
     c.camera.kick(0.055, 0, -0.025);
     c.camera.fovPunch?.(-3.2, 0.12);
@@ -1015,17 +1016,17 @@ export class Kick {
 
       if (e.machine) {
         c.fx.sparks(this.contact, this.normal, 12, 0xfff2cc);
-        c.audio.play('kick_hit', { position: this.contact, volume: 0.8, pitch: 0.96, pitchJitter: 0.04 });
+        c.audio.play('kick_hit', { volume: 0.92, pitch: 0.96, pitchJitter: 0.04 });
         c.audio.play('machine_clang', { position: this.contact, volume: 0.85, pitch: 0.88, pitchJitter: 0.06 });
       } else if (res.blocked && res.armour === 'broken') {
         brokeShield = true;
-        c.audio.play('kick_hit', { position: this.contact, volume: 1, pitch: 0.88, pitchJitter: 0.04 });
+        c.audio.play('kick_hit', { volume: 1.05, pitch: 0.88, pitchJitter: 0.04 });
         c.hud.callout?.('SHIELD BROKEN');
       } else if (res.blocked) {
-        c.audio.play('kick_hit', { position: this.contact, volume: 0.92, pitch: 0.94, pitchJitter: 0.04 });
+        c.audio.play('kick_hit', { volume: 0.96, pitch: 0.94, pitchJitter: 0.04 });
       } else {
         const pitch = move === 'diveKick' ? 0.86 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
-        c.audio.play('kick_hit', { position: this.contact, volume: move === 'diveKick' || move === 'tornadoL' || move === 'tornadoR' ? 1.15 : 1, pitch, pitchJitter: 0.04 });
+        c.audio.play('kick_hit', { volume: move === 'diveKick' || move === 'tornadoL' || move === 'tornadoR' ? 1.15 : 1, pitch, pitchJitter: 0.04 });
         c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
       }
     }
@@ -1034,7 +1035,7 @@ export class Kick {
       const batted = this.combat.batGrenade?.(eye, p.forward, KICK.grenadeReach);
       if (batted) {
         this.grenadePunted = true;
-        c.audio.play('kick_hit', { position: batted, pitch: 1.18, volume: 0.95 });
+        c.audio.play('kick_hit', { pitch: 1.18, volume: 0.95 });
         c.fx.sparks(batted, p.forward, 14);
         c.camera.kick(0.036, 0.015, 0.024);
         c.camera.fovPunch?.(4.5, 0.14);
