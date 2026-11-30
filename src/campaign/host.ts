@@ -264,7 +264,7 @@ export class GameHost implements MissionHost {
     if (!body) this.runner.unitGone(head.tag, false, '');
     else if (head.light) this.strip(body as Enemy);
     head.seat++;
-    this.arrivalClock = MAN_GAP;
+    this.arrivalClock = head.men.length >= 10 ? 0.14 : MAN_GAP;
     if (head.seat >= head.men.length) this.arrivals.shift();
   }
 

@@ -358,7 +358,12 @@ export class GunnerSeat {
     _nose.set(0, 0, 1).applyQuaternion(frame);
     const middle = Math.atan2(-_nose.x, -_nose.z) + p.arcCenter;
     this.yaw = middle + clamp(wrapAngle(this.yaw - middle), -p.arcHalf, p.arcHalf);
-    this.pitch = clamp(this.pitch, p.pitchMin, this.guide ? Math.max(p.pitchMax, GUIDE_TOP) : p.pitchMax);
+    const top = this.guide
+      ? Math.max(p.pitchMax, GUIDE_TOP)
+      : this.noWayOut
+        ? Math.max(p.pitchMax, 0.22)
+        : p.pitchMax;
+    this.pitch = clamp(this.pitch, p.pitchMin, top);
   }
 
   private zoom(): void {

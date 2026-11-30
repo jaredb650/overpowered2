@@ -320,12 +320,15 @@ export class EnemyManager implements EnemySystem {
   // -------------------------------------------------------------------------------------------
 
   spawn(id: EnemyId, position: THREE.Vector3): Enemy | null {
-    const cap = ACTIVE.def.id === 'endless_war' ? 68 : MAX_ALIVE;
+    const cap = ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'sump' ? 72 : MAX_ALIVE;
     if (this.alive.length >= cap) return null;
     const { ctx } = this;
     const def = ENEMIES[id];
     const e = this.pool.get();
-    const char = ctx.characters.spawn(id);
+    const wanted = def.archetype ?? id;
+    const loaded = ctx.characters.archetypes?.();
+    const archetypeId = !loaded || loaded.length === 0 || loaded.includes(wanted) ? wanted : (def.fallbackArchetype ?? 'husk');
+    const char = ctx.characters.spawn(archetypeId);
     e.uid = ++this.uid;
     e.id = id;
     e.def = def;

@@ -318,21 +318,21 @@ export const GATES = {
 const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ...z, section, note });
 
 export const TRIGGERS = {
-  airlock: tz(S.intakeLock, 'In the airlock: decon, the first sodium light.', zone(-6, 62, 6, 78, 0, 4)),
-  yardEnter: tz(S.intakeLock, 'Into the Sorting Yard: Bloaters shuffle out between the belts.', zone(-28, 52, 28, 60, 0, 6)),
-  yardCross: tz(S.intakeLock, 'The cross aisle: the Butcher comes out of the cull room.', zone(-28, 38, 28, 46, 0, 6)),
-  hallEnter: tz(S.receivingHall, 'Through the shutter: it drops, The Misprint wakes.', zone(-8, 12, 8, 20, 0, 6)),
-  hallArena: tz(S.receivingHall, 'The whole hall.', zone(HALL.x0, HALL.z0, HALL.x1, HALL.z1, 0, HALL.ceil)),
-  galleryEnter: tz(S.vatGallery, 'Into the link: quiet.', zone(30, -9, 42, -3, 0, 5)),
-  galleryMid: tz(S.vatGallery, 'Half way up the walkway: The Remainder speaks.', zone(42, -36, 48, -26, 0, 5)),
-  galleryEnd: tz(S.vatGallery, 'The north end: the resupply is behind, the bulkhead ahead.', zone(28, -62, 48, -54, 0, 5)),
-  breachEnter: tz(S.vatBreach, 'Into the Vat Wing: the glass goes.', zone(18, -64, 28, -52, 0, 6)),
-  breachMid: tz(S.vatBreach, 'Under the catwalk spine, between the two rows of vats: the Howler.', zone(-12, -50, 10, -40, 0, 9)),
-  shaftHead: tz(S.dropShaft, 'On the top landing: lamps on, pink eyes on the far wall.', zone(-52, -38, -44, -26, 0, 5)),
+  airlock: tz(S.intakeLock, 'In the airlock: decon, the first sodium light.', zone(-6, 62, 6, 78, -1, 4)),
+  yardEnter: tz(S.intakeLock, 'Into the Sorting Yard: Bloaters shuffle out between the belts.', zone(-28, 52, 28, 60, -1, 6)),
+  yardCross: tz(S.intakeLock, 'The cross aisle: the Butcher comes out of the cull room.', zone(-28, 38, 28, 46, -1, 6)),
+  hallEnter: tz(S.receivingHall, 'Through the shutter: it drops, The Misprint wakes.', zone(HALL.x0, HALL.z0, HALL.x1, 21, -1, HALL.ceil)),
+  hallArena: tz(S.receivingHall, 'The whole hall.', zone(HALL.x0, HALL.z0, HALL.x1, HALL.z1, -1, HALL.ceil)),
+  galleryEnter: tz(S.vatGallery, 'Into the link: quiet.', zone(30, -9, 42, -3, -1, 5)),
+  galleryMid: tz(S.vatGallery, 'Half way up the walkway: The Remainder speaks.', zone(42, -36, 48, -26, -1, 5)),
+  galleryEnd: tz(S.vatGallery, 'The north end: the resupply is behind, the bulkhead ahead.', zone(28, -62, 48, -54, -1, 5)),
+  breachEnter: tz(S.vatBreach, 'Into the Vat Wing: the glass goes.', zone(18, -64, 28, -52, -1, 6)),
+  breachMid: tz(S.vatBreach, 'Under the catwalk spine, between the two rows of vats: the Howler.', zone(-12, -50, 10, -40, -1, 9)),
+  shaftHead: tz(S.dropShaft, 'On the top landing: lamps on, pink eyes on the far wall.', zone(-52, -38, -44, -26, -1, 5)),
   shaftBreak: tz(S.dropShaft, 'At the break: the Bailiffs turn back for the stair.', zone(-84, -42, -79, -34, -11, -3)),
   shaftFarLip: tz(S.dropShaft, 'Over the break: the Leaper takes the sixth man.', zone(-84, -70, -76, -56, -18, -10)),
-  shaftFloor: tz(S.dropShaft, 'On the shaft floor.', zone(SHAFT.void.x0, SHAFT.void.z0, SHAFT.void.x1, SHAFT.void.z1, -32, -28)),
-  handoff: tz(S.dropShaft, 'In the lift car: shut the doors, hand off to sump_deep.', zone(LIFT.x0, LIFT.z0, LIFT.x1, LIFT.z1, -32, -28)),
+  shaftFloor: tz(S.dropShaft, 'On the shaft floor.', zone(SHAFT.void.x0, SHAFT.void.z0, SHAFT.void.x1, SHAFT.void.z1, -33, -28)),
+  handoff: tz(S.dropShaft, 'In the lift car: shut the doors, hand off to sump_deep.', zone(LIFT.x0, LIFT.z0, LIFT.x1, LIFT.z1, -33, -28)),
 } as const satisfies Record<string, SectionZone>;
 
 // ------------------------------------------------------------------------------------------------

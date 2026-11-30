@@ -271,19 +271,19 @@ export const GATES = {
 const tz = (section: SumpSectionId, note: string, z: Zone): SectionZone => ({ ...z, section, note });
 
 export const TRIGGERS = {
-  flareEnter: tz(S.flareLine, 'Off the lift into the gallery: the pilot light turns the far corner.', zone(-60, FLARE.z0, -50, FLARE.z1, 0, 5)),
-  flareSpill: tz(S.flareLine, 'The player has passed the main: burst it behind them.', zone(-24, FLARE.z0, -14, FLARE.z1, 0, 5)),
-  flareCrew: tz(S.flareLine, 'At the dead flare crew.', zone(8, FLARE.z0, 20, FLARE.z1, 0, 5)),
-  bridgeEnter: tz(S.abattoirBridge, 'Onto the south catwalk: the first Lurker drops behind.', zone(21, 10, 29, 20, 0, 6)),
-  bridgeDeck: tz(S.abattoirBridge, 'On the middle deck: the Howler, the Butcher\'s hook.', zone(17, -6, 33, 6, 0, 6)),
+  flareEnter: tz(S.flareLine, 'Off the lift into the gallery: the pilot light turns the far corner.', zone(-60, FLARE.z0, -50, FLARE.z1, -1, 5)),
+  flareSpill: tz(S.flareLine, 'The player has passed the main: burst it behind them.', zone(-24, FLARE.z0, -14, FLARE.z1, -1, 5)),
+  flareCrew: tz(S.flareLine, 'At the dead flare crew.', zone(8, FLARE.z0, 20, FLARE.z1, -1, 5)),
+  bridgeEnter: tz(S.abattoirBridge, 'Onto the south catwalk: the first Lurker drops behind.', zone(21, 10, 29, 20, -1, 6)),
+  bridgeDeck: tz(S.abattoirBridge, 'On the middle deck: the Howler, the Butcher\'s hook.', zone(17, -6, 33, 6, -1, 6)),
   boil: tz(S.abattoirBridge, 'In the boil: it kills.', zone(CHAMBER.x0, CHAMBER.z0, CHAMBER.x1, CHAMBER.z1, HANG.sumpFloor, HANG.boilSurface)),
-  tallowEnter: tz(S.tallowBlackout, 'Into the Tallow Line: all eight lamps are on.', zone(10, TALLOW.z0, 20, TALLOW.z1, 0, 6)),
-  blackoutStart: tz(S.tallowBlackout, '18 m in: "We do not use it." Lamp 1 goes.', zone(-4, TALLOW.z0, 8, TALLOW.z1, 0, 6)),
-  tallowEnd: tz(S.tallowBlackout, 'At the Cage door, alone.', zone(TALLOW.x0, TALLOW.z0, -42, TALLOW.z1, 0, 6)),
-  cage: tz(S.theCage, 'In the Cage.', zone(CAGE.x0, CAGE.z0, CAGE.x1, CAGE.z1, 0, 3.6)),
-  pressEnter: tz(S.pressHall, 'Through the blast door onto the balcony.', zone(-62, PRESS.z0, -52, -12, 0, 5)),
-  pressArena: tz(S.pressHall, 'The whole hall.', zone(PRESS.x0, PRESS.z0, PRESS.x1, PRESS.z1, LV.pressFloor, CEIL.press)),
-  handoff: tz(S.pressHall, 'In the bulkhead tunnel: hand off to sump_kettle.', zone(-100, 2, -96, 10, LV.pressFloor, 1)),
+  tallowEnter: tz(S.tallowBlackout, 'Into the Tallow Line: all eight lamps are on.', zone(10, TALLOW.z0, 20, TALLOW.z1, -1, 6)),
+  blackoutStart: tz(S.tallowBlackout, '18 m in: "We do not use it." Lamp 1 goes.', zone(-4, TALLOW.z0, 8, TALLOW.z1, -1, 6)),
+  tallowEnd: tz(S.tallowBlackout, 'At the Cage door, alone.', zone(TALLOW.x0, TALLOW.z0, -42, TALLOW.z1, -1, 6)),
+  cage: tz(S.theCage, 'In the Cage.', zone(CAGE.x0, CAGE.z0, CAGE.x1, CAGE.z1, -1, 3.6)),
+  pressEnter: tz(S.pressHall, 'Through the blast door into the Press Hall.', zone(PRESS.x0, PRESS.z0, PRESS.x1, PRESS.z1, LV.pressFloor - 1, CEIL.press)),
+  pressArena: tz(S.pressHall, 'The whole hall.', zone(PRESS.x0, PRESS.z0, PRESS.x1, PRESS.z1, LV.pressFloor - 1, CEIL.press)),
+  handoff: tz(S.pressHall, 'In the bulkhead tunnel: hand off to sump_kettle.', zone(-100, 2, -96, 10, LV.pressFloor - 1, 1)),
 } as const satisfies Record<string, SectionZone>;
 
 // ------------------------------------------------------------------------------------------------

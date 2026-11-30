@@ -137,7 +137,7 @@ class Campaign implements CampaignSystem {
       const sp = (this.sump = new SumpDirector(ctx, this.runner, this.ui, () => this.host.film.playing));
       this.host.sumpCall = (name, arg) => { sp.call(name, arg); };
       // Preload Sump onRequest archetypes (gracefully ignores any model not yet baked).
-      void ctx.characters?.load?.(['spitter', 'hound', 'butcher', 'bloater', 'clone_haywire', 'howler', 'lurker', 'turned_bailiff', 'misprint']).catch(() => {});
+      void ctx.characters?.load?.(['tiamat', 'spitter', 'hound', 'butcher', 'bloater', 'clone_haywire', 'howler', 'lurker', 'turned_bailiff', 'misprint']).catch(() => {});
     }
     // A mission with friendly squads (Foreclosure, Desert Raid, Crossfire, The Sump) loads their bodies now.
     if (mission.id === 'desert_raid' || isCrossfireMissionId(mission.id) || isSumpMissionId(mission.id) || /"do":"(roster|battle)"/.test(JSON.stringify(mission.beats))) void ctx.allies?.preload();

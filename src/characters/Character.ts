@@ -731,6 +731,40 @@ export class Character implements CharacterInstance {
     }
   }
 
+  /** Restores a previously hidden/severed limb chain (used by Misprint's REPAIR winch). */
+  restoreLimb(boneIndex: number): void {
+    if (!this.hidden[boneIndex]) return;
+    const restoreChain = (b: number): void => {
+      this.hidden[b] = 0;
+      const boneObj = this.bones[b];
+      if (boneObj) {
+        boneObj.scale.setScalar(1);
+        if (this.bonesFrozen) boneObj.updateMatrix();
+      }
+      const capEntry = this.a.model.capByBone.get(b);
+      if (capEntry) {
+        const cap = this.allBones[capEntry.parentCap];
+        if (cap && this.activeCaps.has(cap)) {
+          cap.removeFromParent();
+          cap.scale.setScalar(COLLAPSED);
+          cap.updateMatrixWorld(true);
+          this.activeCaps.delete(cap);
+        }
+      }
+      for (const c of this.a.children[b]!) restoreChain(c);
+    };
+    restoreChain(boneIndex);
+    this.severed.clear();
+    for (let i = 0; i < this.bones.length; i++) {
+      if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
+    }
+    for (const p of this.props) {
+      if (!this.hidden[p.bone] && p.object.parent === this.bones[p.bone]) p.object.visible = true;
+    }
+    this.skeletonDirty = true;
+    this.setLod(this.lod, true);
+  }
+
   isHidden(boneIndex: number): boolean {
     return this.hidden[boneIndex] === 1;
   }

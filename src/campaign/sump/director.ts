@@ -300,12 +300,17 @@ export class SumpDirector {
   private built = false;
   private _tiamatSector: SumpTiamatSector | null = null;
   private _tiamatMode: SumpTiamatMode = 'idle';
+  private _liveAutoTiamat = false;
+  private _rimJuggRipCompleted = false;
   private _fallbackLeapTimer: number | null = null;
   private _exfilWaveState: TiamatExfilWaveState | null = null;
 
   private _misprint: MisprintBossController | null = null;
   private _damagedTitan: DamagedTitanController | null = null;
   private _remainder: RemainderBossController | null = null;
+  private _liveMisprintEnemy: Enemy | null = null;
+  private _liveDamagedTitanEnemy: Enemy | null = null;
+  private _liveRemainderEnemy: Enemy | null = null;
 
   private _visorPulseCount = 0;
   private _hologramWallMesh: THREE.Mesh | null = null;
@@ -344,6 +349,7 @@ export class SumpDirector {
   private readonly _lampOrigin = new THREE.Vector3();
   private readonly _lampForward = new THREE.Vector3(0, 0, -1);
   private readonly _playerPos = new THREE.Vector3();
+  private readonly _reactorLightPos = new THREE.Vector3();
 
   constructor(
     private readonly ctx: Ctx,
@@ -522,6 +528,15 @@ export class SumpDirector {
       this._bailiffsAlive = existing.bailiffsAlive;
     }
 
+    // Auto-attach live friendly TIAMAT from CallInsManager on Rim & Kettle maps when not injected
+    if (!this._tiamatSector && (mapId === SUMP_MAPS.rim || mapId === SUMP_MAPS.kettle)) {
+      const liveTiamat = this.resolveLiveTiamat();
+      if (liveTiamat) {
+        this._tiamatSector = new SumpTiamatSector(liveTiamat);
+        this._liveAutoTiamat = true;
+      }
+    }
+
     // Apply map baseline darkness grade immediately on entry
     this.depthDark.setDarkness(SUMP_MAP_DEPTH_BOUNDS[mapId].defaultGrade, true);
 
@@ -679,8 +694,18 @@ export class SumpDirector {
         playerPosition: { x: target.x, y: target.y, z: target.z },
       });
     }
+    if (this._liveDamagedTitanEnemy) {
+      if (this._liveDamagedTitanEnemy.alive) {
+        const p = this._liveDamagedTitanEnemy.position;
+        this._reactorLightPos.set(p.x, p.y + 2.2, p.z);
+        this.depthDark.pulseFireLight(this._reactorLightPos, 46, 0.16, 18);
+      } else {
+        this._liveDamagedTitanEnemy = null;
+      }
+    }
 
     // 5. Part 4 (`sump_kettle`): Colossal Remainder boss simulation & 3D presentation
+    this.syncLiveRemainderFromEnemy();
     if (this._remainder && this._remainder.getPhase() !== 'dormant') {
       this._remainder.update({
         dt,
@@ -705,9 +730,13 @@ export class SumpDirector {
   /** Clears transient per-attempt encounters without tearing down persistent controller wiring. */
   clear(): void {
     this._fallbackLeapTimer = null;
+    this._rimJuggRipCompleted = false;
     this._misprint = null;
     this._damagedTitan = null;
     this._remainder = null;
+    this._liveMisprintEnemy = null;
+    this._liveDamagedTitanEnemy = null;
+    this._liveRemainderEnemy = null;
     this._visorPulseCount = 0;
     this._packmuleExtractActive = false;
     this._packmuleProgress = 0;
@@ -730,6 +759,7 @@ export class SumpDirector {
     this.visor.dispose();
     this.sfx.dispose();
     this._tiamatSector = this.options.tiamat ? new SumpTiamatSector(this.options.tiamat) : null;
+    this._liveAutoTiamat = false;
     this._tiamatMode = 'idle';
     this._lastVatStats = null;
     this._lastTransition = null;
@@ -743,7 +773,11 @@ export class SumpDirector {
   private handleTiamatHoldEastRim(): boolean {
     this._fallbackLeapTimer = null;
     if (this._tiamatSector) {
-      this._tiamatSector.startEastHold();
+      if (this._liveAutoTiamat && !this._rimJuggRipCompleted) {
+        this._tiamatSector.startPlayerEscort({ deployIfNeeded: true });
+      } else {
+        this._tiamatSector.startEastHold({ deployIfNeeded: true });
+      }
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'east_hold';
@@ -753,9 +787,17 @@ export class SumpDirector {
 
   private handleTiamatLeapRipJugg(): boolean {
     if (this._tiamatSector) {
-      const jugg = this.options.findJuggernaut?.() ?? null;
+      if (!this._tiamatSector.tiamat.deployed) {
+        this._tiamatSector.startPlayerEscort({ deployIfNeeded: true });
+      }
+      const jugg = this.options.findJuggernaut?.() ?? this.findLiveJuggernautForRip();
       this._tiamatSector.triggerLeapJuggernaut(jugg, {
-        onSignal: (signal) => this.runner.signal(signal),
+        onSignal: (signal) => {
+          if (signal === SUMP_SIGNALS.tiamatRipDone) {
+            this._rimJuggRipCompleted = true;
+          }
+          this.runner.signal(signal);
+        },
       });
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
@@ -767,7 +809,11 @@ export class SumpDirector {
 
   private handleTiamatRampFarewell(): boolean {
     this._fallbackLeapTimer = null;
+    this._rimJuggRipCompleted = true;
     if (this._tiamatSector) {
+      if (!this._tiamatSector.tiamat.deployed) {
+        this._tiamatSector.startEastHold({ deployIfNeeded: true });
+      }
       this._tiamatSector.startRampFarewell();
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
@@ -1225,6 +1271,69 @@ export class SumpDirector {
     );
   }
 
+  private resolveLiveTiamat(): TiamatAlly | null {
+    const prog = this.ctx?.progression as
+      | { callInsManager?: { tiamat?: TiamatAlly } }
+      | undefined;
+    return prog?.callInsManager?.tiamat ?? null;
+  }
+
+  private findLiveJuggernautForRip(): Enemy | null {
+    const alive = (this.ctx?.enemies as unknown as { alive?: readonly Enemy[] } | undefined)?.alive;
+    if (!alive || alive.length === 0) return null;
+    const juggs = alive.filter((e) => e.alive && e.id === 'juggernaut');
+    if (juggs.length === 0) return null;
+    if (juggs.length === 1) return juggs[0]!;
+    // Prefer the Juggernaut closest to `tiamat_leap_target` (Juggernaut #2) so the player keeps Juggernaut #1.
+    const tx = TIAMAT_SECTOR_CONFIG.leapTarget[0];
+    const tz = TIAMAT_SECTOR_CONFIG.leapTarget[2];
+    let best = juggs[juggs.length - 1]!;
+    let bestD = Infinity;
+    for (const j of juggs) {
+      const d = Math.hypot(j.position.x - tx, j.position.z - tz);
+      if (d < bestD) {
+        bestD = d;
+        best = j;
+      }
+    }
+    return best;
+  }
+
+  private syncLiveRemainderFromEnemy(): void {
+    const enemy = this._liveRemainderEnemy;
+    const rem = this._remainder;
+    if (!enemy || !rem) return;
+    const frac = enemy.alive && enemy.maxHealth > 0
+      ? Math.max(0, enemy.health / enemy.maxHealth)
+      : 0;
+    const phase = rem.getPhase();
+    if (phase === 'receiving' && frac <= 0.68) {
+      for (const idx of [0, 1, 2] as const) {
+        if (rem.getIntakeView(idx).health > 0) {
+          rem.damageIntake(idx, 99999, { bypassPlates: true });
+        }
+      }
+    }
+    if (rem.getPhase() === 'arrears' && frac <= 0.36) {
+      for (const side of ['L', 'R'] as const) {
+        for (const seg of [0, 1, 2] as const) {
+          rem.damageArmSegment(side, seg, 99999);
+        }
+      }
+    }
+    if (rem.getPhase() === 'open_lid' && frac <= 0.2) {
+      for (const b of [0, 1] as const) {
+        if (rem.getBrakeView(b).health > 0) {
+          rem.damageLidBrake(b, 99999);
+        }
+      }
+    }
+    if (!enemy.alive && rem.getPhase() !== 'dead') {
+      rem.damageCore(999999);
+      this._liveRemainderEnemy = null;
+    }
+  }
+
   private bindChainEvents(): void {
     this.unbindChainEvents();
     const events = this.ctx?.events as
@@ -1232,13 +1341,33 @@ export class SumpDirector {
       | undefined;
     if (!events || typeof events.on !== 'function') return;
 
+    const offSpawn = events.on('enemy:spawned', (payload) => {
+      const enemy = (payload as { enemy?: Enemy } | undefined)?.enemy;
+      if (!enemy) return;
+      if (enemy.id === 'damaged_titan') {
+        this._liveDamagedTitanEnemy = enemy;
+        // Dramatic drop from the Press Hall rendering hook onto the floor navmesh
+        enemy.entrance = 'boss';
+        enemy.airborne = true;
+        enemy.groundY = PRESS.floorY;
+        enemy.position.y = PRESS.floorY + 8;
+        enemy.verticalSpeed = -18;
+        this.handleDamagedTitanDrop();
+      } else if (enemy.id === 'misprint') {
+        this._liveMisprintEnemy = enemy;
+        this.handleMisprintStart();
+      } else if (enemy.id === 'remainder') {
+        this._liveRemainderEnemy = enemy;
+        this.handleRemainderWake();
+      }
+    });
     const offKill = events.on('enemy:killed', () => {
       recordSumpKill(1);
     });
     const offSever = events.on('gore:sever', () => {
       recordSumpLimbSever(1);
     });
-    this._eventUnsubs.push(offKill, offSever);
+    this._eventUnsubs.push(offSpawn, offKill, offSever);
   }
 
   private unbindChainEvents(): void {
@@ -1412,7 +1541,11 @@ export class SumpDirector {
     }
 
     if (this._misprintBodyPivot) {
-      this._misprintBodyPivot.position.copy(this._misprint.position);
+      if (this._liveMisprintEnemy?.alive) {
+        this._misprintBodyPivot.position.copy(this._liveMisprintEnemy.position);
+      } else {
+        this._misprintBodyPivot.position.copy(this._misprint.position);
+      }
       this._misprintBodyPivot.updateMatrixWorld(true);
     }
     if (this._misprintCableRig) {

@@ -22,7 +22,9 @@ import { clamp, dampAngle } from '../../core/math';
 import type { Enemy } from '../../enemies/Enemy';
 import {
   EAST_RIM,
+  FACE,
   HAUL_RAMP,
+  LANE,
   LV,
   SLURRY_TRENCH,
   SUMP_RIM_ANCHORS,
@@ -518,6 +520,13 @@ export function tiamatLeapJuggernaut(
     landingTarget.x - tiamat.position.x,
     landingTarget.z - tiamat.position.z,
   );
+  const shortLipLeap = !options.peakY && leapDistance < 20;
+  const effectivePeakY = shortLipLeap
+    ? Math.max(tiamat.position.y, landingTarget.y) + clamp(leapDistance * 0.45 + 3.5, 4.5, 11)
+    : peakY;
+  const effectiveDuration = shortLipLeap && !options.leapDuration
+    ? clamp(0.45 + leapDistance * 0.025, 0.5, 0.85)
+    : leapDuration;
 
   // Purely friendly & lift East Rim leash for the scripted crossing
   tiamat.setPurelyFriendly(true);
@@ -527,8 +536,8 @@ export function tiamatLeapJuggernaut(
 
   tiamat.triggerLeapSlam(landingTarget, true, {
     maxRange: Math.max(100, leapDistance + 10),
-    peakY,
-    duration: leapDuration,
+    peakY: effectivePeakY,
+    duration: effectiveDuration,
     windup: windupDuration,
     lockTarget: true,
     preserveTargetY: true,
@@ -1094,10 +1103,18 @@ export function tiamatExfilWave(options: TiamatExfilWaveOptions = {}): TiamatExf
 
 export type SumpTiamatMode =
   | 'idle'
+  | 'player_escort'
   | 'east_hold'
   | 'leap_juggernaut'
   | 'ramp_farewell'
   | 'exfil_wave';
+
+export interface TiamatPlayerEscortOptions {
+  /** Initial world deploy position on the player's side of the Rim (default: `[-10, 0, 84]`). */
+  readonly deployAt?: THREE.Vector3;
+  /** Deploy TIAMAT if not already deployed (default: `true`). */
+  readonly deployIfNeeded?: boolean;
+}
 
 /**
  * Convenience mission director facade orchestrating TIAMAT across Part 1 (`sump_rim`)
@@ -1128,6 +1145,44 @@ export class SumpTiamatSector {
   get leapJuggernaut(): TiamatLeapJuggernautController | null { return this.leapCtrl; }
   get rampFarewell(): TiamatRampFarewellController | null { return this.farewellCtrl; }
   get exfilWave(): TiamatExfilWaveState | null { return this.exfilCtrl; }
+
+  /**
+   * Deploys and runs purely-friendly TIAMAT directly beside the player on the west side of the
+   * Rim (Pad -> Line One -> The Spoil -> The Lip), clamped strictly west of the Slurry Trench.
+   */
+  startPlayerEscort(options: TiamatPlayerEscortOptions = {}): void {
+    this.eastHoldCtrl?.release();
+    this.eastHoldCtrl = null;
+    this.leapCtrl = null;
+    this.farewellCtrl = null;
+    this.exfilCtrl = null;
+
+    this.tiamat.setPurelyFriendly(true);
+    const deployAt = options.deployAt
+      ? options.deployAt.clone()
+      : new THREE.Vector3(-10, LV.ground, 84);
+    const yaw = planYawToTiamatYaw(FACE.north);
+    if ((options.deployIfNeeded !== false) && !this.tiamat.deployed) {
+      this.tiamat.deploy(deployAt, yaw);
+    }
+
+    const escortConstraint: TiamatSectorConstraint = {
+      anchor: new THREE.Vector3(-14, LV.ground, 54),
+      radius: 95,
+      minX: LANE.x0 + 2,
+      maxX: SLURRY_TRENCH.x0 - 2,
+      minZ: LANE.z0 + 2,
+      maxZ: LANE.z1 - 4,
+      disablePlayerFollow: false,
+      disableAutonomousLeap: false,
+      allowCrossBoundaryFire: true,
+      idleYaw: yaw,
+      moveGoal: null,
+      holdFire: false,
+    };
+    this.tiamat.setSectorConstraint(escortConstraint);
+    this.mode = 'player_escort';
+  }
 
   /** Starts (or re-engages) TIAMAT's 26 m East Rim hold around `tiamat_east_anchor`. */
   startEastHold(options: TiamatEastHoldOptions = {}): TiamatEastHoldController {
@@ -1194,6 +1249,8 @@ export class SumpTiamatSector {
     this.tiamat.setPurelyFriendly(true);
 
     switch (this.mode) {
+      case 'player_escort':
+        break;
       case 'east_hold':
         this.eastHoldCtrl?.update(dt);
         break;
@@ -1215,11 +1272,18 @@ export class SumpTiamatSector {
     }
 
     if (!this.isCrossingTrench && this.tiamat.deployed && this.tiamat.alive) {
-      enforceSlurryTrenchBoundary(this.tiamat, {
-        side: 'tiamat',
-        allowScriptedCrossing: false,
-        margin: TIAMAT_SECTOR_CONFIG.eastMinX - EAST_RIM.x0,
-      });
+      if (this.mode === 'player_escort') {
+        enforceSlurryTrenchBoundary(this.tiamat, {
+          side: 'player',
+          margin: 1.5,
+        });
+      } else {
+        enforceSlurryTrenchBoundary(this.tiamat, {
+          side: 'tiamat',
+          allowScriptedCrossing: false,
+          margin: TIAMAT_SECTOR_CONFIG.eastMinX - EAST_RIM.x0,
+        });
+      }
     }
   }
 }

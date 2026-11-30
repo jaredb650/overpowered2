@@ -279,13 +279,13 @@ const R = KETTLE.radius;
 export const TRIGGERS = {
   throatEnter: tz(S.throatDescent, 'Off the landing into the Throat: The Remainder\'s chorus comes up it.', zone(18, 61, 27, 70, 7, 15)),
   throatCache: tz(S.throatDescent, 'At the cache, half way down.', zone(0, 54, 12, 66, 2, 10)),
-  throatFoot: tz(S.throatDescent, 'The foot of the Throat: the Kettle opens out ahead.', zone(-3.5, 38, 3.5, 46, 0, 6)),
-  bossStart: tz(S.remainderBoss, 'Six metres into the Kettle: the door seals, The Remainder wakes.', zone(-8, 22, 8, 30, 0, 6)),
-  arena: tz(S.remainderBoss, 'The whole Kettle, floor to Lid. Test by distance from the centre as well: it is round.', zone(-R, -R, R, R, 0, HANG.lid)),
+  throatFoot: tz(S.throatDescent, 'The foot of the Throat: the Kettle opens out ahead.', zone(-3.5, 38, 3.5, 46, -1, 6)),
+  bossStart: tz(S.remainderBoss, 'Into the Kettle: the door seals, The Remainder wakes.', zone(-R, -R, R, 34, -1, 10)),
+  arena: tz(S.remainderBoss, 'The whole Kettle, floor to Lid. Test by distance from the centre as well: it is round.', zone(-R, -R, R, R, -1, HANG.lid)),
   terrace: tz(S.remainderBoss, 'Up on the Terrace Ring or above it.', zone(-R, -R, R, R, LV.terrace - 0.5, HANG.lid)),
   brakeEast: tz(S.remainderBoss, 'On the east brake gantry.', zone(27, -8, R, 8, LV.gantry - 0.5, HANG.lid)),
   brakeWest: tz(S.remainderBoss, 'On the west brake gantry.', zone(-R, -8, -27, 8, LV.gantry - 0.5, HANG.lid)),
-  hackStand: tz(S.seraphimHack, 'The floor south of the column: the hijack plays while the player is free to walk.', zone(-14, 10, 14, 34, 0, 6)),
+  hackStand: tz(S.seraphimHack, 'The floor south of the column: the hijack plays while the player is free to walk.', zone(-14, 10, 14, 34, -1, 6)),
   exfilBoard: tz(S.extraction, 'On the Packmule\'s ramp.', zone(-4, 12, 4, 22, 12.5, 20)),
 } as const satisfies Record<string, SectionZone>;
 
