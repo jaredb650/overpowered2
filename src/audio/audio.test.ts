@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DamageResult, EnemyInstance, PerkId, PickupKind, PowerupId } from '../core/gameplay';
-import type { AudioSystem, Ctx, DamageType, GameEvents, PlayOptions, SurfaceKind } from '../core/contracts';
+import type { AudioSystem, Ctx, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
 import { arbitrate, type VoiceSlot } from './allocator';
 import { analyze, checkStats, loudness, type AudioStats } from './analyze';
@@ -228,9 +228,21 @@ describe('sample packs', () => {
   });
 
   it('leaves nothing in the folder that the catalogue does not use', () => {
-    const used = new Set(packs.flatMap(d => d.files!.map(f => f.split('/').pop()!)));
-    const onDisk = readdirSync(join(__dirname, '../../public/audio/sfx/gore')).filter(f => f.endsWith('.mp3'));
-    expect(onDisk.filter(f => !used.has(f))).toEqual([]);
+    const used = new Set(
+      [...CATALOG.values()].flatMap(d => [
+        ...(d.files ?? []).map(f => f.split('/').pop()!),
+        ...(d.file ? [d.file.split('/').pop()!] : []),
+      ]),
+    );
+    for (const folder of ['gore', 'ragdoll']) {
+      const dir = join(__dirname, '../../public/audio/sfx', folder);
+      const onDisk = readdirSync(dir).filter(f => f.endsWith('.mp3'));
+      expect(onDisk.filter(f => !used.has(f)), folder).toEqual([]);
+      for (const file of onDisk) {
+        expect(statSync(join(dir, file)).size, `${folder}/${file}`).toBeGreaterThan(1000);
+        expect(credits, `${folder}/${file}`).toContain(file);
+      }
+    }
   });
 
   it('never stand in the way of what must be heard', () => {
@@ -588,6 +600,205 @@ describe('body hit reactions', () => {
     kill({}, 'bomber');
     expect(r.count('kill_body')).toBe(1);
     expect(r.count('gib_rain')).toBe(1);
+  });
+});
+
+describe('ragdoll audio', () => {
+  interface LoopRec {
+    id: string;
+    alive: boolean;
+    volume: number;
+    pitch: number;
+    stopped: boolean;
+    pos: Vector3;
+    handle: LoopHandle;
+  }
+
+  const rig = (
+    raycast?: (origin: Vector3, dir: Vector3, maxDist: number, mask: number, out: RayHit) => boolean,
+    slides: RagdollSlide[] = [],
+  ) => {
+    const plays: { id: string; volume: number; pitch: number }[] = [];
+    const loops: LoopRec[] = [];
+    const ctx = makeCtx({
+      player: { position: new Vector3() } as unknown as Ctx['player'],
+      enemies: { alive: [] } as unknown as Ctx['enemies'],
+      physics: raycast ? ({ raycastInto: raycast } as unknown as Ctx['physics']) : undefined,
+      gore: { slidingRagdolls: () => slides } as unknown as Ctx['gore'],
+    });
+    const audio = {
+      play: (id: string, o: PlayOptions = {}) => plays.push({ id, volume: o.volume ?? 1, pitch: o.pitch ?? 1 }),
+      startLoop: (id: string, o: LoopOptions = {}): LoopHandle => {
+        const rec: LoopRec = {
+          id,
+          alive: true,
+          volume: o.volume ?? 1,
+          pitch: o.pitch ?? 1,
+          stopped: false,
+          pos: o.position ? o.position.clone() : new Vector3(),
+          handle: null as unknown as LoopHandle,
+        };
+        rec.handle = {
+          get alive() { return rec.alive; },
+          setVolume(v: number) { rec.volume = v; },
+          setPitch(p: number) { rec.pitch = p; },
+          setPosition(pos: Vector3) { rec.pos.copy(pos); },
+          stop() { rec.alive = false; rec.stopped = true; },
+        };
+        loops.push(rec);
+        return rec.handle;
+      },
+    } as unknown as AudioSystem;
+    const reactions = new Reactions(ctx, audio);
+    const step = (n = 1, dt = 1 / 60) => {
+      for (let i = 0; i < n; i++) {
+        reactions.update(dt, null);
+        ctx.time.tick(dt);
+      }
+    };
+    const count = (id: string) => plays.filter(p => p.id === id).length;
+    return { ctx, reactions, plays, loops, step, count };
+  };
+
+  it('probes along -dir to catch walls, falls back downward, and honors corpse-pile flesh overrides', () => {
+    const probes: Vector3[] = [];
+    const r = rig((_o, dir, _max, _mask, out) => {
+      probes.push(dir.clone());
+      // Wall on +X is glass; floor below (-Y) is dirt.
+      if (dir.x > 0.7) { out.surface = 'glass'; return true; }
+      if (dir.y < -0.7) { out.surface = 'dirt'; return true; }
+      return false;
+    });
+
+    // Rebound direction is -X -> probes +X wall -> glass impact.
+    r.ctx.events.emit('gore:impact', {
+      position: new Vector3(0, 1, 4), strength: 0.6, kind: 'body', dir: new Vector3(-1, 0, 0),
+    });
+    expect(r.count('ragdoll_impact_glass')).toBe(1);
+    expect(probes[0]!.x).toBeGreaterThan(0.9);
+
+    // Rebound direction is +X -> probes -X (miss) -> falls back down (-Y) -> dirt impact.
+    r.ctx.events.emit('gore:impact', {
+      position: new Vector3(0, 1, 4), strength: 0.6, kind: 'body', dir: new Vector3(1, 0, 0),
+    });
+    expect(r.count('ragdoll_impact_dirt')).toBe(1);
+
+    // Explicit corpse-on-corpse surface override bypasses world raycast and plays flesh pile impact.
+    r.ctx.events.emit('gore:impact', {
+      position: new Vector3(0, 1, 4), strength: 0.6, kind: 'body', surface: 'flesh',
+    });
+    expect(r.count('ragdoll_impact_flesh')).toBe(1);
+  });
+
+  it('routes impacts by velocity band, surface, part kind, armor, and machine material', () => {
+    let floorSurface: SurfaceKind = 'concrete';
+    const r = rig((_o, _dir, _max, _mask, out) => {
+      out.surface = floorSurface;
+      return true;
+    });
+    const emit = (over: Partial<GameEvents['gore:impact']>) => {
+      r.ctx.events.emit('gore:impact', {
+        position: new Vector3(0, 0, 5), strength: 0.55, kind: 'body', ...over,
+      });
+    };
+
+    // Velocity bands on concrete: soft (<0.45), medium, hard slam (>=0.72 layers ragdoll_impact_hard).
+    emit({ strength: 0.35 });
+    emit({ strength: 0.58 });
+    emit({ strength: 0.85 });
+    expect(r.count('ragdoll_impact_soft')).toBe(1);
+    expect(r.count('body_fall_concrete')).toBe(2);
+    expect(r.count('ragdoll_impact_hard')).toBe(1);
+
+    // Metal surface routes limbs & heads to their dedicated metal thuds.
+    r.step(60);
+    r.plays.length = 0;
+    floorSurface = 'metal';
+    emit({ kind: 'limb', strength: 0.5 });
+    emit({ kind: 'head', strength: 0.5 });
+    expect(r.count('limb_thud_metal')).toBe(1);
+    expect(r.count('head_thud_metal')).toBe(1);
+
+    // Armored ragdoll layers armor thud and close-range gear rattle.
+    r.step(60);
+    r.plays.length = 0;
+    floorSurface = 'concrete';
+    emit({ material: 'armored', strength: 0.6 });
+    expect(r.count('body_fall_concrete')).toBe(1);
+    expect(r.count('ragdoll_armor_thud')).toBe(1);
+    expect(r.count('ragdoll_gear_rattle')).toBe(1);
+
+    // Machine ragdoll uses mechanical bumps and impacts instead of flesh/concrete falls.
+    r.step(60);
+    r.plays.length = 0;
+    emit({ material: 'machine', strength: 0.15 });
+    emit({ material: 'machine', strength: 0.7 });
+    expect(r.count('mech_ragdoll_bump')).toBe(2);
+    expect(r.count('mech_ragdoll_impact')).toBe(1);
+    expect(r.count('body_fall_concrete')).toBe(0);
+    expect(r.count('ragdoll_bump')).toBe(0);
+  });
+
+  it('plays loose movement foley inside detail range on its own token bucket', () => {
+    const r = rig();
+    r.ctx.events.emit('gore:rustle', { position: new Vector3(0, 1, 5), strength: 0.6, material: 'flesh', kind: 'rustle' });
+    r.ctx.events.emit('gore:rustle', { position: new Vector3(0, 1, 5), strength: 0.6, material: 'armored', kind: 'gear' });
+    r.ctx.events.emit('gore:rustle', { position: new Vector3(0, 1, 5), strength: 0.7, material: 'flesh', kind: 'joint' });
+    // Burst cap is 3; a 4th in the same frame is dropped, and distant (>18 m) rustles are culled.
+    r.ctx.events.emit('gore:rustle', { position: new Vector3(0, 1, 5), strength: 0.8, material: 'flesh', kind: 'rustle' });
+    expect(r.count('ragdoll_rustle')).toBe(1);
+    expect(r.count('ragdoll_gear_rattle')).toBe(1);
+    expect(r.count('ragdoll_joint_crack')).toBe(1);
+
+    r.step(60);
+    r.plays.length = 0;
+    r.ctx.events.emit('gore:rustle', { position: new Vector3(0, 1, 30), strength: 0.9, material: 'flesh', kind: 'joint' });
+    expect(r.count('ragdoll_joint_crack')).toBe(0);
+  });
+
+  it('drives a 3-slot continuous scrape loop pool with surface swaps and clean shutdown', () => {
+    let surface: SurfaceKind = 'concrete';
+    const slides: RagdollSlide[] = [
+      { id: 1, position: new Vector3(0, 0, 3), speed: 4.0, material: 'flesh', wet: false },
+      { id: 2, position: new Vector3(0, 0, 5), speed: 3.5, material: 'machine', wet: false },
+      { id: 3, position: new Vector3(0, 0, 7), speed: 3.5, material: 'flesh', wet: true },
+      // 4th farther ragdoll must not steal a slot beyond the 3-slot cap.
+      { id: 4, position: new Vector3(0, 0, 15), speed: 5.0, material: 'flesh', wet: false },
+    ];
+    const r = rig((_o, _dir, _max, _mask, out) => {
+      out.surface = surface;
+      return true;
+    }, slides);
+
+    r.step(1, 0.1);
+    expect(r.loops.map(l => l.id)).toEqual([
+      'ragdoll_scrape_concrete_loop',
+      'mech_ragdoll_scrape_loop',
+      'ragdoll_scrape_wet_loop',
+    ]);
+    expect(r.loops.filter(l => l.alive).length).toBe(3);
+
+    // Moving onto metal swaps flesh/wet scrapes to metal on the next scan tick while keeping machine on mech scrape.
+    surface = 'metal';
+    r.step(2, 0.1);
+    expect(r.loops.filter(l => l.alive).map(l => l.id).sort()).toEqual([
+      'mech_ragdoll_scrape_loop',
+      'ragdoll_scrape_metal_loop',
+      'ragdoll_scrape_metal_loop',
+    ]);
+
+    // Stopping all ragdolls releases every active loop after the short hold window.
+    slides.length = 0;
+    r.step(3, 0.05);
+    expect(r.loops.filter(l => l.alive).length).toBe(0);
+
+    // Dirt surface selection and reset() cleanup.
+    surface = 'dirt';
+    slides.push({ id: 5, position: new Vector3(0, 0, 4), speed: 3.0, material: 'flesh', wet: false });
+    r.step(2, 0.1);
+    expect(r.loops.filter(l => l.alive).map(l => l.id)).toEqual(['ragdoll_scrape_dirt_loop']);
+    r.reactions.reset();
+    expect(r.loops.filter(l => l.alive).length).toBe(0);
   });
 });
 

@@ -154,11 +154,13 @@ export class SoundBank {
 
   private storeSample(def: SoundDef, decoded: readonly AudioBuffer[]): void {
     const sound = this.sounds.get(def.id)!;
-    const buffers = decoded.map(b => {
-      const trimmed = trimSilence(b);
-      this.leadTrim.set(def.id, trimmed.leadSeconds);
-      return trimmed.buffer;
-    });
+    const buffers = def.loop
+      ? [...decoded]
+      : decoded.map(b => {
+          const trimmed = trimSilence(b);
+          this.leadTrim.set(def.id, trimmed.leadSeconds);
+          return trimmed.buffer;
+        });
     // The first game's samples keep their balance. Packs come from anywhere, so they are matched like synth sounds.
     if (def.files) {
       const mean = buffers.reduce((sum, b) => sum + loudness(channelsOf(b), b.sampleRate), 0) / buffers.length;

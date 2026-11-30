@@ -1,0 +1,379 @@
+/**
+ * HL2/GMod-style loose ragdoll audio controller.
+ *
+ * Turns gore's physics signals into four acoustic channels without touching Rapier contact queues:
+ *   1. Directional impacts (Body Material × World Surface × Velocity Band × Part Kind).
+ *   2. Micro-bumps & settling knocks (`ragdoll_bump` / `mech_ragdoll_bump`) on their own token budget.
+ *   3. Loose movement foley (`ragdoll_rustle`, `ragdoll_gear_rattle`, `ragdoll_joint_crack`) on a close-range budget.
+ *   4. 3-slot continuous 3D scrape loop pool (`ragdoll_scrape_*_loop` / `mech_ragdoll_scrape_loop`) driven by slide speed.
+ */
+import { Vector3 } from 'three';
+import {
+  CG, type AudioSystem, type Ctx, type GameEvents, type LoopHandle, type LoopOptions, type PlayOptions,
+  type RagdollSlide, type RayHit, type SurfaceKind,
+} from '../core/contracts';
+import { clamp, lerp, rand } from '../core/math';
+import { DEAD_HANDLE } from './voices';
+
+/** Landings past this range are never worth a voice. */
+const LANDING_RANGE = 55;
+/** Full multi-limb, directional-probe, rustle, and gear-rattle detail inside this radius. */
+const DETAIL_RANGE = 18;
+/** Continuous scrape loops are audible within this radius. */
+const SCRAPE_RANGE = 25;
+
+/** Token budgets: landings, micro-bumps, and loose-motion foley never steal from each other. */
+const LANDING_RATE = 9;
+const LANDING_BURST = 5;
+const BUMP_RATE = 6;
+const BUMP_BURST = 3;
+const FOLEY_RATE = 5;
+const FOLEY_BURST = 3;
+
+/** Contact strength thresholds. */
+const BUMP_BELOW = 0.25;
+const SOFT_BODY_BELOW = 0.45;
+const WET_LAYER_AT = 0.55;
+const HARD_SLAM_AT = 0.72;
+const DRAG_AT = 0.7;
+const DRAG_CHANCE = 0.15;
+const DRIP_CHANCE = 0.35;
+
+/** Surface probe length (along -dir for wall/floor impacts, or straight down for scrapes). */
+const SURFACE_PROBE = 1.6;
+const HARD_SURFACES: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['metal', 'grate', 'armor', 'energy']);
+
+/** Continuous sliding scrape loop pool: at most 3 simultaneous 3D loops so gunfire keeps its headroom. */
+const SCRAPE_SLOTS = 3;
+const SCRAPE_SCAN_SECONDS = 0.1;
+const SCRAPE_START_SPEED = 0.75;
+const SCRAPE_STOP_SPEED = 0.5;
+const SCRAPE_HOLD_SECONDS = 0.08;
+const SCRAPE_FULL_SPEED = 8.0;
+
+interface ScrapeSlot {
+  uid: number;
+  loopId: string;
+  handle: LoopHandle;
+  hold: number;
+  readonly pos: Vector3;
+}
+
+export class RagdollAudio {
+  private readonly playOpts: PlayOptions = {};
+  private readonly loopOpts: LoopOptions = {};
+  private readonly probeFrom = new Vector3();
+  private readonly probeDir = new Vector3();
+  private readonly probeDown = new Vector3(0, -1, 0);
+  private readonly probeHit: RayHit = {
+    point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null,
+  };
+
+  private landingTokens = LANDING_BURST;
+  private bumpTokens = BUMP_BURST;
+  private foleyTokens = FOLEY_BURST;
+
+  private readonly scrapes: ScrapeSlot[] = Array.from({ length: SCRAPE_SLOTS }, () => ({
+    uid: -1, loopId: '', handle: DEAD_HANDLE, hold: 0, pos: new Vector3(),
+  }));
+  private scrapeClock = 0;
+
+  constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {}
+
+  private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0): void {
+    const o = this.playOpts;
+    o.position = position;
+    o.volume = volume;
+    o.pitch = pitch;
+    o.delay = delay;
+    this.audio.play(id, o);
+  }
+
+  /** Probes what surface a ragdoll struck: casts along `-dir` first (walls/ceilings/floors), then falls back downward. */
+  private probeSurface(position: Vector3, dir?: Vector3): SurfaceKind {
+    const physics = this.ctx.physics;
+    if (!physics?.raycastInto) return 'concrete';
+    if (dir && dir.lengthSq() > 0.01) {
+      this.probeDir.copy(dir).normalize();
+      this.probeFrom.copy(position).addScaledVector(this.probeDir, 0.25);
+      this.probeDir.negate();
+      if (physics.raycastInto(this.probeFrom, this.probeDir, SURFACE_PROBE, CG.World, this.probeHit)) {
+        return this.probeHit.surface;
+      }
+    }
+    this.probeFrom.copy(position);
+    this.probeFrom.y += 0.3;
+    if (physics.raycastInto(this.probeFrom, this.probeDown, SURFACE_PROBE, CG.World, this.probeHit)) {
+      return this.probeHit.surface;
+    }
+    return 'concrete';
+  }
+
+  /** Squared distance from the listener, defaulting to 0 in player-less sandboxes where `player` is a no-op stub. */
+  private listenerDistSq(position: Vector3): number {
+    const p = this.ctx.player?.position;
+    return p && typeof p.x === 'number' ? position.distanceToSquared(p) : 0;
+  }
+
+  /** Handles `gore:impact` events. Payload is reused by Gore, so nothing is retained. */
+  onImpact(e: GameEvents['gore:impact']): void {
+    const { position, strength, kind } = e;
+    if (!Number.isFinite(strength)) return;
+    const distSq = this.listenerDistSq(position);
+    if (distSq > LANDING_RANGE * LANDING_RANGE) return;
+
+    const material = e.material ?? 'flesh';
+    const massScale = e.massScale ?? 1;
+    const massPitch = clamp(1 / Math.pow(Math.max(massScale, 0.25), 0.22), 0.78, 1.18);
+    const close = distSq <= DETAIL_RANGE * DETAIL_RANGE;
+
+    // Micro-bump / settling knock band (below 0.25) on its own token budget.
+    if (kind !== 'organ' && strength < BUMP_BELOW) {
+      if (this.bumpTokens < 1) return;
+      this.bumpTokens--;
+      const bumpVol = 0.55 + 1.8 * strength;
+      const bumpPitch = (kind === 'body' ? rand(0.9, 1) : rand(1.05, 1.2)) * massPitch;
+      if (material === 'machine') {
+        this.play('mech_ragdoll_bump', position, bumpVol, bumpPitch);
+      } else {
+        this.play('ragdoll_bump', position, bumpVol, bumpPitch);
+        if (material === 'armored' && close && strength > 0.14 && this.foleyTokens >= 1) {
+          this.foleyTokens--;
+          this.play('ragdoll_gear_rattle', position, 0.26 + strength * 0.85, rand(0.92, 1.08), 0.015);
+        }
+      }
+      return;
+    }
+
+    // Distance LOD: beyond 18 m, skip quiet limb/head taps so distant fights keep headroom for bodies.
+    if (!close && kind !== 'body' && kind !== 'organ' && strength < 0.45) return;
+
+    if (this.landingTokens < 1) return;
+    this.landingTokens--;
+
+    const volume = 0.35 + 0.65 * strength;
+    const pitch = (1.08 - 0.16 * strength) * massPitch;
+    const isWet = e.wet !== false && strength > WET_LAYER_AT;
+
+    // Machine ragdolls (skitter, drone, titan) always sound metallic/mechanical.
+    if (material === 'machine') {
+      const partPitch = kind === 'body' ? pitch : pitch * 1.15;
+      this.play('mech_ragdoll_impact', position, volume, partPitch);
+      if (strength > 0.62) this.play('mech_ragdoll_bump', position, volume * 0.55, partPitch * 0.9, 0.045);
+      return;
+    }
+
+    if (kind === 'organ') {
+      this.play(isWet ? (Math.random() < 0.5 ? 'gore_splat' : 'organ_splat') : 'blood_squish', position, volume, pitch);
+      if (isWet) this.play('blood_splash', position, volume * 0.75, pitch, 0.02);
+      if (Math.random() < DRIP_CHANCE) this.play('blood_drip', position, volume * 0.8, 1, rand(0.15, 0.4));
+      return;
+    }
+
+    const surface = e.surface ?? (kind === 'body' || close ? this.probeSurface(position, e.dir) : 'concrete');
+    const isMetal = HARD_SURFACES.has(surface);
+
+    switch (kind) {
+      case 'body': {
+        if (surface === 'dirt') {
+          this.play('ragdoll_impact_dirt', position, volume, pitch);
+        } else if (surface === 'flesh') {
+          this.play('ragdoll_impact_flesh', position, volume, pitch);
+        } else if (surface === 'glass') {
+          this.play('ragdoll_impact_glass', position, volume, pitch);
+        } else if (isMetal) {
+          this.play('body_fall_metal', position, strength < SOFT_BODY_BELOW ? volume * 0.85 : volume, pitch);
+          if (strength < SOFT_BODY_BELOW) this.play('ragdoll_impact_soft', position, volume * 0.5, pitch, 0.01);
+        } else if (strength < SOFT_BODY_BELOW) {
+          this.play('ragdoll_impact_soft', position, volume, pitch);
+        } else {
+          this.play('body_fall_concrete', position, volume, pitch);
+        }
+
+        // High-speed wall/floor slam weight layer.
+        if (strength >= HARD_SLAM_AT) {
+          this.play('ragdoll_impact_hard', position, volume * 0.82, pitch * 0.96, 0.006);
+        }
+        // Armored gear thud & tactical rattle layer.
+        if (material === 'armored' && strength >= 0.32) {
+          this.play('ragdoll_armor_thud', position, volume * 0.72, pitch, 0.008);
+          if (close && strength >= 0.52) {
+            this.play('ragdoll_gear_rattle', position, volume * 0.5, rand(0.92, 1.08), 0.055);
+          }
+        }
+        if (isWet) this.play('flesh_slosh', position, volume * 0.6, pitch, 0.03);
+        if (surface === 'lava') this.play('char_sizzle', position, volume * 0.8, rand(0.9, 1.1), 0.02);
+        if (e.wet !== false && strength > DRAG_AT && Math.random() < DRAG_CHANCE) {
+          this.play('body_drag', position, volume * 0.65, 1, 0.12);
+        }
+        break;
+      }
+      case 'limb': {
+        if (isMetal) this.play('limb_thud_metal', position, volume, pitch);
+        else if (surface === 'flesh') this.play('ragdoll_impact_flesh', position, volume * 0.8, pitch * 1.12);
+        else if (surface === 'glass') this.play('ragdoll_impact_glass', position, volume * 0.75, pitch * 1.15);
+        else if (surface === 'dirt') this.play('ragdoll_impact_dirt', position, volume * 0.75, pitch * 1.15);
+        else this.play('limb_thud', position, volume, pitch);
+        if (material === 'armored' && strength >= 0.45) {
+          this.play('ragdoll_armor_thud', position, volume * 0.45, pitch * 1.18, 0.008);
+        }
+        if (isWet) this.play('gore_splat', position, volume * 0.7, pitch, 0.01);
+        break;
+      }
+      case 'head': {
+        if (isMetal) this.play('head_thud_metal', position, volume, pitch);
+        else if (surface === 'glass') this.play('ragdoll_impact_glass', position, volume * 0.85, pitch * 1.08);
+        else if (surface === 'flesh') this.play('ragdoll_impact_flesh', position, volume * 0.85, pitch * 1.05);
+        else this.play('head_thud', position, volume, pitch);
+        if (material === 'armored' && strength >= 0.35) {
+          this.play('ragdoll_armor_thud', position, volume * 0.55, pitch * 1.2, 0.006);
+        }
+        if (isWet) this.play('wet_squelch', position, volume * 0.6, pitch, 0.02);
+        break;
+      }
+    }
+  }
+
+  /** Handles loose cloth rustle, tactical gear rattle, and joint-limit snaps (`gore:rustle`). */
+  onRustle(e: GameEvents['gore:rustle']): void {
+    if (!Number.isFinite(e.strength) || e.strength <= 0) return;
+    if (this.listenerDistSq(e.position) > DETAIL_RANGE * DETAIL_RANGE) return;
+    if (this.foleyTokens < 1) return;
+    this.foleyTokens--;
+    const vol = 0.35 + 0.55 * e.strength;
+    switch (e.kind) {
+      case 'rustle':
+        this.play('ragdoll_rustle', e.position, vol, rand(0.9, 1.12));
+        break;
+      case 'gear':
+        this.play('ragdoll_gear_rattle', e.position, vol, rand(0.92, 1.1));
+        break;
+      case 'joint':
+        this.play('ragdoll_joint_crack', e.position, 0.4 + 0.5 * e.strength, rand(0.88, 1.14));
+        break;
+    }
+  }
+
+  /** Refills token buckets and updates the 3-slot continuous scrape loop pool. */
+  update(dt: number): void {
+    this.landingTokens = Math.min(LANDING_BURST, this.landingTokens + LANDING_RATE * dt);
+    this.bumpTokens = Math.min(BUMP_BURST, this.bumpTokens + BUMP_RATE * dt);
+    this.foleyTokens = Math.min(FOLEY_BURST, this.foleyTokens + FOLEY_RATE * dt);
+
+    const slides = this.ctx.gore?.slidingRagdolls?.();
+    if (!slides) return;
+    const maxDistSq = SCRAPE_RANGE * SCRAPE_RANGE;
+
+    this.scrapeClock -= dt;
+    const scan = this.scrapeClock <= 0;
+    if (scan) this.scrapeClock = SCRAPE_SCAN_SECONDS;
+
+    // 1. Update active scrape slots, releasing any that stopped or moved out of range.
+    for (let i = 0; i < SCRAPE_SLOTS; i++) {
+      const slot = this.scrapes[i]!;
+      if (slot.uid < 0) continue;
+      const slide = this.findSlide(slides, slot.uid);
+      const valid = slide !== null && slide.speed >= SCRAPE_STOP_SPEED && this.listenerDistSq(slide.position) <= maxDistSq;
+      if (!valid) {
+        slot.hold -= dt;
+        if (slot.hold <= 0) this.releaseScrape(slot);
+        continue;
+      }
+      slot.hold = SCRAPE_HOLD_SECONDS;
+      slot.pos.copy(slide.position);
+
+      const t = clamp((slide.speed - SCRAPE_STOP_SPEED) / (SCRAPE_FULL_SPEED - SCRAPE_STOP_SPEED));
+      const vol = lerp(0.15, 0.95, t);
+      const pitch = lerp(0.82, 1.24, t);
+
+      if (scan) {
+        const wanted = this.scrapeLoopId(slide);
+        if (wanted !== slot.loopId || !slot.handle.alive) {
+          slot.handle.stop(0.12);
+          slot.loopId = wanted;
+          slot.handle = this.startScrape(wanted, slot.pos, vol, pitch);
+          continue;
+        }
+      }
+      slot.handle.setPosition(slot.pos);
+      slot.handle.setVolume(vol, 0.06);
+      slot.handle.setPitch(pitch, 0.06);
+    }
+
+    // 2. On scan ticks, assign nearest sliding ragdolls to any free slots.
+    if (!scan || slides.length === 0) return;
+    for (let s = 0; s < SCRAPE_SLOTS; s++) {
+      const slot = this.scrapes[s]!;
+      if (slot.uid >= 0) continue;
+      let best: RagdollSlide | null = null;
+      let bestD = maxDistSq;
+      for (let i = 0; i < slides.length; i++) {
+        const cand = slides[i]!;
+        if (cand.speed < SCRAPE_START_SPEED || this.isScraping(cand.id)) continue;
+        const d = this.listenerDistSq(cand.position);
+        if (d < bestD) {
+          bestD = d;
+          best = cand;
+        }
+      }
+      if (!best) break;
+      const t = clamp((best.speed - SCRAPE_STOP_SPEED) / (SCRAPE_FULL_SPEED - SCRAPE_STOP_SPEED));
+      const vol = lerp(0.15, 0.95, t);
+      const pitch = lerp(0.82, 1.24, t);
+      const loopId = this.scrapeLoopId(best);
+      slot.uid = best.id;
+      slot.loopId = loopId;
+      slot.hold = SCRAPE_HOLD_SECONDS;
+      slot.pos.copy(best.position);
+      slot.handle = this.startScrape(loopId, slot.pos, vol, pitch);
+    }
+  }
+
+  private scrapeLoopId(slide: RagdollSlide): string {
+    if (slide.material === 'machine') return 'mech_ragdoll_scrape_loop';
+    const surface = this.probeSurface(slide.position);
+    if (HARD_SURFACES.has(surface)) return 'ragdoll_scrape_metal_loop';
+    if (surface === 'dirt') return 'ragdoll_scrape_dirt_loop';
+    if (slide.wet && slide.speed > 2.2) return 'ragdoll_scrape_wet_loop';
+    return 'ragdoll_scrape_concrete_loop';
+  }
+
+  private startScrape(id: string, position: Vector3, volume: number, pitch: number): LoopHandle {
+    const o = this.loopOpts;
+    o.position = position;
+    o.volume = volume;
+    o.pitch = pitch;
+    o.fadeIn = 0.08;
+    return this.audio.startLoop(id, o);
+  }
+
+  private findSlide(slides: readonly RagdollSlide[], uid: number): RagdollSlide | null {
+    for (let i = 0; i < slides.length; i++) {
+      if (slides[i]!.id === uid) return slides[i]!;
+    }
+    return null;
+  }
+
+  private isScraping(uid: number): boolean {
+    for (let i = 0; i < SCRAPE_SLOTS; i++) {
+      if (this.scrapes[i]!.uid === uid) return true;
+    }
+    return false;
+  }
+
+  private releaseScrape(slot: ScrapeSlot): void {
+    slot.handle.stop(0.14);
+    slot.handle = DEAD_HANDLE;
+    slot.uid = -1;
+    slot.loopId = '';
+    slot.hold = 0;
+  }
+
+  reset(): void {
+    for (const slot of this.scrapes) if (slot.uid >= 0) this.releaseScrape(slot);
+    this.scrapeClock = 0;
+    this.landingTokens = LANDING_BURST;
+    this.bumpTokens = BUMP_BURST;
+    this.foleyTokens = FOLEY_BURST;
+  }
+}

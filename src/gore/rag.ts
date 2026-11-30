@@ -185,6 +185,18 @@ export class RagPart {
   muscle: JointMuscle | null = null;
   /** Speed at the last measure. */
   speed = 0;
+  /** Previous frame's linear velocity for gravity-compensated vector Δv impact detection. */
+  readonly prevV = new THREE.Vector3();
+  hasPrevV = false;
+  /** Gravity-compensated speed change |Δv| this frame, and its direction (pointing away from the obstacle). */
+  dv = 0;
+  readonly dvDir = new THREE.Vector3();
+  /** World time this individual part may next emit a secondary impact sound. */
+  nextImpactAt = 0;
+  /** Spatial stutter tracking: suppresses repeated micro-contacts at the same wall/corner point. */
+  readonly lastImpactPos = new THREE.Vector3();
+  lastImpactAt = -10;
+  stutterCount = 0;
   /** Scratch filled each step. */
   readonly q = new THREE.Quaternion();
   readonly p = new THREE.Vector3();
@@ -307,6 +319,9 @@ export function fillVelocity(count: number, velocity: THREE.Vector3 | null | und
 let nextSolverSlot = 0;
 
 export class Rag {
+  private static nextUid = 1;
+  /** Stable numeric identifier across frames for continuous scrape loop tracking. */
+  readonly uid = Rag.nextUid++;
   readonly parts: RagPart[] = [];
   readonly info: RigInfo;
   /** Bones in the chain, parents before children. */
@@ -331,18 +346,37 @@ export class Rag {
   speed = 0;
   /** Momentum the whole chain lost this frame. Joints and muscles are internal and cancel, so only contact shows. */
   thud = 0;
+  /** Gravity-compensated vector momentum change |ΔP_ext| this frame (catches wall slams and deflections). */
+  thudVector = 0;
+  /** Direction of the external impulse on the chain (points away from the struck floor/wall). */
+  readonly thudDir = new THREE.Vector3();
   /** The speed of the whole chain going into this frame. */
   thudSpeed = 0;
   /** The part that lost the most, which is where the chain hit something. Null if none did. */
   thudPart: RagPart | null = null;
   /** That part's speed going into this frame. */
   thudPartSpeed = 0;
+  /** Second distinct part impact on the same frame (for close-range multi-limb slap/wall hits). */
+  thudPart2: RagPart | null = null;
+  thudPart2Dv = 0;
+  thudPart2Speed = 0;
+  readonly thudPart2Dir = new THREE.Vector3();
   /**
    * World time the chain may next be heard landing as a whole, and a part of it alone. They are kept apart so that a
    * hand touching down first cannot use up the cooldown of the body arriving behind it.
    */
   nextThud = 0;
   nextPartThud = 0;
+  /** Cooldown timestamps for loose cloth/gear rustles and joint-limit snaps. */
+  nextRustleAt = 0;
+  nextJointCrackAt = 0;
+  /** Peak relative joint angular velocity this step (rad/s), driving cloth rustle and gear rattle foley. */
+  flopSpin = 0;
+  /** Part that hit a joint swing/twist limit hard this step, if any. */
+  jointSnapPart: RagPart | null = null;
+  jointSnapSpin = 0;
+  /** Smoothed horizontal slide speed (m/s, full-gravity equivalent) while skidding near ground. */
+  slideSpeed = 0;
   /** Total mass of the bodies in the chain. */
   mass = 1;
   /**
@@ -360,6 +394,8 @@ export class Rag {
   /** The chain's vertical momentum at the last `measure`. NaN with nothing to compare it to yet. */
   private lift = NaN;
   private momentum = 0;
+  private readonly prevMomentum = new THREE.Vector3();
+  private hasPrevMomentum = false;
   /** Lower-body height signal for smears: world position of the chain root. */
   readonly center = new THREE.Vector3();
   active = false;
@@ -451,6 +487,15 @@ export class Rag {
     this.lofted = RagTuning.gravityScale < 1 && (lofted ?? Math.abs(rise) > RagTuning.loftSpeed);
     this.gravity = this.lofted ? 1 : RagTuning.gravityScale;
     this.landed = false;
+    this.hasPrevMomentum = false;
+    this.thudVector = 0;
+    this.thudDir.set(0, 0, 0);
+    this.thudPart2 = null;
+    this.thudPart2Dv = 0;
+    this.flopSpin = 0;
+    this.jointSnapPart = null;
+    this.jointSnapSpin = 0;
+    this.slideSpeed = 0;
 
     this.order.length = 0;
     this.partOf.fill(null);
@@ -856,7 +901,12 @@ export class Rag {
     if (n < 2) return;
     // Rapier keeps a velocity given to a sleeping body and reports it for good, without ever moving it, and a body
     // that looks like it is moving never settles. A chain sleeps as one island, so one body answers for all of it.
-    if ((!muscle || !muscle.busy) && parts[0]!.body.isSleeping()) return;
+    this.jointSnapPart = null;
+    this.jointSnapSpin = 0;
+    if ((!muscle || !muscle.busy) && parts[0]!.body.isSleeping()) {
+      this.flopSpin = 0;
+      return;
+    }
     this.droveSleeping = false;
     for (let i = 0; i < n; i++) {
       const part = parts[i]!;
@@ -872,6 +922,7 @@ export class Rag {
     const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (this.calm > 0 ? t.restDamping : 0);
     const damp = 1 - Math.exp(-rate * dt);
     const hush = this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
+    let maxRelSpin = 0;
     for (let i = 0; i < n; i++) {
       const c = parts[i]!;
       if (hush > 0) {
@@ -885,6 +936,7 @@ export class Rag {
       if (!p || c.fixed) continue;
       const rel = _a.copy(c.w).sub(p.w);
       const mag = rel.length();
+      if (mag > maxRelSpin) maxRelSpin = mag;
       if (mag > 1e-4) {
         _b.copy(rel).divideScalar(mag);
         const mDrive = c.muscle?.drive ?? 0;
@@ -893,8 +945,9 @@ export class Rag {
         c.tau.addScaledVector(_b, -lambda);
         p.tau.addScaledVector(_b, lambda);
       }
-      if (!muscle && !c.hinge && this.quiet < t.limitsOffAfter) this.limit(c, p, rel, dt);
+      if (!muscle && !c.hinge && this.quiet < t.limitsOffAfter) this.limit(c, p, rel, mag, dt);
     }
+    this.flopSpin = maxRelSpin;
     muscle?.step(dt);
     const wake = muscle?.driving === true;
     for (let i = 0; i < n; i++) {
@@ -904,18 +957,20 @@ export class Rag {
     }
   }
 
-  private limit(c: RagPart, p: RagPart, rel: THREE.Vector3, dt: number): void {
+  private limit(c: RagPart, p: RagPart, rel: THREE.Vector3, relMag: number, dt: number): void {
     const hold = Math.min(1, this.age / RagTuning.limitRise);
     if (hold <= 0) return;
     // Relative rotation in the parent's frame, which at rest is identity.
     const q = _q.copy(p.q).conjugate().multiply(c.q);
     splitSwing(q, c.axis);
     const { angle, twist, x, y, z, hasSwing } = swingTwist;
+    let snapped = false;
     if (hasSwing) {
       const excess = (angle - swingReach(c, x, z)) * hold;
       if (excess > 0) {
         _c.set(x, y, z).applyQuaternion(p.q);
         correct(c, p, _c, rel, excess, dt);
+        if (excess > 0.16) snapped = true;
       }
     }
     const k = RagTuning;
@@ -926,6 +981,11 @@ export class Rag {
       _c.copy(c.axis).applyQuaternion(c.q);
       if (twist < 0) _c.negate();
       correct(c, p, _c, rel, twistExcess, dt);
+      if (twistExcess > 0.16) snapped = true;
+    }
+    if (snapped && relMag > this.jointSnapSpin && relMag > 7) {
+      this.jointSnapPart = c;
+      this.jointSnapSpin = relMag;
     }
   }
 
@@ -1057,8 +1117,16 @@ export class Rag {
     const busy = this.muscle?.busy === true;
     if (parts.length > 0 && !busy && !this.pushed && !this.lofted && !this.landed && this.droveSleeping && this.velFresh && this.speed === 0 && parts[0]!.body.isSleeping()) {
       this.thudPart = null;
+      this.thudPart2 = null;
+      this.thudPart2Dv = 0;
       this.thud = 0;
+      this.thudVector = 0;
+      this.thudDir.set(0, 0, 0);
       this.thudSpeed = 0;
+      this.flopSpin = 0;
+      this.jointSnapPart = null;
+      this.jointSnapSpin = 0;
+      this.slideSpeed = 0;
       this.age += dt;
       this.muscle?.advance(dt, this.source.bones);
       if (!Boolean(this.muscle?.busy)) {
@@ -1070,6 +1138,9 @@ export class Rag {
       }
       return;
     }
+    const phys = this.physics as { gravityY?: number; world?: { gravity?: { y: number } } };
+    const gY = (phys.gravityY ?? phys.world?.gravity?.y ?? -19) * this.gravity;
+    const trackVec = !this.pushed && dt > 1e-4;
     let v = 0;
     let w = 0;
     let px = 0;
@@ -1077,7 +1148,11 @@ export class Rag {
     let pz = 0;
     let mass = 0;
     let worst = 0;
+    let secondBest = 0;
     this.thudPart = null;
+    this.thudPart2 = null;
+    this.thudPart2Dv = 0;
+    this.thudPart2Speed = 0;
     const readVel = !this.velFresh;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
@@ -1089,12 +1164,43 @@ export class Rag {
       v = Math.max(v, sq);
       w = Math.max(w, part.w.lengthSq());
       const speed = Math.sqrt(sq);
-      const lost = (part.speed - speed) * part.mass;
+      const prevSpeed = part.speed;
+      const lostScalar = (prevSpeed - speed) * part.mass;
+      let dv = 0;
+      if (trackVec && part.hasPrevV) {
+        const dvx = part.v.x - part.prevV.x;
+        const dvy = part.v.y - (part.prevV.y + gY * dt);
+        const dvz = part.v.z - part.prevV.z;
+        dv = Math.hypot(dvx, dvy, dvz);
+        part.dv = dv;
+        if (dv > 1e-4) part.dvDir.set(dvx / dv, dvy / dv, dvz / dv);
+        else part.dvDir.set(0, 0, 0);
+      } else {
+        part.dv = 0;
+        part.dvDir.set(0, 0, 0);
+      }
+      part.prevV.copy(part.v);
+      part.hasPrevV = true;
       part.speed = speed;
-      if (lost > worst) {
-        worst = lost;
+      const impulse = Math.max(lostScalar, dv * part.mass);
+      const inSpeed = Math.max(prevSpeed, speed);
+      if (impulse > worst) {
+        if (this.thudPart && worst > secondBest) {
+          this.thudPart2 = this.thudPart;
+          this.thudPart2Dv = this.thudPart.dv;
+          this.thudPart2Speed = this.thudPartSpeed;
+          this.thudPart2Dir.copy(this.thudPart.dvDir);
+          secondBest = worst;
+        }
+        worst = impulse;
         this.thudPart = part;
-        this.thudPartSpeed = speed + lost / part.mass;
+        this.thudPartSpeed = inSpeed;
+      } else if (impulse > secondBest && part.dv > 1.8) {
+        secondBest = impulse;
+        this.thudPart2 = part;
+        this.thudPart2Dv = dv;
+        this.thudPart2Speed = inSpeed;
+        this.thudPart2Dir.copy(part.dvDir);
       }
       px += part.v.x * part.mass;
       py += part.v.y * part.mass;
@@ -1103,17 +1209,44 @@ export class Rag {
     }
     this.velFresh = true;
     const momentum = Math.hypot(px, py, pz);
+    // Gravity-compensated chain-wide external momentum change: internal joint impulses cancel by Newton's 3rd law,
+    // so |ΔP_ext| isolates real world/wall/corpse contacts even on glancing wall deflections.
+    if (trackVec && this.hasPrevMomentum && mass > 0) {
+      const dpx = px - this.prevMomentum.x;
+      const dpy = py - (this.prevMomentum.y + mass * gY * dt);
+      const dpz = pz - this.prevMomentum.z;
+      const dp = Math.hypot(dpx, dpy, dpz);
+      this.thudVector = dp;
+      if (dp > 1e-4) this.thudDir.set(dpx / dp, dpy / dp, dpz / dp);
+      else this.thudDir.set(0, 0, 0);
+    } else {
+      this.thudVector = 0;
+      this.thudDir.set(0, 0, 0);
+    }
+    this.prevMomentum.set(px, py, pz);
+    this.hasPrevMomentum = true;
     // A landing is the floor taking a fall away. Read from the whole chain's loss of momentum, gravity alone slowing a rising
     // body in a long frame, or a round against its motion, counted as one and slowed it to the dial in mid-air.
     this.landed = this.lofted && !this.pushed && py - this.lift > RagTuning.landThud * mass;
     this.lift = py;
     this.pushed = false;
     this.thud = this.momentum - momentum;
-    this.thudSpeed = this.momentum / mass;
+    this.thudSpeed = mass > 0 ? Math.max(this.momentum, momentum) / mass : 0;
     this.momentum = momentum;
     this.mass = mass;
     this.speed = Math.sqrt(v);
     this.age += dt;
+    // Smoothed horizontal slide speed (full-gravity equivalent) when moving along a surface rather than airborne.
+    const comVx = mass > 0 ? px / mass : 0;
+    const comVy = mass > 0 ? py / mass : 0;
+    const comVz = mass > 0 ? pz / mass : 0;
+    const horiz = Math.hypot(comVx, comVz);
+    const sliding = !this.lofted && !this.muscle?.standing && this.age > 0.08 && Math.abs(comVy) < 1.6 && horiz > 0.65;
+    const targetSlide = sliding ? horiz / this.throwScale : 0;
+    const slideRate = targetSlide > this.slideSpeed ? 12 : 18;
+    this.slideSpeed += (targetSlide - this.slideSpeed) * (1 - Math.exp(-slideRate * dt));
+    if (this.slideSpeed < 0.05) this.slideSpeed = 0;
+
     this.muscle?.advance(dt, this.source.bones);
     // A body holding itself up, or twitching, is not a body at rest, however slowly it moves.
     const stillBusy = this.muscle?.busy === true;
@@ -1188,6 +1321,11 @@ export class Rag {
     this.poseFresh = false;
     this.velFresh = false;
     this.droveSleeping = false;
+    this.hasPrevMomentum = false;
+    this.slideSpeed = 0;
+    this.flopSpin = 0;
+    this.jointSnapPart = null;
+    this.jointSnapSpin = 0;
   }
 
   private leaveShapes(): void {

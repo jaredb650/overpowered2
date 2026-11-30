@@ -1080,3 +1080,33 @@ Owner-provided 3D sound effects for TIAMAT (`src/allies/tiamat/`):
 - `tiamat_melee` (`public/audio/sfx/tiamat_melee.mp3`, loudness 0.5184, level 0.44): horizontal 30 mm minigun melee swipe and meatbowling impact.
 - `tiamat_throw` (`public/audio/sfx/tiamat_throw.mp3`, loudness 0.1519, level 0.38): meatbowling throw launch.
 
+## Loose ragdoll sound system
+
+HL2/GMod-style loose ragdoll audio (`src/audio/ragdollAudio.ts`, driven by `src/gore/rag.ts`, `src/gore/impacts.ts`, and `src/gore/index.ts`). Uses gravity-compensated vector `Δv` impact detection (catching wall slams, deflections, and secondary limb hits alongside floor drops), spatial stutter suppression, corpse-pile flesh detection, relative joint-spin foley (`gore:rustle`), and a 3-slot 3D continuous scrape loop pool fed by `ctx.gore.slidingRagdolls()`.
+
+62 mono samples in `public/audio/sfx/ragdoll/` across 18 catalogue ids:
+
+- **Continuous scrape loops (3-slot pool within 25 m, volume/pitch modulated by slide speed):**
+  - `ragdoll_scrape_concrete_loop` (2 takes): cloth/body sliding over concrete, asphalt, or tile.
+  - `ragdoll_scrape_metal_loop` (2 takes): body sliding over metal, grates, or armor plating.
+  - `ragdoll_scrape_dirt_loop`: body sliding over dirt or rubble.
+  - `ragdoll_scrape_wet_loop`: fast bloody flesh skid across hard floors.
+  - `mech_ragdoll_scrape_loop`: machine ragdoll (skitter, drone, titan) metal chassis skid.
+- **Surface- and velocity-tiered impacts:**
+  - `ragdoll_impact_soft` (5 takes): gentle body slump / slow roll (`strength` 0.25–0.45) on concrete/metal.
+  - `ragdoll_impact_hard` (4 takes): heavy wall/floor slam punch layered at `strength >= 0.72`.
+  - `ragdoll_impact_dirt` (4 takes): body or limb landing on dirt/gravel.
+  - `ragdoll_impact_flesh` (4 takes): corpse-on-corpse pile thud.
+  - `ragdoll_impact_glass` (3 takes): body, limb, or head hitting glass.
+  - `limb_thud_metal` (4 takes): limb slapping metal, grate, or armor.
+  - `head_thud_metal` (3 takes): head striking metal, grate, or armor.
+- **Loose movement foley (within 18 m, separate token bucket):**
+  - `ragdoll_rustle` (5 takes): cloth/uniform rustle on limb whips and woken corpses.
+  - `ragdoll_gear_rattle` (5 takes): tactical harness/buckle/pouch rattle on armored corpses.
+  - `ragdoll_armor_thud` (4 takes): rigid armor/helmet impact layer on armored corpses.
+  - `ragdoll_joint_crack` (4 takes): high-spin joint-limit snap on loose ragdolls.
+- **Machine ragdolls:**
+  - `mech_ragdoll_impact` (5 takes): metallic chassis slam for downed skitters, drones, and titans.
+  - `mech_ragdoll_bump` (5 takes): settling chassis knocks and secondary rattle tails.
+
+

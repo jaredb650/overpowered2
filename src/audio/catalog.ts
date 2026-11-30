@@ -317,6 +317,122 @@ const bodyGoreSamples: SoundDef[] = [
 ];
 
 /**
+ * HL2/GMod-style loose ragdoll sound pack (sfx/ragdoll, 62 locally generated & earshot-verified mono samples):
+ * surface- and velocity-specific impacts, continuous sliding scrape loops, loose movement foley (cloth rustle,
+ * tactical gear rattle, armor thud, joint cracks), and machine ragdoll physics.
+ */
+function ragdollPack(
+  id: string, files: readonly string[], mix: MixClass, level: number, fallback: string, over: Partial<MixProfile> = {}, loop = false,
+): SoundDef {
+  // Packs with 2 takes repeat take 1 to satisfy the 3-entry pack invariant (same as `takes`).
+  const list = files.length < 3 ? Array.from({ length: 3 }, (_, i) => `ragdoll/${files[i % files.length]!}`) : files.map(f => `ragdoll/${f}`);
+  return { ...MIX[mix], ...over, critical: false, volume: level / 0.3, id, kind: 'sample', loop, fallback, files: list };
+}
+
+function ragdollLoop(
+  id: string, file: string, mix: MixClass, level: number, loud: number, fallback: string, over: Partial<MixProfile> = {},
+): SoundDef {
+  return { ...MIX[mix], ...over, critical: false, volume: level / loud, id, kind: 'sample', loop: true, fallback, file: `ragdoll/${file}` };
+}
+
+const RAGDOLL_SCRAPE: Partial<MixProfile> = {
+  priority: 2, maxVoices: 3, perFrame: 1, family: 'ragdollScrape', familyMax: 3,
+  near: 3.5, far: 28, send: 0.06, pitchJitter: 0, fadeIn: 0.08, fadeOut: 0.14,
+};
+const RAGDOLL_FOLEY: Partial<MixProfile> = {
+  priority: 2, maxVoices: 3, perFrame: 1, family: 'ragdollFoley', familyMax: 4,
+  near: 3.5, far: 25, send: 0.05, pitchJitter: 0.11,
+};
+
+const ragdollSamples: SoundDef[] = [
+  // Continuous sliding / scraping loops (5 IDs, 7 files, equal-power crossfaded seamless loops).
+  ragdollPack(
+    'ragdoll_scrape_concrete_loop',
+    ['ragdoll_scrape_concrete_loop_1.mp3', 'ragdoll_scrape_concrete_loop_2.mp3'],
+    'flesh', 0.13, 'slide_loop', RAGDOLL_SCRAPE, true,
+  ),
+  ragdollPack(
+    'ragdoll_scrape_metal_loop',
+    ['ragdoll_scrape_metal_loop_1.mp3', 'ragdoll_scrape_metal_loop_2.mp3'],
+    'flesh', 0.14, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.09 }, true,
+  ),
+  ragdollLoop('ragdoll_scrape_dirt_loop', 'ragdoll_scrape_dirt_loop.mp3', 'flesh', 0.12, 0.152, 'slide_loop', RAGDOLL_SCRAPE),
+  ragdollLoop('ragdoll_scrape_wet_loop', 'ragdoll_scrape_wet_loop.mp3', 'flesh', 0.12, 0.0546, 'slide_loop', RAGDOLL_SCRAPE),
+  ragdollLoop('mech_ragdoll_scrape_loop', 'mech_ragdoll_scrape_loop.mp3', 'machine', 0.15, 0.1878, 'wallrun_loop', { ...RAGDOLL_SCRAPE, send: 0.1 }),
+
+  // Surface- and velocity-tiered body / limb / head impacts (7 IDs, 27 files).
+  ragdollPack(
+    'ragdoll_impact_soft',
+    ['ragdoll_impact_soft_1.mp3', 'ragdoll_impact_soft_2.mp3', 'ragdoll_impact_soft_3.mp3', 'ragdoll_impact_soft_4.mp3', 'ragdoll_impact_soft_5.mp3'],
+    'flesh', 0.12, 'body_thud', { priority: 2, maxVoices: 3, near: 4, far: 40, pitchJitter: 0.11 },
+  ),
+  ragdollPack(
+    'ragdoll_impact_hard',
+    ['ragdoll_impact_hard_1.mp3', 'ragdoll_impact_hard_2.mp3', 'ragdoll_impact_hard_3.mp3', 'ragdoll_impact_hard_4.mp3'],
+    'flesh', 0.22, 'body_thud', { priority: 3, maxVoices: 3, near: 6, far: 58, send: 0.1, pitchJitter: 0.08 },
+  ),
+  ragdollPack(
+    'ragdoll_impact_dirt',
+    ['ragdoll_impact_dirt_1.mp3', 'ragdoll_impact_dirt_2.mp3', 'ragdoll_impact_dirt_3.mp3', 'ragdoll_impact_dirt_4.mp3'],
+    'flesh', 0.15, 'body_thud', { priority: 3, maxVoices: 3, near: 5, far: 50, pitchJitter: 0.1 },
+  ),
+  ragdollPack(
+    'ragdoll_impact_flesh',
+    ['ragdoll_impact_flesh_1.mp3', 'ragdoll_impact_flesh_2.mp3', 'ragdoll_impact_flesh_3.mp3', 'ragdoll_impact_flesh_4.mp3'],
+    'flesh', 0.15, 'gib_land', { priority: 3, maxVoices: 3, near: 5, far: 48, pitchJitter: 0.1 },
+  ),
+  ragdollPack(
+    'ragdoll_impact_glass',
+    ['ragdoll_impact_glass_1.mp3', 'ragdoll_impact_glass_2.mp3', 'ragdoll_impact_glass_3.mp3'],
+    'flesh', 0.18, 'impact_glass', { priority: 3, maxVoices: 2, near: 6, far: 55, send: 0.12, pitchJitter: 0.09 },
+  ),
+  ragdollPack(
+    'limb_thud_metal',
+    ['limb_thud_metal_1.mp3', 'limb_thud_metal_2.mp3', 'limb_thud_metal_3.mp3', 'limb_thud_metal_4.mp3'],
+    'flesh', 0.14, 'metal_clang', { priority: 3, maxVoices: 3, near: 5, far: 45, send: 0.1, pitchJitter: 0.11 },
+  ),
+  ragdollPack(
+    'head_thud_metal',
+    ['head_thud_metal_1.mp3', 'head_thud_metal_2.mp3', 'head_thud_metal_3.mp3'],
+    'flesh', 0.16, 'metal_clang', { priority: 3, maxVoices: 2, near: 5, far: 50, send: 0.1, pitchJitter: 0.1 },
+  ),
+
+  // Loose movement foley: cloth rustle, tactical gear rattle, armor plate thud, joint snap (4 IDs, 18 files).
+  ragdollPack(
+    'ragdoll_rustle',
+    ['ragdoll_rustle_1.mp3', 'ragdoll_rustle_2.mp3', 'ragdoll_rustle_3.mp3', 'ragdoll_rustle_4.mp3', 'ragdoll_rustle_5.mp3'],
+    'flesh', 0.08, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3, far: 22 },
+  ),
+  ragdollPack(
+    'ragdoll_gear_rattle',
+    ['ragdoll_gear_rattle_1.mp3', 'ragdoll_gear_rattle_2.mp3', 'ragdoll_gear_rattle_3.mp3', 'ragdoll_gear_rattle_4.mp3', 'ragdoll_gear_rattle_5.mp3'],
+    'flesh', 0.10, 'gear_rustle', { ...RAGDOLL_FOLEY, near: 3.5, far: 28, send: 0.06 },
+  ),
+  ragdollPack(
+    'ragdoll_armor_thud',
+    ['ragdoll_armor_thud_1.mp3', 'ragdoll_armor_thud_2.mp3', 'ragdoll_armor_thud_3.mp3', 'ragdoll_armor_thud_4.mp3'],
+    'flesh', 0.15, 'impact_armor', { priority: 3, maxVoices: 3, perFrame: 1, near: 5, far: 48, send: 0.09, pitchJitter: 0.09 },
+  ),
+  ragdollPack(
+    'ragdoll_joint_crack',
+    ['ragdoll_joint_crack_1.mp3', 'ragdoll_joint_crack_2.mp3', 'ragdoll_joint_crack_3.mp3', 'ragdoll_joint_crack_4.mp3'],
+    'flesh', 0.11, 'bone_crack', { ...RAGDOLL_FOLEY, maxVoices: 2, near: 3, far: 24 },
+  ),
+
+  // Machine ragdoll impacts and settling rattles (2 IDs, 10 files).
+  ragdollPack(
+    'mech_ragdoll_impact',
+    ['mech_ragdoll_impact_1.mp3', 'mech_ragdoll_impact_2.mp3', 'mech_ragdoll_impact_3.mp3', 'mech_ragdoll_impact_4.mp3', 'mech_ragdoll_impact_5.mp3'],
+    'machine', 0.20, 'metal_clang', { priority: 3, maxVoices: 3, perFrame: 1, near: 6, far: 60, send: 0.14, pitchJitter: 0.09 },
+  ),
+  ragdollPack(
+    'mech_ragdoll_bump',
+    ['mech_ragdoll_bump_1.mp3', 'mech_ragdoll_bump_2.mp3', 'mech_ragdoll_bump_3.mp3', 'mech_ragdoll_bump_4.mp3', 'mech_ragdoll_bump_5.mp3'],
+    'machine', 0.11, 'metal_clang', { priority: 2, maxVoices: 3, perFrame: 1, near: 4, far: 38, send: 0.1, pitchJitter: 0.11 },
+  ),
+];
+
+/**
  * Recorded vehicle impact & aircraft missile launch audio (sfx/vehicles, the owner's own recordings).
  * `veh_hit_light` (10 takes) and `veh_hit_heavy` (3 takes) sit on `playerHurt` at priority 8–9 so incoming hits and
  * crashes cut cleanly through engines, gunfire, and dogfight chaos when you're inside a vehicle.
@@ -812,7 +928,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...packs, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...packs, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -829,7 +945,7 @@ const RENDER_TIERS: readonly RegExp[] = [
   /^(ui_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
-  /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|skull_fragments|body_|flesh_|vox_(grunt|pain|death|husk|radio)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
+  /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
   // The first streaks, the first weapon cache, and player-driveable vehicles / ordnance.
   /^(perk_|powerup_|callin_|cache_|missile_|explosion_|vox_|revolver_|stake_|flame_|minigun_|cannon_|piledriver_|metalstorm_|mgl_|awl50_|railgun_|lance_|plasma_|sword_|lightning_|moto_|quad_|hover_|jet_|truck_|tank_|heli_|gunship_|veh_|bomb_)/,
 ];

@@ -6,16 +6,47 @@
  * boundary every step, for a question those reads already answer.
  */
 import * as THREE from 'three';
-import type { Ctx } from '../core/contracts';
+import type { Ctx, GameEvents, SurfaceKind } from '../core/contracts';
 import { clamp } from '../core/math';
 import type { BoneDef } from '../characters/rig';
 
 export type ImpactKind = 'body' | 'limb' | 'head' | 'organ';
+export type RagdollMaterial = 'flesh' | 'armored' | 'machine';
+export type RustleKind = 'rustle' | 'gear' | 'joint';
+
+export interface ImpactMeta {
+  /** Impulse direction (unit vector pointing away from the struck surface, i.e. along Δv). */
+  dir?: THREE.Vector3;
+  /** Acoustic material of the body/limb. Defaults to `'flesh'`. */
+  material?: RagdollMaterial;
+  /** True when the body/limb is bleeding or fresh wet flesh (vs dry/sooted/machine). */
+  wet?: boolean;
+  /** Relative body mass scale (1 ≈ human ~75 kg) for subtle pitch scaling. */
+  massScale?: number;
+  /** Known struck surface (e.g. `'flesh'` when landing on another corpse), skipping a world raycast. */
+  surface?: SurfaceKind;
+}
 
 declare module '../core/contracts' {
   interface GameEvents {
-    /** Flesh landed hard. `strength` is 0..1. The payload object is reused, so read it and do not keep it. */
-    'gore:impact': { position: THREE.Vector3; strength: number; kind: ImpactKind };
+    /** Flesh or machine ragdoll hit something. `strength` is 0..1. The payload object is reused, so read it and do not keep it. */
+    'gore:impact': {
+      position: THREE.Vector3;
+      strength: number;
+      kind: ImpactKind;
+      dir?: THREE.Vector3;
+      material?: RagdollMaterial;
+      wet?: boolean;
+      massScale?: number;
+      surface?: SurfaceKind;
+    };
+    /** Loose ragdoll cloth/gear/joint motion without a hard collision. Reused payload object. */
+    'gore:rustle': {
+      position: THREE.Vector3;
+      strength: number;
+      material: RagdollMaterial;
+      kind: RustleKind;
+    };
   }
 }
 
@@ -41,6 +72,8 @@ export const ImpactTuning = {
   organFloor: 0.35,
   /** Events per frame across everything. A gib lands thirty pieces at once and the mixer only keeps a few. */
   perFrame: 6,
+  /** Loose rustle / gear / joint events per frame across everything. */
+  rustlesPerFrame: 4,
 };
 
 /** A soft contact's strength at most, so audio hears it as a knock (`ragdoll_bump`), not a landing. */
@@ -54,23 +87,31 @@ export function impactKind(def: BoneDef): ImpactKind {
 }
 
 export class ImpactEvents {
-  private readonly payload: { position: THREE.Vector3; strength: number; kind: ImpactKind } = {
+  private readonly dir = new THREE.Vector3();
+  private readonly payload: GameEvents['gore:impact'] = {
     position: new THREE.Vector3(), strength: 0, kind: 'body',
   };
+  private readonly rustlePayload: GameEvents['gore:rustle'] = {
+    position: new THREE.Vector3(), strength: 0, material: 'flesh', kind: 'rustle',
+  };
   private left = ImpactTuning.perFrame;
+  private rustlesLeft = ImpactTuning.rustlesPerFrame;
 
   constructor(private readonly ctx: Ctx) {}
 
   /** Call once a frame, before anything lands. */
   frame(): void {
     this.left = ImpactTuning.perFrame;
+    this.rustlesLeft = ImpactTuning.rustlesPerFrame;
   }
 
   /**
    * Reports a landing if it is hard enough and this body is off cooldown. Returns when it may next be heard, for
    * the caller to keep. `lost` is impulse per kilogram, `speed` how fast it was going before it hit.
    */
-  land(kind: ImpactKind, lost: number, speed: number, at: THREE.Vector3, readyAt: number, scale = 1): number {
+  land(
+    kind: ImpactKind, lost: number, speed: number, at: THREE.Vector3, readyAt: number, scale = 1, meta?: ImpactMeta,
+  ): number {
     const t = ImpactTuning[kind];
     const now = this.ctx.time.elapsed;
     const soft = lost < t.min;
@@ -80,7 +121,33 @@ export class ImpactEvents {
     p.position.copy(at);
     p.strength = soft ? Math.min(SOFT_CAP, clamp(speed / t.full) * scale) : clamp(speed / t.full) * scale;
     p.kind = kind;
+    if (meta?.dir && meta.dir.lengthSq() > 1e-6) {
+      this.dir.copy(meta.dir).normalize();
+      p.dir = this.dir;
+    } else {
+      p.dir = undefined;
+    }
+    p.material = meta?.material ?? 'flesh';
+    p.wet = meta?.wet;
+    p.massScale = meta?.massScale;
+    p.surface = meta?.surface;
     this.ctx.events.emit('gore:impact', p);
     return now + (soft && 'softCooldown' in t ? t.softCooldown : t.cooldown);
+  }
+
+  /** Reports loose cloth rustle, tactical gear rattle, or joint-limit crack from a moving or woken ragdoll. */
+  rustle(
+    kind: RustleKind, strength: number, at: THREE.Vector3, material: RagdollMaterial, readyAt: number, cooldown = 0.28,
+  ): number {
+    const now = this.ctx.time.elapsed;
+    if (strength <= 0.05 || now < readyAt || this.rustlesLeft <= 0) return readyAt;
+    this.rustlesLeft--;
+    const p = this.rustlePayload;
+    p.position.copy(at);
+    p.strength = clamp(strength);
+    p.material = material;
+    p.kind = kind;
+    this.ctx.events.emit('gore:rustle', p);
+    return now + cooldown;
   }
 }

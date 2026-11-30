@@ -1004,5 +1004,34 @@ describe('partial head stand-in seating', () => {
     run(30);
     for (const b of c.bones) expect(Number.isFinite(b.matrixWorld.elements[13]!)).toBe(true);
   });
+
+  it('emits directional wall impacts, loose rustles, and sliding ragdoll state', () => {
+    gore.clear();
+    const impacts: { strength: number; dirZ: number }[] = [];
+    const rustles: string[] = [];
+    const offImpact = ctx.events.on('gore:impact', e => {
+      impacts.push({ strength: e.strength, dirZ: e.dir ? e.dir.z : 0 });
+    });
+    const offRustle = ctx.events.on('gore:rustle', e => {
+      rustles.push(e.kind);
+    });
+    try {
+      const c = spawn(0, -4.5);
+      gore.ragdoll(c, shot(B.chest, c, 900));
+      let sawSlide = false;
+      for (let i = 0; i < 120; i++) {
+        frame();
+        if (gore.slidingRagdolls().length > 0) sawSlide = true;
+      }
+      // Wall at z = -6 rebounds the ragdoll toward +Z, producing a strong horizontal rebound vector.
+      expect(impacts.some(i => i.strength >= 0.35 && i.dirZ > 0.3)).toBe(true);
+      expect(rustles.length).toBeGreaterThan(0);
+      expect(sawSlide).toBe(true);
+    } finally {
+      offImpact();
+      offRustle();
+    }
+  });
 });
+
 

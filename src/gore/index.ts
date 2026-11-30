@@ -10,7 +10,8 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
-  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type RagdollOptions, type RayHit, type SeveredLimb, type SeverResult,
+  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
+  type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, rand, randomInCone, randomUnit } from '../core/math';
@@ -20,9 +21,9 @@ import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { DryTuning, tickFlesh } from './cooked';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
-import { ImpactEvents, impactKind, ImpactTuning } from './impacts';
+import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength } from './muscles';
-import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, SEED_STRIDE } from './rag';
+import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, type RagPart, SEED_STRIDE } from './rag';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { Stand, StandTuning, strengthBudget } from './stand';
@@ -311,6 +312,13 @@ const CORPSE_KNOCK_GAP = 0.07;
 const machines = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
 /** Drones and skitters spark where everything else bleeds. */
 const isMachine = (char: CharacterInstance): boolean => machines.has(char.archetype);
+/** Humanoids wearing helmets, vests, tanks, or power armor that rattle and clack when ragdolled. */
+const armoredArchetypes = new Set([
+  'trooper', 'gunner', 'brute', 'rocketeer', 'riot', 'bomber', 'burner',
+  'warden', 'juggernaut', 'contractor', 'bailiff', 'bailiffHeavy', 'tiamat',
+]);
+const ragdollMaterialOf = (archetype: string): RagdollMaterial =>
+  machines.has(archetype) ? 'machine' : armoredArchetypes.has(archetype) ? 'armored' : 'flesh';
 const humanoidBones = Object.entries(HumanoidBone);
 const isHumanoidRig = (info: RigInfo): boolean => humanoidBones.every(([name, bone]) => info.rig.bones[bone]?.name === name);
 /** Regions are shared by every rig; only flesh humanoids have a torso that can crawl. */
@@ -437,6 +445,7 @@ class LooseLimb {
   /** Present on a top half that is still pulling itself along. */
   crawler: Crawler | null = null;
   machine = false;
+  material: RagdollMaterial = 'flesh';
   /**
    * Baked into the limbs' batch (far.ts): its slot there, and what its piece hung under, which it has left for as long
    * as it is baked. -1: it is drawn as the piece it is.
@@ -559,6 +568,12 @@ export class Gore implements GoreSystem {
   private gibFrame = -1;
   private gibsThisFrame = 0;
   private readonly impacts: ImpactEvents;
+  private readonly impactMeta: ImpactMeta = {};
+  /** Pre-allocated sliding ragdoll descriptors exposed to audio each frame (zero per-frame heap allocation). */
+  private readonly slidePool: RagdollSlide[] = Array.from({ length: 16 }, () => ({
+    id: 0, position: new THREE.Vector3(), speed: 0, material: 'flesh', wet: false,
+  }));
+  private readonly activeSlides: RagdollSlide[] = [];
   private readonly wounds: WoundPlanner;
   /** Next body to look at for its level of detail. One a frame is plenty for things that lie still. */
   private lodAt = 0;
@@ -1852,6 +1867,7 @@ export class Gore implements GoreSystem {
     });
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
     limb.machine = isMachine(char);
+    limb.material = ragdollMaterialOf(char.archetype);
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -3415,6 +3431,12 @@ export class Gore implements GoreSystem {
     rag.wake();
     this.mess.woke((target instanceof DeadBody ? target.char : target.piece) as never);
     if (target instanceof DeadBody) target.freshAt = this.ctx.time.elapsed;
+    const mat = target instanceof DeadBody ? ragdollMaterialOf(target.char.archetype) : target.material;
+    if (mat !== 'machine') {
+      rag.nextRustleAt = this.impacts.rustle(
+        mat === 'armored' ? 'gear' : 'rustle', 0.48, rag.center, mat, rag.nextRustleAt, 0.35,
+      );
+    }
     for (const stake of target.stakes) this.nail(rag, stake);
     this.enforceBudget(target);
   }
@@ -3548,6 +3570,11 @@ export class Gore implements GoreSystem {
   }
   private dryAt = 0;
 
+  /** Active sliding ragdolls this frame, for continuous scrape loops in audio. Reused objects. */
+  slidingRagdolls(): readonly RagdollSlide[] {
+    return this.activeSlides;
+  }
+
   update(): void {
     const { time } = this.ctx;
     const dt = time.dt;
@@ -3556,6 +3583,7 @@ export class Gore implements GoreSystem {
     tickFlesh(now);
     this.dryTheDead(now);
     this.impacts.frame();
+    this.activeSlides.length = 0;
     this.updatePins();
     const t = GoreTuning;
 
@@ -3604,7 +3632,9 @@ export class Gore implements GoreSystem {
       rag.drive();
       rag.measure(dt, t.calmSpeed, t.calmSpin);
       rag.muscle?.sampleReflex(dt);
-      if (!isMachine(b.char)) this.hear(rag);
+      const bodyMat = ragdollMaterialOf(b.char.archetype);
+      const bodyWet = bodyMat !== 'machine' && !this.fire.sooted(b.char);
+      this.hear(rag, bodyMat, bodyWet);
       if (!isMachine(b.char) && rag.speed > 1.2 && b.smearLeft > 0 && !this.fire.sooted(b.char)) {
         const moved = _v.copy(rag.center).sub(b.smearAt);
         moved.y = 0;
@@ -3723,7 +3753,7 @@ export class Gore implements GoreSystem {
     if (l.prevSpeed - speed > 2.2) {
       // A burnt or machine limb is dry: it thuds and leaves no blood.
       if (wetFlesh) this.blood.stainBelow(rag.center, clamp(0.2 + l.prevSpeed * 0.04, 0.2, 0.55), 'blood', 1.4);
-      this.ctx.audio.play('enemy_hit', { position: rag.center, volume: clamp(l.prevSpeed * 0.03, 0.05, 0.3), pitch: 0.6, pitchJitter: 0.1 });
+      if (!l.machine) this.ctx.audio.play('enemy_hit', { position: rag.center, volume: clamp(l.prevSpeed * 0.03, 0.05, 0.3), pitch: 0.6, pitchJitter: 0.1 });
     }
     l.prevSpeed = speed;
 
@@ -3757,22 +3787,139 @@ export class Gore implements GoreSystem {
       }
       return;
     }
-    if (!l.machine) this.hear(rag);
+    this.hear(rag, l.material, wetFlesh);
     if (rag.calm > t.settleTime || rag.age > (l.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) this.freezeLimb(l);
   }
 
-  /** Reports a chain that hit something this frame. A body landing as a whole outranks whichever part touched first. */
-  private hear(rag: Rag): void {
-    const part = rag.thudPart;
-    if (!part || rag.muscle?.standing) return;
-    const own = impactKind(rag.source.rig.bones[part.bone]!);
-    // Heard as it would land at full gravity: under the tempo dial the same fall lands slower, by `throwScale`.
+  /** Fast check for whether an impact point sits on or against another corpse (corpse-pile flesh thud). */
+  private onCorpseHeap(rag: Rag, at: THREE.Vector3): SurfaceKind | undefined {
+    const px = at.x, py = at.y, pz = at.z;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i]!;
+      const o = b.rag;
+      if (!o || o === rag || b.sinking >= 0 || isMachine(b.char)) continue;
+      if (o.resting) {
+        const lo = o.restMin, hi = o.restMax;
+        if (px >= lo.x - 0.18 && px <= hi.x + 0.18 && pz >= lo.z - 0.18 && pz <= hi.z + 0.18 && py >= lo.y - 0.12 && py <= hi.y + 0.28) {
+          return 'flesh';
+        }
+      } else if (o.active) {
+        const dx = px - o.center.x, dz = pz - o.center.z, dy = py - o.center.y;
+        if (dx * dx + dz * dz < 0.52 && dy > -0.25 && dy < 0.48) return 'flesh';
+      }
+    }
+    for (let i = 0; i < this.farBodies.length; i++) {
+      const f = this.farBodies[i]!;
+      const o = f.rag;
+      if (o === rag || f.sinking >= 0 || !o.resting || isMachine(f.was.char)) continue;
+      const lo = o.restMin, hi = o.restMax;
+      if (px >= lo.x - 0.18 && px <= hi.x + 0.18 && pz >= lo.z - 0.18 && pz <= hi.z + 0.18 && py >= lo.y - 0.12 && py <= hi.y + 0.28) {
+        return 'flesh';
+      }
+    }
+    return undefined;
+  }
+
+  /** Spatial stutter guard: dampens and backs off repeated micro-hits at the same wall/corner spot. */
+  private stutterScale(part: RagPart, now: number): number {
+    if (now - part.lastImpactAt < 0.25 && part.p.distanceToSquared(part.lastImpactPos) < 0.08 * 0.08) {
+      part.stutterCount++;
+      if (part.stutterCount >= 3) return 0;
+      return 0.5 ** part.stutterCount;
+    }
+    part.stutterCount = 0;
+    return 1;
+  }
+
+  /** Reports a chain's impacts, loose motion foley, and sliding telemetry for this frame. */
+  private hear(rag: Rag, material: RagdollMaterial, wet: boolean): void {
+    // Track continuous horizontal skidding for the 3-slot scrape loop pool.
+    if (rag.slideSpeed > 0.65 && this.activeSlides.length < this.slidePool.length) {
+      const slot = this.slidePool[this.activeSlides.length]!;
+      slot.id = rag.uid;
+      slot.position.copy(rag.center);
+      slot.speed = rag.slideSpeed;
+      slot.material = material;
+      slot.wet = wet;
+      this.activeSlides.push(slot);
+    }
+    if (rag.muscle?.standing) return;
+    const now = this.ctx.time.elapsed;
     const k = rag.throwScale;
-    const whole = rag.thud / rag.mass / k;
+    const massScale = clamp(rag.mass / HUMAN_MASS, 0.45, 2.2);
+
+    // Loose movement foley: joint-limit snaps and cloth/gear rustles (never for machines).
+    if (material !== 'machine') {
+      if (rag.jointSnapPart && rag.jointSnapSpin > 8 && now >= rag.nextJointCrackAt) {
+        rag.nextJointCrackAt = this.impacts.rustle(
+          'joint', clamp((rag.jointSnapSpin - 7) / 14), rag.jointSnapPart.p, material, rag.nextJointCrackAt, 0.48,
+        );
+      } else if (rag.flopSpin > 3.2 && now >= rag.nextRustleAt) {
+        const rustleKind = material === 'armored' && (rag.flopSpin > 4.2 || Math.random() < 0.55) ? 'gear' : 'rustle';
+        rag.nextRustleAt = this.impacts.rustle(
+          rustleKind, clamp((rag.flopSpin - 3) / 10), rag.center, material, rag.nextRustleAt, 0.34,
+        );
+      }
+    }
+
+    const part = rag.thudPart;
+    if (!part) return;
+    const own = impactKind(rag.source.rig.bones[part.bone]!);
+    // Combine scalar speed loss and gravity-compensated vector ΔP so wall slams and deflections register cleanly.
+    const wholeImpulse = Math.max(rag.thud, rag.thudVector);
+    const whole = wholeImpulse / rag.mass / k;
     const loose = rag.build.chainRoot !== 0;
-    if (loose) rag.nextThud = this.impacts.land(own, whole, rag.thudSpeed / k, part.p, rag.nextThud);
-    else if (own === 'body' || whole >= ImpactTuning.body.min) rag.nextThud = this.impacts.land('body', whole, rag.thudSpeed / k, part.p, rag.nextThud);
-    else rag.nextPartThud = this.impacts.land(own, rag.thud / part.mass / k, rag.thudPartSpeed / k, part.p, rag.nextPartThud);
+    const meta = this.impactMeta;
+    meta.material = material;
+    meta.wet = wet;
+    meta.massScale = massScale;
+    meta.dir = rag.thudDir.lengthSq() > 1e-4 ? rag.thudDir : (part.dvDir.lengthSq() > 1e-4 ? part.dvDir : undefined);
+
+    const stutter = this.stutterScale(part, now);
+    if (stutter > 0) {
+      meta.surface = this.onCorpseHeap(rag, part.p);
+      let emitted = false;
+      if (loose) {
+        const next = this.impacts.land(own, whole, rag.thudSpeed / k, part.p, rag.nextThud, stutter, meta);
+        emitted = next !== rag.nextThud;
+        if (emitted) rag.nextThud = next + part.stutterCount * 0.12;
+      } else if (own === 'body' || whole >= ImpactTuning.body.min) {
+        const next = this.impacts.land('body', whole, rag.thudSpeed / k, part.p, rag.nextThud, stutter, meta);
+        emitted = next !== rag.nextThud;
+        if (emitted) rag.nextThud = next + part.stutterCount * 0.12;
+      } else {
+        const partLost = Math.max(rag.thud / part.mass, part.dv) / k;
+        // Gate pure vector limb slaps on external chain ΔP so mid-air internal joint jitter never fires.
+        if (rag.thud > 0 || rag.thudVector >= part.mass * part.dv * 0.25) {
+          const next = this.impacts.land(own, partLost, rag.thudPartSpeed / k, part.p, rag.nextPartThud, stutter, meta);
+          emitted = next !== rag.nextPartThud;
+          if (emitted) rag.nextPartThud = next + part.stutterCount * 0.12;
+        }
+      }
+      if (emitted) {
+        part.lastImpactPos.copy(part.p);
+        part.lastImpactAt = now;
+      }
+    }
+
+    // Secondary distinct part impact on the same frame (e.g. chest + head or hand slapping a wall/floor together).
+    const part2 = rag.thudPart2;
+    if (!loose && part2 && part2 !== part && now >= part2.nextImpactAt && rag.thudPart2Dv / k >= 1.8) {
+      const own2 = impactKind(rag.source.rig.bones[part2.bone]!);
+      if ((own2 !== own || part2.p.distanceToSquared(part.p) > 0.32 * 0.32) && rag.thudVector >= part2.mass * rag.thudPart2Dv * 0.25) {
+        const stutter2 = this.stutterScale(part2, now);
+        if (stutter2 > 0) {
+          meta.dir = rag.thudPart2Dir.lengthSq() > 1e-4 ? rag.thudPart2Dir : undefined;
+          meta.surface = this.onCorpseHeap(rag, part2.p);
+          const next2 = this.impacts.land(own2, rag.thudPart2Dv / k, rag.thudPart2Speed / k, part2.p, part2.nextImpactAt, stutter2 * 0.85, meta);
+          if (next2 !== part2.nextImpactAt) {
+            part2.nextImpactAt = next2 + part2.stutterCount * 0.12;
+            part2.lastImpactPos.copy(part2.p);
+            part2.lastImpactAt = now;
+          }
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -3780,6 +3927,7 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   clear(): void {
+    this.activeSlides.length = 0;
     for (const b of this.bodies) {
       const ground = b.rag?.muscle?.reflex?.groundY ?? 0;
       b.rag?.destroy();

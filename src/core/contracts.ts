@@ -484,6 +484,18 @@ export interface RagdollOptions {
   velocity?: THREE.Vector3;
 }
 
+/** Active sliding ragdoll summary for continuous scrape loop audio. Reused across frames. */
+export interface RagdollSlide {
+  /** Stable per-chain id for tracking the same ragdoll across frames. */
+  id: number;
+  position: THREE.Vector3;
+  /** Smoothed tangential slide speed in m/s (full-gravity equivalent). */
+  speed: number;
+  material: 'flesh' | 'armored' | 'machine';
+  /** Fresh bleeding/wet flesh (can switch concrete skid to wet scrape). */
+  wet: boolean;
+}
+
 export interface GoreSystem extends GameSystem {
   /** Ray test against a character's bone capsules. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CapsuleHit | null;
@@ -560,6 +572,8 @@ export interface GoreSystem extends GameSystem {
   ): void;
   /** Damps arterial spurt on the clutched bone and stains the clutching hand/forearm. */
   clutchWound?(char: CharacterInstance, heldBone: number | null, handBone?: number, forearmBone?: number): void;
+  /** Currently sliding active ragdolls this frame, for continuous scrape loop audio. Reused objects; do not keep. */
+  slidingRagdolls?(): readonly RagdollSlide[];
   /** Stops active bleeding emitters and spurts on `char` (dressed or cauterised); existing stains remain and dull. */
   stopBleed?(char: CharacterInstance, zone?: string): void;
   /** Soaks the floor-facing side of a downed, crawling, or resting body lying in wet blood. */

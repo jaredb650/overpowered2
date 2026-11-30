@@ -223,3 +223,74 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `sheet_metal_destroyed_3.mp3` | sheet_metal_destroyed__4_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_1.mp3` | metal_plate_destroyed__1_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_2.mp3` | metal_plate_destroyed__3_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
+
+## Locally generated loose-ragdoll pack
+
+Generated locally with `moss-soundeffect-v2` (mastered, loop-crossfaded, and vetted via `earshot`) for the HL2/GMod-style loose ragdoll sound system (`public/audio/sfx/ragdoll/`).
+
+| File | Category | Generator | Licence |
+|---|---|---|---|
+| `ragdoll_scrape_concrete_loop_1.mp3` | `ragdoll_scrape_concrete_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_scrape_concrete_loop_2.mp3` | `ragdoll_scrape_concrete_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_scrape_metal_loop_1.mp3` | `ragdoll_scrape_metal_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_scrape_metal_loop_2.mp3` | `ragdoll_scrape_metal_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_scrape_dirt_loop.mp3` | `ragdoll_scrape_dirt_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_scrape_wet_loop.mp3` | `ragdoll_scrape_wet_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_scrape_loop.mp3` | `mech_ragdoll_scrape_loop` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_soft_1.mp3` | `ragdoll_impact_soft` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_soft_2.mp3` | `ragdoll_impact_soft` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_soft_3.mp3` | `ragdoll_impact_soft` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_soft_4.mp3` | `ragdoll_impact_soft` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_soft_5.mp3` | `ragdoll_impact_soft` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_hard_1.mp3` | `ragdoll_impact_hard` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_hard_2.mp3` | `ragdoll_impact_hard` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_hard_3.mp3` | `ragdoll_impact_hard` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_hard_4.mp3` | `ragdoll_impact_hard` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_dirt_1.mp3` | `ragdoll_impact_dirt` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_dirt_2.mp3` | `ragdoll_impact_dirt` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_dirt_3.mp3` | `ragdoll_impact_dirt` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_dirt_4.mp3` | `ragdoll_impact_dirt` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_flesh_1.mp3` | `ragdoll_impact_flesh` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_flesh_2.mp3` | `ragdoll_impact_flesh` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_flesh_3.mp3` | `ragdoll_impact_flesh` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_flesh_4.mp3` | `ragdoll_impact_flesh` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_glass_1.mp3` | `ragdoll_impact_glass` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_glass_2.mp3` | `ragdoll_impact_glass` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_impact_glass_3.mp3` | `ragdoll_impact_glass` | Local (`moss-soundeffect-v2`) | Project original |
+| `limb_thud_metal_1.mp3` | `limb_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `limb_thud_metal_2.mp3` | `limb_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `limb_thud_metal_3.mp3` | `limb_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `limb_thud_metal_4.mp3` | `limb_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `head_thud_metal_1.mp3` | `head_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `head_thud_metal_2.mp3` | `head_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `head_thud_metal_3.mp3` | `head_thud_metal` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_rustle_1.mp3` | `ragdoll_rustle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_rustle_2.mp3` | `ragdoll_rustle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_rustle_3.mp3` | `ragdoll_rustle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_rustle_4.mp3` | `ragdoll_rustle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_rustle_5.mp3` | `ragdoll_rustle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_gear_rattle_1.mp3` | `ragdoll_gear_rattle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_gear_rattle_2.mp3` | `ragdoll_gear_rattle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_gear_rattle_3.mp3` | `ragdoll_gear_rattle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_gear_rattle_4.mp3` | `ragdoll_gear_rattle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_gear_rattle_5.mp3` | `ragdoll_gear_rattle` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_armor_thud_1.mp3` | `ragdoll_armor_thud` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_armor_thud_2.mp3` | `ragdoll_armor_thud` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_armor_thud_3.mp3` | `ragdoll_armor_thud` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_armor_thud_4.mp3` | `ragdoll_armor_thud` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_joint_crack_1.mp3` | `ragdoll_joint_crack` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_joint_crack_2.mp3` | `ragdoll_joint_crack` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_joint_crack_3.mp3` | `ragdoll_joint_crack` | Local (`moss-soundeffect-v2`) | Project original |
+| `ragdoll_joint_crack_4.mp3` | `ragdoll_joint_crack` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_impact_1.mp3` | `mech_ragdoll_impact` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_impact_2.mp3` | `mech_ragdoll_impact` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_impact_3.mp3` | `mech_ragdoll_impact` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_impact_4.mp3` | `mech_ragdoll_impact` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_impact_5.mp3` | `mech_ragdoll_impact` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_bump_1.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_bump_2.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_bump_3.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_bump_4.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
+| `mech_ragdoll_bump_5.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
+
+

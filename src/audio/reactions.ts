@@ -5,8 +5,7 @@
  */
 import { Vector3 } from 'three';
 import {
-  CG, type AudioSystem, type Ctx, type DamageInfo, type DamageType, type GameEvents, type LoopHandle, type PlayOptions, type RayHit,
-  type SurfaceKind,
+  type AudioSystem, type Ctx, type DamageInfo, type DamageType, type GameEvents, type LoopHandle, type PlayOptions,
 } from '../core/contracts';
 import type { DamageResult, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { ZoneId } from '../enemies/wounds/rules';
@@ -16,6 +15,7 @@ import { ALLY_SOURCE } from '../allies/data';
 import { soldierOf } from '../enemies/outpost/soldier';
 import type { RoomId } from './reverb';
 import { DEAD_HANDLE } from './voices';
+import { RagdollAudio } from './ragdollAudio';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
   pistol: 'casing_brass', rifle: 'casing_brass', shotgun: 'casing_shotgun', cannon: 'casing_heavy',
@@ -67,36 +67,6 @@ function killSound(position: Vector3, volume: number, pitch: number, delay: numb
   KILL_SOUND.delay = delay;
   return KILL_SOUND;
 }
-
-/** Landings past this range are never worth a voice. */
-const LANDING_RANGE = 55;
-/**
- * Landings heard per second and how many can arrive at once. Gore already spaces each body out, so this is what stands
- * between a pile of forty bodies and the mixer. A burst of a few reads as a body hitting the floor; more reads as rain.
- */
-const LANDING_RATE = 9;
-const LANDING_BURST = 5;
-/** How far below a landing to look for what it landed on. */
-const SURFACE_PROBE = 1.6;
-/** Strength past which a landing adds its second, wetter layer. */
-const WET_LAYER_AT = 0.55;
-/** Share of hard body landings that also slide. */
-const DRAG_CHANCE = 0.3;
-const DRAG_AT = 0.7;
-/** Share of organ landings that leave a drip behind. */
-const DRIP_CHANCE = 0.35;
-const HARD_SURFACES: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['metal', 'grate', 'armor']);
-/**
- * A contact under this strength is a ragdoll rolling or sliding, not landing: a short knock, `ragdoll_bump`, instead of a
- * whole body fall played quietly. Organs are wet at any speed and keep their own sounds.
- */
-const BUMP_BELOW = 0.25;
-/**
- * Knocks heard per second and at once, apart from the landings' budget. Gore spaces each body's contacts out (`cooldown`
- * in gore/impacts.ts), so this is the cap over a pile of them: a few knocks a second read as weight, more as a drum.
- */
-const BUMP_RATE = 6;
-const BUMP_BURST = 3;
 
 /** A wound that slows a man, and one that ends his fight. A heart or a head kills him, and the kill is the sound. */
 const MINOR_ZONES: ReadonlySet<ZoneId> = new Set<ZoneId>(['thigh', 'hand', 'arm', 'shoulder']);
@@ -194,8 +164,7 @@ export class Reactions {
   private lastRegen = -1;
   private lastCombo = 0;
   private armor = 0;
-  private landingTokens = LANDING_BURST;
-  private bumpTokens = BUMP_BURST;
+  private readonly ragdoll: RagdollAudio;
   /** The worst wound named this frame, played at its end in place of the crunch, unless he died of it. */
   private wound: 'wound_minor' | 'wound_crippling' | null = null;
   private woundEnemy: EnemyInstance | null = null;
@@ -204,18 +173,17 @@ export class Reactions {
   /** Men who have had their dying line, or have no voice left to have it with. */
   private readonly voiced = new Set<number>();
   private lastSpray = -SPRAY_GAP;
-  private readonly probeFrom = new Vector3();
-  private readonly probeDown = new Vector3(0, -1, 0);
-  private readonly probeHit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {
+    this.ragdoll = new RagdollAudio(ctx, audio);
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
     events.on('combo:changed', e => this.onCombo(e.combo));
     events.on('enemy:hit', e => this.onHit(e));
     events.on('enemy:severed', e => this.onSevered(e));
     events.on('enemy:killed', e => this.onKilled(e));
-    events.on('gore:impact', e => this.onLanding(e));
+    events.on('gore:impact', e => this.ragdoll.onImpact(e));
+    events.on('gore:rustle', e => this.ragdoll.onRustle(e));
     events.on('enemy:wounded', e => this.onWounded(e));
     events.on('enemy:condition', ({ enemy, condition }) => {
       if ((condition === 'mortal' || condition === 'downed') && !this.voiced.has(enemy.uid)) {
@@ -378,51 +346,6 @@ export class Reactions {
     else if (mine && BODY_HIT_TYPES.has(damage.type) && Object.hasOwn(WEAPONS, damage.source)) this.play('kill_body');
   }
 
-  /** What a body, limb, head or chunk sounds like landing. The payload is reused, so nothing here keeps it. */
-  private onLanding({ position, strength, kind }: GameEvents['gore:impact']): void {
-    if (!Number.isFinite(strength)) return;
-    const { player } = this.ctx;
-    if (position.distanceToSquared(player.position) > LANDING_RANGE * LANDING_RANGE) return;
-    if (kind !== 'organ' && strength < BUMP_BELOW) {
-      if (this.bumpTokens < 1) return;
-      this.bumpTokens--;
-      this.play('ragdoll_bump', position, 0.55 + 1.8 * strength, kind === 'body' ? rand(0.9, 1) : rand(1.05, 1.2));
-      return;
-    }
-    if (this.landingTokens < 1) return;
-    this.landingTokens--;
-    const volume = 0.35 + 0.65 * strength;
-    // Hard landings are lower as well as louder: it is the heavy parts that hit hard.
-    const pitch = 1.08 - 0.16 * strength;
-    const wet = strength > WET_LAYER_AT;
-    switch (kind) {
-      case 'body':
-        this.play(this.onMetal(position) ? 'body_fall_metal' : 'body_fall_concrete', position, volume, pitch);
-        if (wet) this.play('flesh_slosh', position, volume * 0.6, pitch, 0.03);
-        if (strength > DRAG_AT && Math.random() < DRAG_CHANCE) this.play('body_drag', position, volume * 0.7, 1, 0.12);
-        break;
-      case 'limb':
-        this.play('limb_thud', position, volume, pitch);
-        if (wet) this.play('gore_splat', position, volume * 0.7, pitch, 0.01);
-        break;
-      case 'head':
-        this.play('head_thud', position, volume, pitch);
-        if (wet) this.play('wet_squelch', position, volume * 0.6, pitch, 0.02);
-        break;
-      case 'organ':
-        this.play(wet ? (Math.random() < 0.5 ? 'gore_splat' : 'organ_splat') : 'blood_squish', position, volume, pitch);
-        if (wet) this.play('blood_splash', position, volume * 0.75, pitch, 0.02);
-        if (Math.random() < DRIP_CHANCE) this.play('blood_drip', position, volume * 0.8, 1, rand(0.15, 0.4));
-        break;
-    }
-  }
-
-  private onMetal(position: Vector3): boolean {
-    const from = this.probeFrom.copy(position);
-    from.y += 0.3;
-    return this.ctx.physics.raycastInto(from, this.probeDown, SURFACE_PROBE, CG.World, this.probeHit) && HARD_SURFACES.has(this.probeHit.surface);
-  }
-
   private onPlayerDamaged(): void {
     const armor = this.ctx.player.armor;
     if (this.armor > 0 && armor <= 0) this.play('armor_break');
@@ -443,8 +366,7 @@ export class Reactions {
     if (this.dying.length > 0) this.sayDying();
     const { enemies, player } = this.ctx;
     this.armor = player.armor;
-    this.landingTokens = Math.min(LANDING_BURST, this.landingTokens + LANDING_RATE * dt);
-    this.bumpTokens = Math.min(BUMP_BURST, this.bumpTokens + BUMP_RATE * dt);
+    this.ragdoll.update(dt);
     this.noiseClock -= dt;
     if (this.noiseClock <= 0) this.roomNoise(room, player.position);
     const alive = enemies.alive;
@@ -507,13 +429,12 @@ export class Reactions {
 
   reset(): void {
     for (const slot of this.fires) if (slot.enemy) this.release(slot);
+    this.ragdoll.reset();
     this.noiseClock = NOISE_EVERY[0];
     this.lastBodyHit = -1;
     this.held = false;
     this.lastCombo = 0;
     this.armor = 0;
-    this.landingTokens = LANDING_BURST;
-    this.bumpTokens = BUMP_BURST;
     this.wound = null;
     this.woundEnemy = null;
     this.dying.length = 0;
