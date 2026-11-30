@@ -57,6 +57,14 @@ const COMPLETION_COPY: Partial<Record<ContractId, CompletionCopy>> = {
     subject: 'Form 7742-A fulfilled. Unlicensed cognition ORION-0 deprecated and Sub-Level 4 liquidated.',
     deductions: 'Four-million-dollar curtain glass. Reverse-engineered Distraint Frame rental. Municipal skybridge (billed to municipality).',
   },
+  sump: {
+    subject: 'Form 7743-R fulfilled. Tallow Rendering Works biomass anomaly terminated and Kettle sealed.',
+    deductions: 'Eight Bailiffs (reissue queued). One Bore Lid brake assembly. Visor firmware packet corruption (dismissed as routine).',
+  },
+  sump_kettle: {
+    subject: 'Form 7743-R fulfilled. The Remainder liquidated in Sub-Level 5 and contractor extracted via Bore 4.',
+    deductions: 'Eight Bailiffs (reissue queued). Two orbital bore strikes. Visor telemetry splice (logged as packet noise; carrier restored).',
+  },
 };
 
 export class MissionComplete implements Screen {

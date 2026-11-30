@@ -73,6 +73,12 @@ export interface HumanoidProportions {
   bulk: number;
   /** Multiplier on arm length. */
   reach: number;
+  /** Optional multiplier on spine/chest length (default 1; used by Pipe Lurker). */
+  torso?: number;
+  /** Optional multiplier on neck length (default 1; used by Pipe Lurker). */
+  neck?: number;
+  /** Optional multiplier on trunk hit capsule radii (default 1; used by Vat Bloater). */
+  girth?: number;
 }
 
 export const HumanoidBone = {
@@ -88,12 +94,15 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
   const s = p.scale ?? 1;
   const b = p.bulk ?? 1;
   const r = p.reach ?? 1;
+  const t = p.torso ?? 1;
+  const n = p.neck ?? 1;
+  const g = p.girth ?? 1;
   const v = (x: number, y: number, z: number): Vec3Tuple => [x * s, y * s, z * s];
   const shoulderX = 0.2 * b;
   const hipX = 0.1 * b;
   const arm = (side: 1 | -1, upperName: string, foreName: string, handName: string, upperRegion: GoreRegion, foreRegion: GoreRegion, chest: number, baseIndex: number): BoneDef[] => [
     {
-      name: upperName, parent: chest, offset: v(side * shoulderX, 0.235, 0), region: upperRegion, severable: true, ragdoll: 'body',
+      name: upperName, parent: chest, offset: v(side * shoulderX, 0.235 * t, 0), region: upperRegion, severable: true, ragdoll: 'body',
       hit: { from: v(0, 0, 0), to: v(side * 0.1 * r, -0.28 * r, 0), radius: 0.062 * s * b },
       joint: { kind: 'ball', cone: 1.9, twist: 0.8, role: 'arm' },
       // Forward and out, with the shoulder rolled in. Bind already holds the arm about 20 degrees off the body.
@@ -136,24 +145,24 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
   const bones: BoneDef[] = [
     {
       name: 'hips', parent: -1, offset: v(0, 0.97, 0), region: 'abdomen', ragdoll: 'body',
-      hit: { from: v(-0.07 * b, 0.02, 0), to: v(0.07 * b, 0.02, 0), radius: 0.13 * s * b },
+      hit: { from: v(-0.07 * b, 0.02, 0), to: v(0.07 * b, 0.02, 0), radius: 0.13 * s * b * g },
     },
     {
-      name: 'spine', parent: 0, offset: v(0, 0.11, 0), region: 'abdomen', severable: true, ragdoll: 'merge',
-      hit: { from: v(0, 0, 0), to: v(0, 0.16, 0), radius: 0.135 * s * b },
+      name: 'spine', parent: 0, offset: v(0, 0.11 * t, 0), region: 'abdomen', severable: true, ragdoll: 'merge',
+      hit: { from: v(0, 0, 0), to: v(0, 0.16 * t, 0), radius: 0.135 * s * b * g },
     },
     {
-      name: 'chest', parent: 1, offset: v(0, 0.17, 0), region: 'chest', ragdoll: 'body',
-      hit: { from: v(-0.08 * b, 0.1, 0), to: v(0.08 * b, 0.1, 0), radius: 0.16 * s * b },
+      name: 'chest', parent: 1, offset: v(0, 0.17 * t, 0), region: 'chest', ragdoll: 'body',
+      hit: { from: v(-0.08 * b, 0.1 * t, 0), to: v(0.08 * b, 0.1 * t, 0), radius: 0.16 * s * b * g },
       joint: { kind: 'ball', cone: 0.7, twist: 0.5, role: 'spine' },
       relax: [0.24, 0, 0],
     },
     {
-      name: 'neck', parent: 2, offset: v(0, 0.28, 0.01), region: 'head', severable: true, ragdoll: 'merge',
-      hit: { from: v(0, 0, 0), to: v(0, 0.09, 0.01), radius: 0.06 * s },
+      name: 'neck', parent: 2, offset: v(0, 0.28 * t, 0.01), region: 'head', severable: true, ragdoll: 'merge',
+      hit: { from: v(0, 0, 0), to: v(0, 0.09 * n, 0.01), radius: 0.06 * s },
     },
     {
-      name: 'head', parent: 3, offset: v(0, 0.09, 0.01), region: 'head', ragdoll: 'body',
+      name: 'head', parent: 3, offset: v(0, 0.09 * n, 0.01), region: 'head', ragdoll: 'body',
       hit: { from: v(0, 0.04, 0.015), to: v(0, 0.14, 0.015), radius: 0.11 * s },
       joint: { kind: 'ball', cone: 0.9, twist: 1.0, role: 'head' },
       relax: [0.42, 0, 0],
@@ -163,7 +172,8 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
     ...leg(1, 'thighL', 'shinL', 'footL', 'legL', 'shinL', HumanoidBone.thighL),
     ...leg(-1, 'thighR', 'shinR', 'footR', 'legR', 'shinR', HumanoidBone.thighR),
   ];
-  return { id, bones, height: 1.85 * s };
+  const extraY = (0.56 * (t - 1) + 0.09 * (n - 1)) * s;
+  return { id, bones, height: 1.85 * s + extraY };
 }
 
 export const SkitterBone = {
@@ -243,4 +253,149 @@ export function droneRig(id: string): RigDef {
     },
   ];
   return { id, bones, height: 0.6 };
+}
+
+export const HoundBone = {
+  pelvis: 0, spine: 1, chest: 2, neck: 3, head: 4, jaw: 5,
+  upperFL: 6, lowerFL: 7, pawFL: 8,
+  upperFR: 9, lowerFR: 10, pawFR: 11,
+  thighBL: 12, shinBL: 13, hockBL: 14, pawBL: 15,
+  thighBR: 16, shinBR: 17, hockBR: 18, pawBR: 19,
+  tail: 20,
+} as const;
+export type HoundBoneName = keyof typeof HoundBone;
+
+/** Four-legged Graft-Hound rig (21 bones, faces +Z, 0.95 m at the hump). Matches docs/notes/sump-models.md §3.2. */
+export function houndRig(id: string): RigDef {
+  const fore = (side: 1 | -1, suffix: 'L' | 'R', base: number): BoneDef[] => {
+    const upperRegion: GoreRegion = side > 0 ? 'armL' : 'armR';
+    const lowerRegion: GoreRegion = side > 0 ? 'forearmL' : 'forearmR';
+    return [
+      {
+        name: `upperF${suffix}`, parent: 2, offset: [side * 0.17, -0.02, 0.14], region: upperRegion, severable: true, ragdoll: 'body',
+        hit: { from: [0, 0, 0], to: [side * 0.01, -0.30, -0.02], radius: 0.085 },
+        joint: { kind: 'ball', cone: 1.3, twist: 0.5, role: 'leg' },
+        relax: [-0.35, 0, side * 0.1],
+      },
+      {
+        name: `lowerF${suffix}`, parent: base, offset: [side * 0.01, -0.30, -0.02], region: lowerRegion, severable: true, ragdoll: 'body',
+        hit: { from: [0, 0, 0], to: [0, -0.27, 0.08], radius: 0.065 },
+        joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 2.2, role: 'leg' },
+        relax: [0.45, 0, 0],
+      },
+      {
+        name: `pawF${suffix}`, parent: base + 1, offset: [0, -0.27, 0.08], region: lowerRegion, ragdoll: 'merge',
+        hit: { from: [0, 0, 0], to: [0, -0.03, 0.10], radius: 0.055 },
+      },
+    ];
+  };
+  const hind = (side: 1 | -1, suffix: 'L' | 'R', base: number): BoneDef[] => {
+    const upperRegion: GoreRegion = side > 0 ? 'legL' : 'legR';
+    const lowerRegion: GoreRegion = side > 0 ? 'shinL' : 'shinR';
+    return [
+      {
+        name: `thighB${suffix}`, parent: 0, offset: [side * 0.13, -0.02, -0.04], region: upperRegion, severable: true, ragdoll: 'body',
+        hit: { from: [0, 0, 0], to: [0, -0.26, 0.14], radius: 0.09 },
+        joint: { kind: 'ball', cone: 1.2, twist: 0.4, role: 'leg' },
+        relax: [-0.5, 0, side * 0.1],
+      },
+      {
+        name: `shinB${suffix}`, parent: base, offset: [0, -0.26, 0.14], region: lowerRegion, severable: true, ragdoll: 'body',
+        hit: { from: [0, 0, 0], to: [0, -0.16, -0.24], radius: 0.055 },
+        joint: { kind: 'hinge', axis: [1, 0, 0], min: -2.2, max: 0, role: 'leg' },
+        relax: [-0.6, 0, 0],
+      },
+      {
+        name: `hockB${suffix}`, parent: base + 1, offset: [0, -0.16, -0.24], region: lowerRegion, ragdoll: 'merge',
+        hit: { from: [0, 0, 0], to: [0, -0.17, 0.09], radius: 0.04 },
+        joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 1.8, role: 'leg' },
+        relax: [0.4, 0, 0],
+      },
+      {
+        name: `pawB${suffix}`, parent: base + 2, offset: [0, -0.17, 0.09], region: lowerRegion, ragdoll: 'merge',
+      },
+    ];
+  };
+  const bones: BoneDef[] = [
+    {
+      name: 'pelvis', parent: -1, offset: [0, 0.64, -0.52], region: 'abdomen', ragdoll: 'body',
+      hit: { from: [0, 0, 0], to: [0, 0, 0.30], radius: 0.16 },
+    },
+    {
+      name: 'spine', parent: 0, offset: [0, 0, 0.34], region: 'abdomen', severable: true, ragdoll: 'merge',
+      hit: { from: [0, 0, 0], to: [0, 0, 0.30], radius: 0.18 },
+    },
+    {
+      name: 'chest', parent: 1, offset: [0, 0.02, 0.34], region: 'chest', ragdoll: 'body',
+      hit: { from: [0, 0, 0], to: [0, 0, 0.30], radius: 0.27 },
+      joint: { kind: 'ball', cone: 0.5, twist: 0.4, role: 'spine' },
+      relax: [0.15, 0, 0],
+    },
+    {
+      name: 'neck', parent: 2, offset: [0, 0.06, 0.38], region: 'head', severable: true, ragdoll: 'merge',
+      hit: { from: [0, 0, 0], to: [0, -0.10, 0.26], radius: 0.11 },
+    },
+    {
+      name: 'head', parent: 3, offset: [0, -0.12, 0.28], region: 'head', ragdoll: 'body',
+      hit: { from: [0, 0, 0.02], to: [0, -0.05, 0.24], radius: 0.11 },
+      joint: { kind: 'ball', cone: 0.9, twist: 0.8, role: 'head' },
+      relax: [0.25, 0, 0],
+    },
+    {
+      name: 'jaw', parent: 4, offset: [0, -0.07, 0.04], region: 'head', ragdoll: 'merge',
+      hit: { from: [0, 0, 0], to: [0, -0.03, 0.20], radius: 0.04 },
+      joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 0.9, role: 'head' },
+    },
+    ...fore(1, 'L', HoundBone.upperFL),
+    ...fore(-1, 'R', HoundBone.upperFR),
+    ...hind(1, 'L', HoundBone.thighBL),
+    ...hind(-1, 'R', HoundBone.thighBR),
+    {
+      name: 'tail', parent: 0, offset: [0, 0.08, -0.14], region: 'abdomen', ragdoll: 'merge',
+      hit: { from: [0, 0, 0], to: [0, 0.04, -0.14], radius: 0.05 },
+    },
+  ];
+  return { id, bones, height: 0.95 };
+}
+
+export const MisprintBone = {
+  ...HumanoidBone,
+  echoNeck: 17, echoHead: 18, echoUpperArm: 19, echoForeArm: 20, echoHand: 21,
+} as const;
+export type MisprintBoneName = keyof typeof MisprintBone;
+
+/** Batch 7712-Ø "The Misprint": 17 humanoid bones + 5 fused out-of-register echo bones (22 bones). */
+export function misprintRig(id: string, p: Partial<HumanoidProportions> = {}): RigDef {
+  const s = p.scale ?? 1.3;
+  const scaleRatio = s / 1.3;
+  const base = humanoidRig(id, { scale: s, bulk: p.bulk ?? 1.35, reach: p.reach ?? 1.2 });
+  const sc = (x: number, y: number, z: number): Vec3Tuple => [x * scaleRatio, y * scaleRatio, z * scaleRatio];
+  const echoBones: BoneDef[] = [
+    {
+      name: 'echoNeck', parent: HumanoidBone.chest, offset: sc(0.26, 0.39, -0.03), region: 'head', ragdoll: 'merge',
+    },
+    {
+      name: 'echoHead', parent: MisprintBone.echoNeck, offset: sc(0.03, 0.10, 0.01), region: 'head', ragdoll: 'body',
+      hit: { from: sc(0, 0.02, 0.01), to: sc(0, 0.14, 0.01), radius: 0.12 * scaleRatio },
+      joint: { kind: 'ball', cone: 0.8, twist: 0.8, role: 'head' },
+      relax: [0.35, 0.2, 0.15],
+    },
+    {
+      name: 'echoUpperArm', parent: HumanoidBone.chest, offset: sc(0.40, 0.43, -0.04), region: 'armL', severable: true, ragdoll: 'body',
+      hit: { from: [0, 0, 0], to: sc(0.26, 0.13, 0), radius: 0.07 * scaleRatio },
+      joint: { kind: 'ball', cone: 1.6, twist: 0.7, role: 'arm' },
+      relax: [-0.4, -0.25, 0.25],
+    },
+    {
+      name: 'echoForeArm', parent: MisprintBone.echoUpperArm, offset: sc(0.26, 0.13, 0), region: 'forearmL', severable: true, ragdoll: 'body',
+      hit: { from: [0, 0, 0], to: sc(0.16, -0.26, 0.03), radius: 0.055 * scaleRatio },
+      joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 2.2, role: 'arm' },
+      relax: [-1.2, 0, 0],
+    },
+    {
+      name: 'echoHand', parent: MisprintBone.echoForeArm, offset: sc(0.16, -0.26, 0.03), region: 'forearmL', ragdoll: 'merge',
+      hit: { from: [0, 0, 0], to: sc(0.02, -0.10, 0.02), radius: 0.05 * scaleRatio },
+    },
+  ];
+  return { id, bones: [...base.bones, ...echoBones], height: base.height };
 }

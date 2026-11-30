@@ -15,7 +15,7 @@ import { CG, type NavLinkKind, type NavQuery, type PhysicsSystem, type RayHit } 
 
 const CELL = 1;
 const TOP_Y = 118;
-const BOTTOM_Y = -19;
+const BOTTOM_Y = -38;
 /** Lower half of the body is lifted so steps and slopes do not read as blocked. */
 const BODY_RADIUS = 0.4;
 const BODY_HALF = 0.35;

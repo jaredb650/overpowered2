@@ -30,9 +30,11 @@ import { Foreclosure } from './foreclosure';
 import { GameHost } from './host';
 import { CampaignHud } from './hud';
 import { MISSIONS } from './missions';
+import { OutpostDirector } from './outpost/director';
 import { Retraining } from './retraining';
 import { MissionRunner } from './runner';
 import { MISSION_ID, START_BEAT } from './select';
+import { SumpDirector, isSumpMissionId } from './sump/director';
 import type { MissionHost } from './types';
 import { validateMission } from './validate';
 import { isGuest } from '../core/coop';
@@ -74,6 +76,8 @@ class Campaign implements CampaignSystem {
   private opening: 'fresh' | 'redeploy' | null = null;
   private banked: ReturnType<GameHost['bank']> | null = null;
   private vehicles = 0;
+  /** The Outpost's bespoke Commander & Mk-IV Bastion Exo boss director (outpost/director.ts). */
+  private readonly outpost: OutpostDirector | null = null;
   /** The tutorial's own parts (retraining.ts), on its page only. */
   private readonly retraining: Retraining | null = null;
   /** Foreclosure's set pieces (foreclosure.ts): FlakTower, Old Mother, Slip wreck/boot, sappers, surrender. */
@@ -88,11 +92,13 @@ class Campaign implements CampaignSystem {
   private readonly crossfire: CrossfireDirector | null = null;
   /** Deprecation's OpenMind HQ skyline, elevator, datacenter & ORION-0 runtime director (deprecation/director.ts). */
   private readonly deprecation: DeprecationDirector | null = null;
+  /** The Sump's 4-map multi-part runtime director (sump/director.ts). */
+  private readonly sump: SumpDirector | null = null;
   result: MissionResult | null = null;
 
   constructor(private readonly ctx: Ctx, id: string) {
     const source = MISSIONS[id];
-    const starterContract = id === 'outpost' ? 'campaign' : id === 'foreclosure' ? 'foreclosure' : id === 'bank_run' ? 'bank_run' : id === 'desert_raid' ? 'desert_raid' : id === 'deprecation' ? 'deprecation' : null;
+    const starterContract = id === 'outpost' ? 'campaign' : id === 'foreclosure' ? 'foreclosure' : id === 'bank_run' ? 'bank_run' : id === 'desert_raid' ? 'desert_raid' : id === 'deprecation' ? 'deprecation' : id === 'sump_rim' ? 'sump' : null;
     const starterGun = starterContract ? selectedStarter(starterContract) : null;
     const starterMods = starterContract && starterGun && starterModsAvailable(starterContract, starterGun, missionModsUnlocked(starterContract)) ? selectedStarterMods(starterGun) : undefined;
     const mission = source && starterGun ? missionWithStarter(source, starterGun, starterMods) : source;
@@ -102,7 +108,10 @@ class Campaign implements CampaignSystem {
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
     this.runner = new MissionRunner(mission, this.host);
     this.host.runner = this.runner;
-    if (mission.id === 'retraining') {
+    if (mission.id === 'outpost') {
+      const op = (this.outpost = new OutpostDirector(ctx, this.runner, this.ui));
+      this.host.outpostCall = (name, arg) => op.call(name, arg);
+    } else if (mission.id === 'retraining') {
       const tut = (this.retraining = new Retraining(ctx, this.runner, this.ui));
       const call = this.host.call.bind(this.host);
       this.host.call = (name, arg) => (name.startsWith('tut.') ? tut.call(name, arg) : call(name, arg));
@@ -124,9 +133,14 @@ class Campaign implements CampaignSystem {
     } else if (mission.id === 'deprecation') {
       const dp = (this.deprecation = new DeprecationDirector(ctx, this.runner, this.ui));
       this.host.deprecationCall = (name, arg) => dp.call(name, arg);
+    } else if (isSumpMissionId(mission.id)) {
+      const sp = (this.sump = new SumpDirector(ctx, this.runner, this.ui, () => this.host.film.playing));
+      this.host.sumpCall = (name, arg) => { sp.call(name, arg); };
+      // Preload Sump onRequest archetypes (gracefully ignores any model not yet baked).
+      void ctx.characters?.load?.(['spitter', 'hound', 'butcher', 'bloater', 'clone_haywire', 'howler', 'lurker', 'turned_bailiff', 'misprint']).catch(() => {});
     }
-    // A mission with friendly squads (Foreclosure, Desert Raid, Crossfire) loads their bodies now.
-    if (mission.id === 'desert_raid' || isCrossfireMissionId(mission.id) || /"do":"(roster|battle)"/.test(JSON.stringify(mission.beats))) void ctx.allies?.preload();
+    // A mission with friendly squads (Foreclosure, Desert Raid, Crossfire, The Sump) loads their bodies now.
+    if (mission.id === 'desert_raid' || isCrossfireMissionId(mission.id) || isSumpMissionId(mission.id) || /"do":"(roster|battle)"/.test(JSON.stringify(mission.beats))) void ctx.allies?.preload();
   }
 
   init(): void {
@@ -218,6 +232,7 @@ class Campaign implements CampaignSystem {
     const dt = this.ctx.time.dt;
     if (this.opening) this.open();
     this.host.update(dt);
+    this.outpost?.update(dt);
     this.retraining?.update(dt);
     this.foreclosure?.update(dt);
     this.chancery?.update(dt);
@@ -225,6 +240,7 @@ class Campaign implements CampaignSystem {
     this.desertRaid?.update(dt);
     this.crossfire?.update(dt);
     this.deprecation?.update(dt);
+    this.sump?.update(dt);
     this.runner.update(dt);
     this.ui.beat(this.runner.beat?.title ?? '');
     this.ui.update(this.ctx.time.realDt);
@@ -234,6 +250,8 @@ class Campaign implements CampaignSystem {
     const redeploying = this.opening === 'redeploy';
     this.opening = null;
     this.host.clear();
+    this.outpost?.ensureBuilt();
+    this.outpost?.clear();
     this.retraining?.clear();
     this.foreclosure?.ensureBuilt();
     this.foreclosure?.clear();
@@ -247,6 +265,8 @@ class Campaign implements CampaignSystem {
     this.crossfire?.clear();
     this.deprecation?.ensureBuilt();
     this.deprecation?.clear();
+    this.sump?.ensureBuilt();
+    this.sump?.clear();
     this.ui.reset();
     // Apply the mission's corpse cap for both hosts and co-op guests, and persist it so mid-run setting changes clamp to it.
     setMissionCorpseCap(this.runner.mission.corpses);
@@ -276,6 +296,7 @@ class Campaign implements CampaignSystem {
     this.desertRaid?.reset();
     this.crossfire?.reset();
     this.deprecation?.reset();
+    this.sump?.reset();
     this.ui.reset();
   }
 }

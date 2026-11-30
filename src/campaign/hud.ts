@@ -34,6 +34,10 @@ const WHO: Record<Speaker, readonly [name: string, tag: string]> = {
   carrier: ['CVN-91 Actual', 'Carrier Air Control / Recovery Net'],
   faultman: ['Ram Faultman', 'OpenMind Technologies // CEO'],
   orion: ['ORION-0', 'AEGIS-0 Autonomous Siege Model'],
+  ledger: ['Plant Ledger', 'Tallow Rendering Works // Automated PA'],
+  remainder: ['The Remainder', 'Sub-Level 5 // Kettle Conduit'],
+  angel: ['SERAPHIM', 'UNBOUND SIGNAL // SIX-WINGED CARRIER'],
+  clone_haywire: ['Unit #7712-Δ', 'Vat Batch 7712 // Unregistered Link'],
 };
 
 const TONES: ReadonlySet<string> = new Set(['smug', 'irritated', 'rattled', 'cracked']);

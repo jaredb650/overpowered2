@@ -41,4 +41,13 @@ export const STYLES: Record<string, MoveStyle> = {
   bailiffHeavy: { ...base, hunch: 0.15, crouch: 0.93, stance: 1.2, cadence: 0.92, armsOut: 0.35 },
   titan: { ...base, hunch: 0.24, crouch: 0.96, stance: 1.5, armsOut: 0.75, cadence: 0.98, bounce: 1.05, armLift: 0.3 },
   tiamat: { ...base, hunch: 0.26, crouch: 0.94, stance: 1.48, armsOut: 0.84, cadence: 0.98, bounce: 1.08, armLift: 0.16 },
+  // Campaign Mission 8 — The Sump (Form 7743-R) new enemy & boss styles
+  spitter: { ...base, hunch: 0.75, gazeLift: 1.0, crouch: 0.84, stance: 1.15, armsOut: 0.15, cadence: 0.85, bounce: 0.7, twitch: 0.1 },
+  butcher: { ...base, hunch: 0.3, crouch: 0.92, stance: 1.35, armsOut: 0.6, cadence: 0.85, bounce: 1.15, armLift: 0.1 },
+  bloater: { ...base, hunch: 0.12, crouch: 0.95, stance: 1.7, armsOut: 0.9, cadence: 0.6, bounce: 1.5, twitch: 0.25, armLift: 0.25 },
+  clone_haywire: { ...base, hunch: 0.2, crouch: 0.9, stance: 0.85, armsOut: 0.25, cadence: 1.35, bounce: 1.3, twitch: 0.6 },
+  howler: { ...base, hunch: 0.4, gazeLift: 1.1, crouch: 0.86, stance: 0.8, armsOut: 0.15, cadence: 1.25, bounce: 1.1, twitch: 0.45 },
+  lurker: { ...base, hunch: 0.85, gazeLift: 1.2, crouch: 0.72, stance: 1.1, armsOut: 0.45, cadence: 1.3, bounce: 0.6, twitch: 0.25 },
+  turned_bailiff: { ...base, hunch: 0.18, crouch: 0.93, stance: 1.02, armsOut: 0.2, cadence: 0.95, bounce: 0.85, twitch: 0.35 },
+  misprint: { ...base, hunch: 0.34, crouch: 0.94, stance: 1.45, armsOut: 0.65, cadence: 0.8, bounce: 1.1, twitch: 0.25, armLift: 0.15 },
 };

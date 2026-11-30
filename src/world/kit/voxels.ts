@@ -5,8 +5,8 @@
 import { clamp, smoothstep } from '../../core/math';
 import { type Bucket, type Geo, isEmissive } from './geo';
 
-const X0 = -180, Y0 = -20, Z0 = -180;
-const NX = 360, NY = 112, NZ = 360;
+const X0 = -180, Y0 = -36, Z0 = -180;
+const NX = 360, NY = 128, NZ = 360;
 
 interface Mip {
   size: number;

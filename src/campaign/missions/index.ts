@@ -12,6 +12,7 @@ import { OUTPOST } from './outpost';
 import { QUIET_TITLE } from './quietTitle';
 import { RETRAINING } from './retraining';
 import { STUB } from './stub';
+import { SUMP_MISSIONS_BY_ID } from '../sump/missions';
 
 export const MISSIONS: Readonly<Record<string, Mission>> = {
   stub: STUB,
@@ -26,4 +27,5 @@ export const MISSIONS: Readonly<Record<string, Mission>> = {
   crossfire_return: CROSSFIRE_RETURN,
   deprecation: DEPRECATION,
   retraining: RETRAINING,
+  ...SUMP_MISSIONS_BY_ID,
 };

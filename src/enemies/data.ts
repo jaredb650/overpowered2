@@ -111,6 +111,10 @@ export interface EnemyDef {
   wholeLimbs?: boolean;
   /** Cut lower than the pool that emptied, such as at the knee so a Titan keeps its thighs. */
   severAt?: Partial<Record<GoreRegion, GoreRegion>>;
+  /** Optional character archetype ID when different from EnemyId (e.g. damaged_titan -> titan). */
+  archetype?: string;
+  /** Stand-in character archetype if an onRequest model is not loaded yet. */
+  fallbackArchetype?: string;
   onLimbLost?(e: Enemy, w: AiWorld, region: GoreRegion): void;
 }
 
@@ -382,8 +386,161 @@ const titan: EnemyDef = {
   boss: titanController,
 };
 
+// -------------------------------------------------------------------------------------------------
+// Campaign Mission 8 — The Sump (Form 7743-R): 7 new enemies, 2 variants, 2 bosses.
+// Dedicated AI/animation controllers in src/campaign/sump/enemies/ & bosses/ layer on top.
+// -------------------------------------------------------------------------------------------------
+
+const spitter: EnemyDef = {
+  id: 'spitter', mindless: true, name: 'Bile Spitter', hp: 110, speed: 3.2, accel: 3.5, turn: 3.8, radius: 0.5, eyeHeight: 1.55, chest: 1.15, score: 175,
+  poise: 0.45, limbFrac: 0.5, headPool: 80, headPoolFixed: true, ranged: true, sidearm: false, crawlPace: 0.45,
+  muzzleBone: B.head, muzzleForward: 0.35, fallbackArchetype: 'bomber',
+  voice: { bark: 'vox_husk_growl', attack: 'vox_stalker_hiss', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 1.18 }, mass: 0,
+  behaviours: [advance(0.95, 0), keepAway(14), engage({ engage: 44, hold: 24, backOff: 12 }, 0.7), ...maimedBehaviours()],
+  attacks: [
+    rocket({ name: 'bileLob', range: [6, 46], damage: 18, radius: 3.4, speed: 24, windup: 0.65, cooldown: [2.4, 3.6] }),
+    ...maimedAttacks(6),
+  ],
+  tank: { regions: ['chest', 'abdomen'], rearOnly: true, radius: 4.2, damage: 90, onDeath: 0.85 },
+};
+
+const hound: EnemyDef = {
+  id: 'hound', mindless: true, name: 'Slag Hound', hp: 95, speed: 9.2, accel: 10, turn: 10, radius: 0.6, eyeHeight: 0.95, chest: 0.7, score: 150,
+  poise: 0.55, limbFrac: 0.55, headPool: 65, headPoolFixed: true, ranged: false, sidearm: false, crawlPace: 0.6,
+  muzzleBone: B.head, muzzleForward: 0.25, fallbackArchetype: 'skitter',
+  voice: { bark: 'vox_husk_snarl', attack: 'vox_husk_snarl', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 1.32 }, mass: 0,
+  behaviours: [advance(1, 0.4), surround(4.5, 0.95), press(1.8), ...maimedBehaviours()],
+  attacks: [
+    melee({ name: 'maul', reach: 2.1, damage: 11, windup: 0.28, cooldown: [0.9, 1.4], requires: e => e.maim.legs > 0 }),
+    lunge({ name: 'pounce', range: [3.5, 9.5], damage: 15, windup: 0.32, flight: 0.42, apex: 0.85, cooldown: [2.4, 3.8], requires: e => e.maim.legs > 0 }),
+    ...maimedAttacks(7),
+  ],
+};
+
+const butcher: EnemyDef = {
+  id: 'butcher', mindless: true, name: 'Hook Butcher', hp: 520, speed: 3.1, accel: 3, turn: 3, radius: 0.8, eyeHeight: 2.1, chest: 1.55, score: 350,
+  poise: 0.35, limbFrac: 0.4, headPool: 160, headPoolFixed: true, ranged: true, sidearm: false, crawlPace: 0.45,
+  muzzleBone: B.handR, muzzleForward: 0.6, fallbackArchetype: 'brute',
+  voice: { bark: 'vox_brute_grunt', attack: 'vox_juggernaut_roar', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 0.72 },
+  mass: 0.85, contactRadius: 0.7, footfall: { sound: 'juggernaut_step', pitch: 1.25, volume: 0.65, impulse: 1 },
+  behaviours: [advance(1, 0), press(2.8), ...maimedBehaviours()],
+  attacks: [
+    melee({ name: 'cleave', reach: 3.1, damage: 22, windup: 0.58, anim: 'attackHeavy', knock: 12, cooldown: [1.7, 2.5], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    lunge({ name: 'hookDrag', range: [5, 16], damage: 16, windup: 0.55, flight: 0.55, cooldown: [3.6, 5.2], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    ...maimedAttacks(12),
+  ],
+  tank: { regions: ['chest'], rearOnly: false, radius: 2.6, damage: 85, onDeath: 0.35 },
+};
+
+const bloater: EnemyDef = {
+  id: 'bloater', mindless: true, name: 'Vat Bloater', hp: 340, speed: 2.1, accel: 2.4, turn: 2.4, radius: 0.85, eyeHeight: 1.85, chest: 1.3, score: 250,
+  poise: 0.6, limbFrac: 0.5, headPool: 120, headPoolFixed: true, ranged: false, sidearm: false, crawlPace: 0.35,
+  muzzleBone: B.chest, muzzleForward: 0.4, fallbackArchetype: 'bomber',
+  voice: { bark: 'vox_husk_growl', attack: 'vox_brute_grunt', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 0.68 },
+  mass: 0.7, contactRadius: 0.75, footfall: { sound: 'juggernaut_step', pitch: 1.15, volume: 0.45, impulse: 0 },
+  behaviours: [advance(1, 0), press(2.6), ...maimedBehaviours()],
+  attacks: [
+    melee({ name: 'bellySlam', reach: 2.8, damage: 16, windup: 0.65, knock: 11, cooldown: [2.0, 3.0], requires: e => e.maim.legs > 0 }),
+    ...maimedAttacks(9),
+  ],
+  tank: { regions: ['abdomen', 'chest'], rearOnly: false, radius: 6.0, damage: 115, onDeath: 1 },
+};
+
+const clone_haywire: EnemyDef = {
+  id: 'clone_haywire', name: 'Haywire Clone', hp: 95, speed: 5.4, accel: 6, turn: 6.5, radius: 0.44, eyeHeight: 1.64, chest: 1.22, score: 175,
+  poise: 0.45, limbFrac: 0.5, headPool: 80, headPoolFixed: true, ranged: true, sidearm: true, crawlPace: 0.55,
+  muzzleBone: B.handR, muzzleForward: 0.35, fallbackArchetype: 'trooper',
+  voice: { bark: 'vox_radio', attack: 'vox_alert', pain: 'vox_pain', die: 'vox_dying_human', pitch: 1.08 }, mass: 0,
+  behaviours: [advance(1, 0.15), engage(trooperBand), backOff(trooperBand), flank(14), dodge(14, 0.8), ...maimedBehaviours()],
+  attacks: [
+    gun({
+      name: 'haywireBurst', range: [1.5, 32], shots: 4, gap: 0.08, damage: 4.5, speed: 50, windup: 0.34, cooldown: [1.5, 2.4], lead: 0.55,
+      missStill: 0.3, missFast: 4.0, sound: 'enemy_smg', muzzle: 'enemy',
+    }),
+    offhandPistol(4),
+    ...maimedAttacks(7),
+  ],
+};
+
+const howler: EnemyDef = {
+  id: 'howler', mindless: true, name: 'Static Howler', hp: 110, speed: 3.6, accel: 4, turn: 4, radius: 0.44, eyeHeight: 1.72, chest: 1.28, score: 225,
+  poise: 0.4, limbFrac: 0.5, headPool: 35, headPoolFixed: true, ranged: false, sidearm: false, crawlPace: 0.45,
+  muzzleBone: B.head, muzzleForward: 0.3, fallbackArchetype: 'husk',
+  voice: { bark: 'vox_stalker_hiss', attack: 'vox_juggernaut_roar', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 1.45 }, mass: 0,
+  behaviours: [advance(0.85, 0), keepAway(14), support(16, 40, 4), ...maimedBehaviours()],
+  attacks: [
+    melee({ name: 'shriekClaw', reach: 2.0, damage: 8, windup: 0.45, cooldown: [1.4, 2.0], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    ...maimedAttacks(6),
+  ],
+  tank: { regions: ['head'], rearOnly: false, radius: 4.5, damage: 65, onDeath: 0.5 },
+};
+
+const lurker: EnemyDef = {
+  id: 'lurker', mindless: true, name: 'Pipe Lurker', hp: 90, speed: 6.2, accel: 7.5, turn: 8, radius: 0.44, eyeHeight: 1.5, chest: 1.15, score: 225,
+  poise: 0.35, limbFrac: 0.48, headPool: 65, headPoolFixed: true, ranged: false, sidearm: false, crawlPace: 0.55,
+  muzzleBone: B.handR, muzzleForward: 0.35, fallbackArchetype: 'leaper',
+  voice: { bark: 'vox_stalker_hiss', attack: 'vox_stalker_hiss', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 1.24 }, mass: 0,
+  behaviours: [wallCling(), advance(1, 0.25), surround(6, 0.9), ...maimedBehaviours()],
+  attacks: [
+    pounce(14),
+    melee({ name: 'snareSlash', reach: 2.4, damage: 10, windup: 0.3, cooldown: [1.1, 1.6], requires: e => e.maim.arms > 0 && e.maim.legs > 0 }),
+    ...maimedAttacks(7),
+  ],
+};
+
+const turned_bailiff: EnemyDef = {
+  id: 'turned_bailiff', name: 'Turned Bailiff', hp: 135, speed: 3.4, accel: 3.5, turn: 3.2, radius: 0.45, eyeHeight: 1.68, chest: 1.26, score: 175,
+  poise: 0.5, limbFrac: 0.5, headPool: 90, headPoolFixed: true, ranged: true, sidearm: true, crawlPace: 0.45,
+  muzzleBone: B.handR, muzzleForward: 0.35, fallbackArchetype: 'trooper',
+  voice: { bark: 'vox_husk_growl', attack: 'vox_radio', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 0.88 }, mass: 0.1,
+  behaviours: [advance(0.95, 0), engage(trooperBand), seekCover(0.5), ...maimedBehaviours()],
+  attacks: [
+    gun({
+      name: 'bailiffBurst', range: [2, 34], shots: 3, gap: 0.12, damage: 5.5, speed: 48, windup: 0.48, cooldown: [2.0, 3.0], lead: 0.5,
+      missStill: 0.35, missFast: 4.2, sound: 'enemy_smg', muzzle: 'enemy',
+    }),
+    offhandPistol(4),
+    ...maimedAttacks(7),
+  ],
+};
+
+const damaged_titan: EnemyDef = {
+  ...titan,
+  id: 'damaged_titan',
+  name: 'Damaged Titan',
+  hp: 5400,
+  speed: 3.2,
+  score: 4000,
+  archetype: 'titan',
+  fallbackArchetype: 'titan',
+};
+
+const misprint: EnemyDef = {
+  ...juggernaut,
+  id: 'misprint',
+  name: 'Batch 7712-Ø "The Misprint"',
+  hp: 4000,
+  speed: 3.4,
+  score: 3500,
+  archetype: 'misprint',
+  fallbackArchetype: 'juggernaut',
+};
+
+const remainder: EnemyDef = {
+  ...titan,
+  id: 'remainder',
+  name: 'The Remainder',
+  hp: 12000,
+  speed: 0,
+  radius: 5.0,
+  score: 10000,
+  archetype: 'titan',
+  fallbackArchetype: 'titan',
+};
+
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   husk, trooper, gunner, brute, stalker, rocketeer, sniper, riot, leaper, bomber, burner, warden, skitter, drone, juggernaut, titan,
+  spitter, hound, butcher, bloater, clone_haywire, howler, lurker, turned_bailiff, damaged_titan, misprint, remainder,
 };
 
 /** Base damage multipliers by region. Head stays at x2 from the first game; limbs take less but feed their own pools. */

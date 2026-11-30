@@ -14,6 +14,12 @@ const BLEND: Record<string, number> = {
   spine: 0.075, chest: 0.1, neck: 0.03, head: 0.035,
   upperArmL: 0.058, upperArmR: 0.058, foreArmL: 0.042, foreArmR: 0.042, handL: 0.028, handR: 0.028,
   thighL: 0.08, thighR: 0.08, shinL: 0.05, shinR: 0.05, footL: 0.03, footR: 0.03,
+  // Quadruped Graft-Hound (`houndRig`)
+  jaw: 0.025, tail: 0.04,
+  upperFL: 0.06, upperFR: 0.06, lowerFL: 0.04, lowerFR: 0.04, pawFL: 0.025, pawFR: 0.025,
+  thighBL: 0.065, thighBR: 0.065, shinBL: 0.045, shinBR: 0.045, hockBL: 0.035, hockBR: 0.035, pawBL: 0.025, pawBR: 0.025,
+  // Batch 7712-Ø "The Misprint" fused echo bones (`misprintRig`)
+  echoNeck: 0.035, echoHead: 0.04, echoUpperArm: 0.065, echoForeArm: 0.048, echoHand: 0.03,
 };
 
 export interface SkinResult {

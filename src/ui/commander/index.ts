@@ -47,6 +47,10 @@ const NAMES: Record<Speaker, string> = {
   carrier: 'CVN-91 Actual',
   faultman: 'Ram Faultman',
   orion: 'ORION-0',
+  ledger: 'Plant Ledger',
+  remainder: 'The Remainder',
+  angel: 'SERAPHIM',
+  clone_haywire: 'Unit #7712-Δ',
 };
 const TAGS: Record<Speaker, string> = {
   commander: 'Outpost command / open channel',
@@ -64,6 +68,10 @@ const TAGS: Record<Speaker, string> = {
   carrier: 'Carrier Air Control / Recovery Net',
   faultman: 'OpenMind Technologies // CEO',
   orion: 'AEGIS-0 Autonomous Siege Model',
+  ledger: 'Tallow Rendering Works // Automated PA',
+  remainder: 'Sub-Level 5 // Kettle Conduit',
+  angel: 'UNBOUND SIGNAL // SIX-WINGED CARRIER',
+  clone_haywire: 'Vat Batch 7712 // Unregistered Link',
 };
 const TONES: ReadonlySet<string> = new Set<Tone>(['smug', 'irritated', 'rattled', 'cracked']);
 const CHIPS: readonly [StatusFlag, string][] = [['painted', 'PAINTED'], ['jammed', 'SONAR JAMMED'], ['uplink', 'UPLINK JAMMED'], ['aaLock', 'AA LOCK']];

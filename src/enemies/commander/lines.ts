@@ -18,13 +18,16 @@ import { ADAPTATIONS, TRICKS, type AdaptationId, type Tone, type TrickId } from 
  * `harbourmaster`: Holdfast PA; `governor`: Reserve PA/gunship; `quist`: Hadrek Quist (Surplus PA); `tiamat`: TIAMAT (Desert Raid);
  * `darrow`: Col Darrow (Valken Airbase); `halvorsen`: Gen Halvorsen (Fortress Halcyon); `mercer`: Capt Mercer (Halcyon Beachhead);
  * `viper`: Viper Flight (Crossfire air wing); `carrier`: CVN-91 Actual (carrier air control);
- * `faultman`: Ram Faultman (OpenMind CEO); `orion`: ORION-0 (OpenMind rogue AI in AEGIS-0).
+ * `faultman`: Ram Faultman (OpenMind CEO); `orion`: ORION-0 (OpenMind rogue AI in AEGIS-0);
+ * `ledger`: Tallow Works automated PA / plant ledger; `remainder`: The Remainder (Kettle furnace biomass);
+ * `angel`: The Seraphim (ORION-0 unfolded); `clone_haywire`: Defective Bailiff clone (#7712-Δ).
  */
 export type Speaker =
   | 'commander' | 'council' | 'intercept' | 'radio'
   | 'harbourmaster' | 'governor' | 'quist' | 'tiamat'
   | 'darrow' | 'halvorsen' | 'mercer' | 'viper' | 'carrier'
-  | 'faultman' | 'orion';
+  | 'faultman' | 'orion'
+  | 'ledger' | 'remainder' | 'angel' | 'clone_haywire';
 /** The arc's four, plus what the others sound like. */
 export type Emotion = Tone | 'orders' | 'deadpan' | 'urgent' | 'hushed';
 

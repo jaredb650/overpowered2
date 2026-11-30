@@ -12,6 +12,8 @@ import {
 } from './sdf';
 import { brute, gunner, gunnerHelmet, riotHelmet, rocketeerHelmet, trooper, trooperHelmet } from './archetypes/soldiers';
 import { husk } from './archetypes/creatures';
+import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
+import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
 import { headOnly, sideBlown, toHead, topBlown } from './parts/headWreck';
 import { B, Sk } from './parts/skeleton';
 import { darkSteel, glass, glow, hazard, hexc, leather, paintedMetal, rubber, rust, scrapPaint, steel } from './parts/materials';
@@ -381,8 +383,52 @@ const pressMic: PropDef = {
   },
 };
 
+/**
+ * The Hook Butcher's meat hook (docs/notes/sump-models.md 3.3). Rests on his `hookGrip` socket; in flight it leaves the hand, and
+ * the chain from his `chainAnchor` to this prop's `chain` socket is drawn at run time.
+ */
+const butcherHook: PropDef = {
+  tris: 700,
+  atlas: 256,
+  accent: hexc(0xff7a1a),
+  build: buildButcherHook,
+};
+
+/**
+ * One of the Vat Bloater's four brood cysts (docs/notes/sump-models.md 3.4), authored at 0.20 m radius and bulging along +Z.
+ * Mounted on `cyst1..4`; scale it by that socket's radius over 0.20. Removed when the cyst pops: the crater is baked under it.
+ */
+const bloaterCyst: PropDef = {
+  tris: 700,
+  atlas: 256,
+  accent: CYST_AMBER,
+  build: buildBloaterCyst,
+};
+
+/**
+ * What hangs out of the Damaged Titan's right arm where the cannon was (docs/notes/sump-models.md 4.2). Authored at the
+ * Titan's modelling scale, hanging along -Y from the stump's face: mount it on the upper-arm bone at the elbow.
+ */
+const titanStumpCables: PropDef = {
+  tris: 400,
+  atlas: 256,
+  accent: hexc(0xff5a1e),
+  build: buildTitanStumpCables,
+};
+
+/**
+ * The lifting yoke the rendering crane holds the Damaged Titan by (docs/notes/sump-models.md 4.2). Mounted on the Titan's
+ * `back` socket; its own `hook` socket is where the crane's hook bears.
+ */
+const titanHoistShackle: PropDef = {
+  tris: 600,
+  atlas: 512,
+  build: buildTitanHoistShackle,
+};
+
 export const PROPS: Record<string, PropDef> = {
   smg, pistol, shotgun, minigun, launcher, sniperRifle, riotShield, militiaShield, blade, flamer, wardenStaff, fuelTank, twinTanks, rocketPack, pressMic,
+  butcherHook, bloaterCyst, titanStumpCables, titanHoistShackle,
   trooperHelmet: wornOnHead('trooper', trooperHelmet),
   gunnerHelmet: wornOnHead('gunner', gunnerHelmet),
   rocketeerHelmet: wornOnHead('rocketeer', rocketeerHelmet),

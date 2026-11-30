@@ -3,17 +3,19 @@
  * `proportions.scale` is applied at export: models are built at human scale and scaled up, so one body
  * kit serves everything from a husk to the Titan.
  */
-import { droneRig, humanoidRig, skitterRig, type HumanoidProportions, type RigDef } from './rig';
+import { droneRig, houndRig, humanoidRig, misprintRig, skitterRig, type HumanoidProportions, type RigDef } from './rig';
 
 export interface ArchetypeDef {
   id: string;
   name: string;
-  rig: 'humanoid' | 'skitter' | 'drone';
+  rig: 'humanoid' | 'skitter' | 'drone' | 'hound' | 'misprint';
   proportions: HumanoidProportions;
   /** The one colour that identifies this enemy at range. sRGB 0..1. Read only by tools/bake, which bakes the human types as the militia: never red on them, red is the Bureau's. */
   accent: readonly [number, number, number];
   /** Triangle budget after simplification. */
   tris: number;
+  /** Optional texture atlas size override for full bakes (default 1024; e.g. 2048 for Misprint). */
+  atlas?: number;
   /** Baked props spawned with the character, and the sockets they mount on. */
   props: readonly { model: string; socket: string }[];
   /** 'flesh' stumps bleed, 'machine' stumps spark. */
@@ -69,6 +71,22 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     id: 'drone', name: 'Drone', rig: 'drone', proportions: h(1, 1, 1), accent: hex(0x66e0ff), tris: 6000,
     props: [], stumps: 'machine', weight: 0, stance: 'unarmed',
   },
+  // The Sump (Form 7743-R) — 7 new enemies, Turned Bailiff variant, and Batch 7712-Ø "The Misprint" (docs/notes/sump-models.md).
+  { ...def('spitter', 'Bile Spitter', h(0.98, 1.12, 1.06), 0xc4e02a, 13000, 'unarmed', 0.35), onRequest: true },
+  {
+    id: 'hound', name: 'Graft-Hound', rig: 'hound', proportions: h(1, 1, 1), accent: hex(0xff2434), tris: 10000,
+    props: [], stumps: 'flesh', weight: 0.15, stance: 'unarmed', onRequest: true,
+  },
+  { ...def('butcher', 'Hook Butcher', h(1.19, 1.5, 1.1), 0xff7a1a, 16000, 'heavy', 0.75, [{ model: 'butcherHook', socket: 'hookGrip' }]), onRequest: true },
+  { ...def('bloater', 'Vat Bloater', { scale: 1.05, bulk: 1.5, reach: 0.9, girth: 2.3 }, 0xffb84a, 15000, 'unarmed', 0.8), onRequest: true },
+  { ...def('clone_haywire', 'Haywire Clone', h(1, 1.04, 1), 0xff2a22, 14000, 'rifle', 0.28), onRequest: true },
+  { ...def('howler', 'Static Howler', h(1.05, 0.74, 1.12), 0xffad2a, 13000, 'unarmed', 0.18), onRequest: true },
+  { ...def('lurker', 'Pipe Lurker', { scale: 1.15, bulk: 0.66, reach: 1.6, torso: 1.15, neck: 1.8 }, 0xffe6a0, 12000, 'unarmed', 0.08), onRequest: true },
+  { ...def('turned_bailiff', 'Turned Bailiff', h(1.04, 0.92, 1.02), 0x8c2420, 13000, 'rifle', 0.2), onRequest: true },
+  {
+    id: 'misprint', name: 'Batch 7712-Ø', rig: 'misprint', proportions: h(1.3, 1.35, 1.2), accent: hex(0xff2a22),
+    tris: 26000, atlas: 2048, props: [], stumps: 'flesh', weight: 0.8, stance: 'heavy', onRequest: true,
+  },
 ];
 
 /** Everything a run can spawn: the list `load()` and `archetypes()` use when nobody names one. */
@@ -84,11 +102,14 @@ export const archetypeById = (id: string): ArchetypeDef => {
 export function rigFor(a: ArchetypeDef): RigDef {
   if (a.rig === 'skitter') return skitterRig(a.id);
   if (a.rig === 'drone') return droneRig(a.id);
+  if (a.rig === 'hound') return houndRig(a.id);
+  if (a.rig === 'misprint') return misprintRig(a.id, a.proportions);
   return humanoidRig(a.id, a.proportions);
 }
 
 /** The rig at modelling scale, which the baker builds against. */
 export function unitRigFor(a: ArchetypeDef): RigDef {
+  if (a.rig === 'misprint') return misprintRig(a.id, { ...a.proportions, scale: 1 });
   if (a.rig !== 'humanoid') return rigFor(a);
   return humanoidRig(a.id, { ...a.proportions, scale: 1 });
 }

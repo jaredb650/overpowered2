@@ -536,7 +536,16 @@ export class GameHost implements MissionHost {
       case 'dp.hideBoss':
         this.deprecationCall?.(name, arg);
         return;
+      case 'op.stageCommander':
+      case 'op.commanderIntro':
+      case 'op.hideBoss':
+        this.outpostCall?.(name, arg);
+        return;
       default:
+        if (name.startsWith('op.')) {
+          this.outpostCall?.(name, arg);
+          return;
+        }
         if (name.startsWith('fc.')) {
           this.foreclosureCall?.(name, arg);
           return;
@@ -561,6 +570,10 @@ export class GameHost implements MissionHost {
           this.deprecationCall?.(name, arg);
           return;
         }
+        if (name.startsWith('sump.')) {
+          this.sumpCall?.(name, arg);
+          return;
+        }
         console.warn(`[campaign] nothing provides the call "${name}"`);
     }
   }
@@ -569,6 +582,8 @@ export class GameHost implements MissionHost {
   // Co-op (campaign/coop.ts has the table; net/mission.ts does the carrying)
   // ---------------------------------------------------------------------------------------------
 
+  /** The Outpost's Commander boss & War Room set-piece runtime handler (campaign/outpost/director.ts). */
+  outpostCall?: (name: string, arg: string | undefined) => void;
   /** Foreclosure's set-piece call handler (campaign/foreclosure.ts), wired by Campaign when running Foreclosure. */
   foreclosureCall?: (name: string, arg: string | undefined) => void;
   /** Quiet Title's Chancery Estate runtime handler (campaign/chancery.ts), wired by Campaign when running Quiet Title. */
@@ -581,6 +596,8 @@ export class GameHost implements MissionHost {
   crossfireCall?: (name: string, arg: string | undefined) => void;
   /** Deprecation's OpenMind HQ & ORION-0 runtime handler (campaign/deprecation/director.ts). */
   deprecationCall?: (name: string, arg: string | undefined) => void;
+  /** The Sump's 4-map multi-part runtime handler (campaign/sump/director.ts). */
+  sumpCall?: (name: string, arg: string | undefined) => void;
 
   /** Co-op: every living player's feet (types.ts). net/mission.ts provides it; alone it is unset. */
   crowd?: () => readonly { x: number; y: number; z: number }[];
