@@ -222,7 +222,7 @@ been posed for the frame (`releaseAimedShots`), so barrel, muzzle flash, tracer 
 
 | Layer | Where | What it does |
 |---|---|---|
-| 1. Walk | `HumanoidAnimator` (`tiamat` gait style) | Legs, hips, stride, idle arms. It is given a stand-in root (`gaitFrame`) that carries his real heading, so planted feet hold their ground when he turns and step round instead of swivelling with him. |
+| 1. Walk | `HumanoidAnimator` (`tiamat` gait style) | Legs, hips, stride, idle arms. It is given a stand-in root (`gaitFrame`) that carries his real heading, so planted feet hold their ground when he turns and step round instead of swivelling with him. Because it now sees him turn, it also leans him into the turn: see "Turning at speed". |
 | 2. Action | `applyCombatBoneOverrides` + `applyActionCrossfade` | One pose per `TiamatClawAction` (stances, howitzer, leap, melee, rip, taunts, eye beams). A change of action is cross-faded from the pose he was in over `blendTimeFor()` seconds: 0.10 into a blow, 0.14 into a grab, 0.18 to 0.30 into a wind-up, 0.24 to 0.34 back to idle. Legs let go of a stance in 0.12 s; legs no pose touches are never held. |
 | 3. Aim | `stepAimState` + `applyAimLayer` | Turns the trunk part of the way to the aim point (58 % of the yaw up to 0.62 rad, 30 % of the pitch up to 0.26 rad, split 42/58 over spine and chest), then solves an arm onto it. Each aimed attack has its own weight that fades in and out: cannon 0.42 s in / 0.6 s out, palm burst 0.17 / 0.3, charged blast 0.3 / 0.34, throw 0.12 / 0.3. |
 | 4. Additive | inside `applyAimLayer` | Cannon recoil (trunk and shoulder jolt, elbow driven back 0.085 rad a round), palm kick, damage flinch. They go on *before* the arm is solved, so they shake him without moving the line of fire. |
@@ -266,6 +266,21 @@ been posed for the frame (`releaseAimedShots`), so barrel, muzzle flash, tracer 
   of the hold). The follow-through carries on along the same line and down across him. The trunk winds back 0.58 rad and drives
   through (`throwCoil`); legs keep striding.
 
+### Turning at speed
+
+The walk animator banks any body into a turn: a side lean of up to 0.32 rad, growing with turn rate times speed, half of
+it laid on the hips and 0.3 each on the spine and the chest. That is set for a man and stacks to 20 degrees at the head.
+TIAMAT keeps the bank of the hips and takes the spine's and the chest's part back out (`trimTurnLean`, `TURN_LEAN` in
+`anim.ts`, called right after the animator in `TiamatModel.update`), so the trunk rides square on the hips: he leans into a
+turn by about 10 degrees on a tight circle at a run (a single frame reads up to 16 with the rock of his stride on top; it
+was 24). `TURN_LEAN.keep` (0 to 1) gives
+some of the trunk's part back if more is wanted. The lean always goes toward the inside of the turn.
+
+His feet still slide in a turn, as they did before the layers were built: he moves straight at his target while his body
+is still turning to face it (`turnRate` 6), so in a tight turn he travels up to 19 degrees off the way he faces and a
+planted foot is dragged sideways (up to 3.2 m/s on a 5 m circle at a run; 4.8 m/s on the old build). Running straight they
+do not slide at all. Not fixed.
+
 ### Checking it
 
 `tools/scripts/tiamat-anim.mjs` stands him on the Test Range, scripts his aim point, forces one attack and either makes a
@@ -280,5 +295,27 @@ can be shot on both. Measured at 60 frames a second (old build in brackets):
 | Palm burst standing, walking, running | Orb within 1.0° of the arm (its cone is 1.3°), arm within 0.7° of the target, elbow 5.7° off straight |
 | Charged blast | Orb exactly along the arm; arm 0.15° off the moving target |
 | Throw, standing and at a run | Claw's travel on the release frame within 3.6° of the launch velocity, at 30 to 40 m/s; facing within 0.2° of the throw |
+
+Turning cases (`run-circle`, `run-circle-left`, `walk-circle`, `run-s`, `run-snap`; cameras `head-on` and `beside` turn with
+him, `high` shows the path) report `turn`: the trunk's sideways tilt from hips to head, in degrees, toward the inside of the
+turn. Smoothed over 0.4 s (one step), mean then largest (old build, then with the animator's full lean, then as built):
+
+| Case | Old | Full lean | As built |
+|---|---|---|---|
+| 5 m circle at a run (10.2 m/s, 115 degrees a second) | 2.5, 4.3 | 17.9, 21.7 | 10.3, 13.5 |
+| S-curve at a run | 1.4, 3.9 | 11.2, 19.8 | 6.3, 11.9 |
+| Running straight, the target jumps 90 degrees to one side | 2.2, 4.2 | 13.9, 18.9 | 8.2, 11.8 |
+| Circle at a walk (7.5 m/s) | 1.6, 5.4 | 13.8, 19.3 | 7.7, 11.4 |
+
+Running straight the trunk rocks 5.4 degrees either way with his stride on every build, so single frames read up to 3
+degrees over these. The largest turn of a trunk bone in one frame is 1.7 degrees in every case (on the old build the target
+jump turned it 14 degrees in a frame).
+
+`tools/scripts/tiamat-frames.mjs` plays one of the same cases a frame at a time and keeps, for a window of frames, the
+picture, its brightness and every effect, light and explosion the game asked for on that frame; `TIAMAT_HIDE` switches one
+thing off to find what a fault needs, `TIAMAT_DUMP=1` saves the renderer's in-between pictures, `TIAMAT_LIVE=1` runs on the
+real clock. It found the one black frame on the first explosion of a session, which is the renderer's and not his (the
+first decal drawn after the render targets are made wipes the scene's colour for that frame: `Renderer.allocateTargets`
+sets up `sceneTarget`, `hdrTarget` and `depthCopy` ahead of time but not `decalTarget`, which shares the scene's texture).
 
 Nothing of TIAMAT is sent to co-op guests (no pose, no shots): he exists on the machine that deployed him.

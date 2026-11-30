@@ -4,11 +4,14 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { HumanoidAnimator } from '../../characters/animation/HumanoidAnimator';
+import { archetypeById, rigFor } from '../../characters/archetypes';
+import { HumanoidBone as H, type GoreRegion } from '../../characters/rig';
 import { mulberry32 } from '../../core/math';
 import {
   AIM, AimTracker, aimForearm, angleBetween, blendTimeFor, dirFromYawPitch, Fader, GUN_BORE_LOCAL, makeArmSolve, PALM_BEND_BACK,
   PALM_BEND_OUT, palmPunch, palmShove, pivotGoal, pivotWanted, quatFromAxes, reachForBend, solveGunArm, solveReachArm, THROW,
-  throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, wrapPi,
+  throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, trimTurnLean, TURN_LEAN, wrapPi,
 } from './anim';
 
 const DEG = Math.PI / 180;
@@ -285,5 +288,71 @@ describe('TIAMAT action timing and curves', () => {
     expect(throwCoil('throw_release', 0)).toBeCloseTo(throwCoil('grab_hold', 1), 6);
     expect(throwCoil('throw_release', 0.4)).toBeGreaterThan(0.9);
     expect(throwCoil('throw_release', 1)).toBeLessThan(0.4);
+  });
+});
+
+describe('TIAMAT leaning into a turn', () => {
+  /**
+   * His skeleton on the real walk animator, set up as `model.ts` sets it up (a treadmill, and a root that carries his
+   * heading), run at his charge speed while turning `turnRate` rad/s. Returns how far the chest is tipped sideways off
+   * the hips, averaged over whole strides so the rock of each step cancels: as the animator posed it, and after the trim.
+   */
+  function runTurning(turnRate: number, speed = 10.2) {
+    const def = archetypeById('tiamat');
+    const rig = rigFor(def);
+    const root = new THREE.Group();
+    const bones = rig.bones.map(b => {
+      const bone = new THREE.Bone();
+      bone.position.set(b.offset[0], b.offset[1], b.offset[2]);
+      return bone;
+    });
+    rig.bones.forEach((b, i) => (b.parent >= 0 ? bones[b.parent]! : root).add(bones[i]!));
+    const anim = new HumanoidAnimator(bones, rig, def, root, new Set<GoreRegion>(), () => false);
+    anim.treadmill = true;
+    const spine = bones[H.spine]!.quaternion, chest = bones[H.chest]!.quaternion;
+    const q = new THREE.Quaternion(), up = new THREE.Vector3();
+    /** Sideways tip of the chest off the hips, radians: positive toward his left (+X). */
+    const tip = (): number => {
+      up.set(0, 1, 0).applyQuaternion(q.copy(spine).multiply(chest));
+      return Math.atan2(up.x, up.y);
+    };
+    const dt = 1 / 60;
+    let raw = 0, trimmed = 0, n = 0, side = 0, peak = 0;
+    for (let i = 0; i < 360; i++) {
+      root.rotation.y += turnRate * dt;
+      anim.setLocomotion({ speed, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true });
+      anim.update(dt, 0);
+      side = (anim as unknown as { leanSide: number }).leanSide;
+      const before = tip();
+      trimTurnLean(side, spine, chest);
+      if (i >= 120) { raw += before; trimmed += tip(); n++; peak = Math.max(peak, Math.abs(tip())); }
+    }
+    return { raw: raw / n, trimmed: trimmed / n, side, peak };
+  }
+
+  it('reads the lean the walk animator really applies, in the shares TURN_LEAN gives the spine and the chest', () => {
+    const turn = runTurning(2);
+    // The animator still keeps its lean where the model reads it, and a hard turn at a run still fills it.
+    expect(typeof turn.side).toBe('number');
+    expect(Math.abs(turn.side)).toBeGreaterThan(0.3);
+    // As posed, the spine and the chest carry what `TURN_LEAN` says they do (11 degrees between them)...
+    expect(Math.abs(turn.raw)).toBeGreaterThan(Math.abs(turn.side) * (TURN_LEAN.spine + TURN_LEAN.chest) - 2 * DEG);
+    expect(Math.abs(turn.raw)).toBeLessThan(Math.abs(turn.side) * (TURN_LEAN.spine + TURN_LEAN.chest) + 2 * DEG);
+    // ...and it leans the trunk the same way round as the hips, so taking it out cannot tip him outward.
+    expect(Math.sign(turn.raw)).toBe(-Math.sign(turn.side));
+  });
+
+  it('keeps the trunk square on the hips through a hard turn at a run, either way round', () => {
+    const straight = runTurning(0);
+    for (const rate of [2, -2, 6]) {
+      const turn = runTurning(rate);
+      // Averaged over his strides the trunk sits where it does running straight, to within a degree...
+      expect(Math.abs(turn.trimmed - straight.trimmed)).toBeLessThan(1 * DEG);
+      // ...and at no moment is it tipped further off the hips than a straight run's own rock, plus a degree.
+      expect(turn.peak).toBeLessThan(straight.peak + 1 * DEG);
+    }
+    // Running straight there is nothing to take out.
+    expect(Math.abs(straight.side)).toBeLessThan(0.01);
+    expect(straight.raw).toBeCloseTo(straight.trimmed, 6);
   });
 });

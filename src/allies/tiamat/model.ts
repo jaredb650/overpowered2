@@ -36,7 +36,7 @@ import { orbitalMaterials } from '../../progression/callins/orbital';
 import {
   AIM, AimTracker, aimForearm, blendTimeFor, dirFromYawPitch, Fader, GUN_BORE_LOCAL, GUN_TOP_LOCAL, gunTopFor, makeArmSolve,
   PALM_BEND_BACK, PALM_BEND_OUT, palmPunch, palmShove, quatFromAxes, reachForBend, smooth01, solveGunArm, solveReachArm,
-  throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, wrapPi,
+  throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, trimTurnLean, wrapPi,
 } from './anim';
 
 const TAU = Math.PI * 2;
@@ -1211,6 +1211,10 @@ export class TiamatModel {
       // our bespoke bone overrides drive every TIAMAT combat animation cleanly without mid-move cancelling!
       this.char.anim.setLocomotion(_loco);
       this.char.anim.update(dt, 0);
+      // The animator has just leant him into his turn as it would a man. Keep the bank of the hips, square the trunk on
+      // them (`TURN_LEAN`). Only on a frame it posed: with no time passed the bones still hold last frame's trim.
+      const turnLean = (this.char.anim as unknown as { leanSide?: number }).leanSide;
+      if (dt > 0 && turnLean) trimTurnLean(turnLean, this.char.bones[H.spine]!.quaternion, this.char.bones[H.chest]!.quaternion);
 
       // Footstep watchdog. The animator reports each plant; if a stride ever passes with none (a foot held by a pose, a
       // re-homed gait), one is reported here, so a walking or running TIAMAT is never silent.

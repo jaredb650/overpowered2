@@ -12,8 +12,12 @@
 //
 // TIAMAT_CASE: vulcan-track | vulcan-left90 | vulcan-right90 | vulcan-jump | vulcan-high | palm-stand | palm-walk | palm-run | blast |
 //              throw | throw-run | eyebeam | howitzer | barrage | leap | melee | melee-run | rip | taunt-chestbeat |
-//              taunt-beckon | taunt-flex | walk | run | flinch
-// TIAMAT_CAM:  side (his gun side) | left (his claw side) | shoulder (behind and above the gun shoulder) | front | top
+//              taunt-beckon | taunt-flex | walk | run | flinch |
+//              run-circle (a 5 m circle to his right at a run) | run-circle-left | run-s (an S-curve at a run) |
+//              run-snap (running straight, the target jumps 90 degrees to his right) | walk-circle
+// TIAMAT_CAM:  side (his gun side) | left (his claw side) | shoulder (behind and above the gun shoulder) | front | top |
+//              head-on (in front of him and turning with him: a lean shows as a tilt) | beside (at his gun side, turning
+//              with him) | high (fixed, high over the floor: the path he runs)
 // TIAMAT_LEAD: seconds of the case to play before the first frame (default 0)
 // TIAMAT_SECONDS: how long the numbers run lasts (default 3.4)
 //
@@ -25,6 +29,8 @@
 //   throws.sweepToLaunch angle between the claw's travel on the release frame and the body's launch velocity
 //   motion.slide         how fast a foot that is on the ground moves over it (m/s): feet that stay put read near 0
 //   motion.pop*          the largest turn of a trunk, claw-arm or gun-arm bone in one 16 ms frame
+//   turn.lean*           how far the trunk (hips to head) tilts sideways; "into" is toward the inside of the turn
+//   turn.leanRateMax     the fastest the tilt changes (degrees a second): a snap shows here
 import * as steady from './lib/steady.mjs';
 
 const SHEET = !!process.env.OP2_SHEET;
@@ -39,7 +45,7 @@ export const before = async page => {
 };
 
 /** Runs in the page: builds the scene for one case and leaves `window.__tp` to drive and to read. */
-function install([name, cam]) {
+export function install([name, cam]) {
   const { ctx } = window.__op2;
   const lab = window.__lab;
   const V = ctx.player.position.constructor;
@@ -61,7 +67,10 @@ function install([name, cam]) {
   const moving = /walk|run/.test(name);
   // Open floor on the near side of the range: the far side has the deck, and low walls run along z = 4.
   const Z0 = 14;
-  const start = name === 'palm-run' || name === 'run' || name === 'throw-run' || name === 'melee-run' ? new V(-29, 0, Z0)
+  // (He runs about 8 m during the settle before a turning case starts.)
+  const start = name === 'run-circle' ? new V(-22, 0, 9) : name === 'run-circle-left' ? new V(-22, 0, 25) : name === 'walk-circle' ? new V(-20, 0, 9)
+    : name === 'run-s' ? new V(-29.5, 0, 16) : name === 'run-snap' ? new V(-29, 0, 9)
+    : name === 'palm-run' || name === 'run' || name === 'throw-run' || name === 'melee-run' ? new V(-29, 0, Z0)
     : moving ? new V(-26, 0, Z0) : new V(-12, 0, Z0);
   const yaw0 = Math.PI / 2;                      // facing +X; his left is -Z, his gun side is +Z
   const fwd = new V(1, 0, 0), right = new V(0, 0, 1), up = new V(0, 1, 0);
@@ -94,7 +103,14 @@ function install([name, cam]) {
     walk: () => aim.copy(t.position).addScaledVector(fwd, 10.4).setY(1.2),
     run: () => aim.copy(t.position).addScaledVector(fwd, 30).setY(1.2),
     'melee-run': () => aim.copy(t.position).addScaledVector(fwd, 30).setY(1.2),
+    // Turning at speed: the point he runs at swings round him. `toward(a)` is 30 m off, `a` radians to his right of +X.
+    'run-circle': tau => toward(2.0 * tau, 30),
+    'run-circle-left': tau => toward(-2.0 * tau, 30),
+    'walk-circle': tau => toward(1.6 * tau, 9),
+    'run-s': tau => toward(0.9 * Math.sin(2.2 * tau), 30),
+    'run-snap': tau => toward(tau < 0.5 ? 0 : Math.PI / 2, 30),
   };
+  function toward(a, far) { return aim.copy(t.position).addScaledVector(fwd, far * Math.cos(a)).addScaledVector(right, far * Math.sin(a)).setY(1.2); }
   const path = paths[name] ?? (() => aim.set(18, 1.2, Z0));
 
   const marker = new (ctx.render.scene.children.find(o => o.isMesh)?.constructor ?? cam3.constructor)();
@@ -206,6 +222,7 @@ function install([name, cam]) {
     path(tp.tau);
     tp.marker?.position.copy(aim);
     if (tp.marker) tp.marker.visible = !/taunt|rip|leap|melee|walk|^run|flinch|barrage/.test(name);
+    const yawBefore = t.yaw;
     update(dt);
 
     const p = t.position;
@@ -215,6 +232,14 @@ function install([name, cam]) {
     else if (cam === 'front') { camAt.copy(p).addScaledVector(fwd, 8.5).addScaledVector(right, 3.4).addScaledVector(up, 3.0); camTo.copy(p).addScaledVector(up, 2.35); }
     else if (cam === 'front-left') { camAt.copy(p).addScaledVector(fwd, 8.5).addScaledVector(right, -4.2).addScaledVector(up, 3.2); camTo.copy(p).addScaledVector(up, 2.35); }
     else if (cam === 'top') { camAt.copy(p).addScaledVector(up, 17).addScaledVector(fwd, -0.01); camTo.copy(p).addScaledVector(fwd, 3); }
+    else if (cam === 'head-on' || cam === 'beside') {
+      // Turning with him, level: his own forward is (sin yaw, cos yaw), his gun side is to the right of that.
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      if (cam === 'head-on') camAt.set(p.x + hx * 10.5, p.y + 2.5, p.z + hz * 10.5);
+      else camAt.set(p.x - hz * 10.5, p.y + 2.5, p.z + hx * 10.5);
+      camTo.copy(p).addScaledVector(up, 2.35);
+    }
+    else if (cam === 'high') { camAt.set(-13, 30, 16.01); camTo.set(-13, 0, 16); }
     else if (cam === 'far') { camAt.copy(p).addScaledVector(right, 22).addScaledVector(up, 6).addScaledVector(fwd, 6); camTo.copy(p).addScaledVector(up, 4).addScaledVector(fwd, 6); }
     if (name === 'leap') { camAt.set(-2, 5, Z0 + 11.5); camTo.set(-2, 4.5, Z0); }
     cam3.position.copy(camAt);
@@ -227,6 +252,11 @@ function install([name, cam]) {
     model.clawGripWorld(grip);
     const bones = model.char?.bones;
     const rec = { tau: +tp.tau.toFixed(3), act: t.action, yaw: +deg(t.yaw - yaw0).toFixed(2) };
+    // Positive: turning to his right.
+    let dy = yawBefore - t.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    rec.yawRate = +(deg(dy) / Math.max(dt, 1e-3)).toFixed(1);
+    rec.x = +p.x.toFixed(2); rec.z = +p.z.toFixed(2);
     model.vulcanBore(bore);
     model.vulcanMuzzle(muz);
     rec.boreToTarget = +ang(bore, a.subVectors(aim, muz)).toFixed(3);
@@ -253,6 +283,11 @@ function install([name, cam]) {
         feet[i].had = down;
       }
       rec.slide = +slide.toFixed(2);
+      // Sideways tilt of the trunk, hips to head and hips to chest: positive is toward his right (his gun side).
+      const hips = bones[0].getWorldPosition(a), rx = -Math.cos(t.yaw), rz = Math.sin(t.yaw);
+      const tilt = bone => { bone.getWorldPosition(b).sub(hips); return +deg(Math.atan2(b.x * rx + b.z * rz, b.y)).toFixed(2); };
+      rec.lean = tilt(bones[4]);
+      rec.leanChest = tilt(bones[2]);
       seen = true;
     }
     tp.frames.push(rec);
@@ -355,6 +390,26 @@ export default async (page, h0) => {
     },
     actions: [...new Set(tp.frames.map(f => f.act))],
   };
+  if (/circle|run-s|run-snap|^run$|^walk$/.test(CASE) && tp.frames.length > 2) {
+    // The trunk's sideways tilt against the turn. "Into" is toward the inside of the turn. The stride rocks the trunk a
+    // little each step, so the tilt is also given smoothed over one stride (about 0.4 s).
+    const fs = tp.frames.filter(f => typeof f.lean === 'number');
+    const win = 25;
+    const smooth = fs.map((f, i) => { const part = fs.slice(Math.max(0, i - (win >> 1)), i + (win >> 1) + 1); return part.reduce((s2, g) => s2 + g.lean, 0) / part.length; });
+    const rate = fs.slice(1).map((f, i) => (f.lean - fs[i].lean) / 0.016);
+    const turning = fs.map((f, i) => ({ f, s: smooth[i] })).filter(o => Math.abs(o.f.yawRate) > 20);
+    const into = turning.map(o => o.s * Math.sign(o.f.yawRate));
+    const r1 = n => +n.toFixed(1);
+    report.turn = {
+      yawRateMax: r1(Math.max(...fs.map(f => Math.abs(f.yawRate)))),
+      leanRight: { min: r1(Math.min(...fs.map(f => f.lean))), max: r1(Math.max(...fs.map(f => f.lean))) },
+      leanSmoothedRight: { min: r1(Math.min(...smooth)), max: r1(Math.max(...smooth)) },
+      leanIntoTurn: into.length ? { mean: r1(into.reduce((s2, n) => s2 + n, 0) / into.length), max: r1(Math.max(...into)), min: r1(Math.min(...into)) } : null,
+      leanRateMax: r1(Math.max(...rate.map(Math.abs))),
+      end: { x: fs.at(-1).x, z: fs.at(-1).z },
+      series: fs.filter((f, i) => i % 6 === 0).map((f, i) => `${f.tau.toFixed(2)}s turn ${f.yawRate} lean ${f.lean} (smoothed ${r1(smooth[i * 6])}) slide ${f.slide}`),
+    };
+  }
   if (process.env.TIAMAT_DUMP) report.dump = { rounds: tp.rounds, frames: tp.frames };
   return report;
 };

@@ -239,6 +239,30 @@ export function pivotGoal(relYaw: number): number {
   return relYaw - (AIM.gunSettleLeft + AIM.gunSettleRight) * 0.5;
 }
 
+// ---- Leaning into a turn -----------------------------------------------------------------------------------------
+
+/**
+ * The walk animator banks a body into a turn (`HumanoidAnimator`, `leanSide`: up to 0.32 rad at a run). It lays half of
+ * it on the hips and `spine` and `chest` of it on those two joints, which stack to 20 degrees at the head: right for a
+ * man, but a machine three and a half metres tall looks as if it is tipping over. `keep` is how much of the spine's and
+ * the chest's part TIAMAT keeps. With none he banks at the hips (9 degrees at most) and the trunk rides square on them.
+ */
+export const TURN_LEAN = { spine: 0.3, chest: 0.3, keep: 0 } as const;
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const _qTrim = new THREE.Quaternion();
+
+/**
+ * Takes the trunk's part of the walk animator's turn lean back out of the spine and the chest, as it posed them this
+ * frame. (The animator turns each joint heading, pitch, roll, so the roll is the last turn in the joint's own frame and
+ * comes off exactly.) The hips are left alone: the feet were planted for them.
+ */
+export function trimTurnLean(side: number, spine: THREE.Quaternion, chest: THREE.Quaternion): void {
+  const cut = -side * (1 - TURN_LEAN.keep);
+  spine.multiply(_qTrim.setFromAxisAngle(Z_AXIS, cut * TURN_LEAN.spine));
+  chest.multiply(_qTrim.setFromAxisAngle(Z_AXIS, cut * TURN_LEAN.chest));
+}
+
 // ---- Rotations from pairs of axes ------------------------------------------------------------------------------
 
 const _ma = new THREE.Matrix4();
