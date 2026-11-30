@@ -4,9 +4,10 @@
 neck when part of the head is gone) and one **neck hole** (a whole decapitation, seen from above). Built in code, once,
 at load; no baked assets, no textures.
 
-**They are not wired into the game.** Nothing in `src/gore/index.ts`, `rag.ts`, the character library or the enemies
-uses them yet. This note is for whoever wires them up: the API, the space they are modelled in, how they are fitted to a
-body, what each should replace, and what was learned about seating them.
+**Wired into the game** (`src/gore/index.ts`, `src/characters/Character.ts`, `src/characters/material.ts`,
+`src/enemies/damage.ts`, `src/gore/stumps/far.ts`). The five partial stumps replace the baked `PARTIAL_HEADS` across
+all flesh humanoid archetypes, and `neckhole` replaces the baked neck cap on full decapitations and head bursts.
+This note documents the API, modelling space, fitting, and how they are wired in.
 
 Look at them: `/?sandbox=stumps&kind=brainpan&arch=trooper&view=three` (`src/sandbox/stumps.ts`; the header lists the
 parameters). Photograph them: `tools/scripts/stumps-shots.mjs` (`STUMPS_MODE=all` writes the whole set).
@@ -81,93 +82,32 @@ the Gunner, Stalker, Contractor and Burner. The machines have no fit: their stum
 
 Sizes in the cast, for scale: body scale 0.96 (Leaper) to 1.72 (Juggernaut); neck half-width 0.062 to 0.088.
 
-## Wiring them in
+## Wiring (implemented)
 
-Nothing below is done. File and function names are as of this commit.
+- **Partial stumps (`src/gore/index.ts`, `src/enemies/damage.ts`):** `Gore.partialHead` builds the stump via
+  `buildStump(kind, fit, patch)`, folds the neck via `Character.fold(neck)` (without setting `hasStandIn(neck)`), and
+  mounts it on the head bone via `Character.standIn(head, mesh, replace)`. `choosePartialStump` picks deterministically
+  from hit direction, height, damage/force, and whether the head is already partial (`spike` on blasts / ultra-heavy /
+  follow-up tear-downs, `shear` + optional X mirror from the side, `shell` from behind, `jaw` low/heavy face, `brainpan`
+  default), so co-op host and guests select the same stump without changing the network event schema. `headOutcome()` in
+  `src/enemies/damage.ts` gates `'partial'` on `Object.hasOwn(STUMP_FITS, enemy)` (all 18 flesh humanoids).
+- **Neck hole (`src/gore/index.ts`, `src/characters/Character.ts`):** `Gore.sever(..., 'head')` and `Gore.burstHead`
+  hide the neck via `Character.hideLimb(neck, false)` (skipping the baked cap, preserved across `snapshot`/`restore`)
+  and mount `neckhole` on `chest` at the neck's bind offset with `Character.attachProp(chest, mesh, true)`.
+- **Far batch (`src/gore/stumps/far.ts`, `src/characters/Character.ts`):** Compact 60–150 triangle proxies registered
+  via `registerFarPropGeometry` stay inside `FarTuning` / `FarTuning.limb` slot budgets, carry pre-baked sRGB `aColor`
+  and `aMat` (skin/hood colour, `dead` look, blood, and `charred`), and `bakeProp` flips triangle winding on mirrored
+  (`shear`) meshes.
+- **Fire / char (`src/gore/stumps/material.ts`, `src/characters/material.ts`):** `registerCharredResolver` lazily swaps
+  stump materials to matte dark charcoal-brown twins (`uStumpChar = 1`) when `charKit` chars a corpse or when a stump
+  is attached to an already-charred body.
+- **Warm-up (`Gore.warm`):** Prebuilds all 6 stump geometries, far proxies, and materials for loaded flesh humanoids
+  and compiles the stump WebGL shader once offscreen.
 
-### The five partial stumps: replace the baked partial heads
+### Remaining notes
 
-Today: `Gore.partialHead` (`src/gore/index.ts`) clones a baked prop from `PARTIAL_HEADS` (four archetypes, two props
-each, `tools/bake/parts/headWreck.ts`), loaded into `Gore.standIns` at `init`, and mounts it with
-`Character.standIn(headBone, mesh)`. Every other archetype's head bursts instead (`headshot`, where `partial` is
-worked out).
-
-To use these instead:
-
-1. In `partialHead`, build the mesh with `buildStump(kind, fitFor(char.archetype), ctx.render.materials.patch)` in
-   place of `this.standIns.get(...).clone()`. `buildStump` already scales by the body's scale: drop the
-   `mesh.scale.setScalar(...)` that follows, or the stump is scaled twice.
-2. `char.standIn(headBone, mesh)` as now. It folds the head's skin away, hides the helmet, and takes the stand-in off
-   at reset (`attachProp(..., untilReset)`); the ragdoll welds it (`rag.lockStandIn`, `STAND_IN_SEAT_*` in `rag.ts`).
-   None of that needs to change: a stump is a plain mesh on the head bone like the baked prop was.
-   **Fold the neck's skin away as well.** A stump brings its own neck, and `jaw`, `shell` and `spike` are cut lower than
-   the head joint: on a body whose neck is skinned to the neck bone (the Husk) the real neck otherwise stands up through
-   the wound (seen: a grey ribbed patch in the floor of the jaw's mouth). The sandbox does it with
-   `c.standIn(B.neck, new THREE.Group())` before the head's, which works and is undone at reset, but it registers an
-   empty prop on the neck and makes `hasStandIn(neck)` true, which `rag.ts` reads when it shapes and welds a stand-in.
-   A `Character.fold(bone)` that only collapses the bone's bind inverse would be cleaner. `?foldneck=0` in the sandbox
-   shows a body without it.
-3. `PARTIAL_HEADS` then no longer gates which archetypes get a partial wound: any archetype with a fit can (`rig ===
-   'humanoid' && stumps === 'flesh'`). The two places that test `PARTIAL_HEADS[char.archetype]?.every(...)` are in
-   `headshot` and in the corpse path near `canPartial`.
-4. Choosing the kind from the hit, a suggestion (the shot's direction in the head bone's frame is already worked out in
-   `partialHead` as `along`):
-   - from the side (`Math.abs(along.x) >= PARTIAL_SIDE`): `shear`. It is modelled with **his left** gone, so a round
-     travelling toward +X takes his right: `mesh.scale.x = -mesh.scale.x`, as the baked side prop does now. A negative
-     scale is fine: three flips the winding.
-   - from behind (`along.z > 0.5`): `shell`
-   - from the front or above: `brainpan`
-   - low (the hit point under the head's middle) or a heavy round: `jaw`
-   - a second partial hit on a head already stood in for, or a blast: `spike`
-5. A severed head takes a clone of the stand-in with it (`SeveredPart.pose`). A cloned mesh shares geometry and
-   material, so that keeps working.
-
-Seating, what the body leaves: on the hooded soldiers (Trooper, Gunner, Rocketeer, Riot and others) the whole hood,
-**neck included**, is weighted to the head bone, so `standIn` folds the neck away too and leaves a funnel of collar
-shards closing on the head joint. That is why every partial stump carries its own neck column down to -0.115 m: it
-stands in for the neck and its foot is hidden inside the collar. On the Husk the real neck stays unless it is folded
-too (step 2 above); the column covers its sides, not its top. The shards of collar that fold toward the joint come out through the column's side as torn cloth; the baked partial
-heads have the same.
-
-### The neck hole: replace the neck's baked stump cap
-
-Today: `Character.hideLimb(neckBone)` scales the neck and head away and calls `showCap(cap.parentCap, parent)`, which
-shows the baked cap (`tools/bake/caps.ts`, a red disc with a lump of bone) on the chest bone. `Gore.startStump` then
-runs the blood.
-
-To use the neck hole instead:
-
-1. After `hideLimb(neck)`, the cap must not show. There is no switch for that yet. Smallest change: an option on
-   `hideLimb` (or a `Character.hideCap(bone)`) that skips `showCap` for that bone; the cap bone is
-   `this.allBones[this.a.model.capByBone.get(bone).parentCap]`. The sandbox does it from outside by scaling that bone
-   to `COLLAPSED` again, which is a hack.
-2. Mount the stump on the **chest** bone (the neck's parent), at the neck bone's rest offset and rotation:
-   `mesh.position.copy(neckBone.position); mesh.quaternion.copy(neckBone.quaternion); chest.add(mesh)`. Not on the
-   neck bone itself: that bone is scaled to nothing. `char.attachProp(chestBone, mesh, true)` does the adding and takes
-   it off at reset.
-3. `startStump`'s blood needs no change: its `offset` is the same joint, and the jet comes up out of the windpipe side
-   of the cut.
-4. The same after a partial stump's head is shot off the corpse (`sever(char, 'head')` on a body with a stand-in): the
-   stand-in goes with the head and the neck hole takes the neck.
-5. `rise`: the stump's foot is 0.05 m under the joint. On bodies whose collar stands higher than that over the joint the
-   stub is raised (`fit.rise`); if a new archetype buries it, raise that number.
-
-### Corpses far away
-
-`Character.bakeFar` writes a corpse and what hangs on it into the far batch through `bakeProp`, which takes a mesh's
-`aColor` (sRGB bytes) if it has one, else its `color` (linear) times the material's colour. A stump's `color` has its
-skin white (the body's colour is a uniform) and no blood stains (the shader draws them), so baked as it is it would be
-a pale stump. `stumpSeenColors(kind, fit)` returns the colours with both painted in: set it as `aColor` on a clone of
-the geometry when the stand-in is made, or teach `bakeProp` to ask for it. Not done.
-
-### Not handled, for the wirer to decide
-
-- **Burnt and frozen bodies.** The stump's material does not know `setBurn` or `setFrost`. Gore's loose pieces use
-  `cookable` (`src/gore/cooked.ts`) for this; the stump material would take a uniform the same way.
-- **The body's own blood and wounds** (`setBloodiness`, the wound book) do not reach the stump.
-- **Hit flash** does not reach it either (the baked partial heads use the character material, which has it).
-- **Co-op:** a partial wound is the host's decision; guests need the kind and the mirror flag in the head event.
-- **Helmets and gear on the head** are hidden by `standIn` as now. The Husk's hoses and jaw cage are skinned to his
+- **Frost / wound book:** `setFrost`, `setBloodiness`, and the wound book do not currently reach stump materials.
+- **Helmets and gear on the head** are hidden by `standIn` as before. The Husk's hoses and jaw cage are skinned to his
   body and stay, hanging where the head was.
 
 ## How it is built

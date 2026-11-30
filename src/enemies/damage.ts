@@ -22,6 +22,7 @@ import { STRUGGLE_PASS } from '../gore/reflex';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
 import type { ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
+import { STUMP_FITS } from '../gore/stumps';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
@@ -252,8 +253,6 @@ const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', 
 
 /** A killing round of this much damage or more is a severe headshot. Below it he keeps his head, with a hole in it. */
 const HEAD_BURST_DAMAGE = 40;
-/** Archetypes with baked partial head wounds (docs/proposals/partial-head-wounds.md); gore says which are loaded. */
-const PARTIAL_HEADS: ReadonlySet<string> = new Set(['trooper', 'gunner', 'husk', 'brute']);
 /** Rounds that always trigger a head burst (partial or full), regardless of falloff or AP scaling. */
 const HEAD_BURSTERS: ReadonlySet<string> = new Set([
   'autocannon', 'sabot', 'awl', 'ultramag', 'stakegun', 'piledriver', 'lance', 'gaff', 'gimlet', 'flail', 'stomp',
@@ -261,13 +260,13 @@ const HEAD_BURSTERS: ReadonlySet<string> = new Set([
 const JUDGE_BURST_RANGE = 8;
 
 /**
- * What a killing round does to a head (docs/proposals/partial-head-wounds.md): a hole under 40 unless `heavy`, and
- * whenever a head bursts (`heavy` or >= 40), a random 50/50 split between a baked partial head wound (for enemies in
- * `PARTIAL_HEADS`) and a full Fallout-style burst. Never off whole: that is a blast's and the katana's.
+ * What a killing round does to a head: a hole under 40 unless `heavy`, and whenever a head bursts (`heavy` or >= 40),
+ * a random 50/50 split between a generic partial decapitation stump (for any humanoid in `STUMP_FITS`) and a full
+ * Fallout-style burst. Never off whole: that is a blast's and the katana's.
  */
 export function headOutcome(round: number, heavy: boolean, enemy: string, roll = Math.random()): HeadOutcome {
   if (!heavy && round < HEAD_BURST_DAMAGE) return 'hole';
-  return PARTIAL_HEADS.has(enemy) && roll < 0.5 ? 'partial' : 'burst';
+  return Object.hasOwn(STUMP_FITS, enemy) && roll < 0.5 ? 'partial' : 'burst';
 }
 /**
  * Co-op kill prediction (`sureKill`). A guest drops a body for dead when its hit is over what the body has left by this

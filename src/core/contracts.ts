@@ -332,8 +332,8 @@ export interface CharacterInstance {
   readonly anim: CharacterAnimation;
   /** Regions cut off so far. */
   readonly severed: ReadonlySet<GoreRegion>;
-  /** Hides a bone and all its children and shows the stump cap. Pure visual; GoreSystem does the rest. */
-  hideLimb(boneIndex: number): void;
+  /** Hides a bone and all its children and optionally shows the baked stump cap. Pure visual; GoreSystem does the rest. */
+  hideLimb(boneIndex: number, showCap?: boolean): void;
   /** Paints blood and bruising at a world point on a bone. It sticks to the skin and takes nothing away. */
   addWound(boneIndex: number, worldPoint: THREE.Vector3, radius: number): void;
   /** Damages the body itself. Near wounds merge into one bigger wound. Survives into ragdolls, corpses and limbs. */
@@ -382,11 +382,13 @@ export interface CharacterInstance {
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
   /** Emissive flash on hit. */
   hitFlash(intensity: number): void;
-  /** Attaches a prop (gun, shield) to a bone. Falls with the bone when severed. */
-  attachProp(boneIndex: number, prop: THREE.Object3D): void;
-  /** Folds a bone's skin away and mounts `prop` in its place until reset; the bone stays. False if it cannot. */
-  standIn?(boneIndex: number, prop: THREE.Object3D): boolean;
-  /** True when `boneIndex` currently has a stand-in prop (e.g. a baked partial head) mounted in place of its skin. */
+  /** Attaches a prop (gun, shield, stump) to a bone. Falls with the bone when severed. */
+  attachProp(boneIndex: number, prop: THREE.Object3D, untilReset?: boolean): void;
+  /** Collapses a bone's skin away without registering a stand-in prop on it (e.g. neck under a partial head stump). Undone at reset. */
+  fold?(boneIndex: number): boolean;
+  /** Folds a bone's skin away and mounts `prop` in its place until reset; the bone stays. Set `replace` to swap an existing stand-in. */
+  standIn?(boneIndex: number, prop: THREE.Object3D, replace?: boolean): boolean;
+  /** True when `boneIndex` currently has a stand-in prop (e.g. a partial head stump) mounted in place of its skin. */
   hasStandIn?(boneIndex: number): boolean;
   /**
    * A second skinned mesh showing only the chain from `boneIndex` down, with the child-side stump cap

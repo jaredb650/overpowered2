@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { ARCHETYPES } from '../../characters/archetypes';
+import { charKit, farGeometryFor } from '../../characters/Character';
+import { charredVariant, unburntVariant } from '../../characters/material';
+import { FarTuning } from '../far';
+import { choosePartialStump } from '../index';
+import { stumpMaterialInfo } from './material';
 import {
-  buildStump, fitFor, STUMP_FITS, STUMP_KINDS, stumpGeometry, stumpMaterial, stumpSeat, stumpSeenColors, stumpTriangles, UNIT_HEAD,
-  UNIT_NECK, type StumpFit,
+  buildStump, fitFor, PARTIAL_STUMP_KINDS, STUMP_FITS, STUMP_KINDS, stumpFarGeometry, stumpGeometry, stumpMaterial,
+  stumpSeat, stumpSeenColors, stumpTriangles, UNIT_HEAD, UNIT_NECK, type StumpFit,
 } from './index';
 
 const UNIT: StumpFit = { scale: 1, neck: [UNIT_NECK, UNIT_NECK], head: UNIT_HEAD, neckColor: 0x808080, headColor: 0x808080 };
@@ -13,6 +18,7 @@ const BUDGET = 6000;
 describe('the generic stumps', () => {
   it('has five partial stumps for the head bone and one neck hole for the neck joint', () => {
     expect(STUMP_KINDS).toHaveLength(6);
+    expect(PARTIAL_STUMP_KINDS).toHaveLength(5);
     expect(STUMP_KINDS.filter(k => stumpSeat(k) === 'head')).toHaveLength(5);
     expect(stumpSeat('neckhole')).toBe('neck');
   });
@@ -111,6 +117,30 @@ describe('the generic stumps', () => {
         expect(blue).toBeGreaterThan(10);
         expect(red).toBeGreaterThan(200);
       });
+
+      it('has a compact far-batch proxy that fits limb and corpse slot budgets and resolves on clones', () => {
+        const fit = fitFor('trooper');
+        const far = stumpFarGeometry(kind, fit);
+        const fPos = far.getAttribute('position');
+        const fIdx = far.getIndex()!;
+        const fCol = far.getAttribute('aColor');
+        const fMat = far.getAttribute('aMat');
+        expect(fPos.count).toBeLessThan(FarTuning.limb.slotVerts / 4);
+        expect(fIdx.count).toBeLessThan(FarTuning.limb.slotIndices / 4);
+        expect(fIdx.count / 3).toBeGreaterThanOrEqual(40);
+        expect(fIdx.count / 3).toBeLessThanOrEqual(200);
+        expect(fCol?.itemSize).toBe(4);
+        expect(fCol?.normalized).toBe(true);
+        expect(fMat?.itemSize).toBe(4);
+        expect(fMat?.normalized).toBe(true);
+        for (let i = 0; i < fIdx.count; i++) expect(fIdx.getX(i)).toBeLessThan(fPos.count);
+
+        const mesh = buildStump(kind, fit);
+        expect(farGeometryFor(mesh)).toBe(far);
+        // A severed head clones the stand-in mesh; it must still resolve to the compact far proxy.
+        const cloned = mesh.clone();
+        expect(farGeometryFor(cloned)).toBe(far);
+      });
     });
   }
 
@@ -136,6 +166,36 @@ describe('the generic stumps', () => {
     expect((a.material as THREE.MeshPhysicalMaterial).vertexColors).toBe(true);
   });
 
+  it('isolates cached materials per patch function and supports charredVariant / charKit round-trips', () => {
+    const patchA = <T extends THREE.MeshStandardMaterial>(m: T): T => m;
+    const patchB = <T extends THREE.MeshStandardMaterial>(m: T): T => m;
+    const matA = stumpMaterial({ neck: 0x334455, head: 0x667788 }, patchA);
+    const matA2 = stumpMaterial({ neck: 0x334455, head: 0x667788 }, patchA);
+    const matB = stumpMaterial({ neck: 0x334455, head: 0x667788 }, patchB);
+    expect(matA).toBe(matA2);
+    expect(matA).not.toBe(matB);
+
+    const charred = charredVariant(matA);
+    expect(charred).not.toBe(matA);
+    expect(stumpMaterialInfo(charred)?.charred).toBe(true);
+    expect(charredVariant(matA)).toBe(charred);
+    expect(unburntVariant(charred)).toBe(matA);
+
+    const mesh = buildStump('brainpan', fitFor('trooper'), patchA);
+    const origMat = mesh.material;
+    const origFar = farGeometryFor(mesh);
+    charKit(mesh, true);
+    expect(mesh.material).not.toBe(origMat);
+    expect(stumpMaterialInfo(mesh.material as THREE.Material)?.charred).toBe(true);
+    const charredFar = farGeometryFor(mesh);
+    expect(charredFar).not.toBe(origFar);
+    // Charred far proxy should be darker and matte (~0.88 roughness).
+    const cMat = charredFar.getAttribute('aMat');
+    expect(cMat.getX(0)).toBeGreaterThan(0.82);
+    charKit(mesh, false);
+    expect(mesh.material).toBe(origMat);
+  });
+
   it('has a fit for every humanoid of flesh, at its own scale, and none for a machine', () => {
     const flesh = ARCHETYPES.filter(a => a.rig === 'humanoid' && a.stumps === 'flesh' && a.id !== 'tiamat');
     for (const a of flesh) {
@@ -153,5 +213,28 @@ describe('the generic stumps', () => {
     // One with no entry gets the Trooper's proportions at the scale asked for.
     expect(fitFor('nobody', 1.3).scale).toBe(1.3);
     expect(fitFor('nobody', 1.3).neck).toEqual(STUMP_FITS.trooper!.neck);
+  });
+
+  it('deterministically chooses all five partial stump kinds from hit direction, height, and damage', () => {
+    const crown = UNIT_HEAD[1];
+    const rifle = { type: 'bullet' as const, amount: 40, force: 12 };
+    const heavy = { type: 'pellet' as const, amount: 90, force: 36 };
+    const blast = { type: 'explosive' as const, amount: 80, force: 25 };
+
+    // Front high -> brainpan
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.75, crown, rifle)).toEqual({ kind: 'brainpan', mirror: false });
+    // Front low -> jaw
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.25, crown, rifle)).toEqual({ kind: 'jaw', mirror: false });
+    // Heavy mid-face -> jaw
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.6, crown, heavy)).toEqual({ kind: 'jaw', mirror: false });
+    // From behind -> shell
+    expect(choosePartialStump(new THREE.Vector3(0, 0, 0.9), crown * 0.6, crown, rifle)).toEqual({ kind: 'shell', mirror: false });
+    // Side hits -> shear (unmirrored when travelling toward -X, mirrored toward +X)
+    expect(choosePartialStump(new THREE.Vector3(-0.9, 0, 0), crown * 0.6, crown, rifle)).toEqual({ kind: 'shear', mirror: false });
+    expect(choosePartialStump(new THREE.Vector3(0.9, 0, 0), crown * 0.6, crown, rifle)).toEqual({ kind: 'shear', mirror: true });
+    // Blast, massive damage/force, or follow-up on an already partial head -> spike
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.75, crown, blast)).toEqual({ kind: 'spike', mirror: false });
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.75, crown, { type: 'bullet', amount: 150, force: 12 })).toEqual({ kind: 'spike', mirror: false });
+    expect(choosePartialStump(new THREE.Vector3(0, 0, -1), crown * 0.75, crown, rifle, true)).toEqual({ kind: 'spike', mirror: false });
   });
 });

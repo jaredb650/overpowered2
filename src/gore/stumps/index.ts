@@ -10,14 +10,18 @@
  * their origin at the head joint (the `head` bone); the neck hole has its at the neck joint (the `neck` bone).
  */
 import * as THREE from 'three';
+import { registerFarPropGeometry } from '../../characters/Character';
 import { sstep, type Soup } from './kit';
-import { stumpMaterial } from './material';
+import { stumpMaterial, stumpMaterialInfo, type StumpPatch } from './material';
 import { brainpan, jaw, neckhole, shear, shell, spike } from './models';
 import { NECK_R } from './neck';
+import { bakeSeenAttributes, farSoup } from './far';
 
-export { stumpMaterial, type StumpLook } from './material';
+export { stumpMaterial, type StumpLook, type StumpPatch } from './material';
 
-export type StumpKind = 'brainpan' | 'jaw' | 'shear' | 'shell' | 'spike' | 'neckhole';
+export type PartialStumpKind = 'brainpan' | 'jaw' | 'shear' | 'shell' | 'spike';
+export type StumpKind = PartialStumpKind | 'neckhole';
+export const PARTIAL_STUMP_KINDS: readonly PartialStumpKind[] = ['brainpan', 'jaw', 'shear', 'shell', 'spike'];
 export const STUMP_KINDS: readonly StumpKind[] = ['brainpan', 'jaw', 'shear', 'shell', 'spike', 'neckhole'];
 
 /** The bone a stump is mounted on: its origin is that bone's joint. */
@@ -65,17 +69,15 @@ const soup = (kind: StumpKind): Soup => {
 export const stumpTriangles = (kind: StumpKind): number => soup(kind).triangles;
 
 const geometries = new Map<string, THREE.BufferGeometry>();
+const geometryMeta = new WeakMap<THREE.BufferGeometry, { kind: StumpKind; fit: Pick<StumpFit, 'neck' | 'head' | 'rise'> }>();
+const farGeometries = new Map<string, THREE.BufferGeometry>();
 
-/** The geometry of `kind` fitted to a neck and head of these sizes. Built on first use and kept: call it at load. */
-export function stumpGeometry(kind: StumpKind, fit: Pick<StumpFit, 'neck' | 'head' | 'rise'>): THREE.BufferGeometry {
+function makeWarp(kind: StumpKind, fit: Pick<StumpFit, 'neck' | 'head' | 'rise'>): (p: THREE.Vector3) => void {
   const onNeck = stumpSeat(kind) === 'neck';
   const rise = onNeck ? fit.rise ?? 0 : 0;
-  const key = `${kind}|${fit.neck.join(',')}|${fit.head.join(',')}|${rise}`;
-  let g = geometries.get(key);
-  if (g) return g;
   const nx = fit.neck[0] / UNIT_NECK, nz = fit.neck[1] / UNIT_NECK;
   const hx = fit.head[0] / UNIT_HEAD[0], hy = fit.head[1] / UNIT_HEAD[1], hz = fit.head[2] / UNIT_HEAD[2];
-  g = soup(kind).geometry(p => {
+  return p => {
     if (onNeck) {
       p.x *= nx; p.z *= nz;
       p.y += rise * sstep(-0.05, -0.02, p.y);
@@ -86,44 +88,78 @@ export function stumpGeometry(kind: StumpKind, fit: Pick<StumpFit, 'neck' | 'hea
     const x = p.x * (hx + (nx - hx) * w);
     const zn = (p.z - NECK_Z) * nz + NECK_Z, zh = (p.z - HEAD_Z) * hz + HEAD_Z;
     p.set(x, p.y > 0 ? p.y * hy : p.y, zh + (zn - zh) * w);
-  });
+  };
+}
+
+/** The geometry of `kind` fitted to a neck and head of these sizes. Built on first use and kept: call it at load. */
+export function stumpGeometry(kind: StumpKind, fit: Pick<StumpFit, 'neck' | 'head' | 'rise'>): THREE.BufferGeometry {
+  const onNeck = stumpSeat(kind) === 'neck';
+  const rise = onNeck ? fit.rise ?? 0 : 0;
+  const key = `${kind}|${fit.neck.join(',')}|${fit.head.join(',')}|${rise}`;
+  let g = geometries.get(key);
+  if (g) return g;
+  g = soup(kind).geometry(makeWarp(kind, fit));
   g.name = `stump:${kind}`;
   geometries.set(key, g);
+  geometryMeta.set(g, { kind, fit: { neck: fit.neck, head: fit.head, rise } });
   return g;
 }
 
 /**
+ * Compact far-batch geometry (~60-150 triangles) for `kind` fitted to `fit`, with `aColor` (sRGB bytes) and `aMat`
+ * already baked in for `Character.bakeFar` / `SeveredPart.bakeFar`. Cached by kind, size, colours, look and char.
+ */
+export function stumpFarGeometry(
+  kind: StumpKind,
+  fit: Pick<StumpFit, 'neck' | 'head' | 'rise' | 'neckColor' | 'headColor' | 'look'>,
+  charred = false,
+): THREE.BufferGeometry {
+  const onNeck = stumpSeat(kind) === 'neck';
+  const rise = onNeck ? fit.rise ?? 0 : 0;
+  const neckCol = new THREE.Color(fit.neckColor);
+  const headCol = new THREE.Color(fit.headColor);
+  const look = fit.look ?? 'fresh';
+  const key = `${kind}|${fit.neck.join(',')}|${fit.head.join(',')}|${rise}|${neckCol.getHexString()}|${headCol.getHexString()}|${look}|${charred ? 1 : 0}`;
+  let g = farGeometries.get(key);
+  if (g) return g;
+  const s = farSoup(kind);
+  g = s.geometry(makeWarp(kind, fit));
+  const { aColor, aMat } = bakeSeenAttributes(s, neckCol, headCol, look, charred);
+  g.setAttribute('aColor', aColor);
+  g.setAttribute('aMat', aMat);
+  g.name = `stumpFar:${kind}`;
+  farGeometries.set(key, g);
+  return g;
+}
+
+registerFarPropGeometry(mesh => {
+  const gMeta = geometryMeta.get(mesh.geometry);
+  if (!gMeta) return null;
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  const mMeta = mat ? stumpMaterialInfo(mat) : undefined;
+  if (!mMeta) return null;
+  return stumpFarGeometry(gMeta.kind, {
+    ...gMeta.fit,
+    neckColor: mMeta.neck,
+    headColor: mMeta.head,
+    look: mMeta.look,
+  }, mMeta.charred);
+});
+
+/**
  * A stump's colours as they are seen, sRGB in bytes with the body's own colours and the blood over them painted in: what
  * `Character.bakeFar` wants as `aColor` when a corpse is written into the far batch, where the stump's own shader is
- * not there to do it (it reads `aColor` before `color`: set this on a clone of the geometry).
+ * not there to do it.
  */
-export function stumpSeenColors(kind: StumpKind, fit: Pick<StumpFit, 'neckColor' | 'headColor'>): THREE.BufferAttribute {
-  const s = soup(kind);
-  const n = s.vertices;
-  const out = new Uint8Array(n * 4);
-  const neck = new THREE.Color(fit.neckColor), head = new THREE.Color(fit.headColor);
-  const c = new THREE.Color();
-  const blood = new THREE.Color(0.2, 0.004, 0.006);
-  for (let i = 0; i < n; i++) {
-    const wn = s.coat[i * 4 + 1]!, wh = s.coat[i * 4 + 2]!, soak = s.coat[i * 4 + 3]!;
-    c.setRGB(
-      s.col[i * 3]! * (1 + (neck.r - 1) * wn) * (1 + (head.r - 1) * wh),
-      s.col[i * 3 + 1]! * (1 + (neck.g - 1) * wn) * (1 + (head.g - 1) * wh),
-      s.col[i * 3 + 2]! * (1 + (neck.b - 1) * wn) * (1 + (head.b - 1) * wh),
-    ).lerp(blood, sstep(0.3, 0.7, soak) * 0.94).convertLinearToSRGB();
-    out[i * 4] = Math.round(Math.min(1, c.r) * 255);
-    out[i * 4 + 1] = Math.round(Math.min(1, c.g) * 255);
-    out[i * 4 + 2] = Math.round(Math.min(1, c.b) * 255);
-    out[i * 4 + 3] = 255;
-  }
-  return new THREE.BufferAttribute(out, 4, true);
+export function stumpSeenColors(kind: StumpKind, fit: Pick<StumpFit, 'neckColor' | 'headColor' | 'look'>): THREE.BufferAttribute {
+  return bakeSeenAttributes(soup(kind), fit.neckColor, fit.headColor, fit.look ?? 'fresh', false).aColor;
 }
 
 /**
  * A stump as a mesh, ready to mount: on the head bone for the five partial stumps, at the neck joint for the neck hole.
  * Geometry and material are shared; the mesh is the only thing made per call. `patch` is `ctx.render.materials.patch`.
  */
-export function buildStump(kind: StumpKind, fit: StumpFit, patch?: <T extends THREE.MeshStandardMaterial>(m: T) => T): THREE.Mesh {
+export function buildStump(kind: StumpKind, fit: StumpFit, patch?: StumpPatch): THREE.Mesh {
   const mesh = new THREE.Mesh(stumpGeometry(kind, fit), stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch));
   mesh.name = `stump:${kind}`;
   mesh.scale.setScalar(fit.scale);

@@ -10,6 +10,7 @@
  * triangles still has detail up close and needs no texture. One draw call a stump.
  */
 import * as THREE from 'three';
+import { registerCharredResolver } from '../../characters/material';
 
 export interface StumpLook {
   /** The body's covering on the neck and on the head (skin, or the hood over it), sRGB. */
@@ -17,6 +18,18 @@ export interface StumpLook {
   head: THREE.ColorRepresentation;
   /** 'dead' is the Husk's flesh: dried dark and brown, the blood near black. */
   look?: 'fresh' | 'dead';
+  /** Burnt black and dry, swapped in by `charKit` when a body burns past the char threshold. */
+  charred?: boolean;
+}
+
+export type StumpPatch = <T extends THREE.MeshStandardMaterial>(m: T) => T;
+
+export interface StumpMaterialMeta {
+  neck: THREE.Color;
+  head: THREE.Color;
+  look: 'fresh' | 'dead';
+  charred: boolean;
+  patch?: StumpPatch;
 }
 
 const VERT_PARS = /* glsl */ `
@@ -34,6 +47,7 @@ varying vec3 vStumpAt;
 uniform vec3 uStumpNeck;
 uniform vec3 uStumpHead;
 uniform float uStumpDead;
+uniform float uStumpChar;
 float stumpHeight = 0.0;
 float stumpFold = 0.0;
 float stumpWet = 0.0;
@@ -101,11 +115,14 @@ const FRAG_COLOR = /* glsl */ `
   dead = mix(dead, dead * vec3(0.8, 1.0, 0.75), 0.5 + 0.5 * stumpNoise(sp * 30.0 + 5.0));
   float tinted = max(vStumpCoat.y, vStumpCoat.z) * (1.0 - bled);
   diffuseColor.rgb = mix(diffuseColor.rgb, dead, uStumpDead * (1.0 - tinted) * 0.9);
+  // Burnt flesh: matte charcoal-brown all over, bone a hair paler than meat.
+  vec3 charredCol = vec3(0.055, 0.036, 0.028) * (0.35 + lum * 1.6 + vStumpTis.z * 0.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, charredCol, uStumpChar);
 }
 `;
 
 const FRAG_ROUGH = /* glsl */ `
-roughnessFactor = mix(0.72, 0.3, stumpWet) + stumpFold * 0.12 + uStumpDead * 0.22 * stumpWet;
+roughnessFactor = mix(mix(0.72, 0.3, stumpWet) + stumpFold * 0.12 + uStumpDead * 0.22 * stumpWet, 0.88, uStumpChar);
 `;
 
 /** Tilts the shading normal by the height drawn above, from its screen derivatives: no tangents, no UVs. */
@@ -124,34 +141,62 @@ const FRAG_NORMAL = /* glsl */ `
 
 const FRAG_COAT = /* glsl */ `
 #ifdef USE_CLEARCOAT
-material.clearcoat *= stumpWet * (1.0 - 0.7 * uStumpDead);
+material.clearcoat *= stumpWet * (1.0 - 0.7 * uStumpDead) * (1.0 - uStumpChar);
 #endif
 `;
 
 /** A breath of each surface's own colour, as gore's loose meat has: dark red on a dark blue-lit floor reads as nothing. */
 const FRAG_GLOW = /* glsl */ `
-totalEmissiveRadiance += diffuseColor.rgb * 0.055 * (1.0 - 0.6 * uStumpDead);
+totalEmissiveRadiance += diffuseColor.rgb * 0.055 * (1.0 - 0.6 * uStumpDead) * (1.0 - uStumpChar);
 `;
 
-const cache = new Map<string, THREE.MeshPhysicalMaterial>();
+const unpatchedCache = new Map<string, THREE.MeshPhysicalMaterial>();
+const patchedCaches = new WeakMap<StumpPatch, Map<string, THREE.MeshPhysicalMaterial>>();
+const materialMeta = new WeakMap<THREE.Material, StumpMaterialMeta>();
+
+/** Metadata for a stump material (used by far-batch baking and charred material swapping). */
+export function stumpMaterialInfo(material: THREE.Material): StumpMaterialMeta | undefined {
+  return materialMeta.get(material);
+}
+
+registerCharredResolver(material => {
+  const meta = materialMeta.get(material);
+  if (!meta || meta.charred) return null;
+  return stumpMaterial({ neck: meta.neck, head: meta.head, look: meta.look, charred: true }, meta.patch);
+});
 
 /**
  * The material for a body of these colours. `patch` is `ctx.render.materials.patch`, which lights it as everything else in
- * the world is lit; leave it out only where there is no renderer (tests). One material per set of colours, shared by
- * every stump on such a body.
+ * the world is lit; leave it out only where there is no renderer (tests). One material per set of colours per patcher,
+ * shared by every stump on such a body.
  */
-export function stumpMaterial(look: StumpLook, patch?: <T extends THREE.MeshStandardMaterial>(m: T) => T): THREE.MeshPhysicalMaterial {
+export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPhysicalMaterial {
   const neck = new THREE.Color(look.neck);
   const head = new THREE.Color(look.head);
   const dead = look.look === 'dead' ? 1 : 0;
-  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${patch ? 1 : 0}`;
-  const found = cache.get(key);
+  const charred = look.charred ? 1 : 0;
+  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${charred}`;
+  let bucket = unpatchedCache;
+  if (patch) {
+    let foundBucket = patchedCaches.get(patch);
+    if (!foundBucket) {
+      foundBucket = new Map();
+      patchedCaches.set(patch, foundBucket);
+    }
+    bucket = foundBucket;
+  }
+  const found = bucket.get(key);
   if (found) return found;
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.5, metalness: 0, clearcoat: 0.32, clearcoatRoughness: 0.3,
   });
-  m.name = 'stump';
-  const uniforms = { uStumpNeck: { value: neck }, uStumpHead: { value: head }, uStumpDead: { value: dead } };
+  m.name = charred ? 'stump:charred' : 'stump';
+  const uniforms = {
+    uStumpNeck: { value: neck },
+    uStumpHead: { value: head },
+    uStumpDead: { value: dead },
+    uStumpChar: { value: charred },
+  };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -167,7 +212,8 @@ export function stumpMaterial(look: StumpLook, patch?: <T extends THREE.MeshStan
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_GLOW}`);
   };
   m.customProgramCacheKey = () => 'op2-stump';
-  const out = patch ? patch(m) : m;
-  cache.set(key, out);
+  const out = patch ? (patch(m) ?? m) : m;
+  materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), patch });
+  bucket.set(key, out);
   return out;
 }

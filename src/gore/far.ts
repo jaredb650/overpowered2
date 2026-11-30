@@ -35,6 +35,10 @@ export interface CorpseSnapshot {
   pose: Float32Array;
   /** Bones cut off, by rig index: the top of each lost chain. */
   cut: number[];
+  /** Cut bones whose baked stump cap was suppressed (e.g. neck replaced by a neck-hole stump). */
+  noCap?: number[];
+  /** Bones whose skin was folded away without a stand-in prop on that bone (e.g. neck under a partial head stump). */
+  folded?: number[];
   /** The texels after the bones: wounds, blood, burn, breaks. */
   surface: Float32Array;
   wounds: { count: number; open: number; limits: Float32Array };

@@ -1,6 +1,6 @@
 /**
- * Viewer for the generic head and neck stumps (src/gore/stumps, docs/notes/stumps.md). Nothing here is wired into the game:
- * the page seats a stump on a real body by hiding that body's head itself.
+ * Viewer for the generic head and neck stumps (src/gore/stumps, docs/notes/stumps.md).
+ * The page seats a stump directly on a real body (or clay bust) for inspection.
  *
  *   /?sandbox=stumps&kind=brainpan&arch=trooper&view=three
  *
@@ -10,9 +10,8 @@
  *   zoom   closer by this much on a close view
  *   mirror 1 flips it left to right (the wirer's `scale.x = -1`)
  *   look   fresh | dead, overriding the archetype's palette
- *   old    1 shows what the game does today instead (its baked neck cap; its baked partial head, on the four
- *          archetypes that have one), for the before pictures
- *   foldneck  0 leaves the body's own neck under a partial stump, as `Gore.partialHead` does today
+ *   old    1 shows the legacy baked neck cap or baked partial head (on the four archetypes that have one), for comparison
+ *   foldneck  0 leaves the body's own neck under a partial stump instead of folding it via `Character.fold`
  *   q      render quality preset
  *
  * window.__stumps: show(kind, arch), camera(view), measure(arch) (neck and head sizes read off the real mesh), tris().
@@ -25,11 +24,6 @@ import type { Character } from '../characters/Character';
 import { HumanoidBone as B } from '../characters/rig';
 import type { BakedLight } from '../core/contracts';
 import { buildStump, fitFor, STUMP_KINDS, stumpSeat, stumpTriangles, UNIT_HEAD, UNIT_NECK, type StumpFit, type StumpKind } from '../gore/stumps';
-
-const COLLAPSED = 1e-5;
-
-interface Cap { parentCap: number }
-interface Guts { allBones: THREE.Bone[]; a: { model: { capByBone: Map<number, Cap> } } }
 
 /** A grey clay neck and shoulders to show a stump on by itself, shaped to `fit`: the origin is the head joint. */
 function bust(fit: StumpFit, render: Renderer): THREE.Mesh {
@@ -148,22 +142,15 @@ export default async function stumps(params: URLSearchParams): Promise<void> {
         }
         // A stump brings its own neck, and three of the five are cut lower than the head joint: on a body whose neck is
         // skinned to the neck bone (the Husk) the real neck would stand up through the wound. Fold it away too.
-        if (!old && params.get('foldneck') !== '0') c.standIn(B.neck, new THREE.Group());
+        if (!old && params.get('foldneck') !== '0') c.fold(B.neck);
         c.standIn(B.head, holder);
       } else {
-        // A whole decapitation: the neck and head go. The game then shows its baked cap; here the new stump takes its place,
-        // on the chest bone where the neck bone sat.
-        c.hideLimb(B.neck);
-        if (!old) {
-          const guts = c as unknown as Guts;
-          const cap = guts.a.model.capByBone.get(B.neck);
-          if (cap) guts.allBones[cap.parentCap]!.scale.setScalar(COLLAPSED);
-          if (mesh) {
-            const neck = c.bones[B.neck]!;
-            mesh.position.copy(neck.position);
-            mesh.quaternion.copy(neck.quaternion);
-            c.bones[B.chest]!.add(mesh);
-          }
+        // A whole decapitation: the neck and head go. With `old=1` show the legacy baked cap; otherwise skip it and mount
+        // the neckhole stump on the chest bone at the neck joint's rest offset.
+        c.hideLimb(B.neck, old);
+        if (!old && mesh) {
+          mesh.position.copy(c.bones[B.neck]!.position);
+          c.attachProp(B.chest, mesh, true);
         }
       }
       render.scene.updateMatrixWorld(true);

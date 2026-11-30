@@ -169,7 +169,7 @@ export class TestDummy implements CharacterInstance {
     this.anim = new DummyAnimation(this.bones, rig);
   }
 
-  hideLimb(boneIndex: number): void {
+  hideLimb(boneIndex: number, showCap = true): void {
     const info = rigInfo(this.rig);
     const mask = new Uint8Array(MAX_BONES);
     markSubtree(info, boneIndex, mask);
@@ -181,6 +181,7 @@ export class TestDummy implements CharacterInstance {
     }
     // Collapsing the bone folds its whole subtree into the joint, which the cap then covers.
     this.bones[boneIndex]!.scale.setScalar(1e-5);
+    if (!showCap) return;
     const def = this.rig.bones[boneIndex]!;
     const cap = new THREE.Mesh(stumpGeometry, stumpMaterial);
     cap.scale.setScalar((def.hit?.radius ?? 0.06) * 0.95);
@@ -225,16 +226,29 @@ export class TestDummy implements CharacterInstance {
     if (this.burnOrigin < 0) this.burnOrigin = bone;
   }
 
-  private readonly standIns = new Set<number>();
+  readonly folded = new Set<number>();
+  private readonly standIns = new Map<number, THREE.Object3D>();
 
-  attachProp(boneIndex: number, prop: THREE.Object3D): void {
+  attachProp(boneIndex: number, prop: THREE.Object3D, _untilReset?: boolean): void {
     this.bones[boneIndex]!.add(prop);
   }
 
-  standIn(boneIndex: number, prop: THREE.Object3D): boolean {
-    if (this.hidden[boneIndex] || this.standIns.has(boneIndex)) return false;
-    this.standIns.add(boneIndex);
-    this.attachProp(boneIndex, prop);
+  fold(boneIndex: number): boolean {
+    if (this.hidden[boneIndex] || this.folded.has(boneIndex)) return false;
+    this.folded.add(boneIndex);
+    return true;
+  }
+
+  standIn(boneIndex: number, prop: THREE.Object3D, replace = false): boolean {
+    if (this.hidden[boneIndex]) return false;
+    const prev = this.standIns.get(boneIndex);
+    if (prev) {
+      if (!replace) return false;
+      prev.removeFromParent();
+    }
+    this.folded.add(boneIndex);
+    this.standIns.set(boneIndex, prop);
+    this.attachProp(boneIndex, prop, true);
     return true;
   }
 

@@ -802,15 +802,31 @@ const burnt = new WeakMap<THREE.Material, THREE.Material>();
 /** The other way: the material each burnt twin was made from. */
 const unburnt = new WeakMap<THREE.Material, THREE.Material>();
 
+/** Optional resolvers for procedural prop materials (e.g. gore stumps) that know how to build a charred twin on demand. */
+const charredResolvers: ((material: THREE.Material) => THREE.Material | null)[] = [];
+
+export function registerCharredResolver(fn: (material: THREE.Material) => THREE.Material | null): void {
+  if (!charredResolvers.includes(fn)) charredResolvers.push(fn);
+}
+
 /**
  * The same material burnt black, for the kit a burnt body carries: its helmet, gun and pack are meshes of their own and
- * do not read the body's burn. One per material, made on first use. Anything not made here is returned as it is.
+ * do not read the body's burn. One per material, made on first use. Anything not made here is returned as it is unless a
+ * resolver registered one.
  */
 export function charredVariant(material: THREE.Material): THREE.Material {
   let twin = burnt.get(material);
   if (!twin) {
     const from = made.get(material);
-    twin = from && !from.o.charred ? createCharacterMaterial(from.ctx, { ...from.o, charred: true }) : material;
+    if (from && !from.o.charred) {
+      twin = createCharacterMaterial(from.ctx, { ...from.o, charred: true });
+    } else {
+      for (const fn of charredResolvers) {
+        const res = fn(material);
+        if (res) { twin = res; break; }
+      }
+      twin ??= material;
+    }
     burnt.set(material, twin);
     if (twin !== material) unburnt.set(twin, material);
   }

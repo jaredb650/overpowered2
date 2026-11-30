@@ -46,20 +46,45 @@ import type { OrganKind, RibKind } from './organs';
 import { leavesCapsules, MESS, messBudget, MessField } from './mess';
 import { resetLoad, stepLoad } from './load';
 import { FarBatch, FarTuning, type CorpseSnapshot, type FarBakeable, type FarSource } from './far';
+import {
+  buildStump, fitFor, STUMP_KINDS, stumpFarGeometry, stumpGeometry, stumpMaterial,
+  type PartialStumpKind, type StumpPatch,
+} from './stumps';
 
-/**
- * The baked stand-ins for the head on a partial head wound (docs/proposals/partial-head-wounds.md), by archetype: the side
- * blown away (baked on +X, mirrored for the other side) and the crown and upper face blown open. The rest burst a
- * 'partial', as does an archetype whose heads have not loaded yet. `?headpartial=0` bursts them all, to compare.
- */
-const PARTIAL_HEADS: Readonly<Record<string, readonly [side: string, top: string]>> =
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0'
-    ? {}
-    : Object.fromEntries(['trooper', 'gunner', 'husk', 'brute'].map(a => [a, [`${a}HeadPartialSide`, `${a}HeadPartialTop`] as const]));
-/** A round this far off the head's sideways axis, or nearer, takes the side off; anything else the top. */
+/** `?headpartial=0` bursts every partial head wound, for comparison. */
+const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
+/** A round this far off the head's sideways axis, or nearer, shears one side off. */
 const PARTIAL_SIDE = 0.55;
 /** What a partial wound throws out, and each piece's size against the head's hit radius. */
 const PARTIAL_PIECES: readonly (readonly [ChunkKind, number])[] = [['cranium', 0.55], ['cranium', 0.4], ['brain', 0.5], ['meat', 0.3], ['meat', 0.25]];
+
+/**
+ * Picks which of the five generic partial decapitation stumps (`docs/notes/stumps.md`) matches a hit in the head
+ * bone's local frame (+Y up, +Z facing, +X his left). Purely deterministic from the hit so host and co-op guests agree.
+ */
+export function choosePartialStump(
+  along: THREE.Vector3,
+  localHitY: number,
+  crownHeight: number,
+  damage: Pick<DamageInfo, 'type' | 'amount' | 'force'>,
+  alreadyPartial = false,
+): { kind: PartialStumpKind; mirror: boolean } {
+  if (alreadyPartial || damage.type === 'explosive' || damage.amount >= 140 || (damage.force ?? 0) >= 55) {
+    return { kind: 'spike', mirror: false };
+  }
+  if (Math.abs(along.x) >= PARTIAL_SIDE) {
+    // Modelled with his left (+X) gone: a round travelling toward +X takes his right, so mirror X.
+    return { kind: 'shear', mirror: along.x > 0 };
+  }
+  if (along.z > 0.45) {
+    return { kind: 'shell', mirror: false };
+  }
+  const heavyFace = damage.type === 'pellet' || damage.amount >= 85 || (damage.force ?? 0) >= 32;
+  if (localHitY < crownHeight * 0.46 || (heavyFace && localHitY < crownHeight * 0.72)) {
+    return { kind: 'jaw', mirror: false };
+  }
+  return { kind: 'brainpan', mirror: false };
+}
 
 /**
  * Vaporized bodies (`Gore.vaporize`): the Lance's beam and giant ball. A body sags for `sag` seconds on its own weight, then
@@ -291,6 +316,10 @@ const isHumanoidRig = (info: RigInfo): boolean => humanoidBones.every(([name, bo
 /** Regions are shared by every rig; only flesh humanoids have a torso that can crawl. */
 const canCrawl = (char: CharacterInstance): boolean => !isMachine(char)
   && humanoidBones.every(([name, bone]) => char.rig.bones[bone]?.name === name);
+/** Archetypes excluded from generic flesh head/neck stumps despite sharing the humanoid rig (mechanical/boss chassis). */
+const STUMP_EXCLUDED: ReadonlySet<string> = new Set(['tiamat']);
+/** Flesh humanoids eligible for generic partial-decapitation and neck-hole stumps (`src/gore/stumps`). */
+const canStump = (char: CharacterInstance): boolean => canCrawl(char) && !STUMP_EXCLUDED.has(char.archetype);
 /** Extracts heading yaw directly from a world quaternion, avoiding Euler XYZ gimbal wrap past +/-90 deg. */
 const yawOf = (q: THREE.Quaternion): number => {
   _v.set(0, 0, 1).applyQuaternion(q);
@@ -347,6 +376,8 @@ class DeadBody {
   holdUntil = 0;
   /** World time a partial head wound was mounted on this body (-1 if none), so leftover pellets of the killing blast keep it. */
   partialHeadAt = -1;
+  /** Which generic partial head stump is currently mounted on this body, if any. */
+  partialHeadKind: PartialStumpKind | null = null;
   constructor(readonly char: CharacterInstance, readonly info: RigInfo) {}
 }
 
@@ -669,11 +700,6 @@ export class Gore implements GoreSystem {
   init(): void {
     if (this.ready) return;
     this.ready = true;
-    const lib = this.ctx.characters as unknown as { prop?(id: string): Promise<THREE.Mesh> } | undefined;
-    for (const id of Object.values(PARTIAL_HEADS).flat()) {
-      // A test's stub library may answer with nothing at all.
-      void Promise.resolve(lib?.prop?.(id)).then(mesh => mesh && this.standIns.set(id, mesh), () => {});
-    }
     this.ctx.physics.preStep.add(this.onPreStep);
     this.ctx.physics.radialListeners.add(this.onRadial);
     // "Clear at wave break": the floor is swept when the wave ends. Each screen sweeps its own.
@@ -1533,6 +1559,7 @@ export class Gore implements GoreSystem {
     body.bare = f.was.bare;
     body.dry = f.was.dry;
     body.partialHeadAt = f.was.partialHeadAt;
+    body.partialHeadKind = f.was.partialHeadKind;
     body.smearLeft = 0;
     body.freshAt = this.ctx.time.elapsed;
     body.rag = f.rag;
@@ -1738,7 +1765,8 @@ export class Gore implements GoreSystem {
     // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end.
     const dry = this.fire.sooted(char);
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
-    char.hideLimb(bone);
+    if (region === 'head') this.hideNeck(char, bone);
+    else char.hideLimb(bone);
     this.fire.split(char, piece, _mask);
     const living = !body || body.down !== null;
     const torso = region === 'abdomen' && living && canCrawl(char) ? this.startCrawl(limb) : undefined;
@@ -2054,7 +2082,7 @@ export class Gore implements GoreSystem {
     const info = rigInfo(char.rig);
     const neck = info.severBone.get('head');
     const what = outcome ?? (damage.amount >= GoreTuning.headBurstDamage ? 'burst' : 'off');
-    const partial = what === 'partial' && (PARTIAL_HEADS[char.archetype]?.every(id => this.standIns.has(id)) ?? false);
+    const partial = what === 'partial' && HEAD_PARTIAL_ENABLED && canStump(char);
     const burst = what === 'burst' || (what === 'partial' && !partial);
     const down = this.owned.get(char);
     // A body standing in a collapse keeps its head to a blast, as it always has; told what to do, it does it.
@@ -2078,7 +2106,7 @@ export class Gore implements GoreSystem {
       }
       if (burst) this.burstHead(char, neck, damage);
       else if (partial) {
-        this.partialHead(char, neck, damage);
+        down.partialHeadKind = this.partialHead(char, neck, damage);
         down.partialHeadAt = this.ctx.time.elapsed;
       } else if (what === 'off') this.sever(char, 'head', damage);
       else this.ctx.fx.bloodHit(damage.point, damage.dir, 1.2);
@@ -2105,10 +2133,11 @@ export class Gore implements GoreSystem {
     }
     time.hitStop(GoreTuning.hitStopSeconds, GoreTuning.hitStopScale);
 
+    let partialKind: PartialStumpKind | null = null;
     if (burst) {
       this.burstHead(char, neck, damage);
     } else if (partial) {
-      this.partialHead(char, neck, damage);
+      partialKind = this.partialHead(char, neck, damage);
     } else if (what === 'off') {
       this.sever(char, 'head', damage, velocity);
       fx.bloodHit(at, damage.dir, 1.2);
@@ -2118,7 +2147,10 @@ export class Gore implements GoreSystem {
 
     // Nothing is left to sell it with. The body goes limp on this frame, with a realistic head-only snap if the head stayed on.
     const body = this.adopt(char);
-    if (partial) body.partialHeadAt = this.ctx.time.elapsed;
+    if (partial) {
+      body.partialHeadAt = this.ctx.time.elapsed;
+      body.partialHeadKind = partialKind;
+    }
     this.startRag(body, { velocity, limp: true });
     if ((what === 'hole' || (what === 'partial' && partial)) && body.rag) {
       const headBone = info.children[neck]![0] ?? neck;
@@ -2153,6 +2185,36 @@ export class Gore implements GoreSystem {
     return head.clone();
   }
 
+  /** Bound `ctx.render.materials.patch` for procedural stumps, cached once per GoreSystem. */
+  private stumpPatchFn: StumpPatch | null = null;
+  private stumpPatch(): StumpPatch | undefined {
+    if (this.stumpPatchFn) return this.stumpPatchFn;
+    const mats = this.ctx.render?.materials;
+    if (!mats?.patch) return undefined;
+    return (this.stumpPatchFn = <T extends THREE.MeshStandardMaterial>(m: T): T => mats.patch(m) ?? m);
+  }
+
+  private fitForChar(char: CharacterInstance) {
+    return fitFor(char.archetype, char.rig.height / 1.85);
+  }
+
+  /**
+   * Hides the neck and head on a full decapitation or head burst, replacing the baked neck cap with the generic
+   * anatomical `neckhole` stump on flesh humanoids (`docs/notes/stumps.md`).
+   */
+  private hideNeck(char: CharacterInstance, neck: number): void {
+    const def = char.rig.bones[neck]!;
+    if (!canStump(char) || def.parent < 0) {
+      char.hideLimb(neck);
+      return;
+    }
+    char.hideLimb(neck, false);
+    const mesh = buildStump('neckhole', this.fitForChar(char), this.stumpPatch());
+    mesh.position.set(def.offset[0], def.offset[1], def.offset[2]);
+    mesh.quaternion.identity();
+    char.attachProp(def.parent, mesh, true);
+  }
+
   /**
    * The Fallout burst: the head comes apart into the pieces it is made of, sized to it, and the neck is left a stump.
    * Works on a body gore already has, which loses the head's part of its ragdoll as a cut limb would.
@@ -2179,7 +2241,7 @@ export class Gore implements GoreSystem {
       scatter(damage.dir, 4, 4, 7, _v);
       this.chunks.spawn('meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.03, 0.05));
     }
-    char.hideLimb(neck);
+    this.hideNeck(char, neck);
     if (damage.source !== 'stomp') {
       this.ctx.audio.play('head_burst', { position: at, volume: 1, pitchJitter: 0.08 });
       if (Math.random() < 0.7) {
@@ -2194,44 +2256,42 @@ export class Gore implements GoreSystem {
     this.blood.spray(at, _up, 10, 11, 0.32, 0.12);
   }
 
-  /** Baked partial heads by prop id, loaded at init. */
-  private readonly standIns = new Map<string, THREE.Mesh>();
-
   /**
-   * A partial head wound: part of the head blown away and the rest left on the neck. The head's skin folds away and a baked
-   * partial head (`PARTIAL_HEADS`) takes its place on the head bone, so it follows the ragdoll, comes off with the head if
-   * the body is shot again and goes with the pooled body's reset. The round's side of the head goes if it came in from the
-   * side, the crown and upper face otherwise. A piece of cranium and of brain are thrown out of it, with blood.
+   * A killing round that took only part of the head (`docs/notes/stumps.md`): both the neck's skin and the head's
+   * skin fold away (so bodies with a neck skinned to the neck bone never poke through low cuts) and one of the five
+   * generic partial stumps (`src/gore/stumps`) takes its place on the head bone, following the ragdoll, coming off with
+   * the head if severed later, and clearing on pool reset.
    */
-  private partialHead(char: CharacterInstance, neck: number, damage: DamageInfo): void {
+  private partialHead(char: CharacterInstance, neck: number, damage: DamageInfo): PartialStumpKind {
     const { fx } = this.ctx;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
     const r = char.rig.bones[headBone]!.hit?.radius ?? 0.1;
     const at = damage.point;
     const head = char.bones[headBone]!;
-    const [side, top] = PARTIAL_HEADS[char.archetype]!;
     head.updateWorldMatrix(true, false);
     head.getWorldQuaternion(_q).invert();
     const along = _v.copy(damage.dir).applyQuaternion(_q);
-    const sideways = Math.abs(along.x) >= PARTIAL_SIDE;
-    const mesh = this.standIns.get(sideways ? side : top)!.clone();
-    mesh.scale.setScalar(ARCHETYPES.find(a => a.id === char.archetype)?.proportions.scale ?? 1);
-    // Baked with his left (+X) side gone: the side the round came in by, so a round travelling toward +X mirrors it.
-    if (sideways && along.x > 0) mesh.scale.x = -mesh.scale.x;
-    // A head already stood in for, or gone, keeps what it has.
-    const stood = char.standIn?.(headBone, mesh) ?? false;
+    const localY = head.worldToLocal(_v2.copy(at)).y;
+    const fit = this.fitForChar(char);
+    const already = char.hasStandIn?.(headBone) === true;
+    const { kind, mirror } = choosePartialStump(along, localY, fit.head[1] * fit.scale, damage, already);
+    const mesh = buildStump(kind, fit, this.stumpPatch());
+    if (mirror) mesh.scale.x = -mesh.scale.x;
+    // Fold the body's own neck away so it cannot poke through low partial cuts (jaw, shell, spike).
+    char.fold?.(neck);
+    const stood = char.standIn?.(headBone, mesh, already) ?? false;
     if (stood || char.hasStandIn?.(headBone)) {
       const owned = this.owned.get(char);
       if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
     }
     // Back out of the wound the way the round came, and up: what it blew out of the head.
     _v3.copy(damage.dir).negate().multiplyScalar(0.6).add(_up).normalize();
-    for (const [kind, size] of PARTIAL_PIECES) {
+    for (const [pieceKind, size] of PARTIAL_PIECES) {
       scatter(_v3, 2.5, 2, 3, _v);
       randomUnit(_v2);
       _q.setFromUnitVectors(_up, _v2);
-      this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 14);
+      this.chunks.spawn(pieceKind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 14);
     }
     fx.bloodHit(at, _v3, 1.4);
     fx.bloodPuff?.(at, damage.dir, 0.9, 1.55, 'headburst');
@@ -2249,6 +2309,7 @@ export class Gore implements GoreSystem {
     this.bleed(char, at, damage.dir, 7, 6, 0.5);
     this.blood.spray(at, _v3, 8, 6, 0.4, 0.1);
     char.setBloodiness(0.3);
+    return kind;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -2452,6 +2513,26 @@ export class Gore implements GoreSystem {
       let kit: TorsoKit | null = null;
       if (flesh) {
         kit = this.kitFor(char);
+        if (canStump(char)) {
+          const fit = this.fitForChar(char);
+          const patch = this.stumpPatch();
+          for (const kind of STUMP_KINDS) {
+            stumpGeometry(kind, fit);
+            stumpFarGeometry(kind, fit);
+          }
+          stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
+          if (!warmed && this.ctx.render?.scene) {
+            // Compile the stump shader program at load so the first headshot never stalls on shader compilation.
+            const dummy = buildStump('neckhole', fit, patch);
+            dummy.position.y = -500;
+            dummy.frustumCulled = false;
+            dummy.onAfterRender = () => {
+              dummy.onAfterRender = () => {};
+              queueMicrotask(() => dummy.removeFromParent());
+            };
+            this.ctx.render.scene.add(dummy);
+          }
+        }
         if (!warmed) {
           this.sliced.warm(kit.waist[0]!.side, char.skinMaterial);
           // The far batch too: its arrays are made and its program is linked here, not on the first body baked in a fight.
@@ -3113,8 +3194,9 @@ export class Gore implements GoreSystem {
         // Keep the partial head wound mounted on this frame.
       } else if (head && (headBurstVolley || (volley > 0 && target.damage[dmgSlot]! >= lasts))) {
         target.damage[dmgSlot] = 0;
-        const canPartial = target.partialHeadAt < 0 && (PARTIAL_HEADS[char.archetype]?.every(id => this.standIns.has(id)) ?? false);
-        this.headshot(char, damage, undefined, canPartial && Math.random() < 0.5 ? 'partial' : 'burst');
+        const canPartial = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
+        const partialChance = target.partialHeadAt < 0 ? 0.5 : 0.35;
+        this.headshot(char, damage, undefined, canPartial && Math.random() < partialChance ? 'partial' : 'burst');
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {
         target.damage[dmgSlot] = 0;
         this.sever(char, defs[b]!.region, damage);

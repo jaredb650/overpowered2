@@ -194,6 +194,23 @@ export const FAR_LOD = 2;
 
 /** Baked LOD geometry arrays for attached prop meshes, kept out of `userData` so Three's JSON clone never touches them. */
 export const propLodsMap = new WeakMap<THREE.Object3D, readonly THREE.BufferGeometry[]>();
+
+/** Optional far-batch geometry resolver for procedural props (e.g. gore stumps) whose detail mesh exceeds FarTuning's slot budget. */
+export type FarPropResolver = (mesh: THREE.Mesh) => THREE.BufferGeometry | null;
+const farPropResolvers: FarPropResolver[] = [];
+
+export function registerFarPropGeometry(resolver: FarPropResolver): void {
+  if (!farPropResolvers.includes(resolver)) farPropResolvers.push(resolver);
+}
+
+export function farGeometryFor(mesh: THREE.Mesh): THREE.BufferGeometry {
+  for (let i = 0; i < farPropResolvers.length; i++) {
+    const g = farPropResolvers[i]!(mesh);
+    if (g) return g;
+  }
+  return mesh.geometry;
+}
+
 /** From this LOD on, nothing under the skin is drawn. */
 const INSIDE_LOD = 1;
 
@@ -269,7 +286,7 @@ const WHITE = new THREE.Color(1, 1, 1);
  * brings its own vertex colours; anything else is painted its material's colour.
  */
 function bakeProp(mesh: THREE.Mesh, out: FarBuffers, vertex: number, index: number, maxVerts: number, maxIndices: number, burn: number): { verts: number; indices: number } {
-  const g = mesh.geometry;
+  const g = farGeometryFor(mesh);
   const pos = g.getAttribute('position');
   if (!pos) return NOTHING;
   const idx = g.getIndex();
@@ -284,6 +301,7 @@ function bakeProp(mesh: THREE.Mesh, out: FarBuffers, vertex: number, index: numb
   const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
   propColor.set(material?.color ?? 0x808080).convertLinearToSRGB();
   const world = mesh.matrixWorld;
+  const flipped = world.determinant() < 0;
   propN.getNormalMatrix(world);
   const dark = 1 - burn * 0.85;
   for (let i = 0; i < n; i++) {
@@ -308,7 +326,15 @@ function bakeProp(mesh: THREE.Mesh, out: FarBuffers, vertex: number, index: numb
       out.mat[c] = (material?.roughness ?? 0.7) * 255; out.mat[c + 1] = (material?.metalness ?? 0) * 255; out.mat[c + 2] = 0; out.mat[c + 3] = 0;
     }
   }
-  for (let i = 0; i < count; i++) out.index[index + i] = vertex + (idx ? idx.getX(i) : i);
+  if (flipped) {
+    for (let i = 0; i < count; i += 3) {
+      out.index[index + i] = vertex + (idx ? idx.getX(i) : i);
+      out.index[index + i + 1] = vertex + (idx ? idx.getX(i + 2) : i + 2);
+      out.index[index + i + 2] = vertex + (idx ? idx.getX(i + 1) : i + 1);
+    }
+  } else {
+    for (let i = 0; i < count; i++) out.index[index + i] = vertex + (idx ? idx.getX(i) : i);
+  }
   return { verts: n, indices: count };
 }
 
@@ -561,6 +587,8 @@ export class Character implements CharacterInstance {
   private readonly data: Float32Array;
   private readonly hidden: Uint8Array;
   private readonly activeCaps = new Set<THREE.Bone>();
+  /** Bones carrying a stand-in prop (distinct from `fold()`-only bones like the neck under a partial head stump). */
+  private readonly standInBones = new Set<number>();
   private flash = 0;
   private flashAt = 0;
   private readonly book: WoundBook;
@@ -685,7 +713,7 @@ export class Character implements CharacterInstance {
     this.setLod(this.lod, true);
   }
 
-  hideLimb(boneIndex: number): void {
+  hideLimb(boneIndex: number, showCap = true): void {
     if (this.hidden[boneIndex]) return;
     const def = this.rig.bones[boneIndex]!;
     this.bones[boneIndex]!.scale.setScalar(COLLAPSED);
@@ -696,7 +724,7 @@ export class Character implements CharacterInstance {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
     }
     const cap = this.a.model.capByBone.get(boneIndex);
-    if (cap && def.parent >= 0) this.showCap(cap.parentCap, this.bones[def.parent]!);
+    if (showCap && cap && def.parent >= 0) this.showCap(cap.parentCap, this.bones[def.parent]!);
     for (const p of this.props) {
       // A prop already off the bone (a helmet shot off and flying) is not on the limb any more.
       if (this.hidden[p.bone] && p.object.parent === this.bones[p.bone]) p.object.visible = false;
@@ -962,11 +990,10 @@ export class Character implements CharacterInstance {
   }
 
   /**
-   * Folds the skin on one bone away and mounts `prop` there in its place: a stand-in for that part of him, a partial head.
-   * The bone stays, so it is still hit, still on the ragdoll, and still comes off or bursts, stand-in and all. Undone at
-   * reset. False if that bone is hidden or already stood in for.
+   * Collapses the skin weighted to one bone away without attaching a stand-in prop (e.g. folding the neck bone's skin
+   * under a partial head stump that carries its own neck column). Undone at reset. False if hidden or already folded.
    */
-  standIn(boneIndex: number, prop: THREE.Object3D): boolean {
+  fold(boneIndex: number): boolean {
     const own = this.skeleton.boneInverses;
     if (this.hidden[boneIndex] || own[boneIndex] !== this.a.bindInverses[boneIndex]) return false;
     // The bind inverses are the archetype's, shared by every body: this one gets its own before one is changed.
@@ -974,20 +1001,43 @@ export class Character implements CharacterInstance {
     inverses[boneIndex] = new THREE.Matrix4().makeScale(COLLAPSED, COLLAPSED, COLLAPSED).multiply(this.a.bindInverses[boneIndex]!);
     this.skeleton.boneInverses = inverses;
     this.skeletonDirty = true;
+    return true;
+  }
+
+  /**
+   * Folds the skin on one bone away and mounts `prop` there in its place: a stand-in for that part of him, a partial head.
+   * The bone stays, so it is still hit, still on the ragdoll, and still comes off or bursts, stand-in and all. Undone at
+   * reset. False if that bone is hidden or already stood in for (unless `replace` is true).
+   */
+  standIn(boneIndex: number, prop: THREE.Object3D, replace = false): boolean {
+    if (this.hidden[boneIndex]) return false;
+    if (this.standInBones.has(boneIndex)) {
+      if (!replace) return false;
+      for (let i = this.props.length - 1; i >= 0; i--) {
+        const p = this.props[i]!;
+        if (p.bone === boneIndex && p.untilReset) {
+          p.object.removeFromParent();
+          this.props.splice(i, 1);
+        }
+      }
+    }
+    this.fold(boneIndex);
     // Whatever else is still on it (a helmet no plate threw off) goes with the skin.
     for (const p of this.props) if (p.bone === boneIndex && p.object.parent === this.bones[boneIndex]) p.object.visible = false;
+    this.standInBones.add(boneIndex);
     this.attachProp(boneIndex, prop, true);
     return true;
   }
 
   hasStandIn(boneIndex: number): boolean {
-    return this.skeleton.boneInverses[boneIndex] !== this.a.bindInverses[boneIndex];
+    return this.standInBones.has(boneIndex);
   }
 
   attachProp(boneIndex: number, prop: THREE.Object3D, untilReset = false): void {
     this.bones[boneIndex]!.add(prop);
     this.props.push({ bone: boneIndex, object: prop, untilReset });
     prop.visible = !this.hidden[boneIndex];
+    if (untilReset && this.kitCharred) charKit(prop, true);
   }
 
   setShadowActive(active: boolean): void {
@@ -1080,12 +1130,21 @@ export class Character implements CharacterInstance {
     const n = this.bones.length;
     const pose = new Float32Array(n * 7);
     const cut: number[] = [];
+    const noCap: number[] = [];
+    const folded: number[] = [];
     for (let i = 0; i < n; i++) {
       const b = this.bones[i]!;
       pose[i * 7] = b.position.x; pose[i * 7 + 1] = b.position.y; pose[i * 7 + 2] = b.position.z;
       pose[i * 7 + 3] = b.quaternion.x; pose[i * 7 + 4] = b.quaternion.y; pose[i * 7 + 5] = b.quaternion.z; pose[i * 7 + 6] = b.quaternion.w;
       const parent = this.rig.bones[i]!.parent;
-      if (this.hidden[i] && (parent < 0 || !this.hidden[parent])) cut.push(i);
+      if (this.hidden[i] && (parent < 0 || !this.hidden[parent])) {
+        cut.push(i);
+        const cap = this.a.model.capByBone.get(i);
+        if (cap && !this.activeCaps.has(this.allBones[cap.parentCap]!)) noCap.push(i);
+      }
+      if (!this.hidden[i] && this.skeleton.boneInverses[i] !== this.a.bindInverses[i] && !this.standInBones.has(i)) {
+        folded.push(i);
+      }
     }
     const gear: CorpseSnapshot['gear'] = [];
     const standIns: CorpseSnapshot['standIns'] = [];
@@ -1094,7 +1153,7 @@ export class Character implements CharacterInstance {
       if (p.object.parent !== this.bones[p.bone] || !p.object.visible || this.hidden[p.bone]) continue;
       // A stand-in is this body's alone and leaves the instance at its reset, so it is carried as it is. Gear is the
       // instance's for good: a copy is carried, as a severed limb carries one.
-      if (p.untilReset) standIns.push({ bone: p.bone, object: p.object, folds: this.skeleton.boneInverses[p.bone] !== this.a.bindInverses[p.bone] });
+      if (p.untilReset) standIns.push({ bone: p.bone, object: p.object, folds: this.standInBones.has(p.bone) });
       else {
         const clone = p.object.clone();
         clone.layers.set(0);
@@ -1103,7 +1162,7 @@ export class Character implements CharacterInstance {
     }
     const q = this.root.quaternion;
     const at = this.root.position;
-    return {
+    const snap: CorpseSnapshot = {
       archetype: this.archetype,
       root: Float32Array.of(at.x, at.y, at.z, q.x, q.y, q.z, q.w),
       pose, cut,
@@ -1113,6 +1172,9 @@ export class Character implements CharacterInstance {
       stress: this.stress.slice(),
       gear, standIns,
     };
+    if (noCap.length > 0) snap.noCap = noCap;
+    if (folded.length > 0) snap.folded = folded;
+    return snap;
   }
 
   /** Lays a fresh instance out as `snap` had it. The instance must be as the library gives it: reset. */
@@ -1125,7 +1187,8 @@ export class Character implements CharacterInstance {
       b.position.set(snap.pose[i * 7]!, snap.pose[i * 7 + 1]!, snap.pose[i * 7 + 2]!);
       b.quaternion.set(snap.pose[i * 7 + 3]!, snap.pose[i * 7 + 4]!, snap.pose[i * 7 + 5]!, snap.pose[i * 7 + 6]!);
     }
-    for (const bone of snap.cut) this.hideLimb(bone);
+    const noCap = snap.noCap ? new Set(snap.noCap) : null;
+    for (const bone of snap.cut) this.hideLimb(bone, !noCap?.has(bone));
     this.data.set(snap.surface, this.extras);
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
@@ -1137,6 +1200,7 @@ export class Character implements CharacterInstance {
     this.kitCharred = this.burn >= KIT_CHARS_AT;
     // Its own gear is whatever the last enemy to wear this instance left on it. The body's own is carried in the snapshot.
     for (const p of this.props) p.object.visible = false;
+    if (snap.folded) for (const bone of snap.folded) this.fold(bone);
     for (const g of snap.gear) this.attachProp(g.bone, g.object, true);
     for (const g of snap.standIns) {
       if (!g.folds || !this.standIn(g.bone, g.object)) this.attachProp(g.bone, g.object, true);
@@ -1162,7 +1226,9 @@ export class Character implements CharacterInstance {
     const skin = bakeSkin({
       a: this.a, bm: this.skeleton.boneMatrices as Float32Array, data: this.data, extras: this.extras, wounds: this.book.count,
       caps: this.activeCaps.size > 0,
-      gone: b => !!this.hidden[b] || (b >= rig && !this.activeCaps.has(this.allBones[b]!)),
+      gone: b => !!this.hidden[b]
+        || (b < rig && this.skeleton.boneInverses[b] !== this.a.bindInverses[b])
+        || (b >= rig && !this.activeCaps.has(this.allBones[b]!)),
     }, out, vertex, index, maxVerts, maxIndices);
     if (skin.indices === 0) return NOTHING;
     // What has left the bone (a helmet shot off) or gone with a limb is not on the body any more.
@@ -1264,6 +1330,7 @@ export class Character implements CharacterInstance {
     }
     this.hidden.fill(0);
     this.skeleton.boneInverses = this.a.bindInverses;
+    this.standInBones.clear();
     this.severed.clear();
     this.flash = 0;
     this.book.clear();
@@ -1493,7 +1560,8 @@ export class SeveredPart implements SeveredLimb {
     let needIndices = 0;
     for (const clone of this.clones) {
       clone.traverse(o => {
-        const g = (o as THREE.Mesh).isMesh && o.visible ? (o as THREE.Mesh).geometry : null;
+        const mesh = o as THREE.Mesh;
+        const g = mesh.isMesh && o.visible ? farGeometryFor(mesh) : null;
         const pos = g?.getAttribute('position');
         if (!g || !pos) return;
         needVerts += pos.count;
