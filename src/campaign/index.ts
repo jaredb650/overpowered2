@@ -30,6 +30,7 @@ import { Foreclosure } from './foreclosure';
 import { GameHost } from './host';
 import { CampaignHud } from './hud';
 import { MISSIONS } from './missions';
+import { OutpostDirector } from './outpost/director';
 import { Retraining } from './retraining';
 import { MissionRunner } from './runner';
 import { MISSION_ID, START_BEAT } from './select';
@@ -74,6 +75,8 @@ class Campaign implements CampaignSystem {
   private opening: 'fresh' | 'redeploy' | null = null;
   private banked: ReturnType<GameHost['bank']> | null = null;
   private vehicles = 0;
+  /** The Outpost's bespoke Commander & Mk-IV Bastion Exo boss director (outpost/director.ts). */
+  private readonly outpost: OutpostDirector | null = null;
   /** The tutorial's own parts (retraining.ts), on its page only. */
   private readonly retraining: Retraining | null = null;
   /** Foreclosure's set pieces (foreclosure.ts): FlakTower, Old Mother, Slip wreck/boot, sappers, surrender. */
@@ -102,7 +105,10 @@ class Campaign implements CampaignSystem {
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
     this.runner = new MissionRunner(mission, this.host);
     this.host.runner = this.runner;
-    if (mission.id === 'retraining') {
+    if (mission.id === 'outpost') {
+      const op = (this.outpost = new OutpostDirector(ctx, this.runner, this.ui));
+      this.host.outpostCall = (name, arg) => op.call(name, arg);
+    } else if (mission.id === 'retraining') {
       const tut = (this.retraining = new Retraining(ctx, this.runner, this.ui));
       const call = this.host.call.bind(this.host);
       this.host.call = (name, arg) => (name.startsWith('tut.') ? tut.call(name, arg) : call(name, arg));
@@ -218,6 +224,7 @@ class Campaign implements CampaignSystem {
     const dt = this.ctx.time.dt;
     if (this.opening) this.open();
     this.host.update(dt);
+    this.outpost?.update(dt);
     this.retraining?.update(dt);
     this.foreclosure?.update(dt);
     this.chancery?.update(dt);
@@ -234,6 +241,8 @@ class Campaign implements CampaignSystem {
     const redeploying = this.opening === 'redeploy';
     this.opening = null;
     this.host.clear();
+    this.outpost?.ensureBuilt();
+    this.outpost?.clear();
     this.retraining?.clear();
     this.foreclosure?.ensureBuilt();
     this.foreclosure?.clear();

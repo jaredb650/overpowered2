@@ -90,6 +90,11 @@ function playThrough(die: (beat: string) => boolean): { host: FakeHost; run: Mis
       host.feet = { x: (zone.min[0] + zone.max[0]) / 2, y: (zone.min[1] + zone.max[1]) / 2, z: (zone.min[2] + zone.max[2]) / 2 };
     }
     for (const [tag, left] of Object.entries(run.describe().tags as Record<string, string>)) if (!left.startsWith('0/')) run.unitGone(tag, true, 'rocket');
+    if (beat.id === 'commander') {
+      for (const sig of ['op:glassShattered', 'op:retreat', 'op:rooftopReady', 'op:phase3', 'op:bossDead']) {
+        if (want.signals.has(sig)) run.signal(sig);
+      }
+    }
     host.bodies = 0;
     host.bus.emit('weapon:fired', {} as never);
     host.bus.emit('weapon:unlocked', { weapon: 'shotgun' });
@@ -101,6 +106,39 @@ function playThrough(die: (beat: string) => boolean): { host: FakeHost; run: Mis
 describe('the Outpost', () => {
   it('has no dangling names', () => {
     expect(validateMission(OUTPOST)).toEqual([]);
+  });
+
+  it('keeps War Room glass intact until the Commander minigun burst shatters it, then progresses to the roof', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('commander');
+    run.update(FRAME);
+    expect(host.calls).toContainEqual(['op.commanderIntro', undefined]);
+    expect(host.calls).not.toContainEqual(['shatter', 'warGlass']);
+    expect(host.doorStates.warGlass).toBe(0);
+    expect(host.doorStates.warRoomStairs).toBe(0);
+
+    run.signal('op:glassShattered');
+    run.update(FRAME);
+    expect(host.calls).toContainEqual(['shatter', 'warGlass']);
+    expect(host.doorStates.warGlass).toBe(1);
+
+    run.signal('op:retreat');
+    run.update(FRAME);
+    expect(host.doorStates.warRoomStairs).toBe(1);
+
+    run.signal('op:rooftopReady');
+    run.update(FRAME);
+    expect(host.said).toContain('mission.cmd.boss.roof');
+
+    run.signal('op:phase3');
+    run.update(FRAME);
+    expect(host.said).toContain('mission.council.boss.hours');
+
+    run.signal('op:bossDead');
+    run.update(FRAME);
+    expect(run.beat?.id).toBe('ending');
+    expect(host.log).toContain('call op.hideBoss');
   });
 
   it('can be played from the first beat to the last, through every beat, in order', () => {

@@ -9,7 +9,9 @@ import * as THREE from 'three';
 import type { CharacterInstance, Ctx, LocomotionInput, SeatView } from '../core/contracts';
 import { clamp, smoothstep } from '../core/math';
 import type { EnemyManager } from '../enemies/EnemyManager';
+import { ModelMaterials } from '../progression/modelkit';
 import type { CampaignHud } from './hud';
+import { CommanderOfficerModel } from './outpost/commanderModel';
 import type { Cutscene, Mark, Shot } from './types';
 
 /** A press this soon after the cut is the tail of whatever the player was doing. */
@@ -31,6 +33,7 @@ export class CutscenePlayer {
   private total = 0;
   private done: ((skipped: boolean) => void) | null = null;
   private figure: CharacterInstance | null = null;
+  private officerFigure: CommanderOfficerModel | null = null;
   private lockedBlack = false;
   /**
    * Co-op: asked when this player presses skip. True ends the film here and now, as it does alone; false leaves it running (the
@@ -86,6 +89,15 @@ export class CutscenePlayer {
   /** One man at the glass. He is a body with no brain, so nothing in the fight can see him. */
   private stage(at: Mark): void {
     const { ctx } = this;
+    if (typeof ctx.render?.materials?.patch === 'function') {
+      const officer = new CommanderOfficerModel(new ModelMaterials(ctx));
+      officer.root.position.set(...at.at);
+      officer.root.rotation.y = at.yaw ?? 0;
+      ctx.render.scene.add(officer.root);
+      officer.update(0.016, { pose: 'idle' });
+      this.officerFigure = officer;
+      return;
+    }
     const char = ctx.characters.spawn('trooper');
     char.root.position.set(...at.at);
     char.root.rotation.y = at.yaw ?? 0;
@@ -96,6 +108,11 @@ export class CutscenePlayer {
   }
 
   private strike(): void {
+    if (this.officerFigure) {
+      this.officerFigure.root.removeFromParent();
+      this.officerFigure.dispose();
+      this.officerFigure = null;
+    }
     const char = this.figure;
     if (!char) return;
     (this.ctx.enemies as EnemyManager).outpost?.commander.props.strip(char);
@@ -139,6 +156,7 @@ export class CutscenePlayer {
     this.clock += dt;
     this.total += dt;
     this.figure?.anim.update(dt, 0);
+    this.officerFigure?.update(dt, { pose: 'idle' });
     if (this.total > SKIP_AFTER && this.ctx.input.pressed('interact') && (this.askSkip?.() ?? true)) {
       this.stop(true);
       return;

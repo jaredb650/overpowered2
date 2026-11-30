@@ -536,7 +536,16 @@ export class GameHost implements MissionHost {
       case 'dp.hideBoss':
         this.deprecationCall?.(name, arg);
         return;
+      case 'op.stageCommander':
+      case 'op.commanderIntro':
+      case 'op.hideBoss':
+        this.outpostCall?.(name, arg);
+        return;
       default:
+        if (name.startsWith('op.')) {
+          this.outpostCall?.(name, arg);
+          return;
+        }
         if (name.startsWith('fc.')) {
           this.foreclosureCall?.(name, arg);
           return;
@@ -569,6 +578,8 @@ export class GameHost implements MissionHost {
   // Co-op (campaign/coop.ts has the table; net/mission.ts does the carrying)
   // ---------------------------------------------------------------------------------------------
 
+  /** The Outpost's Commander boss & War Room set-piece runtime handler (campaign/outpost/director.ts). */
+  outpostCall?: (name: string, arg: string | undefined) => void;
   /** Foreclosure's set-piece call handler (campaign/foreclosure.ts), wired by Campaign when running Foreclosure. */
   foreclosureCall?: (name: string, arg: string | undefined) => void;
   /** Quiet Title's Chancery Estate runtime handler (campaign/chancery.ts), wired by Campaign when running Quiet Title. */

@@ -549,6 +549,7 @@ const BEATS: readonly Beat[] = [
     checkpoint: { at: 'stackFloor', loadout: KIT.full },
     start: [
       { do: 'threat', level: 8 },
+      { do: 'call', name: 'op.stageCommander' },
       { do: 'objective', id: 'climb', text: 'Climb the Stack', at: 'warRoomDoor' },
       commander('stack.above'),
       { do: 'squad', tag: 'stack.base', men: ['trooper', 'gunner', 'trooper'], at: 'stackBase' },
@@ -573,29 +574,46 @@ const BEATS: readonly Beat[] = [
       { do: 'threat', level: 9 },
       { do: 'done', id: 'climb' },
       commander('boss.stores'),
-      { do: 'objective', id: 'boss', text: 'Kill the Commander', at: 'warRoom' },
-      { do: 'boss', tag: 'commander', at: 'warRoom' },
-      { do: 'call', name: 'shatter', arg: 'warGlass' },
-      { do: 'door', door: 'warGlass', open: 1, seconds: 0 },
+      { do: 'objective', id: 'boss', text: 'Confront the Commander', at: 'warRoom' },
+      { do: 'call', name: 'op.commanderIntro' },
       { do: 'drop', item: 'ammo', at: 'roofAmmo' },
       { do: 'drop', item: 'health', at: 'roofHealth' },
     ],
     cues: [
       {
-        when: { below: 0.6, tag: 'commander' },
+        when: { signal: 'op:glassShattered' },
+        run: [
+          { do: 'call', name: 'shatter', arg: 'warGlass' },
+          { do: 'door', door: 'warGlass', open: 1, seconds: 0 },
+        ],
+      },
+      {
+        when: { signal: 'op:retreat' },
         run: [
           { do: 'door', door: 'warRoomStairs', open: 1 },
-          { do: 'call', name: 'commanderToRoof', arg: 'roofMast' },
-          commander('boss.roof'),
           { do: 'objective', id: 'boss', text: 'Follow him to the roof', at: 'roofMast' },
           { do: 'squad', tag: 'boss.west', men: ['trooper', 'gunner', 'trooper'], at: 'roofWest' },
           { do: 'squad', tag: 'boss.east', men: ['trooper', 'rocketeer', 'trooper'], at: 'roofEast' },
         ],
       },
-      { when: { below: 0.25, tag: 'commander' }, run: [council('boss.hours')] },
+      {
+        when: { signal: 'op:rooftopReady' },
+        run: [
+          commander('boss.roof'),
+          { do: 'objective', id: 'boss', text: 'Kill the Commander', at: 'roofMast' },
+          { do: 'hint', text: 'Rockets stagger and break his ballistic shield. Flank behind for his rear thermal reactor.', seconds: 10 },
+        ],
+      },
+      {
+        when: { signal: 'op:phase3' },
+        run: [
+          council('boss.hours'),
+          { do: 'hint', text: 'Danger-close mortars! Bait him into his own blast rings to stagger him.', seconds: 9 },
+        ],
+      },
       { when: { all: [{ ammo: 'rocket', under: 3 }, { after: 30 }] }, repeat: true, run: [{ do: 'drop', item: 'ammo', at: 'roofAmmo' }] },
     ],
-    until: { cleared: 'commander' },
+    until: { signal: 'op:bossDead' },
   },
   {
     id: 'ending',
@@ -605,6 +623,7 @@ const BEATS: readonly Beat[] = [
     start: [
       { do: 'done', id: 'boss' },
       { do: 'done', id: 'mission' },
+      { do: 'call', name: 'op.hideBoss' },
       { do: 'music', state: 'menu' },
       // His last words have the box to themselves, and then a moment of quiet.
       { do: 'until', when: { all: [{ after: 8 }, { any: [{ event: 'commander:done' }, { after: 20 }] }] } },

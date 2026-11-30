@@ -477,12 +477,12 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 ### The Commander: `commander`
 
 - **Where:** the War Room, then the Comms Roof.
-- **Player:** breaks through the glass and fights him in the heavy suit. At 60% he goes up to the roof with the last of his men. Mortars come down on both of you.
-- **Enemies:** the Commander in person (section 16.4), who calls shells on himself. At 60%, `boss.west` and `boss.east`, 3 men each, one with a rocket. Reactive lines from `IN_PERSON` play when the radio is clear: one that would talk over a mission line is dropped, and one already going stops for it. His arrival line from the Kill House comes as the mission's own is said, so it is never heard here.
+- **Player:** reaches the top landing behind intact `warGlass` and watches the Commander on foot walk up to his dormant Mk-IV Bastion Exo combat mech, climb into the windowed cockpit, seal the canopy, power the suit up, and unleash a rotary minigun burst straight through `warGlass` that shatters it before retreating behind his ballistic shield up the northwest stairs to the Comms Roof. Follow him up for a three-phase rooftop boss battle: rockets stagger and shatter his ballistic shield (exposing the armored cockpit window where he visibly pilots inside), flanking behind exposes his 2.25×–2.5× rear thermal reactor, his dorsal 6-tube mortar rack calls Pin & Flush shells and marching lane barrages, and in Phase 3 (*Broken Arrow*) he drops danger-close self-mortars you can bait him into for bonus damage and stagger.
+- **Enemies:** the Commander in his bespoke Mk-IV Bastion Exo (`src/campaign/outpost/commanderBoss.ts`, `OutpostDirector`). When he retreats to the roof, `boss.west` and `boss.east` (3 men each, one with a rocket) reinforce the rooftop. Reactive lines from `IN_PERSON` play on shield break, phase transitions, and self-mortar hits.
 - **Next:** he dies. Every man left breaks.
 - **Teaches:** nothing. The roof shows the player the whole apron, burning: that is the point of having it.
 - **Length:** 2:45.
-- **Job:** the peak of everything, then a man in a suit too big for him asking about a gift shop.
+- **Job:** the peak of everything — an officer climbing into a bespoke military combat mech behind glass, blowing his own window out with a rotary minigun, and calling mortars on himself atop his burning outpost.
 
 > **Commander** *(cracked)*: Right. I've had this sent up from stores. Stay exactly where you are.
 >
