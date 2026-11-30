@@ -21,6 +21,7 @@ import { Juggernaut } from '../../enemies/bosses';
 import { profileOf } from '../../enemies/reactions';
 import { activeRedBeamCount } from '../../fx/recipes/redBeam';
 import { ModelMaterials } from '../../progression/modelkit';
+import { AIM, angleBetween, TIMING, wrapPi } from './anim';
 import { isStationaryTiamatAction, TiamatAlly, TIAMAT_STATS, type TiamatAction } from './controller';
 import { TIAMAT_COMBAT_LINES, TiamatLinePicker, type TiamatLineKind } from './lines';
 import { TiamatModel, type TiamatClawAction, type TiamatPoseInput } from './model';
@@ -1022,3 +1023,179 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
   });
 });
 
+describe('TIAMAT aimed fire: shots leave along the barrel and along the arm', () => {
+  /** What only this file may reach into: the forced start of an attack, and the orb spawner to listen on. */
+  interface Inner {
+    startVulcanWindup(): void;
+    spawnPalmOrb(origin: THREE.Vector3, dir: THREE.Vector3, charged: boolean): void;
+    palmShotCooldown: number;
+    palmBurstRemaining: number;
+    heavyRecovery: number;
+  }
+  const inner = (t: TiamatAlly): Inner => t as unknown as Inner;
+
+  /** Records, for every cannon round, the angle from the bore to the tracer and from the bore to the target, in radians. */
+  function listenToRounds(h: ReturnType<typeof makeTiamatHarness>, tiamat: TiamatAlly, target: FakeEnemy) {
+    const rounds: { boreToRound: number; boreToTarget: number; at: number }[] = [];
+    const bore = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    h.ctx.fx.tracer = ((from: THREE.Vector3, to: THREE.Vector3) => {
+      tiamat.model.vulcanBore(bore);
+      a.subVectors(to, from);
+      b.set(target.position.x, target.position.y + 1.15, target.position.z).sub(from);
+      rounds.push({ boreToRound: angleBetween(bore, a), boreToTarget: angleBetween(bore, b), at: h.ctx.time.elapsed });
+    }) as unknown as Ctx['fx']['tracer'];
+    return rounds;
+  }
+
+  it('fires every cannon round down the real bore while tracking a target that moves across and up and down', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    const target = makeEnemy(71, 0, 40, { health: 1e9 });
+    h.alive.push(target);
+    const rounds = listenToRounds(h, tiamat, target);
+
+    h.step(tiamat, 0.05, 1 / 60);
+    inner(tiamat).startVulcanWindup();
+    const yaw0 = tiamat.yaw;
+    let feetTurned = 0;
+    for (let i = 0; i < 190; i++) {
+      const t = i / 60;
+      target.position.set(11 * Math.sin(0.9 * t), 1.5 + 1.5 * Math.sin(1.6 * t), 40);
+      h.ctx.time.elapsed += 1 / 60;
+      tiamat.update(1 / 60);
+      if (tiamat.status.action === 'vulcan_windup' || tiamat.status.action === 'vulcan_fire') {
+        feetTurned = Math.max(feetTurned, Math.abs(wrapPi(tiamat.yaw - yaw0)));
+      }
+    }
+
+    // The whole burst left: 9.5 rounds a second for 2.05 s, none held back.
+    expect(rounds.length).toBeGreaterThanOrEqual(19);
+    expect(tiamat.aimLog.vulcanFired).toBe(rounds.length);
+    expect(tiamat.aimLog.vulcanHeld).toBe(0);
+    for (const r of rounds) {
+      // The tracer is the bore, give or take the gun's own cone (0.028 rad). It is never bent toward the target.
+      expect(r.boreToRound).toBeLessThanOrEqual(0.028 + 1e-6);
+      expect(r.boreToTarget).toBeLessThanOrEqual(AIM.fireGate);
+    }
+    const mean = rounds.reduce((s, r) => s + r.boreToTarget, 0) / rounds.length;
+    expect(mean).toBeLessThan(1 * Math.PI / 180);
+    // The target stayed inside the arc trunk and arm can reach, so his feet never turned.
+    expect(feetTurned).toBeLessThan(1e-6);
+    tiamat.dispose();
+  });
+
+  it('holds fire and turns his feet when the target jumps out of the arc, then fires again once the bore is on it', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    const target = makeEnemy(72, 0, 40, { health: 1e9 });
+    h.alive.push(target);
+    const rounds = listenToRounds(h, tiamat, target);
+
+    h.step(tiamat, 0.05, 1 / 60);
+    inner(tiamat).startVulcanWindup();
+    let jumpedAt = -1;
+    for (let i = 0; i < 190; i++) {
+      // After his fourth round the target is suddenly well round to his right, a good 100 degrees off.
+      if (jumpedAt < 0 && rounds.length >= 4) {
+        target.position.set(-38, 0, -8);
+        jumpedAt = h.ctx.time.elapsed;
+      }
+      h.ctx.time.elapsed += 1 / 60;
+      tiamat.update(1 / 60);
+    }
+
+    expect(jumpedAt).toBeGreaterThan(0);
+    const after = rounds.filter(r => r.at > jumpedAt);
+    // Trigger-pulls were held while the bore came round, and he turned his feet to bring it there.
+    expect(tiamat.aimLog.vulcanHeld).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(wrapPi(tiamat.yaw))).toBeGreaterThan(0.6);
+    // Then he fired again, on target. No round, before or after, left off the bore.
+    expect(after.length).toBeGreaterThanOrEqual(3);
+    expect(rounds.length + tiamat.aimLog.vulcanHeld).toBeLessThanOrEqual(21);
+    for (const r of rounds) {
+      expect(r.boreToRound).toBeLessThanOrEqual(0.028 + 1e-6);
+      expect(r.boreToTarget).toBeLessThanOrEqual(AIM.fireGate);
+    }
+    // No round at all in the first moments after the jump: the bore was a long way off.
+    expect(after[0]!.at - jumpedAt).toBeGreaterThan(0.3);
+    tiamat.dispose();
+  });
+
+  it('raises the claw arm before the first palm orb, then sends each of the three out along the arm', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    const target = makeEnemy(73, 6, 34, { health: 1e9 });
+    h.alive.push(target);
+
+    const orbs: { at: number; armToOrb: number; armToTarget: number }[] = [];
+    const axis = new THREE.Vector3(), to = new THREE.Vector3();
+    const spawn = inner(tiamat).spawnPalmOrb.bind(tiamat);
+    inner(tiamat).spawnPalmOrb = (origin, dir, charged) => {
+      tiamat.model.palmAxis(axis);
+      to.set(target.position.x, target.position.y + 1.15, target.position.z).sub(origin);
+      orbs.push({ at: h.ctx.time.elapsed, armToOrb: angleBetween(axis, dir), armToTarget: angleBetween(axis, to) });
+      spawn(origin, dir, charged);
+    };
+
+    inner(tiamat).palmShotCooldown = 0;
+    inner(tiamat).heavyRecovery = 9;
+    let committedAt = -1;
+    for (let i = 0; i < 90; i++) {
+      target.position.x = 6 + 4 * Math.sin(i / 20);
+      h.ctx.time.elapsed += 1 / 60;
+      tiamat.update(1 / 60);
+      if (committedAt < 0 && inner(tiamat).palmBurstRemaining > 0) committedAt = h.ctx.time.elapsed;
+    }
+
+    expect(committedAt).toBeGreaterThan(0);
+    expect(orbs.length).toBe(TIAMAT_STATS.palmShotBurstCount);
+    // The arm comes up first: the first orb waits for it. The other two follow at the burst's own interval.
+    expect(orbs[0]!.at - committedAt).toBeGreaterThan(TIMING.palmRaise - 0.03);
+    expect(orbs[0]!.at - committedAt).toBeLessThan(TIMING.palmRaise + 0.05);
+    expect(orbs[1]!.at - orbs[0]!.at).toBeCloseTo(TIAMAT_STATS.palmShotBurstInterval, 1);
+    expect(orbs[2]!.at - orbs[1]!.at).toBeCloseTo(TIAMAT_STATS.palmShotBurstInterval, 1);
+    for (const o of orbs) {
+      // Along the arm, inside the orb's own small cone (0.022 rad), and the arm is on the target.
+      expect(o.armToOrb).toBeLessThanOrEqual(0.022 + 1e-6);
+      expect(o.armToTarget).toBeLessThan(2 * Math.PI / 180);
+    }
+    expect(tiamat.velocity.length()).toBeGreaterThan(4);
+    tiamat.dispose();
+  });
+
+  it('squares up to the throw while he winds it up, so the body leaves the way he faces with no snap', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    h.step(tiamat, 1.5, 1 / 60);
+    const victim = makeEnemy(74, 0.4, 3.2);
+    // The only place to throw him is 40 degrees round to the left, 45 m off.
+    const squad = makeEnemy(75, 29, 34.5, { health: 1e9 });
+    h.alive.push(victim, squad);
+    tiamat.yaw = 0;
+
+    let worstTurn = 0;
+    let released = false;
+    for (let i = 0; i < 80 && !released; i++) {
+      const before = tiamat.yaw;
+      h.ctx.time.elapsed += 1 / 60;
+      tiamat.update(1 / 60);
+      worstTurn = Math.max(worstTurn, Math.abs(wrapPi(tiamat.yaw - before)));
+      released = tiamat.status.action === 'throw_release';
+    }
+    expect(released).toBe(true);
+    expect(tiamat.aimLog.throws).toBe(1);
+    // He turned to it over the wind-up, a few degrees a frame at most, not in one frame at the release.
+    expect(worstTurn).toBeLessThan(0.12);
+    const hit = h.appliedDamage.find(d => d.enemy === victim && d.info.source === 'ally_tiamat_throw');
+    expect(hit).toBeDefined();
+    const launchYaw = Math.atan2(hit!.velAtHit.x, hit!.velAtHit.z);
+    expect(Math.abs(launchYaw)).toBeGreaterThan(0.5);
+    expect(Math.abs(wrapPi(launchYaw - tiamat.yaw))).toBeLessThan(3 * Math.PI / 180);
+    expect(Math.hypot(hit!.velAtHit.x, hit!.velAtHit.z)).toBeGreaterThanOrEqual(62);
+    tiamat.dispose();
+  });
+});

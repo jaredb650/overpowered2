@@ -63,6 +63,7 @@ import { orbitalMaterials } from '../../progression/callins/orbital';
 import type { ModelMaterials } from '../../progression/modelkit';
 import { bossHit, PENETRATION } from '../../weapons/data';
 import { wallExit, type Raycaster } from '../../weapons/penetration';
+import { AIM, angleBetween, pivotGoal, pivotWanted, TIMING, wrapPi } from './anim';
 import { TiamatModel, type TiamatPoseInput } from './model';
 import { TiamatRadio } from './radio';
 
@@ -550,6 +551,10 @@ export class TiamatAlly {
     grounded: true,
     damageFlinch: 0,
     exhaustBoost: 0,
+    aimPoint: null,
+    palmAimActive: false,
+    throwDir: null,
+    pivoting: 0,
   };
 
   private unmark: (() => void) | null = null;
@@ -632,6 +637,47 @@ export class TiamatAlly {
   private vulcanSpin = 0;
   private vulcanShotIn = 0;
   private vulcanLoop: LoopHandle | null = null;
+
+  // Aimed fire. Shots are let go after the rig has been posed for the frame, so each leaves from where the barrel or the
+  // palm is drawn, along the way it points.
+  /** Standing to fire the cannon: true while he is turning his feet to bring the target into its arc, and how fast. */
+  private pivotTurning = false;
+  private pivotVel = 0;
+  /** Seconds of the current burst spent with the trigger held back because the bore was off the target. */
+  private vulcanHeldTime = 0;
+  private vulcanHoldStreak = 0;
+  private palmOrbDue = false;
+  private readonly palmAhead = new THREE.Vector3();
+  private palmBlastDue = false;
+  private throwDue = false;
+  private frameDt = 1 / 60;
+  /** The throw as planned while the victim is wound back: the way the body will leave, and where it is meant to land. */
+  private readonly throwPlanDir = new THREE.Vector3(0, 0, 1);
+  private readonly throwPlanDest = new THREE.Vector3();
+  private throwPlanned = false;
+  /**
+   * What the last aimed shots did, for the probes in `tools/scripts/tiamat-*.mjs` and the tests: how many cannon rounds
+   * left and how many trigger-pulls were held back in the last burst, and the angles (radians) of the last round, orb
+   * and throw.
+   */
+  readonly aimLog = {
+    vulcanFired: 0,
+    vulcanHeld: 0,
+    /** Bore to the round's direction: the cone and nothing else. */
+    vulcanBoreToRound: 0,
+    /** Bore to the line from the muzzle to the target, at the moment the round left. */
+    vulcanBoreToTarget: 0,
+    /** Arm (palm axis) to the orb's direction, mobile orb and charged blast. */
+    palmArmToOrb: 0,
+    palmArmToTarget: 0,
+    blastArmToOrb: 0,
+    blastArmToTarget: 0,
+    /** The claw's travel over the frame of the release to the body's launch velocity. */
+    throwSweepToLaunch: 0,
+    throws: 0,
+  };
+  private readonly gripPrev = new THREE.Vector3();
+  private readonly gripNow = new THREE.Vector3();
 
   // Current tracked target
   private targetEnemy: Enemy | null = null;
@@ -801,6 +847,13 @@ export class TiamatAlly {
     this.tauntCooldown = 7.5;
     this.vulcanSpin = 0;
     this.vulcanShotIn = 0;
+    this.pivotTurning = false;
+    this.pivotVel = 0;
+    this.vulcanHeldTime = 0;
+    this.palmOrbDue = false;
+    this.palmBlastDue = false;
+    this.throwDue = false;
+    this.throwPlanned = false;
 
     this.model.ensureBakedCharacter();
     this.model.root.visible = true;
@@ -1155,6 +1208,7 @@ export class TiamatAlly {
     if (!this.deployed || !this.alive) return;
 
     const clampedDt = Math.min(dt, 0.05);
+    this.frameDt = clampedDt;
     this.sinceHurt += clampedDt;
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - clampedDt * 4.5);
     if (this.damageFlinch > 0) this.damageFlinch = Math.max(0, this.damageFlinch - clampedDt * 5.2);
@@ -1241,14 +1295,24 @@ export class TiamatAlly {
       }
     } else {
       this.footstepGap = 0;
+      // Turning his feet in place to bring the cannon round: each foot he puts down is heard.
+      if (grounded && Math.abs(this.pivotVel) > 0.5 && this.model.footstepNow && this.footstepDebounce <= 0) {
+        this.onFootstep();
+      }
     }
 
     // Keep grabbed enemy locked tightly inside TIAMAT's siege claw (or hoisted overhead during Juggernaut rip!)
+    this.gripPrev.copy(this.gripNow);
+    this.model.clawGripWorld(this.gripNow);
     if (this.action === 'grab_hold' && this.grabbedEnemy) {
       this.syncGrabbedEnemy(clampedDt);
     } else if ((this.action === 'jugg_rip_lift' || (this.action === 'jugg_rip_tear' && !this.juggRipExecuted)) && this.grabbedEnemy) {
       this.syncGrabbedJuggernaut(clampedDt);
     }
+
+    // 7. Aimed shots leave now, from the pose just drawn: the cannon's rounds down its bore, each orb out of the palm
+    //    along the arm, the thrown body from the claw on the frame the arm reaches the release.
+    this.releaseAimedShots(clampedDt);
 
     this.updateMarker();
   }
@@ -1461,16 +1525,35 @@ export class TiamatAlly {
       const dz = _v0.z - this.position.z;
       const dist = Math.hypot(dx, dz);
 
+      const gunning = this.action === 'vulcan_windup' || this.action === 'vulcan_fire';
+      const throwing = (this.action === 'grab_hold' || this.action === 'throw_release') && this.throwPlanned;
       if (dist > 0.2) {
         const wantYaw = Math.atan2(dx, dz);
-        const turnScale = this.action === 'eyebeam_fire'
-          ? 0.35
-          : this.action === 'vulcan_fire'
-            ? 0.55
+        if (gunning) {
+          // Standing to fire the cannon he keeps his feet where they are: the trunk and the gun arm follow the target.
+          // Only when it leaves the arc they can reach does he turn his feet, at a steady rate, until it is well inside.
+          const rel = wrapPi(wantYaw - this.yaw);
+          this.pivotTurning = pivotWanted(rel, this.pivotTurning);
+          const want = this.pivotTurning ? clamp(pivotGoal(rel) * 6, -AIM.pivotRate, AIM.pivotRate) : 0;
+          this.pivotVel += (want - this.pivotVel) * (1 - Math.exp(-AIM.pivotEase * dt));
+          this.yaw += this.pivotVel * dt;
+        } else if (throwing) {
+          // He squares up to the way the body is going to fly, so the throw goes where he is facing.
+          // Quickly, but as a turn: a machine his size does not face about in a frame.
+          const step = wrapPi(dampAngle(this.yaw, Math.atan2(this.throwPlanDir.x, this.throwPlanDir.z), 9, dt) - this.yaw);
+          this.yaw += clamp(step, -6.5 * dt, 6.5 * dt);
+        } else {
+          const turnScale = this.action === 'eyebeam_fire'
+            ? 0.35
             : stationary
               ? 0.78
               : 1.0;
-        this.yaw = dampAngle(this.yaw, wantYaw, TIAMAT_STATS.turnRate * turnScale, dt);
+          this.yaw = dampAngle(this.yaw, wantYaw, TIAMAT_STATS.turnRate * turnScale, dt);
+        }
+      }
+      if (!gunning) {
+        this.pivotTurning = false;
+        this.pivotVel *= Math.exp(-AIM.pivotEase * dt);
       }
 
       // Close aggressively into claw/grab/flip range when NOT planted for a heavy attack or taunt!
@@ -1479,8 +1562,15 @@ export class TiamatAlly {
         wantMove = true;
         moveSpeed = dist > 11 ? TIAMAT_STATS.chargeSpeed : TIAMAT_STATS.walkSpeed * 1.15;
         _dir.set(dx / dist, 0, dz / dist);
+        if (throwing) {
+          // Throwing well off his line of march, he all but plants to do it rather than run sideways.
+          const off = Math.abs(wrapPi(Math.atan2(this.throwPlanDir.x, this.throwPlanDir.z) - Math.atan2(dx, dz)));
+          moveSpeed *= 1 - 0.7 * clamp((off - 0.35) / 0.6);
+        }
       }
     } else if (this.ctx.player?.alive && !stationary) {
+      this.pivotTurning = false;
+      this.pivotVel = 0;
       const px = this.ctx.player.position.x;
       const pz = this.ctx.player.position.z;
       const dx = px - this.position.x;
@@ -1585,9 +1675,10 @@ export class TiamatAlly {
         this.tickPalmBlastCharge(dt);
         break;
       case 'palm_blast_release':
-        if (!this.palmBlastReleased && this.actionClock >= 0.1) {
+        // The orb leaves on the frame the shove reaches full extension (`releaseAimedShots`, after the pose).
+        if (!this.palmBlastReleased && this.actionClock >= TIMING.palmShovePhase * TIAMAT_STATS.palmBlastReleaseDuration) {
           this.palmBlastReleased = true;
-          this.launchChargedPalmBlast();
+          this.palmBlastDue = true;
         }
         if (this.actionClock >= TIAMAT_STATS.palmBlastReleaseDuration) {
           this.finishHeavyAction();
@@ -2303,6 +2394,9 @@ export class TiamatAlly {
     this.actionClock = 0;
     this.velocity.set(0, 0, 0);
     this.vulcanShotIn = 0;
+    this.vulcanHeldTime = 0;
+    this.aimLog.vulcanFired = 0;
+    this.aimLog.vulcanHeld = 0;
     this.lockedAimPoint.copy(this.targetPoint);
 
     this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.9, pitch: 0.9 });
@@ -2332,12 +2426,6 @@ export class TiamatAlly {
       this.actionClock = 0;
       this.vulcanSpin = 1;
       this.vulcanShotIn = 0;
-      this.vulcanLoop = this.ctx.audio?.startLoop?.('minigun_fire_loop', {
-        position: this.position,
-        fadeIn: 0.03,
-        pitch: 0.96,
-        volume: 0.72,
-      }) ?? null;
     }
   }
 
@@ -2349,11 +2437,7 @@ export class TiamatAlly {
       this.lockedAimPoint.lerp(this.targetPoint, Math.min(1, dt * 6));
     }
 
-    this.vulcanShotIn -= dt;
-    while (this.vulcanShotIn <= 0) {
-      this.vulcanShotIn += 1 / TIAMAT_STATS.vulcanRate;
-      this.fireVulcanRound();
-    }
+    // The rounds themselves leave in `releaseAimedShots`, once the rig has been posed for this frame.
 
     // Complete the full controlled burst cleanly (never cancel mid-animation!)
     if (this.actionClock >= TIAMAT_STATS.vulcanBurstDuration) {
@@ -2363,15 +2447,69 @@ export class TiamatAlly {
     }
   }
 
-  private fireVulcanRound(): void {
+  /**
+   * After the rig has been posed: lets go whatever aimed shot is due this frame, from where the barrel or the palm is
+   * drawn. The cannon fires only while its bore is within `AIM.fireGate` of the line to the target; a trigger-pull that
+   * finds it further off is held, not owed (the burst is that much shorter).
+   */
+  private releaseAimedShots(dt: number): void {
+    if (this.action === 'vulcan_fire') {
+      this.vulcanShotIn -= dt;
+      if (this.vulcanShotIn <= 0) {
+        const aim = this.hasTarget ? this.targetPoint : this.lockedAimPoint;
+        const off = this.model.vulcanAimError(aim);
+        if (off <= AIM.fireGate) {
+          if (!this.vulcanLoop) {
+            this.vulcanLoop = this.ctx.audio?.startLoop?.('minigun_fire_loop', {
+              position: this.position,
+              fadeIn: 0.03,
+              pitch: 0.96,
+              volume: 0.72,
+            }) ?? null;
+          }
+          for (let n = 0; n < 3 && this.vulcanShotIn <= 0; n++) {
+            this.vulcanShotIn += 1 / TIAMAT_STATS.vulcanRate;
+            this.fireVulcanRound(off);
+          }
+          if (this.vulcanShotIn < 0) this.vulcanShotIn = 0;
+          this.vulcanHoldStreak = 0;
+        } else {
+          this.vulcanShotIn = 0;
+          this.vulcanHeldTime += dt;
+          this.vulcanHoldStreak += dt;
+          this.aimLog.vulcanHeld = Math.floor(this.vulcanHeldTime * TIAMAT_STATS.vulcanRate);
+          // Barrels still turning, nothing leaving them: the firing sound stops until the bore is back on.
+          if (this.vulcanHoldStreak > 0.14) this.stopVulcanLoop();
+        }
+      }
+    }
+
+    if (this.palmOrbDue) {
+      this.palmOrbDue = false;
+      if (this.action === 'none') this.fireSingleMobilePalmOrb();
+      else this.palmBurstRemaining = 0;
+    }
+
+    if (this.palmBlastDue) {
+      this.palmBlastDue = false;
+      this.launchChargedPalmBlast();
+    }
+
+    if (this.throwDue) {
+      this.throwDue = false;
+      if (this.action === 'grab_hold') this.executeThrow();
+    }
+  }
+
+  /** One round, straight down the bore (inside the gun's own small cone). `off` is how far the bore was off the target. */
+  private fireVulcanRound(off = 0): void {
     this.model.vulcanMuzzle(_muzzle);
     this.model.vulcanBore(_bore);
 
-    const aimTarget = this.hasTarget ? this.targetPoint : this.lockedAimPoint;
-    _dir.subVectors(aimTarget, _muzzle);
-    if (_dir.lengthSq() < 0.01) _dir.copy(_bore);
-    else _dir.normalize();
-    randomInCone(_dir, 0.028, _dir);
+    randomInCone(_bore, 0.028, _dir);
+    this.aimLog.vulcanFired++;
+    this.aimLog.vulcanBoreToRound = angleBetween(_bore, _dir);
+    this.aimLog.vulcanBoreToTarget = off;
 
     this.model.kickVulcan(0.11);
 
@@ -2504,9 +2642,15 @@ export class TiamatAlly {
   private launchChargedPalmBlast(): void {
     this.model.leftPalmWorld(_muzzle);
     const target = this.hasTarget ? this.targetPoint : this.lockedAimPoint;
-    _dir.subVectors(target, _muzzle);
-    if (_dir.lengthSq() < 0.04) _dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    else _dir.normalize();
+    _v2.subVectors(target, _muzzle);
+    if (_v2.lengthSq() < 0.04) _v2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    else _v2.normalize();
+    // The orb leaves along the arm that shoved it. (Only if the arm is somehow far off the target does it go straight.)
+    this.model.palmAxis(_dir);
+    this.aimLog.blastArmToTarget = angleBetween(_dir, _v2);
+    if (this.aimLog.blastArmToTarget > 0.5) _dir.copy(_v2);
+    this.aimLog.blastArmToOrb = angleBetween(this.model.palmAxis(_bore), _dir);
+    this.model.kickPalm(1);
 
     this.spawnPalmOrb(_muzzle, _dir, true);
 
@@ -2539,17 +2683,41 @@ export class TiamatAlly {
 
     if (!this.hasLineOfSight(this.targetPoint)) return;
 
-    // Commit to a 3-shot sequential pulse burst every time!
+    // Commit to a 3-shot sequential pulse burst every time! The arm comes up first; the first orb leaves when it is out.
     this.palmShotCooldown = TIAMAT_STATS.palmShotCooldown;
     this.palmBurstRemaining = TIAMAT_STATS.palmShotBurstCount;
     this.lockedAimPoint.copy(this.targetPoint);
-    this.fireSingleMobilePalmOrb();
+    this.palmBurstTimer = TIMING.palmRaise;
   }
 
   private tickMobilePalmBurst(dt: number): void {
     this.palmBurstTimer -= dt;
     if (this.palmBurstTimer > 0) return;
-    this.fireSingleMobilePalmOrb();
+    // Let go in `releaseAimedShots`, once the rig has been posed for this frame.
+    this.palmOrbDue = true;
+  }
+
+  /**
+   * What the mobile palm burst is aimed at right now: the live target while it stays in front of him, else the last
+   * place it was, else straight ahead. The claw arm points here and the orbs go where it points.
+   */
+  private palmAimPoint(): THREE.Vector3 {
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+    if (this.hasTarget) {
+      const dx = this.targetPoint.x - this.position.x;
+      const dz = this.targetPoint.z - this.position.z;
+      const horiz = Math.max(0.001, Math.hypot(dx, dz));
+      if ((dx * fx + dz * fz) / horiz >= TIAMAT_STATS.palmShotConeDot * 0.75) {
+        this.lockedAimPoint.copy(this.targetPoint);
+        return this.targetPoint;
+      }
+    }
+    const ldx = this.lockedAimPoint.x - this.position.x;
+    const ldz = this.lockedAimPoint.z - this.position.z;
+    const lHoriz = Math.max(0.001, Math.hypot(ldx, ldz));
+    if ((ldx * fx + ldz * fz) / lHoriz >= 0.25) return this.lockedAimPoint;
+    return this.palmAhead.set(this.position.x + fx * 40, this.position.y + 1.2, this.position.z + fz * 40);
   }
 
   private fireSingleMobilePalmOrb(): void {
@@ -2558,38 +2726,19 @@ export class TiamatAlly {
     this.palmBurstTimer = this.palmBurstRemaining > 0 ? TIAMAT_STATS.palmShotBurstInterval : 0;
     this.palmShotAnim = 1.0;
 
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
-
-    // Track live forward target across all 3 shots; if target died or moved behind him, fire along forward/locked aim
-    let aimPt: THREE.Vector3 | null = null;
-    if (this.hasTarget) {
-      const dx = this.targetPoint.x - this.position.x;
-      const dz = this.targetPoint.z - this.position.z;
-      const horiz = Math.max(0.001, Math.hypot(dx, dz));
-      if ((dx * fx + dz * fz) / horiz >= TIAMAT_STATS.palmShotConeDot * 0.75) {
-        this.lockedAimPoint.copy(this.targetPoint);
-        aimPt = this.targetPoint;
-      }
-    }
-    if (!aimPt) {
-      const ldx = this.lockedAimPoint.x - this.position.x;
-      const ldz = this.lockedAimPoint.z - this.position.z;
-      const lHoriz = Math.max(0.001, Math.hypot(ldx, ldz));
-      if ((ldx * fx + ldz * fz) / lHoriz >= 0.25) {
-        aimPt = this.lockedAimPoint;
-      }
-    }
-
+    // Track the live forward target across all 3 shots; if it died or moved behind him, the last place it was, or ahead.
+    const aimPt = this.palmAimPoint();
     this.model.leftPalmWorld(_muzzle);
-    if (aimPt) {
-      _dir.subVectors(aimPt, _muzzle);
-      if (_dir.lengthSq() < 0.04) _dir.set(fx, 0, fz);
-      else _dir.normalize();
-    } else {
-      _dir.set(fx, -0.04, fz).normalize();
-    }
-    randomInCone(_dir, 0.022, _dir);
+    _v2.subVectors(aimPt, _muzzle);
+    if (_v2.lengthSq() < 0.04) _v2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    else _v2.normalize();
+    // The orb leaves along the arm. (Only if the arm is somehow far off the target does it go straight.)
+    this.model.palmAxis(_bore);
+    this.aimLog.palmArmToTarget = angleBetween(_bore, _v2);
+    if (this.aimLog.palmArmToTarget > 0.5) _bore.copy(_v2);
+    randomInCone(_bore, 0.022, _dir);
+    this.aimLog.palmArmToOrb = angleBetween(_bore, _dir);
+    this.model.kickPalm(0.6);
 
     this.spawnPalmOrb(_muzzle, _dir, false);
 
@@ -2867,6 +3016,8 @@ export class TiamatAlly {
 
     this.action = 'grab_hold';
     this.actionClock = 0;
+    this.throwPlanned = false;
+    this.throwDue = false;
     this.ctx.audio?.play?.('tiamat_grab', { position: this.position, volume: 1.0, pitch: 1.0 });
     this.ctx.audio?.play?.('enemy_grunt', { position: victim.position, volume: 0.9, pitch: 1.08 });
     this.radio.bark('throw', this.position);
@@ -2896,9 +3047,46 @@ export class TiamatAlly {
       this.action = 'none';
       return;
     }
-    if (this.actionClock >= TIAMAT_STATS.grabHoldDuration) {
-      this.executeThrow();
+    // Where the body is going, worked out afresh every frame of the wind-up: he squares up to it and the arm's path is
+    // laid along it. The body itself leaves in `releaseAimedShots`, on the frame the arm reaches the release.
+    this.planThrow(Math.max(0, TIAMAT_STATS.grabHoldDuration - this.actionClock));
+    // Let go on the frame nearest the end of the whip, not the first one past it: past it the arm has already stopped,
+    // and the body would leave a claw that is standing still.
+    if (this.actionClock + this.frameDt * 0.5 >= TIAMAT_STATS.grabHoldDuration) this.throwDue = true;
+  }
+
+  /** The launch velocity for a body leaving `from` toward `dest` (a flat, fast arc under the ragdolls' own gravity). */
+  private throwVelocity(from: THREE.Vector3, dest: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    _dir.subVectors(dest, from);
+    const span = Math.hypot(_dir.x, _dir.z);
+    const horizDist = Math.max(12, span);
+    const speed = clamp(TIAMAT_STATS.throwSpeed + horizDist * 0.14, TIAMAT_STATS.throwMinSpeed, TIAMAT_STATS.throwMaxSpeed);
+    const flightTime = clamp(horizDist / speed, 0.35, 1.35);
+    const vy = clamp((_dir.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime, 10.5, 22.0);
+    if (span < 0.01) return out.set(Math.sin(this.yaw) * speed, vy, Math.cos(this.yaw) * speed);
+    return out.set((_dir.x / horizDist) * speed, vy, (_dir.z / horizDist) * speed);
+  }
+
+  /**
+   * Plans the throw `timeLeft` seconds ahead of the release: picks where the body is to land and works out the way it
+   * will leave from where the claw will be by then, so the wind-up, the facing and the arm's path all line up with it.
+   */
+  private planThrow(timeLeft: number): void {
+    this.model.clawGripWorld(_v0);
+    this.pickThrowDestination(_v0, this.throwPlanDest);
+    const ax = this.velocity.x * timeLeft, az = this.velocity.z * timeLeft;
+    let dx = this.throwPlanDest.x - (this.position.x + ax);
+    let dz = this.throwPlanDest.z - (this.position.z + az);
+    for (let i = 0; i < 2; i++) {
+      this.model.throwReleasePoint(_v0, dx, dz);
+      _v0.x += ax;
+      _v0.z += az;
+      dx = this.throwPlanDest.x - _v0.x;
+      dz = this.throwPlanDest.z - _v0.z;
     }
+    this.throwVelocity(_v0, this.throwPlanDest, _v2);
+    this.throwPlanDir.copy(_v2).normalize();
+    this.throwPlanned = true;
   }
 
   private executeThrow(): void {
@@ -2913,20 +3101,13 @@ export class TiamatAlly {
     this.model.clawGripWorld(_v0);
     this.pickThrowDestination(_v0, _v1);
 
-    // Snap facing toward throw lane
-    const dx = _v1.x - this.position.x;
-    const dz = _v1.z - this.position.z;
-    if (dx * dx + dz * dz > 0.25) this.yaw = Math.atan2(dx, dz);
-
-    // Compute blistering 64–86 m/s cannonball throw trajectory (synced to exact ragdoll GRAVITY = 19!)
-    _dir.subVectors(_v1, _v0);
-    const horizDist = Math.max(12, Math.hypot(_dir.x, _dir.z));
-    const speed = clamp(TIAMAT_STATS.throwSpeed + horizDist * 0.14, TIAMAT_STATS.throwMinSpeed, TIAMAT_STATS.throwMaxSpeed);
-    const flightTime = clamp(horizDist / speed, 0.35, 1.35);
-    const vx = (_dir.x / horizDist) * speed;
-    const vz = (_dir.z / horizDist) * speed;
-    const vy = clamp((_dir.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime, 10.5, 22.0);
-    _v2.set(vx, vy, vz);
+    // Blistering 64–86 m/s cannonball trajectory (synced to exact ragdoll GRAVITY = 19!), from where the claw is on this
+    // frame: the end of the arm's whip. He has been squaring up to this line since he took hold, so nothing snaps.
+    this.throwVelocity(_v0, _v1, _v2);
+    this.throwPlanDir.copy(_v2).normalize();
+    this.throwPlanned = true;
+    this.aimLog.throws++;
+    this.aimLog.throwSweepToLaunch = angleBetween(_dir.subVectors(this.gripNow, this.gripPrev), _v2);
 
     // CRITICAL FIX: Seed `e.airborne = true`, `e.velocity`, and `e.verticalSpeed` BEFORE applyDamage so
     // `EnemyDamage.deathVelocity()` transfers the FULL 70+ m/s velocity directly into every bone of the real ragdoll!
@@ -3536,6 +3717,20 @@ export class TiamatAlly {
     p.palmShotPhase = this.palmShotAnim > 0.01 ? 1 - this.palmShotAnim : 0;
     p.palmChargeLevel = 0;
 
+    // What the aimed attack in hand is going for: the rig turns the trunk and the arm onto it.
+    const gunning = this.action === 'vulcan_windup' || this.action === 'vulcan_fire';
+    const blasting = this.action === 'palm_charge' || this.action === 'palm_blast_release';
+    // The claw arm stays out through the burst and the first part of the last orb's kick, then comes down.
+    const bursting = this.action === 'none' && (this.palmBurstRemaining > 0 || this.palmShotAnim > 0.4);
+    p.palmAimActive = bursting;
+    p.aimPoint = gunning || blasting
+      ? (this.hasTarget ? this.targetPoint : this.lockedAimPoint)
+      : bursting
+        ? this.palmAimPoint()
+        : null;
+    p.throwDir = (this.action === 'grab_hold' || this.action === 'throw_release') && this.throwPlanned ? this.throwPlanDir : null;
+    p.pivoting = clamp(Math.abs(this.pivotVel) / (AIM.pivotRate * 0.6));
+
     // Articulated folding 105 mm howitzer:
     //   0 = folded upright along his back (stowed + vertical skyward artillery barrage!)
     //   1 = folded forward down over his left shoulder for direct-fire aiming & firing!
@@ -3585,7 +3780,7 @@ export class TiamatAlly {
 
     p.clawAction = 'idle';
     p.clawPhase = 0;
-    p.clawGrip = this.palmShotAnim > 0.01 ? 0.0 : 0.15;
+    p.clawGrip = bursting ? 0.0 : 0.15;
     p.eyeRage = 0.15;
     p.jawOpen = this.radio.talking ? 0.55 + Math.sin(this.ctx.time.elapsed * 18) * 0.28 : 0.06;
 

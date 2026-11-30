@@ -17,6 +17,11 @@
  *
  * A lightweight proxy with the same proportions and bone positions stands in for headless unit tests and for the moment
  * before the baked mesh has streamed in.
+ *
+ * **Animation** is layered (the maths is in `anim.ts`): `HumanoidAnimator` walks him; `applyCombatBoneOverrides` lays one
+ * pose per action over that, cross-faded in a set time; `applyAimLayer` then turns his trunk part of the way to the aim
+ * point and solves the cannon's bore, or the claw arm, onto it; recoil shake and damage flinch go on last, before the
+ * forearm's final solve, so they jolt the arm without moving the line of fire.
  */
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx, LocomotionInput } from '../../core/contracts';
@@ -28,6 +33,11 @@ import {
   type ModelMaterials,
 } from '../../progression/modelkit';
 import { orbitalMaterials } from '../../progression/callins/orbital';
+import {
+  AIM, AimTracker, aimForearm, blendTimeFor, dirFromYawPitch, Fader, GUN_BORE_LOCAL, GUN_TOP_LOCAL, gunTopFor, makeArmSolve,
+  PALM_BEND_BACK, PALM_BEND_OUT, palmPunch, palmShove, quatFromAxes, reachForBend, smooth01, solveGunArm, solveReachArm,
+  throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, wrapPi,
+} from './anim';
 
 const TAU = Math.PI * 2;
 
@@ -176,6 +186,17 @@ export interface TiamatPoseInput {
   damageFlinch?: number;
   /** 0..1 extra flare from the chest furnace, the pack vent and both exhaust stacks (leaps, barrages). */
   exhaustBoost?: number;
+  /**
+   * World point the aimed attack in hand is going for (the cannon's burst, a palm orb). The trunk and the arm are solved
+   * onto it. Without one, an aimed attack points along `headYaw` / `headPitch`.
+   */
+  aimPoint?: THREE.Vector3 | null;
+  /** True from the moment a mobile palm burst is committed until its last orb's follow-through has played. */
+  palmAimActive?: boolean;
+  /** World direction (unit) the grabbed body will leave the claw in, or has just left in. */
+  throwDir?: THREE.Vector3 | null;
+  /** 0..1 while he is turning his feet in place to bring a target into the cannon's arc: the planted stance lets go. */
+  pivoting?: number;
 }
 
 const CHASSIS_DARK = '#252b31';
@@ -296,12 +317,41 @@ const _beltM = new THREE.Matrix4();
 const _beltInv = new THREE.Matrix4();
 const _beltHide = new THREE.Matrix4().makeScale(0, 0, 0);
 const _qFlinch = new THREE.Quaternion();
+const _qChest = new THREE.Quaternion();
+const _qUpper = new THREE.Quaternion();
+const _qLayer = new THREE.Quaternion();
+const _qRoot = new THREE.Quaternion();
+const _shoulder = new THREE.Vector3();
+const _elbow = new THREE.Vector3();
+const _aimDir = new THREE.Vector3();
+const _pivot = new THREE.Vector3();
+const _hand = new THREE.Vector3();
+const _pole = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _hint = new THREE.Vector3();
+const _armGun = makeArmSolve();
+const _armClaw = makeArmSolve();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+/** The gun shoulder and the claw shoulder at a stand, in metres from his feet in his own axes: where aim angles are measured from. */
+const GUN_PIVOT = new THREE.Vector3(-0.2 * TIAMAT_BULK * TIAMAT_SCALE, 2.72, 0);
+const CLAW_PIVOT = new THREE.Vector3(0.2 * TIAMAT_BULK * TIAMAT_SCALE, 2.72, 0);
+/** Bones the cross-fade between actions remembers. */
+const BLEND_BONES: readonly number[] = [
+  H.spine, H.chest, H.head,
+  H.upperArmL, H.foreArmL, H.upperArmR, H.foreArmR,
+  H.thighL, H.thighR, H.shinL, H.shinR,
+];
 
 /** Moves that raise the left arm overhead, or fire the howitzer upright: the howitzer is held stowed through them. */
 const HOWITZER_STOWED_FOR: ReadonlySet<TiamatClawAction> = new Set<TiamatClawAction>([
   'grab_hold', 'throw_release', 'jugg_rip_lift', 'jugg_rip_tear', 'taunt_chestbeat', 'taunt_flex',
   'howitzer_barrage_windup', 'howitzer_barrage_fire', 'leap_windup', 'leap_air', 'leap_slam',
 ]);
+
+const THROW_RELEASE = throwGripDuringHold(new THREE.Vector3(), 1, 0);
 
 const _loco: LocomotionInput = {
   speed: 0,
@@ -317,11 +367,6 @@ interface MovingParts {
   slide?: THREE.Object3D;
   slideRest?: THREE.Vector3;
 }
-
-const smooth01 = (t: number): number => {
-  const c = t < 0 ? 0 : t > 1 ? 1 : t;
-  return c * c * (3 - 2 * c);
-};
 
 export class TiamatModel {
   readonly root = new THREE.Group();
@@ -412,7 +457,46 @@ export class TiamatModel {
   private lastAction: TiamatClawAction = 'idle';
   private animTime = 0;
   private actionBlendLeft = 0;
+  private actionBlendTime = 0.14;
   private readonly prevActionQ = new Map<number, THREE.Quaternion>();
+  /** Last frame's pose of `BLEND_BONES` as the walk and the action left it, before the aim layer. */
+  private readonly actionQ: THREE.Quaternion[] = BLEND_BONES.map(() => new THREE.Quaternion());
+
+  // ---- Aim layer (see `anim.ts`) ---------------------------------------------------------------------------------
+  /**
+   * Stands in for the animator's root. It carries his real heading (the character itself sits unturned inside `root`), so
+   * the animator knows when he turns: planted feet hold their ground and step round instead of swivelling with him.
+   */
+  private readonly gaitFrame = new THREE.Object3D();
+  private lastYaw = 0;
+  private readonly gunAim = new AimTracker(AIM.gunOmega, AIM.gunZeta, AIM.gunRate, AIM.gunAccel);
+  private readonly clawAim = new AimTracker(AIM.clawOmega, AIM.clawZeta, AIM.clawRate, AIM.clawAccel);
+  private readonly gunFade = new Fader();
+  private readonly palmFade = new Fader();
+  private readonly blastFade = new Fader();
+  private readonly throwFade = new Fader();
+  /** The points the cannon's bore and the claw's axis are laid through this frame (world): the aim, as tracked. */
+  private readonly gunAimPoint = new THREE.Vector3();
+  private readonly clawAimPoint = new THREE.Vector3();
+  /** 0..1 jolt from the cannon's last rounds and from the last palm orb, dying away. */
+  private gunKick = 0;
+  private palmKick = 0;
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private readonly throwDirKept = new THREE.Vector3(0, 0, 1);
+  /** Where the grip is in the throw's own frame right now, and how far the trunk is wound, kept through the fade-out. */
+  private readonly throwGrip = new THREE.Vector3(1, 0.2, 0.1);
+  private throwCoilNow = 0;
+  /** 0 cradled .. 1 thrust out: the charged blast's shove. */
+  private blastShove = 0;
+  /** True when the pose being faded from had the legs posed by hand. */
+  private blendLegs = false;
+  /** The claw arm measured off the mounted gear: elbow from shoulder, and palm and grip from elbow, in bone space. */
+  private readonly clawUpperVec = new THREE.Vector3(0.3, -0.9, 0);
+  private readonly palmTip = new THREE.Vector3(0.3, -1, 0.07);
+  private readonly gripTip = new THREE.Vector3(0.3, -1, 0.07);
+  /** The claw's axis (the way a palm orb leaves) in the hand bone's space. */
+  private readonly clawLine = new THREE.Vector3(0.3, -0.95, 0.07).normalize();
 
   /** Fires true on the frame a heavy footfall lands so the controller can emit dust & footsteps. */
   footstepNow = false;
@@ -510,6 +594,11 @@ export class TiamatModel {
       // places he is not standing. With none, every foot plants at the root's height.
       anim.groundAt = null;
       anim.onFootstep = () => this.reportFootstep();
+      // The animator reads its root only for a position and a heading. Hand it one that turns as he does.
+      this.gaitFrame.rotation.y = this.root.rotation.y;
+      this.lastYaw = this.root.rotation.y;
+      (anim as unknown as { root: THREE.Object3D }).root = this.gaitFrame;
+      (anim as unknown as { resetFeet?: () => void }).resetFeet?.();
 
       // Reparent the shoulder howitzer, the arm cannon, the belt's drum port, the siege claw and the twin eye anchors
       // onto the live skinned bones of the baked TIAMAT skeleton.
@@ -519,6 +608,11 @@ export class TiamatModel {
         this.char.bones[H.foreArmR]!,
         this.char.bones[H.handL]!,
       );
+      // The claw arm's lengths, for the reach solve: the palm and the grip both lie on the forearm's line.
+      const handL = this.char.bones[H.handL]!;
+      this.clawUpperVec.copy(this.char.bones[H.foreArmL]!.position);
+      this.palmTip.copy(this.leftPalmAnchor.position).applyQuaternion(this.clawMount.quaternion).add(this.clawMount.position).add(handL.position);
+      this.gripTip.copy(this.clawGripAnchor.position).applyQuaternion(this.clawMount.quaternion).add(this.clawMount.position).add(handL.position);
       this.root.updateMatrixWorld(true);
     };
 
@@ -578,6 +672,7 @@ export class TiamatModel {
     this.clawMount.position.set(0.127, -0.396, 0.028);
     this.clawMount.rotation.set(-0.068, 0, 0.31);
     handLBone.add(this.clawMount);
+    this.clawLine.set(0, -1, 0).applyQuaternion(this.clawMount.quaternion).normalize();
 
     // Twin ocular red-beam sockets locked directly inside his sculpted visor slits on the head bone
     headBone.add(this.eyeAnchorL);
@@ -971,6 +1066,47 @@ export class TiamatModel {
   /** Brief recoil pulse on the right-arm 30 mm cannon: the barrel cluster slides back in its bearing. */
   kickVulcan(amount = 0.12): void {
     this.vulcanRecoil = Math.min(0.05, this.vulcanRecoil + amount * 0.09);
+    this.gunKick = Math.min(1, this.gunKick + amount * 5.5);
+  }
+
+  /** A palm orb has just left: the claw arm takes the kick. */
+  kickPalm(amount = 1): void {
+    this.palmKick = Math.min(1, this.palmKick + amount);
+  }
+
+  /**
+   * How far the cannon's bore is off the line from its muzzle to `target`, in radians, as he stands right now. The
+   * controller holds fire while this is more than a few degrees: rounds leave along the bore, wherever it points.
+   */
+  vulcanAimError(target: THREE.Vector3): number {
+    this.vulcanBore(_aimDir);
+    this.vulcanMuzzle(_v0);
+    _v1.subVectors(target, _v0);
+    if (_v1.lengthSq() < 1e-6) return 0;
+    return _aimDir.angleTo(_v1.normalize());
+  }
+
+  /** World direction a palm orb leaves in: out of the claw's hub, along the forearm. */
+  palmAxis(out: THREE.Vector3): THREE.Vector3 {
+    this.clawMount.getWorldPosition(_v0);
+    this.leftPalmAnchor.getWorldPosition(_v1);
+    return out.subVectors(_v1, _v0).normalize();
+  }
+
+  /**
+   * Where the claw's grip will be at the moment of a throw along the level direction (`dirX`, `dirZ`), so the throw can
+   * be planned from where the body will really leave.
+   */
+  throwReleasePoint(out: THREE.Vector3, dirX: number, dirZ: number): THREE.Vector3 {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const fx = dirX / len, fz = dirZ / len;
+    // Squared up to the throw, as he will be by then: forward (fx, fz), his left (fz, -fx).
+    const along = THROW_RELEASE.x, side = CLAW_PIVOT.x + THROW_RELEASE.z;
+    out.copy(this.root.position);
+    out.x += fx * along + fz * side;
+    out.z += fz * along - fx * side;
+    out.y += CLAW_PIVOT.y + THROW_RELEASE.y;
+    return out;
   }
 
   /** World-space origin of TIAMAT's left ocular red-beam emitter. */
@@ -1039,18 +1175,36 @@ export class TiamatModel {
       }
     }
 
+    // The aim layer's own clocks: which aimed attack is on, how far each is faded in, and where each arm is tracking.
+    this.stepAimState(dt, input);
+
     // 1. Advance real baked `Character` + `HumanoidAnimator` when loaded
     if (this.char) {
       if (input.clawAction !== this.lastAction && !this.isContinuousPhasePair(this.lastAction, input.clawAction)) {
         this.captureBlendPose();
-        this.actionBlendLeft = 0.14;
+        this.actionBlendTime = blendTimeFor(input.clawAction, this.lastAction);
+        this.actionBlendLeft = this.actionBlendTime;
       }
+
+      // His heading, for the animator's feet. A jump (a deploy somewhere new) starts the feet afresh.
+      const yawNow = this.root.rotation.y;
+      if (Math.abs(wrapPi(yawNow - this.lastYaw)) > 1.2) {
+        this.gaitFrame.rotation.y = yawNow;
+        (this.char.anim as unknown as { resetFeet?: () => void }).resetFeet?.();
+      }
+      this.gaitFrame.rotation.y = yawNow;
+      this.lastYaw = yawNow;
+
+      // The head turns to a new target in a fifth of a second, not in one frame.
+      const look = 1 - Math.exp(-11 * dt);
+      this.lookYaw += (clamp(input.headYaw, -0.75, 0.75) - this.lookYaw) * look;
+      this.lookPitch += (clamp(input.headPitch, -0.45, 0.45) - this.lookPitch) * look;
 
       _loco.speed = speed;
       _loco.moveX = 0;
       _loco.moveZ = moving ? 1 : 0;
-      _loco.aimYaw = clamp(input.headYaw, -0.75, 0.75);
-      _loco.aimPitch = clamp(input.headPitch, -0.45, 0.45);
+      _loco.aimYaw = this.lookYaw;
+      _loco.aimPitch = this.lookPitch;
       _loco.grounded = grounded;
 
       // Never trigger generic HumanoidAnimator clips (`attackHeavy` overhead slam, `roar`, `throw`) —
@@ -1068,33 +1222,21 @@ export class TiamatModel {
         this.sinceStep = 0;
       }
 
-      // Layer custom expressive bone overrides on top of HumanoidAnimator for every heavy attack, mobile move, and taunt
+      // Layer 2: one pose per action over the walk, cross-faded from whatever he was doing.
       this.legsPosed = false;
       this.applyCombatBoneOverrides(dt, input);
-      this.applyDamageFlinch(dt, input.damageFlinch ?? 0);
+      this.applyActionCrossfade(dt);
+      this.rememberActionPose();
       if (this.legsPosed && grounded) this.plantFeet();
+
+      // Layers 3 and 4: trunk and arms onto the aim point, with recoil and flinch under the forearm's last solve.
+      this.applyAimLayer(dt, input);
 
       if (input.hitFlash > 0.05) {
         (this.char as unknown as { hitFlash?: (n: number) => void }).hitFlash?.(input.hitFlash * 0.45);
       }
     } else {
-      // Headless / pre-stream fallback arm poses so weapon, palm & grab anchors behave identically
-      this.fallbackForeArmR.rotation.set(-Math.PI * 0.5 - clamp(input.vulcanPitch, -0.45, 0.55), 0, 0);
-      const palmActive = (input.palmShotPhase ?? 0) > 0.01
-        || input.clawAction === 'palm_charge'
-        || input.clawAction === 'palm_blast_release';
-      const restY = WRIST_Y * TIAMAT_SCALE;
-      const liftY = input.clawAction === 'grab_hold'
-        ? restY + 1.3
-        : palmActive
-          ? restY + 0.7
-          : restY;
-      const pushZ = input.clawAction === 'grab_hold'
-        ? 0.65
-        : palmActive
-          ? 0.78
-          : 0.02 * TIAMAT_SCALE;
-      this.fallbackHandL.position.set(WRIST_X * TIAMAT_SCALE, liftY, pushZ);
+      this.poseFallback(input);
     }
     this.lastAction = input.clawAction;
 
@@ -1300,21 +1442,362 @@ export class TiamatModel {
   private captureBlendPose(): void {
     const bones = this.char?.bones;
     if (!bones) return;
-    const tracked = [
-      H.spine, H.chest, H.head,
-      H.upperArmL, H.foreArmL, H.upperArmR, H.foreArmR,
-      H.thighL, H.thighR, H.shinL, H.shinR,
-    ];
-    for (let i = 0; i < tracked.length; i++) {
-      const idx = tracked[i]!;
-      const b = bones[idx];
-      if (!b) continue;
+    // The pose to fade from is last frame's as it stood under the aim layer (`rememberActionPose`): that layer fades
+    // itself, and a pose that already carried its lean and recoil would have them laid on twice.
+    for (let i = 0; i < BLEND_BONES.length; i++) {
+      const idx = BLEND_BONES[i]!;
+      if (!bones[idx]) continue;
       let q = this.prevActionQ.get(idx);
       if (!q) {
         q = new THREE.Quaternion();
         this.prevActionQ.set(idx, q);
       }
-      q.copy(b.quaternion);
+      q.copy(this.actionQ[i]!);
+    }
+    this.blendLegs = this.legsPosed;
+  }
+
+  /** Keeps this frame's pose as layers 1 and 2 left it, for the next cross-fade to start from. */
+  private rememberActionPose(): void {
+    const bones = this.char?.bones;
+    if (!bones) return;
+    for (let i = 0; i < BLEND_BONES.length; i++) {
+      const b = bones[BLEND_BONES[i]!];
+      if (b) this.actionQ[i]!.copy(b.quaternion);
+    }
+  }
+
+  /**
+   * Cross-fade between actions: for `actionBlendTime` seconds after an action changes, every remembered bone is eased
+   * from the pose he was in. Legs that neither pose touches are left to the animator, so a stride is never held up.
+   */
+  private applyActionCrossfade(dt: number): void {
+    if (this.actionBlendLeft <= 0) return;
+    const bones = this.char?.bones;
+    if (!bones) return;
+    this.actionBlendLeft = Math.max(0, this.actionBlendLeft - dt);
+    const keepPrev = smooth01(this.actionBlendLeft / Math.max(0.01, this.actionBlendTime));
+    if (keepPrev <= 0.004) return;
+    // Legs let go of a stance fast (he may be off at a run the next moment, and held legs drag their feet); legs that
+    // neither pose touches are not held at all.
+    const legs = this.blendLegs || this.legsPosed;
+    const since = this.actionBlendTime - this.actionBlendLeft;
+    const keepLegs = legs ? Math.min(keepPrev, smooth01(1 - since / 0.12)) : 0;
+    for (const [idx, prevQ] of this.prevActionQ) {
+      const keep = idx >= H.thighL ? keepLegs : keepPrev;
+      if (keep <= 0.004) continue;
+      const b = bones[idx];
+      if (b) b.quaternion.slerp(prevQ, keep);
+    }
+  }
+
+  /**
+   * Advances the aim layer's own state: which aimed attack is on, how far each has faded in, and where the cannon and the
+   * claw are tracking. Runs for the proxy too, so the muzzle and the palm behave the same in a headless test.
+   */
+  private stepAimState(dt: number, input: TiamatPoseInput): void {
+    const act = input.clawAction;
+    const gunOn = act === 'vulcan_windup' || act === 'vulcan_fire';
+    const blastOn = act === 'palm_charge' || act === 'palm_blast_release';
+    const throwOn = act === 'grab_hold' || act === 'throw_release';
+    const palmOn = !blastOn && !throwOn && (input.palmAimActive ?? (input.palmShotPhase ?? 0) > 0.01);
+    const gunWas = this.gunFade.value;
+    const clawWas = Math.max(this.palmFade.value, this.blastFade.value);
+    this.gunFade.step(dt, gunOn, 0.42, 0.6);
+    this.palmFade.step(dt, palmOn, TIMING.palmRaise * 0.85, 0.3);
+    this.blastFade.step(dt, blastOn, 0.3, 0.34);
+    this.throwFade.step(dt, throwOn, 0.12, 0.3);
+    this.gunKick *= Math.exp(-13 * dt);
+    this.palmKick *= Math.exp(-8 * dt);
+
+    const yaw = this.root.rotation.y;
+    const pos = this.root.position;
+    _qRoot.setFromAxisAngle(Y_AXIS, yaw);
+    const aim = input.aimPoint ?? null;
+
+    // The cannon. Starting, it swings up from where the carry points it; done, it swings back ahead of him as it lowers.
+    if (gunOn || this.gunFade.value > 0) {
+      _pivot.copy(GUN_PIVOT).applyQuaternion(_qRoot).add(pos);
+      let wantYaw = yaw + input.vulcanYaw, wantPitch = input.vulcanPitch, dist = 40;
+      if (!gunOn) {
+        wantYaw = yaw;
+        wantPitch = -0.05;
+      } else if (aim) {
+        _aimDir.subVectors(aim, _pivot);
+        dist = Math.max(4, _aimDir.length());
+        wantYaw = Math.atan2(_aimDir.x, _aimDir.z);
+        wantPitch = Math.atan2(_aimDir.y, Math.hypot(_aimDir.x, _aimDir.z));
+      }
+      if (gunWas <= 0) this.gunAim.reset(yaw - 0.08, -0.42);
+      this.gunAim.step(dt, wantYaw, wantPitch, yaw, AIM.gunYawRight, AIM.gunYawLeft, AIM.gunPitchDown, AIM.gunPitchUp);
+      dirFromYawPitch(_aimDir, this.gunAim.yaw, this.gunAim.pitch);
+      this.gunAimPoint.copy(_pivot).addScaledVector(_aimDir, dist);
+    }
+
+    // The claw. It is raised straight onto its aim, then tracks.
+    if (palmOn || blastOn || clawWas > 0) {
+      _pivot.copy(CLAW_PIVOT).applyQuaternion(_qRoot).add(pos);
+      let wantYaw = yaw + input.headYaw, wantPitch = input.headPitch, dist = 40;
+      if (aim) {
+        _aimDir.subVectors(aim, _pivot);
+        dist = Math.max(4, _aimDir.length());
+        wantYaw = Math.atan2(_aimDir.x, _aimDir.z);
+        wantPitch = Math.atan2(_aimDir.y, Math.hypot(_aimDir.x, _aimDir.z));
+      } else if (!palmOn && !blastOn) {
+        wantYaw = this.clawAim.yaw;
+        wantPitch = this.clawAim.pitch;
+      }
+      if (clawWas <= 0) {
+        this.clawAim.reset(
+          yaw + clamp(wrapPi(wantYaw - yaw), AIM.clawYawRight, AIM.clawYawLeft),
+          clamp(wantPitch, AIM.clawPitchDown, AIM.clawPitchUp),
+        );
+      }
+      this.clawAim.step(dt, wantYaw, wantPitch, yaw, AIM.clawYawRight, AIM.clawYawLeft, AIM.clawPitchDown, AIM.clawPitchUp);
+      dirFromYawPitch(_aimDir, this.clawAim.yaw, this.clawAim.pitch);
+      this.clawAimPoint.copy(_pivot).addScaledVector(_aimDir, dist);
+    }
+
+    // The throw: its direction, and where in its arc the claw is, are kept for the fade-out after it.
+    if (throwOn) {
+      if (input.throwDir && input.throwDir.lengthSq() > 0.25) this.throwDirKept.copy(input.throwDir).normalize();
+      else if (this.throwFade.value <= dt / 0.12 + 1e-6) this.throwDirKept.set(Math.sin(yaw), 0.18, Math.cos(yaw)).normalize();
+      const p = clamp(input.clawPhase, 0, 1);
+      const elev = Math.asin(clamp(this.throwDirKept.y, -0.5, 0.8));
+      if (act === 'grab_hold') throwGripDuringHold(this.throwGrip, p, elev);
+      else throwGripAfterRelease(this.throwGrip, p, elev);
+      this.throwCoilNow = throwCoil(act as 'grab_hold' | 'throw_release', p);
+    } else if (this.throwFade.value > 0) {
+      this.throwCoilNow *= Math.exp(-9 * dt);
+    }
+
+    // The charged blast: how far the shove has gone, kept while it fades.
+    if (act === 'palm_charge') this.blastShove = 0;
+    else if (act === 'palm_blast_release') this.blastShove = palmShove(clamp(input.clawPhase, 0, 1));
+    else if (this.blastFade.value <= 0) this.blastShove = 0;
+  }
+
+  /**
+   * Layers 3 and 4. Turns the trunk part of the way toward whatever is being aimed at, jolts it with recoil and damage,
+   * then solves the gun arm so the cannon's bore passes through the tracked aim point, and the claw arm for a palm
+   * shot, the charged blast or the throw. Each is blended in by its own weight; at full weight the cannon and the palm
+   * are exact, whatever the trunk and the legs are doing under them.
+   */
+  private applyAimLayer(dt: number, input: TiamatPoseInput): void {
+    const bones = this.char?.bones;
+    if (!bones) return;
+    const hips = bones[H.hips], spine = bones[H.spine], chest = bones[H.chest], head = bones[H.head];
+    const upperR = bones[H.upperArmR], foreR = bones[H.foreArmR];
+    const upperL = bones[H.upperArmL], foreL = bones[H.foreArmL], handL = bones[H.handL];
+    const wGun = this.gunFade.eased, wPalm = this.palmFade.eased, wBlast = this.blastFade.eased, wThrow = this.throwFade.eased;
+    const yaw = this.root.rotation.y;
+    const act = input.clawAction;
+    const p = clamp(input.clawPhase, 0, 1);
+    const sum = wGun + wPalm + wBlast + wThrow;
+
+    // ---- Trunk ---------------------------------------------------------------------------------------------------
+    if (sum > 0.001 && hips && spine && chest) {
+      let turn = 0, lean = 0, shift = 0;
+      if (wGun > 0) {
+        // Bladed a little, right shoulder back, and leaning into the gun; back as it elevates.
+        const rel = wrapPi(this.gunAim.yaw - yaw);
+        turn += wGun * (clamp(rel * AIM.trunkYawShare, -AIM.trunkYawMax, AIM.trunkYawMax) - 0.08);
+        lean += wGun * (0.1 - clamp(this.gunAim.pitch * AIM.trunkPitchShare, -AIM.trunkPitchMax, AIM.trunkPitchMax));
+      }
+      if (wPalm > 0) {
+        // Left shoulder driven forward behind the palm: more with each thrust.
+        const rel = wrapPi(this.clawAim.yaw - yaw);
+        const out = palmPunch(clamp(input.palmShotPhase ?? 0, 0, 1));
+        turn += wPalm * (clamp(rel * 0.5, -0.5, 0.5) - 0.12 - 0.12 * out);
+        lean += wPalm * (0.05 + 0.05 * out - clamp(this.clawAim.pitch * 0.22, -0.2, 0.2));
+      }
+      if (wBlast > 0) {
+        // Coiled away from the target while it charges, then thrown through the shove and held.
+        const rel = wrapPi(this.clawAim.yaw - yaw);
+        const coil = act === 'palm_charge' ? smooth01(p * 1.25) : 1;
+        const s = this.blastShove;
+        const settle = act === 'palm_blast_release' ? smooth01((p - 0.5) / 0.5) : 1;
+        const tremor = act === 'palm_charge' ? Math.sin(this.animTime * 44) * 0.018 * coil : 0;
+        turn += wBlast * (clamp(rel * 0.5, -0.45, 0.45) + 0.46 * coil * (1 - s) - 0.34 * s * (1 - 0.55 * settle) + tremor);
+        lean += wBlast * (-0.07 * coil * (1 - s) + 0.2 * s * (1 - 0.6 * settle) - 0.1 * this.palmKick
+          - clamp(this.clawAim.pitch * 0.2, -0.18, 0.18));
+        shift += wBlast * (-0.1 * coil * (1 - s) + 0.16 * s * (1 - 0.6 * settle));
+      }
+      if (wThrow > 0) {
+        // Wound back with the left shoulder behind, then driven through the release.
+        const rel = wrapPi(Math.atan2(this.throwDirKept.x, this.throwDirKept.z) - yaw);
+        const coil = this.throwCoilNow;
+        turn += wThrow * (clamp(rel * 0.75, -0.75, 0.75) - 0.58 * coil);
+        lean += wThrow * (coil < 0 ? 0.2 * coil : 0.26 * coil);
+        shift += wThrow * 0.15 * coil;
+      }
+      const w = Math.min(1, sum);
+      turn /= sum;
+      lean /= sum;
+      shift /= sum;
+
+      // Where the chest is turned to now, measured off his heading, and the difference made up over spine and chest.
+      _qChest.copy(hips.quaternion).multiply(spine.quaternion).multiply(chest.quaternion);
+      _v0.set(0, 0, 1).applyQuaternion(_qChest);
+      const delta = (turn - Math.atan2(_v0.x, _v0.z)) * w;
+      spine.quaternion.premultiply(_qLayer.setFromAxisAngle(Y_AXIS, delta * 0.42));
+      chest.quaternion.premultiply(_qLayer.setFromAxisAngle(Y_AXIS, delta * 0.58));
+      spine.quaternion.multiply(_qLayer.setFromAxisAngle(X_AXIS, lean * w * 0.45));
+      chest.quaternion.multiply(_qLayer.setFromAxisAngle(X_AXIS, lean * w * 0.55));
+      // The head keeps its own line: most of the trunk's turn and lean is taken back out of it.
+      if (head) {
+        head.quaternion.premultiply(_qLayer.setFromAxisAngle(Y_AXIS, -delta * 0.7));
+        head.quaternion.multiply(_qLayer.setFromAxisAngle(X_AXIS, -lean * w * 0.7));
+      }
+      // The cannon is two metres of barrel carried low: an arm that is not aiming it is tipped back by as much as the
+      // trunk leans, so a lunge never drives the flash cage into the ground.
+      if (upperR && lean > 0 && wGun < 1) {
+        upperR.quaternion.premultiply(_qLayer.setFromAxisAngle(X_AXIS, -lean * w * (1 - wGun)));
+      }
+      // Weight onto the back foot or the front one.
+      hips.position.z += shift * w;
+      hips.position.y -= Math.abs(shift) * w * 0.35;
+    }
+
+    // ---- Recoil and flinch: they jolt the trunk and the shoulders; the arms are solved after, so the aim holds -------
+    this.applyDamageFlinch(dt, input.damageFlinch ?? 0);
+    const kick = this.gunKick * wGun;
+    if (kick > 0.01 && spine && chest) {
+      const buzz = Math.sin(this.animTime * 61);
+      spine.quaternion.multiply(_qLayer.setFromEuler(_euler.set(-0.012 * kick, -0.012 * kick, 0)));
+      chest.quaternion.multiply(_qLayer.setFromEuler(_euler.set(-0.02 * kick + buzz * 0.006 * kick, -0.032 * kick, 0.01 * kick * buzz)));
+    }
+
+    // ---- Gun arm: the bore through the tracked aim point ------------------------------------------------------------
+    if (wGun > 0.001 && chest && upperR && foreR) {
+      chest.getWorldQuaternion(_qChest);
+      upperR.getWorldPosition(_shoulder);
+      // The elbow is bent to hold the gun at chest height, more as it elevates; each round drives it back a little.
+      const pitch = this.gunAim.pitch;
+      const spinUp = act === 'vulcan_windup' ? Math.sin(this.animTime * 28) * 0.012 * p : 0;
+      const bend = 0.62 + 0.24 * Math.max(0, pitch) - 0.12 * Math.max(0, -pitch) + 0.085 * kick + spinUp;
+      solveGunArm(_armGun, _qChest, _shoulder, foreR.position, this.gunAimPoint, bend, -0.1 - 0.02 * kick);
+      upperR.quaternion.slerp(_armGun.upper, wGun);
+      foreR.quaternion.slerp(_armGun.fore, wGun);
+    }
+
+    // ---- Claw arm --------------------------------------------------------------------------------------------------
+    if ((wPalm > 0.001 || wBlast > 0.001 || wThrow > 0.001) && chest && upperL && foreL) {
+      chest.getWorldQuaternion(_qChest);
+      upperL.getWorldPosition(_shoulder);
+      const l1 = this.clawUpperVec.length(), l2 = this.palmTip.length();
+
+      if (wThrow > 0.001) {
+        // The grip follows the throw's path, laid out along the way the body will fly.
+        const d = this.throwDirKept;
+        const len = Math.hypot(d.x, d.z) || 1;
+        _fwd.set(d.x / len, 0, d.z / len);
+        _left.set(_fwd.z, 0, -_fwd.x);
+        const g = this.throwGrip;
+        // The path hangs off where his shoulder stands when he is squared up to the throw, not off the shoulder bone:
+        // the trunk's own wind and drive would otherwise bend the claw's line away from the way the body is to go.
+        _hand.copy(this.root.position).addScaledVector(_left, CLAW_PIVOT.x).addScaledVector(UP, CLAW_PIVOT.y)
+          .addScaledVector(_fwd, g.x).addScaledVector(UP, g.y).addScaledVector(_left, g.z);
+        _pole.copy(_left).multiplyScalar(0.9).addScaledVector(UP, -0.5).addScaledVector(_fwd, -0.4);
+        solveReachArm(_armClaw, _qChest, _shoulder, this.clawUpperVec, this.gripTip, _hand, _pole, 0.99);
+        upperL.quaternion.slerp(_armClaw.upper, wThrow);
+        foreL.quaternion.slerp(_armClaw.fore, wThrow);
+        if (handL) handL.quaternion.slerp(_qLayer.identity(), wThrow);
+      }
+
+      if (wBlast > 0.001) {
+        // Cradle: the hub drawn in beside the ribs, elbow back, the orb held in front of it. Shove: straight down the
+        // line to the target, the forearm laid on that line as it straightens.
+        _aimDir.subVectors(this.clawAimPoint, _shoulder).normalize();
+        const len = Math.hypot(_aimDir.x, _aimDir.z) || 1;
+        _fwd.set(_aimDir.x / len, 0, _aimDir.z / len);
+        _left.set(_fwd.z, 0, -_fwd.x);
+        const s = this.blastShove;
+        const tremor = act === 'palm_charge' ? Math.sin(this.animTime * 44) * 0.02 * p : 0;
+        const draw = act === 'palm_charge' ? smooth01(p * 1.4) : 1;
+        // In to the cradle from a half-raised guard, so the charge reads as a draw back.
+        _hand.copy(_shoulder)
+          .addScaledVector(_fwd, 0.62 - 0.5 * draw + tremor)
+          .addScaledVector(_left, 0.1 + 0.1 * draw)
+          .addScaledVector(UP, -0.5 - 0.22 * draw + tremor);
+        _v1.copy(_shoulder).addScaledVector(_aimDir, reachForBend(l1, l2, PALM_BEND_OUT + 0.45 * this.palmKick));
+        _hand.lerp(_v1, s);
+        _pole.copy(_fwd).multiplyScalar(-1).addScaledVector(_left, 0.55).addScaledVector(UP, -0.3);
+        _v1.copy(_left).multiplyScalar(0.75).addScaledVector(UP, -0.65);
+        _pole.lerp(_v1, s);
+        solveReachArm(_armClaw, _qChest, _shoulder, this.clawUpperVec, this.palmTip, _hand, _pole, 0.9995);
+        if (s > 0.001) {
+          _qUpper.copy(_qChest).multiply(_armClaw.upper);
+          _hint.copy(X_AXIS).applyQuaternion(_qLayer.copy(_qUpper).multiply(_armClaw.fore));
+          aimForearm(_qLayer, _qUpper, _armClaw.elbow, this.clawAimPoint, this.clawLine, X_AXIS, _hint);
+          _armClaw.fore.slerp(_qLayer, smooth01(s));
+        }
+        upperL.quaternion.slerp(_armClaw.upper, wBlast);
+        foreL.quaternion.slerp(_armClaw.fore, wBlast);
+        if (handL) handL.quaternion.slerp(_qLayer.identity(), wBlast);
+      }
+
+      if (wPalm > 0.001) {
+        // Arm straight out at the target. Between orbs the elbow snaps back and drives out again; the forearm, and so
+        // the palm, stays on the line to the target throughout.
+        _aimDir.subVectors(this.clawAimPoint, _shoulder).normalize();
+        const len = Math.hypot(_aimDir.x, _aimDir.z) || 1;
+        _left.set(_aimDir.z / len, 0, -_aimDir.x / len);
+        const out = palmPunch(clamp(input.palmShotPhase ?? 0, 0, 1));
+        const bend = PALM_BEND_BACK + (PALM_BEND_OUT - PALM_BEND_BACK) * out;
+        _hand.copy(_shoulder).addScaledVector(_aimDir, reachForBend(l1, l2, bend));
+        _pole.copy(_left).multiplyScalar(0.75).addScaledVector(UP, -0.65);
+        solveReachArm(_armClaw, _qChest, _shoulder, this.clawUpperVec, this.palmTip, _hand, _pole, 0.9995);
+        _qUpper.copy(_qChest).multiply(_armClaw.upper);
+        _hint.copy(X_AXIS).applyQuaternion(_qLayer.copy(_qUpper).multiply(_armClaw.fore));
+        aimForearm(_qLayer, _qUpper, _armClaw.elbow, this.clawAimPoint, this.clawLine, X_AXIS, _hint);
+        upperL.quaternion.slerp(_armClaw.upper, wPalm);
+        foreL.quaternion.slerp(_qLayer, wPalm);
+        if (handL) handL.quaternion.slerp(_qLayer.identity(), wPalm);
+      }
+    }
+  }
+
+  /**
+   * The proxy (headless tests, and the moment before the baked mesh arrives): one pivot for the cannon at the elbow
+   * and one for the claw at the wrist. Both aim exactly as the real arms do, so the muzzle, the bore and the palm give
+   * the controller the same answers.
+   */
+  private poseFallback(input: TiamatPoseInput): void {
+    const yaw = this.root.rotation.y;
+    _qRoot.setFromAxisAngle(Y_AXIS, yaw);
+    const fore = this.fallbackForeArmR;
+    fore.rotation.set(-Math.PI * 0.5 - clamp(input.vulcanPitch, -0.45, 0.55), 0, 0);
+    const wGun = this.gunFade.eased;
+    if (wGun > 0.001) {
+      _elbow.copy(fore.position).applyQuaternion(_qRoot).add(this.root.position);
+      _aimDir.subVectors(this.gunAimPoint, _elbow).normalize();
+      quatFromAxes(_qLayer, GUN_BORE_LOCAL, GUN_TOP_LOCAL, _aimDir, gunTopFor(_hint, _aimDir, 0));
+      fore.quaternion.slerp(_qUpper.copy(_qRoot).invert().multiply(_qLayer), wGun);
+    }
+
+    const hand = this.fallbackHandL;
+    const palmActive = this.palmFade.value > 0 || input.clawAction === 'palm_charge' || input.clawAction === 'palm_blast_release';
+    const restY = WRIST_Y * TIAMAT_SCALE;
+    const liftY = input.clawAction === 'grab_hold'
+      ? restY + 1.3
+      : palmActive
+        ? restY + 0.7
+        : restY;
+    const pushZ = input.clawAction === 'grab_hold'
+      ? 0.65
+      : palmActive
+        ? 0.78
+        : 0.02 * TIAMAT_SCALE;
+    hand.position.set(WRIST_X * TIAMAT_SCALE, liftY, pushZ);
+    hand.quaternion.identity();
+    const wClaw = Math.max(this.palmFade.eased, input.clawAction === 'palm_blast_release' ? this.blastFade.eased : 0);
+    if (wClaw > 0.001) {
+      _elbow.copy(hand.position).applyQuaternion(_qRoot).add(this.root.position);
+      _aimDir.subVectors(this.clawAimPoint, _elbow).normalize();
+      _hint.copy(X_AXIS).applyQuaternion(_qRoot);
+      quatFromAxes(_qLayer, this.clawLine, X_AXIS, _aimDir, _hint);
+      hand.quaternion.slerp(_qUpper.copy(_qRoot).invert().multiply(_qLayer), wClaw);
     }
   }
 
@@ -1365,38 +1848,28 @@ export class TiamatModel {
     const shinR = bones[H.shinR];
 
     const p = clamp(input.clawPhase, 0, 1);
-    const vPitch = clamp(input.vulcanPitch, -0.45, 0.55);
 
     // ---- Right arm (30 mm rotary vulcan) base posture — overridden below by specific full-body moves ----
     let rightArmHandled = false;
 
     if (input.clawAction === 'vulcan_windup' || input.clawAction === 'vulcan_fire') {
-      rightArmHandled = true;
+      // The legs and the bracing claw are posed here. The trunk and the gun arm belong to the aim layer, which turns
+      // them onto the target; under it the gun arm is in its carry.
       const isFiring = input.clawAction === 'vulcan_fire';
       const raise = isFiring ? 1 : clamp(p * 1.35, 0, 1);
-      const jitter = isFiring ? Math.sin(this.animTime * 55) * 0.045 : Math.sin(this.animTime * 28) * 0.02 * p;
+      // While he turns his feet to bring a target into the arc, the stance lets go and the animator steps him round.
+      const hold = 0.72 * (1 - 0.9 * clamp(input.pivoting ?? 0, 0, 1));
 
-      // Planted wide gunnery stance: slight squat & twist right shoulder forward into the recoil
+      // Planted wide gunnery stance: a slight squat
       if (thighL && thighR && shinL && shinR) {
         this.legsPosed = true;
         _qOverride.setFromEuler(_euler.set(-0.22 * raise, 0, 0.12 * raise));
-        thighL.quaternion.slerp(_qOverride, 0.72);
+        thighL.quaternion.slerp(_qOverride, hold);
         _qOverride.setFromEuler(_euler.set(-0.14 * raise, 0, -0.14 * raise));
-        thighR.quaternion.slerp(_qOverride, 0.72);
+        thighR.quaternion.slerp(_qOverride, hold);
         _qOverride.setFromEuler(_euler.set(0.28 * raise, 0, 0));
-        shinL.quaternion.slerp(_qOverride, 0.72);
-        shinR.quaternion.slerp(_qOverride, 0.72);
-      }
-      if (chest) {
-        _qOverride.setFromEuler(_euler.set(0.14 * raise + jitter * 0.5, -0.22 * raise, 0));
-        chest.quaternion.slerp(_qOverride, 0.85);
-      }
-      if (upperR && foreR) {
-        const aimX = -0.22 - raise * (0.98 + vPitch) + jitter;
-        _qOverride.setFromEuler(_euler.set(aimX, 0.12 * raise, -0.12));
-        upperR.quaternion.slerp(_qOverride, 0.94);
-        _qOverride.setFromEuler(_euler.set(-0.88 + raise * 0.56, 0, 0));
-        foreR.quaternion.slerp(_qOverride, 0.94);
+        shinL.quaternion.slerp(_qOverride, hold);
+        shinR.quaternion.slerp(_qOverride, hold);
       }
       if (upperL && foreL) {
         // Left siege claw pulled back & braced out for counterweight
@@ -1611,60 +2084,30 @@ export class TiamatModel {
         foreR.quaternion.slerp(_qOverride, 0.95);
       }
     } else if (input.clawAction === 'palm_charge' || input.clawAction === 'palm_blast_release') {
+      // The stance and the cannon arm (held low as ballast) are posed here. The trunk's coil and the claw arm's draw
+      // and shove belong to the aim layer.
       rightArmHandled = true;
       const isRelease = input.clawAction === 'palm_blast_release';
-      const chargeAmt = isRelease ? 1 : p;
-      const tremor = isRelease ? 0 : Math.sin(this.animTime * 44) * 0.04 * chargeAmt;
+      const chargeAmt = isRelease ? 1 : smooth01(p * 1.6);
+      const drive = isRelease ? palmShove(p) : 0;
 
-      // Planted Kamehameha/iron-palm charging stance -> explosive forward palm blast!
+      // Planted stance: left foot back as he draws, weight driven onto the front leg as he shoves
       if (thighL && thighR && shinL && shinR) {
         this.legsPosed = true;
-        _qOverride.setFromEuler(_euler.set(-0.26, 0, 0.14));
-        thighL.quaternion.slerp(_qOverride, 0.76);
-        _qOverride.setFromEuler(_euler.set(-0.18, 0, -0.14));
-        thighR.quaternion.slerp(_qOverride, 0.76);
-        _qOverride.setFromEuler(_euler.set(0.34, 0, 0));
-        shinL.quaternion.slerp(_qOverride, 0.76);
-        shinR.quaternion.slerp(_qOverride, 0.76);
+        _qOverride.setFromEuler(_euler.set(-0.26 - 0.1 * drive, 0, 0.14));
+        thighL.quaternion.slerp(_qOverride, 0.76 * chargeAmt);
+        _qOverride.setFromEuler(_euler.set(-0.18 - 0.16 * drive, 0, -0.14));
+        thighR.quaternion.slerp(_qOverride, 0.76 * chargeAmt);
+        _qOverride.setFromEuler(_euler.set(0.34 + 0.1 * drive, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.76 * chargeAmt);
+        _qOverride.setFromEuler(_euler.set(0.34 + 0.2 * drive, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.76 * chargeAmt);
       }
-      if (!isRelease) {
-        // Windup: coil torso back left, pull open left palm close to chest cradling the glowing crimson sun!
-        if (chest) {
-          _qOverride.setFromEuler(_euler.set(-0.08 * chargeAmt, -0.44 * chargeAmt + tremor, -0.06 * chargeAmt));
-          chest.quaternion.slerp(_qOverride, 0.88);
-        }
-        if (upperL && foreL) {
-          _qOverride.setFromEuler(_euler.set(-0.55 - 0.55 * chargeAmt + tremor, -0.52 * chargeAmt, 0.58 + 0.18 * chargeAmt));
-          upperL.quaternion.slerp(_qOverride, 0.94);
-          _qOverride.setFromEuler(_euler.set(-1.05 - 0.32 * chargeAmt, 0.25, 0));
-          foreL.quaternion.slerp(_qOverride, 0.94);
-        }
-        if (upperR && foreR) {
-          _qOverride.setFromEuler(_euler.set(0.22 * chargeAmt, -0.25 * chargeAmt, -0.45 * chargeAmt));
-          upperR.quaternion.slerp(_qOverride, 0.85);
-          _qOverride.setFromEuler(_euler.set(-0.9, 0, 0));
-          foreR.quaternion.slerp(_qOverride, 0.85);
-        }
-      } else {
-        // Release: violent forward torso snap + full left-arm palm shove!
-        const snap = 1 - Math.pow(1 - Math.min(1, p * 2.6), 3);
-        const kick = Math.sin(p * Math.PI) * 0.18;
-        if (chest) {
-          _qOverride.setFromEuler(_euler.set(0.16 * snap - kick, -0.44 + 0.86 * snap, 0.05 * snap));
-          chest.quaternion.slerp(_qOverride, 0.92);
-        }
-        if (upperL && foreL) {
-          _qOverride.setFromEuler(_euler.set(-1.1 - 0.42 * snap - clamp(input.headPitch, -0.4, 0.45), 0.18 * snap, 0.12));
-          upperL.quaternion.slerp(_qOverride, 0.96);
-          _qOverride.setFromEuler(_euler.set(-0.18 * (1 - snap * 0.7), 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.96);
-        }
-        if (upperR && foreR) {
-          _qOverride.setFromEuler(_euler.set(0.32 * snap, -0.28, -0.42));
-          upperR.quaternion.slerp(_qOverride, 0.85);
-          _qOverride.setFromEuler(_euler.set(-1.0, 0, 0));
-          foreR.quaternion.slerp(_qOverride, 0.85);
-        }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(0.22 * chargeAmt + 0.1 * drive, -0.25 * chargeAmt, -0.45 * chargeAmt));
+        upperR.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(-0.9 - 0.1 * drive, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.85);
       }
     } else if (input.clawAction === 'taunt_chestbeat') {
       rightArmHandled = true;
@@ -1888,48 +2331,18 @@ export class TiamatModel {
 
     // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt/melee stance
     if (!rightArmHandled && upperR && foreR) {
-      const firing = input.vulcanSpinRate > 0.05;
-      if (firing) {
-        _qOverride.setFromEuler(_euler.set(-1.18 - vPitch, 0.05, -0.10));
-        upperR.quaternion.slerp(_qOverride, 0.94);
-        _qOverride.setFromEuler(_euler.set(-0.34, 0, 0));
-        foreR.quaternion.slerp(_qOverride, 0.94);
-      } else {
-        // Heavy-gunner low-ready carry: upper arm slightly back, elbow bent forward so cannon angles menacingly ahead.
-        // The cannon is two metres from elbow to muzzle, so the elbow is bent well up and held there firmly: at a full
-        // charge the arm's swing must not dip the flash cage into the ground.
-        _qOverride.setFromEuler(_euler.set(-0.22, -0.05, -0.14));
-        upperR.quaternion.slerp(_qOverride, 0.84);
-        _qOverride.setFromEuler(_euler.set(-1.14, 0, 0));
-        foreR.quaternion.slerp(_qOverride, 0.9);
-      }
+      // Heavy-gunner low-ready carry: upper arm slightly back, elbow bent forward so cannon angles menacingly ahead.
+      // The cannon is two metres from elbow to muzzle, so the elbow is bent well up and held there firmly: at a full
+      // charge the arm's swing must not dip the flash cage into the ground. To fire, the aim layer raises it from here.
+      _qOverride.setFromEuler(_euler.set(-0.22, -0.05, -0.14));
+      upperR.quaternion.slerp(_qOverride, 0.84);
+      _qOverride.setFromEuler(_euler.set(-1.14, 0, 0));
+      foreR.quaternion.slerp(_qOverride, 0.9);
     }
 
-    // ---- Left siege claw mobile / eye-beam gestures ----
+    // ---- Eye-beam stance. (The grab, the throw and the palm shots are the aim layer's: `applyAimLayer`.) ----
     if (!rightArmHandled && upperL && foreL) {
       switch (input.clawAction) {
-        case 'grab_hold': {
-          // Hoist grabbed soldier menacingly up & forward in his left siege claw while striding!
-          const lift = Math.min(1, p * 2.2);
-          _qOverride.setFromEuler(_euler.set(-1.35 - lift * 0.95, 0.16, 0.28));
-          upperL.quaternion.slerp(_qOverride, 0.94);
-          _qOverride.setFromEuler(_euler.set(-0.45 - lift * 0.25, 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.94);
-          break;
-        }
-        case 'throw_release': {
-          // Explosive forward bowling-ball whip!
-          const whip = 1 - Math.pow(1 - p, 2);
-          _qOverride.setFromEuler(_euler.set(-2.35 + whip * 2.1, -0.36 * whip, 0.22));
-          upperL.quaternion.slerp(_qOverride, 0.96);
-          _qOverride.setFromEuler(_euler.set(-0.68 * (1 - whip), 0, 0));
-          foreL.quaternion.slerp(_qOverride, 0.96);
-          if (chest) {
-            _qOverride.setFromEuler(_euler.set(0.16 * whip, 0.38 * whip - 0.18, 0));
-            chest.quaternion.slerp(_qOverride, 0.68);
-          }
-          break;
-        }
         case 'roar': {
           // Spread arms wide & plant wide stance during twin red eye-beam charge & vaporization!
           const power = 0.55 + 0.45 * Math.sin(this.animTime * 22) * 0.15;
@@ -1945,7 +2358,6 @@ export class TiamatModel {
           }
           if (thighL && thighR && shinL && shinR) {
             this.legsPosed = true;
-        this.legsPosed = true;
             _qOverride.setFromEuler(_euler.set(-0.20, 0, 0.14));
             thighL.quaternion.slerp(_qOverride, 0.68);
             _qOverride.setFromEuler(_euler.set(-0.18, 0, -0.14));
@@ -1956,25 +2368,8 @@ export class TiamatModel {
           }
           break;
         }
-        default: {
-          // Mobile uncharged crimson palm-shot overlay while running or standing!
-          const sp = clamp(input.palmShotPhase ?? 0, 0, 1);
-          if (sp > 0.01) {
-            const thrust = sp < 0.35
-              ? sp / 0.35
-              : Math.max(0, 1 - (sp - 0.35) / 0.65);
-            const aimP = clamp(input.headPitch, -0.38, 0.45);
-            _qOverride.setFromEuler(_euler.set(-1.38 * thrust - aimP * thrust, 0.16 * thrust, 0.14 * thrust));
-            upperL.quaternion.slerp(_qOverride, 0.92 * thrust);
-            _qOverride.setFromEuler(_euler.set(-0.22 * thrust, 0, 0));
-            foreL.quaternion.slerp(_qOverride, 0.9 * thrust);
-            if (chest) {
-              _qOverride.setFromEuler(_euler.set(0.06 * thrust, 0.22 * thrust, 0));
-              chest.quaternion.slerp(_qOverride, 0.45 * thrust);
-            }
-          }
+        default:
           break;
-        }
       }
     }
 
@@ -1986,18 +2381,6 @@ export class TiamatModel {
     if (chest && input.clawAction === 'roar') {
       _qOverride.setFromEuler(_euler.set(-0.16, 0, 0));
       chest.quaternion.slerp(_qOverride, 0.52);
-    }
-
-    // Smoothly blend across discrete action transitions (zero popping on entry or exit!)
-    if (this.actionBlendLeft > 0) {
-      this.actionBlendLeft = Math.max(0, this.actionBlendLeft - dt);
-      const keepPrev = clamp(this.actionBlendLeft / 0.14, 0, 1);
-      if (keepPrev > 0.005) {
-        for (const [idx, prevQ] of this.prevActionQ) {
-          const b = bones[idx];
-          if (b) b.quaternion.slerp(prevQ, keepPrev);
-        }
-      }
     }
   }
 

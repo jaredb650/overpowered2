@@ -206,3 +206,79 @@ drawn. `ui/hud/minimap.ts` reads `ctx.allies.allies` directly.
   from a mounted gun.
 - **Followers do not use jump links or pads,** and a player who parkours away loses them until he walks back.
 - **Mortar teams** are a later piece.
+
+## TIAMAT: how he is animated
+
+TIAMAT (`src/allies/tiamat/`) is not one of the soldiers above: he is a boss-sized ally with his own controller
+(`controller.ts`), rig (`model.ts`) and voice (`radio.ts`, `lines.ts`). This section is his animation as built. The maths is
+in `anim.ts` and has its own tests (`anim.test.ts`); `tiamat.test.ts` holds the controller's side.
+
+**The rule everything else follows: a shot goes where the weapon is pointing.** Cannon rounds leave the muzzle along the
+real bore (inside the gun's own 0.028 rad cone); palm orbs leave the palm along the forearm; a thrown body leaves the claw
+along the line the claw is travelling. The pose is solved onto the target first, and the shot is let go after the rig has
+been posed for the frame (`releaseAimedShots`), so barrel, muzzle flash, tracer and hit all agree.
+
+### Layers (bottom to top, every frame in `TiamatModel.update`)
+
+| Layer | Where | What it does |
+|---|---|---|
+| 1. Walk | `HumanoidAnimator` (`tiamat` gait style) | Legs, hips, stride, idle arms. It is given a stand-in root (`gaitFrame`) that carries his real heading, so planted feet hold their ground when he turns and step round instead of swivelling with him. |
+| 2. Action | `applyCombatBoneOverrides` + `applyActionCrossfade` | One pose per `TiamatClawAction` (stances, howitzer, leap, melee, rip, taunts, eye beams). A change of action is cross-faded from the pose he was in over `blendTimeFor()` seconds: 0.10 into a blow, 0.14 into a grab, 0.18 to 0.30 into a wind-up, 0.24 to 0.34 back to idle. Legs let go of a stance in 0.12 s; legs no pose touches are never held. |
+| 3. Aim | `stepAimState` + `applyAimLayer` | Turns the trunk part of the way to the aim point (58 % of the yaw up to 0.62 rad, 30 % of the pitch up to 0.26 rad, split 42/58 over spine and chest), then solves an arm onto it. Each aimed attack has its own weight that fades in and out: cannon 0.42 s in / 0.6 s out, palm burst 0.17 / 0.3, charged blast 0.3 / 0.34, throw 0.12 / 0.3. |
+| 4. Additive | inside `applyAimLayer` | Cannon recoil (trunk and shoulder jolt, elbow driven back 0.085 rad a round), palm kick, damage flinch. They go on *before* the arm is solved, so they shake him without moving the line of fire. |
+
+### The cannon (`vulcan_windup`, `vulcan_fire`)
+
+- `AimTracker` follows the aim point like a heavy powered mount: a spring at 11 rad/s with damping 0.6, slew limited to
+  2.6 rad/s (150 degrees a second) and 26 rad/s² of acceleration. A new target is swung onto at the rate limit and overshoots
+  by one to two degrees; a target that moves steadily is tracked without falling behind (the damping acts on the difference
+  between the gun's speed and the target's).
+- `solveGunArm` lays the bore through the tracked point. The cannon is the forearm, so its bore passes through the elbow: the
+  upper arm is set from the bore's direction and an elbow bend (0.62 rad, more as it elevates), which places the elbow, and the
+  forearm is then turned so the line from that elbow to the aim point is the bore. Exact for any trunk pose.
+- Reach of trunk plus arm, measured from his heading: 0.8 rad to his left (across the chest), 1.45 rad to his right, 0.7 rad
+  down, 1.15 rad up. **He holds fire while the bore is more than 3 degrees (`AIM.fireGate`) off the line to the target.** A
+  held trigger-pull is not owed later: the burst is that much shorter. Damage, rate (9.5 a second), burst length and cooldown
+  are unchanged. A target above 1.15 rad of elevation is never fired on with the cannon.
+- Standing to fire he keeps his feet where they are while the target is between 0.42 rad left and 0.95 rad right of his
+  heading. Outside that he turns his feet in place at up to 2.1 rad/s until it is well inside (`pivotWanted`, `pivotGoal`);
+  the stance lets go while he turns (`TiamatPoseInput.pivoting`) and each foot he puts down is heard.
+
+### The palm (mobile `palm_shot` burst; `palm_charge` then `palm_blast_release`)
+
+- The claw arm is posed by a two-bone reach (`solveReachArm`) and the forearm is then laid on the line from the elbow to the
+  aim point (`aimForearm`); the palm and the claw's axis are on that line, so `TiamatModel.palmAxis()` is where an orb goes.
+- Burst: an upper-body layer over the walk or run. The arm comes up for 0.2 s (`TIMING.palmRaise`) before the first orb, so
+  nothing leaves a hanging arm. On the frame of each orb the elbow is 0.14 rad off straight; between orbs it snaps back to
+  0.82 rad and drives out again (`palmPunch`). The trunk turns up to 0.5 rad toward the target. Legs are not touched.
+- Charged blast: planted. Over the charge the hub is drawn in beside the ribs with the elbow back and the trunk wound 0.46 rad
+  away; the shove takes the first 30 % of the release (0.15 s, `TIMING.palmShovePhase`, `palmShove`) and the orb leaves on the
+  frame it reaches full extension.
+
+### The throw (`grab_hold` 0.58 s, then `throw_release` 0.42 s)
+
+- While he holds the victim the controller plans the throw afresh every frame (`planThrow`): where the body is to land, and
+  the launch velocity from where the claw will be at the release. He squares up to that line as he winds up (at most 6.5 rad/s)
+  rather than snapping to it, and slows to 30 % of his speed if it is well off his line of march.
+- The claw follows a path in the throw's own frame (`throwGripDuringHold`, `throwGripAfterRelease`): hoisted in front for the
+  first 26 % of the hold, drawn back and up behind the left shoulder until 70 %, then whipped forward. At the end of the hold
+  it is at the release point and moving along the launch direction; the body is let go on that frame (the one nearest the end
+  of the hold). The follow-through carries on along the same line and down across him. The trunk winds back 0.58 rad and drives
+  through (`throwCoil`); legs keep striding.
+
+### Checking it
+
+`tools/scripts/tiamat-anim.mjs` stands him on the Test Range, scripts his aim point, forces one attack and either makes a
+contact sheet (through `tools/sheet.mjs`) or reports numbers. It runs on a build from before this system too, so the same case
+can be shot on both. Measured at 60 frames a second (old build in brackets):
+
+| Case | Result |
+|---|---|
+| Cannon, target sweeping 19 m across and 3 m up and down at 32 m | 20 of 20 rounds; bore to tracer 0.8° mean, never over 1.6° (the cone) [26° mean]; bore to target 0.3° mean, 0.4° max |
+| Cannon, target starts 90° to either side | He turns his feet during the 0.9 s wind-up; 20 of 20 rounds, bore to target under 0.7° |
+| Cannon, target jumps 100° round mid-burst | 13 rounds fired, 7 held while he turns; every round within 2.8° of the target [all 20 fired, up to 85° off the barrel] |
+| Palm burst standing, walking, running | Orb within 1.0° of the arm (its cone is 1.3°), arm within 0.7° of the target, elbow 5.7° off straight |
+| Charged blast | Orb exactly along the arm; arm 0.15° off the moving target |
+| Throw, standing and at a run | Claw's travel on the release frame within 3.6° of the launch velocity, at 30 to 40 m/s; facing within 0.2° of the throw |
+
+Nothing of TIAMAT is sent to co-op guests (no pose, no shots): he exists on the machine that deployed him.
