@@ -88,6 +88,26 @@
 .cmd-box.orion.cracked .cmd-name { background: #ff385c; color: #140408; animation: cmd-twitch 1.7s steps(1) infinite; }
 .cmd-box.orion.cracked .cmd-text { color: #ffdbe4; }
 
+/* The Sump: Plant Ledger PA, The Remainder, Seraphim (gold & ivory), and Haywire Clone. */
+.cmd-box.ledger { --accent: #c9a45c; background: #14120c; }
+.cmd-box.ledger .cmd-name { color: #14120c; background: #c9a45c; padding: 0.12rem 0.5rem 0.04rem; }
+.cmd-box.ledger .cmd-tag { color: #9c8a62; }
+.cmd-box.ledger .cmd-text { color: #e8dec4; font-weight: 400; }
+.cmd-box.remainder { --accent: #d95a2b; background: #170b08; }
+.cmd-box.remainder .cmd-name { color: #140705; background: #d95a2b; padding: 0.12rem 0.5rem 0.04rem; letter-spacing: 0.05em; }
+.cmd-box.remainder .cmd-tag { color: #b86c48; }
+.cmd-box.remainder .cmd-text { color: #f6d5c0; font-weight: 600; }
+.cmd-box.remainder.cracked .cmd-name { animation: cmd-twitch 1.9s steps(1) infinite; }
+.cmd-box.angel { --accent: #ffc646; background: #120d06; box-shadow: 0 0 0 0.09rem #ffc646, 0 0 1.4rem rgba(255, 198, 70, 0.35), 0.32rem 0.32rem 0 #000; }
+.cmd-box.angel .cmd-name { color: #120d06; background: #ffc646; padding: 0.12rem 0.55rem 0.04rem; letter-spacing: 0.08em; }
+.cmd-box.angel .cmd-tag { color: #ffe294; }
+.cmd-box.angel .cmd-text { color: #fffcf0; font-weight: 500; }
+.cmd-box.clone_haywire { --accent: #94b86a; background: #0f140d; }
+.cmd-box.clone_haywire .cmd-name { color: #0b1008; background: #94b86a; padding: 0.12rem 0.5rem 0.04rem; }
+.cmd-box.clone_haywire .cmd-tag { color: #7e9664; }
+.cmd-box.clone_haywire .cmd-text { color: #dce8cf; font-weight: 500; }
+.cmd-box.clone_haywire.cracked .cmd-name { animation: cmd-twitch 1.5s steps(1) infinite; }
+
 /* What the box does as the Commander comes apart. */
 .cmd-box.commander.rattled .cmd-text { color: #f5e6c8; }
 .cmd-box.commander.cracked { --accent: var(--blood); }

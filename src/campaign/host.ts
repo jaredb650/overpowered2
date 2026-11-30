@@ -570,6 +570,10 @@ export class GameHost implements MissionHost {
           this.deprecationCall?.(name, arg);
           return;
         }
+        if (name.startsWith('sump.')) {
+          this.sumpCall?.(name, arg);
+          return;
+        }
         console.warn(`[campaign] nothing provides the call "${name}"`);
     }
   }
@@ -592,6 +596,8 @@ export class GameHost implements MissionHost {
   crossfireCall?: (name: string, arg: string | undefined) => void;
   /** Deprecation's OpenMind HQ & ORION-0 runtime handler (campaign/deprecation/director.ts). */
   deprecationCall?: (name: string, arg: string | undefined) => void;
+  /** The Sump's 4-map multi-part runtime handler (campaign/sump/director.ts). */
+  sumpCall?: (name: string, arg: string | undefined) => void;
 
   /** Co-op: every living player's feet (types.ts). net/mission.ts provides it; alone it is unset. */
   crowd?: () => readonly { x: number; y: number; z: number }[];

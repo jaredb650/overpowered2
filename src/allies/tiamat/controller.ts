@@ -506,6 +506,56 @@ export interface TiamatStatus {
   readonly stationary: boolean;
 }
 
+/** Optional sector leash & behavior constraints (used by Campaign Mission 8: The Sump East Rim hold). */
+export interface TiamatSectorConstraint {
+  /** Center of TIAMAT's patrol/combat sector. */
+  readonly anchor: THREE.Vector3;
+  /** Maximum horizontal distance from `anchor` during normal combat. */
+  readonly radius: number;
+  /** Optional minimum world X clamp (e.g. strictly East of `SLURRY_TRENCH.denyX`). */
+  readonly minX?: number;
+  /** Optional maximum world X clamp. */
+  readonly maxX?: number;
+  /** Optional minimum world Z clamp. */
+  readonly minZ?: number;
+  /** Optional maximum world Z clamp. */
+  readonly maxZ?: number;
+  /** When true, TIAMAT never follows/escorts the player; holds/patrols around `anchor`. */
+  readonly disablePlayerFollow?: boolean;
+  /** When true, suppresses autonomous `leap_slam` (scripted leaps still fire). */
+  readonly disableAutonomousLeap?: boolean;
+  /** Prefer targets with `x >= preferMinX` before engaging distant cross-boundary targets. */
+  readonly preferMinX?: number;
+  /** When false, ignores targets with `x < preferMinX`. Default true. */
+  readonly allowCrossBoundaryFire?: boolean;
+  /** Idle facing yaw (TIAMAT convention: 0 = +Z, -PI/2 = -X West) when at anchor with no target. */
+  readonly idleYaw?: number;
+  /** Optional movement goal inside the sector (overrides returning to `anchor` while marching). */
+  readonly moveGoal?: THREE.Vector3 | null;
+  /** When true, suppresses autonomous attacks and mobile palm bursts (e.g. farewell / exfil wave). */
+  readonly holdFire?: boolean;
+}
+
+/** Optional scripted leap overrides for `triggerLeapSlam` (backwards-compatible when omitted). */
+export interface TiamatLeapOptions {
+  /** Override maximum horizontal distance clamp (default: `TIAMAT_STATS.leapMaxRange`). */
+  readonly maxRange?: number;
+  /** Desired world peak Y height of the parabolic arc. */
+  readonly peakY?: number;
+  /** Override air flight duration in seconds. */
+  readonly duration?: number;
+  /** Override windup duration in seconds before takeoff. */
+  readonly windup?: number;
+  /** Lock exact landing target instead of tracking `targetPoint` during windup. */
+  readonly lockTarget?: boolean;
+  /** Preserve `target.y` directly instead of resampling terrain height. */
+  readonly preserveTargetY?: boolean;
+  /** Optional enemy spared from fatal slam damage so a scripted takedown executes cleanly. */
+  readonly preserveEnemy?: Enemy | null;
+  /** Optional callback invoked once upon `leap_slam` ground impact. */
+  readonly onImpact?: (at: THREE.Vector3) => void;
+}
+
 interface AllyFoeHost {
   extraFoeProvider: ((soldier: Soldier) => Foe | null) | null;
   shootableProvider?: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null;
@@ -705,6 +755,15 @@ export class TiamatAlly {
   private hasTarget = false;
   private followMode = false;
 
+  // Optional mission-level sector leash, purely-friendly immunity, and scripted cue callbacks
+  private purelyFriendly = false;
+  private sectorConstraint: TiamatSectorConstraint | null = null;
+  private leapLockedTarget = false;
+  private leapWindupDuration: number = TIAMAT_STATS.leapWindup;
+  private leapPreserveEnemy: Enemy | null = null;
+  private onLeapImpactCallback: ((at: THREE.Vector3) => void) | null = null;
+  private onJuggRipCallback: ((jugg: Enemy, at: THREE.Vector3) => void) | null = null;
+
   constructor(private readonly ctx: Ctx, materials: ModelMaterials) {
     this.model = new TiamatModel(materials, ctx);
     this.model.root.visible = false;
@@ -805,6 +864,33 @@ export class TiamatAlly {
     };
   }
 
+  /** When enabled, TIAMAT is 100% purely friendly: immune to player targeting/damage and cannot be killed. */
+  setPurelyFriendly(enabled: boolean): void {
+    this.purelyFriendly = enabled;
+    if (enabled && this.deployed && this.alive) {
+      this.health = this.maxHealth;
+      this.lastHitDamage = 0;
+      this.lastHitTimer = 0;
+      this.updateMarker();
+    }
+  }
+
+  get isPurelyFriendly(): boolean {
+    return this.purelyFriendly;
+  }
+
+  /** Applies (or clears with `null`) a sector leash & behavior constraint without altering default Badlands AI. */
+  setSectorConstraint(constraint: TiamatSectorConstraint | null): void {
+    this.sectorConstraint = constraint;
+    if (constraint?.disablePlayerFollow) {
+      this.followMode = false;
+    }
+  }
+
+  getSectorConstraint(): TiamatSectorConstraint | null {
+    return this.sectorConstraint;
+  }
+
   private get vehicles(): VehicleSystem | null {
     return (this.ctx.enemies as unknown as Partial<EnemyManager> | undefined)?.vehicles ?? null;
   }
@@ -876,6 +962,11 @@ export class TiamatAlly {
     this.palmBlastDue = false;
     this.throwDue = false;
     this.throwPlanned = false;
+    this.leapLockedTarget = false;
+    this.leapWindupDuration = TIAMAT_STATS.leapWindup;
+    this.leapPreserveEnemy = null;
+    this.onLeapImpactCallback = null;
+    this.onJuggRipCallback = null;
 
     this.model.ensureBakedCharacter();
     this.model.root.visible = true;
@@ -921,6 +1012,11 @@ export class TiamatAlly {
     this.alive = false;
     this.action = 'none';
     this.palmBurstRemaining = 0;
+    this.leapLockedTarget = false;
+    this.leapWindupDuration = TIAMAT_STATS.leapWindup;
+    this.leapPreserveEnemy = null;
+    this.onLeapImpactCallback = null;
+    this.onJuggRipCallback = null;
     this.model.root.visible = false;
     this.radio.hush();
     if (wasDeployed && !silent) {
@@ -969,6 +1065,12 @@ export class TiamatAlly {
     showDelta: boolean,
   ): void {
     if (!this.deployed || !this.alive || rawAmount <= 0) return;
+    if (this.purelyFriendly) {
+      // Purely friendly mission TIAMAT shrugs off enemy ordnance with ceramite sparks & zero HP loss.
+      this.ctx.fx.sparks?.(point, normal, heavy ? 14 : 8, 0xdbeeff);
+      this.playArmorBounceSfx(point, false);
+      return;
+    }
     const dealt = Math.max(1, Math.round(rawAmount * mult));
     this.health = Math.max(0, this.health - dealt);
     this.sinceHurt = 0;
@@ -1057,7 +1159,7 @@ export class TiamatAlly {
     source: string,
     weakspot: boolean,
   ): void {
-    if (!this.deployed || !this.alive || amount <= 0) return;
+    if (!this.deployed || !this.alive || amount <= 0 || this.purelyFriendly) return;
 
     if (isExplosiveDamageSource(source)) {
       _v1.copy(dir).negate().normalize();
@@ -1076,7 +1178,7 @@ export class TiamatAlly {
   }
 
   private raycastChassis(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): ShootableAllyHit | null {
-    if (!this.deployed || !this.alive) return null;
+    if (!this.deployed || !this.alive || this.purelyFriendly) return null;
 
     // 1. Test TIAMAT's four orange-glowing weakspots FIRST (chest furnace grille, rear vent, twin angled exhaust stacks)
     //    so the broad shoulder/torso armor cylinder never occludes clean shots aimed right into his glowing vents.
@@ -1157,7 +1259,7 @@ export class TiamatAlly {
   }
 
   private onBlastReceived(center: THREE.Vector3, radius: number, damage: number, source: string): void {
-    if (!this.deployed || !this.alive || radius <= 0 || damage <= 0) return;
+    if (!this.deployed || !this.alive || radius <= 0 || damage <= 0 || this.purelyFriendly) return;
     if (source.startsWith('ally_tiamat')) return;
     const dist = this.foeCenter.distanceTo(center);
     if (dist > radius + 1.2) return;
@@ -1425,7 +1527,7 @@ export class TiamatAlly {
     this.updatePrimaryAction(clampedDt);
 
     // 5. Basic mobile attack: 3-shot sequential uncharged crimson palm energy balls (only when no other anim is running!)
-    if (this.action === 'none') {
+    if (this.action === 'none' && !this.sectorConstraint?.holdFire) {
       if (this.palmBurstRemaining > 0) {
         this.tickMobilePalmBurst(clampedDt);
       } else if (this.palmShotAnim <= 0 && this.hasTarget) {
@@ -1478,6 +1580,11 @@ export class TiamatAlly {
     this.targetVehicle = null;
     this.hasTarget = false;
 
+    const sector = this.sectorConstraint;
+    if (sector?.holdFire) return;
+    const preferMinX = sector?.preferMinX;
+    const allowCross = sector?.allowCrossBoundaryFire !== false;
+
     const maxSq = TIAMAT_STATS.detectRange * TIAMAT_STATS.detectRange;
     let bestScore = Infinity;
 
@@ -1486,11 +1593,13 @@ export class TiamatAlly {
       for (let i = 0; i < vehs.length; i++) {
         const v = vehs[i]!;
         if (!v.alive || v.retired) continue;
+        if (preferMinX !== undefined && v.position.x < preferMinX && !allowCross) continue;
         const dSq = this.position.distanceToSquared(v.position);
         if (dSq > maxSq) continue;
         const dist = Math.sqrt(dSq);
         const airPenalty = v.position.y > this.position.y + 12 ? 32 : -8;
-        const score = dist + airPenalty;
+        const crossPenalty = preferMinX !== undefined && v.position.x < preferMinX ? 140 : 0;
+        const score = dist + airPenalty + crossPenalty;
         if (score < bestScore) {
           bestScore = score;
           this.targetVehicle = v;
@@ -1505,11 +1614,13 @@ export class TiamatAlly {
     for (let i = 0; i < alive.length; i++) {
       const e = alive[i]!;
       if (!e.alive || e.dyingKind !== 'none' || e === this.grabbedEnemy) continue;
+      if (preferMinX !== undefined && e.position.x < preferMinX && !allowCross) continue;
       const dSq = this.position.distanceToSquared(e.position);
       if (dSq > maxSq) continue;
       const dist = Math.sqrt(dSq);
       const juggBonus = e.def.id === 'juggernaut' && this.juggRipCooldown <= 0 && dist < 34 ? -10 : 0;
-      const score = dist + (e.def.id === 'drone' ? 18 : 0) + juggBonus;
+      const crossPenalty = preferMinX !== undefined && e.position.x < preferMinX ? 140 : 0;
+      const score = dist + (e.def.id === 'drone' ? 18 : 0) + juggBonus + crossPenalty;
       if (score < bestScore) {
         bestScore = score;
         this.targetEnemy = e;
@@ -1521,6 +1632,9 @@ export class TiamatAlly {
   }
 
   private choosePrimaryAction(): void {
+    const sector = this.sectorConstraint;
+    if (sector?.holdFire) return;
+
     // 0. Priority Juggernaut Takedown: grab standing Juggernaut, hoist overhead, and rip him cleanly in half!
     if (this.juggRipCooldown <= 0) {
       const jugg = this.findGrabbableJuggernaut(TIAMAT_STATS.juggRipRange);
@@ -1619,8 +1733,11 @@ export class TiamatAlly {
     ) {
       candidates.push('eyebeam');
     }
+    const leapAllowed = !sector?.disableAutonomousLeap
+      && (!sector || this.isPointInsideSector(this.targetPoint.x, this.targetPoint.z, sector));
     if (
-      this.leapCooldown <= 0
+      leapAllowed
+      && this.leapCooldown <= 0
       && dist >= TIAMAT_STATS.leapMinRange
       && dist <= TIAMAT_STATS.leapMaxRange
       && !this.targetVehicle
@@ -1664,15 +1781,41 @@ export class TiamatAlly {
     }
   }
 
+  private isPointInsideSector(x: number, z: number, sector: TiamatSectorConstraint): boolean {
+    if (sector.minX !== undefined && x < sector.minX) return false;
+    if (sector.maxX !== undefined && x > sector.maxX) return false;
+    if (sector.minZ !== undefined && z < sector.minZ) return false;
+    if (sector.maxZ !== undefined && z > sector.maxZ) return false;
+    const dx = x - sector.anchor.x;
+    const dz = z - sector.anchor.z;
+    return dx * dx + dz * dz <= sector.radius * sector.radius;
+  }
+
   // ---- Fast Juggernaut-Like Movement (Stationary During Heavy Windups/Attacks & Taunts!) -----------------------
 
   private updateLocomotion(dt: number): number {
     const stationary = isStationaryTiamatAction(this.action);
+    const sector = this.sectorConstraint;
 
     let wantMove = false;
     let moveSpeed: number = TIAMAT_STATS.walkSpeed;
 
-    if (this.hasTarget) {
+    if (sector?.moveGoal && (!this.hasTarget || sector.holdFire)) {
+      this.followMode = false;
+      this.pivotTurning = false;
+      this.pivotVel = 0;
+      const dx = sector.moveGoal.x - this.position.x;
+      const dz = sector.moveGoal.z - this.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (!stationary && dist > 1.0) {
+        wantMove = true;
+        moveSpeed = dist > 12 ? TIAMAT_STATS.chargeSpeed : TIAMAT_STATS.walkSpeed;
+        _dir.set(dx / dist, 0, dz / dist);
+        this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), TIAMAT_STATS.turnRate, dt);
+      } else if (sector.idleYaw !== undefined) {
+        this.yaw = dampAngle(this.yaw, sector.idleYaw, TIAMAT_STATS.turnRate * 0.8, dt);
+      }
+    } else if (this.hasTarget) {
       this.followMode = false;
       _v0.copy(this.targetPoint);
       const dx = _v0.x - this.position.x;
@@ -1722,6 +1865,21 @@ export class TiamatAlly {
           moveSpeed *= 1 - 0.7 * clamp((off - 0.35) / 0.6);
         }
       }
+    } else if (sector?.disablePlayerFollow) {
+      this.followMode = false;
+      this.pivotTurning = false;
+      this.pivotVel = 0;
+      const dx = sector.anchor.x - this.position.x;
+      const dz = sector.anchor.z - this.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (!stationary && dist > 3.0) {
+        wantMove = true;
+        moveSpeed = dist > 16 ? TIAMAT_STATS.chargeSpeed : TIAMAT_STATS.walkSpeed;
+        _dir.set(dx / dist, 0, dz / dist);
+        this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), TIAMAT_STATS.turnRate, dt);
+      } else if (sector.idleYaw !== undefined) {
+        this.yaw = dampAngle(this.yaw, sector.idleYaw, 2.8, dt);
+      }
     } else if (this.ctx.player?.alive && !stationary) {
       this.pivotTurning = false;
       this.pivotVel = 0;
@@ -1764,12 +1922,39 @@ export class TiamatAlly {
         }
       }
 
-      this.position.x += _dir.x * moveSpeed * dt;
-      this.position.z += _dir.z * moveSpeed * dt;
-      this.velocity.set(_dir.x * moveSpeed, 0, _dir.z * moveSpeed);
+      const prevX = this.position.x;
+      const prevZ = this.position.z;
+      let nextX = prevX + _dir.x * moveSpeed * dt;
+      let nextZ = prevZ + _dir.z * moveSpeed * dt;
+
+      if (sector) {
+        const rdx = nextX - sector.anchor.x;
+        const rdz = nextZ - sector.anchor.z;
+        const rDist = Math.hypot(rdx, rdz);
+        if (rDist > sector.radius && rDist > 1e-4) {
+          const scale = sector.radius / rDist;
+          nextX = sector.anchor.x + rdx * scale;
+          nextZ = sector.anchor.z + rdz * scale;
+        }
+        if (sector.minX !== undefined && nextX < sector.minX) nextX = sector.minX;
+        if (sector.maxX !== undefined && nextX > sector.maxX) nextX = sector.maxX;
+        if (sector.minZ !== undefined && nextZ < sector.minZ) nextZ = sector.minZ;
+        if (sector.maxZ !== undefined && nextZ > sector.maxZ) nextZ = sector.maxZ;
+      }
+
+      const movedX = nextX - prevX;
+      const movedZ = nextZ - prevZ;
+      const actualSpeed = dt > 1e-5 ? Math.hypot(movedX, movedZ) / dt : 0;
+      this.position.x = nextX;
+      this.position.z = nextZ;
+      if (actualSpeed > 0.15) {
+        this.velocity.set(movedX / dt, 0, movedZ / dt);
+      } else {
+        this.velocity.set(0, 0, 0);
+      }
       const gy = this.sampleGround(this.position.x, this.position.y + 2.5, this.position.z);
       this.position.y = this.position.y + (gy - this.position.y) * Math.min(1, dt * 14);
-      return moveSpeed;
+      return actualSpeed > 0.15 ? actualSpeed : 0;
     }
 
     this.velocity.set(0, 0, 0);
@@ -2354,35 +2539,60 @@ export class TiamatAlly {
   // ---- Heavy Gap-Closer: Big Ballistic Arc Leap Slam onto Opponents! -------------------------------------------
 
   /** Manually triggers a big ballistic arc leap slam onto `target` (respects anim lock unless forced). */
-  triggerLeapSlam(target?: THREE.Vector3, force = false): void {
+  triggerLeapSlam(target?: THREE.Vector3, force = false, opts?: TiamatLeapOptions): void {
     if (!this.deployed || !this.alive) return;
     if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return;
-    this.startLeapSlam(target);
+    if (force && this.action !== 'none') {
+      this.releaseGrab(true);
+      this.releaseBeamSlots();
+      this.stopAllLoops();
+      this.palmBurstRemaining = 0;
+      this.palmShotAnim = 0;
+    }
+    this.startLeapSlam(target, opts);
   }
 
-  private startLeapSlam(explicitTarget?: THREE.Vector3): void {
+  private startLeapSlam(explicitTarget?: THREE.Vector3, opts?: TiamatLeapOptions): void {
     this.action = 'leap_windup';
     this.actionClock = 0;
     this.velocity.set(0, 0, 0);
     this.leapSlamDone = false;
     this.leapTrailTimer = 0;
     this.leapStart.copy(this.position);
+    this.leapLockedTarget = opts?.lockTarget ?? false;
+    this.leapWindupDuration = opts?.windup !== undefined ? Math.max(0.05, opts.windup) : TIAMAT_STATS.leapWindup;
+    this.leapPreserveEnemy = opts?.preserveEnemy ?? null;
+    this.onLeapImpactCallback = opts?.onImpact ?? null;
 
     const aim = explicitTarget ?? this.targetPoint;
     const dx = aim.x - this.position.x;
     const dz = aim.z - this.position.z;
     const horiz = Math.max(4, Math.hypot(dx, dz));
-    const clampDist = clamp(horiz, 6, TIAMAT_STATS.leapMaxRange);
+    const maxRange = opts?.maxRange ?? TIAMAT_STATS.leapMaxRange;
+    const clampDist = clamp(horiz, 6, maxRange);
     const nx = horiz > 0.1 ? dx / horiz : Math.sin(this.yaw);
     const nz = horiz > 0.1 ? dz / horiz : Math.cos(this.yaw);
     const tx = this.position.x + nx * clampDist;
     const tz = this.position.z + nz * clampDist;
-    const ty = this.sampleGround(tx, Math.max(this.position.y, aim.y) + 8, tz);
+    const ty = opts?.preserveTargetY
+      ? aim.y
+      : this.sampleGround(tx, Math.max(this.position.y, aim.y) + 8, tz);
     this.leapTarget.set(tx, ty, tz);
     this.yaw = Math.atan2(nx, nz);
 
-    this.leapApex = clamp(clampDist * 0.36, 8.5, 16.0);
-    this.leapDuration = clamp(0.72 + clampDist * 0.014, 0.82, 1.18);
+    if (opts?.peakY !== undefined) {
+      // Solve exact parabolic apex `A` so max_t (y0 + (y1 - y0)*t + 4*A*t*(1 - t)) === opts.peakY
+      const midY = (this.leapStart.y + ty) * 0.5;
+      const dy = ty - this.leapStart.y;
+      const h = Math.max(2, opts.peakY - midY);
+      const disc = Math.max(0, h * h - (dy * dy) * 0.25);
+      this.leapApex = (h + Math.sqrt(disc)) * 0.5;
+    } else {
+      this.leapApex = clamp(clampDist * 0.36, 8.5, 16.0);
+    }
+    this.leapDuration = opts?.duration !== undefined
+      ? Math.max(0.25, opts.duration)
+      : clamp(0.72 + clampDist * 0.014, 0.82, 1.18);
 
     // Deep crouched booster coil telegraph
     this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 1.0, pitch: 0.78 });
@@ -2394,8 +2604,8 @@ export class TiamatAlly {
 
   private tickLeapWindup(dt: number): void {
     this.velocity.set(0, 0, 0);
-    // Keep subtly tracking target until takeoff
-    if (this.hasTarget && this.actionClock < TIAMAT_STATS.leapWindup * 0.7) {
+    // Keep subtly tracking target until takeoff (disabled for locked scripted leaps)
+    if (!this.leapLockedTarget && this.hasTarget && this.actionClock < this.leapWindupDuration * 0.7) {
       const dx = this.targetPoint.x - this.position.x;
       const dz = this.targetPoint.z - this.position.z;
       const horiz = Math.hypot(dx, dz);
@@ -2405,7 +2615,7 @@ export class TiamatAlly {
         this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), 10, dt);
       }
     }
-    if (this.actionClock >= TIAMAT_STATS.leapWindup) {
+    if (this.actionClock >= this.leapWindupDuration) {
       this.action = 'leap_air';
       this.actionClock = 0;
       this.leapStart.copy(this.position);
@@ -2496,6 +2706,9 @@ export class TiamatAlly {
       if (d < 34) camera?.addTrauma?.((1 - d / 34) * 0.42);
     }
 
+    const preserve = this.leapPreserveEnemy;
+    this.leapPreserveEnemy = null;
+
     // Crush & launch every enemy caught in the crater shockwave (and ragdoll Juggernauts via ally_tiamat_melee!)
     if (enemies?.query) {
       const hitCount = enemies.query(at, radius, _queryHits);
@@ -2513,7 +2726,13 @@ export class TiamatAlly {
           this.seedAirborneVelocity(e, _dir.x * launchSpd, 13.5 * falloff, _dir.z * launchSpd);
         }
 
-        _leapSlamDmg.amount = Math.round(TIAMAT_STATS.leapSlamDamage * falloff);
+        let dmgAmt = Math.round(TIAMAT_STATS.leapSlamDamage * falloff);
+        if (preserve && e === preserve) {
+          dmgAmt = Math.min(dmgAmt, Math.max(0, Math.floor(e.health) - 1));
+        }
+        if (dmgAmt <= 0) continue;
+
+        _leapSlamDmg.amount = dmgAmt;
         _leapSlamDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
         _leapSlamDmg.dir.set(_dir.x, 0.55, _dir.z).normalize();
         const res = this.applyLaunchDamage(enemies, e, _leapSlamDmg);
@@ -2539,6 +2758,10 @@ export class TiamatAlly {
         }
       }
     }
+
+    const cb = this.onLeapImpactCallback;
+    this.onLeapImpactCallback = null;
+    cb?.(at);
   }
 
   // ---- Stationary Heavy 3: 30 mm Arm Minigun (Planted Spin-Up Windup -> Controlled Stationary Burst) -----------
@@ -3486,6 +3709,26 @@ export class TiamatAlly {
     return best;
   }
 
+  /** Manually triggers TIAMAT's overhead Juggernaut rip-in-half takedown with an optional execution callback. */
+  triggerJuggernautRip(
+    jugg: Enemy,
+    force = false,
+    onRipExecuted?: (jugg: Enemy, at: THREE.Vector3) => void,
+  ): boolean {
+    if (!this.deployed || !this.alive || !jugg.alive || jugg.dyingKind !== 'none') return false;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return false;
+    if (force && this.action !== 'none') {
+      this.releaseGrab(true);
+      this.releaseBeamSlots();
+      this.stopAllLoops();
+      this.palmBurstRemaining = 0;
+      this.palmShotAnim = 0;
+    }
+    this.onJuggRipCallback = onRipExecuted ?? null;
+    this.startJuggernautRip(jugg);
+    return true;
+  }
+
   private startJuggernautRip(jugg: Enemy): void {
     this.grabbedEnemy = jugg;
     this.juggRipExecuted = false;
@@ -3592,7 +3835,10 @@ export class TiamatAlly {
     const jugg = this.grabbedEnemy;
     this.grabbedEnemy = null;
     this.juggRipCooldown = TIAMAT_STATS.juggRipCooldown;
-    if (!jugg || !jugg.alive) return;
+    if (!jugg || !jugg.alive) {
+      this.onJuggRipCallback = null;
+      return;
+    }
 
     const { enemies, fx, audio, camera, player } = this.ctx;
     _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
@@ -3633,9 +3879,28 @@ export class TiamatAlly {
 
     this.noteKill(true);
     this.queueTaunt('taunt_chestbeat');
+
+    const cb = this.onJuggRipCallback;
+    this.onJuggRipCallback = null;
+    cb?.(jugg, _v0);
   }
 
   // ---- Mobile Distance-Based Attack: Horizontal 30 mm Minigun Swipe & Vehicle Flip -----------------------------
+
+  /** Manually triggers a horizontal melee/wreck-flip sweep (respects anim lock unless `force = true`). */
+  triggerMeleeSweep(isVehicleTarget = false, force = false): boolean {
+    if (!this.deployed || !this.alive) return false;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return false;
+    if (force && this.action !== 'none') {
+      this.releaseGrab(true);
+      this.releaseBeamSlots();
+      this.stopAllLoops();
+      this.palmBurstRemaining = 0;
+      this.palmShotAnim = 0;
+    }
+    this.startMelee(isVehicleTarget);
+    return true;
+  }
 
   private startMelee(isVehicleTarget: boolean): void {
     this.action = 'melee_windup';
@@ -3994,7 +4259,7 @@ export class TiamatAlly {
         break;
       }
       case 'leap_windup': {
-        const k = clamp(this.actionClock / TIAMAT_STATS.leapWindup);
+        const k = clamp(this.actionClock / Math.max(0.05, this.leapWindupDuration));
         p.clawAction = 'leap_windup';
         p.clawPhase = k;
         p.clawGrip = 0.9;

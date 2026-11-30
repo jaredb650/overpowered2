@@ -25,10 +25,10 @@ export const EXTRA_WEAR = EXTRA_WOUNDS + MAX_WOUNDS * WOUND_TEXELS;
 export const EXTRA_BLOOD_MAP = EXTRA_WEAR + WEAR_TEXELS;
 export const EXTRA_TEXELS = EXTRA_BLOOD_MAP + 1;
 /**
- * One size for every rig. 37 bones, the two fire texels, all the wounds, wear and blood map take 252 of its 256 texels.
- * The last 4 are free: a new block goes after `EXTRA_TEXELS`, and `makeSkeleton` refuses a rig it does not fit.
+ * One size for every rig (32×32 = 1024 texels). Fits humanoid (37 bones), quadruped hound (41 bones),
+ * and 22-bone Misprint (46 bones) plus fire, wounds, wear and blood map with ample room to spare.
  */
-export const BONE_TEXTURE_SIZE = 16;
+export const BONE_TEXTURE_SIZE = 32;
 
 const K = WoundKind;
 

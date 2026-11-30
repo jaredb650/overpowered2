@@ -288,6 +288,84 @@
    "bytes": 1719708,
    "triangles": 35984,
    "kind": "character"
+  },
+  "butcherHook": {
+   "file": "butcherHook.bin",
+   "bytes": 23108,
+   "triangles": 700,
+   "kind": "prop"
+  },
+  "bloaterCyst": {
+   "file": "bloaterCyst.bin",
+   "bytes": 19016,
+   "triangles": 700,
+   "kind": "prop"
+  },
+  "hound": {
+   "file": "hound.bin",
+   "bytes": 544676,
+   "triangles": 9988,
+   "kind": "character"
+  },
+  "bloater": {
+   "file": "bloater.bin",
+   "bytes": 688916,
+   "triangles": 14998,
+   "kind": "character"
+  },
+  "butcher": {
+   "file": "butcher.bin",
+   "bytes": 821704,
+   "triangles": 15882,
+   "kind": "character"
+  },
+  "spitter": {
+   "file": "spitter.bin",
+   "bytes": 638080,
+   "triangles": 12988,
+   "kind": "character"
+  },
+  "clone_haywire": {
+   "file": "clone_haywire.bin",
+   "bytes": 718080,
+   "triangles": 13892,
+   "kind": "character"
+  },
+  "misprint": {
+   "file": "misprint.bin",
+   "bytes": 1304204,
+   "triangles": 25844,
+   "kind": "character"
+  },
+  "howler": {
+   "file": "howler.bin",
+   "bytes": 672964,
+   "triangles": 13000,
+   "kind": "character"
+  },
+  "lurker": {
+   "file": "lurker.bin",
+   "bytes": 625824,
+   "triangles": 12000,
+   "kind": "character"
+  },
+  "turned_bailiff": {
+   "file": "turned_bailiff.bin",
+   "bytes": 690556,
+   "triangles": 12958,
+   "kind": "character"
+  },
+  "titanStumpCables": {
+   "file": "titanStumpCables.bin",
+   "bytes": 14440,
+   "triangles": 400,
+   "kind": "prop"
+  },
+  "titanHoistShackle": {
+   "file": "titanHoistShackle.bin",
+   "bytes": 21632,
+   "triangles": 598,
+   "kind": "prop"
   }
  }
 }

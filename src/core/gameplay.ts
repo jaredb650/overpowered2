@@ -687,7 +687,9 @@ export interface CombatSystem extends GameSystem {
 
 export type EnemyId =
   | 'husk' | 'trooper' | 'gunner' | 'brute' | 'stalker' | 'rocketeer' | 'sniper' | 'riot'
-  | 'leaper' | 'bomber' | 'burner' | 'warden' | 'skitter' | 'drone' | 'juggernaut' | 'titan';
+  | 'leaper' | 'bomber' | 'burner' | 'warden' | 'skitter' | 'drone' | 'juggernaut' | 'titan'
+  | 'spitter' | 'hound' | 'butcher' | 'bloater' | 'clone_haywire' | 'howler' | 'lurker'
+  | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder';
 
 export interface EnemyInstance {
   readonly uid: number;

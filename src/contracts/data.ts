@@ -11,7 +11,7 @@ import type { MapId } from '../world/map/maps';
  * `outpost` is Endless Humans. The id is older than the campaign, and URLs and score tables are keyed on it. `defense` is
  * Outpost Defense, Endless Humans' tower defense (docs/proposals/outpost-defense.md).
  */
-export type ContractId = 'campaign' | 'foreclosure' | 'quiet_title' | 'bank_run' | 'desert_raid' | 'crossfire' | 'crossfire_strait' | 'crossfire_halcyon' | 'crossfire_return' | 'deprecation' | 'crucible' | 'outpost' | 'rooftop' | 'badlands' | 'endless_war' | 'dogfight' | 'defense' | 'retraining';
+export type ContractId = 'campaign' | 'foreclosure' | 'quiet_title' | 'bank_run' | 'desert_raid' | 'crossfire' | 'crossfire_strait' | 'crossfire_halcyon' | 'crossfire_return' | 'deprecation' | 'sump' | 'sump_works' | 'sump_deep' | 'sump_kettle' | 'crucible' | 'outpost' | 'rooftop' | 'badlands' | 'endless_war' | 'dogfight' | 'defense' | 'retraining';
 
 /** Who lives there. Section 15's faction rules hang off this: pain, fear, bleeding, gib thresholds. */
 export type FactionId = 'swarm' | 'humans';
@@ -379,6 +379,113 @@ export const CONTRACTS: readonly ContractDef[] = [
       ],
     },
     scoreKey: 'op2_highscore.deprecation',
+  },
+  {
+    id: 'sump',
+    name: 'The Sump',
+    map: 'sump_rim',
+    faction: 'swarm',
+    waves: 'swarm',
+    ai: 'swarm',
+    wounds: 'limbs',
+    rewards: { backShot: 1.5 },
+    mission: 'sump_rim',
+    opensAfter: 'outpost',
+    noCommander: true,
+    briefing: {
+      ref: 'Form 7743-R',
+      subject: 'Tallow Rendering Works (Bore 9, Brine) and all unlicensed biological inventory therein',
+      body: [
+        'Seventy-two hours ago, Bore 9 stopped shipping tallow and started sending bodies back up the chutes. The Council has issued Form 7743-R (Hazardous Inventory Liquidation).',
+        'You will drop onto the West Rim alongside eight Bailiffs while TIAMAT holds the East Rim across the Slurry Trench. Clear the haul road, breach the Rendering Works, descend through the Deep Lines, and terminate whatever is sitting at the bottom of The Kettle.',
+        'Do not touch the Slurry Trench. Do not speak to the vats. If your visor displays an unscheduled carrier signal, remain calm and wait for the Bureau to bill the outage.',
+      ],
+      terms: [
+        ['Site', 'Tallow Rim -> Rendering Works -> The Deep Lines -> The Kettle'],
+        ['Opposition', 'Husks, Bile Spitters, Spine Hounds, Hook Butchers, Haywire Clones, Batch 7712-Ø, The Remainder'],
+        ['Support', 'TIAMAT (East Rim), 8 Bailiffs, Bore orbital strike clearances (pending lid release)'],
+        ['Appeals', 'Rendered'],
+      ],
+    },
+    scoreKey: 'op2_highscore.sump',
+  },
+  {
+    id: 'sump_works',
+    name: 'The Sump — Rendering Works',
+    map: 'sump_works',
+    faction: 'swarm',
+    waves: 'swarm',
+    ai: 'swarm',
+    wounds: 'limbs',
+    rewards: { backShot: 1.5 },
+    mission: 'sump_works',
+    opensAfter: 'outpost',
+    hidden: true,
+    noCommander: true,
+    briefing: {
+      ref: 'Form 7743-R/2',
+      subject: 'Tallow Rendering Works — Receiving Hall, Vat Gallery, and The Drop',
+      body: [
+        'Breach confirmed. Sweep the Sorting Yard, sever Batch 7712-Ø from its three overhead winches in the Receiving Hall, cross the Vat Gallery, and descend the 32-metre Drop Shaft to the freight lift.',
+      ],
+      terms: [
+        ['Theater', 'Tallow Rendering Works (Part 2 of 4)'],
+        ['Boss', 'Batch 7712-Ø ("The Misprint")'],
+      ],
+    },
+    scoreKey: 'op2_highscore.sump_works',
+  },
+  {
+    id: 'sump_deep',
+    name: 'The Sump — The Deep Lines',
+    map: 'sump_deep',
+    faction: 'swarm',
+    waves: 'swarm',
+    ai: 'swarm',
+    wounds: 'limbs',
+    rewards: { backShot: 1.5 },
+    mission: 'sump_deep',
+    opensAfter: 'outpost',
+    hidden: true,
+    noCommander: true,
+    briefing: {
+      ref: 'Form 7743-R/3',
+      subject: 'The Deep Lines — Flare Line, Abattoir Bridge, Tallow Line, and Press Hall',
+      body: [
+        'Deep lift reached. Push past the ruptured tallow main in the Flare Line, cross the Abattoir Bridge, survive the Tallow Line blackout, and bring down the suspended Titan in the Press Hall.',
+      ],
+      terms: [
+        ['Theater', 'The Deep Lines (Part 3 of 4)'],
+        ['Hazard', 'Zero-light blackout, Stalker ambushes, Damaged Titan'],
+      ],
+    },
+    scoreKey: 'op2_highscore.sump_deep',
+  },
+  {
+    id: 'sump_kettle',
+    name: 'The Sump — The Kettle',
+    map: 'sump_kettle',
+    faction: 'swarm',
+    waves: 'swarm',
+    ai: 'swarm',
+    wounds: 'limbs',
+    rewards: { backShot: 1.5 },
+    mission: 'sump_kettle',
+    opensAfter: 'outpost',
+    hidden: true,
+    noCommander: true,
+    briefing: {
+      ref: 'Form 7743-R/4',
+      subject: 'The Kettle — Central Rendering Cavern and Bore 9 Lid',
+      body: [
+        'Descend the Throat into The Kettle. Destroy The Remainder\'s three intake maws, sever its rope arms, blow both Bore Lid brakes to open the sky for orbital strikes, and board the Packmule before the shaft closes.',
+      ],
+      terms: [
+        ['Theater', 'The Kettle (Part 4 of 4)'],
+        ['Target', 'The Remainder'],
+      ],
+    },
+    scoreKey: 'op2_highscore.sump_kettle',
   },
   {
     id: 'crucible',

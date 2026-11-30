@@ -8,6 +8,7 @@
  */
 import type { Tone } from '../../enemies/commander/adaptations';
 import type { Speaker } from '../../enemies/commander/lines';
+import { drawSeraphimPortrait } from '../../campaign/sump/seraphim/portrait';
 
 const SIZE = 96;
 /** Frames a second while talking. Low, because a low frame rate is what sells the video link. */
@@ -78,6 +79,10 @@ export class Portrait {
     else if (this.speaker === 'carrier') this.carrier(talking);
     else if (this.speaker === 'faultman') this.faultman(talking);
     else if (this.speaker === 'orion') this.orion(talking);
+    else if (this.speaker === 'ledger') this.ledger(talking);
+    else if (this.speaker === 'remainder') this.remainder(talking);
+    else if (this.speaker === 'angel') drawSeraphimPortrait(this.g, { frame: this.frame, talking, tone: this.tone, unfoldProgress: 1, size: SIZE, scanlines: false });
+    else if (this.speaker === 'clone_haywire') this.cloneHaywire(talking);
     else this.signal();
     this.scan();
     g.globalAlpha = 1;
@@ -835,7 +840,6 @@ export class Portrait {
     this.blob(10, 10, 3, 3, talking && f % 2 === 0 ? '#38e0d8' : '#12393d');
   }
 
-  /** A signal on a scope, which is all anyone knows about where this came from. */
   /** Ram Faultman: Silicon Valley tech CEO in dark crewneck over sleek glass keynote wall; loses composure as tone shifts. */
   private faultman(talking: boolean): void {
     const f = this.frame;
@@ -927,6 +931,87 @@ export class Portrait {
     }
   }
 
+  /** Plant Ledger: amber monochrome CRT telemetry display with scrolling ledger bars and PA indicator. */
+  private ledger(talking: boolean): void {
+    const f = this.frame;
+    this.rect(0, 0, SIZE, SIZE, '#12100a');
+    for (let y = 12; y < 84; y += 10) this.rect(8, y, 80, 1, '#292214');
+    // Stamped header bar.
+    this.rect(8, 8, 80, 11, '#c9a45c');
+    this.rect(12, 11, 24, 4, '#12100a');
+    this.rect(74, 11, 10, 4, talking && f % 2 === 0 ? '#fff2c8' : '#3a2d16');
+    // Ledger columns / scrolling tick rows.
+    for (let i = 0; i < 5; i++) {
+      const y = 26 + i * 10;
+      const w = 18 + (((i * 19 + (talking ? f * 3 : 0)) % 36));
+      this.rect(10, y, w, 4, '#9a7d44');
+      this.rect(68, y, 18, 4, i === (f % 5) && talking ? '#ffd67a' : '#574626');
+    }
+    // Bottom audio VU meter.
+    for (let i = 0; i < 10; i++) {
+      const h = talking ? 3 + ((f * 5 + i * 7) % 10) : 2;
+      this.rect(10 + i * 8, 88 - h, 5, h, '#c9a45c');
+    }
+  }
+
+  /**
+   * The Remainder: furnace-lit dark biomass silhouette & heat-tremor conduit waveform.
+   * Zero ORION-0 cyan — reads strictly as an old rendering furnace / flesh vat until Section 19.
+   */
+  private remainder(talking: boolean): void {
+    const f = this.frame;
+    const { g } = this;
+    const hot = this.tone === 'cracked' || this.tone === 'irritated';
+    this.rect(0, 0, SIZE, SIZE, '#140806');
+    // Furnace firebox glow from below.
+    this.blob(48, 76, 40, 26, hot ? '#54180c' : '#3d130a');
+    this.blob(48, 82, 26, 16, hot ? '#9e2e14' : '#6e200e');
+    // Heavy steel intake ribs framing the conduit.
+    for (let i = 0; i < 4; i++) {
+      this.rect(10 + i * 24, 10, 4, 76, '#261410');
+    }
+    // Pulsing molten tallow / biomass core seam (no geometric AI rings).
+    const pulse = talking ? 10 + ((f * 3) % 6) : 8;
+    this.blob(48, 48, pulse + 6, pulse * 0.72, '#822510');
+    this.blob(48, 48, pulse, pulse * 0.45, '#e05f28');
+    this.blob(48, 48, pulse * 0.45, pulse * 0.22, '#ffbe6b');
+    // Jagged low-frequency acoustic rumble wave.
+    g.strokeStyle = '#ff8b4a';
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let x = 6; x <= 90; x += 3) {
+      const amp = talking ? 11 : 3;
+      const y = 48 + Math.sin(x * 0.16 + f * 0.85) * amp + Math.cos(x * 0.43 - f * 1.3) * (amp * 0.45);
+      if (x === 6) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+
+  /** Haywire Clone (#7712-Δ): cracked Bailiff helmet & flickering green-amber visor link. */
+  private cloneHaywire(talking: boolean): void {
+    const f = this.frame;
+    const jitter = (f % 4 === 0 ? 1 : f % 4 === 2 ? -1 : 0);
+    const cx = 48 + jitter;
+    this.rect(0, 0, SIZE, SIZE, '#0d130c');
+    // Shoulders & vat-stained Bailiff carapace.
+    this.poly('#222b20', cx - 32, 96, cx - 24, 68, cx + 24, 68, cx + 32, 96);
+    this.rect(cx - 10, 62, 20, 12, '#182016');
+    // Helmet dome.
+    this.blob(cx, 44, 21, 24, '#2d372a');
+    this.blob(cx, 40, 19, 18, '#394635');
+    // Visor slit (flickers sickly lime/amber when talking).
+    const visorColor = talking && f % 2 === 0 ? '#a8d86b' : '#5e7d3c';
+    this.poly(visorColor, cx - 14, 38, cx + 14, 38, cx + 11, 47, cx - 11, 47);
+    // Diagonal crack across the visor.
+    this.line('#0a0f08', 1.8, cx - 6, 35, cx + 2, 43, cx - 1, 50);
+    // Respirator grill.
+    this.rect(cx - 8, 52, 16, 8, '#192117');
+    for (let i = -6; i <= 6; i += 4) this.rect(cx + i, 53, 2, 6, '#4a5c44');
+    // Unregistered link noise bar.
+    if (f % 5 === 0) this.rect(0, (f * 17) % 88, SIZE, 3, 'rgba(148,184,106,0.35)');
+  }
+
   /** A signal on a scope, which is all anyone knows about where this came from. */
   private signal(): void {
     const f = this.frame;
@@ -953,7 +1038,7 @@ export class Portrait {
     g.globalAlpha = 0.22;
     for (let y = 0; y < SIZE; y += 2) this.rect(0, y, SIZE, 1, '#000');
     g.globalAlpha = 1;
-    const glitchSpeaker = this.speaker === 'commander' || this.speaker === 'darrow' || this.speaker === 'halvorsen' || this.speaker === 'orion';
+    const glitchSpeaker = this.speaker === 'commander' || this.speaker === 'darrow' || this.speaker === 'halvorsen' || this.speaker === 'orion' || this.speaker === 'remainder' || this.speaker === 'clone_haywire';
     if (glitchSpeaker && this.tone === 'cracked' && this.frame % 11 < 2) {
       const y = (this.frame * 13) % 80;
       g.drawImage(this.el, 0, y, SIZE, 10, 4, y, SIZE, 10);

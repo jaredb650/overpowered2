@@ -57,13 +57,29 @@ import {
   authorOpenmind, OPENMIND_BOUNDS, OPENMIND_HUB, OPENMIND_LEVELS,
   OPENMIND_LIGHT_BOUNDS, OPENMIND_LIGHT_CELL, OPENMIND_STAGES,
 } from './openmind';
+import {
+  authorSumpRim, SUMP_RIM_ATMOSPHERE, SUMP_RIM_BOUNDS, SUMP_RIM_HUB, SUMP_RIM_LEVELS,
+  SUMP_RIM_LIGHT_BOUNDS, SUMP_RIM_LIGHT_CELL, SUMP_RIM_STAGES,
+} from './sumpRim';
+import {
+  authorSumpWorks, SUMP_WORKS_ATMOSPHERE, SUMP_WORKS_BOUNDS, SUMP_WORKS_HUB, SUMP_WORKS_LEVELS,
+  SUMP_WORKS_LIGHT_BOUNDS, SUMP_WORKS_LIGHT_CELL, SUMP_WORKS_STAGES,
+} from './sumpWorks';
+import {
+  authorSumpDeep, SUMP_DEEP_ATMOSPHERE, SUMP_DEEP_BOUNDS, SUMP_DEEP_HUB, SUMP_DEEP_LEVELS,
+  SUMP_DEEP_LIGHT_BOUNDS, SUMP_DEEP_LIGHT_CELL, SUMP_DEEP_STAGES,
+} from './sumpDeep';
+import {
+  authorSumpKettle, SUMP_KETTLE_ATMOSPHERE, SUMP_KETTLE_BOUNDS, SUMP_KETTLE_HUB, SUMP_KETTLE_LEVELS,
+  SUMP_KETTLE_LIGHT_BOUNDS, SUMP_KETTLE_LIGHT_CELL, SUMP_KETTLE_STAGES,
+} from './sumpKettle';
 import { KH } from './killhouse/plan';
 import { LEVEL, RING } from './layout';
 import type { MapSpec } from './spec';
 import type { FireWindSpec, MapZone } from '../../core/contracts';
 import { ACTIVE } from '../../contracts/select';
 
-export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind';
+export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle';
 
 export interface MapDef {
   id: MapId;
@@ -418,7 +434,74 @@ const openmind: MapDef = {
   atmosphere: 'dawn',
 };
 
-const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind };
+
+const sumpSpan = (b: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }): THREE.Box3 =>
+  box(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
+const sumpHalfSquare = (b: { x0: number; z0: number; x1: number; z1: number }): number =>
+  Math.ceil(Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.z0), Math.abs(b.z1)));
+
+const sump_rim: MapDef = {
+  id: 'sump_rim',
+  bounds: sumpSpan(SUMP_RIM_BOUNDS),
+  lightBounds: sumpSpan(SUMP_RIM_LIGHT_BOUNDS),
+  lightCell: SUMP_RIM_LIGHT_CELL,
+  minimapExtent: sumpHalfSquare(SUMP_RIM_BOUNDS),
+  navHub: SUMP_RIM_HUB,
+  nav: { mutual: true, levels: [...SUMP_RIM_LEVELS] },
+  stages: SUMP_RIM_STAGES,
+  author: authorSumpRim,
+  readyLabel: 'Serving Form 7743-R on Tallow Rim',
+  atmosphere: SUMP_RIM_ATMOSPHERE,
+  wind: { dirX: -0.6, dirZ: -0.8, speed: 5.2, gust: 2.6, dryness: 0.55, wetness: 0.4 },
+};
+
+const sump_works: MapDef = {
+  id: 'sump_works',
+  bounds: sumpSpan(SUMP_WORKS_BOUNDS),
+  lightBounds: sumpSpan(SUMP_WORKS_LIGHT_BOUNDS),
+  lightCell: SUMP_WORKS_LIGHT_CELL,
+  minimapExtent: sumpHalfSquare(SUMP_WORKS_BOUNDS),
+  navHub: SUMP_WORKS_HUB,
+  nav: { mutual: true, levels: [...SUMP_WORKS_LEVELS] },
+  stages: SUMP_WORKS_STAGES,
+  author: authorSumpWorks,
+  readyLabel: 'Cycling Tallow Rendering Works',
+  atmosphere: SUMP_WORKS_ATMOSPHERE,
+  wind: { dirX: -0.4, dirZ: -0.92, speed: 0.4, gust: 0.2, dryness: 0.5, wetness: 0.3 },
+};
+
+const sump_deep: MapDef = {
+  id: 'sump_deep',
+  bounds: sumpSpan(SUMP_DEEP_BOUNDS),
+  lightBounds: sumpSpan(SUMP_DEEP_LIGHT_BOUNDS),
+  lightCell: SUMP_DEEP_LIGHT_CELL,
+  minimapExtent: sumpHalfSquare(SUMP_DEEP_BOUNDS),
+  navHub: SUMP_DEEP_HUB,
+  nav: { mutual: true, levels: [...SUMP_DEEP_LEVELS] },
+  stages: SUMP_DEEP_STAGES,
+  author: authorSumpDeep,
+  readyLabel: 'Pressurising the Deep Lines',
+  atmosphere: SUMP_DEEP_ATMOSPHERE,
+  wind: { dirX: 1, dirZ: 0, speed: 0.3, gust: 0.2, dryness: 0.9, wetness: 0.05 },
+};
+
+const sump_kettle: MapDef = {
+  id: 'sump_kettle',
+  bounds: sumpSpan(SUMP_KETTLE_BOUNDS),
+  lightBounds: sumpSpan(SUMP_KETTLE_LIGHT_BOUNDS),
+  lightCell: SUMP_KETTLE_LIGHT_CELL,
+  minimapExtent: sumpHalfSquare(SUMP_KETTLE_BOUNDS),
+  navHub: SUMP_KETTLE_HUB,
+  // No mutual: chute spawns on the Terrace Ring drop down to the Kettle floor and never climb back up.
+  nav: { levels: [...SUMP_KETTLE_LEVELS] },
+  stages: SUMP_KETTLE_STAGES,
+  author: authorSumpKettle,
+  readyLabel: 'Opening the Kettle',
+  atmosphere: SUMP_KETTLE_ATMOSPHERE,
+  wind: { dirX: 0, dirZ: 1, speed: 0.4, gust: 0.2, dryness: 0.55, wetness: 0.25 },
+};
+
+const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind, sump_rim, sump_works, sump_deep, sump_kettle };
 
 /** The map of the page's contract, or whatever `?map=` names. contracts/select.ts has the rules. */
 export function selectMap(): MapDef {
