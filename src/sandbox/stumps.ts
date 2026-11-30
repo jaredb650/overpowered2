@@ -12,6 +12,7 @@
  *   look   fresh | dead, overriding the archetype's palette
  *   old    1 shows what the game does today instead (its baked neck cap; its baked partial head, on the four
  *          archetypes that have one), for the before pictures
+ *   foldneck  0 leaves the body's own neck under a partial stump, as `Gore.partialHead` does today
  *   q      render quality preset
  *
  * window.__stumps: show(kind, arch), camera(view), measure(arch) (neck and head sizes read off the real mesh), tris().
@@ -145,6 +146,9 @@ export default async function stumps(params: URLSearchParams): Promise<void> {
           holder = baked.clone();
           holder.scale.setScalar(fit.scale);
         }
+        // A stump brings its own neck, and three of the five are cut lower than the head joint: on a body whose neck is
+        // skinned to the neck bone (the Husk) the real neck would stand up through the wound. Fold it away too.
+        if (!old && params.get('foldneck') !== '0') c.standIn(B.neck, new THREE.Group());
         c.standIn(B.head, holder);
       } else {
         // A whole decapitation: the neck and head go. The game then shows its baked cap; here the new stump takes its place,
