@@ -452,6 +452,9 @@ export class Hud implements HudSystem {
 
   private onDeath(): void {
     if (this.ctx.coop?.world) return;
+    // ARBITRATION (PVP): a death is the match's (a 3 s death cam and a respawn, src/pvp/bridge.ts), never the game over
+    // screen, and never the death beat's slow motion.
+    if (this.ctx.pvp?.active) return;
     if (this.deathClock > 0) return;
     this.deathClock = DEATH_BEAT;
     this.ctx.time.pushScale('hud-death', 0.3, 0.08, 0.2);

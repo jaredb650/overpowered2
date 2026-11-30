@@ -1,0 +1,585 @@
+/*
+ * ARBITRATION (PVP): the server browser (screens/pvpBrowser.ts), the loadout form (screens/pvpLoadout.ts) and the in-match
+ * HUD (src/pvp/hud.ts). Every class starts `pvp-` and every rule hangs off `.pvp-root` or `.pvp-hud`, so nothing here can
+ * reach a single-player screen.
+ *
+ * Cold world, hot violence: charcoal and steel plates, one-pixel hairlines, numbers in the monospace. Ember and amber mark
+ * only what is fitted, active or fighting. The two sides have a colour each (Syndicate cyan, Directorate crimson) and
+ * nothing else on these pages is coloured.
+ *
+ * Sizes are rem: base.css ties 1rem to the window (16 px at 1920x1080, 12 at 1440x900, 10.67 at 1280x720), so one layout
+ * holds at every size. Lists that can outgrow their box scroll inside it; nothing is clipped.
+ */
+
+.pvp-root, .pvp-hud {
+  --pvp-bg: #0a0d12;
+  --pvp-panel: #121720;
+  --pvp-raise: #1b2230;
+  --pvp-well: #070a0e;
+  --pvp-line: #2a3444;
+  --pvp-line-2: #3a475c;
+  --pvp-ink: #eef4f7;
+  --pvp-steel: #9db0bd;
+  --pvp-dim: #5f6f7d;
+  --pvp-ember: #ff5a26;
+  --pvp-amber: #ff922b;
+  --pvp-cold: #6f8fa8;
+  --pvp-team-a: #38bdf8;
+  --pvp-team-b: #f43f5e;
+  --pvp-display: var(--display, 'Anton', Impact, 'Arial Narrow', sans-serif);
+  --pvp-mono: var(--mono, 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Menlo, monospace);
+  font-family: var(--pvp-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pvp-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pvp-root *, .pvp-root *::before, .pvp-root *::after,
+.pvp-hud *, .pvp-hud *::before, .pvp-hud *::after { box-sizing: border-box; }
+
+/* Zero specificity, so every class below wins over it. */
+:where(.pvp-root) :where(button, input) { appearance: none; margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; }
+:where(.pvp-root) :where(button) { cursor: pointer; }
+:where(.pvp-root) :where(button, input):focus-visible { outline: 1px solid var(--pvp-amber); outline-offset: 2px; }
+:where(.pvp-root) :where(span) { display: block; min-width: 0; }
+
+.pvp-root {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--pvp-bg);
+  pointer-events: auto;
+  user-select: none;
+  cursor: default;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pvp-line-2) transparent;
+}
+.pvp-root * { scrollbar-width: thin; scrollbar-color: var(--pvp-line-2) transparent; }
+
+/* ---------------------------------------------------------------------------------------------
+ * Shared pieces: the head, tabs, buttons, fields, tags, cards
+ * ------------------------------------------------------------------------------------------- */
+
+.pvp-head { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 1.8rem; height: 5.6rem; padding: 0 2rem;
+  background: var(--pvp-panel); border-bottom: 1px solid var(--pvp-line); }
+.pvp-head-id { display: flex; flex-direction: column; gap: 0.1rem; padding-bottom: 0.7rem; }
+.pvp-form { color: var(--pvp-dim); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.pvp-title { font: 2.9rem/1 var(--pvp-display); text-transform: uppercase; letter-spacing: 0.01em; white-space: nowrap; }
+.pvp-head-actions { display: flex; align-items: center; gap: 0.6rem; padding-bottom: 0.9rem; }
+.pvp-state { margin-right: 0.6rem; color: var(--pvp-dim); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.pvp-state.on { color: var(--pvp-amber); }
+
+.pvp-tabs { display: flex; align-self: end; gap: 0.2rem; min-width: 0; }
+.pvp-tab { padding: 0.55rem 1.2rem 0.6rem; color: var(--pvp-steel); font: 1.45rem/1 var(--pvp-display); letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
+  border: 1px solid transparent; border-bottom: 0; }
+.pvp-tab:hover { color: var(--pvp-ink); }
+.pvp-tab.on { color: var(--pvp-ink); background: var(--pvp-bg); border-color: var(--pvp-line); box-shadow: inset 0 0.2rem 0 var(--pvp-ember); margin-bottom: -1px; }
+
+.pvp-btn { flex: none; padding: 0.5rem 1rem; border: 1px solid var(--pvp-line-2); background: var(--pvp-raise); color: var(--pvp-ink);
+  font-size: 0.88rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; text-align: center; }
+.pvp-btn:hover { border-color: var(--pvp-steel); }
+.pvp-btn--hot { background: var(--pvp-ember); border-color: var(--pvp-ember); color: #0a0d12; }
+.pvp-btn--hot:hover { background: var(--pvp-amber); border-color: var(--pvp-amber); }
+.pvp-btn--small { padding: 0.28rem 0.7rem; font-size: 0.78rem; }
+.pvp-btn--small.on { border-color: var(--pvp-ember); box-shadow: inset 0 -0.15rem 0 var(--pvp-ember); }
+.pvp-btn--big { padding: 0.7rem 1.4rem 0.75rem; font: 2rem/1 var(--pvp-display); letter-spacing: 0.03em; }
+.pvp-btn.busy { color: var(--pvp-steel); }
+
+.pvp-input { width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--pvp-line-2); background: var(--pvp-well); color: var(--pvp-ink);
+  font: 600 1.05rem/1.2 var(--pvp-mono); user-select: text; cursor: text; }
+.pvp-input:focus { outline: none; border-color: var(--pvp-amber); }
+.pvp-input::placeholder { color: var(--pvp-dim); }
+
+.pvp-h { font: 1.6rem/1.05 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
+.pvp-h--sub { color: var(--pvp-steel); font: 700 0.76rem/1.2 var(--pvp-mono); letter-spacing: 0.1em; }
+
+.pvp-key { display: inline-block; min-width: 1.5rem; padding: 0 0.3rem; background: var(--pvp-ink); color: #0a0d12; font-size: 0.82rem; font-weight: 800; text-align: center; }
+
+.pvp-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.pvp-tag { display: inline-block; padding: 0.08rem 0.4rem; border: 1px solid var(--pvp-line-2); color: var(--pvp-steel); font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.pvp-tag--warn { border-color: rgba(255, 146, 43, 0.5); color: var(--pvp-amber); }
+.pvp-tag--hot { border-color: var(--pvp-ember); color: var(--pvp-ember); }
+
+.pvp-note { padding: 0.15rem 0 0.15rem 0.7rem; border-left: 0.2rem solid var(--pvp-line-2); color: var(--pvp-steel); font-size: 0.82rem; font-weight: 500; line-height: 1.4; }
+.pvp-noslowmo { color: var(--pvp-dim); font-style: italic; }
+
+.pvp-sec-h { display: flex; align-items: baseline; gap: 1rem; min-width: 0; }
+.pvp-sec-count { flex: none; padding: 0.05rem 0.5rem; border: 1px solid var(--pvp-line-2); color: var(--pvp-amber); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.pvp-sec-r { flex: 1 1 0; color: var(--pvp-steel); font-size: 0.82rem; font-weight: 500; line-height: 1.35; }
+
+.pvp-col-h { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--pvp-line-2); }
+.pvp-col-k { font: 1.2rem/1.1 var(--pvp-display); letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+.pvp-col-r { color: var(--pvp-steel); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pvp-card { display: flex; flex-direction: column; gap: 0.22rem; padding: 0.6rem 0.8rem 0.65rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); color: var(--pvp-ink); }
+.pvp-card:hover { border-color: var(--pvp-line-2); background: var(--pvp-raise); }
+.pvp-card.on { border-color: var(--pvp-ember); background: var(--pvp-raise); box-shadow: inset 0.25rem 0 0 var(--pvp-ember); }
+.pvp-card.off { cursor: not-allowed; }
+.pvp-card.off > :not(.pvp-card-why) { opacity: 0.42; }
+.pvp-card-n { display: flex; align-items: center; gap: 0.5rem; font: 1.3rem/1.1 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.pvp-card-tag { color: var(--pvp-dim); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-card-m { color: var(--pvp-steel); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.pvp-card-t { color: var(--pvp-ink); font-size: 0.82rem; line-height: 1.3; }
+.pvp-card-d { color: var(--pvp-steel); font-size: 0.8rem; font-weight: 500; line-height: 1.34; }
+.pvp-card-why { color: var(--pvp-amber); font-size: 0.78rem; line-height: 1.3; }
+.pvp-card-lore { color: var(--pvp-dim); font-size: 0.78rem; font-weight: 500; font-style: italic; line-height: 1.35; }
+
+.pvp-seg { display: inline-flex; flex: none; }
+.pvp-seg-b { padding: 0.42rem 0.8rem; border: 1px solid var(--pvp-line-2); margin-left: -1px; background: var(--pvp-panel); color: var(--pvp-steel);
+  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.pvp-seg-b:first-child { margin-left: 0; }
+.pvp-seg-b:hover { color: var(--pvp-ink); }
+.pvp-seg-b.on { background: var(--pvp-raise); color: var(--pvp-ink); box-shadow: inset 0 -0.2rem 0 var(--pvp-ember); }
+.pvp-seg-b.pvp-team-1.on { color: var(--pvp-team-a); box-shadow: inset 0 -0.2rem 0 var(--pvp-team-a); }
+.pvp-seg-b.pvp-team-2.on { color: var(--pvp-team-b); box-shadow: inset 0 -0.2rem 0 var(--pvp-team-b); }
+
+.pvp-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.pvp-field-k { color: var(--pvp-steel); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+
+.pvp-badge { display: inline-block; flex: none; padding: 0.1rem 0.45rem 0.12rem; background: var(--pvp-line); color: var(--pvp-ink); font: 0.95rem/1.1 var(--pvp-display); letter-spacing: 0.05em; white-space: nowrap; }
+.pvp-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pvp-sub { color: var(--pvp-dim); font-size: 0.76rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pvp-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 2.5rem; padding: 0 2rem; background: var(--pvp-panel); border-top: 1px solid var(--pvp-line); }
+.pvp-foot-note { color: var(--pvp-amber); font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-foot-legal { flex: none; color: var(--pvp-dim); font-size: 0.78rem; font-weight: 500; font-style: italic; white-space: nowrap; }
+
+/* ---------------------------------------------------------------------------------------------
+ * The loadout form
+ * ------------------------------------------------------------------------------------------- */
+
+.pvp-lo-panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--pvp-bg); }
+.pvp-lo-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 19rem minmax(0, 1fr) 33rem; }
+
+/* Over a match: a form on the dimmed game, not a page. */
+.pvp-lo--match { background: rgba(5, 7, 10, 0.74); }
+.pvp-lo--match .pvp-lo-panel { inset: 3.4rem 5rem; border: 1px solid var(--pvp-line-2); border-top: 0.25rem solid var(--pvp-ember); box-shadow: 0 1.4rem 4rem rgba(0, 0, 0, 0.7); }
+.pvp-lo--match .pvp-head { height: 4.6rem; padding: 0 1.4rem; gap: 1.6rem; }
+.pvp-lo--match .pvp-title { font-size: 2.2rem; }
+.pvp-lo--match .pvp-head-id { padding-bottom: 0.55rem; }
+.pvp-lo--match .pvp-head-actions { padding-bottom: 0.7rem; }
+.pvp-lo--match .pvp-tab { padding: 0.45rem 0.9rem 0.5rem; font-size: 1.25rem; }
+.pvp-lo--match .pvp-lo-main { grid-template-columns: 18.5rem minmax(0, 1fr) 29rem; }
+.pvp-lo--match .pvp-foot { padding: 0 1.4rem; }
+.pvp-lo--match .pvp-body { padding: 0.9rem 1.2rem; gap: 0.7rem; }
+.pvp-lo--match .pvp-gun-r { display: none; }
+
+.pvp-rail { display: flex; flex-direction: column; gap: 0.45rem; min-height: 0; padding: 1.2rem 1rem; background: var(--pvp-panel); border-right: 1px solid var(--pvp-line); overflow-y: auto; }
+.pvp-rail > .pvp-h { margin-bottom: 0.2rem; }
+.pvp-rail > .pvp-h--sub { margin-top: 0.7rem; }
+.pvp-preset { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: 0.05rem 0.5rem; padding: 0.55rem 0.7rem 0.6rem; border: 1px solid var(--pvp-line); background: var(--pvp-bg); }
+.pvp-preset:hover { border-color: var(--pvp-line-2); }
+.pvp-preset.on { border-color: var(--pvp-ember); background: var(--pvp-raise); box-shadow: inset 0.25rem 0 0 var(--pvp-ember); }
+.pvp-preset-n { grid-row: 1 / 4; align-self: start; padding-top: 0.15rem; color: var(--pvp-dim); font-size: 0.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pvp-preset.on .pvp-preset-n { color: var(--pvp-ember); }
+.pvp-preset-name-t { font: 1.45rem/1.05 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-preset-guns { color: var(--pvp-steel); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
+.pvp-preset-chip { color: var(--pvp-dim); font-size: 0.74rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-reset { margin-top: 0.3rem; white-space: normal; font-size: 0.78rem; line-height: 1.25; }
+
+.pvp-body { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; min-height: 0; padding: 1.2rem 1.6rem; overflow-y: auto; }
+
+/* Weapons: the three guns and the issued katana, the guns of the open slot, then its mods by physical slot. */
+.pvp-slots { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.pvp-slot { display: grid; grid-template-columns: auto minmax(0, 1fr) 6.4rem; grid-template-areas: 'key k glyph' 'v v m'; align-items: center; gap: 0.2rem 0.6rem;
+  padding: 0.6rem 0.8rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); color: var(--pvp-ink); }
+.pvp-slot:hover { border-color: var(--pvp-line-2); }
+.pvp-slot.on { border-color: var(--pvp-ember); background: var(--pvp-raise); box-shadow: inset 0 0.22rem 0 var(--pvp-ember); }
+.pvp-slot > .pvp-key { grid-area: key; }
+.pvp-slot-k { grid-area: k; color: var(--pvp-steel); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-slot > .pvp-glyph { grid-area: glyph; justify-self: end; width: 6.4rem; height: 2.13rem; }
+.pvp-slot-v { grid-area: v; font: 1.7rem/1 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-slot-m, .pvp-slot > .pvp-tag { grid-area: m; justify-self: end; }
+.pvp-slot-m { color: var(--pvp-amber); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.pvp-slot--issued { background: transparent; border-style: dashed; cursor: default; }
+.pvp-slot--issued:hover { border-color: var(--pvp-line); }
+.pvp-slot--issued .pvp-slot-v, .pvp-slot--issued .pvp-glyph { color: var(--pvp-steel); }
+
+.pvp-glyph { display: block; fill: currentColor; }
+
+.pvp-guns { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; }
+.pvp-gun { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem 0.7rem 0.6rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); color: var(--pvp-steel); }
+.pvp-gun:hover { border-color: var(--pvp-line-2); color: var(--pvp-ink); }
+.pvp-gun.on { border-color: var(--pvp-ember); background: var(--pvp-raise); color: var(--pvp-ink); box-shadow: inset 0 -0.22rem 0 var(--pvp-ember); }
+.pvp-gun > .pvp-glyph { width: 6.9rem; height: 2.3rem; }
+.pvp-gun-n { font: 1.35rem/1.05 var(--pvp-display); letter-spacing: 0.02em; color: var(--pvp-ink); }
+.pvp-gun-r { min-height: 2.05rem; color: var(--pvp-steel); font-size: 0.76rem; font-weight: 500; line-height: 1.3; }
+.pvp-gun-s { color: var(--pvp-steel); font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pvp-gun.on .pvp-gun-s { color: var(--pvp-amber); }
+
+.pvp-mods-head { flex: none; display: flex; align-items: baseline; gap: 0.9rem; min-width: 0; }
+.pvp-mods-count { flex: none; color: var(--pvp-amber); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.pvp-mods-rule { flex: 1 1 0; color: var(--pvp-steel); font-size: 0.78rem; font-weight: 500; line-height: 1.3; }
+.pvp-swapnote { flex: none; display: flex; align-items: baseline; gap: 0.7rem; padding: 0.4rem 0.8rem; border-left: 0.25rem solid var(--pvp-ember); background: rgba(255, 90, 38, 0.12); font-size: 0.88rem; }
+.pvp-swapnote-k { flex: none; color: var(--pvp-ember); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+
+.pvp-modgroups { columns: 3; column-gap: 0.7rem; }
+.pvp-modgroup { break-inside: avoid; margin-bottom: 0.7rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+.pvp-modgroup-h { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; padding: 0.3rem 0.65rem; background: var(--pvp-raise); border-bottom: 1px solid var(--pvp-line); }
+.pvp-modgroup-k { color: var(--pvp-ink); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-modgroup-r { color: var(--pvp-dim); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.pvp-modgroup--one .pvp-modgroup-r { color: var(--pvp-steel); }
+.pvp-mod { position: relative; display: grid; grid-template-columns: 0.95rem minmax(0, 1fr); gap: 0 0.55rem; width: 100%; padding: 0.34rem 0.65rem 0.38rem; border-top: 1px solid rgba(42, 52, 68, 0.6); color: var(--pvp-steel); }
+.pvp-modgroup-h + .pvp-mod { border-top: 0; }
+.pvp-mod:hover { background: var(--pvp-raise); color: var(--pvp-ink); }
+.pvp-mod-box { grid-row: 1 / 3; align-self: start; width: 0.85rem; height: 0.85rem; margin-top: 0.16rem; border: 1px solid var(--pvp-line-2); }
+.pvp-modgroup--one .pvp-mod-box { border-radius: 50%; }
+.pvp-mod-n { font-size: 0.9rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-mod-e { color: var(--pvp-dim); font-size: 0.75rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-mod.on { color: var(--pvp-ink); background: rgba(27, 34, 48, 0.9); }
+.pvp-mod.on .pvp-mod-box { border-color: var(--pvp-ember); background: var(--pvp-ember); }
+.pvp-mod.on .pvp-mod-e { color: var(--pvp-amber); }
+/* A swap is never silent: the mod that went on flashes, the one it took off is struck through and marked. */
+.pvp-mod.pvp-swap-in { box-shadow: inset 0 0 0 1px var(--pvp-ember); animation: pvp-flash 1.4s ease-out 1; }
+.pvp-mod.pvp-swap-out .pvp-mod-n { text-decoration: line-through; color: var(--pvp-dim); }
+.pvp-mod.pvp-swap-out::after { content: 'Replaced'; position: absolute; right: 0.55rem; top: 0.38rem; color: var(--pvp-ember); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+@keyframes pvp-flash { from { background: rgba(255, 90, 38, 0.55); } to { background: rgba(27, 34, 48, 0.9); } }
+
+/* Implants and the brain chip. */
+.pvp-impl-cols, .pvp-streak-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.pvp-impl-col, .pvp-streak-col { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.pvp-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.pvp-implant .pvp-card-d, .pvp-implant .pvp-card-t { font-size: 0.76rem; }
+.pvp-body[data-tab='augments'] { gap: 0.65rem; }
+.pvp-body[data-tab='augments'] .pvp-card { padding: 0.45rem 0.75rem 0.5rem; gap: 0.15rem; }
+.pvp-body[data-tab='augments'] .pvp-sec-h:not(:first-child) { margin-top: 0.35rem; }
+
+/* Streaks. */
+.pvp-cost { display: flex; align-items: baseline; gap: 0.35rem; }
+.pvp-cost-n { font: 1.5rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+.pvp-cost-k { margin-right: 0.5rem; color: var(--pvp-steel); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-streak.on .pvp-cost-n { color: var(--pvp-amber); }
+.pvp-streak-col .pvp-col-k { text-transform: uppercase; }
+
+/* The Distraint Frame. */
+.pvp-frame-presets { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.pvp-frame-presets > .pvp-h--sub { margin-right: 0.4rem; }
+.pvp-frame-cols { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 15rem minmax(0, 1fr) 18.5rem; gap: 0.9rem; align-items: start; }
+.pvp-frame-slots { display: flex; flex-direction: column; }
+.pvp-fslot { display: flex; flex-direction: column; gap: 0.05rem; padding: 0.36rem 0.7rem 0.4rem; border: 1px solid var(--pvp-line); margin-top: -1px; background: var(--pvp-panel); }
+.pvp-fslot:first-child { margin-top: 0; }
+.pvp-fslot:hover { background: var(--pvp-raise); }
+.pvp-fslot.on { position: relative; border-color: var(--pvp-ember); background: var(--pvp-raise); box-shadow: inset 0.25rem 0 0 var(--pvp-ember); }
+.pvp-fslot-k { color: var(--pvp-steel); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-fslot-v { font: 1.08rem/1.1 var(--pvp-display); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-frame-parts { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.pvp-partgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem; }
+.pvp-part { padding: 0.42rem 0.65rem 0.46rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); color: var(--pvp-steel); }
+.pvp-part:hover { border-color: var(--pvp-line-2); color: var(--pvp-ink); background: var(--pvp-raise); }
+.pvp-part.on { border-color: var(--pvp-ember); color: var(--pvp-ink); background: var(--pvp-raise); box-shadow: inset 0.25rem 0 0 var(--pvp-ember); }
+.pvp-part-n { font: 1.05rem/1.1 var(--pvp-display); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-frame-detail { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 0.9rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+
+/* The right-hand sheet: the drawing, its numbers, the whole kit. */
+.pvp-side { display: flex; flex-direction: column; gap: 0.6rem; min-height: 0; padding: 1.2rem 1.2rem 1rem; background: var(--pvp-panel); border-left: 1px solid var(--pvp-line); overflow-y: auto; }
+.pvp-side-h { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; min-width: 0; }
+.pvp-side-r { color: var(--pvp-steel); font-size: 0.75rem; font-weight: 500; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-bp { flex: none; display: block; width: 100%; height: auto; background: #0c1119; border: 1px solid var(--pvp-line); }
+.pvp-bp-grid { stroke: #18212e; stroke-width: 0.2; }
+.pvp-bp-axis { stroke: var(--pvp-line-2); stroke-width: 0.2; stroke-dasharray: 2.4 1.4; }
+.pvp-bp-gun { fill: #c4d1db; }
+.pvp-bp-dim { fill: none; stroke: var(--pvp-dim); stroke-width: 0.25; }
+.pvp-bp-label { fill: var(--pvp-steel); font: 700 2.7px var(--pvp-mono); letter-spacing: 0.25px; }
+.pvp-bp--frame .pvp-bp-label { font-size: 3px; }
+.pvp-bp-label--r { fill: var(--pvp-amber); }
+.pvp-bp-label.on { fill: var(--pvp-ink); }
+.pvp-bp-mark circle { fill: var(--pvp-ember); stroke: #0c1119; stroke-width: 0.5; }
+.pvp-bp-mark text { fill: #0a0d12; font: 800 2.8px var(--pvp-mono); }
+.pvp-bp-mark.pvp-swap-in circle { animation: pvp-pulse 0.5s ease-in-out 3; }
+@keyframes pvp-pulse { 50% { fill: #fff1c4; } }
+.pvp-bp-part { fill: #222c3a; stroke: #66788a; stroke-width: 0.35; stroke-linejoin: miter; }
+.pvp-bp-part.on { fill: var(--pvp-ember); stroke: var(--pvp-amber); }
+.pvp-bp-lead { fill: none; stroke: var(--pvp-line-2); stroke-width: 0.25; }
+.pvp-bp-lead.on { stroke: var(--pvp-ember); }
+.pvp-bp-legend { flex: none; columns: 2; column-gap: 1rem; }
+.pvp-bp-item { display: flex; align-items: baseline; gap: 0.45rem; break-inside: avoid; }
+.pvp-bp-i { flex: none; color: var(--pvp-ember); font-size: 0.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pvp-bp-n { font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-bp-none { color: var(--pvp-dim); font-size: 0.78rem; font-weight: 500; }
+
+.pvp-stats { flex: none; display: flex; flex-direction: column; gap: 0.2rem; }
+.pvp-stat { display: grid; grid-template-columns: 9.6rem minmax(0, 1fr) 9.6rem 3.1rem; align-items: center; gap: 0.5rem; }
+.pvp-stat--plain { grid-template-columns: minmax(0, 1fr) auto; padding: 0.1rem 0; border-bottom: 1px solid rgba(42, 52, 68, 0.6); }
+.pvp-stat-k { color: var(--pvp-steel); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; white-space: nowrap; }
+.pvp-stat-bar { height: 0.32rem; background: var(--pvp-raise); overflow: hidden; }
+.pvp-stat-fill { height: 100%; background: var(--pvp-steel); transform-origin: 0 50%; }
+.pvp-stat-v { font-size: 0.86rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pvp-stat-d { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pvp-up { color: var(--pvp-amber); }
+.pvp-down { color: var(--pvp-cold); }
+.pvp-traits { flex: none; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+.pvp-manifest { flex: none; display: flex; flex-direction: column; margin-top: auto; padding-top: 0.7rem; border-top: 1px solid var(--pvp-line-2); }
+.pvp-manifest > .pvp-side-h { margin-bottom: 0.3rem; }
+.pvp-man-row { display: grid; grid-template-columns: 7.6rem minmax(0, 1fr) auto; align-items: baseline; gap: 0.6rem; width: 100%; padding: 0.2rem 0.3rem; border-bottom: 1px solid rgba(42, 52, 68, 0.6); }
+.pvp-man-row:hover { background: var(--pvp-raise); }
+.pvp-man-row--fixed:hover { background: none; }
+.pvp-man-k { color: var(--pvp-steel); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.pvp-man-v { font-size: 0.8rem; line-height: 1.3; }
+.pvp-man-m { color: var(--pvp-dim); font-size: 0.74rem; font-weight: 500; white-space: nowrap; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------------------------------------------------------------------------------------
+ * The server browser
+ * ------------------------------------------------------------------------------------------- */
+
+.pvp-br-id { flex: none; display: flex; align-items: flex-end; gap: 1.6rem; padding: 0.9rem 2rem; border-bottom: 1px solid var(--pvp-line); }
+.pvp-br-id .pvp-callsign { width: 17rem; font: 1.5rem/1.1 var(--pvp-display); letter-spacing: 0.04em; padding: 0.38rem 0.7rem 0.42rem; }
+.pvp-loadout-slot { margin-left: auto; min-width: 0; }
+.pvp-loadout-link { display: flex; align-items: center; gap: 1.5rem; padding: 0.5rem 1.1rem 0.55rem; border: 1px solid var(--pvp-line-2); background: var(--pvp-raise); }
+.pvp-loadout-link:hover { border-color: var(--pvp-ember); }
+.pvp-loadout-h { padding-right: 1.4rem; border-right: 1px solid var(--pvp-line-2); }
+.pvp-loadout-t { font: 1.6rem/1 var(--pvp-display); letter-spacing: 0.03em; text-transform: uppercase; }
+.pvp-loadout-name { color: var(--pvp-steel); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+.pvp-kit-k { color: var(--pvp-steel); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-kit-v { font: 1.15rem/1.15 var(--pvp-display); letter-spacing: 0.02em; white-space: nowrap; }
+.pvp-loadout-go { color: var(--pvp-ember); font-size: 0.8rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-loadout-go::after { content: ' \25B8'; }
+
+.pvp-br-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem 2rem 1.1rem; }
+
+.pvp-direct { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.6rem 0.7rem; padding: 0.8rem 1rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+.pvp-direct > .pvp-h { margin-right: 0.6rem; }
+.pvp-direct-out { grid-column: 1 / -1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem 2rem; min-width: 0; }
+.pvp-direct-out:empty { display: none; }
+.pvp-direct-note { color: var(--pvp-steel); font-size: 0.82rem; font-weight: 500; }
+.pvp-direct-note.bad { color: var(--pvp-team-b); }
+.pvp-invite { display: flex; align-items: baseline; gap: 0.7rem; min-width: 0; margin-left: auto; }
+.pvp-invite-k { flex: none; color: var(--pvp-steel); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.pvp-invite-v { max-width: 44rem; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; cursor: text; }
+
+.pvp-filters { flex: none; display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+.pvp-filters .pvp-search { flex: 1 1 10rem; min-width: 8rem; padding: 0.38rem 0.7rem; font-size: 0.9rem; }
+.pvp-filters .pvp-seg-b { padding: 0.42rem 0.62rem; }
+.pvp-count { flex: none; color: var(--pvp-steel); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.pvp-table { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+.pvp-rows { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.pvp-row { display: grid; grid-template-columns: 2rem minmax(0, 2.5fr) minmax(0, 1.25fr) 5.2rem 6.4rem 4.6rem minmax(0, 1.5fr) 6.6rem 6.6rem; align-items: center; gap: 0.9rem;
+  padding: 0.45rem 1rem; border-bottom: 1px solid var(--pvp-line); }
+.pvp-row:hover:not(.pvp-row--head) { background: var(--pvp-raise); }
+.pvp-row--head { flex: none; padding: 0.4rem 1rem; background: var(--pvp-raise); color: var(--pvp-steel); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  /* The list under it keeps its scrollbar's width free, so the columns line up. */
+  scrollbar-gutter: stable; }
+.pvp-row.fav { box-shadow: inset 0.2rem 0 0 var(--pvp-amber); }
+.pvp-row--offline > :not(.pvp-c-join):not(.pvp-c-fav) { opacity: 0.5; }
+.pvp-row--asking .pvp-srv-n { color: var(--pvp-steel); }
+.pvp-c-fav, .pvp-c-name, .pvp-c-map, .pvp-c-players, .pvp-c-mut { min-width: 0; }
+.pvp-c-players, .pvp-c-tick, .pvp-c-ping { text-align: right; }
+.pvp-c-join { justify-self: end; }
+.pvp-c-mut { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.pvp-srv-n { display: flex; align-items: center; gap: 0.6rem; font: 1.25rem/1.15 var(--pvp-display); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-srv-u { display: flex; gap: 0.6rem; color: var(--pvp-dim); font-size: 0.75rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-srv-src { flex: none; color: var(--pvp-steel); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pvp-map-n { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-arch { color: var(--pvp-steel); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-c-players .pvp-num { font-size: 1rem; }
+.pvp-num.full { color: var(--pvp-amber); }
+.pvp-ping.good { color: var(--pvp-ink); }
+.pvp-ping.fair { color: var(--pvp-amber); }
+.pvp-ping.poor { color: var(--pvp-team-b); }
+.pvp-fav { padding: 0 0.2rem; color: var(--pvp-dim); font-size: 1.25rem; line-height: 1; }
+.pvp-fav:hover { color: var(--pvp-ink); }
+.pvp-fav.on { color: var(--pvp-amber); }
+.pvp-join { padding: 0.36rem 1.1rem; }
+.pvp-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 4rem 2rem; text-align: center; }
+.pvp-empty-t { font: 1.8rem/1.1 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.pvp-empty-d { max-width: 52rem; color: var(--pvp-steel); font-size: 0.9rem; font-weight: 500; line-height: 1.4; }
+
+/* Quick host: maps by theatre, the eight modes, the match's switches. */
+.pvp-br-main[data-tab='host'] { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) 25rem; gap: 1.4rem; align-items: start; }
+.pvp-host-maps, .pvp-host-modes, .pvp-host-set { display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: 100%; overflow-y: auto; }
+.pvp-host-maps { gap: 0.8rem; }
+.pvp-host-group { display: flex; flex-direction: column; gap: 0.45rem; }
+.pvp-mapgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+.pvp-map, .pvp-mode { padding: 0.42rem 0.7rem 0.48rem; gap: 0.1rem; }
+.pvp-map .pvp-card-n, .pvp-mode .pvp-card-n { font-size: 1.15rem; }
+.pvp-map .pvp-card-m, .pvp-mode .pvp-card-m { color: var(--pvp-dim); font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-map .pvp-card-d, .pvp-mode .pvp-card-d { font-size: 0.78rem; }
+.pvp-host-modes { gap: 0.35rem; }
+.pvp-mode { position: relative; }
+.pvp-mode > .pvp-tag { position: absolute; right: 0.6rem; top: 0.5rem; }
+.pvp-mode.unfit:not(.on) .pvp-card-n { color: var(--pvp-steel); }
+.pvp-host-set { gap: 0.6rem; }
+.pvp-toggle { display: grid; grid-template-columns: 1.05rem minmax(0, 1fr); gap: 0.05rem 0.6rem; padding: 0.5rem 0.7rem 0.55rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+.pvp-toggle:hover { border-color: var(--pvp-line-2); }
+.pvp-toggle-box { grid-row: 1 / 3; align-self: start; width: 1rem; height: 1rem; margin-top: 0.12rem; border: 1px solid var(--pvp-line-2); }
+.pvp-toggle-n { font: 1.2rem/1.1 var(--pvp-display); letter-spacing: 0.03em; text-transform: uppercase; color: var(--pvp-steel); }
+.pvp-toggle-d { color: var(--pvp-dim); font-size: 0.78rem; font-weight: 500; line-height: 1.3; }
+.pvp-toggle.on { border-color: var(--pvp-ember); background: var(--pvp-raise); }
+.pvp-toggle.on .pvp-toggle-box { border-color: var(--pvp-ember); background: var(--pvp-ember); }
+.pvp-toggle.on .pvp-toggle-n { color: var(--pvp-ink); }
+.pvp-toggle.on .pvp-toggle-d { color: var(--pvp-steel); }
+.pvp-host-sum { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.3rem; padding: 0.7rem 0.9rem 0.8rem; border: 1px solid var(--pvp-line-2); background: var(--pvp-panel); }
+.pvp-host-sum-map { font: 2.2rem/1 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.pvp-host-sum-mode { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; }
+.pvp-host-sum-n { color: var(--pvp-steel); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.pvp-launch { width: 100%; }
+
+/* Dedicated server: two commands to copy. */
+.pvp-br-main[data-tab='dedicated'] { gap: 1.1rem; overflow-y: auto; }
+.pvp-ded-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem; }
+.pvp-ded-card { display: flex; flex-direction: column; gap: 0.8rem; padding: 1.1rem 1.3rem 1.2rem; border: 1px solid var(--pvp-line); background: var(--pvp-panel); }
+.pvp-cmd { display: flex; align-items: stretch; gap: 0.5rem; }
+.pvp-cmd-t { flex: 1 1 0; min-width: 0; padding: 0.65rem 0.9rem; border: 1px solid var(--pvp-line-2); background: var(--pvp-well); color: var(--pvp-ink);
+  font: 600 0.95rem/1.3 var(--pvp-mono); white-space: nowrap; overflow-x: auto; user-select: text; cursor: text; }
+.pvp-cmd-t::before { content: '$ '; color: var(--pvp-dim); user-select: none; }
+.pvp-steps { margin: 0; padding-left: 1.5rem; }
+.pvp-step { margin: 0.35rem 0; color: var(--pvp-steel); font-size: 0.9rem; font-weight: 500; line-height: 1.45; }
+.pvp-step::marker { color: var(--pvp-dim); font-weight: 700; }
+
+/* ---------------------------------------------------------------------------------------------
+ * The in-match HUD (src/pvp/hud.ts). Nothing here takes the mouse but the board's buttons and the map vote.
+ * ------------------------------------------------------------------------------------------- */
+
+.pvp-hud { position: absolute; inset: 0; pointer-events: none; user-select: none; --pvp-plate: rgba(8, 11, 16, 0.78); --pvp-hud-edge: 0.08rem 0.08rem 0 #000; }
+.pvp-hud .pvp-hud-a, .pvp-hud-a { --pvp-team: var(--pvp-team-a); }
+.pvp-hud .pvp-hud-b, .pvp-hud-b { --pvp-team: var(--pvp-team-b); }
+.pvp-hud-ffa { --pvp-team: var(--pvp-ember); }
+
+/* Top centre: the two scores, the clock, the mode. */
+.pvp-hud-top { position: absolute; left: 50%; top: 1rem; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.pvp-hud-scores { display: flex; align-items: stretch; gap: 0.25rem; }
+.pvp-hud-score { display: flex; align-items: center; gap: 0.6rem; min-width: 8.5rem; padding: 0.25rem 0.8rem 0.3rem; background: var(--pvp-plate); border-bottom: 0.2rem solid var(--pvp-team, var(--pvp-line-2)); }
+.pvp-hud-score.pvp-hud-b { flex-direction: row-reverse; }
+.pvp-hud-score-n { font: 2.4rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; color: var(--pvp-ink); text-shadow: var(--pvp-hud-edge); }
+.pvp-hud-score-k { color: var(--pvp-team, var(--pvp-steel)); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-hud-score.lead .pvp-hud-score-n { color: var(--pvp-team); }
+.pvp-hud-clock { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 7rem; padding: 0.2rem 0.8rem; background: var(--pvp-plate); }
+.pvp-hud-timer { font: 1.9rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+.pvp-hud-timer.low { color: var(--pvp-ember); }
+.pvp-hud-mode { color: var(--pvp-steel); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.pvp-hud-phase { padding: 0.15rem 0.7rem; background: var(--pvp-ember); color: #0a0d12; font: 1.1rem/1.2 var(--pvp-display); letter-spacing: 0.05em; text-transform: uppercase; }
+
+/* The objective bar: control points in a chain, a hill's clock, flags, bomb sites, ticket bars. */
+.pvp-hud-objectives { display: flex; align-items: center; gap: 0.3rem; }
+.pvp-hud-obj { position: relative; display: flex; align-items: center; justify-content: center; width: 2.6rem; height: 2.6rem; background: var(--pvp-plate); border: 1px solid var(--pvp-team, var(--pvp-line-2));
+  font: 1.5rem/1 var(--pvp-display); color: var(--pvp-team, var(--pvp-steel)); overflow: hidden; }
+.pvp-hud-obj.owned { background: var(--pvp-team); color: #0a0d12; }
+.pvp-hud-obj.locked { opacity: 0.45; border-style: dashed; }
+.pvp-hud-obj.contested { animation: pvp-hud-blink 0.5s steps(2) infinite; }
+.pvp-hud-obj-fill { position: absolute; inset: 0; background: var(--pvp-cap, var(--pvp-ink)); opacity: 0.55; transform-origin: 0 50%; transform: scaleX(0); }
+.pvp-hud-obj-t { position: relative; }
+.pvp-hud-link { width: 1rem; height: 0.15rem; background: var(--pvp-line-2); }
+.pvp-hud-tickets { display: flex; align-items: center; gap: 0.5rem; width: 26rem; }
+.pvp-hud-ticket { flex: 1 1 0; height: 0.45rem; background: var(--pvp-plate); overflow: hidden; }
+.pvp-hud-ticket-fill { height: 100%; background: var(--pvp-team); transform-origin: 0 50%; }
+.pvp-hud-ticket.pvp-hud-b .pvp-hud-ticket-fill { transform-origin: 100% 50%; }
+.pvp-hud-objective { padding: 0.15rem 0.7rem; background: var(--pvp-plate); color: var(--pvp-ink); font-size: 0.82rem; white-space: nowrap; }
+@keyframes pvp-hud-blink { 50% { border-color: var(--pvp-ink); } }
+
+/* The kill feed, top right beside the 15rem minimap, newest last. */
+.pvp-hud-feed { position: absolute; right: 18rem; top: 1rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.18rem; }
+.pvp-hud-kill { display: flex; align-items: center; gap: 0.55rem; padding: 0.14rem 0.6rem; background: var(--pvp-plate); font-size: 0.86rem; white-space: nowrap; }
+.pvp-hud-kill.me { box-shadow: inset 0 0 0 1px var(--pvp-ember); }
+.pvp-hud-kill-who { color: var(--pvp-team, var(--pvp-ink)); font: 1.05rem/1.15 var(--pvp-display); letter-spacing: 0.02em; }
+.pvp-hud-kill-how { display: flex; align-items: center; gap: 0.3rem; color: var(--pvp-steel); font-size: 0.78rem; }
+.pvp-hud-kill-how svg { width: 3.6rem; height: 1.2rem; fill: var(--pvp-ink); }
+.pvp-hud-kill-flag { padding: 0 0.3rem; background: var(--pvp-ember); color: #0a0d12; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Pickups: what is up, what is coming back, and the Tier 3 drop's banner. */
+.pvp-hud-pickups { position: absolute; left: 1.6rem; top: 38%; display: flex; flex-direction: column; gap: 0.2rem; }
+.pvp-hud-pickup { display: grid; grid-template-columns: 1.6rem minmax(0, 9rem) 3rem; align-items: center; gap: 0.5rem; padding: 0.14rem 0.5rem; background: var(--pvp-plate); font-size: 0.78rem; }
+.pvp-hud-pickup-tier { color: var(--pvp-steel); font-weight: 800; }
+.pvp-hud-pickup.t2 .pvp-hud-pickup-tier { color: var(--pvp-amber); }
+.pvp-hud-pickup.t3 .pvp-hud-pickup-tier { color: var(--pvp-ember); }
+.pvp-hud-pickup-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+.pvp-hud-pickup-t { color: var(--pvp-steel); font-variant-numeric: tabular-nums; text-align: right; }
+.pvp-hud-pickup.ready .pvp-hud-pickup-t { color: var(--pvp-ink); }
+.pvp-hud-drop { position: absolute; left: 50%; top: 9.5rem; transform: translateX(-50%); display: flex; align-items: baseline; gap: 0.8rem; padding: 0.3rem 1.2rem 0.35rem; background: var(--pvp-plate);
+  border-top: 0.2rem solid var(--pvp-ember); white-space: nowrap; }
+.pvp-hud-drop-k { color: var(--pvp-ember); font: 1.5rem/1.1 var(--pvp-display); letter-spacing: 0.05em; text-transform: uppercase; }
+.pvp-hud-drop-v { font-size: 0.95rem; }
+.pvp-hud-drop-t { font: 1.5rem/1.1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+
+/* One line that must be read: pinged by sonar, a streak ready, a flag taken. */
+.pvp-hud-notice { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); padding: 0.25rem 1rem; background: var(--pvp-plate); border-left: 0.25rem solid var(--pvp-amber);
+  font: 1.4rem/1.2 var(--pvp-display); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.pvp-hud-notice.hot { border-left-color: var(--pvp-ember); color: var(--pvp-ember); }
+
+/* The three streaks of the loadout, bottom right over the weapon panel. */
+.pvp-hud-streaks { position: absolute; right: 1.6rem; bottom: 13rem; display: flex; gap: 0.3rem; }
+.pvp-hud-streak { width: 7.2rem; padding: 0.25rem 0.5rem 0.3rem; background: var(--pvp-plate); }
+.pvp-hud-streak-n { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--pvp-steel); }
+.pvp-hud-streak-bar { height: 0.3rem; margin-top: 0.25rem; background: var(--pvp-raise); overflow: hidden; }
+.pvp-hud-streak-fill { height: 100%; background: var(--pvp-steel); transform-origin: 0 50%; }
+.pvp-hud-streak.ready { box-shadow: inset 0 -0.2rem 0 var(--pvp-ember); }
+.pvp-hud-streak.ready .pvp-hud-streak-n { color: var(--pvp-ink); }
+.pvp-hud-streak.ready .pvp-hud-streak-fill { background: var(--pvp-ember); }
+
+/* The scoreboard (Tab): the two sides in two columns, or one list in a free-for-all. */
+.pvp-hud-board { position: absolute; left: 50%; top: 7rem; width: 96rem; max-width: calc(100% - 4rem); transform: translateX(-50%); padding: 1rem 1.2rem 1.1rem; background: rgba(8, 11, 16, 0.93);
+  border: 1px solid var(--pvp-line); pointer-events: auto; }
+.pvp-hud-board-h { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.7rem; }
+.pvp-hud-board-t { font: 1.8rem/1 var(--pvp-display); letter-spacing: 0.03em; text-transform: uppercase; }
+.pvp-hud-board-s { color: var(--pvp-steel); font-size: 0.8rem; }
+.pvp-hud-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+.pvp-hud-teams.ffa { grid-template-columns: minmax(0, 1fr); }
+.pvp-hud-team { border-top: 0.2rem solid var(--pvp-team, var(--pvp-line-2)); }
+.pvp-hud-team-h { display: flex; align-items: baseline; justify-content: space-between; padding: 0.35rem 0.5rem; background: var(--pvp-panel); }
+.pvp-hud-team-n { color: var(--pvp-team, var(--pvp-ink)); font: 1.4rem/1 var(--pvp-display); letter-spacing: 0.04em; text-transform: uppercase; }
+.pvp-hud-team-v { font: 1.6rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+.pvp-hud-brow { display: grid; grid-template-columns: minmax(0, 1fr) repeat(6, 3.4rem); align-items: baseline; gap: 0.3rem; padding: 0.18rem 0.5rem; border-bottom: 1px solid rgba(42, 52, 68, 0.6);
+  font-size: 0.86rem; font-variant-numeric: tabular-nums; text-align: right; }
+.pvp-hud-brow > :first-child { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-hud-brow.head { color: var(--pvp-steel); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-hud-brow.me { background: var(--pvp-raise); box-shadow: inset 0.2rem 0 0 var(--pvp-ember); }
+.pvp-hud-brow.dead > :first-child { color: var(--pvp-dim); text-decoration: line-through; }
+.pvp-hud-brow.bot > :first-child::after { content: ' BOT'; color: var(--pvp-dim); font-size: 0.68rem; letter-spacing: 0.1em; }
+.pvp-hud-swap { margin-top: 0.7rem; }
+
+/* The death cam's killer card, and the wait to respawn. */
+.pvp-hud-deathcam { position: absolute; left: 50%; bottom: 5rem; width: 46rem; transform: translateX(-50%); padding: 0.9rem 1.2rem 1rem; background: rgba(8, 11, 16, 0.92); border-top: 0.25rem solid var(--pvp-team, var(--pvp-ember)); }
+.pvp-hud-dc-k { color: var(--pvp-steel); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-hud-dc-who { color: var(--pvp-team, var(--pvp-ink)); font: 2.4rem/1.05 var(--pvp-display); letter-spacing: 0.02em; }
+.pvp-hud-dc-with { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin: 0.35rem 0 0.5rem; font-size: 0.9rem; }
+.pvp-hud-dc-with svg { width: 5.4rem; height: 1.8rem; fill: var(--pvp-ink); }
+.pvp-hud-dc-vitals { display: flex; gap: 1.2rem; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.pvp-hud-dc-rows { display: flex; flex-direction: column; margin-top: 0.5rem; }
+.pvp-hud-dc-row { display: grid; grid-template-columns: minmax(0, 1fr) 4rem 4rem; gap: 0.5rem; padding: 0.12rem 0; border-bottom: 1px solid rgba(42, 52, 68, 0.6); font-size: 0.8rem; font-variant-numeric: tabular-nums; text-align: right; }
+.pvp-hud-dc-row > :first-child { text-align: left; text-transform: uppercase; }
+.pvp-hud-respawn { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.7rem; }
+.pvp-hud-respawn-bar { flex: 1 1 0; height: 0.35rem; background: var(--pvp-raise); overflow: hidden; }
+.pvp-hud-respawn-fill { height: 100%; background: var(--pvp-ember); transform-origin: 0 50%; }
+.pvp-hud-respawn-t { font: 1.4rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+.pvp-hud-hint { color: var(--pvp-steel); font-size: 0.78rem; white-space: nowrap; }
+.pvp-hud-hint b { padding: 0 0.3rem; background: var(--pvp-ink); color: #0a0d12; font-weight: 800; }
+
+/* After the match: the Council's ruling, the names worth reading out, and the vote for what is next. */
+.pvp-hud-post { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; background: rgba(6, 8, 12, 0.86); pointer-events: auto; }
+.pvp-hud-ruling-k { color: var(--pvp-steel); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.pvp-hud-ruling { color: var(--pvp-team, var(--pvp-ink)); font: 5.4rem/1 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; text-align: center; }
+.pvp-hud-mvps { display: grid; grid-template-columns: repeat(4, 15rem); gap: 0.7rem; }
+.pvp-hud-mvp { padding: 0.6rem 0.8rem 0.7rem; background: var(--pvp-panel); border: 1px solid var(--pvp-line); }
+.pvp-hud-mvp-k { color: var(--pvp-steel); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.pvp-hud-mvp-who { color: var(--pvp-team, var(--pvp-ink)); font: 1.5rem/1.1 var(--pvp-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-hud-mvp-v { font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.pvp-hud-vote { display: grid; grid-template-columns: repeat(3, 20rem); gap: 0.8rem; }
+.pvp-hud-vote-card { appearance: none; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.8rem 1rem 0.9rem; border: 1px solid var(--pvp-line-2); border-radius: 0; background: var(--pvp-panel); color: var(--pvp-ink);
+  font: inherit; text-align: left; cursor: pointer; }
+.pvp-hud-vote-card:hover { border-color: var(--pvp-steel); background: var(--pvp-raise); }
+.pvp-hud-vote-card.on { border-color: var(--pvp-ember); box-shadow: inset 0 -0.25rem 0 var(--pvp-ember); background: var(--pvp-raise); }
+.pvp-hud-vote-map { font: 1.9rem/1.05 var(--pvp-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.pvp-hud-vote-mode { color: var(--pvp-steel); font-size: 0.8rem; }
+.pvp-hud-vote-n { color: var(--pvp-amber); font: 1.3rem/1 var(--pvp-display); font-variant-numeric: tabular-nums; }
+.pvp-hud-vote-t { color: var(--pvp-steel); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pvp-root *, .pvp-hud * { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; }
+}
+
+/*
+ * A match is on (body.pvp-live, set by src/pvp/bridge.ts). The parts of the game's own HUD that are single player's are put
+ * away: the wave and the score, credits and the shop's hint, perks, call-ins, the combo meter, and the brain chip rack (the
+ * match has its own, with no Focus in it). So is the strip of weapon keys: its numbers are the game's, and in a match 5, 6
+ * and 7 call streaks. Tab is the match's scoreboard, so the game's own run report under the same key is put away too.
+ * Health, armor, the gun in hand, the crosshair and the minimap stay.
+ */
+body.pvp-live .tally, body.pvp-live .df, body.pvp-live .perks, body.pvp-live .callins, body.pvp-live .combo, body.pvp-live .ci.sn,
+body.pvp-live .arm-strip, body.pvp-live .scoreboard, body.pvp-live .compass { display: none !important; }
+body.pvp-live .np { left: 1.6rem; right: auto; top: 1rem; transform: none; }
