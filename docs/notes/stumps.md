@@ -16,7 +16,7 @@ parameters). Photograph them: `tools/scripts/stumps-shots.mjs` (`STUMPS_MODE=all
 | Kind | Seat | Triangles | What it is |
 |---|---|---|---|
 | `brainpan` | head bone | 4,270 | The top of the skull gone on a slope from the back of the crown to the bridge of the nose, and a bite out of the right temple. The brain bared and folded, torn open in a hollow with blood lying in it; the skull's broken rim; the scalp torn back from it; an eye out on the cheek |
-| `jaw` | head bone | 4,231 | Everything above the lower jaw gone. The teeth (two knocked out, two broken), the tongue, the throat open behind it, the top of the spine with the cord, the muscles of the nape, the two broken uprights of the jawbone, the cheeks a low torn wall of skin |
+| `jaw` | head bone | 4,283 | Everything above the lower jaw gone. The teeth (two knocked out, two broken), the tongue, the throat open behind it, the top of the spine with the cord, the muscles of the nape, the two broken uprights of the jawbone, the cheeks a low torn wall of skin |
 | `shear` | head bone | 5,179 | His left side sliced off on one diagonal, from the right of the crown through the left of the mouth to the jawline. One flat cut face: scalp, skull, the brain in section, the hollows of the nose and mouth with teeth in them. Mirror it for the other side |
 | `shell` | head bone | 5,505 | The face blown out from behind. The back of the skull left as a shell open to the front, its edge burst outward; what is left of the brain against the back of it; the head in section under it; the throat torn open with the windpipe standing in it |
 | `spike` | head bone | 5,765 | Almost nothing left. The neck torn off low and ragged, four bare vertebrae standing out of it with the cord hanging from the top one, and one long shard of the back of the skull behind them |
@@ -100,6 +100,13 @@ To use these instead:
 2. `char.standIn(headBone, mesh)` as now. It folds the head's skin away, hides the helmet, and takes the stand-in off
    at reset (`attachProp(..., untilReset)`); the ragdoll welds it (`rag.lockStandIn`, `STAND_IN_SEAT_*` in `rag.ts`).
    None of that needs to change: a stump is a plain mesh on the head bone like the baked prop was.
+   **Fold the neck's skin away as well.** A stump brings its own neck, and `jaw`, `shell` and `spike` are cut lower than
+   the head joint: on a body whose neck is skinned to the neck bone (the Husk) the real neck otherwise stands up through
+   the wound (seen: a grey ribbed patch in the floor of the jaw's mouth). The sandbox does it with
+   `c.standIn(B.neck, new THREE.Group())` before the head's, which works and is undone at reset, but it registers an
+   empty prop on the neck and makes `hasStandIn(neck)` true, which `rag.ts` reads when it shapes and welds a stand-in.
+   A `Character.fold(bone)` that only collapses the bone's bind inverse would be cleaner. `?foldneck=0` in the sandbox
+   shows a body without it.
 3. `PARTIAL_HEADS` then no longer gates which archetypes get a partial wound: any archetype with a fit can (`rig ===
    'humanoid' && stumps === 'flesh'`). The two places that test `PARTIAL_HEADS[char.archetype]?.every(...)` are in
    `headshot` and in the corpse path near `canPartial`.
@@ -118,8 +125,8 @@ To use these instead:
 Seating, what the body leaves: on the hooded soldiers (Trooper, Gunner, Rocketeer, Riot and others) the whole hood,
 **neck included**, is weighted to the head bone, so `standIn` folds the neck away too and leaves a funnel of collar
 shards closing on the head joint. That is why every partial stump carries its own neck column down to -0.115 m: it
-stands in for the neck and its foot is hidden inside the collar. On the Husk the real neck stays and the column covers
-it. The shards of collar that fold toward the joint come out through the column's side as torn cloth; the baked partial
+stands in for the neck and its foot is hidden inside the collar. On the Husk the real neck stays unless it is folded
+too (step 2 above); the column covers its sides, not its top. The shards of collar that fold toward the joint come out through the column's side as torn cloth; the baked partial
 heads have the same.
 
 ### The neck hole: replace the neck's baked stump cap

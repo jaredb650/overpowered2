@@ -145,7 +145,7 @@ export const tissue = {
   whiteMatter: (out: Paint, k = 0.5) => out.set(_c.copy(WHITE_MATTER).lerp(BRAIN, 0.5 * (1 - k)), 0.9),
   blood: (out: Paint, k = 0) => out.set(_c.copy(BLOOD).lerp(CLOT, k), 1),
   /** Blood lying level: a pool is not a mirror, or under the game's light it turns into a pale sheet. */
-  pool: (out: Paint, k = 0) => out.set(_c.copy(BLOOD).lerp(CLOT, k), 0.5),
+  pool: (out: Paint, k = 0) => out.set(_c.copy(BLOOD).lerp(CLOT, k), 0.3),
   cartilage: (out: Paint, k = 1) => out.set(_c.copy(CARTILAGE).multiplyScalar(0.8 + 0.2 * k), 0.7),
   tooth: (out: Paint, k = 1) => out.set(_c.copy(TOOTH).multiplyScalar(0.84 + 0.16 * k), 0.75),
   gum: (out: Paint, k = 0.5) => out.set(_c.copy(GUM).multiplyScalar(0.8 + 0.4 * k), 0.95),

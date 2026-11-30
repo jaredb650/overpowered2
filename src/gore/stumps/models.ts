@@ -12,7 +12,7 @@ import {
   skull, headFill, type HeadCut,
 } from './head';
 import {
-  bloodFloor, neckDrips, neckMuscles, neckSkin, pipe, SPINE_Z, vertebra, vessels, windpipe, type Flap, type NeckCut,
+  bloodFloor, neckDrips, neckMuscles, neckSkin, NECK_R, pipe, SPINE_Z, vertebra, vessels, windpipe, type Flap, type NeckCut,
 } from './neck';
 
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -195,13 +195,21 @@ export function jaw(): Soup {
     stain: (p, k) => Math.max(sstep(0.022, 0.003, k), 0.85 * sstep(0.06, 0.015, k) * (0.55 + 0.45 * noise(p.x * 11, 2.2, p.z * 11))),
   };
   scalp(s, g, cut);
-  // The floor of the mouth: blood lying inside the wall of skin.
+  // The floor of the mouth: blood lying inside the wall of skin. At the back the head's underside curves in under the
+  // skull, so there the floor reaches out over the top of the neck instead, and a wall of meat goes down from its edge.
   const q = new THREE.Vector3();
   const floorY = 0.0075;
-  disc(s, 4, 26, (t, a, out) => {
-    headRing(floorY, Math.PI / 2 - a, SCALP - 0.001, q);
-    out.set(q.x * t, floorY + 0.0035 * t ** 3 + fbm(q.x * t * 50, 1, q.z * t * 50, 2) * 0.0012, HEAD_C.z + (q.z - HEAD_C.z) * t);
-  }, (p, out) => tissue.pool(out, 0.45 + 0.4 * noise(p.x * 70, 3, p.z * 70)));
+  const rim = disc(s, 4, 26, (t, a, out) => {
+    // `disc` wants its points anticlockwise seen from above: x by cos, z by minus sin.
+    headRing(floorY, Math.PI / 2 + a, SCALP - 0.001, q);
+    let dx = q.x, dz = q.z - NECK_AXIS_Z;
+    const r = Math.hypot(dx, dz), least = NECK_R + 0.003;
+    if (r < least) { dx = Math.cos(a) * least; dz = -Math.sin(a) * least; }
+    out.set(dx * t, floorY + 0.0035 * t ** 3 + fbm(dx * t * 50, 1, dz * t * 50, 2) * 0.0012, NECK_AXIS_Z + dz * t);
+  }, (p, out) => tissue.pool(out, 0.7 + 0.3 * noise(p.x * 70, 3, p.z * 70)));
+  const wall = rim.map(id => { s.point(id, q); return s.add(q, tissue.muscle(_pt, 0.3).blood(0.5, 0.5)); });
+  const foot = rim.map(id => { s.point(id, q); q.y -= 0.022; return s.add(q, tissue.muscle(_pt, 0.25).blood(0.4, 0.5)); });
+  foot.forEach((id, j) => { const k = (j + 1) % foot.length; s.quad(id, foot[k]!, wall[k]!, wall[j]!); });
   const toothY = 0.0215;
   gum(s, toothY - 0.0035);
   toothRow(s, 1, toothY, 1, { skip: [4], stubs: [1] });
