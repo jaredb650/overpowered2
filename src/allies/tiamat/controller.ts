@@ -34,8 +34,9 @@
  *       TIAMAT never harms the player or pollutes player hitmarkers.
  */
 import * as THREE from 'three';
+import type { GoreRegion } from '../../characters/rig';
 import { CG, type Ctx, type DamageInfo, type LoopHandle, type PlayOptions, type RayHit } from '../../core/contracts';
-import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
+import type { DamageResult, EnemyInstance, EnemySystem, ExplosionSpec } from '../../core/gameplay';
 import { clamp, dampAngle, rand, randomInCone, TAU } from '../../core/math';
 import type { Enemy } from '../../enemies/Enemy';
 import type { EnemyManager } from '../../enemies/EnemyManager';
@@ -299,10 +300,24 @@ const _hitPt = new THREE.Vector3();
 const _mid = new THREE.Vector3();
 const _tossVel = new THREE.Vector3();
 const _arcPt = new THREE.Vector3();
+const _glowPt = new THREE.Vector3();
+const _glowNorm = new THREE.Vector3();
+const _reflect = new THREE.Vector3();
 const _rayHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _nearVeh = { part: null as never, distance: Infinity, point: new THREE.Vector3() };
 const _queryHits: EnemyInstance[] = [];
 const _playOpts: PlayOptions = {};
+
+/** Severable limb regions randomly torn off when TIAMAT fatally launches an enemy. */
+const TIAMAT_LAUNCH_LIMBS: readonly GoreRegion[] = [
+  'armL', 'armR', 'legL', 'legR', 'forearmL', 'forearmR', 'shinL', 'shinR',
+];
+
+/** Matches explosive / heavy ordnance damage sources that bypass TIAMAT's bullet-deflecting armor plating. */
+const EXPLOSIVE_SOURCE_RE = /rocket|rpg|grenade|explos|shell|mortar|flak|c4|mine|bomb|missile|blast|howitzer|tank_gun|nuke|orbital|airstrike|barrel|tank/i;
+function isExplosiveDamageSource(source?: string): boolean {
+  return source !== undefined && EXPLOSIVE_SOURCE_RE.test(source);
+}
 
 const _beamDmg: DamageInfo = {
   amount: 9999,
@@ -380,19 +395,19 @@ const _vulcanDirectDmg: DamageInfo = {
 
 const _palmDirectDmg: DamageInfo = {
   amount: TIAMAT_STATS.palmShotDamage,
-  type: 'fire',
+  type: 'explosive',
   point: new THREE.Vector3(),
   dir: new THREE.Vector3(),
-  force: 280,
+  force: 420,
   source: 'ally_tiamat_palm',
   region: 'chest',
-  severMult: 0.5,
+  severMult: 1.0,
   gib: false,
 };
 
 const _palmChargedSplashDmg: DamageInfo = {
   amount: TIAMAT_STATS.palmBlastDamage,
-  type: 'fire',
+  type: 'explosive',
   point: new THREE.Vector3(),
   dir: new THREE.Vector3(),
   force: 1650,
@@ -468,7 +483,9 @@ const _leapSlamDmg: DamageInfo = {
   source: 'ally_tiamat_melee',
   point: new THREE.Vector3(),
   dir: new THREE.Vector3(),
-  force: 2.2,
+  force: 1850,
+  region: 'chest',
+  severMult: 1.4,
   gib: false,
 };
 
@@ -564,6 +581,8 @@ export class TiamatAlly {
   private lastHitDamage = 0;
   private lastHitTimer = 0;
   private playerShotBarkCooldown = 0;
+  private weakspotHitSfxCooldown = 0;
+  private armorBounceSfxCooldown = 0;
   private sinceHurt = 99;
   private killBurstCount = 0;
   private killBurstTimer = 0;
@@ -754,7 +773,7 @@ export class TiamatAlly {
       velocity: this.velocity,
       aimLift: 2.25,
       armored: true,
-      takeDamage: (amount: number, from?: THREE.Vector3) => this.takeDamage(amount, from),
+      takeDamage: (amount: number, from?: THREE.Vector3, source?: string) => this.takeDamage(amount, from, source),
     };
 
     // Outpost infantry Foe target so enemy soldiers, gunners, shotgunners & rocketeers aim & shoot at TIAMAT!
@@ -770,6 +789,7 @@ export class TiamatAlly {
       point: this.shootHitPoint,
       normal: this.shootHitNormal,
       headshot: false,
+      weakspot: false,
       hit: (damage, point, dir, source, headshot) => this.takePlayerShot(damage, point, dir, source, headshot),
     };
   }
@@ -812,6 +832,8 @@ export class TiamatAlly {
     this.lastHitDamage = 0;
     this.lastHitTimer = 0;
     this.playerShotBarkCooldown = 0;
+    this.weakspotHitSfxCooldown = 0;
+    this.armorBounceSfxCooldown = 0;
     this.footstepGap = 0;
     this.footstepDebounce = 0;
 
@@ -906,70 +928,60 @@ export class TiamatAlly {
     }
   }
 
-  takeDamage(amount: number, from?: THREE.Vector3): void {
-    if (!this.deployed || !this.alive || amount <= 0) return;
-    // Heavy alien war-chassis mitigates small arms while still letting sustained fire & rockets chip him down.
-    const reduced = Math.max(1, Math.round(amount * 0.65));
-    this.health = Math.max(0, this.health - reduced);
-    this.sinceHurt = 0;
-    this.hitFlash = 1;
-    this.damageFlinch = Math.min(1, this.damageFlinch + clamp(reduced / 120, 0.16, 0.55));
-    if (from) {
-      _dir.subVectors(from, this.position).normalize();
-      this.ctx.fx.sparks?.(_v0.copy(this.position).addScaledVector(UP, 2.2), _dir, 8, 0xffaa44);
-    }
-    this.ctx.audio?.play?.('armour_crunch', { position: this.position, volume: 0.62, pitch: 0.72 });
+  /** Plays rate-limited vehicle damage SFX when TIAMAT's glowing orange weakspots or chassis take explosive hits. */
+  private playWeakspotDamageSfx(point: THREE.Vector3, heavy: boolean): void {
+    if (this.weakspotHitSfxCooldown > 0) return;
+    this.weakspotHitSfxCooldown = heavy ? 0.22 : 0.16;
+    this.ctx.audio?.play?.(heavy ? 'veh_hit_heavy' : 'veh_hit_light', {
+      position: point,
+      volume: heavy ? 0.92 : 0.78,
+      pitch: heavy ? 0.92 : 1.0,
+      pitchJitter: 0.06,
+    });
+  }
 
-    if (this.health <= 0) {
-      this.onDefeated();
+  /** Plays rate-limited metallic armor bounce/ricochet SFX when non-explosive bullets deflect off non-glow plates. */
+  private playArmorBounceSfx(point: THREE.Vector3, isPlayer: boolean): void {
+    if (this.armorBounceSfxCooldown > (isPlayer ? 0.06 : 0)) return;
+    this.armorBounceSfxCooldown = isPlayer ? 0.12 : 0.16;
+    this.ctx.audio?.play?.('ricochet', {
+      position: point,
+      volume: isPlayer ? 0.76 : 0.56,
+      pitch: isPlayer ? 1.04 : 0.96,
+      pitchJitter: 0.1,
+    });
+    if (isPlayer) {
+      this.ctx.audio?.play?.('armour_stopped', {
+        position: point,
+        volume: 0.78,
+        pitch: 0.95,
+        pitchJitter: 0.08,
+      });
     }
   }
 
-  /**
-   * Direct weapon hit from the player against TIAMAT's heavy Warlord armor so the player can shoot him and clearly
-   * see/hear how he takes damage (sparks at exact impact point, metallic clang, flinch jar, white-hot flash, live HP
-   * & damage delta on his marker, plus witty proximity quips — never turning hostile).
-   */
-  takePlayerShot(
-    amount: number,
+  private applyWeakspotOrExplosiveDamage(
+    rawAmount: number,
     point: THREE.Vector3,
-    dir: THREE.Vector3,
-    _source: string,
-    headshot: boolean,
+    normal: THREE.Vector3,
+    heavy: boolean,
+    mult: number,
+    showDelta: boolean,
   ): void {
-    if (!this.deployed || !this.alive || amount <= 0) return;
-    const mult = headshot ? 0.95 : 0.65;
-    const dealt = Math.max(1, Math.round(amount * mult));
+    if (!this.deployed || !this.alive || rawAmount <= 0) return;
+    const dealt = Math.max(1, Math.round(rawAmount * mult));
     this.health = Math.max(0, this.health - dealt);
     this.sinceHurt = 0;
     this.hitFlash = 1;
-    this.damageFlinch = Math.min(1, this.damageFlinch + (headshot ? 0.85 : 0.45));
-    this.lastHitDamage = dealt;
-    this.lastHitTimer = 1.85;
-
-    // Exact-point heavy armor sparks, brief hot flash, and crisp metallic impact SFX
-    _v1.copy(dir).negate();
-    this.ctx.fx.sparks?.(point, _v1, headshot ? 18 : 12, headshot ? 0xffdd88 : 0xffaa44);
-    this.ctx.render?.lights?.flash?.(point, headshot ? 0xffcc66 : 0xff8833, headshot ? 12 : 8, 8, 0.08);
-    this.ctx.audio?.play?.('armour_crunch', {
-      position: point,
-      volume: headshot ? 0.92 : 0.76,
-      pitch: headshot ? 0.96 : 0.74,
-      pitchJitter: 0.08,
-    });
-    this.ctx.audio?.play?.('metal_clang', {
-      position: point,
-      volume: headshot ? 0.82 : 0.62,
-      pitch: headshot ? 1.18 : 0.86,
-      pitchJitter: 0.1,
-    });
-
-    if (this.playerShotBarkCooldown <= 0 && this.health > 0) {
-      this.playerShotBarkCooldown = 7.5;
-      const line = PLAYER_SHOT_BARKS[Math.floor(Math.random() * PLAYER_SHOT_BARKS.length)]!;
-      this.ctx.hud?.feed?.(`TIAMAT: ${line}`, '#ff8a5c');
+    this.damageFlinch = Math.min(1, this.damageFlinch + clamp(dealt / 120, heavy ? 0.28 : 0.18, heavy ? 0.78 : 0.55));
+    if (showDelta) {
+      this.lastHitDamage = dealt;
+      this.lastHitTimer = 1.85;
     }
 
+    this.ctx.fx.sparks?.(point, normal, heavy ? 20 : 12, heavy ? 0xff7a22 : 0xffbb44);
+    this.ctx.render?.lights?.flash?.(point, heavy ? 0xff6622 : 0xffaa33, heavy ? 14 : 9, 9, 0.09);
+    this.playWeakspotDamageSfx(point, heavy);
     this.updateMarker();
 
     if (this.health <= 0) {
@@ -977,14 +989,111 @@ export class TiamatAlly {
     }
   }
 
+  private deflectArmorHit(point: THREE.Vector3, dir: THREE.Vector3, normal: THREE.Vector3, isPlayer: boolean): void {
+    // Reflect incoming bullet off TIAMAT's non-glow armor plating for crisp ricochet sparks + bounce SFX (0 dmg).
+    const dn = dir.dot(normal);
+    if (dn < 0) {
+      _reflect.copy(dir).addScaledVector(normal, -2 * dn).normalize();
+    } else {
+      _reflect.copy(dir).negate().normalize();
+    }
+    this.ctx.fx.sparks?.(point, _reflect, isPlayer ? 10 : 6, 0xdbeeff);
+    this.playArmorBounceSfx(point, isPlayer);
+  }
+
+  takeDamage(amount: number, from?: THREE.Vector3, source?: string): void {
+    if (!this.deployed || !this.alive || amount <= 0) return;
+
+    // Non-explosive NPC vehicle/infantry bullets deal ZERO damage unless their trajectory hits an orange glowing weakspot.
+    if (source !== undefined && !isExplosiveDamageSource(source)) {
+      if (from) {
+        _hitPt.set(
+          this.foeCenter.x + rand(-1.05, 1.05),
+          this.foeCenter.y + rand(-0.95, 0.95),
+          this.foeCenter.z + rand(-1.05, 1.05),
+        );
+        _dir.subVectors(_hitPt, from);
+        const dist = _dir.length();
+        if (dist > 0.05) {
+          _dir.multiplyScalar(1 / dist);
+          const glowT = this.model.raycastGlowWeakspot(from, _dir, dist + 2.5, _glowPt, _glowNorm);
+          if (glowT >= 0) {
+            this.applyWeakspotOrExplosiveDamage(amount, _glowPt, _glowNorm, false, 0.65, false);
+            return;
+          }
+          _v1.copy(_dir).negate();
+          this.deflectArmorHit(_hitPt, _dir, _v1, false);
+          return;
+        }
+      }
+      _v0.copy(this.position).addScaledVector(UP, 2.2);
+      _v1.set(0, 1, 0);
+      this.deflectArmorHit(_v0, DOWN, _v1, false);
+      return;
+    }
+
+    // Explosives (tank shells, rockets, grenades, blasts) and direct heavy damage always hurt TIAMAT with vehicle hit SFX.
+    const hitAt = _v0.copy(this.position).addScaledVector(UP, 2.2);
+    if (from) {
+      _v1.subVectors(from, hitAt);
+      if (_v1.lengthSq() > 1e-4) _v1.normalize();
+      else _v1.set(0, 1, 0);
+    } else {
+      _v1.set(0, 1, 0);
+    }
+    this.applyWeakspotOrExplosiveDamage(amount, hitAt, _v1, true, 0.65, true);
+  }
+
+  /**
+   * Direct weapon hit from the player against TIAMAT:
+   *  - Orange glowing weakspots (chest furnace grille, rear backpack vent, twin exhaust stacks) -> vehicle damage SFX & real HP loss!
+   *  - Anywhere else on his heavy armored plates -> metallic armor bounce/ricochet SFX, sparks deflecting off, 0 bullet damage!
+   *  - Direct explosive projectiles -> full explosive vehicle damage!
+   */
+  takePlayerShot(
+    amount: number,
+    point: THREE.Vector3,
+    dir: THREE.Vector3,
+    source: string,
+    weakspot: boolean,
+  ): void {
+    if (!this.deployed || !this.alive || amount <= 0) return;
+
+    if (isExplosiveDamageSource(source)) {
+      _v1.copy(dir).negate().normalize();
+      this.applyWeakspotOrExplosiveDamage(amount, point, _v1, true, 0.65, true);
+    } else if (weakspot) {
+      this.applyWeakspotOrExplosiveDamage(amount, point, this.shootHitNormal, amount >= 80, 1.0, true);
+    } else {
+      this.deflectArmorHit(point, dir, this.shootHitNormal, true);
+    }
+
+    if (this.playerShotBarkCooldown <= 0 && this.health > 0) {
+      this.playerShotBarkCooldown = 7.5;
+      const line = PLAYER_SHOT_BARKS[Math.floor(Math.random() * PLAYER_SHOT_BARKS.length)]!;
+      this.ctx.hud?.feed?.(`TIAMAT: ${line}`, '#ff8a5c');
+    }
+  }
+
   private raycastChassis(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): ShootableAllyHit | null {
     if (!this.deployed || !this.alive) return null;
 
+    // 1. Test TIAMAT's four orange-glowing weakspots FIRST (chest furnace grille, rear vent, twin angled exhaust stacks)
+    //    so the broad shoulder/torso armor cylinder never occludes clean shots aimed right into his glowing vents.
+    const glowDist = this.model.raycastGlowWeakspot(origin, dir, maxDist, _glowPt, _glowNorm);
+    if (glowDist >= 0.05 && glowDist < maxDist) {
+      this.shootHitPoint.copy(_glowPt);
+      this.shootHitNormal.copy(_glowNorm);
+      this.shootHitResult.distance = glowDist;
+      this.shootHitResult.headshot = true;
+      this.shootHitResult.weakspot = true;
+      return this.shootHitResult;
+    }
+
     let bestDist = maxDist;
-    let isHead = false;
     let hit = false;
 
-    // 1. Horned Warlord helmet weak-spot sphere (centered ~3.22 m above feet, r = 0.54 m)
+    // 2. Non-glow armored helmet sphere (centered ~3.22 m above feet, r = 0.54 m) — bounces bullets!
     const hx = this.position.x;
     const hy = this.position.y + 3.22;
     const hz = this.position.z;
@@ -999,7 +1108,6 @@ export class TiamatAlly {
       const tHead = -hb - Math.sqrt(hDisc);
       if (tHead >= 0.05 && tHead < bestDist) {
         bestDist = tHead;
-        isHead = true;
         hit = true;
         this.shootHitPoint.copy(origin).addScaledVector(dir, tHead);
         this.shootHitNormal.set(
@@ -1010,7 +1118,7 @@ export class TiamatAlly {
       }
     }
 
-    // 2. Hulking Warlord torso & heavy armored legs cylinder (r = 1.18 m, y = [0.05, 3.05])
+    // 3. Hulking armored torso & heavy legs cylinder (r = 1.18 m, y = [0.05, 3.05]) — bounces bullets!
     const bodyR = 1.18;
     const minY = this.position.y + 0.05;
     const maxY = this.position.y + 3.05;
@@ -1029,7 +1137,6 @@ export class TiamatAlly {
           const hitY = origin.y + dir.y * t;
           if (hitY >= minY && hitY <= maxY) {
             bestDist = t;
-            isHead = false;
             hit = true;
             this.shootHitPoint.copy(origin).addScaledVector(dir, t);
             this.shootHitNormal.set(
@@ -1044,7 +1151,8 @@ export class TiamatAlly {
 
     if (!hit) return null;
     this.shootHitResult.distance = bestDist;
-    this.shootHitResult.headshot = isHead;
+    this.shootHitResult.headshot = false;
+    this.shootHitResult.weakspot = false;
     return this.shootHitResult;
   }
 
@@ -1055,10 +1163,11 @@ export class TiamatAlly {
     if (dist > radius + 1.2) return;
     const falloff = clamp(1 - (dist / (radius + 1.2)) * 0.65, 0.25, 1);
     const splashDmg = Math.max(1, Math.round(damage * falloff));
-    _dir.subVectors(this.foeCenter, center);
+    _dir.subVectors(center, this.foeCenter);
     if (_dir.lengthSq() < 0.01) _dir.set(0, 1, 0);
     else _dir.normalize();
-    this.takePlayerShot(splashDmg, this.foeCenter, _dir, source, false);
+    // Explosives bypass TIAMAT's bullet-deflecting armor and deal full explosive damage with heavy vehicle hit SFX!
+    this.applyWeakspotOrExplosiveDamage(splashDmg, this.foeCenter, _dir, true, 0.65, true);
   }
 
   private onDefeated(): void {
@@ -1159,9 +1268,20 @@ export class TiamatAlly {
       this.foeCenter.z + rand(-spread, spread),
     );
     this.ctx.fx.tracer?.(from, _hitPt, 'enemy');
-    // 3.55 m towering chassis catches most bursts unless the shooter is badly suppressed
+    // Only bullets whose trajectory actually connects with TIAMAT are tested; non-glow plates deflect them for 0 damage!
     if (miss < 3.4 || Math.random() < 0.65) {
-      this.takeDamage(damage, from);
+      _dir.subVectors(_hitPt, from);
+      const dist = _dir.length();
+      if (dist > 0.05) {
+        _dir.multiplyScalar(1 / dist);
+        const glowT = this.model.raycastGlowWeakspot(from, _dir, dist + 2.5, _glowPt, _glowNorm);
+        if (glowT >= 0) {
+          this.applyWeakspotOrExplosiveDamage(damage, _glowPt, _glowNorm, false, 0.65, false);
+          return;
+        }
+        _v1.copy(_dir).negate();
+        this.deflectArmorHit(_hitPt, _dir, _v1, false);
+      }
     }
   }
 
@@ -1185,7 +1305,7 @@ export class TiamatAlly {
       if (b.delay <= 0) {
         b.active = false;
         if (this.deployed && this.alive && this.position.distanceTo(b.at) <= 8.5) {
-          this.takeDamage(b.damage, b.at);
+          this.takeDamage(b.damage, b.at, 'enemy_rocket');
         }
       }
     }
@@ -1193,6 +1313,34 @@ export class TiamatAlly {
 
   private clearIncomingBlasts(): void {
     for (let i = 0; i < this.incomingBlasts.length; i++) this.incomingBlasts[i]!.active = false;
+  }
+
+  /**
+   * Applies TIAMAT's heavy launch/impact damage, rolling random full gibbing or random limb dismemberment
+   * whenever a non-boss enemy is fatally launched so bodies don't always fly off intact.
+   */
+  private applyLaunchDamage(enemies: EnemySystem, e: EnemyInstance, dmg: DamageInfo): DamageResult {
+    if (!e.isBoss && e.health <= dmg.amount) {
+      const r = Math.random();
+      if (r < 0.42) {
+        dmg.gib = true;
+        dmg.region = 'chest';
+        dmg.severMult = 3.2;
+      } else if (r < 0.88) {
+        dmg.gib = false;
+        dmg.region = TIAMAT_LAUNCH_LIMBS[Math.floor(Math.random() * TIAMAT_LAUNCH_LIMBS.length)]!;
+        dmg.severMult = 6.5;
+      } else {
+        dmg.gib = false;
+        dmg.region = 'chest';
+        dmg.severMult = 1.0;
+      }
+    } else {
+      dmg.gib = false;
+      dmg.region = 'chest';
+      dmg.severMult = 1.0;
+    }
+    return enemies.applyDamage(e, dmg);
   }
 
   // ---- Main Frame Update ---------------------------------------------------------------------------------------
@@ -1218,6 +1366,12 @@ export class TiamatAlly {
     }
     if (this.playerShotBarkCooldown > 0) {
       this.playerShotBarkCooldown = Math.max(0, this.playerShotBarkCooldown - clampedDt);
+    }
+    if (this.weakspotHitSfxCooldown > 0) {
+      this.weakspotHitSfxCooldown = Math.max(0, this.weakspotHitSfxCooldown - clampedDt);
+    }
+    if (this.armorBounceSfxCooldown > 0) {
+      this.armorBounceSfxCooldown = Math.max(0, this.armorBounceSfxCooldown - clampedDt);
     }
     if (this.footstepDebounce > 0) {
       this.footstepDebounce = Math.max(0, this.footstepDebounce - clampedDt);
@@ -2362,7 +2516,7 @@ export class TiamatAlly {
         _leapSlamDmg.amount = Math.round(TIAMAT_STATS.leapSlamDamage * falloff);
         _leapSlamDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
         _leapSlamDmg.dir.set(_dir.x, 0.55, _dir.z).normalize();
-        const res = enemies.applyDamage(e, _leapSlamDmg);
+        const res = this.applyLaunchDamage(enemies, e, _leapSlamDmg);
         if (res.killed) this.noteKill();
       }
     }
@@ -2914,7 +3068,7 @@ export class TiamatAlly {
           _palmChargedSplashDmg.amount = Math.round(o.damage * falloff);
           _palmChargedSplashDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
           _palmChargedSplashDmg.dir.set(_dir.x, 0.55, _dir.z).normalize();
-          const res = enemies.applyDamage(e, _palmChargedSplashDmg);
+          const res = this.applyLaunchDamage(enemies, e, _palmChargedSplashDmg);
           if (res.killed) this.noteKill();
         }
       }
@@ -2957,7 +3111,7 @@ export class TiamatAlly {
           _palmDirectDmg.amount = o.damage;
           _palmDirectDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
           _palmDirectDmg.dir.set(_dir.x, 0.35, _dir.z).normalize();
-          const res = enemies.applyDamage(e, _palmDirectDmg);
+          const res = this.applyLaunchDamage(enemies, e, _palmDirectDmg);
           if (res.killed) this.noteKill();
         }
       }
@@ -3268,7 +3422,7 @@ export class TiamatAlly {
         _dir.normalize();
         _throwSplashDmg.point.copy(e.position).addScaledVector(UP, 0.9);
         _throwSplashDmg.dir.copy(_dir);
-        const res = enemies.applyDamage(e, _throwSplashDmg);
+        const res = this.applyLaunchDamage(enemies, e, _throwSplashDmg);
         if (res.killed) {
           bowled++;
           this.noteKill();
@@ -3417,7 +3571,7 @@ export class TiamatAlly {
       this.action = 'jugg_rip_tear';
       this.actionClock = 0;
       this.juggRipExecuted = false;
-      this.ctx.audio?.play?.('armour_crunch', { position: jugg.position, volume: 1.0, pitch: 0.62 });
+      this.ctx.audio?.play?.('veh_hit_heavy', { position: jugg.position, volume: 0.95, pitch: 0.72 });
     }
   }
 
@@ -3530,7 +3684,7 @@ export class TiamatAlly {
         _meleeDmg.amount = e.isBoss ? 240 : 165;
         _meleeDmg.point.set(e.position.x, e.position.y + (isJugg ? 1.8 : 1.0), e.position.z);
         _meleeDmg.dir.copy(_dir);
-        const res = enemies.applyDamage(e, _meleeDmg);
+        const res = this.applyLaunchDamage(enemies, e, _meleeDmg);
         if (res.killed) this.noteKill();
       }
     }
@@ -3625,11 +3779,11 @@ export class TiamatAlly {
     if (this.action === 'taunt_chestbeat') {
       if (this.tauntThumpStage === 0 && p >= 0.2) {
         this.tauntThumpStage = 1;
-        this.ctx.audio?.play?.('armour_crunch', { position: this.position, volume: 0.9, pitch: 0.56 });
+        this.ctx.audio?.play?.('metal_clang', { position: this.position, volume: 0.86, pitch: 0.54 });
         this.ctx.fx.sparks?.(_v0.copy(this.position).addScaledVector(UP, 2.2), UP, 8, 0xffaa44);
       } else if (this.tauntThumpStage === 1 && p >= 0.46) {
         this.tauntThumpStage = 2;
-        this.ctx.audio?.play?.('armour_crunch', { position: this.position, volume: 0.95, pitch: 0.52 });
+        this.ctx.audio?.play?.('metal_clang', { position: this.position, volume: 0.92, pitch: 0.48 });
         this.ctx.fx.sparks?.(_v0.copy(this.position).addScaledVector(UP, 2.2), UP, 10, 0xffaa44);
       } else if (this.tauntThumpStage === 2 && p >= 0.62) {
         this.tauntThumpStage = 3;

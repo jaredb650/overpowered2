@@ -251,6 +251,16 @@ export class LabSpawner {
     driveables.spawn(id, _at.clone(), yaw);
   }
 
+  /** Deploys (or redeploys at full HP) the autonomous TIAMAT boss ally at the crosshair, facing the player. */
+  tiamat(): void {
+    const { player, progression } = this.ctx;
+    void this.ctx.characters?.load?.(['tiamat']).catch(() => {});
+    const tiamat = (progression as unknown as { callInsManager: CallInManager }).callInsManager.tiamat;
+    this.aimPoint(1.8, _at);
+    const yaw = Math.atan2(player.position.x - _at.x, player.position.z - _at.z);
+    tiamat.deploy(_at.clone(), yaw);
+  }
+
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
   emplacement(): void {
     const { player, progression } = this.ctx;

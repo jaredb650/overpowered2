@@ -332,9 +332,112 @@ const _left = new THREE.Vector3();
 const _hint = new THREE.Vector3();
 const _armGun = makeArmSolve();
 const _armClaw = makeArmSolve();
+const _glowInv = new THREE.Matrix4();
+const _glowLocalO = new THREE.Vector3();
+const _glowLocalD = new THREE.Vector3();
+const _glowLocalPt = new THREE.Vector3();
+const _glowLocalNorm = new THREE.Vector3();
+const _glowHitNorm = new THREE.Vector3();
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Precomputed chest-bone local bounds for TIAMAT's glowing orange furnace & exhaust stack weakspots. */
+const CHEST_FURNACE_BOX = {
+  cx: CHEST_FURNACE.at[0], cy: CHEST_FURNACE.at[1], cz: CHEST_FURNACE.at[2],
+  hx: CHEST_FURNACE.w + 0.1, hy: CHEST_FURNACE.h + 0.08, hz: 0.24,
+} as const;
+const BACK_FURNACE_BOX = {
+  cx: BACK_FURNACE.at[0], cy: BACK_FURNACE.at[1], cz: BACK_FURNACE.at[2],
+  hx: BACK_FURNACE.w + 0.1, hy: BACK_FURNACE.h + 0.08, hz: 0.24,
+} as const;
+const STACK_GLOW_SPHERES: readonly { x: number; y: number; z: number; r: number }[] = (() => {
+  const spheres: { x: number; y: number; z: number; r: number }[] = [];
+  for (const side of [-1, 1] as const) {
+    const foot = onChest(side * STACK.foot[0], STACK.foot[1], STACK.foot[2]);
+    const lip = onChest(side * STACK.lip[0], STACK.lip[1], STACK.lip[2]);
+    for (const t of [0.54, 0.78] as const) {
+      spheres.push({
+        x: foot[0] + (lip[0] - foot[0]) * t,
+        y: foot[1] + (lip[1] - foot[1]) * t,
+        z: foot[2] + (lip[2] - foot[2]) * t,
+        r: 0.19,
+      });
+    }
+  }
+  return spheres;
+})();
+const STACK_GLOW_CENTERS: readonly [number, number, number][] = [-1, 1].map(side => {
+  const foot = onChest(side * STACK.foot[0], STACK.foot[1], STACK.foot[2]);
+  const lip = onChest(side * STACK.lip[0], STACK.lip[1], STACK.lip[2]);
+  const t = (STACK.glow[0] + STACK.glow[1]) * 0.5;
+  return [foot[0] + (lip[0] - foot[0]) * t, foot[1] + (lip[1] - foot[1]) * t, foot[2] + (lip[2] - foot[2]) * t] as [number, number, number];
+});
+
+function raycastLocalAabb(
+  o: THREE.Vector3,
+  d: THREE.Vector3,
+  cx: number,
+  cy: number,
+  cz: number,
+  hx: number,
+  hy: number,
+  hz: number,
+  maxDist: number,
+  outNorm: THREE.Vector3,
+): number {
+  let tMin = 0.05;
+  let tMax = maxDist;
+  let nx = 0, ny = 0, nz = 1;
+
+  // X slab
+  const minX = cx - hx, maxX = cx + hx;
+  if (Math.abs(d.x) < 1e-7) {
+    if (o.x < minX || o.x > maxX) return -1;
+  } else {
+    const inv = 1 / d.x;
+    let t1 = (minX - o.x) * inv;
+    let t2 = (maxX - o.x) * inv;
+    let sn = -1;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sn = 1; }
+    if (t1 > tMin) { tMin = t1; nx = sn; ny = 0; nz = 0; }
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return -1;
+  }
+
+  // Y slab
+  const minY = cy - hy, maxY = cy + hy;
+  if (Math.abs(d.y) < 1e-7) {
+    if (o.y < minY || o.y > maxY) return -1;
+  } else {
+    const inv = 1 / d.y;
+    let t1 = (minY - o.y) * inv;
+    let t2 = (maxY - o.y) * inv;
+    let sn = -1;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sn = 1; }
+    if (t1 > tMin) { tMin = t1; nx = 0; ny = sn; nz = 0; }
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return -1;
+  }
+
+  // Z slab
+  const minZ = cz - hz, maxZ = cz + hz;
+  if (Math.abs(d.z) < 1e-7) {
+    if (o.z < minZ || o.z > maxZ) return -1;
+  } else {
+    const inv = 1 / d.z;
+    let t1 = (minZ - o.z) * inv;
+    let t2 = (maxZ - o.z) * inv;
+    let sn = -1;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sn = 1; }
+    if (t1 > tMin) { tMin = t1; nx = 0; ny = 0; nz = sn; }
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return -1;
+  }
+
+  outNorm.set(nx, ny, nz);
+  return tMin;
+}
 /** The gun shoulder and the claw shoulder at a stand, in metres from his feet in his own axes: where aim angles are measured from. */
 const GUN_PIVOT = new THREE.Vector3(-0.2 * TIAMAT_BULK * TIAMAT_SCALE, 2.72, 0);
 const CLAW_PIVOT = new THREE.Vector3(0.2 * TIAMAT_BULK * TIAMAT_SCALE, 2.72, 0);
@@ -1037,6 +1140,97 @@ export class TiamatModel {
       sleeve.quaternion.setFromUnitVectors(_v0.set(0, 1, 0), _v1.subVectors(lip, foot).normalize());
     }
     this.furnaceGroup.visible = false;
+  }
+
+  /**
+   * Raycasts against TIAMAT's live orange-glowing weakspots (front chest furnace grille, rear backpack furnace vent,
+   * and twin angled glowing exhaust stacks) in chest-bone space so hits track his animations accurately.
+   * Returns hit distance (`>= 0`) and writes world `outPoint` / `outNormal`, or `-1` on a miss.
+   */
+  raycastGlowWeakspot(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+    outPoint: THREE.Vector3,
+    outNormal: THREE.Vector3,
+  ): number {
+    this.furnaceGroup.updateWorldMatrix(true, false);
+    _glowInv.copy(this.furnaceGroup.matrixWorld).invert();
+    _glowLocalO.copy(origin).applyMatrix4(_glowInv);
+    _glowLocalD.copy(dir).transformDirection(_glowInv);
+
+    let bestT = maxDist;
+    let hit = false;
+
+    // 1. Front chest furnace grille (only hittable from front/flank hemisphere so back shots don't pass through)
+    if (_glowLocalD.z < 0.25) {
+      const t = raycastLocalAabb(
+        _glowLocalO, _glowLocalD,
+        CHEST_FURNACE_BOX.cx, CHEST_FURNACE_BOX.cy, CHEST_FURNACE_BOX.cz,
+        CHEST_FURNACE_BOX.hx, CHEST_FURNACE_BOX.hy, CHEST_FURNACE_BOX.hz,
+        bestT, _glowHitNorm,
+      );
+      if (t >= 0.05 && t < bestT) {
+        bestT = t;
+        hit = true;
+        _glowLocalNorm.copy(_glowHitNorm);
+      }
+    }
+
+    // 2. Rear backpack furnace vent (only hittable from rear/flank hemisphere)
+    if (_glowLocalD.z > -0.25) {
+      const t = raycastLocalAabb(
+        _glowLocalO, _glowLocalD,
+        BACK_FURNACE_BOX.cx, BACK_FURNACE_BOX.cy, BACK_FURNACE_BOX.cz,
+        BACK_FURNACE_BOX.hx, BACK_FURNACE_BOX.hy, BACK_FURNACE_BOX.hz,
+        bestT, _glowHitNorm,
+      );
+      if (t >= 0.05 && t < bestT) {
+        bestT = t;
+        hit = true;
+        _glowLocalNorm.copy(_glowHitNorm);
+      }
+    }
+
+    // 3. Twin angled glowing exhaust stacks above the shoulders (hittable from any angle)
+    for (let i = 0; i < STACK_GLOW_SPHERES.length; i++) {
+      const s = STACK_GLOW_SPHERES[i]!;
+      const ox = _glowLocalO.x - s.x;
+      const oy = _glowLocalO.y - s.y;
+      const oz = _glowLocalO.z - s.z;
+      const b = ox * _glowLocalD.x + oy * _glowLocalD.y + oz * _glowLocalD.z;
+      const c = ox * ox + oy * oy + oz * oz - s.r * s.r;
+      const disc = b * b - c;
+      if (disc < 0) continue;
+      let t = -b - Math.sqrt(disc);
+      if (t < 0.05) t = -b + Math.sqrt(disc);
+      if (t >= 0.05 && t < bestT) {
+        bestT = t;
+        hit = true;
+        _glowLocalNorm.set(
+          _glowLocalO.x + _glowLocalD.x * t - s.x,
+          _glowLocalO.y + _glowLocalD.y * t - s.y,
+          _glowLocalO.z + _glowLocalD.z * t - s.z,
+        ).normalize();
+      }
+    }
+
+    if (!hit) return -1;
+    _glowLocalPt.copy(_glowLocalO).addScaledVector(_glowLocalD, bestT);
+    outPoint.copy(_glowLocalPt).applyMatrix4(this.furnaceGroup.matrixWorld);
+    outNormal.copy(_glowLocalNorm).transformDirection(this.furnaceGroup.matrixWorld).normalize();
+    return origin.distanceTo(outPoint);
+  }
+
+  /** World center of one of TIAMAT's four glowing orange weakspots (0=chest furnace, 1=back vent, 2=right stack, 3=left stack). */
+  glowWeakspotWorldCenter(index: 0 | 1 | 2 | 3, out: THREE.Vector3): THREE.Vector3 {
+    this.furnaceGroup.updateWorldMatrix(true, false);
+    const local = index === 0
+      ? CHEST_FURNACE.at
+      : index === 1
+        ? BACK_FURNACE.at
+        : STACK_GLOW_CENTERS[index - 2]!;
+    return out.set(local[0], local[1], local[2]).applyMatrix4(this.furnaceGroup.matrixWorld);
   }
 
   /**

@@ -120,6 +120,7 @@ function makeTiamatHarness() {
       point: THREE.Vector3;
       normal: THREE.Vector3;
       headshot: boolean;
+      weakspot?: boolean;
       hit: (damage: number, point: THREE.Vector3, dir: THREE.Vector3, source: string, headshot: boolean) => void;
     } | null) | null;
     blastReceiver: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null;
@@ -403,17 +404,23 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(foe!.alive).toBe(true);
     rifleman.foe = foe;
 
-    // Enemy shoots TIAMAT -> tracer emitted & TIAMAT takes damage
+    // Enemy shoots TIAMAT low/off-weakspot -> tracer emitted, bullet bounces off armor for 0 dmg (ricochet, no armour_crunch)!
     const hpBefore = tiamat.health;
-    foe!.shotAt(new THREE.Vector3(0, 1.5, 50), 100, 0.5, 'trooper');
-    expect(tiamat.health).toBeLessThan(hpBefore);
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.05); // deflects off lower non-glow armor
+    foe!.shotAt(new THREE.Vector3(0, 1.0, 50), 100, 0.5, 'trooper');
+    randSpy.mockRestore();
+    expect(tiamat.health).toBe(hpBefore);
     expect(h.tracers.some(t => t.kind === 'enemy')).toBe(true);
+    expect(h.sounds).toContain('ricochet');
+    expect(h.sounds).not.toContain('armour_crunch');
 
-    // Enemy rocketeer launches RPG blast at TIAMAT -> delayed rocket damage lands!
+    // Enemy rocketeer launches RPG blast at TIAMAT -> delayed explosive damage ALWAYS lands with veh_hit_heavy!
     const hpBeforeRocket = tiamat.health;
     foe!.blast(new THREE.Vector3(0, 1.0, 20), 5, 120, 0.25, 'rocketeer');
     h.step(tiamat, 0.35, 0.05);
     expect(tiamat.health).toBeLessThan(hpBeforeRocket);
+    expect(h.sounds).toContain('veh_hit_heavy');
+    expect(h.sounds).not.toContain('armour_crunch');
 
     // Dismissing cleanly unhooks extraFoeProvider and clears soldier.foe!
     tiamat.dismiss();
@@ -637,7 +644,8 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     expect(tiamat.status.action).toBe('taunt_chestbeat');
 
     h.step(tiamat, 0.5, 0.04);
-    expect(h.sounds).toContain('armour_crunch');
+    expect(h.sounds).toContain('metal_clang');
+    expect(h.sounds).not.toContain('armour_crunch');
 
     // Even if enemies rush in mid-taunt, TIAMAT finishes his taunt animation cleanly before starting melee!
     h.alive.push(makeEnemy(50, 0, 4.0), makeEnemy(51, 1.5, 4.2));
@@ -956,54 +964,114 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     tiamat.dispose();
   });
 
-  it('allows the player to shoot TIAMAT (body, headshot & splash), visibly shows HP/damage feedback, and unhooks cleanly on dismiss', () => {
+  it('routes glowing orange weakspot hits to vehicle damage SFX, bounces bullets off non-glow armor with 0 dmg, rate-limits hit SFX, and damages normally from explosives', () => {
     const h = makeTiamatHarness();
     const tiamat = new TiamatAlly(h.ctx, h.materials);
+    // Deploy at (0, 0, 20) facing +Z (yaw = 0)
     tiamat.deploy(new THREE.Vector3(0, 0, 20), 0);
 
     expect(h.alliesHost.shootableProvider).not.toBeNull();
     expect(h.alliesHost.blastReceiver).not.toBeNull();
 
-    // 1. Player shoots TIAMAT center torso -> hit detected, armor sparks/clang, HP drops, marker shows live [-dmg]!
-    const origin = new THREE.Vector3(0, 1.8, 0);
-    const dirBody = new THREE.Vector3(0, 0, 1);
-    const bodyHit = h.alliesHost.shootableProvider!(origin, dirBody, 100);
-    expect(bodyHit).not.toBeNull();
-    expect(bodyHit!.headshot).toBe(false);
+    // 1. Player shoots TIAMAT non-glow lower armor plate from behind -> bounces off with 0 damage & ricochet/armour_stopped!
+    const lowOrigin = new THREE.Vector3(0, 1.0, 0);
+    const dirPlusZ = new THREE.Vector3(0, 0, 1);
+    const armorHit = h.alliesHost.shootableProvider!(lowOrigin, dirPlusZ, 100);
+    expect(armorHit).not.toBeNull();
+    expect(armorHit!.weakspot).toBe(false);
     const hpStart = tiamat.health;
-    bodyHit!.hit(120, bodyHit!.point, dirBody, 'rifle', false);
-    const bodyDmg = hpStart - tiamat.health;
-    expect(bodyDmg).toBeGreaterThan(0);
-    expect(h.sounds).toContain('metal_clang');
+    armorHit!.hit(120, armorHit!.point, dirPlusZ, 'rifle', false);
+    expect(tiamat.health).toBe(hpStart);
+    expect(h.sounds).toContain('ricochet');
+    expect(h.sounds).toContain('armour_stopped');
+    expect(h.sounds).not.toContain('armour_crunch');
 
-    h.step(tiamat, 0.08, 0.04);
+    // 2. Rapid 8-shot armor burst is rate-limited (no SFX spam!)
+    const ricochetBeforeBurst = h.sounds.filter(s => s === 'ricochet').length;
+    for (let i = 0; i < 8; i++) {
+      armorHit!.hit(40, armorHit!.point, dirPlusZ, 'smg', false);
+    }
+    expect(h.sounds.filter(s => s === 'ricochet').length - ricochetBeforeBurst).toBeLessThanOrEqual(1);
+
+    // 3. Player shoots TIAMAT's glowing orange FRONT chest furnace grille -> weakspot hit, real damage, veh_hit_light/heavy!
+    const chestGlow = tiamat.model.glowWeakspotWorldCenter(0, new THREE.Vector3());
+    const frontOrigin = chestGlow.clone().add(new THREE.Vector3(0, 0, 14));
+    const dirToChest = chestGlow.clone().sub(frontOrigin).normalize();
+    const chestHit = h.alliesHost.shootableProvider!(frontOrigin, dirToChest, 100);
+    expect(chestHit).not.toBeNull();
+    expect(chestHit!.weakspot).toBe(true);
+    const hpBeforeChest = tiamat.health;
+    chestHit!.hit(60, chestHit!.point, dirToChest, 'rifle', true);
+    expect(hpBeforeChest - tiamat.health).toBe(60);
+    expect(h.sounds).toContain('veh_hit_light');
+
+    h.step(tiamat, 0.25, 0.05);
     const latestMarker = h.markers[h.markers.length - 1]!;
-    expect(latestMarker.label).toContain('[-');
+    expect(latestMarker.label).toContain('[-60]');
     expect(latestMarker.label).toContain(`/${tiamat.maxHealth})`);
 
-    // 2. Player shoots TIAMAT head -> flagged as headshot & penetrates much more damage than torso plate!
-    const headOrigin = new THREE.Vector3(0, 3.28, 0);
-    const dirHead = new THREE.Vector3(0, 0, 1);
-    const headHit = h.alliesHost.shootableProvider!(headOrigin, dirHead, 100);
-    expect(headHit).not.toBeNull();
-    expect(headHit!.headshot).toBe(true);
-    const hpBeforeHead = tiamat.health;
-    headHit!.hit(100, headHit!.point, dirHead, 'sniper', true);
-    const headDmg = hpBeforeHead - tiamat.health;
-    expect(headDmg / 100).toBeGreaterThan(bodyDmg / 120);
+    // 4. Player shoots TIAMAT's glowing orange REAR backpack vent from behind his actual facing -> weakspot hit + heavy vehicle SFX!
+    const backGlow = tiamat.model.glowWeakspotWorldCenter(1, new THREE.Vector3());
+    const rearOut = new THREE.Vector3(backGlow.x - tiamat.position.x, 0, backGlow.z - tiamat.position.z).normalize();
+    const rearOrigin = backGlow.clone().addScaledVector(rearOut, 14);
+    const dirToBack = backGlow.clone().sub(rearOrigin).normalize();
+    const backHit = h.alliesHost.shootableProvider!(rearOrigin, dirToBack, 100);
+    expect(backHit).not.toBeNull();
+    expect(backHit!.weakspot).toBe(true);
+    const hpBeforeBack = tiamat.health;
+    backHit!.hit(120, backHit!.point, dirToBack, 'sniper', true);
+    expect(hpBeforeBack - tiamat.health).toBe(120);
+    expect(h.sounds).toContain('veh_hit_heavy');
 
-    // 3. Player explosion near TIAMAT damages him, while TIAMAT's own blasts do NOT self-damage him!
+    // 5. Player shoots one of TIAMAT's twin glowing orange exhaust stacks -> weakspot hit!
+    const stackGlow = tiamat.model.glowWeakspotWorldCenter(2, new THREE.Vector3());
+    const sideOrigin = stackGlow.clone().add(new THREE.Vector3(12, 0, 0));
+    const dirToStack = stackGlow.clone().sub(sideOrigin).normalize();
+    const stackHit = h.alliesHost.shootableProvider!(sideOrigin, dirToStack, 100);
+    expect(stackHit).not.toBeNull();
+    expect(stackHit!.weakspot).toBe(true);
+
+    // 6. Player explosion near TIAMAT damages him normally with veh_hit_heavy, while TIAMAT's own blasts do NOT self-damage!
+    h.step(tiamat, 0.3, 0.05);
     const hpBeforeOwnBlast = tiamat.health;
     h.alliesHost.blastReceiver!(tiamat.position, 10, 500, 'ally_tiamat_howitzer');
     expect(tiamat.health).toBe(hpBeforeOwnBlast);
 
     h.alliesHost.blastReceiver!(new THREE.Vector3(0, 0, 21), 10, 300, 'rpg');
     expect(tiamat.health).toBeLessThan(hpBeforeOwnBlast);
+    expect(h.sounds).not.toContain('armour_crunch');
 
-    // 4. Dismiss cleans up both hooks cleanly
+    // 7. Dismiss cleans up both hooks cleanly
     tiamat.dismiss();
     expect(h.alliesHost.shootableProvider).toBeNull();
     expect(h.alliesHost.blastReceiver).toBeNull();
+    tiamat.dispose();
+  });
+
+  it('randomly dismembers or gibs enemies fatally launched by TIAMAT melee sweeps', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+
+    // Spawn 16 troopers directly in melee sweep reach (each has 100 HP < 165 melee damage -> fatal launch!)
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      h.alive.push(makeEnemy(700 + i, Math.cos(ang) * 3.5, 3.0 + Math.sin(ang) * 1.5, { health: 100, maxHealth: 100 }));
+    }
+
+    // Drive deterministic spread across [0, 1) so both gib and limb-dismember branches are exercised
+    let idx = 0;
+    const randSpy = vi.spyOn(Math, 'random').mockImplementation(() => ((idx++ * 0.13) % 0.99));
+    h.step(tiamat, 3.2, 0.04);
+    randSpy.mockRestore();
+
+    const meleeHits = h.appliedDamage.filter(d => d.info.source === 'ally_tiamat_melee');
+    expect(meleeHits.length).toBeGreaterThanOrEqual(8);
+    const gibbed = meleeHits.filter(d => d.info.gib === true);
+    const severed = meleeHits.filter(d => d.info.gib === false && d.info.region !== 'chest' && (d.info.severMult ?? 0) >= 5);
+    expect(gibbed.length).toBeGreaterThan(0);
+    expect(severed.length).toBeGreaterThan(0);
+
     tiamat.dispose();
   });
 

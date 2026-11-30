@@ -114,6 +114,8 @@ export interface ShootableAllyHit {
   point: THREE.Vector3;
   normal: THREE.Vector3;
   headshot: boolean;
+  /** Optional explicit weakspot flag (e.g., TIAMAT's glowing orange furnace/vents/stacks vs bounced armor plates). */
+  weakspot?: boolean;
   hit(damage: number, point: THREE.Vector3, dir: THREE.Vector3, source: string, headshot: boolean): void;
 }
 

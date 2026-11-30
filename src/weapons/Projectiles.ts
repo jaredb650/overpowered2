@@ -704,7 +704,11 @@ export class Projectiles {
       if (allyHit) {
         p.position.copy(allyHit.point);
         allyHit.hit(p.damage, allyHit.point, dir, p.source, allyHit.headshot);
-        c.hud.hitMarker(allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor');
+        c.hud.hitMarker(
+          allyHit.weakspot !== undefined
+            ? (allyHit.weakspot ? 'head' : 'armor')
+            : (allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor'),
+        );
         if (p.explosive) this.explode(p, undefined);
         p.live = false;
         return true;
@@ -752,7 +756,11 @@ export class Projectiles {
       if (allyHit) {
         p.position.copy(allyHit.point);
         allyHit.hit(p.damage, allyHit.point, dir, p.source, allyHit.headshot);
-        c.hud.hitMarker(allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor');
+        c.hud.hitMarker(
+          allyHit.weakspot !== undefined
+            ? (allyHit.weakspot ? 'head' : 'armor')
+            : (allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor'),
+        );
         if (p.explosive) this.explode(p, undefined);
         p.live = false;
         return true;

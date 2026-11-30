@@ -642,7 +642,11 @@ export class Combat implements CombatSystem {
         if (falloff) allyDmg *= rangeFalloff(falloff, flown + allyHit.distance);
         st.end.copy(allyHit.point);
         allyHit.hit(allyDmg, allyHit.point, st.dir, spec.source, allyHit.headshot);
-        c.hud.hitMarker(allyHit.headshot ? 'head' : spec.armorPiercing ? 'armorThrough' : 'armor');
+        c.hud.hitMarker(
+          allyHit.weakspot !== undefined
+            ? (allyHit.weakspot ? 'head' : 'armor')
+            : (allyHit.headshot ? 'head' : spec.armorPiercing ? 'armorThrough' : 'armor'),
+        );
         if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
         if (spec.blastRadius) this.bulletBlast(st.end, allyHit.normal, allyDmg, spec);
         else if (burst) this.bursts.at(st.end, allyHit.normal, burst, spec.source, null);

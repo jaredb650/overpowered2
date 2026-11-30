@@ -165,7 +165,10 @@ export class CallInManager implements CallinLink {
     this.driveables = new DriveableManager(ctx, materials, this.seats, () => this.holster());
     // Co-op guest: the uplink is jammed when the host says so, and clear again with a new run.
     ctx.events.on('commander:status', e => { if (e.flag === 'uplink') this.uplinkTold = e.on; });
-    ctx.events.on('run:start', () => { this.uplinkTold = false; });
+    ctx.events.on('run:start', () => {
+      this.uplinkTold = false;
+      this.tiamatRig?.dismiss(true);
+    });
     // The map is built by the first run, and its guns stay for every run after.
     const unlisten = ctx.events.on('run:start', () => {
       unlisten();
