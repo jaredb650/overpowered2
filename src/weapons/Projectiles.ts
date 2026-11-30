@@ -697,9 +697,21 @@ export class Projectiles {
   private sweepThrough(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
     const c = this.ctx;
     const list = c.enemies.raycastAll(p.position, dir, limit, MAX_SWEEP);
+    const n = list ? Math.min(list.length, MAX_SWEEP) : 0;
+    const allyMaxDist = n > 0 ? list![0]!.distance : limit;
+    if (p.team === 'player' && !p.cosmetic) {
+      const allyHit = c.allies?.shootableProvider?.(p.position, dir, allyMaxDist) ?? null;
+      if (allyHit) {
+        p.position.copy(allyHit.point);
+        allyHit.hit(p.damage, allyHit.point, dir, p.source, allyHit.headshot);
+        c.hud.hitMarker(allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor');
+        if (p.explosive) this.explode(p, undefined);
+        p.live = false;
+        return true;
+      }
+    }
     if (!list) return false;
     // The list is the enemy system's own scratch and a strike can re-enter it, so the hits are copied out first.
-    const n = Math.min(list.length, MAX_SWEEP);
     for (let i = 0; i < n; i++) {
       const from = list[i]!;
       const to = this.swept[i]!;
@@ -734,6 +746,18 @@ export class Projectiles {
     // Rockets cast once out to `limit + ON_COURSE`: a hit within `limit` is direct contact, and any hit beyond `limit`
     // means the rocket is still on course so the proximity fuse holds off.
     const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit);
+    if (p.team === 'player' && !p.cosmetic) {
+      const allyMaxDist = hit && hit.distance <= limit ? hit.distance : limit;
+      const allyHit = c.allies?.shootableProvider?.(p.position, dir, allyMaxDist) ?? null;
+      if (allyHit) {
+        p.position.copy(allyHit.point);
+        allyHit.hit(p.damage, allyHit.point, dir, p.source, allyHit.headshot);
+        c.hud.hitMarker(allyHit.headshot ? 'head' : p.armorPiercing ? 'armorThrough' : 'armor');
+        if (p.explosive) this.explode(p, undefined);
+        p.live = false;
+        return true;
+      }
+    }
     if (hit) {
       if (hit.distance <= limit && hit.enemy.uid !== p.lastHit) {
         p.position.copy(hit.point);

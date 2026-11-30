@@ -142,7 +142,7 @@ const samples: SoundDef[] = [
 
   // Owner-supplied TIAMAT sound effects (bootup, heavy footsteps, siege claw grab, meatbowling throw, horizontal minigun melee impact).
   shot('tiamat_bootup', 'tiamat_bootup.mp3', 'blast', 0.42, 0.3444, { priority: 9, maxVoices: 2, near: 20, far: 180, send: 0.25, pitchJitter: 0.02 }),
-  shot('tiamat_footstep', 'tiamat_footstep.mp3', 'impact', 0.32, 0.7828, { priority: 6, maxVoices: 4, near: 12, far: 105, send: 0.16, pitchJitter: 0.06 }),
+  shot('tiamat_footstep', 'tiamat_footstep.mp3', 'blastSmall', 0.64, 0.7828, { priority: 8, maxVoices: 4, family: undefined, near: 22, far: 145, send: 0.22, pitchJitter: 0.05 }),
   shot('tiamat_grab', 'tiamat_grab.mp3', 'impact', 0.34, 0.3838, { priority: 7, maxVoices: 2, near: 12, far: 95, send: 0.14, pitchJitter: 0.05 }),
   shot('tiamat_melee', 'tiamat_melee.mp3', 'blast', 0.44, 0.5184, { priority: 8, maxVoices: 3, near: 16, far: 150, send: 0.22, pitchJitter: 0.05 }),
   shot('tiamat_throw', 'tiamat_throw.mp3', 'impact', 0.38, 0.1519, { priority: 7, maxVoices: 2, near: 14, far: 120, send: 0.18, pitchJitter: 0.05 }),

@@ -40,6 +40,7 @@ import { clamp, dampAngle, rand, randomInCone, TAU } from '../../core/math';
 import type { Enemy } from '../../enemies/Enemy';
 import type { EnemyManager } from '../../enemies/EnemyManager';
 import type { Foe, Soldier } from '../../enemies/outpost/soldier';
+import type { ShootableAllyHit } from '../index';
 import type { FriendlyGroundTarget, VehicleSystem } from '../../enemies/vehicles';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { VULCAN30 } from '../../frame/arms/vulcan30';
@@ -107,7 +108,7 @@ export const TIAMAT_STATS = {
   eyebeamRange: 165,
   eyebeamTick: 0.08,
 
-  // Stationary Heavy 2: Shoulder 105 mm Siege Howitzer
+  // Stationary Heavy 2: Shoulder 105 mm Siege Howitzer (folds forward over shoulder for direct fire)
   howitzerMinRange: 16,
   howitzerMaxRange: 170,
   howitzerAimDuration: 1.0,
@@ -116,6 +117,20 @@ export const TIAMAT_STATS = {
   howitzerCooldown: 9.5,
   howitzerRadius: 11.5,
   howitzerDamage: 520,
+
+  // Stationary Heavy 2B: Back-Folded Vertical 105 mm Artillery Barrage (3–5 shells dropped on targeted area!)
+  howitzerBarrageMinRange: 20,
+  howitzerBarrageMaxRange: 135,
+  howitzerBarrageWindup: 0.72,
+  howitzerBarrageShellInterval: 0.25,
+  howitzerBarrageMinShells: 3,
+  howitzerBarrageMaxShells: 5,
+  howitzerBarrageHold: 0.45,
+  howitzerBarrageSpread: 8.5,
+  howitzerBarrageDropDelayMin: 1.05,
+  howitzerBarrageDropDelayMax: 1.55,
+  howitzerBarrageDropFlight: 0.52,
+  howitzerBarrageCooldown: 12.5,
 
   // Stationary Heavy 3: 30 mm Arm Minigun Burst
   vulcanMinRange: 10,
@@ -135,14 +150,25 @@ export const TIAMAT_STATS = {
   palmBlastDamage: 480,
   palmBlastCooldown: 13.5,
 
-  // Basic Mobile Ranged Attack: Uncharged Red Palm Energy Ball (forward cone only!)
+  // Heavy Gap-Closer: Big Ballistic Arc Leap Slam onto opponents!
+  leapMinRange: 13,
+  leapMaxRange: 44,
+  leapWindup: 0.46,
+  leapSlamDuration: 0.62,
+  leapSlamRadius: 10.5,
+  leapSlamDamage: 290,
+  leapCooldown: 11.5,
+
+  // Basic Mobile Ranged Attack: 3-shot sequential uncharged Red Palm Energy Balls (forward cone only!)
   palmShotMinRange: 9,
   palmShotMaxRange: 95,
-  palmShotCooldown: 1.35,
-  palmShotAnimDuration: 0.36,
+  palmShotCooldown: 2.15,
+  palmShotBurstCount: 3,
+  palmShotBurstInterval: 0.19,
+  palmShotAnimDuration: 0.24,
   palmShotSpeed: 54,
   palmShotRadius: 3.4,
-  palmShotDamage: 105,
+  palmShotDamage: 95,
   palmShotConeDot: 0.55,
 
   // Juggernaut Overhead Lift & Rip-in-Half Takedown
@@ -166,8 +192,13 @@ export type TiamatAction =
   | 'eyebeam_fire'
   | 'howitzer_aim'
   | 'howitzer_fire'
+  | 'howitzer_barrage_windup'
+  | 'howitzer_barrage_fire'
   | 'palm_charge'
   | 'palm_blast_release'
+  | 'leap_windup'
+  | 'leap_air'
+  | 'leap_slam'
   | 'grab_hold'
   | 'throw_release'
   | 'jugg_rip_lift'
@@ -178,10 +209,10 @@ export type TiamatAction =
   | 'taunt_beckon'
   | 'taunt_flex';
 
-type HeavyKind = 'vulcan' | 'howitzer' | 'palm_blast' | 'eyebeam';
+type HeavyKind = 'vulcan' | 'howitzer' | 'howitzer_barrage' | 'palm_blast' | 'eyebeam' | 'leap_slam';
 type TauntAction = 'taunt_chestbeat' | 'taunt_beckon' | 'taunt_flex';
 
-/** Returns true for actions where TIAMAT plants his feet stationary (heavy windups/attacks, rip takedown, taunts). */
+/** Returns true for actions where TIAMAT plants his feet stationary (heavy windups/attacks, rip takedown, leap crouch/slam, taunts). */
 export function isStationaryTiamatAction(action: TiamatAction): boolean {
   return action === 'vulcan_windup'
     || action === 'vulcan_fire'
@@ -189,13 +220,23 @@ export function isStationaryTiamatAction(action: TiamatAction): boolean {
     || action === 'eyebeam_fire'
     || action === 'howitzer_aim'
     || action === 'howitzer_fire'
+    || action === 'howitzer_barrage_windup'
+    || action === 'howitzer_barrage_fire'
     || action === 'palm_charge'
     || action === 'palm_blast_release'
+    || action === 'leap_windup'
+    || action === 'leap_slam'
     || action === 'jugg_rip_lift'
     || action === 'jugg_rip_tear'
     || action === 'taunt_chestbeat'
     || action === 'taunt_beckon'
     || action === 'taunt_flex';
+}
+
+interface BarrageIncomingShell {
+  active: boolean;
+  delay: number;
+  readonly target: THREE.Vector3;
 }
 
 interface ThrownHuman {
@@ -385,7 +426,7 @@ const HOWITZER_BLAST: ExplosionSpec = {
 };
 
 const PALM_SHOT_BLAST: ExplosionSpec = {
-  kind: 'plasmaBurst',
+  kind: 'enemy',
   source: 'ally_tiamat_palm',
   radius: TIAMAT_STATS.palmShotRadius,
   damage: TIAMAT_STATS.palmShotDamage,
@@ -397,7 +438,7 @@ const PALM_SHOT_BLAST: ExplosionSpec = {
 };
 
 const PALM_CHARGED_BLAST: ExplosionSpec = {
-  kind: 'plasmaBurst',
+  kind: 'enemy',
   source: 'ally_tiamat_palm_charged',
   radius: TIAMAT_STATS.palmBlastRadius,
   damage: TIAMAT_STATS.palmBlastDamage,
@@ -407,6 +448,36 @@ const PALM_CHARGED_BLAST: ExplosionSpec = {
   playerPush: 0,
   worldObject: true,
 };
+
+const LEAP_SLAM_BLAST: ExplosionSpec = {
+  kind: 'howitzer',
+  source: 'ally_tiamat_melee',
+  radius: TIAMAT_STATS.leapSlamRadius,
+  damage: TIAMAT_STATS.leapSlamDamage,
+  shake: 0.42,
+  team: 'player',
+  selfDamage: 0,
+  playerPush: 0,
+  worldObject: true,
+};
+
+const _leapSlamDmg: DamageInfo = {
+  amount: TIAMAT_STATS.leapSlamDamage,
+  type: 'explosive',
+  source: 'ally_tiamat_melee',
+  point: new THREE.Vector3(),
+  dir: new THREE.Vector3(),
+  force: 2.2,
+  gib: false,
+};
+
+const BARRAGE_POOL = 12;
+const PLAYER_SHOT_BARKS: readonly string[] = [
+  'WATCH THE PAINT, HUMAN — POINT THAT AT THE ENEMY!',
+  'HA! TESTING MY WARLORD CERAMITE? HIT HARDER!',
+  'THAT TICKLES! SAVE YOUR AMMO FOR THE OUTPOST!',
+  'MY ARMOR COSTS MORE THAN YOUR ENTIRE SECTOR — AIM FORWARD!',
+];
 
 export interface TiamatStatus {
   readonly deployed: boolean;
@@ -419,6 +490,8 @@ export interface TiamatStatus {
 
 interface AllyFoeHost {
   extraFoeProvider: ((soldier: Soldier) => Foe | null) | null;
+  shootableProvider?: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null;
+  blastReceiver?: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null;
 }
 
 export class TiamatAlly {
@@ -440,12 +513,20 @@ export class TiamatAlly {
   private readonly soldierFoe: Foe;
   private installedFoeWrapper: ((soldier: Soldier) => Foe | null) | null = null;
   private prevFoeProvider: ((soldier: Soldier) => Foe | null) | null = null;
+  private installedShootableWrapper: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null = null;
+  private prevShootableProvider: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null = null;
+  private installedBlastWrapper: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
+  private prevBlastReceiver: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
+  private readonly shootHitPoint = new THREE.Vector3();
+  private readonly shootHitNormal = new THREE.Vector3();
+  private readonly shootHitResult: ShootableAllyHit;
 
   private readonly thrown: ThrownHuman[];
   private readonly palmOrbs: PalmOrbProjectile[];
   private readonly palmOrbMat: THREE.ShaderMaterial;
   private readonly palmOrbGeo: THREE.IcosahedronGeometry;
   private readonly incomingBlasts: IncomingBlast[];
+  private readonly barrageIncoming: BarrageIncomingShell[];
   private readonly beamHitBosses = new Set<EnemyInstance>();
   private readonly poseInput: TiamatPoseInput = {
     speed: 0,
@@ -456,6 +537,7 @@ export class TiamatAlly {
     eyeRage: 0,
     howitzerYaw: 0,
     howitzerPitch: 0,
+    howitzerDeploy: 0,
     vulcanPitch: 0,
     vulcanYaw: 0,
     vulcanSpinRate: 0,
@@ -465,17 +547,26 @@ export class TiamatAlly {
     hitFlash: 0,
     palmShotPhase: 0,
     palmChargeLevel: 0,
+    grounded: true,
+    damageFlinch: 0,
+    exhaustBoost: 0,
   };
 
   private unmark: (() => void) | null = null;
   private markerLabel = '';
   private hitFlash = 0;
+  private damageFlinch = 0;
+  private lastHitDamage = 0;
+  private lastHitTimer = 0;
+  private playerShotBarkCooldown = 0;
   private sinceHurt = 99;
   private killBurstCount = 0;
   private killBurstTimer = 0;
   private pendingTaunt: TauntAction | null = null;
+  private footstepGap = 0;
+  private footstepDebounce = 0;
 
-  // Primary action state machine (stationary heavies, mobile melee/grab, animated taunts)
+  // Primary action state machine (stationary heavies, mobile melee/grab, leap slam, animated taunts)
   private action: TiamatAction = 'none';
   private actionClock = 0;
   private heavyRecovery = 1.4;
@@ -484,6 +575,8 @@ export class TiamatAlly {
     howitzer: -3,
     palm_blast: -2,
     eyebeam: -1,
+    howitzer_barrage: -0.5,
+    leap_slam: -0.25,
   };
   private meleeHitDone = false;
   private juggRipExecuted = false;
@@ -492,14 +585,33 @@ export class TiamatAlly {
   private meleeCooldown = 0;
   private eyebeamCooldown = 5.0;
   private howitzerCooldown = 3.2;
+  private howitzerBarrageCooldown = 5.5;
   private vulcanCooldown = 2.0;
   private palmBlastCooldown = 6.5;
+  private leapCooldown = 4.5;
   private tauntCooldown = 8.0;
   private tauntThumpStage = 0;
 
-  // Mobile basic uncharged palm shot state (independent left-hand cast while moving!)
+  // Mobile basic uncharged palm 3-shot sequential burst state (independent left-hand cast while moving!)
   private palmShotCooldown = 0.8;
   private palmShotAnim = 0;
+  private palmBurstRemaining = 0;
+  private palmBurstTimer = 0;
+
+  // Vertical folded-back howitzer artillery barrage state (3–5 shells dropped on targeted area!)
+  private readonly barrageCenter = new THREE.Vector3();
+  private barrageTotal = 3;
+  private barrageFired = 0;
+  private barrageShellTimer = 0;
+  private barrageDoneAt = 0;
+
+  // Big ballistic arc leap-slam state
+  private readonly leapStart = new THREE.Vector3();
+  private readonly leapTarget = new THREE.Vector3();
+  private leapDuration = 0.95;
+  private leapApex = 11.0;
+  private leapSlamDone = false;
+  private leapTrailTimer = 0;
 
   // Grabbed victim & eye-beam / charged-palm / vulcan helpers
   private grabbedEnemy: Enemy | null = null;
@@ -552,6 +664,12 @@ export class TiamatAlly {
       at: new THREE.Vector3(),
     }));
 
+    this.barrageIncoming = Array.from({ length: BARRAGE_POOL }, () => ({
+      active: false,
+      delay: 0,
+      target: new THREE.Vector3(),
+    }));
+
     // Crimson Lance plasma projectile visuals (reuses Lance/Orbital animated plasma shader tinted blazing red!)
     this.palmOrbMat = orbitalMaterials().column;
     this.palmOrbMat.uniforms.uRim!.value = new THREE.Color('#ff2210').multiplyScalar(3.4);
@@ -600,6 +718,14 @@ export class TiamatAlly {
       shotAt: (from, damage, miss, _source) => this.onEnemyInfantryShot(from, damage, miss),
       blast: (at, _radius, damage, delay, _source) => this.scheduleIncomingBlast(at, damage, delay),
     };
+
+    this.shootHitResult = {
+      distance: 0,
+      point: this.shootHitPoint,
+      normal: this.shootHitNormal,
+      headshot: false,
+      hit: (damage, point, dir, source, headshot) => this.takePlayerShot(damage, point, dir, source, headshot),
+    };
   }
 
   get status(): TiamatStatus {
@@ -624,6 +750,7 @@ export class TiamatAlly {
     this.stopAllLoops();
     this.clearPalmOrbs();
     this.clearIncomingBlasts();
+    this.clearBarrageShells();
 
     const gy = this.sampleGround(at.x, at.y + 4, at.z);
     this.position.set(at.x, gy, at.z);
@@ -635,6 +762,12 @@ export class TiamatAlly {
     this.health = this.maxHealth;
     this.sinceHurt = 99;
     this.hitFlash = 0;
+    this.damageFlinch = 0;
+    this.lastHitDamage = 0;
+    this.lastHitTimer = 0;
+    this.playerShotBarkCooldown = 0;
+    this.footstepGap = 0;
+    this.footstepDebounce = 0;
 
     this.action = 'none';
     this.actionClock = 0;
@@ -643,6 +776,8 @@ export class TiamatAlly {
     this.heavyLastUsed.howitzer = -3;
     this.heavyLastUsed.palm_blast = -2;
     this.heavyLastUsed.eyebeam = -1;
+    this.heavyLastUsed.howitzer_barrage = -0.5;
+    this.heavyLastUsed.leap_slam = -0.25;
     this.pendingTaunt = null;
     this.juggRipCooldown = 0;
     this.juggRipExecuted = false;
@@ -650,10 +785,19 @@ export class TiamatAlly {
     this.meleeCooldown = 1.0;
     this.eyebeamCooldown = 4.5;
     this.howitzerCooldown = 2.8;
+    this.howitzerBarrageCooldown = 5.0;
     this.vulcanCooldown = 1.8;
     this.palmBlastCooldown = 5.5;
+    this.leapCooldown = 4.0;
     this.palmShotCooldown = 0.7;
     this.palmShotAnim = 0;
+    this.palmBurstRemaining = 0;
+    this.palmBurstTimer = 0;
+    this.barrageFired = 0;
+    this.barrageTotal = 3;
+    this.barrageShellTimer = 0;
+    this.barrageDoneAt = 0;
+    this.leapSlamDone = false;
     this.tauntCooldown = 7.5;
     this.vulcanSpin = 0;
     this.vulcanShotIn = 0;
@@ -692,6 +836,7 @@ export class TiamatAlly {
     this.stopAllLoops();
     this.clearPalmOrbs();
     this.clearIncomingBlasts();
+    this.clearBarrageShells();
     for (let i = 0; i < this.thrown.length; i++) this.thrown[i]!.active = false;
     this.rounds.clear();
     this.vehicles?.unregisterFriendlyTarget?.(this.friendlyTarget);
@@ -700,6 +845,7 @@ export class TiamatAlly {
     this.deployed = false;
     this.alive = false;
     this.action = 'none';
+    this.palmBurstRemaining = 0;
     this.model.root.visible = false;
     this.radio.hush();
     if (wasDeployed && !silent) {
@@ -710,19 +856,156 @@ export class TiamatAlly {
   takeDamage(amount: number, from?: THREE.Vector3): void {
     if (!this.deployed || !this.alive || amount <= 0) return;
     // Heavy alien war-chassis mitigates small arms while still letting sustained fire & rockets chip him down.
-    const reduced = amount * 0.65;
+    const reduced = Math.max(1, Math.round(amount * 0.65));
     this.health = Math.max(0, this.health - reduced);
     this.sinceHurt = 0;
     this.hitFlash = 1;
+    this.damageFlinch = Math.min(1, this.damageFlinch + clamp(reduced / 120, 0.16, 0.55));
     if (from) {
       _dir.subVectors(from, this.position).normalize();
-      this.ctx.fx.sparks?.(_v0.copy(this.position).addScaledVector(UP, 2.2), _dir, 6, 0xffaa44);
+      this.ctx.fx.sparks?.(_v0.copy(this.position).addScaledVector(UP, 2.2), _dir, 8, 0xffaa44);
     }
-    this.ctx.audio?.play?.('armour_crunch', { position: this.position, volume: 0.52, pitch: 0.72 });
+    this.ctx.audio?.play?.('armour_crunch', { position: this.position, volume: 0.62, pitch: 0.72 });
 
     if (this.health <= 0) {
       this.onDefeated();
     }
+  }
+
+  /**
+   * Direct weapon hit from the player against TIAMAT's heavy Warlord armor so the player can shoot him and clearly
+   * see/hear how he takes damage (sparks at exact impact point, metallic clang, flinch jar, white-hot flash, live HP
+   * & damage delta on his marker, plus witty proximity quips — never turning hostile).
+   */
+  takePlayerShot(
+    amount: number,
+    point: THREE.Vector3,
+    dir: THREE.Vector3,
+    _source: string,
+    headshot: boolean,
+  ): void {
+    if (!this.deployed || !this.alive || amount <= 0) return;
+    const mult = headshot ? 0.95 : 0.65;
+    const dealt = Math.max(1, Math.round(amount * mult));
+    this.health = Math.max(0, this.health - dealt);
+    this.sinceHurt = 0;
+    this.hitFlash = 1;
+    this.damageFlinch = Math.min(1, this.damageFlinch + (headshot ? 0.85 : 0.45));
+    this.lastHitDamage = dealt;
+    this.lastHitTimer = 1.85;
+
+    // Exact-point heavy armor sparks, brief hot flash, and crisp metallic impact SFX
+    _v1.copy(dir).negate();
+    this.ctx.fx.sparks?.(point, _v1, headshot ? 18 : 12, headshot ? 0xffdd88 : 0xffaa44);
+    this.ctx.render?.lights?.flash?.(point, headshot ? 0xffcc66 : 0xff8833, headshot ? 12 : 8, 8, 0.08);
+    this.ctx.audio?.play?.('armour_crunch', {
+      position: point,
+      volume: headshot ? 0.92 : 0.76,
+      pitch: headshot ? 0.96 : 0.74,
+      pitchJitter: 0.08,
+    });
+    this.ctx.audio?.play?.('metal_clang', {
+      position: point,
+      volume: headshot ? 0.82 : 0.62,
+      pitch: headshot ? 1.18 : 0.86,
+      pitchJitter: 0.1,
+    });
+
+    if (this.playerShotBarkCooldown <= 0 && this.health > 0) {
+      this.playerShotBarkCooldown = 7.5;
+      const line = PLAYER_SHOT_BARKS[Math.floor(Math.random() * PLAYER_SHOT_BARKS.length)]!;
+      this.ctx.hud?.feed?.(`TIAMAT: ${line}`, '#ff8a5c');
+    }
+
+    this.updateMarker();
+
+    if (this.health <= 0) {
+      this.onDefeated();
+    }
+  }
+
+  private raycastChassis(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): ShootableAllyHit | null {
+    if (!this.deployed || !this.alive) return null;
+
+    let bestDist = maxDist;
+    let isHead = false;
+    let hit = false;
+
+    // 1. Horned Warlord helmet weak-spot sphere (centered ~3.22 m above feet, r = 0.54 m)
+    const hx = this.position.x;
+    const hy = this.position.y + 3.22;
+    const hz = this.position.z;
+    const headR = 0.54;
+    const ox = origin.x - hx;
+    const oy = origin.y - hy;
+    const oz = origin.z - hz;
+    const hb = ox * dir.x + oy * dir.y + oz * dir.z;
+    const hc = ox * ox + oy * oy + oz * oz - headR * headR;
+    const hDisc = hb * hb - hc;
+    if (hDisc >= 0) {
+      const tHead = -hb - Math.sqrt(hDisc);
+      if (tHead >= 0.05 && tHead < bestDist) {
+        bestDist = tHead;
+        isHead = true;
+        hit = true;
+        this.shootHitPoint.copy(origin).addScaledVector(dir, tHead);
+        this.shootHitNormal.set(
+          this.shootHitPoint.x - hx,
+          this.shootHitPoint.y - hy,
+          this.shootHitPoint.z - hz,
+        ).normalize();
+      }
+    }
+
+    // 2. Hulking Warlord torso & heavy armored legs cylinder (r = 1.18 m, y = [0.05, 3.05])
+    const bodyR = 1.18;
+    const minY = this.position.y + 0.05;
+    const maxY = this.position.y + 3.05;
+    const rx = origin.x - this.position.x;
+    const rz = origin.z - this.position.z;
+    const a = dir.x * dir.x + dir.z * dir.z;
+    if (a > 1e-6) {
+      const b = rx * dir.x + rz * dir.z;
+      const c = rx * rx + rz * rz - bodyR * bodyR;
+      const disc = b * b - a * c;
+      if (disc >= 0) {
+        const sqrtD = Math.sqrt(disc);
+        let t = (-b - sqrtD) / a;
+        if (t < 0.05) t = (-b + sqrtD) / a;
+        if (t >= 0.05 && t < bestDist) {
+          const hitY = origin.y + dir.y * t;
+          if (hitY >= minY && hitY <= maxY) {
+            bestDist = t;
+            isHead = false;
+            hit = true;
+            this.shootHitPoint.copy(origin).addScaledVector(dir, t);
+            this.shootHitNormal.set(
+              this.shootHitPoint.x - this.position.x,
+              0,
+              this.shootHitPoint.z - this.position.z,
+            ).normalize();
+          }
+        }
+      }
+    }
+
+    if (!hit) return null;
+    this.shootHitResult.distance = bestDist;
+    this.shootHitResult.headshot = isHead;
+    return this.shootHitResult;
+  }
+
+  private onBlastReceived(center: THREE.Vector3, radius: number, damage: number, source: string): void {
+    if (!this.deployed || !this.alive || radius <= 0 || damage <= 0) return;
+    if (source.startsWith('ally_tiamat')) return;
+    const dist = this.foeCenter.distanceTo(center);
+    if (dist > radius + 1.2) return;
+    const falloff = clamp(1 - (dist / (radius + 1.2)) * 0.65, 0.25, 1);
+    const splashDmg = Math.max(1, Math.round(damage * falloff));
+    _dir.subVectors(this.foeCenter, center);
+    if (_dir.lengthSq() < 0.01) _dir.set(0, 1, 0);
+    else _dir.normalize();
+    this.takePlayerShot(splashDmg, this.foeCenter, _dir, source, false);
   }
 
   private onDefeated(): void {
@@ -732,6 +1015,7 @@ export class TiamatAlly {
     this.stopAllLoops();
     this.clearPalmOrbs();
     this.clearIncomingBlasts();
+    this.clearBarrageShells();
     this.vehicles?.unregisterFriendlyTarget?.(this.friendlyTarget);
     this.unregisterSoldierFoe();
     this.clearMarker();
@@ -740,11 +1024,12 @@ export class TiamatAlly {
     this.ctx.audio?.play?.('vehicle_explode', { position: this.position, volume: 1.1, pitch: 0.75 });
     this.model.root.visible = false;
     this.deployed = false;
+    this.palmBurstRemaining = 0;
     this.radio.bark('death', this.position, true);
     this.ctx.hud?.feed?.('TIAMAT CHASSIS DISABLED — REDEPLOY AT BADLANDS TERMINAL', '#ff4426');
   }
 
-  // ---- Enemy Infantry Foe Hook (`ctx.allies.extraFoeProvider`) -------------------------------------------------
+  // ---- Enemy Infantry Foe & Player Shootable Hooks (`ctx.allies`) ----------------------------------------------
 
   private registerSoldierFoe(): void {
     const allies = this.ctx.allies as unknown as AllyFoeHost | undefined;
@@ -765,6 +1050,23 @@ export class TiamatAlly {
       return this.prevFoeProvider ? this.prevFoeProvider(soldier) : null;
     };
     allies.extraFoeProvider = this.installedFoeWrapper;
+
+    // Also hook player-weapon raycast & blast testing so the player can shoot TIAMAT and observe his armor damage!
+    this.prevShootableProvider = allies.shootableProvider ?? null;
+    this.installedShootableWrapper = (origin, dir, maxDist): ShootableAllyHit | null => {
+      const own = this.raycastChassis(origin, dir, maxDist);
+      const prev = this.prevShootableProvider ? this.prevShootableProvider(origin, dir, own ? own.distance : maxDist) : null;
+      if (prev && (!own || prev.distance < own.distance)) return prev;
+      return own;
+    };
+    allies.shootableProvider = this.installedShootableWrapper;
+
+    this.prevBlastReceiver = allies.blastReceiver ?? null;
+    this.installedBlastWrapper = (center, radius, damage, source): void => {
+      this.onBlastReceived(center, radius, damage, source);
+      this.prevBlastReceiver?.(center, radius, damage, source);
+    };
+    allies.blastReceiver = this.installedBlastWrapper;
   }
 
   private unregisterSoldierFoe(): void {
@@ -772,8 +1074,18 @@ export class TiamatAlly {
     if (allies && this.installedFoeWrapper && allies.extraFoeProvider === this.installedFoeWrapper) {
       allies.extraFoeProvider = this.prevFoeProvider;
     }
+    if (allies && this.installedShootableWrapper && allies.shootableProvider === this.installedShootableWrapper) {
+      allies.shootableProvider = this.prevShootableProvider;
+    }
+    if (allies && this.installedBlastWrapper && allies.blastReceiver === this.installedBlastWrapper) {
+      allies.blastReceiver = this.prevBlastReceiver;
+    }
     this.installedFoeWrapper = null;
     this.prevFoeProvider = null;
+    this.installedShootableWrapper = null;
+    this.prevShootableProvider = null;
+    this.installedBlastWrapper = null;
+    this.prevBlastReceiver = null;
 
     // Clear any lingering `soldier.foe` references pointing to TIAMAT
     const outpost = (this.ctx.enemies as unknown as Partial<EnemyManager> | undefined)?.outpost;
@@ -835,6 +1147,7 @@ export class TiamatAlly {
   update(dt: number): void {
     this.radio.update(dt, this.deployed ? this.position : null);
     this.rounds.update(dt);
+    this.updateBarrageShells(dt);
     this.updateThrownBodies(dt);
     this.updatePalmOrbs(dt);
     this.updateIncomingBlasts(dt);
@@ -844,6 +1157,17 @@ export class TiamatAlly {
     const clampedDt = Math.min(dt, 0.05);
     this.sinceHurt += clampedDt;
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - clampedDt * 4.5);
+    if (this.damageFlinch > 0) this.damageFlinch = Math.max(0, this.damageFlinch - clampedDt * 5.2);
+    if (this.lastHitTimer > 0) {
+      this.lastHitTimer = Math.max(0, this.lastHitTimer - clampedDt);
+      if (this.lastHitTimer <= 0) this.lastHitDamage = 0;
+    }
+    if (this.playerShotBarkCooldown > 0) {
+      this.playerShotBarkCooldown = Math.max(0, this.playerShotBarkCooldown - clampedDt);
+    }
+    if (this.footstepDebounce > 0) {
+      this.footstepDebounce = Math.max(0, this.footstepDebounce - clampedDt);
+    }
     if (this.killBurstTimer > 0) {
       this.killBurstTimer -= clampedDt;
       if (this.killBurstTimer <= 0) this.killBurstCount = 0;
@@ -859,8 +1183,10 @@ export class TiamatAlly {
     if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - clampedDt);
     if (this.eyebeamCooldown > 0) this.eyebeamCooldown = Math.max(0, this.eyebeamCooldown - clampedDt);
     if (this.howitzerCooldown > 0) this.howitzerCooldown = Math.max(0, this.howitzerCooldown - clampedDt);
+    if (this.howitzerBarrageCooldown > 0) this.howitzerBarrageCooldown = Math.max(0, this.howitzerBarrageCooldown - clampedDt);
     if (this.vulcanCooldown > 0) this.vulcanCooldown = Math.max(0, this.vulcanCooldown - clampedDt);
     if (this.palmBlastCooldown > 0) this.palmBlastCooldown = Math.max(0, this.palmBlastCooldown - clampedDt);
+    if (this.leapCooldown > 0) this.leapCooldown = Math.max(0, this.leapCooldown - clampedDt);
     if (this.palmShotCooldown > 0) this.palmShotCooldown = Math.max(0, this.palmShotCooldown - clampedDt);
     if (this.tauntCooldown > 0) this.tauntCooldown = Math.max(0, this.tauntCooldown - clampedDt);
     if (this.palmShotAnim > 0) {
@@ -876,23 +1202,27 @@ export class TiamatAlly {
     // 1. Acquire nearest/best hostile target (infantry crowd or enemy vehicle)
     this.acquireTarget();
 
-    // 2. Strict animation completion lock: NEVER cancel an active primary action or an in-progress palm shot!
+    // 2. Strict animation completion lock: NEVER cancel an active primary action or an in-progress 3-shot palm burst!
     //    Wait until the current animation finishes cleanly before starting any new action.
-    if (this.action === 'none' && this.palmShotAnim <= 0) {
+    if (this.action === 'none' && this.palmShotAnim <= 0 && this.palmBurstRemaining === 0) {
       this.choosePrimaryAction();
     }
 
-    // 3. Movement & steering (ZERO horizontal movement during stationary heavy attacks, rip takedown & taunts;
-    //    FULL running speed during horizontal minigun melee swipes, grabs, throws, and basic palm shots!)
-    const speed = this.updateLocomotion(clampedDt);
+    // 3. Movement & steering (ZERO horizontal movement during stationary heavy attacks, rip takedown, leap windup/slam & taunts;
+    //    parabolic flight during leap_air; FULL running speed during horizontal minigun melee swipes, grabs, throws, and palm bursts!)
+    const speed = this.action === 'leap_air' ? 0 : this.updateLocomotion(clampedDt);
     this.foeCenter.set(this.position.x, this.position.y + 2.05, this.position.z);
 
-    // 4. Advance active primary action (stationary windups/heavies, mobile melee/grab, rip takedown, or taunts)
+    // 4. Advance active primary action (stationary windups/heavies, vertical barrage, leap slam, mobile melee/grab, rip takedown, or taunts)
     this.updatePrimaryAction(clampedDt);
 
-    // 5. Basic mobile attack: uncharged crimson palm energy ball (only when no other anim is running, forward cone only!)
-    if (this.action === 'none' && this.palmShotAnim <= 0 && this.hasTarget) {
-      this.tryMobilePalmShot();
+    // 5. Basic mobile attack: 3-shot sequential uncharged crimson palm energy balls (only when no other anim is running!)
+    if (this.action === 'none') {
+      if (this.palmBurstRemaining > 0) {
+        this.tickMobilePalmBurst(clampedDt);
+      } else if (this.palmShotAnim <= 0 && this.hasTarget) {
+        this.tryMobilePalmShot();
+      }
     }
 
     // 6. Sync world transform & procedural skeletal rig
@@ -901,9 +1231,16 @@ export class TiamatAlly {
     this.populatePoseInput(speed);
     this.model.update(clampedDt, this.poseInput);
 
-    // Heavy footstep thumps & dust
-    if (this.model.footstepNow) {
-      this.onFootstep();
+    // Heavy booming footsteps while grounded and walking/running (never while airborne in leap_air!)
+    const grounded = this.action !== 'leap_air';
+    if (grounded && speed > 0.45) {
+      this.footstepGap += clampedDt;
+      const cadence = speed > TIAMAT_STATS.walkSpeed * 1.1 ? 0.40 : 0.54;
+      if ((this.model.footstepNow && this.footstepDebounce <= 0) || this.footstepGap >= cadence) {
+        this.onFootstep();
+      }
+    } else {
+      this.footstepGap = 0;
     }
 
     // Keep grabbed enemy locked tightly inside TIAMAT's siege claw (or hoisted overhead during Juggernaut rip!)
@@ -1024,7 +1361,7 @@ export class TiamatAlly {
     const dist = this.position.distanceTo(this.targetPoint);
     const hasLos = this.hasLineOfSight(this.targetPoint);
 
-    // Gather eligible stationary heavy attacks and rotate smoothly so he shows off his entire kit
+    // Gather eligible heavy attacks and rotate smoothly so he shows off his entire kit
     const candidates: HeavyKind[] = [];
     if (
       this.howitzerCooldown <= 0
@@ -1032,6 +1369,13 @@ export class TiamatAlly {
       && dist <= TIAMAT_STATS.howitzerMaxRange
     ) {
       candidates.push('howitzer');
+    }
+    if (
+      this.howitzerBarrageCooldown <= 0
+      && dist >= TIAMAT_STATS.howitzerBarrageMinRange
+      && dist <= TIAMAT_STATS.howitzerBarrageMaxRange
+    ) {
+      candidates.push('howitzer_barrage');
     }
     if (
       this.vulcanCooldown <= 0
@@ -1057,6 +1401,14 @@ export class TiamatAlly {
     ) {
       candidates.push('eyebeam');
     }
+    if (
+      this.leapCooldown <= 0
+      && dist >= TIAMAT_STATS.leapMinRange
+      && dist <= TIAMAT_STATS.leapMaxRange
+      && !this.targetVehicle
+    ) {
+      candidates.push('leap_slam');
+    }
 
     if (candidates.length === 0) return;
 
@@ -1079,11 +1431,17 @@ export class TiamatAlly {
       case 'howitzer':
         this.startHowitzerAim();
         break;
+      case 'howitzer_barrage':
+        this.startHowitzerBarrage();
+        break;
       case 'palm_blast':
         this.startPalmBlastCharge();
         break;
       case 'eyebeam':
         this.startEyeBeamCharge();
+        break;
+      case 'leap_slam':
+        this.startLeapSlam();
         break;
     }
   }
@@ -1177,13 +1535,15 @@ export class TiamatAlly {
   }
 
   private onFootstep(): void {
+    this.footstepGap = 0;
+    this.footstepDebounce = 0.24;
     const { audio, fx, camera, player } = this.ctx;
     _v0.copy(this.position);
-    audio?.play?.('tiamat_footstep', { position: _v0, volume: 0.92, pitch: 1.0, pitchJitter: 0.05 });
+    audio?.play?.('tiamat_footstep', { position: _v0, volume: 1.0, pitch: 1.0, pitchJitter: 0.05 });
     fx.smoke?.(_v0.set(this.position.x, this.position.y + 0.15, this.position.z), 0x8a7d6a, 1.35, 0.75);
     if (player?.position) {
       const d = player.position.distanceTo(this.position);
-      if (d < 16) camera?.addTrauma?.((1 - d / 16) * 0.045);
+      if (d < 20) camera?.addTrauma?.((1 - d / 20) * 0.055);
     }
   }
 
@@ -1215,6 +1575,12 @@ export class TiamatAlly {
           this.finishHeavyAction();
         }
         break;
+      case 'howitzer_barrage_windup':
+        this.tickHowitzerBarrageWindup(dt);
+        break;
+      case 'howitzer_barrage_fire':
+        this.tickHowitzerBarrageFire(dt);
+        break;
       case 'palm_charge':
         this.tickPalmBlastCharge(dt);
         break;
@@ -1226,6 +1592,15 @@ export class TiamatAlly {
         if (this.actionClock >= TIAMAT_STATS.palmBlastReleaseDuration) {
           this.finishHeavyAction();
         }
+        break;
+      case 'leap_windup':
+        this.tickLeapWindup(dt);
+        break;
+      case 'leap_air':
+        this.tickLeapAir(dt);
+        break;
+      case 'leap_slam':
+        this.tickLeapSlam();
         break;
       case 'grab_hold':
         this.tickGrabHold();
@@ -1444,7 +1819,6 @@ export class TiamatAlly {
     if (!doDamageTick) return;
 
     emitRedBeamLightsAndShimmer(this.ctx, origin, outEnd, power * 0.72);
-    this.ctx.fx.beam?.(origin, outEnd, 'lance', RED_BEAM_RADIUS * 1.5, 0.09);
 
     const beamLen = Math.max(0.5, origin.distanceTo(outEnd));
     _mid.lerpVectors(origin, outEnd, 0.5);
@@ -1508,7 +1882,7 @@ export class TiamatAlly {
     this.finishHeavyAction();
   }
 
-  // ---- Stationary Heavy 2: Shoulder 105 mm Siege Howitzer (Planted Aim Windup -> Fire, ZERO Movement!) ---------
+  // ---- Stationary Heavy 2: Shoulder 105 mm Siege Howitzer (Folds Forward Over Shoulder -> Direct Fire!) ---------
 
   private startHowitzerAim(): void {
     this.action = 'howitzer_aim';
@@ -1517,7 +1891,7 @@ export class TiamatAlly {
     this.howitzerLaserTick = 0;
     this.lockedAimPoint.copy(this.targetPoint);
 
-    // Planted artillery brace footstep & steam vent telegraph (never stomp_impact!)
+    // Planted artillery brace footstep & steam vent telegraph while cannon folds forward down over his left shoulder!
     this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 0.98, pitch: 0.84 });
     this.ctx.audio?.play?.('steam_burst', { position: this.position, volume: 0.62, pitch: 0.72 });
     this.ctx.fx.ring?.(this.position, UP, '#ffaa33', 4.8);
@@ -1526,24 +1900,27 @@ export class TiamatAlly {
   }
 
   private tickHowitzerAim(dt: number): void {
-    // Ironclad stationary lock while lining up the 105 mm siege cannon
+    // Ironclad stationary lock while folding down and lining up the 105 mm siege cannon
     this.velocity.set(0, 0, 0);
     if (this.hasTarget) {
       this.lockedAimPoint.lerp(this.targetPoint, Math.min(1, dt * 4.5));
     }
 
-    // Subtle targeting laser pulse from shoulder cannon muzzle so the player sees him lining up the 105 mm!
+    // Crimson targeting laser pulse from shoulder cannon muzzle once folded into firing position!
     this.howitzerLaserTick -= dt;
-    if (this.howitzerLaserTick <= 0) {
+    if (this.howitzerLaserTick <= 0 && this.model.howitzerDeployed >= 0.85) {
       this.howitzerLaserTick = 0.14;
       this.model.howitzerMuzzle(_muzzle);
-      this.ctx.fx.beam?.(_muzzle, this.lockedAimPoint, 'lance', 0.08, 0.12);
+      this.ctx.fx.beam?.(_muzzle, this.lockedAimPoint, 'laser', 0.06, 0.12);
       if (this.actionClock > TIAMAT_STATS.howitzerAimDuration * 0.65) {
         this.ctx.audio?.play?.('railgun_ready', { position: _muzzle, volume: 0.45, pitch: 0.72 });
       }
     }
 
-    if (this.actionClock >= TIAMAT_STATS.howitzerAimDuration) {
+    if (
+      this.actionClock >= TIAMAT_STATS.howitzerAimDuration
+      && (this.model.howitzerDeployed >= 0.95 || this.actionClock >= TIAMAT_STATS.howitzerAimDuration + 0.35)
+    ) {
       this.executeHowitzerShot();
     }
   }
@@ -1602,6 +1979,317 @@ export class TiamatAlly {
         if (vehSys.wrecks.length > wrecksBefore) {
           _dir.subVectors(v.position, at).setY(0).normalize();
           vehSys.wrecks[vehSys.wrecks.length - 1]!.toss(_tossVel.set(_dir.x * 13, 8.5, _dir.z * 13));
+          this.noteKill(true);
+        }
+      }
+    }
+  }
+
+  // ---- Stationary Heavy 2B: Back-Folded Vertical 105 mm Artillery Barrage (Drops 3–5 Shells on Area!) ----------
+
+  /** Manually triggers a vertical back-folded 105 mm artillery barrage onto `target` (respects anim lock unless forced). */
+  triggerHowitzerBarrage(target?: THREE.Vector3, force = false): void {
+    if (!this.deployed || !this.alive) return;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return;
+    this.startHowitzerBarrage(target);
+  }
+
+  private startHowitzerBarrage(explicitTarget?: THREE.Vector3): void {
+    this.action = 'howitzer_barrage_windup';
+    this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
+    this.barrageCenter.copy(explicitTarget ?? this.targetPoint);
+    this.barrageTotal = TIAMAT_STATS.howitzerBarrageMinShells
+      + Math.floor(Math.random() * (TIAMAT_STATS.howitzerBarrageMaxShells - TIAMAT_STATS.howitzerBarrageMinShells + 1));
+    this.barrageFired = 0;
+    this.barrageShellTimer = 0;
+    this.barrageDoneAt = 0;
+
+    // Plant wide siege-mortar brace while cannon stays folded upright along his back pointing skyward!
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 1.0, pitch: 0.8 });
+    this.ctx.audio?.play?.('steam_burst', { position: this.position, volume: 0.72, pitch: 0.68 });
+    this.ctx.fx.ring?.(this.position, UP, '#ff4818', 5.2);
+    this.ctx.fx.smoke?.(_v0.copy(this.position).addScaledVector(UP, 3.2), 0xb8b2a8, 2.0, 1.0);
+    if (Math.random() < 0.65) this.radio.bark('howitzer', this.position);
+  }
+
+  private tickHowitzerBarrageWindup(dt: number): void {
+    this.velocity.set(0, 0, 0);
+    if (this.hasTarget) {
+      this.barrageCenter.lerp(this.targetPoint, Math.min(1, dt * 3.0));
+    }
+    if (this.actionClock >= TIAMAT_STATS.howitzerBarrageWindup) {
+      this.action = 'howitzer_barrage_fire';
+      this.actionClock = 0;
+      this.barrageFired = 0;
+      this.barrageShellTimer = 0;
+      this.barrageDoneAt = 0;
+      this.howitzerBarrageCooldown = TIAMAT_STATS.howitzerBarrageCooldown;
+    }
+  }
+
+  private tickHowitzerBarrageFire(dt: number): void {
+    this.velocity.set(0, 0, 0);
+    if (this.barrageFired < this.barrageTotal) {
+      this.barrageShellTimer -= dt;
+      if (this.barrageShellTimer <= 0) {
+        this.fireVerticalBarrageShell(this.barrageFired);
+        this.barrageFired++;
+        this.barrageShellTimer = TIAMAT_STATS.howitzerBarrageShellInterval;
+        if (this.barrageFired >= this.barrageTotal) {
+          this.barrageDoneAt = this.actionClock + TIAMAT_STATS.howitzerBarrageHold;
+        }
+      }
+    } else if (this.actionClock >= this.barrageDoneAt) {
+      this.finishHeavyAction();
+    }
+  }
+
+  private fireVerticalBarrageShell(index: number): void {
+    this.model.howitzerMuzzle(_muzzle);
+    this.model.howitzerBore(_bore);
+    // Guarantee upward skyward blast vector even in fallback proxy mode
+    if (_bore.y < 0.5) _bore.set(0, 1, 0);
+    else _bore.normalize();
+
+    this.model.kickHowitzer(1.0);
+
+    // Visual upward shell launch straight into the sky from the folded-up back howitzer!
+    _v1.copy(_muzzle).addScaledVector(_bore, 72);
+    const { fx, audio, render } = this.ctx;
+    this.rounds.flash(_muzzle, 3.1, 0.11, 12, 8.5, 4, 2.0);
+    fx.tracer?.(_muzzle, _v1, 'hellfire');
+    fx.muzzleFlash?.(_muzzle, _bore, 'autocannon');
+    fx.vaporRing?.(_v2.copy(_muzzle).addScaledVector(_bore, 1.0), _bore, 1.55);
+    fx.vaporRing?.(_v2.copy(_muzzle).addScaledVector(_bore, 2.6), _bore, 1.2);
+    fx.smoke?.(_v2.copy(_muzzle).addScaledVector(_bore, 2.4), 0x9aa0a6, 2.2, 1.4);
+    fx.embers?.(_muzzle, 14, 2.4);
+    render?.lights?.flash?.(_muzzle, 0xff8828, 12, 16, 0.14);
+    audio?.play?.('howitzer_shot', { position: _muzzle, volume: 1.2, pitch: 0.88 + index * 0.03 });
+
+    // Schedule the real 105 mm shell to arc down and drop onto the targeted area!
+    const angle = (index / Math.max(1, this.barrageTotal)) * TAU + rand(-0.4, 0.4);
+    const rad = index === 0 ? rand(0.5, 2.4) : rand(2.5, TIAMAT_STATS.howitzerBarrageSpread);
+    const tx = this.barrageCenter.x + Math.cos(angle) * rad;
+    const tz = this.barrageCenter.z + Math.sin(angle) * rad;
+    const ty = this.sampleGround(tx, this.barrageCenter.y + 8, tz);
+
+    for (let i = 0; i < this.barrageIncoming.length; i++) {
+      const slot = this.barrageIncoming[i]!;
+      if (slot.active) continue;
+      slot.active = true;
+      slot.delay = rand(TIAMAT_STATS.howitzerBarrageDropDelayMin, TIAMAT_STATS.howitzerBarrageDropDelayMax)
+        + index * 0.14;
+      slot.target.set(tx, ty, tz);
+      // Faint crimson artillery warning ring at the target zone
+      fx.ring?.(slot.target, UP, '#ff3a14', 4.6);
+      break;
+    }
+  }
+
+  private updateBarrageShells(dt: number): void {
+    for (let i = 0; i < this.barrageIncoming.length; i++) {
+      const s = this.barrageIncoming[i]!;
+      if (!s.active) continue;
+      s.delay -= dt;
+      if (s.delay <= 0) {
+        s.active = false;
+        // Drop a real supersonic 105 mm shell screaming down from the sky onto `s.target`!
+        _v0.set(s.target.x + rand(-5, 5), s.target.y + 72, s.target.z + rand(-5, 5));
+        this.rounds.fire('g105', _v0, s.target, TIAMAT_STATS.howitzerBarrageDropFlight, 0, Infinity);
+        this.ctx.fx.ring?.(s.target, UP, '#ff551c', 5.8);
+      }
+    }
+  }
+
+  private clearBarrageShells(): void {
+    for (let i = 0; i < this.barrageIncoming.length; i++) this.barrageIncoming[i]!.active = false;
+  }
+
+  // ---- Heavy Gap-Closer: Big Ballistic Arc Leap Slam onto Opponents! -------------------------------------------
+
+  /** Manually triggers a big ballistic arc leap slam onto `target` (respects anim lock unless forced). */
+  triggerLeapSlam(target?: THREE.Vector3, force = false): void {
+    if (!this.deployed || !this.alive) return;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return;
+    this.startLeapSlam(target);
+  }
+
+  private startLeapSlam(explicitTarget?: THREE.Vector3): void {
+    this.action = 'leap_windup';
+    this.actionClock = 0;
+    this.velocity.set(0, 0, 0);
+    this.leapSlamDone = false;
+    this.leapTrailTimer = 0;
+    this.leapStart.copy(this.position);
+
+    const aim = explicitTarget ?? this.targetPoint;
+    const dx = aim.x - this.position.x;
+    const dz = aim.z - this.position.z;
+    const horiz = Math.max(4, Math.hypot(dx, dz));
+    const clampDist = clamp(horiz, 6, TIAMAT_STATS.leapMaxRange);
+    const nx = horiz > 0.1 ? dx / horiz : Math.sin(this.yaw);
+    const nz = horiz > 0.1 ? dz / horiz : Math.cos(this.yaw);
+    const tx = this.position.x + nx * clampDist;
+    const tz = this.position.z + nz * clampDist;
+    const ty = this.sampleGround(tx, Math.max(this.position.y, aim.y) + 8, tz);
+    this.leapTarget.set(tx, ty, tz);
+    this.yaw = Math.atan2(nx, nz);
+
+    this.leapApex = clamp(clampDist * 0.36, 8.5, 16.0);
+    this.leapDuration = clamp(0.72 + clampDist * 0.014, 0.82, 1.18);
+
+    // Deep crouched booster coil telegraph
+    this.ctx.audio?.play?.('tiamat_footstep', { position: this.position, volume: 1.0, pitch: 0.78 });
+    this.ctx.audio?.play?.('steam_burst', { position: this.position, volume: 0.85, pitch: 0.68 });
+    this.ctx.fx.ring?.(this.position, UP, '#ff4818', 5.0);
+    this.ctx.fx.smoke?.(_v0.copy(this.position).addScaledVector(UP, 0.4), 0x8a7d6a, 2.4, 1.1);
+    if (Math.random() < 0.65) this.radio.bark('melee', this.position);
+  }
+
+  private tickLeapWindup(dt: number): void {
+    this.velocity.set(0, 0, 0);
+    // Keep subtly tracking target until takeoff
+    if (this.hasTarget && this.actionClock < TIAMAT_STATS.leapWindup * 0.7) {
+      const dx = this.targetPoint.x - this.position.x;
+      const dz = this.targetPoint.z - this.position.z;
+      const horiz = Math.hypot(dx, dz);
+      if (horiz > 4 && horiz <= TIAMAT_STATS.leapMaxRange) {
+        const ty = this.sampleGround(this.targetPoint.x, this.targetPoint.y + 6, this.targetPoint.z);
+        this.leapTarget.lerp(_v0.set(this.targetPoint.x, ty, this.targetPoint.z), Math.min(1, dt * 6));
+        this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), 10, dt);
+      }
+    }
+    if (this.actionClock >= TIAMAT_STATS.leapWindup) {
+      this.action = 'leap_air';
+      this.actionClock = 0;
+      this.leapStart.copy(this.position);
+      this.leapCooldown = TIAMAT_STATS.leapCooldown;
+
+      // Explosive thruster launch burst from feet & twin glowing back exhaust stacks!
+      const { fx, audio, render } = this.ctx;
+      fx.ring?.(this.position, UP, '#ff521c', 6.4);
+      fx.smoke?.(_v0.copy(this.position).addScaledVector(UP, 0.5), 0x8b7d6b, 3.6, 1.6);
+      fx.embers?.(_v0.copy(this.position).addScaledVector(UP, 2.0), 22, 3.0);
+      render?.lights?.flash?.(_v0.copy(this.position).addScaledVector(UP, 1.8), 0xff5a1c, 22, 16, 0.22);
+      audio?.play?.('tiamat_throw', { position: this.position, volume: 1.0, pitch: 0.74 });
+      audio?.play?.('steam_burst', { position: this.position, volume: 0.95, pitch: 0.62 });
+    }
+  }
+
+  private tickLeapAir(dt: number): void {
+    const dur = Math.max(0.25, this.leapDuration);
+    const t = clamp(this.actionClock / dur);
+
+    // Smooth high ballistic parabolic arc from leapStart to leapTarget
+    const baseY = this.leapStart.y + (this.leapTarget.y - this.leapStart.y) * t;
+    const arcY = 4 * this.leapApex * t * (1 - t);
+    this.position.set(
+      this.leapStart.x + (this.leapTarget.x - this.leapStart.x) * t,
+      baseY + arcY,
+      this.leapStart.z + (this.leapTarget.z - this.leapStart.z) * t,
+    );
+
+    // Analytic parabolic velocity for orientation, effects & diagnostics
+    const vx = (this.leapTarget.x - this.leapStart.x) / dur;
+    const vz = (this.leapTarget.z - this.leapStart.z) / dur;
+    const vy = ((this.leapTarget.y - this.leapStart.y) + 4 * this.leapApex * (1 - 2 * t)) / dur;
+    this.velocity.set(vx, vy, vz);
+    this.foeCenter.set(this.position.x, this.position.y + 2.05, this.position.z);
+
+    // Flaming exhaust trail embers & smoke puffs arcing behind TIAMAT mid-jump!
+    this.leapTrailTimer -= dt;
+    if (this.leapTrailTimer <= 0) {
+      this.leapTrailTimer = 0.055;
+      _v0.set(this.position.x, this.position.y + 2.5, this.position.z);
+      this.ctx.fx.embers?.(_v0, 6, 1.8);
+      this.ctx.fx.smoke?.(_v0, 0x6f6862, 1.6, 0.85);
+      this.ctx.render?.lights?.flash?.(_v0, 0xff4c18, 12, 12, 0.08);
+    }
+
+    if (t >= 1) {
+      this.position.copy(this.leapTarget);
+      this.velocity.set(0, 0, 0);
+      this.action = 'leap_slam';
+      this.actionClock = 0;
+      this.leapSlamDone = true;
+      this.executeLeapSlamImpact();
+    }
+  }
+
+  private tickLeapSlam(): void {
+    this.velocity.set(0, 0, 0);
+    if (!this.leapSlamDone) {
+      this.leapSlamDone = true;
+      this.executeLeapSlamImpact();
+    }
+    if (this.actionClock >= TIAMAT_STATS.leapSlamDuration) {
+      this.finishHeavyAction();
+    }
+  }
+
+  private executeLeapSlamImpact(): void {
+    const at = this.position;
+    const radius = TIAMAT_STATS.leapSlamRadius;
+    const { combat, enemies, fx, audio, render, camera, player } = this.ctx;
+
+    combat?.explode?.(at, LEAP_SLAM_BLAST);
+    fx.explosion?.(at, { kind: 'howitzer', radius: radius * 0.85, scale: 1.45 });
+    fx.ring?.(at, UP, '#ff3a14', radius * 1.05);
+    fx.ring?.(_v0.copy(at).addScaledVector(UP, 0.4), UP, '#ffaa33', radius * 0.72);
+    fx.smoke?.(_v0.copy(at).addScaledVector(UP, 0.9), 0x8b7d6b, 4.8, 2.2);
+    fx.embers?.(_v0.copy(at).addScaledVector(UP, 1.4), 34, 3.6);
+    fx.sparks?.(_v0.copy(at).addScaledVector(UP, 0.6), UP, 28, 0xffaa44);
+    render?.lights?.flash?.(_v0.copy(at).addScaledVector(UP, 1.6), 0xff4818, 30, 26, 0.32);
+
+    audio?.play?.('tiamat_melee', { position: at, volume: 1.15, pitch: 0.78 });
+    audio?.play?.('rocket_explosion', { position: at, volume: 1.1, pitch: 0.68 });
+    audio?.play?.('tiamat_footstep', { position: at, volume: 1.0, pitch: 0.72 });
+
+    if (player?.position) {
+      const d = player.position.distanceTo(at);
+      if (d < 34) camera?.addTrauma?.((1 - d / 34) * 0.42);
+    }
+
+    // Crush & launch every enemy caught in the crater shockwave (and ragdoll Juggernauts via ally_tiamat_melee!)
+    if (enemies?.query) {
+      const hitCount = enemies.query(at, radius, _queryHits);
+      for (let i = 0; i < hitCount; i++) {
+        const e = _queryHits[i]!;
+        if (!e.alive || e === this.grabbedEnemy) continue;
+        const dist = Math.max(0.5, e.position.distanceTo(at));
+        const falloff = clamp(1 - (dist / radius) * 0.55, 0.35, 1);
+        _dir.subVectors(e.position, at).setY(0);
+        if (_dir.lengthSq() < 0.04) _dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+        _dir.normalize();
+
+        if (!e.isBoss) {
+          const launchSpd = 24 * falloff;
+          this.seedAirborneVelocity(e, _dir.x * launchSpd, 13.5 * falloff, _dir.z * launchSpd);
+        }
+
+        _leapSlamDmg.amount = Math.round(TIAMAT_STATS.leapSlamDamage * falloff);
+        _leapSlamDmg.point.set(e.position.x, e.position.y + 1.0, e.position.z);
+        _leapSlamDmg.dir.set(_dir.x, 0.55, _dir.z).normalize();
+        const res = enemies.applyDamage(e, _leapSlamDmg);
+        if (res.killed) this.noteKill();
+      }
+    }
+
+    // Slam shockwave crushes adjacent enemy ground vehicles too!
+    const vehSys = this.vehicles;
+    if (vehSys) {
+      for (let i = vehSys.live.length - 1; i >= 0; i--) {
+        const v = vehSys.live[i]!;
+        if (!v.alive || v.retired) continue;
+        v.nearest(at, _nearVeh);
+        if (_nearVeh.distance > radius) continue;
+        const falloff = 1 - (_nearVeh.distance / radius) * 0.5;
+        const wrecksBefore = vehSys.wrecks.length;
+        v.take(Math.round(520 * falloff), _nearVeh.part, 'ally_tiamat_melee', _nearVeh.point);
+        if (vehSys.wrecks.length > wrecksBefore) {
+          _dir.subVectors(v.position, at).setY(0).normalize();
+          vehSys.wrecks[vehSys.wrecks.length - 1]!.toss(_tossVel.set(_dir.x * 16, 10, _dir.z * 16));
           this.noteKill(true);
         }
       }
@@ -1833,17 +2521,17 @@ export class TiamatAlly {
     }
   }
 
-  // ---- Basic Mobile Attack: Uncharged Red Palm Energy Ball (Only In Front of Him, While Moving!) ---------------
+  // ---- Basic Mobile Attack: 3-Shot Sequential Uncharged Red Palm Energy Balls (In Front Only, While Moving!) ---
 
   private tryMobilePalmShot(): void {
-    if (this.palmShotCooldown > 0) return;
+    if (this.palmShotCooldown > 0 || this.palmBurstRemaining > 0) return;
 
     const dx = this.targetPoint.x - this.position.x;
     const dz = this.targetPoint.z - this.position.z;
     const horiz = Math.hypot(dx, dz);
     if (horiz < TIAMAT_STATS.palmShotMinRange || horiz > TIAMAT_STATS.palmShotMaxRange) return;
 
-    // STRICT forward-cone check: TIAMAT only fires his mobile palm energy ball at targets in front of him!
+    // STRICT forward-cone check: TIAMAT only fires his mobile palm energy balls at targets in front of him!
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const forwardDot = (dx * fx + dz * fz) / Math.max(0.001, horiz);
@@ -1851,21 +2539,69 @@ export class TiamatAlly {
 
     if (!this.hasLineOfSight(this.targetPoint)) return;
 
+    // Commit to a 3-shot sequential pulse burst every time!
     this.palmShotCooldown = TIAMAT_STATS.palmShotCooldown;
+    this.palmBurstRemaining = TIAMAT_STATS.palmShotBurstCount;
+    this.lockedAimPoint.copy(this.targetPoint);
+    this.fireSingleMobilePalmOrb();
+  }
+
+  private tickMobilePalmBurst(dt: number): void {
+    this.palmBurstTimer -= dt;
+    if (this.palmBurstTimer > 0) return;
+    this.fireSingleMobilePalmOrb();
+  }
+
+  private fireSingleMobilePalmOrb(): void {
+    const shotIndex = TIAMAT_STATS.palmShotBurstCount - this.palmBurstRemaining;
+    this.palmBurstRemaining = Math.max(0, this.palmBurstRemaining - 1);
+    this.palmBurstTimer = this.palmBurstRemaining > 0 ? TIAMAT_STATS.palmShotBurstInterval : 0;
     this.palmShotAnim = 1.0;
 
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+
+    // Track live forward target across all 3 shots; if target died or moved behind him, fire along forward/locked aim
+    let aimPt: THREE.Vector3 | null = null;
+    if (this.hasTarget) {
+      const dx = this.targetPoint.x - this.position.x;
+      const dz = this.targetPoint.z - this.position.z;
+      const horiz = Math.max(0.001, Math.hypot(dx, dz));
+      if ((dx * fx + dz * fz) / horiz >= TIAMAT_STATS.palmShotConeDot * 0.75) {
+        this.lockedAimPoint.copy(this.targetPoint);
+        aimPt = this.targetPoint;
+      }
+    }
+    if (!aimPt) {
+      const ldx = this.lockedAimPoint.x - this.position.x;
+      const ldz = this.lockedAimPoint.z - this.position.z;
+      const lHoriz = Math.max(0.001, Math.hypot(ldx, ldz));
+      if ((ldx * fx + ldz * fz) / lHoriz >= 0.25) {
+        aimPt = this.lockedAimPoint;
+      }
+    }
+
     this.model.leftPalmWorld(_muzzle);
-    _dir.subVectors(this.targetPoint, _muzzle);
-    if (_dir.lengthSq() < 0.04) _dir.set(fx, 0, fz);
-    else _dir.normalize();
-    randomInCone(_dir, 0.018, _dir);
+    if (aimPt) {
+      _dir.subVectors(aimPt, _muzzle);
+      if (_dir.lengthSq() < 0.04) _dir.set(fx, 0, fz);
+      else _dir.normalize();
+    } else {
+      _dir.set(fx, -0.04, fz).normalize();
+    }
+    randomInCone(_dir, 0.022, _dir);
 
     this.spawnPalmOrb(_muzzle, _dir, false);
 
-    this.ctx.fx.ring?.(_muzzle, _dir, '#ff341a', 1.5);
-    this.ctx.fx.sparks?.(_muzzle, _dir, 10, 0xff3a1a);
-    this.ctx.render?.lights?.flash?.(_muzzle, 0xff2e16, 12, 10, 0.1);
-    this.ctx.audio?.play?.('railgun_fire', { position: _muzzle, volume: 0.62, pitch: 1.38, pitchJitter: 0.08 });
+    this.ctx.fx.ring?.(_muzzle, _dir, '#ff2614', 1.55);
+    this.ctx.fx.sparks?.(_muzzle, _dir, 10, 0xff2e14);
+    this.ctx.render?.lights?.flash?.(_muzzle, 0xff2210, 12, 10, 0.1);
+    this.ctx.audio?.play?.('railgun_fire', {
+      position: _muzzle,
+      volume: 0.62,
+      pitch: 1.32 + shotIndex * 0.08,
+      pitchJitter: 0.04,
+    });
   }
 
   private spawnPalmOrb(origin: THREE.Vector3, dir: THREE.Vector3, charged: boolean): void {
@@ -2005,10 +2741,11 @@ export class TiamatAlly {
 
     if (o.charged) {
       combat?.explode?.(at, PALM_CHARGED_BLAST);
-      fx.explosion?.(at, { kind: 'plasmaBurst', radius: o.blastRadius, scale: 1.75 });
-      fx.ring?.(at, UP, '#ff2614', o.blastRadius * 0.92);
-      fx.embers?.(at, 32, 3.2);
-      render?.lights?.flash?.(at, 0xff2614, 34, 28, 0.35);
+      fx.explosion?.(at, { kind: 'enemy', radius: o.blastRadius, scale: 1.75 });
+      fx.ring?.(at, UP, '#ff2010', o.blastRadius * 0.96);
+      fx.embers?.(at, 36, 3.4);
+      fx.sparks?.(at, UP, 28, 0xff2a14);
+      render?.lights?.flash?.(at, 0xff2010, 36, 30, 0.36);
       audio?.play?.('rocket_explosion', { position: at, volume: 1.2, pitch: 0.72 });
       audio?.play?.('lance_thunder', { position: at, volume: 1.0, pitch: 0.68 });
 
@@ -2053,10 +2790,11 @@ export class TiamatAlly {
       }
     } else {
       combat?.explode?.(at, PALM_SHOT_BLAST);
-      fx.explosion?.(at, { kind: 'plasmaBurst', radius: o.blastRadius, scale: 0.72 });
-      fx.ring?.(at, UP, '#ff341a', o.blastRadius * 0.9);
-      fx.sparks?.(at, UP, 14, 0xff4422);
-      render?.lights?.flash?.(at, 0xff3018, 14, 12, 0.14);
+      fx.explosion?.(at, { kind: 'enemy', radius: o.blastRadius, scale: 0.78 });
+      fx.ring?.(at, UP, '#ff2412', o.blastRadius * 0.92);
+      fx.sparks?.(at, UP, 16, 0xff2a14);
+      fx.embers?.(at, 10, 1.4);
+      render?.lights?.flash?.(at, 0xff2210, 15, 13, 0.16);
       audio?.play?.('30mmshell_explode', { position: at, volume: 0.55, pitch: 1.05 });
 
       if (enemies?.query) {
@@ -2682,7 +3420,7 @@ export class TiamatAlly {
   /** Manually triggers a specific animated taunt (respects active animation unless `force = true`). */
   triggerTaunt(kind: TauntAction = this.pickRandomTaunt(), force = false): void {
     if (!this.deployed || !this.alive) return;
-    if (!force && (this.action !== 'none' || this.palmShotAnim > 0)) return;
+    if (!force && (this.action !== 'none' || this.palmShotAnim > 0 || this.palmBurstRemaining > 0)) return;
     this.startTaunt(kind);
   }
 
@@ -2798,9 +3536,25 @@ export class TiamatAlly {
     p.palmShotPhase = this.palmShotAnim > 0.01 ? 1 - this.palmShotAnim : 0;
     p.palmChargeLevel = 0;
 
+    // Articulated folding 105 mm howitzer:
+    //   0 = folded upright along his back (stowed + vertical skyward artillery barrage!)
+    //   1 = folded forward down over his left shoulder for direct-fire aiming & firing!
+    p.howitzerDeploy = (this.action === 'howitzer_aim' || this.action === 'howitzer_fire') ? 1 : 0;
+    p.grounded = this.action !== 'leap_air';
+    p.damageFlinch = this.damageFlinch;
+    p.exhaustBoost = (
+      this.action === 'leap_windup'
+      || this.action === 'leap_air'
+      || this.action === 'howitzer_barrage_fire'
+    ) ? 1 : (this.action === 'leap_slam' ? 0.5 : 0);
+
     const aimPt = (this.action === 'eyebeam_fire' || this.action === 'eyebeam_charge')
       ? this.beamTargetCurr
-      : (this.hasTarget ? this.targetPoint : null);
+      : (this.action === 'leap_windup' || this.action === 'leap_air' || this.action === 'leap_slam')
+        ? this.leapTarget
+        : (this.action === 'howitzer_barrage_windup' || this.action === 'howitzer_barrage_fire')
+          ? this.barrageCenter
+          : (this.hasTarget ? this.targetPoint : null);
 
     if (aimPt) {
       const dx = aimPt.x - this.position.x;
@@ -2867,6 +3621,54 @@ export class TiamatAlly {
         p.clawPhase = k;
         p.clawGrip = 0.55;
         p.eyeRage = 0.55 * (1 - k * 0.5);
+        break;
+      }
+      case 'howitzer_barrage_windup': {
+        const k = clamp(this.actionClock / TIAMAT_STATS.howitzerBarrageWindup);
+        p.clawAction = 'howitzer_barrage_windup';
+        p.clawPhase = k;
+        p.clawGrip = 0.78;
+        p.eyeRage = 0.3 + k * 0.45;
+        break;
+      }
+      case 'howitzer_barrage_fire': {
+        const totalDur = Math.max(
+          0.4,
+          this.barrageTotal * TIAMAT_STATS.howitzerBarrageShellInterval + TIAMAT_STATS.howitzerBarrageHold,
+        );
+        const k = clamp(this.actionClock / totalDur);
+        p.clawAction = 'howitzer_barrage_fire';
+        p.clawPhase = k;
+        p.clawGrip = 0.85;
+        p.eyeRage = 0.72;
+        p.jawOpen = Math.max(p.jawOpen, 0.7);
+        break;
+      }
+      case 'leap_windup': {
+        const k = clamp(this.actionClock / TIAMAT_STATS.leapWindup);
+        p.clawAction = 'leap_windup';
+        p.clawPhase = k;
+        p.clawGrip = 0.9;
+        p.eyeRage = 0.45 + k * 0.45;
+        p.jawOpen = Math.max(p.jawOpen, 0.5 + k * 0.45);
+        break;
+      }
+      case 'leap_air': {
+        const k = clamp(this.actionClock / Math.max(0.25, this.leapDuration));
+        p.clawAction = 'leap_air';
+        p.clawPhase = k;
+        p.clawGrip = 0.65;
+        p.eyeRage = 0.95;
+        p.jawOpen = Math.max(p.jawOpen, 0.92);
+        break;
+      }
+      case 'leap_slam': {
+        const k = clamp(this.actionClock / TIAMAT_STATS.leapSlamDuration);
+        p.clawAction = 'leap_slam';
+        p.clawPhase = k;
+        p.clawGrip = 0.95 * (1 - k * 0.4);
+        p.eyeRage = 0.9 * (1 - k * 0.55);
+        p.jawOpen = Math.max(p.jawOpen, 0.95 * (1 - k * 0.6));
         break;
       }
       case 'palm_charge': {
@@ -3022,13 +3824,20 @@ export class TiamatAlly {
   }
 
   private updateMarker(): void {
-    this.markerPos.set(this.position.x, this.position.y + 3.65, this.position.z);
+    this.markerPos.set(this.position.x, this.position.y + 3.9, this.position.z);
+    const hpNow = Math.ceil(this.health);
     const pct = Math.ceil((this.health / this.maxHealth) * 100);
-    const label = pct < 100 ? `TIAMAT [ALLY] ${pct}%` : 'TIAMAT [ALLY]';
+    let label = 'TIAMAT [ALLY]';
+    if (this.lastHitTimer > 0 && this.lastHitDamage > 0) {
+      label = `TIAMAT [ALLY] ${pct}% (${hpNow}/${this.maxHealth}) [-${this.lastHitDamage}]`;
+    } else if (hpNow < this.maxHealth) {
+      label = `TIAMAT [ALLY] ${pct}% (${hpNow}/${this.maxHealth})`;
+    }
     if (label === this.markerLabel && this.unmark) return;
     this.clearMarker();
     this.markerLabel = label;
-    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, '#ff5a26') ?? null;
+    const color = this.lastHitTimer > 0 ? '#ff9a3c' : '#ff5a26';
+    this.unmark = this.ctx.hud?.follow?.(this.markerPos, label, color) ?? null;
   }
 
   private clearMarker(): void {

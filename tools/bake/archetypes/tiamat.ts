@@ -1,46 +1,53 @@
 /**
  * TIAMAT — Council Annihilation Engine (`tools/bake/archetypes/tiamat.ts`).
  *
- * A Council Warlord chassis of his own, about a head taller than a Juggernaut (scale 1.94, bulk 1.52, reach 1.12:
- * head top about 3.5 m). What sets his outline apart from the Juggernaut's wall of ram plates and stacks:
- *   - canted, crimson-edged obsidian war-pauldrons fixed to the chest: two tiers and a horn on the right, a flat gun deck
- *     on the left that carries the 105 mm howitzer;
- *   - a high dorsal collar behind the head with a fan of crest blades;
- *   - a furnace pack with twin swept-back exhaust stacks and an armoured 30 mm ammo drum on the right rear;
- *   - a cinched waist with layered war-tassets, tapered cuisses and articulated greaves with knee spurs;
+ * A hulking Council war engine, about a head taller than a Juggernaut (scale 1.94, bulk 1.9, reach 1.12: head top about
+ * 3.5 m, 2.4 m across the pauldrons). Battle-scarred gunmetal under distressed crimson war-stripes. What makes his outline:
+ *   - **massive dome pauldrons** in three tiers, each a piece of one sphere centred on the shoulder joint, so they turn with
+ *     the arm and never leave their own outline; three horn-spikes curve up out of the right one;
+ *   - a barrel chest with a slatted furnace grille glowing in the sternum, a bolted war-belt, layered tassets, and a
+ *     tattered red tabard front and back;
+ *   - a furnace pack: glowing slatted vent on its rear face, twin canted exhaust stacks that rise above the shoulders, the
+ *     rotary ammo drum on its right side, and the howitzer's hinge bracket and stow rest on its left;
+ *   - thick plated thighs, pointed diamond knee-guards, wide overlapping greaves that flare down into bolted stompers with
+ *     segmented toe caps and heel spurs;
+ *   - a small horned skull helm: red eyes in deep sockets, three stripes over the dome, four tusks round the ventilator;
  *   - **no right forearm**: the right arm ends past the armoured elbow in a rotary-weapon coupling cuff that runs straight
- *     down the forearm bone, and the 30 mm rotary cannon is fitted to it at run time (`src/allies/tiamat/model.ts`).
- * The small horned ogre-robot helmet, tusks, molten collar vents and crimson war-paint are the portrait's.
+ *     down the forearm bone, and the three-barrel rotary cannon is fitted to it at run time (`src/allies/tiamat/model.ts`).
  *
- * Fitted at run time, on bones: the howitzer and the belt's drum port on `chest`, the rotary cannon on `foreArmR`, the
- * three-talon siege claw on `handL`. `TIAMAT_MOUNTS` below is where the sculpt expects them; keep the two files in step.
+ * Fitted at run time, on bones: the folding howitzer and the belt's drum port on `chest`, the rotary cannon on `foreArmR`,
+ * the four-talon power claw on `handL`. `TIAMAT_MOUNTS` below is where the sculpt expects them; keep the two files in step.
  */
 import type { ArchetypeDef } from '../../../src/characters/archetypes';
 import type { Socket } from '../../../src/characters/format';
 import type { Mat, Model } from '../model';
 import {
-  add, at, cone, cut, cyl, ellipsoid, frameE, frameY, frameZ, frustum, inter, mix, norm, offset, rbox, scale, shell, sphere,
-  spline, sub, torus, tube, type Frame, type Shape, type V3,
+  add, at, cone, cut, cyl, displace, ellipsoid, fbm, frameE, frameY, frameZ, frustum, inter, mix, noise, norm, rbox, scale,
+  shell, sphere, spline, sstep, sub, torus, tube, type Fn, type Shape, type V3,
 } from '../sdf';
-import {
-  belt, boot, bracer, cuirass, headP, hood, hosePath, kneePad, padOn, panelLine, pauldron, plate, rivets, shinGuard, thighPlate,
-} from '../parts/gear';
-import { bone, cloth, darkSteel, glow, leather, paintedMetal, rubber, rust, steel } from '../parts/materials';
+import { headP, hood, hosePath } from '../parts/gear';
+import { bone, cloth, darkSteel, glow, hexc, paintedMetal, rubber, rust, steel } from '../parts/materials';
 import { B, type Side, type Sk } from '../parts/skeleton';
 import { clothedBody } from './soldiers';
 
 const BOTH: readonly Side[] = [1, -1];
 
 /**
- * Where the run-time gear meets the sculpt, at modelling scale (multiply by the archetype's scale for metres).
- * `cuffEnd` is how far down the right forearm bone (-Y from the elbow) the coupling flange ends; `drumPort` is the mouth
- * of the feed throat on the ammo drum, where the belt goes in; `howitzerDeck` is the top of the turret ring on the left
- * pauldron. `HOWITZER_DECK` and `DRUM_PORT` in the rig are these two, in metres from the chest bone.
+ * Where the run-time gear meets the sculpt, at modelling scale (multiply by the archetype's scale for metres). The rig in
+ * `src/allies/tiamat/model.ts` repeats these numbers; re-bake and re-check both if either moves.
+ *   - `cuffEnd`: how far down the right forearm bone (-Y from the elbow) the coupling flange ends.
+ *   - `drumPort`: the mouth of the feed chute on the ammo drum, where the belt goes in.
+ *   - `howitzerHinge`: the middle of the pin that stands out of the pack's left shoulder. The howitzer's swing arm turns on it.
+ *   - `chestFurnace`, `backFurnace`: the floor of each furnace recess (centre, half width, half height), behind the slats.
+ *   - `stacks`: each exhaust stack's foot and lip (left one; the right is its mirror), and the part of its length that glows.
  */
 export const TIAMAT_MOUNTS = {
   cuffEnd: 0.150,
-  drumPort: [-0.375, 1.04, -0.215] as V3,
-  howitzerDeck: [0.44, 1.64, -0.05] as V3,
+  drumPort: [-0.5, 1.045, -0.27] as V3,
+  howitzerHinge: [0.37, 1.56, -0.32] as V3,
+  chestFurnace: { c: [0, 1.3, 0.207] as V3, w: 0.104, h: 0.056 },
+  backFurnace: { c: [0, 1.33, -0.407] as V3, w: 0.088, h: 0.098 },
+  stacks: { foot: [0.115, 1.52, -0.31] as V3, lip: [0.16, 1.93, -0.36] as V3, glow: [0.5, 0.8] as const, coreR: 0.046 },
 } as const;
 
 /**
@@ -74,36 +81,132 @@ function blade(a: V3, b: V3, r1: number, r2: number, face: V3, thick: number): S
   return inter(cone(a, b, r1, r2), slab, 0.004);
 }
 
+/**
+ * A pointed diamond boss, authored round the origin: a rhombus `2 hw` wide and `2 hh` tall in XY whose faces rise to a
+ * point `hz` out along +Z, on a slab `back` thick behind it.
+ */
+function diamondBoss(hw: number, hh: number, hz: number, back: number): Shape {
+  const k = 1 / Math.hypot(1 / hw, 1 / hh, 1 / hz);
+  return {
+    f: (x, y, z) => {
+      const p = (Math.abs(x) / hw + Math.abs(y) / hh + (z > 0 ? z : 0) / hz - 1) * k;
+      const b = -z - back;
+      return (p > b ? p : b) - 0.004;
+    },
+    lo: [-hw, -hh, -back],
+    hi: [hw, hh, hz],
+  };
+}
+
+/** The outline of a lozenge `2 hw` by `2 hh` in XY, `t` wide, for painting a mark. */
+function lozengeRing(hw: number, hh: number, t: number): Shape {
+  const k = 1 / Math.hypot(1 / hw, 1 / hh);
+  return {
+    f: (x, y, z) => {
+      const d = (Math.abs(x) / hw + Math.abs(y) / hh - 1) * k;
+      const ring = Math.abs(d + t / 2) - t / 2;
+      const slab = Math.abs(z) - 0.05;
+      return ring > slab ? ring : slab;
+    },
+    lo: [-hw, -hh, -0.05],
+    hi: [hw, hh, 0.05],
+  };
+}
+
+/** Plate that has been out in the weather: patches of rust-brown bloom over whatever paint it carries. */
+function scarred(base: Mat, amount = 1): Mat {
+  return {
+    ...base,
+    paint: (x, y, z, o) => {
+      base.paint?.(x, y, z, o);
+      const bloom = sstep(0.08, 0.3, fbm(x * 6 + 31, y * 6, z * 6 + 9, 3) + fbm(x * 38, y * 38 + 7, z * 38, 2) * 0.35) * 0.5 * amount;
+      if (bloom <= 0) return;
+      o.r += (0.2 - o.r) * bloom; o.g += (0.125 - o.g) * bloom; o.b += (0.085 - o.b) * bloom;
+      o.rough += (0.78 - o.rough) * bloom;
+      o.metal += (0.3 - o.metal) * bloom;
+    },
+  };
+}
+
+const BIG = 0.5;
+/** Everything further than `h` from `c` along `axis`. */
+const beyond = (c: V3, axis: V3, h: number): Shape =>
+  at(frameY(add(c, scale(norm(axis), h + BIG)), axis), rbox([0, 0, 0], [BIG, BIG, BIG], 0.004));
+/** The slab between `h0` and `h1` from `c` along `axis`. */
+const between = (c: V3, axis: V3, h0: number, h1: number): Shape =>
+  at(frameY(add(c, scale(norm(axis), (h0 + h1) / 2)), axis), rbox([0, 0, 0], [BIG, (h1 - h0) / 2, BIG], 0.002));
+
+const WAR_RED: V3 = hexc(0x86160f);
+
+/**
+ * Plate with a distressed crimson war-stripe painted over it. `u` gives the stripe coordinate at a point: paint lies where
+ * its fractional part is under `duty`. The paint is chipped everywhere and worn away most along each stripe's edges.
+ */
+function warPaint(base: Mat, u: Fn, duty = 0.5): Mat {
+  return {
+    ...base,
+    paint: (x, y, z, o) => {
+      base.paint?.(x, y, z, o);
+      const w = u(x, y, z) + noise(x * 7, y * 7, z * 7) * 0.06;
+      const f = w - Math.floor(w);
+      if (f > duty) return;
+      const edge = Math.min(f, duty - f) / duty;
+      const worn = fbm(x * 44 + 3, y * 44, z * 44, 3) + fbm(x * 10, y * 10 + 5, z * 10, 2) * 0.8;
+      const thr = 0.0 + edge * 0.62;
+      const t = (1 - sstep(thr - 0.05, thr, worn)) * sstep(0, 0.06, edge);
+      if (t <= 0) return;
+      const shade = 0.78 + fbm(x * 16, y * 16, z * 16, 2) * 0.6;
+      o.r += (WAR_RED[0] * shade - o.r) * t;
+      o.g += (WAR_RED[1] * shade - o.g) * t;
+      o.b += (WAR_RED[2] * shade - o.b) * t;
+      o.metal += (0.18 - o.metal) * t;
+      o.rough += (0.56 - o.rough) * t;
+    },
+  };
+}
+
 export function tiamat(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const P = headP(sk);
 
-  // Portrait-faithful Council warlord materials: weathered gunmetal steel, slate armor trim, crimson war-paint,
-  // dark alien-olive bio-chimera musculature under-suit, forged titanium tusks/spikes, and molten furnace optics.
-  const gunmetal = paintedMetal(0x343d44, 0.44, 1.0);
-  const slate = paintedMetal(0x4b565e, 0.40, 0.92);
-  const iron = paintedMetal(0x23292f, 0.50, 1.0);
-  const obsidian = paintedMetal(0x171b21, 0.34, 0.85);
-  const crimson = paintedMetal(0xb82218, 0.42, 0.72);
-  const bioSuit = cloth(0x212824, 0.52);
-  const hornMat: Mat = { ...bone, albedo: [0.48, 0.42, 0.35], rough: 0.46, metal: 0.16, wear: 0.65 };
-  const hornTip: Mat = { ...bone, albedo: [0.72, 0.65, 0.56], rough: 0.38, metal: 0.24 };
-  const tuskSteel: Mat = { ...steel, albedo: [0.84, 0.88, 0.92], rough: 0.22, metal: 0.94 };
-  const brass: Mat = { ...steel, albedo: [0.66, 0.50, 0.22], rough: 0.34, metal: 0.95 };
-  const eyeGlow = glow([1.0, 0.28, 0.08], 1.0);
-  const ventAmber = glow([1.0, 0.44, 0.12], 0.82);
-  const ventHot = glow([1.0, 0.74, 0.34], 0.92);
-  const collarGlow = glow([1.0, 0.30, 0.09], 0.85);
+  // Battle-scarred gunmetal, darker iron and near-black obsidian plate, crimson war-paint, bone horn, forged tusks.
+  const gunmetal = scarred(paintedMetal(0x2e3338, 0.46, 1.0));
+  const slate = scarred(paintedMetal(0x40474e, 0.42, 1.0));
+  const iron = scarred(paintedMetal(0x202428, 0.5, 1.0));
+  const obsidian = scarred(paintedMetal(0x15181c, 0.36, 0.9), 0.6);
+  const crimson = scarred(paintedMetal(0x8e1810, 0.46, 0.9), 0.7);
+  const bioSuit = cloth(0x1c2120, 0.52);
+  const hornMat: Mat = { ...bone, albedo: [0.56, 0.48, 0.37], rough: 0.5, metal: 0.1, wear: 0.65 };
+  const hornTip: Mat = { ...bone, albedo: [0.74, 0.67, 0.56], rough: 0.4, metal: 0.2 };
+  const tuskSteel: Mat = { ...steel, albedo: [0.66, 0.68, 0.69], rough: 0.3, metal: 0.92, wear: 0.1 };
+  const tuskBone: Mat = { ...bone, albedo: [0.82, 0.78, 0.68], rough: 0.36, metal: 0.12, wear: 0.2 };
+  const brass: Mat = { ...steel, albedo: [0.66, 0.5, 0.22], rough: 0.34, metal: 0.95 };
+  const eyeGlow = glow([1.0, 0.16, 0.05], 1.0);
+  const ventAmber = glow([1.0, 0.42, 0.08], 0.9);
+  const ventHot = glow([1.0, 0.62, 0.2], 1.0);
+  // Parts that sit half inside other parts: with full edge wear their buried seams bake as pale fuzz.
+  const inner = (mat: Mat): Mat => ({ ...mat, wear: 0.2 });
+  const tabardRed: Mat = {
+    ...cloth(0x7e1712, 0.6),
+    paint: (x, y, z, o) => {
+      const n = fbm(x * 12, y * 5, z * 12, 3);
+      const f = 0.72 + n * 0.7;
+      o.r *= f; o.g *= f; o.b *= f;
+      // Soot rising from the hem.
+      const soot = sstep(0.62, 0.38, y) * (0.45 + noise(x * 30, y * 14, z * 30) * 0.4);
+      o.r *= 1 - soot * 0.7; o.g *= 1 - soot * 0.7; o.b *= 1 - soot * 0.7;
+    },
+  };
+  const tabardMark: Mat = { albedo: [0.72, 0.68, 0.6], rough: 0.7, detail: 1, wear: 0.3 };
 
-  // ---- 1. Bio-chimera body: heavy through the chest, cinched at the waist, and no right forearm ------------------
-  const { body, sockets } = clothedBody(m, sk, {
-    suit: bioSuit,
-    mass: 1.5,
-    folds: 0.42,
-    hands: 'fist',
-    bootMat: iron,
-  });
-  // The waist is carved in at the flanks: shoulders to waist is a V, where a Juggernaut is a slab.
-  for (const s of BOTH) m.cut(ellipsoid([s * 0.322, 1.07, 0.0], [0.108, 0.17, 0.26]), { k: 0.05, mat: bioSuit });
+  // War-stripes: wide verticals across X for the flat plates, and diagonals for the legs.
+  const stripesX = (period: number, phase = 0): Fn => x => Math.abs(x) / period + phase;
+  const stripesDiag = (period: number, phase = 0): Fn => (x, y) => (Math.abs(x) * 0.8 + y * 0.6) / period + phase;
+  const stripedGun = warPaint(gunmetal, stripesX(0.13, 0.2), 0.52);
+  const stripedIron = warPaint(iron, stripesDiag(0.17, 0.1), 0.5);
+  const stripedSlate = warPaint(slate, stripesDiag(0.2, 0.55), 0.55);
+
+  // ---- 1. Body: heavy through the chest and hips, and no right forearm ------------------------------------------
+  const { sockets } = clothedBody(m, sk, { suit: bioSuit, mass: 1.55, folds: 0.4, hands: 'fist', bootMat: iron });
 
   // The right forearm and fist come off a hand's width past the elbow. What is left is the coupling the cannon bolts to.
   const armR = sk.armBones(-1);
@@ -112,73 +215,116 @@ export function tiamat(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Soc
   const fR = norm(sub(wrR, elR));
   m.cut(cyl(add(elR, scale(fR, 0.05)), add(wrR, scale(fR, 0.3)), 0.18, 0.004), { mat: iron });
 
-  // ---- 2. War-cuirass, molten collar vents and a narrow segmented abdomen ----------------------------------------
-  // The cuirass is a shell standing 4 cm off the body. Left hollow, the under-suit beneath it is baked too, and the texture
-  // unwrap can fold that hidden layer into the breastplate's own island and paint the plate in suit cloth (it did). So the
-  // gap is packed solid first, under exactly the cuirass's footprint: nothing is left underneath to be mistaken for it.
-  const CUIRASS = { off: 0.046, top: 1.56, bottom: 1.15, width: 0.305 };
-  for (const z of [0.08, -0.1]) {
-    const footprint = rbox([0, (CUIRASS.top + CUIRASS.bottom) / 2, z], [CUIRASS.width, (CUIRASS.top - CUIRASS.bottom) / 2, 0.14], 0.03);
-    m.add(padOn(body, CUIRASS.off, footprint, 0.003), iron, B.chest, { rigid: true });
-  }
-  const front = cuirass(m, body, sk, gunmetal, CUIRASS);
-
-  // Upper slate pectoral cowling & crimson Council sternum chevron
-  plate(m, body, 0.054, 0.022, rbox([0, 1.44, 0.15], [0.225, 0.085, 0.125], 0.016), slate, B.chest);
-  plate(m, body, 0.056, 0.016, cone([0, 1.17, 0.18], [0, 1.32, 0.19], 0.018, 0.068), crimson, B.chest);
-  // Raked rib plates under each pectoral: they turn the chest's lower edge into a V that points at the belt.
+  // ---- 2. Barrel chest, the sternum furnace, segmented abdomen ---------------------------------------------------
+  // One solid hull, so no under-suit is left hidden beneath the plates for the unwrap to mistake for them.
+  const hull = inter(ellipsoid([0, 1.375, 0.01], [0.33, 0.24, 0.228]), rbox([0, 1.415, 0], [0.4, 0.228, 0.3], 0.03), 0.02);
+  m.add(hull, gunmetal, B.chest, { rigid: true });
+  /** A plate standing `off` proud of the hull wherever `mask` crosses its front. */
+  const onHull = (off: number, mask: Shape, mat: Mat): void => {
+    m.add(inter(inter(ellipsoid([0, 1.375, 0.01], [0.33 + off, 0.24 + off, 0.228 + off]), rbox([0, 1.42, 0], [0.42, 0.24, 0.32], 0.02), 0.01), mask, 0.008), mat, B.chest, { rigid: true });
+  };
+  // Pectoral war-plates: two raked slabs that meet in a notch over the furnace, painted and chipped.
   for (const s of BOTH) {
-    plate(m, body, 0.05, 0.016, at(frameE([s * 0.17, 1.235, 0.13], 0, 0, s * 0.5), rbox([0, 0, 0], [0.085, 0.03, 0.13], 0.012)), slate, B.chest);
+    onHull(0.02, at(frameE([s * 0.168, 1.462, 0.14], 0, 0, s * 0.2), rbox([0, 0, 0], [0.15, 0.078, 0.2], 0.02)), stripedGun);
+    onHull(0.034, at(frameE([s * 0.2, 1.49, 0.14], 0, 0, s * 0.28), rbox([0, 0, 0], [0.105, 0.04, 0.2], 0.014)), iron);
+    // Rib plates raked down toward the belt, under each pectoral.
+    onHull(0.016, at(frameE([s * 0.215, 1.285, 0.14], 0, 0, s * 0.55), rbox([0, 0, 0], [0.1, 0.034, 0.2], 0.012)), slate);
+    onHull(0.012, at(frameE([s * 0.205, 1.225, 0.14], 0, 0, s * 0.42), rbox([0, 0, 0], [0.085, 0.022, 0.2], 0.01)), iron);
+    // Bolts along the pectoral's lower edge.
+    for (let i = 0; i < 4; i++) {
+      const bx = s * (0.07 + i * 0.062), by = 1.405 - i * 0.004 + Math.abs(bx) * 0.2;
+      const bz = 0.01 + 0.248 * Math.sqrt(Math.max(0.05, 1 - (bx / 0.35) ** 2 - ((by - 1.375) / 0.26) ** 2));
+      m.add(sphere([bx, by, bz], 0.012), steel, B.chest, { rigid: true });
+    }
+  }
+  // Back plates over the shoulder blades.
+  for (const s of BOTH) {
+    onHull(0.018, at(frameE([s * 0.19, 1.43, -0.14], 0, 0, -s * 0.18), rbox([0, 0, 0], [0.13, 0.11, 0.2], 0.02)), stripedIron);
   }
 
-  // Recessed molten reactor collar vents (portrait lines 440-444) set behind dark iron louver ribs
-  m.cut(rbox([0, 1.445, 0.215], [0.092, 0.028, 0.045], 0.008), { k: 0.003, mat: ventAmber });
-  m.add(rbox([0, 1.445, 0.185], [0.024, 0.022, 0.012], 0.003), ventHot, B.chest, { rigid: true });
-  for (const x of [-0.042, 0.042]) {
-    m.add(rbox([x, 1.445, 0.205], [0.009, 0.032, 0.016], 0.002), iron, B.chest, { rigid: true });
-  }
-  for (let i = -3; i <= 3; i++) {
-    if (i === 0) continue;
-    m.add(rbox([i * 0.028, 1.445, 0.21], [0.0045, 0.028, 0.01], 0.0015), darkSteel, B.chest, { rigid: true });
+  // The furnace: a keystone housing in the sternum, a recess glowing behind four dark slats.
+  {
+    const F = TIAMAT_MOUNTS.chestFurnace;
+    const yc = F.c[1];
+    m.add(at(frameE([0, yc, 0.192], 0, 0, 0), taperBox([0.14, 0.088, 0.062], 0.18, 0, 0.014)), iron, B.chest, { rigid: true });
+    m.add(at(frameE([0, yc + 0.082, 0.215], 0.3, 0, 0), taperBox([0.15, 0.022, 0.05], 0.1, 0, 0.01)), obsidian, B.chest, { rigid: true });
+    m.cut(at(frameE([0, yc, F.c[2] + 0.04], 0, 0, 0), taperBox([F.w + 0.004, F.h + 0.004, 0.04], 0.18, 0, 0.004)), { mat: ventHot });
+    for (const x of [-0.064, -0.0215, 0.0215, 0.064]) {
+      m.add(rbox([x, yc, 0.232], [0.0085, F.h + 0.006, 0.014], 0.003), obsidian, B.chest, { rigid: true });
+    }
+    // Bezel bolts at the four corners and a crimson keystone under the sill.
+    for (const [bx, by] of [[-0.142, 0.066], [0.142, 0.066], [-0.108, -0.07], [0.108, -0.07]] as const) {
+      m.add(sphere([bx, yc + by, 0.25], 0.011), steel, B.chest, { rigid: true });
+    }
+    m.add(at(frameE([0, yc - 0.105, 0.222], -0.12, 0, 0), taperBox([0.05, 0.022, 0.03], 0.3, 0, 0.008)), crimson, B.chest, { rigid: true });
   }
 
-  // Deep armored panel seams & heavy steel chest bolts
-  panelLine(m, [-0.25, 1.36, 0.26], [0.25, 1.36, 0.26], 0.003);
-  rivets(
-    m,
-    front,
-    [-0.24, -0.165, 0.165, 0.24].flatMap(x => [[x, 1.50, 0], [x, 1.38, 0], [x, 1.26, 0], [x, 1.18, 0]] as V3[]),
-    [0, 0, -1],
-    steel,
-    B.chest,
-    0.0095,
-  );
+  // Abdomen: three stacked lames, each a little narrower, with a pair of ribbed feed hoses down each flank.
+  for (let i = 0; i < 3; i++) {
+    const lame = inter(ellipsoid([0, 1.135 - i * 0.058, 0.004], [0.3 - i * 0.008, 0.07, 0.192 - i * 0.006]), rbox([0, 1.135 - i * 0.058, 0], [0.4, 0.034, 0.3], 0.012), 0.01);
+    m.add(lame, i === 1 ? gunmetal : iron, i < 2 ? B.spine : B.hips, { rigid: true });
+  }
+  for (const s of BOTH) {
+    hosePath(m, [[s * 0.15, 1.22, 0.2], [s * 0.19, 1.13, 0.2], [s * 0.18, 1.02, 0.19]], B.spine, { r: 0.017, mat: rubber });
+    hosePath(m, [[s * 0.235, 1.21, 0.165], [s * 0.26, 1.12, 0.16], [s * 0.245, 1.02, 0.15]], B.spine, { r: 0.014, mat: rubber });
+  }
 
-  // Four narrowing abdominal lames, a war-belt, and a long crimson fauld
-  for (let i = 0; i < 4; i++) {
-    // Solid lames (`padOn`), for the same reason the cuirass is packed: no hidden suit under them.
-    m.add(
-      padOn(body, 0.05, rbox([0, 1.118 - i * 0.05, 0.11], [0.172 - i * 0.014, 0.03, 0.16], 0.012)),
-      i % 2 === 1 ? gunmetal : iron,
-      i < 2 ? B.spine : B.hips,
-      { rigid: true },
+  // ---- 3. War-belt, pelvis, and the tattered tabard ---------------------------------------------------------------
+  const BELT_Y = 0.97;
+  m.add(inter(ellipsoid([0, 0.9, 0], [0.31, 0.15, 0.185]), rbox([0, 0.88, 0], [0.4, 0.085, 0.3], 0.02), 0.02), iron, B.hips, { rigid: true });
+  const beltDisc = (grow: number, half: number): Shape =>
+    inter(ellipsoid([0, BELT_Y, 0], [0.335 + grow, 0.3, 0.205 + grow]), rbox([0, BELT_Y, 0], [0.45, half, 0.35], 0.008), 0.006);
+  m.add(beltDisc(0, 0.046), obsidian, B.hips, { rigid: true });
+  m.add(beltDisc(0.008, 0.012), steel, B.hips, { rigid: true });
+  // Bolted belt blocks all the way round, and a square buckle with a crimson lozenge.
+  for (let i = 0; i < 14; i++) {
+    const a = ((i + 0.5) / 14) * Math.PI * 2;
+    const bx = Math.sin(a) * 0.335, bz = Math.cos(a) * 0.205;
+    if (Math.abs(bx) < 0.08 && bz > 0) continue;
+    const fr = frameE([bx, BELT_Y, bz], 0, Math.atan2(bx / 0.335, bz / 0.205), 0);
+    m.add(at(fr, rbox([0, 0, 0.006], [0.036, 0.04, 0.016], 0.006)), i % 2 ? gunmetal : slate, B.hips, { rigid: true });
+    m.add(at(fr, sphere([0, 0, 0.024], 0.01)), steel, B.hips, { rigid: true });
+  }
+  m.add(rbox([0, BELT_Y, 0.215], [0.07, 0.056, 0.026], 0.01), gunmetal, B.hips, { rigid: true });
+  m.add(at(frameE([0, BELT_Y, 0.238], 0, 0, Math.PI / 4), rbox([0, 0, 0], [0.028, 0.028, 0.01], 0.004)), crimson, B.hips, { rigid: true });
+  for (const s of BOTH) {
+    // Ammunition boxes on the belt, either side of the buckle.
+    m.add(at(frameE([s * 0.165, BELT_Y - 0.012, 0.2], 0, s * 0.42, 0), rbox([0, 0, 0], [0.05, 0.05, 0.03], 0.008)), slate, B.hips, { rigid: true });
+    m.add(at(frameE([s * 0.165, BELT_Y + 0.022, 0.214], 0, s * 0.42, 0), rbox([0, 0, 0], [0.052, 0.016, 0.022], 0.006)), iron, B.hips, { rigid: true });
+  }
+
+  /** A hanging cloth: wider at the top, its hem torn into ragged tongues. Authored hanging down -Y from the origin. */
+  const tabard = (top: V3, L: number, w0: number, w1: number, lean: number, seed: number): void => {
+    const fr = frameE(top, lean, 0, 0);
+    const clothShape = displace(
+      at(frameE([0, -L / 2, 0], 0, 0, 0), taperBox([(w0 + w1) / 2, L / 2, 0.011], (w0 - w1) / (w0 + w1), 0, 0.006)),
+      (x, y, z) => Math.sin(x * 46 + noise(x * 6 + seed, y * 2.4, seed) * 2.4) * 0.006 * sstep(0, -L, y) + noise(x * 24, y * 9 + seed, z * 9) * 0.003,
+      0.012,
     );
-  }
-  belt(m, sk, m.snapshot(), 0.94, leather(0x161414), steel, { width: 0.042, off: 0.036 });
-  m.add(rbox([0, 0.94, 0.19], [0.075, 0.036, 0.022], 0.008), gunmetal, B.hips, { rigid: true });
-  m.add(at(frameE([0, 0.94, 0.208], 0, 0, Math.PI / 4), rbox([0, 0, 0], [0.022, 0.022, 0.008], 0.003)), crimson, B.hips, { rigid: true });
-  // The fauld: a tongue of crimson plate over the groin, steel-tipped, in two overlapping lengths.
-  m.add(at(frameE([0, 0.845, 0.182], -0.1, 0, 0), taperBox([0.062, 0.075, 0.016], 0.3, 0, 0.008)), crimson, B.hips, { rigid: true });
-  m.add(at(frameE([0, 0.775, 0.196], -0.14, 0, 0), taperBox([0.044, 0.06, 0.013], 0.42, 0, 0.007)), gunmetal, B.hips, { rigid: true });
-  m.add(cone([0, 0.73, 0.202], [0, 0.69, 0.212], 0.02, 0.004), tuskSteel, B.hips, { rigid: true });
-  // Rear skirt plate, short enough that a back-swinging thigh clears it.
-  m.add(at(frameE([0, 0.865, -0.172], 0.14, 0, 0), taperBox([0.135, 0.07, 0.017], 0.18, 0, 0.009)), obsidian, B.hips, { rigid: true });
-  m.add(at(frameE([0, 0.805, -0.184], 0.14, 0, 0), rbox([0, 0, 0], [0.108, 0.011, 0.019], 0.006)), crimson, B.hips, { rigid: true });
+    let shape = clothShape;
+    // Tears: wedges up from the hem, and one bite out of each edge.
+    const tears: [number, number, number][] = [[-0.62, 0.3, 0.22], [-0.2, 0.2, 0.16], [0.18, 0.34, 0.2], [0.6, 0.24, 0.24], [-0.95, 0.16, 0.2], [0.98, 0.2, 0.18]];
+    for (const [tx, th, tw] of tears) {
+      const x = tx * w1;
+      shape = cut(shape, cone([x + seed * 0.004, -L - 0.02, 0], [x, -L + th * L * 0.62, 0], tw * w1 + 0.006, 0.002), 0.003);
+    }
+    shape = cut(shape, sphere([w0 * 0.98, -L * 0.52, 0], 0.03), 0.004);
+    shape = cut(shape, sphere([-w0 * 0.92, -L * 0.74, 0], 0.024), 0.004);
+    m.add(at(fr, shape), tabardRed, B.hips, { rigid: true });
+    // A pale mark worn nearly through: an open lozenge round a pip, over a short bar.
+    const ink = (s: Shape): void => {
+      m.paint(at(fr, displace(s, (x, y, z) => fbm(x * 60 + seed, y * 60, z * 60, 2) * 0.014, 0.01)), tabardMark, 0.003);
+    };
+    ink(at(frameE([0, -L * 0.36, 0], 0, 0, 0), lozengeRing(w0 * 0.5, w0 * 0.78, w0 * 0.15)));
+    ink(at(frameE([0, -L * 0.36, 0], 0, 0, 0), diamondBoss(w0 * 0.14, w0 * 0.22, 0.04, 0.04)));
+    ink(rbox([0, -L * 0.36 - w0 * 1.3, 0], [w0 * 0.085, w0 * 0.34, 0.05], 0.002));
+  };
+  tabard([0, 0.925, 0.222], 0.5, 0.082, 0.07, -0.05, 0);
+  tabard([0, 0.925, -0.208], 0.52, 0.11, 0.092, 0.06, 3);
+  m.add(rbox([0, 0.915, -0.2], [0.12, 0.022, 0.018], 0.008), gunmetal, B.hips, { rigid: true });
 
-  // ---- 3. Arms: shoulder caps, tapered sleeves, the left gauntlet and the right coupling cuff ---------------------
+  // ---- 4. Arms: sleeves, the left gauntlet, the right coupling cuff ----------------------------------------------
   for (const s of BOTH) {
-    // The round cap and two lames ride the arm; the canted wings above them are fixed to the chest (section 4).
-    pauldron(m, sk, s, obsidian, { size: 1.5, tiers: 2, flare: 0.3 });
     const { upper, fore, hand } = sk.armBones(s);
     const sh = sk.pos[upper]!;
     const el = sk.pos[fore]!;
@@ -186,40 +332,46 @@ export function tiamat(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Soc
     const uDir = norm(sub(el, sh));
     const fDir = norm(sub(w, el));
 
-    // Crimson war-stripe on the shoulder cap
-    m.add(at(frameE(add(sh, [s * 0.128, 0.0, 0.02]), 0, 0, -s * 0.35), rbox([0, 0, 0], [0.02, 0.085, 0.07], 0.008)), crimson, upper, { rigid: true });
-
-    // Upper-arm sleeve: thick at the shoulder, drawn in toward the elbow.
-    const uMid = mix(sh, el, 0.56);
-    m.add(at(frameY(uMid, uDir), ellipsoid([0, 0, 0], [0.09, 0.165, 0.088])), bioSuit, upper, { k: 0.02 });
-    m.add(at(frameY(add(uMid, [s * 0.02, 0.01, 0.01]), uDir), taperBox([0.086, 0.122, 0.094], -0.14, -0.1, 0.028)), gunmetal, upper, { rigid: true });
-    m.add(at(frameY(add(uMid, [s * 0.034, 0.012, 0.0]), uDir), taperBox([0.07, 0.078, 0.102], -0.12, -0.08, 0.02)), iron, upper, { rigid: true });
-    m.add(at(frameY(add(uMid, [s * 0.088, 0.012, 0.0]), uDir), rbox([0, 0, 0], [0.014, 0.07, 0.03], 0.006)), crimson, upper, { rigid: true });
+    // Shoulder ball under the pauldron, and a thick plated sleeve drawn in toward the elbow.
+    m.add(sphere(sh, 0.128), iron, upper, { rigid: true });
+    const uMid = mix(sh, el, 0.6);
+    m.add(at(frameY(uMid, uDir), ellipsoid([0, 0, 0], [0.098, 0.17, 0.098])), bioSuit, upper, { k: 0.02 });
+    m.add(at(frameY(add(uMid, [s * 0.012, 0.012, 0.004]), uDir), taperBox([0.1, 0.118, 0.108], -0.12, -0.1, 0.03)), gunmetal, upper, { rigid: true });
+    m.add(at(frameY(add(uMid, [s * 0.034, 0.008, 0.0]), uDir), taperBox([0.086, 0.08, 0.118], -0.1, -0.08, 0.022)), stripedIron, upper, { rigid: true });
+    m.add(at(frameY(add(uMid, [s * 0.016, -0.085, 0.0]), uDir), rbox([0, 0, 0], [0.104, 0.016, 0.112], 0.008)), obsidian, upper, { rigid: true });
 
     if (s === 1) {
-      // LEFT: armoured elbow, a gauntlet that widens to the wrist, and the socket hub the siege claw's talons close round.
-      m.add(at(frameY(add(el, [s * 0.015, 0, -0.02]), fDir), ellipsoid([0, 0, 0], [0.08, 0.086, 0.083])), slate, fore, { rigid: true });
-      m.add(cone(add(el, [0, 0.0, -0.07]), add(el, [s * 0.012, 0.035, -0.15]), 0.03, 0.005), tuskSteel, fore, { rigid: true });
-      bracer(m, body, sk, s, gunmetal);
-      m.add(at(frameY(sk.on(fore, hand, 0.54), fDir), taperBox([0.09, 0.17, 0.088], 0.14, 0.12, 0.026)), gunmetal, fore, { rigid: true });
-      m.add(at(frameY(sk.on(fore, hand, 0.6, s * 0.018, 0, 0.012), fDir), taperBox([0.074, 0.105, 0.096], 0.12, 0.1, 0.018)), iron, fore, { rigid: true });
-      m.add(at(frameY(sk.on(fore, hand, 0.6, s * 0.094, 0, 0.0), fDir), rbox([0, 0, 0], [0.012, 0.09, 0.034], 0.006)), crimson, fore, { rigid: true });
-      m.add(cyl(sk.on(fore, hand, 0.10, -s * 0.09, 0, 0), sk.on(fore, hand, 0.86, -s * 0.09, 0, 0), 0.016, 0.003), steel, fore, { rigid: true });
-      // The fist block, and a ringed hub on its end for the claw.
+      // LEFT: an armoured elbow, a gauntlet of three flared cuffs that widens to the wrist, the fist block and the hub the
+      // power claw's talons hinge round.
+      m.add(at(frameY(add(el, [s * 0.012, 0, -0.016]), fDir), ellipsoid([0, 0, 0], [0.096, 0.1, 0.1])), slate, fore, { rigid: true });
+      m.add(cone(add(el, [0, 0.0, -0.08]), add(el, [s * 0.014, 0.05, -0.18]), 0.034, 0.005), tuskSteel, fore, { rigid: true });
+      m.add(cone(sk.on(fore, hand, 0.02), sk.on(fore, hand, 0.98), 0.082, 0.094), iron, fore, { rigid: true });
+      const cuffMats = [gunmetal, stripedSlate, gunmetal];
+      for (let i = 0; i < 3; i++) {
+        const a = sk.on(fore, hand, 0.06 + i * 0.3), b = sk.on(fore, hand, 0.44 + i * 0.3);
+        m.add(frustum(a, b, 0.092 + i * 0.008, 0.116 + i * 0.01, 0.01), cuffMats[i]!, fore, { rigid: true });
+        m.add(torus(mix(a, b, 0.93), fDir, 0.117 + i * 0.01, 0.009), obsidian, fore, { rigid: true });
+      }
+      // Two pistons down the back of the gauntlet.
+      for (const z of [-0.06, 0.06]) {
+        m.add(cyl(sk.on(fore, hand, 0.08, -s * 0.105, 0, z), sk.on(fore, hand, 0.96, -s * 0.125, 0, z), 0.015, 0.003), steel, fore, { rigid: true });
+      }
+      // The fist block, knuckle plate, and a ringed hub on its end for the claw.
       const fist = add(w, scale(fDir, 0.092));
-      m.add(at(frameY(fist, fDir), rbox([0, 0, 0], [0.094, 0.1, 0.096], 0.03)), slate, hand, { rigid: true });
-      m.add(cyl(add(fist, scale(fDir, 0.085)), add(fist, scale(fDir, 0.125)), 0.078, 0.008), iron, hand, { rigid: true });
-      m.add(torus(add(fist, scale(fDir, 0.105)), fDir, 0.08, 0.009), steel, hand, { rigid: true });
-      m.add(cyl(add(fist, scale(fDir, 0.12)), add(fist, scale(fDir, 0.135)), 0.04, 0.004), collarGlow, hand, { rigid: true });
+      m.add(at(frameY(fist, fDir), rbox([0, 0, 0], [0.104, 0.1, 0.106], 0.03)), slate, hand, { rigid: true });
+      m.add(at(frameY(add(fist, [s * 0.06, 0, 0]), fDir), rbox([0, 0.01, 0], [0.056, 0.07, 0.092], 0.016)), stripedGun, hand, { rigid: true });
+      m.add(cyl(add(fist, scale(fDir, 0.085)), add(fist, scale(fDir, 0.125)), 0.084, 0.008), iron, hand, { rigid: true });
+      m.add(torus(add(fist, scale(fDir, 0.105)), fDir, 0.086, 0.009), steel, hand, { rigid: true });
+      m.add(cyl(add(fist, scale(fDir, 0.12)), add(fist, scale(fDir, 0.135)), 0.042, 0.004), ventAmber, hand, { rigid: true });
     } else {
       // RIGHT: an elbow knuckle on a trunnion pin, then the coupling cuff straight down the forearm bone (-Y). There is no
       // forearm: the cannon's receiver starts at the flange, on the same axis.
       const dn = (d: number, x = 0, z = 0): V3 => [el[0] + x, el[1] - d, el[2] + z];
-      m.add(sphere(el, 0.09), slate, fore, { rigid: true });
-      m.add(cyl(dn(0, -0.106), dn(0, 0.106), 0.05, 0.008), steel, fore, { rigid: true });
-      for (const x of [-0.108, 0.108]) m.add(cyl(dn(0, x - 0.012), dn(0, x + 0.012), 0.064, 0.006), darkSteel, fore, { rigid: true });
-      m.add(frustum(dn(0.03), dn(0.118), 0.08, 0.094, 0.006), gunmetal, fore, { rigid: true });
-      m.add(cyl(dn(0.062), dn(0.086), 0.0925, 0.004), crimson, fore, { rigid: true });
+      m.add(sphere(el, 0.094), slate, fore, { rigid: true });
+      m.add(cyl(dn(0, -0.11), dn(0, 0.11), 0.05, 0.008), steel, fore, { rigid: true });
+      for (const x of [-0.112, 0.112]) m.add(cyl(dn(0, x - 0.012), dn(0, x + 0.012), 0.064, 0.006), darkSteel, fore, { rigid: true });
+      m.add(frustum(dn(0.03), dn(0.118), 0.084, 0.096, 0.006), gunmetal, fore, { rigid: true });
+      m.add(cyl(dn(0.062), dn(0.086), 0.0945, 0.004), crimson, fore, { rigid: true });
       // Locking flange with a recessed socket and a ring of eight bolts.
       const end = TIAMAT_MOUNTS.cuffEnd;
       m.add(cut(cyl(dn(end - 0.036), dn(end), 0.106, 0.006), cyl(dn(end - 0.012), dn(end + 0.02), 0.07, 0.003)), iron, fore, { rigid: true });
@@ -235,286 +387,343 @@ export function tiamat(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Soc
         m.add(cyl(dn(0.024, x * 0.86, z * 0.86), dn(0.066, x * 0.92, z * 0.92), 0.02, 0.004), darkSteel, fore, { rigid: true });
       }
     }
+  }
+  // Left arm power hose (the right is fed by the ammo belt).
+  hosePath(m, [[0.2, 1.4, -0.21], [0.33, 1.34, -0.2], sk.on(B.upperArmL, B.foreArmL, 0.8, 0.02, 0, -0.1)], B.chest, { r: 0.017, mat: rubber });
 
-    // ---- Legs: tapered cuisses, tassets that ride the thigh, spurred knees and articulated greaves ----------------
+  // ---- 5. Dome pauldrons: three tiers of one sphere round the shoulder joint, riding the arm ----------------------
+  // Every tier is a cap of a sphere centred on the joint, so however the arm turns the pauldron stays inside the same
+  // ball and cannot swing into the chest, the head or the howitzer above it.
+  for (const s of BOTH) {
+    const { upper } = sk.armBones(s);
+    const c = sk.pos[upper]!;
+    // Stripes run down the dome like the gores of a melon, round the vertical through the joint.
+    const gores: Fn = (x, _y, z) => (Math.atan2(z, (x - c[0]) * s) / (Math.PI * 2)) * 4.6 + 0.37;
+    const domeTop = warPaint(obsidian, gores, 0.42);
+    const domeMid = warPaint(gunmetal, (x, y, z) => gores(x, y, z) + 0.14, 0.5);
+    const domeLow = warPaint(iron, (x, y, z) => gores(x, y, z) + 0.3, 0.46);
+    const tiers: { R: number; axis: V3; h: number; mat: Mat }[] = [
+      { R: 0.238, axis: [s * 0.42, 0.9, 0], h: 0.062, mat: domeTop },
+      { R: 0.222, axis: [s * 0.74, 0.67, 0], h: -0.012, mat: domeMid },
+      { R: 0.206, axis: [s * 0.95, 0.3, 0], h: -0.075, mat: domeLow },
+    ];
+    for (const t of tiers) {
+      m.add(inter(shell(sphere(c, t.R), 0.03), beyond(c, t.axis, t.h), 0.008), t.mat, upper, { rigid: true });
+      // A bolted rim along each tier's lower edge.
+      m.add(inter(shell(sphere(c, t.R + 0.003), 0.04), between(c, t.axis, t.h, t.h + 0.03), 0.004), obsidian, upper, { rigid: true });
+      const ax = norm(t.axis);
+      const u = norm([-ax[1], ax[0], 0]);
+      const rr = Math.sqrt(Math.max(1e-4, (t.R + 0.016) ** 2 - (t.h + 0.015) ** 2));
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + 0.3;
+        const p = add(add(c, scale(ax, t.h + 0.015)), add(scale(u, Math.cos(a) * rr), [0, 0, Math.sin(a) * rr]));
+        // The inboard bolts would sit inside the collar; leave them out.
+        if ((p[0] - c[0]) * s < -0.1) continue;
+        m.add(sphere(p, 0.012), steel, upper, { rigid: true });
+      }
+    }
+    // The lowest lame flares out and down over the sleeve.
+    const lip = add(c, [s * 0.05, -0.085, 0]);
+    m.add(
+      inter(shell(ellipsoid(lip, [0.185, 0.15, 0.2]), 0.026), inter(beyond(lip, [s * 0.86, -0.5, 0], 0.02), between(lip, [0, -1, 0], -0.04, 0.2), 0.006), 0.008),
+      domeLow, upper, { rigid: true },
+    );
+
+    if (s === -1) {
+      // RIGHT: three horn-spikes curve up out of the dome, the tallest in the middle, and two steel studs behind them.
+      const horns: [number, number, number, number][] = [[0.05, 0.26, 0.046, 0.84], [-0.03, 0.315, 0.054, 1.0], [-0.115, 0.235, 0.042, 0.72]];
+      for (const [hz, rise, r0, reach] of horns) {
+        const dir = norm([-0.78, 0.6, hz * 2.4]);
+        const base = add(c, scale(dir, 0.205));
+        const pts = spline([
+          base,
+          add(base, [-0.11 * reach, 0.045, hz * 0.5]),
+          add(base, [-0.19 * reach, rise * 0.55, hz * 0.9]),
+          add(base, [-0.165 * reach, rise, hz * 1.1]),
+        ], 14);
+        m.add(tube(pts, t => r0 * (1 - t * 0.84), { ribs: 46, ribDepth: 0.003 }), hornMat, upper, { rigid: true });
+        m.add(torus(add(base, scale(dir, 0.026)), dir, r0 + 0.006, 0.011), obsidian, upper, { rigid: true });
+        m.add(cone(pts[12]!, add(pts[14]!, scale(norm(sub(pts[14]!, pts[12]!)), 0.03)), r0 * 0.26, 0.002), hornTip, upper, { rigid: true });
+      }
+      for (const z of [-0.15, 0.135]) {
+        const dir = norm([-0.5, 0.62, z * 4.2]);
+        m.add(cone(add(c, scale(dir, 0.21)), add(c, scale(dir, 0.33)), 0.026, 0.004), tuskSteel, upper, { rigid: true });
+      }
+    } else {
+      // LEFT: nothing tall, because the howitzer lies over this shoulder. A ridge of low studs instead.
+      for (const z of [-0.12, -0.04, 0.04, 0.12]) {
+        const dir = norm([0.62, 0.72, z * 3.2]);
+        m.add(cone(add(c, scale(dir, 0.225)), add(c, scale(dir, 0.262)), 0.024, 0.01), tuskSteel, upper, { rigid: true });
+      }
+    }
+  }
+  // Shoulder yokes fixed to the chest, under the domes: what shows when an arm goes overhead.
+  for (const s of BOTH) {
+    m.add(at(frameE([s * 0.225, 1.535, -0.02], 0, 0, -s * 0.18), rbox([0, 0, 0], [0.13, 0.05, 0.13], 0.03)), iron, B.chest, { rigid: true });
+  }
+
+  // ---- 6. Legs: thick cuisses, tassets, diamond knee-guards, flared greaves, stompers ----------------------------
+  for (const s of BOTH) {
     const { thigh, shin, foot } = sk.legBones(s);
     const T = sk.pos[thigh]!, K = sk.pos[shin]!, A = sk.pos[foot]!;
+    const x0 = T[0];
     const up = sub(T, K);
     const tc = mix(T, K, 0.52);
-    const sc = mix(K, A, 0.44);
 
-    thighPlate(m, body, sk, s, gunmetal);
-    m.add(at(frameY(tc, up), taperBox([0.112, 0.185, 0.122], 0.13, 0.1, 0.034)), gunmetal, thigh, { rigid: true });
-    m.add(at(frameY(add(tc, [s * 0.022, 0, 0]), up), taperBox([0.098, 0.125, 0.134], 0.12, 0.08, 0.022)), iron, thigh, { rigid: true });
-    m.add(at(frameY(add(tc, [s * 0.118, 0.0, 0.01]), up), rbox([0, 0, 0], [0.014, 0.11, 0.05], 0.006)), crimson, thigh, { rigid: true });
+    // Cuisse: a thick tapered block, an outer slab with the war-stripe, a rear plate.
+    m.add(at(frameY(tc, up), ellipsoid([0, 0, 0], [0.12, 0.24, 0.13])), inner(iron), thigh, { rigid: true });
+    m.add(at(frameY(add(tc, [s * 0.012, 0, 0.004]), up), taperBox([0.124, 0.198, 0.146], 0.12, 0.1, 0.036)), gunmetal, thigh, { rigid: true });
+    m.add(at(frameY(add(tc, [s * 0.04, 0.0, 0.0]), up), taperBox([0.106, 0.14, 0.158], 0.12, 0.08, 0.024)), stripedIron, thigh, { rigid: true });
+    m.add(at(frameY(add(tc, [s * 0.016, -0.02, 0.118]), up), taperBox([0.092, 0.12, 0.05], 0.16, 0, 0.02)), stripedSlate, thigh, { rigid: true });
+    m.add(at(frameY(add(tc, [s * 0.016, -0.168, 0.0]), up), rbox([0, 0, 0], [0.122, 0.018, 0.15], 0.008)), obsidian, thigh, { rigid: true });
+    for (const z of [-0.09, 0.09]) m.add(sphere(add(tc, [s * 0.15, -0.09, z]), 0.013), steel, thigh, { rigid: true });
 
-    // Hip tassets: three lames down the outside of the thigh, each flaring further out, each hemmed in crimson.
+    // Side tassets: three lames down the outside of the hip, each flaring further out.
     for (let i = 0; i < 3; i++) {
-      const fr = frameE([T[0] + s * (0.126 + i * 0.016), T[1] + 0.03 - i * 0.084, 0.008], 0, 0, s * (0.15 + i * 0.075));
-      m.add(at(fr, taperBox([0.019, 0.062, 0.108 - i * 0.008], 0, -0.14, 0.011)), i === 1 ? slate : obsidian, thigh, { rigid: true });
-      m.add(at(fr, rbox([s * 0.003, -0.052, 0], [0.02, 0.011, 0.098 - i * 0.008], 0.006)), crimson, thigh, { rigid: true });
+      const fr = frameE([x0 + s * (0.142 + i * 0.02), T[1] + 0.02 - i * 0.092, 0.0], 0, 0, s * (0.16 + i * 0.09));
+      m.add(at(fr, taperBox([0.022, 0.07, 0.13 - i * 0.008], 0, -0.14, 0.012)), i === 1 ? stripedSlate : stripedGun, thigh, { rigid: true });
+      m.add(at(fr, rbox([s * 0.003, -0.058, 0], [0.024, 0.012, 0.122 - i * 0.008], 0.006)), obsidian, thigh, { rigid: true });
+      for (const z of [-0.07, 0.07]) m.add(at(fr, sphere([s * 0.024, 0.03, z], 0.011)), steel, thigh, { rigid: true });
     }
-    // Front tassets: two tongues over the top of each thigh.
-    for (let i = 0; i < 2; i++) {
-      const fr = frameE([T[0] + s * 0.012, T[1] - 0.045 - i * 0.092, 0.132 + i * 0.012], -(0.1 + i * 0.07), 0, 0);
-      m.add(at(fr, taperBox([0.082 - i * 0.012, 0.062, 0.016], 0.2, 0, 0.009)), i === 0 ? obsidian : gunmetal, thigh, { rigid: true });
-      if (i === 0) m.add(at(fr, rbox([0, -0.05, 0.003], [0.06, 0.008, 0.017], 0.004)), crimson, thigh, { rigid: true });
+    // Front tassets: two overlapping tongues over the top of the thigh, the lower one pointed.
+    {
+      const f0 = frameE([x0 + s * 0.022, T[1] - 0.085, 0.176], -0.12, 0, s * 0.05);
+      m.add(at(f0, taperBox([0.108, 0.098, 0.02], 0.14, 0, 0.01)), stripedGun, thigh, { rigid: true });
+      m.add(at(f0, rbox([0, -0.086, 0.004], [0.094, 0.012, 0.02], 0.005)), obsidian, thigh, { rigid: true });
+      const f1 = frameE([x0 + s * 0.022, T[1] - 0.215, 0.194], -0.16, 0, s * 0.05);
+      m.add(at(f1, inter(diamondBoss(0.092, 0.2, 0.03, 0.016), rbox([0, -0.08, 0], [0.2, 0.125, 0.1], 0.004), 0.004)), stripedIron, thigh, { rigid: true });
+    }
+    // Rear tasset.
+    {
+      const f0 = frameE([x0 + s * 0.02, T[1] - 0.1, -0.172], 0.12, 0, s * 0.05);
+      m.add(at(f0, taperBox([0.11, 0.105, 0.02], 0.14, 0, 0.01)), stripedIron, thigh, { rigid: true });
+      m.add(at(f0, rbox([0, -0.092, -0.004], [0.096, 0.012, 0.02], 0.005)), obsidian, thigh, { rigid: true });
     }
 
-    // Knee: a prow plate with a spur that rises past the joint, and a fan plate above it.
-    kneePad(m, body, sk, s, slate, 1.45);
-    m.add(at(frameE(sk.p(shin, 0, 0.012, 0.088), 0.2, 0, 0), taperBox([0.068, 0.07, 0.03], 0.16, 0, 0.014)), slate, shin, { rigid: true });
-    m.add(blade(sk.p(shin, 0, 0.04, 0.1), sk.p(shin, 0, 0.215, 0.162), 0.046, 0.005, [s, 0, 0], 0.03), tuskSteel, shin, { rigid: true });
-    m.add(at(frameE(sk.p(shin, 0, 0.03, 0.122), 0.32, 0, 0), rbox([0, 0, 0], [0.012, 0.045, 0.008], 0.004)), crimson, shin, { rigid: true });
+    // Knee: a round cop, and over it a pointed diamond guard that stands up past the joint.
+    m.add(sphere(sk.p(shin, 0, 0.0, 0.03), 0.112), inner(slate), shin, { rigid: true });
+    const kneeFr = frameE(sk.p(shin, 0, 0.012, 0.142), -0.1, 0, 0);
+    m.add(at(kneeFr, diamondBoss(0.122, 0.2, 0.075, 0.03)), warPaint(gunmetal, x => Math.abs(x - x0) / 0.16 + 0.82, 0.36), shin, { rigid: true });
+    m.add(at(kneeFr, inter(diamondBoss(0.136, 0.218, 0.03, 0.036), cut(rbox([0, 0, 0], [0.3, 0.3, 0.1], 0.002), diamondBoss(0.104, 0.172, 0.4, 0.2)), 0.003)), obsidian, shin, { rigid: true });
+    for (const [bx, by] of [[0.088, 0], [-0.088, 0], [0, 0.15], [0, -0.15]] as const) m.add(at(kneeFr, sphere([bx, by, 0.012], 0.012)), steel, shin, { rigid: true });
 
-    // Greave: a tapered shell, a calf plate behind it, and three overlapping lames down the front.
-    shinGuard(m, body, sk, s, gunmetal);
-    m.add(at(frameY(sc, sub(K, A)), taperBox([0.09, 0.18, 0.098], 0.2, 0.14, 0.03)), gunmetal, shin, { rigid: true });
-    m.add(at(frameY(add(mix(K, A, 0.34), [0, 0, -0.045]), sub(K, A)), ellipsoid([0, 0, 0], [0.086, 0.15, 0.078])), iron, shin, { rigid: true });
+    // Greave: three overlapping skirts right round the shin, each wider than the one above, so the leg flares down
+    // into the boot. Every skirt has a dark hem and bolts on its front and sides.
+    const sc = mix(K, A, 0.5);
+    const shinUp = sub(K, A);
+    m.add(at(frameY(add(sc, [0, 0, 0.004]), shinUp), taperBox([0.108, 0.2, 0.116], -0.12, -0.1, 0.034)), inner(iron), shin, { rigid: true });
+    const skirtMats = [stripedSlate, gunmetal, stripedIron];
     for (let j = 0; j < 3; j++) {
-      const c = add(mix(K, A, 0.2 + j * 0.25), [0, 0, 0.094 - j * 0.008]);
-      m.add(at(frameE(c, -0.07, 0, 0), taperBox([0.074 - j * 0.009, 0.064, 0.02], 0.14, 0, 0.009)), j === 1 ? slate : obsidian, shin, { rigid: true });
-      if (j === 0) m.add(at(frameE(add(c, [0, -0.052, 0.004]), -0.07, 0, 0), rbox([0, 0, 0], [0.054, 0.007, 0.02], 0.004)), crimson, shin, { rigid: true });
+      const hx = 0.116 + j * 0.013, hy = 0.08, hz = 0.128 + j * 0.014;
+      const fr = frameE([K[0], K[1] - 0.09 - j * 0.118, 0.006 + j * 0.006], -0.05, 0, 0);
+      m.add(at(fr, taperBox([hx, hy, hz], -0.13, -0.13, 0.03)), skirtMats[j]!, shin, { rigid: true });
+      m.add(at(fr, rbox([0, -hy + 0.012, 0], [hx * 1.13 + 0.005, 0.012, hz * 1.13 + 0.005], 0.012)), obsidian, shin, { rigid: true });
+      const grow = 1 + 0.13 * 0.3;
+      for (const bx of [-0.6, 0.6]) m.add(at(fr, sphere([bx * hx, -hy * 0.3, hz * grow], 0.012)), steel, shin, { rigid: true });
+      for (const o of [-1, 1]) for (const bz of [-0.5, 0.45]) m.add(at(fr, sphere([o * hx * grow, -hy * 0.3, bz * hz], 0.012)), steel, shin, { rigid: true });
     }
-    m.add(cyl(add(tc, [s * 0.1, -0.06, -0.06]), add(sc, [s * 0.084, 0.1, -0.066]), 0.015, 0.003), steel, shin, { rigid: true });
-    m.add(cyl(sk.p(foot, 0, 0.085, -0.004), sk.p(foot, 0, 0.125, -0.004), 0.084, 0.01), iron, shin, { rigid: true });
+    // A raised keel down the front of the middle skirt, and a swept fin on the outside of the top one.
+    m.add(at(frameE([K[0], K[1] - 0.215, 0.146], -0.12, 0, 0), diamondBoss(0.05, 0.11, 0.03, 0.02)), obsidian, shin, { rigid: true });
+    m.add(blade([K[0] + s * 0.118, K[1] - 0.13, -0.02], [K[0] + s * 0.2, K[1] - 0.02, -0.11], 0.05, 0.006, [0, 0.3, 1], 0.026), tuskSteel, shin, { rigid: true });
+    // A piston up the back of the calf and a heavy ankle ring.
+    m.add(cyl(add(tc, [s * 0.05, -0.1, -0.12]), add(sc, [s * 0.05, 0.06, -0.135]), 0.017, 0.003), steel, shin, { rigid: true });
+    m.add(cyl(sk.p(foot, 0, 0.07, 0.0), sk.p(foot, 0, 0.115, 0.0), 0.128, 0.012), obsidian, shin, { rigid: true });
 
-    // Plated boots: an armoured toe prow, and a spur at the heel.
-    boot(m, sk, s, iron, { plated: gunmetal, height: 0.36 });
-    // (the frame's +Y runs forward here, so the plates narrow and thin toward the toe)
-    m.add(at(frameE(sk.p(foot, 0, -0.006, 0.05), Math.PI / 2 - 0.06, 0, 0), taperBox([0.092, 0.19, 0.05], -0.2, -0.24, 0.026)), gunmetal, foot, { rigid: true });
-    m.add(at(frameE(sk.p(foot, 0, 0.024, 0.15), Math.PI / 2 - 0.2, 0, 0), taperBox([0.066, 0.075, 0.03], -0.26, -0.2, 0.014)), slate, foot, { rigid: true });
-    m.add(cone(sk.p(foot, 0, 0.012, 0.215), sk.p(foot, 0, 0.03, 0.275), 0.03, 0.006), tuskSteel, foot, { rigid: true });
-    m.add(cone(sk.p(foot, 0, 0.03, -0.1), sk.p(foot, 0, 0.1, -0.185), 0.028, 0.004), tuskSteel, foot, { rigid: true });
-
-    // Hip hoses from the spine reactor
-    hosePath(m, [[s * 0.11, 1.00, -0.15], [s * 0.2, 0.9, -0.15], mix(T, K, 0.3)], B.hips, { r: 0.014, mat: rubber });
-  }
-  // Left arm power hose (the right is fed by the ammo belt)
-  hosePath(m, [[0.19, 1.38, -0.22], [0.33, 1.5, -0.15], sk.on(B.upperArmL, B.foreArmL, 0.68, 0.1, 0, -0.03)], B.chest, { r: 0.016, mat: rubber });
-
-  // ---- 4. War-pauldrons: canted wings fixed to the chest, so a raised arm turns under them ------------------------
-  /** One wing: the top of a flat dome, tilted so its outer edge lifts, with a crimson rim proud of its outer edge. */
-  const wing = (fr: Frame, r: V3, s: Side, inner: number, mat: Mat, rimMat: Mat = crimson): void => {
-    const dome = shell(ellipsoid([0, 0, 0], r), 0.024);
-    const half = (r[0] + inner) / 2;
-    const cap = rbox([s * (half - inner), r[1] * 0.5 + 0.06, 0], [half, r[1] * 0.5 + 0.04, r[2] + 0.02], 0.012);
-    m.add(at(fr, inter(dome, cap, 0.006)), mat, B.chest, { rigid: true });
-    // The rim: the same shell a little fatter, kept only along the lower edge.
-    const band = rbox([s * (half - inner), r[1] * 0.14 + 0.02, 0], [half + 0.01, 0.01, r[2] + 0.03], 0.003);
-    m.add(at(fr, inter(offset(dome, 0.004), band, 0.002)), rimMat, B.chest, { rigid: true });
-  };
-  {
-    // RIGHT: two tiers and a horn. This is the side an enemy sees first, over the cannon.
-    const sh = sk.pos[B.upperArmR]!;
-    wing(frameE(add(sh, [-0.045, 0.04, -0.02]), 0, 0, -0.46), [0.27, 0.075, 0.178], -1, 0.11, obsidian);
-    wing(frameE(add(sh, [0.02, 0.1, -0.03]), 0, 0, -0.74), [0.2, 0.06, 0.14], -1, 0.06, gunmetal);
-    // Yoke block under the wings, tying them to the collar.
-    m.add(at(frameE(add(sh, [0.07, 0.07, -0.05]), 0, 0, -0.4), rbox([0, 0, 0], [0.07, 0.04, 0.1], 0.02)), iron, B.chest, { rigid: true });
-    // The shoulder horn: one heavy swept tusk off the upper wing, and a lesser spike behind it.
-    const horn = spline([add(sh, [-0.075, 0.2, -0.02]), add(sh, [-0.16, 0.27, -0.035]), add(sh, [-0.215, 0.37, -0.06]), add(sh, [-0.2, 0.455, -0.09])], 14);
-    m.add(tube(horn, t => 0.04 * (1 - t * 0.82)), iron, B.chest, { rigid: true });
-    m.add(torus(add(sh, [-0.09, 0.212, -0.022]), norm([-0.78, 0.6, -0.12]), 0.041, 0.009), crimson, B.chest, { rigid: true });
-    m.add(cone(add(sh, [-0.214, 0.385, -0.066]), add(sh, [-0.196, 0.476, -0.098]), 0.016, 0.0025), tuskSteel, B.chest, { rigid: true });
-    m.add(cone(add(sh, [-0.06, 0.2, -0.11]), add(sh, [-0.13, 0.31, -0.16]), 0.026, 0.004), tuskSteel, B.chest, { rigid: true });
-  }
-  {
-    // LEFT: one low wing, nearly flat: the howitzer's gun deck, with its turret ring.
-    const sh = sk.pos[B.upperArmL]!;
-    wing(frameE(add(sh, [0.04, 0.045, -0.02]), 0, 0, 0.2), [0.25, 0.07, 0.178], 1, 0.11, obsidian);
-    m.add(at(frameE(add(sh, [-0.07, 0.07, -0.05]), 0, 0, 0.3), rbox([0, 0, 0], [0.07, 0.04, 0.1], 0.02)), iron, B.chest, { rigid: true });
-    const deck = TIAMAT_MOUNTS.howitzerDeck;
-    m.add(cyl(add(deck, [0, -0.075, 0]), add(deck, [0, -0.012, 0]), 0.09, 0.012), iron, B.chest, { rigid: true });
-    m.add(cyl(add(deck, [0, -0.02, 0]), deck, 0.076, 0.004), steel, B.chest, { rigid: true });
-    m.add(torus(add(deck, [0, -0.032, 0]), [0, 1, 0], 0.093, 0.007), crimson, B.chest, { rigid: true });
-    // Two short spikes on the deck's outer edge keep the pair of shoulders in the same family. They stay under the
-    // howitzer's breech as it traverses.
-    m.add(cone(add(sh, [0.235, 0.07, 0.085]), add(sh, [0.31, 0.135, 0.105]), 0.022, 0.004), tuskSteel, B.chest, { rigid: true });
-    m.add(cone(add(sh, [0.235, 0.07, -0.115]), add(sh, [0.3, 0.125, -0.145]), 0.02, 0.004), tuskSteel, B.chest, { rigid: true });
-  }
-
-  // ---- 5. High dorsal collar and its fan of crest blades ----------------------------------------------------------
-  {
-    // A flaring wall behind the head, open at the front, its top edge raked from the shoulders up to the nape.
-    const c0: V3 = [0, 1.47, -0.035], c1: V3 = [0, 1.86, -0.1];
-    const wall = cut(frustum(c0, c1, 0.215, 0.262, 0.004), frustum(add(c0, [0, -0.02, 0]), add(c1, [0, 0.02, 0]), 0.19, 0.238, 0.002));
-    // Everything above this raked plane goes: it passes through the nape (y 1.83) and drops forward to the shoulders.
-    const n: V3 = [0, Math.cos(0.61), Math.sin(0.61)];
-    const rake = at(frameE(add([0, 1.6, -0.03], scale(n, 0.3)), 0.61, 0, 0), rbox([0, 0, 0], [0.5, 0.3, 0.7], 0.002));
-    const open = rbox([0, 1.7, 0.27], [0.5, 0.4, 0.3], 0.002);
-    const collar = cut(cut(wall, rake, 0.006), open, 0.006);
-    m.add(collar, obsidian, B.chest, { rigid: true });
-    // Crimson rim along the raked edge.
-    const rimBand = at(frameE(add([0, 1.6, -0.03], scale(n, -0.008)), 0.61, 0, 0), rbox([0, 0, 0], [0.5, 0.008, 0.7], 0.002));
-    m.add(inter(cut(offset(wall, 0.004), open), rimBand, 0.002), crimson, B.chest, { rigid: true });
-    // Buttress ribs down the back of the wall.
-    for (const x of [-0.11, 0, 0.11]) {
-      m.add(cone([x, 1.5, -0.245 - (x === 0 ? 0.012 : 0)], [x * 1.12, 1.76, -0.335 + Math.abs(x) * 0.22], 0.026, 0.014), iron, B.chest, { rigid: true });
+    // Stomper: a slab sole, a bolted hull, three segmented toe caps, a heel block with a spur and a spur at each ankle.
+    const fx = A[0];
+    m.add(rbox([fx, 0.032, 0.05], [0.152, 0.032, 0.226], 0.012), obsidian, foot, { rigid: true });
+    m.add(at(frameE([fx, 0.118, 0.012], 0, 0, 0), taperBox([0.14, 0.066, 0.176], -0.1, -0.08, 0.02)), inner(gunmetal), foot, { rigid: true });
+    const ground = rbox([fx, 0.3, 0.1], [0.4, 0.292, 0.6], 0.002);
+    const caps: [number, number, Mat][] = [[0.118, 0.1, gunmetal], [0.178, 0.086, warPaint(slate, x => Math.abs(x - fx) / 0.11 + 0.7, 0.5)], [0.232, 0.068, iron]];
+    for (const [cz, cr, mat] of caps) {
+      m.add(inter(ellipsoid([fx, 0.058, cz], [0.156, cr, cr * 0.82]), ground, 0.006), mat, foot, { rigid: true });
+      m.add(inter(torus([fx, 0.058, cz - cr * 0.5], [0, 0, 1], cr * 1.02, 0.01), ground, 0.004), obsidian, foot, { rigid: true });
     }
-    // Crest blades off the rim: tallest at the nape, shorter round to the shoulders. Each stands a little out from the wall.
-    const R = 0.252;
-    for (const [deg, rise] of [[0, 0.165], [-36, 0.135], [36, 0.135], [-70, 0.095], [70, 0.095]] as const) {
-      const a = (deg * Math.PI) / 180;
-      const radial: V3 = [Math.sin(a), 0, -Math.cos(a)];
-      const z = -0.1 - R * Math.cos(a);
-      const yRim = 1.6 + (-0.03 - z) * Math.tan(0.61);
-      const base: V3 = [radial[0] * R, yRim - 0.07, z];
-      const tip = add(base, add(scale(radial, 0.05 + rise * 0.25), [0, rise + 0.07, 0]));
-      m.add(blade(base, tip, 0.048, 0.005, radial, 0.026), iron, B.chest, { rigid: true });
-      const spine = blade(add(base, scale(radial, 0.012)), mix(base, tip, 0.72), 0.014, 0.004, radial, 0.012);
-      m.add(spine, crimson, B.chest, { rigid: true });
+    for (const bx of [-0.085, 0, 0.085]) m.add(sphere([fx + bx, 0.058, 0.288], 0.012), steel, foot, { rigid: true });
+    m.add(rbox([fx, 0.09, -0.135], [0.116, 0.082, 0.056], 0.016), inner(iron), foot, { rigid: true });
+    m.add(cone([fx, 0.1, -0.17], [fx, 0.19, -0.3], 0.04, 0.005), tuskSteel, foot, { rigid: true });
+    for (const o of [1, -1] as const) {
+      m.add(cone([fx + o * 0.12, 0.125, -0.05], [fx + o * (o * s > 0 ? 0.215 : 0.17), 0.175, -0.13], 0.028, 0.004), tuskSteel, foot, { rigid: true });
+      for (const z of [-0.05, 0.05, 0.14]) m.add(sphere([fx + o * 0.143, 0.115, z], 0.012), steel, foot, { rigid: true });
+    }
+
+    // Hip hoses from the pack.
+    hosePath(m, [[s * 0.12, 1.02, -0.19], [s * 0.21, 0.92, -0.2], add(mix(T, K, 0.3), [0, 0, -0.14])], B.hips, { r: 0.015, mat: rubber });
+  }
+
+  // ---- 7. Furnace pack: rear vent, twin canted stacks, ammo drum on the right, howitzer hinge on the left ---------
+  m.add(at(frameE([0, 1.34, -0.3], 0, 0, 0), taperBox([0.2, 0.215, 0.1], 0.06, 0, 0.03)), gunmetal, B.chest, { rigid: true });
+  m.add(rbox([0, 1.548, -0.3], [0.21, 0.02, 0.105], 0.01), obsidian, B.chest, { rigid: true });
+  m.add(rbox([0, 1.14, -0.3], [0.19, 0.024, 0.1], 0.012), iron, B.chest, { rigid: true });
+  {
+    const F = TIAMAT_MOUNTS.backFurnace;
+    const yc = F.c[1];
+    m.add(rbox([0, yc, -0.408], [0.118, 0.128, 0.03], 0.012), iron, B.chest, { rigid: true });
+    m.cut(rbox([0, yc, F.c[2] - 0.04], [F.w + 0.004, F.h + 0.004, 0.04], 0.004), { mat: ventHot });
+    for (const x of [-0.044, 0, 0.044]) m.add(rbox([x, yc, -0.426], [0.0105, F.h + 0.006, 0.011], 0.003), obsidian, B.chest, { rigid: true });
+    for (const [bx, by] of [[-0.104, 0.114], [0.104, 0.114], [-0.104, -0.114], [0.104, -0.114]] as const) {
+      m.add(sphere([bx, yc + by, -0.438], 0.011), steel, B.chest, { rigid: true });
+    }
+    // A coolant canister either side of the vent, and feed pipes out of the pack's foot.
+    for (const s of BOTH) {
+      m.add(cyl([s * 0.162, 1.2, -0.412], [s * 0.162, 1.46, -0.412], 0.036, 0.01), slate, B.chest, { rigid: true });
+      m.add(cyl([s * 0.162, 1.445, -0.412], [s * 0.162, 1.475, -0.412], 0.04, 0.004), brass, B.chest, { rigid: true });
+      m.add(cyl([s * 0.162, 1.3, -0.412], [s * 0.162, 1.325, -0.412], 0.0385, 0.003), crimson, B.chest, { rigid: true });
+      hosePath(m, [[s * 0.09, 1.13, -0.36], [s * 0.1, 1.05, -0.3], [s * 0.08, 0.99, -0.2]], B.spine, { r: 0.018, mat: rubber });
     }
   }
-
-  // ---- 6. Furnace pack: finned core, twin swept-back stacks, and the 30 mm ammo drum on the right rear ------------
-  m.add(at(frameE([0.03, 1.31, -0.262], 0.08, 0, 0), taperBox([0.165, 0.2, 0.085], 0.12, 0, 0.03)), gunmetal, B.chest, { rigid: true });
-  m.add(rbox([0.03, 1.31, -0.33], [0.125, 0.165, 0.022], 0.01), iron, B.chest, { rigid: true });
-  for (let i = -2; i <= 2; i++) {
-    m.add(rbox([0.03 + i * 0.05, 1.31, -0.356], [0.011, 0.15, 0.02], 0.005), obsidian, B.chest, { rigid: true });
-  }
-  for (const i of [-1.5, -0.5, 0.5, 1.5]) {
-    m.add(rbox([0.03 + i * 0.05, 1.31, -0.35], [0.006, 0.118, 0.005], 0.002), Math.abs(i) < 1 ? ventHot : ventAmber, B.chest, { rigid: true });
+  // A crest of three blades between the stacks, behind the head.
+  for (const [x, rise] of [[0, 0.2], [-0.06, 0.13], [0.06, 0.13]] as const) {
+    m.add(blade([x, 1.55, -0.25], [x * 1.3, 1.58 + rise, -0.3 - rise * 0.25], 0.04, 0.004, [1, 0, 0], 0.024), obsidian, B.chest, { rigid: true });
   }
   for (const s of BOTH) {
-    // Stacks raked hard to the rear: from the side they sweep back like spines, where a Juggernaut's stand straight up.
-    const base: V3 = [0.03 + s * 0.09, 1.46, -0.3];
-    const tip: V3 = [0.03 + s * 0.175, 1.72, -0.5];
-    const d = norm(sub(tip, base));
-    m.add(cyl(base, tip, 0.038, 0.005), darkSteel, B.chest, { rigid: true });
-    m.add(cyl(mix(base, tip, 0.16), mix(base, tip, 0.6), 0.047, 0.006), slate, B.chest, { rigid: true });
-    m.add(cyl(mix(base, tip, 0.34), mix(base, tip, 0.42), 0.0485, 0.004), crimson, B.chest, { rigid: true });
+    // Stacks canted out and back, tall enough to stand above the shoulders. The upper half is a cage over a glowing core.
+    const S = TIAMAT_MOUNTS.stacks;
+    const foot: V3 = [s * S.foot[0], S.foot[1], S.foot[2]];
+    const lip: V3 = [s * S.lip[0], S.lip[1], S.lip[2]];
+    const d = norm(sub(lip, foot));
+    const L = Math.hypot(lip[0] - foot[0], lip[1] - foot[1], lip[2] - foot[2]);
+    const fr = frameY(foot, d);
+    const y = (t: number): V3 => [0, t * L, 0];
+    m.add(at(fr, cyl(y(-0.06), y(S.glow[0] + 0.02), 0.058, 0.006)), slate, B.chest, { rigid: true });
+    m.add(at(fr, cyl(y(-0.02), y(0.08), 0.07, 0.01)), obsidian, B.chest, { rigid: true });
+    m.add(at(fr, cyl(y(0.3), y(0.36), 0.0605, 0.004)), crimson, B.chest, { rigid: true });
+    m.add(at(fr, cyl(y(S.glow[0] - 0.02), y(S.glow[1] + 0.02), S.coreR, 0.002)), ventHot, B.chest, { rigid: true });
+    for (const t of [S.glow[0], (S.glow[0] + S.glow[1]) / 2, S.glow[1]]) {
+      m.add(at(fr, torus(y(t), [0, 1, 0], 0.056, 0.0085)), obsidian, B.chest, { rigid: true });
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bx = Math.cos(a) * 0.056, bz = Math.sin(a) * 0.056;
+      m.add(at(fr, cyl([bx, S.glow[0] * L, bz], [bx, S.glow[1] * L, bz], 0.008, 0.002)), obsidian, B.chest, { rigid: true });
+    }
     m.add(
-      cut(
-        frustum(mix(base, tip, 0.86), add(tip, scale(d, 0.05)), 0.042, 0.058, 0.004),
-        cyl(add(tip, scale(d, -0.02)), add(tip, scale(d, 0.1)), 0.036, 0.002),
-      ),
-      rust,
-      B.chest,
-      { rigid: true },
+      at(fr, cut(frustum(y(S.glow[1]), y(1.0), 0.058, 0.074, 0.005), cyl(y(S.glow[1] + 0.06), y(1.1), 0.054, 0.002))),
+      rust, B.chest, { rigid: true },
     );
-    m.add(cyl(add(tip, scale(d, -0.03)), add(tip, scale(d, -0.012)), 0.034), ventAmber, B.chest, { rigid: true });
+    m.add(at(fr, cyl(y(S.glow[1] + 0.03), y(S.glow[1] + 0.07), 0.052, 0.002)), ventAmber, B.chest, { rigid: true });
   }
   {
-    // The drum lies across the right rear of the pack, its round face outward. The belt leaves from a swivel knuckle low on
-    // that face (`TIAMAT_MOUNTS.drumPort`) and hangs to the cannon's breech.
-    const y = 1.165, z = -0.3;
-    const X0 = -0.31, X1 = -0.05;
-    m.add(cyl([X0, y, z], [X1, y, z], 0.118, 0.014), gunmetal, B.chest, { rigid: true });
-    for (const x of [X0 + 0.012, X1 - 0.012]) m.add(cyl([x - 0.014, y, z], [x + 0.014, y, z], 0.128, 0.006), iron, B.chest, { rigid: true });
-    m.add(cyl([-0.262, y, z], [-0.236, y, z], 0.1215, 0.003), crimson, B.chest, { rigid: true });
-    for (const x of [-0.215, -0.1]) m.add(cyl([x - 0.009, y, z], [x + 0.009, y, z], 0.123, 0.004), obsidian, B.chest, { rigid: true });
-    // Outboard face: hub, three spokes, a ring of bolts.
-    m.add(cyl([X0 - 0.022, y, z], [X0 + 0.01, y, z], 0.044, 0.006), steel, B.chest, { rigid: true });
-    m.add(cyl([X0 - 0.03, y, z], [X0 - 0.018, y, z], 0.02, 0.003), brass, B.chest, { rigid: true });
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      m.add(at(frameE([X0 - 0.008, y, z], a, 0, 0), rbox([0, 0.072, 0], [0.008, 0.04, 0.015], 0.005)), iron, B.chest, { rigid: true });
+    // The rotary ammo drum hangs on the right side of the pack, its round face to the rear under a crimson cross-brace.
+    // The belt leaves by a chute on its outboard side (`TIAMAT_MOUNTS.drumPort`) and hangs to the cannon's breech.
+    const cx = -0.325, cy = 1.165, R = 0.135;
+    const Z0 = -0.402, Z1 = -0.252;
+    m.add(cyl([cx, cy, Z0], [cx, cy, Z1], R, 0.014), gunmetal, B.chest, { rigid: true });
+    for (const z of [Z0 + 0.014, Z1 - 0.014]) m.add(cyl([cx, cy, z - 0.014], [cx, cy, z + 0.014], R + 0.009, 0.006), obsidian, B.chest, { rigid: true });
+    m.add(cyl([cx, cy, -0.345], [cx, cy, -0.32], R + 0.0035, 0.003), crimson, B.chest, { rigid: true });
+    // Rear face: hub, cross-brace, a ring of bolts.
+    m.add(cyl([cx, cy, Z0 - 0.02], [cx, cy, Z0 + 0.01], 0.046, 0.006), steel, B.chest, { rigid: true });
+    m.add(cyl([cx, cy, Z0 - 0.03], [cx, cy, Z0 - 0.016], 0.022, 0.003), brass, B.chest, { rigid: true });
+    for (const a of [Math.PI / 4, -Math.PI / 4]) {
+      m.add(at(frameE([cx, cy, Z0 - 0.006], 0, 0, a), rbox([0, 0, 0], [R - 0.008, 0.017, 0.009], 0.004)), crimson, B.chest, { rigid: true });
     }
-    // Saddle bracket to the pack and a strap over the drum.
-    m.add(rbox([-0.115, y + 0.06, -0.235], [0.085, 0.085, 0.045], 0.016), iron, B.chest, { rigid: true });
-    m.add(cut(cyl([-0.172, y, z], [-0.142, y, z], 0.131, 0.004), cyl([-0.18, y, z], [-0.134, y, z], 0.117, 0.002)), darkSteel, B.chest, { rigid: true });
-    // Feed throat on the drum's outboard end: a hooded box whose mouth faces down and forward, with a guide roller on
-    // each lip. The belt goes in at `TIAMAT_MOUNTS.drumPort`, the middle of that mouth, lying across the slot.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      m.add(sphere([cx + Math.cos(a) * (R - 0.022), cy + Math.sin(a) * (R - 0.022), Z0 - 0.004], 0.01), steel, B.chest, { rigid: true });
+    }
+    // Saddle to the pack.
+    m.add(rbox([-0.205, cy + 0.03, -0.32], [0.04, 0.09, 0.06], 0.014), iron, B.chest, { rigid: true });
+    // Feed chute on the drum's outboard side: a neck, then a hooded throat whose mouth faces down and forward, with a
+    // guide roller on each lip. The belt goes in at the middle of that mouth, lying across the slot.
     const port = TIAMAT_MOUNTS.drumPort;
     const tilt = 0.6;
+    m.add(rbox([-0.456, 1.115, -0.31], [0.05, 0.05, 0.048], 0.014), iron, B.chest, { rigid: true });
     const throat = frameE(add(port, [0, 0.052 * Math.cos(tilt), -0.052 * Math.sin(tilt)]), tilt, 0, 0);
     m.add(
       cut(at(throat, taperBox([0.064, 0.06, 0.046], 0.1, 0.12, 0.012)), at(throat, rbox([0, -0.05, 0], [0.056, 0.03, 0.026], 0.004))),
-      slate,
-      B.chest,
-      { rigid: true },
+      slate, B.chest, { rigid: true },
     );
     m.add(at(throat, rbox([0, -0.012, 0], [0.057, 0.008, 0.027], 0.003)), darkSteel, B.chest, { rigid: true });
-    for (const z of [-0.044, 0.044]) {
-      m.add(at(throat, cyl([-0.066, -0.056, z], [0.066, -0.056, z], 0.014, 0.003)), steel, B.chest, { rigid: true });
-    }
+    for (const z of [-0.044, 0.044]) m.add(at(throat, cyl([-0.066, -0.056, z], [0.066, -0.056, z], 0.014, 0.003)), steel, B.chest, { rigid: true });
     m.add(at(throat, rbox([0, 0.03, 0.047], [0.05, 0.008, 0.004], 0.002)), crimson, B.chest, { rigid: true });
-    m.add(rbox([X0 - 0.03, y - 0.02, z + 0.03], [0.04, 0.05, 0.04], 0.012), iron, B.chest, { rigid: true });
+  }
+  {
+    // The howitzer's hinge: a block on the pack's left shoulder with one heavy lug, and a pin standing out of it
+    // (`TIAMAT_MOUNTS.howitzerHinge` is the pin's middle). The swing arm's hub rides the pin, held on by an end cap, and
+    // goes right round the back of it, so nothing else may stand near the pin.
+    const Hn = TIAMAT_MOUNTS.howitzerHinge;
+    m.add(rbox([0.245, Hn[1] - 0.035, Hn[2] + 0.005], [0.07, 0.075, 0.078], 0.018), iron, B.chest, { rigid: true });
+    m.add(rbox([0.25, Hn[1] - 0.035, Hn[2] + 0.005], [0.03, 0.082, 0.084], 0.01), stripedGun, B.chest, { rigid: true });
+    m.add(cyl([Hn[0] - 0.084, Hn[1], Hn[2]], [Hn[0] - 0.054, Hn[1], Hn[2]], 0.056, 0.008), slate, B.chest, { rigid: true });
+    m.add(cyl([Hn[0] - 0.07, Hn[1], Hn[2]], [Hn[0] + 0.062, Hn[1], Hn[2]], 0.022, 0.003), steel, B.chest, { rigid: true });
+    m.add(cyl([Hn[0] + 0.054, Hn[1], Hn[2]], [Hn[0] + 0.07, Hn[1], Hn[2]], 0.034, 0.004), steel, B.chest, { rigid: true });
+    // The stow rest: a padded shelf low on the pack's left side that the folded gun's cradle sits back against.
+    m.add(rbox([0.3, 1.19, -0.335], [0.11, 0.024, 0.04], 0.01), iron, B.chest, { rigid: true });
+    m.add(rbox([0.33, 1.19, -0.38], [0.075, 0.03, 0.008], 0.005), rubber, B.chest, { rigid: true });
   }
 
-  // ---- 7. Thick iron gorget + small, realistic, terrifying horned TIAMAT helmet -----------------------------------
-  m.add(
-    cut(
-      frustum(sk.p(B.neck, 0, -0.045, -0.02), sk.p(B.neck, 0, 0.14, 0.012), 0.2, 0.134, 0.012),
-      cyl(sk.p(B.neck, 0, -0.2, 0), sk.p(B.neck, 0, 0.3, 0), 0.095, 0.003),
-    ),
-    iron,
-    B.chest,
-    { rigid: true },
-  );
+  // ---- 8. Spiked gorget and the horned skull helm ----------------------------------------------------------------
+  // Two tiers: a broad apron over the collarbones and a narrower collar standing in it, open for the neck.
+  const neckBore = cyl(sk.p(B.neck, 0, -0.2, 0), sk.p(B.neck, 0, 0.3, 0), 0.1, 0.003);
+  m.add(cut(frustum(sk.p(B.neck, 0, -0.07, -0.02), sk.p(B.neck, 0, 0.03, -0.006), 0.262, 0.2, 0.014), neckBore), stripedGun, B.chest, { rigid: true });
+  m.add(torus(sk.p(B.neck, 0, 0.03, -0.006), [0, 1, 0], 0.2, 0.013), obsidian, B.chest, { rigid: true });
+  m.add(cut(frustum(sk.p(B.neck, 0, 0.0, -0.01), sk.p(B.neck, 0, 0.1, 0.006), 0.186, 0.14, 0.012), neckBore), iron, B.chest, { rigid: true });
+  m.add(torus(sk.p(B.neck, 0, 0.098, 0.006), [0, 1, 0], 0.14, 0.013), obsidian, B.chest, { rigid: true });
+  for (let i = 0; i < 9; i++) {
+    const a = ((i - 4) / 9) * Math.PI * 1.5;
+    m.add(sphere(sk.p(B.neck, Math.sin(a) * 0.218, -0.005, Math.cos(a) * 0.218 - 0.012), 0.012), steel, B.chest, { rigid: true });
+  }
+  // Spikes round the sides and back of the collar; the front is left open for the jaw.
+  for (const deg of [62, 100, 140, 180, 220, 260, 298]) {
+    const a = (deg * Math.PI) / 180;
+    const dx = Math.sin(a), dz = Math.cos(a);
+    const base = sk.p(B.neck, dx * 0.19, 0.02, dz * 0.19 - 0.006);
+    m.add(cone(base, add(base, [dx * 0.075, 0.125, dz * 0.075]), 0.026, 0.004), tuskSteel, B.chest, { rigid: true });
+  }
   hood(m, sk, rubber, { size: 0.88 });
 
-  // Small, intimidating human-sized hexagonal gunmetal cranium (~0.092 half-width)
-  const helmBase = ellipsoid(P(0, 0.090, 0.006), [0.094, 0.104, 0.104]);
-  const helmFace = rbox(P(0, 0.083, 0.022), [0.086, 0.094, 0.094], 0.026);
-  // Deep horizontal visor slit recess carved across the eyes
-  const visorCut = rbox(P(0, 0.090, 0.118), [0.068, 0.018, 0.048], 0.004);
-  m.add(cut(helmBase, visorCut), gunmetal, B.head, { rigid: true });
-  m.add(cut(helmFace, visorCut), gunmetal, B.head, { rigid: true });
-
-  // Layered slate forehead crown plate + 3 crisp vertical crimson Council forehead war-stripes (portrait lines 469-473)
-  m.add(rbox(P(0, 0.153, 0.056), [0.068, 0.036, 0.054], 0.012), slate, B.head, { rigid: true });
-  m.add(rbox(P(0, 0.160, 0.098), [0.010, 0.034, 0.018], 0.003), crimson, B.head, { rigid: true });
-  for (const s of BOTH) {
-    m.add(rbox(P(s * 0.028, 0.156, 0.094), [0.0085, 0.028, 0.016], 0.003), crimson, B.head, { rigid: true });
-  }
-
-  // Heavy scowling V-brow armor overhanging the eyes
-  for (const s of BOTH) {
-    m.add(
-      at(frameE(P(s * 0.036, 0.113, 0.102), 0.16, -s * 0.14, -s * 0.24), rbox([0, 0, 0], [0.040, 0.011, 0.022], 0.004)),
-      slate,
-      B.head,
-      { rigid: true },
-    );
-    // Fierce glowing crimson-amber ocular lenses recessed inside the dark visor slit
-    m.add(
-      at(frameE(P(s * 0.034, 0.090, 0.096), 0, -s * 0.12, -s * 0.16), rbox([0, 0, 0], [0.020, 0.0072, 0.010], 0.002)),
-      eyeGlow,
-      B.head,
-      { rigid: true },
-    );
-    // Tiny temple sub-optic dots
-    m.add(sphere(P(s * 0.072, 0.094, 0.078), 0.006), eyeGlow, B.head, { rigid: true });
-    // Armored cheekbone plates
-    m.add(
-      at(frameE(P(s * 0.068, 0.050, 0.068), 0, s * 0.25, -s * 0.1), rbox([0, 0, 0], [0.024, 0.034, 0.038], 0.009)),
-      slate,
-      B.head,
-      { rigid: true },
-    );
-  }
-
-  // Armored lower jaw / vocoder respirator grille with subtle dark-ember furnace + 4 sharp upward-jutting titanium tusks
-  m.add(rbox(P(0, 0.026, 0.076), [0.058, 0.036, 0.044], 0.011), iron, B.head, { rigid: true });
-  m.add(rbox(P(0, 0.030, 0.106), [0.038, 0.013, 0.012], 0.003), ventAmber, B.head, { rigid: true });
-  for (let i = -2; i <= 2; i++) {
-    m.add(rbox(P(i * 0.014, 0.030, 0.116), [0.0042, 0.022, 0.009], 0.0012), darkSteel, B.head, { rigid: true });
+  // The skull: a round dome, a heavy brow over deep sockets, cheekbones, and a boxed ventilator for a jaw.
+  const dome = ellipsoid(P(0, 0.1, -0.004), [0.099, 0.108, 0.112]);
+  const face = rbox(P(0, 0.072, 0.03), [0.084, 0.078, 0.09], 0.03);
+  m.add(dome, obsidian, B.head, { rigid: true });
+  m.add(face, gunmetal, B.head, { rigid: true, k: 0.012 });
+  // Three stripes over the dome, front to back, chipped.
+  for (const [x, hw] of [[0, 0.013], [-0.04, 0.0095], [0.04, 0.0095]] as const) {
+    const bar = rbox(P(x, 0.16, -0.01), [hw, 0.08, 0.12], 0.002);
+    m.paint(displace(bar, (px, py, pz) => fbm(px * 70, py * 70, pz * 70, 3) * 0.011, 0.008), crimson, 0.002);
   }
   for (const s of BOTH) {
-    // Inner larger upward-jutting titanium tusks
-    m.add(cone(P(s * 0.036, 0.004, 0.112), P(s * 0.046, 0.064, 0.124), 0.0125, 0.0025), tuskSteel, B.head, { rigid: true });
-    // Outer secondary fangs
-    m.add(cone(P(s * 0.056, 0.014, 0.098), P(s * 0.068, 0.060, 0.108), 0.0095, 0.002), tuskSteel, B.head, { rigid: true });
+    // Brow: a thick ridge slanting down to the nose, so the sockets scowl.
+    m.add(at(frameE(P(s * 0.04, 0.118, 0.098), 0.2, -s * 0.2, -s * 0.34), rbox([0, 0, 0], [0.046, 0.015, 0.026], 0.006)), slate, B.head, { rigid: true });
+    // Socket: cut deep and dark, with a slanted burning eye at the back of it.
+    m.cut(at(frameE(P(s * 0.039, 0.089, 0.118), 0, 0, -s * 0.3), ellipsoid([0, 0, 0], [0.03, 0.017, 0.034])), { k: 0.004, mat: obsidian });
+    m.add(at(frameE(P(s * 0.036, 0.089, 0.092), 0, -s * 0.1, -s * 0.3), ellipsoid([0, 0, 0], [0.02, 0.0085, 0.01])), eyeGlow, B.head, { rigid: true });
+    // Cheekbone and the plate under it.
+    m.add(at(frameE(P(s * 0.066, 0.056, 0.082), 0.1, s * 0.3, -s * 0.2), rbox([0, 0, 0], [0.026, 0.02, 0.034], 0.008)), slate, B.head, { rigid: true });
+    m.add(at(frameE(P(s * 0.074, 0.02, 0.05), 0, s * 0.25, -s * 0.08), rbox([0, 0, 0], [0.02, 0.036, 0.042], 0.009)), iron, B.head, { rigid: true });
+    // Temple bolt.
+    m.add(sphere(P(s * 0.094, 0.085, 0.03), 0.011), steel, B.head, { rigid: true });
   }
-
-  // Twin heavy, wide-swept armored biomechanical ogre horns (thicker bases, realistic aggressive sweep — not spindly antennae!)
+  // Nasal cavity.
+  m.cut(cone(P(0, 0.07, 0.125), P(0, 0.044, 0.125), 0.006, 0.02), { k: 0.003, mat: obsidian });
+  // Upper teeth: a steel bar scored into teeth.
+  m.add(rbox(P(0, 0.03, 0.112), [0.045, 0.012, 0.012], 0.004), tuskSteel, B.head, { rigid: true });
+  for (let i = -3; i <= 3; i++) m.cut(rbox(P(i * 0.0125 + 0.006, 0.028, 0.124), [0.0022, 0.012, 0.01], 0.001), { mat: obsidian });
+  // Ventilator: a box with a dull ember behind five slats.
+  m.add(rbox(P(0, -0.006, 0.088), [0.04, 0.03, 0.04], 0.01), iron, B.head, { rigid: true });
+  m.add(rbox(P(0, -0.006, 0.122), [0.028, 0.018, 0.008], 0.003), ventAmber, B.head, { rigid: true });
+  for (let i = -2; i <= 2; i++) m.add(rbox(P(i * 0.0115, -0.006, 0.13), [0.0036, 0.022, 0.006], 0.0012), obsidian, B.head, { rigid: true });
   for (const s of BOTH) {
-    const base = P(s * 0.078, 0.150, 0.020);
-    m.add(cyl(P(s * 0.064, 0.142, 0.016), P(s * 0.100, 0.165, 0.026), 0.032, 0.006), iron, B.head, { rigid: true });
-    m.add(torus(P(s * 0.098, 0.163, 0.026), norm([s * 0.80, 0.56, 0.22]), 0.030, 0.0055), collarGlow, B.head, { rigid: true });
-
-    const hornPts = spline([
-      base,
-      P(s * 0.155, 0.192, 0.040),
-      P(s * 0.215, 0.252, 0.062),
-      P(s * 0.192, 0.312, 0.084),
-    ], 14);
-    m.add(tube(hornPts, t => 0.029 * (1 - t * 0.72)), hornMat, B.head, { rigid: true });
-    // Armored ridge collar midway along each horn
-    m.add(torus(P(s * 0.155, 0.192, 0.040), norm([s * 0.72, 0.64, 0.25]), 0.024, 0.0045), darkSteel, B.head, { rigid: true });
-    // Sharpened bone-steel horn tip
-    m.add(cone(P(s * 0.204, 0.282, 0.072), P(s * 0.186, 0.332, 0.092), 0.012, 0.0025), hornTip, B.head, { rigid: true });
+    // Four tusks: a long pair from the corners of the jaw, a shorter pair beside the ventilator.
+    const big = spline([P(s * 0.06, -0.03, 0.09), P(s * 0.08, 0.012, 0.126), P(s * 0.09, 0.064, 0.142), P(s * 0.084, 0.118, 0.138)], 10);
+    m.add(tube(big, t => 0.0215 * (1 - t * 0.8)), tuskBone, B.head, { rigid: true });
+    m.add(torus(P(s * 0.063, -0.02, 0.097), norm([s * 0.3, 0.7, 0.6]), 0.023, 0.007), obsidian, B.head, { rigid: true });
+    const small = spline([P(s * 0.03, -0.036, 0.12), P(s * 0.04, 0.0, 0.146), P(s * 0.043, 0.046, 0.153)], 8);
+    m.add(tube(small, t => 0.0145 * (1 - t * 0.78)), tuskBone, B.head, { rigid: true });
+  }
+  // Horns: thick at the temple, sweeping out and then up, ribbed like bone, with an iron collar at the root.
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.066, 0.132, 0.004), P(s * 0.11, 0.146, 0.008), 0.04, 0.008), iron, B.head, { rigid: true });
+    m.add(torus(P(s * 0.108, 0.145, 0.008), norm([s * 0.94, 0.3, 0.08]), 0.039, 0.007), obsidian, B.head, { rigid: true });
+    const pts = spline([
+      P(s * 0.088, 0.14, 0.006),
+      P(s * 0.165, 0.152, 0.018),
+      P(s * 0.226, 0.2, 0.034),
+      P(s * 0.242, 0.272, 0.046),
+      P(s * 0.218, 0.335, 0.054),
+    ], 18);
+    m.add(tube(pts, t => 0.036 * (1 - t * 0.8), { ribs: 52, ribDepth: 0.0028 }), hornMat, B.head, { rigid: true });
+    m.add(cone(pts[15]!, add(pts[18]!, scale(norm(sub(pts[18]!, pts[16]!)), 0.02)), 0.012, 0.002), hornTip, B.head, { rigid: true });
   }
 
   return sockets;

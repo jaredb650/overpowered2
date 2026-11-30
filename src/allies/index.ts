@@ -109,6 +109,14 @@ export interface AllyRayHit {
   point: THREE.Vector3;
 }
 
+export interface ShootableAllyHit {
+  distance: number;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  headshot: boolean;
+  hit(damage: number, point: THREE.Vector3, dir: THREE.Vector3, source: string, headshot: boolean): void;
+}
+
 interface Posed {
   setPosture?(name: PostureName): void;
 }
@@ -120,6 +128,10 @@ export class AllySystem implements GameSystem {
   breach: { point: THREE.Vector3; yaw: number } | null = null;
   /** Optional provider of non-infantry Foes (e.g., friendly AI armor for enemy AT rocketeers, or FOB Core). */
   extraFoeProvider: ((soldier: Soldier) => Foe | null) | null = null;
+  /** Optional player-weapon raycast target for heavy allies (e.g., TIAMAT armor damage testing). */
+  shootableProvider: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null = null;
+  /** Optional explosion splash damage receiver for shootable heavy allies. */
+  blastReceiver: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
   /** Milliseconds this system took last frame, for the bench. */
   cpuMs = 0;
   /**

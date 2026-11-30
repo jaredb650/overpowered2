@@ -634,6 +634,23 @@ export class Combat implements CombatSystem {
         return;
       }
 
+      // Shootable heavy allies (e.g., TIAMAT): allow the player to test shots against his armor without turning him hostile.
+      const allyMaxDist = count > 0 ? st.hits[0]!.distance : limit;
+      const allyHit = !watching ? c.allies?.shootableProvider?.(st.origin, st.dir, allyMaxDist) ?? null : null;
+      if (allyHit) {
+        let allyDmg = damage * damageKept(budget);
+        if (falloff) allyDmg *= rangeFalloff(falloff, flown + allyHit.distance);
+        st.end.copy(allyHit.point);
+        allyHit.hit(allyDmg, allyHit.point, st.dir, spec.source, allyHit.headshot);
+        c.hud.hitMarker(allyHit.headshot ? 'head' : spec.armorPiercing ? 'armorThrough' : 'armor');
+        if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
+        if (spec.blastRadius) this.bulletBlast(st.end, allyHit.normal, allyDmg, spec);
+        else if (burst) this.bursts.at(st.end, allyHit.normal, burst, spec.source, null);
+        r.hitEnemy = true;
+        if (allyHit.headshot) r.headshot = true;
+        return;
+      }
+
       // A friend's round (co-op, `watching`) marks the corpses on this screen as the player's own does: bodies on the floor
       // are each screen's own, and nothing of it is a fact (gore/index.ts `damageCorpse` decides and raises nothing).
       if (!spec.skipCorpses) this.hitCorpses(st, firstStop, damage * damageKept(budget), spec);
@@ -1283,6 +1300,9 @@ export class Combat implements CombatSystem {
     // Co-op guest, a blast the host already counted (`playerOnly`): no enemy is hurt from here, or it would be hurt twice.
     const hit = spec.playerOnly ? this.noHits : this.blastEnemies(center, spec, id);
     if (!spec.playerOnly) c.enemies.vehicles?.blast(center, spec);
+    if (!spec.playerOnly && !spec.source.startsWith('ally_tiamat_')) {
+      c.allies?.blastReceiver?.(center, radius, spec.damage, spec.source);
+    }
     // After the damage, so a body this blast kills is thrown by it like any other, and not only the bodies already dead.
     c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
     this.blastPlayer(center, spec);
