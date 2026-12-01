@@ -1532,7 +1532,7 @@ export class EnemyManager implements EnemySystem {
     if (t) {
       e.tankBlown = true;
       ctx.combat.explode(e.center, {
-        radius: t.radius * STRAY_TANK_RADIUS, damage: t.damage * STRAY_TANK_DAMAGE * e.damageMul, kind: 'enemy', source: e.id, team: 'enemy',
+        radius: t.radius * STRAY_TANK_RADIUS, damage: t.damage * STRAY_TANK_DAMAGE * e.damageMul, kind: t.kind ?? 'enemy', source: e.id, team: 'enemy',
       });
     }
     ctx.gore.gib(e.char, e.center, 300);

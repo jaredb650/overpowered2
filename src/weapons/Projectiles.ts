@@ -17,6 +17,7 @@ import { ROCKET_LASER } from './laser';
 import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
+import { AcidPuddleSystem } from './acid';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { isGuest } from '../core/coop';
@@ -213,11 +214,11 @@ function createProjectile(): Projectile {
 }
 
 const DEFAULT_TRAIL: Record<ProjectileKind, ProjectileTrail> = {
-  rocket: 'smoke', shell: 'rings', grenade: 'none', bullet: 'none', plasma: 'sparks', stake: 'none',
+  rocket: 'smoke', shell: 'rings', grenade: 'none', bullet: 'none', plasma: 'sparks', stake: 'none', acid: 'acid',
 };
 
 const DEFAULT_LIFE: Record<ProjectileKind, number> = {
-  rocket: 6, shell: 5, grenade: 8, bullet: 5, plasma: 5, stake: 3,
+  rocket: 6, shell: 5, grenade: 8, bullet: 5, plasma: 5, stake: 3, acid: 6,
 };
 
 export class Projectiles {
@@ -255,10 +256,12 @@ export class Projectiles {
   };
 
   readonly wp: WpCloud;
+  readonly acid: AcidPuddleSystem;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
     this.wp = new WpCloud(ctx);
+    this.acid = new AcidPuddleSystem(ctx);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -281,6 +284,7 @@ export class Projectiles {
     for (let i = this.live.length - 1; i >= 0; i--) this.retire(i);
     this.pendingCount = 0;
     this.wp.reset();
+    this.acid.reset();
     this.visuals.clear();
   }
 
@@ -448,6 +452,7 @@ export class Projectiles {
   update(dt: number): void {
     this.drainPins();
     this.wp.update(dt);
+    this.acid.update(dt);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -1516,6 +1521,15 @@ export class Projectiles {
         p.lastTrail.lerp(p.position, (n * PLASMA_WAKE) / gap);
         break;
       }
+      case 'acid':
+        if (p.smokeClock >= 0.032 && moved) {
+          p.smokeClock = 0;
+          p.lastTrail.copy(p.position);
+          const tail = this.behind(p, 0.22, at);
+          fx.smoke(tail, 0x4dff22, 0.28, 0.34);
+          fx.sparks(tail, p.velocity, 1, 0x8eff38);
+        }
+        break;
     }
   }
 

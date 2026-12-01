@@ -444,6 +444,78 @@ export function rocket(t: RocketTuning): AttackDef {
   };
 }
 
+export interface AcidLobTuning {
+  name: string;
+  range: readonly [number, number];
+  damage: number;
+  radius: number;
+  /** Nominal horizontal launch speed (m/s). Gravity arcs the glob over cover onto the target. */
+  speed: number;
+  gravity?: number;
+  windup: number;
+  cooldown: readonly [number, number];
+  requires?(e: Enemy): boolean;
+}
+
+/** Parabolic toxic bile lob: no laser sight, arcs green acid globs over cover that splash into bubbling acid pools. */
+export function acidLob(t: AcidLobTuning): AttackDef {
+  const g = t.gravity ?? 16;
+  return {
+    name: t.name,
+    range: t.range,
+    los: true,
+    token: 'ranged',
+    cooldown: t.cooldown,
+    windup: t.windup,
+    active: 0.12,
+    shots: 1,
+    recover: 0.55,
+    moveMul: 0.15,
+    requires: t.requires,
+    begin(e, w) {
+      e.face = 'player';
+      e.char.anim.play('throw', 0.8);
+      w.ctx.audio.play('vox_stalker_hiss', { position: e.center, volume: 0.72, pitch: 1.12 });
+    },
+    fire(e, w) {
+      muzzleOf(e, _muzzle);
+      const dx0 = w.player.position.x - _muzzle.x;
+      const dz0 = w.player.position.z - _muzzle.z;
+      const horizDist = Math.max(2, Math.hypot(dx0, dz0));
+      const flightTime = clamp(horizDist / Math.max(8, t.speed), 0.35, 2.35);
+
+      // Lead player gently on foot so moving strafes can dodge while standing still gets splashed.
+      const lead = w.player.mount !== 'foot' ? 0.6 : 0.35;
+      _target.copy(w.player.position).addScaledVector(w.player.velocity, flightTime * lead);
+      const dx = _target.x - _muzzle.x;
+      const dy = _target.y + 0.15 - _muzzle.y;
+      const dz = _target.z - _muzzle.z;
+
+      _vel.set(
+        dx / flightTime,
+        (dy + 0.5 * g * flightTime * flightTime) / flightTime,
+        dz / flightTime,
+      );
+      _dir.copy(_vel).normalize();
+      shake(e, _dir);
+
+      w.ctx.combat.spawnProjectile({
+        origin: _muzzle,
+        velocity: _vel,
+        kind: 'acid',
+        team: 'enemy',
+        damage: t.damage * e.damageMul,
+        source: e.id,
+        gravity: g,
+        explosion: { radius: t.radius, damage: t.damage * e.damageMul, kind: 'acid', selfDamage: 1 },
+        lifetime: 6,
+      });
+      w.ctx.fx.smoke?.(_muzzle, 0x55ff22, 0.55, 0.45);
+      w.ctx.audio.play('flesh_slosh', { position: _muzzle, volume: 0.85, pitch: 1.15, pitchJitter: 0.1 });
+    },
+  };
+}
+
 export interface SniperTuning {
   name: string;
   range: readonly [number, number];

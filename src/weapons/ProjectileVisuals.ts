@@ -9,7 +9,7 @@ import { TUNING } from './data';
 import type { Projectile, ProjectileKind } from './Projectiles';
 
 const CAPACITY: Record<ProjectileKind, number> = {
-  rocket: 48, shell: 64, grenade: 32, bullet: 192, plasma: 64, stake: 24,
+  rocket: 48, shell: 64, grenade: 32, bullet: 192, plasma: 64, stake: 24, acid: 48,
 };
 
 /** Per tracer kind: enemy bullets and bolts read by colour alone. */
@@ -328,6 +328,15 @@ export class ProjectileVisuals {
       grenade: layer(new THREE.IcosahedronGeometry(0.11, 1), basic(hdr(0x3a4a3a, 1)), CAPACITY.grenade),
       bullet: layer(new THREE.CapsuleGeometry(0.035, 1, 2, 6), basic(WHITE.clone()), CAPACITY.bullet),
       plasma: layer(new THREE.IcosahedronGeometry(0.2, 0), basic(WHITE.clone()), CAPACITY.plasma),
+      acid: layer(
+        merged([
+          new THREE.IcosahedronGeometry(0.22, 1),
+          rotated(new THREE.IcosahedronGeometry(0.14, 1), 0.04, -0.22, 0.03),
+          rotated(new THREE.IcosahedronGeometry(0.09, 0), -0.05, -0.38, -0.02),
+        ]),
+        basic(hdr(0x62ff24, 2.3)),
+        CAPACITY.acid,
+      ),
       stake: layer(stakeBody(), basic(hdr(0x9aa4ad, 1)), CAPACITY.stake + TUNING.stake.maxStuck),
       // An exploding bolt's light, on its tail, lit with each beep.
       blink: layer(new THREE.IcosahedronGeometry(0.07, 1), basic(hdr(0xff1008, 4)), CAPACITY.stake),
@@ -559,6 +568,13 @@ export class ProjectileVisuals {
         const k = p.size;
         const at = this.put(L.plasma, pos, this.quat, k, 1.6 * k, k);
         if (at >= 0) L.plasma.mesh.setColorAt(at, this.tints.get(p) ?? WHITE);
+        break;
+      }
+      case 'acid': {
+        const k = p.size || 1;
+        p.spin += dt * 9;
+        const stretch = 1 + Math.sin(p.spin) * 0.14;
+        this.put(L.acid, pos, this.quat, k * (1.05 / stretch), k * 1.25 * stretch, k * (1.05 / stretch));
         break;
       }
     }

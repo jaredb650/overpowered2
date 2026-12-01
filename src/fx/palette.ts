@@ -29,6 +29,8 @@ export const CHIP = {
   dirt: hot(0x5c4f40, 0.85),
   ice: hot(0x9fe6ff, 1.1),
   iceWhite: hot(0xe6f8ff, 1.3),
+  acid: hot(0x3ce820, 1.25),
+  acidBright: hot(0xb4ff44, 1.45),
 };
 
 export const SPARK = {
@@ -40,6 +42,7 @@ export const SPARK = {
   red: hot(0xff2010, 3),
   magenta: hot(0xff2299, 3),
   ember: hot(0xff5a10, 2.6),
+  acid: hot(0x66ff28, 4.2),
 };
 
 /**

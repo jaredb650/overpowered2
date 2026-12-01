@@ -145,9 +145,67 @@ function docketBay(k: Kit, spec: MapSpec, x: number, z: number, n: '1' | '2' | '
   patch(k, 'asphalt', TONE.soot, x - 1.1, z - 1.6, x + 1.3, z + 1.8, 0.014);
 }
 
+/**
+ * Downed Packmule transport wreck right between the Pad and Line One (`x=-18.5, z=88`): tilted olive fuselage,
+ * shattered nose, snapped rotor blades, burnt tail boom, and an open east cabin door with a pintle cradle where
+ * the player rips off the TROMMEL rotary cannon (`[-13.5, 0, 88]`).
+ */
+function downedPackmule(k: Kit, spec: MapSpec): void {
+  const g = k.geo;
+  const cx = -18.4, cz = 88.0;
+  // Scorch mark & shallow crash crater under the belly.
+  patch(k, 'asphalt', TONE.soot, cx - 3.6, cz - 3.0, cx + 3.6, cz + 3.0, 0.015);
+  crater(k, cx - 1.2, cz + 0.5, 2.4);
+
+  // Tilted hull: pitched slightly down at the nose, rolled slightly toward the open east door.
+  k.push(cx, 0, cz, 0.28, -0.06, -0.14);
+  // Crushed landing skids.
+  g.use('steelDark').tint(0.65);
+  for (const sx of [-1.25, 1.25]) {
+    g.bevel(sx, 0.12, 0.2, 0.08, 0.08, 2.4, 0.02);
+    for (const sz of [-1.2, 1.2]) g.cyl(sx, 0.16, sz, sx * 0.78, 0.65, sz, 0.06, 0.06, 6, false, true);
+  }
+  // Main cargo cabin + nose cockpit + engine cowling.
+  g.use('panel').tint(0.36, 0.42, 0.34);
+  g.bevel(0, 1.38, 0.2, 1.35, 0.88, 2.55, 0.16);
+  // Sloped armored nose & cracked cockpit visor.
+  g.bevel(0, 1.12, -2.55, 1.05, 0.62, 0.95, 0.14);
+  g.use('glass').tint(0.18, 0.22, 0.24).bevel(0, 1.56, -2.55, 0.92, 0.34, 0.68, 0.06);
+  // Dorsal turbine cowling & burnt exhaust stacks.
+  g.use('steelDark').tint(0.75).bevel(0, 2.42, 0.4, 0.78, 0.34, 1.65, 0.08);
+  g.use('steel').tint(0.55).cyl(-0.52, 2.42, 1.9, -0.58, 2.46, 2.5, 0.22, 0.26, 8, false, true);
+  g.cyl(0.52, 2.42, 1.9, 0.58, 2.46, 2.5, 0.22, 0.26, 8, false, true);
+  // Snapped tail boom & bent vertical fin.
+  g.use('panel').tint(0.34, 0.4, 0.32);
+  g.cyl(0, 1.65, 2.6, 0.35, 1.25, 5.2, 0.46, 0.24, 8, false, true);
+  g.bevel(0.45, 1.95, 5.15, 0.12, 0.85, 0.48, 0.04);
+  // Hazard stripe along cabin flank & glowing emergency cabin strip.
+  g.use('hazard').tint(1).box(1.37, 0.72, 0.2, 0.01, 0.16, 2.2, FACE.px);
+  g.use('emissiveOrange').box(1.26, 1.88, 0.0, 0.02, 0.06, 1.25, FACE.px);
+  // Main rotor mast + two twisted broken rotor blades splayed across the dirt.
+  g.use('steelDark').tint(0.8);
+  g.cyl(0, 2.7, 0.1, 0, 3.25, 0.1, 0.16, 0.18, 8, false, true);
+  g.bevel(-2.2, 2.55, -0.4, 2.2, 0.04, 0.18, 0.01);
+  g.bevel(1.4, 2.85, 1.5, 1.5, 0.04, 0.18, 0.01);
+  // Pintle swing-arm protruding out of the open east cargo door toward the player pickup.
+  g.use('steel').tint(0.85);
+  g.cyl(1.32, 1.05, 0.0, 2.05, 1.05, 0.0, 0.07, 0.06, 6, false, true);
+  g.bevel(2.05, 1.08, 0.0, 0.18, 0.18, 0.18, 0.03);
+  k.pop();
+
+  // Warm emergency spotlight right over the door-mounted TROMMEL pintle (`[-13.5, 0, 88]`).
+  beacon(k, cx + 1.8, 2.55, cz, 'emissiveOrange', 0.24);
+  k.light(-13.5, 2.4, 88, 'orange', 22, 12);
+
+  // Solid hull collider kept cleanly inside `[-21.2..-15.6, 85.4..90.6]` so `[-13.5, 0, 88]` stays walkable.
+  k.collide(cx, 1.35, cz, 2.6, 1.35, 2.5, 'metal', false);
+  spec.plan?.blocks.push({ x0: cx - 2.8, z0: cz - 2.7, x1: cx + 2.8, z1: cz + 2.7 });
+}
+
 function yard(k: Kit, spec: MapSpec): void {
   const g = k.geo;
   overwatchMast(k, spec);
+  downedPackmule(k, spec);
   docketBay(k, spec, SUMP_RIM_ANCHORS[A.docketWest].at[0], SUMP_RIM_ANCHORS[A.docketWest].at[2], '1');
   docketBay(k, spec, SUMP_RIM_ANCHORS[A.docketMid].at[0], SUMP_RIM_ANCHORS[A.docketMid].at[2], '2');
   docketBay(k, spec, SUMP_RIM_ANCHORS[A.docketEast].at[0], SUMP_RIM_ANCHORS[A.docketEast].at[2], '3');
@@ -276,26 +334,24 @@ function trench(k: Kit, spec: MapSpec): void {
     spec.plan?.doors.push({ x: cx, z: e.z1, dx: 0, dz: -1, w });
   }
 
-  // The rack alcove: a niche in the rear wall under a concrete lintel, shelved, with the one warm lamp on the line.
-  const al = RACK_ALCOVE, [rx, , rz] = SUMP_RIM_RACKS[SUMP_RACKS.lineHeavy].at;
+  // Supply alcove in the trench rear wall under a concrete lintel, shelved, with a warm work lamp.
+  const al = RACK_ALCOVE, rx = (al.x0 + al.x1) / 2, rz = (al.z0 + al.z1) / 2;
   ground(k, 'dirt', TONE.slagDark, [al], fy, 1.4, 2);
   revet(k, al.x1, al.z1, al.x0, al.z1, fy, 0);
   revet(k, al.x0, al.z1, al.x0, al.z0, fy, 0);
   revet(k, al.x1, al.z0, al.x1, al.z1, fy, 0);
   paint(g, TONE.conc, 0.82);
   k.block('concrete', al.x0 - 0.5, 0.02, al.z0 - 0.35, al.x1 + 0.5, 0.46, al.z1 + 0.5, 0.08);
-  g.tint(1).use('hazard').box((al.x0 + al.x1) / 2, 0.24, al.z0 - 0.355, (al.x1 - al.x0) / 2, 0.12, 0.005, FACE.nz);
+  g.tint(1).use('hazard').box(rx, 0.24, al.z0 - 0.355, (al.x1 - al.x0) / 2, 0.12, 0.005, FACE.nz);
   g.use('steelDark');
-  for (const y of [fy + 0.5, fy + 1.0]) g.bevel((al.x0 + al.x1) / 2, y, al.z1 - 0.3, (al.x1 - al.x0) / 2 - 0.25, 0.025, 0.24, 0.01);
+  for (const y of [fy + 0.5, fy + 1.0]) g.bevel(rx, y, al.z1 - 0.3, (al.x1 - al.x0) / 2 - 0.25, 0.025, 0.24, 0.01);
   for (const [dx, y, w] of [[-1.1, fy + 0.66, 0.34], [-0.3, fy + 0.66, 0.26], [0.7, fy + 0.62, 0.4], [-0.8, fy + 1.15, 0.3], [0.5, fy + 1.14, 0.28]] as const) {
-    g.use('panel').tint(0.46, 0.5, 0.42).bevel((al.x0 + al.x1) / 2 + dx, y, al.z1 - 0.32, w, 0.13, 0.17, 0.02);
+    g.use('panel').tint(0.46, 0.5, 0.42).bevel(rx + dx, y, al.z1 - 0.32, w, 0.13, 0.17, 0.02);
   }
   g.tint(1);
-  wallLamp(k, (al.x0 + al.x1) / 2, fy + 1.35, al.z1 - 0.04, NORTH, 'orange', 0, 6);
+  wallLamp(k, rx, fy + 1.35, al.z1 - 0.04, NORTH, 'orange', 0, 6);
   k.light(rx, fy + 1.3, rz + 0.6, 'orange', 12, 7);
-  // The rack's plinth: a steel plate on the duckboards, so the place reads before the rack is on it.
   g.use('steelDark').bevel(rx, fy + 0.05, rz, 1.1, 0.03, 0.5, 0.02);
-  g.use('emissiveOrange').box(rx, fy + 0.085, rz - 0.44, 0.9, 0.004, 0.02, FACE.py);
 
   // Cold work lamps along the rear wall.
   for (const x of [-27.6, -17.5, -2, 2.6]) wallLamp(k, x, fy + 1.25, zr - 0.06, NORTH, 'white', 7, 7);

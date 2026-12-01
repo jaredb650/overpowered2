@@ -1459,7 +1459,7 @@ export class DamageModel {
     this.blowing++;
     ctx.combat.explode(e.center, {
       radius: t.radius * (stray ? STRAY_TANK_RADIUS : 1), damage: t.damage * e.damageMul * (stray ? STRAY_TANK_DAMAGE : 1),
-      kind: stray ? 'enemy' : 'barrel', source: stray ? e.id : d.source, team: stray ? 'enemy' : 'player', selfDamage: TANK_SELF_DAMAGE,
+      kind: t.kind ?? (stray ? 'enemy' : 'barrel'), source: stray ? e.id : d.source, team: stray ? 'enemy' : 'player', selfDamage: TANK_SELF_DAMAGE,
     });
     this.blowing--;
     if (kept) copyFacts(this.found, kept);

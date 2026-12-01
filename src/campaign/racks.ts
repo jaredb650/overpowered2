@@ -57,8 +57,12 @@ export class Racks {
       }
       ctx.weapons.switchTo(rack.weapon);
       ctx.fx.pickupSparkle(_v, COLOR);
-      ctx.audio.play('pickup_generic');
-      if (rack.hidden) {
+      const tearOff = !!rack.label && /tear|rip|pintle|hinge/i.test(rack.label);
+      ctx.audio.play(tearOff ? 'metal_clang' : 'pickup_generic');
+      if (tearOff) {
+        ctx.audio.play('minigun_spinup');
+        ctx.hud.feed?.(`${WEAPONS[rack.weapon].name} TORN OFF DOOR MOUNT`, COLOR);
+      } else if (rack.hidden) {
         ctx.hud.feed?.(`SECRET CACHE: ${rack.label ?? WEAPONS[rack.weapon].name}`, COLOR);
       }
       rack.took();

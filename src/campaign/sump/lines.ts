@@ -127,7 +127,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'Senior Asset Tiamat is holding the Eastern Rim. You are attached to the 14th Recoveries to clear the Western Approach, descend the Haul Ramp, and terminate the blockage in the Kettle.',
+    'The 14th Recoveries are pinned on Line One with two gun trucks. Reinforce the Western Approach, breach The Spoil, descend the Haul Ramp, and terminate the blockage in the Kettle.',
   ),
   line(
     M.rim,
@@ -135,7 +135,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'HAHAHA! THE LITTLE RED-GOGGLES RAT IS BACK ON MY CHANNEL! HURRY UP AND GET DOWN HERE, CONTRACTOR — THESE ROTTING MEAT-BAGS ARE ALREADY STACKED TO MY KNEES!',
+    'HAHAHA! THE LITTLE RED-GOGGLES RAT IS HEADED INTO THE SUMP! TRY NOT TO DIE ON LINE ONE, CONTRACTOR — IF ANYTHING BIG CRAWLS OUT OF THAT PIT, I AM DROPPING STRAIGHT OUT OF ORBIT FOR IT!',
   ),
   line(
     M.rim,
@@ -143,7 +143,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'Tiamat, remain strictly on the Eastern Rim. Contractor: surface air support is leased per sortie. Underground losses are non-refundable.',
+    'Tiamat, remain on orbital standby until heavy contact is confirmed. Contractor: underground losses are non-refundable.',
   ),
 
   // Section 2: flyin (5 lines)
@@ -153,15 +153,15 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'orders',
     V.airLead,
-    'Packmule One circling the basin rim! Man that door gun and sweep the parapet — clear the Drones rising out of the pit before we drop to the pad!',
+    'Packmule One orbiting Line One! Man that door gun and pour fire into the husk horde down below — the 14th Recoveries are getting swarmed!',
   ),
   line(
     M.rim,
     'mission.sump.rim.tiamat.flyin_debut',
-    SP.tiamat,
-    'orders',
-    V.tiamat,
-    'WITNESS PERFECTION, LITTLE CLONE! TWO EYE-BEAMS, ONE HUNDRED AND FIVE MIL MORTARS, AND A SEVENTY-FIVE METRE FASTBALL! THAT IS HOW YOU CLEAR A BREACH!',
+    SP.radio,
+    'urgent',
+    V.airRadio,
+    "14th Recoveries to Packmule! We're holding the parapet with two gun trucks, but the husks just keep pouring out of The Spoil — rake that slope!",
   ),
   line(
     M.rim,
@@ -169,7 +169,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'LEDGER on tactical net. Warrant and Audit are hot along the North Rim. Keep your door gun on the climbing Drones so the birds stay clean.',
+    "LEDGER on tactical net. Endless waves of husks pushing Line One from the slag heaps. Dump everything you've got from the door gun until touchdown.",
   ),
   line(
     M.rim,
@@ -177,7 +177,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    'Warrant One breaking right! Six Drones climbing straight into your door arc, Packmule — swat them out of the smoke!',
+    'Another massive wave boiling over the south ridge! Keep that door gun hot, Packmule — chew them up before we hit the pad!',
   ),
   line(
     M.rim,
@@ -193,9 +193,9 @@ export const SUMP_LINES: readonly SumpLine[] = [
     M.rim,
     'mission.sump.rim.radio.line_welcome',
     SP.radio,
-    'orders',
+    'urgent',
     V.airRadio,
-    "14th Recoveries holding Line One! There's a heavy Buzzsaw on the parapet rack — grab it and hold the trench while our Levy tanks warm up!",
+    "Thank god reinforcements are here — wait... hold on. You're the ONLY one they sent?! Where's the rest of the platoon?!",
   ),
   line(
     M.rim,
@@ -203,7 +203,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    'Bombers on the slope! Glowing fuel tanks running straight for the middle Docket — shoot those tanks before they reach the carrier!',
+    'Bombers charging the parapet! Glowing fuel tanks running straight at our trench — shoot those tanks before they reach the line!',
   ),
   line(
     M.rim,
@@ -216,10 +216,10 @@ export const SUMP_LINES: readonly SumpLine[] = [
   line(
     M.rim,
     'mission.sump.rim.tiamat.line_east_brag',
-    SP.tiamat,
-    'orders',
-    V.tiamat,
-    'STAY ON YOUR MUD-BANK, LITTLE CLONE! THE EAST RIM BELONGS TO TIAMAT! COME ON, YOU LIMPING OFFAL — LET ME HEAR YOUR RIBS SNAP!',
+    SP.radio,
+    'urgent',
+    V.airRadio,
+    '...oh shit. Did he just rip the Trommel straight off that wrecked Packmule door mount?! Okay — everybody clear a firing lane for the Contractor!',
   ),
   line(
     M.rim,
@@ -227,7 +227,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.council,
     'deadpan',
     V.council,
-    'Reminder: Docket carrier armor is billed to the detachment. Keep explosive inventory off the hull.',
+    'Reminder: salvaged rotary ordnance from downed Packmule airframes remains Bureau property. Return the Trommel intact or forfeit four hundred credits.',
   ),
   line(
     M.rim,
@@ -235,7 +235,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'Line One is clear. Tally One and Tally Two are pushing into The Spoil — move up behind the armor and watch my amber strike markers.',
+    'Line One is clear! Sally gates are opening — Truck One and Truck Two are rolling into The Spoil. Push up with the gun trucks!',
   ),
 
   // Section 4: spoil (7 lines)
@@ -245,7 +245,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'Amber smoke down on the west slag heap! Stay clear of the amber rings — Warrant rolling in hot with thirty-mil!',
+    'Gun trucks are through the sally gates! Stay with Truck One and Truck Two as they fight through the slag heaps.',
   ),
   line(
     M.rim,
@@ -253,7 +253,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    'Grate blew under Tally Two! Skitters pouring straight out of the drain — sweep under the tank tracks!',
+    'Grate blew under Truck Two! Skitters pouring straight out of the drain — sweep around the gun truck!',
   ),
   line(
     M.rim,
@@ -269,7 +269,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'urgent',
     V.ledger,
-    "Six Drones climbing onto Warrant's tail! Contractor, shoot those Drones off my gunship or we lose close air support!",
+    'Bile Spitters on the north berm lobbing acid! Watch the green puddles and clear the slag heaps so we can open the Berm Cut!',
   ),
   line(
     M.rim,
@@ -277,7 +277,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'orders',
     V.airRadio,
-    "Rocket Launcher on that burnt Docket ahead! Grab it — the sensor array's picking up something huge climbing the Haul Ramp!",
+    "Rocket Launcher on that burnt truck ahead! Grab it — sensors are picking up two huge signatures climbing onto The Lip!",
   ),
   line(
     M.rim,
@@ -285,7 +285,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'HAHAHA! CATCH THIS TRUCK, VERMIN! Look across the ditch, little bug — your side gets puppies, my side gets a buffet!',
+    'HAHAHA! WATCHING YOUR FEED FROM ORBIT, LITTLE RAT! THAT TROMMEL SOUNDS PRETTY — KEEP PUSHING TO THE LIP, SOMETHING BIG IS WAKING UP DOWN THERE!',
   ),
   line(
     M.rim,
@@ -293,7 +293,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'orders',
     V.ledger,
-    'Second amber run away on the ridge! Push through the smoke to the Lip!',
+    'The Spoil is clear! Berm Cut is open — push through onto The Lip!',
   ),
 
   // Section 5: lip_juggernaut (5 lines)
@@ -303,7 +303,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.radio,
     'urgent',
     V.airRadio,
-    "TWO JUGGERNAUTS ON THE LIP! They just crushed Tally One flat! Fall back — we can't take two of them!",
+    "TWO JUGGERNAUTS ON THE LIP! Hold the gun trucks back — we can't take two of those monsters at once!",
   ),
   line(
     M.rim,
@@ -311,7 +311,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'STAND ASIDE, LITTLE CLONE! THAT ONE IS MINE!',
+    'STAND ASIDE, LITTLE CLONE! DROPPING FROM ORBIT — THAT ONE IS MINE!',
   ),
   line(
     M.rim,
@@ -319,7 +319,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.tiamat,
     'orders',
     V.tiamat,
-    'HAHAHA! SOFT AS WET CARDBOARD! YOUR TURN ON THE OTHER ONE, LITTLE BUG — MY EAST RIM NEEDS ANOTHER SHOWER!',
+    'HAHAHA! SOFT AS WET CARDBOARD! Now I am stepping back — show me what four hundred credits can do against the other one, little bug!',
   ),
   line(
     M.rim,
@@ -327,7 +327,7 @@ export const SUMP_LINES: readonly SumpLine[] = [
     SP.ledger,
     'urgent',
     V.ledger,
-    "One Juggernaut still standing on the Lip! Hit it with that Rocket Launcher and crack the chest plate — keep moving so it can't corner you!",
+    "Tiamat's holding fire to watch! One Juggernaut still standing on The Lip — hit it with that Rocket Launcher and keep moving!",
   ),
   line(
     M.rim,

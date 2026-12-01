@@ -550,12 +550,12 @@ export interface ExplosionSpec {
  * Dotted smoke, Hellfire smoke, the heavy strike smoke, prominent aircraft missile contrail smoke, 30mm rings, a plasma
  * spark line, a missile's thin quick smoke, or the wake of the Lance's plasma ball: sparks with a ring pulse every few metres.
  */
-export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 'howitzer' | 'sparks' | 'swarm' | 'plasma' | 'missile';
+export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 'howitzer' | 'sparks' | 'swarm' | 'plasma' | 'missile' | 'acid';
 
 export interface ProjectileSpec {
   origin: THREE.Vector3;
   velocity: THREE.Vector3;
-  kind: 'rocket' | 'shell' | 'grenade' | 'bullet' | 'plasma' | 'stake' | 'flame';
+  kind: 'rocket' | 'shell' | 'grenade' | 'bullet' | 'plasma' | 'stake' | 'flame' | 'acid';
   team: Team;
   damage: number;
   /** Damage override on bosses, vehicles and the mech (e.g. Autocannon longer barrel: 1150 vs 900). */

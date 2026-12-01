@@ -18,6 +18,7 @@ const FLAME: FirePalette = { outer: FIRE.red, mid: FIRE.orange, inner: FIRE.yell
 const PLASMA_FIRE: FirePalette = { outer: hot(0x1140ff, 1.1), mid: hot(0x22aaff, 1.2), inner: hot(0xbfeeff, 3), glow: hot(0x2288ff, 0.3) };
 const ENEMY_FIRE: FirePalette = { outer: hot(0xee0030, 1.1), mid: hot(0xff2060, 1.15), inner: hot(0xffa0c0, 2.6), glow: hot(0xff1044, 0.3) };
 const WHITE_FIRE: FirePalette = { outer: hot(0x8899aa, 0.9), mid: hot(0xccddee, 1.2), inner: hot(0xffffff, 3), glow: hot(0xbfd8ff, 0.24) };
+const ACID_FIRE: FirePalette = { outer: hot(0x1db814, 1.1), mid: hot(0x55ff22, 1.35), inner: hot(0xd8ff78, 2.4), glow: hot(0x38e818, 0.42) };
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
@@ -264,6 +265,27 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     flash: FIRE.core,
   },
   nuke: { ...ROCKET, base: 60, hellfire: true },
+  acid: {
+    ...ROCKET,
+    base: 4.5,
+    chips: [[CHIP.acid, 44], [CHIP.acidBright, 26]],
+    hellfire: false,
+    shockReach: 0.72,
+    shockLife: 0.14,
+    shockCut: 0.8,
+    sparks: 26,
+    sparkColor: SPARK.acid,
+    fire: ACID_FIRE,
+    fireScale: 0.78,
+    smoke: 0,
+    debris: 0,
+    dust: false,
+    scorch: 0,
+    embers: 0,
+    light: 0x55ff22,
+    lightGain: 0.95,
+    flash: hot(0xc8ff66, 20),
+  },
 };
 
 export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = RECIPES;

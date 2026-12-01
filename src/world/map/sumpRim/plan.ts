@@ -205,21 +205,19 @@ export const STACKS: readonly Block[] = [
 // ------------------------------------------------------------------------------------------------
 
 /**
- * The Packmule's door-gun circuit, left door inward: in from the south-west, east along Line One, north up the outside of
- * the East Rim (TIAMAT is 28 m off the left door), west along the North Rim with the pit below, south down the west side,
- * then left onto the Pad.
+ * The Packmule's door-gun circuit, left door inward: sweeps right along Line One and The Spoil at 36-44 m so the
+ * player can rake the ground husk horde attacking the 14th Recoveries before touching down on the Pad.
  */
 export const FLYIN_WAYPOINTS: readonly Vec3[] = [
-  [-112, 68, 156],
-  [-62, 62, 86],
-  [20, 60, 80],
-  [90, 58, 50],
-  [92, 60, -36],
-  [60, 64, -84],
-  [-52, 64, -86],
-  [-90, 62, -36],
-  [-88, 56, 62],
-  [-52, 30, 118],
+  [-92, 46, 134],
+  [-48, 40, 82],
+  [14, 38, 74],
+  [36, 38, 42],
+  [24, 40, 12],
+  [-18, 42, 6],
+  [-58, 40, 26],
+  [-64, 38, 66],
+  [-46, 26, 106],
   [-14, LV.pad + 1.2, 112],
 ];
 
@@ -264,7 +262,7 @@ export const SUMP_RIM_PLACES = {
   tiamatWreck: { at: [47, LV.eastRim, 4], yaw: FACE.north, radius: 4, note: 'The burning wreck he flips into the pit during the Spoil.' },
   tiamatWreckLands: { at: [24, DEPTH.pitFloor, -24], yaw: 0, radius: 6, note: 'Where that wreck comes down.' },
   tally1Crush: { at: [14, LV.ground, 5], yaw: FACE.north, radius: 5, note: 'Where the Juggernauts crush TALLY 1, in front of the ramp head.' },
-  warrantHover: { at: [-44, 22, 30], yaw: FACE.east, radius: 8, note: 'WARRANT in trouble over the west of the Spoil, six Drones on it.' },
+  warrantHover: { at: [-44, 22, 30], yaw: FACE.east, radius: 8, note: 'Legacy sky anchor.' },
   aditMouth: { at: [-21, LV.landing, -3], yaw: FACE.north, radius: 3, note: 'Where the Juggernauts come out onto the mid landing.' },
   rampHead: { at: [19, LV.ground, -8], yaw: FACE.west, radius: 4, note: 'Top of the Haul Ramp.' },
   gateLock: { at: [-80, LV.gate, -8], yaw: FACE.west, radius: 5, note: 'Inside the Blast Gate: the squad forms up, the gate shuts, the curtain falls.' },
@@ -273,7 +271,7 @@ export const SUMP_RIM_PLACES = {
 
 /** Weapon racks on this map. */
 export const SUMP_RIM_RACKS = {
-  [SUMP_RACKS.lineHeavy]: { at: [-12, LV.trench, 62], yaw: FACE.north, radius: 1.5, note: 'Heavy weapon rack in the middle of the trench.' },
+  [SUMP_RACKS.lineHeavy]: { at: [-13.5, LV.ground, 88], yaw: FACE.east, radius: 1.5, note: 'TROMMEL rotary cannon mounted on the downed Packmule door pintle.' },
   [SUMP_RACKS.spoilRocket]: { at: [-11, LV.ground + 1.1, 27], yaw: FACE.west, radius: 1.5, note: 'Rocket Launcher on the burnt Docket\'s deck.' },
 } as const satisfies Partial<Record<(typeof SUMP_RACKS)[keyof typeof SUMP_RACKS], Anchor>>;
 

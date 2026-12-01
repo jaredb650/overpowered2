@@ -10,12 +10,13 @@
  * Health keeps the first game's arithmetic on purpose: a Husk is 50, so one SMG headshot (25 x 2) always pops it.
  */
 import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
+import type { ExplosionKind } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import type { PlatePaint, PlateSpec } from './armor';
 import type { AttackDef, Behaviour } from './brain';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
-import { flamer, gun, lunge, melee, rocket, shotgun, sniperShot, stream, hasGun } from './attacks';
+import { acidLob, flamer, gun, lunge, melee, rocket, shotgun, sniperShot, stream, hasGun } from './attacks';
 import {
   advance, backOff, bolted, crawl, dodge, engage, flank, headbuttCharge, keepAway, lost, panic, plant, press, relocate,
   rushWhenDisarmed, seekCover, shieldWall, support, surround, wriggle, type Band,
@@ -32,6 +33,8 @@ export interface TankSpec {
   damage: number;
   /** Chance it goes up when the enemy dies by any other means. */
   onDeath: number;
+  /** Optional override for blast look/behavior (e.g. `'acid'` green goo burst for Bile Spitters). */
+  kind?: ExplosionKind;
 }
 
 /** What it sounds like. `pitch` scales every line, so size reads in the voice. */
@@ -398,10 +401,10 @@ const spitter: EnemyDef = {
   voice: { bark: 'vox_husk_growl', attack: 'vox_stalker_hiss', pain: 'vox_pain', die: 'vox_dying_zombie', pitch: 1.18 }, mass: 0,
   behaviours: [advance(0.95, 0), keepAway(14), engage({ engage: 44, hold: 24, backOff: 12 }, 0.7), ...maimedBehaviours()],
   attacks: [
-    rocket({ name: 'bileLob', range: [6, 46], damage: 18, radius: 3.4, speed: 24, windup: 0.65, cooldown: [2.4, 3.6] }),
+    acidLob({ name: 'bileLob', range: [5, 48], damage: 14, radius: 2.8, speed: 20, gravity: 16, windup: 0.65, cooldown: [2.4, 3.6] }),
     ...maimedAttacks(6),
   ],
-  tank: { regions: ['chest', 'abdomen'], rearOnly: true, radius: 4.2, damage: 90, onDeath: 0.85 },
+  tank: { regions: ['chest', 'abdomen'], rearOnly: true, radius: 4.5, damage: 95, onDeath: 1, kind: 'acid' },
 };
 
 const hound: EnemyDef = {

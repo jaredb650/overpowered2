@@ -1322,7 +1322,16 @@ export class Combat implements CombatSystem {
         || spec.source.includes('napalm')
         || spec.source.includes('_wp');
       c.world.objects?.fire?.blastDisrupt(center, radius, incendiary);
-      if (radius >= 3.5) {
+      if (spec.kind === 'acid') {
+        this.projectiles.acid.spawn(center, {
+          radius: Math.max(2.4, radius * 0.72),
+          duration: 5.5,
+          source: spec.source || 'spitter',
+          playerOwned: spec.team === 'player',
+          cosmetic: spec.cosmetic,
+        });
+      }
+      if (radius >= 3.5 && spec.kind !== 'acid') {
         c.render.decals?.stampScorchFloor?.(center.x, center.y, center.z, radius * 0.45, 0.85, false);
       }
     }

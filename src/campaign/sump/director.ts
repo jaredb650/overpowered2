@@ -60,6 +60,8 @@ import {
   SUMP_WORKS_ANCHORS,
   WINCHES,
 } from '../../world/map/sumpWorks/plan';
+import { ROADS as RIM_ROADS } from '../../world/map/sumpRim/plan';
+import { AiVehicleFleet } from '../../vehicles/drive/aiDriver';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
 import {
@@ -329,6 +331,7 @@ export class SumpDirector {
   private _remainderModel: RemainderModel | null = null;
   private _lidOpenProgress = 0;
   private _lidShudderTime = 0;
+  private _rimFleet: AiVehicleFleet | null = null;
 
   // Packmule Bore extraction descent state (Part 4 Section 20)
   private _packmuleExtractActive = false;
@@ -486,6 +489,10 @@ export class SumpDirector {
     return this._remainderModel;
   }
 
+  get rimFleet(): AiVehicleFleet | null {
+    return this._rimFleet;
+  }
+
   // ---- Host / Gameplay Integration Helpers --------------------------------------------------------------------
 
   /** Attaches a live friendly `TiamatAlly` instance for Part 1 (`sump_rim`) or Section 20 exfil wave. */
@@ -586,14 +593,14 @@ export class SumpDirector {
 
       // ---- Part 1: Surface War & Friendly TIAMAT ------------------------------------------------
       case SUMP_CALLS.tiamatHoldEastRim:
-        return this.handleTiamatHoldEastRim();
+        return this.handleTiamatHoldEastRim(arg);
       case SUMP_CALLS.tiamatLeapRipJugg:
         return this.handleTiamatLeapRipJugg();
       case SUMP_CALLS.tiamatReturnEastRim:
         if (arg && arg.toLowerCase().includes('tiamatrampoverlook')) {
           return this.handleTiamatRampFarewell();
         }
-        return this.handleTiamatHoldEastRim();
+        return this.handleTiamatHoldEastRim(arg);
       case SUMP_EXTRA_CALLS.tiamatRampFarewell:
         return this.handleTiamatRampFarewell();
       case SUMP_EXTRA_CALLS.tiamatExfilWave:
@@ -656,7 +663,10 @@ export class SumpDirector {
       this.depthDark.update(dt);
     }
 
-    // 2. Part 1 (`sump_rim`): Slurry Trench boundary enforcement + friendly TIAMAT sector
+    // 2. Part 1 (`sump_rim`): Slurry Trench boundary enforcement, friendly gun trucks & TIAMAT sector
+    if (this._rimFleet) {
+      this._rimFleet.update(dt);
+    }
     const playerActor = this.getPlayerSlurryActor();
     if (this._tiamatSector) {
       this._tiamatSector.update(
@@ -731,6 +741,13 @@ export class SumpDirector {
   clear(): void {
     this._fallbackLeapTimer = null;
     this._rimJuggRipCompleted = false;
+    if (this._liveAutoTiamat && this._tiamatSector?.tiamat.deployed) {
+      this._tiamatSector.tiamat.dismiss(true);
+    }
+    if (this._rimFleet) {
+      this._rimFleet.dispose();
+      this._rimFleet = null;
+    }
     this._misprint = null;
     this._damagedTitan = null;
     this._remainder = null;
@@ -770,15 +787,35 @@ export class SumpDirector {
 
   // ---- Part 1 Handlers (`sump_rim`) ---------------------------------------------------------------------------
 
-  private handleTiamatHoldEastRim(): boolean {
+  private handleTiamatHoldEastRim(arg?: string): boolean {
     this._fallbackLeapTimer = null;
+    if (this.runner.mission.id === SUMP_MISSIONS.rim) {
+      this.ensureRimFleet();
+      if (arg && arg.includes('tiamat_east_surge_2')) {
+        this._rimFleet?.setGateOpen('sally', true);
+      }
+    }
     if (this._tiamatSector) {
-      if (this._liveAutoTiamat && !this._rimJuggRipCompleted) {
-        this._tiamatSector.startPlayerEscort({ deployIfNeeded: true });
+      if (this._liveAutoTiamat) {
+        if (!this._rimJuggRipCompleted) {
+          // On live Map 1, TIAMAT is NOT on the Rim yet — he drops from orbit when the Juggernauts appear!
+          if (this._tiamatSector.tiamat.deployed) {
+            this._tiamatSector.tiamat.dismiss(true);
+          }
+          this._tiamatMode = 'idle';
+        } else if (
+          this._tiamatSector.currentMode !== 'orbital_drop_rip' &&
+          this._tiamatSector.currentMode !== 'watch_standoff'
+        ) {
+          this._tiamatSector.startWatchStandoff();
+          this._tiamatMode = this._tiamatSector.currentMode;
+        } else {
+          this._tiamatMode = this._tiamatSector.currentMode;
+        }
       } else {
         this._tiamatSector.startEastHold({ deployIfNeeded: true });
+        this._tiamatMode = this._tiamatSector.currentMode;
       }
-      this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'east_hold';
     }
@@ -787,18 +824,30 @@ export class SumpDirector {
 
   private handleTiamatLeapRipJugg(): boolean {
     if (this._tiamatSector) {
-      if (!this._tiamatSector.tiamat.deployed) {
-        this._tiamatSector.startPlayerEscort({ deployIfNeeded: true });
-      }
       const jugg = this.options.findJuggernaut?.() ?? this.findLiveJuggernautForRip();
-      this._tiamatSector.triggerLeapJuggernaut(jugg, {
-        onSignal: (signal) => {
-          if (signal === SUMP_SIGNALS.tiamatRipDone) {
-            this._rimJuggRipCompleted = true;
-          }
-          this.runner.signal(signal);
-        },
-      });
+      if (this._liveAutoTiamat) {
+        this._tiamatSector.triggerOrbitalDropRip(jugg, {
+          ctx: this.ctx,
+          onSignal: (signal) => {
+            if (signal === SUMP_SIGNALS.tiamatRipDone) {
+              this._rimJuggRipCompleted = true;
+            }
+            this.runner.signal(signal);
+          },
+        });
+      } else {
+        if (!this._tiamatSector.tiamat.deployed) {
+          this._tiamatSector.startEastHold({ deployIfNeeded: true });
+        }
+        this._tiamatSector.triggerLeapJuggernaut(jugg, {
+          onSignal: (signal) => {
+            if (signal === SUMP_SIGNALS.tiamatRipDone) {
+              this._rimJuggRipCompleted = true;
+            }
+            this.runner.signal(signal);
+          },
+        });
+      }
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'leap_juggernaut';
@@ -811,10 +860,17 @@ export class SumpDirector {
     this._fallbackLeapTimer = null;
     this._rimJuggRipCompleted = true;
     if (this._tiamatSector) {
-      if (!this._tiamatSector.tiamat.deployed) {
-        this._tiamatSector.startEastHold({ deployIfNeeded: true });
+      if (this._liveAutoTiamat) {
+        this._tiamatSector.startWatchStandoff(
+          new THREE.Vector3(16, 0, 4),
+          new THREE.Vector3(-24, -8, -8),
+        );
+      } else {
+        if (!this._tiamatSector.tiamat.deployed) {
+          this._tiamatSector.startEastHold({ deployIfNeeded: true });
+        }
+        this._tiamatSector.startRampFarewell();
       }
-      this._tiamatSector.startRampFarewell();
       this._tiamatMode = this._tiamatSector.currentMode;
     } else {
       this._tiamatMode = 'ramp_farewell';
@@ -1381,6 +1437,46 @@ export class SumpDirector {
     }
   }
 
+  // ---- Map 1 Friendly Gun Trucks (`AiVehicleFleet`) -----------------------------------------------------------
+
+  private ensureRimFleet(): void {
+    if (this._rimFleet) return;
+    if (!this.ctx?.render?.scene || !this.ctx?.world || !this.ctx?.enemies) return;
+    const fleet = new AiVehicleFleet(this.ctx);
+    const t1Stops = RIM_ROADS.tally1.stops.map(s => s.at);
+    const t2Stops = RIM_ROADS.tally2.stops.map(s => s.at);
+
+    const truck1 = fleet.spawnGround({
+      id: 'rim_guntruck_1',
+      kind: 'jackal',
+      laneId: 'sally',
+      spawn: t1Stops[0]!,
+      waypoints: t1Stops,
+      gateWaypointIndex: 0,
+      gateWaypoints: { 0: 'sally', 4: 'berm' },
+      hpOverride: 1600,
+      speedScale: 0.55,
+      label: 'TRUCK 1',
+    });
+    truck1.combatHold = true;
+
+    const truck2 = fleet.spawnGround({
+      id: 'rim_guntruck_2',
+      kind: 'jackal',
+      laneId: 'sally',
+      spawn: t2Stops[0]!,
+      waypoints: t2Stops,
+      gateWaypointIndex: 0,
+      gateWaypoints: { 0: 'sally', 4: 'berm' },
+      hpOverride: 1600,
+      speedScale: 0.55,
+      label: 'TRUCK 2',
+    });
+    truck2.combatHold = true;
+
+    this._rimFleet = fleet;
+  }
+
   // ---- Interactive Tallow Kit 3D Set Pieces -------------------------------------------------------------------
 
   private mountMapSetPieces(mapId: SumpMapId): void {
@@ -1389,6 +1485,11 @@ export class SumpDirector {
 
     if (this.ctx?.render?.materials) {
       bindTallowKit(this.ctx);
+    }
+
+    if (mapId === SUMP_MAPS.rim) {
+      this.ensureRimFleet();
+      return;
     }
 
     if (mapId === SUMP_MAPS.works) {

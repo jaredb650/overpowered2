@@ -1106,6 +1106,8 @@ export type SumpTiamatMode =
   | 'player_escort'
   | 'east_hold'
   | 'leap_juggernaut'
+  | 'orbital_drop_rip'
+  | 'watch_standoff'
   | 'ramp_farewell'
   | 'exfil_wave';
 
@@ -1116,6 +1118,59 @@ export interface TiamatPlayerEscortOptions {
   readonly deployIfNeeded?: boolean;
 }
 
+export interface TiamatOrbitalDropRipOptions {
+  /** Optional landing spot override (defaults to Juggernaut #2 position or `tiamat_leap_target`). */
+  readonly landingAt?: THREE.Vector3;
+  /** Watch vantage TIAMAT steps back to after ripping Juggernaut #2 (default: `[15, 0, 12]`). */
+  readonly watchAt?: THREE.Vector3;
+  /** Point TIAMAT faces while watching you solo Juggernaut #1 (default: `[-8, 0, 5]`). */
+  readonly watchLookAt?: THREE.Vector3;
+  /** Meteor descent time in seconds before ground slam impact (default: `0.85`). */
+  readonly dropSeconds?: number;
+  /** Optional signal callback (fires `sump:tiamat_rip_done` once Juggernaut #2 is ripped in half). */
+  readonly onSignal?: (signal: SumpSignalName) => void;
+  /** Optional render/fx/audio hooks from Ctx for meteor trail & impact visuals. */
+  readonly ctx?: {
+    readonly render?: {
+      readonly scene?: THREE.Scene;
+      readonly lights?: { flash?: (pos: THREE.Vector3, color: THREE.ColorRepresentation, intensity: number, radius: number, duration: number) => void };
+    };
+    readonly fx?: {
+      readonly ring?: (pos: THREE.Vector3, normal: THREE.Vector3, color: THREE.ColorRepresentation, radius: number) => void;
+      readonly smoke?: (pos: THREE.Vector3, color: THREE.ColorRepresentation, size: number, life: number) => void;
+      readonly embers?: (pos: THREE.Vector3, count: number, spread: number) => void;
+    };
+    readonly audio?: {
+      readonly play?: (id: string, opts?: Record<string, unknown>) => void;
+    };
+    readonly camera?: {
+      readonly addTrauma?: (amount: number) => void;
+    };
+    readonly hud?: {
+      readonly feed?: (text: string, color?: string) => void;
+    };
+  } | null;
+}
+
+interface OrbitalDropController {
+  phase: 'falling' | 'ripping' | 'done';
+  elapsed: number;
+  ripClock: number;
+  dropSeconds: number;
+  landing: THREE.Vector3;
+  watchAt: THREE.Vector3;
+  watchLookAt: THREE.Vector3;
+  jugg: Enemy | null;
+  streakMesh: THREE.Mesh | null;
+  signaled: boolean;
+  smokeAcc: number;
+  onSignal?: (signal: SumpSignalName) => void;
+  ctx?: TiamatOrbitalDropRipOptions['ctx'];
+}
+
+const ORBITAL_UP = new THREE.Vector3(0, 1, 0);
+const _dropPos = new THREE.Vector3();
+
 /**
  * Convenience mission director facade orchestrating TIAMAT across Part 1 (`sump_rim`)
  * and Section 20 (`extraction`). Guarantees TIAMAT stays 100% purely friendly at all times
@@ -1125,6 +1180,9 @@ export class SumpTiamatSector {
   private mode: SumpTiamatMode = 'idle';
   private eastHoldCtrl: TiamatEastHoldController | null = null;
   private leapCtrl: TiamatLeapJuggernautController | null = null;
+  private orbitalCtrl: OrbitalDropController | null = null;
+  private watchAnchor = new THREE.Vector3(15, LV.ground, 12);
+  private watchLookAt = new THREE.Vector3(-8, LV.ground, 5);
   private farewellCtrl: TiamatRampFarewellController | null = null;
   private exfilCtrl: TiamatExfilWaveState | null = null;
 
@@ -1146,11 +1204,24 @@ export class SumpTiamatSector {
   get rampFarewell(): TiamatRampFarewellController | null { return this.farewellCtrl; }
   get exfilWave(): TiamatExfilWaveState | null { return this.exfilCtrl; }
 
+  private cleanupOrbitalVisual(): void {
+    if (this.orbitalCtrl?.streakMesh) {
+      this.orbitalCtrl.streakMesh.removeFromParent();
+      this.orbitalCtrl.streakMesh.geometry.dispose();
+      const mat = this.orbitalCtrl.streakMesh.material;
+      if (Array.isArray(mat)) mat.forEach(m => m.dispose());
+      else mat.dispose();
+      this.orbitalCtrl.streakMesh = null;
+    }
+  }
+
   /**
    * Deploys and runs purely-friendly TIAMAT directly beside the player on the west side of the
    * Rim (Pad -> Line One -> The Spoil -> The Lip), clamped strictly west of the Slurry Trench.
    */
   startPlayerEscort(options: TiamatPlayerEscortOptions = {}): void {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
     this.eastHoldCtrl?.release();
     this.eastHoldCtrl = null;
     this.leapCtrl = null;
@@ -1184,8 +1255,123 @@ export class SumpTiamatSector {
     this.mode = 'player_escort';
   }
 
+  /**
+   * Drops TIAMAT straight from orbit onto The Lip beside Juggernaut #2, rips Juggernaut #2 in
+   * half right in front of the player, and then steps back into passive `watch_standoff` mode
+   * so the player solos Juggernaut #1 to prove their strength.
+   */
+  triggerOrbitalDropRip(
+    juggernaut: Enemy | null,
+    options: TiamatOrbitalDropRipOptions = {},
+  ): void {
+    this.cleanupOrbitalVisual();
+    this.eastHoldCtrl?.release();
+    this.eastHoldCtrl = null;
+    this.leapCtrl = null;
+    this.farewellCtrl = null;
+    this.exfilCtrl = null;
+
+    this.tiamat.setPurelyFriendly(true);
+    const landing = options.landingAt
+      ? options.landingAt.clone()
+      : juggernaut && juggernaut.alive
+        ? new THREE.Vector3(juggernaut.position.x + 1.8, LV.ground, juggernaut.position.z + 1.2)
+        : vec3FromPlan(TIAMAT_SECTOR_CONFIG.leapTarget);
+    landing.x = clamp(landing.x, LANE.x0 + 4, SLURRY_TRENCH.x0 - 3);
+    landing.y = LV.ground;
+    landing.z = clamp(landing.z, LANE.z0 + 3, 18);
+
+    const watchAt = options.watchAt
+      ? options.watchAt.clone()
+      : new THREE.Vector3(15, LV.ground, 12);
+    const watchLookAt = options.watchLookAt
+      ? options.watchLookAt.clone()
+      : new THREE.Vector3(-8, LV.ground, 5);
+
+    let streakMesh: THREE.Mesh | null = null;
+    const scene = options.ctx?.render?.scene;
+    if (scene && typeof scene.add === 'function') {
+      const geo = new THREE.CylinderGeometry(0.45, 1.35, 16, 10, 1, true);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff5a18).multiplyScalar(3.2),
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      });
+      streakMesh = new THREE.Mesh(geo, mat);
+      streakMesh.position.set(landing.x, landing.y + 135, landing.z);
+      scene.add(streakMesh);
+    }
+
+    options.ctx?.audio?.play?.('orbital_strike', { position: landing, volume: 0.9, pitch: 0.82 });
+    options.ctx?.hud?.feed?.('ORBITAL DROP DETECTED — TIAMAT INBOUND', '#ff5a22');
+
+    this.orbitalCtrl = {
+      phase: 'falling',
+      elapsed: 0,
+      ripClock: 0,
+      dropSeconds: Math.max(0.25, options.dropSeconds ?? 0.85),
+      landing,
+      watchAt,
+      watchLookAt,
+      jugg: juggernaut,
+      streakMesh,
+      signaled: false,
+      smokeAcc: 0,
+      onSignal: options.onSignal,
+      ctx: options.ctx,
+    };
+    this.mode = 'orbital_drop_rip';
+  }
+
+  /**
+   * Moves TIAMAT onto a Lip watch vantage with weapons held (`holdFire: true`), observing
+   * passively while the player finishes Juggernaut #1 on their own.
+   */
+  startWatchStandoff(
+    watchAt: THREE.Vector3 = new THREE.Vector3(15, LV.ground, 12),
+    lookAt: THREE.Vector3 = new THREE.Vector3(-8, LV.ground, 5),
+  ): void {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
+    this.eastHoldCtrl?.release();
+    this.eastHoldCtrl = null;
+    this.leapCtrl = null;
+    this.farewellCtrl = null;
+    this.exfilCtrl = null;
+
+    this.watchAnchor.copy(watchAt);
+    this.watchLookAt.copy(lookAt);
+    const yaw = tiamatYawTo(this.watchAnchor, this.watchLookAt);
+
+    this.tiamat.setPurelyFriendly(true);
+    if (!this.tiamat.deployed) {
+      this.tiamat.deploy(this.watchAnchor, yaw);
+    }
+    this.tiamat.setSectorConstraint({
+      anchor: this.watchAnchor.clone(),
+      radius: 4.5,
+      minX: LANE.x0 + 2,
+      maxX: SLURRY_TRENCH.x0 - 1.8,
+      minZ: LANE.z0 + 2,
+      maxZ: 20,
+      disablePlayerFollow: true,
+      disableAutonomousLeap: true,
+      allowCrossBoundaryFire: false,
+      idleYaw: yaw,
+      moveGoal: this.watchAnchor.clone(),
+      holdFire: true,
+    });
+    this.mode = 'watch_standoff';
+  }
+
   /** Starts (or re-engages) TIAMAT's 26 m East Rim hold around `tiamat_east_anchor`. */
   startEastHold(options: TiamatEastHoldOptions = {}): TiamatEastHoldController {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
     this.leapCtrl = null;
     this.farewellCtrl = null;
     this.exfilCtrl = null;
@@ -1199,6 +1385,8 @@ export class SumpTiamatSector {
     juggernaut: Enemy | null,
     options: TiamatLeapJuggernautOptions = {},
   ): TiamatLeapJuggernautController {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
     this.eastHoldCtrl?.release();
     this.eastHoldCtrl = null;
     this.farewellCtrl = null;
@@ -1219,6 +1407,8 @@ export class SumpTiamatSector {
 
   /** Starts Section 6's Haul Ramp overlook farewell & 40-year / 400-credit wreck-flip/roar cue. */
   startRampFarewell(options: TiamatRampFarewellOptions = {}): TiamatRampFarewellController {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
     this.eastHoldCtrl?.release();
     this.eastHoldCtrl = null;
     this.leapCtrl = null;
@@ -1230,6 +1420,8 @@ export class SumpTiamatSector {
 
   /** Starts Section 20's Rim lip goodbye wave. */
   startExfilWave(options: TiamatExfilWaveOptions = {}): TiamatExfilWaveState {
+    this.cleanupOrbitalVisual();
+    this.orbitalCtrl = null;
     this.eastHoldCtrl?.release();
     this.eastHoldCtrl = null;
     this.leapCtrl = null;
@@ -1244,12 +1436,115 @@ export class SumpTiamatSector {
     return enforceSlurryTrenchBoundary(player, { ...options, side: 'player' });
   }
 
+  private stepOrbitalDropRip(dt: number): void {
+    const ctrl = this.orbitalCtrl;
+    if (!ctrl) return;
+    ctrl.elapsed += dt;
+
+    if (ctrl.phase === 'falling') {
+      const frac = clamp(ctrl.elapsed / ctrl.dropSeconds, 0, 1);
+      const y = ctrl.landing.y + (1 - frac * frac) * 135;
+      _dropPos.set(ctrl.landing.x, y, ctrl.landing.z);
+      if (ctrl.streakMesh) {
+        ctrl.streakMesh.position.set(ctrl.landing.x, y + 6, ctrl.landing.z);
+      }
+      ctrl.smokeAcc += dt;
+      if (ctrl.smokeAcc >= 0.04) {
+        ctrl.smokeAcc = 0;
+        ctrl.ctx?.fx?.smoke?.(_dropPos, 0xff6220, 2.6, 0.75);
+        ctrl.ctx?.fx?.embers?.(_dropPos, 6, 1.4);
+      }
+
+      if (frac >= 1) {
+        this.cleanupOrbitalVisual();
+        const look = ctrl.jugg && ctrl.jugg.alive ? ctrl.jugg.position : ctrl.watchLookAt;
+        const yaw = tiamatYawTo(ctrl.landing, look);
+        this.tiamat.deploy(ctrl.landing, yaw);
+        this.tiamat.setPurelyFriendly(true);
+        // Dramatic orbital crater slam FX
+        ctrl.ctx?.fx?.ring?.(ctrl.landing, ORBITAL_UP, '#ff5518', 13.5);
+        ctrl.ctx?.fx?.smoke?.(_dropPos.copy(ctrl.landing).addScaledVector(ORBITAL_UP, 1.2), 0x7b6a58, 6.5, 2.8);
+        ctrl.ctx?.fx?.embers?.(_dropPos.copy(ctrl.landing).addScaledVector(ORBITAL_UP, 2.0), 34, 4.5);
+        ctrl.ctx?.render?.lights?.flash?.(_dropPos.copy(ctrl.landing).addScaledVector(ORBITAL_UP, 3.0), 0xff4c14, 38, 28, 0.42);
+        ctrl.ctx?.audio?.play?.('tiamat_melee', { position: ctrl.landing, volume: 1.0, pitch: 0.72 });
+        ctrl.ctx?.camera?.addTrauma?.(0.55);
+
+        // Hold fire during the scripted rip so TIAMAT never shoots Juggernaut #1!
+        this.tiamat.setSectorConstraint({
+          anchor: ctrl.landing.clone(),
+          radius: 14,
+          minX: LANE.x0 + 2,
+          maxX: SLURRY_TRENCH.x0 - 1.8,
+          minZ: LANE.z0 + 2,
+          maxZ: 20,
+          disablePlayerFollow: true,
+          disableAutonomousLeap: true,
+          allowCrossBoundaryFire: false,
+          idleYaw: yaw,
+          moveGoal: null,
+          holdFire: true,
+        });
+
+        ctrl.phase = 'ripping';
+        ctrl.ripClock = 0;
+        const onRipExecuted = (): void => {
+          if (ctrl.signaled) return;
+          ctrl.signaled = true;
+          ctrl.ripClock = 0;
+          ctrl.onSignal?.(SUMP_SIGNALS.tiamatRipDone);
+        };
+
+        if (ctrl.jugg && ctrl.jugg.alive) {
+          const started = this.tiamat.triggerJuggernautRip(ctrl.jugg, true, onRipExecuted);
+          if (!started) {
+            this.tiamat.triggerTaunt('taunt_chestbeat', true);
+          }
+        } else {
+          this.tiamat.triggerTaunt('taunt_chestbeat', true);
+        }
+      }
+      return;
+    }
+
+    if (ctrl.phase === 'ripping') {
+      ctrl.ripClock += dt;
+      // After rip executes, let the torn halves drop for 0.85 s, then step back to watch passively.
+      if (ctrl.signaled && ctrl.ripClock >= 0.85) {
+        ctrl.phase = 'done';
+        this.startWatchStandoff(ctrl.watchAt, ctrl.watchLookAt);
+        return;
+      }
+      // Guarantee completion if rip callback didn't fire (e.g. headless test or target died early).
+      if (!ctrl.signaled && (ctrl.ripClock >= 2.6 || (ctrl.jugg && !ctrl.jugg.alive && ctrl.ripClock >= 0.8))) {
+        ctrl.signaled = true;
+        ctrl.phase = 'done';
+        ctrl.onSignal?.(SUMP_SIGNALS.tiamatRipDone);
+        this.startWatchStandoff(ctrl.watchAt, ctrl.watchLookAt);
+      }
+    }
+  }
+
   /** Advances the active TIAMAT sector behavior (call right after `tiamat.update(dt)`). */
   update(dt: number, player?: SlurryTrenchActor, packmulePos?: THREE.Vector3): void {
     this.tiamat.setPurelyFriendly(true);
 
     switch (this.mode) {
       case 'player_escort':
+        break;
+      case 'orbital_drop_rip':
+        this.stepOrbitalDropRip(dt);
+        break;
+      case 'watch_standoff':
+        if (this.tiamat.deployed && this.tiamat.alive) {
+          const dist = Math.hypot(
+            this.tiamat.position.x - this.watchAnchor.x,
+            this.tiamat.position.z - this.watchAnchor.z,
+          );
+          if (dist <= 2.4) {
+            const wantYaw = tiamatYawTo(this.tiamat.position, this.watchLookAt);
+            this.tiamat.yaw = dampAngle(this.tiamat.yaw, wantYaw, 3.0, dt);
+          }
+        }
         break;
       case 'east_hold':
         this.eastHoldCtrl?.update(dt);
@@ -1272,7 +1567,7 @@ export class SumpTiamatSector {
     }
 
     if (!this.isCrossingTrench && this.tiamat.deployed && this.tiamat.alive) {
-      if (this.mode === 'player_escort') {
+      if (this.mode === 'player_escort' || this.mode === 'orbital_drop_rip' || this.mode === 'watch_standoff') {
         enforceSlurryTrenchBoundary(this.tiamat, {
           side: 'player',
           margin: 1.5,

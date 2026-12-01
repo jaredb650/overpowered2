@@ -1350,6 +1350,12 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     ...BLAST, shake: 0.5, shakeRange: 400, edgeDamage: 1, selfDamage: 0, selfCap: 0, playerPush: 0,
     impulse: 20, sounds: [{ id: 'nuke_blast' }], ignoresCover: true, flash: 1, fovPunch: 12,
   },
+  acid: {
+    ...BLAST, shake: 0.025, shakeRange: 18, edgeDamage: 0.4, selfDamage: 0.85, selfCap: 24, playerPush: 2,
+    impulse: 4, friendlyFire: 0.75,
+    sounds: [{ id: 'gore_splat', volume: 0.9, pitch: 0.82 }, { id: 'organ_splat', volume: 0.7, pitch: 1.1 }],
+    flash: 0.06, fovPunch: 0.6,
+  },
 };
 
 /**
