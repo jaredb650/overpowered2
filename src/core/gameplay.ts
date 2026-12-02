@@ -895,6 +895,8 @@ export interface EnemySystem extends GameSystem {
   raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
+  /** Knocks a living man flat along `dir` at `speed` m/s; he lies and gets up as after a blast. False for a boss, machine or held body. */
+  knockdown?(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean;
   /**
    * The one place a weapon, call-in or perk sets an enemy alight (`burn`: at least `seconds` more), freezes it (`freeze`: for
    * `seconds`) or leaves a live bolt in it (`bolt`: its fuse). A co-op guest's goes to the host as a claim.

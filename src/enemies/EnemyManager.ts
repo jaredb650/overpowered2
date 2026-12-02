@@ -1233,6 +1233,13 @@ export class EnemyManager implements EnemySystem {
     }
   }
 
+  /** Knocks a living man flat along `dir` at `speed` m/s (host and solo only); false for a boss, a machine or a held body. */
+  knockdown(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean {
+    const world = this.ctx.coop?.world;
+    if (world && !this.ctx.coop!.hosting) return false;
+    return this.model.knockFlat(enemy as Enemy, dir, speed);
+  }
+
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult {
     const world = this.ctx.coop?.world;
     if (world && !this.ctx.coop!.hosting) return world.claim(enemy, damage);

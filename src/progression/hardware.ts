@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { CG, type Ctx, type DamageInfo, type RayHit } from '../core/contracts';
 import type { EnemyInstance, KillEvent, WeaponId } from '../core/gameplay';
-import { clamp, lerp } from '../core/math';
+import { clamp, dampAngle, lerp } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import { soldierOf } from '../enemies/outpost/soldier';
@@ -51,13 +51,26 @@ interface VoiceBoxRecruit {
   enemy: EnemyInstance;
   remaining: number;
   fireCd: number;
+  /** Walking after the player (true) or planted and fighting (false). */
+  following: boolean;
+  /** Next time he looks for a man to shoot, and the one he found. */
+  scanAt: number;
+  target: EnemyInstance | null;
+  /** His own movement and facing before he was enlisted. */
+  was: { mode: string; face: string };
   tagOff: (() => void) | null;
   /** The man's own flags before he was enlisted, put back when he is done. */
   wasScripted: boolean;
   wasNonHostile: boolean;
 }
 
-type RecruitFlags = EnemyInstance & { scriptedNpc?: boolean; nonHostile?: boolean };
+type RecruitFlags = EnemyInstance & {
+  scriptedNpc?: boolean;
+  nonHostile?: boolean;
+  mode?: string;
+  face?: string;
+  moveTarget?: THREE.Vector3;
+};
 
 const MAX_LIMB_NODES = 16;
 const MAX_HURLED_LIMBS = 4;
@@ -66,6 +79,13 @@ const VOICEBOX_DURATION = 18;
 const VOICEBOX_BASE_RANGE = 14;
 const VOICEBOX_FIRE_INTERVAL = 0.65;
 const VOICEBOX_DAMAGE = 24;
+/** A recruit walks to the player when he is further than FAR, and plants again inside NEAR (metres, flat). */
+const VOICEBOX_FAR = 8;
+const VOICEBOX_NEAR = 5;
+const VOICEBOX_SIGHT = 28;
+/** He breaks off a fight to catch up when the player is this far. */
+const VOICEBOX_CATCH_UP = 14;
+const VOICEBOX_SCAN = 0.3;
 const SLIDE_SPIKES_RADIUS = 1.35;
 const SLIDE_SPIKES_CD = 0.6;
 const BLAST_BOOTS_DASH_RADIUS = 1.8;
@@ -79,6 +99,7 @@ const KINETIC_RADIUS = 9;
 const KINETIC_DAMAGE = 180;
 const BLEEDER_DRAIN_PER_SEC = 4;
 const BLEEDER_KILL_HEAL = 22;
+const HYDRAULIC_FLING = 18;
 const HYDRAULIC_GRAB_RANGE = 2.8;
 const HYDRAULIC_THROW_SPEED = 34;
 const HYDRAULIC_THROW_DAMAGE = 140;
@@ -562,19 +583,26 @@ export class HardwareRuntime {
     // Only the player's own swing or kick: not bleed ticks, hardware knockdowns, a hurled limb, an ally's blow or a teammate's.
     if (!MELEE_SRC.test(damage.source) || ALLY_SOURCE.test(damage.source)) return;
     if (this.ctx.coop?.world?.notMine()) return;
-    // Apply 2.4x extra fling impulse (+18 m/s boost along strike direction)
+    // 2.4x the normal fling: +18 m/s along the strike. A living man goes down for real (the knockdown a blast gives him) and
+    // gets up again; a corpse is sent flying by an impulse on its ragdoll.
     this._v1.copy(damage.dir);
     this._v1.y = Math.max(this._v1.y, 0.25);
     this._v1.normalize();
-    const flingable = enemy as EnemyInstance & {
-      velocity?: THREE.Vector3;
-      knockback?(v: THREE.Vector3): void;
-      ragdollPush?(v: THREE.Vector3): void;
-    };
-    this._v2.copy(this._v1).multiplyScalar(18);
-    if (flingable.knockback) flingable.knockback(this._v2);
-    else if (flingable.ragdollPush) flingable.ragdollPush(this._v2);
-    else if (flingable.velocity) flingable.velocity.add(this._v2);
+    if (enemy.alive) {
+      this.ctx.enemies?.knockdown?.(enemy, this._v1, HYDRAULIC_FLING);
+      return;
+    }
+    const gore = this.ctx.gore;
+    const hit = gore?.raycastCorpses?.(this._v2.copy(enemy.center).addScaledVector(this._v1, -1.2), this._v1, 3);
+    if (!hit) return;
+    gore.damageCorpse(hit, {
+      amount: 0,
+      type: 'melee',
+      point: hit.point.clone(),
+      dir: this._v1.clone(),
+      force: HYDRAULIC_FLING * 85,
+      source: 'hydraulic_fling',
+    });
   }
 
   private onEnemySevered(enemy: EnemyInstance): void {
@@ -712,7 +740,7 @@ export class HardwareRuntime {
     flags.scriptedNpc = true;
     flags.nonHostile = true;
     const tagOff = this.ctx.hud?.follow?.(best.center, 'COMMANDEERED', '#4dffb8') ?? null;
-    this.recruits.push({ enemy: best, remaining: VOICEBOX_DURATION, fireCd: 0.35, tagOff, wasScripted, wasNonHostile });
+    this.recruits.push({ enemy: best, remaining: VOICEBOX_DURATION, fireCd: 0.35, following: false, scanAt: 0, target: null, was: { mode: flags.mode ?? 'flow', face: flags.face ?? 'move' }, tagOff, wasScripted, wasNonHostile });
     this.ctx.audio?.play?.('ui_confirm');
     this.ctx.hud?.feed?.('VOICE BOX · RECRUIT ENLISTED', '#4dffb8');
     return best;
@@ -734,32 +762,89 @@ export class HardwareRuntime {
         this.recruits.splice(i, 1);
         continue;
       }
-      r.fireCd -= dt;
-      if (r.fireCd > 0) continue;
-      r.fireCd = VOICEBOX_FIRE_INTERVAL;
-      // Pick nearest hostile non-recruited enemy within 28 m and fire a burst
-      let target: EnemyInstance | null = null;
-      let bestD = 28;
-      for (const other of enemies) {
-        if (!other.alive || other === r.enemy || this.recruits.some(rec => rec.enemy === other)) continue;
-        const d = other.center.distanceTo(r.enemy.center);
-        if (d < bestD) {
-          bestD = d;
-          target = other;
-        }
-      }
-      if (!target) continue;
-      this._v1.subVectors(target.center, r.enemy.center).normalize();
-      this.ctx.fx?.tracer?.(r.enemy.center, target.center, 'bullet');
-      this.ctx.enemies?.applyDamage?.(target, {
-        amount: VOICEBOX_DAMAGE,
-        type: 'bullet',
-        point: target.center.clone(),
-        dir: this._v1.clone(),
-        force: 45,
-        source: 'ally_recruit',
-      });
+      this.stepRecruit(r, enemies, dt);
     }
+  }
+
+  /**
+   * One recruit's frame: walk after the player (the enemy flow field, so walls and ledges are the nav's) until he is inside
+   * 5 m, then plant; a man he can see within 28 m is turned on and shot at, never the player. Far from the player (14 m) he
+   * leaves the fight to catch up.
+   */
+  private stepRecruit(r: VoiceBoxRecruit, enemies: readonly EnemyInstance[], dt: number): void {
+    const e = r.enemy as RecruitFlags;
+    const p = this.ctx.player.position;
+    const dx = p.x - e.position.x;
+    const dz = p.z - e.position.z;
+    const away = Math.hypot(dx, dz);
+    const now = this.ctx.time.elapsed;
+
+    if (now >= r.scanAt) {
+      r.scanAt = now + VOICEBOX_SCAN;
+      r.target = this.recruitTarget(r, enemies);
+    }
+    if (r.target && !r.target.alive) r.target = null;
+
+    if (r.following ? away < VOICEBOX_NEAR : away > VOICEBOX_FAR) r.following = !r.following;
+    // Fighting pins him only while the player is not far off.
+    const fight = r.target !== null && away < VOICEBOX_CATCH_UP;
+    const walk = r.following && (!fight || away > VOICEBOX_FAR + 2);
+
+    if (walk) {
+      e.mode = 'flow';
+      e.face = 'move';
+    } else {
+      e.mode = 'point';
+      e.face = 'lock';
+      e.moveTarget?.copy(e.position);
+      if (r.target) {
+        const want = Math.atan2(r.target.center.x - e.position.x, r.target.center.z - e.position.z);
+        e.yaw = dampAngle(e.yaw, want, 10, dt);
+      } else e.yaw = dampAngle(e.yaw, Math.atan2(dx, dz), 4, dt);
+    }
+
+    r.fireCd -= dt;
+    if (r.fireCd > 0 || !r.target || walk) return;
+    // Square on to him before the first round.
+    const want = Math.atan2(r.target.center.x - e.position.x, r.target.center.z - e.position.z);
+    let off = want - e.yaw;
+    off = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.abs(off) > 0.35) return;
+    r.fireCd = VOICEBOX_FIRE_INTERVAL;
+    const target = r.target;
+    this._v1.subVectors(target.center, e.center).normalize();
+    e.char.anim.play('shoot', 1.3);
+    this.ctx.fx?.tracer?.(e.center, target.center, 'bullet');
+    this.ctx.enemies?.applyDamage?.(target, {
+      amount: VOICEBOX_DAMAGE,
+      type: 'bullet',
+      point: target.center.clone(),
+      dir: this._v1.clone(),
+      force: 45,
+      source: 'ally_recruit',
+    });
+  }
+
+  /** The nearest hostile man within 28 m that the recruit has a clear line to, or none. */
+  private recruitTarget(r: VoiceBoxRecruit, enemies: readonly EnemyInstance[]): EnemyInstance | null {
+    const from = r.enemy.center;
+    const physics = this.ctx.physics;
+    let best: EnemyInstance | null = null;
+    let bestD = VOICEBOX_SIGHT;
+    for (const other of enemies) {
+      if (!other.alive || other === r.enemy || (other as RecruitFlags).nonHostile) continue;
+      if (this.recruits.some(rec => rec.enemy === other)) continue;
+      const d = other.center.distanceTo(from);
+      if (d >= bestD) continue;
+      if (physics) {
+        this._v2.subVectors(other.center, from);
+        const len = this._v2.length();
+        if (len > 0.5 && physics.raycast(from, this._v2.divideScalar(len), len - 0.4, CG.World)) continue;
+      }
+      bestD = d;
+      best = other;
+    }
+    return best;
   }
 
   /** A recruit's own flags back as they were before he was enlisted. */
@@ -767,6 +852,8 @@ export class HardwareRuntime {
     const flags = r.enemy as RecruitFlags;
     flags.scriptedNpc = r.wasScripted;
     flags.nonHostile = r.wasNonHostile;
+    flags.mode = r.was.mode;
+    flags.face = r.was.face;
   }
 
   // --- Off-Label Bleeder heal on kill ----------------------------------------------------------
@@ -781,12 +868,6 @@ export class HardwareRuntime {
   // --- Shared knockdown helper -----------------------------------------------------------------
 
   private applyKnockdown(enemy: EnemyInstance, dir: THREE.Vector3, pushSpeed: number, damage: number, source: string): void {
-    const ext = enemy as EnemyInstance & {
-      downed?: boolean;
-      stagger?: number;
-      knockdown?(dir: THREE.Vector3, force?: number): void;
-      velocity?: THREE.Vector3;
-    };
     if (damage > 0) {
       this.ctx.enemies?.applyDamage?.(enemy, {
         amount: damage,
@@ -798,12 +879,7 @@ export class HardwareRuntime {
       });
     }
     if (!enemy.alive) return;
-    if (ext.knockdown) ext.knockdown(dir, pushSpeed);
-    else {
-      if (typeof ext.stagger === 'number') ext.stagger = Math.max(ext.stagger, 1.4);
-      if ('downed' in ext) ext.downed = true;
-      if (ext.velocity) ext.velocity.addScaledVector(dir, pushSpeed);
-    }
+    this.ctx.enemies?.knockdown?.(enemy, dir, pushSpeed);
   }
 
   reset(): void {

@@ -88,7 +88,18 @@
   `aircraft_kamikaze` and `vehicle_bail` are as before. Tests: `contracts/scramble.test.ts`; proof `tools/scripts/scramble-proof.mjs`.
 - **Voice Box** enlists the surrendered man the player questions (`prisoner:questioned`); it never listens to E itself, so tap
   to question and hold to capture work as before. While enlisted (18 s, at most 3) his own AI is off and nothing targets him
-  (`scriptedNpc`, `nonHostile`, restored after); he fires on the others from `stepVoiceBoxRecruits`. He stands where he is.
+  (`scriptedNpc`, `nonHostile`, restored after). He follows the player (`stepRecruit`): in `flow` mode, the enemy nav's flow
+  field to the player, with walk and run animation, whenever the player is over 8 m off (or over 10 m while he has a target), and
+  plants (`point` mode, facing locked) inside 5 m. Every 0.3 s he looks for the nearest hostile man within 28 m with a clear
+  world ray; he turns on him (under 0.35 rad), plays `shoot`, and fires one 24 damage round every 0.65 s under the
+  `ally_recruit` source (credit as before). A shot only ever lands on that enemy, never the player. Past 14 m from the player he
+  breaks off to catch up. His mode and facing are put back on release.
+- **Hydraulic Arm fling**: the player's own melee hit (`MELEE_SRC`) calls `ctx.enemies.knockdown(enemy, dir, 18)`
+  (`EnemyManager.knockdown` -> `DamageModel.knockFlat`), the real gore knockdown a Sparta kick uses: thrown along the strike at
+  18 m/s (lighter men go further; a lift of 2.5 m/s or more), lies and rises as after a blast (about 5-7 s after a long slide).
+  A man already down takes the push on his body. A corpse gets an 18 m/s impulse (`gore.damageCorpse`, force 18 x 85). Bosses and
+  machines are not knocked (`profileOf` is null), nor a co-op guest's copy. The same call is behind `applyKnockdown`, so Blast Boots'
+  dash, Second Heart, Kinetic Plating, Slide Spikes and the hurled limb knock men down for real.
 
 ## Public API
 

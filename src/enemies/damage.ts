@@ -363,6 +363,7 @@ const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
+const _flatInfo = { point: new THREE.Vector3() } as DamageInfo;
 const _knock: Knock = {};
 /** The one `Knock` every caller fills, all of it each time. */
 function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | undefined, knockout: boolean, point: THREE.Vector3 | undefined, stumble?: number, budget?: number, roll?: number, force?: number, launch?: THREE.Vector3): Knock {
@@ -2080,6 +2081,39 @@ export class DamageModel {
     if (this.knockDown(e, way, s, sliding ? B.thighL : B.chest, profile, false, how)) return true;
     e.push.x = px;
     e.push.z = pz;
+    e.fallIn = fallIn;
+    return false;
+  }
+
+  /**
+   * Knocks a living man flat from outside a hit (Implants v2: Hydraulic Arm, Blast Boots, Second Heart, Kinetic Plating,
+   * a hurled limb): thrown along `dir` (flat) at `speed` m/s with a little lift, he goes over as a real knockdown, lies, and
+   * gets up as after a blast. A man already down takes the push on his body. Bosses, machines and the held are not knocked.
+   */
+  knockFlat(e: Enemy, dir: THREE.Vector3, speed: number): boolean {
+    const profile = profileOf(e);
+    if (!KNOCK_PASS || !profile || !e.alive || e.frozen > 0 || e.entrance !== 'none') return false;
+    const hLen = Math.hypot(dir.x, dir.z);
+    if (hLen > 1e-4) _kickDir.set(dir.x / hLen, 0, dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    if (e.downed) {
+      _flatInfo.point.copy(e.center);
+      _kickDir.y = 0.3;
+      _kickDir.normalize();
+      this.hitWhileDown(e, _flatInfo, B.chest, speed * 40, 0, _kickDir);
+      return true;
+    }
+    const weight = clamp(1 - e.def.mass * 0.3, 0.5, 1);
+    _kickLaunch.set(_kickDir.x * speed * weight, Math.max(2.5, speed * 0.14) * weight, _kickDir.z * speed * weight);
+    _kickTopple.copy(_kickDir).multiplyScalar(2.8 * weight);
+    const how = knockAs(_kickTopple, 0.9 * weight, false, e.center, undefined, undefined, undefined, 115 * weight, _kickLaunch);
+    const fallIn = e.fallIn;
+    const strength = clamp(0.85 * weight, 0.45, 1);
+    if (this.knockDown(e, _kickDir, strength, B.chest, profile, false, how)) {
+      e.shock = 0;
+      e.reactAt = this.w.now + profile.cooldown;
+      return true;
+    }
     e.fallIn = fallIn;
     return false;
   }

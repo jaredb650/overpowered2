@@ -23,6 +23,11 @@ function makeEnemy(uid: number, pos: THREE.Vector3, extra: Record<string, unknow
     velocity: new THREE.Vector3(),
     downed: false,
     stagger: 0,
+    yaw: 0,
+    mode: 'flow',
+    face: 'move',
+    moveTarget: new THREE.Vector3(),
+    char: { anim: { play: vi.fn() } },
     takeDamage: vi.fn((d: { amount: number }) => {
       damaged.push(d);
       enemy.health -= d.amount;
@@ -100,10 +105,16 @@ function makeHarness(enemies: EnemyInstance[] = []) {
   const ctx = {
     events,
     player,
-    time: { dt: 0.05, realDt: 0.05, playerDt: 0.05, realElapsed: 10, paused: false },
+    time: { dt: 0.05, realDt: 0.05, playerDt: 0.05, realElapsed: 10, elapsed: 10, paused: false },
     waves: { phase: 'combat' },
     enemies: {
       alive: enemies,
+      // The real knockdown is the enemy system's (enemies/knockFlat.test.ts); here it is counted and the man is thrown.
+      knockdown: vi.fn((enemy: EnemyInstance, dir: THREE.Vector3, speed: number) => {
+        (enemy as unknown as { knockdown(d: THREE.Vector3, f: number): void }).knockdown(dir, speed);
+        (enemy as unknown as { velocity: THREE.Vector3 }).velocity.addScaledVector(dir, speed);
+        return true;
+      }),
       applyDamage: vi.fn((enemy: EnemyInstance, d: { amount: number }) => {
         (enemy as unknown as { takeDamage(info: unknown): void }).takeDamage(d);
         return { damage: d.amount, killed: !enemy.alive, headshot: false, armorHit: false, region: 'chest' };
@@ -116,7 +127,7 @@ function makeHarness(enemies: EnemyInstance[] = []) {
         explosions.push({ pos: pos.clone(), spec });
       }),
     },
-    physics: { raycastInto: vi.fn(() => false) },
+    physics: { raycastInto: vi.fn(() => false), raycast: vi.fn(() => null) },
     fx: { ring: vi.fn(), bloodSpray: vi.fn(), tracer: vi.fn() },
     audio: { play: vi.fn() },
     hud: { banner: vi.fn(), feed: vi.fn(), follow: vi.fn(() => vi.fn()) },
@@ -129,7 +140,7 @@ function makeHarness(enemies: EnemyInstance[] = []) {
   const hw = new HardwareRuntime(ctx, stims);
   hw.init();
 
-  return { ctx, events, player, adsZoom, stims, hw, explosions, pressedSet };
+  return { ctx, events, player, enemySystem: ctx.enemies, adsZoom, stims, hw, explosions, pressedSet };
 }
 
 describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () => {
@@ -273,6 +284,70 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     (ctx as unknown as { coop: unknown }).coop = { world: { notMine: () => false } };
     hit('slash', 'sword');
     expect(e.velocity.length()).toBeGreaterThan(15);
+  });
+
+  it('8c. Hydraulic Arm: a melee hit knocks a living man down at +18 m/s along the strike, and sends a corpse flying', () => {
+    const e = makeEnemy(13, new THREE.Vector3(1.4, 0, 0));
+    const { events, hw, ctx } = makeHarness([e]);
+    hw.sync(new Set<ImplantId>(['hydraulicArm']));
+    const dir = new THREE.Vector3(0, 0, -1);
+    const hit = () => events.emit('enemy:hit', {
+      enemy: e,
+      damage: { amount: 10, type: 'slash', point: e.center.clone(), dir: dir.clone(), force: 10, source: 'sword' },
+      result: { dealt: 10, killed: false, headshot: false, severed: [], blocked: false },
+    });
+    hit();
+    const knock = (ctx.enemies as unknown as { knockdown: ReturnType<typeof vi.fn> }).knockdown;
+    expect(knock).toHaveBeenCalledTimes(1);
+    const [who, push, speed] = knock.mock.calls[0]!;
+    expect(who).toBe(e);
+    expect(speed).toBe(18);
+    expect(push.z).toBeLessThan(-0.9);
+    expect(e.downed).toBe(true);
+
+    // A corpse has no knockdown: gore gets an impulse of 18 m/s on the body (a man is 85 kg).
+    e.alive = false;
+    const corpse = { handle: {}, point: new THREE.Vector3(), distance: 1, normal: new THREE.Vector3(), bone: 3, region: 'chest' };
+    const damageCorpse = vi.fn();
+    (ctx as unknown as { gore: unknown }).gore = { raycastCorpses: vi.fn(() => corpse), damageCorpse };
+    hit();
+    expect(knock).toHaveBeenCalledTimes(1);
+    expect(damageCorpse).toHaveBeenCalledTimes(1);
+    expect(damageCorpse.mock.calls[0]![1]).toMatchObject({ force: 18 * 85, source: 'hydraulic_fling' });
+    expect(damageCorpse.mock.calls[0]![1].dir.z).toBeLessThan(-0.9);
+  });
+
+  it('14c. Voice Box recruits walk after the player, stop within 5 m, and fire only on a man they can see, never the player', async () => {
+    const { enlist } = await import('../enemies/outpost/soldier');
+    const man = makeEnemy(50, new THREE.Vector3(0, 0, -12));
+    enlist(man as never, { surrendered: true, fate: 'surrender', morale: 10 } as never);
+    const foe = makeEnemy(51, new THREE.Vector3(10, 0, -12));
+    const { hw, ctx, player } = makeHarness([man, foe]);
+    hw.sync(new Set<ImplantId>(['voiceBox']));
+    (ctx as unknown as { player: typeof player }).player.position.set(0, 0, 0);
+    expect(hw.tryCommandeerSurrendered()).toBe(man);
+    // The wall between them: nothing to shoot, so he walks the flow field to the player.
+    const raycast = (ctx.physics as unknown as { raycast: ReturnType<typeof vi.fn> }).raycast;
+    raycast.mockReturnValue({ distance: 3 });
+    hw.update(0.1, 0.1);
+    const m = man as unknown as { mode: string; face: string };
+    expect(m.mode).toBe('flow');
+    expect(m.face).toBe('move');
+    expect(foe.takeDamage).not.toHaveBeenCalled();
+    // Close to the player he plants, and with the foe in the clear he turns and fires.
+    man.position.set(0, 0, -4);
+    man.center.set(0, 1, -4);
+    raycast.mockReturnValue(null);
+    (ctx.time as { elapsed: number }).elapsed = 11;
+    for (let i = 0; i < 10; i++) hw.update(0.1, 0.1);
+    expect(m.mode).toBe('point');
+    expect(m.face).toBe('lock');
+    expect(foe.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ source: 'ally_recruit' }));
+    expect(player.health).toBe(100);
+    // Flags come back at the end.
+    hw.update(18, 18);
+    expect(m.mode).toBe('flow');
+    expect(m.face).toBe('move');
   });
 
   it('9. Blast Lining cuts self-damage 65% and multiplies self blast push 1.6x', () => {
