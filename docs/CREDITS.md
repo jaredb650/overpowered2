@@ -74,6 +74,11 @@ The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds t
 `gore_splat_3.mp3`, `ragdoll_bump_1.mp3`, `ragdoll_bump_2.mp3`,
 `ragdoll_bump_3.mp3`, `ragdoll_bump_4.mp3`, `ragdoll_bump_5.mp3`, `ragdoll_bump_6.mp3`, `ragdoll_bump_7.mp3`.
 
+`vox_hit_human_1.mp3`, `vox_hit_human_2.mp3`, `vox_hit_human_3.mp3`, `vox_hit_human_4.mp3`, `vox_hit_human_5.mp3`, `vox_hit_human_6.mp3` and `vox_hit_human_7.mp3` in the same folder (2026-12-02) are the owner's pain grunts for the human soldiers, WAV files
+inside `.mp3` names (40 to 44.1 kHz stereo), copied and not moved: `male_shout_pain` 1, 3 and 4, `grunt_pain` 2, 3 and 4 and
+`grunt_from_hit` 4. Lead-in and tail silence cut, mixed down to mono, levelled alike (`tools/audio/hit-grunts.py`) and encoded to 44.1 kHz
+MP3 at 160 kbps. Nothing in them is third-party material.
+
 The sounds in `public/audio/sfx/gore3` are the owner's own positional gore, blood, and flesh-impact sounds (2026-11-22), deduplicated,
 mixed down to mono, level-matched, and encoded to 44.1 kHz MP3 at 160 kbps. Nothing in them is third-party material:
 `bullet_impact_1.mp3`, `bullet_impact_2.mp3`, `bullet_impact_3.mp3`, `bullet_impact_4.mp3`, `bullet_impact_5.mp3`,

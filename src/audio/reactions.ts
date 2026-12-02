@@ -19,6 +19,8 @@ import { RagdollAudio } from './ragdollAudio';
 import { BurnVoices, GUEST_LAST_WORDS_WAIT } from './burnVoices';
 import { isGuest } from '../core/coop';
 import { burnMuted } from '../enemies/burnt';
+import { ENEMIES } from '../enemies/data';
+import { HitGrunts } from './hitGrunts';
 import { DevFlags } from '../core/devflags';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
@@ -171,6 +173,8 @@ export class Reactions {
   private readonly ragdoll: RagdollAudio;
   /** Burning men screaming and burnt men sobbing (burnVoices.ts). */
   readonly burnVoices: BurnVoices;
+  /** Soldiers crying out when a hit hurts them (hitGrunts.ts). */
+  readonly hitGrunts: HitGrunts;
   /** The worst wound named this frame, played at its end in place of the crunch, unless he died of it. */
   private wound: 'wound_minor' | 'wound_crippling' | null = null;
   private woundEnemy: EnemyInstance | null = null;
@@ -178,15 +182,24 @@ export class Reactions {
   private readonly dying: EnemyInstance[] = [];
   /** Men who have had their dying line, or have no voice left to have it with. */
   private readonly voiced = new Set<number>();
+  /** Men a throat or lung wound has made mute, on whatever screen saw the wound. */
+  private readonly silent = new Set<number>();
   private lastSpray = -SPRAY_GAP;
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {
     this.ragdoll = new RagdollAudio(ctx, audio);
     this.burnVoices = new BurnVoices(audio);
+    this.hitGrunts = new HitGrunts(audio, () => ctx.time.realElapsed, () => ctx.player.position, {
+      voice: e => soldierOf(e)?.voice ?? -1,
+      voiceless: e => soldierOf(e)?.injuries.mute === true || this.silent.has(e.uid),
+      pitch: e => ENEMIES[e.id]?.voice.pitch ?? 1,
+    });
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
     events.on('combo:changed', e => this.onCombo(e.combo));
     events.on('enemy:hit', e => this.onHit(e));
+    events.on('enemy:pained', e => this.hitGrunts.hit(e));
+    events.on('comms:cut', e => this.hitGrunts.cut(e.enemy));
     events.on('enemy:severed', e => this.onSevered(e));
     events.on('enemy:killed', e => this.onKilled(e));
     events.on('gore:impact', e => this.ragdoll.onImpact(e));
@@ -307,7 +320,7 @@ export class Reactions {
 
   /** `enemy:wounded` comes once per man per zone, so each tier says something new. */
   private onWounded({ enemy, zone, damage }: GameEvents['enemy:wounded']): void {
-    if (VOICELESS.has(zone)) this.voiced.add(enemy.uid);
+    if (VOICELESS.has(zone)) { this.voiced.add(enemy.uid); this.silent.add(enemy.uid); }
     if (notPlayers(damage.source)) return;
     if (ARTERIES.has(zone)) this.spray(damage.point, 0.05);
     const tier = CRIPPLING_ZONES.has(zone) ? 'wound_crippling' : MINOR_ZONES.has(zone) ? 'wound_minor' : null;
@@ -458,6 +471,8 @@ export class Reactions {
     this.woundEnemy = null;
     this.dying.length = 0;
     this.voiced.clear();
+    this.silent.clear();
+    this.hitGrunts.reset();
     this.lastSpray = -SPRAY_GAP;
   }
 }

@@ -49,6 +49,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:hit` from the player | `hit_marker`, `hit_marker_head`, or by the hit's armour outcome `armour_stopped`, `armour_through`, or a piece broken off: `armour_broken` for a helmet (a broken piece on a `head` hit, since only helmets cover the head), `plate_destroyed` for any other plate (all 2D). A broken piece is heard even on a kill and inside the marker gap. Skips fire ticks. `hit_marker_armor` is kept but no longer played |
 | `enemy:hit` from a round of the player's own guns (`bullet`, `pellet`) on a body | `hit_punch` at the hit and `hit_confirm` in 2D, weighted by the round and played at the end of the frame. A machine gets a quieter, lower `hit_punch` and no confirm, and a kill has `hit_marker_kill` in place of the confirm. See "Body hits" |
 | `enemy:wounded` from the player | The worst zone named on the frame, 2D, in place of that hit's `hit_confirm`: `wound_minor` (thigh, hand, arm, shoulder) or `wound_crippling` (femoral, gut, lung, spine, pelvis, carotid). Nothing if he died of it, since the kill is the sound. Femoral and carotid also spray (`blood_spray` at the wound) |
+| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One `vox_hit_human` grunt from his body, once per man per 0.9 s, 3 at a time; see "Soldier pain grunts". Replaces the synth `vox_pain` bark men had |
 | `enemy:condition` to mortal or downed | `vox_dying_human` from the body at the end of the frame, once per man, and never for one hit in the lung or the throat (no voice left). The comms `dying` line is text only, so the two do not double |
 | `enemy:killed` from the player | `hit_marker_kill`, and `kill_body` (2D) when a round from the player's gun killed and it was neither a headshot nor a gib |
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
@@ -1232,6 +1233,54 @@ has a clip in all four voices; a clip is `<row id>[~<values>].<suffix>.mp3`, mon
 chatter (screamed burn rows -16, quiet ones -20), and is made, checked by speech-to-text and listed in `manifest.json` by
 `tools/voice/chatter-breeze.py`. How the voices were chosen and measured, and the generator's commands: `docs/notes/voices.md`, "Squad
 chatter 2". A clip that never passed the take check is not shipped, so that voice shows the row's text and nothing else.
+
+## Soldier pain grunts (chatter 2, 2026-12-02)
+
+The owner's seven pain grunts, `vox_hit_human` (`sfx/gore2/vox_hit_human_1` to `_7`): `male_shout_pain` 1, 3 and 4, `grunt_pain` 2, 3 and 4,
+`grunt_from_hit` 4. His WAV-inside-`.mp3` files (stereo, 40 to 44.1 kHz; copies in `tools/out/gore2/hit-grunts-src/`, the script is
+`tools/audio/hit-grunts.py`). Several were 3 s of mostly silence: the lead-in (about 12 ms of it kept) and the tail are cut, the end
+fades over 50 ms, mono, 44.1 kHz, MP3 at 160 kbps, 0.56 to 1.18 s long. The owner said their volumes were very different: by the bank's measure
+(`loudness`, the loudest 50 ms) the raw takes were 0.034 to 0.439, 22 dB apart, and all of them are now 0.183 to 0.229 (the shorts a
+little over the shouts, because each is levelled by the mean in dB of its loudest 50 ms and its loudest 250 ms, which stops a hard bark
+from reading 6 dB under a held shout; the loudest 250 ms is 0.138 to 0.174). Peaks -1.9 to -7.2 dBFS. The bank levels a pack by its mean, so
+the catalogue's level, 0.20, is where the take lands next to `vox_dying_human` (0.22), and the game plays it at volume 0.7 like the
+dying line.
+
+| Take | His file | Raw loudest 50 ms | Now | Length |
+|---|---|---|---|---|
+| 1 | `male_shout_pain` 1 | 0.084 | 0.198 | 0.83 s |
+| 2 | `male_shout_pain` 3 | 0.048 | 0.201 | 0.81 s |
+| 3 | `male_shout_pain` 4 | 0.297 | 0.183 | 0.69 s |
+| 4 | `grunt_pain` 2 | 0.034 | 0.224 | 0.74 s |
+| 5 | `grunt_pain` 3 | 0.039 | 0.230 | 1.13 s |
+| 6 | `grunt_pain` 4 | 0.132 | 0.198 | 0.56 s |
+| 7 | `grunt_from_hit` 4 | 0.439 | 0.224 | 1.12 s |
+
+**Catalogue.** `takes('vox_hit_human', 7, 'voice', 0.2, 'vox_pain', ...)`: voice mix, 4 voices, family `hitGrunt` (4), heard to 6 m at full
+and gone at 60 m, pitch jitter 4%, fallback the synth `vox_pain`. The engine picks a take at random and never the last one again.
+
+**When it plays (`src/audio/hitGrunts.ts`, driven by `reactions.ts`).** On `enemy:pained` (new, local, never sent: `enemies/damage.ts` `react` emits it for a `burnHuman` body on every screen) for a human soldier (`burnHuman`: trooper, gunner,
+brute, rocketeer, sniper, riot, warden, clone_haywire; not zombies, machines or bosses) when the hit hurt him (`painfulHit`,
+`src/enemies/hitVoice.ts`: bullet, pellet, blade, blow, crush or blast, not blocked by a plate, not fire, shock or a tick of
+`burn`, `bleed`, `hazard`, `trample`), and he lives. Nothing for: a dead man, the hit that kills him (his death is `vox_dying_human`), a
+guest's guess that it kills (`killSoon`, `sure`, `doomed`), a man on fire or burnt (the burn voices own him), a man with a throat or lung
+wound (`injuries.mute` on the host, the `enemy:wounded` zone on any screen that saw it), and a hit his plate stopped (the plate
+rings: `armour_stopped`; no grunt, no cut). One grunt per man per 0.9 s (a machine gun is one grunt, not a grunt a round), 3 going at
+once, none from beyond 55 m. His kind's own pitch (`voice.pitch`: a brute is lower) times his chatter voice's tilt (`t2` 0.97,
+`t3` 1.03; other men a random 3% either way), so the squad's men do not sound alike.
+
+**What it replaced.** The synth `vox_pain` bark human soldiers made through `cryOut` and the knockdown cry in `enemies/damage.ts`
+(`say(e, w, e.def.voice.pain)`): skipped now for `burnHuman` kinds, so a hit never plays two pain sounds. Zombies, bosses and machines
+keep it; prisoners' and allies' own are as before.
+
+**Shot while talking.** A man hit while he is saying a line (chatter, radio or a conversation) has it cut mid-word at once by the same
+test (`enemies/outpost/comms.ts`, `comms:cut`; chatter.md, "A hit cuts a talking man"), and the grunt comes as it stops. A cut on the
+same moment as a hit gets the shorter 0.35 s gap, so a man who has just grunted and then says "I'm hit!" is still cut and still cries out.
+
+**Co-op.** Nothing new on the wire. A guest showing a hit the host decided emits no `enemy:hit` (`damage.ts` `emitHit` skips told hits), so the
+grunt is driven by `enemy:pained`, which `react` emits on every screen for the host's hits, a guest's own guess and a hit shown from the host's
+findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
+not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
 
 ## TIAMAT custom sound effects
 

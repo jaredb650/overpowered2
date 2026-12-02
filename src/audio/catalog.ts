@@ -224,6 +224,9 @@ const woundSamples: SoundDef[] = [
   // Death and dying, from the body. The men's are cut through a radio, the swarm's are not.
   takes('vox_dying_human', 4, 'voice', 0.22, 'vox_death', VOICE_LINE),
   takes('vox_dying_zombie', 3, 'voice', 0.22, 'vox_death', VOICE_LINE),
+  // The soldiers' pain grunts (audio/hitGrunts.ts): the owner's male_shout_pain 1, 3, 4, grunt_pain 2, 3, 4 and grunt_from_hit 4,
+  // trimmed and levelled alike by the bank's own measure (docs/notes/audio.md, "Soldier pain grunts"). Under the dying line (0.22).
+  takes('vox_hit_human', 7, 'voice', 0.2, 'vox_pain', { ...VOICE_LINE, maxVoices: 4, family: 'hitGrunt', familyMax: 4, near: 6, far: 60, pitchJitter: 0.04 }),
   takes('limb_rip', 2, 'gore', 0.2, 'limb_sever', { priority: 5, maxVoices: 3 }),
   takes('blood_spray', 2, 'gore', 0.12, 'blood_spurt', { priority: 4, maxVoices: 2, perFrame: 1, near: 4, far: 40 }),
   shot('gib_rain', 'gore2/gib_rain.mp3', 'gore', 0.16, 0.075, { priority: 4, maxVoices: 2, perFrame: 1, near: 8, far: 80, pitchJitter: 0.06 }),
@@ -1042,7 +1045,7 @@ const RENDER_TIERS: readonly RegExp[] = [
   /^(ui_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
-  /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
+  /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
   // The first streaks, the first weapon cache, and player-driveable vehicles / ordnance.
   /^(perk_|powerup_|callin_|cache_|missile_|explosion_|vox_|revolver_|stake_|flame_|minigun_|cannon_|piledriver_|metalstorm_|mgl_|awl50_|railgun_|lance_|plasma_|sword_|lightning_|moto_|quad_|hover_|jet_|truck_|tank_|heli_|gunship_|veh_|bomb_)/,
 ];

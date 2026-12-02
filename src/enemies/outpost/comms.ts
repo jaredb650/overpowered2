@@ -24,6 +24,7 @@ import { VOICED, clipFor } from './chatter/voices';
 import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
 import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
+import { painfulHit } from '../hitVoice';
 import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance } from '../../core/gameplay';
 import { pickBurnRow } from './chatter/burnRows';
@@ -102,7 +103,7 @@ const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying
 /** Radio calls that another squad's operator answers. */
 export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy' };
 export const CHAIN: Partial<Record<CommsKind, CommsKind>> = { frag: 'ack', flash: 'ack', reloading: 'covering', gunDown: 'hold', rocketOut: 'ack', merge: 'ack' };
-/** A hit this big stops a sentence: a share of his health, or a limb. */
+/** A hit this big stops a sentence whatever hit it was: a share of his health, or a limb. */
 const BIG_HIT = 0.3;
 /** Metres of height that make "above us" or "under us", and the speeds that make "charging" and "too fast". */
 const CLIMB = 2.5;
@@ -251,7 +252,8 @@ export class Comms {
     // New lines first (stage 6): a row is heard when this screen shows or plays it (ui/Hud.ts, chatter/heard.ts `presented`),
     // on the host and on a guest alike; what the picker said this run is its own (`memory.said`).
     events.on('enemy:hit', h => {
-      if (h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
+      // Any hit that damages him cuts his line mid-word (and audio's grunt comes as it stops); a lost limb or a very big one always.
+      if (painfulHit(h.damage, h.result) || h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
     });
   }
 

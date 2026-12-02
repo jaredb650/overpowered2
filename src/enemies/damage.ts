@@ -34,6 +34,7 @@ import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
 import { say } from './attacks';
+import { burnHuman } from './burnt';
 import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
@@ -1830,6 +1831,8 @@ export class DamageModel {
     const frac = clamp(amount / e.maxHealth, 0, 1);
     const bone = d.bone ?? (e.def.machine ? DroneBone.body : REGION_BONE[region] ?? 0);
     const armoured = res.blocked;
+    // A soldier's grunt (audio/hitGrunts.ts) goes by this, because a guest showing the host's hit never emits `enemy:hit`.
+    if (burnHuman(e)) this.w.ctx.events.emit('enemy:pained', { enemy: e, damage: d, result: res });
     const flinch = flinchSize(frac, e.def.machine === true, d.force || DEFAULT_FORCE[d.type], d.type);
     const profile = profileOf(e);
 
@@ -1983,7 +1986,8 @@ export class DamageModel {
   private cryOut(e: Enemy): void {
     if (this.w.now < e.painAt) return;
     e.painAt = this.w.now + (e.isBoss ? BOSS_PAIN_GAP : rand(PAIN_GAP, PAIN_GAP * 2));
-    say(e, this.w, e.def.voice.pain, 0.6);
+    // A soldier's cry is the owner's pain grunt, played from his `enemy:hit` (audio/hitGrunts.ts), not this synth bark.
+    if (!burnHuman(e)) say(e, this.w, e.def.voice.pain, 0.6);
   }
 
   /** The rule in reactions.ts, carried out. */
@@ -2048,7 +2052,7 @@ export class DamageModel {
       }
       return;
     }
-    if (felt && !armoured) say(e, this.w, e.def.voice.pain, 0.7);
+    if (felt && !armoured && !burnHuman(e)) say(e, this.w, e.def.voice.pain, 0.7);
     const reactAt = e.reactAt;
     e.reactAt = this.w.now + profile.cooldown;
     if (r.level === 'thrown' || r.level === 'felled') {
