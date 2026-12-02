@@ -131,76 +131,94 @@ hidden until its mod is fitted (`ViewDef.mods`), and the shop's studio and a dro
   guide rod; a fibre front sight; a red bar under the windows. It runs back and home in 0.56 of the stock time.
 - *Hair trigger* (`ultramagTrigger`: `triggerRace` in place of `triggerStd`): a flat red blade with three holes through it and
   a steel face, and a shorter, lighter pull (`pullTrigger`).
-- *Hyper Mag Rebarrel* (`ultramagHyper`: `hyperShroud` and `slideHyper` in place of `slideStd` and `barrelStd`; rebuilt
-  2026-12-01 after the owner found the first one too rounded and sleek). A slab-sided hand cannon, and nothing on it is round
-  but the bore. One faceted section runs the whole upper: 54 mm wide where the stock slide is 35, its flanks upright from an
-  undercut to a shoulder, then a hard facet in to the deck. The front two thirds is a fixed barrel block (`hyperShroud`): an
-  armour plate each flank that runs down over the frame and 5 mm past it, so the block is 87 mm tall side on where the stock
-  upper is 38; four raked windows cut through each plate onto an eight-sided stainless barrel, and a long one under them onto
-  the frame's flute and its counterweight rod; a toothed rail down the deck to a ramped front sight; and a squared muzzle
-  block in paler gunmetal, chamfered hard, that drops to a jaw under the bore with a port cut through it there. The muzzle is
-  58 mm past the stock one. Behind the block the slide (`slideHyper`) is short, as a gas-operated pistol's is: the same
-  section, open across the top and down the right flank for the port, a bridge over the barrel hood at its front, five slab
-  ribs raked forward to rack it by, a wide eared rear sight (the stock notch and sight line, so the reflex sight clears it as
-  before), and its tail slotted for the hammer. It travels 1.18 of the stock stroke on a cycle 1.28 as long. Three finishes:
-  blued armour, the paler gunmetal (muzzle block, rail, ribs, sights, bolts) and the stock stainless (barrel, hood). Its
-  light is thin inset lines only (glow `hyper`: one low on each flank of the slide, one each side of the web under the
-  barrel, one in the muzzle port, one on the hood), all but dark at rest and flared by the shot. The kick is straight up
-  and back: no roll, no twist. The hands are where they were: the grip, `gripR` and `gripL` are the frame's.
+- *Hyper Mag Rebarrel* (`ultramagHyper`: `hyperShroud` and `slideHyper` in place of `slideStd` and `barrelStd`). **The Twin
+  Tail** (2026-12-02), built from the concept the owner picked (AB·3: the Delta slide on the Underbite front; "it just looks
+  gnarly"). Brushed stainless slabs with dark inlaid plates, sights and barrel, and nothing on it round but the bore.
+  - *The block* (`hyperShroud`, fixed): three stacked slabs, each shorter than the one under it. A **jaw** 59 mm wide (the
+    stock slide is 35) wraps the whole frame and runs on 25 mm past the muzzle, an underbite; a window cut right through each
+    flank shows the frame's flute, its counterweight rod and its red line. On it the **middle slab**, 54 mm wide: its front
+    face is the muzzle (35 mm past the stock one) with the barrel's end standing out of it as eight dark flats, two raked
+    ports and a dark name plate (HYPER MAG) let into each flank, and a thin line of light under the plate. On that the **rib**,
+    23 mm wide, slotted seven times each side, split down the middle by the sighting trench, the front sight's dark blade
+    standing in the trench. Side on the block is 116 mm tall where the stock upper is 38.
+  - *The slide* (`slideHyper`): upright flanks to a shoulder, then a roof that slopes in to twin crests with a V trench between
+    them, the same trench as the rib's, so one channel runs from the hammer to the front sight. A ring round the barrel's hood
+    at its front; the port behind it, the whole roof cut away down to a rail each side, the dark hood and a brass band showing
+    in it; four raked cuts in each roof slope. At the back the crests climb 11 mm into two raked **fins**, the trench squares
+    off into a channel between them, and the rear sight (a dark block, an ear each side of a square notch) sits down in the
+    channel, so the eye looks along the trench. The back is one raked face, top forward, with a wing swept forward each side
+    and a dark plate over the firing pin. Where the roof slope meets the block it fades out as a facet on the slab and one on
+    the rib. It travels 1.18 of the stock stroke on a cycle 1.28 as long and locks back clear of the hood, which stays.
+  - *Light* is thin inset lines only (glow `hyper`): one up each fin's trailing edge, one along the trench's floor, one low on
+    each flank of the slide, one under each name plate, one on the hood. A dim ember at rest (0.9 of the glow's 1.2) and flared by the shot. The three sight
+    bars are the gun's orange (glows `sight` and `hyperRear`), dark under a fitted reflex sight.
+  - *Finishes:* `HYPER_STEEL` (brushed stainless, a bright silver against the stock slide's grey nitride), `HYPER_DARK`
+    (sights, barrel, hood, cradle) and `HYPER_PLATE`, the same gunmetal a shade paler (the inlaid plates). The stainless is the kit's `Kind.satin`, added for it: brushed along the barrel with next
+    to none of the cast pitting and scratches the other finishes carry, which on a bright flat face read as plaster.
+  - The kick is straight up and back: no roll, no twist. The frame, grip, trigger, hammer and both hand sockets are the stock gun's.
 - *Its compensator* (`compHyper` in place of `compStd`, both inside `comp` on the one barrel stub: shown when the Hyper Mag and
-  `ultramagComp` are both fitted). A block of the muzzle's own section, 60 mm wide and 72 mm long, the stock one's length so
-  the one muzzle socket (`muzzleComp`) is at both faces: three walls round the bore and two chambers between them, each open
-  through the top (23 by 23 mm) and through both flanks (15 by 23 mm), joined only by a floor and a rail along each top
-  corner; a steel crown; a thin line of light on each sill. Under it a keel in the upper's armour, raked up to the front with
-  a window through it, carrying the jaw's line forward. The fire leaves through those ports (`hypercomp`).
-- *The rest on the Hyper Mag.* The suppressor and the compensator sit on the same barrel stub and move forward with the muzzle
-  (`alsoMoves`), their backs on the muzzle block's face; the can is narrower than the block and its top is under the sight
-  line as on the stock gun. The reflex sight rides the slide's deck, which is the stock height. The laser module hangs under
-  the frame between the skirts. The weapon light, which clamps to the frame's left flank, moves 8.5 mm out to clamp on the
-  skirt. `ultramag.test.ts` holds each of these, that every window, port and bore is cut right through, and that the
-  studio shows one compensator body at a time.
+  `ultramagComp` are both fitted). The block's stacked slabs carried on. An upper block the middle slab's section (55 mm wide,
+  65 mm long) bolts to the slab's face and sits on the jaw's step: three walls round the bore and two chambers between them,
+  each open through the top (23 mm wide) and through both flanks (15 mm tall), the rear chamber 23 mm long and the front
+  one 18, joined only by a floor and a rail along each top corner, a thin line of light on each sill. Under it a chin the jaw's width hangs in front of the jaw's nose and
+  sticks out 7 mm past the upper block, two raked slots cut through it. The whole is the stock one's length, so the one muzzle
+  socket (`muzzleComp`) is at both faces. The fire leaves through the ports (`hypercomp`).
+- *The rest on the Twin Tail.* The **suppressor** is the stock one, untouched: it butts against the jaw's nose (a millimetre
+  off it), and a barrel stub of its own (`canHyper`, inside `can`, shown with the Hyper Mag) runs back over the jaw's step to
+  the muzzle face. Its top is under the sight line. The **reflex sight** moves 34 mm forward and 6 mm up on to a dark cradle
+  (`rmrHyper`, inside `rmr`, shown with the Hyper Mag) that sits across both crests just ahead of the fins, an ear clamped
+  down each roof slope, the trench running on under it as a tunnel. The dot is 3 mm over the fins' tips; aimed, the fins
+  stand either side of the sight's body and the rear sight's ears fall under the window's bottom edge, so the glass is clear.
+  The **laser** hangs under the jaw (12.6 mm lower than on the stock gun), its beam's socket on its own part so the beam goes
+  with it. The **light** clamps to the jaw's left flank under the window. `ultramag.test.ts` holds each of these.
 
-*The Hyper Mag's look is provisional* (owner, 2026-12-02): the owner found this upper still too long and slim, a 2D concept
-is being drawn first, and the upper and its compensator are remodelled from the one the owner picks. What that pass has to
-change, and what it has to keep, all in `models/ultramag.ts` unless said (authored metres; the built gun is `S` = 0.9 of them):
+What the Twin Tail is built from and what a later change has to keep, all in `models/ultramag.ts` unless said (authored
+metres; the built gun is `S` = 0.9 of them):
 
-- *The upper's parts:* `hyperShroud` (`hyperShroud()`, the fixed barrel block) and `slideHyper` (`hyperSlide()`, inside the
-  moving `slide`), with `hyperRearSight()`, the section helpers (`hyperSection`, `facetX`, `raked`, `hard`), the finishes
-  `HYPER_ARMOR` and `HYPER_STEEL` and the glow `hyper`. Their sizes are the `HYPER_*` constants and `HW`, `HY_CH`, `HY_SH`:
-  half width 0.03, muzzle face at `HYPER_MUZZLE` -0.4 (the stock `MUZZLE` is -0.335), the slide from `HYPER_SLIDE_FRONT`
-  -0.082 to `HYPER_SLIDE_REAR` 0.12, the skirts and jaw down to `HYPER_JAW` -0.034.
+- *Faceted solids* (`kit/solid.ts`, new with this build). A prism cannot make a crest that climbs into a fin or a roof that
+  fades into a block, so the slide, the middle slab and the rib are each a `Solid`: a closed shell of flat faces given as
+  loops of points (`face`, with a rough outward direction that sets the winding; `both()` in `ultramag.ts` adds a face and
+  its mirror image), welded where points fall together. `build(m, finish, chamfer)` moves every edge between two faces more
+  than 3 degrees apart in by `chamfer` (`HC`, 0.8 mm) and lays a flat strip along it and a small flat at each corner: hard
+  chamfers, never arcs. A face may carry `Pocket`s: flat-floored cuts with a chamfered rim and a floor in another finish or
+  a glow, which is how the raked cuts, the ports, the slots, the inlaid plates and every line of light are made. Every edge
+  of a face must be matched by the same edge of its neighbour (a corner that lies along a neighbour's edge has to be a
+  corner of that neighbour too), or the strips leave a gap. `Mesher.tris` is the flat triangles it emits; `cut()` is the
+  matching outline helper for prisms, each corner cut back the same distance along both its edges. The Twin Tail is written
+  in millimetres wherever a shape is a list of corners (`P`, `O`).
+- *Its sizes:* `HYPER_MUZZLE` -0.374 (the middle slab's face; the stock `MUZZLE` is -0.335), `HYPER_NOSE` -0.402 (the jaw's),
+  `HYPER_SEAM` -0.084 (where the slide starts), `HW` 0.03 and `JAW_W` 0.033 (half widths), `JAW_TOP` 0.019, `JAW_BOT` -0.042,
+  `MID_TOP` 0.058, `SHOULDER` 0.034, `CREST` 0.078 at `CREST_X` 0.01, `TRENCH` 0.069, `FIN` 0.09. The slide's back face is
+  at 0.106 at its foot, as the stock slide's is, so the hammer is where it was.
 - *The muzzle point:* socket `muzzleHyper` at `[0, BORE, HYPER_MUZZLE - 0.004]`. `BORE` (0.0475) is also the chamber's and the
-  feed's height, so the bore stays there unless the cycle is redone.
+  feed's height, so the bore stays there unless the cycle is redone. The port is 28 mm further forward than the stock one,
+  so at rest the round's seat is under the roof; with the slide back the port is over the magazine and the round shows.
 - *The compensator's anchor:* part `comp`, pivot `[0, BORE, MUZZLE]`, moved forward by `(HYPER_MUZZLE - MUZZLE) * S` while the
   Hyper Mag is fitted (`alsoMoves`). Its two bodies are `compStd` and `compHyper` (`hyperCompBody()`, y from the frame, z
   from the muzzle face); the Hyper Mag's look hides the one and shows the other. The one socket `muzzleComp` is `COMP_LEN`
   (0.08) ahead of the face: a body of another length needs its own socket and `muzzle` entry. Where its fire leaves is
   `HYPER_FLASH.jet` in `src/fx/recipes/muzzle.ts` (`back`, `half`, `deck`, in built metres from the muzzle point): move those
   with the ports. `ultramag.test.ts` checks them against the body.
-- *The suppressor's mount:* part `can`, the same pivot and the same move. Its rear collar is flat, 0.043 wide and from 0.016
-  over the bore to 0.044 under it, on a stub 0.0114 in radius: the muzzle face has to be flat and upright there, and nothing
-  may stand proud of it round the bore.
-- *The optic's mount:* part `rmr`, on `slide` at `[0, SY1, RMR_Z]` (0.066 up, 0.0585 back), 0.029 wide and 0.044 long. Its
-  sight is built at that height and wins over the Hyper Mag's own, so the slide's deck under it has to stay at `SY1`, and
-  nothing ahead of it may rise into its window. This is what holds the upper to the stock height: to make the upper taller
-  the rig needs a way for one fitted mod to raise another's sight (`ModLook` has none; `rig.ts` `composeGun` reads the one
-  `look(def, 'sight')`). The irons are free: the Hyper Mag's look gives its own `sight`, `rear` and `relief`.
-- *The rail mods:* the laser `lam` hangs under the frame at y -0.028 (its lens at -0.045); the light `light` is on the frame's
-  left flank and is moved out by `(HW - FW) * S`.
-- *The frame is the stock gun's and is not swapped:* frame (it runs to `MUZZLE`), trigger guard, grip, hammer and trigger
-  are built straight into the root or their moving part. A heavier guard, beavertail or hammer needs new parts in the Hyper
-  Mag's `also`, and the stock ones wrapped in parts of their own for its `hides`.
-- *The hands:* `gripR` and `gripL` are on the frame and do not move. The support hand's thumb lies along the frame's left
-  flank under the slide, so a wider slide keeps an undercut there.
-- *The tests that hold this look:* in `ultramag.test.ts`, "swaps the upper", "wears its own compensator", "cuts the Hyper
-  Mag's windows, bore and ports" (window and port positions written out) and "seats the suppressor and the compensator";
-  the budget is 50 draws and 70,000 triangles (48 and 62,900 now).
+- *The suppressor's mount:* part `can`, the same pivot, moved to `HYPER_CAN_GAP` (4.5 mm) behind the jaw's nose, which puts
+  its rear collar's flat face a millimetre ahead of the nose. Only its stub and shoulder stand over the jaw's step.
+- *The optic's mount, and a sight that moves with its part.* Part `rmr` is built on `slide` at `[0, SY1, RMR_Z]` and its look
+  gives a fixed `sight` there. The Hyper Mag moves the part (`alsoMoves`) to `HYPER_RMR_Y`, `HYPER_RMR_Z`, and the rig now
+  moves a fitted sight's aim point with its part: `movedSight()` in `def.ts` adds up every fitted mod's `moves` and
+  `alsoMoves` on the sight's part, and `rig.ts` `composeGun` aims by that (kept beside the cached look). So any mod can
+  raise or shift another mod's optic and the eye still comes up behind the dot. `openReflex` takes `extra`, built inside
+  the sight's part, for a mount another mod shows (the cradle). The irons are the Hyper Mag's own `sight`, `rear` and
+  `relief`: the bars are on `HYPER_SIGHT_Y` 0.0835, 11 mm over the stock line.
+- *The rail mods:* the laser `lam` moves down by `(JAW_BOT + 0.028) * S`; the light moves out by `(JAW_W - FW) * S` and down 16 mm.
+- *The frame is the stock gun's and is not swapped:* frame, trigger guard, grip, hammer and trigger are built straight into
+  the root or their moving part. The jaw is cut back under the slide stop so the lever shows.
+- *The tests that hold this look:* in `ultramag.test.ts`, "swaps the upper", "raises two fins" (the fins, the open sight
+  line down the trench, the four cuts), "wears its own compensator", "cuts the Twin Tail's window, bore, ports and slots"
+  (positions written out), "seats the compensator ... and the suppressor", and "carries the reflex sight on the Twin Tail"
+  (the dot where the rig aims, the window clear, the fins outside it); the budget is 50 draws and 70,000 triangles.
 
-A rule this build found: a prism's `bevel` insets its outline for the end caps, and a corner chamfer smaller than the bevel
-folds over there. The cap then triangulates wrong and its holes close up (the barrel block's windows vanished). `hard()` in
-`ultramag.ts` makes the hard-cornered outlines; keep its chamfer over the bevel, or pass 0 for corners left sharp. Stills
-and close-ups: `tools/scripts/ultramag-hyper-shots.mjs` (first person at the hip and aimed, seven close cameras, the shop's
-studio, for the Hyper Mag alone and with each fit).
+Stills and close-ups: `tools/scripts/ultramag-hyper-shots.mjs` (first person at the hip and aimed, the close cameras round
+the upper and the tail, the slide locked back, and the shop's studio from the side, from behind and three-quarter, for the
+Hyper Mag alone and with each fit).
 
 **The Autoraffica** (`models/autoraffica.ts`, key 6; slimmed and its sights redone 2026-11-16, then rebuilt the same day at the owner's word as the film cop's machine pistol in our own design) is a burst-fire service pistol behind a casket shroud, 42 cm long. Behind, in bright brushed steel over a black frame: the service pistol's open-top slide (`slide`, 2.4 cm wide) with a full-height tail, raked serrations and a safety lever each side, cut down ahead of the tail to two thin walls either side of the barrel; an exposed round spur hammer with a hole through it; a beavertail swept up from the frame; the grip with a straight raked front strap, a back strap curving into the beavertail and tall rounded panels; a trigger guard hooked at the front; the burst pistol's foregrip folded forward under the shroud's heel on its hinge; slide stop, takedown lever and a fire selector with a red dot; a long magazine. In front, the shroud (`can()`), 3.4 cm wide, its top flush with the slide's: a squared upper band round the barrel with three big ports near the nose and three slanted slots behind them, all cut through so the barrel shows in each; under it a deep wedge, 2.5 cm wide, hanging 6.7 cm below the barrel line at its heel just ahead of the guard and tapering to its nose (the whole shroud 8 cm deep at the heel, 4.5 cm at the nose), its heel swept up and back clear of the guard; six full-width fins down the wedge's sides, each running from the heel out along the keel's slope, so they step back as they go down; a chamfered keel; a stepped nose, the band standing 1.4 cm proud of the wedge with a squared muzzle block on it; three vents across the top; a red sensor eye (glow `eye`) low on the wedge's nose; a thin cyan line inset along the band's foot (glow `accent`); the count (`screen` `count`) on the band's left, the AUTORAFFICA stencil set between two fins. Steel `SILVER` for the band, fins, keel and slide, `SILVER_DARK` for the wedge's core between the fins, black for the frame. **The extended magazine** (`autorafficaMag`, part `magExt`, shown while fitted, here and on the shop's turntable): a sleeve 5.6 cm on below the floorplate with witness holes, a cyan line and a heavier pad. **Sights:** raised on the shroud as the film gun's are: a three-dot notch and post on a sight line (`SIGHT_Y` 0.066) 1.75 cm over the shroud's top and 1.85 cm over the slide's: an enlarged rear block across the slide's tail (2.3 cm wide, its sides drawn in, cycling with the slide) with its top on the line, a 4.4 mm notch 4.5 mm deep and a green dot either side; a thin blued post 3.2 mm wide on a tall ramp off the band's nose, its top on the line, a green dot under it. `sight` and `rear` both sit at `SIGHT_Y`, so aimed the gun is level, the post stands in the notch flush with the block and the dots line up; the point of aim is the post's top, at the screen's centre. `relief` 0.62. The slide runs 3 cm: back in 12 ms, home by 40, inside the 50 ms between the rounds of a burst; it locks open on an empty magazine until 0.82 of the reload. The left hand is `model.pistolSupport` (2a34244). Smart aim: the rig's `readSmart` eases `weapons.smartAim` into `Anim.smart`, `lock`, `lockYaw`, `lockPitch`, held at 0 while aimed down the sights; the clip cants the gun 0.07 rad while on and 0.23 while locked, turns it by the head's bearing and lights the eye. Stills: `tools/out/autoraffica/`, `tools/out/autoraffica2/`, `tools/out/autoraffica3/`.
 

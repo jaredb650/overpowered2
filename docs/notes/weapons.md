@@ -313,7 +313,7 @@ cover, `interval` 0.36 to 0.288 s (a quarter more shots a second, still one a cl
 - `ultramagTrigger`, Hair trigger (650, wave 3, `slot: 'trigger'`): `ULTRAMAG_TRIGGER`, 25% more shots a minute (0.36 to 0.288 s)
   and a shorter pull. Slide, trigger, compensator and laser module all stack: 0.36 / 1.28 / 1.25 / 1.15 / 1.25 = 0.157 s.
 - `ultramagHyper`, Hyper Mag Rebarrel (1,750, wave 8, `slot: 'barrel'`, so it takes the lightened slide off and the slide takes
-  it off): the hand cannon (2026-12-01). Damage x1.55 (150 to 233), the wait between shots x1.45 (0.36 to 0.522 s), `armour:
+  it off): the hand cannon (2026-12-01; its upper is the Twin Tail, 2026-12-02, `docs/notes/viewmodels.md`). Damage x1.55 (150 to 233), the wait between shots x1.45 (0.36 to 0.522 s), `armour:
   'heavy'`, 0.5 m more penetration (none with HP), `force` 560 with `ragdollTorque` 2.4 (the throw and the twist of the body it
   kills), `severMult` 3.2, `gib` 0.08, `impactScale` 2.3, a cannon's casing, its own report (`ultramag_hyper_shot`), recoil 2.15,
   kick 0.072, shake 0.068, FOV punch 4.8, and a real climb of 0.042 rad a shot. Its flash is `hypermag`.
@@ -330,7 +330,7 @@ frame after the flash starts (0.6% and gone by 64 ms with the compensator).
 *With the compensator* the gun's row says `muzzle: 'hypercomp'` (the compensator's `adjust` swaps it in when the flash it
 finds is `hypermag`; on the stock gun and with the lightened slide it changes no flash). No ring: a 0.11 m star and one 0.2 m
 tongue at the bore, and eight tongues out of the compensator's ports (`HYPER_FLASH.jet`) for 0.045 s. At each of its two
-chambers (0.024 and 0.054 m behind the muzzle point) one leaves each flank (0.26 m; the chamber nearer the muzzle 0.8 of
+chambers (0.025 and 0.052 m behind the muzzle point) one leaves each flank (0.26 m; the chamber nearer the muzzle 0.8 of
 that) and two leave the top in a V, 35 degrees either side of straight up (0.19 m), so the sight line between them stays
 clear. With the can it is `suppressed`, as on the stock gun: the can's flash and report win, the Hyper Mag's hit stays.
 

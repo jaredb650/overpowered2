@@ -66,6 +66,30 @@ export function ironsUp(def: ViewDef, fitted: ReadonlySet<ModId> | null | undefi
   return true;
 }
 
+/**
+ * The sight point of the fitted sight mod `fit` once the other fitted mods have moved its part, or undefined if none does.
+ * A mod that carries a sight is aimed by a fixed point in the model; a second mod that moves the sight's part (to a taller
+ * slide, a longer rail) moves that point by the same amount.
+ */
+export function movedSight(def: ViewDef, fit: ModLook, fitted: ReadonlySet<ModId> | null | undefined): Tuple3 | undefined {
+  const base = fit.sight;
+  if (!base || !fitted || !def.mods) return undefined;
+  let x = 0, y = 0, z = 0, moved = false;
+  for (const id in def.mods) {
+    if (!fitted.has(id as ModId)) continue;
+    const look = def.mods[id as ModId]!;
+    if (look.moves && look.moves.part === fit.part) { z += look.moves.z; moved = true; }
+    if (look.alsoMoves) {
+      for (const mv of look.alsoMoves) {
+        if (mv.part !== fit.part) continue;
+        x += mv.x ?? 0; y += mv.y ?? 0; z += mv.z ?? 0;
+        moved = true;
+      }
+    }
+  }
+  return moved ? [base[0] + x, base[1] + y, base[2] + z] : undefined;
+}
+
 /** A fitted mod on the gun: its part (hidden until fitted), and the sight or muzzle it puts in place of the gun's own. */
 export interface ModLook {
   part: string;
@@ -75,7 +99,10 @@ export interface ModLook {
   also?: string | readonly string[];
   /** Another part this mod moves along the bore while fitted, metres (+ is back): the Gimlet's short barrel brings its can back. */
   moves?: { readonly part: string; readonly z: number };
-  /** Additional parts shifted in X/Y/Z while this mod is fitted (e.g. shifting a side laser onto a sawed-off clamp or heavy shroud). */
+  /**
+   * Additional parts shifted in X/Y/Z while this mod is fitted (e.g. shifting a side laser onto a sawed-off clamp or heavy shroud).
+   * Moving the part of another mod's sight moves that sight's aim point with it (`movedSight`).
+   */
   alsoMoves?: readonly { readonly part: string; readonly x?: number; readonly y?: number; readonly z?: number }[];
   /** Replace `sight`, `rear` (null for an optic: level) and `relief` while fitted. */
   sight?: Tuple3;

@@ -11,7 +11,7 @@ import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../..
 import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
 import { inQuad, outBack, outCubic } from './curves';
-import { Anim, HandCtl, ironsUp, type ModLook, type Tuple3, type ViewDef } from './def';
+import { Anim, HandCtl, ironsUp, movedSight, type ModLook, type Tuple3, type ViewDef } from './def';
 import { Kit } from './kit/kit';
 import { VmMaterials } from './kit/materials';
 import { BloodCoat, clearByte, closeness, killBlood, reachByte, VmBloodTuning } from './blood';
@@ -268,7 +268,7 @@ export class Rig implements ViewmodelRig {
   private moonClock = 0;
   private readonly moonLastEye = new THREE.Vector3(Infinity, Infinity, Infinity);
   private lookCacheVer = -1;
-  private readonly lookCache = new Map<ViewDef, { sight?: ModLook; muzzle?: ModLook; flip?: ModLook; laser?: ModLook }>();
+  private readonly lookCache = new Map<ViewDef, { sight?: ModLook; muzzle?: ModLook; flip?: ModLook; laser?: ModLook; sightAt?: Tuple3 }>();
   /**
    * The weapon light's beam (weapons/mods.ts LIGHT_GUNS): one spotlight made at boot and kept in the world, dark while no fitted
    * light is in hand. Adding or taking away a light recompiles every lit shader; a dark one costs a skipped branch (patch.ts).
@@ -1059,7 +1059,7 @@ export class Rig implements ViewmodelRig {
     // multiplies it by the gun's side, so the sight is centred from either hand. Sway falls to `ADS_SWAY` of itself.
     // A fitted optic (the Harrow's red dot) brings its own sight picture.
     const fit = this.look(def, 'sight');
-    const sight = fit?.sight ?? def.sight;
+    const sight = (fit ? this.sightAt(def, fit) : undefined) ?? def.sight;
     const aim = sight ? this.aimW : 0;
     if (sight && aim > 0) {
       // Iron sights: pitch so the rear lines up with the front, then put the front on the eye line.
@@ -1539,6 +1539,23 @@ export class Rig implements ViewmodelRig {
       this.lookCache.set(def, entry);
     }
     return entry[key];
+  }
+
+  /**
+   * Where the fitted sight `fit` aims from. Its own `sight`, moved with its part by every other fitted mod that moves that
+   * part (`moves`, `alsoMoves`): the Ultramag's Hyper Mag lifts the reflex sight on to its taller slide, and the dot goes
+   * with it, so the eye still comes up behind the dot.
+   */
+  private sightAt(def: ViewDef, fit: ModLook): Tuple3 | undefined {
+    const base = fit.sight;
+    if (!base) return undefined;
+    const fitted = this.ctx.weapons.fitted;
+    const ver = (this.ctx.weapons as { fittedVersion?: number }).fittedVersion;
+    const entry = ver === undefined ? undefined : this.lookCache.get(def);
+    if (entry?.sight === fit && entry.sightAt) return entry.sightAt;
+    const at = movedSight(def, fit, fitted) ?? base;
+    if (entry?.sight === fit) entry.sightAt = at;
+    return at;
   }
 
   /** Every mod part shows only while its mod is fitted. After `resetParts`, which shows every part. */

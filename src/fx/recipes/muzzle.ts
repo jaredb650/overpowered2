@@ -138,7 +138,7 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
  */
 export const HYPER_FLASH = {
   ring: { radius: 0.115, life: 0.07 },
-  jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.024, 0.054], half: 0.03, deck: 0.016 },
+  jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.025, 0.052], half: 0.0275, deck: 0.0095 },
 } as const;
 
 const _side = new THREE.Vector3();

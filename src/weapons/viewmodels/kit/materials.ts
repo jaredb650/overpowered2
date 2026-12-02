@@ -342,6 +342,14 @@ function makeDecals(): { texture: THREE.CanvasTexture; regions: Record<string, R
   place('autoraffica', 448, 56, text('AUTORAFFICA', STENCIL, 3));
   // The light machine gun on key 1: a short strip, as it is all the atlas has left under the last row.
   place('flail', 176, 26, text('FLAIL', '800 22px "Courier New", monospace', 5));
+  // The Ultramag's Hyper Mag name plate, tucked into the gap the fifth row left at its right end, so nothing else moves.
+  {
+    const cursor = [x, y, rowH] as const;
+    x = 736;
+    y = 256;
+    place('hypermag', 272, 64, text('HYPER MAG', '800 40px "Courier New", monospace', 4));
+    [x, y, rowH] = cursor;
+  }
   // Stencil paint is never clean. Knock specks out of everything drawn so far.
   const rng = mulberry32(77);
   g.globalCompositeOperation = 'destination-out';
@@ -426,6 +434,8 @@ vmW /= (vmW.x + vmW.y + vmW.z);
 vec4 vmFine = vmTri(tDetail, vOP, vmW, 7.0);
 vec4 vmBig = vmTri(tDetail, vOP, vmW, 1.5);
 float vmKindId = floor(vKind + 0.5);
+// Hard surfaces (paint chips, the perk looks' veins): everything up to carbon, and satin.
+float vmHard = (vmKindId < 4.5 || vmKindId > 8.5) ? 1.0 : 0.0;
 
 vec3 vmAlb = pow(vAlb.rgb, vec3(2.2));
 float vmRough = vSurf.x;
@@ -482,7 +492,7 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   vmBump = 0.3;
   vmBumpScale = 26.0;
   vmAlb *= 0.92 + 0.2 * vmBig.r;
-} else if (vmKindId > 7.5) {
+} else if (vmKindId > 7.5 && vmKindId < 8.5) {
   // Polished blade. The wear tag carries position across the blade here, 0 at the spine and 1 on the edge, so the
   // temper line can follow the curve of the sword. Mist above the line, mirror below it.
   float across = vSurf.z;
@@ -496,13 +506,20 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   vmMetal = 1.0;
   vmBump = 0.03;
   vmHeatShape = across * across;
+} else if (vmKindId > 8.5) {
+  // Satin: stainless brushed along the barrel in big flat faces. The brushing is the whole surface: it carries next to
+  // none of the cast pitting and scratches the other finishes do, which on a bright flat reads as plaster.
+  float b = vmTri(tDetail, vOP * vec3(34.0, 34.0, 0.9), vmW, 3.0).b;
+  vmRough += (b - 0.5) * 0.3;
+  vmAlb *= 0.88 + b * 0.24;
+  vmBump = 0.03;
 }
 
 // Paint chips where the edge tag and the noise agree, and only there.
 float vmChipNoise = vmFine.a * 0.62 + vmBig.a * 0.55 + vmFine.g * 0.2;
 float vmChip = smoothstep(0.86, 0.93, vmEdge * 0.55 + vmChipNoise) * step(0.004, vmEdge);
 float vmScuff = smoothstep(0.55, 0.9, vmBig.a) * smoothstep(0.25, 0.7, vmFine.g);
-float vmPaint = (1.0 - vmMetal) * step(vmKindId, 4.5);
+float vmPaint = (1.0 - vmMetal) * vmHard;
 vmAlb = mix(vmAlb, vmAlb * 1.7 + 0.03, vmScuff * vmPaint * 0.5);
 vec3 vmBare = vec3(0.46, 0.47, 0.49) * (0.8 + 0.4 * vmFine.b);
 vmAlb = mix(vmAlb, vmBare, vmChip);
@@ -536,9 +553,9 @@ if (uGunHeat > 0.001 || uPerkHeat > 0.001) {
 if (uPerkHeat > 0.001 || uBerserk > 0.001) {
   float vmVeinN = vmFine.a * 0.72 + vmBig.a * 0.28;
   // Hard surfaces only, and only in patches: cracks everywhere read as a marble texture, not as a hot gun.
-  float vmVeinMask = step(vmKindId, 4.5) * smoothstep(0.5, 0.64, vmBig.r);
+  float vmVeinMask = vmHard * smoothstep(0.5, 0.64, vmBig.r);
   float vmVein = vmVeinMask * (1.0 - smoothstep(0.0, 0.011, abs(vmVeinN - 0.5 - 0.05 * sin(uClock * 0.8 + vmBig.r * 6.0))));
-  float vmEdgeLine = step(vmKindId, 4.5) * smoothstep(0.35, 0.7, vmEdge) * smoothstep(0.5, 0.62, vmVeinN);
+  float vmEdgeLine = vmHard * smoothstep(0.35, 0.7, vmEdge) * smoothstep(0.5, 0.62, vmVeinN);
   vmEmis += vec3(1.9, 0.52, 0.1) * uPerkHeat * (vmVein * (0.8 + 0.3 * sin(uClock * 3.1 + vmBig.a * 9.0)) + vmEdgeLine * 0.35);
   vmEmis += vec3(2.4, 0.07, 0.05) * uBerserk * (vmVein * 0.9 + vmEdgeLine * 0.4);
 }

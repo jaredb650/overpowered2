@@ -276,6 +276,8 @@ export interface OpenReflexOpts {
   modelScale?: number;
   /** Optional low-profile slide-cut adapter riser height in caller units (clears tall backup irons). */
   riser?: number;
+  /** More of the gun's own, built inside the sight's part at its origin: a mount another mod shows (the Ultramag's Hyper Mag cradle). */
+  extra?: () => void;
 }
 
 /**
@@ -363,6 +365,7 @@ export function openReflex(m: Mesher, at: Tuple3, opts: OpenReflexOpts = {}): Mo
     m.glass(() => m.at([0, 0, -0.0108], null, () => m.front(win, 0.0005, { bevel: 0 })));
     m.glow('dot', () => m.at([0, OPEN_REFLEX_DOT_Y, OPEN_REFLEX_DOT_Z], null, () => m.cyl(0.00048, 0.00018, 12, 0)));
   }));
+    opts.extra?.();
   });
 
   return {

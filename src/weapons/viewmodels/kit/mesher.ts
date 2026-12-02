@@ -15,7 +15,7 @@ import type { V2 } from './shapes';
 export type V3 = readonly [number, number, number];
 
 /** Surface kinds with a procedural pattern in the shader. */
-export const Kind = { plain: 0, wood: 1, stipple: 2, brushed: 3, carbon: 4, rubber: 5, fabric: 6, leather: 7, blade: 8 } as const;
+export const Kind = { plain: 0, wood: 1, stipple: 2, brushed: 3, carbon: 4, rubber: 5, fabric: 6, leather: 7, blade: 8, satin: 9 } as const;
 
 export interface Finish {
   /** sRGB hex. */
@@ -520,6 +520,31 @@ export class Mesher {
   pipe(r: number, bore: number, length: number, seg = 16): void {
     const h = length / 2;
     this.lathe([[bore, h], [r, h], [r, -h], [bore, -h], [bore, h]], seg);
+  }
+
+  // --- Flat faces ----------------------------------------------------------------------------------
+
+  /**
+   * Flat triangles, three points each, counter-clockwise seen from outside. Each takes `normal` when given (the face it was
+   * cut from), its own otherwise, so every edge between two faces stays hard. `edge` tags wear, 0 to 1. See kit/solid.ts.
+   */
+  tris(pts: readonly V3[], normal?: V3, edge = 0): void {
+    for (let i = 0; i + 2 < pts.length; i += 3) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const c = pts[i + 2]!;
+      _b.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      _c.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      _b.cross(_c);
+      if (_b.lengthSq() < 1e-22) continue;
+      if (normal) _b.set(normal[0], normal[1], normal[2]);
+      else _b.normalize();
+      const nx = _b.x, ny = _b.y, nz = _b.z;
+      const ia = this.vtx(a[0], a[1], a[2], nx, ny, nz, edge);
+      const ib = this.vtx(b[0], b[1], b[2], nx, ny, nz, edge);
+      const ic = this.vtx(c[0], c[1], c[2], nx, ny, nz, edge);
+      this.tri(ia, ib, ic);
+    }
   }
 
   // --- Sweeps and free surfaces ------------------------------------------------------------------

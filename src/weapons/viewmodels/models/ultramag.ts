@@ -10,8 +10,9 @@
  * Its mods (weapons/mods.ts), each a part shown while fitted, all four stacking: a square suppressor on a barrel stub, its top
  * under the sight line; a chunky reflex sight on the slide ahead of the rear sight, close to the eye for a wide window; a laser module
  * under the dust cover; and an extended magazine standing out of the grip. A compensator takes the can's place on the barrel.
- * The Hyper Mag Rebarrel swaps the whole upper for a slab-sided hand cannon (`hyperShroud`, `slideHyper`), and the compensator
- * worn with it is its own (`compHyper`): a ported block with a keel under it.
+ * The Hyper Mag Rebarrel swaps the whole upper for the Twin Tail (`hyperShroud`, `slideHyper`): brushed stainless slabs with a
+ * jaw past the muzzle, a roof split by a sighting trench, and two raked fins at the back. The compensator worn with it is its
+ * own (`compHyper`), and it brings the suppressor a barrel stub (`canHyper`) and the reflex sight a cradle (`rmrHyper`).
  * Authored a tenth larger than it is built: the whole mesh is scaled by `S` before it becomes a model, so every number below is in the authored size and `k()` scales the rest.
  */
 import { Kit } from '../kit/kit';
@@ -19,7 +20,8 @@ import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher, type PartNode, type V3 } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, slot, slotRow, type P2, type V2 } from '../kit/shapes';
-import { hexBolt, hexX, screwX } from '../kit/details';
+import { Solid, cut, type Pocket } from '../kit/solid';
+import { hexX, screwX } from '../kit/details';
 import { hold, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
@@ -36,26 +38,34 @@ const k = (v: V3): V3 => [v[0] * S, v[1] * S, v[2] * S];
 const BORE = 0.0475;
 const MUZZLE = -0.335;
 /**
- * Hyper Mag Rebarrel. A fixed barrel block from the slide's front to a squared muzzle 6.5 cm past the stock one, and a short slide
- * behind it: both one faceted slab, `HW` half wide, its flanks upright from an undercut (`HY_CH`) to the shoulder (`HY_SH`) and
- * a hard facet from there in to the deck. The block's flanks run down over the frame and a little past it as skirts, to the
- * line of the jaw (`HYPER_JAW`) the muzzle block (`HYPER_BLOCK` long) drops to: twice the stock upper's height, side on.
+ * Hyper Mag Rebarrel, the Twin Tail. Three stacked slabs in front: a jaw `JAW_W` half wide over the whole frame that runs on
+ * past the muzzle to `HYPER_NOSE`, a middle slab `HW` half wide whose front face is the muzzle (`HYPER_MUZZLE`), and a twin
+ * rib on top. Behind the seam (`HYPER_SEAM`) the slide: upright flanks to the shoulder (`SHOULDER`), then a roof that slopes
+ * in to two crests (`CREST` high, `CREST_X` out) with a V trench between them down to `TRENCH`. At the back the crests rise
+ * into fins (`FIN`), the trench squares off into a channel between them, and the rear sight sits in it.
  */
-const HYPER_MUZZLE = -0.4;
-const HYPER_BLOCK = 0.036;
-const HYPER_POST_Z = HYPER_MUZZLE + 0.026;
+const HYPER_MUZZLE = -0.374;
+const HYPER_NOSE = -0.402;
+const HYPER_SEAM = -0.084;
 const HW = 0.03;
-const HY_CH = 0.0325;
-const HY_SH = 0.05;
-/** Half width of the slide's deck, where the reflex sight sits, and the height of the barrel block's lower one. */
-const HYPER_DECK_W = 0.0155;
-const HYPER_DECK = 0.063;
-const HYPER_JAW = -0.034;
-/** Half width of the muzzle block, and of the Hyper Mag's own compensator. */
-const HYPER_BW = 0.0325;
-const HYPER_CW = 0.0335;
-const HYPER_SLIDE_FRONT = -0.082;
-const HYPER_SLIDE_REAR = 0.12;
+const JAW_W = 0.033;
+const JAW_TOP = 0.019;
+const JAW_BOT = -0.042;
+const MID_TOP = 0.058;
+const SHOULDER = 0.034;
+const CREST = 0.078;
+const CREST_X = 0.01;
+const TRENCH = 0.069;
+const FIN = 0.09;
+/** The Twin Tail's sight line (the three bars sit on it), the rear sight's back face and the front blade's bar. */
+const HYPER_SIGHT_Y = 0.0835;
+const HYPER_REAR_Z = 0.085;
+const HYPER_POST_Z = -0.3127;
+/** Where the reflex sight sits on the Twin Tail: on a cradle across both crests, ahead of the fins. */
+const HYPER_RMR_Y = 0.0728;
+const HYPER_RMR_Z = 0.021;
+/** How far behind the jaw's nose the suppressor's mount point sits: its collar's back face then stands a millimetre off the nose. */
+const HYPER_CAN_GAP = 0.0045;
 /** Slide underside and top, and its half width. */
 const SY0 = 0.024;
 const SY1 = 0.066;
@@ -106,9 +116,14 @@ const CAN_TITANIUM: Finish = { color: 0x4c535e, rough: 0.29, metal: 0.92, wear: 
 /** Competition race-gun finishes: TiN gold-titanium fluted match barrel and dark-anodized competition slide. */
 const RACE_SLIDE: Finish = { color: 0x4b515c, rough: 0.26, metal: 0.92, wear: 0.14, kind: Kind.brushed };
 const RACE_GOLD: Finish = { color: 0xc9a34c, rough: 0.2, metal: 0.96, wear: 0.08, kind: Kind.brushed };
-/** Hyper Mag Rebarrel: blued armour for the slabs, a paler gunmetal for the muzzle block, the rail and the ribs. Its barrel is the stainless. */
-const HYPER_ARMOR: Finish = { color: 0x20242b, rough: 0.4, metal: 0.8, wear: 0.34, kind: Kind.brushed };
-const HYPER_STEEL: Finish = { color: 0x5b646f, rough: 0.3, metal: 0.94, wear: 0.24, kind: Kind.brushed };
+/**
+ * Hyper Mag Rebarrel: brushed stainless for the slabs, a bright silver against the stock slide's grey nitride, and a dark
+ * gunmetal for what stands on it or shows through it (sights, the barrel), a shade paler for the plates inlaid in it.
+ */
+const HYPER_STEEL: Finish = { color: 0xa6adb5, rough: 0.27, metal: 1, wear: 0.06, kind: Kind.satin };
+const HYPER_DARK: Finish = { color: 0x22262c, rough: 0.42, metal: 0.82, wear: 0.3 };
+/** The inlaid plates: the same gunmetal a shade paler, so a plate reads as a plate and not as a hole. */
+const HYPER_PLATE: Finish = { color: 0x39404a, rough: 0.36, metal: 0.88, wear: 0.2, kind: Kind.satin };
 
 /** Slide section, seen from behind: flat sides, a steep facet, then a rounded top flat. */
 function slideSection(): V2[] {
@@ -119,42 +134,21 @@ function slideSection(): V2[] {
 }
 
 /**
- * A polygon with hard corners: one small chamfer each, never an arc. A prism's `bevel` insets this outline for its end caps,
- * and a chamfer smaller than the bevel folds over there and breaks the cap (its holes close up): keep `r` over the bevel, or
- * pass 0 for corners left sharp.
+ * The Twin Tail is authored in millimetres wherever a shape is a list of corners: `P` a point, `O` a flat outline with its
+ * corners cut (kit/solid.ts `cut`; a third number is that corner's own cut, 0 leaves it sharp).
  */
-const hard = (pts: readonly P2[], r = 0.0015): V2[] => poly(pts, r, 1);
-
-/** Half width of the Hyper Mag's top facet at height `y`: from the shoulder in to the slide's deck. */
-const facetX = (y: number): number => HW - (HW - HYPER_DECK_W) * ((y - HY_SH) / (SY1 - HY_SH));
-
-/** A window in a side plate (z, y), from `z0` forward to `z1`, its top edge `lean` further forward than its foot. */
-const raked = (z0: number, z1: number, y0: number, y1: number, lean: number, r = 0.0012): V2[] =>
-  hard([[z0, y0], [z1, y0], [z1 - lean, y1], [z0 - lean, y1]], r);
-
-/** The Hyper Mag's section, seen from behind, cut off flat at `top`: undercut, upright flank, facet, deck. */
-function hyperSection(top = SY1): V2[] {
-  const deck = facetX(top);
-  return hard([
-    [-FW - 0.001, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, HY_SH], [deck, top], [-deck, top], [-HW, HY_SH], [-HW, HY_CH],
-  ]);
-}
-
-/**
- * The Hyper Mag's rear sight: a wide block with an ear each side of the same U notch as the stock blade, so the sight picture
- * and the reflex sight's clearance over it are the stock gun's.
- */
-function hyperRearSight(m: Mesher, rearZ: number): void {
-  const top = SIGHT_Y + 0.0052;
-  m.use(HYPER_STEEL);
-  m.at([0, 0, rearZ], null, () => m.front(hard([
-    [-0.0138, SY1 - 0.001, 0], [0.0138, SY1 - 0.001, 0], [0.0138, SIGHT_Y - 0.002], [0.0108, top], [0.0021, top, 0.0004],
-    [0.0021, SIGHT_Y - 0.0017, 0.0012], [-0.0021, SIGHT_Y - 0.0017, 0.0012], [-0.0021, top, 0.0004], [-0.0108, top], [-0.0138, SIGHT_Y - 0.002],
-  ], 0), 0.02, { bevel: 0.0009 }));
-  // Anti-glare cuts across its rear face, under the notch.
-  m.use(F.black);
-  for (let index = 0; index < 2; index++) m.at([0, SY1 + 0.0012 + index * 0.0022, rearZ + 0.0101], null, () => m.box(0.022, 0.0008, 0.0005, 0.0001));
-  m.glow('rear', () => m.mirror(() => m.at([0.0058, SIGHT_Y, rearZ + 0.0103], null, () => m.cyl(0.0009, 0.0006, 8, 0))));
+const P = (x: number, y: number, z: number): V3 => [x / 1000, y / 1000, z / 1000];
+const O = (pts: readonly (readonly [number, number, number?])[], c: number): V2[] =>
+  cut(pts.map(p => [p[0] / 1000, p[1] / 1000, p[2] === undefined ? undefined : p[2] / 1000] as const), c / 1000);
+/** Every edge of the Twin Tail's slabs is cut this wide: a hard chamfer, never an arc. */
+const HC = 0.0008;
+/** Half width of the Twin Tail's roof at height `y`, millimetres: from the shoulder in to the crest. */
+const roofX = (y: number): number => (HW - ((y / 1000 - SHOULDER) * (HW - CREST_X)) / (CREST - SHOULDER)) * 1000;
+const across = (p: V3): V3 => [-p[0], p[1], p[2]];
+/** A face of a solid and its mirror image across the gun's middle, pockets and all. */
+function both(solid: Solid, loop: readonly V3[], out: V3, pockets: readonly Pocket[] = []): void {
+  solid.face(loop, out, pockets);
+  solid.face(loop.map(across), across(out), pockets.map(p => ({ ...p, loop: p.loop.map(across) })));
 }
 
 /** Slanted serrations on both flanks of the slide, from z0 to z1: raised ribs over a dark cut. */
@@ -296,11 +290,14 @@ function slide(m: Mesher): NonNullable<ViewDef['mods']>['ultramagDot'] {
       m.glow('accent', () => m.mirror(() => m.at([SW + 0.0004, 0.032, 0.062], null, () => m.box(0.0004, 0.0014, 0.058, 0))));
     });
 
-    // Hyper Mag Rebarrel (`ultramagHyper`): the short slab slide that runs behind the fixed barrel block.
+    // Hyper Mag Rebarrel (`ultramagHyper`): the Twin Tail's slide, which runs behind the fixed barrel block.
     m.part('slideHyper', [0, 0, 0], () => hyperSlide(m));
 
     // Open reflex sight rides directly on `slide` so it mounts flush and cycles with stock, lightened, and Hyper Mag slides.
-    dotLook = openReflex(m, [0, SY1, RMR_Z], { name: 'rmr', scale: 1.12, riser: 0.0062, relief: 0.17, finish: FRAME, accent: NITRIDE, modelScale: S });
+    // On the Twin Tail it moves forward and up on to a cradle of its own (`rmrHyper`, shown with the Hyper Mag).
+    dotLook = openReflex(m, [0, SY1, RMR_Z], {
+      name: 'rmr', scale: 1.12, riser: 0.0062, relief: 0.17, finish: FRAME, accent: NITRIDE, modelScale: S, extra: () => hyperCradle(m),
+    });
     // Breech block behind the face, with the bolt-head detail the part name keeps for the rig.
     m.part('boltHead', [0, BORE, BREECH + 0.006], () => {
       m.use(F.steelDark);
@@ -357,168 +354,224 @@ function barrel(m: Mesher): void {
     m.glow('accent', () => m.at([0, 0.0599, -0.02], null, () => m.box(0.0016, 0.0004, 0.024, 0)));
   });
 
-  // Hyper Mag Rebarrel (`ultramagHyper`): the fixed barrel block, from the slide's front to the squared muzzle.
+  // Hyper Mag Rebarrel (`ultramagHyper`): the fixed barrel block, from the slide's front to the jaw's nose.
   m.part('hyperShroud', [0, 0, 0], () => hyperShroud(m));
 }
 
 /**
- * The Hyper Mag's slide, in the slide's frame: the barrel block's section carried back over the grip, cut open across the top
- * and down the right flank for the port, a bridge over the barrel hood at its front, five raked ribs to rack it by, and its
- * tail slotted for the hammer. The deck is the stock slide's height, so the reflex sight sits on it unchanged.
+ * The Twin Tail's slide, in the slide's frame, one faceted solid from the seam to the tail. A ring round the barrel hood at
+ * its front; the port behind that, the whole roof cut away down to a rail each side; then the roof again: two slopes up to
+ * twin crests with the V trench between them, four raked cuts in each slope. From `zr` the crests climb into the fins and
+ * the trench squares off into a channel between them, where the rear sight sits, so the eye looks down the trench. The back
+ * is one raked face (top forward) with a wing swept forward each side, and a dark plate over the firing pin.
  */
 function hyperSlide(m: Mesher): void {
-  const inner = 0.0135;
-  const railTop = 0.0605;
-  const tail = 0.1;
-  // The port's rails, drawn on the right: the tall one the left flank keeps, and the low one the right flank is cut down to.
-  const tall = hard([[inner, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, HY_SH], [facetX(railTop), railTop], [inner, railTop]]);
-  const low = hard([[inner, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, 0.04], [inner, 0.04]]);
-  const slotted = hard([
-    [-FW - 0.001, SY0], [-0.0062, SY0], [-0.0062, 0.039], [0.0062, 0.039], [0.0062, SY0], [FW + 0.001, SY0],
-    [HW, HY_CH], [HW, HY_SH], [HYPER_DECK_W, SY1], [-HYPER_DECK_W, SY1], [-HW, HY_SH], [-HW, HY_CH],
-  ]);
-  const span = (a: number, b: number, fn: () => void) => m.at([0, 0, (a + b) / 2], null, fn);
-  m.use(HYPER_ARMOR);
-  // Behind the breech face: the step down to the bore line the stock slide has, the full block, and the slotted tail.
-  span(BREECH - 0.001, BREECH + SCOOP + 0.001, () => m.front(hyperSection(0.056), SCOOP + 0.002, { bevel: 0.0012, capBack: false }));
-  span(BREECH + SCOOP, tail, () => m.front(hyperSection(), tail - BREECH - SCOOP, { bevel: 0.0012 }));
-  span(tail, HYPER_SLIDE_REAR, () => m.front(slotted, HYPER_SLIDE_REAR - tail, { bevel: 0.0012 }));
-  // The port: open across the top and down the right flank. Ahead of it a ring round the barrel hood, bridged over the top.
-  span(HYPER_SLIDE_FRONT, BREECH + 0.001, () => m.reflected(() => m.front(tall, BREECH + 0.001 - HYPER_SLIDE_FRONT, { bevel: 0.0012, capFront: false })));
-  span(HYPER_SLIDE_FRONT, PORT, () => {
-    m.front(tall, PORT - HYPER_SLIDE_FRONT, { bevel: 0.0012 });
-    m.front(hard([[-facetX(railTop), railTop], [facetX(railTop), railTop], [HYPER_DECK_W, SY1], [-HYPER_DECK_W, SY1]], 0), PORT - HYPER_SLIDE_FRONT, { bevel: 0.0012 });
-  });
-  span(PORT, BREECH + 0.001, () => m.front(low, BREECH + 0.001 - PORT, { capFront: false, capBack: false }));
-  m.mirror(() => {
-    // Five slab ribs raked forward over a dark cut.
-    m.use(F.black);
-    m.at([HW + 0.0002, 0, 0], null, () => m.side(raked(0.112, 0.046, 0.0332, 0.0496, 0.007, 0), 0.0006, { bevel: 0 }));
-    m.use(HYPER_STEEL);
-    for (let index = 0; index < 5; index++) {
-      const z = 0.057 + index * 0.0125;
-      m.at([HW + 0.001, 0, 0], null, () => m.side(raked(z + 0.0036, z - 0.0036, 0.0338, 0.049, 0.007, 0), 0.003, { bevel: 0.0008 }));
-    }
-    // One thin line of light low on the flank, ahead of the ribs: it flares with the shot.
-    m.use(F.black);
-    m.at([HW + 0.0001, 0.0366, -0.02], null, () => m.box(0.0006, 0.0032, 0.112, 0.0002));
-    m.glow('hyper', () => m.at([HW + 0.0004, 0.0366, -0.02], null, () => m.box(0.0004, 0.001, 0.108, 0)));
-  });
-  // Rear face: anti-glare cuts over the firing-pin cap.
-  m.use(F.black);
-  for (let index = 0; index < 3; index++) m.at([0, 0.0535 + index * 0.004, HYPER_SLIDE_REAR + 0.0002], null, () => m.box(0.03, 0.0012, 0.0006, 0.0002));
+  const hw = HW * 1000, sh = SHOULDER * 1000, cr = CREST * 1000, cx = CREST_X * 1000, tr = TRENCH * 1000, fin = FIN * 1000;
+  const y0 = SY0 * 1000;
+  /** The seam, the port's two ends, where the crests start to climb, the crease's foot on the shoulder, and the two ends of the fin's top edge. */
+  const zf = HYPER_SEAM * 1000, zp0 = -74, zp1 = -10, zr = 48, zs = 62, zt = 68, ze = 86;
+  /** The tunnel the barrel hood runs in (half width, roof), the port rails' top, and the fin's tip: a knife edge over the channel's wall. */
+  const ti = 13.5, tt = 61.5, rt = 50, rx = roofX(rt), fo = cx;
+  /** The back face's rake: top forward, 20 mm over its height. */
+  const rake = (y: number): number => ze + (fin - y) * (20 / 66);
+  const A = P(fo, fin, ze);
+  const G = P(fo, 58, rake(58));
+  const C = P(hw, sh, 94);
+  // The wings' plane, through the fin's tip, the back face's edge and the shoulder's end: where the flank's foot meets it.
+  const wn: V3 = [
+    (G[1] - A[1]) * (C[2] - A[2]) - (G[2] - A[2]) * (C[1] - A[1]),
+    (G[2] - A[2]) * (C[0] - A[0]) - (G[0] - A[0]) * (C[2] - A[2]),
+    (G[0] - A[0]) * (C[1] - A[1]) - (G[1] - A[1]) * (C[0] - A[0]),
+  ];
+  const wing = (x: number, y: number): V3 => [x / 1000, y / 1000, A[2] - (wn[0] * (x / 1000 - A[0]) + wn[1] * (y / 1000 - A[1])) / wn[2]];
+  const B1 = wing(hw - 1.5, y0);
+  const B2 = wing(hw, y0 + 1.5);
+  const E = P(fo, y0, rake(y0));
+
+  // Details cut into the faces. A point on the roof slope at `t` down it from the crest, and on the fin's outer face.
+  const roof = (z: number, t: number): V3 => P(cx + (hw - cx) * t, cr - (cr - sh) * t, z);
+  const finFace = (t: number, back: number): V3 => P(fo + (hw - fo) * t, fin - (fin - sh) * t, ze + 8 * t - back);
+  const gills: Pocket[] = [3, 15, 27, 39].map(z => ({
+    loop: [roof(z - 9, 0.15), roof(z - 3.4, 0.15), roof(z + 6, 0.84), roof(z + 0.4, 0.84)], depth: 0.0022, rim: 0.0005,
+  }));
+  const finLine: Pocket = { loop: [finFace(0.14, 4.2), finFace(0.14, 3.5), finFace(0.86, 3.5), finFace(0.86, 4.2)], depth: 0.0005, rim: 0.0003, glow: 'hyper' };
+  const flankLine: Pocket = { loop: [P(hw, 28.2, -6), P(hw, 28.2, 58), P(hw, 28.9, 58), P(hw, 28.9, -6)], depth: 0.0005, rim: 0.0003, glow: 'hyper' };
+  const floorLine: Pocket = { loop: [P(-0.4, tr, 50), P(0.4, tr, 50), P(0.4, tr, 72), P(-0.4, tr, 72)], depth: 0.0004, rim: 0.0003, glow: 'hyper' };
+  const pinPlate: Pocket = {
+    loop: ([[-5, 30], [5, 30], [5, 50], [2.6, 54], [-2.6, 54], [-5, 50]] as const).map(([x, y]) => P(x, y, rake(y))),
+    depth: 0.0007, rim: 0.0005, floor: HYPER_PLATE,
+  };
+
+  const s = new Solid();
+  // Underneath, the foot's chamfer and the upright flank.
+  s.face([
+    P(ti, y0, zf), P(hw - 1.5, y0, zf), B1, E, across(E), across(B1), P(-hw + 1.5, y0, zf), P(-ti, y0, zf), P(-ti, y0, zp1), P(ti, y0, zp1),
+  ], [0, -1, 0]);
+  both(s, [P(hw - 1.5, y0, zf), P(hw, y0 + 1.5, zf), B2, B1], [1, -1, 0]);
+  both(s, [P(hw, y0 + 1.5, zf), P(hw, sh, zf), P(hw, sh, zs), C, B2], [1, 0, 0], [flankLine]);
+  // The roof slope, the port cut out of it, and the crease it folds along into the fin.
+  both(s, [
+    P(hw, sh, zf), P(hw, sh, zs), P(cx, cr, zr), P(cx, cr, zp1), P(rx, rt, zp1), P(rx, rt, zp0), P(cx, cr, zp0), P(cx, cr, zf),
+  ], [1, 0.5, 0], gills);
+  both(s, [P(hw, sh, zs), P(fo, fin, zt), P(cx, cr, zr)], [1, 0.4, 0]);
+  both(s, [P(hw, sh, zs), C, A, P(fo, fin, zt)], [1, 0.4, 0], [finLine]);
+  // The channel between the fins: its walls, its floor, and the end of the V trench that opens into it.
+  both(s, [P(cx, cr, zr), P(cx, fin, zt), A, P(cx, tr, rake(tr)), P(cx, tr, zr)], [-1, 0, 0]);
+  s.face([P(-cx, tr, zr), P(0, tr, zr), P(cx, tr, zr), P(cx, tr, rake(tr)), P(-cx, tr, rake(tr))], [0, 1, 0], [floorLine]);
+  both(s, [P(0, tr, zr), P(cx, tr, zr), P(cx, cr, zr)], [0, 0, 1]);
+  // The V trench, ahead of the port and behind it.
+  both(s, [P(0, tr, zf), P(cx, cr, zf), P(cx, cr, zp0), P(0, tr, zp0)], [-1, 1, 0]);
+  both(s, [P(0, tr, zp1), P(cx, cr, zp1), P(cx, cr, zr), P(0, tr, zr)], [-1, 1, 0]);
+  // The port: a rail each side, the tunnel under the ring, and the three upright faces.
+  both(s, [P(ti, rt, zp0), P(rx, rt, zp0), P(rx, rt, zp1), P(ti, rt, zp1)], [0, 1, 0]);
+  both(s, [P(ti, y0, zf), P(ti, tt, zf), P(ti, tt, zp0), P(ti, rt, zp0), P(ti, rt, zp1), P(ti, y0, zp1)], [-1, 0, 0]);
+  s.face([P(-ti, tt, zf), P(ti, tt, zf), P(ti, tt, zp0), P(-ti, tt, zp0)], [0, -1, 0]);
+  s.face([
+    P(ti, y0, zf), P(hw - 1.5, y0, zf), P(hw, y0 + 1.5, zf), P(hw, sh, zf), P(cx, cr, zf), P(0, tr, zf), P(-cx, cr, zf),
+    P(-hw, sh, zf), P(-hw, y0 + 1.5, zf), P(-hw + 1.5, y0, zf), P(-ti, y0, zf), P(-ti, tt, zf), P(ti, tt, zf),
+  ], [0, 0, -1]);
+  s.face([
+    P(ti, rt, zp0), P(rx, rt, zp0), P(cx, cr, zp0), P(0, tr, zp0), P(-cx, cr, zp0), P(-rx, rt, zp0), P(-ti, rt, zp0), P(-ti, tt, zp0), P(ti, tt, zp0),
+  ], [0, 0, 1]);
+  s.face([
+    P(-ti, y0, zp1), P(ti, y0, zp1), P(ti, rt, zp1), P(rx, rt, zp1), P(cx, cr, zp1), P(0, tr, zp1), P(-cx, cr, zp1), P(-rx, rt, zp1), P(-ti, rt, zp1),
+  ], [0, 0, -1]);
+  // The back: the raked face between the fins' trailing edges, a wing each side, and the foot under each wing.
+  const F0 = P(cx, tr, rake(tr));
+  s.face([across(E), E, G, F0, across(F0), across(G)], [0, 0.3, 1], [pinPlate]);
+  both(s, [A, F0, G, B1, B2, C], [1, 0, 1]);
+  both(s, [G, E, B1], [0.3, 0.2, 1]);
+  s.build(m, HYPER_STEEL, HC);
+
+  // The thin line of light down the trench's root, ahead of the channel's.
+  m.glow('hyper', () => m.at([0, TRENCH + 0.0002, 0.035], null, () => m.box(0.0008, 0.0005, 0.026, 0)));
+  // The firing pin's cap on its plate, square to the raked back.
   m.use(STAINLESS);
-  m.at([0, BORE, HYPER_SLIDE_REAR + 0.0012], null, () => m.cyl(0.0024, 0.0016, 8, 0.0004));
-  breechDetail(m);
-  hyperRearSight(m, REAR_Z + 0.012);
+  m.at([0, 0.04, rake(40) / 1000 - 0.0002], [-Math.atan(20 / 66), 0, 0], () => m.cyl(0.0022, 0.0016, 8, 0.0004));
+
+  // The rear sight, a dark block let into the channel: an ear each side of a square notch, a bar of light on each.
+  m.use(HYPER_DARK);
+  m.at([0, 0, HYPER_REAR_Z - 0.0055], null, () => m.front(O([
+    [-9.7, tr, 0], [9.7, tr, 0], [9.7, 85.4], [8.3, 87], [2.8, 87, 0.3], [2.8, 80.5, 0.5], [-2.8, 80.5, 0.5], [-2.8, 87, 0.3], [-8.3, 87], [-9.7, 85.4],
+  ], 0.6), 0.011, { bevel: 0.0007, smooth: 2 }));
+  m.glow('hyperRear', () => m.mirror(() => m.at([0.0057, HYPER_SIGHT_Y, HYPER_REAR_Z + 0.0001], null, () => m.box(0.0011, 0.0034, 0.0004, 0))));
 }
 
 /**
- * The Hyper Mag's fixed barrel block. A roof of two hard facets over an armour plate each flank, the plates running down over
- * the frame as skirts; five raked windows cut through each plate onto an eight-sided stainless barrel, and a long one under
- * them onto the frame's flute and its counterweight rod. A toothed rail down the deck to a ramped front sight, and a squared
- * muzzle block that drops to a jaw under the bore, a port cut through it there. Nothing on it is round but the bore.
+ * The Twin Tail's fixed barrel block: three stacked slabs, each shorter than the one under it. The jaw wraps the whole frame
+ * and runs on past the muzzle, a window through each flank onto the frame's flute and its counterweight rod. The middle slab
+ * carries the barrel (its front face is the muzzle), a dark name plate inlaid in each flank and two raked ports ahead of it.
+ * The rib on top is split by the same V trench as the slide, slotted down both sides, with the front sight standing in the
+ * trench. Where the slide's roof slope meets the block it fades out as a facet on the slab and one on the rib. Behind the
+ * block the barrel's hood runs back into the slide.
  */
 function hyperShroud(m: Mesher): void {
-  const zBack = HYPER_SLIDE_FRONT - 0.002;
-  const zFront = HYPER_MUZZLE;
-  const zBlock = zFront + HYPER_BLOCK;
-  const mid = (zBack + zBlock) / 2;
-  const len = zBack - zBlock;
-  const deck = facetX(HYPER_DECK);
+  const hw = HW * 1000, sh = SHOULDER * 1000, cr = CREST * 1000, cx = CREST_X * 1000, tr = TRENCH * 1000;
+  const zm = HYPER_MUZZLE * 1000, zn = HYPER_NOSE * 1000, zs = HYPER_SEAM * 1000;
+  const jt = JAW_TOP * 1000, jb = JAW_BOT * 1000, mt = MID_TOP * 1000;
+  /** Where the slide's roof slope crosses the slab's top, and the rib's flank. */
+  const fx = roofX(mt);
+  const rw = 13, ry = sh + ((hw - rw) * (cr - sh)) / (hw - cx);
 
-  // The roof: the two facets and the deck between them, into the muzzle block.
-  m.use(HYPER_ARMOR);
-  m.at([0, 0, mid - 0.001], null, () => m.front(hard([[-HW, HY_SH], [HW, HY_SH], [deck, HYPER_DECK], [-deck, HYPER_DECK]], 0), len + 0.002, { bevel: 0.0014, capBack: false }));
-  // A plate each flank, stepping down over the frame ahead of the slide stop. Its windows are cut through.
-  const windows: V2[][] = [];
-  for (let index = 0; index < 4; index++) {
-    const z0 = -0.112 - index * 0.058;
-    windows.push(raked(z0, z0 - 0.042, 0.029, 0.046, 0.01));
+  // The jaw: one slab the frame's whole width and more, its window cut right through on to the flute.
+  m.use(HYPER_STEEL);
+  m.side(O([[zn, jt, 5], [zs - 2, jt], [zs - 2, 9.5], [-64, 9.5], [-64, -12], [-104, jb], [zn, jb, 9]], 1), JAW_W * 2, {
+    bevel: 0.0022, smooth: 2, holes: [O([[-338, 11.5], [-128, 11.5], [-121.5, 5, 0], [-128, -1.5], [-338, -1.5]], 1.4)],
+  });
+  m.mirror(() => {
+    hexX(m, JAW_W, -0.014, -0.384, 1, 0.0026, HYPER_DARK);
+    hexX(m, JAW_W, -0.014, -0.362, 1, 0.0026, HYPER_DARK);
+    hexX(m, JAW_W, -0.003, -0.076, 1, 0.0021, HYPER_DARK);
+    // The panel line where the nose piece bolts on.
+    m.use(F.black);
+    m.at([JAW_W + 0.0001, -0.013, -0.35], null, () => m.box(0.0004, 0.046, 0.0005, 0));
+  });
+  // Lettering only where the kit has its decal sheet (a test's bare kit has none).
+  if (m.decals.serial) m.at([-JAW_W - 0.0003, -0.0275, -0.262], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.062, 0.007, 0x3d444c));
+
+  // The middle slab.
+  const name = (x: number): V3[] => [P(x, 24.5, -322), P(x, 24.5, -164), P(x, 49.5, -173), P(x, 49.5, -331)];
+  const flank: Pocket[] = [
+    { loop: name(hw), depth: 0.0008, rim: 0.0006, floor: HYPER_PLATE },
+    ...[-362, -346].map(z => ({ loop: [P(hw, 24, z), P(hw, 24, z + 8), P(hw, 51, z + 2), P(hw, 51, z - 6)], depth: 0.005, rim: 0.0005 })),
+    { loop: [P(hw, 21.3, -330), P(hw, 21.3, -280), P(hw, 22, -280), P(hw, 22, -330)], depth: 0.0005, rim: 0.0003, glow: 'hyper' },
+  ];
+  const bore: Pocket = { loop: circle(0, BORE, 0.0072, 20).map(([x, y]) => [x, y, zm / 1000] as V3), depth: 0.04, rim: 0.0003 };
+  const mid = new Solid();
+  both(mid, [P(hw, jt, zm), P(hw, mt - 2, zm), P(hw, mt, zm + 2), P(hw, mt, -200), P(hw, sh, zs), P(hw, jt, zs)], [1, 0, 0], flank);
+  mid.face([P(-hw, jt, zm), P(hw, jt, zm), P(hw, mt - 2, zm), P(-hw, mt - 2, zm)], [0, 0, -1], [bore]);
+  mid.face([P(-hw, mt - 2, zm), P(hw, mt - 2, zm), P(hw, mt, zm + 2), P(-hw, mt, zm + 2)], [0, 1, -1]);
+  mid.face([P(-hw, mt, zm + 2), P(hw, mt, zm + 2), P(hw, mt, -200), P(fx, mt, zs), P(-fx, mt, zs), P(-hw, mt, -200)], [0, 1, 0]);
+  both(mid, [P(hw, mt, -200), P(hw, sh, zs), P(fx, mt, zs)], [1, 1, 0]);
+  mid.face([P(-hw, jt, zs), P(hw, jt, zs), P(hw, sh, zs), P(fx, mt, zs), P(-fx, mt, zs), P(-hw, sh, zs)], [0, 0, 1]);
+  mid.face([P(-hw, jt, zm), P(hw, jt, zm), P(hw, jt, zs), P(-hw, jt, zs)], [0, -1, 0]);
+  mid.build(m, HYPER_STEEL, HC);
+  if (m.decals.hypermag) {
+    m.at([-HW + 0.0007, 0.037, -0.2475], [0, -Math.PI / 2, 0], () => m.decal('hypermag', 0.085, 0.02, 0xe2e6ea));
+    m.at([HW - 0.0007, 0.037, -0.2475], [0, Math.PI / 2, 0], () => m.decal('hypermag', 0.085, 0.02, 0xe2e6ea));
   }
-  const flute = raked(-0.152, -0.3, 0.0008, 0.0148, 0.006);
-  const plate = hard([
-    [zBack, HY_SH], [zBack, SY0], [-0.102, SY0], [-0.146, HYPER_JAW], [zBlock - 0.002, HYPER_JAW], [zBlock - 0.002, HY_SH],
-  ], 0.0022);
-  m.mirror(() => {
-    m.use(HYPER_ARMOR);
-    m.at([(FW + HW) / 2, 0, 0], null, () => m.side(plate, HW - FW, { bevel: 0.0016, holes: [...windows, flute] }));
-    for (const [z, y] of [[-0.097, 0.041], [zBlock + 0.009, 0.041], [zBlock + 0.009, 0.0075], [-0.163, -0.0235], [zBlock + 0.009, -0.0235]] as const) {
-      hexX(m, HW, y, z, 1, 0.0026, HYPER_STEEL);
-    }
-  });
-  // Behind the windows: the barrel, eight flats of stainless, over a dark web that carries a thin line of light each side.
-  m.use(STAINLESS);
-  m.at([0, BORE, mid], null, () => m.front(ngon(0, 0, 0.0128, 8, Math.PI / 8), len, { bevel: 0, capFront: false, capBack: false }));
+
+  // The rib: the roof's crests and trench carried forward to the front sight, slotted down each flank.
+  const z0 = -330, z1 = -324;
+  const x72 = roofX(72), v72 = ((72 - tr) * cx) / (cr - tr);
+  const slots: Pocket[] = [];
+  for (let index = 0; index < 7; index++) {
+    const z = -308 + index * 24;
+    slots.push({ loop: [P(rw, 61.2, z), P(rw, 61.2, z + 14), P(rw, 68.4, z + 11), P(rw, 68.4, z - 3)], depth: 0.0025, rim: 0.0004 });
+  }
+  const rib = new Solid();
+  both(rib, [P(0, tr, z0), P(v72, 72, z0), P(cx, cr, z1), P(cx, cr, zs), P(0, tr, zs)], [-1, 1, 0]);
+  both(rib, [P(cx, cr, z1), P(x72, 72, z0), P(rw, ry, z0), P(rw, ry, zs), P(cx, cr, zs)], [1, 0.5, 0]);
+  both(rib, [P(rw, ry, z0), P(rw, mt, z0), P(rw, mt, -150), P(rw, ry, zs)], [1, 0, 0], slots);
+  both(rib, [P(rw, mt, -150), P(fx, mt, zs), P(rw, ry, zs)], [1, 1, 0]);
+  both(rib, [P(v72, 72, z0), P(x72, 72, z0), P(cx, cr, z1)], [0, 1, -1]);
+  rib.face([
+    P(-rw, mt, z0), P(rw, mt, z0), P(rw, ry, z0), P(x72, 72, z0), P(v72, 72, z0), P(0, tr, z0), P(-v72, 72, z0), P(-x72, 72, z0), P(-rw, ry, z0),
+  ], [0, 0, -1]);
+  rib.face([P(-fx, mt, zs), P(fx, mt, zs), P(rw, ry, zs), P(cx, cr, zs), P(0, tr, zs), P(-cx, cr, zs), P(-rw, ry, zs)], [0, 0, 1]);
+  rib.face([P(-rw, mt, z0), P(rw, mt, z0), P(rw, mt, -150), P(fx, mt, zs), P(-fx, mt, zs), P(-rw, mt, -150)], [0, -1, 0]);
+  rib.build(m, HYPER_STEEL, HC);
+
+  // The front sight: a dark blade standing in the trench, a bar of light up its back.
+  m.use(HYPER_DARK);
+  m.side(O([[-326, tr + 0.5, 0], [-324.4, 87], [-314, 87], [-308, tr + 0.5, 0]], 0.5), 0.0046, { bevel: 0.0006, smooth: 2 });
+  m.glow('sight', () => m.at([0, HYPER_SIGHT_Y, HYPER_POST_Z + 0.0002], [-0.32, 0, 0], () => m.box(0.0011, 0.0034, 0.0004, 0)));
+
+  // The barrel's end: eight dark flats standing out of the slab's face, round only at the bore.
+  m.use(HYPER_DARK);
+  m.at([0, 0, HYPER_MUZZLE + 0.003], null, () => m.front(ngon(0, BORE, 0.0112, 8, Math.PI / 8), 0.01, {
+    bevel: 0.0008, smooth: 2, holes: [circle(0, BORE, 0.007, 20)],
+  }));
+
+  // Behind the block: the barrel's hood, which the slide's ring runs back over, a brass band round it where the port shows it,
+  // a thin line of light along its top, and the lug under it down to the frame.
+  m.use(HYPER_DARK);
+  m.at([0, 0, -0.0505], null, () => m.front(O([[-12.8, 35.5], [12.8, 35.5], [12.8, 59.8], [-12.8, 59.8]], 2.6), 0.083, { bevel: 0.001, smooth: 2 }));
+  m.use(F.brass);
+  m.at([0, 0, -0.024], null, () => m.front(O([[-13.1, 35.2], [13.1, 35.2], [13.1, 60.1], [-13.1, 60.1]], 2.7), 0.004, { bevel: 0.0005, smooth: 2 }));
   m.use(F.black);
-  m.at([0, 0.031, mid], null, () => m.box(0.008, 0.014, len, 0));
-  m.glow('hyper', () => m.mirror(() => m.at([0.0042, 0.0326, mid - 0.012], null, () => m.box(0.0005, 0.0012, len - 0.05, 0))));
-  // The block's back wall, open round the barrel hood.
-  m.use(HYPER_ARMOR);
-  m.at([0, 0, zBack - 0.002], null, () => m.front(hard([
-    [-FW, SY0], [FW, SY0], [FW, HY_SH], [0.0134, HY_SH], [0.0134, 0.0348], [-0.0134, 0.0348], [-0.0134, HY_SH], [-FW, HY_SH],
-  ], 0), 0.004, { bevel: 0.0008 }));
+  m.at([0, 0.06, -0.052], null, () => m.box(0.003, 0.0006, 0.036, 0.0002));
+  m.glow('hyper', () => m.at([0, 0.0602, -0.052], null, () => m.box(0.0009, 0.0004, 0.032, 0)));
+  m.use(F.steelDark);
+  m.side(O([[-92, 24.2, 0], [-32, 24.2, 0], [-22, 35.6, 0], [-92, 35.6, 0]], 1), 0.018, { bevel: 0.001, smooth: 2 });
+}
 
-  // The rail: a raised rib down the deck with cross teeth, from the block's back to the front sight.
-  m.use(HYPER_STEEL);
-  const rz0 = zBack - 0.006;
-  const rz1 = HYPER_POST_Z + 0.018;
-  m.at([0, 0, (rz0 + rz1) / 2], null, () => m.front(hard([
-    [-0.0108, HYPER_DECK - 0.0005], [0.0108, HYPER_DECK - 0.0005], [0.009, 0.0668], [-0.009, 0.0668],
-  ], 0), rz0 - rz1, { bevel: 0.001 }));
-  for (let z = rz0 - 0.008; z > rz1 + 0.006; z -= 0.0125) m.at([0, 0.0679, z], null, () => m.box(0.018, 0.0026, 0.0072, 0.0006));
-
-  // The muzzle block: a squared face, chamfered hard, from the deck down past the frame to the jaw. The bore, a steel crown set
-  // into it, and under the bore a port cut through onto the head of the recoil rod.
-  const face = hard([
-    [-0.021, HYPER_JAW], [0.021, HYPER_JAW], [HYPER_BW, -0.02], [HYPER_BW, HY_SH], [0.019, 0.0645], [-0.019, 0.0645], [-HYPER_BW, HY_SH], [-HYPER_BW, -0.02],
-  ], 0);
-  const port = hard([[-0.01, -0.021], [0.01, -0.021], [0.0145, 0.019], [-0.0145, 0.019]], 0.0012);
-  m.use(HYPER_STEEL);
-  m.at([0, 0, zFront + HYPER_BLOCK / 2], null, () => m.front(face, HYPER_BLOCK, { bevel: 0.0028, holes: [circle(0, BORE, 0.0118, 20), port] }));
-  m.use(F.black);
-  m.at([0, -0.001, zFront + 0.031], null, () => m.box(0.032, 0.044, 0.002, 0));
-  m.at([0, -0.001, zFront + 0.025], [0, Math.PI, 0], () => hexBolt(m, 0.0064, STAINLESS));
-  m.glow('hyper', () => m.at([0, 0.0155, zFront + 0.028], null, () => m.box(0.02, 0.0009, 0.0006, 0)));
-  m.mirror(() => {
-    // Two raked cuts in each cheek of the block.
-    m.use(F.black);
-    for (const z of [zFront + 0.03, zFront + 0.018]) {
-      m.at([HYPER_BW + 0.0002, 0, 0], null, () => m.side(raked(z, z - 0.007, 0.024, 0.046, 0.005, 0), 0.0006, { bevel: 0 }));
-    }
-  });
-  m.at([0, BORE, 0], null, () => {
-    m.use(STAINLESS);
-    m.lathe([[0.0118, zFront + 0.007, 0], [0.0118, zFront + 0.0022], [0.0094, zFront + 0.0022], [0.0094, zFront + 0.007, 0]], 20);
-    m.use(F.black);
-    m.lathe([[0.0094, zFront + 0.003, 0], [0.009, zFront + 0.05, 0], [0, zFront + 0.052, 0]], 12);
-  });
-  // The chin: armour from the frame's nose to the muzzle block, a step deeper than the frame, ridged underneath.
-  m.use(HYPER_ARMOR);
-  m.side(hard([
-    [zBlock - 0.002, SY0 + 0.001], [-0.312, SY0 + 0.001], [-0.312, -0.0285], [-0.33, HYPER_JAW + 0.002], [zBlock - 0.002, HYPER_JAW + 0.002],
-  ], 0.0022), 0.052, { bevel: 0.0016 });
-  m.use(HYPER_STEEL);
-  for (const z of [zBlock + 0.03, zBlock + 0.0185, zBlock + 0.007]) m.at([0, HYPER_JAW + 0.0022, z], null, () => m.box(0.034, 0.003, 0.0062, 0.0006));
-
-  // Front sight on the muzzle block: a ramped blade on a stepped foot, its dot on the sight line.
-  m.use(HYPER_STEEL);
-  m.at([0, 0, HYPER_POST_Z], null, () => {
-    m.side(hard([[0.014, 0.064], [0.01, 0.0686], [-0.012, 0.0686], [-0.019, 0.064]], 0), 0.015, { bevel: 0.0009 });
-    m.side(poly([[0.0045, 0.068, 0], [0.0035, SIGHT_Y + 0.004, 0.0007], [-0.003, SIGHT_Y + 0.004, 0.001], [-0.011, 0.068, 0]], 0.0008), 0.0054, { bevel: 0.0006 });
-  });
-  m.glow('sight', () => m.at([0, SIGHT_Y, HYPER_POST_Z + 0.0042], null, () => m.cyl(0.0017, 0.0008, 8, 0)));
-
-  // The barrel hood in the port: the square block the slide's ring runs back over, the chamber mouth facing back.
-  m.use(STAINLESS);
-  m.at([0, 0, (zBack - 0.006 + BREECH) / 2], null, () => m.front(
-    hard([[-0.0128, 0.0355], [0.0128, 0.0355], [0.0128, 0.0598], [-0.0128, 0.0598]], 0.0016),
-    BREECH - zBack + 0.006, { bevel: 0.0012, holes: [circle(0, BORE, ROUND_R * 1.24, 14)] },
-  ));
-  m.use(F.black);
-  m.at([0, BORE, BREECH - 0.056], null, () => m.cyl(ROUND_R * 1.24, 0.002, 12, 0));
-  m.at([0, 0.06, -0.026], null, () => m.box(0.0036, 0.0006, 0.03, 0.0002));
-  m.glow('hyper', () => m.at([0, 0.0602, -0.026], null, () => m.box(0.0012, 0.0004, 0.026, 0)));
+/**
+ * The reflex sight's seat on the Twin Tail (part `rmrHyper`, inside the sight's own part, shown with the Hyper Mag): a dark
+ * cradle across both crests ahead of the fins, an ear clamped down each roof slope, the trench running on under it as a
+ * tunnel. The sight's own plate drops into its top, so the dot sits just over the fins' tips. Built where the Hyper Mag
+ * moves the sight to (`HYPER_RMR_Y`, `HYPER_RMR_Z`).
+ */
+function hyperCradle(m: Mesher): void {
+  m.part('rmrHyper', [0, 0, 0], () => m.at([0, -HYPER_RMR_Y, -HYPER_RMR_Z], null, () => {
+    const half: [number, number, number?][] = [[3.33, 72, 0], [17.5, 61.5, 0], [19.3, 62.9], [15.6, 71], [15.6, 77.8], [14.5, 78.9]];
+    const outline = O([...half, ...half.map(([x, y, c]) => [-x, y, c] as [number, number, number?]).reverse()], 0.7);
+    m.use(HYPER_DARK);
+    m.at([0, 0, HYPER_RMR_Z], null, () => m.front(outline, 0.05, { bevel: 0.001, smooth: 2 }));
+    m.mirror(() => {
+      for (const z of [-0.016, 0.016]) hexX(m, 0.0156, 0.0746, HYPER_RMR_Z + z, 1, 0.0019, F.steelDark);
+    });
+  }));
 }
 
 /** Frame outline in side view, flush with the muzzle in front, the beavertail tang behind. */
@@ -806,6 +859,12 @@ function suppressor(m: Mesher): void {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
       m.at([Math.cos(a) * 0.0112, Math.sin(a) * 0.0112, -CAN_LEN + 0.0007], [0, 0, a], () => m.box(0.0028, 0.0016, 0.0018, 0));
     }
+    // On the Twin Tail the can butts against the jaw's nose, ahead of the muzzle: the barrel runs out over the jaw's step to it.
+    m.part('canHyper', [0, 0, 0], () => {
+      m.use(HYPER_DARK);
+      const reach = HYPER_MUZZLE - HYPER_NOSE - HYPER_CAN_GAP;
+      m.at([0, 0, reach / 2 + 0.001], null, () => m.front(ngon(0, 0, 0.0112, 8, Math.PI / 8), reach + 0.002, { bevel: 0.0006, smooth: 2 }));
+    });
   });
 }
 
@@ -888,60 +947,65 @@ function compBody(m: Mesher): void {
 }
 
 /**
- * The Hyper Mag's own compensator (shown in the stock one's place while both are fitted), in the slide's frame: y from the
- * frame's origin, z from the muzzle face. A block of the muzzle's own section, a touch wider, on the same barrel stub: three
- * walls round the bore with two chambers between them, each open through the top and through both flanks, so the gas leaves
- * up and sideways. Only a floor under the chambers and a rail along each top corner join the walls. Under it a keel in the
- * upper's armour, raked up to the front with a window cut through, carrying the jaw's line forward.
+ * The Twin Tail's own compensator (shown in the stock one's place while both are fitted), in the slide's frame: y from the
+ * frame's origin, z from the muzzle face. It carries the block's stacked slabs on: an upper block the middle slab's section,
+ * bolted to its face and seated on the jaw's step, and under it a chin the jaw's width that hangs in front of the jaw's nose
+ * and sticks out past the upper block, two raked slots cut through it. The upper block is three walls round the bore with two chambers between
+ * them, each open through the top and through both flanks, so the gas leaves up and sideways; only a floor under the
+ * chambers and a rail along each top corner join the walls.
  */
 function hyperCompBody(m: Mesher): void {
   const z0 = -0.0008;
+  const zw = -0.072;
   const z1 = -COMP_LEN;
-  const low = 0.014;
-  const top = 0.0648;
-  const deck = 0.02;
-  /** The side ports' sill and lintel, and the top ports' half width. */
+  /** Its seat on the jaw's step, the side ports' sill and lintel, and the top ports' half width. */
+  const low = JAW_TOP * 1000 + 0.5;
+  const top = MID_TOP * 1000;
+  const cw = 30.5;
   const sill = 0.0285;
   const lintel = 0.0455;
-  const tw = 0.013;
+  const tw = 13;
   const span = (a: number, b: number, fn: () => void) => m.at([0, 0, (a + b) / 2], null, fn);
-  const section = hard([
-    [-0.024, low], [0.024, low], [HYPER_CW, 0.024], [HYPER_CW, HY_SH], [deck, top], [-deck, top], [-HYPER_CW, HY_SH], [-HYPER_CW, 0.024],
-  ], 0);
-  const floor = hard([[-0.024, low], [0.024, low], [HYPER_CW, 0.024], [HYPER_CW, sill], [-HYPER_CW, sill]], 0);
-  const rail = hard([[HYPER_CW, lintel], [HYPER_CW, HY_SH], [deck, top], [tw, top], [tw, 0.0605], [0.0285, lintel]], 0);
-  const walls: [number, number][] = [[z0, -0.011], [-0.0365, -0.0445], [-0.07, z1]];
-  const chambers: [number, number][] = [[-0.011, -0.0365], [-0.0445, -0.07]];
+  const section = O([[-cw, low, 1.5], [cw, low, 1.5], [cw, top, 5], [-cw, top, 5]], 1);
+  const floor = O([[-cw, low, 1.5], [cw, low, 1.5], [cw, sill * 1000, 0], [-cw, sill * 1000, 0]], 0);
+  const rail = O([[cw, lintel * 1000, 0], [cw, top - 5, 0], [cw - 5, top, 0], [tw, top, 0.6], [tw, top - 4.5, 0.6], [cw - 6, lintel * 1000, 0]], 0);
+  const walls: [number, number][] = [[z0, -0.011], [-0.0365, -0.0445], [-0.064, zw]];
+  const chambers: [number, number][] = [[-0.011, -0.0365], [-0.0445, -0.064]];
   m.use(HYPER_STEEL);
-  for (const [a, b] of walls) span(a, b, () => m.front(section, a - b, { bevel: 0.0018, holes: [circle(0, BORE, 0.0098, 18)] }));
+  for (const [a, b] of walls) span(a, b, () => m.front(section, a - b, { bevel: 0.0014, smooth: 2, holes: [circle(0, BORE, 0.0092, 18)] }));
   for (const [a, b] of chambers) {
     span(a, b, () => {
-      m.front(floor, a - b + 0.003, { capFront: false, capBack: false });
-      m.mirror(() => m.front(rail, a - b + 0.003, { capFront: false, capBack: false }));
+      m.front(floor, a - b + 0.003, { smooth: 2, capFront: false, capBack: false });
+      m.mirror(() => m.front(rail, a - b + 0.003, { smooth: 2, capFront: false, capBack: false }));
     });
   }
   // The chambers dark inside, a rim's width in from every edge so the chamfers stay bright; a thin line of light on each sill.
   for (const [a, b] of chambers) {
     const length = a - b - 0.004;
     m.use(F.black);
-    m.at([0, sill + 0.0003, (a + b) / 2], null, () => m.box(HYPER_CW * 2 - 0.006, 0.0006, length, 0.0001));
+    m.at([0, sill + 0.0003, (a + b) / 2], null, () => m.box(cw * 0.002 - 0.006, 0.0006, length, 0.0001));
     // On the walls, either side of the bore: it stays open from the muzzle back to the barrel.
-    for (const z of [a - 0.0019, b + 0.0019]) {
-      m.mirror(() => m.at([(0.0115 + HYPER_CW - 0.003) / 2, (sill + lintel) / 2, z], null, () => m.box(HYPER_CW - 0.003 - 0.0115, lintel - sill - 0.003, 0.0006, 0.0001)));
+    for (const z of [a - 0.0016, b + 0.0016]) {
+      m.mirror(() => m.at([(0.011 + cw / 1000 - 0.003) / 2, (sill + lintel) / 2, z], null, () => m.box(cw / 1000 - 0.003 - 0.011, lintel - sill - 0.003, 0.0006, 0.0001)));
     }
-    m.glow('hyper', () => m.mirror(() => m.at([HYPER_CW - 0.0022, sill + 0.0011, (a + b) / 2], null, () => m.box(0.0006, 0.001, length - 0.004, 0))));
+    m.glow('hyper', () => m.mirror(() => m.at([cw / 1000 - 0.002, sill + 0.0009, (a + b) / 2], null, () => m.box(0.0005, 0.0007, length - 0.004, 0))));
   }
-  // The crown: a bright steel ring set into the front face round the bore.
-  m.use(STAINLESS);
-  m.at([0, BORE, z1 - 0.0002], null, () => m.lathe([[0.0098, 0.0016, 0], [0.012, 0.0012], [0.0124, -0.0006], [0.0098, -0.0006, 0]], 20));
-  // The keel.
-  m.use(HYPER_ARMOR);
-  m.side(hard([[z0, low + 0.001], [z0, HYPER_JAW], [-0.026, HYPER_JAW], [-0.066, 0.004], [z1 + 0.004, low + 0.001]], 0.0022), 0.046, {
-    bevel: 0.0016, holes: [hard([[-0.01, -0.026], [-0.027, -0.026], [-0.052, 0.003], [-0.01, 0.003]], 0.0018)],
+  // The crown: a dark ring set into the front wall round the bore.
+  m.use(HYPER_DARK);
+  m.at([0, BORE, zw - 0.0002], null, () => m.lathe([[0.0092, 0.0016, 0], [0.0116, 0.0012], [0.012, -0.0006], [0.0092, -0.0006, 0]], 20));
+  // The chin, hung in front of the jaw's nose.
+  const nose = (HYPER_NOSE - HYPER_MUZZLE) * 1000 - 1.5;
+  m.use(HYPER_STEEL);
+  m.side(O([[nose, 23.5, 0], [z1 * 1000, 23.5, 2.5], [z1 * 1000, -38, 11], [nose, -38, 2]], 1), JAW_W * 2, {
+    bevel: 0.002, smooth: 2,
+    // Two raked slots through it, the pair in the slab's flank carried on.
+    holes: [-44, -60].map(z => O([[z, -26], [z + 9, -26], [z + 3, 12], [z - 6, 12]], 1.4)),
   });
+  // The bolts that hold it to the slab's face and the jaw's nose.
   m.mirror(() => {
-    hexX(m, 0.023, 0.0085, -0.006, 1, 0.0022, HYPER_STEEL);
-    hexX(m, 0.023, 0.0085, -0.062, 1, 0.0022, HYPER_STEEL);
+    hexX(m, cw / 1000, 0.038, -0.0058, 1, 0.0023, HYPER_DARK);
+    hexX(m, JAW_W, -0.0325, nose / 1000 - 0.0045, 1, 0.0021, HYPER_DARK);
+    hexX(m, JAW_W, 0.018, nose / 1000 - 0.0045, 1, 0.0021, HYPER_DARK);
   });
 }
 
@@ -1066,7 +1130,7 @@ function buildUltramag(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
     glows: {
       sight: [0xff6a1a, 7], rear: [0xffe2c4, 2], accent: [0xff2a1c, 3.2],
       // Dim as built, which is how the shop's studio and a dropped gun show it: the clip flares it with the shot.
-      hyper: [0xff5814, 1.2], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
+      hyper: [0xff5814, 1.2], hyperRear: [0xff6a1a, 4], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
     },
   });
   model.socket('muzzle', k([0, BORE, MUZZLE - 0.004]));
@@ -1075,7 +1139,8 @@ function buildUltramag(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   model.socket('muzzleComp', k([0, 0, -COMP_LEN - 0.002]), [0, 0, 0], 'comp');
   model.socket('muzzleHyper', k([0, BORE, HYPER_MUZZLE - 0.004]));
   // The laser's lens (laser(): the part's pivot and its 1.25 scale), facing down the bore.
-  model.socket('laser', k([-0.0075, -0.028 - 0.0135 * 1.25, -0.236 - 0.0367 * 1.25]));
+  // On the module's own part, so it goes where the Hyper Mag's jaw moves the module.
+  model.socket('laser', k([-0.0075, -0.0135 * 1.25, -0.0367 * 1.25]), [0, 0, 0], 'lam');
   model.socket('eject', k([SW + 0.004, BORE + 0.014, -0.022]));
   model.hand('gripR', k([0.024, -0.07, 0.077]), [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.pistolSupport('gripL', k([-0.034, -0.072, 0.07]));
@@ -1157,9 +1222,10 @@ function clip(a: Anim): void {
   const irons = a.mods?.has('ultramagDot') ? 0 : 1;
   a.glow('sight', irons);
   a.glow('rear', irons);
+  a.glow('hyperRear', irons);
   a.glow('accent', 1 + (cycling ? (1 - Math.min(1, time / homeEnd)) * 1.6 : 0));
-  // The Hyper Mag's lines are all but dark at rest and flare with the shot: warm light only when it fires.
-  a.glow('hyper', 0.1 + (fired ? Math.exp(-time / 0.2) * 14 : 0) + a.heat * 5);
+  // The Hyper Mag's thin lines are a dim ember at rest, as the shop's studio shows them, and flare with the shot.
+  a.glow('hyper', 0.9 + (fired ? Math.exp(-time / 0.2) * 14 : 0) + a.heat * 5);
   if (fired) {
     // A compensator's ports hold recoil down (`COMP.flip`); the slide still runs its whole cycle.
     const comp = a.mods?.has('ultramagComp') ? COMP.flip : 1;
@@ -1244,7 +1310,6 @@ function clip(a: Anim): void {
 
 export function ultramagDef(kit: Kit): ViewDef {
   const { model, dotLook, shieldLook } = buildUltramag(kit);
-  const hyperShift = (HYPER_MUZZLE - MUZZLE) * S;
   return {
     id: 'ultramag', model,
     pos: [0.13, -0.138, -0.41], rot: [0.02, 0.06, 0],
@@ -1263,20 +1328,25 @@ export function ultramagDef(kit: Kit): ViewDef {
       ultramagLight: { part: 'light' },
       ultramagSlide: { part: 'slideLight', also: 'barrelLight', hides: ['slideStd', 'barrelStd'] },
       ultramagTrigger: { part: 'triggerRace', hides: 'triggerStd' },
-      // With the compensator fitted too, the Hyper Mag's own body (`compHyper`) shows on the stub in the stock one's place.
+      // With the compensator fitted too, the Hyper Mag's own body (`compHyper`) shows on the stub in the stock one's place; with
+      // the suppressor, the barrel stub that reaches it (`canHyper`); with the reflex sight, its cradle (`rmrHyper`).
       ultramagHyper: {
         part: 'hyperShroud',
-        also: ['slideHyper', 'compHyper'],
+        also: ['slideHyper', 'compHyper', 'canHyper', 'rmrHyper'],
         hides: ['slideStd', 'barrelStd', 'compStd'],
         muzzle: 'muzzleHyper',
-        sight: k([0, SIGHT_Y, HYPER_POST_Z + 0.0042]),
-        rear: k([0, SIGHT_Y, REAR_Z + 0.012]),
+        sight: k([0, HYPER_SIGHT_Y, HYPER_POST_Z]),
+        rear: k([0, HYPER_SIGHT_Y, HYPER_REAR_Z]),
         relief: 0.66,
         alsoMoves: [
-          { part: 'can', z: hyperShift },
-          { part: 'comp', z: hyperShift },
-          // The weapon light clamps to the frame's left flank: out to the skirt that covers it.
-          { part: 'light', x: -(HW - FW) * S },
+          // The compensator bolts to the middle slab's face; the suppressor butts against the jaw's nose, further out.
+          { part: 'comp', z: (HYPER_MUZZLE - MUZZLE) * S },
+          { part: 'can', z: (HYPER_NOSE + HYPER_CAN_GAP - MUZZLE) * S },
+          // The weapon light clamps to the jaw's left flank, under its window; the laser hangs under the jaw.
+          { part: 'light', x: -(JAW_W - FW) * S, y: -0.016 * S },
+          { part: 'lam', y: (JAW_BOT + 0.028) * S },
+          // The reflex sight goes forward and up on to its cradle, and its dot with it (rig.ts moves a sight with its part).
+          { part: 'rmr', y: (HYPER_RMR_Y - SY1) * S, z: (HYPER_RMR_Z - RMR_Z) * S },
         ],
       },
     },
