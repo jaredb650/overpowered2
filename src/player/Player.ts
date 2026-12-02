@@ -47,6 +47,11 @@ export class Player implements PlayerSystem {
   armor = 0;
   modifiers: PlayerModifiers = { ...NEUTRAL_MODIFIERS };
   interceptor: ((damage: PlayerDamage) => boolean) | null = null;
+  /**
+   * Asked after the interceptor, before armour: true means a placed barrier (Bulwark) absorbed the hit. Not for seats,
+   * so it does not share `interceptor`, which a vehicle owns while the player is parked.
+   */
+  shotBlocker: ((damage: PlayerDamage) => boolean) | null = null;
   /** Radians of look per pixel. */
   sensitivity = T.sensitivity;
   invertY = false;
@@ -2180,6 +2185,7 @@ export class Player implements PlayerSystem {
     if (isGuest(this.ctx) && !this.ctx.coop.world.allowsLocalDamage(damage)) return;
     if (!this.alive || this.modifiers.invulnerable || (this.parked && !this.exposed) || this.parkGrace > 0) return;
     if (this.interceptor?.(damage)) return;
+    if (this.shotBlocker?.(damage)) return;
     const amount = damage.amount * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;
@@ -2282,7 +2288,12 @@ export class Player implements PlayerSystem {
     this.noGroundT = 0.12;
   }
 
-  teleport(position: THREE.Vector3, yaw?: number): void {
+  /** `keepMotion` (Blink): the velocity, the view pitch and the air moves (double jump, jet fuel) go through the jump unchanged. */
+  teleport(position: THREE.Vector3, yaw?: number, keepMotion = false): void {
+    const keepPitch = this.pitch;
+    const hadDoubleJump = this.hasDoubleJump;
+    const fuel = this.jetFuel;
+    const vx = this.v.x, vy = this.v.y, vz = this.v.z;
     this.pos.copy(position);
     this.prev.copy(position);
     this.position.copy(position);
@@ -2315,6 +2326,12 @@ export class Player implements PlayerSystem {
     this.stepSmooth = 0;
     this.eye.copy(position);
     this.eye.y += this.eyeHeight;
+    if (keepMotion) {
+      this.v.set(vx, vy, vz);
+      this.pitch = keepPitch;
+      this.hasDoubleJump = hadDoubleJump;
+      this.jetFuel = fuel;
+    }
   }
 
   park(feet: THREE.Vector3, exposed = false): void {

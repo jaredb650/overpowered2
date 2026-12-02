@@ -174,6 +174,15 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     events.emit('player:slam', { impact: 8, position: new THREE.Vector3(), radius: 5, big: false });
     expect(explosions.length).toBe(2);
 
+    // One blast per landing: a slam's own `player:landed` follows it in the same step and adds nothing.
+    events.emit('player:slam', { impact: 14, position: new THREE.Vector3(), radius: 5, big: false });
+    events.emit('player:landed', { impact: 14 });
+    expect(explosions.length).toBe(3);
+    // The next plain fall (a later frame) still blasts.
+    hw.update(0.05, 0.05);
+    events.emit('player:landed', { impact: 14 });
+    expect(explosions.length).toBe(4);
+
     player.dashing = true;
     hw.update(0.05, 0.05);
     expect(e.knockdown).toHaveBeenCalledTimes(1);
@@ -241,6 +250,31 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     expect(e2.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ amount: 140, source: 'hydraulic_limb' }));
   });
 
+  it('8b. Hydraulic Arm flings only on the player\'s own melee, not bleed, hardware knockdowns, allies or teammates', () => {
+    const e = makeEnemy(12, new THREE.Vector3(1.4, 0, 0));
+    const { events, hw, ctx } = makeHarness([e]);
+    hw.sync(new Set<ImplantId>(['hydraulicArm']));
+    const hit = (type: string, source: string) => events.emit('enemy:hit', {
+      enemy: e,
+      damage: { amount: 10, type: type as never, point: e.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 10, source },
+      result: { dealt: 10, killed: false, headshot: false, severed: [], blocked: false },
+    });
+    hit('slash', 'bloodhound');
+    hit('melee', 'slideSpikes');
+    hit('melee', 'blastBoots');
+    hit('melee', 'hydraulic_limb');
+    hit('melee', 'ally_bailiff');
+    expect(e.velocity.length()).toBe(0);
+
+    (ctx as unknown as { coop: unknown }).coop = { world: { notMine: () => true } };
+    hit('slash', 'sword');
+    expect(e.velocity.length()).toBe(0);
+
+    (ctx as unknown as { coop: unknown }).coop = { world: { notMine: () => false } };
+    hit('slash', 'sword');
+    expect(e.velocity.length()).toBeGreaterThan(15);
+  });
+
   it('9. Blast Lining cuts self-damage 65% and multiplies self blast push 1.6x', () => {
     const { player, hw } = makeHarness();
     hw.sync(new Set<ImplantId>(['blastLining']));
@@ -283,6 +317,31 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     expect(player.stealthScale).toBe(1);
   });
 
+  it('12b. Phase gives full stealth (stealthScale 0) with or without Cloak Weave, and releases it after', () => {
+    const { ctx, player, hw } = makeHarness();
+    const phase = { active: false };
+    (ctx as unknown as { contracts: unknown }).contracts = { phase };
+    player.speed = 5; // moving: Cloak Weave alone would not engage
+
+    hw.sync(new Set<ImplantId>());
+    phase.active = true;
+    hw.update(0.05, 0.05);
+    expect(player.stealthScale).toBe(0);
+    phase.active = false;
+    hw.update(0.05, 0.05);
+    expect(player.stealthScale).toBe(1);
+
+    hw.sync(new Set<ImplantId>(['cloakWeave']));
+    phase.active = true;
+    hw.update(0.05, 0.05);
+    expect(player.stealthScale).toBe(0);
+    expect(hw.cloakActive).toBe(false);
+    phase.active = false;
+    player.speed = 0;
+    hw.update(1, 1);
+    expect(player.stealthScale).toBe(0.15);
+  });
+
   it('13. Slide Spikes damages and knocks down enemies slid into within 1.35 m', () => {
     const e = makeEnemy(4, new THREE.Vector3(0, 0, -1.0), { health: 200, maxHealth: 200 });
     const { player, hw } = makeHarness([e]);
@@ -312,10 +371,36 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     // Step 0.5 s so recruit opens fire on hostile enemy with ally_recruit source
     hw.update(0.5, 0.5);
     expect(hostile.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ source: 'ally_recruit', amount: 24 }));
+    // Enlisted, his own AI is off and nothing hostile targets him; at the end his flags come back as they were.
+    expect((surrendered as { scriptedNpc?: boolean }).scriptedNpc).toBe(true);
+    expect((surrendered as { nonHostile?: boolean }).nonHostile).toBe(true);
+    hw.update(18, 18);
+    expect(hw.recruits.length).toBe(0);
+    expect((surrendered as { scriptedNpc?: boolean }).scriptedNpc).toBe(false);
+    expect((surrendered as { nonHostile?: boolean }).nonHostile).toBe(false);
+  });
+
+  it('14b. Voice Box never acts on the E key itself (the prisoner\'s), only on the prisoner the player questions', async () => {
+    const { enlist } = await import('../enemies/outpost/soldier');
+    const near = makeEnemy(40, new THREE.Vector3(0, 0, -3));
+    const asked = makeEnemy(41, new THREE.Vector3(0, 0, -8));
+    const nearData = { surrendered: true, fate: 'surrender', morale: 10 };
+    const askedData = { surrendered: true, fate: 'surrender', morale: 10 };
+    enlist(near as never, nearData as never);
+    enlist(asked as never, askedData as never);
+    const { hw, events, ctx } = makeHarness([near, asked]);
+    hw.sync(new Set<ImplantId>(['voiceBox']));
+    (ctx as unknown as { input: unknown }).input = { pressed: (k: string) => k === 'interact', isDown: () => true, released: () => false };
+    hw.update(0.05, 0.05);
+    expect(hw.recruits.length).toBe(0);
+    expect(nearData.surrendered).toBe(true);
+    events.emit('prisoner:questioned', { enemy: asked, truthful: true, marks: [], seconds: 6 } as never);
+    expect(hw.recruits.map(r => r.enemy)).toEqual([asked]);
+    expect(nearData.surrendered).toBe(true);
   });
 
   it('16-18. Off-Label Glass Jaw, Bleeder, and Heavy Frame enforce exact benefits and real costs', () => {
-    const { events, player, hw } = makeHarness();
+    const { events, player, hw, ctx } = makeHarness();
 
     // Glass Jaw: 2x dmg, 50 max HP, overheal cap 100
     hw.sync(new Set<ImplantId>(['glassJaw']));
@@ -344,6 +429,24 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
       playerSpeed: 0,
       explosionId: null,
     });
+    expect(player.heal).toHaveBeenCalledWith(22);
+
+    // Allies', recruits' and teammates' kills do not heal.
+    const kill = (source: string) => events.emit('enemy:killed', {
+      enemy: makeEnemy(31, new THREE.Vector3()),
+      damage: { amount: 50, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 10, source },
+      headshot: false, gibbed: false, sliced: false, severedCount: 0, distance: 10,
+      playerAirborne: false, playerSliding: false, playerWallRunning: false, playerSpeed: 0, explosionId: null,
+    });
+    player.heal.mockClear();
+    kill('ally_rifle');
+    kill('ally_recruit');
+    expect(player.heal).not.toHaveBeenCalled();
+    (ctx as unknown as { coop: unknown }).coop = { world: { notMine: () => true } };
+    kill('smg');
+    expect(player.heal).not.toHaveBeenCalled();
+    (ctx as unknown as { coop: unknown }).coop = undefined;
+    kill('smg');
     expect(player.heal).toHaveBeenCalledWith(22);
 
     // Heavy Frame: 0.6x damageTaken, 85% less knockback, dashDisabled, -12% speed

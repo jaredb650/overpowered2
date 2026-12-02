@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { soldierOf } from '../enemies/outpost';
+import { ALLY_SOURCE } from '../allies/data';
+import { WEAPONS } from '../weapons/data';
 import { moraleState } from '../enemies/outpost/morale';
 import type { ImplantId, MakerId } from '../progression/implants';
 import { activeMakerSets, activeSynergies, type SynergyId } from '../progression/synergies';
@@ -64,6 +66,7 @@ export class BloodhoundChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.remaining; },
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
 
@@ -152,10 +155,16 @@ export class BloodhoundChip {
     this.beads.push({ mesh: m, remaining: 5.0 });
   }
 
+  /** Death or unfit: the bleed stops and every glowing bead leaves the scene. */
+  drop(): void {
+    this.reset();
+  }
+
   reset(): void {
     this.remaining = 0;
     this.tickAccum = 0;
     this.trailAccum = 0;
+    this.hlMeshes.length = 0;
     for (const b of this.beads) {
       if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
     }
@@ -191,6 +200,7 @@ export class CookOffChip {
       activate: () => this.activate(),
       activeRemaining: 0,
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
   }
@@ -238,8 +248,8 @@ export class CookOffChip {
       const e = item.enemy;
       if (!e.alive) continue;
       const te = e as TankEnemy;
+      // A fuel carrier's tank gives a bigger blast. The flag stays untouched: damage.ts ruptures the real tank itself.
       const bonusTank = (e.id === 'bomber' || e.id === 'burner' || e.id === 'rocketeer') && !te.tankBlown;
-      if (bonusTank) te.tankBlown = true;
 
       this.ctx.combat.explode(e.center.clone(), {
         radius: bonusTank ? item.radius * 1.45 : item.radius,
@@ -251,6 +261,11 @@ export class CookOffChip {
         scale: bonusTank ? 1.25 : 0.9,
       });
     }
+  }
+
+  /** Death or unfit: detonations still queued are cancelled. */
+  drop(): void {
+    this.queue.length = 0;
   }
 
   reset(): void {
@@ -279,6 +294,7 @@ export class DreadChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.remaining; },
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
   }
@@ -326,6 +342,10 @@ export class DreadChip {
     if (this.remaining > 0) this.remaining = Math.max(0, this.remaining - dt);
   }
 
+  drop(): void {
+    this.remaining = 0;
+  }
+
   reset(): void {
     this.remaining = 0;
   }
@@ -337,8 +357,8 @@ export class DreadChip {
 
 export const STRAFING_DURATION = CHIPS.strafingRun.duration; // 8 s
 export const STRAFING_MAX_PER_FRAME = 6;
-export const STRAFING_RADIUS = 3.2;
-export const STRAFING_DAMAGE = 75;
+export const STRAFING_RADIUS = 2.8;
+export const STRAFING_DAMAGE = 55;
 
 export class StrafingRunChip {
   remaining = 0;
@@ -351,14 +371,17 @@ export class StrafingRunChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.remaining; },
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
 
     ctx.events.on('enemy:hit', ({ enemy, damage }) => {
       if (this.remaining <= 0) return;
       if (this.ctx.player.grounded) return;
-      // Avoid recursive blast loops from Strafing Run's own explosions.
-      if (damage.source === 'strafing_run') return;
+      // Spec: the player's own bullet and pellet hits from a gun. Not blasts (incl. its own), melee, bleed, allies or teammates.
+      if (damage.type !== 'bullet' && damage.type !== 'pellet') return;
+      if (!(damage.source in WEAPONS) || ALLY_SOURCE.test(damage.source)) return;
+      if (this.ctx.coop?.world?.notMine()) return;
       if (this.frameBlasts >= STRAFING_MAX_PER_FRAME) return;
       this.frameBlasts++;
 
@@ -400,6 +423,11 @@ export class StrafingRunChip {
   update(dt: number): void {
     this.frameBlasts = 0;
     if (this.remaining > 0) this.remaining = Math.max(0, this.remaining - dt);
+  }
+
+  /** Death or unfit: the window closes. */
+  drop(): void {
+    this.reset();
   }
 
   reset(): void {

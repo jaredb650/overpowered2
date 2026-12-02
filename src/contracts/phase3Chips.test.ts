@@ -60,6 +60,7 @@ function makeRig() {
   const loadout = new Loadout();
   let healed = 0;
   let teleportedTo: THREE.Vector3 | null = null;
+  let teleportKept: boolean | undefined;
   let wallHitDist: number | null = null;
 
   const player = {
@@ -72,7 +73,10 @@ function makeRig() {
     forward: new THREE.Vector3(0, 0, -1),
     modifiers: { speed: 1, jump: 1, damageTaken: 1, invulnerable: false },
     heal: (n: number) => { healed += n; },
-    teleport: (p: THREE.Vector3) => {
+    velocity: new THREE.Vector3(0, 0, 0),
+    shotBlocker: null as ((d: unknown) => boolean) | null,
+    teleport: (p: THREE.Vector3, _yaw?: number, keep?: boolean) => {
+      teleportKept = keep;
       teleportedTo = p.clone();
       player.position.copy(p);
       player.eye.set(p.x, p.y + 1.7, p.z);
@@ -142,6 +146,7 @@ function makeRig() {
     sonar, chips, tag, decoy, phase, bulwark, blink, uplink, bloodhound, cookOff, dread, strafingRun,
     get healed() { return healed; },
     get teleportedTo() { return teleportedTo; },
+    get teleportKept() { return teleportKept; },
     setWallDist(d: number | null) { wallHitDist = d; },
   };
 }
@@ -173,6 +178,33 @@ describe('Phase 3 Tactical Brain Chips', () => {
     expect(e.quarry).toBeNull();
   });
 
+  it('Decoy proxy answers the real player getters, soaks damage, and ends (quarries freed, mesh gone) on death', () => {
+    const r = makeRig();
+    Object.setPrototypeOf(r.player, { get heading() { return 7; } });
+    const e = makeEnemy(2, [0, 0, -10]);
+    r.alive.push(e);
+    expect(r.decoy.activate()).toBe(true);
+    r.decoy.update(0.1);
+    const proxy = r.decoy.clones[0]!.quarryProxy as unknown as { heading: number; alive: boolean; takeDamage(d: { amount: number }): void };
+    expect(proxy.heading).toBe(7);
+    expect(proxy.alive).toBe(true);
+    proxy.takeDamage({ amount: 100 });
+    expect(proxy.alive).toBe(true);
+    proxy.takeDamage({ amount: 100 });
+    expect(proxy.alive).toBe(false);
+
+    const scene = r.ctx.render.scene;
+    const before = scene.children.length;
+    expect(before).toBeGreaterThan(0);
+    r.events.emit('player:died', { source: 'x' } as never);
+    r.chips.update();
+    r.decoy.drop();
+    expect(r.decoy.clones).toHaveLength(0);
+    expect(e.quarry).toBeNull();
+    expect(scene.children.length).toBe(before - 1);
+    expect(r.explosions).toHaveLength(0); // no volatile blast on a quiet drop
+  });
+
   it('Phase grants 4 s invisibility, arms 3x ambush shot, breaks on weapon fire, and pauses when still with Nullform', () => {
     const r = makeRig();
     expect(r.phase.activate()).toBe(true);
@@ -191,7 +223,17 @@ describe('Phase 3 Tactical Brain Chips', () => {
     expect(r.phase.active).toBe(false);
   });
 
-  it('Bulwark deploys one-way 600 HP shield wall that blocks enemy fire, lets player fire through, and caps at 2 walls', () => {
+  it('Phase ends on death (drop) and leaves no armed ambush behind', () => {
+    const r = makeRig();
+    r.phase.activate();
+    expect(r.weapons.modifiers.nextShotMult).toBe(PHASE_AMBUSH_MULT);
+    r.phase.drop();
+    expect(r.phase.active).toBe(false);
+    expect(r.weapons.modifiers.nextShotMult).toBeUndefined();
+    expect((r.player.modifiers as { cloaked?: boolean }).cloaked).toBe(false);
+  });
+
+  it('Bulwark deploys one-way 600 HP shield wall that blocks enemy fire, lets player fire through, and caps at 1 wall (spec: one per player)', () => {
     const r = makeRig();
     expect(r.bulwark.activate()).toBe(true);
     expect(r.bulwark.walls).toHaveLength(1);
@@ -204,10 +246,39 @@ describe('Phase 3 Tactical Brain Chips', () => {
     // Player (z = 0) shooting out through the wall to z = -12 -> PASSES THROUGH (returns false)!
     expect(r.bulwark.interceptEnemyShot(new THREE.Vector3(0, 1.4, 0), new THREE.Vector3(0, 1.4, -12), 120)).toBe(false);
 
-    // Cap at 2 walls.
+    // Cap at 1 wall: a new deploy replaces the old one.
     r.bulwark.activate();
     r.bulwark.activate();
     expect(r.bulwark.walls).toHaveLength(BULWARK_MAX_WALLS);
+  });
+
+  it('Bulwark absorbs enemy bullets and blasts through the player damage hook, not the player\'s own, and ends on drop', () => {
+    const r = makeRig();
+    expect(r.player.shotBlocker).toBeTypeOf('function');
+    expect(r.bulwark.activate()).toBe(true);
+    const wall = r.bulwark.walls[0]!;
+    const far = new THREE.Vector3(0, 1.4, -12);
+    expect(r.player.shotBlocker!({ amount: 80, from: far, type: 'bullet', source: 'crawler_casemate' })).toBe(true);
+    expect(wall.hp).toBe(BULWARK_HP - 80);
+    expect(r.player.shotBlocker!({ amount: 80, from: far, type: 'explosive', source: 'flak_gun' })).toBe(true);
+    // The player's own rocket blast, melee, fire and shots from behind the wall are not blocked.
+    expect(r.player.shotBlocker!({ amount: 80, from: far, type: 'explosive', source: 'rocket' })).toBe(false);
+    expect(r.player.shotBlocker!({ amount: 80, from: far, type: 'fire', source: 'wreck_fire' })).toBe(false);
+    expect(r.player.shotBlocker!({ amount: 80, from: new THREE.Vector3(0, 1.4, 5), type: 'bullet', source: 'x' })).toBe(false);
+    expect(r.player.shotBlocker!({ amount: 80, from: new THREE.Vector3(30, 1.4, -12), type: 'bullet', source: 'x' })).toBe(false);
+    // A shot that breaks the wall is gone; the next one passes.
+    r.player.shotBlocker!({ amount: 1000, from: far, type: 'bullet', source: 'x' });
+    r.bulwark.update(0.01);
+    expect(r.bulwark.walls).toHaveLength(0);
+    expect(r.player.shotBlocker!({ amount: 80, from: far, type: 'bullet', source: 'x' })).toBe(false);
+
+    r.bulwark.activate();
+    const scene = r.ctx.render.scene;
+    const n = scene.children.length;
+    r.bulwark.reset();
+    r.events.emit('player:died', { source: 'x' } as never);
+    expect(r.bulwark.walls).toHaveLength(0);
+    expect(scene.children.length).toBe(n - 1);
   });
 
   it('Blink teleports 16 m along aim (19 m with Vector 2pc) and clamps safely short of walls', () => {
@@ -219,6 +290,7 @@ describe('Phase 3 Tactical Brain Chips', () => {
     r.player.teleport(new THREE.Vector3(0, 0, 0));
     r.setWallDist(6);
     expect(r.blink.activate()).toBe(true);
+    expect(r.teleportKept).toBe(true); // momentum and view pitch go through
     expect(r.teleportedTo!.z).toBeCloseTo(-5.1, 1);
 
     // Vector 2pc increases Blink range to 19 m.
@@ -227,6 +299,21 @@ describe('Phase 3 Tactical Brain Chips', () => {
     r.chips.rack.grant('blink'); r.chips.rack.fit('blink', true);
     r.loadout.grant('longDash'); r.loadout.fit('longDash', true);
     expect(r.blink.range).toBe(BLINK_RANGE_VECTOR);
+  });
+
+  it('Blink keeps velocity; Warp Momentum adds +4 m/s along the exit heading', () => {
+    const r = makeRig();
+    r.player.velocity.set(3, 0, 0);
+    r.blink.activate();
+    expect(r.player.velocity.x).toBe(3);
+    expect(r.player.velocity.z).toBe(0);
+
+    r.chips.rack.grant('blink'); r.chips.rack.fit('blink', true);
+    r.loadout.grant('momentum'); r.loadout.fit('momentum', true);
+    r.player.velocity.set(0, 0, 0);
+    r.blink.activate();
+    expect(r.player.velocity.z).toBeCloseTo(-4, 5); // forward is -Z
+    expect(r.player.velocity.x).toBeCloseTo(0, 5);
   });
 
   it('Uplink shares Sonar/Tag when fitted and restores 25% chip charge to nearby teammates on pulse', () => {
@@ -281,7 +368,9 @@ describe('Phase 3 Combat & Disruption Brain Chips', () => {
     // Advance 1 s so all staggered detonations fire.
     for (let k = 0; k < 20; k++) r.cookOff.update(0.06);
     expect(r.explosions.filter(e => e.source === 'cook_off')).toHaveLength(COOK_OFF_CAP);
-    expect(r.alive[0]!.tankBlown).toBe(true);
+    // Bigger blast for the fuel carrier, but its own tank rupture is left to damage.ts (the flag is not set by hand).
+    expect(r.alive[0]!.tankBlown).toBe(false);
+    expect(r.explosions.filter(e => e.radius > 4.9)).toHaveLength(1); // only the burner's blast is enlarged (3.4 x 1.45)
   });
 
   it('Dread panics/staggers organic enemies within 26 m and ignores machines', () => {
@@ -318,5 +407,49 @@ describe('Phase 3 Combat & Disruption Brain Chips', () => {
     r.strafingRun.update(1 / 60);
     r.events.emit('enemy:hit', { enemy: e, damage: { source: 'smg', type: 'bullet', amount: 20 } as never, result: {} as never });
     expect(r.explosions.filter(x => x.source === 'strafing_run')).toHaveLength(STRAFING_MAX_PER_FRAME + 1);
+    expect(r.explosions.at(-1)).toMatchObject({ radius: 2.8, damage: 55 });
+  });
+
+  it('Strafing Run blasts only on the player\'s own gun bullet/pellet hits, and ends on drop', () => {
+    const r = makeRig();
+    const e = makeEnemy(41, [0, 0, -10]);
+    r.alive.push(e);
+    r.strafingRun.activate();
+    r.player.grounded = false;
+    const hit = (type: string, source: string) =>
+      r.events.emit('enemy:hit', { enemy: e, damage: { source, type, amount: 20 } as never, result: {} as never });
+    hit('slash', 'bloodhound');
+    hit('melee', 'kick');
+    hit('explosive', 'rocket');
+    hit('bullet', 'ally_rifle');
+    hit('bullet', 'volatile_decoy');
+    expect(r.explosions).toHaveLength(0);
+    hit('pellet', 'shotgun');
+    expect(r.explosions).toHaveLength(1);
+
+    r.strafingRun.reset();
+    r.strafingRun.activate();
+    r.events.emit('player:died', { source: 'x' } as never);
+    expect(r.strafingRun.active).toBe(false);
+  });
+
+  it('Bloodhound, Dread, Cook Off and Uplink stop on death', () => {
+    const r = makeRig();
+    r.alive.push(makeEnemy(50, [0, 0, -5], { health: 50 }), makeEnemy(51, [0, 0, -6]));
+    r.bloodhound.activate();
+    r.bloodhound.update(0.3);
+    const scene = r.ctx.render.scene;
+    expect(scene.children.length).toBeGreaterThan(0);
+    r.dread.activate();
+    r.cookOff.activate();
+    r.uplink.activate();
+    r.events.emit('player:died', { source: 'x' } as never);
+    expect(r.bloodhound.active).toBe(false);
+    expect(scene.children.length).toBe(0);
+    expect(r.dread.remaining).toBe(0);
+    expect(r.uplink.activeLeft).toBe(0);
+    const before = r.explosions.length;
+    r.cookOff.update(1);
+    expect(r.explosions.length).toBe(before); // queued detonations cancelled
   });
 });

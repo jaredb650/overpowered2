@@ -7,9 +7,10 @@
  *   - Uplink:  co-op Sonar/Tag team share + 24 m +25% team chip charge pulse
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type PlayerSystem } from '../core/contracts';
+import { CG, type Ctx, type PlayerDamage, type PlayerSystem } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import type { ImplantId, MakerId } from '../progression/implants';
+import { WEAPONS } from '../weapons/data';
 import { activeMakerSets, activeSynergies, type SynergyId } from '../progression/synergies';
 import { CHIPS, type Chips } from './chips';
 import type { Sonar } from './sonar';
@@ -92,6 +93,7 @@ export class DecoyChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.clones.reduce((m, c) => Math.max(m, c.remaining), 0); },
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
   }
@@ -138,14 +140,16 @@ export class DecoyChip {
       mesh,
       quarryProxy: null as unknown as PlayerSystem,
     };
-    clone.quarryProxy = {
-      ...this.ctx.player,
-      position: clone.position,
-      eye: clone.eye,
-      velocity: new THREE.Vector3(),
-      get alive() { return clone.remaining > 0 && clone.hp > 0; },
-      takeDamage: d => { clone.hp = Math.max(0, clone.hp - (d?.amount ?? 0)); },
-    } as PlayerSystem;
+    // Built on the real player so getters (speed, grounded, crouched...) still answer; a spread copies only own fields.
+    const proxy = Object.create(this.ctx.player) as PlayerSystem;
+    Object.defineProperties(proxy, {
+      position: { value: clone.position },
+      eye: { value: clone.eye },
+      velocity: { value: new THREE.Vector3() },
+      alive: { get: () => clone.remaining > 0 && clone.hp > 0 },
+      takeDamage: { value: (d?: PlayerDamage) => { clone.hp = Math.max(0, clone.hp - (d?.amount ?? 0)); } },
+    });
+    clone.quarryProxy = proxy;
 
     this.clones.push(clone);
   }
@@ -203,11 +207,21 @@ export class DecoyChip {
     }
   }
 
-  reset(): void {
+  /** Death or unfit: the holograms vanish quietly (no Volatile blast), enemies drop them as quarry, nothing stays in the scene. */
+  drop(): void {
+    if (this.clones.length === 0) return;
     for (const c of this.clones) {
+      for (const e of this.ctx.enemies.alive) {
+        const qe = e as QuarryEnemy;
+        if (qe.quarry === c.quarryProxy) qe.quarry = null;
+      }
       if (c.mesh?.parent) c.mesh.parent.remove(c.mesh);
     }
     this.clones.length = 0;
+  }
+
+  reset(): void {
+    this.drop();
     this.dashAwarded.clear();
     this.wasDashing = false;
   }
@@ -231,6 +245,7 @@ export class PhaseChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.remaining; },
       update: dt => this.update(dt),
+      drop: () => this.drop(),
       reset: () => this.reset(),
     });
 
@@ -313,6 +328,12 @@ export class PhaseChip {
     }
   }
 
+  /** Death or unfit: the cloak and the armed ambush end. Cheap when idle, because unfit chips are dropped every frame. */
+  drop(): void {
+    if (this.remaining <= 0 && !this.ambushArmed) return;
+    this.reset();
+  }
+
   reset(): void {
     this.remaining = 0;
     this.nullformBonusUsed = 0;
@@ -329,7 +350,7 @@ export const BULWARK_DURATION = CHIPS.bulwark.duration; // 12 s
 export const BULWARK_HP = 600;
 export const BULWARK_WIDTH = 3.6;
 export const BULWARK_HEIGHT = 2.3;
-export const BULWARK_MAX_WALLS = 2;
+export const BULWARK_MAX_WALLS = 1; // spec: one wall per player (each co-op player has their own chip)
 
 export interface BulwarkWall {
   position: THREE.Vector3;
@@ -362,6 +383,7 @@ function buildBulwarkMesh(at: THREE.Vector3, yaw: number): THREE.Group {
 
 export class BulwarkChip {
   readonly walls: BulwarkWall[] = [];
+  private readonly _to = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
     const self = this;
@@ -369,8 +391,27 @@ export class BulwarkChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.walls.reduce((m, w) => Math.max(m, w.remaining), 0); },
       update: dt => this.update(dt),
+      drop: () => this.reset(),
       reset: () => this.reset(),
     });
+    // Player.takeDamage asks this before armour. Tests with a plain player object simply carry the property.
+    (ctx.player as { shotBlocker?: ((d: PlayerDamage) => boolean) | null }).shotBlocker = d => this.blockShot(d);
+  }
+
+  /**
+   * Player.takeDamage hook: an enemy bullet, pellet or blast whose line from its origin to the player's chest crosses a live
+   * wall is absorbed into the wall's HP. The player's own weapons (self blasts) and sourceless damage pass.
+   */
+  private blockShot(d: PlayerDamage): boolean {
+    if (this.walls.length === 0 || !d.from) return false;
+    if (d.type !== 'bullet' && d.type !== 'pellet' && d.type !== 'explosive') return false;
+    if (d.source in WEAPONS) return false;
+    const p = this.ctx.player;
+    this._to.set(p.position.x, p.position.y + 1.1, p.position.z);
+    if (!this.interceptEnemyShot(d.from, this._to, d.amount)) return false;
+    // Spec: -1.0 s of cooldown per 40 damage the wall takes.
+    this.chips.chargeChip('bulwark', d.amount / 40);
+    return true;
   }
 
   activate(): boolean {
@@ -411,8 +452,8 @@ export class BulwarkChip {
     const halfW = BULWARK_WIDTH * 0.5;
     for (const w of this.walls) {
       if (w.hp <= 0 || w.remaining <= 0) continue;
-      const dFrom = from.clone().sub(w.position).dot(w.normal);
-      const dTo = to.clone().sub(w.position).dot(w.normal);
+      const dFrom = (from.x - w.position.x) * w.normal.x + (from.y - w.position.y) * w.normal.y + (from.z - w.position.z) * w.normal.z;
+      const dTo = (to.x - w.position.x) * w.normal.x + (to.y - w.position.y) * w.normal.y + (to.z - w.position.z) * w.normal.z;
       // Enemy must be on the far side (dFrom > 0) shooting across the plane (dTo <= 0).
       if (dFrom <= 0 || dTo > 0) continue;
       const t = dFrom / (dFrom - dTo);
@@ -458,15 +499,14 @@ export class BulwarkChip {
 export const BLINK_RANGE = 16;
 export const BLINK_RANGE_VECTOR = 19;
 
-export class BlinkChip {
-  private momentumTimer = 0;
+/** Warp Momentum (spec): +4 m/s along the exit heading on top of the kept velocity. */
+export const BLINK_WARP_KICK = 4;
 
+export class BlinkChip {
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
     chips.registerHandler('blink', {
       activate: () => this.activate(),
       activeRemaining: 0,
-      update: dt => this.update(dt),
-      reset: () => this.reset(),
     });
   }
 
@@ -491,27 +531,20 @@ export class BlinkChip {
     const floorHit = physics?.raycast?.(dest.clone().add(new THREE.Vector3(0, 1.5, 0)), new THREE.Vector3(0, -1, 0), 3.0, CG.World);
     if (floorHit) dest.y = Math.max(dest.y, floorHit.point.y + 0.05);
 
-    player.teleport(dest);
+    // Momentum and view pitch go through the jump (the spec's "preserves momentum").
+    (player as { teleport(p: THREE.Vector3, yaw?: number, keepMotion?: boolean): void }).teleport(dest, undefined, true);
     this.ctx.audio.play('dash', { unaffectedByTime: true });
     this.ctx.events.emit('blink:warped', { from, to: dest.clone() });
 
     // Warp Momentum synergy (Blink + Momentum): brief speed burst after Blink.
     if (hasSynergy(this.ctx, this.chips, 'warpMomentum')) {
-      this.momentumTimer = 2.5;
+      const flat = Math.hypot(dir.x, dir.z);
+      if (flat > 1e-4) {
+        player.velocity.x += (dir.x / flat) * BLINK_WARP_KICK;
+        player.velocity.z += (dir.z / flat) * BLINK_WARP_KICK;
+      }
     }
     return true;
-  }
-
-  get speedBonus(): number {
-    return this.momentumTimer > 0 ? 1.2 : 1.0;
-  }
-
-  update(dt: number): void {
-    if (this.momentumTimer > 0) this.momentumTimer = Math.max(0, this.momentumTimer - dt);
-  }
-
-  reset(): void {
-    this.momentumTimer = 0;
   }
 }
 
@@ -536,6 +569,7 @@ export class UplinkChip {
       activate: () => this.activate(),
       get activeRemaining() { return self.activeLeft; },
       update: dt => this.update(dt),
+      drop: () => this.reset(),
       reset: () => this.reset(),
     });
   }
@@ -559,7 +593,7 @@ export class UplinkChip {
 
     this.ctx.audio.play('sonar_ping', { unaffectedByTime: true });
     this.ctx.render.sweep?.(this.ctx.player.eye, 0x44ffcc, 38, UPLINK_RADIUS);
-    this.ctx.hud.callout?.('UPLINK PULSE · +25% TEAM CHIP CHARGE');
+    this.ctx.hud.callout?.('UPLINK PULSE · +25% TEAM BRAIN CHIP CHARGE');
     this.ctx.events.emit('uplink:pulse', {
       origin: this.ctx.player.position.clone(),
       radius: UPLINK_RADIUS,
@@ -575,7 +609,7 @@ export class UplinkChip {
       if (id === 'sonar') this.sonar.trimCooldown(this.sonar.limit * share);
       else this.chips.chargeChip(id, CHIPS[id].cooldown * share);
     }
-    this.ctx.hud.callout?.('TEAM UPLINK · +25% CHIP CHARGE');
+    this.ctx.hud.callout?.('TEAM UPLINK · +25% BRAIN CHIP CHARGE');
     return true;
   }
 

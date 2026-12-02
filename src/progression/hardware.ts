@@ -16,6 +16,7 @@ import { clamp, lerp } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import { soldierOf } from '../enemies/outpost/soldier';
+import { ALLY_SOURCE } from '../allies/data';
 import type { ImplantId, MakerId } from './implants';
 import { activeMakerSets } from './synergies';
 import { aboveFloor } from './callins/shared';
@@ -51,7 +52,12 @@ interface VoiceBoxRecruit {
   remaining: number;
   fireCd: number;
   tagOff: (() => void) | null;
+  /** The man's own flags before he was enlisted, put back when he is done. */
+  wasScripted: boolean;
+  wasNonHostile: boolean;
 }
+
+type RecruitFlags = EnemyInstance & { scriptedNpc?: boolean; nonHostile?: boolean };
 
 const MAX_LIMB_NODES = 16;
 const MAX_HURLED_LIMBS = 4;
@@ -131,6 +137,8 @@ export class HardwareRuntime {
   /** Blast Boots dash knockdown per-dash hit memory. */
   private readonly dashHit = new Set<number>();
   private wasDashing = false;
+  /** True from a `player:slam` until the `player:landed` of that same touchdown, so one landing blasts once. */
+  private slamLanding = false;
 
   /** Slide Spikes per-enemy hit cooldown timestamp (`realElapsed`). */
   private readonly slideHitAt = new Map<number, number>();
@@ -184,6 +192,11 @@ export class HardwareRuntime {
     events.on('enemy:severed', e => this.onEnemySevered(e.enemy));
     events.on('enemy:killed', e => this.onEnemyKilled(e));
     events.on('wave:clear', () => { this.secondHeartReady = true; });
+    // Voice Box enlists the prisoner the player questions (the tap of E). It never listens to E itself: that key is the
+    // prisoner's (tap to question, hold to capture, outpost/prisoners.ts) and must work as it always has.
+    events.on('prisoner:questioned', e => {
+      if (!this.ctx.coop?.world?.notMine() && this.ctx.player.alive) this.tryCommandeerSurrendered(e.enemy);
+    });
   }
 
   has(id: ImplantId): boolean {
@@ -295,6 +308,8 @@ export class HardwareRuntime {
   update(dt: number, realDt: number): void {
     const p = this.ctx.player as ExtendedPlayer;
     const now = this.ctx.time.realElapsed;
+    // A slam's `player:landed` comes in the same step as its `player:slam`; nothing older than a frame may suppress a landing.
+    this.slamLanding = false;
 
     // Second Heart invulnerability timer
     if (this.secondHeartInvulnT > 0) {
@@ -331,10 +346,7 @@ export class HardwareRuntime {
     }
     this.stepHurledLimbs(dt);
 
-    // Voice Box: commandeer surrendered enemies on interact & step active recruits
-    if (this.fitted.has('voiceBox') && p.alive && !p.parked && this.ctx.input?.pressed?.('interact')) {
-      this.tryCommandeerSurrendered();
-    }
+    // Voice Box: step active recruits (they are enlisted on questioning: the `prisoner:questioned` listener).
     this.stepVoiceBoxRecruits(dt);
 
     this.refreshModifiers();
@@ -383,10 +395,13 @@ export class HardwareRuntime {
     const t = clamp(impact / 14);
     const radius = lerp(6, 13, t) * (this.makerTier('kiln') >= 2 ? 1.2 : 1);
     const damage = lerp(95, 210, t);
+    this.slamLanding = true;
     this.emitBlastBootsWave(position, radius, damage);
   }
 
   private onLanded(impact: number): void {
+    // The slam already blasted for this touchdown (`player:slam` is emitted just before `player:landed`).
+    if (this.slamLanding) { this.slamLanding = false; return; }
     if (!this.fitted.has('blastBoots')) return;
     const p = this.ctx.player as ExtendedPlayer;
     if (!p.alive || p.parked || impact < BLAST_BOOTS_FALL_IMPACT) return;
@@ -447,7 +462,8 @@ export class HardwareRuntime {
 
   private updateCloakWeave(realDt: number): void {
     const p = this.ctx.player as ExtendedPlayer;
-    const phaseActive = (this.ctx.contracts as { chips?: { isActive?(id: string): boolean } } | undefined)?.chips?.isActive?.('phase') === true;
+    // The Phase brain chip lives on the contract system (`ctx.contracts.phase`); one writer sets stealthScale for both.
+    const phaseActive = (this.ctx.contracts as { phase?: { active?: boolean } } | undefined)?.phase?.active === true;
     if (phaseActive) {
       this.cloakActive = false;
       p.stealthScale = 0;
@@ -543,8 +559,9 @@ export class HardwareRuntime {
 
   private onEnemyHit(enemy: EnemyInstance, damage: DamageInfo): void {
     if (!this.fitted.has('hydraulicArm')) return;
-    const isMeleeHit = damage.type === 'melee' || damage.type === 'slash' || MELEE_SRC.test(damage.source);
-    if (!isMeleeHit) return;
+    // Only the player's own swing or kick: not bleed ticks, hardware knockdowns, a hurled limb, an ally's blow or a teammate's.
+    if (!MELEE_SRC.test(damage.source) || ALLY_SOURCE.test(damage.source)) return;
+    if (this.ctx.coop?.world?.notMine()) return;
     // Apply 2.4x extra fling impulse (+18 m/s boost along strike direction)
     this._v1.copy(damage.dir);
     this._v1.y = Math.max(this._v1.y, 0.25);
@@ -656,8 +673,12 @@ export class HardwareRuntime {
 
   // --- Voice Box (commandeer surrendered humans into allied fighters) --------------------------
 
-  /** Commandeers the nearest surrendered human enemy within range into an allied fighter for 18 s (max 3). */
-  tryCommandeerSurrendered(): EnemyInstance | null {
+  /**
+   * Commandeers a surrendered human enemy into an allied fighter for 18 s (max 3): `who` (the one just questioned) when he is in
+   * range, else the nearest. While enlisted his own AI is off and nothing hostile targets him (`scriptedNpc`, `nonHostile`), so
+   * he never turns on the player; he fires on the others from here (`stepVoiceBoxRecruits`).
+   */
+  tryCommandeerSurrendered(who?: EnemyInstance): EnemyInstance | null {
     if (!this.fitted.has('voiceBox') || this.recruits.length >= MAX_VOICEBOX_RECRUITS) return null;
     const p = this.ctx.player;
     const enemies = this.ctx.enemies?.alive;
@@ -668,6 +689,7 @@ export class HardwareRuntime {
 
     for (const e of enemies) {
       if (!e.alive || this.recruits.some(r => r.enemy === e)) continue;
+      if (who && e !== who) continue;
       const s = soldierOf(e);
       if (!s || (!s.surrendered && s.fate !== 'surrender')) continue;
       const d = e.position.distanceTo(p.position);
@@ -684,8 +706,13 @@ export class HardwareRuntime {
       s.fate = 'none';
       s.morale = 100;
     }
+    const flags = best as RecruitFlags;
+    const wasScripted = flags.scriptedNpc === true;
+    const wasNonHostile = flags.nonHostile === true;
+    flags.scriptedNpc = true;
+    flags.nonHostile = true;
     const tagOff = this.ctx.hud?.follow?.(best.center, 'COMMANDEERED', '#4dffb8') ?? null;
-    this.recruits.push({ enemy: best, remaining: VOICEBOX_DURATION, fireCd: 0.35, tagOff });
+    this.recruits.push({ enemy: best, remaining: VOICEBOX_DURATION, fireCd: 0.35, tagOff, wasScripted, wasNonHostile });
     this.ctx.audio?.play?.('ui_confirm');
     this.ctx.hud?.feed?.('VOICE BOX · RECRUIT ENLISTED', '#4dffb8');
     return best;
@@ -699,6 +726,7 @@ export class HardwareRuntime {
       r.remaining -= dt;
       if (!r.enemy.alive || r.remaining <= 0) {
         r.tagOff?.();
+        this.release(r);
         if (r.enemy.alive) {
           const s = soldierOf(r.enemy);
           if (s) s.fate = 'flee';
@@ -734,12 +762,20 @@ export class HardwareRuntime {
     }
   }
 
+  /** A recruit's own flags back as they were before he was enlisted. */
+  private release(r: VoiceBoxRecruit): void {
+    const flags = r.enemy as RecruitFlags;
+    flags.scriptedNpc = r.wasScripted;
+    flags.nonHostile = r.wasNonHostile;
+  }
+
   // --- Off-Label Bleeder heal on kill ----------------------------------------------------------
 
-  private onEnemyKilled(_e: KillEvent): void {
-    if (this.fitted.has('bleeder') && this.ctx.player.alive) {
-      this.ctx.player.heal(BLEEDER_KILL_HEAL);
-    }
+  private onEnemyKilled(e: KillEvent): void {
+    if (!this.fitted.has('bleeder') || !this.ctx.player.alive) return;
+    // Only the player's own kills heal: not an ally's or a recruit's, not a teammate's in co-op.
+    if (ALLY_SOURCE.test(e.damage.source) || this.ctx.coop?.world?.notMine(e.enemy)) return;
+    this.ctx.player.heal(BLEEDER_KILL_HEAL);
   }
 
   // --- Shared knockdown helper -----------------------------------------------------------------
@@ -779,10 +815,14 @@ export class HardwareRuntime {
     this.cloakBreakT = 0;
     this.dashHit.clear();
     this.wasDashing = false;
+    this.slamLanding = false;
     this.slideHitAt.clear();
     for (const n of this.limbNodes) n.active = false;
     for (const h of this.hurled) this.retireHurled(h);
-    for (const r of this.recruits) r.tagOff?.();
+    for (const r of this.recruits) {
+      r.tagOff?.();
+      this.release(r);
+    }
     this.recruits.length = 0;
     this.refreshModifiers();
   }
