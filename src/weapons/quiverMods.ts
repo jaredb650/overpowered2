@@ -53,6 +53,17 @@ export interface QuiverRound {
   /** How a helix salvo's missile ends, and how many missiles the salvo had (the braid's one blast is that many warheads). */
   helix: HelixEndCode;
   salvo: number;
+  /**
+   * The helix salvo this missile is one of (Braid: whichever missile of it ends first sets off the one blast, once). Every
+   * missile of a salvo carries the same number; 0 outside a helix salvo.
+   */
+  salvoId: number;
+  /**
+   * Share of a full warhead each missile of a helix salvo carries (Braid, Air burst), so a whole salvo hits as hard as the
+   * plain four-tube one whatever the pod: 4 / the pod's helix count. 1 outside a helix salvo. The shooter's own number only:
+   * a watcher's copy hurts nothing, so it is not on the wire.
+   */
+  share: number;
 }
 
 export const QUIVER_MODS = {
@@ -75,11 +86,13 @@ export const QUIVER_MODS = {
   },
   /**
    * Delayed fuse: it stays in what it hit with its motor burning. `thrust` s of shove at the lodge point (`force` newtons on
-   * a body, `shove` m/s on something alive), then `radius` and `damage`. `lodged` at once at most; more go off on contact.
+   * a body, which may throw it at up to `maxSpeed` m/s; up to `shove` m/s of knockback on something alive), then `radius`
+   * and `damage`. The push is `drive` along the line the round flew and the rest along its nose as the body turns, plus
+   * `lift` straight up and `wobble` side to side. `lodged` at once at most; more go off on contact.
    */
   fuse: {
     thrust: 1.0, chargedThrust: 1.7,
-    force: 2600, shove: 9, wobble: 0.55,
+    force: 3600, maxSpeed: 10, lift: 0.75, drive: 0.65, shove: 9, wobble: 0.55,
     radius: 5, damage: 170, chargedScale: 1.45,
     lodged: 12, severMult: 4, micro: 0.4, child: 0.55,
   },
@@ -132,9 +145,10 @@ export const QUIVER_MODS = {
   sprint: { launch: 1.4, accel: 2, top: 1.45, turn: 1.45, weave: 0.3 },
   /**
    * Loiter: with nobody to go for it climbs to `height` m over where it was, circles at `radius` for up to `seconds`, and
-   * dives on the first enemy it can see inside `look`. `flying` of them at once at most.
+   * dives on the first enemy it can see inside `look`. `flying` of them at once at most. Under a ceiling with less than
+   * `least` m of room it does not loiter: it flies on as a plain missile (as Top attack does).
    */
-  loiter: { height: 20, radius: 9, seconds: 6, look: 46, speed: 30, climb: 1.1, flying: 16, turn: 3.2 },
+  loiter: { height: 20, radius: 9, seconds: 6, look: 46, speed: 30, climb: 1.1, flying: 16, turn: 3.2, least: 5 },
   /**
    * Top attack: it climbs to `height` m over its mark (as high as the ceiling lets it, less `clearance`), and tips over
    * `tip` m out from it to come straight down. Under a ceiling lower than `least` it flies the direct line.
@@ -190,12 +204,58 @@ export function samFirst(t: MissileTarget): boolean {
   return (t.paintRadius ?? 0) > 1.5;
 }
 
-/** True for a target that flies: its centre is well clear of its own footprint's height. */
+/** Vehicle kinds that fly (enemies/vehicles `def.kind`, the dogfight jets' `kind`, drones). */
+const FLYING_KINDS: ReadonlySet<string> = new Set([
+  'chopper', 'transport', 'doorGunner', 'hornet', 'harrier', 'warthog', 'lancer', 'raptor', 'jet', 'drone', 'aircraft',
+]);
+
+/**
+ * What a target is, when it says: true for an aircraft (a chopper, a jet, a drone), false for a ground vehicle or a fixed
+ * site that names its kind, null when nothing about it says (then its height decides, `airborne`). An enemy soldier is never
+ * one: a man in the air is a man.
+ */
+export function flyingKind(t: MissileTarget): boolean | null {
+  const o = t as { airborne?: unknown; def?: { kind?: unknown }; kind?: unknown; char?: unknown };
+  if (typeof o.airborne === 'boolean') return o.airborne;
+  if (o.char !== undefined && o.char !== null) return false;
+  const dk = o.def?.kind;
+  if (typeof dk === 'string') return FLYING_KINDS.has(dk);
+  if (typeof o.kind === 'string' && FLYING_KINDS.has(o.kind)) return true;
+  return null;
+}
+
+/**
+ * True for a target that flies: by its kind when it has one (`flyingKind`), else when its centre stands more than 6 m over
+ * `groundY`, the ground under it (or, with nothing better known, the shooter's feet).
+ */
 export function airborne(t: MissileTarget, groundY: number): boolean {
+  const k = flyingKind(t);
+  if (k !== null) return k;
   return t.center.y - groundY > 6;
 }
 
-const EMPTY: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
+/**
+ * An enemy soldier (`EnemyInstance`, which has a body) rather than a vehicle, a jet or a site from `vehicles.paintable`. The
+ * two count their uids separately, so a uid alone does not say which: everything that sends or matches one carries this too.
+ */
+export function isEnemyTarget(t: MissileTarget | null | undefined): boolean {
+  const c = (t as { char?: unknown } | null | undefined)?.char;
+  return c !== undefined && c !== null;
+}
+
+/** Missiles in a full helix salvo of this fit: the micro pod's eight, else one a tube. */
+export function helixCount(fit: QuiverFit | undefined): number {
+  return fit?.pod === 'micro' ? QUIVER_MODS.micro.helix : quiverTubes(fit);
+}
+
+/** Share of a warhead each missile of a Braid or Air burst salvo carries: a full salvo is worth the plain four-tube one. */
+export function helixShare(fit: QuiverFit | undefined): number {
+  return 4 / Math.max(4, helixCount(fit));
+}
+
+const EMPTY: QuiverRound = {
+  warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
+};
 
 /** Fills `out` with what a missile of this fit carries at `charge`. */
 export function quiverRound(out: QuiverRound, fit: QuiverFit | undefined, charge: number): QuiverRound {
@@ -209,6 +269,8 @@ export function quiverRound(out: QuiverRound, fit: QuiverFit | undefined, charge
   out.child = false;
   out.helix = 0;
   out.salvo = 0;
+  out.salvoId = 0;
+  out.share = 1;
   return out;
 }
 

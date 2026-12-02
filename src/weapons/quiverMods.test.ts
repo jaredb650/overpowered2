@@ -48,6 +48,19 @@ function aimAt(r: Range, target: THREE.Vector3): void {
   r.player.forward.subVectors(target, r.player.eye).normalize();
 }
 
+/** A lone Quiver round of `round` from `from` at `dir`, flying straight (no mark), as `Weapons.fireMissile` would launch it. */
+function straightRound(r: Range, round: Partial<QuiverRound>, from: THREE.Vector3, dir: THREE.Vector3, speed = 40): void {
+  const q: QuiverRound = {
+    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
+    ...round,
+  };
+  r.combat.spawnProjectile({
+    origin: from.clone(), velocity: dir.clone().normalize().multiplyScalar(speed), kind: 'rocket', team: 'player',
+    damage: 110, source: 'quiver', turnRate: 0.0001, accel: 0, topSpeed: speed, size: 0.6, quiver: q,
+    explosion: { radius: 3.5, damage: 90, kind: 'rocket' },
+  });
+}
+
 function addBox(r: Range, x: number, y: number, z: number, w: number, h: number, d: number): void {
   r.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(w * 0.5, h * 0.5, d * 0.5), null, 'concrete');
   r.physics.flushQueries();
@@ -96,7 +109,7 @@ describe('quiverMods pure rules & overrides', () => {
     expect(mirvChildren(0)).toBe(3);
     expect(mirvChildren(1)).toBe(5);
 
-    const out: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
+    const out: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
     quiverRound(out, { warhead: 'cluster', motor: 'top', mirv: true, overcharge: true }, 1);
     expect(out.warhead).toBe(WARHEAD.cluster);
     expect(out.motor).toBe(MOTOR.top);
@@ -108,21 +121,24 @@ describe('quiverMods pure rules & overrides', () => {
   it('round-trips QuiverRound through co-op wire encoding and rejects invalid tuples', () => {
     const src: QuiverRound = {
       warhead: WARHEAD.fuse, motor: MOTOR.loiter, mirv: 4, charge: 0.75,
-      sam: false, micro: false, child: true, helix: HELIX_END.braid, salvo: 6,
+      sam: false, micro: false, child: true, helix: HELIX_END.braid, salvo: 6, salvoId: 4321, share: 1,
     };
     const wire = encodeQuiverWire(src);
-    expect(wire.length).toBe(7);
-    const dst: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
+    expect(wire.length).toBe(8);
+    const dst: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
     expect(decodeQuiverWire(wire, dst)).toBe(true);
     expect(dst).toEqual(src);
 
+    // An older 7-number tuple still reads (no salvo number).
+    expect(decodeQuiverWire(wire.slice(0, 7), dst)).toBe(true);
+    expect(dst.salvoId).toBe(0);
     expect(decodeQuiverWire([0, 0, 0, 0, 0, 0, 0], dst)).toBe(false);
     expect(decodeQuiverWire([99, 0, 0, 0, 0, 0, 0], dst)).toBe(false);
     expect(decodeQuiverWire([1, 2], dst)).toBe(false);
   });
 
   it('credits all quiver_* damage sources as player-owned in co-op', () => {
-    for (const src of ['quiver', 'quiver_cluster', 'quiver_tandem', 'quiver_fuse', 'quiver_flechette', 'quiver_sam', 'quiver_braid', 'quiver_airburst']) {
+    for (const src of ['quiver', 'quiver_cluster', 'quiver_tandem', 'quiver_fuse', 'quiver_fuse_impact', 'quiver_flechette', 'quiver_sam', 'quiver_braid', 'quiver_braid_far', 'quiver_airburst']) {
       expect(creditRule(src)).toBe('player');
     }
   });
@@ -151,14 +167,14 @@ describe('Spotter paint registry', () => {
 
   it('broadcasts uid to co-op and lets teammates mark by uid without re-broadcasting', () => {
     const spottedSpy = vi.fn();
-    const enemy = { uid: 77, center: v(0, 1.2, -15), alive: true } as unknown as MissileTarget & { uid: number };
+    const enemy = { uid: 77, center: v(0, 1.2, -15), alive: true, char: {} } as unknown as MissileTarget & { uid: number };
     const ctx = {
       coop: { world: { spotted: spottedSpy } },
       enemies: { alive: [enemy] },
     } as unknown as Parameters<typeof spotterMarkUid>[0];
 
     spotterMark(enemy, 1, ctx, true);
-    expect(spottedSpy).toHaveBeenCalledWith(77);
+    expect(spottedSpy).toHaveBeenCalledWith(77, false);
 
     spotterReset();
     spottedSpy.mockClear();
@@ -396,11 +412,8 @@ describe('Quiver mods range integration', () => {
     const d2 = r.enemies.add(0, -21, 5000);
     d1.armor = 200;
     d2.armor = 200;
-    aimAt(r, d1.center);
-
-    r.input.simulate('fire', true);
-    r.run(0.05);
-    r.input.simulate('fire', false);
+    // One round straight down the line: a swarm missile comes in on a curve, and its jet goes the way it was flying.
+    straightRound(r, { warhead: WARHEAD.tandem }, v(0, 1, -2), v(0, 0, -1));
     r.run(1.2);
 
     const jet1 = d1.hits.find(h => h.source === 'quiver_tandem' && h.pierces);
@@ -432,8 +445,10 @@ describe('Quiver mods range integration', () => {
     expect(hitsBeforeBoom).toBe(0);
 
     r.run(1.25);
-    expect(lodgedCount()).toBe(0);
     expect(d.hits.some(h => h.type === 'explosive' && h.source === 'quiver_fuse')).toBe(true);
+    // The salvo's four leave 0.1 s apart and each burns its full second in him (a near miss beside him lodges too).
+    r.run(0.6);
+    expect(lodgedCount()).toBe(0);
   });
 
   it('Flechette heads bursts standoff without fireball and shreds targets with severing darts', async () => {
@@ -464,8 +479,9 @@ describe('Quiver mods range integration', () => {
     r.run(0.25);
     r.input.simulate('fire', false);
     r.run(2.0);
+    // At least a dart from each of the three children (each throws one aimed dart at a body in its cone); the rest are random.
     const darts = d.hits.filter(h => h.source === 'quiver_flechette');
-    expect(darts.length).toBeGreaterThanOrEqual(4);
+    expect(darts.length).toBeGreaterThanOrEqual(mirvChildren(0));
 
     const r2 = await makeRange();
     equipQuiver(r2, ['quiverMirv', 'quiverCluster']);

@@ -41,7 +41,7 @@ import { keepsAGun, type GunKit } from './handover';
 import { Microwave } from './microwave';
 import { Harpoon } from './harpoon';
 import { RiotShield, type RiotShieldState } from './shield';
-import { HELIX_END, QUIVER_MODS, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
+import { HELIX_END, QUIVER_MODS, helixShare, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
 import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
@@ -241,8 +241,10 @@ export class Weapons implements WeaponSystem, Guard {
   private salvoCharge = 0;
   private salvoOverchargedSound = false;
   private microShot = 0;
+  /** The last helix salvo's number (`QuiverRound.salvoId`), starting somewhere random so two players' rarely meet. */
+  private helixSalvo = Math.floor(Math.random() * 0xfffff);
   private readonly projQuiver: QuiverRound = {
-    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0,
+    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1,
   };
   private readonly airburstAt = new THREE.Vector3();
   private readonly inView: PaintCandidate[] = [];
@@ -2758,6 +2760,8 @@ export class Weapons implements WeaponSystem, Guard {
       ? Math.min(QUIVER_MODS.micro.helix, this.salvoRounds(s))
       : this.salvoRounds(s);
     this.salvoCharge = 0;
+    // One number for the whole salvo: a Braid's missiles set off its one blast once between them (quiverRounds.ts).
+    this.helixSalvo = this.helixSalvo % 0xfffff + 1;
     for (let i = 0; i < n; i++) this.fireMissile(s, i, true, n);
     s.cooldown = TUNING.quiver.recover;
   }
@@ -2874,10 +2878,14 @@ export class Weapons implements WeaponSystem, Guard {
     this.backblast();
 
     const q = quiverRound(this.projQuiver, fit, square ? 0 : this.salvoCharge);
+    // A helix salvo's missiles never split: they fly the braid to its point, bus or none.
+    if (square) q.mirv = 0;
     if (square && fit?.helix) {
       q.helix = fit.helix === 'braid' ? HELIX_END.braid : HELIX_END.airburst;
-      q.salvo = index === 0 ? Math.max(1, helixCount) : 0;
-      q.mirv = 0;
+      // Every missile knows the salvo, so whichever ends first can set off the braid for all of it.
+      q.salvo = Math.max(1, helixCount);
+      q.salvoId = this.helixSalvo;
+      q.share = helixShare(fit);
     }
 
     let launchSpeed: number = t.launchSpeed;
@@ -2959,7 +2967,9 @@ export class Weapons implements WeaponSystem, Guard {
       const hitDist = Math.max(0.1, body?.distance ?? wall?.distance ?? t.range);
       const h = this.projHelix;
       const total = Math.max(1, helixCount || tubes);
-      h.phase = total === 4 ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
+      // The four-tube block: each missile from its own corner, whatever is left loaded (as before the mods). A pod spaces
+      // its salvo evenly round the line.
+      h.phase = tubes === 4 && !q.micro ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
       h.radius = q.micro ? t.helixRadius * 0.72 : t.helixRadius;
       h.pitch = t.helixPitch;
       h.startRadius = t.square / Math.SQRT2;

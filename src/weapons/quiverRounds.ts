@@ -17,14 +17,17 @@ import type { Projectile } from './Projectiles';
 import { TUNING } from './data';
 import { retarget, turnToward, weave } from './swarm';
 import {
-  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, airborne, charged, clearQuiverRound, quiverSpecial, samFirst,
+  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, charged, clearQuiverRound, flyingKind, quiverSpecial, samFirst,
   type QuiverRound,
 } from './quiverMods';
 
 declare module '../core/contracts' {
   interface GoreSystem {
-    /** Continuous rocket-motor thrust on a ragdoll bone at `point` (Delayed Fuse). Returns true if the body is owned/active. */
-    thrustBone?(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3): boolean;
+    /**
+     * Continuous rocket-motor thrust on a ragdoll bone at `point` (Delayed Fuse), the whole body thrown up to `maxSpeed` m/s.
+     * Returns true if the body is owned/active. Cosmetic on every screen: a ragdoll is each screen's own.
+     */
+    thrustBone?(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3, maxSpeed?: number): boolean;
   }
 }
 
@@ -57,7 +60,11 @@ export interface QuiverState {
   orbitSign: number;
   /** Delayed fuse lodging state (self-contained: bone, enemy, or world/vehicle collider). */
   lodgeChar: CharacterInstance | null;
+  /** The pooled body's number when it was struck (`CharacterInstance.epoch`): a different one is a different body. */
+  lodgeEpoch: number;
   lodgeEnemy: EnemyInstance | null;
+  /** The enemy's uid when it was struck: a pooled enemy given to someone else has another. */
+  lodgeUid: number;
   lodgeBone: number;
   lodgeLocal: THREE.Vector3;
   lodgeAxis: THREE.Vector3;
@@ -75,7 +82,7 @@ export interface QuiverState {
 export function createQuiverState(): QuiverState {
   return {
     active: false,
-    round: { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 },
+    round: { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 },
     phase: QPHASE.normal,
     timer: 0,
     prevLos: new THREE.Vector3(),
@@ -86,7 +93,9 @@ export function createQuiverState(): QuiverState {
     climbY: 0,
     orbitSign: 1,
     lodgeChar: null,
+    lodgeEpoch: 0,
     lodgeEnemy: null,
+    lodgeUid: 0,
     lodgeBone: -1,
     lodgeLocal: new THREE.Vector3(),
     lodgeAxis: new THREE.Vector3(0, 0, -1),
@@ -111,7 +120,9 @@ export function clearQuiverState(s: QuiverState): void {
   s.climbY = 0;
   s.orbitSign = 1;
   s.lodgeChar = null;
+  s.lodgeEpoch = 0;
   s.lodgeEnemy = null;
+  s.lodgeUid = 0;
   s.lodgeBone = -1;
   s.lodgeNormal.set(0, 0, 0);
   s.lodgeColl = null;
@@ -157,7 +168,7 @@ const _childSpec: ProjectileSpec = {
   origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'rocket', team: 'player',
   damage: 55, source: 'quiver',
 };
-const _childRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0 };
+const _childRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1 };
 const _childExplosion: Omit<ExplosionSpec, 'team' | 'source'> = { radius: 3, damage: 55, kind: 'rocket' };
 
 /** Global caps for active loiterers and active lodged fuse rounds, counted directly from `live`. */
@@ -191,6 +202,17 @@ function ceilingAt(ctx: Ctx, x: number, y: number, z: number, maxH: number): num
   return Number.isFinite(d) ? y + 0.5 + d : Infinity;
 }
 
+/**
+ * The height a loiterer may circle at over (`ax`, `az`), climbing from (`x`, `y`, `z`): `want`, or 2 m under the lower of
+ * the ceilings over the shooter and over the orbit, whichever is lower. Top attack's rule (`initQuiverProjectile`).
+ */
+function loiterCeiling(ctx: Ctx, x: number, y: number, z: number, ax: number, az: number, want: number): number {
+  const reach = want - y + 6;
+  const here = ceilingAt(ctx, x, y, z, reach);
+  const there = ceilingAt(ctx, ax, y, az, reach);
+  return Math.min(want, Math.min(here, there) - 2);
+}
+
 function basisFrom(dir: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3): void {
   if (Math.abs(dir.y) > 0.94) right.set(1, 0, 0).cross(dir);
   else right.crossVectors(dir, UP);
@@ -217,15 +239,19 @@ export function initQuiverProjectile(ctx: Ctx, p: Projectile, spec: ProjectileSp
   if (src.motor === MOTOR.loiter && !p.target && !p.helix && !src.child) {
     if (countPhase(live, QPHASE.climb, MOTOR.loiter) < QUIVER_MODS.loiter.flying) {
       const m = QUIVER_MODS.loiter;
-      qs.phase = QPHASE.climb;
-      qs.timer = m.climb;
-      qs.orbitSign = (p.serial & 1) === 0 ? 1 : -1;
       // Anchor slightly ahead of the shooter so the orbit sits cleanly downrange.
-      qs.anchor.copy(p.position).addScaledVector(qs.lastDir, 12);
-      const ceil = ceilingAt(ctx, qs.anchor.x, p.position.y, qs.anchor.z, m.height + 6);
-      qs.climbY = Math.min(p.position.y + m.height, ceil - 2);
-      // Extend lifetime to cover climb + full loiter + terminal dive.
-      p.life = Math.max(p.life, m.climb + m.seconds + 4.5);
+      _v6.copy(p.position).addScaledVector(qs.lastDir, 12);
+      const climbY = loiterCeiling(ctx, p.position.x, p.position.y, p.position.z, _v6.x, _v6.z, p.position.y + m.height);
+      // Indoors (less than `least` m of room under the ceiling) it does not loiter: it flies on as a plain missile.
+      if (climbY - p.position.y >= m.least) {
+        qs.phase = QPHASE.climb;
+        qs.timer = m.climb;
+        qs.orbitSign = (p.serial & 1) === 0 ? 1 : -1;
+        qs.anchor.copy(_v6);
+        qs.climbY = climbY;
+        // Extend lifetime to cover climb + full loiter + terminal dive.
+        p.life = Math.max(p.life, m.climb + m.seconds + 4.5);
+      }
     }
   } else if (src.motor === MOTOR.top && !p.helix && !src.child) {
     // Top attack: check ceiling clearance above shooter & target; indoors (< least) falls back to direct.
@@ -327,7 +353,7 @@ export function segmentPointClosest(
   b: THREE.Vector3,
   pt: THREE.Vector3,
   outPoint: THREE.Vector3,
-): { dist: number; s: number } {
+): { readonly dist: number; readonly s: number } {
   const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
   const ab2 = abx * abx + aby * aby + abz * abz;
   let s = 0;
@@ -335,8 +361,13 @@ export function segmentPointClosest(
     s = clamp(((pt.x - a.x) * abx + (pt.y - a.y) * aby + (pt.z - a.z) * abz) / ab2, 0, 1);
   }
   outPoint.set(a.x + abx * s, a.y + aby * s, a.z + abz * s);
-  return { dist: outPoint.distanceTo(pt), s };
+  // One shared answer, filled again by the next call: read it at once (the SAM fuse asks once per hull per frame).
+  _closest.dist = outPoint.distanceTo(pt);
+  _closest.s = s;
+  return _closest;
 }
+
+const _closest = { dist: 0, s: 0 };
 
 // ---------------------------------------------------------------------------------------------
 // Per-frame guidance overrides (SAM, Loiter, Top Attack)
@@ -344,19 +375,13 @@ export function segmentPointClosest(
 
 /**
  * Guides a special Quiver missile for one step. Returns true if it handled guidance (replacing plain `Projectiles.guide`).
+ * It never speeds the missile up: `Projectiles.step` does that once a frame for every guided round, this one or not.
  */
 export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean {
   const qs = p.quiver;
   if (!qs.active) return false;
   const r = qs.round;
-
-  // Accelerate motor first.
-  if (p.accel > 0) {
-    const speed = p.velocity.length();
-    if (speed < p.topSpeed && speed > 1e-3) {
-      p.velocity.multiplyScalar(Math.min(p.topSpeed, speed + p.accel * dt) / speed);
-    }
-  }
+  // The motor's push is the caller's, once a frame for every round (`Projectiles.step`), before this steers.
 
   // 1. SAM proportional navigation + intercept lead.
   if (r.sam) {
@@ -403,14 +428,17 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
   if (r.motor === MOTOR.loiter && !p.helix) {
     // If fired with a target that later died and nobody is ahead, transition into loiter climb/circle!
     if (qs.phase === QPHASE.normal && p.target && !p.target.alive) {
-      p.target = null;
       const m = QUIVER_MODS.loiter;
-      qs.phase = QPHASE.circle;
-      qs.timer = m.seconds;
-      qs.anchor.copy(p.position);
-      const ceil = ceilingAt(ctx, qs.anchor.x, p.position.y, qs.anchor.z, m.height + 6);
-      qs.climbY = Math.min(Math.max(p.position.y, p.position.y + 8), ceil - 2);
-      p.life = Math.max(p.life, m.seconds + 3.5);
+      const climbY = loiterCeiling(ctx, p.position.x, p.position.y, p.position.z, p.position.x, p.position.z, p.position.y + 8);
+      // Room to circle: it circles there. Under a low ceiling it is left to the plain retarget (`Projectiles.guide`).
+      if (climbY - p.position.y >= m.least * 0.5) {
+        p.target = null;
+        qs.phase = QPHASE.circle;
+        qs.timer = m.seconds;
+        qs.anchor.copy(p.position);
+        qs.climbY = climbY;
+        p.life = Math.max(p.life, m.seconds + 3.5);
+      }
     }
     if (qs.phase === QPHASE.climb) {
       const m = QUIVER_MODS.loiter;
@@ -623,8 +651,9 @@ export function preStepQuiver(
       shouldSplit = true;
     }
     if (shouldSplit) {
-      splitMirvBus(ctx, p, dir, spawnChild);
+      // Ended before its children are made: a full pool then recycles something else, never this parent mid-split.
       p.live = false;
+      splitMirvBus(ctx, p, dir, spawnChild);
       return true;
     }
   }
@@ -694,6 +723,8 @@ function splitMirvBus(
     _childRound.child = true;
     _childRound.helix = HELIX_END.plain;
     _childRound.salvo = 0;
+    _childRound.salvoId = 0;
+    _childRound.share = 1;
 
     _childSpec.origin.copy(p.position).addScaledVector(_right, ca * 0.22).addScaledVector(_up, sa * 0.22);
     _childSpec.velocity.copy(_v1).multiplyScalar(speed);
@@ -728,48 +759,65 @@ function splitMirvBus(
   }
 }
 
+/** What the SAM's fuse found this step: the hull it goes off for, how close, and where on the step. Module scratch. */
+let _samTarget: MissileTarget | null = null;
+let _samBest = 0;
+const _samAt = new THREE.Vector3();
+const _samEnd = new THREE.Vector3();
+const _samNear = new THREE.Vector3();
+
+/**
+ * True for a target the SAM's air blast is for: an aircraft by its kind (`flyingKind`: choppers, jets, drones), or, for one
+ * that does not say, a centre more than 6 m over the ground under it. A ground hull, a gun emplacement, a ship or a site is
+ * not, however big: it takes the SAM's ordinary blast.
+ */
+export function samAirTarget(ctx: Ctx, t: MissileTarget): boolean {
+  const k = flyingKind(t);
+  if (k !== null) return k;
+  const below = rayDist(ctx, t.center, DOWN, 60);
+  return !Number.isFinite(below) || below > 6;
+}
+
+function samConsider(ctx: Ctx, p: Projectile, t: MissileTarget): void {
+  if (!t.alive) return;
+  const res = segmentPointClosest(p.position, _samEnd, t.center, _samNear);
+  if (res.dist > _samBest) return;
+  const dist = res.dist;
+  const s = res.s;
+  // Trigger at dead-on (<= 4.5 m) OR at closest point of approach (s < 1 means CPA occurred inside this step!).
+  if (s >= 0.999 && dist > 4.5) {
+    const vel = (t as { velocity?: THREE.Vector3 }).velocity;
+    const rvx = p.velocity.x - (vel?.x ?? 0);
+    const rvy = p.velocity.y - (vel?.y ?? 0);
+    const rvz = p.velocity.z - (vel?.z ?? 0);
+    const toX = t.center.x - _samEnd.x, toY = t.center.y - _samEnd.y, toZ = t.center.z - _samEnd.z;
+    // Still closing: the closest pass is on a later step.
+    if (toX * rvx + toY * rvy + toZ * rvz > 0) return;
+  }
+  // Only now (a hull within the fuse) the question of what it is, which may cost a ray down.
+  if (!samAirTarget(ctx, t)) return;
+  _samBest = dist;
+  _samAt.copy(_samNear);
+  _samTarget = t;
+}
+
 function checkSamProx(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3, len: number): boolean {
   const fuse = QUIVER_MODS.sam.fuse;
-  const end = _v2.copy(p.position).addScaledVector(dir, len);
-  const groundY = ctx.player?.position?.y ?? 0;
-  let triggerTarget: MissileTarget | null = null;
-  let bestDist: number = fuse;
-  let bestAt = _v3;
-
-  // Check primary target first if airborne (or large hull).
-  const check = (t: MissileTarget): void => {
-    if (!t.alive) return;
-    const isAir = airborne(t, groundY) || (t.paintRadius ?? 0) >= 6;
-    if (!isAir) return;
-    const res = segmentPointClosest(p.position, end, t.center, _v4);
-    if (res.dist > bestDist) return;
-    // Trigger at dead-on (<= 4.5 m) OR at closest point of approach (s < 1 means CPA occurred inside this step!).
-    const vel = (t as { velocity?: THREE.Vector3 }).velocity;
-    let closing = false;
-    if (res.s >= 0.999 && res.dist > 4.5) {
-      const rvx = p.velocity.x - (vel?.x ?? 0);
-      const rvy = p.velocity.y - (vel?.y ?? 0);
-      const rvz = p.velocity.z - (vel?.z ?? 0);
-      const toX = t.center.x - end.x, toY = t.center.y - end.y, toZ = t.center.z - end.z;
-      closing = (toX * rvx + toY * rvy + toZ * rvz) > 0;
-    }
-    if (!closing) {
-      bestDist = res.dist;
-      bestAt.copy(_v4);
-      triggerTarget = t;
-    }
-  };
-
-  if (p.target) check(p.target);
+  _samEnd.copy(p.position).addScaledVector(dir, len);
+  _samTarget = null;
+  _samBest = fuse;
+  if (p.target) samConsider(ctx, p, p.target);
   const v = ctx.enemies.vehicles;
   if (v && typeof v.paintable === 'function') {
     const m = v.paintable(_hulls);
-    for (let i = 0; i < m; i++) check(_hulls[i]!);
+    for (let i = 0; i < m; i++) samConsider(ctx, p, _hulls[i]!);
     _hulls.length = 0;
   }
-  if (!triggerTarget) return false;
+  const found = _samTarget;
+  _samTarget = null;
+  if (!found) return false;
 
-  p.position.copy(bestAt);
+  p.position.copy(_samAt);
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
 
   // Air-burst proximity blast: big enough radius + QUIVER_MODS.sam.air (1600) to one-shot jets reliably!
@@ -924,8 +972,46 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
 }
 
 /**
- * Tandem penetrator: small precursor pop, then a bright thin copper-white shaped-charge jet that spears forward
- * through armor, vehicles, bosses, and multiple bodies with spall sparks spraying out the far side.
+ * The far face of a wall whose near face is `near` m down `line` from `origin`, if it is no more than `limit` m thick:
+ * its distance from `origin`, else -1 (thicker, or solid all the way). A ray back from `limit` m past the near face: one
+ * that starts inside the wall meets it at once (Rapier's solid casts), and so the pierce is refused.
+ */
+export function wallFarFace(ctx: Ctx, origin: THREE.Vector3, line: THREE.Vector3, near: number, limit: number): number {
+  if (limit <= 0) return -1;
+  const probe = _v5.copy(origin).addScaledVector(line, near + limit);
+  _v6.copy(line).negate();
+  const back = rayDist(ctx, probe, _v6, limit);
+  if (!Number.isFinite(back) || back < 1e-3) return -1;
+  return near + limit - back;
+}
+
+/**
+ * How far the tandem jet goes from `origin` down `line`, at most `reach`: to the first wall, or, with a `pierce` allowance
+ * (overcharged), through one wall no thicker than that and on to the next. `wallAt` is a wall already known to stand
+ * there (the round hit it), 0 m from `origin`. `farOut` gets the far face of a pierced wall's distance, or -1.
+ */
+export function tandemJetLength(
+  ctx: Ctx, origin: THREE.Vector3, line: THREE.Vector3, reach: number, pierce: number, wallAt: number | null, farOut: { far: number },
+): number {
+  farOut.far = -1;
+  const first = wallAt ?? rayDist(ctx, origin, line, reach);
+  if (!Number.isFinite(first) || first >= reach) return reach;
+  const far = wallFarFace(ctx, origin, line, first, pierce);
+  if (far < 0) return first;
+  farOut.far = far;
+  // On from the far face to the next wall, or to the end of its reach.
+  const from = _v4.copy(origin).addScaledVector(line, far + 0.02);
+  const next = rayDist(ctx, from, line, Math.max(0, reach - far - 0.02));
+  return Number.isFinite(next) ? far + 0.02 + next : reach;
+}
+
+const _farOut = { far: -1 };
+const _jetFrom = new THREE.Vector3();
+
+/**
+ * Tandem penetrator: small precursor pop, then a bright copper-white shaped-charge jet that spears forward through armor,
+ * vehicles, bosses, and up to `bodies` bodies with spall sparks spraying out the far side. A wall stops the jet at its face;
+ * overcharged, it goes through one wall up to `QUIVER_MODS.tandem.wall` thick (there must be a far face that close).
  */
 export function detonateTandem(
   ctx: Ctx,
@@ -942,11 +1028,14 @@ export function detonateTandem(
   const maxBodies = r.micro ? 1 : r.child ? 2 : charged(T.bodies, T.chargedBodies, r.charge);
   const line = _v1.copy(dir).normalize();
   const origin = _v2.copy(p.position);
+  const fxScale = r.micro ? 0.55 : r.child ? 0.75 : 1;
+  void struckEnemy;
 
-  // 1. Precursor pop at impact point.
-  ctx.fx?.ring?.(origin, line, '#ff9038', T.radius * 1.4);
-  ctx.fx?.sparks?.(origin, line, 20, '#ffbb55');
-  ctx.render?.lights?.flash?.(origin, 0xffaa44, 18, 12, 0.1);
+  // 1. Precursor pop at impact point: a hard white-hot flash first, so the eye has it before the jet.
+  ctx.fx?.muzzleFlash?.(origin, line, 'rocket', false);
+  ctx.fx?.ring?.(origin, line, '#ff9038', T.radius * 1.4 * fxScale);
+  ctx.fx?.sparks?.(origin, line, Math.round(20 * fxScale), '#ffbb55');
+  ctx.render?.lights?.flash?.(origin, 0xffd8a0, 26 * fxScale, 14, 0.12);
   ctx.audio?.play?.('30mmshell_explode', { position: origin, volume: 0.75, pitch: 1.15 });
   ctx.audio?.play?.('sabot_fire', { position: origin, volume: 0.65, pitch: 1.25 });
 
@@ -964,45 +1053,28 @@ export function detonateTandem(
     combat.explode(origin, _blastSpec);
   }
 
-  // 2. Shaped-charge copper-white jet forward along `line`.
-  let jetEndDist = reach;
-  const wallLimit = r.charge > 0.4 ? T.wall : 0;
-  if (wall) {
-    if (!p.cosmetic && wall.collider) {
-      ctx.enemies.vehicles?.direct(wall.collider, origin, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
-      ctx.world.objects?.damageExplosivesInRadius(origin, 2.2, T.damage * 1.4 * scale, 'quiver_tandem');
-    }
-    if (wallLimit > 0) {
-      // Overcharged tandem punches through thin walls up to `T.wall` m!
-      const farProbe = _v3.copy(origin).addScaledVector(line, wallLimit);
-      const back = _v4.copy(line).negate();
-      const backHit = ctx.physics.raycast(farProbe, back, wallLimit, CG.World);
-      if (backHit) {
-        ctx.fx?.sparks?.(backHit.point, line, 26, '#ffaa44');
-        ctx.fx?.ring?.(backHit.point, line, '#ffe0aa', 1.4);
-      }
-    } else {
-      jetEndDist = Math.min(reach, 2.2);
-    }
-  } else {
-    const wHit = ctx.physics.raycast(origin, line, reach, CG.World);
-    if (wHit) {
-      jetEndDist = wHit.distance;
-      if (!p.cosmetic && wHit.collider) {
-        ctx.enemies.vehicles?.direct(wHit.collider, wHit.point, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
-      }
-      ctx.fx?.sparks?.(wHit.point, wHit.normal, 22, '#ffaa44');
-    }
+  // 2. The jet's length: to the first wall, or through one thin wall when overcharged.
+  if (wall && !p.cosmetic && wall.collider) {
+    ctx.enemies.vehicles?.direct(wall.collider, origin, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
+    ctx.world.objects?.damageExplosivesInRadius(origin, 2.2, T.damage * 1.4 * scale, 'quiver_tandem');
+  }
+  const pierce = r.charge > 0.4 ? T.wall : 0;
+  const jetLen = tandemJetLength(ctx, origin, line, reach, pierce, wall ? 0 : null, _farOut);
+  const far = _farOut.far;
+  if (!wall && jetLen < reach && !p.cosmetic && far < 0) {
+    // It stopped on a wall (or a hull) of its own finding: a vehicle there takes the jet.
+    const wHit = ctx.physics.raycast(origin, line, jetLen + 0.05, CG.World);
+    if (wHit?.collider) ctx.enemies.vehicles?.direct(wHit.collider, wHit.point, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
   }
 
-  // Sweep enemies along the shaped-charge jet, ignoring armor plates (`pierces = true`).
-  const jetStart = _v3.copy(origin).addScaledVector(line, -0.35);
-  let dmg = T.damage * scale;
-  let bossDmg = T.boss * scale;
-  let hitCount = 0;
-
-  if (!p.cosmetic) {
-    const hits = ctx.enemies.raycastAll(jetStart, line, jetEndDist + 0.35, maxBodies + 2);
+  // 3. Bodies along the jet, nearest first, plates ignored (`pierces`). raycastAll does not see walls: the jet's own length
+  // (clipped above) is what keeps it from reaching anyone behind one.
+  if (!p.cosmetic && jetLen > 0) {
+    const jetStart = _v3.copy(origin).addScaledVector(line, -0.35);
+    let dmg = T.damage * scale;
+    let bossDmg = T.boss * scale;
+    let hitCount = 0;
+    const hits = ctx.enemies.raycastAll(jetStart, line, jetLen + 0.35, maxBodies + 2);
     if (hits) {
       for (let i = 0; i < hits.length && hitCount < maxBodies; i++) {
         const h = hits[i]!;
@@ -1014,43 +1086,72 @@ export function detonateTandem(
         o.gib = false;
         o.bossDamage = bossDmg;
         combat.strike(h.enemy, h.point, h.normal, line, h.bone, h.region, dmg, o);
-        // Bright molten copper spall sparks bursting out the far side of the penetrated body!
+        // Molten copper spall out of the far side of the body.
         const spallAt = _v4.copy(h.point).addScaledVector(line, 0.55);
-        ctx.fx?.sparks?.(spallAt, line, 24, '#ffaa38');
-        ctx.fx?.sparks?.(spallAt, line, 10, '#fff2d0');
+        ctx.fx?.sparks?.(spallAt, line, 26, '#ffaa38');
+        ctx.fx?.sparks?.(spallAt, line, 12, '#fff2d0');
         ctx.fx?.ring?.(spallAt, line, '#ffbb55', 0.9);
         dmg *= T.falloff;
         bossDmg *= T.falloff;
         hitCount++;
       }
-    } else if (struckEnemy && struckEnemy.alive) {
-      const o = combat.strikeOptions('bullet', 'quiver_tandem');
-      o.pierces = true;
-      o.force = 48;
-      o.severMult = 2.6;
-      o.bossDamage = bossDmg;
-      combat.strike(struckEnemy, origin, line, line, 1, 'chest', dmg, o);
-      const spallAt = _v4.copy(origin).addScaledVector(line, 0.55);
-      ctx.fx?.sparks?.(spallAt, line, 24, '#ffaa38');
     }
-  } else {
-    // Co-op cosmetic spall sparks out the far side.
-    const spallAt = _v4.copy(origin).addScaledVector(line, Math.min(jetEndDist, 1.4));
-    ctx.fx?.sparks?.(spallAt, line, 24, '#ffaa38');
-    ctx.fx?.sparks?.(spallAt, line, 10, '#fff2d0');
   }
 
-  // Draw the signature bright thin copper-white shaped-charge jet beam!
-  const jetEnd = _v4.copy(origin).addScaledVector(line, jetEndDist);
-  ctx.fx?.tracer?.(origin, jetEnd, 'sabot');
-  ctx.fx?.tracer?.(origin, jetEnd, 'hellfire');
-  ctx.fx?.tracer?.(origin, jetEnd, 'rail');
-  // Extra far-side spall flash at the jet tip.
-  ctx.fx?.sparks?.(jetEnd, line, 18, '#ff9933');
+  // 4. The jet itself: a thick copper-white line that holds for a sixth of a second, from a hand's width before the
+  // impact (where the charge forms it) to where it stopped, with spall where it ends.
+  const tail = Math.max(jetLen, 0.25);
+  _jetFrom.copy(origin).addScaledVector(line, -0.6 * fxScale);
+  const jetEnd = _v4.copy(origin).addScaledVector(line, tail);
+  ctx.fx?.beam?.(_jetFrom, jetEnd, 'jet', 0.15 * fxScale, 0.18);
+  ctx.fx?.beam?.(_jetFrom, jetEnd, 'jet', 0.05 * fxScale, 0.11);
+  ctx.fx?.tracer?.(_jetFrom, jetEnd, 'sabot');
+  ctx.render?.lights?.flash?.(jetEnd, 0xffc080, 16 * fxScale, Math.max(6, tail), 0.16);
+  if (far >= 0) {
+    // Out of the far face of the wall it went through: a spray of spall and a ring on the back of the wall.
+    const exit = _v3.copy(origin).addScaledVector(line, far);
+    ctx.fx?.sparks?.(exit, line, Math.round(34 * fxScale), '#ffaa44');
+    ctx.fx?.sparks?.(exit, line, Math.round(14 * fxScale), '#fff2d0');
+    ctx.fx?.ring?.(exit, line, '#ffe0aa', 1.4 * fxScale);
+  }
+  if (jetLen < reach) {
+    // Stopped on a wall: it splashes back off the face.
+    _v6.copy(line).negate();
+    ctx.fx?.sparks?.(jetEnd, _v6, Math.round(22 * fxScale), '#ffaa44');
+  } else {
+    ctx.fx?.sparks?.(jetEnd, line, Math.round(18 * fxScale), '#ff9933');
+  }
 }
 
 /**
- * Braid charge: helix salvo converges into ONE massive wall-breaching blast + a second blast `through` m on the far side!
+ * Braid salvos that have blown on this screen, by number (own and watched copies apart): whichever missile of a salvo ends
+ * first sets off its one blast, the rest add sparks. A ring of the last 32: a salvo is over in a second or two.
+ */
+const BRAID_RING = 32;
+const _braidBlown = new Float64Array(BRAID_RING).fill(-1);
+let _braidNext = 0;
+
+/** True the first time salvo `id` asks (on this screen, as the shooter's own or as a watcher's copy), false after. */
+export function braidFirst(id: number, cosmetic: boolean): boolean {
+  if (id <= 0) return true;
+  const key = id * 2 + (cosmetic ? 1 : 0);
+  for (let i = 0; i < BRAID_RING; i++) if (_braidBlown[i] === key) return false;
+  _braidBlown[_braidNext] = key;
+  _braidNext = (_braidNext + 1) % BRAID_RING;
+  return true;
+}
+
+/** Forgets every braid salvo (a new run, tests). */
+export function resetBraids(): void {
+  _braidBlown.fill(-1);
+  _braidNext = 0;
+}
+
+/**
+ * Braid charge: the helix salvo converges into ONE wall-breaching blast + a second blast `through` m on the far side. The
+ * first missile of the salvo to end, however it ends (its point, a body, a wall, a near miss, its time running out), sets it
+ * off for the whole salvo; the others add convergence sparks. Damage: `damage` a missile times the salvo, times the share a
+ * missile carries (`QuiverRound.share`), so a full salvo is worth the plain four-tube one whatever the pod.
  */
 export function detonateBraid(
   ctx: Ctx,
@@ -1063,8 +1164,7 @@ export function detonateBraid(
   const B = QUIVER_MODS.braid;
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
 
-  // Only the lead missile (`salvo > 0`) triggers the unified massive blast; companion missiles add bright convergence sparks.
-  if (r.salvo <= 0) {
+  if (!braidFirst(r.salvoId, p.cosmetic)) {
     ctx.fx?.sparks?.(p.position, dir, 14, '#ffbb55');
     ctx.fx?.ring?.(p.position, dir, '#ff8833', 2.4);
     return;
@@ -1074,7 +1174,7 @@ export function detonateBraid(
   const nearAt = _v2.copy(p.position);
   if (normal) nearAt.addScaledVector(normal, 0.15);
   const farAt = _v3.copy(p.position).addScaledVector(line, B.through);
-  const totalDmg = B.damage * Math.max(1, r.salvo);
+  const totalDmg = B.damage * Math.max(1, r.salvo) * r.share;
 
   ctx.fx?.ring?.(nearAt, line, '#ff7722', B.radius * 2.1);
   ctx.fx?.ring?.(farAt, line, '#ffbb44', B.radius * 1.5);
@@ -1083,8 +1183,8 @@ export function detonateBraid(
 
   if (p.cosmetic) return;
 
-  // Shatter destructible walls / cover hard on the near side.
-  ctx.world.objects?.damageExplosivesInRadius(nearAt, B.radius, B.wreck, 'ac130_bomb');
+  // Shatter destructible walls / cover on the near side: the Quiver's own source, so it breaks what a rocket breaks.
+  ctx.world.objects?.damageExplosivesInRadius(nearAt, B.radius, B.wreck * r.share, 'quiver');
 
   // Primary breaching blast (ignoresCover = true!).
   _blastSpec.radius = B.radius;
@@ -1117,6 +1217,8 @@ export function detonateBraid(
  */
 export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3): void {
   const A = QUIVER_MODS.airburst;
+  // A missile's share of a salvo (`QuiverRound.share`): eight micro missiles hit as hard as four plain ones.
+  const share = p.quiver.round.share;
   const from = _v1.copy(p.position);
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, from);
 
@@ -1128,7 +1230,7 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
 
   if (!p.cosmetic) {
     _blastSpec.radius = A.radius;
-    _blastSpec.damage = A.blast;
+    _blastSpec.damage = A.blast * share;
     _blastSpec.kind = 'shell';
     _blastSpec.source = 'quiver_airburst';
     _blastSpec.team = p.team;
@@ -1140,7 +1242,7 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
     combat.explode(from, _blastSpec);
   }
 
-  _dartSpec.damage = A.damage;
+  _dartSpec.damage = A.damage * share;
   _dartSpec.source = 'quiver_airburst';
   _dartSpec.team = p.team;
   _dartSpec.maxDistance = A.reach;
@@ -1171,6 +1273,69 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
     combat.fireRay(from, _v3, _dartSpec);
   }
   void dir;
+}
+
+/**
+ * A Quiver round that ends without striking anything square: its near-miss fuse went (`near`, the body it went off for),
+ * its time ran out, or it was shot down. Every warhead still goes off as itself (`Projectiles.sweepEnemies`, `expire`), never
+ * as a plain blast. Returns false for a round with nothing special to end with: the caller's plain blast is then right.
+ * True with the round lodged (`p.quiver.phase === QPHASE.lodged`, a Delayed fuse beside its mark) means it lives on.
+ */
+export function endQuiverRound(
+  ctx: Ctx,
+  combat: Combat,
+  p: Projectile,
+  dir: THREE.Vector3,
+  normal: THREE.Vector3 | undefined,
+  near: EnemyInstance | null,
+  live: readonly Projectile[],
+): boolean {
+  const qs = p.quiver;
+  if (!qs.active) return false;
+  const r = qs.round;
+  if (r.helix === HELIX_END.braid) {
+    detonateBraid(ctx, combat, p, dir, normal);
+    return true;
+  }
+  if (r.helix === HELIX_END.airburst) {
+    detonateAirburst(ctx, combat, p, dir);
+    return true;
+  }
+  if (r.warhead === WARHEAD.cluster) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    detonateQuiverCluster(ctx, p, dir);
+    return true;
+  }
+  if (r.warhead === WARHEAD.flechette) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    detonateFlechette(ctx, combat, p, dir);
+    return true;
+  }
+  if (r.warhead === WARHEAD.tandem) {
+    if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
+    // A near miss: the jet goes at the body it went off for, not on down a line that passes it by.
+    const aim = _v6.copy(dir);
+    if (near && near.alive) {
+      aim.subVectors(near.center, p.position);
+      if (aim.lengthSq() > 1e-6) aim.normalize();
+      else aim.copy(dir);
+    }
+    detonateTandem(ctx, combat, p, aim, near, null);
+    return true;
+  }
+  if (r.warhead === WARHEAD.fuse) {
+    if (near && near.alive) {
+      // Its near-miss fuse went beside its mark: it takes the body as a strike would (chest), lodges and burns there. The
+      // round stays alive, lodged (`QPHASE.lodged`), and the caller must not end it.
+      _v5.copy(dir).negate();
+      lodgeFuseOnEnemy(ctx, combat, p, near, near.center, _v5, dir, undefined, undefined, live);
+      return true;
+    }
+    // Nothing to lodge in: the warhead goes off where it is.
+    detonateDelayedFuse(ctx, combat, p, normal);
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1346,11 +1511,15 @@ function lodgeFuseOnEnemy(
   p.trail = 'none';
   p.velocity.copy(dir).normalize().multiplyScalar(0.05);
   p.position.copy(point);
+  // The line it flew, which its motor keeps driving the body down (`stepLodgedFuse`).
+  qs.lastDir.copy(dir).normalize();
 
   const bIdx = bone !== undefined && enemy.char?.bones?.[bone] ? bone : 1;
   const boneObj = enemy.char?.bones?.[bIdx];
   qs.lodgeEnemy = enemy;
+  qs.lodgeUid = enemy.uid;
   qs.lodgeChar = enemy.char ?? null;
+  qs.lodgeEpoch = enemy.char?.epoch ?? 0;
   qs.lodgeBone = bIdx;
   if (boneObj) {
     boneObj.updateWorldMatrix(true, false);
@@ -1430,7 +1599,60 @@ function lodgeFuseOnWorld(
   }
 }
 
-/** Co-op receiver: lodges a cosmetic Delayed Fuse copy on the exact enemy bone or world point. */
+/**
+ * Bodies the Delayed fuse may be told about after their owner died (a co-op watcher hears of the kill before the stick): the
+ * last few deaths by uid, with the body as it was then (`noteFuseDeath`, from `enemy:killed`). Checked against the body's
+ * epoch, so a pooled body given to someone else is never taken for it.
+ */
+const DEATHS = 16;
+const _deathUid = new Float64Array(DEATHS);
+const _deathChar: (CharacterInstance | null)[] = Array.from({ length: DEATHS }, () => null);
+const _deathEpoch = new Float64Array(DEATHS);
+let _deathNext = 0;
+
+export function noteFuseDeath(enemy: EnemyInstance): void {
+  if (!enemy.char) return;
+  _deathUid[_deathNext] = enemy.uid;
+  _deathChar[_deathNext] = enemy.char;
+  _deathEpoch[_deathNext] = enemy.char.epoch ?? 0;
+  _deathNext = (_deathNext + 1) % DEATHS;
+}
+
+/** Forgets the bodies above (a new run, tests). */
+export function resetFuseDeaths(): void {
+  _deathUid.fill(0);
+  _deathChar.fill(null);
+  _deathNext = 0;
+}
+
+function bodyOf(ctx: Ctx, uid: number): { enemy: EnemyInstance | null; char: CharacterInstance | null } {
+  const alive = ctx.enemies.alive;
+  for (let i = 0; i < alive.length; i++) {
+    const e = alive[i]!;
+    if (e.uid === uid) {
+      _body.enemy = e;
+      _body.char = e.char ?? null;
+      return _body;
+    }
+  }
+  _body.enemy = null;
+  _body.char = null;
+  for (let i = 0; i < DEATHS; i++) {
+    const c = _deathChar[i];
+    if (!c || _deathUid[i] !== uid) continue;
+    if (c.live === false || (c.epoch ?? 0) !== _deathEpoch[i]) continue;
+    _body.char = c;
+    break;
+  }
+  return _body;
+}
+const _body: { enemy: EnemyInstance | null; char: CharacterInstance | null } = { enemy: null, char: null };
+
+/**
+ * Co-op receiver: lodges a cosmetic Delayed Fuse copy on the exact enemy bone (`uid` above 0: `at` and `axis` in that bone's
+ * own space) or at a world point. The body may already be dead here: the recent deaths are looked in too. A body this screen
+ * does not have leaves the copy where its own flight left it (never at a bone-space point read as a world one).
+ */
 export function lodgeCosmeticFuse(
   ctx: Ctx,
   p: Projectile,
@@ -1443,26 +1665,39 @@ export function lodgeCosmeticFuse(
   if (!qs.active || qs.round.warhead !== WARHEAD.fuse) return false;
   const F = QUIVER_MODS.fuse;
   const burn = F.thrust + (F.chargedThrust - F.thrust) * qs.round.charge;
+  const already = qs.phase === QPHASE.lodged;
   qs.phase = QPHASE.lodged;
-  qs.timer = burn;
-  qs.lodgeWobble = 0;
-  qs.lodgeSmoke = 0;
-  qs.lodgeSparks = 0;
+  if (!already) {
+    qs.timer = burn;
+    qs.lodgeWobble = 0;
+    qs.lodgeSmoke = 0;
+    qs.lodgeSparks = 0;
+  }
   p.resting = true;
-  p.life = burn + 0.5;
+  p.life = Math.max(qs.timer, 0) + 0.5;
   p.trail = 'none';
   if (uid > 0 && bone >= 0) {
-    const alive = ctx.enemies.alive;
-    let enemy: EnemyInstance | null = null;
-    for (let i = 0; i < alive.length; i++) if (alive[i]!.uid === uid) { enemy = alive[i]!; break; }
-    if (enemy && enemy.char?.bones?.[bone]) {
-      qs.lodgeEnemy = enemy;
-      qs.lodgeChar = enemy.char;
+    const found = bodyOf(ctx, uid);
+    const char = found.char;
+    if (char && char.bones?.[bone]) {
+      qs.lodgeEnemy = found.enemy;
+      qs.lodgeUid = uid;
+      qs.lodgeChar = char;
+      qs.lodgeEpoch = char.epoch ?? 0;
       qs.lodgeBone = bone;
       qs.lodgeLocal.copy(at);
       qs.lodgeAxis.copy(axis).normalize();
       return true;
     }
+    // Not on this screen: stay where this copy's own flight (or its own lodge) left it.
+    if (!already) {
+      qs.lodgeChar = null;
+      qs.lodgeEnemy = null;
+      qs.lodgeBone = -1;
+      qs.lodgeAxis.copy(axis).normalize();
+      p.velocity.copy(qs.lodgeAxis).multiplyScalar(0.05);
+    }
+    return true;
   }
   qs.lodgeChar = null;
   qs.lodgeEnemy = null;
@@ -1483,10 +1718,18 @@ export function stepLodgedFuse(ctx: Ctx, combat: Combat, p: Projectile, dt: numb
   qs.timer -= dt;
   qs.lodgeWobble += dt;
 
+  // A body given back to its pool (gibbed, cleared away) and handed to someone else has another epoch, and an enemy object
+  // given to another spawn another uid: the fuse lets go of both (`weapons/hold.ts` has the same rule for planted charges).
+  if (qs.lodgeChar && (qs.lodgeChar.live === false || (qs.lodgeChar.epoch ?? 0) !== qs.lodgeEpoch)) {
+    qs.lodgeChar = null;
+    qs.lodgeBone = -1;
+  }
+  if (qs.lodgeEnemy && qs.lodgeEnemy.uid !== qs.lodgeUid) qs.lodgeEnemy = null;
+
   // 1. Follow lodged bone, live enemy, or moving collider.
   const thrustDir = _v1.copy(qs.lodgeAxis);
   let trackedBone = false;
-  if (qs.lodgeChar && qs.lodgeBone >= 0 && qs.lodgeChar.live !== false) {
+  if (qs.lodgeChar && qs.lodgeBone >= 0) {
     const boneObj = qs.lodgeChar.bones[qs.lodgeBone];
     if (boneObj && boneObj.parent) {
       boneObj.updateWorldMatrix(true, false);
@@ -1508,26 +1751,35 @@ export function stepLodgedFuse(ctx: Ctx, combat: Combat, p: Projectile, dt: numb
   // Keep velocity pointing along the lodged nose so ProjectileVisuals draws the missile & roaring tail flame cleanly!
   p.velocity.copy(thrustDir).multiplyScalar(0.12);
 
-  // 2. Apply wild rocket-motor thrust at the lodge point!
-  if (!p.cosmetic && dt > 0) {
+  // 2. Apply wild rocket-motor thrust at the lodge point. A ragdoll is every screen's own, so a watcher's copy throws its
+  // copy of the body the same way (cosmetic: nothing is hurt). A living body is the host's to move: only the shooter's own.
+  if (dt > 0) {
     basisFrom(thrustDir, _right, _up);
     const w1 = Math.sin(qs.lodgeWobble * 14.5) * F.wobble;
-    const w2 = Math.cos(qs.lodgeWobble * 19.3) * F.wobble + 0.34; // slight lift so ragdolls flick airborne!
-    const pushDir = _v2.copy(thrustDir).addScaledVector(_right, w1).addScaledVector(_up, w2).normalize();
+    const w2 = Math.cos(qs.lodgeWobble * 19.3) * F.wobble;
+    // The motor drives on down the line the round flew (`lastDir`), with the nose's own turn in the body (`thrustDir`) for
+    // the whip, and world-up lift: the body is thrown off the floor and away from the shooter, never dragged along the floor
+    // or turned back onto him by a tumble.
+    const pushDir = _v2.copy(qs.lastDir).multiplyScalar(F.drive).addScaledVector(thrustDir, 1 - F.drive)
+      .addScaledVector(_right, w1).addScaledVector(_up, w2).addScaledVector(UP, F.lift).normalize();
     let pushedRag = false;
     if (qs.lodgeChar && qs.lodgeBone >= 0 && ctx.gore?.thrustBone) {
       const imp = _v3.copy(pushDir).multiplyScalar(F.force * dt * scale);
-      pushedRag = ctx.gore.thrustBone(qs.lodgeChar, qs.lodgeBone, p.position, imp);
+      pushedRag = ctx.gore.thrustBone(qs.lodgeChar, qs.lodgeBone, p.position, imp, F.maxSpeed);
     }
-    // Living survivor or boss: shove them horizontally along the thrust vector while keeping center synced!
-    if (!pushedRag && qs.lodgeEnemy && qs.lodgeEnemy.alive) {
-      const shove = F.shove * dt * scale * 0.35;
-      const dx = pushDir.x * shove;
-      const dz = pushDir.z * shove;
-      qs.lodgeEnemy.position.x += dx;
-      qs.lodgeEnemy.position.z += dz;
-      qs.lodgeEnemy.center.x += dx;
-      qs.lodgeEnemy.center.z += dz;
+    // Living survivor or boss: the motor's push is knockback, through the enemy's own movement (`Enemy.push`, which the
+    // steering integrates on the nav mesh), so it never carries him through a wall.
+    const e = qs.lodgeEnemy as (EnemyInstance & { push?: THREE.Vector3 }) | null;
+    if (!pushedRag && !p.cosmetic && e && e.alive && e.push) {
+      const k = F.shove * dt * scale * (e.isBoss ? 0.1 : 1) * 4;
+      e.push.x += pushDir.x * k;
+      e.push.z += pushDir.z * k;
+      const most = F.shove * (e.isBoss ? 0.15 : 1);
+      const h = Math.hypot(e.push.x, e.push.z);
+      if (h > most) {
+        e.push.x *= most / h;
+        e.push.z *= most / h;
+      }
     }
   }
 
@@ -1619,17 +1871,18 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
 }
 
 /**
- * Encodes/decodes `QuiverRound` as a compact 7-number tuple for co-op wire (`ProjEvent.qv`).
- * Tuple: [warhead, motor, mirv, charge*100, flags(sam=1,micro=2,child=4), helix, salvo].
+ * Encodes/decodes `QuiverRound` as a compact 8-number tuple for co-op wire (`ProjEvent.qv`).
+ * Tuple: [warhead, motor, mirv, charge*100, flags(sam=1,micro=2,child=4), helix, salvo, salvoId]. `share` stays home: a
+ * watcher's copy hurts nothing. A 7-number tuple (no salvo number) is still read.
  */
 export function encodeQuiverWire(r: QuiverRound): number[] {
   const flags = (r.sam ? 1 : 0) | (r.micro ? 2 : 0) | (r.child ? 4 : 0);
-  return [r.warhead, r.motor, r.mirv, Math.round(r.charge * 100), flags, r.helix, r.salvo];
+  return [r.warhead, r.motor, r.mirv, Math.round(r.charge * 100), flags, r.helix, r.salvo, r.salvoId];
 }
 
 export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
-  if (!Array.isArray(arr) || arr.length !== 7) return false;
-  for (let i = 0; i < 7; i++) {
+  if (!Array.isArray(arr) || (arr.length !== 7 && arr.length !== 8)) return false;
+  for (let i = 0; i < arr.length; i++) {
     const n = arr[i];
     if (typeof n !== 'number' || !Number.isFinite(n)) return false;
   }
@@ -1640,7 +1893,9 @@ export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
   const flags = Math.floor(arr[4] as number);
   const hx = Math.floor(arr[5] as number);
   const salvo = Math.floor(arr[6] as number);
-  if (w < 0 || w > 4 || m < 0 || m > 3 || mirv < 0 || mirv > 8 || hx < 0 || hx > 2 || salvo < 0 || salvo > 16) return false;
+  const salvoId = arr.length === 8 ? Math.floor(arr[7] as number) : 0;
+  if (w < 0 || w > 4 || m < 0 || m > 3 || mirv < 0 || mirv > 8 || hx < 0 || hx > 2 || salvo < 0 || salvo > 32) return false;
+  if (salvoId < 0 || salvoId > 0xfffff) return false;
   out.warhead = w as QuiverRound['warhead'];
   out.motor = m as QuiverRound['motor'];
   out.mirv = mirv;
@@ -1650,6 +1905,8 @@ export function decodeQuiverWire(arr: unknown, out: QuiverRound): boolean {
   out.child = (flags & 4) !== 0;
   out.helix = hx as QuiverRound['helix'];
   out.salvo = salvo;
+  out.salvoId = salvoId;
+  out.share = 1;
   return quiverSpecial(out);
 }
 

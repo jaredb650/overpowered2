@@ -22,8 +22,8 @@ import { HOLD_BONE, HOLD_NONE, Hold, boneOnBody, carrierLinks, carrierOf, seat }
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import {
-  QPHASE, clearQuiverState, createQuiverState, guideQuiverMissile, initQuiverProjectile,
-  landCosmeticQuiver, lodgeCosmeticFuse, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver,
+  QPHASE, clearQuiverState, createQuiverState, endQuiverRound, guideQuiverMissile, initQuiverProjectile,
+  landCosmeticQuiver, lodgeCosmeticFuse, noteFuseDeath, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver,
   stepLodgedFuse, type QuiverState,
 } from './quiverRounds';
 import { isGuest } from '../core/coop';
@@ -301,6 +301,8 @@ export class Projectiles {
     this.visuals.init();
     // Planted charges go with what they are on (hold.ts): a cut limb takes its charge, and each is put right as the frame is drawn.
     this.ctx.events?.on?.('gore:limb', e => this.limbOff(e.char, e.limb, e.mask));
+    // A Delayed fuse a co-op teammate lodged in a body that is already dead on this screen still finds it (quiverRounds.ts).
+    this.ctx.events?.on?.('enemy:killed', e => noteFuseDeath(e.enemy));
     this.ctx.render?.beforeDraw?.add(this.settle);
   }
 
@@ -326,9 +328,14 @@ export class Projectiles {
     const kind = spec.kind as ProjectileKind;
     let p = this.free.pop();
     if (!p) {
-      // Oldest-out: at the cap a new shot beats an old one that has probably left the fight.
-      let oldest = 0;
-      for (let i = 1; i < this.live.length; i++) if (this.live[i]!.serial < this.live[oldest]!.serial) oldest = i;
+      // Oldest-out: at the cap a new shot beats an old one that has probably left the fight. Never one that has already
+      // ended this frame and is still being read (a MIRV bus making its children): it goes back to the pool by itself.
+      let oldest = -1;
+      for (let i = 0; i < this.live.length; i++) {
+        const q = this.live[i]!;
+        if (q.live && (oldest < 0 || q.serial < this.live[oldest]!.serial)) oldest = i;
+      }
+      if (oldest < 0) return;
       this.retire(oldest);
       p = this.free.pop()!;
     }
@@ -528,8 +535,31 @@ export class Projectiles {
       p.live = false;
       return;
     }
+    // A modded Quiver round whose time runs out still goes off as its warhead (a braid, an air burst, a jet), not as a plain blast.
+    if (p.quiver.active && this.endQuiver(p, undefined, null)) {
+      p.live = false;
+      return;
+    }
     if (p.explosive) this.explode(p, undefined);
     p.live = false;
+  }
+
+  /** Ends a modded Quiver round as its own warhead where it is (quiverRounds.ts `endQuiverRound`). False: a plain one. */
+  private endQuiver(p: Projectile, normal: THREE.Vector3 | undefined, near: EnemyInstance | null): boolean {
+    const dir = this.v.copy(p.velocity);
+    if (dir.lengthSq() > 1e-6) dir.normalize();
+    else dir.copy(p.quiver.lastDir);
+    return endQuiverRound(this.ctx, this.combat, p, dir, normal, near, this.live);
+  }
+
+  /** The MIRV bus's children, made while their parent is being stepped. One function for the pool's life, not one a frame. */
+  private readonly spawnChild = (spec: ProjectileSpec): void => this.spawn(spec);
+
+  /** The motor: speeds a guided round up toward its top speed, once a frame, whoever steers it. */
+  private accelerate(p: Projectile, dt: number): void {
+    if (p.accel <= 0) return;
+    const speed = p.velocity.length();
+    if (speed < p.topSpeed && speed > 1e-3) p.velocity.multiplyScalar(Math.min(p.topSpeed, speed + p.accel * dt) / speed);
   }
 
   private step(p: Projectile, dt: number): void {
@@ -537,8 +567,14 @@ export class Projectiles {
     p.age += dt;
     if (p.wired) {
       if (p.laser.on) this.wire(p, dt);
-    } else if (p.quiver.active && guideQuiverMissile(c, p, dt)) {
-      // Handled by quiverRounds (SAM PN, Loiter climb/orbit/dive, Top Attack).
+    } else if (p.quiver.active) {
+      // The motor pushes once a frame, then the round steers: SAM PN, Loiter climb/orbit/dive and Top attack in quiverRounds,
+      // anything else the plain guide (which then leaves the speed alone).
+      this.accelerate(p, dt);
+      if (!guideQuiverMissile(c, p, dt)) {
+        if (p.turnRate > 0) this.guide(p, dt, false);
+        else if (p.homing > 0) this.steer(p, dt);
+      }
     } else if (p.turnRate > 0) this.guide(p, dt);
     else if (p.homing > 0) this.steer(p, dt);
     if (p.gravity > 0) p.velocity.y -= p.gravity * dt;
@@ -564,7 +600,7 @@ export class Projectiles {
     }
     if (len <= 0) return;
 
-    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, s => this.spawn(s))) return;
+    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild)) return;
     if (p.flak && this.flakFuze(p, dir, len)) return;
     if (p.aerialCluster && p.age >= 0.08 && this.aerialClusterFuze(p, dt)) return;
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;
@@ -731,11 +767,8 @@ export class Projectiles {
    * nose at `turnRate` toward its mark, weaving less as it closes. A mark that dies hands it to the nearest live enemy
    * ahead of it; with nobody there it flies on straight, a dumb rocket.
    */
-  private guide(p: Projectile, dt: number): void {
-    if (p.accel > 0) {
-      const speed = p.velocity.length();
-      if (speed < p.topSpeed && speed > 1e-3) p.velocity.multiplyScalar(Math.min(p.topSpeed, speed + p.accel * dt) / speed);
-    }
+  private guide(p: Projectile, dt: number, accelerate = true): void {
+    if (accelerate) this.accelerate(p, dt);
     if (p.age < p.steerDelay) return;
     if (p.target && !p.target.alive) {
       const n = this.ctx.enemies.query(p.position, TUNING.quiver.retargetRange, this.nearby) || 0;
@@ -837,6 +870,12 @@ export class Projectiles {
       if (mark && e !== mark) continue;
       if (e.alive && e.center.distanceToSquared(end) < prox2) {
         p.position.copy(end);
+        // A modded Quiver round's near-miss fuse sets off its own warhead (jet, braid, air burst, fuse), not a plain blast.
+        // A Delayed fuse lodges in its mark instead, and lives on.
+        if (p.quiver.active && this.endQuiver(p, undefined, e)) {
+          if (p.quiver.phase !== QPHASE.lodged) p.live = false;
+          return true;
+        }
         this.explode(p, undefined);
         p.live = false;
         return true;

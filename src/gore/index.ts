@@ -1132,8 +1132,12 @@ export class Gore implements GoreSystem {
     return _tugAt;
   }
 
-  /** Continuous thrust on a ragdoll bone at `point` (Quiver Delayed Fuse): wakes the body and whips + flings it. */
-  thrustBone(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3): boolean {
+  /**
+   * Continuous thrust on a ragdoll bone at `point` (Quiver Delayed Fuse): wakes the body and whips + flings it, the whole
+   * body up to `maxSpeed` m/s. `Rag.shove` takes that cap as its second argument once the ragdoll work that adds it is in;
+   * before then it is ignored and the shove keeps its own cap (`RagTuning.maxShoveSpeed`).
+   */
+  thrustBone(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3, maxSpeed = 10): boolean {
     const b = this.owned.get(char);
     const rag = b?.rag;
     if (!b || !rag) return false;
@@ -1141,7 +1145,7 @@ export class Gore implements GoreSystem {
     if (!rag.active) return false;
     b.freshAt = this.ctx.time.elapsed;
     rag.applyImpulse(bone, point, _v.copy(impulse).multiplyScalar(0.65));
-    rag.shove(_v2.copy(impulse).multiplyScalar(0.35), RagTuning.maxBlastSpeed);
+    (rag as { shove(impulse: THREE.Vector3, maxSpeed?: number): void }).shove(_v2.copy(impulse).multiplyScalar(0.35), maxSpeed);
     return true;
   }
 

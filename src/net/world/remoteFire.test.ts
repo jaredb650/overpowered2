@@ -221,6 +221,36 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     void missile; void braid;
   });
 
+  it('a missile after a vehicle says so: enemies and vehicles count their uids apart, and the watcher looks in the right list', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    // Enemy 7 (a soldier, with a body) and vehicle 7 (a tank) on both screens.
+    const soldier = { uid: 7, alive: true, char: {}, center: v(0, 1.2, -20) };
+    const tank = { uid: 7, alive: true, center: v(5, 1, -40), paintRadius: 3, def: { kind: 'tank' } };
+    for (const s of [host, guest]) {
+      const enemies = (s.fire as unknown as { w: { ctx: { enemies: Record<string, unknown> } } }).w.ctx.enemies;
+      enemies.alive = [soldier];
+      enemies.vehicles = { paintable: (out: unknown[]) => { out.length = 0; out.push(tank); return 1; } };
+    }
+    const q = { turnRate: 3.6, steerDelay: 0.14, weave: 0.1, accel: 80, topSpeed: 58, size: 0.6 };
+    host.fire.projectile(rocket({ source: 'quiver', target: tank as never, ...q }));
+    host.fire.projectile(rocket({ source: 'quiver', target: soldier as never, ...q }));
+    expect((host.sent[0] as ProjEvent).tk).toBe(1);
+    expect((host.sent[1] as ProjEvent).tk).toBeUndefined();
+    // The receiver's scratch spec is reused: read each target as it is handed over.
+    const targets: unknown[] = [];
+    guest.watcher.launch.mockImplementation((spec: ProjectileSpec) => { targets.push(spec.target); });
+    for (const event of host.sent) guest.hear(event);
+    expect(targets[0]).toBe(tank);
+    expect(targets[1]).toBe(soldier);
+  });
+
+  it('a Spotter mark says whether it is on a vehicle', () => {
+    const host = side(true, 0);
+    host.fire.spotted(7);
+    host.fire.spotted(7, true);
+    expect(host.sent).toEqual([{ t: 'loop', k: 'spot', e: 7, slot: 0 }, { t: 'loop', k: 'spot', e: 7, vk: 1, slot: 0 }]);
+  });
+
   it('only a gun\'s own round or a thrown grenade is sent: not a copy, not napalm, not a call-in\'s shell', () => {
     const host = side(true, 0);
     host.fire.projectile(rocket({ cosmetic: true }));
