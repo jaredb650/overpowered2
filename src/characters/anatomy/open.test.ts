@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OPEN_UNDER, OpenBook, OpenDepth, OpenShape, type OpenSpec } from './open';
+import { BurntFace, burntFaceFor, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OPEN_UNDER, OpenBook, OpenDepth, OpenShape, type OpenSpec } from './open';
 import { BONE_TEXTURE_SIZE, EXTRA_OPEN, EXTRA_TEXELS, OPEN_COMMON, OPEN_PINCH_VERTEX } from './glsl';
 
 const TEXELS = OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS;
@@ -144,5 +144,39 @@ describe('the texels and the shaders', () => {
     expect(OPEN_COMMON).toContain(`#define OP2_OPEN_BONE ${OpenDepth.bone.toFixed(2)}`);
     expect(OPEN_COMMON).toContain(`#define OP2_MAX_OPENS ${MAX_OPENS}`);
     expect(OPEN_PINCH_VERTEX).toContain('op2SkinPinch');
+  });
+});
+
+describe('the two burnt faces', () => {
+  it('are picked from the id alone, about half and half', () => {
+    let masks = 0;
+    for (let id = 1; id <= 2000; id++) {
+      const f = burntFaceFor(id);
+      expect(burntFaceFor(id)).toBe(f);
+      if (f === BurntFace.mask) masks++;
+    }
+    expect(masks).toBeGreaterThan(850);
+    expect(masks).toBeLessThan(1150);
+    // Neighbouring ids (a wave spawned together) do not all get the same one.
+    const run = [1, 2, 3, 4, 5, 6, 7, 8].map(burntFaceFor);
+    expect(new Set(run).size).toBe(2);
+  });
+
+  it('ride in the head texel beside the neck height, and a clear goes back to the skull but keeps the neck', () => {
+    const { book: b, data } = book();
+    b.neck = 1.52;
+    expect(b.face).toBe(BurntFace.skull);
+    b.face = BurntFace.mask;
+    expect(b.face).toBe(BurntFace.mask);
+    expect(data[8 + 2]).toBe(BurntFace.mask);
+    expect(data[8 + 3]).toBeCloseTo(1.52);
+    b.clear();
+    expect(b.face).toBe(BurntFace.skull);
+    expect(data[8 + 3]).toBeCloseTo(1.52);
+  });
+
+  it('reach the shaders: fire does not open the face above the neck when it keeps its mask', () => {
+    expect(OPEN_COMMON).toContain('head.z > 0.5');
+    expect(OPEN_COMMON).toContain('op2Tear');
   });
 });

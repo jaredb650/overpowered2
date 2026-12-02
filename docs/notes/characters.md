@@ -274,7 +274,9 @@ whole: `skin.setBurnOpen(k)` rising with the burning, to about 0.5 for a body bu
 one burnt right through. `setBurnThrough` still shrinks the skin and paints it where it has not opened; its painted bone
 slivers should be turned down as `setBurnOpen` rises, since real bone now shows (`SKIN_GONE`, `sChar > 0.5`). White
 phosphorus (3c): one `openPatch(bone, point, radius, OpenDepth.toBone, 1)` a speck, called again with a larger radius as
-it eats in. Burnt faces need nothing more: the head's skin opens like the rest, on to the skull below.
+it eats in. **Burnt faces** (two, the owner keeps both; see "The shredded look" below): when the body catches fire call
+`char.setBurntFace(burntFaceFor(enemy.uid))` (`burntFaceFor` in `anatomy/open.ts`), take the helmet, goggles and
+respirator off as the fire reaches the head, and the face shows through `setBurnOpen` with nothing more.
 
 **The inner body** (`anatomy/build.ts`, fitted to each archetype by measuring its own skin: `measureBody` for limb
 thickness, the head's box for the skull, the hand's and the boot's for theirs).
@@ -307,7 +309,8 @@ fire bares bone first.
   do. It gives back no more light than 0.03 (flesh), 0.1 (bone), 0.2 (teeth) however hard it is lit (`COAL`), the skin's
   rule for char: at 0.045 a weapon light turned a burnt body orange.
 
-**Faults of the old layer, and what was done.** Near-black facets on the far wall: a stripped limb's far wall is cut with
+**Faults of the old layer, and what was done.** (Stage 1's own list; the owner then asked for the old ragged edges and
+flaps back: "The shredded look" below.) Near-black facets on the far wall: a stripped limb's far wall is cut with
 its near one, and what is left of the far wall is shaded dark red by how it faces. Skin edges that followed the 3 to 5 cm
 triangles, and loose flaps: they came from a deep crater sinking the skin's own vertices; an opening moves no skin but at
 a band's ends, and its edge is worked out at the pixel. Bones too thin: above. Not drawn past the nearest level: above.
@@ -341,7 +344,7 @@ through a 2 cm hole they cannot be told apart), and past 26 m every body does. I
 **Co-op.** Nothing new crosses the wire for this layer: openings and `setBurnOpen` are each screen's own drawing, as wounds
 are. What 2a's rules decide (strip or cut) is theirs to send.
 
-**Tests and pictures.** `anatomy/open.test.ts` (10). `tools/scripts/underskin-proof.mjs` writes every case straight on to
+**Tests and pictures.** `anatomy/open.test.ts` (13, with the burnt faces). `tools/scripts/underskin-proof.mjs` writes every case straight on to
 a body on the Test Range (`CASES=`, `TAG=`; add `&underskin=0` to the URL for the same cases the old way, `&light=1` for
 the weapon light): a stripped calf and bicep, an opened chest, a bored thigh, the charred calf, the burnt Trooper, the
 face (muscle, skull, burnt), a hand, a foot, and the far levels.
@@ -414,6 +417,55 @@ severing and what a maimed enemy does are untouched (`src/enemies/wear.test.ts` 
 - **Looking at it.** `tools/scripts/wear-gallery.mjs` (any types, regions, kinds and levels at 3, 10 and 20 m on a frozen
   clock) and `tools/scripts/wear-live.mjs` (the game's own damage: an arm round by round until it comes off, a blade, the
   chest, one blow). Tests: `anatomy/wear.test.ts`, `enemies/wear.test.ts`.
+
+### The shredded look (2026-12-02, after the owner's review of stage 1)
+
+The owner kept stage 1's skinny charred body but wanted the old wounds' gore back: stage 1's strips, chest and thigh
+were too clean (a neat oval window with white rod ribs, a thin red line at a strip's ends). This pass puts the old
+shredded look on top of the new inner body, in the shaders only; the API, the thin bones, the skull, hands, feet, the
+far levels and `?underskin=0` are as they were. Charred openings and fire's opening are not shredded: fire seals what
+it burns, and the burnt body is the owner's target as it is.
+
+- **Torn outline** (`anatomy/glsl.ts`, `op2Tear`, `op2Tooth`, `op2Round`). Every round's opening is torn by the angle
+  round its own line: tongues of skin, flaps and thin strands, each tooth its own length (a hash of which tooth it is),
+  on a jagged line. A band's skin reaches up to about 2.5 cm in over its ends in tongues (`ragged` 0.85) and its muscle
+  about 4 cm in strands of its own; a patch's or bore's tongues reach about 0.3 of its radius in (0.42 for muscle). Still
+  a function of the opening's line, so skin, flesh and far wall agree.
+- **Flaps** (`op2SkinPinch`). At a band's ends what is left inside the edge curls in on to the meat (to 0.9 of the
+  flesh radius), is pulled out over the gap 1.4 cm and hangs 1.4 cm. Round a patch or a bore the skin falls away into it
+  as the old crater sank it: up to the smaller of 0.55 of its radius and 3.5 cm, starting 4 cm outside the edge, along
+  the patch's line (a bore: along the shot at the way in, 0.35 of that outwards where it came out), and tongues hang
+  1.2 cm. Plate moves a third as much; nothing far off. The far wall moves the same way (same function).
+- **Torn rim and blood on the skin** (`material.ts`, `OPEN_DRIVER` and `SHRED`). The last 1.8 to 4.5 cm of skin before a
+  torn edge (by noise) is torn meat (`sShred`): strands hanging down the body, wet and catching the light along each one,
+  dark red gaps between, sunk by the bump. Round it the skin and clothes are soaked with blood out to 7 to 11.5 cm, and
+  in runs to 10 cm below. `op2Opens` now gives in `z` the nearest torn edge of any opening (not the side limit of a band,
+  which is not torn), so these reach past the opening's own rim.
+- **Torn muscle** (`interior.ts`, `op2Shreds`). Where muscle comes down from the skin's edge to the bone it is broken
+  into strands (up to about a quarter gaps, by `op2Shreds`: long strips by the way the fibres run, round the body on the
+  trunk). Past that raw muscle no longer all goes: shreds of it cling to the bone (threshold 0.5 near the edge to 0.58 in
+  the middle of the opening), drawn in on to the bone. Under a patch torn to the bone the flesh is drawn down on to it
+  (on the chest, on to the ribs), in a funnel from the edge, about half of it in lumps that lie across the ribs: the
+  wet meat between and over them. Torn muscle is stringy: pale wet strands and dark between, wetter in the open than
+  stage 1 had it.
+- **Bone** within 3 to 9 cm of a torn edge is coated: more blood film, and threads of dark red meat stuck to it.
+- **Burnt faces** (`anatomy/open.ts`, `BurntFace`, `burntFaceFor`; `Character.setBurntFace`, `burntFace`). `skull`
+  (stage 1's: the face burns open on to the charred skull, teeth bared) or `mask` (the old one: fire does not open the
+  skin above the neck, so the balaclava or mask stays on the skull, melted and charred by the burn-through paint, bone
+  only in slivers). Kept in the opening head texel (z the face, w the neck's bind height, kept through a clear; a clear
+  goes back to the skull). `op2FireOpen` reads it, so the skin, the inner body, the far wall, the far level and the
+  baked far body (`bakeSkin`) agree. `burntFaceFor(uid)` is a hash of the enemy's id, about half and half, so every
+  co-op screen picks the same face and nothing is sent. Nothing calls it yet (stage 3a; helmets come off there).
+
+Pictures (old | stage 1 | this pass, dpr 2 at 1440 x 900, frozen): `tools/scripts/underskin-proof.mjs` with the new cases
+`face-burnt-skull` and `face-burnt-mask`. Cost (`underskin-bench.mjs`, 10 Troopers each with a stripped calf and bicep,
+an opened chest and a bored thigh, RTX 4090, the machine busy with other jobs): +0.15 and +0.17 ms over the bodies
+hidden in two runs, against +0.18 and +0.30 ms for stage 1 on the same runs: no cost that can be told from the noise.
+The extra work is a few texture reads a pixel, only on pixels near an opening.
+
+**Weak spots.** The strands are paint and per-pixel cut-outs, not geometry: from the side a strand of muscle is a cut
+shell. The tongues follow the skin's 3 to 5 cm triangles where they bend, so a flap is faceted (as the old ones were).
+The chest still shows dark gaps where neither shreds nor an organ lie behind the ribs (the inside of the body wall).
 
 ### Burnt skin
 

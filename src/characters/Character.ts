@@ -8,7 +8,7 @@ import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { Organ } from './anatomy/build';
-import { BAND_SIDE, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
+import { BAND_SIDE, type BurntFaceId, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
@@ -667,7 +667,9 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     }
     // Skin open (material.ts, OPEN_DRIVER, as it paints where no hole can be cut): muscle, then bone; fire's is charred.
     if (fireOpen > 0.004 && mat[i * 4 + 1]! <= 127 && d[params + 2]! <= 1) {
-      const fo = Math.min(1, Math.max(0, (fireOpen * 1.5 - from * 0.5 - 0.275) * 1.6));
+      let fo = Math.min(1, Math.max(0, (fireOpen * 1.5 - from * 0.5 - 0.275) * 1.6));
+      // The burnt face that keeps its mask (anatomy/open.ts, `BurntFace`): the head's skin does not burn open.
+      if (d[open0 + 2]! > 0.5) fo *= 1 - smooth(d[open0 + 3]! - 0.03, d[open0 + 3]! + 0.03, y);
       if (fo > openAt) { openAt = fo; openChar = 1; }
     }
     if (openAt > OpenDepth.skin) {
@@ -834,6 +836,8 @@ export class Character implements CharacterInstance {
     this.opens = new OpenBook(this.data, this.extras + EXTRA_OPEN * 4, () => {
       this.skeletonDirty = true;
     });
+    // Where the face begins, for the burnt face that keeps its mask (anatomy/open.ts, `BurntFace`).
+    if (a.def.rig === 'humanoid') this.opens.neck = a.bindPositions[H.neck]!.y;
     this.anim = createAnimator(a.def, this);
     this.breaks = new FracturePose(a.rig, this.bones);
     // Wrapped here so a break holds through every animator, whatever it writes and however often it runs.
@@ -1039,6 +1043,24 @@ export class Character implements CharacterInstance {
 
   get burnOpen(): number {
     return this.opens.fire;
+  }
+
+  /**
+   * Which of the two burnt faces this body shows when fire opens its skin (anatomy/open.ts, `BurntFace`): the charred
+   * skull with its teeth bared, or the mask melted into the face. Pick it from the enemy's id with `burntFaceFor(uid)`,
+   * so every co-op screen shows the same face with nothing sent. A reused body goes back to the skull. Stage 3a: call
+   * this when the body catches fire, take the helmet (and goggles, respirator) off it as the fire opens the head, and the
+   * face shows through `setBurnOpen` with nothing more.
+   */
+  setBurntFace(face: BurntFaceId): void {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin || this.opens.face === face) return;
+    this.opens.face = face;
+    this.skeletonDirty = true;
+    this.showWounds();
+  }
+
+  get burntFace(): BurntFaceId {
+    return this.opens.face;
   }
 
   /** How many openings its skin carries (not counting fire's). */
@@ -1727,6 +1749,8 @@ export class SeveredPart implements SeveredLimb {
     this.opens = new OpenBook(this.data, this.extras + EXTRA_OPEN * 4, () => {
       this.skeletonDirty = true;
     });
+    // Where the face begins, for the burnt face that keeps its mask (anatomy/open.ts, `BurntFace`).
+    if (a.def.rig === 'humanoid') this.opens.neck = a.bindPositions[H.neck]!.y;
   }
 
   private installSkeletonUpdate(): void {

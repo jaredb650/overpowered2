@@ -62,6 +62,12 @@ const CASES = {
     js: "patch('head', 0.2, 0.78)", old: "carve('head', 0.09, 0.08)" },
   'face-burnt': { id: 'husk', view: [B.head, 0.6, 0.45, 40, 0.1, 0.02],
     js: "burnt(1, 0.75, 1, 'head')", old: "burnt(1, 0.75, 0, 'head')" },
+  // The two burnt faces (anatomy/open.ts, BurntFace; the owner keeps both): the skull with bared teeth, and the mask
+  // melted into the face. `setBurntFace` is missing before the shredded-look pass, which then draws the skull.
+  'face-burnt-skull': { id: 'husk', view: [B.head, 0.6, 0.45, 40, 0.1, 0.02],
+    js: "window.e.char.setBurntFace?.(0); burnt(1, 0.75, 1, 'head')", old: "burnt(1, 0.75, 0, 'head')" },
+  'face-burnt-mask': { id: 'husk', view: [B.head, 0.6, 0.45, 40, 0.1, 0.02],
+    js: "window.e.char.setBurntFace?.(1); burnt(1, 0.75, 1, 'head')", old: "burnt(1, 0.75, 0, 'head')" },
   'hand': { id: 'husk', view: [B.handR, 0.5, -0.6, 40, -0.08, 0.05],
     js: "patch('hand', 0.16, 0.5)", old: "carve('hand', 0.05, 0.03)" },
   'hand-bones': { id: 'husk', view: [B.handR, 0.5, -0.6, 40, -0.08, 0.05],

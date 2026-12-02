@@ -274,9 +274,31 @@ export const OPEN_COMMON = /* glsl */ `
 float op2Lobe(vec3 n, float ph) {
   return sin(n.x * 4.0 + ph) * 0.4 + sin(n.y * 5.0 + ph * 1.7) * 0.3 + sin(n.z * 7.0 + ph * 2.3) * 0.25 + sin((n.x - n.z) * 11.0 - ph) * 0.2;
 }
+// The angle round an axis, radians, of a direction square to it: where on a torn edge a point is.
+float op2Round(vec3 rn, vec3 ax) {
+  vec3 b1 = normalize(cross(ax, abs(ax.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  return atan(dot(rn, cross(ax, b1)), dot(rn, b1));
+}
+// One set of teeth round a torn edge, at x = the angle times how many there are: each tooth its own length (0 to 1, by
+// a hash of which tooth it is, counted round so the last meets the first), sharp by \`sharp\`.
+float op2Tooth(float x, float count, float sharp, float seed) {
+  float cell = mod(floor((x + 1.5708) / 6.2832), count);
+  float amp = fract(sin(cell * 12.9898 + seed * 78.233) * 43758.5453);
+  return pow(0.5 + 0.5 * sin(x), sharp) * amp;
+}
+// A torn edge, by the angle round an opening: 0 on the line of the tear, up to about 1 at the tip of a tongue of torn
+// skin, with thin strands, all of different lengths, on a jagged line (the owner's review of stage 1: the old wounds'
+// flaps and strands, not a tidy outline). Whole numbers of each round, so it closes on itself.
+float op2Tear(float a, float ph) {
+  float tongue = op2Tooth(a * 5.0 + ph, 5.0, 4.0, ph);
+  float flap = op2Tooth(a * 7.0 - ph * 1.3, 7.0, 8.0, ph + 1.0) * 0.85;
+  float strand = op2Tooth(a * 12.0 + ph * 2.7, 12.0, 14.0, ph + 2.0);
+  float jag = (sin(a * 29.0 + ph * 0.7) + sin(a * 47.0 - ph * 1.9)) * 0.06;
+  return max(max(tongue, flap), strand * strand * 1.15) + jag;
+}
 // Metres inside one opening's ragged edge at bind-space p (negative outside it), from its three texels. \`flesh\` 1 for
-// muscle: in a stripped band it hangs on in strands past where the skin stops. Writes the offset of p from the
-// opening's line.
+// muscle: it tears on its own line, and in a stripped band hangs on in strands past where the skin stops. Writes the
+// offset of p from the opening's line.
 float op2OpenInside(vec3 p, vec4 t0, vec4 t1, vec4 t2, float flesh, out vec3 radial) {
   vec3 d = p - t0.xyz;
   float hl = length(t1.xyz);
@@ -289,16 +311,19 @@ float op2OpenInside(vec3 p, vec4 t0, vec4 t1, vec4 t2, float flesh, out vec3 rad
     radial = d - ax * along;
     float rl = length(radial);
     vec3 rn = radial / max(rl, 1e-4);
-    // Each end has its own outline.
+    float a = op2Round(rn, ax);
+    // Each end has its own outline: a wander, then tongues of skin and strands of meat hanging into the band.
     float end = hl + op2Lobe(rn, ph + sign(along) * 2.0) * ragged * 0.02;
-    end -= flesh * max(op2Lobe(rn * 2.3, ph + 5.0 + sign(along)), 0.0) * ragged * 0.018;
+    end -= op2Tear(a, ph + sign(along) * 3.1 + flesh * 1.7) * ragged * mix(0.024, 0.04, flesh);
     // Sideways it takes the limb and what stands proud of it, and no more: the other leg is not in it.
     return min(end - abs(along), t1.w * ${BAND_SIDE.toFixed(1)} - rl);
   }
   float t = clamp(along, -hl, hl);
   radial = d - ax * t;
   float rl = length(radial);
-  float r = t1.w * (1.0 + op2Lobe(radial / max(rl, 1e-4), ph) * ragged * 0.26);
+  vec3 rn = radial / max(rl, 1e-4);
+  // Torn in: tongues of skin reach in over the hole, a third of its radius and more.
+  float r = t1.w * (1.0 + op2Lobe(rn, ph) * ragged * 0.3 - op2Tear(op2Round(rn, ax), ph + flesh * 1.7) * ragged * mix(0.3, 0.42, flesh));
   // A bore is a little wider where the round came out.
   if (shape == ${OpenShape.bore}) r *= 1.0 + 0.3 * t / max(hl, 1e-4);
   return r - rl;
@@ -313,8 +338,8 @@ float op2OpenDepth(float inside, vec4 t1, vec4 t2) {
   float edge = min(t2.x, OP2_OPEN_SKIN);
   return inside >= 0.0 ? edge + (t2.x - edge) * clamp(inside / op2OpenFeather(t1, t2), 0.0, 1.0) : edge * clamp(1.0 + inside / OP2_OPEN_RIM, 0.0, 1.0);
 }
-// The deepest opening in the list at bind-space p: x how open, y how charred what it bares is, z metres inside its
-// edge, w 1 in a band. \`region\` is the WoundRegion bit of whatever p belongs to. Writes \`under\`: metres inside
+// The deepest opening in the list at bind-space p: x how open, y how charred what it bares is, z metres inside the
+// nearest edge, w 1 in a band. \`region\` is the WoundRegion bit of whatever p belongs to. Writes \`under\`: metres inside
 // the outline of the nearest opening as seen down its own line, however deep p lies along it. That is what says a
 // lung is in view through a hole in the chest, when the hole itself stops at the ribs.
 vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
@@ -334,7 +359,15 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
     float inside = op2OpenInside(p, t0, t1, t2, flesh, radial);
     float o = op2OpenDepth(inside, t1, t2);
     int shape = int(t2.w) >> 5;
-    if (o > best.x) best = vec4(o, t2.z, inside, float(shape == ${OpenShape.band}));
+    // z is the nearest edge whichever opening is deepest, so what is drawn round an edge (a rim, a soak of blood)
+    // reaches out past where the opening has any depth; y is the char of the deepest, or of the nearest short of one.
+    // Beside a band (what bounds it there is how far it reaches sideways) there is no torn edge.
+    float edge = shape == ${OpenShape.band} && ${BAND_SIDE.toFixed(1)} * t1.w - length(radial) <= inside + 1e-4 ? -1.0 : inside;
+    if (o > best.x) best = vec4(o, t2.z, max(edge, best.z), float(shape == ${OpenShape.band}));
+    else {
+      if (best.x <= 0.0 && edge > best.z) best.y = t2.z;
+      best.z = max(best.z, edge);
+    }
     if (shape == ${OpenShape.band}) under = max(under, inside);
     else {
       float hl = length(t1.xyz);
@@ -363,12 +396,15 @@ float op2OpenNear(vec3 p, float margin) {
 // (Character.setBurnOpen) and how far p is from where it caught (setBurnOrigin). \`patches\` is a noise, 0 to 1, that
 // breaks it into holes. At 0.3 there are holes where it caught; at 0.6 most of the skin there has gone and half of it
 // at the far end of the body; at 1 all of it.
+// The burnt face that keeps its mask (open.ts, \`BurntFace\`, head texel z) does not open above the neck (head texel w).
 float op2FireOpen(vec3 p, float patches) {
-  float f = op2Extra(OP2_OPEN).y;
+  vec4 head = op2Extra(OP2_OPEN);
+  float f = head.y;
   if (f <= 0.004 || op2Extra(${EXTRA_PARAMS}).z > 1.0) return 0.0;
   vec4 at = op2Extra(${EXTRA_FIRE});
   float from = at.w > 0.5 ? clamp(distance(p, at.xyz) / OP2_FIRE_REACH, 0.0, 1.0) : 0.45;
-  return clamp((f * 1.5 - from * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0);
+  float open = clamp((f * 1.5 - from * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0);
+  return head.z > 0.5 ? open * (1.0 - smoothstep(head.w - 0.03, head.w + 0.03, p.y)) : open;
 }
 `;
 
@@ -397,6 +433,7 @@ vec3 op2FireCling(vec3 p, vec3 n, float plate) {
 vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
   vec3 push = vec3(0.0);
   int n = int(op2Extra(OP2_OPEN).x);
+  float give = 1.0 - step(0.5, plate) * 0.67;
   for (int i = 0; i < OP2_MAX_OPENS; i++) {
     if (i >= n) break;
     int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
@@ -405,14 +442,32 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
     if (dot(d, d) > t0.w * t0.w) continue;
     vec4 t2 = op2Extra(base + 2);
     int code = int(t2.w);
-    if ((code >> 5) != ${OpenShape.band} || (code & region & 31) == 0) continue;
+    if ((code & region & 31) == 0) continue;
     vec4 t1 = op2Extra(base + 1);
     vec3 radial;
     float inside = op2OpenInside(p, t0, t1, t2, 0.0, radial);
     float rl = length(radial);
-    float k = smoothstep(-0.07, 0.0, inside) * 0.85 * (1.0 - step(0.5, plate) * 0.67);
-    float to = t1.w * mix(1.04, 0.42, far * smoothstep(0.0, op2OpenFeather(t1, t2) * 0.6, inside));
-    push -= radial / max(rl, 1e-4) * (max(rl - to, 0.0) * k);
+    if ((code >> 5) == ${OpenShape.band}) {
+      float k = smoothstep(-0.07, 0.0, inside) * 0.85 * give;
+      // Torn skin curls in on to the meat: what is left inside the edge (its tongues and strands) lies in further.
+      float to = t1.w * mix(mix(1.04, 0.9, smoothstep(-0.01, 0.03, inside)), 0.42, far * smoothstep(0.0, op2OpenFeather(t1, t2) * 0.6, inside));
+      push -= radial / max(rl, 1e-4) * (max(rl - to, 0.0) * k);
+      // And hangs into the gap, pulled out over it: flaps.
+      float flap = smoothstep(-0.006, 0.025, inside) * give * (1.0 - far);
+      push -= t1.xyz / max(length(t1.xyz), 1e-4) * (sign(dot(d, t1.xyz)) * 0.014 * flap);
+      push.y -= 0.014 * flap;
+    } else if (t2.x > OP2_OPEN_SKIN) {
+      // A patch or a bore: the skin round it is torn in and falls away into it, deepest at the edge, as the old crater
+      // sank the skin (its flaps). In along the patch's line; at a bore's way in along the shot, and where it came out
+      // a little outwards, the same way. Nothing where no hole is cut (far off).
+      float hl = length(t1.xyz);
+      vec3 ax = t1.xyz / max(hl, 1e-4);
+      float flare = (code >> 5) == ${OpenShape.bore} && dot(d, ax) > 0.0 ? 0.35 : 1.0;
+      float k = smoothstep(-0.04, 0.012, inside);
+      push += ax * (min(t1.w * 0.55, 0.035) * k * k * flare * give * (1.0 - far));
+      // What is left inside the edge (tongues, flaps) hangs.
+      push.y -= 0.012 * smoothstep(-0.008, 0.02, inside) * give * (1.0 - far);
+    }
   }
   return push;
 }

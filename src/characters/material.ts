@@ -288,17 +288,39 @@ const OPEN_DRIVER = /* glsl */ `
       vec4 opn = op2Opens(vBind, vRegion, 0.0, under);
       float fireOpen = sPlate > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind));
       float open = max(opn.x, fireOpen);
-      if (open > 0.0) {
+      // A round's opening (not fire's, which seals what it burns, and not a charred one) is torn: the skin is soaked
+      // with blood out round it, and its last centimetres before the edge are torn meat in strands, as the old crater's
+      // wall was (the owner's review of stage 1). opn.z is metres inside the nearest edge, negative outside it.
+      float torn = fireOpen > opn.x ? 0.0 : 1.0 - opn.y;
+      float shredGone = -1.0;
+      if (torn > 0.0 && opn.z > -0.1) {
+        #ifdef OP2_FAR
+        float soak = smoothstep(-0.06, -0.01, opn.z);
+        #else
+        float soak = smoothstep(-0.07 - macro.r * 0.045, -0.006, opn.z + (macro.a - 0.5) * 0.03 + (micro.r - 0.5) * 0.006);
+        // Wider below: it runs.
+        soak = max(soak, smoothstep(-0.1, -0.02, opn.z) * smoothstep(0.4, 0.58, texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a));
+        float shredW = mix(0.018, 0.045, macro.r);
+        sShred = torn * smoothstep(-shredW, -0.003, opn.z + (micro.a - 0.5) * 0.007);
+        shredGone = sShred * 0.2 - 0.1 + sShred * sShred * 0.05;
+        #endif
+        soak *= torn;
+        sAlb = mix(sAlb, mix(vec3(0.2, 0.009, 0.01), vec3(0.09, 0.003, 0.004), soak * soak) * sDried, soak * 0.92);
+        sRough = mix(sRough, mix(0.22, 0.62, sDry), soak);
+        sMetal *= 1.0 - soak * 0.85;
+        sH *= 1.0 - soak * 0.8;
+      }
+      if (open > 0.0 || shredGone > -0.1) {
         float openChar = fireOpen > opn.x ? 1.0 : opn.y;
         // Less of that where fire is the driver: its holes are broken up already, and a wobble on top leaves crumbs of
         // skin hanging in the air.
         open += ((macro.a - 0.5) * 0.09 + (micro.r - 0.5) * 0.03) * smoothstep(0.02, 0.12, open) * (fireOpen > opn.x ? 0.3 : 1.0);
         #if defined(OP2_WOUND_DISCARD) && !defined(OP2_FAR)
         if (open > OP2_OPEN_SKIN) discard;
-        float gone = open / OP2_OPEN_SKIN * 0.21 - 0.1;
-        sFat = smoothstep(0.9, 0.98, open / OP2_OPEN_SKIN) * (1.0 - openChar);
+        float gone = max(open / OP2_OPEN_SKIN * 0.21 - 0.1, shredGone);
+        sFat = smoothstep(0.9, 0.98, open / OP2_OPEN_SKIN) * (1.0 - openChar) * (1.0 - sShred * 0.7);
         #else
-        float gone = open < OP2_OPEN_SKIN ? open / OP2_OPEN_SKIN * 0.21 - 0.1 : mix(0.11, 0.64, smoothstep(OP2_OPEN_SKIN, OP2_OPEN_MUSCLE + 0.12, open));
+        float gone = open < OP2_OPEN_SKIN ? max(open / OP2_OPEN_SKIN * 0.21 - 0.1, shredGone) : mix(0.11, 0.64, smoothstep(OP2_OPEN_SKIN, OP2_OPEN_MUSCLE + 0.12, open));
         #endif
         if (gone > sThrough) {
           sThrough = gone;
@@ -306,6 +328,29 @@ const OPEN_DRIVER = /* glsl */ `
         }
       }
     }
+`;
+
+/**
+ * The torn rim of a round's opening (\`sShred\`, OPEN_DRIVER): meat pulled into strands that hang down the body, wet and
+ * catching the light along each one, with dark gaps between them, sunk by the bump. The old crater drew this by sinking
+ * the skin's own triangles and stretching its grain; this draws it on the skin as it is.
+ */
+const SHRED = /* glsl */ `
+    #ifndef OP2_FAR
+    if (sShred > 0.0) {
+      float fib = texture2D(tDetail, vec2(vBind.x * 37.0 + vBind.z * 29.0, vBind.y * 3.2 + vBind.x * 2.0)).a;
+      float fine = texture2D(tDetail, vec2(vBind.x * 83.0 + vBind.z * 61.0 + 0.3, vBind.y * 7.0 + 0.17)).r;
+      float strands = smoothstep(0.52, 0.78, fib * 0.65 + fine * 0.35);
+      float gap = smoothstep(0.42, 0.22, fib * 0.65 + fine * 0.35);
+      vec3 meat = mix(vec3(0.24, 0.02, 0.018), vec3(0.46, 0.17, 0.15), strands);
+      sAlb = mix(sAlb, meat * sDried, sShred * 0.75);
+      sAlb = mix(sAlb, vec3(0.06, 0.004, 0.005), sShred * gap * 0.6);
+      sRough = mix(sRough, mix(mix(0.3, 0.14, strands), 0.6, sDry), sShred);
+      sMetal *= 1.0 - sShred;
+      sWoundH += ((strands - gap) * 0.0022 - 0.002) * sShred;
+      sBare = max(sBare, sShred * mix(0.45, 0.7, strands) * (1.0 - sDry * 0.55));
+    }
+    #endif
 `;
 
 /**
@@ -540,14 +585,15 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   {
     // Skin gone: one look for everything that takes the skin off a body without cutting a hole in it. Runs BEFORE
     // blood maps and 3D bullet holes so localized blood trails and punctures always read cleanly on top of torn flesh.
-    float sThrough = -1.0, sChar = 0.0, sFat = 0.0;
+    float sThrough = -1.0, sChar = 0.0, sFat = 0.0, sShred = 0.0;
     ${WEAR_DRIVER}
     ${FIRE_DRIVER}
     ${OPENS ? OPEN_DRIVER : ''}
     ${SKIN_GONE}
     ${OPENS ? `// The fat under the skin, as a pale line where the skin stops at an opening.
     sAlb = mix(sAlb, vec3(0.4, 0.27, 0.14) * (0.8 + micro.a * 0.4), sFat * 0.6);
-    sRough = mix(sRough, 0.3, sFat);` : ''}
+    sRough = mix(sRough, 0.3, sFat);
+    ${SHRED}` : ''}
     ${FIRE_GLOW}
   }
   #endif

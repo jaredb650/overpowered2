@@ -13,8 +13,31 @@
 export const OPEN_TEXELS = 3;
 /** Openings a body can carry: a band on each of eight limb segments, and four more for bores and burn points. */
 export const MAX_OPENS = 12;
-/** One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1). */
+/**
+ * One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1), z which burnt face the
+ * body has (`BurntFace`), w the height of its neck in the bind pose (where the face begins, for that choice).
+ */
 export const OPEN_HEAD_TEXELS = 1;
+
+/**
+ * The two burnt faces (the owner's choice, 2 Dec 2026: keep both). `skull`: fire opens the face's skin like the rest
+ * of the body, on to the charred skull with its teeth bared. `mask`: the face's skin (the balaclava, the mask) does not
+ * burn open; it stays on the skull, melted into the face and charred, with the bone showing only in slivers.
+ */
+export const BurntFace = { skull: 0, mask: 1 } as const;
+export type BurntFaceId = (typeof BurntFace)[keyof typeof BurntFace];
+
+/**
+ * Which burnt face a body has, from its id (an enemy's `uid`): the same number on every co-op screen, so every screen
+ * picks the same face and nothing is sent. About half and half.
+ */
+export function burntFaceFor(id: number): BurntFaceId {
+  let h = Math.imul((id | 0) ^ 0x5bd1e995, 0x2c1b3c6d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 12;
+  return (h & 1) === 1 ? BurntFace.mask : BurntFace.skull;
+}
 
 /**
  * How deep an opening goes, 0 to 1. The layers come off at these marks, and an opening ramps from its edge to its own
@@ -76,6 +99,8 @@ const BAND_JOIN = 0.03;
 
 export class OpenBook {
   count = 0;
+  /** The neck's height in the bind pose: kept in the head texel's w through a clear. Set by the body once. */
+  private neckY = 0;
 
   /**
    * @param data The bone texture's array.
@@ -118,6 +143,21 @@ export class OpenBook {
     this.data[this.base + 1] = v;
   }
 
+  /** Which burnt face (`BurntFace`). Back to the skull on a clear. */
+  get face(): BurntFaceId {
+    return this.data[this.base + 2]! > 0.5 ? BurntFace.mask : BurntFace.skull;
+  }
+
+  set face(v: BurntFaceId) {
+    this.data[this.base + 2] = v;
+  }
+
+  /** Where the face begins: the neck's height in the bind pose. */
+  set neck(y: number) {
+    this.neckY = y;
+    this.data[this.base + 3] = y;
+  }
+
   /** Whether anything here takes skin off: an opening, or fire's. */
   get any(): boolean {
     return this.count > 0 || this.fire > 0;
@@ -150,6 +190,7 @@ export class OpenBook {
   clear(): void {
     this.count = 0;
     this.data.fill(0, this.base, this.base + (OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS) * 4);
+    this.data[this.base + 3] = this.neckY;
     this.onChange();
   }
 

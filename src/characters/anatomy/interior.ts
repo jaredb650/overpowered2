@@ -42,6 +42,22 @@ float op2Gone(float fire, float thin) {
 }
 `;
 
+/**
+ * Torn muscle (the owner's review of stage 1: shredded, stringy muscle, not a clean cut). Long strips by the way its
+ * fibres run, 0 to 1: high where a strip of meat is left. A limb's sleeve reads its own along and round (\`aFibre\`);
+ * the trunk's runs round the body, as the meat between the ribs does.
+ */
+const SHREDS = /* glsl */ `
+float op2Shreds(vec3 fibre, vec3 p) {
+  if (abs(fibre.x - 0.5) > 1e-4) {
+    vec2 uv = vec2(fibre.y * 9.0 + 0.31, fibre.x * 0.9 + p.y * 0.6);
+    return texture2D(tDetail, uv).a * 0.7 + texture2D(tDetail, uv * vec2(3.7, 2.1) + 0.53).r * 0.3;
+  }
+  vec2 uv = vec2((p.x + p.z) * 2.2 + 0.17, p.y * 16.0);
+  return texture2D(tDetail, uv).a * 0.7 + texture2D(tDetail, uv * vec2(2.3, 3.1) + 0.41).r * 0.3;
+}
+`;
+
 const VERT_PARS = /* glsl */ `
 attribute vec4 aTint;
 attribute vec3 aIn;
@@ -130,6 +146,11 @@ const VERT_MAIN = /* glsl */ `
         float taper = smoothstep(0.0, op2OpenFeather(t1, t2) * 0.6, inside);
         // A charred band keeps some of its flesh, burnt on to the bone in lumps: the rest sinks to nothing round them.
         pull = max(pull, taper * mix(1.0, 0.78 + 0.22 * smoothstep(OP2_CLING_MOST + 0.2, OP2_CLING_MOST + 0.02, lump), t2.z));
+      } else if ((oc >> 5) == ${OpenShape.patch}) {
+        // Under a patch torn to the bone the flesh left is drawn down on to it (on the trunk, on to the ribs): what
+        // clings there in shreds (the fragment stage) lies on the bone, and round the edge it comes down in a funnel.
+        // Not all of it is down: lumps of it lie across the bone (on the trunk, over the ribs).
+        pull = max(pull, smoothstep(-0.01, op2OpenFeather(t1, t2) * 1.4, inside) * mix(0.55, 1.0, step(0.45, lump)));
       }
       charV = max(charV, t2.z * step(-0.03, inside));
     }
@@ -171,6 +192,7 @@ ${WOUND_COMMON}
 ${OPEN_COMMON}
 ${OPEN_PATCHES}
 ${CLING}
+${SHREDS}
 vec4 op2Tri(vec3 p, vec3 w) {
   return texture2D(tDetail, p.zy) * w.x + texture2D(tDetail, p.xz) * w.y + texture2D(tDetail, p.xy) * w.z;
 }
@@ -252,9 +274,17 @@ if (vPart != ${Part.shard}) {
   if (sHole > 0.0 && sAir <= 0.0) discard;
   // The layers an opening took: muscle, then everything.
   if (vPart == ${Part.muscle}) {
-    // Charred flesh comes off the bone lump by lump, with a broken edge; raw flesh in a stripped band all goes.
+    // Charred flesh comes off the bone lump by lump, with a broken edge. Raw flesh is torn: where it comes down from
+    // the skin's edge to the bone it is in strands with gaps between, and past that only shreds of it cling to the bone,
+    // more near the edge than in the middle (the owner's review of stage 1: the old wounds' stringy meat).
     float lump = op2Lump(vBind) + (macro.a - 0.5) * 0.07;
-    if (sOpn.x > OP2_OPEN_MUSCLE && lump < mix(1.5, OP2_CLING_MOST, sOpn.y * sOpn.w)) discard;
+    float shreds = op2Shreds(vFibre, vBind) + (micro.a - 0.5) * 0.05;
+    float raw = 1.0 - sOpn.y;
+    if (sOpn.x > OP2_OPEN_MUSCLE) {
+      bool burntOn = lump >= mix(1.5, OP2_CLING_MOST, sOpn.y * sOpn.w);
+      bool clings = raw > 0.5 && shreds > mix(0.5, 0.58, smoothstep(0.01, 0.08, sOpn.z));
+      if (!burntOn && !clings) discard;
+    } else if (raw > 0.5 && shreds < smoothstep(OP2_OPEN_SKIN + 0.06, OP2_OPEN_MUSCLE, sOpn.x) * 0.44) discard;
     if (lump < op2Gone(vFire.x, vFibre.z)) discard;
   } else if (sOpn.x > (isBone ? OP2_OPEN_BONE : OP2_OPEN_BONE - 0.08)) discard;
 }
@@ -306,10 +336,16 @@ if (vPart == ${Part.muscle}) {
   // The fat under the skin, as a pale line where the skin stops.
   float fatLine = sOpn.z > 0.0 && gl_FrontFacing ? 1.0 - smoothstep(0.0005, 0.003 + macro.a * 0.003, sOpn.z) : 0.0;
   sAlb = mix(sAlb, vec3(0.36, 0.23, 0.12) * (0.8 + micro.a * 0.4), fatLine * 0.45);
-  // In the open it is less of a mirror and less ridged than down a hole: wet over fine ridges under a hard light is
-  // all sparkle.
-  sRough = mix(0.22, 0.42, streak) + tendon * 0.12 + sAir * 0.16;
-  sHeight = (streak - 0.5) * mix(0.005, 0.0016, sAir);
+  // Torn: stringy, the fibres standing apart, pale and wet along each strand and dark between them (the old wounds'
+  // look the owner chose over stage 1's), most where it was torn from the skin and on what clings to the bone.
+  float fine = texture2D(tDetail, vec2(vFibre.y * 41.0 + vBind.x * 3.0 + 0.11, vFibre.x * 2.3 + vBind.y * 2.0)).r;
+  float string = smoothstep(0.55, 0.8, fine * 0.6 + streak * 0.4);
+  float tornHere = max(smoothstep(OP2_OPEN_SKIN + 0.02, OP2_OPEN_MUSCLE, sOpn.x), sAir * 0.6) * (1.0 - sOpn.y);
+  sAlb = mix(sAlb, vec3(0.36, 0.09, 0.08), string * tornHere * 0.45);
+  sAlb *= 1.0 - smoothstep(0.38, 0.18, fine * 0.6 + streak * 0.4) * tornHere * 0.4;
+  // In the open it is wet over fine ridges: it catches the light along each strand.
+  sRough = mix(0.22, 0.42, streak) + tendon * 0.12 + sAir * 0.05 - string * tornHere * 0.1;
+  sHeight = (streak - 0.5) * mix(0.005, 0.003, sAir) + (string - 0.5) * 0.0016 * tornHere;
   // Charred: a black-brown crust, lumpy, split, darker in its fibres. Dark red deep in the splits; they glow while hot.
   vec3 crust = mix(vec3(0.055, 0.037, 0.029), vec3(0.02, 0.016, 0.014), smoothstep(0.25, 0.7, streak * 0.6 + macro.r * 0.4));
   crust = mix(crust, vec3(0.078, 0.053, 0.04), smoothstep(0.6, 0.8, macro.a * 0.6 + micro.r * 0.4) * 0.6);
@@ -323,8 +359,13 @@ if (vPart == ${Part.muscle}) {
   bool tooth = vPart == ${Part.tooth};
   // Never clean. Blood sits on it in a film, and the bone shows through where it has run off.
   // In the open it has mostly run off: stains, not a coat.
-  float film = smoothstep(mix(0.34, 0.38, sAir), mix(0.62, 0.78, sAir), macro.a * 0.55 + micro.a * 0.45) * (tooth ? 0.4 : 1.0);
-  sAlb = mix(vTint * (0.6 + micro.r * 0.22 + macro.r * 0.14), vec3(0.11, 0.011, 0.009), film * mix(0.82, 0.58, sAir));
+  // Near where it was torn from the meat (within a few centimetres of a round's opening's edge) it is coated.
+  float coat = (1.0 - sOpn.y) * (1.0 - smoothstep(0.03, 0.09, sOpn.z)) * step(-0.5, sOpn.z) * (tooth ? 0.3 : 1.0);
+  float film = smoothstep(mix(0.34, 0.36, sAir) - coat * 0.22, mix(0.62, 0.7, sAir) - coat * 0.12, macro.a * 0.55 + micro.a * 0.45) * (tooth ? 0.4 : 1.0);
+  sAlb = mix(vTint * (0.6 + micro.r * 0.22 + macro.r * 0.14), vec3(0.11, 0.011, 0.009), film * mix(0.82, 0.74, sAir));
+  // Torn meat stuck to it in threads, by its own grain, where it was torn from the meat.
+  float threads = smoothstep(0.52, 0.66, texture2D(tDetail, vec2(vBind.x * 31.0 + vBind.z * 23.0, vBind.y * 6.0 + 0.4)).a) * coat;
+  sAlb = mix(sAlb, vec3(0.24, 0.022, 0.02), threads * 0.9);
   sRough = mix(tooth ? 0.3 : 0.42, 0.2, film);
   sHeight = (micro.a - 0.5) * mix(0.0016, 0.0006, sAir);
   // Charred: sooty grey-brown, black in patches, never cream; a hollow stays a hollow. Teeth keep some of their pale.
