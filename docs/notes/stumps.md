@@ -1,6 +1,6 @@
 # Generic head and neck stumps
 
-`src/gore/stumps/`. Six gore models that fit any humanoid of flesh: five **partial decapitations** (what is left on the
+`src/gore/stumps/`. The torn limb stumps are in "Limb stumps" below. First, six gore models that fit any humanoid of flesh: five **partial decapitations** (what is left on the
 neck when part of the head is gone) and one **neck hole** (a whole decapitation, seen from above). Built in code, once,
 at load; no baked assets, no textures.
 
@@ -109,6 +109,123 @@ Sizes in the cast, for scale: body scale 0.96 (Leaper) to 1.72 (Juggernaut); nec
 - **Frost / wound book:** `setFrost`, `setBloodiness`, and the wound book do not currently reach stump materials.
 - **Helmets and gear on the head** are hidden by `standIn` as before. The Husk's hoses and jaw cage are skinned to his
   body and stay, hanging where the head was.
+
+## Limb stumps (gore overhaul 2, stage 2c, 2026-12-02)
+
+`limb.ts` (the models), `limbs.ts` (which one a hit gives, the fits, where one is put). A limb shot off is torn off: the
+body keeps a torn stump at the joint and the limb that left carries the matching torn end. **Switch: `?tornstumps=0`**
+(`DevFlags.tornStumps`) puts back the baked cap, one smooth lump a joint.
+
+Look at them: `/?sandbox=limbstumps&arch=trooper&cut=foreArmL&tear=snap` (`src/sandbox/limbstumps.ts`; the header lists
+the parameters: `old=1` for the baked cap, `view=limb` for the loose limb's end, `clay=1` for the model alone, `burn=0.9`,
+`lod=1|2`). Photograph them in the game: `tools/scripts/gore2c-proof.mjs` (Test Range; every joint on a Trooper and a
+Husk, a far shot, and `SHEET=1` for `tools/sheet.mjs`).
+
+### What one is
+
+One builder (`buildLimbSoup(spec)`) makes them all, from the head stumps' kit:
+
+- **A torn collar of skin** with thickness and its line of fat (in runs, not a ring), cut along an edge that is uneven by
+  centimetres: tongues that peel outward and thin, bites, notched sides. Blood soaked back from the edge in streaks. Its
+  foot is drawn in under the body's own skin, so it comes out of that skin as it folds away and is never a cuff round it.
+- **Muscle in sheets**: muscle lies in sheaths round the bone and tears as sheets, so it is two or three rings of thick
+  sheet inside one another, each off-centre and lopsided, split into bellies by deep slits, every belly torn off at its own
+  height with a toothed edge, a few narrow tongues drawn out long. Shreds (flat ragged ribbons) and strings stand off the
+  tops. Dark meat lies under it all.
+- **Thin bone** with the end the tear gave it: a hollow shaft broken into spikes with red spongy bone in the break and
+  the marrow dark in it (`splinter`), the ball of an upper arm or a thigh (`ball`), the cup it came out of (`socket`), the
+  two knuckles of an elbow or a knee (`condyles`), a blunt end with its cartilage (`stub`), a cluster of small bones
+  (`nubs`). A forearm and a shin have two. Shreds of meat cling to it.
+- **Pale tendons** off the bone end and **strips of skin** left hanging from the edge.
+
+Four tears, each on both sides of the cut at each of six joints (shoulder, elbow, wrist, hip, knee, ankle): 48 models.
+
+| Tear | What it is | Which hits |
+|---|---|---|
+| `pull` | Out of its joint: the bone end bare and whole, muscle and tendon drawn out long | Light rounds, some blades |
+| `snap` | The bone broke: a long splinter with its marrow showing, one long tongue of skin | Heavy rounds (150 damage or force 100 and up) |
+| `shred` | Chewed short and ragged all round, the bone shattered, many hanging strips | Shotguns and blasts |
+| `flap` | Torn across on a slant: low on one side, a long flap on the other, the bone bare a long way | Blades and clubs, some of every gun |
+
+**The pick is the hit's** (`chooseLimbTear`): its type, and a hash of the gun and of the point in millimetres
+(`seedOf`, as a broken trunk's pieces are seeded), with the amount and force read in tenths. All of that crosses the
+co-op wire with the cut, so every screen mounts the same stump and nothing new is sent. A limb that only dropped on a
+guest because its `sever` event never came (`replicas.ts`) picks its own.
+
+### Space, fit, mounting
+
+A model is built on a round limb of radius `LIMB_R` (0.07, the neck's), **+Y out of what is left** (on the body, down
+the limb that has gone; on the loose limb, back toward the body), the joint at the origin, reaching 0.1 back under the
+skin. The tear lies 26 mm past the joint (`LIFT`): the body's own skin does not end at a joint, what was weighted to the
+limb folds into a blunt cone that reaches a centimetre or two past it, and the meat has to lie over that.
+
+```ts
+const joint = limbJointOf(bone)!;                         // 'elbow' for a forearm bone
+const tear = chooseLimbTear(damage);
+const fit = limbFitFor(char.archetype, char.rig, bone);   // { r: [half width, half depth], body, limb } in metres, sRGB
+const mesh = buildLimbStump(joint, tear, 'body', fit, { patch, look, charred, mirror: limbIsRight(bone) });
+placeLimbStump(mesh, char.rig, bone, 'body');             // position and turn in the frame of the bone it hangs on
+char.hideLimb(bone, false);                               // no baked cap
+char.attachProp(char.rig.bones[bone].parent, mesh, true); // follows the ragdoll, goes at reset, baked with the corpse
+```
+
+`Gore.sever` does this (`tearLimb`), and hangs the `'limb'` side on the loose limb with `SeveredPart.mountEnd(bone,
+mesh, tuck)`, which hides the limb's baked cap and folds the body's skin on the limb to a point *inside* it (a limb's
+width down from the cut) instead of out of the cut, where at a shoulder it stood out as spikes.
+
+- **Fit.** The mesh is scaled, not rebuilt: x and z by the limb's half width and half depth over `LIMB_R` (never more
+  than a fifth apart), y by their mean, x negative for his right. `LIMB_FITS` has a row for each of the 18 humanoids of
+  flesh, read off their meshes (`__limbstumps.measureAll()` in the sandbox): the 85th percentile of the limb's skin just
+  past the joint (on the bone above at a wrist or ankle), capped at 1.5 capsules, and the colours baked on the vertices
+  each side of the cut (lifted 1.45, drawn at 0.82). An archetype with no row is fitted from the capsule its limb is hit
+  by. Checked by eye on the Trooper and the Husk only; the Husk's colours are set by hand.
+- **Frame** (`limbFrame`): on the body the stump carries on the way the bone above runs; at a hip the way the thigh
+  hung; at a shoulder between the way the arm hung and straight out from the trunk. The limb's end faces the other way,
+  and an upper arm's stands half a limb's width out, clear of the ball of shoulder it carries.
+- **A limb put back** (`Character.restoreLimb`, Misprint's winch) takes its stump off (`userData.limbStumpOf`).
+- **Machines, the waist, and rigs that are not a man's** keep their baked caps.
+
+### Levels of detail and cost
+
+| Level | Triangles | Drawn |
+|---|---|---|
+| 0 | 3,250 to 5,400 | Up close: a body within 26 m, a settled corpse within 4 to 7 m |
+| 1 | 1,290 to 2,150 | The same outline and bones in fewer triangles: past that |
+| 2 | 50 to 80 | A collar with its torn outline, a red cap, a pale stick: a body past 60 m |
+
+`propLodsMap` carries the three for `Character.setLod`. A loose limb has no level of its own, so its end picks one by
+its distance from the camera each time it is drawn (`limbStumpAutoLod`: 6 m, 24 m). The far batch gets level 2 with its
+colours painted in (`limbStumpFarGeometry`, through `registerFarPropGeometry`); it is under 100 vertices, so a limb's
+slot still holds the limb. One mesh, one material (the stumps' own, with `limb: true`: muscle drawn as fibres standing
+apart with dark between them and threads of sinew), one draw. All 144 geometries are built at load (`warmLimbStumps`,
+from `Gore.warm`): about 0.3 s.
+
+Measured (`tools/scripts/gore2c-bench.mjs`, 12 Troopers at 3 to 8 m each with an arm off at the elbow and a leg at the
+knee, their loose limbs beside them, 46 stumps on screen, dpr 2, RTX 4090): 76 draws against 28 with the baked caps
+(one a stump), 620,000 triangles against 532,000 up close, 244,000 against 268,000 at the next level; the frame time
+difference is inside the noise on this GPU (under 0.5 ms either way). Not measured on the owner's M1: about 50 more draws
+and 90,000 more triangles in that worst case.
+
+### Charred bodies (for stage 3)
+
+- A stump mounted on a body **already burnt** is built charred: `buildLimbStump(..., { charred: true })`. `Gore.tearLimb`
+  passes `fire.sooted(char)`.
+- A stump on a body **that chars later** is switched by `charKit`, as every prop is: the stump material registers its
+  charred twin (`registerCharredResolver`), so `Character.setBurn` past `KIT_CHARS_AT` and `SeveredPart.setBurn` do it.
+  `charredVariant(mesh.material)` is the same switch by hand.
+- The far-batch copy is painted charred from the material (`limbStumpFarGeometry(..., charred)`).
+- The look is the head stumps': matt charcoal-brown, bone a hair paler, no blood, no shine (`uStumpChar`).
+
+### Tests
+
+`limbs.test.ts`: every joint, tear and side builds at three levels inside its triangle limits with every attribute in
+range; the skin edge is uneven by more than 22 mm and bone stands out past the tear; the same spec gives the same model;
+the tear is read from the hit (shotguns shred, heavy rounds snap, blades never shred) and is the same after the hit has
+crossed the wire in millimetres and tenths; a fit for every humanoid of flesh near its capsule's size, and a fallback from
+the rig; scale, mirror, levels of detail, the charred look, the far copy; frames and placement.
+`limbWiring.test.ts`: through `Gore.sever` on test bodies: the stump the hit picks on the bone above, fitted, no baked cap,
+the matching end on the loose limb, his right mirrored, every joint, the same on a second screen, bone thrown with it,
+the switches, machines and the waist left alone.
 
 ## How it is built
 

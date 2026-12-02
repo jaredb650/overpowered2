@@ -55,6 +55,8 @@ import {
   buildStump, fitFor, STUMP_KINDS, stumpFarGeometry, stumpGeometry, stumpMaterial,
   type PartialStumpKind, type StumpPatch,
 } from './stumps';
+import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
+import { bonesFor, type BoneThrow } from './bonekit';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -524,6 +526,12 @@ const _v5 = new THREE.Vector3();
 /** Stage 2b's openings (`openFromHit`, `tearStrip`, `worsenTrunk`): kept apart from the scratch above. */
 const _ov = new THREE.Vector3();
 const _ov2 = new THREE.Vector3();
+/** Scratch for the bone kit's throws (gore overhaul 2c). */
+const _bv = new THREE.Vector3();
+const _bv2 = new THREE.Vector3();
+const _bq = new THREE.Quaternion();
+/** A frame's hits on one body weighing this much together knock flecks of bone out of it: `openings.ts`' own scale. */
+const FLECK_WEIGHT = 45;
 const _gibHips = new THREE.Vector3();
 const _gibChest = new THREE.Vector3();
 const _gibBlastDir = new THREE.Vector3();
@@ -2002,6 +2010,11 @@ export class Gore implements GoreSystem {
       _ov.y += rand(0.4, 1.8);
       this.chunks.spawn('meat', point.x, point.y, point.z, _ov.x, _ov.y, _ov.z, rand(0.018, 0.04) * scale);
     }
+    // And a splinter or two of the bone it was stripped to (gore overhaul 2c).
+    if (DevFlags.boneShards && canStump(char)) {
+      this.throwBone(bonesFor('strip', seedOf(damage) + (share < 1 ? 1 : 0)), point, damage.dir, scale, 0.8);
+      if (!dry) this.ctx.fx.boneFlecks?.(point, damage.dir, share < 1 ? 3 : 6);
+    }
     this.chunks.char = 0;
     if (dry) this.ashPuff(point, 1, this.fire.heatOf(char));
     else {
@@ -2165,8 +2178,10 @@ export class Gore implements GoreSystem {
     // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end.
     const dry = this.fire.sooted(char);
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
+    // A limb shot off is torn off (gore overhaul 2c): a torn stump on the body and a torn end on the limb, not the cap.
+    const torn = region === 'head' ? null : this.tearLimb(char, piece, bone, damage);
     if (region === 'head') this.hideNeck(char, bone);
-    else char.hideLimb(bone);
+    else if (!torn) char.hideLimb(bone);
     this.fire.split(char, piece, _mask);
     const living = !body || body.down !== null;
     const torso = region === 'abdomen' && living && canCrawl(char) ? this.startCrawl(limb) : undefined;
@@ -2210,8 +2225,96 @@ export class Gore implements GoreSystem {
       }
     }
     this.woundEffects(char, bone, stump, damage, dry);
+    if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
     return torso ? { regions, stump, torso } : { regions, stump };
+  }
+
+  /**
+   * Gore overhaul 2, stage 2c (stumps/limbs.ts): the limb at `bone` leaves torn, not capped. Hides it without the baked
+   * cap, mounts the torn stump on the bone above it and the matching torn end on the loose limb. Which tear is read from
+   * the hit alone (`chooseLimbTear`), so every co-op screen mounts the same one. Null where the baked cap stays: a machine,
+   * a rig that is not a man's, a waist, or `?tornstumps=0`; the caller then hides the limb as before.
+   */
+  private tearLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, damage: DamageInfo): LimbTear | null {
+    const joint = limbJointOf(bone);
+    const def = char.rig.bones[bone];
+    if (!DevFlags.tornStumps || !joint || !def || def.parent < 0 || !canStump(char)) return null;
+    const tear = chooseLimbTear(damage);
+    const fit = limbFitFor(char.archetype, char.rig, bone);
+    // As burnt as the body: a stump made on a charred body is charred from the start.
+    const o = { patch: this.stumpPatch(), look: this.fitForChar(char).look, charred: this.fire.sooted(char), mirror: limbIsRight(bone) };
+    char.hideLimb(bone, false);
+    const stump = buildLimbStump(joint, tear, 'body', fit, o);
+    placeLimbStump(stump, char.rig, bone, 'body');
+    char.attachProp(def.parent, stump, true);
+    const end = buildLimbStump(joint, tear, 'limb', fit, o);
+    placeLimbStump(end, char.rig, bone, 'limb');
+    // A loose limb has no level of detail of its own: its torn end picks one by how far off it is drawn from.
+    limbStumpAutoLod(end);
+    const part = piece as SeveredLimb & { mountEnd?(bone: number, prop: THREE.Object3D, tuck?: THREE.Vector3): void };
+    // The body's skin on the limb folds to a point inside it, a limb's width down from the cut, not out of the cut.
+    if (part.mountEnd) part.mountEnd(bone, end, _bv.set(0, -(fit.r[0] + fit.r[1]) * 0.5, 0).applyQuaternion(end.quaternion));
+    else piece.bones[bone]?.add(end);
+    return tear;
+  }
+
+  /**
+   * Bone out of a limb cut (gore overhaul 2c, bonekit.ts): two or three pieces of the bones that broke with lumps of the
+   * meat round them, pale flecks, and the crack of it. As burnt as the body.
+   */
+  private cutBones(char: CharacterInstance, bone: number, at: THREE.Vector3, damage: DamageInfo, tear: LimbTear | null, dry: boolean): void {
+    const joint = limbJointOf(bone);
+    if (!DevFlags.boneShards || !joint || !canStump(char)) return;
+    const scale = char.rig.height / 1.85;
+    this.chunks.char = this.burnOf(char);
+    this.throwBone(bonesFor('cut', seedOf(damage), joint, tear ?? chooseLimbTear(damage)), at, damage.dir, scale, 1);
+    for (let i = 0; i < (Math.random() < 0.5 ? 2 : 3); i++) {
+      randomInCone(damage.dir, 0.8, _bv).multiplyScalar(rand(2, 5));
+      _bv.y += rand(0.6, 2.2);
+      this.chunks.spawn('meat', at.x, at.y, at.z, _bv.x, _bv.y, _bv.z, rand(0.02, 0.042) * scale);
+    }
+    this.chunks.char = 0;
+    if (!dry) this.ctx.fx.boneFlecks?.(at, damage.dir, 9);
+    this.ctx.audio.play('bone_snap', { position: at, volume: 0.95, pitchJitter: 0.1 });
+    if (damage.type === 'pellet' || damage.type === 'explosive' || damage.amount >= 150) {
+      this.ctx.audio.play('skull_fragments', { position: at, volume: 0.5, pitch: 1.18, pitchJitter: 0.1, delay: 0.05 });
+    }
+  }
+
+  /** Throws pieces of the bone kit out of `at`, on along `dir` and up, each turned its own way. */
+  private throwBone(list: readonly BoneThrow[], at: THREE.Vector3, dir: THREE.Vector3, scale: number, push: number): void {
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i]!;
+      // Wide of the shot and well up: bone that only went on behind the body would never be seen from where it was fired.
+      randomInCone(dir, 1.15, _bv).multiplyScalar(rand(2.2, 5.5) * push);
+      _bv.y += rand(1.4, 3.4);
+      _bq.setFromUnitVectors(_up, randomUnit(_bv2));
+      this.chunks.spawn(b.kind, at.x, at.y, at.z, _bv.x, _bv.y, _bv.z, b.size * scale, _bq, 22);
+    }
+  }
+
+  /** What a body's hits have weighed this frame, toward knocking flecks of bone out of it (`frameCrosses`). */
+  private readonly fleckWeight = new WeakMap<CharacterInstance, { wf: number; we: number }>();
+
+  /**
+   * Bone out of a hit that did not cut (gore overhaul 2c): a joint it broke gives a splinter, and a heavy hit (an Ultra
+   * Mag round, a shotgun's blast taken together; never one SMG round) knocks pale flecks out with the blood.
+   */
+  private boneFromHit(char: CharacterInstance, damage: DamageInfo, broke: boolean): void {
+    if (!DevFlags.boneShards || !canStump(char) || this.fire.sooted(char)) return;
+    if (damage.type !== 'bullet' && damage.type !== 'pellet' && damage.type !== 'explosive' && damage.type !== 'melee') return;
+    if (broke) {
+      this.chunks.char = this.burnOf(char);
+      this.throwBone(bonesFor('break', seedOf(damage)), damage.point, damage.dir, char.rig.height / 1.85, 0.7);
+      this.chunks.char = 0;
+    }
+    let acc = this.fleckWeight.get(char);
+    if (!acc) this.fleckWeight.set(char, acc = { wf: -1, we: 0 });
+    const weight = hitWeight(damage);
+    if (frameCrosses(acc, this.ctx.time.frame ?? this.ctx.time.elapsed, weight, FLECK_WEIGHT)) {
+      this.ctx.fx.boneFlecks?.(damage.point, damage.dir, weight >= 250 ? 8 : 5);
+    }
   }
 
   /** A severed part from the pool, after making room for it among limbs of the same archetype. */
@@ -2271,6 +2374,7 @@ export class Gore implements GoreSystem {
     this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
     const broke = this.wounds.broke;
+    if (damage.bone !== undefined && damage.bone >= 0) this.boneFromHit(char, damage, broke);
     if (damage.bone !== undefined) this.openFromHit(char, damage, damage.bone, damage.point, opts?.holdOpen === true);
     // Burnt past the soot line, a body gives ash where it is struck: fire seals what it burns.
     if (isMachine(char)) return broke;
@@ -2908,6 +3012,8 @@ export class Gore implements GoreSystem {
   warm(): void {
     // The blood rope every flying piece now trails: compiled here, not on the first gib.
     this.spurts.warm();
+    // The torn limb stumps (gore overhaul 2c): every model built here, so that no cut waits for one.
+    if (DevFlags.tornStumps) warmLimbStumps();
     const library = this.ctx.characters;
     if (!library?.archetypes) return;
     let warmed = false;
@@ -3209,6 +3315,18 @@ export class Gore implements GoreSystem {
     this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
     // And it is gone from the chest it came out of: the lung on the side the round left by.
     char.takeOrgan?.(organ, side === 'L');
+    // More of his cage goes with it than two of its fragments (gore overhaul 2c, bonekit.ts): another rib piece or the
+    // breastbone from a chest, and a flat shard and splinters either way.
+    if (DevFlags.boneShards && canStump(char)) {
+      if (!belly) {
+        randomInCone(dir, 0.4, _bv).multiplyScalar(rand(3.5, 6.5));
+        _bv.y += rand(1, 2.6);
+        _bq.setFromUnitVectors(_up, randomUnit(_bv2));
+        this.chunks.spawn(Math.random() < 0.5 ? 'sternum' : BLOWN_RIBS[side === 'L' ? 'R' : 'L']![1]!, exit.x, exit.y, exit.z, _bv.x, _bv.y, _bv.z, scale, _bq, 12);
+      }
+      this.throwBone(bonesFor('blowout', seedOf(damage) + 7), exit, dir, scale, 1.2);
+      if (!dry) this.ctx.fx.boneFlecks?.(exit, dir, 8);
+    }
     this.chunks.char = 0;
     if (dry) {
       this.ashPuff(exit, 3);
@@ -3782,7 +3900,8 @@ export class Gore implements GoreSystem {
     const parts = limb.machine ? 0 : this.throwParts(limb, damage, burn);
     for (let i = 0; i < (parts > 0 ? 4 : 6); i++) {
       scatter(damage.dir, 5, 4, 6, _v);
-      const kind = limb.machine ? 'scrap' : (i < 2 ? 'bone' : 'meat');
+      // A limb coming apart throws its bones as the kit's pieces (gore overhaul 2c), not as the one plain splinter.
+      const kind = limb.machine ? 'scrap' : i >= 2 ? 'meat' : !DevFlags.boneShards ? 'bone' : i === 0 ? 'boneShaft' : 'boneSliver';
       this.chunks.spawn(kind, c.x, c.y, c.z, _v.x, _v.y, _v.z, parts > 0 ? rand(0.03, 0.05) : rand(0.04, 0.08));
     }
     this.chunks.char = 0;

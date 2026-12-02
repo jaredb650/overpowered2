@@ -934,6 +934,13 @@ export class Character implements CharacterInstance {
           this.activeCaps.delete(cap);
         }
       }
+      // A torn stump mounted where this limb left (gore/stumps/limbs.ts) goes when the limb is back.
+      for (let i = this.props.length - 1; i >= 0; i--) {
+        const p = this.props[i]!;
+        if (!p.untilReset || p.object.userData.limbStumpOf !== b) continue;
+        p.object.removeFromParent();
+        this.props.splice(i, 1);
+      }
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
@@ -2079,6 +2086,32 @@ export class SeveredPart implements SeveredLimb {
     if (needVerts > maxVerts - skin.verts || needIndices > maxIndices - skin.indices) return NOTHING;
     const hung = bakeHung(this.clones, out, vertex + skin.verts, index + skin.indices, maxVerts - skin.verts, maxIndices - skin.indices, skin.burn);
     return { verts: skin.verts + hung.verts, indices: skin.indices + hung.indices };
+  }
+
+  /**
+   * Hangs a torn end (gore/stumps/limbs.ts) on the limb's cut at `boneIndex`, the bone `pose` was given, in place of the
+   * baked cap that closes it. It goes when the limb is given back, chars with the limb, and is baked with it.
+   * `tuck`, in that bone's frame: where the skin that belonged to the body folds to, instead of the cut itself. Folded to
+   * the cut it stands out of the limb as a cone, wide at a shoulder or a hip; folded to a point inside the limb it is a
+   * hollow under the torn end.
+   */
+  mountEnd(boneIndex: number, prop: THREE.Object3D, tuck?: THREE.Vector3): void {
+    const cap = this.a.model.capByBone.get(boneIndex);
+    const capBone = cap ? this.allBones[cap.childCap]! : null;
+    if (capBone) capBone.scale.setScalar(COLLAPSED);
+    if (tuck) {
+      const root = this.bones[boneIndex]!;
+      // Every bone `pose` folded into the cut: those hung on the limb's first bone that are not its own chain's.
+      const chain = this.a.children[boneIndex]!;
+      for (let i = 0; i < this.allBones.length; i++) {
+        const b = this.allBones[i]!;
+        if (i !== boneIndex && b.parent === root && !chain.includes(i)) b.position.copy(tuck);
+      }
+    }
+    if (this.kitCharred) charKit(prop, true);
+    this.bones[boneIndex]!.add(prop);
+    this.clones.push(prop);
+    this.skeletonDirty = true;
   }
 
   /** Takes the pose of `src`'s chain from `boneIndex` down. */

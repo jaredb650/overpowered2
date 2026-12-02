@@ -792,6 +792,8 @@ export interface FxSystem extends GameSystem {
    * up and go. `size` 1 is a round's worth; `heat` 0..1 how hot the body still is (a few flakes glow while it is).
    */
   ashFlakes?(position: THREE.Vector3, size: number, heat: number): void;
+  /** Pale flecks of bone knocked out of a body by a heavy hit: `count` of them, most on along `dir` (fx/recipes/bone.ts). */
+  boneFlecks?(position: THREE.Vector3, dir: THREE.Vector3, count: number): void;
   /**
    * White phosphorus burning on a body (gore/phosphorus.ts): a white-hot dot `size` metres in radius living `life` seconds;
    * a spit of `count` short white sparks thrown out along `out` that bounce off `floor`; a puff of thick white smoke.

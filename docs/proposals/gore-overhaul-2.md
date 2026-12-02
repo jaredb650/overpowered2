@@ -125,6 +125,13 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
 - **2c (Fable, high):** torn limb stumps, three or four variants each for arm and leg, built with the head-stump kit, on
   the body and on the loose limb; a long-bone shard kit like the skull kit; meat and bone thrown on every cut; pale flecks
   on heavy hits.
+  **Done (`?tornstumps=0`, `?boneshards=0` for the old; `docs/notes/stumps.md`, "Limb stumps"; `docs/notes/gore.md`, "Torn
+  limbs and bone out of them").** Four tears (pulled out of the joint, snapped, shredded, torn across) at each of six
+  joints, on the body and on the limb, picked from the hit so every co-op screen agrees with nothing new on the wire;
+  fitted to all 18 humanoids of flesh from their own meshes; three levels of detail and a far-batch copy; a charred look.
+  Four kinds of bone piece, thrown on cuts (2 or 3), strips (1 or 2), broken joints (1) and chest blow-outs, with pale
+  flecks on heavy hits. 12 bodies with two limbs off each: 48 more draws and 90,000 more triangles up close, no
+  measurable frame time on the dev PC; not measured on the M1.
 
 ### Stage 3: fire
 

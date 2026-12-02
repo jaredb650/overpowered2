@@ -154,6 +154,18 @@ export const DevFlags = {
    */
   openWounds: on('openwounds'),
   /**
+   * Gore overhaul 2, stage 2c (gore/stumps/limbs.ts; docs/notes/stumps.md, "Limb stumps"): a limb shot off leaves a torn
+   * stump on the body and a torn end on the limb (ragged skin, muscle in shreds and strings, a bare or splintered bone),
+   * picked from the hit. Off (`?tornstumps=0`) is the baked cap of before: one smooth lump a joint.
+   */
+  tornStumps: on('tornstumps'),
+  /**
+   * Gore overhaul 2, stage 2c (gore/bonekit.ts; docs/notes/gore.md, "Bone out of limbs"): a limb cut throws pieces of its
+   * bones with meat, a strip and a broken joint a splinter, a chest blown open more of its cage, and a heavy hit knocks
+   * pale flecks of bone out. Off (`?boneshards=0`): none of that.
+   */
+  boneShards: on('boneshards'),
+  /**
    * Gore overhaul 2, the blood rethink (gore/surfaceBlood.ts; docs/notes/gore.md "Blood from the wounds"): blood gets onto
    * a body from its wounds, a soak growing out from each over seconds and thin streaks running down with gravity off the
    * nearest bodies, darker, with no body-wide splotches. Off (`?bloodflow=0`) is the blood of before 2 Dec 2026.

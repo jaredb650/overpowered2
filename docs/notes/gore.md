@@ -581,8 +581,9 @@ whichever body had died that frame: a grenade into a crowd left bodies frozen st
 ## Firearm cuts at joints
 
 `?limbRules=0` restores the old limb pools and cut rules. The default gives each hand and foot its own hit region,
-pool and wrist or ankle cut. Both sides of those cuts reuse a smaller baked elbow or knee cap. The game keeps the
-hands and feet on the same physics bodies until they come off.
+pool and wrist or ankle cut. Every cut leaves a torn stump and throws bone (stage 2c, "Torn limbs and bone out of
+them"; with `?tornstumps=0` both sides of a wrist or ankle cut reuse a smaller baked elbow or knee cap). The game keeps
+the hands and feet on the same physics bodies until they come off.
 
 A shot works on the pool of the segment it actually hits. When it empties a long-bone pool, the shot cuts at the nearer
 joint if it landed within the first or last quarter of the bone. The middle half strips the segment in place: a band of
@@ -690,6 +691,47 @@ draw it; the rest draw its lighter level, 11,000 triangles to 28,000, as any bod
 924,000 triangles uncapped, 821,000 at 6, 718,000 at 0; the frame time difference is within the noise on this GPU (0.2 to
 0.6 ms for all 12). On the owner's M1, at stage 1's estimate of about 0.35 ms a full inner body, the cap holds the full
 ones to about 2.1 ms however many bodies are open.
+
+## Torn limbs and bone out of them (gore overhaul 2, stage 2c, 2026-12-02)
+
+**Switches: `?tornstumps=0`** (`DevFlags.tornStumps`) puts back the baked cap on a cut limb; **`?boneshards=0`**
+(`DevFlags.boneShards`) throws no bone. Both default to the new.
+
+**Torn stumps.** A limb cut by `Gore.sever` leaves a torn stump on the body and a matching torn end on the limb, picked
+from the hit: `docs/notes/stumps.md`, "Limb stumps". Wrists and ankles have their own (lane 2a's scaled elbow and knee
+caps are gone with the switch on).
+
+**The bone kit** (`bonekit.ts`), a limb's bones in pieces as the skull kit is a head's. Four kinds, each one instanced
+draw in `ChunkField`, pooled, inside the cap of 72 moving pieces like every loose piece:
+
+| Kind | What | Slots (half in use at Standard) |
+|---|---|---:|
+| `boneShaft` | A length of shaft broken at both ends: hollow, spongy in the break, the marrow in it | 48 |
+| `boneSliver` | A long splinter off a shaft's wall | 72 |
+| `boneKnuckle` | A joint end: two knuckles on a stub of broken shaft | 24 |
+| `bonePlate` | A flat shard of shoulder blade or pelvis | 24 |
+
+What throws them (`bonesFor`, seeded from the hit):
+
+| Event | Bone | With it |
+|---|---|---|
+| A limb cut (`Gore.cutBones`) | 2 or 3: a splinter always; a joint end if it came out of its joint (`pull`, `flap`) or a length of shaft if the bone broke (`snap`, `shred`); a flat shard from a shoulder or hip, else maybe a second splinter | 2 or 3 lumps of meat, 9 flecks, `bone_snap`, and `skull_fragments` for a shotgun, a blast or a round of 150 and up |
+| A strip (`tearStrip`) | 1 or 2 splinters (1 for a band torn wider) | 3 or 6 flecks |
+| A joint broken in the body (`wound` when it breaks one) | 1 splinter | the `bone_snap` wounds.ts already plays |
+| A chest blown open (`blowOut`) | One more rib piece or the breastbone (a chest), a flat shard and 1 or 2 splinters | 8 flecks |
+| A loose limb shot apart (`burstLimb`) | A shaft and a splinter where it threw two plain splinters | |
+
+Pieces fly wide of the shot (a cone of 1.15 rad) and up at 2.2 to 5.5 m/s, so some come back toward the shooter. They
+are as burnt as the body (`ChunkField.char` is set round every throw; the kit's material is `cookable`), and leave no
+strand of blood in the air.
+
+**Flecks** (`fx.boneFlecks`, `fx/recipes/bone.ts`): pale chips 4 to 11 mm across on the chip layer, which fall, bounce
+and are gone in 0.9 to 1.7 s; at most 14 a call. A hit knocks 5 out (8 for a weight of 250 and up) when a body's hits in
+one frame first weigh 45 together (`hitWeight`, the scale strips use): an Ultra Mag round, a Gimlet round, a shotgun's
+blast as one; never one SMG round. Not from a body burnt past the soot line, and not from a hit a plate stopped.
+
+**Co-op: nothing new on the wire.** Which stump is the hit's own (its type, gun, point, amount and force all cross with
+the `sever` event). Bone and flecks are each screen's own, from the hits and events it already gets.
 
 ## Co-op: every screen makes its own (2026-11-18)
 

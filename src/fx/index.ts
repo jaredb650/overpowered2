@@ -27,6 +27,7 @@ import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
 import { ashFlakes } from './recipes/ash';
+import { boneFlecks } from './recipes/bone';
 import { phosSmoke, phosSpeck, phosSpit } from './recipes/phosphorus';
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
@@ -336,6 +337,10 @@ class Fx implements FxSystem {
 
   ashFlakes(position: THREE.Vector3, size: number, heat: number): void {
     ashFlakes(this.core, position.x, position.y, position.z, size, heat);
+  }
+
+  boneFlecks(position: THREE.Vector3, dir: THREE.Vector3, count: number): void {
+    boneFlecks(this.core, position, dir, count);
   }
 
   phosSpeck(position: THREE.Vector3, size: number, heat: number, life: number): void {
