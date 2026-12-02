@@ -25,6 +25,9 @@ import { BURN_CONCEPTS } from '../../burnt';
 import { NAME_LIST, NAME_POOLS, NameRoll, callName, poolOf, speakerTag } from './names';
 import { ChatterMemory, SPEAK_RATE, TIER_OF, rowsFor, score, type ChatterFacts, type Tier } from './rules';
 import { conceptOpen } from './condition';
+import { PERSONALITY_OF_SUFFIX, personalityOf } from './personality';
+import { readFileSync } from 'node:fs';
+import { makeWorld, man } from './testKit';
 
 vi.mock('../../attacks', async original => ({ ...(await original<object>()), say: vi.fn(), shout: vi.fn() }));
 
@@ -756,9 +759,59 @@ describe('one voice per man, for life', () => {
     const squad = new OutpostSquad(1, 'Alpha', {} as Outpost);
     const men = Array.from({ length: 6 }, () => new Soldier());
     for (const s of men) squad.join(s);
-    expect(men.map(s => s.voice)).toEqual([0, 1, 0, 1, 0, 1]);
+    // Four voices (t2 to t5), dealt in turn from the squad's id, so squad 1's leader is t3 and every four men in a row are all four.
+    expect(VOICE_COUNT).toBe(4);
+    expect(VOICES.slice(0, VOICE_COUNT)).toEqual(['t2', 't3', 't4', 't5']);
+    expect(men.map(s => s.voice)).toEqual([1, 2, 3, 0, 1, 2]);
+    expect(new Set(men.slice(0, 4).map(s => s.voice)).size).toBe(4);
     for (const s of men) if (s.buddy?.buddy === s) expect(s.voice).not.toBe(s.buddy.voice);
-    expect(VOICE_COUNT).toBe(2);
+    // Another squad starts its turn elsewhere: its leader is not always the same voice.
+    const bravo = new OutpostSquad(2, 'Bravo', {} as Outpost);
+    const second = Array.from({ length: 3 }, () => new Soldier());
+    for (const s of second) bravo.join(s);
+    expect(second[0]!.voice).not.toBe(men[0]!.voice);
+    for (const s of second) if (s.buddy?.buddy === s) expect(s.voice).not.toBe(s.buddy.voice);
+  });
+
+  it('says a personality row only in the voice that carries that personality, and its clip is in that voice', () => {
+    const { w, heard, soldiers, squads, o, comms } = makeWorld();
+    const squad = new OutpostSquad(4, 'Delta', o);
+    squads.push(squad);
+    const four = [0, 1, 2, 3].map(i => man(squad, soldiers, i, i * 2));
+    expect(new Set(four.map(s => s.voice))).toEqual(new Set([0, 1, 2, 3]));
+    const said = new Set<string>();
+    const kinds = ['taunt', 'cleared', 'helmetHeld', 'smallTalkReply', 'deathSeenReply'] as const;
+    for (let i = 0; i < 4000; i++) {
+      w.now = i * 3;
+      comms.say(kinds[i % kinds.length]!, four[(i >> 2) % 4]!, null, { personal: true });
+    }
+    let personal = 0;
+    for (const l of heard) {
+      if (l.row === undefined || l.row < 0) continue;
+      const r = RULES[l.row]!;
+      if (l.clip) expect(l.clip.endsWith(`.${VOICES[l.voice!]}`), l.clip).toBe(true);
+      if (!r.personality) continue;
+      personal++;
+      expect(personalityOf(l.voice!), r.id).toBe(r.personality);
+      said.add(r.personality);
+    }
+    expect(personal).toBeGreaterThan(10);
+    expect(said.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('ships a personality row\'s clips only in its own voice', () => {
+    const clips = (JSON.parse(readFileSync('public/audio/chatter/manifest.json', 'utf8')) as { clips: string[] }).clips;
+    const byId = new Map(RULES.map(r => [r.id, r]));
+    let checked = 0;
+    for (const c of clips) {
+      const dot = c.lastIndexOf('.');
+      const suffix = c.slice(dot + 1);
+      const r = byId.get(c.slice(0, dot).split('~')[0]!);
+      if (!r) continue;
+      checked++;
+      if (r.personality) expect(PERSONALITY_OF_SUFFIX[suffix], c).toBe(r.personality);
+    }
+    expect(checked).toBeGreaterThan(5000);
   });
 
   it('never changes his voice: not across many lines, a new squad, or the radio', () => {

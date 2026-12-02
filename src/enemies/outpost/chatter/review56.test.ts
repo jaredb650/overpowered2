@@ -610,7 +610,7 @@ describe('12. a cornered man\'s bravado taunts are his', () => {
     }
     const f = yard();
     const s = f.men[0]!;
-    // The Veteran's voice (the Rookie's, t4, is not dealt yet: VOICE_COUNT 2).
+    // The Veteran's voice.
     s.voice = VOICES.indexOf('t2');
     s.state = 'broken';
     s.corner = 'taunt';

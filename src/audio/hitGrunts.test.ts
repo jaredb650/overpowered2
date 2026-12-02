@@ -48,6 +48,17 @@ describe('soldier pain grunts', () => {
     expect(r.played[0]!.o.pitch).toBeCloseTo(0.7 * VOICE_PITCH[1]!, 5);
   });
 
+  it('gives each of the four soldier voices its own tilt, a few percent off the kind\'s pitch', () => {
+    expect(VOICE_PITCH).toHaveLength(4);
+    expect(new Set(VOICE_PITCH).size).toBe(4);
+    for (const p of VOICE_PITCH) expect(Math.abs(p - 1)).toBeLessThanOrEqual(0.07);
+    for (let v = 0; v < 4; v++) {
+      const r = rig({ voice: () => v, pitch: () => 1 });
+      r.grunts.hit(bullet(man()));
+      expect(r.played[0]!.o.pitch).toBeCloseTo(VOICE_PITCH[v]!, 5);
+    }
+  });
+
   it('is one grunt per man per GRUNT_GAP, however many rounds: a machine gun is not a grunt a round', () => {
     const r = rig();
     const e = man();

@@ -30,8 +30,11 @@ export const GRUNT_CAP = 3;
 export const GRUNT_RANGE = 55;
 /** The grunt's play volume, under the 0.7 of his dying line, and the take's own level is 0.2 against that one's 0.22. */
 export const GRUNT_VOLUME = 0.7;
-/** His voice's pitch, a few percent apart (index into chatter/voices.ts `VOICES`: `t2` and `t3`), on top of the kind's own. */
-export const VOICE_PITCH: readonly number[] = [0.97, 1.03];
+/**
+ * His voice's pitch, a few percent apart (index into chatter/voices.ts `VOICES`: `t2` Veteran, `t3` Stickler, `t4` Rookie a little
+ * higher and younger, `t5` Wiseguy a little lower), on top of the kind's own.
+ */
+export const VOICE_PITCH: readonly number[] = [0.97, 1.03, 1.06, 0.94];
 /** Longest take, seconds: how long a started grunt holds a slot. */
 const TAKE_SECONDS = 1.2;
 

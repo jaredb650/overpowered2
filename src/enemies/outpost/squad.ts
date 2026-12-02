@@ -274,10 +274,12 @@ export class OutpostSquad implements Squad {
     this.strength = Math.max(this.strength, this.members.length);
     if (!this.leader || this.outranks(s.role, this.leader.role)) this.leader = s;
     this.pair(s);
-    // His voice, once and for life: the other one from his buddy's, or dealt in turn, so a squad sounds like several men.
+    // His voice, once and for life: the next one from his buddy's, or dealt in turn from a place that moves with the squad's id
+    // (so a leader is not always the same voice, and a squad of three still meets the fourth voice elsewhere), so a squad sounds
+    // like several men.
     if (s.voice < 0) {
       const b = s.buddy;
-      s.voice = b && b.buddy === s && b.voice >= 0 ? (b.voice + 1) % VOICE_COUNT : (this.members.length - 1) % VOICE_COUNT;
+      s.voice = b && b.buddy === s && b.voice >= 0 ? (b.voice + 1) % VOICE_COUNT : (this.id + this.members.length - 1) % VOICE_COUNT;
     }
     // The first rifleman who is not the leader carries the radio; the leader only until somebody else can.
     const r = this.radioman;

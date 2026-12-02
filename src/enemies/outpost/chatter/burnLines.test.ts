@@ -15,7 +15,7 @@ import { OutpostSquad } from '../squad';
 import { RULES } from './lines';
 import { rowsFor } from './rules';
 import { pickBurnRow } from './burnRows';
-import { VOICED } from './voices';
+import { VOICED, VOICES } from './voices';
 
 /** The burn rows, in script order (docs/proposals/burn-lines-script.md). */
 const BURN_ROWS = RULES.map((r, i) => ({ r, i })).filter(({ r }) => BURN_CONCEPTS.has(r.concept));
@@ -54,14 +54,14 @@ function burning(squad: OutpostSquad, soldiers: Soldier[], voice: number, over: 
 }
 
 describe('a burnt man\'s words (the rows)', () => {
-  it('has the 36 lines of the approved script, each in both soldier voices, with a hold as long as the longer take', () => {
+  it('has the 36 lines of the approved script, each in all four soldier voices, with a hold as long as the longest take', () => {
     expect(BURN_ROWS).toHaveLength(36);
     const manifest = new Set((JSON.parse(readFileSync('public/audio/chatter/manifest.json', 'utf8')) as { clips: string[] }).clips);
     const count: Record<string, number> = {};
     for (const { r } of BURN_ROWS) {
       count[r.concept] = (count[r.concept] ?? 0) + 1;
       expect(r.criteria.burnt, r.id).toBe(true);
-      for (const v of ['t2', 't3']) expect(manifest.has(`${r.id}.${v}`), `${r.id}.${v}`).toBe(true);
+      for (const v of ['t2', 't3', 't4', 't5']) expect(manifest.has(`${r.id}.${v}`), `${r.id}.${v}`).toBe(true);
       expect(r.hold, r.id).toBeGreaterThan(0.6);
       expect(r.hold, r.id).toBeLessThan(5);
     }
@@ -131,7 +131,7 @@ describe('a burnt man\'s words (Comms.burnLine)', () => {
       const r = RULES[l.row!]!;
       expect(r.concept).toBe(l.enemy === a.e ? 'burnFire' : 'burnWP');
       expect(l.voice).toBe(l.enemy === a.e ? 0 : 1);
-      expect(l.clip).toBe(`${r.id}.${l.voice === 0 ? 't2' : 't3'}`);
+      expect(l.clip).toBe(`${r.id}.${VOICES[l.voice!]}`);
       expect(lastBy.get(l.enemy), r.id).not.toBe(r.id);
       lastBy.set(l.enemy, r.id);
       const before = textAt.get(r.text);

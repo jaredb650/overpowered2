@@ -20,7 +20,7 @@ import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
 import { listener } from './chatter/radio';
 import { reactToCall, setReactedInSay } from './chatter/listeners';
-import { VOICED, clipFor } from './chatter/voices';
+import { VOICED, VOICE_COUNT, clipFor } from './chatter/voices';
 import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
 import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
@@ -656,7 +656,7 @@ export class Comms {
     line.text = text;
     line.row = line.dead = -1;
     line.slots = null;
-    line.voice = s ? s.voice : clip ? (this.relayVoice++ & 1) : -1;
+    line.voice = s ? s.voice : clip ? this.relayVoice++ % VOICE_COUNT : -1;
     line.clip = clip;
     line.radio = radio;
     line.ally = false;

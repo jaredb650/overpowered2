@@ -1,6 +1,7 @@
 /**
- * The squad comms voices (docs/design/squad-comms.md; stage I). Two of the owner's ElevenLabs voices, Trooper 2 and Trooper 3. Each
- * man is dealt one when he joins his first squad and keeps it for life: every line he says, radio, pain, grief or cut-off, is in it.
+ * The squad comms voices (docs/design/squad-comms.md; squad chatter 2). Four soldier voices: the owner's ElevenLabs Trooper 2 and
+ * Trooper 3 (`t2` Veteran, `t3` Stickler) and two Breeze TTS 2 voices (`t4` Rookie, `t5` Wiseguy; personalities.json). Each man is
+ * dealt one when he joins his first squad and keeps it for life: every line he says, radio, pain, grief or cut-off, is in it.
  *
  * A clip is `<row id>[~<slot values>].<voice>.<ext>` under `audio/chatter/`, listed in `manifest.json` there. Slot values are the
  * row's blanks in key order, spaces taken out, joined by '-': `ch.garrison.manDown.buddy.1~Patch.t2.mp3`. Only the values the voice
@@ -11,22 +12,24 @@ import { RULES } from './lines';
 
 /**
  * File suffixes for recorded chatter takes.
- * Indices 0..1 (`t2`, `t3`) are ground garrison troopers (`VOICE_COUNT = 2`).
- * Indices 2..11 are dedicated pilot, ace mini-boss, tank commander, and air-assault crew voices (see `docs/notes/voices.md`).
+ * Indices 0..3 (`t2` to `t5`) are ground garrison troopers (`VOICE_COUNT = 4`).
+ * Indices 4..13 are dedicated pilot, ace mini-boss, tank commander, and air-assault crew voices (see `docs/notes/voices.md`).
  */
 export const VOICES = [
   't2',     // 0:  trooper1 (Garrison Trooper 1)
   't3',     // 1:  trooper2 (Garrison Trooper 2)
-  'pmace',  // 2:  pilot_manic_ace (RESERVED: enemy F-22 Raptor Ace mini-boss only)
-  'psace',  // 3:  pilot_surgical_ace (RESERVED: enemy F-22 Raptor Ace mini-boss only)
-  'patc',   // 4:  pilot_serious_atc (Allied wingman lead, Hornet, Spectre AC-130)
-  'pvet',   // 5:  pilot_airline_vet (B-1 Lancer bomber, Warthog, Hornet, Fast-Rope Transport)
-  'pcow',   // 6:  pilot_gunship_cowboy (Warthog CAS, Harrier, Attack Chopper, Gunner Strike)
-  'prook',  // 7:  pilot_academy_rookie (Allied wingman 2, Harrier, Hornet)
-  'tsgt',   // 8:  tank_ironclad_sgt (Enemy Tank Commander)
-  'tbrawl', // 9:  tank_metal_brawler (Enemy Tank Commander)
-  'thull',  // 10: tank_hulldown_perf (Enemy Tank Commander)
-  'tchief', // 11: transport_crew_chief (Fast-Rope Transport, Door Gunner & Attack Chopper Crew)
+  't4',     // 2:  trooper3 (Breeze, the Rookie)
+  't5',     // 3:  trooper4 (Breeze, the Wiseguy)
+  'pmace',  // 4:  pilot_manic_ace (RESERVED: enemy F-22 Raptor Ace mini-boss only)
+  'psace',  // 5:  pilot_surgical_ace (RESERVED: enemy F-22 Raptor Ace mini-boss only)
+  'patc',   // 6:  pilot_serious_atc (Allied wingman lead, Hornet, Spectre AC-130)
+  'pvet',   // 7:  pilot_airline_vet (B-1 Lancer bomber, Warthog, Hornet, Fast-Rope Transport)
+  'pcow',   // 8:  pilot_gunship_cowboy (Warthog CAS, Harrier, Attack Chopper, Gunner Strike)
+  'prook',  // 9:  pilot_academy_rookie (Allied wingman 2, Harrier, Hornet)
+  'tsgt',   // 10: tank_ironclad_sgt (Enemy Tank Commander)
+  'tbrawl', // 11: tank_metal_brawler (Enemy Tank Commander)
+  'thull',  // 12: tank_hulldown_perf (Enemy Tank Commander)
+  'tchief', // 13: transport_crew_chief (Fast-Rope Transport, Door Gunner & Attack Chopper Crew)
 ] as const;
 
 export type VoiceSuffix = (typeof VOICES)[number];
@@ -39,8 +42,8 @@ export const BLACKLISTED_VOICES: ReadonlySet<string> = new Set([
   'ttruck', // transport_convoy_trucker
 ]);
 
-/** Ground squad trooper voice count (indices 0..1: t2, t3). */
-export const VOICE_COUNT = 2;
+/** Ground squad trooper voice count (indices 0..3: t2 to t5). */
+export const VOICE_COUNT = 4;
 
 /** Total chatter voice count including pilots, tank commanders, and transport crews. */
 export const ALL_VOICE_COUNT = VOICES.length;
@@ -49,16 +52,18 @@ export const ALL_VOICE_COUNT = VOICES.length;
 export const VOICE_INDEX: Readonly<Record<VoiceSuffix, number>> = {
   t2: 0,
   t3: 1,
-  pmace: 2,
-  psace: 3,
-  patc: 4,
-  pvet: 5,
-  pcow: 6,
-  prook: 7,
-  tsgt: 8,
-  tbrawl: 9,
-  thull: 10,
-  tchief: 11,
+  t4: 2,
+  t5: 3,
+  pmace: 4,
+  psace: 5,
+  patc: 6,
+  pvet: 7,
+  pcow: 8,
+  prook: 9,
+  tsgt: 10,
+  tbrawl: 11,
+  thull: 12,
+  tchief: 13,
 };
 
 /** What the voice pass renders for each blank. {dead} and {buddy} are nicknames, the names buddies use. */
