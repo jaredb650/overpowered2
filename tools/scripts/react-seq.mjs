@@ -50,6 +50,10 @@ const CASES = {
   // A rocket that does not kill.
   thrown: { id: 'trooper', steps: [0, 3, 6, 10, 15, 20, 26, 34, 44, 56, 72, 90], act: r => r.blast(3.2) },
   thrownup: { id: 'gunner', lead: 60, steps: [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330], act: r => r.blast(3.2) },
+  // Shot dead on its feet by one light round in the chest (the commonest death): it dies on its feet, on the body following
+  // its death stumble (gore.md, "On its feet"). From the front, and from behind.
+  shotdead: { id: 'trooper', steps: [0, 4, 8, 12, 18, 24, 30, 38, 46, 56, 70, 90], act: r => { r.target.health = 5; r.hit('chest', 18, 20); } },
+  shotdeadback: { id: 'trooper', flip: true, steps: [0, 4, 8, 12, 18, 24, 30, 38, 46, 56, 70, 90], act: r => { r.target.health = 5; r.hit('chest', 18, 20); } },
   // Twenty rounds a second into a body that dies on the third.
   dance: { id: 'trooper', steps: [0, 6, 12, 18, 24, 30, 36, 42, 50, 58, 66, 78], act: r => r.stream(3, 72) },
   husk: { id: 'husk', steps: [0, 8, 16, 24, 32, 40, 50, 60, 75, 90, 110, 130], act: r => r.hit('chest', 12, 60, r.shock(9)) },

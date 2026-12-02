@@ -41,6 +41,12 @@ export const StandTuning = {
   /** Seconds the animation takes to blend out of the pose it is handed back in. */
   standBlend: 0.25,
   /**
+   * The most flinch the animation it follows is given at the hit that put it here (`KnockdownOptions.react`): a rifle
+   * round's (`FLINCH_FLOOR.mid` in damage.ts). A heavier round's is in its stagger already, and the full 1.5 to 1.7 on top
+   * of the hardest stagger took a sixth to a quarter of them off their feet (gore.md, "On its feet").
+   */
+  flinchMost: 1.05,
+  /**
    * The whiplash at impact: arms, spine and head restart this weak at a hit that changes the body's speed by `pinYieldFull`,
    * in proportion for less, and come back to `holdDrive` over `rampSeconds`.
    */

@@ -16,6 +16,10 @@
  *   tripping over the barrier).
  * - Runs both living balance recovery (`stand` / `stumble`) and dying-on-feet (`staggerFall`)
  *   with decaying strength, rising step latency, wound clutching, and sideways crumple.
+ *
+ * OFF by default since 2026-12-02 (`DevFlags.balancer`, `?balancer=1` turns it on): its formula poses replaced the stagger
+ * and death animations a body on its feet follows, and it lost every hard stagger the animation-following body catches
+ * (docs/notes/gore.md, "On its feet: the animation under the body again"). Kept whole behind the switch for comparison.
  */
 import * as THREE from 'three';
 import { CG, type PhysicsSystem, type RayHit } from '../core/contracts';
@@ -34,8 +38,6 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const fade = (band: readonly number[], u: number, lead: number): number =>
   1 - smoothstep(Math.max(0, band[0]! - lead), Math.max(0.01, band[1]! - lead), u);
 
-/** Closed-loop Euphoria/RDR2 dynamic balancer. `?balancer=0` falls back to legacy ghost-pinned animation playback. */
-export const BALANCER_PASS = typeof location === 'undefined' || new URLSearchParams(location.search).get('balancer') !== '0';
 
 export const BalancerTuning = {
   /** Capture-point offset from feet midpoint (m * scale) that triggers a catch step. */

@@ -15,6 +15,7 @@ import { Character, SeveredPart, type ArchetypeData } from '../characters/Charac
 import { HumanoidAnimator } from '../characters/animation/HumanoidAnimator';
 import { HumanoidBone as B, type RigDef } from '../characters/rig';
 import type { Ctx } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { Crawler } from './crawl';
@@ -175,6 +176,8 @@ describe('1. Character probing passthrough & SeveredPart isolation', () => {
 
 describe('2. DynamicBalancer onFootstep finite coordinates', () => {
   it('invokes anim.onFootstep with finite (x, y, z, strength) on catch-step landings', () => {
+    // The balancer is off in the game since 2026-12-02 (`?balancer=1`); this is a test of it.
+    DevFlags.balancer = true;
     const scene = new THREE.Scene();
     const ctx = makeCtx({ physics, render: { scene } as unknown as Ctx['render'] });
     const gore = createGoreSystem(ctx);
@@ -226,6 +229,7 @@ describe('2. DynamicBalancer onFootstep finite coordinates', () => {
       expect(strength).toBeLessThanOrEqual(1);
     }
     gore.clear();
+    DevFlags.balancer = false;
   });
 });
 

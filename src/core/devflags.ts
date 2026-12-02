@@ -42,6 +42,12 @@ export const DevFlags = {
    * `aimspoil` (`?aimspoil=0`): a hit spoils an enemy's aim. `sway` (`?sway=0`): the struck part goes onto physics.
    */
   flinch: on('flinch'),
+  /**
+   * The closed-loop balancer (gore/balancer.ts, 22 Nov) drives a body on its feet, staggering or dying, with formula poses
+   * instead of the animation. OFF by default (2026-12-02): the body follows its stagger and death animations, as it did from
+   * 14 to 19 November. `?balancer=1` turns it on, to compare.
+   */
+  balancer: query?.get('balancer') === '1',
   clutch: on('clutch'),
   carry: on('carry'),
   aimspoil: on('aimspoil'),

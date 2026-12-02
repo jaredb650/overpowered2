@@ -15,8 +15,7 @@ import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
 import { ACTIVE } from '../contracts/select';
-import { BALANCER_PASS } from '../gore/balancer';
-import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type LimbStrength } from '../gore/muscles';
+import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type KnockdownOptions, type LimbStrength } from '../gore/muscles';
 import { standBudget, StandTuning } from '../gore/stand';
 import { STRUGGLE_PASS } from '../gore/reflex';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
@@ -79,10 +78,13 @@ const STAND_FROM = 0.35;
 /** What a head hit costs a body catching its balance, as a share of its health: at `StandTuning.hitCost`, any budget. */
 const HEAD_COST = 2;
 /**
- * Maximum combined entry speed (m/s) allowed into active balance recovery. Raised from 5 to 11 so heavy knockbacks
- * enter active ragdoll dynamically instead of dropping back to stiff animation or plank falls.
+ * Fastest, in m/s, a body may be going and still be taken on its muscles to catch itself. A Trooper's hardest stagger from a
+ * standstill is 4.05, which it catches in five steps. Shot along its patrol at 2.5 m/s it reels at 6.5, and on its muscles
+ * lost its feet to that six frames later without a step, every time: that is a trip, and the rule asked for a stagger, so
+ * it staggers on its animation. Under the balancer (`?balancer=1`) the cap is 11, so heavy knockbacks enter it too.
  */
-const STAND_MAX_SPEED = 11;
+const STAND_MAX_SPEED = 5;
+const STAND_MAX_SPEED_BALANCER = 11;
 /** What full strength adds to a catch step. */
 const REEL_GAIN = 1.4;
 /** Sideways push toward a weak leg added to a stagger's unit direction, times what its wounds took off it: up to 39°. */
@@ -126,7 +128,11 @@ interface Knock {
   torque?: number;
   /** Direct full-body launch velocity (m/s, including upward lift) for a Sparta kick ragdoll throw. */
   launch?: THREE.Vector3;
+  /** With `stumble`: the hit's flinch and hand to the wound, for the animation the body follows once taken (`KnockdownOptions.react`). */
+  react?: React;
 }
+type React = NonNullable<KnockdownOptions['react']>;
+const _react: React = { bone: 0, dir: new THREE.Vector3(), point: new THREE.Vector3(), flinch: 0, hold: 0, guard: 0 };
 const _stumble: { seconds: number; budget?: number } = { seconds: 0 };
 /**
  * Char a body takes for losing all of its health to fire, and the least a death by fire leaves (`DevFlags.fire`). Less than
@@ -387,7 +393,19 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.force = force;
   _knock.launch = launch;
   _knock.torque = torque;
+  _knock.react = undefined;
   return _knock;
+}
+
+/** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
+function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number): React {
+  _react.bone = bone;
+  _react.dir.copy(dir);
+  _react.point.copy(point);
+  _react.flinch = flinch;
+  _react.hold = hold;
+  _react.guard = guard;
+  return _react;
 }
 
 const _strength: LimbStrength = { legL: 1, legR: 1, armL: 1, armR: 1, trunk: 1, neck: 1 };
@@ -1934,9 +1952,10 @@ export class DamageModel {
       // animator by 1/90 s and would bake those 1-frame animator kicks into the ragdoll's initial rigid-body velocities.
       const drops = riseDown && region !== 'head';
       const entryForce = AREA_TYPES.has(d.type) ? undefined : force;
-      // Heavy knockbacks (non-KO, non-rising, grounded, visible) enter active ragdoll dynamically so the enemy reels
-      // desperately on real physics with full r x J torque instead of falling like a stiff mannequin plank.
-      if (r.level === 'felled' && !r.knockout && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
+      // Under the balancer (`?balancer=1`), heavy knockbacks (non-KO, non-rising, grounded, visible) enter active ragdoll
+      // dynamically so the enemy reels on real physics instead of toppling. Without it there is no stagger animation here
+      // for the body to follow, so it is knocked down, as before 22 November.
+      if (DevFlags.balancer && r.level === 'felled' && !r.knockout && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
         const activeStumble = knockAs(null, undefined, false, d.point, lerp(0.55, 0.9, r.strength), undefined, undefined, entryForce);
         if (this.knockDown(e, d.dir, r.strength, bone, profile, false, activeStumble)) {
           e.shock = 0;
@@ -1966,9 +1985,13 @@ export class DamageModel {
     }
     const seconds = lerp(STAGGER_MIN, STAGGER_MAX, r.strength);
     const entryForce = AREA_TYPES.has(d.type) ? undefined : force;
-    // Under DynamicBalancer, enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
+    // A hard stagger, or a fall, where the player can see it: the body goes onto its muscles on this frame.
+    const onFeet = this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
+    const guard = felt && (blast || region === 'head') ? 0.5 + r.strength * 0.5 : 0;
+    const hold = felt && !guard && !armoured && !hasWounds ? 0.7 + r.strength : 0;
+    // Under the balancer (`?balancer=1`), enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
     // `measureAnimVelocity` captures true pre-hit momentum instead of double-counting animator kicks on top of real r x J.
-    const tryBalancer = BALANCER_PASS && this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
+    const tryBalancer = DevFlags.balancer && onFeet;
     let fallLead = -1;
     if (tryBalancer) {
       const rx = e.reel.x, ry = e.reel.y, rz = e.reel.z;
@@ -2002,12 +2025,13 @@ export class DamageModel {
       e.reel.set(rx, ry, rz);
       e.velocity.set(vx, vy, vz);
     }
-    anim.flinch(bone, d.dir, flinch, d.point);
-    if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
-    if (felt) {
-      if (blast || region === 'head') anim.guard?.(0.5 + r.strength * 0.5);
-      else if (!armoured && !hasWounds) anim.holdWound?.(bone, d.point, 0.7 + r.strength);
-    }
+    // The animation-following body (the default): the stagger goes on the animator first, the body is taken in it, and only
+    // then is the hit's flinch and hand to the wound given, to the animation it now follows (`KnockdownOptions.react`). A
+    // flinch put on the animator first was read as the body's speed on the frame it was taken, and threw about half of the
+    // hard staggers off their feet (gore.md, "On its feet: the animation under the body again"). Anywhere else it is all
+    // the animation's, flinch first, as before.
+    const follow = onFeet && !tryBalancer;
+    if (!follow) this.reactOnAnimation(e, d, region, bone, flinch, guard, hold);
     if (r.tripped) {
       // Stopped short by its own leg, with the rest of the body still going.
       _v.copy(e.velocity);
@@ -2026,10 +2050,23 @@ export class DamageModel {
       }
       return;
     }
-    // Legacy ghost-stumble path (`?balancer=0`) or unseen enemy: follow animated stagger with fallFrom/standFrom.
+    // A trip goes the way it was running, which the stagger above left in `reel`.
     const stumbleDir = r.tripped ? e.reel : this.towardWeakLeg(e, d.dir);
-    if (r.level === 'fall') this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce);
-    else if (r.strength >= STAND_FROM) this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce);
+    const react = follow ? reactOf(bone, d.dir, d.point, flinch, hold, guard) : undefined;
+    let took = false;
+    if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
+    else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce, react);
+    // Gore had no room: the reaction is the animation's after all.
+    if (follow && !took) this.reactOnAnimation(e, d, region, bone, flinch, guard, hold);
+  }
+
+  /** A hit's reaction on the animation alone: the flinch, the struck part loose, and a hand to the wound or arms up. */
+  private reactOnAnimation(e: Enemy, d: DamageInfo, region: GoreRegion, bone: number, flinch: number, guard: number, hold: number): void {
+    const anim = e.char.anim;
+    anim.flinch(bone, d.dir, flinch, d.point);
+    if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
+    if (guard > 0) anim.guard?.(guard);
+    else if (hold > 0) anim.holdWound?.(bone, d.point, hold);
   }
 
   /** Where a body on its muscles and on its feet reads, and can be: near, in view, at full detail, on the ground on two legs. */
@@ -2042,29 +2079,35 @@ export class DamageModel {
    * the stagger it was just given, and catches itself or does not. Refused, going too fast to catch, or already due to
    * fall, the stagger stands.
    */
-  private standFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, point?: THREE.Vector3, force?: number): boolean {
+  private standFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, point?: THREE.Vector3, force?: number, react?: React): boolean {
     if (!this.seenStanding(e) || e.fallIn > 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return false;
-    if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > STAND_MAX_SPEED) return false;
+    const most = DevFlags.balancer ? STAND_MAX_SPEED_BALANCER : STAND_MAX_SPEED;
+    if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > most) return false;
     _fall.copy(dir).setY(0);
     if (_fall.lengthSq() < 1e-6) return false;
-    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force));
+    const how = knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force);
+    how.react = react;
+    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how);
   }
 
   /**
    * A stagger that turns into a fall. Where the player can see it, the body goes onto its muscles now, in the stagger it was
    * just given, and loses its balance physically (`STUMBLE_EXTRA`); anywhere else, or if gore has no room, it staggers on
-   * its animation and is knocked down `FALL_LEAD_MIN` to `FALL_LEAD_MAX` seconds later (`fall`), as before.
+   * its animation and is knocked down `FALL_LEAD_MIN` to `FALL_LEAD_MAX` seconds later (`fall`), as before. True if gore took it.
    */
-  private fallFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile | null, roll?: number, point?: THREE.Vector3, force?: number): void {
+  private fallFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile | null, roll?: number, point?: THREE.Vector3, force?: number, react?: React): boolean {
     const lead = rand(FALL_LEAD_MIN, FALL_LEAD_MAX);
     if (profile && this.seenStanding(e)) {
       _fall.copy(dir).setY(0);
       if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
-      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force))) return;
+      const how = knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force);
+      how.react = react;
+      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how)) return true;
     }
     e.fallIn = lead;
     e.fallStrength = strength;
     e.fallBone = bone;
+    return false;
   }
 
   /** Wounds: nothing hit him, he has simply stopped being able to stand. He goes over the way he was facing. */
@@ -2305,7 +2348,8 @@ export class DamageModel {
       _stumble.seconds = how.stumble;
       _stumble.budget = how.budget;
       o.stumble = _stumble;
-    } else o.stumble = undefined;
+      o.react = how.react;
+    } else o.stumble = o.react = undefined;
     o.cost = undefined;
     o.strength = this.strengthOf(e);
     o.roll = how?.roll;
@@ -2353,7 +2397,7 @@ export class DamageModel {
     o.impact = undefined;
     o.topple = undefined;
     o.knockout = false;
-    o.stumble = undefined;
+    o.stumble = o.react = undefined;
     o.cost = cost;
     o.strength = this.strengthOf(e);
     o.roll = undefined;

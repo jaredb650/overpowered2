@@ -11,6 +11,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import type { Ctx } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
 import type { Rag } from './rag';
 import { StandTuning } from './stand';
@@ -247,6 +248,105 @@ describe('catching balance', () => {
   });
 });
 
+/**
+ * The hit that staggered it, as `damage.ts` hands it over (`KnockdownOptions.react`): its flinch and a hand to the wound go to
+ * the animation the body follows once gore has it. Before 2 December the flinch went on the animator first, and the frame
+ * gore took the body read its first step as the body's speed: at a heavy round's flinch about three hard staggers in four
+ * went straight over (gore.md, "On its feet: the animation under the body again"). `src/enemies/stagger.test.ts` holds the
+ * damage model to the order.
+ */
+describe('a hit taken on its feet', () => {
+  /** The hardest stagger it may catch, as the audit's probe has it: strength 0.85, reeling at 3.3 m/s, the budget it gives. */
+  const S = 0.85;
+  const REEL = 1.5 * (1 + S * 1.4);
+  const BUDGET = 0.9 + (0.55 - 0.9) * S;
+  const FLINCH = 1.7;
+  type Order = 'none' | 'before' | 'after';
+  function take(c: TestDummy, dir: THREE.Vector3, order: Order): boolean {
+    const point = at(c, B.chest);
+    if (order === 'before') {
+      c.anim.flinch(B.chest, dir, FLINCH, point);
+      c.anim.holdWound?.(B.chest, point, 0.7 + S);
+    }
+    c.anim.stumble!(dir, S, B.chest);
+    return gore.knockdown(c, {
+      velocity: dir.clone().multiplyScalar(REEL), stumble: { seconds: StandTuning.maxSeconds, budget: BUDGET }, hurt: 0.6, lie: 0.6, rise: 1.6,
+      wound: { bone: B.chest, point },
+      react: order === 'after' ? { bone: B.chest, dir, point, flinch: FLINCH, hold: 0.7 + S, guard: 0 } : undefined,
+    });
+  }
+  /** Fastest any part of the body is moving on the frame it is taken, off the speed it reels at, in m/s. */
+  function startSpeed(c: TestDummy, dir: THREE.Vector3): number {
+    const reel = dir.clone().multiplyScalar(REEL);
+    let most = 0;
+    for (const p of ragOf(c).parts) {
+      const lv = p.body.linvel();
+      most = Math.max(most, Math.hypot(lv.x - reel.x, lv.y - reel.y, lv.z - reel.z));
+    }
+    return most;
+  }
+
+  it('handed over, a heavy round\'s flinch adds no speed on the frame the body is taken; put on the animator first, it did', () => {
+    const extra: Record<Order, number[]> = { none: [], before: [], after: [] };
+    const random = Math.random;
+    try {
+      for (const [x, z] of headings) {
+        const dir = v(x, 0, z).normalize();
+        for (const order of ['none', 'before', 'after'] as const) {
+          // The same dice for all three, so the animator starts each at the same phase and they differ only in the flinch.
+          let seed = 12345;
+          Math.random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+          gore.clear();
+          const c = spawnLiving();
+          expect(take(c, dir, order)).toBe(true);
+          extra[order].push(startSpeed(c, dir));
+        }
+      }
+    } finally {
+      Math.random = random;
+    }
+    gore.clear();
+    log('start speed off the reel, m/s', JSON.stringify(extra));
+    for (let i = 0; i < headings.length; i++) {
+      expect(extra.after[i]).toBeCloseTo(extra.none[i]!, 3);
+      expect(extra.before[i]! - extra.none[i]!).toBeGreaterThan(0.5);
+    }
+  });
+
+  for (const [x, z] of headings) {
+    it(`catches the hardest stagger with a heavy round's flinch handed over, heading ${x},${z}, and the flinch shows`, () => {
+      const dir = v(x, 0, z).normalize();
+      // The same stagger with no flinch, for how far the chest leans without it.
+      let plain = 0;
+      for (const order of ['none', 'after'] as const) {
+        gore.clear();
+        const c = spawnLiving();
+        const hips0 = at(c, B.hips).y;
+        expect(take(c, dir, order)).toBe(true);
+        let lean = 0;
+        let low = 9;
+        const r = follow(c, 60 * 2.5 + 16, 15, () => {
+          if (!gore.downed(c)) return;
+          const up = v(0, 1, 0).applyQuaternion(c.bones[B.chest]!.getWorldQuaternion(new THREE.Quaternion()));
+          lean = Math.max(lean, up.angleTo(v(0, 1, 0)));
+          low = Math.min(low, at(c, B.hips).y / hips0);
+        });
+        log('hard stagger', order, x, z, JSON.stringify(r), 'lean', lean.toFixed(2), 'lowest hips', low.toFixed(2));
+        expect(r.same).toBe(true);
+        expect(r.lost).toBe(-1);
+        expect(r.back).toBeGreaterThan(0);
+        expect(r.steps).toBeLessThanOrEqual(StandTuning.maxSteps);
+        expect(gore.handedBack(c)).toBe('stand');
+        expect(low).toBeGreaterThan(0.7);
+        if (order === 'none') plain = lean;
+        // The flinch is there, through the joints: the chest goes further than the stagger alone takes it.
+        else expect(lean).toBeGreaterThan(plain + 0.05);
+      }
+      gore.clear();
+    });
+  }
+});
+
 describe('out of time', () => {
   const timed = (reel: number, seconds: number) => {
     gore.clear();
@@ -364,8 +464,11 @@ describe('room for it', () => {
     gore.clear();
   });
 
-  it('handles catching balance with a foot on a 0.3 m step (DynamicBalancer terrain raycast)', () => {
+  it('handles catching balance with a foot on a 0.3 m step (DynamicBalancer terrain raycast, `?balancer=1`)', () => {
     gore.clear();
+    // The animation-following body refuses uneven ground; the balancer (off in the game since 2026-12-02) steps on it.
+    DevFlags.balancer = true;
+    try {
     // Feet either side of the step's edge at z = 40: one on the floor, one 0.3 m up.
     const c = spawnLiving(40, 40);
     c.root.rotation.y = Math.PI / 2;
@@ -377,6 +480,9 @@ describe('room for it', () => {
     // Run 30 frames to confirm terrain-raycasted stepping stays stable without exploding.
     for (let f = 0; f < 30; f++) frame(c);
     expect(Number.isFinite(at(c, B.hips).y)).toBe(true);
+    } finally {
+      DevFlags.balancer = false;
+    }
     gore.clear();
   });
 

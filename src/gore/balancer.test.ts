@@ -8,8 +8,10 @@
  * - Spatial probes: wall bracing (`wallAhead`) and low-cover shin tripping (`trippingOverCover`)
  * - Part-specific biomechanics: leg-shot knee buckle & hip drop, gut-shot forward curl
  * - Dying-on-feet `staggerFall`: progressive shutdown & organic crumple to the floor
+ *
+ * The balancer is off in the game since 2026-12-02 (`DevFlags.balancer`, `?balancer=1`); these tests turn it on.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { HumanoidAnimator } from '../characters/animation/HumanoidAnimator';
@@ -17,6 +19,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import type { Ctx, DamageInfo } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { createGoreSystem, type Gore } from './index';
 import type { Rag } from './rag';
 import { TestDummy } from './testDummy';
@@ -31,7 +34,13 @@ let ctx: Ctx;
 let gore: Gore;
 const scene = new THREE.Scene();
 
+const balancerWas = DevFlags.balancer;
+afterAll(() => {
+  DevFlags.balancer = balancerWas;
+});
+
 beforeAll(async () => {
+  DevFlags.balancer = true;
   physics = await Physics.create();
   ctx = makeCtx({
     physics,

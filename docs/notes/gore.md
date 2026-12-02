@@ -30,7 +30,9 @@ game included: it gathers to the first frame of the clip and the animation does 
 its way up is put back down only by a head hit, a blast or being run into. `stand=0` puts back falls from before a living body
 lost its balance on its muscles, everywhere, the game included: the animation staggers it, then 0.16 to 0.42 s later a
 knockdown tips it over with its legs and spine locked. It also puts back staggers from before a body caught its balance on
-its muscles (`stand.ts`): every stagger is the animation's, on its springs.
+its muscles (`stand.ts`): every stagger is the animation's, on its springs. `balancer=1` puts back the closed-loop balancer
+(`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
+formula poses instead of its animation. See "On its feet: the animation under the body again".
 
 ```
 node tools/shot.mjs --url "/?sandbox=gore&scenario=blast&hold=1" --wait 9000 --out tools/out/blast.png \
@@ -218,6 +220,66 @@ its animator (`characters/animation/sway.ts`; `docs/notes/enemies.md`, "The stru
 bodies and is not in any budget here. What gore does about it: `startRag` reads the bones as they stand and their speed
 through `measureAnimVelocity`, which steps the animator and so the part, then calls `anim.easeSway(0.2)`; under a
 `CollapseDrive` the animator goes on running, so what is left of the swing fades out of the joint targets.
+
+### On its feet: the animation under the body again (2026-12-02)
+
+A body gore has on its feet (catching its balance, losing it, or dying on its feet) follows its animation again: the
+animator plays the stagger or the death stumble against an invisible root, every joint is driven to that pose and the
+ankles and chest are pinned to where the animation has them (`MuscleState.sampleCollapse`, `holdHips`, `pinBody`), as from
+14 to 19 November. The closed-loop balancer (`balancer.ts`, on by default from 22 November) is kept whole behind
+`?balancer=1` (`DevFlags.balancer`). Why, measured (the ragdoll audit, gore overhaul lane C, and lane R's rerun on this
+build with the audit's headless probe, 12 Troopers each, four headings):
+
+| | Balancer (`?balancer=1`) | Animation-following (default) |
+|---|---|---|
+| Hard stagger it may catch, strength 0.4 / 0.6 / 0.85 | caught 12 / 6 / 0 of 12 | 12 / 12 / 12, also with a heavy round's flinch handed over and the round's push |
+| Same, with the flinch on the animator first (the 19 Nov order) | | 3 / 3 / 2 of 12 |
+| Shot dead on its feet, 1.1 s / 1.7 s death: hips on the floor at frame | 47 to 47 / 66 to 66 (every one the same) | 44 to 57 / 66 to 134 |
+| Hips travel before landing | 0.07 / 0.11 m | 0.21 / 0.38 m |
+| Fastest the chest turns from the round | 2.3 rad/s | 8.7 / 11.1 rad/s |
+| Plain knockdown (topple): chest on the floor | frame 25 / 24 | frame 25 / 24 (unchanged) |
+
+On the Test Range (`tools/scripts/react-seq.mjs`, real Trooper, rendered on the card): the scripted hard chest shot
+(`stagger`) takes five catch steps and is handed back standing at frame 94 to 103, 6 of 6 times (balancer: flat on its back
+by frame 22); shot along its patrol (`stagwalk`) it reels at over 5 m/s, so it staggers on its animation, drops to a knee and
+walks on (balancer: on its face by frame 15); shot dead (`shotdead`, new case) it reels back off the round and folds by frame
+51 (balancer: stands upright and sinks).
+
+What changed, besides the default:
+
+- **The flinch snap.** `measureAnimVelocity` reads the animation's speed on the frame gore takes a body. The gore update's
+  bigger flinch (19 Nov) was put on the animator on that same frame, before the stagger, so its first step was read as body
+  speed: a heavy round's flinch added about 4 m/s to some part of the body at the start and threw most hard staggers off their
+  feet. Now `damage.ts` puts the stagger on the animator, gore takes the body in it, and the flinch and the hand to the wound
+  (or arms up) go with the knockdown (`KnockdownOptions.react`); gore gives them to the animation the body follows once it has
+  it (`CollapseDrive.react`, the root put where the animation stands for the call). The flinch is kicks to springs, so it
+  arrives through the joint drives over the next frames and adds nothing to the start speed (`stand.test.ts`, "a hit taken on
+  its feet"; `src/enemies/stagger.test.ts` holds the order). Refused by gore, or anywhere it is not taken, the whole reaction
+  is the animation's as before (`DamageModel.reactOnAnimation`), the struck part's sway included; on a body gore takes there
+  is no sway, the real body is it.
+- **At most a rifle round's flinch** goes to a body taken on its feet (`StandTuning.flinchMost`, 1.05, `FLINCH_FLOOR.mid`): a
+  heavier round's is in its stagger already, and 1.5 to 1.7 on top of the hardest stagger lost 2 or 3 of 12.
+- **No hit-step while reeling** (`HumanoidAnimator.takeHit`): a hard trunk round makes a standing body step back, but a flinch
+  that now lands after the stagger was given added that step to its catch steps, a sixth, past `StandTuning.maxSteps`.
+- **Out of steps but already over its feet** (`MuscleState`, the catching check): on the range the hardest stagger stood
+  balanced for 15 frames, chest still turning with its arms, and went over from a standstill when the animation's settling
+  foot came down as a sixth step (2 to 4 runs in 6). Past `maxSteps`, a body that is slow (`stableSpeed`), over its feet
+  (`stableBalance`) and where its animation is (`stableGap`) has caught itself; only one still going is `spent`.
+- **Speed cap 5 m/s again** for taking a body to catch itself (`STAND_MAX_SPEED`, 11 under the balancer): shot along its walk
+  a Trooper reels at 6.5 and on its muscles lost its feet without a step every time.
+- **Heavy "felled" hits** go straight to the knockdown again (topple), as before 22 November; the physical stumble first
+  is the balancer's (`?balancer=1`), since without it there is no stagger animation for the body to follow.
+
+Cost, in Chrome on the card at 1440x900 dpr 2 (`tools/out/gore2/R/frametime.mjs`, a lane script, not kept): 8 or 16 Troopers
+on the Test Range, each given a hard chest shot every 2 s, two runs each on a busy machine (load 9 to 17), so rough. Every
+run held 60 frames a second (median 16.7 ms between frames, slowest 5% at most 21 ms). The game's CPU time a frame: 8
+Troopers 4.7 to 5.1 ms (balancer 4.3 to 4.9, no hits 2.2 to 5.3); 16 Troopers, about 6 of them on their feet on their
+muscles at any moment, 4.3 to 6.2 ms (balancer 7.3 to 8.0, where most of them are lying as ragdolls instead).
+
+Kept from the balancer's time: the round's push on the body as it is taken (`KnockdownOptions.impulses`: 36 of 36 caught with
+it), the raised budgets (`GoreTuning.maxStanding` 10 and the rest) and `STUMBLE_RANGE` 35 m. The animation-following body
+still refuses uneven ground (`StandTuning.uneven`), where the balancer stepped onto a 0.3 m step; feeding it the balancer's
+foot raycasts is the audit's stage 5.
 
 ### The ragdoll budget
 

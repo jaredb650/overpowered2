@@ -645,8 +645,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       return;
     }
     if (leg) return;
-    // A hard enough round to the trunk of a body standing still: the foot on that side steps back to catch it.
-    if (!arm && name !== 'head' && m >= S.stepFrom && this.hitStep <= 0 && this.plan === 'biped' && this.moveBlend < 0.3 && this.stepAside === 0 && !this.action) {
+    // A hard enough round to the trunk of a body standing still: the foot on that side steps back to catch it. Not while it
+    // reels: the stagger's catch steps have the feet, and a hit that lands after the stagger was given (a body gore has on
+    // its feet, `KnockdownOptions.react`) would add a step to them.
+    if (!arm && name !== 'head' && m >= S.stepFrom && this.hitStep <= 0 && this.plan === 'biped' && this.moveBlend < 0.3 && this.stepAside === 0 && !this.action && this.reel <= 0) {
       this.hitStep = S.stepGap;
       this.meleeFlip = side > 0 ? -1 : 1;
       this.stepAside = (dz > 0 ? 1 : -1) * S.step;

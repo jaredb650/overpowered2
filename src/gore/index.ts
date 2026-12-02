@@ -27,10 +27,8 @@ import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuni
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { Stand, StandTuning, strengthBudget } from './stand';
-import { BALANCER_PASS, DynamicBalancer } from './balancer';
+import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
-
-export { BALANCER_PASS };
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SliceField } from './sliced';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
@@ -974,7 +972,7 @@ export class Gore implements GoreSystem {
     const seconds = clamp(duration, 0.3, 5);
     const ground = char.root.position.y;
     const yaw = yawOf(char.root.quaternion);
-    const useBalancer = BALANCER_PASS && isHumanoidRig(info);
+    const useBalancer = DevFlags.balancer && isHumanoidRig(info);
     let drive: CollapseDrive | null = null;
     if (MuscleTuning.enabled && this.collapsing() < this.collapseRoom()) {
       if (!useBalancer) {
@@ -1058,7 +1056,7 @@ export class Gore implements GoreSystem {
     const reflex = new Reflex(rag, muscle, char.anim, { lie: options?.lie ?? t.knockdownLie, hurt, groundY: ground, dir, plank, knockout: !drive && options?.knockout });
     muscle.startReflex(reflex);
     if (drive) {
-      if (BALANCER_PASS && isHumanoidRig(body.info)) {
+      if (DevFlags.balancer && isHumanoidRig(body.info)) {
         drive.balancer = new DynamicBalancer(rag, muscle, this.ctx.physics, ground, yaw);
         if (options?.velocity) drive.balancer.seedVelocity(options.velocity);
       }
@@ -1071,6 +1069,9 @@ export class Gore implements GoreSystem {
       muscle.startCollapse(drive);
     }
     this.strikeDown(body, rag, options);
+    // The hit's flinch and hand to the wound, now that the body is taken: on the animation it follows, so they come in
+    // through the joints over the next frames (`CollapseDrive.react`). The balancer runs no animation to give them to.
+    if (drive && !drive.balancer && options?.react) drive.react(options.react);
     if (drive?.balancer && options?.impulses && options.impulses.length > 0) drive.balancer.update(drive, 0);
     if (!drive && options?.topple) muscle.tip(options.topple);
     if (reflex.knockout && dir && options?.wound) this.knockOut(rag, options.wound.point, dir);
@@ -1089,7 +1090,7 @@ export class Gore implements GoreSystem {
       const joint = info.rig.bones[i]!.joint;
       if (joint?.role !== 'leg' || joint.kind !== 'hinge' || _skip[i] === 1) continue;
       n++;
-      if (!BALANCER_PASS && level && !this.levelUnder(_v.setFromMatrixPosition(char.bones[info.children[i]![0] ?? i]!.matrixWorld), char.root.position.y)) return 0;
+      if (!DevFlags.balancer && level && !this.levelUnder(_v.setFromMatrixPosition(char.bones[info.children[i]![0] ?? i]!.matrixWorld), char.root.position.y)) return 0;
     }
     return n;
   }

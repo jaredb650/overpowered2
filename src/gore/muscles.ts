@@ -93,6 +93,13 @@ export interface KnockdownOptions {
   strength?: LimbStrength;
   /** On fire: once it is down it rolls, over and back, for this many seconds (`ReflexTuning.rollEvery`). */
   roll?: number;
+  /**
+   * With `stumble`: the hit's own reaction, given to the animation the body follows once gore has taken it
+   * (`CollapseDrive.react`): the flinch of size `flinch`, and for `hold` seconds a hand to the wound, or for `guard` seconds
+   * the arms up. Given to the animator before gore takes the body, the flinch's first step is read as body speed
+   * (`measureAnimVelocity`) and throws a hard stagger off its feet; given after, it reaches the body through its joints.
+   */
+  react?: { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number };
 }
 
 /** What the owner of a knocked-down character reads each frame. */
@@ -582,7 +589,41 @@ export class CollapseDrive {
     this.anim.flinch(bone, dir, magnitude);
     this.root.quaternion.identity();
   }
+
+  /**
+   * The hit's reaction (`KnockdownOptions.react`), on the animation this body follows. The animator reads the root and the
+   * bones' world places, and while the ragdoll has them the root is elsewhere: it is put where the animation stands for the
+   * call, and back after. Nothing here moves a bone on this frame (the flinch is kicks to springs, the hand eases in), so
+   * it arrives through the joint drives over the next frames, never as speed.
+   */
+  react(r: NonNullable<KnockdownOptions['react']>): void {
+    // The ragdoll moved the root to the origin and the hips bone with it; the other bones are still the animation's.
+    const root = this.root;
+    const hips = this.bones[0]!;
+    _keepAt.copy(root.position);
+    _keepQ.copy(root.quaternion);
+    _keepHips.copy(hips.position);
+    _keepHipsQ.copy(hips.quaternion);
+    root.position.copy(this.ghost);
+    root.quaternion.copy(this.facing);
+    hips.position.copy(this.hipsLocal);
+    hips.quaternion.copy(this.local[0]!);
+    root.updateMatrixWorld(true);
+    if (r.flinch > 0) this.anim.flinch(r.bone, r.dir, Math.min(r.flinch, StandTuning.flinchMost), r.point);
+    if (r.guard > 0) this.anim.guard?.(r.guard);
+    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold);
+    root.position.copy(_keepAt);
+    root.quaternion.copy(_keepQ);
+    hips.position.copy(_keepHips);
+    hips.quaternion.copy(_keepHipsQ);
+    root.updateMatrixWorld(true);
+  }
 }
+
+const _keepAt = new THREE.Vector3();
+const _keepQ = new THREE.Quaternion();
+const _keepHips = new THREE.Vector3();
+const _keepHipsQ = new THREE.Quaternion();
 
 const _rel = new THREE.Vector3();
 const _axis = new THREE.Vector3();
@@ -1598,10 +1639,19 @@ export class MuscleState {
       if (balance.height < t.sunkLost) return 'sunk';
     }
     if (!stand) return null;
-    if (stand.support < s.spent || stand.steps > s.maxSteps) return 'spent';
+    if (stand.support < s.spent) return 'spent';
     // Caught: at rest, over its feet and where its animation is, for long enough that it is not just the top of a sway.
-    const still = Math.hypot(balance.speed.x, balance.speed.z) < s.stableSpeed && chest.w.length() < s.stableSpin
-      && stand.balance(balance.err) > s.stableBalance && balance.gap < s.stableGap * scale;
+    const over = Math.hypot(balance.speed.x, balance.speed.z) < s.stableSpeed && stand.balance(balance.err) > s.stableBalance
+      && balance.gap < s.stableGap * scale;
+    if (stand.steps > s.maxSteps) {
+      // Out of steps. Still going, it has not caught itself. Already over its feet and slow, that last footfall was the
+      // animation settling it after the catch: on the Test Range a hard stagger stood balanced 15 frames, its chest still
+      // turning with its arms, and went over from a standstill when the settling foot came down (gore.md, "On its feet").
+      if (!over) return 'spent';
+      stand.caught = true;
+      return null;
+    }
+    const still = over && chest.w.length() < s.stableSpin;
     stand.still = still ? stand.still + dt : 0;
     const late = drive.time >= drive.duration;
     if (late && !still) return 'clock';
