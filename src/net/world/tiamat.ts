@@ -45,16 +45,17 @@ export type TiamatEvent =
   /** Host: his looped sounds started, changed or stopped (the same rows, never left out). */
   | { t: 'tloop'; g: number; l: unknown[] }
   /** Host: a palm orb left his hand (`orb`) or went off (`orbx`); a car was lifted (`carry`), thrown (`launch`) or let go (`drop`). */
-  | { t: 'tcue'; g: number; k: 'orb' | 'orbx' | 'carry' | 'launch' | 'drop'; i?: number; p?: Vec; v?: Vec; c?: 1; wid?: number; hh?: number }
+  | { t: 'tcue'; g: number; k: 'orb' | 'orbx' | 'carry' | 'launch' | 'drop' | 'rkt'; i?: number; p?: Vec; v?: Vec; c?: 1; wid?: number; hh?: number; sl?: number }
   /** Host: he says line `id` (lines.ts), about `sub`. */
   | { t: 'tsay'; g: number; id: string; sub?: string }
   /** Guest to host: my [E] TALK (`o`: held, an order), request number `r`. */
   | { t: 'ttalk'; g: number; o?: 1; r: number }
   /**
    * Guest to host: my shot `n` struck my copy of him: from `o` along `d` (up to `m` metres) for `a` of damage from `s`, as
-   * I saw him at the host's time `at`. With `r`: my blast went off at `o` with that radius.
+   * I saw him at the host's time `at`. With `r`: my blast went off at `o` with that radius. With `rk`: my rocket (its round
+   * tag) reached him at `o` and is held, not gone off: the host decides whether he catches it or it hits him.
    */
-  | { t: 'tshot'; g: number; n: number; at: number; o: Vec; d: Vec; m: number; a: number; s: string; r?: number };
+  | { t: 'tshot'; g: number; n: number; at: number; o: Vec; d: Vec; m: number; a: number; s: string; r?: number; rk?: number };
 
 export const TIAMAT_WIRE: WireClasses<TiamatEvent> = { tlife: 'fact', tfx: 'cosmetic', tloop: 'fact', tcue: 'fact', tsay: 'fact', ttalk: 'fact', tshot: 'fact' };
 
@@ -107,7 +108,7 @@ export function blendPose(a: TiamatPoseState, b: TiamatPoseState, k: number, out
 export class TiamatNet implements WorldModule, TiamatPresenter {
   /** What was sent and drawn, for the proofs and the tests. */
   readonly books = {
-    posePackets: 0, poseBytes: 0, fxEvents: 0, fxRows: 0, loopRows: 0, cues: 0, lines: 0,
+    posePackets: 0, poseBytes: 0, rocketsCaught: 0, rocketsLate: 0, rocketCopies: 0, rocketsSent: 0, rocketsRetired: 0, fxEvents: 0, fxRows: 0, loopRows: 0, cues: 0, lines: 0,
     posesIn: 0, posesBad: 0, posesOld: 0, fxPlayed: 0, linesSaid: 0,
     shotsSent: 0, shotsIn: 0, shotsApplied: { weak: 0, armour: 0, shield: 0, blast: 0, miss: 0 }, shotsRefused: {} as Record<string, number>,
     talkSent: 0, talkIn: 0, talkAnswered: 0, talkRefused: {} as Record<string, number>,
@@ -254,6 +255,68 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
   }
 
   private carried: { wreck: Wreck; halfHeight: number } | null = null;
+  /**
+   * Host: players' rockets he has taken lately (ms), keyed by the shooter's lobby slot and the shooter's own round number:
+   * one rocket has one outcome. The host's copy of a guest's round carries `seat << 16 | number` (weapons/watch.ts), with
+   * the seat as this screen numbers that player; the wire names the slot, which every screen agrees on.
+   */
+  private readonly rocketsTaken = new Map<number, number>();
+
+  /** Host: he caught or blocked the host's copy (`key`, watch.ts numbering) of a guest's rocket. */
+  rocketTaken(key: number, at: THREE.Vector3): void {
+    const seat = key >>> 16;
+    const remote = [...this.w.session.remotes.values()].find(r => r.seat === seat);
+    const slot = remote?.player.slot;
+    if (slot === undefined) return;
+    this.taken(slot, key & 0xffff, at, true);
+  }
+
+  /** Host: rocket `tag` of the player in `slot` has had its outcome. Told to every screen; false if it already had one. */
+  private taken(slot: number, tag: number, at: THREE.Vector3, caught: boolean): boolean {
+    if (!this.live) return false;
+    const id = slot * 0x10000 + tag, now = performance.now();
+    const was = this.rocketsTaken.get(id);
+    if (was !== undefined && now - was < 5000) { this.books.rocketsLate++; return false; }
+    this.rocketsTaken.set(id, now);
+    if (this.rocketsTaken.size > 32) for (const [k, t] of this.rocketsTaken) if (now - t > 5000) this.rocketsTaken.delete(k);
+    if (caught) this.books.rocketsCaught++;
+    this.cue({ t: 'tcue', g: this.gen, k: 'rkt', i: tag, sl: slot, p: vec(at) });
+    return true;
+  }
+
+  /** Host: a guest's rocket reached him on their screen. One outcome: caught (if he can), else it hits him. */
+  private rocketIn(value: Extract<TiamatEvent, { t: 'tshot' }>, from: string, now: number): void {
+    const ally = this.ally!;
+    const tag = value.rk!;
+    if (!Number.isInteger(tag) || tag <= 0 || tag > 0xffff) { this.refuseShot('shape'); return; }
+    const remote = this.w.session.remotes.get(from);
+    const slot = this.w.session.lobby.players.find(p => p.id === from)?.slot ?? remote?.player.slot;
+    if (slot === undefined) { this.refuseShot('body'); return; }
+    const was = this.rocketsTaken.get(slot * 0x10000 + tag);
+    if (was !== undefined && performance.now() - was < 5000) { this.books.rocketsLate++; return; }
+    // The host's copy of that rocket ends here, whatever happens next.
+    const key = remote ? (remote.seat << 16) | tag : -1;
+    const projs = (this.w.ctx.combat as unknown as { projectiles?: { active?: readonly { cosmetic?: boolean; tag?: number; position: THREE.Vector3 }[]; consumeProjectile?: (p: unknown) => boolean } } | undefined)?.projectiles;
+    for (const p of projs?.active ?? []) if (p.cosmetic && p.tag === key) { projs!.consumeProjectile?.(p); this.books.rocketCopies++; break; }
+    const from3 = remote ? remote.eye : this.origin;
+    if (ally.catchRemoteRocket(from3, value.a)) {
+      this.taken(slot, tag, this.origin, true);
+      return;
+    }
+    this.taken(slot, tag, this.origin, false);
+    // It hits him: the rocket's own blast on every screen, and its damage as the host player's rocket does.
+    ally.tap.ctx.fx.explosion(this.origin, { kind: 'rocket', radius: 5 });
+    ally.tap.ctx.audio.play('rocket_explosion', { position: this.origin, volume: 1.0 });
+    const before = ally.health;
+    this.dir.fromArray(value.d);
+    if (this.dir.lengthSq() < 0.25) this.dir.set(0, 0, -1); else this.dir.normalize();
+    const back = new THREE.Vector3().copy(this.origin).addScaledVector(this.dir, -3);
+    const kind = ally.applyRemoteShot(back, this.dir, 12, value.a, value.s) ?? 'blast';
+    ally.applyRemoteBlast(this.origin, 6, value.a, value.s);
+    const dealt = Math.max(0, before - ally.health);
+    if (dealt > 0) this.books.damageBy[from] = (this.books.damageBy[from] ?? 0) + dealt;
+    this.books.shotsApplied[kind]++;
+  }
 
   carry(wreck: Wreck, halfHeight: number): void {
     this.carried = { wreck, halfHeight };
@@ -354,7 +417,8 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
     if (!this.w.validator.ally(from, value, now)) { this.refuseShot(this.w.validator.last ?? 'shape'); return; }
     if (this.w.life(from).down) { this.refuseShot('down'); return; }
     const sender = this.w.sender(from, now);
-    const blast = typeof value.r === 'number';
+    // A blast's centre and a rocket's arrival are where they went off, not at the shooter's eye.
+    const blast = typeof value.r === 'number' || value.rk !== undefined;
     if (sender && !blast && sender.eye.distanceTo(this.origin.fromArray(value.o)) > EYE_SLACK) { this.refuseShot('eye'); return; }
     this.origin.fromArray(value.o);
     this.dir.fromArray(value.d);
@@ -375,6 +439,7 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
         this.dir.set(dx * c + dz * s, this.dir.y, -dx * s + dz * c);
       }
     }
+    if (value.rk !== undefined) { this.flush(); this.rocketIn(value, from, now); this.flush(); return; }
     const before = ally.health;
     this.flush();
     let kind: 'weak' | 'armour' | 'shield' | 'blast' | null;
@@ -453,6 +518,7 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
     puppet.radio.talk.ask = order => this.ask(order);
     puppet.onShot = (origin, dir, maxDist, amount, source) => this.shoot(origin, dir, maxDist, amount, source, undefined);
     puppet.onBlast = (center, radius, damage, source) => this.shoot(center, null, 0, damage, source, radius);
+    puppet.onRocket = (tag, at, dir, damage, source) => { this.books.rocketsSent++; this.shoot(at, dir, 12, damage, source, undefined, tag); };
     this.puppet = puppet;
     return puppet;
   }
@@ -547,6 +613,22 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
       if (Number.isInteger(value.i)) puppet.orbEnd(value.i!, p);
       return;
     }
+    if (value.k === 'rkt') {
+      // He took a player's rocket: the shooter's own (still flying here) and every copy of it go, with no blast.
+      const projs = (this.w.ctx.combat as unknown as { projectiles?: { active?: readonly { tag?: number; position: THREE.Vector3; live?: boolean }[]; consumeProjectile?: (p: unknown) => boolean } } | undefined)?.projectiles;
+      const list = projs?.active ?? [];
+      if (!Number.isInteger(value.i) || !Number.isInteger(value.sl)) return;
+      // Mine (my own rocket, by my own number), or a friend's copy (numbered by that friend's seat on this screen).
+      const mine = this.w.session.lobby.me?.slot === value.sl;
+      const owner = mine ? null : [...this.w.session.remotes.values()].find(r => r.player.slot === value.sl);
+      if (!mine && !owner) return;
+      const key = mine ? value.i! : (owner!.seat << 16) | value.i!;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const r = list[i]! as { tag?: number; cosmetic?: boolean };
+        if (r.tag === key && (r.cosmetic === true) !== mine && projs!.consumeProjectile?.(r)) this.books.rocketsRetired++;
+      }
+      return;
+    }
     if (!Number.isSafeInteger(value.wid)) return;
     const wreck = this.vehicles.guestWreck(value.wid!);
     if (!wreck) {
@@ -577,7 +659,7 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
     this.w.send({ t: 'ttalk', g: this.gen, r: ++this.talkSerial, ...(order ? { o: 1 as const } : {}) });
   }
 
-  private shoot(origin: THREE.Vector3, dir: THREE.Vector3 | null, maxDist: number, amount: number, source: string, radius: number | undefined): void {
+  private shoot(origin: THREE.Vector3, dir: THREE.Vector3 | null, maxDist: number, amount: number, source: string, radius: number | undefined, rocket?: number): void {
     if (this.gen <= 0) return;
     this.books.shotsSent++;
     this.w.send({
@@ -585,6 +667,7 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
       o: vec(origin), d: dir ? [Math.round(dir.x * 1e4) / 1e4, Math.round(dir.y * 1e4) / 1e4, Math.round(dir.z * 1e4) / 1e4] : [0, 1, 0],
       m: Math.round(Math.min(2000, maxDist)), a: Math.round(amount * 10) / 10, s: source.slice(0, 64),
       ...(radius !== undefined ? { r: Math.round(radius * 100) / 100 } : {}),
+      ...(rocket !== undefined ? { rk: rocket } : {}),
     });
   }
 

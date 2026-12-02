@@ -6,8 +6,9 @@
 //   3. his tower shield goes up on both screens
 //   4. a car thrown at a helicopter: the guest's copy of the wreck rides his claw, flies and the helicopter goes down
 //   5. a rocket caught in his claw and thrown back: the guest sees the catch pose and the held rocket
-//   6. the guest shoots a weak spot (his chest furnace) and an armour plate (his helmet) with its own gun: the host applies
-//      the first (his health drops) and bounces the second (no damage)
+//   6. the guest shoots a weak spot (his chest furnace) and an armour plate (his legs) with its own gun: the host applies
+//      the first (his health drops) and bounces the second (no damage); then fires its own rocket at him: one outcome
+//      (he catches it, or it hits him), and the guest's own rocket is retired either way
 //   7. the guest presses [E] TALK beside him: the host answers, and the line is said on the guest's screen too
 //   8. recall and redeploy: the old copy goes, a new generation comes, nothing of the old one is drawn
 // Env: COOP_PLAYERS (2..4), COOP_NET (loop|rtc), COOP_SIM (a bad network), TIAMAT_MAP (badlands|endless_war),
@@ -279,6 +280,41 @@ export default async function (host, { sleep, outDir }) {
   out.armour = { applied: afterArmour.books.shotsApplied, hpBefore: hpA, hpAfter: afterArmour.hp, guestSaw: out.armourLocal };
   check(afterArmour.books.shotsApplied.armour > armour0 && afterArmour.hp >= hpA - 25 && afterArmour.books.shotsApplied.weak === afterWeak.books.shotsApplied.weak, 'shots on his armoured legs bounce off on the host: armour, no damage', out.armour);
   check(Object.keys(afterArmour.books.shotsRefused).length === 0, 'no honest shot of the guest is refused', afterArmour.books.shotsRefused);
+
+  // ---- 6b. The guest fires its own rocket at him: one outcome on every screen (caught, or a hit), never both -------------
+  await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.rocketCatchCooldown = 0; });
+  const rk0 = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
+  await guest.evaluate(async () => {
+    const { ctx, game } = window.__op2;
+    const c = ctx.coop.world.tiamat.copy;
+    const V = ctx.player.position.constructor;
+    const at = c.position;
+    ctx.player.teleport(new V(at.x + Math.sin(c.yaw) * 16, at.y, at.z + Math.cos(c.yaw) * 16), 0);
+    ctx.weapons.give('rocket'); ctx.weapons.switchTo('rocket');
+    await new Promise(r => setTimeout(r, 700));
+    const target = new V(at.x, at.y + 2.2, at.z);
+    const d = target.sub(ctx.player.eye);
+    ctx.player.yaw = Math.atan2(-d.x, -d.z); ctx.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    if (game.state !== 'playing') game.setState('playing');
+    ctx.weapons.refillMagazines?.();
+    ctx.input.simulate('fire', true);
+    await new Promise(r => setTimeout(r, 120));
+    ctx.input.simulate('fire', false);
+  });
+  await sleep(1300);
+  await look('tiamat-6-guest-rocket', 12);
+  await sleep(1500);
+  const [hr, gr] = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
+  out.guestRocket = {
+    sent: gr.books.rocketsSent - rk0[1].books.rocketsSent, retiredOnGuest: gr.books.rocketsRetired - rk0[1].books.rocketsRetired,
+    caught: hr.books.rocketsCaught - rk0[0].books.rocketsCaught, late: hr.books.rocketsLate - rk0[0].books.rocketsLate,
+    hitDamage: (hr.books.damageBy[guestId] ?? 0) - (rk0[0].books.damageBy[guestId] ?? 0),
+    hostApplied: Object.fromEntries(Object.entries(hr.books.shotsApplied).map(([k, v]) => [k, v - rk0[0].books.shotsApplied[k]])),
+    guestSaw: Object.fromEntries(Object.entries(gr.shots).map(([k, v]) => [k, v - rk0[1].shots[k]])), guestShotsSent: gr.books.shotsSent - rk0[1].books.shotsSent, hostCopies: hr.books.rocketCopies - rk0[0].books.rocketCopies, playerCaught: await host.evaluate(() => window.__op2.ctx.progression.callInsManager.tiamatIfBuilt.rocketStats.playerCaught),
+  };
+  check(out.guestRocket.caught + (out.guestRocket.hitDamage > 0 ? 1 : 0) === 1 && out.guestRocket.sent + out.guestRocket.retiredOnGuest === 1, "the guest's rocket has exactly one outcome on the host (caught or a hit)", out.guestRocket);
+  check(out.guestRocket.caught === 0 || out.guestRocket.hitDamage === 0, 'a caught rocket does no damage', out.guestRocket);
+  check(out.guestRocket.sent === 1 || out.guestRocket.retiredOnGuest === 1, "the guest's own rocket is handed to the host or retired mid-air, never left to go off as well", out.guestRocket);
 
   // ---- 7. The guest presses [E] TALK ---------------------------------------------------------------------------------
   const said0 = (await tiamatOf(guest)).books.linesSaid;

@@ -58,6 +58,18 @@ interface Orb {
   readonly halo: THREE.Mesh;
 }
 
+/** A rocket in flight, as `ctx.allies.interceptRocket` is handed it (weapons/Projectiles.ts). */
+interface RocketLike {
+  readonly cosmetic?: boolean;
+  readonly tag?: number;
+  readonly team: string;
+  readonly source: string;
+  readonly damage: number;
+  readonly blastDamage?: number;
+  readonly position: THREE.Vector3;
+  readonly velocity: THREE.Vector3;
+}
+
 /** What a guest's own shot on this copy did, as this copy saw it (the host decides what it really did). */
 export type PuppetShot = 'weak' | 'armour' | 'shield' | 'blast';
 
@@ -76,6 +88,11 @@ export class TiamatPuppet {
   claw = 0;
   /** A guest's own shot on this copy: told to the host. Null: shots pass through him here (nothing is sent). */
   onShot: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, amount: number, source: string, kind: PuppetShot) => void) | null = null;
+  /**
+   * A guest's own rocket reached this copy: it is held here (no blast) and the host decides, once, whether he catches it or
+   * it hits him (net/world/tiamat.ts). Null: rockets hit him as any shot does.
+   */
+  onRocket: ((tag: number, at: THREE.Vector3, dir: THREE.Vector3, damage: number, source: string) => void) | null = null;
   /** A guest's own explosion that reaches him: told to the host. */
   onBlast: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
   /** What this player's shots on him have been here, for the proofs. */
@@ -110,6 +127,8 @@ export class TiamatPuppet {
   private installedShootable: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null = null;
   private prevShootable: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => ShootableAllyHit | null) | null = null;
   private installedBlast: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
+  private installedRocket: ((p: RocketLike) => boolean) | null = null;
+  private prevRocket: ((p: RocketLike) => boolean) | null = null;
   private prevBlast: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null = null;
   private shieldUp = false;
 
@@ -439,6 +458,17 @@ export class TiamatPuppet {
       this.blastHere(center, radius, damage, source);
     };
     allies.blastReceiver = this.installedBlast;
+    const hooks = allies as unknown as { interceptRocket?: ((p: RocketLike) => boolean) | null };
+    this.prevRocket = hooks.interceptRocket ?? null;
+    this.installedRocket = p => {
+      if (this.prevRocket?.(p)) return true;
+      if (!this.shown || !this.onRocket || p.cosmetic || !p.tag || p.team !== 'player') return false;
+      _arcPt.copy(p.velocity);
+      if (_arcPt.lengthSq() < 1e-6) _arcPt.set(0, 0, -1); else _arcPt.normalize();
+      this.onRocket(p.tag, p.position, _arcPt, Math.max(p.damage || 0, p.blastDamage || 0), p.source);
+      return true;
+    };
+    hooks.interceptRocket = this.installedRocket;
   }
 
   private uninstall(): void {
@@ -448,8 +478,11 @@ export class TiamatPuppet {
     } }).allies;
     if (allies && this.installedShootable && allies.shootableProvider === this.installedShootable) allies.shootableProvider = this.prevShootable;
     if (allies && this.installedBlast && allies.blastReceiver === this.installedBlast) allies.blastReceiver = this.prevBlast;
+    const hooks = allies as unknown as { interceptRocket?: ((p: RocketLike) => boolean) | null } | undefined;
+    if (hooks && this.installedRocket && hooks.interceptRocket === this.installedRocket) hooks.interceptRocket = this.prevRocket;
     this.installedShootable = this.installedBlast = null;
     this.prevShootable = this.prevBlast = null;
+    this.installedRocket = this.prevRocket = null;
   }
 
   /** The hit test a shot here gets, on this copy's shape as drawn now. */

@@ -346,4 +346,13 @@ All systems live in `src/allies/tiamat/` with flat serializable action/phase fie
   - `tools/scripts/tiamat-ai.mjs`: shield expand/charge, humvee-vs-helicopter throw, 105 mm flak + eye-beams, live autonomous minigunner combat.
   - `tools/scripts/tiamat-ai2.mjs`: high-res `dpr 2` close-ups (`closeups`: curved *scutum* stowed/front/3/4, calm vs molten rage, talk-look, rocket held in claw) and 8 motion contact sheets (`rocket-block`, `rocket-catch`, `rage-entry`, `jet-swat`, `talk-look`, `idle-sit`, `idle-kick`, `idle-clean`).
 
+### Co-op
 
+In co-op the host's TIAMAT is the only one; every guest draws a copy (`puppet.ts`) from a 20 Hz binary pose (79 to 121
+bytes) and replays his recorded effects and sounds (`presentation.ts`: his `ctx` is a `TiamatTap`, which records only
+while `tap.on`, so a solo game behaves exactly as before). Guests shoot their copy with the shared hit shape
+(`hitShape.ts`); the host re-tests each shot on its own TIAMAT, moved back to where the guest saw him (up to 750 ms), and
+applies it as the host player's own shot (`applyRemoteShot`). The host picks every line for whoever is within 150 m; a
+guest's [E] TALK is answered by the host for everyone near. The host deploys and recalls him (no limits); a guest's
+terminal shows "HOST DEPLOYS TIAMAT". Measured in a busy fight: about 3.0 KB/s per guest (1.67 KB/s pose, 1.32 KB/s
+events). Details: `docs/notes/coop.md`, "TIAMAT on every screen".

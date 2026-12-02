@@ -355,6 +355,8 @@ export interface LiveRocketLike {
   readonly position: THREE.Vector3;
   readonly velocity: THREE.Vector3;
   readonly cosmetic?: boolean;
+  /** Co-op: the number a player's round goes by between screens (a guest's rocket as copied here). */
+  readonly tag?: number;
 }
 
 interface RocketDecisionSlot {
@@ -6577,6 +6579,7 @@ export class TiamatAlly {
             const shooter = this.resolveRocketShooter(p, _rocketPos);
             projs.consumeProjectile?.(p);
             p.live = false;
+            if (p.cosmetic && p.tag) this.presenter?.rocketTaken(p.tag, p.position);
             this.cancelIncomingBlastsNear(this.position, 11, p.source);
             this.vehicles?.cancelFriendlyBlastNear?.(this.position, 12, p.source);
             if (isPlayer) this.rocketStats.playerCaught++;
@@ -6612,6 +6615,7 @@ export class TiamatAlly {
       if (this.shieldActive && (dist <= TIAMAT_STATS.rocketBlockRange || (tClosest <= 0.14 && dist <= 6.2))) {
         projs.consumeProjectile?.(p);
         p.live = false;
+        if (p.cosmetic && p.tag) this.presenter?.rocketTaken(p.tag, p.position);
         this.cancelIncomingBlastsNear(this.position, 11, p.source);
         this.vehicles?.cancelFriendlyBlastNear?.(this.position, 12, p.source);
         const dmg = Math.max(90, p.blastDamage || p.damage || 120);
@@ -6642,6 +6646,17 @@ export class TiamatAlly {
     const dmg = Math.max(200, p.blastDamage || p.damage || 200);
     this.rocketStats.playerCaught++;
     this.startRocketCatch(from, 'player', dmg, null, null, null);
+    return true;
+  }
+
+  /**
+   * Co-op host: another player's rocket reached him on their screen (net/world/tiamat.ts). He snatches it as he does the
+   * host player's (`interceptPlayerRocket`) when he can; false when he cannot, and it hits him.
+   */
+  catchRemoteRocket(from: THREE.Vector3, damage: number): boolean {
+    if (!this.deployed || !this.alive || !this.canCatchRocket(true)) return false;
+    this.rocketStats.playerCaught++;
+    this.startRocketCatch(from, 'player', Math.max(200, damage), null, null, null);
     return true;
   }
 

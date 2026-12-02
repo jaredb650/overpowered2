@@ -59,6 +59,8 @@ export interface TiamatPresenter {
   launch(wreck: Wreck, velocity: THREE.Vector3): void;
   /** He let go of it without a throw (cancelled, recalled, killed). */
   drop(wreck: Wreck, velocity: THREE.Vector3): void;
+  /** He caught or blocked another player's rocket (the host's copy of it, `tag`): every screen retires that rocket. */
+  rocketTaken(tag: number, at: THREE.Vector3): void;
 }
 
 /**

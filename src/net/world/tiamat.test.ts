@@ -44,13 +44,14 @@ function world(hosting: boolean, callIns: Record<string, unknown>) {
 function fakeAlly() {
   const said: ((line: { id: string; kind: string }, sub: string | null) => void)[] = [];
   const ctx = { time: { elapsed: 0 }, player: { position: new THREE.Vector3(0, 0, 50) }, camera: { addTrauma() {} },
-    fx: { sparks: vi.fn() }, audio: { play: vi.fn(), startLoop: vi.fn(() => ({ alive: true, setVolume() {}, setPitch() {}, setPosition() {}, stop() {} })) }, render: { lights: { flash() {} } } };
+    fx: { sparks: vi.fn(), explosion: vi.fn() }, audio: { play: vi.fn(), startLoop: vi.fn(() => ({ alive: true, setVolume() {}, setPitch() {}, setPosition() {}, stop() {} })) }, render: { lights: { flash() {} } } };
   let answering = 0;
   const ally = {
     presenter: null as unknown,
     tap: new TiamatTap(ctx as never),
     deployed: false, alive: false,
     position: new THREE.Vector3(), yaw: 0, health: 6500, maxHealth: 6500,
+    status: { action: 'none' },
     radio: {
       earshot: null as unknown, talkLookFrom: null as unknown,
       onSaid: (fn: (typeof said)[number]) => { said.push(fn); return () => {}; },
@@ -74,6 +75,8 @@ function fakeAlly() {
       return 'weak' as const;
     }),
     applyRemoteBlast: vi.fn(),
+    canCatch: true,
+    catchRemoteRocket: vi.fn(function (this: { canCatch: boolean }) { return this.canCatch; }),
     say: (id: string) => { const line = TIAMAT_LINES.find(l => l.id === id)!; for (const fn of said) fn(line, null); },
   };
   return ally;
@@ -175,7 +178,7 @@ describe('TIAMAT on the host', () => {
     h.net.update(0);
     h.ally.deployed = h.ally.alive = true;
     h.net.lifecycle('deploy', false);
-    h.remotes.set('g1', { eye: new THREE.Vector3(0, 1.6, 20), char: { root: { position: new THREE.Vector3(0, 0, 20) } } });
+    h.remotes.set('g1', { eye: new THREE.Vector3(0, 1.6, 20), char: { root: { position: new THREE.Vector3(0, 0, 20) } }, seat: 1, player: { slot: 2 } } as never);
     const shot = (n: number, extra: Partial<Extract<TiamatEvent, { t: 'tshot' }>> = {}, now = 100) => h.w.router.dispatch(
       { t: 'tshot', g: 1, n, at: 0, o: [0, 0, 20], d: [0, 0, -1], m: 100, a: 25, s: 'smg', ...extra } as never, 'g1', true, now);
     return { ...h, shot };
@@ -218,6 +221,29 @@ describe('TIAMAT on the host', () => {
     shot(7);
     expect(net.books.shotsRefused).toEqual({ gen: 1, eye: 1, shape: 1, down: 1 });
     expect(net.books.shotsApplied.weak).toBe(0);
+  });
+
+  it('a guest\'s rocket that reached him has one outcome: caught when he can (every screen retires it), else it hits him', () => {
+    const { ally, net, sent, shot } = shooting();
+    sent.length = 0;
+    shot(10, { rk: 77, o: [0, 1, 1], a: 220, s: 'rocket' });
+    expect(ally.catchRemoteRocket).toHaveBeenCalledTimes(1);
+    expect(of(sent, 'tcue').map(s => [s.event.k, s.event.i, s.event.sl])).toEqual([['rkt', 77, 2]]);
+    // His own scan catching the host's copy of the same rocket (seat 1 here, so key 1 << 16 | 77) is the same rocket.
+    net.rocketTaken((1 << 16) | 77, new THREE.Vector3());
+    expect(net.books.rocketsCaught).toBe(1);
+    expect(net.books.rocketsLate).toBe(1);
+    expect(net.books.rocketsCaught).toBe(1);
+    // The same rocket's word again (a late copy): nothing more.
+    shot(11, { rk: 77, o: [0, 1, 1], a: 220, s: 'rocket' });
+    expect(net.books.rocketsLate).toBe(2);
+    expect(ally.catchRemoteRocket).toHaveBeenCalledTimes(1);
+    // He cannot catch the next: it goes off on him (a blast on every screen, its damage booked to the shooter).
+    ally.canCatch = false;
+    shot(12, { rk: 78, o: [0, 1, 1], a: 220, s: 'rocket' });
+    expect(ally.applyRemoteBlast).toHaveBeenCalledTimes(1);
+    expect(of(sent, 'tcue').at(-1)!.event).toMatchObject({ k: 'rkt', i: 78 });
+    expect(of(sent, 'tfx').length).toBeGreaterThan(0);
   });
 
   it('answers a guest\'s [E] TALK in reach, once at a time; refuses far, flooding or old ones', () => {
