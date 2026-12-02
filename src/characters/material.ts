@@ -605,7 +605,13 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   hasBloodMap = bmInfo.x > 0.5;
   #endif
 
+  #ifdef OP2_BLOOD_FLOW
+  // Blood from the wounds (gore overhaul 2): a body with a blood map gets its blood only from what its wounds painted
+  // there, never body-wide blotches; one without (far away, or past the pool's 32 layers) keeps them.
+  float gBlood = hasBloodMap ? 0.0 : blood;
+  #else
   float gBlood = hasBloodMap ? blood * 0.35 : blood;
+  #endif
   if (gBlood > 0.001) {
     // Coverage grows out of the creases: the threshold walks down through the noise as blood rises.
     // When a character owns a live dynamic UV blood map, global blotches step back so localized wound bleeding leads.
@@ -628,16 +634,31 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float damp = soak * (1.0 - sCoal * 0.75);
       // Pure stain: thin edges absorb into fabric/skin; thicker collars & rivulets pool dark glossy crimson,
       // with actively pumping arterial blood reading slightly brighter and wetter until bleeding stops.
+      #ifdef OP2_BLOOD_FLOW
+      // Darker, as the old wound stains were (the owner, 2 Dec 2026), and still a saturated red: cloth it has only
+      // wicked into goes a deep red-black, a thick soak or streak is dark crimson, and fresh blood is wetter, not pinker.
+      vec3 absorbed = sAlb * vec3(0.3, 0.05, 0.05) + vec3(0.05, 0.0015, 0.002);
+      vec3 pooled = mix(vec3(0.115, 0.0035, 0.0045), vec3(0.052, 0.0015, 0.002), thick);
+      vec3 arterial = vec3(0.15, 0.005, 0.006);
+      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.6), thick) * sDried;
+      sAlb = mix(sAlb, stainCol, damp * mix(0.85, 0.98, thick));
+      #else
       vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
       vec3 pooled = mix(vec3(0.20, 0.007, 0.008), vec3(0.105, 0.003, 0.004), thick);
       vec3 arterial = vec3(0.32, 0.012, 0.013);
       vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.68), thick) * sDried;
       sAlb = mix(sAlb, stainCol, damp * mix(0.80, 0.97, thick));
+      #endif
       float wetRough = mix(0.32, mix(0.13, 0.08, bFresh), thick);
       sRough = mix(sRough, mix(wetRough, 0.62, sDry), damp);
       sMetal *= 1.0 - damp * 0.88;
       sH *= 1.0 - thick * 0.82;
+      #ifdef OP2_BLOOD_FLOW
+      // Blood on cloth is not bared meat: only a little of the warm fill, so it stays dark under a bright light.
+      sBare = max(sBare, damp * mix(0.08, 0.2, thick) * (1.0 - sDry * 0.65) * (1.0 - sCoal));
+      #else
       sBare = max(sBare, damp * mix(0.34, 0.78, thick) * (1.0 - sDry * 0.65) * (1.0 - sCoal));
+      #endif
     }
   }
   #endif
@@ -1043,6 +1064,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   const bloodMap = atlas && !!o.bloodMap && !o.charred;
   if (atlas) material.defines = { ...material.defines, OP2_ATLAS: 1 };
   if (bloodMap) material.defines = { ...material.defines, OP2_BLOOD_MAP: 1 };
+  if (bloodMap && DevFlags.bloodFlow) material.defines = { ...material.defines, OP2_BLOOD_FLOW: 1 };
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
@@ -1078,7 +1100,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
       .replace('#include <aomap_fragment>', FRAG_AO);
   };
   // The bone count is a uniform, so every archetype shares these few programs.
-  material.customProgramCacheKey = () => `op2char:${atlas ? 1 : 0}:${o.far ? 1 : 0}:${o.wounds ? 1 : 0}:${o.woundDiscard ? 1 : 0}:${o.charred ? 1 : 0}:${bloodMap ? 1 : 0}`;
+  material.customProgramCacheKey = () => `op2char:${atlas ? 1 : 0}:${o.far ? 1 : 0}:${o.wounds ? 1 : 0}:${o.woundDiscard ? 1 : 0}:${o.charred ? 1 : 0}:${bloodMap ? 1 : 0}:${bloodMap && DevFlags.bloodFlow ? 1 : 0}`;
   // A stub render system returns undefined here, and the sandbox then lights the material itself.
   const patched = ctx.render.materials?.patch?.(material) ?? material;
   made.set(patched, { ctx, o });

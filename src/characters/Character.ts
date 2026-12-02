@@ -1173,6 +1173,11 @@ export class Character implements CharacterInstance {
     this.skeletonDirty = true;
   }
 
+  /** How wet the body is (`setBloodiness`), 0 for a machine. */
+  get bloodiness(): number {
+    return this.data[this.extras + EXTRA_PARAMS * 4]!;
+  }
+
   /** Sets the pooled dynamic UV blood layer (`layer` is 1-based; 0 = clean/skip). Machines stay clean. */
   setBloodMapLayer(layer: number, active = 0, soak = 0): void {
     const o = this.extras + EXTRA_BLOOD_MAP * 4;

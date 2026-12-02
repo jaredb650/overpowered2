@@ -125,6 +125,12 @@ export const DevFlags = {
    */
   openWounds: on('openwounds'),
   /**
+   * Gore overhaul 2, the blood rethink (gore/surfaceBlood.ts; docs/notes/gore.md "Blood from the wounds"): blood gets onto
+   * a body from its wounds, a soak growing out from each over seconds and thin streaks running down with gravity off the
+   * nearest bodies, darker, with no body-wide splotches. Off (`?bloodflow=0`) is the blood of before 2 Dec 2026.
+   */
+  bloodFlow: on('bloodflow'),
+  /**
    * How many opened bodies, nearest first, draw the full inner body (about 28,000 triangles); the rest draw its lighter
    * level (about 11,000). `?insides=<n>` sets it (0 to 48); 6 by default, for the owner's M1 laptop.
    */

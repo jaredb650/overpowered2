@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import {
   BLOOD_MAP_LAYERS,
   BloodSurfacePool,
+  type SoakShape,
   clampBarycentric,
   findNearestTri,
   findStepDownTri,
@@ -26,6 +27,7 @@ import {
 } from '../characters/anatomy/bloodSurface';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
+import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
 import type { SpurtField } from './spurt';
 
@@ -47,7 +49,39 @@ export const SurfaceBloodTuning = {
   clutchSpurtScale: 0.46,
   /** Clutching hand multiplier on surface droplet spawn rate (higher = slower interval). */
   clutchIntervalScale: 1.55,
+  // Gore overhaul 2, blood from the wounds (`DevFlags.bloodFlow`).
+  /** Bodies nearest the player that get walking streaks; the rest only soak (cheaper). */
+  nearBodies: 6,
+  /** Metres within which a body can be one of those. */
+  nearRange: 32,
+  /** Seconds between soak repaints on a near body and on a far one. */
+  soakEvery: 0.45,
+  farSoakEvery: 1.2,
+  /** The most a soak spreads from one wound, metres (a man shot to pieces). */
+  maxSoakRadius: 0.46,
+  /** How much further a soak reaches downhill than across: near (streaks do the rest) and far (no streaks). */
+  soakStretch: 0.9,
+  farSoakStretch: 2.2,
+  /** Walking streaks on one body at once. */
+  bodyDrops: 28,
+  /** Droplets step this many times a second (each step paints), so a layer changes at most this often. */
+  walkHz: 30,
+  /** Soak repaints a frame at most (the rest wait a frame): a big soak costs up to a millisecond to paint. */
+  soaksPerFrame: 1,
+  /** Layers uploaded to the GPU a frame at most (128 KB each). */
+  uploadsPerFrame: 4,
+  /** Volume a streak loses when a drop falls off a lip, and the reach it looks over the lip for cloth below to carry on. */
+  lipDrip: 0.3,
+  lipReach: 0.11,
+  /** Seconds between drops a streak lets fall off one lip. */
+  lipEvery: 0.4,
 };
+
+/** Seconds a dead body keeps bleeding from each tier of wound (`onDeath`), slowing as it goes. */
+const DEAD_BLEED: Record<BloodTier, readonly [number, number]> = { 1: [8, 12], 2: [14, 22], 3: [18, 28] };
+/** How much a new wound of each tier adds to the body's `bled` (0..1), and how much each second of its bleeding adds. */
+const BLED_PER_WOUND: Record<BloodTier, number> = { 1: 0.045, 2: 0.1, 3: 0.2 };
+const BLED_PER_SECOND: Record<BloodTier, number> = { 1: 0.0025, 2: 0.007, 3: 0.014 };
 
 interface TierSpec {
   initRadius: number;
@@ -105,6 +139,54 @@ const TIERS: Record<BloodTier, TierSpec> = {
   },
 };
 
+/**
+ * Blood from the wounds (gore overhaul 2): slower, thinner, longer streaks, and a soak that keeps spreading while the wound
+ * bleeds. Widths are blood-map texels (1.17 cm on a Trooper), a radius: the trail is about twice as wide where thick.
+ */
+const FLOW_TIERS: Record<BloodTier, TierSpec> = {
+  1: {
+    initRadius: 0.014,
+    maxRadius: 0.06,
+    growPerSec: 0.005,
+    dropEvery: [1.1, 1.9],
+    dropSpeed: [0.09, 0.15],
+    dropWidth: [0.75, 1.0],
+    dropVolume: [0.9, 1.2],
+    collarAmount: 0.78,
+    fresh: 0.7,
+    duration: [10, 16],
+    spurtPower: 0,
+  },
+  2: {
+    initRadius: 0.022,
+    maxRadius: 0.12,
+    growPerSec: 0.009,
+    dropEvery: [0.45, 0.8],
+    dropSpeed: [0.11, 0.19],
+    dropWidth: [0.8, 1.15],
+    dropVolume: [1.3, 1.8],
+    collarAmount: 0.9,
+    fresh: 0.85,
+    duration: [18, 28],
+    spurtPower: 0,
+  },
+  3: {
+    initRadius: 0.035,
+    maxRadius: 0.2,
+    growPerSec: 0.02,
+    dropEvery: [0.2, 0.34],
+    dropSpeed: [0.15, 0.26],
+    dropWidth: [0.95, 1.35],
+    dropVolume: [1.6, 2.2],
+    collarAmount: 0.98,
+    fresh: 1.0,
+    duration: [16, 26],
+    spurtPower: 0.68,
+  },
+};
+
+const tiers = (): Record<BloodTier, TierSpec> => (DevFlags.bloodFlow ? FLOW_TIERS : TIERS);
+
 export interface BleedWoundOptions {
   /** Rig bone index the wound lives on. */
   bone: number;
@@ -126,6 +208,7 @@ export interface BleedWoundOptions {
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
 interface SurfaceCharHost extends CharacterInstance {
+  readonly bloodiness?: number;
   readonly a?: {
     readonly walkMesh: WalkMesh | null;
     readonly interior: THREE.BufferGeometry | null;
@@ -158,6 +241,11 @@ interface BleedEmitter {
   held: boolean;
   spurtId: number;
   baseSpurtPower: number;
+  /** The soak as last painted: its radius and which way was down (bind space of its bone). */
+  paintedR: number;
+  pgx: number;
+  pgy: number;
+  pgz: number;
 }
 
 interface BodyTrack {
@@ -171,6 +259,10 @@ interface BodyTrack {
   nextDribbleAt: number;
   nextSquishAt: number;
   dead: boolean;
+  /** 0..1: how much this body has bled (wounds and seconds of bleeding); spreads every soak on it further. */
+  bled: number;
+  /** One of the nearest few: it gets walking streaks. */
+  near: boolean;
   sentLayer: number;
   sentActive: number;
   sentSoak: number;
@@ -194,6 +286,8 @@ interface SurfaceDroplet {
   age: number;
   maxAge: number;
   detachedDropSize: number;
+  /** Age at which it last let a drop fall off a lip. */
+  dripAt: number;
 }
 
 function makeEmitter(): BleedEmitter {
@@ -201,7 +295,7 @@ function makeEmitter(): BleedEmitter {
     active: false, bone: 0, tri: -1, bx: 0, by: 0, bz: 0,
     tier: 1, zone: '', soakRadius: 0, maxRadius: 0, growPerSec: 0,
     collarAmount: 0, fresh: 0, started: 0, ends: 0, nextDrop: 0, nextSoak: 0, collarDone: false,
-    held: false, spurtId: -1, baseSpurtPower: 0,
+    held: false, spurtId: -1, baseSpurtPower: 0, paintedR: 0, pgx: 0, pgy: -1, pgz: 0,
   };
 }
 
@@ -227,12 +321,16 @@ function resetEmitter(em: BleedEmitter): void {
   em.held = false;
   em.spurtId = -1;
   em.baseSpurtPower = 0;
+  em.paintedR = 0;
+  em.pgx = 0;
+  em.pgy = -1;
+  em.pgz = 0;
 }
 
 function makeBody(): BodyTrack {
   return {
     active: false, char: null, mesh: null, bindPositions: null,
-    layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false,
+    layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false, bled: 0, near: true,
     sentLayer: -1, sentActive: -1, sentSoak: -1,
     emitters: Array.from({ length: SurfaceBloodTuning.maxEmittersPerBody }, makeEmitter),
   };
@@ -242,7 +340,7 @@ function makeDroplet(): SurfaceDroplet {
   return {
     active: false, bodyIdx: -1, tri: -1, prevTri: -1,
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
-    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1,
+    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1,
   };
 }
 
@@ -255,6 +353,7 @@ const _worldPos = new THREE.Vector3();
 const _worldVel = new THREE.Vector3();
 const _bary = new Float32Array(3);
 const _nbary = new Float32Array(3);
+const _soak: SoakShape = { radius: 0, amount: 0, fresh: 0, gx: 0, gy: -1, gz: 0, stretch: 0 };
 
 export class SurfaceBloodField {
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
@@ -267,11 +366,17 @@ export class SurfaceBloodField {
   private lastSingleSprayAt = -10;
   private lastDribbleAudioAt = -10;
   private lastSplashAudioAt = -10;
+  private walkAcc = 0;
+  private soaksLeft = 0;
+  private rankAt = -10;
+  private readonly bodyDropCount = new Int16Array(SurfaceBloodTuning.maxBodies);
 
   /** Counters for unit tests and diagnostics. */
   dropletsSpawned = 0;
   dropletsDetached = 0;
   spurtsStarted = 0;
+  /** Why droplets ended (diagnostics): fell off a lip, ran off an open hem, a crease, pooled, dried up. */
+  readonly ends = { lip: 0, hem: 0, crease: 0, pooled: 0, spent: 0, lipDrips: 0, caught: 0 };
 
   constructor(
     private readonly ctx: Ctx,
@@ -347,6 +452,8 @@ export class SurfaceBloodField {
     t.nextDribbleAt = now + rand(0.35, 1.1);
     t.nextSquishAt = -10;
     t.dead = false;
+    t.bled = 0;
+    t.near = true;
     t.sentLayer = -1;
     t.sentActive = -1;
     t.sentSoak = -1;
@@ -355,6 +462,8 @@ export class SurfaceBloodField {
     }
     this.byChar.set(char, idx);
     this.syncBloodLayer(t, 0);
+    // A far body never gets a streak, not even its first.
+    if (DevFlags.bloodFlow) this.rankNear();
     return { idx, track: t, pool };
   }
 
@@ -404,8 +513,6 @@ export class SurfaceBloodField {
     const tri = findNearestTri(mesh, opts.bone, bx, by, bz, _bary);
     if (tri < 0) return false;
 
-    const spec = TIERS[opts.tier];
-
     // Reuse an existing emitter on the same zone or within 5 cm on the same bone (prevents stacking duplicate ropes).
     let em: BleedEmitter | null = null;
     for (const e of track.emitters) {
@@ -439,7 +546,12 @@ export class SurfaceBloodField {
     if (!wasActive) resetEmitter(em);
     const upgrade = wasActive && opts.tier > em.tier;
     const keepTier = wasActive ? (Math.max(em.tier, opts.tier) as BloodTier) : opts.tier;
-    const effSpec = TIERS[keepTier];
+    const effSpec = tiers()[keepTier];
+    if (DevFlags.bloodFlow) {
+      // A new wound (or a worse one where one was) is more blood out of the body.
+      const was = wasActive ? BLED_PER_WOUND[em.tier] : 0;
+      track.bled = Math.min(1, track.bled + Math.max(BLED_PER_WOUND[keepTier] - was, wasActive ? 0.01 : 0));
+    }
 
     em.active = true;
     em.bone = opts.bone;
@@ -472,14 +584,22 @@ export class SurfaceBloodField {
     em.collarDone = false;
 
     // Immediate visible wound collar + initial trickle seed.
-    pool.paintCollar(
-      track.layer, mesh, tri, bx, by, bz, em.soakRadius, em.collarAmount, em.fresh,
-      keepTier === 1 ? 0.3 : 0.55,
-      this.nearbyBonesFor(char, opts.bone),
-    );
-    const seedDrops = keepTier === 3 ? 3 : keepTier === 2 ? 2 : 1;
-    for (let i = 0; i < seedDrops; i++) {
-      this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
+    if (DevFlags.bloodFlow) {
+      this.paintSoak(track, em, char as SurfaceCharHost, 0);
+      if (track.near) {
+        const seedDrops = keepTier === 3 ? 2 : 1;
+        for (let i = 0; i < seedDrops; i++) this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
+      }
+    } else {
+      pool.paintCollar(
+        track.layer, mesh, tri, bx, by, bz, em.soakRadius, em.collarAmount, em.fresh,
+        keepTier === 1 ? 0.3 : 0.55,
+        this.nearbyBonesFor(char, opts.bone),
+      );
+      const seedDrops = keepTier === 3 ? 3 : keepTier === 2 ? 2 : 1;
+      for (let i = 0; i < seedDrops; i++) {
+        this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
+      }
     }
 
     // Tier 3 arterial spurt rope (unless caller suppressed it or one is already running on this emitter).
@@ -557,8 +677,9 @@ export class SurfaceBloodField {
 
     // Blood transfers onto the clutching hand and forearm.
     if (clutchedActive && pool && track.mesh && track.layer >= 0) {
-      if (handBone !== undefined) pool.paintBone(track.layer, track.mesh, handBone, 0.85, 0.95);
-      if (forearmBone !== undefined) pool.paintBone(track.layer, track.mesh, forearmBone, 0.45, 0.7);
+      const flow = DevFlags.bloodFlow;
+      if (handBone !== undefined) pool.paintBone(track.layer, track.mesh, handBone, flow ? 0.7 : 0.85, flow ? 0.8 : 0.95);
+      if (forearmBone !== undefined) pool.paintBone(track.layer, track.mesh, forearmBone, flow ? 0.22 : 0.45, flow ? 0.4 : 0.7);
     }
   }
 
@@ -596,8 +717,17 @@ export class SurfaceBloodField {
     for (const em of track.emitters) {
       if (!em.active) continue;
       em.held = false;
-      // Heart stops pumping: residual ooze tapers off over a few seconds.
-      em.ends = Math.min(em.ends, now + (em.tier === 3 ? 4.5 : 3.0));
+      if (DevFlags.bloodFlow) {
+        // The heart stops but the body goes on draining: the wound oozes on for a while, slowing (the clot in `update`),
+        // its soak spreading down whichever way the body now lies.
+        const [lo, hi] = DEAD_BLEED[em.tier];
+        em.started = now;
+        em.ends = now + rand(lo, hi);
+        em.collarDone = false;
+      } else {
+        // Heart stops pumping: residual ooze tapers off over a few seconds.
+        em.ends = Math.min(em.ends, now + (em.tier === 3 ? 4.5 : 3.0));
+      }
       if (em.spurtId > 0) {
         this.spurts.clampRemaining(em.spurtId, 2.0, 0.65);
       }
@@ -682,7 +812,7 @@ export class SurfaceBloodField {
       slot = this.droplets[this.dropCursor]!;
       this.dropCursor = (this.dropCursor + 1) % this.droplets.length;
     }
-    const spec = TIERS[tier];
+    const spec = tiers()[tier];
     slot.active = true;
     slot.bodyIdx = bodyIdx;
     slot.tri = tri;
@@ -702,8 +832,11 @@ export class SurfaceBloodField {
     slot.wobble = rand(0, Math.PI * 2);
     slot.stuck = 0;
     slot.age = 0;
-    slot.maxAge = tier === 3 ? rand(5.5, 9.0) : tier === 2 ? rand(4.0, 7.0) : rand(2.2, 4.0);
+    slot.maxAge = DevFlags.bloodFlow
+      ? (tier === 3 ? rand(9, 14) : tier === 2 ? rand(7, 11) : rand(4, 7))
+      : (tier === 3 ? rand(5.5, 9.0) : tier === 2 ? rand(4.0, 7.0) : rand(2.2, 4.0));
     slot.detachedDropSize = tier === 3 ? 1.25 : tier === 2 ? 1.0 : 0.72;
+    slot.dripAt = -1;
     this.dropletsSpawned++;
   }
 
@@ -713,6 +846,12 @@ export class SurfaceBloodField {
     if (!pool) return;
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const now = this.ctx.time.elapsed;
+    const flow = DevFlags.bloodFlow;
+    this.soaksLeft = SurfaceBloodTuning.soaksPerFrame;
+    if (flow && now - this.rankAt >= 0.5) {
+      this.rankAt = now;
+      this.rankNear();
+    }
 
     // 1. Tick emitters & prune departed/reclaimed bodies.
     for (let i = 0; i < this.bodies.length; i++) {
@@ -727,6 +866,13 @@ export class SurfaceBloodField {
 
       let anyActive = false;
       let loudest: BleedEmitter | null = null;
+      if (flow) {
+        // Blood the game put on the body in other ways (a blown-open chest, lying in a pool) spreads its soaks too; and
+        // the far level of detail, which has no blood map, shows how much it has bled.
+        const wet = char.bloodiness ?? 0;
+        if (wet * 0.8 > t.bled) t.bled = wet * 0.8;
+        if (t.bled * 0.85 > wet + 0.02) char.setBloodiness?.(t.bled * 0.85);
+      }
       for (const em of t.emitters) {
         if (!em.active) continue;
         if (now >= em.ends || char.isHidden?.(em.bone)) {
@@ -739,6 +885,11 @@ export class SurfaceBloodField {
         }
         anyActive = true;
         if (!loudest || em.tier > loudest.tier) loudest = em;
+
+        if (flow) {
+          this.flowEmitter(i, t, em, char, now, stepDt);
+          continue;
+        }
 
         // Creeping soak collar around the active wound.
         if (!em.collarDone && now >= em.nextSoak) {
@@ -793,17 +944,153 @@ export class SurfaceBloodField {
 
     // 2. Step surface-walking droplets along live posed world gravity.
     if (stepDt > 0) {
-      for (let i = 0; i < this.droplets.length; i++) {
-        const d = this.droplets[i]!;
-        if (!d.active) continue;
-        this.stepDroplet(d, stepDt, pool);
+      if (flow) {
+        // A few steps a second are enough for blood creeping centimetres a second, and each step dirties a layer.
+        this.walkAcc += stepDt;
+        if (this.walkAcc >= 1 / SurfaceBloodTuning.walkHz) {
+          const step = Math.min(this.walkAcc, 0.1);
+          this.walkAcc = 0;
+          this.bodyDropCount.fill(0);
+          for (let i = 0; i < this.droplets.length; i++) {
+            const d = this.droplets[i]!;
+            if (!d.active) continue;
+            this.stepDroplet(d, step, pool);
+            if (d.active) this.bodyDropCount[d.bodyIdx] = this.bodyDropCount[d.bodyIdx]! + 1;
+          }
+        }
+      } else {
+        for (let i = 0; i < this.droplets.length; i++) {
+          const d = this.droplets[i]!;
+          if (!d.active) continue;
+          this.stepDroplet(d, stepDt, pool);
+        }
       }
       // 3. Gently dull bright fresh sheen once pumping stops.
       pool.decayFreshness(stepDt);
     }
 
     // 4. Upload only dirty layers to GPU.
-    pool.flush();
+    pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS);
+  }
+
+  /** Marks the nearest few bleeding bodies within `nearRange` of the player as near: only they get walking streaks. */
+  private rankNear(): void {
+    const T = SurfaceBloodTuning;
+    const from = this.ctx.player?.position;
+    for (let k = 0; k < this.bodies.length; k++) {
+      const t = this.bodies[k]!;
+      if (!t.active || !t.char) continue;
+      const hip = t.char.bones[0];
+      if (!from || !hip) {
+        t.near = true;
+        continue;
+      }
+      _worldPos.setFromMatrixPosition(hip.matrixWorld);
+      const d2 = _worldPos.distanceToSquared(from);
+      // Count the bodies nearer than this one; it is near if fewer than nearBodies are.
+      let nearer = 0;
+      if (d2 <= T.nearRange * T.nearRange) {
+        for (let j = 0; j < this.bodies.length && nearer < T.nearBodies; j++) {
+          const o = this.bodies[j]!;
+          if (j === k || !o.active || !o.char) continue;
+          const oh = o.char.bones[0];
+          if (!oh) continue;
+          _v.setFromMatrixPosition(oh.matrixWorld);
+          const od2 = _v.distanceToSquared(from);
+          if (od2 < d2 || (od2 === d2 && j < k)) nearer++;
+        }
+      }
+      t.near = d2 <= T.nearRange * T.nearRange && nearer < T.nearBodies;
+    }
+  }
+
+  /** One bleeding wound's frame under `DevFlags.bloodFlow`: the body bleeds, the soak spreads, streaks set off. */
+  private flowEmitter(idx: number, t: BodyTrack, em: BleedEmitter, char: SurfaceCharHost, now: number, dt: number): void {
+    const T = SurfaceBloodTuning;
+    const life = clamp((now - em.started) / Math.max(0.01, em.ends - em.started));
+    t.bled = Math.min(1, t.bled + BLED_PER_SECOND[em.tier] * dt * (1 - life * 0.6));
+    if (now >= em.nextSoak && this.soaksLeft > 0) {
+      const every = t.near ? T.soakEvery : T.farSoakEvery;
+      em.nextSoak = now + every;
+      // A body that has bled a lot spreads every soak on it further: shot up badly enough, they meet and drench him.
+      const maxR = Math.min(T.maxSoakRadius, em.maxRadius * (1 + 1.6 * t.bled));
+      if (em.soakRadius < maxR) {
+        const rate = em.growPerSec * (1 + t.bled) * (em.held ? 0.55 : 1) * (1 - life * 0.5) * (t.dead ? 0.8 : 1);
+        em.soakRadius = Math.min(maxR, em.soakRadius + rate * every);
+      }
+      this.paintSoak(t, em, char, life);
+    }
+    if (now >= em.nextDrop) {
+      const spec = FLOW_TIERS[em.tier];
+      const heldMul = em.held ? T.clutchIntervalScale : 1;
+      const clotMul = 1 + life * (t.dead ? 2.5 : 1.4);
+      em.nextDrop = now + rand(spec.dropEvery[0], spec.dropEvery[1]) * heldMul * clotMul;
+      if (t.near && this.bodyDropCount[idx]! < T.bodyDrops && t.mesh) {
+        // Each sets off from somewhere across the soak's width and a little below the wound, so the runs fan out as
+        // separate thin rivulets instead of piling into one band.
+        const tri = this.spreadStart(t.mesh, em, char);
+        this.spawnDroplet(idx, tri, _bary, em.tier, em.fresh * (1 - life * 0.3));
+        this.bodyDropCount[idx] = this.bodyDropCount[idx]! + 1;
+      }
+    }
+  }
+
+  /** A start for a streak within the wound's soak (barycentrics left in `_bary`): across the slope and a little down. */
+  private spreadStart(mesh: WalkMesh, em: BleedEmitter, char: SurfaceCharHost): number {
+    const n = em.tri * 3;
+    const nx = mesh.triNormal[n]!, ny = mesh.triNormal[n + 1]!, nz = mesh.triNormal[n + 2]!;
+    const bone = char.bones[em.bone];
+    let gx = 0, gy = -1, gz = 0;
+    if (bone) {
+      const me = bone.matrixWorld.elements;
+      const gl = Math.hypot(me[1]!, me[5]!, me[9]!) || 1;
+      gx = -me[1]! / gl; gy = -me[5]! / gl; gz = -me[9]! / gl;
+    }
+    // Across the slope on the skin (n x g), and down it (g less its part along n).
+    let ax = ny * gz - nz * gy, ay = nz * gx - nx * gz, az = nx * gy - ny * gx;
+    const al = Math.hypot(ax, ay, az);
+    const nd = nx * gx + ny * gy + nz * gz;
+    let dx = gx - nx * nd, dy = gy - ny * nd, dz = gz - nz * nd;
+    const dl = Math.hypot(dx, dy, dz);
+    if (al < 1e-3 || dl < 1e-3) {
+      triBarycentric(mesh, em.tri, em.bx, em.by, em.bz, _bary);
+      clampBarycentric(_bary);
+      return em.tri;
+    }
+    ax /= al; ay /= al; az /= al;
+    dx /= dl; dy /= dl; dz /= dl;
+    const r = em.soakRadius;
+    const across = rand(-0.75, 0.75) * r;
+    const down = rand(0, 0.45) * r;
+    const tri = findNearestTri(mesh, em.bone, em.bx + ax * across + dx * down, em.by + ay * across + dy * down, em.bz + az * across + dz * down, _bary);
+    if (tri >= 0) return tri;
+    triBarycentric(mesh, em.tri, em.bx, em.by, em.bz, _bary);
+    clampBarycentric(_bary);
+    return em.tri;
+  }
+
+  /** Paints the wound's soak as it is now, if it has spread or the body has turned since it was last painted. */
+  private paintSoak(t: BodyTrack, em: BleedEmitter, char: SurfaceCharHost, life: number): void {
+    const pool = this.pool;
+    const bone = char.bones[em.bone];
+    if (!pool || !t.mesh || !bone || t.layer < 0) return;
+    const me = bone.matrixWorld.elements;
+    let gx = -me[1]!, gy = -me[5]!, gz = -me[9]!;
+    const gl = Math.hypot(gx, gy, gz);
+    if (gl < 1e-4) return;
+    gx /= gl; gy /= gl; gz /= gl;
+    const turned = em.pgx * gx + em.pgy * gy + em.pgz * gz < 0.97;
+    // Most of a texel of growth (or a twelfth of a big soak) or a turn of 14 degrees: nothing new to paint otherwise.
+    if (em.paintedR > 0 && em.soakRadius - em.paintedR < Math.max(0.008, em.paintedR * 0.08) && !turned) return;
+    this.soaksLeft--;
+    em.paintedR = em.soakRadius;
+    em.pgx = gx; em.pgy = gy; em.pgz = gz;
+    _soak.radius = em.soakRadius;
+    _soak.amount = em.collarAmount * (1 - life * 0.2);
+    _soak.fresh = em.fresh * (1 - life * 0.35);
+    _soak.gx = gx; _soak.gy = gy; _soak.gz = gz;
+    _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch : SurfaceBloodTuning.farSoakStretch) * (em.tier === 1 ? 0.75 : 1);
+    pool.paintSoak(t.layer, t.mesh, em.tri, em.bx, em.by, em.bz, _soak, this.nearbyBonesFor(char, em.bone));
   }
 
   private stepDroplet(d: SurfaceDroplet, dt: number, pool: BloodSurfacePool): void {
@@ -815,8 +1102,10 @@ export class SurfaceBloodField {
     d.age += dt;
     if (d.age >= d.maxAge || d.volume <= 0.05) {
       d.active = false;
+      this.ends.spent++;
       return;
     }
+    const flow = DevFlags.bloodFlow;
 
     const char = track.char;
     const mesh = track.mesh;
@@ -859,9 +1148,40 @@ export class SurfaceBloodField {
 
       // Overhang check: surface faces strongly downward -> droplet drips off into the air!
       if (nDotG > SurfaceBloodTuning.overhangDot && d.age > 0.14) {
-        this.detachToWorld(bone, bindPos, px, py, pz, d);
-        d.active = false;
-        return;
+        if (!flow) {
+          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          d.active = false;
+          this.ends.lip++;
+          return;
+        }
+        // A lip (the bottom of a pouch, a vest's hem, a bent knee): a drop falls off it now and then, and the rest of
+        // the trickle runs round it on to the cloth below, so the streak goes on down the body.
+        if (d.dripAt < 0 || d.age - d.dripAt >= SurfaceBloodTuning.lipEvery) {
+          d.dripAt = d.age;
+          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          this.ends.lipDrips++;
+          d.volume -= SurfaceBloodTuning.lipDrip;
+          if (d.volume <= 0.2) {
+            d.active = false;
+            this.ends.lip++;
+            return;
+          }
+          const caught = findStepDownTri(mesh, tri, px, py, pz, gx, gy, gz, SurfaceBloodTuning.lipReach, _nbary, this.nearbyBonesFor(char, boneIdx));
+          if (caught >= 0 && caught !== tri) {
+            this.ends.caught++;
+            const tc = caught * 6;
+            const cu = mesh.triUv[tc]! * _nbary[0]! + mesh.triUv[tc + 2]! * _nbary[1]! + mesh.triUv[tc + 4]! * _nbary[2]!;
+            const cv = mesh.triUv[tc + 1]! * _nbary[0]! + mesh.triUv[tc + 3]! * _nbary[1]! + mesh.triUv[tc + 5]! * _nbary[2]!;
+            pool.paintStreak(track.layer, cu, cv, cu, cv, d.width * 1.2, clamp(d.volume * 0.8, 0.2, 0.9), d.fresh);
+            d.prevTri = -1;
+            d.tri = caught;
+            d.b0 = _nbary[0]!;
+            d.b1 = _nbary[1]!;
+            d.b2 = _nbary[2]!;
+            return;
+          }
+        }
+        // Nothing below to take it: it creeps on along the underside (or pools there, as on a flat top).
       }
 
       // Project gravity onto triangle plane: flow = g - N * (N · g).
@@ -875,7 +1195,10 @@ export class SurfaceBloodField {
         d.stuck += remaining;
         pool.paintStreak(track.layer, u0, v0, u0, v0, d.width * 1.25, Math.min(0.9, d.volume * 0.65), d.fresh);
         d.volume -= remaining * 0.25;
-        if (d.stuck >= SurfaceBloodTuning.stallLife) d.active = false;
+        if (d.stuck >= SurfaceBloodTuning.stallLife) {
+          d.active = false;
+          this.ends.pooled++;
+        }
         return;
       }
 
@@ -908,8 +1231,8 @@ export class SurfaceBloodField {
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
         d.b2 = _nbary[2]!;
-        d.volume -= stepDist * 0.42;
-        d.width = Math.max(1.05, d.width - stepDist * 0.25);
+        d.volume -= stepDist * (flow ? 0.5 : 0.42);
+        d.width = Math.max(flow ? 0.8 : 1.05, d.width - stepDist * 0.25);
         return;
       }
 
@@ -934,12 +1257,12 @@ export class SurfaceBloodField {
       const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
       const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
       pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, clamp(d.volume * 0.85, 0.15, 0.96), d.fresh);
-      d.volume -= stepDist * frac * 0.42;
+      d.volume -= stepDist * frac * (flow ? 0.5 : 0.42);
 
       const nextTri = mesh.triAdj[tri * 3 + edgeIdx]!;
       if (nextTri < 0) {
         // Layered armor/vest/belt hem: hop onto an underlying or lower shell along gravity before detaching into air.
-        const catchTri = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, 0.065, _nbary, this.nearbyBonesFor(char, boneIdx));
+        const catchTri = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, flow ? SurfaceBloodTuning.lipReach : 0.065, _nbary, this.nearbyBonesFor(char, boneIdx));
         if (catchTri >= 0 && catchTri !== d.prevTri) {
           d.prevTri = tri;
           d.tri = catchTri;
@@ -951,12 +1274,28 @@ export class SurfaceBloodField {
         }
         this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
         d.active = false;
+        this.ends.hem++;
         return;
       }
       if (nextTri === d.prevTri) {
+        if (flow) {
+          // A crease the flow folds back across: it runs on down the crease's far side if there is cloth below.
+          const caught = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, SurfaceBloodTuning.lipReach, _nbary, this.nearbyBonesFor(char, boneIdx));
+          if (caught >= 0 && caught !== tri && caught !== nextTri) {
+            this.ends.caught++;
+            d.prevTri = tri;
+            d.tri = caught;
+            d.b0 = _nbary[0]!;
+            d.b1 = _nbary[1]!;
+            d.b2 = _nbary[2]!;
+            remaining *= Math.max(0, 1 - frac);
+            continue;
+          }
+        }
         // Valley crease: detach into a real falling blood drop.
         this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
         d.active = false;
+        this.ends.crease++;
         return;
       }
 
@@ -1036,6 +1375,9 @@ export class SurfaceBloodField {
     this.lastSingleSprayAt = -10;
     this.lastDribbleAudioAt = -10;
     this.lastSplashAudioAt = -10;
+    this.walkAcc = 0;
+    this.rankAt = -10;
+    this.bodyDropCount.fill(0);
     this.pool?.clear();
   }
 }

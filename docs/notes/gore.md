@@ -909,6 +909,76 @@ and nothing is sent.
 - **Soaked bodies.** A body that comes to rest in a wet spot that was there before it is as bloody as a body gets
   (`soakBody`, bloodiness 0.9), before it lays its own patch.
 - Tests: `tracks.test.ts`; `blood.test.ts`, "blood that reacts". Scenes: `decal-scenes.mjs` `prints` and `walk`.
+## Blood from the wounds (gore overhaul 2, the blood rethink, 2026-12-02)
+
+The owner: big pasted splotches on a badly hurt body look like stickers; blood should come from the wounds, soak outward
+and run down the body in thin Overgrowth streaks, dripping off; a man shot up badly enough still ends up drenched, he just
+gets there by bleeding; and darker blood. **Switch: `?bloodflow=0`** (`DevFlags.bloodFlow`) gives the blood of before.
+
+What was there: every bleeding wound (`gore/surfaceBlood.ts`, called from `Gore.wound`, `damageCorpse`, the stump spurts,
+`enemies/wounds` and `enemies/damage.ts`) painted a collar into the body's blood map (`characters/anatomy/bloodSurface.ts`:
+one 256 x 256 layer a body, 32 layers, a texel is 1.17 cm on a Trooper) and set off droplets that walk down the posed mesh.
+Why the owner never saw streaks (measured on the Test Range, a Trooper shot once in the chest with the Gimlet):
+
+- **Every droplet fell off within about 12 cm.** 100% of them ended at the first triangle facing downward (`overhangDot`):
+  the bottom of a pouch or the vest under the wound. They lived 0.3 to 0.77 s at 0.2 to 0.34 m/s, so a "streak" was a
+  smudge under the collar. Nothing was throttled or broken by the 27 Nov commits (`e779e6b9` only reset emitters properly;
+  `6b9288b9` is the same maths, faster).
+- **The collar piled up into a flat block.** It was repainted every 0.35 s and each repaint added to what was there
+  (`stampPixel` accumulates), so its soft edge filled in to full thickness: a bright square over a vest panel, the sticker.
+- **Body-wide blotches.** `setBloodiness` (blown-open chests 0.6, a burst head 0.3, lying in a pool 0.9, explosives and
+  pellets) grew blood out of the creases over the whole body, at 0.35 strength even with a blood map.
+- **Bright.** The map's blood was 0.2 to 0.32 red and lit by the bared-flesh fill (`sBare` up to 0.78), so it glowed.
+- Not a cause: distance. The blood map is drawn at every level of detail but the last (LOD 2, 60 m and more for the
+  living), where there are no UVs; there the body shows `bloodiness` as before.
+
+What it does now (all in `surfaceBlood.ts` `FLOW_TIERS` and `SurfaceBloodTuning`, `bloodSurface.ts` `paintSoak`):
+
+- **The soak grows from each wound** over seconds: tier 1 (small arms) from 1.4 cm to 6 cm at 0.5 cm/s, tier 2 (rifle,
+  slash, blast, opened) 2.2 to 12 cm at 0.9 cm/s, tier 3 (artery, stump) 3.5 to 20 cm at 2 cm/s, slowing as the wound
+  clots. It is thick in the middle and thins to a ragged, wicking edge (a noise table of 7-texel lobes and a finer fray);
+  repainting only ever raises a texel (`stampMax`), so the edge stays soft. It reaches 1.9 times as far downhill as across
+  and climbs a little, downhill being **world down as the body lies now** (sideways on a man on his side), recomputed
+  each repaint; what it painted lying another way stays.
+- **The body bleeds as a whole** (`bled`, 0..1): each new wound adds 0.045 / 0.1 / 0.2, each second of bleeding a little
+  more, and blood the game put on the body in other ways (`bloodiness`, read through `Character.bloodiness`) counts too.
+  Every soak on him spreads to `maxRadius x (1 + 1.6 bled)`, at most 46 cm, and grows faster, so on a man shot many times
+  they meet. Shot 16 times in 8 s (`blood-rethink.mjs` `soaked`), a Trooper is spots at 3 s and drenched by 12 s. `bled`
+  also raises his `bloodiness` (to 0.85 bled), which is what the far level of detail and a baked body show.
+- **Streaks** set off from anywhere across the soak's width and a little below the wound (so they fan out as separate
+  rivulets), 1.5 to 3 cm wide, at 9 to 26 cm/s, living 4 to 14 s. At a lip (a downward face) a drop falls off to the floor
+  every 0.4 s (`blood.drip`, costing 0.3 of the streak's volume) and the rest looks 11 cm along gravity for cloth below
+  (`findStepDownTri`) and runs on there; the same at an open hem and a crease. Shot once in the chest, a standing Trooper's
+  streaks now run over the belt and down the thigh to the knee in 6 to 10 s; per 16 s about 80 catches, 50 lip drips, and
+  7 streaks ending at a lip (before: every one ended at the first lip).
+- **The dead go on bleeding:** at death each wound oozes on for 8 to 12 s (tier 1), 14 to 22 s (2), 18 to 28 s (3), its
+  drops three and a half times rarer by the end, its soak spreading down the way the body now lies (before: stopped 3 to
+  4.5 s after death). An arterial spurt still stops in 2 s.
+- **No body-wide blotches** on a body with a blood map: the shader's crease blood (`gBlood`) is off there
+  (`OP2_BLOOD_FLOW`, `characters/material.ts`); bodies without one (far, or past the pool's 32 layers) keep it.
+- **Darker, still red:** thick blood 0.115 to 0.052 red (was 0.2 to 0.105), fresh 0.15 (was 0.32), cloth it only wicked
+  into the cloth's own colour times (0.3, 0.05, 0.05) plus a little red; the bared-flesh fill on it 0.08 to 0.2 (was 0.34 to
+  0.78). The same family as the wound stains and the darkened rim of an opening (0.13 to 0.055). A clutching hand is
+  painted 0.7 and the forearm 0.22 (was 0.85 and 0.45).
+
+**Cost.** Only the 6 bleeding bodies nearest the player within 32 m walk streaks (`nearBodies`, `nearRange`, re-ranked
+twice a second); the rest only soak, repainted every 1.2 s with a longer downhill reach (2.2) standing in for streaks.
+Near soaks repaint every 0.45 s, and only once they have grown a texel or a twelfth, or the body turned 14 degrees;
+one soak repaint a frame at most. Droplets step 30 times a second. At most 4 dirty layers (128 KB each) go to the GPU a
+frame. Measured (`blood-rethink.mjs` `CASE=ten PERF=1`, 10 Troopers each shot 3 times then 20 s of play, dpr 2,
+1440 x 900, RTX 4090 machine, Chrome): the surface blood's own time a frame 0.28 ms on average, 1.6 ms at the 99th
+percentile, 3.7 ms worst (the code before: 0.52 / 4.4 / 4.9; `?bloodflow=0`: 0.42 / 2.9 / 3.9); one soak repaint 0.6 ms on
+average, 2.4 ms worst; 2.8 layers uploaded a frame (before: every dirty layer, up to 10). Not measured on the M1.
+
+**Co-op.** Nothing new on the wire: each screen paints its own from the wounds it already gets.
+
+Tests: `src/gore/surfaceBlood.test.ts` (the soak grows over seconds, faster and further for bigger wounds; thick in the
+middle, thin at the edge after any number of repaints; reaches further down than up; follows the pose sideways; the dead
+bleed on; many wounds drench; streaks run straight down a standing body as thin lines and sideways on one lying down; a
+lip drips and the streak carries on below, and did not with `?bloodflow=0`; only the nearest bodies walk streaks) and
+`src/characters/anatomy/bloodSurface.test.ts`. Pictures: `tools/scripts/blood-rethink.mjs` (cases `stand walk floor
+soaked husk ten`; the header has the commands).
+
 ## Fire rules (gore overhaul, 2026-12-02)
 
 `?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.
