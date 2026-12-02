@@ -31,6 +31,7 @@ import {
 
 const STYLE: ReadonlySet<EffectId> = new Set(STYLE_PERKS);
 import { FrostNova } from './frost';
+import { HardwareRuntime } from './hardware';
 import { CAPS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, isStreakImplant, saveWorn, type ImplantId } from './implants';
 import { wearOnViewmodel } from '../characters/implants';
 import { ModelMaterials } from './modelkit';
@@ -74,6 +75,7 @@ class Progression implements ProgressionSystem {
   private pickupsManager!: Pickups;
   private pods!: DropPods;
   private stimKit!: Stims;
+  private hardwareRuntime!: HardwareRuntime;
   private explosionId: number | null = null;
   private explosionKills = 0;
   private regenTick = 0;
@@ -114,6 +116,9 @@ class Progression implements ProgressionSystem {
     this.chains = new ChainEffects(ctx);
     this.frost = new FrostNova(ctx);
     this.stimKit = new Stims(ctx);
+    this.hardwareRuntime = new HardwareRuntime(ctx, this.stimKit);
+    this.hardwareRuntime.init();
+    this.perks.attachHardware(this.hardwareRuntime.modifiers);
     this.pickupsManager = new Pickups(ctx, materials, this.stimKit);
     // Where the Crucible sells its guns, the pods bring its shop every break instead (contracts/shop).
     this.pods = new DropPods(ctx, materials, SHOP_ON);
@@ -128,6 +133,7 @@ class Progression implements ProgressionSystem {
     this.resetComboRungs();
     this.resetStyleGate();
     this.loadout.onChange(() => this.loadoutChanged());
+    this.loadoutChanged();
 
     const { events } = ctx;
     // An ally's hits and kills (src/allies) pay nothing, move no combo and feed no perk: they are not the player's.
@@ -468,8 +474,13 @@ class Progression implements ProgressionSystem {
     this.wasFitted.clear();
     for (const id of fitted) this.wasFitted.add(id);
     wearOnViewmodel(this.ctx, this.loadout.ofClass('gun'));
-    (this.ctx.player as { jumpJet?: boolean }).jumpJet = fitted.has('jumpJet');
+    const fittedChips = (this.ctx.contracts as { chips?: { rack?: { fitted?: ReadonlySet<string> } } } | undefined)?.chips?.rack?.fitted;
+    this.hardwareRuntime?.sync(fitted, fittedChips);
     saveWorn(fitted);
+  }
+
+  get hardware(): HardwareRuntime {
+    return this.hardwareRuntime;
   }
 
   // --- Frame -----------------------------------------------------------------------------------
@@ -485,6 +496,7 @@ class Progression implements ProgressionSystem {
       this.ctx.events.emit('combo:changed', { combo: 0 });
     }
 
+    this.hardwareRuntime.update(time.dt, real);
     this.perks.update(real);
     this.scoreKeeper.update(real);
     this.chains.update(real);
@@ -509,6 +521,8 @@ class Progression implements ProgressionSystem {
     this.perks.clear();
     // Every run starts on the default loadout: purchases last one run, as guns and mods do.
     this.loadout.reset();
+    this.hardwareRuntime.reset();
+    this.loadoutChanged();
     this.scoreKeeper.reset();
     this.comboCounter.clear();
     for (const w of Object.values(this.windows)) w.clear();

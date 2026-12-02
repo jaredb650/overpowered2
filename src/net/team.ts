@@ -67,7 +67,7 @@ export type TeamEvent =
   /** Guest to host: I held E over this downed player. */
   | { t: 'revive'; slot: number }
   /** Host: this player is up again, revived (`by` the reviver's slot) or respawned at a wave's end or start. */
-  | { t: 'up'; slot: number; life: number; how: 'revive' | 'respawn'; by: number; at?: Vec; yaw?: number }
+  | { t: 'up'; slot: number; life: number; how: 'revive' | 'respawn'; by: number; at?: Vec; yaw?: number; medic?: boolean }
   /**
    * Host: the waves' own events, replayed on guests so their shops, pods, banners and ammo follow the host's waves.
    * `titan`: the boss of a boss wave, by the host's rules (a guest's own saved rules may differ). `phase`, `next`: the waves'
@@ -475,8 +475,14 @@ export class Team {
     // Out of the world just now (a dropped connection): the news waits for them (`update`).
     if (target!.away) this.rose.set(id, at ? { at, yaw } : {});
     const life = this.life(id);
-    const event: WorldEvent = { t: 'up', slot, life: life.life, how, by: by ? this.session.lobby.players.find(p => p.id === by)?.slot ?? -1 : -1,
-      ...(at ? { at, yaw } : {}) };
+    const byMedic = how === 'revive' && !!by && (
+      (by === this.session.lobby.you && (this.ctx.progression as { loadout?: { fitted?: ReadonlySet<string> } }).loadout?.fitted?.has('fieldMedic') === true)
+      || (this.seats.get(this.seatKey(by))?.kit?.implantsFitted?.includes('fieldMedic') === true)
+    );
+    const event: Extract<WorldEvent, { t: 'up' }> = {
+      t: 'up', slot, life: life.life, how, by: by ? this.session.lobby.players.find(p => p.id === by)?.slot ?? -1 : -1,
+      ...(at ? { at, yaw } : {}), ...(byMedic ? { medic: true } : {}),
+    };
     this.send(event);
     this.applyUp(event);
   }
@@ -491,15 +497,21 @@ export class Team {
       life.life = event.life;
     }
     const by = lobby.players.find(p => p.slot === event.by);
+    const byMedic = event.how === 'revive' && !!by && (
+      (by.id === lobby.you && (this.ctx.progression as { loadout?: { fitted?: ReadonlySet<string> } }).loadout?.fitted?.has('fieldMedic') === true)
+      || (this.seats.get(this.seatKey(by.id))?.kit?.implantsFitted?.includes('fieldMedic') === true)
+      || event.medic === true
+    );
     if (player.id === lobby.you) {
-      const p = this.ctx.player as unknown as { alive: boolean; downed: boolean; health: number; maxHealth: number };
+      const p = this.ctx.player as unknown as { alive: boolean; downed: boolean; health: number; maxHealth: number; addArmor?(n: number): void };
       p.alive = true;
       p.downed = false;
       this.myState = 'up';
       this.stopWatching();
       if (event.how === 'revive') {
         p.health = REVIVE_HEALTH;
-        this.ctx.hud.feed(by ? `${by.name} GOT YOU UP` : 'BACK ON YOUR FEET', GOOD);
+        if (byMedic) p.addArmor?.(75);
+        this.ctx.hud.feed(by ? `${by.name} GOT YOU UP${byMedic ? ' · +75 ARMOUR' : ''}` : 'BACK ON YOUR FEET', GOOD);
       } else {
         p.health = p.maxHealth;
         const spawns = this.ctx.world.playerSpawns;
@@ -979,7 +991,8 @@ export class Team {
       this.setPrompt('');
       return;
     }
-    const gesture = this.key.update(dt, input.pressed('interact'), input.isDown('interact'), true);
+    const reviveScale = (player as { reviveSpeedScale?: number }).reviveSpeedScale ?? 1;
+    const gesture = this.key.update(dt * reviveScale, input.pressed('interact'), input.isDown('interact'), true);
     this.reviving = this.key.held >= 0;
     if (this.key.held >= 0) this.ctx.hud.hold?.(this.key.progress(true));
     if (gesture === 'revive') {

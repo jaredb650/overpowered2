@@ -38,12 +38,18 @@ export class PerkRunner {
   /** Co-op: a teammate's slow-mo gives this screen its look too. It ranks as that perk would, under a seat's picture. */
   private sharedGrade: GradeName | null = null;
   private wasInvulnerable = false;
+  /** Optional passive modifier snapshot contributed by HardwareRuntime (Glass Jaw, Bleeder, Heavy Frame, Second Heart, Maker Sets). */
+  private hardwareMods: { readonly damage: number; readonly speed: number; readonly damageTaken: number; readonly invulnerable: boolean } | null = null;
 
   constructor(private readonly ctx: Ctx) {
     for (const id of Object.keys(EFFECTS) as EffectId[]) {
       const def = EFFECTS[id];
       this.pool.set(id, { id, label: def.label, color: def.color, remaining: 0, duration: def.seconds, stacks: 0 });
     }
+  }
+
+  attachHardware(mods: { readonly damage: number; readonly speed: number; readonly damageTaken: number; readonly invulnerable: boolean }): void {
+    this.hardwareMods = mods;
   }
 
   listen(listener: EffectListener): void {
@@ -159,7 +165,8 @@ export class PerkRunner {
     const bloodthirst = on('bloodthirst');
     const haste = on('haste');
 
-    let damage = 1;
+    const hw = this.hardwareMods;
+    let damage = hw ? hw.damage : 1;
     if (bloodthirst) damage *= STACK.damage.bloodthirst;
     if (berserk) damage *= STACK.damage.berserk;
     if (on('quad')) damage *= STACK.damage.quad;
@@ -196,12 +203,14 @@ export class PerkRunner {
     for (const [id, sample] of SHOT_LAYERS) if (on(id)) w.shotLayers.push(sample);
 
     const adrenaline = 1 + this.pool.get('adrenaline')!.stacks * STACK.adrenalinePerStack;
-    const speed = adrenaline * (berserk ? STACK.speed.berserk : 1) * (haste ? STACK.speed.haste : 1);
+    const speed = adrenaline * (berserk ? STACK.speed.berserk : 1) * (haste ? STACK.speed.haste : 1) * (hw ? hw.speed : 1);
     p.speed = Math.min(speed, STACK.maxSpeed);
+    p.damageTaken = hw ? hw.damageTaken : 1;
     // Written on the edge only: a debug god mode owns this flag the rest of the time.
-    if (berserk !== this.wasInvulnerable) {
-      this.wasInvulnerable = berserk;
-      p.invulnerable = berserk;
+    const wantInvuln = berserk || (hw?.invulnerable === true);
+    if (wantInvuln !== this.wasInvulnerable) {
+      this.wasInvulnerable = wantInvuln;
+      p.invulnerable = wantInvuln;
     }
   }
 

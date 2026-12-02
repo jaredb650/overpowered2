@@ -191,17 +191,24 @@ export function sense(s: Soldier, w: AiWorld, dt: number, options?: PerceptionOp
   const looking = s.stage === 'peek' || s.task === 'move' || !s.spot || s.silent;
   const smokeBlocked = w.enemies.outpost?.commander?.smoke?.blocks(e.position, p.position) ?? false;
 
+  const stealth = (p as { stealthScale?: number }).stealthScale ?? 1;
   const lightLevel = options?.lightLevel;
   let visible: boolean;
   let fillScale = 1;
-  if (lightLevel !== undefined) {
+  if (stealth <= 0) {
+    visible = false;
+  } else if (lightLevel !== undefined) {
     const crouched = options?.crouched === true;
     stealthSightProfile(lightLevel, crouched, facing, options?.flashlight === true, _profile);
-    fillScale = _profile.fillScale;
-    const touch = crouched ? STEALTH_SIGHT.crouchTouch : TOUCH;
-    visible = e.hasLos && p.alive && (flat < touch || (flat <= _profile.range && looking && facing > VIEW_COS && !smokeBlocked));
+    fillScale = _profile.fillScale * stealth;
+    const touch = (crouched ? STEALTH_SIGHT.crouchTouch : TOUCH) * Math.max(stealth, 0.25);
+    const maxRange = _profile.range * stealth;
+    visible = e.hasLos && p.alive && (flat < touch || (flat <= maxRange && looking && facing > VIEW_COS && !smokeBlocked));
   } else {
-    visible = e.hasLos && p.alive && (flat < TOUCH || (looking && facing > VIEW_COS && !smokeBlocked));
+    const maxRange = stealth < 1 ? 30 * stealth : Infinity;
+    const touch = TOUCH * Math.max(stealth, 0.25);
+    fillScale = stealth;
+    visible = e.hasLos && p.alive && (flat < touch || (flat <= maxRange && looking && facing > VIEW_COS && !smokeBlocked));
   }
 
   if (visible) {

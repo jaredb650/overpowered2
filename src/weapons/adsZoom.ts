@@ -56,6 +56,10 @@ export class AdsZoom {
   /** The key is still down from a breath that ended: it has to come up before the next. */
   private latch = false;
   private readonly seen = load();
+  /** Hardware multiplier on breath hold duration (Steady Hand sets 2.0 → 7.0 s). */
+  holdScale = 1;
+  /** Hardware multiplier on breath cooldown duration (Steady Hand sets 0.75). */
+  cooldownScale = 1;
   /** Seconds this breath lasts: `breath.hold` as it was taken (a stock's is longer, WeaponDef.breath). */
   private hold: number = ADS_ZOOM.hold;
 
@@ -72,12 +76,12 @@ export class AdsZoom {
       if (!wants || this.held >= this.hold) {
         this.on = false;
         this.latch = wants;
-        this.cool = this.coolFrom = breath.cooldown * Math.min(1, this.held / this.hold);
+        this.cool = this.coolFrom = breath.cooldown * this.cooldownScale * Math.min(1, this.held / this.hold);
       }
     } else if (wants && !this.latch && this.cool <= 0) {
       this.on = true;
       this.held = 0;
-      this.hold = breath.hold;
+      this.hold = breath.hold * this.holdScale;
       this.save('uses');
     }
     this.t = clamp(this.t + (this.on ? dt : -dt) / ADS_ZOOM.ease);

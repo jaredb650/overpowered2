@@ -1405,12 +1405,14 @@ export class Combat implements CombatSystem {
     const falloff = 1 - (dist / radius) * (1 - def.edgeDamage);
     // The cap is a mercy for the player's own blasts. An enemy rocket hits as hard as its spec says.
     const own = spec.team === 'player';
-    const fraction = own ? spec.selfDamage ?? def.selfDamage : 1;
+    const selfDmgScale = own ? ((player as { selfBlastDamageScale?: number }).selfBlastDamageScale ?? 1) : 1;
+    const selfPushScale = own ? ((player as { selfBlastPushScale?: number }).selfBlastPushScale ?? 1) : 1;
+    const fraction = own ? (spec.selfDamage ?? def.selfDamage) * selfDmgScale : 1;
     const raw = spec.damage * falloff * fraction;
     const amount = own ? Math.min(raw, def.selfCap) : raw;
     if (amount > 0) player.takeDamage({ amount, from: center, type: 'explosive', source: spec.source });
 
-    const push = (spec.playerPush ?? def.playerPush) * (1 - (dist / radius) * 0.65);
+    const push = (spec.playerPush ?? def.playerPush) * selfPushScale * (1 - (dist / radius) * 0.65);
     if (push < 0.5) return;
     // Biased upward: a blast at your feet is a jump, and a blast in a wall still lifts you off the floor.
     dir.y += 0.45;

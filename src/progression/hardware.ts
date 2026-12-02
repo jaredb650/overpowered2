@@ -1,0 +1,789 @@
+/**
+ * Hardware & Off-Label passive implant runtime (Implants v2 — Phase 4).
+ *
+ * Houses all 18 always-on Hardware units (15 standard + 3 Off-Label: glassJaw, bleeder, heavyFrame).
+ * Owned by `Progression` (`src/progression/index.ts`), synced whenever `loadout` changes, and stepped
+ * once per frame with zero hot-path allocations.
+ *
+ * Modifiers that stack with Streak Implants (`damage`, `speed`, `damageTaken`, `invulnerable`) are
+ * exposed via `modifiers` and combined in `PerkRunner.applyModifiers()` so one single place writes
+ * `weapons.modifiers` and `player.modifiers`.
+ */
+import * as THREE from 'three';
+import { CG, type Ctx, type DamageInfo, type RayHit } from '../core/contracts';
+import type { EnemyInstance, KillEvent, WeaponId } from '../core/gameplay';
+import { clamp, lerp } from '../core/math';
+import { MOVE } from '../player/tuning';
+import { WEAPONS } from '../weapons/data';
+import { soldierOf } from '../enemies/outpost/soldier';
+import type { ImplantId, MakerId } from './implants';
+import { activeMakerSets } from './synergies';
+import { aboveFloor } from './callins/shared';
+import type { Stims } from './stims';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|roundhouse|tornado|backKick|wallKick)/;
+
+/** Passive multipliers contributed by fitted Hardware + Off-Label + Maker Sets, consumed by PerkRunner. */
+export interface HardwareModifiers {
+  damage: number;
+  speed: number;
+  damageTaken: number;
+  invulnerable: boolean;
+}
+
+interface SeveredLimbNode {
+  pos: THREE.Vector3;
+  at: number;
+  active: boolean;
+}
+
+interface HurledLimb {
+  active: boolean;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  life: number;
+  mesh: THREE.Mesh | null;
+}
+
+interface VoiceBoxRecruit {
+  enemy: EnemyInstance;
+  remaining: number;
+  fireCd: number;
+  tagOff: (() => void) | null;
+}
+
+const MAX_LIMB_NODES = 16;
+const MAX_HURLED_LIMBS = 4;
+const MAX_VOICEBOX_RECRUITS = 3;
+const VOICEBOX_DURATION = 18;
+const VOICEBOX_BASE_RANGE = 14;
+const VOICEBOX_FIRE_INTERVAL = 0.65;
+const VOICEBOX_DAMAGE = 24;
+const SLIDE_SPIKES_RADIUS = 1.35;
+const SLIDE_SPIKES_CD = 0.6;
+const BLAST_BOOTS_DASH_RADIUS = 1.8;
+const BLAST_BOOTS_DASH_CHANCE = 0.75;
+const BLAST_BOOTS_FALL_IMPACT = 10.5;
+const SECOND_HEART_INVULN = 1.5;
+const SECOND_HEART_HEAL = 60;
+const SECOND_HEART_PULSE_RADIUS = 8;
+const KINETIC_RATE = 1.25;
+const KINETIC_RADIUS = 9;
+const KINETIC_DAMAGE = 180;
+const BLEEDER_DRAIN_PER_SEC = 4;
+const BLEEDER_KILL_HEAL = 22;
+const HYDRAULIC_GRAB_RANGE = 2.8;
+const HYDRAULIC_THROW_SPEED = 34;
+const HYDRAULIC_THROW_DAMAGE = 140;
+
+type ExtendedPlayer = Ctx['player'] & {
+  jumpJet?: boolean;
+  armorCap?: number;
+  armorAbsorb?: number;
+  armorWear?: number;
+  overhealCap?: number;
+  knockbackScale?: number;
+  dashDisabled?: boolean;
+  longDash?: boolean;
+  wallRunHoldScale?: number;
+  wallRunMaxScale?: number;
+  wallRunSpeedScale?: number;
+  jetFuelMax?: number;
+  airControlScale?: number;
+  noFallStagger?: boolean;
+  dashRechargeScale?: number;
+  keepMomentum?: boolean;
+  stealthScale?: number;
+  selfBlastDamageScale?: number;
+  selfBlastPushScale?: number;
+  reviveSpeedScale?: number;
+  secondHeartHook?: (() => boolean) | null;
+  crouched?: boolean;
+  dashing?: boolean;
+  sliding?: boolean;
+  speed?: number;
+  jetFuel?: number;
+  dashCharges?: number;
+  maxHealth?: number;
+};
+
+type ExtendedWeapons = Ctx['weapons'] & {
+  adsZoom?: { holdScale: number; cooldownScale: number };
+};
+
+export class HardwareRuntime {
+  private fitted: ReadonlySet<ImplantId> = new Set();
+  private makers = new Map<MakerId, number>();
+
+  /** Second Heart: once per wave/round. */
+  secondHeartReady = true;
+  private secondHeartInvulnT = 0;
+
+  /** Kinetic Plating capacitor 0..100. */
+  kineticCharge = 0;
+
+  /** Cloak Weave timers & state. */
+  cloakActive = false;
+  private stillT = 0;
+  private cloakBreakT = 0;
+
+  /** Blast Boots dash knockdown per-dash hit memory. */
+  private readonly dashHit = new Set<number>();
+  private wasDashing = false;
+
+  /** Slide Spikes per-enemy hit cooldown timestamp (`realElapsed`). */
+  private readonly slideHitAt = new Map<number, number>();
+
+  /** Hydraulic Arm loose limb ring + active hurled limb pool. */
+  private readonly limbNodes: SeveredLimbNode[] = [];
+  private limbHead = 0;
+  private readonly hurled: HurledLimb[] = [];
+
+  /** Voice Box commandeered surrendered enemies (max 3). */
+  readonly recruits: VoiceBoxRecruit[] = [];
+
+  /** Combined passive modifiers read by PerkRunner.applyModifiers(). */
+  readonly modifiers: HardwareModifiers = { damage: 1, speed: 1, damageTaken: 1, invulnerable: false };
+
+  // Scratch vectors (zero hot-path allocations)
+  private readonly _v1 = new THREE.Vector3();
+  private readonly _v2 = new THREE.Vector3();
+  private readonly _v3 = new THREE.Vector3();
+  private readonly _hit: RayHit = {
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    distance: 0,
+    surface: 'concrete',
+    collider: null,
+  };
+
+  /** Injectable RNG for deterministic unit tests (defaults to Math.random). */
+  rng: () => number = Math.random;
+
+  constructor(private readonly ctx: Ctx, private readonly stims?: Stims) {
+    for (let i = 0; i < MAX_LIMB_NODES; i++) {
+      this.limbNodes.push({ pos: new THREE.Vector3(), at: -99, active: false });
+    }
+    for (let i = 0; i < MAX_HURLED_LIMBS; i++) {
+      this.hurled.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, mesh: null });
+    }
+  }
+
+  init(): void {
+    const { events } = this.ctx;
+    const p = this.ctx.player as ExtendedPlayer;
+    p.secondHeartHook = () => this.trySecondHeart();
+
+    events.on('player:landed', e => this.onLanded(e.impact));
+    events.on('player:slam', e => this.onSlam(e.impact, e.position));
+    events.on('player:dashed', () => { this.dashHit.clear(); });
+    events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir));
+    events.on('player:damaged', e => this.onPlayerDamaged(e.amount));
+    events.on('enemy:hit', e => this.onEnemyHit(e.enemy, e.damage));
+    events.on('enemy:severed', e => this.onEnemySevered(e.enemy));
+    events.on('enemy:killed', e => this.onEnemyKilled(e));
+    events.on('wave:clear', () => { this.secondHeartReady = true; });
+  }
+
+  has(id: ImplantId): boolean {
+    return this.fitted.has(id);
+  }
+
+  makerTier(maker: MakerId): 0 | 2 | 3 {
+    const n = this.makers.get(maker) ?? 0;
+    return n >= 3 ? 3 : n >= 2 ? 2 : 0;
+  }
+
+  /** Re-applies all static hardware properties onto Player, AdsZoom, and Stims whenever loadout or chips change. */
+  sync(fitted: ReadonlySet<ImplantId>, fittedChips?: ReadonlySet<string>): void {
+    this.fitted = fitted;
+    this.makers.clear();
+    const safeChips = (fittedChips instanceof Set || Array.isArray(fittedChips))
+      ? (fittedChips as Iterable<import('../contracts/chips').ChipId>)
+      : [];
+    const sets = activeMakerSets(fitted, safeChips);
+    for (const s of sets) this.makers.set(s.maker.id, s.count);
+
+    const p = this.ctx.player as ExtendedPlayer;
+    const aether2 = this.makerTier('aetherlift') >= 2;
+    const aether3 = this.makerTier('aetherlift') >= 3;
+    const kiln3 = this.makerTier('kiln') >= 3;
+    const rampart2 = this.makerTier('rampart') >= 2;
+    const kinesis2 = this.makerTier('kinesis') >= 2;
+
+    // 1. Jump Jet
+    p.jumpJet = fitted.has('jumpJet');
+    p.jetFuelMax = MOVE.jetFuel + (aether2 ? 0.75 : 0);
+    if (typeof p.jetFuel === 'number' && p.jetFuel > p.jetFuelMax) p.jetFuel = p.jetFuelMax;
+
+    // 2. Dermal Plating (+50 max armour, 78% absorb, 20% less wear) + Rampart 2pc (+30 max armour)
+    p.armorCap = MOVE.maxArmor + (fitted.has('dermalPlating') ? 50 : 0) + (rampart2 ? 30 : 0);
+    p.armorAbsorb = fitted.has('dermalPlating') ? 0.78 : MOVE.armorAbsorb;
+    p.armorWear = fitted.has('dermalPlating') ? 0.8 : 1;
+    if (p.armor > p.armorCap) p.armor = p.armorCap;
+
+    // 3. Mag Boots (2.5x wall run hold & max, +20% wall run speed)
+    p.wallRunHoldScale = fitted.has('magBoots') ? 2.5 : 1;
+    p.wallRunMaxScale = fitted.has('magBoots') ? 2.5 : 1;
+    p.wallRunSpeedScale = fitted.has('magBoots') ? 1.2 : 1;
+
+    // 4. Surge Thruster (longDash) & Off-Label Heavy Frame (dashDisabled, 85% less knockback)
+    const heavy = fitted.has('heavyFrame');
+    p.dashDisabled = heavy;
+    p.knockbackScale = heavy ? 0.15 : 1;
+    p.longDash = fitted.has('longDash') && !heavy;
+
+    // 5. Blast Boots & Blast Lining & Kiln 3pc self-blast rules
+    p.selfBlastDamageScale = (fitted.has('blastBoots') || kiln3) ? 0 : (fitted.has('blastLining') ? 0.35 : 1);
+    p.selfBlastPushScale = fitted.has('blastLining') ? 1.6 : 1;
+
+    // 6. Steady Hand (AdsZoom breath 3.5s -> 7.0s, -25% cooldown)
+    const weapons = this.ctx.weapons as ExtendedWeapons | undefined;
+    if (weapons?.adsZoom) {
+      weapons.adsZoom.holdScale = fitted.has('steadyHand') ? 2.0 : 1;
+      weapons.adsZoom.cooldownScale = fitted.has('steadyHand') ? 0.75 : 1;
+    }
+
+    // 7. Field Medic (co-op 3x revive speed + solo 0.5s stim & +20 armour)
+    p.reviveSpeedScale = fitted.has('fieldMedic') ? 3 : 1;
+    if (this.stims) {
+      this.stims.speedScale = fitted.has('fieldMedic') ? 2 : 1;
+      this.stims.bonusArmor = fitted.has('fieldMedic') ? 20 : 0;
+    }
+
+    // 8. Off-Label Glass Jaw (0.5x max HP, overheal capped at 100)
+    const glass = fitted.has('glassJaw');
+    const targetMax = glass ? Math.round(MOVE.maxHealth * 0.5) : MOVE.maxHealth;
+    p.maxHealth = targetMax;
+    p.overhealCap = glass ? 100 : MOVE.overhealMax;
+    if (p.health > p.overhealCap) p.health = p.overhealCap;
+    else if (glass && p.health > targetMax && p.health <= MOVE.maxHealth) p.health = targetMax;
+
+    // 9. Maker set movement passives
+    p.airControlScale = aether2 ? 1.25 : 1;
+    p.noFallStagger = aether3;
+    p.dashRechargeScale = kinesis2 ? 1.2 : 1;
+
+    this.refreshModifiers();
+  }
+
+  /** Recomputes passive modifier multipliers read by PerkRunner.applyModifiers(). */
+  refreshModifiers(): void {
+    const p = this.ctx.player as ExtendedPlayer;
+    let damage = 1;
+    let speed = 1;
+    let damageTaken = 1;
+
+    if (this.fitted.has('glassJaw')) damage *= 2.0;
+    if (this.fitted.has('bleeder')) speed *= 1.15;
+    if (this.fitted.has('heavyFrame')) {
+      speed *= 0.88;
+      damageTaken *= 0.6;
+    }
+    if (this.makerTier('kinesis') >= 2) speed *= 1.12;
+    if (this.makerTier('rampart') >= 3 && p.armor > 0) damageTaken *= 0.85;
+
+    this.modifiers.damage = damage;
+    this.modifiers.speed = speed;
+    this.modifiers.damageTaken = damageTaken;
+    this.modifiers.invulnerable = this.secondHeartInvulnT > 0;
+  }
+
+  // --- Per-frame update ------------------------------------------------------------------------
+
+  update(dt: number, realDt: number): void {
+    const p = this.ctx.player as ExtendedPlayer;
+    const now = this.ctx.time.realElapsed;
+
+    // Second Heart invulnerability timer
+    if (this.secondHeartInvulnT > 0) {
+      this.secondHeartInvulnT = Math.max(0, this.secondHeartInvulnT - realDt);
+    }
+
+    // Off-Label Bleeder: -4 HP/s drain down to 1 HP (pauses between waves)
+    if (this.fitted.has('bleeder') && p.alive && !p.parked && this.ctx.waves?.phase !== 'intermission') {
+      if (p.health > 1) {
+        p.health = Math.max(1, p.health - BLEEDER_DRAIN_PER_SEC * realDt);
+      }
+    }
+
+    // Cloak Weave + Phase stealth perception scale
+    this.updateCloakWeave(realDt);
+
+    // Blast Boots: dashing within 1.8 m has 75% chance to knock enemy flat
+    const dashing = p.dashing === true;
+    if (dashing && !this.wasDashing) this.dashHit.clear();
+    this.wasDashing = dashing;
+    if (dashing && this.fitted.has('blastBoots') && p.alive && !p.parked) {
+      this.sweepDashKnockdown();
+    }
+
+    // Slide Spikes: sliding into enemies within 1.35 m deals 65..115 dmg + knockdown
+    if (p.sliding === true && this.fitted.has('slideSpikes') && p.alive && !p.parked) {
+      this.sweepSlideSpikes(now);
+    }
+
+    // Hydraulic Arm: grab & hurl nearby severed limbs on melee/interact + step hurled projectiles
+    if (this.fitted.has('hydraulicArm') && p.alive && !p.parked) {
+      const wantGrab = this.ctx.input?.pressed?.('melee') || this.ctx.input?.pressed?.('interact');
+      if (wantGrab) this.tryHurlNearbyLimb(now);
+    }
+    this.stepHurledLimbs(dt);
+
+    // Voice Box: commandeer surrendered enemies on interact & step active recruits
+    if (this.fitted.has('voiceBox') && p.alive && !p.parked && this.ctx.input?.pressed?.('interact')) {
+      this.tryCommandeerSurrendered();
+    }
+    this.stepVoiceBoxRecruits(dt);
+
+    this.refreshModifiers();
+  }
+
+  // --- Second Heart ----------------------------------------------------------------------------
+
+  /** Called by Player.takeDamage right before die(). Returns true if death was prevented. */
+  trySecondHeart(): boolean {
+    if (!this.fitted.has('secondHeart') || !this.secondHeartReady) return false;
+    this.secondHeartReady = false;
+    this.secondHeartInvulnT = SECOND_HEART_INVULN;
+    const p = this.ctx.player as ExtendedPlayer;
+    p.health = 1;
+    p.heal(SECOND_HEART_HEAL);
+    p.modifiers.invulnerable = true;
+    this.modifiers.invulnerable = true;
+
+    // 8 m radial knockback pulse staggering/knocking back nearby enemies
+    const enemies = this.ctx.enemies?.alive;
+    if (enemies) {
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        const dist = e.center.distanceTo(p.position);
+        if (dist > SECOND_HEART_PULSE_RADIUS) continue;
+        this._v1.subVectors(e.center, p.position);
+        this._v1.y = 0.35;
+        this._v1.normalize();
+        this.applyKnockdown(e, this._v1, 22, 18, 'secondHeart');
+      }
+    }
+
+    this.ctx.fx?.ring?.(p.position, UP, 0xff4060, SECOND_HEART_PULSE_RADIUS * 2);
+    this.ctx.render?.post?.flash?.(0xff4060, 0.35, 0.55);
+    this.ctx.camera?.addTrauma?.(0.65);
+    this.ctx.audio?.play?.('perk_start');
+    this.ctx.hud?.banner?.('SECOND HEART', 'DEFIBRILLATION SURGE · +60 HP', '#ff4060');
+    return true;
+  }
+
+  // --- Blast Boots -----------------------------------------------------------------------------
+
+  private onSlam(impact: number, position: THREE.Vector3): void {
+    if (!this.fitted.has('blastBoots')) return;
+    // If Skyfall is already detonating an even bigger slam blast, Blast Boots adds knockdown without double-stacking explosions.
+    const t = clamp(impact / 14);
+    const radius = lerp(6, 13, t) * (this.makerTier('kiln') >= 2 ? 1.2 : 1);
+    const damage = lerp(95, 210, t);
+    this.emitBlastBootsWave(position, radius, damage);
+  }
+
+  private onLanded(impact: number): void {
+    if (!this.fitted.has('blastBoots')) return;
+    const p = this.ctx.player as ExtendedPlayer;
+    if (!p.alive || p.parked || impact < BLAST_BOOTS_FALL_IMPACT) return;
+    const t = clamp((impact - BLAST_BOOTS_FALL_IMPACT) / 10);
+    const radius = lerp(6, 11, t) * (this.makerTier('kiln') >= 2 ? 1.2 : 1);
+    const damage = lerp(95, 175, t);
+    this.emitBlastBootsWave(p.position, radius, damage);
+  }
+
+  private emitBlastBootsWave(position: THREE.Vector3, radius: number, damage: number): void {
+    this.ctx.combat?.explode?.(aboveFloor(position), {
+      radius,
+      damage,
+      kind: 'rocket',
+      source: 'blastBoots',
+      team: 'player',
+      selfDamage: 0,
+      playerPush: 0,
+    });
+    this.ctx.fx?.ring?.(position, UP, 0xff6b28, radius * 2);
+  }
+
+  private sweepDashKnockdown(): void {
+    const p = this.ctx.player;
+    const enemies = this.ctx.enemies?.alive;
+    if (!enemies) return;
+    for (const e of enemies) {
+      if (!e.alive || this.dashHit.has(e.uid)) continue;
+      if (e.center.distanceTo(p.position) > BLAST_BOOTS_DASH_RADIUS) continue;
+      this.dashHit.add(e.uid);
+      if (this.rng() >= BLAST_BOOTS_DASH_CHANCE) continue;
+      this._v1.subVectors(e.center, p.position);
+      this._v1.y = 0.25;
+      this._v1.normalize();
+      this.applyKnockdown(e, this._v1, 14, 15, 'blastBoots_dash');
+    }
+  }
+
+  // --- Recoil Thrusters & Cloak Weave fire break -----------------------------------------------
+
+  private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3): void {
+    if (this.fitted.has('cloakWeave')) {
+      this.cloakBreakT = 1.5;
+      this.stillT = 0;
+      this.cloakActive = false;
+    }
+
+    if (!this.fitted.has('recoilThrusters')) return;
+    const p = this.ctx.player as ExtendedPlayer;
+    if (!p.alive || p.parked || p.grounded) return;
+    const def = WEAPONS[weapon];
+    if (!def || MELEE_SRC.test(weapon)) return;
+    const pellets = def.pellets ?? 1;
+    const impulse = clamp((def.damage * pellets) / 28, 2.5, 11.5);
+    // Apply backwards recoil impulse directly along -dir
+    p.velocity.addScaledVector(dir, -impulse);
+  }
+
+  private updateCloakWeave(realDt: number): void {
+    const p = this.ctx.player as ExtendedPlayer;
+    const phaseActive = (this.ctx.contracts as { chips?: { isActive?(id: string): boolean } } | undefined)?.chips?.isActive?.('phase') === true;
+    if (phaseActive) {
+      this.cloakActive = false;
+      p.stealthScale = 0;
+      return;
+    }
+
+    if (!this.fitted.has('cloakWeave')) {
+      this.cloakActive = false;
+      this.stillT = 0;
+      p.stealthScale = 1;
+      return;
+    }
+
+    if (this.cloakBreakT > 0) {
+      this.cloakBreakT = Math.max(0, this.cloakBreakT - realDt);
+      this.cloakActive = false;
+      this.stillT = 0;
+      p.stealthScale = 1;
+      return;
+    }
+
+    const speed = typeof p.speed === 'number' ? p.speed : Math.hypot(p.velocity.x, p.velocity.z);
+    const holding = speed < 1.2 || p.crouched === true;
+    const delay = this.makerTier('nullform') >= 2 ? 0.4 : 0.8;
+    if (holding) {
+      this.stillT += realDt;
+      this.cloakActive = this.stillT >= delay;
+    } else {
+      this.stillT = 0;
+      this.cloakActive = false;
+    }
+    p.stealthScale = this.cloakActive ? 0.15 : 1;
+  }
+
+  // --- Kinetic Plating -------------------------------------------------------------------------
+
+  private onPlayerDamaged(amount: number): void {
+    if (!this.fitted.has('kineticPlating') || amount <= 0) return;
+    this.kineticCharge = Math.min(100, this.kineticCharge + amount * KINETIC_RATE);
+    if (this.kineticCharge < 100) return;
+
+    this.kineticCharge = 0;
+    const p = this.ctx.player;
+    const radius = KINETIC_RADIUS * (this.makerTier('kiln') >= 2 ? 1.2 : 1);
+    this.ctx.combat?.explode?.(aboveFloor(p.position), {
+      radius,
+      damage: KINETIC_DAMAGE,
+      kind: 'rocket',
+      source: 'kineticPlating',
+      team: 'player',
+      selfDamage: 0,
+      playerPush: 0,
+    });
+    const enemies = this.ctx.enemies?.alive;
+    if (enemies) {
+      for (const e of enemies) {
+        if (!e.alive || e.center.distanceTo(p.position) > radius) continue;
+        this._v1.subVectors(e.center, p.position).normalize();
+        this.applyKnockdown(e, this._v1, 16, 0, 'kineticPlating');
+      }
+    }
+    this.ctx.fx?.ring?.(p.position, UP, 0xffe066, radius * 2);
+    this.ctx.audio?.play?.('perk_start');
+    this.ctx.hud?.feed?.('KINETIC DISCHARGE', '#ffe066');
+  }
+
+  // --- Slide Spikes ----------------------------------------------------------------------------
+
+  private sweepSlideSpikes(now: number): void {
+    const p = this.ctx.player as ExtendedPlayer;
+    const enemies = this.ctx.enemies?.alive;
+    if (!enemies) return;
+    const speed = typeof p.speed === 'number' ? p.speed : Math.hypot(p.velocity.x, p.velocity.z);
+    const dmg = lerp(65, 115, clamp((speed - 12) / 10));
+
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const last = this.slideHitAt.get(e.uid);
+      if (last !== undefined && now - last < SLIDE_SPIKES_CD) continue;
+      const dx = e.position.x - p.position.x;
+      const dz = e.position.z - p.position.z;
+      const dy = Math.abs(e.position.y - p.position.y);
+      if (dy > 1.8 || dx * dx + dz * dz > SLIDE_SPIKES_RADIUS * SLIDE_SPIKES_RADIUS) continue;
+      this.slideHitAt.set(e.uid, now);
+      this._v1.set(dx, 0.3, dz).normalize();
+      this.applyKnockdown(e, this._v1, 14, dmg, 'slideSpikes');
+      this.ctx.audio?.play?.('hit_flesh', { position: e.center, volume: 0.85 });
+    }
+    if (this.slideHitAt.size > 64) this.slideHitAt.clear();
+  }
+
+  // --- Hydraulic Arm (2.4x melee fling + severed limb grab/hurl) -------------------------------
+
+  private onEnemyHit(enemy: EnemyInstance, damage: DamageInfo): void {
+    if (!this.fitted.has('hydraulicArm')) return;
+    const isMeleeHit = damage.type === 'melee' || damage.type === 'slash' || MELEE_SRC.test(damage.source);
+    if (!isMeleeHit) return;
+    // Apply 2.4x extra fling impulse (+18 m/s boost along strike direction)
+    this._v1.copy(damage.dir);
+    this._v1.y = Math.max(this._v1.y, 0.25);
+    this._v1.normalize();
+    const flingable = enemy as EnemyInstance & {
+      velocity?: THREE.Vector3;
+      knockback?(v: THREE.Vector3): void;
+      ragdollPush?(v: THREE.Vector3): void;
+    };
+    this._v2.copy(this._v1).multiplyScalar(18);
+    if (flingable.knockback) flingable.knockback(this._v2);
+    else if (flingable.ragdollPush) flingable.ragdollPush(this._v2);
+    else if (flingable.velocity) flingable.velocity.add(this._v2);
+  }
+
+  private onEnemySevered(enemy: EnemyInstance): void {
+    const node = this.limbNodes[this.limbHead]!;
+    this.limbHead = (this.limbHead + 1) % MAX_LIMB_NODES;
+    node.pos.copy(enemy.center);
+    node.at = this.ctx.time.realElapsed;
+    node.active = true;
+  }
+
+  /** Grabs a loose severed limb within reach and hurls it at 34 m/s for 140 blunt impact damage + knockdown. */
+  tryHurlNearbyLimb(now = this.ctx.time.realElapsed): boolean {
+    if (!this.fitted.has('hydraulicArm')) return false;
+    const p = this.ctx.player;
+    let best: SeveredLimbNode | null = null;
+    let bestD2 = HYDRAULIC_GRAB_RANGE * HYDRAULIC_GRAB_RANGE;
+    for (const node of this.limbNodes) {
+      if (!node.active || now - node.at > 20) continue;
+      const d2 = node.pos.distanceToSquared(p.position);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = node;
+      }
+    }
+    if (!best) return false;
+    best.active = false;
+
+    // Acquire a pooled projectile slot
+    const slot = this.hurled.find(h => !h.active) ?? this.hurled[0]!;
+    slot.active = true;
+    slot.life = 2.0;
+    slot.pos.copy(p.eye).addScaledVector(p.forward, 0.8);
+    slot.vel.copy(p.forward).multiplyScalar(HYDRAULIC_THROW_SPEED);
+    slot.vel.y += 1.8;
+
+    if (!slot.mesh && this.ctx.render?.scene) {
+      const geo = new THREE.CapsuleGeometry(0.08, 0.42, 4, 8);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x8b2b2b, roughness: 0.7 });
+      slot.mesh = new THREE.Mesh(geo, mat);
+      this.ctx.render.scene.add(slot.mesh);
+    }
+    if (slot.mesh) {
+      slot.mesh.visible = true;
+      slot.mesh.position.copy(slot.pos);
+    }
+    this.ctx.audio?.play?.('melee_swing', { pitch: 0.85, volume: 0.9 });
+    this.ctx.hud?.feed?.('HYDRAULIC FLING', '#ff7043');
+    return true;
+  }
+
+  private stepHurledLimbs(dt: number): void {
+    const enemies = this.ctx.enemies?.alive;
+    for (const h of this.hurled) {
+      if (!h.active) continue;
+      h.life -= dt;
+      if (h.life <= 0) {
+        this.retireHurled(h);
+        continue;
+      }
+      h.vel.y -= 14 * dt;
+      this._v1.copy(h.vel).multiplyScalar(dt);
+      const stepDist = this._v1.length();
+      if (stepDist > 1e-4) {
+        this._v2.copy(this._v1).divideScalar(stepDist);
+        if (this.ctx.physics?.raycastInto?.(h.pos, this._v2, stepDist, CG.World, this._hit)) {
+          this.ctx.fx?.bloodSpray?.(this._hit.point, this._hit.normal, 1.2);
+          this.retireHurled(h);
+          continue;
+        }
+      }
+      h.pos.add(this._v1);
+      if (h.mesh) {
+        h.mesh.position.copy(h.pos);
+        h.mesh.rotation.x += 12 * dt;
+        h.mesh.rotation.z += 8 * dt;
+      }
+      if (enemies) {
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          if (e.center.distanceToSquared(h.pos) > 0.95 * 0.95) continue;
+          this._v3.copy(h.vel).normalize();
+          this.applyKnockdown(e, this._v3, 24, HYDRAULIC_THROW_DAMAGE, 'hydraulic_limb');
+          this.ctx.fx?.bloodSpray?.(h.pos, this._v3, 1.8);
+          this.ctx.audio?.play?.('hit_flesh', { position: h.pos, volume: 1 });
+          this.retireHurled(h);
+          break;
+        }
+      }
+    }
+  }
+
+  private retireHurled(h: HurledLimb): void {
+    h.active = false;
+    if (h.mesh) h.mesh.visible = false;
+  }
+
+  // --- Voice Box (commandeer surrendered humans into allied fighters) --------------------------
+
+  /** Commandeers the nearest surrendered human enemy within range into an allied fighter for 18 s (max 3). */
+  tryCommandeerSurrendered(): EnemyInstance | null {
+    if (!this.fitted.has('voiceBox') || this.recruits.length >= MAX_VOICEBOX_RECRUITS) return null;
+    const p = this.ctx.player;
+    const enemies = this.ctx.enemies?.alive;
+    if (!enemies) return null;
+    const maxRange = VOICEBOX_BASE_RANGE * (this.makerTier('compliance') >= 2 ? 1.3 : 1);
+    let best: EnemyInstance | null = null;
+    let bestD = maxRange;
+
+    for (const e of enemies) {
+      if (!e.alive || this.recruits.some(r => r.enemy === e)) continue;
+      const s = soldierOf(e);
+      if (!s || (!s.surrendered && s.fate !== 'surrender')) continue;
+      const d = e.position.distanceTo(p.position);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    if (!best) return null;
+
+    const s = soldierOf(best);
+    if (s) {
+      s.surrendered = false;
+      s.fate = 'none';
+      s.morale = 100;
+    }
+    const tagOff = this.ctx.hud?.follow?.(best.center, 'COMMANDEERED', '#4dffb8') ?? null;
+    this.recruits.push({ enemy: best, remaining: VOICEBOX_DURATION, fireCd: 0.35, tagOff });
+    this.ctx.audio?.play?.('ui_confirm');
+    this.ctx.hud?.feed?.('VOICE BOX · RECRUIT ENLISTED', '#4dffb8');
+    return best;
+  }
+
+  private stepVoiceBoxRecruits(dt: number): void {
+    if (this.recruits.length === 0) return;
+    const enemies = this.ctx.enemies?.alive ?? [];
+    for (let i = this.recruits.length - 1; i >= 0; i--) {
+      const r = this.recruits[i]!;
+      r.remaining -= dt;
+      if (!r.enemy.alive || r.remaining <= 0) {
+        r.tagOff?.();
+        if (r.enemy.alive) {
+          const s = soldierOf(r.enemy);
+          if (s) s.fate = 'flee';
+        }
+        this.recruits.splice(i, 1);
+        continue;
+      }
+      r.fireCd -= dt;
+      if (r.fireCd > 0) continue;
+      r.fireCd = VOICEBOX_FIRE_INTERVAL;
+      // Pick nearest hostile non-recruited enemy within 28 m and fire a burst
+      let target: EnemyInstance | null = null;
+      let bestD = 28;
+      for (const other of enemies) {
+        if (!other.alive || other === r.enemy || this.recruits.some(rec => rec.enemy === other)) continue;
+        const d = other.center.distanceTo(r.enemy.center);
+        if (d < bestD) {
+          bestD = d;
+          target = other;
+        }
+      }
+      if (!target) continue;
+      this._v1.subVectors(target.center, r.enemy.center).normalize();
+      this.ctx.fx?.tracer?.(r.enemy.center, target.center, 'bullet');
+      this.ctx.enemies?.applyDamage?.(target, {
+        amount: VOICEBOX_DAMAGE,
+        type: 'bullet',
+        point: target.center.clone(),
+        dir: this._v1.clone(),
+        force: 45,
+        source: 'ally_voicebox',
+      });
+    }
+  }
+
+  // --- Off-Label Bleeder heal on kill ----------------------------------------------------------
+
+  private onEnemyKilled(_e: KillEvent): void {
+    if (this.fitted.has('bleeder') && this.ctx.player.alive) {
+      this.ctx.player.heal(BLEEDER_KILL_HEAL);
+    }
+  }
+
+  // --- Shared knockdown helper -----------------------------------------------------------------
+
+  private applyKnockdown(enemy: EnemyInstance, dir: THREE.Vector3, pushSpeed: number, damage: number, source: string): void {
+    const ext = enemy as EnemyInstance & {
+      downed?: boolean;
+      stagger?: number;
+      knockdown?(dir: THREE.Vector3, force?: number): void;
+      velocity?: THREE.Vector3;
+    };
+    if (damage > 0) {
+      this.ctx.enemies?.applyDamage?.(enemy, {
+        amount: damage,
+        type: 'melee',
+        point: enemy.center.clone(),
+        dir: dir.clone(),
+        force: pushSpeed * 12,
+        source,
+      });
+    }
+    if (!enemy.alive) return;
+    if (ext.knockdown) ext.knockdown(dir, pushSpeed);
+    else {
+      if (typeof ext.stagger === 'number') ext.stagger = Math.max(ext.stagger, 1.4);
+      if ('downed' in ext) ext.downed = true;
+      if (ext.velocity) ext.velocity.addScaledVector(dir, pushSpeed);
+    }
+  }
+
+  reset(): void {
+    this.secondHeartReady = true;
+    this.secondHeartInvulnT = 0;
+    this.kineticCharge = 0;
+    this.cloakActive = false;
+    this.stillT = 0;
+    this.cloakBreakT = 0;
+    this.dashHit.clear();
+    this.wasDashing = false;
+    this.slideHitAt.clear();
+    for (const n of this.limbNodes) n.active = false;
+    for (const h of this.hurled) this.retireHurled(h);
+    for (const r of this.recruits) r.tagOff?.();
+    this.recruits.length = 0;
+    this.refreshModifiers();
+  }
+}

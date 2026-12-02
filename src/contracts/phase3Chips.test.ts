@@ -105,8 +105,8 @@ function makeRig() {
     audio: { play: vi.fn() },
     hud: { callout: vi.fn(), feed: vi.fn(), floatText: vi.fn() },
     combat: {
-      explode: (spec: { center: THREE.Vector3; radius: number; damage: number; source: string }) => {
-        explosions.push(spec);
+      explode: (center: THREE.Vector3, spec: { radius: number; damage: number; source: string }) => {
+        explosions.push({ center, ...spec });
       },
     },
     gore: { downed: () => null },

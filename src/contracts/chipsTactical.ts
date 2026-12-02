@@ -104,7 +104,7 @@ export class DecoyChip {
     if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
     else dir.normalize();
 
-    const hit = physics?.raycast?.(player.eye, dir, 6.0, CG.WORLD);
+    const hit = physics?.raycast?.(player.eye, dir, 6.0, CG.World);
     const dist = hit ? Math.max(1.2, hit.distance - 0.6) : 5.5;
     const pos = player.position.clone().addScaledVector(dir, dist);
     const yaw = Math.atan2(dir.x, dir.z);
@@ -126,7 +126,7 @@ export class DecoyChip {
   private spawnClone(pos: THREE.Vector3, yaw: number, volatile: boolean): void {
     const eye = pos.clone().add(new THREE.Vector3(0, 1.5, 0));
     const scene = this.ctx.render?.scene;
-    const mesh = scene?.add ? buildDecoyMesh(pos, yaw) : null;
+    const mesh = scene ? buildDecoyMesh(pos, yaw) : null;
     if (mesh && scene) scene.add(mesh);
 
     const clone: DecoyClone = {
@@ -173,13 +173,13 @@ export class DecoyChip {
 
       if (c.remaining <= 0 || c.hp <= 0) {
         if (c.volatile) {
-          this.ctx.combat.explode({
-            center: c.eye.clone(),
+          this.ctx.combat.explode(c.eye.clone(), {
             radius: 6.0,
             damage: 180,
             team: 'player',
             source: 'volatile_decoy',
-            kind: 'frag',
+            kind: 'grenade',
+            selfDamage: 0,
             scale: 1.15,
           });
         }
@@ -241,7 +241,7 @@ export class PhaseChip {
         this.syncModifiers();
       } else if (this.ambushArmed) {
         this.ambushArmed = false;
-        this.ctx.weapons.modifiers.nextShotMult = undefined;
+        (this.ctx.weapons.modifiers as { nextShotMult?: number }).nextShotMult = undefined;
       }
     });
 
@@ -252,7 +252,7 @@ export class PhaseChip {
       }
       if (this.ambushArmed && this.remaining <= 0) {
         this.ambushArmed = false;
-        this.ctx.weapons.modifiers.nextShotMult = undefined;
+        (this.ctx.weapons.modifiers as { nextShotMult?: number }).nextShotMult = undefined;
       }
     });
   }
@@ -277,10 +277,11 @@ export class PhaseChip {
     const cloaked = this.remaining > 0;
     const mods = this.ctx.player.modifiers as unknown as { cloaked?: boolean };
     mods.cloaked = cloaked;
+    const wmods = this.ctx.weapons.modifiers as { nextShotMult?: number };
     if (cloaked || this.ambushArmed) {
-      this.ctx.weapons.modifiers.nextShotMult = PHASE_AMBUSH_MULT;
+      wmods.nextShotMult = PHASE_AMBUSH_MULT;
     } else {
-      this.ctx.weapons.modifiers.nextShotMult = undefined;
+      wmods.nextShotMult = undefined;
     }
   }
 
@@ -379,7 +380,7 @@ export class BulwarkChip {
     }
 
     const scene = this.ctx.render?.scene;
-    const mesh = scene?.add ? buildBulwarkMesh(pos, yaw) : null;
+    const mesh = scene ? buildBulwarkMesh(pos, yaw) : null;
     if (mesh && scene) scene.add(mesh);
 
     this.walls.push({ position: pos, normal: fwd, right, yaw, hp: maxHp, maxHp, remaining: BULWARK_DURATION, mesh });
@@ -468,13 +469,13 @@ export class BlinkChip {
     const dir = player.forward.clone().normalize();
     const maxDist = this.range;
 
-    const wallHit = physics?.raycast?.(eye, dir, maxDist, CG.WORLD);
+    const wallHit = physics?.raycast?.(eye, dir, maxDist, CG.World);
     const travel = wallHit ? Math.max(0.5, wallHit.distance - 0.9) : maxDist;
     const dest = eye.clone().addScaledVector(dir, travel);
     // Offset from eye back down to feet height (~1.6 m), clamped above ground via downward probe.
     const eyeOffset = Math.max(0.8, eye.y - from.y);
     dest.y -= eyeOffset;
-    const floorHit = physics?.raycast?.(dest.clone().add(new THREE.Vector3(0, 1.5, 0)), new THREE.Vector3(0, -1, 0), 3.0, CG.WORLD);
+    const floorHit = physics?.raycast?.(dest.clone().add(new THREE.Vector3(0, 1.5, 0)), new THREE.Vector3(0, -1, 0), 3.0, CG.World);
     if (floorHit) dest.y = Math.max(dest.y, floorHit.point.y + 0.05);
 
     player.teleport(dest);

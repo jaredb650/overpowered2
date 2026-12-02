@@ -122,13 +122,15 @@ export class BloodhoundChip {
         const dmg = baseBleed * 0.5 * abattoirScale;
         this.ctx.enemies.applyDamage(e, {
           amount: dmg,
-          type: 'bleed',
+          type: 'slash',
           source: 'bloodhound',
           point: e.center.clone(),
+          dir: new THREE.Vector3(0, 1, 0),
+          force: 0,
         });
       }
 
-      if (doTrail && scene?.add) {
+      if (doTrail && scene) {
         this.dropBead(scene, e.position);
       }
     }
@@ -239,13 +241,13 @@ export class CookOffChip {
       const bonusTank = (e.id === 'bomber' || e.id === 'burner' || e.id === 'rocketeer') && !te.tankBlown;
       if (bonusTank) te.tankBlown = true;
 
-      this.ctx.combat.explode({
-        center: e.center.clone(),
+      this.ctx.combat.explode(e.center.clone(), {
         radius: bonusTank ? item.radius * 1.45 : item.radius,
         damage: bonusTank ? COOK_OFF_DAMAGE * 1.6 : COOK_OFF_DAMAGE,
         team: 'player',
         source: 'cook_off',
-        kind: 'frag',
+        kind: 'grenade',
+        selfDamage: 0,
         scale: bonusTank ? 1.25 : 0.9,
       });
     }
@@ -361,13 +363,13 @@ export class StrafingRunChip {
       this.frameBlasts++;
 
       const at = damage.point ? damage.point.clone() : enemy.center.clone();
-      this.ctx.combat.explode({
-        center: at,
+      this.ctx.combat.explode(at, {
         radius: STRAFING_RADIUS,
         damage: STRAFING_DAMAGE,
         team: 'player',
         source: 'strafing_run',
         kind: 'rocket',
+        selfDamage: 0,
         scale: 0.78,
       });
     });
