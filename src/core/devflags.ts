@@ -83,6 +83,13 @@ export const DevFlags = {
    */
   burnLook: on('burnlook'),
   /**
+   * The layer under the skin (gore overhaul 2, stage 1; characters/anatomy): the rebuilt inner body (bones that read,
+   * shaped muscle, a skull with jaw and teeth, hands, feet), drawn at the next level of detail too, in a raw and a charred
+   * look, and skin that really opens on to it (`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Off
+   * (`?underskin=0`) is the inner body of before 2 Dec 2026, and those four calls do nothing.
+   */
+  underSkin: on('underskin'),
+  /**
    * The gore update's fire (gore/fire.ts): char by fire damage, corpses that burn on and smoulder, flames off the whole
    * body, soot for blood. Off (`?fire=0`) is fire as it was: a timer, one emitter on the chest, out at death.
    */

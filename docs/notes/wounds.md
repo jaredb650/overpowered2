@@ -112,6 +112,13 @@ rules, which did not change:** how a limb looks as its pool is spent (torn skin 
 dead and the floor together (`docs/notes/gore.md`, "One look"). What a round does to a limb (the wear it takes, when it
 gives, the conditions in the table above) is as it was.
 
+**Since gore overhaul 2, stage 1 (2026-12-02), what is under a man's skin is a layer of its own**
+(`docs/notes/characters.md`, "The layer under the skin"): a rebuilt inner body (bones that read, shaped muscle, a skull
+with jaw and teeth, hands, feet) in a raw and a charred look, and four calls that open the skin on to it
+(`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Nothing in this note's rules calls them yet and
+nothing here changed: a zone, a condition and a limb's wear are as they were. Stage 2b (the strip and the bore) and
+stage 3a (skin burning off) are the first callers. `?underskin=0` gives the old inner body.
+
 ## Tuning
 
 | Where | What |

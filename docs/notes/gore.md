@@ -938,6 +938,14 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
 
 ### The charred look (gore overhaul stage 0, 2026-12-02)
 
+**Under the crust (gore overhaul 2, stage 1, 2026-12-02; `?underskin=0` for a build without it).** The skin can now
+really open on to a charred inner body: `Character.setBurnOpen(0..1)` burns it away in holes spreading from where the
+fire caught, and what shows is shrunken charred muscle on darkened bone, never a clean skeleton
+(`docs/notes/characters.md`, "The layer under the skin"). **Nothing here drives it yet**: `gore/fire.ts` is unchanged, and
+stage 3a is its first caller. Two things did change for a burning body in this stage: a wound in a charred body shows
+charred flesh and not raw, and the crust no longer has a pale blue line along every split (the rim light was catching
+the splits' bump).
+
 The owner's playtest: burnt bodies "turn white", an ash look painted over clothes and armour; "little orange triangles" come
 off them when shot; and a burnt body should leave dark singed residue, not a red pool. The audit
 (`tools/out/gore-overhaul/b/REPORT.md`, scratch) traced the white to commit `85801a32` (23 Nov): the corpse's burn-through

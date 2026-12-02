@@ -1,0 +1,235 @@
+/**
+ * Where a body's skin is open (gore overhaul 2, stage 1): the places its skin, and under it its muscle or everything, has
+ * been taken off for good, so what is under the skin shows there. One list a body, kept where the shaders read it, in spare
+ * texels of the bone texture after the wear. Bullets write openings here (`Character.stripLimb`, `boreThrough`,
+ * `openPatch`); fire has one number of its own beside the list (`Character.setBurnOpen`), which opens the skin in holes
+ * spreading from where the fire caught. The skin, what is under it and the far wall all read the same values
+ * (`OPEN_COMMON` in glsl.ts), so they agree about what has gone.
+ *
+ * Pure data, with no three.js, so it is tested in Node.
+ */
+
+/** Three texels each: the centre and how far it reaches; half its length along its line, and its radius; depth, char and a code. */
+export const OPEN_TEXELS = 3;
+/** Openings a body can carry: a band on each of eight limb segments, and four more for bores and burn points. */
+export const MAX_OPENS = 12;
+/** One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1). */
+export const OPEN_HEAD_TEXELS = 1;
+
+/**
+ * How deep an opening goes, 0 to 1. The layers come off at these marks, and an opening ramps from its edge to its own
+ * depth over a few centimetres, so a deep one is a funnel: skin gone widest, then muscle, then bone.
+ */
+export const OpenDepth = {
+  /** Past this the skin (and the clothes: they are one surface) is gone, and the muscle under it shows. */
+  skin: 0.3,
+  /** Past this the muscle is gone too: bones, ribs and organs show. */
+  muscle: 0.6,
+  /** Past this bone and organs are gone as well: a hole right through. */
+  bone: 0.9,
+  /** What to ask for to bare the muscle, to strip to the bone, and to bore right through. */
+  toMuscle: 0.5,
+  toBone: 0.78,
+  through: 1,
+} as const;
+
+export const OpenShape = {
+  /** A bite out of the body, centred on the skin: a patch torn or burnt off. `h` points into the body, half its radius long. */
+  patch: 0,
+  /** A band right round a limb, between two flat ends: the limb stripped. `h` runs along the limb. */
+  band: 1,
+  /** A tunnel along a shot's line, a little wider where it comes out. `h` runs along the shot. */
+  bore: 2,
+} as const;
+export type OpenShapeId = (typeof OpenShape)[keyof typeof OpenShape];
+
+/** One opening on its way in, in bind space. */
+export interface OpenSpec {
+  shape: OpenShapeId;
+  cx: number; cy: number; cz: number;
+  /** From the centre to one end of its line. Zero for a patch. */
+  hx: number; hy: number; hz: number;
+  /** A patch's and a bore's radius. For a band, how thick the limb's flesh is there: the skin at its ends is drawn in to it. */
+  radius: number;
+  /** `OpenDepth`. */
+  depth: number;
+  /** 0 raw and wet, 1 charred: what the opening bares. */
+  char: number;
+  /** 0 a clean edge, 1 torn. */
+  ragged: number;
+  /** `WoundRegion` bits: the parts of the body it may touch. */
+  regions: number;
+}
+
+export const newOpenSpec = (): OpenSpec => ({ shape: OpenShape.patch, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, radius: 0.05, depth: OpenDepth.toMuscle, char: 0, ragged: 0.7, regions: 31 });
+
+/** Ragged lives in the fraction of the code, and must never round the whole number up. */
+const RAGGED_SCALE = 0.99;
+/** How far past its own size an opening's trace reaches: the bruise outside its edge, and the skin drawn in at a band's ends. */
+export const OPEN_MARGIN = 0.08;
+/** How far under a patch or a bore the inside of the body is still in view through it, in metres. */
+export const OPEN_UNDER = 0.22;
+/** A band reaches this many flesh radii out sideways, so gear standing proud of the limb goes with the skin. */
+export const BAND_SIDE = 2.4;
+/** Bands on one limb closer than this (metres between their nearest ends) are one band. */
+const BAND_JOIN = 0.03;
+
+export class OpenBook {
+  count = 0;
+
+  /**
+   * @param data The bone texture's array.
+   * @param base Float offset of the head texel; the list follows it.
+   * @param onChange Told whenever the list changes, so the shaders are given it.
+   */
+  constructor(private readonly data: Float32Array, private readonly base: number, private readonly onChange: () => void) {}
+
+  private at(i: number): number {
+    return this.base + (OPEN_HEAD_TEXELS + i * OPEN_TEXELS) * 4;
+  }
+
+  shape(i: number): number {
+    return Math.floor(this.data[this.at(i) + 11]!) >> 5;
+  }
+
+  radius(i: number): number {
+    return this.data[this.at(i) + 7]!;
+  }
+
+  depth(i: number): number {
+    return this.data[this.at(i) + 8]!;
+  }
+
+  char(i: number): number {
+    return this.data[this.at(i) + 10]!;
+  }
+
+  halfLength(i: number): number {
+    const o = this.at(i);
+    return Math.hypot(this.data[o + 4]!, this.data[o + 5]!, this.data[o + 6]!);
+  }
+
+  /** How far fire has opened the skin, 0 to 1. */
+  get fire(): number {
+    return this.data[this.base + 1]!;
+  }
+
+  set fire(v: number) {
+    this.data[this.base + 1] = v;
+  }
+
+  /** Whether anything here takes skin off: an opening, or fire's. */
+  get any(): boolean {
+    return this.count > 0 || this.fire > 0;
+  }
+
+  /** Adds an opening, or grows one already there. Returns its slot. A new one always lands: full, the smallest goes. */
+  add(w: OpenSpec): number {
+    let i = this.joins(w);
+    if (i >= 0) this.grow(i, w);
+    else {
+      if (this.count === MAX_OPENS) this.remove(this.smallest());
+      i = this.count++;
+      this.write(i, w);
+    }
+    this.data[this.base] = this.count;
+    this.onChange();
+    return i;
+  }
+
+  /** Copies another book's count across, for a limb leaving its body. The caller has already copied the texels. */
+  adopt(from: OpenBook): void {
+    this.count = from.count;
+  }
+
+  /** The count as the texels have it, for a body stood up again from a snapshot. The caller has put the texels back. */
+  load(): void {
+    this.count = Math.min(MAX_OPENS, Math.max(0, Math.round(this.data[this.base]!)));
+  }
+
+  clear(): void {
+    this.count = 0;
+    this.data.fill(0, this.base, this.base + (OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS) * 4);
+    this.onChange();
+  }
+
+  private write(i: number, w: OpenSpec): void {
+    const d = this.data;
+    const o = this.at(i);
+    const half = Math.hypot(w.hx, w.hy, w.hz);
+    const side = w.shape === OpenShape.band ? w.radius * BAND_SIDE : w.radius * (w.shape === OpenShape.bore ? 1.75 : 1.35);
+    // A patch's and a bore's reach also takes in what lies deep under them (`OPEN_UNDER`): it is in view through them.
+    d[o] = w.cx; d[o + 1] = w.cy; d[o + 2] = w.cz; d[o + 3] = Math.hypot(half + OPEN_MARGIN, side) + OPEN_MARGIN * 0.5 + (w.shape === OpenShape.band ? 0 : OPEN_UNDER);
+    d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
+    d[o + 8] = Math.min(Math.max(w.depth, 0), 1);
+    d[o + 9] = 0;
+    d[o + 10] = Math.min(Math.max(w.char, 0), 1);
+    d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;
+  }
+
+  /** The opening a new one belongs to: a band overlapping a band on the same limb, a patch whose centre lies in a patch. */
+  private joins(w: OpenSpec): number {
+    const d = this.data;
+    for (let i = 0; i < this.count; i++) {
+      const o = this.at(i);
+      const code = Math.floor(d[o + 11]!);
+      if (code >> 5 !== w.shape || (code & 31 & w.regions) === 0) continue;
+      const dx = w.cx - d[o]!, dy = w.cy - d[o + 1]!, dz = w.cz - d[o + 2]!;
+      if (w.shape === OpenShape.patch) {
+        if (Math.hypot(dx, dy, dz) < Math.max(d[o + 7]!, w.radius)) return i;
+      } else if (w.shape === OpenShape.band) {
+        const half = this.halfLength(i);
+        if (half <= 1e-5) continue;
+        const ax = d[o + 4]! / half, ay = d[o + 5]! / half, az = d[o + 6]! / half;
+        const along = dx * ax + dy * ay + dz * az;
+        // On the same line (the same limb's bone), and its ends within reach.
+        const off = Math.hypot(dx - ax * along, dy - ay * along, dz - az * along);
+        if (off < w.radius && Math.abs(along) < half + Math.hypot(w.hx, w.hy, w.hz) + BAND_JOIN) return i;
+      }
+    }
+    return -1;
+  }
+
+  /** Slot `i` takes `w` in: a band is stretched to cover both, a patch widens. The deeper depth and the higher char win. */
+  private grow(i: number, w: OpenSpec): void {
+    const d = this.data;
+    const o = this.at(i);
+    const code = Math.floor(d[o + 11]!);
+    const ragged = Math.max(d[o + 11]! - code, Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE);
+    const next: OpenSpec = {
+      shape: w.shape, cx: d[o]!, cy: d[o + 1]!, cz: d[o + 2]!, hx: d[o + 4]!, hy: d[o + 5]!, hz: d[o + 6]!,
+      radius: Math.max(d[o + 7]!, w.radius), depth: Math.max(d[o + 8]!, w.depth), char: Math.max(d[o + 10]!, w.char),
+      ragged: ragged / RAGGED_SCALE, regions: (code & 31) | w.regions,
+    };
+    if (w.shape === OpenShape.band) {
+      const half = Math.hypot(next.hx, next.hy, next.hz);
+      const ax = next.hx / half, ay = next.hy / half, az = next.hz / half;
+      const along = (w.cx - next.cx) * ax + (w.cy - next.cy) * ay + (w.cz - next.cz) * az;
+      const wHalf = Math.hypot(w.hx, w.hy, w.hz);
+      const lo = Math.min(-half, along - wHalf);
+      const hi = Math.max(half, along + wHalf);
+      const mid = (lo + hi) * 0.5;
+      const len = (hi - lo) * 0.5;
+      next.cx += ax * mid; next.cy += ay * mid; next.cz += az * mid;
+      next.hx = ax * len; next.hy = ay * len; next.hz = az * len;
+    }
+    this.write(i, next);
+  }
+
+  private smallest(): number {
+    let small = 0;
+    let size = Infinity;
+    for (let i = 0; i < this.count; i++) {
+      const s = (this.halfLength(i) + this.radius(i)) * this.depth(i);
+      if (s < size) { size = s; small = i; }
+    }
+    return small;
+  }
+
+  /** Last into the gap: shaders loop to `count`, so the slots have to stay packed. */
+  private remove(i: number): void {
+    const last = this.count - 1;
+    if (i !== last) this.data.copyWithin(this.at(i), this.at(last), this.at(last) + OPEN_TEXELS * 4);
+    this.count = last;
+  }
+}

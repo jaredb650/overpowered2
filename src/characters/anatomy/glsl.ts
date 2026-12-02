@@ -4,6 +4,7 @@
  */
 import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundKind } from './wounds';
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
+import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 
 /** Extra texels after the bone matrices. */
@@ -23,12 +24,20 @@ export const EXTRA_WOUNDS = 4;
 export const EXTRA_WEAR = EXTRA_WOUNDS + MAX_WOUNDS * WOUND_TEXELS;
 /** Dynamic UV blood stain layer: x = 1-based DataArrayTexture layer (0 = clean), y = active bleed tier, z = floor soak, w = spare. */
 export const EXTRA_BLOOD_MAP = EXTRA_WEAR + WEAR_TEXELS;
-export const EXTRA_TEXELS = EXTRA_BLOOD_MAP + 1;
+/**
+ * Where the skin is open (open.ts): one head texel (x how many openings, y how far fire has opened the skin), then the
+ * openings, three texels each.
+ */
+export const EXTRA_OPEN = EXTRA_BLOOD_MAP + 1;
+export const EXTRA_TEXELS = EXTRA_OPEN + OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS;
 /**
  * One size for every rig (32×32 = 1024 texels). Fits humanoid (37 bones), quadruped hound (41 bones),
  * and 22-bone Misprint (46 bones) plus fire, wounds, wear and blood map with ample room to spare.
  */
 export const BONE_TEXTURE_SIZE = 32;
+
+/** Metres, in the bind pose, over which a fire walks out from where it caught: a hand to the far foot. */
+export const FIRE_REACH = 1.9;
 
 const K = WoundKind;
 
@@ -233,5 +242,178 @@ vec4 op2Wear() {
   }
   float joint = smoothstep(0.08, 0.42, parent) * smoothstep(0.5, 1.0, amount);
   return vec4(amount, joint, float(kind == ${WearKind.cut}.0), float(kind == ${WearKind.strip}.0));
+}
+`;
+
+/**
+ * The skin is open here (gore overhaul 2, stage 1): one value, read the same way by the skin (which stops there), by
+ * what is under it (which shows there, less the layers the opening took) and by the far wall (which is cut there too).
+ * Two drivers feed it. Bullets: the openings in the body's list (open.ts; `Character.stripLimb`, `boreThrough`,
+ * `openPatch`). Fire: one number (`Character.setBurnOpen`) that opens the skin in holes spreading from where the fire
+ * caught (`op2FireOpen`, below).
+ *
+ * The value is how open, 0 to 1: under `OP2_OPEN_SKIN` the skin is still there (and is painted bruised, then raw, as it
+ * nears the edge); past it the skin is gone; past `OP2_OPEN_MUSCLE` the muscle too; past `OP2_OPEN_BONE` everything.
+ * An opening ramps from its edge in to its own depth, so a deep one is a funnel.
+ *
+ * Needs `WOUND_COMMON`. Every edge here is ragged by the direction from the opening's own line, never by a noise read
+ * at the pixel: skin, flesh and far wall are at different places, and must still agree where the edge is.
+ */
+export const OPEN_COMMON = /* glsl */ `
+#define OP2_OPEN ${EXTRA_OPEN}
+#define OP2_MAX_OPENS ${MAX_OPENS}
+#define OP2_OPEN_SKIN ${OpenDepth.skin.toFixed(2)}
+#define OP2_OPEN_MUSCLE ${OpenDepth.muscle.toFixed(2)}
+#define OP2_OPEN_BONE ${OpenDepth.bone.toFixed(2)}
+// Metres outside an opening's edge that its bruise and raw rim reach.
+#define OP2_OPEN_RIM 0.02
+#ifndef OP2_FIRE_REACH
+#define OP2_FIRE_REACH ${FIRE_REACH.toFixed(2)}
+#endif
+// A wobble by direction: what makes an edge ragged. About -1 to 1.
+float op2Lobe(vec3 n, float ph) {
+  return sin(n.x * 4.0 + ph) * 0.4 + sin(n.y * 5.0 + ph * 1.7) * 0.3 + sin(n.z * 7.0 + ph * 2.3) * 0.25 + sin((n.x - n.z) * 11.0 - ph) * 0.2;
+}
+// Metres inside one opening's ragged edge at bind-space p (negative outside it), from its three texels. \`flesh\` 1 for
+// muscle: in a stripped band it hangs on in strands past where the skin stops. Writes the offset of p from the
+// opening's line.
+float op2OpenInside(vec3 p, vec4 t0, vec4 t1, vec4 t2, float flesh, out vec3 radial) {
+  vec3 d = p - t0.xyz;
+  float hl = length(t1.xyz);
+  vec3 ax = hl > 1e-4 ? t1.xyz / hl : vec3(0.0, 1.0, 0.0);
+  float along = hl > 1e-4 ? dot(d, ax) : 0.0;
+  int shape = int(t2.w) >> 5;
+  float ragged = fract(t2.w);
+  float ph = dot(t0.xyz, vec3(37.1, 91.7, 53.3));
+  if (shape == ${OpenShape.band}) {
+    radial = d - ax * along;
+    float rl = length(radial);
+    vec3 rn = radial / max(rl, 1e-4);
+    // Each end has its own outline.
+    float end = hl + op2Lobe(rn, ph + sign(along) * 2.0) * ragged * 0.02;
+    end -= flesh * max(op2Lobe(rn * 2.3, ph + 5.0 + sign(along)), 0.0) * ragged * 0.018;
+    // Sideways it takes the limb and what stands proud of it, and no more: the other leg is not in it.
+    return min(end - abs(along), t1.w * ${BAND_SIDE.toFixed(1)} - rl);
+  }
+  float t = clamp(along, -hl, hl);
+  radial = d - ax * t;
+  float rl = length(radial);
+  float r = t1.w * (1.0 + op2Lobe(radial / max(rl, 1e-4), ph) * ragged * 0.26);
+  // A bore is a little wider where the round came out.
+  if (shape == ${OpenShape.bore}) r *= 1.0 + 0.3 * t / max(hl, 1e-4);
+  return r - rl;
+}
+// Metres over which an opening ramps from its edge to its own depth. A band's is longer: it is the length of the
+// taper its flesh comes down to the bone in.
+float op2OpenFeather(vec4 t1, vec4 t2) {
+  return (int(t2.w) >> 5) == ${OpenShape.band} ? clamp(t1.w * 0.95, 0.035, 0.07) : clamp(t1.w * 0.45, 0.012, 0.04);
+}
+// How open, 0 to 1, a point that far inside an opening is.
+float op2OpenDepth(float inside, vec4 t1, vec4 t2) {
+  float edge = min(t2.x, OP2_OPEN_SKIN);
+  return inside >= 0.0 ? edge + (t2.x - edge) * clamp(inside / op2OpenFeather(t1, t2), 0.0, 1.0) : edge * clamp(1.0 + inside / OP2_OPEN_RIM, 0.0, 1.0);
+}
+// The deepest opening in the list at bind-space p: x how open, y how charred what it bares is, z metres inside its
+// edge, w 1 in a band. \`region\` is the WoundRegion bit of whatever p belongs to. Writes \`under\`: metres inside
+// the outline of the nearest opening as seen down its own line, however deep p lies along it. That is what says a
+// lung is in view through a hole in the chest, when the hole itself stops at the ribs.
+vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
+  vec4 best = vec4(0.0, 0.0, -1.0, 0.0);
+  under = -1.0;
+  int n = int(op2Extra(OP2_OPEN).x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
+    vec4 t0 = op2Extra(base);
+    vec3 d = p - t0.xyz;
+    if (dot(d, d) > t0.w * t0.w) continue;
+    vec4 t2 = op2Extra(base + 2);
+    if ((int(t2.w) & region & 31) == 0) continue;
+    vec4 t1 = op2Extra(base + 1);
+    vec3 radial;
+    float inside = op2OpenInside(p, t0, t1, t2, flesh, radial);
+    float o = op2OpenDepth(inside, t1, t2);
+    int shape = int(t2.w) >> 5;
+    if (o > best.x) best = vec4(o, t2.z, inside, float(shape == ${OpenShape.band}));
+    if (shape == ${OpenShape.band}) under = max(under, inside);
+    else {
+      float hl = length(t1.xyz);
+      vec3 ax = t1.xyz / max(hl, 1e-4);
+      float along = dot(d, ax);
+      // A patch is open on its near side only; a bore at both ends.
+      if (shape == ${OpenShape.bore} || along > -hl - t1.w) under = max(under, t1.w * 0.92 - length(d - ax * along));
+    }
+  }
+  return best;
+}
+// How near any opening's reach a vertex is, in metres (positive: within it), so most of a body skips the list per
+// pixel. \`margin\` is the longest edge at the vertex. Fire's opening is everywhere at once.
+float op2OpenNear(vec3 p, float margin) {
+  vec4 head = op2Extra(OP2_OPEN);
+  float near = head.y > 0.004 ? 1.0 : -1.0;
+  int n = int(head.x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    vec4 t0 = op2Extra(OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS});
+    near = max(near, t0.w + margin - length(p - t0.xyz));
+  }
+  return near;
+}
+// Fire's driver: how open the skin has burnt at p, 0 to 1, from how far the fire has opened the body
+// (Character.setBurnOpen) and how far p is from where it caught (setBurnOrigin). \`patches\` is a noise, 0 to 1, that
+// breaks it into holes. At 0.3 there are holes where it caught; at 0.6 most of the skin there has gone and half of it
+// at the far end of the body; at 1 all of it.
+float op2FireOpen(vec3 p, float patches) {
+  float f = op2Extra(OP2_OPEN).y;
+  if (f <= 0.004 || op2Extra(${EXTRA_PARAMS}).z > 1.0) return 0.0;
+  vec4 at = op2Extra(${EXTRA_FIRE});
+  float from = at.w > 0.5 ? clamp(distance(p, at.xyz) / OP2_FIRE_REACH, 0.0, 1.0) : 0.45;
+  return clamp((f * 1.5 - from * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0);
+}
+`;
+
+/**
+ * The holes fire burns in the skin, as a noise: 0 to 1, by place alone, so the skin and what is under it break up in
+ * the same patches. Fragment stage; needs `tDetail`.
+ */
+export const OPEN_PATCHES = /* glsl */ `
+float op2Patches(vec3 p) {
+  return clamp((texture2D(tDetail, p.xy * 0.31 + p.z * 0.23 + 0.11).a * 0.75 + texture2D(tDetail, p.zy * 1.3 + p.x * 0.9 + 0.4).a * 0.25 - 0.5) * 3.0 + 0.5, 0.0, 1.0);
+}
+`;
+
+/**
+ * The skin at the ends of a stripped band is drawn in to the flesh under it, before skinning: torn skin lies on the
+ * meat, it does not stand off it like a sleeve. Vertex stage; needs `OPEN_COMMON`. `plate` is the vertex's metalness
+ * (plate moves a third as much). Far off (`far` 1) nothing is cut away, so the whole band is drawn in to the bone and
+ * the limb is thin there at any distance.
+ */
+export const OPEN_PINCH_VERTEX = /* glsl */ `
+// What is left of the skin round the holes a fire has burnt in it lies on the shrunken body under it (which has drawn
+// in by about that much: interior.ts), and does not hang off it: up to this many metres in along the normal.
+vec3 op2FireCling(vec3 p, vec3 n, float plate) {
+  return -n * (0.014 * smoothstep(0.08, 0.5, op2FireOpen(p, 0.5)) * (1.0 - step(0.5, plate) * 0.7));
+}
+vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
+  vec3 push = vec3(0.0);
+  int n = int(op2Extra(OP2_OPEN).x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
+    vec4 t0 = op2Extra(base);
+    vec3 d = p - t0.xyz;
+    if (dot(d, d) > t0.w * t0.w) continue;
+    vec4 t2 = op2Extra(base + 2);
+    int code = int(t2.w);
+    if ((code >> 5) != ${OpenShape.band} || (code & region & 31) == 0) continue;
+    vec4 t1 = op2Extra(base + 1);
+    vec3 radial;
+    float inside = op2OpenInside(p, t0, t1, t2, 0.0, radial);
+    float rl = length(radial);
+    float k = smoothstep(-0.07, 0.0, inside) * 0.85 * (1.0 - step(0.5, plate) * 0.67);
+    float to = t1.w * mix(1.04, 0.42, far * smoothstep(0.0, op2OpenFeather(t1, t2) * 0.6, inside));
+    push -= radial / max(rl, 1e-4) * (max(rl - to, 0.0) * k);
+  }
+  return push;
 }
 `;

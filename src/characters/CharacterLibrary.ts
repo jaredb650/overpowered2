@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import type { CharacterInstance, CharacterLibrary, Ctx } from '../core/contracts';
 import { CAST, archetypeById, rigFor, type ArchetypeDef } from './archetypes';
 import { Character, FAR_LOD, propLodsMap, SeveredPart, type ArchetypeData } from './Character';
-import { buildInterior } from './anatomy/build';
+import { buildInterior, measureBody } from './anatomy/build';
+import { buildInterior as buildInteriorLegacy } from './anatomy/legacy/build';
+import { createInteriorMaterial as createInteriorMaterialLegacy } from './anatomy/legacy/interior';
 import { BloodSurfacePool, buildWalkMesh } from './anatomy/bloodSurface';
 import { createInteriorMaterial } from './anatomy/interior';
 import { createBackingMaterial } from './anatomy/backing';
@@ -15,6 +17,7 @@ import type { Manifest, Socket } from './format';
 import { ACTIVE } from '../contracts/select';
 import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
+import { DevFlags } from '../core/devflags';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -201,12 +204,17 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const rig = rigFor(def);
     // Flesh on a person's skeleton. Anything else takes dents, not holes.
     const fleshy = def.rig === 'humanoid' && def.stumps === 'flesh';
-    const interior = fleshy ? buildInterior(model, rig, bindPositions, id.length * 977 + n) : null;
+    // What is under the skin (gore overhaul 2, stage 1), at two levels of detail; `?underskin=0` builds the old one.
+    const under = fleshy && DevFlags.underSkin;
+    const measure = under ? measureBody(model, rig, bindPositions) : null;
+    const seed = id.length * 977 + n;
+    const interior = under ? buildInterior(model, rig, bindPositions, seed, 1, measure!) : fleshy ? buildInteriorLegacy(model, rig, bindPositions, seed) : null;
+    const interiorFar = under ? buildInterior(model, rig, bindPositions, seed, 0.5, measure!) : null;
     const walkMesh = fleshy ? buildWalkMesh(model) : null;
-    const interiorMaterial = fleshy ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : null;
-    const backingMaterial = fleshy ? createBackingMaterial(n * 4) : null;
+    const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
+    const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
     const entry: Entry = {
-      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, interior, walkMesh, bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
+      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, interior, interiorFar, flesh: measure?.flesh ?? null, walkMesh, bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],
       acquireLimb: () => this.acquireLimb(entry),
     };
@@ -387,6 +395,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     for (const c of e.free) c.skeleton.dispose();
     for (const l of e.freeLimbs) l.skeleton.dispose();
     e.interior?.dispose();
+    e.interiorFar?.dispose();
     e.interiorMaterial?.dispose();
     e.backingMaterial?.dispose();
     this.entries.delete(archetype);

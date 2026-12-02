@@ -10,13 +10,20 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
-import { BURN_SHRINK_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+import { BURN_SHRINK_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+
+export { FIRE_REACH };
 
 /**
  * The charred look (`?burnlook=0` for the old one, DevFlags.burnLook): read once, as the page loads, so every program is
  * built one way.
  */
 const CHAR_LOOK = DevFlags.burnLook;
+/**
+ * Skin that really opens on to what is under it (gore overhaul 2, stage 1; `?underskin=0` for a build without it,
+ * DevFlags.underSkin): read once, as the page loads.
+ */
+const OPENS = DevFlags.underSkin;
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -36,12 +43,13 @@ varying vec2 vAtlasUv;
 #ifdef OP2_WOUNDS
 varying vec3 vWoundTilt;
 varying float vWoundNear;
-flat varying int vRegion;
 #endif
 // Wear (anatomy/glsl.ts WEAR_VERTEX): on a body with wounds or worn skin, and on any skinned body far off.
 #if defined(OP2_WOUNDS) || (defined(OP2_FAR) && defined(USE_SKINNING))
 #define OP2_WEARS
 varying vec4 vWear;
+flat varying int vRegion;
+${OPENS ? 'varying float vOpenNear;' : ''}
 #endif
 `;
 
@@ -52,9 +60,8 @@ uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WEAR_VERTEX}
 ${CHAR_LOOK ? BURN_SHRINK_VERTEX : ''}
-#endif
-#ifdef OP2_WOUNDS
 ${WOUND_REGION}
+${OPENS ? `${OPEN_COMMON}\n${OPEN_PINCH_VERTEX}` : ''}
 #endif
 `;
 
@@ -66,13 +73,20 @@ const VERT_MAIN = /* glsl */ `
   ${WOUND_VERTEX_LOOP}
   vWoundNear = op2Near;
   vWoundTilt = op2Tilt;
-  vRegion = op2Region();
   transformed += op2Push;
 }
 #endif
 #ifdef OP2_WEARS
 vWear = op2Wear();
+vRegion = op2Region();
 ${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
+${OPENS ? `// Where the skin is open (anatomy/glsl.ts, OPEN_COMMON): is an opening near, and the skin drawn in at a stripped band.
+vOpenNear = op2OpenNear(position, aEdge * 0.01 + 0.03);
+#ifdef OP2_FAR
+if (vOpenNear > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 1.0) + op2FireCling(position, normal, aMat.g);
+#else
+if (vOpenNear > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.0) + op2FireCling(position, normal, aMat.g);
+#endif` : ''}
 #endif
 {
   vColorAO = vec4(pow(aColor.rgb, vec3(2.2)), aColor.a);
@@ -102,8 +116,6 @@ ${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
 }
 `;
 
-/** Metres, in the bind pose, over which a fire walks out from where it caught: a hand to the far foot. */
-export const FIRE_REACH = 1.9;
 /** How cooked the flesh a fire bares is drawn (`sChar`): dark and dry, but still meat against the black of the skin. */
 const FIRE_COOKED = 0.95;
 
@@ -124,7 +136,9 @@ const FRAG_PARS = /* glsl */ `
 #define OP2_COAL_MOST ${COAL.most.toFixed(3)}
 #define OP2_COOKED_MOST ${COAL.cooked.toFixed(3)}
 #define OP2_BONE_MOST ${COAL.bone.toFixed(3)}
+#ifndef OP2_FIRE_REACH
 #define OP2_FIRE_REACH ${FIRE_REACH.toFixed(2)}
+#endif
 #define OP2_FIRE_COOKED ${FIRE_COOKED.toFixed(2)}
 varying vec4 vColorAO;
 varying vec4 vMatV;
@@ -155,11 +169,14 @@ ${WOUND_COMMON}
 #if defined(OP2_WOUNDS) || (defined(OP2_FAR) && defined(OP2_SKINNED))
 #define OP2_WEARS
 varying vec4 vWear;
+flat varying int vRegion;
+${OPENS ? `varying float vOpenNear;
+${OPEN_COMMON}
+${OPEN_PATCHES}` : ''}
 #endif
 #ifdef OP2_WOUNDS
 varying vec3 vWoundTilt;
 varying float vWoundNear;
-flat varying int vRegion;
 // A crater as big as a partial head wound tears out in a few lobes round its line, so it is not a round hole. A share
 // of its radius, from where it sits, so each wound keeps its own shape.
 float op2Lobes(vec3 off, vec3 axis, vec3 at) {
@@ -252,6 +269,41 @@ const FIRE_DRIVER = /* glsl */ `
       if (sFireDepth > sThrough) {
         sThrough = sFireDepth;
         sChar = OP2_FIRE_COOKED;
+      }
+    }
+`;
+
+/**
+ * The skin is open here: the third driver, and the only one that takes the skin away (gore overhaul 2, stage 1). It
+ * reads how open the body is at this pixel (anatomy/glsl.ts, `OPEN_COMMON`: the openings bullets wrote, and fire's
+ * `setBurnOpen`), the same value what is under the skin and the far wall read. Past `OP2_OPEN_SKIN` the pixel is thrown
+ * away and the inner body shows. Short of it the skin is still there and is painted by the one skin-gone path: bruised,
+ * then raw (cooked, if the opening is a burn), with the fat under the skin as a pale line at the very edge. Its edge
+ * wanders a few millimetres on the skin's own grain, on top of the outline every layer shares. Plate does not burn open.
+ * Where no hole can be cut (the far level of detail, which has no inner body) the opening is painted: muscle, then bone.
+ */
+const OPEN_DRIVER = /* glsl */ `
+    if (vOpenNear > 0.0) {
+      float under;
+      vec4 opn = op2Opens(vBind, vRegion, 0.0, under);
+      float fireOpen = sPlate > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind));
+      float open = max(opn.x, fireOpen);
+      if (open > 0.0) {
+        float openChar = fireOpen > opn.x ? 1.0 : opn.y;
+        // Less of that where fire is the driver: its holes are broken up already, and a wobble on top leaves crumbs of
+        // skin hanging in the air.
+        open += ((macro.a - 0.5) * 0.09 + (micro.r - 0.5) * 0.03) * smoothstep(0.02, 0.12, open) * (fireOpen > opn.x ? 0.3 : 1.0);
+        #if defined(OP2_WOUND_DISCARD) && !defined(OP2_FAR)
+        if (open > OP2_OPEN_SKIN) discard;
+        float gone = open / OP2_OPEN_SKIN * 0.21 - 0.1;
+        sFat = smoothstep(0.9, 0.98, open / OP2_OPEN_SKIN) * (1.0 - openChar);
+        #else
+        float gone = open < OP2_OPEN_SKIN ? open / OP2_OPEN_SKIN * 0.21 - 0.1 : mix(0.11, 0.64, smoothstep(OP2_OPEN_SKIN, OP2_OPEN_MUSCLE + 0.12, open));
+        #endif
+        if (gone > sThrough) {
+          sThrough = gone;
+          sChar = max(openChar, sChar * step(0.9, sChar));
+        }
       }
     }
 `;
@@ -446,6 +498,7 @@ float sBare = 0.0;
 // How much of this pixel is burnt (char, soot, cooked flesh), and the most light such a pixel gives back whatever is
 // shone on it (FRAG_AO): char is black under a weapon light too.
 float sCoal = 0.0, sMost = OP2_COAL_MOST;
+${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
 
 #ifdef OP2_SKINNED
 {
@@ -487,10 +540,14 @@ float sCoal = 0.0, sMost = OP2_COAL_MOST;
   {
     // Skin gone: one look for everything that takes the skin off a body without cutting a hole in it. Runs BEFORE
     // blood maps and 3D bullet holes so localized blood trails and punctures always read cleanly on top of torn flesh.
-    float sThrough = -1.0, sChar = 0.0;
+    float sThrough = -1.0, sChar = 0.0, sFat = 0.0;
     ${WEAR_DRIVER}
     ${FIRE_DRIVER}
+    ${OPENS ? OPEN_DRIVER : ''}
     ${SKIN_GONE}
+    ${OPENS ? `// The fat under the skin, as a pale line where the skin stops at an opening.
+    sAlb = mix(sAlb, vec3(0.4, 0.27, 0.14) * (0.8 + micro.a * 0.4), sFat * 0.6);
+    sRough = mix(sRough, 0.3, sFat);` : ''}
     ${FIRE_GLOW}
   }
   #endif
@@ -706,6 +763,7 @@ const FRAG_NORMAL = /* glsl */ `
 {
   vec3 op2Obj = mat3(vSk0, vSk1, vSk2) * sN;
   normal = normalize(normalMatrix * op2Obj);
+  ${OPENS ? 'sFlat = normal;' : ''}
   #ifndef OP2_FAR
   normal = op2Bump(-vViewPosition, normal, sH * sBumpScale + sWoundH, faceDirection);
   #endif
@@ -715,7 +773,9 @@ const FRAG_NORMAL = /* glsl */ `
 // The rim is a readability cheat: the world is dark on purpose, and a body has to separate from it at 40 m.
 const FRAG_EMISSIVE = /* glsl */ `
 {
-  float op2Rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+  ${OPENS ? `// On char the rim is taken off the surface as built: off the bumped one it drew a pale blue line along every split
+  // in the crust, so a burnt body looked chalked on (seen in stage 1's close-ups).
+  float op2Rim = pow(1.0 - saturate(dot(normalize(mix(normal, sFlat, sCoal)), normalize(vViewPosition))), 3.0);` : 'float op2Rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);'}
   totalEmissiveRadiance += sAlb * sEmis * uEmissive + sGlow + vec3(0.32, 0.48, 0.72) * (op2Rim * uRim * vColorAO.a);
 }
 `;

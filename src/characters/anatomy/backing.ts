@@ -11,23 +11,31 @@
  */
 import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
-import { BURN_SHRINK_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
+import { BURN_SHRINK_VERTEX, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
 
 /** The far wall shrinks with the skin of a burnt body (material.ts, the charred look), or it would stand out round it. */
 const SHRINKS = DevFlags.burnLook;
+/**
+ * The far wall is cut wherever the skin is open (glsl.ts, `OPEN_COMMON`), as the skin is, and is drawn as the wet dark
+ * inside of a body and not as flat black (gore overhaul 2, stage 1; `?underskin=0` for the old).
+ */
+const OPENS = DevFlags.underSkin;
 
 const VERT_PARS = /* glsl */ `
 varying vec3 vBind;
 varying float vWoundNear;
 varying float vFacing;
 flat varying int vRegion;
+${OPENS ? 'varying vec2 vOpenNear;\nvarying vec3 vViewAt;' : ''}
 `;
 
 const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
-${SHRINKS ? `attribute vec4 aMat;\n${BURN_SHRINK_VERTEX}` : ''}
+${SHRINKS || OPENS ? 'attribute vec4 aMat;' : ''}
+${SHRINKS ? BURN_SHRINK_VERTEX : ''}
+${OPENS ? `${OPEN_COMMON}\n${OPEN_PINCH_VERTEX}` : ''}
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -39,10 +47,14 @@ ${WOUND_VERTEX_LOOP}
 vWoundNear = op2Near;
 transformed += op2Push;
 ${SHRINKS ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
+${OPENS ? `// x: within reach of an opening; y: plate, which fire does not open.
+vOpenNear = vec2(op2OpenNear(position, aEdge * 0.01 + 0.03), aMat.g);
+if (vOpenNear.x > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.0) + op2FireCling(position, normal, aMat.g);` : ''}
 `;
 
 const VERT_FACING = /* glsl */ `
-vFacing = dot(transformedNormal, -mvPosition.xyz);
+vFacing = dot(normalize(transformedNormal), -mvPosition.xyz);
+${OPENS ? 'vViewAt = mvPosition.xyz;' : ''}
 `;
 
 const FRAG_PARS = /* glsl */ `
@@ -53,6 +65,11 @@ flat varying int vRegion;
 uniform highp sampler2D boneTexture;
 uniform int uExtraBase;
 ${WOUND_COMMON}
+${OPENS ? `varying vec2 vOpenNear;
+varying vec3 vViewAt;
+uniform sampler2D tDetail;
+${OPEN_COMMON}
+${OPEN_PATCHES}` : ''}
 `;
 
 const FRAG_MAIN = /* glsl */ `
@@ -79,9 +96,22 @@ if (vWoundNear > 0.0) {
     if (dist + op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w)) * 2.0 < radius) discard;
   }
 }
+${OPENS ? `if (vOpenNear.x > 0.0) {
+  // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.
+  float under;
+  float open = max(op2Opens(vBind, vRegion, 0.0, under).x, vOpenNear.y > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind)));
+  if (open > OP2_OPEN_SKIN) discard;
+  // The inside of a body is wet and dark red where light gets in at an opening, and black further in; burnt, it is black.
+  // It has some form too: what faces the eye is a little lighter than what turns away.
+  float burnt = smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z);
+  float turn = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
+  vec3 wall = mix(vec3(0.014, 0.002, 0.002), vec3(0.04, 0.005, 0.005), turn);
+  wall = mix(wall, vec3(0.075, 0.009, 0.009), smoothstep(0.0, OP2_OPEN_SKIN, open));
+  diffuseColor.rgb = mix(wall, vec3(0.006, 0.005, 0.005), burnt);
+}` : ''}
 `;
 
-export function createBackingMaterial(extraBase: number): THREE.MeshBasicMaterial {
+export function createBackingMaterial(extraBase: number, detail: THREE.Texture | null = null): THREE.MeshBasicMaterial {
   // Offset as the shared depth pass offsets, or a wounded body would shadow itself differently from a healthy one.
   const material = new THREE.MeshBasicMaterial({ side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 });
   // Nothing in there has any light to speak of.
@@ -89,6 +119,7 @@ export function createBackingMaterial(extraBase: number): THREE.MeshBasicMateria
   material.allowOverride = false;
   material.onBeforeCompile = shader => {
     shader.uniforms.uExtraBase = { value: extraBase };
+    if (OPENS) shader.uniforms.tDetail = { value: detail };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${VERT_SKIN_PARS}`)
@@ -98,6 +129,6 @@ export function createBackingMaterial(extraBase: number): THREE.MeshBasicMateria
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <color_fragment>', FRAG_MAIN);
   };
-  material.customProgramCacheKey = () => 'op2backing';
+  material.customProgramCacheKey = () => (OPENS ? 'op2backing2' : 'op2backing');
   return material;
 }
