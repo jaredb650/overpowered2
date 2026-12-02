@@ -1471,7 +1471,8 @@ export function detonateTandem(
   const scale = nano ? T.nano : r.micro ? T.micro : r.child ? T.child : 1;
   const vehicleScale = nano ? T.nanoVehicle : r.micro ? T.microVehicle : r.child ? T.child : 1;
   const chargeBoost = 1 + r.charge * 0.2;
-  const vehicleDmg = T.vehicleDirect * vehicleScale * samMult * chargeBoost;
+  // The jet's amount on a vehicle. Armour raises it (`directDamage`, `TANDEM_ARMOUR_GAIN`); a boss, a jet or a site takes it as is.
+  const vehicleDmg = T.damage * T.vehicle * vehicleScale * samMult * chargeBoost;
   const reach = charged(T.reach, T.chargedReach, r.charge) * (nano ? 0.45 : r.micro ? 0.65 : r.sam && !r.child ? 1.25 : 1);
   const maxBodies = nano ? 1 : r.micro ? (r.charge > 0.5 ? 2 : 1) : r.child ? 2 : charged(T.bodies, T.chargedBodies, r.charge);
   const line = _v1.copy(dir).normalize();

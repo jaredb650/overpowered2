@@ -76,11 +76,13 @@ export const QUIVER_MODS = {
   },
   /**
    * Tandem penetrator: a precursor pop, then a jet `reach` m on through whatever it hit. `damage` to the first body, plates
-   * ignored; `vehicle` times that into a vehicle; `bodies` it goes through (overcharged, `chargedBodies` and a wall).
+   * ignored; `vehicle` times that into a vehicle (748 full size: what a boss, a jet or a site takes; on armour
+   * `directDamage` raises it by `TANDEM_ARMOUR_GAIN`, a tank in one); `bodies` it goes through (overcharged, `chargedBodies`
+   * and a wall).
    */
   tandem: {
     radius: 1.6, blast: 35,
-    damage: 340, vehicle: 2.2, vehicleDirect: 1100, boss: 520,
+    damage: 340, vehicle: 2.2, boss: 520,
     reach: 7, chargedReach: 13, bodies: 2, chargedBodies: 4, wall: 1.2,
     falloff: 0.7, micro: 0.35, microVehicle: 0.25, child: 0.5, nano: 0.16, nanoVehicle: 0.125, samMult: 1.25,
   },

@@ -261,19 +261,19 @@ describe('Tandem penetrator reliability & armoured vehicle one-shot', () => {
   it('one-shots a 1000 HP Tank on every part (hull, turret, tracks, engine) plus Chopper/Humvee/Truck', () => {
     const T = QUIVER_MODS.tandem;
     for (const part of TANK.parts) {
-      expect(directDamage(TANK, part, T.vehicleDirect, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(TANK.health);
+      expect(directDamage(TANK, part, T.damage * T.vehicle, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(TANK.health);
     }
-    expect(directDamage(CHOPPER, CHOPPER.parts[0]!, T.vehicleDirect, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(CHOPPER.health);
-    expect(directDamage(HUMVEE, HUMVEE.parts[0]!, T.vehicleDirect, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(HUMVEE.health);
-    expect(directDamage(TRUCK, TRUCK.parts[0]!, T.vehicleDirect, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(TRUCK.health);
+    expect(directDamage(CHOPPER, CHOPPER.parts[0]!, T.damage * T.vehicle, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(CHOPPER.health);
+    expect(directDamage(HUMVEE, HUMVEE.parts[0]!, T.damage * T.vehicle, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(HUMVEE.health);
+    expect(directDamage(TRUCK, TRUCK.parts[0]!, T.damage * T.vehicle, 'rocket', 'quiver_tandem')).toBeGreaterThanOrEqual(TRUCK.health);
   });
 
   it('scales MIRV child (2-shot), Micro (4-shot), and Nano (8-shot) tandem shares cleanly on a 1000 HP tank', () => {
     const T = QUIVER_MODS.tandem;
     const hull = TANK.parts.find(p => p.id === 'hull')!;
-    const childDmg = directDamage(TANK, hull, T.vehicleDirect * T.child, 'rocket', 'quiver_tandem');
-    const microDmg = directDamage(TANK, hull, T.vehicleDirect * T.microVehicle, 'rocket', 'quiver_tandem');
-    const nanoDmg = directDamage(TANK, hull, T.vehicleDirect * T.nanoVehicle, 'rocket', 'quiver_tandem');
+    const childDmg = directDamage(TANK, hull, T.damage * T.vehicle * T.child, 'rocket', 'quiver_tandem');
+    const microDmg = directDamage(TANK, hull, T.damage * T.vehicle * T.microVehicle, 'rocket', 'quiver_tandem');
+    const nanoDmg = directDamage(TANK, hull, T.damage * T.vehicle * T.nanoVehicle, 'rocket', 'quiver_tandem');
     expect(Math.ceil(TANK.health / childDmg)).toBe(2);
     expect(Math.ceil(TANK.health / microDmg)).toBe(4);
     expect(Math.ceil(TANK.health / nanoDmg)).toBe(8);
@@ -293,6 +293,32 @@ describe('Tandem penetrator reliability & armoured vehicle one-shot', () => {
     expect(tank.alive).toBe(false);
     expect(tank.hp).toBe(0);
     expect(tank.directCalls.some(c => c.source === 'quiver_tandem' && c.dealt >= TANK.health)).toBe(true);
+  });
+
+  it('hands a boss or site that takes vehicle hits as they come (Rival Frame, Old Mother) the plain jet, not the armour-raised one', async () => {
+    const r = await makeRange();
+    equip(r, ['quiverTandem']);
+    const col = addBox(r, 0, 1.3, -24, 2.2, 1.3, 3.2, 'metal');
+    const amounts: number[] = [];
+    (r.ctx.enemies as { vehicles?: unknown }).vehicles = {
+      paintable() { return 0; },
+      shot() { return false; },
+      direct(c: unknown, _at: THREE.Vector3, amount: number, _k: string, source: string) {
+        if (c !== col) return false;
+        if (source === 'quiver_tandem') amounts.push(amount);
+        return true;
+      },
+      blast() { return 0; },
+    };
+    aimAt(r, v(0, 1.3, -24));
+    r.input.simulate('fire', true);
+    r.run(1 / 60);
+    r.input.simulate('fire', false);
+    r.run(1.5);
+    const T = QUIVER_MODS.tandem;
+    // A tap fires all four tubes: one jet each, each the plain amount.
+    expect(amounts.length).toBe(4);
+    for (const a of amounts) expect(a).toBeCloseTo(T.damage * T.vehicle, 6);
   });
 
   it('pierces a thin cover wall when overcharged and still one-shots the tank behind it', async () => {
@@ -377,12 +403,12 @@ describe('Tandem penetrator reliability & armoured vehicle one-shot', () => {
       id: 1,
       part: 'hull',
       point: [0, 1.3, -24],
-      amount: QUIVER_MODS.tandem.vehicleDirect,
+      amount: QUIVER_MODS.tandem.damage * QUIVER_MODS.tandem.vehicle,
       kind: 'rocket',
       source: 'quiver_tandem',
     };
     expect(validator.vehicle('guest-1', guestClaim, 520)).toBe(true);
-    expect(guestClaim.amount).toBe(QUIVER_MODS.tandem.vehicleDirect);
+    expect(guestClaim.amount).toBe(QUIVER_MODS.tandem.damage * QUIVER_MODS.tandem.vehicle);
     expect(directDamage(TANK, hull, guestClaim.amount, 'rocket', guestClaim.source)).toBeGreaterThanOrEqual(TANK.health);
 
     // Forged absurd amount still clamped cleanly to TANDEM_ARMOUR_MOST
