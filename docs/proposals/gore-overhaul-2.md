@@ -60,7 +60,7 @@ Three read-only audits ran first (their reports and pictures stay on the dev mac
 | Ragdoll repair: animation back under a body staggering or dying on its feet; flinch snap fixed; balancer behind `?balancer=1` | `39d8472e` | Hard staggers caught 12/12 at every strength (was 12/6/0); deaths on the feet land at frames 44 to 134 (was all the same frame), travel 0.21 m (was 0.07) |
 | Fire rules: armour ignored, sticky vs ordinary fire, burned through = dead (`?fireRules=0` for the old) | `0442f199` | Ordinary fire kills a Trooper in 4.0 s, a Brute in 7.1 s (was survived); a direct napalm or flamethrower coating kills in about 2.5 s |
 | Chest blow-open by hit energy, on the side hit, on living bodies and corpses (`?torsoRules=0`) | `cedb7aed` | Crucible shotgun kills opened 10% → 53%; within 8 m 51% → 92%; Harrow 0% → 37%; SMG 0% → 7% |
-| Fire look quick fix: no cream body, black cracked crust with cooling cracks, shrink, ash flakes instead of triangles, burnt-body ground stain | in progress | |
+| Fire look quick fix: no cream body, black cracked crust with cooling cracks, shrink, ash flakes instead of triangles, burnt-body ground stain (`?burnlook=0` for the old) | `aa3cc199` | Corpses burn through to 0.75 (was 1.0), bone only as slivers; cracks cool over about 8 s; limbs about 20% thinner; grey ash and soot instead of orange triangles; a dark singe under burnt bodies, no red pool; no measurable frame cost with 10 burning corpses |
 
 ### Stage 1: the layer under the skin, built once
 
@@ -85,7 +85,10 @@ on it. Fable, high.
 
 - **3a (Fable, high):** skin and clothes burn away in holes that spread from where the fire caught; the charred, shrunken
   inner body shows, with charred muscle on the bones; plate armour stays, sooted; burnt faces and skulls (burns only);
-  melting helmets; the ground residue if stage 0 didn't finish it.
+  melting helmets; a greasy sheen on the burnt-body ground stain (stage 0 made it dark but not glossy; needs a new stain
+  type) and real floor charring (the permanent floor-scorch call drew nothing on the Test Range). Shooting or blowing open
+  a charred body must throw charred chunks and open a charred wound, not raw pink meat and a red chest (stage 0 found it
+  does today).
 - **3b (Opus, high):** the boxer's curl at real angles with shoulders, wrists and neck, on 8 bodies, its speed tied to
   the heat; a living "on fire" posture that carries into the fall.
 - **3c (Opus, high; Fable only if the look falls short):** white phosphorus: burning specks stuck to the body spitting
