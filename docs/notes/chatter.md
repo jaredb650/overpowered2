@@ -341,6 +341,16 @@ stored; `once` is 'match' or 'ever', a short list, never a pool's only row; an '
 without storage; the Off setting matches `ui/settings.ts`), and the per-man panic gap in `quiet.test.ts`. In the browser, 45 s of
 wave 1 stored 11 row ids.
 
+## A hit cuts a talking man (soldier pain grunts, 2026-12-02)
+
+Any hit that damages a man while he is speaking cuts his line mid-word (`comms:cut`, as before for a death), on the radio and in a
+conversation as well. Before, it took a hit of 30% of his health (`BIG_HIT`) or a lost limb; both still cut, whatever the damage type.
+The test is `painfulHit` (`src/enemies/hitVoice.ts`): a round, pellet, blade, blow, crush or blast that got past his plate (`dealt > 0`,
+not `blocked`), not a tick of fire, a bleed, a hazard or a trampling (his burn words would be cut a frame after they began). A man
+whose line has finished by the feed's reading speed is not cut. After the cut his own pain and wound kinds follow as they did, and a
+man's own pain kind still cuts his own line. The grunt (`vox_hit_human`, docs/notes/audio.md, "Soldier pain grunts") plays as the line
+stops. A guest hears the cut as `chatcut`, as for every cut. Tests: `chatter/hitCut.test.ts`, `audio/hitGrunts.test.ts`.
+
 ## Testing
 
 - `chatter/condition.test.ts`: no cocky row outside Fine and no defiant row outside Fine but the announced acts (by mask and by
