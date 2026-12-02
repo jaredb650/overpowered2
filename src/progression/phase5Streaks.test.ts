@@ -90,6 +90,7 @@ interface TestHarness {
   tagged: Set<number>;
   scrambled: Set<number>;
   chipCharges: Array<{ id: ChipId; seconds: number; share: number }>;
+  chargeAll: number[];
   fittedChips: Set<ChipId>;
   phaseState: { active: boolean; breaking: boolean; remaining: number };
   enemiesAlive: EnemyInstance[];
@@ -156,6 +157,7 @@ function makeHarness(withCoop = false): TestHarness {
   const tagged = new Set<number>();
   const scrambled = new Set<number>();
   const chipCharges: Array<{ id: ChipId; seconds: number; share: number }> = [];
+  const chargeAll: number[] = [];
   const fittedChips = new Set<ChipId>(['tag']);
   const phaseState = { active: false, breaking: false, remaining: 0 };
   const enemiesAlive: EnemyInstance[] = [];
@@ -187,6 +189,7 @@ function makeHarness(withCoop = false): TestHarness {
         rack: { fitted: fittedChips },
         get current(): ChipId { return [...fittedChips][0] ?? 'tag'; },
         chargeChip: (id: ChipId, seconds: number, share = 0) => { chipCharges.push({ id, seconds, share }); },
+        chargeAllFitted: (fraction: number) => { chargeAll.push(fraction); },
         tag: {
           isTagged: (uid: number) => tagged.has(uid),
           tagEnemy: (e: EnemyInstance) => { tagged.add(e.uid); return true; },
@@ -254,7 +257,7 @@ function makeHarness(withCoop = false): TestHarness {
   };
 
   return {
-    ctx, prog, time, player, weapons, tagged, scrambled, chipCharges, fittedChips, phaseState,
+    ctx, prog, time, player, weapons, tagged, scrambled, chipCharges, chargeAll, fittedChips, phaseState,
     enemiesAlive, damageApplied, remotes, step, makeEnemy, kill,
   };
 }
@@ -383,13 +386,49 @@ describe('Phase 5: 12 New Streak Implants', () => {
     h.kill(h.makeEnemy(14), { headshot: true });
     expect(h.prog.isActive('deadeye')).toBe(true);
 
-    // Shooting e1 pierces through to e2 in line behind it!
+    // Shooting e1 pierces through to e2 in line behind it! weapon:fired comes before the ray, and ends the effect.
+    h.ctx.events.emit('weapon:fired', { weapon: 'rifle' } as never);
+    expect(h.prog.isActive('deadeye')).toBe(false);
     h.ctx.events.emit('enemy:hit', {
       enemy: e1,
       damage: { amount: 50, point: e1.center.clone(), dir: new THREE.Vector3(1, 0, 0), force: 0, type: 'bullet', source: 'rifle' },
       result: { headshot: false, killed: false, damage: 50 } as never,
     });
-    expect(h.damageApplied.some(d => d.uid === 2 && d.source === 'deadeye_pierce' && d.amount >= 80)).toBe(true);
+    expect(h.damageApplied.some(d => d.uid === 2 && d.source === 'deadeye_pierce' && d.amount >= 50)).toBe(true);
+    // One pierce per armed round.
+    h.damageApplied.length = 0;
+    h.ctx.events.emit('enemy:hit', {
+      enemy: e1,
+      damage: { amount: 50, point: e1.center.clone(), dir: new THREE.Vector3(1, 0, 0), force: 0, type: 'bullet', source: 'rifle' },
+      result: { headshot: false, killed: false, damage: 50 } as never,
+    });
+    expect(h.damageApplied.some(d => d.source === 'deadeye_pierce')).toBe(false);
+  });
+
+  it('Deadeye arms a 1.6x next shot, keeps it for the weapon to spend, and takes it back if unspent', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('deadeye', true);
+    for (let i = 1; i <= 3; i++) h.kill(h.makeEnemy(i), { headshot: true });
+    h.step();
+    expect(h.weapons.modifiers.nextShotMult).toBeCloseTo(1.6, 3);
+    // The shot leaves: the effect ends but the multiplier stays for the weapon to read in the same call.
+    h.ctx.events.emit('weapon:fired', { weapon: 'rifle' } as never);
+    expect(h.weapons.modifiers.nextShotMult).toBeCloseTo(1.6, 3);
+    // The weapon never spent it (a rocket): the next frame takes it back.
+    h.step();
+    expect(h.weapons.modifiers.nextShotMult).toBeUndefined();
+  });
+
+  it('Deadeye leaves a Phase 3x shot alone', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('deadeye', true);
+    h.weapons.modifiers.nextShotMult = 3;
+    for (let i = 1; i <= 3; i++) h.kill(h.makeEnemy(i), { headshot: true });
+    h.step();
+    expect(h.weapons.modifiers.nextShotMult).toBe(3);
+    h.ctx.events.emit('weapon:fired', { weapon: 'rifle' } as never);
+    h.step();
+    expect(h.weapons.modifiers.nextShotMult).toBe(3);
   });
 
   it('Reputation triggers on 2 brutal kills and shocks outpost witness morale (extended by Compliance 2pc)', () => {
@@ -449,7 +488,24 @@ describe('Phase 5: 12 New Streak Implants', () => {
       h.kill(h.makeEnemy(i));
     }
     expect(h.prog.isActive('squadLeader')).toBe(true);
-    expect(h.chipCharges.some(c => c.id === 'tag' && c.share >= 0.2)).toBe(true);
+    // Every fitted brain chip is charged, not only the Focus meter.
+    expect(h.chargeAll).toEqual([0.2]);
+  });
+
+  it('Squad Leader solo wants 3 kills inside 4 s, not 5', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('squadLeader', true);
+    h.kill(h.makeEnemy(1));
+    h.time.realElapsed += 2.2;
+    h.kill(h.makeEnemy(2));
+    h.time.realElapsed += 2.2; // 4.4 s from the first: too slow
+    h.kill(h.makeEnemy(3));
+    expect(h.prog.isActive('squadLeader')).toBe(false);
+    h.time.realElapsed += 1;
+    h.kill(h.makeEnemy(4));
+    h.time.realElapsed += 1;
+    h.kill(h.makeEnemy(5)); // 4, 5, 3 within 4.4... 3 at -3.2, 4 at -1, 5 at 0: inside 4 s
+    expect(h.prog.isActive('squadLeader')).toBe(true);
   });
 });
 
@@ -562,5 +618,68 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
     const bu = list.find(p => p.id === 'butcher');
     expect(bt).toMatchObject({ current: 2, need: 4, rearming: 0 });
     expect(bu).toMatchObject({ current: 3, need: 5, rearming: 0 });
+  });
+});
+
+describe('Phase 5 review fixes', () => {
+  it('HUD progress rows are pooled: a second read gives back the same objects', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('deadeye', true);
+    h.kill(h.makeEnemy(1), { headshot: true });
+    const a = (h.prog as unknown as { streakProgress: Array<{ id: string; current: number }> }).streakProgress;
+    expect(a.length).toBeGreaterThan(0);
+    const first = a[0]!;
+    const b = (h.prog as unknown as { streakProgress: unknown[] }).streakProgress;
+    expect(b[0]).toBe(first);
+    expect(first.current).toBe(1);
+  });
+
+  it('boot does not overwrite the remembered loadout; a later change does', () => {
+    const store = new Map<string, string>();
+    const set = vi.fn((k: string, v: string) => { store.set(k, v); });
+    (globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null, setItem: set, removeItem: () => {},
+    };
+    try {
+      store.set('op2.implants.worn', JSON.stringify(['frenzy']));
+      const h = makeHarness();
+      expect(set).not.toHaveBeenCalled();
+      expect(store.get('op2.implants.worn')).toBe(JSON.stringify(['frenzy']));
+      h.prog.loadout.fit('deadeye', true);
+      expect(set).toHaveBeenCalled();
+    } finally {
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    }
+  });
+
+  it('subscribes to the brain chip rack once it exists, and Maker Set bonuses follow a fitted chip', () => {
+    const h = makeHarness();
+    const listeners: Array<() => void> = [];
+    const rack = { fitted: [] as ChipId[], onChange: (fn: () => void) => { listeners.push(fn); } };
+    (h.ctx.contracts as unknown as { chips: { rack: unknown } }).chips.rack = rack;
+    h.prog.loadout.openSlot('streak');
+    h.prog.loadout.fit('deadeye', true);
+    h.prog.loadout.fit('executioner', true);
+    h.step();
+    h.step();
+    expect(listeners.length).toBe(1);
+    const streaks = (h.prog as unknown as { streaks: { hasMaker(m: string, n: 2 | 3): boolean } }).streaks;
+    expect(streaks.hasMaker('vernier', 3)).toBe(false);
+    rack.fitted.push('tag');
+    for (const fn of listeners) fn();
+    expect(streaks.hasMaker('vernier', 3)).toBe(true);
+  });
+
+  it('player text says brain chip, never a bare chip', async () => {
+    const { IMPLANTS } = await import('./implants');
+    const bad = /(?<!brain )\bchips?\b/i;
+    for (const def of Object.values(IMPLANTS)) {
+      const d = def as unknown as Record<string, unknown>;
+      for (const v of Object.values(d)) if (typeof v === 'string') expect(v, def.id).not.toMatch(bad);
+    }
+    const { MAKERS } = await import('./implants');
+    for (const m of Object.values(MAKERS)) {
+      for (const v of Object.values(m)) if (typeof v === 'string') expect(v, m.id).not.toMatch(bad);
+    }
   });
 });

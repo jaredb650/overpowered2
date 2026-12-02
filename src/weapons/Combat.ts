@@ -1322,6 +1322,12 @@ export class Combat implements CombatSystem {
     const foot = this.vD;
     const head = this.vE;
     const dir = this.vF;
+    // Demolitions: the player's own blasts hurt more (not a map barrel's, not a friend's copy). The weapon's damage
+    // modifier is already in `spec.damage`, so the bonus only fills what is left under the 6x cap.
+    const wm = c.weapons?.modifiers;
+    const playerBlast = wm && spec.team === 'player' && !spec.worldObject && !spec.cosmetic && (wm.blastDamage ?? 1) > 1
+      ? Math.min(wm.blastDamage!, Math.max(1, CAPS.damage / Math.max(wm.damage, 1)))
+      : 1;
     for (let i = 0; i < n; i++) {
       const e = list[i]!;
       if (!e.alive) continue;
@@ -1336,7 +1342,7 @@ export class Combat implements CombatSystem {
       if (!def.ignoresCover && !spec.ignoresCover && !this.canReach(center, e)) continue;
 
       const falloff = 1 - (dist / radius) * (1 - def.edgeDamage);
-      let amount = spec.instakill ? 99999 : spec.damage * falloff;
+      let amount = spec.instakill ? 99999 : spec.damage * falloff * playerBlast;
       if (spec.team === 'enemy') amount *= def.friendlyFire;
       const charge = SHAPED_CHARGE[spec.kind];
       if (charge && e.armor > 0) amount = Math.min(amount, charge.most) * charge.splash;

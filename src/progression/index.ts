@@ -98,6 +98,9 @@ class Progression implements ProgressionSystem {
   private readonly listed: { kind: PickupKind; position: THREE.Vector3; active: boolean }[] = [];
   /** Scratch for live HUD trigger progress pills (e.g. "BUTCHER 3/5"). */
   private readonly progressBuffer: StreakProgress[] = [];
+  /** The brain chip rack this progression listens to (it is built after progression), and whether Steady Hand's zoom was found. */
+  private hookedRack: object | null = null;
+  private adsSynced = false;
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -140,7 +143,8 @@ class Progression implements ProgressionSystem {
     this.resetComboRungs();
     this.resetStyleGate();
     this.loadout.onChange(() => this.loadoutChanged());
-    this.loadoutChanged();
+    // The first pass only wires things up: it must not write the default loadout over the one the menu remembers.
+    this.loadoutChanged(false);
 
     const { events } = ctx;
     // An ally's hits and kills (src/allies) pay nothing, move no combo and feed no perk: they are not the player's.
@@ -494,7 +498,7 @@ class Progression implements ProgressionSystem {
    * The shop or the cheat panel changed the loadout (the run is paused under either). An effect taken off ends silently; one
    * put on arms with its kill window empty. The arm on the viewmodel changes with it, and the menu remembers it.
    */
-  private loadoutChanged(): void {
+  private loadoutChanged(save = true): void {
     const { fitted } = this.loadout;
     for (const id of IMPLANT_ORDER) {
       const on = fitted.has(id);
@@ -503,6 +507,7 @@ class Progression implements ProgressionSystem {
       if (on && !this.wasFitted.has(id)) {
         if (id in this.windows) this.windows[id as keyof typeof this.windows].clear();
         if (id in this.streaksV2.windows) this.streaksV2.windows[id as keyof typeof this.streaksV2.windows].clear();
+        if (id === 'squadLeader') this.streaksV2.windows.squadLeaderSolo.clear();
         if (id === 'deadeye') this.streaksV2.deadeyeChain = 0;
         if (id === 'chainReaction') this.explosionKills = 0;
       }
@@ -510,10 +515,30 @@ class Progression implements ProgressionSystem {
     this.wasFitted.clear();
     for (const id of fitted) this.wasFitted.add(id);
     wearOnViewmodel(this.ctx, this.loadout.ofClass('gun'));
+    this.syncDeps();
+    if (save) saveWorn(fitted);
+  }
+
+  /** Hardware and Maker Set bonuses read the fitted implants AND the fitted brain chips: both are re-read here. */
+  private syncDeps(): void {
     const fittedChips = (this.ctx.contracts as { chips?: { rack?: { fitted?: ReadonlySet<string> } } } | undefined)?.chips?.rack?.fitted;
-    this.hardwareRuntime?.sync(fitted, fittedChips);
+    this.hardwareRuntime?.sync(this.loadout.fitted, fittedChips);
     this.streaksV2?.syncMakers();
-    saveWorn(fitted);
+  }
+
+  /** Progression is built before the contracts and the weapons are ready: subscribe to the brain chip rack and re-sync once they exist. */
+  private hookLateDeps(): void {
+    const chips = (this.ctx.contracts as { chips?: { rack?: { fitted?: unknown; onChange?: (fn: () => void) => void } } } | undefined)?.chips;
+    const rack = chips?.rack;
+    if (rack && rack !== this.hookedRack && typeof rack.onChange === 'function' && (Array.isArray(rack.fitted) || rack.fitted instanceof Set)) {
+      this.hookedRack = rack;
+      rack.onChange(() => this.syncDeps());
+      this.syncDeps();
+    }
+    if (!this.adsSynced && (this.ctx.weapons as { adsZoom?: unknown } | undefined)?.adsZoom) {
+      this.adsSynced = true;
+      this.syncDeps();
+    }
   }
 
   get hardware(): HardwareRuntime {
@@ -537,6 +562,7 @@ class Progression implements ProgressionSystem {
       this.ctx.events.emit('combo:changed', { combo: 0 });
     }
 
+    this.hookLateDeps();
     this.hardwareRuntime.update(time.dt, real);
     this.streaksV2.update(real, time.realElapsed);
     this.perks.update(real);
@@ -565,7 +591,7 @@ class Progression implements ProgressionSystem {
     this.loadout.reset();
     this.hardwareRuntime.reset();
     this.streaksV2.reset();
-    this.loadoutChanged();
+    this.loadoutChanged(false);
     this.scoreKeeper.reset();
     this.comboCounter.clear();
     for (const w of Object.values(this.windows)) w.clear();

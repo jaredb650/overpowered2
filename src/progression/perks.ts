@@ -185,6 +185,11 @@ export class PerkRunner {
     this.ctx.render.post.setGrade('death', GRADE_RELEASE);
   }
 
+  /** A streak's bonus `base` (1.5 = +50%) scaled by the Mk tier of its implant. */
+  private scaleBonus(id: EffectId, base: number): number {
+    return 1 + (base - 1) * tierEffectScale(this.tierOf(id));
+  }
+
   private applyModifiers(): void {
     const { player, weapons } = this.ctx;
     const w = weapons.modifiers;
@@ -197,18 +202,17 @@ export class PerkRunner {
 
     const hw = this.hardwareMods;
     const st = this.streakMods;
-    const scaleBonus = (id: EffectId, base: number) => 1 + (base - 1) * tierEffectScale(this.tierOf(id));
 
     let damage = (hw ? hw.damage : 1) * (st ? st.damage : 1);
-    if (bloodthirst) damage *= scaleBonus('bloodthirst', STACK.damage.bloodthirst);
-    if (berserk) damage *= scaleBonus('berserk', STACK.damage.berserk);
+    if (bloodthirst) damage *= this.scaleBonus('bloodthirst', STACK.damage.bloodthirst);
+    if (berserk) damage *= this.scaleBonus('berserk', STACK.damage.berserk);
     if (on('quad')) damage *= STACK.damage.quad;
-    if (on('overdrive')) damage *= scaleBonus('overdrive', this.overdriveDamage());
+    if (on('overdrive')) damage *= this.scaleBonus('overdrive', this.overdriveDamage());
     const geneva = this.pool.get('geneva')!.stacks;
     w.damage = damage * (1 + geneva * STACK.genevaDamagePerStack);
 
     w.fireRate =
-      (berserk ? scaleBonus('berserk', STACK.fireRate.berserk) : 1) *
+      (berserk ? this.scaleBonus('berserk', STACK.fireRate.berserk) : 1) *
       (haste ? STACK.fireRate.haste : 1) *
       (st ? st.fireRate : 1) *
       (1 + geneva * STACK.genevaFireRatePerStack);
@@ -242,7 +246,7 @@ export class PerkRunner {
     const adrenaline = 1 + this.pool.get('adrenaline')!.stacks * STACK.adrenalinePerStack;
     const speed =
       adrenaline *
-      (berserk ? scaleBonus('berserk', STACK.speed.berserk) : 1) *
+      (berserk ? this.scaleBonus('berserk', STACK.speed.berserk) : 1) *
       (haste ? STACK.speed.haste : 1) *
       (hw ? hw.speed : 1) *
       (st ? st.speed : 1);

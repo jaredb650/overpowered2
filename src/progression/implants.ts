@@ -87,7 +87,7 @@ export const MAKERS: Readonly<Record<MakerId, MakerDef>> = {
   vernier: {
     id: 'vernier', name: 'Vernier Optics', archetype: 'Marksman', color: '#ffd966',
     bonus2: '+20% headshot damage & 0.3 s faster Tag lock',
-    bonus3: 'Headshots charge Vernier chips 50% faster & Tagged targets take +25% damage',
+    bonus3: 'Headshots charge Vernier brain chips 50% faster & Tagged targets take +25% damage',
   },
   compliance: {
     id: 'compliance', name: 'Compliance Acoustics', archetype: 'Terror', color: '#d45cff',
@@ -112,7 +112,7 @@ export const MAKERS: Readonly<Record<MakerId, MakerDef>> = {
   concordat: {
     id: 'concordat', name: 'Concordat Relay', archetype: 'Co-op', color: '#4cffb0',
     bonus2: '+35% Sonar & Uplink range; −2 s Sonar cooldown',
-    bonus3: 'Teammates within 22 m gain +15% damage & +15% chip recharge',
+    bonus3: 'Teammates within 22 m gain +15% damage & +15% brain chip recharge',
   },
 };
 
@@ -581,6 +581,15 @@ export function upgradeWave(id: ImplantId, toTier: 2 | 3): number {
 export const tierDurationScale = (tier: StreakTier): number => (tier === 3 ? 1.5 : tier === 2 ? 1.25 : 1);
 export const tierRearm = (tier: StreakTier): number => (tier === 3 ? 20 : tier === 2 ? 25 : CAPS.rearm);
 export const tierEffectScale = (tier: StreakTier): number => (tier === 3 ? 1.3 : tier === 2 ? 1.15 : 1);
+
+/**
+ * What a one-off multiplier (next-shot, melee, blast) is worth on top of the player's damage modifier `base`, kept
+ * under the 6x damage cap: the product never passes `CAPS.damage`, and never drops below `base` itself.
+ */
+export function extraDamage(base: number, mult: number): number {
+  if (!(mult > 1)) return base;
+  return Math.min(base * mult, Math.max(base, CAPS.damage));
+}
 
 /** Global caps on stacking & blasts per frame (docs/proposals/implants-v2.md section 9). None apply on `?implants=0`. */
 export const CAPS = {

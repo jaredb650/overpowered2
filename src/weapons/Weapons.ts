@@ -24,6 +24,7 @@ import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
 import { backblast, fillShot } from './shot';
+import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
@@ -422,6 +423,8 @@ export class Weapons implements WeaponSystem, Guard {
     m.ricochet = 0;
     m.tracer = null;
     m.shotLayers.length = 0;
+    m.nextShotMult = undefined;
+    m.meleeSpeed = m.meleeDamage = m.blastDamage = 1;
     this.current = STARTING_LOADOUT[0]!;
     this.lastWeapon = 'shotgun';
     this.lastGun = STARTING_LOADOUT[0]!;
@@ -1167,7 +1170,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.note.aimed = true;
     this.note.to.copy(head);
     this.shotFeedback(s.def, left, 0.6, 0, dir);
-    const shot = this.fillShot(s.def, s.def.damage * this.modifiers.damage);
+    const shot = this.fillShot(s.def, s.def.damage * this.shotDamageMult());
     // Off to the side or behind, a tracer from the muzzle would cross the screen: it leaves from his side of the player instead.
     if (Math.abs(yaw) > 0.6) shot.tracerFrom = this.kataFrom.copy(eye).addScaledVector(dir, 0.8).setY(eye.y - 0.3);
     this.combat.fireAtHead(eye, e, shot);
@@ -2219,6 +2222,19 @@ export class Weapons implements WeaponSystem, Guard {
     return fillShot(this.shot, def, damage, this.modifiers, this.muzzleAt);
   }
 
+  /**
+   * What the player's damage modifier is worth to the shot now leaving the gun: `modifiers.damage`, times the armed
+   * next-shot multiplier (Deadeye 1.6x, Phase 3x) if there is one. The multiplier is spent here, once, and the product
+   * stays under the 6x cap (`extraDamage`).
+   */
+  private shotDamageMult(): number {
+    const m = this.modifiers;
+    const k = m.nextShotMult;
+    if (k === undefined) return m.damage;
+    m.nextShotMult = undefined;
+    return extraDamage(m.damage, k);
+  }
+
   private shootGun(s: Slot, left: boolean, both = false, grapple = false, noClimb = false): void {
     const def = s.def;
     // A break-open gun fires its barrels in turn, from the next one loaded; `both` fires every loaded one together (the
@@ -2266,8 +2282,7 @@ export class Weapons implements WeaponSystem, Guard {
     const c = this.ctx;
     const eye = c.player.eye;
     const fwd = c.player.forward;
-    const m = this.modifiers;
-    const shot = this.fillShot(def, def.damage * m.damage);
+    const shot = this.fillShot(def, def.damage * this.shotDamageMult());
     if (scatter) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
@@ -2571,7 +2586,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The kick follows the square of the charge, so a full shot is worth the wait in the hands, not only in damage.
     const weight = lerp(0.35, 1, level * level);
     this.shotFeedback(def, false, weight, 0, undefined, 'rail');
-    const shot = this.fillShot(def, lerp(t.minDamage, def.damage, level * level) * m.damage);
+    const shot = this.fillShot(def, lerp(t.minDamage, def.damage, level * level) * this.shotDamageMult());
     shot.pierce = t.maxTargets;
     shot.tracer = undefined;
     shot.force = def.force * weight;
@@ -3147,7 +3162,7 @@ export class Weapons implements WeaponSystem, Guard {
       random = this.spreadRng.seed(note.seed);
     }
     this.shotFeedback(def, false, FAN_KICK);
-    const shot = this.fillShot(def, def.damage * this.modifiers.damage);
+    const shot = this.fillShot(def, def.damage * this.shotDamageMult());
     const eye = c.player.eye;
     if (lock) this.combat.fireAtHead(eye, lock.enemy, shot);
     else {

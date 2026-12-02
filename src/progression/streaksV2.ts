@@ -28,6 +28,8 @@ import type { PerkRunner } from './perks';
 const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp)/;
 const VERNIER_CHIPS: readonly ChipId[] = ['tag', 'focus'];
 const ABATTOIR_STREAKS: readonly PerkId[] = ['bloodthirst', 'butcher', 'frenzy'];
+/** Seconds an armed Deadeye round stays pierce-ready after it leaves the gun (a flying bullet needs a moment to hit). */
+const DEADEYE_SHOT_LIFE = 0.25;
 
 export interface StreakModifiers {
   damage: number;
@@ -43,6 +45,7 @@ interface ChipsAccess {
   rack?: { fitted?: ReadonlySet<ChipId> | readonly ChipId[] };
   current?: ChipId | null;
   chargeChip?(id: ChipId, seconds: number, meterShare?: number): void;
+  chargeAllFitted?(fraction: number): void;
   tag?: {
     isTagged(uid: number): boolean;
     tagEnemy(enemy: EnemyInstance, shared?: boolean): boolean;
@@ -78,11 +81,23 @@ function safeChips(ctx: Ctx): ChipsAccess | null {
   return c;
 }
 
-function fittedChipList(chips: ChipsAccess | null): ChipId[] {
+/** Copies the fitted brain chips into `out` (no new array), and returns it. */
+function fillFittedChips(chips: ChipsAccess | null, out: ChipId[]): ChipId[] {
+  out.length = 0;
   const f = chips?.rack?.fitted;
-  if (f instanceof Set || Array.isArray(f)) return [...f];
-  return [];
+  if (f) for (const id of f) out.push(id);
+  return out;
 }
+
+/** How many brain chips are fitted, read without building anything. */
+function fittedChipCount(chips: ChipsAccess | null): number {
+  const f = chips?.rack?.fitted;
+  if (!f) return 0;
+  return "size" in f ? f.size : f.length;
+}
+
+/** A HUD pill that fits the streak implants in the game, reused so reading progress builds nothing. */
+const PROGRESS_POOL_CAP = 40;
 
 export class StreaksV2Runtime {
   /** Frame-updated modifier contribution read by PerkRunner.applyModifiers(). */
@@ -103,7 +118,10 @@ export class StreaksV2Runtime {
     demolitions: new TimeWindow(8),
     reputation: new TimeWindow(6),
     momentum: new TimeWindow(7),
+    /** Co-op: 3 team kills within 5 s. */
     squadLeader: new TimeWindow(5),
+    /** Solo: 3 kills within 4 s. */
+    squadLeaderSolo: new TimeWindow(4),
   };
 
   /** Consecutive headshots without a non-headshot enemy hit in between (for Deadeye). */
@@ -117,7 +135,17 @@ export class StreaksV2Runtime {
   private applyingBonusHit = false;
   /** Active Maker tier cache (0 | 2 | 3), updated when loadout or chips change. */
   private readonly makerTiers = new Map<MakerId, 2 | 3>();
-  private cachedChips: ChipId[] = [];
+  private readonly cachedChips: ChipId[] = [];
+  /** The Maker tiers are stale: the loadout or the brain chip rack changed (or was never read). */
+  private makersDirty = true;
+  private cachedChipCount = -1;
+  private cachedFittedSize = -1;
+  /** Pooled HUD progress rows. */
+  private readonly progressPool: StreakProgress[] = [];
+  /** `weapon:fired` comes before the shot's ray: the realElapsed an armed Deadeye round left the gun, or -1. */
+  private deadeyeShotAt = -1;
+  /** The Deadeye multiplier on `weapons.modifiers.nextShotMult` is ours (so it is taken back if the effect ends unfired). */
+  private deadeyeOwnsMult = 0;
   private tryGrantFn!: (id: EffectId, now: number) => boolean;
 
   constructor(
@@ -146,11 +174,28 @@ export class StreaksV2Runtime {
     });
   }
 
+  /** Marks the Maker tiers stale: the next read recomputes them. Called when the loadout or brain chip rack changes. */
+  invalidateMakers(): void {
+    this.makersDirty = true;
+  }
+
+  /** Recomputes the Maker tiers only if the loadout or the brain chips changed since the last time. */
+  private ensureMakers(): void {
+    if (
+      this.makersDirty ||
+      this.cachedFittedSize !== this.loadout.fitted.size ||
+      this.cachedChipCount !== fittedChipCount(safeChips(this.ctx))
+    ) this.syncMakers();
+  }
+
   /** Recomputes cached Maker Set tiers (2pc / 3pc) from fitted implants + fitted chips. */
   syncMakers(): void {
+    this.makersDirty = false;
     this.makerTiers.clear();
     const chips = safeChips(this.ctx);
-    this.cachedChips = fittedChipList(chips);
+    fillFittedChips(chips, this.cachedChips);
+    this.cachedChipCount = this.cachedChips.length;
+    this.cachedFittedSize = this.loadout.fitted.size;
     for (const st of activeMakerSets(this.loadout.fitted, this.cachedChips)) {
       if (st.threePiece) this.makerTiers.set(st.maker.id, 3);
       else if (st.twoPiece) this.makerTiers.set(st.maker.id, 2);
@@ -158,6 +203,7 @@ export class StreaksV2Runtime {
   }
 
   hasMaker(maker: MakerId, minPieces: 2 | 3): boolean {
+    this.ensureMakers();
     const t = this.makerTiers.get(maker) ?? 0;
     return t >= minPieces;
   }
@@ -177,7 +223,7 @@ export class StreaksV2Runtime {
   // --- Combat Event Hooks ---------------------------------------------------------------------
 
   onKill(e: KillEvent, now: number, assist: boolean): void {
-    this.syncMakers();
+    this.ensureMakers();
     const chips = safeChips(this.ctx);
     const player = this.ctx.player;
     const isMelee = SWORD.test(e.damage.source) || e.damage.type === 'melee' || e.damage.type === 'slash';
@@ -271,14 +317,12 @@ export class StreaksV2Runtime {
       if (this.perks.isActive('squadLeader')) {
         this.applySquadLeaderCharge(chips, inCoop);
       } else {
-        const span = inCoop ? 5 : 4;
-        const count = this.windows.squadLeader.push(now);
-        // Count entries within the effective window (4 s solo, 5 s co-op).
-        if (count >= 3 && (span >= 5 || this.windows.squadLeader.count(now) >= 3)) {
-          if (this.tryGrantFn('squadLeader', now)) {
-            this.windows.squadLeader.clear();
-            this.applySquadLeaderCharge(chips, inCoop);
-          }
+        // Solo: 3 kills within 4 s. Co-op: 3 team kills within 5 s.
+        const win = inCoop ? this.windows.squadLeader : this.windows.squadLeaderSolo;
+        if (win.push(now) >= 3 && this.tryGrantFn('squadLeader', now)) {
+          this.windows.squadLeader.clear();
+          this.windows.squadLeaderSolo.clear();
+          this.applySquadLeaderCharge(chips, inCoop);
         }
       }
     }
@@ -301,6 +345,7 @@ export class StreaksV2Runtime {
 
   onHit(enemy: EnemyInstance, damage: DamageInfo, result: DamageResult, now: number): void {
     if (this.applyingBonusHit) return;
+    this.ensureMakers();
     const chips = safeChips(this.ctx);
 
     // Deadeye chain: headshot hits advance chain; non-headshot bullet/pellet hits reset it.
@@ -312,9 +357,10 @@ export class StreaksV2Runtime {
       }
     }
 
-    // Deadeye piercing rail line when armed & shot connects!
-    if (this.perks.isActive('deadeye') && (damage.type === 'bullet' || damage.type === 'pellet')) {
-      this.fireDeadeyePierce(enemy, damage);
+    // Deadeye piercing rail line: the armed round has left the gun (weapon:fired ends the effect first), and its first hit pierces.
+    if (this.deadeyeShotAt >= 0 && (damage.type === 'bullet' || damage.type === 'pellet')) {
+      if (now - this.deadeyeShotAt <= DEADEYE_SHOT_LIFE) this.fireDeadeyePierce(enemy, damage);
+      this.deadeyeShotAt = -1;
     }
 
     // Maker Set bonus damage on hit (Vernier 2pc/3pc, Compliance 3pc, Nullform 3pc, Abattoir 2pc).
@@ -359,6 +405,7 @@ export class StreaksV2Runtime {
   }
 
   onHeadshot(now: number): void {
+    this.ensureMakers();
     const chips = safeChips(this.ctx);
     // Vernier 3pc extra charge on headshot kill too.
     if (this.hasMaker('vernier', 3) && chips?.chargeChip) {
@@ -390,6 +437,7 @@ export class StreaksV2Runtime {
 
   /** Chain Cook-Off synergy: Cook Off kills count as valid non-Hellfire explosion kills toward Chain Reaction. */
   isCookOffChainCredit(e: KillEvent): boolean {
+    this.ensureMakers();
     return (
       e.damage.source === 'cook_off' &&
       hasSynergy('chainCookOff', this.loadout.fitted, this.cachedChips)
@@ -399,7 +447,9 @@ export class StreaksV2Runtime {
   // --- Per-Frame Update -----------------------------------------------------------------------
 
   update(realDt: number, now: number): void {
-    this.syncMakers();
+    this.ensureMakers();
+    // An armed round that was never fired (or fired and missed) leaves no latch behind.
+    if (this.deadeyeShotAt >= 0 && now - this.deadeyeShotAt > DEADEYE_SHOT_LIFE) this.deadeyeShotAt = -1;
     const player = this.ctx.player;
     const chips = safeChips(this.ctx);
 
@@ -504,7 +554,15 @@ export class StreaksV2Runtime {
     wm.deadeyeArmed = this.perks.isActive('deadeye');
     if (this.perks.isActive('deadeye')) {
       const prev = typeof wm.nextShotMult === 'number' ? wm.nextShotMult : 1;
-      wm.nextShotMult = Math.max(prev, 1.6 * this.effOf('deadeye'));
+      const want = 1.6 * this.effOf('deadeye');
+      if (want >= prev) {
+        wm.nextShotMult = want;
+        this.deadeyeOwnsMult = want;
+      }
+    } else if (this.deadeyeOwnsMult > 0) {
+      // Ended without a shot reading it (timed out, or spent on a rocket): take the bonus back. A spent one is already gone.
+      if (wm.nextShotMult === this.deadeyeOwnsMult) wm.nextShotMult = undefined;
+      this.deadeyeOwnsMult = 0;
     }
 
     void realDt;
@@ -585,7 +643,7 @@ export class StreaksV2Runtime {
           need = 3;
           break;
         case 'squadLeader':
-          current = this.windows.squadLeader.count(now);
+          current = (this.ctx.coop?.world ? this.windows.squadLeader : this.windows.squadLeaderSolo).count(now);
           need = 3;
           break;
         case 'rampage': {
@@ -605,14 +663,19 @@ export class StreaksV2Runtime {
       }
 
       if (current > 0 || rearmLeft > 0) {
-        out.push({
-          id,
-          label: def.label,
-          color: def.color,
-          current: Math.min(current, need),
-          need: Math.max(1, need),
-          rearming: rearmLeft,
-        });
+        let row = this.progressPool[out.length];
+        if (!row) {
+          if (out.length >= PROGRESS_POOL_CAP) break;
+          row = { id, label: def.label, color: def.color, current: 0, need: 1, rearming: 0 };
+          this.progressPool.push(row);
+        }
+        row.id = id;
+        row.label = def.label;
+        row.color = def.color;
+        row.current = Math.min(current, need);
+        row.need = Math.max(1, need);
+        row.rearming = rearmLeft;
+        out.push(row);
       }
     }
   }
@@ -666,12 +729,12 @@ export class StreaksV2Runtime {
       player.velocity.addScaledVector(_fwd, lunge);
     }
 
-    // Consume Deadeye armed round on bullet weapon fire (after hit events for synchronous raycasts, or end immediately on next shot).
+    // The armed Deadeye round leaves the gun now. This event comes BEFORE the ray, so the effect ends here but the shot is
+    // remembered: its first hit (onHit) pierces. The weapon spends `nextShotMult` itself when it fills the shot.
     if (this.perks.isActive('deadeye') && !SWORD.test(e.weapon)) {
+      this.deadeyeShotAt = this.ctx.time.realElapsed;
       this.perks.stop('deadeye');
-      const wm = this.ctx.weapons.modifiers as unknown as { nextShotMult?: number; deadeyeArmed?: boolean };
-      wm.deadeyeArmed = false;
-      if (wm.nextShotMult !== undefined && wm.nextShotMult <= 2.2) wm.nextShotMult = undefined;
+      (this.ctx.weapons.modifiers as unknown as { deadeyeArmed?: boolean }).deadeyeArmed = false;
     }
   }
 
@@ -685,6 +748,7 @@ export class StreaksV2Runtime {
       this.applySquadLeaderCharge(chips, true);
     } else if (this.windows.squadLeader.push(now) >= 3 && this.tryGrantFn('squadLeader', now)) {
       this.windows.squadLeader.clear();
+      this.windows.squadLeaderSolo.clear();
       this.applySquadLeaderCharge(chips, true);
     }
   }
@@ -743,7 +807,6 @@ export class StreaksV2Runtime {
   }
 
   private fireDeadeyePierce(primary: EnemyInstance, damage: DamageInfo): void {
-    const eff = this.effOf('deadeye');
     const origin = this.ctx.player.eye ?? this.ctx.player.position;
     _rayStart.copy(origin);
     _dir.copy(primary.center).sub(_rayStart);
@@ -756,7 +819,8 @@ export class StreaksV2Runtime {
     this.ctx.fx.arc?.(_rayStart.clone(), _rayEnd.clone(), EFFECTS.deadeye.color, 0.32, 0.04);
 
     // Pierce up to 12 enemies in line behind the primary target (1.6x damage, armor-piercing).
-    const pierceDmg = Math.max(25, damage.amount * 1.6 * eff);
+    // The armed round's own damage (already 1.6x Mk-scaled by the weapon) is what each body behind it takes.
+    const pierceDmg = Math.max(25, damage.amount);
     let hits = 0;
     this.applyingBonusHit = true;
     try {
@@ -808,10 +872,8 @@ export class StreaksV2Runtime {
   private applySquadLeaderCharge(chips: ChipsAccess | null, inCoop: boolean): void {
     const eff = this.effOf('squadLeader');
     const share = (inCoop ? 0.15 : 0.20) * eff;
-    const cur = chips?.current;
-    if (cur && chips?.chargeChip) {
-      chips.chargeChip(cur, 0, share);
-    }
+    // Every fitted brain chip gets the share (chargeChip with 0 seconds only moves the Focus meter).
+    chips?.chargeAllFitted?.(share);
     if (inCoop) {
       this.ctx.events.emit('uplink:pulse', {
         origin: this.ctx.player.position.clone(),

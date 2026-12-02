@@ -160,7 +160,9 @@ export class HudState {
     this.comboTimer = num(g.comboTimer, 0);
     this.multiplier = num(g.multiplier, 1);
     this.effects = Array.isArray(g.effects) ? (g.effects as ActiveEffect[]) : NO_EFFECTS;
-    this.streakProgress = Array.isArray(g.streakProgress) ? (g.streakProgress as StreakProgress[]) : NO_PROGRESS;
+    // A getter that refills its list: read it once.
+    const progress = g.streakProgress;
+    this.streakProgress = Array.isArray(progress) ? (progress as StreakProgress[]) : NO_PROGRESS;
     this.targeting = str<CallInId | ''>(g.targeting, '') || null;
     this.dangerClose = bool(g.dangerClose);
     const kit = (g.stims ?? {}) as Record<string, unknown>;

@@ -27,6 +27,7 @@ import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOW
 import { MeleeShow } from './show';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
+import { extraDamage } from '../../progression/implants';
 
 type State = 'idle' | 'swing' | 'guard';
 /** What the katana's swing in progress is, past a plain slash. */
@@ -197,9 +198,14 @@ export class Melee {
     return this.def.comboWindow / (this.energy ? ENERGY.speed : 1);
   }
 
+  /** Player damage for a blow: the damage modifier times Frenzy's melee bonus, under the 6x cap. */
+  private meleeMult(): number {
+    return extraDamage(this.modifiers.damage, this.modifiers.meleeDamage ?? 1);
+  }
+
   /** Swing time shrinks with fire rate, but only by the square root: Berserk's 3x would blur the animation. */
   private seconds(base: number): number {
-    return base / Math.sqrt(Math.max(this.modifiers.fireRate, 0.1)) / (this.energy ? ENERGY.speed : 1);
+    return base / Math.sqrt(Math.max(this.modifiers.fireRate, 0.1)) / Math.max(this.modifiers.meleeSpeed ?? 1, 0.1) / (this.energy ? ENERGY.speed : 1);
   }
 
   cancel(): void {
@@ -640,7 +646,7 @@ export class Melee {
     o.quiet = true;
     this.burn(o);
     if (slice) o.slicePlaneNormal = this.wave.normal;
-    const res = this.combat.strike(e, at, this.vD.copy(dir).negate(), dir, undefined, undefined, row.damage * W.mult * this.modifiers.damage, o);
+    const res = this.combat.strike(e, at, this.vD.copy(dir).negate(), dir, undefined, undefined, row.damage * W.mult * this.meleeMult(), o);
     const d = this.def;
     if (res.blocked || e.machine) {
       c.fx.sparks(at, this.vD, d.sparks + 8, 0xfff2cc);
@@ -936,7 +942,7 @@ export class Melee {
     const n = this.hitCount;
     const k = this.killCount;
     const source = this.special ? `sword_${this.special}` : this.id;
-    const damage = row.damage * swing.mult * this.modifiers.damage;
+    const damage = row.damage * swing.mult * this.meleeMult();
     if (this.id === 'sword' && BLADE_OLD) this.scanCone(SWORD.reach, SWORD.halfArc, damage, source, row.force);
     else {
       this.fillShape(swing, swing.reach);
@@ -1173,7 +1179,7 @@ export class Melee {
     const wall = c.physics.raycast(eye, c.player.forward, reach, CG.World);
     if (!wall) return;
     const row = WEAPONS[this.id];
-    c.world.objects?.damageExplosive(wall.collider, row.damage * this.swing.mult * this.modifiers.damage, this.id, wall.point);
+    c.world.objects?.damageExplosive(wall.collider, row.damage * this.swing.mult * this.meleeMult(), this.id, wall.point);
     const size = d.wallDecal === 'slash' ? rand(0.9, 1.3) * (this.id === 'knife' ? 0.5 : 1) : rand(0.35, 0.5);
     c.render.decals.add(d.wallDecal, wall.point, wall.normal, size, Math.atan2(this.sweepDir.y, this.sweepDir.x));
     c.fx.sparks(wall.point, wall.normal, d.sparks, 0xfff2cc);

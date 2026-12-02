@@ -216,12 +216,10 @@ export interface WeaponModifiers {
   blastDamage?: number;
   /** Multiplier on melee swing speed (Frenzy, Abattoir 2pc). */
   meleeSpeed?: number;
+  /** Multiplier on melee damage (Frenzy). */
+  meleeDamage?: number;
   /** Multiplier on player weapon recoil (Recoil Thrusters, Stabilized Fire). */
   recoilScale?: number;
-  /** Multiplier on explosive damage taken by the player (Blast Lining, Ironclad 2pc). */
-  blastResist?: number;
-  /** Multiplier on all incoming damage (Glass Jaw 1.4, Heavy Frame 0.8). */
-  incomingDamage?: number;
   /** Next-shot damage multiplier (Phase 3x, etc.); consumed on next weapon fire. */
   nextShotMult?: number;
 }
