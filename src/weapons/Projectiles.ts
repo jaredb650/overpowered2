@@ -460,7 +460,8 @@ export class Projectiles {
     p.sticky = spec.sticky ?? false;
     p.vehicleSticky = false;
     p.popPending = false;
-    p.lanceMod = spec.lanceMod ?? null;
+    // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
+    p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null;
     p.arcClock = 0;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;

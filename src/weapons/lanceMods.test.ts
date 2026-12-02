@@ -562,6 +562,91 @@ describe('Lance mods on the test range', () => {
     });
   });
 
+  describe('10. Lance ball mod isolation (no leak onto other projectiles)', () => {
+    for (const ballMod of ['lanceImplosion', 'lanceArc', 'lanceSticky'] as const) {
+      it(`with ${ballMod} fitted and fired, thrown hand grenades stay completely plain`, () => {
+        fit(ballMod);
+        ballMode();
+        r.wall(-14, 0.3);
+        const bystander = r.enemies.add(3.0, -10);
+        // Fire a Lance ball first so the shared Weapons.projectile spec and projectile pool hold its state.
+        click();
+        r.run(1.5);
+        r.combat.projectiles.clear();
+        const implosionsBefore = r.combat.projectiles.implosions.stats.spawned;
+        r.record.sounds.length = 0;
+        bystander.hits.length = 0;
+
+        // Throw a hand grenade and let it fly & detonate.
+        r.input.simulate('grenade', true);
+        r.run(0.05);
+        r.input.simulate('grenade', false);
+        r.run(1 / 60);
+        const g = r.combat.projectiles.active.find(p => p.source === 'grenade');
+        expect(g).toBeDefined();
+        expect(g!.lanceMod).toBe(null);
+        expect(g!.sticky).toBe(false);
+
+        r.run(3.5);
+        expect(r.combat.projectiles.implosions.stats.spawned).toBe(implosionsBefore);
+        expect(r.record.sounds).not.toContain('lance_implode_pull');
+        expect(r.record.sounds).not.toContain('lance_implode_pop');
+        expect(r.record.sounds).not.toContain('lance_arc');
+        expect(bystander.hits.every(h => h.source !== 'lance')).toBe(true);
+      });
+
+      it(`with ${ballMod} fitted and fired, other weapons, enemy ordnance, and co-op watcher copies never inherit Lance ball mods`, () => {
+        fit(ballMod);
+        ballMode();
+        click();
+        r.run(0.1);
+        r.combat.projectiles.clear();
+        const implosionsBefore = r.combat.projectiles.implosions.stats.spawned;
+        r.record.sounds.length = 0;
+
+        // Player weapons: RGL (launcher, mgl), satchel, rocket, howitzer, quiver.
+        for (const id of ['mgl', 'satchel', 'rocket', 'howitzer', 'quiver'] as const) {
+          r.weapons.give(id);
+          r.weapons.switchTo(id);
+          r.run(0.6);
+          click();
+          if (id === 'quiver') r.run(0.15);
+          const spawned = r.combat.projectiles.active.filter(p => p.source === id);
+          expect(spawned.length).toBeGreaterThan(0);
+          for (const p of spawned) {
+            expect(p.lanceMod).toBe(null);
+            if (id !== 'satchel') expect(p.sticky).toBe(false);
+          }
+          r.combat.projectiles.clear();
+        }
+
+        // Enemy grenade & rocket, and a co-op watcher copy of a grenade (even with a stray lanceMod on the spec).
+        r.combat.spawnProjectile({
+          origin: v(0, 1.5, -8), velocity: v(0, 0, -10), kind: 'grenade', team: 'enemy', damage: 50, source: 'trooper',
+          fuse: 0.2, gravity: 18, explosion: { radius: 4, damage: 50, kind: 'grenade' },
+        });
+        r.combat.spawnProjectile({
+          origin: v(0, 1.5, -8), velocity: v(0, 0, -30), kind: 'rocket', team: 'enemy', damage: 80, source: 'rocket',
+          lifetime: 1, explosion: { radius: 5, damage: 80, kind: 'rocket' },
+        });
+        const f = friend();
+        const watcher = new Watcher(r.ctx, f);
+        watcher.launch({
+          origin: v(0, 1.5, -6), velocity: v(0, 0, -12), kind: 'grenade', team: 'player', damage: 1, source: 'grenade',
+          fuse: 0.2, gravity: 18, explosion: { radius: 4, damage: 0, kind: 'grenade' }, lanceMod: 'implosion',
+        });
+        for (const p of r.combat.projectiles.active) {
+          expect(p.lanceMod).toBe(null);
+        }
+        r.run(0.6);
+        expect(r.combat.projectiles.implosions.stats.spawned).toBe(implosionsBefore);
+        expect(r.record.sounds).not.toContain('lance_implode_pull');
+        expect(r.record.sounds).not.toContain('lance_implode_pop');
+        expect(r.record.sounds).not.toContain('lance_arc');
+      });
+    }
+  });
+
   describe('Co-op Watcher replay', () => {
     it('replays overbeam and prism beams for a teammate without hurting anyone', () => {
       const d = r.enemies.add(0, -10);
