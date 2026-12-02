@@ -348,6 +348,11 @@ export class CoopWorld {
   enemySound(id: string, position: THREE.Vector3, volume?: number, pitch?: number): void { this.enemyFire.sound(id, position, volume, pitch); }
   /** The local player, whoever an enemy is after (`ctx.player` inside the enemy system can be a stand-in for a friend). */
   get me(): PlayerSystem { return this.ctx.player; }
+  /** The body standing in for the owner of a host-resolved explosion. */
+  blastOwner(id: string): PlayerSystem | undefined {
+    for (const target of this.targeting.players()) if (target.id === id) return target.player;
+    return undefined;
+  }
   /** Host: every player in the world, the host's first, for dangers that must test them all. Null on a guest. */
   hostPlayers(): readonly PlayerSystem[] | null { return this.targeting.hostPlayers(); }
   /** What a guest has told the host of itself, and the host taken, by kind (world/crowd.ts): for the proofs. */
@@ -364,9 +369,10 @@ export class CoopWorld {
   landed(tag: number, at: THREE.Vector3): void { this.shots.landed(tag, at); }
   /**
    * The local player's own planted charge `tag` took hold (Projectiles.stickCharge): the others' copies of it go to the same
-   * place. On bone `bone` of enemy `uid`, `at` and `axis` are in the bone's own space; with uid 0 they are world space.
+   * place. Positive uid is an enemy bone, negative is a player vehicle, and 0 is world space.
    */
   stuck(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void { this.shots.stuck(tag, at, axis, uid, bone); }
+  requestVehiclePop(tag: number): void { this.shots.requestVehiclePop(tag); }
   /** What the local player is doing with their gun now, as the bits their pose carries (pose.ts DOING). */
   doing(): number { return this.shots.doing(); }
   /** What this player has sent of their weapons and drawn of the others', by kind (remoteFire.ts): for the proofs. */

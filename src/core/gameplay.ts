@@ -528,6 +528,8 @@ export interface ExplosionSpec {
   selfDamage?: number;
   /** Launches the player when inside. Enables rocket jumping. */
   playerPush?: number;
+  /** Host-resolved shot by a guest. Apply the blast's self damage and push to its owner. */
+  remoteSelf?: string;
   /** Surface normal at the blast, for the scorch mark. Without it the floor below is used. */
   normal?: THREE.Vector3;
   /** Multiplies particle counts and sizes. */

@@ -31,7 +31,7 @@ import { HYBRID_HMG_AGL, VULCAN_AA } from './guns';
 import { buildVehicleModel, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
-import { carry } from '../../weapons/hold';
+import { carry, type Carrier } from '../../weapons/hold';
 import { animateRider, setRiderAccent } from './riders';
 import type {
   DriveVehicleDef,
@@ -116,6 +116,8 @@ export class DriveableVehicle {
   readonly poolSlot: string | null;
   /** Co-op: true when a teammate is currently driving this Motor Pool vehicle (hidden & non-colliding locally). */
   remoteHidden = false;
+  coopParkedReplica = false;
+  readonly stickyCarrier: Carrier;
 
   private seat: GunnerSeat | null = null;
   private _seatIndex = 0;
@@ -276,9 +278,9 @@ export class DriveableVehicle {
       const half = new THREE.Vector3(this.def.halfWidth * 0.9, this.def.halfHeight * 0.85, this.def.halfLength * 0.9);
       const center = position.clone().setY(position.y + this.def.halfHeight);
       this.collider = ctx.physics.addStaticBox(center, half, null, 'metal');
-      // A charge planted on the hull rides the vehicle itself: this box is put away while the local player drives it.
-      carry(this.collider, this.model.body, this.model.root);
     }
+    // A charge rides the vehicle itself, including while the driver has its local collider put away.
+    this.stickyCarrier = carry(this.collider, this.model.body, this.model.root);
 
     // Kinematic Rapier rigid body with CG.Ragdoll membership so active ragdolls, gibs & debris physically
     // bounce off the bumper and roll over the hood/windshield WITHOUT blocking CG.World rays or camera!
@@ -920,6 +922,7 @@ export class DriveableVehicle {
   /** Per-frame update (runs whether occupied or parked so coasting, outriggers, auto-turret & resupply keep working). */
   update(dt: number): void {
     if (!this.alive || this.disposed || dt <= 0) return;
+    if (this.remoteHidden || (this.coopParkedReplica && !this.occupied)) return;
     this.clock += dt;
     if (this.crashAudioCooldown > 0) this.crashAudioCooldown = Math.max(0, this.crashAudioCooldown - dt);
     if (this.bumpAudioCooldown > 0) this.bumpAudioCooldown = Math.max(0, this.bumpAudioCooldown - dt);
@@ -2757,6 +2760,8 @@ export class DriveableVehicle {
     if (p.deployed) flags |= 8;
     if (p.dumpBurnTimer > 0) flags |= 16;
     if (this.health / Math.max(1, this.def.maxHealth) < 0.38) flags |= 32;
+    if (p.grounded) flags |= 64;
+    if (p.abandonedFall) flags |= 128;
     out.length = 13;
     out[0] = Math.round(p.position.x * 100) / 100;
     out[1] = Math.round(p.position.y * 100) / 100;
@@ -2817,6 +2822,21 @@ export class DriveableVehicle {
     this.phys.roll = 0;
     this.syncTransform();
     if (!this.remoteHidden) this.setColliderParked(true);
+  }
+
+  /** Co-op: show a host-simulated hull or set the state the host will coast from on a guest's exit. */
+  applyParkedPose(p: readonly number[], dt: number): void {
+    if (this.occupied) return;
+    this.applyRemoteHullPose(
+      p[0]!, p[1]!, p[2]!, p[3]!, p[4]!, p[5]!, p[8]!, p[9]!, p[10]!, p[11]!, p[12]!, dt,
+    );
+    this.turretYaw = p[6]!;
+    this.turretPitch = p[7]!;
+    this.phys.grounded = (p[12]! & 64) !== 0;
+    this.phys.abandonedFall = (p[12]! & 128) !== 0;
+    this.syncTransform();
+    this.syncKinematicHull();
+    this.setColliderParked(!this.remoteHidden);
   }
 
   private setColliderParked(parked: boolean): void {

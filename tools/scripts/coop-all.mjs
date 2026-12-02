@@ -112,6 +112,7 @@ export const PROOFS = [
   P('worldb-props', 'world-b', 'coop-worldb-props', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 700 }),
   P('worldb-prisoners', 'world-b', 'coop-worldb-prisoners', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 900 }),
   P('worldb-vehicles', 'world-b', 'coop-worldb-vehicles', { mode: 'defense', count: 'COOP_PLAYERS', t: 900 }),
+  P('coop-vehicles', 'world-b', 'coop-vehicles', { rtc: true, t: 360 }),
 
   // time: the team's slow motion
   P('time-team', 'time', 'coop-time-team', { count: 'COOP_PLAYERS', rtc: true, four: true, fourEnv: { COOP_ONLY: 'guest-focus,host-focus,both,perk,boss,dropped,budget,down' }, t: 700 }),

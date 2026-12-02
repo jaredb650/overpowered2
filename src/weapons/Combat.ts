@@ -53,6 +53,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.instakill = from.instakill;
   to.selfDamage = from.selfDamage;
   to.playerPush = from.playerPush;
+  to.remoteSelf = from.remoteSelf;
   to.scale = from.scale;
   to.shake = from.shake;
   to.worldObject = from.worldObject;
@@ -1386,8 +1387,8 @@ export class Combat implements CombatSystem {
   private blastPlayer(center: THREE.Vector3, spec: ExplosionSpec): void {
     const c = this.ctx;
     c.coop?.world?.blast(center, spec);
-    const player = c.player;
-    if (!player.alive) return;
+    const player = spec.remoteSelf ? c.coop?.world?.blastOwner(spec.remoteSelf) : c.player;
+    if (!player?.alive) return;
     const def = EXPLOSIONS[spec.kind];
     const near = closestOnSegment(center, player.position, player.eye, this.vD);
     const dist = near.distanceTo(center);

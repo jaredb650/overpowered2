@@ -5,7 +5,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb } from '../core/contracts';
-import { toldKill, type DamageResult, type EnemyInstance, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
+import { toldKill, type DamageResult, type EnemyInstance, type ExplosionSpec, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
 import type { Combat } from './Combat';
@@ -18,7 +18,7 @@ import { ROCKET_LASER } from './laser';
 import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
-import { HOLD_BONE, HOLD_NONE, Hold, carrierOf, seat } from './hold';
+import { HOLD_BONE, HOLD_NONE, Hold, carrierLinks, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { isGuest } from '../core/coop';
@@ -121,6 +121,9 @@ export interface Projectile {
   stuckNormal: THREE.Vector3;
   /** Milkor MGL sticky bomb: adheres to world geometry or enemies and awaits remote/swap detonation. */
   sticky: boolean;
+  /** A vehicle charge whose remote detonation is resolved on the host. */
+  vehicleSticky: boolean;
+  popPending: boolean;
   /** Beeps it has given, and seconds left of the light that blinks with each. */
   beeps: number;
   blink: number;
@@ -211,6 +214,7 @@ function createProjectile(): Projectile {
     visualOffset: new THREE.Vector3(), visualHold: 0, whizzed: false, resting: false, spin: 0,
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
     stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    vehicleSticky: false, popPending: false,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
@@ -400,6 +404,8 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.vehicleSticky = false;
+    p.popPending = false;
     p.lanceMod = spec.lanceMod ?? null;
     p.arcClock = 0;
     p.airburstDist = spec.airburstDist ?? 0;
@@ -505,6 +511,11 @@ export class Projectiles {
   }
 
   private expire(p: Projectile): void {
+    if (p.vehicleSticky && !p.cosmetic && !p.popPending && this.requestVehiclePop(p)) return;
+    if (p.popPending) {
+      p.live = false;
+      return;
+    }
     if (p.explosive) this.explode(p, undefined);
     p.live = false;
   }
@@ -1195,7 +1206,10 @@ export class Projectiles {
     if (!world?.stuck) return;
     const h = p.hold;
     if (enemy && h.kind === HOLD_BONE) world.stuck(p.tag, h.local, h.axis, enemy.uid, h.bone);
-    else world.stuck(p.tag, p.position, this.v.copy(p.velocity).normalize(), 0, -1);
+    else if (h.carrierLink && (p.source === 'satchel' || p.source === 'mgl')) {
+      p.vehicleSticky = true;
+      world.stuck(p.tag, h.local, h.axis, -h.carrierLink.id, -1);
+    } else world.stuck(p.tag, p.position, this.v.copy(p.velocity).normalize(), 0, -1);
   }
 
   /** Planted sticky bomb, satchel charge, or sticky plasma ball: goes where what it holds goes, and pulses until pop/detonation. */
@@ -1282,7 +1296,7 @@ export class Projectiles {
   /**
    * Co-op: a friend's charge `tag` took hold on their screen. Its copy here goes to the same place: on `bone` of enemy
    * `uid` at `at` facing `axis`, both in the bone's own space, or (uid 0) at world `at` facing `axis`, where it takes hold
-   * of whatever moving thing this screen has there. Told again each time the friend's charge drops and lands.
+   * of whatever moving thing this screen has there. A negative uid identifies a player vehicle, in the hull's own space.
    */
   hold(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
     for (let i = 0; i < this.live.length; i++) {
@@ -1295,6 +1309,15 @@ export class Projectiles {
       p.stuckBone = null;
       p.stuckNormal.set(0, 0, 0);
       p.hold.clear();
+      if (uid < 0) {
+        p.vehicleSticky = true;
+        const links = carrierLinks(c);
+        let link = links.get(-uid);
+        if (!link) links.set(-uid, link = { id: -uid, current: null });
+        p.hold.toCarrierLocal(link, at, axis);
+        this.ride(p, 0);
+        return;
+      }
       if (uid > 0) {
         let enemy: EnemyInstance | null = null;
         const alive = c.enemies.alive;
@@ -1323,6 +1346,53 @@ export class Projectiles {
       else if (this.moves(collider)) p.hold.toBox(collider, p.position, out);
       return;
     }
+  }
+
+  /** Host: settle the guest's accepted charge against the current hull and resolve its blast once. */
+  popVehicleSticky(tag: number, owner: string, spec: ExplosionSpec): boolean {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || !p.cosmetic || !p.vehicleSticky || p.tag !== tag) continue;
+      if (p.resting) this.ride(p, 0);
+      this.end.copy(p.position);
+      if (p.stuckNormal.lengthSq() > 0) {
+        this.end.addScaledVector(p.stuckNormal, 0.15);
+        spec.normal = p.stuckNormal;
+      } else spec.normal = undefined;
+      p.live = false;
+      const world = this.ctx.coop?.world;
+      const before = world?.creditAs(owner);
+      try {
+        this.combat.explode(this.end, spec);
+      } finally {
+        world?.creditAs(before ?? null);
+        const index = this.live.indexOf(p);
+        if (index >= 0) this.retire(index);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** The host answered a detonation request. The blast itself arrives through the normal world explosion path. */
+  endVehicleSticky(tag: number, local: boolean): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (p.tag !== tag || p.cosmetic === local || !p.vehicleSticky) continue;
+      p.live = false;
+      this.retire(i);
+      return;
+    }
+  }
+
+  private requestVehiclePop(p: Projectile): boolean {
+    if (!p.vehicleSticky || this.ctx.coop?.hosting !== false || !this.ctx.coop.world) return false;
+    if (!p.popPending) {
+      this.ctx.coop.world.requestVehiclePop(p.tag);
+      p.popPending = true;
+      p.life = 5;
+    }
+    return true;
   }
 
   private stepGrenade(p: Projectile, dt: number): void {
@@ -1832,7 +1902,7 @@ export class Projectiles {
     let n = 0;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && (!source || p.source === source)) n++;
+      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && !p.popPending && (!source || p.source === source)) n++;
     }
     return n;
   }
@@ -1845,7 +1915,7 @@ export class Projectiles {
     const targets: Projectile[] = [];
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && !p.cosmetic && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
+      if (p.live && p.sticky && !p.cosmetic && !p.popPending && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
         targets.push(p);
       }
     }
@@ -1854,6 +1924,8 @@ export class Projectiles {
       const p = targets[i]!;
       if (!p.live) continue;
       count++;
+      if (this.requestVehiclePop(p)) continue;
+      if (p.vehicleSticky && p.resting) this.ride(p, 0);
       // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
       p.live = false;
       this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);

@@ -10,18 +10,20 @@
  *   - Guest hijacking of host-owned enemy vehicles (`vhijack` / `vhijackok`)
  */
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import type { MuzzleKind, TracerKind } from '../../core/contracts';
 import type { HijackClaim, HijackableVehicle } from '../../core/gameplay';
 import { clamp, damp, dampAngle } from '../../core/math';
 import { ModelMaterials } from '../../progression/modelkit';
 import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
-import type { DriveableManager } from '../../vehicles/drive/manager';
 import { buildVehicleModel, type VehicleModelRig } from '../../vehicles/drive/models';
 import { setRiderAccent } from '../../vehicles/drive/riders';
 import type { DriveVehicleId } from '../../vehicles/drive/types';
 import type { DriveableVehicle } from '../../vehicles/drive/vehicle';
+import { carry, type Carrier } from '../../weapons/hold';
 import type { WireClasses } from '../pressure';
 import type { WorldContext, WorldModule } from './context';
+import { DriveBodies, driveablesOf, isDriveId, validHullKey, validHullPose } from './driveBodies';
 import type { Vehicles } from './vehicles';
 import { validVec, type Vec } from './wire';
 
@@ -38,9 +40,9 @@ class Rate {
 
 export type DriveablesEvent =
   /** 15 Hz pose of a player's occupied driveable vehicle (`p`: 13 numbers from `DriveableVehicle.wirePose`). */
-  | { t: 'drv'; slot?: number; id: string; pool?: string; p: number[] }
+  | { t: 'drv'; slot?: number; id: string; pool?: string; p: number[]; v?: number }
   /** Reliable exit from a driveable vehicle (also releases/repositions any Badlands Motor Pool slot, or triggers crew promotion). */
-  | { t: 'drvx'; slot?: number; pool?: string; p?: Vec; y?: number; dead?: 1 }
+  | { t: 'drvx'; slot?: number; pool?: string; p?: Vec; y?: number; dead?: 1; v?: number; m?: number[]; vel?: Vec }
   /** Visual FX for remote vehicle hitscan tracers, Particle Lance rays, and IR flares. */
   | { t: 'drvf'; slot?: number; k: 'ray' | 'flare'; a: Vec; b?: Vec; d?: Vec; tr?: TracerKind; fl?: MuzzleKind; s?: string; pi?: number }
   /** Multi-crew seat requests (`join`/`leave`/`swap` -> host) and authoritative crew roster (`sync` -> all). */
@@ -79,6 +81,7 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _rotation = new THREE.Quaternion();
 
 interface DrivePuppet {
   slot: number;
@@ -86,6 +89,11 @@ interface DrivePuppet {
   id: DriveVehicleId;
   pool: string | null;
   rig: VehicleModelRig;
+  key?: number;
+  collider?: RAPIER.Collider;
+  carrier: Carrier;
+  velocity: Vec;
+  poseAt: number;
   /** Target pose received from network. */
   target: number[];
   /** Current smoothed pose. */
@@ -119,21 +127,13 @@ interface ActiveLocal {
   lastYaw: number;
 }
 
-function driveablesOf(w: WorldContext): DriveableManager | null {
-  return (w.ctx.progression as unknown as { driveables?: DriveableManager } | undefined)?.driveables ?? null;
-}
-
-function isDriveId(id: unknown): id is DriveVehicleId {
-  return typeof id === 'string' && Object.hasOwn(DRIVE_VEHICLES, id);
-}
-
 const mm = (n: number): number => Math.round(n * 100) / 100;
 const rad = (n: number): number => Math.round(n * 1000) / 1000;
 const accentForSlot = (slot: number): string => SLOT_ACCENT[((slot % SLOT_ACCENT.length) + SLOT_ACCENT.length) % SLOT_ACCENT.length]!;
 
 export class Driveables implements WorldModule {
   private readonly puppets = new Map<number, DrivePuppet>();
-  private readonly lastBySlot = new Map<number, { id: DriveVehicleId; pool?: string; p: number[] }>();
+  private readonly lastBySlot = new Map<number, { id: DriveVehicleId; pool?: string; p: number[]; v?: number }>();
   /** Multi-crew roster per vehicle driver slot: `driverSlot -> Map<seatIndex, playerSlot>`. */
   private readonly crewByDriver = new Map<number, Map<number, number>>();
   private readonly rates = new Map<string, { pose: Rate; fx: Rate; crew: Rate; hijack: Rate }>();
@@ -144,8 +144,10 @@ export class Driveables implements WorldModule {
   private nextGunnerSend = 0;
   private lastFrame = 0;
   private readonly offs: (() => void)[] = [];
+  private readonly bodies: DriveBodies;
 
   constructor(private readonly w: WorldContext, private readonly enemyVehicles: Vehicles) {
+    this.bodies = new DriveBodies(w);
     w.router.both('drv', (v, from, now) => this.onPose(v, from, now));
     w.router.both('drvx', (v, from) => this.onExit(v, from));
     w.router.both('drvf', (v, from, now) => this.onFx(v, from, now));
@@ -155,6 +157,13 @@ export class Driveables implements WorldModule {
     w.router.guest('vhijackok', v => this.onHijackGrant(v));
 
     this.offs.push(
+      w.ctx.events.on('run:start', () => {
+        for (const slot of this.puppets.keys()) this.dropPuppet(slot, false);
+        this.lastBySlot.clear();
+        this.crewByDriver.clear();
+        this.local = null;
+        this.bodies.reset();
+      }),
       w.ctx.events.on('vehicle:fx', e => {
         if (!this.w.ready) return;
         const slot = this.w.session.lobby.me?.slot;
@@ -346,29 +355,29 @@ export class Driveables implements WorldModule {
           };
         }
       } else {
-        this.local.lastPos = [p[0]!, p[1]!, p[2]!];
+        this.local.lastPos[0] = p[0]!;
+        this.local.lastPos[1] = p[1]!;
+        this.local.lastPos[2] = p[2]!;
         this.local.lastYaw = p[3]!;
       }
 
       if (this.w.ready && (changedVehicle || now >= this.nextSend)) {
         this.nextSend = now + SEND_MS;
         const copy = p.slice();
+        const v = mySlot === undefined ? undefined : this.bodies.identify(driving, mySlot);
+        const hull = { id: driving.def.id, ...(driving.poolSlot ? { pool: driving.poolSlot } : {}), p: copy, ...(v ? { v } : {}) };
         if (mySlot !== undefined) {
-          this.lastBySlot.set(mySlot, { id: driving.def.id, ...(driving.poolSlot ? { pool: driving.poolSlot } : {}), p: copy });
+          this.lastBySlot.set(mySlot, hull);
         }
-        this.w.send({
-          t: 'drv',
-          slot: mySlot,
-          id: driving.def.id,
-          ...(driving.poolSlot ? { pool: driving.poolSlot } : {}),
-          p: copy,
-        });
+        this.w.send({ t: 'drv', slot: mySlot, ...hull });
       }
     } else if (this.local) {
       const prev = this.local;
       this.local = null;
       this.sendExit(prev);
     }
+
+    this.bodies.update(this.w.ctx.time?.realDt ?? dt);
 
     // 2. Smoothly animate all remote teammate vehicle puppets every frame.
     const remoteRidden = mgr?.remoteRidden ?? null;
@@ -428,16 +437,21 @@ export class Driveables implements WorldModule {
     if (slot !== undefined) {
       this.lastBySlot.delete(slot);
     }
+    const v = prev.vehicle.stickyCarrier?.link?.id;
+    const motion = v ? prev.vehicle.wirePose([]) : undefined;
     if (this.w.ready) {
+      const velocity = prev.vehicle.velocity;
       this.w.send({
         t: 'drvx',
         slot,
         ...(prev.pool ? { pool: prev.pool } : {}),
         p: prev.lastPos,
         y: prev.lastYaw,
+        ...(motion ? { v, m: motion, vel: [mm(velocity.x), mm(velocity.y), mm(velocity.z)] as Vec } : {}),
         ...(dead ? { dead: 1 as const } : {}),
       });
     }
+    if (motion) this.bodies.localExit(prev.vehicle, motion);
     if (slot !== undefined) {
       if (this.w.hosting) {
         this.hostHandleDriverExit(slot, dead, prev.pool ?? undefined);
@@ -449,28 +463,35 @@ export class Driveables implements WorldModule {
 
   private onPose(value: Extract<DriveablesEvent, { t: 'drv' }>, from: string, now: number): void {
     const who = this.slotOf(from, value.slot);
-    if (!who || !isDriveId(value.id) || !Array.isArray(value.p) || value.p.length < 13 || !value.p.every(Number.isFinite)) return;
+    if (!who || !isDriveId(value.id) || !Array.isArray(value.p) || value.p.length !== 13 || !value.p.every(Number.isFinite)) return;
     const pool = typeof value.pool === 'string' && value.pool.length <= 48 ? value.pool : undefined;
     const p = value.p.slice(0, 13);
+    const v = value.v;
+    if (v !== undefined && (!validHullKey(v) || !validHullPose(p))) return;
 
     if (this.w.hosting) {
       if (!this.rate(from).pose.take(now, POSE_PER_SECOND)) return;
+      const peer = this.w.session.remotes.get(who.peerId);
+      const previous = this.puppets.get(who.slot);
+      if (previous?.key !== undefined && previous.key === v && previous.id !== value.id) return;
+      if (v !== undefined && !this.bodies.canDrive(v, who.slot, value.id, p, peer?.char?.root.position)) return;
       // Grant vehicle-weapon range & burst allowance while this guest drives/flies a vehicle.
       this.w.validator.callIn(from, now);
-      this.lastBySlot.set(who.slot, { id: value.id, ...(pool ? { pool } : {}), p });
+      this.lastBySlot.set(who.slot, { id: value.id, ...(pool ? { pool } : {}), p, v });
       if (!this.crewByDriver.has(who.slot)) {
         this.crewByDriver.set(who.slot, new Map([[0, who.slot]]));
       }
-      this.w.relay({ t: 'drv', slot: who.slot, id: value.id, ...(pool ? { pool } : {}), p }, from);
+      this.w.relay({ t: 'drv', slot: who.slot, id: value.id, ...(pool ? { pool } : {}), p, ...(v ? { v } : {}) }, from);
     }
 
-    this.applyRemotePose(who.slot, who.peerId, value.id, pool ?? null, p, now);
+    this.applyRemotePose(who.slot, who.peerId, value.id, pool ?? null, p, now, v);
   }
 
-  private applyRemotePose(slot: number, peerId: string, id: DriveVehicleId, pool: string | null, p: number[], now: number): void {
+  private applyRemotePose(slot: number, peerId: string, id: DriveVehicleId, pool: string | null, p: number[], now: number, key?: number): void {
     const scene = this.w.ctx.render?.scene;
     let puppet = this.puppets.get(slot);
-    if (puppet && (puppet.id !== id || puppet.pool !== pool)) {
+    if (puppet && (puppet.id !== id || puppet.pool !== pool || puppet.key !== key)) {
+      if (puppet.key) this.bodies.park(puppet.key, puppet.id, puppet.pool, puppet.target, puppet.velocity, false);
       this.dropPuppet(slot, false);
       puppet = undefined;
     }
@@ -482,6 +503,14 @@ export class Driveables implements WorldModule {
       rig.root.position.set(p[0]!, p[1]!, p[2]!);
       rig.root.rotation.set(0, p[3]!, 0);
       scene.add(rig.root);
+      const def = DRIVE_VEHICLES[id];
+      const collider = key ? this.w.ctx.physics?.addStaticBox?.(
+        _a.set(p[0]!, p[1]! + def.halfHeight, p[2]!),
+        _b.set(def.halfWidth * 0.9, def.halfHeight * 0.85, def.halfLength * 0.9),
+        _rotation.setFromAxisAngle(_up, p[3]!),
+        'metal',
+      ) : undefined;
+      const carrier = carry(collider, rig.body, rig.root);
 
       puppet = {
         slot,
@@ -489,6 +518,11 @@ export class Driveables implements WorldModule {
         id,
         pool,
         rig,
+        key,
+        collider,
+        carrier,
+        velocity: [0, 0, 0],
+        poseAt: this.w.ctx.time?.realElapsed ?? 0,
         target: p.slice(),
         x: p[0]!,
         y: p[1]!,
@@ -516,10 +550,17 @@ export class Driveables implements WorldModule {
       }
       this.syncPuppetRiders(puppet);
 
-      if (pool) driveablesOf(this.w)?.setRemoteClaim(pool, true);
+      if (key) this.bodies.ride(key, slot, id, carrier);
+      else if (pool) driveablesOf(this.w)?.setRemoteClaim(pool, true);
     } else {
       puppet.peerId = peerId;
-      puppet.target = p.slice();
+      const at = this.w.ctx.time?.realElapsed ?? 0;
+      const elapsed = at - puppet.poseAt;
+      if (elapsed > 0.025 && elapsed < 0.5) {
+        for (let i = 0; i < 3; i++) puppet.velocity[i] = clamp((p[i]! - puppet.target[i]!) / elapsed, -160, 160);
+      }
+      puppet.poseAt = at;
+      puppet.target = p;
       puppet.flags = p[12]! | 0;
       puppet.lastSeenAt = now;
     }
@@ -548,6 +589,21 @@ export class Driveables implements WorldModule {
     const pos = validVec(value.p) ? value.p : undefined;
     const yaw = typeof value.y === 'number' && Number.isFinite(value.y) ? value.y : undefined;
     const dead = value.dead === 1;
+    const puppet = this.puppets.get(who.slot);
+    let motion: number[] | undefined;
+    let velocity: Vec | undefined;
+    if (puppet?.key) {
+      const speed = DRIVE_VEHICLES[puppet.id].boostSpeed;
+      if (puppet.key === value.v && validHullPose(value.m) && validVec(value.vel)
+        && Math.hypot(...value.vel) <= Math.max(75, speed * 1.5)
+        && Math.hypot(value.m[0]! - puppet.target[0]!, value.m[1]! - puppet.target[1]!, value.m[2]! - puppet.target[2]!) < 8 + speed / 2) {
+        motion = value.m;
+        velocity = value.vel;
+      } else {
+        motion = puppet.target;
+        velocity = puppet.velocity;
+      }
+    }
 
     if (this.w.hosting) {
       this.lastBySlot.delete(who.slot);
@@ -558,10 +614,11 @@ export class Driveables implements WorldModule {
         ...(pos ? { p: pos } : {}),
         ...(yaw !== undefined ? { y: yaw } : {}),
         ...(dead ? { dead: 1 as const } : {}),
+        ...(motion ? { v: puppet?.key, m: motion, vel: velocity } : {}),
       }, from);
     }
 
-    this.handleDriverGone(who.slot, dead, pos, yaw, pool);
+    this.handleDriverGone(who.slot, dead, pos, yaw, pool, motion, velocity);
 
     if (this.w.hosting) {
       this.hostHandleDriverExit(who.slot, dead, pool);
@@ -599,7 +656,7 @@ export class Driveables implements WorldModule {
   }
 
   /** Local cleanup + seamless passenger promotion or ejection when `driverSlot`'s hull ends. */
-  private handleDriverGone(driverSlot: number, dead: boolean, pos?: Vec, yaw?: number, overridePool?: string): void {
+  private handleDriverGone(driverSlot: number, dead: boolean, pos?: Vec, yaw?: number, overridePool?: string, motion?: number[], velocity?: Vec): void {
     const mySlot = this.w.session.lobby.me?.slot;
     const mgr = driveablesOf(this.w);
     const crew = this.crewByDriver.get(driverSlot);
@@ -609,9 +666,14 @@ export class Driveables implements WorldModule {
 
     const hasPromotion = !dead && passengers.length > 0;
     const promotedSlot = hasPromotion ? passengers[0]![1] : -1;
+    const puppet = this.puppets.get(driverSlot);
 
     // Handle local passenger riding this vehicle!
     const riding = mgr?.remoteRidden;
+    if (puppet?.key) {
+      if (hasPromotion) this.bodies.promote(puppet.key, promotedSlot, mySlot === promotedSlot ? riding ?? undefined : undefined);
+      else this.bodies.park(puppet.key, puppet.id, puppet.pool, motion ?? puppet.target, velocity ?? puppet.velocity, dead);
+    }
     if (riding && riding.remoteDriverSlot === driverSlot) {
       if (hasPromotion && mySlot === promotedSlot) {
         // We are the newly promoted driver! Keep the vehicle seamlessly and take seat 0!
@@ -645,7 +707,7 @@ export class Driveables implements WorldModule {
     }
 
     // Drop the old driver's puppet (keep Badlands Motor Pool claimed if a passenger took over driving!).
-    this.dropPuppet(driverSlot, !hasPromotion, pos, yaw, overridePool);
+    this.dropPuppet(driverSlot, !hasPromotion && !puppet?.key, pos, yaw, overridePool);
   }
 
   // ---- Multi-crew seat sync (`drvs`) & gunner turret aim (`drvg`) ----
@@ -883,6 +945,7 @@ export class Driveables implements WorldModule {
     const puppet = this.puppets.get(slot);
     const pool = overridePool ?? puppet?.pool ?? null;
     if (puppet) {
+      if (puppet.collider) this.w.ctx.physics.world.removeCollider(puppet.collider, false);
       puppet.rig.root.removeFromParent();
       const remote = this.w.session.remotes.get(puppet.peerId);
       if (remote) remote.inVehicle = false;
@@ -933,6 +996,10 @@ export class Driveables implements WorldModule {
     rig.root.rotation.set(0, p.yaw, 0);
     rig.body.position.y = rig.bodyBaseY ?? 0;
     rig.body.rotation.set(p.pitch, 0, p.roll);
+    if (p.collider) {
+      p.collider.setTranslation(_a.set(p.x, hiddenByLocalRide ? -1e4 : p.y + def.halfHeight, p.z));
+      p.collider.setRotation(_rotation.setFromAxisAngle(_up, p.yaw));
+    }
 
     const gunnerSpec = p.gunnerSeat >= 1 ? def.seats[p.gunnerSeat] : undefined;
     const gunnerMain = Boolean(gunnerSpec?.usesTurret && !def.seats[0]?.usesTurret);
@@ -1074,6 +1141,7 @@ export class Driveables implements WorldModule {
     if (!this.w.hosting) return;
     const to = this.w.session.lobby.players.find(p => p.id === id);
     if (!to) return;
+    this.bodies.send(id);
     for (const [slot, snap] of this.lastBySlot) {
       if (slot === to.slot) continue;
       this.w.send({
@@ -1082,6 +1150,7 @@ export class Driveables implements WorldModule {
         id: snap.id,
         ...(snap.pool ? { pool: snap.pool } : {}),
         p: snap.p,
+        ...(snap.v ? { v: snap.v } : {}),
       }, id);
       const crew = this.crewByDriver.get(slot);
       if (crew && crew.size > 1) {
@@ -1102,12 +1171,14 @@ export class Driveables implements WorldModule {
       return;
     }
     const p = active.wirePose(this.poseBuf).slice();
+    const v = slot === undefined ? undefined : this.bodies.identify(active, slot);
     this.w.send({
       t: 'drv',
       slot,
       id: active.def.id,
       ...(active.poolSlot ? { pool: active.poolSlot } : {}),
       p,
+      ...(v ? { v } : {}),
     });
   }
 
@@ -1144,6 +1215,7 @@ export class Driveables implements WorldModule {
   }
 
   dispose(): void {
+    this.bodies.dispose();
     for (const off of this.offs) off();
     this.offs.length = 0;
     const mgr = driveablesOf(this.w);

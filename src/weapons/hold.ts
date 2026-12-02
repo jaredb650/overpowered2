@@ -64,6 +64,22 @@ export type HoldKind = typeof HOLD_NONE | typeof HOLD_BONE | typeof HOLD_ENEMY |
 export interface Carrier {
   readonly object: THREE.Object3D;
   readonly root: THREE.Object3D;
+  link?: CarrierLink;
+}
+
+/** One vehicle can have a different local model while a teammate drives it. */
+export interface CarrierLink {
+  readonly id: number;
+  current: Carrier | null;
+  reach?: number;
+}
+
+const _links = new WeakMap<object, Map<number, CarrierLink>>();
+
+export function carrierLinks(ctx: object): Map<number, CarrierLink> {
+  let links = _links.get(ctx);
+  if (!links) _links.set(ctx, links = new Map());
+  return links;
 }
 
 /** By the collider itself, so a carrier that is thrown away takes its entry with it. */
@@ -73,8 +89,10 @@ const CARRIERS = new WeakMap<object, Carrier>();
  * This hit box answers for `object`: a charge that lands on it rides `object` instead, for as long as `root` (default
  * `object`) is in the scene. For a thing whose box is not always where it is.
  */
-export function carry(collider: RAPIER.Collider | null | undefined, object: THREE.Object3D, root: THREE.Object3D = object): void {
-  if (collider) CARRIERS.set(collider, { object, root });
+export function carry(collider: RAPIER.Collider | null | undefined, object: THREE.Object3D, root: THREE.Object3D = object): Carrier {
+  const carrier = { object, root };
+  if (collider) CARRIERS.set(collider, carrier);
+  return carrier;
 }
 
 export function carrierOf(collider: RAPIER.Collider | null | undefined): Carrier | null {
@@ -159,6 +177,8 @@ export class Hold {
   enemy: EnemyInstance | null = null;
   collider: RAPIER.Collider | null = null;
   private root: THREE.Object3D | null = null;
+  carrierLink: CarrierLink | null = null;
+  private waitingForCarrier = false;
   /** Where the charge is and which way it faces, in the space of what it holds. */
   readonly local = new THREE.Vector3();
   readonly axis = new THREE.Vector3();
@@ -197,6 +217,8 @@ export class Hold {
     this.enemy = null;
     this.collider = null;
     this.root = null;
+    this.carrierLink = null;
+    this.waitingForCarrier = false;
     this.velocity.set(0, 0, 0);
     this.seen = false;
     this.dropped = false;
@@ -267,7 +289,17 @@ export class Hold {
     this.kind = HOLD_CARRIER;
     this.object = carrier.object;
     this.root = carrier.root;
+    this.carrierLink = carrier.link ?? null;
     this.into(carrier.object, at, out);
+  }
+
+  toCarrierLocal(link: CarrierLink, local: THREE.Vector3, axis: THREE.Vector3): void {
+    this.clear();
+    this.kind = HOLD_CARRIER;
+    this.carrierLink = link;
+    this.waitingForCarrier = true;
+    this.local.copy(local);
+    this.axis.copy(axis);
   }
 
   private into(object: THREE.Object3D, at: THREE.Vector3, out: THREE.Vector3): void {
@@ -285,6 +317,16 @@ export class Hold {
     switch (this.kind) {
       case HOLD_BONE:
       case HOLD_CARRIER: {
+        if (this.carrierLink) {
+          const current = this.carrierLink.current;
+          if (!current?.root.parent) {
+            out.copy(this.axis);
+            return this.waitingForCarrier;
+          }
+          this.waitingForCarrier = false;
+          this.object = current.object;
+          this.root = current.root;
+        }
         const object = this.object!;
         if (this.owner ? (this.owner.epoch ?? 0) !== this.epoch : this.root!.parent === null) return false;
         object.updateWorldMatrix(true, false);

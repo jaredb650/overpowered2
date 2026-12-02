@@ -19,13 +19,16 @@
  * Nothing drawn from these hurts anything. Gun Kata's notice is here too: it opens the host's fire-rate check for the burst.
  */
 import * as THREE from 'three';
-import type { FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
+import type { ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
 import type { TracerKind } from '../../core/contracts';
 import { SeededRandom, randomInCone } from '../../core/math';
-import { WEAPONS } from '../../weapons/data';
+import { TUNING, WEAPONS } from '../../weapons/data';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
 import { ROCKET_LASER } from '../../weapons/laser';
+import type { Combat } from '../../weapons/Combat';
+import { carrierLinks } from '../../weapons/hold';
+import { validHullKey } from './driveBodies';
 import { MODS } from '../../weapons/mods';
 import { STIM } from '../../progression/data';
 import { DOING } from '../pose';
@@ -54,11 +57,11 @@ export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: 
  * the sender's own projectile `i` went off at `at` (or, a stake, stopped in a body there), so its copies end there. `whine`:
  * the rotary cannon's barrels began to turn (`on`) or ran down. `stick`: the sender's own planted charge `i` (a satchel
  * charge, a sticky bomb) took hold: at `at` facing `n` in the world, or, with `e` and `b`, on bone `b` of enemy `e`, `at`
- * and `n` then being in that bone's own space, so its copies ride the same body in the same place.
+ * and `n` then being in that bone's own space. With `v`, the offset and facing are local to the shared vehicle.
  */
 export type LoopEvent = {
-  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
-  e?: number; b?: number;
+  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick' | 'pop'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
+  e?: number; b?: number; v?: number;
 };
 /**
  * A projectile left a player's gun: every other screen flies its own copy, which hurts nothing. `k` its kind, `src` the
@@ -122,6 +125,7 @@ export class RemoteFire implements WorldModule {
   private readonly origin = new THREE.Vector3();
   private readonly at = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
+  private readonly vehicleBlast: ExplosionSpec = { kind: 'barrel', radius: 0, damage: 0, team: 'player', source: '' };
   private readonly note: FireNote = {
     kind: 'gun', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: new THREE.Vector3(),
     swing: { sound: '', pitch: 1, heavy: false, energy: false },
@@ -287,9 +291,11 @@ export class RemoteFire implements WorldModule {
     if (uid > 0 && bone >= 0) {
       event.e = uid;
       event.b = bone;
-    }
+    } else if (uid < 0) event.v = -uid;
     this.send(event);
   }
+
+  requestVehiclePop(tag: number): void { this.send({ t: 'loop', k: 'pop', i: tag }); }
 
   /** Every frame: what the local player holds is told to the others when it changes. */
   /** Guest: the gun in hand is told again (the host shows the others whatever it last heard). */
@@ -358,16 +364,74 @@ export class RemoteFire implements WorldModule {
     let side = this.side.get(from);
     if (!side) this.side.set(from, side = { second, round: 0, end: 0, loop: 0, mfx: 0 });
     if (side.second !== second) { side.second = second; side.round = side.end = side.loop = side.mfx = 0; }
-    const kind = value.t === 'round' ? 'round' : value.t === 'mfx' ? 'mfx' : value.k === 'proj' ? 'end' : 'loop';
+    const kind = value.t === 'round' ? 'round' : value.t === 'mfx' ? 'mfx' : value.k === 'proj' || value.k === 'pop' ? 'end' : 'loop';
     if (++side[kind] > PER_SECOND[kind]) { this.dropped++; return; }
     if (value.t === 'round' && (!validVec(value.o) || this.far(remote, value.o, from))) return;
     // A swing's effects are round the swinger: a flying slash's rings may be a long way off, never across the map.
     if (value.t === 'mfx' && (!validVec(value.a) || Math.hypot(value.a[0] - remote.char.root.position.x, value.a[2] - remote.char.root.position.z) > 80)) return;
+    if (value.t === 'loop') {
+      if (value.k === 'pop') {
+        this.vehiclePop(value, remote.player.slot, from);
+        return;
+      }
+      if (value.k === 'stick' && value.v !== undefined && !this.vehicleHold(value, remote.player.slot, from)) return;
+      if ((value.k === 'proj' || (value.k === 'stick' && value.v === undefined)) &&
+          this.vehicleShot(remote.player.slot, value.i)?.vehicleSticky) return;
+    }
     const event = { ...value, slot: remote.player.slot };
     if (event.t === 'round') this.drawProjectile(event);
     else if (event.t === 'mfx') this.drawMelee(event);
     else this.drawLoop(event);
     this.w.relay(event, from);
+  }
+
+  private vehicleShot(slot: number, id: number | undefined) {
+    if (!finite(id, 1, 0xffff) || !Number.isInteger(id)) return undefined;
+    const tag = (slot << 16) | id;
+    const active = (this.w.ctx.combat as Combat | undefined)?.projectiles?.active;
+    if (!active) return undefined;
+    for (let i = 0; i < active.length; i++) {
+      const shot = active[i]!;
+      if (shot.live && shot.cosmetic && shot.tag === tag && shot.sticky && shot.kind === 'shell'
+        && (shot.source === 'satchel' || shot.source === 'mgl')) return shot;
+    }
+    return undefined;
+  }
+
+  private vehicleHold(event: LoopEvent, slot: number, from: string): boolean {
+    if (!validHullKey(event.v) || !validVec(event.at) || !validVec(event.n) || event.e !== undefined || event.b !== undefined) return false;
+    const shot = this.vehicleShot(slot, event.i);
+    if (!shot || (shot.vehicleSticky && shot.hold.carrierLink?.current?.root.parent)) return false;
+    const { ctx } = this.w;
+    const link = carrierLinks(ctx).get(event.v);
+    if (!link?.current?.root.parent || !link.reach) return false;
+    const at = this.at.set(...event.at);
+    if (at.lengthSq() > link.reach ** 2 || Math.abs(this.normal.set(...event.n).lengthSq() - 1) > 0.02) return false;
+    const contact = link.current.object.localToWorld(at);
+    const ping = Math.min(500, this.w.session.lobby.pingOf?.(from) ?? 250);
+    const speed = shot.source === 'satchel' ? TUNING.satchel.speed : WEAPONS.mgl.grenade!.speed;
+    const slack = 1.5 + speed * (0.12 + ping / 1000);
+    return shot.position.distanceToSquared(contact) <= slack ** 2;
+  }
+
+  private vehiclePop(event: LoopEvent, slot: number, from: string): void {
+    const shot = this.vehicleShot(slot, event.i);
+    if (shot?.vehicleSticky) {
+      const satchel = shot.source === 'satchel';
+      const tuning = satchel ? TUNING.satchel : WEAPONS.mgl.grenade!;
+      const blast = this.vehicleBlast;
+      blast.kind = satchel ? 'barrel' : 'grenade';
+      blast.radius = tuning.radius;
+      blast.damage = tuning.blast;
+      blast.source = shot.source;
+      blast.remoteSelf = from;
+      blast.selfDamage = satchel ? TUNING.satchel.selfDamage : undefined;
+      blast.playerPush = satchel ? TUNING.satchel.playerPush : undefined;
+      blast.scale = satchel ? TUNING.satchel.scale : undefined;
+      blast.shake = satchel ? TUNING.satchel.shake : undefined;
+      (this.w.ctx.combat as Combat).projectiles.popVehicleSticky((slot << 16) | event.i!, from, blast);
+    }
+    if (finite(event.i, 1, 0xffff) && Number.isInteger(event.i)) this.send({ t: 'loop', k: 'pop', slot, i: event.i });
   }
 
   private kitIn_(value: KitEvent, from: string): void {
@@ -435,6 +499,13 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawLoop(event: LoopEvent): void {
+    if (event.k === 'pop') {
+      if (this.w.hosting || !finite(event.slot, 0, 3) || !finite(event.i, 1, 0xffff)) return;
+      const local = event.slot === this.w.session.lobby.me?.slot;
+      const tag = local ? event.i : (event.slot << 16) | event.i;
+      (this.w.ctx.combat as Combat).projectiles.endVehicleSticky(tag, local);
+      return;
+    }
     if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick') return;
     const remote = this.remote(event.slot);
     if (!remote) return;
@@ -446,6 +517,12 @@ export class RemoteFire implements WorldModule {
     }
     if (event.k === 'stick') {
       if (!at || !validVec(event.n) || !finite(event.i, 1, 0xffff)) return;
+      if (event.v !== undefined) {
+        if (validHullKey(event.v)) {
+          remote.watcher.stuck(event.i, at, this.normal.set(...event.n), -event.v, -1);
+        }
+        return;
+      }
       const onBody = finite(event.e, 1, 0xffffffff) && finite(event.b, 0, 255);
       // On a body the point is within the bone's own space, an arm's length at most: anything further is not a charge on him.
       if (onBody && at.lengthSq() > 16) return;

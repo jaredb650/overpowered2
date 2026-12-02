@@ -3448,6 +3448,21 @@ capture with the ring, the bounty of 300 to the captor alone, two guests holding
 Proof: `tools/scripts/coop-worldb-vehicles.mjs` (Outpost Defense's open field); unit tests `src/net/world/vehicleParts.test.ts` (5,
 the real models, airframe and wreck class on both sides).
 
+## Player vehicles between rides
+
+`world/driveBodies.ts` gives each player vehicle a shared hull ID. The driver still sends occupied poses through `drv`.
+On exit, `drvx` carries the last pose and velocity. The host runs the empty hull's physics, including coasting, falling
+and pushes from explosions. Guests smooth poses from the same unreliable world lane as the enemy snapshots. Empty hulls
+send at up to 15 Hz while moving and 2 Hz at rest. A returning guest can receive the current list on arrival.
+
+Satchel charges and RGL sticky bombs use `loop/stick` with the hull ID and a position and facing in the body model's own
+space. The same attachment survives a change between a driven copy and a riderless hull. The host checks a guest's
+attachment against the live hull and the guest's tracked projectile. A guest detonation sends the projectile ID. The host
+uses the charge's current pose and the weapon's blast tuning, credits the thrower and sends the blast through `boom`.
+
+Run `tools/scripts/coop-all.mjs --port <port> --only coop-vehicles --suite clean,bad,rtc` for the motorcycle and sticky bomb
+proof. Unit coverage is in `src/net/world/driveBodies.test.ts`.
+
 ## Mounted guns: one gun, one gunner (overhaul, lane world-b)
 
 Each browser builds its own `Emplacement` for every mounted gun, so before this two players could man the same gun, a guest could

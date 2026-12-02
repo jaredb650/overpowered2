@@ -88,6 +88,16 @@ guest are working machines". The attack helicopter flies on guests too, and come
 - Drones and ATVs from section 17 are not built.
 - Men in a truck are not visible until they get out.
 
+# Player vehicles in co-op
+
+After a player jumps off a motorcycle or leaves another driveable vehicle, the host takes over the empty chassis from the
+last driven pose and velocity. The bike coasts, aircraft fall, and blasts can shove an empty vehicle on the host. Guests
+smooth that motion and can board the same hull when they catch up to it.
+
+Satchel charges and RGL sticky bombs hold the same point on the body in both screens' copies and stay attached when the
+driver bails. The host sets off a guest's charge from its current position and counts the damage there. See
+`docs/notes/coop.md`, “Player vehicles between rides.”
+
 # Mounted guns
 
 `src/vehicles/emplacement.ts`. A heavy gun on a tripod behind a steel shield, that any map can place and anyone can man.
