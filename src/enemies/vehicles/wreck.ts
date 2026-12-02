@@ -41,6 +41,8 @@ export class Wreck {
   burnLeft: number;
   /** Never cleared to make room: the mission needs it where it fell. */
   keep = false;
+  /** True while TIAMAT is lifting/carrying this wreck overhead (pauses gravity/fire hazard). */
+  carried = false;
 
   private readonly emitters: EmitterHandle[] = [];
   private flames: LoopHandle | null = null;
@@ -89,20 +91,57 @@ export class Wreck {
     this.flung.push(piece);
   }
 
+  private ensureTossedOffsets(): void {
+    if (this.tossed) return;
+    this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
+    const inv = this.root.quaternion.clone().invert();
+    for (const c of this.colliders) {
+      const t = c.translation();
+      const r = c.rotation();
+      const pos = new THREE.Vector3(t.x, t.y, t.z).sub(this.root.position).applyQuaternion(inv);
+      const rot = inv.clone().multiply(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+      this.colliderOffsets.push({ pos, rot });
+    }
+    this.tossed = true;
+  }
+
+  /** Suspends/resumes wreck gravity & nav lock while carried overhead by TIAMAT. */
+  setCarried(held: boolean): void {
+    if (held) {
+      this.ensureTossedOffsets();
+      this.velXZ.set(0, 0);
+      this.velocityY = 0;
+      this.tumble.set(0, 0, 0);
+    }
+    this.carried = held;
+  }
+
+  /** Positions the wreck & its Rapier colliders while carried overhead. */
+  setCarriedPose(position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    this.root.position.copy(position);
+    this.root.quaternion.copy(quaternion);
+    this.syncColliders();
+  }
+
+  /** Launches a carried or grounded wreck along an exact ballistic velocity vector (uses GRAVITY = 19). */
+  launch(velocity: THREE.Vector3, spin?: THREE.Vector3): void {
+    this.ensureTossedOffsets();
+    this.carried = false;
+    this.velXZ.set(velocity.x, velocity.z);
+    this.velocityY = velocity.y;
+    if (spin) this.tumble.copy(spin);
+    else this.tumble.set(rand(-2.6, 2.6), rand(-1.8, 1.8), rand(-2.6, 2.6));
+  }
+
+  /** True when the wreck has come down to ground level after being thrown. */
+  get airborne(): boolean {
+    return !this.carried && (this.root.position.y > this.restY + 0.35 || this.velocityY > 0.25);
+  }
+
   /** Sends the whole wreck tumbling across the ground (a Distraint Frame charge or backhand). */
   toss(velocity: THREE.Vector3): void {
-    if (!this.tossed) {
-      this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
-      const inv = this.root.quaternion.clone().invert();
-      for (const c of this.colliders) {
-        const t = c.translation();
-        const r = c.rotation();
-        const pos = new THREE.Vector3(t.x, t.y, t.z).sub(this.root.position).applyQuaternion(inv);
-        const rot = inv.clone().multiply(new THREE.Quaternion(r.x, r.y, r.z, r.w));
-        this.colliderOffsets.push({ pos, rot });
-      }
-      this.tossed = true;
-    }
+    this.ensureTossedOffsets();
+    this.carried = false;
     this.velXZ.set(velocity.x, velocity.z);
     this.velocityY = Math.max(this.velocityY, velocity.y);
     this.tumble.set(rand(-3.2, 3.2), rand(-2.2, 2.2), rand(-3.2, 3.2));
@@ -110,18 +149,8 @@ export class Wreck {
 
   /** Physically shoves a wreck along the ground when bumped by a player vehicle, sliding & spinning with realistic weight. */
   shove(pushVel: THREE.Vector3, lift = 1.4, yawSpin = 0): void {
-    if (!this.tossed) {
-      this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
-      const inv = this.root.quaternion.clone().invert();
-      for (const c of this.colliders) {
-        const t = c.translation();
-        const r = c.rotation();
-        const pos = new THREE.Vector3(t.x, t.y, t.z).sub(this.root.position).applyQuaternion(inv);
-        const rot = inv.clone().multiply(new THREE.Quaternion(r.x, r.y, r.z, r.w));
-        this.colliderOffsets.push({ pos, rot });
-      }
-      this.tossed = true;
-    }
+    if (this.carried) return;
+    this.ensureTossedOffsets();
     this.velXZ.x += pushVel.x;
     this.velXZ.y += pushVel.z;
     const maxPush = this.halfLength >= 3.5 ? 11 : 22;
@@ -157,6 +186,7 @@ export class Wreck {
 
   /** The part of the update that only a wreck in the air or sliding across the sand needs. */
   private fall(dt: number): void {
+    if (this.carried) return;
     const { root } = this;
     const movingXZ = this.velXZ.lengthSq() > 0.04;
     if (this.velocityY === 0 && !movingXZ && root.position.y === this.restY) return;
@@ -241,7 +271,7 @@ export class Wreck {
   }
 
   private hazard(dt: number): void {
-    if (this.ghost) return;
+    if (this.ghost || this.carried) return;
     this.fireTick -= dt;
     if (this.fireTick > 0) return;
     // Co-op host: the fire burns whoever stands in it.

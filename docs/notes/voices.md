@@ -221,3 +221,61 @@ mission/voice tests to verify.)*
   - Default `serve.sh` uses `--parallel 4` (up to 4 clone streams or 2 directed streams at once).
   - For large batch runs (hundreds of lines), restart with `--parallel 8` (up to 4 directed streams at once; retry on HTTP `409`
     with a short backoff).
+
+---
+
+## TIAMAT's voice (ally bark bank, `src/allies/tiamat/`)
+
+TIAMAT (the Council's ogre-robot warlord ally) has his own bank of **397 voiced lines plus 100 text-only ones** (the 2026-12 upgrade, see below) in `src/allies/tiamat/lines.ts`, separate
+from his Desert Raid mission lines (`mission.desert_raid.tiamat.*`). Voice: saved Breeze voice **`desert_tiamat`**.
+
+| Group | Lines | Who says it | What |
+|---|---|---|---|
+| `tiamat.combat.*` | 221 | `controller.ts` (behaviour) | What he does: deploy/death (radio box), eye beams, throws, melee, flips, howitzer, minigun, kills, tower shield (up/bash/down), getting hurt, low health, grudge and revenge on the unit that hurt him most, throwing cars and tanks at aircraft (throw/hit/miss), anti-jet, spotting aircraft, the player shooting him |
+| `tiamat.banter.*` | 107 | `banter.ts` | What he sees: each enemy and vehicle type near him, fleeing / surrendering / cowering / executed enemies, the player's multi-kills, the player down, the player boarding a ride (helicopters and jets make him furious), the player's call-ins (Warthog, airstrike, AC-130, nuke; one that lands within 22 m of him), aircraft going down, the player killing a vehicle he wanted, wave start/clear, lulls, idle |
+| `tiamat.talk.*` | 69 | `talk.ts` | Answers to `[E] TALK` (calm 26, mid-fight 7, hurt 6, just wrecked a crowd 6, just shot by the player 6, pestered 8) and to `HOLD [E] ORDER` (10 refusals: he outranks you) |
+
+Ids: `tiamat.<group>.<kind>[.<subject>].<n>`. A line may carry a **subject** (`rifleman`, `gunner` = machine gunner, `sniper`,
+`rocketeer`, `shotgunner`, `juggernaut`, `drone`, `tank`, `car`, `truck`, `heli`, `jet`, `player`); `radio.bark(kind, at, force,
+subject)` picks the subject's own lines when it has any, else the kind's generic lines. `subjects.ts` maps enemies (Outpost role
+first, then enemy id: `gunner` carries the shotgun, `brute` the MG), enemy vehicles and the player's rides to subjects. Every pool
+is dealt like a shuffled deck: no line repeats until its pool is used up, never twice in a row.
+
+**When he talks (`radio.ts`).** One voice at a time. Priorities: deploy/death 4 (radio box); hurt, low health, aircraft, the
+player shooting him and talk answers 3; other combat barks 2; banter 1. Only banter can be cut short (by anything higher); an
+urgent line that finds him talking waits up to 5 s and plays when he stops. After a line: 3.2 s of quiet before the next combat
+bark (urgent 0.6 s, banter 4.5 s). Each kind has its own cooldown (`TIAMAT_KIND_COOLDOWN`, e.g. kill 9 s, hurt 6 s, spot 10 s
+plus 50 s per unit type, idle 45 s). Banter starts 6 s after he deploys. This replaces the old flat 7.5 s cooldown.
+
+**Loud and far.** Proximity voice and chat out to **150 m** (was 65 m): full volume to 22 m, then a slow curve (about half at
+95 m, a quarter at 135 m). Gain 1.4 on the voice bus (was 1.45 on clips about 2 dB quieter).
+
+**Talking to him (`talk.ts`).** Within 6.5 m (flat, from his centre) and looking at him (within ~55 degrees): `[E] TALK` on
+him, always (he takes no orders, so the prompt never offers them). Holding E is a hidden joke: it still gets one of his 10 order
+refusals (unless squad allies are within 20 m, whose orders own the held E). E is his only when no other
+`[E]` prompt is on the HUD (vehicles, guns, prisoners, revives, pods, squad) and the player is not seated, downed or dead.
+Pool by the moment: order > pestered (3 presses in 10 s) > shot by the player in the last 20 s > hurt > mid-fight > 4+ kills of
+his in 20 s > calm.
+
+**How the clips were made.** Breeze `POST /v1/audio/speech` with `voice_id=desert_tiamat`, `text` = the line with `TIAMAT`
+spoken as "Tiamat" (`tiamatSpoken`), `instruction` = the line's `cue`, `cfg_scale=2.4`; server run with `--parallel 8`, four
+requests at once, retry on 409. Then ffmpeg: trim lead and tail silence (`silenceremove` at -45 dB, both ends), measure with
+`ebur128`, gain to **-16 LUFS**, `alimiter` at -1.5 dBFS, mono 24 kHz 64 kbps MP3. Check: duration within
+`0.16..0.62 s a word + 1.6 s`, loudness above -24 LUFS, peak under -0.9 dBFS; up to three takes per line. The first 22 clips
+(voiced earlier) kept their takes and were only trimmed and re-levelled. Result: every clip -16.3 to -16.6 LUFS, peaks at or under
+-1.1 dBFS, 0.65 to 8.2 s, 26 minutes in all. Ids are in `public/audio/voice/manifest.json`; `src/allies/tiamat/voice.test.ts`
+fails if a line has no clip.
+
+**The upgrade lines (text only).** New kinds: `rocket_block`, `rocket_catch`, `rocket_return` (subjects `rocketeer`, `tank`, `heli`,
+`jet`, `player`: the player's own rockets, which he catches and throws at the enemy), `rage`, `jet_swat`, `jet_swat_miss`
+(combat group, 12/12/12/12/12/10 lines) and `idle_sit`, `idle_kick`, `idle_clean` (banter group, 10 each). The controller barks
+them with `radio.bark(kind, origin, force, subject)`. Priorities: `rage` and `jet_swat` 3 (urgent), `jet_swat_miss` and
+`rocket_*` 2, `idle_*` 1 (they never cut in on anything). Cooldowns: rocket_* 6 s, rage 25 s, jet_swat(_miss) 8 s, idle_* 20 s.
+These 100 lines carry `textOnly: true`: the radio shows them as subtitles / comms text and never fetches audio. They are listed
+in `docs/notes/tiamat-pending-voice.md`, and `voice.test.ts` requires that list to match the flags exactly and every other line to
+have a clip. **To voice them** (owner's approval first, Breeze TTS 2 running): `node tools/scripts/tiamat-voice-gen.mjs`
+voices only the lines missing from the manifest, levels them as above, copies them into `public/audio/voice/` and adds them to
+the manifest; `--dry-run` lists them and touches nothing, `--only <text>` and `--force` narrow and redo. Then remove the flags.
+
+**Looking at who talks.** `radio.talkLookPoint()` returns the head (eye) position of the player he is answering, from a talk
+answer until 1.5 s after it ends, else `null` (one reused vector, copy it). `controller.ts` turns his head and eyes to it.

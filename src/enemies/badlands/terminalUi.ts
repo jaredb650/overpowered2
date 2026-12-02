@@ -209,6 +209,8 @@ export interface BadlandsTiamatStatus {
   readonly alive: boolean;
   readonly health: number;
   readonly maxHealth: number;
+  /** Co-op guest: the host deploys and recalls him; this player's buttons are shown off. */
+  readonly hostOnly?: boolean;
 }
 
 export interface BadlandsTerminalCallbacks {
@@ -739,12 +741,15 @@ export class BadlandsTerminalUi {
       </div>
 
       <div class="bl-actions">
-        <button class="bl-btn crimson bl-tiamat-deploy" type="button">${status.deployed && status.alive ? 'REDEPLOY TIAMAT (FULL HP)' : 'DEPLOY TIAMAT (ALLY)'}</button>
-        <button class="bl-btn ghost bl-tiamat-dismiss" type="button" ${status.deployed && status.alive ? '' : 'disabled'}>DISMISS TIAMAT</button>
+        ${status.hostOnly
+          ? '<button class="bl-btn crimson bl-tiamat-deploy" type="button" disabled>HOST DEPLOYS TIAMAT</button>'
+          : `<button class="bl-btn crimson bl-tiamat-deploy" type="button">${status.deployed && status.alive ? 'REDEPLOY TIAMAT (FULL HP)' : 'DEPLOY TIAMAT (ALLY)'}</button>
+        <button class="bl-btn ghost bl-tiamat-dismiss" type="button" ${status.deployed && status.alive ? '' : 'disabled'}>DISMISS TIAMAT</button>`}
       </div>
     `;
 
     card.querySelector('.bl-tiamat-deploy')?.addEventListener('click', () => {
+      if (status.hostOnly) return;
       this.cb.onSpawnTiamat();
       this.close();
     });

@@ -624,6 +624,25 @@ export class VehicleSystem implements VehicleTargets {
     });
   }
 
+  /** Cancels the nearest queued friendly blast within `maxDist` of `at` (e.g. when TIAMAT intercepts a rocket in flight). */
+  cancelFriendlyBlastNear(at: THREE.Vector3, maxDist: number, source?: string): boolean {
+    const r2 = maxDist * maxDist;
+    let bestIdx = -1;
+    let bestD2 = r2;
+    for (let i = 0; i < this.pendingFriendlyBlasts.length; i++) {
+      const b = this.pendingFriendlyBlasts[i]!;
+      if (source && b.source !== source) continue;
+      const d2 = b.at.distanceToSquared(at);
+      if (d2 <= bestD2) {
+        bestD2 = d2;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) return false;
+    this.pendingFriendlyBlasts.splice(bestIdx, 1);
+    return true;
+  }
+
   /** Applies explosive splash damage from enemy ordnance to friendly allies and registered friendly AI vehicles. */
   damageFriendlyAt(at: THREE.Vector3, radius: number, damage: number, source: string): number {
     let hit = 0;
@@ -1314,6 +1333,28 @@ export class VehicleSystem implements VehicleTargets {
     events.emit('vehicle:destroyed', { kind: def.kind, source, position: point });
     // Last, because it can set off the truck beside this one, and that comes back through here.
     this.detonate(_b, w.blastRadius, w.blastDamage, w.blastScale, BLAST_SOURCE);
+  }
+
+  /** Retires a live ground vehicle that TIAMAT lifted intact for throwing, registering its carried wreck hull. */
+  retireSeized(v: Vehicle, wreck: Wreck, source: string): void {
+    this.unflag(v);
+    const idx = this.live.indexOf(v);
+    if (idx >= 0) this.live.splice(idx, 1);
+    const { ctx } = this;
+    if (source.length > 0) {
+      ctx.progression.award(v.def.score, v.def.name, v.position);
+      ctx.hud.feed(`${v.def.name} SEIZED`, KILL_COLOR);
+    }
+    this.keep(wreck);
+    if (v.tag !== null) ctx.campaign.unitGone(v.tag, true, source);
+    ctx.events.emit('vehicle:destroyed', { kind: v.def.kind, source, position: v.position });
+  }
+
+  /** Disposes and removes a wreck from `wrecks` (e.g. after a mid-air car-vs-helicopter detonation). */
+  discardWreck(wreck: Wreck): void {
+    const idx = this.wrecks.indexOf(wreck);
+    if (idx >= 0) this.wrecks.splice(idx, 1);
+    wreck.dispose();
   }
 
   wreckGunship(v: EnemyChopper, withTail: boolean): Wreck {

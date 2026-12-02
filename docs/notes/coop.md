@@ -3296,6 +3296,89 @@ team card ("host lagging"). Four pages were not run (three were). The late joine
 joining, by when the notice was already up; the quarter-second figure for it is the unit test's. Whether the notice ever sits
 on top of a wave banner was not looked at.
 
+## TIAMAT on every screen
+
+One TIAMAT, the host's. His AI, damage, threat memory, timers, physics and every choice run on the host only; each guest
+draws a copy (`src/allies/tiamat/puppet.ts`) with the same model, rig and animation, driven by what the host sends
+(`src/net/world/tiamat.ts`, plan `docs/proposals/tiamat-coop.md`). Owner's decisions (2026-12-02): the host deploys and
+recalls him with no limit on deploy or full-health redeploy (a guest's terminal shows "HOST DEPLOYS TIAMAT", and its
+deploy and dismiss events do nothing); when anyone presses [E] TALK, everyone near hears the answer; no TIAMAT-specific
+time effects (the team's slow motion rules are unchanged).
+
+What travels:
+
+| What | How | Size (measured) |
+| --- | --- | --- |
+| His pose | Binary side packet on the unreliable `world` lane (`SIDE.tiamat` = 5, after the driveables' 4, `context.ts` `sendSideBytes`), 20 a second while he is deployed (`SendClock`, 50 ms). Layout in `tiamatWire.ts`: root, yaw, velocity, action, model pose and phase, health, shield, six angles, sixteen 0..1 model inputs, beam level, and when used the aim point, throw direction and both beam ends | 79 B at rest, 121 B at most; 83 B on average in a fight; **1.67 KB/s per guest** |
+| His effects and sounds | `tfx` (cosmetic: may be left out for a guest that is behind). The controller's `ctx` is a tap (`presentation.ts` `TiamatTap`): every `fx.*`, `audio.play/playOneOf/layer`, `render.lights.flash`, camera shake (`tap.shake`: each player feels it by their own distance), gun kick and howitzer round he makes is recorded as a row and replayed by `TiamatOpPlayer` on guests | about 150 B an event, 7 a second in a fight |
+| His looped sounds | `tloop` (facts): start, volume, pitch, stop. Moves of a loop at most 5 a second, pitch/volume 10 | 25 B an event |
+| Things a guest flies or holds | `tcue` (facts): palm orb out / gone (`orb`, `orbx`), a car, truck or tank lifted (`carry`, by the wreck's number in `vehicles.ts`), thrown (`launch`) or let go (`drop`) | 39 B |
+| Deploy, recall, death | `tlife` (facts), each deploy a new generation number | 46 B |
+| His lines | `tsay` (facts): line id and subject | 50 B |
+| A guest's shot, blast or rocket on him | `tshot` (guest to host) | 54 B |
+| A guest's [E] TALK | `ttalk` (guest to host) | 17 B |
+
+Measured in a 30 s fight on Badlands with a barrage, the shield, a rocket catch, the eye beams, a leap and a taunt forced
+in (`tools/out/tiamat-coop/bytes.mjs`): pose 1,670 B/s + events 1,322 B/s = **about 3.0 KB/s per guest**, so about
+9 KB/s of host upload to three guests. The plan's budget was 5.6 KB/s per guest.
+
+- **Generations.** Every deploy (also a full-health redeploy) gets the next number. A guest drops a pose, effect, cue or
+  line of another generation; a recalled or destroyed generation is closed and never comes back, whatever arrives late. A
+  pose that arrives before its deploy opens the generation (he is shown from it); the deploy then only adds its news.
+  `run:start` closes the current one on a guest too.
+- **Drawing him.** Poses go into a `MotionBuffer` (motion.ts) and a ring of 8 records; the copy is drawn a little in the
+  past between two records (`blendPose`: the continuous inputs and angles blended, action, pose and flags from the earlier
+  record; the pose phase only runs on inside one pose). Measured gap between host and guest while he walks: 0.77 m, which
+  is his 6.8 m/s over the ~110 ms playback delay; 0 when he stands.
+- **What a guest draws for itself from the pose:** his body and gear, the shield, the held rocket, the beams and their
+  charge glow (`redBeam.ts`, from his own eye sockets to the host's beam ends), the palm orbs in flight with their trail, a
+  car on his claw (posed from the guest's own model at the pose's phase), his marker with health, and the [E] TALK prompt.
+  The host mutes those calls in its tap (`tap.mute`), and thins smoke trails behind things in flight to one call in three.
+- **The howitzer's rounds** are a closed-form flight (`Ac130Rounds.fire`), so the guest flies its own copy from the
+  recorded `fire` and it lands where the host's does; what the landing does is the host's (recorded effects, the existing
+  `boom`, kill and wreck news). The host's own rounds draw from the plain `ctx`, so their trail is not recorded twice.
+- **Shooting him.** On a guest the copy installs `ctx.allies.shootableProvider` and `blastReceiver`, as the host's TIAMAT
+  does. A shot is tested on the copy's shape (`hitShape.ts`, shared with the controller: the four glowing weak spots
+  first unless the raised shield covers that arc, then the helmet sphere and body cylinder), the shooter sees a spark and
+  hears the hit at once, and the shot goes to the host as `tshot` with the host time the guest drew him at. The host
+  checks it (`ClaimValidator.ally`: shape, replay by shot number, 120 a second with 240 at once, damage cut to 2,000;
+  then the generation, the shooter up, and the shot starting within 15 m of the host's copy of their eye), moves the ray
+  by how far he has moved and turned since that time (at most 750 ms back, from a 24-sample history of his root), and
+  applies it with `TiamatAlly.applyRemoteShot` / `applyRemoteBlast`: exactly the host player's path (`takePlayerShot`),
+  so a weak spot hurts, armour bounces for nothing, the shield blocks. Its sparks and sounds go to everyone but the
+  shooter (`relay`). Damage is booked by player (`books.damageBy`). Player shots never feed his threat memory (the
+  host's own never did), so guests count exactly as the host player does: his `player_shot` bark and talk's "you shot me"
+  memory, no grudge.
+- **Voice.** The host picks every line (combat barks, banter, talk answers) for whoever is in earshot of him: the radio's
+  earshot test is "any player within 150 m" on a host (`radio.earshot`), so a line is picked even when the host player is
+  too far to hear it. Each screen says the id with its own clip, subtitles, voice settings and 150 m rolloff from where it
+  draws him (`TiamatRadio.sayLine`); a text-only line shows its subtitle only. Deploy and death lines use the radio box
+  on every screen. The guest's radio never picks a line itself (`radio.puppet`).
+- **[E] TALK.** The prompt is each player's own (reach, view, life, other prompts). A guest's press goes to the host
+  (`ttalk`), which checks generation, a 250 ms flood gap per guest, that the guest is up and within 6.5 + 3 m, and
+  answers with the host's own talk logic (`talk.answerFor`; one answer at a time, so two presses together give one answer
+  and one "busy"). He turns his head to the guest he answers (`radio.talkLookFrom`); the head angles ride the pose.
+- **Late join and catch-up.** `catchUp` (after the vehicles' wrecks) sends the deploy as it stands (silently), the loops
+  still going, and the car in his claw; a closed generation is sent as closed.
+- Single player is unchanged: the tap only passes calls on while `tap.on` is false, and the presenter is null.
+
+- **A guest's rocket at him** has one outcome on every screen. The host's copy of a guest's round carries
+  `seat << 16 | number` (weapons/watch.ts, the seat as the host numbers that player), so the wire names the shooter by
+  lobby slot and their own round number (`tcue` `rkt`, `i` and `sl`); each screen works out its own key. Either his scan
+  on the host catches (or blocks) the copy first: every screen retires that rocket, the shooter's own one mid-air, with no
+  blast (measured: retired on the guest, no damage). Or the guest's own rocket reaches its copy of him first: the guest
+  holds it (`allies.interceptRocket` on the copy: no blast) and tells the host (`tshot` with `rk`); the host retires its
+  copy and catches it if he can (`TiamatAlly.catchRemoteRocket`, the host player's rule), else draws the rocket's blast
+  on every screen and applies it as the host player's rocket. A later word about the same rocket does nothing.
+
+Not done yet: thrown soldiers fly as the existing enemy replicas and ragdolls do, with no extra flight correction; the
+plan's per-object flight correction rows were not needed and are not sent; the terminal's status line on a guest is
+read when the tab opens and not refreshed while it stays open.
+
+Proof: `tools/scripts/coop-tiamat.mjs` (coop-all `tiamat`, lane call-ins; also `tiamat/endless_war`). Unit tests:
+`src/net/world/tiamatWire.test.ts`, `src/net/world/tiamat.test.ts`, `src/allies/tiamat/presentation.test.ts`, the
+co-op block of `src/allies/tiamat/tiamat.test.ts`, and the big-ally block of `src/net/authority.test.ts`.
+
 ## Stage 4: Endless Humans, Outpost Defense, any map
 
 The host runs the world for all three survival modes, on whichever map the lobby picked; nothing in `src/net` names a map, so the Office

@@ -21,6 +21,7 @@ import { CHIN_CANNON, Gun, M134 } from '../../vehicles/guns';
 import { SeatRig } from '../../vehicles/seat';
 import { BadlandsTerminalController } from '../../enemies/badlands/terminalUi';
 import { TIAMAT_STATS, TiamatAlly } from '../../allies/tiamat';
+import { TiamatPuppet } from '../../allies/tiamat/puppet';
 import { BADLANDS_FRAME_PAD, BADLANDS_TERMINAL } from '../../world/map/badlands/plan';
 import { ENDLESS_WAR_FRAME_PAD, ENDLESS_WAR_NORTH_YAW, ENDLESS_WAR_TERMINAL } from '../../world/map/endlessWar/plan';
 import type { MapSpec } from '../../world/map/spec';
@@ -109,6 +110,8 @@ export class CallInManager implements CallinLink {
   private frameRig: Frame | null = null;
   /** Autonomous TIAMAT boss ally deployed via the Badlands / Endless War terminal. */
   private tiamatRig: TiamatAlly | null = null;
+  /** Co-op guest: the host's TIAMAT as drawn here (net/world/tiamat.ts), built the first time the host deploys him. */
+  private tiamatCopy: TiamatPuppet | null = null;
   /** Badlands Motor Pool & Frame Requisition Terminal kiosk controller (active only on Badlands). */
   private badlandsTerminal: BadlandsTerminalController | null = null;
   private readonly harrow: Ride<AttackMount>;
@@ -210,7 +213,7 @@ export class CallInManager implements CallinLink {
         }),
         () => this.driveables.unoccupiedCount,
         terminalPos,
-        () => this.tiamatRig?.status ?? { deployed: false, alive: false, health: 0, maxHealth: TIAMAT_STATS.maxHealth },
+        () => this.tiamatTerminalStatus(),
       );
       ctx.events.on('badlands:spawn_frame', ({ board }) => {
         const loadout = loadFrameLoadout();
@@ -224,6 +227,7 @@ export class CallInManager implements CallinLink {
         }
       });
       ctx.events.on('badlands:spawn_tiamat', () => {
+        if (this.tiamatHostOnly()) return;
         const spawnAt = new THREE.Vector3(terminalPos[0] + 6.5, terminalPos[1], terminalPos[2] - 6.0);
         const gy = ctx.world?.nav?.groundHeight?.(spawnAt.x, spawnAt.y + 4, spawnAt.z);
         if (typeof gy === 'number' && Number.isFinite(gy)) spawnAt.y = gy;
@@ -233,6 +237,7 @@ export class CallInManager implements CallinLink {
         this.tiamat.deploy(spawnAt, spawnYaw);
       });
       ctx.events.on('badlands:dismiss_tiamat', () => {
+        if (this.tiamatHostOnly()) return;
         this.tiamatRig?.dismiss();
       });
       ctx.events.on('run:start', () => {
@@ -290,6 +295,34 @@ export class CallInManager implements CallinLink {
       this.linkFrame();
     }
     return this.frameRig;
+  }
+
+  /** Co-op guest: the host deploys and recalls TIAMAT; this player's terminal only shows his state. */
+  private tiamatHostOnly(): boolean {
+    const coop = this.ctx.coop as { hosting?: boolean } | undefined;
+    return !!coop && coop.hosting === false;
+  }
+
+  private tiamatTerminalStatus(): { deployed: boolean; alive: boolean; health: number; maxHealth: number; hostOnly?: boolean } {
+    if (this.tiamatHostOnly()) {
+      const copy = this.tiamatCopy;
+      return { deployed: !!copy?.shown, alive: !!copy?.shown, health: copy?.hp ?? 0, maxHealth: copy?.maxHp ?? TIAMAT_STATS.maxHealth, hostOnly: true };
+    }
+    return this.tiamatRig?.status ?? { deployed: false, alive: false, health: 0, maxHealth: TIAMAT_STATS.maxHealth };
+  }
+
+  /** TIAMAT if he has been built on this machine (the host's or a solo game's), else null. Never builds him. */
+  get tiamatIfBuilt(): TiamatAlly | null {
+    return this.tiamatRig;
+  }
+
+  /** Co-op guest: the copy of the host's TIAMAT drawn here (allies/tiamat/puppet.ts), built on first use. */
+  tiamatPuppet(): TiamatPuppet {
+    if (!this.tiamatCopy) {
+      void this.ctx.characters?.load?.(['tiamat']).catch(() => {});
+      this.tiamatCopy = new TiamatPuppet(this.ctx, this.kit.materials);
+    }
+    return this.tiamatCopy;
   }
 
   /** Autonomous TIAMAT boss ally (`src/allies/tiamat`), built lazily when first deployed. */

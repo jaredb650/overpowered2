@@ -742,6 +742,30 @@ export class GroundVehicle extends Vehicle {
     sys.bury(this, wreck, source, point);
   }
 
+  /**
+   * Cleanly seizes a live ground vehicle (humvee/truck/tank) so TIAMAT can lift it intact overhead
+   * and hurl it at a helicopter without leaving ghost colliders, active engines, or stuck crew.
+   */
+  seizeForThrow(source: string): Wreck | null {
+    if (!this.alive || this.retired) return null;
+    const { sys, def, model } = this;
+    this.alive = false;
+    this.retired = true;
+    this.teardown(0.15);
+    if (this.rider?.alive) {
+      this.rider.pinned = false;
+      sys.killMan(this.rider, source, this.position);
+    }
+    const crewPoint = _p.copy(this.position);
+    crewPoint.y = this.y + 1;
+    if (def.kind === 'tank') this.tankCrew(source);
+    else this.crew.spill(crewPoint, source);
+    const wreck = new Wreck(sys, model.root, this.releaseColliders(), def.wreck, def.halfWidth, def.halfLength, this.tag, true);
+    wreck.setCarried(true);
+    sys.retireSeized(this, wreck, source);
+    return wreck;
+  }
+
   /** The turret is the part that leaves: sixty kilos of propellant under a lid. */
   private popTurret(wreck: Wreck): void {
     const { sys, model, def, drive } = this;

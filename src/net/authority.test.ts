@@ -372,3 +372,27 @@ describe('down, revive, bleed-out and respawn', () => {
     expect(card).toMatchObject({ slot: 1, state: 'up', hp: 0, credits: 1e9, kills: 0, max: 100, bleed: 60 });
   });
 });
+
+describe('a guest\'s shot on a big ally (TIAMAT)', () => {
+  const claim = (n: number, extra: Record<string, unknown> = {}) => ({ t: 'tshot', g: 1, n, at: 1000, o: [0, 1.6, 10], d: [0, 0, -1], m: 100, a: 25, s: 'smg', ...extra });
+  it('lets an honest shot through once, cuts an instakill to its cap, and refuses a malformed one', () => {
+    const v = new ClaimValidator();
+    expect(v.ally('g', claim(1), 0)).toBe(true);
+    expect(v.ally('g', claim(1), 0)).toBe(false);
+    expect(v.last).toBe('replay');
+    const kill = claim(2, { a: 99999 });
+    expect(v.ally('g', kill, 0)).toBe(true);
+    expect(kill.a).toBe(2000);
+    for (const bad of [claim(3, { a: -1 }), claim(4, { o: [0, NaN, 0] }), claim(5, { s: 'x'.repeat(65) }), claim(0), claim(6, { r: 900 }), null]) {
+      expect(v.ally('g', bad, 0)).toBe(false);
+      expect(v.last).toBe('shape');
+    }
+  });
+  it('refuses a flood beyond any gun\'s rate', () => {
+    const v = new ClaimValidator();
+    let ok = 0;
+    for (let n = 1; n <= 600; n++) if (v.ally('g', claim(n), 0)) ok++;
+    expect(ok).toBe(240);
+    expect(v.last).toBe('flood');
+  });
+});

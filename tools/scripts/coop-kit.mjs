@@ -131,6 +131,8 @@ export const MODES = {
   'outpost@office': { label: 'Office — Endless Humans mode', contract: 'outpost', map: 'office' },
   campaign: { label: 'Mission 1: The Outpost', contract: 'campaign' },
   foreclosure: { label: 'Mission 2: Foreclosure', contract: 'foreclosure' },
+  badlands: { label: 'Badlands mode', contract: 'badlands' },
+  endless_war: { label: 'Endless War mode', contract: 'endless_war' },
 };
 const SURVIVAL = ['crucible', 'outpost', 'defense'];
 
