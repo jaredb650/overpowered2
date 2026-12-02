@@ -102,6 +102,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   DevFlags.balancer = false;
+  DevFlags.physAi = true;
 });
 
 describe('a hard stagger on its feet: the body is taken first, then the flinch', () => {
@@ -174,12 +175,30 @@ describe('a hard stagger on its feet: the body is taken first, then the flinch',
   });
 
   it('going faster than it can catch (shot along its walk), it staggers on its animation', () => {
+    // Before stage 4a (`?physai=0`): the animation it followed drifted off at the reel alone, and past 5 m/s it lost its feet.
+    DevFlags.physAi = false;
     const { manager, spawn, knockdown } = world(true);
     const e = spawn('gunner');
     e.velocity.set(0, 0, -3);
     manager.applyDamage(e, round());
     expect(knockdown).not.toHaveBeenCalled();
     expect(anim(e).flinch).toHaveBeenCalledTimes(1);
+  });
+
+  it('with its AI still running it (stage 4a) the same walk is taken, and only past 9 m/s is it the animation\'s', () => {
+    const { manager, spawn, knockdown, taken } = world(true);
+    const e = spawn('gunner');
+    e.velocity.set(0, 0, -3);
+    manager.applyDamage(e, round());
+    expect(knockdown).toHaveBeenCalledTimes(1);
+    expect(taken[0]!.budget).toBeGreaterThan(0);
+    expect(anim(e).flinch).not.toHaveBeenCalled();
+    const fast = world(true);
+    const f = fast.spawn('gunner');
+    f.velocity.set(0, 0, -7);
+    fast.manager.applyDamage(f, round());
+    expect(fast.knockdown).not.toHaveBeenCalled();
+    expect(anim(f).flinch).toHaveBeenCalledTimes(1);
   });
 
   it('under the balancer (`?balancer=1`) gore takes it before the animator hears of the hit, with nothing handed over', () => {

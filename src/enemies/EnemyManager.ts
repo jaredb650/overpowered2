@@ -9,6 +9,7 @@ import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
+import { mayAim, StandTuning } from '../gore/stand';
 import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
 import { clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
@@ -85,6 +86,8 @@ const EVASION_SPAN = 8.5;
 const CRASH_FLOOR = -40;
 /** Seconds before a body that caught its balance on its muscles acts again, once gore hands it back standing. */
 const STOOD_STAGGER = 0.2;
+/** How wide a body at the least strength that may aim fires, as a share of a fresh hit's spoiled aim (`Enemy.shaken`). */
+const LOOSE_AIM = 0.8;
 /** Co-op: how far a teammate's eye is taken to be above their feet. */
 const SHOOTER_EYE = 1.6;
 const NO_KILL_FACTS: KillFacts = { blast: null, shatter: false, heavyHead: false };
@@ -670,6 +673,7 @@ export class EnemyManager implements EnemySystem {
     e.bodyLoop?.setPosition(e.center);
     e.shock *= Math.exp(-SHOCK_FADE * dt);
     if (e.shaken > 0) e.shaken = Math.max(0, e.shaken - dt / SPOIL.seconds);
+    if (e.physical) this.syncPhysical(e);
     if (e.downed) {
       this.updateDowned(e);
       if (!e.downed && e.alive) this.animate(e, dt);
@@ -708,11 +712,14 @@ export class EnemyManager implements EnemySystem {
         e.thinkAt = w.now + THINK_INTERVAL[e.lod]! * rand(0.85, 1.15);
         this.thinkRoute(e);
         thinkBehaviours(e, w);
-        // Panic takes the hands too, but the ones built to burn, and the dead, keep fighting.
-        if (player.alive && (e.burning <= 0 || !fearsFire(e))) thinkAttacks(e, w);
+        // Panic takes the hands too, but the ones built to burn, and the dead, keep fighting. A body too loose on its
+        // muscles to aim (`mayAim`, stage 4a) starts nothing.
+        if (player.alive && (e.burning <= 0 || !fearsFire(e)) && mayAim(e.bodyStrength)) thinkAttacks(e, w);
         this.bark(e);
       }
       e.behaviour?.frame?.(e, w, dt);
+      // Knocked loose in the middle of one, it stops: the wind-up and the burst alike.
+      if (e.physical && e.attack && e.attackPhase !== 'recover' && !mayAim(e.bodyStrength)) finishAttack(e, w, true);
       tickAttack(e, w, dt);
       if (!e.alive) return;
       updateMovement(e, w, dt, this.alive);
@@ -723,6 +730,37 @@ export class EnemyManager implements EnemySystem {
     }
     this.place(e);
     this.animate(e, dt);
+  }
+
+  /**
+   * A body gore has on its feet on its muscles with its AI still running (gore overhaul 2, stage 4a; `Enemy.physical`). Its
+   * place and its yaw are the AI's, and gore's body follows them (`place` tells it where); its strength says what it may do
+   * (`bodyStrength`). When gore hands it back it is plain animation again, mid-stride, where the AI has it. When it has lost
+   * its feet the body is the truth from there: it is down like any knockdown (`updateDowned`).
+   */
+  private syncPhysical(e: Enemy): void {
+    const gore = this.ctx.gore;
+    const down = gore.downed(e.char);
+    if (down?.led) {
+      // What its AI does next, a body on its muscles cannot follow (a leap, ice, a climb, a crawl), or nobody is near
+      // enough to see it: handed back to its animation here and now.
+      if (e.airborne || e.frozen > 0 || e.pinned || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2 || e.char.anim.prone === true
+        || this.localView(e).lod >= 2) {
+        gore.giveBack?.(e.char);
+        e.physical = false;
+        e.bodyStrength = 1;
+        return;
+      }
+      e.bodyStrength = down.strength;
+      // As loose as it is, so wide it fires (`SPOIL`): at the least strength that may aim, as wide as a round just taken.
+      if (e.bodyStrength < 1) e.shaken = Math.max(e.shaken, clamp((1 - e.bodyStrength) / (1 - StandTuning.aimFrom)) * LOOSE_AIM);
+      return;
+    }
+    e.physical = false;
+    e.bodyStrength = 1;
+    // Handed back standing: the root is where the AI had it, and there is nothing to get up from.
+    if (!down) return;
+    this.model.offFeet(e);
   }
 
   /** Gore has the body and tells us where it got to. When it stops telling us, the body is ours again and getting up. */
@@ -1049,8 +1087,13 @@ export class EnemyManager implements EnemySystem {
 
   private place(e: Enemy): void {
     const root = e.char.root;
-    root.position.copy(e.position);
-    root.rotation.y = e.yaw;
+    if (e.physical) {
+      // Gore has the root (stage 4a): it is told where the animation stands, and the body follows.
+      this.ctx.gore.steer?.(e.char, e.position, e.yaw, e.stagger > 0);
+    } else {
+      root.position.copy(e.position);
+      root.rotation.y = e.yaw;
+    }
     e.center.copy(e.position);
     e.center.y += e.maim.legs === 0 ? e.def.chest * 0.4 : e.def.chest;
     if (e.ward > 0) this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
@@ -1083,7 +1126,8 @@ export class EnemyManager implements EnemySystem {
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
     if (DevFlags.boxer && !isGuest(this.ctx)) this.burnPose(e);
-    e.char.anim.update(dt, drawn);
+    // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
+    if (!e.physical) e.char.anim.update(dt, drawn);
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);
   }

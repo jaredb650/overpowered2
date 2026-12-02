@@ -89,6 +89,45 @@ export const StandTuning = {
   stepLength: 0.15,
   /** Metres the ground may differ under the two feet, or under the body as it goes. More is stairs or a ledge. */
   uneven: 0.15,
+  /**
+   * Led by its owner (gore overhaul 2, stage 4a; `KnockdownOptions.stumble.led`): the enemy goes on thinking, moving and
+   * shooting while its body is on its muscles, and the animation the body follows stands where the AI has it
+   * (`Gore.steer`). Its strength is `Stand.support`, and nothing here runs on a clock.
+   *
+   * The 0.3 m rule: the AI's place is the truth while the hips are within `knockOut` (0.3 m) of the animation's. Past that
+   * the strength drains, at `gapDrain` a second once they are `gapFull` away, so the body is let go over about a third of
+   * a second and not on a frame; `gapLost` away it is gone at once. When the strength is `spent` the body is the truth: it
+   * falls where it is, as a knockdown.
+   */
+  gapFull: 0.45,
+  gapLost: 0.6,
+  gapDrain: 3,
+  /** Strength comes back at `regain` a second, once the stagger is over and `regainAfter` seconds have gone by with no hit. */
+  regain: 0.6,
+  regainAfter: 0.35,
+  /**
+   * What the strength lets the AI do (`aimFrom`, `moveFrom`, `moveFull`): under `aimFrom` no aimed fire, under `moveFrom` no
+   * moving on purpose, and from there to `moveFull` it walks at a growing share of its speed.
+   */
+  aimFrom: 0.5,
+  moveFrom: 0.3,
+  moveFull: 0.6,
+  /**
+   * Handed back to plain animation: strength back to `calmStrength`, hips within `stableGap` of the animation's, the line
+   * from hips to chest within `calmTilt` radians of it and the body moving within `calmSpeed` m/s of it, for `stableHold`.
+   */
+  calmStrength: 0.97,
+  calmTilt: 0.2,
+  calmSpeed: 0.6,
+  /** Seconds the animation takes to blend out of the pose a led body is handed back in: it never stopped walking. */
+  ledBlend: 0.3,
+  /**
+   * A co-op guest's copy (`stumble.told`): only the host's word takes it off its feet, so its strength never goes under this
+   * by itself, and it never loses its footing to its own physics.
+   */
+  toldFloor: 0.4,
+  /** How loose the upper body hangs with no strength left, as a share of `holdDrive`: what is left of it sways. */
+  ledSlack: 0.55,
 };
 
 /** The budget a hit of this strength, 0..1, leaves a body to catch itself with. */
@@ -120,6 +159,16 @@ export class Stand {
   still = 0;
   /** It has caught itself, and gore hands it back. */
   caught = false;
+  /** Its owner is still running it (`StandTuning.gapFull`): its strength comes back, and no clock ends it. */
+  led = false;
+  /** Led: the stagger that put it here, or a later one, is still playing. Catch steps cost, and nothing comes back yet. */
+  reeling = true;
+  /** Led, on a co-op guest: it falls on the host's word alone (`StandTuning.toldFloor`). */
+  told = false;
+  /** Led: seconds it has been calm (`StandTuning.calmStrength`). */
+  calm = 0;
+  /** Led: it stays on its muscles when it is calm (stage 4b's always-physical bodies; `GoreSystem.keepStanding`). */
+  keep = false;
 
   constructor(public budget: number) {}
 
@@ -139,8 +188,16 @@ export class Stand {
   }
 
   footfall(): void {
+    // Led and out of its stagger, a footfall is a step it means to take: walking costs nothing.
+    if (this.led && !this.reeling) return;
     this.steps++;
     this.budget -= StandTuning.perStep;
+  }
+
+  /** Led: its owner says whether it is still staggering. Out of the stagger its catch steps are forgotten. */
+  reel(on: boolean): void {
+    if (this.reeling && !on) this.steps = 0;
+    this.reeling = on;
   }
 
   /** How well its weight is over its feet, 1 to 0, from the capture point error in steps. */
@@ -149,18 +206,39 @@ export class Stand {
     return 1 - clamp((err - t.balanceFrom) / (t.giveUp - t.balanceFrom));
   }
 
-  /** Once a frame, with the last reading of its balance. */
-  advance(dt: number, err: number): void {
+  /**
+   * Once a frame, with the last reading of its balance. `gap` is how far the hips are from the animation's, in metres for a
+   * man-sized body: only a led body reads it (the 0.3 m rule, `StandTuning.gapFull`).
+   */
+  advance(dt: number, err: number, gap = 0): void {
     const t = StandTuning;
     this.since += dt;
     this.yielded = Math.max(0, this.yielded - dt / t.pinRegain);
+    if (this.led) {
+      const far = clamp((gap - t.knockOut) / (t.gapFull - t.knockOut));
+      if (far > 0) this.budget -= t.gapDrain * far * dt;
+      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(1, this.budget + t.regain * dt);
+      if (this.told) this.budget = Math.max(this.budget, t.toldFloor);
+    }
     const want = clamp(Math.min(this.budget, this.balance(err)));
     this.support += (want - this.support) * (1 - Math.exp(-t.supportRate * dt));
   }
 
-  /** What arms, spine and head are driven at: loose at the hit, then holding. */
+  /** What arms, spine and head are driven at: loose at the hit, then holding. Led, as slack as its strength is low. */
   get upper(): number {
     const t = StandTuning;
-    return lerp(lerp(t.holdDrive, t.startDrive, this.loose), t.holdDrive, clamp(this.since / t.rampSeconds));
+    const hold = this.led ? t.holdDrive * lerp(t.ledSlack, 1, clamp(this.support)) : t.holdDrive;
+    return lerp(lerp(hold, t.startDrive, this.loose), hold, clamp(this.since / t.rampSeconds));
   }
+}
+
+/** Led (stage 4a): may a body of this strength aim and fire? (`StandTuning.aimFrom`) */
+export function mayAim(strength: number): boolean {
+  return strength >= StandTuning.aimFrom;
+}
+
+/** Led (stage 4a): the share of its speed a body of this strength may move at on purpose, 0..1 (`StandTuning.moveFrom`). */
+export function moveShare(strength: number): number {
+  const t = StandTuning;
+  return clamp((strength - t.moveFrom) / (t.moveFull - t.moveFrom));
 }

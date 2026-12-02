@@ -359,8 +359,18 @@ export class Replicas implements WorldModule {
   private ragdoll(replica: Replica, hostDown: boolean, s: MotionSample, now: number): boolean {
     const { enemy } = replica;
     const groundY = s.y;
-    const gore = this.w.ctx.gore as { downed?(char: Enemy['char']): { center: THREE.Vector3 } | null; rouse?(char: Enemy['char']): void };
+    const gore = this.w.ctx.gore as {
+      downed?(char: Enemy['char']): { center: THREE.Vector3; led?: boolean } | null; rouse?(char: Enemy['char']): void; dropStanding?(char: Enemy['char']): boolean;
+    };
     const body = gore.downed?.(enemy.char) ?? null;
+    // On its feet on its muscles and still in the fight (gore overhaul 2, stage 4a): this copy's body follows the host's
+    // place for it like any other copy (`EnemyManager.placeReplica` tells gore where). Only the host's word that its own
+    // has fallen takes it off its feet, and from there it is its own ragdoll, below.
+    if (body?.led && !(hostDown && gore.dropStanding?.(enemy.char))) {
+      enemy.physical = true;
+      return false;
+    }
+    enemy.physical = false;
     if (body) {
       if (!replica.down) { replica.down = true; replica.downAt = now; replica.hostUpAt = 0; }
       enemy.downed = enemy.airborne = true;

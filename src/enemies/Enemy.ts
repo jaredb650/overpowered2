@@ -224,6 +224,14 @@ export class Enemy implements EnemyInstance {
   fallBone = 0;
   /** Gore has the body. Nothing here moves or poses it until it comes back. */
   downed = false;
+  /**
+   * Gore has its bones on its feet on its muscles and it is still in the fight (gore overhaul 2, stage 4a; gore's
+   * `DownedBody.led`): the AI runs as on any enemy, `position` and `yaw` are the truth and gore's body follows them, and
+   * nothing here places the root or runs the animator. `bodyStrength` is how strictly the body follows, 0..1 (1 for any
+   * body not on its muscles), and gates what it may do (`mayAim`, `moveShare` in gore/stand.ts).
+   */
+  physical = false;
+  bodyStrength = 1;
   /** Seconds of get-up left once it has. */
   rising = 0;
   /** How long this get-up runs, and how long it stands there after, for when gore gives it back. */
@@ -350,6 +358,8 @@ export class Enemy implements EnemyInstance {
     this.unmoved.set(0, 0, 0);
     this.unmovedAt = -1;
     this.downed = false;
+    this.physical = false;
+    this.bodyStrength = 1;
     this.rising = this.riseSeconds = this.dazeSeconds = 0;
     this.owed = 0;
     this.predead = 0;

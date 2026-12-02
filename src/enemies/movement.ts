@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CG, type DamageInfo, type RayHit } from '../core/contracts';
 import { clamp, damp, dampAngle } from '../core/math';
+import { moveShare } from '../gore/stand';
 import { shout } from './attacks';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
@@ -300,6 +301,8 @@ export function updateMovement(e: Enemy, w: AiWorld, dt: number, alive: readonly
 
   let speed = e.def.speed * e.speedMul * e.pace * throttle * (1 + e.buff * 0.12);
   if (e.attack) speed *= e.attack.moveMul;
+  // On its muscles (gore overhaul 2, stage 4a) it moves on purpose only as far as its body's strength lets it.
+  if (e.physical) speed *= moveShare(e.bodyStrength);
   speed *= gaitSpeed(e, dt);
 
   const d = e.desired;

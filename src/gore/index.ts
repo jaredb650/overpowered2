@@ -418,7 +418,10 @@ const _tugV = new THREE.Vector3();
 class Knockdown implements DownedBody {
   readonly center = new THREE.Vector3();
   standing = false;
-  constructor(readonly rise: number, readonly hurt: number) {}
+  led = false;
+  strength = 0;
+  gap = 0;
+  constructor(public rise: number, public hurt: number) {}
 }
 
 /**
@@ -1068,6 +1071,8 @@ export class Gore implements GoreSystem {
     const existing = this.owned.get(char);
     if (existing) {
       if (!existing.down || !existing.rag) return false;
+      // A body its owner still runs (stage 4a) takes more than rounds: a further stagger, a fall, a real knockdown.
+      if (options && existing.rag.muscle?.collapse?.stand?.led && this.strikeLed(existing, existing.rag, options)) return true;
       this.strikeDown(existing, existing.rag, options);
       return true;
     }
@@ -1086,7 +1091,17 @@ export class Gore implements GoreSystem {
     // It reads the pose and the root, so before the ragdoll takes them over.
     const drive = stumble ? new CollapseDrive(char.anim, char.root, char.bones, clamp(stumble.seconds, 0.2, 3), options.velocity) : null;
     const strength = options?.strength;
-    if (drive && catching) drive.stand = new Stand(stumble!.budget! * (strength ? strengthBudget(strength, hurt >= ReflexTuning.painFrom) : 1));
+    if (drive && catching) {
+      const stand = drive.stand = new Stand(stumble!.budget! * (strength ? strengthBudget(strength, hurt >= ReflexTuning.painFrom) : 1));
+      // Led (stage 4a): its owner goes on running it. The balancer has no animation for an owner to lead.
+      if (stumble!.led && !DevFlags.balancer) {
+        stand.led = true;
+        stand.told = stumble!.told === true;
+        stand.keep = stumble!.keep === true;
+        drive.leadAt.copy(drive.ghost);
+        drive.leadYaw = yaw;
+      }
+    }
     const body = this.adopt(char);
     body.down = new Knockdown(options?.rise ?? t.knockdownRise, hurt);
     // On its feet nothing throws the limbs: the balancer/animator is handling balance, and a kick would take its feet off the floor.
@@ -1123,6 +1138,68 @@ export class Gore implements GoreSystem {
     if (options?.roll && STRENGTH_PASS) reflex.roll(options.roll);
     body.down.center.copy(rag.center);
     body.down.standing = drive !== null;
+    body.down.led = drive?.stand?.led === true;
+    body.down.strength = drive ? clamp(drive.stand ? drive.stand.support : drive.support) : 0;
+    return true;
+  }
+
+  /**
+   * A hit on a led body (stage 4a) that is more than a round. With a `stumble` and a `budget` it is a further stagger: it has
+   * no more left to catch this one with than a body fresh on its feet would have, and the round lands as rounds do (false:
+   * the caller strikes it). With a `stumble` and no `budget` it is a fall it will not catch: the stand becomes a stumble that
+   * can only end on the floor. With neither, and no `cost`, it is knocked off its feet: the same ragdoll, with the fall a
+   * fresh knockdown would have (a new `Reflex`, the trunk locked and tipped, knocked cold, the limbs thrown). A round
+   * (`cost`) is the caller's. True when it was dealt with here.
+   */
+  private strikeLed(body: DeadBody, rag: Rag, options: KnockdownOptions): boolean {
+    const muscle = rag.muscle!;
+    const drive = muscle.collapse!;
+    const stand = drive.stand!;
+    const down = body.down!;
+    const stumble = options.stumble;
+    const strength = options.strength;
+    if (stumble?.budget !== undefined) {
+      stand.budget = Math.min(stand.budget, stumble.budget * (strength ? strengthBudget(strength, down.hurt >= ReflexTuning.painFrom) : 1));
+      stand.reel(true);
+      return false;
+    }
+    if (!stumble && options.cost !== undefined) return false;
+    if (options.hurt !== undefined) down.hurt = options.hurt;
+    if (options.rise !== undefined) down.rise = options.rise;
+    if (stumble) {
+      const reflex = muscle.reflex;
+      if (reflex) {
+        if (options.lie !== undefined) reflex.lie = options.lie;
+        reflex.hurt = down.hurt;
+        if (options.roll && STRENGTH_PASS) reflex.roll(options.roll);
+      }
+      muscle.failStand(clamp(stumble.seconds, 0.2, 3));
+      this.strikeDown(body, rag, options);
+      if (options.react) drive.react(options.react);
+      down.led = false;
+      return true;
+    }
+    // Off its feet: what was holding it goes on this frame, and the fall is a knockdown's from where the body is.
+    const dir = options.impact?.dir ?? options.topple ?? null;
+    const reflex = new Reflex(rag, muscle, body.char.anim, {
+      lie: options.lie ?? GoreTuning.knockdownLie, hurt: down.hurt, groundY: drive.ghost.y, dir, plank: options.topple !== undefined, knockout: options.knockout,
+    });
+    // What the hit gave it on top of the walk it was on (a kick's launch): on the whole body, as the speed a fresh
+    // knockdown starts at would be.
+    if (options.velocity) {
+      _v.copy(options.velocity).sub(drive.drift);
+      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), RagTuning.maxBlastSpeed);
+    }
+    muscle.endStand(options.topple === undefined && !options.impulses ? 'thrown' : 'momentum');
+    muscle.startReflex(reflex);
+    if (strength) muscle.strengthen(strength);
+    this.strikeDown(body, rag, options, true);
+    this.strike(rag, options, 1);
+    if (options.topple) muscle.tip(options.topple);
+    if (reflex.knockout && dir && options.wound) this.knockOut(rag, options.wound.point, dir);
+    if (options.roll && STRENGTH_PASS) reflex.roll(options.roll);
+    down.standing = down.led = false;
+    down.strength = 0;
     return true;
   }
 
@@ -1162,7 +1239,7 @@ export class Gore implements GoreSystem {
   }
 
   /** A hit on a body that is down and alive. It is added to whatever the body was doing. */
-  private strikeDown(body: DeadBody, rag: Rag, options: KnockdownOptions | undefined): void {
+  private strikeDown(body: DeadBody, rag: Rag, options: KnockdownOptions | undefined, fresh = false): void {
     const muscle = rag.muscle;
     if (options?.strength && rag.age > 0) muscle?.strengthen(options.strength);
     const stumble = muscle?.collapse?.alive ? muscle.collapse : null;
@@ -1197,9 +1274,57 @@ export class Gore implements GoreSystem {
       }
     }
     // Never fire limb-throw `muscle.kick` on a standing active ragdoll: it would kick the feet off the floor.
-    if (rag.age > 0 && !stumble) this.strike(rag, options, MuscleTuning.corpseImpact);
+    if (rag.age > 0 && !stumble && !fresh) this.strike(rag, options, MuscleTuning.corpseImpact);
     const wound = options?.wound;
     if (wound && body.skip[wound.bone] !== 1) muscle?.reflex?.wound(wound.bone, wound.point);
+    // A led body's animation takes each hit's flinch and hand to the wound as it took the first (`CollapseDrive.react`).
+    if (rag.age > 0 && options?.react && stumble?.stand?.led) stumble.react(options.react);
+  }
+
+  /** The drive of a body gore has on its feet with its owner still running it (stage 4a), or null. */
+  private ledDrive(char: CharacterInstance): CollapseDrive | null {
+    const b = this.owned.get(char);
+    const drive = b?.down && b.rag?.active ? b.rag.muscle?.collapse : null;
+    return drive?.alive && drive.stand?.led ? drive : null;
+  }
+
+  steer(char: CharacterInstance, at: THREE.Vector3, yaw: number, reeling: boolean): void {
+    this.ledDrive(char)?.steer(at, yaw, reeling);
+  }
+
+  giveBack(char: CharacterInstance): boolean {
+    const drive = this.ledDrive(char);
+    if (!drive) return false;
+    this.handStanding(this.owned.get(char)!, drive);
+    return true;
+  }
+
+  dropStanding(char: CharacterInstance): boolean {
+    if (!this.ledDrive(char)) return false;
+    const b = this.owned.get(char)!;
+    b.rag!.muscle!.loseFooting('momentum');
+    b.down!.standing = b.down!.led = false;
+    b.down!.strength = 0;
+    return true;
+  }
+
+  keepStanding(char: CharacterInstance, keep: boolean): void {
+    const stand = this.ledDrive(char)?.stand;
+    if (stand) stand.keep = keep;
+  }
+
+  /**
+   * For an owner's calls on the animator of a body gore has led (`stumble`, `flinch`: they read the root's place and yaw):
+   * puts the root where the animation stands until `unpresent`. False, and nothing done, for any other body.
+   */
+  present(char: CharacterInstance): boolean {
+    const drive = this.ledDrive(char);
+    drive?.present();
+    return drive !== null;
+  }
+
+  unpresent(char: CharacterInstance): void {
+    this.ledDrive(char)?.unpresent();
   }
 
   setStrength(char: CharacterInstance, strength: LimbStrength): void {
@@ -1320,7 +1445,9 @@ export class Gore implements GoreSystem {
     char.bones[0]!.position.copy(_v2).sub(root.position).applyAxisAngle(_up, -yaw);
     char.bones[0]!.quaternion.copy(_q).premultiply(_q2.setFromAxisAngle(_up, -yaw));
     root.updateMatrixWorld(true);
-    char.anim.blendFrom?.(StandTuning.standBlend);
+    // Led, its animation never stopped: its stride, its aim and what it was doing carry on, and only the pose blends out.
+    if (drive.stand?.led && char.anim.resume) char.anim.resume(StandTuning.ledBlend, drive.local, drive.hipsLocal, drive.off, drive.offHips, drive.offDt);
+    else char.anim.blendFrom?.(StandTuning.standBlend);
     this.back.set(char, 'stand');
   }
 
@@ -3897,7 +4024,17 @@ export class Gore implements GoreSystem {
       // Catching its balance, the ground has to go on being there, where its animation is walking it.
       // DynamicBalancer tracks per-foot ground height directly, so only the legacy kinematic ghost needs levelUnder.
       const walked = rag.muscle?.collapse;
-      if (walked?.stand && !walked.balancer && !this.levelUnder(walked.ghost, rag.muscle!.reflex?.groundY ?? walked.ghost.y)) rag.muscle!.loseFooting('sunk');
+      if (walked?.stand && !walked.balancer) {
+        const stand = walked.stand;
+        const reflex = rag.muscle!.reflex;
+        // Led (stage 4a), its floor is where its owner walks it. Onto stairs or a ledge with its strength still good, it is
+        // handed back to its animation there; weak, it trips, as before. (Feet on the real floor are stage 4b's.)
+        if (stand.led && reflex) reflex.groundY = walked.ghost.y;
+        if (!this.levelUnder(walked.ghost, stand.led ? walked.ghost.y : reflex?.groundY ?? walked.ghost.y)) {
+          if (stand.led && stand.support >= StandTuning.aimFrom) stand.caught = true;
+          else rag.muscle!.loseFooting('sunk');
+        }
+      }
       rag.muscle?.sampleCollapse(dt);
       if (b.holding) this.fallen(b, now);
       rag.drive();
@@ -3921,8 +4058,11 @@ export class Gore implements GoreSystem {
       }
       if (b.down) {
         b.down.center.copy(rag.center);
-        b.down.standing = rag.muscle?.collapse?.alive === true;
         const drive = rag.muscle?.collapse;
+        b.down.standing = drive?.alive === true;
+        b.down.led = b.down.standing && drive!.stand?.led === true;
+        b.down.strength = b.down.standing ? clamp(drive!.support) : 0;
+        b.down.gap = rag.muscle?.balance.gap ?? 0;
         if (drive?.stand?.caught) this.handStanding(b, drive);
         else if (rag.muscle?.reflex?.ready) this.handBack(b);
         continue;

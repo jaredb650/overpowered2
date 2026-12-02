@@ -108,6 +108,13 @@ export const DevFlags = {
    * shaking. Off (`?boxer=0`) is the weak curl of before (4 bodies, small angles) and no burning posture.
    */
   boxer: on('boxer'),
+  /**
+   * Gore overhaul 2, stage 4a (docs/notes/gore.md, "Still fighting on its muscles"): an enemy whose body gore has on its
+   * feet on its muscles goes on thinking, moving, aiming and shooting, its body's strength says what it may do, and it stays
+   * on its muscles for as long as it is loosened. Off (`?physai=0`) is before: on its muscles means out of the fight (the AI
+   * waits) and the body is handed back or falls within 2.5 s.
+   */
+  physAi: on('physai'),
   fireRules: on('fireRules'),
   torsoRules: on('torsoRules'),
   limbRules: on('limbRules'),

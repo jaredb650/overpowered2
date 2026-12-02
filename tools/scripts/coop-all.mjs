@@ -93,6 +93,8 @@ export const PROOFS = [
   P('burn-audio', 'gore', 'coop-burn-audio', { players: 2, t: 400 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
+  // Still in the fight on its muscles (gore overhaul 2, stage 4a): the copy is led as the host's is, and falls on the host's word.
+  P('led', 'gore', 'coop-led', { players: 2, t: 300 }),
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),

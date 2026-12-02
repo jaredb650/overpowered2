@@ -36,6 +36,18 @@ const vC = new THREE.Vector3();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const qEuler = (out: THREE.Quaternion, x: number, y: number, z: number) => out.setFromEuler(euler.set(x, y, z, 'YXZ'));
+
+/** The most a bone's turn off the animation, and the hips' place off it, may be changing at when a body is handed back on its feet (`resume`), rad/s and m/s. */
+const RESUME_SPIN = 12;
+const RESUME_SPEED = 3;
+
+/** A unit quaternion as a rotation vector (axis times angle, the short way round), written into `out`. */
+function turnOf(q: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+  const sign = q.w < 0 ? -1 : 1;
+  const s = Math.hypot(q.x, q.y, q.z);
+  const k = s > 1e-6 ? (2 * Math.atan2(s, Math.abs(q.w)) * sign) / s : 2 * sign;
+  return out.set(q.x * k, q.y * k, q.z * k);
+}
 const clipPose = new GetUpPose();
 
 /**
@@ -418,6 +430,12 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly snapQ: THREE.Quaternion[];
   private readonly snapHips = new THREE.Vector3();
   private snapLeft = 0;
+  /** The snapshot is a difference from the animation (`resume`), not a pose to blend out of (`matchPose`). */
+  private snapOffset = false;
+  /** That difference: each bone's turn as a rotation vector and how fast it was changing, the hips' place after them, and the spring's rate. */
+  private offX: Float32Array | null = null;
+  private offV: Float32Array | null = null;
+  private offRate = 0;
   private snapSeconds = 1;
   private readonly restQ: THREE.Quaternion[];
   private readonly restHips = new THREE.Vector3();
@@ -761,6 +779,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (let i = 0; i < bones.length; i++) this.snapQ[i]!.copy(bones[i]!.quaternion);
     this.snapHips.copy(bones[H.hips]!.position);
     this.snapLeft = this.snapSeconds = seconds;
+    this.snapOffset = false;
   }
 
   private clearHitState(): void {
@@ -786,6 +805,45 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.speed = 0;
     this.clearHitState();
     this.matchPose(seconds);
+  }
+
+  /**
+   * Takes over from the pose on the bones, as `blendFrom`, for a body whose animation never stopped under it (gore's led
+   * bodies): nothing is reset, so its stride, aim, action and reel carry on, and the pose blends out over `seconds`.
+   */
+  resume(seconds: number, local: readonly THREE.Quaternion[], hips: THREE.Vector3, was?: readonly THREE.Quaternion[] | null, wasHips?: THREE.Vector3, dt = 0): void {
+    this.swayRig?.stop();
+    const bones = this.bones;
+    const n = bones.length;
+    const x = (this.offX ??= new Float32Array(n * 3 + 3));
+    const u = (this.offV ??= new Float32Array(n * 3 + 3));
+    const rate = was && dt > 1e-4 ? 1 / dt : 0;
+    // How far each bone is off the pose last written, as a turn in its parent's frame, and how fast that is changing.
+    for (let i = 0; i < n; i++) {
+      const o = i * 3;
+      turnOf(qA.copy(local[i]!).invert().premultiply(bones[i]!.quaternion), vA);
+      x[o] = vA.x; x[o + 1] = vA.y; x[o + 2] = vA.z;
+      if (rate > 0) {
+        turnOf(was![i]!, vB);
+        u[o] = clamp((vA.x - vB.x) * rate, -RESUME_SPIN, RESUME_SPIN);
+        u[o + 1] = clamp((vA.y - vB.y) * rate, -RESUME_SPIN, RESUME_SPIN);
+        u[o + 2] = clamp((vA.z - vB.z) * rate, -RESUME_SPIN, RESUME_SPIN);
+      } else u[o] = u[o + 1] = u[o + 2] = 0;
+    }
+    // The hips' place, after the bones.
+    const o = n * 3;
+    vA.copy(bones[H.hips]!.position).sub(hips);
+    x[o] = vA.x; x[o + 1] = vA.y; x[o + 2] = vA.z;
+    if (rate > 0 && wasHips) {
+      u[o] = clamp((vA.x - wasHips.x) * rate, -RESUME_SPEED, RESUME_SPEED);
+      u[o + 1] = clamp((vA.y - wasHips.y) * rate, -RESUME_SPEED, RESUME_SPEED);
+      u[o + 2] = clamp((vA.z - wasHips.z) * rate, -RESUME_SPEED, RESUME_SPEED);
+    } else u[o] = u[o + 1] = u[o + 2] = 0;
+    // A critically damped spring is within a twentieth of rest after 4.7 of its time constants.
+    this.offRate = 4.7 / seconds;
+    this.snapSeconds = seconds * 1.6;
+    this.snapLeft = this.snapSeconds;
+    this.snapOffset = true;
   }
 
   getUp(kind: GetUpKind, seconds: number, hurt: number, startU = 0): number {
@@ -1013,7 +1071,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.poseBody();
     this.poseUpperBody(step, lod);
     this.poseLegs(lod);
-    const rising = this.clipKind !== null || this.snapLeft > 0;
+    // Not a body handed back on its feet with its animation still running (`resume`): it was never near the floor.
+    const rising = this.clipKind !== null || (this.snapLeft > 0 && !this.snapOffset);
     if (this.clipKind) this.stepClip(step);
     if (this.snapLeft > 0) this.blendSnapshot(step);
     if (rising) this.keepAboveFloor();
@@ -1985,6 +2044,28 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.snapLeft = Math.max(0, this.snapLeft - dt);
     const keep = smooth(this.snapLeft / this.snapSeconds);
     const bones = this.bones;
+    if (this.snapOffset) {
+      // A difference from the animation (`resume`), fading as a critically damped spring let go at the speed it had:
+      // (x + (v + w x) t) e^(-w t). The pose written this frame is turned by what is left of it.
+      const x = this.offX!, u = this.offV!;
+      const w = this.offRate;
+      const t = this.snapSeconds - this.snapLeft;
+      const e = Math.exp(-w * t) * smooth(Math.min(1, this.snapLeft / (this.snapSeconds * 0.25)));
+      const n = bones.length;
+      for (let i = 0; i < n; i++) {
+        const o = i * 3;
+        vA.set((x[o]! + (u[o]! + w * x[o]!) * t) * e, (x[o + 1]! + (u[o + 1]! + w * x[o + 1]!) * t) * e, (x[o + 2]! + (u[o + 2]! + w * x[o + 2]!) * t) * e);
+        const angle = vA.length();
+        if (angle < 1e-5) continue;
+        bones[i]!.quaternion.premultiply(qA.setFromAxisAngle(vA.divideScalar(angle), angle));
+      }
+      const o = n * 3;
+      const hips = bones[H.hips]!.position;
+      hips.x += (x[o]! + (u[o]! + w * x[o]!) * t) * e;
+      hips.y += (x[o + 1]! + (u[o + 1]! + w * x[o + 1]!) * t) * e;
+      hips.z += (x[o + 2]! + (u[o + 2]! + w * x[o + 2]!) * t) * e;
+      return;
+    }
     for (let i = 0; i < bones.length; i++) bones[i]!.quaternion.slerp(this.snapQ[i]!, keep);
     bones[H.hips]!.position.lerp(this.snapHips, keep);
   }

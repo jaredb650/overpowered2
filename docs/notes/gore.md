@@ -32,7 +32,9 @@ lost its balance on its muscles, everywhere, the game included: the animation st
 knockdown tips it over with its legs and spine locked. It also puts back staggers from before a body caught its balance on
 its muscles (`stand.ts`): every stagger is the animation's, on its springs. `balancer=1` puts back the closed-loop balancer
 (`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
-formula poses instead of its animation. See "On its feet: the animation under the body again".
+formula poses instead of its animation. See "On its feet: the animation under the body again". `physai=0` puts back
+"on its muscles means out of the fight" (gore overhaul 2, stage 4a), everywhere, the game included: the AI waits while gore
+has a body on its feet, and the body is handed back or falls within 2.5 s. See "Still fighting on its muscles".
 
 ```
 node tools/shot.mjs --url "/?sandbox=gore&scenario=blast&hold=1" --wait 9000 --out tools/out/blast.png \
@@ -280,6 +282,152 @@ Kept from the balancer's time: the round's push on the body as it is taken (`Kno
 it), the raised budgets (`GoreTuning.maxStanding` 10 and the rest) and `STUMBLE_RANGE` 35 m. The animation-following body
 still refuses uneven ground (`StandTuning.uneven`), where the balancer stepped onto a 0.3 m step; feeding it the balancer's
 foot raycasts is the audit's stage 5.
+
+### Still fighting on its muscles (gore overhaul 2, stage 4a, 2026-12-02)
+
+Until now "on its muscles" meant "out of the fight": the AI waited while gore had the body (`EnemyManager.updateEnemy`
+returned on `downed`), and a body catching its balance was handed back or fell within 2.5 s. Now a hard stagger where the
+player can see it puts the body on its muscles **led**: the enemy goes on thinking, moving, aiming and shooting, and gore's
+body follows the animation, which stands where the AI has the enemy. **Switch: `?physai=0`** (`DevFlags.physAi`) is the game
+of before. Use the same value on every screen in co-op.
+
+**Who does what.**
+
+- `damage.ts` asks for it: `standFrom` passes `stumble: { seconds, budget, led: true }` (`KnockdownOptions`). When gore
+  says the body is led (`DownedBody.led`), the enemy gets `physical = true` and is **not** `downed`: its stagger, its reel,
+  its shove and its place stay the AI's, exactly as on a stagger the animation plays.
+- `EnemyManager` runs the enemy as any other. `place` does not write the root: it calls `gore.steer(char, position, yaw,
+  reeling)`. `animate` still tells the animator how it moves and aims (`setLocomotion`) but does not run it: gore does
+  (`MuscleState.sampleCollapse`), against the place it was told. `syncPhysical` reads `DownedBody.strength` into
+  `Enemy.bodyStrength` each frame.
+- Gore (`CollapseDrive.steer`, `Stand.led`): the ghost root is the AI's place, the drive's drift is how fast that is going
+  (eased at 10/s, so a reel that starts in a frame is not read as momentum to catch), and everything else is the
+  catching-balance drive above: joint targets from the animator, the hold under the hips, pins on the ankles and chest.
+
+**The strength** is `Stand.support`, 0..1, as before: it eases at 8/s toward the lesser of its budget and its balance. What
+is new for a led body: nothing runs on a clock. While the stagger plays (`reeling`, the AI's `stagger > 0`) catch steps cost
+0.06 each and nothing comes back, as before. After it, walking costs nothing and the budget comes back at
+`StandTuning.regain` (0.6 a second) once `regainAfter` (0.35 s) has gone by with no hit. Its arms, spine and head hang as
+slack as it is weak (`ledSlack`: 0.55 of their hold with no strength left).
+
+**The gates** (`mayAim`, `moveShare` in `stand.ts`; `StandTuning.aimFrom`, `moveFrom`, `moveFull`):
+
+| Strength | What the AI may do |
+|---|---|
+| under 0.5 | No aimed fire: it starts no attack, and one under way (wind-up or burst) stops on that frame |
+| 0.5 to 1 | It fires, as wide as it is loose: `Enemy.shaken` is at least `(1 - strength) / 0.5 × 0.8`, so at 0.5 it fires about as wide as on a round just taken, and true again at 1 |
+| under 0.3 | It does not move on purpose (the reel and a shove still carry it) |
+| 0.3 to 0.6 | It walks at a growing share of its speed; from 0.6 at all of it |
+
+**Who is the truth: the 0.3 m rule.** The AI's place is the truth while the hips are within `StandTuning.knockOut` (0.3 m)
+of where the animation has them. Past that the budget drains, at `gapDrain` (3 a second) once they are `gapFull` (0.45 m)
+away, and 0.6 m away (`gapLost`) the body is let go at once. When the strength is under `spent` (0.1), or the body has
+really lost it (its weight past its feet, leaning 0.8 rad off its animation, its legs gone), it falls where it is, on the
+same ragdoll, and from that frame the body is the truth: gore says `led: false`, `syncPhysical` calls `DamageModel.offFeet`
+and the enemy is `downed` like any knockdown, placed from the body until it gets up. Nothing is teleported either way: the
+animation's root never leaves the AI's place while it is led, and a fallen body is never pulled back.
+
+**Hits on a led body** go through the reaction rule again (`DamageModel.respond`; before, every hit on a body gore had was
+`hitWhileDown`):
+
+- A flinch: `hitLed` lands the round on the body, takes the share of health it cost off the budget (`Stand.hit`), and gives
+  the flinch and the hand to the wound to the animation the body follows (`CollapseDrive.react`). No struck part on
+  springs: the real body is it.
+- A further stagger: the AI reels again where it stands (`stagger`, the animator's `stumble` called with the root put where
+  the animation stands: `gore.present` / `unpresent`), and a hard one leaves it no more than a fresh body would have
+  (`Gore.strikeLed` lowers the budget to `standBudget × strengthBudget`).
+- A fall it will not catch: the stand becomes a stumble that can only end on the floor (`MuscleState.failStand`), and the
+  enemy is `downed` from that frame.
+- Felled or thrown (a heavy hit, a kick, a body check, a head hit that knocks it cold): the same ragdoll falls as a fresh
+  knockdown would (`Gore.strikeLed`: a new `Reflex`, the trunk locked and tipped, the limbs thrown, a kick's launch as a
+  shove on the whole body). A blast that reaches it throws it, as it does any stumbling body.
+- Killed: it dies on its feet from the motion it was in (`dieStanding`), as a body catching its balance did.
+
+**Handed back** when it is calm: strength at 0.97 or over, 0.35 s since the last hit, hips within 0.1 m of the animation's,
+the line from hips to chest within 0.2 rad of it and the body moving within 0.6 m/s of it, for 0.2 s. `handStanding` puts
+the root at the ghost (the AI's place) and `HumanoidAnimator.resume` takes over: nothing in the animator is reset (it never
+stopped), and what the body was off by fades as a critically damped spring let go at the speed it was changing
+(0.3 s, `StandTuning.ledBlend`). Blended out of a still pose, as `blendFrom` does, a foot in mid-swing stopped dead: 0.07 to
+0.1 m in the frame at 3 m/s. `EnemyManager` adds no stagger: the AI was already acting.
+
+**Given back at once** (`gore.giveBack`, from `syncPhysical`) when the AI does something a body on its muscles cannot
+follow: in the air (a leap, a pad), frozen, pinned, arriving, getting up, on fewer than two legs, crawling, or no longer near
+and in view (level of detail 2 or more on this screen). And by gore itself onto stairs or a ledge: where the floor under
+the animation is more than 0.15 m off the AI's floor a body with half its strength or more is handed back there, and a
+weaker one trips, as before. Feet on the real floor are stage 4b's.
+
+**Speed.** A body its AI leads is taken at up to 9 m/s (`STAND_MAX_SPEED_LED`; 5 before, when its animation drifted off at
+the reel alone and a Trooper shot along its walk lost its feet without a step).
+
+**Measured** (`src/gore/led.test.ts`, real Rapier and the real animator; `src/enemies/physical.test.ts`, the real manager,
+damage model, movement and attacks with gore counted):
+
+| | |
+|---|---|
+| Held on its muscles for 8 s at 0 / 1.5 / 3 / 4.5 m/s: hips off the animation's at most | 0.03 / 0.05 / 0.07 / 0.09 m, strength never under 0.95, distance covered within 0.04 m |
+| Turning a quarter turn a second at 2.5 m/s for 6 s | hips within 0.07 m |
+| A hard stagger (strength 0.6) at a 2.5 m/s walk, six headings | caught 6 of 6; least strength 0.48 to 0.54; may aim again 0.8 to 0.95 s after the hit; handed back at 2.0 to 2.4 s |
+| The hardest stagger (0.85, reel 3.3 m/s) at 4.5 and 5.5 m/s, six headings each | caught 11 of 12 |
+| A light round every 0.5 s for 6 s | on its muscles and on its feet throughout (no clock); handed back 0.5 s after the last |
+| An SMG round every 0.1 s (a tenth of its health each) | strength gone and off its feet at 1.05 s, same ragdoll |
+| Its AI walks on through a gap the body cannot pass | hips past 0.3 m at frame 32, strength 1.00 falling to 0.82 over 11 frames, let go at 0.62 m; the body lies where it was, not where the AI went |
+| Handed back standing / at 1.5 / 3 / 4.5 m/s: most a bone's movement changes on the frame | 0.004 / 0.024 / 0.030 / 0.098 m, against 0.117 / 0.076 / 0.096 m when a foot comes down in its plain walk; root exactly at the AI's place |
+
+On the Test Range (`tools/scripts/led-seq.mjs`, a Trooper strafing at 4.4 m/s and shooting, one hard chest shot, frozen
+clock): on its muscles for 152 frames (2.5 s) and never down; reeling for 1 s, moving again at 1.3 s, a new attack at
+1.55 s and three rounds fired at 2.0 to 2.3 s while still on its muscles; hips never more than 0.12 m from the AI's place;
+least strength 0.35. With `?physai=0` the same shot leaves it rooted for 2.1 s and it fires at 2.3 to 2.5 s. A second
+hard shot 0.5 s after the first fells it on the same body (`LED=again`).
+
+**Cost** (`tools/scripts/led-cost.mjs`: Troopers with their AI on, each kept on its muscles and loosened to strength 0.7,
+600 frames at 1440x900 dpr 2 on the RTX 4090 machine with other jobs running, load 11 to 22, timers of 0.1 ms: rough).
+Median a frame:
+
+| | Physics step | Gore's update | Enemies' update | Net |
+|---|---|---|---|---|
+| 8 on animation | 0.2 ms | 0.0 | 0.4 | |
+| 8 on their muscles (7 at any moment) | 1.0 | 0.5 | 0.1 (the animator now runs in gore) | **+1.0 ms** |
+| 16 on animation | 0.1 | 0.0 | 0.6 | |
+| 16 on their muscles (14.5) | 1.7 | 0.9 | 0.2 | **+2.1 ms** |
+| 8 / 16 on their muscles at Chrome's 2x CPU throttle (about the M1 laptop) | 1.5 / 2.6 | 0.6 / 0.9 | 0.1 / 0.2 | **about +1.5 / +3 ms** |
+
+That is the audit's 0.13 ms a body again. In 4a it is paid only while bodies are loosened (2 to 3 s after a hard hit, at most
+`GoreTuning.maxStanding`, 10, at once), not always.
+
+**Co-op.** Nothing new crosses the wire. Every screen has its own body, and a guest's copy follows the guest's own copy of
+the animation, which stands where the host's positions put it (`EnemyManager.placeReplica` steers it; `replicas.ts` leaves
+a led copy to the normal path). A guest's copy is `told` (`Stand.told`): its strength never goes under 0.4 by itself and it
+never loses its footing to its own physics, so only the host's word takes it off its feet: the host's `down` move for a hit
+that fells a led body or sends it into a fall (moves.ts now sends it when a body stops being led inside a `knockdown` call,
+and a guest's led copy takes it and the host's `stumble`), and for a body that lost its feet by itself the host's `DOWNED`
+flag, at which `replicas.ts` calls `gore.dropStanding`. The host no longer flags a led body as down, so a guest no longer
+sees a standing enemy lying in the `downed` posture when its own copy caught itself first.
+Proofs (`tools/scripts/coop-all.mjs`, loopback, 2 December): the new `led` (`coop-led.mjs`: on its muscles and not downed
+on both screens, the copy within 0.6 m of the host's enemy and on its feet throughout, both handed back standing within
+0.35 m of each other, a second hard hit that fells the host's takes the copy down and both get up, and a host's body that
+loses its feet by itself takes the copy down) 17 of 17 checks; `gore-shots` 267, `gore-limbs` 4, `motion-moves` 19,
+`motion-moves/outpost` 3, `fixhits-predict` 11 and `fixhits-pins/prediction-on` 9, all passed. Not run: real WebRTC, a
+bad network, four players.
+
+**Hooks for stage 4b** (all exist and are tested):
+
+- Take a body with no hit: `gore.knockdown(char, { velocity, stumble: { seconds: 1, budget: 1, led: true, keep: true }, hurt,
+  lie, rise })`, then set `enemy.physical = true` (and `riseSeconds`, `dazeSeconds`, which a later fall reads).
+  `keep` stops the calm hand-back; `gore.keepStanding(char, false)` lets it go, `gore.giveBack(char)` hands it back now.
+  `tools/scripts/led-cost.mjs` does exactly this.
+- The one dial is `Stand.budget` (what hits, wounds, fire and blasts should lower) and `Stand.support` (what the body is
+  held at); `DownedBody.strength` and `Enemy.bodyStrength` read it. A resting strength under 1 (dazed, drunk) is a cap on
+  `regain` in `Stand.advance`.
+- Feet on the real floor: `MuscleState.readPins` is where each ankle's target is read from the animation; a raycast there
+  (the balancer's, `balancer.ts`) replaces the `levelUnder` check in `Gore.update` that hands a led body back on stairs.
+- Budgets: `GoreTuning.maxStanding` (10) and `maxKnockdowns` (12) cap how many are on their muscles.
+- Known for 4b: led bodies collide with each other and with corpses like any ragdoll. Sixteen Troopers crowding one spot on
+  their muscles tripped over each other now and then (about 1 of 16 down at any moment in the cost run), which stage 4a
+  hardly meets but always-on will.
+
+Sheets: `LED=run|walk|stand|down|again|fire node tools/sheet.mjs --port <yours> --url "/?map=range" --script
+tools/scripts/led-seq.mjs --frames 36 --every 96 --cols 6 --dpr 2 --w 1440 --h 900 --crop 560,270,320,340 --out <file>`;
+the same script with `LED_TRACE=300` under `tools/shot.mjs` prints the numbers.
 
 ### The ragdoll budget
 

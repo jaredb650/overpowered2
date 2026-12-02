@@ -178,6 +178,18 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
 
 - **4a (Fable, high):** an enemy keeps thinking, moving and shooting while his body is physical; the AI position is the
   truth while the strength is high and the hips are within 0.3 m, past that the body is.
+  **Done (`?physai=0` for the old; `docs/notes/gore.md`, "Still fighting on its muscles").** A hard stagger where the
+  player sees it puts the body on its muscles and the enemy stays in the fight: the AI's place is where the body's
+  animation stands, and gore runs the animator. Strength is one number, 0 to 1: under 0.5 no aimed fire (and wider fire
+  up to 1), under 0.3 no moving on purpose, slower walking up to 0.6. Hips more than 0.3 m off drain it (gone in about
+  a third of a second at 0.45 m; let go at once at 0.6 m), and with none left the body falls where it is and is the
+  truth. No 2.5 s clock: strength comes back at 0.6 a second after the stagger, and once it is full and the body calm it
+  is handed back mid-stride with a fade that keeps its speed. On the Test Range a Trooper strafing at 4.4 m/s takes a
+  hard chest shot, never goes down, moves again at 1.3 s and fires three rounds at 2.0 to 2.3 s while still on its
+  muscles (before: rooted 2.1 s). Cost about 0.13 ms a body: 8 about +1.0 ms, 16 about +2.1 ms here; at Chrome's 2x
+  throttle (about the M1) about +1.5 and +3 ms. Co-op: nothing new on the wire; a guest's copy falls only on the host's
+  word. Hooks for 4b are listed in the note. Left for 4b: stairs and ledges hand a loosened body back to its animation
+  (or trip a weak one), and bodies on their muscles in a tight crowd trip over each other now and then.
 - **4b (Opus, high):** the nearest enemies in view are always physical at strength 1 (6 to 8 on a laptop, up to 16 on the
   dev PC, a quality setting); one strength dial that hits, wounds, fire and blasts lower and time raises (dazed = low,
   death = 0), retiring the separate sway and flinch springs for near bodies; feet pinned to the real floor (the

@@ -88,6 +88,12 @@ const HEAD_COST = 2;
  */
 const STAND_MAX_SPEED = 5;
 const STAND_MAX_SPEED_BALANCER = 11;
+/**
+ * The same for a body its AI goes on running (stage 4a): the animation it follows goes where the AI goes, at the AI's
+ * speed, so its walk is not momentum to catch. A Trooper shot along a 5.5 m/s run, reeling at 3.3 on top (8.8 m/s), kept
+ * its feet 11 times in 12 over six headings (`src/gore/led.test.ts`, "at a run"); past this it staggers on its animation.
+ */
+const STAND_MAX_SPEED_LED = 9;
 /** What full strength adds to a catch step. */
 const REEL_GAIN = 1.4;
 /** Sideways push toward a weak leg added to a stagger's unit direction, times what its wounds took off it: up to 39°. */
@@ -133,10 +139,12 @@ interface Knock {
   launch?: THREE.Vector3;
   /** With `stumble`: the hit's flinch and hand to the wound, for the animation the body follows once taken (`KnockdownOptions.react`). */
   react?: React;
+  /** With `stumble` and `budget`: its AI goes on running while gore has it on its feet (stage 4a, `KnockdownOptions.stumble.led`). */
+  led?: boolean;
 }
 type React = NonNullable<KnockdownOptions['react']>;
 const _react: React = { bone: 0, dir: new THREE.Vector3(), point: new THREE.Vector3(), flinch: 0, hold: 0, guard: 0 };
-const _stumble: { seconds: number; budget?: number } = { seconds: 0 };
+const _stumble: NonNullable<KnockdownOptions['stumble']> = { seconds: 0 };
 /**
  * Char a body takes for losing all of its health to fire, and the least a death by fire leaves (`DevFlags.fire`). Less than
  * all of it, so the corpse has something left to blacken as it burns on.
@@ -399,6 +407,7 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.launch = launch;
   _knock.torque = torque;
   _knock.react = undefined;
+  _knock.led = false;
   return _knock;
 }
 
@@ -1737,8 +1746,8 @@ export class DamageModel {
    * used to drop on the frame (`?carry=0`).
    */
   private diesOnFeet(e: Enemy, d: DamageInfo, force: number): boolean {
-    const standing = e.downed && DevFlags.carry && this.w.ctx.gore.downed(e.char)?.standing === true;
-    return DIES_ON_FEET.has(d.type) && !d.ragdollTorque && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!e.downed || standing) && e.rising <= 0
+    const standing = (e.downed || e.physical) && DevFlags.carry && this.w.ctx.gore.downed(e.char)?.standing === true;
+    return DIES_ON_FEET.has(d.type) && !d.ragdollTorque && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!(e.downed || e.physical) || standing) && e.rising <= 0
       && (!e.airborne || standing) && !e.pinned && !e.def.machine;
   }
 
@@ -1974,6 +1983,21 @@ export class DamageModel {
     const felt = profile.pain > 0;
     const blast = d.type === 'explosive';
     const hasWounds = Boolean(this.m.outpost?.wounds.bodyOf(e));
+    if (r.level === 'flinch' && e.physical) {
+      // On its muscles and still fighting (stage 4a): the round lands on the body, costs it what it took of its health, and
+      // the animation it follows takes the flinch and the hand to the wound. No struck part on springs: the real body is it.
+      let hold = 0;
+      let guard = 0;
+      if (felt && !armoured && DevFlags.clutch && this.w.now >= e.clutchAt && amount >= e.maxHealth * CLUTCH.share) {
+        e.clutchAt = this.w.now + CLUTCH.gap;
+        const share = clamp(amount / e.maxHealth);
+        if (blast || region === 'head') guard = CLUTCH.guard + share;
+        else if (!hasWounds) hold = Math.min(CLUTCH.most, CLUTCH.seconds + share * CLUTCH.perShare);
+      }
+      this.hitLed(e, d, bone, force, clamp(amount / e.maxHealth), reactOf(bone, d.dir, d.point, flinch, hold, guard));
+      if (!armoured) this.cryOut(e);
+      return;
+    }
     if (r.level === 'flinch') {
       anim.flinch(bone, d.dir, flinch, d.point);
       if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
@@ -2032,6 +2056,25 @@ export class DamageModel {
     const onFeet = this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
     const guard = felt && (blast || region === 'head') ? 0.5 + r.strength * 0.5 : 0;
     const hold = felt && !guard && !armoured && !hasWounds ? 0.7 + r.strength : 0;
+    if (e.physical) {
+      // Already on its muscles and still fighting (stage 4a): it staggers again where it stands, on the same body. The AI
+      // reels as on any stagger, the animation the body follows is given the stumble and the flinch, and the round lands on
+      // the body. A hard one leaves it no more to catch itself with than a fresh body would have; a fall it does not catch.
+      if (r.tripped) {
+        _v.copy(e.velocity);
+        e.reel.copy(_v);
+        e.velocity.set(0, 0, 0);
+        this.stagger(e, seconds, _v.normalize(), r.strength, bone, 0);
+      } else this.stagger(e, seconds, d.dir, r.strength, bone, profile.reel);
+      e.shock *= SHOCK_AFTER_STAGGER;
+      const react = reactOf(bone, d.dir, d.point, flinch, hold, guard);
+      const share = clamp(amount / e.maxHealth);
+      if (r.level === 'fall') {
+        // Onto the floor from here: the stand becomes a stumble that can only end there, or the timer if nobody sees it.
+        if (!this.fallFrom(e, r.tripped ? e.reel : this.towardWeakLeg(e, d.dir), r.strength, bone, profile, undefined, d.point, entryForce, react)) this.hitLed(e, d, bone, force, share, react);
+      } else this.hitLed(e, d, bone, force, share, react, r.strength >= STAND_FROM ? standBudget(r.strength) : undefined);
+      return;
+    }
     // Under the balancer (`?balancer=1`), enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
     // `measureAnimVelocity` captures true pre-hit momentum instead of double-counting animator kicks on top of real r x J.
     const tryBalancer = DevFlags.balancer && onFeet;
@@ -2124,12 +2167,14 @@ export class DamageModel {
    */
   private standFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, point?: THREE.Vector3, force?: number, react?: React): boolean {
     if (!this.seenStanding(e) || e.fallIn > 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return false;
-    const most = DevFlags.balancer ? STAND_MAX_SPEED_BALANCER : STAND_MAX_SPEED;
+    const most = DevFlags.balancer ? STAND_MAX_SPEED_BALANCER : DevFlags.physAi ? STAND_MAX_SPEED_LED : STAND_MAX_SPEED;
     if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > most) return false;
     _fall.copy(dir).setY(0);
     if (_fall.lengthSq() < 1e-6) return false;
     const how = knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force);
     how.react = react;
+    // Its AI goes on running while gore has it on its feet (stage 4a). The balancer has no animation for it to lead.
+    how.led = DevFlags.physAi && !DevFlags.balancer;
     return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how);
   }
 
@@ -2390,6 +2435,10 @@ export class DamageModel {
     if (how?.stumble) {
       _stumble.seconds = how.stumble;
       _stumble.budget = how.budget;
+      _stumble.led = how.led === true && how.budget !== undefined;
+      // A co-op guest's copy stays on its feet until the host says its own has fallen.
+      _stumble.told = _stumble.led && !this.facts;
+      _stumble.keep = false;
       o.stumble = _stumble;
       o.react = how.react;
     } else o.stumble = o.react = undefined;
@@ -2414,8 +2463,28 @@ export class DamageModel {
       e.fallIn = 0;
       return false;
     }
+    // Led (stage 4a): gore has the bones and the enemy is still in the fight. Its stagger, its reel and its place stay the
+    // AI's, as on a stagger the animation plays, and gore's body follows them (`EnemyManager.syncPhysical`).
+    const down = ctx.gore.downed(e.char);
+    if (down?.led) {
+      e.physical = true;
+      e.bodyStrength = down.strength;
+      e.fallIn = 0;
+      return true;
+    }
+    this.offFeet(e);
+    return true;
+  }
+
+  /**
+   * Gore has the body and it is off its feet, or about to be: nothing here moves or poses it until it comes back. Also for a
+   * led body that has lost its feet by itself (stage 4a, `EnemyManager.syncPhysical`): from there the body is the truth.
+   */
+  offFeet(e: Enemy): void {
     if (e.attack) finishAttack(e, this.w, true);
     if (e.pinned) dropOff(e);
+    e.physical = false;
+    e.bodyStrength = 1;
     e.downed = true;
     e.airborne = true;
     e.ballistic = false;
@@ -2424,7 +2493,47 @@ export class DamageModel {
     e.reel.set(0, 0, 0);
     e.push.set(0, 0, 0);
     e.velocity.set(0, 0, 0);
-    return true;
+  }
+
+  /**
+   * A round, or a further stagger, on a body gore has on its feet with its AI still running (stage 4a). It lands on the
+   * body itself, costs it `cost` of what it has left to stay up with (the share of its health the hit took), and the
+   * animation it follows takes the flinch and the hand to the wound (`react`). With a `budget` it is a hard stagger: the
+   * body has no more left than a fresh one would have to catch it with.
+   */
+  private hitLed(e: Enemy, d: DamageInfo, bone: number, force: number, cost: number, react: React, budget?: number): void {
+    const m = this.m;
+    const o = m.knockOptions;
+    // A blast reaches the body by itself (`Physics.radialImpulse`), and fire and shock push nothing.
+    if (AREA_TYPES.has(d.type)) o.impulses = undefined;
+    else {
+      const i = m.knockImpulses[0]!;
+      i.bone = bone;
+      i.point.copy(d.point);
+      i.impulse.copy(d.dir).multiplyScalar(force);
+      i.torque = d.ragdollTorque;
+      o.impulses = m.knockImpulses;
+    }
+    o.impact = undefined;
+    o.topple = undefined;
+    o.knockout = false;
+    if (budget !== undefined) {
+      _stumble.seconds = StandTuning.maxSeconds;
+      _stumble.budget = budget;
+      _stumble.led = true;
+      _stumble.told = !this.facts;
+      _stumble.keep = false;
+      o.stumble = _stumble;
+    } else o.stumble = undefined;
+    o.react = react;
+    o.cost = cost;
+    o.strength = this.strengthOf(e);
+    o.roll = undefined;
+    const wound = m.knockWound;
+    wound.bone = bone;
+    wound.point.copy(d.point);
+    o.wound = wound;
+    this.w.ctx.gore.knockdown(e.char, o);
   }
 
   /** It keeps taking hits on the floor, and every one lands on the body as it lies. */
@@ -2480,7 +2589,11 @@ export class DamageModel {
     const anim = e.char.anim;
     if (dir && anim.stumble) {
       dir = this.towardWeakLeg(e, dir);
+      // On its muscles (stage 4a) the ragdoll has the root: the stumble reads its yaw, so it is put where the animation
+      // stands for the call.
+      const led = e.physical && this.w.ctx.gore.present?.(e.char) === true;
       anim.stumble(dir, strength, bone);
+      if (led) this.w.ctx.gore.unpresent?.(e.char);
       const speed = reel * (1 + strength * REEL_GAIN);
       e.reel.x += dir.x * speed;
       e.reel.z += dir.z * speed;
