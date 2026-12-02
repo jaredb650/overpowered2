@@ -72,7 +72,7 @@ const _smart = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 /** Socket names of a gun's barrels after the first, which is `muzzle`. */
-const BARRELS: readonly string[] = ['muzzle', 'muzzle1', 'muzzle2', 'muzzle3'];
+const BARRELS: readonly string[] = ['muzzle', 'muzzle1', 'muzzle2', 'muzzle3', 'muzzle4', 'muzzle5'];
 /** Aim past which a magnified optic's `inner` part is hidden (ModLook.inner). */
 const INNER_AT = 0.85;
 const _a = new THREE.Vector3();
