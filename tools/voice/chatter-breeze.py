@@ -179,14 +179,14 @@ def word_errors(ref, hyp):
     return d[len(h)], len(r)
 
 
-def letters(t):
+def letters(t, keep_s=False):
     """A text as one run of letters: numbers and radio spellings spelled out, interjections and apostrophes dropped. "Pin's out" and
     "Pins out", "Dammit" and "Damn it", "back blast" and "backblast" agree."""
     out = []
     for w in bl.words(t):
         w = SPELL.get(w, w)
+        if not keep_s: w = re.sub(r"'s$", '', w)  # "he's switched" is heard "he switched"; "Beam's back" is heard "Beams back"
         if INTERJ.match(w): continue
-        w = re.sub(r"'s$", '', w)  # "he's switched" is heard "he switched"
         out.append(re.sub(r"[^a-z0-9]", '', w))
     return ''.join(out)
 
@@ -204,8 +204,7 @@ def edit_distance(a, b):
 
 def letters_agree(ref, heard):
     """The same run of letters, give or take one letter in twelve (so a short line must be exact)."""
-    a, b = letters(ref), letters(heard)
-    return edit_distance(a, b) <= len(a) // 12
+    return any(edit_distance(letters(ref, ks), letters(heard)) <= len(letters(ref, ks)) // 12 for ks in (False, True))
 
 
 def allowed_errors(n, loud):
@@ -339,7 +338,7 @@ def seed_for(file, k):
     return int(hashlib.sha1(f'{file}#{k}'.encode()).hexdigest()[:7], 16)
 
 
-def make(job, args, work, led_lock):
+def make(job, args, work, led_lock, depth=0):
     """Generate takes until one passes. Writes the clip when it does, else logs the failure. Returns a result dict."""
     out = os.path.join(args.out, job['file'])
     best = None
@@ -357,8 +356,17 @@ def make(job, args, work, led_lock):
         m = bl.encode(best['x'], out, job['lufs'])
         if m['peak'] > -1.0:
             m = bl.encode(best['x'] * 0.85, out, job['lufs'] - 1.0)
-        res.update(ok=True, lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), dur=round(m['dur'], 2))
-        if job['row'].get('hold') and m['dur'] + 0.1 > job['row']['hold']:
+        if args.post_check:  # the take as the game will play it: read the written MP3 back (32 kbit/s can turn "Moth" into "Moss")
+            ok2 = check_take(bl.decode(out), job['text'], job['row'])[0]
+            if not ok2:
+                os.remove(out)
+                if depth < 3:
+                    a2 = argparse.Namespace(**dict(vars(args), cfg_shift=args.cfg_shift + 2 * (depth + 1)))
+                    return make(job, a2, work, led_lock, depth + 1)
+                best['ok'] = False
+                best['reasons'] = best['reasons'] + ['mp3 read back fails']
+        res.update(ok=best['ok'], reasons=best['reasons'], lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), dur=round(m['dur'], 2))
+        if best['ok'] and job['row'].get('hold') and m['dur'] + 0.1 > job['row']['hold']:
             res['hold_short'] = job['row']['hold']
     else:
         res.update(ok=False)
@@ -441,6 +449,7 @@ def main():
     ap.add_argument('--workers', type=int, default=4, help='requests at once: half the server\'s --parallel (a directed stream is two)')
     ap.add_argument('--tries', type=int, default=5)
     ap.add_argument('--cfg-shift', type=int, default=0)
+    ap.add_argument('--post-check', action='store_true', help='after writing a clip, read the MP3 back through the check and make it again if it fails')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--manifest', action='store_true')
     ap.add_argument('--recheck', action='store_true')
