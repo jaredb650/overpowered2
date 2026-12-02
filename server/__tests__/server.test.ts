@@ -1221,7 +1221,7 @@ describe('pickups', () => {
   });
 
   it('holds no starter gun on any pad of any map, and hands out nothing under Instagib', () => {
-    const starters = new Set(['smg', 'gimlet', 'harrow', 'bodkin', 'flail', 'shotgun', 'thresher', 'deuce', 'billhook', 'rivet', 'judge', 'ultramag', 'autoraffica']);
+    const starters = new Set(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail', 'shotgun', 'thresher', 'deuce', 'billhook', 'rivet', 'judge', 'ultramag', 'autoraffica']);
     for (const map of Object.values(PVP_MAP_LAYOUTS)) for (const p of map.weaponPickups) expect(starters.has(p.weapon), `${map.mapId} ${p.id}`).toBe(false);
     const { system, add, run } = rig({}, { weapons: false });
     expect(system.pads.every(p => p.state === 'gone')).toBe(true);

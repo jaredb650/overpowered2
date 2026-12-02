@@ -145,9 +145,11 @@ export const PVP_WEAPON_STATS: Readonly<Record<PvpWeaponStatId, PvpWeaponStats>>
   gimlet: gun({ damage: 20, rpm: 800, headshotMult: 1.8, ...fall(60, 140, 0.75), magSize: 30, reserveAmmo: 120 }),
   // 6 / 4 at 600 a minute: 0.50 s / 0.30 s, all of it at any range.
   harrow: gun({ damage: 26, rpm: 600, headshotMult: 1.9, ...fall(150, 250, 0.9), magSize: 24, reserveAmmo: 96, vehicleMult: 0.15 }),
+  // The Shear: 6 / 4 at 600 a minute, 0.50 s / 0.30 s, and it holds to 75 m. Its opening pair at 1,800 a minute is not modelled.
+  shear: gun({ damage: 26, rpm: 600, headshotMult: 1.8, ...fall(75, 160, 0.8), magSize: 30, reserveAmmo: 120 }),
   // 12 / 7 at 1,200 a minute: 0.55 s / 0.30 s. Its darts go past armor.
   bodkin: gun({ damage: 13, rpm: 1200, headshotMult: 1.8, ...fall(70, 150, 0.8), magSize: 24, reserveAmmo: 96, armorPiercing: true }),
-  // The Flail, a rifle by the owner's decision. 9 / 5: 0.60 s / 0.30 s, the slowest kill of the five, for a belt of 100.
+  // The Flail, a rifle by the owner's decision. 9 / 5: 0.60 s / 0.30 s, the slowest kill of the six, for a belt of 100.
   flail: gun({ damage: 17, rpm: 800, headshotMult: 1.8, ...fall(50, 120, 0.7), magSize: 100, reserveAmmo: 200, fireMoveMult: 0.85 }),
 
   // ---- Shotguns (key 2). Damage is a pellet's; the spread is the game's own. ----

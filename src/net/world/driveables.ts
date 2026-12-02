@@ -1013,7 +1013,7 @@ export class Driveables implements WorldModule {
     if (value.k === 'flare') {
       ctx.fx?.sparks?.(_a, _up, 18, 0xffe484);
       ctx.fx?.smoke?.(_a, 0xffe9b5, 1.3, 1.4);
-      ctx.audio?.play?.('flare_pop', { position: _a, volume: 0.75 });
+      ctx.audio?.play?.('veh_flare_pop', { position: _a, volume: 0.75 });
       return;
     }
     if (validVec(value.b)) {

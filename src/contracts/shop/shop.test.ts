@@ -131,11 +131,13 @@ describe('the break', () => {
 });
 
 describe('locks', () => {
-  it('opens in every endless survival game but Outpost Defense, which has its own shops', () => {
-    const endless = CONTRACTS.filter(c => !c.mission && !c.economy).map(c => c.id);
+  it('opens in every endless survival game but Outpost Defense and Dogfight, which have their own shops', () => {
+    // Dogfight sells from its own Carrier Defense terminal for combat credits (src/enemies/dogfight/terminalUi.ts).
+    const endless = CONTRACTS.filter(c => !c.mission && !c.economy && c.id !== 'dogfight').map(c => c.id);
     expect([...SHOP_CONTRACTS].sort()).toEqual(endless.sort());
     expect(SHOP_CONTRACTS).toContain('outpost');
     expect(SHOP_CONTRACTS).not.toContain('defense');
+    expect(SHOP_CONTRACTS).not.toContain('dogfight');
   });
 
   it('lists every player weapon: the caches\' guns for sale, the issued ones as issued, each with a price, a wave and a line', () => {

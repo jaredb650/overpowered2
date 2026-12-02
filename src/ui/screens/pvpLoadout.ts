@@ -88,6 +88,7 @@ const GUN_ROLE: Readonly<Record<PvpStarterWeaponId, string>> = {
   smg: 'Close-quarters shredder. Lightest handling; fades at range.',
   gimlet: 'Mid-range carbine. Holds its damage a long way out.',
   harrow: 'Battle rifle. Full damage at any range, through thin cover.',
+  shear: 'Hyperburst rifle. Every pull opens with two rounds as one.',
   bodkin: 'Flechette bullpup. Its darts go past armor.',
   flail: 'Belt-fed machine gun. Slower on your feet while it fires.',
   shotgun: 'Pump action. One shell point-blank; loads a shell at a time.',

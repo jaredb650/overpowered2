@@ -1095,7 +1095,9 @@ export class ChunkField {
 
   clear(): void {
     if (!this.ready) return;
-    for (let i = this.aliveList.length - 1; i >= 0; i--) this.retire(this.aliveList[i]!);
+    // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
+    // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
+    for (const c of this.all) if (c.alive) this.retire(c);
     this.ghosts.length = 0;
     for (const kind of this.shadowKinds) {
       const mesh = this.meshes.get(kind);

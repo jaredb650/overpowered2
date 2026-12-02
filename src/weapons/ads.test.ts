@@ -38,8 +38,10 @@ function pelletAngles(shots: number): number[] {
   for (let i = 0; i < shots; i++) {
     r.tap('fire');
     r.run(WEAPONS.shotgun.interval + 0.3); // past the refire and the kick settling, so the cone measured is the sight's alone
+    // Never empty: an empty pump reloads, a reload lowers the sights, and a pull then cuts the reload short from the hip.
+    r.weapons.refillMagazines();
   }
-  r.weapons.refillMagazines();
+  r.combat.fireRay = fire;
   return angles;
 }
 

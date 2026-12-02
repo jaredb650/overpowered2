@@ -37,7 +37,7 @@ export type PvpMutatorId = 'instagib' | 'air_superiority' | 'no_streaks' | 'pure
 export type PvpBrainChipId = 'sonar' | 'thermal' | 'kata' | 'jammer';
 
 /** Key 1. The Flail is here by the owner's decision: a starter, not a pickup. */
-export type PvpRifleId = 'smg' | 'gimlet' | 'harrow' | 'bodkin' | 'flail';
+export type PvpRifleId = 'smg' | 'gimlet' | 'harrow' | 'shear' | 'bodkin' | 'flail';
 /** Key 2. */
 export type PvpShotgunId = 'shotgun' | 'thresher' | 'deuce' | 'billhook';
 /** Key 3. */

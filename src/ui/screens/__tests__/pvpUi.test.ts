@@ -239,7 +239,7 @@ function openLoadout(over: Partial<Parameters<PvpLoadoutScreen['show']>[0]> = {}
 describe('the loadout rules, with no screen', () => {
   it('the Flail is in the rifle pool and in no other', () => {
     const pool = (slot: string) => PVP_GUN_SLOTS.find(s => s.slot === slot)!.pool as readonly string[];
-    expect(pool('rifle')).toEqual(['smg', 'gimlet', 'harrow', 'bodkin', 'flail']);
+    expect(pool('rifle')).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
     expect(pool('shotgun')).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
     expect(pool('pistol')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica']);
     const l = withGun(PVP_PRESETS[0]!, 'rifle', 'flail');
@@ -416,7 +416,7 @@ describe('PvpLoadoutScreen', () => {
   it('offers the Flail in the rifle slot and nowhere else, and shows the katana as issued', () => {
     const { root, screen } = openLoadout();
     expect(ids(root.all('[data-slot]'), 'data-slot')).toEqual(['rifle', 'shotgun', 'pistol', 'melee']);
-    expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['smg', 'gimlet', 'harrow', 'bodkin', 'flail']);
+    expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
     root.one('[data-gun="flail"]').click();
     expect(screen.loadout.rifle).toBe('flail');
     expect(on(root.one('[data-gun="flail"]'))).toBe(true);

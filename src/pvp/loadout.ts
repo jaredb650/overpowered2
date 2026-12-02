@@ -30,7 +30,7 @@ import type {
 // ---------------------------------------------------------------------------------------------
 
 /** Key 1. The Flail is a starter rifle (owner's decision), not a pickup. */
-export const PVP_RIFLES = ['smg', 'gimlet', 'harrow', 'bodkin', 'flail'] as const satisfies readonly PvpRifleId[];
+export const PVP_RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'] as const satisfies readonly PvpRifleId[];
 /** Key 2. */
 export const PVP_SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const satisfies readonly PvpShotgunId[];
 /** Key 3. */

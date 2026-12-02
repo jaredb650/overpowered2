@@ -15,7 +15,7 @@ import {
 } from '../balance';
 import type { PvpPickupWeaponId, PvpWeaponStatId } from '../types';
 
-const RIFLES = ['smg', 'gimlet', 'harrow', 'bodkin', 'flail'] as const;
+const RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'] as const;
 const SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const;
 const PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica'] as const;
 const STARTERS = [...RIFLES, ...SHOTGUNS, ...PISTOLS];
@@ -124,7 +124,7 @@ describe('the Flail', () => {
     for (const tier of [1, 2, 3] as const) expect(PVP_PICKUP_TIERS[tier].weapons as readonly string[]).not.toContain('flail');
   });
 
-  it('kills as a rifle does, slowest of the five, and slows the player 15% while it fires', () => {
+  it('kills as a rifle does, slowest of the six, and slows the player 15% while it fires', () => {
     const ttk = pvpTimeToKill('flail');
     expect(ttk).toBeGreaterThanOrEqual(0.48);
     expect(ttk).toBeLessThanOrEqual(0.65);

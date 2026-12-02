@@ -476,7 +476,7 @@ Each phase ends with a **runnable, playable milestone** backed by Vitest unit/pr
 ### Locked In (Owner Confirmed)
 - **Starter weapon mods:** Unlimited / unrestricted mods on your chosen Rifle, Shotgun, and Pistol (only physical same-slot exclusions in `src/weapons/mods.ts` apply).
 - **Slow-mo in PVP:** Completely disabled — Focus brain chip, SLOWMO perk, Time Warp capsule, hit-stop, Judge fan slow-mo, and death beat are all off in PVP.
-- **Flail LMG:** Placed in the **Rifle** loadout slot (`smg`, `gimlet`, `harrow`, `bodkin`, `flail`), not a map pickup.
+- **Flail LMG:** Placed in the **Rifle** loadout slot (`smg`, `gimlet`, `harrow`, `shear`, `bodkin`, `flail`), not a map pickup.
 
 ### Defaults Ready to Go (Can Adjust Anytime)
 - **Health / TTK:** 150 HP + map armor pickups (~0.55 s rifle TTK, 1-shot sniper/power pickups).
