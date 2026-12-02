@@ -49,6 +49,9 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed and encoded to 44.1 kHz MP3.
 `autoraffica_shot.mp3` (the Autoraffica machine pistol, always suppressed) in `public/audio/sfx/guns` is the owner's own sound too
 (`newAutoRafficaShot.mp3`), mixed down to mono, faded out and cut short.
+`ultramag_mag_release.mp3`, `ultramag_mag_out.mp3`, `ultramag_mag_insert.mp3`, `ultramag_mag_in.mp3` and `ultramag_slide_drop.mp3` (the Ultramag's
+reload: magazine release button, magazine out, magazine going in, magazine clicking home, slide drop; 2026-12-01) in
+`public/audio/sfx/guns` are the owner's own recordings too, trimmed, mixed down to mono, normalised and encoded to 44.1 kHz MP3.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,
