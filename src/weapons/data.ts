@@ -531,11 +531,13 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   mattock: {
     ...BASE, id: 'mattock', name: 'MATTOCK', slot: 2, base: 'shotgun', mode: 'semi',
     magSize: 4, reserve: 20, maxReserve: 40, reloadTime: 2.65, drawTime: 0.34,
-    interval: 0.95, damage: 42, pellets: 8, spread: 0.06, severMult: 3, force: 30,
+    // A wall of buckshot (owner, 2026-12-02): 13 pellets of 32, 416 a blast, in the same 0.06 cone; 42 a pellet of push (+40%).
+    interval: 0.95, damage: 32, pellets: 13, spread: 0.06, severMult: 3, force: 42,
     falloff: { from: 14, to: 34, floor: 0.4 },
     fling: true, bleed: true,
     // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
-    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 1.4,
+    // Impact 1.0 a pellet: 13 of them are a dense wall of hits that still leaves the man readable (1.4 hid him half a second).
+    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 1,
     sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
     // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
     // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.
@@ -551,7 +553,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       rackCues: emptyRackCues(),
     },
     drawSound: 'weapon_draw_heavy',
-    recoil: 1.8, kick: 0.046, shake: 0.06, fovPunch: 4,
+    // Owner, 2026-12-02: more shake. Kick 0.046 to 0.064, shake 0.06 to 0.095, FOV punch 4 to 5.6, and a low rumble
+    // (weapons/mattock.ts RUMBLE). All of it settles inside 0.4 s, well before the next shell (0.95 s, 0.7 greased).
+    recoil: 1.9, kick: 0.064, shake: 0.095, fovPunch: 5.6,
     ads: { zoom: 0.32, time: 0.28 },
   },
   rocket: {

@@ -2521,6 +2521,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);
+    if (mattock) mattock.rumble(def);
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
@@ -2905,6 +2906,7 @@ export class Weapons implements WeaponSystem, Guard {
     holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim), this.riotShield.moveSpeedMult), dt, this.handling);
     // The Mattock's moment of slowed forward movement after a shot on the ground (mattockFire.ts `hold`).
     this.mattockFire?.hold(dt, this.ctx.player);
+    this.mattockFire?.tickRumble(dt);
   }
 
   /**

@@ -589,12 +589,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // Barrels, one or the other. A one-round load (slug, rubber, flash) keeps no spread under either.
   mattockSawn: {
     id: 'mattockSawn', weapon: 'mattock', name: 'Sawn-off barrel', slot: 'barrel',
-    patch: { falloff: { from: 8, to: 22, floor: 0.3 }, drawTime: 0.24 },
+    patch: { falloff: { from: 8, to: 22, floor: 0.3 }, drawTime: 0.24, muzzle: 'mattockSawn' },
     adjust: d => ({ spread: d.spread > 0 ? 0.085 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
   },
   mattockLong: {
     id: 'mattockLong', weapon: 'mattock', name: 'Long barrel with choke', slot: 'barrel',
-    patch: { falloff: { from: 22, to: 45, floor: 0.4 } },
+    patch: { falloff: { from: 22, to: 45, floor: 0.4 }, muzzle: 'mattockLong' },
     adjust: d => ({ spread: d.spread > 0 ? 0.04 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
   },
   mattockTube: { id: 'mattockTube', weapon: 'mattock', name: 'Extended tube', slot: 'mag', patch: { magSize: 6 } },
@@ -710,7 +710,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
   rivetMagwell: magwell('rivet'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
-  mattockFlechette: flechette('mattock'),
+  // The Mattock's 13 pellets would make 46 darts by the shared rule: it keeps 28 darts, each 13 (364 a blast, 0.875 of its
+  // buckshot's 416, the rule's share).
+  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 28, damage: 13 } },
   thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.

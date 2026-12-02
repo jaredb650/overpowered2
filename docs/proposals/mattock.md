@@ -24,7 +24,7 @@ number), `src/weapons/mattockFire.ts` (the shot as the player fires it), `src/we
 
 | | Pump | **Mattock** |
 |---|---|---|
-| Pellets x damage | 6 x 26 = 156 | **8 x 42 = 336** |
+| Pellets x damage | 6 x 26 = 156 | **13 x 32 = 416** (a wall of buckshot; it was 8 x 42 = 336) |
 | Cone (half-angle) | 0.05 | **0.06** (its own; no other shotgun's spread was touched) |
 | Range falloff | none | **full to 14 m, 40% by 34 m** |
 | Pump (time between shots) | 0.55 s | **0.95 s** |
@@ -33,7 +33,7 @@ number), `src/weapons/mattockFire.ts` (the shot as the player fires it), `src/we
 | Draw / aim | 0.2 s / zoom 0.34, 0.2 s | **0.34 s / zoom 0.32, 0.28 s** |
 | Push a pellet | 20 (x6.6 under 6 m) | **30, times 1 to 15 by distance** (below) |
 | Sever | 2.4 | **3.0**; point-blank waist tear **20%** (`BLAST.pointBlankWaistBy`, pump 5%), burst-body chance **8%** a point-blank killing pellet |
-| Kick / shake / FOV punch / gun recoil | 0.014 / 0.02 / 1.6 / 1 | **0.046 / 0.06 / 4.0 / 1.8** (viewmodel spring: back 0.092, lift 0.02, pitch 0.17, no roll, no yaw) |
+| Kick / shake / FOV punch / gun recoil | 0.014 / 0.02 / 1.6 / 1 | **0.064 / 0.095 / 5.6 / 1.9, and a low rumble** (was 0.046 / 0.06 / 4.0 / 1.8) (viewmodel spring: back 0.092, lift 0.02, pitch 0.17, no roll, no yaw) |
 | Casing | red 12-gauge | **brass, the fx's big `cannon` case** (ejected as the forend comes back) |
 | Price / wave | issued | **2000, catalogue wave 8: Endless Humans wave 4 (`lockWave`), Crucible wave 8**. Outpost Defense 1900, box 110 |
 
@@ -47,8 +47,8 @@ corpse or a wall. Then, pellet by pellet:
 
 - **Fling** `f(d) = 1 - smoothstep(3 m, 22 m, d)`: 1 to 3 m, 0.93 at 6 m, 0.69 at 10 m, 0.31 at 15 m, 0.03 at 20 m, 0 past 22 m.
 - **Push** a pellet: `30 x lerp(1, 15, f)`: 450 N·s up close, 30 at range (the pump's is 20).
-- **Spin** (`ragdollTorque`, the Hyper Mag's path in gore): `2.4 x f` plus the bled-momentum bonus, on the **first pellet that
-  reaches each body**, and only if **3 or more** of the pull's pellets reach it (a one-round load always qualifies), and only if
+- **Spin** (`ragdollTorque`, the Hyper Mag's path in gore): `3.8 x f` (was 2.4) plus the bled-momentum bonus, on the **first pellet that
+  reaches each body**, and only if **35% of the pull's pellets, at least 3** reach it (5 of 13, 10 of 28 flechettes; it was 3 of 8) (a one-round load always qualifies), and only if
   `f >= 0.15` (about 17 m). Every other pellet pushes and never spins.
 - The shared point-blank probe still triples sever under 6 m; its flat x6.6 push is replaced by the curve.
 - Measured on the Test Range (`tools/scripts/mattock-live.mjs`, a Trooper, mean of 3): thrown 5.9 m at 2 m, 8.3 m at 5 m,
@@ -150,3 +150,32 @@ The rubber round's and flash shell's daze reach the host as a `daze` status clai
 the hit wire (appended to `LOADS` in `hitWire.ts`, `claims.ts`, `authority.ts`). **Not synced (owner: later):** the fling's spin
 on other screens, and a guest's rubber-round knockdown (the host's `knockdown` is host-only; a guest's rubber hit still staggers
 and dazes through the host).
+
+## 7. Round 4 (owner, 2026-12-02): louder, harder, a wall of buckshot
+
+- **Shot:** the owner's `ks23ImprovedShot.wav` (a real WAV, 44.1 kHz stereo, 1.51 s, peaking at 0 dB with 9 clipped samples). Mono,
+  4 ms lead-in cut, a fade 1.146 to 1.416 s over the hard cut at 1.43 s, then a tanh soft-clip with 8 dB of drive and back to a
+  -1.3 dB peak: its body was noise with a 7.6 dB crest, and the master limiter (-4 dB, ratio 20) let it through quieter than the
+  pump whatever its level; saturated, its crest is 4.1 dB, the pump's. Measured loudness 0.476, on the ladder at **0.72**.
+- **How loud, as heard** (`tools/scripts/mattock-audio-peak.mjs`: each shot alone through the real mixer, the loudest 400 ms out
+  of the limiter): pump -7.8 dB, Thresher -11.6, Deuce -10.8, Billhook -10.2, suppressed pump -16.5, Hyper Mag -8.7, the Mattock
+  **-6.4** (was -11.1). By the catalog's measure (loudness x level, as `shot()` levels guns): pump, Deuce, Billhook 0.41, Thresher
+  0.37, Hyper Mag 0.46, the Mattock **0.72** (was 0.44), +4.9 dB over the pump. Out of the limiter it peaks at -0.7 dB, as every
+  other gun does. The limiter is the ceiling: over a 46 ms window no gun gets past about -4 dB RMS, and the pump is already
+  there; more level buys a fraction of a dB and a deeper dip.
+- **Shake:** kick 0.046 to **0.064**, shake 0.06 to **0.095**, FOV punch 4.0 to **5.6**, gun recoil 1.8 to 1.9, and a rumble
+  (`RUMBLE`: a 13 Hz pitch wobble of 0.0075 rad dying over 0.38 s, on the camera's kick spring). The brake halves kick, shake and
+  rumble (FOV punch x0.6). Everything settles inside 0.4 s: the kick spring in about 0.15 s, the shake's trauma (0.73) in 0.3 s.
+- **Muzzle blast** (`fx/recipes/muzzle.ts` `MATTOCK_BLAST`, on every screen through the shared muzzle flash): a bigger star
+  (0.78 m), four tongues, a whiter second star a frame later, a ring of fire, a burst of smoke with fire in it down the shot,
+  a light of power 22 for 0.09 s. Per barrel: `mattockSawn` the fattest fireball (1.02 m star, five short tongues, 0.3 m ring),
+  `mattockLong` a long jet (two 2.6 m tongues), `mattockBrake` side jets out of the ports (0.62 m) with the smoke thrown sideways.
+- **Pellets:** 13 x 32 = 416 a blast (was 8 x 42), the same 0.06 cone. Impact 1.0 a pellet (was 1.4: thirteen big puffs hid the
+  man for half a second). Flechettes stay 28 darts (the shared rule would make 46), each 13 (364 a blast). Dragon's breath fires
+  13 burning pellets. Plates strip faster (the plate rule counts the blast's pellets). The co-op note carries the count (up to 256).
+- **Fling:** a pellet's push 30 to **42** (+40%); spin 2.4 to **3.8** at full fling, which lifts the top throw speed from 10 to
+  13.5 m/s (`throwShare` now runs to 2, 15 m/s, with a bled jump behind it); the Hyper Mag is unchanged. Measured on the range
+  (a Trooper, mean of 3, metres thrown): 2 m **11.0** (was 5.9), 5 m **11.4** (8.3), 10 m **4.4** (3.3), 15 m **1.1** (1.0),
+  25 m **0** (0). A Brute at 3 m now dies and is thrown 7.8 m (it lived, thrown 5.8). Distance grows with the square of speed,
+  so +35 to 40% speed is the +37 to 87% here.
+- **Not changed:** the PvP pickup row (still 8 pellets there), slugs and rubber bullets (one round), the cone, any other shotgun.

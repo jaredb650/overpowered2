@@ -84,12 +84,13 @@ const TEMPO = tempoFlag !== null && tempoFlag.trim() !== '' && Number.isFinite(N
 /** Joint feel. All rates are 1/seconds, applied through exp() so they do not depend on the step length. */
 /**
  * How far a hit's spin (`ragdollTorque`) lifts the top speed it may throw a body at, from `RagTuning.maxShoveSpeed` (0) to
- * `maxBlastSpeed` (1), reached at 2.2: the Hyper Mag's 2.4 is there. Past 2.4 (the Mattock's spin with the momentum it bled,
- * weapons/mattock.ts) it goes on, half a step a unit, to 1.4: up to 12 m/s.
+ * `maxBlastSpeed` (1), reached at 2.2: the Hyper Mag's 2.4 is there. Past 2.4 (the Mattock's spin, weapons/mattock.ts: 3.8 up
+ * close, more with the momentum it bled) it goes on, half a step a unit, to 2: 1.7 (13.5 m/s) for the Mattock point blank, up to
+ * 15 m/s with a bled jump behind it.
  */
 export function throwShare(torque: number): number {
   if (torque <= 2.4) return Math.min(Math.max(torque / 2.2, 0), 1);
-  return Math.min(1 + (torque - 2.4) * 0.5, 1.4);
+  return Math.min(1 + (torque - 2.4) * 0.5, 2);
 }
 
 export const RagTuning = {

@@ -14,9 +14,9 @@ import { CG, type Ctx, type PlayerSystem } from '../core/contracts';
 import type { EnemyInstance, ShotResult, ShotSpec } from '../core/gameplay';
 import { lerp, randomInCone } from '../core/math';
 import { MOVE } from '../player/tuning';
-import { TUNING, type WeaponDef } from './data';
+import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
-import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt } from './mattock';
+import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, rumbleAt, spinNeeds } from './mattock';
 
 /** Pellets a pull is planned for: the flechette load's 28 with a perk's extra on top. Past it, pellets push as at range. */
 const MAX = 64;
@@ -57,7 +57,30 @@ export class MattockFire {
 
   constructor(private readonly ctx: Ctx) {}
 
+  /** The shot's rumble on the camera (`RUMBLE`): seconds since it started, its scale, and the offset already given. */
+  private rumbleT = 99;
+  private rumbleScale = 0;
+  private rumbleLast = 0;
+
+  /** Starts the rumble, scaled by the row's shake against the plain gun's (the brake halves it). */
+  rumble(def: WeaponDef): void {
+    this.rumbleT = 0;
+    this.rumbleScale = def.shake / WEAPONS.mattock.shake;
+    this.rumbleLast = 0;
+  }
+
+  /** Every frame: the rumble's change since last frame goes onto the camera's kick spring, which takes it back. */
+  tickRumble(dt: number): void {
+    if (this.rumbleT >= 1) return;
+    this.rumbleT += dt;
+    const off = rumbleAt(this.rumbleT, this.rumbleScale);
+    this.ctx.camera.kick(off - this.rumbleLast, 0, 0);
+    this.rumbleLast = off;
+  }
+
   reset(): void {
+    this.rumbleT = 99;
+    this.rumbleLast = 0;
     this.groundSince = 99;
     this.taken = 0;
     this.bonusTorque = 0;
@@ -184,7 +207,7 @@ export class MattockFire {
     if (!target || def.load === 'rubber' || def.load === 'flash') return;
     const k = this.bodies.indexOf(target);
     if (k < 0 || this.spun[k]) return;
-    if (def.pellets > 1 && this.counts[k]! < FLING.minPellets) return;
+    if (this.counts[k]! < spinNeeds(def.pellets)) return;
     const torque = flingTorque(d, this.bonusTorque);
     if (torque <= 0) return;
     this.spun[k] = true;

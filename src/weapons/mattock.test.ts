@@ -18,7 +18,7 @@ import { WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import {
   BLEED, EMPTY_RACK, FLASH, FLING, PUMP, RELOAD, RUBBER, SOUND_PEAK, bleedBonus, emptyRackCues, flingAt, flingForce, flingTorque,
-  groundCapAt, isBlunt, pumpCues,
+  groundCapAt, isBlunt, pumpCues, rumbleAt, spinNeeds, RUMBLE,
 } from './mattock';
 import { MattockFire } from './mattockFire';
 import { MATTOCK_BRAKE, MATTOCK_GREASE, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef } from './mods';
@@ -29,13 +29,13 @@ const fit = (...mods: ModId[]) => moddedDef('mattock', new Set(mods));
 const MATTOCK_MODS = MOD_ORDER.filter(id => MODS[id].weapon === 'mattock');
 
 describe('the Mattock row', () => {
-  it('is the giga pump: four fat shells of 8 x 42, its own 0.06 cone, a 0.95 s pump, shell by shell', () => {
+  it('is the giga pump: four fat shells of 13 x 32 (a wall of buckshot), its own 0.06 cone, a 0.95 s pump, shell by shell', () => {
     expect(row.slot).toBe(2);
     expect(row.base).toBe('shotgun');
     expect(row.magSize).toBe(4);
-    expect(row.pellets).toBe(8);
-    expect(row.damage).toBe(42);
-    expect(row.pellets * row.damage).toBe(336);
+    expect(row.pellets).toBe(13);
+    expect(row.damage).toBe(32);
+    expect(row.pellets * row.damage).toBe(416);
     expect(row.spread).toBe(0.06);
     expect(row.interval).toBe(0.95);
     expect(row.fling).toBe(true);
@@ -113,19 +113,20 @@ describe('the distance fling', () => {
     expect(flingForce(row.force, 30)).toBeCloseTo(row.force, 6);
   });
 
-  it('spins with the Hyper Mag\'s 2.4 up close and nothing at range', () => {
-    expect(flingTorque(1)).toBeCloseTo(2.4, 6);
+  it('spins at 3.8 up close (past the Hyper Mag\'s 2.4) and nothing at range', () => {
+    expect(flingTorque(1)).toBeCloseTo(3.8, 6);
     expect(flingTorque(21)).toBe(0);
     expect(flingTorque(30, 0.8)).toBe(0);
-    expect(flingTorque(1, 0.8)).toBeCloseTo(3.2, 6);
+    expect(flingTorque(1, 0.8)).toBeCloseTo(4.6, 6);
   });
 
   it('lifts the throw past the Hyper Mag only with bled momentum, and leaves the Hyper Mag where it was', () => {
     expect(throwShare(2.2)).toBe(1);
     expect(throwShare(2.4)).toBe(1);
     expect(throwShare(1.1)).toBeCloseTo(0.5, 6);
-    expect(throwShare(3.2)).toBeCloseTo(1.4, 6);
-    expect(throwShare(9)).toBe(1.4);
+    // The Mattock point blank: 13.5 m/s where the Hyper Mag throws 10; with a bled jump behind it, up to 15.
+    expect(throwShare(3.8)).toBeCloseTo(1.7, 6);
+    expect(throwShare(9)).toBe(2);
   });
 
   it('tears a point-blank waist one kill in five, where the pump\'s is one in twenty', () => {
@@ -164,22 +165,28 @@ function torques(fire: MattockFire, pellets: number, def = row): (number | undef
 describe('the fling, a pull at a time', () => {
   it('spins a body once a pull, however many pellets it takes', () => {
     const a = body(1);
-    const t = torques(world(Array(8).fill({ enemy: a, distance: 2 })), 8);
+    const t = torques(world(Array(13).fill({ enemy: a, distance: 2 })), 13);
     expect(t.filter(x => x !== undefined)).toHaveLength(1);
-    expect(t[0]).toBeCloseTo(2.4, 6);
+    expect(t[0]).toBeCloseTo(3.8, 6);
   });
 
-  it('never throws a man one stray pellet or two reached, near or far', () => {
+  it('never throws a man a few stray pellets reached, near or far: the threshold scales with the pellets', () => {
+    expect(spinNeeds(13)).toBe(5);
+    expect(spinNeeds(28)).toBe(10);
+    expect(spinNeeds(8)).toBe(3);
+    expect(spinNeeds(1)).toBe(1);
     const a = body(1);
-    const far = torques(world([{ enemy: a, distance: 25 }, null, null, null, null, null, null, null]), 8);
+    const far = torques(world([{ enemy: a, distance: 25 }, ...Array(12).fill(null)]), 13);
     expect(far.every(x => x === undefined)).toBe(true);
-    const two = torques(world([{ enemy: a, distance: 4 }, { enemy: a, distance: 4 }, null, null, null, null, null, null]), 8);
-    expect(two.every(x => x === undefined)).toBe(true);
+    const four = torques(world([...Array(4).fill({ enemy: a, distance: 4 }), ...Array(9).fill(null)]), 13);
+    expect(four.every(x => x === undefined)).toBe(true);
+    const five = torques(world([...Array(5).fill({ enemy: a, distance: 4 }), ...Array(8).fill(null)]), 13);
+    expect(five.filter(x => x !== undefined)).toHaveLength(1);
   });
 
   it('spins two bodies once each when the pattern splits between them', () => {
     const a = body(1), b = body(2);
-    const t = torques(world([...Array(4).fill({ enemy: a, distance: 3 }), ...Array(4).fill({ enemy: b, distance: 5 })]), 8);
+    const t = torques(world([...Array(7).fill({ enemy: a, distance: 3 }), ...Array(6).fill({ enemy: b, distance: 5 })]), 13);
     expect(t.filter(x => x !== undefined)).toHaveLength(2);
   });
 
@@ -195,6 +202,40 @@ const mover = (vx: number, vy: number, vz: number, grounded: boolean) => ({
   velocity: new THREE.Vector3(vx, vy, vz), grounded, sliding: false, dashing: false, wallRunning: false, mantling: false,
   forward: new THREE.Vector3(0, 0, -1), modifiers: { speed: 1 },
 }) as unknown as ConstructorParameters<typeof Object>[0];
+
+describe('the shake', () => {
+  it('kicks, shakes and punches harder than before, with a low rumble that dies inside 0.4 s, all halved by the brake', () => {
+    expect(row.kick).toBe(0.064);
+    expect(row.shake).toBe(0.095);
+    expect(row.fovPunch).toBe(5.6);
+    expect(RUMBLE.seconds).toBeLessThan(0.7);
+    expect(rumbleAt(RUMBLE.seconds, 1)).toBe(0);
+    let peak = 0;
+    for (let t = 0; t < RUMBLE.seconds; t += 0.002) peak = Math.max(peak, Math.abs(rumbleAt(t, 1)));
+    expect(peak).toBeGreaterThan(RUMBLE.amp * 0.5);
+    const b = fit('mattockBrake');
+    expect(b.shake / row.shake).toBeCloseTo(0.5, 6);
+    expect(b.kick / row.kick).toBeCloseTo(0.5, 6);
+  });
+
+  it('flashes per barrel: plain, a sawn-off fireball, a long jet, side ports through the brake (which wins)', () => {
+    expect(row.muzzle).toBe('mattock');
+    expect(fit('mattockSawn').muzzle).toBe('mattockSawn');
+    expect(fit('mattockLong').muzzle).toBe('mattockLong');
+    expect(fit('mattockSawn', 'mattockBrake').muzzle).toBe('mattockBrake');
+    expect(fit('mattockLong', 'mattockBrake').muzzle).toBe('mattockBrake');
+  });
+
+  it('is the loudest shotgun on the ladder, clearly: 3 dB over the pump, Deuce and Billhook', () => {
+    // As heard: the catalog's volume times the file's measured loudness (analyze.ts `loudness`), as `shot()` levels guns.
+    const level = (id: string, loud: number) => lookup(id)!.volume * loud;
+    const mattock = level('mattock_shot', 0.4755);
+    for (const [id, loud] of [['pump_shotgun_shot', 0.3], ['auto_shotgun_shot', 0.259], ['dbshotgun_shot', 0.342], ['billhook_shot', 0.376]] as const) {
+      expect(20 * Math.log10(mattock / level(id, loud)), id).toBeGreaterThanOrEqual(2.9);
+    }
+    expect(mattock).toBeGreaterThan(level('ultramag_hyper_shot', 0.3695));
+  });
+});
 
 describe('the momentum bleed', () => {
   it('never shoves the player back: standing still, firing changes nothing', () => {
@@ -317,6 +358,7 @@ describe('the Mattock\'s mods', () => {
     const f = fit('mattockFlechette');
     expect(f.load).toBe('flechette');
     expect(f.pellets).toBe(28);
+    expect(f.damage).toBe(13);
     expect(f.spread).toBe(row.spread);
   });
 

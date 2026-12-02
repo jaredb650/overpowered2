@@ -41,8 +41,12 @@ describe('flechettes (AMMO.flechette)', () => {
       const row = WEAPONS[gun];
       const def = moddedDef(gun, new Set([flechetteOf(gun)]));
       expect(def.pellets, gun).toBe(counts[gun]);
-      expect(def.pellets / row.pellets, gun).toBeGreaterThanOrEqual(3);
-      expect(def.damage, gun).toBeCloseTo(row.damage * AMMO.flechette.flesh, 6);
+      // The Mattock's 13-pellet wall would make 46 darts by the rule: it keeps 28, each worth the rule's share of its blast.
+      if (gun === 'mattock') expect(def.pellets * def.damage).toBeCloseTo(row.pellets * row.damage * AMMO.flechette.pellets * AMMO.flechette.flesh, 0);
+      else {
+        expect(def.pellets / row.pellets, gun).toBeGreaterThanOrEqual(3);
+        expect(def.damage, gun).toBeCloseTo(row.damage * AMMO.flechette.flesh, 6);
+      }
       // The pattern stays a pattern: the gun's own spread, never zero.
       expect(def.spread, gun).toBe(row.spread);
       expect(def.spread, gun).toBeGreaterThan(0);

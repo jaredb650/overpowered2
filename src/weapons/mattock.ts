@@ -25,11 +25,18 @@ export const FLING = {
   near: 3,
   /** None from here. */
   far: 22,
-  /** The Hyper Mag's spin, at full fling. */
-  torque: 2.4,
+  /**
+   * Spin at full fling (owner, 2026-12-02: "more force on the ragdolls"): 3.8, past the Hyper Mag's 2.4, so the top throw
+   * speed is 13.5 m/s up close where it was 10 (`throwShare`, gore/rag.ts). The Hyper Mag is unchanged.
+   */
+  torque: 3.8,
   /** Push on a pellet is the row's `force` times this at full fling, falling with the fling to 1x at `far`. */
   push: 15,
-  /** A body takes the spin only when this many of the pull's pellets reach it. A slug or rubber round (one pellet) always. */
+  /**
+   * A body takes the spin only when this share of the pull's pellets reach it, and never fewer than `minPellets` (5 of the
+   * 13 of buckshot, 10 of 28 flechettes). A slug or rubber round (one pellet) always.
+   */
+  minShare: 0.35,
   minPellets: 3,
   /** Under this much fling the pull spins nobody: a stray pellet at range never throws a man. */
   minFling: 0.15,
@@ -50,6 +57,25 @@ export function flingTorque(distance: number, bonus = 0): number {
   const f = flingAt(distance);
   if (f < FLING.minFling) return 0;
   return FLING.torque * f + bonus * f;
+}
+
+/** Pellets a body needs of a pull of `pellets` before it takes the spin. */
+export function spinNeeds(pellets: number): number {
+  return pellets <= 1 ? 1 : Math.max(FLING.minPellets, Math.ceil(FLING.minShare * pellets));
+}
+
+/**
+ * The shot's low rumble on the camera (owner: "more screen shake"): a pitch wobble at `hz`, `amp` radians, dying away over
+ * `seconds`, on top of the kick, the shake and the FOV punch. Scaled by the row's shake against the plain gun's, so the brake
+ * halves it.
+ */
+export const RUMBLE = { amp: 0.0075, hz: 13, seconds: 0.38 } as const;
+
+/** The rumble's offset `t` seconds after the shot, at `scale`. */
+export function rumbleAt(t: number, scale: number): number {
+  if (t < 0 || t >= RUMBLE.seconds) return 0;
+  const left = 1 - t / RUMBLE.seconds;
+  return RUMBLE.amp * scale * left * left * Math.sin(2 * Math.PI * RUMBLE.hz * t);
 }
 
 /** The momentum bleed. */
