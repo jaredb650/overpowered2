@@ -105,7 +105,11 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Tactical rail laser sights for every rifle and shotgun (weapons/mods.ts LAM_GUNS; billhookLam above).
   | 'gimletLam' | 'harrowLam' | 'shearLam' | 'bodkinLam' | 'flailLam' | 'awlLam' | 'sabotLam' | 'shotgunLam' | 'thresherLam' | 'deuceLam'
   // Flail lightened bolt (1200 rpm MG42-class rate) and EOTech-style holographic sights.
-  | 'flailBolt' | 'flailHolo' | 'gimletHolo' | 'harrowHolo' | 'piledriverHolo';
+  | 'flailBolt' | 'flailHolo' | 'gimletHolo' | 'harrowHolo' | 'piledriverHolo'
+  // The Quiver's mods (weapons/quiverMods.ts): four warheads, three pods, the MIRV bus, two seekers, three motors, the
+  // overcharge trigger and two helix charges.
+  | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
+  | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst';
 
 export type Team = 'player' | 'enemy';
 

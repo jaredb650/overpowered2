@@ -24,6 +24,9 @@ const SLOT_LABEL: Record<string, string> = {
   choke: 'CHOKE',
   hammer: 'HAMMER',
   grip: 'GRIP',
+  motor: 'MOTOR',
+  bus: 'BUS',
+  helix: 'HELIX',
 };
 
 const slotLabel = (mod: ModId): string => {

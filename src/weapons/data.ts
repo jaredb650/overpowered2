@@ -9,6 +9,7 @@ import type { AmmoLoad, ExplosionKind, MuzzleKind, SurfaceKind, TracerKind } fro
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
+import type { QuiverFit } from './quiverMods';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -197,6 +198,8 @@ export interface WeaponDef {
   wp?: boolean;
   /** Howitzer cluster shell fitted (hold R toggles standoff bomblet carpet). */
   cluster?: boolean;
+  /** The Quiver's fitted parts: warhead, pod, bus, seeker, motor, trigger, helix charge (quiverMods.ts). Unset is the plain launcher. */
+  quiver?: QuiverFit;
   /** Riot shield fitted on a pistol (blocks frontal fire, replaces ADS with bash, excludes akimbo). */
   shield?: boolean;
   /** Microwave emitter stream (Autoclave: narrow cone heating enemies until they burst). */

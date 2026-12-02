@@ -609,6 +609,72 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 2000, wave: 11,
     lore: 'Standoff cluster munitions for the 105 mm Howitzer. Hold R to switch shells; bursts short of the target to carpet the zone with eighteen rippling bomblets.',
   },
+  // The Quiver's (weapons/quiverMods.ts). None is sold before the launcher itself (wave 8), and every lock lands by round 9 of
+  // Endless Humans through `lockWave`.
+  quiverCluster: {
+    price: 1500, wave: 9,
+    lore: 'Cluster heads for the Quiver. Each missile opens five metres short and files seven bomblets across the area, which then go off in sequence. The Council asks that crowds be addressed collectively.',
+  },
+  quiverTandem: {
+    price: 1700, wave: 10,
+    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and whatever was standing behind the armour is consulted as well. Small blast. Plates, hulls and senior management are not considered obstacles.',
+  },
+  quiverFuse: {
+    price: 1600, wave: 10,
+    lore: 'A delayed fuse. The missile arrives, stays in the recipient with its motor still burning for one second, and then completes the delivery. The Council regrets any distance travelled in the meantime.',
+  },
+  quiverFlechette: {
+    price: 1500, wave: 9,
+    lore: 'Flechette heads. No fireball: six metres out the warhead opens and eighteen steel darts continue down the line on their own recognisance. Recommended for personnel. Not recommended for personnel.',
+  },
+  quiverSix: {
+    price: 1800, wave: 10,
+    lore: 'A six-tube pod. Six marks, six missiles, and a reload long enough to reflect on them. Procurement notes that the launcher was already called a Quiver and declines to rename it.',
+  },
+  quiverMicro: {
+    price: 2100, wave: 12,
+    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. Too small for a MIRV bus, and there is nothing to hold an overcharge on.',
+  },
+  quiverSam: {
+    price: 2200, wave: 10,
+    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. It is one missile, so the MIRV bus and both helix charges stand down while it is fitted.',
+  },
+  quiverMirv: {
+    price: 2600, wave: 14,
+    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three, which spread out and then agree on the same target a moment apart. Whatever warhead is fitted, every child carries its own. The Council calls this delegation.',
+  },
+  quiverWide: {
+    price: 800, wave: 8,
+    lore: 'A wide seeker head. Nearly twice the lock cone and a mark every eighth of a second, for the contractor who does not wish to look directly at the problem.',
+  },
+  quiverSpotter: {
+    price: 1100, wave: 9,
+    lore: 'Spotter paint. A marked target shows through walls for five seconds and takes a quarter more from every source, including colleagues. The Council regards this as sharing.',
+  },
+  quiverSprint: {
+    price: 900, wave: 8,
+    lore: 'A sprint motor. Twice the acceleration, half again the speed, tighter turns and very little weaving. It has somewhere to be.',
+  },
+  quiverLoiter: {
+    price: 1300, wave: 11,
+    lore: 'A loiter motor. A missile with nobody to visit climbs to twenty metres and circles for six seconds, then dives on the first person who steps outside. It bills by the lap.',
+  },
+  quiverTop: {
+    price: 1500, wave: 10,
+    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Indoors they take the direct route like everyone else.',
+  },
+  quiverOvercharge: {
+    price: 1800, wave: 13,
+    lore: 'An overcharge trigger. Keep holding after the locks and the warheads charge for a little over a second: more bomblets, more darts, a longer jet, a longer ride, more children, or simply a larger apology.',
+  },
+  quiverBraid: {
+    price: 1500, wave: 9,
+    lore: 'A braid charge for the helix salvo. The four meet at the aim point as one shaped blast that goes through the wall and continues on the far side. Doors are a courtesy.',
+  },
+  quiverAirburst: {
+    price: 1500, wave: 11,
+    lore: 'An air burst for the helix salvo. It goes off seven metres over the aim point and sends its fragments straight down, where the people behind the cover had filed themselves.',
+  },
   autocannonBarrel: {
     price: 1200, wave: 7,
     lore: 'A lengthened 20 mm barrel that accelerates shells to two hundred eighty metres a second and raises direct-hit damage against bosses, vehicles and frames to eleven fifty.',

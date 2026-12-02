@@ -8,6 +8,7 @@ import type { AmmoLoad } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
 import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
+import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 
 export interface ModDef {
   id: ModId;
@@ -17,7 +18,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle';
+  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
 }
@@ -163,6 +164,24 @@ const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
   id: shieldOf(gun), weapon: gun, name: 'Riot shield', slot: 'sight',
   patch: { shield: true, ads: undefined, altFan: undefined },
 });
+
+/**
+ * A Quiver mod (quiverMods.ts): it sets one part of the launcher's fit, `WeaponDef.quiver`, which `Weapons.ts` paints and fires
+ * by and `quiverRounds.ts` flies. Worked out in `adjust`, so the parts stack; `patch` is what the part changes of the row itself.
+ */
+function quiverMod(
+  id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: QuiverFit, patch: Partial<WeaponDef> = {},
+): ModDef {
+  return { id, weapon: 'quiver', name, slot, patch, adjust: d => ({ quiver: quiverResolved({ ...d.quiver, ...part }) }) };
+}
+const QM = QUIVER_MODS;
+/** A pod's reload, heard a push a tube (up to six): the Quiver's own cues, stretched over the pod's time. */
+function podFoley(pushes: number): WeaponDef['reloadFoley'] {
+  const out: (readonly [number, string])[] = [[0.06, 'reload_mag_out']];
+  for (let i = 0; i < pushes; i++) out.push([0.2 + (0.56 * i) / Math.max(1, pushes - 1 || 1), 'quiver_load']);
+  out.push([0.88, 'reload_bolt']);
+  return out;
+}
 
 export const MODS: Readonly<Record<ModId, ModDef>> = {
   awlAcog: { id: 'awlAcog', weapon: 'awl', name: 'ACOG', slot: 'sight', patch: { scope: false, ads: ACOG } },
@@ -538,6 +557,37 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mglSticky', weapon: 'mgl', name: 'Sticky Bomb',
     patch: { altAmmo: { label: 'STICKY', hold: 0.3 } },
   },
+  // The Quiver's (quiverMods.ts has every number). Warheads: what a missile does where it lands.
+  quiverCluster: quiverMod('quiverCluster', 'Cluster heads', 'ammo', { warhead: 'cluster' }),
+  quiverTandem: quiverMod('quiverTandem', 'Tandem penetrator', 'ammo', { warhead: 'tandem' }),
+  quiverFuse: quiverMod('quiverFuse', 'Delayed fuse', 'ammo', { warhead: 'fuse' }),
+  quiverFlechette: quiverMod('quiverFlechette', 'Flechette heads', 'ammo', { warhead: 'flechette' }),
+  // Pods: six tubes and six marks; a box of micro-missiles fired full auto; one big anti-aircraft missile.
+  quiverSix: quiverMod('quiverSix', 'Six-tube pod', 'loader', { pod: 'six' }, {
+    magSize: QM.six.tubes, reloadTime: QM.six.reload, reserve: QM.six.reserve, maxReserve: QM.six.maxReserve, reloadFoley: podFoley(6),
+  }),
+  quiverMicro: quiverMod('quiverMicro', 'Micro-missile pod', 'loader', { pod: 'micro' }, {
+    magSize: QM.micro.tubes, reloadTime: QM.micro.reload, reserve: QM.micro.reserve, maxReserve: QM.micro.maxReserve,
+    interval: QM.micro.interval, damage: QM.micro.damage, reloadFoley: podFoley(3),
+    recoil: 0.3, kick: 0.006, shake: 0.011, fovPunch: 0.4,
+    sounds: [{ id: 'quiver_fire', volume: 0.7, pitch: 1.45, pitchJitter: 0.08 }],
+  }),
+  quiverMirv: quiverMod('quiverMirv', 'MIRV bus', 'bus', { mirv: true }),
+  quiverWide: quiverMod('quiverWide', 'Wide seeker', 'sight', { seeker: 'wide' }),
+  quiverSpotter: quiverMod('quiverSpotter', 'Spotter paint', 'sight', { seeker: 'spotter' }),
+  quiverSprint: quiverMod('quiverSprint', 'Sprint motor', 'motor', { motor: 'sprint' }),
+  quiverLoiter: quiverMod('quiverLoiter', 'Loiter', 'motor', { motor: 'loiter' }),
+  quiverTop: quiverMod('quiverTop', 'Top attack', 'motor', { motor: 'top' }),
+  quiverOvercharge: quiverMod('quiverOvercharge', 'Overcharge', 'trigger', { overcharge: true }),
+  quiverBraid: quiverMod('quiverBraid', 'Braid charge', 'helix', { helix: 'braid' }),
+  quiverAirburst: quiverMod('quiverAirburst', 'Air burst', 'helix', { helix: 'airburst' }),
+  // Last of the Quiver's in MOD_ORDER, so what it overrides (the bus, the helix charges) is settled after they are read.
+  quiverSam: quiverMod('quiverSam', 'SAM conversion', 'loader', { pod: 'sam' }, {
+    magSize: QM.sam.tubes, reloadTime: QM.sam.reload, reserve: QM.sam.reserve, maxReserve: QM.sam.maxReserve, damage: QM.sam.direct,
+    reloadFoley: [[0.1, 'reload_mag_out'], [0.5, 'quiver_load'], [0.86, 'reload_bolt']],
+    recoil: 1.1, kick: 0.022, shake: 0.04, fovPunch: 2,
+    sounds: [{ id: 'quiver_fire', pitch: 0.72, pitchJitter: 0.03 }, { id: 'rocket_fire', volume: 0.7, pitchJitter: 0.03 }],
+  }),
 };
 
 export const MOD_ORDER: readonly ModId[] = [
@@ -558,6 +608,8 @@ export const MOD_ORDER: readonly ModId[] = [
   'rocketTube', 'rocketWp', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
+  'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette', 'quiverSix', 'quiverMicro', 'quiverMirv', 'quiverWide', 'quiverSpotter',
+  'quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverOvercharge', 'quiverBraid', 'quiverAirburst', 'quiverSam',
   ...LIGHT_GUNS.map(lightOf),
   ...LAM_GUNS.map(lamOf),
   ...AKIMBO_GUNS.map(akimboOf),
