@@ -96,6 +96,8 @@ export const PROOFS = [
   P('chatter2', 'gore', 'coop-chatter2', { mode: 'outpost', players: 2, t: 400 }),
   // Squad chatter 2, stages 3 and 4: a guest's gear noticed by the host's men, and every new line on the guest's screen.
   P('chatter34', 'gore', 'coop-chatter34', { mode: 'outpost', players: 2, t: 400 }),
+  // Squad chatter 2, the review fixes across the wire: "Where is he?" about a guest, a guest's stim and slam seen, a prisoner once.
+  P('chatter-review', 'gore', 'coop-chatter-review', { mode: 'outpost', players: 2, t: 500 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
