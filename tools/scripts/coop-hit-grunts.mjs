@@ -92,13 +92,16 @@ export default async function (host, { sleep, outDir }) {
       if (landed) break;
       await sleep(200);
     }
+    const at = await host.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid); return [e.center.x, e.center.z]; }, shot.uid);
     await sleep(2500);
+    // Grunts from the man shot (a ray can pass on to a man behind him, who rightly cries out too): near where he stands.
+    const near = (log, at) => log.plays.filter(p => p.id === 'vox_hit_human' && Math.hypot(p.x - at[0], p.z - at[1]) < 2);
     const first = { host: await host.evaluate(() => window.__hg), guest: await guest.evaluate(() => window.__hg) };
     out.first = first;
     out.guestHas = await guest.evaluate(uid => ({ has: !!window.__op2.ctx.enemies.alive.find(x => x.uid === uid), uids: window.__op2.ctx.enemies.alive.map(x => x.uid), hits: window.__hg.hits.length }), shot.uid);
-    check(first.host.plays.filter(p => p.id === 'vox_hit_human').length === 1, 'The host plays one grunt for the man it shot', first.host);
+    check(near(first.host, at).length === 1, 'The host plays one grunt for the man it shot', first.host);
     check(first.host.plays.every(p => p.id !== 'vox_pain'), 'No synth pain bark beside it (host)', first.host);
-    check(first.guest.plays.filter(p => p.id === 'vox_hit_human').length === 1, 'The guest plays one grunt from the same man', first.guest);
+    check(near(first.guest, at).length === 1, 'The guest plays one grunt from the same man', first.guest);
     check(first.guest.plays.every(p => p.id !== 'vox_pain'), 'No synth pain bark beside it (guest)', first.guest);
     check(first.host.cuts.some(c => c.uid === shot.uid) && first.guest.cuts.some(c => c.uid === shot.uid), 'His line is cut on both screens (the guest gets the `chatcut`)', { host: first.host.cuts, guest: first.guest.cuts });
 
@@ -125,11 +128,12 @@ export default async function (host, { sleep, outDir }) {
       if (landed) break;
       await sleep(200);
     }
+    const at2 = await host.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid); return [e.center.x, e.center.z]; }, target.uid);
     await sleep(3000);
     const second = { host: await host.evaluate(() => window.__hg), guest: await guest.evaluate(() => window.__hg) };
     out.second = second;
-    const gHost = second.host.plays.length - before.host;
-    const gGuest = second.guest.plays.length - before.guest;
+    const gHost = near({ plays: second.host.plays.slice(before.host) }, at2).length;
+    const gGuest = near({ plays: second.guest.plays.slice(before.guest) }, at2).length;
     out.summary = { hostGrunts: gHost, guestGrunts: gGuest };
     check(gGuest === 1, `The guest hears one grunt for its own shot (${gGuest})`, second.guest);
     check(gHost === 1, `The host hears one grunt for the guest's shot (${gHost})`, second.host);
