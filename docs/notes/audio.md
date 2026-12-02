@@ -1136,6 +1136,20 @@ line. A guest's copy has no `burnCooked`, so it marks a man burnt after 1.25 s o
 decides whether that guest hears him sob. A man set alight on the host by a teammate's napalm sounds ordinary on a guest's screen
 unless he is in a napalm fire or a cloud there (`burnKind` is not sent).
 
+**Proof (2026-12-02, at the commit that added them).** `tools/scripts/burn-audio.mjs` records the game's master output to a file
+and prints, every quarter second, its level, each fire loop heard (kind, metres, level at the ear) and each burning man's voice,
+and logs every line an enemy says with his state; music off. `tools/scripts/coop-burn-audio.mjs` (`coop-all.mjs --only burn-audio`)
+checks a guest hears it all.
+- Napalm on 4 men 14 m off (Kill House): 2 napalm and 3 flesh loops (5 at most), 3 screaming voices at most, dying takes as they
+  went down, the flesh loops on their corpses fading over the next 10 s. Master -15.4 dB rms over the first 4 s and -14.2 over the
+  next 4 (limiter peaks near -1 dB); with `?burnaudio=0` the same scene measured -15.6 and -14.4. Lines said by burning or burnt
+  men: 0 of 7 (with `?burnaudio=0`: 6 of 12, and 23 barks and cries from their bodies).
+- A white phosphorus cloud over 4 men: the cloud's sizzle at 14 m, a man who ran out of it burning with his own sizzle at 18 m,
+  the loop fading over the cloud's last 2.5 s and gone at 12 s; 0 lines by burning men.
+- A shack set alight (Defense map): the ordinary fire loop at 12 m while it burned (about 4.5 s), then nothing.
+- Co-op (2 players, loopback): host and guest both hear the screams (1 to 3 at once), take after take, a dying take, the flesh
+  loops and the fire round them: 11 of 11 checks.
+
 **Tests:** `src/audio/fireBeds.test.ts` (caps, merging, a loop stopping with its fire and not in a pause, following, a nearer fire
 taking a far one's place), `src/audio/burnVoices.test.ts` (scream against sob, the dying takes, the cap of 3, no take twice in a
 row, silence for zombies, machines, bosses and a burnt man still fighting), `src/enemies/burnt.test.ts` (the mark, and that a
