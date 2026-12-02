@@ -610,8 +610,8 @@ describe('seats: a rejoin gives the kit back and is not a free revive', () => {
     expect(kit.guns).toHaveLength(1);
     expect(kit.guns[0]).toMatchObject({ weapon: 'smg', mods: ['suppressor'], fitted: [], reserve: 0 });
     expect(kit.guns[0]!.mag).toBeLessThan(1000);
-    // Legacy 'thermal' migrates to 'tag'; slowmo is not in owned implants so it is dropped from implantsFitted.
-    expect(kit).toMatchObject({ current: 'smg', stims: 0, implants: ['berserk'], implantsFitted: ['berserk'], chips: ['tag'], chipsFitted: ['tag'], chipSlots: 1, callIns: ['nuke'], combo: 9999, headshots: 0 });
+    // 'thermal' stays 'thermal' (no migration needed); slowmo is not in owned implants so it is dropped from implantsFitted.
+    expect(kit).toMatchObject({ current: 'smg', stims: 0, implants: ['berserk'], implantsFitted: ['berserk'], chips: ['thermal'], chipsFitted: ['thermal'], chipSlots: 1, callIns: ['nuke'], combo: 9999, headshots: 0 });
     expect(kit.grenades).toBeLessThanOrEqual(6);
     expect(kit.implantSlots).toBeLessThanOrEqual(4);
     expect(kit.hardwareSlots).toBeLessThanOrEqual(4);
@@ -631,7 +631,7 @@ describe('seats: a rejoin gives the kit back and is not a free revive', () => {
     expect(side.progression.loadout.hardwareSlots).toBe(2);
     expect(side.progression.loadout.tierOf('berserk')).toBe(2);
     const rack = (side.ctx.contracts as unknown as { chips: { rack: ChipRack } }).chips.rack;
-    expect([...rack.fitted]).toEqual(['tag']);
+    expect([...rack.fitted]).toEqual(['thermal']);
     expect(rack.slots).toBe(2);
   });
 });

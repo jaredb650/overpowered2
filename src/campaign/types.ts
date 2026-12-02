@@ -72,7 +72,7 @@ export interface Loadout {
   mods?: readonly ModId[];
   /** When true, clear default ISSUED mods before fitting `mods`. */
   exclusiveMods?: boolean;
-  /** Brain chip fitted on deploy (legacy 'thermal' migrates to 'tag'). */
+  /** Brain chip fitted and selected on deploy (e.g. 'thermal'). */
   chip?: LegacyChipId;
 }
 

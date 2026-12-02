@@ -954,9 +954,13 @@ export class ProcurementScreen implements Screen {
       c.name.set(d.name);
       c.role.set(`Brain chip, key ${key}. Tap to fire active chip, hold to switch.${d.maker ? ` Made by ${MAKERS[d.maker].name}.` : ''}`);
       const rows: HTMLElement[] = [line('Does', d.does)];
-      const timing = charges > 1
-        ? `${charges} charges · ${d.cooldown} s recharge`
-        : d.duration > 0 ? `${d.duration} s active · ${d.cooldown} s cooldown` : `${d.cooldown} s cooldown`;
+      const timing = chip === 'thermal'
+        ? 'Toggle on / off (no cooldown)'
+        : chip === 'focus'
+          ? `${d.duration} s meter · 18 s refill`
+          : charges > 1
+            ? `${charges} charges · ${d.cooldown} s recharge`
+            : d.duration > 0 ? `${d.duration} s active · ${d.cooldown} s cooldown` : `${d.cooldown} s cooldown`;
       rows.push(line('Timing', timing));
       if (d.recharge) rows.push(line('Charges', d.recharge));
       const mk = this.makerBlock(d.maker);

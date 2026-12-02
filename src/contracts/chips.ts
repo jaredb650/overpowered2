@@ -1,6 +1,5 @@
 /**
- * Brain chips, key T (docs/proposals/implants-v2.md section 2): 14 active tactical and analytical abilities.
- * Thermal is cut in v2; `migrateChipId('thermal')` maps persisted/mission references cleanly to `'tag'`.
+ * Brain chips, key T (docs/proposals/implants-v2.md section 2): 15 active tactical and analytical abilities.
  *
  * Slot economy: 2 brain chip slots open at run start (Sonar issued in slot 1, slot 2 open), up to 4 slots total
  * (Slot 3: 1,600 cr / wave 6; Slot 4: 2,800 cr / wave 12).
@@ -14,20 +13,20 @@ import type * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { EnemyInstance, KillEvent } from '../core/gameplay';
 import type { MakerId } from '../progression/implants';
-import type { Sonar } from './sonar';
+import { SONAR_ALIVE_DOWN_COLOR, SONAR_DEAD_COLOR, type Sonar } from './sonar';
+import { highlightEnemyVision } from '../vehicles/vision';
 import { KATA } from '../weapons/kata';
 
 export type ChipId =
-  | 'sonar' | 'tag' | 'focus' | 'kata'
+  | 'sonar' | 'thermal' | 'tag' | 'focus' | 'kata'
   | 'scramble' | 'decoy' | 'bloodhound' | 'cookOff' | 'dread'
   | 'strafingRun' | 'phase' | 'bulwark' | 'blink' | 'uplink';
 
-/** Legacy v1 chip union so campaign missions/saves referencing `'thermal'` migrate cleanly to `'tag'`. */
-export type LegacyChipId = ChipId | 'thermal';
+/** Alias kept for campaign mission loadout typing; `'thermal'` is a first-class v2 ChipId (no migration needed). */
+export type LegacyChipId = ChipId;
 
-/** Maps v1 `'thermal'` -> `'tag'`; returns valid v2 `ChipId` or `null`. */
+/** Returns a valid v2 `ChipId` or `null`. */
 export function migrateChipId(id: string): ChipId | null {
-  if (id === 'thermal') return 'tag';
   return Object.hasOwn(CHIPS, id) ? (id as ChipId) : null;
 }
 
@@ -41,9 +40,9 @@ export interface ChipDef {
   wave: number;
   /** Badge & highlight colour. */
   color: string;
-  /** Base cooldown in seconds (0 if meter-driven like Focus). */
+  /** Base cooldown in seconds (0 if toggleable like Thermal or meter-driven like Focus). */
   cooldown: number;
-  /** Active effect duration in seconds (0 if instantaneous like Cook Off / Blink). */
+  /** Active effect duration in seconds (0 if toggleable or instantaneous). */
   duration: number;
   /** Maximum charges stored (Blink has 2; others have 1). */
   charges?: number;
@@ -55,8 +54,8 @@ export interface ChipDef {
 }
 
 /**
- * Deprecated thermal environmental heat source interface kept solely so existing campaign scenes
- * (`src/campaign/chancery.ts`) compile cleanly after Thermal's removal.
+ * Environmental heat sources highlighted while Thermal Vision is toggled on
+ * (powered bulbs, security cameras, and live breakers — e.g. `src/campaign/chancery.ts`).
  */
 export interface ThermalSources {
   readonly hot: readonly THREE.Object3D[];
@@ -65,10 +64,12 @@ export interface ThermalSources {
 
 export type ThermalSourceProvider = () => ThermalSources;
 
-/** Highlight palette used by the Distraint Frame Sensor Cockpit (`src/frame/cockpitSensor.ts`). */
+/** Highlight palette used by Thermal and the Distraint Frame Sensor Cockpit (`src/frame/cockpitSensor.ts`). */
 export const THERMAL = {
   enemyColor: '#ffffff',
   enemyFarColor: '#d8d8d8',
+  /** Standing hostile outline colour for the redesigned on-foot Thermal brain chip (warm amber vs RED downed-alive / GREY dead). */
+  outlineColor: '#ffaa28',
   visibleFill: 0.88,
   range: 32,
 } as const;
@@ -99,6 +100,13 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
     recharge: '−1.5 s per kill on a revealed enemy',
     does: 'Tap: sweeps the whole site through walls for 4 s with dead-or-alive readout — cyan standing, RED ragdolled alive/rising, GREY dead corpses. 8 s CD (3 s if ≤3 left).',
     lore: 'Issued. A tap on the helmet and the whole site answers, sorted into standing, pretending, and paperwork.',
+  },
+  thermal: {
+    id: 'thermal', name: 'Thermal', maker: 'vernier', price: 1900, wave: 5, color: '#ff5a36',
+    cooldown: 0, duration: 0,
+    recharge: '',
+    does: 'Tap: toggles continuous through-wall enemy vision on or off (no black-hot wash). Outlines every enemy with target brackets and dead-or-alive readout — amber standing, RED ragdolled alive/rising, GREY dead corpses.',
+    lore: 'Superior Sonar that never clocks out. Outlines every warm body behind concrete and sorts the standing from the pretending from the invoice-ready.',
   },
   tag: {
     id: 'tag', name: 'Tag', maker: 'vernier', price: 900, wave: 1, color: '#ffe04a',
@@ -195,7 +203,7 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
 
 export const CHIP_ORDER: readonly ChipId[] = [
   'sonar', 'tag', 'decoy', 'bloodhound', 'uplink', 'bulwark', 'dread',
-  'blink', 'scramble', 'cookOff', 'focus', 'phase', 'strafingRun', 'kata',
+  'blink', 'scramble', 'thermal', 'cookOff', 'focus', 'phase', 'strafingRun', 'kata',
 ];
 
 export const CHIP_START_SLOTS = 2;
@@ -248,7 +256,7 @@ export class ChipRack {
     this.changed();
   }
 
-  /** Deprecated no-op kept for campaign scene compatibility. */
+  /** Optional environmental heat-source provider (powered bulbs, cameras, breakers) highlighted while Thermal is on. */
   setThermalSources(provider: ThermalSourceProvider | null): void {
     this.thermalSourcesProvider = provider;
   }
@@ -275,7 +283,7 @@ export class ChipRack {
     return this.fitted[this.slots - 1] ?? null;
   }
 
-  /** Fits `id` (migrating `'thermal' -> 'tag'`, granting ownership), into a free slot or replacing the last slot; or removes it. */
+  /** Fits `id` (granting ownership), into a free slot or replacing the last slot; or removes it. */
   fit(id: LegacyChipId | string, on: boolean): void {
     const clean = migrateChipId(id);
     if (!clean) return;
@@ -352,6 +360,8 @@ export class Chips {
   readonly rack: ChipRack;
   /** The slot in hand. */
   index = 0;
+  /** True while the redesigned Thermal Vision chip is toggled on (continuous through-wall outlines + brackets). */
+  thermal = false;
   focus = false;
   /** Focus meter 0..1. */
   meter = 1;
@@ -403,7 +413,7 @@ export class Chips {
     this.handlers.set(id, handler);
   }
 
-  /** Deprecated passthrough kept for campaign scene compatibility. */
+  /** Optional environmental heat-source provider highlighted while Thermal Vision is toggled on. */
   setThermalSources(provider: ThermalSourceProvider | null): void {
     this.rack.setThermalSources(provider);
   }
@@ -412,9 +422,18 @@ export class Chips {
     return this.rack.fitted[this.index] ?? null;
   }
 
+  /** Selects a fitted brain chip into hand (used by campaign mission loadouts so T immediately fires it). */
+  select(id: ChipId): boolean {
+    const i = this.rack.fitted.indexOf(id);
+    if (i < 0) return false;
+    this.index = i;
+    return true;
+  }
+
   /** Trims cooldown (seconds) or adds meter for a fitted chip via play-based recharge. */
   chargeChip(id: ChipId, seconds: number, meterShare = 0): void {
     if (!this.rack.fitted.includes(id)) return;
+    if (id === 'thermal') return;
     let changed = false;
     if (id === 'sonar') {
       const s = this.sonar as unknown as { trimCooldown?(s: number): boolean };
@@ -457,6 +476,7 @@ export class Chips {
   /** Adds a fractional charge (0..1 of full cooldown/meter) to every fitted chip (Uplink / Squad Leader). */
   chargeAllFitted(fraction: number): void {
     for (const id of this.rack.fitted) {
+      if (id === 'thermal') continue;
       const cd = CHIPS[id].cooldown;
       if (id === 'focus') this.chargeChip('focus', 0, fraction);
       else this.chargeChip(id, Math.max(1, cd * fraction));
@@ -490,6 +510,7 @@ export class Chips {
   /** Cooldown remaining (seconds) for `id`. */
   cooldownOf(id: ChipId): number {
     if (id === 'sonar') return this.sonar.wait;
+    if (id === 'thermal') return 0;
     if (id === 'kata') return this.kataWait;
     return this.cooldowns.get(id) ?? 0;
   }
@@ -497,10 +518,25 @@ export class Chips {
   /** Active effect time remaining (seconds) for `id`. */
   activeOf(id: ChipId): number {
     if (id === 'sonar') return this.sonar.live;
+    if (id === 'thermal') return this.thermal ? 1 : 0;
     if (id === 'focus') return this.focus ? this.meter * FOCUS.seconds : 0;
     const h = this.handlers.get(id);
     if (h?.activeRemaining !== undefined) return h.activeRemaining;
     return this.actives.get(id) ?? 0;
+  }
+
+  /** Toggles continuous through-wall Thermal Vision (outlines + VehicleVision brackets + red-alive / grey-dead, no black-hot grade). */
+  setThermal(on: boolean): void {
+    const { audio, events, player } = this.ctx;
+    if (on === this.thermal) return;
+    if (on && !player.alive) {
+      audio.play('ui_error');
+      return;
+    }
+    this.thermal = on;
+    audio.play(on ? 'thermal_activate' : 'ui_toggle');
+    events.emit('thermal:tap', { on });
+    if (on) events.emit('chip:used', { id: 'thermal' });
   }
 
   /** Triggers the given chip as if the player tapped T while holding it. */
@@ -508,6 +544,10 @@ export class Chips {
     if (!this.ctx.player.alive) {
       this.ctx.audio.play('ui_error');
       return false;
+    }
+    if (id === 'thermal') {
+      this.setThermal(!this.thermal);
+      return this.thermal;
     }
     if (id === 'focus') {
       this.setFocus(!this.focus);
@@ -558,6 +598,7 @@ export class Chips {
     if (this.index >= n) this.index = 0;
 
     // Stop any running chip that the shop took out.
+    if (this.thermal && !this.rack.fitted.includes('thermal')) this.setThermal(false);
     if (this.focus && !this.rack.fitted.includes('focus')) this.setFocus(false);
     for (const [id, h] of this.handlers) {
       if (!this.rack.fitted.includes(id)) {
@@ -590,6 +631,7 @@ export class Chips {
     const cur = this.current;
     if (tap) {
       if (cur === null) this.ctx.audio.play('ui_error');
+      else if (cur === 'thermal') this.setThermal(!this.thermal);
       else if (cur === 'focus') this.setFocus(!this.focus);
       else if (cur !== 'sonar' && cur !== 'kata') this.activateChip(cur);
     }
@@ -599,6 +641,21 @@ export class Chips {
     this.chargePulse = Math.max(0, this.chargePulse - time.realDt * 2.5);
     this.tickTimers(dt);
     this.sonar.update(tap && cur === 'sonar');
+    if (this.thermal && !this.ctx.player.parked) {
+      highlightEnemyVision(this.ctx, {
+        enemyColor: THERMAL.outlineColor,
+        strength: 1,
+        visibleFill: 0.16,
+        deadOrAlive: true,
+        downedColor: SONAR_ALIVE_DOWN_COLOR,
+        downedVisibleFill: 0.34,
+        corpses: this.sonar.readCorpses(),
+        deadColor: SONAR_DEAD_COLOR,
+        deadStrength: 0.65,
+        deadVisibleFill: 0.14,
+        sources: this.rack.thermalSources?.() ?? null,
+      });
+    }
     this.updateFocus(dt);
     for (const [id, h] of this.handlers) {
       if (this.rack.fitted.includes(id)) h.update?.(dt);
@@ -795,6 +852,10 @@ export class Chips {
       b.lit = wait <= 0;
       b.text = b.lit ? '' : String(Math.ceil(wait));
       b.fill = b.lit ? 0 : 1 - wait / Math.max(this.sonar.limit, 0.001);
+    } else if (cur === 'thermal') {
+      b.lit = this.thermal;
+      b.text = this.thermal ? 'ON' : '';
+      b.fill = this.thermal ? 1 : 0;
     } else if (cur === 'focus') {
       b.lit = this.focus || this.meter >= FOCUS.start;
       b.text = `${Math.floor(this.meter * 100)}`;
@@ -831,6 +892,7 @@ export class Chips {
 
   private drop(): void {
     this.kataCharge = -1;
+    this.setThermal(false);
     this.setFocus(false);
     this.actives.clear();
     for (const h of this.handlers.values()) h.drop?.();
@@ -839,6 +901,7 @@ export class Chips {
   reset(): void {
     this.rack.reset();
     this.index = 0;
+    this.thermal = false;
     if (this.focus) this.ctx.time.popScale('focus');
     this.focus = false;
     this.meter = 1;

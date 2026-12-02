@@ -1,4 +1,4 @@
-/** Brain chips on key T (chips.ts): tap and hold, 2->4 slots, play-based recharge, Focus, Tag/Scramble/all 14 chips, thermal migration, and the shop. */
+/** Brain chips on key T (chips.ts): tap and hold, 2->4 slots, play-based recharge, Focus, Thermal, Tag/Scramble/all 15 chips, and the shop. */
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '../core/contracts';
@@ -135,37 +135,36 @@ describe('multiple chips: tap uses, hold switches', () => {
   });
 });
 
-describe('the rack (v2: 2 -> 4 slots & thermal migration)', () => {
-  it('starts with 2 slots, opens up to 4, replaces last when full, and migrates legacy thermal -> tag', () => {
+describe('the rack (v2: 2 -> 4 slots)', () => {
+  it('starts with 2 slots, opens up to 4, replaces last when full, and preserves thermal without migration', () => {
     const rack = new ChipRack();
     expect(rack.slots).toBe(2);
     expect(CHIP_SLOTS).toBe(4);
-    expect(migrateChipId('thermal')).toBe('tag');
+    expect(migrateChipId('thermal')).toBe('thermal');
     expect(migrateChipId('not-a-chip')).toBeNull();
-    // Legacy 'thermal' migrates to 'tag'.
-    rack.fit('thermal' as never, true);
-    expect(rack.fitted).toEqual(['sonar', 'tag']);
-    expect(rack.replaces('focus')).toBe('tag');
+    rack.fit('thermal', true);
+    expect(rack.fitted).toEqual(['sonar', 'thermal']);
+    expect(rack.replaces('focus')).toBe('thermal');
     // Slot 3 & 4 open cleanly.
     expect(rack.openSlot()).toBe(true);
     expect(rack.slots).toBe(3);
     expect(rack.replaces('focus')).toBeNull();
     rack.fit('focus', true);
-    expect(rack.fitted).toEqual(['sonar', 'tag', 'focus']);
+    expect(rack.fitted).toEqual(['sonar', 'thermal', 'focus']);
     expect(rack.openSlot()).toBe(true);
     expect(rack.slots).toBe(4);
     expect(rack.openSlot()).toBe(false);
     rack.fit('scramble', true);
-    expect(rack.fitted).toEqual(['sonar', 'tag', 'focus', 'scramble']);
-    rack.fit('tag', false);
+    expect(rack.fitted).toEqual(['sonar', 'thermal', 'focus', 'scramble']);
+    rack.fit('thermal', false);
     expect(rack.fitted).toEqual(['sonar', 'focus', 'scramble']);
     rack.reset();
     expect([rack.fitted, rack.slots, [...rack.owned]]).toEqual([['sonar'], 2, ['sonar']]);
   });
 
-  it('has 14 v2 chips (no thermal), all unlocked by wave 9 in Endless Humans', () => {
-    expect(CHIP_ORDER).toHaveLength(14);
-    expect((CHIP_ORDER as readonly string[]).includes('thermal')).toBe(false);
+  it('has 15 v2 chips (including redesigned thermal), all unlocked by wave 9 in Endless Humans', () => {
+    expect(CHIP_ORDER).toHaveLength(15);
+    expect(CHIP_ORDER).toContain('thermal');
     for (const id of CHIP_ORDER) {
       expect(lockWave('outpost', CHIPS[id].wave), id).toBeLessThanOrEqual(FINAL_WAVE - 1);
       expect(CHIPS[id].lore.length, id).toBeGreaterThan(20);

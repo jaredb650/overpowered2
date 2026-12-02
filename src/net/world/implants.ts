@@ -24,7 +24,7 @@ export interface RemoteAbilitySpec {
 }
 
 /**
- * Every Brain Chip's co-op visibility and authority contract (all 14 chips).
+ * Every Brain Chip's co-op visibility and authority contract (all 15 chips).
  * Checked by `src/net/world/implants.test.ts` so no new chip can ship without a co-op row.
  */
 export const REMOTE_CHIPS: Readonly<Record<ChipId, RemoteAbilitySpec>> = {
@@ -33,6 +33,12 @@ export const REMOTE_CHIPS: Readonly<Record<ChipId, RemoteAbilitySpec>> = {
     audio: 'sonar_ping + feed line',
     hostAuthoritative: false,
     wire: 'sonar',
+  },
+  thermal: {
+    visual: 'Private visor overlay (continuous through-wall outlines, VehicleVision target brackets & red-alive / grey-dead readout); remote helmet-tap gesture',
+    audio: 'thermal_activate (local)',
+    hostAuthoritative: false,
+    wire: 'local',
   },
   focus: {
     visual: 'Shared team slow-mo grade + "X used Focus" team notice',

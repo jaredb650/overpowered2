@@ -11,8 +11,10 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
+import type { Chips } from '../../contracts/chips';
 import type { ScrambleChip, ScrambledStatus } from '../../contracts/scramble';
 import type { TagChip, TaggedInfo } from '../../contracts/tag';
+import { EnemyBracketPool } from '../../vehicles/vision';
 import { div, span } from '../dom';
 
 const MAX_TAG_CARDS = 24;
@@ -38,12 +40,14 @@ interface WeakPinSlot {
 }
 
 interface TagHost {
+  chips?: Chips;
   tag?: TagChip;
   scramble?: ScrambleChip;
 }
 
 export class TagHud {
   readonly el: HTMLElement;
+  private readonly thermalBrackets: EnemyBracketPool;
   private readonly reticle: HTMLElement;
   private readonly ringArc: SVGCircleElement;
   private readonly reticleLabel: HTMLElement;
@@ -56,6 +60,8 @@ export class TagHud {
 
   constructor(private readonly ctx: Ctx) {
     this.el = div('tag-layer');
+    this.thermalBrackets = new EnemyBracketPool();
+    this.el.append(this.thermalBrackets.el);
 
     // Center Tag Visor circular lock reticle.
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -131,11 +137,29 @@ export class TagHud {
 
   update(): void {
     const contracts = this.ctx.contracts as unknown as TagHost | undefined;
+    const chips = contracts?.chips;
     const tag = contracts?.tag;
     const scramble = contracts?.scramble;
     const cam = this.ctx.render?.camera;
-    if (!tag || !cam) {
+    if (!cam) {
       this.hideAll();
+      return;
+    }
+
+    // 0. On-foot Thermal Vision target brackets (shared EnemyBracketPool from src/vehicles/vision.ts).
+    const showThermal = Boolean(chips?.thermal && !this.ctx.player.parked);
+    this.thermalBrackets.update(this.ctx, {
+      show: showThermal,
+      width: this.halfW * 2,
+      height: this.halfH * 2,
+      deadOrAlive: true,
+      corpses: chips?.sonar.readCorpses(),
+    });
+
+    if (!tag) {
+      this.reticle.style.display = 'none';
+      for (const c of this.cards) c.el.style.display = 'none';
+      for (const p of this.pins) p.el.style.display = 'none';
       return;
     }
 
@@ -230,6 +254,7 @@ export class TagHud {
   }
 
   hideAll(): void {
+    this.thermalBrackets.hideAll();
     this.reticle.style.display = 'none';
     for (const c of this.cards) c.el.style.display = 'none';
     for (const p of this.pins) p.el.style.display = 'none';

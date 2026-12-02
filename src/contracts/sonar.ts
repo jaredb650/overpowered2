@@ -22,7 +22,7 @@ export const SONAR_DEAD_COLOR = 0x707a88;
 /** Maximum dead corpse meshes tracked for the grey dead-body Sonar bucket. */
 export const SONAR_CORPSE_CAP = 32;
 
-interface CorpseEntry {
+export interface CorpseEntry {
   mesh: THREE.Object3D;
   pos: THREE.Vector3;
 }
@@ -35,8 +35,14 @@ interface DownedAwareEnemy extends EnemyInstance {
 export function isEnemyDowned(ctx: Ctx, e: EnemyInstance): boolean {
   const d = e as DownedAwareEnemy;
   if (d.downed || (d.rising !== undefined && d.rising > 0)) return true;
-  const gore = ctx.gore as unknown as { downed?: (char: EnemyInstance['char']) => unknown } | undefined;
-  return Boolean(gore?.downed?.(e.char));
+  const gore = ctx.gore as unknown as {
+    downed?: (char: EnemyInstance['char']) => { standing?: boolean; led?: boolean; floored?: boolean } | null | undefined;
+  } | undefined;
+  const body = gore?.downed?.(e.char);
+  if (!body) return false;
+  // Active-ragdoll walking/carried enemies keep a gore.downed entry with standing/led = true while upright.
+  if (body.standing || body.led) return false;
+  return true;
 }
 
 export function sonarCooldown(remaining: number): number {
@@ -91,6 +97,11 @@ export class Sonar implements SonarState {
 
   get wait(): number {
     return Math.max(0, this.limit * this.cooldownScale - this.since);
+  }
+
+  /** Recently killed corpse meshes tracked for the GREY dead-body readout (shared with Thermal). */
+  readCorpses(): readonly CorpseEntry[] {
+    return this.corpses;
   }
 
   /** Play-based recharge / Uplink pulse: trims Sonar cooldown by `seconds`. */

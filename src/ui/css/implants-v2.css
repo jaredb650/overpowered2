@@ -124,4 +124,20 @@
 .pk-prog.rearm { opacity: 0.62; border-left-color: rgba(157, 176, 189, 0.45); }
 .pk-prog.rearm .pk-pc { color: var(--steel); }
 
-
+/* On-foot Thermal Vision target brackets — reuses .gn-tags / .gn-tag from src/vehicles/gunner.css */
+.thermal-tags { position: fixed; inset: 0; pointer-events: none; --gn-hot: #ffaa28; }
+.gn-tag.downed { --gn-hot: #ff2838; filter: drop-shadow(0 0 0.28rem rgba(255, 40, 56, 0.85)); }
+.thermal-tags .gn-tag.downed::after {
+  content: 'ALIVE';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.14rem);
+  transform: translateX(-50%);
+  padding: 0.02rem 0.24rem;
+  background: #ff2838;
+  color: #fff;
+  font: 800 0.56rem/1.15 var(--mono);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.gn-tag.dead { --gn-hot: #707a88; opacity: 0.52; left: -0.75rem; top: -0.9rem; width: 1.5rem; height: 1.8rem; }

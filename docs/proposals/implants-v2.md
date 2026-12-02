@@ -45,11 +45,12 @@ Every Brain Chip with a cooldown or meter defines an optional `chargeByPlay` rul
 
 ## 2. Catalogue: Brain Chips (`family: 'chip'`)
 
-Thermal (`thermal`) is **CUT**. All 14 Brain Chips below live in `src/contracts/chips.ts`. Every wave lock ≤ 16 (≤ wave 8 in Endless Humans).
+All **15** Brain Chips below live in `src/contracts/chips.ts`. **Thermal** (`thermal`) is **kept and redesigned** (per owner override) as a toggleable "superior Sonar" reusing `src/vehicles/vision.ts` outlines + target brackets + dead-or-alive readout, with the AC-130 black-hot full-screen grade dropped. Every wave lock ≤ 16 (≤ wave 8 in Endless Humans).
 
 | ID | Name | Maker | Price | Wave (EH) | Cooldown / Duration | Play Recharge | Mechanics & Visuals | Deadpan Council Catalogue Line |
 |---|---|---|---:|---:|---|---|---|---|
 | `sonar` | **Sonar** | Concordat | 0 (Issued) | 0 (0) | 8 s CD (3 s if ≤3 left) / 4 s reveal | −1.5 s per kill on a revealed enemy | Existing sweep + **Dead-or-Alive Readout**: standing living enemies highlight cyan (`#39e0ff`); knocked-down/ragdolled living or rising enemies (`downed \|\| rising > 0`) highlight **RED** (`#ff2e3a`); dead corpses highlight **GREY** (`#8b96a3`). | *Issued. A tap on the helmet and the whole site answers, sorted into standing, pretending, and paperwork.* |
+| `thermal` | **Thermal** | Vernier | 1,900 | 5 (3) | Toggle on / off (no cooldown) | Toggle — no cooldown | **Superior Sonar that stays on while toggled.** Tap `T` to toggle continuous through-wall enemy outlines + screen-space corner brackets (reusing `src/vehicles/vision.ts` `highlightEnemyVision` + `EnemyBracketPool` / `.gn-tag`) with **zero black-hot full-screen grade**. Uses Sonar's dead-or-alive readout: amber standing (`#ffaa28`), **RED** ragdolled alive/rising (`#ff2838` + `ALIVE` tag), **GREY** dead corpses (`#707a88`). Also highlights mission `ThermalSources` (bulbs/cameras/breakers) and pauses automatically when seated in vehicles. | *Superior Sonar that never clocks out. Outlines every warm body behind concrete and sorts the standing from the pretending from the invoice-ready.* |
 | `tag` | **Tag** | Vernier | 900 | 1 (1) | 18 s CD / 15 s window | −2.5 s per headshot | Tap `T` to open a 15 s tagging visor window. Holding crosshair within 4° of an enemy fills a 0.5 s reticle ring; on lock, enemy is **Tagged until death**. Shows through walls: HP bar, intact armour plate count/locations, and glowing weak-spot/vital markers (head/heart/back vent). Tagged enemies are shared with teammates and pay **+50% credits** on kill. | *Point at the problem for half a second and the Council files a full anatomical audit—health, plates, and where to invoice next.* |
 | `focus` | **Focus** | Vernier | 2,200 | 6 (3) | 4 s meter / 18 s refill | +10% meter per headshot kill | Existing on-demand 0.35× world slow-mo (`playerDt` full speed). Obeys co-op team slow-mo board + notice. | *A brain chip that makes everyone else slow. It cannot make them stupid; the Council sells that separately, to the other side.* |
 | `kata` | **Gun Kata** | Kinesis | 2,600 | 10 (5) | 18 s CD / 1.0 s hold charge | −1.5 s per akimbo kill | Existing akimbo hold-T lock & headshot burst within 22 m. | *Statistical analysis of ten thousand firefights, written behind the eyes. Requires two guns. The Council requires two signatures.* |
@@ -173,11 +174,10 @@ Built explicitly in `src/progression/synergies.ts` (pure helper queries + runtim
 ## 7. Migration from v1
 
 1. **`localStorage` (`op2.implants.worn`):** `lastWorn()` filters through `migrateImplantId(id)`. All 9 v1 IDs (`bloodthirst`, `hellfire`, `berserk`, `butcher`, `chainReaction`, `chainStorm`, `skyfall`, `overdrive`, `jumpJet`) keep identical IDs, with `jumpJet` transparently placed into the Hardware family slot!
-2. **Thermal Cut (`thermal` → `tag`):** `migrateChipId(id)` maps `'thermal' → 'tag'` everywhere a persisted/network/mission chip ID is read:
-   - `ChipRack.grant` / `fit` helper (`migrateChipId`)
-   - `src/net/kit.ts` (`cleanKit`)
-   - `src/campaign/host.ts` (`chip` mission command: `{ do: 'call', name: 'chip', arg: 'thermal' }` cleanly grants & fits `'tag'` instead of crashing or silently dropping)
-   - `src/contracts/chips.ts` removes `'thermal'` from `ChipId`, `CHIPS`, and `CHIP_ORDER`. (`GradeName = 'thermal'` stays untouched for AC-130, Attack Chopper, and vehicles; PVP's separate `PvpBrainChipId` is untouched.)
+2. **Thermal Kept & Redesigned — No Save Migration Needed:** Per owner override, `'thermal'` stays a first-class v2 `ChipId` (`CHIPS.thermal`, `CHIP_ORDER`, `REMOTE_CHIPS.thermal`), so **no save migration is needed for Thermal**:
+   - Existing saves, co-op kits (`cleanKit`), and campaign missions (`src/campaign/missions/desertRaid.ts`, `quietTitle.ts`) referencing `'thermal'` keep `'thermal'` intact (`migrateChipId('thermal') === 'thermal'`).
+   - `src/campaign/host.ts` `case 'chip'` fits AND selects `'thermal'` into hand (`chips.select(id)`) so Desert Raid's tunnel prompt (*"Press [T] for your Thermal Vision brain chip"*) activates Thermal on the very first tap.
+   - `GradeName = 'thermal'` stays untouched for AC-130, Attack Chopper, and vehicles; PVP's separate `PvpBrainChipId` is untouched; on-foot Thermal no longer applies the black-hot screen grade.
 3. **SLOWMO Removal from Core:** `CORE` becomes `['adrenaline', 'geneva']`. `slowmo` is added to `IMPLANTS` (`family: 'streak'`, `price: 0`, `wave: 0`), granted in `Loadout.reset()` as **owned but unfitted** so Crucible players no longer suffer unwanted slow-mo, while any player who wants it can fit it for 0 credits in Procurement or the Lab.
 4. **Backward Compatibility for `?implants=0`:** Keeps all v1 perks earnable without slot gates for A/B comparison.
 
@@ -190,9 +190,10 @@ Per `CLAUDE.md` and `docs/notes/coop.md`:
 2. **Host Authority for Enemy-Affecting Chips/Hardware:**
    - Guests send compact wire events (`chipAct` in `src/net/world/implants.ts` or extended `sonar.ts` / `worldProtocol.ts`) for `tag`, `scramble`, `cookOff`, `dread`, `decoy`, `bulwark`, `blink`, `phase`, `uplink`, `kineticPulse`, `blastBootSlam`.
    - The **host** validates range/line-of-sight/rate-limit, rolls the random Scramble outcome (so all clients agree on the exact outcome!), applies damage/morale/tagging, and broadcasts the authoritative visual/audio event (`tagState`, `scrambleFx`, `decoySpawn`, `bulwarkSpawn`, `chipFx`) to every peer.
-3. **What Others See & Hear (`REMOTE_IMPLANTS` / `REMOTE_CHIPS` in `src/weapons/watch.ts` or `src/progression/remoteImplants.ts`):**
+3. **What Others See & Hear (`REMOTE_IMPLANTS` / `REMOTE_CHIPS` in `src/net/world/implants.ts`):**
    - Every new Brain Chip and visible Hardware/Streak has a declarative remote visibility row (`REMOTE_CHIPS`, `REMOTE_IMPLANTS`), mirrored on remote player bodies and world FX:
      - **Sonar / Uplink:** sweep ring + shared red/grey ragdoll readout + shared Tag overlays (`Uplink` or baseline Tag sharing).
+     - **Thermal:** private continuous through-wall visor overlay + VehicleVision target brackets + red-alive / grey-dead readout (local `thermal_activate` audio; remote helmet-tap gesture).
      - **Tag:** tagged enemy marker + shared HUD reticle/bars for teammates.
      - **Scramble:** violet cranial lightning arcs + subtitle feed line + enemy friendly-fire/grenade/bailout state.
      - **Decoy:** hologram mesh visible to all players, draws host AI aggro.
@@ -219,7 +220,8 @@ Per `CLAUDE.md` and `docs/notes/coop.md`:
   - Active Bulwark shields: max `1` per player (`4` in co-op).
   - Bloodhound glowing trails: max `16` enemies, sampled every `0.25 s` into existing decal/FX ring buffer.
   - Voice Box recruits: max `3` simultaneously.
-  - Sonar corpse memory: max `32` recent corpses (ring buffer, cleared on `reset()`).
+  - Sonar & Thermal corpse memory: max `32` recent corpses (shared ring buffer, cleared on `reset()`).
+  - Thermal / VehicleVision target brackets: pooled `MAX_ENEMY_BRACKETS = 48` (`EnemyBracketPool`).
 
 ---
 
@@ -230,7 +232,7 @@ Built in clean, independently verified, individually committed phases on `dev`:
 - **Step 1 (Spec):** `docs/proposals/implants-v2.md` — **BUILT** (`4577a6be`).
 - **Phase 1 (Framework):** — **BUILT** (`e0db14fb`).
   - Three families (`streak`, `hardware`, `chip`) + 2→4 slot tracks (`STREAK_SLOT_WARES`, `HARDWARE_SLOT_WARES`, `CHIP_SLOT_WARES`) + `Loadout` & `ChipRack` v2 + Mk I/II/III streak upgrades.
-  - Moved `slowmo` out of `CORE` into a 0-credit Streak Implant (owned by default, unfitted); cut `thermal` brain chip + `migrateChipId('thermal' → 'tag')`.
+  - Moved `slowmo` out of `CORE` into a 0-credit Streak Implant (owned by default, unfitted).
   - Maker Sets (`MAKERS`, 9 suppliers, 2pc/3pc resolver in `src/progression/synergies.ts`), Off-Label flag, play-based chip recharge hooks, HUD streak trigger progress (`HudState.streakProgress`).
   - Updated Procurement (`streaks`, `hardware`, `chips` pages + Maker Set strip + Mk II/III upgrade rows + Off-Label badges), Outpost Defense Infirmary compatibility, Lab cheat panel rows for all 3 families + Mk upgrades.
   - `src/characters/implants.ts` anatomical parts & `BodyStage` views for all new families/items.
@@ -239,15 +241,20 @@ Built in clean, independently verified, individually committed phases on `dev`:
   - Tag brain chip: 15 s visor, 0.5 s crosshair lock ring (0.2 s with Vernier 2pc), persistent wall-penetrating HP / live armour-plate (`p.hp > 0`) / weak-spot (`HEAD`, `VITALS`, `FUEL TANK`, vehicle weak zones) overlay, +50% kill credits, shared in co-op, headshot recharge.
   - Scramble brain chip: random unpredictable infantry/tank/aircraft outcomes, crackling violet cranial halo + magenta highlight, unhinged subtitle-only lines (no TTS audio generated), `scramble:triggered` squad-radio hook, auto-Tags victim, execution recharge.
 - **Phase 3 (Remaining Brain Chips — 9 chips):** — **BUILT** (`8c12422c`).
-  - Decoy (+ Blast Boots Volatile Hologram synergy), Bloodhound, Cook Off (staggered max 12/cast), Dread (Outpost morale/surrender integration), Strafing Run (shares 6/frame bullet-blast cap with Hellfire), Phase (4 s cloak + 3× first shot), Bulwark (one-way deployable shield wall), Blink (35 m safe-clearance warp), Uplink (co-op share + 24 m +25% team chip-charge pulse).
+  - Decoy (+ Blast Boots Volatile Hologram synergy), Bloodhound, Cook Off (staggered max 12/cast), Dread (Outpost morale/surrender integration), Strafing Run (shares 6/frame bullet-blast cap with Hellfire), Phase (4 s cloak + 3× first shot), Bulwark (one-way deployable shield wall), Blink (16 m safe-clearance warp), Uplink (co-op share + 24 m +25% team chip-charge pulse).
 - **Phase 4 (Hardware & Off-Label — 18 units):** — **BUILT** (`0010af33`).
   - Jump Jet moved to Hardware; Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster (`longDash`), Recoil Thrusters, Hydraulic Arm (fling + limb rip/throw), Blast Lining, Steady Hand (`adsZoom.ts` 3.5→7 s), Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic; Off-Label: Glass Jaw, Bleeder, Heavy Frame.
 - **Phase 5 (New Streak Implants — 12 streaks + Maker Set Runtime + Synergies):** — **BUILT** (`6eaadd9c`).
   - SLOWMO, Interrogator, Dive Bomber, Frenzy, Demolitions, Executioner, Deadeye, Reputation, Rampage, Unseen, Momentum, Squad Leader; runtime execution of all 9 Maker Set 2pc/3pc bonuses and all 10 cross-item synergies; HUD trigger progress pills (`src/progression/streaksV2.ts`).
-- **Phase 6 (Co-op Wire, Docs, Visual Proof & Final Verification):** — **BUILT** (this commit).
-  - Co-op wire (`src/net/world/implants.ts`, `REMOTE_CHIPS` for all 14 chips, `REMOTE_IMPLANTS`, `IMPLANT_WIRE = { implant: 'fact' }`, host 120 ms rate-limiting & payload validation, no-echo `shared=true` Tag relay, Scramble outcome/subtitle relay, Decoy/Bulwark/Blink/Uplink/Squad Leader relay; `src/net/world/implants.test.ts` co-op proof tests).
+- **Phase 6 (Co-op Wire, Docs, Visual Proof & Final Verification):** — **BUILT** (`5966aa35`).
+  - Co-op wire (`src/net/world/implants.ts`, `REMOTE_CHIPS`, `REMOTE_IMPLANTS`, `IMPLANT_WIRE = { implant: 'fact' }`, host 120 ms rate-limiting & payload validation, no-echo `shared=true` Tag relay, Scramble outcome/subtitle relay, Decoy/Bulwark/Blink/Uplink/Squad Leader relay; `src/net/world/implants.test.ts` co-op proof tests).
   - Updated `docs/notes/progression.md` with Implants v2 documentation.
-  - Captured and inspected dpr-2 1440×900 Playwright screenshots in `tools/out/implants-v2/` covering Procurement (Streaks, Hardware, Chips), Tag overlay, Scrambled enemy, and Sonar dead-or-alive readout.
+  - Captured and inspected dpr-2 1440×900 Playwright screenshots in `tools/out/implants-v2/`.
+- **Phase 7 (Thermal Redesign — Owner Override):** — **BUILT** (this commit).
+  - Kept id `'thermal'` and name `'Thermal'` (15 Brain Chips total; no save migration needed; Vernier Optics, 1,900 cr, wave 5).
+  - Extracted shared `highlightEnemyVision` and `EnemyBracketPool` (`.gn-tags` / `.gn-tag`) into `src/vehicles/vision.ts` and wired `GunnerSeat.mark()`, `GunnerHud.tagEnemies()`, `Chips` (on-foot Thermal), and `TagHud` to share the exact same highlight & bracket implementation.
+  - Dropped the AC-130 black-hot full-screen grade on on-foot Thermal; added Sonar's red-alive (`ALIVE` red bracket + crimson outline) / grey-dead (compact grey bracket + slate outline) readout and `ThermalSources` support; fixed `src/campaign/host.ts` `case 'chip'` to select Thermal into hand so Desert Raid's storm-sewer tunnel prompt works on the first T press.
+  - Updated Procurement `Timing` display, Lab row (via `CHIP_ORDER`), co-op `REMOTE_CHIPS`, unit tests (`thermal.test.ts`, `chips.test.ts`, `net/team.test.ts`, `net/world/implants.test.ts`), docs, and dpr-2 Playwright visual proof (`thermal-active.png`, `shop-chips-thermal.png`).
   - **Honest caveats / future follow-ups:**
     - Scramble lines are intentionally subtitle-only (HUD feed + world overhead bubble); no TTS voices were generated pending owner approval.
     - Squad radio chatter reacting to `scramble:triggered` is hooked via the event bus (`uid`, `targetKind`, `outcome`, `position`, `line`, `squadId?`) ready for the voice/radio system to subscribe.

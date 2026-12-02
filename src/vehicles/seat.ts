@@ -18,7 +18,7 @@ import { GunnerHud, type GunnerTone, type GunnerWeapon } from './hud';
 import type { FrameHullHud } from '../frame/parts';
 import { saveSettings, type Settings } from '../ui/settings';
 import { Skyline } from './skyline';
-import { VehicleVision } from './vision';
+import { highlightEnemyVision, VehicleVision } from './vision';
 
 export interface SeatPlan {
   /** Top of the screen. */
@@ -235,8 +235,6 @@ export class GunnerSeat {
   private readonly spot = new THREE.Vector3();
   private spotted = false;
   private readonly hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
-  private readonly lit: THREE.Object3D[] = [];
-  private readonly held: THREE.Object3D[] = [];
   private grade: GradeName | null;
   private enemyColor: string;
   private filter = '';
@@ -401,14 +399,12 @@ export class GunnerSeat {
   /** Every frame it should show: see RenderSystem.highlight. */
   private mark(): void {
     if (!VehicleVision.enabled || this.rig.enemyVision === false) return;
-    const { enemies, render } = this.ctx;
-    const { lit, held } = this;
-    const { prisoners } = this.rig;
-    lit.length = 0;
-    held.length = 0;
-    for (const e of enemies.alive) (prisoners.has(e.uid) ? held : lit).push(e.char.mesh);
-    render.highlight(lit, this.enemyColor, 1);
-    if (held.length > 0) render.highlight(held, PRISONER_COLOR, PRISONER_STRENGTH);
+    highlightEnemyVision(this.ctx, {
+      enemyColor: this.enemyColor,
+      prisoners: this.rig.prisoners,
+      prisonerColor: PRISONER_COLOR,
+      prisonerStrength: PRISONER_STRENGTH,
+    });
   }
 
   /** Back to the body, whatever state things are in. `quiet` is for a new run, which has its own cut. */

@@ -94,8 +94,8 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
 }
 
 describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
-  it('declares REMOTE_CHIPS visibility & authority rows for all 14 Brain Chips and IMPLANT_WIRE as fact', () => {
-    expect(CHIP_ORDER).toHaveLength(14);
+  it('declares REMOTE_CHIPS visibility & authority rows for all 15 Brain Chips and IMPLANT_WIRE as fact', () => {
+    expect(CHIP_ORDER).toHaveLength(15);
     for (const id of CHIP_ORDER) {
       const spec = REMOTE_CHIPS[id];
       expect(spec, id).toBeDefined();
