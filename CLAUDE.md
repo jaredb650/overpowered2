@@ -47,10 +47,14 @@ playwright-core (screenshots). No other runtime deps without a strong reason. De
   goes to a background agent with a tight brief (files it may touch, these rules); the main agent briefs, reviews diffs, tests and
   screenshots, then reports. The owner fires off small tweaks mid-play; never make a new request wait on a long job. Don't run
   two agents on the same files at once: queue, or route the request to the agent already working there.
-- **Strongest agents only** ("don't pass it to shittier agents"): **Fable 5.2**, high effort, for every agent (owner, 2026-11-18;
-  it was Opus before). Usage is not a concern. Ignore time estimates in agent-written docs: they run long. Another provider
-  (e.g. Codex via `delegate_task`) is fine for research, specs, reviews, networking and logic, but **never visual work** (gun
-  models, hand poses): it was rejected twice.
+- **Pick the model and effort per job** (owner, 2026-12-02; replaces "Fable for every agent"): in orchestrator mode, give each
+  agent the most reasonable model and reasoning effort for its task, not the strongest by default. Usage matters. **Fable 5.2**
+  is for the most complex jobs, such as hard modelling work; it is not a default. Tell the owner which model and effort each
+  agent gets when you launch it. Other providers are available through `delegate_task` and are worth using:
+  **Neon** (Google Gemini 4 Neon: provider `antigravity`, model `gemini-4-neon`, `thinking_level` low to xhigh) is trusted for
+  big overhauls, visuals included, and Neon can orchestrate its own sub-agents (tell it to scale their effort to each task);
+  **ChatGPT/Codex** is good for research, specs, reviews, networking and logic, but **never visual work** (gun models, hand
+  poses): it was rejected twice. Ignore time estimates in agent-written docs: they run long.
 - **Co-op overhaul in progress** on branch `coop-overhaul` (never pushed to `dev` until the owner merges): plan, rules and log in
   `docs/notes/coop-overhaul.md`.
 - Missions: the owner loved mission 1 and hated Foreclosure v1 ("incoherent"). Wants a villain who controls the level and reacts,
