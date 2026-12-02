@@ -57,7 +57,7 @@ ragdolls, flies with a plate knocked off whole, hides with a hidden piece (and i
 the pooled piece goes to another body (`clearDecalAnchor`). A piece keeps 12 (`ARMOUR_MARKS_PIECE`) and a body 32 over all
 its pieces (`ARMOUR_MARKS_BODY`, as many as its skin keeps wounds); the oldest gives way. A piece standing still costs one
 compare of its matrix. Sparks and the armour sound on the hit are as before. Co-op: every screen picks the mark from the hit it
-already has (source, type, damage, load), so nothing new goes on the wire.
+already has (source, type, damage, load, and force for the Hyper Mag), so nothing new goes on the wire.
 
 Baked kit on the skin (a Trooper's vest panels, a Brute's suit) is not a separate piece: a round through it is a wound like any
 other, but the character shader (`OP2_KIT_HOLES` in `src/characters/material.ts`) draws its rim as kit, by the vertex's

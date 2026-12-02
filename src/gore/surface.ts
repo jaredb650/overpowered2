@@ -225,6 +225,8 @@ export function kitImpactNormal(
 const CRATER = new Set(['ultramag', 'judge', 'sabot', 'awl', 'stakegun', 'gaff', 'piledriver', 'lance']);
 /** Soft pistol and SMG rounds: the lead flattens and splashes. */
 const LEAD = new Set(['smg', 'rivet', 'autoraffica', 'metalstorm']);
+/** A big round pushing this hard is the Hyper Mag's rebarrel (force 560 to the plain Ultra Mag's 120); force is on the co-op wire. */
+const HYPER_FORCE = 300;
 
 /** What a round leaves on a plate or a helmet, and how big (metres across the decal; the mark itself fills about half). */
 export interface ArmourMarkChoice {
@@ -234,11 +236,11 @@ export interface ArmourMarkChoice {
 
 /**
  * The mark for this hit on armour, by its round: a scorch for a blast's splinters, a lead splash for a pellet or a pistol
- * or SMG round, a punched dent for armour-piercing, a crater for the big rounds (larger for the Hyper Mag's rebarrel and
- * the Sabot's dart), and a dent for every other rifle round, a little larger the heavier it is. Unknown sources go by
- * their damage. Pure, so every co-op screen draws the same mark from the same hit.
+ * or SMG round, a punched dent for armour-piercing, a crater for the big rounds (larger for the Sabot's dart, and for the
+ * Hyper Mag's rebarrel by its force), and a dent for every other rifle round, a little larger the heavier it is. Unknown
+ * sources go by their damage. Pure, and only on what the co-op wire carries, so every screen draws the same mark.
  */
-export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'ragdollTorque' | 'blastKind'>, out: ArmourMarkChoice): ArmourMarkChoice {
+export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind'>, out: ArmourMarkChoice): ArmourMarkChoice {
   const amount = Math.max(d.amount, 0);
   if (d.type === 'explosive' || d.blastKind !== undefined) {
     out.mark = ArmourMark.scorch;
@@ -248,7 +250,7 @@ export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 
     out.size = 0.045;
   } else if (CRATER.has(d.source) || amount >= 100) {
     out.mark = ArmourMark.crater;
-    out.size = d.source === 'sabot' || d.source === 'lance' ? 0.15 : (d.ragdollTorque ?? 0) > 0 ? 0.14 : 0.105;
+    out.size = d.source === 'sabot' || d.source === 'lance' ? 0.15 : d.force >= HYPER_FORCE ? 0.14 : 0.105;
   } else if (d.load === 'ap' || d.load === 'api') {
     out.mark = ArmourMark.punch;
     out.size = 0.07;
@@ -270,7 +272,7 @@ const choice: ArmourMarkChoice = { mark: ArmourMark.dent, size: 0 };
  */
 export function markKitImpact(
   decals: DecalSystem | undefined, bones: readonly THREE.Bone[], rig: RigDef, bone: number | undefined, impact: SurfaceImpact | undefined,
-  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'ragdollTorque' | 'blastKind'>,
+  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind'>,
 ): void {
   if (!decals || !impact || impact.part === -1 || bone === undefined) return;
   const mesh = kitMesh(bones[bone], rig.bones[bone]?.name ?? '', impact.part);

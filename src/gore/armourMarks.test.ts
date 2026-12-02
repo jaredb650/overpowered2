@@ -12,8 +12,8 @@ const patcher = { apply: (m: THREE.MeshStandardMaterial) => m } as unknown as Ma
 const atlas = { albedo: null, surface: null } as unknown as BakedSet;
 const out = new THREE.Vector3(0, 0, 1);
 
-type Round = Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'ragdollTorque' | 'blastKind'>;
-const pick = (d: Partial<Round>): ArmourMarkChoice => armourMarkOf({ type: 'bullet', source: 'gimlet', amount: 40, ...d }, { mark: ArmourMark.dent, size: 0 });
+type Round = Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind'>;
+const pick = (d: Partial<Round>): ArmourMarkChoice => armourMarkOf({ type: 'bullet', source: 'gimlet', amount: 40, force: 10, ...d }, { mark: ArmourMark.dent, size: 0 });
 
 describe('the mark a round leaves on armour', () => {
   it('goes by the round: lead for pistols, SMGs and pellets, a dent for rifles, a crater for the big rounds, a scorch for splinters', () => {
@@ -36,8 +36,8 @@ describe('the mark a round leaves on armour', () => {
     const pistol = pick({ source: 'rivet', amount: 30 }).size;
     const carbine = pick({ source: 'gimlet', amount: 40 }).size;
     const rifle = pick({ source: 'harrow', amount: 60 }).size;
-    const ultra = pick({ source: 'ultramag', amount: 150 }).size;
-    const hyper = pick({ source: 'ultramag', amount: 150, ragdollTorque: 2.4 }).size;
+    const ultra = pick({ source: 'ultramag', amount: 150, force: 120 }).size;
+    const hyper = pick({ source: 'ultramag', amount: 150, force: 560 }).size;
     const sabot = pick({ source: 'sabot', amount: 600 }).size;
     expect(pellet).toBeLessThan(pistol);
     expect(carbine).toBeLessThan(rifle);
