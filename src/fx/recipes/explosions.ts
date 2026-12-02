@@ -468,32 +468,28 @@ function shockSphere(core: FxCore, x: number, y: number, z: number, radius: numb
 
 /** Pale dust the wall lifts, and what a shell throws up from a floor that is not earth. */
 const WALL_DUST = hot(0xb4b6b8, 0.95);
-const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
-const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
+const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), pale: hot(0xa29684, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
+const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), pale: hot(0xbcc2c8, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
 
 /**
- * The wall of air leaving a blast: the sphere itself, the line it draws along the floor, and rings of dust that each
- * start when the wall gets to them. All of it is booked here, on the frame of the blast, and runs on the world clock.
+ * The wall of air leaving a blast: one thin shell (the layer draws the bending and the faint haze) and low rings of dust
+ * that each start when the wall gets to them. No line along the floor: where the shell meets the ground is only the
+ * shell's own low haze and this dust. All of it is booked here, on the frame of the blast, and runs on the world clock.
  */
 function shockWall(core: FxCore, x: number, y: number, z: number, R: number, floor: number, nearFloor: boolean, w: WallSpec): void {
   const now = core.now;
   const reach = R * w.reach;
   const start = R * w.start;
-  const life = (reach - start) / w.speed;
   core.walls.add(x, y, z, now, w.speed, reach, floor, w.opacity, w.refraction, start, w.warmth);
-  // A second, thinner shell a constant step behind the first gives the wall its thickness.
-  const gap = 0.1 * R;
-  core.walls.add(x, y, z, now, w.speed, reach - gap, floor, w.opacity * 0.5, w.refraction * 0.5, start - gap, w.warmth);
   if (!nearFloor) return;
-  // The ring layer's curve 0.3 is all but a straight line, so the line on the floor keeps under the wall's skirt.
-  core.waves.add(x, floor + 0.07, z, 0, 1, 0, core.waveColor, 0.5 * w.opacity, now, life, reach, 0.012, 0.3, 0);
   const s = core.smoke;
   for (let j = 0; j < w.dustRings; j++) {
     const r = start + (reach - start) * ((j + 0.6) / w.dustRings);
     const birth = now + (r - start) / w.speed;
     // Fewer and bigger the further out, so every ring costs about the same and the far ones still close.
     const n = Math.min(40, Math.max(8, Math.round(r * 1.5)));
-    const fade = 1 - 0.55 * (j / w.dustRings);
+    // Thinner the further out, as the wall is.
+    const fade = 1 - 0.7 * (j / w.dustRings);
     // A bomb's rings are a hundred metres round: its puffs are fewer to the metre and bigger for it.
     const size = Math.max(0.5, 0.05 * R + 0.022 * r) * (1 + Math.max(0, r - 26) * 0.012);
     const out = w.speed * 0.2 * fade;
@@ -502,8 +498,11 @@ function shockWall(core: FxCore, x: number, y: number, z: number, R: number, flo
       const a = turn + (i / n) * 6.2832 + rand(-0.18, 0.18);
       const c = Math.cos(a);
       const d = Math.sin(a);
-      s.begin(WALL_DUST, 0.24 * fade * w.opacity, birth, rand(0.45, 0.9), size * 0.6, size * 1.7, 3.4, 0.5, 0.3, SmokeMode.Lit);
-      s.add(x + c * r, floor + size * 0.25, z + d * r, c * out, rand(0.3, 1.2), d * out, rand(-1, 1));
+      // Low, wide and very soft: a skirt of dust the eye sees through, not a row of balls. Lifted clear of the floor by
+      // half its size so the ground does not cut a flat bottom on it.
+      const k = rand(0.6, 1.25);
+      s.begin(WALL_DUST, 0.11 * fade * w.opacity, birth, rand(0.4, 0.8), size * 0.5 * k, size * 1.45 * k, 3.4, 0.4, 0.55, SmokeMode.Lit);
+      s.add(x + c * r, floor + size * 0.45 * k, z + d * r, c * out, rand(0.2, 0.9), d * out, rand(-1, 1));
     }
   }
 }
@@ -528,7 +527,11 @@ function fountain(core: FxCore, x: number, z: number, floor: number, R: number, 
     const lean = crown ? rand(0.4, 0.9) : rand(0, 0.2);
     const v = up * (crown ? rand(0.5, 0.8) : rand(0.35, 1.15));
     const life = crown ? rand(1.4, 2.2) : rand(1.6, 2.9);
-    s.begin(i % 3 ? pal.puff : pal.dark, 0.55, b + t * 0.07, life, w * rand(0.7, 1.1), w * rand(2.2, 3.4), 1.9, -5.5, 0.22, SmokeMode.Lit);
+    // Wisps, not balls: a wide spread of sizes (small dense knots among big thin veils), the bigger the thinner, three
+    // tones, and a soft edge so the outline frays instead of cutting a round silhouette against the sky.
+    const grow = rand(0.55, 1.35);
+    const tone = i % 3 === 0 ? pal.dark : i % 3 === 1 ? pal.puff : pal.pale;
+    s.begin(tone, 0.44 / (0.45 + grow * 0.55), b + t * 0.07, life, w * rand(0.5, 1.1) * grow, w * rand(1.9, 3.5) * grow, 1.9, -5.5, rand(0.42, 0.62), SmokeMode.Lit);
     s.add(
       x + Math.cos(a) * w * rand(0, 0.8), floor + w * 0.5, z + Math.sin(a) * w * rand(0, 0.8),
       Math.cos(a) * v * lean, v, Math.sin(a) * v * lean, rand(-0.8, 0.8),
@@ -550,7 +553,7 @@ function fountain(core: FxCore, x: number, z: number, floor: number, R: number, 
   }
   // The haze the column leaves standing over the hole.
   for (let i = 0; i < 6; i++) {
-    s.begin(pal.puff, 0.22, b + 0.25 + i * 0.08, rand(2.2, 3.2), w * 1.6, w * 3.6, 1.2, 0.5, 0.3, SmokeMode.Lit);
+    s.begin(i % 2 ? pal.puff : pal.pale, 0.16, b + 0.25 + i * 0.08, rand(2.2, 3.2), w * rand(1.3, 1.9), w * rand(3, 4.2), 1.2, 0.5, 0.6, SmokeMode.Lit);
     randomInBall(w * 1.6);
     s.add(x + _p.x, floor + w * (1 + i * 0.5), z + _p.z, _p.x * 0.6, rand(0.4, 1.2), _p.z * 0.6, rand(-0.4, 0.4));
   }

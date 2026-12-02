@@ -5,9 +5,10 @@ import { FrameGrab } from './frameGrab';
 import { ORDER, type FxUniforms } from './shared';
 
 /**
- * The wall of a pressure wave: a sphere of squeezed, misted air that leaves a blast at a set speed. Its skin bends what
- * is seen through it, whitens along its rim (the condensation front) and where it meets the ground, and thins as it
- * spreads. One instance a wave; its size is a function of time in the vertex shader on the world clock, so nothing is
+ * The wall of a pressure wave: a thin shell of squeezed air that leaves a blast at a set speed, like the condensation
+ * shock of a big blast filmed from afar. What reads is the air bending what is behind it toward the shell's limb; over
+ * that lies a faint, patchy white haze only where the eye looks along the shell, a hairline at its very edge and a low
+ * haze where it meets the ground. No fill face on and nothing brighter than white. All of it falls off as (1 - age)^1.5. One instance a wave; its size is a function of time in the vertex shader on the world clock, so nothing is
  * touched after it is added and the gameplay wave (weapons/pressure.ts), which leaves at the same speed, stays with it.
  *
  *   aP  centre xyz, birth              aS  speed m/s, reach m, opacity, refraction
@@ -15,7 +16,7 @@ import { ORDER, type FxUniforms } from './shared';
  */
 const ATTRS = ['aP', 'aS', 'aF'] as const;
 
-/** Shells at once, two to a wave. A rocket's lasts under half a second and a bomb's about one, so a stick of six bombs fits. */
+/** Shells at once, one to a wave. A rocket's lasts under half a second and a bomb's about one. */
 export const SHOCK_WALL_CAP = 24;
 
 const VERT = /* glsl */ `
@@ -91,46 +92,53 @@ void main() {
   float k = vK.x;
   vec3 N = normalize(vN);
   vec3 V = normalize(vV);
+  // 0 seen face on, 1 at the limb. A thin shell is only seen where the eye looks along it: at the limb.
   float f = 1.0 - abs(dot(N, V));
-  // The skin seen edge on is a hard bright front. Seen face on it is a thin veil of condensed air, thicker toward the edge.
-  float rim = smoothstep(0.5, 0.95, f);
-  float veil = 0.1 + 0.5 * f * f;
-  // Torn, not a perfect bubble: banks of mist and streaks that run with the wave.
+  float limb = smoothstep(0.5, 1.0, f);
+  limb *= limb;
+  // The leading front: a hairline at the very edge.
+  float edge = smoothstep(0.955, 0.997, f);
+  // Torn, not a perfect bubble: patches and streaks of condensation that run with the wave.
   vec3 d = normalize(vDir);
   vec3 q = d * (3.2 + vH.y * 0.1) + vec3(vH.z, k * 1.6, -vH.z);
   float tear = swNoise(q) * 0.55 + swNoise(q * 2.7 + 3.1) * 0.3 + swNoise(q * 6.1) * 0.15;
-  float mist = mix(0.18, 1.6, smoothstep(0.24, 0.76, tear));
-  // Where it shears the ground: a low white skirt, densest at the floor, seen from inside the wave as well.
-  float low = 1.0 - smoothstep(0.0, 0.34, vH.x);
+  float mist = smoothstep(0.32, 0.78, tear);
+  // A faint low haze where it shears the ground.
+  float low = 1.0 - smoothstep(0.0, 0.22, vH.x);
   float skirt = low * low * step(-0.04, vH.x);
-  // Sudden, whole while it does its work, and thinning out as it spreads past that.
-  float fade = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.3, 1.0, k));
-  float vapour = clamp((veil * mist + rim * (0.3 + 0.7 * mist) + skirt * 0.7 * mist) * fade * vK.y, 0.0, 0.94);
-  float bend = clamp((rim * 0.9 + veil * 0.6 + skirt * 0.35) * fade * vK.z, 0.0, 1.0);
-  float m = max(vapour, min(bend * 3.0, 1.0)) * softFade(vViewZ, 0.35);
+  // Sudden, then thinning fast as it grows: (1 - k)^1.5 of its strength, a third of it by the time it is halfway out.
+  float left = 1.0 - k;
+  float fade = smoothstep(0.0, 0.03, k) * left * sqrt(left);
+  // The bending outlives the haze a little: the air is still squeezed after the mist has gone.
+  float fadeB = smoothstep(0.0, 0.03, k) * pow(left, 1.3);
+  float vapour = clamp(
+    (limb * (0.06 + 0.46 * mist) + edge * (0.16 + 0.24 * mist) + skirt * 0.14 * mist) * fade * vK.y,
+    0.0, 0.5
+  );
+  float bend = smoothstep(0.25, 0.97, f) * (0.75 + 0.5 * mist) * fadeB * vK.z;
+  float m = max(vapour, min(bend * 4.0, 1.0)) * softFade(vViewZ, 0.8);
   if (m <= 0.004) discard;
 
-  vec3 cold = vec3(0.84, 0.92, 1.0) * (1.05 + rim * 1.9);
-  vec3 lit = vec3(1.0, 0.82, 0.58) * (1.2 + rim * 2.0);
-  vec3 col = mix(cold, lit, vK.w * (1.0 - k) * (1.0 - k));
-  col += vec3(0.95, 0.98, 1.0) * pow(f, 7.0) * 2.2 * fade * vK.y;
+  // Pale, cold condensation, never brighter than white: no bloom off it. The fireball only tints its first moments.
+  vec3 cold = vec3(0.86, 0.9, 0.95);
+  vec3 lit = vec3(0.95, 0.88, 0.8);
+  vec3 col = mix(cold, lit, vK.w * left * left * left * 0.6);
 
   vec3 scene = col;
   float through = 0.0;
   if (uHasGrab > 0.5) {
     vec2 uv = gl_FragCoord.xy / uGrabRes;
-    vec2 off = N.xy * 0.034 * bend;
+    // Bent toward the limb, with a ripple from the same patches so it reads as moving air, not glass.
+    vec2 off = (N.xy * 0.034 + (vec2(tear, swNoise(q * 1.9 + 7.0)) - 0.5) * 0.008) * bend;
     scene = vec3(
-      texture2D(uGrab, clamp(uv + off * 1.12, vec2(0.001), uGrabEdge)).r,
+      texture2D(uGrab, clamp(uv + off * 1.04, vec2(0.001), uGrabEdge)).r,
       texture2D(uGrab, clamp(uv + off, vec2(0.001), uGrabEdge)).g,
-      texture2D(uGrab, clamp(uv + off * 0.88, vec2(0.001), uGrabEdge)).b
+      texture2D(uGrab, clamp(uv + off * 0.96, vec2(0.001), uGrabEdge)).b
     );
-    // Squeezed air is a touch brighter along the front.
-    scene *= 1.0 + rim * 0.16 * fade;
     through = 1.0;
   }
   float a = through > 0.5 ? vapour / max(m, 0.001) : 1.0;
-  float alpha = through > 0.5 ? m : vapour * softFade(vViewZ, 0.35);
+  float alpha = through > 0.5 ? m : vapour * softFade(vViewZ, 0.8);
   gl_FragColor = vec4(mix(scene, col, clamp(a, 0.0, 1.0)) * alpha, alpha);
   ${OUTPUT_FRAG}
 }

@@ -285,15 +285,21 @@ Cap behaviour, from a browser run: 12,000 chips in one call clamps to 9,000 live
 
 ## Blast waves and the 105 (2026-12-02)
 
-**The wall (`layers/shockwall.ts`, `core.walls`).** A blast that is mostly air is seen to send a wall of it out: a sphere of
-condensed, squeezed air that leaves the centre at a set speed. One instance a shell, two shells a wave (the second a tenth of
-the blast radius behind the first, at half strength, which gives the wall its thickness), 24 at most. Its size is a function of
-time in the vertex shader on the world clock, so nothing touches it after `walls.add` and it keeps step with the gameplay wave
-that throws bodies (`src/weapons/pressure.ts`, same speed). The fragment shader bends the frame behind it (its own `FrameGrab`,
-taken only while a wall is alive), whitens the skin seen edge on and in torn banks of mist face on, lays a white skirt where
-it meets the floor, and thins it out over the last two thirds of its reach. `recipes/explosions.ts` `shockWall` also draws a
-line along the floor under the skirt (`waves`, curve 0.3, all but straight) and books rings of dust puffs whose birth is the
-moment the wall gets to them. Which blasts have one is `SHOCK_WALLS`:
+**The wall (`layers/shockwall.ts`, `core.walls`).** A blast that is mostly air is seen to send a wall of it out: a thin shell
+of squeezed air that leaves the centre at a set speed, drawn after the condensation shock of a big blast filmed from afar (made
+thin and faint on 2026-12-02; it was a milky glass dome with a glowing rim). One instance a wave, 24 at most. Its size is a
+function of time in the vertex shader on the world clock, so nothing touches it after `walls.add` and it keeps step with the
+gameplay wave that throws bodies (`src/weapons/pressure.ts`, same speed). What reads is the air bending what is behind it: the
+fragment shader offsets its own `FrameGrab` of the frame (taken only while a wall is alive) toward the shell's limb, up to
+0.034 of the screen, with a small ripple from the same noise, and a 4 % colour split. Over that lies a faint white haze only
+where the eye looks along the shell (from 1 - |N.V| = 0.5 to the limb, squared; 0.06 to 0.52 by patches of noise), a hairline
+at the very edge (0.955 to 0.997; 0.16 to 0.40), and a low haze where it meets the ground (0.14), all clamped to 0.5 alpha and
+never brighter than white (no bloom off it). Face on there is no fill. The haze falls off as (1 - age)^1.5 (a third of it by
+halfway out), the bending as (1 - age)^1.3; the fireball's warmth only tints the first moments, at most 0.6 x (1 - age)^3.
+`recipes/explosions.ts` `shockWall` books low rings of dust whose birth is the moment the wall gets to them: very soft
+(edge 0.55), 0.11 alpha at the first ring down to a third of it at the last, sizes varied 0.6 to 1.25, lifted by half their
+size so the floor cuts no flat bottom on them. There is no line along the floor and no second, trailing shell any more. Which
+blasts have one is `SHOCK_WALLS`:
 
 | Kind | Speed | Drawn to | Throws bodies as it passes |
 |---|---|---|---|
@@ -304,7 +310,8 @@ moment the wall gets to them. Which blasts have one is `SHOCK_WALLS`:
 **The 105 as artillery (`howitzer`).** It was a rolling orange fireball with lingering flames. It is a shell landing now: the
 white core flash, a fireball 0.3 of the radius that is gone in a fifth of a second, few hot chips, then the ground thrown up
 (`fountain`): 44 puffs in a column that climbs about a blast radius and a crown that leans out of its top, 110 chunks and 110
-bits of grit on long arcs, a haze left standing, a wide ring of dust along the floor and the fast front above. The floor it
+bits of grit on long arcs, a haze left standing (the puffs wispy, not round, since 2026-12-02: each its own size, 0.55 to 1.35
+times, the big ones thinner, three tones of the floor's colour and a soft frayed edge, 0.42 to 0.62 where it was 0.22), a wide ring of dust along the floor and the fast front above. The floor it
 struck picks the colour (`FxCore.surfaceAt`, one ray): earth browns on `dirt`, grey dust and stone chips on anything else. In
 the air there is no fountain. The AC-130's 105 (`Ac130.hit105`) drew a scaled `hellfire` blast with a heat shimmer and now
 draws this recipe, so every 105 looks the same: the Howitzer in hand, the mech's arm, TIAMAT's, the batteries', the gunship's.
@@ -314,4 +321,6 @@ Cost, headless at 1440x900 dpr 2 on the dev machine, 90 frames from the blast: f
 troopers 17.4 ms a frame on average, 23 at the 95th percentile, 79 the worst (four plain rockets: 17.5, 22, 99: the worst frame
 is the gore's, not the effect's). One fuel-air bomb 17.3 / 23 / 66 (before: 17.6 / 22 / 120). Three 105s at once 17.2 / 20 / 86
 (before: 17.3 / 21 / 84).
+The thin wall (2026-12-02), same scene, three runs each, old and new build in turn: four thermobaric rockets 17.2 to 17.4 ms
+average, 20 to 22 at the 95th percentile, 71 to 84 worst (old: 17.2 to 17.4, 21 to 21.5, 81 to 87).
 
