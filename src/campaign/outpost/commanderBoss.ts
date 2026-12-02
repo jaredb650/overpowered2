@@ -1418,7 +1418,6 @@ export class CommanderBoss implements ExtraTarget {
     _sky.copy(s.point).addScaledVector(_up, 32);
     fx.tracer(_sky, s.point, 'heavy');
     fx.explosion(s.point, { radius: COMMANDER_BOSS_CONFIG.mortarRadius, kind: 'rocket', scale: 1.25 });
-    render.decals.add('scorch', s.point, _up, COMMANDER_BOSS_CONFIG.mortarRadius * 0.48, rand(0, TAU));
     render.lights.flash(s.point, 0xff9438, 22, 34, 0.25);
     audio.play('explosion_tank', { position: s.point, pitch: rand(0.92, 1.08), volume: 0.85 });
 

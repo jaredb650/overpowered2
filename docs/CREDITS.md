@@ -3,6 +3,15 @@
 Third-party sound in OVERPOWERED 2, and the game's own music. Everything not listed here is the owner's own (the first game's
 samples in `public/audio/sfx`) or is synthesized at load from `src/audio/synth`.
 
+## Crater textures (AI-generated)
+
+The 34 explosion crater and scorch pictures in `public/assets/fx/craters.webp` and `craters-low.webp` were generated with
+ChatGPT's built-in image tool (on the owner's ChatGPT subscription, 2026-12-02), the first AI-made texture in the game, with
+the owner's approval. Prompts asked for original top-down blast marks on concrete, dirt and steel, and soot splashes on
+walls: no text, logos or existing artwork. 39 pictures were generated: 34 kept, 5 regenerated (a white halo round the mark,
+or a mark too close to the frame's edge). They were cleaned, cropped, scaled and packed by `tools/craters/pack.py`; the
+sources stay out of git. `docs/notes/fx.md`, "Craters".
+
 ## Original music
 
 Written for this game. Each track is composed as code and rendered by the project's own offline synthesizer (`tools/music`). Every

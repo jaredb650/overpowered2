@@ -6,6 +6,7 @@ import { SmokeMode } from '../layers/smoke';
 import { hot, type Rgb } from '../layers/shared';
 import { CHIP, FIRE, SMOKE, SPARK } from '../palette';
 import { chipBurst, hellfireBurst, sparkCone } from './bursts';
+import { blastMark } from './craters';
 
 interface FirePalette {
   outer: Rgb;
@@ -651,7 +652,11 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   const render = core.ctx.render;
   render.lights.flash(position, r.light, 7 * r.lightGain, Math.max(R * 3, 6), kind === 'thermobaric' ? 0.85 : r.lingerFlames ? 0.55 : 0.32);
 
-  if (r.scorch > 0 && nearFloor && R > 1) {
+  // The lasting mark (craters.ts): on the face it struck, or the ground under it. Only a blast too small for one, or a
+  // renderer without them, still leaves the old flat scorch.
+  if (r.scorch > 0 && blastMark(core.ctx, position, R, kind, options.normal)) {
+    // Laid.
+  } else if (r.scorch > 0 && nearFloor && R > 1) {
     _p.set(x, floor + 0.02, z);
     render.decals.add('scorch', _p, UP, R * r.scorch, rand(0, 6.2832));
   } else if (options.normal && r.scorch > 0) {
@@ -731,8 +736,10 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
   core.flashes.star(x, y, z, FIRE.core, R * 0.8, n, 0.3, 0, 0, 0.6, 0.7, 60);
   core.flashes.star(x, y, z, FIRE.amber, R * 2, n, 0.16, 16, 0.05, 0.7, 0.4, 20);
 
-  _p.set(x, floor + 0.02, z);
-  render.decals.add('scorch', _p, UP, R * 0.6, rand(0, 6.2832));
+  if (!blastMark(core.ctx, position, R, 'nuke')) {
+    _p.set(x, floor + 0.02, z);
+    render.decals.add('scorch', _p, UP, R * 0.6, rand(0, 6.2832));
+  }
   core.shimmer.add(x, y, z, R, core.now, 3, 1.2, 0);
   core.shimmer.add(x, y, z, R * 1.6, core.now, 0.6, 1.6, 1);
 }

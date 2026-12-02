@@ -62,6 +62,9 @@ is a quad of no size, and `mesh.count` is how far the draw runs, not how many de
 ring (the "Mess" setting). `onRetire(ring, matrices, data, slot)` is called for a decal about to be overwritten, before
 its slot is rewritten: the hook for drawing old blood into a floor texture. A new kind needs a row in `RING_OF` and in
 `KIND_CELLS` (`decalSheet.ts`).
+Since 2026-12-02 a `crater` ring (128 slots) sits between the char tiles and the old-blood tiles: blasts' marks, written
+by `decals.crater` from a pool of its own (fade oldest first, refresh in place) and drawn from a separate atlas texture
+(`opCraterA`, kind 6 in the shader). `docs/notes/fx.md`, "Craters".
 
 **The decal sheet (2026-11-19, the gore update's D1).** One texture pair, 2048 x 4096, drawn at load: 48 small cells (8
 across, 6 down, 256 px) over 20 big ones (4 across, 5 down, 512 px). `decalSheet.ts` is the layout (`CELL`, `KIND_CELLS`,

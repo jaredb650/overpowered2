@@ -94,7 +94,6 @@ export class Airstrike implements Strike {
     camera.addTrauma(0.85);
     time.hitStop(0.09);
     render.lights.flash(p, '#ffa040', 90, 60, 0.5);
-    render.decals.add('scorch', p, _vel, A.finaleRadius * 0.9, roll(this.rng, 0, TAU));
     this.landed = true;
   }
 

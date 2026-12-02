@@ -7,6 +7,7 @@ import { WorldMaterials } from './materials/MaterialLibrary';
 import type { BakedSet } from './materials/TextureBaker';
 import { DynamicLightPool } from './DynamicLightPool';
 import { Decals } from './Decals';
+import { CRATER_ATLAS } from './craterAtlas';
 import { Sky } from './Sky';
 import { MoonShadows, type ShadowPassKind } from './MoonShadows';
 import { PostState } from './post/PostState';
@@ -225,6 +226,10 @@ export class Renderer implements RenderSystem {
     this.decals = this.decalSystem;
     this.decalSystem.mesh.layers.set(DECAL_LAYER);
     this.scene.add(this.decalSystem.mesh);
+    const saved = QUALITY[savedQuality()]!;
+    this.decalSystem.setCraterLimit(saved.craters);
+    // Not waited for: until it arrives a blast's mark is simply not seen.
+    void this.loadCraterAtlas(saved.craterFull);
 
     this.sky = new Sky(this.renderer, this.engine);
     this.sky.mesh.matrixAutoUpdate = false;
@@ -612,11 +617,55 @@ export class Renderer implements RenderSystem {
       this.decalSystem.floor.tileLimit = next.bloodTiles;
       this.decalSystem.scorchFloor.tileLimit = next.bloodTiles;
       if (next.decalSheet !== this.worldMaterials.sheetScale) void this.resizeSheet(next.decalSheet);
+      this.decalSystem.setCraterLimit(next.craters);
+      if (next.craterFull !== this.craterFull) void this.loadCraterAtlas(next.craterFull);
     }
     this.resize();
   }
 
   private sheetJob = 0;
+  private craterJob = 0;
+  private craterFull: boolean | null = null;
+  private craterTexture: THREE.Texture | null = null;
+
+  /**
+   * The crater atlas (`craterAtlas.ts`): one WebP, decoded off the main thread into an ImageBitmap, uploaded with its
+   * mips before the first blast needs it. Low and Medium load the half-size file. A second call while one is under way wins.
+   */
+  private async loadCraterAtlas(full: boolean): Promise<void> {
+    this.craterFull = full;
+    const job = ++this.craterJob;
+    const url = `${import.meta.env.BASE_URL}${full ? CRATER_ATLAS.file : CRATER_ATLAS.fileLow}`;
+    try {
+      const loader = new THREE.ImageBitmapLoader();
+      loader.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const bitmap = await loader.loadAsync(url);
+      if (job !== this.craterJob) {
+        bitmap.close();
+        return;
+      }
+      const tex = new THREE.Texture(bitmap);
+      tex.name = 'craterAtlas';
+      tex.flipY = false;
+      tex.premultiplyAlpha = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      tex.needsUpdate = true;
+      this.renderer.initTexture(tex);
+      const old = this.craterTexture;
+      this.craterTexture = tex;
+      this.decalSystem?.setCraterAtlas(tex);
+      if (old) {
+        (old.image as ImageBitmap | undefined)?.close?.();
+        old.dispose();
+      }
+    } catch (err) {
+      console.warn('crater atlas failed to load', err);
+    }
+  }
 
   /**
    * The decal sheet at another size, for a quality level that asks for one. Baked in the background (its shaders compile

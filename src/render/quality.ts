@@ -35,13 +35,17 @@ export interface QualityPreset {
   swayBodies: number;
   /** Burning bodies that light the floor round them at once (`FireTuning.lights`). */
   fireLights: number;
+  /** Marks blasts leave before the oldest fade (`render/craters.ts`); a few of these are kept for marks fading out. */
+  craters: number;
+  /** The crater atlas at full size (2048 x 1536, 16 MB of video memory with mips) or half (1024 x 768, 4 MB): `craterAtlas.ts`. */
+  craterFull: boolean;
 }
 
 export const QUALITY: readonly QualityPreset[] = [
-  { msaa: 0, maxPixels: 1024 * 640, ao: false, aoSlices: 1, aoSteps: 3, fog: true, fogSteps: 9, bloomLevels: 4, shadowStatic: 2048, shadowDynamic: 0, shadowTaps: 1, dynamicLights: 4, ssrSteps: 0, decalSheet: 0.5, bloodTiles: 0, bigStains: 0.5, swayBodies: 3, fireLights: 1 },
-  { msaa: 0, maxPixels: 1440 * 900, ao: true, aoSlices: 2, aoSteps: 4, fog: true, fogSteps: 10, bloomLevels: 5, shadowStatic: 2048, shadowDynamic: 1024, shadowTaps: 2, dynamicLights: 6, ssrSteps: 0, decalSheet: 0.5, bloodTiles: 8, bigStains: 0.75, swayBodies: 5, fireLights: 2 },
-  { msaa: 0, maxPixels: 1920 * 1088, ao: true, aoSlices: 2, aoSteps: 4, fog: true, fogSteps: 12, bloomLevels: 6, shadowStatic: 4096, shadowDynamic: 2048, shadowTaps: 4, dynamicLights: 8, ssrSteps: 24, decalSheet: 1, bloodTiles: 16, bigStains: 1, swayBodies: 8, fireLights: 3 },
-  { msaa: 4, maxPixels: 1920 * 1200, ao: true, aoSlices: 3, aoSteps: 5, fog: true, fogSteps: 22, bloomLevels: 7, shadowStatic: 4096, shadowDynamic: 2048, shadowTaps: 8, dynamicLights: 8, ssrSteps: 40, decalSheet: 1, bloodTiles: 16, bigStains: 1, swayBodies: 8, fireLights: 3 },
+  { msaa: 0, maxPixels: 1024 * 640, ao: false, aoSlices: 1, aoSteps: 3, fog: true, fogSteps: 9, bloomLevels: 4, shadowStatic: 2048, shadowDynamic: 0, shadowTaps: 1, dynamicLights: 4, ssrSteps: 0, decalSheet: 0.5, bloodTiles: 0, bigStains: 0.5, swayBodies: 3, fireLights: 1, craters: 32, craterFull: false },
+  { msaa: 0, maxPixels: 1440 * 900, ao: true, aoSlices: 2, aoSteps: 4, fog: true, fogSteps: 10, bloomLevels: 5, shadowStatic: 2048, shadowDynamic: 1024, shadowTaps: 2, dynamicLights: 6, ssrSteps: 0, decalSheet: 0.5, bloodTiles: 8, bigStains: 0.75, swayBodies: 5, fireLights: 2, craters: 64, craterFull: false },
+  { msaa: 0, maxPixels: 1920 * 1088, ao: true, aoSlices: 2, aoSteps: 4, fog: true, fogSteps: 12, bloomLevels: 6, shadowStatic: 4096, shadowDynamic: 2048, shadowTaps: 4, dynamicLights: 8, ssrSteps: 24, decalSheet: 1, bloodTiles: 16, bigStains: 1, swayBodies: 8, fireLights: 3, craters: 96, craterFull: true },
+  { msaa: 4, maxPixels: 1920 * 1200, ao: true, aoSlices: 3, aoSteps: 5, fog: true, fogSteps: 22, bloomLevels: 7, shadowStatic: 4096, shadowDynamic: 2048, shadowTaps: 8, dynamicLights: 8, ssrSteps: 40, decalSheet: 1, bloodTiles: 16, bigStains: 1, swayBodies: 8, fireLights: 3, craters: 128, craterFull: true },
 ];
 
 export const DEFAULT_QUALITY = 2;

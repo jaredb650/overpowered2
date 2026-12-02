@@ -1348,9 +1348,7 @@ export class Combat implements CombatSystem {
           cosmetic: spec.cosmetic,
         });
       }
-      if (radius >= 3.5 && spec.kind !== 'acid') {
-        c.render.decals?.stampScorchFloor?.(center.x, center.y, center.z, radius * 0.45, 0.85, false);
-      }
+      // The blast's lasting mark is the explosion recipe's crater (fx/recipes/craters.ts), not a char stamp here.
     }
 
     // A parked body feels nothing, and the player's eyes are up in a seat, not beside it.

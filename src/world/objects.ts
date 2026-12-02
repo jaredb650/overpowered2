@@ -523,8 +523,6 @@ export class Objects implements WorldObjects {
     this.retire(e);
     fx.explosion(c, { radius: spec.radius, kind: 'barrel', scale: barrel ? 1 : 1.8 });
     render.lights.flash(c, 0xff8a30, barrel ? 40 : 90, spec.radius * 2.4, barrel ? 0.35 : 0.6);
-    render.decals.add('scorch', e.pos, UP, spec.radius * 0.55);
-    render.decals?.stampScorchFloor?.(e.pos.x, e.pos.y, e.pos.z, spec.radius * 0.55, 0.95, false);
     audio.play(barrel ? 'explosion_barrel' : 'explosion_tank', { position: c });
     if (this.playerReal) {
       const d = player.position.distanceTo(c);

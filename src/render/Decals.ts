@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import type { DecalKind, DecalSystem } from '../core/contracts';
+import type { CraterSet, CraterTier, DecalKind, DecalSystem } from '../core/contracts';
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
 import { SCORCH_TILES, ScorchMap } from './ScorchMap';
+import { CRATER_ATLAS } from './craterAtlas';
+import { CRATER_CAPACITY, CRATER_CELLS, CRATER_TIERS, CraterPool } from './craters';
 import {
   BIG_CELLS, BIG_ROOT, CELL, CELL_COUNT, DRAG_ASPECT, Flag, KIND_CELLS, chooseSplat, flagOf, flipsOf, isBloodCell, lipOf, printThin, type BigKind, type SplatHow,
 } from './decalSheet';
@@ -17,6 +19,8 @@ import {
  * stains cannot be pushed out by a thousand small ones. The order here is the order they are drawn in, bottom first:
  *
  * - `scorchFloor`: persistent charred floor & ash tiles (`ScorchMap`, sixteen quads). Under blood so gore stays vivid on charred ground.
+ * - `crater`: the marks blasts leave (`crater`, `craters.ts`), pictures from their own atlas. Its slots are the pool's, not a
+ *   ring's: marks fade out oldest first, and a repeat hit refreshes a mark in place.
  * - `floor`: the tiles of old dried blood (`BloodMap`, sixteen quads). Not a ring to write to: the map moves them.
  * - `scorch`: burns. Under everything but those, so the blood of the man a rocket killed lands on the burn and not beneath it.
  * - `big`: large stains laid for coverage (a burst under a gib, a fan along a shot). Few, and kept longest.
@@ -26,9 +30,11 @@ import {
  * `capacity` is the room each ring has in the buffer and never changes. `limit` (`setLimit`, the "Mess" setting) is how
  * much of it is in use.
  */
-export type DecalRing = 'scorchFloor' | 'floor' | 'scorch' | 'big' | 'blood' | 'mark';
-export const DECAL_RINGS: readonly DecalRing[] = ['scorchFloor', 'floor', 'scorch', 'big', 'blood', 'mark'];
-export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = { scorchFloor: SCORCH_TILES, floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536 };
+export type DecalRing = 'scorchFloor' | 'crater' | 'floor' | 'scorch' | 'big' | 'blood' | 'mark';
+export const DECAL_RINGS: readonly DecalRing[] = ['scorchFloor', 'crater', 'floor', 'scorch', 'big', 'blood', 'mark'];
+export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = {
+  scorchFloor: SCORCH_TILES, crater: CRATER_CAPACITY, floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536,
+};
 /** Which ring a kind lives in. A new kind needs a row here and in `KIND_CELLS` (`decalSheet.ts`). */
 export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   bullet: 'mark',
@@ -176,11 +182,24 @@ export class Decals implements DecalSystem {
   private readonly depth: THREE.IUniform<THREE.Texture | null> = { value: null };
   private readonly sheetA: THREE.IUniform<THREE.Texture | null> = { value: null };
   private readonly sheetS: THREE.IUniform<THREE.Texture | null> = { value: null };
+  /** The crater atlas (`setCraterAtlas`); a clear texel until it has loaded. */
+  private readonly craterMap: THREE.IUniform<THREE.Texture>;
+  /** The marks blasts leave: which slot of the `crater` ring each takes (`craters.ts`). */
+  readonly craters = new CraterPool(CRATER_CAPACITY);
+  private readonly craterRing: RingState;
+  private readonly swept = new Int32Array(CRATER_CAPACITY);
+  /** Marks that have started fading since the buffer last heard: their fade times are sent with the next upload. */
+  private craterDirty = false;
 
   /**
    * The decal sheet baked again at another size (a quality change): every decal already down is drawn from the new one
    * on the next frame, since a decal holds a cell's number and not its pixels. The caller frees the old sheet.
    */
+  /** The crater atlas, once loaded (or swapped for the other size on a quality change). The caller frees the old one. */
+  setCraterAtlas(texture: THREE.Texture): void {
+    this.craterMap.value = texture;
+  }
+
   setAtlas(atlas: BakedSet): void {
     this.sheetA.value = atlas.albedo;
     this.sheetS.value = atlas.surface;
@@ -202,9 +221,13 @@ export class Decals implements DecalSystem {
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;
     this.sheetS.value = atlas.surface;
+    const clear = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    clear.needsUpdate = true;
+    this.craterMap = { value: clear };
+    const craterRects = CRATER_ATLAS.rects.map(r => new THREE.Vector4(r[0], r[1], r[2], r[3]));
     const own = {
       opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opScorchMap: scorchMap, opDepth: this.depth, opProj: this.proj,
-      opWorldTime: this.time, opFade: this.fade,
+      opWorldTime: this.time, opFade: this.fade, opCraterA: this.craterMap, opCraterRect: { value: craterRects },
     };
     const hook: ShaderHook = shader => {
       Object.assign(shader.uniforms, own);
@@ -243,6 +266,8 @@ export class Decals implements DecalSystem {
     }
     for (const kind of Object.keys(RING_OF) as DecalKind[]) this.ringOf[kind] = this.rings[DECAL_RINGS.indexOf(RING_OF[kind])]!;
     this.bloodRing = this.ring('blood');
+    this.craterRing = this.ring('crater');
+    this.craterRing.live = 0;
     this.slotCell = new Float64Array(RING_CAPACITY.blood);
     this.slotLayers = new Float32Array(RING_CAPACITY.blood);
     const blood = [this.ring('big'), this.ring('blood')];
@@ -385,6 +410,10 @@ export class Decals implements DecalSystem {
    * `onRetire`: the player asked for less) and the ring goes on from its start.
    */
   setLimit(ring: DecalRing, limit: number): void {
+    if (ring === 'crater') {
+      this.setCraterLimit(limit);
+      return;
+    }
     const r = this.ring(ring);
     const next = Math.max(1, Math.min(r.capacity, Math.floor(limit)));
     if (next === r.limit) return;
@@ -465,6 +494,88 @@ export class Decals implements DecalSystem {
       (-tx * s + bx * c) * wide, (-ty * s + by * c) * wide, (-tz * s + bz * c) * wide,
       lipOf(cell, Math.min(long, wide)), thin, flips,
     );
+  }
+
+  /** How many marks blasts may leave before the oldest fade (the quality preset's `craters`). */
+  setCraterLimit(limit: number): void {
+    const p = this.craters;
+    const before = p.high;
+    p.setLimit(limit, this.now);
+    if (p.high < before) this.matrices.fill(0, (this.craterRing.base + p.high) * 16, (this.craterRing.base + before) * 16);
+    this.craterRing.limit = p.limit;
+    this.craterDirty = true;
+    this.craterChanged(before);
+  }
+
+  crater(position: THREE.Vector3, normal: THREE.Vector3, tier: CraterTier, set: CraterSet, size: number, glow = 0): boolean {
+    const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
+    const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
+    const p = this.craters;
+    const before = p.high;
+    const t = CRATER_TIERS.indexOf(tier);
+    const slot = p.place(this.now, position.x, position.y, position.z, nx, ny, nz, size, t);
+    if (slot < 0) return false;
+    const i = this.craterRing.base + slot;
+    const d = i * 4;
+    const g = Math.min(Math.max(glow, 0), 1) * 0.9;
+    if (p.refreshed && !p.upgraded) {
+      // The same mark, hit again: fresh (its embers glow again if this blast's would), the same picture.
+      this.data[d] = Math.floor(this.data[d]!) + Math.max(g, this.data[d]! % 1);
+      this.data[d + 1] = this.now;
+    } else {
+      const cells = CRATER_CELLS[set][CRATER_TIERS[p.tier[slot]!]!];
+      const cell = cells[Math.floor(Math.random() * cells.length)]!;
+      const w = p.size[slot]!;
+      // A refreshed mark that grew stays where it was; a new one lies where this blast struck.
+      const rotation = Math.random() * Math.PI * 2;
+      let tx: number, ty: number, tz: number;
+      if (Math.abs(ny) < 0.9) {
+        const l = 1 / Math.hypot(nz, nx);
+        tx = nz * l;
+        ty = 0;
+        tz = -nx * l;
+      } else {
+        const l = 1 / Math.hypot(ny, nz);
+        tx = 0;
+        ty = -nz * l;
+        tz = ny * l;
+      }
+      const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
+      const c = Math.cos(rotation), s = Math.sin(rotation);
+      const m = this.matrices;
+      const o = i * 16;
+      m[o] = (tx * c + bx * s) * w;
+      m[o + 1] = (ty * c + by * s) * w;
+      m[o + 2] = (tz * c + bz * s) * w;
+      m[o + 3] = 0;
+      m[o + 4] = (-tx * s + bx * c) * w;
+      m[o + 5] = (-ty * s + by * c) * w;
+      m[o + 6] = (-tz * s + bz * c) * w;
+      m[o + 7] = 0;
+      m[o + 8] = nx;
+      m[o + 9] = ny;
+      m[o + 10] = nz;
+      m[o + 11] = 0;
+      m[o + 12] = p.x[slot]! + nx * 0.002;
+      m[o + 13] = p.y[slot]! + ny * 0.002;
+      m[o + 14] = p.z[slot]! + nz * 0.002;
+      m[o + 15] = 1;
+      this.data[d] = cell + (p.refreshed ? Math.max(g, this.data[d]! % 1) : g);
+      this.data[d + 1] = this.now;
+      this.data[d + 2] = Flag.Crater + Math.floor(Math.random() * 4) * 8 + Math.random() * 0.99;
+    }
+    this.craterDirty = true;
+    this.craterChanged(before);
+    return true;
+  }
+
+  /** The crater ring is sent whole after any change: 128 slots at most, and only on a frame a blast or a fade changed it. */
+  private craterChanged(before: number): void {
+    const r = this.craterRing;
+    r.live = this.craters.high;
+    r.flush = Math.max(r.flush, before, r.live);
+    const end = r.base + r.live;
+    if (end > this.mesh.count) this.mesh.count = end;
   }
 
   splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop'): void {
@@ -697,6 +808,22 @@ export class Decals implements DecalSystem {
     r.cursor = (r.cursor + 1) % r.limit;
   }
 
+  /** Fade times of marks that started fading go to the buffer; marks whose fade has finished are emptied. */
+  private updateCraters(): void {
+    const p = this.craters;
+    if (p.high === 0) return;
+    const base = this.craterRing.base;
+    if (this.craterDirty) {
+      this.craterDirty = false;
+      for (let i = 0; i < p.high; i++) this.data[(base + i) * 4 + 3] = p.dieAt[i]!;
+    }
+    const before = p.high;
+    const n = p.sweep(this.now, this.swept);
+    if (n === 0) return;
+    for (let k = 0; k < n; k++) this.matrices.fill(0, (base + this.swept[k]!) * 16, (base + this.swept[k]! + 1) * 16);
+    this.craterChanged(before);
+  }
+
   /** Every decal fades away over `seconds` and the buffer is then cleared: the floor at a wave break, with nothing popping. */
   fadeOut(seconds: number): void {
     if (this.total === 0) return;
@@ -720,6 +847,7 @@ export class Decals implements DecalSystem {
       r.live = 0;
       r.retired = 0;
     }
+    this.craters.clear();
     this.cells.clear();
     this.slotCell.fill(0);
     this.soaked = 0;
@@ -737,6 +865,7 @@ export class Decals implements DecalSystem {
       else this.fade.value = left;
     }
     this.depth.value = depth;
+    this.updateCraters();
     const e = camera.projectionMatrix.elements;
     this.proj.value.set(e[10]!, e[14]!);
     let any = false;

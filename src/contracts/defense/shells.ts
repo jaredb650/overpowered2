@@ -6,7 +6,8 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { rand, TAU } from '../../core/math';
+import { rand } from '../../core/math';
+import { blastMark } from '../../fx/recipes/craters';
 
 /** The whistle's length (`mortar_whistle`), so the last of it is the landing. */
 const WHISTLE_LEAD = 2.05;
@@ -15,7 +16,6 @@ const SMOKE_EVERY = 0.07;
 const MAX_SHELLS = 20;
 
 const _a = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
 
 export interface Shell {
   live: boolean;
@@ -154,7 +154,8 @@ export class Shells {
     s.live = false;
     if (s.mesh) s.mesh.visible = false;
     this.burst(s);
-    this.ctx.render.decals.add('scorch', s.to, _up, s.radius * 0.5, rand(0, TAU));
+    // Its crater: the same one the landing's blast lays, if it made one (a mark on a mark refreshes it).
+    blastMark(this.ctx, s.to, s.radius, 'shell');
   }
 
   reset(): void {

@@ -403,8 +403,6 @@ export class Nuke implements Strike {
     fx.explosion(p, { radius: 60, kind: 'nuke', scale: 4 });
     fx.ring(p, _up, '#ffffff', 120);
     fx.heatShimmer(p, 90, 6);
-    render.decals.add('scorch', p, _up, 44, 0);
-    render.decals.add('crack', p, _up, 34, 1.3);
     this.front.position.copy(p);
     this.front.visible = true;
     this.aftermath.begin(p);

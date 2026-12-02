@@ -655,7 +655,6 @@ export class Ac130 implements Aircraft {
     // A column of smoke that stays, so the box looks more wrecked with every shell.
     fx.smoke(point, 0x6c747e, R * 0.7, 9);
     render.lights.flash(point, '#ffc890', 70, 55, 0.2);
-    render.decals.add('crack', point, normal ?? UP, R * 0.8, rand(0, TAU));
     audio.layer([{ id: 'hellfirerocket_explode' }, { id: 'explosion_tank', volume: 0.8 }], { position: point });
     const near = clamp(1 - player.position.distanceTo(point) / 70);
     if (near > 0) render.post.flash('#ffe2c0', 0.3 * near * near, 0.12);
@@ -692,7 +691,6 @@ export class Ac130 implements Aircraft {
     fx.smoke(point, 0x68707a, R * 0.9, 12);
     fx.chips(point, '#ffb050', 60, true);
     render.lights.flash(point, '#ffb060', 140, 110, 0.9);
-    render.decals.add('scorch', point, normal ?? UP, R * 0.9, rand(0, TAU));
     audio.layer([{ id: 'hellfirerocket_explode' }, { id: 'explosion_tank' }, { id: 'explosion_distant', volume: 0.9, pitch: 0.7 }], { position: point });
     const near = clamp(1 - player.position.distanceTo(point) / BOMB_FELT);
     camera.addTrauma(this.seat.stage === 'seated' ? 0.9 : 0.25 + near);
