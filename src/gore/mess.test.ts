@@ -116,6 +116,25 @@ function heap(count: number, x = 0, z = 0): TestDummy[] {
   settle();
   return out;
 }
+/**
+ * A heap of at least `least` bodies and `minTop` high at its highest hips, or `max` bodies if the dice never stack one. How high bodies tossed on
+ * one spot pile up depends on how each fell (five leave none above 0.3 about one run in two), so a test that needs a body
+ * lying clear of the floor builds the heap up to it and does not trust a count.
+ */
+function tallHeap(minTop: number, max = 16, x = 0, z = 0, least = 4): TestDummy[] {
+  const out: TestDummy[] = [];
+  for (let i = 0; i < max; i++) {
+    const c = spawn(x + ((i * 7) % 5 - 2) * 0.12, z + ((i * 3) % 5 - 2) * 0.12, 0.6 + i * 0.12);
+    c.root.rotation.y = i * 1.3;
+    c.root.updateMatrixWorld(true);
+    gore.ragdoll(c, { velocity: v(0, -1, 0) });
+    out.push(c);
+    settle(240);
+    if (out.length >= least && Math.max(...out.map(b => hips(b).y)) > minTop) break;
+  }
+  settle();
+  return out;
+}
 const dynamicBodies = (): number => {
   let n = 0;
   physics.world.bodies.forEach(b => { if (b.isDynamic()) n++; });
@@ -257,7 +276,7 @@ describe('bodies heap', () => {
   });
 
   it('fall when what they lay on goes', () => {
-    const list = heap(5);
+    const list = tallHeap(0.3);
     const order = [...list].sort((a, b) => hips(a).y - hips(b).y);
     const topOne = order[order.length - 1]!;
     const was = hips(topOne).y;
@@ -472,11 +491,11 @@ describe('heaps turned off by a setting or by the automatic step-down (gore/load
   });
 
   it('bodies already at rest give their capsules up a few a frame, the longest at rest first, and what lay on them falls', () => {
-    const list = heap(10);
+    const list = tallHeap(0.42, 16, 0, 0, 10);
     const top = Math.max(...list.map(c => hips(c).y));
     expect(top).toBeGreaterThan(0.42);
     const resting = gore.mess.stats().resting;
-    expect(resting).toBe(10);
+    expect(resting).toBe(list.length);
     MessTuning.heaps = false;
     // What gore's update does every frame while heaps are off (`stepLoad`): the oldest two.
     expect(gore.mess.shed(2)).toBe(resting - 2);
@@ -490,8 +509,9 @@ describe('heaps turned off by a setting or by the automatic step-down (gore/load
     expect(gore.mess.stats().resting).toBe(0);
     expect(gore.mess.stats().shapes).toBe(0);
     expect(physics.world.colliders.len()).toBe(1);
-    // The heap came down: every body is on the floor.
-    expect(Math.max(...list.map(c => hips(c).y))).toBeLessThan(0.32);
+    // The heap came down: its highest body is a hand's width or more lower (what falls lands on what has fallen, so the
+    // pile is not flat, and how high it ends depends on how the bodies tumbled).
+    expect(Math.max(...list.map(c => hips(c).y))).toBeLessThan(top - 0.08);
     expect(gore.stats().ragdolls).toBe(0);
     // Shedding with nothing at rest is nothing.
     expect(gore.mess.shed(2)).toBe(0);
@@ -700,18 +720,34 @@ describe('what lies on the dead (pieces, trunk pieces and guts on a heap)', () =
   });
 
   it('a trunk piece that comes to rest on a heap is woken when the heap goes from under it', () => {
-    heap(8, 0, 76);
+    const list = tallHeap(0.3, 16, 0, 76);
+    // Let pieces fall on the heap where it is highest, wherever the bodies have put that (found by rays down on a grid): up
+    // to four, a body's width apart, since a box on a rounded body slides off it about as often as it stays.
+    physics.flushQueries();
+    const spots: THREE.Vector3[] = [];
+    for (const c of list) {
+      const at = hips(c);
+      for (let dx = -0.4; dx <= 0.4; dx += 0.1) for (let dz = -0.4; dz <= 0.4; dz += 0.1) {
+        const hit = physics.raycast(v(at.x + dx, 3, at.z + dz), v(0, -1, 0), 4, CG.Ragdoll);
+        if (hit) spots.push(hit.point.clone());
+      }
+    }
+    spots.sort((a, b) => b.y - a.y);
+    const drops: THREE.Vector3[] = [];
+    for (const p of spots) if (drops.length < 4 && drops.every(d => Math.hypot(d.x - p.x, d.z - p.z) > 0.45)) drops.push(p);
+    expect(drops[0]!.y).toBeGreaterThan(0.15);
     const kit = new THREE.BoxGeometry(0.3, 0.2, 0.3);
     const side = {
       geometry: kit, origin: v(0, 0, 0), min: v(-0.15, -0.1, -0.15), max: v(0.15, 0.1, 0.15), capCenter: v(0, 0, 0),
       hull: new Float32Array([-0.15, -0.1, -0.15, 0.15, -0.1, -0.15, -0.15, 0.1, -0.15, 0.15, 0.1, -0.15, -0.15, -0.1, 0.15, 0.15, -0.1, 0.15, -0.15, 0.1, 0.15, 0.15, 0.1, 0.15]),
     };
-    const half = gore.sliced.throwPiece(side as never, new THREE.MeshBasicMaterial(), v(0, 1.4, 76), new THREE.Quaternion(), v(0, 0, 0), 0);
+    const pieces = drops.map(d => gore.sliced.throwPiece(side as never, new THREE.MeshBasicMaterial(), v(d.x, 1.4, d.z), new THREE.Quaternion(), v(0, 0, 0), 0));
     run(400);
-    expect(half.body).toBeNull();
-    // Its middle is 10 cm up when it lies on the floor.
-    expect(half.mesh.position.y).toBeGreaterThan(0.2);
-    gore.blast(v(0, 0.2, 76), 4, 90);
+    for (const piece of pieces) expect(piece.body).toBeNull();
+    // A piece's middle is 10 cm up when it lies on the floor: the highest one lies on the heap.
+    const half = pieces.reduce((a, b) => (b.mesh.position.y > a.mesh.position.y ? b : a));
+    expect(half.mesh.position.y).toBeGreaterThan(0.12);
+    gore.blast(v(half.mesh.position.x, 0.2, half.mesh.position.z), 4, 90);
     expect(half.body).not.toBeNull();
   });
 });

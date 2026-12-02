@@ -39,7 +39,9 @@ export type FireSyncEvent =
   | { t: 'fire_ext'; at: [number, number, number]; r: number };
 
 export const FIRE_WIRE: Readonly<Record<FireSyncEvent['t'], WireClass>> = {
-  fire_cells: 'cosmetic',
+  // A fact, not a picture: a cell's burn-out (`ash`/`unlit`) is only ever sent once, and a guest never ends a cell on its
+  // own, so a peer that was left out would keep a fire burning on its screen for good.
+  fire_cells: 'fact',
   fire_ext: 'fact',
 };
 

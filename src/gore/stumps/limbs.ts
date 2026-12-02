@@ -87,6 +87,15 @@ export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
   bailiffHeavy: { shoulder: [0.099, 0.097, 0x2d1d1f, 0x24262b], elbow: [0.062, 0.060, 0x121013, 0x212327], wrist: [0.036, 0.036, 0x25272c, 0x1a1a1d], hip: [0.117, 0.136, 0x484c52, 0x101113], knee: [0.067, 0.070, 0x101113, 0x1e2024], ankle: [0.050, 0.058, 0x232225, 0x0e0e0f] },
   civilian: { shoulder: [0.063, 0.078, 0x9e9b97, 0x958979], elbow: [0.054, 0.054, 0x9a8d7d, 0x8d8173], wrist: [0.039, 0.039, 0x988c7c, 0xab836a], hip: [0.083, 0.111, 0x584b40, 0x303640], knee: [0.056, 0.064, 0x303641, 0x313742], ankle: [0.048, 0.052, 0x28221f, 0x121111] },
   press: { shoulder: [0.057, 0.089, 0x225bc5, 0x333b48], elbow: [0.051, 0.061, 0x363e4c, 0x343c48], wrist: [0.031, 0.032, 0x6e5954, 0xb27659], hip: [0.088, 0.122, 0x2f3239, 0x46494f], knee: [0.057, 0.068, 0x45484e, 0x45494f], ankle: [0.048, 0.052, 0x26262a, 0x111214] },
+  // The seven that came with the Sump and the Bile Spitter, as measured. The Bloater's hips are buried in its girth and read
+  // nothing, so they take its knees' size.
+  spitter: { shoulder: [0.102, 0.063, 0x937f60, 0xb69d99], elbow: [0.048, 0.049, 0xbbcac7, 0xa0adaa], wrist: [0.032, 0.033, 0x191c21, 0x1a1e23], hip: [0.099, 0.129, 0x4d3e26, 0x1a1d22], knee: [0.064, 0.070, 0x1a1d22, 0x191d22], ankle: [0.050, 0.049, 0x1a1e23, 0x0f1013] },
+  butcher: { shoulder: [0.136, 0.131, 0x727b7c, 0xaca9a5], elbow: [0.109, 0.104, 0xb6bdb9, 0x77828b], wrist: [0.092, 0.112, 0x7c8993, 0xbbc9c4], hip: [0.156, 0.176, 0x1c2025, 0x1a1e23], knee: [0.101, 0.122, 0x191d21, 0x1a1e23], ankle: [0.063, 0.068, 0x1a1d22, 0x101113] },
+  bloater: { shoulder: [0.137, 0.095, 0xdae2db, 0xcdd8d3], elbow: [0.078, 0.097, 0xd3ddd7, 0xd4ddd7], wrist: [0.053, 0.092, 0xdbe2dc, 0xe4efe8], hip: [0.135, 0.136, 0xe6e5df, 0xe6e5df], knee: [0.135, 0.136, 0xc4cbca, 0xc4cbca], ankle: [0.103, 0.113, 0xbcc2c3, 0xbcc2c4] },
+  clone_haywire: { shoulder: [0.093, 0.073, 0x504f4d, 0x7e6b6b], elbow: [0.051, 0.053, 0x9e2320, 0xb37874], wrist: [0.045, 0.039, 0x5f6060, 0xc7d5d0], hip: [0.098, 0.129, 0x1e2024, 0x121516], knee: [0.063, 0.078, 0x111415, 0x1d1f22], ankle: [0.048, 0.054, 0x303236, 0x121315] },
+  howler: { shoulder: [0.072, 0.051, 0x996064, 0xb2c1be], elbow: [0.040, 0.043, 0xbececa, 0xaebdb9], wrist: [0.029, 0.028, 0xb1bfbd, 0x9d898a], hip: [0.081, 0.099, 0x1a1d22, 0x1b1f24], knee: [0.067, 0.066, 0x1a1e23, 0x25292d], ankle: [0.034, 0.043, 0x98a1a5, 0xa4adb0] },
+  lurker: { shoulder: [0.071, 0.041, 0xf0f2e6, 0xe8eee8], elbow: [0.033, 0.034, 0xeef4ec, 0xe1e6df], wrist: [0.021, 0.021, 0xe3e9e2, 0xb4bab8], hip: [0.066, 0.097, 0x2f3236, 0xc8cdc8], knee: [0.036, 0.049, 0xf4f9f1, 0xeef3eb], ankle: [0.025, 0.029, 0xd4dcda, 0x9ea3a3] },
+  turned_bailiff: { shoulder: [0.086, 0.070, 0x40403e, 0x101214], elbow: [0.052, 0.054, 0x101114, 0x212327], wrist: [0.033, 0.032, 0x232429, 0x1a1a1d], hip: [0.090, 0.120, 0x373a3e, 0x101113], knee: [0.048, 0.069, 0x101114, 0x202226], ankle: [0.049, 0.060, 0x181719, 0x0e0e10] },
 };
 
 /** A limb's skin stands this far outside the capsule that hits are tested against. */
