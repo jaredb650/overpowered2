@@ -18,6 +18,7 @@ import { WEAPONS, type WeaponDef } from '../weapons/data';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { MODS, MOD_ORDER, moddedDef } from '../weapons/mods';
 import { KATA } from '../weapons/kata';
+import { TANDEM_ARMOUR_MOST } from '../enemies/vehicles/armour';
 import { ENERGY, isMelee } from '../weapons/melee/data';
 
 const distance = (left: readonly number[], right: readonly number[]) => Math.hypot(...left.map((value, index) => value - right[index]!));
@@ -433,6 +434,7 @@ export class ClaimValidator {
       || (claim.radius !== undefined && (!Number.isFinite(claim.radius) || claim.radius <= 0 || claim.radius > 200))) { this.no('shape'); return false; }
     const peer = this.peer(id);
     if (!take(this.bucket(peer, 'hits:vehicle', 600), this.clock(peer, claim.at, now), 300, 600)) { this.no('flood'); return false; }
+    if (claim.source === 'quiver_tandem' && claim.amount > TANDEM_ARMOUR_MOST) claim.amount = TANDEM_ARMOUR_MOST;
     if (claim.amount > INSTAKILL) claim.amount = INSTAKILL;
     return true;
   }

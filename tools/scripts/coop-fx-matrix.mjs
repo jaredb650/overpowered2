@@ -413,6 +413,24 @@ const CASES = [
       ok(n(s.log.fx, 'spotSent') >= 1 && n(s.log.fx, 'spotSent') <= 3, `a re-mark is not sent again while the others' copy has time left (${n(s.log.fx, 'spotSent')} spot marks sent for 2 bodies)`, s.log.fx);
       ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
     } },
+  { id: 'quiver-micro-mirv', weapon: 'quiver', mods: ['quiverMicro', 'quiverMirv'], dummies: 2, tough: true, fire: { hold: 420 }, settle: 3200, shotAt: 700,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 3, `micro MIRV stream arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no nano rocket copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 4 && n(w.log.fx, 'sparks') >= 6, `nano split rings and sparkling pops drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
+    } },
+  { id: 'quiver-sam-top', weapon: 'quiver', mods: ['quiverSam', 'quiverTop'], set: { mag: 1 }, dummies: 1, tough: true, fire: { hold: 450 }, settle: 3000, shotAt: 550,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 1, `SAM top-attack round arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no SAM copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1, `SAM top-attack blast drawn on watcher (${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-sam-airburst', weapon: 'quiver', mods: ['quiverSam', 'quiverAirburst'], set: { mag: 1 }, action: 'aim', fire: { tap: 80 }, settle: 2800, shotAt: 450,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 1, `SAM airburst round arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no SAM flak copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'tracer') >= 16, `SAM overhead flak tracers drawn on watcher (${n(w.log.fx, 'tracer')})`, w.log.fx);
+    } },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'sabot-raufoss', weapon: 'sabot', mods: ['raufoss'], fire: { tap: 80 }, settle: 900, shotAt: 120,
     expect(s, w, ok) {
