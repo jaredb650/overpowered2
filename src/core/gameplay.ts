@@ -938,6 +938,8 @@ export type PickupKind = 'health' | 'ammo' | 'armor' | 'megaHealth' | 'heavyArmo
 
 export interface ActiveEffect {
   id: PerkId | PowerupId;
+  label: string;
+  color: string;
   remaining: number;
   duration: number;
   stacks: number;

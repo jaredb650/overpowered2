@@ -13,6 +13,12 @@ import type { FrameLoadout } from '../frame/loadout';
 import type { ImplantId } from '../progression/implants';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 
+/**
+ * The implants PVP sells: the nine v1 Streak Implants, one class each (gun, kill, move). The horde game's
+ * Implants v2 ids (new streaks, Hardware, Off-Label, SLOWMO) are not part of PVP.
+ */
+export type PvpImplantId = Extract<ImplantId, 'bloodthirst' | 'hellfire' | 'berserk' | 'butcher' | 'chainReaction' | 'chainStorm' | 'skyfall' | 'overdrive' | 'jumpJet'>;
+
 // ---------------------------------------------------------------------------------------------
 // Teams, modes, mutators
 // ---------------------------------------------------------------------------------------------
@@ -78,7 +84,7 @@ export interface PvpLoadout {
   shotgunMods: ModId[];
   pistol: PvpPistolId;
   pistolMods: ModId[];
-  implants: [ImplantId?, ImplantId?];
+  implants: [PvpImplantId?, PvpImplantId?];
   brainChip: PvpBrainChipId;
   streaks: [PvpStreakId, PvpStreakId, PvpStreakId];
   frameLoadout: FrameLoadout;
@@ -388,7 +394,7 @@ export interface PvpDeathCamInfo {
   mods: ModId[];
   killerHp: number;
   killerArmor: number;
-  implants: ImplantId[];
+  implants: PvpImplantId[];
   brainChip: PvpBrainChipId | null;
   killerPos: [number, number, number];
   /** What hit the victim this life, the largest first. */

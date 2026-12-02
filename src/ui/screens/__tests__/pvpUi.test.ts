@@ -12,7 +12,7 @@ import type { ModId } from '../../../core/gameplay';
 import { IMPLANTS, type ImplantId } from '../../../progression/implants';
 import { PVP_BRAIN_CHIPS, PVP_STREAKS, PVP_WEAPON_STATS } from '../../../pvp/balance';
 import { PVP_LOADOUT_KEY, PVP_PRESETS, PVP_PRESETS_KEY, PVP_STARTER_WEAPONS, modsFor, validateLoadout } from '../../../pvp/loadout';
-import type { PvpLoadout, PvpTeam } from '../../../pvp/types';
+import type { PvpImplantId, PvpLoadout, PvpTeam } from '../../../pvp/types';
 import { MODS } from '../../../weapons/mods';
 import { parseServerUrlFromLocation } from '../../../net/wsRoom';
 import {
@@ -305,7 +305,7 @@ describe('the loadout rules, with no screen', () => {
   });
 
   it('one implant a class, two in all, with a reason for each refusal', () => {
-    const l = { ...PVP_PRESETS[2]!, implants: ['hellfire', 'chainStorm'] as [ImplantId, ImplantId] };
+    const l = { ...PVP_PRESETS[2]!, implants: ['hellfire', 'chainStorm'] as [PvpImplantId, PvpImplantId] };
     expect(implantBlock(l, 'hellfire')).toBeNull();
     expect(implantBlock(l, 'bloodthirst')).toMatch(/Gun port holds .*one implant a class/);
     expect(implantBlock(l, 'butcher')).toMatch(/Kill port holds .*one implant a class/);

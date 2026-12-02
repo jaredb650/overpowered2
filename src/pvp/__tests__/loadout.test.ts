@@ -8,7 +8,7 @@ import { defaultLoadout as defaultFrame } from '../../frame/loadout';
 import { IMPLANTS } from '../../progression/implants';
 import { WEAPONS } from '../../weapons/data';
 import { MODS } from '../../weapons/mods';
-import { PVP_PICKUP_TIERS, PVP_PICKUP_WEAPONS, PVP_STREAKS } from '../balance';
+import { PVP_IMPLANT_ORDER, PVP_PICKUP_TIERS, PVP_PICKUP_WEAPONS, PVP_STREAKS } from '../balance';
 import {
   PVP_ISSUED_MELEE, PVP_LOADOUT_KEY, PVP_MAX_PRESETS, PVP_PISTOLS, PVP_PRESETS, PVP_PRESETS_KEY, PVP_RIFLES, PVP_SHOTGUNS,
   PVP_STARTER_WEAPONS, clonePvpLoadout, defaultPvpLoadout, isPvpStarter, loadLoadout, loadPresets, loadoutMods, loadoutWeapons,
@@ -182,7 +182,7 @@ describe('validateImplants', () => {
   });
 
   it('refuses a second of a class, for every pair of the same class', () => {
-    const ids = Object.keys(IMPLANTS) as (keyof typeof IMPLANTS)[];
+    const ids = PVP_IMPLANT_ORDER;
     for (const a of ids) {
       for (const b of ids) {
         if (a === b || IMPLANTS[a].class !== IMPLANTS[b].class) continue;
@@ -194,8 +194,14 @@ describe('validateImplants', () => {
   });
 
   it('accepts every pair of different classes', () => {
-    const ids = Object.keys(IMPLANTS) as (keyof typeof IMPLANTS)[];
+    const ids = PVP_IMPLANT_ORDER;
     for (const a of ids) for (const b of ids) if (IMPLANTS[a].class !== IMPLANTS[b].class) expect(validateImplants([a, b]).issues, `${a} + ${b}`).toEqual([]);
+  });
+
+  it('refuses the horde game\'s v2 implants, which PVP does not sell', () => {
+    const check = validateImplants(['deadeye', 'steadyHand', 'bloodthirst']);
+    expect(check.implants).toEqual(['bloodthirst']);
+    expect(check.issues).toEqual([expect.stringMatching(/deadeye.*not an implant/), expect.stringMatching(/steadyHand.*not an implant/)]);
   });
 
   it('refuses anything that slows time, and anything that is not an implant', () => {

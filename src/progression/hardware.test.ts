@@ -5,7 +5,7 @@ import { AdsZoom, ADS_ZOOM } from '../weapons/adsZoom';
 import { Stims } from './stims';
 import { HardwareRuntime } from './hardware';
 import type { ImplantId } from './implants';
-import type { Ctx } from '../core/contracts';
+import type { Ctx, GameEvents } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { MOVE } from '../player/tuning';
 
@@ -38,6 +38,8 @@ function makeEnemy(uid: number, pos: THREE.Vector3, extra: Record<string, unknow
     knocked: unknown[];
     velocity: THREE.Vector3;
     downed: boolean;
+    takeDamage: ReturnType<typeof vi.fn>;
+    knockdown: ReturnType<typeof vi.fn>;
   };
   enemy.damaged = damaged;
   enemy.knocked = knocked;
@@ -45,7 +47,7 @@ function makeEnemy(uid: number, pos: THREE.Vector3, extra: Record<string, unknow
 }
 
 function makeHarness(enemies: EnemyInstance[] = []) {
-  const events = new EventBus();
+  const events = new EventBus<GameEvents>();
   const explosions: { pos: THREE.Vector3; spec: Record<string, unknown> }[] = [];
   const pressedSet = new Set<string>();
   const adsZoom = new AdsZoom();
@@ -224,14 +226,14 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     events.emit('enemy:hit', {
       enemy: e1,
       damage: { amount: 40, type: 'melee', point: e1.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 100, source: 'kick' },
-      result: { damage: 40, killed: false, headshot: false, armorHit: false, region: 'chest' },
+      result: { dealt: 40, killed: false, headshot: false, severed: [], blocked: false },
     });
     expect(e1.velocity.length()).toBeGreaterThan(15);
 
     // Sever limb near player, then grab & hurl it into e2
     events.emit('enemy:severed', {
       enemy: e1,
-      region: 'leftArm',
+      region: 'armL',
       damage: { amount: 40, type: 'slash', point: e1.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 50, source: 'sword' },
     });
     expect(hw.tryHurlNearbyLimb()).toBe(true);
@@ -307,9 +309,9 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
     expect(soldierData.surrendered).toBe(false);
     expect(hw.recruits.length).toBe(1);
 
-    // Step 0.5 s so recruit opens fire on hostile enemy with ally_voicebox source
+    // Step 0.5 s so recruit opens fire on hostile enemy with ally_recruit source
     hw.update(0.5, 0.5);
-    expect(hostile.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ source: 'ally_voicebox', amount: 24 }));
+    expect(hostile.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ source: 'ally_recruit', amount: 24 }));
   });
 
   it('16-18. Off-Label Glass Jaw, Bleeder, and Heavy Frame enforce exact benefits and real costs', () => {
@@ -332,8 +334,13 @@ describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () =
       enemy: makeEnemy(30, new THREE.Vector3()),
       damage: { amount: 50, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 10, source: 'smg' },
       headshot: false,
+      gibbed: false,
+      sliced: false,
+      severedCount: 0,
       distance: 10,
       playerAirborne: false,
+      playerSliding: false,
+      playerWallRunning: false,
       playerSpeed: 0,
       explosionId: null,
     });

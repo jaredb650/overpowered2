@@ -20,10 +20,9 @@
  * `validateLoadout` (src/pvp/loadout.ts).
  */
 import type { ModId, WeaponId } from '../core/gameplay';
-import type { ImplantId } from '../progression/implants';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import type {
-  PvpBrainChipId, PvpCapsuleKind, PvpDamageSourceId, PvpDeathCamInfo, PvpHitZone, PvpKillEvent, PvpMatchPhase, PvpModeId, PvpMutatorId,
+  PvpBrainChipId, PvpCapsuleKind, PvpImplantId, PvpDamageSourceId, PvpDeathCamInfo, PvpHitZone, PvpKillEvent, PvpMatchPhase, PvpModeId, PvpMutatorId,
   PvpObjectiveState, PvpPickupState, PvpPlayerSnapshot, PvpScoreboardRow, PvpServerInfo, PvpStreakId, PvpTeam, PvpVehicleSnapshot,
 } from '../pvp/types';
 
@@ -116,7 +115,7 @@ export const WIRE_VEHICLES = [
 
 export const WIRE_IMPLANTS = [
   'bloodthirst', 'hellfire', 'berserk', 'butcher', 'chainReaction', 'chainStorm', 'skyfall', 'overdrive', 'jumpJet',
-] as const satisfies readonly ImplantId[];
+] as const satisfies readonly PvpImplantId[];
 
 export const WIRE_STREAKS = [
   'recon_drone', 'procurement_pod', 'sentry', 'airstrike', 'warthog', 'distraint_drop', 'orbital_lance', 'ac130', 'tactical_nuke',
@@ -159,7 +158,7 @@ export type WireTablesComplete = [
   Assert<Covers<WeaponId, typeof WIRE_WEAPONS>>,
   Assert<Covers<Exclude<PvpDamageSourceId, WeaponId>, typeof WIRE_SOURCES>>,
   Assert<Covers<DriveVehicleId | 'frame', typeof WIRE_VEHICLES>>,
-  Assert<Covers<ImplantId, typeof WIRE_IMPLANTS>>,
+  Assert<Covers<PvpImplantId, typeof WIRE_IMPLANTS>>,
   Assert<Covers<PvpStreakId, typeof WIRE_STREAKS>>,
   Assert<Covers<PvpModeId, typeof WIRE_MODES>>,
   Assert<Covers<PvpMutatorId, typeof WIRE_MUTATORS>>,
@@ -796,7 +795,7 @@ export function encodeS2C(msg: S2CMessage): Uint8Array {
       wU8(d.brainChip ? index(WIRE_BRAIN_CHIPS as readonly PvpBrainChipId[], d.brainChip, 'brain chip') : NONE);
       wPos(d.killerPos); wU16(d.respawnMs);
       wU8(count(d.implants.length, 8, 'implants'));
-      for (const id of d.implants) wU8(index(WIRE_IMPLANTS as readonly ImplantId[], id, 'implant'));
+      for (const id of d.implants) wU8(index(WIRE_IMPLANTS as readonly PvpImplantId[], id, 'implant'));
       wU8(count(d.mods.length, WIRE_LIMITS.mods, 'mods'));
       for (const m of d.mods) wStr(m, WIRE_LIMITS.mod);
       wU8(count(d.damage.length, WIRE_LIMITS.damageRows, 'damage rows'));
@@ -1169,8 +1168,8 @@ function rS2C(r: Reader): S2CMessage {
       const brainChip = r.ofOrNull(WIRE_BRAIN_CHIPS as readonly PvpBrainChipId[]);
       const killerPos = r.pos();
       const respawnMs = r.u16();
-      const implants: ImplantId[] = [];
-      for (let i = r.count(8); i > 0; i--) implants.push(r.of(WIRE_IMPLANTS as readonly ImplantId[]));
+      const implants: PvpImplantId[] = [];
+      for (let i = r.count(8); i > 0; i--) implants.push(r.of(WIRE_IMPLANTS as readonly PvpImplantId[]));
       const mods: ModId[] = [];
       for (let i = r.count(WIRE_LIMITS.mods); i > 0; i--) {
         const id = r.str(WIRE_LIMITS.mod);

@@ -232,7 +232,8 @@ describe('MenuBackdrop', () => {
     // He wears the last run's implants: the default (Blood Thirst) with no run behind him, and the core's spine always.
     expect(body.root.getObjectByName('implant:bloodthirst')?.visible).toBe(true);
     expect(body.root.getObjectByName('implant:core')?.visible).toBe(true);
-    expect(body.root.getObjectByName('implant:berserk')?.visible).toBe(false);
+    // Parts build on first wear, so one never worn is either absent or hidden.
+    expect(body.root.getObjectByName('implant:berserk')?.visible ?? false).toBe(false);
     bd.update(1 / 60, false, 'heli', false);
     expect(hook.backdrop).toBeNull();
     // Hidden, not freed: a trip to the rules screen does not reload the model.

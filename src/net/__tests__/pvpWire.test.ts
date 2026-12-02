@@ -6,8 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { WeaponId } from '../../core/gameplay';
-import { IMPLANT_ORDER } from '../../progression/implants';
-import { PVP_BRAIN_CHIP_ORDER, PVP_CAPSULES, PVP_STREAK_ORDER, PVP_WEAPON_STATS } from '../../pvp/balance';
+import { PVP_BRAIN_CHIP_ORDER, PVP_CAPSULES, PVP_IMPLANT_ORDER, PVP_STREAK_ORDER, PVP_WEAPON_STATS } from '../../pvp/balance';
 import { PVP_PRESETS, validateLoadout } from '../../pvp/loadout';
 import { PVP_MAX_SLOTS, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpPlayerSnapshot, type PvpVehicleSnapshot } from '../../pvp/types';
 import { DRIVE_VEHICLE_ORDER } from '../../vehicles/drive/data';
@@ -238,7 +237,7 @@ describe('the id tables', () => {
   });
 
   it('match the game\'s own lists', () => {
-    expect([...WIRE_IMPLANTS].sort()).toEqual([...IMPLANT_ORDER].sort());
+    expect([...WIRE_IMPLANTS].sort()).toEqual([...PVP_IMPLANT_ORDER].sort());
     expect(WIRE_VEHICLES.filter(v => v !== 'frame').sort()).toEqual([...DRIVE_VEHICLE_ORDER].sort());
     expect([...WIRE_STREAKS]).toEqual([...PVP_STREAK_ORDER]);
     expect([...WIRE_CAPSULES].sort()).toEqual(Object.keys(PVP_CAPSULES).sort());

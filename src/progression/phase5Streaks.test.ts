@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { Ctx, DamageInfo } from '../core/contracts';
+import type { Ctx, DamageInfo, GameEvents } from '../core/contracts';
 import type { EnemyInstance, KillEvent } from '../core/gameplay';
 import { EventBus } from '../core/events';
 import { makeCtx } from '../sandbox/harness';
@@ -101,7 +101,7 @@ interface TestHarness {
 }
 
 function makeHarness(withCoop = false): TestHarness {
-  const events = new EventBus();
+  const events = new EventBus<GameEvents>();
   const time = {
     dt: 0.016,
     realDt: 0.016,
@@ -212,7 +212,7 @@ function makeHarness(withCoop = false): TestHarness {
 
   const prog = createProgression(ctx) as ReturnType<typeof createProgression> & { loadout: Loadout };
   ctx.progression = prog;
-  prog.init();
+  prog.init!(ctx);
 
   const makeEnemy = (uid: number, x = 5, z = 0): EnemyInstance => ({
     uid,
@@ -234,7 +234,7 @@ function makeHarness(withCoop = false): TestHarness {
     time.realDt = dt;
     time.playerDt = dt;
     time.realElapsed += dt;
-    prog.update();
+    prog.update!();
   };
 
   const kill = (enemy: EnemyInstance, overrides: Partial<KillEvent> = {}) => {
@@ -313,7 +313,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     h.prog.loadout.fit('frenzy', true);
     h.player.health = 40;
     for (let i = 1; i <= 5; i++) {
-      h.kill(h.makeEnemy(i), { damage: { amount: 90, from: new THREE.Vector3(), type: 'melee', source: 'sword' } });
+      h.kill(h.makeEnemy(i), { damage: { amount: 90, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'melee', source: 'sword' } });
     }
     expect(h.player.health).toBe(100);
     expect(h.prog.isActive('frenzy')).toBe(true);
@@ -334,7 +334,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     for (let i = 1; i <= 3; i++) {
       h.kill(h.makeEnemy(i), {
         explosionId: i,
-        damage: { amount: 150, from: new THREE.Vector3(), type: 'explosive', source: 'grenade' },
+        damage: { amount: 150, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'explosive', source: 'grenade' },
       });
     }
     expect(h.prog.isActive('demolitions')).toBe(true);
@@ -372,7 +372,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     h.kill(h.makeEnemy(11), { headshot: true });
     h.ctx.events.emit('enemy:hit', {
       enemy: e1,
-      damage: { amount: 25, from: new THREE.Vector3(), type: 'bullet', source: 'rifle' },
+      damage: { amount: 25, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'bullet', source: 'rifle' },
       result: { headshot: false, killed: false, damage: 25 } as never,
     });
     expect((h.prog as unknown as { streaks: { deadeyeChain: number } }).streaks.deadeyeChain).toBe(0);
@@ -386,7 +386,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     // Shooting e1 pierces through to e2 in line behind it!
     h.ctx.events.emit('enemy:hit', {
       enemy: e1,
-      damage: { amount: 50, from: h.player.eye.clone(), type: 'bullet', source: 'rifle' },
+      damage: { amount: 50, point: e1.center.clone(), dir: new THREE.Vector3(1, 0, 0), force: 0, type: 'bullet', source: 'rifle' },
       result: { headshot: false, killed: false, damage: 50 } as never,
     });
     expect(h.damageApplied.some(d => d.uid === 2 && d.source === 'deadeye_pierce' && d.amount >= 80)).toBe(true);
@@ -397,7 +397,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     h.prog.loadout.fit('reputation', true);
     const witness = h.makeEnemy(20, 15, 0);
     const soldier = { morale: 60, fate: undefined as string | undefined };
-    enlist(witness, soldier as never);
+    enlist(witness as never, soldier as never);
     h.enemiesAlive.push(witness);
 
     h.kill(h.makeEnemy(1, 4, 0), { gibbed: true });
@@ -484,7 +484,7 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
 
     h.ctx.events.emit('enemy:severed', {
       enemy: h.makeEnemy(1),
-      damage: { amount: 40, from: new THREE.Vector3(), type: 'bullet', source: 'rifle' },
+      damage: { amount: 40, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'bullet', source: 'rifle' },
     } as never);
     expect(h.player.health).toBe(78);
     expect(h.prog.effects.find(e => e.id === 'bloodthirst')!.remaining).toBeCloseTo(before + 1.5, 2);
@@ -522,7 +522,7 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
 
     h.ctx.events.emit('enemy:hit', {
       enemy: target,
-      damage: { amount: 100, from: new THREE.Vector3(), type: 'bullet', source: 'rifle' },
+      damage: { amount: 100, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'bullet', source: 'rifle' },
       result: { headshot: true, killed: false, damage: 100 } as never,
     });
     // +20% (Vernier 2pc headshot) + +25% (Vernier 3pc tagged) = +45 bonus damage!
@@ -538,7 +538,7 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
     for (let i = 1; i <= 4; i++) {
       h.kill(h.makeEnemy(i), {
         explosionId: null,
-        damage: { amount: 160, from: new THREE.Vector3(), type: 'explosive', source: 'cook_off' },
+        damage: { amount: 160, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'explosive', source: 'cook_off' },
       });
     }
     expect(h.prog.isActive('chainReaction')).toBe(true);
@@ -554,7 +554,7 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
     for (let i = 10; i < 13; i++) {
       h.ctx.events.emit('enemy:severed', {
         enemy: h.makeEnemy(i),
-        damage: { amount: 30, from: new THREE.Vector3(), type: 'bullet', source: 'rifle' },
+        damage: { amount: 30, point: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), force: 0, type: 'bullet', source: 'rifle' },
       } as never);
     }
     const list = h.prog.streakProgress!;

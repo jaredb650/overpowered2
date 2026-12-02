@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { Ctx } from '../core/contracts';
+import type { Ctx, GameEvents } from '../core/contracts';
 import { EventBus } from '../core/events';
 import type { EnemyInstance } from '../core/gameplay';
 import { Loadout } from '../progression/implants';
@@ -52,7 +52,7 @@ function makeEnemy(uid: number, pos: [number, number, number], over: Partial<Moc
 }
 
 function makeRig() {
-  const events = new EventBus();
+  const events = new EventBus<GameEvents>();
   const alive: MockEnemy[] = [];
   const explosions: { center: THREE.Vector3; radius: number; damage: number; source: string }[] = [];
   const damages: { enemy: EnemyInstance; amount: number; source: string }[] = [];

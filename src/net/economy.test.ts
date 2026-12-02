@@ -13,7 +13,7 @@ describe('per-player loot (stage 3)', () => {
     Object.assign(progression, {
       perks: { update: vi.fn(), isActive: () => false }, scoreKeeper: { update: vi.fn() }, chains: { update: vi.fn() },
       callInsManager: { update: vi.fn() }, stimKit: { update: vi.fn() },
-      frost: { update: vi.fn() }, pickupsManager: pickups, pods,
+      frost: { update: vi.fn() }, hardwareRuntime: { update: vi.fn() }, streaksV2: { update: vi.fn() }, pickupsManager: pickups, pods,
     });
     progression.update?.();
     expect(pickups.update).toHaveBeenCalledTimes(1);

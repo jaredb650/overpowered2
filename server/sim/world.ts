@@ -41,11 +41,10 @@ import {
 import { defaultPvpLoadout, validateLoadout } from '../../src/pvp/loadout';
 import { PVP_MAP_LAYOUTS } from '../../src/pvp/mapLayouts';
 import {
-  PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpDamageSourceId, type PvpDeathCamInfo, type PvpHitZone, type PvpLoadout,
+  PVP_KILL_FLAG, PVP_NO_SLOT, PVP_PLAYER_FLAG, type PvpDamageSourceId, type PvpDeathCamInfo, type PvpHitZone, type PvpImplantId, type PvpLoadout,
   type PvpMapLayout, type PvpModeId, type PvpMutatorId, type PvpPickupWeaponId, type PvpPlayerSnapshot, type PvpScoreboardRow,
   type PvpServerInfo, type PvpStarterWeaponId, type PvpStreakId, type PvpTeam, type PvpVehicleSnapshot, type PvpWeaponStatId,
 } from '../../src/pvp/types';
-import type { ImplantId } from '../../src/progression/implants';
 import { WEAPONS } from '../../src/weapons/data';
 import { handleChatCommand } from '../admin';
 import type { MapRotationEntry, ServerConfig } from '../config';
@@ -207,8 +206,8 @@ export interface ServerPlayer {
   closeKills: number;
   airKills: number;
   fastKills: number;
-  implantUntil: Map<ImplantId, number>;
-  implantReadyAt: Map<ImplantId, number>;
+  implantUntil: Map<PvpImplantId, number>;
+  implantReadyAt: Map<PvpImplantId, number>;
 
   /** The newest INPUT taken, which SNAPSHOT acknowledges. */
   lastSeq: number;
@@ -1641,7 +1640,7 @@ export class PvpServerWorld {
       .sort((a, b) => b.amount - a.amount).slice(0, WIRE_LIMITS.damageRows);
     return {
       killer: killer ? killer.slot : PVP_NO_SLOT, source, mods: mods.slice(0, WIRE_LIMITS.mods), killerHp: killer ? Math.ceil(killer.hp) : 0,
-      killerArmor: killer ? Math.ceil(killer.armor) : 0, implants: killer ? (killer.loadout.implants.filter(Boolean) as ImplantId[]) : [],
+      killerArmor: killer ? Math.ceil(killer.armor) : 0, implants: killer ? (killer.loadout.implants.filter(Boolean) as PvpImplantId[]) : [],
       brainChip: killer ? killer.loadout.brainChip : null, killerPos: killer ? [killer.pos[0]!, killer.pos[1]!, killer.pos[2]!] : [victim.pos[0]!, victim.pos[1]!, victim.pos[2]!],
       damage, respawnMs: Math.min(65535, Math.round(respawnMs)),
     };
@@ -1657,7 +1656,7 @@ export class PvpServerWorld {
     if (d <= 10) killer.closeKills++;
     if ((killer.flags & PVP_PLAYER_FLAG.airborne) !== 0) killer.airKills++;
     if (Math.hypot(killer.vel[0]!, killer.vel[2]!) > 18) killer.fastKills++;
-    const lit = (id: ImplantId): boolean => now < (killer.implantUntil.get(id) ?? 0);
+    const lit = (id: PvpImplantId): boolean => now < (killer.implantUntil.get(id) ?? 0);
     // What the lit ones do with this kill.
     if (lit('butcher')) killer.hp = Math.min(PVP_PLAYER_MAX_HP, killer.hp + 30);
     if (lit('chainReaction')) this.projectiles.explodeAt([at[0], at[1] + 0.9, at[2]], { radius: 5, damage: 115, source: 'implant', ownerSlot: killer.slot, ownerTeam: killer.team });
@@ -1668,7 +1667,7 @@ export class PvpServerWorld {
     // What this kill lights.
     const within = (n: number, sec: number): boolean => killer.killTimes.length >= n && now - killer.killTimes[killer.killTimes.length - n]! <= sec * 1000;
     const life = killer.killTimes.length;
-    const earned: Partial<Record<ImplantId, boolean>> = {
+    const earned: Partial<Record<PvpImplantId, boolean>> = {
       bloodthirst: within(2, 7), hellfire: life >= 4, berserk: life >= 6, butcher: killer.closeKills >= 2, chainReaction: within(2, 6),
       chainStorm: life >= 5, skyfall: killer.airKills >= 2, overdrive: killer.fastKills >= 2,
     };

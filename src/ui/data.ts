@@ -6,6 +6,7 @@ import { SONAR } from '../contracts/data';
 import type { Action } from '../core/contracts';
 import type { CallInId, EnemyId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { MOVE } from '../player/tuning';
+import { IMPLANTS, type StreakImplantId } from '../progression/implants';
 import {
   CACHE_ORDER, CALLINS as CALLIN_DEFS, CHAIN_REACTION_KILLS, COMBO_PERKS, DROP_POD, EFFECTS, MEGA, OVERDRIVE_MIN_SPEED, PICKUP, SCORE, STACK, STIM, STYLE_GATE, WINDOWS,
 } from '../progression/data';
@@ -266,6 +267,10 @@ export interface PerkInfo {
 const perk = (id: PerkId, name: string, trigger: string, reward: string): PerkInfo =>
   ({ name, trigger, reward: `${EFFECTS[id].seconds} s. ${reward}`, color: EFFECTS[id].color });
 
+/** A v2 streak implant's row, read off its card; the card's text already says how long it lasts. */
+const implantPerk = (id: StreakImplantId & PerkId): PerkInfo =>
+  ({ name: IMPLANTS[id].name, trigger: IMPLANTS[id].trigger, reward: IMPLANTS[id].does, color: IMPLANTS[id].color });
+
 const within = (w: { need: number; span: number }, what: string) => `${w.need} ${what} in ${w.span} s`;
 const comboAt = (id: PerkId) => {
   const rung = COMBO_PERKS.find(p => p.perk === id);
@@ -284,6 +289,18 @@ export const PERKS: Record<PerkId, PerkInfo> = {
   chainReaction: perk('chainReaction', 'Chain Reaction', `${CHAIN_REACTION_KILLS} kills from one blast, not under Hellfire`, 'Enemies explode when they die'),
   overdrive: perk('overdrive', 'Overdrive', `${within(WINDOWS.overdrive, 'kills')} above ${OVERDRIVE_MIN_SPEED} m/s`, `Damage rises with speed, up to ${STACK.overdriveMaxDamage}x`),
   geneva: perk('geneva', 'Geneva Suggestion', 'The Outpost: kill someone who surrendered', `+${STACK.genevaDamagePerStack * 100}% damage and +${STACK.genevaFireRatePerStack * 100}% fire rate a stack, up to ${EFFECTS.geneva.maxStacks}`),
+  // Implants v2 streak implants: name, trigger and effect come from their implant card (progression/implants.ts).
+  interrogator: implantPerk('interrogator'),
+  diveBomber: implantPerk('diveBomber'),
+  frenzy: implantPerk('frenzy'),
+  demolitions: implantPerk('demolitions'),
+  executioner: implantPerk('executioner'),
+  deadeye: implantPerk('deadeye'),
+  reputation: implantPerk('reputation'),
+  rampage: implantPerk('rampage'),
+  unseen: implantPerk('unseen'),
+  momentum: implantPerk('momentum'),
+  squadLeader: implantPerk('squadLeader'),
 };
 
 export const PERK_NOTE = `Butcher, Skyfall, Chain Reaction and Overdrive are style perks. One can start every ${STYLE_GATE.spacing} s at most, and each waits ${STYLE_GATE.rearm} s after it ends.`;

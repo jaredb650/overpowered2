@@ -30,9 +30,9 @@ import {
   type FrameLoadout, type FramePart, type FramePartId, type FrameSlot,
 } from '../../frame/loadout';
 import { implantLabel } from '../../progression/data';
-import { CLASS_NAMES, CLASS_REGION, IMPLANTS, IMPLANT_ORDER, type ImplantClass, type ImplantId } from '../../progression/implants';
+import { CLASS_NAMES, CLASS_REGION, IMPLANTS, type ImplantClass } from '../../progression/implants';
 import {
-  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS, PVP_KATANA,
+  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_FRAME, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS, PVP_IMPLANT_ORDER, PVP_KATANA,
   PVP_PLAYER_MAX_HP, PVP_STREAKS, PVP_STREAK_ORDER, PVP_WEAPON_STATS, computePvpDamage, pvpModdedStats, pvpShotsToKill,
   pvpTimeToKill, type PvpWeaponStats,
 } from '../../pvp/balance';
@@ -41,7 +41,7 @@ import {
   isPvpPistol, isPvpRifle, isPvpShotgun, loadLoadout, loadPresets, modConflict, modsFor, saveLoadout, savePresets,
   validateLoadout, validateWeaponMods,
 } from '../../pvp/loadout';
-import type { PvpBrainChipId, PvpLoadout, PvpStarterWeaponId, PvpStreakId, PvpStreakTier } from '../../pvp/types';
+import type { PvpBrainChipId, PvpImplantId, PvpLoadout, PvpStarterWeaponId, PvpStreakId, PvpStreakTier } from '../../pvp/types';
 import { WEAPONS } from '../../weapons/data';
 import { MODS, moddedDef } from '../../weapons/mods';
 import { div, h, span, type Kid } from '../dom';
@@ -250,13 +250,13 @@ export function gunReadout(gun: PvpStarterWeaponId, mods: Iterable<ModId> = []):
   };
 }
 
-const fittedImplants = (l: PvpLoadout): ImplantId[] => l.implants.filter((id): id is ImplantId => !!id);
+const fittedImplants = (l: PvpLoadout): PvpImplantId[] => l.implants.filter((id): id is PvpImplantId => !!id);
 
 /**
  * Why this implant cannot be fitted now, as one sentence for its card, or null if it can (or is already on, where a click
  * takes it off). One implant a class; two ports in all.
  */
-export function implantBlock(l: PvpLoadout, id: ImplantId): string | null {
+export function implantBlock(l: PvpLoadout, id: PvpImplantId): string | null {
   const on = fittedImplants(l);
   if (on.includes(id)) return null;
   const cls = IMPLANTS[id].class;
@@ -267,12 +267,12 @@ export function implantBlock(l: PvpLoadout, id: ImplantId): string | null {
 }
 
 /** Fits the implant, or takes it off if it is on. `reason` is set, and nothing changes, when it cannot be fitted. */
-export function toggleLoadoutImplant(l: PvpLoadout, id: ImplantId): { loadout: PvpLoadout; reason: string | null } {
+export function toggleLoadoutImplant(l: PvpLoadout, id: PvpImplantId): { loadout: PvpLoadout; reason: string | null } {
   const on = fittedImplants(l);
   const reason = implantBlock(l, id);
   if (reason) return { loadout: l, reason };
   const next = clonePvpLoadout(l);
-  next.implants = (on.includes(id) ? on.filter(f => f !== id) : [...on, id]) as [ImplantId?, ImplantId?];
+  next.implants = (on.includes(id) ? on.filter(f => f !== id) : [...on, id]) as [PvpImplantId?, PvpImplantId?];
   return { loadout: next, reason: null };
 }
 
@@ -619,7 +619,7 @@ export class PvpLoadoutScreen {
     this.changed(`${WEAPONS[gunOf(l, this.gunSlot)].name}: stripped to stock.`);
   }
 
-  toggleImplant(id: ImplantId): void {
+  toggleImplant(id: PvpImplantId): void {
     const l = this.presets[this.active]!;
     const result = toggleLoadoutImplant(l, id);
     if (result.reason) {
@@ -894,7 +894,7 @@ export class PvpLoadoutScreen {
     const implants = div('pvp-impl-cols', ...classes.map(cls => mark(div(
       'pvp-impl-col',
       div('pvp-col-h', span('pvp-col-k', CLASS_NAMES[cls]), span('pvp-col-r', CLASS_REGION[cls])),
-      ...IMPLANT_ORDER.filter(id => IMPLANTS[id].class === cls).map(id => {
+      ...PVP_IMPLANT_ORDER.filter(id => IMPLANTS[id].class === cls).map(id => {
         const def = PVP_IMPLANTS[id];
         const fitted = on.includes(id);
         const why = implantBlock(l, id);

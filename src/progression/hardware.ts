@@ -370,7 +370,7 @@ export class HardwareRuntime {
     this.ctx.fx?.ring?.(p.position, UP, 0xff4060, SECOND_HEART_PULSE_RADIUS * 2);
     this.ctx.render?.post?.flash?.(0xff4060, 0.35, 0.55);
     this.ctx.camera?.addTrauma?.(0.65);
-    this.ctx.audio?.play?.('perk_start');
+    this.ctx.audio?.play?.('perk_adrenaline');
     this.ctx.hud?.banner?.('SECOND HEART', 'DEFIBRILLATION SURGE · +60 HP', '#ff4060');
     return true;
   }
@@ -510,7 +510,7 @@ export class HardwareRuntime {
       }
     }
     this.ctx.fx?.ring?.(p.position, UP, 0xffe066, radius * 2);
-    this.ctx.audio?.play?.('perk_start');
+    this.ctx.audio?.play?.('powerup_shock');
     this.ctx.hud?.feed?.('KINETIC DISCHARGE', '#ffe066');
   }
 
@@ -534,7 +534,7 @@ export class HardwareRuntime {
       this.slideHitAt.set(e.uid, now);
       this._v1.set(dx, 0.3, dz).normalize();
       this.applyKnockdown(e, this._v1, 14, dmg, 'slideSpikes');
-      this.ctx.audio?.play?.('hit_flesh', { position: e.center, volume: 0.85 });
+      this.ctx.audio?.play?.('impact_flesh', { position: e.center, volume: 0.85 });
     }
     if (this.slideHitAt.size > 64) this.slideHitAt.clear();
   }
@@ -603,7 +603,7 @@ export class HardwareRuntime {
       slot.mesh.visible = true;
       slot.mesh.position.copy(slot.pos);
     }
-    this.ctx.audio?.play?.('melee_swing', { pitch: 0.85, volume: 0.9 });
+    this.ctx.audio?.play?.('club_swing', { pitch: 0.85, volume: 0.9 });
     this.ctx.hud?.feed?.('HYDRAULIC FLING', '#ff7043');
     return true;
   }
@@ -641,7 +641,7 @@ export class HardwareRuntime {
           this._v3.copy(h.vel).normalize();
           this.applyKnockdown(e, this._v3, 24, HYDRAULIC_THROW_DAMAGE, 'hydraulic_limb');
           this.ctx.fx?.bloodSpray?.(h.pos, this._v3, 1.8);
-          this.ctx.audio?.play?.('hit_flesh', { position: h.pos, volume: 1 });
+          this.ctx.audio?.play?.('impact_flesh', { position: h.pos, volume: 1 });
           this.retireHurled(h);
           break;
         }
@@ -729,7 +729,7 @@ export class HardwareRuntime {
         point: target.center.clone(),
         dir: this._v1.clone(),
         force: 45,
-        source: 'ally_voicebox',
+        source: 'ally_recruit',
       });
     }
   }

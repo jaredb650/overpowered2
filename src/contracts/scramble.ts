@@ -592,7 +592,7 @@ export class ScrambleChip {
         e.yaw += Math.sin(entry.elapsed * 32) * dt * 2.2;
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
-          this.ctx.audio.play('pistol_fire', { position: e.center });
+          this.ctx.audio.play('enemy_pistol', { position: e.center });
           this.ctx.enemies.applyDamage(e, {
             amount: e.health + e.armor + 250,
             type: 'bullet',
@@ -624,7 +624,7 @@ export class ScrambleChip {
           entry.fireTimer -= dt;
           if (entry.fireTimer <= 0) {
             entry.fireTimer = 0.55;
-            this.ctx.audio.play('rifle_fire', { position: e.center });
+            this.ctx.audio.play('enemy_shoot', { position: e.center });
             this.ctx.enemies.applyDamage(target, {
               amount: 34,
               type: 'bullet',
@@ -651,7 +651,7 @@ export class ScrambleChip {
         entry.fireTimer -= dt;
         if (entry.fireTimer <= 0) {
           entry.fireTimer = 0.7;
-          this.ctx.audio.play('rifle_fire', { position: e.center });
+          this.ctx.audio.play('enemy_shoot', { position: e.center });
         }
         if (entry.elapsed >= entry.duration) {
           entry.done = true;

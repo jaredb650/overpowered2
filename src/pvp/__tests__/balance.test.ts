@@ -4,11 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { WeaponId } from '../../core/gameplay';
-import { IMPLANTS, IMPLANT_ORDER } from '../../progression/implants';
+import { IMPLANTS } from '../../progression/implants';
 import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
 import { WEAPONS } from '../../weapons/data';
 import {
-  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_CAPSULES, PVP_DISABLED_FEATURES, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS,
+  PVP_BRAIN_CHIPS, PVP_BRAIN_CHIP_ORDER, PVP_CAPSULES, PVP_DISABLED_FEATURES, PVP_FRAME_ARM_CLASS, PVP_FRAME_SHOULDER_CLASS, PVP_IMPLANTS, PVP_IMPLANT_ORDER,
   PVP_INSTAKILL_DAMAGE, PVP_KATANA, PVP_PICKUP_TIERS, PVP_PICKUP_WEAPONS, PVP_PLAYER_MAX_ARMOR, PVP_PLAYER_MAX_HP, PVP_SCORE, PVP_STREAKS,
   PVP_STREAK_ORDER, PVP_VITALS, PVP_WEAPON_STATS, PVP_ZERO_SLOWMO, applyPvpDamage, computePvpDamage, computePvpSplashDamage, pvpFalloff,
   pvpModdedStats, pvpShotsToKill, pvpTimeToKill, pvpVehicleWeapon, pvpVehicleWeaponId, type PvpWeaponStats,
@@ -522,8 +522,9 @@ describe('brain chips', () => {
 
 describe('implants', () => {
   it('has a PVP row for each of the nine, in its own class', () => {
-    expect(Object.keys(PVP_IMPLANTS).sort()).toEqual([...IMPLANT_ORDER].sort());
-    for (const id of IMPLANT_ORDER) {
+    expect(PVP_IMPLANT_ORDER).toHaveLength(9);
+    expect(Object.keys(PVP_IMPLANTS).sort()).toEqual([...PVP_IMPLANT_ORDER].sort());
+    for (const id of PVP_IMPLANT_ORDER) {
       expect(PVP_IMPLANTS[id].id).toBe(id);
       expect(PVP_IMPLANTS[id].class, id).toBe(IMPLANTS[id].class);
       expect(PVP_IMPLANTS[id].trigger.length, id).toBeGreaterThan(3);

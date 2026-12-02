@@ -18,12 +18,12 @@
 import type { ModId, WeaponId } from '../core/gameplay';
 import { mulberry32 } from '../core/math';
 import type { ArmKind, ShoulderKind } from '../frame/loadout';
-import type { ImplantClass, ImplantId } from '../progression/implants';
+import type { ImplantClass } from '../progression/implants';
 import type { VehicleWeaponKind } from '../vehicles/drive/types';
 import { WEAPONS } from '../weapons/data';
 import { moddedDef } from '../weapons/mods';
 import type {
-  PvpBrainChipId, PvpCapsuleKind, PvpFrameWeaponId, PvpHitZone, PvpPickupTier, PvpPickupWeaponId, PvpStarterWeaponId,
+  PvpBrainChipId, PvpCapsuleKind, PvpFrameWeaponId, PvpHitZone, PvpImplantId, PvpPickupTier, PvpPickupWeaponId, PvpStarterWeaponId,
   PvpStreakId, PvpStreakTier, PvpTier1WeaponId, PvpTier2WeaponId, PvpTier3WeaponId, PvpVehicleWeaponId, PvpWeaponStatId,
 } from './types';
 
@@ -714,7 +714,7 @@ export const PVP_KATA_HALF_ANGLE = 0.7;
 // ---------------------------------------------------------------------------------------------
 
 export interface PvpImplantDef {
-  id: ImplantId;
+  id: PvpImplantId;
   class: ImplantClass;
   /** What starts it, for the loadout card. */
   trigger: string;
@@ -731,10 +731,10 @@ export interface PvpImplantDef {
 /** Seconds every implant waits after its effect ends. */
 export const PVP_IMPLANT_REARM_SEC = 25;
 
-const implant = (id: ImplantId, cls: ImplantClass, kills: number, windowSec: number, durationSec: number, trigger: string, does: string): PvpImplantDef =>
+const implant = (id: PvpImplantId, cls: ImplantClass, kills: number, windowSec: number, durationSec: number, trigger: string, does: string): PvpImplantDef =>
   ({ id, class: cls, trigger, does, durationSec, rearmSec: durationSec > 0 ? PVP_IMPLANT_REARM_SEC : 0, kills, windowSec });
 
-export const PVP_IMPLANTS: Readonly<Record<ImplantId, PvpImplantDef>> = {
+export const PVP_IMPLANTS: Readonly<Record<PvpImplantId, PvpImplantDef>> = {
   bloodthirst: implant('bloodthirst', 'gun', 2, 7, 7, '2 kills within 7 s', '+30% damage, bottomless magazine, magazines refilled'),
   hellfire: implant('hellfire', 'gun', 4, 0, 5, '4 kills in one life', 'Bullets burst in a 1.8 m blast for 20 more damage'),
   berserk: implant('berserk', 'gun', 6, 0, 8, '6 kills in one life', 'Dual SMGs, +35% speed, 100 overshield, 30% less damage taken. You can still be killed'),
@@ -745,3 +745,9 @@ export const PVP_IMPLANTS: Readonly<Record<ImplantId, PvpImplantDef>> = {
   overdrive: implant('overdrive', 'move', 2, 0, 8, 'Always on above 18 m/s; 2 kills at speed', 'Up to +20% damage with speed, +40% for 8 s after 2 kills at speed'),
   jumpJet: implant('jumpJet', 'move', 0, 0, 0, 'Always on', '2 s of thruster flight in place of the double jump'),
 };
+
+/** PVP's nine implants in the loadout's order. */
+export const PVP_IMPLANT_ORDER: readonly PvpImplantId[] = ['bloodthirst', 'hellfire', 'berserk', 'butcher', 'chainReaction', 'chainStorm', 'skyfall', 'overdrive', 'jumpJet'];
+
+/** True for one of PVP's nine implants. */
+export const isPvpImplant = (id: string): id is PvpImplantId => Object.hasOwn(PVP_IMPLANTS, id);

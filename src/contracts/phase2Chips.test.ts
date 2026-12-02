@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Ctx } from '../core/contracts';
+import type { Ctx, GameEvents } from '../core/contracts';
 import { EventBus } from '../core/events';
 import type { EnemyInstance } from '../core/gameplay';
 import { Loadout } from '../progression/implants';
@@ -20,7 +20,7 @@ import { TAG_HIGHLIGHT_COLOR, TAG_LOCK_SECONDS, TAG_LOCK_VERNIER, TAG_WINDOW, Ta
 interface MockEnemy extends EnemyInstance {
   downed?: boolean;
   rising?: number;
-  plates?: { broken: boolean }[];
+  plates?: { hp: number }[];
   tankBlown?: boolean;
   scriptedNpc?: boolean;
 }
@@ -77,7 +77,7 @@ function makeVehicle(uid: number, kind: 'tank' | 'chopper', pos: [number, number
 }
 
 function makeRig() {
-  const events = new EventBus();
+  const events = new EventBus<GameEvents>();
   const highlights: { meshes: readonly THREE.Object3D[]; color: unknown; strength: number; visibleFill: number }[] = [];
   const explosions: unknown[] = [];
   const appliedDamage: { enemy: EnemyInstance; amount: number; source: string; region?: string }[] = [];

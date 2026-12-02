@@ -134,7 +134,7 @@ describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
     g1.events.emit('scramble:triggered', {
       uid: 7,
       targetKind: 'infantry',
-      outcome: 'grenade_self',
+      outcome: 'grenade_suicide',
       position: new THREE.Vector3(10, 0, 0),
       line: 'THE WALLS ARE FILING TAXES!',
     });

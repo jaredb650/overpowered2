@@ -17,12 +17,12 @@
  */
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ALL_SINGLE_SLOTS, defaultLoadout as defaultFrame, normalizeLoadout as normalizeFrame, type FrameLoadout } from '../frame/loadout';
-import { IMPLANTS, isImplant, type ImplantClass, type ImplantId } from '../progression/implants';
+import { IMPLANTS, type ImplantClass } from '../progression/implants';
 import { WEAPONS } from '../weapons/data';
 import { MODS } from '../weapons/mods';
-import { PVP_BRAIN_CHIPS, PVP_STREAKS } from './balance';
+import { PVP_BRAIN_CHIPS, PVP_STREAKS, isPvpImplant } from './balance';
 import type {
-  PvpBrainChipId, PvpLoadout, PvpPistolId, PvpRifleId, PvpShotgunId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier,
+  PvpBrainChipId, PvpImplantId, PvpLoadout, PvpPistolId, PvpRifleId, PvpShotgunId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier,
 } from './types';
 
 // ---------------------------------------------------------------------------------------------
@@ -141,13 +141,13 @@ export function modConflict(fitted: readonly ModId[], mod: ModId): ModId | null 
 // ---------------------------------------------------------------------------------------------
 
 export interface ImplantCheck {
-  implants: [ImplantId?, ImplantId?];
+  implants: [PvpImplantId?, PvpImplantId?];
   issues: string[];
 }
 
 /** At most two implants, one a class (gun, kill, move). Anything that slows time is refused. The first named of a class stays. */
 export function validateImplants(implantIds: unknown): ImplantCheck {
-  const kept: ImplantId[] = [];
+  const kept: PvpImplantId[] = [];
   const issues: string[] = [];
   if (implantIds === undefined || implantIds === null) return { implants: [], issues };
   if (!Array.isArray(implantIds)) return { implants: [], issues: ['The implant list was not a list.'] };
@@ -158,7 +158,7 @@ export function validateImplants(implantIds: unknown): ImplantCheck {
       issues.push(`${show(raw)} slows time, and nothing slows time in PVP.`);
       continue;
     }
-    if (typeof raw !== 'string' || !isImplant(raw)) {
+    if (typeof raw !== 'string' || !isPvpImplant(raw)) {
       issues.push(`${show(raw)} is not an implant.`);
       continue;
     }
@@ -178,7 +178,7 @@ export function validateImplants(implantIds: unknown): ImplantCheck {
     classes.add(cls);
     kept.push(raw);
   }
-  return { implants: kept as [ImplantId?, ImplantId?], issues };
+  return { implants: kept as [PvpImplantId?, PvpImplantId?], issues };
 }
 
 export interface BrainChipCheck {
@@ -267,7 +267,7 @@ export function clonePvpLoadout(l: PvpLoadout): PvpLoadout {
   return {
     ...l,
     rifleMods: [...l.rifleMods], shotgunMods: [...l.shotgunMods], pistolMods: [...l.pistolMods],
-    implants: [...l.implants] as [ImplantId?, ImplantId?],
+    implants: [...l.implants] as [PvpImplantId?, PvpImplantId?],
     streaks: [...l.streaks] as [PvpStreakId, PvpStreakId, PvpStreakId],
     frameLoadout: { ...l.frameLoadout, shoulders: [...l.frameLoadout.shoulders], ...(l.frameLoadout.customPaint ? { customPaint: { ...l.frameLoadout.customPaint } } : {}) },
   };
