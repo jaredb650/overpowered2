@@ -26,6 +26,7 @@ import { muzzleFlash, tracer } from './recipes/muzzle';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
+import { ashFlakes } from './recipes/ash';
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
@@ -330,6 +331,10 @@ class Fx implements FxSystem {
 
   fireSpit(position: THREE.Vector3, floor = -1e6): void {
     fireSpit(this.core, position.x, position.y, position.z, floor);
+  }
+
+  ashFlakes(position: THREE.Vector3, size: number, heat: number): void {
+    ashFlakes(this.core, position.x, position.y, position.z, size, heat);
   }
 
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */

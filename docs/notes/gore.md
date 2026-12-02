@@ -859,9 +859,9 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   origin (`DamageModel.run`: a fire hit with a bone, not the burn's own ticks); a body lit by something with no point (a
   napalm patch, the man beside him) catches at a random point on itself (`feed`). The skin's char then walks out from
   there (`docs/notes/characters.md`, "Burnt skin"). `FireField` also drives how far the fire is through the skin
-  (`setBurnThrough`): alive, once the char is past 0.8 (`eatFrom`), 0.09 a second up to 0.4 (`eatAlive`, `eatAliveMax`:
-  patches of bared muscle on a man who has burned for some seconds); a corpse goes on to 0.75 (`eatMax`) over the first
-  85% of its burning, muscle over most of the trunk and bone where the fire caught; a limb leaves with what its body had
+  (`setBurnThrough`): alive, once the char is past 0.45 (`eatFrom`), 0.16 a second up to 0.65 (`eatAlive`, `eatAliveMax`:
+  patches of bared muscle on a man who has burned for some seconds); a corpse goes on to 0.75 (`eatMax`; 1.0 from 23 Nov
+  to 2 Dec, see "The charred look" below) over the first 85% of its burning; a limb leaves with what its body had
   and goes on to the same. Nothing fireproof is eaten.
 - **A burning corpse draws up (F3).** Over the first 55% of its burning (`curlBy`) the nearest 4 burning corpses (`curls`)
   bend at the elbows (2 rad), knees (1.25), hips (0.75) and spine (0.3) (`curlPose`), through their own joint muscles:
@@ -895,6 +895,58 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   cracks: a baked body has no texels to glow from, and most of that glow is gone 8 s into the smoulder.
 - **The switch:** `DevFlags.fire` (`?fire=0`, and "New fire" in the dev panel) turns all of it off and gives fire as it was:
   a timer, one emitter on the chest, out at death, a blood pool. The skin's char is drawn by the new shader either way.
+
+### The charred look (gore overhaul stage 0, 2026-12-02)
+
+The owner's playtest: burnt bodies "turn white", an ash look painted over clothes and armour; "little orange triangles" come
+off them when shot; and a burnt body should leave dark singed residue, not a red pool. The audit
+(`tools/out/gore-overhaul/b/REPORT.md`, scratch) traced the white to commit `85801a32` (23 Nov): the corpse's burn-through
+limit went from 0.75 to 1.0 and a painted cream skeleton (ribs, spine, skull, limb shafts) was added, so at 1.0 almost
+every pixel of the clothed body was "bone". All of the below is `DevFlags.burnLook`; **`?burnlook=0` gives the look of
+23 Nov to 2 Dec back** for comparing. Each screen draws it from what it already keeps; nothing new goes on the wire.
+
+- **Limit back to 0.75** (`FireTuning.eatMax`; the living still stop at 0.65). The depth the fire bares is again
+  `(eaten x 0.8 - from x 0.4 - patches) x 1.3` (`material.ts` `FIRE_DRIVER`), the same sum the far level and the baked far
+  body use (`Character.ts` `bakeSkin`), so a near and a far burnt body match. At 0.75 that is up to 0.78 where the fire
+  caught and nothing at the far end: charred meat in the splits of a black crust.
+- **No cream.** The painted skeleton is gone. Bone shows only as the slivers the skin-gone code always drew, and for a burn
+  only where the flesh over it is thinnest: the face (bind y over 1.5, front), the front of the shins (y 0.1 to 0.5) and the
+  hands (|x| over 0.3, y under 1.0). Burnt bone is sooty grey-brown (0.3, 0.27, 0.22 to 0.06), and the most light it gives
+  back is 0.2 (`COAL.bone`, was 0.48); cooked meat 0.02 (was 0.095) and char itself 0.022 (was 0.035), both nearly colourless (the crust goes from a brown edge to black 0.0095, 0.009, 0.0085), so under a weapon light the body is matt black and its splits read as deeper char, not as tan or mahogany patches. What the fire bares also counts as wholly burnt for that cap (`sCooked`, 1 where `sChar` is past 0.5): at its 0.95 a twentieth of a weapon light leaked past the cap and turned the bared patches tan. The eyes and nose still sink into dark hollows.
+  Ash flecks in the crust are dark grey (0.085) at half strength (were 0.22 at 0.65).
+- **The glow cools.** The cracks glow dull orange (0.95, 0.3, 0.05) by `heat` (1 while alight, then the smoulder's
+  `0.6 x (1 - k)^3`, so it is mostly out in 8 s and gone by 30): `lit x 0.85` in the cracks and `0.07` in the warm band
+  beside them (were a cherry-red 0.22 and 0.04, which read as no glow at all).
+- **It shrinks.** As the fire burns through, the skin is pulled in along its own normal before skinning
+  (`anatomy/glsl.ts` `BURN_SHRINK_VERTEX`, in the skin, its backing and the far level; `bakeSkin` does the same on the CPU).
+  Metres at full (burn-through 0.75), by bone: hips 0.020, spine and chest 0.022, neck 0.012, head 0.005, upper arm 0.013,
+  forearm 0.011, thigh 0.018, shin 0.013, hands and feet 0.004; 0.7 to 1.3 of that in lumps a hand across, so the crust is
+  not a smooth shell; plate shrinks a fifth as much. Against each bone's hit capsule that is 20 to 22% off an arm or a leg
+  (`burnlook.test.ts`). Only flesh humanoids burn through, so the bone order is always the humanoid's. The hidden body
+  under the skin (`anatomy/interior.ts`) does not shrink; it only shows round a hole.
+- **Soft ash, not triangles.** `Gore.ashPuff` now asks for `fx.ashFlakes(at, size, heat)` (`fx/recipes/ash.ts`), all soft
+  sprites on the smoke ring: 4 grey flakes for a round (1.2 to 2.6 cm, up to 14 for a burst), lit from above, rising on a
+  0.55 up-draught and gone in 1.1 to 2.1 s, plus a breath of dark soot. While the body is hot (`FireField.heatOf`: 1 with
+  flames, then its smoulder glow) 1 or 2 of them are small orange glowing flakes (6 to 12 mm, 0.5 to 1.1 s), dimmer as it
+  cools; none once it is under 0.05. A cold body gives grey ash only. A burning body's own spat embers (`update`, half of
+  its spits) are the same glowing flake. Explosions, the WP cloud and anything else that calls `fx.embers` are unchanged.
+  The big blue-grey shards seen in the same pictures are not from the puff: they are the concrete impact of the round,
+  which goes through a corpse into the floor (`Combat.hitCorpses`), and are gone in a run with `fx.impact` switched off.
+- **What it leaves on the floor.** Under the soot decals above, a body that burned lays a wide singe first: one more
+  `soot` mark, `FireTuning.singe` (2) times the mark's size across (2.4 to 3.2 m for a man), so the darker marks sit on a
+  singed patch of floor. One decal slot more a body (4 in the `scorch` ring, was 3); a limb leaves its one mark only. A
+  body still alight when it comes to rest, even if its char is not yet past the soot line, also gets soot and not a red
+  pool (`freezeBody`). Tried and dropped: `decals.stampScorchFloor` (the `ScorchMap` floor charring the world fire uses)
+  drew nothing visible on the Test Range, even at 2.5 m and full strength (2026-12-02; its tiles were live), so it is not
+  used here; worth a look by whoever owns `render/`. Not done: a glossy, greasy look to the residue; the decal sheet has
+  no such cell (a new `DecalKind`, a cell in `decalSheet.ts` and a shape in `decalAtlas.glsl.ts`, all in `render/`).
+- **Cost, measured** (2026-12-02, RTX 4090, Test Range at 1440x900 dpr 2, `tools/scripts/fire-bench.mjs`, 600 frames, three
+  rounds each, nothing else rendering): ten corpses burning, the charred look 7.25 / 7.42 / 7.67 ms a frame (mean), the old
+  look (`?burnlook=0`) 7.00 / 7.36 / 7.48, nobody burning 6.54 / 7.27 / 7.48. No difference above run-to-run noise; the same
+  121 draws either way. The shrink adds a few vertex-stage instructions on burnt bodies only; the flakes are a handful of
+  soft sprites a round, fewer than the embers they replace.
+- The later burn-to-bone stage (skin and clothes really gone, the hidden body charred under them) builds on these same two
+  pieces: `FIRE_DRIVER`'s depth and `BURN_SHRINK_VERTEX`.
 
 Where the char comes from is the enemies' side: `docs/notes/enemies.md`, "Burning". How the skin draws it:
 `docs/notes/characters.md`, "Burnt skin".

@@ -742,6 +742,11 @@ export interface FxSystem extends GameSystem {
   smokeWisp?(position: THREE.Vector3, size: number, strength?: number): void;
   fireGlow?(position: THREE.Vector3, radius: number, strength?: number): void;
   fireSpit?(position: THREE.Vector3, floor?: number): void;
+  /**
+   * What a burnt body gives off where it is struck, in place of blood: soft flakes of ash and a breath of soot that drift
+   * up and go. `size` 1 is a round's worth; `heat` 0..1 how hot the body still is (a few flakes glow while it is).
+   */
+  ashFlakes?(position: THREE.Vector3, size: number, heat: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------

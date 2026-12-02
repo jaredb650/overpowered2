@@ -147,8 +147,9 @@ describe('a corpse', () => {
     gore.burnOn(c);
     gore.ragdoll(c);
     run(9);
-    // The decal sheet's own soot shape under what burned, a small burnt middle, and soot off to one side.
-    expect(seen.decals.filter(k => k === 'soot').length).toBe(2);
+    // The decal sheet's own soot shape under what burned, a small burnt middle, and soot off to one side; and, with the
+    // charred look (`DevFlags.burnLook`), a wide singe under them all.
+    expect(seen.decals.filter(k => k === 'soot').length).toBe(DevFlags.burnLook ? 3 : 2);
     expect(seen.decals.filter(k => k === 'scorch').length).toBe(1);
     expect(gore.stats().ragdolls).toBe(0);
     expect(pooled).toBe(0);

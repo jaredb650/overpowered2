@@ -87,6 +87,54 @@ float op2SkinBelow(float radius) {
 }
 `;
 
+/**
+ * Burnt flesh shrinks (the burn look, `docs/notes/gore.md` "Fire on bodies"): as the fire burns through the skin
+ * (`Character.setBurnThrough`, 0..1) the surface is pulled in along its own normal, before skinning, so the outline of a
+ * burnt body changes and its limbs come out about a fifth thinner. Metres at full, by humanoid bone (`HumanoidBone`
+ * order): the trunk most, the limbs by their thickness, hands, feet and head hardly (the skull and boots keep their
+ * shape). Only flesh humanoids burn through, so the bone order is always the humanoid's. Plate shrinks a fifth as much.
+ */
+export const BURN_SHRINK: readonly number[] = [
+  0.02, 0.022, 0.022, 0.012, 0.005, // hips, spine, chest, neck, head
+  0.013, 0.011, 0.004, // left upper arm, forearm, hand
+  0.013, 0.011, 0.004, // right
+  0.018, 0.013, 0.004, // left thigh, shin, foot
+  0.018, 0.013, 0.004, // right
+];
+/** The shrink is full by this much burn-through (the corpse's limit, `FireTuning.eatMax`). */
+export const BURN_SHRINK_FULL = 0.75;
+
+/** How far a bind-space point is pulled in, as a share of its bone's full shrink: lumpy, so the crust is not a smooth shell. */
+export function burnShrinkLump(x: number, y: number, z: number): number {
+  return 0.7 + 0.6 * (0.5 + 0.5 * Math.sin(x * 37 + y * 11) * Math.sin(y * 29 - z * 41 + x * 7));
+}
+
+/** How much of the shrink a burn-through gives: none to `BURN_SHRINK_FULL`. */
+export function burnShrinkAmount(eaten: number): number {
+  const t = Math.min(1, Math.max(0, (eaten - 0.1) / (BURN_SHRINK_FULL - 0.1)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * The same in the vertex stage of the skin and its backing. Needs `WOUND_COMMON` and three's skinning attributes. Takes
+ * the vertex's metalness (plate shrinks less) and gives the offset to add to `transformed`, in bind space.
+ */
+export const BURN_SHRINK_VERTEX = /* glsl */ `
+const float OP2_SHRINK[${BURN_SHRINK.length}] = float[${BURN_SHRINK.length}](${BURN_SHRINK.map(v => v.toFixed(4)).join(', ')});
+vec3 op2BurnShrink(vec3 p, vec3 n, float plate) {
+  float eaten = op2Extra(${EXTRA_FIRE + 1}).y;
+  // Not while the Lance is dissolving the body (burn past 1).
+  if (eaten < 0.1 || op2Extra(${EXTRA_PARAMS}).z > 1.0) return vec3(0.0);
+  float d = 0.0;
+  for (int k = 0; k < 4; k++) {
+    int b = int(skinIndex[k] + 0.5);
+    if (b < ${BURN_SHRINK.length}) d += OP2_SHRINK[b] * skinWeight[k];
+  }
+  float lump = 0.7 + 0.6 * (0.5 + 0.5 * sin(p.x * 37.0 + p.y * 11.0) * sin(p.y * 29.0 - p.z * 41.0 + p.x * 7.0));
+  return -n * (d * lump * smoothstep(0.1, ${BURN_SHRINK_FULL.toFixed(2)}, eaten) * (1.0 - step(0.5, plate) * 0.8));
+}
+`;
+
 /** Which part of the body a vertex belongs to, as a WoundRegion bit, from its heaviest bone. */
 export const WOUND_REGION = /* glsl */ `
 attribute float aEdge;

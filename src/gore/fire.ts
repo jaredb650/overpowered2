@@ -61,12 +61,19 @@ export const FireTuning = {
   /**
    * The fire burns through the skin (F2; `setBurnThrough`, drawn by the skin shader). Alive, once the char is past
    * `eatFrom`, by `eatAlive` a second up to `eatAliveMax`: patches of bared muscle on a man who has burned for some seconds.
-   * A corpse goes on to `eatMax` over its burning: muscle over most of it and bone where the fire caught.
+   * A corpse goes on to `eatMax` over its burning: charred meat in the splits of its crust, slivers of bone at the face,
+   * shins and hands. It was 1.0 from 23 Nov 2026 (`?burnlook=0` still is), which turned the clothed body into a cream
+   * skeleton; at 0.75 it stays black (gore overhaul audit b, 2026-12-02).
    */
   eatFrom: 0.45,
   eatAlive: 0.16,
   eatAliveMax: 0.65,
-  eatMax: 1.0,
+  eatMax: DevFlags.burnLook ? 0.75 : 1.0,
+  /**
+   * What a burnt body leaves on the floor round where it lay, past the soot (`scorch`, the charred look): a wide singe of
+   * soot, `singe` times the mark's size across, under the rest. A limb leaves its one soot mark only.
+   */
+  singe: 2,
 };
 
 const enum Phase { Alive, Corpse, Smoulder }
@@ -414,6 +421,17 @@ export class FireField {
     return DevFlags.fire && (source.burn ?? 0) >= FireTuning.sootFrom;
   }
 
+  /**
+   * How hot it still is, 0..1: 1 with flames on it, then the glow in its cracks as it smoulders (0.6 at most, cooling to
+   * nothing), 0 once its fire has left it. What a round knocks out of it glows by this (`ashFlakes`).
+   */
+  heatOf(source: Burnable): number {
+    const f = this.by.get(source);
+    if (!f) return 0;
+    if (f.phase !== Phase.Smoulder) return 1;
+    return f.ember > 0 ? f.ember : 0;
+  }
+
   /** Whether this thing has flames on it now. */
   flaming(source: Burnable): boolean {
     const f = this.by.get(source);
@@ -587,6 +605,9 @@ export class FireField {
     if (!physics.raycastInto(_o.set(at.x, at.y + 0.3, at.z), _down, 1.5, CG.World, _hit)) return false;
     if (_hit.normal.y < 0.5) return false;
     const decals = render.decals;
+    // The floor round a body that burned there is singed, wider than the soot under it (the charred look), laid first so
+    // the darker marks sit on it.
+    if (DevFlags.burnLook && size >= 0.9) decals.add('soot', _hit.point, _hit.normal, size * FireTuning.singe, along + rand(-0.4, 0.4));
     decals.add('soot', _hit.point, _hit.normal, size * 1.3, along + rand(-0.25, 0.25));
     if (size < 0.9) return true;
     decals.add('scorch', _hit.point, _hit.normal, size * 0.55);
@@ -736,8 +757,11 @@ export class FireField {
         if (now >= f.nextSpit) {
           f.nextSpit = now + rand(0.12, 0.3) / Math.max(share, 0.25);
           this.pointOn(f, _p);
-          if (Math.random() < 0.5) fx.embers(_p, 1, 0.35);
-          else fx.fireSpit?.(_p);
+          if (Math.random() < 0.5) {
+            // A glowing flake that rides the heat up and goes out; the old ember was a hard orange triangle that hung.
+            if (DevFlags.burnLook && fx.ashFlakes) fx.ashFlakes(_p, 0.5, 1);
+            else fx.embers(_p, 1, 0.35);
+          } else fx.fireSpit?.(_p);
         }
         // The pool of light on the floor under a body that is down and burning.
         if (f.phase === Phase.Corpse && near && now >= f.nextGlow) {

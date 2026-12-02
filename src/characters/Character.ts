@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, BURN_SHRINK, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, REGION_OF } from './anatomy/glsl';
+import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { Organ } from './anatomy/build';
@@ -384,6 +385,8 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   const fx = d[fire]!, fy = d[fire + 1]!, fz = d[fire + 2]!;
   const caught = d[fire + 3]! > 0.5;
   const eaten = s.a.interior ? d[fire + 5]! : 0;
+  // Burnt flesh shrinks, as the skin's vertex stage pulls it in (anatomy/glsl.ts, BURN_SHRINK_VERTEX).
+  const shrink = DevFlags.burnLook && d[params + 2]! <= 1 ? burnShrinkAmount(eaten) : 0;
   const dry = Math.min(1, Math.max(0, d[fire + 7]!));
   const worn = s.a.interior && d[s.extras + EXTRA_INFO * 4 + 3]! > 0;
   const wearAt = s.extras + EXTRA_WEAR * 4;
@@ -435,11 +438,21 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
       e[9] += bm[o + 12]! * w; e[10] += bm[o + 13]! * w; e[11] += bm[o + 14]! * w;
     }
     const x = src[i * 3]!, y = src[i * 3 + 1]!, z = src[i * 3 + 2]!;
-    const v = (vertex + slot[k]!) * 3;
-    out.position[v] = e[0]! * x + e[3]! * y + e[6]! * z + e[9]!;
-    out.position[v + 1] = e[1]! * x + e[4]! * y + e[7]! * z + e[10]!;
-    out.position[v + 2] = e[2]! * x + e[5]! * y + e[8]! * z + e[11]!;
     const nx = nrm[i * 4]!, ny = nrm[i * 4 + 1]!, nz = nrm[i * 4 + 2]!;
+    let sx = x, sy = y, sz = z;
+    if (shrink > 0) {
+      let pull = 0;
+      for (let j = 0; j < 4; j++) {
+        const b = si[i * 4 + j]!;
+        if (b < BURN_SHRINK.length) pull += BURN_SHRINK[b]! * (sw[i * 4 + j]! / 255);
+      }
+      pull *= shrink * burnShrinkLump(x, y, z) * (mat[i * 4 + 1]! > 127 ? 0.2 : 1) / (Math.hypot(nx, ny, nz) || 1);
+      sx -= nx * pull; sy -= ny * pull; sz -= nz * pull;
+    }
+    const v = (vertex + slot[k]!) * 3;
+    out.position[v] = e[0]! * sx + e[3]! * sy + e[6]! * sz + e[9]!;
+    out.position[v + 1] = e[1]! * sx + e[4]! * sy + e[7]! * sz + e[10]!;
+    out.position[v + 2] = e[2]! * sx + e[5]! * sy + e[8]! * sz + e[11]!;
     const ox = e[0]! * nx + e[3]! * ny + e[6]! * nz;
     const oy = e[1]! * nx + e[4]! * ny + e[7]! * nz;
     const oz = e[2]! * nx + e[5]! * ny + e[8]! * nz;

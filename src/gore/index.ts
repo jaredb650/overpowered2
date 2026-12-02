@@ -1489,8 +1489,9 @@ export class Gore implements GoreSystem {
     if (!b.pooled && !isMachine(b.char)) {
       b.pooled = true;
       const at = b.rag ? b.rag.center : _v.setFromMatrixPosition(b.char.bones[0]!.matrixWorld);
-      // A burnt body has nothing left to run out of it: soot and a scorch where it lies, not a red pool.
-      if (this.fire.sooted(b.char)) this.fire.rest(b.char, at, rand(1.2, 1.6) * b.char.rig.height / 1.85);
+      // A burnt body has nothing left to run out of it: soot and a scorch where it lies, not a red pool. Nor has one that
+      // is alight and will be burnt by the time a pool would have spread (the charred look).
+      if (this.fire.sooted(b.char) || (DevFlags.burnLook && this.fire.flaming(b.char))) this.fire.rest(b.char, at, rand(1.2, 1.6) * b.char.rig.height / 1.85);
       else {
         // Lying in blood that was there before it, it soaks it up.
         if (this.blood.soakBody(b.char, at)) this.surfaceBlood.soakPool(b.char, at.y - 0.12, 0.85, 0.28);
@@ -1898,7 +1899,7 @@ export class Gore implements GoreSystem {
     if (isMachine(char)) return broke;
     if (this.fire.sooted(char)) {
       this.surfaceBlood.stopBleeding(char);
-      if (damage.type !== 'fire' && damage.type !== 'shock' && damage.type !== 'true') this.ashPuff(damage.point, 1);
+      if (damage.type !== 'fire' && damage.type !== 'shock' && damage.type !== 'true') this.ashPuff(damage.point, 1, this.fire.heatOf(char));
     } else {
       if (
         !opts?.skipSurfaceBleed
@@ -1968,7 +1969,7 @@ export class Gore implements GoreSystem {
       return;
     }
     _v.copy(damage.dir);
-    if (dry) this.ashPuff(at, 1);
+    if (dry) this.ashPuff(at, 1, this.fire.heatOf(char));
     else {
       fx.bloodHit(at, _v, 1.4);
       this.bleed(char, at, damage.dir, 6, 6, 0.42);
@@ -1982,12 +1983,14 @@ export class Gore implements GoreSystem {
   }
 
   /**
-   * What a burnt thing gives off where it is struck, cut or broken, in place of blood: a breath of ash and a few embers.
-   * `size` 1 is a round's worth; a body bursting is 4 or so.
+   * What a burnt thing gives off where it is struck, cut or broken, in place of blood: soft flakes of ash and soot that
+   * drift up and go, a few of them glowing while it is still hot (`heat`, `FireField.heatOf`), and a thread of smoke.
+   * `size` 1 is a round's worth; a body bursting is 4 or so. With `?burnlook=0`, the old orange embers.
    */
-  private ashPuff(at: THREE.Vector3, size: number): void {
+  private ashPuff(at: THREE.Vector3, size: number, heat = 0): void {
     const { fx } = this.ctx;
-    fx.embers(at, Math.round(2 + size * 2), 0.25 + size * 0.08);
+    if (DevFlags.burnLook && fx.ashFlakes) fx.ashFlakes(at, size, heat);
+    else fx.embers(at, Math.round(2 + size * 2), 0.25 + size * 0.08);
     fx.smokeWisp?.(at, 0.12 + size * 0.07, 0.7);
   }
 
@@ -3150,7 +3153,7 @@ export class Gore implements GoreSystem {
     if (machine) {
       fx.sparks(hit.point, damage.dir, 8);
     } else if (dry) {
-      this.ashPuff(hit.point, 1);
+      this.ashPuff(hit.point, 1, target instanceof DeadBody ? this.fire.heatOf(target.char) : target instanceof LooseLimb ? this.fire.heatOf(target.piece) : 0);
     } else {
       fx.bloodHit(hit.point, damage.dir, 0.8);
       this.blood.spray(hit.point, damage.dir, 3, 7, 0.4, 0.09);
@@ -3347,7 +3350,7 @@ export class Gore implements GoreSystem {
       }
       if (!dry) this.ctx.audio.play('blood_splash', { position: c, volume: 0.85, pitchJitter: 0.1, delay: 0.04 });
     }
-    if (dry) this.ashPuff(c, 2);
+    if (dry) this.ashPuff(c, 2, this.fire.heatOf(limb.piece));
     else if (!limb.machine && limb.rag.mask[CHEST] === 1 && limb.skip[CHEST] !== 1) {
       // A severed crawling torso totally gibbed: full billowing blood detonation like a pasted body.
       this.ctx.fx.bloodPuff?.(c, damage.dir, 1, 1.15, 'gib');

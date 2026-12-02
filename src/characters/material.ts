@@ -9,7 +9,14 @@
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
-import { EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+import { DevFlags } from '../core/devflags';
+import { BURN_SHRINK_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+
+/**
+ * The charred look (`?burnlook=0` for the old one, DevFlags.burnLook): read once, as the page loads, so every program is
+ * built one way.
+ */
+const CHAR_LOOK = DevFlags.burnLook;
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -44,6 +51,7 @@ const VERT_WOUND_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WEAR_VERTEX}
+${CHAR_LOOK ? BURN_SHRINK_VERTEX : ''}
 #endif
 #ifdef OP2_WOUNDS
 ${WOUND_REGION}
@@ -64,6 +72,7 @@ const VERT_MAIN = /* glsl */ `
 #endif
 #ifdef OP2_WEARS
 vWear = op2Wear();
+${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
 #endif
 {
   vColorAO = vec4(pow(aColor.rgb, vec3(2.2)), aColor.a);
@@ -107,7 +116,7 @@ const BARE = { gain: 0.8, most: 0.55 };
  * The most light a burnt pixel gives back, as radiance before the tone map (lit concrete at night is about 0.05 to 0.1,
  * and under the weapon light several): char and soot, the meat a fire has bared and cooked, and its bone.
  */
-const COAL = { most: 0.035, cooked: 0.095, bone: 0.48 };
+const COAL = CHAR_LOOK ? { most: 0.022, cooked: 0.02, bone: 0.2 } : { most: 0.035, cooked: 0.095, bone: 0.48 };
 
 const FRAG_PARS = /* glsl */ `
 #define OP2_BARE_GAIN ${BARE.gain.toFixed(2)}
@@ -235,8 +244,11 @@ const FIRE_DRIVER = /* glsl */ `
       // Spread out to fill 0..1, so the share of the skin that has melted away climbs steeply with sEaten.
       float patches = clamp((wide * 0.7 + macro.a * 0.22 + micro.r * 0.08 - 0.5) * 3.0 + 0.5, 0.0, 1.0);
       #endif
-      // Deep melt: skin sloughs off into blistered/charred muscle and exposed skeletal bone across the whole body.
-      sFireDepth = sPlate > 0.5 ? -1.0 : (sEaten * 1.35 - from * 0.35 - patches * 0.65) * 1.35;
+      ${CHAR_LOOK ? `// Burnt right through (the corpse's 0.75), about 0.6 of the skin has gone where the fire caught and 0.2 at the far end
+      // of the body: charred meat in the splits of the crust, deepest where it caught. The baked far body draws the same
+      // (Character.ts, bakeSkin).
+      sFireDepth = sPlate > 0.5 ? -1.0 : (sEaten * 0.8 - from * 0.4 - patches) * 1.3;` : `// Deep melt: skin sloughs off into blistered/charred muscle and exposed skeletal bone across the whole body.
+      sFireDepth = sPlate > 0.5 ? -1.0 : (sEaten * 1.35 - from * 0.35 - patches * 0.65) * 1.35;`}
       if (sFireDepth > sThrough) {
         sThrough = sFireDepth;
         sChar = OP2_FIRE_COOKED;
@@ -271,7 +283,20 @@ const SKIN_GONE = /* glsl */ `
       // Bone shows as long slivers down the length of the body, where the meat is thinnest over it, not as blots.
       float shaft = texture2D(tDetail, vec2(vBind.x * 2.6 + vBind.z * 2.1, vBind.y * 0.42)).a;
       float bone = smoothstep(0.5, 0.57, sThrough - abs(shaft - 0.5) * 1.5);
-      // Fire-melted remains (sChar > 0.5): expose anatomical skeletal structure — ribcage bars, sternum/spine, skull, and limb shafts.
+${CHAR_LOOK ? `      float skullHollow = 0.0;
+      if (sChar > 0.5) {
+        // Burnt: bone shows only where the flesh over it is thinnest, the face, the front of the shins and the hands, and
+        // there only as the slivers above. Everywhere else the deepest burn is charred meat. Bind space, a 1.85 m man.
+        float face = smoothstep(1.5, 1.56, vBind.y) * smoothstep(0.0, 0.04, vBind.z);
+        float shins = smoothstep(0.1, 0.16, vBind.y) * (1.0 - smoothstep(0.42, 0.5, vBind.y)) * smoothstep(0.0, 0.03, vBind.z);
+        float hands = smoothstep(0.3, 0.34, abs(vBind.x)) * (1.0 - smoothstep(1.0, 1.06, vBind.y));
+        bone *= clamp(face + shins + hands, 0.0, 1.0);
+        // The eyes and nose sink into dark hollows.
+        float eyeSocket = smoothstep(0.05, 0.015, length(vec2(abs(vBind.x) - 0.036, vBind.y - 1.65))) * step(0.0, vBind.z);
+        float nasal = smoothstep(0.032, 0.01, length(vec2(vBind.x, vBind.y - 1.60))) * step(0.0, vBind.z);
+        skullHollow = clamp(eyeSocket + nasal, 0.0, 1.0) * face * smoothstep(0.3, 0.6, sThrough);
+      }
+` : `      // Fire-melted remains (sChar > 0.5): expose anatomical skeletal structure — ribcage bars, sternum/spine, skull, and limb shafts.
       float skullHollow = 0.0;
       if (sChar > 0.5) {
         float torsoBand = smoothstep(0.96, 1.06, vBind.y) * (1.0 - smoothstep(1.38, 1.48, vBind.y)) * (1.0 - smoothstep(0.16, 0.25, abs(vBind.x)));
@@ -287,7 +312,7 @@ const SKIN_GONE = /* glsl */ `
         float skeleton = max(limbShaft, max(max(ribRidge, centerCol) * smoothstep(0.32, 0.62, sThrough), skullZone * smoothstep(0.28, 0.56, sThrough) * (1.0 - skullHollow)));
         bone = max(bone, skeleton * sChar);
       }
-      float streak = texture2D(tDetail, vec2(vBind.x * 13.0 + vBind.z * 9.0, vBind.y * 2.4)).a * 0.65 + micro.r * 0.35;
+`}      float streak = texture2D(tDetail, vec2(vBind.x * 13.0 + vBind.z * 9.0, vBind.y * 2.4)).a * 0.65 + micro.r * 0.35;
       vec3 under = mix(vec3(0.3, 0.032, 0.03), vec3(0.1, 0.007, 0.011), smoothstep(0.3, 0.7, streak));
       // Fat under the skin, in clumps, where the tear is shallow (blistered yellowish seared fat on burn edges).
       under = mix(under, vec3(0.42, 0.27, 0.13), smoothstep(0.66, 0.76, macro.a * 0.7 + micro.a * 0.3) * 0.22 * (1.0 - meat));
@@ -296,10 +321,11 @@ const SKIN_GONE = /* glsl */ `
       float film = smoothstep(0.36, 0.64, macro.a * 0.55 + micro.a * 0.45);
       vec3 rawBone = mix(vec3(0.66, 0.6, 0.48) * (0.72 + micro.r * 0.36), vec3(0.13, 0.012, 0.01), film * 0.6);
       float sootPatch = smoothstep(0.48, 0.78, macro.r * 0.6 + micro.a * 0.4);
-      vec3 charredBone = mix(vec3(0.6, 0.54, 0.43) * (0.72 + micro.r * 0.3), vec3(0.12, 0.1, 0.09), sootPatch * 0.68);
+      ${CHAR_LOOK ? `// Burnt bone is a sooty grey-brown, never cream.
+      vec3 charredBone = mix(vec3(0.3, 0.27, 0.22) * (0.72 + micro.r * 0.3), vec3(0.06, 0.05, 0.045), sootPatch * 0.75);` : `vec3 charredBone = mix(vec3(0.6, 0.54, 0.43) * (0.72 + micro.r * 0.3), vec3(0.12, 0.1, 0.09), sootPatch * 0.68);`}
       under = mix(under, mix(rawBone, charredBone, sChar), bone);
       // Charred shrunken meat: tarry blackened-mahogany tendons with dark seared crimson deep in the fibres, never flat salmon.
-      vec3 charredMeat = mix(vec3(0.055, 0.015, 0.01), vec3(0.016, 0.011, 0.01), smoothstep(0.35, 0.72, streak)) + vec3(0.005, 0.004, 0.004);
+      vec3 charredMeat = ${CHAR_LOOK ? 'mix(vec3(0.016, 0.01, 0.008), vec3(0.007, 0.0065, 0.006), smoothstep(0.3, 0.65, streak))' : 'mix(vec3(0.055, 0.015, 0.01), vec3(0.016, 0.011, 0.01), smoothstep(0.35, 0.72, streak))'} + vec3(0.005, 0.004, 0.004);
       under = mix(under, charredMeat, sChar * (1.0 - bone));
       // Deep blackened eye/nasal cavities on charred skull.
       under = mix(under, vec3(0.006, 0.005, 0.005), skullHollow);
@@ -313,9 +339,12 @@ const SKIN_GONE = /* glsl */ `
       sH *= 1.0 - raw * 0.8;
       // Sunk below the skin's torn/melted edge, deeper in shrunken meat and skull hollows, with skeletal bone standing proud.
       sWoundH -= raw * 0.003 + meat * 0.0048 + skullHollow * 0.006 - bone * (0.0025 + sChar * 0.0022) + (streak - 0.5) * 0.0012 * raw;
-      sBare = raw * (1.0 - sChar);
+      // What a fire bared (sChar 0.95) counts as wholly burnt for the light (the charred look): at 0.95 a twentieth of a
+      // weapon light got past the cap below and turned the bared patches tan.
+      float sCooked = ${CHAR_LOOK ? 'max(sChar, step(0.5, sChar))' : 'sChar'};
+      sBare = raw * (1.0 - sCooked);
       // Charred meat gives back dark tarry contrast; charred bone catches more light so ribs/skull/shafts clearly read.
-      sCoal = mix(sCoal, sChar, raw);
+      sCoal = mix(sCoal, sCooked, raw);
       sMost = mix(sMost, mix(OP2_COOKED_MOST, OP2_BONE_MOST, bone), raw);
       // Charred meat has crusty dry roughness with occasional glossy rendered/weeping spots; bone is dry chalky-matte.
       float blisterWet = smoothstep(0.7, 0.88, macro.a) * (1.0 - meat) * 0.35;
@@ -342,9 +371,12 @@ const BURN_SURFACE = /* glsl */ `
     sAlb = mix(sAlb, vec3(0.24, 0.022, 0.016) + sAlb * vec3(0.32, 0.06, 0.04), scald * 0.82);
     sAlb = mix(sAlb, vec3(0.36, 0.14, 0.08), blister * 0.45);
     sRough = mix(sRough, 0.22, scald * 0.65);
-    vec3 coal = mix(vec3(0.036, 0.016, 0.01), vec3(0.01, 0.009, 0.009), smoothstep(0.04, 0.36, behind));
+    // Char: brown where the edge has only just passed, then black (the charred look: a near-neutral black, so a hard light
+    // shows matt black crust and not mahogany).
+    vec3 coal = mix(${CHAR_LOOK ? 'vec3(0.03, 0.017, 0.012), vec3(0.0095, 0.009, 0.0085)' : 'vec3(0.036, 0.016, 0.01), vec3(0.01, 0.009, 0.009)'}, smoothstep(0.04, 0.36, behind));
     float ash = smoothstep(0.56, 0.74, micro.a * 0.55 + macro.r * 0.45) * smoothstep(0.22, 0.62, behind) * (1.0 - heat * 0.5);
-    coal = mix(coal, vec3(0.22, 0.21, 0.195), ash * 0.65);
+    // Flecks of grey ash in the crust (the charred look: a dusting, not a coat of paint).
+    coal = mix(coal, ${CHAR_LOOK ? 'vec3(0.085, 0.08, 0.075), ash * 0.5' : 'vec3(0.22, 0.21, 0.195), ash * 0.65'});
     // Soot on plate: black, but still plate under it.
     coal = mix(sAlb * 0.07 + vec3(0.008), coal, flesh);
     sAlb = mix(sAlb, coal, charred);
@@ -357,9 +389,12 @@ const BURN_SURFACE = /* glsl */ `
     sAlb = mix(sAlb, mix(vec3(0.024, 0.006, 0.005), vec3(0.11, 0.009, 0.006), live), crack);
     sRough = mix(sRough, mix(0.76, 0.32, live), crack);
     sWoundH -= crack * 0.0022;
-    // Restrained dull cherry-red coal strictly inside active hot fissures — never a bright orange ember shell.
+    ${CHAR_LOOK ? `// A dull orange glow in the splits while it is hot (heat: 1 alight, then the smoulder's cooling, gore/fire.ts), going
+    // out patch by patch as it cools: a crust with coals in its cracks, not an ember statue.
+    float lit = heat * smoothstep(1.0 - heat * 1.15, 1.25 - heat * 1.15, macro.r * 0.55 + micro.a * 0.45);
+    sGlow += vec3(0.95, 0.3, 0.05) * (ember * 0.7 + crack * (burn * (1.0 - burn) * 0.3 + lit * 0.85) + op2CrackWide(macro, micro) * charred * flesh * lit * 0.07);` : `// Restrained dull cherry-red coal strictly inside active hot fissures — never a bright orange ember shell.
     float lit = heat * heat * smoothstep(1.05 - heat * 1.1, 1.3 - heat * 1.1, macro.r * 0.55 + micro.a * 0.45);
-    sGlow += vec3(0.85, 0.13, 0.02) * (ember * 0.55 + crack * (burn * (1.0 - burn) * 0.25 + lit * 0.22) + op2CrackWide(macro, micro) * charred * flesh * lit * 0.04);
+    sGlow += vec3(0.85, 0.13, 0.02) * (ember * 0.55 + crack * (burn * (1.0 - burn) * 0.25 + lit * 0.22) + op2CrackWide(macro, micro) * charred * flesh * lit * 0.04);`}
     #ifdef OP2_FAR
     sGlow += vec3(0.85, 0.13, 0.02) * (charred * flesh * heat * heat * 0.03);
     #endif

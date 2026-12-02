@@ -77,6 +77,12 @@ export const DevFlags = {
   bigBlood: on('bigblood'),
   hitBlood: on('hitblood'),
   /**
+   * The charred look (gore overhaul stage 0, docs/notes/gore.md "Fire on bodies"): a burnt body stays matt black with a
+   * cooling glow in its cracks and shrinks, a round knocks soft ash out of it, and it leaves a scorched floor. Off
+   * (`?burnlook=0`) is the look of 23 Nov to 2 Dec 2026: burnt through to a cream skeleton, orange ember triangles.
+   */
+  burnLook: on('burnlook'),
+  /**
    * The gore update's fire (gore/fire.ts): char by fire damage, corpses that burn on and smoulder, flames off the whole
    * body, soot for blood. Off (`?fire=0`) is fire as it was: a timer, one emitter on the chest, out at death.
    */

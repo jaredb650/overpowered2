@@ -10,7 +10,11 @@
  * the only orthographic camera a body ever sees, so `isOrthographic` tells the two apart.
  */
 import * as THREE from 'three';
-import { WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
+import { DevFlags } from '../../core/devflags';
+import { BURN_SHRINK_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
+
+/** The far wall shrinks with the skin of a burnt body (material.ts, the charred look), or it would stand out round it. */
+const SHRINKS = DevFlags.burnLook;
 
 const VERT_PARS = /* glsl */ `
 varying vec3 vBind;
@@ -23,6 +27,7 @@ const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
+${SHRINKS ? `attribute vec4 aMat;\n${BURN_SHRINK_VERTEX}` : ''}
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -33,6 +38,7 @@ float op2Near = -1.0;
 ${WOUND_VERTEX_LOOP}
 vWoundNear = op2Near;
 transformed += op2Push;
+${SHRINKS ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
 `;
 
 const VERT_FACING = /* glsl */ `
