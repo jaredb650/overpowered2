@@ -185,7 +185,7 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
   a third of a second at 0.45 m; let go at once at 0.6 m), and with none left the body falls where it is and is the
   truth. No 2.5 s clock: strength comes back at 0.6 a second after the stagger, and once it is full and the body calm it
   is handed back mid-stride with a fade that keeps its speed. On the Test Range a Trooper strafing at 4.4 m/s takes a
-  hard chest shot, never goes down, moves again at 1.3 s and fires three rounds at 2.0 to 2.3 s while still on its
+  hard chest shot, never goes down, moves again at 1.3 s and fires three rounds from about 2 s while still on its
   muscles (before: rooted 2.1 s). Cost about 0.13 ms a body: 8 about +1.0 ms, 16 about +2.1 ms here; at Chrome's 2x
   throttle (about the M1) about +1.5 and +3 ms. Co-op: nothing new on the wire; a guest's copy falls only on the host's
   word. Hooks for 4b are listed in the note. Left for 4b: stairs and ledges hand a loosened body back to its animation

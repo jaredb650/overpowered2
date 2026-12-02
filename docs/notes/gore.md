@@ -374,9 +374,9 @@ damage model, movement and attacks with gore counted):
 | Handed back standing / at 1.5 / 3 / 4.5 m/s: most a bone's movement changes on the frame | 0.004 / 0.024 / 0.030 / 0.098 m, against 0.117 / 0.076 / 0.096 m when a foot comes down in its plain walk; root exactly at the AI's place |
 
 On the Test Range (`tools/scripts/led-seq.mjs`, a Trooper strafing at 4.4 m/s and shooting, one hard chest shot, frozen
-clock): on its muscles for 152 frames (2.5 s) and never down; reeling for 1 s, moving again at 1.3 s, a new attack at
-1.55 s and three rounds fired at 2.0 to 2.3 s while still on its muscles; hips never more than 0.12 m from the AI's place;
-least strength 0.35. With `?physai=0` the same shot leaves it rooted for 2.1 s and it fires at 2.3 to 2.5 s. A second
+clock, two runs, one before and one after the branch's newer blood and armour commits): on its muscles for 146 to 152 frames (2.4 to 2.5 s) and never down; reeling for
+1 s, moving again at 1.3 s, a new attack at 1.4 to 1.55 s and three rounds fired from 1.9 to 2.3 s while still on its
+muscles; hips never more than 0.12 to 0.19 m from the AI's place; least strength 0.35 to 0.39. With `?physai=0` the same shot leaves it rooted for 2.1 s and it fires at 2.3 to 2.5 s. A second
 hard shot 0.5 s after the first fells it on the same body (`LED=again`).
 
 **Cost** (`tools/scripts/led-cost.mjs`: Troopers with their AI on, each kept on its muscles and loosened to strength 0.7,
