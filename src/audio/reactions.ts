@@ -198,7 +198,7 @@ export class Reactions {
     events.on('fx:casing', e => this.onCasing(e));
     events.on('combo:changed', e => this.onCombo(e.combo));
     events.on('enemy:hit', e => this.onHit(e));
-    events.on('enemy:hit', e => this.hitGrunts.hit(e));
+    events.on('enemy:pained', e => this.hitGrunts.hit(e));
     events.on('comms:cut', e => this.hitGrunts.cut(e.enemy));
     events.on('enemy:severed', e => this.onSevered(e));
     events.on('enemy:killed', e => this.onKilled(e));

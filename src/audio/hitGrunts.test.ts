@@ -6,7 +6,7 @@ import { lookup } from './catalog';
 import { CUT_GAP, GRUNT_CAP, GRUNT_GAP, GRUNT_RANGE, HIT_GRUNT_ID, HitGrunts, VOICE_PITCH, type GruntWho } from './hitGrunts';
 import { painfulHit } from '../enemies/hitVoice';
 
-type Hit = GameEvents['enemy:hit'];
+type Hit = GameEvents['enemy:pained'];
 let uids = 0;
 function man(x = 5, over: Record<string, unknown> = {}): EnemyInstance {
   const p = new Vector3(x, 1, 0);

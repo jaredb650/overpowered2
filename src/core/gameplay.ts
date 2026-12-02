@@ -1199,6 +1199,11 @@ declare module './contracts' {
 
     'enemy:spawned': { enemy: EnemyInstance };
     'enemy:hit': { enemy: EnemyInstance; damage: DamageInfo; result: DamageResult };
+    /**
+     * A living man's body took a hit and reacts to it, on every screen: the host's, a guest's own guess and a hit the host decided
+     * that a guest only shows (which emits no `enemy:hit`). Audio's soldier pain grunts (audio/hitGrunts.ts) follow it. Local, never sent.
+     */
+    'enemy:pained': { enemy: EnemyInstance; damage: DamageInfo; result: DamageResult };
     'enemy:killed': KillEvent;
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */

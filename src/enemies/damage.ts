@@ -1831,6 +1831,8 @@ export class DamageModel {
     const frac = clamp(amount / e.maxHealth, 0, 1);
     const bone = d.bone ?? (e.def.machine ? DroneBone.body : REGION_BONE[region] ?? 0);
     const armoured = res.blocked;
+    // A soldier's grunt (audio/hitGrunts.ts) goes by this, because a guest showing the host's hit never emits `enemy:hit`.
+    if (burnHuman(e)) this.w.ctx.events.emit('enemy:pained', { enemy: e, damage: d, result: res });
     const flinch = flinchSize(frac, e.def.machine === true, d.force || DEFAULT_FORCE[d.type], d.type);
     const profile = profileOf(e);
 

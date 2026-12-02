@@ -49,7 +49,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:hit` from the player | `hit_marker`, `hit_marker_head`, or by the hit's armour outcome `armour_stopped`, `armour_through`, or a piece broken off: `armour_broken` for a helmet (a broken piece on a `head` hit, since only helmets cover the head), `plate_destroyed` for any other plate (all 2D). A broken piece is heard even on a kill and inside the marker gap. Skips fire ticks. `hit_marker_armor` is kept but no longer played |
 | `enemy:hit` from a round of the player's own guns (`bullet`, `pellet`) on a body | `hit_punch` at the hit and `hit_confirm` in 2D, weighted by the round and played at the end of the frame. A machine gets a quieter, lower `hit_punch` and no confirm, and a kill has `hit_marker_kill` in place of the confirm. See "Body hits" |
 | `enemy:wounded` from the player | The worst zone named on the frame, 2D, in place of that hit's `hit_confirm`: `wound_minor` (thigh, hand, arm, shoulder) or `wound_crippling` (femoral, gut, lung, spine, pelvis, carotid). Nothing if he died of it, since the kill is the sound. Femoral and carotid also spray (`blood_spray` at the wound) |
-| `enemy:hit` that hurts a living human soldier (a round, pellet, blade, blow or blast that got through his plate) | One `vox_hit_human` grunt from his body, once per man per 0.9 s, 3 at a time; see "Soldier pain grunts". Replaces the synth `vox_pain` bark men had |
+| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One `vox_hit_human` grunt from his body, once per man per 0.9 s, 3 at a time; see "Soldier pain grunts". Replaces the synth `vox_pain` bark men had |
 | `enemy:condition` to mortal or downed | `vox_dying_human` from the body at the end of the frame, once per man, and never for one hit in the lung or the throat (no voice left). The comms `dying` line is text only, so the two do not double |
 | `enemy:killed` from the player | `hit_marker_kill`, and `kill_body` (2D) when a round from the player's gun killed and it was neither a headshot nor a gib |
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
@@ -1251,7 +1251,7 @@ dying line.
 **Catalogue.** `takes('vox_hit_human', 7, 'voice', 0.2, 'vox_pain', ...)`: voice mix, 4 voices, family `hitGrunt` (4), heard to 6 m at full
 and gone at 60 m, pitch jitter 4%, fallback the synth `vox_pain`. The engine picks a take at random and never the last one again.
 
-**When it plays (`src/audio/hitGrunts.ts`, driven by `reactions.ts`).** On `enemy:hit` for a human soldier (`burnHuman`: trooper, gunner,
+**When it plays (`src/audio/hitGrunts.ts`, driven by `reactions.ts`).** On `enemy:pained` (new, local, never sent: `enemies/damage.ts` `react` emits it for a `burnHuman` body on every screen) for a human soldier (`burnHuman`: trooper, gunner,
 brute, rocketeer, sniper, riot, warden, clone_haywire; not zombies, machines or bosses) when the hit hurt him (`painfulHit`,
 `src/enemies/hitVoice.ts`: bullet, pellet, blade, blow, crush or blast, not blocked by a plate, not fire, shock or a tick of
 `burn`, `bleed`, `hazard`, `trample`), and he lives. Nothing for: a dead man, the hit that kills him (his death is `vox_dying_human`), a
@@ -1269,9 +1269,10 @@ keep it; prisoners' and allies' own are as before.
 test (`enemies/outpost/comms.ts`, `comms:cut`; chatter.md, "A hit cuts a talking man"), and the grunt comes as it stops. A cut on the
 same moment as a hit gets the shorter 0.35 s gap, so a man who has just grunted and then says "I'm hit!" is still cut and still cries out.
 
-**Co-op.** Nothing new on the wire. A guest's damage model emits `enemy:hit` for every hit the host decided (`showDamage`), so each
-screen plays the grunt from its own event; the cut is the `chatcut` the host already sends. One gap: a guest does not hear of a
-throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
+**Co-op.** Nothing new on the wire. A guest showing a hit the host decided emits no `enemy:hit` (`damage.ts` `emitHit` skips told hits), so the
+grunt is driven by `enemy:pained`, which `react` emits on every screen for the host's hits, a guest's own guess and a hit shown from the host's
+findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
+not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
 
 ## TIAMAT custom sound effects
 

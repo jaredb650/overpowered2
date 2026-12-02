@@ -94,6 +94,7 @@ export const PROOFS = [
   P('burn-lines', 'gore', 'coop-burn-lines', { mode: 'outpost', players: 2, t: 500 }),
   // Squad chatter 2: the conversations' new rows reach a guest by the same chatter path, same row, words and order.
   P('chatter2', 'gore', 'coop-chatter2', { mode: 'outpost', players: 2, t: 400 }),
+  P('hit-grunts', 'gore', 'coop-hit-grunts', { mode: 'outpost', players: 2, t: 400 }),
   // Squad chatter 2, stages 3 and 4: a guest's gear noticed by the host's men, and every new line on the guest's screen.
   P('chatter34', 'gore', 'coop-chatter34', { mode: 'outpost', players: 2, t: 400 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),

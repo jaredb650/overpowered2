@@ -3,14 +3,14 @@
  * "Soldier pain grunts") played from a man's body when a hit damages him and he lives. They replace the synth `vox_pain` bark
  * human soldiers had (enemies/damage.ts `cryOut`), so a hit never plays two pain sounds.
  *
- * Every screen runs this from `enemy:hit`, which a co-op guest's damage model emits for every hit the host decided too
- * (`showDamage`), so nothing goes on the wire. No grunt for:
+ * Every screen runs this from `enemy:pained`, which the damage model emits from a living body's reaction to a hit: on the host,
+ * for a guest's own guess, and for a hit the host decided that the guest only shows (which emits no `enemy:hit`), so nothing goes on the wire. No grunt for:
  *   - a dead man (death sounds own it), nor the hit that kills him, nor a guest's guess that it will (`killSoon`, `sure`, `doomed`)
  *   - a man on fire or burnt (his voice is the burn voices'), a man the wound system has taken the voice from (`voiceless`)
  *   - a hit his plate stopped (the plate rings instead), a tick of fire or blood (`painfulHit`)
  *   - a man who grunted `GAP` s ago, so one man never machine-guns; and only `CAP` voices are going at once.
  * A man hit while he is speaking has his line cut (comms `comms:cut`) and the grunt must come as it stops, so a cut of the same
- * moment gets the shorter `CUT_GAP`, whichever of the two events came first.
+ * moment gets the shorter `CUT_GAP`, whichever of the two events came first (on the host the grunt's event is first).
  */
 import type { Vector3 } from 'three';
 import type { AudioSystem, GameEvents } from '../core/contracts';
@@ -63,8 +63,8 @@ export class HitGrunts {
     private readonly who: GruntWho,
   ) {}
 
-  /** `enemy:hit`. */
-  hit({ enemy, damage, result }: GameEvents['enemy:hit']): void {
+  /** `enemy:pained`. */
+  hit({ enemy, damage, result }: GameEvents['enemy:pained']): void {
     if (!painfulHit(damage, result) || result.killed || result.killSoon || result.doomed || result.sure) return;
     const now = this.clock();
     this.hurtAt.set(enemy.uid, now);
