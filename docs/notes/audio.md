@@ -371,8 +371,10 @@ Autoraffica's 0.18, under the shotguns (the Thresher's 0.37, the pump's 0.41, th
 stereo WAV inside an `.mp3` name, mixed to mono at 44.1 kHz, the first 97 ms of silence cut under a 1 ms fade-in, faded out from
 0.55 s and cut at 0.8 s, peaks at -1 dB, 160 kbit/s. On the `gun` mix at 0.25 on the ladder (loudness 0.198), about 3.9 dB under
 the bare shot with `send` 0.08, as the other cans. With the Hyper Mag Rebarrel (`ultramagHyper`), the Ultra Mag fires `ultramag_hyper_shot`
-(`guns/ultramag_hyper_shot.mp3`, converted from the owner's `ultra_heavy_magnum_50_cal_shot__4_.mp3` 40 kHz stereo WAV to mono 44.1 kHz
-160 kbit/s MP3 with 165 ms of leading silence trimmed, measured loudness 0.2995): `gunHeavy` at 0.46 on the ladder (`send` 0.36, `duck` [0.28, 0.4]),
+(`guns/ultramag_hyper_shot.mp3`; on 2026-12-02 it took the owner's improved shot, `hyperMag_shotImproved.mp3`, a real 320 kbit/s
+44.1 kHz stereo MP3 of 2.85 s, replacing the first one made from `ultra_heavy_magnum_50_cal_shot__4_.mp3` (2.84 s, loudness 0.2995):
+mixed to mono, the first 50 ms of silence cut under a 1 ms fade-in so the blast starts within 5 ms, the tail kept to 2.8 s with a
+fade-out from 2.4 s, peaks at -1 dB, 160 kbit/s; 2.75 s long, measured loudness 0.3695): `gunHeavy` at 0.46 on the ladder (`send` 0.36, `duck` [0.28, 0.4]),
 standing alongside `awl50_shot` (0.45) and `howitzer_shot` (0.48). `rivet_suppressed_shot` reuses the suppressed 9 mm pistol recording (`guns/autoraffica_shot.mp3`) at 0.19 on the `gun` mix with `send` 0.08 for the Rivet's suppressor mod (`rivetCan`). The Deuce's break-open
 reload uses `revolver_open`, `reload_shell_in` twice and `revolver_close`; the Ultramag's is the magazine foley.
 

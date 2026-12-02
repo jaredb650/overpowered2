@@ -737,8 +737,8 @@ const gunShots: SoundDef[] = [
   shot('ultramag_shot', 'guns/ultramag_shot.mp3', 'gunHeavy', 0.39, 0.34),
   // Through its suppressor (the owner's, 2026-11-16): ~3.9 dB under the bare shot, with less of it in the room.
   shot('ultramag_suppressed_shot', 'guns/ultramag_suppressed_shot.mp3', 'gun', 0.25, 0.198, { send: 0.08 }),
-  // The Hyper Mag Rebarrel (owner's ultra_heavy_magnum_50_cal_shot__4_.mp3): colossal .50-class hand cannon blast on top of the ladder.
-  shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.2995, { send: 0.36, duck: [0.28, 0.4] }),
+  // The Hyper Mag Rebarrel (owner's hyperMag_shotImproved.mp3, 2026-12-02): colossal .50-class hand cannon blast on top of the ladder.
+  shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
