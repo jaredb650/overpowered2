@@ -1,0 +1,412 @@
+[
+ {
+  "id": "radio.spotter.eyes.a",
+  "text": "Spotter has eyes on. Lasing.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.spotter.eyes.b",
+  "text": "Target painted. Hold it there.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.spotter.eyes.c",
+  "text": "I have it. Stand by the tubes.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.spotter.fire.a",
+  "text": "Fire mission, fire mission!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.spotter.fire.b",
+  "text": "Rounds out! Smoke on target!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.spotter.fire.c",
+  "text": "Shot, over. Get clear of the red!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.mortar.tubeLost.a",
+  "text": "Tube's gone! We're out of it!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.mortar.tubeLost.b",
+  "text": "Mortar's down! No more fire support!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.posts.abandon.a",
+  "text": "All posts, all posts. There's nobody left. Go and find it.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.posts.abandon.b",
+  "text": "Leave your posts. Everyone. That's an order.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.ambush.spring.a",
+  "text": "Now! Now! Now!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.ambush.spring.b",
+  "text": "Foil off! Light it up!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.bait.hold.a",
+  "text": "Holding here. Just like he said.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.bait.hold.b",
+  "text": "We're in position. In the open. As ordered.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.bait.sprung.a",
+  "text": "It's coming. Tell my wife.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.bait.sprung.b",
+  "text": "Danger close, on us. Do it.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.possum.rise.a",
+  "text": "Got you.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.possum.rise.b",
+  "text": "Surprise.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.barricade.down.a",
+  "text": "Shutter down. That door's gone.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.barricade.down.b",
+  "text": "Door sealed. Let it find another way.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.room.armed.a",
+  "text": "{room} is live. Three seconds.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.room.armed.b",
+  "text": "It's in {room}! Blow it!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.smoke.out.a",
+  "text": "Smoke out!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.smoke.out.b",
+  "text": "Popping smoke on the deck!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.manpads.lock.a",
+  "text": "Tone. I have tone.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.manpads.lock.b",
+  "text": "Aircraft! Locked on!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.manpads.hit.a",
+  "text": "Splash one!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.manpads.hit.b",
+  "text": "Hit! It's breaking off!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.manpads.miss.a",
+  "text": "Missile away. No hit.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.dangerClose.a",
+  "text": "It's on top of us! Danger close!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.dangerClose.b",
+  "text": "Fire on my position! Do it!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "radio.dangerClose.c",
+  "text": "Red smoke, on me! Bring it down!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.pinned",
+  "text": "I'm hit, I'm in {room}, I can't move!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.medic",
+  "text": "Medic! Medic to {room}! We've got three down!",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.ammo",
+  "text": "Ammo cache in {room} is unguarded, repeat, unguarded.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.prisoner",
+  "text": "We have the Commander pinned in {room}. He's alone.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.gone",
+  "text": "Nobody's covering {room}. I say again, nobody in {room}.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "chatter.help",
+  "text": "Is anyone there? I'm in {room}. Please. Anyone.",
+  "emotion": "urgent",
+  "radio": true,
+  "channel": "radio",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "siege.charge",
+  "text": "Setting the charge!",
+  "emotion": "urgent",
+  "radio": false,
+  "channel": "shout",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "siege.dig",
+  "text": "Digging in!",
+  "emotion": "urgent",
+  "radio": false,
+  "channel": "shout",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ },
+ {
+  "id": "siege.pad",
+  "text": "Building a way over!",
+  "emotion": "urgent",
+  "radio": false,
+  "channel": "shout",
+  "priority": "tactical",
+  "concept": "relay",
+  "personality": null
+ }
+]

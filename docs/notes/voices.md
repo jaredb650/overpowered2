@@ -46,6 +46,8 @@ Currently saved voices:
 | `council` | Galactic Council / Office of Societal Compliance | `public/audio/voice/<line.id>.mp3` |
 | `trooper1` | Garrison Trooper 1 (originally ElevenLabs `trooper2`) | `public/audio/chatter/<key>.t2.mp3` |
 | `trooper2` | Garrison Trooper 2 (originally ElevenLabs `trooper3`) | `public/audio/chatter/<key>.t3.mp3` |
+| `trooper3` | Garrison Trooper 3, the Rookie (designed from a text prompt, no sample; 2026-12-02) | `public/audio/chatter/<key>.t4.mp3` |
+| `trooper4` | Garrison Trooper 4, the Wiseguy (designed from a text prompt, no sample; 2026-12-02) | `public/audio/chatter/<key>.t5.mp3` |
 
 #### RESERVED — Survival Mode Enemy Ace Pilot Mini-Bosses
 > **Do NOT use these voices for friendly wingmen, allied radio, or generic chatter.** They are reserved strictly as unique boss voices when enemy **F-22 Raptor Ace** mini-bosses spawn in Survival / Dogfight / Badlands (`ROLE_VOICE_POOLS.raptor` in `src/enemies/outpost/chatter/airRadio.ts`).
@@ -192,7 +194,7 @@ ffmpeg -v error -y -f s16le -ar 24000 -ac 1 -i /tmp/line.pcm \
 | System | Output directory | Bitrate | Manifest format |
 |---|---|---|---|
 | Campaign missions, Commander, Council (`src/campaign/missions/*.lines.ts`, `src/enemies/commander/lines.ts`) | `public/audio/voice/<id>.mp3` | 64–128 kbps mono (`libmp3lame`) | `public/audio/voice/manifest.json`: `{ "clips": ["id1", "id2", ...] }` (sorted, no `.mp3`) |
-| Squad trooper chatter (`src/enemies/outpost/chatter/lines.json`) | `public/audio/chatter/<key>.{t2,t3}.mp3` | 32 kbps mono 24 kHz (`libmp3lame`) | `public/audio/chatter/manifest.json`: `{ "ext": "mp3", "clips": ["key.t2", "key.t3", ...] }` (sorted, no `.mp3`) |
+| Squad trooper chatter (`src/enemies/outpost/chatter/lines.json`) | `public/audio/chatter/<key>.{t2,t3,t4,t5}.mp3` | 32 kbps mono 24 kHz (`libmp3lame`) | `public/audio/chatter/manifest.json`: `{ "ext": "mp3", "clips": ["key.t2", "key.t3", ...] }` (sorted, no `.mp3`; rebuild it with `tools/voice/chatter-breeze.py --manifest`) |
 
 Rebuild `public/audio/voice/manifest.json` after adding mission/commander clips:
 
@@ -312,3 +314,154 @@ or under -1.2 dBFS, 0.65 to 4.13 s long.
 apart) and `tools/out/gore2/burn-lines/takes.md` (the winning take of every clip, why, the takes ruled out, start times in the
 listening files). The scripts are in `tools/out/gore2/burn-lines/work/` (`gen.py`, `score.py`, `pick.py`, `encode.py`, `recheck.py`,
 `retry.py`); `tools/out/` is git-ignored, so they live only on this machine.
+
+---
+
+## Squad chatter 2: the four soldier voices (2026-12-02)
+
+The plan is `docs/proposals/squad-chatter-2.md` (part E and the owner's decisions in section 8): four ground-soldier voices, each with
+**one personality for life**. The mapping, and each voice's Breeze id, is `src/enemies/outpost/chatter/personalities.json`:
+
+| Personality | Suffix | Breeze voice | Made from | Sound (measured, below) |
+|---|---|---|---|---|
+| **Veteran**: dry, unimpressed | `t2` | `trooper1` | the owner's ElevenLabs voice, cloned | gravelly and bright, a wide range from flat calm to hard shouts, slow when hurt (2.1 words/s) |
+| **Stickler**: procedure, forms, the Council in a helmet | `t3` | `trooper2` | the owner's ElevenLabs voice, cloned | smooth, dark, even and measured; the narrowest pitch spread (2.5 words/s) |
+| **Rookie**: nervous, asks what everyone is thinking | `t4` | `trooper3` | **designed from a text prompt** | young, light and bright, quick and a little breathless (3.0 words/s) |
+| **Wiseguy**: sarcasm | `t5` | `trooper4` | **designed from a text prompt** | relaxed, lower, dry and unhurried (2.5 words/s) |
+
+**Who `t2` and `t3` are.** Measured on 78 of their own game clips (8 of every emotion) and on their reference clips: `trooper1` is the
+brighter, rougher voice (spectral centroid 1.5 kHz against 1.1 kHz, harmonics-to-noise 5.6 dB against 9.8 dB, first formant 816 Hz
+against 668 Hz) with the big swing between a flat calm line (median pitch 176 Hz) and a shout (350 Hz): dry and unimpressed until it
+isn't. `trooper2` is the darker, cleaner, steadier one (pitch p90 322 Hz against 400 Hz, faster and more even pace on calm lines, 2.9
+words/s against 2.5): exact, procedural. So the veteran/stickler split was already in them and was kept. The designed pair took the
+two missing personalities.
+
+Shared rows (`personality: null` in `lines.json`: all 1,062 today) are said in every voice; a row with a personality is only said by
+that personality's voice. The delivery of a shared row also carries a few words of the personality on its calm and cocky lines
+(`personalities.json`, `flavour`: "a little nervous and tight", "dry and wry, a smirk in his voice"): a test on 40 calm/cocky rows
+showed no loss of intelligibility (rookie 6 word errors in 213 against 7 without; wiseguy 9 against 14).
+
+### How the two new voices were made
+
+Breeze has a **voice design** mode: an `instruction` describing the voice and no `voice_id` (the seed gives a different person from
+the same description). There is no sample for either voice. The steps (`tools/voice/design.py`, `identity.py`, `voiceprint.py`):
+
+1. **Design.** Four descriptions per personality, 12 seeds each, `cfg_scale` 1.0 and 2.2 (192 takes), every take reading the same 33-word
+   test text (`personalities.json`, `design.*.refText`). Each take was read back with faster-whisper large-v3 (all but fourteen matched the
+   text exactly) and measured: median pitch, first three formants, brightness, harmonics-to-noise, pace.
+2. **Shortlist** by measurement: exact words, no clipping, a pitch band (rookie 215 to 300 Hz, wiseguy 100 to 150 Hz on this reading),
+   not muffled (spectral tilt, centroid), and farthest from `trooper1` and `trooper2` reading the same text: six of each.
+3. **Identity test.** Each shortlisted take was registered as a cached voice (the documented reference-clip route, in memory only) and
+   made to say 18 different lines (a real row of every emotion, plus lines for the four personalities) with the game's delivery
+   directions. Read back: words heard, and the distance of every voice from every other, leave-one-out nearest-centroid accuracy over all four
+   (does one clip land with its own voice?), plain and after the radio band-pass (300 Hz to 3.2 kHz).
+4. **Winners saved** with the documented `breeze-cli ... --ref-audio ... --ref-text ... --save-voice`, the reference being the winning
+   take itself (its transcript is exact: word error 0), so the identity is fixed in the `.breeze` file from then on. Files: the Breeze
+   voices folder, and a copy with the reference clips in `tools/voice/refs/` (`trooper3.breeze`, `trooper3_ref.wav`, same for `trooper4`).
+
+**The prompts that won** (design seed 4 and seed 12, `cfg_scale` 2.2):
+- Rookie (`trooper3`, `.t4`): *"A nervous young man in his early twenties, a fresh army recruit with a high-pitched, slightly squeaky
+  tenor voice. Speaks quickly and a bit breathlessly, anxious, earnest, voice tight with nerves."*
+- Wiseguy (`trooper4`, `.t5`): *"A wisecracking man in his early thirties, medium-low relaxed voice, casual street-smart delivery with
+  a smirk, sarcastic undertone, slightly raspy."*
+
+**Measurements of the four saved voices** (18 lines each, the same lines; `tools/out/chatter2/voices/measurements.txt` on this
+machine). `d'` is the distance between two voices in units of the spread of one voice's own clips: how far apart they are against how
+much one voice varies. `trooper1` and `trooper2` are the old pair to beat.
+
+| | Plain | After the radio band-pass |
+|---|---|---|
+| `trooper1` / `trooper2` (the old pair) | 5.1 | 4.1 |
+| `trooper1` / `trooper3` | 11.5 | 7.5 |
+| `trooper1` / `trooper4` | 10.8 | 6.1 |
+| `trooper2` / `trooper3` | 9.4 | 4.7 |
+| `trooper2` / `trooper4` | 9.2 | 5.0 |
+| `trooper3` / `trooper4` (the closest pair) | 3.8 | 4.4 |
+| One clip lands with its own voice (leave-one-out, 4 voices, chance 25%) | **98.6%** (71 of 72) | **90.3%** (65 of 72) |
+
+Median pitch, brightness and pace of the four, plain: `trooper1` 223 Hz, 1.6 kHz, 2.1 words/s; `trooper2` 180 Hz, 1.1 kHz, 2.5;
+`trooper3` 241 Hz, 1.8 kHz, 3.0; `trooper4` 179 Hz, 1.4 kHz, 2.5 (pitch is the Praat median of shouted and calm lines together, so it
+reads high). Whisper heard 2 to 5 wrong words in the 104 of each voice's test lines. Nobody has listened yet: the listening files are
+`tools/out/chatter2/voices/` (`trooper1-t2-veteran.mp3`, `trooper2-t3-stickler.mp3`, `trooper3-t4-rookie.mp3`,
+`trooper4-t5-wiseguy.mp3`: ten lines each, calm callout, urgent, panic, pain, afraid, hushed, grief, sarcastic, procedural, nervous;
+`compare-all-four.mp3`: four lines in all four voices in turn; `index.md` has the start times; `listen.py` makes them).
+
+**Never use:** the blacklisted voices (`tsmug`, `tunion`, `tsurf`, `ttruck`) and the reserved ace-pilot voices (`pmace`, `psace`)
+were not touched. `t4` and `t5` are free suffixes in `voices.ts`.
+
+### The clip generator: `tools/voice/chatter-breeze.py`
+
+Python (numpy and faster-whisper only; the speech-to-text venv at `/opt/wyoming-whisper` has both: `/opt/wyoming-whisper/bin/python`).
+`voiceprint.py` and the design tools also want scipy and praat-parselmouth: `pip install --no-deps --target <dir> scipy praat-parselmouth`
+and `PYTHONPATH=<dir>`. Start a Breeze server on a free port (never 8080 if someone else has it), `--parallel 8`:
+
+```sh
+BREEZE_PORT=8091 setsid nohup /home/jared/projects/breeze-tts-2/serve.sh --parallel 8 --ws-port -1 > server.log 2>&1 < /dev/null &
+PY=/opt/wyoming-whisper/bin/python
+$PY tools/voice/chatter-breeze.py --port 8091 --voices t4,t5 --dry-run          # clip count and estimated MB, writes nothing
+$PY tools/voice/chatter-breeze.py --port 8091 --voices t4,t5                    # voice everything missing (resumable)
+$PY tools/voice/chatter-breeze.py --port 8091 --voices t4 --only ch.garrison.contact,ch.garrison.hit    # row id prefixes
+$PY tools/voice/chatter-breeze.py --port 8091 --rows-from new-rows.json         # rows not yet in lines.json (ids, or full rows)
+$PY tools/voice/chatter-breeze.py --recheck --voices t4,t5                      # read every clip back; lists mismatches
+$PY tools/voice/chatter-breeze.py --rescue                                      # judge logged failures again from their raw takes
+$PY tools/voice/chatter-breeze.py --manifest                                    # rebuild manifest.json from the files on disk
+$PY tools/voice/chatter-breeze.py --check-plan                                  # the plan's t2/t3 names against the clips on disk
+```
+
+- **What it voices.** Every row of `lines.json` (`personality: null` rows in every voice; a row with a personality in that
+  personality's voice only) plus `tools/voice/relay-lines.json`: the 41 commander relay keys (`radio.*`, `chatter.*`, `siege.*`: lines
+  of `src/enemies/commander/lines.ts` that the squad voices say through `relayClip`). The 89 `ch.garrison.air*` rows are the pilots'
+  (`airRadio.ts`) and are skipped (`--air` includes them). Blanks are expanded to every value the game can fill (`NICKS`, `NATO`, the
+  clock, the eight compass words, the 11 room names...) exactly as `voices.ts` `clipKey` builds the file name; `--check-plan` proves
+  the plan equals the 5,308 t2/t3 clips on disk, name for name.
+- **Delivery.** The row's own `direction` field is Breeze's `instruction`, else `tools/voice/burn-directions.json` (the burn rows'
+  screamed/whispered notes), else one made from the row's emotion, channel, priority and concept (urgent, panic, calm, pain, afraid,
+  cocky, defiant, hushed, grief, pleading; a radio row "speaking into his radio"; `critical` intense; `idle` off duty). `cfg_scale`
+  steps through 2.4, 2.0, 2.6, 2.2, 2.8 over the takes. A new `seed` each take (from the file name and take number).
+- **After.** Trim to 30 ms before and 100 ms after the speech, 5 ms fade in and 30 ms fade out; level by ebur128 to -18 LUFS (the
+  existing chatter measures -18.2 in every emotion), screamed burn rows -16, quiet burn rows -20, re-measured on the written file and
+  corrected once if off by over 0.25 LU; `alimiter` -1.5 dBFS (peak checked, redone if over -1 dBFS); mono 24 kHz 32 kbit/s MP3, written
+  whole and moved into place.
+- **Take check.** faster-whisper large-v3 on the GPU; words compared after opening contractions ("he's" = "he is"), spelling numbers,
+  "metres/meters", "R6" = "our six", dropping interjections ("Ah!"); near-spellings count as the same word; a take may have one word
+  error per 6 words (one more for screams and panic), none under 6 words; or it passes if the whole line agrees to one letter in twelve
+  ("Pin's out" / "Pins out", "Dammit" / "Damn it", "back blast" / "backblast"). Also: no more than 2 clipped samples, no silence over 0.9 s
+  inside (1.3 s for a line with "..."), speech 0.10 s to 0.75 s a word + 1.8 s, never over 15 s. Up to `--tries` (5) takes; the best one
+  stands. A clip that never passes is **not written** (the game shows its text) and goes in `<work>/ledger.jsonl` with what was heard;
+  its best raw take is kept in `<work>/failed/`. `<work>` is `tools/out/chatter2/gen/` (git-ignored).
+- **Resumable.** A file that exists is skipped; a failure already in the ledger is skipped (`--retry-failed` to try again). Four requests
+  at once (`--workers`; a directed stream is two slots of the server's `--parallel 8`). About 1.7 clips a second.
+- A burn row's `hold` field is "the longest take + 0.1 s": the ledger marks any new clip it would cut short (`hold_short`).
+
+### The result (2026-12-02): `t4` and `t5` for every shared row
+
+One run of `chatter-breeze.py --voices t4,t5` (5,308 clips planned = every `ch.garrison.*` ground row incl. the 36 burn rows with all
+their blank values, plus the 41 commander relay keys, in both voices; the same set as t2/t3 have, name for name), then a speech-to-text
+read-back of every written file.
+
+| | `t4` Rookie | `t5` Wiseguy |
+|---|---|---|
+| Clips | 2,651 of 2,654 | 2,647 of 2,654 |
+| Size | 25.4 MB | 31.8 MB |
+
+57.2 MB added in all (the chatter folder was 66 MB). 74% of the clips passed on the first take, 23% on the second, the rest took up to 10
+(each of the later re-makes judged as the written MP3, not the raw take). Levels measured on the written files: -18.0 LUFS on average
+(screamed burn rows -16, quiet ones -20; a sample of 300 spans -20.1 to -16.1), true peak at or under -1.0 dBFS on all (0.42 s to 8.1 s long).
+The final read-back of all 5,298 files found **0 mismatches**.
+
+**Never passed (10 clips, so no file: the game shows the text).** Whisper, in five takes, kept hearing a different word:
+`ch.garrison.lost.scared.1.t5` ("Lost visual." heard "Last visual."), `plateGone.pro.2.t5` ("Armour's cracked."), `spring.pro.4.t5`
+("Light him up."), `reloading.shaken.1.t5` ("Keep him... keep it off me!": the "..." is dropped), `revenge.namedLow.2~Moth.t5` ("For
+Moth!"), `radioCheck.all.2~Golf.t5` ("Golf, how copy?" heard "Gov."), `contactReport.low.1~north-west-50metres-Delta-Allunits.t5` (a
+0.9 s pause in the middle), `rushing.shotgun.1.t4` ("Get in close!"), `set.desperate.2.t4` ("Made cover."), `squadGone.pro.1.t4` ("a
+whole squad" heard "the"). `clipFor` returns null for them (`VOICED.clips` has no entry), so the line stays text. The ledger (the best take of each clip:
+what was heard, the cfg, how many takes it took) is in `tools/out/chatter2/gen/ledger.jsonl` on this machine (git-ignored).
+
+**A burn row's `hold`** (seconds the line is held in the air, `lines.json`) is the longest take + 0.1 s over the voices. With four voices
+15 of the 36 are too short for the new takes; `tools/voice/burn-holds.json` has each row's `hold_now` and `hold_for_four_voices`.
+
+**What the game code needs for the two voices** (the chatter builder, not this job): `voices.ts` `VOICES` gets `'t4'` and `'t5'` at
+indices 2 and 3 (ground voices come first), `VOICE_COUNT = 4`, `VOICE_INDEX` gets `t4: 2, t5: 3` and the pilot and crew indices move up
+by two (names, never numbers, are used); `squad.ts` deals voices with `% VOICE_COUNT` already; `comms.ts` relay voice
+(`this.relayVoice++ & 1`) must become `% VOICE_COUNT`; the personality of a man is `personalities.json` `personalities` read backwards
+from his voice suffix; the existing tests that pin `VOICE_COUNT` to 2 and the ground voices to `0, 1` change to 4 and `0..3`.
