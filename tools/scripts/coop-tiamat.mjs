@@ -234,7 +234,7 @@ export default async function (host, { sleep, outDir }) {
 
   // ---- 6. The guest shoots a weak spot and an armour plate -----------------------------------------------------------
   // His own shield logic is held still while the guest shoots (the wave's enemies would raise it): a host-side fixture.
-  await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.triggerShield(false); t.updateShieldState = () => {}; t.health = t.maxHealth; t.sinceHurt = 0; });
+  await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.triggerShield(false); t.updateShieldState = () => {}; window.__tScan = t.scanIncomingRockets; t.scanIncomingRockets = () => {}; t.health = t.maxHealth; t.sinceHurt = 0; });
   await sleep(600);
   const guestId = await guest.evaluate(() => window.__op2.ctx.coop.lobby.me.id);
   const shootAt = (page, part, ms) => page.evaluate(async ([part, ms]) => {
@@ -284,7 +284,8 @@ export default async function (host, { sleep, outDir }) {
   check(Object.keys(afterArmour.books.shotsRefused).length === 0, 'no honest shot of the guest is refused', afterArmour.books.shotsRefused);
 
   // ---- 6b. The guest fires its own rocket at him: one outcome on every screen (caught, or a hit), never both -------------
-  await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.rocketCatchCooldown = 0; });
+  // His rocket scan back on (an enemy's rocket raised his shield during the gun shots above, so it was paused for them).
+  await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.rocketCatchCooldown = 0; if (window.__tScan) t.scanIncomingRockets = window.__tScan; t.triggerShield(false); });
   const rk0 = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
   const fireRocket = () => guest.evaluate(async () => {
     const { ctx, game } = window.__op2;
