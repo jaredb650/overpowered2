@@ -41,7 +41,7 @@ const mesh = buildStump('brainpan', fit, ctx.render.materials.patch);   // a new
 | `buildStump(kind, fit, patch?)` | A mesh, scaled by `fit.scale`, shadows on. The only thing made per call |
 | `stumpGeometry(kind, fit)` | The fitted geometry, cached by kind and the fit's sizes. **Call it at load** for every kind and archetype in the level: the first build of a kind takes a few milliseconds |
 | `stumpMaterial({ neck, head, look }, patch?)` | The material, cached by colours. `patch` is `ctx.render.materials.patch`, which gives it the game's light; without it the stump is lit by three's own lights only |
-| `STUMP_FITS`, `fitFor(archetype, scale?)` | Fits for the 18 humanoids of flesh (the Civilian and the Press among them, whose archetypes were not yet committed when this was written). An archetype with no entry gets the Trooper's proportions at `scale` |
+| `STUMP_FITS`, `fitFor(archetype, scale?)` | Fits for the 25 humanoids of flesh (the Civilian and the Press among them, and the Bile Spitter, Hook Butcher, Vat Bloater, Haywire Clone, Static Howler, Pipe Lurker and Turned Bailiff, measured later and held inside the test's range; the Bloater has no neck of its own to read, so it has the Brute's, and its colours and the Lurker's want a look). An archetype with no entry gets the Trooper's proportions at `scale` |
 | `stumpSeenColors(kind, fit)` | The colours as they are seen, for the far batch (see "Corpses far away") |
 | `stumpTriangles(kind)` | Its triangle count |
 
@@ -90,7 +90,7 @@ Sizes in the cast, for scale: body scale 0.96 (Leaper) to 1.72 (Juggernaut); nec
   from hit direction, height, damage/force, and whether the head is already partial (`spike` on blasts / ultra-heavy /
   follow-up tear-downs, `shear` + optional X mirror from the side, `shell` from behind, `jaw` low/heavy face, `brainpan`
   default), so co-op host and guests select the same stump without changing the network event schema. `headOutcome()` in
-  `src/enemies/damage.ts` gates `'partial'` on `Object.hasOwn(STUMP_FITS, enemy)` (all 18 flesh humanoids).
+  `src/enemies/damage.ts` gates `'partial'` on `Object.hasOwn(STUMP_FITS, enemy)` (all 25 flesh humanoids).
 - **Neck hole (`src/gore/index.ts`, `src/characters/Character.ts`):** `Gore.sever(..., 'head')` and `Gore.burstHead`
   hide the neck via `Character.hideLimb(neck, false)` (skipping the baked cap, preserved across `snapshot`/`restore`)
   and mount `neckhole` on `chest` at the neck's bind offset with `Character.attachProp(chest, mesh, true)`.
@@ -174,7 +174,7 @@ mesh, tuck)`, which hides the limb's baked cap and folds the body's skin on the 
 width down from the cut) instead of out of the cut, where at a shoulder it stood out as spikes.
 
 - **Fit.** The mesh is scaled, not rebuilt: x and z by the limb's half width and half depth over `LIMB_R` (never more
-  than a fifth apart), y by their mean, x negative for his right. `LIMB_FITS` has a row for each of the 18 humanoids of
+  than a fifth apart), y by their mean, x negative for his right. `LIMB_FITS` has a row for each of the 25 humanoids of
   flesh, read off their meshes (`__limbstumps.measureAll()` in the sandbox): the 85th percentile of the limb's skin just
   past the joint (on the bone above at a wrist or ankle), capped at 1.5 capsules, and the colours baked on the vertices
   each side of the cut (lifted 1.45, drawn at 0.82). An archetype with no row is fitted from the capsule its limb is hit
