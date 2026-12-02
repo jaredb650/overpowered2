@@ -38,6 +38,7 @@ import {
   PALM_BEND_BACK, PALM_BEND_OUT, palmPunch, palmShove, quatFromAxes, reachForBend, smooth01, solveGunArm, solveReachArm,
   throwCoil, throwGripAfterRelease, throwGripDuringHold, TIMING, trimTurnLean, wrapPi,
 } from './anim';
+import { buildTiamatShield, updateTiamatShield, type TiamatShieldRig } from './shield';
 
 const TAU = Math.PI * 2;
 
@@ -137,7 +138,13 @@ export type TiamatClawAction =
   | 'palm_blast_release'
   | 'taunt_chestbeat'
   | 'taunt_beckon'
-  | 'taunt_flex';
+  | 'taunt_flex'
+  | 'shield_charge_windup'
+  | 'shield_charge'
+  | 'shield_bash'
+  | 'car_pickup'
+  | 'car_hold'
+  | 'car_throw_release';
 
 export interface TiamatPoseInput {
   /** Horizontal travel speed in m/s (0 = idle, ~6.8 brisk stride, ~10.8 relentless charge). */
@@ -197,6 +204,14 @@ export interface TiamatPoseInput {
   throwDir?: THREE.Vector3 | null;
   /** 0..1 while he is turning his feet in place to bring a target into the cannon's arc: the planted stance lets go. */
   pivoting?: number;
+  /** 0 = siege shield retracted flush as forearm vambrace, 1 = fully telescoped Roman tower shield. */
+  shieldDeploy?: number;
+  /** 0..1 siege shield heat / wear ratio (shifts thin inset glow from amber to hot warning crimson). */
+  shieldHeat?: number;
+  /** 0..1 left-arm shield-guard overlay strength while advancing/shooting with shield up. */
+  shieldGuard?: number;
+  /** 0..1 brief recoil jolt & seam flash when the siege shield blocks incoming bullets or rockets. */
+  shieldImpact?: number;
 }
 
 const CHASSIS_DARK = '#252b31';
@@ -321,6 +336,11 @@ const _qChest = new THREE.Quaternion();
 const _qUpper = new THREE.Quaternion();
 const _qLayer = new THREE.Quaternion();
 const _qRoot = new THREE.Quaternion();
+const _qShieldStowed = new THREE.Quaternion();
+const _qShieldMount = new THREE.Quaternion();
+const _qShieldWorld = new THREE.Quaternion();
+const _qShieldTarget = new THREE.Quaternion();
+const _vShieldLocal = new THREE.Vector3();
 const _shoulder = new THREE.Vector3();
 const _elbow = new THREE.Vector3();
 const _aimDir = new THREE.Vector3();
@@ -452,6 +472,8 @@ const BLEND_BONES: readonly number[] = [
 const HOWITZER_STOWED_FOR: ReadonlySet<TiamatClawAction> = new Set<TiamatClawAction>([
   'grab_hold', 'throw_release', 'jugg_rip_lift', 'jugg_rip_tear', 'taunt_chestbeat', 'taunt_flex',
   'howitzer_barrage_windup', 'howitzer_barrage_fire', 'leap_windup', 'leap_air', 'leap_slam',
+  'shield_charge_windup', 'shield_charge', 'shield_bash',
+  'car_pickup', 'car_hold', 'car_throw_release',
 ]);
 
 const THROW_RELEASE = throwGripDuringHold(new THREE.Vector3(), 1, 0);
@@ -526,6 +548,9 @@ export class TiamatModel {
   private readonly clawTips: THREE.Group[] = [];
   private readonly clawGripAnchor = new THREE.Object3D();
   private readonly leftPalmAnchor = new THREE.Object3D();
+  private readonly shieldMount = new THREE.Group();
+  private readonly shieldRig: TiamatShieldRig;
+  private shieldDeployLevel = 0;
   private readonly palmOrbMat: THREE.ShaderMaterial;
   private readonly palmOrbGeo: THREE.IcosahedronGeometry;
   private readonly palmChargeOrb: THREE.Mesh;
@@ -620,6 +645,9 @@ export class TiamatModel {
     this.howitzerMoving = this.buildShoulderHowitzer(materials);
     this.vulcanMoving = this.buildRightVulcan(materials);
     this.buildLeftSiegeClaw(materials);
+    this.shieldRig = buildTiamatShield(materials, this.gearMat);
+    this.shieldMount.name = 'tiamat_shield_mount';
+    this.shieldMount.add(this.shieldRig.root);
     this.furnaceMat = new THREE.MeshBasicMaterial({
       color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
       side: THREE.DoubleSide,
@@ -664,7 +692,7 @@ export class TiamatModel {
     this.eyeAnchorR.add(this.eyeFlareR);
 
     // Attach to fallback bones initially (reparented cleanly to real baked `Character` bones once ready!)
-    this.attachGearToBones(this.fallbackChest, this.fallbackHead, this.fallbackForeArmR, this.fallbackHandL);
+    this.attachGearToBones(this.fallbackChest, this.fallbackHead, this.fallbackForeArmR, this.fallbackHandL, this.fallbackHandL);
 
     // 3. Kick off loading the real SDF-baked `tiamat` Character mesh when running in-game
     this.ensureBakedCharacter();
@@ -703,13 +731,14 @@ export class TiamatModel {
       (anim as unknown as { root: THREE.Object3D }).root = this.gaitFrame;
       (anim as unknown as { resetFeet?: () => void }).resetFeet?.();
 
-      // Reparent the shoulder howitzer, the arm cannon, the belt's drum port, the siege claw and the twin eye anchors
-      // onto the live skinned bones of the baked TIAMAT skeleton.
+      // Reparent the shoulder howitzer, the arm cannon, the belt's drum port, the siege claw, the telescoping
+      // tower shield, and the twin eye anchors onto the live skinned bones of the baked TIAMAT skeleton.
       this.attachGearToBones(
         this.char.bones[H.chest]!,
         this.char.bones[H.head]!,
         this.char.bones[H.foreArmR]!,
         this.char.bones[H.handL]!,
+        this.char.bones[H.foreArmL]!,
       );
       // The claw arm's lengths, for the reach solve: the palm and the grip both lie on the forearm's line.
       const handL = this.char.bones[H.handL]!;
@@ -750,6 +779,7 @@ export class TiamatModel {
     headBone: THREE.Object3D,
     foreArmRBone: THREE.Object3D,
     handLBone: THREE.Object3D,
+    foreArmLBone: THREE.Object3D,
   ): void {
     // The 105 mm howitzer's swing arm turns on the pin through the lugs baked on the pack's left shoulder.
     this.howitzerMount.position.set(HOW.hinge[0], HOW.hinge[1], HOW.hinge[2]);
@@ -776,6 +806,13 @@ export class TiamatModel {
     this.clawMount.rotation.set(-0.068, 0, 0.31);
     handLBone.add(this.clawMount);
     this.clawLine.set(0, -1, 0).applyQuaternion(this.clawMount.quaternion).normalize();
+
+    // The telescoping Roman tower shield rides the outside of the left forearm bone (`foreArmL`), aligned along
+    // the forearm axis with +Y running toward the wrist and +Z facing the back/outer forearm so raising the arm
+    // across his chest squares the tall curved scutum straight forward across his weakspots.
+    this.shieldMount.position.set(0.14, -0.44, -0.02);
+    this.shieldMount.rotation.set(Math.PI + 0.068, 0, -0.31);
+    foreArmLBone.add(this.shieldMount);
 
     // Twin ocular red-beam sockets locked directly inside his sculpted visor slits on the head bone
     headBone.add(this.eyeAnchorL);
@@ -1347,6 +1384,81 @@ export class TiamatModel {
     return this.leftPalmAnchor.getWorldPosition(out);
   }
 
+  /** World-space center of TIAMAT's telescoping Roman tower shield outer face (for deflect sparks & audio). */
+  shieldFaceWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.shieldRig.faceAnchor.getWorldPosition(out);
+  }
+
+  /**
+   * Computes realistic overhead grip position & orientation for a lifted car, truck, tank, or wreck.
+   * During `car_pickup`, smoothly raises the hull from ground contact up to his raised hands;
+   * during `car_hold` and `car_throw_release`, locks the chassis squarely between his left siege claw
+   * and right forearm cradle overhead so the grip reads cleanly from every angle.
+   */
+  carCarryPose(
+    outPos: THREE.Vector3,
+    outQuat: THREE.Quaternion,
+    halfHeight: number,
+    action: TiamatClawAction,
+    phase: number,
+  ): void {
+    const yaw = this.root.rotation.y;
+    const sinY = Math.sin(yaw);
+    const cosY = Math.cos(yaw);
+    this.clawGripAnchor.getWorldPosition(_v0);
+    // Approximate right-hand cradle point mirrored across TIAMAT's sagittal plane from the left claw
+    this.vulcanMount.getWorldPosition(_v1);
+    const p = clamp(phase, 0, 1);
+
+    if (action === 'car_pickup') {
+      // Smooth heave from low front grab (ground level) up onto his raised hands overhead
+      const lift = smooth01((p - 0.18) / 0.82);
+      const lowX = this.root.position.x + sinY * 2.45;
+      const lowZ = this.root.position.z + cosY * 2.45;
+      const lowY = this.root.position.y + 0.08;
+      const hiX = this.root.position.x + sinY * 0.36;
+      const hiZ = this.root.position.z + cosY * 0.36;
+      const hiY = this.root.position.y + 3.42;
+      outPos.set(
+        lowX + (hiX - lowX) * lift,
+        lowY + (hiY - lowY) * lift,
+        lowZ + (hiZ - lowZ) * lift,
+      );
+      _euler.set(0.04 * (1 - lift), yaw + Math.PI * 0.5, 0.06 * Math.sin(lift * Math.PI), 'YXZ');
+      outQuat.setFromEuler(_euler);
+      return;
+    }
+
+    if (action === 'car_throw_release') {
+      // Coil back overhead (p < 0.24) then whip forward into the launch release
+      const coil = p < 0.24 ? smooth01(p / 0.24) : 1 - smooth01((p - 0.24) / 0.35);
+      const forward = p < 0.24 ? 0.26 - 0.45 * coil : 0.26 + 1.45 * smooth01((p - 0.24) / 0.22);
+      const yLift = 3.46 + 0.28 * coil - 0.22 * Math.max(0, p - 0.24);
+      outPos.set(
+        this.root.position.x + sinY * forward,
+        this.root.position.y + yLift,
+        this.root.position.z + cosY * forward,
+      );
+      _euler.set(-0.22 * coil + 0.24 * Math.max(0, p - 0.24), yaw + Math.PI * 0.5, 0, 'YXZ');
+      outQuat.setFromEuler(_euler);
+      return;
+    }
+
+    // Default `car_hold`: solidly cradled overhead directly on BOTH left siege claw and right arm (zero floating gap!)
+    const midX = (_v0.x + _v1.x) * 0.5;
+    const midZ = (_v0.z + _v1.z) * 0.5;
+    const contactY = Math.min(_v0.y, _v1.y);
+    const carryY = clamp(contactY - 0.08, this.root.position.y + 3.30, this.root.position.y + 3.56);
+    outPos.set(
+      midX * 0.55 + (this.root.position.x + sinY * 0.32) * 0.45,
+      carryY,
+      midZ * 0.55 + (this.root.position.z + cosY * 0.32) * 0.45,
+    );
+    void halfHeight;
+    _euler.set(0.0, yaw + Math.PI * 0.5, 0.03 * Math.sin(this.animTime * 4.5), 'YXZ');
+    outQuat.setFromEuler(_euler);
+  }
+
   /** Advances TIAMAT's skinned Juggernaut locomotion, combat bone overrides, weapon recoil, palm plasma orb, and eye flare. */
   update(dt: number, input: TiamatPoseInput): void {
     this.footstepNow = false;
@@ -1519,6 +1631,61 @@ export class TiamatModel {
       this.furnaceGroup.visible = false;
     }
 
+    // 7b. Telescoping Roman tower shield (scutum) on the left forearm
+    const wantShield = clamp(input.shieldDeploy ?? 0, 0, 1);
+    const shieldRate = wantShield > this.shieldDeployLevel ? 4.4 : 3.6;
+    if (dt > 0) {
+      const delta = clamp(wantShield - this.shieldDeployLevel, -shieldRate * dt, shieldRate * dt);
+      this.shieldDeployLevel = clamp(this.shieldDeployLevel + delta, 0, 1);
+    } else {
+      this.shieldDeployLevel = wantShield;
+    }
+
+    // Update bone world matrices before computing the hydraulic swivel into upright Roman tower-shield posture!
+    this.root.updateMatrixWorld(true);
+
+    const deployEase = smooth01(this.shieldDeployLevel);
+    _qShieldStowed.setFromEuler(_euler.set(0, 0.85, 0));
+    if (deployEase > 0.001) {
+      // Swivel from flush forearm vambrace (deploy = 0) into a dead-upright vertical Roman tower shield
+      // squared across his glowing chest furnace & left shoulder (deploy = 1), regardless of forearm bend!
+      this.shieldMount.getWorldQuaternion(_qShieldMount);
+      const charging = input.clawAction === 'shield_charge_windup' || input.clawAction === 'shield_charge';
+      const bashing = input.clawAction === 'shield_bash';
+      const bashPunch = bashing
+        ? (input.clawPhase < 0.28 ? smooth01(input.clawPhase / 0.28) : 1 - smooth01((input.clawPhase - 0.28) / 0.72) * 0.6)
+        : 0;
+      const chargePitch = charging ? 0.14 : (bashing ? 0.18 * bashPunch : 0.02);
+      const impactPitch = clamp(input.shieldImpact ?? 0, 0, 1) * -0.05;
+      _qShieldWorld.setFromEuler(_euler.set(chargePitch + impactPitch, this.root.rotation.y - 0.08, 0, 'YXZ'));
+      _qShieldTarget.copy(_qShieldMount).invert().multiply(_qShieldWorld);
+      this.shieldRig.root.quaternion.copy(_qShieldStowed).slerp(_qShieldTarget, deployEase);
+
+      // Stand-off position in TIAMAT root space: squarely in front of his left forearm & glowing belly furnace
+      // (bottom ramming teeth near shin height, top brow notch just below his glowing red eyes!)
+      const crouchDrop = input.clawAction === 'shield_charge_windup' ? 0.28 : (input.clawAction === 'shield_charge' ? 0.16 : 0);
+      const forwardPush = 1.24 + (charging ? 0.22 : 0) + bashPunch * 0.56;
+      _vShieldLocal.set(0.24, 1.66 - crouchDrop, forwardPush);
+      this.root.localToWorld(_vShieldLocal);
+      this.shieldMount.worldToLocal(_vShieldLocal);
+      this.shieldRig.root.position.set(
+        0.10 + (_vShieldLocal.x - 0.10) * deployEase,
+        _vShieldLocal.y * deployEase,
+        _vShieldLocal.z * deployEase,
+      );
+    } else {
+      this.shieldRig.root.quaternion.copy(_qShieldStowed);
+      this.shieldRig.root.position.set(0.10, 0, 0);
+    }
+
+    updateTiamatShield(
+      this.shieldRig,
+      this.shieldDeployLevel,
+      clamp(input.shieldHeat ?? 0, 0, 1),
+      clamp(input.shieldImpact ?? 0, 0, 1),
+      this.animTime,
+    );
+
     this.root.updateMatrixWorld(true);
 
     // 8. Re-hang the ammo belt between the cannon and the drum, now that every bone is where it will be drawn
@@ -1634,7 +1801,11 @@ export class TiamatModel {
       || (from === 'leap_air' && to === 'leap_slam')
       || (from === 'palm_charge' && to === 'palm_blast_release')
       || (from === 'grab_hold' && to === 'throw_release')
-      || (from === 'jugg_rip_lift' && to === 'jugg_rip_tear');
+      || (from === 'jugg_rip_lift' && to === 'jugg_rip_tear')
+      || (from === 'shield_charge_windup' && to === 'shield_charge')
+      || (from === 'shield_charge' && to === 'shield_bash')
+      || (from === 'car_pickup' && to === 'car_hold')
+      || (from === 'car_hold' && to === 'car_throw_release');
   }
 
   private captureBlendPose(): void {
@@ -2525,6 +2696,230 @@ export class TiamatModel {
         shinL.quaternion.slerp(_qOverride, 0.85);
         shinR.quaternion.slerp(_qOverride, 0.85);
       }
+    } else if (input.clawAction === 'shield_charge_windup') {
+      // Hunkered battering-ram wind-up: deep knee crouch, torso pitched forward, left shoulder & Roman tower
+      // shield squared dead-ahead like a siege ram, right vulcan tucked back for balance.
+      rightArmHandled = true;
+      const coil = smooth01(p * 1.25);
+      const tremor = Math.sin(this.animTime * 42) * 0.015 * coil;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.62 * coil, 0, 0.16 * coil));
+        thighL.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-0.42 * coil, 0, -0.18 * coil));
+        thighR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(0.92 * coil, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(0.76 * coil, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.26 * coil + tremor, -0.18 * coil, 0));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.24 * coil + tremor, -0.22 * coil, 0.06 * coil));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(-0.34 * coil, 0.24 * coil, 0));
+        head.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (upperL && foreL) {
+        // Left arm squared across chest: tall curved scutum locked forward as a battering wall
+        _qOverride.setFromEuler(_euler.set(-0.98 * coil, 0.34 * coil, -0.44 * coil));
+        upperL.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-1.86 * coil, 0.08 * coil, 0.42 * coil));
+        foreL.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(0.45 * coil, -0.15, -0.38 * coil));
+        upperR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-1.25, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.9);
+      }
+    } else if (input.clawAction === 'shield_charge') {
+      // Bull-rush charge: legs keep thundering forward via HumanoidAnimator while upper torso leans low
+      // behind the massive forward-locked Roman tower shield!
+      rightArmHandled = true;
+      const bob = Math.sin(this.animTime * 18) * 0.035;
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.30 + bob, -0.20, 0));
+        spine.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.24 + bob, -0.26, 0.08));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(-0.38, 0.28, 0));
+        head.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-1.02, 0.36, -0.46));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-1.84, 0.08, 0.44));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(0.55, -0.18, -0.42));
+        upperR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-1.18, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.9);
+      }
+    } else if (input.clawAction === 'shield_bash') {
+      // Explosive Roman shield-bash impact: punches the scutum hard forward and slightly outward across the target!
+      rightArmHandled = true;
+      const punch = p < 0.26 ? smooth01(p / 0.26) : 1 - smooth01((p - 0.26) / 0.74) * 0.55;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.46 * punch, 0, 0.18 * punch));
+        thighL.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(-0.22 * punch, 0, -0.18 * punch));
+        thighR.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(0.58 * punch, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(0.38 * punch, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.84);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.28 * punch, 0.22 * punch, 0));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.22 * punch, 0.34 * punch, -0.06 * punch));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperL && foreL) {
+        // Drive left shoulder & forearm forcefully forward into the bash
+        _qOverride.setFromEuler(_euler.set(-1.38 * punch - 0.35 * (1 - punch), 0.12, -0.22 * punch));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-1.42 * punch - 1.65 * (1 - punch), 0.05, 0.26));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(0.62 * punch, -0.22, -0.46));
+        upperR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-1.05, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.9);
+      }
+    } else if (input.clawAction === 'car_pickup') {
+      // Athletic two-arm heave: deep squat grabbing the chassis at p=0..0.25, then hoisting overhead to p=1!
+      rightArmHandled = true;
+      const heave = smooth01((p - 0.18) / 0.82);
+      const squat = 1 - heave * 0.78;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.82 * squat - 0.18 * heave, 0, 0.22));
+        thighL.quaternion.slerp(_qOverride, 0.9);
+        _qOverride.setFromEuler(_euler.set(-0.78 * squat - 0.18 * heave, 0, -0.22));
+        thighR.quaternion.slerp(_qOverride, 0.9);
+        _qOverride.setFromEuler(_euler.set(1.25 * squat + 0.24 * heave, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.9);
+        shinR.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.42 * squat - 0.08 * heave, 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.45 * squat - 0.14 * heave, 0, 0));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(-0.28 * heave, 0, 0));
+        head.quaternion.slerp(_qOverride, 0.8);
+      }
+      if (upperL && foreL) {
+        const armX = -0.95 * (1 - heave) + -2.55 * heave;
+        _qOverride.setFromEuler(_euler.set(armX, 0.12, 0.28));
+        upperL.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-0.55 * (1 - heave) - 0.42 * heave, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperR && foreR) {
+        const armX = -0.92 * (1 - heave) + -2.45 * heave;
+        _qOverride.setFromEuler(_euler.set(armX, -0.12, -0.28));
+        upperR.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-0.58 * (1 - heave) - 0.45 * heave, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.94);
+      }
+    } else if (input.clawAction === 'car_hold') {
+      // Holding a car/truck/tank overhead while tracking & leading the helicopter in the sky!
+      rightArmHandled = true;
+      const sway = Math.sin(this.animTime * 4.5) * 0.025;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.22, 0, 0.22));
+        thighL.quaternion.slerp(_qOverride, 0.86);
+        _qOverride.setFromEuler(_euler.set(-0.22, 0, -0.22));
+        thighR.quaternion.slerp(_qOverride, 0.86);
+        _qOverride.setFromEuler(_euler.set(0.32, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.86);
+        shinR.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(-0.08, 0, sway));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.14, 0, sway));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (head) {
+        _qOverride.setFromEuler(_euler.set(clamp(-input.headPitch, -0.58, 0.15), clamp(input.headYaw, -0.45, 0.45), 0));
+        head.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-2.58, 0.14, 0.26));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.42, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-2.12, -0.18, -0.26));
+        upperR.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.92, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.95);
+      }
+    } else if (input.clawAction === 'car_throw_release') {
+      // Explosive two-arm overhead hurl: coils back (p < 0.24), then whips arms down-and-forward launching the vehicle!
+      rightArmHandled = true;
+      const coil = p < 0.24 ? smooth01(p / 0.24) : 0;
+      const whip = p >= 0.24 ? smooth01((p - 0.24) / 0.32) : 0;
+      const settle = p > 0.56 ? smooth01((p - 0.56) / 0.44) : 0;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.24 - 0.22 * whip, 0, 0.20));
+        thighL.quaternion.slerp(_qOverride, 0.86);
+        _qOverride.setFromEuler(_euler.set(-0.24 + 0.12 * whip, 0, -0.20));
+        thighR.quaternion.slerp(_qOverride, 0.86);
+        _qOverride.setFromEuler(_euler.set(0.36 + 0.22 * whip, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.86);
+        shinR.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(-0.18 * coil + 0.26 * whip * (1 - settle * 0.4), 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.28 * coil + 0.34 * whip * (1 - settle * 0.4), 0, 0));
+        chest.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperL && foreL) {
+        const armX = p < 0.24 ? -2.58 - 0.32 * coil : -2.90 + 1.85 * whip * (1 - settle * 0.18);
+        _qOverride.setFromEuler(_euler.set(armX, 0.10, 0.24));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.38 * (1 - whip * 0.45), 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+      if (upperR && foreR) {
+        const armX = p < 0.24 ? -2.48 - 0.30 * coil : -2.78 + 1.75 * whip * (1 - settle * 0.18);
+        _qOverride.setFromEuler(_euler.set(armX, -0.10, -0.24));
+        upperR.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.42 * (1 - whip * 0.45), 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.95);
+      }
     }
 
     // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt/melee stance
@@ -2571,6 +2966,30 @@ export class TiamatModel {
       }
     }
 
+    // ---- Left-arm Roman tower shield guard overlay (while advancing or firing right-arm vulcan with shield raised) ----
+    const guardW = clamp(input.shieldGuard ?? 0, 0, 1);
+    const guardAllowed =
+      guardW > 0.01 &&
+      input.clawAction !== 'shield_charge_windup' &&
+      input.clawAction !== 'shield_charge' &&
+      input.clawAction !== 'shield_bash' &&
+      input.clawAction !== 'car_pickup' &&
+      input.clawAction !== 'car_hold' &&
+      input.clawAction !== 'car_throw_release' &&
+      input.clawAction !== 'leap_windup' &&
+      input.clawAction !== 'leap_air' &&
+      input.clawAction !== 'leap_slam' &&
+      input.clawAction !== 'jugg_rip_lift' &&
+      input.clawAction !== 'jugg_rip_tear';
+    if (guardAllowed && upperL && foreL) {
+      const impactJolt = clamp(input.shieldImpact ?? 0, 0, 1);
+      // Raises left forearm vertically right across the glowing chest furnace while leaving right vulcan free to fire!
+      _qOverride.setFromEuler(_euler.set(-0.96 + impactJolt * 0.08, 0.34, -0.44));
+      upperL.quaternion.slerp(_qOverride, 0.92 * guardW);
+      _qOverride.setFromEuler(_euler.set(-1.86 + impactJolt * 0.10, 0.06, 0.42));
+      foreL.quaternion.slerp(_qOverride, 0.94 * guardW);
+    }
+
     // Lock head stare onto eye-beam target during ocular incineration
     if (head && input.eyeRage > 0.15) {
       _qOverride.setFromEuler(_euler.set(clamp(-input.headPitch, -0.45, 0.45), clamp(input.headYaw, -0.75, 0.75), 0));
@@ -2595,6 +3014,7 @@ export class TiamatModel {
     this.furnaceGroup.traverse(o => (o as THREE.Mesh).geometry?.dispose());
     this.palmOrbMat.dispose();
     this.palmOrbGeo.dispose();
+    this.shieldRig.dispose();
     this.root.remove(this.beltMesh);
     this.beltMesh.dispose();
     this.beltGeo.dispose();

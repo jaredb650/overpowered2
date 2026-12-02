@@ -1261,6 +1261,28 @@ export class VehicleSystem implements VehicleTargets {
     this.detonate(_b, w.blastRadius, w.blastDamage, w.blastScale, BLAST_SOURCE);
   }
 
+  /** Retires a live ground vehicle that TIAMAT lifted intact for throwing, registering its carried wreck hull. */
+  retireSeized(v: Vehicle, wreck: Wreck, source: string): void {
+    this.unflag(v);
+    const idx = this.live.indexOf(v);
+    if (idx >= 0) this.live.splice(idx, 1);
+    const { ctx } = this;
+    if (source.length > 0) {
+      ctx.progression.award(v.def.score, v.def.name, v.position);
+      ctx.hud.feed(`${v.def.name} SEIZED`, KILL_COLOR);
+    }
+    this.keep(wreck);
+    if (v.tag !== null) ctx.campaign.unitGone(v.tag, true, source);
+    ctx.events.emit('vehicle:destroyed', { kind: v.def.kind, source, position: v.position });
+  }
+
+  /** Disposes and removes a wreck from `wrecks` (e.g. after a mid-air car-vs-helicopter detonation). */
+  discardWreck(wreck: Wreck): void {
+    const idx = this.wrecks.indexOf(wreck);
+    if (idx >= 0) this.wrecks.splice(idx, 1);
+    wreck.dispose();
+  }
+
   wreckGunship(v: EnemyChopper, withTail: boolean): Wreck {
     const root = this.fleet.gunshipWreck(withTail);
     root.position.copy(v.position);
