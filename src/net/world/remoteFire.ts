@@ -30,6 +30,9 @@ import type { Combat } from '../../weapons/Combat';
 import { carrierLinks } from '../../weapons/hold';
 import { validHullKey } from './driveBodies';
 import { MODS } from '../../weapons/mods';
+import { quiverSpecial, type QuiverRound } from '../../weapons/quiverMods';
+import { decodeQuiverWire, encodeQuiverWire } from '../../weapons/quiverRounds';
+import { spotterMarkUid } from '../../weapons/quiverSpotter';
 import { STIM } from '../../progression/data';
 import { DOING } from '../pose';
 import type { RemotePlayer } from '../remote';
@@ -60,7 +63,7 @@ export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: 
  * and `n` then being in that bone's own space. With `v`, the offset and facing are local to the shared vehicle.
  */
 export type LoopEvent = {
-  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick' | 'pop'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
+  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick' | 'spot' | 'pop'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
   e?: number; b?: number; v?: number;
 };
 /**
@@ -68,12 +71,12 @@ export type LoopEvent = {
  * weapon (or `grenade`), `o` and `v` where it starts and how fast, `i` its number if it explodes (a `loop` of kind `proj` ends
  * its copies). The rest only when set: `g` gravity, `l` seconds to live,
  * `fu` fuse, `tr` trail, `sz` size, `tc` tracer tint, `x` it explodes, `w` it steers for the laser, `fk` a flak shell, `st` a sticky charge, `tg` the
- * enemy a missile is after, `q` its turn rate, steer delay, weave, acceleration and top speed, `hx` a helix salvo's six numbers.
+ * enemy a missile is after, `q` its turn rate, steer delay, weave, acceleration and top speed, `hx` a helix salvo's six numbers, `qv` a modded Quiver round's seven numbers.
  */
 export type ProjEvent = {
   t: 'round'; slot?: number; k: string; src: string; o: Vec; v: Vec; i?: number;
   g?: number; l?: number; fu?: number; tr?: string; sz?: number; tc?: string; x?: 1; w?: 1; fk?: 1; st?: 1; wp?: 1; cl?: 1; lm?: 1 | 2;
-  ab?: number; tg?: number; q?: number[]; hx?: number[];
+  ab?: number; tg?: number; q?: number[]; hx?: number[]; qv?: number[];
 };
 /** The gun a player holds and the mods fitted to it, in MOD_ORDER. `on`: bit 1 the rocket's laser sight is up. */
 export type KitEvent = { t: 'held'; weapon: string; mods: string[]; slot?: number };
@@ -108,7 +111,7 @@ const finite = (n: unknown, lo: number, hi: number): n is number => typeof n ===
 function wireEstimate(event: FireEvent | LoopEvent | ProjEvent | KitEvent | MeleeFxEvent): number {
   switch (event.t) {
     case 'fire': return 76 + (event.k ? 12 : 0) + (event.n ? 8 : 0) + (event.snd ? 16 : 0);
-    case 'round': return 96 + (event.q ? 36 : 0) + (event.hx ? 24 : 0);
+    case 'round': return 96 + (event.q ? 36 : 0) + (event.hx ? 24 : 0) + (event.qv ? 28 : 0);
     case 'loop': return 44 + (event.at ? 24 : 0) + (event.n ? 24 : 0);
     case 'mfx': return 92;
     case 'held': return 28 + (event.mods?.length ?? 0) * 4;
@@ -134,6 +137,7 @@ export class RemoteFire implements WorldModule {
   /** When the local player's stim injection is over on the others' screens. */
   private stimUntil = -Infinity;
   private readonly spec: ProjectileSpec = { origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'rocket', team: 'player', damage: 0, source: '', cosmetic: true };
+  private readonly quiverRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
   private hoseAt = -Infinity;
   private nextTag = 0;
   /** The kit last sent, as one string, and when it is next looked at. */
@@ -245,9 +249,9 @@ export class RemoteFire implements WorldModule {
     if (spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
     const event: ProjEvent = { t: 'round', k: spec.kind, src: spec.source, o: point(spec.origin), v: point(spec.velocity) };
     let tag = 0;
-    // A round whose end the others must be told: one that goes off, and a stake, which stops in a body or flies on through
-    // it by what it did to that body on this screen.
-    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky || spec.lanceMod === 'implosion') {
+    const qvSpecial = quiverSpecial(spec.quiver);
+    // A round whose end the others must be told: one that goes off, a stake, or any modded Quiver round.
+    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky || spec.lanceMod === 'implosion' || qvSpecial) {
       tag = this.nextTag = this.nextTag % 0xffff + 1;
       event.i = tag;
     }
@@ -273,6 +277,7 @@ export class RemoteFire implements WorldModule {
     }
     const h = spec.helix;
     if (h) event.hx = [unit(h.phase), mm(h.reach), mm(h.radius), mm(h.pitch), mm(h.startRadius), mm(h.convergence)];
+    if (qvSpecial && spec.quiver) event.qv = encodeQuiverWire(spec.quiver);
     this.send(event);
     return tag;
   }
@@ -296,6 +301,11 @@ export class RemoteFire implements WorldModule {
   }
 
   requestVehiclePop(tag: number): void { this.send({ t: 'loop', k: 'pop', i: tag }); }
+
+  /** Quiver Spotter paint: tells teammates to outline `uid` through walls and apply the +25% damage bonus. */
+  spotted(uid: number): void {
+    if (uid > 0) this.send({ t: 'loop', k: 'spot', e: uid });
+  }
 
   /** Every frame: what the local player holds is told to the others when it changes. */
   /** Guest: the gun in hand is told again (the host shows the others whatever it last heard). */
@@ -508,10 +518,14 @@ export class RemoteFire implements WorldModule {
       (this.w.ctx.combat as Combat).projectiles.endVehicleSticky(tag, local);
       return;
     }
-    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick') return;
+    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick' && event.k !== 'spot') return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     this.drawn.loop++;
+    if (event.k === 'spot') {
+      if (finite(event.e, 1, 0xffffffff)) spotterMarkUid(this.w.ctx, Math.floor(event.e), this.w.ctx.time.elapsed);
+      return;
+    }
     const at = validVec(event.at) ? this.at.set(event.at[0], event.at[1], event.at[2]) : null;
     if (event.k === 'proj') {
       if (at && finite(event.i, 1, 0xffff)) remote.watcher.landed(event.i, at);
@@ -569,9 +583,24 @@ export class RemoteFire implements WorldModule {
     spec.weave = q ? q[2] : undefined;
     spec.accel = q ? q[3] : undefined;
     spec.topSpeed = q ? q[4] : undefined;
-    spec.target = q && finite(event.tg, 1, 0xffffffff) ? this.w.ctx.enemies.alive.find(enemy => enemy.uid === event.tg) ?? null : null;
+    let target: ProjectileSpec['target'] = null;
+    if (q && finite(event.tg, 1, 0xffffffff)) {
+      target = this.w.ctx.enemies.alive.find(enemy => enemy.uid === event.tg) ?? null;
+      if (!target) {
+        const vehicles = this.w.ctx.enemies.vehicles;
+        if (vehicles && typeof vehicles.paintable === 'function') {
+          const hulls: import('../../core/gameplay').MissileTarget[] = [];
+          const n = vehicles.paintable(hulls);
+          for (let i = 0; i < n; i++) {
+            if ((hulls[i] as { uid?: number }).uid === event.tg) { target = hulls[i]!; break; }
+          }
+        }
+      }
+    }
+    spec.target = target;
     const h = Array.isArray(event.hx) && event.hx.length === 6 && event.hx.every(n => finite(n, -1000, 1000)) ? event.hx : null;
     spec.helix = h ? { phase: h[0]!, reach: h[1]!, radius: h[2]!, pitch: h[3]!, startRadius: h[4]!, convergence: h[5]! } : undefined;
+    spec.quiver = event.qv && decodeQuiverWire(event.qv, this.quiverRound) ? this.quiverRound : undefined;
     spec.tag = finite(event.i, 1, 0xffff) ? event.i : 0;
     this.drawn.round++;
     remote.watcher.launch(spec);
