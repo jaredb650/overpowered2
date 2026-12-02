@@ -74,7 +74,18 @@ on it. Fable, high. Built as `00550a4e` (API on `Character`: `stripLimb`, `boreT
 look generally wins: the new strips, chest and thigh are too clean; he wants the shredded, stringy muscle and ragged edges
 of the old one back (stage 1's tidy-up of "loose flaps" and ragged skin edges is the likely cause). Bones go back to the old
 thin thickness (fix running, Opus medium). Burnt faces: keep **both** as variations, the old one (mask melted into the
-face) and the new one (burnt skull, bared teeth). Next: a shredded-look pass (Opus, high) after the bone fix.
+face) and the new one (burnt skull, bared teeth). Done: `19e9a2e3` (thin bones) and `a5856872` (shredded edges, flaps and
+strands back, meat on the stripped bones, a ripped chest; both burnt faces via `setBurntFace(burntFaceFor(uid))`). The owner
+approved this look on 2026-12-02 ("the newest ones generally look the best"); his one note: the new rim blood is a little
+bright next to the old, darker look with more bleeding round the wound.
+
+### Blood running down the body (owner, 2026-12-02)
+
+He asked earlier for Overgrowth-style blood: from a cut or hole, blood runs down the body in thin streaks. It exists
+(`src/gore/surfaceBlood.ts`, gravity-walking droplets in three bleeding tiers, painted into the body's blood layer) but he
+never notices it in play. To do (Opus): check it still works after the 27 Nov changes to `surfaceBlood.ts` and
+`anatomy/bloodSurface.ts`, find why it doesn't show (tiers, caps, thinness, colour, distance), and make the streaks read,
+with the darker blood he prefers.
 
 ### Precise hits (owner's playtest, 2026-12-02; GPT, high, running)
 
@@ -157,8 +168,8 @@ point as the host's.
 
 ## How the work is staffed
 
-Cheapest model that does the job well; Fable only for visual work and the hardest engineering; at most two or three jobs
-at once; one Fable job at a time.
+Cheapest model that does the job well; Fable only for the most complex work (hard modelling, the AI-on-physics engineering),
+not for visual work as such; at most two or three jobs at once; one Fable job at a time.
 
 | Kind of job | Model |
 |---|---|
