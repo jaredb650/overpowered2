@@ -39,7 +39,7 @@ import type { EnemyManager } from '../EnemyManager';
 import { soldierOf } from '../outpost';
 import { SOLDIER_BEHAVIOURS } from '../outpost/behaviours';
 import { dropOff } from '../roles';
-import { bulletDamage, directDamage, splashDamage } from './armour';
+import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './armour';
 import { EnemyChopper, type GunshipRig } from './chopper';
 import { CHOPPER, MAX_LIVE, MAX_WRECKS, VEHICLES, type GroundDef, type WeakZone } from './data';
 import { EnemyDoorGunner } from './doorGunner';
@@ -941,12 +941,18 @@ export class VehicleSystem implements VehicleTargets {
     // A co-op guest's blast: the vehicles are the host's, so the host is told and works out which it reaches.
     if (this.ctx.coop?.world?.vehicleBlast(center, spec)) return 0;
     const def = EXPLOSIONS[spec.kind];
+    const sear = spec.source === 'kiln_thermite';
+    const now = this.ctx.time.elapsed;
     let caught = 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const v = this.live[i]!;
       if (!v.alive) continue;
       v.nearest(center, _near);
       if (_near.distance > spec.radius) continue;
+      if (sear) {
+        if (now - v.searedAt < THERMITE_SEAR_GAP) continue;
+        v.searedAt = now;
+      }
       const falloff = 1 - (_near.distance / spec.radius) * (1 - def.edgeDamage);
       const amount = (spec.instakill ? Infinity : spec.damage * falloff) * spotterMultiplier(v, this.ctx.time.elapsed);
       v.take(splashDamage(v.def, amount, spec.kind, spec.source), _near.part, spec.source, center);

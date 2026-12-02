@@ -43,6 +43,8 @@ export abstract class Vehicle {
   retired = false;
   /** Whoever last hurt it, for the kill. */
   source = '';
+  /** `ctx.time.elapsed` of the last thermite pool sear it took (`THERMITE_SEAR_GAP`): many pools around it sear it as one. */
+  searedAt = -Infinity;
   /** Takes its HUD marker down, if the mission gave it one. */
   unmark: (() => void) | null = null;
   /** What a gunner's sight marks. */

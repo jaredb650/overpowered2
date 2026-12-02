@@ -201,15 +201,15 @@ export interface WeaponDef {
   shell?: { readonly speed: number; readonly bossDamage?: number };
   /** Optional damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
-  /** White phosphorus rockets fitted (hold R toggles WP cloud rounds). */
+  /** White phosphorus rockets fitted: every rocket is a WP cloud round while it is (`rocketWp`). */
   wp?: boolean;
-  /** Thermobaric rockets fitted (hold R toggles them; TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
+  /** Thermobaric rockets fitted: every rocket is one while it is (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
   thermo?: boolean;
-  /** Tandem warhead fitted (hold R toggles tandem rounds; precursor strips shields & armour before main charge). */
+  /** Tandem warhead fitted: every rocket is one while it is (precursor strips shields & armour before main charge). */
   tandem?: boolean;
-  /** Bunker buster warhead fitted (hold R toggles wall-breaching rockets with smaller far-side blast). */
+  /** Bunker buster warhead fitted: every rocket breaches one wall and bursts, smaller, on the far side. */
   bunker?: boolean;
-  /** Tripwire rockets fitted (hold R toggles wall-sticking laser-beam tripwire mines). */
+  /** Tripwire rockets fitted: every rocket sticks where it lands and arms a laser-beam tripwire. */
   tripwire?: boolean;
   /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
   airburstFuze?: boolean;

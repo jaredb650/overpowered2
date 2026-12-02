@@ -15,6 +15,12 @@ import {
 /** Armoured ground vehicle kinds destroyed in a single direct tandem rocket hit (`rocketTandem`). */
 export const TANDEM_ARMOUR_KILL: ReadonlySet<VehicleKind> = new Set<VehicleKind>(['tank']);
 
+/**
+ * Seconds between two thermite pool sears on one vehicle (the pools tick four times a second). A stream lays a dozen pools
+ * around a hull; without this each one would sear it and a tank would melt in well under a second.
+ */
+export const THERMITE_SEAR_GAP = 0.2;
+
 /** Bullets are anything that lands with no blast behind it. */
 export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, source: string): number {
   if (!def.armoured) return amount * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);

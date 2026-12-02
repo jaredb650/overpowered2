@@ -288,6 +288,14 @@ describe('Kiln mods', () => {
       expect(kilnAmmo.mag).toBe(0);
       expect(kilnAmmo.reserve).toBe(750);
 
+      // A refill that writes the gun's own tank (a rack, the tutorial) is not lost: the next squeeze pours it into the pack.
+      kilnAmmo.reserve = 0;
+      kilnAmmo.mag = WEAPONS.kiln.magSize;
+      squeeze(0.25);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBeGreaterThan(0);
+      expect(kilnAmmo.reserve).toBeLessThan(WEAPONS.kiln.magSize);
+
       // Co-op receive keeps backpack fuel in reserve without splitting into a mag.
       kilnAmmo.reserve = 100;
       r.weapons.receive({ weapon: 'kiln', mods: ['kilnTank'], fitted: ['kilnTank'], mag: 0, reserve: 220 });

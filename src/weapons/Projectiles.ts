@@ -291,6 +291,8 @@ export class Projectiles {
   private readonly shotResult = { projectile: null as unknown as Projectile, at: 0 };
   private readonly ahead: [number, number] = [Infinity, 0];
   private readonly wallHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+  /** The rocket fuse's look ahead (`solidAhead`): its own, so it never overwrites `wallHit` mid-step. */
+  private readonly aheadHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
   private readonly steerTargets: import('../core/gameplay').VehicleRadarTarget[] = [];
   private readonly blastSpec = {
     radius: 0, damage: 0, kind: 'rocket' as ExplosionKind, source: '', team: 'player' as Team,
@@ -957,7 +959,7 @@ export class Projectiles {
     // When a non-Quiver rocket is hitting (or about to hit) a solid wall or vehicle right ahead, let `hitWorld`
     // resolve the direct impact (tank hull, bunker wall) instead of letting a nearby gunner/enemy hijack it via proximity fuse.
     if (!isRocket || p.tripwire) return false;
-    if (!p.quiver.active && (hasWall || !!c.physics.raycast(p.position, dir, limit + PROXIMITY + 1.0, CG.World))) return false;
+    if (!p.quiver.active && (hasWall || this.solidAhead(p.position, dir, limit + PROXIMITY + 1))) return false;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
     const n = c.enemies.query(end, PROXIMITY + 1, this.nearby) || 0;
     // A guided missile's fuse is for its own mark: it may pass close by others on the way, and only a body square in its
@@ -981,6 +983,14 @@ export class Projectiles {
       }
     }
     return false;
+  }
+
+  /** Whether a wall or a vehicle's hull lies within `reach` along `dir` (no allocation: the rocket fuse asks every frame). */
+  private solidAhead(from: THREE.Vector3, dir: THREE.Vector3, reach: number): boolean {
+    const physics = this.ctx.physics;
+    return typeof physics.raycastInto === 'function'
+      ? physics.raycastInto(from, dir, reach, CG.World, this.aheadHit)
+      : physics.raycast(from, dir, reach, CG.World) !== null;
   }
 
   private strikeDirect(
@@ -1015,7 +1025,7 @@ export class Projectiles {
     }
     if (p.quiver.active && onQuiverEnemyHit(this.ctx, this.combat, p, enemy, point, normal, dir, bone, region, this.live)) return;
     // Tandem warhead: fire the small precursor charge first to shatter riot shields and strip armour plates before the main charge lands.
-    const wasArmoured = enemy.armor > 0 || (enemy as { shield?: boolean }).shield === true;
+    const wasArmoured = enemy.armor > 0;
     if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, point, dir, enemy);
     const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region, surface, p.tandem && wasArmoured && enemy.armor === 0);
 

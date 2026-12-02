@@ -10,7 +10,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
-import { bulletDamage, directDamage } from '../../enemies/vehicles/armour';
+import { bulletDamage, directDamage, THERMITE_SEAR_GAP } from '../../enemies/vehicles/armour';
 import type { VehicleKind } from '../../campaign/types';
 import { VEHICLES, type PartDef } from '../../enemies/vehicles/data';
 import type { Claims } from './claims';
@@ -20,6 +20,8 @@ import type { Vehicles } from './vehicles';
 interface Shape { id: number; kind: VehicleKind; part: PartDef; collider: RAPIER.Collider; root: THREE.Object3D }
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** Metres past a thermite pool's reach that a vehicle's middle may stand and its hull still be in it (a tank is 8.2 m long). */
+const SEAR_HULL = 6;
 const _at = new THREE.Vector3(), _half = new THREE.Vector3(), _q = new THREE.Quaternion(), _spin = new THREE.Quaternion(), _local = new THREE.Vector3();
 
 export class VehicleHits {
@@ -27,6 +29,8 @@ export class VehicleHits {
   private readonly shapes = new Map<number, Shape>();
   private readonly fleet = new Map<number, Shape[]>();
   private readonly seen = new Set<number>();
+  /** Guest: when each vehicle was last claimed seared by one of my thermite pools (host rule: `THERMITE_SEAR_GAP`). */
+  private readonly searedAt = new Map<number, number>();
 
   constructor(private readonly w: WorldContext, private readonly vehicles: Vehicles, private readonly claims: Claims) {}
 
@@ -69,6 +73,7 @@ export class VehicleHits {
       this.w.ctx.physics.world.removeCollider(shape.collider, true);
     }
     this.fleet.delete(id);
+    this.searedAt.delete(id);
   }
 
   /**
@@ -94,7 +99,26 @@ export class VehicleHits {
   /** Guest: my explosion. The host works out which vehicles stand in it. Nothing is sent when the host has sent no vehicle. */
   blast(center: THREE.Vector3, spec: ExplosionSpec): void {
     if (this.w.hosting || this.vehicles.none) return;
+    if (spec.source === 'kiln_thermite' && !this.searable(center, spec.radius)) return;
     this.claims.vehicleBlast(center, spec);
+  }
+
+  /**
+   * Guest: a thermite pool ticks four times a second and a stream lays dozens. Only a pool near one of the host's vehicles that
+   * has not just been seared is worth a claim, so the pools never crowd the guest's rockets out of the claim budget.
+   */
+  private searable(center: THREE.Vector3, radius: number): boolean {
+    const now = this.w.ctx.time.elapsed;
+    const reach = (radius + SEAR_HULL) * (radius + SEAR_HULL);
+    let any = false;
+    for (const [id, boxes] of this.fleet) {
+      const root = boxes[0]?.root;
+      if (!root || root.position.distanceToSquared(center) > reach) continue;
+      if (now - (this.searedAt.get(id) ?? -Infinity) < THERMITE_SEAR_GAP) continue;
+      this.searedAt.set(id, now);
+      any = true;
+    }
+    return any;
   }
 
   dispose(): void {

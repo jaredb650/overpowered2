@@ -1668,7 +1668,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || this.modifiers.bottomlessMag;
+    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1701,6 +1701,11 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
     // Fed from the pack (the Kiln's backpack tank): depletes reserve directly with no reloading; runs dry at 0.
     if (s.def.kiln?.tank) {
+      // A refill that wrote the gun's own tank (a rack, the tutorial's refill) pours it into the pack, which is all the hose reads.
+      if (s.ammo.mag > 0) {
+        s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.ammo.mag);
+        s.ammo.mag = 0;
+      }
       s.ammo.reserve = Math.max(0, s.ammo.reserve - rounds);
       if (s.ammo.reserve === 0) this.wentDry();
       return;

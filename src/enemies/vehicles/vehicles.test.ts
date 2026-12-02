@@ -1,15 +1,16 @@
 /** Section 17 as arithmetic, and how the machines move. No renderer: the armour rules and the driver are plain numbers. */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MissionRunner } from '../../campaign/runner';
 import { FakeHost } from '../../campaign/testkit';
 import type { Mission } from '../../campaign/types';
 import { wrapAngle } from '../../core/math';
 import { FlightPath, type FlightMark } from '../../vehicles/flight';
 import { TUNING, WEAPONS } from '../../weapons/data';
-import { bulletDamage, directDamage, splashDamage } from './armour';
+import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './armour';
 import { CHOPPER, HUMVEE, SOFT_FIRE_AT, TANK, TRUCK, type GroundDef, type PartDef, type VehicleDef } from './data';
 import { Driver, type RoutePoint } from './drive';
+import { VehicleSystem } from './index';
 import { Vehicle, type PartState } from './vehicle';
 
 const part = (def: VehicleDef, id: string): PartDef => def.parts.find(p => p.id === id)!;
@@ -177,6 +178,33 @@ describe('armour', () => {
     expect(bulletDamage(TRUCK, part(TRUCK, 'cab'), globAmt, 'kiln_thermite')).toBeCloseTo(globAmt * part(TRUCK, 'cab').scale, 5);
     // Plain kiln flame is still ignored by tank armour.
     expect(bulletDamage(TANK, part(TANK, 'hull'), 9, 'kiln')).toBe(0);
+  });
+
+  it('a dozen thermite pools around one tank sear it once a tick, not once a pool, while other blasts still stack', () => {
+    const time = { elapsed: 10 };
+    const take = vi.fn();
+    const tank = {
+      alive: true, def: TANK, searedAt: -Infinity, take,
+      nearest(_at: THREE.Vector3, out: { distance: number; part: PartState | null }) { out.distance = 0; out.part = null; },
+    };
+    // Just the blast loop: its live list, its extras and the clock.
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      ctx: { time, coop: null }, live: [tank], extras: [],
+    });
+    const pool = { radius: 2.7, damage: 35, kind: 'barrel' as const, source: 'kiln_thermite', team: 'player' as const };
+    for (let i = 0; i < 12; i++) sys.blast(new THREE.Vector3(i * 0.5, 0, 0), pool);
+    expect(take).toHaveBeenCalledOnce();
+    time.elapsed += THERMITE_SEAR_GAP / 2;
+    sys.blast(new THREE.Vector3(), pool);
+    expect(take).toHaveBeenCalledOnce();
+    time.elapsed += THERMITE_SEAR_GAP;
+    sys.blast(new THREE.Vector3(), pool);
+    expect(take).toHaveBeenCalledTimes(2);
+    // Two rockets landing together are two rockets.
+    const rocket = { radius: 8, damage: 300, kind: 'rocket' as const, source: 'rocket', team: 'player' as const };
+    sys.blast(new THREE.Vector3(), rocket);
+    sys.blast(new THREE.Vector3(), rocket);
+    expect(take).toHaveBeenCalledTimes(4);
   });
 });
 
