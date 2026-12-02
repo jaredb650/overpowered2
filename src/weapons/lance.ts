@@ -605,7 +605,7 @@ export function lanceComboFx(
   fx.heatShimmer(at, radius * 1.3, overcharged ? 1.85 : 1.6);
   render.lights.flash(at, overcharged ? OVER_FLASH : pal.primary, overcharged ? 115 : 92, radius * 4.2, 1.15);
   const close = clamp(1 - at.distanceTo(player.position) / (radius * 4.5));
-  render.post.flash(overcharged ? OVER_BOLT : pal.core, (overcharged ? 0.52 : 0.45) + 0.75 * close, 0.58);
+  render.post.flash(overcharged ? OVER_BOLT : pal.core, (overcharged ? 0.52 : 0.45) + 0.6 * close, 0.42);
   render.post.chromatic((overcharged ? 2.6 : 2.2) * close + 0.4, 0.78);
   render.post.radialBlur(0.65 * close + 0.12, 0.58);
   camera.addTrauma(Math.min(1, (overcharged ? 0.55 : 0.45) + 0.55 * close));

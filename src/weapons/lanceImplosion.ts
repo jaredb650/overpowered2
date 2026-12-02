@@ -386,7 +386,7 @@ export class ImplosionPool {
       c.fx.heatShimmer(s.center, s.popRadius * 1.35, 1.6);
       c.render.lights?.flash?.(s.center, accent, 105, s.popRadius * 4.2, 1.15);
       const close = clamp(1 - s.center.distanceTo(c.player.position) / (s.popRadius * 4.5));
-      c.render.post.flash(WHITE_VIOLET, 0.48 + 0.75 * close, 0.58);
+      c.render.post.flash(WHITE_VIOLET, 0.48 + 0.6 * close, 0.42);
       c.render.post.chromatic(2.4 * close + 0.45, 0.75);
       c.render.post.radialBlur(0.65 * close + 0.14, 0.55);
       c.camera.addTrauma(0.5 + 0.5 * close);

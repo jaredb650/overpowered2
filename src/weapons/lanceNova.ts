@@ -14,13 +14,23 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
-import { clamp } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import type { LanceComboVariant } from './lanceMods';
 
 const SLOTS = 6;
 /** Seconds a combo's light lasts on the world clock. */
 const LIFE = 1.95;
 const DOWN = new THREE.Vector3(0, -1, 0);
+/**
+ * Seconds the nova burns at full strength whatever the distance: the hit of light. After it, a camera close to the blast
+ * (inside its shells or near them) sees it dimmed to `NEAR_FLOOR` of its power within `NEAR_FADE` seconds, so the player can
+ * still see after their own combo; from two and a half blast radii away it is drawn at full power throughout.
+ */
+const NEAR_HOLD = 0.1;
+const NEAR_FADE = 0.15;
+const NEAR_FLOOR = 0.16;
+/** The core is the body of light that fills the view when the blast throws the player just outside it: dimmed further. */
+const NEAR_CORE_FLOOR = 0.015;
 
 const VERT = /* glsl */ `
 varying vec3 vN;
@@ -261,10 +271,15 @@ class NovaPool {
       }
       any = true;
       const R = s.radius;
-      const ov = s.overcharged ? 1.18 : 1;
+      // Close to the blast, everything past its first tenth of a second is dimmed (see NEAR_HOLD).
+      const camD = this.ctx.render.camera.position.distanceTo(s.at);
+      const near = 1 - smoothstep(R * 0.5, R * 2.5, camD);
+      const dim = near * clamp((a - NEAR_HOLD) / NEAR_FADE);
+      const ov = (s.overcharged ? 1.18 : 1) * (1 - dim * (1 - NEAR_FLOOR));
+      const coreOv = (s.overcharged ? 1.18 : 1) * (1 - dim * (1 - NEAR_CORE_FLOOR));
       // The core: white-hot bloom in a fifth of a second, then cooling and fading over nearly two seconds.
       const coreR = R * (0.14 + 0.44 * easeOut(a / 0.2) + 0.08 * clamp((a - 0.2) / 1.25));
-      const corePower = (a < 0.14 ? 1.9 : 1.9 * (1 - clamp((a - 0.14) / (LIFE - 0.18))) ** 1.75) * ov;
+      const corePower = (a < 0.14 ? 1.9 : 1.9 * (1 - clamp((a - 0.14) / (LIFE - 0.18))) ** 1.75) * coreOv;
       this.set(s.core, s.at, coreR, corePower, now);
       // The primary shock front: out to the full radius in a third of a second.
       const shockR = R * (0.08 + 0.98 * easeOut(a / 0.32));
