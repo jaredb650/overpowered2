@@ -236,7 +236,8 @@ Fire loops and the voices of burning men for gore overhaul 2 (stages 3d and 3e),
 WAV inside `.mp3` files (40 kHz stereo). Copied, not moved; the copies are in `tools/out/gore2/burn-sounds-src/` and
 `burn-voices-src/`. In `public/audio/sfx/burn/`: lead-in cut, loops cut to their steady part and crossfaded into themselves,
 voices mixed to mono, takes of one id levelled alike, peaks at -1 dB, 160 kbit/s (docs/notes/audio.md, "Burning"). Source and
-licence not recorded; the owner has not yet approved publishing them, as was done for the table above.
+licence not recorded. They went on the public site with the 2026-12-02 push of every open thread, on the owner's
+"push them all together"; the owner has not approved them by name, as was done for the table above.
 
 | File | Source file | Author | Licence |
 |---|---|---|---|

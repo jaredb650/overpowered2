@@ -1460,8 +1460,9 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   level's rounded height (`round(y / 0.02) * 0.02`), and the range's floor is at 1 cm, half way between two levels: the
   quad sat a centimetre over the floor and the decals' own depth test (3 cm plus a little with distance, along the view)
   threw it away at any shallow angle. A tile is now laid at the height of the floor that was stamped (`ScorchMap.tileFor`).
-  This also fixes the world fire's scorch on floors at odd centimetres. (The dried-blood floor tiles, `BloodMap`, round the
-  same way and may have the same fault; not looked at.)
+  This also fixes the world fire's scorch on floors at odd centimetres. The dried-blood floor tiles (`BloodMap`) rounded the
+  same way; the final check found Outpost's flat floors at 0.95 m and 1.15 m half way between two levels (the ground it sampled on
+  the Test Range and Outpost is at 0, which was fine) and lays a blood tile at its stained floor's height too (`10269166`).
 - **Co-op.** Nothing new crosses. Burn-open, burn points, the speck holes, the melt and the drop are each screen's own from
   what it already has: the fire status and its kind, a death by fire, its own seconds alight, the specks from the uid. The
   face comes from the uid. The burn points' places are each screen's own dice (flamethrower bites: where the bite landed on

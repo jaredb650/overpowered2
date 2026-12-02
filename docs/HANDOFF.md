@@ -5,6 +5,15 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Gore overhaul 2 (branch `gore-overhaul`, 2026-12-02), pushed with the other open threads on 2026-12-02.** Made from `origin/dev` 3897ab36; every stage of
+  `docs/proposals/gore-overhaul-2.md` (ragdoll repair, fire rules, chest rules, the inner body, precise hits, strips and
+  bores, torn stumps and bone pieces, blood from wounds, armour marks, burn-away, the boxer's curl, white phosphorus, burn
+  sounds and silence, and the always-physical nearest enemies), each behind a URL switch for the old one. The plan's
+  "Status" table lists every commit, switch and weak spot, and the final check (tests, `dist/` audit, smoke, soak, frame
+  times). The owner has seen and approved stage 1's look only; the rest he has not played. **The owner decides:**
+  (1) the burn-lines script `docs/proposals/burn-lines-script.md` (36 screamed lines) before any voice generation; (2) the
+  source and licence of his 25 burn sound files (`public/audio/sfx/burn/`, 2.2 MB) (they shipped with this push; say if they must come off). Still to check in play: the Bellows' `lie` knockdown option
+  against the always-physical bodies (both kept by the merge).
 - **Public site** (https://jaredb650.github.io/overpowered2/): `origin/dev` at **`5cadcb2`** (2026-11-21): the finished co-op
   overhaul (on the site since `d2e2f8a`, 2026-11-19) and the gore update on top of it, pushed on the owner's "push" after tsc,
   build, the whole suite (3,114 passed) and the `dist/` audit in a clean worktree. Nobody has played either yet.

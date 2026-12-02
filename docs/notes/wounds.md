@@ -32,6 +32,14 @@ kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were 
 The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
 The host wrote the same entry point within a millimetre in the two-player proof.
 
+**Final check (2026-12-02).** Burnt bodies: 256 shots into corpses burnt open to 0.94 by napalm (Trooper, Husk, plated
+Trooper, Brute, 3 and 52 m, four guns) all marked, all within a millimetre, as the 256 into plain corpses. One in about 500
+probe shots (a pellet at a corpse's head at 52 m) is sometimes 14 to 18 cm off, on the old skin code too; not chased.
+**Sliced halves** (the sword's) are still hit as their loose box (`SliceField.raycast`): of 528 rays at halves, 184 stop in
+empty air inside the box (a puff in the air, the round stopped) and the rest land a median 18 cm from the half's real
+surface (worst 3 m, a box in front of another half). Halves never carry marks. An exact test costs about 0.2 ms a ray a half
+here (10,000 triangles, no acceleration), so it wants a grid or BVH per half; left as it is.
+
 ### What the skin ray costs
 
 The skin ray (`raySkin`, `src/gore/surface.ts`) finds the exact posed triangle a round strikes. Testing every triangle of

@@ -223,6 +223,72 @@ the same point (`docs/notes/wounds.md`, "What the skin ray costs"). Not measured
   about +0.6 ms, 16 about +1.4 ms; at Chrome's 2x throttle (about the M1) 8 about +1.4 ms. Not measured on the Mac itself.
   Co-op: nothing new on the wire; a guest's copy on its muscles now plays every move the host sends (`moves.ts`).
 
+## Status (final check, 2026-12-02)
+
+Everything below was built on the branch `gore-overhaul` and pushed to `dev` with the other open threads on 2026-12-02. Each switch is a URL flag; the default is the new
+behaviour and the flag shown brings back the old one, so the owner can compare in play.
+
+| Stage | Commit(s) | What it does | Switch for the old | Weak spots |
+|---|---|---|---|---|
+| 0 ragdoll repair | `39d8472e` | Animation back under a body staggering or dying on its feet; the flinch snap fixed; the closed-loop balancer off | `?balancer=1` (the balancer) | Owner has not played it |
+| 0 fire rules | `0442f199` | Fire ignores armour; sticky fire cannot be rolled out; burnt through = dead | `?fireRules=0` | |
+| 0 chest rules | `cedb7aed` | Chest blown open by the energy of the hits, on the side hit, on living bodies and corpses | `?torsoRules=0` | |
+| 0 fire look | `aa3cc199` | Black cracked crust instead of the cream body, ash flakes instead of orange triangles, a dark burnt-body stain | `?burnlook=0` | |
+| 2a cut rules | `b7c26e76` | Hands and feet cut at their own joints; a big hit mid-limb strips it, a second cuts | `?limbRules=0` | |
+| 3d/3e burn sounds | `0ef003db`, `39a6814e` | The owner's burning loops (WP, napalm, fire, flesh); burning men scream and sob and never chat again | `?burnaudio=0` | The screamed words are not generated (script waits for the owner); the source and licence of the 25 sound files are not recorded |
+| 1 the layer under the skin | `00550a4e`, `19e9a2e3`, `a5856872` | One inner body for bullets and fire: skinny charred body, bones, skull, two burnt faces, the shredded wound look | `?underskin=0` | Rim blood a little bright next to the old look |
+| Precise hits | `eecb5a52`, `ed2b9d1d` | Every bullet mark exactly where the round struck the skin or armour | `?preciseHits=0` | Sliced halves are still hit as a loose box (below); the M1 cost of far bodies drawing holes not measured |
+| 2b strips and bores | `ae4875d3` | A strip to the bone mid-limb, see-through bores for piercing rounds, a chest that gets worse into a cavity | `?openwounds=0` | |
+| 3b boxer's curl | `827678ad` | Burnt bodies curl (elbows, knees, hips, back) on the nearest 8; a living "burning" posture | `?boxer=0` | Napalm deaths fall face down into a crouch, not the on-the-back pose |
+| Armour marks | `6c202f14`, `04164201` | A round on a plate or helmet leaves a dent with chipped paint and bright metal, never blood | `?armourMarks=0` | |
+| Blood from wounds | `5b43f931` | Blood bleeds from each wound and runs down the body instead of pasted splotches; darker | `?bloodflow=0` | |
+| 4a fighting on its muscles | `9b9e9859`, `0740e36f`, `4bc28bc6` | A hard-staggered enemy stays in the fight on its physical body | `?physai=0` | |
+| 3c white phosphorus | `d47a2848`, `76ea2d4a`, `bb1c78a4` | Burning specks, white sparks and smoke, few flames; men stop and claw at themselves, kneel, die in 3.5 s | `?wpburn=0` | Its few flames read as hard yellow blobs floating over the body (pictures below) |
+| 3a burn-away | `9e6ee516` | Skin and clothes burn off in holes down to the charred body; burnt faces; helmets melt and drop; greasy floor residue | `?burnaway=0` | Ribs from behind read as separate bars; the helmet melt moves the prop, it does not bend it; a limb cut off a burning body stops opening |
+| 4b always on its muscles | `0694d23e` | The nearest enemies in view (setting "Physical bodies", default 8) are always on their physical body | `?alwayson=0` | Not measured on the Mac itself (2x throttle is the proxy) |
+| 2c torn stumps and bone | `1aee09c8` | Torn stumps instead of baked caps, four tears at six joints; a long-bone shard kit thrown on cuts and blow-outs | `?tornstumps=0`, `?boneshards=0` | Seen dead-on the muscle rings read a little like a flower; M1 cost not measured |
+| Final check | `10269166` | Dried-blood floor tiles laid at the stained floor's height (they sat 1 cm over Outpost's 0.95 m and 1.15 m floors and vanished at shallow angles); a WP picture case | `?bloodmap=0` (existing) | |
+| Final check | `d38155ad` | The precise hits' skin ray tests only the near bones' triangles and skins from the pose's matrices: a shotgun blast 22 ms → 14 to 20 ms of a frame here | none (same results) | |
+| Performance pass | `b264e604` | The skin ray by clusters with a true bound: a blast into a crowd of 20 now +0.7 ms median over `?preciseHits=0` (`docs/notes/wounds.md`, "What the skin ray costs") | `SkinRayTuning.cull = false` (full test) | Not measured on the M1 |
+
+### The final check (2026-12-02, Opus)
+
+Everything measured on the dev PC (RTX 4090) while other threads' test runs and co-op sweeps loaded it (1-minute load 10 to
+28), so frame times are rough; the before/after pairs ran alternately under the same load. Pictures and logs are on the dev
+machine under `tools/out/gore2/final/` (not in git).
+
+- **Tests** (clean worktree at `d38155ad`, Node 22): `tsc` clean, `npm run build` clean, Vitest 4,660 passed, 9 failed. The
+  same 9 fail on `origin/dev` 3897ab36 (which fails a 10th, `stand.test.ts`, that passes on the branch), so none is the gore
+  work's: the sound catalogue (11 ids), the net event classes, the damage-source credit rules (8 sources), the shop's
+  endless modes, the shotgun's aimed cone, key 8's table, the desert convoy, `mess.test.ts` (a heap falling 0.20 m where 0.3
+  is asked) and `stumps.test.ts` (no generic stump fit for the Spitter).
+- **`dist/`:** under `audio/music` only `manifest.json`; no file over 5 MB; no keys (two "AKIA" hits are base64 inside the
+  physics engine); the branch adds 25 burn sounds in `audio/sfx/burn/` (50 to 135 KB each, 2.2 MB).
+- **White phosphorus holes** (3a wired them, no picture existed): `burnaway-look.mjs` has a `wp` case (`BA_SMOKE=0` hides the
+  smoke for the picture); close up the specks eat dark holes into him from about 0.75 s, and by 1.2 s his body is the skinny
+  charred one. Its few flames read as hard yellow-orange blobs floating over him.
+- **Floor stains:** the dried-blood tiles had 3a's scorch fault: fixed (`10269166`). Pools and other stains are decals at
+  the hit point and were fine; the Test Range's and Outpost's ground sampled at 0, Outpost has flat floors at 0.95 and 1.15 m.
+- **Precise hits on burnt bodies:** 256 of 256 marked within a millimetre, as on plain corpses. **On sliced halves:** still
+  the loose box (`docs/notes/wounds.md`, "Final check"); not fixed.
+- **The shotgun's hitches:** in the smoke run the gore build had 12 to 25 frames a minute over 33 ms in the shotgun's stretch
+  where the starting point had 1 or 2. The cause was the precise hits' skin ray (a blast about 22 ms of a frame, 5 ms with
+  `?preciseHits=0`); `d38155ad` makes it 14 to 20 ms with the same results, and `b264e604` (after this check) +0.7 ms median
+  over `?preciseHits=0`. The smoke-run frame times below were measured before `b264e604`.
+- **Smoke run** (`tools/out/gore2/final/smoke.mjs`: the mode's own waves kept at 14, a player who cannot be hurt cycling
+  SMG, shotgun, Ultra Mag with the Hyper Mag Rebarrel, Sabot, Kiln, rocket and a WP rocket's cloud, 90 s, 1440x900 dpr 2):
+  no console errors in any run; every gun killed; up to 14 bodies burning with white phosphorus and 34 alight at once; no
+  body lost under the floor or with a broken position; joints never stretched past 0.13 m. Frame time (median / 99th
+  percentile, ms): Crucible 16.8 / 31.9, Endless Humans 16.6 / 22.6; at Chrome's 2x CPU throttle (about the M1) Crucible
+  27.4 / 84.3 and Endless Humans 17.4 / 41.8. Against the starting point in alternate runs (Crucible, 60 s): the game's own
+  work a frame about +1 ms at 1x and +3 to +5 ms at 2x, and more frames over 50 ms at 2x (120 to 403 against 113 to 123).
+- **Leak soak** (`SOAK_MODE=fixed`, the documented form and a copy that adds shotgun leg cuts, Sabot rounds, napalm and white
+  phosphorus): no leak. Over 14 rounds (528 kills) GPU memory is 538.8 MB at round 6 and 539.7 MB at 14, buffers level, the
+  JS heap +3 MB over those 8 rounds; one creep: 16 KB textures +12 in 300 kills (0.2 MB).
+- **Push:** `origin/dev` moved 9 commits since 3897ab36, so the branch no longer fast-forwarded; it was merged with the other
+  open threads (local `dev`, TIAMAT, the rocket mods, craters) and pushed on 2026-12-02. The co-op suite for that push is in
+  `docs/HANDOFF.md`.
+
 ## How the work is staffed
 
 Cheapest model that does the job well; Fable only for the most complex work (hard modelling, the AI-on-physics engineering),
