@@ -3,7 +3,9 @@
  * ids and whole numbers. Never the gore: each screen feeds this to the same damage model and makes its own.
  *
  * A point is in millimetres (what gore seeds a broken trunk's pieces from, src/gore/torso.ts, so every screen breaks it
- * the same way), a direction in 127ths, an amount and a force in tenths. The cause is not the whole `DamageInfo` a guest's
+ * the same way), a direction in 127ths, an amount and a force in tenths. A round that struck the skin (precise hits) carries
+ * its spot on the skin in the body's own bind-space millimetres; a hit sent only to be shown (`hitfx`) then leaves the
+ * world point out, and the screen puts it on its own copy of the body (`skinImpactWorld`). The cause is not the whole `DamageInfo` a guest's
  * claim carries (that one the host's damage model has to decide by): only what showing the hit needs.
  */
 import * as THREE from 'three';
@@ -14,6 +16,7 @@ import type { BlastOutcome } from '../../enemies/blast';
 import { newFacts, type HitFacts, type HitStop, type KillFacts } from '../../enemies/damage';
 import type { ReactionLevel } from '../../enemies/reactions';
 import { WEAPONS } from '../../weapons/data';
+import { skinImpactWorld } from '../../gore/surface';
 import { ENEMY_IDS, REGIONS } from './wire';
 
 const TYPES: readonly DamageType[] = ['bullet', 'pellet', 'explosive', 'melee', 'slash', 'fire', 'shock', 'crush', 'true'];
@@ -30,18 +33,25 @@ const SOURCES: readonly string[] = [...Object.keys(WEAPONS), ...ENEMY_IDS, 'blee
 const BIT = { gib: 1, pierces: 2, armorPiercing: 4, vaporize: 8, spill: 16, torso: 32 /* two bits */, slice: 128 } as const;
 
 /**
- * [type, bone, region, x, y, z, dx, dy, dz, amount, force, bits, source, load] and, for a cut along a plane, its normal.
- * `bone` and `region` are -1 when the hit had none.
+ * [type, bone, region, dx, dy, dz, amount, force, bits, source, load], then for a cut along a plane its normal, then the world
+ * point [x, y, z] (left out by `skinPoint`), then the spot struck (`packSurface`) if the round found one. `bone` and `region`
+ * are -1 when the hit had none. What follows the plane is told by its length: 3 a point, 5 a spot, 8 both.
  */
 export type WireHit = (number | string)[];
 
 const int = (value: number, scale: number, most: number): number => Math.max(-most, Math.min(most, Math.round(value * scale)));
 
-export function packHit(d: DamageInfo): WireHit {
+/**
+ * `skinPoint`: a hit sent only to be shown leaves its world point out when the round struck skin: the screen that shows it
+ * puts the point on its own copy of the body from the skin spot, which also lands it on that copy instead of where the
+ * host's body stood. Anything else (a kill, a cut, a strip in a bone's frame) keeps its point.
+ */
+export function packHit(d: DamageInfo, skinPoint = false): WireHit {
   const source = SOURCES.indexOf(d.source);
+  const surface = d.surface;
+  const onSkin = skinPoint && surface?.part === -1;
   const out: WireHit = [
     TYPES.indexOf(d.type), d.bone ?? -1, d.region ? REGIONS.indexOf(d.region) : -1,
-    int(d.point.x, 1000, 1e8), int(d.point.y, 1000, 1e8), int(d.point.z, 1000, 1e8),
     int(d.dir.x, 127, 127), int(d.dir.y, 127, 127), int(d.dir.z, 127, 127),
     int(d.amount, 10, 1e7), int(d.force, 10, 1e7),
     (d.gib ? BIT.gib : 0) | (d.pierces ? BIT.pierces : 0) | (d.armorPiercing ? BIT.armorPiercing : 0) | (d.vaporize ? BIT.vaporize : 0)
@@ -51,28 +61,52 @@ export function packHit(d: DamageInfo): WireHit {
   ];
   const n = d.slicePlaneNormal;
   if (n) out.push(int(n.x, 127, 127), int(n.y, 127, 127), int(n.z, 127, 127));
-  if (d.surface) out.push(...packSurface(d.surface));
+  if (!onSkin) out.push(int(d.point.x, 1000, 1e8), int(d.point.y, 1000, 1e8), int(d.point.z, 1000, 1e8));
+  if (surface) out.push(...packSurface(surface));
   return out;
 }
 
 const whole = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most;
 
-/** The damage back from the wire, or null for anything that is not one. `bones` is how many the struck rig has. */
-export function unpackHit(wire: unknown, bones = 256): DamageInfo | null {
-  if (!Array.isArray(wire) || wire.length < 14 || wire.length > 25) return null;
-  const [type, bone, region, x, y, z, dx, dy, dz, amount, force, bits, source, load] = wire as unknown[];
+/**
+ * The damage back from the wire, or null for anything that is not one. `bones` is how many the struck rig has. `body`: the
+ * copy a hit sent without its world point (`skinPoint`) is put on; without one such a hit is refused.
+ */
+export function unpackHit(wire: unknown, bones = 256, body?: { readonly mesh?: THREE.SkinnedMesh; readonly bones: readonly THREE.Bone[] }): DamageInfo | null {
+  if (!Array.isArray(wire) || wire.length < 11 || wire.length > 22) return null;
+  const [type, bone, region, dx, dy, dz, amount, force, bits, source, load] = wire as unknown[];
   if (!whole(type, 0, TYPES.length - 1) || !whole(bone, -1, 255) || !whole(region, -1, REGIONS.length - 1) || !whole(bits, 0, 255)
     || !whole(load, 0, LOADS.length - 1) || !whole(amount, 0, 1e7) || !whole(force, 0, 1e7)) return null;
-  for (const axis of [x, y, z]) if (!whole(axis, -1e8, 1e8)) return null;
   for (const axis of [dx, dy, dz]) if (!whole(axis, -127, 127)) return null;
   const name = typeof source === 'string' ? source.slice(0, 32) : whole(source, 0, SOURCES.length - 1) ? SOURCES[source]! : null;
   if (name === null) return null;
+  const sliced = (bits & BIT.slice) !== 0;
+  const tail = wire.length - 11 - (sliced ? 3 : 0);
+  if (tail !== 3 && tail !== SURFACE_LENGTH && tail !== 3 + SURFACE_LENGTH) return null;
+  const onSkin = tail === SURFACE_LENGTH, struck = tail !== 3;
+  let at = 11;
+  let normal: THREE.Vector3 | undefined;
+  if (sliced) {
+    const [nx, ny, nz] = wire.slice(at, at += 3) as unknown[];
+    if (!whole(nx, -127, 127) || !whole(ny, -127, 127) || !whole(nz, -127, 127)) return null;
+    normal = new THREE.Vector3(nx, ny, nz);
+    if (normal.lengthSq() < 1) return null;
+  }
+  const point = new THREE.Vector3();
+  if (!onSkin) {
+    const [x, y, z] = wire.slice(at, at += 3) as unknown[];
+    if (!whole(x, -1e8, 1e8) || !whole(y, -1e8, 1e8) || !whole(z, -1e8, 1e8)) return null;
+    point.set(x / 1000, y / 1000, z / 1000);
+  }
+  const surface = struck ? unpackSurface(wire.slice(at)) : undefined;
+  if (struck && !surface) return null;
+  if (onSkin) {
+    // On this screen's copy of the body: the spot on the skin, carried by the bone it was struck on.
+    if (!body || !whole(bone, 0, bones - 1) || surface!.part !== -1 || !skinImpactWorld(body.mesh, body.bones[bone], bone, surface!.point, point)) return null;
+  }
   const dir = new THREE.Vector3(dx as number, dy as number, dz as number);
   if (dir.lengthSq() < 1) dir.set(0, 1, 0);
-  const d: DamageInfo = {
-    amount: amount / 10, type: TYPES[type]!, point: new THREE.Vector3((x as number) / 1000, (y as number) / 1000, (z as number) / 1000),
-    dir: dir.normalize(), force: force / 10, source: name,
-  };
+  const d: DamageInfo = { amount: amount / 10, type: TYPES[type]!, point, dir: dir.normalize(), force: force / 10, source: name };
   if (bone >= 0 && bone < bones) d.bone = bone;
   if (region >= 0) d.region = REGIONS[region];
   if (bits & BIT.gib) d.gib = true;
@@ -82,35 +116,54 @@ export function unpackHit(wire: unknown, bones = 256): DamageInfo | null {
   if (bits & BIT.spill) d.spill = true;
   d.torso = TORSOS[(bits >> 5) & 3];
   d.load = LOADS[load];
-  const surfaceAt = bits & BIT.slice ? 17 : 14;
-  if (wire.length !== surfaceAt && wire.length !== surfaceAt + 8) return null;
-  if (bits & BIT.slice) {
-    const [nx, ny, nz] = wire.slice(14, 17) as unknown[];
-    if (!whole(nx, -127, 127) || !whole(ny, -127, 127) || !whole(nz, -127, 127)) return null;
-    const normal = new THREE.Vector3(nx, ny, nz);
-    if (normal.lengthSq() < 1) return null;
-    d.slicePlaneNormal = normal.normalize();
-  }
-  if (DevFlags.preciseHits && wire.length > surfaceAt) d.surface = unpackSurface(wire.slice(surfaceAt));
+  if (normal) d.slicePlaneNormal = normal.normalize();
+  if (DevFlags.preciseHits && surface) d.surface = surface;
   return d;
 }
 
-/** Surface coordinates in millimetres, normal in signed bytes, and what the ray touched. */
+/** How many numbers `packSurface` writes. */
+const SURFACE_LENGTH = 5;
+/** The skin's region bits a struck triangle can carry (Character's `WoundRegion`: one region, or all of them). */
+const MASKS = [1, 2, 4, 8, 16, 31] as const;
+/** Steps a side in the normal's octahedral square: as fine as 127ths a component (a third of a degree on average). */
+const OCT = 512;
+
+/**
+ * The spot a round struck: [x, y, z, normal, what], the point in millimetres (bind space on skin, the piece's own on armour),
+ * the normal folded onto an octahedron as one number (`OCT` steps a side), and what was struck as one number: on skin the
+ * index of its region bits in `MASKS` (0 to 5), a worn helmet 6, plate `k` 7 + k.
+ */
 export function packSurface(surface: SurfaceImpact): number[] {
   const { point, normal, part, mask } = surface;
-  return [int(point.x, 1000, 12000), int(point.y, 1000, 12000), int(point.z, 1000, 12000),
-    int(normal.x, 127, 127), int(normal.y, 127, 127), int(normal.z, 127, 127), part, mask];
+  const what = part === -1 ? Math.max(0, MASKS.indexOf(mask as typeof MASKS[number])) : part === -2 ? 6 : 7 + part;
+  return [int(point.x, 1000, 12000), int(point.y, 1000, 12000), int(point.z, 1000, 12000), packNormal(normal), what];
 }
 
 export function unpackSurface(value: unknown): SurfaceImpact | undefined {
-  if (!Array.isArray(value) || value.length !== 8) return undefined;
-  const [x, y, z, dx, dy, dz, part, mask] = value as unknown[];
+  if (!Array.isArray(value) || value.length !== SURFACE_LENGTH) return undefined;
+  const [x, y, z, folded, what] = value as unknown[];
   if (!whole(x, -12000, 12000) || !whole(y, -12000, 12000) || !whole(z, -12000, 12000)
-    || !whole(dx, -127, 127) || !whole(dy, -127, 127) || !whole(dz, -127, 127)
-    || !whole(part, -2, 31) || !whole(mask, 0, 31) || !(part === -1 ? [1, 2, 4, 8, 16, 31].includes(mask) : mask === 0)) return undefined;
-  const normal = new THREE.Vector3(dx, dy, dz);
-  if (normal.lengthSq() < 120 ** 2 || normal.lengthSq() > 134 ** 2) return undefined;
-  return { point: new THREE.Vector3(x / 1000, y / 1000, z / 1000), normal: normal.normalize(), part, mask };
+    || !whole(folded, 0, OCT * OCT - 1) || !whole(what, 0, 7 + 31)) return undefined;
+  const part = what < MASKS.length ? -1 : what === 6 ? -2 : what - 7;
+  return { point: new THREE.Vector3(x / 1000, y / 1000, z / 1000), normal: unpackNormal(folded, new THREE.Vector3()), part, mask: part === -1 ? MASKS[what]! : 0 };
+}
+
+const sign = (v: number): number => (v < 0 ? -1 : 1);
+
+/** A unit vector as one whole number: folded onto an octahedron and that square cut in `OCT` steps a side. */
+export function packNormal(v: THREE.Vector3): number {
+  const s = Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z) || 1;
+  let u = v.x / s, w = v.y / s;
+  if (v.z < 0) { const fu = (1 - Math.abs(w)) * sign(u), fw = (1 - Math.abs(u)) * sign(w); u = fu; w = fw; }
+  const step = (t: number): number => Math.max(0, Math.min(OCT - 1, Math.round((t + 1) / 2 * (OCT - 1))));
+  return step(u) * OCT + step(w);
+}
+
+export function unpackNormal(folded: number, out: THREE.Vector3): THREE.Vector3 {
+  let u = Math.floor(folded / OCT) / (OCT - 1) * 2 - 1, w = (folded % OCT) / (OCT - 1) * 2 - 1;
+  const z = 1 - Math.abs(u) - Math.abs(w);
+  if (z < 0) { const fu = (1 - Math.abs(w)) * sign(u), fw = (1 - Math.abs(u)) * sign(w); u = fu; w = fw; }
+  return out.set(u, w, z).normalize();
 }
 
 /** The host's findings about a hit: [amount, bits, plate, strength]. Strength is in hundredths. */

@@ -32,6 +32,11 @@ kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were 
 The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
 The host wrote the same entry point within a millimetre in the two-player proof.
 
+On the co-op wire the spot struck is five numbers (`packSurface`, `src/net/world/hitWire.ts`): the bind-space point in
+millimetres, the normal folded to one number (as fine as the old 127ths), and the part and region bits as one. A hit sent to a
+watching guest leaves its world point out when the round struck skin: the guest puts it on its own copy from the skin spot
+(`skinImpactWorld`), and gore's seeds for such a hit come from the skin spot (`seedOf`). See `docs/notes/coop.md`, "The events".
+
 ### What the skin ray costs
 
 The skin ray (`raySkin`, `src/gore/surface.ts`) finds the exact posed triangle a round strikes. Testing every triangle of
