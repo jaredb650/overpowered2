@@ -1135,7 +1135,7 @@ direct fire 0.5 s). The gates: `Comms.say` and `Comms.relay` (enemies/outpost/co
 own pain and dying lines, prisoners' answers), `say` and `shout` (enemies/attacks.ts: barks, attack calls, pain cries, the death
 cry, the scream on a lost limb; a choke from a throat wound still sounds), the commander's ambush radio blip, and audio's
 `vox_dying_human` on going mortal or down. The physical answers to a call still happen (a medic still comes to a downed man). Other
-men still talk about him. The screamed words to come: `BURN_LINES_HOOK` in comms.ts (empty; the script goes to the owner first).
+men still talk about him. His own words between the screams are the four burn concepts (`BURN_LINES_HOOK`), below, "Words".
 
 **Screams and sobs (3d): `src/audio/burnVoices.ts`** (driven by `reactions.ts`). On fire: `burn_scream` half the time,
 `burn_moan` 35%, `burn_death` 15%, take after take with 0.1 to 0.7 s of breath; once he has burnt through and is collapsing, only
@@ -1145,11 +1145,32 @@ nothing at all. The nearest 3 men in 55 m are heard; a voice keeps its man until
 the same take twice in a row (`variant` on `LoopOptions` picks the take); a freed voice goes to the next nearest. The voices follow
 their man.
 
+**Words (3d, 2026-12-02): the burn lines.** The owner's approved script (`docs/proposals/burn-lines-script.md`): 36 lines, each in
+both soldier voices, 72 clips in `public/audio/chatter/` made with Breeze TTS 2 (`docs/notes/voices.md`, "Burn lines"), rows of the
+chatter table with the criterion `burnt: true` and a `hold` (seconds the take lasts). Four concepts (`enemies/burnt.ts`
+`BURN_CONCEPTS`): `burnFire` on fire, `burnWP` on fire with white phosphorus (`burnKind === 'wp'`), `burnDown` burnt and out of the
+fight, `burnLast` as he dies. `audio/burnVoices.ts` decides when, as one of his takes: on fire a take is words with chance 0.3
+(`FIRE_WORDS_CHANCE`), never right after words and only `FIRE_WORDS_GAP` = 6 s after his last line ended, which makes about 1 take
+in 5; burnt and down a sob is words with chance 0.35, 10 s apart (`DOWN_WORDS_GAP`), about 1 sob in 4; at his death his last words
+instead of the dying take with chance 0.5 (`LAST_WORDS_CHANCE`), unless his head or body went to pieces. It asks the host's comms
+(`burnSpeech`, `Comms.burnLine` in enemies/outpost/comms.ts), which picks the row (`chatter/burnRows.ts`): never the line he said
+last, never a sentence inside its `SAME_*_TEXT_GAP` window (15 s shouted, 45 s on the radio), a radio-call row (9, 10, 18, 29 to
+32, 34) only when the net is free (`RADIO_MIN_GAP`, and it then holds the net), "Alpha... Alpha, I'm..." only from an Alpha man.
+The line is said at once or not at all, outside his squad's turn (a man on fire does not wait to be heard), from his body in his
+own voice; no take (voices off) means he screams instead. A dead man's last words use his name, voice and squad kept at his death
+for 3 s. Death or a big hit cuts a line in the air, even past the text's reading speed. The chatter voices (ui/hud/voices.ts) ask
+`burnVoiceGate` before playing a burn line: the man's slot among the nearest 3 is held, his scream stopped, for the row's `hold`;
+with all three held by nearer men the line is words on the feed only. So words and screams share `BURN_VOICE_CAP`: never a fourth.
+A burnt man still says none of his normal lines. `?burnaudio=0` turns the words off with the rest.
+
 **Co-op.** Nothing new goes on the wire. Every screen hears the fires it draws (world fire, clouds and burning are synced already)
 and runs the voices from its own copies (burning and `downed` are synced). The chatter mute is the host's, which decides every
 line. A guest's copy has no `burnCooked`, so it marks a man burnt after 1.25 s on fire it has seen (`BURNT_SECONDS`); it only
 decides whether that guest hears him sob. A man set alight on the host by a teammate's napalm sounds ordinary on a guest's screen
-unless he is in a napalm fire or a cloud there (`burnKind` is not sent).
+unless he is in a napalm fire or a cloud there (`burnKind` is not sent). The burn lines are the host's: they reach a guest as any
+chatter row (net/world/chatter.ts, the row and voice ids it already sends), and the guest's gate gives them one of its own nearest
+three voices or leaves them as words. A guest's dying man waits 0.4 s (`GUEST_LAST_WORDS_WAIT`) for the host's last words before
+his dying take.
 
 **Proof (2026-12-02, at the commit that added them).** `tools/scripts/burn-audio.mjs` records the game's master output to a file
 and prints, every quarter second, its level, each fire loop heard (kind, metres, level at the ear) and each burning man's voice,
@@ -1169,6 +1190,30 @@ checks a guest hears it all.
 taking a far one's place), `src/audio/burnVoices.test.ts` (scream against sob, the dying takes, the cap of 3, no take twice in a
 row, silence for zombies, machines, bosses and a burnt man still fighting), `src/enemies/burnt.test.ts` (the mark, and that a
 burnt man's `Comms.say`, `relay`, `say` and `shout` put out nothing while his mates still speak).
+
+**Proof of the words (2026-12-02).** `tools/scripts/burn-lines.mjs` (Kill House, the waves left running for fresh men, the player
+unhurt) logs every take, every line and every burn voice heard, ten times a second:
+- Napalm as in play, 3 rounds of 6 men (they burn through and die in a few seconds): 15 takes, 7 lines while burning, 4 last words.
+- 3 men held burning with napalm for 60 s: 28 screams, 6 lines (about 1 in 6); white phosphorus for 40 s: 17 screams, 7 `burnWP`
+  lines; burnt, fire out and down for 80 s: 30 sobs, 9 `burnDown` lines (about 1 in 4).
+- 8 burning men shot dead: 4 last words, 3 dying takes, 1 never heard.
+- Never two lines running for a man; the shortest gap from a line's end to his next was 7.4 s on fire, 12.3 s down. At most 3 burn
+  voices at any sample (takes playing plus burn clips playing); 42 burn lines in all, 10 of them radio calls; normal lines by
+  burning or burnt men: 0.
+- Co-op: `coop-all.mjs --only burn-lines` (new, `tools/scripts/coop-burn-lines.mjs`; Endless Humans, 2 players, loopback): three
+  soldiers kept burning 40 s, then shot through the chest with the host's dice set for last words: the host said 10 burn lines (7 on
+  fire, 3 last words), the guest got all 10 as the same row in the same voice from the same man and gave all 10 a voice, at most 3
+  burn voices on either screen: 7 of 7 checks. A guest drops a man's copy the moment it hears of his kill, so last words found no
+  body: `Replicas.keepBody`/`body` keep the last 16 killed (net/world/replicas.ts, hits.ts) and the chatter path looks there
+  for burn rows only. The rest of the gore lane passes (precise-hits, gore-shots, gore-limbs, gore-burn-torso, burn-audio,
+  burn-posture, wp-burn, led); gore-bytes fails on a buzzsaw hit's size, as it does at the branch start.
+
+**Tests of the words:** `src/audio/burnVoices.test.ts` (the shares over long runs with the owner's take lengths, never two lines
+running, the gaps, white phosphorus, last words about 1 in 2 with no dying take under them, the cap with six burning men and a
+fourth line refused, a guest's wait for the host's last words, `?burnaudio=0`), `src/enemies/outpost/chatter/burnLines.test.ts` (the
+36 rows and 72 clips, the row picker, never his last line, the repeat windows, radio spacing, a dead man's last words, the cut, a
+guest, no take, `?burnaudio=0`), `src/ui/hud/voices.test.ts` (the chatter voices ask the gate), and the existing tier tests skip the
+burn rows.
 
 ## Squad comms voices
 

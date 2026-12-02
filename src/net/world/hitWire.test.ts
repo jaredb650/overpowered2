@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { DamageInfo } from '../../core/contracts';
 import { newFacts, type HitFacts } from '../../enemies/damage';
 import { planGib } from '../../gore/torso';
-import { packFacts, packHit, packKill, unpackFacts, unpackHit, unpackKill } from './hitWire';
+import { seedOf } from '../../gore/torso';
+import { packFacts, packHit, packKill, packNormal, unpackFacts, unpackHit, unpackKill, unpackNormal } from './hitWire';
 
 const round = (extra: Partial<DamageInfo> = {}): DamageInfo => ({
   amount: 26.4, type: 'pellet', point: new THREE.Vector3(12.3456, 1.2071, -48.9912), dir: new THREE.Vector3(0.6, -0.1, -0.79).normalize(),
@@ -56,11 +57,85 @@ describe('a hit on the wire', () => {
   it('refuses anything that is not a hit', () => {
     const good = packHit(round());
     for (const junk of [null, 'hit', [], good.slice(0, 5), [...good, 1, 2, 3, 4], good.map(() => 'x'), good.map((v, i) => (i === 0 ? 99 : v)), good.map((v, i) => (i === 3 ? 1e12 : v)),
-      good.map((v, i) => (i === 6 ? 0.5 : v)), good.map((v, i) => (i === 12 ? 9999 : v))]) expect(unpackHit(junk), JSON.stringify(junk)).toBeNull();
+      good.map((v, i) => (i === 6 ? 0.5 : v)), good.map((v, i) => (i === 9 ? 9999 : v)), good.map((v, i) => (i === 8 ? 256 : v)), [...good.slice(0, 11), 1, 2]]) expect(unpackHit(junk), JSON.stringify(junk)).toBeNull();
     expect(unpackFacts([1, 2, 3])).toBeNull();
     expect(unpackFacts([1, 7, 0, 0])).toBeNull();
     expect(unpackFacts(['a', 0, 0, 0])).toBeNull();
     expect(unpackKill('junk')).toEqual({ blast: null, shatter: false, heavyHead: false, wound: 0 });
+  });
+});
+
+/** A body of one bone (index 1 under a root) with a skinned mesh, posed away from its bind: what a guest's copy is. */
+function body() {
+  const root = new THREE.Bone(), arm = new THREE.Bone();
+  root.add(arm);
+  arm.position.set(0.1, 1.3, 0);
+  root.updateMatrixWorld(true);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.21, 1.25, 0.08], 3));
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([1, 0, 0, 0], 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0], 4));
+  const mesh = new THREE.SkinnedMesh(geometry);
+  const group = new THREE.Group();
+  group.add(mesh, root);
+  group.position.set(12, 0, -40);
+  group.rotation.y = 0.7;
+  group.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton([root, arm]));
+  arm.rotation.set(0.4, -1.1, 0.9);
+  root.position.y = 0.05;
+  group.updateMatrixWorld(true);
+  return { mesh, bones: [root, arm] };
+}
+
+describe('a hit on the skin, sent only to be shown', () => {
+  const skin = { point: new THREE.Vector3(0.21, 1.25, 0.08), normal: new THREE.Vector3(0.3, -0.2, 0.93).normalize(), part: -1, mask: 2 };
+  const onSkin = (extra: Partial<DamageInfo> = {}) => round({ type: 'bullet', source: 'buzzsaw', bone: 1, region: 'chest', surface: skin, ...extra });
+
+  it('leaves its world point out and puts it on this screen\'s copy of the body, where the copy draws that spot', () => {
+    const copy = body();
+    const wire = packHit(onSkin(), true);
+    expect(wire.length).toBe(16);
+    const got = unpackHit(JSON.parse(JSON.stringify(wire)), 2, copy)!;
+    const drawn = copy.mesh.getVertexPosition(0, new THREE.Vector3()).applyMatrix4(copy.mesh.matrixWorld);
+    expect(got.point.distanceTo(drawn)).toBeLessThan(0.001);
+    expect(got.surface!.point.distanceTo(skin.point)).toBeLessThan(0.001);
+    expect(got.surface!.normal.angleTo(skin.normal)).toBeLessThan(0.01);
+    expect(got.surface!.mask).toBe(2);
+    // Without a body to put it on it is no hit; a kill, a cut or a strip keeps its world point.
+    expect(unpackHit(wire, 2)).toBeNull();
+    expect(unpackHit(packHit(onSkin()), 2)!.point.distanceTo(round().point)).toBeLessThan(0.001);
+    // Armour keeps its world point (the piece may be gone on this screen).
+    expect(packHit(onSkin({ surface: { ...skin, part: 2, mask: 0 } }), true).length).toBe(19);
+  });
+
+  it('seeds the gore the same on every screen: from the spot on the skin', () => {
+    const host = onSkin({ torso: 'crack' });
+    const shown = unpackHit(packHit(host, true), 2, body())!;
+    const killed = unpackHit(packHit(host), 2)!;
+    expect(seedOf(shown)).toBe(seedOf(host));
+    expect(seedOf(killed)).toBe(seedOf(host));
+    expect(planGib(shown, shown.force)).toEqual(planGib(host, host.force));
+  });
+
+  it('is smaller than the hit without the skin spot was', () => {
+    const facts: HitFacts = { ...newFacts(), amount: 26.4, level: 'stagger', strength: 0.42 };
+    const plain = { t: 'hitfx', u: 431, by: 1, h: 1234, a: 0, f: packFacts(facts), d: packHit(round({ type: 'bullet', source: 'buzzsaw', bone: 1 })) };
+    const precise = { ...plain, d: packHit(onSkin(), true) };
+    expect(bytes(precise)).toBeLessThanOrEqual(bytes(plain) + 8);
+  });
+
+  it('carries a normal as one number as finely as 127ths a component', () => {
+    let worst = 0;
+    for (let i = 0; i < 4000; i++) {
+      const v = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize();
+      worst = Math.max(worst, unpackNormal(packNormal(v), new THREE.Vector3()).angleTo(v));
+    }
+    for (const v of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [0, -1, 0]]) {
+      const axis = new THREE.Vector3(...v);
+      worst = Math.max(worst, unpackNormal(packNormal(axis), new THREE.Vector3()).angleTo(axis));
+    }
+    expect(worst).toBeLessThan(0.5 * Math.PI / 180);
   });
 });
 

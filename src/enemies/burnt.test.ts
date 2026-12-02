@@ -98,7 +98,7 @@ describe('a burnt man says nothing of his own', () => {
   }
 
   it('no reload calls, callouts, radio reports, screams of his own or relayed words; others still talk about him', () => {
-    expect(BURN_LINES_HOOK.size).toBe(0);
+    expect([...BURN_LINES_HOOK].sort()).toEqual(['burnDown', 'burnFire', 'burnLast', 'burnWP']);
     const { w, heard, soldiers, comms } = world();
     const squad = new OutpostSquad(1, 'Alpha', {} as Outpost);
     const burning = soldier(squad, soldiers, 0, { burning: 4 });

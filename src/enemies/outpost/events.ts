@@ -31,7 +31,9 @@ export type CommsKind =
   | 'shieldUp' | 'stackOn' | 'shieldPush' | 'breakOut' | 'shieldFlanked' | 'shieldDown' | 'merge'
   // Combined-arms vehicle, ordnance, and air-ground pilot radio concepts.
   | 'vehSpotted' | 'ordnance' | 'vehHijack' | 'vehRoadkill' | 'vehAir' | 'vehArmor' | 'groundAirCall'
-  | 'airInbound' | 'airStrike' | 'airDogfight' | 'airEvade' | 'airDown' | 'airSplash';
+  | 'airInbound' | 'airStrike' | 'airDogfight' | 'airEvade' | 'airDown' | 'airSplash'
+  // A burnt man's own words (gore overhaul 2, stage 3d; enemies/burnt.ts): only he says them, between his screams and sobs.
+  | 'burnFire' | 'burnWP' | 'burnDown' | 'burnLast';
 
 export interface CommsLine {
   kind: CommsKind;

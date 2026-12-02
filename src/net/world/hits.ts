@@ -174,13 +174,13 @@ export class Hits implements WorldModule {
     // A permanent wound needs to reach every guest, including the shooter who only predicted the ordinary hit.
     if (damage.torso === 'blowout' && !result.killed) w.send({ t: 'torsoOpen', u: enemy.uid, d: packHit(damage) });
     if (shooter === null) {
-      w.send({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage) });
+      w.send({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) });
       return;
     }
     // A guest's claim. The shooter drew it when it fired: it gets the answer and no picture. Everyone else gets the hit.
     const claim = damage.claim;
     if (typeof claim === 'number' && Number.isInteger(claim) && claim > 0 && claim <= 0xffff) w.send({ t: 'ack', c: claim, u: enemy.uid, h, a, f, k: result.killed ? 1 : 0 }, shooter);
-    if (w.session.lobby.players.length > 2) w.relay({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage) }, shooter);
+    if (w.session.lobby.players.length > 2) w.relay({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage, true) }, shooter);
     // And the host's own screen, which the guest's gun never drew on: the blood or the sparks where it landed.
     w.ctx.combat.remoteHit?.(enemy, damage, result);
   }
@@ -257,7 +257,10 @@ export class Hits implements WorldModule {
     this.seen.deaths++;
     enemy.predead = 0;
     try { manager.replayDeath(enemy, damage, damage.gib === true, told, null); }
-    finally { this.replicas.map.delete(uid); }
+    finally {
+      this.replicas.keepBody(uid);
+      this.replicas.map.delete(uid);
+    }
   }
 
   /** Guest: a copy this player's hit dropped for dead is not dead on the host: it gets up, as from any knockdown. */
@@ -424,7 +427,7 @@ export class Hits implements WorldModule {
     // Not drawn here yet (this came reliably, its first state did not): kept a moment for it, not dropped.
     if (!enemy) { this.replicas.whenSeen(value.u, () => this.hitfxIn(value)); return; }
     if (!enemy.alive || this.replicas.dead.has(value.u)) return;
-    const damage = unpackHit(value.d, enemy.char.rig.bones.length);
+    const damage = unpackHit(value.d, enemy.char.rig.bones.length, enemy.char);
     const facts = unpackFacts(value.f, this.facts);
     if (!damage || !facts) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
@@ -498,6 +501,7 @@ export class Hits implements WorldModule {
       ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: enemy?.isBoss === true, head: value.head === true });
       this.toldKill.delete(value.uid);
       this.onKill.delete(value.uid);
+      this.replicas.keepBody(value.uid);
       this.replicas.map.delete(value.uid);
     }
   }
