@@ -11,7 +11,7 @@ import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
-  type SurfaceKind,
+  type RadialBand, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
@@ -278,6 +278,8 @@ const joltOf = (force: number, mass: number): number =>
   clamp((force * DevFlags.force) / MuscleTuning.joltFull) ** MuscleTuning.joltCurve * massShare(mass, MuscleTuning.joltMassExp);
 
 const MAX_STAKES = 3;
+/** Seconds a cut limb must have flown before a travelling blast wave's later bands may throw it again (`Gore.blast`). */
+const WAVE_LIMB_AGE = 0.25;
 
 /** Where a ray enters a box, in metres along it, or -1 if it misses. 0 from inside. */
 function rayBox(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, lo: THREE.Vector3, hi: THREE.Vector3): number {
@@ -605,8 +607,8 @@ export class Gore implements GoreSystem {
   private stoodFrame = -1;
   private stood = 0;
   private readonly onPreStep = (dt: number): void => this.preStep(dt);
-  private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number): void =>
-    this.blast(center, radius, strength);
+  private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void =>
+    this.blast(center, radius, strength, band);
 
   constructor(private readonly ctx: Ctx) {
     this.blood = new BloodField(ctx);
@@ -721,6 +723,7 @@ export class Gore implements GoreSystem {
     this.ready = true;
     this.ctx.physics.preStep.add(this.onPreStep);
     this.ctx.physics.radialListeners.add(this.onRadial);
+    this.ctx.physics.bandListeners?.add(this.onRadial);
     // "Clear at wave break": the floor is swept when the wave ends. Each screen sweeps its own.
     this.ctx.events.on?.('wave:clear', () => {
       if (messBudget().clearAtBreak) this.sweep();
@@ -3705,14 +3708,15 @@ export class Gore implements GoreSystem {
    * shape query only sees colliders from the last step, so anything woken just now is invisible to it. The
    * same goes for an enemy the blast killed a moment ago in this very frame.
    */
-  blast(center: THREE.Vector3, radius: number, strength: number): void {
+  blast(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few: the fireball covers the change.
+    const inner = band ? band.inner : 0;
     for (let n = 0; n < 6 && this.farBodies.length > 0; n++) {
       let near: FarBody | null = null;
-      let best = radius;
+      let best = band ? Math.min(radius, band.outer) : radius;
       for (const f of this.farBodies) {
         const d = f.rag.center.distanceTo(center);
-        if (f.sinking < 0 && d < best) {
+        if (f.sinking < 0 && d < best && d >= inner) {
           best = d;
           near = f;
         }
@@ -3721,28 +3725,37 @@ export class Gore implements GoreSystem {
     }
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
-      if (b.sinking < 0 && b.rag) this.throwFromBlast(b, b.rag, center, radius, strength);
+      if (b.sinking < 0 && b.rag) this.throwFromBlast(b, b.rag, center, radius, strength, band);
     }
+    // A limb cut off by this same blast already left with its own speed. Thrown again it crossed the map. A travelling
+    // wave (`band`) cut it off a step or two ago, when its front got there, so there the limb must be older than that.
+    const limbAge = band ? WAVE_LIMB_AGE : 0;
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i]!;
-      // A limb cut off by this same blast already left with its own speed. Thrown again it crossed the map.
-      if (l.sinking < 0 && l.rag.age > 0) this.throwFromBlast(l, l.rag, center, radius, strength);
+      if (l.sinking < 0 && l.rag.age > limbAge) this.throwFromBlast(l, l.rag, center, radius, strength, band);
     }
     this.enforceBudget();
   }
 
-  private throwFromBlast(target: PinTarget, rag: Rag, center: THREE.Vector3, radius: number, strength: number): void {
+  private throwFromBlast(target: PinTarget, rag: Rag, center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     const distance = rag.center.distanceTo(center);
     if (distance > radius) return;
+    // A travelling wave (Physics.radialBand) throws a body when its front gets there, and once: thrown, it flies on into
+    // the wave's next band.
+    if (band) {
+      if (distance < band.inner || distance >= band.outer || rag.waveId === band.id) return;
+      rag.waveId = band.id;
+    }
     // Physics.radialImpulse throws a chain with no muscles itself, after this.
     rag.pushed = true;
     // With no room a wake only swaps places with a chain already moving, and that one comes back at rest.
     if (!rag.active && !this.hasRoom(target)) return;
     // A chain that has already stepped is in the query structures, so Physics finds it, but what it applies from
     // inside that query is lost (see `docs/notes/gore.md`). The muscle layer throws its own, along one line.
-    if (!rag.active || rag.age <= 0 || rag.muscle) {
+    // A wave's band throws every chain itself, whole: Physics leaves ragdolls alone then.
+    if (band || !rag.active || rag.age <= 0 || rag.muscle) {
       this.wake(target);
-      rag.radialImpulse(center, radius, strength);
+      rag.radialImpulse(center, radius, strength, band?.top);
     }
     // Thrown again, it starts its fall again: on the time from its death the ragdoll budget froze a body a second grenade
     // had thrown 2 m up.

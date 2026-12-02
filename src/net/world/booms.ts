@@ -149,7 +149,8 @@ export class Booms {
     // What a guest's blast does to the host's vehicles is a claim of its own (claims.ts `vhit`), not this drawing.
     ctx.fx.explosion(at, { radius: value.radius, kind, scale });
     for (const sound of def.sounds) ctx.audio.play(sound.id, { ...sound, position: at });
-    ctx.physics?.radialImpulse?.(at, value.radius * 1.35, def.impulse * value.radius);
+    // A blast whose wall travels throws what lies loose here as the wall passes, as it does on the shooter's screen.
+    if (!ctx.combat?.pressureWave?.(at, kind, value.radius)) ctx.physics?.radialImpulse?.(at, value.radius * 1.35, def.impulse * value.radius);
     const near = ctx.player.eye.distanceTo(at);
     if (near < value.radius * 4) ctx.camera.addTrauma(0.35 * (1 - near / (value.radius * 4)));
   }

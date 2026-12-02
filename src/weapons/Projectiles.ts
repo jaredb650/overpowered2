@@ -161,6 +161,8 @@ export interface Projectile {
   wp: boolean;
   /** Howitzer cluster shell: bursts ~7 m short of targets/walls into an 18-bomblet carpet (cluster.ts). */
   cluster: boolean;
+  /** The Rocket's thermobaric round: drawn with its own warhead (ProjectileVisuals). Its blast is its `blastKind`. */
+  thermo: boolean;
   /** Heavy bomber CBU-105 aerial cluster canister: bursts ~28 m above ground into 52 heavy AP submunitions. */
   aerialCluster: boolean;
   /** BLU-121/B thermobaric fuel-air warhead: juiced-up howitzer blast, Tier-3 destruction, massive knockback. */
@@ -207,7 +209,7 @@ function createProjectile(): Projectile {
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
-    blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
+    blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
@@ -371,6 +373,7 @@ export class Projectiles {
     p.flak = spec.flak ?? false;
     p.wp = spec.wp ?? false;
     p.cluster = spec.cluster ?? false;
+    p.thermo = spec.thermo ?? false;
     p.aerialCluster = spec.aerialCluster ?? false;
     p.thermobaric = spec.thermobaric ?? false;
     p.bomb = spec.bomb ?? false;
@@ -438,6 +441,7 @@ export class Projectiles {
     p.traveled = 0;
     p.wp = false;
     p.cluster = false;
+    p.thermo = false;
     p.aerialCluster = false;
     p.thermobaric = false;
     p.bomb = false;
@@ -1376,12 +1380,10 @@ export class Projectiles {
       // Run Combat.explode with 'thermobaric' blast rings and worldObject=true to skip duplicate FX/audio/world damage.
       b.kind = 'thermobaric';
       b.worldObject = true;
+      // Its wall of air travels (EXPLOSIONS.thermobaric.wave, pressure.ts): bodies are struck and thrown as it reaches them,
+      // and ragdolls and debris out to 1.5 radii as it passes, where one impulse used to throw it all on this frame.
       this.combat.explode(at, b);
       b.worldObject = undefined;
-      if (!p.ghost && !p.cosmetic) {
-        // Extra fuel-air overpressure impulse across the full 48 m radius to toss vehicles, ragdolls & debris.
-        c.physics?.radialImpulse?.(at, radius * 1.5, def.impulse * radius);
-      }
       return;
     }
 

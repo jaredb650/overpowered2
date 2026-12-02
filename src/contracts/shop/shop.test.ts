@@ -148,7 +148,8 @@ describe('locks', () => {
     // Every mod for sale has its line, the AP and HP rounds among them.
     for (const id of MOD_ORDER) expect(MOD_WARES[id].lore.length, id).toBeGreaterThan(40);
     expect(modOffers(view({})).filter(o => MODS[o.act.id as ModId].slot === 'ammo').length)
-      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2);
+      // ...and the Rocket's two special warheads, white phosphorus and thermobaric, which share the launcher's ammo slot.
+      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 2);
     const rows = weaponOffers(view({ cleared: 0, credits: 0 }));
     expect(rows.find(o => o.act.id === 'smg')!.why).toBe('Issued');
     expect(rows.find(o => o.act.id === 'piledriver')!.why).toBe(`Released after wave ${WEAPON_WARES.piledriver!.wave}`);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../../core/math';
-import type { ExplosionKind, ExplosionOptions } from '../../core/contracts';
+import type { ExplosionKind, ExplosionOptions, SurfaceKind } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import { hot, type Rgb } from '../layers/shared';
@@ -50,6 +50,34 @@ interface Recipe {
   light: THREE.ColorRepresentation;
   lightGain: number;
   flash: Rgb;
+  /** A shell that lands in the ground: a fountain of earth thrown up and out, taking its colour from the floor it struck. */
+  fountain?: Fountain;
+}
+
+/**
+ * A wall of air that travels (layers/shockwall.ts). `speed` is metres a second and must be the kind's
+ * `EXPLOSIONS[kind].wave.speed` where the kind has a wave (weapons/pressure.ts throws bodies as it passes; a test holds
+ * the two together). `reach` is how far it is drawn, in blast radii.
+ */
+export interface WallSpec {
+  speed: number;
+  reach: number;
+  /** Radius it is first seen at, in blast radii: the edge of the fireball it comes out of. */
+  start: number;
+  opacity: number;
+  refraction: number;
+  /** 0..1, how much of the fireball's colour its first moments carry. */
+  warmth: number;
+  /** Rings of dust it lifts off the floor on its way out. */
+  dustRings: number;
+}
+
+interface Fountain {
+  /** Metres a second the middle of the column leaves the ground at, for a blast of the recipe's `base` radius. */
+  speed: number;
+  /** Puffs of earth in the column and its crown, and thrown chunks. */
+  puffs: number;
+  chunks: number;
 }
 
 const ROCKET: Recipe = {
@@ -209,32 +237,33 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     lightGain: 1,
   },
   /**
-   * 105 mm Howitzer (shoulder-fired & mech arm): rolling orange fireball, bright incandescent core, shower of burning debris
-   * and rising glowing embers, brief lingering flames above the crater, warm fiery light, and wispy smoke/dust behind it —
-   * clearly punchier and fierier than `finisher` dust, yet smaller and quicker than the mech missile's `megaBlast`.
+   * 105 mm high explosive (the Howitzer in hand and on the mech arm, the AC-130's, TIAMAT's, the batteries'): an
+   * artillery shell landing, not a fire. A white flash gone in a few frames and a small quick fireball, then the ground it
+   * struck thrown up in a column and out in a crown (`fountain`: earth on dirt, grey dust and chips on anything else), a
+   * ring of dust along the floor and a fast shock front (`SHOCK_WALLS.howitzer`, drawn only).
    */
   howitzer: {
     ...ROCKET,
     base: 13.5,
-    chips: [[CHIP.yellow, 80], [CHIP.amber, 70], [CHIP.orange, 65], [CHIP.red, 45]],
+    chips: [[CHIP.amber, 12], [CHIP.orange, 8]],
     hellfire: false,
     shockReach: 0.78,
     shockLife: 0.14,
     shockCut: 0.75,
-    sparks: 72,
-    sparkColor: SPARK.yellow,
+    sparks: 30,
+    sparkColor: SPARK.amber,
     fire: FLAME,
-    fireScale: 1.12,
-    fireLife: 1.85,
-    lingerFlames: 10,
-    smoke: 6,
-    debris: 36,
+    fireScale: 0.3,
+    fireLife: 0.8,
+    smoke: 4,
+    debris: 18,
     dust: true,
-    scorch: 0.55,
-    embers: 60,
-    light: 0xff7a22,
-    lightGain: 1.65,
+    scorch: 0.5,
+    embers: 8,
+    light: 0xffb878,
+    lightGain: 1.25,
     flash: FIRE.core,
+    fountain: { speed: 33, puffs: 44, chunks: 110 },
   },
   /**
    * BLU-121/B Thermobaric ("Fuel-Air") Bomb: juiced-up 105 mm Howitzer blast — snapping shockwave,
@@ -264,6 +293,25 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     lightGain: 2.4,
     flash: FIRE.core,
   },
+  /**
+   * The Rocket's thermobaric round (`rocketThermo`): a moderate fireball and little fire after it, because the round is
+   * its wall of air (`SHOCK_WALLS.thermoRocket`). Pale chips and dust, few sparks.
+   */
+  thermoRocket: {
+    ...ROCKET,
+    base: 13,
+    chips: [[CHIP.amber, 30], [CHIP.orange, 22], [CHIP.greyLight, 18]],
+    shockReach: 0,
+    sparks: 24,
+    fireScale: 0.58,
+    fireLife: 1.2,
+    smoke: 3,
+    debris: 14,
+    scorch: 0.3,
+    embers: 10,
+    light: 0xffa050,
+    lightGain: 1.3,
+  },
   nuke: { ...ROCKET, base: 60, hellfire: true },
   acid: {
     ...ROCKET,
@@ -289,6 +337,16 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
 };
 
 export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = RECIPES;
+
+/**
+ * The blasts that are seen to send a wall of air out. The thermobaric rocket's and the fuel-air bomb's throw bodies as
+ * they pass (their `speed` is the gameplay wave's); the 105's is a fast front that is only drawn.
+ */
+export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>>> = {
+  thermoRocket: { speed: 46, reach: 1.75, start: 0.1, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5 },
+  thermobaric: { speed: 95, reach: 1.9, start: 0.16, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6 },
+  howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
+};
 
 export function hasExplosionRecipe(kind: string): kind is ExplosionRecipeKind {
   return kind in RECIPES;
@@ -408,6 +466,96 @@ function shockSphere(core: FxCore, x: number, y: number, z: number, radius: numb
   core.shock.add(x, y, z, white, core.now, r.shockLife, 0.4, radius * r.shockReach, 1, r.shockCut);
 }
 
+/** Pale dust the wall lifts, and what a shell throws up from a floor that is not earth. */
+const WALL_DUST = hot(0xb4b6b8, 0.95);
+const EARTH = { puff: hot(0x8a7964, 0.95), dark: hot(0x5e5246, 0.95), chunk: CHIP.dirt, grit: hot(0x7a6a55, 0.8) };
+const RUBBLE = { puff: hot(0xa3aab2, 0.95), dark: hot(0x747c86, 0.95), chunk: CHIP.debris, grit: CHIP.grey };
+
+/**
+ * The wall of air leaving a blast: the sphere itself, the line it draws along the floor, and rings of dust that each
+ * start when the wall gets to them. All of it is booked here, on the frame of the blast, and runs on the world clock.
+ */
+function shockWall(core: FxCore, x: number, y: number, z: number, R: number, floor: number, nearFloor: boolean, w: WallSpec): void {
+  const now = core.now;
+  const reach = R * w.reach;
+  const start = R * w.start;
+  const life = (reach - start) / w.speed;
+  core.walls.add(x, y, z, now, w.speed, reach, floor, w.opacity, w.refraction, start, w.warmth);
+  // A second, thinner shell a constant step behind the first gives the wall its thickness.
+  const gap = 0.1 * R;
+  core.walls.add(x, y, z, now, w.speed, reach - gap, floor, w.opacity * 0.5, w.refraction * 0.5, start - gap, w.warmth);
+  if (!nearFloor) return;
+  // The ring layer's curve 0.3 is all but a straight line, so the line on the floor keeps under the wall's skirt.
+  core.waves.add(x, floor + 0.07, z, 0, 1, 0, core.waveColor, 0.5 * w.opacity, now, life, reach, 0.012, 0.3, 0);
+  const s = core.smoke;
+  for (let j = 0; j < w.dustRings; j++) {
+    const r = start + (reach - start) * ((j + 0.6) / w.dustRings);
+    const birth = now + (r - start) / w.speed;
+    // Fewer and bigger the further out, so every ring costs about the same and the far ones still close.
+    const n = Math.min(40, Math.max(8, Math.round(r * 1.5)));
+    const fade = 1 - 0.55 * (j / w.dustRings);
+    // A bomb's rings are a hundred metres round: its puffs are fewer to the metre and bigger for it.
+    const size = Math.max(0.5, 0.05 * R + 0.022 * r) * (1 + Math.max(0, r - 26) * 0.012);
+    const out = w.speed * 0.2 * fade;
+    const turn = rand(0, 6.2832);
+    for (let i = 0; i < n; i++) {
+      const a = turn + (i / n) * 6.2832 + rand(-0.18, 0.18);
+      const c = Math.cos(a);
+      const d = Math.sin(a);
+      s.begin(WALL_DUST, 0.24 * fade * w.opacity, birth, rand(0.45, 0.9), size * 0.6, size * 1.7, 3.4, 0.5, 0.3, SmokeMode.Lit);
+      s.add(x + c * r, floor + size * 0.25, z + d * r, c * out, rand(0.3, 1.2), d * out, rand(-1, 1));
+    }
+  }
+}
+
+/**
+ * What a shell landing throws up: a column of earth straight up, a crown rolling out of its top, and chunks on long
+ * arcs. Brown where the floor is dirt, grey dust and broken stone on anything else. Gone inside three seconds.
+ */
+function fountain(core: FxCore, x: number, z: number, floor: number, R: number, scale: number, f: Fountain, base: number, surface: SurfaceKind): void {
+  const pal = surface === 'dirt' ? EARTH : RUBBLE;
+  const b = core.birth;
+  const s = core.smoke;
+  const k = Math.sqrt(clamp(R / base, 0.5, 2)) * Math.sqrt(Math.min(scale, 2));
+  const up = f.speed * k;
+  const w = 0.11 * R;
+  const puffs = Math.min(72, Math.ceil(f.puffs * Math.min(scale, 1.6)));
+  for (let i = 0; i < puffs; i++) {
+    const t = i / puffs;
+    // The first two thirds climb as the column, the last third leans out as the crown and falls sooner.
+    const crown = t > 0.66;
+    const a = rand(0, 6.2832);
+    const lean = crown ? rand(0.4, 0.9) : rand(0, 0.2);
+    const v = up * (crown ? rand(0.5, 0.8) : rand(0.35, 1.15));
+    const life = crown ? rand(1.4, 2.2) : rand(1.6, 2.9);
+    s.begin(i % 3 ? pal.puff : pal.dark, 0.55, b + t * 0.07, life, w * rand(0.7, 1.1), w * rand(2.2, 3.4), 1.9, -5.5, 0.22, SmokeMode.Lit);
+    s.add(
+      x + Math.cos(a) * w * rand(0, 0.8), floor + w * 0.5, z + Math.sin(a) * w * rand(0, 0.8),
+      Math.cos(a) * v * lean, v, Math.sin(a) * v * lean, rand(-0.8, 0.8),
+    );
+  }
+  // Chunks: thrown higher than they go out, so they hang over the hole and rain back round it.
+  const n = Math.min(180, Math.ceil(f.chunks * Math.min(scale, 1.6)));
+  const big = core.chips.begin('shard', pal.chunk, b, 3.2, -20, floor, 0.22, 0.5);
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, 6.2832);
+    const out = rand(1.5, 9) * k;
+    big.add(x, floor + 0.2, z, Math.cos(a) * out, rand(11, 32) * k, Math.sin(a) * out, rand(0.08, 0.3) * k, rand(-12, 12), rand(-12, 12), rand(-12, 12));
+  }
+  const grit = core.chips.begin('gem', pal.grit, b, 1.8, -20, floor, 0.2, 0.5);
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, 6.2832);
+    const out = rand(2, 13) * k;
+    grit.add(x, floor + 0.2, z, Math.cos(a) * out, rand(6, 24) * k, Math.sin(a) * out, rand(0.04, 0.11) * k, rand(-9, 9), rand(-9, 9), rand(-9, 9));
+  }
+  // The haze the column leaves standing over the hole.
+  for (let i = 0; i < 6; i++) {
+    s.begin(pal.puff, 0.22, b + 0.25 + i * 0.08, rand(2.2, 3.2), w * 1.6, w * 3.6, 1.2, 0.5, 0.3, SmokeMode.Lit);
+    randomInBall(w * 1.6);
+    s.add(x + _p.x, floor + w * (1 + i * 0.5), z + _p.z, _p.x * 0.6, rand(0.4, 1.2), _p.z * 0.6, rand(-0.4, 0.4));
+  }
+}
+
 export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<ExplosionOptions, 'kind'> & { kind?: ExplosionRecipeKind }): void {
   const kind: ExplosionRecipeKind = options.kind ?? 'rocket';
   if (kind === 'nuke') {
@@ -424,6 +572,12 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   if (r.smoke) smokeColumn(core, x, y, z, R * (r.hellfire ? 0.62 : 1), Math.ceil(r.smoke * scale));
   const nearFloor = y - floor < R * 0.75;
   if (r.dust && nearFloor) groundDust(core, x, floor, z, R, Math.ceil((kind === 'thermobaric' ? 24 : 12) * scale));
+  if (r.fountain && nearFloor) {
+    fountain(core, x, z, floor, R, scale, r.fountain, r.base, core.surfaceAt(x, y, z));
+    groundDust(core, x, floor, z, R * 1.5, 16);
+  }
+  const wall = SHOCK_WALLS[kind];
+  if (wall) shockWall(core, x, y, z, R, floor, nearFloor, wall);
 
   if (r.fire) {
     // Hellfire's radius is huge, but the fireball should sit inside a chip storm, not swallow it.

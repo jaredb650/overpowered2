@@ -53,6 +53,11 @@ const record = () => {
   needles.stick = (...args) => { log.fx.needle = (log.fx.needle ?? 0) + 1; return stickN.apply(needles, args); };
   const visuals = ctx.combat.projectiles.visuals, stickS = visuals.stick;
   visuals.stick = (...args) => { log.fx.stake = (log.fx.stake ?? 0) + 1; at('stake', args[0]); return stickS.apply(visuals, args); };
+  // A blast whose wall of air travels (the thermobaric rocket): each band it throws, and each round that flies as one.
+  const physics = ctx.physics, band = physics.radialBand;
+  if (band) physics.radialBand = (...args) => { log.fx.waveBand = (log.fx.waveBand ?? 0) + 1; return band.apply(physics, args); };
+  const rounds = ctx.combat.projectiles, spawnR = rounds.spawn;
+  rounds.spawn = (...args) => { if (args[0]?.thermo) log.fx.thermoRound = (log.fx.thermoRound ?? 0) + 1; return spawnR.apply(rounds, args); };
   const decals = ctx.render.decals, add = decals.add;
   decals.add = (...args) => { log.decals[args[0]] = (log.decals[args[0]] ?? 0) + 1; at(`decal:${args[0]}`, args[1]); return add.apply(decals, args); };
   const lights = ctx.render.lights, flash = lights.flash;
@@ -267,6 +272,15 @@ const CASES = [
   { id: 'rocket-laser', weapon: 'rocket', before: 'aim', fire: { pump: 800, ms: 2600 }, settle: 2400, shotAt: 1500, after: 'aim',
     expect: launcher({ more(s, w, ok) {
       ok(n(w.log.fx, 'beam') >= 5, `their laser line is drawn while the sight is up (${n(s.log.fx, 'beam')} frames and ${n(w.log.fx, 'beam')})`, n(w.log.fx, 'beam'));
+    } }) },
+  // The thermobaric round: on every screen the blunt banded rocket, its own crack where a rocket has its boom, the blast
+  // where the shooter's went off, and the wall of air travelling out and throwing what lies loose as it passes.
+  { id: 'rocket-thermo', weapon: 'rocket', mods: ['rocketThermo'], set: { alt: true }, dummies: 3, fire: { tap: 80 }, settle: 2600, shotAt: 330,
+    expect: launcher({ more(s, w, ok) {
+      alike(s, w, ok, { sounds: ['autocannon_blast', 'tank_cannon'] });
+      ok(n(w.log.sounds, 'rocket_explosion') === 0, 'it is not heard as a plain rocket', w.log.sounds);
+      ok(n(w.log.fx, 'thermoRound') === n(s.log.fx, 'thermoRound') && n(w.log.fx, 'thermoRound') >= 1, `the round flies as a thermobaric round (${n(s.log.fx, 'thermoRound')} and ${n(w.log.fx, 'thermoRound')})`, w.log.fx);
+      ok(n(w.log.fx, 'waveBand') >= 10, `its wall of air travels on the watcher, band by band (${n(s.log.fx, 'waveBand')} on the shooter's, ${n(w.log.fx, 'waveBand')} here)`, w.log.fx);
     } }) },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },

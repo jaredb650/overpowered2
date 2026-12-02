@@ -369,6 +369,12 @@ All three run on the Test Range through `shot.mjs` (headers have the commands an
   plays the game's own waves on a frozen clock; it counts damage taken a wave, heals (about one death each), and for men
   when each first panicked or broke. `&aimspoil=0` in the URL is the comparison for "a hit spoils his aim";
   `BAL_WEAPON=kiln` with and without `BAL_EVAL=nofear` is the one for fire and morale.
+- **`tools/scripts/blast-wave.mjs`: a blast into a crowd, for `tools/sheet.mjs`.** `WAVE_KIND` picks it (`thermoRocket`,
+  `rocket`, `howitzer`, `ac105` the gunship's 105, `bomb` a real fuel-air bomb, any `ExplosionKind`), `WAVE_CAM`, `WAVE_CROWD`,
+  `WAVE_SPREAD` and `WAVE_COUNT` set the scene. On the Test Range by default; `WAVE_ORIGIN=spawn` on any other map
+  (`/?map=badlands&autostart=1&dev=1` for earth, `/?map=crucible&autostart=1&dev=1` for room) puts it about where the player
+  stood. `WAVE_REPORT=1` under `tools/shot.mjs` waits and returns who died, the fastest and farthest any body went, the
+  ragdoll landings (`gore:impact`, with the heavy slams counted), the sounds played and the frame times before and after.
 - **`tools/scripts/gore-look.mjs`, `gore-look-scenes.mjs`: triggers for `tools/sheet.mjs`.** The first is one 30 s fight
   through every part of the update, for a contact sheet and a video; the second is four short scenes (`LOOK_SCENE=react|
   gib|fire|wear`) with a still camera. Both in the Crucible at night from the player's eye, both runnable against an old

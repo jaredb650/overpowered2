@@ -468,3 +468,19 @@ VM_STEPS=perks,callins node tools/shot.mjs --url "/?sandbox=range&live=1&load=hu
 - **The hand-off was judged from stills only** (`tools/out/handoff/sheet.png`): every weapon in the left hand, the hand-off both ways at half way, a burst, a sword swing and the cling. The light in the range's corridor is dark, so how the left hand sits on the darker guns is hard to read. Nobody has seen it in motion. The wall hand is placed for the screen, as on the left.
 - **The Berserk sleeve still occupies much of the SMG's lower-left view.** With the wrist relief the left forearm runs up from the lower left corner to the handguard instead of standing up under it. Grip changes retain the forearm twist bone and hand bone used by all three Gun implants; they do not resize or redesign the sleeve.
 - Grenade and call-in models live on the left hand only. Throwing during a reload borrows the hand and the clip keeps running.
+
+## The Rocket's thermobaric parts (2026-12-02)
+
+`models/rocket.ts`, shown by `rocketThermo` (`mods: { part: 'thermoKit', also: 'thermoNose', hides: 'heNose' }`), on the viewmodel
+and on the shop turntable alike (`dressModel`).
+
+- **`thermoNose`**, on the loaded rocket: a blunt charcoal fuel canister where the HE round has its olive ogive, two amber bands
+  with a black one between, a dished steel fuze plate with a thin lit arming ring let into it (`thermoArm`), and a standoff probe
+  with a crush cap. The HE ogive, its yellow band and its tip are their own part now (`heNose`) so they can be hidden; white
+  phosphorus still sleeves over them (`wpNose`).
+- **`thermoKit`**, on the launcher where the WP canister sits (the two share the ammo slot): an amber band with two black stripes
+  right round the forward tube between two clamps, and a fuze setter on top of the tube ahead of the carrying handle: a wedge
+  housing, a windowed side plate over a dark well, a knurled range dial, and a thin amber slit in its rear face (`thermoLed`,
+  steady while a round is in the tube, dim while it is empty) that the shooter looks down on from the hip. A lead runs down the
+  left flank, and a hazard stencil sits ahead of the band. It reads with `rocketTube` fitted, when the nose is inside the tube.
+

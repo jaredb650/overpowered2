@@ -397,8 +397,15 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { damage: 130, rocket: { speed: 56, laserTurn: TUNING.rocket.laserTurn * (56 / TUNING.rocket.speed) } },
   },
   rocketWp: {
-    id: 'rocketWp', weapon: 'rocket', name: 'WP rockets',
+    id: 'rocketWp', weapon: 'rocket', name: 'WP rockets', slot: 'ammo',
     patch: { wp: true, altAmmo: { label: 'WP', hold: 0.3 } },
+  },
+  // Thermobaric rockets: the launcher's other special warhead, in WP's slot (one kind of special round to a tube). Hold R
+  // switches to it and back. 90% of the rocket's damage over 13 m where the rocket has 8, and a wall of air that throws
+  // every body it reaches (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). Loaded when it is fitted (Weapons.fitMod).
+  rocketThermo: {
+    id: 'rocketThermo', weapon: 'rocket', name: 'Thermobaric rockets', slot: 'ammo',
+    patch: { thermo: true, altAmmo: { label: 'THERMOBARIC', hold: 0.3 } },
   },
   mglLong: {
     id: 'mglLong', weapon: 'mgl', name: 'Long barrel', slot: 'barrel',
@@ -598,7 +605,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
-  'rocketTube', 'rocketWp', 'mglLong', 'mglTrigger', 'howitzerCluster',
+  'rocketTube', 'rocketWp', 'rocketThermo', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
   ...LIGHT_GUNS.map(lightOf),

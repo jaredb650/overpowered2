@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type Ctx, type SurfaceKind } from '../core/contracts';
+import { CG, type Ctx, type RadialBand, type RadialListener, type SurfaceKind } from '../core/contracts';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
 import { Geo, type Mat } from './kit/geo';
@@ -448,7 +448,11 @@ export class Breakables {
     for (const l of this.looks.values()) l.wreck?.hideAll();
     // Wrecks start hidden, so their bounds are unknown: they are never culled. Nothing whole moves but a chair.
     for (const [kind, l] of this.looks) { l.whole.fit(kind === 'chair'); l.wreck?.fit(true); }
-    if (specs.length) ctx.physics.radialListeners?.add((c, r, s) => this.shove(c, r, s));
+    if (specs.length) {
+      const hear: RadialListener = (c, r, s, band) => this.shove(c, r, s, band);
+      ctx.physics.radialListeners?.add(hear);
+      ctx.physics.bandListeners?.add(hear);
+    }
   }
 
   private flushLooks(): void {
@@ -621,13 +625,15 @@ export class Breakables {
   }
 
   /** Physics.radialImpulse's listener: chairs at rest in a blast are thrown out of it. */
-  private shove(center: THREE.Vector3, radius: number, strength: number): void {
+  private shove(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     if (strength <= 0 || this.net?.guest) return;
     for (const p of this.props) {
       if (p.kind !== 'chair' || !p.alive || p.body) continue;
       const d = p.p.distanceTo(center);
       if (d > radius) continue;
-      const speed = Math.min(14, strength * 0.12 * (1 - d / radius));
+      // A travelling wave (Physics.radialBand) knocks a chair over when its front gets there.
+      if (band && (d < band.inner || d >= band.outer)) continue;
+      const speed = Math.min(14 * (band?.top ?? 1), strength * 0.12 * (1 - d / radius));
       if (speed < 1) continue;
       _w.subVectors(p.p, center).setY(0).normalize().multiplyScalar(speed);
       _w.y = speed * 0.6;

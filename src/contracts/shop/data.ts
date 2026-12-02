@@ -609,6 +609,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1600, wave: 9,
     lore: 'White phosphorus warheads for the Rocket Launcher. Hold R to switch rounds; detonation leaves a six-metre burning cloud for twelve seconds that ignites anyone inside.',
   },
+  rocketThermo: {
+    price: 1400, wave: 8,
+    lore: 'Fuel-air warheads for the Rocket Launcher, in place of white phosphorus. Hold R to switch rounds; nine-tenths of the damage across thirteen metres, delivered as a wall of air that relocates personnel without consulting them.',
+  },
   mglLong: {
     price: 800, wave: 8,
     lore: 'An extended 40 mm barrel for the RGL, flattening the grenade arc to seventy metres a second and boosting direct impact damage to one hundred five.',

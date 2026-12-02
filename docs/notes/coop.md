@@ -1179,6 +1179,16 @@ screen, from the friend's body**, with two switches that make it harmless:
 The damage is always the shooter's own game's, as claims the host checks. The blood, the wound and the kill reach other screens by
 `hitfx`, `sever` and `kill`. Nothing a watcher draws can hurt, burn, break or move anything that matters.
 
+**A blast whose wall of air travels** (the Rocket's thermobaric round `rocketThermo`, the planes' fuel-air bomb; `src/weapons/pressure.ts`,
+`docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave over the
+quarter second the wall takes and the host checks each as any blast claim (range and rate, nothing about when). The `boom` carries
+the kind as always; a watcher draws that kind's explosion, wall included, hears its own sounds, and `Combat.pressureWave` runs a
+copy of the wave that only throws what lies loose there (ragdolls, limbs, gibs, debris), band by band as the wall passes, where a
+`boom` used to throw it all at once. A bomb is `mirrored` (each screen flies its own copy), and its cosmetic blast runs the same
+loose wave. The round in flight says it is thermobaric with `tb` on `round`, so the copy is the blunt banded rocket. Proof:
+`coop-fx-matrix.mjs` case `rocket-thermo`, host firing and guest firing (the round, the blast's place and sounds, and the bands
+counted on both watchers).
+
 | Piece | File | What |
 |---|---|---|
 | The table | `src/weapons/watch.ts` `REMOTE_FX`, `REMOTE_MODS` | One row a weapon (`rounds`, `pellets`, `projectile`, `lance`, `hose`, `melee`, `bellows`) and one a mod, each with what a watcher sees in plain words. They are `Record`s over every `WeaponId` and `ModId`, so `tsc` refuses a new weapon or mod without its row, and `watch.test.ts` holds each row to what the weapon's own row fires |

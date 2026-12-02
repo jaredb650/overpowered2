@@ -165,6 +165,59 @@ function wpKit(m: Mesher): void {
   });
 }
 
+/**
+ * Thermobaric rockets on the launcher itself (`rocketThermo`), where the white phosphorus canister sits when that is
+ * fitted (the two share the ammo slot): an amber warhead band round the forward tube between two clamps, and a fuze
+ * setter on top of the tube, a wedge housing with a windowed side plate, a knurled range dial and a thin lit slit
+ * facing the shooter. Read from the first-person seat and on the shop turntable, with `rocketTube` fitted as well.
+ */
+function thermoKit(m: Mesher): void {
+  m.part('thermoKit', [0, AXIS, 0], () => {
+    for (const z of [-0.343, -0.407]) m.at([0, 0, z], null, () => clampBand(m, R + 0.002, 0.011, F.steelDark));
+    // The round's colour, right round the tube, with a black stripe either side of the middle.
+    m.use(F.yellow);
+    m.lathe([[R + 0.0012, -0.3535, 0], [R + 0.0034, -0.355], [R + 0.0034, -0.395], [R + 0.0012, -0.3965, 0]], 36, { chamfer: 0.0007 });
+    m.use(F.black);
+    for (const z of [-0.3655, -0.3845]) {
+      m.lathe([[R + 0.0032, z + 0.0028, 0], [R + 0.004, z + 0.0022], [R + 0.004, z - 0.0022], [R + 0.0032, z - 0.0028, 0]], 36, { chamfer: 0 });
+    }
+    // Fuze setter, on top of the tube a little to the left: ahead of the carrying handle and clear of the optic, where
+    // the shooter looks down on it.
+    m.at([-0.0205, 0.0564, -0.375], [0, 0, 0.35], () => {
+      m.use(F.anodized);
+      // Wedge housing: low at the front so it does not catch, square at the back where the slit is.
+      m.side(poly([[0.046, -0.011], [0.046, 0.0095, 0.003], [0.016, 0.0125, 0.004], [-0.034, 0.0085, 0.004], [-0.047, -0.001, 0.004], [-0.047, -0.011]], 0.0016), 0.027, { bevel: 0.0015 });
+      // Windowed side plate on the camera's side, over a dark well.
+      m.use(F.steelDark);
+      m.at([-0.0141, 0, 0], null, () => m.side(poly([[0.04, -0.008], [0.04, 0.0065, 0.002], [0.014, 0.009, 0.003], [-0.03, 0.0055, 0.003], [-0.038, -0.001, 0.003], [-0.038, -0.008]], 0.0012), 0.0016, {
+        bevel: 0.0005,
+        holes: [rect(-0.026, -0.0045, -0.004, 0.003, 0.0012), rect(0.002, -0.0045, 0.03, 0.004, 0.0012)],
+      }));
+      m.use(F.black);
+      m.at([-0.0134, -0.0005, 0], null, () => m.box(0.0008, 0.0105, 0.064, 0));
+      m.mirror(() => {
+        screwX(m, 0.0143, 0.0065, 0.034, 1, 0.0015);
+        screwX(m, 0.0143, -0.0055, -0.032, 1, 0.0015);
+      });
+      // Range dial on top, with a steel cap.
+      m.at([0, 0.0135, 0.004], [Math.PI / 2, 0, 0], () => {
+        knurl(m, 0.0088, 0.006, F.steelDark, 22, 0.0005);
+        m.use(F.steel);
+        m.at([0, 0, -0.0036], null, () => m.cyl(0.0064, 0.0014, 18, 0.0004));
+      });
+      // The lit slit, let into the rear face where the shooter reads it.
+      m.use(F.black);
+      m.at([0, 0.001, 0.0462], null, () => m.box(0.017, 0.0058, 0.0012, 0.0004));
+      m.glow('thermoLed', () => m.at([0, 0.001, 0.047], null, () => m.box(0.0128, 0.0014, 0.0006, 0)));
+    });
+    // Its lead down to the fire control, strapped to the tube.
+    m.use(F.rubber);
+    m.tube([[-0.034, R + 0.004, -0.33], [-(R + 0.001), 0.03, -0.312], [-(R + 0.003), 0.008, -0.29], [-(R + 0.003), -0.004, -0.262], [-(R + 0.002), -0.01, -0.248]], 0.0021, { seg: 7, samples: 20 });
+    // Hazard stencil along the left shoulder of the forward tube.
+    m.at([-(R + 0.0028), 0.008, -0.512], [0, -Math.PI / 2, 0], () => m.decal('hazard', 0.05, 0.012, 0xd89a1e));
+  });
+}
+
 function optic(m: Mesher): void {
   m.at([-0.062, AXIS + 0.036, -0.2], null, () => {
     // Bracket reaching out from the tube.
@@ -322,18 +375,45 @@ function rocket(m: Mesher): void {
     }
     m.use(F.polymerGrey);
     m.lathe([[0.042, -0.232, 0], [0.042, -0.26], [0.0442, -0.264], [0.0442, -0.5], [0.0418, -0.52], [0.0345, -0.56], [0.0345, -0.6, 0]], 28);
-    // A long pointed ogive: only the last hand's width of it shows past the muzzle.
-    m.use({ ...F.olive, color: 0x6a6b47 });
-    const nose: [number, number, number?][] = [[0.0345, -0.6, 0]];
-    for (let i = 1; i <= 14; i++) {
-      const t = i / 14;
-      nose.push([0.0345 * (1 - t ** 1.7) + 0.0034, -0.6 - t * 0.19, 0]);
-    }
-    m.lathe(nose, 26, { chamfer: 0, smooth: 40 });
-    m.use(F.yellow);
-    m.lathe([[0.0348, -0.66, 0], [0.0312, -0.665], [0.0291, -0.685], [0.0288, -0.685, 0]], 26, { chamfer: 0 });
-    m.use(F.steelDark);
-    m.lathe([[0.0034, -0.79, 0], [0.0034, -0.822], [0.0022, -0.825], [0, -0.825, 0]], 10);
+    // A long pointed ogive: only the last hand's width of it shows past the muzzle. Its own part, so the thermobaric
+    // round's blunt canister (`thermoNose`) can stand in its place.
+    m.part('heNose', [0, 0, 0], () => {
+      m.use({ ...F.olive, color: 0x6a6b47 });
+      const nose: [number, number, number?][] = [[0.0345, -0.6, 0]];
+      for (let i = 1; i <= 14; i++) {
+        const t = i / 14;
+        nose.push([0.0345 * (1 - t ** 1.7) + 0.0034, -0.6 - t * 0.19, 0]);
+      }
+      m.lathe(nose, 26, { chamfer: 0, smooth: 40 });
+      m.use(F.yellow);
+      m.lathe([[0.0348, -0.66, 0], [0.0312, -0.665], [0.0291, -0.685], [0.0288, -0.685, 0]], 26, { chamfer: 0 });
+      m.use(F.steelDark);
+      m.lathe([[0.0034, -0.79, 0], [0.0034, -0.822], [0.0022, -0.825], [0, -0.825, 0]], 10);
+    });
+    // Thermobaric warhead (`rocketThermo`): a blunt charcoal fuel canister where the HE round has its ogive, two amber
+    // bands round it, a thin lit arming ring let into its face and a standoff probe that sets it off short of the wall.
+    m.part('thermoNose', [0, 0, 0], () => {
+      m.use(F.anodized);
+      m.lathe([
+        [0.0345, -0.6, 0], [0.0402, -0.607], [0.0402, -0.722], [0.0362, -0.7325], [0.0305, -0.7365], [0.0262, -0.7365, 0],
+      ], 30, { chamfer: 0.0009, smooth: 24 });
+      // The face: a dished steel fuze plate inside the canister's lip.
+      m.use(F.steelDark);
+      m.lathe([[0.0262, -0.7365, 0], [0.0262, -0.7335], [0.0118, -0.7335], [0.0098, -0.7375, 0]], 30, { chamfer: 0.0006 });
+      m.use(F.yellow);
+      for (const z of [-0.672, -0.698]) {
+        m.lathe([[0.04, z + 0.0055, 0], [0.0409, z + 0.0045], [0.0409, z - 0.0045], [0.04, z - 0.0055, 0]], 30, { chamfer: 0 });
+      }
+      m.use(F.black);
+      m.lathe([[0.04, -0.6825, 0], [0.0407, -0.6835], [0.0407, -0.6865], [0.04, -0.6875, 0]], 30, { chamfer: 0 });
+      m.glow('thermoArm', () => m.lathe([[0.0198, -0.7337, 0], [0.0198, -0.7343], [0.0182, -0.7343], [0.0182, -0.7337, 0]], 30, { chamfer: 0 }));
+      // Standoff probe: collar, rod and a crush cap.
+      m.use(F.steel);
+      m.lathe([[0.0098, -0.7375, 0], [0.0098, -0.7445], [0.0072, -0.7475], [0.0046, -0.7475, 0]], 18, { chamfer: 0.0005 });
+      m.lathe([[0.0046, -0.7475, 0], [0.0042, -0.806, 0]], 12, { chamfer: 0 });
+      m.use(F.steelDark);
+      m.lathe([[0.0042, -0.806, 0], [0.0078, -0.8075], [0.0078, -0.8135], [0.0058, -0.8165], [0, -0.8165, 0]], 16, { chamfer: 0.0005 });
+    });
     // White Phosphorus warhead ogive sleeve (`rocketWp`): matte-white chemical nose & red/white hazard bands peeking past the muzzle.
     m.part('wpNose', [0, 0, 0], () => {
       m.use(F.white);
@@ -359,6 +439,7 @@ function buildRocket(kit: Kit): Model {
   tube(m);
   tubeLong(m);
   wpKit(m);
+  thermoKit(m);
   grips(m);
   optic(m);
   carry(m);
@@ -373,6 +454,8 @@ function buildRocket(kit: Kit): Model {
       reticle: [0xff3a22, 2.6],
       laser: [0xff3020, 6],
       wpLed: [0xfff2cc, 5.5],
+      thermoLed: [0xffa028, 5.5],
+      thermoArm: [0xffa028, 4.5],
     },
     screens: { lock: [168, 76] },
   });
@@ -424,6 +507,11 @@ function clip(a: Anim): void {
   a.glow('laser', 0.85);
   if (a.mods?.has('rocketWp')) {
     a.glow('wpLed', 0.7 + 0.3 * Math.sin(a.time * 5.2));
+  }
+  if (a.mods?.has('rocketThermo')) {
+    // Steady while a round is in the tube, dim while it is empty.
+    a.glow('thermoLed', loaded ? 0.85 + 0.15 * Math.sin(a.time * 3.4) : 0.3);
+    a.glow('thermoArm', 0.8);
   }
 
   // Blast rocks the whole tube on the shoulder a moment after the shot.
@@ -493,6 +581,7 @@ export function rocketDef(kit: Kit): ViewDef {
     mods: {
       rocketTube: { part: 'tubeLong', hides: 'muzzleStd', muzzle: 'muzzleLong' },
       rocketWp: { part: 'wpKit', also: 'wpNose' },
+      rocketThermo: { part: 'thermoKit', also: 'thermoNose', hides: 'heNose' },
     },
     animate: clip,
     readout,

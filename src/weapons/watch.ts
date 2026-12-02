@@ -152,6 +152,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   autocannonBarrel: { look: 'shell', sees: 'the faster 20 mm shell in flight' },
   rocketTube: { look: 'shell', sees: 'the faster rocket in flight' },
   rocketWp: { look: 'shell', sees: 'the white phosphorus rocket bursting into a burning white-smoke cloud' },
+  rocketThermo: { look: 'shell', sees: 'the blunt banded thermobaric rocket in flight, then its wall of air travelling out and the bodies it throws as it passes' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },

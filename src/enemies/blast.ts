@@ -69,6 +69,8 @@ export const BLAST = {
   rings: {
     rocket: [0.25, 0.65], grenade: [0.22, 0.62], hellfire: [0.3, 0.7], hellfireBullet: [0.14, 0.6], shell: [0.3, 0.7],
     plasma: [0.25, 0.65], plasmaBurst: [0, 0.62], enemy: [0.25, 0.65], barrel: [0.28, 0.68], finisher: [0.25, 0.65], howitzer: [0.25, 0.65], thermobaric: [0.55, 1.0], nuke: [1, 1], acid: [0.22, 0.58],
+    // A ring that maims as wide as a rocket's (5.2 m of its 13) and no wider: past it a thermobaric rocket only throws.
+    thermoRocket: [0.14, 0.4],
   } as Readonly<Record<ExplosionKind, Rings>>,
   /** Each time an outcome comes up in one blast its weight is divided by 1 plus this, so a crowd never all goes the same way. */
   repeat: 1.6,

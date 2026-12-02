@@ -648,16 +648,17 @@ export class Ac130 implements Aircraft {
   private hit105(point: THREE.Vector3, normal: THREE.Vector3 | null): void {
     const { audio, fx, player, render } = this.kit.ctx;
     const R = H.radius;
-    this.boom(point, normal, 'hellfire', R, 0.55);
-    fx.ring(point, normal ?? UP, '#ffaa00', R * 2.4);
-    fx.heatShimmer(point, R, 1.6);
+    // An artillery shell landing: a quick flash, the ground thrown up in a column, a dust ring and a fast shock front
+    // (the 105's own look, `howitzer` in fx/recipes/explosions.ts). No fire to speak of.
+    this.boom(point, normal, 'howitzer', R, 1.5);
+    fx.ring(point, normal ?? UP, '#e6edf6', R * 2.4);
     // A column of smoke that stays, so the box looks more wrecked with every shell.
     fx.smoke(point, 0x6c747e, R * 0.7, 9);
-    render.lights.flash(point, '#ffa040', 70, 55, 0.5);
+    render.lights.flash(point, '#ffc890', 70, 55, 0.2);
     render.decals.add('crack', point, normal ?? UP, R * 0.8, rand(0, TAU));
     audio.layer([{ id: 'hellfirerocket_explode' }, { id: 'explosion_tank', volume: 0.8 }], { position: point });
     const near = clamp(1 - player.position.distanceTo(point) / 70);
-    if (near > 0) render.post.flash('#ffc890', 0.4 * near * near, 0.2);
+    if (near > 0) render.post.flash('#ffe2c0', 0.3 * near * near, 0.12);
   }
 
   /** A smaller blast, white streamers arcing out of it, and the cloud that burns on. */

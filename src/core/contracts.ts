@@ -252,6 +252,19 @@ export interface RenderSystem extends GameSystem {
 // Physics
 // ---------------------------------------------------------------------------------------------
 
+/** The part of a travelling blast wave's reach its front crossed in one step, in metres from the centre. */
+export interface RadialBand {
+  /** The wave's own number, the same for all its bands: a body one band threw moves on into the next, and is not thrown twice. */
+  id: number;
+  inner: number;
+  outer: number;
+  /** Multiplies the ceilings on how fast a blast may throw a body. 1 when absent. */
+  top?: number;
+}
+
+/** `band` is given only for a step of a travelling wave: then only what lies inside it is to be thrown. */
+export type RadialListener = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand) => void;
+
 export interface PhysicsSystem extends GameSystem {
   readonly R: typeof RAPIER;
   readonly world: RAPIER.World;
@@ -282,10 +295,20 @@ export interface PhysicsSystem extends GameSystem {
    * gore's to throw (`GoreSystem.punt`). Optional so a stand-in need not have it.
    */
   coneImpulse?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, speed: number): number;
+  /**
+   * One step of a blast wave that travels (weapons/pressure.ts): throws only the bodies between `band.inner` and
+   * `band.outer` metres out, with the falloff of the whole `radius`. Absent on a stubbed physics.
+   */
+  radialBand?(center: THREE.Vector3, radius: number, strength: number, band: RadialBand): void;
   /** Run before every sub-step with the timestep. Ragdoll joint limits live here. */
   readonly preStep: Set<(dt: number) => void>;
   /** Told about every radialImpulse before it is applied, so frozen corpses can wake up and take it. */
-  readonly radialListeners: Set<(center: THREE.Vector3, radius: number, strength: number) => void>;
+  readonly radialListeners: Set<RadialListener>;
+  /**
+   * Listeners that throw things themselves, told of each band of a travelling wave as its front reaches them. One that is
+   * in both sets hears a wave band by band; one only in `radialListeners` hears it once, at its start, as any blast.
+   */
+  readonly bandListeners?: Set<RadialListener>;
   /** Allocation-free raycast for hot paths. Writes into `out`, whose vectors must already exist. */
   raycastInto(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number, out: RayHit): boolean;
   /** One fixed body at the origin, used as the far side of world-anchored joints such as stakes. */
@@ -639,7 +662,7 @@ export interface CorpseHit {
 
 export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon';
-export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'acid';
+export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal';
 export type SlashKind = 'light' | 'heavy' | 'sweep' | 'finisher' | 'wave';
 export type EmitterPreset =

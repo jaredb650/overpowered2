@@ -676,6 +676,12 @@ export class Weapons implements WeaponSystem, Guard {
       this.selector.delete(weapon);
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
+    // Thermobaric rockets are loaded as they are fitted: the first rocket after the shop is one, and hold R goes back to
+    // HE. WP, in the same slot, starts on HE as it always has.
+    else if (weapon === 'rocket' && MODS[id].patch.altAmmo) {
+      if (id === 'rocketThermo' && this.fitted.has(id)) this.altLoaded.add(weapon);
+      else this.altLoaded.delete(weapon);
+    }
     if (weapon === this.current) {
       this.clearScope(false);
       this.resetHyper();
@@ -2402,6 +2408,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.wired = undefined;
     p.sticky = undefined;
     p.wp = undefined;
+    p.thermo = undefined;
     p.cluster = undefined;
     p.airburstDist = undefined;
     p.trail = trail;
@@ -2429,12 +2436,24 @@ export class Weapons implements WeaponSystem, Guard {
     const p = this.fillProjectile('rocket', def, speed, damage, hell ? 'hellfire' : 'smoke');
     p.wired = def.laser === true;
     if (def.rocket?.laserTurn) p.turnRate = def.rocket.laserTurn;
-    p.wp = !!def.altAmmo && this.altLoaded.has('rocket');
+    const alt = !!def.altAmmo && this.altLoaded.has('rocket');
+    p.wp = alt && !def.thermo;
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
-    p.explosion = this.fillBlast(
-      TUNING.rocket.radius * m.blastRadius, damage, kind, hell, undefined, TUNING.rocket.playerPush,
-    );
+    if (alt && def.thermo) {
+      // The thermobaric round: less at the centre, far wider, and a wall of air that throws what it reaches. Under
+      // Hellfire it is a Hellfire rocket like any other.
+      const t = TUNING.rocketThermo;
+      p.thermo = true;
+      p.damage = damage * t.damage;
+      p.explosion = this.fillBlast(
+        (hell ? TUNING.rocket.radius : t.radius) * m.blastRadius, p.damage, hell ? kind : 'thermoRocket', hell, undefined, t.playerPush,
+      );
+    } else {
+      p.explosion = this.fillBlast(
+        TUNING.rocket.radius * m.blastRadius, damage, kind, hell, undefined, TUNING.rocket.playerPush,
+      );
+    }
     this.combat.spawnProjectile(p);
   }
 

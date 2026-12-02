@@ -100,6 +100,39 @@ function rocketBody(): THREE.BufferGeometry {
   ]);
 }
 
+/**
+ * The Rocket's thermobaric round (`rocketThermo`): a fat blunt canister of fuel where the rocket has a pointed nose, a
+ * standoff probe ahead of it, a waist behind and the same fins. Nose along +Y, as `rocketBody`.
+ */
+function thermoRocketBody(): THREE.BufferGeometry {
+  const fin = (a: number): THREE.BufferGeometry => {
+    const g = new THREE.BoxGeometry(0.012, 0.11, 0.1);
+    g.translate(0, -0.15, 0.1);
+    g.rotateY(a);
+    return g;
+  };
+  return mergedLit([
+    // Motor, waist, canister with a chamfered shoulder at each end, blunt cap.
+    rotated(new THREE.CylinderGeometry(0.062, 0.062, 0.2, 12), 0, -0.1, 0),
+    rotated(new THREE.CylinderGeometry(0.092, 0.062, 0.04, 12), 0, 0.02, 0),
+    rotated(new THREE.CylinderGeometry(0.092, 0.092, 0.2, 12), 0, 0.14, 0),
+    rotated(new THREE.CylinderGeometry(0.07, 0.092, 0.035, 12), 0, 0.2575, 0),
+    rotated(new THREE.CylinderGeometry(0.045, 0.07, 0.02, 12), 0, 0.285, 0),
+    rotated(new THREE.CylinderGeometry(0.05, 0.066, 0.05, 12), 0, -0.225, 0),
+    fin(0), fin(Math.PI / 2), fin(Math.PI), fin(-Math.PI / 2),
+  ]);
+}
+
+/** Its markings and fuze: two hazard bands round the canister and the standoff probe that sets it off short of the wall. */
+function thermoRocketBand(): THREE.BufferGeometry {
+  return mergedLit([
+    rotated(new THREE.CylinderGeometry(0.0945, 0.0945, 0.022, 12), 0, 0.2, 0),
+    rotated(new THREE.CylinderGeometry(0.0945, 0.0945, 0.022, 12), 0, 0.08, 0),
+    rotated(new THREE.CylinderGeometry(0.011, 0.016, 0.12, 8), 0, 0.355, 0),
+    rotated(new THREE.CylinderGeometry(0.022, 0.022, 0.014, 8), 0, 0.42, 0),
+  ]);
+}
+
 /** Mk-82 / Mk-84 general-purpose aerial iron bomb: streamlined low-drag teardrop body (nose along +Y). */
 function bombHeBody(): THREE.BufferGeometry {
   return mergedLit([
@@ -296,6 +329,7 @@ export class ProjectileVisuals {
     | 'bombHeBody' | 'bombHeFins' | 'bombHeBand'
     | 'bombNapalmBody' | 'bombNapalmBand'
     | 'bombThermoBody' | 'bombThermoBand'
+    | 'thermoRocket' | 'thermoRocketBand'
     | 'bombChuteCanopy' | 'bombChuteLines',
     Layer
   >;
@@ -321,6 +355,9 @@ export class ProjectileVisuals {
   constructor(private readonly ctx: Ctx) {
     this.layers = {
       rocket: layer(rocketBody(), basic(hdr(0xc8d0d8, 0.9)), CAPACITY.rocket),
+      // The thermobaric rocket: a dark blunt canister with amber hazard bands, so it reads as another round on any screen.
+      thermoRocket: layer(thermoRocketBody(), metal(0x2a3038, 0.5, 0.5, 0x0c0e11), CAPACITY.rocket),
+      thermoRocketBand: layer(thermoRocketBand(), basic(hdr(0xffa020, 1.9)), CAPACITY.rocket),
       flare: layer(new THREE.ConeGeometry(0.1, 0.5, 6), basic(hdr(0xffa030, 5), { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), CAPACITY.rocket),
       shell: layer(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), basic(hdr(0xffff00, 5)), CAPACITY.shell),
       cone: layer(new THREE.ConeGeometry(0.3, 1.2, 12), basic(hdr(0xfff4d6, 1.8), { transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }), CAPACITY.shell),
@@ -482,7 +519,10 @@ export class ProjectileVisuals {
       case 'rocket': {
         // A Quiver missile is the same body, smaller.
         const k = p.size;
-        this.put(L.rocket, pos, this.quat, k, k, k);
+        if (p.thermo) {
+          this.put(L.thermoRocket, pos, this.quat, k, k, k);
+          this.put(L.thermoRocketBand, pos, this.quat, k, k, k);
+        } else this.put(L.rocket, pos, this.quat, k, k, k);
         // The flare points back along the path, flickering only through its length.
         this.spin.setFromUnitVectors(Y, this.dir.negate());
         this.put(L.flare, pos.addScaledVector(this.dir, 0.4 * k), this.spin, k, (0.8 + Math.random() * 0.7) * k, k);

@@ -398,6 +398,8 @@ export class Rag {
   private hasPrevMomentum = false;
   /** Lower-body height signal for smears: world position of the chain root. */
   readonly center = new THREE.Vector3();
+  /** The travelling blast wave that last threw this chain (`RadialBand.id`), so no wave throws it twice. */
+  waveId = 0;
   active = false;
   readonly mask: Uint8Array;
   readonly muscle: MuscleState | null;
@@ -1078,7 +1080,7 @@ export class Rag {
   }
 
   /** Same falloff as Physics.radialImpulse, for bodies too new for it to find. */
-  radialImpulse(center: THREE.Vector3, radius: number, blast: number): void {
+  radialImpulse(center: THREE.Vector3, radius: number, blast: number, topScale = 1): void {
     const muscle = this.muscle;
     // Under less gravity the throw is slower and lasts longer, and lands as far.
     const throwScale = this.throwScale;
@@ -1095,7 +1097,8 @@ export class Rag {
       if (_b.lengthSq() > 1e-6) _b.normalize();
       else _b.set(0, pull ? -1 : 1, 0);
     }
-    const top = RagTuning.maxBlastSpeed * throwScale * Math.max(DevFlags.force, 1);
+    // `topScale`: a blast that throws harder than any other (a thermobaric wave, weapons/pressure.ts) lifts the ceiling.
+    const top = RagTuning.maxBlastSpeed * throwScale * Math.max(DevFlags.force, 1) * topScale;
     const partLift = pull ? 0 : 0.5;
     // A chain shares one ceiling: capped part by part, the light ones would stop short and the body would tear along them.
     let total = 0;

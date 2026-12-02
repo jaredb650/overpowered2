@@ -195,6 +195,8 @@ export interface WeaponDef {
   bossDamage?: number;
   /** White phosphorus rockets fitted (hold R toggles WP cloud rounds). */
   wp?: boolean;
+  /** Thermobaric rockets fitted (hold R toggles them; TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
+  thermo?: boolean;
   /** Howitzer cluster shell fitted (hold R toggles standoff bomblet carpet). */
   cluster?: boolean;
   /** Riot shield fitted on a pistol (blocks frontal fire, replaces ADS with bash, excludes akimbo). */
@@ -1001,6 +1003,12 @@ export const TUNING = {
     laserTurn: 2.4, laserRange: 400,
   },
   /**
+   * The Rocket's thermobaric warhead (`rocketThermo`, hold R): less of a fireball and far more air. `damage` is its share
+   * of the rocket's own at the centre, `radius` its reach (the rocket's is 8), `playerPush` the rocket jump it gives. How
+   * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
+   */
+  rocketThermo: { damage: 0.9, radius: 13, playerPush: 34 },
+  /**
    * The Quiver. Hold to paint, let go to fire. A mark lands every `paintEvery` on the enemy nearest the crosshair inside
    * `cone` that is in sight and not yet marked; with nobody new in view it stacks on one already marked, a boss or a
    * vehicle first, then the one nearest the crosshair. A press shorter than `paintEvery` leaves no mark and dumb-fires.
@@ -1370,6 +1378,25 @@ export interface ExplosionDef {
   fovPunch: number;
   /** Its kills do not stop the clock: for a burst that comes in a chain, where a stop a burst would read as a stutter. */
   noKillStop?: boolean;
+  /** Its pressure wave travels: bodies are struck and thrown as the wall reaches them (weapons/pressure.ts). */
+  wave?: WaveDef;
+}
+
+/**
+ * A blast wave that travels, for the blasts that are mostly air: a thermobaric rocket, a fuel-air bomb. The drawn wall
+ * (fx/layers/shockwall.ts, `SHOCK_WALLS` in fx/recipes/explosions.ts) leaves at the same `speed`.
+ */
+export interface WaveDef {
+  /** Metres a second the wall travels. */
+  speed: number;
+  /** How far the wall still throws what lies loose, in blast radii. Damage stops at the radius. */
+  reach: number;
+  /** The throw falls off as a blast this many radii wide would, so a body at the edge still leaves the ground. */
+  flat: number;
+  /** Multiplies the ceilings on how fast a blast may throw a body (10 m/s for a ragdoll, 16 for debris). */
+  top: number;
+  /** Heard, unplaced, when the wall reaches the player. */
+  arrive?: readonly SoundLayer[];
 }
 
 const BLAST: ExplosionDef = {
@@ -1439,8 +1466,30 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     sounds: [
       { id: 'hellfire_rocket_blast', volume: 1.0, pitch: 0.72 },
       { id: 'rocket_explosion', volume: 0.95, pitch: 0.62 },
+      { id: 'tank_cannon', volume: 0.9, pitch: 0.7 },
     ],
     flash: 0.55, fovPunch: 8.5,
+    // The bomb's wall of air: 95 m/s, so a 28 m blast's bodies are thrown over 0.3 s and what lies loose out to 42 m.
+    wave: {
+      speed: 95, reach: 1.5, flat: 1.6, top: 1.8,
+      arrive: [{ id: 'explosion_distant', volume: 0.9, pitch: 0.8 }, { id: 'stomp_impact', volume: 0.9, pitch: 0.45 }],
+    },
+  },
+  // The Rocket's thermobaric round: a moderate fireball and a wall of air. Its bodies are struck and thrown as the wall
+  // reaches them (46 m/s: the 13 m of its radius in 0.28 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
+  // loose goes out to 1.45 radii. Heard as a sharp crack and a thump, short, with a second thump as the wall passes the player.
+  thermoRocket: {
+    ...BLAST, shake: 0.1, shakeRange: 44, edgeDamage: 0.45, selfDamage: TUNING.rocket.selfDamage, selfCap: 16,
+    playerPush: TUNING.rocketThermo.playerPush, impulse: 14, flash: 0.12, fovPunch: 3.4,
+    sounds: [
+      { id: 'autocannon_blast', volume: 1, pitch: 0.72, pitchJitter: 0.03 },
+      { id: 'tank_cannon', volume: 0.7, pitch: 1.05 },
+      { id: 'stomp_impact', volume: 0.9, pitch: 0.55 },
+    ],
+    wave: {
+      speed: 46, reach: 1.45, flat: 1.4, top: 1.7,
+      arrive: [{ id: 'stomp_impact', volume: 0.8, pitch: 0.48 }, { id: 'launcher_thump', volume: 0.6, pitch: 0.55 }],
+    },
   },
   nuke: {
     ...BLAST, shake: 0.5, shakeRange: 400, edgeDamage: 1, selfDamage: 0, selfCap: 0, playerPush: 0,

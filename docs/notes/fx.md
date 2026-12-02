@@ -19,7 +19,7 @@ the world (`Renderer.backdrop`), and these layers live in the world scene and re
 
 That is 25,200, inside the 30k budget. Each ring evicts oldest-out by overwriting. Idle rings hide their mesh, so an idle frame costs a few comparisons and zero draw calls. All layers together are at most 20 draw calls.
 
-Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers and beams), `arcs`, `slashes`, `shimmer`, `lens`.
+Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers and beams), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
 
 The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm stream, a camera-facing ribbon rebuilt on the CPU through the glob chain (Catmull-Rom, 3 points a glob, 222 at most) each frame it is in the air. One draw call while napalm is in flight, none otherwise; a drawn hose holds through pause and hit-stop. A narrow white-hot rope at the nozzle widening to 0.64 m, torn and red as it ages, its texture riding on the glob serial so the liquid is seen to move. `recipes/napalm.ts` wraps it in the smoke ring's torn fire (none in the first 2 m, so the screen in front of the gun stays clear), peels black smoke off it and drops burning streaks from it; a patch is fire sprites over its area, a glow, black smoke, on a wall drops running off it, and a pooled light now and then. Past 12 patches each one burns thinner, so a floor of them costs what twelve do.
 
@@ -282,3 +282,36 @@ Cap behaviour, from a browser run: 12,000 chips in one call clamps to 9,000 live
   bullet holes alike draw nothing.
 - **Runs do not follow a wall round a corner or over a lip,** and a run on a wall that ends above the floor stops at the edge.
 - **Not verified on the owner's screen.** Everything here ran headless on a loaded machine with dynamic resolution off. Blood flying through hit-stop is correct by construction but has not been judged in motion.
+
+## Blast waves and the 105 (2026-12-02)
+
+**The wall (`layers/shockwall.ts`, `core.walls`).** A blast that is mostly air is seen to send a wall of it out: a sphere of
+condensed, squeezed air that leaves the centre at a set speed. One instance a shell, two shells a wave (the second a tenth of
+the blast radius behind the first, at half strength, which gives the wall its thickness), 24 at most. Its size is a function of
+time in the vertex shader on the world clock, so nothing touches it after `walls.add` and it keeps step with the gameplay wave
+that throws bodies (`src/weapons/pressure.ts`, same speed). The fragment shader bends the frame behind it (its own `FrameGrab`,
+taken only while a wall is alive), whitens the skin seen edge on and in torn banks of mist face on, lays a white skirt where
+it meets the floor, and thins it out over the last two thirds of its reach. `recipes/explosions.ts` `shockWall` also draws a
+line along the floor under the skirt (`waves`, curve 0.3, all but straight) and books rings of dust puffs whose birth is the
+moment the wall gets to them. Which blasts have one is `SHOCK_WALLS`:
+
+| Kind | Speed | Drawn to | Throws bodies as it passes |
+|---|---|---|---|
+| `thermoRocket` (the Rocket's thermobaric round) | 46 m/s | 1.75 radii | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
+| `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 95 m/s | 1.9 radii | yes where the blast goes through `Combat.explode`; the fireball is as it was |
+| `howitzer` (every 105 mm shell) | 120 m/s | 1.5 radii, at half strength | no: drawn only, the 105's damage and throw are of the frame it lands |
+
+**The 105 as artillery (`howitzer`).** It was a rolling orange fireball with lingering flames. It is a shell landing now: the
+white core flash, a fireball 0.3 of the radius that is gone in a fifth of a second, few hot chips, then the ground thrown up
+(`fountain`): 44 puffs in a column that climbs about a blast radius and a crown that leans out of its top, 110 chunks and 110
+bits of grit on long arcs, a haze left standing, a wide ring of dust along the floor and the fast front above. The floor it
+struck picks the colour (`FxCore.surfaceAt`, one ray): earth browns on `dirt`, grey dust and stone chips on anything else. In
+the air there is no fountain. The AC-130's 105 (`Ac130.hit105`) drew a scaled `hellfire` blast with a heat shimmer and now
+draws this recipe, so every 105 looks the same: the Howitzer in hand, the mech's arm, TIAMAT's, the batteries', the gunship's.
+Its damage, radius and sound are untouched.
+
+Cost, headless at 1440x900 dpr 2 on the dev machine, 90 frames from the blast: four thermobaric rockets at once into 12
+troopers 17.4 ms a frame on average, 23 at the 95th percentile, 79 the worst (four plain rockets: 17.5, 22, 99: the worst frame
+is the gore's, not the effect's). One fuel-air bomb 17.3 / 23 / 66 (before: 17.6 / 22 / 120). Three 105s at once 17.2 / 20 / 86
+(before: 17.3 / 21 / 84).
+

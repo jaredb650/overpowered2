@@ -91,7 +91,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
   | 'shotgunSawedOff' | 'shotgunBolt' | 'shotgunCan' | 'shotgunDot' | 'thresherDragon' | 'thresherDot' | 'billhookDragon' | 'deuceLong' | 'deuceDot'
   // Launchers & key 4 wishlist: Rocket tube & WP, MGL long barrel & trigger, Howitzer cluster, Autocannon barrel.
-  | 'rocketTube' | 'rocketWp' | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
+  | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
   // Pistols wishlist: Judge extended barrel & compensator; Rivet comp, suppressor, reflex, laser; Riot shield (SHIELD_GUNS).
   | 'judgeLong' | 'judgeComp' | 'rivetComp' | 'rivetCan' | 'rivetDot' | 'rivetLam'
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield'
@@ -630,6 +630,8 @@ export interface ProjectileSpec {
   wp?: boolean;
   /** Howitzer standoff cluster shell (howitzerCluster): bursts ~7 m short into an 18-bomblet carpet (weapons/cluster.ts). */
   cluster?: boolean;
+  /** The Rocket's thermobaric round (rocketThermo): drawn with its blunt banded warhead. Its blast is `explosion.kind` 'thermoRocket'. */
+  thermo?: boolean;
   /** The laser a `wired` rocket steers for, when it is not the player's own: the friend's whose rocket it is. */
   laser?: { on: boolean; at: THREE.Vector3 };
   /**
@@ -657,6 +659,11 @@ export interface CombatSystem extends GameSystem {
   explode(position: THREE.Vector3, spec: ExplosionSpec): void;
   /** Muzzle helper for enemy guns. */
   enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void;
+  /**
+   * Co-op: another player's blast of a kind whose wall of air travels (weapons/pressure.ts). What lies loose here is thrown
+   * as the wall passes and nothing is hurt. False when the kind has no wave, and the caller throws it all at once.
+   */
+  pressureWave?(center: THREE.Vector3, kind: ExplosionKind, radius: number): boolean;
   /**
    * Co-op: a round somebody else's gun landed on `enemy`, as the world shows it: blood or sparks where it struck and the
    * sound of it there. Nothing for the shooter alone (no marker, no 2D sound, no hit-stop).

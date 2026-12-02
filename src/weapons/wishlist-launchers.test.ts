@@ -2,7 +2,7 @@
  * Lane C launcher suite:
  * - Rocket tube/WP mods + optic laser sockets, RGL (mgl) barrel/trigger mods + zero-roll shell-loading reload, Howitzer cluster fuze mod
  * - 400 m Rocket laser reach in `lam.ts`
- * - Fiery `'howitzer'` explosion recipe in `explosions.ts` (with `'finisher'` preserved) + mech 105 mm arm wiring in `frame/arms/shared.ts`
+ * - Artillery-shell `'howitzer'` explosion recipe in `explosions.ts` (with `'finisher'` preserved) + mech 105 mm arm wiring in `frame/arms/shared.ts`
  * - 6 m / 12 s 3D airborne White Phosphorus cloud in `wp.ts`
  * - 7 m standoff fuze + 18-bomblet carpet in `cluster.ts` (reusing `frame/bomblets.ts`)
  */
@@ -12,7 +12,7 @@ import type { Ctx, DamageInfo, ExplosionOptions, RayHit } from '../core/contract
 import type { EnemyInstance, ExplosionSpec, ModId } from '../core/gameplay';
 import { shellImpact } from '../frame/arms/shared';
 import { activeBombletCount, clearBomblets, updateBomblets } from '../frame/bomblets';
-import { explosion, hasExplosionRecipe, HOWITZER_EXPLOSION_KIND } from '../fx/recipes/explosions';
+import { explosion, EXPLOSION_RECIPES, hasExplosionRecipe, HOWITZER_EXPLOSION_KIND, SHOCK_WALLS } from '../fx/recipes/explosions';
 import type { FxCore } from '../fx/core';
 import { CLUSTER, checkClusterStandoff, detonateCluster } from './cluster';
 import { WP, WpCloud } from './wp';
@@ -234,28 +234,31 @@ describe('Rocket 400 m laser reach in lam.ts', () => {
   });
 });
 
-describe('Howitzer fiery explosion recipe and mech 105 mm arm wiring', () => {
-  it('adds fiery howitzer recipe while leaving finisher intact', () => {
+describe('Howitzer artillery explosion recipe and mech 105 mm arm wiring', () => {
+  it('draws the 105 as an artillery shell landing (a flash, earth thrown up, a fast front) and leaves finisher intact', () => {
     expect(hasExplosionRecipe(HOWITZER_EXPLOSION_KIND)).toBe(true);
     expect(hasExplosionRecipe('finisher')).toBe(true);
 
-    const makeMockCore = () => {
+    const makeMockCore = (surface: 'concrete' | 'dirt' = 'concrete') => {
       const lights: Array<{ color: THREE.ColorRepresentation; intensity: number; duration: number }> = [];
-      const smokeStarts: Array<{ mode: number; life: number }> = [];
+      const smokeStarts: Array<{ mode: number; life: number; color: { r: number; g: number; b: number } }> = [];
+      const walls: Array<{ speed: number; reach: number }> = [];
       let streakCount = 0;
+      let chunks = 0;
       const core = {
         birth: 0,
         now: 0,
         shockColor: { r: 1, g: 1, b: 1 },
         waveColor: { r: 1, g: 1, b: 1 },
         floorAt: () => 0,
+        surfaceAt: () => surface,
         smoke: {
-          begin: (_c: unknown, _a: number, _b: number, life: number, _s0: number, _s1: number, _d: number, _r: number, _e: number, mode: number) => {
-            smokeStarts.push({ mode, life });
+          begin: (c: { r: number; g: number; b: number }, _a: number, _b: number, life: number, _s0: number, _s1: number, _d: number, _r: number, _e: number, mode: number) => {
+            smokeStarts.push({ mode, life, color: c });
           },
           add: () => {},
         },
-        chips: { begin: () => ({ add: () => {} }) },
+        chips: { begin: (shape: string) => ({ add: () => { if (shape === 'shard') chunks++; } }) },
         streaks: {
           begin: () => ({
             setLife: () => {},
@@ -265,6 +268,7 @@ describe('Howitzer fiery explosion recipe and mech 105 mm arm wiring', () => {
         shock: { add: () => {} },
         flashes: { star: () => {} },
         waves: { add: () => {} },
+        walls: { add: (_x: number, _y: number, _z: number, _b: number, speed: number, reach: number) => walls.push({ speed, reach }) },
         shimmer: { add: () => {} },
         ctx: {
           render: {
@@ -279,20 +283,44 @@ describe('Howitzer fiery explosion recipe and mech 105 mm arm wiring', () => {
           },
         },
       } as unknown as FxCore;
-      return { core, lights, smokeStarts, getStreaks: () => streakCount };
+      return { core, lights, smokeStarts, walls, getStreaks: () => streakCount, getChunks: () => chunks };
     };
 
     const fin = makeMockCore();
     explosion(fin.core, new THREE.Vector3(0, 1, 0), { kind: 'finisher', radius: 13.5, scale: 1 });
     expect(fin.lights[0]!.color).toBe(0xcfe4ff);
+    expect(fin.walls.length).toBe(0);
 
+    // Not a fire: a small quick fireball, no flames left burning, and a short flash of light.
+    const recipe = EXPLOSION_RECIPES.howitzer;
+    expect(recipe.fireScale).toBeLessThan(0.5);
+    expect(recipe.fireScale).toBeLessThan(EXPLOSION_RECIPES.rocket.fireScale);
+    expect(recipe.lingerFlames ?? 0).toBe(0);
+    expect(recipe.fountain).toBeDefined();
     const how = makeMockCore();
     explosion(how.core, new THREE.Vector3(0, 1, 0), { kind: 'howitzer', radius: 13.5, scale: 1 });
-    // Warm fiery orange light, longer flash, more streaks/embers, and lingering flames.
-    expect(how.lights[0]!.color).toBe(0xff7a22);
-    expect(how.lights[0]!.duration).toBeGreaterThan(fin.lights[0]!.duration);
-    expect(how.getStreaks()).toBeGreaterThan(fin.getStreaks());
-    expect(how.smokeStarts.length).toBeGreaterThan(fin.smokeStarts.length);
+    expect(how.lights[0]!.color).toBe(0xffb878);
+    expect(how.lights[0]!.duration).toBeLessThanOrEqual(fin.lights[0]!.duration);
+    // The ground thrown up: a column of puffs and a shower of chunks the finisher has none of.
+    expect(how.smokeStarts.length).toBeGreaterThan(fin.smokeStarts.length + recipe.fountain!.puffs);
+    expect(how.getChunks()).toBeGreaterThanOrEqual(fin.getChunks() + recipe.fountain!.chunks);
+    // A fast shock front, drawn only: the 105's damage and throw are as they were, on the frame it lands.
+    expect(how.walls.length).toBeGreaterThan(0);
+    expect(how.walls[0]!.speed).toBe(SHOCK_WALLS.howitzer!.speed);
+    expect(how.walls[0]!.speed).toBeGreaterThan(SHOCK_WALLS.thermoRocket!.speed);
+
+    // Earth where the floor is dirt, grey dust and chips on anything else.
+    const dirt = makeMockCore('dirt');
+    explosion(dirt.core, new THREE.Vector3(0, 1, 0), { kind: 'howitzer', radius: 13.5, scale: 1 });
+    const warm = (c: { r: number; b: number }) => c.r - c.b;
+    // Of the lit puffs (mode 0): the fire layers are warm on any floor.
+    const warmest = (list: typeof how.smokeStarts) => Math.max(...list.filter(s => s.mode === 0).map(s => warm(s.color)));
+    expect(warmest(dirt.smokeStarts)).toBeGreaterThan(warmest(how.smokeStarts) + 0.05);
+    // In the air there is no ground to throw.
+    const air = makeMockCore();
+    (air.core as unknown as { floorAt: () => number }).floorAt = () => -40;
+    explosion(air.core, new THREE.Vector3(0, 1, 0), { kind: 'howitzer', radius: 13.5, scale: 1 });
+    expect(air.getChunks()).toBeLessThan(recipe.fountain!.chunks);
   });
 
   it('points mech 105 mm arm shellImpact to the howitzer explosion kind', () => {

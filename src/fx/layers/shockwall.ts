@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { COMMON_VERT, OUTPUT_FRAG, SOFT_FRAG } from '../gpu/glsl';
+import { InstanceRing } from '../gpu/ring';
+import { FrameGrab } from './frameGrab';
+import { ORDER, type FxUniforms } from './shared';
+
+/**
+ * The wall of a pressure wave: a sphere of squeezed, misted air that leaves a blast at a set speed. Its skin bends what
+ * is seen through it, whitens along its rim (the condensation front) and where it meets the ground, and thins as it
+ * spreads. One instance a wave; its size is a function of time in the vertex shader on the world clock, so nothing is
+ * touched after it is added and the gameplay wave (weapons/pressure.ts), which leaves at the same speed, stays with it.
+ *
+ *   aP  centre xyz, birth              aS  speed m/s, reach m, opacity, refraction
+ *   aF  floor y, start radius m, life s, warmth (0 cold vapour .. 1 lit by the fireball)
+ */
+const ATTRS = ['aP', 'aS', 'aF'] as const;
+
+/** Shells at once, two to a wave. A rocket's lasts under half a second and a bomb's about one, so a stick of six bombs fits. */
+export const SHOCK_WALL_CAP = 24;
+
+const VERT = /* glsl */ `
+attribute vec4 aP;
+attribute vec4 aS;
+attribute vec4 aF;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vDir;
+varying vec4 vK;
+varying vec3 vH;
+varying float vViewZ;
+${COMMON_VERT}
+
+void main() {
+  float age = uTime - aP.w;
+  float life = aF.z;
+  if (age < 0.0 || age >= life) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float k = age / life;
+  float r = aF.y + aS.x * age;
+  // A shell that trails another starts behind the centre: nothing to draw until it has come through.
+  if (r <= 0.02) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // The front is not a perfect ball: it bulges and lags in banks, each shell its own way, more as it spreads and thins.
+  float seed = aP.x * 1.7 + aP.z * 2.3 + aF.y * 3.1;
+  float bank = sin(position.x * 6.3 + seed) * sin(position.y * 5.1 + seed * 1.7) * sin(position.z * 5.7 - seed * 0.6)
+    + 0.5 * sin(position.x * 13.0 - seed * 2.0) * sin(position.z * 11.0 + seed) * sin(position.y * 9.0 + 1.3);
+  r *= 1.0 + bank * (0.005 + 0.011 * k);
+  vec3 world = aP.xyz + position * r;
+  vec4 view = viewMatrix * vec4(world, 1.0);
+  vN = mat3(viewMatrix) * position;
+  vV = -view.xyz;
+  vDir = position;
+  vK = vec4(k, aS.z, aS.w, aF.w);
+  // Height above the floor in wave radii, the radius, and a seed so no two walls streak alike.
+  vH = vec3((world.y - aF.x) / max(r, 0.001), r, seed);
+  vViewZ = view.z;
+  gl_Position = projectionMatrix * view;
+}
+`;
+
+const FRAG = /* glsl */ `
+uniform sampler2D uGrab;
+uniform vec2 uGrabRes;
+uniform vec2 uGrabEdge;
+uniform float uHasGrab;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vDir;
+varying vec4 vK;
+varying vec3 vH;
+varying float vViewZ;
+${SOFT_FRAG}
+
+float swHash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.7, 53.3))) * 43758.5453); }
+float swNoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(swHash(i), swHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(swHash(i + vec3(0.0, 1.0, 0.0)), swHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(swHash(i + vec3(0.0, 0.0, 1.0)), swHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(swHash(i + vec3(0.0, 1.0, 1.0)), swHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z
+  );
+}
+
+void main() {
+  float k = vK.x;
+  vec3 N = normalize(vN);
+  vec3 V = normalize(vV);
+  float f = 1.0 - abs(dot(N, V));
+  // The skin seen edge on is a hard bright front. Seen face on it is a thin veil of condensed air, thicker toward the edge.
+  float rim = smoothstep(0.5, 0.95, f);
+  float veil = 0.1 + 0.5 * f * f;
+  // Torn, not a perfect bubble: banks of mist and streaks that run with the wave.
+  vec3 d = normalize(vDir);
+  vec3 q = d * (3.2 + vH.y * 0.1) + vec3(vH.z, k * 1.6, -vH.z);
+  float tear = swNoise(q) * 0.55 + swNoise(q * 2.7 + 3.1) * 0.3 + swNoise(q * 6.1) * 0.15;
+  float mist = mix(0.18, 1.6, smoothstep(0.24, 0.76, tear));
+  // Where it shears the ground: a low white skirt, densest at the floor, seen from inside the wave as well.
+  float low = 1.0 - smoothstep(0.0, 0.34, vH.x);
+  float skirt = low * low * step(-0.04, vH.x);
+  // Sudden, whole while it does its work, and thinning out as it spreads past that.
+  float fade = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.3, 1.0, k));
+  float vapour = clamp((veil * mist + rim * (0.3 + 0.7 * mist) + skirt * 0.7 * mist) * fade * vK.y, 0.0, 0.94);
+  float bend = clamp((rim * 0.9 + veil * 0.6 + skirt * 0.35) * fade * vK.z, 0.0, 1.0);
+  float m = max(vapour, min(bend * 3.0, 1.0)) * softFade(vViewZ, 0.35);
+  if (m <= 0.004) discard;
+
+  vec3 cold = vec3(0.84, 0.92, 1.0) * (1.05 + rim * 1.9);
+  vec3 lit = vec3(1.0, 0.82, 0.58) * (1.2 + rim * 2.0);
+  vec3 col = mix(cold, lit, vK.w * (1.0 - k) * (1.0 - k));
+  col += vec3(0.95, 0.98, 1.0) * pow(f, 7.0) * 2.2 * fade * vK.y;
+
+  vec3 scene = col;
+  float through = 0.0;
+  if (uHasGrab > 0.5) {
+    vec2 uv = gl_FragCoord.xy / uGrabRes;
+    vec2 off = N.xy * 0.034 * bend;
+    scene = vec3(
+      texture2D(uGrab, clamp(uv + off * 1.12, vec2(0.001), uGrabEdge)).r,
+      texture2D(uGrab, clamp(uv + off, vec2(0.001), uGrabEdge)).g,
+      texture2D(uGrab, clamp(uv + off * 0.88, vec2(0.001), uGrabEdge)).b
+    );
+    // Squeezed air is a touch brighter along the front.
+    scene *= 1.0 + rim * 0.16 * fade;
+    through = 1.0;
+  }
+  float a = through > 0.5 ? vapour / max(m, 0.001) : 1.0;
+  float alpha = through > 0.5 ? m : vapour * softFade(vViewZ, 0.35);
+  gl_FragColor = vec4(mix(scene, col, clamp(a, 0.0, 1.0)) * alpha, alpha);
+  ${OUTPUT_FRAG}
+}
+`;
+
+export class ShockWallLayer {
+  readonly ring: InstanceRing;
+  private readonly material: THREE.ShaderMaterial;
+  private readonly grab = new FrameGrab();
+
+  constructor(scene: THREE.Scene, private readonly uniforms: FxUniforms, cap = SHOCK_WALL_CAP) {
+    this.ring = new InstanceRing(new THREE.SphereGeometry(1, 96, 48), cap, ATTRS);
+    this.ring.lifeAt = 10;
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      uniforms: {
+        ...uniforms,
+        uGrab: { value: null },
+        uGrabRes: { value: new THREE.Vector2(1, 1) },
+        uGrabEdge: { value: new THREE.Vector2(0.999, 0.999) },
+        uHasGrab: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const mesh = new THREE.Mesh(this.ring.geometry, this.material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.renderOrder = ORDER.shimmer + 1;
+    mesh.name = 'fx.shockwall';
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    mesh.onBeforeRender = this.copyFrame;
+    this.ring.object = mesh;
+    scene.add(mesh);
+  }
+
+  /** The frame so far, copied right before the walls draw: only while one is alive, so an idle frame pays nothing. */
+  private readonly copyFrame = (renderer: THREE.WebGLRenderer): void => {
+    const fallback = this.uniforms.uDepthRes.value;
+    const snap = this.grab.capture(renderer, fallback.x, fallback.y);
+    const u = this.material.uniforms;
+    if (!snap) {
+      u.uHasGrab!.value = 0;
+      return;
+    }
+    u.uGrab!.value = snap.texture;
+    (u.uGrabRes!.value as THREE.Vector2).set(snap.width, snap.height);
+    (u.uGrabEdge!.value as THREE.Vector2).set((snap.viewWidth - 0.5) / snap.width, (snap.viewHeight - 0.5) / snap.height);
+    u.uHasGrab!.value = 1;
+  };
+
+  /** Compiled in once the renderer publishes depth, so the wall fades into the ground instead of cutting a line on it. */
+  enableSoftDepth(): void {
+    if (this.material.defines!.SOFT_DEPTH) return;
+    this.material.defines!.SOFT_DEPTH = 1;
+    this.material.needsUpdate = true;
+  }
+
+  /**
+   * A wall leaving (x, y, z) at `speed` m/s from `start` m out to `reach` m. `opacity` scales the white of it and
+   * `refraction` the bending; `warmth` (0..1) tints its first moments with the fireball's light.
+   */
+  add(
+    x: number, y: number, z: number, birth: number, speed: number, reach: number, floorY: number,
+    opacity = 1, refraction = 1, start = 0, warmth = 0,
+  ): void {
+    const d = this.ring.data;
+    const life = Math.max(0.01, (reach - start) / Math.max(speed, 0.01));
+    const o = this.ring.alloc(birth + life);
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = z;
+    d[o + 3] = birth;
+    d[o + 4] = speed;
+    d[o + 5] = reach;
+    d[o + 6] = opacity;
+    d[o + 7] = refraction;
+    d[o + 8] = floorY;
+    d[o + 9] = start;
+    d[o + 10] = life;
+    d[o + 11] = warmth;
+  }
+
+  sync(now: number): void {
+    this.ring.sync(now);
+  }
+}

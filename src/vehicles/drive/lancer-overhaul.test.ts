@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import type { ModelMaterials } from '../../progression/modelkit';
 import { BLAST, OUTCOME_COUNT, rollBlast } from '../../enemies/blast';
-import { EXPLOSION_RECIPES, hasExplosionRecipe } from '../../fx/recipes/explosions';
+import { EXPLOSION_RECIPES, SHOCK_WALLS, hasExplosionRecipe } from '../../fx/recipes/explosions';
 import { MAX_BOMBLETS, activeBombletCount, clearBomblets, updateBomblets } from '../../frame/bomblets';
 import { AERIAL_CLUSTER, AERIAL_CLUSTER_SPEC } from '../../weapons/cluster';
 import { EXPLOSIONS, TUNING } from '../../weapons/data';
+import { waveReach } from '../../weapons/pressure';
 import { Projectiles } from '../../weapons/Projectiles';
 import type { Combat } from '../../weapons/Combat';
 import { DRIVE_VEHICLES } from './data';
@@ -618,7 +619,11 @@ describe('Phase 1: B-1B Lancer Overhaul & Juiced-Up Thermobaric FX', () => {
     expect(damageExplosivesInRadius).toHaveBeenCalledWith(expect.any(THREE.Vector3), 48.0, 2600, 'ac130_bomb');
     expect(frameBlow).toHaveBeenCalledWith(expect.any(THREE.Vector3), 48.0, 2600 * 0.55, null, 'frame_howitzer');
     expect(combatExplode).toHaveBeenCalledWith(expect.any(THREE.Vector3), expect.objectContaining({ kind: 'thermobaric', radius: 48.0, damage: 2600 }));
-    expect(radialImpulse).toHaveBeenCalledWith(expect.any(THREE.Vector3), 48.0 * 1.5, EXPLOSIONS.thermobaric.impulse * 48.0);
+    // Its overpressure is a wave that travels now (weapons/pressure.ts): Combat throws ragdolls and debris out to the same
+    // 72 m with the same strength as the wall of air reaches them, where one impulse here threw it all on the frame it landed.
+    expect(radialImpulse).not.toHaveBeenCalled();
+    expect(waveReach('thermobaric', 48.0)).toBe(48.0 * 1.5);
+    expect(EXPLOSIONS.thermobaric.wave!.speed).toBe(SHOCK_WALLS.thermobaric!.speed);
     projectiles.clear();
   });
 });

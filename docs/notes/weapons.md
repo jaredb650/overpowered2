@@ -59,8 +59,9 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
 - **Riot shield (`src/weapons/shield.ts`):** Available on all 4 pistols (`rivetShield`, `ultramagShield`, `judgeShield`, `autorafficaShield`, mutually exclusive with akimbo). Held down at rest and raised with right-click (hold RMB) behind a narrow armoured viewing slit; blocks frontal standard bullets, filling an arm-fatigue meter until full fatigue forces the shield down on cooldown. AP rounds, rockets/blasts, and flanking shots bypass it. Teammates' raised shields also intercept enemy shots in co-op.
 - **Launcher & incendiary additions:**
   - **Dragon's Breath** (`thresherDragon`, `billhookDragon`, `src/fx/recipes/dragon.ts`): incandescent magnesium-fire tongues, hot embers, scorch decals, and enemy ignition synced in co-op.
-  - **White Phosphorus** (`rocketWp`, `src/weapons/wp.ts`): spawns billowing, lingering toxic/incendiary WP smoke clouds (`WpCloud`) that obscure sightlines and burn enemies inside.
-  - **Howitzer fiery blast & cluster shell** (`howitzerCluster`, `src/weapons/cluster.ts`): dedicated fiery `'howitzer'` `ExplosionKind`; cluster shell is an alternate ammo type toggled with Hold `R` that airbursts at standoff distance into a carpet of bomblets.
+  - **White Phosphorus** (`rocketWp`, `src/weapons/wp.ts`): spawns billowing, lingering toxic/incendiary WP smoke clouds (`WpCloud`) that obscure sightlines and burn enemies inside. It is in the Rocket's `ammo` slot now, with thermobaric: fitting one takes the other off.
+  - **Thermobaric rockets** (`rocketThermo`, 1,400 credits, wave 8 in the Crucible, wave 4 in Endless Humans): see "The thermobaric rocket and the blast wave that travels" below.
+  - **Howitzer blast & cluster shell** (`howitzerCluster`, `src/weapons/cluster.ts`): dedicated `'howitzer'` `ExplosionKind`, drawn as an artillery shell landing since 2026-12-02 (`docs/notes/fx.md`, "Blast waves and the 105"); cluster shell is an alternate ammo type toggled with Hold `R` that airbursts at standoff distance into a carpet of bomblets.
   - **Rocket LAM** (`rocketTube`, `src/weapons/laser.ts`): 400 m laser designator pod and extended launch tube.
   - **Autocannon long barrel** (`autocannonBarrel`): faster muzzle velocity and extra direct-hit damage against vehicles and bosses.
   - **Awl crosshair (`src/ui/hud/overlays.ts`):** Black CS-style fine duplex scope reticle.
@@ -989,3 +990,38 @@ A sampled profile of a third run (rays 4.9, 3.5, 26.1, 2.3, 2.0, 1.8, 1.6 ms) pu
 - **Rockets hit twice on a direct hit**: the contact strike, then the blast. That is deliberate and only shows on targets that survive 100. Before the fuse was fixed, that meant nothing: see Rocket fuse.
 - **`fx.chips` on a headshot and gore's own headshot stack both run**, so a head kill has chips, sound and stops from both systems. It reads well, but it is two owners for one moment.
 - **A large red disc with a white cross** appears on a brute at 5 m in `rl-heavy-stake-limb.png`. It is not weapons code. `telegraph.glint` in `src/enemies/telegraph.ts` is the likely source, but I did not trace this one. It may be worth a size check at point-blank.
+
+## The thermobaric rocket and the blast wave that travels (2026-12-02)
+
+`rocketThermo` is the Rocket's second special round, in the `ammo` slot it shares with white phosphorus (`src/weapons/mods.ts`).
+It is an alternate round as WP is: hold R switches between it and HE, the HUD says `THERMOBARIC`, and it is loaded the
+moment it is fitted (`Weapons.fitMod`), so the first rocket after the shop is one. Under Hellfire it is a Hellfire rocket.
+
+| | Rocket (HE) | Thermobaric |
+|---|---|---|
+| Damage at the centre, at the edge | 100, 50 | 90, 40.5 (`TUNING.rocketThermo.damage` 0.9, `edgeDamage` 0.45) |
+| Blast radius | 8 m | 13 m |
+| Fireball that bursts a body, ring that maims (`BLAST.rings`) | 2 m, 5.2 m | 1.8 m, 5.2 m: past that it only throws |
+| Strength it throws with (`impulse` x radius) | 96 | 182 |
+| Fastest it may throw a body | 10 m/s (a ragdoll), 16 (debris) | 17 and 27 (`wave.top` 1.7) |
+| How far a body thrown from 6 to 10 m out ends up (Test Range, 10 troopers) | 1 to 2 m further | 9 to 14 m further, up to 4 m high |
+| Rocket jump (`playerPush`) | 27 | 34. Self-damage is the rocket's: 14%, capped at 16 |
+| When bodies are struck and thrown | on the frame it lands | as the wall reaches them: 46 m/s, so 0.28 s to the edge |
+| Sound | `rocket_explosion` | a crack and a thump (`autocannon_blast` 0.72, `tank_cannon`, `stomp_impact` 0.55), and a second thump unplaced when the wall passes the player |
+
+**The wave (`src/weapons/pressure.ts`).** A kind of explosion with `EXPLOSIONS[kind].wave` (the thermobaric rocket, and the
+planes' fuel-air bomb `thermobaric`) is drawn, heard and felt by the player on the frame it goes off, but what it does to
+enemies and to everything loose waits for its wall of air. `Combat.blast` hands it to `PressureWaves.start`; each frame the
+front moves on by `speed`, every enemy it has reached is struck once with exactly what `Combat.blastEnemies` would have given
+it (`Combat.blastOne`: falloff, cover, damage table, a guest's claim), and `Physics.radialBand` throws the ragdolls, limbs,
+gibs, debris and chairs in the band the front crossed, with the falloff of a blast `flat` radii wide and the speed ceilings
+raised by `top`. Loose things are thrown out to `reach` radii (1.45 for the rocket, 1.5 for the bomb). Each wave has a number
+(`RadialBand.id`) and throws a body once: a body thrown by one band flies on into the next. Eight waves at once
+(`MAX_WAVES`); with all busy a blast goes off at once as any other. The share of the shake that is light comes with the flash
+(30%), the rest with the wall, with an FOV punch and a thump, when the player stands inside its reach.
+
+The rocket in flight is its own body (`ProjectileVisuals`, `thermoRocket` and `thermoRocketBand`: a dark blunt canister, amber
+bands, a standoff probe), told to other screens by `tb` on the `round` event. Tests: `src/weapons/thermobaric.test.ts`.
+Proofs: `tools/scripts/blast-wave.mjs` (a contact sheet trigger for any blast into a crowd, and `WAVE_REPORT=1` for how far
+bodies flew, how hard they landed and what a frame cost).
+

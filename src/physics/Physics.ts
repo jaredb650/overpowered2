@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type Ctx, type PhysicsSystem, type RayHit, type SurfaceKind } from '../core/contracts';
+import { CG, type Ctx, type PhysicsSystem, type RadialBand, type RadialListener, type RayHit, type SurfaceKind } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 
 /** Rapier group word: memberships in the high 16 bits, filter in the low 16 bits. */
@@ -44,7 +44,13 @@ export class Physics implements PhysicsSystem {
   readonly preStep = new Set<(dt: number) => void>();
 
   /** Told about every radialImpulse before it is applied, so frozen corpses can wake and take it. */
-  readonly radialListeners = new Set<(center: THREE.Vector3, radius: number, strength: number) => void>();
+  readonly radialListeners = new Set<RadialListener>();
+  /**
+   * The listeners that throw things themselves and so must hear each band of a travelling blast wave (`radialBand`) as its
+   * front reaches them. A listener in both sets hears a wave band by band and never as a whole; one only in
+   * `radialListeners` hears a wave once, when it starts, as any other blast.
+   */
+  readonly bandListeners = new Set<RadialListener>();
   /** Wall time of the last step(), for budget checks. Never feeds gameplay. */
   stepMs = 0;
   /** Cached vertical gravity, synced at the start of every step() to avoid repeated WASM reads. */
@@ -62,6 +68,8 @@ export class Physics implements PhysicsSystem {
   private readonly radialBodies: RAPIER.RigidBody[] = [];
   private readonly radialT = { x: 0, y: 0, z: 0 };
   private radialBall: RAPIER.Ball | null = null;
+  /** Body handle to the wave (`RadialBand.id`) that last threw it, so a wave throws a body once. Emptied when it grows. */
+  private readonly bandThrown = new Map<number, number>();
   private anchor: RAPIER.RigidBody | null = null;
 
   /** Must finish before any other physics call. */
@@ -201,11 +209,35 @@ export class Physics implements PhysicsSystem {
   radialImpulse(center: THREE.Vector3, radius: number, force: number): void {
     const strength = force * DevFlags.force;
     for (const listener of this.radialListeners) listener(center, radius, strength);
-    const ball = (this.radialBall ??= new RAPIER.Ball(radius));
-    ball.radius = radius;
+    this.throwLoose(center, radius, strength, null);
+  }
+
+  /**
+   * One step of a blast wave that travels: the bodies its front passed in this step (`band.inner` to `band.outer` metres
+   * out) are thrown, with the falloff of the whole `radius`, so a body is thrown when the wall reaches it and not when the
+   * charge goes off. Call it with bands that follow one another from 0 outward.
+   */
+  radialBand(center: THREE.Vector3, radius: number, force: number, band: RadialBand): void {
+    const strength = force * DevFlags.force;
+    if (band.inner <= 0) {
+      for (const listener of this.radialListeners) if (!this.bandListeners.has(listener)) listener(center, radius, strength);
+    }
+    for (const listener of this.bandListeners) listener(center, radius, strength, band);
+    this.throwLoose(center, radius, strength, band);
+  }
+
+  private throwLoose(center: THREE.Vector3, radius: number, strength: number, band: RadialBand | null): void {
+    const reach = band ? Math.min(radius, band.outer) : radius;
+    const ball = (this.radialBall ??= new RAPIER.Ball(reach));
+    ball.radius = reach;
+    const top = MAX_BLAST_SPEED * (band?.top ?? 1);
+    const thrown = this.bandThrown;
+    if (band && band.inner <= 0 && thrown.size > 4096) thrown.clear();
     const seen = this.radialSeen;
     seen.clear();
-    const mask = CG.Ragdoll | CG.Gib | CG.Debris;
+    // A wave's ragdolls are gore's to throw, each chain whole and once (`bandListeners`): here, part by part as the front
+    // crossed a body, the near half left before the far half.
+    const mask = band ? CG.Gib | CG.Debris : CG.Ragdoll | CG.Gib | CG.Debris;
     const impulse = this.radialVec;
     const scratch = this.radialT;
     const bodies = this.radialBodies;
@@ -223,10 +255,14 @@ export class Physics implements PhysicsSystem {
       const liftY = strength >= 0 ? 0.5 : 0;
       impulse.set(t.x - center.x, t.y - center.y + liftY, t.z - center.z);
       const d = impulse.length();
+      if (band) {
+        if (d < band.inner || d >= band.outer || thrown.get(body.handle) === band.id) continue;
+        thrown.set(body.handle, band.id);
+      }
       const falloff = Math.max(0, 1 - d / radius);
       // Black Sun pulls with a negative strength, so the ceiling works on the size of the push.
       const left = Math.abs(strength) * falloff;
-      const push = Math.sign(strength) * Math.min(left, Math.min(MAX_BLAST_SPEED, left * DEBRIS_SPEED) * body.mass());
+      const push = Math.sign(strength) * Math.min(left, Math.min(top, left * DEBRIS_SPEED) * body.mass());
       impulse.multiplyScalar(push / Math.max(d, 0.2));
       body.applyImpulse(impulse, true);
     }

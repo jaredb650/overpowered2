@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CG, type Ctx, type RayHit } from '../core/contracts';
+import { CG, type Ctx, type RayHit, type SurfaceKind } from '../core/contracts';
 import { buildPuffAtlas } from './gpu/atlas';
 import { ArcLayer } from './layers/arcs';
 import { BloodLayer, type BloodWall } from './layers/blood';
@@ -13,6 +13,7 @@ import { RingLayer } from './layers/rings';
 import { hot, makeUniforms, type FxUniforms } from './layers/shared';
 import { ShimmerLayer } from './layers/shimmer';
 import { ShockLayer } from './layers/shock';
+import { ShockWallLayer } from './layers/shockwall';
 import { SlashLayer } from './layers/slashes';
 import { SmokeLayer } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
@@ -67,6 +68,8 @@ export class FxCore {
   readonly slashes: SlashLayer;
   readonly lens: LensLayer | null;
   readonly shimmer: ShimmerLayer;
+  /** The travelling walls of pressure waves (a thermobaric rocket, a fuel-air bomb). */
+  readonly walls: ShockWallLayer;
   readonly hose: HoseLayer;
   /** Gore's arterial spurts: the same rope in blood, every strand of them in one chain. */
   readonly bloodHose: HoseLayer;
@@ -120,6 +123,7 @@ export class FxCore {
     this.arcs = new ArcLayer(scene, u);
     this.slashes = new SlashLayer(scene, u);
     this.shimmer = new ShimmerLayer(scene, u);
+    this.walls = new ShockWallLayer(scene, u);
     this.hose = new HoseLayer(scene, u);
     this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE);
 
@@ -165,6 +169,12 @@ export class FxCore {
     return this.ctx.physics.raycastInto(this.probe, this.down, FLOOR_SEARCH, CG.World, this.hit) ? this.hit.point.y : NO_FLOOR;
   }
 
+  /** What the floor under a point is made of ('concrete' where there is none), for a burst that throws the ground up. One ray. */
+  surfaceAt(x: number, y: number, z: number): SurfaceKind {
+    this.probe.set(x, y + 0.25, z);
+    return this.ctx.physics.raycastInto(this.probe, this.down, FLOOR_SEARCH, CG.World, this.hit) ? this.hit.surface : 'concrete';
+  }
+
   /** The surface straight ahead of a jet, if it is a wall close enough to reach. One ray per burst. */
   wallAlong(x: number, y: number, z: number, dx: number, dy: number, dz: number): BloodWall | null {
     this.probe.set(x, y, z);
@@ -200,6 +210,7 @@ export class FxCore {
     u.uDepthRes.value.set(image.width, image.height);
     this.smoke.enableSoftDepth();
     this.shimmer.enableSoftDepth();
+    this.walls.enableSoftDepth();
     this.warm();
   }
 
@@ -226,6 +237,7 @@ export class FxCore {
     this.arcs.ring.warm();
     this.slashes.ring.warm();
     this.shimmer.ring.warm();
+    this.walls.ring.warm();
     this.hose.warm();
     this.bloodHose.warm();
     this.lens?.warm();
@@ -258,6 +270,7 @@ export class FxCore {
       u.uDepthRes.value.set(image.width, image.height);
       this.smoke.enableSoftDepth();
       this.shimmer.enableSoftDepth();
+      this.walls.enableSoftDepth();
     }
 
     this.chips.sync(now);
@@ -273,6 +286,7 @@ export class FxCore {
     this.arcs.sync(now);
     this.slashes.sync(now);
     this.shimmer.sync(now, cam);
+    this.walls.sync(now);
     this.hose.sync();
     this.bloodHose.sync();
     const pn = u.uTimePlayer.value;
@@ -332,6 +346,7 @@ export class FxCore {
     this.arcs.ring.clear();
     this.slashes.ring.clear();
     this.shimmer.ring.clear();
+    this.walls.ring.clear();
     this.hose.clear();
     this.bloodHose.clear();
     this.lens?.clear();

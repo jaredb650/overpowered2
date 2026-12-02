@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type Ctx } from '../core/contracts';
+import { CG, type Ctx, type RadialBand, type RadialListener } from '../core/contracts';
 import { groups } from '../physics/Physics';
 import { Geo, type Mat } from './kit/geo';
 
@@ -75,7 +75,9 @@ export class Debris {
     this.root.name = 'debris';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
-    ctx.physics.radialListeners?.add((c, r, s) => this.blast(c, r, s));
+    const hear: RadialListener = (c, r, s, band) => this.blast(c, r, s, band);
+    ctx.physics.radialListeners?.add(hear);
+    ctx.physics.bandListeners?.add(hear);
   }
 
   /** Pre-builds instanced meshes during world load so the first explosion doesn't stall on allocation/compile. */
@@ -84,7 +86,7 @@ export class Debris {
   }
 
   /** Throws again every resting piece in the blast, out from its middle and up, harder the nearer. */
-  private blast(center: THREE.Vector3, radius: number, strength: number): void {
+  private blast(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     if (!this.ready || strength <= 0 || this.resting.length === 0) return;
     const rSq = radius * radius;
     for (let i = this.resting.length - 1; i >= 0; i--) {
@@ -92,7 +94,9 @@ export class Debris {
       const dSq = c.p.distanceToSquared(center);
       if (dSq > rSq) continue;
       const d = Math.sqrt(dSq);
-      const speed = Math.min(16, strength * 0.15 * (1 - d / radius));
+      // A travelling wave (Physics.radialBand) throws a piece when its front gets there.
+      if (band && (d < band.inner || d >= band.outer)) continue;
+      const speed = Math.min(16 * (band?.top ?? 1), strength * 0.15 * (1 - d / radius));
       if (speed < 1) continue;
       _v.subVectors(c.p, center).setY(0).normalize().multiplyScalar(speed);
       _v.y = speed * (0.5 + Math.random() * 0.4);

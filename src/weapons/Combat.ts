@@ -18,6 +18,7 @@ import { Flames } from './Flames';
 import { Needles } from './needles';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, type Budget } from './penetration';
+import { PressureWaves, waveReach, type WaveTally } from './pressure';
 import { Projectiles } from './Projectiles';
 import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
@@ -32,6 +33,8 @@ const MAX_PIERCE_SLOTS = 32;
 const MAX_QUEUED_BLASTS = 48;
 /** Blasts set off by a blast wait this long, so a row of barrels ripples instead of popping at once. */
 const CHAIN_DELAY = 0.07;
+/** Share of a travelling blast's shake felt with its flash. The rest comes when the wall of air does (pressure.ts). */
+const WAVE_FLASH_SHAKE = 0.3;
 const WALL_BLOOD_REACH = 5;
 const PLAYER_RADIUS = 0.45;
 const WHIZZ_RADIUS = 3;
@@ -160,6 +163,8 @@ export class Combat implements CombatSystem {
   readonly bursts: Bursts;
   /** Flechettes standing in the walls they stopped in, for a moment. */
   readonly needles: Needles;
+  /** Blasts whose wall of air travels (a thermobaric rocket, a fuel-air bomb): pressure.ts. */
+  readonly waves: PressureWaves;
 
   private readonly damageRing: DamageInfo[] = [];
   private damageHead = 0;
@@ -208,6 +213,7 @@ export class Combat implements CombatSystem {
     this.flames = new Flames(ctx, this);
     this.bursts = new Bursts(ctx, this);
     this.needles = new Needles(ctx);
+    this.waves = new PressureWaves(ctx, this.feel, (e, center, spec, id, tally, front) => this.blastOne(e, center, spec, id, tally, front));
     for (let i = 0; i < DAMAGE_RING; i++) {
       this.damageRing.push({ amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '' });
     }
@@ -258,6 +264,7 @@ export class Combat implements CombatSystem {
     const dt = this.ctx.time.dt;
     this.bulletBlasts = 0;
     this.drainBlasts();
+    this.stepWaves(dt);
     this.projectiles.update(dt);
     this.flames.update(dt);
     this.needles.update();
@@ -270,6 +277,7 @@ export class Combat implements CombatSystem {
     this.needles.clear();
     this.feel.reset();
     this.queueLen = 0;
+    this.waves.reset();
     this.exploding = false;
     this.rayDepth = 0;
     this.lastBloodSpritzAt = -Infinity;
@@ -1299,7 +1307,7 @@ export class Combat implements CombatSystem {
     }
     if (spec.cosmetic) {
       // Someone else's: bodies already on the floor are thrown and the view shakes, and that is all.
-      c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
+      if (!this.waves.start(center, spec, id, true)) c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
       const far = c.player.parked ? Infinity : c.player.eye.distanceTo(center);
       const felt = clamp(1 - Math.max(0, far - radius) / def.shakeRange) ** 2;
       this.feel.shake((spec.shake ?? def.shake) * felt);
@@ -1308,13 +1316,16 @@ export class Combat implements CombatSystem {
       return;
     }
     // Co-op guest, a blast the host already counted (`playerOnly`): no enemy is hurt from here, or it would be hurt twice.
-    const hit = spec.playerOnly ? this.noHits : this.blastEnemies(center, spec, id);
+    // A blast whose wall travels strikes and throws each body as the wall reaches it (pressure.ts). The fireball, what it
+    // does to the player and to the world are still of this frame.
+    const waved = this.waves.start(center, spec, id, spec.playerOnly === true);
+    const hit = spec.playerOnly || waved ? this.noHits : this.blastEnemies(center, spec, id);
     if (!spec.playerOnly) c.enemies.vehicles?.blast(center, spec);
     if (!spec.playerOnly && !spec.source.startsWith('ally_tiamat_')) {
       c.allies?.blastReceiver?.(center, radius, spec.damage, spec.source);
     }
     // After the damage, so a body this blast kills is thrown by it like any other, and not only the bodies already dead.
-    c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
+    if (!waved) c.physics.radialImpulse(center, radius * 1.35, def.impulse * radius);
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
     if (!spec.worldObject && !spec.playerOnly) {
@@ -1346,8 +1357,14 @@ export class Combat implements CombatSystem {
     const eyeDist = c.player.parked ? Infinity : c.player.eye.distanceTo(center);
     const reach = clamp(1 - Math.max(0, eyeDist - radius) / def.shakeRange);
     const closeness = reach * reach;
-    this.feel.shake((spec.shake ?? def.shake) * closeness);
-    if (def.fovPunch > 0 && closeness > 0.05) c.camera.fovPunch(def.fovPunch * closeness, 0.18);
+    if (waved && eyeDist <= waveReach(spec.kind, radius)) {
+      // The flash is light and is seen at once. The thump is air, and comes with the wall.
+      this.feel.shake((spec.shake ?? def.shake) * closeness * WAVE_FLASH_SHAKE);
+      this.waves.feelLater(center, eyeDist, closeness);
+    } else {
+      this.feel.shake((spec.shake ?? def.shake) * closeness);
+      if (def.fovPunch > 0 && closeness > 0.05) c.camera.fovPunch(def.fovPunch * closeness, 0.18);
+    }
     if (def.flash > 0 && closeness > 0.2) c.render.post.flash(0xffcc88, def.flash * closeness, 0.14);
 
     if (hit.count > 0) c.hud.hitMarker(hit.kills > 0 ? 'kill' : 'body');
@@ -1367,61 +1384,95 @@ export class Combat implements CombatSystem {
 
   private blastEnemies(center: THREE.Vector3, spec: ExplosionSpec, id: number): { count: number; kills: number } {
     const c = this.ctx;
-    const def = EXPLOSIONS[spec.kind];
     const tally = this.blastTally;
     tally.count = tally.kills = 0;
-    const radius = spec.radius;
     const list = this.blastList;
-    const n = c.enemies.query(center, radius + 1.5, list) || 0;
-    const foot = this.vD;
-    const head = this.vE;
-    const dir = this.vF;
+    const n = c.enemies.query(center, spec.radius + 1.5, list) || 0;
     for (let i = 0; i < n; i++) {
       const e = list[i]!;
-      if (!e.alive) continue;
-      // Measured to the nearest part of the body, not the feet. The first game's feet test meant a
-      // blast at chest height did less than one on the floor.
-      foot.copy(e.position);
-      head.copy(e.position);
-      head.y += e.char.rig.height;
-      const near = closestOnSegment(center, foot, head, dir);
-      const dist = near.distanceTo(center);
-      if (dist > radius) continue;
-      if (!def.ignoresCover && !this.canReach(center, e)) continue;
-
-      const falloff = 1 - (dist / radius) * (1 - def.edgeDamage);
-      let amount = spec.instakill ? 99999 : spec.damage * falloff;
-      if (spec.team === 'enemy') amount *= def.friendlyFire;
-      const charge = SHAPED_CHARGE[spec.kind];
-      if (charge && e.armor > 0) amount = Math.min(amount, charge.most) * charge.splash;
-
-      dir.subVectors(e.center, center);
-      dir.y += 0.6;
-      dir.normalize();
-      const o = this.strikeOptions('explosive', spec.source);
-      o.force = TUNING.blastForce * def.impulse * radius * falloff;
-      o.severMult = spec.team === 'player' && c.weapons.modifiers.alwaysSever ? 1000 : 1.5;
-      o.reach = dist / radius;
-      o.blastKind = spec.kind;
-      o.vaporize = spec.vaporize === true;
-      o.explosionId = id;
-      o.quiet = true;
-      const res = this.strike(e, e.center, UP, dir, undefined, undefined, amount, o);
-      // A co-op guest's blast on a body its own contact already killed: in single player that body was gone by now.
-      if (res.doomed) continue;
-      tally.count++;
-      if (res.blocked) continue;
-      if (e.machine) c.fx.sparks(e.center, dir, 24);
-      else c.fx.bloodHit(e.center, dir, 0.8);
-      if (toldKill(res)) {
-        tally.kills++;
-        if (Math.random() < 0.5) this.play('enemy_explode', e.center);
-      } else {
-        this.play(e.machine ? 'machine_hit' : 'enemy_hit', e.center, 0.8, 0.05);
-      }
+      if (e.alive) this.blastOne(e, center, spec, id, tally, Infinity);
     }
     return tally;
   }
+
+  /**
+   * What a blast does to one body. `front`: only what lies within this many metres is touched yet (a travelling wave,
+   * pressure.ts). True once the blast is done with the body: struck, or spared for good by the cover it stood behind.
+   */
+  private blastOne(e: EnemyInstance, center: THREE.Vector3, spec: ExplosionSpec, id: number, tally: WaveTally, front: number): boolean {
+    const c = this.ctx;
+    const def = EXPLOSIONS[spec.kind];
+    const radius = spec.radius;
+    const foot = this.vD;
+    const head = this.vE;
+    const dir = this.vF;
+    // Measured to the nearest part of the body, not the feet. The first game's feet test meant a
+    // blast at chest height did less than one on the floor.
+    foot.copy(e.position);
+    head.copy(e.position);
+    head.y += e.char.rig.height;
+    const near = closestOnSegment(center, foot, head, dir);
+    const dist = near.distanceTo(center);
+    if (dist > radius || dist > front) return false;
+    if (!def.ignoresCover && !this.canReach(center, e)) return true;
+
+    const falloff = 1 - (dist / radius) * (1 - def.edgeDamage);
+    let amount = spec.instakill ? 99999 : spec.damage * falloff;
+    if (spec.team === 'enemy') amount *= def.friendlyFire;
+    const charge = SHAPED_CHARGE[spec.kind];
+    if (charge && e.armor > 0) amount = Math.min(amount, charge.most) * charge.splash;
+
+    dir.subVectors(e.center, center);
+    dir.y += 0.6;
+    dir.normalize();
+    const o = this.strikeOptions('explosive', spec.source);
+    o.force = TUNING.blastForce * def.impulse * radius * falloff;
+    o.severMult = spec.team === 'player' && c.weapons.modifiers.alwaysSever ? 1000 : 1.5;
+    o.reach = dist / radius;
+    o.blastKind = spec.kind;
+    o.vaporize = spec.vaporize === true;
+    o.explosionId = id;
+    o.quiet = true;
+    const res = this.strike(e, e.center, UP, dir, undefined, undefined, amount, o);
+    // A co-op guest's blast on a body its own contact already killed: in single player that body was gone by now.
+    if (res.doomed) return true;
+    tally.count++;
+    if (res.blocked) return true;
+    if (e.machine) c.fx.sparks(e.center, dir, 24);
+    else c.fx.bloodHit(e.center, dir, 0.8);
+    if (toldKill(res)) {
+      tally.kills++;
+      if (Math.random() < 0.5) this.play('enemy_explode', e.center);
+    } else {
+      this.play(e.machine ? 'machine_hit' : 'enemy_hit', e.center, 0.8, 0.05);
+    }
+    return true;
+  }
+
+  /** The waves in flight take their step. Whatever a step sets off waits its turn, as inside any blast. */
+  private stepWaves(dt: number): void {
+    if (this.waves.active === 0) return;
+    const was = this.exploding;
+    this.exploding = true;
+    try {
+      this.waves.update(dt);
+    } finally {
+      this.exploding = was;
+    }
+  }
+
+  /**
+   * Co-op: another player's blast of a kind whose wall travels (`boom`, net/world/booms.ts). What lies loose here is thrown
+   * as the wall passes; nothing is hurt. False when the kind has no wave: the caller throws it all at once.
+   */
+  pressureWave(center: THREE.Vector3, kind: ExplosionKind, radius: number): boolean {
+    const spec = this.waveSpec;
+    spec.kind = kind;
+    spec.radius = radius;
+    return this.waves.start(center, spec, ++this.explosionSerial, true);
+  }
+
+  private readonly waveSpec: ExplosionSpec = { radius: 0, damage: 0, kind: 'rocket', source: '', team: 'player' };
 
   /** Line of sight from a blast to either end of a body, so a sliver of cover does not save a target. */
   private canReach(center: THREE.Vector3, e: EnemyInstance): boolean {
