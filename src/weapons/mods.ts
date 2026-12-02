@@ -612,7 +612,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mattockGrease', weapon: 'mattock', name: 'Greased pump', patch: {},
     adjust: d => ({ interval: +(d.interval * MATTOCK_GREASE).toFixed(3), cycleFoley: pumpCues(MATTOCK_GREASE) }),
   },
-  // In the skeleton stock's place: a walnut stock with a thick pad. Less muzzle climb, a gentler shove into the shoulder, and a
+  // In the rod stock's and the pistol grip's place: a walnut stock with its own wrist and a thick pad. Less muzzle climb, a gentler shove into the shoulder, and a
   // twentieth of a second slower out of the holster.
   mattockWalnut: {
     id: 'mattockWalnut', weapon: 'mattock', name: 'Walnut stock', slot: 'stock', patch: {},

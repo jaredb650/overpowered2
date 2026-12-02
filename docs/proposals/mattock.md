@@ -13,8 +13,10 @@ number), `src/weapons/mattockFire.ts` (the shot as the player fires it), `src/we
 - **Kick and shake strong** on the base gun; the muzzle brake halves them and looks brutal.
 - **No shove on the player.** Firing bleeds momentum: on the ground a short moment of slowed forward movement, in the air part
   of the velocity along the aim is taken, and what was taken goes into the fling. No slow-down field on other guns.
-- **Look:** bulky, the KS-23's folding wire stock as the base stock (owner, after the first screenshots: "sweeps sharply
-  downward from the back of the pistol grip to a low butt plate"), **solid brass shells** (the real gun's), walnut only as a mod.
+- **Look:** bulky, **solid brass shells** (the real gun's), and the KS-23's own stock as the base stock, to the owner's reference
+  photo (configuration 2): a separate raked pistol grip, and one straight steel rod running back nearly level to a big separate
+  rubber butt pad. The walnut stock is a mod only, shaped as the photo's configurations 1 and 3: a classic wooden stock with its
+  own wrist, which takes the pistol grip's place.
 - **Sounds:** the owner's own shot, rack back, rack forward and shell-in recordings.
 - **Not built (owner):** a recoil-jump stock, slam-fire, tear gas, doors, co-op ragdoll spin sync (later).
 
@@ -81,7 +83,7 @@ Same slot = one at a time. Every lock lands by the break after wave 5 in Endless
 | Extended tube `mattockTube` | mag | 6 shells | 650 | 10 (5) |
 | Muzzle brake `mattockBrake` | muzzle | kick and shake x0.5, FOV punch x0.6, gun recoil x0.7; the flash leaves sideways out of 3 ports a flank (`mattockBrake` muzzle kind); a sharper crack layered on the report | 700 | 9 (5) |
 | Greased pump `mattockGrease` | none | pump 0.95 to 0.7 s, the forend and both rack sounds with it; still one shot a pull | 700 | 10 (5) |
-| Walnut stock `mattockWalnut` | stock | in the wire stock's place: kick x0.72, gun recoil x0.8, draw +0.05 s | 450 | 8 (4) |
+| Walnut stock `mattockWalnut` | stock | in the rod stock's and pistol grip's place: kick x0.72, gun recoil x0.8, draw +0.05 s | 450 | 8 (4) |
 | Ribbed forend `mattockRibbed` | forend | heavy steel: shake x0.72, kick x0.88, aim +0.07 s | 400 | 9 (5) |
 | Slick forend `mattockSlick` | forend | short polymer: draw x0.72, aim x0.68 | 400 | 9 (5) |
 | Reflex sight `mattockDot`, weapon light `mattockLight`, laser sight `mattockLam` | sight / none / none | as the other shotguns'; the light is open from the start (150), the laser 450, the sight 400 | | 8 (4) |
@@ -99,12 +101,17 @@ by the load, so the slug has no extra multiplier against structures beyond its 5
 A fat 23 mm barrel (outer radius 0.022 against the pump's 0.0145) with seven cooling fins at the breech and a plain chamfered
 crown; a magazine tube nearly as thick (0.0185) tied by a bevelled barrel band with a sling loop; a tall parkerized slab
 receiver with brushed steel side plates, two milled windows on the left and an ejection port on the right the bolt shows through;
-a deep forend of ten stippled-polymer ribs on twin action bars; a stippled pistol grip; and the base **folding wire stock**: two
-loops of 10 mm steel rod, bent on 18 mm radii, sweeping down from a hinge block on the receiver's heel to a low curved butt plate
-with a rubber pad, tied by three cross rods. Shells are **solid brass** (`shell23`), rim, extractor groove and primer; a load
+a deep forend of ten stippled-polymer ribs on twin action bars; a raked, finger-grooved stippled pistol grip; and the base
+**rod stock** (`rodStock`): a bevelled steel mount block on the grip's back with a lock screw and a collar, one straight 11.6 mm
+steel rod running back 0.26 m, tilted down only 2.4 degrees (from y -0.047 to -0.058, a little under the receiver's bottom line),
+a steel flange where it meets the pad, and the pad itself: thick dark rubber, 0.18 m tall (taller than the 0.114 m receiver),
+0.05 m wide, a rounded crescent in side view (convex toward the gun, concave on the shoulder side), with a steel insert and
+three grip ribs. Shells are **solid brass** (`shell23`), rim, extractor groove and primer; a load
 wears a coloured band and card at the mouth (slug steel, rubber blue, dragon red, flechette white, flash yellow; buckshot plain).
 The magazine's shells show through the two left windows and a small window low on the right plate (so the shop's turntable, which
-shows the right side, shows the load). Every mod is a part: walnut stock, ribbed and slick forends, greased chrome bars and bolt,
+shows the right side, shows the load). Every mod is a part: the walnut stock (a classic wooden stock: the comb dips to a slim checkered wrist with a swell for the
+hand, the butt grows to a ventilated rubber pad; it hides the rod stock and the pistol grip, and moves the firing hand onto its
+wrist), ribbed and slick forends, greased chrome bars and bolt,
 slab brake with ports and teeth, sawn-off barrel and short tube, choke tube, extended tube with a second band, reflex sight, light
 and laser on the band (moving back with the sawn-off).
 

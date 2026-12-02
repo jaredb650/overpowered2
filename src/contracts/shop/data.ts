@@ -884,7 +884,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   mattockWalnut: {
     price: 450, wave: 8,
-    lore: 'A walnut stock with a thick rubber pad, in place of the skeleton steel. The muzzle climbs less and the shoulder complains less. It is slower out of the holster, being furniture.',
+    lore: 'A walnut stock with a proper wrist and a thick rubber pad, in place of the steel rod and the pistol grip. The muzzle climbs less and the shoulder complains less. It is slower out of the holster, being furniture.',
   },
   mattockRibbed: {
     price: 400, wave: 9,

@@ -535,14 +535,18 @@ on the right with the bolt (steel, serrated) behind it riding with the forend; b
 (`barrelBlack`), chamfered crown and big black bore; band with hex bolts and a sling loop; tall front post on a ramp (glow
 `sight`, bead radius 0.0026) and a two-ear notch rear sight (`irons: 'rearSight'`; built as two convex ears because a concave
 prism outline's cap filled the notch and hid the post); ten-rib stippled forend (`forendStd`) on twin action bars; stippled pistol
-grip; the base **folding wire stock** (`wireStock`): two closed loops of 10 mm rod bent on 18 mm radii (`bentLoop` feeding
-`Mesher.tube` straight segments), a hinge block, three cross rods, a curved butt plate and rubber pad, low under the receiver line.
+grip (its own part, `pistolGrip`, carrying the firing hand's `gripR` socket); the base **rod stock** (`rodStock`, the owner's
+reference photo, configuration 2): a mount block behind the grip, one straight 11.6 mm lathe rod running back nearly level
+(2.4 degrees down, `ROD_FROM` to `ROD_TO`), a flange, and a tall thick crescent rubber butt pad (0.18 m, convex toward the gun,
+concave at the shoulder) with a steel insert. The walnut stock (configurations 1 and 3) is a classic stock with its own
+checkered wrist and a ventilated pad; it hides `rodStock` and `pistolGrip` and moves `pistolGrip` (hidden, so only the hand
+socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
 
 - **Shells** (`shell23`): solid brass (`BRASS`: 0xb8904c, metal 1, rough 0.36), rim, extractor groove, copper primer, a card at
   the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
   buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
   the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
-- **Mods** (`mods` in the ViewDef): `walnutStock` hides `wireStock`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
+- **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
   with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
   sawn-off); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
   picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
