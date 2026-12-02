@@ -47,15 +47,11 @@ REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 CHATTER = os.path.join(REPO, 'src', 'enemies', 'outpost', 'chatter')
 OUT_DEFAULT = os.path.join(REPO, 'public', 'audio', 'chatter')
 
-# --- The blanks. Mirrors src/enemies/outpost/chatter/voices.ts and names.ts; `--check-plan` proves it against the clips on disk. ---
-NICKS = ['Brick', 'Patch', 'Spark', 'Kid', 'Ghost', 'Wall', 'Buck', 'Moth', 'Tick', 'Lucky', 'Gravel', 'Ace']
-NATO = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel']
-ROOMS = ['TYRES', 'LANES', 'CRATES', 'STREET', 'SANDBAGS', 'PLYWOOD', 'TILES', 'PLANT', 'COURT', 'RING', 'YARD']
-VALUES = {
-    'dead': NICKS, 'buddy': NICKS, 'clock': [f"{i} o'clock" for i in range(1, 13)], 'squad': NATO, 'lost': NATO,
-    'cardinal': ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'],
-    'count': ['one', 'two'], 'range': ['50 metres'], 'to': ['All units'], 'room': ROOMS,
-}
+# --- The blanks. The same list as src/enemies/outpost/chatter/voices.ts; `--check-plan` proves it against the clips on disk. ---
+# The values live in src/enemies/outpost/chatter/slots.json, which voices.ts (VOICED_SLOTS, STAND_IN) reads too; a row may narrow or
+# widen a blank with its own `values`, and a row with `"voiced": false` is text only.
+with open(os.path.join(CHATTER, 'slots.json')) as _f:
+    VALUES = json.load(_f)['values']
 SLOT = re.compile(r'\{(\w+)\}')
 
 
@@ -68,8 +64,9 @@ def expansions(row):
     """[(clip key, spoken text)] for a row: one entry, or one per combination of its blanks' values."""
     keys = slot_keys(row['text'])
     combos = [{}]
+    vals = dict(VALUES, **(row.get('values') or {}))  # a row may narrow a blank to the values its call site really produces
     for k in keys:
-        combos = [dict(c, **{k: v}) for c in combos for v in VALUES[k]]
+        combos = [dict(c, **{k: v}) for c in combos for v in vals[k]]
     out = []
     for c in combos:
         text = SLOT.sub(lambda m: spoken(m.group(1), c[m.group(1)]), row['text'])
@@ -178,12 +175,13 @@ def word_errors(ref, hyp):
     return d[len(h)], len(r)
 
 
-def letters(t):
+def letters(t, keep_s=False):
     """A text as one run of letters: numbers and radio spellings spelled out, interjections and apostrophes dropped. "Pin's out" and
     "Pins out", "Dammit" and "Damn it", "back blast" and "backblast" agree."""
     out = []
     for w in bl.words(t):
         w = SPELL.get(w, w)
+        if not keep_s: w = re.sub(r"'s$", '', w)  # "he's switched" is heard "he switched"; "Beam's back" is heard "Beams back"
         if INTERJ.match(w): continue
         out.append(re.sub(r"[^a-z0-9]", '', w))
     return ''.join(out)
@@ -202,8 +200,7 @@ def edit_distance(a, b):
 
 def letters_agree(ref, heard):
     """The same run of letters, give or take one letter in twelve (so a short line must be exact)."""
-    a, b = letters(ref), letters(heard)
-    return edit_distance(a, b) <= len(a) // 12
+    return any(edit_distance(letters(ref, ks), letters(heard)) <= len(letters(ref, ks)) // 12 for ks in (False, True))
 
 
 def allowed_errors(n, loud):
@@ -220,7 +217,7 @@ def words_ok(text, heard, row):
     return True, score, ''
 
 
-STT = bl.Stt()
+STT = bl.Stt(os.environ.get('OP2_STT', 'cuda'), os.environ.get('OP2_STT_MODEL'))
 STT_LOCK = threading.Lock()  # one speech-to-text pass at a time; generation runs beside it
 
 
@@ -281,6 +278,7 @@ def plan(args, pers):
     fixed, blanks = [], []
     for row in rows:
         if only and not any(row['id'].startswith(o) for o in only): continue
+        if row.get('voiced') is False: continue  # text only (slots.json, lines.json)
         if not args.air and row['id'].startswith('ch.garrison.air'): continue  # air radio rows are the pilots' (airRadio.ts)
         want = row.get('personality')
         want = [want] if isinstance(want, str) else (want or [])
@@ -315,17 +313,47 @@ def write_manifest(out):
 CFG = [2.4, 2.0, 2.6, 2.2, 2.8, 2.3, 2.5]
 
 
+class Servers:
+    """Several Breeze servers, each allowed `cap` requests at once (its --parallel over two: a directed line is two streams). A request
+    goes to a server with a free place, so the servers all stay busy and none is told it is busy."""
+
+    def __init__(self, ports, cap):
+        self.ports = ports
+        self.sems = [threading.Semaphore(cap) for _ in ports]
+        self.turn = 0
+        self.lock = threading.Lock()
+        self.count = [0] * len(ports)
+
+    def speak(self, *a, **kw):
+        while True:
+            with self.lock:
+                self.turn += 1
+                start = self.turn
+            for i in range(len(self.ports)):
+                j = (start + i) % len(self.ports)
+                if self.sems[j].acquire(blocking=False):
+                    try:
+                        self.count[j] += 1
+                        return bl.speak(*a, port=self.ports[j], **kw)
+                    finally:
+                        self.sems[j].release()
+            time.sleep(0.02)
+
+
+SERVERS = None
+
+
 def seed_for(file, k):
     return int(hashlib.sha1(f'{file}#{k}'.encode()).hexdigest()[:7], 16)
 
 
-def make(job, args, work, led_lock):
+def make(job, args, work, led_lock, depth=0):
     """Generate takes until one passes. Writes the clip when it does, else logs the failure. Returns a result dict."""
     out = os.path.join(args.out, job['file'])
     best = None
     for k in range(args.tries):
         cfg = CFG[(k + (args.cfg_shift)) % len(CFG)]
-        data = bl.speak(job['text'], port=args.port, voice_id=job['voice'], instruction=job['direction'], cfg=cfg, seed=seed_for(job['file'], k))
+        data = SERVERS.speak(job['text'], voice_id=job['voice'], instruction=job['direction'], cfg=cfg, seed=seed_for(job['file'], k))
         x = bl.pcm(data)
         ok, score, reasons, heard, an = check_take(x, job['text'], job['row'])
         if best is None or score < best['score']:
@@ -335,8 +363,17 @@ def make(job, args, work, led_lock):
     res = dict(file=job['file'], takes=k + 1, score=round(best['score'], 3), heard=best['heard'], reasons=best['reasons'], cfg=best['cfg'])
     if best['ok']:
         m = bl.encode(best['x'], out, job['lufs'])
-        res.update(ok=True, lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), dur=round(m['dur'], 2))
-        if job['row'].get('hold') and m['dur'] + 0.1 > job['row']['hold']:
+        if args.post_check:  # the take as the game will play it: read the written MP3 back (32 kbit/s can turn "Moth" into "Moss")
+            ok2 = check_take(bl.decode(out), job['text'], job['row'])[0]
+            if not ok2:
+                os.remove(out)
+                if depth < 3:
+                    a2 = argparse.Namespace(**dict(vars(args), cfg_shift=args.cfg_shift + 2 * (depth + 1)))
+                    return make(job, a2, work, led_lock, depth + 1)
+                best['ok'] = False
+                best['reasons'] = best['reasons'] + ['mp3 read back fails']
+        res.update(ok=best['ok'], reasons=best['reasons'], lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), dur=round(m['dur'], 2))
+        if best['ok'] and job['row'].get('hold') and m['dur'] + 0.1 > job['row']['hold']:
             res['hold_short'] = job['row']['hold']
     else:
         res.update(ok=False)
@@ -409,7 +446,7 @@ def redo(jobs, args):
     def one(job):
         out = os.path.join(args.out, job['file'])
         for k in range(5, 5 + args.tries):
-            x = bl.pcm(bl.speak(job['text'], port=args.port, voice_id=job['voice'], instruction=job['direction'], cfg=CFG[k % len(CFG)],
+            x = bl.pcm(bl.speak(job['text'], port=int(str(args.port).split(',')[0]), voice_id=job['voice'], instruction=job['direction'], cfg=CFG[k % len(CFG)],
                                 seed=seed_for(job['file'], k)))
             ok, score, reasons, heard, an = check_take(x, job['text'], job['row'])
             if not ok: continue
@@ -434,11 +471,18 @@ def redo(jobs, args):
 
 
 def check_plan(jobs, out):
-    """The plan's t2/t3 names against the clips on disk."""
-    disk = {f[:-4] for f in os.listdir(out) if re.search(r'\.t[23]\.mp3$', f)}
-    mine = {j['file'][:-4] for j in jobs if j['suffix'] in ('t2', 't3')}
-    print(json.dumps({'plan': len(mine), 'disk': len(disk), 'in plan, not on disk': sorted(mine - disk)[:20], 'n1': len(mine - disk),
-                      'on disk, not in plan': sorted(disk - mine)[:20], 'n2': len(disk - mine)}))
+    """The plan's clip names against the clips on disk, voice by voice: what the plan wants that is not there (not made yet, or
+    failed), and what is there that the plan would never make (a name the game cannot ask for: a stale value or a renamed row)."""
+    suffixes = sorted({j['suffix'] for j in jobs})
+    ids = {j['row']['id'] for j in jobs}
+    pat = re.compile(r'^(.*)\.(' + '|'.join(map(re.escape, suffixes)) + r')\.mp3$')
+    disk = set()
+    for f in os.listdir(out):
+        m = pat.match(f)
+        if m and m.group(1).split('~')[0] in ids: disk.add(f[:-4])
+    mine = {j['file'][:-4] for j in jobs}
+    print(json.dumps({'plan': len(mine), 'disk': len(disk), 'in plan, not on disk': sorted(mine - disk)[:40], 'n1': len(mine - disk),
+                      'on disk, not in plan': sorted(disk - mine)[:40], 'n2': len(disk - mine)}))
 
 
 def recheck(jobs, args):
@@ -482,7 +526,8 @@ def recheck(jobs, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--port', type=int, default=8080)
+    ap.add_argument('--port', default='8080', help='the Breeze server port, or several separated by commas (requests are spread over them)')
+    ap.add_argument('--streams', type=int, default=0, help='requests at once per server: its --parallel over two (default: --workers over the servers)')
     ap.add_argument('--voices', help='suffixes, e.g. t4,t5 (default: every voice in personalities.json)')
     ap.add_argument('--only', help='row id prefixes, comma separated')
     ap.add_argument('--rows-from', help='a JSON list of row ids, or of full rows (new rows not yet in lines.json)')
@@ -491,6 +536,7 @@ def main():
     ap.add_argument('--workers', type=int, default=4, help='requests at once: half the server\'s --parallel (a directed stream is two)')
     ap.add_argument('--tries', type=int, default=5)
     ap.add_argument('--cfg-shift', type=int, default=0)
+    ap.add_argument('--post-check', action='store_true', help='after writing a clip, read the MP3 back through the check and make it again if it fails')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--manifest', action='store_true')
     ap.add_argument('--recheck', action='store_true')
@@ -534,6 +580,11 @@ def main():
     print(json.dumps(dict(planned=len(jobs), todo=len(todo), per_voice=per, estimated_megabytes=round(estimate_mb(todo, args.out), 1),
                           already_failed=len(skip))))
     if args.dry_run or not todo: return
+    global SERVERS
+    ports = [int(p) for p in str(args.port).split(',') if p]
+    cap = args.streams or max(1, args.workers // len(ports))
+    SERVERS = Servers(ports, cap)
+    args.workers = int(cap * len(ports) * 1.7) + 2  # more threads than places: the ones waiting on the take check do not hold a place
     led = threading.Lock()
     done = ok = 0
     t0 = time.time()

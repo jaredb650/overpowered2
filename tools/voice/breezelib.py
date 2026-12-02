@@ -14,6 +14,7 @@ import random
 import re
 import subprocess
 import time
+import http.client
 import urllib.error
 import urllib.request
 import uuid
@@ -51,7 +52,7 @@ def speak(text, port=8080, voice_id=None, instruction=None, cfg=None, seed=None,
                 time.sleep(0.2 + random.random() * 0.8)
                 continue
             raise
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, OSError) as e:
             last = e
             time.sleep(min(10.0, 1.0 + attempt))
     raise RuntimeError(f'breeze server gave up: {last}')
@@ -96,23 +97,39 @@ def wer(ref, hyp):
 class Stt:
     """faster-whisper large-v3 on the GPU (int8_float16). Loads on first use."""
 
-    def __init__(self, device='cuda'):
+    def __init__(self, device='cuda', model=None):
         self.device = device
+        self.model_dir = model or WHISPER_DIR
         self.model = None
+
+    def _load(self, WhisperModel):
+        return WhisperModel(self.model_dir, device=self.device, compute_type='int8_float16' if self.device == 'cuda' else 'int8',
+                            **({} if self.device == 'cuda' else {'cpu_threads': int(os.environ.get('OP2_STT_THREADS', '8'))}))
 
     def heard(self, x24k):
         """The words heard in a 24 kHz float array."""
-        if self.model is None:
+        while self.model is None:
             from faster_whisper import WhisperModel
-            self.model = WhisperModel(WHISPER_DIR, device=self.device, compute_type='int8_float16' if self.device == 'cuda' else 'int8')
+            try:
+                self.model = self._load(WhisperModel)
+            except RuntimeError as e:
+                if 'out of memory' not in str(e): raise
+                time.sleep(5)
         from scipy.signal import resample_poly
         x16 = resample_poly(x24k, 2, 3).astype(np.float32)
-        segs, _ = self.model.transcribe(x16, language='en', beam_size=5, condition_on_previous_text=False, vad_filter=False)
-        return ' '.join(s.text.strip() for s in segs).strip()
+        for attempt in range(12):
+            try:
+                segs, _ = self.model.transcribe(x16, language='en', beam_size=5, condition_on_previous_text=False, vad_filter=False)
+                return ' '.join(s.text.strip() for s in segs).strip()
+            except RuntimeError as e:  # the GPU is shared: another job's burst can leave no room for a moment
+                if 'out of memory' not in str(e) or attempt == 11: raise
+                time.sleep(2.0 + attempt)
 
 
 def lufs(x, sr=SR):
     """Integrated loudness (ebur128) and sample peak in dBFS of a float array."""
+    if 0 < len(x) < int(1.5 * sr):  # ebur128 cannot measure under 0.4 s ("Up." read -70 LUFS): repeat the take, same loudness
+        x = np.tile(x, int(np.ceil(1.5 * sr / len(x))))
     p = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af',
                         'ebur128=peak=true', '-f', 'null', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
     e = p.stderr.decode('utf8', 'replace')
@@ -159,31 +176,29 @@ def trim(x, lead=0.03, tail=0.10):
 
 
 def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84, max_peak=-1.0):
-    """Trim, level to `target_lufs` by ebur128, limit at -1.5 dBFS and write the MP3. The written file is measured (decoded, true
-    peak): if the limiter and the MP3 coder left it over `max_peak` the gain comes down by the overshoot and it is written again (a
-    peaky take ends up a little quieter rather than hot); if only its loudness is off by over 0.25 LU the gain is corrected once.
-    Returns the measures of the file that stands."""
+    """Trim, level to `target_lufs` by ebur128, limit at -1.5 dBFS and write the MP3. The written file is measured and, if the limiter
+    and the MP3 coder left it over `max_peak` it is written again with the limiter's ceiling lower (the loudness kept); if its loudness
+    is off by more than 0.25 LU, written again with the gain corrected. Returns the measures of the file that stands."""
     seg, lead = trim(x)
     i0, _ = lufs(seg)
     gain = target_lufs - i0
     tmp = path + '.f32'
     part = path + '.part'  # written whole, then moved into place: a stopped run never leaves half a clip that a resume would trust
     seg.astype('<f4').tofile(tmp)
-    hot = False
     try:
-        for attempt in range(5):
+        for attempt in range(4):
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', tmp, '-af',
-                            f'volume={gain:.2f}dB,alimiter=limit={limit}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
+                            f'volume={gain:.2f}dB,alimiter=limit={limit:.3f}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
                             '-c:a', 'libmp3lame', '-b:a', bitrate, '-f', 'mp3', part], check=True)
             m = measure(part)
-            if m['peak'] > max_peak:
-                hot = True
-                gain -= m['peak'] - max_peak + 0.3
-                continue
-            if not hot and attempt < 2 and abs(m['lufs'] - target_lufs) > 0.25:
+            redo = False
+            if m['peak'] > max_peak and attempt < 3:  # the MP3 coder overshoots the limiter: pull the ceiling down
+                limit *= 0.9
+                redo = True
+            elif abs(m['lufs'] - target_lufs) > 0.25 and attempt < 3:
                 gain += target_lufs - m['lufs']
-                continue
-            break
+                redo = True
+            if not redo: break
         os.replace(part, path)
     finally:
         for f in (tmp, part):
