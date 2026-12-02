@@ -345,6 +345,10 @@ export class Rag {
   readonly info: RigInfo;
   /** Bones in the chain, parents before children. */
   private order: number[] = [];
+  /** The chain's bones, parents first (the order `drive` poses them in). */
+  get boneOrder(): readonly number[] {
+    return this.order;
+  }
   /** Bone index to its RagPart, or null when it rides on another bone. */
   private partOf: (RagPart | null)[] = [];
   /** The chain root's frame when it has no body of its own: the transform from it to `rootPart`. */

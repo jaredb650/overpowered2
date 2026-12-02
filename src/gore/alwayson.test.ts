@@ -148,9 +148,9 @@ describe('always on: taken and given back at full strength, where nothing shows'
       const out = jerk(o, 20, f => { if (f === 1) expect(gore.giveBack(o.c)).toBe(true); });
       log('always on', speed, 'gait', gait.toFixed(3), 'taken', took.toFixed(3), 'given back', out.toFixed(3), 'least strength', low.toFixed(3));
       expect(low).toBeGreaterThanOrEqual(StandTuning.calmStrength);
-      // At a run the foot in the air jumps a little more than its own stride does, on the frame (0.138 m against 0.096 at
-      // 4.5 m/s, stage 4a's take as it was); walking, nothing shows.
-      expect(took).toBeLessThan(Math.max(0.035, gait * (speed > 3 ? 1.5 : 1.1)));
+      // Nothing shows at any pace: under its own stride (0.017 / 0.019 / 0.074 m against 0.117 / 0.076 / 0.096). Until the
+      // animator's probe put its gait back (the wobble fix), the foot in the air jumped 0.138 m on the frame at a run.
+      expect(took).toBeLessThan(Math.max(0.035, gait * 0.9));
       expect(out).toBeLessThan(Math.max(0.035, gait * 1.6));
       expect(gore.handedBack(o.c)).toBe('stand');
       gore.clear();
