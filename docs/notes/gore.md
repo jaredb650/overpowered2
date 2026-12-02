@@ -320,8 +320,9 @@ pool and wrist or ankle cut. Both sides of those cuts reuse a smaller baked elbo
 hands and feet on the same physics bodies until they come off.
 
 A shot works on the pool of the segment it actually hits. When it empties a long-bone pool, the shot cuts at the nearer
-joint if it landed within the first or last quarter of the bone. The middle half strips the segment in place, with a
-crater about 15 cm wide and 6 cm deep before it blends with the ordinary hit wound. A later hit strong enough to spend a
+joint if it landed within the first or last quarter of the bone. The middle half strips the segment in place: a band of
+skin and muscle torn off down to the bone (stage 2b, next section; with `?openwounds=0`, lane 2a's placeholder crater
+about 15 cm wide and 6 cm deep). A later hit strong enough to spend a
 full pool cuts at the nearer remaining joint. Pellets in the frame that stripped a segment count as the same hit. A shot
 on a hand or foot can take that part directly. Corpses use the same placement rule and their existing 60-point threshold.
 Blasts keep their ring rolls, blades keep their slices, melee keeps its old limb threshold, and vaporizing kills still
@@ -353,6 +354,78 @@ hits without a recorded bone or position, mostly older corpse cuts. Strips inclu
 
 `?preciseHits=0` restores the old bullet contacts and mark placement. See `docs/notes/wounds.md`, "Precise bullet hits".
 
+## Strips, bores and a chest that gets worse (gore overhaul 2, stage 2b, 2026-12-02)
+
+`src/gore/openings.ts` (the rules, pure, `openings.test.ts`), driven from `Gore.stripLimb`, `Gore.wound` and the corpse
+hit path (`openFromHit`, `tearStrip`, `worsenTrunk` in `gore/index.ts`), on the layer under the skin that stage 1 built
+(`docs/notes/characters.md`, "The layer under the skin"). **Switch: `?openwounds=0`** (`DevFlags.openWounds`) puts back
+lane 2a's crater for a strip and draws no bores and no worsening. `?insides=<n>` sets the cap below.
+
+**Strips.** Where the limb rule above says "strip", `Character.stripLimb` takes a band right round the segment off to
+the bone, centred as near the hit as the segment allows: skin and muscle gone, the thin bones left, shredded ends, the
+outline pinched in, charred if the body is burnt (`burnOf`). Its half length goes by the hit's weight (damage plus half
+its push, both in the co-op hit): 5 cm either side for the lightest (a shotgun pellet, plus 1.2 cm as a blast strips as
+one), up to 9 cm for a weight of 700 (a Hyper Mag round), on a 1.85 m body; the segment caps it at 0.36 of its length.
+Four lumps of meat are thrown out of it, with blood (ash on a body burnt through). **Torn wider:** later rounds on a
+stripped segment that weigh 45 in one frame (a Gimlet round, an Ultra Mag round, a shotgun blast; never one SMG round)
+tear another 0.7 of a strip's half on to the band where they land (bands that touch on one limb are one). A hit that
+empties the pool still cuts at the nearer joint (lane 2a).
+
+**Bores** (`boreOf`): a round that goes through bores a tunnel along its line with `Character.boreThrough`, right
+through skin, muscle, bone and, on a trunk, organs and spine, so there is daylight. It flares 30% where it comes out
+and starts 14 cm outside the hit point (gear baked into the skin stands proud of the hit capsule). Trunk and limbs, never
+the head or neck. Radius on a 1.85 m body:
+
+| Round | Radius | Across |
+|---|---:|---:|
+| Lance rail round (`lance`, not the beam: it vaporizes) | 0.04 | 8 cm |
+| Sabot dart (`sabot`) | 0.038 | 7.6 cm |
+| Ultra Mag with the Hyper Mag barrel (`ultramag`, force 300 or more: the barrel's 560 against 120, in the hit) | 0.03 | 6 cm |
+| Ultra Mag (`ultramag`) | 0.025 | 5 cm |
+| Armour-piercing ammo in any other gun (`load: 'ap'`) | 0.017 | 3.4 cm |
+
+A bore is a slot in the body's openings (12; a thirteenth replaces the smallest). Loose limbs are bored too. At 2.4 cm
+an AP hole was closed up by the torn skin's tongues (they reach a third of a hole's radius in), so it is 3.4.
+
+**The plate rule.** A co-op guest's own guess of a hit on a man still wearing any plate draws its wound but holds the
+bore, the torn-wider strip and the worse chest (`wound`'s `holdOpen`; `HeldOpenings`, a ring of 8, in the struck bone's
+frame) until the host's answer: `stop: 'none'` draws it (`Gore.openTold`, from `Hits.ackIn`), a plate's stop never
+does, and an answer after 2 s is dropped. The host, single player, and a guest shown the host's word draw at once.
+
+**A chest that gets worse.** A blow-out (`blowOut`) keeps where it went in and came out in the frame of the bone it
+opened (`TorsoTrauma.hb`, `hx..ez`). A later frame's rounds landing within 17 cm of either, weighing 70 together
+(a shotgun blast, an Ultra Mag round; never an SMG round; the rest of the blast that opened it does not count), is one
+step (`addCavityWeight`, `cavityStep`):
+
+| Step | Chest | Belly |
+|---|---|---|
+| 1 | A 7.5 cm bite to the bone round the hit (`openPatch`); the lung on that side goes | The stomach |
+| 2 | The bite to 9.5 cm; the heart and the other lung go | The liver |
+| 3 | A 7.5 cm cavity bored straight through along the shot: daylight through him | Both |
+| 4 | A second, 9 cm bore beside it; nothing after | |
+
+What goes is thrown out with the organ gibs (a piece 0.55 to 0.8 of the whole organ's size), with meat, a rib piece,
+blood, a splash, and at the cavity the torso gib sound; as burnt as the body, ash if it is burnt through. It works on
+the living and on corpses. Proof (Test Range, real shotgun blasts): a Husk opened by the first blast, lung, heart, then
+the cavity with the range behind showing through it on the fourth (`tools/scripts/gore2b-proof.mjs`).
+
+**Co-op: nothing new on the wire.** The strip is the host's strip event (lane 2a); its size, the bores and the worse
+chest come from the hit each screen already gets (type, source, load, amount, force, point, direction), on bodies whose
+strip and blow-out the host told. A hit the wire drops as cosmetic leaves that screen one step behind.
+
+**Darker blood round an opening** (the owner found the shredded pass's a little bright): the soak round a round's
+opening is drawn from (0.13, 0.005, 0.006) to (0.055, 0.002, 0.003) where it was (0.2, 0.009, 0.01) to (0.09, 0.003,
+0.004), and reaches about 1.5 cm further (to 13 cm below it); the torn meat strands at the rim are a third darker
+(`material.ts`, `OPEN_DRIVER` and `SHRED`). Not behind a switch.
+
+**Cost cap** (`characters/insideCap.ts`, `rankInsides`, once a frame from `Gore.update`). Of the opened bodies that want
+the full inner body (up close, with skin open or a wide crater), only the nearest `DevFlags.insideCap` (6, `?insides=<n>`)
+draw it; the rest draw its lighter level, 11,000 triangles to 28,000, as any body from 26 m does. Measured with
+`tools/scripts/gore2b-bench.mjs` (stage 1's bench with the ranking run), 12 Troopers opened at 3 to 8 m, dpr 2, RTX 4090:
+924,000 triangles uncapped, 821,000 at 6, 718,000 at 0; the frame time difference is within the noise on this GPU (0.2 to
+0.6 ms for all 12). On the owner's M1, at stage 1's estimate of about 0.35 ms a full inner body, the cap holds the full
+ones to about 2.1 ms however many bodies are open.
+
 ## Co-op: every screen makes its own (2026-11-18)
 
 The host sends its damage decisions. Each screen runs the effects on its own copy of the body
@@ -361,7 +434,8 @@ The host sends its damage decisions. Each screen runs the effects on its own cop
 - **`wound`, `headPellets`, `sever`, `knockdown`, the deaths** are called on a guest exactly as on the host, with the host's
   severity. Ragdolls, limbs, gibs, corpses, stains and pools are each machine's own and differ in where they land.
 - **`stripLimb`** is drawn on every screen from the host's strip event, including for a killing shot. Further shots
-  into a corpse use that screen's body and bone positions.
+  into a corpse use that screen's body and bone positions. Bores and the worse chest come from the hits themselves
+  (stage 2b, above); on a plated body a guest's own guess holds them for the host's word (`openTold`).
 - **`DamageInfo.from`:** the shooter's eye when the shooter is not the local player. `gutShot` and the pellet wound's size
   (`WoundField.pellet`) measure range from it; without it they read `ctx.player.eye`, as before.
 - **`damage.torso` and `damage.spill`** still carry the host's choice to the other screens (in the hit's `bits`), and `planGib`

@@ -221,7 +221,8 @@ Corpses keep their LOD up to date through `Gore.updateBodyLod`, one body a frame
 ### The layer under the skin (gore overhaul 2, stage 1, 2026-12-02)
 
 One layer for everything that takes skin off a body and shows what is under it, built once so that bullets (stage 2b) and
-fire (stage 3a) only drive it. **Nothing in the game calls it yet**: no weapon and no fire behaviour changed in this stage.
+fire (stage 3a) only drive it. Stage 1 changed no weapon and no fire behaviour; stage 2b's strips, bores and worsening
+chest call it from hits (`docs/notes/gore.md`, "Strips, bores and a chest that gets worse").
 What did change in play: the inner body seen through today's wounds is the new one, it is drawn at the next level of
 detail too, the far wall of an opened body is dark red and not flat black, and a wound in a burnt body shows charred
 flesh and not raw. **Switch: `?underskin=0`** (`DevFlags.underSkin`, read once at load) gives the old inner body, the old
@@ -253,10 +254,14 @@ own line, never by a noise read at the pixel: skin, flesh and far wall are at di
 | Call | What it does |
 |---|---|
 | `stripLimb(bone, worldPoint, half, depth = OpenDepth.toBone, char = 0)` | A band round the limb segment `bone` (upper arm, forearm, thigh or shin), centred as near the point as the segment allows (never within a tenth of its length of a joint) and `half` metres either side. On any other bone it is a patch of that size |
-| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel from where the round went in, along its direction, right through |
+| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through |
 | `openPatch(bone, worldPoint, radius, depth = OpenDepth.toMuscle, char = 0)` | A bite at a point on the skin. Call it again from inside to widen or deepen it |
 | `setBurnOpen(0..1)`, `burnOpen` | Fire's driver, above |
 | `openings` | How many openings the body carries |
+
+**The cap (stage 2b, `insideCap.ts`).** Every body with an inner body registers once (`insideBodies`); each frame gore
+ranks the ones that want the full inner body by distance and lets only the nearest `?insides=<n>` (6) have it
+(`rankInsides`, `Character.wantsFullInside`, `allowFullInside`); the rest draw `interiorFar`.
 
 `OpenDepth`: `toMuscle` 0.5 (skin gone, muscle shown), `toBone` 0.78 (muscle gone, bones, ribs and organs shown),
 `through` 1. `char` 0 is raw, 1 charred. All return false, and do nothing, on a machine, on anything that is not a flesh
@@ -622,7 +627,7 @@ or `&bench=48` for a crowd. `window.__m` gives frame-stepped control.
 - The animator does not avoid obstacles or other bodies. Arms clip through props in extreme aim angles past about
   70 degrees of yaw.
 - **A sliced half loses its wounds.** `bakePose` is world space and has no bones, so it draws with the plain skin. Slicing a damaged body gives clean halves.
-- **Wounds are at most a slot deep.** There is no real volume: from the side, the far wall of a hole in a thin limb is a dark surface rather than a tunnel. An opening (`boreThrough`, "The layer under the skin") is a real hole; no gun makes one yet.
+- **Wounds are at most a slot deep.** There is no real volume: from the side, the far wall of a hole in a thin limb is a dark surface rather than a tunnel. An opening (`boreThrough`, "The layer under the skin") is a real hole; since stage 2b piercing rounds make one.
 - **Bone breaks at a joint.** There are no bones in the middle of a limb, so a forearm snaps at the elbow. A shaft through the side of the arm is a spike, not a bend.
 - **Broken legs still walk.** `maim.legs` drops to 1, which stops jumps and dodges, but the animator's gait comes from the severed set. A body with a snapped knee walks on with the shin swinging free, and there is no hop.
 - **A gun stays in a broken hand.** The prop follows the hand down. The AI stops using it.

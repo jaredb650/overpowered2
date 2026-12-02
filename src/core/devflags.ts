@@ -105,6 +105,20 @@ export const DevFlags = {
   torsoRules: on('torsoRules'),
   limbRules: on('limbRules'),
   preciseHits: on('preciseHits'),
+  /**
+   * Gore overhaul 2, stage 2b (gore/openings.ts): a mid-limb strip takes a band of skin and muscle off to the bone, piercing
+   * rounds bore holes you can see through, and a blown-open chest gets worse into a cavity. Off (`?openwounds=0`) is lane
+   * 2a's placeholder crater for a strip, no bores and no worsening.
+   */
+  openWounds: on('openwounds'),
+  /**
+   * How many opened bodies, nearest first, draw the full inner body (about 28,000 triangles); the rest draw its lighter
+   * level (about 11,000). `?insides=<n>` sets it (0 to 48); 6 by default, for the owner's M1 laptop.
+   */
+  insideCap: (() => {
+    const n = Number(query?.get('insides') ?? NaN);
+    return Number.isFinite(n) ? Math.max(0, Math.min(48, Math.round(n))) : 6;
+  })(),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };

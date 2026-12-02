@@ -15,6 +15,7 @@ import { SurfaceWoundBook } from './surfaceWounds';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
+import { insideBodies } from './insideCap';
 import type { ArchetypeDef } from './archetypes';
 import { charredVariant, FIRE_REACH, unburntVariant } from './material';
 
@@ -187,12 +188,15 @@ function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undef
   o.cx = v.x; o.cy = v.y; o.cz = v.z;
   o.radius = size;
   if (shape === OpenShape.bore && dir) {
-    // A tunnel along the shot's line, from a little outside where it went in to past the far side of the body.
+    // A tunnel along the shot's line, from outside where it went in to past the far side of the body. It starts 14 cm
+    // out (stage 2b; stage 1 had 6): the point is on the hit capsule, and gear baked into the skin (a Trooper's pack)
+    // stands farther out than that.
     n.copy(dir).transformDirection(m);
-    const reach = Math.min(0.5, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12);
+    const lead = 0.14;
+    const reach = Math.min(0.58, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12 + lead - 0.06);
     o.shape = OpenShape.bore;
     o.hx = n.x * reach * 0.5; o.hy = n.y * reach * 0.5; o.hz = n.z * reach * 0.5;
-    o.cx += n.x * (reach * 0.5 - 0.06); o.cy += n.y * (reach * 0.5 - 0.06); o.cz += n.z * (reach * 0.5 - 0.06);
+    o.cx += n.x * (reach * 0.5 - lead); o.cy += n.y * (reach * 0.5 - lead); o.cz += n.z * (reach * 0.5 - lead);
   } else {
     // A bite out of the body at the point, as deep as it is wide: its line runs in towards the bone under it (a limb's
     // own, or the trunk's middle at that height).
@@ -313,9 +317,9 @@ const WIDE_WOUND = 0.045;
  * nothing but bullet holes draws the lighter one (about 11,000, near what the old inner body was) at any distance:
  * through a hole two centimetres wide they cannot be told apart, and most opened bodies in a fight are that.
  */
-function insideGeometry(a: ArchetypeData, lod: number, opens: OpenBook, book: WoundBook): THREE.BufferGeometry {
+function insideGeometry(a: ArchetypeData, lod: number, opens: OpenBook, book: WoundBook, full = true): THREE.BufferGeometry {
   if (!a.interiorFar) return a.interior!;
-  if (lod >= 1) return a.interiorFar;
+  if (lod >= 1 || !full) return a.interiorFar;
   if (opens.any) return a.interior!;
   for (let i = 0; i < book.count; i++) if (book.kind(i) === WoundKind.crater && book.radius(i) >= WIDE_WOUND) return a.interior!;
   return a.interiorFar;
@@ -776,7 +780,9 @@ export class Character implements CharacterInstance {
   private bonesFrozen = false;
   /** Hits taken per bone that did not break it on their own, so sustained fire gets there too. */
   readonly stress: Float32Array;
-  readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false };
+  readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
+  /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
+  private fullInside = true;
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -1106,8 +1112,23 @@ export class Character implements CharacterInstance {
       Object.defineProperty(this.inside, 'boundingSphere', this.cullSphere);
       Object.defineProperty(this.backing, 'boundingSphere', this.cullSphere);
       this.root.add(this.inside, this.backing);
+      insideBodies.push(this);
     }
     this.showInside(this.lod);
+  }
+
+  /** On the scene, opened, drawing its inner body up close, with something to see the full one through (`rankInsides`). */
+  wantsFullInside(): boolean {
+    const inside = this.inside;
+    return inside !== null && inside.visible && this.root.parent !== null && this.lod < 1 && this.holed
+      && insideGeometry(this.a, this.lod, this.opens, this.book) === this.a.interior;
+  }
+
+  /** `rankInsides`' answer: the full inner body, or past the cap the lighter one. */
+  allowFullInside(full: boolean): void {
+    if (full === this.fullInside) return;
+    this.fullInside = full;
+    if (this.inside) this.inside.geometry = insideGeometry(this.a, this.lod, this.opens, this.book, full);
   }
 
   /** Past `insideLod` a hole is a few pixels of dark, which the backing alone gives it. */
@@ -1115,7 +1136,7 @@ export class Character implements CharacterInstance {
     const open = lod < FAR_LOD;
     const casts = this.mesh.castShadow || this.backing!.castShadow;
     this.inside!.visible = lod < insideLod(this.a);
-    this.inside!.geometry = insideGeometry(this.a, lod, this.opens, this.book);
+    this.inside!.geometry = insideGeometry(this.a, lod, this.opens, this.book, this.fullInside);
     this.backing!.visible = open;
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !open;
@@ -1618,6 +1639,10 @@ export class Character implements CharacterInstance {
     this.strippedLimbs.clear();
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;
     this.torsoTrauma.opened = false;
+    this.torsoTrauma.hb = -1;
+    this.torsoTrauma.worse = this.torsoTrauma.we = 0;
+    this.torsoTrauma.wf = -1;
+    this.fullInside = true;
     this.setBonesFrozen(false);
     this.setShadowActive(true);
     for (const cap of this.activeCaps) {

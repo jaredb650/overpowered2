@@ -321,6 +321,9 @@ export class Hits implements WorldModule {
     // A whole death played ahead for this hit, and the host says the enemy lives: brought back (and counted).
     if (sure === 'kill' && value.k !== 1 && Number.isFinite(value.h) && value.h > 0 && this.foretold.get(value.u)?.claim === value.c) this.undoDeath(value.u);
     const facts = unpackFacts(value.f, this.facts);
+    // A bore or a worse wound this hit held back on a body wearing plates (gore's `holdOpen`) is drawn now the host says the
+    // round got in; one a plate stopped is never drawn. Before the checks below: a killing round's hole goes on the corpse.
+    if (facts && facts.stop === 'none') ctx.gore.openTold?.(value.c);
     if (!facts || !enemy.alive || this.replicas.enemy(value.u) !== enemy) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;

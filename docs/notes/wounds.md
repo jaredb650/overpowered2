@@ -142,9 +142,14 @@ gives, the conditions in the table above) is as it was.
 **Since gore overhaul 2, stage 1 (2026-12-02), what is under a man's skin is a layer of its own**
 (`docs/notes/characters.md`, "The layer under the skin"): a rebuilt inner body (bones that read, shaped muscle, a skull
 with jaw and teeth, hands, feet) in a raw and a charred look, and four calls that open the skin on to it
-(`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Nothing in this note's rules calls them yet and
-nothing here changed: a zone, a condition and a limb's wear are as they were. Stage 2b (the strip and the bore) and
-stage 3a (skin burning off) are the first callers. `?underskin=0` gives the old inner body.
+(`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Nothing in this note's rules calls them and nothing
+here changed: a zone, a condition and a limb's wear are as they were. `?underskin=0` gives the old inner body.
+
+**Stage 2b (2026-12-02)** drives them from hits, on top of everything here (`docs/notes/gore.md`, "Strips, bores and a
+chest that gets worse"; `src/gore/openings.ts`): a mid-limb strip takes a band off to the bone, a piercing round (Sabot,
+Lance rail, Ultra Mag and its Hyper Mag barrel, AP ammo) bores a hole you can see through, and a blown-open chest gets
+worse with each heavy hit into it until a cavity goes clean through. A man's zones, conditions and health are not
+touched by any of it: it is what is seen. `?openwounds=0` turns it off.
 
 ## Tuning
 

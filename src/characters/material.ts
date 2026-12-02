@@ -297,15 +297,16 @@ const OPEN_DRIVER = /* glsl */ `
         #ifdef OP2_FAR
         float soak = smoothstep(-0.06, -0.01, opn.z);
         #else
-        float soak = smoothstep(-0.07 - macro.r * 0.045, -0.006, opn.z + (macro.a - 0.5) * 0.03 + (micro.r - 0.5) * 0.006);
+        float soak = smoothstep(-0.085 - macro.r * 0.05, -0.006, opn.z + (macro.a - 0.5) * 0.03 + (micro.r - 0.5) * 0.006);
         // Wider below: it runs.
-        soak = max(soak, smoothstep(-0.1, -0.02, opn.z) * smoothstep(0.4, 0.58, texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a));
+        soak = max(soak, smoothstep(-0.13, -0.02, opn.z) * smoothstep(0.4, 0.58, texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a));
         float shredW = mix(0.018, 0.045, macro.r);
         sShred = torn * smoothstep(-shredW, -0.003, opn.z + (micro.a - 0.5) * 0.007);
         shredGone = sShred * 0.2 - 0.1 + sShred * sShred * 0.05;
         #endif
         soak *= torn;
-        sAlb = mix(sAlb, mix(vec3(0.2, 0.009, 0.01), vec3(0.09, 0.003, 0.004), soak * soak) * sDried, soak * 0.92);
+        // Darker than the shredded pass first drew it (the owner, 2 Dec 2026: the old wounds' blood was darker and spread wider).
+        sAlb = mix(sAlb, mix(vec3(0.13, 0.005, 0.006), vec3(0.055, 0.002, 0.003), soak * soak) * sDried, soak * 0.94);
         sRough = mix(sRough, mix(0.22, 0.62, sDry), soak);
         sMetal *= 1.0 - soak * 0.85;
         sH *= 1.0 - soak * 0.8;
@@ -342,7 +343,7 @@ const SHRED = /* glsl */ `
       float fine = texture2D(tDetail, vec2(vBind.x * 83.0 + vBind.z * 61.0 + 0.3, vBind.y * 7.0 + 0.17)).r;
       float strands = smoothstep(0.52, 0.78, fib * 0.65 + fine * 0.35);
       float gap = smoothstep(0.42, 0.22, fib * 0.65 + fine * 0.35);
-      vec3 meat = mix(vec3(0.24, 0.02, 0.018), vec3(0.46, 0.17, 0.15), strands);
+      vec3 meat = mix(vec3(0.17, 0.012, 0.011), vec3(0.36, 0.11, 0.095), strands);
       sAlb = mix(sAlb, meat * sDried, sShred * 0.75);
       sAlb = mix(sAlb, vec3(0.06, 0.004, 0.005), sShred * gap * 0.6);
       sRough = mix(sRough, mix(mix(0.3, 0.14, strands), 0.6, sDry), sShred);

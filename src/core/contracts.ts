@@ -339,6 +339,13 @@ export interface TorsoTrauma {
   energy: number;
   at: number;
   opened: boolean;
+  /**
+   * Gore overhaul 2b (gore/openings.ts): the blow-out's opening, in the frame of the bone it opened (`hb`, -1 for none):
+   * where it went in (`hx..hz`) and came out (`ex..ez`), so a later hit can tell it went into the opening.
+   */
+  hb?: number; hx?: number; hy?: number; hz?: number; ex?: number; ey?: number; ez?: number;
+  /** How many heavy hits into that opening made it worse, and the frame being added up and its weight so far. */
+  worse?: number; wf?: number; we?: number;
 }
 
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
@@ -402,6 +409,14 @@ export interface CharacterInstance {
   readonly burnThrough?: number;
   /** How dry the blood and the bared flesh on it are drawn, 0 wet to 1 dry (gore dries the dead where they lie). */
   setDry?(amount: number): void;
+  /**
+   * The layer under the skin (gore overhaul 2, stage 1; `Character.stripLimb` and the rest, docs/notes/characters.md):
+   * skin opened on to the inner body. A band stripped round a limb segment to the bone, a bore right through along a
+   * shot, a patch torn off at a point. False, doing nothing, on what cannot be opened. Each screen opens its own bodies.
+   */
+  stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
   /** Emissive flash on hit. */
@@ -432,6 +447,9 @@ export interface SeveredLimb {
   readonly bones: readonly THREE.Bone[];
   /** A loose limb keeps taking wounds. */
   wound(hit: WoundHit): void;
+  /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
+  stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;
@@ -566,7 +584,12 @@ export interface GoreSystem extends GameSystem {
    * Leaves the mark of a hit on the body: holes, craters, gashes, burns, broken limbs. `severity` is the share of the
    * body's health this hit took. Call it for lethal hits too, before the body is handed over. True if a limb broke.
    */
-  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean }): boolean;
+  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean;
+  /**
+   * Co-op guest: the host says a hit of this player's (`claim`) went into the flesh. A bore or a worse wound held back
+   * from it (`wound`'s `holdOpen`: the body wears plates, and a plate may have stopped it) is drawn now.
+   */
+  openTold?(claim: number): void;
   /** A living body gore has on the floor gets up now, whatever it had left to lie (co-op: the host's copy already has). */
   rouse?(char: CharacterInstance): void;
   /** A downed body has begun to get itself up and is not yet handed back (gore/index.ts). */

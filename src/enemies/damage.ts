@@ -555,6 +555,12 @@ export interface KillFacts {
 /** A level that puts the body on the floor. */
 export const floors = (level: ReactionLevel): boolean => level === 'fall' || level === 'felled' || level === 'thrown';
 
+/** Whether a man still wears any plate (a guest's copy shows only the ones the host has not lost). */
+function wearsPlate(e: Enemy): boolean {
+  for (let i = 0; i < e.plates.length; i++) if (e.plates[i]!.mesh.visible) return true;
+  return false;
+}
+
 export class DamageModel {
   private readonly results: DamageResult[] = Array.from({ length: RESULT_RING }, newResult);
   private head = 0;
@@ -839,10 +845,13 @@ export class DamageModel {
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
       && (!isSmallArm(d) || d.bone === B.neck || e.darts > 0 || e.bleed > 0);
+    // A guest's own guess on a man wearing plates draws no bore and no worse wound until the host says the round got in
+    // (gore's `openTold`): a plate the host says stopped it must not leave a hole through him.
+    const holdOpen = !facts && !told && wearsPlate(e);
     // Before the death is picked, so a killing shot leaves its mark on the body too.
     if (this.w.ctx.gore.wound(
       e.char, d, blast?.outcome === 'flesh' ? 1 : amount / e.maxHealth,
-      willOutpostBleed || willSwarmBleed ? { skipSurfaceBleed: true } : undefined,
+      willOutpostBleed || willSwarmBleed || holdOpen ? { skipSurfaceBleed: willOutpostBleed || willSwarmBleed, holdOpen } : undefined,
     )) this.updateMaim(e);
     this.wearTrunk(e, region, d, amount, area);
     res.dealt = amount;

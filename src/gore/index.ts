@@ -42,6 +42,9 @@ import { GibTrail, TrailTuning, type Ribbon } from './trail';
 import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeAt, placePiece, planGib, seedOf, spillsGuts, TorsoTuning, triangleSet, TRUNK_EXITS, type GibPlan, type TorsoKit, type TorsoPiece } from './torso';
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
+import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
+import { rankInsides } from '../characters/insideCap';
+import { OpenDepth } from '../characters/anatomy/open';
 import { mulberry32 } from '../core/math';
 import { WoundKind } from '../characters/anatomy/wounds';
 import type { OrganKind, RibKind } from './organs';
@@ -510,6 +513,9 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3();
+/** Stage 2b's openings (`openFromHit`, `tearStrip`, `worsenTrunk`): kept apart from the scratch above. */
+const _ov = new THREE.Vector3();
+const _ov2 = new THREE.Vector3();
 const _gibHips = new THREE.Vector3();
 const _gibChest = new THREE.Vector3();
 const _gibBlastDir = new THREE.Vector3();
@@ -1781,13 +1787,148 @@ export class Gore implements GoreSystem {
   stripLimb(char: CharacterInstance, damage: DamageInfo): boolean {
     const bone = damage.bone;
     const strips = char.strippedLimbs;
-    if (bone === undefined || !strips || strips.has(bone) || char.rig.bones[bone]?.distalJoint === undefined
+    if (bone === undefined || !strips || char.rig.bones[bone]?.distalJoint === undefined
       || char.severed.has(char.rig.bones[bone]!.region)) return false;
+    if (strips.has(bone)) {
+      // Stripped already: a second strip tears the band wider. Not news (each screen does it from the hit itself).
+      if (DevFlags.openWounds && WoundTuning.level > 0) this.tearStrip(char, bone, damage.point, damage, STRIP.widenHalf);
+      return false;
+    }
     strips.set(bone, this.ctx.time.frame ?? this.ctx.time.elapsed);
-    if (WoundTuning.level > 0 && !this.fire.sooted(char)) {
-      char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir: damage.dir, radius: 0.075, depth: 0.06, ragged: 1 });
+    if (WoundTuning.level > 0) {
+      // A band of skin and muscle torn off down to the bone (gore overhaul 2b); `?openwounds=0`, lane 2a's deep crater.
+      const torn = DevFlags.openWounds && this.tearStrip(char, bone, damage.point, damage, 1);
+      if (!torn && !this.fire.sooted(char)) {
+        char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir: damage.dir, radius: 0.075, depth: 0.06, ragged: 1 });
+      }
     }
     return true;
+  }
+
+  /**
+   * Takes a band of skin and muscle off limb segment `bone` down to the bone, centred as near `point` as the segment allows,
+   * as long as the hit is heavy (`stripHalf`; `share` of it for a band torn wider), charred if the body is. Throws meat out
+   * of it. False if the body cannot be opened (`?underskin=0`, a machine).
+   */
+  private tearStrip(char: CharacterInstance, bone: number, point: THREE.Vector3, damage: DamageInfo, share: number): boolean {
+    const scale = char.rig.height / 1.85;
+    const burn = this.burnOf(char);
+    if (!char.stripLimb?.(bone, point, stripHalf(damage) * share * scale, OpenDepth.toBone, burn)) return false;
+    const dry = this.fire.sooted(char);
+    this.chunks.char = burn;
+    for (let i = 0; i < (share < 1 ? 2 : 4); i++) {
+      randomInCone(damage.dir, 0.7, _ov).multiplyScalar(rand(1.5, 4.5));
+      _ov.y += rand(0.4, 1.8);
+      this.chunks.spawn('meat', point.x, point.y, point.z, _ov.x, _ov.y, _ov.z, rand(0.018, 0.04) * scale);
+    }
+    this.chunks.char = 0;
+    if (dry) this.ashPuff(point, 1, this.fire.heatOf(char));
+    else {
+      this.ctx.fx.bloodHit(point, damage.dir, share < 1 ? 0.9 : 1.3);
+      this.blood.spray(point, damage.dir, share < 1 ? 4 : 7, 7, 0.4, 0.1);
+    }
+    return true;
+  }
+
+  /**
+   * Gore overhaul 2b (gore/openings.ts): what a hit opens on the layer under the skin besides its wound. A piercing round
+   * bores a hole you can see through; a heavy hit on a stripped segment tears the band wider; a heavy hit into a trunk
+   * already blown open makes it worse, to a cavity right through. Every screen does this from the same hit. `hold`: a co-op
+   * guest's own hit on a body wearing plates, kept until the host says the round got in (`openTold`), so a plate the host
+   * says stopped it never shows a hole.
+   */
+  private openFromHit(char: CharacterInstance, damage: DamageInfo, bone: number, point: THREE.Vector3, hold = false): void {
+    if (!DevFlags.openWounds || !DevFlags.underSkin || WoundTuning.level === 0 || bone < 0 || isMachine(char)) return;
+    if ((damage.type !== 'bullet' && damage.type !== 'pellet') || damage.vaporize) return;
+    if (damage.surface && damage.surface.part !== -1) return;
+    if (hold && damage.claim) {
+      this.held.hold(char, damage, bone, point, this.ctx.time.elapsed);
+      return;
+    }
+    const scale = char.rig.height / 1.85;
+    const frame = this.ctx.time.frame ?? this.ctx.time.elapsed;
+    const stripped = char.strippedLimbs?.get(bone);
+    // The frame it was stripped is the strip's own blast; after that, once a frame (a blast's pellets are one hit).
+    if (stripped !== undefined && stripped !== frame && widensStrip(damage)) {
+      let acc = this.widenWeight.get(char);
+      if (!acc) this.widenWeight.set(char, acc = { wf: -1, we: 0 });
+      if (frameCrosses(acc, frame, hitWeight(damage), STRIP.widenWeight)) this.tearStrip(char, bone, point, damage, STRIP.widenHalf);
+    }
+    const bore = boreOf(damage);
+    if (bore > 0 && boresBone(bone)) char.boreThrough?.(bone, point, damage.dir, bore * scale, this.burnOf(char));
+    if (bone <= CHEST) this.worsenTrunk(char, damage, point, frame, scale);
+  }
+
+  /** What a body's stripped bands have taken this frame, toward tearing one wider (`frameCrosses`). */
+  private readonly widenWeight = new WeakMap<CharacterInstance, { wf: number; we: number }>();
+
+  /**
+   * A trunk blown open (`blowOut`) takes a heavy hit into that opening: the lungs and organs along the shot go, thrown out
+   * as organ pieces, and the third such hit punches a cavity clean through (`cavityStep`).
+   */
+  private worsenTrunk(char: CharacterInstance, damage: DamageInfo, point: THREE.Vector3, frame: number, scale: number): void {
+    const t = char.torsoTrauma;
+    if (!t || t.hb === undefined || t.hb < 0 || !canCrawl(char) || char.severed.has('abdomen')) return;
+    const bone = char.bones[t.hb];
+    if (!bone) return;
+    bone.updateWorldMatrix(true, false);
+    const local = bone.worldToLocal(_ov.copy(point));
+    const reach = CAVITY.reach * scale;
+    const into = Math.hypot(local.x - t.hx!, local.y - t.hy!, local.z - t.hz!) <= reach
+      || Math.hypot(local.x - t.ex!, local.y - t.ey!, local.z - t.ez!) <= reach;
+    if (!into) return;
+    const n = addCavityWeight(t, frame, hitWeight(damage));
+    const step = cavityStep(n, t.hb !== CHEST);
+    if (!step) return;
+    const burn = this.burnOf(char);
+    const dry = this.fire.sooted(char);
+    if (step.bite > 0) char.openPatch?.(t.hb, point, step.bite * scale, OpenDepth.toBone, burn);
+    if (step.bore > 0) char.boreThrough?.(t.hb, point, damage.dir, step.bore * scale, burn);
+    // Out the far side, along the round.
+    const out = _ov2.copy(point).addScaledVector(damage.dir, (step.bore > 0 ? 0.32 : 0.12) * scale);
+    const left = local.x > 0;
+    this.chunks.char = burn;
+    for (const organ of step.organs) {
+      const kind: OrganKind = organ === 'near' || organ === 'far' ? 'lung' : organ;
+      const side = organ === 'far' ? !left : left;
+      char.takeOrgan?.(kind, side);
+      // What came out of it: a piece of it, a bit smaller than the whole one a blow-out throws.
+      if (step.bore > 0 && organ !== 'near') continue;
+      randomInCone(damage.dir, 0.4, _v4).multiplyScalar(rand(2.5, 4.5));
+      _v4.y += rand(0.8, 1.8);
+      this.chunks.spawn(kind, out.x, out.y, out.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[kind] * scale * rand(0.55, 0.8), undefined, 9);
+    }
+    for (let i = 0; i < (step.bore > 0 ? 6 : 3); i++) {
+      randomInCone(damage.dir, 0.5, _v4).multiplyScalar(rand(3, 6.5));
+      _v4.y += rand(0.5, 2);
+      this.chunks.spawn('meat', out.x, out.y, out.z, _v4.x, _v4.y, _v4.z, rand(0.025, 0.05) * scale);
+    }
+    if (step.bite > 0 && canStump(char)) {
+      const kind = BLOWN_RIBS[left ? 'L' : 'R']![n % 2]!;
+      randomInCone(damage.dir, 0.35, _v4).multiplyScalar(rand(3.5, 6));
+      _v4.y += rand(1, 2.5);
+      this.chunks.spawn(kind, out.x, out.y, out.z, _v4.x, _v4.y, _v4.z, scale, undefined, 12);
+    }
+    this.chunks.char = 0;
+    if (dry) {
+      this.ashPuff(out, 2, this.fire.heatOf(char));
+      return;
+    }
+    const { fx } = this.ctx;
+    fx.bloodHit(out, damage.dir, step.bore > 0 ? 1.6 : 1.2);
+    fx.bloodPuff?.(out, damage.dir, 1, step.bore > 0 ? 1.5 : 1.1, 'blowout');
+    this.blood.splatterAlong(out, damage.dir, step.bore > 0 ? 6 : 3, 8, 0.6);
+    this.blood.spray(out, damage.dir, step.bore > 0 ? 10 : 6, 8, 0.35, 0.12);
+    char.setBloodiness(Math.min(1, 0.6 + n * 0.1));
+    this.ctx.audio.play(step.bore > 0 ? 'torso_gib' : 'blood_splash', { position: out, volume: step.bore > 0 ? 0.95 : 0.8, pitchJitter: 0.08 });
+  }
+
+  /** Co-op guest: openings held back from this player's own hits on plated bodies, until the host's answer (`openTold`). */
+  private readonly held = new HeldOpenings<CharacterInstance>();
+
+  openTold(claim: number): void {
+    const h = this.held.take(claim, this.ctx.time.elapsed);
+    if (h) this.openFromHit(h.char, h.d, h.bone, h.d.point);
   }
 
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
@@ -1944,11 +2085,12 @@ export class Gore implements GoreSystem {
     return limb;
   }
 
-  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean }): boolean {
+  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
     if (damage.surface && damage.surface.part !== -1) return false;
     this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
     const broke = this.wounds.broke;
+    if (damage.bone !== undefined) this.openFromHit(char, damage, damage.bone, damage.point, opts?.holdOpen === true);
     // Burnt past the soot line, a body gives ash where it is struck: fire seals what it burns.
     if (isMachine(char)) return broke;
     if (this.fire.sooted(char)) {
@@ -2841,6 +2983,21 @@ export class Gore implements GoreSystem {
     const middle = _v.setFromMatrixPosition(char.bones[bone]!.matrixWorld);
     if (bone === CHEST) middle.y += 0.1 * scale;
     const exit = _v2.copy(damage.point).addScaledVector(dir, Math.max(0.12 * scale, 2 * _v3.copy(middle).sub(damage.point).dot(dir))).clone();
+    // Where it opened, in the bone it opened, so a later hit can tell it went into it (stage 2b, `worsenTrunk`).
+    const trauma = char.torsoTrauma;
+    if (trauma) {
+      const b = char.bones[bone]!;
+      b.updateWorldMatrix(true, false);
+      b.worldToLocal(_ov.copy(damage.point));
+      trauma.hb = bone;
+      trauma.hx = _ov.x; trauma.hy = _ov.y; trauma.hz = _ov.z;
+      b.worldToLocal(_ov.copy(exit));
+      trauma.ex = _ov.x; trauma.ey = _ov.y; trauma.ez = _ov.z;
+      // The rest of the blast that opened it (a shotgun's other pellets) is the opening, not a hit into it.
+      trauma.worse = 0;
+      trauma.wf = this.ctx.time.frame ?? this.ctx.time.elapsed;
+      trauma.we = Infinity;
+    }
     if (WoundTuning.level > 0) {
       const into = _v3.copy(dir).negate();
       // Two craters over each other: a wide ragged mouth and a deep middle, so the inside shows to the spine.
@@ -3278,6 +3435,7 @@ export class Gore implements GoreSystem {
         muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS));
       }
       this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
+      this.openFromHit(char, damage, hit.bone, hit.point);
       if (!machine && !dry) {
         this.surfaceBlood.bleedWound(char, { bone: hit.bone, point: hit.point, tier: 1, duration: 4.5, withSpurt: false });
         this.blood.onHit(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
@@ -3333,6 +3491,9 @@ export class Gore implements GoreSystem {
       target.rag.muscle?.kick(damage.dir, impactStrength(forceOf(damage), target.info.mass) * MuscleTuning.corpseImpact);
       target.crawler?.kill();
       this.wounds.onLimb(target.piece, target.info, damage, hit.bone, hit.point, target.machine);
+      // A piercing round bores through a loose limb too (stage 2b).
+      const bore = DevFlags.openWounds && WoundTuning.level > 0 && !target.machine && !damage.vaporize ? boreOf(damage) : 0;
+      if (bore > 0) target.piece.boreThrough?.(hit.bone, hit.point, damage.dir, bore * target.info.rig.height / 1.85, clamp((target.piece as { burn?: number }).burn ?? 0));
       if (!machine && !dry) {
         const puff = puffOf(damage);
         if (puff >= 0) fx.bloodPuff?.(hit.point, damage.dir, puff, 0.85, damage.type === 'pellet' ? 'shotgun' : 'bullet');
@@ -3822,6 +3983,9 @@ export class Gore implements GoreSystem {
     this.mess.update();
     stepLoad(this.ctx, this.mess);
     this.updateBodyLod();
+    // The full inner body on the nearest few opened bodies only (characters/insideCap.ts).
+    const eye = this.ctx.player?.position;
+    if (eye) rankInsides(eye, DevFlags.insideCap);
     this.updateStumps();
     this.fire.update(dt);
     this.ropes.update(dt);
