@@ -72,8 +72,12 @@ def words(t):
     return out
 
 
-NUMBER = {'0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight',
-          '9': 'nine', '10': 'ten', '11': 'eleven', '12': 'twelve', 'okay': 'ok', 'alright': 'all right'}
+_ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
+         'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+_TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+# digits as words (0 to 99, "hundred" for 100), and the spellings that vary between a script and a transcript
+NUMBER = {str(i): (_ONES[i] if i < 20 else _TENS[i // 10] + ('' if i % 10 == 0 else ' ' + _ONES[i % 10])) for i in range(100)}
+NUMBER.update({'100': 'one hundred', 'okay': 'ok', 'alright': 'all right'})
 
 
 def wer(ref, hyp):
@@ -154,22 +158,29 @@ def trim(x, lead=0.03, tail=0.10):
     return seg, a / SR
 
 
-def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84):
-    """Trim, level to `target_lufs` by ebur128, limit at -1.5 dBFS and write the MP3. The written file is measured and, if the limiter
-    and the MP3 coder moved its loudness by more than 0.25 LU, written again with the gain corrected. Returns the measures."""
+def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84, max_peak=-1.0):
+    """Trim, level to `target_lufs` by ebur128, limit at -1.5 dBFS and write the MP3. The written file is measured (decoded, true
+    peak): if the limiter and the MP3 coder left it over `max_peak` the gain comes down by the overshoot and it is written again (a
+    peaky take ends up a little quieter rather than hot); if only its loudness is off by over 0.25 LU the gain is corrected once.
+    Returns the measures of the file that stands."""
     seg, lead = trim(x)
     i0, _ = lufs(seg)
     gain = target_lufs - i0
     tmp = path + '.f32'
     part = path + '.part'  # written whole, then moved into place: a stopped run never leaves half a clip that a resume would trust
     seg.astype('<f4').tofile(tmp)
+    hot = False
     try:
-        for attempt in range(2):
+        for attempt in range(5):
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', tmp, '-af',
                             f'volume={gain:.2f}dB,alimiter=limit={limit}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
                             '-c:a', 'libmp3lame', '-b:a', bitrate, '-f', 'mp3', part], check=True)
             m = measure(part)
-            if attempt == 0 and abs(m['lufs'] - target_lufs) > 0.25:
+            if m['peak'] > max_peak:
+                hot = True
+                gain -= m['peak'] - max_peak + 0.3
+                continue
+            if not hot and attempt < 2 and abs(m['lufs'] - target_lufs) > 0.25:
                 gain += target_lufs - m['lufs']
                 continue
             break

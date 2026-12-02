@@ -1,0 +1,146 @@
+{
+ "ch.garrison.burnDown.1": {
+  "hold_now": 2.9,
+  "hold_for_four_voices": 2.9
+ },
+ "ch.garrison.burnDown.10": {
+  "hold_now": 2.7,
+  "hold_for_four_voices": 3.2
+ },
+ "ch.garrison.burnDown.2": {
+  "hold_now": 2.2,
+  "hold_for_four_voices": 2.4
+ },
+ "ch.garrison.burnDown.3": {
+  "hold_now": 1.9,
+  "hold_for_four_voices": 2.05
+ },
+ "ch.garrison.burnDown.4": {
+  "hold_now": 0.9,
+  "hold_for_four_voices": 0.95
+ },
+ "ch.garrison.burnDown.5": {
+  "hold_now": 1.8,
+  "hold_for_four_voices": 1.8
+ },
+ "ch.garrison.burnDown.6": {
+  "hold_now": 3.65,
+  "hold_for_four_voices": 3.65
+ },
+ "ch.garrison.burnDown.7": {
+  "hold_now": 2.5,
+  "hold_for_four_voices": 2.5
+ },
+ "ch.garrison.burnDown.8": {
+  "hold_now": 1.15,
+  "hold_for_four_voices": 1.5
+ },
+ "ch.garrison.burnDown.9": {
+  "hold_now": 2.45,
+  "hold_for_four_voices": 2.45
+ },
+ "ch.garrison.burnFire.plea.1": {
+  "hold_now": 1.5,
+  "hold_for_four_voices": 2.1
+ },
+ "ch.garrison.burnFire.plea.2": {
+  "hold_now": 3.55,
+  "hold_for_four_voices": 3.55
+ },
+ "ch.garrison.burnFire.plea.3": {
+  "hold_now": 3.55,
+  "hold_for_four_voices": 3.55
+ },
+ "ch.garrison.burnFire.plea.4": {
+  "hold_now": 2.55,
+  "hold_for_four_voices": 2.55
+ },
+ "ch.garrison.burnFire.plea.5": {
+  "hold_now": 2.9,
+  "hold_for_four_voices": 2.9
+ },
+ "ch.garrison.burnFire.plea.6": {
+  "hold_now": 2.8,
+  "hold_for_four_voices": 3.15
+ },
+ "ch.garrison.burnFire.plea.7": {
+  "hold_now": 2.5,
+  "hold_for_four_voices": 2.5
+ },
+ "ch.garrison.burnFire.plea.8": {
+  "hold_now": 3.65,
+  "hold_for_four_voices": 3.65
+ },
+ "ch.garrison.burnFire.radio.1": {
+  "hold_now": 2.8,
+  "hold_for_four_voices": 2.8
+ },
+ "ch.garrison.burnFire.radio.2": {
+  "hold_now": 3.85,
+  "hold_for_four_voices": 3.85
+ },
+ "ch.garrison.burnLast.1": {
+  "hold_now": 2.75,
+  "hold_for_four_voices": 2.75
+ },
+ "ch.garrison.burnLast.2": {
+  "hold_now": 3.1,
+  "hold_for_four_voices": 3.6
+ },
+ "ch.garrison.burnLast.3": {
+  "hold_now": 2.25,
+  "hold_for_four_voices": 2.5
+ },
+ "ch.garrison.burnLast.4": {
+  "hold_now": 3.75,
+  "hold_for_four_voices": 4.75
+ },
+ "ch.garrison.burnLast.5": {
+  "hold_now": 3.65,
+  "hold_for_four_voices": 4.05
+ },
+ "ch.garrison.burnLast.6": {
+  "hold_now": 3.4,
+  "hold_for_four_voices": 3.4
+ },
+ "ch.garrison.burnLast.7": {
+  "hold_now": 2.55,
+  "hold_for_four_voices": 2.55
+ },
+ "ch.garrison.burnLast.8": {
+  "hold_now": 3.95,
+  "hold_for_four_voices": 3.95
+ },
+ "ch.garrison.burnWP.1": {
+  "hold_now": 3.65,
+  "hold_for_four_voices": 3.65
+ },
+ "ch.garrison.burnWP.2": {
+  "hold_now": 2.7,
+  "hold_for_four_voices": 3.6
+ },
+ "ch.garrison.burnWP.3": {
+  "hold_now": 2.9,
+  "hold_for_four_voices": 2.9
+ },
+ "ch.garrison.burnWP.4": {
+  "hold_now": 3.95,
+  "hold_for_four_voices": 3.95
+ },
+ "ch.garrison.burnWP.5": {
+  "hold_now": 3.9,
+  "hold_for_four_voices": 4.2
+ },
+ "ch.garrison.burnWP.6": {
+  "hold_now": 2.8,
+  "hold_for_four_voices": 3.15
+ },
+ "ch.garrison.burnWP.7": {
+  "hold_now": 4.25,
+  "hold_for_four_voices": 4.5
+ },
+ "ch.garrison.burnWP.radio.1": {
+  "hold_now": 3.3,
+  "hold_for_four_voices": 3.3
+ }
+}

@@ -159,7 +159,7 @@ def norm_words(t):
 
 
 def similar(a, b):
-    if a == b: return True
+    if a == b or {a, b} == {'him', 'them'}: return True  # speech-to-text hears "them" for "him" in a shout
     if len(a) >= 4 and len(b) >= 4 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8: return True
     return False
 
@@ -211,6 +211,15 @@ def allowed_errors(n, loud):
     return n // 6 + (1 if loud and n >= 3 else 0)
 
 
+def words_ok(text, heard, row):
+    """(passes, error share, reason) of what was heard against the row's words."""
+    err, m = word_errors(norm_words(text), norm_words(heard))
+    loud = row.get('channel') == 'scream' or row.get('emotion') in ('panic',) or row.get('concept', '').startswith('burn')
+    score = err / max(1, m) if m else 0.0
+    if m and err > allowed_errors(m, loud) and not letters_agree(text, heard): return False, score, f'words {err}/{m}'
+    return True, score, ''
+
+
 STT = bl.Stt()
 STT_LOCK = threading.Lock()  # one speech-to-text pass at a time; generation runs beside it
 
@@ -224,18 +233,21 @@ def check_take(x, text, row, hold=None):
     n = max(1, len(norm_words(text)))
     if an['clipped'] > 2: reasons.append(f"clipped {an['clipped']}")
     gap_ok = 1.3 if ('...' in text or '—' in text or ' - ' in text) else 0.9
+    if row.get('concept') == 'dying' or row.get('emotion') in ('grief', 'pleading'): gap_ok = max(gap_ok, 1.5)  # the dying and the grieving pause
     if an['longest_gap'] > gap_ok: reasons.append(f"gap {an['longest_gap']:.1f}s")
     lo, hi = 0.10 * n, 0.75 * n + 1.8
     if an['speech'] < lo: reasons.append(f"short {an['speech']:.2f}s")
     if an['speech'] > hi: reasons.append(f"long {an['speech']:.1f}s")
     if an['speech'] > 15: reasons.append('over 15 s')
+    seg, _ = bl.trim(x)
+    loud, _ = bl.lufs(seg)
+    target = target_lufs(row)
+    crest = 20 * np.log10(max(1e-6, float(np.abs(seg).max()))) - loud  # peak over loudness: a take that is mostly one pop is peak-limited quiet
+    if crest + target > 0.0: reasons.append(f'peaky {crest:.0f} dB')
     with STT_LOCK:
         heard = STT.heard(x)
-    ref = norm_words(text)
-    err, m = word_errors(ref, norm_words(heard))
-    loud = row.get('channel') == 'scream' or row.get('emotion') in ('panic',) or row.get('concept', '').startswith('burn')
-    score = err / max(1, m) if m else 0.0
-    if m and err > allowed_errors(m, loud) and not letters_agree(text, heard): reasons.append(f'words {err}/{m}')
+    wok, score, why = words_ok(text, heard, row)
+    if not wok: reasons.append(why)
     return not reasons, score + 0.05 * len(reasons), reasons, heard, an
 
 
@@ -323,8 +335,6 @@ def make(job, args, work, led_lock):
     res = dict(file=job['file'], takes=k + 1, score=round(best['score'], 3), heard=best['heard'], reasons=best['reasons'], cfg=best['cfg'])
     if best['ok']:
         m = bl.encode(best['x'], out, job['lufs'])
-        if m['peak'] > -1.0:
-            m = bl.encode(best['x'] * 0.85, out, job['lufs'] - 1.0)
         res.update(ok=True, lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), dur=round(m['dur'], 2))
         if job['row'].get('hold') and m['dur'] + 0.1 > job['row']['hold']:
             res['hold_short'] = job['row']['hold']
@@ -365,12 +375,62 @@ def rescue(jobs, args):
             still += 1
             continue
         m = bl.encode(x, os.path.join(args.out, f), j['lufs'])
-        if m['peak'] > -1.0: m = bl.encode(x * 0.85, os.path.join(args.out, f), j['lufs'] - 1.0)
         with led, open(os.path.join(args.work, 'ledger.jsonl'), 'a') as lf:
             lf.write(json.dumps(dict(file=f, ok=True, takes=0, score=round(score, 3), heard=heard, reasons=[], rescued=True, lufs=round(m['lufs'], 1),
                                      peak=round(m['peak'], 1), dur=round(m['dur'], 2), text=j['text'], t=int(time.time()))) + '\n')
         saved += 1
     print(json.dumps(dict(rescued=saved, still_failing=still)))
+
+
+def audit_levels(jobs, args):
+    """Measure every written clip of the planned voices: true peak over -1 dBFS, or loudness more than 0.6 LU from its target, is listed;
+    with --fix the file is deleted (and its ledger entry dropped from consideration) so the next run makes it again."""
+    bad, n = [], 0
+    for j in jobs:
+        p = os.path.join(args.out, j['file'])
+        if not os.path.exists(p): continue
+        m = bl.measure(p)
+        n += 1
+        if m['peak'] > -1.0 or abs(m['lufs'] - j['lufs']) > 0.6:
+            bad.append(dict(file=j['file'], lufs=round(m['lufs'], 1), peak=round(m['peak'], 1), target=j['lufs']))
+            if args.fix: os.remove(p)
+    print(json.dumps(dict(measured=n, off_level=len(bad), deleted=bool(args.fix))))
+    for b in bad: print('LEVEL', json.dumps(b))
+
+
+def redo(jobs, args):
+    """Make the clips again that `--recheck` listed (<work>/recheck.json): new takes (take numbers 5 and up), each judged raw and then
+    again as the written MP3, the way the game will play it. The first that passes both replaces the clip; if none does the clip is
+    deleted (the game shows its text) and logged as failed."""
+    bad = {b['file'] for b in json.load(open(os.path.join(args.work, 'recheck.json')))}
+    todo = [j for j in jobs if j['file'] in bad]
+    led = threading.Lock()
+
+    def one(job):
+        out = os.path.join(args.out, job['file'])
+        for k in range(5, 5 + args.tries):
+            x = bl.pcm(bl.speak(job['text'], port=args.port, voice_id=job['voice'], instruction=job['direction'], cfg=CFG[k % len(CFG)],
+                                seed=seed_for(job['file'], k)))
+            ok, score, reasons, heard, an = check_take(x, job['text'], job['row'])
+            if not ok: continue
+            new = out + '.new'
+            bl.encode(x, new, job['lufs'])
+            ok2, _, reasons2, heard2, _ = check_take(bl.decode(new), job['text'], job['row'])
+            if ok2:
+                os.replace(new, out)
+                res = dict(file=job['file'], ok=True, takes=k + 1, redo=True, heard=heard2, text=job['text'])
+                break
+            os.remove(new)
+        else:
+            if os.path.exists(out): os.remove(out)
+            res = dict(file=job['file'], ok=False, takes=args.tries, redo=True, heard=heard, reasons=reasons, text=job['text'])
+        with led, open(os.path.join(args.work, 'ledger.jsonl'), 'a') as lf:
+            lf.write(json.dumps(dict(res, t=int(time.time()))) + '\n')
+        return res
+
+    with ThreadPoolExecutor(args.workers) as ex:
+        rs = list(ex.map(one, todo))
+    print(json.dumps(dict(redone=len(rs), installed=sum(r['ok'] for r in rs), removed=[r['file'] for r in rs if not r['ok']])))
 
 
 def check_plan(jobs, out):
@@ -382,15 +442,38 @@ def check_plan(jobs, out):
 
 
 def recheck(jobs, args):
-    """Read every written clip back through speech-to-text and list the ones that no longer match its text."""
+    """Read every written clip back through speech-to-text and list the ones that no longer match its text. Results are cached by file
+    name and size in <work>/recheck-cache.json, so an interrupted pass (the GPU is shared; a busy card can run out of memory) resumes."""
+    cache_path = os.path.join(args.work, 'recheck-cache.json')
+    cache = json.load(open(cache_path)) if os.path.exists(cache_path) else {}
     bad, n = [], 0
     for j in jobs:
         p = os.path.join(args.out, j['file'])
         if not os.path.exists(p): continue
-        x = bl.decode(p)
-        ok, score, reasons, heard, an = check_take(x, j['text'], j['row'])
+        sig = f"{os.path.getsize(p)}:{hashlib.sha1(j['text'].encode()).hexdigest()[:8]}"
+        r = cache.get(j['file'])
+        if r is not None and r['sig'] == sig:  # judged before: the words are judged again by today's rules, the audio reasons stand
+            wok, _, why = words_ok(j['text'], r['heard'], j['row'])
+            keep = [x for x in r['reasons'] if not x.startswith(('words', 'peaky'))]
+            r = dict(r, ok=wok and not keep, reasons=keep + ([] if wok else [why]))
+        if r is None or r['sig'] != sig:
+            x = bl.decode(p)
+            for attempt in range(30):
+                try:
+                    ok, score, reasons, heard, an = check_take(x, j['text'], j['row'])
+                    break
+                except RuntimeError as e:  # out of GPU memory: wait for the other jobs and try again
+                    print('retry', j['file'], str(e)[:60], flush=True)
+                    STT.model = None  # load it afresh: a failed allocation can leave the card's state odd
+                    time.sleep(20)
+            else:
+                raise RuntimeError('speech-to-text kept failing')
+            r = dict(sig=sig, ok=ok, reasons=reasons, heard=heard)
+            cache[j['file']] = r
+            if len(cache) % 200 == 0: json.dump(cache, open(cache_path, 'w'))
         n += 1
-        if not ok: bad.append(dict(file=j['file'], text=j['text'], heard=heard, reasons=reasons))
+        if not r['ok']: bad.append(dict(file=j['file'], text=j['text'], heard=r['heard'], reasons=r['reasons']))
+    json.dump(cache, open(cache_path, 'w'))
     print(json.dumps(dict(checked=n, mismatches=len(bad))))
     for b in bad: print('MISMATCH', json.dumps(b))
     json.dump(bad, open(os.path.join(args.work, 'recheck.json'), 'w'), indent=1)
@@ -412,6 +495,9 @@ def main():
     ap.add_argument('--manifest', action='store_true')
     ap.add_argument('--recheck', action='store_true')
     ap.add_argument('--check-plan', action='store_true')
+    ap.add_argument('--redo', action='store_true', help='make the clips again that --recheck listed (judged as the written MP3); delete any that never pass')
+    ap.add_argument('--audit-levels', action='store_true', help='measure written clips: peak over -1 dBFS or loudness off target (with --fix: delete them to be made again)')
+    ap.add_argument('--fix', action='store_true')
     ap.add_argument('--rescue', action='store_true', help='judge the logged failures again from their kept raw takes and write those that now pass')
     ap.add_argument('--retry-failed', action='store_true')
     ap.add_argument('--no-flavour', action='store_true', help="do not add the personality's flavour (personalities.json) to calm and cocky lines")
@@ -431,8 +517,14 @@ def main():
     if args.recheck:
         recheck(jobs, args)
         return
+    if args.redo:
+        redo(jobs, args)
+        return
     if args.rescue:
         rescue(jobs, args)
+        return
+    if args.audit_levels:
+        audit_levels(jobs, args)
         return
     skip = failed_set(args.work) if not args.retry_failed else set()
     todo = [j for j in jobs if not os.path.exists(os.path.join(args.out, j['file'])) and j['file'] not in skip]

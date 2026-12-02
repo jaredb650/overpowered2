@@ -1225,6 +1225,14 @@ flash, rocket, a pulled pin) plays over the rest, which drop to 35%. The level i
 effects. Where a line has a take, the synth grunt the comms used to make for it (`vox_scream` or the archetype's attack voice) is not
 played, so a man never has two voices.
 
+**Four soldier voices (squad chatter 2, 2026-12-02).** A man is dealt one of four voices for life, and each voice is one personality:
+`t2` Veteran, `t3` Stickler, `t4` Rookie, `t5` Wiseguy (`src/enemies/outpost/chatter/personalities.json`: personality, suffix and Breeze
+voice id). `t4` and `t5` (Breeze `trooper3` and `trooper4`) were designed from text prompts, not cloned from a sample. Every shared row
+has a clip in all four voices; a clip is `<row id>[~<values>].<suffix>.mp3`, mono 24 kHz 32 kbit/s, about -18 LUFS like the rest of the
+chatter (screamed burn rows -16, quiet ones -20), and is made, checked by speech-to-text and listed in `manifest.json` by
+`tools/voice/chatter-breeze.py`. How the voices were chosen and measured, and the generator's commands: `docs/notes/voices.md`, "Squad
+chatter 2". A clip that never passed the take check is not shipped, so that voice shows the row's text and nothing else.
+
 ## TIAMAT custom sound effects
 
 Owner-provided 3D sound effects for TIAMAT (`src/allies/tiamat/`):
