@@ -2437,8 +2437,7 @@ export class Lance {
     } else {
       g.hasNormal = false;
     }
-    AT.position = g.at;
-    this.ctx.audio.play('lance_sticky_latch', AT);
+    this.ctx.audio.play('lance_plasma', { position: g.at, volume: 0.72, pitch: 1.15 });
     this.ctx.fx.sparks(g.at, normal ?? UP, 10, STICKY_MINT);
   }
 

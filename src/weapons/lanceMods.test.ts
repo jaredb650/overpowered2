@@ -733,7 +733,7 @@ describe('Lance mods on the test range', () => {
       r.run(0.9);
       // All 3 latched onto wall and waiting on 1.2 s fuse (still active!)
       expect(r.weapons.lance.giantCount).toBe(3);
-      expect(r.record.sounds).toContain('lance_sticky_latch');
+      expect(r.record.sounds).toContain('lance_plasma');
       r.run(LANCE_MODS.sticky.giantFuse + 0.3);
       expect(r.weapons.lance.giantCount).toBe(0);
 
