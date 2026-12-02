@@ -74,8 +74,8 @@ export interface DamageInfo {
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */
   armour?: 'light' | 'medium' | 'heavy';
   /**
-   * How a killing hit broke the trunk (src/gore/torso.ts), written by whoever chose it so a co-op guest replaying the kill
-   * makes the same choice: cracked into pieces, torn at the waist, or blown out with the body left whole.
+   * How a hit broke the trunk (src/gore/torso.ts), picked by the host for co-op: cracked into pieces, torn at the waist,
+   * or blown out with the body left whole.
    */
   torso?: 'crack' | 'waist' | 'blowout';
   /** Set by gore on the hit that opened the belly and left the guts hanging out, so a co-op guest's replay hangs them too. */
@@ -322,6 +322,12 @@ export interface CharacterAnimation {
   update(dt: number, lod: number, probing?: boolean): void;
 }
 
+export interface TorsoTrauma {
+  energy: number;
+  at: number;
+  opened: boolean;
+}
+
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
   readonly archetype: string;
@@ -334,6 +340,7 @@ export interface CharacterInstance {
   readonly anim: CharacterAnimation;
   /** Regions cut off so far. */
   readonly severed: ReadonlySet<GoreRegion>;
+  readonly torsoTrauma?: TorsoTrauma;
   /** Hides a bone and all its children and optionally shows the baked stump cap. Pure visual; GoreSystem does the rest. */
   hideLimb(boneIndex: number, showCap?: boolean): void;
   /** Paints blood and bruising at a world point on a bone. It sticks to the skin and takes nothing away. */

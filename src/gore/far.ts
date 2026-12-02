@@ -45,6 +45,7 @@ export interface CorpseSnapshot {
   /** The wear on its limbs, as the characters keep count of it (theirs to read). */
   worn: object;
   stress: Float32Array;
+  torsoTrauma?: import('../core/contracts').TorsoTrauma;
   /** What it wore and carried that was still on it, copies of the meshes with the bone each hung on. */
   gear: { bone: number; object: THREE.Object3D }[];
   /** What was this body's alone (a partial head standing in for the real one, an implant), as it was mounted. */

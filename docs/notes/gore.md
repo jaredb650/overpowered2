@@ -283,17 +283,44 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
 `torso.ts`, `organs.ts`, `rope.ts`, `spurt.ts`. Proposal and audit: `docs/proposals/torso-gore.md`. Sandbox:
 `scenario=crack|blowout|guts|spurt|ribcage`.
 
-| Kill | What the trunk does |
+| Hit or kill | What the trunk does |
 |---|---|
 | Any gib: a rocket, a grenade, a barrel, a shell, a round that obliterates, a frozen body, a boss's death. Four in five | **Crack**: capped pieces flying out from the trunk, **5 or 6** from a blast of force `TorsoTuning.bigFrom` (60) or more (every rocket and hand grenade; 6 for `sixShare` 0.4 of them, and always over `six` 1500), **3** from a smaller blast or anything that is not one. The whole ribcage (six fragments) bursts from where it sat, 4 organs, 5 slabs (below), 2 or 3 free strands of gut |
 | The other fifth of gibs (`waistShare` 0.2) | **Waist tear**: chest and pelvis apart, liver and stomach, 3 slabs, 2 free strands of gut |
-| A killing Sabot, Awl, Ultramag or Piledriver round in the chest or belly, or a shotgun from 3 m | **Blow-out**: the body stays and drops; its far side opened (two stacked craters, the interior shows ribs and spine), meat, two rib fragments and an organ thrown out along the round, gut left hanging from an opened belly |
+| An energetic bullet or pellet hit on the chest or belly, alive or dead | **Blow-out**. The body stays whole. The entry crater opens to the same width and depth as the exit crater. The exit tears and throws meat, two rib fragments and an organ as before. An opened belly can leave gut hanging |
 | A head burst, a limb or head cut off, a partial head | **Spurt** from the stump (or the head's wound): a beating jet of blood, the Kiln's hose in blood |
 | A shotgun in the belly from 4.5 m, a big round through it, a blast at belly height of 45% of health or more, alive or dead | A **loop of gut** hangs from the wound for as long as the body lasts, dragged behind when he crawls |
 | A waist cut (sword, blast outcome `waist`) | A strand from each half; the top half drags its own |
 | The Lance | Unchanged: it vaporizes |
 
-Plates still on a body fly off before a gib or a blow-out (`DamageModel.platesOff`). Machines still scrap.
+Plates still on a body fly off before a gib or a killing blow-out (`DamageModel.platesOff`). Machines still scrap.
+
+`?torsoRules=0` restores the old killing-hit rule, with its gun list, 3 m shotgun limit and smaller entry wound.
+The new rule adds the damage and 0.8 times the force that reach the trunk. Pellets hitting together add in full, and
+the total from earlier hits halves every 0.26 s. An opening takes 82. Two pump pellets at normal range can reach it.
+A strong shot can open in one hit. A Harrow can reach it in two quick hits and an SMG in five at full rate.
+
+Crucible bot fights, four seeds per gun and two waves per seed. Counts include openings before or at death and
+openings from the same shot's remaining pellets. Each denominator counts kills by that gun.
+
+| Gun | All kills, old → new | Trunk kills, old → new |
+|---|---:|---:|
+| Shotgun | 19/193 (10%) → 109/204 (53%) | 19/81 (23%) → 85/116 (73%) |
+| Ultramag | 98/208 (47%) → 94/207 (45%) | 98/98 (100%) → 94/94 (100%) |
+| Harrow | 0/206 (0%) → 76/207 (37%) | 0/138 (0%) → 75/129 (58%) |
+| SMG | 0/207 (0%) → 14/206 (7%) | 0/94 (0%) → 14/83 (17%) |
+
+Within 8 m, shotgun trunk openings rose from 19/37 (51%) to 46/50 (92%).
+
+Endless Humans used two seeds per gun. Some older rows came from the audit's two-wave fights. The new runs used
+one wave per seed, so each of these percentages represents only a few bodies.
+
+| Gun | All kills, old → new | Trunk kills, old → new |
+|---|---:|---:|
+| Shotgun | 2/14 (14%) → 11/16 (69%) | 2/7 (29%) → 7/9 (78%) |
+| Ultramag | 20/31 (65%) → 10/13 (77%) | 19/19 (100%) → 9/9 (100%) |
+| Harrow | 0/15 (0%) → 9/15 (60%) | 0/13 (0%) → 8/11 (73%) |
+| SMG | 0/27 (0%) → 1/14 (7%) | 0/17 (0%) → 1/6 (17%) |
 
 **The kit.** A trunk is never cut in a fight. `Gore.warm`, called by `Game` after the characters load, borrows one instance
 of each flesh humanoid archetype, hides its head and limbs (their caps close the holes), bakes it in bind pose

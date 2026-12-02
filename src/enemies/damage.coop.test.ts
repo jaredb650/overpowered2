@@ -21,7 +21,7 @@ function character(id: EnemyId): CharacterInstance {
   const bones = rig.bones.map(() => new THREE.Bone());
   rig.bones.forEach((def, i) => (def.parent >= 0 ? bones[def.parent]! : root).add(bones[i]!));
   const anim = { flinch: vi.fn(), stumble: vi.fn(), play: vi.fn(), daze: vi.fn(), guard: vi.fn(), holdWound: vi.fn(), getUp: vi.fn(), setLocomotion: vi.fn(), update: vi.fn() };
-  return { archetype: id, rig, root, bones, severed: new Set(), anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), isFractured: () => false,
+  return { archetype: id, rig, root, bones, severed: new Set(), torsoTrauma: { energy: 0, at: 0, opened: false }, anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), isFractured: () => false,
     attachProp: (bone: number, prop: THREE.Object3D) => bones[bone]!.add(prop), release: vi.fn(), setLod: vi.fn() } as unknown as CharacterInstance;
 }
 
@@ -35,7 +35,11 @@ function world(knock = true) {
     wound: vi.fn((_char: CharacterInstance, _d: DamageInfo, _severity: number) => false), headPellets: vi.fn(() => 1),
     sever: vi.fn((char: CharacterInstance, region: GoreRegion) => { lose(char, region); return { regions: [region], stump: new THREE.Vector3() }; }),
     knockdown: vi.fn(() => knock), downed: vi.fn(() => null), handedBack: vi.fn(() => null), rouse: vi.fn(),
-    ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), blowOut: vi.fn(), vaporize: vi.fn(), owns: () => false,
+    ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), vaporize: vi.fn(), owns: () => false,
+    blowOut: vi.fn((char: CharacterInstance, d: DamageInfo) => {
+      char.torsoTrauma!.opened = true;
+      d.torso = 'blowout';
+    }),
   };
   const sounds: string[] = [];
   const ctx = makeCtx({
@@ -64,6 +68,56 @@ const round = (source: keyof typeof WEAPONS, region: DamageInfo['region'] = 'che
     force: def.force, source, region, bone: region === 'head' ? B.head : B.chest, ...extra };
 };
 const told = (extra: Partial<HitFacts>): HitFacts => ({ ...newFacts(), ...extra });
+
+describe('trunk openings', () => {
+  it('opens on an energetic chest hit at range without needing a particular weapon or a kill', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('trooper', -18);
+    e.health = e.maxHealth = 120;
+    const d = round('harrow', 'chest', { amount: 80, force: 30 });
+    expect(manager.applyDamage(e, d).killed).toBe(false);
+    expect(e.health).toBe(40);
+    expect(d.torso).toBe('blowout');
+    expect(gore.blowOut).toHaveBeenCalledWith(e.char, d);
+    manager.applyDamage(e, round('harrow', 'chest', { amount: 120 }));
+    expect(gore.blowOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds pellets in the same shell at range and records the opening on the killing hit', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('husk', -8);
+    const one = round('shotgun');
+    const two = round('shotgun');
+    expect(manager.applyDamage(e, one).killed).toBe(false);
+    expect(one.torso).toBeUndefined();
+    expect(manager.applyDamage(e, two).killed).toBe(true);
+    expect(two.torso).toBe('blowout');
+    expect(gore.blowOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets closely spaced rifle and SMG hits add up while scattered hits lose their force', () => {
+    const { manager, spawn } = world();
+    const ai = (manager as unknown as { w: { now: number } }).w;
+    const rifle = spawn('trooper');
+    const close = spawn('trooper');
+    const far = spawn('trooper');
+    for (const e of [rifle, close, far]) e.health = e.maxHealth = 500;
+    manager.applyDamage(rifle, round('harrow'));
+    ai.now = 0.1;
+    manager.applyDamage(rifle, round('harrow'));
+    expect(rifle.char.torsoTrauma!.opened).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      ai.now = 1 + i * 0.075;
+      manager.applyDamage(close, round('smg'));
+      expect(close.char.torsoTrauma!.opened).toBe(i === 4);
+    }
+    for (let i = 0; i < 5; i++) {
+      ai.now = 2 + i;
+      manager.applyDamage(far, round('smg'));
+      expect(far.char.torsoTrauma!.opened).toBe(false);
+    }
+  });
+});
 
 describe('a guest draws its own hit with nothing decided', () => {
   it('wounds at the size the host will, and takes no health, armour or life', () => {

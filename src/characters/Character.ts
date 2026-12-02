@@ -1,6 +1,6 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
-import type { CharacterInstance, SeveredLimb, WoundHit } from '../core/contracts';
+import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, REGION_OF } from './anatomy/glsl';
@@ -607,6 +607,7 @@ export class Character implements CharacterInstance {
   private bonesFrozen = false;
   /** Hits taken per bone that did not break it on their own, so sustained fire gets there too. */
   readonly stress: Float32Array;
+  readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false };
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -1204,6 +1205,7 @@ export class Character implements CharacterInstance {
       wounds: this.book.save(),
       worn: copyWear(this.worn),
       stress: this.stress.slice(),
+      torsoTrauma: { ...this.torsoTrauma },
       gear, standIns,
     };
     if (noCap.length > 0) snap.noCap = noCap;
@@ -1231,6 +1233,7 @@ export class Character implements CharacterInstance {
     this.book.load(snap.wounds);
     this.worn.adopt(snap.worn as WearBook);
     this.stress.set(snap.stress);
+    if (snap.torsoTrauma) Object.assign(this.torsoTrauma, snap.torsoTrauma);
     this.kitCharred = this.burn >= KIT_CHARS_AT;
     // Its own gear is whatever the last enemy to wear this instance left on it. The body's own is carried in the snapshot.
     for (const p of this.props) p.object.visible = false;
@@ -1346,6 +1349,8 @@ export class Character implements CharacterInstance {
 
   /** Called by the library. Restores the pristine pose and surface. */
   reset(): void {
+    this.torsoTrauma.energy = this.torsoTrauma.at = 0;
+    this.torsoTrauma.opened = false;
     this.setBonesFrozen(false);
     this.setShadowActive(true);
     for (const cap of this.activeCaps) {

@@ -87,6 +87,7 @@ export const PROOFS = [
 
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),
+  P('gore-burn-torso', 'gore', 'coop-gore-burn-torso', { players: 3, rtc: true, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")

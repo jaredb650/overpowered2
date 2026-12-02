@@ -41,6 +41,7 @@ import type { BloodTier } from '../characters/anatomy/bloodSurface';
 import { GibTrail, TrailTuning, type Ribbon } from './trail';
 import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeAt, placePiece, planGib, seedOf, spillsGuts, TorsoTuning, triangleSet, TRUNK_EXITS, type GibPlan, type TorsoKit, type TorsoPiece } from './torso';
 import { SlabTuning } from './slabs';
+import { takesTorsoOpen } from './torsoImpact';
 import { mulberry32 } from '../core/math';
 import { WoundKind } from '../characters/anatomy/wounds';
 import type { OrganKind, RibKind } from './organs';
@@ -2761,11 +2762,15 @@ export class Gore implements GoreSystem {
   }
 
   /**
-   * A big round through the trunk (`blowsOut`): the body stays, and the far side opens on the ribs and the spine, with
+   * A big hit through the trunk: the body stays, and the wound opens on the ribs and the spine, with
    * pieces, two of the ribcage's fragments, an organ and blood thrown out of it. An opened belly is left with its guts out.
    */
   blowOut(char: CharacterInstance, damage: DamageInfo): void {
     if (isMachine(char) || !canCrawl(char) || char.severed.has('abdomen')) return;
+    if (DevFlags.torsoRules && char.torsoTrauma) {
+      if (char.torsoTrauma.opened) return;
+      char.torsoTrauma.opened = true;
+    }
     const { fx } = this.ctx;
     damage.torso = 'blowout';
     char.root.updateMatrixWorld(true);
@@ -2783,7 +2788,8 @@ export class Gore implements GoreSystem {
       // Two craters over each other: a wide ragged mouth and a deep middle, so the inside shows to the spine.
       char.wound({ kind: WoundKind.crater, bone, point: exit, dir: into, radius: 0.105 * scale, depth: 0.2 * scale, ragged: 1 });
       char.wound({ kind: WoundKind.exit, bone, point: exit, dir: into, radius: 0.15 * scale, depth: 0.08 * scale, ragged: 1 });
-      char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir, radius: 0.04 * scale, depth: 0.1 * scale, ragged: 0.8 });
+      char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir, radius: (DevFlags.torsoRules ? 0.105 : 0.04) * scale,
+        depth: (DevFlags.torsoRules ? 0.2 : 0.1) * scale, ragged: DevFlags.torsoRules ? 1 : 0.8 });
     }
     // What came out with it, along the round: as burnt as he is, and dry if he is burnt through.
     const dry = this.fire.sooted(char);
@@ -3233,6 +3239,13 @@ export class Gore implements GoreSystem {
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {
         target.damage[dmgSlot] = 0;
         this.sever(char, defs[b]!.region, damage);
+      }
+      // A downed living enemy is still the damage model's to open. Dead bodies keep the same accumulated trunk impacts.
+      if (!target.down && !machine && DevFlags.torsoRules && DevFlags.gibbing
+        && takesTorsoOpen(char, damage, hit.region, damage.amount, this.ctx.time.elapsed)) {
+        damage.region = hit.region;
+        damage.bone = hit.bone;
+        this.blowOut(char, damage);
       }
     } else if (target instanceof LooseLimb) {
       if (target.sinking < 0) this.wake(target);

@@ -1100,6 +1100,7 @@ rings, set from the local quality setting alone. Nothing in `src/gore`, `src/fx`
 | `hitfx` | `u` uid, `by` shooter's slot, `h` `a` health and armour after (tenths), `f` findings, `d` the round | Host to every guest but the shooter |
 | `ack` | `c` the claim's number, `u`, `h`, `a`, `f`, `k` it killed | Host to the shooter |
 | `sever` | `uid`, `region` where the cut was made (one event a cut), `by`, `d` | Host to guests |
+| `torsoOpen` | `u` uid, `d` the round that opened a living trunk | Host to all guests |
 | `kill` | `uid`, `id`, `at`, `yaw`, `gib`, `by`, `head`, `k` the death's findings, `d` | Host to guests |
 
 `d` (`packHit`): `[type, bone, region, x, y, z (mm), dx, dy, dz (127ths), amount (tenths), force (tenths), bits, source, load]`
@@ -2228,6 +2229,12 @@ a guest when all 48 enemies are in the near tier (27 bytes each, 20 times a seco
 - **Poses direct between guests** (above): described, not built.
 - **A stall on real WebRTC** is proven only through the simulator and the unit tests (`events.test.ts`: a message the
   transport lost cuts the guest). Chrome's own packet loss was not used to stall a real data channel.
+
+## Trunks opened by hits
+
+The host sends a living trunk opening once to every guest, including the shooter. The reliable `torsoOpen` event carries
+the same packed hit and two torso bits as a killing shot. A killing hit uses those bits in the existing `kill` event.
+Further shots into the corpse play on each screen's own body, where it fell there.
 
 ## Sticky fire claims
 

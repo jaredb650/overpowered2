@@ -22,6 +22,7 @@ import { STRUGGLE_PASS } from '../gore/reflex';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
 import type { ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
+import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { STUMP_FITS } from '../gore/stumps';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
@@ -854,7 +855,14 @@ export class DamageModel {
 
     const headPool = region === 'head' ? this.spendPool(e, 'head', amount, d) : Infinity;
     const spent = e.health <= 0 || headPool <= 0;
-    if (blast?.fatal || (body ? wounds!.take(e, body, placed, d, amount, spent) : spent)) return this.lethal(e, d, res, region, true, blast);
+    const killed = blast?.fatal || (body ? wounds!.take(e, body, placed, d, amount, spent) : spent);
+    const opensTrunk = DevFlags.torsoRules && DevFlags.gibbing && !e.def.machine && !e.isBoss && e.frozen <= 0
+      && takesTorsoOpen(e.char, d, d.region, amount, this.w.now);
+    if (killed) {
+      if (opensTrunk && !(e.tankBlown || (DevFlags.explosiveDeaths && bursts(d)))) d.torso = 'blowout';
+      return this.lethal(e, d, res, region, true, blast);
+    }
+    if (opensTrunk) this.w.ctx.gore.blowOut?.(e.char, d);
 
     if (
       !body && !e.def.machine && !e.isBoss
@@ -931,6 +939,9 @@ export class DamageModel {
     if (!(rest > 0)) return undefined;
     const over = amount - rest;
     if (over < Math.max(SURE_MARGIN_MIN, e.maxHealth * SURE_MARGIN)) return undefined;
+    // If an unopened trunk depends on earlier blows, only the host knows whether it opens with this death.
+    if (DevFlags.torsoRules && DevFlags.gibbing && !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region)
+      && !opensTorsoOnItsOwn(d, amount)) return 'fall';
     return !area && amount >= rest * SURE_KILL_TIMES && over >= e.maxHealth * SURE_KILL_OVER ? 'kill' : 'fall';
   }
 
@@ -974,7 +985,12 @@ export class DamageModel {
       ? (d.source === 'stomp' ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
-    if (d.torso === undefined && !e.def.machine && blowsOut(d, e.position.distanceTo(this.w.player.position))) d.torso = 'blowout';
+    if (d.torso === undefined && !e.def.machine) {
+      const opens = DevFlags.torsoRules
+        ? !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region) && opensTorsoOnItsOwn(d, d.amount)
+        : blowsOut(d, e.position.distanceTo(this.w.player.position));
+      if (opens) d.torso = 'blowout';
+    }
     return out;
   }
 
@@ -1572,9 +1588,9 @@ export class DamageModel {
       ctx.gore.headshot(e.char, d, deathVelocity(e, _dying, this.w.now));
     } else {
       if (blownUp && !DevFlags.explosiveDeaths) this.blastMaim(e, d);
-      // A big round through the trunk opens its far side (src/gore/torso.ts), by how far off the shooter stood. A co-op
-      // guest shown the death does what the host did.
-      if (!e.def.machine && !blast && DevFlags.gibbing && (facts ? blowsOut(d, e.position.distanceTo(player.position)) : d.torso === 'blowout')) {
+      const opensTrunk = d.torso === 'blowout'
+        || (!DevFlags.torsoRules && facts && blowsOut(d, e.position.distanceTo(player.position)));
+      if (!e.def.machine && !blast && DevFlags.gibbing && opensTrunk) {
         this.platesOff(e, d.dir, 0.9);
         ctx.gore.blowOut?.(e.char, d);
       }

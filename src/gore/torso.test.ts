@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import type { Ctx, DamageInfo, ExplosionKind } from '../core/contracts';
@@ -7,6 +7,7 @@ import { EXPLOSIONS, TUNING } from '../weapons/data';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { ChunkTuning } from './chunks';
+import { WoundKind } from '../characters/anatomy/wounds';
 import { createGoreSystem, type Gore } from './index';
 import { ORGANS, RIB_KINDS } from './organs';
 import { RopeTuning } from './rope';
@@ -169,6 +170,26 @@ beforeAll(async () => {
 
 beforeEach(() => gore.clear());
 afterAll(() => gore.clear());
+
+describe('a trunk opening on a corpse', () => {
+  it('opens the same size crater where the round entered and where it left', () => {
+    const char = Object.assign(spawn(), { torsoTrauma: { energy: 0, at: 0, opened: false } });
+    const cuts = vi.spyOn(char, 'wound');
+    gore.ragdoll(char);
+    const origin = v(0, 0.08, 8).add(char.bones[B.chest]!.getWorldPosition(v(0, 0, 0)));
+    const direction = v(0, 0, -1);
+    const hit = gore.raycastCorpses(origin, direction, 9)!;
+    expect(hit.region).toBe('chest');
+    const d: DamageInfo = { amount: 85, type: 'bullet', point: hit.point.clone(), dir: direction, force: 30, source: 'harrow', from: origin };
+    gore.damageCorpse(hit, d);
+    expect(d.torso).toBe('blowout');
+    const craters = cuts.mock.calls.map(([wound]) => wound).filter(w => w.kind === WoundKind.crater && w.radius > 0.09);
+    expect(craters).toHaveLength(2);
+    expect(craters[0]!.radius).toBe(craters[1]!.radius);
+    expect(craters[0]!.point.z).toBeLessThan(d.point.z - 0.1);
+    expect(craters[1]!.point).toEqual(d.point);
+  });
+});
 
 describe('a gib on real Rapier', () => {
   it('leaves the trunk\'s pieces where the trunk was, never nothing', () => {

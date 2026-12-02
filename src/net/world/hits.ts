@@ -45,7 +45,9 @@ export type HitEvent =
    */
   | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
-  | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit };
+  | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
+  /** A living trunk opened. The round's two torso bits carry the decision. */
+  | { t: 'torsoOpen'; u: number; d: WireHit };
 
 /** A guest's own hits still unanswered. A ring this long: an answer older than that many hits is not waited for. */
 const PENDING = 1024;
@@ -137,6 +139,7 @@ export class Hits implements WorldModule {
     w.router.guest('ack', (value, _from, now) => this.ackIn(value, now));
     w.router.guest('nack', (value, _from, now) => this.nackIn(value, now));
     w.router.guest('sever', value => this.severIn(value));
+    w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -155,6 +158,8 @@ export class Hits implements WorldModule {
     const shooter = this.claims.applying;
     const h = Math.round(enemy.health * 10), a = Math.round(enemy.armor * 10);
     const f = packFacts(w.manager.model.found);
+    // A permanent wound needs to reach every guest, including the shooter who only predicted the ordinary hit.
+    if (damage.torso === 'blowout' && !result.killed) w.send({ t: 'torsoOpen', u: enemy.uid, d: packHit(damage) });
     if (shooter === null) {
       w.send({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage) });
       return;
@@ -430,6 +435,14 @@ export class Hits implements WorldModule {
     this.seen.severs++;
   }
 
+  private torsoOpenIn(value: Extract<HitEvent, { t: 'torsoOpen' }>): void {
+    const enemy = this.replicas.enemy(value.u);
+    if (!enemy) { this.replicas.whenSeen(value.u, () => this.torsoOpenIn(value)); return; }
+    if (!enemy.alive || this.replicas.dead.has(value.u)) return;
+    const damage = unpackHit(value.d, enemy.char.rig.bones.length);
+    if (damage?.torso === 'blowout') this.w.ctx.gore.blowOut?.(enemy.char, damage);
+  }
+
   private killIn(value: Extract<HitEvent, { t: 'kill' }>): void {
     const { manager, session, ctx } = this.w;
     const foretold = this.foretold.get(value.uid);
@@ -603,4 +616,4 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', torsoOpen: 'fact' };

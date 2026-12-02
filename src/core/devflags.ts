@@ -76,6 +76,7 @@ export const DevFlags = {
    */
   fire: on('fire'),
   fireRules: on('fireRules'),
+  torsoRules: on('torsoRules'),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };
