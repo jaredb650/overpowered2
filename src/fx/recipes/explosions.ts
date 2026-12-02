@@ -372,7 +372,7 @@ export const EXPLOSION_RECIPES: Readonly<Record<ExplosionRecipeKind, Recipe>> = 
  * they pass (their `speed` is the gameplay wave's); the 105's is a fast front that is only drawn.
  */
 export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>>> = {
-  thermoRocket: { speed: 46, reach: 1.75, start: 0.1, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5 },
+  thermoRocket: { speed: 92, reach: 1.75, start: 0.1, opacity: 1, refraction: 1, warmth: 0.55, dustRings: 5 },
   thermobaric: { speed: 95, reach: 1.9, start: 0.16, opacity: 1, refraction: 1.15, warmth: 0.7, dustRings: 6 },
   howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
 };

@@ -487,7 +487,7 @@ export class Weapons implements WeaponSystem, Guard {
   // Public state
   // -------------------------------------------------------------------------------------------
 
-  /** The gun in hand is fed from the pack (the Kiln's backpack tank): never dry, never reloaded. The HUD shows it as it does the perk. */
+  /** The gun in hand is fed straight from reserve (the Kiln's backpack tank): no reloading, empties when reserve is 0. */
   get packFed(): boolean {
     return !!this.held.def.kiln?.tank;
   }
@@ -673,7 +673,12 @@ export class Weapons implements WeaponSystem, Guard {
       return 'RMB GRAPPLE';
     }
     if (this.current === 'rocket') {
-      let label = alt && this.altLoaded.has('rocket') ? alt.label : '';
+      let label = def.wp ? 'WP'
+        : def.thermo ? 'THERMOBARIC'
+        : def.tandem ? 'TANDEM'
+        : def.bunker ? 'BUNKER'
+        : def.tripwire ? 'TRIPWIRE'
+        : '';
       const planted = this.combat.projectiles.tripwireCount?.() ?? 0;
       if (planted > 0) {
         const tw = `${planted}/${TUNING.rocketTripwire.maxActive}`;
@@ -734,6 +739,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.fitted.add(id);
     } else this.fitted.delete(id);
     this.fittedVersion++;
+    const wasTank = !!this.slots[weapon].def.kiln?.tank;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
     if (weapon === 'bodkin') {
@@ -754,24 +760,29 @@ export class Weapons implements WeaponSystem, Guard {
         a.mag = a.magSize;
       }
     }
-    if (a.maxReserve !== nextDef.maxReserve) {
+    const isTank = !!nextDef.kiln?.tank;
+    if (!wasTank && isTank) {
+      // Fitting the backpack tank folds the gun's tank into one direct-fed reserve pool and cancels any active reload.
+      a.maxReserve = nextDef.maxReserve;
+      a.reserve = Math.min(a.maxReserve, a.reserve + a.mag);
+      a.mag = 0;
+      if (weapon === this.current && this.reloading) this.endReload(false);
+    } else if (wasTank && !isTank) {
+      // Unfitting the backpack tank pours a fresh gun tank back out of the reserve pool.
+      const load = Math.min(a.magSize, a.reserve);
+      a.mag = load;
+      a.maxReserve = nextDef.maxReserve;
+      a.reserve = Math.min(a.maxReserve, a.reserve - load);
+    } else if (a.maxReserve !== nextDef.maxReserve) {
       a.maxReserve = nextDef.maxReserve;
       if (a.reserve > a.maxReserve) a.reserve = a.maxReserve;
     }
-    // The Kiln's backpack tank is always full: whatever was in the tank on the gun, the hose is.
-    if (nextDef.kiln?.tank) a.mag = a.magSize;
     // Fitting or taking off the launcher or a trigger mod that changes fire modes resets stale selector state.
     const savedSelect = this.selector.get(weapon);
     if (MODS[id].patch.launcher || (savedSelect !== undefined && !nextDef.select?.modes.includes(savedSelect))) {
       this.selector.delete(weapon);
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
-    // Thermobaric, Tandem, Bunker Buster, and Tripwire rockets load immediately when fitted; hold R goes back to HE.
-    // WP, in the same slot, starts on HE as it always has.
-    else if (weapon === 'rocket' && MODS[id].patch.altAmmo) {
-      if (id !== 'rocketWp' && this.fitted.has(id)) this.altLoaded.add(weapon);
-      else this.altLoaded.delete(weapon);
-    }
     if (weapon === this.current) {
       this.clearScope(false);
       this.resetHyper();
@@ -853,7 +864,7 @@ export class Weapons implements WeaponSystem, Guard {
       for (const id of weapons) {
         const s = this.slots[id];
         s.ammo.magSize = s.def.magSize;
-        s.ammo.mag = s.def.magSize;
+        s.ammo.mag = s.def.kiln?.tank ? 0 : s.def.magSize;
         s.ammo.reserve = s.def.reserve;
         s.ammo.maxReserve = s.def.maxReserve;
       }
@@ -910,8 +921,13 @@ export class Weapons implements WeaponSystem, Guard {
     for (const m of kit.fitted) this.fitMod(m, true);
     const a = this.slots[id].ammo;
     if (fresh) {
-      a.mag = Math.min(kit.mag, a.magSize);
-      a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag - a.mag);
+      if (this.slots[id].def.kiln?.tank) {
+        a.mag = 0;
+        a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag);
+      } else {
+        a.mag = Math.min(kit.mag, a.magSize);
+        a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag - a.mag);
+      }
       this.ctx.events.emit('weapon:unlocked', { weapon: id });
       this.switchTo(id);
     } else a.reserve = Math.min(a.maxReserve, a.reserve + kit.mag + kit.reserve);
@@ -950,7 +966,15 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   refillMagazines(): void {
-    for (const id of WEAPON_ORDER) this.slots[id].ammo.mag = this.slots[id].def.magSize;
+    for (const id of WEAPON_ORDER) {
+      const s = this.slots[id];
+      if (s.def.kiln?.tank) {
+        s.ammo.mag = 0;
+        s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.def.magSize);
+      } else {
+        s.ammo.mag = s.def.magSize;
+      }
+    }
     this.glSlot.ammo.mag = LAUNCHER.magSize;
     this.oicwSlot.ammo.mag = OICW_LAUNCHER.magSize;
     if (this.reloading) this.endReload(false);
@@ -1644,7 +1668,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    if (s.def.kiln?.tank) return true;
+    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1675,8 +1699,17 @@ export class Weapons implements WeaponSystem, Guard {
   private consume(s: Slot, rounds = 1, holdReload = false): void {
     // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
-    // Fed from the pack (the Kiln's backpack tank): nothing leaves the gun's own count, so it is never dry and never reloads.
-    if (s.def.kiln?.tank) return;
+    // Fed from the pack (the Kiln's backpack tank): depletes reserve directly with no reloading; runs dry at 0.
+    if (s.def.kiln?.tank) {
+      // A refill that wrote the gun's own tank (a rack, the tutorial's refill) pours it into the pack, which is all the hose reads.
+      if (s.ammo.mag > 0) {
+        s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.ammo.mag);
+        s.ammo.mag = 0;
+      }
+      s.ammo.reserve = Math.max(0, s.ammo.reserve - rounds);
+      if (s.ammo.reserve === 0) this.wentDry();
+      return;
+    }
     s.ammo.mag = Math.max(0, s.ammo.mag - rounds);
     if (s.ammo.mag > 0) return;
     // Keep the Gaff in hand while its steel tether is out so RMB can reel until released before reloading.
@@ -2633,12 +2666,11 @@ export class Weapons implements WeaponSystem, Guard {
     const p = this.fillProjectile('rocket', def, speed, damage, hell ? 'hellfire' : 'smoke');
     p.wired = def.laser === true;
     if (def.rocket?.laserTurn) p.turnRate = def.rocket.laserTurn;
-    const alt = !!def.altAmmo && this.altLoaded.has('rocket');
-    const isThermo = alt && def.thermo === true;
-    const isTandem = alt && def.tandem === true;
-    const isBunker = alt && def.bunker === true;
-    const isTripwire = alt && def.tripwire === true;
-    p.wp = alt && !isThermo && !isTandem && !isBunker && !isTripwire;
+    const isThermo = def.thermo === true;
+    const isTandem = def.tandem === true;
+    const isBunker = def.bunker === true;
+    const isTripwire = def.tripwire === true;
+    p.wp = def.wp === true;
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
 
@@ -2683,31 +2715,18 @@ export class Weapons implements WeaponSystem, Guard {
       );
     }
 
-    if (this.pendingAirburstDist > 0 && !isTripwire) {
+    if (this.pendingAirburstDist > 0) {
       p.airburstDist = this.pendingAirburstDist;
     }
 
     this.combat.spawnProjectile(p);
 
     if (def.booster) {
+      // Recoilless counter-vent: vents backblast behind the shoulder and cancels launch knockback.
       this.backblast(true);
-      this.applyRocketBooster();
+    } else {
+      this.shoveBack(TUNING.rocket.push, TUNING.rocket.groundPush);
     }
-  }
-
-  /**
-   * Recoilless booster (`rocketBooster`): throws the player opposite the aim line through the player movement's existing
-   * `push` impulse path. Works grounded and mid-air, feeds dash and bunny-hop momentum, and causes zero self-damage.
-   */
-  private applyRocketBooster(): void {
-    const t = TUNING.rocketBooster;
-    const p = this.ctx.player;
-    const speed = p.grounded ? t.impulse : t.airImpulse;
-    const imp = this.v.copy(p.forward).multiplyScalar(-speed);
-    if (p.grounded && imp.y < t.minLift) imp.y = t.minLift;
-    if (imp.y > t.maxUp) imp.y = t.maxUp;
-    p.push(imp);
-    this.ctx.camera.fovPunch(3.2, 0.16);
   }
 
   private shootShell(def: WeaponDef): void {
@@ -3527,8 +3546,8 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.adsZoom.update(c.time.realDt, up || this.scopeShown, oicwUp ? false : c.input.isDown('dash'), aimDef.breath);
     c.camera.setAim?.(1 - (aimDef.ads?.zoom ?? 0) * w, lerp(1, this.aimSensitivity, w), this.adsZoom.mag);
-    // Akimbo has no sights to look down: the view zooms and the guns stay at the hip.
-    c.viewmodel.setAim?.(this.akimboOn ? 0 : w);
+    // Akimbo and hip-zoom weapons (the Kiln) have no sights to look down: the view zooms and the gun stays at the hip.
+    c.viewmodel.setAim?.(this.akimboOn || aimDef.ads?.hipZoom ? 0 : w);
   }
 
   // -------------------------------------------------------------------------------------------

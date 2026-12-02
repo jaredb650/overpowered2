@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type PlayerSystem, type RayHit } from '../core/contracts';
-import { toldKill, type EnemyInstance, type ProjectileSpec, type Team } from '../core/gameplay';
+import { toldKill, type EnemyInstance, type ExplosionSpec, type ProjectileSpec, type Team } from '../core/gameplay';
 import { clamp, lerp, rand } from '../core/math';
 import type { Combat } from './Combat';
 import { TUNING } from './data';
@@ -126,7 +126,9 @@ export class Flames {
   private readonly wallHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
   private scorchClock = 0;
   private markerClock = 0;
+  private vehicleMarkerClock = 0;
   private splashClock = 0;
+  private readonly thermitePoolSpec: ExplosionSpec = { radius: 0, damage: 0, kind: 'barrel', source: 'kiln_thermite', team: 'player' };
   /** This frame's share of speed each stream keeps, by `Stream.look`. */
   private readonly drags = new Float32Array(STREAMS.length);
   private sizzleClock = 0;
@@ -263,6 +265,7 @@ export class Flames {
     this.clock += dt;
     this.scorchClock -= dt;
     this.markerClock -= dt;
+    this.vehicleMarkerClock -= dt;
     this.splashClock -= dt;
     this.sizzleClock -= dt;
     if (this.count > 0) this.updateFlames(dt);
@@ -415,6 +418,14 @@ export class Flames {
       return;
     }
     if (f.team === 'player' && f.damage > 0) c.world.objects?.damageExplosive(wall.collider, f.damage, f.source, wall.point);
+    if (f.team === 'player' && f.napalm && f.owner === 0 && f.mix.fuel === FUEL.thermite && f.damage > 0) {
+      const quiet = this.vehicleMarkerClock > 0;
+      const hit = c.enemies.vehicles?.shot(wall.collider, wall.point, f.damage * KILN_MODS.thermite.vehicleGlob, 'kiln_thermite', quiet) === true;
+      if (hit) {
+        if (!quiet) this.vehicleMarkerClock = MARKER_GAP;
+        c.fx.sparks(wall.point, wall.normal, 6, 0xffd27a);
+      }
+    }
     if (f.napalm) {
       // Liquid does not slide off: it splashes and stays, burning.
       this.feed(wall.point, wall.normal, f.source, f.owner > 0, f.mix);
@@ -530,6 +541,13 @@ export class Flames {
         this.ctx.audio.play('char_sizzle', { position: p.position, volume: 0.42 * heat, pitch: 1.28, pitchJitter: 0.14 });
       }
       if (p.cosmetic && tick && p.mix.burnRate > 1) this.brandNear(p.position, p.radius, p.mix.burnRate);
+      if (!p.cosmetic && tick) {
+        const spec = this.thermitePoolSpec;
+        spec.radius = p.radius + KILN_MODS.thermite.vehicleReach;
+        spec.damage = KILN_MODS.thermite.vehicleSear;
+        const caught = this.ctx.enemies.vehicles?.blast(p.position, spec) ?? 0;
+        if (caught > 0) this.ctx.fx.sparks(p.position, p.normal, 8, 0xffd27a);
+      }
     }
   }
 

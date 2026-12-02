@@ -121,7 +121,7 @@ export interface WeaponDef {
    * Aim down sights on right click, for a gun whose right button does nothing else. `zoom` is the share the view narrows by,
    * `time` the seconds the gun takes to come up to the eye. What ADS does to spread, recoil and speed is `TUNING.ads`.
    */
-  ads?: { readonly zoom: number; readonly time: number };
+  ads?: { readonly zoom: number; readonly time: number; readonly hipZoom?: true };
   /** The held-breath zoom's hold and cooldown, seconds, where they differ from ADS_ZOOM's (adsZoom.ts): the SMG's stock. */
   breath?: { readonly hold: number; readonly cooldown: number };
   /**
@@ -201,15 +201,15 @@ export interface WeaponDef {
   shell?: { readonly speed: number; readonly bossDamage?: number };
   /** Optional damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
-  /** White phosphorus rockets fitted (hold R toggles WP cloud rounds). */
+  /** White phosphorus rockets fitted: every rocket is a WP cloud round while it is (`rocketWp`). */
   wp?: boolean;
-  /** Thermobaric rockets fitted (hold R toggles them; TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
+  /** Thermobaric rockets fitted: every rocket is one while it is (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
   thermo?: boolean;
-  /** Tandem warhead fitted (hold R toggles tandem rounds; precursor strips shields & armour before main charge). */
+  /** Tandem warhead fitted: every rocket is one while it is (precursor strips shields & armour before main charge). */
   tandem?: boolean;
-  /** Bunker buster warhead fitted (hold R toggles wall-breaching rockets with smaller far-side blast). */
+  /** Bunker buster warhead fitted: every rocket breaches one wall and bursts, smaller, on the far side. */
   bunker?: boolean;
-  /** Tripwire rockets fitted (hold R toggles wall-sticking laser-beam tripwire mines). */
+  /** Tripwire rockets fitted: every rocket sticks where it lands and arms a laser-beam tripwire. */
   tripwire?: boolean;
   /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
   airburstFuze?: boolean;
@@ -825,6 +825,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     sounds: [],
     reloadFoley: [[0.1, 'reload_cell'], [0.72, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
     recoil: 0.14, kick: 0, shake: 0.0015,
+    // Zooms like akimbo on right click: modest FOV narrow, no sight picture, gun stays at the hip.
+    ads: { zoom: 0.3, time: 0.15, hipZoom: true },
   },
   stakegun: {
     ...BASE, id: 'stakegun', name: 'STAKEGUN', slot: 0, mode: 'semi', round: 'stake',
@@ -1027,11 +1029,13 @@ export const TUNING = {
   },
   rocket: {
     speed: 40, radius: 8, selfDamage: 0.14, playerPush: 27,
+    /** Subtle recoil shove opposite the aim (`shoveBack`): gentler grounded than airborne; cancelled by `rocketBooster`. */
+    push: 2.2, groundPush: 0.72,
     /** Laser guidance: radians a second the nose turns toward the dot (a 17 m circle at `speed`, so it arcs), and the dot's reach. */
     laserTurn: 2.4, laserRange: 400,
   },
   /**
-   * The Rocket's thermobaric warhead (`rocketThermo`, hold R): less of a fireball and far more air. `damage` is its share
+   * The Rocket's thermobaric warhead (`rocketThermo`): less of a fireball and far more air. `damage` is its share
    * of the rocket's own at the centre, `radius` its reach (the rocket's is 8), `playerPush` the rocket jump it gives. How
    * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
    */
@@ -1072,12 +1076,9 @@ export const TUNING = {
     directMult: 1.15,
     breachDelay: 0.04,
   },
-  /** Recoilless booster (`rocketBooster`): rear thruster impulse applied via `player.push` on fire (works grounded and mid-air, zero self-damage). */
+  /** Recoilless booster (`rocketBooster`): counter-vents launch exhaust behind the shoulder, cancelling `TUNING.rocket.push` completely. */
   rocketBooster: {
-    impulse: 17.5,
-    airImpulse: 19.5,
-    minLift: 4.8,
-    maxUp: 16,
+    cancelsPush: true,
   },
   /** Tripwire rockets (`rocketTripwire`): sticks to surface, arms after `armTime` s, casts `beamLength` m thin laser tripwire, hard-capped at `maxActive` planted mines. */
   rocketTripwire: {
@@ -1574,7 +1575,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     },
   },
   // The Rocket's thermobaric round: a moderate fireball and a wall of air. Its bodies are struck and thrown as the wall
-  // reaches them (46 m/s: the 13 m of its radius in 0.28 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
+  // reaches them (92 m/s: the 13 m of its radius in 0.14 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
   // loose goes out to 1.45 radii. Heard as a sharp crack and a thump, short, with a second thump as the wall passes the player.
   thermoRocket: {
     ...BLAST, shake: 0.1, shakeRange: 44, edgeDamage: 0.45, selfDamage: TUNING.rocket.selfDamage, selfCap: 16,
@@ -1585,7 +1586,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
       { id: 'stomp_impact', volume: 0.9, pitch: 0.55 },
     ],
     wave: {
-      speed: 46, reach: 1.45, flat: 1.4, top: 1.7,
+      speed: 92, reach: 1.45, flat: 1.4, top: 1.7,
       arrive: [{ id: 'stomp_impact', volume: 0.8, pitch: 0.48 }, { id: 'launcher_thump', volume: 0.6, pitch: 0.55 }],
     },
   },

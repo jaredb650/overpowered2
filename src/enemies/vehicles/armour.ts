@@ -4,6 +4,7 @@
  * The shaped-charge rule is the same as on a plated man (`SHAPED_CHARGE`): a direct hit doubles and goes through, its splash has
  * little left. Soft-skins have no armour to go through, so blasts simply wreck them and bullets count.
  */
+import type { VehicleKind } from '../../campaign/types';
 import type { ExplosionKind } from '../../core/contracts';
 import { SHAPED_CHARGE } from '../../weapons/data';
 import {
@@ -11,10 +12,20 @@ import {
   type PartDef, type VehicleDef,
 } from './data';
 
+/** Armoured ground vehicle kinds destroyed in a single direct tandem rocket hit (`rocketTandem`). */
+export const TANDEM_ARMOUR_KILL: ReadonlySet<VehicleKind> = new Set<VehicleKind>(['tank']);
+
+/**
+ * Seconds between two thermite pool sears on one vehicle (the pools tick four times a second). A stream lays a dozen pools
+ * around a hull; without this each one would sear it and a tank would melt in well under a second.
+ */
+export const THERMITE_SEAR_GAP = 0.2;
+
 /** Bullets are anything that lands with no blast behind it. */
 export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, source: string): number {
   if (!def.armoured) return amount * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);
   if (source === 'sabot') return amount * SABOT_ON_ARMOUR * part.scale;
+  if (source === 'kiln_thermite') return amount * part.scale;
   const skin = SKIN_BULLETS[source];
   return skin !== undefined && SKIN_PARTS.has(part.id) ? amount * skin * part.scale : 0;
 }
@@ -28,11 +39,14 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
   // A perfect round stays perfect whichever gun sent it, unless the round cannot penetrate armour at all (scale 0).
   const baseScale = SOURCE_SCALE[source] ?? 1;
   const scale = baseScale === 0 ? 0 : perfect > 1 ? 1 : baseScale;
-  return hit * part.scale * perfect * scale;
+  const dealt = hit * part.scale * perfect * scale;
+  if (source === 'rocket_tandem' && TANDEM_ARMOUR_KILL.has(def.kind)) return Math.max(dealt, def.health);
+  return dealt;
 }
 
 /** A blast nearby, already scaled by how far it was. `instakill` weapons have a number here: nothing one-shots armour by accident. */
 export function splashDamage(def: VehicleDef, amount: number, kind: ExplosionKind, source: string): number {
+  if (source === 'kiln_thermite') return amount;
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * (SOFT_SOURCE_SCALE[source] ?? 1);
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.splash : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;

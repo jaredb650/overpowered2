@@ -1,15 +1,16 @@
 /** Section 17 as arithmetic, and how the machines move. No renderer: the armour rules and the driver are plain numbers. */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MissionRunner } from '../../campaign/runner';
 import { FakeHost } from '../../campaign/testkit';
 import type { Mission } from '../../campaign/types';
 import { wrapAngle } from '../../core/math';
 import { FlightPath, type FlightMark } from '../../vehicles/flight';
-import { WEAPONS } from '../../weapons/data';
-import { bulletDamage, directDamage, splashDamage } from './armour';
+import { TUNING, WEAPONS } from '../../weapons/data';
+import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './armour';
 import { CHOPPER, HUMVEE, SOFT_FIRE_AT, TANK, TRUCK, type GroundDef, type PartDef, type VehicleDef } from './data';
 import { Driver, type RoutePoint } from './drive';
+import { VehicleSystem } from './index';
 import { Vehicle, type PartState } from './vehicle';
 
 const part = (def: VehicleDef, id: string): PartDef => def.parts.find(p => p.id === id)!;
@@ -114,9 +115,17 @@ describe('armour', () => {
     expect(directDamage(CHOPPER, part(CHOPPER, 'rotor'), 100, 'shell', 'chopper_cannon')).toBeLessThan(part(CHOPPER, 'rotor').pool / 4);
   });
 
-  it('nothing one-shots a tank by accident', () => {
+  it('nothing one-shots a tank by accident, while a direct tandem rocket destroys a tank on any part', () => {
     expect(splashDamage(TANK, Infinity, 'grenade', 'perk')).toBeLessThan(TANK.health);
     expect(splashDamage(TANK, Infinity, 'rocket', 'rocket')).toBeLessThan(TANK.health);
+    const tandemAmt = ROCKET * TUNING.rocketTandem.directMult;
+    for (const p of TANK.parts) {
+      expect(directDamage(TANK, p, tandemAmt, 'rocket', 'rocket_tandem'), p.id).toBeGreaterThanOrEqual(TANK.health);
+    }
+    // Splash alone from a missed tandem rocket does not one-shot a tank.
+    expect(splashDamage(TANK, ROCKET, 'rocket', 'rocket_tandem')).toBeLessThan(TANK.health);
+    // Airborne chopper keeps regular shaped-charge math (not in TANDEM_ARMOUR_KILL).
+    expect(directDamage(CHOPPER, part(CHOPPER, 'body'), tandemAmt, 'rocket', 'rocket_tandem')).toBeLessThan(CHOPPER.health);
   });
 
   it('Frame flak and rotary airburst deal 0 to armoured tanks, and airburst deals 0.35x to soft-skins', () => {
@@ -151,6 +160,51 @@ describe('armour', () => {
     expect(Math.ceil(TANK.health / howitzerTank)).toBeLessThanOrEqual(2);
     expect(splashDamage(HUMVEE, 680, 'finisher', 'frame_howitzer')).toBeGreaterThanOrEqual(HUMVEE.health);
     expect(splashDamage(TRUCK, 680, 'finisher', 'frame_howitzer')).toBeGreaterThanOrEqual(TRUCK.health);
+  });
+
+  it('Kiln thermite burns through armoured tanks and soft-skins with globs and pools, while plain napalm does not', () => {
+    const globAmt = 9 * 1.5 * 0.5; // 6.75 per glob at 30 globs/s = 202.5 DPS
+    const tankGlob = bulletDamage(TANK, part(TANK, 'hull'), globAmt, 'kiln_thermite');
+    const tankPool = splashDamage(TANK, 35, 'barrel', 'kiln_thermite');
+    expect(tankGlob).toBeCloseTo(globAmt, 5);
+    expect(tankPool).toBeGreaterThan(20);
+    // Combined stream (30 globs/s) + splash pool (4 ticks/s) melts a 1000 HP tank in ~3-4 s.
+    const combinedDps = tankGlob * 30 + tankPool * 4;
+    expect(TANK.health / combinedDps).toBeGreaterThan(2.5);
+    expect(TANK.health / combinedDps).toBeLessThan(4.5);
+    // Soft-skin vehicles also take thermite glob and pool damage.
+    expect(bulletDamage(HUMVEE, part(HUMVEE, 'cab'), globAmt, 'kiln_thermite')).toBeCloseTo(globAmt * part(HUMVEE, 'cab').scale, 5);
+    expect(splashDamage(HUMVEE, 35, 'barrel', 'kiln_thermite')).toBeGreaterThan(20);
+    expect(bulletDamage(TRUCK, part(TRUCK, 'cab'), globAmt, 'kiln_thermite')).toBeCloseTo(globAmt * part(TRUCK, 'cab').scale, 5);
+    // Plain kiln flame is still ignored by tank armour.
+    expect(bulletDamage(TANK, part(TANK, 'hull'), 9, 'kiln')).toBe(0);
+  });
+
+  it('a dozen thermite pools around one tank sear it once a tick, not once a pool, while other blasts still stack', () => {
+    const time = { elapsed: 10 };
+    const take = vi.fn();
+    const tank = {
+      alive: true, def: TANK, searedAt: -Infinity, take,
+      nearest(_at: THREE.Vector3, out: { distance: number; part: PartState | null }) { out.distance = 0; out.part = null; },
+    };
+    // Just the blast loop: its live list, its extras and the clock.
+    const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+      ctx: { time, coop: null }, live: [tank], extras: [],
+    });
+    const pool = { radius: 2.7, damage: 35, kind: 'barrel' as const, source: 'kiln_thermite', team: 'player' as const };
+    for (let i = 0; i < 12; i++) sys.blast(new THREE.Vector3(i * 0.5, 0, 0), pool);
+    expect(take).toHaveBeenCalledOnce();
+    time.elapsed += THERMITE_SEAR_GAP / 2;
+    sys.blast(new THREE.Vector3(), pool);
+    expect(take).toHaveBeenCalledOnce();
+    time.elapsed += THERMITE_SEAR_GAP;
+    sys.blast(new THREE.Vector3(), pool);
+    expect(take).toHaveBeenCalledTimes(2);
+    // Two rockets landing together are two rockets.
+    const rocket = { radius: 8, damage: 300, kind: 'rocket' as const, source: 'rocket', team: 'player' as const };
+    sys.blast(new THREE.Vector3(), rocket);
+    sys.blast(new THREE.Vector3(), rocket);
+    expect(take).toHaveBeenCalledTimes(4);
   });
 });
 

@@ -11,12 +11,13 @@ import type { Vehicles } from './vehicles';
 async function guest(puppets: Map<number, { kind: string; root: THREE.Object3D; turret: number }>) {
   const physics = await Physics.create();
   const vehicleHit = vi.fn(), vehicleBlast = vi.fn(), hitMarker = vi.fn();
-  const w = { hosting: false, ctx: { physics, hud: { hitMarker }, audio: { play: vi.fn() } } } as unknown as WorldContext;
+  const time = { elapsed: 0 };
+  const w = { hosting: false, ctx: { physics, time, hud: { hitMarker }, audio: { play: vi.fn() } } } as unknown as WorldContext;
   const vehicles = { each: (visit: (id: number, kind: string, root: THREE.Object3D, turret: number) => void) => { for (const [id, p] of puppets) visit(id, p.kind, p.root, p.turret); },
     get none() { return puppets.size === 0; } } as unknown as Vehicles;
   const hits = new VehicleHits(w, vehicles, { vehicleHit, vehicleBlast } as unknown as Claims);
   const step = () => { hits.update(); physics.flushQueries(); };
-  return { physics, hits, vehicleHit, vehicleBlast, hitMarker, step };
+  return { physics, hits, vehicleHit, vehicleBlast, hitMarker, step, time };
 }
 
 describe('a guest\'s rounds on the host\'s vehicles', () => {
@@ -80,5 +81,20 @@ describe('a guest\'s rounds on the host\'s vehicles', () => {
     puppets.set(1, { kind: 'truck', root: new THREE.Object3D(), turret: 0 });
     g.hits.blast(new THREE.Vector3(), spec);
     expect(g.vehicleBlast).toHaveBeenCalledOnce();
+  });
+  it('claims a thermite pool only near a vehicle, and once a sear gap however many pools surround it', async () => {
+    const root = new THREE.Object3D();
+    const g = await guest(new Map([[4, { kind: 'tank', root, turret: 0 }]]));
+    g.step();
+    const pool = { radius: 2.7, damage: 35, kind: 'barrel' as const, source: 'kiln_thermite', team: 'player' as const };
+    // Far from the tank: nothing to tell the host.
+    g.hits.blast(new THREE.Vector3(60, 0, 0), pool);
+    expect(g.vehicleBlast).not.toHaveBeenCalled();
+    // A dozen pools around it in one tick: one claim.
+    for (let i = 0; i < 12; i++) g.hits.blast(new THREE.Vector3(i - 6, 0, 2), pool);
+    expect(g.vehicleBlast).toHaveBeenCalledOnce();
+    g.time.elapsed += 0.25;
+    g.hits.blast(new THREE.Vector3(0, 0, 2), pool);
+    expect(g.vehicleBlast).toHaveBeenCalledTimes(2);
   });
 });
