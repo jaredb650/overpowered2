@@ -1452,7 +1452,6 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.hud.callout?.(this.smartOn ? 'SMART' : 'BURST');
       return;
     }
-    const def = this.slots[this.current].def;
     if (def.rateSelect) {
       const modes = def.rateSelect.modes;
       const next = (this.rateIndex(def) + 1) % modes.length;

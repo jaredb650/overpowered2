@@ -19,6 +19,7 @@ const PLASMA_FIRE: FirePalette = { outer: hot(0x1140ff, 1.1), mid: hot(0x22aaff,
 const ENEMY_FIRE: FirePalette = { outer: hot(0xee0030, 1.1), mid: hot(0xff2060, 1.15), inner: hot(0xffa0c0, 2.6), glow: hot(0xff1044, 0.3) };
 const WHITE_FIRE: FirePalette = { outer: hot(0x8899aa, 0.9), mid: hot(0xccddee, 1.2), inner: hot(0xffffff, 3), glow: hot(0xbfd8ff, 0.24) };
 const COMBO_FIRE: FirePalette = { outer: hot(0x00d48a, 1.3), mid: hot(0x38f2ff, 1.6), inner: hot(0xffffff, 3.8), glow: hot(0x1effcc, 0.55) };
+const COMBO_EMERALD = hot(0x22ffaa, 1.35);
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
@@ -170,7 +171,7 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
   lanceCombo: {
     ...ROCKET,
     base: 16,
-    chips: [[CHIP.cyan, 85], [CHIP.blueWhite, 65], [CHIP.acidBright, 55], [CHIP.white, 40]],
+    chips: [[CHIP.cyan, 85], [CHIP.blueWhite, 65], [COMBO_EMERALD, 55], [CHIP.white, 40]],
     hellfire: true,
     shockReach: 1.05,
     shockLife: 0.22,
