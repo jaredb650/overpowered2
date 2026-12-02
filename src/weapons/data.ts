@@ -1241,7 +1241,7 @@ export const TUNING = {
      * core. `hitRadius` is the catch distance around a rail line (sustained beams add their own beam radius on top).
      */
     combo: {
-      radius: 16, damage: 1400, hitRadius: 1.1, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
+      radius: 16, damage: 1400, hitRadius: 2.2, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
     },
     /** A full beam's first flash is this many times its width, for a tenth of a second. */
     sheath: 3.5,
@@ -1546,6 +1546,18 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
   lanceCombo: {
     ...BLAST, shake: 0.75, shakeRange: 90, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 35, playerPush: 20, impulse: 24,
     sounds: [{ id: 'lance_combo' }], flash: 0.48, fovPunch: 7.5,
+  },
+  lanceComboSticky: {
+    ...BLAST, shake: 0.68, shakeRange: 85, edgeDamage: 0.48, selfDamage: 0.15, selfCap: 30, playerPush: 18, impulse: 22,
+    sounds: [{ id: 'lance_combo', pitch: 1.14 }, { id: 'lance_plasma', pitch: 1.45, volume: 0.8 }], flash: 0.42, fovPunch: 6.5,
+  },
+  lanceComboArc: {
+    ...BLAST, shake: 0.65, shakeRange: 85, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 28, playerPush: 16, impulse: 20,
+    sounds: [{ id: 'lance_combo', pitch: 1.24 }, { id: 'lance_arc', pitch: 0.9 }], flash: 0.46, fovPunch: 6.5,
+  },
+  lanceComboImplosion: {
+    ...BLAST, shake: 0.85, shakeRange: 95, edgeDamage: 0.5, selfDamage: 0.15, selfCap: 35, playerPush: 24, impulse: 28,
+    sounds: [{ id: 'lance_combo', pitch: 0.78 }, { id: 'lance_implode_pop', pitch: 0.7 }], flash: 0.54, fovPunch: 8.5,
   },
   enemy: { ...BLAST, selfDamage: 1, selfCap: 999, playerPush: 16, flash: 0.2 },
   barrel: {

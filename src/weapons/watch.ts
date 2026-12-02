@@ -406,8 +406,8 @@ export class Watcher {
     WATCHED.shots++;
     WATCHED.last = `${weapon}:${note.kind}`;
     switch (note.kind) {
-      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant':
-        this.lanceShot(note.kind);
+      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant': case 'overgiant':
+        this.lanceShot(note.kind, note.aimed);
         return;
       case 'hose':
         this.pour(weapon);
@@ -568,13 +568,13 @@ export class Watcher {
     };
   }
 
-  private lanceShot(shot: LanceShot): void {
+  private lanceShot(shot: LanceShot, aimed = false): void {
     const w = WATCHED;
     if (shot === 'rail') w.rails++;
     else if (shot === 'beam' || shot === 'overbeam') w.beams++;
     else if (shot === 'ball') w.balls++;
     else w.giants++;
-    this.lance().replay(shot, this.rowOf('lance'));
+    this.lance().replay(shot, this.rowOf('lance'), aimed);
   }
 
   // -------------------------------------------------------------------------------------------

@@ -68,7 +68,7 @@ export const BLAST = {
   /** Small enough that the fireball only takes a body or two out of a crowd. Most of a grenade's work is the ring round it. */
   rings: {
     rocket: [0.25, 0.65], grenade: [0.22, 0.62], hellfire: [0.3, 0.7], hellfireBullet: [0.14, 0.6], shell: [0.3, 0.7],
-    plasma: [0.25, 0.65], plasmaBurst: [0, 0.62], lanceCombo: [0.55, 1.0], enemy: [0.25, 0.65], barrel: [0.28, 0.68], finisher: [0.25, 0.65], howitzer: [0.25, 0.65], thermobaric: [0.55, 1.0], nuke: [1, 1], acid: [0.22, 0.58],
+    plasma: [0.25, 0.65], plasmaBurst: [0, 0.62], lanceCombo: [0.55, 1.0], lanceComboSticky: [0.45, 0.95], lanceComboArc: [0.35, 0.9], lanceComboImplosion: [0.6, 1.0], enemy: [0.25, 0.65], barrel: [0.28, 0.68], finisher: [0.25, 0.65], howitzer: [0.25, 0.65], thermobaric: [0.55, 1.0], nuke: [1, 1], acid: [0.22, 0.58],
     // A ring that maims as wide as a rocket's (5.2 m of its 13) and no wider: past it a thermobaric rocket only throws.
     thermoRocket: [0.14, 0.4],
   } as Readonly<Record<ExplosionKind, Rings>>,

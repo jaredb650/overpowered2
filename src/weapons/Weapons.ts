@@ -697,8 +697,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'lance' && LANCE_ON) {
       if (this.lance.ventRemaining > 0) return 'VENTING';
       const base = this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
-      if (this.lance.stored === 'overbeam') return 'OVERCHARGE · STORED';
-      if (this.lance.stored) return `${base} · STORED`;
+      const st = this.lance.stored;
+      if (st) {
+        const storedIsBall = st === 'giant' || st === 'overgiant';
+        const inMatch = storedIsBall === (this.lance.mode === 'ball');
+        if (inMatch) return st === 'overbeam' || st === 'overgiant' ? 'OVERCHARGE · STORED' : `${base} · STORED`;
+        return storedIsBall ? 'BEAM · BALL STORED' : 'BALL · BEAM STORED';
+      }
       if (this.lance.overchargeReady) return 'OVERCHARGE';
       return base;
     }
@@ -2625,23 +2630,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.kind = kind;
     p.damage = damage;
     p.source = def.id;
-    p.explosion = undefined;
-    p.gravity = undefined;
-    p.lifetime = undefined;
-    p.tracer = undefined;
-    p.homing = undefined;
-    p.fuse = undefined;
-    p.wired = undefined;
-    p.sticky = undefined;
-    p.lanceMod = undefined;
-    p.wp = undefined;
-    p.thermo = undefined;
-    p.tandem = undefined;
-    p.bunker = undefined;
-    p.tripwire = undefined;
-    p.cluster = undefined;
-    p.airburstDist = undefined;
-    p.quiver = undefined;
+    clearProjectileSpec(p);
     p.trail = trail;
     p.gib = false;
     p.severMult = this.modifiers.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
@@ -3741,6 +3730,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.velocity.copy(player.forward).multiplyScalar(t.throwSpeed * strength);
     p.velocity.y += t.throwUp * strength;
     p.velocity.addScaledVector(player.velocity, t.inherit);
+    clearProjectileSpec(p);
     p.kind = 'grenade';
     p.damage = t.damage;
     p.source = 'grenade';
@@ -3748,18 +3738,10 @@ export class Weapons implements WeaponSystem, Guard {
     p.fuse = fuse;
     p.lifetime = fuse + 1;
     p.trail = 'none';
-    p.tracer = undefined;
     p.explosion = this.fillBlast(t.radius, t.damage * this.modifiers.damage, 'grenade');
     p.visualFrom = undefined;
-    p.homing = undefined;
     p.sticky = false;
     p.wired = false;
-    p.wp = undefined;
-    p.thermo = undefined;
-    p.tandem = undefined;
-    p.bunker = undefined;
-    p.tripwire = undefined;
-    p.airburstDist = undefined;
     p.gib = false;
     p.severMult = 1;
     p.force = undefined;
@@ -3773,6 +3755,36 @@ export class Weapons implements WeaponSystem, Guard {
     this.combat.spawnProjectile(p);
     if (strength > 0) c.audio.play('grenade_throw');
   }
+}
+
+/**
+ * Resets every weapon- and mod-specific field on the shared `Weapons.projectile` spec so a thrown grenade or another
+ * weapon's round can never inherit a previous shot's mod flags (e.g. Lance `lanceMod`, Howitzer `cluster`, Quiver).
+ */
+function clearProjectileSpec(p: ProjectileSpec): void {
+  p.explosion = undefined;
+  p.gravity = undefined;
+  p.lifetime = undefined;
+  p.tracer = undefined;
+  p.homing = undefined;
+  p.fuse = undefined;
+  p.wired = undefined;
+  p.sticky = undefined;
+  p.lanceMod = undefined;
+  p.noCombo = undefined;
+  p.wp = undefined;
+  p.thermo = undefined;
+  p.tandem = undefined;
+  p.bunker = undefined;
+  p.tripwire = undefined;
+  p.cluster = undefined;
+  p.airburstDist = undefined;
+  p.quiver = undefined;
+  p.bossDamage = undefined;
+  p.kiln = undefined;
+  p.bomb = undefined;
+  p.napalm = undefined;
+  p.chute = undefined;
 }
 
 /** Clears what only a guided missile sets, on the one spec every projectile of the player's is filled into. */

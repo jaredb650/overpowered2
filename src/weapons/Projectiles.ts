@@ -28,8 +28,9 @@ import {
   stepLodgedFuse, type QuiverState,
 } from './quiverRounds';
 import { isGuest } from '../core/coop';
+import { ArcStormPool } from './lanceArcStorm';
 import { ImplosionPool } from './lanceImplosion';
-import { LANCE_MODS } from './lanceMods';
+import { LANCE_MODS, type LanceComboVariant } from './lanceMods';
 
 const MAX_PROJECTILES = 256;
 /** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
@@ -215,6 +216,10 @@ export interface Projectile {
   lanceMod: 'arc' | 'implosion' | null;
   /** Seconds until next Arc Ball zap tick. */
   arcClock: number;
+  /** Previous frame position for swept Lance Beam × Plasma Ball combo checks. */
+  prevPosition: THREE.Vector3;
+  /** Internal: sticky combo scatter sub-charges skip Beam × Ball re-triggering. */
+  noCombo: boolean;
   /** Rocket tandem warhead (`rocketTandem`): precursor strips riot shields & armour plates before main charge. */
   tandem: boolean;
   tandemFired: boolean;
@@ -245,7 +250,7 @@ function createProjectile(): Projectile {
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
-    lanceMod: null, arcClock: 0,
+    lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
     tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
     tripwire: false, tripArmed: false, tripEnd: new THREE.Vector3(), tripDir: new THREE.Vector3(), tripLen: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
@@ -306,12 +311,14 @@ export class Projectiles {
   readonly wp: WpCloud;
   readonly acid: AcidPuddleSystem;
   readonly implosions: ImplosionPool;
+  readonly arcStorms: ArcStormPool;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
     this.wp = new WpCloud(ctx);
     this.acid = new AcidPuddleSystem(ctx);
     this.implosions = new ImplosionPool(ctx);
+    this.arcStorms = new ArcStormPool(ctx);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -341,6 +348,7 @@ export class Projectiles {
     this.wp.reset();
     this.acid.reset();
     this.implosions.clear();
+    this.arcStorms.clear();
     this.visuals.clear();
   }
 
@@ -462,8 +470,11 @@ export class Projectiles {
     p.sticky = spec.sticky ?? false;
     p.vehicleSticky = false;
     p.popPending = false;
-    p.lanceMod = spec.lanceMod ?? null;
+    // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
+    p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null;
     p.arcClock = 0;
+    p.prevPosition.copy(spec.origin);
+    p.noCombo = spec.noCombo === true;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
     p.hold.clear();
@@ -511,6 +522,7 @@ export class Projectiles {
     p.sticky = false;
     p.lanceMod = null;
     p.arcClock = 0;
+    p.noCombo = false;
     p.airburstDist = 0;
     p.traveled = 0;
     p.wp = false;
@@ -540,6 +552,7 @@ export class Projectiles {
     this.wp.update(dt);
     this.acid.update(dt);
     this.implosions.update(dt, this.combat);
+    this.arcStorms.update(dt, this.combat);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -548,6 +561,7 @@ export class Projectiles {
         continue;
       }
       p.life -= dt;
+      p.prevPosition.copy(p.position);
       // A friend's round (co-op): everything it does this step is for the eye and the ear only.
       const watched = p.cosmetic;
       if (watched) this.combat.watching++;
@@ -1990,6 +2004,20 @@ export class Projectiles {
       else d.set(0, -1, 0);
       this.tandemPrecursor(p, p.position, d, null);
     }
+    // Mirrored Sticky Cluster Shatter sub-orb on a co-op guest: draw & sound its cosmetic plasmaBurst locally (zero damage, zero wire).
+    if (p.cosmetic && p.noCombo && p.kind === 'plasma') {
+      const c = this.ctx;
+      const at = this.v.copy(p.position);
+      if (normal) at.addScaledVector(normal, 0.15);
+      const def = EXPLOSIONS[p.blastKind];
+      c.fx.explosion(at, { radius: p.blastRadius, kind: p.blastKind, scale: p.blastScale, normal });
+      for (let i = 0; i < def.sounds.length; i++) {
+        const s = def.sounds[i]!;
+        c.audio.play(s.id, { position: at, volume: s.volume ?? 1, pitch: s.pitch ?? 1, pitchJitter: s.pitchJitter });
+      }
+      c.physics.radialImpulse?.(at, p.blastRadius * 1.35, def.impulse * p.blastRadius);
+      return;
+    }
     // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
     if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
     if (p.lanceMod === 'implosion') {
@@ -2333,25 +2361,50 @@ export class Projectiles {
    * beam segment `[origin, origin + dir * reach]`, writes its position into `outAt`, retires it and returns true.
    * Matches both local balls and co-op teammates' copies so the host can detonate either.
    */
-  comboPlasma(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number, outAt: THREE.Vector3): boolean {
+  comboPlasma(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    reach: number,
+    radius: number,
+    outAt: THREE.Vector3,
+    outInfo?: { variant: LanceComboVariant },
+  ): boolean {
     let bestIdx = -1;
     let bestT = reach;
     const r2 = radius * radius;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.resting) continue;
-      const to = this.w.subVectors(p.position, origin);
-      const t = to.dot(dir);
-      if (t < 0 || t > bestT) continue;
-      const d2 = to.lengthSq() - t * t;
-      if (d2 <= r2) {
+      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.noCombo) continue;
+      // Flying balls and latched Sticky Plasma balls are both valid combo targets.
+      if (p.resting && !p.sticky) continue;
+      // Check current position, previous frame position, and midpoint so fast 80 m/s balls never tunnel past a beam.
+      let matched = false;
+      let matchT = bestT;
+      for (let sample = 0; sample < 3; sample++) {
+        if (sample === 0) this.v.copy(p.position);
+        else if (sample === 1) this.v.copy(p.prevPosition);
+        else this.v.lerpVectors(p.prevPosition, p.position, 0.5);
+        const to = this.w.subVectors(this.v, origin);
+        const t = to.dot(dir);
+        if (t < -0.5 || t > matchT) continue;
+        const clampedT = Math.max(0, t);
+        const d2 = to.lengthSq() - clampedT * clampedT;
+        if (d2 <= r2) {
+          matched = true;
+          matchT = clampedT;
+        }
+      }
+      if (matched) {
         bestIdx = i;
-        bestT = t;
+        bestT = matchT;
       }
     }
     if (bestIdx < 0) return false;
     const hit = this.live[bestIdx]!;
     outAt.copy(hit.position);
+    if (outInfo) {
+      outInfo.variant = hit.lanceMod === 'arc' ? 'arc' : hit.lanceMod === 'implosion' ? 'implosion' : hit.sticky ? 'sticky' : 'plain';
+    }
     hit.live = false;
     this.retire(bestIdx);
     return true;
