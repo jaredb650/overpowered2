@@ -12,7 +12,7 @@ import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import type { Ctx } from '../core/contracts';
 import type {
-  ActiveEffect, CallInId, EnemyInstance, WavePhase, WeaponId,
+  ActiveEffect, CallInId, EnemyInstance, StreakProgress, WavePhase, WeaponId,
 } from '../core/gameplay';
 
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && v === v ? v : fallback);
@@ -20,6 +20,7 @@ const bool = (v: unknown): boolean => v === true;
 const str = <T extends string>(v: unknown, fallback: T): T => (typeof v === 'string' ? (v as T) : fallback);
 
 const NO_EFFECTS: readonly ActiveEffect[] = [];
+const NO_PROGRESS: readonly StreakProgress[] = [];
 const NO_ENEMIES: readonly EnemyInstance[] = [];
 
 export class HudState {
@@ -77,6 +78,7 @@ export class HudState {
   comboTimer = 0;
   multiplier = 1;
   effects: readonly ActiveEffect[] = NO_EFFECTS;
+  streakProgress: readonly StreakProgress[] = NO_PROGRESS;
   targeting: CallInId | null = null;
   /** True while a strike aimed here would catch the player. */
   dangerClose = false;
@@ -105,7 +107,7 @@ export class HudState {
     this.health = num(p.health, 100);
     this.maxHealth = Math.max(1, num(p.maxHealth, 100));
     this.armor = num(p.armor, 0);
-    this.maxArmor = MOVE.maxArmor;
+    this.maxArmor = Math.max(1, num(p.armorCap, MOVE.maxArmor));
     this.grounded = bool(p.grounded);
     this.sliding = bool(p.sliding);
     this.wallRunning = bool(p.wallRunning);
@@ -115,7 +117,8 @@ export class HudState {
     const charges = num(p.dashCharges, MOVE.dashCharges);
     this.dashCharges = Math.floor(charges);
     this.dashRefill = charges - this.dashCharges;
-    this.jetFuel = p.jumpJet === true ? Math.min(1, Math.max(0, num(p.jetFuel, 0) / MOVE.jetFuel)) : -1;
+    const fuelCap = Math.max(0.1, num(p.jetFuelMax, MOVE.jetFuel));
+    this.jetFuel = p.jumpJet === true ? Math.min(1, Math.max(0, num(p.jetFuel, 0) / fuelCap)) : -1;
     this.jetting = bool(p.jetting);
     const v = ctx.player.velocity;
     const vx = num(v?.x, 0);
@@ -157,6 +160,7 @@ export class HudState {
     this.comboTimer = num(g.comboTimer, 0);
     this.multiplier = num(g.multiplier, 1);
     this.effects = Array.isArray(g.effects) ? (g.effects as ActiveEffect[]) : NO_EFFECTS;
+    this.streakProgress = Array.isArray(g.streakProgress) ? (g.streakProgress as StreakProgress[]) : NO_PROGRESS;
     this.targeting = str<CallInId | ''>(g.targeting, '') || null;
     this.dangerClose = bool(g.dangerClose);
     const kit = (g.stims ?? {}) as Record<string, unknown>;

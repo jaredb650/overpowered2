@@ -112,3 +112,16 @@
   font: 700 0.58rem/1.1 var(--mono); letter-spacing: 0.06em; color: #ffe08a; white-space: nowrap; }
 .tg-wk.crit .tg-wk-lbl { color: #ff8e9e; }
 
+/* HUD streak trigger progress pills ("BUTCHER 3/5", rearm cooldown) */
+.pk-progs { display: flex; flex-direction: column; gap: 0.22rem; margin-top: 0.28rem; }
+.pk-prog { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.55rem;
+  min-width: 11.5rem; padding: 0.18rem 0.5rem; overflow: hidden;
+  background: rgba(6, 10, 14, 0.74); border: 0.0625rem solid rgba(255, 255, 255, 0.14);
+  border-left: 0.22rem solid var(--c, #ffc838); font: 700 0.72rem/1.15 var(--mono); letter-spacing: 0.05em; }
+.pk-pf { position: absolute; inset: 0; background: var(--c, #ffc838); opacity: 0.24; transform-origin: left center; pointer-events: none; }
+.pk-pl { position: relative; color: #f0f4f8; text-transform: uppercase; }
+.pk-pc { position: relative; color: var(--c, #ffc838); font-weight: 800; }
+.pk-prog.rearm { opacity: 0.62; border-left-color: rgba(157, 176, 189, 0.45); }
+.pk-prog.rearm .pk-pc { color: var(--steel); }
+
+

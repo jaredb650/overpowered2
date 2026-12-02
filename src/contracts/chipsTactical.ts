@@ -261,6 +261,19 @@ export class PhaseChip {
     return this.remaining > 0;
   }
 
+  /** True while Phase is active or its ambush shot is resolving (Ghost Loop synergy). */
+  get breaking(): boolean {
+    return this.remaining > 0 || this.ambushArmed;
+  }
+
+  /** Extends active Phase cloak (or re-engages brief cloak on Unseen ambush kill). */
+  extend(seconds: number): void {
+    if (seconds <= 0) return;
+    this.remaining += seconds;
+    this.ambushArmed = true;
+    this.syncModifiers();
+  }
+
   activate(): boolean {
     if (!this.ctx.player.alive) return false;
     const bonus = hasMakerTier(this.ctx, this.chips, 'nullform', 2) ? 1.5 : 0;
