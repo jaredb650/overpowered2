@@ -16,6 +16,9 @@ import { soldierOf } from '../enemies/outpost/soldier';
 import type { RoomId } from './reverb';
 import { DEAD_HANDLE } from './voices';
 import { RagdollAudio } from './ragdollAudio';
+import { BurnVoices } from './burnVoices';
+import { burnMuted } from '../enemies/burnt';
+import { DevFlags } from '../core/devflags';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
   pistol: 'casing_brass', rifle: 'casing_brass', shotgun: 'casing_shotgun', cannon: 'casing_heavy',
@@ -165,6 +168,8 @@ export class Reactions {
   private lastCombo = 0;
   private armor = 0;
   private readonly ragdoll: RagdollAudio;
+  /** Burning men screaming and burnt men sobbing (burnVoices.ts). */
+  readonly burnVoices: BurnVoices;
   /** The worst wound named this frame, played at its end in place of the crunch, unless he died of it. */
   private wound: 'wound_minor' | 'wound_crippling' | null = null;
   private woundEnemy: EnemyInstance | null = null;
@@ -176,6 +181,7 @@ export class Reactions {
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {
     this.ragdoll = new RagdollAudio(ctx, audio);
+    this.burnVoices = new BurnVoices(audio);
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
     events.on('combo:changed', e => this.onCombo(e.combo));
@@ -186,6 +192,7 @@ export class Reactions {
     events.on('gore:rustle', e => this.ragdoll.onRustle(e));
     events.on('enemy:wounded', e => this.onWounded(e));
     events.on('enemy:condition', ({ enemy, condition }) => {
+      this.burnVoices.condition(enemy, condition);
       if ((condition === 'mortal' || condition === 'downed') && !this.voiced.has(enemy.uid)) {
         // Outpost soldiers voice their own downed/scream lines through ChatterVoices; skip synth vox_dying_human on downed to avoid double-voicing.
         if (condition === 'downed' && soldierOf(enemy)) return;
@@ -318,7 +325,8 @@ export class Reactions {
   /** Gone mortal or down: the line is said from the body, once, by a man who still has a voice. His death has its own. */
   private sayDying(): void {
     for (const e of this.dying) {
-      if (!e.alive || this.voiced.has(e.uid)) continue;
+      // A burnt man's dying is his sobbing (burnVoices.ts).
+      if (!e.alive || this.voiced.has(e.uid) || burnMuted(e)) continue;
       this.voiced.add(e.uid);
       this.play('vox_dying_human', e.center, 0.7);
     }
@@ -336,6 +344,7 @@ export class Reactions {
   }
 
   private onKilled({ enemy, damage, gibbed, headshot }: GameEvents['enemy:killed']): void {
+    this.burnVoices.killed(enemy, headshot, gibbed);
     // Co-op host: a teammate's kill is confirmed on the teammate's screen. What the death sounds like where it happened is
     // everybody's.
     const mine = !this.ctx.coop?.world?.notMine(enemy);
@@ -372,6 +381,12 @@ export class Reactions {
     const alive = enemies.alive;
     // Sandboxes stub this with something that is not an array.
     if (!Array.isArray(alive)) return;
+    // With the burn sounds on, a burning body is heard through gore's fire (gore/fire.ts reports it to fireBeds.ts), dead
+    // or alive, and the synth flame loop here is only the game before them (`?burnaudio=0`, or `?fire=0`).
+    if (DevFlags.burnAudio) {
+      this.burnVoices.update(this.ctx.time.elapsed, alive, player.position.x, player.position.y, player.position.z);
+    }
+    if (DevFlags.burnAudio && DevFlags.fire) return;
     this.fireClock -= dt;
     if (this.fireClock <= 0) {
       this.fireClock = FIRE_SCAN_SECONDS;
@@ -430,6 +445,7 @@ export class Reactions {
   reset(): void {
     for (const slot of this.fires) if (slot.enemy) this.release(slot);
     this.ragdoll.reset();
+    this.burnVoices.reset();
     this.noiseClock = NOISE_EVERY[0];
     this.lastBodyHit = -1;
     this.held = false;

@@ -36,6 +36,7 @@ import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
 import { DevFlags } from '../core/devflags';
+import { markBurnt } from './burnt';
 import { ACTIVE } from '../contracts/select';
 
 const byDistance = (a: EnemyRayHit, b: EnemyRayHit) => a.distance - b.distance;
@@ -843,6 +844,7 @@ export class EnemyManager implements EnemySystem {
 
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
     const { ctx } = this;
+    if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
     if (DevFlags.fireRules) {
       if (e.stickyBurn > 0) e.stickyBurn = Math.max(0, e.stickyBurn - dt);
       if (e.burnCollapseAt > 0) {
@@ -857,6 +859,7 @@ export class EnemyManager implements EnemySystem {
         const { scale, bulk } = archetypeById(e.char.archetype).proportions;
         const duration = e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
         e.burnCooked += Math.min(dt, e.burning) / duration;
+        markBurnt(e, e.burnCooked, e.burnHeld);
         if (e.burnCooked >= 1) {
           e.burnCollapseAt = this.w.now + BURN_COLLAPSE_SECONDS;
           e.burning = Math.max(e.burning, BURN_COLLAPSE_SECONDS);
@@ -867,7 +870,7 @@ export class EnemyManager implements EnemySystem {
         }
       }
       if (e.stickyBurn <= 0) e.directBurn = false;
-    }
+    } else markBurnt(e, null, e.burnHeld);
     e.burning -= dt;
     if (e.burning <= 0) {
       this.burnOut(e);
@@ -881,6 +884,7 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < n; i++) {
       const o = this.nearby[i]! as Enemy;
       if (o !== e && o.burning <= 0) {
+        o.burnKind = 'fire';
         if (DevFlags.fireRules) this.model.ignite(o, 2.5);
         else o.burning = 2.5;
         // Co-op: a death by this new fire is whose the first fire was (net/world/credit.ts).
@@ -906,7 +910,7 @@ export class EnemyManager implements EnemySystem {
       ctx.audio.play('char_sizzle', { position: e.center });
     }
     if (fire) {
-      ctx.gore.alight!(e.char, e.def.fireproof);
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -1228,6 +1232,11 @@ export class EnemyManager implements EnemySystem {
     const e = enemy as Enemy;
     if (kind === 'burn') {
       if (!e.alive) return;
+      // What he burns with, for its sound: sticky or direct fire is napalm, and white phosphorus (which says so itself,
+      // weapons/wp.ts) stays what it is while he burns. A fresh ordinary fire on a man not burning is ordinary.
+      if (burnMode) {
+        if (!(e.burnKind === 'wp' && e.burning > 0)) e.burnKind = 'napalm';
+      } else if (e.burning <= 0) e.burnKind = 'fire';
       if (DevFlags.fireRules && !isGuest(this.ctx)) {
         if (burnMode) {
           e.stickyBurn = Math.max(e.stickyBurn, seconds);
@@ -1366,6 +1375,11 @@ export class EnemyManager implements EnemySystem {
     e.frozen = view.frozen ? Math.max(e.frozen, REPLICA_STATUS_HOLD) : Math.max(0, e.frozen - dt);
     skin.setFrost(Math.max(view.frost, clamp(e.frozen * 2)));
     e.burning = view.burning ? Math.max(e.burning, REPLICA_STATUS_HOLD) : Math.max(0, e.burning - dt);
+    if (e.burning > 0) {
+      // A guest's copy has no `burnCooked`: its own seconds on fire mark it burnt (enemies/burnt.ts).
+      e.burnHeld += dt;
+      markBurnt(e, null, e.burnHeld);
+    }
     if (e.burning > 0) this.burnLook(e, dt, skin);
     else if (e.alight) this.burnOut(e);
     if (!e.def.machine) {

@@ -2619,6 +2619,10 @@ export class DestructionManager implements DestructionManagerLike {
         this.burningNodes.delete(key);
         continue;
       }
+      // Heard as ordinary fire while it burns: audio keeps the nearest few, and nodes side by side are one sound
+      // (audio/fireBeds.ts).
+      const falling = node.state === 'falling' || node.state === 'settled';
+      this.ctx.audio?.fireBed?.('fire', node, falling && node.mesh ? node.mesh.position : node.basePos, falling ? 0.45 : 0.7);
 
       // Flaming falling or recently collapsed beams trail fire & ignite their landing zone!
       if (node.state === 'falling' || node.state === 'settled') {

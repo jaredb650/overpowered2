@@ -565,7 +565,7 @@ export interface GoreSystem extends GameSystem {
    * body is handed over: the corpse burns on for seconds, blackening the rest of the way, then smoulders, and leaves soot
    * for blood; a limb or a piece thrown off by that death burns too. Optional so a stand-in need not have them.
    */
-  alight?(char: CharacterInstance, fireproof?: boolean): void;
+  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind): void;
   burnOn?(char: CharacterInstance, fireproof?: boolean): void;
   /**
    * Starts or upgrades a 3-tier Overgrowth-style bleeding wound on a flesh humanoid (humans and husks; never machines):
@@ -768,6 +768,8 @@ export interface PlayOptions {
   delay?: number;
   /** Cuts the sound after this many seconds with a short fade. */
   duration?: number;
+  /** Which take of a sound with several to play (wrapped to the count). Omit for a random one, never the last one again. */
+  variant?: number;
 }
 
 export type MusicState = 'menu' | 'easy' | 'hard';
@@ -782,7 +784,17 @@ export interface LoopOptions {
   unaffectedByTime?: boolean;
   /** Bends pitch as the sound moves relative to the listener. For fast things driven by setPosition. */
   doppler?: boolean;
+  /** Which take of a sound with several to play (wrapped to the count). Omit for a random one. */
+  variant?: number;
 }
+
+/**
+ * What is burning, for the fire sounds round it (audio/fireBeds.ts): white phosphorus, napalm, ordinary fire, and the
+ * flesh of a burning or smouldering body.
+ */
+export type FireBedKind = 'wp' | 'napalm' | 'fire' | 'flesh';
+/** What a body burns with, for its sound (`EnemyInstance.burnKind`). */
+export type BurnKind = 'fire' | 'napalm' | 'wp';
 
 /** A running looped sound. Every method is safe after it stops, or if it was evicted. */
 export interface LoopHandle {
@@ -822,6 +834,12 @@ export interface AudioSystem extends GameSystem {
   duck(amount: number, seconds: number): void;
   /** True when `id` resolves to a sound. */
   has(id: string): boolean;
+  /**
+   * Something is burning at `position` this frame: say so every frame it does. `key` is the same object each frame (the
+   * cloud, the cell cluster, the body). Only the nearest few of each kind are heard (audio/fireBeds.ts), and one not told
+   * of for a moment goes quiet. `level` 0..1. Optional so a stand-in need not have it.
+   */
+  fireBed?(kind: FireBedKind, key: object, position: THREE.Vector3, level: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------

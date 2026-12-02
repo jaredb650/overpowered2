@@ -11,7 +11,7 @@
  * of them, and a light and a shimmer for the nearest few only.
  */
 import * as THREE from 'three';
-import { CG, type CharacterInstance, type Ctx, type RayHit, type SeveredLimb } from '../core/contracts';
+import { CG, type BurnKind, type CharacterInstance, type Ctx, type RayHit, type SeveredLimb } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { RigDef } from '../characters/rig';
@@ -174,6 +174,8 @@ class Fire {
   parked: ParkedFire | null = null;
   /** Last ember glow value pushed to skin.setEmber, or -1 if unsynced. */
   ember = -1;
+  /** What it burns with, for its sound: the living body's, handed on to its corpse and its pieces. */
+  kind: BurnKind = 'fire';
 }
 
 const _p = new THREE.Vector3();
@@ -279,8 +281,8 @@ export class FireField {
     for (const c of rag.parts) if (c.body.isSleeping()) c.body.wakeUp();
   }
 
-  /** A living body is alight this frame. Call it every frame it burns. */
-  feed(char: CharacterInstance, fireproof = false): void {
+  /** A living body is alight this frame. Call it every frame it burns. `kind` is what it burns with, for its sound. */
+  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind): void {
     if (!DevFlags.fire) return;
     let f = this.by.get(char) ?? null;
     if (!f) {
@@ -298,6 +300,7 @@ export class FireField {
       f.heat = 1;
     }
     f.fedAt = this.ctx.time.elapsed;
+    if (kind) f.kind = kind;
   }
 
   /**
@@ -322,6 +325,7 @@ export class FireField {
     const f = this.take(piece, null, char.rig, from.fireproof, onPiece);
     if (!f) return;
     f.heat = from.heat;
+    f.kind = from.kind;
     if (from.phase === Phase.Smoulder) {
       f.phase = Phase.Smoulder;
       f.dead = true;
@@ -344,6 +348,7 @@ export class FireField {
     const f = this.take(piece, null, null, from.fireproof);
     if (!f) return;
     f.heat = from.heat;
+    f.kind = from.kind;
     f.amount *= share;
     if (from.phase === Phase.Smoulder) {
       f.phase = Phase.Smoulder;
@@ -498,6 +503,7 @@ export class FireField {
     f.scorchTries = 0;
     f.nextScorch = now + 0.7;
     f.ember = -1;
+    f.kind = 'fire';
     this.measure(f, only);
     this.by.set(source, f);
     return f;
@@ -618,6 +624,24 @@ export class FireField {
     return true;
   }
 
+  /**
+   * What it sounds like (gore overhaul 2, stage 3e; audio/fireBeds.ts keeps the nearest few): alight, the loop of what it
+   * burns with (white phosphorus, napalm, ordinary fire) and the burning flesh; smouldering, the flesh alone, going with its
+   * glow. A limb or a piece is quieter by its share of a whole man. What is built to burn has no flesh to cook.
+   */
+  private sound(f: Fire, key: Burnable): void {
+    const audio = this.ctx.audio;
+    if (f.fireproof || !audio.fireBed) return;
+    const size = clamp(Math.sqrt(f.amount), 0.35, 1);
+    if (f.phase !== Phase.Smoulder) {
+      const heat = Math.max(0.2, f.heat) * size;
+      audio.fireBed(f.kind, key, f.at, 0.55 * heat);
+      audio.fireBed('flesh', key, f.at, heat);
+    } else if (f.ember > 0.02) {
+      audio.fireBed('flesh', key, f.at, Math.min(1, f.ember / 0.6) * 0.6 * size);
+    }
+  }
+
   update(dt: number): void {
     const t = FireTuning;
     const { time, fx, render } = this.ctx;
@@ -699,6 +723,7 @@ export class FireField {
       }
       const dx = f.at.x - cam[12]!, dy = f.at.y - cam[13]!, dz = f.at.z - cam[14]!;
       f.dist2 = dx * dx + dy * dy + dz * dz;
+      this.sound(f, source);
     }
     if (dt <= 0) return;
 

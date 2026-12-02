@@ -554,6 +554,8 @@ class MortarField {
       }
 
       const heat = clamp((p.duration - p.age) / W.fade);
+      // White phosphorus sizzles while it burns (audio/fireBeds.ts).
+      c.audio?.fireBed?.('wp', p, p.pos, heat);
 
       // Reuse the Kiln's burning ground patches (`fx.napalm`), thinned so big 9 m patches stay within particle budget.
       c.fx?.napalm?.(p.pos, UP, p.radius, heat * thin * 0.45);
@@ -584,7 +586,7 @@ class MortarField {
       p.tickIn -= dt;
       if (p.tickIn <= 0) {
         p.tickIn = W.tick;
-        if (!p.cosmetic && c.enemies?.query && c.enemies?.afflict) {
+        if (c.enemies?.query && c.enemies?.afflict) {
           const n = c.enemies.query(p.pos, p.radius + 2.6, _near) || 0;
           const reach2 = (p.radius + WP_BODY_PAD) * (p.radius + WP_BODY_PAD);
           for (let k = 0; k < n; k++) {
@@ -593,9 +595,14 @@ class MortarField {
             if (Math.abs(e.position.y - p.pos.y) > WP_HEIGHT_TOL) continue;
             const dx = e.position.x - p.pos.x;
             const dz = e.position.z - p.pos.z;
-            if (dx * dx + dz * dz <= reach2) {
-              c.enemies.afflict(e, 'burn', W.burnSeconds, 'sticky');
+            if (dx * dx + dz * dz > reach2) continue;
+            // Another player's patch only marks what its own burning copies burn with, for their sound.
+            if (p.cosmetic) {
+              if (e.burning > 0) e.burnKind = 'wp';
+              continue;
             }
+            c.enemies.afflict(e, 'burn', W.burnSeconds, 'sticky');
+            e.burnKind = 'wp';
           }
           _near.length = 0;
         }

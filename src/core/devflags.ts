@@ -87,6 +87,13 @@ export const DevFlags = {
    * body, soot for blood. Off (`?fire=0`) is fire as it was: a timer, one emitter on the chest, out at death.
    */
   fire: on('fire'),
+  /**
+   * The burn sounds of gore overhaul 2, stages 3d/3e (docs/notes/audio.md, "Burning"): the owner's recorded fire loops
+   * round white phosphorus, napalm, ordinary fires and burning bodies, burning men screaming and sobbing, and a badly burnt
+   * man's normal lines switched off. `?burnaudio=0` is the game before them: the synth fire roar and body flame loop, and
+   * burning men talking as any other.
+   */
+  burnAudio: on('burnaudio'),
   fireRules: on('fireRules'),
   torsoRules: on('torsoRules'),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */

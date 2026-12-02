@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { GoreRegion } from '../characters/rig';
 import type { CharacterInstance, DamageInfo, EmitterHandle, LoopHandle, PlayerSystem } from '../core/contracts';
-import type { EnemyId, EnemyInstance } from '../core/gameplay';
+import type { BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { AttackDef, AttackPhase, Behaviour } from './brain';
 import type { EnemyDef } from './data';
 import type { Plate } from './armor';
@@ -63,6 +63,12 @@ export class Enemy implements EnemyInstance {
   burnCooked = 0;
   /** World time the body gives out, once it has burned through. */
   burnCollapseAt = 0;
+  /** What he burns with, for its sound (core/gameplay.ts `burnKind`). */
+  burnKind: BurnKind = 'fire';
+  /** Badly burnt: never talks normally again (enemies/burnt.ts). */
+  burnt = false;
+  /** Seconds on fire, on a co-op guest's copy, which has no `burnCooked`: what marks him burnt there (enemies/burnt.ts). */
+  burnHeld = 0;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -287,6 +293,9 @@ export class Enemy implements EnemyInstance {
     this.frozen = this.burning = this.bolted = 0;
     this.stickyBurn = this.burnCooked = this.burnCollapseAt = 0;
     this.directBurn = false;
+    this.burnKind = 'fire';
+    this.burnt = false;
+    this.burnHeld = 0;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;

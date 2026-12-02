@@ -12,7 +12,7 @@ import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
-import type { AmmoLoad, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
+import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
 // Weapons and combat
@@ -694,6 +694,7 @@ export type EnemyId =
   | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder';
 
 export type BurnMode = 'sticky' | 'direct';
+export type { BurnKind } from './contracts';
 
 export interface EnemyInstance {
   readonly uid: number;
@@ -716,6 +717,16 @@ export interface EnemyInstance {
   frozen: number;
   /** Seconds left of burning. */
   burning: number;
+  /**
+   * What he burns with, for its sound: napalm (sticky or direct fire), white phosphorus, or ordinary fire. Unset is ordinary.
+   * Kept for the rest of a burn, so the corpse sounds as the man did.
+   */
+  burnKind?: BurnKind;
+  /**
+   * A human badly burnt (src/enemies/burnt.ts): he never talks normally again, on the radio or off it. Set for good once he
+   * has burnt past `BURNT_COOKED`; while he is on fire he is silent anyway.
+   */
+  burnt?: boolean;
   /** Sparks where anything else would bleed. */
   readonly machine: boolean;
   /** World time an exploding bolt stuck in him goes off, while it is in him. He runs to his friends. */

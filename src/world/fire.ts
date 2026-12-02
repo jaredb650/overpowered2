@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
+import { DevFlags } from '../core/devflags';
 import {
   CG,
   type Ctx,
@@ -167,6 +168,15 @@ interface LightCluster {
   weight: number;
   maxIntensity: number;
   count: number;
+  /** The share of `weight` that is napalm, for which loop it is heard as. */
+  napalm: number;
+}
+
+/** A place a cluster of fire is heard from, kept from one clustering to the next so its loop stays its own. */
+interface BedAnchor {
+  readonly pos: THREE.Vector3;
+  live: boolean;
+  taken: boolean;
 }
 
 const _rayOrigin = new THREE.Vector3();
@@ -197,8 +207,9 @@ export class FireSim implements WorldFireSystem {
   private readonly ashHistory = new Map<number, number>();
   private readonly embers: FloatingEmber[] = [];
   private readonly clusters: LightCluster[] = Array.from({ length: MAX_FIRE_LIGHTS }, () => ({
-    x: 0, y: 0, z: 0, weight: 0, maxIntensity: 0, count: 0,
+    x: 0, y: 0, z: 0, weight: 0, maxIntensity: 0, count: 0, napalm: 0,
   }));
+  private readonly bedAnchors: BedAnchor[] = Array.from({ length: MAX_FIRE_LIGHTS }, () => ({ pos: new THREE.Vector3(), live: false, taken: false }));
   private readonly damagedThisTick = new Set<EnemyInstance>();
   private readonly enemyQuery: EnemyInstance[] = [];
   private readonly roarLoops: (LoopHandle | null)[] = [null, null];
@@ -1132,7 +1143,7 @@ export class FireSim implements WorldFireSystem {
     let used = 0;
     for (let i = 0; i < MAX_FIRE_LIGHTS; i++) {
       const cl = this.clusters[i]!;
-      cl.x = 0; cl.y = 0; cl.z = 0; cl.weight = 0; cl.maxIntensity = 0; cl.count = 0;
+      cl.x = 0; cl.y = 0; cl.z = 0; cl.weight = 0; cl.maxIntensity = 0; cl.count = 0; cl.napalm = 0;
     }
 
     const cam = this.ctx.render?.camera?.position;
@@ -1154,6 +1165,7 @@ export class FireSim implements WorldFireSystem {
           cl.y += c.pos.y * w;
           cl.z += c.pos.z * w;
           cl.weight += w;
+          if (c.fuelKind === 'napalm') cl.napalm += w;
           cl.count++;
           if (c.intensity > cl.maxIntensity) cl.maxIntensity = c.intensity;
           assigned = true;
@@ -1167,6 +1179,7 @@ export class FireSim implements WorldFireSystem {
         cl.y = c.pos.y * w;
         cl.z = c.pos.z * w;
         cl.weight = w;
+        cl.napalm = c.fuelKind === 'napalm' ? w : 0;
         cl.count = 1;
         cl.maxIntensity = c.intensity;
       }
@@ -1182,7 +1195,52 @@ export class FireSim implements WorldFireSystem {
     }
   }
 
+  /**
+   * The owner's recorded loops (gore overhaul 2, stage 3e): each cluster of burning ground is heard as napalm when it is
+   * mostly napalm and as ordinary fire otherwise, and audio keeps the nearest few (audio/fireBeds.ts). They replace the
+   * synth roar; `?burnaudio=0` brings it back.
+   */
+  private reportBeds(): void {
+    const audio = this.ctx.audio;
+    if (!audio?.fireBed) return;
+    const anchors = this.bedAnchors;
+    for (const a of anchors) a.taken = false;
+    for (let i = 0; i < MAX_FIRE_LIGHTS; i++) {
+      const cl = this.clusters[i]!;
+      if (cl.count === 0 || cl.weight <= 0.1) continue;
+      _tmp.set(cl.x / cl.weight, cl.y / cl.weight + 0.6, cl.z / cl.weight);
+      // The anchor this cluster was last time (nearest within 8 m), or a free one.
+      let pick: BedAnchor | null = null;
+      let best = 64;
+      for (const a of anchors) {
+        if (a.taken || !a.live) continue;
+        const d = a.pos.distanceToSquared(_tmp);
+        if (d < best) {
+          best = d;
+          pick = a;
+        }
+      }
+      if (!pick) for (const a of anchors) if (!a.taken && !a.live) { pick = a; break; }
+      if (!pick) for (const a of anchors) if (!a.taken) { pick = a; break; }
+      if (!pick) continue;
+      pick.taken = true;
+      pick.live = true;
+      pick.pos.copy(_tmp);
+      const level = clamp((0.35 + Math.sqrt(cl.count) * 0.16) * (0.5 + 0.5 * cl.maxIntensity), 0.2, 1);
+      audio.fireBed(cl.napalm > cl.weight * 0.5 ? 'napalm' : 'fire', pick, pick.pos, level);
+    }
+    for (const a of anchors) if (!a.taken) a.live = false;
+  }
+
   private updateAudio(dt: number): void {
+    if (DevFlags.burnAudio) {
+      this.reportBeds();
+      for (let slot = 0; slot < 2; slot++) {
+        this.roarLoops[slot]?.stop(0.35);
+        this.roarLoops[slot] = null;
+      }
+      return;
+    }
     const audio = this.ctx.audio;
     if (!audio?.startLoop || !audio.has?.('fire_roar_loop')) return;
 

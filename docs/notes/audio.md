@@ -54,7 +54,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
 | `enemy:killed` | `blood_splatter` and `gib_rain` (the pieces coming down, 0.15 s later) on a gib, `head_pop` and `vox_gurgle` on a head kill |
 | `gore:impact` | See "Landings" below |
-| Burning enemies, nearest 4 in 50 m | `flame_burn_loop`, following the body |
+| Burning men: on fire, or burnt and out of the fight | Screams and sobs, nearest 3 (`burn_scream`, `burn_moan`, `burn_death`, `burn_sob`); see "Burning". With `?burnaudio=0` (or `?fire=0`), `flame_burn_loop` on the nearest 4 burning enemies in 50 m, following the body, as before |
 | `combo:changed` to 0 from 3 or more | `combo_break` |
 | `player:damaged` | `armor_hit`, `armor_break` when it runs out |
 | `player:healed`, small steps | `heal_tick` |
@@ -1067,6 +1067,79 @@ then the master's trial passes. Memory stays near 500 MB.
   secure context, so plain `http://` on a LAN address takes the blocking path. `localhost` and https are fine.
 - **Thresholds in `foley.ts` date from a 17 m/s run speed.** `runSpeed` is 12.5 now. Wind still starts at 13 m/s, so running stays quiet
   and earned speed gets the wind, which suits the retune, but it has not been judged by ear.
+
+## Burning (gore overhaul 2, stages 3d and 3e)
+
+The owner's recordings of fire and of burning men, and the rule that a burnt man never talks normally again. All of it is behind
+`?burnaudio=0` (`DevFlags.burnAudio`, default on): off, the game is as before them (synth `fire_roar_loop` over world fires,
+`flame_burn_loop` on the nearest 4 burning men, and burning men talking as any other).
+
+**Files.** `public/audio/sfx/burn/`, 25 MP3s at 44.1 kHz, 160 kbit/s, from his WAV-inside-`.mp3` files (40 kHz stereo; copies in
+`tools/out/gore2/burn-sounds-src/` and `burn-voices-src/`). Every file had its lead-in cut (0.09 to 0.47 s) and peaks set to -1 dB.
+Loops are stereo, cut from the steady part of each take (the takes fade out at their ends, which a loop would pulse with) and
+crossfaded into themselves over 0.8 s (equal power), so they repeat without a seam; the MP3s decode to their exact length. Voices
+are mono with a 60 ms fade at the end. The takes of one id are levelled alike (loops by their sustained loudness, the median of
+400 ms windows; voices by the bank's own measure, the loudest 50 ms), so the bank's one trim for an id fits every take.
+
+| Id | His file(s) | Length | Measured | Level | Near / far | Where |
+|---|---|---|---|---|---|---|
+| `wp_sizzle_loop` (3 takes) | `thermite_sizzling_1`, `_2`, `_4` | 5.1, 6.2, 3.9 s | loudest 0.054 mean, sustained 0.030 | 0.055 sustained | 6 / 60 m | Every white phosphorus cloud (the rocket's, the AC-130's shells, the Frame mortar's patches) and men burning with it |
+| `napalm_burning_loop` | `napalm_burning_1` | 3.9 s | 0.191, 0.051 | 0.065 | 5 / 60 m | Burning ground that is mostly napalm, and napalm-coated men |
+| `fire_burning_loop` | `fire_burning_3` | 3.1 s | 0.134, 0.032 | 0.06 | 5 / 55 m | Ordinary burning ground, burning shacks and stalls, burning building nodes, men alight from ordinary fire |
+| `flesh_burning_loop` (2 takes, the first listed twice) | `burning_flesh_3`, `_4` | 2.6, 2.5 s | 0.102, 0.058 | 0.035 | 3 / 30 m | Every body alight or smouldering, living or dead, and burning limbs |
+| `burn_scream` (3) | `screaming_on_fire_1`-`3` | 6.4 to 6.8 s | 0.271 | 0.22 | 6 / 75 m | A man on fire |
+| `burn_moan` (4) | `sad_screams_moaning_1`-`4` | 2.8 s | 0.279 | 0.2 | 6 / 75 m | A man on fire |
+| `burn_death` (3) | `screaming_gurgling_dying_2`-`4` | 4.4 to 4.8 s | 0.265 | 0.24 | 6 / 75 m | On fire, rarer; every take once he has burnt through and is going down; his death while screaming or sobbing |
+| `burn_sob` (8) | `sobbing_dying_1`, `1b`, `2`, `3`, `3b`, `4`, `gurgling_dying_1`, `3` | 3.7 to 4.8 s | 0.252 | 0.14 | 4 / 45 m | Burnt, fire out, and out of the fight |
+
+"Level" is where the id lands by the measure named (the loudest 50 ms for voices, `vox_dying_human` being 0.22; sustained for loops).
+Volumes are worked out from these in `catalog.ts` (`burnLoop`, `burnVoice`), including the bank's `trimFor` cap of 2.5 for the
+quiet loops. Loops sit on `loop3d` at priority 4, voices on `voice` at priority 5 in a family of their own (`burnVoice`, 4).
+
+**Fire sounds (3e): `src/audio/fireBeds.ts`.** Whatever burns calls `ctx.audio.fireBed(kind, key, position, level)` every frame
+it burns: `WpCloud.update` (weapons/wp.ts), `Phosphorus.update` (progression/callins/ac130.ts), the mortar's patches
+(frame/shoulders/mortar.ts), `FireSim.reportBeds` (world/fire.ts, one source per light cluster of burning cells, napalm when napalm
+is over half its weight), burning shacks (world/structures.ts) and building nodes (world/destruction.ts), and gore's fire on bodies
+(`FireField.sound` in gore/fire.ts: alight, the loop of what it burns with at 0.55 and the flesh at 1, both times its size;
+smouldering, the flesh with its glow). The beds keep the nearest few of each kind: white phosphorus 2, napalm 2, ordinary fire 2,
+flesh 3, at most 9 loops however big the strike. A source ranks by level over distance, one already sounding ranks 1.5 times
+higher, two sources of a kind closer than 4 m (wp), 3.5 m (napalm, fire) or 1.2 m (flesh) are one sound (a man burning in a
+cloud is heard as the cloud), and a source not reported for 0.3 s of world time fades out over 0.8 s (a pause stops the clock, so
+it does not put fires out). Loops fade in over 0.6 s and follow their source. They replace the synth `fire_roar_loop` over world
+fires and `flame_burn_loop` on burning men; `fire_crackle` on catching, `char_sizzle` as a man catches and `flame_ignite` as a
+cloud bursts stay, being one-shots.
+
+What a body burns with (`EnemyInstance.burnKind`): napalm when anything sticky or direct set him alight (`afflict` with a burn
+mode: napalm, the Kiln, napalm cells), white phosphorus when he is inside a cloud or patch (the source marks him, on every
+screen, the drawn clouds of a co-op guest included), ordinary otherwise. A corpse, a cut limb and a piece of a burst body keep it.
+
+**The burnt mark and the mute rule (3d): `src/enemies/burnt.ts`.** A human (`HUMAN_VOICES`: trooper, gunner, brute, rocketeer,
+sniper, riot, warden, clone_haywire; never zombies, machines or bosses) says none of his own lines while he is on fire, and never
+again once he is burnt: `burnCooked` at 0.5 or more (half burnt through; ordinary fire takes about 1.25 s on a man of normal build,
+direct fire 0.5 s). The gates: `Comms.say` and `Comms.relay` (enemies/outpost/comms.ts: radio, callouts, reloads, taunts, his
+own pain and dying lines, prisoners' answers), `say` and `shout` (enemies/attacks.ts: barks, attack calls, pain cries, the death
+cry, the scream on a lost limb; a choke from a throat wound still sounds), the commander's ambush radio blip, and audio's
+`vox_dying_human` on going mortal or down. The physical answers to a call still happen (a medic still comes to a downed man). Other
+men still talk about him. The screamed words to come: `BURN_LINES_HOOK` in comms.ts (empty; the script goes to the owner first).
+
+**Screams and sobs (3d): `src/audio/burnVoices.ts`** (driven by `reactions.ts`). On fire: `burn_scream` half the time,
+`burn_moan` 35%, `burn_death` 15%, take after take with 0.1 to 0.7 s of breath; once he has burnt through and is collapsing, only
+`burn_death`. Burnt, fire out, and down, crawling or made mortal by his wounds: `burn_sob`, with 1.5 to 4.5 s between takes. A
+man who dies screaming or sobbing dies on a `burn_death` take, unless his head or body went to pieces. Burnt and still fighting:
+nothing at all. The nearest 3 men in 55 m are heard; a voice keeps its man until its take ends (a death included); a man never gets
+the same take twice in a row (`variant` on `LoopOptions` picks the take); a freed voice goes to the next nearest. The voices follow
+their man.
+
+**Co-op.** Nothing new goes on the wire. Every screen hears the fires it draws (world fire, clouds and burning are synced already)
+and runs the voices from its own copies (burning and `downed` are synced). The chatter mute is the host's, which decides every
+line. A guest's copy has no `burnCooked`, so it marks a man burnt after 1.25 s on fire it has seen (`BURNT_SECONDS`); it only
+decides whether that guest hears him sob. A man set alight on the host by a teammate's napalm sounds ordinary on a guest's screen
+unless he is in a napalm fire or a cloud there (`burnKind` is not sent).
+
+**Tests:** `src/audio/fireBeds.test.ts` (caps, merging, a loop stopping with its fire and not in a pause, following, a nearer fire
+taking a far one's place), `src/audio/burnVoices.test.ts` (scream against sob, the dying takes, the cap of 3, no take twice in a
+row, silence for zombies, machines, bosses and a burnt man still fighting), `src/enemies/burnt.test.ts` (the mark, and that a
+burnt man's `Comms.say`, `relay`, `say` and `shout` put out nothing while his mates still speak).
 
 ## Squad comms voices
 

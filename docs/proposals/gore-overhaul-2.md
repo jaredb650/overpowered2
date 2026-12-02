@@ -106,6 +106,12 @@ on it. Fable, high.
     before anything is generated.
   - The owner's 18 source files are WAV inside `.mp3` (40 kHz stereo, 3 to 7 s): trim the lead-in, level by measured
     loudness, credit in `docs/CREDITS.md`, list in `docs/notes/audio.md`. Co-op players hear them too.
+  - **Done (lane S, with 3e), except the screamed words:** the burnt mark (`src/enemies/burnt.ts`: on fire, or `burnCooked`
+    0.5 and over, humans only) mutes `Comms.say`/`relay`, enemy barks, pain and death cries and the dying grunt; on fire he
+    screams (`burn_scream`, `burn_moan`, `burn_death`), burnt and down or mortal he sobs (`burn_sob`), nearest 3, never the
+    same take twice in a row, a dying take at his death (`src/audio/burnVoices.ts`). Nothing new on the wire. The hook for
+    the Breeze TTS lines is `BURN_LINES_HOOK` in `comms.ts` (empty). `?burnaudio=0` turns it all off. Details:
+    `docs/notes/audio.md`, "Burning".
 - **3e, fire sounds (Opus, high; can go with 3d or earlier):** the owner's recorded burning loops, played in the world:
   - White phosphorus ("thermite"): a sizzling, spitting loop around every white phosphorus cloud and on bodies burning
     with it (3 takes, 5 to 11 s).
@@ -115,6 +121,11 @@ on it. Fable, high.
   - Same handling as 3d (WAV inside `.mp3`, 40 kHz stereo; trim, level, credit, catalog, `src/audio/audio.test.ts`).
     Loops must be pooled and capped (nearest few fires and bodies), fade with distance, and stop when the fire does.
     Check what fire sounds already exist from the world fire overhaul (`c075176d`) and replace or layer, don't double.
+  - **Done (lane S):** `src/audio/fireBeds.ts`: every cloud, cluster of burning ground, burning shack or building node and
+    burning or smouldering body reports itself each frame; the nearest 2 white phosphorus, 2 napalm, 2 ordinary fire and 3
+    flesh loops sound (9 at most), sources of a kind closer than 3.5 to 4 m are one sound, a source gone for 0.3 s fades
+    out. Replaces the synth `fire_roar_loop` and `flame_burn_loop`. A WP-burning body is told apart (`burnKind`, set by the
+    cloud). `?burnaudio=0` is the old sound.
 
 ### Stage 4: the always-physical ragdoll
 

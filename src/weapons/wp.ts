@@ -169,6 +169,8 @@ export class WpCloud {
       }
 
       const heat = clamp((c.duration - c.age) / WP.fade);
+      // Its sizzle, while it burns (audio/fireBeds.ts: the nearest few clouds are heard, fading with it).
+      ctx.audio?.fireBed?.('wp', c, c.center, heat);
 
       // Reuse Kiln ground burning flames when a floor sits underneath the cloud.
       if (c.hasFloor) {
@@ -206,7 +208,7 @@ export class WpCloud {
       c.tickIn -= dt;
       if (c.tickIn <= 0) {
         c.tickIn = WP.tick;
-        if (!c.cosmetic) this.burnInCloud(c);
+        this.burnInCloud(c);
       }
     }
   }
@@ -283,8 +285,15 @@ export class WpCloud {
       }
       closestOnSegment(c.center, _feet, _head, _closest);
       if (_closest.distanceToSquared(c.center) > reach2) continue;
+      // What he burns with is white phosphorus, for its sound: every screen marks its own copies, a co-op guest's drawn
+      // cloud too (`cosmetic`), which sets nobody alight and hurts nobody.
+      if (c.cosmetic) {
+        if (e.burning > 0) e.burnKind = 'wp';
+        continue;
+      }
 
       enemies.afflict?.(e, 'burn', WP.burnSeconds, 'sticky');
+      e.burnKind = 'wp';
       if (typeof enemies.applyDamage === 'function') {
         _dmg.amount = WP.tickDamage;
         _dmg.source = c.source;
