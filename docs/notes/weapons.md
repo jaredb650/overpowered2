@@ -1155,4 +1155,69 @@ Humans (`lockWave('outpost', wave) < 10`) and sync in co-op (`src/weapons/watch.
 
 Tests: `src/weapons/rocket-mods.test.ts`.
 
+## Lance implosion leak fix, full mod combo matrix, and Beam × Plasma Ball special explosions (2026-12-02)
 
+### Implosion / Arc / Sticky leak fix
+- **Root cause:** `Weapons` reuses a single scratch `ProjectileSpec` (`this.projectile`). `Lance.fireBall()` wrote `p.lanceMod = 'implosion' | 'arc'` onto it; `Weapons.throwGrenade()` wrote directly into `this.projectile` without clearing optional weapon-mod flags, so any hand grenade (`G`) thrown after firing a Lance Implosion or Arc ball inherited `lanceMod` (both locally and over co-op `remoteFire.ts`).
+- **Fix:** Added `clearProjectileSpec(p)` in `src/weapons/Weapons.ts` called by both `fillProjectile()` and `throwGrenade()`; added defense-in-depth in `Projectiles.spawn()` (`p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null`) and guarded wire `lm` send/decode in `src/net/world/remoteFire.ts`. Verified with 6 regression tests in `src/weapons/lanceMods.test.ts` covering hand grenades, RGL/MGL, satchels, rockets, howitzer shells, quiver rounds, enemy ordnance, and co-op watcher copies.
+
+### Lance mod pairing matrix (all 32 legal pairings across 6 slots)
+
+Slots: `optic` (`lanceScope`), `capacitor` (`lanceOvercharge` vs `lanceQuickCap`), `barrel` (`lancePrism`), `mag` (`lanceStorage`), `trigger` (`lanceRapid`), `ball` (`lanceSticky` vs `lanceArc` vs `lanceImplosion`). Same-slot mods exclude each other; every cross-slot pairing stacks with an explicit gameplay interaction:
+
+| Pairing | Combined behavior |
+|---|---|
+| **Scope + Overcharge** | 4x ADS + Shift breath focus on both Stage-3 Overbeam (3.0 s, 5,200 dps) and Stage-3 Overgiant (1.85 m, 1,300 dmg); charge zoom never fights ADS FOV. |
+| **Scope + Quick Cap** | Fast 0.8 s scoped charge for beams and giant balls; ADS FOV stays clean. |
+| **Scope + Prism** | ADS focuses the 3-beam Prism fan from `±9°` (dip `0.04`) down to a tight `±3.5°` corridor (dip `0.015`), and tightens the 3-orb Prism Giant fan from `±7°` to `±3°`. |
+| **Scope + Storage** | Bank a full or overcharged shot, ADS calmly to line up a lane or moving ball, and fire on click with zero zoom fight. |
+| **Scope + Rapid** | Accurate scoped rapid plasma balls (`0.12 s` cadence) and `0.72x` post-shot recovery on scoped rail/beam/giant shots. |
+| **Scope + Sticky** | Scoped placement of Sticky tap/giant balls onto distant walls, shields, or moving enemies; easy scoped follow-up beam into stuck orbs. |
+| **Scope + Arc** | Scoped threading of Arc balls / Arc Giants down long corridors to zap squads in flight and trigger scoped Arc Lightning Storms. |
+| **Scope + Implosion** | Scoped placement of Implosion balls / Implosion Giants and easy mid-air beam interception for Super-Singularities. |
+| **Overcharge + Prism** | 3 orbital-class magenta-white Overbeams (`3.0 s`, `0.78x` combined widthScale each) OR 3 Overcharged Giant Orbs in a fan (`±7°` hip / `±3°` ADS). |
+| **Overcharge + Storage** | Banks Stage-3 `overbeam` (Beam mode) or `overgiant` (Ball mode) for `6.0 s` (`OVERCHARGE · STORED`) without risking thermal vent; survives Beam/Ball mode swap so a solo player can bank an Overbeam, fire a Ball/Giant, swap back, and detonate it immediately. |
+| **Overcharge + Rapid** | `0.12 s` ball cadence plus `0.72x` recovery after Overbeam (`0.40 s` vs `0.55 s`) and Overgiant (`0.58 s` vs `0.81 s`). |
+| **Overcharge + Sticky** | Stage-3 Overgiant latches onto walls/enemies (`1.2 s` fuse, `1,495` dmg) and beam-combos into an Overcharged Sticky Cluster Shatter (10 sub-orbs). |
+| **Overcharge + Arc** | Stage-3 Overgiant zaps up to 6 enemies within `10.4 m` for `88 dmg` every `0.10 s` in flight and beam-combos into a `3.2 s` Overcharged Arc Lightning Storm (10 targets). |
+| **Overcharge + Implosion** | Stage-3 Overgiant opens a `15 m` pull / `13.2 m` pop violet-magenta vortex and beam-combos into an Overcharged Super-Singularity (`1.75 s` pull, `29.7 m` reach). |
+| **Quick Cap + Prism** | Rapid `0.8 s` charge into 3-beam Prism fans or 3-orb Prism Giant volleys (rail loses 1 wall of penetration). |
+| **Quick Cap + Storage** | Banks full-charge Beams or Giant Balls in just `0.8 s` for fast cross-mode solo combo loops. |
+| **Quick Cap + Rapid** | Maximum tempo Lance: `0.12 s` balls, `0.8 s` full charges, and `0.72x` recovery on Rail, Beam, and Giant shots. |
+| **Quick Cap + Sticky** | `0.8 s` Sticky Giant Balls that latch onto walls/enemies; easy to launch, swap mode (cooldown capped to `0.12 s`), and rail/beam-shatter before the `1.2 s` fuse pops. |
+| **Quick Cap + Arc** | `0.8 s` Arc Giant Balls sweeping rooms with `8.5 m` lightning zaps and rapid Arc Lightning Storm setups. |
+| **Quick Cap + Implosion** | `0.8 s` Implosion Giant Balls opening `12.5 m` vortices and fast Super-Singularity setups. |
+| **Prism + Storage** | Banks a 3-beam Prism fan or 3-orb Prism Giant volley for `6.0 s`; fire a 3-orb volley then release a banked 3-beam fan to trigger up to 3 simultaneous combos. |
+| **Prism + Rapid** | `0.12 s` rapid plasma ball sprays that a single 3-beam Prism sweep can detonate in multiples, plus `0.72x` Prism recovery. |
+| **Prism + Sticky** | 3 Sticky Giant Orbs in a fan that all latch onto walls/enemies; shooting them with a Prism Beam triggers triple Sticky Cluster Shatter. |
+| **Prism + Arc** | 3 Arc Giant Orbs blanketing a wide lane with overlapping `8.5 m` lightning zaps; beam-hitting them spawns multiple Arc Lightning Storms. |
+| **Prism + Implosion** | 3 Implosion Giant Orbs opening 3 `12.5 m` vortices across a room; beam-hitting them opens multiple Super-Singularities. |
+| **Storage + Rapid** | Bank a Beam, switch to Ball mode (bank preserved: `BALL · BEAM STORED`), spray rapid balls at `0.12 s`, switch back, and click once to blast the whole cluster. |
+| **Storage + Sticky** | Bank a Beam, stick Sticky Balls onto walls/enemies, swap back, and click to trigger Sticky Cluster Shatter before the `1.0 s` fuse expires. |
+| **Storage + Arc** | Bank a Beam, launch an Arc Ball or Arc Giant, swap back, and click to erupt an Arc Lightning Storm mid-flight. |
+| **Storage + Implosion** | Bank a Beam, launch an Implosion Ball or Implosion Giant, swap back, and click to open a room-wide Super-Singularity in mid-air. |
+| **Rapid + Sticky** | `0.12 s` rapid Sticky Ball carpet-bombing (`1.0 s` fuse, `3.4 m` / `115 dmg` each) + `0.72x` recovery on Sticky Giant & follow-up Rail/Beam combos. |
+| **Rapid + Arc** | `0.12 s` rapid stream of lightning-arcing plasma balls zapping entire squads in flight + `0.72x` recovery. |
+| **Rapid + Implosion** | `0.12 s` rapid Implosion Balls chaining multiple overlapping `9.0 m` gravity vortices + `0.72x` recovery. |
+
+### Beam × Plasma Ball midair special explosions (`lance.ts`, `lanceNova.ts`, `lanceArcStorm.ts`, `lanceImplosion.ts`)
+
+- **Why players previously missed combos (and the fixes):**
+  1. Tap balls travel at `80 m/s` (`1.33 m/frame`) and previously used a `1.1 m` point-only check on `50 ms` beam ticks. Now `Projectiles.comboPlasma` and giant-ball checks sweep 3 points across `[prevPosition, position]` at `60 Hz` (every frame of sustained beams + every Rail ray) with a generous `2.2 m` catch radius (`+ hurtRadius` for beams; `+ size × 1.15` for Giant Balls).
+  2. Stuck Sticky Balls had `resting = true` and were skipped; now both flying and latched Sticky Balls (and latched Sticky Giants) are valid combo targets.
+  3. Switching modes (`Hold R`) now caps remaining post-shot cooldown to `0.12 s` (so Giant Ball's `0.7 s` recovery never eats the follow-up beam click) and preserves any banked Storage Cell shot.
+  4. Fixed `RING_VERT` in `src/weapons/lanceNova.ts` (`position.xz` instead of `position.xy` on the XZ-rotated `CircleGeometry`) so the nova floor shockwave renders as a crisp expanding circle instead of parallel stripes, and added a tilted 3D equatorial corona ring.
+
+- **Four distinct special explosion variants:**
+
+| Ball payload | Combo explosion | ExplosionKind | Visual signature & mechanics |
+|---|---|---|---|
+| **Plain** | Plasma Supernova | `lanceCombo` | Cyan-teal-white core + dual expanding shells + equatorial corona + floor ring + 16–22 arcs (`16–26.4 m`, `1,400–2,800 dmg`). Overcharged adds magenta-white outer shockwave and core boost. |
+| **Sticky** (`lanceSticky`) | Sticky Cluster Shatter | `lanceComboSticky` | Emerald-mint shatter nova (`0.85x` radius, `0.82x` initial dmg) that flings `6 / 8 / 10` (tap / giant / overcharged) sticky plasma sub-orbs radially outward (`noCombo: true` so beams never recursively chain them), latching onto walls/enemies and popping `0.55–0.85 s` later (`4.2 m`, `145 dmg` each). |
+| **Arc** (`lanceArc`) | Arc Lightning Storm | `lanceComboArc` | Electric white-cyan shockburst (`0.78x` radius, `0.65x` initial dmg) + hovering plasma supercell (`ArcStormPool`, `2.2 / 2.7 / 3.2 s`, `18–29.7 m` radius) striking `6 / 8 / 10` enemies every `0.12 s` and chaining `2` secondary hops (`8.5 m`, `55%` dmg) plus ambient grounding bolts. |
+| **Implosion** (`lanceImplosion`) | Super-Singularity | `lanceComboImplosion` | Room-wide violet-indigo gravity singularity (`ImplosionPool`, `1.35 / 1.55 / 1.75 s` pull, `18–29.7 m` reach at `21 m/s`, event-horizon crush ticks), collapsing into a massive violet-white nova (`1.15x` dmg, `240` outward impulse). |
+
+- **7 scaling tiers** (`LANCE_MODS.combo.tiers`): `tapRail` (`1.0x r / 1.0x dmg`), `tapBeam` (`1.12x / 1.15x`), `giantRail` (`1.25x / 1.35x`), `giantBeam` (`1.35x / 1.5x`), `overSingle` (`1.40x / 1.6x`), `overGiant` (`1.52x / 1.8x`), `overBoth` (`1.65x / 2.0x`).
+- **Co-op authority:** Host decides all combos and applies damage; `booms.ts` mirrors all 4 combo kinds (`lanceCombo`, `lanceComboSticky`, `lanceComboArc`, `lanceComboImplosion`) to guests, spawning cosmetic `ArcStormPool` / `ImplosionPool` instances with identical visuals and audio and zero duplicate damage. Sticky scatter sub-orbs sync via `remoteFire.ts`. No slow-mo is added in co-op.
+
+Tests: `src/weapons/lance.test.ts`, `src/weapons/lanceMods.test.ts`.
