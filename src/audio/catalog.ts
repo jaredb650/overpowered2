@@ -551,6 +551,13 @@ const gunShots: SoundDef[] = [
   shot('deuce_open', 'guns/deuce_open.mp3', 'foley', 0.13, 0.172),
   shot('deuce_shell_in', 'guns/deuce_shell_in.mp3', 'foley', 0.125, 0.144, { pitchJitter: 0.05 }),
   shot('deuce_close', 'guns/deuce_close.mp3', 'foley', 0.13, 0.192),
+  // The Ultramag's reload (owner's recordings, 2026-12-01): magazine release button, mag out, mag going in, mag clicking home,
+  // and the slide dropping off the slide stop on a reload from empty. Levelled with the foley above.
+  shot('ultramag_mag_release', 'guns/ultramag_mag_release.mp3', 'foley', 0.125, 0.254),
+  shot('ultramag_mag_out', 'guns/ultramag_mag_out.mp3', 'foley', 0.125, 0.207),
+  shot('ultramag_mag_insert', 'guns/ultramag_mag_insert.mp3', 'foley', 0.125, 0.181),
+  shot('ultramag_mag_in', 'guns/ultramag_mag_in.mp3', 'foley', 0.125, 0.225),
+  shot('ultramag_slide_drop', 'guns/ultramag_slide_drop.mp3', 'foley', 0.13, 0.435),
   shot('smg_shot', 'guns/smg_shot.mp3', 'gun', 0.143, 0.105),
   // The SMG with its suppressor (the owner's, 2026-11-15): about 2 dB under the bare SMG, and less of it in the room.
   shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.11, 0.17, { send: 0.08 }),

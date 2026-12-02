@@ -665,8 +665,17 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     killStop: HEAVY_KILL_STOP, impactScale: 1.8,
     muzzle: 'revolver', tracer: 'heavy', casing: 'pistol',
     sounds: [{ id: 'ultramag_shot', pitchJitter: 0.02 }],
-    reloadFoley: [[0.05, 'reload_mag_out'], [0.5, 'reload_mag_in'], [0.8, 'reload_bolt']],
-    tacticalReload: { scale: 0.78, foley: [[0.06, 'reload_mag_out'], [0.64, 'reload_mag_in']] },
+    // The owner's recordings on its clip (viewmodels/models/ultramag.ts): the release button, the mag out as it starts to fall,
+    // the new one going in so its clicks land as it seats (0.505 empty, 0.64 tactical), and from empty the slide dropping
+    // off the slide stop at 0.80. A tactical reload keeps the slide closed, so no slide drop.
+    reloadFoley: [
+      [0.02, 'ultramag_mag_release'], [0.05, 'ultramag_mag_out'], [0.34, 'ultramag_mag_insert'], [0.45, 'ultramag_mag_in'],
+      [0.8, 'ultramag_slide_drop'],
+    ],
+    tacticalReload: {
+      scale: 0.78,
+      foley: [[0.025, 'ultramag_mag_release'], [0.06, 'ultramag_mag_out'], [0.43, 'ultramag_mag_insert'], [0.57, 'ultramag_mag_in']],
+    },
     recoil: 1.2, kick: 0.04, shake: 0.036, fovPunch: 2.8,
     ads: { zoom: 0.38, time: 0.2 },
   },
