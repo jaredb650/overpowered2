@@ -1,5 +1,7 @@
 # The hive mission: the build plan
 
+> **Superseded (2026-11-30):** This was the original 2026-11-10 draft written when The Sump was Mission 2. See [`docs/proposals/sump-plan.md`](../proposals/sump-plan.md) for the redesigned **Mission 8 (`Form 7743-R`)** plan aligned with the 3-act story canon (`docs/campaign/STORY.md`): purely friendly **TIAMAT** on the surface, **Batch 7712-Ø** replacing the shelved Commander, Haywire Contractor Clones, and the **Seraphim Angel (ORION-0)** visor-hack finale. Kept below as historical reference for original measurements and system notes.
+
 Written 2026-11-10 by the mission study, which was read-only: nothing under `src/` was changed. The inputs were the owner's words, two proposals (one led by spectacle, one led by systems), the manuals in `docs/notes/`, `docs/campaign/MISSION.md`, and the code as it stood at commit `f5f2ee9` with other agents' uncommitted work in the tree. I checked the code wherever a proposal's claim mattered. Section 2 lists what that check changed. One cost probe was run in Chrome, and its numbers are in fact 30. Nothing here has been built or played.
 
 The owner asked for a second campaign mission, against the zombies:
