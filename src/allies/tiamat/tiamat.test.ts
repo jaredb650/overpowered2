@@ -667,13 +667,13 @@ describe('TIAMAT Paced Combat, Stationary Windups, Red Palm Shots, Super Meatbow
     tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
     expect(h.commsLines.length).toBe(0);
 
-    // Wait out deploy cooldown; place player FAR (> 65 m) away -> combat bark stays silent!
-    h.ctx.player.position.set(0, 0, -140);
+    // Wait out deploy cooldown; place player FAR (beyond the 150 m earshot, allowing for his walk toward them) -> combat bark stays silent!
+    h.ctx.player.position.set(0, 0, -220);
     h.step(tiamat, 5.0, 0.04);
     tiamat.triggerTaunt('taunt_flex', true);
     expect(h.commsLines.length).toBe(0);
 
-    // Move player within proximity (< 65 m) -> combat bark emits to bottom-left comms chat!
+    // Move player within proximity (< 150 m) -> combat bark emits to bottom-left comms chat!
     h.ctx.player.position.set(0, 0, -18);
     h.step(tiamat, TIAMAT_STATS.tauntFlexDuration + 0.2, 0.04);
     tiamat.triggerTaunt('taunt_beckon', true);
