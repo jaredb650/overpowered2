@@ -1251,3 +1251,34 @@ Slots: `optic` (`lanceScope`), `capacitor` (`lanceOvercharge` vs `lanceQuickCap`
 - **Flash at close range (review, 2026-12-02):** the nova (`lanceNova.ts`) burns at full strength for its first 0.1 s whatever the distance, then, for a camera closer than 2.5 blast radii (full effect inside half a radius), dims within 0.15 s to 1.5% (core) and 16% (shells, corona, floor ring). The combo screen flash is `0.45 + 0.6 * close` for 0.42 s (was `+ 0.75 * close` for 0.58 s). Measured at 960x600 on the test range, the share of the screen near white past 50% now lasts 80 to 240 ms at 6 to 16 m for every variant (was up to 1.3 s, and about 1 s of a white dome for an overcharged combo at 16 m); from 40 m it is drawn as before.
 
 Tests: `src/weapons/lance.test.ts`, `src/weapons/lanceMods.test.ts`.
+
+## The Mattock: the giga pump shotgun (2026-12-02)
+
+KS-23 inspired, id `mattock`, key 2 after the Billhook (`base: 'shotgun'`). The full record, with every number, measurement and
+the owner's decisions, is `docs/proposals/mattock.md`. In short:
+
+- **Row** (`WEAPONS.mattock`): 4 shells (20 reserve, 40 max), 8 pellets x 42 in its own 0.06 cone (no other shotgun's spread was
+  touched), 0.95 s pump, falloff full to 14 m and 40% by 34 m, shell-by-shell reload (0.25 + 0.45 a shell + 0.2, or 0.6 to rack
+  from empty: 2.65 s empty to full), draw 0.34 s, aim zoom 0.32 in 0.28 s, sever 3.0, kick 0.046, shake 0.06, FOV punch 4.0,
+  recoil 1.8, brass `cannon` casing, its own `mattock` muzzle flash. 2000 credits, catalogue wave 8 (Endless Humans 4).
+- **Distance fling** (`fling: true`; `src/weapons/mattock.ts` `FLING`, `src/weapons/mattockFire.ts`): every pellet traced first;
+  push `30 x lerp(1, 15, f)`, `f` 1 to 3 m falling smoothly to 0 at 22 m; the Hyper Mag's spin (2.4 x f) once a body a pull, on a
+  body 3+ pellets reach, never under f 0.15. The shared point-blank probe keeps tripling sever under 6 m. Point-blank waist tear 20%
+  (`BLAST.pointBlankWaistBy`), point-blank burst-body 8% a killing pellet.
+- **Momentum bleed** (`bleed: true`, `BLEED`): never a shove. Ground: forward speed over 45% of a run is taken, held under a cap
+  easing back over 0.35 s (dash, slide, wall run, mantle, vault, slam untouched). Air: 30% of the speed along the aim. What was
+  taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
+- **Mods** (`MATTOCK_*` in `mods.ts`): Eviction slug, Compliance round (rubber, blunt: `load: 'rubber'`), Flash shell
+  (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
+  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), greased pump (0.7 s), walnut stock (new `stock`
+  slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for
+  the two blunt loads: no blood or wall blood (`Combat.strike`, `remoteHit`), no wound, bore or bleed (`Gore.wound`, corpse hits,
+  `wounds.read`, `wearScaleOf`), the head kept on a kill (`damage.ts`), a dull `hit_punch` and a dust puff instead.
+- **Daze** (`enemies.afflict(e, 'daze', s)`, new): a soldier's own concussion (`injuries.concussedUntil`, no orders), the daze sway
+  and a stagger of up to 1.6 s; bosses and machines ignore it; a co-op guest's goes to the host as a `daze` status claim (5 s cap).
+- **Sounds:** the owner's `mattock_shot`, `mattock_rack_back`, `mattock_rack_forward`, `mattock_shell_in`, each cued so its
+  loudest moment lands on the forend's stop or the shell's seat (`pumpCues`, `emptyRackCues`, `shellReload.shellLead`, a new
+  field: seconds a shell's sound starts before the shell seats).
+
+Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-live.mjs` (throws, bleed, rubber, flash on the range),
+`tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots).

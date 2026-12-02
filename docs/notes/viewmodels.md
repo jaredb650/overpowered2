@@ -525,3 +525,34 @@ both barrels simultaneously without overlapping stackable slots:
   gas-bypass pressure manifold (`boosterGauge` slit + steel bypass pipe) readable in first-person view.
 
 
+
+## The Mattock (`models/mattock.ts`, 2026-12-02)
+
+The giga pump shotgun, built bulkier than the pump in every direction (barrel outer radius 0.022 against 0.0145, a tube of 0.0185
+nearly as fat, a receiver 0.061 wide and 0.114 tall). Parts and their finishes: parkerized slab receiver with brushed-steel side
+plates (`PLATE`), two milled windows on the left and a small one low on the right showing the magazine's shells, an ejection port
+on the right with the bolt (steel, serrated) behind it riding with the forend; barrel (`F.barrel`) with seven breech fins
+(`barrelBlack`), chamfered crown and big black bore; band with hex bolts and a sling loop; tall front post on a ramp (glow
+`sight`, bead radius 0.0026) and a two-ear notch rear sight (`irons: 'rearSight'`; built as two convex ears because a concave
+prism outline's cap filled the notch and hid the post); ten-rib stippled forend (`forendStd`) on twin action bars; stippled pistol
+grip; the base **folding wire stock** (`wireStock`): two closed loops of 10 mm rod bent on 18 mm radii (`bentLoop` feeding
+`Mesher.tube` straight segments), a hinge block, three cross rods, a curved butt plate and rubber pad, low under the receiver line.
+
+- **Shells** (`shell23`): solid brass (`BRASS`: 0xb8904c, metal 1, rough 0.36), rim, extractor groove, copper primer, a card at
+  the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
+  buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
+  the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
+- **Mods** (`mods` in the ViewDef): `walnutStock` hides `wireStock`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
+  with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
+  sawn-off); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
+  picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
+  band's flanks.
+- **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
+  0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
+  the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the
+  owner's recording lands its clunk; from empty the rack runs on `EMPTY_RACK` (back 0.2 s, home 0.45 s into the 0.6 s).
+- **Hands:** `gripR` on the pistol grip; `pumpL` on the forend's near flank, forward of its middle (`[-0.016, -0.033, -0.04]`), so
+  the hand shows round the deep forend at the hip.
+- **Heat:** `heatPerShot` 0.05 (times the 1.8 recoil: about the pump's 0.09 a shot). 0.14 turned the whole barrel red in one shot.
+- **Sandbox:** `?sandbox=viewmodels&view=inspect` now dresses the model as it rests (its clip at rest, only `&mods=a,b` fitted;
+  `&raw=1` shows every part at once as before), so a stray mod part or a hand's shell no longer shows on a bare gun.

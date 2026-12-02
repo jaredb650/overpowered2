@@ -454,6 +454,21 @@ borrowed pitched `pump_shotgun_shot` on the semi-auto SPAS-12. Source was a 2 s 
 averaged to mono at 44.1 kHz, 104 ms lead-in cut, scaled -2.85 dB to avoid MP3 overshoot, faded out from 1.15 s to 1.45 s,
 peak at -0.3 dB (0 clipped), 160 kbit/s, measured loudness 0.376, on the `gun` mix at 0.234 on the ladder (`send` 0.2).
 
+**The Mattock's four** (2026-12-02, the owner's KS-23 recordings, copied from the attachments; `docs/proposals/mattock.md`
+section 5): `mattock_shot` (the shot: a 2 s stereo WAV at 40 kHz inside an `.mp3` name; averaged to mono at 44.1 kHz, 5 ms
+lead-in cut, -1.3 dB, faded 1.445 to 1.845 s, cut at 1.86 s, peak -2.1 dB, measured loudness 0.306, on the `gunHeavy` mix at 0.44
+on the ladder, `send` 0.28, `duck` 0.22/0.35), `mattock_rack_back` (`ks23OpenBreech.wav`: the forend hauled back, 0.334 s, loudest
+76 ms in, loudness 0.243, `foley` at 0.097, a fifth over the pump's rack as heard), `mattock_rack_forward` (`ks23CloseBreech.mp3`,
+a WAV inside: the forend slammed home, 12 ms lead-in cut, cut to 0.45 s from 0.87 with a fade from 0.30 s, loudest 81 ms in,
+loudness 0.249, `foley` at 0.094) and `mattock_shell_in` (`ks23InsertShell.wav`: a shell thumbed into the tube, 30 ms lead-in cut,
+cut to 0.30 s from 0.76 with a fade from 0.22 s, loudest 119 ms in, loudness 0.177, `foley` at 0.125 against the pump shell's
+0.115, `pitchJitter` 0.04). All 160 kbit/s MP3 in `sfx/guns/`, peaks about -2 dB. Each is cued early (`weapons/mattock.ts` `SOUND_PEAK`, from the audio report's
+in-engine measures) so it lands on the model: the open-breech rattle (0.12 s from 10 ms in) covers the forend's pull and ends on its
+stop, the slam (65 ms in) on the stop home, the clunk (108 ms in) on the shell seating: rack back 0.32 s and forward 0.55 s after a
+shot (greased pump 0.209 and 0.387), on an empty reload 0.167 and 0.633 of the 0.6 s rack, a shell 0.11 s before it seats
+(`shellReload.shellLead`). Replacing one: overwrite its file in `public/audio/sfx/guns/` and re-measure its `loud` and
+its `SOUND_PEAK`.
+
 **The Gaff's shot** (2026-11-23, `guns/gaff_shot.mp3`, the owner's `gaffShot.mp3`): `gaff_shot` replaces the borrowed pitched
 `stakegun_shot` on the Gaff harpoon cannon. Source was a 2 s stereo WAV at 40 kHz inside an `.mp3` name: averaged to mono at
 44.1 kHz, 141 ms lead-in cut, scaled -2.4 dB to avoid MP3 overshoot, faded out from 1.45 s to 1.709 s, peak at -0.5 dB (0 clipped),
