@@ -283,7 +283,7 @@ export default async function (host, { sleep, outDir }) {
     // ---- slow motion with its notice -----------------------------------------------------------------------------------
     await step('slowmo', async () => {
       const read = page => page.evaluate(() => { const { ctx } = window.__op2, w = ctx.coop.world; return { slowmo: +ctx.time.slowmo.toFixed(3), lines: [...w.slowNotice.lines], state: w.slowNotice.state, slows: w.slows.length }; });
-      await A.evaluate(() => { const { ctx, game } = window.__op2, chips = ctx.contracts.chips; if (game.state !== 'playing') game.setState('playing'); chips.rack.fit('focus', true); chips.meter = 1; chips.rest = 0; });
+      await A.evaluate(() => { const { ctx, game } = window.__op2, chips = ctx.contracts.chips; if (game.state !== 'playing') game.setState('playing'); chips.rack.fit('focus', true); chips.select('focus'); chips.meter = 1; chips.rest = 0; });
       await sleep(300);
       // Each page notes whether it ever slowed with no notice up.
       await everyone(page => page.evaluate(() => {
