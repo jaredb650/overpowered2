@@ -27,7 +27,8 @@ export const isSlowKind = (value: unknown): value is SlowKind => SLOW_KINDS.incl
  */
 export const SLOW: Readonly<Record<SlowKind, { scale: number; fadeIn: number; fadeOut: number; cap: number }>> = {
   focus: { scale: 0.35, fadeIn: 0.12, fadeOut: 0.5, cap: 4.5 },
-  slowmo: { scale: 0.25, fadeIn: 0.18, fadeOut: 0.5, cap: 5.5 },
+  // SLOWMO's longest run is Mk III: 5 s x 1.5 = 7.5 s, and the same small margin the others have.
+  slowmo: { scale: 0.25, fadeIn: 0.18, fadeOut: 0.5, cap: 7.75 },
   timeWarp: { scale: 0.25, fadeIn: 0.18, fadeOut: 0.5, cap: 5.5 },
   bossDeath: { scale: 0.4, fadeIn: 0.05, fadeOut: 0.6, cap: 9 },
 };

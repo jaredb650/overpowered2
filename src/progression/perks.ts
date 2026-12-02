@@ -72,6 +72,11 @@ export class PerkRunner {
     return baseSeconds * tierDurationScale(this.tierOf(id));
   }
 
+  /** How long this perk runs for this player right now: its base seconds scaled by the Mk tier of its implant. */
+  durationOf(id: EffectId): number {
+    return this.scaledDuration(id, EFFECTS[id].seconds);
+  }
+
   /** Extends an active effect's remaining time (e.g. Abattoir 3pc +1.5 s on sever). */
   extend(id: EffectId, seconds: number): void {
     const effect = this.pool.get(id);

@@ -11,7 +11,7 @@ import { Sonar } from './sonar';
 import { Chips } from './chips';
 import { TagChip } from './tag';
 import { ScrambleChip } from './scramble';
-import { BlinkChip, BulwarkChip, DecoyChip, PhaseChip, UplinkChip } from './chipsTactical';
+import { applyConcordatSonar, BlinkChip, BulwarkChip, DecoyChip, PhaseChip, UplinkChip } from './chipsTactical';
 import { BloodhoundChip, CookOffChip, DreadChip, StrafingRunChip } from './chipsCombat';
 
 class Contracts implements ContractSystem {
@@ -35,6 +35,8 @@ class Contracts implements ContractSystem {
   readonly radio: DefenseRadio | null;
   /** The Crucible's shop and its credits (shop/), where this page's Crucible sells its guns. */
   readonly shop: CrucibleShop | null;
+
+  private setClock = 0;
 
   constructor(private readonly ctx: Ctx) {
     this.sonar = new Sonar(ctx);
@@ -73,6 +75,12 @@ class Contracts implements ContractSystem {
   }
 
   update(): void {
+    // Maker-set bonuses on Sonar: re-read twice a second (resolving a set allocates), at once on the first frame.
+    this.setClock -= this.ctx.time.realDt;
+    if (this.setClock <= 0) {
+      this.setClock = 0.5;
+      applyConcordatSonar(this.ctx, this.chips, this.sonar);
+    }
     this.chips.update();
     // Tags and scrambles outlive the chip that made them, and show a teammate's on a screen without it: stepped fitted or not.
     this.tag.update(this.ctx.time.playerDt);

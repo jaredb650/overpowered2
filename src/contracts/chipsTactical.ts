@@ -11,6 +11,7 @@ import { CG, type Ctx, type PlayerDamage, type PlayerSystem } from '../core/cont
 import type { EnemyInstance } from '../core/gameplay';
 import type { ImplantId, MakerId } from '../progression/implants';
 import { WEAPONS } from '../weapons/data';
+import { SONAR } from './data';
 import { activeMakerSets, activeSynergies, type SynergyId } from '../progression/synergies';
 import { CHIPS, type Chips } from './chips';
 import { DecoyRegistry, ShieldRegistry, type DecoyTarget, type ShotShield } from '../core/targets';
@@ -644,6 +645,13 @@ export class BlinkChip {
 // =================================================================================================
 
 export const UPLINK_RADIUS = 24;
+
+/** Concordat Relay 2pc (implants-v2 section 5): Sonar goes 35% farther and cools 2 s sooner. It allocates, so callers throttle it. */
+export function applyConcordatSonar(ctx: Ctx, chips: Chips, sonar: Sonar): void {
+  const on = hasMakerTier(ctx, chips, 'concordat', 2);
+  sonar.rangeScale = on ? SONAR.concordatRange : 1;
+  sonar.cooldownCut = on ? SONAR.concordatCut : 0;
+}
 export const UPLINK_CHARGE_SHARE = 0.25;
 
 export class UplinkChip {
@@ -670,6 +678,11 @@ export class UplinkChip {
     return this.chips.rack.fitted.includes('uplink') || this.activeLeft > 0;
   }
 
+  /** Pulse reach: 24 m, +35% with the Concordat Relay 2pc. */
+  get radius(): number {
+    return UPLINK_RADIUS * (hasMakerTier(this.ctx, this.chips, 'concordat', 2) ? SONAR.concordatRange : 1);
+  }
+
   activate(): boolean {
     if (!this.ctx.player.alive) return false;
     this.activeLeft = CHIPS.uplink.duration;
@@ -683,11 +696,12 @@ export class UplinkChip {
     if (this.sonar.live > 0) this.sonar.live += 3;
 
     this.ctx.audio.play('sonar_ping', { unaffectedByTime: true });
-    this.ctx.render.sweep?.(this.ctx.player.eye, 0x44ffcc, 38, UPLINK_RADIUS);
+    const radius = this.radius;
+    this.ctx.render.sweep?.(this.ctx.player.eye, 0x44ffcc, 38, radius);
     this.ctx.hud.callout?.('UPLINK PULSE · +25% TEAM BRAIN CHIP CHARGE');
     this.ctx.events.emit('uplink:pulse', {
       origin: this.ctx.player.position.clone(),
-      radius: UPLINK_RADIUS,
+      radius,
       share: UPLINK_CHARGE_SHARE,
     });
     return true;

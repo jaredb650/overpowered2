@@ -2954,6 +2954,8 @@ page), and the others are trials. Cloudflare's free tier is the free option, so 
 
 ## Time: the team's slow motion
 
+**SLOWMO length (Implants v2).** A guest's request carries the perk's own length at its Mk tier (`progression.perkSeconds`: 5 / 6.25 / 7.5 s, plus a 0.25 s margin). The host clamps every request to the kind's cap: SLOWMO 7.75 s (the Mk III length), Time Warp 5.5 s, so a forged 20 s is cut short. The 12 s team budget and the down/dead rule are unchanged. Proof: `tools/scripts/coop-time-mk3.mjs` (`time-mk3` in coop-all).
+
 The owner's rule (decision 3 of the overhaul): **one player slows everyone, and every screen says who and with what. No slow-mo
 starts on any screen without that notice**, the causer's own screen included.
 

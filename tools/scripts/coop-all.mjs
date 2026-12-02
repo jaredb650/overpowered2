@@ -116,6 +116,7 @@ export const PROOFS = [
 
   // time: the team's slow motion
   P('time-team', 'time', 'coop-time-team', { count: 'COOP_PLAYERS', rtc: true, four: true, fourEnv: { COOP_ONLY: 'guest-focus,host-focus,both,perk,boss,dropped,budget,down' }, t: 700 }),
+  P('time-mk3', 'time', 'coop-time-mk3', { sim: null, t: 300, slow: true }),
   P('time-slowhost', 'time', 'coop-time-slowhost', { sim: null, t: 400, slow: true }),
   P('time-solo', 'time', 'coop-time-solo', { players: 1, transport: 'none', url: '/?contract=crucible&autostart=1', wait: 3000, sim: null, t: 300 }),
 

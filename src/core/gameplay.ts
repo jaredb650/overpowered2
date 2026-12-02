@@ -976,6 +976,8 @@ export interface ProgressionSystem extends GameSystem {
   /** Set while the player is choosing a strike position. */
   readonly targeting: CallInId | null;
   isActive(id: PerkId | PowerupId): boolean;
+  /** How long a perk runs for this player, seconds, at the Mk tier of its implant. */
+  perkSeconds?(id: PerkId | PowerupId): number;
   /** Forces a perk on, for tests and debug. */
   grant(id: PerkId | PowerupId): void;
   grantCallIn(id: CallInId): void;

@@ -214,6 +214,11 @@ class Progression implements ProgressionSystem {
     return this.perks.isActive(id);
   }
 
+  /** How long a perk runs for this player, seconds: its base length times the Mk tier of its implant (SLOWMO 5 / 6.25 / 7.5). */
+  perkSeconds(id: PerkId | PowerupId): number {
+    return this.perks.durationOf(id);
+  }
+
   grant(id: PerkId | PowerupId): void {
     this.perks.grant(id);
   }

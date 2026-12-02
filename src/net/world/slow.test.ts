@@ -19,7 +19,8 @@ describe("the team's slow-mo rules (the host's board)", () => {
     for (const kind of ['focus', 'slowmo', 'timeWarp', 'bossDeath'] as const) expect(SLOW[kind].fadeOut).toBeGreaterThanOrEqual(0.5);
     // A request outlives what single player gives it by half a second at most: a dropped player cannot hold the world slow.
     expect(SLOW.focus.cap).toBe(FOCUS.seconds + 0.5);
-    expect(SLOW.slowmo.cap).toBe(EFFECTS.slowmo.seconds + 0.5);
+    // SLOWMO's longest run is Mk III (x1.5, progression/implants.ts tierDurationScale) plus the same small margin.
+    expect(SLOW.slowmo.cap).toBe(EFFECTS.slowmo.seconds * 1.5 + 0.25);
     expect(SLOW.timeWarp.cap).toBe(EFFECTS.timeWarp.seconds + 0.5);
   });
 
@@ -198,5 +199,24 @@ describe("the host's delayed work (T2)", () => {
     expect(fired).toBe(2);
     later.update(500);
     expect(fired).toBe(3);
+  });
+
+  it('holds a SLOWMO request for the length asked (Mk I 5 s, Mk III 7.5 s), and clamps a forged one to the Mk III length', () => {
+    const lengths = [5.25, 7.75].map(seconds => {
+      const board = new SlowBoard();
+      board.request(0, 1, 'slowmo', true, seconds);
+      let slowFor = 0;
+      run(board, 0, 12, () => { if (board.list.length > 0) slowFor += 0.1; });
+      return slowFor;
+    });
+    expect(lengths[0]).toBeCloseTo(5.25, 0);
+    expect(lengths[1]).toBeCloseTo(7.75, 0);
+    expect(lengths[1]! - lengths[0]!).toBeGreaterThan(2);
+    const forged = new SlowBoard();
+    forged.request(0, 1, 'slowmo', true, 20);
+    expect(forged.list[0]!.total).toBe(SLOW.slowmo.cap * 1000);
+    const forgedWarp = new SlowBoard();
+    forgedWarp.request(0, 1, 'timeWarp', true, 20);
+    expect(forgedWarp.list[0]!.total).toBe(SLOW.timeWarp.cap * 1000);
   });
 });

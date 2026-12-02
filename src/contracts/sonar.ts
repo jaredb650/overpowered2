@@ -56,6 +56,10 @@ export class Sonar implements SonarState {
   limit: number = SONAR.cooldown;
   /** Cooldown scale multiplier (e.g. 0.75 with Vernier 2pc). */
   cooldownScale = 1;
+  /** Concordat Relay 2pc: the ring goes this much farther (1.35) and lasts this much longer. Set by `applyConcordatSonar`. */
+  rangeScale = 1;
+  /** Concordat Relay 2pc: seconds off the cooldown (2). */
+  cooldownCut = 0;
   /** Seconds since the key last started a ping. */
   private since = Infinity;
   /** Seconds left of the hand reaching the helmet. */
@@ -118,7 +122,7 @@ export class Sonar implements SonarState {
     const { enemies, time } = this.ctx;
     const dt = time.playerDt;
     this.since += dt;
-    this.limit = sonarCooldown(enemies.remaining);
+    this.limit = Math.max(SONAR.minCooldown, sonarCooldown(enemies.remaining) - this.cooldownCut);
     if (press) this.press();
     if (this.lead > 0) {
       this.lead -= dt;
@@ -153,7 +157,7 @@ export class Sonar implements SonarState {
     this.origin.copy(from ?? player.eye);
     this.live = SONAR.reveal;
     world.bounds.getSize(_size);
-    const reach = Math.hypot(_size.x, _size.z) * SONAR.sweepShare;
+    const reach = Math.hypot(_size.x, _size.z) * SONAR.sweepShare * this.rangeScale;
     this.speed = reach / SONAR.sweepSeconds;
     audio.play('sonar_ping', { unaffectedByTime: true });
     render.sweep(this.origin, SONAR.ringColor, this.speed, reach);
