@@ -23,13 +23,13 @@ the contact on the drawn mesh with the centre of the wound on that mesh or the r
 
 | Result | Old | Precise |
 |---|---:|---:|
-| Missed marks | 583 (53.2%) | 0 |
-| Marks over 2 cm away | 154 | 0 |
-| Median / worst distance among marks | 0.32 / 70.63 cm | both under 1 mm |
+| Missed marks | 596 (54.4%) | 0 |
+| Marks over 2 cm away | 152 | 0 |
+| Median / worst distance among marks | 0.41 / 65.48 cm | both under 1 mm |
 
-Of the 583 missing centres, 489 used the far material, 56 wound slots did not project onto skin, and 38 landed under visible
+Of the 596 missing centres, 472 used the far material, 50 wound slots did not project onto skin, and 74 landed under visible
 kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were over 2 cm from the visible contact.
-The new run placed 1,022 skin marks and 74 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
+The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
 The host wrote the same entry point within a millimetre in the two-player proof.
 
 ## Public API
