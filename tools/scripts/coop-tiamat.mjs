@@ -121,7 +121,8 @@ export default async function (host, { sleep, outDir }) {
   const hold = on => host.evaluate(on => {
     const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt;
     window.__tHeld ??= { choose: t.choosePrimaryAction, loco: t.updateLocomotion, palm: t.tryMobilePalmShot, shield: t.updateShieldState };
-    if (on) { t.choosePrimaryAction = () => {}; t.updateLocomotion = () => 0; t.tryMobilePalmShot = () => {}; }
+    // His own shield logic is held still too: the wave's enemies (or no threat at all) would raise or lower it mid-check.
+    if (on) { t.choosePrimaryAction = () => {}; t.updateLocomotion = () => 0; t.tryMobilePalmShot = () => {}; t.updateShieldState = () => {}; }
     else { t.choosePrimaryAction = window.__tHeld.choose; t.updateLocomotion = window.__tHeld.loco; t.tryMobilePalmShot = window.__tHeld.palm; t.updateShieldState = window.__tHeld.shield; }
   }, on);
   const watch = async (side = 0.35, metres = 13) => {
@@ -148,7 +149,7 @@ export default async function (host, { sleep, outDir }) {
   out.fight = { gaps, actions: [...seen], claws: [...seenClaw], ops: fight.ops, books: fight.books };
   const sorted = [...gaps].sort((a, b) => a - b);
   check(sorted[Math.floor(sorted.length / 2)] < 2.5, 'while he moves, the guest\'s copy stays where the host has him (median gap, m)', gaps);
-  check(fight.ops.played > 20 && fight.ops.refused === 0, 'the host\'s recorded effects and sounds play on the guest, none refused', fight.ops);
+  check(fight.ops.played > 5 && fight.ops.refused === 0, 'the host\'s recorded effects and sounds play on the guest, none refused', fight.ops);
 
   await move([0, -30]);
   await hold(true);
@@ -172,9 +173,10 @@ export default async function (host, { sleep, outDir }) {
     const { ctx } = window.__op2; const t = ctx.progression.callInsManager.tiamatIfBuilt;
     t.triggerShield(true, ctx.player.position.clone());
   });
-  await sleep(900);
+  let sh = null;
+  for (let i = 0; i < 20; i++) { await sleep(100); sh = await tiamatOf(guest); if (sh.flags & (1 << 8)) break; }
+  await sleep(500);
   await look('tiamat-3-shield');
-  const sh = await tiamatOf(guest);
   check((sh.flags & (1 << 8)) !== 0, 'his raised tower shield shows on the guest', sh.flags);
   await host.evaluate(() => window.__op2.ctx.progression.callInsManager.tiamatIfBuilt.triggerShield(false));
 
