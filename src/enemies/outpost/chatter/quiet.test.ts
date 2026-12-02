@@ -117,9 +117,10 @@ describe('small talk', () => {
     // And the chat is over.
     f.run(10, f.w.now);
     expect(kinds(f.heard).filter(k => k === 'smallTalkMore' || k === 'smallTalkEnd').length).toBeLessThanOrEqual(1);
-    // The squad's loss path asks for it first.
+    // The squad's loss path asks for it first, before the leader's line and before grief (review56.test.ts plays it out).
     const squadSrc = readFileSync('src/enemies/outpost/squad.ts', 'utf8');
-    expect(squadSrc).toMatch(/quiet\.cutShort\(dead\) && !o\.comms\.talk\?\.witness\.grief/);
+    expect(squadSrc).toMatch(/const cut = o\.comms\.talk\?\.quiet\.cutShort\(dead\)/);
+    expect(squadSrc).toMatch(/!cut && !o\.comms\.talk\?\.witness\.grief/);
   });
 
   it('has a line for every step of every script, said only by a man who is Fine', () => {

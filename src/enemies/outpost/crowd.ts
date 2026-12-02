@@ -50,7 +50,8 @@ export const NOTE_KINDS: readonly NoteKind[] = ['shots', 'land', 'slam', 'pickup
 
 export interface Note {
   kind: NoteKind;
-  /** shots: how many since the last note. land: the impact. slam: its radius. hurt: the damage, with `left` the health left of 1. */
+  /** shots: how many since the last note. land: the impact. slam: its radius. hurt: the damage, with `left` the health left of 1;
+   *  on shots, `left` is the share of them that were loud (unsuppressed; 1 when not sent). */
   n: number;
   /** shots: the weapon. pickup: its kind. hurt: what did it. */
   what: string;

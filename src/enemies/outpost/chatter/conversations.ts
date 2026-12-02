@@ -200,6 +200,11 @@ interface Step {
   patience: number;
   /** The line the rest hangs on (a report, a sighting): left out, the conversation ends rather than answer nothing. */
   essential: boolean;
+  /**
+   * Said in its own turn, not as an answer: it waits for the shared radio net and the line gap like any call (a briefing's
+   * opening report). Answers (every other step) go straight after the line before them.
+   */
+  turn: boolean;
 }
 
 export type ConvoId =
@@ -282,6 +287,18 @@ export class Convo {
    */
   target: PlayerSystem | null = null;
   aimed = false;
+  /**
+   * Still worth saying: asked before every step (a briefing while the squad has no contact and the wave is the one it is about,
+   * a stealth ladder while nobody has raised the alarm, the Office's room while he is still in it). False ends it, unsaid.
+   */
+  apt: ((c: Convo) => boolean) | null = null;
+  /** Called after each line said (the Office spends its room once the opener is really said). */
+  onLine: ((c: Convo) => void) | null = null;
+  /** The line in the air: who says it (and his body's uid), and when it began and ends, so an interruption can cut it. */
+  lastBy: Soldier | null = null;
+  lastUid = -1;
+  lastFrom = 0;
+  lastUntil = 0;
 
   get a(): Soldier | null {
     return this.ra && this.ra.e.uid === this.ua ? this.ra : null;
@@ -338,6 +355,11 @@ export class Convo {
     }
     this.target = null;
     this.aimed = false;
+    this.apt = null;
+    this.onLine = null;
+    this.lastBy = null;
+    this.lastUid = -1;
+    this.lastFrom = this.lastUntil = 0;
     this.dead = null;
     this.squad = null;
     this.count = this.at = 0;
@@ -373,6 +395,7 @@ export class Convo {
     s.personal = opts.personal ?? false;
     s.patience = opts.patience ?? 0;
     s.essential = opts.essential ?? false;
+    s.turn = opts.turn ?? false;
   }
 
   role(r: Role): Soldier | null {
@@ -381,7 +404,7 @@ export class Convo {
 }
 
 function blankStep(): Step {
-  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, whoUid: -1, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false };
+  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, whoUid: -1, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false, turn: false };
 }
 
 interface Thrown {
@@ -603,6 +626,12 @@ export class Conversations {
         return;
       }
       const step = c.steps[c.at]!;
+      // No longer worth saying (contact, an alarm, another wave, he left the room): it ends here.
+      if (c.apt && !c.apt(c)) {
+        this.stats.dropped++;
+        c.clear();
+        return;
+      }
       // Waiting for its moment ("...Amend that." once the howitzer has gone off): never longer than its own limit.
       if (step.waitFor && !c.resume && !step.waitFor(c)) {
         if (c.holdFrom < 0) c.holdFrom = now;
@@ -669,7 +698,7 @@ export class Conversations {
         }
         const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
         this.speaking = true;
-        until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, true);
+        until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, !step.turn);
       } finally {
         this.speaking = false;
         if (aim) this.o?.focus?.(null);
@@ -696,11 +725,16 @@ export class Conversations {
       if (this.log.length > 200) this.log.splice(0, 100);
       this.log.push({ id: c.id, kind, at: now });
       c.said++;
+      c.lastBy = by!;
+      c.lastUid = by!.e.uid;
+      c.lastFrom = now;
+      c.lastUntil = until;
       c.waitFrom = -1;
       if (c.resume) c.resume = false;
       else c.at++;
       const next = c.at < c.count ? c.steps[c.at]! : null;
       c.nextAt = until + 0.2 + Math.random() * 0.4 + (next?.pause ?? 0);
+      c.onLine?.(c);
       return;
     }
     c.clear();
@@ -720,6 +754,11 @@ export class Conversations {
     }
     if (typeof o?.focus === 'function') o.focus(t);
     return true;
+  }
+
+  /** The conversation's line still in the air stops mid-word (small talk interrupted by a shot): that line only. */
+  cutSaying(c: Convo): void {
+    if (c.lastBy && this.w.now < c.lastUntil) this.comms.cutLine(c.lastBy.e, c.lastUid, c.lastFrom);
   }
 
   /** Able to say this, now. `quiet`: a man keeping silence may still say it (small talk, the stealth ladder). */

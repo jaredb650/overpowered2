@@ -309,8 +309,10 @@ mid-word; his friend reacts.
 
 **New lines first.** `HeardRows` remembers, across sessions, which rows this profile has heard: the row ids in localStorage
 (`op2.chatter.heard.v1`, one id a line, oldest first, at most `HEARD_CAP` 6000, more than the table's 2,567 rows; ids the table no
-longer has are dropped on load). Comms records every row on the feed (`comms:line`, host and guest alike) unless the chatter text is
-Off and the voices are off too (nothing could be heard), and writes at most every 5 s of game time (and on a reset). Every storage
+longer has are dropped on load). A row is heard when this screen presents it: `ui/Hud.ts` marks it (`presented`) only when it was
+shown on the feed or its take started playing (text Off with no take, out of earshot or a full voice pool: not heard), on the host
+and a guest alike. Storage is written at most every 5 s (the HUD's frame clock, `HeardRows.update`), on a reset, and when the page is
+hidden or goes away (`pagehide`, `visibilitychange`); a write that fails stays pending. Every storage
 access is in try/catch: nothing stored, a private window, a full or blocked storage, or none at all (the tests: `heardRows()` is
 null) all work, and then the picker is exactly as before. In `ChatterMemory.pick`, among the rows that tie for best and are open:
 first a row never heard on this profile (weighted at random), then a row not said this run, then the one said longest ago. It
@@ -376,6 +378,44 @@ wave 1 stored 11 row ids.
 Tests: `chatter/review.test.ts` (one case per fix). Co-op proof `tools/scripts/coop-chatter-review.mjs` (`coop-all.mjs --only
 chatter-review`): "Where is he?" about a guest east of the asker with the host west, the guest's stim and slam remarked on, and a
 prisoner talking once while his squad is mid-line, each heard the same on the guest's screen.
+
+## The review of stages 5 and 6 (fixes)
+
+- **Still worth saying** (`Convo.apt`, asked before every step; false ends it unsaid): a briefing only while it is the wave it is
+  about and its squad has no contact (no man of it sees him, none did in the last 3 s); a squad that walks in with him in sight
+  does not start one (it waits, and lapses after `BRIEF_WAIT`). A stealth ladder only while none of its guards is alert and there
+  is no lockdown (outside stealth mode: the squad has not seen him since). The Office's opener only while he is still in that room.
+- **The briefing's report waits for the air**: a step with `turn` is said in its own turn (the radio net's reservation and the line
+  gap), not as an answer; the briefing's opening report is one. Its answers still follow it at once.
+- **Small talk cut short**: `squad.ts onLoss` asks `Quiet.cutShort` first, for a leader too (his friend's reaction in place of
+  "Leader down"; the new leader still takes command), and only once a line of the chat was said (`Convo.said`).
+- **Small talk stops mid-word**: whatever ends it (a shot, a hit, a fight called) cuts the line in the air (`Conversations.cutSaying`:
+  that line, by uid and start). A guest's loud shots end it too: the guest's `shots` note carries the share that were loud in
+  `left` (left out when all were, 0 when all were suppressed), and `Outpost.told` calls `Quiet.heardShot` when it is above 0.
+- **Co-op cut**: a guest's `chatcut` for a man it killed itself (its predicted kill took him off the drawn ones) reaches his kept
+  body (`Replicas.body`), as a burnt man's last words do.
+- **The briefing's facts are the wave's own**: the tally counts from `wave:start` to `wave:clear` and is kept at the clear (a call-in
+  in the break counts for nobody; without a clear, at the next start as before). The gear named is the known gear with the most
+  kills in that wave (`killsFrom`), not over the match. "Nobody came back" (`lostMany`) needs `LOST_MANY` dead and a wipe: no
+  prisoner taken and no man of the side alive at the end (`WaveTally.wiped`); otherwise the count. The "one more thing" is left out
+  when its speaker has no row for it in his condition.
+- **Heard where presented, once-ever on each screen**: see stage 6 above; `presentable` keeps a once-ever gag this profile has heard
+  off the feed and out of the ears even when a co-op host (who never heard it) picks it.
+- **The Office**: each man who sees a player looks up the room of the player he sees (`e.quarry`; alone, the player), so a guest in
+  Records is called in Records. The room and the 45 s gap are spent when the opener is said (`Convo.onLine`), not when it opens.
+  (The light-line gap of 25 s is still spent at the open, as for every light conversation.)
+- **Jokes**: 20 more stage 5 rows marked `joke: true` (Fine only): the Veteran's rats, the Rookie's "I definitely heard something",
+  the Stickler's logged nothing, his rats and forms in the ladder and the briefing, the Rookie's "Mostly sure", "The number one?",
+  the deadpan briefing asides (mounted gun by hand, the sword "Still.", the shovel, the nuke "Had.", orbit "Somehow.", helicopters
+  "Plural.", the walking tank, the big friend, "Correction: men.", surrender not authorised) and the break room's kettle. The straight
+  rows stay for a hurt man; no text changed.
+- **A cornered man's taunt**: the bravado taunt rows (`bravado: true`) are allowed for a broken man too (flight.ts `standOff` asks
+  for them of a cornered man, whom the table calls broken); his ordinary taunts stay shut.
+
+Tests: `chatter/review56.test.ts` (one case per finding; 21 of its 25 fail on the code before these fixes; of the other four, three prove
+finding 1 was already fixed by the previous review: a recycled soldier never answers a briefing, a ladder or an Office remark, and is
+not "cut short"; the fourth is the control, a suppressed shot leaving small talk alone)
+and `net/world/crowd.test.ts` (the loud share).
 
 ## Testing
 

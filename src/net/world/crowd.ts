@@ -52,6 +52,8 @@ export class Crowd implements WorldModule {
   /** Guest: shots and damage since the last note of each. */
   private shots = 0;
   private shotWith = '';
+  /** Of `shots`, the unsuppressed ones (the host's small talk stops for a loud shot only). */
+  private loud = 0;
   private readonly shotAt = new THREE.Vector3();
   private hurt = 0;
   private gatherAt = 0;
@@ -76,6 +78,7 @@ export class Crowd implements WorldModule {
     }
     w.listen('weapon:fired', f => {
       this.shots++;
+      if (!f.suppressed) this.loud++;
       this.shotWith = f.weapon;
       this.shotAt.copy(f.origin);
     });
@@ -174,9 +177,10 @@ export class Crowd implements WorldModule {
     if (now < this.gatherAt) return;
     this.gatherAt = now + GATHER * 1000;
     const { player } = this.w.ctx;
-    if (this.shots > 0) this.tell('shots', this.shots, this.shotWith, this.shotAt);
+    // `left` on shots: the share that were loud (left out when all were; 0 when every one was suppressed).
+    if (this.shots > 0) this.tell('shots', this.shots, this.shotWith, this.shotAt, this.loud < this.shots ? this.loud / this.shots : undefined);
     if (this.hurt > 0) this.tell('hurt', this.hurt, '', player.position, player.maxHealth > 0 ? player.health / player.maxHealth : 1);
-    this.shots = this.hurt = 0;
+    this.shots = this.hurt = this.loud = 0;
   }
 
   /** Host: replay active jammer / cold / floor state to a joining or reconnecting guest. */

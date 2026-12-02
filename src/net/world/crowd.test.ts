@@ -66,6 +66,20 @@ describe('every player, for the enemy side', () => {
     expect(g.relay.sent('note')).toHaveLength(1);
   });
 
+  it('a guest\'s shots carry the share that were loud: the host\'s men stop their small talk for a loud one only', () => {
+    const g = game(1);
+    const guest = g.guests[0]!;
+    guest.player.position.set(20, 0, 5);
+    const fire = (suppressed: boolean) => guest.ctx.events.emit('weapon:fired', { weapon: 'smg', origin: new THREE.Vector3(20, 1.5, 5), dir: new THREE.Vector3(0, 0, -1), suppressed } as never);
+    fire(false);
+    for (let i = 0; i < 3; i++) fire(true);
+    g.step();
+    expect(g.host.heard[0]).toMatchObject({ kind: 'shots', n: 4, left: 0.25 });
+    for (let i = 0; i < 2; i++) fire(true);
+    g.step();
+    expect(g.host.heard[1]).toMatchObject({ kind: 'shots', n: 2, left: 0 });
+  });
+
   it('a landing, a slam, a pickup, a sonar ping, a reload and being hurt are each told', () => {
     const g = game(1);
     const guest = g.guests[0]!;

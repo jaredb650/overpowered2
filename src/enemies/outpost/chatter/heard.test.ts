@@ -170,9 +170,12 @@ describe('once a match, once ever', () => {
 });
 
 describe('the chatter setting', () => {
-  it('Comms reads "Off" as the settings do (a line nobody can read or hear is not heard)', async () => {
-    const { CHATTER_OFF } = await import('../../../ui/settings');
-    const src = readFileSync('src/enemies/outpost/comms.ts', 'utf8');
-    expect(src).toContain(`const CHATTER_OFF = ${CHATTER_OFF};`);
+  it('a row is heard where it is presented: the HUD marks it only when it was shown or played (a line nobody can read or hear is not heard)', () => {
+    // Comms no longer marks a row on its way out (review of stages 5 and 6, finding 7); review56.test.ts plays the helpers out.
+    const comms = readFileSync('src/enemies/outpost/comms.ts', 'utf8');
+    expect(comms).not.toMatch(/\.hear\(/);
+    const hud = readFileSync('src/ui/Hud.ts', 'utf8');
+    expect(hud).toContain('if (fresh && chatter !== CHATTER_OFF)');
+    expect(hud).toContain('if (!isAlly && (shown || played)) presented(e.row);');
   });
 });

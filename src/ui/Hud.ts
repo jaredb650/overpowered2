@@ -56,6 +56,7 @@ import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
 import type { ShopId } from '../contracts/defense/data';
+import { heardRows, presentable, presented } from '../enemies/outpost/chatter/heard';
 
 /** What the HUD needs from core/Game.ts. Read lazily, because Game publishes itself after systems are built. */
 export interface GameHost {
@@ -114,6 +115,8 @@ export class Hud implements HudSystem {
   private bubbles: Bubbles;
   private grenadeWarn: GrenadeWarn;
   private voices: ChatterVoices;
+  /** This profile's heard chatter rows (null without storage). */
+  private readonly heardRows = heardRows();
   private boss: BossBar;
   private bannerLanes: Banner;
   private scope: Scope;
@@ -349,13 +352,19 @@ export class Hud implements HudSystem {
     events.on('badlands:customize_frame', e => this.openFrameFromTerminal(e.onDone));
     events.on('comms:line', e => {
       const isAlly = e.kind === 'ally' || e.ally === true;
+      // A once-ever gag this profile has heard is not shown or played again, whoever picked it (a co-op host who never heard it).
+      const fresh = isAlly || presentable(e.row);
       const chatter = isAlly ? 0 : this.settings.chatter;
-      if (chatter !== CHATTER_OFF) {
+      let shown = false;
+      if (fresh && chatter !== CHATTER_OFF) {
         const color = isAlly ? 'var(--friend)' : COMMS_FEAR.has(e.kind) ? 'var(--amber)' : 'var(--cold)';
         this.comms.push(e.text, color, e.speaker ?? e.squad, e.enemy ?? e.speaker);
         if (chatter === CHATTER_BUBBLES) this.bubbles.say(e, color);
+        shown = true;
       }
-      if (!isAlly || (e.row !== undefined && e.row >= 0) || Boolean(e.clip)) this.voices.say(e);
+      const played = fresh && (!isAlly || (e.row !== undefined && e.row >= 0) || Boolean(e.clip)) && this.voices.say(e);
+      // Heard only when it reached the player, on the feed or in his ears (new lines first; a once-ever gag spent).
+      if (!isAlly && (shown || played)) presented(e.row);
       // A critical warning gets a cue whatever the setting: the player has to act on it.
       if (e.kind === 'flash' && e.enemy) this.bubbles.warn(e.position, 'FLASH INCOMING');
       if (e.kind === 'fakeOut' && e.enemy) this.bubbles.warn(e.position, 'GRENADE', 1.4);
@@ -714,6 +723,8 @@ export class Hud implements HudSystem {
   update(): void {
     const ctx = this.ctx;
     const dt = ctx.time.realDt;
+    // Rows heard inside the write window reach storage once it has passed.
+    this.heardRows?.update(dt);
     const game = this.game;
     const playing = game?.state === 'playing';
 

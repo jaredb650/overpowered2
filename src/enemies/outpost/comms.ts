@@ -32,9 +32,6 @@ import { personalityOf } from './chatter/personality';
 import { Conversations } from './chatter/conversations';
 import { heardRows } from './chatter/heard';
 
-/** The chatter setting's "Off" (ui/settings.ts CHATTER_OFF; not imported: that module pulls in the gore and render tuning). */
-const CHATTER_OFF = 2;
-
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
   fix: 24, contact: 4, lost: 8, noise: 10, moving: 5, covering: 6, reloading: 4, flanking: 8, fear: 7, panic: 5, surrender: 6, regroup: 6, fallback: 6,
@@ -251,21 +248,11 @@ export class Comms {
       this.manAt.delete(k.enemy.uid);
     });
     burnSpeech.say = (concept, e) => this.burnLine(concept, e);
-    // New lines first (stage 6): a row on the feed or in his ears is heard, on the host and on a guest alike.
-    events.on('comms:line', l => this.heard(l.row));
+    // New lines first (stage 6): a row is heard when this screen shows or plays it (ui/Hud.ts, chatter/heard.ts `presented`),
+    // on the host and on a guest alike; what the picker said this run is its own (`memory.said`).
     events.on('enemy:hit', h => {
       if (h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
     });
-  }
-
-  /** The player heard this row, if he can hear or read the chatter at all; written to storage at most every few seconds. */
-  private heard(row: number | undefined): void {
-    const h = this.memory.heard;
-    if (!h || row === undefined || row < 0 || row >= RULES.length) return;
-    const settings = (this.w.ctx.hud as { settings?: { chatter?: number; voices?: number } } | undefined)?.settings;
-    if (settings && (settings.chatter ?? 0) >= CHATTER_OFF && (settings.voices ?? 1) <= 0) return;
-    h.hear(row);
-    h.flush(this.w.now);
   }
 
   reset(): void {

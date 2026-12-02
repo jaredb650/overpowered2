@@ -156,15 +156,27 @@ export class Quiet {
     this.endChat();
   }
 
+  /**
+   * Co-op host: a guest fired a loud shot (Outpost.told 'shots', the guests' own `weapon:fired` never reaches the host): the
+   * same as the host's own unsuppressed shot.
+   */
+  heardShot(): void {
+    if (this.host) this.trouble();
+  }
+
   /** The small talk now running, if it is still the one that was opened. */
   private live(): Convo | null {
     const c = this.chat;
     return c && c.live && c.id === 'smallTalk' && c.serial === this.chatSerial ? c : null;
   }
 
+  /** The chat ends, and the line in the air with it, mid-word: nobody finishes a sentence about pensions through gunfire. */
   private endChat(): void {
     const c = this.live();
-    if (c) c.clear();
+    if (c) {
+      this.talk.cutSaying(c);
+      c.clear();
+    }
     this.chat = null;
   }
 
@@ -270,6 +282,12 @@ export class Quiet {
   cutShort(dead: Soldier | null): boolean {
     const c = this.live();
     if (!this.host || !c || !dead || (c.a !== dead && c.b !== dead)) return false;
+    // Nobody had said a word yet (the opener still waiting its squad's turn): there was no chat to cut short.
+    if (c.said === 0) {
+      c.clear();
+      this.chat = null;
+      return false;
+    }
     const other = c.a === dead ? c.b : c.a;
     const snap: DeadSnap = snapDead(dead, other);
     c.clear();
@@ -321,6 +339,10 @@ export class Quiet {
     if (!c) return false;
     c.quiet = true;
     c.c = lead;
+    // Only while nobody has raised the alarm: a guard gone from suspicious to alert does not finish "Probably nothing."
+    const q = s.squad;
+    const seen = q.seenAt;
+    c.apt = () => !this.alarmed(o, q, seen);
     c.nextAt = Math.max(this.w.now, from + 0.3);
     if (ask) c.step('a', 'heardThat', { essential: true, flags: () => flags, patience: 2 });
     if (b) c.step('b', 'heardReply', { personal: true, flags: () => flags, patience: 3 });
@@ -345,6 +367,21 @@ export class Quiet {
     flags.stale = this.w.now - fellAt > STALE_BODY;
     const dead = tag && typeof tag === 'object' && 'buddyOf' in tag ? (tag as DeadSnap) : null;
     if (this.talk.comms.say('bodyFound', s, dead, { flags, noQueue: true, quiet: true }) >= 0) this.stats.bodies++;
+  }
+
+  /**
+   * The squad has the player now: seen since `seen` (outside stealth mode, a man of it sees him), or in stealth mode any of its
+   * guards is alert or the map is in lockdown.
+   */
+  private alarmed(o: Outpost, q: OutpostSquad, seen: number): boolean {
+    if (o.isStealthMode === true) {
+      if (o.stealth.lockdown) return true;
+      for (const m of q.members) if (o.stealth.getAgent(m.e.uid)?.state === 'alert') return true;
+      return false;
+    }
+    if (q.seenAt > seen) return true;
+    for (const m of q.members) if (m.fighting && m.sees) return true;
+    return false;
   }
 
   private soldier(o: Outpost, uid: number): Soldier | null {

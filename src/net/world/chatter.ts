@@ -66,7 +66,9 @@ export class Chatter {
     w.router.guest('chatter', value => this.hear(value));
     w.router.guest('chatcut', value => {
       if (!Number.isInteger(value.at) || value.at < 0) return;
-      const enemy = value.uid ? replicas.enemy(value.uid) ?? null : null;
+      // A man this guest just killed (its own predicted kill) has left the drawn ones before the host's cut arrives: his kept
+      // body is still the one whose line is on the feed and in the ears.
+      const enemy = value.uid ? replicas.enemy(value.uid) ?? replicas.body(value.uid) ?? null : null;
       const speaker = !value.uid && typeof value.speaker === 'string' && value.speaker.length <= 40 ? value.speaker : null;
       if (enemy || speaker) w.ctx.events.emit('comms:cut', { enemy, ...(speaker ? { speaker } : {}), at: value.at, radio: value.radio === true });
     });

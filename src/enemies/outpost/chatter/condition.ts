@@ -140,9 +140,11 @@ export function rowMask(r: ChatterRule): number {
   for (const k in r.criteria) if (r.criteria[k] && CONDITION_FLAGS.has(k)) own |= B[k as SpeakerCondition];
   if (own) return own;
   let m = conceptMask(r.concept);
+  // The bravado tell ("Is that all you got?") is a man whose nerve is going: hurt or broken, never dazed or down. A cornered man
+  // (broken by the table) taunting in his stand-off (flight.ts standOff) says these and only these of the taunts.
+  const bravado = r.concept === 'taunt' && r.criteria.bravado === true;
+  if (bravado) m |= B.broken;
   if (r.emotion === 'cocky' || r.emotion === 'defiant') {
-    // The bravado tell ("Is that all you got?") is a man whose nerve is going: hurt or broken, never dazed or down.
-    const bravado = r.concept === 'taunt' && r.criteria.bravado === true;
     m &= ACT[r.concept] ?? (bravado ? B.fine | B.hurt | B.broken : B.fine);
   }
   // A joke is for a man who is Fine, whatever emotion its delivery is tagged with: a row marked `joke`, and every Wiseguy row

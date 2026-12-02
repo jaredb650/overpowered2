@@ -446,6 +446,8 @@ export class Outpost {
     switch (note.kind) {
       case 'shots':
         this.noise(note.at, isMelee(note.what) ? BLADE_NOISE : SHOT_NOISE);
+        // A loud one ends any small talk, as the host's own unsuppressed shot does (`left`: the share that were loud).
+        if (note.left > 0) this.comms.talk.quiet.heardShot();
         break;
       case 'land':
         this.noise(note.at, clamp(note.n, 0, 40) * LANDING_NOISE);

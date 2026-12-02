@@ -7,6 +7,11 @@
  *
  * It also gives `once: 'ever'` its meaning: a row heard once on this profile is never picked again (the best rare gags).
  *
+ * "Heard" means presented on this screen: shown on the feed or played aloud (ui/Hud.ts asks `presentable` before it shows a line
+ * and calls `presented` after). A row the host chose that this profile already heard as a once-ever gag is not presented again
+ * (a co-op guest in a second host's lobby), and a row nobody could read or hear (text off, no take, out of earshot) is not
+ * spent. What the picker said this run (`ChatterMemory.said`, 'match') is kept apart, by the picker.
+ *
  * Every storage access is wrapped: nothing stored, a private window, a full or blocked storage, or no storage at all (the tests)
  * all work. Without storage there is no memory across sessions, and the picker behaves as it always did; a `once: 'ever'` row
  * is then once a match.
@@ -35,6 +40,8 @@ export class HeardRows {
   private readonly order: number[] = [];
   private dirty = false;
   private flushAt = -Infinity;
+  /** Seconds this memory has been updated for (`update`): its own clock for the write throttle. */
+  private clock = 0;
 
   constructor(private readonly storage: HeardStorage | null) {
     if (!storage) return;
@@ -68,19 +75,58 @@ export class HeardRows {
     this.dirty = true;
   }
 
-  /** Writes what is new, at most every `FLUSH_EVERY` s of `now`; `force` writes now (a run ending). */
+  /** True while something heard has not been written yet. */
+  get pending(): boolean {
+    return this.dirty;
+  }
+
+  /**
+   * Writes what is new, at most every `FLUSH_EVERY` s of `now`; `force` writes now (a run ending, the page going away) and
+   * leaves the throttle as it was. A write that fails keeps it pending, for the next try.
+   */
   flush(now: number, force = false): void {
     if (!this.dirty || !this.storage || (!force && now < this.flushAt)) return;
-    this.flushAt = now + FLUSH_EVERY;
-    this.dirty = false;
+    if (!force) this.flushAt = now + FLUSH_EVERY;
     let text = '';
     for (let k = 0; k < this.order.length; k++) text += (k > 0 ? '\n' : '') + RULES[this.order[k]!]!.id;
     try {
       this.storage.setItem(KEY, text);
+      this.dirty = false;
     } catch {
-      // Full, blocked or gone: the memory lives on for this session only.
+      // Full, blocked or gone: still pending; the memory lives on for this session at least.
     }
   }
+
+  /** Every frame (ui/Hud.ts, real seconds): a row heard inside the write window is written once the window has passed. */
+  update(dt: number): void {
+    this.clock += dt;
+    if (this.dirty) this.flush(this.clock);
+  }
+
+  /** Writes what is pending when the page is hidden or goes away (a reload, a closed tab), whatever the throttle says. */
+  watchPage(target: { addEventListener(type: string, run: () => void): void } | null, doc: { visibilityState?: string } | null = null): void {
+    if (!target) return;
+    target.addEventListener('pagehide', () => this.flush(0, true));
+    if (doc) target.addEventListener('visibilitychange', () => {
+      if (doc.visibilityState === 'hidden') this.flush(0, true);
+    });
+  }
+
+  /** False for a once-ever row this profile has already heard: it is not shown or played again (the host may not know). */
+  presentable(row: number | undefined): boolean {
+    return row === undefined || row < 0 || row >= this.ever.length || RULES[row]!.once !== 'ever' || !this.ever[row];
+  }
+}
+
+/** Before a line is shown or played on this screen: false for a once-ever gag this profile has heard already. */
+export function presentable(row: number | undefined, heard: HeardRows | null = heardRows()): boolean {
+  return !heard || heard.presentable(row);
+}
+
+/** A line was shown on the feed or played aloud on this screen: its row is heard (new lines first, once-ever gags spent). */
+export function presented(row: number | undefined, heard: HeardRows | null = heardRows()): void {
+  if (!heard || row === undefined || row < 0 || row >= RULES.length) return;
+  heard.hear(row);
 }
 
 /** The browser's storage, or null where there is none or it cannot be touched. */
@@ -103,6 +149,10 @@ export function heardRows(): HeardRows | null {
   if (shared === undefined) {
     const s = browserStorage();
     shared = s ? new HeardRows(s) : null;
+    const g = globalThis as { addEventListener?: (type: string, run: () => void) => void; document?: { visibilityState?: string } };
+    if (shared && typeof g.addEventListener === 'function') {
+      shared.watchPage(g as { addEventListener(type: string, run: () => void): void }, g.document ?? null);
+    }
   }
   return shared;
 }
