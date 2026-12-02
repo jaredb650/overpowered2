@@ -164,12 +164,91 @@ describe('Heat Slug proportions and ring spacing', () => {
   });
 });
 
+/** Live line records drawn with the streak's width: the slight tracer. */
+function streaks(core: FxCore): { from: number[]; to: number[]; birth: number; life: number; rgb: number[]; speed: number; length: number; core: number; minPx: number }[] {
+  const r = core.lines.ring;
+  const d = r.data;
+  const out = [];
+  for (let i = 0; i < r.cap; i++) {
+    if (r.deaths[i]! <= core.now) continue;
+    const o = i * r.stride;
+    if (Math.abs(d[o + 11]! - HEAT_SLUG.streak.width) > 1e-6) continue;
+    out.push({
+      from: [d[o]!, d[o + 1]!, d[o + 2]!], to: [d[o + 4]!, d[o + 5]!, d[o + 6]!], birth: d[o + 3]!, life: d[o + 7]!,
+      rgb: [d[o + 8]!, d[o + 9]!, d[o + 10]!], speed: d[o + 12]!, length: d[o + 13]!, core: d[o + 14]!, minPx: d[o + 15]!,
+    });
+  }
+  return out;
+}
+
+describe('Heat Slug slight tracer', () => {
+  it('is thinner, shorter, dimmer and shorter-lived than heavy, warm, and rides with the slug', () => {
+    const { streak, slug } = HEAT_SLUG;
+    // heavy: 0.032 m wide, 18 m long, 340 m/s, rim gain 3, core 6, 1.5 px floor.
+    expect(streak.width).toBeLessThan(0.032 / 2);
+    expect(streak.length).toBeLessThan(18);
+    expect(streak.length).toBeGreaterThan(slug.length);
+    expect(streak.gain).toBeLessThan(3);
+    expect(streak.core).toBeLessThan(6);
+    expect(streak.minPx).toBeLessThan(1.5);
+    // A 30 m shot: (30 + 12) / 700 = 0.06 s against heavy's (30 + 18) / 340 = 0.14 s.
+    expect((30 + streak.length) / slug.speed).toBeLessThan((30 + 18) / 340 / 2);
+  });
+
+  it('draws one streak from the muzzle line for the bare and compensator rounds, none for the suppressor', () => {
+    const from = new THREE.Vector3(0, 1.5, 0);
+    const to = new THREE.Vector3(0, 1.5, -30);
+    for (const kind of ['heatSlug', 'heatSlugComp'] as const) {
+      const { core } = makeCore();
+      heatSlug(core, from, to, kind);
+      const s = streaks(core);
+      expect(s, kind).toHaveLength(1);
+      expect(s[0]!.from).toEqual([0, 1.5, 0]);
+      expect(s[0]!.to).toEqual([0, 1.5, -30]);
+      expect(s[0]!.birth).toBeCloseTo(core.birth, 4);
+      expect(s[0]!.speed).toBe(HEAT_SLUG.slug.speed);
+      expect(s[0]!.length).toBe(HEAT_SLUG.streak.length);
+      expect(s[0]!.life).toBeCloseTo((30 + HEAT_SLUG.streak.length) / HEAT_SLUG.slug.speed, 5);
+      // Warm: red over green over blue.
+      expect(s[0]!.rgb[0]!).toBeGreaterThan(s[0]!.rgb[1]!);
+      expect(s[0]!.rgb[1]!).toBeGreaterThan(s[0]!.rgb[2]!);
+    }
+    const { core } = makeCore();
+    heatSlug(core, from, to, 'heatGhost');
+    expect(streaks(core)).toHaveLength(0);
+  });
+
+  it('carries on past a wall from when the slug gets there', () => {
+    const { core } = makeCore();
+    heatSlug(core, new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 1.5, -14), 'heatSlug');
+    heatSlug(core, new THREE.Vector3(0, 1.5, -14.2), new THREE.Vector3(0, 1.5, -28.2), 'heatSlug');
+    const s = streaks(core).sort((a, b) => a.birth - b.birth);
+    expect(s).toHaveLength(2);
+    expect(s[1]!.birth - s[0]!.birth).toBeCloseTo(14 / HEAT_SLUG.slug.speed, 5);
+  });
+
+  it('stays inside the line pool cap under a long volley and drains on ctx.time', () => {
+    const { core, setTime } = makeCore();
+    const cap = core.lines.ring.cap;
+    for (let i = 0; i < cap; i++) {
+      setTime(10 + i * 0.0005);
+      heatSlug(core, new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 1.5, -50), i % 2 ? 'heatSlug' : 'heatSlugComp');
+    }
+    core.lines.ring.sync(core.now);
+    expect(liveIn(core.lines.ring, core.now)).toBeLessThanOrEqual(cap);
+    expect(core.lines.ring.geometry.instanceCount).toBeLessThanOrEqual(cap);
+    setTime(11);
+    core.lines.ring.sync(core.now);
+    expect(core.lines.ring.geometry.instanceCount).toBe(0);
+  });
+});
+
 describe('Heat Slug emission, variants and pool caps', () => {
   it('bare shot emits slug + ember lines, one wake tube, spaced hoops and impact thump without touching explosion shimmer', () => {
     const { core } = makeCore();
     heatSlug(core, new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, 1.5, -12), 'heatSlug');
 
-    expect(liveIn(core.lines.ring, core.now)).toBe(2);
+    expect(liveIn(core.lines.ring, core.now)).toBe(3);
     expect(liveIn(core.shimmer.ring, core.now)).toBe(0);
     expect(wakeKinds(core)).toEqual({ tube: 1, ring: 4, pulse: 1, total: 6 });
   });
@@ -180,7 +259,7 @@ describe('Heat Slug emission, variants and pool caps', () => {
     const to = new THREE.Vector3(0, 1.5, -12);
     heatSlug(core, from, to, 'heatSlugComp');
 
-    expect(liveIn(core.lines.ring, core.now)).toBe(2);
+    expect(liveIn(core.lines.ring, core.now)).toBe(3);
     expect(wakeKinds(core)).toEqual({ tube: 3, ring: 4, pulse: 1, total: 8 });
 
     // Inspect the three tube records in shimmer.wake: two V-arms ending at join, then one main tube starting at join.

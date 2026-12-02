@@ -10,6 +10,9 @@ import { HYPER_FLASH } from './muzzle';
  *
  * - The slug: a short white-hot needle with a thin orange rim, a third as long as the `heavy` tracer and twice as fast, and a
  *   small ember on its nose so the shooter can follow it. Lines, additive, as every tracer.
+ * - The streak (owner's playtest: "if it just had a slight tracer, it would look perfect"): a faint warm tail riding with the
+ *   slug, the same `LineLayer.tracer` as every gun's, a quarter as wide as `heavy`, two thirds as long, about half as bright, and
+ *   gone in well under half the time. Not drawn through the suppressor.
  * - The wake: a thin tube of bent air behind it, laid along the whole path at once and uncovered by the slug's own speed. Each
  *   point of it hangs `wake.linger` and goes, so it leaves from the gun's end forward. From the side it is a wavy line; from
  *   behind the gun it is a sliver beside the crosshair. No smoke: it is the shimmer layer's refraction and covers nothing.
@@ -26,6 +29,11 @@ export type HeatSlugKind = Extract<TracerKind, 'heatSlug' | 'heatSlugComp' | 'he
 export const HEAT_SLUG = {
   /** `heavy` is 18 m long at 340 m/s and 0.032 m wide. */
   slug: { speed: 700, length: 6, width: 0.014, core: 11, minPx: 1.3 },
+  /**
+   * The slight tracer behind it: rides with the slug (same speed), a faint warm tail. `heavy` is 0.032 m wide, 18 m long, rim
+   * gain 3, core 6, at least 1.5 px. Not drawn through the suppressor.
+   */
+  streak: { width: 0.008, length: 12, gain: 1.4, core: 2.5, minPx: 0.9 },
   /** The glow on its nose, for the shooter: dimmer, shorter. Not drawn through the suppressor. */
   ember: { length: 1.3, width: 0.026, core: 2.2, minPx: 1.9 },
   /** Half width of the tube at its fullest (metres), how long a point of it hangs (seconds), and how hard it bends the picture. */
@@ -61,6 +69,7 @@ export function ringStations(dist: number, out: Float32Array, first: number = HE
 
 const SLUG_RIM = hot(0xff7a1a, 3);
 const EMBER = hot(0xff5a10, 1.1);
+const STREAK = hot(0xffb060, HEAT_SLUG.streak.gain);
 
 /** A shot's later pieces (past a wall, off a ricochet) are the same shot: they start when the slug gets there. */
 const chain = {
@@ -81,7 +90,7 @@ const _join = new THREE.Vector3();
 const _arm = new THREE.Vector3();
 
 export function heatSlug(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: HeatSlugKind): void {
-  const { slug, ember, wake, rings, thump, comp } = HEAT_SLUG;
+  const { slug, streak, ember, wake, rings, thump, comp } = HEAT_SLUG;
   _dir.subVectors(to, from);
   const dist = _dir.length();
   if (dist < 1e-3) return;
@@ -105,6 +114,7 @@ export function heatSlug(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, k
     const l = core.lines;
     l.tracer(from, to, SLUG_RIM, slug.width, birth, slug.speed, slug.length, slug.core, slug.minPx);
     l.tracer(from, to, EMBER, ember.width, birth, slug.speed, ember.length, ember.core, ember.minPx);
+    l.tracer(from, to, STREAK, streak.width, birth, slug.speed, streak.length, streak.core, streak.minPx);
   }
 
   const s = core.shimmer;
