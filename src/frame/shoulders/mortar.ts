@@ -15,6 +15,8 @@ import { CG, type Ctx } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
 import { GroundRing } from '../../progression/callins/ground';
+import { DevFlags } from '../../core/devflags';
+import { groundSpits, WP_FLOOR_FLAMES } from '../../weapons/wp';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import type { Sight } from '../arms/types';
 import { bombletCarpet, clearBomblets, stepBombletsIfUnhooked, type BombletSpec } from '../bomblets';
@@ -558,7 +560,9 @@ class MortarField {
       c.audio?.fireBed?.('wp', p, p.pos, heat);
 
       // Reuse the Kiln's burning ground patches (`fx.napalm`), thinned so big 9 m patches stay within particle budget.
-      c.fx?.napalm?.(p.pos, UP, p.radius, heat * thin * 0.45);
+      c.fx?.napalm?.(p.pos, UP, p.radius, heat * thin * 0.45 * (DevFlags.phosphorus ? WP_FLOOR_FLAMES : 1));
+      // White phosphorus burns low and white (weapons/wp.ts): white sparks spitting off the ground where the flames were.
+      if (DevFlags.phosphorus) groundSpits(c, p.pos, p.radius * 0.8, heat * thin, dt);
 
       // Rising white-hot phosphorus smoke plume + glowing white-hot embers.
       p.puffIn -= dt;

@@ -1174,6 +1174,10 @@ and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus
   only where his clothes catch: 12% of an ordinary fire's licks at 60% of their size. The skin chars as any fire's, from the
   biggest speck (`setBurnOrigin`). The corpse burns on with it (`burnOn`, `corpseBurn` 5 to 8 s), and a limb cut off takes
   the specks on it while the body keeps the rest; a rigid piece spits from anywhere on itself.
+- **The clouds burn low and white too.** The rocket's cloud and the Frame mortar's patch drew the Kiln's napalm floor fire
+  (big orange flames); under the switch they keep a third of it (`WP_FLOOR_FLAMES`, `weapons/wp.ts`) and white sparks
+  spit off the ground under them instead (`groundSpits`: 14 spits a second of 2 to 3 sparks at full heat, more on a wide
+  patch, a white-hot dot one time in three). The AC-130's cloud never had floor fire.
 - **The caps.** The nearest 6 bodies burning with it (`full`) at the full rate; the rest at 30% (`farRate`) and on their 4
   biggest specks only (`farSpecks`); all of them together held to 700 sparks a second (`budget`), past which every body
   thins alike. The flames count against the fire's own budget at their 12%.

@@ -19,7 +19,7 @@ import { Soldier } from './outpost/soldier';
 import { WoundSystem } from './wounds';
 import { Telegraphs } from './telegraph';
 import { cloudBites, PHOS_BURN_THROUGH_SECONDS, PHOS_COLLAPSE_SECONDS, searedReacts } from './phosphorus';
-import { WP, WpCloud } from '../weapons/wp';
+import { WP, WP_FLOOR_FLAMES, WpCloud } from '../weapons/wp';
 import { Phosphorus } from '../progression/callins/ac130';
 import { decodeChunk, encodeChunk, PHOSPHORUS, POSTURES, BURNING } from '../net/world/snapshot';
 
@@ -114,6 +114,24 @@ describe('every white phosphorus source says so', () => {
     DevFlags.phosphorus = false;
     cloud.update(WP.tick);
     expect(enemies.applyDamage).toHaveBeenCalled();
+  });
+
+  it('the rocket\'s cloud burns low and white on the floor: a third of the flames, and white sparks', () => {
+    const run = (on: boolean) => {
+      DevFlags.phosphorus = on;
+      const seen = { heat: 0, spits: 0 };
+      const fx = { napalm: (_p: unknown, _n: unknown, _r: number, heat: number) => { seen.heat += heat; }, phosSpit: () => { seen.spits++; }, phosSpeck: () => {} };
+      const physics = { raycastInto: (o: THREE.Vector3, _d: unknown, _l: number, _g: unknown, hit: { point: THREE.Vector3 }) => { hit.point.set(o.x, 0, o.z); return true; } };
+      const cloud = new WpCloud(makeCtx({ fx: fx as unknown as Ctx['fx'], physics: physics as unknown as Ctx['physics'] }));
+      cloud.spawn(new THREE.Vector3(0, 1, 0), 'rocket_wp');
+      for (let i = 0; i < 60; i++) cloud.update(1 / 60);
+      return seen;
+    };
+    const was = run(false);
+    const now = run(true);
+    expect(now.heat).toBeCloseTo(was.heat * WP_FLOOR_FLAMES, 5);
+    expect(was.spits).toBe(0);
+    expect(now.spits).toBeGreaterThan(8);
   });
 
   it('the AC-130\'s round', () => {

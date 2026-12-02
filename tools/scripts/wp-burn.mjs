@@ -44,11 +44,11 @@ export default async function wpBurn(page, h) {
       // camera sees them, and not deep in its smoke. A Husk walks on through it.
       const offs = CASE === 'husk' ? [-0.9, 0.9] : [-2.1, -0.7, 0.7, 2.1];
       for (const s of offs) {
-        const e = lab.spawner.place(id, ahead(CASE === 'husk' ? 16 : 12 + Math.abs(s) * 0.3, s), 'off');
+        const e = lab.spawner.place(id, ahead(CASE === 'husk' ? 12.5 : 12 + Math.abs(s) * 0.3, s), 'off');
         walk(e, ahead(1.5, s * 0.3), CASE === 'husk' ? 0.5 : 0.45);
         men.push(e);
       }
-      const c = ahead(CASE === 'husk' ? 12 : 14.2); c.y = 0.6;
+      const c = ahead(CASE === 'husk' ? 14.5 : 14.2); c.y = 0.6;
       ctx.combat.projectiles.wp.spawn(c, 'rocket_wp');
     } else if (CASE === 'close') {
       p.pitch = -0.16;

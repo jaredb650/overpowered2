@@ -13,6 +13,7 @@ import type { EnemyInstance } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import { closestOnSegment } from './geometry';
 import { cloudBites, type PhosFacts } from '../enemies/phosphorus';
+import { DevFlags } from '../core/devflags';
 
 export const WP = {
   /** Cloud diameter across, metres. */
@@ -44,6 +45,31 @@ export const WP = {
   /** Pooled simultaneous clouds (oldest evicted when full). */
   maxClouds: 16,
 } as const;
+
+/** Under white phosphorus as its own burn (`?wpburn=0` off): the share of the floor's napalm flames a cloud keeps. */
+export const WP_FLOOR_FLAMES = 0.33;
+/** Spits of white sparks a second off the ground under a cloud at full heat (each 2 to 3 sparks). */
+export const WP_GROUND_SPITS = 14;
+let groundAcc = 0;
+
+/**
+ * White sparks spitting off the burning ground under a white phosphorus cloud or patch, `radius` metres round `at`: what
+ * reads as phosphorus on the floor, where the napalm flames were. `heat` 0..1.
+ */
+export function groundSpits(ctx: Ctx, at: THREE.Vector3, radius: number, heat: number, dt: number): void {
+  const fx = ctx.fx;
+  if (!fx?.phosSpit) return;
+  groundAcc += dt * WP_GROUND_SPITS * heat * Math.min(1.6, radius / 2.5);
+  while (groundAcc >= 1) {
+    groundAcc -= 1;
+    const a = rand(0, Math.PI * 2);
+    const r = Math.sqrt(Math.random()) * radius;
+    _gp.set(at.x + Math.cos(a) * r, at.y + 0.04, at.z + Math.sin(a) * r);
+    fx.phosSpit(_gp, UP, 2 + (Math.random() < 0.5 ? 1 : 0), at.y);
+    if (Math.random() < 0.35) fx.phosSpeck?.(_gp, 0.03, heat, rand(0.15, 0.3));
+  }
+}
+const _gp = new THREE.Vector3();
 
 interface CloudSlot {
   live: boolean;
@@ -173,9 +199,11 @@ export class WpCloud {
       // Its sizzle, while it burns (audio/fireBeds.ts: the nearest few clouds are heard, fading with it).
       ctx.audio?.fireBed?.('wp', c, c.center, heat);
 
-      // Reuse Kiln ground burning flames when a floor sits underneath the cloud.
+      // Reuse Kiln ground burning flames when a floor sits underneath the cloud. White phosphorus (enemies/phosphorus.ts)
+      // burns low and white: a third of those flames, and white sparks spitting off the ground under it.
       if (c.hasFloor) {
-        ctx.fx?.napalm?.(c.floorPos, UP, c.radius * 0.85, heat * thin * 0.5);
+        ctx.fx?.napalm?.(c.floorPos, UP, c.radius * 0.85, heat * thin * 0.5 * (DevFlags.phosphorus ? WP_FLOOR_FLAMES : 1));
+        if (DevFlags.phosphorus) groundSpits(ctx, c.floorPos, c.radius * 0.85, heat * thin, dt);
       }
 
       // Billowing bright white phosphorus chemical smoke plumes + white-hot embers throughout the 3D sphere.
