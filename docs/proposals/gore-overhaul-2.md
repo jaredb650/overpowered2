@@ -103,6 +103,15 @@ on it. Fable, high.
     before anything is generated.
   - The owner's 18 source files are WAV inside `.mp3` (40 kHz stereo, 3 to 7 s): trim the lead-in, level by measured
     loudness, credit in `docs/CREDITS.md`, list in `docs/notes/audio.md`. Co-op players hear them too.
+- **3e, fire sounds (Opus, high; can go with 3d or earlier):** the owner's recorded burning loops, played in the world:
+  - White phosphorus ("thermite"): a sizzling, spitting loop around every white phosphorus cloud and on bodies burning
+    with it (3 takes, 5 to 11 s).
+  - Napalm: its own burning loop around napalm fires and napalm-coated bodies (1 take).
+  - Ordinary fire: a generic burning loop around ordinary fires, burning ground and structures (1 take).
+  - Burning flesh: a sizzle-and-crackle loop around burning and smouldering bodies (2 takes).
+  - Same handling as 3d (WAV inside `.mp3`, 40 kHz stereo; trim, level, credit, catalog, `src/audio/audio.test.ts`).
+    Loops must be pooled and capped (nearest few fires and bodies), fade with distance, and stop when the fire does.
+    Check what fire sounds already exist from the world fire overhaul (`c075176d`) and replace or layer, don't double.
 
 ### Stage 4: the always-physical ragdoll
 
