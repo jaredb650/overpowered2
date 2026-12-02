@@ -415,7 +415,12 @@ prisoner talking once while his squad is mid-line, each heard the same on the gu
 Tests: `chatter/review56.test.ts` (one case per finding; 21 of its 25 fail on the code before these fixes; of the other four, three prove
 finding 1 was already fixed by the previous review: a recycled soldier never answers a briefing, a ladder or an Office remark, and is
 not "cut short"; the fourth is the control, a suppressed shot leaving small talk alone)
-and `net/world/crowd.test.ts` (the loud share).
+and `net/world/crowd.test.ts` (the loud share). Co-op proof `tools/scripts/coop-chatter-review56.mjs` (`coop-all.mjs --only
+chatter-review56`, Endless Humans on the Office, the men's minds frozen so only their talk runs): a guard watching the guest in
+Records calls Records with the host in the cubicles, heard the same on the guest's screen; the guest's suppressed shots leave the
+host's small talk going, its loud shots end it and cut the line in the air on both screens; a once-ever gag the guest's profile has
+heard stays off its feed while the host shows it; and a host's cut reaches a man the guest took off its drawn ones as its own
+predicted kill does.
 
 ## Testing
 

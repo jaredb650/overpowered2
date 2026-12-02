@@ -98,6 +98,10 @@ export const PROOFS = [
   P('chatter34', 'gore', 'coop-chatter34', { mode: 'outpost', players: 2, t: 400 }),
   // Squad chatter 2, the review fixes across the wire: "Where is he?" about a guest, a guest's stim and slam seen, a prisoner once.
   P('chatter-review', 'gore', 'coop-chatter-review', { mode: 'outpost', players: 2, t: 500 }),
+  // Squad chatter 2, the review of stages 5 and 6 across the wire (the Office): the room of the guest that is seen, small talk
+  // ended by a guest's loud shot and not a suppressed one, a once-ever gag the guest heard kept off its feed, a cut that reaches a
+  // man the guest killed itself.
+  P('chatter-review56', 'gore', 'coop-chatter-review56', { mode: 'outpost', map: 'office', env: { COOP_MAP: 'office' }, players: 2, t: 500 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
