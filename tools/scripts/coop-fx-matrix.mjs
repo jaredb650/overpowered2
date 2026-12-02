@@ -205,7 +205,7 @@ const CASES = [
       alike(s, w, ok, { same: ['beam', 'arc', 'ring'], ends: ['beam'], sounds: ['lance_thunder', 'railgun_fire', 'railgun_beam'] });
       ok(n(w.log.fx, 'explosion') >= 3, 'a plasma burst at each body (the shooter\'s booms)', w.log.fx);
     } },
-  { id: 'lance-beam', weapon: 'lance', fire: { charge: true }, settle: 1700, during: 'beam',
+  { id: 'lance-beam', weapon: 'lance', fire: { charge: true }, settle: 2700, during: 'beam',
     expect(s, w, ok) {
       ok(w.watched.beams === 1, 'the beam starts on the watcher', w.watched);
       ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
@@ -215,10 +215,40 @@ const CASES = [
       ok(n(w.log.fx, 'sparks') >= n(s.log.fx, 'sparks') * 0.5 && n(w.log.fx, 'sparks') >= 10, `the end of it sparks, tick by tick (${n(s.log.fx, 'sparks')} and ${n(w.log.fx, 'sparks')})`, w.log.fx);
       ok(w.log.lights >= s.log.lights * 0.7 && w.log.lights > 5, `its light at the wall, tick by tick (${s.log.lights} and ${w.log.lights})`, w.log.lights);
     } },
+  { id: 'lance-overcharge', weapon: 'lance', mods: ['lanceOvercharge'], fire: { overcharge: true }, settle: 3700, during: 'beam',
+    expect(s, w, ok) {
+      ok(w.watched.beams === 1, 'the overcharge beam starts on the watcher', w.watched);
+      ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
+      ok(!w.remotes.some(r => r.beaming), 'and has stopped at the end', w.remotes);
+      alike(s, w, ok, { sounds: ['lance_beam_loop', 'orbital_beam_loop', 'lance_thunder', 'orbital_strike'], decals: ['scorch'], tol: 1.8, slack: 0.5 });
+      ok(n(w.log.fx, 'sparks') >= 10, `overcharge sparks at the wall (${n(w.log.fx, 'sparks')})`, w.log.fx);
+    } },
+  { id: 'lance-prism', weapon: 'lance', mods: ['lancePrism'], fire: { charge: true }, settle: 2700, during: 'beam',
+    expect(s, w, ok) {
+      ok(w.watched.beams === 1, 'the prism fan starts on the watcher', w.watched);
+      ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
+      ok(!w.remotes.some(r => r.beaming), 'and has stopped at the end', w.remotes);
+      alike(s, w, ok, { sounds: ['lance_beam_loop', 'lance_thunder'], decals: ['scorch'], tol: 2.0, slack: 0.5 });
+    } },
   { id: 'lance-ball', weapon: 'lance', set: { ball: true }, fire: { tap: 60 }, settle: 1700, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.balls === 1 && w.drawn.round === 1, 'the ball leaves as a ball, and flies as a projectile', { watched: w.watched, drawn: w.drawn });
       alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma'], tol: 1 });
+    } },
+  { id: 'lance-sticky', weapon: 'lance', mods: ['lanceSticky'], set: { ball: true }, fire: { tap: 60 }, settle: 2400, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the sticky ball leaves as a ball and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma'], tol: 1.5 });
+    } },
+  { id: 'lance-arc', weapon: 'lance', mods: ['lanceArc'], set: { ball: true }, dummies: 2, tough: true, fire: { tap: 60 }, settle: 1800, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the arc ball leaves and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { sounds: ['lance_plasma'], tol: 1.5 });
+    } },
+  { id: 'lance-implosion', weapon: 'lance', mods: ['lanceImplosion'], set: { ball: true }, fire: { tap: 60 }, settle: 2500, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the implosion ball leaves and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma', 'lance_implode_pop'], tol: 1.5, slack: 0.5 });
     } },
   { id: 'lance-giant', weapon: 'lance', set: { ball: true }, fire: { charge: true }, settle: 3600, during: 'giant',
     expect(s, w, ok) {
@@ -230,7 +260,7 @@ const CASES = [
       const mine = (s.log.points.explosion ?? [])[0], theirs = w.log.points.explosion ?? [];
       ok(!!mine && theirs.some(q => near(mine, q, 1.5)), 'the nova goes off where the shooter\'s did', { mine, theirs });
     } },
-  { id: 'lance-charge', weapon: 'lance', fire: { chargeTo: 0.5 }, cancel: 'aim', settle: 700,
+  { id: 'lance-charge', weapon: 'lance', fire: { chargeTo: 0.5 }, cancel: 'reload', cancelHold: 420, settle: 700,
     expect(s, w, ok) {
       ok(n(w.log.fx, 'inhale') > 0 && n(w.log.loops, 'railgun_charge_loop') === 1, 'the charge is seen and heard at their muzzle', { fx: w.log.fx, loops: w.log.loops });
     } },
@@ -547,10 +577,11 @@ export default async function (host, { sleep, outDir }) {
           await until(shooter, level => window.__op2.ctx.weapons.charge >= level, fire.chargeTo);
           await sleep(350);
           await pair();
-          await shooter.evaluate(hold, [c.cancel, true]); await sleep(120); await shooter.evaluate(hold, [c.cancel, false]);
+          await shooter.evaluate(hold, [c.cancel, true]); await sleep(c.cancelHold ?? 120); await shooter.evaluate(hold, [c.cancel, false]);
           await shooter.evaluate(hold, [action, false]);
-        } else if (fire.charge) {
-          await until(shooter, () => window.__op2.ctx.weapons.charge >= 1);
+        } else if (fire.charge || fire.overcharge) {
+          if (fire.overcharge) await until(shooter, () => window.__op2.ctx.weapons.lance.overchargeReady);
+          else await until(shooter, () => window.__op2.ctx.weapons.charge >= 1);
           await shooter.evaluate(hold, [action, false]);
           // The shot is under way on the shooter: read the watchers a moment into it, and take the pictures then.
           await until(shooter, kind => { const l = window.__op2.ctx.weapons.lance; return kind === 'beam' ? l.beaming : !!l.giantAt; }, c.during);

@@ -1507,8 +1507,10 @@ export class Lance {
     this.drawBeam(power);
 
     b.tickIn -= dt;
-    if (b.tickIn <= 0) {
+    let ticks = 0;
+    while (b.tickIn <= 0 && ticks < 4) {
       b.tickIn += BEAM.tick;
+      ticks++;
       this.beamTick(eye, power);
     }
     if (self) {
