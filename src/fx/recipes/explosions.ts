@@ -22,6 +22,12 @@ const WHITE_FIRE: FirePalette = { outer: hot(0x8899aa, 0.9), mid: hot(0xccddee, 
 const ACID_FIRE: FirePalette = { outer: hot(0x1db814, 1.1), mid: hot(0x55ff22, 1.35), inner: hot(0xd8ff78, 2.4), glow: hot(0x38e818, 0.42) };
 const COMBO_FIRE: FirePalette = { outer: hot(0x00d48a, 1.3), mid: hot(0x38f2ff, 1.6), inner: hot(0xffffff, 3.8), glow: hot(0x1effcc, 0.55) };
 const COMBO_EMERALD = hot(0x22ffaa, 1.35);
+const COMBO_STICKY_FIRE: FirePalette = { outer: hot(0x00b85c, 1.35), mid: hot(0x38ff90, 1.65), inner: hot(0xf2fff8, 3.8), glow: hot(0x22ff88, 0.6) };
+const COMBO_STICKY_SPARK = hot(0x3aff96, 1.45);
+const COMBO_ARC_FIRE: FirePalette = { outer: hot(0x1e74ff, 1.35), mid: hot(0x66f0ff, 1.75), inner: hot(0xffffff, 4.2), glow: hot(0x5ae8ff, 0.65) };
+const COMBO_ARC_SPARK = hot(0x78f4ff, 1.5);
+const COMBO_IMPLOSION_FIRE: FirePalette = { outer: hot(0x5a18cc, 1.4), mid: hot(0xc46eff, 1.75), inner: hot(0xfff0ff, 4.0), glow: hot(0xb86eff, 0.65) };
+const COMBO_IMPLOSION_SPARK = hot(0xd078ff, 1.5);
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
@@ -222,6 +228,78 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     light: 0x44ffee,
     lightGain: 2.4,
     flash: hot(0xe6ffff, 34),
+  },
+  // Sticky Plasma + Beam combo: vivid emerald-mint shatter blast preceding radial sticky sub-charges.
+  lanceComboSticky: {
+    ...ROCKET,
+    base: 14,
+    chips: [],
+    hellfire: false,
+    shockReach: 1.0,
+    shockLife: 0.32,
+    shockCut: 0.6,
+    sparks: 140,
+    sparkColor: COMBO_STICKY_SPARK,
+    fire: COMBO_STICKY_FIRE,
+    fireScale: 0.34,
+    fireLife: 2.8,
+    lingerFlames: 22,
+    smoke: 0,
+    debris: 0,
+    dust: true,
+    scorch: 0.48,
+    embers: 0,
+    light: 0x28ff90,
+    lightGain: 2.3,
+    flash: hot(0xeafff2, 34),
+  },
+  // Arc Ball + Beam combo: blinding electric cyan-white storm ignition.
+  lanceComboArc: {
+    ...ROCKET,
+    base: 14,
+    chips: [],
+    hellfire: false,
+    shockReach: 1.0,
+    shockLife: 0.28,
+    shockCut: 0.58,
+    sparks: 170,
+    sparkColor: COMBO_ARC_SPARK,
+    fire: COMBO_ARC_FIRE,
+    fireScale: 0.3,
+    fireLife: 2.2,
+    lingerFlames: 16,
+    smoke: 0,
+    debris: 0,
+    dust: true,
+    scorch: 0.42,
+    embers: 0,
+    light: 0x62f0ff,
+    lightGain: 2.6,
+    flash: hot(0xf4ffff, 38),
+  },
+  // Implosion Ball + Beam combo: violet-indigo super-singularity collapse annihilation.
+  lanceComboImplosion: {
+    ...ROCKET,
+    base: 16,
+    chips: [],
+    hellfire: false,
+    shockReach: 1.05,
+    shockLife: 0.36,
+    shockCut: 0.62,
+    sparks: 180,
+    sparkColor: COMBO_IMPLOSION_SPARK,
+    fire: COMBO_IMPLOSION_FIRE,
+    fireScale: 0.4,
+    fireLife: 3.4,
+    lingerFlames: 28,
+    smoke: 0,
+    debris: 0,
+    dust: true,
+    scorch: 0.58,
+    embers: 0,
+    light: 0xc46eff,
+    lightGain: 2.6,
+    flash: hot(0xf8e8ff, 38),
   },
   enemy: {
     ...ROCKET,

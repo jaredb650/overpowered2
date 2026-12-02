@@ -691,8 +691,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'lance' && LANCE_ON) {
       if (this.lance.ventRemaining > 0) return 'VENTING';
       const base = this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
-      if (this.lance.stored === 'overbeam') return 'OVERCHARGE · STORED';
-      if (this.lance.stored) return `${base} · STORED`;
+      const st = this.lance.stored;
+      if (st) {
+        const storedIsBall = st === 'giant' || st === 'overgiant';
+        const inMatch = storedIsBall === (this.lance.mode === 'ball');
+        if (inMatch) return st === 'overbeam' || st === 'overgiant' ? 'OVERCHARGE · STORED' : `${base} · STORED`;
+        return storedIsBall ? 'BEAM · BALL STORED' : 'BALL · BEAM STORED';
+      }
       if (this.lance.overchargeReady) return 'OVERCHARGE';
       return base;
     }
@@ -3721,6 +3726,7 @@ function clearProjectileSpec(p: ProjectileSpec): void {
   p.wired = undefined;
   p.sticky = undefined;
   p.lanceMod = undefined;
+  p.noCombo = undefined;
   p.wp = undefined;
   p.thermo = undefined;
   p.tandem = undefined;

@@ -20,7 +20,7 @@
  * heard in the world, and harm nothing.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type LoopHandle, type LoopOptions, type PlayOptions } from '../core/contracts';
+import { CG, type Ctx, type ExplosionKind, type LoopHandle, type LoopOptions, type PlayOptions } from '../core/contracts';
 import { isGuest } from '../core/coop';
 import type {
   AmmoState, EnemyInstance, ExplosionSpec, ProjectileSpec, ProjectileTrail, ShotSpec, StruckList, WeaponModifiers,
@@ -29,7 +29,7 @@ import { clamp, rand, randomUnit, TAU } from '../core/math';
 import { orbitalMaterials } from '../progression/callins/orbital';
 import type { Combat } from './Combat';
 import { HIT_STOP, LANCE_OLD, TUNING, WEAPONS, type WeaponDef } from './data';
-import { LANCE_MODS } from './lanceMods';
+import { LANCE_MODS, type LanceComboVariant } from './lanceMods';
 import { novaBurst, warmNova } from './lanceNova';
 
 export const LANCE_ON = !LANCE_OLD;
@@ -42,6 +42,12 @@ const COMBO = T.combo;
 const OC = LANCE_MODS.overcharge;
 const PRISM = LANCE_MODS.prism;
 const STORAGE = LANCE_MODS.storage;
+const RAPID = LANCE_MODS.rapid;
+const ST = LANCE_MODS.sticky;
+const AR = LANCE_MODS.arc;
+const IM = LANCE_MODS.implosion;
+const CB = LANCE_MODS.combo;
+const MAX_GIANTS = 6;
 /** The shares of the charge it ticks at, full last. */
 export const MARKS: readonly number[] = [...T.marks, 1];
 const EPS = 1e-6;
@@ -56,7 +62,7 @@ const CRACKLE_TO = 11;
 // ---------------------------------------------------------------------------------------------
 
 export type LanceMode = 'beam' | 'ball';
-export type LanceShot = 'rail' | 'ball' | 'beam' | 'giant' | 'overbeam';
+export type LanceShot = 'rail' | 'ball' | 'beam' | 'giant' | 'overbeam' | 'overgiant';
 
 /** The last mark a charge of `level` has reached, or -1 under the first. The last mark is full. */
 export function markAt(level: number): number {
@@ -280,6 +286,10 @@ const GIANT_DEF: WeaponDef = {
   ...DEF, muzzle: 'plasma', sounds: [{ id: 'lance_giant' }],
   recoil: GIANT.recoil, kick: GIANT.kick, shake: GIANT.shakeFire, fovPunch: GIANT.fovPunch,
 };
+const OVERGIANT_DEF: WeaponDef = {
+  ...DEF, muzzle: 'plasma', sounds: [{ id: 'lance_giant', pitch: 0.72 }],
+  recoil: GIANT.recoil * 1.35, kick: GIANT.kick * 1.35, shake: GIANT.shakeFire * 1.4, fovPunch: GIANT.fovPunch * 1.25,
+};
 
 /** A rail shot on its way down a line: what it may still do, and where its next ray starts. */
 interface Sweep {
@@ -478,6 +488,13 @@ interface BeamRig {
   shellMat: THREE.ShaderMaterial;
 }
 
+/** One giant plasma orb visual rig: core sphere, outer halo, and its own ShaderMaterial so each orb can carry its mod tint. */
+interface GiantRig {
+  orb: THREE.Mesh;
+  halo: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+}
+
 /** The sustained beam while it lasts (1 beam stock/overcharge, or 3 beams in a fixed fan with `lancePrism`). */
 interface Beam {
   active: boolean;
@@ -494,6 +511,7 @@ interface Beam {
   trauma: number;
   push: number;
   overcharged: boolean;
+  scoped: boolean;
   count: number;
   readonly from: THREE.Vector3;
   readonly dirs: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
@@ -507,59 +525,100 @@ interface Giant {
   active: boolean;
   age: number;
   damage: number;
+  blast: number;
+  size: number;
+  speed: number;
+  overcharged: boolean;
+  variant: LanceComboVariant;
+  sticky: boolean;
+  stuck: boolean;
+  fuse: number;
+  stickEnemy: EnemyInstance | null;
+  readonly stickOffset: THREE.Vector3;
+  readonly stickNormal: THREE.Vector3;
+  hasNormal: boolean;
+  arcTick: number;
+  landBy: number;
+  readonly prevAt: THREE.Vector3;
   readonly at: THREE.Vector3;
   readonly dir: THREE.Vector3;
 }
 
-/** Live Lance instances with an active giant ball in flight, so any beam (yours or a teammate's) can detonate it. */
+type BeamTier = 'rail' | 'beam' | 'overbeam';
+type BallTier = 'tap' | 'giant' | 'overgiant';
+
+/** Live Lance instances with an active giant ball in flight or latched, so any beam (yours or a teammate's) can detonate it. */
 const ACTIVE_GIANTS = new Set<Lance>();
 const COMBO_V = new THREE.Vector3();
 const COMBO_TILT_A = new THREE.Vector3(0.55, 0.78, 0.3).normalize();
 const COMBO_TILT_B = new THREE.Vector3(-0.6, 0.72, -0.35).normalize();
 const COMBO_CORE = 0xe8ffff;
 const COMBO_TEAL = 0x1effcc;
+const STICKY_MINT = 0x2eff8a;
+const STICKY_LIGHT = 0x90ffb8;
+const STICKY_CORE = 0xe8fff0;
+const ARC_CYAN = 0x62f2ff;
+const ARC_BLUE = 0x3890ff;
+const ARC_CORE = 0xffffff;
+const IMP_VIOLET = 0xb86eff;
+const IMP_INDIGO = 0x7c38ff;
+const IMP_CORE = 0xf8e8ff;
+
+const COMBO_PALETTES: Record<LanceComboVariant, { primary: number; secondary: number; accent: number; core: number; arcs: number }> = {
+  plain: { primary: COMBO_TEAL, secondary: BOLT, accent: GREEN, core: COMBO_CORE, arcs: 16 },
+  sticky: { primary: STICKY_MINT, secondary: STICKY_LIGHT, accent: 0x16d470, core: STICKY_CORE, arcs: 14 },
+  arc: { primary: ARC_CYAN, secondary: ARC_BLUE, accent: 0xc8ffff, core: ARC_CORE, arcs: 24 },
+  implosion: { primary: IMP_VIOLET, secondary: IMP_INDIGO, accent: ARC_CYAN, core: IMP_CORE, arcs: 20 },
+};
 
 /**
- * The look of a Lance beam + plasma ball combo, filling its whole blast (`radius`, 16 m): a white-hot core 9 m across that
- * burns on for over a second, a shock shell out to the full radius in a third of a second and a slower one past it, a ring
- * along the floor (lanceNova.ts), lightning out to the edge, and on top the `lanceCombo` recipe's lingering plasma fire and
- * spark streaks (fx/recipes/explosions.ts; no chips, which read as confetti). Close by, the view is hit hard.
- * Called on the host/solo trigger AND on guests when the host broadcasts the `lanceCombo` boom.
+ * The look of a Lance beam + plasma ball midair combo, filling its whole blast (`radius`, 16–26 m): a white-hot core that
+ * burns on for over a second, a multi-shell shockwave + equatorial corona + floor ring (lanceNova.ts), three-axis rings,
+ * variant-tinted lightning whipping out to the blast edge, and the variant's explosion recipe on top.
+ * Called on the host/solo trigger AND on guests when the host broadcasts any `lanceCombo*` boom.
  */
-export function lanceComboFx(ctx: Ctx, at: THREE.Vector3, radius: number): void {
+export function lanceComboFx(
+  ctx: Ctx,
+  at: THREE.Vector3,
+  radius: number,
+  variant: LanceComboVariant = 'plain',
+  overcharged = false,
+): void {
   const { fx, render, camera, player } = ctx;
-  novaBurst(ctx, at, radius);
+  const pal = COMBO_PALETTES[variant];
+  novaBurst(ctx, at, radius, variant, overcharged);
   // Shock fronts along three axes, at the full radius (`ring` takes a diameter).
-  fx.ring(at, UP, COMBO_TEAL, radius * 2.1);
-  fx.ring(at, COMBO_TILT_A, BOLT, radius * 2);
-  fx.ring(at, COMBO_TILT_B, GREEN, radius * 1.9);
-  fx.ring(at, UP, COMBO_CORE, radius * 1.2);
+  fx.ring(at, UP, pal.primary, radius * 2.15);
+  fx.ring(at, COMBO_TILT_A, pal.secondary, radius * 2.05);
+  fx.ring(at, COMBO_TILT_B, pal.accent, radius * 1.95);
+  fx.ring(at, UP, pal.core, radius * 1.25);
+  if (overcharged) fx.ring(at, UP, OVER_RING, radius * 2.5);
   // Lightning whipping out of the core to the edge of the blast.
-  for (let i = 0; i < 16; i++) {
-    randomUnit(COMBO_V).multiplyScalar(rand(0.55, 1.0) * radius).add(at);
-    const col = i % 3 === 0 ? COMBO_CORE : i % 3 === 1 ? BOLT : GREEN;
-    fx.arc(at, COMBO_V, col, rand(0.28, 0.5), 0.09);
+  const arcCount = pal.arcs + (overcharged ? 6 : 0);
+  for (let i = 0; i < arcCount; i++) {
+    randomUnit(COMBO_V).multiplyScalar(rand(0.55, 1.05) * radius).add(at);
+    const col = overcharged && i % 4 === 3
+      ? OVER_BOLT
+      : i % 3 === 0 ? pal.core : i % 3 === 1 ? pal.primary : pal.secondary;
+    fx.arc(at, COMBO_V, col, rand(0.28, 0.55), overcharged ? 0.11 : 0.09);
   }
-  fx.heatShimmer(at, radius * 1.25, 1.6);
-  render.lights.flash(at, COMBO_TEAL, 90, radius * 4, 1.1);
+  fx.heatShimmer(at, radius * 1.3, overcharged ? 1.85 : 1.6);
+  render.lights.flash(at, overcharged ? OVER_FLASH : pal.primary, overcharged ? 115 : 92, radius * 4.2, 1.15);
   const close = clamp(1 - at.distanceTo(player.position) / (radius * 4.5));
-  render.post.flash(COMBO_CORE, 0.45 + 0.75 * close, 0.55);
-  render.post.chromatic(2.2 * close + 0.4, 0.75);
-  render.post.radialBlur(0.6 * close + 0.12, 0.55);
-  camera.addTrauma(0.45 + 0.55 * close);
+  render.post.flash(overcharged ? OVER_BOLT : pal.core, (overcharged ? 0.52 : 0.45) + 0.75 * close, 0.58);
+  render.post.chromatic((overcharged ? 2.6 : 2.2) * close + 0.4, 0.78);
+  render.post.radialBlur(0.65 * close + 0.12, 0.58);
+  camera.addTrauma(Math.min(1, (overcharged ? 0.55 : 0.45) + 0.55 * close));
   if (close > 0.05) {
-    camera.fovPunch(12 * close, 0.4);
-    camera.kick(0.06 * close, rand(-0.03, 0.03) * close, rand(-0.04, 0.04) * close);
+    camera.fovPunch((overcharged ? 14 : 12) * close, 0.42);
+    camera.kick(0.065 * close, rand(-0.03, 0.03) * close, rand(-0.04, 0.04) * close);
   }
 }
 
 /** Co-op guest: silently ends any active giant ball near a host-triggered combo detonation. */
 export function clearGiantNear(at: THREE.Vector3, radius: number): void {
   const r2 = radius * radius;
-  for (const lance of ACTIVE_GIANTS) {
-    const pos = lance.giantAt;
-    if (pos && pos.distanceToSquared(at) <= r2) lance.clearGiant();
-  }
+  for (const lance of ACTIVE_GIANTS) lance.clearGiantsNear(at, r2);
 }
 
 export class Lance {
@@ -570,7 +629,7 @@ export class Lance {
   mode: LanceMode = 'beam';
   readonly chain = new PlasmaChain();
   /** Shots fired, by kind, and the rail shot's bursts, combos & thermal vents: for tests and the lab. */
-  readonly fired = { balls: 0, rails: 0, beams: 0, overbeams: 0, giants: 0, bursts: 0, combos: 0, vents: 0 };
+  readonly fired = { balls: 0, rails: 0, beams: 0, overbeams: 0, giants: 0, overgiants: 0, bursts: 0, combos: 0, vents: 0 };
 
   private holding = false;
   private heldFor = 0;
@@ -603,7 +662,7 @@ export class Lance {
   private readonly beamState: Beam = {
     active: false, slot: null, t: 0, tickIn: 0, paid: 0, damage: 0,
     duration: BEAM.seconds, cost: BEAM.cost, radius: BEAM.radius, widthScale: 1, trauma: BEAM.trauma, push: BEAM.push,
-    overcharged: false, count: 1,
+    overcharged: false, scoped: false, count: 1,
     from: new THREE.Vector3(),
     dirs: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
     ends: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
@@ -611,16 +670,20 @@ export class Lance {
     walls: [false, false, false],
     scorched: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
   };
-  private readonly giant: Giant = { active: false, age: 0, damage: 0, at: new THREE.Vector3(), dir: new THREE.Vector3() };
+  private readonly giants: Giant[] = Array.from({ length: MAX_GIANTS }, () => ({
+    active: false, age: 0, damage: 0, blast: GIANT.blast, size: GIANT.size, speed: GIANT.speed,
+    overcharged: false, variant: 'plain' as LanceComboVariant, sticky: false, stuck: false, fuse: 0,
+    stickEnemy: null, stickOffset: new THREE.Vector3(), stickNormal: new THREE.Vector3(), hasNormal: false,
+    arcTick: 0, landBy: 0, prevAt: new THREE.Vector3(), at: new THREE.Vector3(), dir: new THREE.Vector3(),
+  }));
   private beamLoop: LoopHandle | null = null;
   private giantLoop: LoopHandle | null = null;
-  /** The beam's columns (up to 3 for Prism Splitter) and the giant ball. Built on first use. */
+  private lastSlot: LanceSlot | null = null;
+  /** The beam's columns (up to 3 for Prism Splitter) and pooled giant orbs (up to 6). Built on first use. */
   private look: {
     beams: [BeamRig, BeamRig, BeamRig];
     charge: THREE.Mesh;
-    orb: THREE.Mesh;
-    halo: THREE.Mesh;
-    orbMat: THREE.ShaderMaterial;
+    giants: GiantRig[];
     glowMat: THREE.ShaderMaterial;
     strip: THREE.BufferGeometry;
     tube: THREE.BufferGeometry;
@@ -642,7 +705,16 @@ export class Lance {
     selfDamage: COMBO.selfDamage, playerPush: COMBO.playerPush, scale: COMBO.scale, shake: COMBO.shake, vaporize: true,
   };
   private readonly ballBlast: NonNullable<ProjectileSpec['explosion']> = { radius: T.ball.radius, damage: 0, kind: 'plasmaBurst', scale: T.ball.scale };
+  private readonly scatterBlast: NonNullable<ProjectileSpec['explosion']> = {
+    radius: CB.sticky.scatterRadius, damage: CB.sticky.scatterDamage, kind: 'plasmaBurst', scale: 1.25,
+  };
+  private readonly scatterProj: ProjectileSpec = {
+    origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'plasma', team: 'player',
+    damage: 45, source: DEF.id, trail: 'plasma', size: 0.24, lifetime: 3.0, gravity: 16,
+    sticky: true, fuse: 0.7, noCombo: true, cosmetic: false,
+  };
   private readonly comboAt = new THREE.Vector3();
+  private readonly comboInfo: { variant: LanceComboVariant } = { variant: 'plain' };
   private readonly near = new THREE.Vector3();
   private readonly far = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -656,8 +728,6 @@ export class Lance {
   private readonly fireLink = (link: Link): void => this.setOff(link);
   /** How bright the beam is drawn, 0..1: `LANCE_LOOK.beam` for the player's own. */
   private beamPower = 0;
-  /** A friend's giant ball waits for their game to say where it went off (`land`), and gives up after this many seconds. */
-  private landBy = 0;
 
   /** `holder`: a friend's body in co-op, whose Lance this then is (LanceHolder). Unset, the player's own. */
   constructor(private readonly ctx: Ctx, private readonly host: LanceHost, private readonly holder: LanceHolder | null = null) {
@@ -766,9 +836,17 @@ export class Lance {
     return this.ventLock;
   }
 
-  /** The giant ball in flight, or null. */
+  /** The first active giant ball in flight or latched, or null. */
   get giantAt(): THREE.Vector3 | null {
-    return this.giant.active ? this.giant.at : null;
+    for (let i = 0; i < this.giants.length; i++) if (this.giants[i]!.active) return this.giants[i]!.at;
+    return null;
+  }
+
+  /** Number of active giant plasma balls currently in flight or latched (up to 6). */
+  get giantCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.giants.length; i++) if (this.giants[i]!.active) n++;
+    return n;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -777,7 +855,7 @@ export class Lance {
 
   /**
    * Every frame, whatever is in hand: a rail shot still on its way strikes its next few bodies, the bursts it has booked go
-   * off on the world clock, the beam pours on, the giant ball flies, and storage/vent timers tick down.
+   * off on the world clock, the beam pours on, any giant balls fly, and storage/vent timers tick down.
    */
   tick(): void {
     // A friend's: every ray, burst and tick of it is for the eye and the ear only.
@@ -804,7 +882,7 @@ export class Lance {
       if (this.sweep.active) this.step();
       if (this.chain.pending > 0) this.chain.drain(this.ctx.time.elapsed, this.fireLink);
       if (this.beamState.active) this.stepBeam(dt);
-      if (this.giant.active) this.stepGiant(dt);
+      if (this.giantCount > 0) this.stepGiants(dt);
     } finally {
       if (watched) combat.watching--;
     }
@@ -812,19 +890,20 @@ export class Lance {
 
   /**
    * A friend's shot (co-op), as their game fired it: the same shot from their body, drawn and heard here. `replay('beam')`
-   * / `replay('overbeam')` pours until `stop()` or its duration is up; a giant ball flies until `land()` or its own end.
-   * `def` carries their fitted Lance mods (Prism Splitter, Quick Capacitor, etc.).
+   * / `replay('overbeam')` pours until `stop()` or its duration is up; giant balls fly until `land()` or their own end.
+   * `def` carries their fitted Lance mods (Prism Splitter, Quick Capacitor, Scope, etc.).
    */
-  replay(shot: LanceShot, def?: WeaponDef): void {
+  replay(shot: LanceShot, def?: WeaponDef, aimed = false): void {
     if (this.self) return;
     this.puppetSlot.def = def ?? WEAPONS.lance;
     const combat = this.combat;
     combat.watching++;
     try {
       if (shot === 'ball') this.fireBall(this.puppetSlot);
-      else if (shot === 'giant') this.fireGiant(this.puppetSlot);
-      else if (shot === 'beam') this.startBeam(this.puppetSlot, false);
-      else if (shot === 'overbeam') this.startBeam(this.puppetSlot, true);
+      else if (shot === 'giant') this.fireGiant(this.puppetSlot, false, aimed);
+      else if (shot === 'overgiant') this.fireGiant(this.puppetSlot, true, aimed);
+      else if (shot === 'beam') this.startBeam(this.puppetSlot, false, aimed);
+      else if (shot === 'overbeam') this.startBeam(this.puppetSlot, true, aimed);
       else this.fireRail(this.puppetSlot);
     } finally {
       combat.watching--;
@@ -836,14 +915,23 @@ export class Lance {
     if (!this.self) this.endBeam();
   }
 
-  /** A friend's giant ball went off at `at` on their screen: this copy goes off there too, if it is still flying. */
+  /** A friend's giant ball went off at `at` on their screen: the nearest active copy goes off there too. */
   land(at: THREE.Vector3, normal: THREE.Vector3 | null): void {
-    if (this.self || !this.giant.active) return;
+    if (this.self) return;
+    let best = -1;
+    let bestD2 = Infinity;
+    for (let i = 0; i < this.giants.length; i++) {
+      const g = this.giants[i]!;
+      if (!g.active) continue;
+      const d2 = g.at.distanceToSquared(at);
+      if (d2 < bestD2) { bestD2 = d2; best = i; }
+    }
+    if (best < 0) return;
     const combat = this.combat;
     combat.watching++;
     try {
-      this.giant.at.copy(at);
-      this.detonate(normal);
+      this.giants[best]!.at.copy(at);
+      this.detonateGiant(best, normal);
     } finally {
       combat.watching--;
     }
@@ -860,7 +948,7 @@ export class Lance {
   /** A friend's body is gone: everything of their Lance with it. */
   dispose(): void {
     this.endBeam();
-    this.endGiant();
+    this.endAllGiants();
     this.endSweep();
     this.chain.clear();
     const look = this.look;
@@ -876,10 +964,12 @@ export class Lance {
       r.shellMat.dispose();
     }
     look.charge.removeFromParent();
-    look.orb.removeFromParent();
-    look.halo.removeFromParent();
+    for (const gr of look.giants) {
+      gr.orb.removeFromParent();
+      gr.halo.removeFromParent();
+      gr.mat.dispose();
+    }
     look.glowMat.dispose();
-    look.orbMat.dispose();
     look.strip.dispose();
     look.tube.dispose();
     look.ball.dispose();
@@ -888,6 +978,7 @@ export class Lance {
 
   /** Every frame the Lance is in hand and free to fire. */
   update(s: LanceSlot, dt: number, held: boolean): void {
+    this.lastSlot = s;
     const { input } = this.ctx;
     const h = this.host;
     if (this.ventLock > 0) return;
@@ -898,20 +989,37 @@ export class Lance {
         return;
       }
       if (!h.takePress()) return;
-      // Storage Cell: a banked full charge fires immediately on the next trigger press.
+      // Storage Cell: a banked full charge fires immediately on the next trigger press in its matching mode.
+      // Switching to the other mode preserves the banked shot so the player can launch a ball, swap back, and beam-combo it!
       if (this.storedShot !== null && this.storedLeft > 0) {
         const stored = this.storedShot;
-        const need = stored === 'overbeam' ? OC.cost : stored === 'beam' ? BEAM.cost : GIANT.cost;
-        this.clearStored();
-        if (h.modifiers.bottomlessMag || s.ammo.mag >= need) {
-          if (stored === 'giant') {
-            this.fireGiant(s);
-            const fov = this.ctx.camera.fov;
-            if (!this.aiming && typeof fov === 'number') this.punch(fov, GIANT.fovPunch);
-          } else {
-            this.startBeam(s, stored === 'overbeam');
+        const storedIsBeam = stored === 'beam' || stored === 'overbeam';
+        if ((this.mode === 'beam') === storedIsBeam) {
+          const bottomless = h.modifiers.bottomlessMag;
+          let fireShot: LanceShot | null = null;
+          if (stored === 'overbeam') {
+            if (bottomless || s.ammo.mag >= OC.cost) fireShot = 'overbeam';
+            else if (s.ammo.mag >= BEAM.cost) fireShot = 'beam';
+          } else if (stored === 'beam') {
+            if (bottomless || s.ammo.mag >= BEAM.cost) fireShot = 'beam';
+          } else if (stored === 'overgiant') {
+            if (bottomless || s.ammo.mag >= OC.giantCost) fireShot = 'overgiant';
+            else if (s.ammo.mag >= GIANT.cost) fireShot = 'giant';
+          } else if (stored === 'giant') {
+            if (bottomless || s.ammo.mag >= GIANT.cost) fireShot = 'giant';
           }
-          return;
+          this.clearStored();
+          if (fireShot === 'giant' || fireShot === 'overgiant') {
+            const over = fireShot === 'overgiant';
+            this.fireGiant(s, over);
+            const fov = this.ctx.camera.fov;
+            if (!this.aiming && typeof fov === 'number') this.punch(fov, over ? OVERGIANT_DEF.fovPunch : GIANT.fovPunch);
+            return;
+          }
+          if (fireShot === 'beam' || fireShot === 'overbeam') {
+            this.startBeam(s, fireShot === 'overbeam');
+            return;
+          }
         }
       }
       this.holding = true;
@@ -928,17 +1036,38 @@ export class Lance {
     this.charge(s, level, dt, chargeTime);
   }
 
-  /** Hold R: toggles beam/ball mode, cancelling any active or stored charge with a fizzle and calling out the new mode. */
+  /**
+   * Hold R: toggles beam/ball mode. Cancels an in-progress trigger hold or active beam, but PRESERVES a banked Storage Cell
+   * charge so the player can bank a Beam, switch to Ball mode, launch a ball, switch back, and detonate it midair. Also caps
+   * post-shot recovery to `CB.modeSwapCooldown` so Ball -> Hold R -> Beam never drops the follow-up shot.
+   */
   switchMode(): void {
-    if (this.charging || this.storedShot !== null) this.ctx.audio.play('railgun_fizzle');
-    this.cancel();
+    if (this.charging) this.ctx.audio.play('railgun_fizzle');
+    this.stopCharge();
+    if (this.beamState.active) this.endBeam();
+    if (this.lastSlot && this.lastSlot.cooldown > CB.modeSwapCooldown) {
+      this.lastSlot.cooldown = CB.modeSwapCooldown;
+    }
     this.toggle();
     this.ctx.hud.callout?.(this.mode === 'ball' ? 'BALL' : 'BEAM');
   }
 
-  /** Silently clears an active giant ball (used when a combo detonation consumes it). */
+  /** Silently clears all active giant balls (legacy helper). */
   clearGiant(): void {
-    this.endGiant();
+    this.endAllGiants();
+  }
+
+  /** Silently clears a specific pooled giant ball slot (used when a combo detonation consumes it). */
+  clearGiantAt(index: number): void {
+    this.endGiantAt(index);
+  }
+
+  /** Co-op guest: silently ends every active giant ball within `r2` (squared metres) of `at`. */
+  clearGiantsNear(at: THREE.Vector3, r2: number): void {
+    for (let i = 0; i < this.giants.length; i++) {
+      const g = this.giants[i]!;
+      if (g.active && g.at.distanceToSquared(at) <= r2) this.endGiantAt(i);
+    }
   }
 
   /** Beam to ball and back. */
@@ -983,12 +1112,12 @@ export class Lance {
       if (this.stage === MARKS.length - 1) audio.play('railgun_ready');
     }
 
-    // Overcharge Capacitor (`lanceOvercharge`): holding past full in beam mode climbs into Stage 3.
+    // Overcharge Capacitor (`lanceOvercharge`): holding past full in Beam OR Ball mode climbs into Stage 3.
     let oc = 0;
+    const ocCost = this.mode === 'beam' ? OC.cost : OC.giantCost;
     const canOver = level >= 1 - EPS
-      && this.mode === 'beam'
       && s.def.lance?.capacitor === 'overcharge'
-      && (this.host.modifiers.bottomlessMag || s.ammo.mag >= OC.cost);
+      && (this.host.modifiers.bottomlessMag || s.ammo.mag >= ocCost);
     if (canOver) {
       oc = overchargeAfter(this.heldFor, chargeTime);
       this.overcharge = oc;
@@ -1081,23 +1210,27 @@ export class Lance {
     // A tap never narrowed the view, so its punch is thrown from the view as it is. While ADS, skip zoom punch.
     const from = aiming ? Number.NaN : (Number.isFinite(this.fovFrom) ? this.fovFrom : typeof fov === 'number' ? fov : Number.NaN);
     this.stopCharge();
-    const shot: LanceShot = wasOver ? 'overbeam' : shotFor(this.mode, level, s.ammo.mag, this.host.modifiers.bottomlessMag);
-    // Storage Cell (`lanceStorage`): releasing a completed full charge banks it so the player can move freely and fire later.
-    if (s.def.lance?.storage && (shot === 'beam' || shot === 'giant' || shot === 'overbeam')) {
+    const shot: LanceShot = wasOver
+      ? (this.mode === 'beam' ? 'overbeam' : 'overgiant')
+      : shotFor(this.mode, level, s.ammo.mag, this.host.modifiers.bottomlessMag);
+    // Storage Cell (`lanceStorage`): releasing a completed full charge banks it so the player can move freely,
+    // swap Beam/Ball mode, and fire on the next press in the stored shot's mode.
+    if (s.def.lance?.storage && (shot === 'beam' || shot === 'giant' || shot === 'overbeam' || shot === 'overgiant')) {
       this.storedShot = shot;
       this.storedLeft = STORAGE.holdSeconds;
       if (this.self) {
         LANCE_LOOK.stored = 1;
-        LANCE_LOOK.overcharge = shot === 'overbeam' ? 1 : 0;
+        LANCE_LOOK.overcharge = shot === 'overbeam' || shot === 'overgiant' ? 1 : 0;
         this.ctx.audio.play('railgun_ready', { pitch: 1.15, volume: 0.85 });
-        this.ctx.hud.callout?.('CHARGE STORED');
+        this.ctx.hud.callout?.(shot === 'overbeam' || shot === 'overgiant' ? 'OVERCHARGE STORED' : 'CHARGE STORED');
       }
       return;
     }
     if (shot === 'ball') this.fireBall(s);
-    else if (shot === 'giant') {
-      this.fireGiant(s);
-      this.punch(from, GIANT.fovPunch);
+    else if (shot === 'giant' || shot === 'overgiant') {
+      const over = shot === 'overgiant';
+      this.fireGiant(s, over);
+      this.punch(from, over ? OVERGIANT_DEF.fovPunch : GIANT.fovPunch);
     } else if (shot === 'beam' || shot === 'overbeam') {
       this.startBeam(s, shot === 'overbeam');
     } else {
@@ -1185,14 +1318,14 @@ export class Lance {
     this.ventLock = 0;
     this.endSweep();
     this.chain.clear();
-    this.endGiant();
+    this.endAllGiants();
     this.mode = 'beam';
     LANCE_LOOK.ball = false;
     LANCE_LOOK.beam = 0;
     LANCE_LOOK.overcharge = 0;
     LANCE_LOOK.stored = 0;
     LANCE_LOOK.vent = 0;
-    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.overbeams = this.fired.giants = this.fired.bursts = this.fired.combos = this.fired.vents = 0;
+    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.overbeams = this.fired.giants = this.fired.overgiants = this.fired.bursts = this.fired.combos = this.fired.vents = 0;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1253,7 +1386,8 @@ export class Lance {
     h.consume(s, RAIL.cost);
     h.feedback(DEF, RAIL.weight, 'rail');
     this.fired.rails++;
-    s.cooldown = (h.interval(def) / def.interval) * T.recover * RAIL.weight;
+    const rapidScale = def.lance?.rapid ? RAPID.recoverScale : 1;
+    s.cooldown = (h.interval(def) / def.interval) * T.recover * RAIL.weight * rapidScale;
 
     // A shot still on its way from the last is finished where it stands: one list, one line.
     this.endSweep();
@@ -1343,7 +1477,7 @@ export class Lance {
     sw.kills += kills;
 
     this.drawRail(sw.from, this.end, sw.first);
-    this.checkCombo(sw.origin, sw.dir, sw.origin.distanceTo(this.end), COMBO.hitRadius);
+    this.checkCombo(sw.origin, sw.dir, sw.origin.distanceTo(this.end) + 1.5, CB.hitRadius, 'rail');
     this.chain.load(list, sw.dir, sw.at, RAIL.burst, sw.burstDamage, T.chain.first, T.chain.gap, before);
     const stop = Math.min(HIT_STOP.lanceShot + sw.kills * HIT_STOP.lancePerExtraKill, HIT_STOP.lanceMax);
     if (hit && this.self) combat.feel.stop(stop, true);
@@ -1404,15 +1538,17 @@ export class Lance {
   // The beam
   // -------------------------------------------------------------------------------------------
 
-  private startBeam(s: LanceSlot, overcharged = false): void {
+  private startBeam(s: LanceSlot, overcharged = false, replayAimed = false): void {
     const c = this.ctx;
     const h = this.host;
     const b = this.beamState;
     const prism = s.def.lance?.prism === true;
+    const rapidScale = s.def.lance?.rapid ? RAPID.recoverScale : 1;
     h.feedback(overcharged ? OVERBEAM_DEF : BEAM_DEF, 1, overcharged ? 'overbeam' : 'beam');
     this.fired.beams++;
     if (overcharged) this.fired.overbeams++;
     b.overcharged = overcharged;
+    b.scoped = (this.aiming || replayAimed) && s.def.lance?.scope === true;
     b.duration = overcharged ? OC.seconds : BEAM.seconds;
     b.cost = overcharged ? OC.cost : BEAM.cost;
     b.radius = (overcharged ? OC.radius : BEAM.radius) * (prism ? PRISM.widthScale : 1);
@@ -1420,7 +1556,7 @@ export class Lance {
     b.trauma = overcharged ? OC.trauma : BEAM.trauma;
     b.push = overcharged ? OC.push : BEAM.push;
     b.count = prism ? PRISM.angles.length : 1;
-    s.cooldown = b.duration + (overcharged ? OC.recover : BEAM.recover);
+    s.cooldown = b.duration + (overcharged ? OC.recover : BEAM.recover) * rapidScale;
     b.active = true;
     b.slot = s;
     b.t = 0;
@@ -1511,6 +1647,10 @@ export class Lance {
     if (self) LANCE_LOOK.beam = power;
     const eye = this.eye;
     const aim = this.aim;
+    // Scope + Prism: aiming down sights focuses the 3-beam fan from ±9° down to a tight ±3.5° corridor.
+    const scopedPrism = s.def.lance?.scope === true && (this.self ? this.aiming : b.scoped);
+    const fanAngles = scopedPrism ? PRISM.scopedAngles : PRISM.angles;
+    const fanDip = scopedPrism ? PRISM.scopedDip : PRISM.dip;
     if (b.count === 1) {
       b.dirs[0].copy(aim);
     } else {
@@ -1519,13 +1659,15 @@ export class Lance {
       else this.fanRight.normalize();
       this.fanUp.crossVectors(this.fanRight, aim).normalize();
       for (let i = 0; i < b.count; i++) {
-        const a = PRISM.angles[i]!;
+        const a = fanAngles[i]!;
         b.dirs[i]!.copy(aim).multiplyScalar(Math.cos(a)).addScaledVector(this.fanRight, Math.sin(a));
         // The side beams dip a little: three beams level with the eye lie on one line on the firer's screen.
-        if (a !== 0) b.dirs[i]!.addScaledVector(this.fanUp, -Math.tan(PRISM.dip));
+        if (a !== 0) b.dirs[i]!.addScaledVector(this.fanUp, -Math.tan(fanDip));
         b.dirs[i]!.normalize();
       }
     }
+    const hurtNow = beamHurtRadius(b.t, b.duration, b.widthScale, b.radius);
+    const beamTier: BeamTier = b.overcharged ? 'overbeam' : 'beam';
     for (let i = 0; i < b.count; i++) {
       const dir = b.dirs[i]!;
       const wall = c.physics.raycast(eye, dir, BEAM.range, CG.World);
@@ -1536,6 +1678,9 @@ export class Lance {
       } else {
         b.ends[i]!.copy(eye).addScaledVector(dir, BEAM.range);
       }
+      // Every frame (60 Hz), sweep each active beam against flying/stuck plasma balls & giant orbs so fast balls never tunnel.
+      const reach = eye.distanceTo(b.ends[i]!);
+      this.checkCombo(eye, dir, reach + 1.5, hurtNow + CB.hitRadius, beamTier);
     }
     b.from.copy(this.muzzle());
     this.drawBeam(power);
@@ -1632,7 +1777,7 @@ export class Lance {
           fx.arc(this.v, this.w, i === 0 ? 0xffffff : sparkCol, 0.09, 0.03 * girth);
         }
       }
-      this.checkCombo(eye, dir, reach, hurt + COMBO.hitRadius);
+      this.checkCombo(eye, dir, reach + 1.5, hurt + CB.hitRadius, b.overcharged ? 'overbeam' : 'beam');
     }
 
     if (struck > 0 && this.self) c.hud.hitMarker('body');
@@ -1645,50 +1790,145 @@ export class Lance {
   }
 
   /**
-   * Checks whether the beam segment `[origin, origin + dir * reach]` strikes any flying plasma ball (regular or giant,
-   * yours or a teammate's). In co-op only the host decides combos; guests receive the authoritative `lanceCombo` boom.
+   * Checks whether the beam segment `[origin, origin + dir * reach]` strikes any flying or latched plasma ball (regular or
+   * giant, yours or a teammate's). In co-op only the host decides combos; guests receive the authoritative `lanceCombo*` boom.
    */
-  private checkCombo(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number): void {
+  private checkCombo(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number, beamTier: BeamTier): void {
     if (isGuest(this.ctx) || reach <= 0) return;
     const projs = this.combat.projectiles;
-    // Regular plasma balls in flight (local or teammates' cosmetic copies on the host).
-    while (projs.comboPlasma(origin, dir, reach, radius, this.comboAt)) {
-      this.triggerCombo(this.comboAt);
+    // Regular (and Sticky/Arc/Implosion) plasma balls in flight or latched (local or teammates' cosmetic copies on host).
+    while (projs.comboPlasma(origin, dir, reach, radius, this.comboAt, this.comboInfo)) {
+      this.triggerCombo(this.comboAt, this.comboInfo.variant, beamTier, 'tap');
     }
-    // Giant plasma balls in flight (yours or any teammate's).
-    const giantR = radius + GIANT.size * 0.6;
-    const giantR2 = giantR * giantR;
+    // Giant & Overcharged Giant plasma balls in flight or latched (yours or any teammate's, including Prism 3-orb volleys).
     for (const lance of ACTIVE_GIANTS) {
-      const pos = lance.giantAt;
-      if (!pos) continue;
-      this.w.subVectors(pos, origin);
-      const t = this.w.dot(dir);
-      if (t < 0 || t > reach) continue;
-      if (this.w.lengthSq() - t * t <= giantR2) {
-        this.comboAt.copy(pos);
-        lance.clearGiant();
-        this.triggerCombo(this.comboAt);
+      if (lance.ctx !== this.ctx) continue;
+      for (let i = 0; i < lance.giants.length; i++) {
+        const g = lance.giants[i]!;
+        if (!g.active) continue;
+        const giantR = radius + g.size * CB.giantHitMult;
+        const giantR2 = giantR * giantR;
+        let matched = false;
+        for (let s = 0; s < 3; s++) {
+          if (s === 0) this.v.copy(g.at);
+          else if (s === 1) this.v.copy(g.prevAt);
+          else this.v.lerpVectors(g.prevAt, g.at, 0.5);
+          this.w.subVectors(this.v, origin);
+          const t = this.w.dot(dir);
+          if (t < 0 || t > reach) continue;
+          if (this.w.lengthSq() - t * t <= giantR2) { matched = true; break; }
+        }
+        if (!matched) continue;
+        const variant = g.variant;
+        const ballTier: BallTier = g.overcharged ? 'overgiant' : 'giant';
+        this.comboAt.copy(g.at);
+        lance.clearGiantAt(i);
+        this.triggerCombo(this.comboAt, variant, beamTier, ballTier);
       }
     }
   }
 
-  /** Detonates a beam+ball combo authoritatively (damage + broadcast boom on host/solo) with its original FX and sound. */
-  private triggerCombo(at: THREE.Vector3): void {
+  /** Selects the scaling tier for a Beam × Plasma Ball combo from the beam tier and ball charge tier. */
+  private comboTier(beamTier: BeamTier, ballTier: BallTier) {
+    if (beamTier === 'overbeam' && ballTier === 'overgiant') return CB.tiers.overBoth;
+    if ((beamTier === 'overbeam' && ballTier === 'giant') || (beamTier === 'beam' && ballTier === 'overgiant')) return CB.tiers.overGiant;
+    if (beamTier === 'overbeam' || ballTier === 'overgiant') return CB.tiers.overSingle;
+    if (beamTier === 'beam' && ballTier === 'giant') return CB.tiers.giantBeam;
+    if (beamTier === 'rail' && ballTier === 'giant') return CB.tiers.giantRail;
+    if (beamTier === 'beam') return CB.tiers.tapBeam;
+    return CB.tiers.tapRail;
+  }
+
+  /**
+   * Detonates a Beam × Plasma Ball midair combo authoritatively (damage + broadcast boom on host/solo) with its variant's
+   * distinct special explosion:
+   * - `plain`: Plasma Supernova (massive cyan-teal-white or magenta-white nova)
+   * - `sticky`: Sticky Cluster Shatter (emerald-mint nova + radial spray of sticky plasma sub-orbs)
+   * - `arc`: Arc Lightning Storm (electric white-cyan shockburst + hovering lightning supercell)
+   * - `implosion`: Super-Singularity (room-wide violet-indigo gravity vortex + crushing ticks + violet-white collapse nova)
+   */
+  private triggerCombo(at: THREE.Vector3, variant: LanceComboVariant, beamTier: BeamTier, ballTier: BallTier): void {
     const combat = this.combat;
+    const tier = this.comboTier(beamTier, ballTier);
+    const dmgMult = this.host.modifiers.damage;
+    const baseRadius = COMBO.radius * tier.radius;
+    const baseDamage = COMBO.damage * tier.damage * dmgMult;
     const prevWatch = combat.watching;
     // On the host, a guest's beam runs via Watcher under `combat.watching > 0`. Temporarily clear watching so the
-    // host-authoritative combo blast deals real damage and broadcasts the `lanceCombo` boom to every guest.
+    // host-authoritative combo blast deals real damage and broadcasts the `lanceCombo*` boom to every guest.
     combat.watching = 0;
     try {
-      this.comboBlast.damage = COMBO.damage * this.host.modifiers.damage;
-      combat.explode(at, this.comboBlast);
+      if (variant === 'implosion') {
+        const ci = CB.implosion;
+        const pullTime = tier.over ? ci.pullTimeOver : ballTier !== 'tap' ? ci.pullTimeCharged : ci.pullTime;
+        const pullRadius = ci.pullRadius * tier.radius;
+        const popRadius = baseRadius * ci.popRadiusMult;
+        const popDamage = baseDamage * ci.popDamageMult;
+        // Broadcast singularity start now so co-op guests run the matching cosmetic pull + collapse nova on cue.
+        this.ctx.coop?.world?.boom?.(at, 'lanceComboImplosion', popRadius, tier.scale);
+        this.ctx.audio.play('lance_combo', { position: at });
+        combat.projectiles.implosions.spawnEx(at, null, {
+          pullTime, pullRadius, enemySpeed: ci.enemySpeed, bodyWake: ci.bodyWake, bodyPull: ci.bodyPull,
+          popRadius, popDamage, popImpulse: ci.popImpulse, lift: 0, cosmetic: false,
+          superCombo: true, overcharged: tier.over, mirrored: true, fxScale: tier.scale,
+        });
+      } else {
+        const kind: ExplosionKind = variant === 'sticky' ? 'lanceComboSticky' : variant === 'arc' ? 'lanceComboArc' : 'lanceCombo';
+        const rMult = variant === 'sticky' ? CB.sticky.radiusMult : variant === 'arc' ? CB.arc.radiusMult : 1;
+        const dMult = variant === 'sticky' ? CB.sticky.damageMult : variant === 'arc' ? CB.arc.damageMult : 1;
+        const radius = baseRadius * rMult;
+        this.comboBlast.kind = kind;
+        this.comboBlast.radius = radius;
+        this.comboBlast.damage = baseDamage * dMult;
+        this.comboBlast.scale = tier.scale;
+        this.comboBlast.mirrored = undefined;
+        combat.explode(at, this.comboBlast);
+        lanceComboFx(this.ctx, at, radius, variant, tier.over);
+
+        if (variant === 'sticky') {
+          this.spawnStickyScatter(at, tier.over, ballTier, dmgMult);
+        } else if (variant === 'arc') {
+          const ac = CB.arc;
+          const stormR = ac.stormRadius * tier.radius;
+          const dur = tier.over ? ac.stormDurationOver : ballTier !== 'tap' ? ac.stormDurationCharged : ac.stormDuration;
+          const maxT = tier.over ? ac.maxTargetsOver : ballTier !== 'tap' ? ac.maxTargetsCharged : ac.maxTargets;
+          const boltDmg = ac.boltDamage * tier.damage * dmgMult;
+          combat.projectiles.arcStorms.spawn(at, stormR, dur, boltDmg, maxT, false, tier.over);
+        }
+      }
     } finally {
       combat.watching = prevWatch;
     }
     this.fired.combos++;
-    lanceComboFx(this.ctx, at, COMBO.radius);
-    const close = clamp(1 - at.distanceTo(this.ctx.player.position) / (COMBO.radius * 4.5));
-    if (close > 0.05) this.ctx.time.hitStop(0.065 * close);
+    if (!this.ctx.coop) {
+      const close = clamp(1 - at.distanceTo(this.ctx.player.position) / (baseRadius * 4.5));
+      if (close > 0.05) this.ctx.time.hitStop(0.065 * close);
+    }
+  }
+
+  /** Sticky Cluster Shatter: flings `6–10` emerald sticky plasma sub-orbs radially outward (with `noCombo: true`). */
+  private spawnStickyScatter(at: THREE.Vector3, overcharged: boolean, ballTier: BallTier, dmgMult: number): void {
+    const cs = CB.sticky;
+    const count = overcharged ? cs.scatterOver : ballTier !== 'tap' ? cs.scatterCharged : cs.scatterBase;
+    const p = this.scatterProj;
+    this.scatterBlast.radius = cs.scatterRadius;
+    this.scatterBlast.damage = cs.scatterDamage * dmgMult;
+    this.scatterBlast.scale = overcharged ? 1.45 : 1.25;
+    p.damage = 45 * dmgMult;
+    p.explosion = this.scatterBlast;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * TAU + rand(-0.22, 0.22);
+      const elev = i % 2 === 0 ? rand(0.14, 0.48) : rand(-0.2, 0.14);
+      const cosE = Math.cos(elev);
+      this.v.set(Math.cos(ang) * cosE, Math.sin(elev), Math.sin(ang) * cosE).normalize();
+      p.origin.copy(at).addScaledVector(this.v, 0.4);
+      p.velocity.copy(this.v).multiplyScalar(cs.scatterSpeed * rand(0.75, 1.22));
+      p.fuse = rand(cs.scatterFuseMin, cs.scatterFuseMax);
+      p.sticky = true;
+      p.noCombo = true;
+      p.lanceMod = undefined;
+      this.combat.spawnProjectile(p);
+    }
   }
 
   /**
@@ -1730,7 +1970,7 @@ export class Lance {
     this.beamPower = 0;
     if (this.self) {
       LANCE_LOOK.beam = 0;
-      if (!this.charging && this.storedShot !== 'overbeam') LANCE_LOOK.overcharge = 0;
+      if (!this.charging && this.storedShot !== 'overbeam' && this.storedShot !== 'overgiant') LANCE_LOOK.overcharge = 0;
       // Co-op: the others' copy of it ends with it.
       this.ctx.events.emit('weapon:loop', LOOP_BEAM_OFF);
     }
@@ -1837,10 +2077,6 @@ export class Lance {
         uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 }, uTaper: { value: TAPER.length }, uMin: { value: TAPER.min }, uFade: { value: TAPER.fade },
       },
     });
-    // The Orbital's own shader on a sphere is a glowing orb. Its colours are shared objects: these get their own.
-    const orb = orbitalMaterials().column;
-    orb.uniforms.uRim!.value = new THREE.Color('#2dff7a').multiplyScalar(3);
-    orb.uniforms.uCore!.value = new THREE.Color('#f0fff4').multiplyScalar(6);
     const strip = bunched(new THREE.PlaneGeometry(0.5, 1, 1, 24).translate(0, 0.5, 0));
     const tube = bunched(new THREE.CylinderGeometry(1, 1, 1, 24, 32, true).translate(0, 0.5, 0));
     const glowMat = new THREE.ShaderMaterial({
@@ -1874,12 +2110,19 @@ export class Lance {
         shellMat,
       };
     };
+    const makeGiantRig = (): GiantRig => {
+      // The Orbital's own shader on a sphere is a glowing orb. Each slot gets its own colour objects for mod/overcharge tinting.
+      const mat = orbitalMaterials().column;
+      mat.uniforms.uRim!.value = new THREE.Color('#2dff7a').multiplyScalar(3);
+      mat.uniforms.uCore!.value = new THREE.Color('#f0fff4').multiplyScalar(6);
+      return { orb: mesh(ball, mat), halo: mesh(ball, mat), mat };
+    };
+    const giants: GiantRig[] = [];
+    for (let i = 0; i < MAX_GIANTS; i++) giants.push(makeGiantRig());
     this.look = {
       beams: [makeRig(), makeRig(), makeRig()],
       charge: mesh(ball, glowMat),
-      orb: mesh(ball, orb),
-      halo: mesh(ball, orb),
-      orbMat: orb,
+      giants,
       glowMat,
       strip,
       tube,
@@ -1890,15 +2133,16 @@ export class Lance {
   /** While charging: everything the shots draw, drawn at nothing, so its programs are ready. */
   private warm(on: boolean): void {
     const look = this.look;
-    if (!look || this.beamState.active || this.giant.active) return;
+    if (!look || this.beamState.active || this.giantCount > 0) return;
     const r0 = look.beams[0];
-    for (const m of [r0.column, r0.sheath, r0.shell, look.charge, look.orb, look.halo]) {
+    const g0 = look.giants[0]!;
+    for (const m of [r0.column, r0.sheath, r0.shell, look.charge, g0.orb, g0.halo]) {
       m.visible = on;
       if (!on) continue;
       m.position.copy(this.ctx.player.eye);
       m.scale.setScalar(1e-4);
     }
-    look.orbMat.uniforms.uPower!.value = 0;
+    g0.mat.uniforms.uPower!.value = 0;
     r0.colMat.uniforms.uPower!.value = 0;
     r0.sheathMat.uniforms.uPower!.value = 0;
     r0.shellMat.uniforms.uPower!.value = 0;
@@ -1906,113 +2150,332 @@ export class Lance {
   }
 
   // -------------------------------------------------------------------------------------------
-  // The giant ball
+  // The giant ball (pooled up to MAX_GIANTS for Prism 3-orb volleys, Sticky Giant, Arc Giant, Implosion Giant, Overgiant)
   // -------------------------------------------------------------------------------------------
 
-  private fireGiant(s: LanceSlot): void {
+  private giantTint(rig: GiantRig, variant: LanceComboVariant, overcharged: boolean): void {
+    const rim = rig.mat.uniforms.uRim!.value as THREE.Color;
+    const core = rig.mat.uniforms.uCore!.value as THREE.Color;
+    if (overcharged) {
+      if (variant === 'implosion') {
+        rim.set('#e84dff').multiplyScalar(4.2);
+        core.set('#fff0ff').multiplyScalar(8.5);
+      } else if (variant === 'arc') {
+        rim.set('#c468ff').multiplyScalar(4.0);
+        core.set('#e8ffff').multiplyScalar(8.5);
+      } else if (variant === 'sticky') {
+        rim.set('#6effa8').multiplyScalar(4.0);
+        core.set('#ffe8ff').multiplyScalar(8.0);
+      } else {
+        rim.set('#e84dff').multiplyScalar(4.0);
+        core.set('#ffffff').multiplyScalar(8.5);
+      }
+    } else if (variant === 'implosion') {
+      rim.set('#a858ff').multiplyScalar(3.6);
+      core.set('#f4e8ff').multiplyScalar(7.0);
+    } else if (variant === 'arc') {
+      rim.set('#44e8ff').multiplyScalar(3.5);
+      core.set('#f4ffff').multiplyScalar(7.2);
+    } else if (variant === 'sticky') {
+      rim.set('#2eff8a').multiplyScalar(3.4);
+      core.set('#ecfff2').multiplyScalar(6.5);
+    } else {
+      rim.set('#2dff7a').multiplyScalar(3.0);
+      core.set('#f0fff4').multiplyScalar(6.0);
+    }
+  }
+
+  private giantColor(variant: LanceComboVariant, overcharged: boolean): number {
+    if (overcharged) return OVER_RING;
+    if (variant === 'implosion') return IMP_VIOLET;
+    if (variant === 'arc') return ARC_CYAN;
+    return GREEN;
+  }
+
+  private allocGiantSlot(): number {
+    for (let i = 0; i < this.giants.length; i++) if (!this.giants[i]!.active) return i;
+    let oldest = 0;
+    for (let i = 1; i < this.giants.length; i++) if (this.giants[i]!.age > this.giants[oldest]!.age) oldest = i;
+    this.detonateGiant(oldest, null);
+    return oldest;
+  }
+
+  private fireGiant(s: LanceSlot, overcharged = false, replayAimed = false): void {
     const c = this.ctx;
     const h = this.host;
-    const g = this.giant;
-    h.consume(s, GIANT.cost);
-    h.feedback(GIANT_DEF, 1, 'giant');
+    const prism = s.def.lance?.prism === true;
+    const rapidScale = s.def.lance?.rapid ? RAPID.recoverScale : 1;
+    const ballMod = s.def.lance?.ball;
+    const variant: LanceComboVariant = ballMod ?? 'plain';
+    const sticky = ballMod === 'sticky';
+    const scopedPrism = s.def.lance?.scope === true && (this.self ? this.aiming : replayAimed);
+
+    h.consume(s, overcharged ? OC.giantCost : GIANT.cost);
+    h.feedback(overcharged ? OVERGIANT_DEF : GIANT_DEF, 1, overcharged ? 'overgiant' : 'giant');
     this.fired.giants++;
-    s.cooldown = GIANT.recover;
-    // One in the air at a time: a second sets the first off where it is.
-    if (g.active) this.detonate(null);
-    g.active = true;
-    ACTIVE_GIANTS.add(this);
-    g.age = 0;
-    g.damage = GIANT.damage * h.modifiers.damage;
-    g.dir.copy(this.aim);
-    g.at.copy(this.muzzle()).addScaledVector(g.dir, GIANT.size * 0.6);
-    this.landBy = 0;
+    if (overcharged) this.fired.overgiants++;
+    s.cooldown = (overcharged ? GIANT.recover * 1.15 : GIANT.recover) * rapidScale;
+
     this.ensureLook();
     this.warm(false);
-    this.look!.orb.visible = this.look!.halo.visible = true;
-    AT.position = g.at;
-    this.giantLoop = c.audio.startLoop?.('lance_giant_loop', AT) ?? null;
-    if (this.self) {
-      c.render.post.flash(GREEN, 0.25, 0.15);
-      c.render.post.chromatic(0.6, 0.25);
-      c.camera.addTrauma(0.3);
-      c.player.velocity.x -= g.dir.x * T.push;
-      c.player.velocity.z -= g.dir.z * T.push;
-    }
-    this.drawGiant();
-  }
-
-  /** The ball's frame: on along its line until it touches a wall or a body, crackling as it goes. */
-  private stepGiant(dt: number): void {
-    const c = this.ctx;
-    const g = this.giant;
-    g.age += dt;
-    const r = GIANT.size / 2;
-    const move = GIANT.speed * dt;
-    // A friend's ball has met a wall, or run out its time, on their screen: it hangs there until their game says where it
-    // went off (`land`), for as long as that word can take to cross, and then goes off where it is.
-    if (this.landBy > 0) {
-      this.landBy -= this.ctx.time.realDt;
-      if (this.landBy <= 0) this.detonate(null);
-      else this.drawGiant();
-      return;
-    }
-    const wall = c.physics.raycast(g.at, g.dir, move + r, CG.World);
-    // Which body it touches is their game's to say: the copies of the enemies here stand a moment behind theirs.
-    const body = this.self ? c.enemies.raycast(g.at, g.dir, move + r) : null;
-    if (wall && (!body || wall.distance <= body.distance)) {
-      g.at.addScaledVector(g.dir, Math.max(0, wall.distance - r * 0.5));
-      if (this.self) this.detonate(wall.normal);
-      else this.landBy = LAND_WAIT;
-      return;
-    }
-    if (body) {
-      g.at.copy(body.point);
-      this.detonate(null);
-      return;
-    }
-    g.at.addScaledVector(g.dir, move);
-    let touching = false;
-    if (this.self) {
-      const n = c.enemies.query(g.at, r + 1.2, this.list);
-      for (let i = 0; i < n && !touching; i++) touching = this.list[i]!.alive && this.list[i]!.center.distanceTo(g.at) < r + 0.6;
-      this.list.length = 0;
-    }
-    if (touching || g.age >= GIANT.life) {
-      if (this.self) this.detonate(null);
-      else this.landBy = LAND_WAIT;
-      return;
-    }
-    this.drawGiant();
-    const { fx } = c;
-    if (Math.random() < 0.6) {
-      randomUnit(this.v).multiplyScalar(rand(r * 1.2, r * 3)).add(g.at);
-      fx.arc(g.at, this.v, Math.random() < 0.5 ? GREEN : BOLT, 0.09, 0.03);
-    }
-    fx.sparks(g.at, g.dir, 2, GREEN);
-    c.render.lights.flash(g.at, GREEN, 10, 10, 0.06);
-    this.giantLoop?.setPosition(g.at);
-  }
-
-  private drawGiant(): void {
     const look = this.look!;
-    const g = this.giant;
-    const time = this.ctx.time.elapsed;
-    const r = (GIANT.size / 2) * Math.min(1, 0.3 + g.age * 6);
-    look.orbMat.uniforms.uTime!.value = time;
-    look.orbMat.uniforms.uPower!.value = 1;
-    look.orb.position.copy(g.at);
-    look.orb.scale.setScalar(r * (1 + Math.sin(time * 37) * 0.06));
-    look.orb.rotation.set(time * 3, time * 5, 0);
-    look.halo.position.copy(g.at);
-    look.halo.scale.setScalar(r * (1.8 + Math.sin(time * 19) * 0.15));
+
+    const aim = this.aim;
+    const muzzle = this.muzzle();
+    const angles = prism ? (scopedPrism ? PRISM.scopedGiantAngles : PRISM.giantAngles) : [0];
+    this.fanRight.crossVectors(aim, UP);
+    if (this.fanRight.lengthSq() < 1e-6) this.fanRight.set(1, 0, 0);
+    else this.fanRight.normalize();
+
+    const size = (overcharged ? OC.giantSize : GIANT.size) * (prism ? PRISM.giantSizeScale : 1);
+    const speed = overcharged ? OC.giantSpeed : GIANT.speed;
+    const blast = (overcharged ? OC.giantBlast : GIANT.blast) * (prism ? PRISM.giantBlastScale : 1);
+    let damage = (overcharged ? OC.giantDamage : GIANT.damage) * (prism ? PRISM.giantDamageScale : 1) * h.modifiers.damage;
+    if (sticky) damage *= ST.giantDamageMult;
+
+    let firstAt: THREE.Vector3 | null = null;
+    for (let k = 0; k < angles.length; k++) {
+      const a = angles[k]!;
+      const idx = this.allocGiantSlot();
+      const g = this.giants[idx]!;
+      g.active = true;
+      g.age = 0;
+      g.damage = damage;
+      g.blast = blast;
+      g.size = size;
+      g.speed = speed;
+      g.overcharged = overcharged;
+      g.variant = variant;
+      g.sticky = sticky;
+      g.stuck = false;
+      g.fuse = ST.giantFuse;
+      g.stickEnemy = null;
+      g.hasNormal = false;
+      g.arcTick = 0;
+      g.landBy = 0;
+      g.dir.copy(aim).multiplyScalar(Math.cos(a)).addScaledVector(this.fanRight, Math.sin(a)).normalize();
+      g.at.copy(muzzle).addScaledVector(g.dir, size * 0.6);
+      if (angles.length > 1) g.at.addScaledVector(this.fanRight, Math.sign(a) * PRISM.spread);
+      g.prevAt.copy(g.at);
+      const rig = look.giants[idx]!;
+      this.giantTint(rig, variant, overcharged);
+      rig.orb.visible = rig.halo.visible = true;
+      this.drawGiantAt(idx);
+      if (!firstAt) firstAt = g.at;
+    }
+    ACTIVE_GIANTS.add(this);
+    if (!this.giantLoop && firstAt) {
+      AT.position = firstAt;
+      this.giantLoop = c.audio.startLoop?.('lance_giant_loop', AT) ?? null;
+    }
+    if (this.self) {
+      const col = this.giantColor(variant, overcharged);
+      c.render.post.flash(col, overcharged ? 0.38 : 0.25, overcharged ? 0.22 : 0.15);
+      c.render.post.chromatic(overcharged ? 0.95 : 0.6, overcharged ? 0.3 : 0.25);
+      c.camera.addTrauma(overcharged ? 0.48 : 0.3);
+      const push = T.push * (overcharged ? 1.35 : 1);
+      c.player.velocity.x -= aim.x * push;
+      c.player.velocity.z -= aim.z * push;
+    }
   }
 
-  /** The giant ball ends: a plasma blast that vaporizes what it kills, and a great deal of light and noise. */
-  private detonate(normal: THREE.Vector3 | null): void {
+  /** Steps every active giant orb (flight, Arc zaps, Sticky latch/fuse, wall/body hit, and visuals). */
+  private stepGiants(dt: number): void {
     const c = this.ctx;
-    const g = this.giant;
+    let soundPos: THREE.Vector3 | null = null;
+    for (let i = 0; i < this.giants.length; i++) {
+      const g = this.giants[i]!;
+      if (!g.active) continue;
+      g.age += dt;
+      g.prevAt.copy(g.at);
+      const r = g.size / 2;
+
+      // Arc Giant: emits heavy lightning bolts at nearby enemies as it drifts through the room.
+      if (g.variant === 'arc' && dt > 0) {
+        g.arcTick -= dt;
+        if (g.arcTick <= 0) {
+          g.arcTick = AR.giantTick;
+          this.giantArcPulse(g);
+        }
+      }
+
+      // Sticky Giant latched onto a surface or living enemy: counts down its fuse while staying shootable for a beam combo!
+      if (g.stuck) {
+        if (g.stickEnemy) {
+          if (g.stickEnemy.alive) g.at.copy(g.stickEnemy.center).add(g.stickOffset);
+          else g.stickEnemy = null;
+        }
+        g.fuse -= dt;
+        if (g.fuse <= 0) {
+          if (this.self) this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
+          else this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
+          continue;
+        }
+        this.drawGiantAt(i);
+        if (Math.random() < 0.45) {
+          randomUnit(this.v).multiplyScalar(rand(r * 1.1, r * 2.4)).add(g.at);
+          c.fx.arc(g.at, this.v, g.overcharged ? OVER_BOLT : STICKY_MINT, 0.08, 0.03);
+        }
+        if (!soundPos) soundPos = g.at;
+        continue;
+      }
+
+      // A friend's ball has met a wall, or run out its time, on their screen: hang briefly for their authoritative `land`.
+      if (g.landBy > 0) {
+        g.landBy -= c.time.realDt;
+        if (g.landBy <= 0) this.detonateGiant(i, null);
+        else this.drawGiantAt(i);
+        if (g.active && !soundPos) soundPos = g.at;
+        continue;
+      }
+
+      const move = g.speed * dt;
+      const wall = c.physics.raycast(g.at, g.dir, move + r, CG.World);
+      const body = this.self ? c.enemies.raycast(g.at, g.dir, move + r) : null;
+      if (wall && (!body || wall.distance <= body.distance)) {
+        g.at.addScaledVector(g.dir, Math.max(0, wall.distance - r * 0.5));
+        if (g.sticky) {
+          this.latchGiant(g, null, wall.normal);
+          this.drawGiantAt(i);
+          if (!soundPos) soundPos = g.at;
+        } else if (this.self) {
+          this.detonateGiant(i, wall.normal);
+        } else {
+          g.landBy = LAND_WAIT;
+        }
+        continue;
+      }
+      if (body) {
+        g.at.copy(body.point);
+        if (g.sticky) {
+          this.latchGiant(g, body.enemy, null);
+          this.drawGiantAt(i);
+          if (!soundPos) soundPos = g.at;
+        } else {
+          this.detonateGiant(i, null);
+        }
+        continue;
+      }
+      g.at.addScaledVector(g.dir, move);
+      let touchEnemy: EnemyInstance | null = null;
+      if (this.self) {
+        const n = c.enemies.query(g.at, r + 1.2, this.list);
+        for (let j = 0; j < n && !touchEnemy; j++) {
+          const e = this.list[j]!;
+          if (e.alive && e.center.distanceTo(g.at) < r + 0.6) touchEnemy = e;
+        }
+        this.list.length = 0;
+      }
+      if (touchEnemy) {
+        if (g.sticky) {
+          this.latchGiant(g, touchEnemy, null);
+          this.drawGiantAt(i);
+          if (!soundPos) soundPos = g.at;
+          continue;
+        }
+        this.detonateGiant(i, null);
+        continue;
+      }
+      if (g.age >= GIANT.life) {
+        if (this.self) this.detonateGiant(i, null);
+        else g.landBy = LAND_WAIT;
+        continue;
+      }
+      this.drawGiantAt(i);
+      const { fx } = c;
+      const col = this.giantColor(g.variant, g.overcharged);
+      if (Math.random() < 0.6) {
+        randomUnit(this.v).multiplyScalar(rand(r * 1.2, r * 3)).add(g.at);
+        fx.arc(g.at, this.v, Math.random() < 0.5 ? col : BOLT, 0.09, g.overcharged ? 0.045 : 0.03);
+      }
+      fx.sparks(g.at, g.dir, 2, col);
+      c.render.lights.flash(g.at, col, g.overcharged ? 15 : 10, g.overcharged ? 14 : 10, 0.06);
+      if (!soundPos) soundPos = g.at;
+    }
+    if (soundPos) this.giantLoop?.setPosition(soundPos);
+  }
+
+  /** Sticky Giant latches onto a wall or enemy and arms its focused fuse (remains shootable for Sticky Cluster Shatter). */
+  private latchGiant(g: Giant, enemy: EnemyInstance | null, normal: THREE.Vector3 | null): void {
+    g.stuck = true;
+    g.fuse = ST.giantFuse;
+    g.stickEnemy = enemy;
+    if (enemy) g.stickOffset.subVectors(g.at, enemy.center);
+    if (normal) {
+      g.stickNormal.copy(normal);
+      g.hasNormal = true;
+    } else {
+      g.hasNormal = false;
+    }
+    AT.position = g.at;
+    this.ctx.audio.play('lance_sticky_latch', AT);
+    this.ctx.fx.sparks(g.at, normal ?? UP, 10, STICKY_MINT);
+  }
+
+  /** Arc Giant lightning pulse: zaps up to `AR.giantMaxTargets` living enemies within `AR.giantRadius` (wall-checked). */
+  private giantArcPulse(g: Giant): void {
+    const c = this.ctx;
+    const radius = AR.giantRadius * (g.overcharged ? 1.22 : 1);
+    const dmg = AR.giantDamage * (g.overcharged ? 1.35 : 1) * this.host.modifiers.damage;
+    const n = c.enemies.query(g.at, radius, this.list) || 0;
+    let zapped = 0;
+    for (let j = 0; j < n && zapped < AR.giantMaxTargets; j++) {
+      const e = this.list[j]!;
+      if (!e.alive) continue;
+      this.far.copy(e.center);
+      this.w.subVectors(this.far, g.at);
+      const dist = this.w.length();
+      if (dist > 0.2) {
+        this.w.divideScalar(dist);
+        const wall = c.physics.raycast(g.at, this.w, dist - 0.15, CG.World);
+        if (wall) continue;
+      }
+      zapped++;
+      c.fx.arc(g.at, this.far, g.overcharged ? OVER_BOLT : ARC_CYAN, 0.13, g.overcharged ? 0.055 : 0.042);
+      c.fx.sparks(this.far, UP, 5, ARC_CYAN);
+      if (this.self) {
+        const o = this.combat.strikeOptions('fire', DEF.id);
+        o.force = 18;
+        o.severMult = 0.6;
+        o.quiet = true;
+        this.combat.strike(e, this.far, UP, this.w, undefined, 'chest', dmg, o);
+      }
+    }
+    this.list.length = 0;
+    if (zapped > 0) {
+      c.audio.play('lance_arc', { position: g.at, pitch: rand(0.85, 1.05), volume: 0.72 });
+      if (this.self) c.hud.hitMarker('body');
+    }
+  }
+
+  private drawGiantAt(index: number): void {
+    const look = this.look;
+    if (!look) return;
+    const g = this.giants[index]!;
+    const rig = look.giants[index]!;
+    const time = this.ctx.time.elapsed;
+    const pulse = g.stuck ? (1 + Math.sin(time * 52) * 0.14) : (1 + Math.sin(time * 37) * 0.06);
+    const r = (g.size / 2) * Math.min(1, 0.3 + g.age * 6);
+    rig.mat.uniforms.uTime!.value = time;
+    rig.mat.uniforms.uPower!.value = g.overcharged ? 1.35 : 1;
+    rig.orb.position.copy(g.at);
+    rig.orb.scale.setScalar(r * pulse);
+    rig.orb.rotation.set(time * 3, time * 5, 0);
+    rig.halo.position.copy(g.at);
+    rig.halo.scale.setScalar(r * (1.8 + Math.sin(time * 19) * 0.15));
+  }
+
+  /** A giant ball ends: Implosion Giants open a big gravity singularity; others detonate in a massive plasma blast. */
+  private detonateGiant(index: number, normal: THREE.Vector3 | null): void {
+    const c = this.ctx;
+    const g = this.giants[index]!;
+    if (!g.active) return;
     const at = this.near.copy(g.at);
-    this.endGiant();
+    const damage = g.damage;
+    const blast = g.blast;
+    const variant = g.variant;
+    const overcharged = g.overcharged;
+    this.endGiantAt(index);
     if (this.self) {
       // Co-op: the others' copy of the ball goes off here, not where it has got to on their screens.
       LOOP_GIANT_OFF.at.copy(at);
@@ -2020,38 +2483,85 @@ export class Lance {
       c.events.emit('weapon:loop', LOOP_GIANT_OFF);
       LOOP_GIANT_OFF.normal = null;
     }
+    if (variant === 'implosion') {
+      const mult = overcharged ? 1.2 : 1;
+      this.combat.projectiles.implosions.spawnEx(at, normal, {
+        pullTime: IM.giantPullTime,
+        pullRadius: IM.giantPullRadius * mult,
+        enemySpeed: IM.giantEnemySpeed,
+        bodyWake: IM.giantBodyWake,
+        bodyPull: IM.giantBodyPull,
+        popRadius: Math.max(blast, IM.giantPopRadius * mult),
+        popDamage: damage,
+        popImpulse: IM.giantPopImpulse,
+        lift: IM.lift,
+        cosmetic: !this.self,
+        overcharged,
+        mirrored: true,
+        fxScale: overcharged ? 2.4 : 2.0,
+      });
+      return;
+    }
     const nova = this.nova;
-    nova.damage = g.damage;
+    nova.radius = blast;
+    nova.damage = damage;
+    nova.scale = overcharged ? GIANT.scale * 1.35 : GIANT.scale;
     nova.normal = normal ?? undefined;
     this.combat.explode(at, nova);
     nova.normal = undefined;
     const { fx, render } = c;
-    fx.ring(at, UP, GREEN, GIANT.blast * 2.2);
-    fx.ring(at, UP, 0xbfeeff, GIANT.blast * 1.2);
-    fx.ring(at, normal ?? UP, GREEN, GIANT.blast * 0.8);
-    for (let i = 0; i < 5; i++) {
-      randomUnit(this.v).multiplyScalar(rand(0.3, 0.6) * GIANT.blast).add(at);
+    const col = this.giantColor(variant, overcharged);
+    fx.ring(at, UP, col, blast * 2.2);
+    fx.ring(at, UP, overcharged ? OVER_BOLT : 0xbfeeff, blast * 1.2);
+    fx.ring(at, normal ?? UP, col, blast * 0.8);
+    for (let i = 0; i < (overcharged ? 7 : 5); i++) {
+      randomUnit(this.v).multiplyScalar(rand(0.3, 0.6) * blast).add(at);
       this.v.y = Math.max(this.v.y, at.y);
-      fx.explosion(this.v, { radius: GIANT.blast * 0.3, kind: 'plasmaBurst', scale: 1.2 });
+      fx.explosion(this.v, { radius: blast * 0.3, kind: 'plasmaBurst', scale: overcharged ? 1.45 : 1.2 });
     }
-    fx.heatShimmer(at, GIANT.blast, 0.9);
-    fx.embers(at, 40, GIANT.blast * 0.3);
-    render.lights.flash(at, GREEN, 40, GIANT.blast * 3, 0.5);
-    const close = clamp(1 - at.distanceTo(c.player.position) / (GIANT.blast * 5));
-    render.post.flash(GREEN, 0.25 + 0.45 * close, 0.4);
+    fx.heatShimmer(at, blast, overcharged ? 1.15 : 0.9);
+    fx.embers(at, overcharged ? 55 : 40, blast * 0.3);
+    render.lights.flash(at, col, overcharged ? 55 : 40, blast * 3, 0.5);
+    const close = clamp(1 - at.distanceTo(c.player.position) / (blast * 5));
+    render.post.flash(col, 0.25 + 0.45 * close, 0.4);
     render.post.chromatic(1.2 * close + 0.2, 0.5);
     render.post.radialBlur(0.3 * close, 0.35);
     c.camera.addTrauma(0.2 + 0.6 * close);
-    if (this.self) c.time.hitStop(0.05 * close);
+    if (this.self && !c.coop) c.time.hitStop(0.05 * close);
     AT.position = at;
     c.audio.play('lance_nova', AT);
   }
 
-  private endGiant(): void {
-    this.giant.active = false;
+  private endGiantAt(index: number): void {
+    const g = this.giants[index]!;
+    g.active = false;
+    g.stuck = false;
+    g.stickEnemy = null;
+    g.landBy = 0;
+    if (this.look) {
+      const rig = this.look.giants[index]!;
+      rig.orb.visible = rig.halo.visible = false;
+    }
+    if (this.giantCount === 0) {
+      ACTIVE_GIANTS.delete(this);
+      this.giantLoop?.stop(0.1);
+      this.giantLoop = null;
+    }
+  }
+
+  private endAllGiants(): void {
+    for (let i = 0; i < this.giants.length; i++) {
+      const g = this.giants[i]!;
+      g.active = false;
+      g.stuck = false;
+      g.stickEnemy = null;
+      g.landBy = 0;
+      if (this.look) {
+        const rig = this.look.giants[i]!;
+        rig.orb.visible = rig.halo.visible = false;
+      }
+    }
     ACTIVE_GIANTS.delete(this);
-    this.landBy = 0;
-    if (this.look) this.look.orb.visible = this.look.halo.visible = false;
     this.giantLoop?.stop(0.1);
     this.giantLoop = null;
   }

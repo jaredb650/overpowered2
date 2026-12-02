@@ -20,6 +20,7 @@ import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
 import { EXPLOSIONS } from '../../weapons/data';
 import { clearGiantNear, lanceComboFx } from '../../weapons/lance';
+import { LANCE_MODS, type LanceComboVariant } from '../../weapons/lanceMods';
 import type { WorldContext } from './context';
 import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
@@ -147,12 +148,43 @@ export class Booms {
     }
     const kind = value.kind as ExplosionKind;
     const def = EXPLOSIONS[kind as keyof typeof EXPLOSIONS];
+    const projs = (ctx.combat as {
+      projectiles?: {
+        clearPlasmaNear?: (p: THREE.Vector3, r: number) => void;
+        implosions?: { spawnEx: (p: THREE.Vector3, n: THREE.Vector3 | null, opts: import('../../weapons/lanceImplosion').ImplosionParams) => void };
+        arcStorms?: { spawn: (p: THREE.Vector3, r: number, d: number, dmg: number, max: number, cosmetic: boolean, over: boolean) => void };
+      };
+    } | undefined)?.projectiles;
+    const isLanceCombo = kind === 'lanceCombo' || kind === 'lanceComboSticky' || kind === 'lanceComboArc' || kind === 'lanceComboImplosion';
+    const overCombo = (scale ?? 2.8) >= LANCE_MODS.combo.overchargeBoomScale;
+    // Implosion Super-Singularity: start the cosmetic vortex pull now; its own pop() fires the violet collapse nova on cue.
+    if (kind === 'lanceComboImplosion') {
+      projs?.clearPlasmaNear?.(at, 7);
+      clearGiantNear(at, 7);
+      const ci = LANCE_MODS.combo.implosion;
+      const pullTime = overCombo ? ci.pullTimeOver : value.radius > 18 ? ci.pullTimeCharged : ci.pullTime;
+      const pullRadius = ci.pullRadius * (value.radius / 16);
+      projs?.implosions?.spawnEx(at, null, {
+        pullTime, pullRadius, enemySpeed: ci.enemySpeed, bodyWake: ci.bodyWake, bodyPull: ci.bodyPull,
+        popRadius: value.radius, popDamage: 0, popImpulse: ci.popImpulse, lift: 0, cosmetic: true,
+        superCombo: true, overcharged: overCombo, fxScale: scale ?? 3.0,
+      });
+      return;
+    }
     // What a guest's blast does to the host's vehicles is a claim of its own (claims.ts `vhit`), not this drawing.
     ctx.fx.explosion(at, { radius: value.radius, kind, scale });
-    if (kind === 'lanceCombo') {
-      lanceComboFx(ctx, at, value.radius);
-      (ctx.combat as { projectiles?: { clearPlasmaNear?: (p: THREE.Vector3, r: number) => void } } | undefined)?.projectiles?.clearPlasmaNear?.(at, 5);
-      clearGiantNear(at, 5);
+    if (isLanceCombo) {
+      const variant: LanceComboVariant = kind === 'lanceComboSticky' ? 'sticky' : kind === 'lanceComboArc' ? 'arc' : 'plain';
+      lanceComboFx(ctx, at, value.radius, variant, overCombo);
+      projs?.clearPlasmaNear?.(at, 7);
+      clearGiantNear(at, 7);
+      if (kind === 'lanceComboArc') {
+        const ac = LANCE_MODS.combo.arc;
+        const stormR = ac.stormRadius * (value.radius / (16 * ac.radiusMult));
+        const dur = overCombo ? ac.stormDurationOver : value.radius > 14 ? ac.stormDurationCharged : ac.stormDuration;
+        const maxT = overCombo ? ac.maxTargetsOver : value.radius > 14 ? ac.maxTargetsCharged : ac.maxTargets;
+        projs?.arcStorms?.spawn(at, stormR, dur, 0, maxT, true, overCombo);
+      }
     }
     for (const sound of def.sounds) ctx.audio.play(sound.id, { ...sound, position: at });
     // A blast whose wall travels throws what lies loose here as the wall passes, as it does on the shooter's screen.

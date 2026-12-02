@@ -515,7 +515,7 @@ export class RemoteFire implements WorldModule {
     dir.normalize();
     const note = this.note;
     const flags = finite(event.f, 0, 255) ? event.f : 0;
-    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'overbeam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing'
+    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'overbeam' || event.k === 'ball' || event.k === 'giant' || event.k === 'overgiant' || event.k === 'hose' || event.k === 'swing'
       || event.k === 'punt' || event.k === 'grab' ? event.k : 'gun';
     note.uid = finite(event.u, 1, 0x7fffffff) ? Math.floor(event.u) : 0;
     note.dist = finite(event.d, 0, 64) ? event.d : 0;

@@ -119,7 +119,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
 export type Team = 'player' | 'enemy';
 
 /** Which of a gun's shots a `weapon:fired` was, when it is not its row's one ordinary round. */
-export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'hose' | 'swing' | 'punt' | 'grab';
+export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'overgiant' | 'hose' | 'swing' | 'punt' | 'grab';
 
 /**
  * What a shot adds for the other players' screens in co-op, where weapons/watch.ts draws it from the shooter's body: which
@@ -695,6 +695,8 @@ export interface ProjectileSpec {
   sticky?: boolean;
   /** Lance plasma ball mod: 'arc' zaps nearby enemies in flight; 'implosion' opens a gravity vortex on impact. */
   lanceMod?: 'arc' | 'implosion';
+  /** Internal: Sticky combo scatter sub-charges do not recursively re-trigger Beam × Ball combos. */
+  noCombo?: boolean;
   /** Modeled aerial gravity bomb (Mk-82 / Mk-84 HE or BLU-27 napalm canister) with positional falling whistle. */
   bomb?: boolean;
   /** Incendiary BLU-27 napalm warhead: spreads a wide carpet of persistent burning napalm patches on impact. */

@@ -647,6 +647,330 @@ describe('Lance mods on the test range', () => {
     }
   });
 
+  describe('11. All Lance mod pairings & synergies', () => {
+    const OC_HOLD = T.tapTime + T.chargeTime + LANCE_MODS.overcharge.chargeTime + 0.1;
+    const QUICK_HOLD = T.tapTime + LANCE_MODS.quickCap.chargeTime + 0.08;
+    const burstHits = (d: Dummy) => d.hits.filter(h => h.type === 'explosive');
+
+    it('Scope + Prism tightens the 3-beam fan from ±9° (hip) to ±3.5° (ADS)', () => {
+      fit('lanceScope', 'lancePrism');
+      // Hip-fire first: ±9°
+      hold(FULL_HOLD);
+      const hipDirs = r.weapons.lance.beamDirections.map(d => d.clone());
+      const hipAngle = Math.atan2(hipDirs[2]!.x, -hipDirs[2]!.z);
+      expect(hipAngle * 180 / Math.PI).toBeCloseTo(9, 1);
+      r.run(BEAM.seconds + BEAM.recover + 0.2);
+
+      // ADS: ±3.5°
+      r.input.simulate('aim', true);
+      r.run(0.3);
+      expect(r.weapons.aim).toBeGreaterThan(0.9);
+      hold(FULL_HOLD);
+      const adsDirs = r.weapons.lance.beamDirections.map(d => d.clone());
+      const adsAngle = Math.atan2(adsDirs[2]!.x, -adsDirs[2]!.z);
+      expect(adsAngle * 180 / Math.PI).toBeCloseTo(3.5, 1);
+      r.input.simulate('aim', false);
+    });
+
+    it('Overcharge Capacitor works in Ball mode (Overgiant: bigger, slower, deadlier, vents if overheld)', () => {
+      fit('lanceOvercharge');
+      ballMode();
+      const d = r.enemies.add(0, -14);
+      hold(OC_HOLD);
+      expect(r.weapons.lance.fired.overgiants).toBe(1);
+      expect(cell()).toBe(WEAPONS.lance.magSize - LANCE_MODS.overcharge.giantCost);
+      expect(r.weapons.lance.giantCount).toBe(1);
+      r.run(1.5);
+      expect(r.weapons.lance.giantCount).toBe(0);
+      const hit = burstHits(d)[0]!;
+      expect(hit).toBeDefined();
+      expect(hit.amount).toBeGreaterThan(T.giant.damage * 1.3);
+
+      // Overholding in Ball mode triggers thermal vent just like Beam mode.
+      (r.weapons as unknown as { slots: Record<string, { ammo: { mag: number } }> }).slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      r.input.simulate('fire', true);
+      r.run(OC_HOLD + LANCE_MODS.overcharge.ventAfter + 0.15);
+      r.input.simulate('fire', false);
+      expect(r.weapons.lance.fired.vents).toBe(1);
+      expect(r.weapons.lance.ventRemaining).toBeGreaterThan(0);
+    });
+
+    it('Overcharge + Storage banks overbeam in Beam mode and overgiant in Ball mode', () => {
+      fit('lanceOvercharge', 'lanceStorage');
+      hold(OC_HOLD);
+      expect(r.weapons.lance.stored).toBe('overbeam');
+      expect(r.weapons.ammoMode).toBe('OVERCHARGE · STORED');
+      click();
+      expect(r.weapons.lance.beamOvercharged).toBe(true);
+      r.run(LANCE_MODS.overcharge.seconds + LANCE_MODS.overcharge.recover + 0.2);
+
+      (r.weapons as unknown as { slots: Record<string, { ammo: { mag: number } }> }).slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      ballMode();
+      hold(OC_HOLD);
+      expect(r.weapons.lance.stored).toBe('overgiant');
+      expect(r.weapons.ammoMode).toBe('OVERCHARGE · STORED');
+      click();
+      expect(r.weapons.lance.fired.overgiants).toBe(1);
+    });
+
+    it('Quick Capacitor accelerates both Giant Ball charge and Storage Cell banking to 0.8 s', () => {
+      fit('lanceQuickCap', 'lanceStorage');
+      ballMode();
+      hold(QUICK_HOLD);
+      expect(r.weapons.lance.stored).toBe('giant');
+      click();
+      expect(r.weapons.lance.fired.giants).toBe(1);
+      expect(r.weapons.lance.giantCount).toBe(1);
+    });
+
+    it('Prism Splitter launches a 3-orb Giant Ball fan and carries Sticky / Arc / Implosion onto all 3 orbs', () => {
+      // Prism + Sticky Giant -> 3 orbs fly and latch onto walls
+      fit('lancePrism', 'lanceSticky');
+      r.wall(-12, 0.5);
+      ballMode();
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.giantCount).toBe(3);
+      r.run(0.9);
+      // All 3 latched onto wall and waiting on 1.2 s fuse (still active!)
+      expect(r.weapons.lance.giantCount).toBe(3);
+      expect(r.record.sounds).toContain('lance_sticky_latch');
+      r.run(LANCE_MODS.sticky.giantFuse + 0.3);
+      expect(r.weapons.lance.giantCount).toBe(0);
+
+      // Prism + Arc Giant -> 3 orbs zap enemies in flight across a wide corridor (in front of the wall at z = -12)
+      fit('lancePrism', 'lanceArc');
+      (r.weapons as unknown as { slots: Record<string, { ammo: { mag: number } }> }).slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      const left = r.enemies.add(-5, -9);
+      const right = r.enemies.add(5, -9);
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.giantCount).toBe(3);
+      r.run(0.75);
+      expect(left.hits.length).toBeGreaterThan(0);
+      expect(right.hits.length).toBeGreaterThan(0);
+      expect(r.record.sounds).toContain('lance_arc');
+      r.run(2.5);
+
+      // Prism + Implosion Giant -> 3 orbs open 3 big gravity singularities on wall impact
+      fit('lancePrism', 'lanceImplosion');
+      (r.weapons as unknown as { slots: Record<string, { ammo: { mag: number } }> }).slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      const impBefore = r.combat.projectiles.implosions.stats.spawned;
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.giantCount).toBe(3);
+      r.run(1.2);
+      expect(r.combat.projectiles.implosions.stats.spawned - impBefore).toBe(3);
+    });
+
+    it('Storage Cell survives mode switching so solo players can bank Beam -> launch Ball -> swap -> fire banked Beam into it', () => {
+      fit('lanceStorage');
+      const farEnemy = r.enemies.add(10, -14);
+
+      // Bank a full Beam in Beam mode.
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.stored).toBe('beam');
+      expect(r.weapons.ammoMode).toBe('BEAM · STORED');
+
+      // Switch to Ball mode: stored Beam is preserved!
+      r.weapons.lance.switchMode();
+      expect(r.weapons.lance.mode).toBe('ball');
+      expect(r.weapons.lance.stored).toBe('beam');
+      expect(r.weapons.ammoMode).toBe('BALL · BEAM STORED');
+
+      // Fire a plasma ball without consuming the stored Beam.
+      click();
+      expect(r.weapons.lance.fired.balls).toBe(1);
+      expect(r.weapons.lance.stored).toBe('beam');
+
+      // Switch back to Beam mode and click once: stored Beam fires immediately and detonates the flying ball!
+      r.weapons.lance.switchMode();
+      expect(r.weapons.lance.mode).toBe('beam');
+      expect(r.weapons.ammoMode).toBe('BEAM · STORED');
+      r.run(0.15);
+      click();
+      expect(r.weapons.lance.beaming).toBe(true);
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(burstHits(farEnemy).length).toBeGreaterThan(0);
+    });
+
+    it('Rapid Cycler trims post-shot recovery on Rail, Beam, and Giant Ball, and mode-swap caps giant recovery', () => {
+      // Stock Rail recovery vs Rapid Rail recovery.
+      fit();
+      click();
+      const stockCd = (r.weapons as unknown as { slots: Record<string, { cooldown: number }> }).slots.lance!.cooldown;
+      r.run(1);
+
+      fit('lanceRapid');
+      click();
+      const rapidCd = (r.weapons as unknown as { slots: Record<string, { cooldown: number }> }).slots.lance!.cooldown;
+      expect(rapidCd).toBeCloseTo(stockCd * LANCE_MODS.rapid.recoverScale, 3);
+      r.run(1);
+
+      // Firing a Giant Ball (0.7 s cooldown) then switching modes caps remaining cooldown to modeSwapCooldown (0.12 s).
+      fit();
+      ballMode();
+      hold(FULL_HOLD);
+      const giantCdBefore = (r.weapons as unknown as { slots: Record<string, { cooldown: number }> }).slots.lance!.cooldown;
+      expect(giantCdBefore).toBeGreaterThan(0.5);
+      r.weapons.lance.switchMode();
+      const giantCdAfter = (r.weapons as unknown as { slots: Record<string, { cooldown: number }> }).slots.lance!.cooldown;
+      expect(giantCdAfter).toBeLessThanOrEqual(LANCE_MODS.combo.modeSwapCooldown + 1e-6);
+    });
+  });
+
+  describe('12. Beam × Plasma Ball special midair explosions (all 4 variants & scaling tiers)', () => {
+    const OC_HOLD = T.tapTime + T.chargeTime + LANCE_MODS.overcharge.chargeTime + 0.1;
+    const burstHits = (d: Dummy) => d.hits.filter(h => h.type === 'explosive');
+
+    it('Plain Nova scales cleanly across Tap+Rail < Giant+Beam < Overcharge Beam + Overgiant', () => {
+      // Tier 1: Tap + Rail (radius 16 m, base dmg 1400)
+      fit();
+      const d1 = r.enemies.add(10, -14);
+      r.combat.spawnProjectile({
+        origin: v(0, 1.5, -14), velocity: v(0, 0, -80), kind: 'plasma', team: 'player', damage: 60, source: 'lance', lifetime: 2,
+      });
+      r.run(1 / 60); // 1 frame of 80 m/s travel: swept check still catches it reliably!
+      click();
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      const tapHit = burstHits(d1)[0]!;
+      expect(tapHit).toBeDefined();
+      expect(tapHit.blastKind).toBe('lanceCombo');
+
+      // Tier 2: Overbeam + Overgiant (radius 26.4 m, 2x dmg!)
+      fit('lanceOvercharge', 'lanceStorage');
+      const dFar = r.enemies.add(20, -14); // 20 m off-axis: outside plain 16 m blast, inside 26.4 m overBoth blast!
+      const slots = (r.weapons as unknown as { slots: Record<string, { ammo: { mag: number } }> }).slots;
+      slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      hold(OC_HOLD); // bank overbeam in Storage Cell!
+      r.weapons.lance.switchMode();
+      // Temporarily un-bank? No: launch Overgiant via non-storage or charge/bank Overgiant & swap!
+      // Fire an Overgiant first (with Storage off), then immediately release a banked Overbeam into it!
+      r.weapons.fitMod('lanceStorage', false);
+      slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      hold(OC_HOLD); // launches Overgiant directly!
+      expect(r.weapons.lance.giantCount).toBe(1);
+      // Switch to Beam mode and fire Overbeam while Overgiant is still drifting!
+      r.weapons.lance.switchMode();
+      slots.lance!.ammo.mag = WEAPONS.lance.magSize;
+      r.run(0.15);
+      // Place Overgiant mid-flight at z = -14 right in front of the Overbeam
+      r.weapons.lance.giantAt!.set(0, 1.5, -14);
+      hold(OC_HOLD);
+      expect(r.weapons.lance.fired.combos).toBe(2);
+      expect(r.weapons.lance.giantCount).toBe(0);
+      const overHit = burstHits(dFar)[0]!;
+      expect(overHit).toBeDefined();
+      expect(overHit.blastKind).toBe('lanceCombo');
+      expect(overHit.amount).toBeGreaterThan(tapHit.amount);
+    });
+
+    it('Sticky Cluster Shatter triggers on flying OR stuck Sticky Balls and spawns non-recursive radial sticky sub-orbs', () => {
+      fit('lanceSticky', 'lanceStorage');
+      r.wall(-12, 0.5);
+      const enemy = r.enemies.add(6, -11);
+
+      // Bank a Beam in Storage, switch to Ball, stick a Sticky Ball to the wall, swap back, and fire the banked Beam before the 1 s fuse expires!
+      hold(FULL_HOLD);
+      r.weapons.lance.switchMode();
+      click();
+      r.run(0.25);
+      const stuck = r.combat.projectiles.active.filter(p => p.kind === 'plasma' && p.sticky);
+      expect(stuck.length).toBe(1);
+      expect(stuck[0]!.resting).toBe(true);
+
+      r.weapons.lance.switchMode();
+      r.run(0.15);
+      click(); // fires banked Beam immediately into the stuck Sticky Ball!
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(burstHits(enemy).some(h => h.blastKind === 'lanceComboSticky')).toBe(true);
+
+      // Should have scattered 6 sticky sub-orbs with noCombo = true so the ongoing beam never chains them!
+      const subOrbs = r.combat.projectiles.active.filter(p => p.kind === 'plasma' && p.sticky && p.noCombo);
+      expect(subOrbs.length).toBe(LANCE_MODS.combo.sticky.scatterBase);
+      r.run(0.4);
+      expect(r.weapons.lance.fired.combos).toBe(1); // zero recursive combos!
+      // Sub-orbs latch and pop!
+      r.run(1.5);
+      expect(r.combat.projectiles.active.filter(p => p.noCombo).length).toBe(0);
+    });
+
+    it('Arc Lightning Storm spawns a hovering supercell that bolts enemies across the room and chains secondary hops', () => {
+      fit('lanceArc');
+      const e1 = r.enemies.add(9, -14);
+      const e2 = r.enemies.add(13, -14); // 4 m from e1 -> chain hop target!
+      const e3 = r.enemies.add(-9, -14);
+      const stormsBefore = r.combat.projectiles.arcStorms.stats.spawned;
+      const boltsBefore = r.combat.projectiles.arcStorms.stats.bolts;
+
+      r.combat.spawnProjectile({
+        origin: v(0, 1.5, -14), velocity: v(0, 0, -25), kind: 'plasma', team: 'player', damage: 60, source: 'lance',
+        lifetime: 2, lanceMod: 'arc',
+      });
+      click();
+
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(r.combat.projectiles.arcStorms.stats.spawned).toBe(stormsBefore + 1);
+      expect(r.combat.projectiles.arcStorms.activeCount).toBe(1);
+      expect(burstHits(e1).some(h => h.blastKind === 'lanceComboArc')).toBe(true);
+
+      r.run(0.5);
+      expect(r.combat.projectiles.arcStorms.stats.bolts).toBeGreaterThan(boltsBefore);
+      expect(e1.hits.length).toBeGreaterThan(1);
+      expect(e2.hits.length).toBeGreaterThan(0);
+      expect(e3.hits.length).toBeGreaterThan(0);
+
+      r.run(LANCE_MODS.combo.arc.stormDuration + 0.3);
+      expect(r.combat.projectiles.arcStorms.activeCount).toBe(0);
+    });
+
+    it('Implosion Super-Singularity pulls enemies from across the room then collapses in a massive violet nova', () => {
+      fit('lanceImplosion');
+      const distant = r.enemies.add(11, -14);
+      const startDist = distant.position.distanceTo(v(0, 1.5, -14));
+      const superBefore = r.combat.projectiles.implosions.stats.superSpawned;
+      const sentBooms: string[] = [];
+      (r.ctx as unknown as { coop?: { hosting: boolean; world: unknown } }).coop = {
+        hosting: true,
+        world: { boom: (_at: THREE.Vector3, kind: string) => sentBooms.push(kind), blast: () => {}, launched: () => 0 },
+      };
+
+      r.combat.spawnProjectile({
+        origin: v(0, 1.5, -14), velocity: v(0, 0, -15), kind: 'plasma', team: 'player', damage: 60, source: 'lance',
+        lifetime: 2, lanceMod: 'implosion',
+      });
+      click();
+
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(r.combat.projectiles.implosions.stats.superSpawned).toBe(superBefore + 1);
+      expect(sentBooms).toContain('lanceComboImplosion');
+      expect(r.record.sounds).toContain('lance_combo');
+      expect(r.record.sounds).toContain('lance_implode_pull');
+
+      // Halfway through pull: distant enemy is dragged inward toward the singularity!
+      r.run(0.7);
+      const pulledDist = distant.position.distanceTo(v(0, 1.5, -14));
+      expect(pulledDist).toBeLessThan(startDist - 4);
+
+      // After pullTime: collapse nova detonates with lanceComboImplosion!
+      r.run(1.1);
+      expect(r.record.sounds).toContain('lance_implode_pop');
+      expect(burstHits(distant).some(h => h.blastKind === 'lanceComboImplosion')).toBe(true);
+      (r.ctx as unknown as { coop?: unknown }).coop = undefined;
+    });
+
+    it('Prism Splitter 3-beam fan detonates a 3-orb Prism Giant volley simultaneously', () => {
+      fit('lancePrism');
+      ballMode();
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.giantCount).toBe(3);
+
+      r.weapons.lance.switchMode();
+      r.weapons.give('lance'); // top up cell for immediate beam
+      r.run(0.15);
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.fired.combos).toBe(3);
+      expect(r.weapons.lance.giantCount).toBe(0);
+    });
+  });
+
   describe('Co-op Watcher replay', () => {
     it('replays overbeam and prism beams for a teammate without hurting anyone', () => {
       const d = r.enemies.add(0, -10);
@@ -663,6 +987,36 @@ describe('Lance mods on the test range', () => {
       watcher.update(0.2);
       watcher.loop('beam', null, null, false);
       expect(d.hits.length).toBe(0);
+    });
+
+    it('replays overgiant and Prism+Scope aimed shots for a teammate without hurting anyone', () => {
+      const d = r.enemies.add(0, -10);
+      const f = friend();
+      const watcher = new Watcher(r.ctx, f);
+      watcher.hold('lance', ['lanceOvercharge', 'lancePrism', 'lanceScope', 'lanceImplosion']);
+
+      const beforeGiants = WATCHED.giants;
+      const note: FireNote = {
+        kind: 'overgiant', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: true, to: v(0, 0, 0),
+      };
+      watcher.fire('lance', f.eye, f.forward, note);
+      expect(WATCHED.giants).toBe(beforeGiants + 1);
+      watcher.update(0.2);
+      watcher.loop('giant', v(0, 1.5, -10), v(0, 0, 1), false);
+      watcher.update(1.4);
+      expect(d.hits.length).toBe(0);
+    });
+
+    it('cosmetic ArcStormPool and Super-Singularity ImplosionPool on a co-op guest run visuals with zero damage', () => {
+      const d = r.enemies.add(4, -14);
+      r.combat.projectiles.arcStorms.spawn(v(0, 1.5, -14), 18, 0.5, 0, 6, true, true);
+      r.combat.projectiles.implosions.spawnEx(v(0, 1.5, -14), null, {
+        pullTime: 0.4, pullRadius: 18, enemySpeed: 21, bodyWake: -120, bodyPull: -58,
+        popRadius: 18, popDamage: 0, popImpulse: 200, lift: 0, cosmetic: true, superCombo: true, overcharged: true,
+      });
+      r.run(0.7);
+      expect(d.hits.length).toBe(0);
+      expect(r.record.sounds).toContain('lance_implode_pop');
     });
   });
 });
