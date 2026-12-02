@@ -205,7 +205,7 @@ export class ScrambleChip {
     tag.isScrambled = uid => this.isScrambled(uid);
     chips.registerHandler('scramble', {
       activate: () => this.activate(),
-      activeRemaining: () => 0,
+      activeRemaining: 0,
       update: dt => this.update(dt),
       reset: () => this.reset(),
     });

@@ -126,9 +126,10 @@ export class TagChip {
   private readonly snapshots: TaggedInfo[] = [];
 
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
+    const self = this;
     chips.registerHandler('tag', {
       activate: () => this.activate(),
-      activeRemaining: () => this.windowLeft,
+      get activeRemaining() { return self.windowLeft; },
       update: dt => this.update(dt),
       reset: () => this.reset(),
     });

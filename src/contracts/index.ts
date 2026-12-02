@@ -11,6 +11,8 @@ import { Sonar } from './sonar';
 import { Chips } from './chips';
 import { TagChip } from './tag';
 import { ScrambleChip } from './scramble';
+import { BlinkChip, BulwarkChip, DecoyChip, PhaseChip, UplinkChip } from './chipsTactical';
+import { BloodhoundChip, CookOffChip, DreadChip, StrafingRunChip } from './chipsCombat';
 
 class Contracts implements ContractSystem {
   readonly def: ContractDef = ACTIVE.def;
@@ -19,6 +21,15 @@ class Contracts implements ContractSystem {
   readonly chips: Chips;
   readonly tag: TagChip;
   readonly scramble: ScrambleChip;
+  readonly decoy: DecoyChip;
+  readonly phase: PhaseChip;
+  readonly bulwark: BulwarkChip;
+  readonly blink: BlinkChip;
+  readonly uplink: UplinkChip;
+  readonly bloodhound: BloodhoundChip;
+  readonly cookOff: CookOffChip;
+  readonly dread: DreadChip;
+  readonly strafingRun: StrafingRunChip;
   readonly defense: Defense | null;
   /** Outpost Defense's radio: the Commander, the Council and the player's men. Only the fort has sides to name. */
   readonly radio: DefenseRadio | null;
@@ -30,6 +41,15 @@ class Contracts implements ContractSystem {
     this.chips = new Chips(ctx, this.sonar);
     this.tag = new TagChip(ctx, this.chips);
     this.scramble = new ScrambleChip(ctx, this.chips, this.tag);
+    this.decoy = new DecoyChip(ctx, this.chips);
+    this.phase = new PhaseChip(ctx, this.chips);
+    this.bulwark = new BulwarkChip(ctx, this.chips);
+    this.blink = new BlinkChip(ctx, this.chips);
+    this.uplink = new UplinkChip(ctx, this.chips, this.sonar, this.tag);
+    this.bloodhound = new BloodhoundChip(ctx, this.chips);
+    this.cookOff = new CookOffChip(ctx, this.chips);
+    this.dread = new DreadChip(ctx, this.chips);
+    this.strafingRun = new StrafingRunChip(ctx, this.chips);
     this.defense = createDefense(ctx);
     this.radio = this.defense && ACTIVE.map === 'fort' ? new DefenseRadio(ctx) : null;
     this.shop = createShop(ctx, this.chips.rack);
