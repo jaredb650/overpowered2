@@ -1352,7 +1352,10 @@ exploding, with the world at 0.4 speed for good. Fixed three ways (`5d17e583`):
   rules. Tests: `src/enemies/bossDeath.test.ts`.
 Not reproduced in the browser: 12 scripted runs of a burning Juggernaut (fire ticks, a gun, a rocket, a headshot, the Kiln's
 real hose with and without thermite, white phosphorus, an 8 s burn first, Test Range and Crucible) all exploded and gave the
-clock back. The fixes close the one path that gives exactly what the owner saw.
+clock back. The fixes close the one path that gives exactly what the owner saw. Probes: `tools/scripts/jugg-burn-death.mjs`
+(Test Range; `JB_SHEET=1` as a `sheet.mjs` trigger, a label showing the world clock), `jugg-burn-crucible.mjs` (inside a
+Crucible run, every kill listener live), `jugg-burn-kiln.mjs` (the real Kiln hose, `JB_THERMITE=1`). Headgear pictures:
+`burnaway-look.mjs` cases `helmet` (real fire, `BA_TYPE`, `BA_FLAMES=0` to see the shapes) and `melt` (close on the head).
 
 ## White phosphorus (gore overhaul 2, stage 3c, 2026-12-02)
 
@@ -1467,7 +1470,7 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   the head bone), which every screen already has.
   - From 0.04 at the brow it is charred black at once (his kit's charred material) and blisters.
   - It goes soft on a pooled copy of its own mesh (`MeltPiece`, 16 at most, melting or lying): the crown sinks 34% of
-    its height, lumpy; the lower shell spreads 16%; it slumps forward 16% of its height over the face; the rim runs down
+    its height, lumpy; the lower shell spreads 16% (measured by where most of it is: an aerial does not set the scale, it wilts over); it slumps forward 16% of its height over the face; the rim runs down
     in 7 drips up to 60% of its height long, thinner at the tips, placed from his uid. Normals are rebuilt with the
     seams welded (molten, it has no hard edges). On top, the prop itself sinks 2.2 cm, tips 0.14 rad forward and
     squashes (`meltHeadgear`).
@@ -1477,11 +1480,12 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
     half melted, whatever its brow says.
   - At 1 it sloughs off, alive or dead: the prop on his head is hidden (shown again at reset) and the piece drops in
     its charred material from where it hung, off forward or aside (the direction from his uid), falls to the floor,
-    does not bounce, and runs flatter for 1.6 s where it lands (to `heap` 1.4). It lies there until its piece is the
+    does not bounce, and runs flatter for 1.6 s where it lands (to `heap` 1.4). A boxy Gunner bucket keeps much of its box
+    shape on the floor. It lies there until its piece is the
     oldest of 16 and needed again; a body baked into the far batch or given back does not take it away.
   - Timing, Test Range, a Trooper: napalm (direct coating) has it off about 2.3 s after he caught, as he dies; an
     ordinary fire about 1 s after his death (5.4 s after he caught), as his corpse burns on.
-  - Cost: a redraw is about 1,300 vertices on the CPU (the 2,400-triangle helmet), done only when the melt has moved
+  - Cost: a redraw is 1,699 vertices on the CPU (the Trooper's 2,400-triangle helmet), done only when the melt has moved
     1.2% and at most 6 pieces a frame; nothing is allocated after a piece first fits a helmet shape. The melting copy is
     batched with the other props (one batch per piece).
   - Co-op: nothing new crosses. The brow comes from the burn every screen already draws; the drips and the fall from
