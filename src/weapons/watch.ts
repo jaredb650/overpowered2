@@ -153,6 +153,12 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketTube: { look: 'shell', sees: 'the faster rocket in flight' },
   rocketWp: { look: 'shell', sees: 'the white phosphorus rocket bursting into a burning white-smoke cloud' },
   rocketThermo: { look: 'shell', sees: 'the blunt banded thermobaric rocket in flight, then its wall of air travelling out and the bodies it throws as it passes' },
+  rocketTandem: { look: 'shell', sees: 'the two-stage tandem rocket in flight, its precursor flash stripping armour and shields before the main blast' },
+  rocketAirburst: { look: 'shell', sees: 'the airburst rocket bursting mid-air at its dialled range with a shock ring and downward shrapnel tracers' },
+  rocketTwin: { look: 'rate', sees: 'two rapid rockets fired back-to-back from alternating twin launch tubes' },
+  rocketBunker: { look: 'shell', sees: 'the hardened bunker-buster rocket punching through a wall with entry and exit breaches before detonating on the far side' },
+  rocketBooster: { look: 'report', sees: 'the heavy flared recoilless booster backblast throwing sparks, flash and smoke behind the shooter as they launch backward' },
+  rocketTripwire: { look: 'shell', sees: 'the tripwire rocket sticking to the surface and projecting a glowing thin trip-beam until an enemy crosses it' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },
@@ -445,6 +451,10 @@ export class Watcher {
     const { fx } = this.ctx;
     const s = this.shooter;
     const at = s.muzzle(this.muzzleAt, left);
+    if (def.twinTube && barrel === 1) {
+      const right = this.v.crossVectors(s.forward, UP).normalize();
+      at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
+    }
     fx.muzzleFlash(at, s.forward, def.muzzle);
     if (def.load === 'dragon') fx.dragonBreath?.(at, s.forward);
     WATCHED.flashes++;
@@ -458,9 +468,9 @@ export class Watcher {
         this.casingKind = def.casing;
       }
     } else if (def.casing) this.eject(def.casing);
-    // The Quiver's tubes and the 105mm Howitzer's recoilless venturi vent behind the shoulder.
-    if (def.mode === 'paint' || def.id === 'howitzer') backblast(this.ctx, s.eye, s.forward);
-    void barrel;
+    // The Quiver's tubes, the 105mm Howitzer's recoilless venturi, and the Mule's booster vent behind the shoulder.
+    if (def.booster) backblast(this.ctx, s.eye, s.forward, true);
+    else if (def.mode === 'paint' || def.id === 'howitzer') backblast(this.ctx, s.eye, s.forward);
     s.gesture('shoot');
   }
 

@@ -90,8 +90,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
   | 'shotgunSawedOff' | 'shotgunBolt' | 'shotgunCan' | 'shotgunDot' | 'thresherDragon' | 'thresherDot' | 'billhookDragon' | 'deuceLong' | 'deuceDot'
-  // Launchers & key 4 wishlist: Rocket tube & WP, MGL long barrel & trigger, Howitzer cluster, Autocannon barrel.
-  | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
+  // Launchers & key 4 wishlist: Rocket tube, WP, thermobaric, tandem, airburst, twin-tube, bunker buster, booster, tripwire; MGL long barrel & trigger; Howitzer cluster; Autocannon barrel.
+  | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'rocketTandem' | 'rocketAirburst' | 'rocketTwin' | 'rocketBunker' | 'rocketBooster' | 'rocketTripwire'
+  | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
   // Pistols wishlist: Judge extended barrel & compensator; Rivet comp, suppressor, reflex, laser; Riot shield (SHIELD_GUNS).
   | 'judgeLong' | 'judgeComp' | 'rivetComp' | 'rivetCan' | 'rivetDot' | 'rivetLam'
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield'
@@ -270,6 +271,8 @@ export interface WeaponSystem extends GameSystem {
   readonly launcherUp?: boolean;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
   readonly oicw?: OicwView;
+  /** The Rocket Launcher's airburst fuze (rocketAirburst) hold-to-dial range state, for the HUD and optic. */
+  readonly rocketAirburst?: RocketAirburstView;
   /** The Autoraffica's smart aim, for the HUD's circle and the gun turning to the head. Unset on a weapon system that has none. */
   readonly smartAim?: SmartAimView;
   /** Riot shield state (src/weapons/shield.ts), for the HUD arm-fatigue meter and co-op sync. */
@@ -301,6 +304,21 @@ export interface OicwView {
   readonly range: number | null;
   /** Programmed airburst detonation distance (metres), or null when in dumb impact mode. */
   readonly locked: number | null;
+}
+
+/** Hold-to-dial airburst fuze state of the Rocket Launcher (`rocketAirburst`), read by the HUD and optic. */
+export interface RocketAirburstView {
+  /** True while holding the Rocket Launcher with `rocketAirburst` fitted. */
+  readonly active: boolean;
+  /** True while holding fire past the dial threshold to set the burst range. */
+  readonly dialing: boolean;
+  /** Currently dialled burst range in metres. */
+  readonly range: number;
+  /** Live rangefinder distance to cover under the crosshair, or null on open sky. */
+  readonly lase: number | null;
+  /** Minimum and maximum dialled ranges in metres. */
+  readonly min: number;
+  readonly max: number;
 }
 
 /** What the Gun Kata brain chip got when it asked the guns: it went, or why it did not (and spent nothing). */
@@ -632,6 +650,12 @@ export interface ProjectileSpec {
   cluster?: boolean;
   /** The Rocket's thermobaric round (rocketThermo): drawn with its blunt banded warhead. Its blast is `explosion.kind` 'thermoRocket'. */
   thermo?: boolean;
+  /** The Rocket's tandem warhead (rocketTandem): precursor strips riot shields and armour plates before main charge detonates. */
+  tandem?: boolean;
+  /** The Rocket's bunker buster warhead (rocketBunker): penetrates one wall/obstacle and detonates on the far side. */
+  bunker?: boolean;
+  /** The Rocket's tripwire warhead (rocketTripwire): sticks to surface, projects an armed beam, and detonates when an enemy crosses. */
+  tripwire?: boolean;
   /** The laser a `wired` rocket steers for, when it is not the player's own: the friend's whose rocket it is. */
   laser?: { on: boolean; at: THREE.Vector3 };
   /**

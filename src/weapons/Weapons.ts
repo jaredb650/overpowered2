@@ -10,7 +10,7 @@ import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
 import { CG, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
-  AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, ShotResult, ShotSpec, SmartAimView,
+  AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
 import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, smoothstep, wrapAngle } from '../core/math';
@@ -205,6 +205,23 @@ export class Weapons implements WeaponSystem, Guard {
   private oicwRange: number | null = null;
   private oicwLocked: number | null = null;
   private readonly oicwView = { active: false, aiming: false, range: null as number | null, locked: null as number | null };
+  /** Rocket airburst fuze (`rocketAirburst`) hold-to-dial state: hold fire to sweep burst range, release to fire. */
+  private rocketAirburstHolding = false;
+  private rocketAirburstHoldT = 0;
+  private rocketAirburstRange: number = TUNING.rocketAirburst.minRange;
+  private rocketAirburstLase: number | null = null;
+  private rocketAirburstLastTick = 0;
+  private pendingAirburstDist = 0;
+  private readonly rocketAirburstView = {
+    active: false,
+    dialing: false,
+    range: TUNING.rocketAirburst.minRange as number,
+    lase: null as number | null,
+    min: TUNING.rocketAirburst.minRange as number,
+    max: TUNING.rocketAirburst.maxRange as number,
+  };
+  /** Alternates twin-tube rocket barrels when bottomlessMag keeps mag constant. */
+  private twinBarrel = 0;
   /** What each `select` gun's selector is on (hold R), unset for its first mode. Kept across a switch, cleared by a reset. */
   private readonly selector = new Map<WeaponId, FireSelect>();
   /** What each `rateSelect` gun's electronic RPM index is on (hold R), default 0. Kept across switches, cleared by reset. */
@@ -440,6 +457,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.oicwSlot.ammo.reserve = OICW_LAUNCHER.reserve;
     this.oicwRange = null;
     this.oicwLocked = null;
+    this.resetRocketAirburst();
+    this.twinBarrel = 0;
     this.resetHyper();
     ROCKET_LASER.sight = ROCKET_LASER.on = false;
     this.drawLeft = 0;
@@ -471,6 +490,9 @@ export class Weapons implements WeaponSystem, Guard {
   get charge(): number {
     const def = WEAPONS[this.current];
     if (def.altFan) return this.fan.bar;
+    if (this.current === 'rocket' && this.rocketAirburstHolding && this.rocketAirburstHoldT >= TUNING.rocketAirburst.holdDelay) {
+      return invLerp(TUNING.rocketAirburst.minRange, TUNING.rocketAirburst.maxRange, this.rocketAirburstRange);
+    }
     const mode = def.mode;
     return mode === 'spin' ? this.spin : mode === 'charge' && LANCE_ON ? this.lance.level : this.chargeLevel;
   }
@@ -528,6 +550,26 @@ export class Weapons implements WeaponSystem, Guard {
     v.range = v.aiming ? this.oicwRange : null;
     v.locked = v.active ? this.oicwLocked : null;
     return v;
+  }
+
+  /** Rocket Launcher airburst fuze (`rocketAirburst`) hold-to-dial state for the HUD and optic readout. */
+  get rocketAirburst(): RocketAirburstView {
+    const v = this.rocketAirburstView;
+    const active = this.current === 'rocket' && this.slots.rocket.def.airburstFuze === true;
+    v.active = active;
+    v.dialing = active && this.rocketAirburstHolding && this.rocketAirburstHoldT >= TUNING.rocketAirburst.holdDelay;
+    v.range = this.rocketAirburstRange;
+    v.lase = active ? this.rocketAirburstLase : null;
+    return v;
+  }
+
+  private resetRocketAirburst(): void {
+    this.rocketAirburstHolding = false;
+    this.rocketAirburstHoldT = 0;
+    this.rocketAirburstRange = TUNING.rocketAirburst.minRange;
+    this.rocketAirburstLase = null;
+    this.rocketAirburstLastTick = 0;
+    this.pendingAirburstDist = 0;
   }
 
   private launcherSlotOf(id: WeaponId): Slot {
@@ -608,6 +650,21 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.harpoon.ropeOut) return this.harpoon.reeling ? 'REELING · RELEASE CUT' : 'HOLD RMB TO REEL';
       return 'RMB GRAPPLE';
     }
+    if (this.current === 'rocket') {
+      let label = alt && this.altLoaded.has('rocket') ? alt.label : '';
+      const planted = this.combat.projectiles.tripwireCount?.() ?? 0;
+      if (planted > 0) {
+        const tw = `${planted}/${TUNING.rocketTripwire.maxActive}`;
+        label = label ? `${label} · ${tw}` : `TW ${tw}`;
+      }
+      if (def.airburstFuze) {
+        const ab = this.rocketAirburstHolding && this.rocketAirburstHoldT >= TUNING.rocketAirburst.holdDelay
+          ? `AB ${Math.round(this.rocketAirburstRange)}M`
+          : 'AB FUZE';
+        label = label ? `${label} · ${ab}` : ab;
+      }
+      return label;
+    }
     if (def.bellows) return this.bellows.status;
     // An ammo mod (AP or HP) comes first, beside the Gimlet's bursts or Shear's hyperburst.
     const load = def.load === 'plusP' ? '+P' : def.load ? def.load.toUpperCase() : '';
@@ -657,6 +714,7 @@ export class Weapons implements WeaponSystem, Guard {
         this.oicwRange = null;
       }
     }
+    if (weapon === 'rocket' && !nextDef.airburstFuze) this.resetRocketAirburst();
     // A magazine or caliber conversion mod changes what the gun holds: overflow goes back to reserve, clamped to maxReserve.
     const a = this.slots[weapon].ammo;
     if (a.magSize !== nextDef.magSize) {
@@ -676,10 +734,10 @@ export class Weapons implements WeaponSystem, Guard {
       this.selector.delete(weapon);
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
-    // Thermobaric rockets are loaded as they are fitted: the first rocket after the shop is one, and hold R goes back to
-    // HE. WP, in the same slot, starts on HE as it always has.
+    // Thermobaric, Tandem, Bunker Buster, and Tripwire rockets load immediately when fitted; hold R goes back to HE.
+    // WP, in the same slot, starts on HE as it always has.
     else if (weapon === 'rocket' && MODS[id].patch.altAmmo) {
-      if (id === 'rocketThermo' && this.fitted.has(id)) this.altLoaded.add(weapon);
+      if (id !== 'rocketWp' && this.fitted.has(id)) this.altLoaded.add(weapon);
       else this.altLoaded.delete(weapon);
     }
     if (weapon === this.current) {
@@ -929,6 +987,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.drySwap = -1;
     this.burstLeft = 0;
     this.resetHyper();
+    this.resetRocketAirburst();
     this.rHeld = -1;
     if (this.harpoon.ropeOut) this.harpoon.cut();
     this.ctx.viewmodel.setCharge(0);
@@ -1211,6 +1270,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.drySwap = -1;
     this.burstLeft = 0;
     this.resetHyper();
+    this.resetRocketAirburst();
     this.rHeld = -1;
     this.glUp = false;
     this.current = id;
@@ -1251,6 +1311,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.salvoLeft > 0 || this.fan.phase === 'fire') return false;
     if (this.boltPending === s.def.id) this.boltPending = null;
     this.resetHyper();
+    this.resetRocketAirburst();
     this.stopPaint();
     this.endContinuous();
     this.chargeLevel = 0;
@@ -1743,6 +1804,10 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private updateSemi(s: Slot, held: boolean): void {
+    if (s.def.airburstFuze) {
+      this.updateRocketAirburst(s, this.ctx.time.playerDt, held);
+      return;
+    }
     if (s.def.smart && this.smart.on) {
       if (this.updateSmartFire(s, held)) return;
     } else if (s.def.pullBurst) {
@@ -1772,6 +1837,73 @@ export class Weapons implements WeaponSystem, Guard {
     this.shootGun(s, this.akimboOn && this.leftNext, both, grapple);
     if (this.akimboOn) this.leftNext = !this.leftNext;
     s.cooldown = this.boltPending === s.def.id ? 0 : this.interval(s.def) / this.ak;
+  }
+
+  /**
+   * Rocket airburst fuze (`rocketAirburst`): quick tap fires an impact rocket; holding fire past `holdDelay` dials the
+   * detonation range upward (shown on the HUD/crosshair and optic screen) and fires on release so it bursts overhead.
+   */
+  private updateRocketAirburst(s: Slot, dt: number, held: boolean): void {
+    const c = this.ctx;
+    const t = TUNING.rocketAirburst;
+    const p = c.player;
+    // Live rangefinder under the crosshair so the shooter can dial right past cover edges.
+    const wall = c.physics.raycast(p.eye, p.forward, t.maxRange, CG.World);
+    let hitDist = wall ? wall.distance : Infinity;
+    const body = c.enemies.raycast(p.eye, p.forward, Math.min(hitDist, t.maxRange));
+    if (body && body.distance < hitDist) hitDist = body.distance;
+    this.rocketAirburstLase = Number.isFinite(hitDist) ? hitDist : null;
+
+    if (!this.rocketAirburstHolding) {
+      if (this.pressBuffer <= 0 || s.cooldown > 0) return;
+      if (!this.canShoot(s)) {
+        this.dryFire();
+        this.pressBuffer = 0;
+        return;
+      }
+      this.pressBuffer = 0;
+      this.rocketAirburstHolding = true;
+      this.rocketAirburstHoldT = 0;
+      this.rocketAirburstRange = t.minRange;
+      this.rocketAirburstLastTick = 0;
+      if (!held) {
+        // Single-frame tap: fire immediately as an impact rocket.
+        this.rocketAirburstHolding = false;
+        this.pendingAirburstDist = 0;
+        this.shootGun(s, false);
+        s.cooldown = this.interval(s.def) / this.ak;
+      }
+      return;
+    }
+
+    if (held) {
+      this.rocketAirburstHoldT += dt;
+      if (this.rocketAirburstHoldT >= t.holdDelay) {
+        this.rocketAirburstRange = clamp(this.rocketAirburstRange + t.dialRate * dt, t.minRange, t.maxRange);
+        const frac = invLerp(t.minRange, t.maxRange, this.rocketAirburstRange);
+        const tick = Math.floor((this.rocketAirburstRange - t.minRange) / t.tickStep);
+        if (tick !== this.rocketAirburstLastTick) {
+          this.rocketAirburstLastTick = tick;
+          c.audio.play('fire_select', { pitch: 0.9 + frac * 0.6, volume: 0.45 });
+        }
+        c.viewmodel.setCharge(frac);
+      }
+      return;
+    }
+
+    // Trigger released: fire with the dialled airburst distance (or 0 for a brief tap).
+    const dialed = this.rocketAirburstHoldT >= t.holdDelay ? Math.round(this.rocketAirburstRange * 10) / 10 : 0;
+    this.rocketAirburstHolding = false;
+    this.rocketAirburstHoldT = 0;
+    c.viewmodel.setCharge(0);
+    if (!this.canShoot(s)) {
+      this.dryFire();
+      return;
+    }
+    this.pendingAirburstDist = dialed;
+    this.shootGun(s, false);
+    this.pendingAirburstDist = 0;
+    s.cooldown = this.interval(s.def) / this.ak;
   }
 
   /**
@@ -2237,11 +2369,13 @@ export class Weapons implements WeaponSystem, Guard {
     // Deuce's two, the quad's four). An attached launcher (`glSlot` or `oicwSlot`) forces `muzzle1`.
     const barrel = def.altBoth
       ? Math.max(0, def.magSize - s.ammo.mag)
-      : this.isLauncherSlot(s)
-        ? 1
-        : def.rateSelect && def.round !== 'grenade'
-          ? (this.msBarrel++ & 3)
-          : 0;
+      : def.twinTube
+        ? (this.modifiers.bottomlessMag ? (this.twinBarrel++ & 1) : Math.max(0, def.magSize - s.ammo.mag))
+        : this.isLauncherSlot(s)
+          ? 1
+          : def.rateSelect && def.round !== 'grenade'
+            ? (this.msBarrel++ & 3)
+            : 0;
     const loaded = both && def.altBoth ? (this.modifiers.bottomlessMag ? def.magSize : s.ammo.mag) : 1;
     const two = loaded >= 2 ? def.altBoth : undefined;
     const barrels = two ? loaded : 1;
@@ -2409,6 +2543,9 @@ export class Weapons implements WeaponSystem, Guard {
     p.sticky = undefined;
     p.wp = undefined;
     p.thermo = undefined;
+    p.tandem = undefined;
+    p.bunker = undefined;
+    p.tripwire = undefined;
     p.cluster = undefined;
     p.airburstDist = undefined;
     p.trail = trail;
@@ -2437,10 +2574,15 @@ export class Weapons implements WeaponSystem, Guard {
     p.wired = def.laser === true;
     if (def.rocket?.laserTurn) p.turnRate = def.rocket.laserTurn;
     const alt = !!def.altAmmo && this.altLoaded.has('rocket');
-    p.wp = alt && !def.thermo;
+    const isThermo = alt && def.thermo === true;
+    const isTandem = alt && def.tandem === true;
+    const isBunker = alt && def.bunker === true;
+    const isTripwire = alt && def.tripwire === true;
+    p.wp = alt && !isThermo && !isTandem && !isBunker && !isTripwire;
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
-    if (alt && def.thermo) {
+
+    if (isThermo) {
       // The thermobaric round: less at the centre, far wider, and a wall of air that throws what it reaches. Under
       // Hellfire it is a Hellfire rocket like any other.
       const t = TUNING.rocketThermo;
@@ -2449,12 +2591,63 @@ export class Weapons implements WeaponSystem, Guard {
       p.explosion = this.fillBlast(
         (hell ? TUNING.rocket.radius : t.radius) * m.blastRadius, p.damage, hell ? kind : 'thermoRocket', hell, undefined, t.playerPush,
       );
-    } else {
+    } else if (isTandem) {
+      // Tandem warhead: precursor charge strips riot shields and armour plates, then the shaped main charge lands in full.
+      const t = TUNING.rocketTandem;
+      p.tandem = true;
+      p.damage = damage * t.directMult;
+      p.bossDamage = damage * t.bossMult;
       p.explosion = this.fillBlast(
-        TUNING.rocket.radius * m.blastRadius, damage, kind, hell, undefined, TUNING.rocket.playerPush,
+        t.radius * m.blastRadius, damage * t.splashMult, kind, hell, undefined, TUNING.rocket.playerPush,
+      );
+    } else if (isBunker) {
+      // Bunker buster: pierces one wall/obstacle and detonates on the far side with a tighter, harder blast.
+      const t = TUNING.rocketBunker;
+      p.bunker = true;
+      p.damage = damage * t.directMult;
+      p.explosion = this.fillBlast(
+        t.radius * m.blastRadius, damage * t.damageMult, kind, hell, undefined, TUNING.rocket.playerPush * 0.75, 0.85,
+      );
+    } else if (isTripwire) {
+      // Tripwire rocket: sticks where it lands, projects an armed laser beam, and detonates when an enemy crosses.
+      const t = TUNING.rocketTripwire;
+      p.tripwire = true;
+      p.lifetime = t.lifetime;
+      p.explosion = this.fillBlast(
+        t.radius * m.blastRadius, damage * t.damageMult, kind, hell, undefined, TUNING.rocket.playerPush,
+      );
+    } else {
+      const airRadius = this.pendingAirburstDist > 0 && !p.wp ? TUNING.rocketAirburst.radius : TUNING.rocket.radius;
+      p.explosion = this.fillBlast(
+        airRadius * m.blastRadius, damage, kind, hell, undefined, TUNING.rocket.playerPush,
       );
     }
+
+    if (this.pendingAirburstDist > 0 && !isTripwire) {
+      p.airburstDist = this.pendingAirburstDist;
+    }
+
     this.combat.spawnProjectile(p);
+
+    if (def.booster) {
+      this.backblast(true);
+      this.applyRocketBooster();
+    }
+  }
+
+  /**
+   * Recoilless booster (`rocketBooster`): throws the player opposite the aim line through the player movement's existing
+   * `push` impulse path. Works grounded and mid-air, feeds dash and bunny-hop momentum, and causes zero self-damage.
+   */
+  private applyRocketBooster(): void {
+    const t = TUNING.rocketBooster;
+    const p = this.ctx.player;
+    const speed = p.grounded ? t.impulse : t.airImpulse;
+    const imp = this.v.copy(p.forward).multiplyScalar(-speed);
+    if (p.grounded && imp.y < t.minLift) imp.y = t.minLift;
+    if (imp.y > t.maxUp) imp.y = t.maxUp;
+    p.push(imp);
+    this.ctx.camera.fovPunch(3.2, 0.16);
   }
 
   private shootShell(def: WeaponDef): void {
@@ -2839,8 +3032,8 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   /** Each tube vents out of the back of the block: smoke over the shoulder and a spit of sparks, where anyone behind sees it. */
-  private backblast(): void {
-    backblast(this.ctx, this.ctx.player.eye, this.ctx.player.forward);
+  private backblast(boosted = false): void {
+    backblast(this.ctx, this.ctx.player.eye, this.ctx.player.forward, boosted);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -3249,6 +3442,12 @@ export class Weapons implements WeaponSystem, Guard {
     p.homing = undefined;
     p.sticky = false;
     p.wired = false;
+    p.wp = undefined;
+    p.thermo = undefined;
+    p.tandem = undefined;
+    p.bunker = undefined;
+    p.tripwire = undefined;
+    p.airburstDist = undefined;
     p.gib = false;
     p.severMult = 1;
     p.force = undefined;

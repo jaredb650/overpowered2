@@ -164,6 +164,9 @@ export class StubPlayer {
     this.damage.push({ ...d });
   }
   launch(): void {}
+  push(v: THREE.Vector3): void {
+    this.velocity.add(v);
+  }
 }
 
 export interface Mark {

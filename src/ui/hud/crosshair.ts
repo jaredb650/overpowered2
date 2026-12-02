@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import type { ModId, OicwView, SmartAimView, WeaponId } from '../../core/gameplay';
+import type { ModId, OicwView, RocketAirburstView, SmartAimView, WeaponId } from '../../core/gameplay';
 import { clamp, damp, wrapAngle } from '../../core/math';
 import { Flag, Label, Meter, Shown, div, markup, span } from '../dom';
 import type { HudState } from '../state';
@@ -677,9 +677,11 @@ export class Crosshair {
     if (hint) this.focus.set(`Hold [${dashKey as string}] to focus`);
     this.focusCool.set(cooling);
 
+    const rocketAb = (this.ctx.weapons as { rocketAirburst?: RocketAirburstView } | undefined)?.rocketAirburst;
+    const rocketAbActive = s.targeting === null && rocketAb?.active === true;
     const oicwShow = oicwActive && (oicw.aiming || oicw.locked !== null);
-    this.oicwShown.set(oicwShow);
-    this.oicwLocked.set(oicwShow && oicw.locked !== null);
+    this.oicwShown.set(oicwShow || rocketAbActive);
+    this.oicwLocked.set((oicwShow && oicw.locked !== null) || (rocketAbActive && rocketAb.dialing));
     if (oicwShow) {
       const laseKey = typeof dashKey === 'string' && dashKey !== '' ? dashKey : 'SHIFT';
       const live = oicw.range !== null ? `${oicw.range.toFixed(1)}M` : '---';
@@ -687,6 +689,13 @@ export class Crosshair {
         this.oicw.set(oicw.aiming ? `AB ${oicw.locked.toFixed(1)}M // RNG ${live} [${laseKey}]` : `AIRBURST ${oicw.locked.toFixed(1)}M`);
       } else {
         this.oicw.set(`RNG ${live} // [${laseKey}] LASE AB`);
+      }
+    } else if (rocketAbActive) {
+      const live = rocketAb.lase !== null ? `${rocketAb.lase.toFixed(1)}M` : '---';
+      if (rocketAb.dialing) {
+        this.oicw.set(`AIRBURST ${rocketAb.range.toFixed(1)}M // RNG ${live}`);
+      } else {
+        this.oicw.set(`AB FUZE // RNG ${live} // HOLD FIRE`);
       }
     }
 

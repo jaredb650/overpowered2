@@ -484,3 +484,30 @@ and on the shop turntable alike (`dressModel`).
   steady while a round is in the tube, dim while it is empty) that the shooter looks down on from the hip. A lead runs down the
   left flank, and a hazard stencil sits ahead of the band. It reads with `rocketTube` fitted, when the nose is inside the tube.
 
+## Six new Rocket Launcher mod parts (2026-12-02)
+
+`models/rocket.ts`, shown on both the first-person viewmodel and the shop studio turntable (`dressModel`), sharing warhead nose
+geometry (`warheadNoses`) between the primary tube (`rocket`) and the twin-tube rack (`twinRocket`) so all ammo mods dress
+both barrels simultaneously without overlapping stackable slots:
+
+- **`tandemKit` & `tandemNose` (`rocketTandem`, ammo):** twin-ring parkerized clamping saddle with red AP stripes, upper-left
+  dual-stage piezo capacitor pod (twin anodized cylinders, brass terminals, inset amber `tandemLed` slit) and stepped
+  two-stage shaped warhead with steel standoff neck, forward precursor canister, and brass piezo probe tip.
+- **`bunkerKit` & `bunkerNose` (`rocketBunker`, ammo):** reinforced dark-steel breach sleeve with three radial ribs, chamfered
+  inertial delay block with knurled steel cap & inset amber `bunkerLed` slit, and thickened fluted hardened-steel penetrator
+  ogive with tungsten tip cap.
+- **`tripwireKit` & `tripwireNose` (`rocketTripwire`, ammo):** side-saddle tapered laser programmer pod with forward calibration
+  lens, twin magnetic clips, inset red-amber `tripLed` slit, and flat magnetic-anchor warhead with four splayed clamping prongs,
+  recessed glass emitter lens, and perimeter `tripRing` glow line.
+- **`airburstKit` (`rocketAirburst`, trigger):** rail-clamped ballistic fuze programmer mounted on the rear-top picatinny rail
+  ahead of the venturi, with a knurled left-flank `airburstDial` that rotates while dialing range, inset amber `airburstLed`
+  telemetry bar, sync cable to the optic, and live `AB XXM` optic LCD range readout.
+- **`twinRack` & `twinRocket` (`rocketTwin`, mag):** parallel second olive launch tube mounted upper-right (`TWIN_X = 0.108`,
+  `TWIN_Y = AXIS + 0.048`, clear of optic, carry handle, and breech hinge) joined by two machined figure-8 parkerized clamping
+  yokes, with its own venturi, ribbed rubber muzzle sleeve, `muzzle1`/`muzzleLong1` sockets, alternating empty-barrel feedback
+  (`mag` 2 -> 1 empties primary tube first, 1 -> 0 empties twin tube), and `TW X/2` optic readout.
+- **`boosterVent` (`rocketBooster`, grip):** oversized flared machined titanium/steel thruster bell wrapping the rear venturi
+  with six radial vectoring vanes, dark inner throat, inset amber `boosterLed` igniter ring, and a forward-visible left-flank
+  gas-bypass pressure manifold (`boosterGauge` slit + steel bypass pipe) readable in first-person view.
+
+
