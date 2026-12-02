@@ -50,7 +50,9 @@ describe('could he say that? (the condition gate)', () => {
 
   it('keeps a dazed man off orders and callouts, an armless one off reloads, and a burnt or mute one off everything', () => {
     const open = (concept: CommsKind, cond: SpeakerCondition): boolean => RULES.some((r, i) => r.concept === concept && (ALLOW[i]! & BIT[cond]) !== 0);
-    for (const k of ['contact', 'flanking', 'regroup', 'takingCommand', 'contactReport', 'taunt', 'reloading', 'frag'] as CommsKind[]) expect(open(k, 'dazed'), k).toBe(false);
+    for (const k of ['contact', 'flanking', 'regroup', 'takingCommand', 'contactReport', 'taunt', 'reloading'] as CommsKind[]) expect(open(k, 'dazed'), k).toBe(false);
+    // A grenade he really throws is called, dazed or shaken: never a live frag in silence.
+    for (const k of ['frag', 'flash'] as CommsKind[]) for (const c of ['dazed', 'broken', 'fine', 'hurt', 'armless'] as SpeakerCondition[]) expect(open(k, c), `${k} ${c}`).toBe(true);
     expect(open('helmetHeld', 'dazed')).toBe(true);
     expect(open('dazed', 'dazed')).toBe(true);
     // He answers a call in his condition: "What? Say that again?"

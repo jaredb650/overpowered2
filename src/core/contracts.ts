@@ -74,6 +74,8 @@ export interface DamageInfo {
   /** A blast's splash: how far out the body stood, as a share of the radius. Rings in src/enemies/blast.ts read it. */
   reach?: number;
   blastKind?: ExplosionKind;
+  /** An enemy's own grenade (ExplosionSpec.throwTag): which throw it was, so squad chatter knows whose frag killed a man. */
+  throwTag?: number;
   /** Goes through armour plates as if they were not there. A shaped charge's direct hit, or an armour-piercing round on a plated body. */
   pierces?: boolean;
   /** An armour-piercing round, armour or none: a carried shield does not stop it either. */

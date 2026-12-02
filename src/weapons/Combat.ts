@@ -68,6 +68,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.vaporize = from.vaporize;
   to.cosmetic = from.cosmetic;
   to.mirrored = from.mirrored;
+  to.throwTag = from.throwTag;
 }
 
 interface HitSlot {
@@ -112,6 +113,8 @@ export interface StrikeOptions {
   gib: boolean;
   slicePlaneNormal: THREE.Vector3 | undefined;
   explosionId: number | undefined;
+  /** An enemy's own grenade's tag (ExplosionSpec.throwTag). */
+  throwTag: number | undefined;
   /** Hit-stop on a kill, 0 for none. */
   killStop: number;
   /** Per-hit sound, marker and blood stay off. The caller summarises instead. */
@@ -198,7 +201,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -303,6 +306,7 @@ export class Combat implements CombatSystem {
     d.gib = undefined;
     d.severMult = undefined;
     d.explosionId = undefined;
+    d.throwTag = undefined;
     d.headshotMult = undefined;
     d.reach = undefined;
     d.blastKind = undefined;
@@ -374,6 +378,7 @@ export class Combat implements CombatSystem {
     o.gib = false;
     o.slicePlaneNormal = undefined;
     o.explosionId = undefined;
+    o.throwTag = undefined;
     o.killStop = 0;
     o.quiet = false;
     o.reach = undefined;
@@ -410,6 +415,7 @@ export class Combat implements CombatSystem {
     d.gib = o.gib || undefined;
     d.slicePlaneNormal = o.slicePlaneNormal;
     d.explosionId = o.explosionId;
+    d.throwTag = o.throwTag;
     d.reach = o.reach;
     d.blastKind = o.blastKind;
     d.vaporize = o.vaporize || undefined;
@@ -1487,6 +1493,7 @@ export class Combat implements CombatSystem {
     o.blastKind = spec.kind;
     o.vaporize = spec.vaporize === true;
     o.explosionId = id;
+    o.throwTag = spec.throwTag;
     o.quiet = true;
     const res = this.strike(e, e.center, UP, dir, undefined, undefined, amount, o);
     // A co-op guest's blast on a body its own contact already killed: in single player that body was gone by now.

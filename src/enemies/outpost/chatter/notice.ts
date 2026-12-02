@@ -37,6 +37,7 @@ import { isMelee } from '../../../weapons/melee/data';
 import type { ModId, WeaponId } from '../../../core/gameplay';
 import { snapDead } from '../comms';
 import { isGuest } from '../../../core/coop';
+import { DOING } from '../../../net/pose';
 import { CAST, type Personality } from './personality';
 import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
@@ -53,7 +54,10 @@ export const HEAR_RANGE = 140;
 export const PATIENCE = 7;
 /** Seconds between the scans of who sees whom. */
 const SCAN = 0.5;
-/** Seconds a piece of gear can be in plain view before the side simply knows it, said or not. */
+/**
+ * Seconds a piece of gear can be in plain view before the side simply knows it, said or not: no first sighting is tried after
+ * that. Knowing it silently is not saying it: he is called by it ("Sword guy!") only once a report of it has been said.
+ */
 const GIVE_UP = 40;
 /** Chance a callout uses his nickname, once they know his gear. */
 export const NICK_CHANCE = 0.45;
@@ -100,6 +104,8 @@ interface Body {
   downed: boolean;
   /** Down at the last scan: getting up again is "They picked him back up?!" (co-op). */
   wasDown: boolean;
+  /** A guest's stim in his pose at the last scan (pose.ts DOING.stim): a new one is "He's patching up, push!". */
+  stim: boolean;
 }
 
 interface Pending {
@@ -146,7 +152,7 @@ export class Noticing {
   /** When each subject was last fired or used by the host. */
   private readonly usedAt = new Map<Subject, number>();
   private readonly bodies: Body[] = Array.from({ length: MAX_BODIES }, () => ({
-    live: false, pos: new THREE.Vector3(), kit: ['sword', 'sword', 'sword'] as Subject[], n: 0, main: null, shown: null, from: null, seenAt: -99, move: '' as const, downed: false, wasDown: false,
+    live: false, pos: new THREE.Vector3(), kit: ['sword', 'sword', 'sword'] as Subject[], n: 0, main: null, shown: null, from: null, seenAt: -99, move: '' as const, downed: false, wasDown: false, stim: false,
   }));
   private nBodies = 0;
   private readonly pending: Pending[] = Array.from({ length: MAX_PENDING }, () => ({ live: false, sub: 'decoy' as Subject, at: 0, until: 0, pos: new THREE.Vector3() }));
@@ -170,8 +176,9 @@ export class Noticing {
   constructor(private readonly talk: Conversations, private readonly w: AiWorld) {
     const ev = w.ctx.events;
     ev.on('weapon:fired', f => this.fired(f.weapon, f.suppressed === true, f.origin));
+    // A heavy gun spinning up (Weapons.ts sends the spin-up as `whine`, from where the shooter stands).
     ev.on('weapon:loop', l => {
-      if (l.on && l.kind === 'spin') this.heardSound(HEARD_SPIN[l.weapon] ?? null, l.at);
+      if (l.on && (l.kind === 'whine' || l.kind === 'spin')) this.heardSound(HEARD_SPIN[l.weapon] ?? null, l.at);
     });
     ev.on('enemy:killed', k => this.killed(k.enemy, k.damage?.source ?? ''));
     ev.on('enemy:hit', h => this.hit(h.enemy, h.damage?.source ?? '', h.result?.killed === true));
@@ -184,9 +191,7 @@ export class Noticing {
     ev.on('bulwark:deployed', b => this.soon('bulwark', 1.5, 8, b.position));
     ev.on('blink:warped', b => this.soon('blink', 0, 1, b.from));
     ev.on('dread:cast', d => this.soon('dread', 1, 5, d.origin));
-    ev.on('player:slam', s => {
-      if (s.big || s.radius >= 4) this.soon('slam', 0.4, 3, s.position);
-    });
+    ev.on('player:slam', s => this.slam(s.position, s.radius, s.big === true));
     ev.on('player:punt', p => this.soon('grenadeKick', 0.6, 3, p.position));
     ev.on('player:dashed', () => this.hop());
     ev.on('player:jumped', () => this.hop());
@@ -209,7 +214,7 @@ export class Noticing {
       b.live = false;
       b.shown = b.main = b.from = null;
       b.seenAt = -99;
-      b.wasDown = b.downed = false;
+      b.wasDown = b.downed = b.stim = false;
     }
     this.nBodies = 0;
     for (const p of this.pending) p.live = false;
@@ -274,11 +279,16 @@ export class Noticing {
         const move = pose?.move;
         b.move = move === 'wallrun' || move === 'wallrunR' ? 'wallrun' : move === 'slide' ? 'slide' : move === 'jet' ? 'jet' : '';
         b.downed = r.downed || move === 'downed';
+        // A guest's stim reaches the host as a bit of their pose, not as the host's own 'stim:inject'.
+        const stim = ((pose?.flags ?? 0) & DOING.stim) !== 0;
+        if (stim && !b.stim) this.talk.witness.stim(b.pos);
+        b.stim = stim;
       }
     }
     for (let i = n; i < this.nBodies; i++) {
       this.bodies[i]!.live = false;
       this.bodies[i]!.shown = this.bodies[i]!.from = null;
+      this.bodies[i]!.stim = false;
     }
     this.nBodies = n;
   }
@@ -405,8 +415,8 @@ export class Noticing {
         this.known.add(sub);
         if (sub === b.main) b.from = null;
       } else if (now - this.firstVisible.get(sub)! > GIVE_UP) {
+        // Known without a word said: no nickname until a report of it is said.
         this.known.add(sub);
-        this.named.add(sub);
       }
       return;
     }
@@ -603,9 +613,18 @@ export class Noticing {
       default:
         a = this.near(o, p.pos, NOTICE_RANGE, 'notice', true);
     }
-    if (!a) return;
+    if (!a) {
+      // Nobody fit to see it yet: looked for again at the scans' pace, until its window closes.
+      p.at = now + SCAN;
+      return;
+    }
     p.live = false;
     this.event(o, p.sub, a);
+  }
+
+  /** A ground slam at `at` (the host's own, or a co-op guest's note: Outpost.told): a big one is remarked on, once a match. */
+  slam(at: THREE.Vector3, radius: number, big: boolean): void {
+    if (big || radius >= 4) this.soon('slam', 0.4, 3, at);
   }
 
   /**
@@ -699,12 +718,13 @@ export class Noticing {
         if (r) this.event(o, 'ninja', r);
       }
     }
-    // The count, aloud, by a man near the body who knows what did it.
+    // Every kill counts from the start of the match, seen or not; the count is said aloud, by a man near the body, only once
+    // the side knows what did it.
     const sub = subjectOfSource(source);
-    if (!sub || !this.known.has(sub)) return;
+    if (!sub) return;
     const n = (this.kills.get(sub) ?? 0) + 1;
     this.kills.set(sub, n);
-    if (!COUNTS.includes(n) || (this.countSaid.get(sub) ?? 0) >= n) return;
+    if (!this.known.has(sub) || !COUNTS.includes(n) || (this.countSaid.get(sub) ?? 0) >= n) return;
     const a = this.near(o, dead.e.position, 30, 'gearCount', false, dead);
     if (!a) return;
     const b = this.talk.mate(a, 'gearCountReply', SHOUT_RANGE, CAST.log);

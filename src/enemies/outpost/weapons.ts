@@ -395,15 +395,16 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
   const dx = _target.x - _muzzle.x, dy = _target.y - _muzzle.y, dz = _target.z - _muzzle.z;
   _vel.set(dx / flight, dy / flight + 0.5 * GRAVITY * flight, dz / flight);
   const fuse = flight + (flash ? FLASH_FUSE : s.rankDef.cook);
+  // Who threw it, where and when, for own goals and friendly fire (chatter/conversations.ts): its tag rides the grenade to the
+  // blast, so a death is put down to this throw and no other.
+  const tag = o.comms.talk.thrown(s, _target, fuse, flash);
   w.ctx.combat.spawnProjectile({
     origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: flash ? 'flashbang' : 'frag', gravity: -GRAVITY, fuse, lifetime: fuse + 1, trail: 'none',
-    explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1 },
+    explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
   if (flash) o.flashbang(_target, fuse, s);
   else w.telegraphs.zone(_target, FRAG_RADIUS, fuse);
-  // Who threw it, where and when, for own goals and friendly fire (chatter/conversations.ts).
-  o.comms.talk.thrown(s, _target, fuse, flash);
 }
 
 const grenade: AttackDef = {
@@ -425,11 +426,15 @@ const grenade: AttackDef = {
     const s = soldierOf(e)!;
     e.char.anim.play('throw', 0.9);
     w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.6 });
-    s.squad.outpost.comms.say(s.throwKind === 'flash' ? 'flash' : 'frag', s);
+    s.throwCalled = s.squad.outpost.comms.say(s.throwKind === 'flash' ? 'flash' : 'frag', s) >= 0;
   },
   fire(e, w) {
     const s = soldierOf(e)!;
     const flash = s.throwKind === 'flash';
+    // A live grenade never leaves his hand unannounced: if the call was lost at the pin (his squad's turn, the kind's gap), it
+    // is said now, as it goes. A dazed or shaken man says the plain call too (chatter/condition.ts `throw`).
+    if (!s.throwCalled) s.squad.outpost.comms.say(flash ? 'flash' : 'frag', s, null, { force: true }, w.now);
+    s.throwCalled = false;
     lob(e, w, flash);
     if (flash) s.flashes--;
     else s.grenades--;
@@ -442,15 +447,15 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   randomUnit(_rand);
   _muzzle.copy(e.center);
   _vel.set(_rand.x * LAST_ROLL, 1, _rand.z * LAST_ROLL);
+  // Dropped on purpose: his own death by it is no joke, but a friend's is still on him. Its tag rides it to the blast.
+  const s = soldierOf(e);
+  const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
   w.ctx.combat.spawnProjectile({
     origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none',
-    explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1 },
+    explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });
   w.telegraphs.zone(_muzzle, FRAG_RADIUS, LAST_FUSE);
-  // Dropped on purpose: his own death by it is no joke, but a friend's is still on him.
-  const s = soldierOf(e);
-  if (s) s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true);
 }
 
 /** Riot officers still bash. It is the one melee a soldier does on purpose, and it needs the shield. */

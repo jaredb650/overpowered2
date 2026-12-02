@@ -2091,6 +2091,8 @@ export class Weapons implements WeaponSystem, Guard {
       audio.play('minigun_spinup');
       WHINE.weapon = this.current;
       WHINE.on = true;
+      // Heard from where the shooter stands (squad chatter: "Hear that spin? Heavy gun spinning up!").
+      WHINE.at.copy(this.ctx.player.position);
       this.ctx.events.emit('weapon:loop', WHINE);
     }
     this.setLoop('minigun_spin_loop');

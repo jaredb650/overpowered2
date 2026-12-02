@@ -133,6 +133,8 @@ export class Soldier {
   flashes = 0;
   /** A throw the squad has ordered. */
   throwKind: Grenade | null = null;
+  /** His "Frag out!" for the throw in hand was said: if not, he says it as it leaves his hand (outpost/weapons.ts). */
+  throwCalled = false;
   readonly throwAt = new THREE.Vector3();
 
   fate: Fate = 'none';
@@ -257,6 +259,7 @@ export class Soldier {
     this.rushAt = 0;
     this.grenades = this.flashes = 0;
     this.throwKind = null;
+    this.throwCalled = false;
     this.fate = 'none';
     this.surrendered = this.released = false;
     this.surrenderedAt = 0;

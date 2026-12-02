@@ -588,6 +588,11 @@ export interface ExplosionSpec {
   /** Its kills are vaporized (DamageInfo.vaporize). */
   vaporize?: boolean;
   /**
+   * An enemy soldier's own grenade: the throw's tag in squad chatter's ledger (outpost/chatter/conversations.ts `thrown`), carried
+   * to every hit it makes (DamageInfo.throwTag), so a death is put down to the right thrower however many frags are in the air.
+   */
+  throwTag?: number;
+  /**
    * Co-op: another player's blast, played here by this screen's copy of what made it (a call-in flown on every screen). Drawn,
    * heard and felt, and nothing more: it hurts nobody, breaks nothing and is never sent on.
    */

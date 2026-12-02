@@ -169,6 +169,8 @@ export interface Projectile {
   /** Co-op: a call-in copy's round (ProjectileSpec.ghost), and whether this round's blast is drawn by the other screens' copies. */
   ghost: boolean;
   blastMirrored: boolean;
+  /** An enemy soldier's grenade: its tag in squad chatter's ledger (ExplosionSpec.throwTag), 0 for none. */
+  blastTag: number;
   /** An autocannon flak shell: a proximity fuze, and its blast is the flak's air burst and cone (flak.ts). */
   flak: boolean;
   /** White phosphorus rocket warhead: spawns a 6 m burning cloud for 12 s on detonation (wp.ts). */
@@ -242,7 +244,7 @@ function createProjectile(): Projectile {
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
-    blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
+    blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0,
@@ -297,7 +299,7 @@ export class Projectiles {
     instakill: undefined as boolean | undefined, selfDamage: undefined as number | undefined,
     playerPush: undefined as number | undefined, normal: undefined as THREE.Vector3 | undefined,
     scale: undefined as number | undefined, shake: undefined as number | undefined,
-    cosmetic: undefined as boolean | undefined, mirrored: undefined as boolean | undefined,
+    cosmetic: undefined as boolean | undefined, mirrored: undefined as boolean | undefined, throwTag: undefined as number | undefined,
     worldObject: undefined as boolean | undefined,
   };
 
@@ -477,6 +479,7 @@ export class Projectiles {
     p.explosive = !!blast;
     p.ghost = spec.ghost === true;
     p.blastMirrored = blast?.mirrored === true;
+    p.blastTag = blast?.throwTag ?? 0;
     if (blast) {
       p.blastRadius = blast.radius;
       p.blastDamage = blast.damage;
@@ -1997,6 +2000,8 @@ export class Projectiles {
     b.shake = p.blastShake;
     b.cosmetic = p.ghost;
     b.mirrored = p.blastMirrored;
+    // Still the man's own grenade only while it is his: kicked or caught back, it is the player's.
+    b.throwTag = p.team === 'enemy' && p.blastTag > 0 ? p.blastTag : undefined;
     b.normal = normal;
     b.worldObject = undefined;
     // Lift the centre off the surface, or every line-of-sight ray starts inside the wall it hit.

@@ -498,7 +498,6 @@ export class Prisoners {
   private tell(s: Soldier): void {
     const { o, w } = this;
     const { ctx } = w;
-    let told = '';
     let most = 0;
     let n = 0;
     let bestSquad = '';
@@ -516,18 +515,16 @@ export class Prisoners {
       const worth = men + (q.goal === 'waylay' ? 10 : 0);
       if (worth <= most) continue;
       most = worth;
-      const place = (ctx.world.zoneAt(lead.position)?.name ?? 'the yard').toLowerCase();
-      told = q.goal === 'waylay' ? `${q.name}, ${men} men, waiting on the door by the ${place}!` : `${q.name}, ${men} men, by the ${place}!`;
+      const place = (ctx.world.zoneAt(lead.position)?.name ?? 'yard').toLowerCase();
       bestSquad = q.name;
       bestMen = men;
       bestPlace = place;
       ambush = q.goal === 'waylay';
     }
-    // His own words for it, as rows (squad chatter 2: captive lines), with the hand-written sentence as the fallback.
-    const said = n > 0
-      ? o.comms.say('captiveTell', s, null, { slots: { squad: bestSquad, count: COUNT_WORDS[bestMen] ?? String(bestMen), place: bestPlace }, flags: { ambush, one: bestMen === 1 } })
-      : o.comms.say('captiveNone', s);
-    if (said < 0) o.comms.relay(n > 0 ? `${told} Please. That's all I know.` : 'There\'s nobody left! It\'s just me!', s, null);
+    // His own words for it, as rows (squad chatter 2: captive lines), said at once whatever his squad is saying (`force`): one
+    // delivery, by row, so a co-op guest hears the same words, and never a queued copy after it. Every tier has a row.
+    if (n > 0) o.comms.say('captiveTell', s, null, { slots: { squad: bestSquad, count: COUNT_WORDS[bestMen] ?? String(bestMen), place: bestPlace }, flags: { ambush, one: bestMen === 1 }, force: true });
+    else o.comms.say('captiveNone', s, null, { force: true });
     this.revealUntil = w.now + REVEAL_SECONDS;
     this.marksUntil = w.now + REVEAL_SECONDS;
   }
@@ -554,7 +551,7 @@ export class Prisoners {
       this.marks.push(ctx.hud.marker(_a.copy(at).setY(at.y + 1.2).clone(), 'SQUAD?', LIE_COLOR));
       this.said.push({ at: _a.clone(), label: 'SQUAD?' });
       this.marksUntil = w.now + REVEAL_SECONDS;
-      if (o.comms.say('captiveLie', s, null, { slots: { place } }) < 0) o.comms.relay(`They all pulled back to the ${place}! I swear!`, s, null);
+      o.comms.say('captiveLie', s, null, { slots: { place }, force: true });
     } else o.comms.relay('I don\'t know anything! I swear!', s, null);
   }
 

@@ -452,6 +452,8 @@ export class Outpost {
         break;
       case 'slam':
         this.noise(note.at, clamp(note.n, 0, 12) * 4);
+        // A guest's big slam is remarked on as the host's own is (chatter/notice.ts).
+        this.comms.talk.notice.slam(note.at, note.n, false);
         break;
       case 'reload':
         this.seizeOpening('opening', RELOAD_OPENING, undefined, who.player);

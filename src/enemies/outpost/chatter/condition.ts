@@ -5,8 +5,8 @@
  *
  *   condition  when                                                  may say
  *   fine       default                                               anything
- *   dazed      a rung bell: a helmet stop or a glancing head hit,    pain, panic and his own dazed lines; no orders, no callouts,
- *              a blast concussion, a friend's flash, getting up      nothing cocky or defiant
+ *   dazed      a rung bell: a helmet stop or a glancing head hit,    pain, panic and his own dazed lines, the call for a grenade he
+ *              a blast concussion, a friend's flash, getting up      really throws; no orders, no callouts, nothing cocky or defiant
  *              from a knockdown
  *   hurt       wounded but on his feet                               tactical calls said through pain; nothing cocky or defiant
  *   armless    an arm or a hand gone or useless                      pain, medic, fear, warnings, callouts; no reload, frag or
@@ -18,7 +18,7 @@
  *   broken     broken nerve, fleeing, cornered                       panic, fleeing, begging, grief; no orders, nothing cocky
  *   captive    surrendered, cuffed, collared, a Voice Box recruit    captive lines, pleading, pain
  *
- * The table is over concepts, plus the rows' emotion tags: a cocky row is said only while Fine, a defiant one too, except the
+ * The table is over concepts, plus the rows' emotion tags and joke marks: a cocky row is said only while Fine, a defiant one too, except the
  * few that announce what the game is doing (`ACT`: the last stand's pin, the fake surrender's grenade, refusing to break, a
  * bravado man's taunt while his nerve goes). A row with a condition among its criteria (`dazed: true`, `hurt: true`...) is that
  * condition's own variant and is said only then; it outscores the plain rows by its criterion, so a hurt man says the hurt
@@ -48,7 +48,11 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused'],
   grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut'],
-  hands: ['reloading', 'frag', 'flash', 'covering', 'rocketOut', 'set', 'dry'],
+  hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry'],
+  /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
+  throw: ['frag'],
+  /** The flashbang's call: one-armed too (there is no one-handed variant of it). */
+  throwFlash: ['flash'],
   order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
   callout: [
     'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
@@ -84,6 +88,9 @@ const MASK_OF_CLASS: Readonly<Record<string, number>> = {
   panic: ABLE | B.dazed | B.broken,
   grief: ABLE | B.down | B.broken,
   hands: B.fine | B.hurt,
+  // A one-armed man has his own one-handed frag calls (rows with `armless`), never the plain ones.
+  throw: B.fine | B.hurt | B.dazed | B.broken,
+  throwFlash: B.fine | B.hurt | B.dazed | B.broken | B.armless,
   order: B.fine | B.hurt,
   callout: ABLE,
   warn: ABLE | B.down,
@@ -138,6 +145,9 @@ export function rowMask(r: ChatterRule): number {
     const bravado = r.concept === 'taunt' && r.criteria.bravado === true;
     m &= ACT[r.concept] ?? (bravado ? B.fine | B.hurt | B.broken : B.fine);
   }
+  // A joke is for a man who is Fine, whatever emotion its delivery is tagged with: a row marked `joke`, and every Wiseguy row
+  // except the few reviewed as said straight (`joke: false`: his grief, his bravado act).
+  if (r.joke === true || (r.personality === 'wiseguy' && r.joke !== false)) m &= B.fine;
   return m;
 }
 

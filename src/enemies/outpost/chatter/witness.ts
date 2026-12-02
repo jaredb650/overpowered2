@@ -27,7 +27,7 @@ import type { KillEvent } from '../../../core/gameplay';
 import { isGuest } from '../../../core/coop';
 import { snapDead } from '../comms';
 import { PATIENCE, netListener } from './notice';
-import type { Conversations } from './conversations';
+import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { RULES } from './lines';
 import { SPEAK_RATE } from './rules';
@@ -59,6 +59,8 @@ type Hazard = 'napalm' | 'phosphorus' | 'fire' | 'bodies' | 'charge' | 'stuckBom
 
 const NO_FLAGS: Record<string, boolean> = {};
 const WIPED: Record<string, boolean> = { wiped: true };
+const _eye = new THREE.Vector3();
+const _seen = new THREE.Vector3();
 
 export class Witness {
   private readonly facts: DeathFacts = { beheaded: false, blownApart: false, vaporised: false, boiled: false, harpooned: false, pinned: false, kicked: false, stomped: false, blunt: false };
@@ -80,6 +82,11 @@ export class Witness {
   /** Men already warned about with a bomb on them, by uid; and the once-a-match gag. */
   private readonly stuckSaid = new Set<number>();
   private stuckGag = false;
+  /**
+   * The once-a-match sticky bomb gag, while it runs: the man with the charge on him (his body, by uid), when an exploding bolt
+   * in him goes off, and how he died if he did. Its punchline waits for that charge, not for any death.
+   */
+  private readonly gag = { c: null as Convo | null, serial: 0, uid: -1, e: null as unknown, char: null as unknown, boltAt: 0, dead: false, blast: false };
   private chargeAt = -99;
   private readonly chargePos = new THREE.Vector3();
   private barrelAt = -99;
@@ -89,7 +96,13 @@ export class Witness {
     const ev = w.ctx.events;
     ev.on('callin:used', c => this.callin(c.id, c.position));
     ev.on('callin:teammate', c => this.callin(c.id, c.position));
-    ev.on('enemy:killed', k => this.killed(k));
+    ev.on('enemy:killed', k => {
+      if (k.enemy.uid === this.gag.uid) {
+        this.gag.dead = true;
+        this.gag.blast = k.damage?.type === 'explosive';
+      }
+      this.killed(k);
+    });
     ev.on('world:explosion', x => {
       if (x.kind === 'barrel' || x.kind === 'tank') {
         this.barrelAt = this.w.now + 1.4;
@@ -108,7 +121,7 @@ export class Witness {
       if (p.truthful) this.prisoner('talked', p.enemy, 35, 'prisonerAnswer');
     });
     ev.on('enemy:executed', x => this.prisoner('executed', x.kill.enemy, 40, 'prisonerAnswer'));
-    ev.on('stim:inject', () => this.stim());
+    ev.on('stim:inject', () => this.stim((this.w.ctx.player as { position?: THREE.Vector3 } | undefined)?.position ?? this.w.player.position));
   }
 
   reset(): void {
@@ -123,6 +136,8 @@ export class Witness {
     this.stuck.fill(null);
     this.stuckSaid.clear();
     this.stuckGag = false;
+    this.gag.c = this.gag.e = this.gag.char = null;
+    this.gag.uid = -1;
     this.chargeAt = this.barrelAt = -99;
   }
 
@@ -156,7 +171,7 @@ export class Witness {
     let a: Soldier | null = null;
     if (method === 'kicked' || method === 'blownApart') {
       for (const m of dead.squad.members) {
-        if (m === dead || !m.fighting || !this.talk.can(m, 'deathSeen')) continue;
+        if (m === dead || !m.fighting || !this.talk.can(m, 'deathSeen') || !this.saw(m, at)) continue;
         const d = m.e.position.distanceTo(at);
         // Behind the body, from where the player stood: it came his way.
         const behind = (m.e.position.x - at.x) * (at.x - p.x) + (m.e.position.z - at.z) * (at.z - p.z) > 0;
@@ -169,7 +184,7 @@ export class Witness {
     }
     if (!a && (method === 'beheaded' || method === 'blownApart' || method === 'vaporised' || method === 'boiled')) {
       for (const m of dead.squad.members) {
-        if (m === dead || !m.fighting || !this.talk.can(m, 'deathSeen') || m.e.position.distanceTo(at) > SPLASH) continue;
+        if (m === dead || !m.fighting || !this.talk.can(m, 'deathSeen') || m.e.position.distanceTo(at) > SPLASH || !this.saw(m, at)) continue;
         if (method === 'vaporised') break;
         a = m;
         method = 'bloodOnMe';
@@ -178,13 +193,13 @@ export class Witness {
     }
     if (!a) {
       // His buddy if he saw it, else the nearest of the squad who did.
-      a = voice !== dead && voice.fighting && voice.e.position.distanceTo(at) <= GRIEF_RANGE && this.talk.can(voice, 'deathSeen') ? voice : null;
+      a = voice !== dead && voice.fighting && voice.e.position.distanceTo(at) <= GRIEF_RANGE && this.talk.can(voice, 'deathSeen') && this.saw(voice, at) ? voice : null;
       if (!a) {
         let near = GRIEF_RANGE * GRIEF_RANGE;
         for (const m of dead.squad.members) {
           if (m === dead || !m.fighting || !this.talk.can(m, 'deathSeen')) continue;
           const d = m.e.position.distanceToSquared(at);
-          if (d < near) {
+          if (d < near && this.saw(m, at)) {
             near = d;
             a = m;
           }
@@ -210,6 +225,17 @@ export class Witness {
       }
     }
     return true;
+  }
+
+  /** He could see it happen: a clear line from his eyes to the body. Only a man who saw it says how he died. */
+  private saw(m: Soldier, at: THREE.Vector3): boolean {
+    const d = this.w.director as { clearLine?(a: THREE.Vector3, b: THREE.Vector3): boolean } | undefined;
+    if (typeof d?.clearLine !== 'function') return true;
+    _eye.copy(m.e.position);
+    _eye.y += 1.6;
+    _seen.copy(at);
+    _seen.y += 1;
+    return d.clearLine(_eye, _seen);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -275,13 +301,16 @@ export class Witness {
     const flags = this.flags;
     for (const f in flags) delete flags[f];
     flags.nuke = true;
+    const from = this.now;
     const until = this.talk.comms.say('callinRadio', r, null, { flags, slots: { squad: r.squad.name }, noQueue: true }, null, true);
     if (until < 0) return false;
     this.nukeSaid = true;
-    const man = r;
-    // Cut off two thirds of the way through the words (static takes the rest).
+    // Cut off two thirds of the way through the words (static takes the rest): this call, by this man, and nothing he or anyone
+    // given his body says after it.
+    const e = r.e;
+    const uid = e.uid;
     const words = RULES[this.talk.comms.memory.why.row]?.text.length ?? 30;
-    this.talk.comms.after(words * SPEAK_RATE * 0.68, () => this.talk.comms.silence(man.e));
+    this.talk.comms.after(words * SPEAK_RATE * 0.68, () => this.talk.comms.cutLine(e, uid, from));
     return true;
   }
 
@@ -332,6 +361,7 @@ export class Witness {
 
   update(o: Outpost, now: number): void {
     if (!this.host) return;
+    this.watchGag();
     if (!this.warthogAsked && now - this.warthogAt >= WARTHOG_AFTER) this.warthogAfter(o);
     if (now >= this.chargeAt && this.chargeAt > 0) {
       this.chargeAt = -99;
@@ -364,8 +394,8 @@ export class Witness {
       const at = s.e.position;
       // A bomb on him: the friend next to him sees it.
       if ((s.e.bolted > now || this.isStuck(s, stuck)) && !this.stuckSaid.has(s.e.uid)) {
-        this.stuckSaid.add(s.e.uid);
-        this.bomb(o, s);
+        // Warned once he really has been: a scan with nobody to say it, or no room to, tries again.
+        if (this.bomb(o, s)) this.stuckSaid.add(s.e.uid);
         continue;
       }
       if (patches) {
@@ -406,7 +436,8 @@ export class Witness {
     const flags = this.flags;
     for (const f in flags) delete flags[f];
     flags[hazard] = true;
-    const until = this.talk.comms.say('hazardWarn', s, null, { flags });
+    // The bomb on a man is said now or tried again on the next scan (he is marked warned only once it is said).
+    const until = this.talk.comms.say('hazardWarn', s, null, { flags, noQueue: hazard === 'stuckBomb' });
     if (until < 0) return false;
     this.warnedAt.set(hazard, now);
     if (hazard !== 'stuckBomb' && Math.random() < HAZARD_JOKE) {
@@ -428,8 +459,11 @@ export class Witness {
     if (after) this.talk.advance(c, this.now);
   }
 
-  /** A sticky bomb on a friend: once a match the joke that ends in the blast, otherwise a plain warning. */
-  private bomb(o: Outpost, s: Soldier): void {
+  /**
+   * A sticky bomb on a friend: once a match the joke that ends in the blast, otherwise a plain warning. True when one was said
+   * (or the joke opened with its warning as its first line).
+   */
+  private bomb(o: Outpost, s: Soldier): boolean {
     let a: Soldier | null = null;
     let near = 10 * 10;
     for (const m of o.soldiers) {
@@ -440,22 +474,54 @@ export class Witness {
         a = m;
       }
     }
-    if (!a) return;
+    if (!a) return false;
     if (!this.stuckGag && this.talk.can(s, 'stuckWhat') && Math.random() < 0.7) {
       const c = this.talk.open('stuck', a, s);
       if (c) {
         this.stuckGag = true;
+        const g = this.gag;
+        g.c = c;
+        g.serial = c.serial;
+        g.uid = s.e.uid;
+        g.e = s.e;
+        g.char = (s.e as { char?: unknown }).char ?? null;
+        g.boltAt = s.e.bolted > this.now ? s.e.bolted : 0;
+        g.dead = g.blast = false;
         c.dead = snapDead(s, a);
         c.c = this.talk.mate(a, 'stuckAfter', SHOUT_RANGE, CAST.flat, s);
         c.step('a', 'stuckOnYou', { about: 'b', essential: true, patience: PATIENCE });
         c.step('b', 'stuckWhat', { patience: PATIENCE });
-        // The punchline waits for the blast; if he lives, there is none.
-        if (c.c) c.step('c', 'stuckAfter', { about: 'dead', waitFor: cv => !cv.b || !cv.b.e.alive, waitMax: 7, patience: PATIENCE });
+        // The punchline waits for that charge to go off; shot first, or it never goes, there is none.
+        if (c.c) c.step('c', 'stuckAfter', { about: 'dead', waitFor: () => this.chargeOff(), waitMax: 7, patience: PATIENCE });
         this.talk.advance(c, this.now);
-        return;
+        return true;
       }
     }
-    this.warn(a, 'stuckBomb');
+    return this.warn(a, 'stuckBomb');
+  }
+
+  /** The gag's charge has gone off: the bolt's time has come, or the sticky charge is no longer on him. Not if he was shot first. */
+  private chargeOff(): boolean {
+    const g = this.gag;
+    if (g.dead && !g.blast) return false;
+    if (g.boltAt > 0) return this.now >= g.boltAt;
+    const combat = this.w.ctx.combat as { projectiles?: { stuckBodies?(out: unknown[]): number } } | undefined;
+    const n = combat?.projectiles?.stuckBodies?.(this.stuck) ?? 0;
+    for (let i = 0; i < n; i++) if (this.stuck[i] === g.e || (g.char && this.stuck[i] === g.char)) return false;
+    return true;
+  }
+
+  /** The gag over before its warning was said (a busy squad): he can be warned again, and the gag is still to come. */
+  private watchGag(): void {
+    const g = this.gag;
+    const c = g.c;
+    if (!c || (c.live && c.serial === g.serial)) return;
+    if (c.serial === g.serial && c.said === 0) {
+      this.stuckSaid.delete(g.uid);
+      this.stuckGag = false;
+    }
+    g.c = g.e = g.char = null;
+    g.uid = -1;
   }
 
   /** What became of a man who gave up, seen by his own side. */
@@ -477,12 +543,11 @@ export class Witness {
     this.talk.advance(c, this.now);
   }
 
-  /** He stims in plain view: push him while he is busy. */
-  private stim(): void {
+  /** A player stims in plain view at `at` (the host's own, or a co-op guest's: chatter/notice.ts reads their pose): push him. */
+  stim(at: THREE.Vector3): void {
     const o = this.talk.o;
     if (!o || !this.host) return;
-    const p = (this.w.ctx.player as { position?: THREE.Vector3 } | undefined)?.position ?? this.w.player.position;
-    const a = this.nearest(o, p, 40, 'momentSeen', true);
+    const a = this.nearest(o, at, 40, 'momentSeen', true);
     if (!a) return;
     const flags = this.flags;
     for (const f in flags) delete flags[f];

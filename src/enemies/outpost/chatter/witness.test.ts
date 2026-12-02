@@ -121,13 +121,18 @@ describe('hazards', () => {
     const roll = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const f = field();
     const stuck = f.men[1]!;
-    (stuck.e as unknown as { bolted: number }).bolted = 99;
+    // An exploding bolt in him, going off at 6 s.
+    (stuck.e as unknown as { bolted: number }).bolted = 6;
     f.run(4);
     expect(kinds(f.heard)).toEqual(expect.arrayContaining(['stuckOnYou', 'stuckWhat']));
     expect(kinds(f.heard)).not.toContain('stuckAfter');
+    roll.mockRestore();
+    f.run(1.9, f.w.now);
+    expect(kinds(f.heard)).not.toContain('stuckAfter');
+    f.w.now = 6;
     stuck.e.alive = false;
     stuck.e.health = 0;
-    roll.mockRestore();
+    f.events.emit('enemy:killed', { enemy: stuck.e, damage: { source: 'bolt', type: 'explosive' } } as never);
     f.run(4, f.w.now);
     expect(kinds(f.heard)).toContain('stuckAfter');
   });

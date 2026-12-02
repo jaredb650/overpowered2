@@ -132,6 +132,11 @@ export interface SayWith {
   quiet?: boolean;
   /** A light, funny conversation's line (for the tuning readout: how often one held up a tactical call). */
   light?: boolean;
+  /**
+   * Said now, whatever his squad's turn, the kind's gap or a row's cooldown: a prisoner giving them up (the marks are on the
+   * screen as he talks). One delivery, by row, so every screen hears it; never queued, so never said twice.
+   */
+  force?: boolean;
 }
 
 /**
@@ -190,6 +195,8 @@ interface Talk {
 interface Pending {
   kind: CommsKind;
   s: Soldier;
+  /** His body's uid when it was queued: the pool can give the soldier to a new man before the turn comes. */
+  uid: number;
   dead: DeadSnap | null;
   with: SayWith | null;
   at: number;
@@ -318,6 +325,15 @@ export class Comms {
     return isGuest(this.w.ctx);
   }
 
+  /**
+   * This man's line said at `from` stops, if it is still the one in the air: a timer set for one line (the nuke's call cut off)
+   * never cuts his next one, nor whatever a new man the pool gave the body to is saying.
+   */
+  cutLine(enemy: EnemyInstance, uid: number, from: number): void {
+    if (enemy.uid !== uid) return;
+    for (const [key, talk] of this.talks) if (talk.s?.e === enemy && talk.from === from) this.cut(key, talk);
+  }
+
   /** Whoever is saying something with this body stops, mid-word. */
   silence(enemy: unknown): void {
     for (const [key, talk] of this.talks) if (talk.s?.e === enemy) this.cut(key, talk);
@@ -352,14 +368,16 @@ export class Comms {
     while (this.pending.length > 0 && this.pending[0]!.at <= now) {
       const p = this.pending.shift()!;
       const roster = this.w.enemies.outpost?.soldiers;
-      if (now - p.wanted > STALE || !p.s.e.alive || (roster && !roster.includes(p.s))) continue;
+      if (now - p.wanted > STALE || !p.s.e.alive || p.s.e.uid !== p.uid || (roster && !roster.includes(p.s))) continue;
       this.say(p.kind, p.s, p.dead, p.with, p.wanted, p.reply);
     }
   }
 
   private queue(kind: CommsKind, s: Soldier, dead: DeadSnap | null, extra: SayWith | null, at: number, wanted = this.w.now, reply = false): void {
     if (this.pending.some(p => p.s === s && p.kind === kind) || this.pending.length >= 12) return;
-    this.pending.push({ kind, s, dead, with: extra, at, wanted, reply });
+    // The facts and blanks as they are now: a caller may reuse its object for the next line (Witness.flags) before this one's turn.
+    const copy = extra ? { ...extra, flags: extra.flags ? { ...extra.flags } : undefined, slots: extra.slots ? { ...extra.slots } : undefined } : null;
+    this.pending.push({ kind, s, uid: s.e.uid, dead, with: copy, at, wanted, reply });
   }
 
   /**
@@ -388,9 +406,10 @@ export class Comms {
     if (burnt && !BURN_LINES_HOOK.has(kind)) return -1;
     if (s && !conceptOpen(kind, cond)) return -1;
     if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return -1;
-    if (now < (this.kindAt.get(kind) ?? 0)) return -1;
+    const force = extra?.force === true;
+    if (now < (this.kindAt.get(kind) ?? 0) && !force) return -1;
     const manGap = PER_MAN_GAP[kind];
-    if (s && manGap !== undefined && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return -1;
+    if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return -1;
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -431,7 +450,7 @@ export class Comms {
     let cut = false;
     if (talk && now < talk.until) {
       // His own pain cuts his own line; anything else of his waits until he has finished. Another man cuts in only with a higher call.
-      if (talk.s === s ? PAIN.has(kind) && !talk.pain : RANK[priority] > RANK[talk.priority] && talk.interruptible) {
+      if (force || (talk.s === s ? PAIN.has(kind) && !talk.pain : RANK[priority] > RANK[talk.priority] && talk.interruptible)) {
         this.cut(key, talk);
         cut = true;
       } else {
@@ -440,13 +459,13 @@ export class Comms {
         return -1;
       }
     }
-    if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply) {
+    if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply && !force) {
       if (this.gapLight && RANK[priority] >= RANK.tactical) this.stats.funnyBeatTactical++;
       return -1;
     }
     this.kindAt.set(kind, now + (KIND_GAP[kind] ?? DEFAULT_KIND_GAP));
     // Every row on its cooldown is silence, which keeps the kind's gap like a line would.
-    const row = this.memory.pick(kind, facts, now);
+    const row = this.memory.pick(kind, facts, now, Math.random, force);
     if (row < 0) return -1;
     const rule = RULES[row]!;
     const nameId = s ? (rule.radio && s.desig >= 0 ? s.desig : s.name) : -1;
@@ -458,7 +477,7 @@ export class Comms {
     for (const k in this.slots) if (rule.text.includes(`{${k}}`)) sent[k] = this.slots[k]!;
     if (deadId >= 0) this.slots.dead = NAME_LIST[deadId]!;
     const text = lineText(row, this.slots);
-    if (!PAIN.has(kind) && kind !== 'ack') {
+    if (!PAIN.has(kind) && kind !== 'ack' && !force) {
       const dedupeGap = rule.radio ? (kind === 'copy' ? SAME_COPY_TEXT_GAP : SAME_RADIO_TEXT_GAP) : SAME_SHOUT_TEXT_GAP;
       if (this.textDuplicate(text, dedupeGap, now)) return -1;
     }
@@ -499,6 +518,8 @@ export class Comms {
     // His recorded voice says it, when it can; the synth grunt only stands in where there is no take.
     if (s && kind !== 'dying' && !resolvedClip) shout(s.e, w, rule.channel === 'scream' ? 'vox_scream' : s.e.def.voice.attack, 0.45);
     if (s) s.spokeAt = now;
+    // Said now in place of a copy waiting its turn (a grenade's call at the release): the copy is not said after it.
+    if (force && s) for (let i = this.pending.length - 1; i >= 0; i--) if (this.pending[i]!.s === s && this.pending[i]!.kind === kind) this.pending.splice(i, 1);
     // A conversation may take the answer over ("Reloading!" -> "Again?"), or start from what was just said (chatter/conversations.ts).
     const taken = s ? this.talk.said(kind, s, until) : false;
     const answer = CHAIN[kind];

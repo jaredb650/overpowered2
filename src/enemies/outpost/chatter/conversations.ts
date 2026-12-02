@@ -26,6 +26,7 @@ import { snapDead } from '../comms';
 import { soldierOf, type Soldier } from '../soldier';
 import type { OutpostSquad } from '../squad';
 import type { Outpost } from '../index';
+import type { PlayerSystem } from '../../../core/contracts';
 import { isGuest } from '../../../core/coop';
 import { RULES } from './lines';
 import { URGENT, airtime } from './rules';
@@ -92,15 +93,16 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   youGood: { conds: ABLE, channels: ['shout'] },
   youGoodReply: { conds: ['dazed', 'fine', 'hurt', 'armless'], channels: ['shout'] },
   hesGood: { conds: ABLE, channels: ['shout'] },
-  ownGoalReport: { conds: ABLE, channels: ['shout'] },
+  // The own-goal cover-up and the guilty thrower's denial are jokes (rows marked `joke`): said only by a man who is Fine.
+  ownGoalReport: { conds: FINE, channels: ['shout'] },
   ownGoalObject: { conds: ABLE, channels: ['shout'] },
-  ownGoalInsist: { conds: ABLE, channels: ['shout'] },
+  ownGoalInsist: { conds: FINE, channels: ['shout'] },
   fragKilled: { conds: ABLE, channels: ['shout'] },
   fragKilledReply: { conds: ABLE, channels: ['shout'] },
   watchThrow: { conds: ABLE, channels: ['shout'] },
   thenMove: { conds: ABLE, channels: ['shout'] },
   whoThrew: { conds: ['dazed'], channels: ['shout'] },
-  blameEnemy: { conds: ABLE, channels: ['shout'] },
+  blameEnemy: { conds: FINE, channels: ['shout'] },
   backBlast: { conds: ABLE, channels: ['shout'] },
   backBlastReply: { conds: HANDS, channels: ['shout'] },
   whereIsHe: { conds: ABLE, channels: ['shout', 'radio'] },
@@ -117,7 +119,7 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   reloadAgain: { conds: ABLE, channels: ['shout'] },
   reloadAgainReply: { conds: HANDS, channels: ['shout'] },
   revengeAnswer: { conds: ABLE, channels: ['shout'] },
-  resume: { conds: ABLE, channels: ['shout'] },
+  resume: { conds: FINE, channels: ['shout'] },
   // Stage 3: noticing (chatter/notice.ts). The questions and remarks are only for a man who is Fine.
   notice: { conds: ABLE, channels: ['shout'] },
   gearSwitch: { conds: ABLE, channels: ['shout'] },
@@ -184,6 +186,8 @@ interface Step {
   viewA: boolean;
   /** For the sound-off: this step's own speaker or dead man. */
   who: Soldier | null;
+  /** `who`'s body when the step was written: the pool can give the soldier to a new man before the step comes due. */
+  whoUid: number;
   dead: DeadSnap | null;
   /** This step's own channel, over the conversation's (a squad's shouted talk relayed on the radio). */
   channel: 'radio' | 'shout' | null;
@@ -224,18 +228,30 @@ const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescue
 const WEIGHT: Readonly<Record<ConvoId, number>> = {
   atFeet: 0, helmetCheck: 1, flashed: 1, backBlast: 1, pushback: 1, reloadAgain: 1, revenge: 1,
   ownGoal: 2, where: 2, lost: 2, soundOff: 2, saviorDied: 2, savedDied: 2,
-  rescueGo: 3, rescueDrag: 3, rescueTreat: 3, rescueUp: 3, rescueStable: 3, rescuerKilled: 3, patientDied: 3, fragKilled: 3,
+  rescueGo: 3, rescueDrag: 3, rescueTreat: 3, rescueUp: 3, rescueStable: 3, fragKilled: 3,
+  // A death ends whatever was being said about the rescue: the man left behind says it at once.
+  rescuerKilled: 4, patientDied: 4,
   notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1, hazardJoke: 1,
   callin: 2, callinRadio: 2, prisoner: 2, moment: 2, stuck: 2, death: 3,
   smallTalk: 0, ladder: 1, office: 1, brief: 2,
 };
 
+/** A rescue's stages in order: a later stage of the same pair's rescue takes over from the one still being said. */
+const RESCUE_STAGE: Readonly<Partial<Record<ConvoId, number>>> = { rescueGo: 0, rescueDrag: 1, rescueTreat: 2, rescueUp: 3, rescueStable: 3 };
+
 export class Convo {
   id: ConvoId = 'rescueGo';
   live = false;
-  a: Soldier | null = null;
-  b: Soldier | null = null;
-  c: Soldier | null = null;
+  /**
+   * The cast. Each role keeps the body it was cast with: soldiers are pooled, and a man who leaves (killed, or gone from the
+   * roster) reads as nobody from then on, never as the new man the pool gave his soldier to.
+   */
+  private ra: Soldier | null = null;
+  private rb: Soldier | null = null;
+  private rc: Soldier | null = null;
+  private ua = -1;
+  private ub = -1;
+  private uc = -1;
   dead: DeadSnap | null = null;
   squad: OutpostSquad | null = null;
   channel: 'radio' | 'shout' = 'shout';
@@ -260,6 +276,48 @@ export class Convo {
   serial = 0;
   /** Said by men keeping quiet otherwise (stealth mode's silent guards): small talk, the ladder. */
   quiet = false;
+  /**
+   * "Where is he?": the player the answer is about (null: the host's own), and whether it has one. The bearing, the height and
+   * the clock are all read from that player, as the asker sees them, when the answer comes due.
+   */
+  target: PlayerSystem | null = null;
+  aimed = false;
+
+  get a(): Soldier | null {
+    return this.ra && this.ra.e.uid === this.ua ? this.ra : null;
+  }
+  set a(s: Soldier | null) {
+    this.ra = s;
+    this.ua = s ? s.e.uid : -1;
+  }
+  get b(): Soldier | null {
+    return this.rb && this.rb.e.uid === this.ub ? this.rb : null;
+  }
+  set b(s: Soldier | null) {
+    this.rb = s;
+    this.ub = s ? s.e.uid : -1;
+  }
+  get c(): Soldier | null {
+    return this.rc && this.rc.e.uid === this.uc ? this.rc : null;
+  }
+  set c(s: Soldier | null) {
+    this.rc = s;
+    this.uc = s ? s.e.uid : -1;
+  }
+
+  /** He has left: every role and step of his reads as nobody. */
+  forget(s: Soldier): void {
+    if (this.ra === s) this.a = null;
+    if (this.rb === s) this.b = null;
+    if (this.rc === s) this.c = null;
+    for (let i = 0; i < this.count; i++) {
+      const st = this.steps[i]!;
+      if (st.who === s) {
+        st.who = null;
+        st.whoUid = -2;
+      }
+    }
+  }
 
   get funny(): boolean {
     return FUNNY.has(this.id);
@@ -267,7 +325,19 @@ export class Convo {
 
   clear(): void {
     this.live = false;
-    this.a = this.b = this.c = null;
+    this.a = null;
+    this.b = null;
+    this.c = null;
+    // Nothing of a finished conversation keeps a man, a body or a closure alive.
+    for (const st of this.steps) {
+      st.who = null;
+      st.dead = null;
+      st.pick = null;
+      st.flags = null;
+      st.waitFor = null;
+    }
+    this.target = null;
+    this.aimed = false;
     this.dead = null;
     this.squad = null;
     this.count = this.at = 0;
@@ -295,6 +365,7 @@ export class Convo {
     s.recast = opts.recast ?? false;
     s.viewA = opts.viewA ?? false;
     s.who = opts.who ?? null;
+    s.whoUid = s.who ? s.who.e.uid : -1;
     s.dead = opts.dead ?? null;
     s.channel = opts.channel ?? null;
     s.waitFor = opts.waitFor ?? null;
@@ -310,11 +381,13 @@ export class Convo {
 }
 
 function blankStep(): Step {
-  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false };
+  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, whoUid: -1, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false };
 }
 
 interface Thrown {
   live: boolean;
+  /** Carried by the grenade to its blast and every hit it makes (ExplosionSpec.throwTag): a death is put down to this throw. */
+  tag: number;
   thrower: Soldier | null;
   uid: number;
   name: DeadSnap | null;
@@ -323,7 +396,19 @@ interface Thrown {
   flash: boolean;
   /** Dropped on purpose (a last stand, a fake surrender): his own death is no joke. */
   deliberate: boolean;
+  /** Its blast's dead, gathered until they stop coming (a blast's wall reaches bodies over a few frames), then said once. */
+  deaths: number;
+  settleAt: number;
+  /** The thrower was one of them, and where he fell. */
+  own: boolean;
+  readonly ownAt: THREE.Vector3;
+  /** The first friend it killed, and where. */
+  victim: DeadSnap | null;
+  readonly victimAt: THREE.Vector3;
 }
+
+/** Seconds after the last death of a blast before its dead are talked about: every body its wall reaches is in by then. */
+const SETTLE = 0.3;
 
 const _v = new THREE.Vector3();
 const NO_FLAGS: Record<string, boolean> = {};
@@ -341,8 +426,10 @@ export class Conversations {
   private statesAt = 0;
   private scanAt = 0;
   private readonly ledger: Thrown[] = Array.from({ length: LEDGER }, () => ({
-    live: false, thrower: null, uid: -1, name: null, spot: new THREE.Vector3(), at: 0, flash: false, deliberate: false,
+    live: false, tag: 0, thrower: null, uid: -1, name: null, spot: new THREE.Vector3(), at: 0, flash: false, deliberate: false,
+    deaths: 0, settleAt: 0, own: false, ownAt: new THREE.Vector3(), victim: null, victimAt: new THREE.Vector3(),
   }));
+  private tagSerial = 0;
   /** Per match: uid of a man saved -> uid of the man who saved him. */
   readonly saved = new Map<number, number>();
   /** Per squad: the men lost since its last sound-off, and the contact it is about. */
@@ -376,7 +463,7 @@ export class Conversations {
     events.on('enemy:killed', k => {
       if (this.deaf) return;
       const s = soldierOf(k.enemy);
-      if (s && s.e === k.enemy) this.died(s, k.damage?.source ?? '');
+      if (s && s.e === k.enemy) this.died(s, k.damage?.source ?? '', k.damage?.throwTag ?? 0);
     });
   }
 
@@ -398,6 +485,7 @@ export class Conversations {
       t.live = false;
       t.thrower = null;
       t.name = null;
+      t.victim = null;
     }
     this.saved.clear();
     this.fallen.clear();
@@ -442,8 +530,9 @@ export class Conversations {
       // Its last line said and over: free, whether or not a frame has stepped it since.
       if (c.live && c.at >= c.count && now >= c.nextAt) c.clear();
       if (!c.live || c.squad !== squad) continue;
-      // One per squad: a weightier one pushes a lighter one off; anything else waits its turn by not happening.
-      if (WEIGHT[id] > WEIGHT[c.id]) {
+      // One per squad: a weightier one pushes a lighter one off, and a rescue's next stage takes over from the one before it
+      // (one advancing conversation for the pair); anything else waits its turn by not happening.
+      if (WEIGHT[id] > WEIGHT[c.id] || follows(id, a, b, c)) {
         c.clear();
         slot = c;
         break;
@@ -485,6 +574,7 @@ export class Conversations {
     const now = this.w.now;
     const o = this.o;
     // A test's stand-in Outpost may carry no roster or squads: then only the running conversations step.
+    this.settle(now);
     if (!o || !Array.isArray(o.soldiers) || !Array.isArray(o.squads)) {
       for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
       return;
@@ -548,22 +638,41 @@ export class Conversations {
       }
       const aboutDead = step.dead ?? (step.about === 'dead' ? c.dead : null);
       const aboutMan = !aboutDead && step.about && step.about !== 'dead' ? c.role(step.about) : null;
-      let flags = step.flags?.(c) ?? NO_FLAGS;
-      if (c.subject) {
-        // The subject is a fact of every line in it; a step's own facts add to it.
-        const f = this.subjectFlags;
-        for (const k in f) delete f[k];
-        f[c.subject] = true;
-        if (flags !== NO_FLAGS) Object.assign(f, flags);
-        flags = f;
+      // The lines-a-minute cap holds line by line, not only when a conversation opens: a step with no room waits its patience,
+      // and a conversation that cannot go on by then ends, freeing its slot.
+      if (!this.budget(now, 1)) {
+        if (c.waitFrom < 0) c.waitFrom = now;
+        if (now - c.waitFrom < (step.patience || STEP_WAIT)) {
+          c.nextAt = now + 0.5;
+          return;
+        }
+        this.stats.dropped++;
+        c.clear();
+        return;
       }
-      const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
-      this.speaking = true;
+      // "Where is he?": the answer is about the player the seer saw, read as the asker sees him (`aim`). Gone: left out.
+      const aim = c.aimed && step.viewA;
+      if (aim && !this.aim(c)) {
+        c.at++;
+        continue;
+      }
       let until: number;
       try {
+        let flags = step.flags?.(c) ?? NO_FLAGS;
+        if (c.subject) {
+          // The subject is a fact of every line in it; a step's own facts add to it.
+          const f = this.subjectFlags;
+          for (const k in f) delete f[k];
+          f[c.subject] = true;
+          if (flags !== NO_FLAGS) Object.assign(f, flags);
+          flags = f;
+        }
+        const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
+        this.speaking = true;
         until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, true);
       } finally {
         this.speaking = false;
+        if (aim) this.o?.focus?.(null);
       }
       if (until < 0) {
         // His squad's turn is taken, or the line is on its cooldown: wait a little, then leave it out.
@@ -595,6 +704,22 @@ export class Conversations {
       return;
     }
     c.clear();
+  }
+
+  /**
+   * Points the AI's picture of the player at the one this answer is about (co-op host; nothing alone). False when that player
+   * has left the world.
+   */
+  private aim(c: Convo): boolean {
+    const o = this.o;
+    const t = c.target;
+    if (t && o?.crowd) {
+      let here = false;
+      for (const p of o.crowd.players()) if (p.player === t && p.player.alive) here = true;
+      if (!here) return false;
+    }
+    if (typeof o?.focus === 'function') o.focus(t);
+    return true;
   }
 
   /** Able to say this, now. `quiet`: a man keeping silence may still say it (small talk, the stealth ladder). */
@@ -805,7 +930,10 @@ export class Conversations {
 
   /** A man is gone (his body leaves the roster, `Outpost.onDetach`, killed). Before his links are cleared. */
   detached(s: Soldier): void {
-    if (this.deaf || s.e.health > 0) return;
+    if (this.deaf) return;
+    // Whatever he was cast in, he is nobody from now on: his soldier goes back to the pool and may be a new man next frame.
+    for (const c of this.pool) if (c.live) c.forget(s);
+    if (s.e.health > 0) return;
     const now = this.w.now;
     // Killed mid-rescue: the other one of the pair says so.
     const patient = s.patient;
@@ -846,28 +974,35 @@ export class Conversations {
     this.saved.delete(uid);
   }
 
-  /** Killed: kept for the squad's sound-off, and checked against the grenade ledger. */
-  private died(s: Soldier, source: string): void {
+  /** Killed: kept for the squad's sound-off, and put down to the grenade that did it (its tag, carried by the blast). */
+  private died(s: Soldier, source: string, tag: number): void {
     const list = this.fallen.get(s.squad) ?? [];
     if (list.length < 4) list.push(snapDead(s));
     this.fallen.set(s.squad, list);
-    if (source === 'frag') this.fragDeath(s);
+    if (source === 'frag' && tag > 0) this.fragDeath(s, tag);
   }
 
   // -------------------------------------------------------------------------------------------
   // Own goals and friendly fire (weapons.ts lob and dropGrenade, index.ts updateBangs, listeners.ts backBlast)
   // -------------------------------------------------------------------------------------------
 
-  /** An enemy grenade left a hand: who threw it, where it lands and when it goes. */
-  thrown(thrower: Soldier, spot: THREE.Vector3, fuse: number, flash: boolean, deliberate = false): void {
-    if (this.deaf) return;
+  /**
+   * An enemy grenade left a hand: who threw it, where it lands and when it goes. Returns its tag, for the grenade to carry to
+   * its blast (ExplosionSpec.throwTag); 0 on a co-op guest.
+   */
+  thrown(thrower: Soldier, spot: THREE.Vector3, fuse: number, flash: boolean, deliberate = false): number {
+    if (this.deaf) return 0;
     const now = this.w.now;
-    let t = this.ledger.find(x => !x.live || now - x.at > 4) ?? null;
+    let t = this.ledger.find(x => !x.live) ?? null;
     if (!t) {
       t = this.ledger[0]!;
       for (const x of this.ledger) if (x.at < t.at) t = x;
     }
     t.live = true;
+    t.tag = ++this.tagSerial;
+    t.deaths = 0;
+    t.own = false;
+    t.victim = null;
     t.thrower = thrower;
     t.uid = thrower.e.uid;
     t.name = snapDead(thrower);
@@ -875,10 +1010,11 @@ export class Conversations {
     t.at = now + fuse;
     t.flash = flash;
     t.deliberate = deliberate;
-    if (flash || deliberate) return;
+    const tag = t.tag;
+    if (flash || deliberate) return tag;
     // A frag at a friend's feet: "Watch your throw!" -> "Then move!".
     const o = this.o;
-    if (!o || Math.random() > 0.6) return;
+    if (!o || Math.random() > 0.6) return tag;
     let friend: Soldier | null = null;
     let near = AT_FEET * AT_FEET;
     for (const m of o.soldiers) {
@@ -890,57 +1026,81 @@ export class Conversations {
         friend = m;
       }
     }
-    if (!friend || friend.e.position.distanceTo(thrower.e.position) > SHOUT_RANGE) return;
+    if (!friend || friend.e.position.distanceTo(thrower.e.position) > SHOUT_RANGE) return tag;
     const c = this.open('atFeet', friend, thrower);
-    if (!c) return;
+    if (!c) return tag;
     c.nextAt = now + 0.9;
     c.step('a', 'watchThrow', { about: 'b' });
     c.step('b', 'thenMove', { about: 'a' });
+    return tag;
   }
 
-  /** A frag killed a man: was it his own, or a friend's? */
-  private fragDeath(s: Soldier): void {
-    const now = this.w.now;
-    const o = this.o;
-    if (!o) return;
-    for (const t of this.ledger) {
-      if (!t.live || t.flash || Math.abs(now - t.at) > 0.7 || t.spot.distanceTo(s.e.position) > 8) continue;
-      t.live = false;
-      if (t.uid === s.e.uid) {
-        if (t.deliberate) return;
-        // His own frag. Two witnesses settle what goes in the report.
-        // The report is the Stickler's: "For the report: hostile ordnance."
-        const a = this.bystander(o, s, null, CAST.log);
-        const b = a ? this.bystander(o, s, a) : null;
-        const c = a && b ? this.open('ownGoal', a, b) : null;
-        if (!c) return;
-        c.dead = snapDead(s, a);
-        c.nextAt = now + 1.4;
-        c.step('a', 'ownGoalReport', { about: 'dead' });
-        c.step('b', 'ownGoalObject', { about: 'dead' });
-        c.step('a', 'ownGoalInsist');
-        return;
-      }
-      const thrower = t.thrower && t.thrower.e.alive && t.thrower.e.uid === t.uid ? t.thrower : null;
-      if (!thrower || !thrower.fighting) return;
-      const a = this.bystander(o, s, thrower);
-      const c = a ? this.open('fragKilled', a, thrower) : null;
-      if (!c) return;
-      c.dead = snapDead(s, a);
-      c.nextAt = now + 0.8;
-      c.step('a', 'fragKilled', { about: 'dead' });
-      c.step('b', 'fragKilledReply', { about: 'dead' });
-      return;
+  /** A frag killed a man: counted against the throw it came from (its tag); talked about once its blast has settled. */
+  private fragDeath(s: Soldier, tag: number): void {
+    let t: Thrown | null = null;
+    for (const x of this.ledger) if (x.live && x.tag === tag) t = x;
+    if (!t) return;
+    t.deaths++;
+    t.settleAt = this.w.now + SETTLE;
+    if (s.e.uid === t.uid) {
+      t.own = true;
+      t.ownAt.copy(s.e.position);
+    } else if (!t.victim) {
+      t.victim = snapDead(s);
+      t.victimAt.copy(s.e.position);
     }
   }
 
-  /** The nearest fighting man within 30 m of a body who can talk, not `not`; a preferred personality counts as 8 m nearer. */
-  private bystander(o: Outpost, dead: Soldier, not: Soldier | null, prefer: readonly Personality[] = []): Soldier | null {
+  /** Throws whose blasts have settled: one conversation about each, and the ledger lets go of them. */
+  private settle(now: number): void {
+    for (const t of this.ledger) {
+      if (!t.live) continue;
+      if (t.deaths > 0 ? now < t.settleAt : now <= t.at + 2) continue;
+      if (t.deaths > 0) this.fragTalk(t, now);
+      t.live = false;
+      t.thrower = null;
+      t.name = null;
+      t.victim = null;
+    }
+  }
+
+  /** His own frag killed him (two witnesses settle the report), or a friend's (the thrower is told). One of them, once. */
+  private fragTalk(t: Thrown, now: number): void {
+    const o = this.o;
+    if (!o || !Array.isArray(o.soldiers)) return;
+    if (t.own) {
+      if (t.deliberate) return;
+      // The report is the Stickler's: "For the report: hostile ordnance."
+      const a = this.bystander(o, t.ownAt, null, 'ownGoalReport', CAST.log);
+      const b = a ? this.bystander(o, t.ownAt, a, 'ownGoalObject') : null;
+      const c = a && b ? this.open('ownGoal', a, b) : null;
+      if (!c) return;
+      c.dead = t.name;
+      c.nextAt = now + 1.1;
+      c.step('a', 'ownGoalReport', { about: 'dead' });
+      c.step('b', 'ownGoalObject', { about: 'dead' });
+      c.step('a', 'ownGoalInsist');
+      return;
+    }
+    if (!t.victim) return;
+    const thrower = t.thrower && t.thrower.e.alive && t.thrower.e.uid === t.uid ? t.thrower : null;
+    if (!thrower || !thrower.fighting) return;
+    const a = this.bystander(o, t.victimAt, thrower, 'fragKilled');
+    const c = a ? this.open('fragKilled', a, thrower) : null;
+    if (!c) return;
+    c.dead = t.victim;
+    c.nextAt = now + 0.5;
+    c.step('a', 'fragKilled', { about: 'dead' });
+    c.step('b', 'fragKilledReply', { about: 'dead' });
+  }
+
+  /** The nearest fighting man within 30 m of where a body fell who can say `kind`, not `not`; a preferred personality counts as 8 m nearer. */
+  private bystander(o: Outpost, at: THREE.Vector3, not: Soldier | null, kind: CommsKind, prefer: readonly Personality[] = []): Soldier | null {
     let best: Soldier | null = null;
     let near = 30;
     for (const m of o.soldiers) {
-      if (m === dead || m === not || !m.fighting || !this.can(m, 'ownGoalReport')) continue;
-      const far = m.e.position.distanceTo(dead.e.position);
+      if (m === not || !m.fighting || !this.can(m, kind)) continue;
+      const far = m.e.position.distanceTo(at);
       if (far > 30) continue;
       const p = prefer.length > 0 ? personalityOf(m.voice) : null;
       const rank = p ? prefer.indexOf(p) : -1;
@@ -980,6 +1140,10 @@ export class Conversations {
   // -------------------------------------------------------------------------------------------
 
   private scan(o: Outpost, now: number): void {
+    // A squad gone from the side (wiped, its last man left) takes what was kept about it.
+    for (const q of this.fallen.keys()) if (!o.squads.includes(q)) this.fallen.delete(q);
+    for (const q of this.lostAsked.keys()) if (!o.squads.includes(q)) this.lostAsked.delete(q);
+    for (const q of this.whereAt.keys()) if (!o.squads.includes(q)) this.whereAt.delete(q);
     let seer: Soldier | null = null;
     for (const s of o.soldiers) if (s.fighting && s.sees && (!seer || s.e.dist < seer.e.dist)) seer = s;
     for (const q of o.squads) {
@@ -1021,14 +1185,24 @@ export class Conversations {
     if (!c) return false;
     this.whereAt.set(q, now);
     this.whereAnyAt = now;
-    const p = this.w.player.position;
-    c.slots.cardinal = cardinal(p.x - asker.e.position.x, p.z - asker.e.position.z);
+    // The player the seer has in sight (co-op: his quarry; null is the host's own). Everything the answer says of him is read
+    // from that player when it comes due: the bearing here, the clock and the height in Comms.read.
+    c.target = (seer.e as { quarry?: PlayerSystem | null }).quarry ?? null;
+    c.aimed = true;
     c.slots.squad = q.name;
     c.slots.to = answer.squad.name;
     c.step('a', 'whereIsHe');
-    c.step('b', 'hereHeIs', { viewA: true });
+    c.step('b', 'hereHeIs', { viewA: true, flags: cv => this.bearing(cv) });
     this.advance(c, now);
     return true;
+  }
+
+  /** The {cardinal} of the player (as the AI sees him now: `aim`) from the asker. */
+  private bearing(c: Convo): Record<string, boolean> {
+    const at = c.a?.e.position;
+    const p = this.w.player.position;
+    if (at) c.slots.cardinal = cardinal(p.x - at.x, p.z - at.z);
+    return NO_FLAGS;
   }
 
   /** "Anyone see him?" -> "Negative." -> and, if the side has learned his habits, where to look. */
@@ -1091,3 +1265,10 @@ export function habitFlags(o: Outpost): Record<string, boolean> | null {
 }
 
 const DAZED_REPLY: Record<string, boolean> = { wasDazed: true };
+
+/** A later stage of the rescue of the same pair (`a` the rescuer, `b` the man he is saving) than the one `c` is saying. */
+function follows(id: ConvoId, a: Soldier, b: Soldier | null, c: Convo): boolean {
+  const next = RESCUE_STAGE[id];
+  const was = RESCUE_STAGE[c.id];
+  return next !== undefined && was !== undefined && next > was && c.a === a && c.b === b;
+}

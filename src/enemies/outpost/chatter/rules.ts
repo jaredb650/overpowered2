@@ -60,6 +60,11 @@ export interface ChatterRule {
    * voices' clips, enemies/burnt.ts).
    */
   hold?: number;
+  /**
+   * A joke, sarcasm or a quip, whatever its delivery emotion: said only by a man who is Fine (chatter/condition.ts). A Wiseguy row
+   * is one unless marked `false` (a straight line of his: grief, the bravado act).
+   */
+  joke?: boolean;
   /** A short delivery note for the voice pass (Breeze TTS takes it as direction): "dazed, slurred", "flat, sarcastic". */
   direction?: string;
   /**
@@ -195,12 +200,13 @@ export class ChatterMemory {
   }
 
   /** The row to say, or -1 for silence. Writes the choice back. */
-  pick(concept: CommsKind, f: ChatterFacts, now: number, random: () => number = Math.random): number {
+  /** `force`: a row's cooldown does not hold it back (a line that must be said: `SayWith.force`); once-only rows still are. */
+  pick(concept: CommsKind, f: ChatterFacts, now: number, random: () => number = Math.random, force = false): number {
     const quiet = NOTHING[concept];
     if (quiet !== undefined && random() < quiet) return -1;
     const rows = rowsFor(concept, f.faction);
     let best = -1;
-    for (const i of rows) best = Math.max(best, this.open(i, now) ? score(RULES[i]!, f) : -1);
+    for (const i of rows) best = Math.max(best, this.open(i, now, force) ? score(RULES[i]!, f) : -1);
     if (best < 0) return -1;
     // Among the rows that tie for best: one never heard on this profile, then one not said this run (weighted at random),
     // then the one said longest ago.
@@ -210,7 +216,7 @@ export class ChatterMemory {
     let oldest = -1;
     let rivals = 0;
     for (const i of rows) {
-      if (!this.open(i, now) || score(RULES[i]!, f) !== best) continue;
+      if (!this.open(i, now, force) || score(RULES[i]!, f) !== best) continue;
       rivals++;
       if (this.said[i] === 0) {
         fresh += RULES[i]!.weight ?? 1;
@@ -222,7 +228,7 @@ export class ChatterMemory {
       const onlyUnheard = unheard > 0;
       let roll = random() * (onlyUnheard ? unheard : fresh);
       for (const i of rows) {
-        if (this.said[i] !== 0 || (onlyUnheard && ever![i]) || !this.open(i, now) || score(RULES[i]!, f) !== best) continue;
+        if (this.said[i] !== 0 || (onlyUnheard && ever![i]) || !this.open(i, now, force) || score(RULES[i]!, f) !== best) continue;
         chosen = i;
         roll -= RULES[i]!.weight ?? 1;
         if (roll < 0) break;
@@ -236,11 +242,11 @@ export class ChatterMemory {
     return chosen;
   }
 
-  private open(i: number, now: number): boolean {
+  private open(i: number, now: number, force = false): boolean {
     const r = RULES[i]!;
     if (r.once && this.said[i]! > 0) return false;
     if (r.once === 'ever' && this.heard?.ever[i]) return false;
-    return now - this.lastAt[i]! >= r.cooldown;
+    return force || now - this.lastAt[i]! >= r.cooldown;
   }
 }
 

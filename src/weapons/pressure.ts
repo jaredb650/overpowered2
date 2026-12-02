@@ -105,6 +105,7 @@ export class PressureWaves {
     s.instakill = spec.instakill;
     s.vaporize = spec.vaporize;
     s.shake = spec.shake;
+    s.throwTag = spec.throwTag;
     w.def = def;
     w.wave = wave;
     w.id = id;

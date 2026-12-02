@@ -136,12 +136,13 @@ describe('own goals and friendly fire', () => {
   it('his own frag kills him: two witnesses settle the report', () => {
     const { w, events, heard, rescuer: thrower, patient, escort, comms, run } = squadOf();
     patient.downed = false;
-    comms.talk.thrown(thrower, thrower.e.position, 1, false);
+    const tag = comms.talk.thrown(thrower, thrower.e.position, 1, false);
     w.now = 1;
     thrower.e.alive = false;
-    events.emit('enemy:killed', { enemy: thrower.e, damage: { source: 'frag', type: 'explosive' } } as never);
+    events.emit('enemy:killed', { enemy: thrower.e, damage: { source: 'frag', type: 'explosive', throwTag: tag } } as never);
     run(12, 1);
-    expect(kinds(heard)).toEqual(['ownGoalReport', 'ownGoalObject', 'ownGoalInsist']);
+    // The friend at his feet may have shouted before the blast ("Watch your throw!"): the report is what follows it.
+    expect(kinds(heard).filter(k => k !== 'watchThrow' && k !== 'thenMove')).toEqual(['ownGoalReport', 'ownGoalObject', 'ownGoalInsist']);
     expect(new Set(heard.map(l => l.enemy))).toEqual(new Set([patient.e, escort.e].filter(e => heard.some(l => l.enemy === e))));
   });
 
@@ -149,20 +150,20 @@ describe('own goals and friendly fire', () => {
     const { w, events, heard, rescuer: thrower, patient: victim, comms, run } = squadOf();
     victim.downed = false;
     const spot = victim.e.position.clone();
-    comms.talk.thrown(thrower, spot, 1, false);
+    const tag = comms.talk.thrown(thrower, spot, 1, false);
     w.now = 1;
     victim.e.alive = false;
-    events.emit('enemy:killed', { enemy: victim.e, damage: { source: 'frag', type: 'explosive' } } as never);
+    events.emit('enemy:killed', { enemy: victim.e, damage: { source: 'frag', type: 'explosive', throwTag: tag } } as never);
     run(10, 1);
     const said = kinds(heard).filter(k => k !== 'watchThrow' && k !== 'thenMove');
     expect(said).toEqual(['fragKilled', 'fragKilledReply']);
     expect(heard.find(l => l.kind === 'fragKilledReply')!.enemy).toBe(thrower.e);
 
     const d = squadOf();
-    d.comms.talk.thrown(d.rescuer, d.rescuer.e.position, 1, false, true);
+    const dropped = d.comms.talk.thrown(d.rescuer, d.rescuer.e.position, 1, false, true);
     d.w.now = 1;
     d.rescuer.e.alive = false;
-    d.events.emit('enemy:killed', { enemy: d.rescuer.e, damage: { source: 'frag', type: 'explosive' } } as never);
+    d.events.emit('enemy:killed', { enemy: d.rescuer.e, damage: { source: 'frag', type: 'explosive', throwTag: dropped } } as never);
     d.run(10, 1);
     expect(kinds(d.heard)).not.toContain('ownGoalReport');
   });

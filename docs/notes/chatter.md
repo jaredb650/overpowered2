@@ -46,7 +46,8 @@ the ward keep the plate lines (their own small sets were optional and are not bu
 
 **Captives.** `prisoner:cuffed` says `cuffed`, `prisoner:secured` (the drone lifts him) says `lifted`. A questioned man gives up
 his friends as rows now (`captiveTell` with `{squad}`, `{count}`, `{place}`, an `ambush` and a `one` variant; `captiveNone`;
-`captiveLie` with `{place}`); the old hand-written sentence is the fallback when the row cannot be said (`prisoners.ts`).
+`captiveLie` with `{place}`), said with `SayWith.force` (`prisoners.ts`): at once, cutting his squad's line, past a row's cooldown,
+never queued, so it is said once and always as a row a co-op guest can rebuild. The old hand-written fallback is gone.
 
 **Personalities** (`chatter/personality.ts`). A man's personality is his voice's: `personalities.json` in the chatter folder
 (`{ "veteran": "t2", ... }`, written by the voices job) is read with an eager glob; until it exists the provisional pairing is
@@ -103,8 +104,11 @@ The conversations:
 | reloadAgain | third `reloading` in 60 s (60 %) | `reloadAgain` → `reloadAgainReply`, instead of `covering` |
 | revenge | a `revenge` line (50 %) | `revengeAnswer` (backing him up or telling him to get down) |
 
-**Grenades now carry their thrower**: `weapons.ts lob` and `dropGrenade` call `talk.thrown(s, spot, fuse, flash, deliberate)`; a
-10-entry ledger matches a `frag` kill to the throw by place and time (0.7 s); `Outpost.flashbang(at, fuse, by)` keeps the thrower.
+**Grenades now carry their thrower**: `weapons.ts lob` and `dropGrenade` call `talk.thrown(s, spot, fuse, flash, deliberate)`,
+which returns a tag in a 10-entry ledger; the grenade carries it to its blast (`ExplosionSpec.throwTag`, through
+`Projectiles.blastTag`, `copyBlast`, the pressure wave) and every hit it makes (`DamageInfo.throwTag`). A `frag` kill is put down
+to that throw only; its dead are gathered until 0.3 s after the last (`SETTLE`), then one conversation is said about them (own
+goal first). `Outpost.flashbang(at, fuse, by)` keeps the thrower.
 
 Stage 2 rows (231): rescue 7, rescueReply 5, rescueBait 5, escortGo 4, dragStart 5, dragYelp 4, treating 6, revived 4, thanks 6,
 cantStandLie 4, dontLie 5, rescuerKilled 5, patientDied 4, saviorDied 5, savedDied 4, youGood 5, youGoodReply 7, hesGood 7,
@@ -161,7 +165,8 @@ Veteran first) -> for the howitzer, Iron Storm and homing rockets `noticeAfter`,
 40 % of the time the squad's operator relays it on the net (`radioNotice`). A radioman or leader with nobody near puts it on the
 net instead (`radioNotice` -> another squad's `radioNoticeReply`), as are Blink and the ninja request. The side knows a subject
 (`known`) from the moment its report opens, and forgets it again if the report itself was never said (a busy squad), so the
-next man may say it; after `GIVE_UP` 40 s in plain view it is known silently. The sword's glow is said only after the sword
+next man may say it; after `GIVE_UP` 40 s in plain view it is known silently (no more first sightings), but he is called by it
+("Sword guy!") only once a report of it has been said. Kills by a subject count from the start of the match, seen or not. The sword's glow is said only after the sword
 ("Correction: the sword is glowing."). Every event subject is once a match.
 
 **Memory and nicknames.** Switching back to something known is `gearBack` -> `gearBackReply` ("And the shovel's back." ->
@@ -203,10 +208,13 @@ nickname rows in contact 20 and hereHeIs 9.
   said at once, `HAZARD_GAP` 10 s side-wide per kind; 40 % of the time a remark follows when the funny gap allows
   (`hazardJoke` -> `hazardReply`). Barrels and tanks going off (`world:explosion`) get only the remark, after the bang.
   Burning bodies (`Outpost.watchingBurn`) get a quiet `bodiesSeen` (not urgent, 30 s gap). The bomb on a friend is once a match
-  the conversation `stuckOnYou` -> `stuckWhat` (the man himself) -> `stuckAfter`, which waits up to 7 s for him to die.
+  the conversation `stuckOnYou` -> `stuckWhat` (the man himself) -> `stuckAfter`, which waits up to 7 s for that charge to go
+  off (the bolt's time, or the sticky charge gone from him), and is left out if he was shot first. He is marked warned only once
+  the warning or the joke has really started; with nobody near, a later scan tries again.
 - **Prisoners**: `prisoner:freed` (released), `prisoner:secured` (lifted, with the third line "Up."), `prisoner:questioned`
   truthful (talked), `enemy:executed` (straight): `prisonerSeen` about him -> `prisonerAsk` or `prisonerAnswer`.
-- **Moments**: `stim:inject` in view: `momentSeen` with `stim` ("He's patching up! Push!"); a co-op player getting up from
+- **Moments**: `stim:inject` in view, or a guest's stim (the `DOING.stim` bit of their pose, read by the noticing scan):
+  `momentSeen` with `stim` ("He's patching up! Push!"); a co-op player getting up from
   down in view (from the noticing table): `momentSeen` revived -> `momentReply`.
 
 Stage 4 rows (281; 205 shared, personality: Veteran 21, Wiseguy 19, Stickler 18, Rookie 18): deathSeen 41, deathSeenReply 22,
@@ -340,6 +348,34 @@ written at most every few seconds and read back; only ids, capped, unknown ids d
 stored; `once` is 'match' or 'ever', a short list, never a pool's only row; an 'ever' row once on a profile and once a match
 without storage; the Off setting matches `ui/settings.ts`), and the per-man panic gap in `quiet.test.ts`. In the browser, 45 s of
 wave 1 stored 11 row ids.
+
+## The review of stages 1 to 6 (fixes)
+
+- **Pooled soldiers**: a conversation's roles (`Convo.a/b/c`) and a step's `who` keep the body's uid they were cast with and read
+  as nobody once it changes; `Outpost.onDetach` -> `talk.detached` clears a leaving man from every live conversation. Queued lines
+  (`Comms` pending) keep the uid too. The nuke's cut-off is `Comms.cutLine(e, uid, from)`: that line only.
+- **Grenade calls**: `frag` is class `throw` (Fine, hurt, dazed, broken; a one-armed man has his own rows), `flash` is
+  `throwFlash` (the same and one-armed). A call lost at the pin is said at the release with `force`, and its queued copy dropped.
+- **Queued lines** keep a copy of the call site's facts and slots (a hazard warning reused `Witness.flags`).
+- **Rescue**: a later stage of the same pair's rescue takes over from the one being said (`RESCUE_STAGE`); `rescuerKilled` and
+  `patientDied` weigh 4 and push anything off.
+- **Where is he**: the seer's quarry is kept (`Convo.target`); when the answer is due the AI's player is pointed at it
+  (`Outpost.focus`), the bearing worked out then, and pointed back; a player who left the world drops the answer.
+- **Guest slam and stim**: `Outpost.told` 'slam' feeds `notice.slam`; the guest's pose stim bit feeds `witness.stim(at)`.
+- **Jokes**: rows marked `joke: true` (30 shared rows: the helmet check's "He's good. Probably.", the own-goal cover-up and the
+  thrower's denial, three back-blast answers, "If I die, I'm haunting you.", "As I was saying", and a few radio and briefing
+  quips) and every Wiseguy row but four said straight (`joke: false`: his grief reply, his small-talk shock, his two bravado taunts)
+  are Fine only (`rowMask`). `ownGoalReport`, `ownGoalInsist`, `blameEnemy` and `resume` are Fine-only steps now.
+- **Lines a minute**: checked before every conversation line; a step with no room waits its patience, then the conversation ends.
+- **Grief** needs a clear line (`director.clearLine`) from the witness's eyes to the body, else the plain "Man down".
+- **Waiting feats** with no witness are looked for again every 0.5 s (`SCAN`), not every frame.
+- **Retired squads**: the sound-off list, "lost him" and "where is he" times are pruned when a squad leaves `o.squads`; a cleared
+  conversation lets go of its steps' men, dead and closures.
+- **Spin-up**: the noticing listens for `weapon:loop` `whine` (the rotary's spin-up), sent from the shooter's position.
+
+Tests: `chatter/review.test.ts` (one case per fix). Co-op proof `tools/scripts/coop-chatter-review.mjs` (`coop-all.mjs --only
+chatter-review`): "Where is he?" about a guest east of the asker with the host west, the guest's stim and slam remarked on, and a
+prisoner talking once while his squad is mid-line, each heard the same on the guest's screen.
 
 ## Testing
 
