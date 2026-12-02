@@ -117,6 +117,30 @@ const prepare = host => host.evaluate(() => {
   return best;
 });
 
+/**
+ * Either page: puts out every fire the last trial left (napalm and the Kiln's burning patches, burning ground and buildings, a
+ * white phosphorus cloud, burning bodies) and puts out the row's targets. Fire that burns a man through kills him whatever his
+ * health (the fire rules, gore overhaul 2), so ground left burning by the host's trial killed the guest's fresh targets before
+ * the guest's own strike arrived, and the guest had nothing to claim.
+ */
+const extinguish = page => page.evaluate(() => {
+  const { ctx } = window.__op2;
+  ctx.combat.flames?.clear?.();
+  ctx.combat.projectiles?.wp?.reset?.();
+  ctx.world.objects?.fire?.reset?.();
+  ctx.gore.fire?.extinguishAll?.(true);
+  // The host knows the row's targets; a guest's field holds nothing else.
+  const uids = window.__claims?.uids ?? null;
+  for (const e of ctx.enemies.alive) {
+    if (uids && !uids.includes(e.uid)) continue;
+    e.burning = 0;
+    if ('stickyBurn' in e) e.stickyBurn = 0;
+    if ('directBurn' in e) e.directBurn = false;
+    if ('burnCooked' in e) e.burnCooked = 0;
+    if ('burnCollapseAt' in e) e.burnCollapseAt = 0;
+  }
+});
+
 /** Host: clears the field and stands the row's targets in the lane. Returns what to aim at. */
 const stand = (host, target, near, fresh) => host.evaluate(([target, near, fresh]) => {
   const { ctx } = window.__op2, V = ctx.player.position.constructor, c = window.__claims;
@@ -298,6 +322,7 @@ export default async function (host, { sleep, outDir }) {
         result = { name: row.name, attempt };
         for (const who of ['host', 'guest']) {
           const page = who === 'host' ? host : guest, other = who === 'host' ? guest : host;
+          await extinguish(host);
           const stood = await stand(host, row.target, row.near, who === 'host');
           if (!stood.aim) { result.skipped = 'no target'; break; }
           // Every guest must have the targets (and the truck's hit boxes) before a round is fired.
@@ -308,6 +333,7 @@ await guest.waitForFunction(([uids, last, truck]) => {
             return uids.every(uid => mine.includes(uid)) && !last.some(uid => mine.includes(uid)) && (!truck || ctx.coop.world.claims.vehicleHits.fleet.size === 1);
           }, [stood.uids ?? [], stood.last ?? [], row.target === 'truck'], { timeout: 90000 });
           await guest.evaluate(() => window.__op2.ctx.gore.clear());
+          await extinguish(host); await extinguish(guest);
           await sleep(row.target === 'boss' ? 2500 : 700);
           await arm(other, row, lane, false); await arm(page, row, lane, true);
           // The window in front gets the frames when the machine is short of them: the shooter's.
