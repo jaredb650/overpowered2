@@ -15,18 +15,21 @@ import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
 import { ACTIVE } from '../contracts/select';
-import { BALANCER_PASS } from '../gore/balancer';
-import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type LimbStrength } from '../gore/muscles';
+import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type KnockdownOptions, type LimbStrength } from '../gore/muscles';
 import { standBudget, StandTuning } from '../gore/stand';
 import { STRUGGLE_PASS } from '../gore/reflex';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
 import type { ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
+import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
+import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
+import { markKitImpact } from '../gore/surface';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
-import { ENEMIES, LIMB_SIZE, REGION_DAMAGE } from './data';
+import { ENEMIES, REGION_DAMAGE } from './data';
+import { LIMB_SIZE, limbPoolSize, usesJointLimbPools } from './limbPools';
 import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
@@ -85,10 +88,19 @@ const STAND_FROM = 0.35;
 /** What a head hit costs a body catching its balance, as a share of its health: at `StandTuning.hitCost`, any budget. */
 const HEAD_COST = 2;
 /**
- * Maximum combined entry speed (m/s) allowed into active balance recovery. Raised from 5 to 11 so heavy knockbacks
- * enter active ragdoll dynamically instead of dropping back to stiff animation or plank falls.
+ * Fastest, in m/s, a body may be going and still be taken on its muscles to catch itself. A Trooper's hardest stagger from a
+ * standstill is 4.05, which it catches in five steps. Shot along its patrol at 2.5 m/s it reels at 6.5, and on its muscles
+ * lost its feet to that six frames later without a step, every time: that is a trip, and the rule asked for a stagger, so
+ * it staggers on its animation. Under the balancer (`?balancer=1`) the cap is 11, so heavy knockbacks enter it too.
  */
-const STAND_MAX_SPEED = 11;
+const STAND_MAX_SPEED = 5;
+const STAND_MAX_SPEED_BALANCER = 11;
+/**
+ * The same for a body its AI goes on running (stage 4a): the animation it follows goes where the AI goes, at the AI's
+ * speed, so its walk is not momentum to catch. A Trooper shot along a 5.5 m/s run, reeling at 3.3 on top (8.8 m/s), kept
+ * its feet 11 times in 12 over six headings (`src/gore/led.test.ts`, "at a run"); past this it staggers on its animation.
+ */
+const STAND_MAX_SPEED_LED = 9;
 /** What full strength adds to a catch step. */
 const REEL_GAIN = 1.4;
 /** Sideways push toward a weak leg added to a stagger's unit direction, times what its wounds took off it: up to 39°. */
@@ -134,8 +146,14 @@ interface Knock {
   launch?: THREE.Vector3;
   /** Seconds it lies before it tries to get up, whatever its profile says: a body the Bellows holds. */
   lie?: number;
+  /** With `stumble`: the hit's flinch and hand to the wound, for the animation the body follows once taken (`KnockdownOptions.react`). */
+  react?: React;
+  /** With `stumble` and `budget`: its AI goes on running while gore has it on its feet (stage 4a, `KnockdownOptions.stumble.led`). */
+  led?: boolean;
 }
-const _stumble: { seconds: number; budget?: number } = { seconds: 0 };
+type React = NonNullable<KnockdownOptions['react']>;
+const _react: React = { bone: 0, dir: new THREE.Vector3(), point: new THREE.Vector3(), flinch: 0, hold: 0, guard: 0 };
+const _stumble: NonNullable<KnockdownOptions['stumble']> = { seconds: 0 };
 /**
  * Char a body takes for losing all of its health to fire, and the least a death by fire leaves (`DevFlags.fire`). Less than
  * all of it, so the corpse has something left to blacken as it burns on.
@@ -208,7 +226,7 @@ const DEATH_CARRY = 0.6;
 export const CLUTCH = { share: 0.06, delay: 0.2, seconds: 1.1, perShare: 2, most: 2.2, gap: 1.1, guard: 0.45, hurtFrom: 0.5, hurtFull: 0.25, limpFrom: 0.1, limpFull: 0.9 };
 
 /** How lame a leg looks, 0..1, by the more spent of its two pools: what wear draws on it, as a limp (`CLUTCH`). */
-export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'>, upper: GoreRegion, lower: GoreRegion): number {
+export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, upper: GoreRegion, lower: GoreRegion): number {
   if (!DevFlags.wear) return 0;
   let spent = 0;
   const upperLeft = e.limbHp.get(upper);
@@ -239,9 +257,9 @@ const SEVER_FACTOR: Record<DamageType, number> = {
 export const WearTuning = { step: 0.5, headStep: 0.22, headMost: 0.65, trunk: 0.55, trunkMost: 0.7 };
 
 /** A region's pool when whole, as `EnemyManager` fills it. */
-function wholePool(e: Pick<Enemy, 'maxHealth' | 'def'>, region: GoreRegion): number {
+function wholePool(e: Pick<Enemy, 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, region: GoreRegion): number {
   if (region === 'head') return e.def.headPoolFixed ? e.def.headPool : e.maxHealth * e.def.headPool;
-  return e.maxHealth * e.def.limbFrac * (LIMB_SIZE[region] ?? 1);
+  return e.maxHealth * e.def.limbFrac * limbPoolSize(e, region);
 }
 
 /** Damage types that ignore where they land. */
@@ -258,9 +276,11 @@ const REGION_BONE: Record<GoreRegion, number> = {
   head: B.head, chest: B.chest, abdomen: B.spine,
   armL: B.upperArmL, forearmL: B.foreArmL, armR: B.upperArmR, forearmR: B.foreArmR,
   legL: B.thighL, shinL: B.shinL, legR: B.thighR, shinR: B.shinR,
+  handL: B.handL, handR: B.handR, footL: B.footL, footR: B.footR,
 };
 
-const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', forearmR: 'armR', shinL: 'legL', shinR: 'legR' };
+const END_PARENT: Partial<Record<GoreRegion, GoreRegion>> = { handL: 'forearmL', handR: 'forearmR', footL: 'shinL', footR: 'shinR' };
+const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', forearmR: 'armR', shinL: 'legL', shinR: 'legR', handL: 'armL', handR: 'armR', footL: 'legL', footR: 'legR' };
 
 /** A killing round of this much damage or more is a severe headshot. Below it he keeps his head, with a hole in it. */
 const HEAD_BURST_DAMAGE = 40;
@@ -397,17 +417,30 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.launch = launch;
   _knock.torque = torque;
   _knock.lie = undefined;
+  _knock.react = undefined;
+  _knock.led = false;
   return _knock;
+}
+
+/** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
+function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number): React {
+  _react.bone = bone;
+  _react.dir.copy(dir);
+  _react.point.copy(point);
+  _react.flinch = flinch;
+  _react.hold = hold;
+  _react.guard = guard;
+  return _react;
 }
 
 const _strength: LimbStrength = { legL: 1, legR: 1, armL: 1, armR: 1, trunk: 1, neck: 1 };
 const _turn = new THREE.Vector3();
 
 /** What is left of a limb's pool, as strength: whole until `POOL_WEAK_FROM` of it is gone, nothing when all of it is. */
-function poolStrength(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'>, region: GoreRegion): number {
+function poolStrength(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, region: GoreRegion): number {
   const left = e.limbHp.get(region);
   if (left === undefined) return 1;
-  const whole = e.maxHealth * e.def.limbFrac * (LIMB_SIZE[region] ?? 1);
+  const whole = e.maxHealth * e.def.limbFrac * limbPoolSize(e, region);
   return 1 - smoothstep(POOL_WEAK_FROM, 1, 1 - left / whole);
 }
 
@@ -460,7 +493,7 @@ export function deathVelocity(e: Enemy, out: THREE.Vector3, now = Number.NaN): T
  */
 function pushesUp(e: Enemy): boolean {
   const s = e.char.severed;
-  if (s.has('armL') || s.has('armR') || s.has('forearmL') || s.has('forearmR') || s.has('legL') || s.has('legR') || s.has('shinL') || s.has('shinR')) return false;
+  if (s.has('armL') || s.has('armR') || s.has('forearmL') || s.has('forearmR') || s.has('legL') || s.has('legR') || s.has('shinL') || s.has('shinR') || s.has('handL') || s.has('handR') || s.has('footL') || s.has('footR')) return false;
   const c = e.char;
   return !c.isFractured(B.upperArmL) && !c.isFractured(B.foreArmL) && !c.isFractured(B.upperArmR) && !c.isFractured(B.foreArmR)
     && !c.isFractured(B.thighL) && !c.isFractured(B.shinL) && !c.isFractured(B.thighR) && !c.isFractured(B.shinR);
@@ -541,6 +574,12 @@ export interface KillFacts {
 
 /** A level that puts the body on the floor. */
 export const floors = (level: ReactionLevel): boolean => level === 'fall' || level === 'felled' || level === 'thrown';
+
+/** Whether a man still wears any plate (a guest's copy shows only the ones the host has not lost). */
+function wearsPlate(e: Enemy): boolean {
+  for (let i = 0; i < e.plates.length; i++) if (e.plates[i]!.mesh.visible) return true;
+  return false;
+}
 
 export class DamageModel {
   private readonly results: DamageResult[] = Array.from({ length: RESULT_RING }, newResult);
@@ -673,6 +712,7 @@ export class DamageModel {
     this.told = told;
     try {
       let region: GoreRegion = d.region ?? 'chest';
+      if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
       if (e.def.wholeLimbs) region = WHOLE_LIMB[region] ?? region;
       const blast = this.blastTold(told);
       if (blast) this.blastShown(e, d, blast);
@@ -686,6 +726,7 @@ export class DamageModel {
   private run(e: Enemy, d: DamageInfo): DamageResult {
     const res = this.result();
     if (!e.alive) return res;
+    markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
     const told = this.told;
@@ -712,7 +753,8 @@ export class DamageModel {
       this.hitWard(e, d, res);
       return res;
     }
-    if (told ? told.stop === 'shield' : e.shield && this.shieldStops(e, d, res)) {
+    const bypassArmour = DevFlags.fireRules && d.type === 'fire';
+    if (told ? told.stop === 'shield' : !bypassArmour && e.shield && this.shieldStops(e, d, res)) {
       found.stop = 'shield';
       found.armour = 'stopped';
       this.shieldHit(e, d, res);
@@ -720,6 +762,7 @@ export class DamageModel {
     }
 
     let region: GoreRegion = d.region ?? 'chest';
+    if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
     if (e.def.wholeLimbs) region = WHOLE_LIMB[region] ?? region;
 
     // A tank going up is the host's blast: a guest hears of it as the kill and the explosion.
@@ -744,7 +787,7 @@ export class DamageModel {
     this.headVolley = region === 'head' && !area ? this.w.ctx.gore.headPellets(e.char, d) : 0;
 
     // A plate does nothing about a fire, or about blood that is already leaving.
-    const reaches = (!body || d.type === 'explosive' || !area) && !kneeling;
+    const reaches = (!bypassArmour || told !== null) && (!body || d.type === 'explosive' || !area) && !kneeling;
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
@@ -822,10 +865,13 @@ export class DamageModel {
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
       && (!isSmallArm(d) || d.bone === B.neck || e.darts > 0 || e.bleed > 0);
+    // A guest's own guess on a man wearing plates draws no bore and no worse wound until the host says the round got in
+    // (gore's `openTold`): a plate the host says stopped it must not leave a hole through him.
+    const holdOpen = !facts && !told && wearsPlate(e);
     // Before the death is picked, so a killing shot leaves its mark on the body too.
     if (this.w.ctx.gore.wound(
       e.char, d, blast?.outcome === 'flesh' ? 1 : amount / e.maxHealth,
-      willOutpostBleed || willSwarmBleed ? { skipSurfaceBleed: true } : undefined,
+      willOutpostBleed || willSwarmBleed || holdOpen ? { skipSurfaceBleed: willOutpostBleed || willSwarmBleed, holdOpen } : undefined,
     )) this.updateMaim(e);
     this.wearTrunk(e, region, d, amount, area);
     res.dealt = amount;
@@ -864,7 +910,14 @@ export class DamageModel {
 
     const headPool = region === 'head' ? this.spendPool(e, 'head', amount, d) : Infinity;
     const spent = e.health <= 0 || headPool <= 0;
-    if (blast?.fatal || (body ? wounds!.take(e, body, placed, d, amount, spent) : spent)) return this.lethal(e, d, res, region, true, blast);
+    const killed = blast?.fatal || (body ? wounds!.take(e, body, placed, d, amount, spent) : spent);
+    const opensTrunk = DevFlags.torsoRules && DevFlags.gibbing && !e.def.machine && !e.isBoss && e.frozen <= 0
+      && takesTorsoOpen(e.char, d, d.region, amount, this.w.now);
+    if (killed) {
+      if (opensTrunk && !(e.tankBlown || (DevFlags.explosiveDeaths && bursts(d)))) d.torso = 'blowout';
+      return this.lethal(e, d, res, region, true, blast);
+    }
+    if (opensTrunk) this.w.ctx.gore.blowOut?.(e.char, d);
 
     if (
       !body && !e.def.machine && !e.isBoss
@@ -941,6 +994,9 @@ export class DamageModel {
     if (!(rest > 0)) return undefined;
     const over = amount - rest;
     if (over < Math.max(SURE_MARGIN_MIN, e.maxHealth * SURE_MARGIN)) return undefined;
+    // If an unopened trunk depends on earlier blows, only the host knows whether it opens with this death.
+    if (DevFlags.torsoRules && DevFlags.gibbing && !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region)
+      && !opensTorsoOnItsOwn(d, amount)) return 'fall';
     return !area && amount >= rest * SURE_KILL_TIMES && over >= e.maxHealth * SURE_KILL_OVER ? 'kill' : 'fall';
   }
 
@@ -984,7 +1040,12 @@ export class DamageModel {
       ? (d.source === 'stomp' ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
-    if (d.torso === undefined && !e.def.machine && blowsOut(d, e.position.distanceTo(this.w.player.position))) d.torso = 'blowout';
+    if (d.torso === undefined && !e.def.machine) {
+      const opens = DevFlags.torsoRules
+        ? !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region) && opensTorsoOnItsOwn(d, d.amount)
+        : blowsOut(d, e.position.distanceTo(this.w.player.position));
+      if (opens) d.torso = 'blowout';
+    }
     return out;
   }
 
@@ -1148,12 +1209,35 @@ export class DamageModel {
     } else if (region === 'chest' || region === 'abdomen') char.addWear(region, share, kind, WearTuning.trunkMost);
   }
 
-  private spendLimb(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult): void {
-    if (!e.limbHp.has(region) || region === 'head' || e.char.severed.has(region)) return;
-    const hit = d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * this.rules(e).limbWear;
+  /** Keep the old blast and melee thresholds in units of the current pool. */
+  private legacyLimbSpend(e: Enemy, region: GoreRegion, hit: number): number {
+    return hit * limbPoolSize(e, region) / (LIMB_SIZE[region] ?? 1);
+  }
+
+  private spendLimb(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult, lethal = false): void {
+    const current = e.limbHp.get(region);
+    if (current === undefined || region === 'head' || e.char.severed.has(region)) return;
+    const joints = usesJointLimbPools(e) && isLimbRound(d);
+    const factionWear = this.rules(e).limbWear;
+    const wear = joints ? Math.max(factionWear, 0.7) : factionWear;
+    const raw = d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * wear;
+    const hit = joints ? raw : this.legacyLimbSpend(e, region, raw);
     if (hit <= 0) return;
-    // A guest keeps count and cuts nothing: the limb comes off when the host says it did.
-    if (this.spendPool(e, region, hit, d) <= 0 && this.facts) this.sever(e, region, d, res);
+    // A guest counts wear. The host decides what comes off or strips, including on the killing shot.
+    const left = lethal && !joints ? current - hit : this.spendPool(e, region, hit, d);
+    if (left > 0 || !this.facts) return;
+    const char = e.char;
+    const bone = d.bone;
+    const cut = joints && bone !== undefined && char.rig.bones[bone]?.region === region && char.strippedLimbs
+      ? limbCut(char, bone, d, hit, wholePool(e, region), this.w.ctx.time.frame ?? this.w.ctx.time.elapsed)
+      : region;
+    if (cut === 'strip') {
+      if (this.w.ctx.gore.stripLimb?.(char, d)) this.w.ctx.events.emit('enemy:stripped', { enemy: e, damage: d });
+    } else if (cut) {
+      this.sever(e, cut, d, res);
+      // Choosing the joint at the far end leaves the struck segment on the body with its own pool.
+      if (cut !== region && char.severed.has(cut)) e.limbHp.set(region, wholePool(e, region));
+    }
   }
 
   /** An explosive hit with no ring to answer to, a rocket's own contact or a boss in a blast, works the limb pools. */
@@ -1163,7 +1247,7 @@ export class DamageModel {
     const region = pick(BLAST_LIMBS);
     if (e.limbHp.has(region) && !e.char.severed.has(region)) {
       const hit = d.amount * (d.severMult ?? 1) * SEVER_FACTOR.explosive * rules.limbWear;
-      if (this.spendPool(e, region, hit, d) <= 0) this.sever(e, region, d, res);
+      if (this.spendPool(e, region, this.legacyLimbSpend(e, region, hit), d) <= 0) this.sever(e, region, d, res);
     }
   }
 
@@ -1181,6 +1265,7 @@ export class DamageModel {
       const r = cut.regions[i]!;
       e.limbHp.delete(r);
       res?.severed.push(r);
+      if (i > 0 && END_PARENT[r]) continue;
       // Decided here, or the shooter's own cut on a guest. A cut a teammate made is not this player's news.
       if (this.facts || this.mine) ctx.events.emit('enemy:severed', i === 0 ? { enemy: e, region: r, damage: d, cut: at } : { enemy: e, region: r, damage: d });
     }
@@ -1239,12 +1324,12 @@ export class DamageModel {
     if (e.def.machine) return;
     const s = e.char.severed;
     const m = e.maim;
-    const legL = s.has('legL') || s.has('shinL');
-    const legR = s.has('legR') || s.has('shinR');
+    const legL = s.has('legL') || s.has('shinL') || s.has('footL');
+    const legR = s.has('legR') || s.has('shinR') || s.has('footR');
     const c = e.char;
     const body = this.m.outpost?.wounds.bodyOf(e) ?? null;
-    const armL = s.has('armL') || s.has('forearmL') || c.isFractured(B.upperArmL) || c.isFractured(B.foreArmL) || (body?.armL ?? false) || (body?.handL ?? false);
-    const armR = s.has('armR') || s.has('forearmR') || c.isFractured(B.upperArmR) || c.isFractured(B.foreArmR) || (body?.armR ?? false) || (body?.handR ?? false);
+    const armL = s.has('armL') || s.has('forearmL') || s.has('handL') || c.isFractured(B.upperArmL) || c.isFractured(B.foreArmL) || (body?.armL ?? false) || (body?.handL ?? false);
+    const armR = s.has('armR') || s.has('forearmR') || s.has('handR') || c.isFractured(B.upperArmR) || c.isFractured(B.foreArmR) || (body?.armR ?? false) || (body?.handR ?? false);
     m.legs = (legL ? 0 : 1) + (legR ? 0 : 1);
     // A broken leg still drags along. Crawling is for a body that has lost the legs, which the animator can see.
     if (m.legs > 1 && (c.isFractured(B.thighL) || c.isFractured(B.shinL) || c.isFractured(B.thighR) || c.isFractured(B.shinR))) m.legs = 1;
@@ -1273,6 +1358,10 @@ export class DamageModel {
   }
 
   private plateFor(e: Enemy, region: GoreRegion, d: DamageInfo): Plate | null {
+    if (DevFlags.preciseHits && d.surface) {
+      const plate = e.plates[d.surface.part];
+      return plate && plate.hp > 0 && plate.spec.bone === d.bone ? plate : null;
+    }
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
       if (p.hp <= 0 || !p.spec.regions.includes(region)) continue;
@@ -1394,7 +1483,8 @@ export class DamageModel {
     if (facing > -0.35) return false;
     // Shots at the exposed gun arm or the legs below the rim still land.
     const region = d.region;
-    if (region === 'armR' || region === 'forearmR' || region === 'shinL' || region === 'shinR') return false;
+    if (region === 'armR' || region === 'forearmR' || region === 'handR'
+      || region?.startsWith('shin') || region?.startsWith('foot')) return false;
     // An armour-piercing dart goes through the shield as it does a plate, and lands on the man behind it.
     if (d.armorPiercing) {
       this.w.ctx.audio.play('sabot_shield_pierce', { position: d.point, pitchJitter: 0.04 });
@@ -1421,7 +1511,7 @@ export class DamageModel {
       ctx.audio.play('riot_shield_hit', { position: d.point, volume: heavy ? 1.35 : 1.2, pitch: heavy ? 0.68 : 0.74, pitchJitter: 0.05 });
       ctx.fx.sparks?.(d.point, _n, heavy ? 22 : 16, 0xffe4a8);
       ctx.fx.impact?.(d.point, _n, 'metal', heavy ? 1.45 : 1.2);
-      const left = this.spendPool(e, 'armL', d.amount * (heavy ? 0.65 : 0.45), d);
+      const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (heavy ? 0.65 : 0.45)), d);
       if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
       if (e.alive && !e.downed) {
         e.shieldBroken = openFor;
@@ -1446,7 +1536,7 @@ export class DamageModel {
     e.char.anim.flinch(B.upperArmL, d.dir, 0.3);
     if (d.type === 'explosive' || d.amount >= 40) e.char.anim.play('block', 1.4);
     // Sustained fire batters the arm behind the shield: enough of it and the arm goes, shield and all.
-    const left = this.spendPool(e, 'armL', d.amount * (d.type === 'explosive' ? 0.35 : 0.22), d);
+    const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (d.type === 'explosive' ? 0.35 : 0.22)), d);
     if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
     this.emitHit(e, d, res);
   }
@@ -1482,10 +1572,7 @@ export class DamageModel {
   private lethal(e: Enemy, d: DamageInfo, res: DamageResult, region: GoreRegion, severNow: boolean, blast: BlastRoll | null = null): DamageResult {
     res.killed = true;
     // A vaporizing kill burns the whole of him: no limb is thrown off first, to lie there bleeding.
-    if (severNow && !d.vaporize && region !== 'head' && e.limbHp.has(region)) {
-      const left = (e.limbHp.get(region) ?? 0) - d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * this.rules(e).limbWear;
-      if (left <= 0) this.sever(e, region, d, res);
-    }
+    if (severNow && !d.vaporize) this.spendLimb(e, region, d, res, true);
     this.kill(e, d, region, res, blast);
     this.emitHit(e, d, res);
     return res;
@@ -1582,9 +1669,9 @@ export class DamageModel {
       ctx.gore.headshot(e.char, d, deathVelocity(e, _dying, this.w.now));
     } else {
       if (blownUp && !DevFlags.explosiveDeaths) this.blastMaim(e, d);
-      // A big round through the trunk opens its far side (src/gore/torso.ts), by how far off the shooter stood. A co-op
-      // guest shown the death does what the host did.
-      if (!e.def.machine && !blast && DevFlags.gibbing && (facts ? blowsOut(d, e.position.distanceTo(player.position)) : d.torso === 'blowout')) {
+      const opensTrunk = d.torso === 'blowout'
+        || (!DevFlags.torsoRules && facts && blowsOut(d, e.position.distanceTo(player.position)));
+      if (!e.def.machine && !blast && DevFlags.gibbing && opensTrunk) {
         this.platesOff(e, d.dir, 0.9);
         ctx.gore.blowOut?.(e.char, d);
       }
@@ -1673,8 +1760,8 @@ export class DamageModel {
    * used to drop on the frame (`?carry=0`).
    */
   private diesOnFeet(e: Enemy, d: DamageInfo, force: number): boolean {
-    const standing = e.downed && DevFlags.carry && this.w.ctx.gore.downed(e.char)?.standing === true;
-    return DIES_ON_FEET.has(d.type) && !d.ragdollTorque && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!e.downed || standing) && e.rising <= 0
+    const standing = (e.downed || e.physical) && DevFlags.carry && this.w.ctx.gore.downed(e.char)?.standing === true;
+    return DIES_ON_FEET.has(d.type) && !d.ragdollTorque && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!(e.downed || e.physical) || standing) && e.rising <= 0
       && (!e.airborne || standing) && !e.pinned && !e.def.machine;
   }
 
@@ -1839,8 +1926,8 @@ export class DamageModel {
     if (seen.lod !== 0 || !seen.inView || seen.dist > SWAY.range) return;
     if (this.swayCount >= SWAY.max && !this.swaying.includes(e)) return;
     if (!this.swaying.includes(e)) this.swaying.push(e);
-    const arm = region.startsWith('arm') || region.startsWith('forearm');
-    const leg = region.startsWith('leg') || region.startsWith('shin');
+    const arm = region.startsWith('arm') || region.startsWith('forearm') || region.startsWith('hand');
+    const leg = region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
     if (arm) anim.sway(region.endsWith('L') ? 'armL' : 'armR', d.dir, size, bone);
     else if (region === 'head') anim.sway('head', d.dir, size, bone);
     else anim.sway('trunk', d.dir, leg ? size * SWAY.legShare : size, leg ? B.spine : bone);
@@ -1848,7 +1935,7 @@ export class DamageModel {
 
   /** A round shakes his aim, and puts back the wind-up of an attack he is in the middle of (`SPOIL` in reactions.ts). */
   private spoilAim(e: Enemy, region: GoreRegion, size: number, share: number, stopped: boolean): void {
-    const add = shakenBy((region === 'armR' || region === 'forearmR') && e.maim.gunArm, size, share, stopped);
+    const add = shakenBy((region === 'armR' || region === 'forearmR' || region === 'handR') && e.maim.gunArm, size, share, stopped);
     e.shaken = Math.min(1, e.shaken + add);
     if (e.attackPhase !== 'windup' || e.attackLate >= SPOIL.late) return;
     const late = Math.min(SPOIL.late - e.attackLate, SPOIL.late * Math.min(1, add));
@@ -1916,6 +2003,21 @@ export class DamageModel {
     const felt = profile.pain > 0;
     const blast = d.type === 'explosive';
     const hasWounds = Boolean(this.m.outpost?.wounds.bodyOf(e));
+    if (r.level === 'flinch' && e.physical) {
+      // On its muscles and still fighting (stage 4a): the round lands on the body, costs it what it took of its health, and
+      // the animation it follows takes the flinch and the hand to the wound. No struck part on springs: the real body is it.
+      let hold = 0;
+      let guard = 0;
+      if (felt && !armoured && DevFlags.clutch && this.w.now >= e.clutchAt && amount >= e.maxHealth * CLUTCH.share) {
+        e.clutchAt = this.w.now + CLUTCH.gap;
+        const share = clamp(amount / e.maxHealth);
+        if (blast || region === 'head') guard = CLUTCH.guard + share;
+        else if (!hasWounds) hold = Math.min(CLUTCH.most, CLUTCH.seconds + share * CLUTCH.perShare);
+      }
+      this.hitLed(e, d, bone, force, clamp(amount / e.maxHealth), reactOf(bone, d.dir, d.point, flinch, hold, guard));
+      if (!armoured) this.cryOut(e);
+      return;
+    }
     if (r.level === 'flinch') {
       anim.flinch(bone, d.dir, flinch, d.point);
       if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
@@ -1937,9 +2039,10 @@ export class DamageModel {
       // animator by 1/90 s and would bake those 1-frame animator kicks into the ragdoll's initial rigid-body velocities.
       const drops = riseDown && region !== 'head';
       const entryForce = AREA_TYPES.has(d.type) ? undefined : force;
-      // Heavy knockbacks (non-KO, non-rising, grounded, visible) enter active ragdoll dynamically so the enemy reels
-      // desperately on real physics with full r x J torque instead of falling like a stiff mannequin plank.
-      if (r.level === 'felled' && !r.knockout && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
+      // Under the balancer (`?balancer=1`), heavy knockbacks (non-KO, non-rising, grounded, visible) enter active ragdoll
+      // dynamically so the enemy reels on real physics instead of toppling. Without it there is no stagger animation here
+      // for the body to follow, so it is knocked down, as before 22 November.
+      if (DevFlags.balancer && r.level === 'felled' && !r.knockout && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
         const activeStumble = knockAs(null, undefined, false, d.point, lerp(0.55, 0.9, r.strength), undefined, undefined, entryForce);
         if (this.knockDown(e, d.dir, r.strength, bone, profile, false, activeStumble)) {
           e.shock = 0;
@@ -1969,9 +2072,32 @@ export class DamageModel {
     }
     const seconds = lerp(STAGGER_MIN, STAGGER_MAX, r.strength);
     const entryForce = AREA_TYPES.has(d.type) ? undefined : force;
-    // Under DynamicBalancer, enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
+    // A hard stagger, or a fall, where the player can see it: the body goes onto its muscles on this frame.
+    const onFeet = this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
+    const guard = felt && (blast || region === 'head') ? 0.5 + r.strength * 0.5 : 0;
+    const hold = felt && !guard && !armoured && !hasWounds ? 0.7 + r.strength : 0;
+    if (e.physical) {
+      // Already on its muscles and still fighting (stage 4a): it staggers again where it stands, on the same body. The AI
+      // reels as on any stagger, the animation the body follows is given the stumble and the flinch, and the round lands on
+      // the body. A hard one leaves it no more to catch itself with than a fresh body would have; a fall it does not catch.
+      if (r.tripped) {
+        _v.copy(e.velocity);
+        e.reel.copy(_v);
+        e.velocity.set(0, 0, 0);
+        this.stagger(e, seconds, _v.normalize(), r.strength, bone, 0);
+      } else this.stagger(e, seconds, d.dir, r.strength, bone, profile.reel);
+      e.shock *= SHOCK_AFTER_STAGGER;
+      const react = reactOf(bone, d.dir, d.point, flinch, hold, guard);
+      const share = clamp(amount / e.maxHealth);
+      if (r.level === 'fall') {
+        // Onto the floor from here: the stand becomes a stumble that can only end there, or the timer if nobody sees it.
+        if (!this.fallFrom(e, r.tripped ? e.reel : this.towardWeakLeg(e, d.dir), r.strength, bone, profile, undefined, d.point, entryForce, react)) this.hitLed(e, d, bone, force, share, react);
+      } else this.hitLed(e, d, bone, force, share, react, r.strength >= STAND_FROM ? standBudget(r.strength) : undefined);
+      return;
+    }
+    // Under the balancer (`?balancer=1`), enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
     // `measureAnimVelocity` captures true pre-hit momentum instead of double-counting animator kicks on top of real r x J.
-    const tryBalancer = BALANCER_PASS && this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
+    const tryBalancer = DevFlags.balancer && onFeet;
     let fallLead = -1;
     if (tryBalancer) {
       const rx = e.reel.x, ry = e.reel.y, rz = e.reel.z;
@@ -2005,12 +2131,13 @@ export class DamageModel {
       e.reel.set(rx, ry, rz);
       e.velocity.set(vx, vy, vz);
     }
-    anim.flinch(bone, d.dir, flinch, d.point);
-    if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
-    if (felt) {
-      if (blast || region === 'head') anim.guard?.(0.5 + r.strength * 0.5);
-      else if (!armoured && !hasWounds) anim.holdWound?.(bone, d.point, 0.7 + r.strength);
-    }
+    // The animation-following body (the default): the stagger goes on the animator first, the body is taken in it, and only
+    // then is the hit's flinch and hand to the wound given, to the animation it now follows (`KnockdownOptions.react`). A
+    // flinch put on the animator first was read as the body's speed on the frame it was taken, and threw about half of the
+    // hard staggers off their feet (gore.md, "On its feet: the animation under the body again"). Anywhere else it is all
+    // the animation's, flinch first, as before.
+    const follow = onFeet && !tryBalancer;
+    if (!follow) this.reactOnAnimation(e, d, region, bone, flinch, guard, hold);
     if (r.tripped) {
       // Stopped short by its own leg, with the rest of the body still going.
       _v.copy(e.velocity);
@@ -2029,10 +2156,23 @@ export class DamageModel {
       }
       return;
     }
-    // Legacy ghost-stumble path (`?balancer=0`) or unseen enemy: follow animated stagger with fallFrom/standFrom.
+    // A trip goes the way it was running, which the stagger above left in `reel`.
     const stumbleDir = r.tripped ? e.reel : this.towardWeakLeg(e, d.dir);
-    if (r.level === 'fall') this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce);
-    else if (r.strength >= STAND_FROM) this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce);
+    const react = follow ? reactOf(bone, d.dir, d.point, flinch, hold, guard) : undefined;
+    let took = false;
+    if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
+    else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce, react);
+    // Gore had no room: the reaction is the animation's after all.
+    if (follow && !took) this.reactOnAnimation(e, d, region, bone, flinch, guard, hold);
+  }
+
+  /** A hit's reaction on the animation alone: the flinch, the struck part loose, and a hand to the wound or arms up. */
+  private reactOnAnimation(e: Enemy, d: DamageInfo, region: GoreRegion, bone: number, flinch: number, guard: number, hold: number): void {
+    const anim = e.char.anim;
+    anim.flinch(bone, d.dir, flinch, d.point);
+    if (ROUNDS.has(d.type)) this.swayPart(e, region, d, bone, flinch);
+    if (guard > 0) anim.guard?.(guard);
+    else if (hold > 0) anim.holdWound?.(bone, d.point, hold);
   }
 
   /** Where a body on its muscles and on its feet reads, and can be: near, in view, at full detail, on the ground on two legs. */
@@ -2045,29 +2185,37 @@ export class DamageModel {
    * the stagger it was just given, and catches itself or does not. Refused, going too fast to catch, or already due to
    * fall, the stagger stands.
    */
-  private standFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, point?: THREE.Vector3, force?: number): boolean {
+  private standFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, point?: THREE.Vector3, force?: number, react?: React): boolean {
     if (!this.seenStanding(e) || e.fallIn > 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return false;
-    if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > STAND_MAX_SPEED) return false;
+    const most = DevFlags.balancer ? STAND_MAX_SPEED_BALANCER : DevFlags.physAi ? STAND_MAX_SPEED_LED : STAND_MAX_SPEED;
+    if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > most) return false;
     _fall.copy(dir).setY(0);
     if (_fall.lengthSq() < 1e-6) return false;
-    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force));
+    const how = knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force);
+    how.react = react;
+    // Its AI goes on running while gore has it on its feet (stage 4a). The balancer has no animation for it to lead.
+    how.led = DevFlags.physAi && !DevFlags.balancer;
+    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how);
   }
 
   /**
    * A stagger that turns into a fall. Where the player can see it, the body goes onto its muscles now, in the stagger it was
    * just given, and loses its balance physically (`STUMBLE_EXTRA`); anywhere else, or if gore has no room, it staggers on
-   * its animation and is knocked down `FALL_LEAD_MIN` to `FALL_LEAD_MAX` seconds later (`fall`), as before.
+   * its animation and is knocked down `FALL_LEAD_MIN` to `FALL_LEAD_MAX` seconds later (`fall`), as before. True if gore took it.
    */
-  private fallFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile | null, roll?: number, point?: THREE.Vector3, force?: number): void {
+  private fallFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile | null, roll?: number, point?: THREE.Vector3, force?: number, react?: React): boolean {
     const lead = rand(FALL_LEAD_MIN, FALL_LEAD_MAX);
     if (profile && this.seenStanding(e)) {
       _fall.copy(dir).setY(0);
       if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
-      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force))) return;
+      const how = knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force);
+      how.react = react;
+      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how)) return true;
     }
     e.fallIn = lead;
     e.fallStrength = strength;
     e.fallBone = bone;
+    return false;
   }
 
   /** Wounds: nothing hit him, he has simply stopped being able to stand. He goes over the way he was facing. */
@@ -2418,8 +2566,13 @@ export class DamageModel {
     if (how?.stumble) {
       _stumble.seconds = how.stumble;
       _stumble.budget = how.budget;
+      _stumble.led = how.led === true && how.budget !== undefined;
+      // A co-op guest's copy stays on its feet until the host says its own has fallen.
+      _stumble.told = _stumble.led && !this.facts;
+      _stumble.keep = false;
       o.stumble = _stumble;
-    } else o.stumble = undefined;
+      o.react = how.react;
+    } else o.stumble = o.react = undefined;
     o.cost = undefined;
     o.strength = this.strengthOf(e);
     o.roll = how?.roll;
@@ -2441,8 +2594,28 @@ export class DamageModel {
       e.fallIn = 0;
       return false;
     }
+    // Led (stage 4a): gore has the bones and the enemy is still in the fight. Its stagger, its reel and its place stay the
+    // AI's, as on a stagger the animation plays, and gore's body follows them (`EnemyManager.syncPhysical`).
+    const down = ctx.gore.downed(e.char);
+    if (down?.led) {
+      e.physical = true;
+      e.bodyStrength = down.strength;
+      e.fallIn = 0;
+      return true;
+    }
+    this.offFeet(e);
+    return true;
+  }
+
+  /**
+   * Gore has the body and it is off its feet, or about to be: nothing here moves or poses it until it comes back. Also for a
+   * led body that has lost its feet by itself (stage 4a, `EnemyManager.syncPhysical`): from there the body is the truth.
+   */
+  offFeet(e: Enemy): void {
     if (e.attack) finishAttack(e, this.w, true);
     if (e.pinned) dropOff(e);
+    e.physical = false;
+    e.bodyStrength = 1;
     e.downed = true;
     e.airborne = true;
     e.ballistic = false;
@@ -2451,7 +2624,47 @@ export class DamageModel {
     e.reel.set(0, 0, 0);
     e.push.set(0, 0, 0);
     e.velocity.set(0, 0, 0);
-    return true;
+  }
+
+  /**
+   * A round, or a further stagger, on a body gore has on its feet with its AI still running (stage 4a). It lands on the
+   * body itself, costs it `cost` of what it has left to stay up with (the share of its health the hit took), and the
+   * animation it follows takes the flinch and the hand to the wound (`react`). With a `budget` it is a hard stagger: the
+   * body has no more left than a fresh one would have to catch it with.
+   */
+  private hitLed(e: Enemy, d: DamageInfo, bone: number, force: number, cost: number, react: React, budget?: number): void {
+    const m = this.m;
+    const o = m.knockOptions;
+    // A blast reaches the body by itself (`Physics.radialImpulse`), and fire and shock push nothing.
+    if (AREA_TYPES.has(d.type)) o.impulses = undefined;
+    else {
+      const i = m.knockImpulses[0]!;
+      i.bone = bone;
+      i.point.copy(d.point);
+      i.impulse.copy(d.dir).multiplyScalar(force);
+      i.torque = d.ragdollTorque;
+      o.impulses = m.knockImpulses;
+    }
+    o.impact = undefined;
+    o.topple = undefined;
+    o.knockout = false;
+    if (budget !== undefined) {
+      _stumble.seconds = StandTuning.maxSeconds;
+      _stumble.budget = budget;
+      _stumble.led = true;
+      _stumble.told = !this.facts;
+      _stumble.keep = false;
+      o.stumble = _stumble;
+    } else o.stumble = undefined;
+    o.react = react;
+    o.cost = cost;
+    o.strength = this.strengthOf(e);
+    o.roll = undefined;
+    const wound = m.knockWound;
+    wound.bone = bone;
+    wound.point.copy(d.point);
+    o.wound = wound;
+    this.w.ctx.gore.knockdown(e.char, o);
   }
 
   /** It keeps taking hits on the floor, and every one lands on the body as it lies. */
@@ -2467,7 +2680,7 @@ export class DamageModel {
     o.impact = undefined;
     o.topple = undefined;
     o.knockout = false;
-    o.stumble = undefined;
+    o.stumble = o.react = undefined;
     o.cost = cost;
     o.strength = this.strengthOf(e);
     o.roll = undefined;
@@ -2507,7 +2720,11 @@ export class DamageModel {
     const anim = e.char.anim;
     if (dir && anim.stumble) {
       dir = this.towardWeakLeg(e, dir);
+      // On its muscles (stage 4a) the ragdoll has the root: the stumble reads its yaw, so it is put where the animation
+      // stands for the call.
+      const led = e.physical && this.w.ctx.gore.present?.(e.char) === true;
       anim.stumble(dir, strength, bone);
+      if (led) this.w.ctx.gore.unpresent?.(e.char);
       const speed = reel * (1 + strength * REEL_GAIN);
       e.reel.x += dir.x * speed;
       e.reel.z += dir.z * speed;

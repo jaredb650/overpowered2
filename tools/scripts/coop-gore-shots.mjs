@@ -35,7 +35,7 @@ const CASES = {
   shotgunPointBlank: { gun: 'shotgun', kind: 'trooper', range: 2.2, hold: 60, settle: 1500, bullets: true, dies: true },
   explosive: { gun: 'rocket', kind: 'husk', range: 11, hold: 60, settle: 2200, dies: true },
   sword: { gun: 'sword', kind: 'husk', range: 1.9, hold: 120, settle: 1800, dies: true },
-  limb: { gun: 'shotgun', kind: 'trooper', range: 3, aim: 'legL', hold: 60, settle: 1600, health: 6000, pools: 1, bullets: true, severs: true },
+  limb: { gun: 'ultramag', kind: 'trooper', range: 5, aim: 'footL', hold: 60, settle: 1600, health: 6000, pools: 1, bullets: true, severs: true },
   headshotKill: { gun: 'harrow', kind: 'husk', range: 8, aim: 'head', hold: 60, settle: 1500, health: 30, bullets: true, dies: true, head: true },
 };
 
@@ -66,18 +66,21 @@ function record() {
   wrap(gore, 'sever', { before: char => [uidOf(char), !gore.owns(char) || !!gore.downed(char)], after: (cut, [uid, living], _char, region) => { if (cut) note(living ? 'sever' : 'corpseCut', { uid, region }); } });
   wrap(gore, 'knockdown', { before: char => [uidOf(char), !!gore.downed(char)], after: (ok, [uid, was]) => { if (ok && !was) note('knockdown', { uid }); } });
   for (const death of ['ragdoll', 'collapse', 'headshot', 'gib', 'slice', 'vaporize']) wrap(gore, death, { before: char => note('death', { uid: uidOf(char), how: death }) });
-  // A round into the dead is each screen's own (corpses lie where that screen's gore left them), and the blood it knocks
-  // out is that corpse's: tagged with the body it came from, so a stray pellet of the shot under test that meets an older
-  // case's corpse on one screen is not counted as blood from the body under test. (It was: the "limb" case aims low, the
-  // earlier cases' dead lie round the same spot, and about one full run in nine a watcher counted two puffs too many.)
-  let corpse;
+  // Corpse-ray hits are local to this page. A later pellet can hit a freshly cut limb on this screen alone.
+  let localBodyHit = false;
+  let bodyUid;
   const hitCorpse = gore.damageCorpse;
   gore.damageCorpse = function (hit, damage) {
-    const was = corpse;
-    corpse = hit?.handle?.char ? uidOf(hit.handle.char) : undefined;
-    try { return hitCorpse.call(this, hit, damage); } finally { corpse = was; }
+    const wasLocal = localBodyHit;
+    const wasUid = bodyUid;
+    localBodyHit = true;
+    bodyUid = hit?.handle?.char ? uidOf(hit.handle.char) : undefined;
+    try { return hitCorpse.call(this, hit, damage); }
+    finally { localBodyHit = wasLocal; bodyUid = wasUid; }
   };
-  for (const fx of ['bloodPuff', 'bloodHit', 'bloodSpray', 'bloodMist']) wrap(ctx.fx, fx, { before: () => note(fx, corpse === undefined ? undefined : { uid: corpse }) });
+  for (const fx of ['bloodPuff', 'bloodHit', 'bloodSpray', 'bloodMist']) wrap(ctx.fx, fx, {
+    before: () => note(fx, localBodyHit ? { uid: bodyUid, localBodyHit: true } : undefined),
+  });
   wrap(ctx.fx, 'impact', { before: (_p, _n, surface) => { if (surface === 'armor') note('armourSparks'); } });
   const HEARD = /^(bullet_body|machine_hit|impact_armor|ricochet|limb_sever|limb_rip|headshot|headshot_crack|headshot_puff|hit_marker|hit_marker_head|hit_marker_kill|hit_confirm|hit_punch|gib_squelch|vox_scream|armour_stopped|armour_through|armour_broken|plate_destroyed)$/;
   wrap(ctx.audio, 'play', { before: id => { if (HEARD.test(id)) note('sound', { id }); } });
@@ -114,7 +117,8 @@ const read = (page, uid) => page.evaluate(uid => {
     bloodDelayMs: fired && firstBlood ? Math.round(firstBlood.t - fired.t) : null,
     wounds: of('wound').length, severity: Math.round(of('wound').reduce((sum, e) => sum + e.severity, 0) * 1000) / 1000,
     shooterEye: of('wound').filter(e => e.from).length,
-    puffs: of('bloodPuff').length, bloodHits: of('bloodHit').length, sprays: of('bloodSpray').length, mists: of('bloodMist').length, armourSparks: of('armourSparks').length,
+    puffs: of('bloodPuff').filter(e => !e.localBodyHit).length, corpsePuffs: of('bloodPuff').filter(e => e.localBodyHit).length,
+    bloodHits: of('bloodHit').length, sprays: of('bloodSpray').length, mists: of('bloodMist').length, armourSparks: of('armourSparks').length,
     knockdowns: of('knockdown').length, severs: of('sever').map(e => e.region).sort(), corpseCuts: of('corpseCut').map(e => e.region).sort(), deaths: of('death').map(e => e.how),
     sounds: of('sound').map(e => e.id), markers: of('marker').map(e => e.kind),
     ownHits: of('evt:hit').length, ownKills: of('evt:killed').length, ownSevers: of('evt:severed').length, killSoon: of('evt:hit').filter(e => e.killSoon).length,
@@ -138,8 +142,7 @@ async function shoot(page, uid, region, hold, sleep) {
       if (index >= 0) {
         enemy.char.root.updateMatrixWorld(true);
         target = new V().setFromMatrixPosition(enemy.char.bones[index].matrixWorld);
-        // A bone's origin is its joint: a little down the thigh, the middle of the skull.
-        if (region.startsWith('leg')) target.y -= 0.18;
+        if (region.startsWith('foot')) enemy.char.bones[index].localToWorld(target.set(0, -0.04, 0.11));
         if (region === 'head') target.y += 0.08;
       }
     }

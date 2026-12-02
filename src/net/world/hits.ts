@@ -27,6 +27,7 @@ import { COOP_FEEL } from '../feel';
 import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
+import { moveKitImpact } from '../../gore/surface';
 import { packFacts, packHit, packKill, unpackFacts, unpackHit, unpackKill, unpackNack, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
 import { ENEMY_IDS, REGIONS, type Vec } from './wire';
@@ -45,7 +46,11 @@ export type HitEvent =
    */
   | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
-  | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit };
+  | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
+  /** A long bone stripped. The point and direction in the hit are in the struck bone's frame. */
+  | { t: 'strip'; uid: number; d: WireHit }
+  /** A living trunk opened. The round's two torso bits carry the decision. */
+  | { t: 'torsoOpen'; u: number; d: WireHit };
 
 /** A guest's own hits still unanswered. A ring this long: an answer older than that many hits is not waited for. */
 const PENDING = 1024;
@@ -121,6 +126,15 @@ export class Hits implements WorldModule {
   /** `credit` is built first: its `enemy:killed` listener has named the killer before this one sends the death. */
   constructor(private readonly w: WorldContext, private readonly replicas: Replicas, private readonly credit: Credit, private readonly claims: Claims) {
     if (w.hosting) {
+      w.listen('enemy:stripped', ({ enemy, damage }) => {
+        const bone = damage.bone === undefined ? undefined : enemy.char.bones[damage.bone];
+        if (!bone) return;
+        bone.updateWorldMatrix(true, false);
+        const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+        const point = damage.point.clone().applyMatrix4(inv);
+        const dir = damage.dir.clone().transformDirection(inv);
+        w.send({ t: 'strip', uid: enemy.uid, d: packHit({ ...damage, point, dir }) });
+      });
       w.listen('enemy:hit', event => this.hitOut(event.enemy as Enemy, event.damage, event.result));
       w.listen('enemy:killed', event => {
         const by = this.credit.slot(event.enemy.uid);
@@ -136,7 +150,9 @@ export class Hits implements WorldModule {
     w.router.guest('hitfx', value => this.hitfxIn(value));
     w.router.guest('ack', (value, _from, now) => this.ackIn(value, now));
     w.router.guest('nack', (value, _from, now) => this.nackIn(value, now));
+    w.router.guest('strip', value => this.stripIn(value));
     w.router.guest('sever', value => this.severIn(value));
+    w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -155,6 +171,8 @@ export class Hits implements WorldModule {
     const shooter = this.claims.applying;
     const h = Math.round(enemy.health * 10), a = Math.round(enemy.armor * 10);
     const f = packFacts(w.manager.model.found);
+    // A permanent wound needs to reach every guest, including the shooter who only predicted the ordinary hit.
+    if (damage.torso === 'blowout' && !result.killed) w.send({ t: 'torsoOpen', u: enemy.uid, d: packHit(damage) });
     if (shooter === null) {
       w.send({ t: 'hitfx', u: enemy.uid, by: this.shooterSlot(), h, a, f, d: packHit(damage) });
       return;
@@ -303,6 +321,9 @@ export class Hits implements WorldModule {
     // A whole death played ahead for this hit, and the host says the enemy lives: brought back (and counted).
     if (sure === 'kill' && value.k !== 1 && Number.isFinite(value.h) && value.h > 0 && this.foretold.get(value.u)?.claim === value.c) this.undoDeath(value.u);
     const facts = unpackFacts(value.f, this.facts);
+    // A bore or a worse wound this hit held back on a body wearing plates (gore's `holdOpen`) is drawn now the host says the
+    // round got in; one a plate stopped is never drawn. Before the checks below: a killing round's hole goes on the corpse.
+    if (facts && facts.stop === 'none') ctx.gore.openTold?.(value.c);
     if (!facts || !enemy.alive || this.replicas.enemy(value.u) !== enemy) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
@@ -408,10 +429,28 @@ export class Hits implements WorldModule {
     if (!damage || !facts) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
+    moveKitImpact(enemy.char, damage.bone, damage.surface, damage.point);
     const result = manager.showDamage(enemy, damage, facts, this.eyeOf(value.by));
     // The world's own (bleeding, fire, a fall) has no round to land.
     if (!WORLD_SOURCES.includes(damage.source) && damage.source !== 'burn') ctx.combat.remoteHit?.(enemy, damage, result);
     this.seen.shown++;
+  }
+
+  private stripIn(value: Extract<HitEvent, { t: 'strip' }>): void {
+    const enemy = this.replicas.enemy(value.uid) ?? this.foretold.get(value.uid)?.body;
+    if (!enemy) {
+      this.replicas.whenSeen(value.uid, () => this.stripIn(value));
+      return;
+    }
+    if (enemy.uid !== value.uid) return;
+    const { char } = enemy;
+    const damage = unpackHit(value.d, char.rig.bones.length);
+    const bone = damage?.bone === undefined ? undefined : char.bones[damage.bone];
+    if (!damage || !bone) return;
+    bone.updateWorldMatrix(true, false);
+    damage.point.applyMatrix4(bone.matrixWorld);
+    damage.dir.transformDirection(bone.matrixWorld);
+    this.w.ctx.gore.stripLimb?.(char, damage);
   }
 
   private severIn(value: Extract<HitEvent, { t: 'sever' }>): void {
@@ -428,6 +467,14 @@ export class Hits implements WorldModule {
     if (mine) ctx.combat.severConfirm?.(damage.point);
     else if (enemy.def?.machine !== true) ctx.audio.play('limb_rip', { position: damage.point });
     this.seen.severs++;
+  }
+
+  private torsoOpenIn(value: Extract<HitEvent, { t: 'torsoOpen' }>): void {
+    const enemy = this.replicas.enemy(value.u);
+    if (!enemy) { this.replicas.whenSeen(value.u, () => this.torsoOpenIn(value)); return; }
+    if (!enemy.alive || this.replicas.dead.has(value.u)) return;
+    const damage = unpackHit(value.d, enemy.char.rig.bones.length);
+    if (damage?.torso === 'blowout') this.w.ctx.gore.blowOut?.(enemy.char, damage);
   }
 
   private killIn(value: Extract<HitEvent, { t: 'kill' }>): void {
@@ -585,6 +632,14 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
   out.source = d.source;
   out.region = d.region;
   out.bone = d.bone;
+  if (d.surface) {
+    const surface = out.surface ?? { point: new THREE.Vector3(), normal: new THREE.Vector3(), part: -1, mask: 0 };
+    surface.point.copy(d.surface.point);
+    surface.normal.copy(d.surface.normal);
+    surface.part = d.surface.part;
+    surface.mask = d.surface.mask;
+    out.surface = surface;
+  } else out.surface = undefined;
   out.load = d.load;
   out.pierces = d.pierces;
   out.armorPiercing = d.armorPiercing;
@@ -603,4 +658,4 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', strip: 'fact', torsoOpen: 'fact' };

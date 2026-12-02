@@ -20,6 +20,11 @@ export interface StumpLook {
   look?: 'fresh' | 'dead';
   /** Burnt black and dry, swapped in by `charKit` when a body burns past the char threshold. */
   charred?: boolean;
+  /**
+   * A torn limb (limbs.ts): its muscle is drawn as fibres standing apart, dark between them, with pale threads of sinew
+   * through it. The head and neck stumps are cut across the grain and keep the plain look.
+   */
+  limb?: boolean;
 }
 
 export type StumpPatch = <T extends THREE.MeshStandardMaterial>(m: T) => T;
@@ -29,6 +34,7 @@ export interface StumpMaterialMeta {
   head: THREE.Color;
   look: 'fresh' | 'dead';
   charred: boolean;
+  limb: boolean;
   patch?: StumpPatch;
 }
 
@@ -48,6 +54,7 @@ uniform vec3 uStumpNeck;
 uniform vec3 uStumpHead;
 uniform float uStumpDead;
 uniform float uStumpChar;
+uniform float uStumpLimb;
 float stumpHeight = 0.0;
 float stumpFold = 0.0;
 float stumpWet = 0.0;
@@ -91,6 +98,13 @@ const FRAG_COLOR = /* glsl */ `
   float bundle = stumpNoise(sp * 85.0);
   diffuseColor.rgb *= 1.0 + vStumpTis.x * (grain * 0.34 + bundle * 0.22);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.3, 0.22), vStumpTis.x * smoothstep(0.62, 0.95, bundle * grain + 0.35) * 0.22);
+  // Torn along the grain (a limb): the fibres stand apart with dark between them, and pale sinew runs through in threads.
+  float torn = uStumpLimb * vStumpTis.x;
+  float strand = stumpNoise(vec3(sp.x * 470.0, sp.y * 26.0, sp.z * 470.0) + warp * 0.9);
+  float cleft = smoothstep(0.1, -0.55, strand);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.2, 0.06, 0.08), torn * cleft * 0.85);
+  float sinew = smoothstep(0.7, 0.92, stumpNoise(vec3(sp.x * 250.0 + 9.0, sp.y * 15.0, sp.z * 250.0) + warp * 0.5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.42, 0.36), torn * sinew * 0.5);
   // Bone: pitted, and stained where blood has soaked into it.
   float pit = stumpNoise(sp * 210.0);
   float stain = smoothstep(0.05, 0.6, stumpNoise(sp * 46.0 + 7.0) + 0.25 * pit);
@@ -99,7 +113,8 @@ const FRAG_COLOR = /* glsl */ `
   // Anything wet is uneven: thicker and darker in places.
   float film = stumpNoise(sp * 120.0 + 11.0);
   diffuseColor.rgb *= 1.0 - wet * 0.16 * film;
-  stumpHeight = -sulcus * 1.4 - vStumpTis.w * smoothstep(0.86, 0.98, fold2) * 0.6 + vStumpTis.x * (grain * 0.13 + bundle * 0.03) + vStumpTis.z * pit * 0.5 + wet * film * 0.1;
+  stumpHeight = -sulcus * 1.4 - vStumpTis.w * smoothstep(0.86, 0.98, fold2) * 0.6 + vStumpTis.x * (grain * 0.13 + bundle * 0.03) + vStumpTis.z * pit * 0.5 + wet * film * 0.1
+    + torn * (0.7 * sinew - 0.9 * cleft);
   // Blood over a dry surface: run down in streaks, its edge ragged, thick and dark in places.
   float run = 0.6 * stumpNoise(vec3(sp.x * 75.0, sp.y * 11.0, sp.z * 75.0)) + 0.4 * stumpNoise(vec3(sp.x * 210.0, sp.y * 34.0, sp.z * 210.0));
   float edge = 0.5 + 0.42 * run;
@@ -162,7 +177,7 @@ export function stumpMaterialInfo(material: THREE.Material): StumpMaterialMeta |
 registerCharredResolver(material => {
   const meta = materialMeta.get(material);
   if (!meta || meta.charred) return null;
-  return stumpMaterial({ neck: meta.neck, head: meta.head, look: meta.look, charred: true }, meta.patch);
+  return stumpMaterial({ neck: meta.neck, head: meta.head, look: meta.look, charred: true, limb: meta.limb }, meta.patch);
 });
 
 /**
@@ -175,7 +190,8 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   const head = new THREE.Color(look.head);
   const dead = look.look === 'dead' ? 1 : 0;
   const charred = look.charred ? 1 : 0;
-  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${charred}`;
+  const limb = look.limb ? 1 : 0;
+  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${charred}|${limb}`;
   let bucket = unpatchedCache;
   if (patch) {
     let foundBucket = patchedCaches.get(patch);
@@ -196,6 +212,7 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
     uStumpHead: { value: head },
     uStumpDead: { value: dead },
     uStumpChar: { value: charred },
+    uStumpLimb: { value: limb },
   };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -213,7 +230,7 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   };
   m.customProgramCacheKey = () => 'op2-stump';
   const out = patch ? (patch(m) ?? m) : m;
-  materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), patch });
+  materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), limb: Boolean(look.limb), patch });
   bucket.set(key, out);
   return out;
 }

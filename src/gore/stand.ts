@@ -9,6 +9,7 @@
  * mid-stride. `?stand=0` switches all of it off.
  */
 import { clamp, lerp, smoothstep } from '../core/math';
+import { DevFlags } from '../core/devflags';
 import type { LimbStrength } from './muscles';
 
 export const StandTuning = {
@@ -40,6 +41,12 @@ export const StandTuning = {
   stableGap: 0.1,
   /** Seconds the animation takes to blend out of the pose it is handed back in. */
   standBlend: 0.25,
+  /**
+   * The most flinch the animation it follows is given at the hit that put it here (`KnockdownOptions.react`): a rifle
+   * round's (`FLINCH_FLOOR.mid` in damage.ts). A heavier round's is in its stagger already, and the full 1.5 to 1.7 on top
+   * of the hardest stagger took a sixth to a quarter of them off their feet (gore.md, "On its feet").
+   */
+  flinchMost: 1.05,
   /**
    * The whiplash at impact: arms, spine and head restart this weak at a hit that changes the body's speed by `pinYieldFull`,
    * in proportion for less, and come back to `holdDrive` over `rampSeconds`.
@@ -83,6 +90,86 @@ export const StandTuning = {
   stepLength: 0.15,
   /** Metres the ground may differ under the two feet, or under the body as it goes. More is stairs or a ledge. */
   uneven: 0.15,
+  /**
+   * Led by its owner (gore overhaul 2, stage 4a; `KnockdownOptions.stumble.led`): the enemy goes on thinking, moving and
+   * shooting while its body is on its muscles, and the animation the body follows stands where the AI has it
+   * (`Gore.steer`). Its strength is `Stand.support`, and nothing here runs on a clock.
+   *
+   * The 0.3 m rule: the AI's place is the truth while the hips are within `knockOut` (0.3 m) of the animation's. Past that
+   * the strength drains, at `gapDrain` a second once they are `gapFull` away, so the body is let go over about a third of
+   * a second and not on a frame; `gapLost` away it is gone at once. When the strength is `spent` the body is the truth: it
+   * falls where it is, as a knockdown.
+   */
+  gapFull: 0.45,
+  gapLost: 0.6,
+  gapDrain: 3,
+  /** Strength comes back at `regain` a second, once the stagger is over and `regainAfter` seconds have gone by with no hit. */
+  regain: 0.6,
+  regainAfter: 0.35,
+  /**
+   * What the strength lets the AI do (`aimFrom`, `moveFrom`, `moveFull`): under `aimFrom` no aimed fire, under `moveFrom` no
+   * moving on purpose, and from there to `moveFull` it walks at a growing share of its speed.
+   */
+  aimFrom: 0.5,
+  moveFrom: 0.3,
+  moveFull: 0.6,
+  /**
+   * Handed back to plain animation: strength back to `calmStrength`, hips within `stableGap` of the animation's, the line
+   * from hips to chest within `calmTilt` radians of it and the body moving within `calmSpeed` m/s of it, for `stableHold`.
+   */
+  calmStrength: 0.97,
+  calmTilt: 0.2,
+  calmSpeed: 0.6,
+  /** Seconds the animation takes to blend out of the pose a led body is handed back in: it never stopped walking. */
+  ledBlend: 0.3,
+  /**
+   * A co-op guest's copy (`stumble.told`): only the host's word takes it off its feet, so its strength never goes under this
+   * by itself, and it never loses its footing to its own physics.
+   */
+  toldFloor: 0.4,
+  /** How loose the upper body hangs with no strength left, as a share of `holdDrive`: what is left of it sways. */
+  ledSlack: 0.55,
+  /**
+   * Always on its muscles (stage 4b, `?alwayson=0` for 4a). A resting strength under 1 (`Stand.rest`: on fire, dazed) is
+   * where the strength comes back to, and a strength over it sinks to it at `restSink` a second.
+   */
+  restSink: 1.2,
+  /**
+   * Share of a hit's flinch the animation a body on its muscles follows is given (`CollapseDrive.react`). 0 with stage 4b:
+   * the round lands on the real body, which loosens where it was struck (`limbSlack`), and no spring in the animation adds
+   * a second, made-up flinch on top. 1 is stage 4a's.
+   */
+  animFlinch: DevFlags.alwaysOn ? 0 : 1,
+  /**
+   * A round on a body on its muscles loosens the part it struck (stage 4b): that joint's drive drops by `limbSlack` (and its
+   * parent's by half that) plus `limbSlackPerDv` for each m/s the hit gave the body, at most `limbSlackMost`, and comes back
+   * over `limbSlackSeconds`. An arm shot hangs and swings for a moment; a chest shot folds the trunk a little.
+   */
+  limbSlack: DevFlags.alwaysOn ? 0.35 : 0,
+  limbSlackPerDv: 0.6,
+  limbSlackMost: 0.8,
+  limbSlackSeconds: 0.45,
+  /**
+   * Shaking (`Stand.shake`, a burning man): pulses across random joints of the arms, spine and head, `trembleRate` a second
+   * at full shake, each turning its joint at up to `trembleSpin` rad/s.
+   */
+  trembleRate: 14,
+  trembleSpin: 7,
+  /**
+   * Feet on the real floor (stage 4b, gore's `floorFeet`): rate, 1/s, a planted foot's target eases onto a new floor under
+   * it (a foot in the air takes it at once), and the most the floor under a foot may differ from its owner's, in metres:
+   * past `floorStep` it is a ledge, not a stair.
+   */
+  floorRate: 14,
+  floorStep: 0.45,
+  /**
+   * The edge of a blast on a body on its muscles for good (stage 4b, gore's `throwFromBlast`): per share of a full throw
+   * (`MuscleTuning.blastFull`) it costs `blastCost` of its strength and unpins it as a hit changing its speed by `blastDv`
+   * m/s would; it is pushed by `blastPush` of the throw. With nothing left it is thrown, as any stumbling body.
+   */
+  blastCost: 1.5,
+  blastDv: 2,
+  blastPush: 0.35,
 };
 
 /** The budget a hit of this strength, 0..1, leaves a body to catch itself with. */
@@ -114,6 +201,23 @@ export class Stand {
   still = 0;
   /** It has caught itself, and gore hands it back. */
   caught = false;
+  /** Its owner is still running it (`StandTuning.gapFull`): its strength comes back, and no clock ends it. */
+  led = false;
+  /** Led: the stagger that put it here, or a later one, is still playing. Catch steps cost, and nothing comes back yet. */
+  reeling = true;
+  /** Led, on a co-op guest: it falls on the host's word alone (`StandTuning.toldFloor`). */
+  told = false;
+  /** Led: seconds it has been calm (`StandTuning.calmStrength`). */
+  calm = 0;
+  /** Led: it stays on its muscles when it is calm (stage 4b's always-physical bodies; `GoreSystem.keepStanding`). */
+  keep = false;
+  /**
+   * Led: the strength it rests at, 0..1 (stage 4b; `GoreSystem.loosen`): 1 for a body nothing ails; lower on fire or dazed.
+   * Its strength comes back to this and no further, and sinks to it if it is over.
+   */
+  rest = 1;
+  /** Led: how much it shakes, 0..1 (a burning man): pulses across the joints of its arms, spine and head (`StandTuning.trembleRate`). */
+  shake = 0;
 
   constructor(public budget: number) {}
 
@@ -133,8 +237,27 @@ export class Stand {
   }
 
   footfall(): void {
+    // Led and out of its stagger, a footfall is a step it means to take: walking costs nothing.
+    if (this.led && !this.reeling) return;
     this.steps++;
     this.budget -= StandTuning.perStep;
+  }
+
+  /**
+   * Taken onto its muscles with no hit (stage 4b's always-physical bodies): nothing was loosened, nothing is reeling, and it
+   * is held at full strength from the first frame, where it looks as its animation does.
+   */
+  steady(): void {
+    this.loose = 0;
+    this.since = StandTuning.regainAfter;
+    this.reeling = false;
+    this.steps = 0;
+  }
+
+  /** Led: its owner says whether it is still staggering. Out of the stagger its catch steps are forgotten. */
+  reel(on: boolean): void {
+    if (this.reeling && !on) this.steps = 0;
+    this.reeling = on;
   }
 
   /** How well its weight is over its feet, 1 to 0, from the capture point error in steps. */
@@ -143,18 +266,43 @@ export class Stand {
     return 1 - clamp((err - t.balanceFrom) / (t.giveUp - t.balanceFrom));
   }
 
-  /** Once a frame, with the last reading of its balance. */
-  advance(dt: number, err: number): void {
+  /**
+   * Once a frame, with the last reading of its balance. `gap` is how far the hips are from the animation's, in metres for a
+   * man-sized body: only a led body reads it (the 0.3 m rule, `StandTuning.gapFull`).
+   */
+  advance(dt: number, err: number, gap = 0): void {
     const t = StandTuning;
     this.since += dt;
     this.yielded = Math.max(0, this.yielded - dt / t.pinRegain);
-    const want = clamp(Math.min(this.budget, this.balance(err)));
+    if (this.led) {
+      const far = clamp((gap - t.knockOut) / (t.gapFull - t.knockOut));
+      const rest = clamp(this.rest);
+      if (far > 0) this.budget -= t.gapDrain * far * dt;
+      else if (this.budget > rest) this.budget = Math.max(rest, this.budget - t.restSink * dt);
+      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(rest, this.budget + t.regain * dt);
+      if (this.told) this.budget = Math.max(this.budget, t.toldFloor);
+    }
+    // Led and out of any stagger (stage 4b), its owner carries its weight where it walks it: only the budget holds it back.
+    const steady = this.led && !this.reeling && DevFlags.alwaysOn;
+    const want = clamp(steady ? this.budget : Math.min(this.budget, this.balance(err)));
     this.support += (want - this.support) * (1 - Math.exp(-t.supportRate * dt));
   }
 
-  /** What arms, spine and head are driven at: loose at the hit, then holding. */
+  /** What arms, spine and head are driven at: loose at the hit, then holding. Led, as slack as its strength is low. */
   get upper(): number {
     const t = StandTuning;
-    return lerp(lerp(t.holdDrive, t.startDrive, this.loose), t.holdDrive, clamp(this.since / t.rampSeconds));
+    const hold = this.led ? t.holdDrive * lerp(t.ledSlack, 1, clamp(this.support)) : t.holdDrive;
+    return lerp(lerp(hold, t.startDrive, this.loose), hold, clamp(this.since / t.rampSeconds));
   }
+}
+
+/** Led (stage 4a): may a body of this strength aim and fire? (`StandTuning.aimFrom`) */
+export function mayAim(strength: number): boolean {
+  return strength >= StandTuning.aimFrom;
+}
+
+/** Led (stage 4a): the share of its speed a body of this strength may move at on purpose, 0..1 (`StandTuning.moveFrom`). */
+export function moveShare(strength: number): number {
+  const t = StandTuning;
+  return clamp((strength - t.moveFrom) / (t.moveFull - t.moveFrom));
 }

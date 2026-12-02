@@ -23,6 +23,7 @@ import { reactToCall, setReactedInSay } from './chatter/listeners';
 import { VOICED, clipFor } from './chatter/voices';
 import type { Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
+import { burnMuted } from '../burnt';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
@@ -56,6 +57,15 @@ const DISCIPLINED: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'set', 'playerHit', 'rocketOut', 'hold',
   'contactReport', 'copy', 'status',
 ]);
+/**
+ * Gore overhaul 2, stage 3d: a man on fire or badly burnt (enemies/burnt.ts) says none of his normal lines, ever again:
+ * no reload calls, no callouts, no snide remarks, on the radio or off it. He screams and sobs instead (audio/burnVoices.ts).
+ * Others may still talk about him. THE HOOK for the screamed lines to come (Breeze TTS, after the owner approves a script):
+ * put a concept here, give it rows with the criterion `burnt: true` in chatter/lines.json and the concept's normal rows
+ * `burnt: false` (`facts.flags.burnt` is set for a burnt speaker), so a burnt man says the screamed rows and nothing else.
+ * Empty until then, so a burnt man says nothing at all.
+ */
+export const BURN_LINES_HOOK: ReadonlySet<CommsKind> = new Set<CommsKind>([]);
 /** A man's own pain cuts whatever he was saying. */
 const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying', 'limbLost', 'artery', 'gut', 'downed', 'plateGone']);
 /** Lines that bring an answer from another man in the squad, after the call has been said. */
@@ -254,6 +264,8 @@ export class Comms {
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
     // A hole in the lung or the throat takes the voice with it, and a man in an ambush is not going to give it away.
     if (s?.injuries.mute || s?.silent) return;
+    const burnt = !!s && burnMuted(s.e);
+    if (burnt && !BURN_LINES_HOOK.has(kind)) return;
     if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return;
     if (now < (this.kindAt.get(kind) ?? 0)) return;
     const deadSnap = dead ? snapDead(dead, s) : null;
@@ -278,6 +290,7 @@ export class Comms {
     facts.role = s?.role ?? null;
     facts.flags.leader = s?.isLeader ?? false;
     facts.flags.buddy = buddies;
+    facts.flags.burnt = burnt;
     // A man nobody learned the name of goes down as "man down", unless it is his buddy or the leader saying it.
     const canNameDead = !!deadSnap && deadSnap.name >= 0 && (deadSnap.known || buddies || facts.flags.leader || deadSnap.wasLeader) && (!voiced || deadSnap.nick >= 0);
     facts.flags.dead = canNameDead;
@@ -413,7 +426,7 @@ export class Comms {
   relay(text: string, s: Soldier | null, who: string | null, clip: string | null = null, radio = false): void {
     const { w, line } = this;
     const now = w.now;
-    if (this.deaf || s?.injuries.mute || s?.silent || (s && !s.e.alive)) return;
+    if (this.deaf || s?.injuries.mute || s?.silent || (s && !s.e.alive) || (s && burnMuted(s.e))) return;
     if (radio && this.textDuplicate(text, SAME_RELAY_TEXT_GAP, now)) return;
     if (s) {
       const prev = this.talks.get(s.squad);

@@ -5,6 +5,112 @@
 
 `/?map=range` alone resolves to the swarm's contract. **Use `/?map=range&contract=outpost`** to shoot a man on the Test Range.
 
+## Precise bullet hits
+
+**`?preciseHits=0`** restores capsule hits, region-based plate coverage and the old marks. The default uses the triangles of
+the displayed skin and fitted armour for bullet and pellet rays. A hole keeps the point on its triangle in the model's rest
+pose, so a bent arm or a turning torso keeps the hole where it was hit. The same point is sent to the host and to observers.
+Damage, plate wear, deaths and limb loss still go by the host. A plate or helmet gets the existing metal decal attached to the
+piece and the impact flash at contact. A plate only soaks the shot if its mesh was struck.
+
+A fresh hole keeps its own centre. At 32 marks, the smallest old paint or hole makes room, favouring an older one when sizes
+tie. The far skinned body draws the same wound marks as paint. A body already packed into the distant corpse batch comes back
+out when shot. Particle and audio budgets are independent of writing the mark.
+
+On the Test Range, 1,096 scripted combat rays per build at 3 and 52 m, across Trooper, Husk, a plated Trooper and Brute.
+The shots included standing, walking, staggering and ragdoll poses, and 72 successive shots on one Husk. The probe compares
+the contact on the drawn mesh with the centre of the wound on that mesh or the recorded metal mark, before the body moves.
+
+| Result | Old | Precise |
+|---|---:|---:|
+| Missed marks | 596 (54.4%) | 0 |
+| Marks over 2 cm away | 152 | 0 |
+| Median / worst distance among marks | 0.41 / 65.48 cm | both under 1 mm |
+
+Of the 596 missing centres, 472 used the far material, 50 wound slots did not project onto skin, and 74 landed under visible
+kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were over 2 cm from the visible contact.
+The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
+The host wrote the same entry point within a millimetre in the two-player proof.
+
+### What the skin ray costs
+
+The skin ray (`raySkin`, `src/gore/surface.ts`) finds the exact posed triangle a round strikes. Testing every triangle of
+every body near a pellet cost 45 ms a shotgun blast into a crowd; `d38155ad` culled by bone (10.5 ms). The performance pass
+(gore overhaul 2) makes it cheap without giving up any exactness:
+
+- **Per geometry, at load** (`prepareSkinRay`, called by `CharacterLibrary` for every level of detail with and without
+  stump caps): the triangles sorted under the bone that leads them, then split in halves until a cluster holds 24 or fewer.
+  Each cluster keeps its rest box and the most each other bone weighs on it; each bone keeps the rest box of every vertex it
+  weighs on. 186 geometries of 31 bodies took about 0.6 s here in all, about 20 ms a body kind.
+- **Per pose, only when a ray comes near** (`PosedVertices`, one per mesh and geometry, so a body changing level of detail
+  keeps its own): the whole body's box (each bone's rest box carried by that bone), then, if the ray goes through it, every
+  cluster's box where the pose puts it. A cluster's box is its rest box carried by its leading bone, grown on each axis by
+  the most the other bones can pull a blended vertex from there (weight times the difference of the two bones' transforms over
+  the box) and by the weights' byte rounding. That is a true bound for any pose, including a limb collapsed by a cut, a fold
+  and a ragdoll bent double, so nothing is guessed and no body falls back to the full test.
+- **Per ray:** the body's box, then the bones' boxes (each the box round its clusters'), then the clusters it passes, nearest
+  first, stopping once one starts past the nearest hit. Only those clusters' vertices are skinned (from the pose's bone
+  matrices, the raw attribute arrays, as three does it), each once a pose, shared by every pellet and round that frame.
+- `EnemyManager.raycast` with precise hits tests the living nearest along the ray first and stops at the first whose reach
+  starts past the nearest hit so far: a pellet into a crowd tests the man it strikes, not everyone behind him.
+
+`SkinRayTuning.cull = false` is the full test and `fastSkin = false` skins as three does, for checks. The result is the same
+triangle and point as the full test: 9,000 rays at walking, staggering, dead, burnt and cut bodies of six kinds found the
+same point every time (0 mismatches, 0 mm), and 600 rays into a crowd of 20 picked the same man at the same point as
+testing every body. The placement probe (1,280 shots at 3 and 52 m on walking, staggering, dead, burnt and cut Troopers,
+Husks, plated Troopers and Brutes) marked every hit, worst 0.0003 cm off the visible impact, as before. Co-op is unchanged:
+the guest sends the same rest-pose point, and the host's ray finds the same triangle it did.
+
+Cost on the dev PC: the real trigger pull (`Weapons.shootGun`, every pellet through `Combat.fireRay`, wounds, blood and
+marks) timed on the CPU with 20 bodies walking and 4 corpses at their feet on the Test Range, 118 pulls a build and setting,
+the builds taken in turn on a machine shared with a co-op suite:
+
+| Over `?preciseHits=0`, median / 95th percentile | Before `d38155ad` | `d38155ad` | Now |
+|---|---:|---:|---:|
+| Shotgun blast (6 pellets) | +43.2 / +85.1 ms | +8.8 / +17.3 ms | +0.7 / +1.7 ms |
+| Gimlet round | +19.1 / +36.4 ms | +2.4 / +5.7 ms | +0.3 / +0.9 ms |
+| SMG round | +21.4 / +36.9 ms | +1.9 / +4.5 ms | +0.2 / +0.6 ms |
+
+With `?preciseHits=0` a blast costs 1.7 ms median here. Not measured on the M1 (about twice these on its CPU).
+
+### Armour hit marks
+
+**`?armourMarks=0`** restores the one pale metal mark for every round (and the raw rim round holes in baked kit). The default
+gives a plate or helmet a mark by the round that struck it, at the precise contact, never blood. `armourMarkOf`
+(`src/gore/surface.ts`) picks it; the pictures are five cells of the decal sheet from `CELL.armour` (38 to 42,
+`armourMark` in `src/render/materials/decalAtlas.glsl.ts`):
+
+| Round | Mark | Decal across |
+|---|---|---|
+| Rifle rounds (Gimlet, Harrow, Flail, Bodkin; anything 31 to 99 damage) | A dent with a raised lip, bare scratched steel in it, the paint chipped off round it to the dark primer, pale scuffs thrown out | 7 to 10 cm, by damage |
+| Armour-piercing load | The same dent punched through, steel petals torn up round the hole | 7 cm |
+| Ultra Mag, Judge, Sabot, Awl, Stakegun, Gaff, Piledriver, Lance, or 100 damage and up | A deep crater with a rolled lip, kinked hairline cracks out of it, paint lifted along them | 10.5 cm; Hyper Mag 14, Sabot and Lance 15 |
+| SMG, Rivet, Autoraffica, Metalstorm, or 30 damage and less | A grey splash of flattened lead over a shallow dent, flecks thrown past | 7 to 7.5 cm |
+| Shotgun pellets | The same lead splash, small | 4.5 cm |
+| A blast's splinters (`explosive`) | Soot and blistered paint with bright splinter pocks | 16 cm |
+
+The mark fills about half its decal. Every mark is lit from above in its own colour (`armourLight`): a mark a few cm across is
+only a few texels of baked normal, and the drawn light is what makes a dent read as a dent. Decals lay it upright for that.
+
+The marks live in their own ring of the decal buffer, `armour` (640 slots, `src/render/Decals.ts`, `addArmourMark`), so wall
+holes never wipe them. Each is held in its piece's own space and placed again each frame the piece moves: it stays on through
+ragdolls, flies with a plate knocked off whole, hides with a hidden piece (and in the far corpse batch) and is cleared when
+the pooled piece goes to another body (`clearDecalAnchor`). A piece keeps 12 (`ARMOUR_MARKS_PIECE`) and a body 32 over all
+its pieces (`ARMOUR_MARKS_BODY`, as many as its skin keeps wounds); the oldest gives way. A piece standing still costs one
+compare of its matrix. Sparks and the armour sound on the hit are as before. Co-op: every screen picks the mark from the hit it
+already has (source, type, damage, load, and force for the Hyper Mag), so nothing new goes on the wire.
+
+Baked kit on the skin (a Trooper's vest panels, a Brute's suit) is not a separate piece: a round through it is a wound like any
+other, but the character shader (`OP2_KIT_HOLES` in `src/characters/material.ts`) draws its rim as kit, by the vertex's
+detail kind. Painted plate (the "metal" kind) is punched: a broken lip of bare steel in torn petals, paint chipped round it.
+Cloth (the "weave" kind) tears: frayed threads over the cut, a grey ring where the round wiped through. Blood soaks kit 45%
+less widely than skin round a hole. The blood that runs down a vest (`bloodSurface`) is not changed.
+
+Measured on the Test Range (`tools/scripts/armour-marks-bench.mjs`): 20 plated Troopers idling (every piece moving every
+frame), 480 marks: the decal pass under 0.1 ms a frame (90th percentile 0.1 ms), game CPU a frame 4.1 to 4.9 ms with or
+without (run-to-run noise). Pictures: `tools/scripts/armour-marks.mjs` (cases `trooper-plate`, `trooper-helmet`,
+`brute-plate`, `trooper-ap`, `trooper-vest`; `?armourMarks=0` names them `old`).
+
 ## Public API
 
 ```ts
@@ -111,6 +217,18 @@ rules, which did not change:** how a limb looks as its pool is spent (torn skin 
 (`docs/notes/enemies.md`, "The limp goes with the look"); and how blood and bared flesh dry on the living's kit, the
 dead and the floor together (`docs/notes/gore.md`, "One look"). What a round does to a limb (the wear it takes, when it
 gives, the conditions in the table above) is as it was.
+
+**Since gore overhaul 2, stage 1 (2026-12-02), what is under a man's skin is a layer of its own**
+(`docs/notes/characters.md`, "The layer under the skin"): a rebuilt inner body (bones that read, shaped muscle, a skull
+with jaw and teeth, hands, feet) in a raw and a charred look, and four calls that open the skin on to it
+(`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Nothing in this note's rules calls them and nothing
+here changed: a zone, a condition and a limb's wear are as they were. `?underskin=0` gives the old inner body.
+
+**Stage 2b (2026-12-02)** drives them from hits, on top of everything here (`docs/notes/gore.md`, "Strips, bores and a
+chest that gets worse"; `src/gore/openings.ts`): a mid-limb strip takes a band off to the bone, a piercing round (Sabot,
+Lance rail, Ultra Mag and its Hyper Mag barrel, AP ammo) bores a hole you can see through, and a blown-open chest gets
+worse with each heavy hit into it until a cavity goes clean through. A man's zones, conditions and health are not
+touched by any of it: it is what is seen. `?openwounds=0` turns it off.
 
 ## Tuning
 

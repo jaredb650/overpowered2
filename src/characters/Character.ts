@@ -1,16 +1,21 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
-import type { CharacterInstance, SeveredLimb, WoundHit } from '../core/contracts';
+import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { Organ } from './anatomy/build';
+import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
+import { clearDecalAnchor } from '../render/Decals';
+import { SurfaceWoundBook } from './surfaceWounds';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
+import { insideBodies } from './insideCap';
 import type { ArchetypeDef } from './archetypes';
 import { charredVariant, FIRE_REACH, unburntVariant } from './material';
 
@@ -59,8 +64,13 @@ export interface ArchetypeData {
   woundDiscardMaterial: THREE.Material;
   /** Vertex-colour material for the far LOD. */
   farMaterial: THREE.Material;
+  farWoundMaterial?: THREE.Material;
   /** What is under the skin, shared by every body of this archetype. Null for machines, which get dents. */
   interior: THREE.BufferGeometry | null;
+  /** The same at the next level of detail, about a third of the triangles. Without one nothing under the skin is drawn there. */
+  interiorFar?: THREE.BufferGeometry | null;
+  /** Each limb segment's flesh radius by humanoid bone (anatomy/build.ts, `measureBody`): how thick a limb is where it is stripped. */
+  flesh?: Float32Array | null;
   /** Surface-walking topology for Overgrowth-style dynamic blood dripping (null for machines or UV-less models). */
   walkMesh?: WalkMesh | null;
   /** Shared pooled DataArrayTexture for dynamic character blood stains. */
@@ -95,6 +105,7 @@ function poseSum(bones: readonly THREE.Bone[]): number {
 const _wornProps: THREE.Object3D[] = [];
 let _poseChain = new Uint8Array(64);
 const SURFACE_EPS = 1e-4;
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 function makeBones(a: ArchetypeData): THREE.Bone[] {
   const out: THREE.Bone[] = [];
@@ -132,6 +143,80 @@ const m = new THREE.Matrix4();
 const n = new THREE.Vector3();
 const u = new THREE.Vector3();
 const spec = newWoundSpec();
+const openSpec = newOpenSpec();
+
+/** The bone below each limb segment that can be stripped to the bone, by humanoid bone: the band runs along the line between them. */
+const SEGMENT_END: Partial<Record<number, number>> = {
+  [H.upperArmL]: H.foreArmL, [H.foreArmL]: H.handL, [H.upperArmR]: H.foreArmR, [H.foreArmR]: H.handR,
+  [H.thighL]: H.shinL, [H.shinL]: H.footL, [H.thighR]: H.shinR, [H.shinR]: H.footR,
+};
+
+/** A world point on `bone` in the body's bind space, in `v`: world to bone local, then one add (bind rotations are identity). */
+function toBind(a: ArchetypeData, bone: THREE.Bone, boneIndex: number, point: THREE.Vector3): void {
+  bone.updateWorldMatrix(true, false);
+  m.copy(bone.matrixWorld).invert();
+  v.copy(point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
+}
+
+/**
+ * Opens the skin of a body (gore overhaul 2, stage 1; anatomy/open.ts): what the three calls on a body and on a loose
+ * limb share. Nothing on a machine, on anything that is not a humanoid, or with the layer switched off (`?underskin=0`).
+ */
+function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number): boolean {
+  if (!bone || !a.interior || a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
+  toBind(a, bone, boneIndex, point);
+  const o = openSpec;
+  o.depth = depth; o.char = char; o.ragged = ragged;
+  const end = SEGMENT_END[boneIndex];
+  if (shape === OpenShape.band && end !== undefined && a.flesh) {
+    // A band right round the limb: its middle on the bone's own line, nearest the point, kept off the joints at each
+    // end, and its ends square to the bone.
+    const from = a.bindPositions[boneIndex]!, to = a.bindPositions[end]!;
+    u.copy(to).sub(from);
+    const length = u.length();
+    u.divideScalar(length || 1);
+    const half = Math.min(size, length * 0.36);
+    const along = Math.min(Math.max(n.copy(v).sub(from).dot(u), half + length * 0.1), length - half - length * 0.1);
+    o.shape = OpenShape.band;
+    o.cx = from.x + u.x * along; o.cy = from.y + u.y * along; o.cz = from.z + u.z * along;
+    o.hx = u.x * half; o.hy = u.y * half; o.hz = u.z * half;
+    o.radius = a.flesh[boneIndex]!;
+    v.set(o.cx, o.cy, o.cz);
+    o.regions = woundRegions(a, boneIndex, half);
+    book.add(o);
+    return true;
+  }
+  o.cx = v.x; o.cy = v.y; o.cz = v.z;
+  o.radius = size;
+  if (shape === OpenShape.bore && dir) {
+    // A tunnel along the shot's line, from outside where it went in to past the far side of the body. It starts 14 cm
+    // out (stage 2b; stage 1 had 6): the point is on the hit capsule, and gear baked into the skin (a Trooper's pack)
+    // stands farther out than that.
+    n.copy(dir).transformDirection(m);
+    const lead = 0.14;
+    const reach = Math.min(0.58, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12 + lead - 0.06);
+    o.shape = OpenShape.bore;
+    o.hx = n.x * reach * 0.5; o.hy = n.y * reach * 0.5; o.hz = n.z * reach * 0.5;
+    o.cx += n.x * (reach * 0.5 - lead); o.cy += n.y * (reach * 0.5 - lead); o.cz += n.z * (reach * 0.5 - lead);
+  } else {
+    // A bite out of the body at the point, as deep as it is wide: its line runs in towards the bone under it (a limb's
+    // own, or the trunk's middle at that height).
+    o.shape = OpenShape.patch;
+    const from = a.bindPositions[boneIndex]!;
+    if (end !== undefined) {
+      u.copy(a.bindPositions[end]!).sub(from);
+      const t = Math.min(1, Math.max(0, n.copy(v).sub(from).dot(u) / (u.lengthSq() || 1)));
+      n.copy(from).addScaledVector(u, t).sub(v);
+    } else if (boneIndex <= H.head) n.set(-v.x, 0, from.z - v.z);
+    else n.copy(from).sub(v);
+    if (n.lengthSq() < 1e-6) n.set(0, 0, -1);
+    n.normalize().multiplyScalar(size * 0.5);
+    o.hx = n.x; o.hy = n.y; o.hz = n.z;
+  }
+  o.regions = woundRegions(a, boneIndex, size);
+  book.add(o);
+  return true;
+}
 
 /** Which parts of the rig a wound on `bone` can touch. A wound at a shoulder or a hip reaches across the joint. */
 function woundRegions(a: ArchetypeData, bone: number, radius: number): number {
@@ -151,19 +236,25 @@ function woundRegions(a: ArchetypeData, bone: number, radius: number): number {
 }
 
 /** Puts a wound given in world space into a body's bind space. `v` is left on its centre. */
-function placeWound(a: ArchetypeData, book: WoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
+function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
   // World to bone local, then bone local to bind space: bind rotations are identity, so that is one add.
-  bone.updateWorldMatrix(true, false);
-  m.copy(bone.matrixWorld).invert();
-  v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
-  n.copy(hit.dir).transformDirection(m);
+  const surface = DevFlags.preciseHits && hit.surface?.part === -1 ? hit.surface : undefined;
+  if (surface) {
+    v.copy(surface.point);
+    n.copy(surface.normal).negate();
+  } else {
+    bone.updateWorldMatrix(true, false);
+    m.copy(bone.matrixWorld).invert();
+    v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
+    n.copy(hit.dir).transformDirection(m);
+  }
   spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze ? WoundKind.dent : hit.kind) as WoundKindId;
   spec.nx = n.x; spec.ny = n.y; spec.nz = n.z;
   spec.radius = hit.radius;
   spec.depth = hit.depth;
   spec.ragged = hit.ragged;
   spec.reach = hit.reach ?? 0;
-  spec.regions = woundRegions(a, boneIndex, hit.radius);
+  spec.regions = surface?.mask ?? woundRegions(a, boneIndex, hit.radius);
   const def = a.rig.bones[boneIndex]!;
   const boneLimit = (def.hit?.radius ?? 0.06) * (def.region === 'head' ? 0.8 : 1.5);
   spec.limit = hit.maxRadius !== undefined ? Math.min(boneLimit, hit.maxRadius) : boneLimit;
@@ -175,7 +266,7 @@ function placeWound(a: ArchetypeData, book: WoundBook, bone: THREE.Bone, boneInd
     spec.hx = spec.hy = spec.hz = 0;
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
-  book.add(spec);
+  book.add(spec, surface !== undefined);
 }
 
 interface AttachedProp {
@@ -211,8 +302,29 @@ export function farGeometryFor(mesh: THREE.Mesh): THREE.BufferGeometry {
   return mesh.geometry;
 }
 
-/** From this LOD on, nothing under the skin is drawn. */
-const INSIDE_LOD = 1;
+/**
+ * From this LOD on, nothing under the skin is drawn: the far level, which paints what is open on the skin instead. The
+ * level before it draws the inner body's own lower level of detail (`ArchetypeData.interiorFar`); an archetype without
+ * one (the old inner body, `?underskin=0`) stops a level sooner, as it always did.
+ */
+const insideLod = (a: ArchetypeData): number => (a.interiorFar ? FAR_LOD : 1);
+
+/** A wound this wide shows enough of what is under it (ribs, a lung) to be worth the full inner body. */
+const WIDE_WOUND = 0.045;
+
+/**
+ * Which inner body an opened body draws. The full one (about 28,000 triangles) only up close and only where there is
+ * something to see it through: skin that is open (a strip, a bore, a patch, a burn) or a wide crater. A body with
+ * nothing but bullet holes draws the lighter one (about 11,000, near what the old inner body was) at any distance:
+ * through a hole two centimetres wide they cannot be told apart, and most opened bodies in a fight are that.
+ */
+function insideGeometry(a: ArchetypeData, lod: number, opens: OpenBook, book: WoundBook, full = true): THREE.BufferGeometry {
+  if (!a.interiorFar) return a.interior!;
+  if (lod >= 1 || !full) return a.interiorFar;
+  if (opens.any) return a.interior!;
+  for (let i = 0; i < book.count; i++) if (book.kind(i) === WoundKind.crater && book.radius(i) >= WIDE_WOUND) return a.interior!;
+  return a.interiorFar;
+}
 
 function makeInside(a: ArchetypeData, skeleton: THREE.Skeleton): THREE.SkinnedMesh {
   const inside = new THREE.SkinnedMesh(a.interior!, a.interiorMaterial!);
@@ -384,6 +496,8 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   const fx = d[fire]!, fy = d[fire + 1]!, fz = d[fire + 2]!;
   const caught = d[fire + 3]! > 0.5;
   const eaten = s.a.interior ? d[fire + 5]! : 0;
+  // Burnt flesh shrinks, as the skin's vertex stage pulls it in (anatomy/glsl.ts, BURN_SHRINK_VERTEX).
+  const shrink = DevFlags.burnLook && d[params + 2]! <= 1 ? burnShrinkAmount(eaten) : 0;
   const dry = Math.min(1, Math.max(0, d[fire + 7]!));
   const worn = s.a.interior && d[s.extras + EXTRA_INFO * 4 + 3]! > 0;
   const wearAt = s.extras + EXTRA_WEAR * 4;
@@ -392,6 +506,11 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   const uvScale = uvArr instanceof Uint16Array ? 1 / 65535 : 1;
   const wounds = s.a.interior ? s.wounds : 0;
   const w0 = s.extras + EXTRA_WOUNDS * 4;
+  // Where the skin is open (anatomy/open.ts): painted, and a stripped band drawn in to the bone, as the far level has it.
+  const open0 = s.extras + EXTRA_OPEN * 4;
+  const opens = s.a.interior && DevFlags.underSkin ? Math.min(Math.round(d[open0]!), MAX_OPENS) : 0;
+  // Fire's opening, from where it caught and every burn point (anatomy/glsl.ts, `fireOpenAt`).
+  const fireOpens = !!s.a.interior && DevFlags.underSkin && (d[open0 + 1]! > 0.004 || d[s.extras + EXTRA_BURN * 4 + 1]! > 0);
   const n = far.verts.length;
   const live = farLive.length >= n ? farLive : (farLive = new Uint8Array(n));
   const e = farE;
@@ -435,11 +554,53 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
       e[9] += bm[o + 12]! * w; e[10] += bm[o + 13]! * w; e[11] += bm[o + 14]! * w;
     }
     const x = src[i * 3]!, y = src[i * 3 + 1]!, z = src[i * 3 + 2]!;
-    const v = (vertex + slot[k]!) * 3;
-    out.position[v] = e[0]! * x + e[3]! * y + e[6]! * z + e[9]!;
-    out.position[v + 1] = e[1]! * x + e[4]! * y + e[7]! * z + e[10]!;
-    out.position[v + 2] = e[2]! * x + e[5]! * y + e[8]! * z + e[11]!;
     const nx = nrm[i * 4]!, ny = nrm[i * 4 + 1]!, nz = nrm[i * 4 + 2]!;
+    let sx = x, sy = y, sz = z;
+    if (shrink > 0) {
+      let pull = 0;
+      for (let j = 0; j < 4; j++) {
+        const b = si[i * 4 + j]!;
+        if (b < BURN_SHRINK.length) pull += BURN_SHRINK[b]! * (sw[i * 4 + j]! / 255);
+      }
+      pull *= shrink * burnShrinkLump(x, y, z) * (mat[i * 4 + 1]! > 127 ? 0.2 : 1) / (Math.hypot(nx, ny, nz) || 1);
+      sx -= nx * pull; sy -= ny * pull; sz -= nz * pull;
+    }
+    // Openings: how open this vertex is, how charred what shows there is, and a stripped band's pinch.
+    let openAt = 0;
+    let openChar = 0;
+    if (opens > 0) {
+      let top = 0;
+      for (let j = 1; j < 4; j++) if (sw[i * 4 + j]! > sw[i * 4 + top]!) top = j;
+      const tb = si[i * 4 + top]!;
+      const bit = tb <= H.head ? 1 : tb <= H.handL ? 2 : tb <= H.handR ? 4 : tb <= H.footL ? 8 : tb <= H.footR ? 16 : 31;
+      for (let q = 0; q < opens; q++) {
+        const o = open0 + (OPEN_HEAD_TEXELS + q * OPEN_TEXELS) * 4;
+        const code = Math.floor(d[o + 11]!);
+        if ((code & bit) === 0) continue;
+        const dx = x - d[o]!, dy = y - d[o + 1]!, dz = z - d[o + 2]!;
+        const hl = Math.hypot(d[o + 4]!, d[o + 5]!, d[o + 6]!);
+        const ax = hl > 1e-4 ? d[o + 4]! / hl : 0, ay = hl > 1e-4 ? d[o + 5]! / hl : 1, az = hl > 1e-4 ? d[o + 6]! / hl : 0;
+        const along = hl > 1e-4 ? dx * ax + dy * ay + dz * az : 0;
+        const band = code >> 5 === OpenShape.band;
+        const t = band ? along : Math.min(hl, Math.max(-hl, along));
+        const rx = dx - ax * t, ry = dy - ay * t, rz = dz - az * t;
+        const rl = Math.hypot(rx, ry, rz);
+        const r = d[o + 7]!;
+        const inside = band ? Math.min(hl - Math.abs(along), r * BAND_SIDE - rl) : r - rl;
+        if (inside <= 0) continue;
+        const depth = d[o + 8]!;
+        const deep = Math.min(depth, OpenDepth.skin) + (depth - Math.min(depth, OpenDepth.skin)) * Math.min(1, inside / Math.min(0.04, Math.max(0.012, r * 0.45)));
+        if (deep > openAt) { openAt = deep; openChar = d[o + 10]!; }
+        if (band && depth > OpenDepth.muscle && rl > r * 0.42) {
+          const pull = (rl - r * 0.42) * smooth(0, 0.03, inside) * (mat[i * 4 + 1]! > 127 ? 0.33 : 1) / rl;
+          sx -= rx * pull; sy -= ry * pull; sz -= rz * pull;
+        }
+      }
+    }
+    const v = (vertex + slot[k]!) * 3;
+    out.position[v] = e[0]! * sx + e[3]! * sy + e[6]! * sz + e[9]!;
+    out.position[v + 1] = e[1]! * sx + e[4]! * sy + e[7]! * sz + e[10]!;
+    out.position[v + 2] = e[2]! * sx + e[5]! * sy + e[8]! * sz + e[11]!;
     const ox = e[0]! * nx + e[3]! * ny + e[6]! * nz;
     const oy = e[1]! * nx + e[4]! * ny + e[7]! * nz;
     const oz = e[2]! * nx + e[5]! * ny + e[8]! * nz;
@@ -510,6 +671,17 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
       const depth = (eaten * 0.8 - from * 0.4 - 0.35) * 1.3;
       if (depth > through) { through = depth; cooked = 0.95; }
     }
+    // Skin open (material.ts, OPEN_DRIVER, as it paints where no hole can be cut): muscle, then bone; fire's is charred.
+    // Plate does not burn open, but for a skull-faced body's face gear (anatomy/glsl.ts, `op2FirePlate`).
+    if (fireOpens && (mat[i * 4 + 1]! <= 127 || (DevFlags.burnAway && d[open0 + 2]! < 0.5 && y > d[open0 + 3]! + HEAD_GEAR_ABOVE_NECK))) {
+      // The burnt face that keeps its mask (anatomy/open.ts, `BurntFace`) is in it: the head's skin does not burn open.
+      const fo = fireOpenAt(d, s.extras, x, y, z);
+      if (fo > openAt) { openAt = fo; openChar = 1; }
+    }
+    if (openAt > OpenDepth.skin) {
+      const depth = 0.11 + (0.64 - 0.11) * smooth(OpenDepth.skin, OpenDepth.muscle + 0.12, openAt);
+      if (depth > through) { through = depth; cooked = openChar; }
+    }
     let gone = 0;
     if (through > -0.1) {
       const bruise = smooth(-0.1, 0, through) * 0.72;
@@ -571,6 +743,7 @@ export class Character implements CharacterInstance {
   readonly mesh: THREE.SkinnedMesh;
   readonly anim: PooledAnimation;
   readonly severed = new Set<GoreRegion>();
+  readonly strippedLimbs = new Map<number, number>();
 
   readonly allBones: THREE.Bone[];
   readonly skeleton: THREE.Skeleton;
@@ -591,9 +764,11 @@ export class Character implements CharacterInstance {
   private readonly standInBones = new Set<number>();
   private flash = 0;
   private flashAt = 0;
-  private readonly book: WoundBook;
+  private readonly book: SurfaceWoundBook;
   /** How far through its skin each region is (anatomy/wear.ts). Only a humanoid with flesh under its skin wears. */
   private readonly worn: WearBook;
+  /** Where its skin is open on to what is under it (anatomy/open.ts). */
+  private readonly opens: OpenBook;
   private readonly breaks: FracturePose;
   /** Null until a wound opens this body. */
   inside: THREE.SkinnedMesh | null = null;
@@ -607,6 +782,9 @@ export class Character implements CharacterInstance {
   private bonesFrozen = false;
   /** Hits taken per bone that did not break it on their own, so sustained fire gets there too. */
   readonly stress: Float32Array;
+  readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
+  /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
+  private fullInside = true;
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -655,7 +833,7 @@ export class Character implements CharacterInstance {
     this.hidden = new Uint8Array(this.allBones.length);
     this.stress = new Float32Array(rigCount);
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
-    this.book = new WoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
+    this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
     });
@@ -663,6 +841,11 @@ export class Character implements CharacterInstance {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;
     });
+    this.opens = new OpenBook(this.data, this.extras + EXTRA_OPEN * 4, () => {
+      this.skeletonDirty = true;
+    });
+    // Where the face begins, for the burnt face that keeps its mask (anatomy/open.ts, `BurntFace`).
+    if (a.def.rig === 'humanoid') this.opens.neck = a.bindPositions[H.neck]!.y;
     this.anim = createAnimator(a.def, this);
     this.breaks = new FracturePose(a.rig, this.bones);
     // Wrapped here so a break holds through every animator, whatever it writes and however often it runs.
@@ -751,6 +934,13 @@ export class Character implements CharacterInstance {
           this.activeCaps.delete(cap);
         }
       }
+      // A torn stump mounted where this limb left (gore/stumps/limbs.ts) goes when the limb is back.
+      for (let i = this.props.length - 1; i >= 0; i--) {
+        const p = this.props[i]!;
+        if (!p.untilReset || p.object.userData.limbStumpOf !== b) continue;
+        p.object.removeFromParent();
+        this.props.splice(i, 1);
+      }
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
@@ -817,24 +1007,113 @@ export class Character implements CharacterInstance {
     return this.worn.amount(region);
   }
 
-  /** Whether anything on this body needs the wounded program: a wound, worn skin, or skin burnt through. */
+  /**
+   * Strips a limb to the bone (gore overhaul 2, stage 1): a band right round the limb segment `boneIndex` (an upper
+   * arm, a forearm, a thigh or a shin), centred as near the world point as the segment allows and `half` metres either
+   * side of it. The skin and the muscle go, the bones stay, the ends are ragged and the skin there is drawn in to the
+   * flesh. A second band on the same segment that touches the first becomes one with it. On any other bone it is a
+   * patch of that size instead. `depth` is an `OpenDepth` (default: to the bone); `char` 0 raw to 1 charred. Returns
+   * false if this body cannot be opened (a machine, or `?underskin=0`). Each screen opens its own bodies: nothing is sent.
+   */
+  stripLimb(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth: number = OpenDepth.toBone, char = 0): boolean {
+    if (this.hidden[boneIndex]) return false;
+    const band = SEGMENT_END[boneIndex] !== undefined;
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, band ? OpenShape.band : OpenShape.patch, worldPoint, null, half, depth, char, 0.85));
+  }
+
+  /**
+   * Bores a hole right through the body: a tunnel `radius` metres wide along `worldDir` from the world point where the
+   * round went in, a little wider where it comes out. Skin, muscle, organs and bone go along it, and the far side is
+   * cut, so there is daylight through it. `depth` under `OpenDepth.through` leaves the bone (or, lower, the muscle) in it.
+   */
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through): boolean {
+    if (this.hidden[boneIndex]) return false;
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, 0.6));
+  }
+
+  /**
+   * Opens a patch of skin: a ball of the body `radius` metres round a world point on the skin, to `depth` (an
+   * `OpenDepth`: to the muscle, to the bone, or through). A call whose point lies inside a patch already there grows that
+   * one (the wider radius, the deeper depth, the higher char), so a burn point is one patch called again as it spreads.
+   */
+  openPatch(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth: number = OpenDepth.toMuscle, char = 0): boolean {
+    if (this.hidden[boneIndex]) return false;
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8));
+  }
+
+  /**
+   * Fire's driver of the same layer: how far the fire has burnt the skin open, 0 to 1, in holes that spread from where
+   * the fire caught (`setBurnOrigin`; with none, everywhere at once). The skin and the clothes go, plate stays, and the
+   * inner body shows charred and shrunken: at 0.3 holes where it caught, at 0.6 most of the skin there and half of it
+   * at the far end of the body, at 1 all of it. Charred flesh never leaves a clean skeleton (anatomy/interior.ts). It
+   * is apart from `setBurn` (the char on the skin) and `setBurnThrough` (the paint and the shrink): drive it after them.
+   */
+  setBurnOpen(amount: number): void {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin) return;
+    if (Math.abs(this.opens.fire - amount) <= SURFACE_EPS) return;
+    this.opens.fire = amount;
+    this.skeletonDirty = true;
+    this.showWounds();
+  }
+
+  get burnOpen(): number {
+    return this.opens.fire;
+  }
+
+  /**
+   * Which of the two burnt faces this body shows when fire opens its skin (anatomy/open.ts, `BurntFace`): the charred
+   * skull with its teeth bared, or the mask melted into the face. Pick it from the enemy's id with `burntFaceFor(uid)`,
+   * so every co-op screen shows the same face with nothing sent. A reused body goes back to the skull. Stage 3a: call
+   * this when the body catches fire, take the helmet (and goggles, respirator) off it as the fire opens the head, and the
+   * face shows through `setBurnOpen` with nothing more.
+   */
+  setBurntFace(face: BurntFaceId): void {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin || this.opens.face === face) return;
+    this.opens.face = face;
+    this.skeletonDirty = true;
+    this.showWounds();
+  }
+
+  get burntFace(): BurntFaceId {
+    return this.opens.face;
+  }
+
+  /** How many openings its skin carries (not counting fire's). */
+  get openings(): number {
+    return this.opens.count;
+  }
+
+  private opened(did: boolean): boolean {
+    if (did) {
+      this.skeletonDirty = true;
+      this.showWounds();
+    }
+    return did;
+  }
+
+  /** Whether anything on this body needs the wounded program: a wound, worn skin, skin burnt through, or an opening. */
   private get marked(): boolean {
-    return this.book.count > 0 || this.worn.most > 0 || this.burnThrough > 0;
+    return this.book.count > 0 || this.worn.most > 0 || this.burnThrough > 0 || this.opens.any;
+  }
+
+  /** Whether there is a hole in its skin to draw the inside through: a wound that cut, or an opening. */
+  private get holed(): boolean {
+    return this.book.open > 0 || this.opens.any;
   }
 
   private skinMaterialFor(lodIndex: number): THREE.Material {
-    if (lodIndex >= FAR_LOD) return this.a.farMaterial;
+    if (lodIndex >= FAR_LOD) {
+      return DevFlags.preciseHits && this.book.count > 0 ? this.a.farWoundMaterial ?? this.a.farMaterial : this.a.farMaterial;
+    }
     if (!this.marked) return this.a.material;
-    return this.book.open > 0 ? this.a.woundDiscardMaterial : this.a.woundMaterial;
+    return this.holed ? this.a.woundDiscardMaterial : this.a.woundMaterial;
   }
 
   /** Puts the body on the wounded program, with its inside if it has been opened. */
   private showWounds(): void {
     if (!this.marked) return;
-    if (this.mesh.material !== this.a.farMaterial) {
-      this.mesh.material = this.book.open > 0 ? this.a.woundDiscardMaterial : this.a.woundMaterial;
-    }
-    if (this.book.open === 0 || !this.a.interior) return;
+    this.mesh.material = this.skinMaterialFor(this.lod);
+    if (!this.holed || !this.a.interior) return;
     if (!this.inside) {
       this.inside = makeInside(this.a, this.skeleton);
       this.backing = makeBacking(this.a, this.mesh.geometry, this.skeleton);
@@ -842,15 +1121,31 @@ export class Character implements CharacterInstance {
       Object.defineProperty(this.inside, 'boundingSphere', this.cullSphere);
       Object.defineProperty(this.backing, 'boundingSphere', this.cullSphere);
       this.root.add(this.inside, this.backing);
+      insideBodies.push(this);
     }
     this.showInside(this.lod);
   }
 
-  /** Past `INSIDE_LOD` a hole is a few pixels of dark, which the backing alone gives it. */
+  /** On the scene, opened, drawing its inner body up close, with something to see the full one through (`rankInsides`). */
+  wantsFullInside(): boolean {
+    const inside = this.inside;
+    return inside !== null && inside.visible && this.root.parent !== null && this.lod < 1 && this.holed
+      && insideGeometry(this.a, this.lod, this.opens, this.book) === this.a.interior;
+  }
+
+  /** `rankInsides`' answer: the full inner body, or past the cap the lighter one. */
+  allowFullInside(full: boolean): void {
+    if (full === this.fullInside) return;
+    this.fullInside = full;
+    if (this.inside) this.inside.geometry = insideGeometry(this.a, this.lod, this.opens, this.book, full);
+  }
+
+  /** Past `insideLod` a hole is a few pixels of dark, which the backing alone gives it. */
   private showInside(lod: number): void {
     const open = lod < FAR_LOD;
     const casts = this.mesh.castShadow || this.backing!.castShadow;
-    this.inside!.visible = lod < INSIDE_LOD;
+    this.inside!.visible = lod < insideLod(this.a);
+    this.inside!.geometry = insideGeometry(this.a, lod, this.opens, this.book, this.fullInside);
     this.backing!.visible = open;
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !open;
@@ -885,6 +1180,11 @@ export class Character implements CharacterInstance {
     if (Math.abs(this.data[idx]! - next) <= SURFACE_EPS) return;
     this.data[idx] = next;
     this.skeletonDirty = true;
+  }
+
+  /** How wet the body is (`setBloodiness`), 0 for a machine. */
+  get bloodiness(): number {
+    return this.data[this.extras + EXTRA_PARAMS * 4]!;
   }
 
   /** Sets the pooled dynamic UV blood layer (`layer` is 1-based; 0 = clean/skip). Machines stay clean. */
@@ -942,15 +1242,152 @@ export class Character implements CharacterInstance {
   setBurnOrigin(boneIndex: number, worldPoint: THREE.Vector3): void {
     const o = this.extras + EXTRA_FIRE * 4;
     const bone = this.bones[boneIndex];
-    if (!bone || this.data[o + 3]! > 0) return;
+    if (!bone) return;
     // World to bone local, then bone local to bind space, as a wound is placed.
     bone.updateWorldMatrix(true, false);
     v.copy(worldPoint).applyMatrix4(m.copy(bone.matrixWorld).invert()).add(this.a.bindPositions[boneIndex]!);
+    // Caught already: somewhere new the fire touched is another place it eats in from (stage 3a), if it is far enough
+    // from the others to be a place of its own.
+    if (this.data[o + 3]! > 0) {
+      this.addBurnPoint(v.x, v.y, v.z);
+      return;
+    }
     this.data[o] = v.x;
     this.data[o + 1] = v.y;
     this.data[o + 2] = v.z;
     this.data[o + 3] = 1;
     this.skeletonDirty = true;
+  }
+
+  /**
+   * Another place the fire eats into the skin from (gore overhaul 2, stage 3a; anatomy/glsl.ts `EXTRA_BURN`), bind space.
+   * It opens from now on, on a clock of its own that catches up with the rest by the time the body is wholly burnt open.
+   * Ignored nearer than `BURN_POINT_GAP` to where it caught or to another point, and past `BURN_PLAIN` of them. True if it
+   * was kept.
+   */
+  private addBurnPoint(x: number, y: number, z: number): boolean {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
+    const d = this.data;
+    const o = this.extras + EXTRA_FIRE * 4;
+    if (Math.hypot(x - d[o]!, y - d[o + 1]!, z - d[o + 2]!) < BURN_POINT_GAP) return false;
+    const bh = this.extras + EXTRA_BURN * 4;
+    for (let i = 0; i < BURN_PLAIN; i++) {
+      const q = bh + (1 + i) * 4;
+      if (d[q + 3]! > 0.5) {
+        if (Math.hypot(x - d[q]!, y - d[q + 1]!, z - d[q + 2]!) < BURN_POINT_GAP) return false;
+        continue;
+      }
+      d[q] = x; d[q + 1] = y; d[q + 2] = z;
+      d[q + 3] = BurnPointCode.plain + Math.min(0.95, this.opens.fire);
+      d[bh] = Math.max(d[bh]!, i + 1);
+      this.skeletonDirty = true;
+      return true;
+    }
+    return false;
+  }
+
+  /** Places fire eats in from besides where it caught, 0 to `BURN_PLAIN`. */
+  get burnPoints(): number {
+    const bh = this.extras + EXTRA_BURN * 4;
+    let n = 0;
+    for (let i = 0; i < BURN_PLAIN; i++) if (this.data[bh + (1 + i) * 4 + 3]! > 0.5) n++;
+    return n;
+  }
+
+  /**
+   * A white phosphorus speck's hole (stage 3a, for 3c's specks; `slot` 0 to `BURN_SPECKS - 1`): the skin round the point
+   * `local` on `boneIndex` (in that bone's own space, metres, as gore/phosphorus.ts keeps a speck) is burnt open to the
+   * bone out to `radius` metres, ragged, whatever the rest of the body is doing. Call it again with a larger radius as
+   * it eats in; 0 takes it away. Flesh humanoids only.
+   */
+  setBurnSpeck(slot: number, boneIndex: number, local: THREE.Vector3, radius: number): void {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin) return;
+    if (slot < 0 || slot >= BURN_SPECKS || !this.bones[boneIndex]) return;
+    const d = this.data;
+    const bh = this.extras + EXTRA_BURN * 4;
+    const q = bh + (1 + BURN_PLAIN + slot) * 4;
+    const code = radius > 0.001 ? BurnPointCode.speck + radius : 0;
+    if (Math.abs(d[q + 3]! - code) <= 1e-4) return;
+    v.copy(local).add(this.a.bindPositions[boneIndex]!);
+    d[q] = v.x; d[q + 1] = v.y; d[q + 2] = v.z; d[q + 3] = code;
+    let used = 0, widest = 0;
+    for (let i = 0; i < BURN_POINTS; i++) {
+      const w = d[bh + (1 + i) * 4 + 3]!;
+      if (w > 0.5) used = i + 1;
+      if (w >= BurnPointCode.speck) widest = Math.max(widest, w - BurnPointCode.speck);
+    }
+    d[bh] = used;
+    d[bh + 1] = widest;
+    this.skeletonDirty = true;
+    if (widest > 0) this.showWounds();
+  }
+
+  /**
+   * How far fire has burnt the skin open, 0..1, at the bind-space point `up` metres above `boneIndex`'s joint (the skin
+   * shader's `op2FireOpen`, without its noise): the burnt face's headgear melts by it (gore/burnBody.ts).
+   */
+  fireOpenOver(boneIndex: number, up = 0): number {
+    const at = this.a.bindPositions[boneIndex];
+    if (!at || !this.a.interior || !DevFlags.underSkin) return 0;
+    // As the skull face would have it: the mask face's helmet melts off all the same, and its mask stays on under it.
+    return fireOpenAt(this.data, this.extras, at.x, at.y + up, at.z + 0.06, 0.5, false);
+  }
+
+  /** What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone, to put it back at reset. */
+  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }>();
+
+  private keepHeadgearBase(p: AttachedProp): void {
+    if (this.headgearBase.has(p.object)) return;
+    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone() });
+  }
+
+  /**
+   * The headgear on the head (a helmet, its goggles and respirator: one prop on the head bone) going soft in the fire,
+   * `k` 0..1 (stage 3a, gore/burnBody.ts): it sinks, slumps forward over the face and spreads as it sags. Props already
+   * off the head (shot off, shed) are left alone. Put back at reset.
+   */
+  meltHeadgear(k: number): void {
+    const head = H.head;
+    const t = Math.min(1, Math.max(0, k));
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
+      this.keepHeadgearBase(p);
+      const base = this.headgearBase.get(p.object)!;
+      const s = base.scale.x;
+      p.object.position.set(base.pos.x, base.pos.y - 0.022 * s * t, base.pos.z + 0.008 * s * t);
+      p.object.quaternion.copy(base.quat).multiply(q.setFromAxisAngle(X_AXIS, 0.14 * t));
+      p.object.scale.set(base.scale.x * (1 + 0.05 * t), base.scale.y * (1 - 0.12 * t), base.scale.z * (1 + 0.04 * t));
+    }
+  }
+
+  /**
+   * The melted headgear drops off the head: each prop still on the head bone is moved to the world where it hangs (into
+   * `out`, which is cleared), for gore to let fall. It stays one of his props, off its bone, as a helmet shot off does,
+   * and is put back on the head at reset. The count moved.
+   */
+  shedHeadgear(out: THREE.Object3D[]): number {
+    out.length = 0;
+    const head = H.head;
+    const world = this.root.parent;
+    if (!world) return 0;
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
+      this.keepHeadgearBase(p);
+      world.attach(p.object);
+      out.push(p.object);
+    }
+    return out.length;
+  }
+
+  /** Puts headgear that melted or fell back on the head as it was (reset). */
+  private restoreHeadgear(): void {
+    for (const [object, base] of this.headgearBase) {
+      if (object.parent !== this.bones[base.bone]) this.bones[base.bone]!.add(object);
+      object.position.copy(base.pos);
+      object.quaternion.copy(base.quat);
+      object.scale.copy(base.scale);
+    }
+    this.headgearBase.clear();
   }
 
   /**
@@ -1123,7 +1560,7 @@ export class Character implements CharacterInstance {
     this.mesh.geometry = set[i]!;
     // The last LOD indexes welded vertices, so its UVs are meaningless and it paints from vertex colour.
     this.mesh.material = this.skinMaterialFor(i);
-    if (this.inside) this.showInside(this.book.open > 0 ? i : FAR_LOD);
+    if (this.inside) this.showInside(this.holed ? i : FAR_LOD);
     // Attached props also have baked LODs (e.g. 70% fewer triangles at lod1); swap them alongside the body.
     for (let k = 0; k < this.props.length; k++) {
       const obj = this.props[k]!.object;
@@ -1143,12 +1580,13 @@ export class Character implements CharacterInstance {
   }
 
   /** Copies this instance's surface state onto a severed part, so wounds and burn follow the limb. */
-  copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook): void {
+  copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook, opens?: OpenBook): void {
     dst.set(this.data.subarray(this.extras, this.extras + EXTRA_TEXELS * 4), dstOffset);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
     book.adopt(this.book);
     worn.adopt(this.worn);
+    opens?.adopt(this.opens);
   }
 
   /** The material a baked copy of any body is drawn with (gore/far.ts): it shades from the vertices alone, so one does for all. */
@@ -1204,6 +1642,7 @@ export class Character implements CharacterInstance {
       wounds: this.book.save(),
       worn: copyWear(this.worn),
       stress: this.stress.slice(),
+      torsoTrauma: { ...this.torsoTrauma },
       gear, standIns,
     };
     if (noCap.length > 0) snap.noCap = noCap;
@@ -1230,7 +1669,9 @@ export class Character implements CharacterInstance {
     this.flash = 0;
     this.book.load(snap.wounds);
     this.worn.adopt(snap.worn as WearBook);
+    this.opens.load();
     this.stress.set(snap.stress);
+    if (snap.torsoTrauma) Object.assign(this.torsoTrauma, snap.torsoTrauma);
     this.kitCharred = this.burn >= KIT_CHARS_AT;
     // Its own gear is whatever the last enemy to wear this instance left on it. The body's own is carried in the snapshot.
     for (const p of this.props) p.object.visible = false;
@@ -1346,6 +1787,13 @@ export class Character implements CharacterInstance {
 
   /** Called by the library. Restores the pristine pose and surface. */
   reset(): void {
+    this.strippedLimbs.clear();
+    this.torsoTrauma.energy = this.torsoTrauma.at = 0;
+    this.torsoTrauma.opened = false;
+    this.torsoTrauma.hb = -1;
+    this.torsoTrauma.worse = this.torsoTrauma.we = 0;
+    this.torsoTrauma.wf = -1;
+    this.fullInside = true;
     this.setBonesFrozen(false);
     this.setShadowActive(true);
     for (const cap of this.activeCaps) {
@@ -1369,6 +1817,7 @@ export class Character implements CharacterInstance {
     this.flash = 0;
     this.book.clear();
     this.worn.clear();
+    this.opens.clear();
     this.breaks.reset();
     this.stress.fill(0);
     this.mesh.castShadow = true;
@@ -1377,8 +1826,10 @@ export class Character implements CharacterInstance {
     this.data.fill(0, this.extras, this.extras + EXTRA_TEXELS * 4);
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
+    this.restoreHeadgear();
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i]!;
+      clearDecalAnchor(p.object);
       if (p.untilReset) {
         p.object.removeFromParent();
         this.props.splice(i, 1);
@@ -1429,8 +1880,9 @@ export class SeveredPart implements SeveredLimb {
 
   private readonly extras: number;
   private readonly data: Float32Array;
-  private readonly book: WoundBook;
+  private readonly book: SurfaceWoundBook;
   private readonly worn: WearBook;
+  private readonly opens: OpenBook;
   private inside: THREE.SkinnedMesh | null = null;
   private backing: THREE.SkinnedMesh | null = null;
   private clones: THREE.Object3D[] = [];
@@ -1469,7 +1921,7 @@ export class SeveredPart implements SeveredLimb {
       },
     };
     Object.defineProperty(mesh, 'boundingSphere', this.cullSphere);
-    this.book = new WoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
+    this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
     });
@@ -1477,6 +1929,11 @@ export class SeveredPart implements SeveredLimb {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;
     });
+    this.opens = new OpenBook(this.data, this.extras + EXTRA_OPEN * 4, () => {
+      this.skeletonDirty = true;
+    });
+    // Where the face begins, for the burnt face that keeps its mask (anatomy/open.ts, `BurntFace`).
+    if (a.def.rig === 'humanoid') this.opens.neck = a.bindPositions[H.neck]!.y;
   }
 
   private installSkeletonUpdate(): void {
@@ -1500,14 +1957,37 @@ export class SeveredPart implements SeveredLimb {
     this.showWounds();
   }
 
+  /** As the body's (`Character.stripLimb`): a loose limb can be stripped, bored and opened too. */
+  stripLimb(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth: number = OpenDepth.toBone, char = 0): boolean {
+    const band = SEGMENT_END[boneIndex] !== undefined;
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, band ? OpenShape.band : OpenShape.patch, worldPoint, null, half, depth, char, 0.85));
+  }
+
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through): boolean {
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, 0.6));
+  }
+
+  openPatch(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth: number = OpenDepth.toMuscle, char = 0): boolean {
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.patch, worldPoint, null, radius, depth, char, 0.8));
+  }
+
+  private opened(did: boolean): boolean {
+    if (did) {
+      this.skeletonDirty = true;
+      this.showWounds();
+    }
+    return did;
+  }
+
   isFractured(bone: number): boolean {
     return (this.data[this.extras + EXTRA_INFO * 4 + 2]! / 2 ** bone) % 2 >= 1;
   }
 
   private showWounds(): void {
-    if (this.book.count === 0 && this.worn.most <= 0 && this.burnThrough <= 0) return;
-    this.mesh.material = this.book.open > 0 ? this.a.woundDiscardMaterial : this.a.woundMaterial;
-    if (this.book.open === 0 || !this.a.interior) return;
+    if (this.book.count === 0 && this.worn.most <= 0 && this.burnThrough <= 0 && !this.opens.any) return;
+    const holed = this.book.open > 0 || this.opens.any;
+    this.mesh.material = holed ? this.a.woundDiscardMaterial : this.a.woundMaterial;
+    if (!holed || !this.a.interior) return;
     if (!this.inside) {
       this.inside = makeInside(this.a, this.skeleton);
       this.backing = makeBacking(this.a, this.mesh.geometry, this.skeleton);
@@ -1524,6 +2004,7 @@ export class SeveredPart implements SeveredLimb {
   private showInside(on: boolean): void {
     const casts = this.mesh.castShadow || this.backing!.castShadow;
     this.inside!.visible = on;
+    this.inside!.geometry = insideGeometry(this.a, 0, this.opens, this.book);
     this.backing!.visible = on;
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !on;
@@ -1613,6 +2094,32 @@ export class SeveredPart implements SeveredLimb {
     return { verts: skin.verts + hung.verts, indices: skin.indices + hung.indices };
   }
 
+  /**
+   * Hangs a torn end (gore/stumps/limbs.ts) on the limb's cut at `boneIndex`, the bone `pose` was given, in place of the
+   * baked cap that closes it. It goes when the limb is given back, chars with the limb, and is baked with it.
+   * `tuck`, in that bone's frame: where the skin that belonged to the body folds to, instead of the cut itself. Folded to
+   * the cut it stands out of the limb as a cone, wide at a shoulder or a hip; folded to a point inside the limb it is a
+   * hollow under the torn end.
+   */
+  mountEnd(boneIndex: number, prop: THREE.Object3D, tuck?: THREE.Vector3): void {
+    const cap = this.a.model.capByBone.get(boneIndex);
+    const capBone = cap ? this.allBones[cap.childCap]! : null;
+    if (capBone) capBone.scale.setScalar(COLLAPSED);
+    if (tuck) {
+      const root = this.bones[boneIndex]!;
+      // Every bone `pose` folded into the cut: those hung on the limb's first bone that are not its own chain's.
+      const chain = this.a.children[boneIndex]!;
+      for (let i = 0; i < this.allBones.length; i++) {
+        const b = this.allBones[i]!;
+        if (i !== boneIndex && b.parent === root && !chain.includes(i)) b.position.copy(tuck);
+      }
+    }
+    if (this.kitCharred) charKit(prop, true);
+    this.bones[boneIndex]!.add(prop);
+    this.clones.push(prop);
+    this.skeletonDirty = true;
+  }
+
   /** Takes the pose of `src`'s chain from `boneIndex` down. */
   pose(src: Character, boneIndex: number): void {
     const a = this.a;
@@ -1676,7 +2183,7 @@ export class SeveredPart implements SeveredLimb {
       this.mesh.geometry = a.model.lods[0]!;
     }
 
-    src.copySurfaceTo(this.data, this.extras, this.book, this.worn);
+    src.copySurfaceTo(this.data, this.extras, this.book, this.worn, this.opens);
     // A limb has nothing fading its flash, so a value copied mid-hit would stay lit for good.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.kitCharred = this.burn >= KIT_CHARS_AT;
@@ -1706,6 +2213,7 @@ export class SeveredPart implements SeveredLimb {
     this.kitCharred = false;
     this.book.clear();
     this.worn.clear();
+    this.opens.clear();
     this.skeleton.boneInverses = this.a.bindInverses;
     this.mesh.material = this.a.material;
     this.mesh.castShadow = true;

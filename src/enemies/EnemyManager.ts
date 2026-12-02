@@ -9,7 +9,8 @@ import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
-import type { DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
+import { mayAim, StandTuning } from '../gore/stand';
+import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
 import { clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
@@ -18,9 +19,11 @@ import { PlateDebris, plateGeometry, plateMaterial, type Plate, type PlateSpec }
 import { shout } from './attacks';
 import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour } from './brain';
 import { fearsFire } from './behaviours';
+import { cooksThrough, PHOS_BURN_THROUGH_SECONDS, PHOS_COLLAPSE_SECONDS, PHOS_STAGGER, searedPosture, searedReacts, wpBurning } from './phosphorus';
 import { updateContact } from './contact';
 import { archetypeById } from '../characters/archetypes';
-import { ENEMIES, LIMB_SIZE, waveScale, type Footfall } from './data';
+import { ENEMIES, waveScale, type Footfall } from './data';
+import { LIMB_SIZE, limbPoolSize } from './limbPools';
 import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
 import { Director } from './director';
 import { Enemy } from './Enemy';
@@ -33,10 +36,14 @@ import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
 import { MAX_ALIVE } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
+import { registerImpactPlate } from '../gore/surface';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
+import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
+import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
+import { markBurnt } from './burnt';
 import { ACTIVE } from '../contracts/select';
 
 const byDistance = (a: EnemyRayHit, b: EnemyRayHit) => a.distance - b.distance;
@@ -55,6 +62,9 @@ const NEAR_MISS_MAX_DIST = 45;
 const MAX_STRIKES = 16;
 const BURN_TICK = 0.25;
 const BURN_SPREAD_RADIUS = 2.4;
+const BURN_THROUGH_SECONDS = 2.5;
+const DIRECT_BURN_THROUGH_SECONDS = 1;
+const BURN_COLLAPSE_SECONDS = 1.5;
 /** Skin blackens to full char over about this many seconds on fire. */
 const CHAR_SECONDS = 3.5;
 /** Seconds of a Warden's speed boost after the aura last touched it. */
@@ -80,6 +90,8 @@ const EVASION_SPAN = 8.5;
 const CRASH_FLOOR = -40;
 /** Seconds before a body that caught its balance on its muscles acts again, once gore hands it back standing. */
 const STOOD_STAGGER = 0.2;
+/** How wide a body at the least strength that may aim fires, as a share of a fresh hit's spoiled aim (`Enemy.shaken`). */
+const LOOSE_AIM = 0.8;
 /** Co-op: how far a teammate's eye is taken to be above their feet. */
 const SHOOTER_EYE = 1.6;
 const NO_KILL_FACTS: KillFacts = { blast: null, shatter: false, heavyHead: false };
@@ -101,6 +113,8 @@ export interface ReplicaView {
   /** Legs it can stand on, 0-2. */
   legs: number;
   rising: boolean;
+  /** It burns with white phosphorus, by the host's word (enemies/phosphorus.ts). */
+  phosphorus?: boolean;
 }
 
 /** A guest's copy stays frozen or burning this long past the host's last word of it, seconds. */
@@ -130,6 +144,9 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _hits: EnemyRayHit[] = [];
+/** `raycast`'s precise pass: the candidates nearest first, and where each one's reach starts along the ray. */
+const _order = new Uint16Array(512);
+const _entry = new Float64Array(512);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function makeHit(): EnemyRayHit {
@@ -203,6 +220,9 @@ export class EnemyManager implements EnemySystem {
   private hitHead = 0;
   private readonly allHits: EnemyRayHit[] = Array.from({ length: 32 }, makeHit);
   private readonly loco: LocomotionInput = { speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true };
+  /** The nearest few, always on their physical body (gore overhaul 2, stage 4b). */
+  readonly alwaysOn: AlwaysOn;
+  private readonly onHost: AlwaysOnHost = { view: e => this.localView(e) };
   private readonly tick: DamageInfo = {
     amount: 0, type: 'fire', point: new THREE.Vector3(), dir: new THREE.Vector3(0, 1, 0), force: 0, source: 'fire',
   };
@@ -246,6 +266,7 @@ export class EnemyManager implements EnemySystem {
     };
     this.director = new Director(this.w);
     this.telegraphs = new Telegraphs(ctx);
+    this.alwaysOn = new AlwaysOn(ctx);
     this.debris = new PlateDebris(ctx);
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
@@ -293,6 +314,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.reset();
     resetAirRadio();
     this.vehicles?.reset();
+    this.alwaysOn.reset();
   }
 
   /** The AI's view of the game, for co-op's copies of attacks and warnings (net/world/attacks.ts, warnings.ts). */
@@ -388,7 +410,8 @@ export class EnemyManager implements EnemySystem {
     const def = e.def;
     for (const key in LIMB_SIZE) {
       const region = key as GoreRegion;
-      e.limbHp.set(region, e.maxHealth * def.limbFrac * LIMB_SIZE[region]!);
+      if ((region.startsWith('hand') || region.startsWith('foot')) && !e.char.rig.bones.some(b => b.region === region)) continue;
+      e.limbHp.set(region, e.maxHealth * def.limbFrac * limbPoolSize(e, region));
     }
     if (e.id === 'drone') e.limbHp.set('abdomen', e.maxHealth * 0.3);
     e.limbHp.set('head', def.headPoolFixed ? def.headPool : e.maxHealth * def.headPool);
@@ -448,6 +471,7 @@ export class EnemyManager implements EnemySystem {
         mesh.scale.setScalar(1);
       }
       mesh.visible = true;
+      registerImpactPlate(mesh, i);
       const hp = spec.hp * e.maxHealth;
       total += hp;
       plates.push({ spec, hp, mesh, worn });
@@ -507,6 +531,8 @@ export class EnemyManager implements EnemySystem {
     if (isGuest(ctx)) {
       // A guest runs no AI, but it does show the host's attacks: the warnings tick, and being shot at tells (suppression).
       this.sensePlayer();
+      // Its own copies' bodies, from its own view, before they are placed (stage 4b).
+      this.alwaysOn.update(this.alive, this.onHost, true);
       ctx.coop.world.updateGuests();
       this.updateDying(dt);
       this.telegraphs.update(dt);
@@ -540,6 +566,8 @@ export class EnemyManager implements EnemySystem {
     }
 
     this.grid.rebuild(this.alive);
+    // The nearest few onto their bodies, and the rest off, before any of them is run this frame (stage 4b).
+    this.alwaysOn.update(this.alive, this.onHost, false);
     const list = this.frameList;
     list.length = 0;
     for (let i = 0; i < this.alive.length; i++) list.push(this.alive[i]!);
@@ -705,6 +733,7 @@ export class EnemyManager implements EnemySystem {
     e.bodyLoop?.setPosition(e.center);
     e.shock *= Math.exp(-SHOCK_FADE * dt);
     if (e.shaken > 0) e.shaken = Math.max(0, e.shaken - dt / SPOIL.seconds);
+    if (e.physical) this.syncPhysical(e);
     if (e.downed) {
       this.updateDowned(e);
       if (!e.downed && e.alive) this.animate(e, dt);
@@ -729,6 +758,10 @@ export class EnemyManager implements EnemySystem {
 
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
+    } else if (this.seared(e) || e.burnCollapseAt > 0) {
+      updateMovement(e, w, dt, this.alive);
+      updateContact(e, w);
+      if (e.downed) return;
     } else if (e.scriptedNpc) {
       if (e.mode !== 'hold') updateMovement(e, w, dt, this.alive);
       this.touch(e);
@@ -739,11 +772,14 @@ export class EnemyManager implements EnemySystem {
         e.thinkAt = w.now + THINK_INTERVAL[e.lod]! * rand(0.85, 1.15);
         this.thinkRoute(e);
         thinkBehaviours(e, w);
-        // Panic takes the hands too, but the ones built to burn, and the dead, keep fighting.
-        if (player.alive && (e.burning <= 0 || !fearsFire(e))) thinkAttacks(e, w);
+        // Panic takes the hands too, but the ones built to burn, and the dead, keep fighting. A body too loose on its
+        // muscles to aim (`mayAim`, stage 4a) starts nothing.
+        if (player.alive && (e.burning <= 0 || !fearsFire(e)) && mayAim(e.bodyStrength)) thinkAttacks(e, w);
         this.bark(e);
       }
       e.behaviour?.frame?.(e, w, dt);
+      // Knocked loose in the middle of one, it stops: the wind-up and the burst alike.
+      if (e.physical && e.attack && e.attackPhase !== 'recover' && !mayAim(e.bodyStrength)) finishAttack(e, w, true);
       tickAttack(e, w, dt);
       if (!e.alive) return;
       updateMovement(e, w, dt, this.alive);
@@ -768,6 +804,37 @@ export class EnemyManager implements EnemySystem {
       this.focusTarget = held;
       this.sensePlayer();
     }
+  }
+
+  /**
+   * A body gore has on its feet on its muscles with its AI still running (gore overhaul 2, stage 4a; `Enemy.physical`). Its
+   * place and its yaw are the AI's, and gore's body follows them (`place` tells it where); its strength says what it may do
+   * (`bodyStrength`). When gore hands it back it is plain animation again, mid-stride, where the AI has it. When it has lost
+   * its feet the body is the truth from there: it is down like any knockdown (`updateDowned`).
+   */
+  private syncPhysical(e: Enemy): void {
+    const gore = this.ctx.gore;
+    const down = gore.downed(e.char);
+    if (down?.led) {
+      // What its AI does next, a body on its muscles cannot follow (a leap, ice, a climb, a crawl), or nobody is near
+      // enough to see it: handed back to its animation here and now.
+      if (e.airborne || e.frozen > 0 || e.pinned || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2 || e.char.anim.prone === true
+        || this.localView(e).lod >= 2) {
+        gore.giveBack?.(e.char);
+        e.physical = false;
+        e.bodyStrength = 1;
+        return;
+      }
+      e.bodyStrength = down.strength;
+      // As loose as it is, so wide it fires (`SPOIL`): at the least strength that may aim, as wide as a round just taken.
+      if (e.bodyStrength < 1) e.shaken = Math.max(e.shaken, clamp((1 - e.bodyStrength) / (1 - StandTuning.aimFrom)) * LOOSE_AIM);
+      return;
+    }
+    e.physical = false;
+    e.bodyStrength = 1;
+    // Handed back standing: the root is where the AI had it, and there is nothing to get up from.
+    if (!down) return;
+    this.model.offFeet(e);
   }
 
   /** Gore has the body and tells us where it got to. When it stops telling us, the body is ours again and getting up. */
@@ -894,7 +961,7 @@ export class EnemyManager implements EnemySystem {
         return;
       }
     }
-    if (e.burning > 0) this.updateBurn(e, dt, skin);
+    if (e.burning > 0 || e.burnCollapseAt > 0) this.updateBurn(e, dt, skin);
     if (e.alive) this.updateHazard(e, dt);
   }
 
@@ -903,6 +970,39 @@ export class EnemyManager implements EnemySystem {
     // Thermite on him (weapons/kilnMods.ts `brand`): his whole fire runs `burnRate` times as fast, the char, the burn damage
     // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
     dt *= e.burnRate;
+    if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
+    if (DevFlags.fireRules) {
+      if (e.stickyBurn > 0) e.stickyBurn = Math.max(0, e.stickyBurn - dt);
+      // White phosphorus sticks for as long as it burns: nothing puts it out (enemies/phosphorus.ts).
+      const wp = wpBurning(e);
+      if (wp) e.stickyBurn = Math.max(e.stickyBurn, e.burning);
+      if (e.burnCollapseAt > 0) {
+        if (this.w.now >= e.burnCollapseAt) {
+          this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', Math.max(e.health, e.maxHealth) * 3));
+          return;
+        }
+        this.burnLook(e, dt, skin);
+        return;
+      }
+      if (cooksThrough(e)) {
+        const { scale, bulk } = archetypeById(e.char.archetype).proportions;
+        const duration = wp ? PHOS_BURN_THROUGH_SECONDS : e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
+        e.burnCooked += Math.min(dt, e.burning) / duration;
+        markBurnt(e, e.burnCooked, e.burnHeld);
+        if (e.burnCooked >= 1) {
+          const collapse = wp ? PHOS_COLLAPSE_SECONDS : BURN_COLLAPSE_SECONDS;
+          e.burnCollapseAt = this.w.now + collapse;
+          e.burning = Math.max(e.burning, collapse);
+          e.mode = 'hold';
+          finishAttack(e, this.w, true);
+          // Caught by white phosphorus, a man goes to his knees clawing (`burnPose`), not through the stumbling act.
+          if (wp && searedReacts(e)) return;
+          if (!this.outpost?.wounds.burnMortal(e, e.burnCollapseAt) && !e.downed) this.model.stagger(e, collapse);
+          return;
+        }
+      }
+      if (e.stickyBurn <= 0) e.directBurn = false;
+    } else markBurnt(e, null, e.burnHeld);
     e.burning -= dt;
     if (e.burning <= 0) {
       this.burnOut(e);
@@ -914,9 +1014,11 @@ export class EnemyManager implements EnemySystem {
     e.burnTick = BURN_TICK;
     const n = this.query(e.position, BURN_SPREAD_RADIUS, this.nearby);
     for (let i = 0; i < n; i++) {
-      const o = this.nearby[i]!;
+      const o = this.nearby[i]! as Enemy;
       if (o !== e && o.burning <= 0) {
-        o.burning = 2.5;
+        o.burnKind = 'fire';
+        if (DevFlags.fireRules) this.model.ignite(o, 2.5);
+        else o.burning = 2.5;
         // Co-op: a death by this new fire is whose the first fire was (net/world/credit.ts).
         ctx.coop?.world?.burnSpread?.(e, o);
       }
@@ -937,10 +1039,14 @@ export class EnemyManager implements EnemySystem {
     const fire = DevFlags.fire ? ctx.gore.alight : undefined;
     if (!e.alight) {
       e.alight = true;
+      // Which burnt face shows once the fire opens his head (stage 3a): from his id, so every co-op screen shows the same.
+      if (DevFlags.burnAway) (e.char as unknown as { setBurntFace?(face: BurntFaceId): void }).setBurntFace?.(burntFaceFor(e.uid));
       ctx.audio.play('char_sizzle', { position: e.center });
     }
     if (fire) {
-      ctx.gore.alight!(e.char, e.def.fireproof);
+      // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
+      // and gore counts its own seconds alight instead).
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -951,6 +1057,56 @@ export class EnemyManager implements EnemySystem {
       e.charred = Math.min(1, e.charred + dt / CHAR_SECONDS);
       skin.setBurn(e.charred);
     }
+  }
+
+  /**
+   * A man on fire (not a zombie, a machine or a boss: `fearsFire`) hunches with his arms drawn in and his hands up and
+   * shaking: the `burning` posture (characters/animation/postures.ts; `DevFlags.boxer`). Set just before the animator runs,
+   * so it stands over whatever his orders last asked of his body, except lying on the floor or in cuffs. It holds through
+   * the burned-through collapse and into his fall, which hands it to the corpse's boxer's curl (gore/fire.ts). When the
+   * fire is out he stands, and his orders pose him again at their next say. Co-op: the posture number every guest already
+   * gets carries it (net/world/snapshot.ts `POSTURES`).
+   */
+  private burnPose(e: Enemy): void {
+    const anim = e.char.anim as unknown as { setPosture?(posture: string): void; posture?: { name?: string } };
+    if (!anim.setPosture) return;
+    const now = anim.posture?.name;
+    if (e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
+      // Caught by white phosphorus he claws at himself, on his feet and then on his knees (enemies/phosphorus.ts).
+      const want = searedReacts(e) ? searedPosture(e) : 'burning';
+      if (now !== want && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture(want);
+    } else if (now === 'burning' || now === 'seared' || now === 'searedKneel') anim.setPosture('stand');
+  }
+
+  /**
+   * A man caught by white phosphorus (enemies/phosphorus.ts `searedReacts`): his orders stop. He stops dead where it caught
+   * him, drops what he was doing, and lurches now and then on the spot while he claws at himself (the posture is
+   * `burnPose`'s), until he burns through and goes to his knees, and down. True while it holds him. If it runs out first
+   * (a body the rules do not cook), his orders take him back at once.
+   */
+  private seared(e: Enemy): boolean {
+    if (!searedReacts(e) || e.downed) {
+      if (e.searedAt > 0) {
+        e.searedAt = 0;
+        e.thinkAt = 0;
+      }
+      return false;
+    }
+    const w = this.w;
+    if (e.searedAt === 0) {
+      e.searedAt = w.now;
+      e.searedLurch = w.now + rand(0.1, 0.3);
+      e.mode = 'hold';
+      e.face = 'lock';
+      if (e.attack) finishAttack(e, w, true);
+    }
+    if (e.burnCollapseAt === 0 && w.now >= e.searedLurch && !isGuest(this.ctx)) {
+      e.searedLurch = w.now + rand(PHOS_STAGGER[0], PHOS_STAGGER[1]);
+      const a = rand(0, TAU);
+      _a.set(Math.sin(a), 0, Math.cos(a));
+      this.model.stagger(e, 0.35, _a, 0.25, B.chest, 0.7);
+    }
+    return true;
   }
 
   /** Its fire is out, or it is dead and the fire is its corpse's (gore's) from here. */
@@ -1057,8 +1213,13 @@ export class EnemyManager implements EnemySystem {
 
   private place(e: Enemy): void {
     const root = e.char.root;
-    root.position.copy(e.position);
-    root.rotation.y = e.yaw;
+    if (e.physical) {
+      // Gore has the root (stage 4a): it is told where the animation stands, and the body follows.
+      this.ctx.gore.steer?.(e.char, e.position, e.yaw, e.stagger > 0);
+    } else {
+      root.position.copy(e.position);
+      root.rotation.y = e.yaw;
+    }
     e.center.copy(e.position);
     e.center.y += e.maim.legs === 0 ? e.def.chest * 0.4 : e.def.chest;
     if (e.ward > 0) this.telegraphs.placeWard(e.wardVisual, e.center, e.def.radius + 0.9, e.ward / 70);
@@ -1090,7 +1251,9 @@ export class EnemyManager implements EnemySystem {
     e.char.anim.setLocomotion(l);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
-    e.char.anim.update(dt, drawn);
+    if (DevFlags.boxer && !isGuest(this.ctx)) this.burnPose(e);
+    // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
+    if (!e.physical) e.char.anim.update(dt, drawn);
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);
   }
@@ -1276,13 +1439,28 @@ export class EnemyManager implements EnemySystem {
    * Fire, frost and the live bolt, from anything of the player's: the same write a weapon used to make itself. On a co-op guest
    * the enemy is a copy, so the host is told too (net/world/claims.ts `status`) and does this for real.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number): void {
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void {
     const e = enemy as Enemy;
-    if (kind === 'burn') e.burning = Math.max(e.burning, seconds);
+    if (kind === 'burn') {
+      if (!e.alive) return;
+      // What he burns with, for its sound: sticky or direct fire is napalm, and white phosphorus (which says so itself,
+      // weapons/wp.ts) stays what it is while he burns. A fresh ordinary fire on a man not burning is ordinary.
+      if (burnMode) {
+        if (!(e.burnKind === 'wp' && e.burning > 0)) e.burnKind = 'napalm';
+      } else if (e.burning <= 0) e.burnKind = 'fire';
+      if (DevFlags.fireRules && !isGuest(this.ctx)) {
+        if (burnMode) {
+          e.stickyBurn = Math.max(e.stickyBurn, seconds);
+          if (burnMode === 'direct') e.directBurn = true;
+        }
+        this.model.ignite(e, seconds);
+      } else e.burning = Math.max(e.burning, seconds);
+    }
     else if (kind === 'freeze') e.frozen = seconds;
     else e.bolted = this.ctx.time.elapsed + seconds;
     // The host is told (a guest), or notes whose fire it is for the death it may end in (the host).
-    this.ctx.coop?.world?.status?.(enemy, kind, seconds);
+    const status = kind === 'burn' && burnMode ? (burnMode === 'direct' ? 'directBurn' : 'stickyBurn') : kind;
+    this.ctx.coop?.world?.status?.(enemy, status, seconds);
   }
 
   /**
@@ -1408,6 +1586,13 @@ export class EnemyManager implements EnemySystem {
     e.frozen = view.frozen ? Math.max(e.frozen, REPLICA_STATUS_HOLD) : Math.max(0, e.frozen - dt);
     skin.setFrost(Math.max(view.frost, clamp(e.frozen * 2)));
     e.burning = view.burning ? Math.max(e.burning, REPLICA_STATUS_HOLD) : Math.max(0, e.burning - dt);
+    // What it burns with is the host's to say when it is white phosphorus: its specks and its sparks are drawn from it.
+    if (view.burning && view.phosphorus) e.burnKind = 'wp';
+    if (e.burning > 0) {
+      // A guest's copy has no `burnCooked`: its own seconds on fire mark it burnt (enemies/burnt.ts), at thermite's rate too.
+      e.burnHeld += dt * e.burnRate;
+      markBurnt(e, null, e.burnHeld);
+    }
     if (e.burning > 0) this.burnLook(e, dt * e.burnRate, skin);
     else if (e.alight) this.burnOut(e);
     if (!e.def.machine) {
@@ -1416,7 +1601,8 @@ export class EnemyManager implements EnemySystem {
       // and a copy that went down just then is not placed again until it is up, so it kept two legs it did not have (the
       // co-op gore proof's "what is left of the body", on a watching guest, about one run in three).
       const lost = e.char.severed;
-      const own = (lost.has('legL') || lost.has('shinL') ? 0 : 1) + (lost.has('legR') || lost.has('shinR') ? 0 : 1);
+      const own = (lost.has('legL') || lost.has('shinL') || lost.has('footL') ? 0 : 1)
+        + (lost.has('legR') || lost.has('shinR') || lost.has('footR') ? 0 : 1);
       e.maim.legs = Math.min(view.legs, own);
     }
     if (e.stagger > 0) e.stagger -= dt;
@@ -1439,7 +1625,7 @@ export class EnemyManager implements EnemySystem {
   // Queries
   // -------------------------------------------------------------------------------------------
 
-  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit): boolean {
+  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit, precise: boolean): boolean {
     const dx = e.center.x - origin.x;
     const dy = e.center.y - origin.y;
     const dz = e.center.z - origin.z;
@@ -1447,9 +1633,10 @@ export class EnemyManager implements EnemySystem {
     const reach = e.char.rig.height * 0.75 + 0.3;
     if (along < -reach || along > maxDist + reach) return false;
     if (dx * dx + dy * dy + dz * dz - along * along > reach * reach) return false;
-    const hit = this.ctx.gore.raycastCharacter(e.char, origin, dir, maxDist);
+    const hit = this.ctx.gore.raycastCharacter(e.char, origin, dir, maxDist, precise);
     if (!hit) return false;
     out.enemy = e;
+    out.surface = hit.surface;
     out.distance = hit.distance;
     out.point.copy(hit.point);
     out.normal.copy(hit.normal);
@@ -1458,17 +1645,24 @@ export class EnemyManager implements EnemySystem {
     return true;
   }
 
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): EnemyRayHit | null {
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): EnemyRayHit | null {
     const out = this.hitRing[this.hitHead]!;
     this.hitHead = (this.hitHead + 1) % this.hitRing.length;
     const test = this.allHits[0]!;
     let best = maxDist;
     let found = false;
-    for (let i = 0; i < this.alive.length; i++) {
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test) || test.distance >= best) continue;
+    // The skin ray costs more than the capsules: the bodies nearest along the ray first, and none whose reach starts past
+    // the nearest hit so far (a pellet into a crowd tests the man it strikes, not the twenty behind him).
+    const sorted = precise && this.alive.length <= _order.length;
+    const count = sorted ? this.nearestFirst(origin, dir, maxDist) : this.alive.length;
+    for (let n = 0; n < count; n++) {
+      if (sorted && _entry[n]! >= best) break;
+      const i = sorted ? _order[n]! : n;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test, precise) || test.distance >= best) continue;
       best = test.distance;
       found = true;
       out.enemy = test.enemy;
+      out.surface = test.surface;
       out.distance = test.distance;
       out.point.copy(test.point);
       out.normal.copy(test.normal);
@@ -1478,13 +1672,37 @@ export class EnemyManager implements EnemySystem {
     return found ? out : null;
   }
 
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[] {
+  /**
+   * Fills `_order` with the living enemies the ray could meet (rayEnemy's own reach test), nearest first by where their
+   * reach starts along it (`_entry`), and returns how many.
+   */
+  private nearestFirst(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
+    let n = 0;
+    for (let i = 0; i < this.alive.length; i++) {
+      const e = this.alive[i]!;
+      const dx = e.center.x - origin.x;
+      const dy = e.center.y - origin.y;
+      const dz = e.center.z - origin.z;
+      const along = dx * dir.x + dy * dir.y + dz * dir.z;
+      const reach = e.char.rig.height * 0.75 + 0.3;
+      if (along < -reach || along > maxDist + reach) continue;
+      if (dx * dx + dy * dy + dz * dz - along * along > reach * reach) continue;
+      const entry = Math.max(0, along - reach);
+      let k = n++;
+      for (; k > 0 && _entry[k - 1]! > entry; k--) { _entry[k] = _entry[k - 1]!; _order[k] = _order[k - 1]!; }
+      _entry[k] = entry;
+      _order[k] = i;
+    }
+    return n;
+  }
+
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise = false): EnemyRayHit[] {
     _hits.length = 0;
     const max = Math.min(limit, this.allHits.length);
     let used = 0;
     for (let i = 0; i < this.alive.length; i++) {
       const slot = this.allHits[used]!;
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot)) continue;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot, precise)) continue;
       _hits.push(slot);
       used++;
       if (used >= this.allHits.length) break;

@@ -1233,6 +1233,8 @@ export class Structures {
         continue;
       }
       q.burnChar = Math.min(1, q.burnChar + dt * (q.kind === 'stall' ? 0.2 : 0.14));
+      // Heard as ordinary fire while it burns (audio/fireBeds.ts keeps the nearest few).
+      audio?.fireBed?.('fire', q, q.toWorld(0, q.height * 0.45, 0, _c), 0.6 + 0.4 * q.burnChar);
       const quant = Math.floor(q.burnChar * 3);
       if (quant !== q.burnCharQuant) {
         q.burnCharQuant = quant;

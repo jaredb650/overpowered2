@@ -230,6 +230,42 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `metal_plate_destroyed_1.mp3` | metal_plate_destroyed__1_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_2.mp3` | metal_plate_destroyed__3_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 
+## Burn sounds (owner-supplied, 2026-12-02)
+
+Fire loops and the voices of burning men for gore overhaul 2 (stages 3d and 3e), supplied by the owner from their own library as
+WAV inside `.mp3` files (40 kHz stereo). Copied, not moved; the copies are in `tools/out/gore2/burn-sounds-src/` and
+`burn-voices-src/`. In `public/audio/sfx/burn/`: lead-in cut, loops cut to their steady part and crossfaded into themselves,
+voices mixed to mono, takes of one id levelled alike, peaks at -1 dB, 160 kbit/s (docs/notes/audio.md, "Burning"). Source and
+licence not recorded; the owner has not yet approved publishing them, as was done for the table above.
+
+| File | Source file | Author | Licence |
+|---|---|---|---|
+| `wp_sizzle_loop_1.mp3` | thermite_sizzling_1.mp3 | Supplied by the owner | Not recorded |
+| `wp_sizzle_loop_2.mp3` | thermite_sizzling_2.mp3 | Supplied by the owner | Not recorded |
+| `wp_sizzle_loop_3.mp3` | thermite_sizzling_4.mp3 | Supplied by the owner | Not recorded |
+| `napalm_burning_loop.mp3` | napalm_burning_1.mp3 | Supplied by the owner | Not recorded |
+| `fire_burning_loop.mp3` | fire_burning_3.mp3 | Supplied by the owner | Not recorded |
+| `flesh_burning_loop_1.mp3` | burning_flesh_3.mp3 | Supplied by the owner | Not recorded |
+| `flesh_burning_loop_2.mp3` | burning_flesh_4.mp3 | Supplied by the owner | Not recorded |
+| `burn_scream_1.mp3` | screaming_on_fire_1.mp3 | Supplied by the owner | Not recorded |
+| `burn_scream_2.mp3` | screaming_on_fire_2.mp3 | Supplied by the owner | Not recorded |
+| `burn_scream_3.mp3` | screaming_on_fire_3.mp3 | Supplied by the owner | Not recorded |
+| `burn_moan_1.mp3` | sad_screams_moaning_1.mp3 | Supplied by the owner | Not recorded |
+| `burn_moan_2.mp3` | sad_screams_moaning_2.mp3 | Supplied by the owner | Not recorded |
+| `burn_moan_3.mp3` | sad_screams_moaning_3.mp3 | Supplied by the owner | Not recorded |
+| `burn_moan_4.mp3` | sad_screams_moaning_4.mp3 | Supplied by the owner | Not recorded |
+| `burn_death_1.mp3` | screaming_gurgling_dying_2.mp3 | Supplied by the owner | Not recorded |
+| `burn_death_2.mp3` | screaming_gurgling_dying_3.mp3 | Supplied by the owner | Not recorded |
+| `burn_death_3.mp3` | screaming_gurgling_dying_4.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_1.mp3` | sobbing_dying_1.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_2.mp3` | sobbing_dying_1b.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_3.mp3` | sobbing_dying_2.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_4.mp3` | sobbing_dying_3.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_5.mp3` | sobbing_dying_3b.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_6.mp3` | sobbing_dying_4.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_7.mp3` | gurgling_dying_1.mp3 | Supplied by the owner | Not recorded |
+| `burn_sob_8.mp3` | gurgling_dying_3.mp3 | Supplied by the owner | Not recorded |
+
 ## Locally generated loose-ragdoll pack
 
 Generated locally with `moss-soundeffect-v2` (mastered, loop-crossfaded, and vetted via `earshot`) for the HL2/GMod-style loose ragdoll sound system (`public/audio/sfx/ragdoll/`).

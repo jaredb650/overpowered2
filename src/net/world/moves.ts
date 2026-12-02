@@ -20,6 +20,7 @@
  */
 import * as THREE from 'three';
 import type { AnimAction, CharacterAnimation, CharacterInstance } from '../../core/contracts';
+import { DevFlags } from '../../core/devflags';
 import type { GetUpKind } from '../../characters/animation/getUp';
 import type { Enemy } from '../../enemies/Enemy';
 import type { KnockdownOptions } from '../../gore/muscles';
@@ -138,10 +139,13 @@ export class Moves implements WorldModule {
     const knockdown = gore?.knockdown;
     if (!gore || !knockdown) return;
     gore.knockdown = (char, options) => {
-      // A further hit on a body already down is not a new fall.
-      const fresh = !gore.downed(char);
+      // A further hit on a body already down is not a new fall. One that takes a body off its feet that was still in the
+      // fight on its muscles is (gore overhaul 2, stage 4a: a led body, knocked down or sent into a fall it will not catch).
+      const was = gore.downed(char);
+      const fresh = !was;
+      const led = was?.led === true;
       const done = knockdown.call(gore, char, options);
-      if (done && fresh) this.fell(char, options);
+      if (done && (fresh || (led && gore.downed(char)?.led !== true))) this.fell(char, options);
       return done;
     };
     this.restore.push(() => { gore.knockdown = knockdown; });
@@ -266,15 +270,21 @@ export class Moves implements WorldModule {
         // (Not one this player's own hit dropped for dead a moment ago: that waits for the host's answer to the hit, hits.ts.)
         if (down) { if (enemy.predead === 0) gore.rouse?.(enemy.char); }
         else anim.getUp?.(GET_UPS[a[0]!] ?? 'prone', Math.max(0.2, Math.min(6, a[1] ?? 1)), Math.max(0, Math.min(1, a[2] ?? 0.5)), Math.max(0, Math.min(0.9, a[3] ?? 0)));
-      } else if (down) {
-        // Gore has the body: an animator clip would fight it. A second fall on a body already down is nothing new.
+      } else if (down && !down.led) {
+        // Gore has the body: an animator clip would fight it. A second fall on a body already down is nothing new. (A copy
+        // still in the fight on its muscles, stages 4a and 4b, takes every move: a clip, a daze and the host's stumble play
+        // on the animation its body follows, and the host's knockdown lands on that body.)
       } else if (move === 'down') {
         if (this.knock(enemy, event)) state.down = now;
       } else if (move === 'stumble') {
         _dir.set(a[0] ?? 0, a[1] ?? 0, a[2] ?? 0);
         const bone = a[4] ?? 0;
-        if (anim.stumble && _dir.lengthSq() > 1e-6 && Number.isInteger(bone) && bone >= 0 && bone < enemy.char.rig.bones.length) anim.stumble(_dir.normalize(), Math.max(0, Math.min(1, a[3] ?? 0.5)), bone);
-        else anim.play('stagger', 1);
+        if (anim.stumble && _dir.lengthSq() > 1e-6 && Number.isInteger(bone) && bone >= 0 && bone < enemy.char.rig.bones.length) {
+          // On its muscles the ragdoll has the root, and the stumble reads its yaw.
+          const shown = down?.led === true && gore.present?.(enemy.char) === true;
+          anim.stumble(_dir.normalize(), Math.max(0, Math.min(1, a[3] ?? 0.5)), bone);
+          if (shown) gore.unpresent?.(enemy.char);
+        } else anim.play('stagger', 1);
         state.stagger = now;
       } else if (move === 'daze') {
         anim.daze?.(Math.max(0, Math.min(10, a[0] ?? 1)));
@@ -318,15 +328,28 @@ export class Moves implements WorldModule {
       o.wound = { bone, point: new THREE.Vector3(enemy.position.x + n(15), enemy.position.y + n(16), enemy.position.z + n(17)) };
       o.knockout = n(18) === 1;
     }
-    if (n(19) > 0) o.stumble = { seconds: Math.min(3, n(19)), budget: n(20, -1) >= 0 ? Math.min(1, n(20)) : undefined };
+    if (n(19) > 0) {
+      const budget = n(20, -1) >= 0 ? Math.min(1, n(20)) : undefined;
+      // One it may catch: the copy stays in the fight on its muscles as the host's does (stage 4a), following the host's
+      // place for it, and only the host's word takes it off its feet (`told`).
+      const led = budget !== undefined && DevFlags.physAi && !DevFlags.balancer;
+      o.stumble = { seconds: Math.min(3, n(19)), budget, led, told: led };
+    }
     if (n(21) > 0) o.roll = Math.min(10, n(21));
     if (!gore.knockdown(char, o)) {
       // Refused as a stumble (no room for one more, uneven ground here): the plain fall, as the host's own code falls back.
+      // One the host's body may catch is not a fall, though: the copy stays on its animation.
       if (!o.stumble) return false;
+      if (o.stumble.led) return false;
       o.stumble = undefined;
       if (!o.topple && o.impact) o.topple = o.impact.dir.clone().multiplyScalar(2);
       if (!gore.knockdown(char, o)) return false;
     }
+    if (gore.downed(char)?.led) {
+      enemy.physical = true;
+      return true;
+    }
+    enemy.physical = false;
     enemy.downed = true;
     return true;
   }

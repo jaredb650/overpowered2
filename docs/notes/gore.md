@@ -30,7 +30,14 @@ game included: it gathers to the first frame of the clip and the animation does 
 its way up is put back down only by a head hit, a blast or being run into. `stand=0` puts back falls from before a living body
 lost its balance on its muscles, everywhere, the game included: the animation staggers it, then 0.16 to 0.42 s later a
 knockdown tips it over with its legs and spine locked. It also puts back staggers from before a body caught its balance on
-its muscles (`stand.ts`): every stagger is the animation's, on its springs.
+its muscles (`stand.ts`): every stagger is the animation's, on its springs. `balancer=1` puts back the closed-loop balancer
+(`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
+formula poses instead of its animation. See "On its feet: the animation under the body again". `physai=0` puts back
+"on its muscles means out of the fight" (gore overhaul 2, stage 4a), everywhere, the game included: the AI waits while gore
+has a body on its feet, and the body is handed back or falls within 2.5 s. See "Still fighting on its muscles". `alwayson=0`
+puts back stage 4a (gore overhaul 2, stage 4b), everywhere, the game included: only a hard stagger puts a body on its muscles,
+a round's flinch goes to the animation it follows, and stairs hand a body back to its animation. See "Always on its muscles,
+the nearest few".
 
 ```
 node tools/shot.mjs --url "/?sandbox=gore&scenario=blast&hold=1" --wait 9000 --out tools/out/blast.png \
@@ -219,6 +226,326 @@ bodies and is not in any budget here. What gore does about it: `startRag` reads 
 through `measureAnimVelocity`, which steps the animator and so the part, then calls `anim.easeSway(0.2)`; under a
 `CollapseDrive` the animator goes on running, so what is left of the swing fades out of the joint targets.
 
+### On its feet: the animation under the body again (2026-12-02)
+
+A body gore has on its feet (catching its balance, losing it, or dying on its feet) follows its animation again: the
+animator plays the stagger or the death stumble against an invisible root, every joint is driven to that pose and the
+ankles and chest are pinned to where the animation has them (`MuscleState.sampleCollapse`, `holdHips`, `pinBody`), as from
+14 to 19 November. The closed-loop balancer (`balancer.ts`, on by default from 22 November) is kept whole behind
+`?balancer=1` (`DevFlags.balancer`). Why, measured (the ragdoll audit, gore overhaul lane C, and lane R's rerun on this
+build with the audit's headless probe, 12 Troopers each, four headings):
+
+| | Balancer (`?balancer=1`) | Animation-following (default) |
+|---|---|---|
+| Hard stagger it may catch, strength 0.4 / 0.6 / 0.85 | caught 12 / 6 / 0 of 12 | 12 / 12 / 12, also with a heavy round's flinch handed over and the round's push |
+| Same, with the flinch on the animator first (the 19 Nov order) | | 3 / 3 / 2 of 12 |
+| Shot dead on its feet, 1.1 s / 1.7 s death: hips on the floor at frame | 47 to 47 / 66 to 66 (every one the same) | 44 to 57 / 66 to 134 |
+| Hips travel before landing | 0.07 / 0.11 m | 0.21 / 0.38 m |
+| Fastest the chest turns from the round | 2.3 rad/s | 8.7 / 11.1 rad/s |
+| Plain knockdown (topple): chest on the floor | frame 25 / 24 | frame 25 / 24 (unchanged) |
+
+On the Test Range (`tools/scripts/react-seq.mjs`, real Trooper, rendered on the card): the scripted hard chest shot
+(`stagger`) takes five catch steps and is handed back standing at frame 94 to 103, 6 of 6 times (balancer: flat on its back
+by frame 22); shot along its patrol (`stagwalk`) it reels at over 5 m/s, so it staggers on its animation, drops to a knee and
+walks on (balancer: on its face by frame 15); shot dead (`shotdead`, new case) it reels back off the round and folds by frame
+51 (balancer: stands upright and sinks).
+
+What changed, besides the default:
+
+- **The flinch snap.** `measureAnimVelocity` reads the animation's speed on the frame gore takes a body. The gore update's
+  bigger flinch (19 Nov) was put on the animator on that same frame, before the stagger, so its first step was read as body
+  speed: a heavy round's flinch added about 4 m/s to some part of the body at the start and threw most hard staggers off their
+  feet. Now `damage.ts` puts the stagger on the animator, gore takes the body in it, and the flinch and the hand to the wound
+  (or arms up) go with the knockdown (`KnockdownOptions.react`); gore gives them to the animation the body follows once it has
+  it (`CollapseDrive.react`, the root put where the animation stands for the call). The flinch is kicks to springs, so it
+  arrives through the joint drives over the next frames and adds nothing to the start speed (`stand.test.ts`, "a hit taken on
+  its feet"; `src/enemies/stagger.test.ts` holds the order). Refused by gore, or anywhere it is not taken, the whole reaction
+  is the animation's as before (`DamageModel.reactOnAnimation`), the struck part's sway included; on a body gore takes there
+  is no sway, the real body is it.
+- **At most a rifle round's flinch** goes to a body taken on its feet (`StandTuning.flinchMost`, 1.05, `FLINCH_FLOOR.mid`): a
+  heavier round's is in its stagger already, and 1.5 to 1.7 on top of the hardest stagger lost 2 or 3 of 12.
+- **No hit-step while reeling** (`HumanoidAnimator.takeHit`): a hard trunk round makes a standing body step back, but a flinch
+  that now lands after the stagger was given added that step to its catch steps, a sixth, past `StandTuning.maxSteps`.
+- **Out of steps but already over its feet** (`MuscleState`, the catching check): on the range the hardest stagger stood
+  balanced for 15 frames, chest still turning with its arms, and went over from a standstill when the animation's settling
+  foot came down as a sixth step (2 to 4 runs in 6). Past `maxSteps`, a body that is slow (`stableSpeed`), over its feet
+  (`stableBalance`) and where its animation is (`stableGap`) has caught itself; only one still going is `spent`.
+- **Speed cap 5 m/s again** for taking a body to catch itself (`STAND_MAX_SPEED`, 11 under the balancer): shot along its walk
+  a Trooper reels at 6.5 and on its muscles lost its feet without a step every time.
+- **Heavy "felled" hits** go straight to the knockdown again (topple), as before 22 November; the physical stumble first
+  is the balancer's (`?balancer=1`), since without it there is no stagger animation for the body to follow.
+
+Cost, in Chrome on the card at 1440x900 dpr 2 (`tools/out/gore2/R/frametime.mjs`, a lane script, not kept): 8 or 16 Troopers
+on the Test Range, each given a hard chest shot every 2 s, two runs each on a busy machine (load 9 to 17), so rough. Every
+run held 60 frames a second (median 16.7 ms between frames, slowest 5% at most 21 ms). The game's CPU time a frame: 8
+Troopers 4.7 to 5.1 ms (balancer 4.3 to 4.9, no hits 2.2 to 5.3); 16 Troopers, about 6 of them on their feet on their
+muscles at any moment, 4.3 to 6.2 ms (balancer 7.3 to 8.0, where most of them are lying as ragdolls instead).
+
+Kept from the balancer's time: the round's push on the body as it is taken (`KnockdownOptions.impulses`: 36 of 36 caught with
+it), the raised budgets (`GoreTuning.maxStanding` 10 and the rest) and `STUMBLE_RANGE` 35 m. The animation-following body
+still refuses uneven ground (`StandTuning.uneven`), where the balancer stepped onto a 0.3 m step; feeding it the balancer's
+foot raycasts is the audit's stage 5.
+
+### Still fighting on its muscles (gore overhaul 2, stage 4a, 2026-12-02)
+
+Until now "on its muscles" meant "out of the fight": the AI waited while gore had the body (`EnemyManager.updateEnemy`
+returned on `downed`), and a body catching its balance was handed back or fell within 2.5 s. Now a hard stagger where the
+player can see it puts the body on its muscles **led**: the enemy goes on thinking, moving, aiming and shooting, and gore's
+body follows the animation, which stands where the AI has the enemy. **Switch: `?physai=0`** (`DevFlags.physAi`) is the game
+of before. Use the same value on every screen in co-op.
+
+**Who does what.**
+
+- `damage.ts` asks for it: `standFrom` passes `stumble: { seconds, budget, led: true }` (`KnockdownOptions`). When gore
+  says the body is led (`DownedBody.led`), the enemy gets `physical = true` and is **not** `downed`: its stagger, its reel,
+  its shove and its place stay the AI's, exactly as on a stagger the animation plays.
+- `EnemyManager` runs the enemy as any other. `place` does not write the root: it calls `gore.steer(char, position, yaw,
+  reeling)`. `animate` still tells the animator how it moves and aims (`setLocomotion`) but does not run it: gore does
+  (`MuscleState.sampleCollapse`), against the place it was told. `syncPhysical` reads `DownedBody.strength` into
+  `Enemy.bodyStrength` each frame.
+- Gore (`CollapseDrive.steer`, `Stand.led`): the ghost root is the AI's place, the drive's drift is how fast that is going
+  (eased at 10/s, so a reel that starts in a frame is not read as momentum to catch), and everything else is the
+  catching-balance drive above: joint targets from the animator, the hold under the hips, pins on the ankles and chest.
+
+**The strength** is `Stand.support`, 0..1, as before: it eases at 8/s toward the lesser of its budget and its balance. What
+is new for a led body: nothing runs on a clock. While the stagger plays (`reeling`, the AI's `stagger > 0`) catch steps cost
+0.06 each and nothing comes back, as before. After it, walking costs nothing and the budget comes back at
+`StandTuning.regain` (0.6 a second) once `regainAfter` (0.35 s) has gone by with no hit. Its arms, spine and head hang as
+slack as it is weak (`ledSlack`: 0.55 of their hold with no strength left).
+
+**The gates** (`mayAim`, `moveShare` in `stand.ts`; `StandTuning.aimFrom`, `moveFrom`, `moveFull`):
+
+| Strength | What the AI may do |
+|---|---|
+| under 0.5 | No aimed fire: it starts no attack, and one under way (wind-up or burst) stops on that frame |
+| 0.5 to 1 | It fires, as wide as it is loose: `Enemy.shaken` is at least `(1 - strength) / 0.5 × 0.8`, so at 0.5 it fires about as wide as on a round just taken, and true again at 1 |
+| under 0.3 | It does not move on purpose (the reel and a shove still carry it) |
+| 0.3 to 0.6 | It walks at a growing share of its speed; from 0.6 at all of it |
+
+**Who is the truth: the 0.3 m rule.** The AI's place is the truth while the hips are within `StandTuning.knockOut` (0.3 m)
+of where the animation has them. Past that the budget drains, at `gapDrain` (3 a second) once they are `gapFull` (0.45 m)
+away, and 0.6 m away (`gapLost`) the body is let go at once. When the strength is under `spent` (0.1), or the body has
+really lost it (its weight past its feet, leaning 0.8 rad off its animation, its legs gone), it falls where it is, on the
+same ragdoll, and from that frame the body is the truth: gore says `led: false`, `syncPhysical` calls `DamageModel.offFeet`
+and the enemy is `downed` like any knockdown, placed from the body until it gets up. Nothing is teleported either way: the
+animation's root never leaves the AI's place while it is led, and a fallen body is never pulled back.
+
+**Hits on a led body** go through the reaction rule again (`DamageModel.respond`; before, every hit on a body gore had was
+`hitWhileDown`):
+
+- A flinch: `hitLed` lands the round on the body, takes the share of health it cost off the budget (`Stand.hit`), and gives
+  the flinch and the hand to the wound to the animation the body follows (`CollapseDrive.react`). No struck part on
+  springs: the real body is it.
+- A further stagger: the AI reels again where it stands (`stagger`, the animator's `stumble` called with the root put where
+  the animation stands: `gore.present` / `unpresent`), and a hard one leaves it no more than a fresh body would have
+  (`Gore.strikeLed` lowers the budget to `standBudget × strengthBudget`).
+- A fall it will not catch: the stand becomes a stumble that can only end on the floor (`MuscleState.failStand`), and the
+  enemy is `downed` from that frame.
+- Felled or thrown (a heavy hit, a kick, a body check, a head hit that knocks it cold): the same ragdoll falls as a fresh
+  knockdown would (`Gore.strikeLed`: a new `Reflex`, the trunk locked and tipped, the limbs thrown, a kick's launch as a
+  shove on the whole body). A blast that reaches it throws it, as it does any stumbling body.
+- Killed: it dies on its feet from the motion it was in (`dieStanding`), as a body catching its balance did.
+
+**Handed back** when it is calm: strength at 0.97 or over, 0.35 s since the last hit, hips within 0.1 m of the animation's,
+the line from hips to chest within 0.2 rad of it and the body moving within 0.6 m/s of it, for 0.2 s. `handStanding` puts
+the root at the ghost (the AI's place) and `HumanoidAnimator.resume` takes over: nothing in the animator is reset (it never
+stopped), and what the body was off by fades as a critically damped spring let go at the speed it was changing
+(0.3 s, `StandTuning.ledBlend`). Blended out of a still pose, as `blendFrom` does, a foot in mid-swing stopped dead: 0.07 to
+0.1 m in the frame at 3 m/s. `EnemyManager` adds no stagger: the AI was already acting.
+
+**Given back at once** (`gore.giveBack`, from `syncPhysical`) when the AI does something a body on its muscles cannot
+follow: in the air (a leap, a pad), frozen, pinned, arriving, getting up, on fewer than two legs, crawling, or no longer near
+and in view (level of detail 2 or more on this screen). And by gore itself onto stairs or a ledge: where the floor under
+the animation is more than 0.15 m off the AI's floor a body with half its strength or more is handed back there, and a
+weaker one trips, as before. Feet on the real floor are stage 4b's.
+
+**Speed.** A body its AI leads is taken at up to 9 m/s (`STAND_MAX_SPEED_LED`; 5 before, when its animation drifted off at
+the reel alone and a Trooper shot along its walk lost its feet without a step).
+
+**Measured** (`src/gore/led.test.ts`, real Rapier and the real animator; `src/enemies/physical.test.ts`, the real manager,
+damage model, movement and attacks with gore counted):
+
+| | |
+|---|---|
+| Held on its muscles for 8 s at 0 / 1.5 / 3 / 4.5 m/s: hips off the animation's at most | 0.03 / 0.05 / 0.07 / 0.09 m, strength never under 0.95, distance covered within 0.04 m |
+| Turning a quarter turn a second at 2.5 m/s for 6 s | hips within 0.07 m |
+| A hard stagger (strength 0.6) at a 2.5 m/s walk, six headings | caught 6 of 6; least strength 0.48 to 0.54; may aim again 0.8 to 0.95 s after the hit; handed back at 2.0 to 2.4 s |
+| The hardest stagger (0.85, reel 3.3 m/s) at 4.5 and 5.5 m/s, six headings each | caught 11 of 12 |
+| A light round every 0.5 s for 6 s | on its muscles and on its feet throughout (no clock); handed back 0.5 s after the last |
+| An SMG round every 0.1 s (a tenth of its health each) | strength gone and off its feet at 1.05 s, same ragdoll |
+| Its AI walks on through a gap the body cannot pass | hips past 0.3 m at frame 32, strength 1.00 falling to 0.82 over 11 frames, let go at 0.62 m; the body lies where it was, not where the AI went |
+| Handed back standing / at 1.5 / 3 / 4.5 m/s: most a bone's movement changes on the frame | 0.004 / 0.024 / 0.030 / 0.098 m, against 0.117 / 0.076 / 0.096 m when a foot comes down in its plain walk; root exactly at the AI's place |
+
+On the Test Range (`tools/scripts/led-seq.mjs`, a Trooper strafing at 4.4 m/s and shooting, one hard chest shot, frozen
+clock, two runs, one before and one after the branch's newer blood and armour commits): on its muscles for 146 to 152 frames (2.4 to 2.5 s) and never down; reeling for
+1 s, moving again at 1.3 s, a new attack at 1.4 to 1.55 s and three rounds fired from 1.9 to 2.3 s while still on its
+muscles; hips never more than 0.12 to 0.19 m from the AI's place; least strength 0.35 to 0.39. With `?physai=0` the same shot leaves it rooted for 2.1 s and it fires at 2.3 to 2.5 s. A second
+hard shot 0.5 s after the first fells it on the same body (`LED=again`).
+
+**Cost** (`tools/scripts/led-cost.mjs`: Troopers with their AI on, each kept on its muscles and loosened to strength 0.7,
+600 frames at 1440x900 dpr 2 on the RTX 4090 machine with other jobs running, load 11 to 22, timers of 0.1 ms: rough).
+Median a frame:
+
+| | Physics step | Gore's update | Enemies' update | Net |
+|---|---|---|---|---|
+| 8 on animation | 0.2 ms | 0.0 | 0.4 | |
+| 8 on their muscles (7 at any moment) | 1.0 | 0.5 | 0.1 (the animator now runs in gore) | **+1.0 ms** |
+| 16 on animation | 0.1 | 0.0 | 0.6 | |
+| 16 on their muscles (14.5) | 1.7 | 0.9 | 0.2 | **+2.1 ms** |
+| 8 / 16 on their muscles at Chrome's 2x CPU throttle (about the M1 laptop) | 1.5 / 2.6 | 0.6 / 0.9 | 0.1 / 0.2 | **about +1.5 / +3 ms** |
+
+That is the audit's 0.13 ms a body again. In 4a it is paid only while bodies are loosened (2 to 3 s after a hard hit, at most
+`GoreTuning.maxStanding`, 10, at once), not always.
+
+**Co-op.** Nothing new crosses the wire. Every screen has its own body, and a guest's copy follows the guest's own copy of
+the animation, which stands where the host's positions put it (`EnemyManager.placeReplica` steers it; `replicas.ts` leaves
+a led copy to the normal path). A guest's copy is `told` (`Stand.told`): its strength never goes under 0.4 by itself and it
+never loses its footing to its own physics, so only the host's word takes it off its feet: the host's `down` move for a hit
+that fells a led body or sends it into a fall (moves.ts now sends it when a body stops being led inside a `knockdown` call,
+and a guest's led copy takes it and the host's `stumble`), and for a body that lost its feet by itself the host's `DOWNED`
+flag, at which `replicas.ts` calls `gore.dropStanding`. The host no longer flags a led body as down, so a guest no longer
+sees a standing enemy lying in the `downed` posture when its own copy caught itself first.
+Proofs (`tools/scripts/coop-all.mjs`, loopback, 2 December): the new `led` (`coop-led.mjs`: on its muscles and not downed
+on both screens, the copy within 0.6 m of the host's enemy and on its feet throughout, both handed back standing within
+0.35 m of each other, a second hard hit that fells the host's takes the copy down and both get up, and a host's body that
+loses its feet by itself takes the copy down) 17 of 17 checks; `gore-shots` 267, `gore-limbs` 4, `motion-moves` 19,
+`motion-moves/outpost` 3, `fixhits-predict` 11 and `fixhits-pins/prediction-on` 9, all passed. Not run: real WebRTC, a
+bad network, four players.
+
+**Hooks for stage 4b** (all exist and are tested):
+
+- Take a body with no hit: `gore.knockdown(char, { velocity, stumble: { seconds: 1, budget: 1, led: true, keep: true }, hurt,
+  lie, rise })`, then set `enemy.physical = true` (and `riseSeconds`, `dazeSeconds`, which a later fall reads).
+  `keep` stops the calm hand-back; `gore.keepStanding(char, false)` lets it go, `gore.giveBack(char)` hands it back now.
+  `tools/scripts/led-cost.mjs` does exactly this.
+- The one dial is `Stand.budget` (what hits, wounds, fire and blasts should lower) and `Stand.support` (what the body is
+  held at); `DownedBody.strength` and `Enemy.bodyStrength` read it. A resting strength under 1 (dazed, drunk) is a cap on
+  `regain` in `Stand.advance`.
+- Feet on the real floor: `MuscleState.readPins` is where each ankle's target is read from the animation; a raycast there
+  (the balancer's, `balancer.ts`) replaces the `levelUnder` check in `Gore.update` that hands a led body back on stairs.
+- Budgets: `GoreTuning.maxStanding` (10) and `maxKnockdowns` (12) cap how many are on their muscles.
+- Known for 4b: led bodies collide with each other and with corpses like any ragdoll. Sixteen Troopers crowding one spot on
+  their muscles tripped over each other now and then (about 1 of 16 down at any moment in the cost run), which stage 4a
+  hardly meets but always-on will.
+
+Sheets: `LED=run|walk|stand|down|again|fire node tools/sheet.mjs --port <yours> --url "/?map=range" --script
+tools/scripts/led-seq.mjs --frames 36 --every 96 --cols 6 --dpr 2 --w 1440 --h 900 --crop 560,270,320,340 --out <file>`;
+the same script with `LED_TRACE=300` under `tools/shot.mjs` prints the numbers.
+
+### Always on its muscles, the nearest few (gore overhaul 2, stage 4b, 2026-12-02)
+
+The nearest enemies in view within 15 m are always on their physical body, led by their AI exactly as a body on its muscles
+after a hard stagger is (stage 4a, above). The animation runs under the body as its target and the body follows it at one
+strength, 0 to 1. At full strength it looks as its animation does, so a body is taken onto its muscles, and given back, only
+there, and the change cannot be seen. Everything further, out of view or past the count is animation as before. **Switch:
+`?alwayson=0`** (`DevFlags.alwaysOn`) is stage 4a: only a hard stagger puts a body on its muscles, and stairs hand it back.
+Use the same value on every screen in co-op.
+
+**Which bodies** (`src/enemies/alwaysOn.ts`, `AlwaysOn`, run by `EnemyManager.update` before any enemy is run, so the
+frame's own update already steers the ones it took):
+
+- Taken: in view, at the nearest level of detail, within `AlwaysOnTuning.range` (15 m). Kept: within `keepRange` (18 m) and
+  out of view for no longer than `outOfView` (1 s). The nearest `count` of those, one already kept counted `margin` (1.5 m)
+  nearer than it is, so two at about the same distance do not swap (`pickNearest`, pure).
+- Never: a boss, a machine, a scripted or carried man, one pinned (on a vehicle, a wall), in the air, frozen, arriving,
+  getting up, on fewer than two legs or crawling. Not taken mid-stagger, except a daze after getting up.
+- Taken with no hit (`gore.knockdown` with `stumble: { budget: 1, led: true, keep: true }`; `Stand.steady`: nothing
+  loosened, nothing reeling, so it is held at full strength from the first frame). A body already on its muscles after a
+  hard stagger is simply kept (`keepStanding`). A kept body takes none of gore's stagger places (`maxStanding`,
+  `maxKnockdowns`) or its ragdoll budget (`maxRagdolls`): the count is its own.
+- Let go when it leaves the few: at strength 0.97 or more it is handed back on that frame (`giveBack`, the 4a hand-back
+  that keeps its speed); weaker, it is no longer kept and is handed back once it is calm, as in 4a.
+- **The setting:** "Physical bodies" in Settings, Video: Off / 4 / 6 / 8 / 12 / 16, **default 8** (`PHYSICAL_BODY_COUNTS`,
+  `Settings.bodies`). The automatic step-down cuts it to 0.75 and then 0.5 of that on a machine missing 60
+  (`AlwaysOnTuning.ease`, by `GoreLoad.ease`). The cheat panel (Test Range) has a row of the same counts, BODIES section.
+
+**One dial.** Everything only lowers the strength (`Stand.budget`, which `Stand.support` follows) and time raises it:
+
+| What | What it does to the strength |
+|---|---|
+| A round | As in 4a (`Stand.hit`: its share of the health off the budget, loose for a moment by how hard it moved the body), and now the part it struck loosens: that joint's drive drops by 0.35 plus 0.6 for each m/s the round gave the body, at most 0.8, its parent's by half, back over 0.45 s (`MuscleState.slacken`, `JointMuscle.slack`; never the legs). The animation the body follows takes **no flinch** (`StandTuning.animFlinch` 0): the round is on the real body, and no spring adds a second, made-up flinch. The hand to the wound and the arms up still go to the animation |
+| A hard stagger, a fall, a knockdown | As in 4a (`strikeLed`) |
+| Wounds | Per limb, as before (`LimbStrength`, `MuscleState.strengthen`; a weak leg buckles in the animation it follows) |
+| On fire | Rests at 0.62 (`Stand.rest`, `AlwaysOnTuning.burnRest`) and shakes (`Stand.shake`: a pulse across a random joint of the arms, spine or head 14 times a second at full shake, up to 7 rad/s; torque across a joint, so it cannot push the body over); white phosphorus shakes harder. 0.62 is over the aim and move gates, so a burning man still runs and, if he is not afraid of fire, shoots |
+| Dazed (after getting up) | Rests at down to 0.5 at a full daze (`AlwaysOnTuning.dazeRest`, from `HumanoidAnimator.dazed`) |
+| A blast's edge | Costs 1.5 of the strength per share of a full throw (`MuscleTuning.blastFull`), unpins it as a 2 m/s hit per share, and pushes it with 0.35 of the throw; only one that leaves nothing takes it off its feet (`Gore.throwFromBlast`, `StandTuning.blastCost`). Before, any blast reaching a body on its muscles threw it |
+| Time | Back at 0.6 a second after 0.35 s with no hit, up to its resting strength; over it, it sinks to it at 1.2 a second (`StandTuning.restSink`) |
+| Death | Strength to 0: it dies on its feet from the motion it was in, as in 4a |
+
+The separate fake physics of a hit (the struck part on springs, `sway.ts`, and the flinch springs) are no longer given to a
+body on its muscles; far and animated bodies keep them. 4a's gates stand (under 0.5 no aimed fire, under 0.3 no moving on
+purpose).
+
+**Out of a stagger, nothing but its hips or chest leaving the animation fells it.** A body kept on its muscles and not
+staggering is not read for momentum (its weight off its feet is its animation's: a Husk's lunge, a stop at a run, a shove
+from the crowd it walks in; the hold and the pins carry it where its owner walks it), its strength is its budget alone (not
+the balance it reads), and a low body that is where its animation has it is the animation's crouch, not its legs gone
+(`balance.height`, 'sunk'). What fells it is the 0.3 m rule, its chest leaning 0.8 rad off its animation's, or its strength
+spent. While a stagger plays it is read exactly as in 4a.
+
+**Feet on the real floor** (`Gore.floorFeet`, `CollapseDrive.floor`, `MuscleState.readPins`). A raycast down through where
+the animation had each foot last frame finds the floor under it (a foot that moved under 3 cm keeps what it found), as metres
+over the floor its owner walks it on, within ±0.45 m (`StandTuning.floorStep`). The animation's foot target is raised by it:
+eased at 14/s while the foot is planted, at once while it is in the air, so it lands on the step. In the air or not is read
+on the animation's own height over its floor, so a foot on the step above is not a swinging foot. The range's stairs (a
+slope collider) and a 0.2 m step keep it on its muscles; only a drop under its owner's place of more than 0.45 m (a ledge,
+not a stair) hands it back (strong) or trips it (weak). With the switch off the old refusal on uneven ground is back.
+
+**A crowd** (`Rag.living`). A body on its feet and led is in collision groups of its own: its legs meet only the world, the
+rest of it meets the world, the dead and loose limbs, and no living body meets another. The AI keeps them apart as it always
+has, and where they brush they pass, as animated bodies do. Off its feet or dead, it meets everything again on that frame.
+Living bodies are out of `CG.Ragdoll` while it lasts, so a query for loose bodies (the physics' blast push) passes them by;
+gore throws a body with muscles itself.
+
+**Measured** (`src/gore/alwayson.test.ts`, real Rapier and the real animator; `src/enemies/physical.test.ts`, the picker
+through the real manager):
+
+| | |
+|---|---|
+| Taken with no hit at 0 / 1.5 / 3 / 4.5 m/s: most a bone's movement changes on the frame | 0.004 / 0.070 / 0.042 / 0.138 m, against its own stride's 0.000 / 0.117 / 0.076 / 0.096 m. At a run the foot in the air jumps a little more than its stride does, for one frame (4a's take as it was) |
+| Held 4 s, least strength / given back: most a bone's movement changes | 1.00 at every speed (0.97 at 4.5 m/s before the momentum rule) / 0.002 / 0.066 / 0.076 / 0.103 m |
+| Resting strength 0.6, then 1 | 0.60 after 1 s; full again 46 frames after it goes back to 1 |
+| Shaking at 0.62 for 6 s, walking | the head turns 1.7 times as fast on average (4.38 rad/s against 2.55); on its feet throughout |
+| A round in the forearm | its slack 0.45, gone a second later; no flinch given to the animation |
+| Walking up a 0.2 m step | on its muscles throughout, strength 1.0; each foot's lowest on the step 0.261 m (flat 0.060): on it, not in it. With `?alwayson=0` the same walk fails |
+| Eight walking through each other at 0.3 m, legs crossing, 8 s | 8 of 8 on their feet (with their legs meeting: 4 of 8) |
+
+On the Test Range (`tools/scripts/alwayson-seq.mjs`, frozen clock):
+
+| Scene | |
+|---|---|
+| `squad`: five Troopers walking at the player, an SMG round into one every 5 frames, 6 s | 0 switches, 0 falls, up to 5 on their bodies, least strength 0.51. With `?alwayson=0`: on their muscles only after a hard stagger (2.4 on average) |
+| `stairs`: a Trooper walks up the range's stairs and takes a rifle round half way up | on his body from the foot of the stairs to the top, 0 falls, strength 0.76 at the round and full again; feet on the steps (hips 0.9 m over his owner's floor throughout) |
+| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s) |
+| `crowd`: 16 Husks bunched up rushing the player, 10 s, four seeds | 2 falls in all (each 'hips': the 0.6 m rule), against 10 with their legs meeting and 9 to 16 a run before the momentum and crouch rules |
+
+**Cost** (`tools/scripts/alwayson-cost.mjs`: the mode's own waves plus the mode's own kinds kept at 18 in front of the
+player, an SMG round into the nearest every 6 frames, 600 frames a count at 1440x900 dpr 2 on the RTX 4090 machine, load 4
+to 8, timers of 0.1 ms: rough; medians a frame of the physics step plus gore's and the enemies' updates):
+
+| | Off | 4 | 8 | 16 |
+|---|---|---|---|---|
+| Crucible, 42 alive (on their bodies on average: 2.1, 5.1, 9.1, 16.4) | 1.6 ms | 1.5 | 2.2 (+0.6) | 3.0 (+1.4) |
+| Endless Humans, 17 alive (most down or out of view: 3.5 to 4 on their bodies whatever the count) | 1.1 to 1.8 | 1.8 | 1.7 | 1.7 |
+| Crucible at Chrome's 2x CPU throttle (about the M1 laptop), 42 alive | 2.1 ms | 2.4 (+0.3) | 3.5 (+1.4); the game's CPU 10.5 ms against 9.2 | |
+
+About 0.08 ms a body here and 0.17 at the 2x throttle; the audit's estimate for the M1 is 0.2 to 0.25. **On the M1: 8 bodies
+about +1.4 to 2 ms of a frame**, 4 about +0.5 to 1. Not measured on the Mac itself.
+
+**Co-op.** Nothing new crosses the wire. Each screen picks its own nearest few from its own view; a guest's copies are taken
+`told`, so they fall on the host's word alone (4a's way). One change outside gore: a guest's copy on its muscles now plays
+every move the host sends (a roar, a land, a daze), on the animation its body follows; before, only the host's stumble and
+knockdown (`net/world/moves.ts`). `tools/scripts/coop-led.mjs` runs 4a's checks with the count at 0 on both pages, then a
+part 4 with 8: a nearby enemy is on its body on both screens with no hit, the guest's copy told, both on their feet.
+
+Sheets (`tools/out/gore2/4b/`, before = `&alwayson=0`): `AO=<scene> node tools/sheet.mjs --port <yours> --url "/?map=range"
+--script tools/scripts/alwayson-seq.mjs --dpr 2 --w 1440 --h 900 --frames 30 --every 64 --out <file>` (`AO_SKIP_MS`,
+`AO_COUNT`, `AO_LEGS=meet` in the script's header). The numbers: `AO_TRACE=<frames>` with `tools/shot.mjs`.
+
+Known: a running body taken jumps its swinging foot a little on the frame (above); bodies under constant SMG fire sag at
+the knees and hold their guns lower, as their strength is low (that is the dial, but looks heavy at 0.5); "switches" in a Husk
+crowd are leaps and climbs, given back at full strength.
+
 ### The ragdoll budget
 
 `GoreTuning.maxRagdolls` (14) chains simulate at once; past it the budget freezes one. It used to freeze the oldest plain
@@ -251,13 +578,171 @@ whichever body had died that frame: a grenade into a crowd left bodies frozen st
   ends. 'a body thrown or shot again starts its time over', last in the file, fails with the clock left at death (hips 1.4
   to 2.6 m up) and with a round not restarting it (the shot corpse asleep 12 frames of 90).
 
+## Firearm cuts at joints
+
+`?limbRules=0` restores the old limb pools and cut rules. The default gives each hand and foot its own hit region,
+pool and wrist or ankle cut. Every cut leaves a torn stump and throws bone (stage 2c, "Torn limbs and bone out of
+them"; with `?tornstumps=0` both sides of a wrist or ankle cut reuse a smaller baked elbow or knee cap). The game keeps
+the hands and feet on the same physics bodies until they come off.
+
+A shot works on the pool of the segment it actually hits. When it empties a long-bone pool, the shot cuts at the nearer
+joint if it landed within the first or last quarter of the bone. The middle half strips the segment in place: a band of
+skin and muscle torn off down to the bone (stage 2b, next section; with `?openwounds=0`, lane 2a's placeholder crater
+about 15 cm wide and 6 cm deep). A later hit strong enough to spend a
+full pool cuts at the nearer remaining joint. Pellets in the frame that stripped a segment count as the same hit. A shot
+on a hand or foot can take that part directly. Corpses use the same placement rule and their existing 60-point threshold.
+Blasts keep their ring rolls, blades keep their slices, melee keeps its old limb threshold, and vaporizing kills still
+take the whole body.
+
+| Enemy | Upper arm | Forearm | Thigh | Shin | Hand | Foot |
+|---|---:|---:|---:|---:|---:|---:|
+| Husk, 50 health | 60 | 55 | 64 | 60 | 45 | 45 |
+| Trooper, 70 health | 84 | 77 | 89.6 | 84 | 63 | 63 |
+
+Pools scale with enemy health and the enemy's limb multiplier. At full damage a Crucible SMG round spends 25 points on
+a Husk. Two rounds can take a hand or foot, and three reach the cut threshold on a long bone. An Ultramag spends 300
+and can reach any of those pools with one round. In Endless Humans these spend 17.5 and 210 on a Trooper, four to six
+SMG rounds or one Ultramag. The stock shotgun spends about 75 per pellet at full damage, or 225 with the close-range
+bonus, before the faction multiplier and any damage falloff.
+
+Audit A's fight bot ran seeds 1–4, two waves per mode and gun, on each build. All 48 fights cleared both waves.
+The figures exclude the bot's forced kills (16 before, 9 after). Cut locations are the spots struck. “Other” includes
+hits without a recorded bone or position, mostly older corpse cuts. Strips include shots into corpses.
+
+| Mode and gun | Kills | Cuts per kill | Cut hits at joint / mid-bone / hand or foot / other | Strips per kill |
+|---|---:|---:|---:|---:|
+| Crucible, shotgun | 208 → 208 | 1.08 → 0.67 | 74 / 51 / 25 / 75 → 112 / 0 / 26 / 1 | 0.00 → 0.52 |
+| Crucible, SMG | 208 → 208 | 0.36 → 0.02 | 50 / 17 / 7 / 0 → 1 / 0 / 4 / 0 | 0 → 0.005 |
+| Crucible, Ultramag | 208 → 208 | 0.37 → 0.30 | 44 / 24 / 3 / 6 → 60 / 0 / 3 / 0 | 0.00 → 0.09 |
+| Endless Humans, shotgun | 67 → 71 | 0.78 → 0.48 | 18 / 13 / 5 / 16 → 28 / 0 / 6 / 0 | 0.00 → 0.44 |
+| Endless Humans, SMG | 69 → 72 | 0.00 → 0.03 | 0 / 0 / 0 / 0 → 1 / 0 / 0 / 1 | 0.00 → 0.00 |
+| Endless Humans, Ultramag | 62 → 64 | 0.65 → 0.50 | 20 / 14 / 2 / 4 → 26 / 0 / 4 / 2 | 0.00 → 0.30 |
+
+`?preciseHits=0` restores the old bullet contacts and mark placement. See `docs/notes/wounds.md`, "Precise bullet hits".
+
+## Strips, bores and a chest that gets worse (gore overhaul 2, stage 2b, 2026-12-02)
+
+`src/gore/openings.ts` (the rules, pure, `openings.test.ts`), driven from `Gore.stripLimb`, `Gore.wound` and the corpse
+hit path (`openFromHit`, `tearStrip`, `worsenTrunk` in `gore/index.ts`), on the layer under the skin that stage 1 built
+(`docs/notes/characters.md`, "The layer under the skin"). **Switch: `?openwounds=0`** (`DevFlags.openWounds`) puts back
+lane 2a's crater for a strip and draws no bores and no worsening. `?insides=<n>` sets the cap below.
+
+**Strips.** Where the limb rule above says "strip", `Character.stripLimb` takes a band right round the segment off to
+the bone, centred as near the hit as the segment allows: skin and muscle gone, the thin bones left, shredded ends, the
+outline pinched in, charred if the body is burnt (`burnOf`). Its half length goes by the hit's weight (damage plus half
+its push, both in the co-op hit): 5 cm either side for the lightest (a shotgun pellet, plus 1.2 cm as a blast strips as
+one), up to 9 cm for a weight of 700 (a Hyper Mag round), on a 1.85 m body; the segment caps it at 0.36 of its length.
+Four lumps of meat are thrown out of it, with blood (ash on a body burnt through). **Torn wider:** later rounds on a
+stripped segment that weigh 45 in one frame (a Gimlet round, an Ultra Mag round, a shotgun blast; never one SMG round)
+tear another 0.7 of a strip's half on to the band where they land (bands that touch on one limb are one). A hit that
+empties the pool still cuts at the nearer joint (lane 2a).
+
+**Bores** (`boreOf`): a round that goes through bores a tunnel along its line with `Character.boreThrough`, right
+through skin, muscle, bone and, on a trunk, organs and spine, so there is daylight. It flares 30% where it comes out
+and starts 14 cm outside the hit point (gear baked into the skin stands proud of the hit capsule). Trunk and limbs, never
+the head or neck. Radius on a 1.85 m body:
+
+| Round | Radius | Across |
+|---|---:|---:|
+| Lance rail round (`lance`, not the beam: it vaporizes) | 0.04 | 8 cm |
+| Sabot dart (`sabot`) | 0.038 | 7.6 cm |
+| Ultra Mag with the Hyper Mag barrel (`ultramag`, force 300 or more: the barrel's 560 against 120, in the hit) | 0.03 | 6 cm |
+| Ultra Mag (`ultramag`) | 0.025 | 5 cm |
+| Armour-piercing ammo in any other gun (`load: 'ap'`) | 0.017 | 3.4 cm |
+
+A bore is a slot in the body's openings (12; a thirteenth replaces the smallest). Loose limbs are bored too. At 2.4 cm
+an AP hole was closed up by the torn skin's tongues (they reach a third of a hole's radius in), so it is 3.4.
+
+**The plate rule.** A co-op guest's own guess of a hit on a man still wearing any plate draws its wound but holds the
+bore, the torn-wider strip and the worse chest (`wound`'s `holdOpen`; `HeldOpenings`, a ring of 8, in the struck bone's
+frame) until the host's answer: `stop: 'none'` draws it (`Gore.openTold`, from `Hits.ackIn`), a plate's stop never
+does, and an answer after 2 s is dropped. The host, single player, and a guest shown the host's word draw at once.
+
+**A chest that gets worse.** A blow-out (`blowOut`) keeps where it went in and came out in the frame of the bone it
+opened (`TorsoTrauma.hb`, `hx..ez`). A later frame's rounds landing within 17 cm of either, weighing 70 together
+(a shotgun blast, an Ultra Mag round; never an SMG round; the rest of the blast that opened it does not count), is one
+step (`addCavityWeight`, `cavityStep`):
+
+| Step | Chest | Belly |
+|---|---|---|
+| 1 | A 7.5 cm bite to the bone round the hit (`openPatch`); the lung on that side goes | The stomach |
+| 2 | The bite to 9.5 cm; the heart and the other lung go | The liver |
+| 3 | A 7.5 cm cavity bored straight through along the shot: daylight through him | Both |
+| 4 | A second, 9 cm bore beside it; nothing after | |
+
+What goes is thrown out with the organ gibs (a piece 0.55 to 0.8 of the whole organ's size), with meat, a rib piece,
+blood, a splash, and at the cavity the torso gib sound; as burnt as the body, ash if it is burnt through. It works on
+the living and on corpses. Proof (Test Range, real shotgun blasts): a Husk opened by the first blast, lung, heart, then
+the cavity with the range behind showing through it on the fourth (`tools/scripts/gore2b-proof.mjs`).
+
+**Co-op: nothing new on the wire.** The strip is the host's strip event (lane 2a); its size, the bores and the worse
+chest come from the hit each screen already gets (type, source, load, amount, force, point, direction), on bodies whose
+strip and blow-out the host told. A hit the wire drops as cosmetic leaves that screen one step behind.
+
+**Darker blood round an opening** (the owner found the shredded pass's a little bright): the soak round a round's
+opening is drawn from (0.13, 0.005, 0.006) to (0.055, 0.002, 0.003) where it was (0.2, 0.009, 0.01) to (0.09, 0.003,
+0.004), and reaches about 1.5 cm further (to 13 cm below it); the torn meat strands at the rim are a third darker
+(`material.ts`, `OPEN_DRIVER` and `SHRED`). Not behind a switch.
+
+**Cost cap** (`characters/insideCap.ts`, `rankInsides`, once a frame from `Gore.update`). Of the opened bodies that want
+the full inner body (up close, with skin open or a wide crater), only the nearest `DevFlags.insideCap` (6, `?insides=<n>`)
+draw it; the rest draw its lighter level, 11,000 triangles to 28,000, as any body from 26 m does. Measured with
+`tools/scripts/gore2b-bench.mjs` (stage 1's bench with the ranking run), 12 Troopers opened at 3 to 8 m, dpr 2, RTX 4090:
+924,000 triangles uncapped, 821,000 at 6, 718,000 at 0; the frame time difference is within the noise on this GPU (0.2 to
+0.6 ms for all 12). On the owner's M1, at stage 1's estimate of about 0.35 ms a full inner body, the cap holds the full
+ones to about 2.1 ms however many bodies are open.
+
+## Torn limbs and bone out of them (gore overhaul 2, stage 2c, 2026-12-02)
+
+**Switches: `?tornstumps=0`** (`DevFlags.tornStumps`) puts back the baked cap on a cut limb; **`?boneshards=0`**
+(`DevFlags.boneShards`) throws no bone. Both default to the new.
+
+**Torn stumps.** A limb cut by `Gore.sever` leaves a torn stump on the body and a matching torn end on the limb, picked
+from the hit: `docs/notes/stumps.md`, "Limb stumps". Wrists and ankles have their own (lane 2a's scaled elbow and knee
+caps are gone with the switch on).
+
+**The bone kit** (`bonekit.ts`), a limb's bones in pieces as the skull kit is a head's. Four kinds, each one instanced
+draw in `ChunkField`, pooled, inside the cap of 72 moving pieces like every loose piece:
+
+| Kind | What | Slots (half in use at Standard) |
+|---|---|---:|
+| `boneShaft` | A length of shaft broken at both ends: hollow, spongy in the break, the marrow in it | 48 |
+| `boneSliver` | A long splinter off a shaft's wall | 72 |
+| `boneKnuckle` | A joint end: two knuckles on a stub of broken shaft | 24 |
+| `bonePlate` | A flat shard of shoulder blade or pelvis | 24 |
+
+What throws them (`bonesFor`, seeded from the hit):
+
+| Event | Bone | With it |
+|---|---|---|
+| A limb cut (`Gore.cutBones`) | 2 or 3: a splinter always; a joint end if it came out of its joint (`pull`, `flap`) or a length of shaft if the bone broke (`snap`, `shred`); a flat shard from a shoulder or hip, else maybe a second splinter | 2 or 3 lumps of meat, 9 flecks, `bone_snap`, and `skull_fragments` for a shotgun, a blast or a round of 150 and up |
+| A strip (`tearStrip`) | 1 or 2 splinters (1 for a band torn wider) | 3 or 6 flecks |
+| A joint broken in the body (`wound` when it breaks one) | 1 splinter | the `bone_snap` wounds.ts already plays |
+| A chest blown open (`blowOut`) | One more rib piece or the breastbone (a chest), a flat shard and 1 or 2 splinters | 8 flecks |
+| A loose limb shot apart (`burstLimb`) | A shaft and a splinter where it threw two plain splinters | |
+
+Pieces fly wide of the shot (a cone of 1.15 rad) and up at 2.2 to 5.5 m/s, so some come back toward the shooter. They
+are as burnt as the body (`ChunkField.char` is set round every throw; the kit's material is `cookable`), and leave no
+strand of blood in the air.
+
+**Flecks** (`fx.boneFlecks`, `fx/recipes/bone.ts`): pale chips 4 to 11 mm across on the chip layer, which fall, bounce
+and are gone in 0.9 to 1.7 s; at most 14 a call. A hit knocks 5 out (8 for a weight of 250 and up) when a body's hits in
+one frame first weigh 45 together (`hitWeight`, the scale strips use): an Ultra Mag round, a Gimlet round, a shotgun's
+blast as one; never one SMG round. Not from a body burnt past the soot line, and not from a hit a plate stopped.
+
+**Co-op: nothing new on the wire.** Which stump is the hit's own (its type, gun, point, amount and force all cross with
+the `sever` event). Bone and flecks are each screen's own, from the hits and events it already gets.
+
 ## Co-op: every screen makes its own (2026-11-18)
 
-Nothing of gore crosses the wire. Each screen runs the damage model on its own copy of the body and calls this system as solo does
+The host sends its damage decisions. Each screen runs the effects on its own copy of the body
 (`docs/notes/coop.md`, "Gore on every screen"). What that asks of gore:
 
 - **`wound`, `headPellets`, `sever`, `knockdown`, the deaths** are called on a guest exactly as on the host, with the host's
   severity. Ragdolls, limbs, gibs, corpses, stains and pools are each machine's own and differ in where they land.
+- **`stripLimb`** is drawn on every screen from the host's strip event, including for a killing shot. Further shots
+  into a corpse use that screen's body and bone positions. Bores and the worse chest come from the hits themselves
+  (stage 2b, above); on a plated body a guest's own guess holds them for the host's word (`openTold`).
 - **`DamageInfo.from`:** the shooter's eye when the shooter is not the local player. `gutShot` and the pellet wound's size
   (`WoundField.pellet`) measure range from it; without it they read `ctx.player.eye`, as before.
 - **`damage.torso` and `damage.spill`** still carry the host's choice to the other screens (in the hit's `bits`), and `planGib`
@@ -308,17 +793,44 @@ down limp with `Knock.lie` 30 s, to be carried).
 `torso.ts`, `organs.ts`, `rope.ts`, `spurt.ts`. Proposal and audit: `docs/proposals/torso-gore.md`. Sandbox:
 `scenario=crack|blowout|guts|spurt|ribcage`.
 
-| Kill | What the trunk does |
+| Hit or kill | What the trunk does |
 |---|---|
 | Any gib: a rocket, a grenade, a barrel, a shell, a round that obliterates, a frozen body, a boss's death. Four in five | **Crack**: capped pieces flying out from the trunk, **5 or 6** from a blast of force `TorsoTuning.bigFrom` (60) or more (every rocket and hand grenade; 6 for `sixShare` 0.4 of them, and always over `six` 1500), **3** from a smaller blast or anything that is not one. The whole ribcage (six fragments) bursts from where it sat, 4 organs, 5 slabs (below), 2 or 3 free strands of gut |
 | The other fifth of gibs (`waistShare` 0.2) | **Waist tear**: chest and pelvis apart, liver and stomach, 3 slabs, 2 free strands of gut |
-| A killing Sabot, Awl, Ultramag or Piledriver round in the chest or belly, or a shotgun from 3 m | **Blow-out**: the body stays and drops; its far side opened (two stacked craters, the interior shows ribs and spine), meat, two rib fragments and an organ thrown out along the round, gut left hanging from an opened belly |
+| An energetic bullet or pellet hit on the chest or belly, alive or dead | **Blow-out**. The body stays whole. The entry crater opens to the same width and depth as the exit crater. The exit tears and throws meat, two rib fragments and an organ as before. An opened belly can leave gut hanging |
 | A head burst, a limb or head cut off, a partial head | **Spurt** from the stump (or the head's wound): a beating jet of blood, the Kiln's hose in blood |
 | A shotgun in the belly from 4.5 m, a big round through it, a blast at belly height of 45% of health or more, alive or dead | A **loop of gut** hangs from the wound for as long as the body lasts, dragged behind when he crawls |
 | A waist cut (sword, blast outcome `waist`) | A strand from each half; the top half drags its own |
 | The Lance | Unchanged: it vaporizes |
 
-Plates still on a body fly off before a gib or a blow-out (`DamageModel.platesOff`). Machines still scrap.
+Plates still on a body fly off before a gib or a killing blow-out (`DamageModel.platesOff`). Machines still scrap.
+
+`?torsoRules=0` restores the old killing-hit rule, with its gun list, 3 m shotgun limit and smaller entry wound.
+The new rule adds the damage and 0.8 times the force that reach the trunk. Pellets hitting together add in full, and
+the total from earlier hits halves every 0.26 s. An opening takes 82. Two pump pellets at normal range can reach it.
+A strong shot can open in one hit. A Harrow can reach it in two quick hits and an SMG in five at full rate.
+
+Crucible bot fights, four seeds per gun and two waves per seed. Counts include openings before or at death and
+openings from the same shot's remaining pellets. Each denominator counts kills by that gun.
+
+| Gun | All kills, old → new | Trunk kills, old → new |
+|---|---:|---:|
+| Shotgun | 19/193 (10%) → 109/204 (53%) | 19/81 (23%) → 85/116 (73%) |
+| Ultramag | 98/208 (47%) → 94/207 (45%) | 98/98 (100%) → 94/94 (100%) |
+| Harrow | 0/206 (0%) → 76/207 (37%) | 0/138 (0%) → 75/129 (58%) |
+| SMG | 0/207 (0%) → 14/206 (7%) | 0/94 (0%) → 14/83 (17%) |
+
+Within 8 m, shotgun trunk openings rose from 19/37 (51%) to 46/50 (92%).
+
+Endless Humans used two seeds per gun. Some older rows came from the audit's two-wave fights. The new runs used
+one wave per seed, so each of these percentages represents only a few bodies.
+
+| Gun | All kills, old → new | Trunk kills, old → new |
+|---|---:|---:|
+| Shotgun | 2/14 (14%) → 11/16 (69%) | 2/7 (29%) → 7/9 (78%) |
+| Ultramag | 20/31 (65%) → 10/13 (77%) | 19/19 (100%) → 9/9 (100%) |
+| Harrow | 0/15 (0%) → 9/15 (60%) | 0/13 (0%) → 8/11 (73%) |
+| SMG | 0/27 (0%) → 1/14 (7%) | 0/17 (0%) → 1/6 (17%) |
 
 **The kit.** A trunk is never cut in a fight. `Gore.warm`, called by `Game` after the characters load, borrows one instance
 of each flesh humanoid archetype, hides its head and limbs (their caps close the holes), bakes it in bind pose
@@ -729,6 +1241,247 @@ and nothing is sent.
 - **Soaked bodies.** A body that comes to rest in a wet spot that was there before it is as bloody as a body gets
   (`soakBody`, bloodiness 0.9), before it lays its own patch.
 - Tests: `tracks.test.ts`; `blood.test.ts`, "blood that reacts". Scenes: `decal-scenes.mjs` `prints` and `walk`.
+## Blood from the wounds (gore overhaul 2, the blood rethink, 2026-12-02)
+
+The owner: big pasted splotches on a badly hurt body look like stickers; blood should come from the wounds, soak outward
+and run down the body in thin Overgrowth streaks, dripping off; a man shot up badly enough still ends up drenched, he just
+gets there by bleeding; and darker blood. **Switch: `?bloodflow=0`** (`DevFlags.bloodFlow`) gives the blood of before.
+
+What was there: every bleeding wound (`gore/surfaceBlood.ts`, called from `Gore.wound`, `damageCorpse`, the stump spurts,
+`enemies/wounds` and `enemies/damage.ts`) painted a collar into the body's blood map (`characters/anatomy/bloodSurface.ts`:
+one 256 x 256 layer a body, 32 layers, a texel is 1.17 cm on a Trooper) and set off droplets that walk down the posed mesh.
+Why the owner never saw streaks (measured on the Test Range, a Trooper shot once in the chest with the Gimlet):
+
+- **Every droplet fell off within about 12 cm.** 100% of them ended at the first triangle facing downward (`overhangDot`):
+  the bottom of a pouch or the vest under the wound. They lived 0.3 to 0.77 s at 0.2 to 0.34 m/s, so a "streak" was a
+  smudge under the collar. Nothing was throttled or broken by the 27 Nov commits (`e779e6b9` only reset emitters properly;
+  `6b9288b9` is the same maths, faster).
+- **The collar piled up into a flat block.** It was repainted every 0.35 s and each repaint added to what was there
+  (`stampPixel` accumulates), so its soft edge filled in to full thickness: a bright square over a vest panel, the sticker.
+- **Body-wide blotches.** `setBloodiness` (blown-open chests 0.6, a burst head 0.3, lying in a pool 0.9, explosives and
+  pellets) grew blood out of the creases over the whole body, at 0.35 strength even with a blood map.
+- **Bright.** The map's blood was 0.2 to 0.32 red and lit by the bared-flesh fill (`sBare` up to 0.78), so it glowed.
+- Not a cause: distance. The blood map is drawn at every level of detail but the last (LOD 2, 60 m and more for the
+  living), where there are no UVs; there the body shows `bloodiness` as before.
+
+What it does now (all in `surfaceBlood.ts` `FLOW_TIERS` and `SurfaceBloodTuning`, `bloodSurface.ts` `paintSoak`):
+
+- **The soak grows from each wound** over seconds: tier 1 (small arms) from 1.4 cm to 6 cm at 0.5 cm/s, tier 2 (rifle,
+  slash, blast, opened) 2.2 to 12 cm at 0.9 cm/s, tier 3 (artery, stump) 3.5 to 20 cm at 2 cm/s, slowing as the wound
+  clots. It is thick in the middle and thins to a ragged, wicking edge (a noise table of 7-texel lobes and a finer fray);
+  repainting only ever raises a texel (`stampMax`), so the edge stays soft. It reaches 1.9 times as far downhill as across
+  and climbs a little, downhill being **world down as the body lies now** (sideways on a man on his side), recomputed
+  each repaint; what it painted lying another way stays.
+- **The body bleeds as a whole** (`bled`, 0..1): each new wound adds 0.045 / 0.1 / 0.2, each second of bleeding a little
+  more, and blood the game put on the body in other ways (`bloodiness`, read through `Character.bloodiness`) counts too.
+  Every soak on him spreads to `maxRadius x (1 + 1.6 bled)`, at most 46 cm, and grows faster, so on a man shot many times
+  they meet. Shot 16 times in 8 s (`blood-rethink.mjs` `soaked`), a Trooper is spots at 3 s and drenched by 12 s. `bled`
+  also raises his `bloodiness` (to 0.85 bled), which is what the far level of detail and a baked body show.
+- **Streaks** set off from anywhere across the soak's width and a little below the wound (so they fan out as separate
+  rivulets), 1.5 to 3 cm wide, at 9 to 26 cm/s, living 4 to 14 s. At a lip (a downward face) a drop falls off to the floor
+  every 0.4 s (`blood.drip`, costing 0.3 of the streak's volume) and the rest looks 11 cm along gravity for cloth below
+  (`findStepDownTri`) and runs on there; the same at an open hem and a crease. Shot once in the chest, a standing Trooper's
+  streaks now run over the belt and down the thigh to the knee in 6 to 10 s; per 16 s about 80 catches, 50 lip drips, and
+  7 streaks ending at a lip (before: every one ended at the first lip).
+- **The dead go on bleeding:** at death each wound oozes on for 8 to 12 s (tier 1), 14 to 22 s (2), 18 to 28 s (3), its
+  drops three and a half times rarer by the end, its soak spreading down the way the body now lies (before: stopped 3 to
+  4.5 s after death). An arterial spurt still stops in 2 s.
+- **No body-wide blotches** on a body with a blood map: the shader's crease blood (`gBlood`) is off there
+  (`OP2_BLOOD_FLOW`, `characters/material.ts`); bodies without one (far, or past the pool's 32 layers) keep it.
+- **Darker, still red:** thick blood 0.115 to 0.052 red (was 0.2 to 0.105), fresh 0.15 (was 0.32), cloth it only wicked
+  into the cloth's own colour times (0.3, 0.05, 0.05) plus a little red; the bared-flesh fill on it 0.08 to 0.2 (was 0.34 to
+  0.78). The same family as the wound stains and the darkened rim of an opening (0.13 to 0.055). A clutching hand is
+  painted 0.7 and the forearm 0.22 (was 0.85 and 0.45).
+
+**Cost.** Only the 6 bleeding bodies nearest the player within 32 m walk streaks (`nearBodies`, `nearRange`, re-ranked
+twice a second); the rest only soak, repainted every 1.2 s with a longer downhill reach (2.2) standing in for streaks.
+Near soaks repaint every 0.45 s, and only once they have grown a texel or a twelfth, or the body turned 14 degrees;
+one soak repaint a frame at most. Droplets step 30 times a second. At most 4 dirty layers (128 KB each) go to the GPU a
+frame. Measured (`blood-rethink.mjs` `CASE=ten PERF=1`, 10 Troopers each shot 3 times then 20 s of play, dpr 2,
+1440 x 900, RTX 4090 machine, Chrome): the surface blood's own time a frame 0.28 ms on average, 1.6 ms at the 99th
+percentile, 3.7 ms worst (the code before: 0.52 / 4.4 / 4.9; `?bloodflow=0`: 0.42 / 2.9 / 3.9); one soak repaint 0.6 ms on
+average, 2.4 ms worst; 2.8 layers uploaded a frame (before: every dirty layer, up to 10). Not measured on the M1.
+
+**Co-op.** Nothing new on the wire: each screen paints its own from the wounds it already gets.
+
+Tests: `src/gore/surfaceBlood.test.ts` (the soak grows over seconds, faster and further for bigger wounds; thick in the
+middle, thin at the edge after any number of repaints; reaches further down than up; follows the pose sideways; the dead
+bleed on; many wounds drench; streaks run straight down a standing body as thin lines and sideways on one lying down; a
+lip drips and the streak carries on below, and did not with `?bloodflow=0`; only the nearest bodies walk streaks) and
+`src/characters/anatomy/bloodSurface.test.ts`. Pictures: `tools/scripts/blood-rethink.mjs` (cases `stand walk floor
+soaked husk ten`; the header has the commands).
+
+## Fire rules (gore overhaul, 2026-12-02)
+
+`?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.
+Fire reaches health through plates and carried shields without spending armour. An ordinary fire, including fire from an
+explosion, a neighbour, or burning scenery, can be rolled out. Napalm and a flamethrower hit stick for the length of the
+coating; white phosphorus sticks for as long as it burns (its own rule: "White phosphorus" below). Fire started by a
+coated body on its neighbour is ordinary.
+
+The host adds up the time a body spends on fire. A Trooper cooks through after 2.5 s, with more time for larger bodies.
+A direct flame or napalm coating cooks through after 1 s. Once cooked, the body stops fighting, stays alight, and dies
+1.5 s later. A standing Outpost soldier stumbles through the mortal wound act. Fireproof bodies, machines, the Juggernaut
+and bosses are exempt from cooking through. Fire can also kill by taking all of a body's health.
+
+Test Range, stationary bodies and one ignition. Times are seconds from ignition to death.
+
+| Enemy | 4 s ordinary, old → new | 8 s ordinary, old → new | Direct coating, new |
+|---|---:|---:|---:|
+| Trooper | 3.37 → 4.03 | 3.37 → 4.03 | 2.52 |
+| Gunner | 3.88 → 4.60 | 3.88 → 4.60 | 2.52 |
+| Riot | lives → 4.95 | 4.68 → 4.95 | 2.52 |
+| Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
+| Brute | lives → lives | lives → 7.10 | 2.52 |
+
+## White phosphorus (gore overhaul 2, stage 3c, 2026-12-02)
+
+**Switch: `?wpburn=0`** (`DevFlags.phosphorus`) is white phosphorus as it was on a body: napalm's flames, rule and panic.
+The owner: "almost like thermite instead of napalm: no big flames, just sizzling, searing sparks, then maybe some flames",
+and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus.ts` (the rule and the reaction),
+`src/gore/phosphorus.ts` (where the specks are, the tuning, the caps), `src/gore/fire.ts` (`burnPhos`, the drawing),
+`src/fx/recipes/phosphorus.ts` (the three particles), `src/characters/animation/postures.ts` (`seared`, `searedKneel`).
+
+- **What it is.** A burn whose `burnKind` is `'wp'`, set by what touched him: the rocket's cloud (`weapons/wp.ts`), the
+  AC-130's round (`progression/callins/ac130.ts` `Phosphorus`) and the Frame's mortar (`frame/shoulders/mortar.ts`). Each
+  calls `afflict(e, 'burn', s, 'sticky')` and marks `burnKind = 'wp'`; a co-op guest's drawn cloud only marks a copy
+  already burning. The burn's look, rule and reaction all read `burnKind`.
+- **On the body (`PhosTuning`).** 6 to 10 burning specks stuck to him (`specks`), each 1.6 to 3.4 cm in radius (`size`),
+  catching over the first 0.7 s (`stagger`; the biggest at once). Each is a white-hot dot drawn 3 cm off the skin so the
+  body does not hide it (`lift`; `fx.phosSpeck`: an additive heart at 9x white at least 5 cm across, half the time a pale
+  blue-white halo 3 to 4 times that; 15 a second, each 0.08 to 0.13 s, so a steady flickering point) spitting short white
+  sparks out of the skin (`fx.phosSpit`: 5.5 spits a second of 2 to 4 sparks, 0.25 to 0.7 s, falling at 11 m/s² and
+  bouncing on the floor under him, found every 0.5 s). The glow in the cracks of his char is 0.3 while it burns (`ember`;
+  an ordinary fire's is 1), so the body reads dark between the specks and not as orange-veined napalm char. Thick white smoke rolls up off the specks
+  (`fx.phosSmoke`: 9 puffs a second, 1.8 to 3.2 s, growing 4 to 6.5 times). A cold white light (`0xe8f0ff`, 1.6 to 4.4 cd,
+  5.5 m) flickers every 45 to 110 ms on the nearest 3 of everything alight (the fire's own `lights` cap). A few small flames
+  only where his clothes catch: 12% of an ordinary fire's licks at 60% of their size. The skin chars as any fire's, from the
+  biggest speck (`setBurnOrigin`). The corpse burns on with it (`burnOn`, `corpseBurn` 5 to 8 s), and a limb cut off takes
+  the specks on it while the body keeps the rest; a rigid piece spits from anywhere on itself.
+- **The clouds burn low and white too.** The rocket's cloud and the Frame mortar's patch drew the Kiln's napalm floor fire
+  (big orange flames); under the switch they keep a third of it (`WP_FLOOR_FLAMES`, `weapons/wp.ts`) and white sparks
+  spit off the ground under them instead (`groundSpits`: 14 spits a second of 2 to 3 sparks at full heat, more on a wide
+  patch, a white-hot dot one time in three). The AC-130's cloud never had floor fire.
+- **The caps.** The nearest 6 bodies burning with it (`full`) at the full rate; the rest at 30% (`farRate`) and on their 4
+  biggest specks only (`farSpecks`); all of them together held to 700 sparks a second (`budget`), past which every body
+  thins alike. The flames count against the fire's own budget at their 12%.
+- **The rule (`enemies/phosphorus.ts`).** It cannot be rolled out (`stickyBurn` is held at the burn left), and it burns until
+  he is dead or it runs out. It cooks a body through in 1.5 s (`PHOS_BURN_THROUGH_SECONDS`) whatever its build (a direct
+  napalm hit is 1 s, an ordinary fire 2.5 s on a Trooper and more on a bigger man), and from there he gives out over 2 s
+  (`PHOS_COLLAPSE_SECONDS`, napalm 1.5 s): every man and zombie caught is dead by 3.5 s, the Brute included. The rocket
+  cloud's own bite (14 every 0.25 s) is left to what the rules do not cook (bosses, machines, the Juggernaut, what is built
+  to burn; `cloudBites`): on a Trooper it killed him in about a second, before he was on his knees. Bosses, machines and
+  the Juggernaut burn until it runs out (5 or 6 s after they leave it) and take the cloud's bite.
+- **Caught by WP: the reaction (`searedReacts`; humans only).** A man (not a zombie, a machine, a boss, or anything built to
+  burn) stops dead where it caught him: his orders stop (`EnemyManager.seared`, mode `hold`, facing locked, any attack
+  dropped). He beats and claws at himself: the `seared` posture, bent over (0.38), head down at himself (0.38), the gun
+  hanging (1.4 rad), hands at his body clawing (`claw`: each hand goes from place to place on him, chest, belly, the other
+  shoulder, his face, every 0.42 s, the right half a beat behind, moving there in the first quarter and raking 0.22 arm
+  lengths down over the rest), beating (`pump` 0.6) and shaking (`tremble` 2.2). He lurches on the spot every 0.55 to 1 s (a
+  0.35 s stumble at a quarter strength). Burnt through at 1.5 s he goes to his knees still clawing (`searedKneel`: kneel 1,
+  bend 0.62, pump 0.8, tremble 2.8), not through the Outpost soldier's stumbling mortal act, and at 3.5 s he dies there and
+  falls from his knees into the boxer's curl. Zombies keep coming, sparking. If it runs out first (one the rules do not
+  cook) his orders take him back at once. A man down on the floor stays down.
+- **Co-op.** The enemy flag byte is full, so the host's word crosses as the top bit of the record's `bits` byte
+  (`net/world/snapshot.ts` `PHOSPHORUS`, held as the ninth bit of `flags` at both ends; no new bytes, the magic unchanged);
+  a guest's copy burning with that bit burns with white phosphorus (`EnemyManager.replicaStatus`). The specks are placed
+  from the enemy's uid (`gore.alight(char, fireproof, kind, cooked, seed)`), the same on every screen. The postures ride
+  the posture number (`POSTURES` 20 `seared`, 21 `searedKneel`). No status claim was added: a guest's own white
+  phosphorus is the host's cloud. Proof: `coop-all.mjs --only wp-burn` (`coop-wp-burn.mjs`).
+- **For stage 3a (the skin eaten into holes round each speck).** `gore.fire.specks(charOrLimb)` gives the specks burning on
+  a body or a limb cut from one, or null (`Specks`, `gore/phosphorus.ts`): `count`, then for each, biggest first,
+  `bone[i]` (the rig bone), `at[3i..3i+2]` (the point on the skin in that bone's own space, metres: world =
+  `char.bones[bone[i]].matrixWorld` applied to it, as `FireField.speckAt` does), `out[3i..]` (the way out of the skin
+  there, bone space), `size[i]` (its radius, metres) and `delay[i]` (seconds after he caught that it caught). Take the
+  first 4 for the shader's burn points; they hold still on the body, so set them once when `specks` first answers, and
+  again only if `count` changes (a limb came off). Without the fire entry (a body gore no longer has), the same specks come
+  from `specksFor(uid, rigInfo(char.rig), makeSpecks(), bone => !char.isHidden(bone))`. Eat quickly: the owner asked for
+  holes to the bone round each speck; the burn rules have the body dead in 3.5 s.
+- **Measured** (`tools/scripts/wp-burn.mjs`, `WPB_CASE=measure`: Troopers set alight at once on the Test Range, the
+  first 3 s, two runs each; RTX 4090 machine, Chrome, dpr 2, 1440x900, with other agents' jobs running). Live particles:
+  6 bodies 510 to 580 with white phosphorus against 140 to 190 with napalm; 12 bodies 575 to 620 against 220 to 340 (the
+  spark budget and the far bodies' thinner rate hold the second six to about 50 more). The game's own work a frame
+  (`Game.cpuMs`): nobody burning 4.7 to 6.5 ms, 6 napalm 5.1, 6 white phosphorus 5.5; 12 nobody 5.2 to 5.8, 12 napalm
+  6.1, 12 white phosphorus 6.6 to 7.7. The differences are inside the run-to-run noise of the idle runs (1.8 ms) except
+  perhaps the 12-body case, about 1 ms over napalm. GPU time was not measured; no new layers or draw calls.
+- **Tests:** `src/enemies/phosphorus.test.ts` (each source marks it; not rolled out; cooks through in 1.5 s and dead by
+  3.5 s whatever the build; the reaction for men only, napalm the hunched man; the bit and the postures cross; the switch),
+  `src/gore/phosphorus.test.ts` (specks from the id, the same every time, on the skin; the look; corpse and cut limb; the
+  caps; the switch), `src/frame/shoulders/mortar.test.ts` (the mortar marks it). Pictures: `tools/scripts/wp-burn.mjs`.
+
+## Burnt away (gore overhaul 2, stage 3a, 2026-12-02)
+
+**Switch: `?burnaway=0`** (`DevFlags.burnAway`) is the burn of stage 3b: a crust on the skin, no holes in it, the helmet
+on, red round a hole in a burnt body, soot and no grease on the floor. The owner: burning changes the silhouette (flesh
+burns away, the body shrinks and blackens, bone shows, charred muscle still on the bone, never a clean skeleton under
+floating burnt cloth); a direct napalm or flamethrower hit "burns them up"; once the helmet or balaclava burns away the
+face shows, the mask melted into it or a burnt skull with bared teeth; disturbing, not ashy. Files: `src/gore/burnBody.ts`
+(what drives it), a few lines in `src/gore/fire.ts`, the skin's layer (`characters/anatomy/glsl.ts`, `material.ts`,
+`interior.ts`, `backing.ts`, `Character.ts`; docs/notes/characters.md "The layer under the skin"), the floor
+(`render/ScorchMap.ts`, the `grease` decal).
+
+- **The skin burns off for real** (`BurnAwayTuning`). Each frame of a body's fire, `FireField.burnAway` drives
+  `Character.setBurnOpen` from what this screen already knows. Alive: up to 0.4 as he cooks through (`aliveOpen`: the fire
+  rules' share cooked, `burnCooked`, or on a co-op guest's copy its own seconds alight against the rules' times; nothing
+  under 0.12 of it), then 0.05 more a second he burns on, at most 0.5: holes where the fire caught. Dead: on from there to
+  0.55 (died barely cooked) up to 0.94 (burnt through: every death by napalm, the flamethrower or the fire rules), most of
+  the way by 80% of the corpse's burning (5 to 8 s) (`corpseOpen`). The skin and clothes go in holes and the stage 1
+  skinny charred body shows: shrunken charred muscle, ribs, skull, bones. Plate stays, sooted. It never closes again.
+- **Several places it caught** (burn points, `EXTRA_BURN`). Besides where it first caught, every 0.3 to 0.65 s while
+  flames are on the body (`pointEvery`) it catches somewhere new on its skin (`pointOn`, weighted by skin), up to 3 more
+  places at least 28 cm from the others (`BURN_PLAIN`, `BURN_POINT_GAP`); a flamethrower's bites that land elsewhere on him
+  add theirs the same way (`setBurnOrigin` after the first). Each opens on a clock of its own from when it caught and
+  catches up by 70% of what was left (`BURN_POINT_CATCH`), its holes spreading over half the fire's reach
+  (`BURN_POINT_LOCAL`): holes eat in from several places at once, not one front walking across him.
+- **White phosphorus specks** (stage 3c's `gore.fire.specks`). The 3 biggest specks on a WP-burning body each eat a hole of
+  their own (`setBurnSpeck`), whatever the rest of the body is doing: 1.6 times the speck's size the moment it catches, 5.5
+  times 2.6 s later (`speckHole`, at most 14 cm), down to the bone and never through (`SPECK_DEEPEST` 0.86), ragged.
+- **The face.** When a man first catches, `EnemyManager.burnLook` sets his burnt face from his id
+  (`setBurntFace(burntFaceFor(uid))`): half the skull with bared teeth, half the mask melted into the face, the same on every
+  screen. His headgear (a Trooper's helmet with its goggles is one prop on the head) goes soft as the fire opens the top of
+  his head: from 0.04 of burn-open there to 0.32 (`meltOf`, read at the brow, `fireOpenOver`) it sinks 2.2 cm, slumps
+  forward 0.14 rad and spreads (wider 5%, lower 12%: `meltHeadgear`), charred with the rest of his kit; once it has gone
+  soft and he is dead it drops off (`shedHeadgear`) and falls to the floor, where it lies until the body is given back
+  (16 at most falling, `BurnAwayField`). With the skull face the face's own gear in the skin (goggles, respirator) burns
+  away with the balaclava above the neck (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays,
+  melted into the face. Only burns do this.
+- **The mid-burn phase** (`material.ts`, `BURN_SURFACE`). Ahead of the char's edge the skin used to scald a glossy salmon
+  red (0.24 red), so a man burning for a second or two went pink all over. Now skin sears dark red going brown (0.115 to
+  0.05 red), mottled, with pale blisters that keep a wet shine, and darker the nearer the char; cloth scorches brown and
+  dull (roughness 0.62 to 0.85).
+- **Shooting or blowing open a charred body.** A hole in a body past the soot line (char 0.35 to 0.55 and over) draws no
+  blood round it and a charred wall and rim (`material.ts`, `wCooked`): before, a burnt chest blown open was a red crater
+  with blood soaked round it. Its pieces were already charred and dry (`chunks.char`, "A burnt body is dry" above); burnt
+  bone keeps charred meat stuck on it in patches and is sootier (`interior.ts`).
+- **The floor.** Under a burnt body, over its soot, a greasy residue (`grease`, a new decal kind, two cells of the sheet:
+  rendered fat and char, dark brown-black, glossy where the fat pooled, with charred crumbs; `decalAtlas.glsl.ts`
+  `greaseMark`), 0.8 of the mark's size (0.9 under a limb); and the floor itself charred (`stampScorchFloor`, 0.75 of the
+  mark's size). **Why the floor scorch drew nothing on the Test Range:** a scorch tile's quad was laid at its floor
+  level's rounded height (`round(y / 0.02) * 0.02`), and the range's floor is at 1 cm, half way between two levels: the
+  quad sat a centimetre over the floor and the decals' own depth test (3 cm plus a little with distance, along the view)
+  threw it away at any shallow angle. A tile is now laid at the height of the floor that was stamped (`ScorchMap.tileFor`).
+  This also fixes the world fire's scorch on floors at odd centimetres. (The dried-blood floor tiles, `BloodMap`, round the
+  same way and may have the same fault; not looked at.)
+- **Co-op.** Nothing new crosses. Burn-open, burn points, the speck holes, the melt and the drop are each screen's own from
+  what it already has: the fire status and its kind, a death by fire, its own seconds alight, the specks from the uid. The
+  face comes from the uid. The burn points' places are each screen's own dice (flamethrower bites: where the bite landed on
+  that screen), so two screens' holes can differ in where they are, not in how burnt the body is.
+- **The cap.** A burnt-open body draws the full inner body only among the nearest 6 opened bodies (stage 2b's
+  `?insides=`), the lighter one past that.
+- **Cost, measured** (2026-12-02, RTX 4090, Test Range at 1440x900 dpr 2, `tools/scripts/fire-bench.mjs`, 480 frames
+  with a GPU sync, new and `?burnaway=0` alternated, the machine shared with other agents). Ten corpses burning and burnt
+  open (`FIRE_CASE=tendead`, 7 s in): 6.13 / 5.84 / 5.28 ms a frame against 4.99 / 5.53 / 5.19, about +0.5 ms, 139 draws
+  against 119 (an inner body and a far wall each). Ten men alight (`ten`): 5.95 / 6.15 against 6.46 / 6.18, no difference.
+  **The owner's M1 laptop is an estimate, not a measurement:** stage 1 put a burnt-open body up close at about 0.35 ms
+  there, so ten close by about 2 to 3.5 ms; the cap of 6 full inner bodies keeps the rest on the lighter one.
+- **Pictures** (`tools/scripts/burnaway-look.mjs` with `tools/sheet.mjs`; cases `napalm`, `fire`, `flame`, `face`
+  (`BA_FACE` 0 skull, 1 mask), `melt`, `shoot`, `floor`; add `&burnaway=0` for before). `burnaway-floor-probe.mjs` stamps
+  one floor scorch on the Test Range and reports the map.
+- **Weak spots.** The ribs from behind read as a cage of separate bars with dark between them, a little clean at a
+  distance. Under the weapon light the soot and the char on the floor read grey-brown, not black (the light is many times
+  the night). The helmet's melt is the prop moved, squashed and tilted, not a deformed mesh. A limb cut off a burning body
+  keeps the burn-open it had and opens no further.
+
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
 
 `FireField` (`gore.fire`) is one list of everything alight or smouldering: the living, corpses, and limbs cut from either. It only
@@ -773,9 +1526,9 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   origin (`DamageModel.run`: a fire hit with a bone, not the burn's own ticks); a body lit by something with no point (a
   napalm patch, the man beside him) catches at a random point on itself (`feed`). The skin's char then walks out from
   there (`docs/notes/characters.md`, "Burnt skin"). `FireField` also drives how far the fire is through the skin
-  (`setBurnThrough`): alive, once the char is past 0.8 (`eatFrom`), 0.09 a second up to 0.4 (`eatAlive`, `eatAliveMax`:
-  patches of bared muscle on a man who has burned for some seconds); a corpse goes on to 0.75 (`eatMax`) over the first
-  85% of its burning, muscle over most of the trunk and bone where the fire caught; a limb leaves with what its body had
+  (`setBurnThrough`): alive, once the char is past 0.45 (`eatFrom`), 0.16 a second up to 0.65 (`eatAlive`, `eatAliveMax`:
+  patches of bared muscle on a man who has burned for some seconds); a corpse goes on to 0.75 (`eatMax`; 1.0 from 23 Nov
+  to 2 Dec, see "The charred look" below) over the first 85% of its burning; a limb leaves with what its body had
   and goes on to the same. Nothing fireproof is eaten.
 - **A burning corpse draws up (F3).** Over the first 55% of its burning (`curlBy`) the nearest 4 burning corpses (`curls`)
   bend at the elbows (2 rad), knees (1.25), hips (0.75) and spine (0.3) (`curlPose`), through their own joint muscles:
@@ -783,6 +1536,49 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   Gore does not freeze a body while `fire.curling(char)` (`freezable`, and the settle check in `update`); 20% of the burn
   later (`curlHold`) it is let go and freezes as any body does, which is what holds the pose. Flesh humanoids only. A limb
   pinned under the body stays where it is.
+  This is now the curl of `?boxer=0` only; the game's own is the boxer's curl below.
+- **The boxer's curl (gore overhaul 2, stage 3b, 2026-12-02; `DevFlags.boxer`, `?boxer=0` for the curl above).** Heat
+  shortens the muscles: a burnt corpse curls into the pugilistic pose and keeps it.
+  - **The pose** (`FireTuning.curlPose`, `FireTuning.boxer`; `FireField.drawUpBoxer`): elbows 2.5 rad (the hinge stops at
+    2.4), knees 2.2, hips 1.5 with the thighs 0.14 apart, the back rounded 0.7, the head drawn back 0.35 against it, and the
+    shoulders brought forward and in (rotation vector -0.85, -0.95, -0.5 from bind for the left arm, mirrored for the right)
+    so the fists come up by the chin. The hands and feet have no ragdoll bodies: their bones are turned directly, the
+    wrists bent in (-0.25, 0, -1.0) and the toes pointed (0.5). The rig has no finger bones, so there is no claw beyond
+    the bent wrist.
+  - **How far and how fast go with the heat** (`curlPlan`, `doseOf`). The dose is how cooked the body was when it died,
+    0..1: the fire rules' share burnt through (`burnCooked`, handed to gore by `EnemyManager.burnLook` through
+    `gore.alight(char, fireproof, kind, cooked)`), or on a co-op guest's copy its own seconds alight over the rules' times
+    (1 s for napalm, a flamethrower or white phosphorus, 2.5 s for ordinary fire). A body killed outright by fire, never
+    alight, counts 0.7. Dose 1 draws all the way up in 1.2 s; dose 0 goes 35% of the way in 4.5 s; in between, straight
+    lines. A man burnt through by napalm curls hard and fast; one shot a second after catching an ordinary fire curls a
+    little, slowly.
+  - **From where it fell.** The curl's clock starts when the fall is over (the collapse that plays a death on the feet
+    out, `muscle.collapse`), and each joint's target goes from the pose it fell into to the boxer's, smoothstepped, with a
+    drive of 0.35 rising to 1 by a third of the way, so nothing is pulled straight first and nothing pops.
+  - **It holds.** A body still drawing up (its curl's seconds plus 1.2 s, `settle`) is kept awake and is not frozen
+    (`fire.curling`); then it settles and freezes as any body does, which holds the pose for good, glow cooling, flames out.
+    Shot or kicked awake again while its fire entry lasts (the 30 s smoulder), its muscles hold the curl rather than
+    letting it flop. Past that a woken body is limp.
+  - **The nearest 8** (`curls`, was 4) bodies whose ragdolls are awake curl; a frozen one takes no place. Flesh humanoids
+    only: rigs without the humanoid's bones and archetypes with machine stumps (`MACHINES`) never curl.
+  - **Measured** (`tools/scripts/boxer-curl.mjs`, Test Range): a Trooper shot dead and then lit ends with both fists 17 to
+    20 cm from his chin, elbows 2.1, knees 1.7 to 1.8 (`?boxer=0`: fists 0.5 to 0.7 m away, knees 1.1 to 1.25). A Trooper
+    burnt through by napalm falls forward from his hunch into a kneeling, face-down curl, knees 2.1 to 2.2, one arm under
+    him (it cannot close: elbow 0.8 to 1.7). Eight corpses curling at once: physics step 1.28 to 1.34 ms a frame while all
+    eight draw up, 0.79 ms over the first 8 s against 0.65 to 0.68 ms with `?boxer=0` (RTX 4090 machine, Chrome); gore's
+    own update 0.26 to 0.32 ms against 0.21 to 0.28.
+  - **The burning man** (`characters/animation/postures.ts` `burning`; `EnemyManager.burnPose`): a man on fire (not a
+    zombie, machine or boss: `fearsFire`) hunches (bend 0.5), draws his hands in before his face (x -0.16, y 0.06,
+    z 0.3 arm lengths from the shoulder) shaking (tremble 3.5) and beating (pump 0.35), and lets his gun hang, muzzle
+    1.1 rad down (`droop`, read by `HumanoidAnimator.computeWeapon`). Set every frame just before his animator runs, over
+    whatever his orders asked, except lying on the floor or in cuffs; when the fire is out he stands and his orders pose
+    him again. It carries through the burned-through collapse into the death fall, so the corpse's curl starts from it.
+    Zombies keep coming as before. Behind `?boxer=0` too.
+  - **Co-op.** Each screen curls its own corpses from what it already knows (the death by fire, its own seconds
+    alight). The living posture rides the posture number every guest already gets: `burning` is a new last value in
+    `POSTURES` (`net/world/snapshot.ts`, index 19), no new bytes. Nothing else crosses. Proof:
+  `coop-all.mjs --only burn-posture` (`coop-burn-posture.mjs`: the guest sees the burning posture on every burning man and
+  the corpses curl on both screens).
 - **A burnt body's pieces are burnt (F3, and the fit pass).** Every rigid piece of a body is drawn as an instance, and
   its instance colour says how burnt it is (`burnTint` in `fire.ts`: white is not at all). `Gore.gib`, `burstLimb` and
   `blowOut` set `chunks.char` to the body's char round their spawns. Three things read that colour: the skin's own
@@ -809,6 +1605,64 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   cracks: a baked body has no texels to glow from, and most of that glow is gone 8 s into the smoulder.
 - **The switch:** `DevFlags.fire` (`?fire=0`, and "New fire" in the dev panel) turns all of it off and gives fire as it was:
   a timer, one emitter on the chest, out at death, a blood pool. The skin's char is drawn by the new shader either way.
+
+### The charred look (gore overhaul stage 0, 2026-12-02)
+
+**Under the crust (gore overhaul 2, stage 1, 2026-12-02; `?underskin=0` for a build without it).** The skin can now
+really open on to a charred inner body: `Character.setBurnOpen(0..1)` burns it away in holes spreading from where the
+fire caught, and what shows is shrunken charred muscle on darkened bone, never a clean skeleton
+(`docs/notes/characters.md`, "The layer under the skin"). Stage 3a drives it ("Burnt away" above). Two things did change for a burning body in this stage: a wound in a charred body shows
+charred flesh and not raw, and the crust no longer has a pale blue line along every split (the rim light was catching
+the splits' bump).
+
+The owner's playtest: burnt bodies "turn white", an ash look painted over clothes and armour; "little orange triangles" come
+off them when shot; and a burnt body should leave dark singed residue, not a red pool. The audit
+(`tools/out/gore-overhaul/b/REPORT.md`, scratch) traced the white to commit `85801a32` (23 Nov): the corpse's burn-through
+limit went from 0.75 to 1.0 and a painted cream skeleton (ribs, spine, skull, limb shafts) was added, so at 1.0 almost
+every pixel of the clothed body was "bone". All of the below is `DevFlags.burnLook`; **`?burnlook=0` gives the look of
+23 Nov to 2 Dec back** for comparing. Each screen draws it from what it already keeps; nothing new goes on the wire.
+
+- **Limit back to 0.75** (`FireTuning.eatMax`; the living still stop at 0.65). The depth the fire bares is again
+  `(eaten x 0.8 - from x 0.4 - patches) x 1.3` (`material.ts` `FIRE_DRIVER`), the same sum the far level and the baked far
+  body use (`Character.ts` `bakeSkin`), so a near and a far burnt body match. At 0.75 that is up to 0.78 where the fire
+  caught and nothing at the far end: charred meat in the splits of a black crust.
+- **No cream.** The painted skeleton is gone. Bone shows only as the slivers the skin-gone code always drew, and for a burn
+  only where the flesh over it is thinnest: the face (bind y over 1.5, front), the front of the shins (y 0.1 to 0.5) and the
+  hands (|x| over 0.3, y under 1.0). Burnt bone is sooty grey-brown (0.3, 0.27, 0.22 to 0.06), and the most light it gives
+  back is 0.2 (`COAL.bone`, was 0.48); cooked meat 0.02 (was 0.095) and char itself 0.022 (was 0.035), both nearly colourless (the crust goes from a brown edge to black 0.0095, 0.009, 0.0085), so under a weapon light the body is matt black and its splits read as deeper char, not as tan or mahogany patches. What the fire bares also counts as wholly burnt for that cap (`sCooked`, 1 where `sChar` is past 0.5): at its 0.95 a twentieth of a weapon light leaked past the cap and turned the bared patches tan. The eyes and nose still sink into dark hollows.
+  Ash flecks in the crust are dark grey (0.085) at half strength (were 0.22 at 0.65).
+- **The glow cools.** The cracks glow dull orange (0.95, 0.3, 0.05) by `heat` (1 while alight, then the smoulder's
+  `0.6 x (1 - k)^3`, so it is mostly out in 8 s and gone by 30): `lit x 0.85` in the cracks and `0.07` in the warm band
+  beside them (were a cherry-red 0.22 and 0.04, which read as no glow at all).
+- **It shrinks.** As the fire burns through, the skin is pulled in along its own normal before skinning
+  (`anatomy/glsl.ts` `BURN_SHRINK_VERTEX`, in the skin, its backing and the far level; `bakeSkin` does the same on the CPU).
+  Metres at full (burn-through 0.75), by bone: hips 0.020, spine and chest 0.022, neck 0.012, head 0.005, upper arm 0.013,
+  forearm 0.011, thigh 0.018, shin 0.013, hands and feet 0.004; 0.7 to 1.3 of that in lumps a hand across, so the crust is
+  not a smooth shell; plate shrinks a fifth as much. Against each bone's hit capsule that is 20 to 22% off an arm or a leg
+  (`burnlook.test.ts`). Only flesh humanoids burn through, so the bone order is always the humanoid's. The hidden body
+  under the skin (`anatomy/interior.ts`) does not shrink; it only shows round a hole.
+- **Soft ash, not triangles.** `Gore.ashPuff` now asks for `fx.ashFlakes(at, size, heat)` (`fx/recipes/ash.ts`), all soft
+  sprites on the smoke ring: 4 grey flakes for a round (1.2 to 2.6 cm, up to 14 for a burst), lit from above, rising on a
+  0.55 up-draught and gone in 1.1 to 2.1 s, plus a breath of dark soot. While the body is hot (`FireField.heatOf`: 1 with
+  flames, then its smoulder glow) 1 or 2 of them are small orange glowing flakes (6 to 12 mm, 0.5 to 1.1 s), dimmer as it
+  cools; none once it is under 0.05. A cold body gives grey ash only. A burning body's own spat embers (`update`, half of
+  its spits) are the same glowing flake. Explosions, the WP cloud and anything else that calls `fx.embers` are unchanged.
+  The big blue-grey shards seen in the same pictures are not from the puff: they are the concrete impact of the round,
+  which goes through a corpse into the floor (`Combat.hitCorpses`), and are gone in a run with `fx.impact` switched off.
+- **What it leaves on the floor.** Under the soot decals above, a body that burned lays a wide singe first: one more
+  `soot` mark, `FireTuning.singe` (2) times the mark's size across (2.4 to 3.2 m for a man), so the darker marks sit on a
+  singed patch of floor. One decal slot more a body (4 in the `scorch` ring, was 3); a limb leaves its one mark only. A
+  body still alight when it comes to rest, even if its char is not yet past the soot line, also gets soot and not a red
+  pool (`freezeBody`). Tried and dropped then: `decals.stampScorchFloor` (the `ScorchMap` floor charring the world fire uses)
+  drew nothing visible on the Test Range (2026-12-02). Stage 3a found why and fixed it, and added the greasy residue
+  ("Burnt away" above).
+- **Cost, measured** (2026-12-02, RTX 4090, Test Range at 1440x900 dpr 2, `tools/scripts/fire-bench.mjs`, 600 frames, three
+  rounds each, nothing else rendering): ten corpses burning, the charred look 7.25 / 7.42 / 7.67 ms a frame (mean), the old
+  look (`?burnlook=0`) 7.00 / 7.36 / 7.48, nobody burning 6.54 / 7.27 / 7.48. No difference above run-to-run noise; the same
+  121 draws either way. The shrink adds a few vertex-stage instructions on burnt bodies only; the flakes are a handful of
+  soft sprites a round, fewer than the embers they replace.
+- The later burn-to-bone stage (skin and clothes really gone, the hidden body charred under them) builds on these same two
+  pieces: `FIRE_DRIVER`'s depth and `BURN_SHRINK_VERTEX`.
 
 Where the char comes from is the enemies' side: `docs/notes/enemies.md`, "Burning". How the skin draws it:
 `docs/notes/characters.md`, "Burnt skin".

@@ -17,6 +17,7 @@ import { soldierAttacks } from '../outpost/weapons';
 import type { SquadPlan, UnitKind } from './director';
 import type { Commander } from './index';
 import type { PropKind } from './props';
+import { burnMuted } from '../burnt';
 
 const EMPTY_ATTACKS: AttackDef[] = [];
 
@@ -339,7 +340,7 @@ export class Units {
     const d = s.e.dist;
     if (u.step === 1 && d < AMBUSH_WARNING) {
       u.step = 2;
-      c.w.ctx.audio.play('vox_radio', { position: s.e.center, volume: 0.28, pitch: 1.4 });
+      if (!burnMuted(s.e)) c.w.ctx.audio.play('vox_radio', { position: s.e.center, volume: 0.28, pitch: 1.4 });
     }
     const shot = s.e.health < s.e.maxHealth || now < s.scaredAt + 0.5;
     if (d < AMBUSH_RANGE || shot || now >= u.until) this.spring(s.squad);

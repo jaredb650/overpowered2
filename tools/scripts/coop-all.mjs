@@ -87,7 +87,15 @@ export const PROOFS = [
 
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),
+  P('precise-hits', 'gore', 'coop-precise-hits', { players: 2, t: 300 }),
+  P('gore-limbs', 'gore', 'coop-gore-limbs', { players: 3, rtc: true, t: 400 }),
+  P('gore-burn-torso', 'gore', 'coop-gore-burn-torso', { players: 3, rtc: true, t: 400 }),
+  P('burn-audio', 'gore', 'coop-burn-audio', { players: 2, t: 400 }),
+  P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
+  P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
+  // Still in the fight on its muscles (gore overhaul 2, stage 4a): the copy is led as the host's is, and falls on the host's word.
+  P('led', 'gore', 'coop-led', { players: 2, t: 300 }),
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),

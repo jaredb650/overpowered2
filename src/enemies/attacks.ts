@@ -11,6 +11,7 @@ import { spoiled } from './reactions';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
 import { leapTo } from './movement';
+import { burnMuted } from './burnt';
 
 const _muzzle = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -75,8 +76,12 @@ function shake(e: Enemy, dir: THREE.Vector3): void {
 /** A fast player gets grazed: what does land, lands lighter. */
 export const grazed = (w: AiWorld, amount: number): number => amount * (1 - 0.5 * w.player.evasion);
 
-/** One line from this enemy's own voice. */
+/**
+ * One line from this enemy's own voice. A man on fire or badly burnt has none of his own left (enemies/burnt.ts): he
+ * screams and sobs instead (audio/burnVoices.ts), and a choke from a hole in his throat is not a line.
+ */
 export function say(e: Enemy, w: AiWorld, line: string, volume = 0.7): void {
+  if (line !== 'vox_choke' && burnMuted(e)) return;
   w.ctx.audio.play(line, { position: e.center, volume, pitch: e.def.voice.pitch, pitchJitter: 0.08 });
 }
 
@@ -86,6 +91,7 @@ export function say(e: Enemy, w: AiWorld, line: string, volume = 0.7): void {
  * death (each screen's own damage model makes it).
  */
 export function shout(e: Enemy, w: AiWorld, line: string, volume = 0.7): void {
+  if (line !== 'vox_choke' && burnMuted(e)) return;
   say(e, w, line, volume);
   if (!w.cosmetic) w.ctx.coop?.world?.attacks.said(e, line, volume);
 }

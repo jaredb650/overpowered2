@@ -1,6 +1,6 @@
 /**
  * Wear you can see (the gore update's step W1): how far through its skin each of a body's regions is, kept where the skin
- * shader reads it, in three spare texels of the bone texture. One number a region, 0 whole to 1 about to come off, with
+ * shader reads it, in four texels of the bone texture. One number a region, 0 whole to 1 about to come off, with
  * what did most of the damage packed into the same float. Whoever owns the region's health writes it (the damage model, from
  * the limb pools); the shader only draws it. It changes nothing about what a hit does.
  *
@@ -9,9 +9,9 @@
 import type { GoreRegion } from '../rig';
 
 /** The order the shader reads them in: `OP2_REGION_OF` in glsl.ts maps each humanoid bone onto one of these. */
-export const WEAR_REGIONS: readonly GoreRegion[] = ['head', 'chest', 'abdomen', 'armL', 'forearmL', 'armR', 'forearmR', 'legL', 'shinL', 'legR', 'shinR'];
-/** Three texels: eleven regions and one float to spare. */
-export const WEAR_TEXELS = 3;
+export const WEAR_REGIONS: readonly GoreRegion[] = ['head', 'chest', 'abdomen', 'armL', 'forearmL', 'armR', 'forearmR', 'legL', 'shinL', 'legR', 'shinR', 'handL', 'handR', 'footL', 'footR'];
+/** Four texels: fifteen regions and one float to spare. */
+export const WEAR_TEXELS = 4;
 
 /**
  * What did most of a region's damage, which is how its skin comes away: rounds pit and tear it in patches, a blade opens

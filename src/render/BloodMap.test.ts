@@ -70,6 +70,20 @@ describe('old blood kept in floor tiles', () => {
     expect(d.floor.bakedCount).toBe(1);
   });
 
+  it("a tile's quad lies on the floor that was stained, not at its level's rounded height", () => {
+    const { d, tick } = at(0);
+    const r = renderer();
+    // 0.95 m (an Outpost floor) is half way between the 0.94 and 0.96 levels: rounded, the quad sat a centimetre over the
+    // floor and the decals' own depth test threw it away at shallow angles.
+    d.splat(new THREE.Vector3(2, 0.95, 3), up, 0.9, down);
+    tick(MapTuning.dryAge + 2);
+    d.floor.flush(r);
+    expect(d.floor.bakedCount).toBe(1);
+    const slot = d.base('floor') + [...Array(TILES).keys()].find(i => d.floor.tileAt(i))!;
+    const p = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(d.mesh.instanceMatrix.array as Float32Array, slot * 16));
+    expect(Math.abs(p.y - 0.95)).toBeLessThan(0.005);
+  });
+
   it('what is on a wall, a slope, too small, a run or a bullet hole stays a decal', () => {
     const { d, tick } = at(0);
     const r = renderer();

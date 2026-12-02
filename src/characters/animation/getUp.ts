@@ -196,6 +196,15 @@ declare module '../../core/contracts' {
      * caught its balance on its muscles, handed back mid-stride. The pose blends out over `seconds`.
      */
     blendFrom?(seconds: number): void;
+    /**
+     * The same for a body whose animation never stopped under it (gore's led bodies, stage 4a): the stride, the aim, the
+     * action and the stagger it is in all carry on. `local` and `hips` are the pose this animator last wrote (each bone's
+     * rotation in its parent, and the hips' place in the root); what the bones hold now differs from it by how far the body
+     * is off its animation, and that difference fades over `seconds`. `was` and `wasHips` are the same difference `dt`
+     * seconds ago, so it fades from the speed it was changing at as well as from where it is: a real foot lands a few
+     * frames after the animation's, and blended out of a still pose, or from the place alone, it stopped dead in a frame.
+     */
+    resume?(seconds: number, local: readonly THREE.Quaternion[], hips: THREE.Vector3, was?: readonly THREE.Quaternion[] | null, wasHips?: THREE.Vector3, dt?: number): void;
     /** Writes the first frame of a get-up onto the bones, and where its hips sit relative to the root into `hips`. */
     poseGetUpStart?(kind: GetUpKind, hips: THREE.Vector3): void;
     /**

@@ -252,8 +252,13 @@ export class BloodMap {
     }
   }
 
-  /** The tile for a key, moved there from wherever it was least lately used if there is none. -1 when the map is off. */
-  private tileFor(ix: number, iz: number, iy: number, now: number, renderer: THREE.WebGLRenderer): number {
+  /**
+   * The tile for a key, moved there from wherever it was least lately used if there is none. -1 when the map is off.
+   * `y` is the floor's real height under the stain that opens a tile: its quad is laid there, not at its level's rounded
+   * height (`iy * level`), which for a floor half way between two levels (Outpost's at 0.95 m and 1.15 m) put the quad a
+   * centimetre over it, and the decals' own depth test threw it away at shallow angles (as ScorchMap had; gore overhaul 2).
+   */
+  private tileFor(ix: number, iz: number, iy: number, now: number, renderer: THREE.WebGLRenderer, y = iy * MapTuning.level): number {
     let oldest = 0;
     for (let i = 0; i < this.limit; i++) {
       const t = this.tiles[i]!;
@@ -274,7 +279,7 @@ export class BloodMap {
     // Wiped, guard band and all.
     const n = MapTuning.tilePx;
     this.wipe(renderer, (oldest % MapTuning.side) * n, Math.floor(oldest / MapTuning.side) * n, n, n);
-    this.host.tile(oldest, (ix + 0.5) * TILE_SPAN, iy * MapTuning.level, (iz + 0.5) * TILE_SPAN, TILE_SPAN);
+    this.host.tile(oldest, (ix + 0.5) * TILE_SPAN, y, (iz + 0.5) * TILE_SPAN, TILE_SPAN);
     return oldest;
   }
 
@@ -317,7 +322,7 @@ export class BloodMap {
       const iy = Math.round(cy / t.level);
       for (let ix = Math.floor((cx - hx) / TILE_SPAN); ix <= Math.floor((cx + hx) / TILE_SPAN); ix++) {
         for (let iz = Math.floor((cz - hz) / TILE_SPAN); iz <= Math.floor((cz + hz) / TILE_SPAN); iz++) {
-          const i = this.tileFor(ix, iz, iy, now, renderer);
+          const i = this.tileFor(ix, iz, iy, now, renderer, cy);
           // The tile's first texel of floor, in the texture, and the stain's box inside it.
           const tx = (i % t.side) * t.tilePx + t.guard, ty = Math.floor(i / t.side) * t.tilePx + t.guard;
           const inner = t.tilePx - 2 * t.guard;

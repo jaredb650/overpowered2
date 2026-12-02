@@ -168,7 +168,9 @@ None of these exist on skitters and drones, which is how gore and the enemies kn
   frost, flash, fire. No per-object uniforms and no extra draw state. The texture is 16 x 16 for every rig, which spares each
   fetch an integer divide. 37 bones take 148 texels; after them come `EXTRA_PARAMS` (blood, flash, burn, frost), `EXTRA_INFO`
   (wound count, seed, fractures, most worn region), two `EXTRA_FIRE` texels, 32 wounds of 3 and three wear texels: 251 of
-  256 (`EXTRA_*` in `anatomy/glsl.ts`). **Five are free.** A new block goes at the end, before `EXTRA_TEXELS`, which must
+  256 (`EXTRA_*` in `anatomy/glsl.ts`). **Five are free.** (Out of date: the texture has been 32 x 32 since the blood map
+  went in, and the openings of "The layer under the skin" take 37 more texels after it; about 680 are free on a
+  humanoid.) A new block goes at the end, before `EXTRA_TEXELS`, which must
   count it so a severed limb takes it along (`copySurfaceTo`). The second fire texel's spare channels are spent too: `z`
   holds which organs have been thrown out of the body, a bit each (`takeOrgan`; what is under the skin leaves those
   out), and `w` how dry its blood is (`setDry`).
@@ -191,9 +193,11 @@ None of these exist on skitters and drones, which is how gore and the enemies kn
 |---|---|
 | `wounds.ts` | `WoundBook`: the list on one body, in the bone texture. Merging. Pure data, tested in Node |
 | `glsl.ts` | The maths the skin, the inside and the backing share |
-| `build.ts` | `buildInterior`: what is under the skin, fitted to the baked mesh at load |
-| `interior.ts` | Its material |
+| `build.ts` | `buildInterior`: what is under the skin, fitted to the baked mesh at load, at two levels of detail; `measureBody` |
+| `interior.ts` | Its material: the raw look and the charred look |
 | `backing.ts` | The inside of the skin: the far wall of the body, and an opened body's shadow |
+| `open.ts` | `OpenBook`: where a body's skin is open (strips, bores, patches, and fire's number). Pure data, tested in Node |
+| `legacy/` | The inner body and its material as they were before 2 Dec 2026, for `?underskin=0`. Not maintained |
 | `fracture.ts` | `FracturePose`: broken joints on a body still being animated |
 
 **A wound is a slot, not a sphere.** Hit capsules only roughly follow the skin. A small sphere at the hit point cuts nothing when the skin lies under it. A slot along the shot's own line is right sideways by construction, and its depth is forgiving, so nothing on the CPU has to find the skin. A gash is the same slot with length. It measures square to its axis, so it follows a curved body when its two ends are a chord across it. Kinds are in `WoundKind`: hole, exit, crater, gash, burn, graze, dent.
@@ -204,13 +208,168 @@ None of these exist on skitters and drones, which is how gore and the enemies kn
 |---|---|---|
 | Healthy | `a.material`. No wound code at all | None |
 | Paint only (burn, graze, dent) | `a.woundMaterial` | None |
-| Opened, LOD 0 | `a.woundMaterial`, no longer casts | Interior and backing, one draw each. Backing also replaces the skin in the shadow pass |
-| Opened, LOD 1 | The same | Backing only. The hole is a few pixels of dark |
-| LOD 2 and past | `a.farMaterial`: no wounds drawn | None |
+| Opened, LOD 0 (under 26 m) | `a.woundDiscardMaterial`, no longer casts | Interior and backing, one draw each. Backing also replaces the skin in the shadow pass |
+| Opened, LOD 1 (26 to 60 m) | The same | The same two draws, with the interior's lighter level (`interiorFar`). Before 2 Dec 2026, and with `?underskin=0`: backing only |
+| LOD 2 and past | `a.farMaterial`: no wounds drawn; openings are painted, and a stripped band is drawn in to the bone | None |
+
+"Opened" is a wound that cut (`book.open > 0`) or skin that is open (`opens.any`: see "The layer under the skin").
 
 Corpses keep their LOD up to date through `Gore.updateBodyLod`, one body a frame, because nothing else sets it after death.
 
-**Under the skin**, deepest last: inner body (trunk lofted through the skin's own cross-sections, sleeves round the limbs, a mass at each joint), rib cage, spine, pelvis, skull, long bones, lungs, heart, liver, stomach, bowel. About 9k triangles per archetype, shared. Each layer is removed in the middle of a wound by how deep it went, so a bullet shows flesh, a cannon shows ribs and lungs, and only a crater 7.5 cm deep breaks bone.
+**Under the skin**, deepest last: inner body (trunk lofted through the skin's own cross-sections, a shaped sleeve of muscle round each limb segment, a mass at each joint, a thin layer over the skull), rib cage, spine, pelvis, skull with jaw and teeth, long bones, the bones of the hands and feet, lungs, heart, liver, stomach, bowel, eyes. Rebuilt on 2 Dec 2026 (gore overhaul 2, stage 1: next section); about 28,000 triangles per archetype at the nearest level and 11,000 at the next, shared (it was 9,500 at one level). Each layer is removed in the middle of a wound by how deep it went, so a bullet shows flesh, a cannon shows ribs and lungs, and only a crater 7.5 cm deep breaks bone.
+
+### The layer under the skin (gore overhaul 2, stage 1, 2026-12-02)
+
+One layer for everything that takes skin off a body and shows what is under it, built once so that bullets (stage 2b) and
+fire (stage 3a) only drive it. Stage 1 changed no weapon and no fire behaviour; stage 2b's strips, bores and worsening
+chest call it from hits (`docs/notes/gore.md`, "Strips, bores and a chest that gets worse").
+What did change in play: the inner body seen through today's wounds is the new one, it is drawn at the next level of
+detail too, the far wall of an opened body is dark red and not flat black, and a wound in a burnt body shows charred
+flesh and not raw. **Switch: `?underskin=0`** (`DevFlags.underSkin`, read once at load) gives the old inner body, the old
+far wall, and makes the four calls below do nothing.
+
+**One value, two drivers.** "The skin is open here" is one number a point, 0 to 1 (`OPEN_COMMON` in `anatomy/glsl.ts`),
+read the same way by the skin (`material.ts`, `OPEN_DRIVER`), by the inner body (`interior.ts`) and by the far wall
+(`backing.ts`), so the three agree about what has gone. Under `OpenDepth.skin` (0.3) the skin is still there, and is painted
+by the one skin-gone path (`SKIN_GONE`): bruised, then raw, with the fat under the skin as a pale line at the very edge.
+Past 0.3 the skin's pixel is thrown away and the inner body shows; past `OpenDepth.muscle` (0.6) the muscle has gone too;
+past `OpenDepth.bone` (0.9) everything, and the far wall is cut, so there is daylight. An opening ramps from its edge in to
+its own depth over a few centimetres, so a deep one is a funnel. Every edge is ragged by the direction from the opening's
+own line, never by a noise read at the pixel: skin, flesh and far wall are at different places and must still agree.
+
+- **Bullets' driver: openings** (`anatomy/open.ts`, `OpenBook`). Up to 12 a body, three texels each after one head texel,
+  in a new block at the end of the bone texture (`EXTRA_OPEN`, 37 texels; `EXTRA_TEXELS` counts it, so it goes with a
+  severed limb, a baked body's snapshot and a reset). Three shapes: a **band** right round a limb between two flat ends (a
+  strip), a **bore** along a shot's line (a little wider where it comes out), a **patch** (a bite out of the body at a
+  point on the skin, its line running in towards the bone). Bands that touch on one limb become one; a patch opened again
+  from inside itself grows; a thirteenth opening replaces the smallest.
+- **Fire's driver: one number** in the head texel (`setBurnOpen`, 0 to 1). It opens the skin in holes that spread from
+  where the fire caught (`setBurnOrigin`; with none, everywhere at once): `open = (f x 1.5 - distance share x 0.5 - patches
+  x 0.55) x 1.6`, with `patches` a noise by place alone (`op2Patches`). At 0.3 there are holes where it caught; at 0.5 the
+  skin has mostly gone there and is holed at the far end of the body; at 1 all of it has gone. Plate (metal) does not burn
+  open: it stays, sooted. What is left of the skin round the holes is drawn in 1.4 cm so it lies on the body under it.
+
+**The API** (`Character`; a loose limb, `SeveredPart`, has the first three too). World points, as `wound` takes them.
+
+| Call | What it does |
+|---|---|
+| `stripLimb(bone, worldPoint, half, depth = OpenDepth.toBone, char = 0)` | A band round the limb segment `bone` (upper arm, forearm, thigh or shin), centred as near the point as the segment allows (never within a tenth of its length of a joint) and `half` metres either side. On any other bone it is a patch of that size |
+| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through |
+| `openPatch(bone, worldPoint, radius, depth = OpenDepth.toMuscle, char = 0)` | A bite at a point on the skin. Call it again from inside to widen or deepen it |
+| `setBurnOpen(0..1)`, `burnOpen` | Fire's driver, above |
+| `setBurnOrigin(bone, worldPoint)` | Where the fire caught; called again (stage 3a), another place it eats in from: up to `BURN_PLAIN` (3) more, 28 cm apart, each opening on its own clock from when it caught (`burnPoints` counts them) |
+| `setBurnSpeck(slot, bone, local, radius)` | A white phosphorus speck's hole (stage 3a; slots 0 to 2): `local` in the bone's own space, as `gore/phosphorus.ts` keeps a speck; open to the bone (0.86) out to `radius`, ragged; 0 takes it away |
+| `fireOpenOver(bone, up)` | Fire's burn-open at a point over a joint, without the noise and as the skull face would have it (the CPU twin is `fireOpenAt` in `anatomy/glsl.ts`) |
+| `meltHeadgear(0..1)`, `shedHeadgear(out)` | The headgear on the head going soft (sinks, slumps, spreads) and dropping off into the world, kept as a prop off its bone and put back at reset |
+| `openings` | How many openings the body carries |
+
+**The cap (stage 2b, `insideCap.ts`).** Every body with an inner body registers once (`insideBodies`); each frame gore
+ranks the ones that want the full inner body by distance and lets only the nearest `?insides=<n>` (6) have it
+(`rankInsides`, `Character.wantsFullInside`, `allowFullInside`); the rest draw `interiorFar`.
+
+`OpenDepth`: `toMuscle` 0.5 (skin gone, muscle shown), `toBone` 0.78 (muscle gone, bones, ribs and organs shown),
+`through` 1. `char` 0 is raw, 1 charred. All return false, and do nothing, on a machine, on anything that is not a flesh
+humanoid, and with `?underskin=0`. Openings never heal.
+
+**How stage 2b calls it.** Where 2a's rule says "strip": `char.stripLimb(hit.bone, hit.point, 0.06 to 0.1)` on the host's
+word (it is the host that decides strip or cut; the point is in the hit already, so the strip itself needs nothing on the
+wire). A second strip on the same segment joins the first. For a bore: `char.boreThrough(hit.bone, hit.point, hit.dir,
+radius)` with the radius by gun (about 0.04 for the Sabot and the Lance, 0.03 Hyper and Ultra Mag, 0.015 AP); on a plated
+body only on the host's word. A strip on a body that is already burnt: pass `char = 1` (or the body's `burn`): the band
+then keeps charred flesh on the bone. A loose limb takes its openings with it (`copySurfaceTo`).
+
+**Stage 3a (done 2026-12-02; `docs/notes/gore.md`, "Burnt away").** `gore/burnBody.ts` drives `setBurnOpen` (alive to
+0.4, a corpse to 0.55 to 0.94), new burn points, the speck holes and the headgear; `EnemyManager.burnLook` sets the face.
+**Burn points** are a block after the openings (`EXTRA_BURN`: a head texel, x the slots in use and y the widest speck's
+hole, then 6 texels, a bind-space point and in w `1 + start` for a plain point or `2 + radius` for a speck), read by
+`op2FireOpen` and its CPU twin `fireOpenAt` (the baked far body and the headgear use it). **Plate** still never burns open,
+but above the neck of a skull-faced body (`op2FirePlate`: a Trooper's goggles and respirator are metal in his skin) it
+burns away with the face. The plan as it stood before 3a was built: beside the `setBurn` and `setBurnThrough` it already
+drives (`gore/fire.ts`), once the char is whole: `skin.setBurnOpen(k)` rising with the burning, to about 0.5 for a body burnt out ("partly gone") and up to 0.9 for
+one burnt right through. `setBurnThrough` still shrinks the skin and paints it where it has not opened; its painted bone
+slivers should be turned down as `setBurnOpen` rises, since real bone now shows (`SKIN_GONE`, `sChar > 0.5`). White
+phosphorus (3c): one `openPatch(bone, point, radius, OpenDepth.toBone, 1)` a speck, called again with a larger radius as
+it eats in. **Burnt faces** (two, the owner keeps both; see "The shredded look" below): when the body catches fire call
+`char.setBurntFace(burntFaceFor(enemy.uid))` (`burntFaceFor` in `anatomy/open.ts`), take the helmet, goggles and
+respirator off as the fire reaches the head, and the face shows through `setBurnOpen` with nothing more.
+
+**The inner body** (`anatomy/build.ts`, fitted to each archetype by measuring its own skin: `measureBody` for limb
+thickness, the head's box for the skull, the hand's and the boot's for theirs).
+
+| Part | What it is now |
+|---|---|
+| Limb bones | Skinny, as thick as the old inner body's (the owner's choice, 2 Dec 2026): at the middle of the shaft the humerus is 0.22 of the arm's flesh radius, the forearm pair 0.14 each, the femur 0.2, the shin bone 0.24 with its sharp front edge, the thin one behind it 0.1 (`r` in `longBone` is these over 0.86, the shaft's waist). On the Husk that is a humerus 20 mm across, femur 31 mm, shin bone 20 mm (stage 1 first drew them 28, 36 and 33 mm). Knobbed, flared ends that round off, scaled with the shaft; a knee cap the same |
+| Muscle | A sleeve a segment with its own form (biceps and triceps, a forearm that narrows to a flat wrist, quads, a calf that is all at the back and ends in a tendon), rings every 2 cm; fibres run along the limb (`aFibre`), pale tendon at the ends |
+| Skull | One sculpted surface: brain case, brow, two sockets sunk 3.6 cm and dark inside, the nose's opening, cheek bones and the hollows under them, upper jaw. A separate lower jaw (body, chin, a blade up to each ear), 14 teeth a row, eyes, and 5.5 mm of flesh over all but the eyes, the nose and the teeth. All on the head bone, so `standIn` and `fold` (the partial heads of `src/gore/stumps/`) take it away with the head's skin |
+| Hands, feet | Wrist bones, four palm bones, three joints a finger and a thumb, clawed; heel, arch, five long bones and toes. One pose for every body (the rig has no finger bones) |
+| Trunk | As before (ribs, spine, pelvis, organs; rib radius 7.5 mm and collar bone 9 mm, as the old inner body had them), the breast bone a flat blade |
+
+Every vertex also carries where it goes when its flesh is drawn in to the bone (`aIn`) and how thin the flesh is there
+(`aFibre.z`). The first is the taper at the end of a stripped band and the shrink of charred muscle; the second is where
+fire bares bone first.
+
+**The two looks** (`anatomy/interior.ts`).
+
+- **Raw:** wet red muscle with fibres, pale tendon at its ends, a thin line of fat where the skin stops, pale bone with
+  blood on it. At the ends of a band the skin is drawn in to the flesh (so it lies on the meat and does not stand off it
+  like a sleeve), the flesh fills the torn mouth and comes down to the bone in a taper, with strands hanging on past it.
+  In the open it is lit a second time by the brightness of the light on it (the skin's own rule for bared flesh), not by
+  a fixed amount, so a stripped limb does not glow in a dark corner.
+- **Charred** (an opening's own `char`, fire's opening, or char on the skin round any wound): a matt brown-black crust,
+  lumpy and split, drawn in about a fifth of the way to the bone; bone a sooty grey-brown; teeth still pale; eyes and
+  organs shrivelled black. **Never a clean skeleton**: charred flesh comes off the bone in fist-sized lumps, only where
+  it is skin over bone (shins, forearms, hands, the face, the ribs), never more than 0.55 of the lumps there
+  (`OP2_CLING_MOST`), and the flesh round each gap sinks to the bone so what is left is lumps on bone, not a shell with
+  holes. A thigh, a belly and the joints lose nothing. The splits glow by the body's ember (`setEmber`), as the crust's
+  do. It gives back no more light than 0.03 (flesh), 0.1 (bone), 0.2 (teeth) however hard it is lit (`COAL`), the skin's
+  rule for char: at 0.045 a weapon light turned a burnt body orange.
+
+**Faults of the old layer, and what was done.** (Stage 1's own list; the owner then asked for the old ragged edges and
+flaps back: "The shredded look" below.) Near-black facets on the far wall: a stripped limb's far wall is cut with
+its near one, and what is left of the far wall is shaded dark red by how it faces. Skin edges that followed the 3 to 5 cm
+triangles, and loose flaps: they came from a deep crater sinking the skin's own vertices; an opening moves no skin but at
+a band's ends, and its edge is worked out at the pixel. Bones too thin: above. Not drawn past the nearest level: above.
+Also fixed on the way, in `material.ts`, with the switch: the rim light is taken off the surface as built on char, where
+it used to draw a pale blue line along every split of a burnt body's crust.
+
+**Far off.** At the next level (26 to 60 m) openings are cut and the lighter inner body is drawn. Past that (and on a
+baked far corpse, `bakeSkin`) an opening is painted on the skin, muscle then bone, charred if it is, and a stripped
+band's skin is drawn in to 0.42 of the limb's thickness, so a stripped calf is thin at any distance.
+
+**Cost.** `tools/scripts/underskin-bench.mjs`: 10 Troopers at 3 to 8 m, Test Range, dpr 2 at 1440 x 900, RTX 4090,
+frozen frames timed round-robin with a GPU sync at each end, best of 10 rounds of 6, against the same frame with the
+bodies hidden.
+
+| 10 bodies | Frame time | Draws | Triangles (with shadow passes) |
+|---|---|---|---|
+| Whole | +0.21 ms | 24 | 359,000 |
+| Each with a stripped calf, a stripped bicep, an opened chest and a bored thigh | +0.33 ms (median +0.25) | 44 (2 more a body) | 770,000 (41,000 more a body) |
+| The same at the next level of detail | +0.19 ms | 44 | 304,000 |
+| The same at the far level (paint) | +0.12 ms | 24 | 66,000 |
+| Burnt and burnt open as well (0.6) | +0.23 ms | 44 | 770,000 |
+
+So on the dev PC an opened body costs about 0.01 ms, which is inside the noise of the runs. **For the owner's M1 laptop
+this is an estimate, not a measurement:** the old inner body cost about 0.19 ms an opened body there (the 20-body table
+under "Measured", taken on the Mac); by triangles a stripped or burnt-open body up close should cost about 0.35 ms, so 10
+of them about 3.5 ms, and more if they fill the screen. Two things keep that down: a body with nothing but bullet holes
+draws the lighter inner body at any distance (`insideGeometry` in `Character.ts`: 11,000 triangles, near the old 9,500;
+through a 2 cm hole they cannot be told apart), and past 26 m every body does. If burnt bodies pile up on the Mac, stage
+3a should give the full inner body to the nearest four to six and the lighter one to the rest; it is one line there.
+
+**Co-op.** Nothing new crosses the wire for this layer: openings and `setBurnOpen` are each screen's own drawing, as wounds
+are. What 2a's rules decide (strip or cut) is theirs to send.
+
+**Tests and pictures.** `anatomy/open.test.ts` (13, with the burnt faces). `tools/scripts/underskin-proof.mjs` writes every case straight on to
+a body on the Test Range (`CASES=`, `TAG=`; add `&underskin=0` to the URL for the same cases the old way, `&light=1` for
+the weapon light): a stripped calf and bicep, an opened chest, a bored thigh, the charred calf, the burnt Trooper, the
+face (muscle, skull, burnt), a hand, a foot, and the far levels.
+
+**Not done, and known weak spots.** (Bullets open bodies since 2b, fire since 3a.) The inner body casts no
+shadow of its own: a stripped limb's shadow has a gap where the skin was. Muscle is a shell: through a wide patch on the
+trunk the space between the muscle and the ribs is empty, and the cut edge of a sleeve has no thickness. Skin has no
+thickness either: where fire leaves pieces of gear that stood proud of the body (a pouch, a glove's cuff), they can
+still read as loose shards. A Trooper's helmet, goggles and respirator are a prop on the head, so his burnt face shows
+only when 3a takes the helmet off. Hands are one clawed pose and do not match a hand closed on a gun.
 
 **What has to stay true.**
 
@@ -273,6 +432,55 @@ severing and what a maimed enemy does are untouched (`src/enemies/wear.test.ts` 
 - **Looking at it.** `tools/scripts/wear-gallery.mjs` (any types, regions, kinds and levels at 3, 10 and 20 m on a frozen
   clock) and `tools/scripts/wear-live.mjs` (the game's own damage: an arm round by round until it comes off, a blade, the
   chest, one blow). Tests: `anatomy/wear.test.ts`, `enemies/wear.test.ts`.
+
+### The shredded look (2026-12-02, after the owner's review of stage 1)
+
+The owner kept stage 1's skinny charred body but wanted the old wounds' gore back: stage 1's strips, chest and thigh
+were too clean (a neat oval window with white rod ribs, a thin red line at a strip's ends). This pass puts the old
+shredded look on top of the new inner body, in the shaders only; the API, the thin bones, the skull, hands, feet, the
+far levels and `?underskin=0` are as they were. Charred openings and fire's opening are not shredded: fire seals what
+it burns, and the burnt body is the owner's target as it is.
+
+- **Torn outline** (`anatomy/glsl.ts`, `op2Tear`, `op2Tooth`, `op2Round`). Every round's opening is torn by the angle
+  round its own line: tongues of skin, flaps and thin strands, each tooth its own length (a hash of which tooth it is),
+  on a jagged line. A band's skin reaches up to about 2.5 cm in over its ends in tongues (`ragged` 0.85) and its muscle
+  about 4 cm in strands of its own; a patch's or bore's tongues reach about 0.3 of its radius in (0.42 for muscle). Still
+  a function of the opening's line, so skin, flesh and far wall agree.
+- **Flaps** (`op2SkinPinch`). At a band's ends what is left inside the edge curls in on to the meat (to 0.9 of the
+  flesh radius), is pulled out over the gap 1.4 cm and hangs 1.4 cm. Round a patch or a bore the skin falls away into it
+  as the old crater sank it: up to the smaller of 0.55 of its radius and 3.5 cm, starting 4 cm outside the edge, along
+  the patch's line (a bore: along the shot at the way in, 0.35 of that outwards where it came out), and tongues hang
+  1.2 cm. Plate moves a third as much; nothing far off. The far wall moves the same way (same function).
+- **Torn rim and blood on the skin** (`material.ts`, `OPEN_DRIVER` and `SHRED`). The last 1.8 to 4.5 cm of skin before a
+  torn edge (by noise) is torn meat (`sShred`): strands hanging down the body, wet and catching the light along each one,
+  dark red gaps between, sunk by the bump. Round it the skin and clothes are soaked with blood out to 7 to 11.5 cm, and
+  in runs to 10 cm below. `op2Opens` now gives in `z` the nearest torn edge of any opening (not the side limit of a band,
+  which is not torn), so these reach past the opening's own rim.
+- **Torn muscle** (`interior.ts`, `op2Shreds`). Where muscle comes down from the skin's edge to the bone it is broken
+  into strands (up to about a quarter gaps, by `op2Shreds`: long strips by the way the fibres run, round the body on the
+  trunk). Past that raw muscle no longer all goes: shreds of it cling to the bone (threshold 0.5 near the edge to 0.58 in
+  the middle of the opening), drawn in on to the bone. Under a patch torn to the bone the flesh is drawn down on to it
+  (on the chest, on to the ribs), in a funnel from the edge, about half of it in lumps that lie across the ribs: the
+  wet meat between and over them. Torn muscle is stringy: pale wet strands and dark between, wetter in the open than
+  stage 1 had it.
+- **Bone** within 3 to 9 cm of a torn edge is coated: more blood film, and threads of dark red meat stuck to it.
+- **Burnt faces** (`anatomy/open.ts`, `BurntFace`, `burntFaceFor`; `Character.setBurntFace`, `burntFace`). `skull`
+  (stage 1's: the face burns open on to the charred skull, teeth bared) or `mask` (the old one: fire does not open the
+  skin above the neck, so the balaclava or mask stays on the skull, melted and charred by the burn-through paint, bone
+  only in slivers). Kept in the opening head texel (z the face, w the neck's bind height, kept through a clear; a clear
+  goes back to the skull). `op2FireOpen` reads it, so the skin, the inner body, the far wall, the far level and the
+  baked far body (`bakeSkin`) agree. `burntFaceFor(uid)` is a hash of the enemy's id, about half and half, so every
+  co-op screen picks the same face and nothing is sent. Stage 3a calls it when a man first catches fire (`EnemyManager.burnLook`) and takes his helmet off as it melts.
+
+Pictures (old | stage 1 | this pass, dpr 2 at 1440 x 900, frozen): `tools/scripts/underskin-proof.mjs` with the new cases
+`face-burnt-skull` and `face-burnt-mask`. Cost (`underskin-bench.mjs`, 10 Troopers each with a stripped calf and bicep,
+an opened chest and a bored thigh, RTX 4090, the machine busy with other jobs): +0.15 and +0.17 ms over the bodies
+hidden in two runs, against +0.18 and +0.30 ms for stage 1 on the same runs: no cost that can be told from the noise.
+The extra work is a few texture reads a pixel, only on pixels near an opening.
+
+**Weak spots.** The strands are paint and per-pixel cut-outs, not geometry: from the side a strand of muscle is a cut
+shell. The tongues follow the skin's 3 to 5 cm triangles where they bend, so a flap is faceted (as the old ones were).
+The chest still shows dark gaps where neither shreds nor an organ lie behind the ribs (the inside of the body wall).
 
 ### Burnt skin
 
@@ -429,7 +637,7 @@ or `&bench=48` for a crowd. `window.__m` gives frame-stepped control.
 - The animator does not avoid obstacles or other bodies. Arms clip through props in extreme aim angles past about
   70 degrees of yaw.
 - **A sliced half loses its wounds.** `bakePose` is world space and has no bones, so it draws with the plain skin. Slicing a damaged body gives clean halves.
-- **Wounds are at most a slot deep.** There is no real volume: from the side, the far wall of a hole in a thin limb is a dark surface rather than a tunnel.
+- **Wounds are at most a slot deep.** There is no real volume: from the side, the far wall of a hole in a thin limb is a dark surface rather than a tunnel. An opening (`boreThrough`, "The layer under the skin") is a real hole; since stage 2b piercing rounds make one.
 - **Bone breaks at a joint.** There are no bones in the middle of a limb, so a forearm snaps at the elbow. A shaft through the side of the arm is a spike, not a bend.
 - **Broken legs still walk.** `maim.legs` drops to 1, which stops jumps and dodges, but the animator's gait comes from the severed set. A body with a snapped knee walks on with the shin swinging free, and there is no hop.
 - **A gun stays in a broken hand.** The prop follows the hand down. The AI stops using it.

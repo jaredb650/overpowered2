@@ -19,8 +19,8 @@ import { soldierOf, type Soldier } from '../soldier';
 const TAGGED_REACH = 2.5;
 const ARTERY = new Set(['carotid', 'innerThigh']);
 const GUT = new Set(['gut', 'pelvis']);
-const ARM: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['armL', 'forearmL', 'armR', 'forearmR']);
-const LEG: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['legL', 'shinL', 'legR', 'shinR']);
+const ARM: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['armL', 'forearmL', 'armR', 'forearmR', 'handL', 'handR']);
+const LEG: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['legL', 'shinL', 'legR', 'shinR', 'footL', 'footR']);
 
 export function listenForWounds(w: AiWorld, comms: Comms): void {
   const events = w.ctx.events;

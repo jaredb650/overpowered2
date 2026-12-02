@@ -15,10 +15,11 @@ import { buildFlesh, buildOrgans, buildRibcage, ORGANS, RIB_KINDS, type OrganKin
 import { TrailTuning, type GibTrail, type Ribbon } from './trail';
 import { burnTint, FireTuning } from './fire';
 import { cookable } from './cooked';
+import { BONE_CAPACITY, BONE_KINDS, buildBoneKit, type BoneKind } from './bonekit';
 
 /** A piece cut from one archetype's own body at load and registered here (`ChunkField.register`): a slab of its trunk (slabs.ts), a part of a limb (`buildLimb` in torso.ts). */
 export type CutKind = `slab:${string}` | `part:${string}`;
-export type ChunkKind = 'meat' | 'viscera' | 'bone' | 'cranium' | 'jaw' | 'brain' | 'eye' | 'scrap' | OrganKind | RibKind | CutKind;
+export type ChunkKind = 'meat' | 'viscera' | 'bone' | 'cranium' | 'jaw' | 'brain' | 'eye' | 'scrap' | OrganKind | RibKind | BoneKind | CutKind;
 
 export const ChunkTuning = {
   /**
@@ -29,6 +30,8 @@ export const ChunkTuning = {
     meat: 320, viscera: 96, bone: 128, cranium: 48, jaw: 32, brain: 32, eye: 32, scrap: 96,
     // Organs and the ribcage's six fragments: at Standard eight trunks' worth, the oldest given back first.
     lung: 32, liver: 20, heart: 20, stomach: 20, ribsUL: 24, ribsLL: 24, ribsUR: 24, ribsLR: 24, sternum: 24, spine: 24,
+    // The long-bone shard kit (bonekit.ts).
+    ...BONE_CAPACITY,
   } as Record<Exclude<ChunkKind, CutKind>, number>,
   /** Share of each kind's slots in use, 0..1 (`applyMess`): Low a fifth, Standard half, Everything all. */
   share: 0.5,
@@ -283,6 +286,8 @@ const ORGAN_SET: ReadonlySet<ChunkKind> = new Set(ORGANS);
 /** Kinds that trail a ribbon of blood as they fly (trail.ts). */
 const RIBBONED: Set<ChunkKind> = new Set(ORGANS);
 const LASTING: ReadonlySet<ChunkKind> = new Set([...ORGANS, ...RIB_KINDS]);
+/** The long-bone shards: dry bone, which leaves no strand of blood in the air behind it. */
+const BONE_SET: ReadonlySet<ChunkKind> = new Set(BONE_KINDS);
 
 /** Curved plate: a fragment of cranium, thin with a rough broken edge. Now only scrap, for machines. */
 function shard(seed: number): THREE.BufferGeometry {
@@ -409,8 +414,12 @@ export class ChunkField {
       this.ribAt.set(kind, c.at);
       make(kind, c.g, ribs);
     }
+    // The long-bone shard kit (bonekit.ts): a limb's bones in pieces, as the kit above is a head's.
+    const shards = wet(0.44, 0.3, 0x1c1812);
+    (shards as THREE.MeshPhysicalMaterial).flatShading = false;
+    for (const [kind, g] of buildBoneKit()) make(kind, g, shards);
     // Organs, flesh and ribs rest on boxes of their own bounds (most of them: a round thing sits a little into a box).
-    for (const kind of [...ORGANS, ...RIB_KINDS, 'meat', 'viscera', 'bone'] as ChunkKind[]) {
+    for (const kind of [...ORGANS, ...RIB_KINDS, ...BONE_KINDS, 'meat', 'viscera', 'bone'] as ChunkKind[]) {
       const g = this.meshes.get(kind)?.geometry;
       if (!g) continue;
       g.computeBoundingBox();
@@ -858,7 +867,7 @@ export class ChunkField {
       // The bigger pieces draw their arc in blood (trail.ts): what the eye follows out of a fireball.
       if (this.trail && !c.roused && speed > TrailTuning.minSpeed && now - c.born < TrailTuning.seconds) {
         if (c.ribbon) this.trail.feed(c.ribbon, c, c.p, c.v);
-        else if (c.bulk >= TRAIL_BULK && c.kind !== 'scrap' && c.kind !== 'bone' && !c.dry && now >= c.trailAt && this.trail.leave(c.p, c.v, clamp(c.bulk * 9, 0.4, 1))) {
+        else if (c.bulk >= TRAIL_BULK && c.kind !== 'scrap' && c.kind !== 'bone' && !BONE_SET.has(c.kind) && !c.dry && now >= c.trailAt && this.trail.leave(c.p, c.v, clamp(c.bulk * 9, 0.4, 1))) {
           c.trailAt = now + TrailTuning.strandEvery;
         }
       }

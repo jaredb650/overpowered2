@@ -1100,6 +1100,7 @@ rings, set from the local quality setting alone. Nothing in `src/gore`, `src/fx`
 | `hitfx` | `u` uid, `by` shooter's slot, `h` `a` health and armour after (tenths), `f` findings, `d` the round | Host to every guest but the shooter |
 | `ack` | `c` the claim's number, `u`, `h`, `a`, `f`, `k` it killed | Host to the shooter |
 | `sever` | `uid`, `region` where the cut was made (one event a cut), `by`, `d` | Host to guests |
+| `torsoOpen` | `u` uid, `d` the round that opened a living trunk | Host to all guests |
 | `kill` | `uid`, `id`, `at`, `yaw`, `gib`, `by`, `head`, `k` the death's findings, `d` | Host to guests |
 
 `d` (`packHit`): `[type, bone, region, x, y, z (mm), dx, dy, dz (127ths), amount (tenths), force (tenths), bits, source, load]`
@@ -2301,6 +2302,26 @@ same way (`contracts/scramble.ts applyRemote`).
   (`Combat.enemyRay` clips the ray at the hologram before asking `world.enemyRay`).
 - **Not done.** A guest's cooldown is not shortened by what the wall absorbs on the host (that charge is the host's chip). The
   tracers a guest sees of rounds aimed at them do not visibly end at the wall, though the damage does.
+## Trunks opened by hits
+
+The host sends a living trunk opening once to every guest, including the shooter. The reliable `torsoOpen` event carries
+the same packed hit and two torso bits as a killing shot. A killing hit uses those bits in the existing `kill` event.
+Further shots into the corpse play on each screen's own body, where it fell there.
+
+## Limb cuts and strips
+
+The host spends the living body's limb pools and decides if the hit strips a segment or cuts at a joint. A reliable
+`strip` event tells all guests, including the shooter, which bone to mark and where. It uses the existing packed hit
+with the point and direction in the struck bone's own frame, so the wound follows each copy's pose. A shot that kills
+can send its strip before the death. The existing `sever` event and snapshot mask carry cuts. The hand and foot region
+IDs follow the original eleven. Further hits on corpses are effects on each screen's own copy.
+
+## Sticky fire claims
+
+A guest reports napalm and white phosphorus through the existing `status` claim. The `stickyBurn` and `directBurn`
+kinds tell the host how it caught. The host uses the same rules as for its own weapons, including the cap on claimed
+duration. Guests still see the one burning flag and get an ordinary fire death. The enemy snapshot and kill layouts
+stay the same.
 
 ## Testing
 

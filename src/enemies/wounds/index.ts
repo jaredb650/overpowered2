@@ -262,13 +262,29 @@ export class WoundSystem {
       b.condition = 'wounded';
       this.announce(s.e, 'wounded');
     }
-    if (b.rollAt === 0) b.rollAt = this.w.now + rand(T.fireRoll[0], T.fireRoll[1]);
+    if (b.rollAt === 0 && !(s.e.stickyBurn > 0 || s.e.burnCollapseAt > 0)) {
+      b.rollAt = this.w.now + rand(T.fireRoll[0], T.fireRoll[1]);
+    }
   }
 
   /** Set alight by something that was not a flame: a blast. He panics the same. */
   caughtFire(e: Enemy): void {
     const b = this.bodyOf(e);
     if (b) this.burn(soldierOf(e)!, b);
+  }
+
+  /** Use the mortal stumble for a standing soldier. The burn clock owns the actual death. */
+  burnMortal(e: Enemy, until: number): boolean {
+    const b = this.bodyOf(e);
+    if (!b || b.floored || !b.canStand || e.downed) return false;
+    const s = soldierOf(e)!;
+    this.goMortal(s, b, until);
+    b.lastStand = 'none';
+    b.mortalFrom = this.w.now;
+    b.mortalUntil = until;
+    b.nextStumble = this.w.now;
+    this.syncBody(s, b);
+    return true;
   }
 
   /** Writes a wound down, with where on the bone it is. */
@@ -392,7 +408,7 @@ export class WoundSystem {
   // Conditions
   // -------------------------------------------------------------------------------------------
 
-  private goMortal(s: Soldier, b: Injuries): void {
+  private goMortal(s: Soldier, b: Injuries, until?: number): void {
     if (b.condition === 'mortal' || b.floored) return;
     const { now } = this.w;
     if (!b.canStand) {
@@ -402,7 +418,7 @@ export class WoundSystem {
     b.condition = 'mortal';
     b.mortalFrom = now;
     b.dyingFrom = Math.min(b.dyingFrom, now);
-    b.mortalUntil = now + rand(T.mortal[0], T.mortal[1]);
+    b.mortalUntil = until ?? now + rand(T.mortal[0], T.mortal[1]);
     const worst = b.worst();
     const bone = worst ? s.e.char.bones[worst.bone] : undefined;
     if (worst && bone) {
@@ -415,7 +431,7 @@ export class WoundSystem {
         zone: `${worst.zone}:${worst.side}`,
       });
     }
-    this.rollLastStand(s, b);
+    if (until === undefined) this.rollLastStand(s, b);
     this.announce(s.e, 'mortal');
     this.o.comms.say('dying', s);
   }
@@ -576,7 +592,7 @@ export class WoundSystem {
   private tickStanding(s: Soldier, b: Injuries, now: number): void {
     const e = s.e;
     if (b.condition === 'mortal') {
-      if (now >= b.mortalUntil) {
+      if (now >= b.mortalUntil && !(e.burnCollapseAt > 0)) {
         this.endMortal(s, b);
         return;
       }
@@ -589,7 +605,7 @@ export class WoundSystem {
       b.nextStumble = now + rand(0.9, 1.9);
       this.stumble(e, 0.3, b);
     } else if (b.limp !== 0 && !e.downed) this.limp(e, b);
-    if (e.burning > 0 && b.rollAt > 0 && now >= b.rollAt && !e.downed) {
+    if (e.burning > 0 && b.rollAt > 0 && now >= b.rollAt && !e.downed && !(e.stickyBurn > 0 || e.burnCollapseAt > 0)) {
       // Stop, drop: the floor is the first thing anyone thinks of, and it does put the fire out.
       b.rollAt = 0;
       e.burning = Math.min(e.burning, 0.7);
@@ -744,10 +760,10 @@ export class WoundSystem {
   private stumpBleed(e: Enemy): number {
     const s = e.char.severed;
     let stumps = 0;
-    if (s.has('legL') || s.has('shinL')) stumps++;
-    if (s.has('legR') || s.has('shinR')) stumps++;
-    if (s.has('armL') || s.has('forearmL')) stumps++;
-    if (s.has('armR') || s.has('forearmR')) stumps++;
+    if (s.has('legL') || s.has('shinL') || s.has('footL')) stumps++;
+    if (s.has('legR') || s.has('shinR') || s.has('footR')) stumps++;
+    if (s.has('armL') || s.has('forearmL') || s.has('handL')) stumps++;
+    if (s.has('armR') || s.has('forearmR') || s.has('handR')) stumps++;
     return stumps * STUMP_BLEED;
   }
 
@@ -760,11 +776,13 @@ export class WoundSystem {
       b.condition = 'wounded';
       this.announce(e, 'wounded');
     }
-    if (region.startsWith('leg') || region.startsWith('shin')) {
+    if (region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot')) {
       b.legGone = true;
       this.floor(s, b);
     } else if (region.startsWith('arm') || region.startsWith('forearm')) {
       this.loseLimb(s, b, region.endsWith('L') ? 1 : -1, 'arm');
+    } else if (region.startsWith('hand')) {
+      this.loseLimb(s, b, region.endsWith('L') ? 1 : -1, 'hand');
     }
   }
 }

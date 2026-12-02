@@ -15,6 +15,8 @@ import { CG, type Ctx } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
 import { GroundRing } from '../../progression/callins/ground';
+import { DevFlags } from '../../core/devflags';
+import { groundSpits, WP_FLOOR_FLAMES } from '../../weapons/wp';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import type { Sight } from '../arms/types';
 import { bombletCarpet, clearBomblets, stepBombletsIfUnhooked, type BombletSpec } from '../bomblets';
@@ -554,9 +556,13 @@ class MortarField {
       }
 
       const heat = clamp((p.duration - p.age) / W.fade);
+      // White phosphorus sizzles while it burns (audio/fireBeds.ts).
+      c.audio?.fireBed?.('wp', p, p.pos, heat);
 
       // Reuse the Kiln's burning ground patches (`fx.napalm`), thinned so big 9 m patches stay within particle budget.
-      c.fx?.napalm?.(p.pos, UP, p.radius, heat * thin * 0.45);
+      c.fx?.napalm?.(p.pos, UP, p.radius, heat * thin * 0.45 * (DevFlags.phosphorus ? WP_FLOOR_FLAMES : 1));
+      // White phosphorus burns low and white (weapons/wp.ts): white sparks spitting off the ground where the flames were.
+      if (DevFlags.phosphorus) groundSpits(c, p.pos, p.radius * 0.8, heat * thin, dt);
 
       // Rising white-hot phosphorus smoke plume + glowing white-hot embers.
       p.puffIn -= dt;
@@ -584,7 +590,7 @@ class MortarField {
       p.tickIn -= dt;
       if (p.tickIn <= 0) {
         p.tickIn = W.tick;
-        if (!p.cosmetic && c.enemies?.query && c.enemies?.afflict) {
+        if (c.enemies?.query && c.enemies?.afflict) {
           const n = c.enemies.query(p.pos, p.radius + 2.6, _near) || 0;
           const reach2 = (p.radius + WP_BODY_PAD) * (p.radius + WP_BODY_PAD);
           for (let k = 0; k < n; k++) {
@@ -593,9 +599,14 @@ class MortarField {
             if (Math.abs(e.position.y - p.pos.y) > WP_HEIGHT_TOL) continue;
             const dx = e.position.x - p.pos.x;
             const dz = e.position.z - p.pos.z;
-            if (dx * dx + dz * dz <= reach2) {
-              c.enemies.afflict(e, 'burn', W.burnSeconds);
+            if (dx * dx + dz * dz > reach2) continue;
+            // Another player's patch only marks what its own burning copies burn with, for their sound.
+            if (p.cosmetic) {
+              if (e.burning > 0) e.burnKind = 'wp';
+              continue;
             }
+            c.enemies.afflict(e, 'burn', W.burnSeconds, 'sticky');
+            e.burnKind = 'wp';
           }
           _near.length = 0;
         }

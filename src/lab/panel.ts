@@ -14,6 +14,7 @@ import { HARDWARE_ORDER, IMPLANTS, STREAK_ORDER, type ImplantId, type StreakTier
 import type { ImplantCheat } from './implants';
 import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
+import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
 import type { AiMode, LabSettings } from './settings';
 
 /** Body animation for moves, its camera part, first-person legs, and vaulting cover with no key. */
@@ -436,6 +437,15 @@ export class LabPanel {
     this.check(this.el, 'Blood: old stains kept on floors', 'bloodMap');
     this.check(this.el, 'Far corpses baked', 'messFar');
     this.check(this.el, 'Aim readout', 'overlay');
+    // Gore overhaul 2, stage 4b: how many of the nearest enemies are always on their physical body (the settings'
+    // "Physical bodies"), set here for this session.
+    const physical = el('div', 'lab-row');
+    physical.append(el('span', '', 'Physical bodies'));
+    const counts = new Map<number, HTMLButtonElement>();
+    const mark = () => { for (const [n, b] of counts) b.classList.toggle('on', n === AlwaysOnTuning.count); };
+    for (const n of PHYSICAL_BODY_COUNTS) counts.set(n, this.button(physical, n === 0 ? 'Off' : String(n), () => { AlwaysOnTuning.count = n; mark(); }));
+    mark();
+    this.el.append(physical);
     const force = el('input');
     const value = el('span');
     const box = el('div');

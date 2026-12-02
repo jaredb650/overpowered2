@@ -11,6 +11,8 @@
  */
 import * as THREE from 'three';
 import { CG, type DamageInfo, type ExplosionKind } from '../../core/contracts';
+import { DevFlags } from '../../core/devflags';
+import { kitMesh, moveKitImpact } from '../../gore/surface';
 import type { DamageResult, EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import type { GoreRegion } from '../../characters/rig';
 import type { Enemy } from '../../enemies/Enemy';
@@ -22,7 +24,7 @@ import type { Replicas } from './replicas';
 import type { Targeting } from './targeting';
 import { VehicleHits } from './vehicleHits';
 import type { Vehicles } from './vehicles';
-import { packNack, type NackReason, type WireNack } from './hitWire';
+import { packNack, packSurface, unpackSurface, type NackReason, type WireNack } from './hitWire';
 import { ENEMY_IDS, packDamage, REGIONS, validVec, type Vec, type WireDamage } from './wire';
 
 /**
@@ -33,10 +35,10 @@ import { ENEMY_IDS, packDamage, REGIONS, validVec, type Vec, type WireDamage } f
  * on my copy of the body (millimetres kept). The host's body is a moment ahead of my copy and in another stride, so the
  * world point I saw is off its body by then: the host puts the hit back on the same spot of the same bone (`place`).
  */
-export interface HitClaim { t: 'hit'; shot: number; at?: number; target: number; weapon: string; origin: Vec; damage: WireDamage; hop?: 1; local?: Vec }
+export interface HitClaim { t: 'hit'; shot: number; at?: number; target: number; weapon: string; origin: Vec; damage: WireDamage; hop?: 1; local?: Vec; surface?: number[] }
 /** Guest to host: my weapon, call-in or perk set enemy `uid` alight, froze it, or left a live bolt in it, for `s` seconds. */
 export interface StatusClaim { t: 'status'; uid: number; kind: StatusKind; s: number; at?: number }
-export type StatusKind = 'burn' | 'freeze' | 'bolt';
+export type StatusKind = 'burn' | 'stickyBurn' | 'directBurn' | 'freeze' | 'bolt';
 /**
  * Guest to host: my round struck vehicle `id` on `part` at `point` (`kind`: a shaped charge's direct hit), or, with `radius`, my
  * blast went off at `point` and reaches every vehicle in it. Vehicles live on the host; a guest only has their shapes.
@@ -69,6 +71,7 @@ const REFUSALS_KEPT = 64, REFUSALS_LOGGED = 40;
 /** The furthest from a bone's origin a hit on that bone can be, metres in the bone's axes (a Titan's trunk is big). */
 const LOCAL_REACH = 12;
 const _local = new THREE.Vector3();
+const _claimLocal = new THREE.Vector3();
 
 const DAMAGE_TYPES: readonly DamageInfo['type'][] = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
 const LOADS: readonly NonNullable<DamageInfo['load']>[] = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon'];
@@ -192,6 +195,7 @@ export class Claims implements WorldModule {
     const claim: HitClaim = { t: 'hit', shot: this.shot, at: Math.round(now), target: enemy.uid, weapon: ctx.weapons.current,
       origin: eye.toArray() as Vec, damage: packDamage(damage) };
     if (this.bent(eye, damage)) claim.hop = 1;
+    if (damage.surface) claim.surface = packSurface(damage.surface);
     const struck = damage.bone === undefined ? undefined : enemy.char.bones?.[damage.bone];
     if (struck) {
       const at = struck.worldToLocal(_local.copy(damage.point));
@@ -202,8 +206,8 @@ export class Claims implements WorldModule {
     const body = enemy as Enemy;
     const region = damage.region ?? 'chest';
     const facing = Math.sin(enemy.yaw) * damage.dir.x + Math.cos(enemy.yaw) * damage.dir.z;
-    const shield = body.shield && facing <= -0.35 && !['armR', 'forearmR', 'shinL', 'shinR'].includes(region);
-    const plate = body.plates.find(plate => plate.hp > 0 && plate.spec.regions.includes(region)
+    const shield = body.shield && facing <= -0.35 && !['armR', 'forearmR', 'handR', 'shinL', 'shinR', 'footL', 'footR'].includes(region);
+    const plate = damage.surface ? body.plates[damage.surface.part] : body.plates.find(plate => plate.hp > 0 && plate.spec.regions.includes(region)
       && (!plate.spec.facing || (facing > 0) === (plate.spec.facing === 'back')));
     const flags = this.replicas.flags(enemy.uid);
     const armoured = !!plate || shield || (flags & 96) !== 0;
@@ -324,6 +328,9 @@ export class Claims implements WorldModule {
     if (!damage) { this.refusal(from, value, 'shape'); this.nack(from, value, 'shape'); return; }
     if (damage.bone !== undefined && damage.bone >= enemy.char.rig.bones.length) damage.bone = undefined;
     this.place(enemy, damage, value.local);
+    if (DevFlags.preciseHits && (damage.type === 'bullet' || damage.type === 'pellet')) {
+      this.placeSurface(enemy, damage, value.local, value.surface);
+    }
     damage.amount = bossHit(enemy.isBoss, damage.amount);
     this.targeting.targetPlayer = this.targeting.players().find(player => player.id === from)?.player ?? ctx.player;
     this.lastHitter.set(enemy.uid, from);
@@ -346,6 +353,28 @@ export class Claims implements WorldModule {
     if (Number.isFinite(at.x + at.y + at.z)) damage.point.copy(at);
   }
 
+  /** The claim's anchor is cosmetic geometry. Check that it belongs to the bone the guest said it hit. */
+  private placeSurface(enemy: Enemy, damage: DamageInfo, local: unknown, value: unknown): void {
+    const impact = unpackSurface(value);
+    const bone = damage.bone;
+    if (!impact || bone === undefined || !validVec(local)) return;
+    const char = enemy.char;
+    const def = char.rig.bones[bone];
+    if (!def || def.region !== damage.region) return;
+    if (impact.part === -1) {
+      const bindInverse = char.mesh?.skeleton.boneInverses[bone];
+      if (!bindInverse || _local.copy(impact.point).applyMatrix4(bindInverse).distanceTo(_claimLocal.fromArray(local)) > char.rig.height * 0.21) return;
+    } else {
+      if (impact.part >= 0 && (enemy.plates[impact.part]?.spec.bone !== bone || enemy.plates[impact.part]!.hp <= 0)) return;
+      const mesh = kitMesh(char.bones[bone], def.name, impact.part);
+      if (!mesh) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      if (!mesh.geometry.boundingBox || mesh.geometry.boundingBox.distanceToPoint(impact.point) > 0.002) return;
+      moveKitImpact(char, bone, impact, damage.point);
+    }
+    damage.surface = impact;
+  }
+
   /** Host: a guest's fire, frost or bolt on an enemy, applied as the host's own weapon would. */
   private statusIn(value: StatusClaim, from: string, now: number): void {
     this.received.status++;
@@ -359,7 +388,11 @@ export class Claims implements WorldModule {
     // Applied as that guest's doing, so the host's own note of whose fire it is (credit.ts `lit`) names the guest.
     this.current = from;
     this.currentShot = 0;
-    try { this.w.manager.afflict(enemy, value.kind, seconds); }
+    try {
+      const kind = value.kind;
+      if (kind === 'stickyBurn' || kind === 'directBurn') this.w.manager.afflict(enemy, 'burn', seconds, kind === 'directBurn' ? 'direct' : 'sticky');
+      else this.w.manager.afflict(enemy, kind, seconds);
+    }
     finally { this.current = null; }
   }
 

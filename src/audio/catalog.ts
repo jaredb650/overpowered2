@@ -15,6 +15,7 @@ import { callIns, perks, pickups, powerups, progress, ui } from './synth/recipes
 import { vehicles } from './synth/recipes/vehicles';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
+import { trimFor } from './synth/render';
 
 export type SoundKind = 'sample' | 'synth' | 'group' | 'stack' | 'distance';
 
@@ -802,6 +803,56 @@ const gunShots: SoundDef[] = [
 ];
 
 /**
+ * The owner's burn sounds (sfx/burn, gore overhaul 2 stages 3d and 3e; docs/notes/audio.md, "Burning"). His WAV-in-MP3
+ * recordings, trimmed, the takes of one id levelled alike, the loops cut from their steady part and crossfaded into
+ * themselves. `loud` is the bank's own measure (the loudest 50 ms, `analyze.ts`), meaned over the takes, which the bank
+ * matches a pack of takes by (`trimFor`); a loop is set by `sustained`, the median of its 400 ms windows, because a fire is
+ * heard by how it sounds most of the time and not by its loudest crackle. `level` is where it lands by that measure.
+ */
+function burnLoop(
+  id: string, files: readonly string[], loud: number, sustained: number, level: number, fallback: string, over: Partial<MixProfile>,
+): SoundDef {
+  const matched = files.length > 1 ? trimFor(loud) : 1;
+  const one = files.length === 1;
+  return {
+    ...MIX.loop3d, ...over, critical: false, volume: level / (sustained * matched), id, kind: 'sample', loop: true, fallback,
+    ...(one ? { file: `burn/${files[0]!}` } : { files: files.map(f => `burn/${f}`) }),
+  };
+}
+
+/** A burning man's voice: takes of one id, one picked by the caller (audio/burnVoices.ts) so a man never repeats himself. */
+function burnVoice(id: string, count: number, loud: number, level: number, fallback: string, over: Partial<MixProfile>): SoundDef {
+  const files = Array.from({ length: count }, (_, i) => `burn/${id}_${i + 1}.mp3`);
+  return { ...MIX.voice, ...BURN_VOICE, ...over, critical: false, volume: level / (loud * trimFor(loud)), id, kind: 'sample', loop: false, fallback, files };
+}
+
+/** Screams cap themselves too (burnVoices.ts holds them to the nearest three): one family, so nothing else stacks on them. */
+const BURN_VOICE: Partial<MixProfile> = {
+  priority: 5, maxVoices: 3, perFrame: 1, family: 'burnVoice', familyMax: 4, near: 6, far: 75, send: 0.13, pitchJitter: 0.03,
+};
+const BURN_LOOP: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2, send: 0.16, fadeIn: 0.6, fadeOut: 0.8 };
+
+export const burnSamples: SoundDef[] = [
+  // White phosphorus: thermite_sizzling_1, _2 and _4 (5.1, 6.2 and 3.9 s loops). Round every cloud and its burning men.
+  burnLoop('wp_sizzle_loop', ['wp_sizzle_loop_1.mp3', 'wp_sizzle_loop_2.mp3', 'wp_sizzle_loop_3.mp3'], 0.0536, 0.0304, 0.055, 'fire_roar_loop', { ...BURN_LOOP, near: 6, far: 60 }),
+  // Napalm: napalm_burning_1 (3.9 s). Round napalm ground fires and napalm-coated men.
+  burnLoop('napalm_burning_loop', ['napalm_burning_loop.mp3'], 0.1905, 0.0507, 0.065, 'fire_roar_loop', { ...BURN_LOOP, near: 5, far: 60 }),
+  // Ordinary fire: fire_burning_3 (3.1 s). Burning ground, shacks and buildings, and men alight from ordinary fire. Replaces
+  // the synth `fire_roar_loop` over world fires.
+  burnLoop('fire_burning_loop', ['fire_burning_loop.mp3'], 0.1337, 0.0322, 0.06, 'fire_roar_loop', { ...BURN_LOOP, near: 5, far: 55 }),
+  // Burning flesh: burning_flesh_3 and _4 (2.6 and 2.5 s), the first listed twice for the three a pack lists. Round every body
+  // alight or smouldering. Replaces the synth `flame_burn_loop` on burning men.
+  burnLoop('flesh_burning_loop', ['flesh_burning_loop_1.mp3', 'flesh_burning_loop_2.mp3', 'flesh_burning_loop_1.mp3'], 0.1019, 0.058, 0.035, 'flame_burn_loop', { ...BURN_LOOP, near: 3, far: 30 }),
+  // On fire: screaming_on_fire_1-3 (6.4 to 6.8 s) and sad_screams_moaning_1-4 (2.8 s).
+  burnVoice('burn_scream', 3, 0.2713, 0.22, 'vox_scream', {}),
+  burnVoice('burn_moan', 4, 0.2792, 0.2, 'vox_scream', {}),
+  // Burnt through and dying, and a burning man's death: screaming_gurgling_dying_2-4 (4.4 to 4.8 s).
+  burnVoice('burn_death', 3, 0.2653, 0.24, 'vox_scream', {}),
+  // Burnt, alive and out of the fight: sobbing_dying_1, 1b, 2, 3, 3b, 4 and gurgling_dying_1, 3 (3.7 to 4.8 s).
+  burnVoice('burn_sob', 8, 0.2521, 0.14, 'vox_choke', { near: 4, far: 45 }),
+];
+
+/**
  * Sample packs from docs/CREDITS.md. Each id is `count` numbered files in sfx/gore, named after the id or after `source`
  * when one pack's recordings serve a second id with its own level and voices.
  */
@@ -974,7 +1025,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...packs, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

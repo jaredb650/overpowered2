@@ -12,7 +12,7 @@ import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
-import type { AmmoLoad, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
+import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
 // Weapons and combat
@@ -738,6 +738,9 @@ export type EnemyId =
   | 'spitter' | 'hound' | 'butcher' | 'bloater' | 'clone_haywire' | 'howler' | 'lurker'
   | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder';
 
+export type BurnMode = 'sticky' | 'direct';
+export type { BurnKind } from './contracts';
+
 export interface EnemyInstance {
   readonly uid: number;
   readonly id: EnemyId;
@@ -764,6 +767,16 @@ export interface EnemyInstance {
    * char, the burn damage and the burning through all go by it; back to 1 when the fire is out. Unset is 1.
    */
   burnRate?: number;
+  /**
+   * What he burns with, for its sound: napalm (sticky or direct fire), white phosphorus, or ordinary fire. Unset is ordinary.
+   * Kept for the rest of a burn, so the corpse sounds as the man did.
+   */
+  burnKind?: BurnKind;
+  /**
+   * A human badly burnt (src/enemies/burnt.ts): he never talks normally again, on the radio or off it. Set for good once he
+   * has burnt past `BURNT_COOKED`; while he is on fire he is silent anyway.
+   */
+  burnt?: boolean;
   /** Sparks where anything else would bleed. */
   readonly machine: boolean;
   /** World time an exploding bolt stuck in him goes off, while it is in him. He runs to his friends. */
@@ -775,6 +788,7 @@ export interface EnemyInstance {
 }
 
 export interface EnemyRayHit {
+  surface?: import('./contracts').SurfaceImpact;
   enemy: EnemyInstance;
   distance: number;
   point: THREE.Vector3;
@@ -907,9 +921,9 @@ export interface EnemySystem extends GameSystem {
   /** Spawned enemies not yet killed in this wave, including those queued. */
   readonly remaining: number;
   spawn(id: EnemyId, position: THREE.Vector3): EnemyInstance | null;
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): EnemyRayHit | null;
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): EnemyRayHit | null;
   /** All enemies along a ray, nearest first, up to `limit`. */
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[];
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise?: boolean): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
   /** Knocks a living man flat along `dir` at `speed` m/s; he lies and gets up as after a blast. False for a boss, machine or held body. */
@@ -918,7 +932,7 @@ export interface EnemySystem extends GameSystem {
    * The one place a weapon, call-in or perk sets an enemy alight (`burn`: at least `seconds` more), freezes it (`freeze`: for
    * `seconds`) or leaves a live bolt in it (`bolt`: its fuse). A co-op guest's goes to the host as a claim.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number): void;
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void;
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;
@@ -1160,6 +1174,7 @@ declare module './contracts' {
     'enemy:spawned': { enemy: EnemyInstance };
     'enemy:hit': { enemy: EnemyInstance; damage: DamageInfo; result: DamageResult };
     'enemy:killed': KillEvent;
+    'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
 

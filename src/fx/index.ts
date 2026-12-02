@@ -28,6 +28,9 @@ import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { kilnHose, kilnPatch, kilnSplash } from './recipes/kilnFuel';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
+import { ashFlakes } from './recipes/ash';
+import { boneFlecks } from './recipes/bone';
+import { phosSmoke, phosSpeck, phosSpit } from './recipes/phosphorus';
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
@@ -342,6 +345,26 @@ class Fx implements FxSystem {
 
   fireSpit(position: THREE.Vector3, floor = -1e6): void {
     fireSpit(this.core, position.x, position.y, position.z, floor);
+  }
+
+  ashFlakes(position: THREE.Vector3, size: number, heat: number): void {
+    ashFlakes(this.core, position.x, position.y, position.z, size, heat);
+  }
+
+  boneFlecks(position: THREE.Vector3, dir: THREE.Vector3, count: number): void {
+    boneFlecks(this.core, position, dir, count);
+  }
+
+  phosSpeck(position: THREE.Vector3, size: number, heat: number, life: number): void {
+    phosSpeck(this.core, position.x, position.y, position.z, size, heat, life);
+  }
+
+  phosSpit(position: THREE.Vector3, out: THREE.Vector3, count: number, floor = -1e6): void {
+    phosSpit(this.core, position.x, position.y, position.z, out.x, out.y, out.z, count, floor);
+  }
+
+  phosSmoke(position: THREE.Vector3, size: number): void {
+    phosSmoke(this.core, position.x, position.y, position.z, size);
   }
 
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */

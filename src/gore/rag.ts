@@ -65,7 +65,17 @@ export interface RagBuild {
  * chunks.ts gives them `Ragdoll` to meet in return), so meat, organs and ribs lie on a heap and not under it. Nothing
  * living, no bullet and no player: none of those has `Ragdoll` in what it meets.
  */
-const REST_GROUPS = groups(CG.Ragdoll, CG.Ragdoll | CG.Gib | CG.Debris);
+/**
+ * A living body on its feet on its muscles (`Rag.living`, stage 4b) is in groups of its own. Its legs (`LIVING_LEG`) meet
+ * the world alone. The rest of it (`LIVING_UPPER`) meets the world, the dead and loose limbs, whose filters name it, and
+ * never another living body: the AI keeps them apart as it always has, and where they brush they pass, as animated bodies
+ * do. The world's own colliders meet every group.
+ */
+const LIVING_LEG = 1 << 10;
+const LIVING_UPPER = 1 << 11;
+const LIVING_LEGS = groups(LIVING_LEG, CG.World);
+const LIVING_UPPERS = groups(LIVING_UPPER, CG.World | CG.Ragdoll | CG.Gib);
+const REST_GROUPS = groups(CG.Ragdoll, CG.Ragdoll | CG.Gib | CG.Debris | LIVING_UPPER);
 
 const tempoFlag = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('raggrav');
 /** `?raggrav=0.75` sets the tempo dial at load, held to 0.5..1. Left out, or not a number, it is 1. */
@@ -172,6 +182,15 @@ export class RagPart {
   twist = 0;
   shape: SwingShape | null = null;
   /** Where this joint sits on the parent, in the parent's frame. */
+  refreshMass(): void {
+    this.mass = this.body.mass();
+    this.body.localCom(this.com);
+    const inv = this.body.invPrincipalInertia();
+    this.invI.set(inv.x, inv.y, inv.z);
+    const frame = this.body.principalInertiaLocalFrame();
+    this.frame.set(frame.x, frame.y, frame.z, frame.w);
+  }
+
   readonly anchor = new THREE.Vector3();
   /** Twist axis in bind space, which is both parent and child local space at rest. */
   readonly axis = new THREE.Vector3(0, 1, 0);
@@ -407,6 +426,7 @@ export class Rag {
    * The chain at rest: one fixed capsule where each of its capsules lay, so the next body lands on it and a heap is as
    * high as its bodies. Empty while it simulates, and for a chain frozen without them.
    */
+  private readonly mergedCutColliders = new Map<number, RAPIER.Collider>();
   private readonly restShapes: RAPIER.Collider[] = [];
   /** The box round those capsules, for whoever looks for what lies where (mess.ts). Meaningless unless `resting`. */
   readonly restMin = new THREE.Vector3();
@@ -501,6 +521,7 @@ export class Rag {
 
     this.order.length = 0;
     this.partOf.fill(null);
+    this.mergedCutColliders.clear();
     this.parts.length = 0;
     for (let i = build.chainRoot; i < n; i++) if (mask[i] === 1) this.order.push(i);
 
@@ -590,7 +611,8 @@ export class Rag {
           .setRestitution(build.restitution)
           .setCollisionGroups(collisionGroups)
           .setSolverGroups(solverGroups);
-        world.createCollider(col, part.body);
+        const collider = world.createCollider(col, part.body);
+        if (b !== i && defs[b]!.severable) this.mergedCutColliders.set(b, collider);
         attached++;
       }
       if (attached === 0) {
@@ -599,12 +621,7 @@ export class Rag {
           part.body,
         );
       }
-      part.mass = part.body.mass();
-      part.body.localCom(part.com);
-      const inv = part.body.invPrincipalInertia();
-      part.invI.set(inv.x, inv.y, inv.z);
-      const frame = part.body.principalInertiaLocalFrame();
-      part.frame.set(frame.x, frame.y, frame.z, frame.w);
+      part.refreshMass();
 
       if (seeds) {
         // Seeds describe the bone origin. Rapier wants the centre of mass, which swings with the spin.
@@ -1016,6 +1033,26 @@ export class Rag {
     this.droveSleeping = false;
   }
 
+  /** In the living groups (`living`). */
+  livingLegs = false;
+
+  /**
+   * A living body on its feet on its muscles (stage 4b): it passes through other living bodies, and its legs through the
+   * dead as well, so a crowd brushing past each other, or walking over the dead, does not trip itself (`LIVING_UPPER`).
+   * Off when it falls or dies: from there it lies on and under the others. Out of `CG.Ragdoll` while it lasts, so a
+   * query for loose bodies (`Physics.radialImpulse`) passes it by: gore throws a body with muscles itself.
+   */
+  living(on: boolean): void {
+    if (this.livingLegs === on) return;
+    this.livingLegs = on;
+    const back = on ? 0 : groups(this.build.membership, this.build.collidesWith);
+    for (const part of this.parts) {
+      const set = on ? (part.muscle?.role === 'leg' ? LIVING_LEGS : LIVING_UPPERS) : back;
+      const body = part.body;
+      for (let i = 0, n = body.numColliders(); i < n; i++) body.collider(i).setCollisionGroups(set);
+    }
+  }
+
   /** Moves the whole chain as one mass, shared out by weight. Nothing here turns it, however hard the push. */
   shove(impulse: THREE.Vector3, maxSpeed = RagTuning.maxShoveSpeed): void {
     if (this.parts.length === 0 || !Number.isFinite(impulse.x + impulse.y + impulse.z)) return;
@@ -1333,6 +1370,15 @@ export class Rag {
   /** Removes `subtree` from this chain: its bodies go away and the bones stop being driven. */
   cut(subtree: Uint8Array): void {
     const { physics, parts, info } = this;
+    for (const [bone, collider] of this.mergedCutColliders) {
+      if (subtree[bone] !== 1) continue;
+      this.mergedCutColliders.delete(bone);
+      const owner = this.partFor(bone);
+      if (subtree[owner.bone] === 1) continue;
+      physics.world.removeCollider(collider, true);
+      owner.body.recomputeMassPropertiesFromColliders();
+      owner.refreshMass();
+    }
     for (let i = parts.length - 1; i >= 0; i--) {
       const part = parts[i]!;
       if (subtree[part.bone] !== 1) continue;
@@ -1490,9 +1536,9 @@ function correct(c: RagPart, p: RagPart, axis: THREE.Vector3, rel: THREE.Vector3
 /** Collision filters for the chain kinds. */
 export const BodyFilter = {
   membership: CG.Ragdoll,
-  collidesWith: CG.World | CG.Ragdoll | CG.Gib,
+  collidesWith: CG.World | CG.Ragdoll | CG.Gib | LIVING_UPPER,
 };
 export const LimbFilter = {
   membership: CG.Gib,
-  collidesWith: CG.World | CG.Ragdoll | CG.Gib,
+  collidesWith: CG.World | CG.Ragdoll | CG.Gib | LIVING_UPPER,
 };

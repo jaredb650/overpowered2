@@ -350,7 +350,49 @@ interface LayerSlot {
 }
 
 const LAYER_BYTES = BLOOD_MAP_SIZE * BLOOD_MAP_SIZE * 2;
-const BFS_CAP = 128;
+const BFS_CAP = 512;
+/** The old collar walked at most this many triangles (kept for `?bloodflow=0`). */
+const OLD_BFS_CAP = 128;
+
+/** Smooth value noise in [0, 1] over texel coordinates, on a `cell`-texel grid: the wicking edge of a soak. */
+function texelNoise(x: number, y: number, cell: number): number {
+  const fx = x / cell, fy = y / cell;
+  const ix = Math.floor(fx), iy = Math.floor(fy);
+  const tx = fx - ix, ty = fy - iy;
+  const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+  const a = hashTexel(ix, iy), b = hashTexel(ix + 1, iy), c = hashTexel(ix, iy + 1), d = hashTexel(ix + 1, iy + 1);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+
+/** The soak's edge per texel, worked out once: big soft lobes (7 texels) and a finer fray, centred on 0. */
+let soakEdge: Float32Array | null = null;
+function soakEdgeTable(): Float32Array {
+  if (soakEdge) return soakEdge;
+  soakEdge = new Float32Array(BLOOD_MAP_SIZE * BLOOD_MAP_SIZE);
+  for (let y = 0; y < BLOOD_MAP_SIZE; y++) {
+    for (let x = 0; x < BLOOD_MAP_SIZE; x++) soakEdge[y * BLOOD_MAP_SIZE + x] = (texelNoise(x, y, 7) - 0.5) * 0.55 + (hashTexel(x, y) - 0.5) * 0.12;
+  }
+  return soakEdge;
+}
+
+/**
+ * The soak round one wound (`BloodSurfacePool.paintSoak`, gore overhaul 2's blood rethink): how far it has spread, which way
+ * is down on the body now, and how far it reaches further downhill than up.
+ */
+export interface SoakShape {
+  /** Metres from the wound to the soak's ragged edge across the slope. */
+  radius: number;
+  /** 0..1: how thick it is at its middle. */
+  amount: number;
+  /** 0..1: how fresh (wet, glossy) it is. */
+  fresh: number;
+  /** World down in the bind space of the wound's bone (unit). */
+  gx: number;
+  gy: number;
+  gz: number;
+  /** How much further it reaches downhill: 1 is twice as far down as across. */
+  stretch: number;
+}
 
 /**
  * Pooled 2D array texture storing dynamic UV blood stains for up to `BLOOD_MAP_LAYERS` characters at once.
@@ -557,6 +599,158 @@ export class BloodSurfacePool {
     return changed;
   }
 
+  /** As `stampPixel`, but a soak only ever raises a texel to what it asks (it never piles up into a flat block). */
+  private stampMax(slot: LayerSlot, base: number, px: number, py: number, cov: number, fresh: number): boolean {
+    const local = (py * BLOOD_MAP_SIZE + px) * 2;
+    const o = base + local;
+    let changed = false;
+    const r = Math.min(255, (cov * 255) | 0);
+    if (r > this.data[o]!) {
+      this.data[o] = r;
+      changed = true;
+    }
+    const g = Math.min(255, (fresh * 255) | 0);
+    if (g > this.data[o + 1]!) {
+      this.data[o + 1] = g;
+      changed = true;
+      const gOff = local + 1;
+      if (!slot.hasFresh) {
+        slot.hasFresh = true;
+        slot.lastDecayAt = this.decayClock;
+      }
+      if (gOff < slot.minFreshByte) slot.minFreshByte = gOff;
+      if (gOff > slot.maxFreshByte) slot.maxFreshByte = gOff;
+    }
+    return changed;
+  }
+
+  /**
+   * Paints the soak round a wound at bind-space point `(bx, by, bz)` (gore overhaul 2): thick in the middle, thinning to a
+   * ragged, wicking edge, reaching further downhill (`shape.gx..gz`, world down as the body lies now) than up or across.
+   * Called again as it spreads, it only raises texels, so the edge stays soft. Walks adjacent triangles across UV seams
+   * as `paintCollar` does, plus the triangles of `nearbyBones` (separate shells: vests, belts, pouches). True if any
+   * texel changed.
+   */
+  paintSoak(layer: number, mesh: WalkMesh, startTri: number, bx: number, by: number, bz: number, shape: SoakShape, nearbyBones?: readonly number[]): boolean {
+    const radius = shape.radius;
+    if (layer < 0 || layer >= BLOOD_MAP_LAYERS || startTri < 0 || radius <= 1e-4) return false;
+    if (this.visitMarks.length < mesh.triCount) this.visitMarks = new Uint32Array(mesh.triCount);
+    const stamp = ++this.visitStamp;
+    if (stamp === 0xffffffff) {
+      this.visitMarks.fill(0);
+      this.visitStamp = 1;
+    }
+    const q = this.bfsQueue;
+    let qHead = 0, qTail = 0;
+    q[qTail++] = startTri;
+    this.visitMarks[startTri] = this.visitStamp;
+    const slot = this.slots[layer]!;
+    const base = layer * LAYER_BYTES;
+    const pos = mesh.triPos;
+    const cen = mesh.triCenter;
+    const downMul = 1 / (1 + shape.stretch);
+    const { gx, gy, gz } = shape;
+    // The soak's own distance (downhill shrunk, uphill stretched) of a point is at least its value at the triangle's
+    // middle less 1.5 times how far the triangle's corners lie from that middle: past 1.35 radii, nothing on it is painted.
+    const limit = radius * 1.35;
+    let painted = false;
+    const near = (t: number): boolean => {
+      const c = t * 3, p = t * 9;
+      const wx = cen[c]! - bx, wy = cen[c + 1]! - by, wz = cen[c + 2]! - bz;
+      const along = wx * gx + wy * gy + wz * gz;
+      const a = along > 0 ? along * downMul : along * 1.5;
+      const m = Math.sqrt(Math.max(0, wx * wx + wy * wy + wz * wz - along * along + a * a));
+      let rr = 0;
+      for (let k = 0; k < 9; k += 3) {
+        const dx = pos[p + k]! - cen[c]!, dy = pos[p + k + 1]! - cen[c + 1]!, dz = pos[p + k + 2]! - cen[c + 2]!;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > rr) rr = d2;
+      }
+      return m - 1.5 * Math.sqrt(rr) < limit;
+    };
+    while (qHead < qTail) {
+      const tri = q[qHead++]!;
+      if (this.rasterizeTriSoak(slot, base, mesh, tri, bx, by, bz, shape)) painted = true;
+      for (let e = 0; e < 3; e++) {
+        const nb = mesh.triAdj[tri * 3 + e]!;
+        if (nb < 0 || this.visitMarks[nb] === this.visitStamp || !near(nb)) continue;
+        this.visitMarks[nb] = this.visitStamp;
+        if (qTail < BFS_CAP) q[qTail++] = nb;
+      }
+    }
+    if (nearbyBones) {
+      for (const boneId of nearbyBones) {
+        const list = mesh.boneTris[boneId];
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const tri = list[i]!;
+          if (this.visitMarks[tri] === this.visitStamp || !near(tri)) continue;
+          this.visitMarks[tri] = this.visitStamp;
+          if (this.rasterizeTriSoak(slot, base, mesh, tri, bx, by, bz, shape)) painted = true;
+        }
+      }
+    }
+    if (painted) slot.dirty = true;
+    return painted;
+  }
+
+  private rasterizeTriSoak(slot: LayerSlot, base: number, mesh: WalkMesh, tri: number, bx: number, by: number, bz: number, shape: SoakShape): boolean {
+    const S = BLOOD_MAP_SIZE - 1;
+    const u = tri * 6;
+    const x0 = mesh.triUv[u]! * S, y0 = mesh.triUv[u + 1]! * S;
+    const x1 = mesh.triUv[u + 2]! * S, y1 = mesh.triUv[u + 3]! * S;
+    const x2 = mesh.triUv[u + 4]! * S, y2 = mesh.triUv[u + 5]! * S;
+    const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    if (Math.abs(area) < 1e-4) return false;
+    const invA = 1 / area;
+    const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)) - 1);
+    const maxX = Math.min(S, Math.ceil(Math.max(x0, x1, x2)) + 1);
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)) - 1);
+    const maxY = Math.min(S, Math.ceil(Math.max(y0, y1, y2)) + 1);
+    const p = tri * 9;
+    const px0 = mesh.triPos[p]!, py0 = mesh.triPos[p + 1]!, pz0 = mesh.triPos[p + 2]!;
+    const px1 = mesh.triPos[p + 3]!, py1 = mesh.triPos[p + 4]!, pz1 = mesh.triPos[p + 5]!;
+    const px2 = mesh.triPos[p + 6]!, py2 = mesh.triPos[p + 7]!, pz2 = mesh.triPos[p + 8]!;
+    const { radius, amount, fresh, gx, gy, gz } = shape;
+    const downMul = 1 / (1 + shape.stretch);
+    const invR = 1 / radius;
+    const edgeOf = soakEdgeTable();
+    // A texel already this thick can only stay as it is.
+    const full = Math.min(255, (amount * 255) | 0);
+    const pad = -0.14;
+    let changed = false;
+    for (let py = minY; py <= maxY; py++) {
+      for (let px = minX; px <= maxX; px++) {
+        const w0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * invA;
+        const w1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * invA;
+        const w2 = 1 - w0 - w1;
+        if (w0 < pad || w1 < pad || w2 < pad) continue;
+        const ti = py * BLOOD_MAP_SIZE + px;
+        if (this.data[base + ti * 2]! >= full && this.data[base + ti * 2 + 1]! >= ((fresh * 255) | 0)) continue;
+        const cw0 = w0 < 0 ? 0 : w0, cw1 = w1 < 0 ? 0 : w1, cw2 = w2 < 0 ? 0 : w2;
+        const csum = cw0 + cw1 + cw2 || 1;
+        const iw0 = cw0 / csum, iw1 = cw1 / csum, iw2 = cw2 / csum;
+        const wx = px0 * iw0 + px1 * iw1 + px2 * iw2 - bx;
+        const wy = py0 * iw0 + py1 * iw1 + py2 * iw2 - by;
+        const wz = pz0 * iw0 + pz1 * iw1 + pz2 * iw2 - bz;
+        // Downhill it reaches 1 + stretch times as far; uphill it climbs only a little.
+        const along = wx * gx + wy * gy + wz * gz;
+        const a = along > 0 ? along * downMul : along * 1.5;
+        const d2 = wx * wx + wy * wy + wz * wz - along * along + a * a;
+        const normD = Math.sqrt(Math.max(0, d2)) * invR;
+        if (normD >= 1.35) continue;
+        // The edge wicks out in fingers along the weave: big soft lobes and a finer fray.
+        const k = normD + edgeOf[ti]!;
+        if (k >= 1) continue;
+        // Thick only near the middle; most of it is blood the cloth has wicked, thinning to the edge.
+        const t = Math.min(1, (1 - k) / 0.85);
+        const cov = amount * (0.1 + 0.9 * t * t);
+        if (cov > 0.02 && this.stampMax(slot, base, px, py, cov, fresh * t)) changed = true;
+      }
+    }
+    return changed;
+  }
+
   /**
    * Paints a thin rivulet trail from UV `(u0, v0)` to `(u1, v1)` within a single triangle.
    * Width is in texels (`~1.0..2.4` on 256×256 for crisp trickling trails).
@@ -639,7 +833,7 @@ export class BloodSurfacePool {
       const tri = q[qHead++]!;
       if (this.rasterizeTriCollar(slot, base, mesh, tri, bx, by, bz, radius, downMul, amount, fresh)) painted = true;
 
-      if (qTail >= BFS_CAP) continue;
+      if (qTail >= OLD_BFS_CAP) continue;
       for (let e = 0; e < 3; e++) {
         const nb = mesh.triAdj[tri * 3 + e]!;
         if (nb < 0 || this.visitMarks[nb] === this.visitStamp) continue;
@@ -654,7 +848,7 @@ export class BloodSurfacePool {
         const maxZ = Math.max(pos[p + 2]!, pos[p + 5]!, pos[p + 8]!);
         if (bz + reachX < minZ || bz - reachX > maxZ) continue;
         this.visitMarks[nb] = this.visitStamp;
-        if (qTail < BFS_CAP) q[qTail++] = nb;
+        if (qTail < OLD_BFS_CAP) q[qTail++] = nb;
       }
     }
 
@@ -914,19 +1108,29 @@ export class BloodSurfacePool {
     }
   }
 
-  /** Queues GPU uploads for dirty layers only (after initial full allocation). */
-  flush(): void {
-    let any = false;
-    for (let i = 0; i < BLOOD_MAP_LAYERS; i++) {
+  private flushCursor = 0;
+  /** Layers uploaded by the last `flush`. For diagnostics. */
+  uploaded = 0;
+
+  /**
+   * Queues GPU uploads for dirty layers only (after initial full allocation): at most `maxLayers` a call, taken in turn, so
+   * ten bleeding bodies upload a few 128 KB layers a frame and each still updates many times a second.
+   */
+  flush(maxLayers = BLOOD_MAP_LAYERS): void {
+    let n = 0;
+    for (let k = 0; k < BLOOD_MAP_LAYERS && n < maxLayers; k++) {
+      const i = (this.flushCursor + k) & (BLOOD_MAP_LAYERS - 1);
       const s = this.slots[i]!;
       if (!s.dirty) continue;
       s.dirty = false;
-      any = true;
+      n++;
       if (this.gpuReady && !this.fullUploadPending) {
         this.texture.addLayerUpdate(i);
       }
+      if (n === maxLayers) this.flushCursor = (i + 1) & (BLOOD_MAP_LAYERS - 1);
     }
-    if (any) this.texture.needsUpdate = true;
+    this.uploaded = n;
+    if (n > 0) this.texture.needsUpdate = true;
   }
 
   dispose(): void {

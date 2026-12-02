@@ -42,6 +42,12 @@ export const DevFlags = {
    * `aimspoil` (`?aimspoil=0`): a hit spoils an enemy's aim. `sway` (`?sway=0`): the struck part goes onto physics.
    */
   flinch: on('flinch'),
+  /**
+   * The closed-loop balancer (gore/balancer.ts, 22 Nov) drives a body on its feet, staggering or dying, with formula poses
+   * instead of the animation. OFF by default (2026-12-02): the body follows its stagger and death animations, as it did from
+   * 14 to 19 November. `?balancer=1` turns it on, to compare.
+   */
+  balancer: query?.get('balancer') === '1',
   clutch: on('clutch'),
   carry: on('carry'),
   aimspoil: on('aimspoil'),
@@ -71,10 +77,108 @@ export const DevFlags = {
   bigBlood: on('bigblood'),
   hitBlood: on('hitblood'),
   /**
+   * The charred look (gore overhaul stage 0, docs/notes/gore.md "Fire on bodies"): a burnt body stays matt black with a
+   * cooling glow in its cracks and shrinks, a round knocks soft ash out of it, and it leaves a scorched floor. Off
+   * (`?burnlook=0`) is the look of 23 Nov to 2 Dec 2026: burnt through to a cream skeleton, orange ember triangles.
+   */
+  burnLook: on('burnlook'),
+  /**
+   * The layer under the skin (gore overhaul 2, stage 1; characters/anatomy): the rebuilt inner body (bones that read,
+   * shaped muscle, a skull with jaw and teeth, hands, feet), drawn at the next level of detail too, in a raw and a charred
+   * look, and skin that really opens on to it (`Character.stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`). Off
+   * (`?underskin=0`) is the inner body of before 2 Dec 2026, and those four calls do nothing.
+   */
+  underSkin: on('underskin'),
+  /**
+   * Burnt away (gore overhaul 2, stage 3a; docs/notes/gore.md "Burnt away"): fire burns the skin and clothes off a body in
+   * holes from several places it caught, down to the skinny charred body under them; the burnt face shows as the helmet
+   * melts and drops off; a seared, blistered skin rather than a pink one mid-burn; charred chunks and a charred wound when
+   * a charred body is shot or blown open; a greasy, charred floor under it. Off (`?burnaway=0`) is the burn of stage 3b.
+   */
+  burnAway: on('burnaway'),
+  /**
    * The gore update's fire (gore/fire.ts): char by fire damage, corpses that burn on and smoulder, flames off the whole
    * body, soot for blood. Off (`?fire=0`) is fire as it was: a timer, one emitter on the chest, out at death.
    */
   fire: on('fire'),
+  /**
+   * The burn sounds of gore overhaul 2, stages 3d/3e (docs/notes/audio.md, "Burning"): the owner's recorded fire loops
+   * round white phosphorus, napalm, ordinary fires and burning bodies, burning men screaming and sobbing, and a badly burnt
+   * man's normal lines switched off. `?burnaudio=0` is the game before them: the synth fire roar and body flame loop, and
+   * burning men talking as any other.
+   */
+  burnAudio: on('burnaudio'),
+  /**
+   * The boxer's curl (gore overhaul 2, stage 3b; docs/notes/gore.md "Fire on bodies"): a burning corpse draws up hard
+   * (elbows, knees, hips, back, shoulders forward so the fists come up to the chin, wrists bent, head back), as fast as
+   * its burn was fierce, on the nearest 8, and holds it; a burning man hunches with his arms drawn in and his hands
+   * shaking. Off (`?boxer=0`) is the weak curl of before (4 bodies, small angles) and no burning posture.
+   */
+  boxer: on('boxer'),
+  /**
+   * White phosphorus burns as its own kind (gore overhaul 2, stage 3c; gore/phosphorus.ts, docs/notes/gore.md "White
+   * phosphorus"): burning specks stuck to the body spitting white sparks, thick white smoke and a cold white light, few
+   * flames; it cooks a body through in 1.5 s and cannot be put out; a man caught by it stops dead, claws at himself,
+   * staggers, goes to his knees and down. Off (`?wpburn=0`) is white phosphorus as napalm on a body, as before.
+   */
+  phosphorus: on('wpburn'),
+  /**
+   * Gore overhaul 2, stage 4a (docs/notes/gore.md, "Still fighting on its muscles"): an enemy whose body gore has on its
+   * feet on its muscles goes on thinking, moving, aiming and shooting, its body's strength says what it may do, and it stays
+   * on its muscles for as long as it is loosened. Off (`?physai=0`) is before: on its muscles means out of the fight (the AI
+   * waits) and the body is handed back or falls within 2.5 s.
+   */
+  physAi: on('physai'),
+  /**
+   * Gore overhaul 2, stage 4b (docs/notes/gore.md, "Always on its muscles"): the nearest enemies in view within 15 m are
+   * always on their physical body at full strength (the count is a setting, "Physical bodies"), hits, wounds, fire and
+   * daze only lower its strength, feet stand on the real floor so stairs and slopes keep them on it, and living bodies'
+   * legs pass through each other so a crowd does not trip itself. Off (`?alwayson=0`) is stage 4a: only a hard stagger
+   * puts a body on its muscles, and stairs hand it back.
+   */
+  alwaysOn: on('alwayson'),
+  fireRules: on('fireRules'),
+  torsoRules: on('torsoRules'),
+  limbRules: on('limbRules'),
+  preciseHits: on('preciseHits'),
+  /**
+   * Gore overhaul 2, armour hit marks (gore/surface.ts armourMarkOf; docs/notes/wounds.md "Armour hit marks"): a round on
+   * a plate or a helmet leaves its own mark (a dent with chipped paint and bare scratched steel, a cracked crater for a big
+   * round, a lead splash for a pistol or SMG round, a scorch for splinters). Off (`?armourMarks=0`) is the one metal mark.
+   */
+  armourMarks: on('armourMarks'),
+  /**
+   * Gore overhaul 2, stage 2b (gore/openings.ts): a mid-limb strip takes a band of skin and muscle off to the bone, piercing
+   * rounds bore holes you can see through, and a blown-open chest gets worse into a cavity. Off (`?openwounds=0`) is lane
+   * 2a's placeholder crater for a strip, no bores and no worsening.
+   */
+  openWounds: on('openwounds'),
+  /**
+   * Gore overhaul 2, stage 2c (gore/stumps/limbs.ts; docs/notes/stumps.md, "Limb stumps"): a limb shot off leaves a torn
+   * stump on the body and a torn end on the limb (ragged skin, muscle in shreds and strings, a bare or splintered bone),
+   * picked from the hit. Off (`?tornstumps=0`) is the baked cap of before: one smooth lump a joint.
+   */
+  tornStumps: on('tornstumps'),
+  /**
+   * Gore overhaul 2, stage 2c (gore/bonekit.ts; docs/notes/gore.md, "Bone out of limbs"): a limb cut throws pieces of its
+   * bones with meat, a strip and a broken joint a splinter, a chest blown open more of its cage, and a heavy hit knocks
+   * pale flecks of bone out. Off (`?boneshards=0`): none of that.
+   */
+  boneShards: on('boneshards'),
+  /**
+   * Gore overhaul 2, the blood rethink (gore/surfaceBlood.ts; docs/notes/gore.md "Blood from the wounds"): blood gets onto
+   * a body from its wounds, a soak growing out from each over seconds and thin streaks running down with gravity off the
+   * nearest bodies, darker, with no body-wide splotches. Off (`?bloodflow=0`) is the blood of before 2 Dec 2026.
+   */
+  bloodFlow: on('bloodflow'),
+  /**
+   * How many opened bodies, nearest first, draw the full inner body (about 28,000 triangles); the rest draw its lighter
+   * level (about 11,000). `?insides=<n>` sets it (0 to 48); 6 by default, for the owner's M1 laptop.
+   */
+  insideCap: (() => {
+    const n = Number(query?.get('insides') ?? NaN);
+    return Number.isFinite(n) ? Math.max(0, Math.min(48, Math.round(n))) : 6;
+  })(),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };

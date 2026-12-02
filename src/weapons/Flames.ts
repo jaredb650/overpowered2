@@ -590,7 +590,7 @@ export class Flames {
       this.head.y += e.char.rig.height;
       closestOnSegment(p.position, e.position, this.head, this.near);
       if (this.near.distanceToSquared(p.position) > maxR2) continue;
-      this.ctx.enemies.afflict(e, 'burn', TUNING.kiln.burnSeconds);
+      this.ctx.enemies.afflict(e, 'burn', TUNING.kiln.burnSeconds, 'sticky');
       this.igniteMix(e, p);
     }
   }
@@ -620,7 +620,7 @@ export class Flames {
       const res = this.combat.strike(e, this.near, this.dir, this.dir, undefined, undefined, f.damage, o);
       f.damage *= BITE_DECAY;
       // Napalm sticks: a man the stream hits is coated in it.
-      if (!res.blocked) c.enemies.afflict(e, 'burn', f.napalm ? TUNING.napalm.coatSeconds : TUNING.kiln.burnSeconds);
+      if (!res.blocked) c.enemies.afflict(e, 'burn', f.napalm ? TUNING.napalm.coatSeconds : TUNING.kiln.burnSeconds, 'direct');
       if (!res.blocked && f.napalm) this.lickMix(e, f.mix);
       if (this.markerClock <= 0 || toldKill(res)) {
         this.markerClock = MARKER_GAP;

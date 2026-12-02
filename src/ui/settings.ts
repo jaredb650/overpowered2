@@ -1,6 +1,7 @@
 /** Player settings: persisted to localStorage, applied to the systems that own them. */
 import type { Ctx } from '../core/contracts';
 import { SWAY } from '../enemies/damage';
+import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS, PHYSICAL_BODY_DEFAULT } from '../enemies/alwaysOn';
 import { SuppressionSetting } from '../enemies/outpost/suppression';
 import { BLOOD_PUFF_SCALE } from '../fx/recipes/blood';
 import { GoreTuning } from '../gore';
@@ -100,6 +101,11 @@ export interface Settings {
   hudMarkers: boolean;
   /** Enemy target brackets and highlight silhouettes while seated in vehicles or gunner seats (toggleable in-seat with V). */
   vehicleVision: boolean;
+  /**
+   * "Physical bodies": how many of the nearest enemies in view are always on their physical body (gore overhaul 2, stage
+   * 4b), an index into `PHYSICAL_BODY_COUNTS`. Each costs about 0.13 ms of a frame on a desktop, 0.2 to 0.25 on an M1 laptop.
+   */
+  bodies: number;
 }
 
 export const DEFAULTS: Readonly<Settings> = {
@@ -109,7 +115,7 @@ export const DEFAULTS: Readonly<Settings> = {
   bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
   holdToHop: false, aimHold: false, aimSensitivity: TUNING.ads.sensitivity, hitText: 0, chatter: CHATTER_BUBBLES, voices: 1,
   suppression: true, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
-  vehicleVision: true,
+  vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT,
 };
 
 /** Raised from 4 to 10 for low-DPI mice. Values saved under the old cap (0.1 to 4) are inside the new range and load unchanged. */
@@ -145,6 +151,7 @@ function sanitize(s: Settings): void {
   s.hitText = clamp(Math.round(s.hitText), 0, HIT_TEXT_LEVELS.length - 1);
   s.chatter = clamp(Math.round(s.chatter), 0, CHATTER_LEVELS.length - 1);
   s.voices = clamp(s.voices);
+  s.bodies = clamp(Math.round(s.bodies), 0, PHYSICAL_BODY_COUNTS.length - 1);
 }
 
 export function loadSettings(): Settings {
@@ -346,6 +353,7 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   SuppressionSetting.enabled = s.suppression;
   if (!s.suppression) ctx.render?.post?.setSuppression?.(0);
   VehicleVision.enabled = s.vehicleVision;
+  AlwaysOnTuning.count = PHYSICAL_BODY_COUNTS[s.bodies] ?? AlwaysOnTuning.count;
   (ctx.hud as { applyHudSettings?(settings: Settings): void } | undefined)?.applyHudSettings?.(s);
 }
 

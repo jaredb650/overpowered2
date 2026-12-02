@@ -78,7 +78,7 @@ describe('the decal sheet', () => {
   });
 
   it('gives every kind cells of its own, inside the sheet', () => {
-    const kinds: DecalKind[] = ['bullet', 'bulletMetal', 'bulletGlass', 'scorch', 'soot', 'blood', 'bloodPool', 'bloodSmear', 'slash', 'crack', 'exit'];
+    const kinds: DecalKind[] = ['bullet', 'bulletMetal', 'bulletGlass', 'scorch', 'soot', 'grease', 'blood', 'bloodPool', 'bloodSmear', 'slash', 'crack', 'exit'];
     for (const k of kinds) {
       const [first, n] = KIND_CELLS[k];
       expect(n, k).toBeGreaterThan(0);
@@ -86,7 +86,7 @@ describe('the decal sheet', () => {
       for (let c = first; c < first + n; c++) expect(isBloodCell(c), `${k} ${c}`).toBe(flagOf(k) !== Flag.Mark);
     }
     // A round leaves a different mark in stone, plate and glass, and a fire's soot is not a blast's scorch.
-    const firsts = (['bullet', 'bulletMetal', 'bulletGlass', 'exit', 'soot', 'scorch'] as DecalKind[]).map(k => KIND_CELLS[k][0]);
+    const firsts = (['bullet', 'bulletMetal', 'bulletGlass', 'exit', 'soot', 'grease', 'scorch'] as DecalKind[]).map(k => KIND_CELLS[k][0]);
     expect(new Set(firsts).size).toBe(firsts.length);
     // Sixteen and more blood stains where there were four blots, and three variants of each big one but the drag.
     expect(CELL.slash - CELL.drop).toBeGreaterThanOrEqual(16);

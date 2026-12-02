@@ -10,7 +10,7 @@ import * as THREE from 'three';
 
 export type PostureName =
   | 'stand' | 'crouch' | 'cover' | 'peek' | 'leanLeft' | 'leanRight' | 'handsUp' | 'kneel' | 'cower' | 'flee' | 'drag' | 'revive' | 'downed'
-  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple';
+  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning' | 'seared' | 'searedKneel';
 
 interface Shape {
   /** Hips lowered. */
@@ -38,10 +38,18 @@ interface Shape {
   tremble: number;
   /** 1 leaves the right hand out of `hands`. */
   leftOnly: number;
+  /** Radians the gun's muzzle hangs down from the aim: he has stopped holding it on anything. */
+  droop: number;
+  /**
+   * 0..1 hands clawing and beating at his own body: each hand goes from place to place on him (his chest, his belly, the
+   * other arm, his face) on its own clock, raking down hard and snapping back, the two out of step.
+   */
+  claw: number;
 }
 
 const FLAT: Shape = {
-  drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0,
+  drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0, droop: 0,
+  claw: 0,
 };
 
 const SHAPES: Record<PostureName, Shape> = {
@@ -73,6 +81,14 @@ const SHAPES: Record<PostureName, Shape> = {
   fumble: { ...FLAT, drop: 0.25, shift: 0.01, bend: 0.2, head: 0.3, kneel: 1, hands: 1, x: -0.12, y: -0.36, z: 0.34, flare: 0.3, pump: 0.6, tremble: 1 },
   // On his feet, head bowed slightly, the pistol in his left hand raised tight against his left temple.
   temple: { ...FLAT, drop: 0.04, bend: 0.12, head: 0.24, roll: 0.08, hands: 1, x: 0.02, y: 0.46, z: 0.06, flare: 1, tremble: 0.75, leftOnly: 1 },
+  // On fire (gore overhaul 2, stage 3b): hunched over, arms drawn in with the hands up before his face, shaking and
+  // beating at himself. It carries into the fall of a man burnt through, and the fall into the corpse's boxer's curl.
+  burning: { ...FLAT, drop: 0.05, bend: 0.5, head: 0.12, hands: 1, x: -0.16, y: 0.06, z: 0.3, flare: 0.35, pump: 0.35, tremble: 3.5, droop: 1.1 },
+  // Caught by white phosphorus (gore overhaul 2, stage 3c; enemies/phosphorus.ts): stopped dead, bent over himself, head
+  // down at what is burning on him, beating and clawing at his body, the gun hanging forgotten. Then on his knees, still
+  // clawing, bent further, before he goes down.
+  seared: { ...FLAT, drop: 0.04, bend: 0.38, head: 0.38, roll: 0.06, hands: 1, x: -0.1, y: -0.3, z: 0.26, flare: 0.55, pump: 0.6, tremble: 2.2, droop: 1.4, claw: 1 },
+  searedKneel: { ...FLAT, drop: 0.25, shift: 0.02, bend: 0.62, head: 0.45, kneel: 1, hands: 1, x: -0.1, y: -0.24, z: 0.28, flare: 0.5, pump: 0.8, tremble: 2.8, droop: 1.5, claw: 1 },
 };
 
 const KEYS = Object.keys(FLAT) as (keyof Shape)[];
@@ -83,6 +99,14 @@ const TREMBLE_RATE = 23;
 const TREMBLE_SIZE = 0.012;
 const PUMP_RATE = 9;
 const PUMP_SIZE = 0.09;
+/**
+ * Clawing (`claw`): the places on himself each hand goes, in arm lengths from its shoulder in chest axes (x toward the
+ * body's middle is negative for either hand, as `x` is): his chest, his belly, the other arm's shoulder, his face. A hand
+ * moves on every `CLAW_EVERY` seconds, the right half a beat behind the left, and rakes `CLAW_RAKE` down over each.
+ */
+const CLAW_SPOTS: readonly (readonly [number, number, number])[] = [[-0.18, -0.28, 0.24], [-0.12, -0.6, 0.26], [-0.52, -0.08, 0.2], [-0.26, 0.12, 0.3], [-0.05, -0.42, 0.22]];
+const CLAW_EVERY = 0.42;
+const CLAW_RAKE = 0.22;
 
 const _at = new THREE.Vector3();
 
@@ -121,6 +145,10 @@ export class Postures {
 
   get head(): number {
     return this.now.head;
+  }
+
+  get droop(): number {
+    return this.now.droop;
   }
 
   set(name: PostureName): void {
@@ -173,8 +201,28 @@ export class Postures {
     const n = this.now;
     if (n.hands < 0.01 || (side < 0 && n.leftOnly > 0.5)) return;
     const shake = Math.sin(this.clock * TREMBLE_RATE + side) * TREMBLE_SIZE * n.tremble;
-    const pump = Math.abs(Math.sin(this.clock * PUMP_RATE)) * PUMP_SIZE * n.pump;
-    _at.set(side * n.x + shake, n.y + shake - pump, n.z).multiplyScalar(arm).applyQuaternion(chest).add(shoulder);
+    const pump = Math.abs(Math.sin(this.clock * PUMP_RATE + (n.claw > 0.01 ? side * 1.3 : 0))) * PUMP_SIZE * n.pump;
+    let x = n.x, y = n.y, z = n.z;
+    if (n.claw > 0.01) {
+      // Clawing: from one place on himself to the next, raking down over each and snapping back to the next.
+      const beat = this.clock / CLAW_EVERY + (side < 0 ? 0.5 : 0);
+      const step = Math.floor(beat);
+      const u = beat - step;
+      const len = CLAW_SPOTS.length;
+      const off = side < 0 ? 2 : 0;
+      const from = CLAW_SPOTS[(((step - 1) * 3 + off) % len + len) % len]!;
+      const to = CLAW_SPOTS[((step * 3 + off) % len + len) % len]!;
+      // A quarter of the beat to get there from where the last rake ended, the rest raking down.
+      const g = Math.min(1, u * 4);
+      const m = g * g * (3 - 2 * g);
+      const rake = u < 0.25 ? 0 : (u - 0.25) / 0.75;
+      const fromY = from[1] - CLAW_RAKE;
+      x += (from[0] + (to[0] - from[0]) * m - x) * n.claw;
+      y += (fromY + (to[1] - fromY) * m - CLAW_RAKE * rake - y) * n.claw;
+      // Pressing in as it rakes.
+      z += (from[2] + (to[2] - from[2]) * m - 0.05 * Math.sin(rake * Math.PI) - z) * n.claw;
+    }
+    _at.set(side * x + shake, y + shake - pump, z).multiplyScalar(arm).applyQuaternion(chest).add(shoulder);
     target.lerp(_at, n.hands);
     // Elbows out to the sides, or they fold through the chest.
     pole.lerp(_at.set(side, 0.1 * n.flare, -0.2), n.hands * n.flare);

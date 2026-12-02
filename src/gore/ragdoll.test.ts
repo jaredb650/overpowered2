@@ -195,7 +195,7 @@ describe('severing', () => {
     gore.clear();
     const c = spawn();
     const r = gore.sever(c, 'legL', damage(v(0.1, 0.6, 0.1)))!;
-    expect(r.regions.sort()).toEqual(['legL', 'shinL']);
+    expect(r.regions.sort()).toEqual(['footL', 'legL', 'shinL']);
     expect(gore.stats().limbs).toBe(1);
     expect(gore.stats().ragdolls).toBe(0);
     expect(gore.owns(c)).toBe(false);
@@ -203,6 +203,19 @@ describe('severing', () => {
     // Severed parts no longer take bullets on the living body.
     const hit = gore.raycastCharacter(c, v(5, 0.5, 0), v(-1, 0, 0), 20);
     expect(hit?.bone).toBe(B.thighR);
+  });
+
+  it('removes a foot collider from the shin and leaves the shin for a later cut', () => {
+    gore.clear();
+    const c = spawn();
+    gore.ragdoll(c);
+    const rag = chainOf(c)!;
+    const shin = rag.partFor(B.shinL).body;
+    const count = shin.numColliders();
+    expect(gore.sever(c, 'footL', damage(v(0.1, 0.05, 0.1)))?.regions).toEqual(['footL']);
+    expect(shin.numColliders()).toBe(count - 1);
+    expect(c.severed.has('shinL')).toBe(false);
+    expect(gore.sever(c, 'shinL', damage(v(0.1, 0.4, 0.1)))?.regions).toEqual(['shinL']);
   });
 
   it('refuses to cut the same limb twice or a region with no joint', () => {
@@ -345,14 +358,15 @@ describe('corpses', () => {
     expect(hit).not.toBeNull();
     gore.damageCorpse(hit, { ...damage(hit.point), dir, amount: 40 });
     expect(gore.stats().ragdolls).toBe(1);
-    // The first round moved the body: the same ray may now find the other leg, or the trunk lying over it. Under fire, a
-    // few rounds on, a limb is off, whichever it is.
-    for (let shot = 0; shot < 6 && gore.stats().limbs === 0; shot++) {
-      const again = gore.raycastCorpses(from, dir, 10);
-      if (again) gore.damageCorpse(again, { ...damage(again.point), dir, amount: 40 });
-      run(2);
-    }
-    expect(gore.stats().limbs).toBeGreaterThan(0);
+    // Keep firing into one calf as the body moves. Use bone space so a shifted body cannot turn this into a trunk hit.
+    const calf = c.bones[B.shinL]!.localToWorld(v(0, -0.17, 0.04));
+    const calfHit = { ...hit, bone: B.shinL, point: calf, region: 'shinL' as const };
+    gore.damageCorpse(calfHit, { ...damage(calf), type: 'bullet', dir, amount: 150 });
+    expect(c.strippedLimbs.has(B.shinL)).toBe(true);
+    expect(gore.stats().limbs).toBe(0);
+    gore.damageCorpse(calfHit, { ...damage(calf), type: 'bullet', dir, amount: 150 });
+    expect(c.severed.has('shinL')).toBe(true);
+    expect(gore.stats().limbs).toBe(1);
   });
 
   it('a pinned body hangs from the wall instead of falling', () => {

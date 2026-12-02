@@ -162,6 +162,8 @@ export class Phosphorus {
       }
       // It thins out over its last third, and so does the fire in it.
       const left = clamp((WP.seconds - c.age) / (WP.seconds / 3));
+      // White phosphorus sizzles while it burns (audio/fireBeds.ts).
+      this.ctx.audio.fireBed?.('wp', c, c.point, left);
       const r = WP.cloud * (0.6 + 0.4 * Math.min(1, c.age / 1.5));
       c.puffIn -= dt;
       if (c.puffIn <= 0) {
@@ -170,10 +172,17 @@ export class Phosphorus {
         fx.smoke(_at, 0xf4f6f8, r * rand(0.75, 1.1) * (0.4 + 0.6 * left), rand(2.5, 4));
         if (Math.random() < left) fx.embers(_at, 3, r * 0.4);
       }
-      const n = this.cosmetic ? 0 : enemies.query(c.point, r * left + 0.5, _near) || 0;
+      const n = enemies.query(c.point, r * left + 0.5, _near) || 0;
       for (let k = 0; k < n; k++) {
         const e = _near[k]!;
-        if (e.alive && Math.abs(e.position.y - c.point.y) < r) enemies.afflict(e, 'burn', WP.burn);
+        if (!e.alive || Math.abs(e.position.y - c.point.y) >= r) continue;
+        // Another player's cloud only marks what its own burning copies burn with, for their sound.
+        if (this.cosmetic) {
+          if (e.burning > 0) e.burnKind = 'wp';
+          continue;
+        }
+        enemies.afflict(e, 'burn', WP.burn, 'sticky');
+        e.burnKind = 'wp';
       }
     }
   }

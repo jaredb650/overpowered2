@@ -36,6 +36,16 @@ export type HeadOutcome = 'hole' | 'partial' | 'burst' | 'off';
 /** Pellets of one blast on one head that count as one very damaging hit, which bursts it. */
 export const HEAD_VOLLEY = 4;
 
+/** A point on the skinned model in bind space, or on a rigid piece in that mesh's own space. */
+export interface SurfaceImpact {
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** -1 is skin, -2 a worn helmet, otherwise the index of a fitted plate. */
+  part: number;
+  /** Region bit of the triangle's final vertex, as read by the wound material. */
+  mask: number;
+}
+
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
   amount: number;
@@ -54,6 +64,7 @@ export interface DamageInfo {
   region?: GoreRegion;
   /** Bone index that was struck. */
   bone?: number;
+  surface?: SurfaceImpact;
   /** Sword only: the plane of the cut, used for slice kills. */
   slicePlaneNormal?: THREE.Vector3;
   /** Forces a full gib on a lethal hit (a rocket's own contact, a crusher, and the like). */
@@ -74,8 +85,8 @@ export interface DamageInfo {
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */
   armour?: 'light' | 'medium' | 'heavy';
   /**
-   * How a killing hit broke the trunk (src/gore/torso.ts), written by whoever chose it so a co-op guest replaying the kill
-   * makes the same choice: cracked into pieces, torn at the waist, or blown out with the body left whole.
+   * How a hit broke the trunk (src/gore/torso.ts), picked by the host for co-op: cracked into pieces, torn at the waist,
+   * or blown out with the body left whole.
    */
   torso?: 'crack' | 'waist' | 'blowout';
   /** Set by gore on the hit that opened the belly and left the guts hanging out, so a co-op guest's replay hangs them too. */
@@ -169,10 +180,12 @@ export interface DynamicLights {
  * `bullet` is a round into stone (the default); `bulletMetal` a dent in plate, `bulletGlass` a star in glass. `soot` is what a
  * fire leaves under what burned: a scorch with no blast in it.
  */
-export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'scorch' | 'soot' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
+export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'scorch' | 'soot' | 'grease' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
 
 export interface DecalSystem {
   add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number): void;
+  /** A metal mark in a movable plate or helmet's local coordinates. */
+  addAttachedMetal?(object: THREE.Object3D, point: THREE.Vector3, normal: THREE.Vector3, size: number): void;
   /** Stamps a persistent floor scorch/ash mark onto the scorch atlas (`ScorchMap`). */
   stampScorchFloor?(x: number, y: number, z: number, radius: number, strength?: number, ash?: boolean): void;
   clear(): void;
@@ -351,6 +364,19 @@ export interface CharacterAnimation {
   update(dt: number, lod: number, probing?: boolean): void;
 }
 
+export interface TorsoTrauma {
+  energy: number;
+  at: number;
+  opened: boolean;
+  /**
+   * Gore overhaul 2b (gore/openings.ts): the blow-out's opening, in the frame of the bone it opened (`hb`, -1 for none):
+   * where it went in (`hx..hz`) and came out (`ex..ez`), so a later hit can tell it went into the opening.
+   */
+  hb?: number; hx?: number; hy?: number; hz?: number; ex?: number; ey?: number; ez?: number;
+  /** How many heavy hits into that opening made it worse, and the frame being added up and its weight so far. */
+  worse?: number; wf?: number; we?: number;
+}
+
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
   readonly archetype: string;
@@ -363,6 +389,9 @@ export interface CharacterInstance {
   readonly anim: CharacterAnimation;
   /** Regions cut off so far. */
   readonly severed: ReadonlySet<GoreRegion>;
+  /** Stripped long bones and the frame the strip happened. Cleared when the character is reused. */
+  readonly strippedLimbs?: Map<number, number>;
+  readonly torsoTrauma?: TorsoTrauma;
   /** Hides a bone and all its children and optionally shows the baked stump cap. Pure visual; GoreSystem does the rest. */
   hideLimb(boneIndex: number, showCap?: boolean): void;
   /** Paints blood and bruising at a world point on a bone. It sticks to the skin and takes nothing away. */
@@ -409,6 +438,14 @@ export interface CharacterInstance {
   readonly burnThrough?: number;
   /** How dry the blood and the bared flesh on it are drawn, 0 wet to 1 dry (gore dries the dead where they lie). */
   setDry?(amount: number): void;
+  /**
+   * The layer under the skin (gore overhaul 2, stage 1; `Character.stripLimb` and the rest, docs/notes/characters.md):
+   * skin opened on to the inner body. A band stripped round a limb segment to the bone, a bore right through along a
+   * shot, a patch torn off at a point. False, doing nothing, on what cannot be opened. Each screen opens its own bodies.
+   */
+  stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
   /** Emissive flash on hit. */
@@ -439,6 +476,9 @@ export interface SeveredLimb {
   readonly bones: readonly THREE.Bone[];
   /** A loose limb keeps taking wounds. */
   wound(hit: WoundHit): void;
+  /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
+  stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;
@@ -454,6 +494,7 @@ export interface SeveredLimb {
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
+  surface?: SurfaceImpact;
   bone: number;
   point: THREE.Vector3;
   /** Into the body. A wound is a slot along this line. */
@@ -481,6 +522,7 @@ export interface CharacterLibrary extends GameSystem {
 }
 
 export interface CapsuleHit {
+  surface?: SurfaceImpact;
   /** Distance along the ray. */
   distance: number;
   point: THREE.Vector3;
@@ -528,8 +570,10 @@ export interface RagdollSlide {
 }
 
 export interface GoreSystem extends GameSystem {
-  /** Ray test against a character's bone capsules. */
-  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CapsuleHit | null;
+  /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
+  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
+  /** Marks a stripped segment and opens the wound. True only on the first strip. */
+  stripLimb?(char: CharacterInstance, damage: DamageInfo): boolean;
   /**
    * Cuts off a limb. Spawns the physics part, blood trail and stump spray. Works alive or dead.
    * `velocity` is how fast the character was moving, which the limb keeps.
@@ -562,14 +606,19 @@ export interface GoreSystem extends GameSystem {
   /** Pellets of one blast (this frame) that have met this head so far, counting this one. 0 for anything not a pellet. */
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
-  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CorpseHit | null;
+  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CorpseHit | null;
   /** Pushes, wounds and possibly cuts up a dead body. */
   damageCorpse(hit: CorpseHit, damage: DamageInfo): void;
   /**
    * Leaves the mark of a hit on the body: holes, craters, gashes, burns, broken limbs. `severity` is the share of the
    * body's health this hit took. Call it for lethal hits too, before the body is handed over. True if a limb broke.
    */
-  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean }): boolean;
+  wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean;
+  /**
+   * Co-op guest: the host says a hit of this player's (`claim`) went into the flesh. A bore or a worse wound held back
+   * from it (`wound`'s `holdOpen`: the body wears plates, and a plate may have stopped it) is drawn now.
+   */
+  openTold?(claim: number): void;
   /** A living body gore has on the floor gets up now, whatever it had left to lie (co-op: the host's copy already has). */
   rouse?(char: CharacterInstance): void;
   /** A downed body has begun to get itself up and is not yet handed back (gore/index.ts). */
@@ -613,8 +662,10 @@ export interface GoreSystem extends GameSystem {
    * it burns: flames off the whole of it, a light, heat shimmer. `burnOn`: it died burning or by fire, called before the
    * body is handed over: the corpse burns on for seconds, blackening the rest of the way, then smoulders, and leaves soot
    * for blood; a limb or a piece thrown off by that death burns too. Optional so a stand-in need not have them.
+   * `cooked` is the fire rules' share of the living body burnt through, which sets how hard its corpse curls. `seed` (the
+   * enemy's uid) places a white phosphorus burn's specks, the same on every screen (gore/phosphorus.ts).
    */
-  alight?(char: CharacterInstance, fireproof?: boolean): void;
+  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number): void;
   burnOn?(char: CharacterInstance, fireproof?: boolean): void;
   /**
    * Starts or upgrades a 3-tier Overgrowth-style bleeding wound on a flesh humanoid (humans and husks; never machines):
@@ -646,6 +697,7 @@ export interface GoreSystem extends GameSystem {
 }
 
 export interface CorpseHit {
+  surface?: SurfaceImpact;
   distance: number;
   point: THREE.Vector3;
   normal: THREE.Vector3;
@@ -796,6 +848,20 @@ export interface FxSystem extends GameSystem {
   smokeWisp?(position: THREE.Vector3, size: number, strength?: number): void;
   fireGlow?(position: THREE.Vector3, radius: number, strength?: number): void;
   fireSpit?(position: THREE.Vector3, floor?: number): void;
+  /**
+   * What a burnt body gives off where it is struck, in place of blood: soft flakes of ash and a breath of soot that drift
+   * up and go. `size` 1 is a round's worth; `heat` 0..1 how hot the body still is (a few flakes glow while it is).
+   */
+  ashFlakes?(position: THREE.Vector3, size: number, heat: number): void;
+  /** Pale flecks of bone knocked out of a body by a heavy hit: `count` of them, most on along `dir` (fx/recipes/bone.ts). */
+  boneFlecks?(position: THREE.Vector3, dir: THREE.Vector3, count: number): void;
+  /**
+   * White phosphorus burning on a body (gore/phosphorus.ts): a white-hot dot `size` metres in radius living `life` seconds;
+   * a spit of `count` short white sparks thrown out along `out` that bounce off `floor`; a puff of thick white smoke.
+   */
+  phosSpeck?(position: THREE.Vector3, size: number, heat: number, life: number): void;
+  phosSpit?(position: THREE.Vector3, out: THREE.Vector3, count: number, floor?: number): void;
+  phosSmoke?(position: THREE.Vector3, size: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -817,6 +883,8 @@ export interface PlayOptions {
   delay?: number;
   /** Cuts the sound after this many seconds with a short fade. */
   duration?: number;
+  /** Which take of a sound with several to play (wrapped to the count). Omit for a random one, never the last one again. */
+  variant?: number;
 }
 
 export type MusicState = 'menu' | 'easy' | 'hard';
@@ -831,7 +899,17 @@ export interface LoopOptions {
   unaffectedByTime?: boolean;
   /** Bends pitch as the sound moves relative to the listener. For fast things driven by setPosition. */
   doppler?: boolean;
+  /** Which take of a sound with several to play (wrapped to the count). Omit for a random one. */
+  variant?: number;
 }
+
+/**
+ * What is burning, for the fire sounds round it (audio/fireBeds.ts): white phosphorus, napalm, ordinary fire, and the
+ * flesh of a burning or smouldering body.
+ */
+export type FireBedKind = 'wp' | 'napalm' | 'fire' | 'flesh';
+/** What a body burns with, for its sound (`EnemyInstance.burnKind`). */
+export type BurnKind = 'fire' | 'napalm' | 'wp';
 
 /** A running looped sound. Every method is safe after it stops, or if it was evicted. */
 export interface LoopHandle {
@@ -871,6 +949,12 @@ export interface AudioSystem extends GameSystem {
   duck(amount: number, seconds: number): void;
   /** True when `id` resolves to a sound. */
   has(id: string): boolean;
+  /**
+   * Something is burning at `position` this frame: say so every frame it does. `key` is the same object each frame (the
+   * cloud, the cell cluster, the body). Only the nearest few of each kind are heard (audio/fireBeds.ts), and one not told
+   * of for a moment goes quiet. `level` 0..1. Optional so a stand-in need not have it.
+   */
+  fireBed?(kind: FireBedKind, key: object, position: THREE.Vector3, level: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------

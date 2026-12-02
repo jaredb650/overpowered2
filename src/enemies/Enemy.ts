@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { GoreRegion } from '../characters/rig';
 import type { CharacterInstance, DamageInfo, EmitterHandle, LoopHandle, PlayerSystem } from '../core/contracts';
-import type { EnemyId, EnemyInstance } from '../core/gameplay';
+import type { BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { AttackDef, AttackPhase, Behaviour } from './brain';
 import type { EnemyDef } from './data';
 import type { Plate } from './armor';
@@ -58,6 +58,25 @@ export class Enemy implements EnemyInstance {
   burning = 0;
   /** Times as fast his fire runs: 1, or thermite's (weapons/kilnMods.ts). Back to 1 when the fire is out. */
   burnRate = 1;
+  /** Sticky fuel can wear out before the ordinary fire it started. */
+  stickyBurn = 0;
+  directBurn = false;
+  /** Cumulative share of the heat needed to burn through the body. */
+  burnCooked = 0;
+  /** World time the body gives out, once it has burned through. */
+  burnCollapseAt = 0;
+  /** What he burns with, for its sound (core/gameplay.ts `burnKind`). */
+  burnKind: BurnKind = 'fire';
+  /** Badly burnt: never talks normally again (enemies/burnt.ts). */
+  burnt = false;
+  /** Seconds on fire, on a co-op guest's copy, which has no `burnCooked`: what marks him burnt there (enemies/burnt.ts). */
+  burnHeld = 0;
+  /**
+   * Caught by white phosphorus (enemies/phosphorus.ts): the world time his reaction began (0: none), and when he next
+   * lurches while it holds him on his feet.
+   */
+  searedAt = 0;
+  searedLurch = 0;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -213,6 +232,14 @@ export class Enemy implements EnemyInstance {
   fallBone = 0;
   /** Gore has the body. Nothing here moves or poses it until it comes back. */
   downed = false;
+  /**
+   * Gore has its bones on its feet on its muscles and it is still in the fight (gore overhaul 2, stage 4a; gore's
+   * `DownedBody.led`): the AI runs as on any enemy, `position` and `yaw` are the truth and gore's body follows them, and
+   * nothing here places the root or runs the animator. `bodyStrength` is how strictly the body follows, 0..1 (1 for any
+   * body not on its muscles), and gates what it may do (`mayAim`, `moveShare` in gore/stand.ts).
+   */
+  physical = false;
+  bodyStrength = 1;
   /** Seconds of get-up left once it has. */
   rising = 0;
   /** How long this get-up runs, and how long it stands there after, for when gore gives it back. */
@@ -281,6 +308,12 @@ export class Enemy implements EnemyInstance {
     this.isBoss = false;
     this.frozen = this.burning = this.bolted = 0;
     this.burnRate = 1;
+    this.stickyBurn = this.burnCooked = this.burnCollapseAt = 0;
+    this.directBurn = false;
+    this.burnKind = 'fire';
+    this.burnt = false;
+    this.burnHeld = 0;
+    this.searedAt = this.searedLurch = 0;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;
@@ -335,6 +368,8 @@ export class Enemy implements EnemyInstance {
     this.unmoved.set(0, 0, 0);
     this.unmovedAt = -1;
     this.downed = false;
+    this.physical = false;
+    this.bodyStrength = 1;
     this.rising = this.riseSeconds = this.dazeSeconds = 0;
     this.owed = 0;
     this.predead = 0;

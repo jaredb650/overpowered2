@@ -151,6 +151,7 @@ export class TestDummy implements CharacterInstance {
   readonly mesh: THREE.SkinnedMesh;
   readonly anim: CharacterAnimation;
   readonly severed = new Set<GoreRegion>();
+  readonly strippedLimbs = new Map<number, number>();
   private readonly skeleton: THREE.Skeleton;
   private readonly caps: THREE.Mesh[] = [];
   private readonly hidden = new Uint8Array(MAX_BONES);

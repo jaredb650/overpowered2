@@ -7,7 +7,8 @@
  * claim carries (that one the host's damage model has to decide by): only what showing the hit needs.
  */
 import * as THREE from 'three';
-import type { AmmoLoad, DamageInfo, DamageType, HeadOutcome } from '../../core/contracts';
+import type { AmmoLoad, DamageInfo, DamageType, HeadOutcome, SurfaceImpact } from '../../core/contracts';
+import { DevFlags } from '../../core/devflags';
 import type { ArmourOutcome } from '../../core/gameplay';
 import type { BlastOutcome } from '../../enemies/blast';
 import { newFacts, type HitFacts, type HitStop, type KillFacts } from '../../enemies/damage';
@@ -50,6 +51,7 @@ export function packHit(d: DamageInfo): WireHit {
   ];
   const n = d.slicePlaneNormal;
   if (n) out.push(int(n.x, 127, 127), int(n.y, 127, 127), int(n.z, 127, 127));
+  if (d.surface) out.push(...packSurface(d.surface));
   return out;
 }
 
@@ -57,7 +59,7 @@ const whole = (value: unknown, least: number, most: number): value is number => 
 
 /** The damage back from the wire, or null for anything that is not one. `bones` is how many the struck rig has. */
 export function unpackHit(wire: unknown, bones = 256): DamageInfo | null {
-  if (!Array.isArray(wire) || wire.length < 14 || wire.length > 17) return null;
+  if (!Array.isArray(wire) || wire.length < 14 || wire.length > 25) return null;
   const [type, bone, region, x, y, z, dx, dy, dz, amount, force, bits, source, load] = wire as unknown[];
   if (!whole(type, 0, TYPES.length - 1) || !whole(bone, -1, 255) || !whole(region, -1, REGIONS.length - 1) || !whole(bits, 0, 255)
     || !whole(load, 0, LOADS.length - 1) || !whole(amount, 0, 1e7) || !whole(force, 0, 1e7)) return null;
@@ -80,14 +82,35 @@ export function unpackHit(wire: unknown, bones = 256): DamageInfo | null {
   if (bits & BIT.spill) d.spill = true;
   d.torso = TORSOS[(bits >> 5) & 3];
   d.load = LOADS[load];
+  const surfaceAt = bits & BIT.slice ? 17 : 14;
+  if (wire.length !== surfaceAt && wire.length !== surfaceAt + 8) return null;
   if (bits & BIT.slice) {
-    const [nx, ny, nz] = wire.slice(14) as unknown[];
+    const [nx, ny, nz] = wire.slice(14, 17) as unknown[];
     if (!whole(nx, -127, 127) || !whole(ny, -127, 127) || !whole(nz, -127, 127)) return null;
     const normal = new THREE.Vector3(nx, ny, nz);
     if (normal.lengthSq() < 1) return null;
     d.slicePlaneNormal = normal.normalize();
   }
+  if (DevFlags.preciseHits && wire.length > surfaceAt) d.surface = unpackSurface(wire.slice(surfaceAt));
   return d;
+}
+
+/** Surface coordinates in millimetres, normal in signed bytes, and what the ray touched. */
+export function packSurface(surface: SurfaceImpact): number[] {
+  const { point, normal, part, mask } = surface;
+  return [int(point.x, 1000, 12000), int(point.y, 1000, 12000), int(point.z, 1000, 12000),
+    int(normal.x, 127, 127), int(normal.y, 127, 127), int(normal.z, 127, 127), part, mask];
+}
+
+export function unpackSurface(value: unknown): SurfaceImpact | undefined {
+  if (!Array.isArray(value) || value.length !== 8) return undefined;
+  const [x, y, z, dx, dy, dz, part, mask] = value as unknown[];
+  if (!whole(x, -12000, 12000) || !whole(y, -12000, 12000) || !whole(z, -12000, 12000)
+    || !whole(dx, -127, 127) || !whole(dy, -127, 127) || !whole(dz, -127, 127)
+    || !whole(part, -2, 31) || !whole(mask, 0, 31) || !(part === -1 ? [1, 2, 4, 8, 16, 31].includes(mask) : mask === 0)) return undefined;
+  const normal = new THREE.Vector3(dx, dy, dz);
+  if (normal.lengthSq() < 120 ** 2 || normal.lengthSq() > 134 ** 2) return undefined;
+  return { point: new THREE.Vector3(x / 1000, y / 1000, z / 1000), normal: normal.normalize(), part, mask };
 }
 
 /** The host's findings about a hit: [amount, bits, plate, strength]. Strength is in hundredths. */

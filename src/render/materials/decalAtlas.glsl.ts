@@ -709,6 +709,275 @@ void sootMark(vec2 p, uint seed, int v, inout Surf s) {
   s.extra = body * (0.55 + 0.45 * fine) * 0.92;
 }
 
+// What a burnt body leaves where it lay (gore overhaul 2, stage 3a): rendered fat and charred residue, a dark brown-black
+// film that is thicker and glossy where the fat pooled, with a raised wet edge to each pool, charred crumbs stuck in it
+// and an amber shine where it is thin. v 0: a blotch. v 1: drawn out along +X, as a body lies.
+void greaseMark(vec2 p, uint seed, int v, inout Surf s) {
+  vec2 q = v == 1 ? vec2(p.x * 0.6, p.y * 1.45) : p;
+  float cloud = fbm(p * 0.5 + 0.5, ivec2(5), 5, seed);
+  float fine = fbm(p * 0.5 + 0.5, ivec2(26), 4, seed + 1u);
+  float body = 1.0 - smoothstep(0.22, 0.84, length(q) + (cloud - 0.5) * 0.75);
+  // Pools: where the fat ran together. A field that is high in the middle of each, for a rounded wet surface.
+  float poolN = fbm(p * 0.5 + 0.5, ivec2(7), 4, seed + 2u);
+  float pool = smoothstep(0.44, 0.6, poolN + body * 0.2 - 0.1) * body;
+  float crumb = smoothstep(0.74, 0.8, fbm(p * 0.5 + 0.5, ivec2(40), 3, seed + 3u)) * body;
+  vec3 film = mix(vec3(0.03, 0.017, 0.009), vec3(0.011, 0.007, 0.005), body);
+  vec3 fat = vec3(0.03, 0.017, 0.008) * (0.7 + 0.6 * fine);
+  s.albedo = mix(film * (0.75 + 0.5 * fine), mix(fat, vec3(0.008, 0.005, 0.004), smoothstep(0.66, 0.8, poolN)), pool);
+  s.albedo = mix(s.albedo, vec3(0.004), crumb);
+  s.height = 0.5 + pool * 0.05 * smoothstep(0.5, 0.75, poolN) + crumb * 0.06 + (fine - 0.5) * 0.02 * body;
+  s.rough = mix(mix(0.55, 0.34, body), 0.17, pool) + crumb * 0.5;
+  s.metal = 0.0;
+  s.extra = clamp(body * (0.62 + 0.38 * fine) * 0.95 + pool * 0.2, 0.0, 0.96);
+}
+
+// ---- Armour ------------------------------------------------------------------------------------------------------
+// What a round leaves on a plate or a helmet (gore/surface.ts, armourMarkOf, picks the cell and its size). Laid over the
+// piece's own paint: outside the strike the coverage falls to nothing and the paint shows, so nothing here carries the
+// paint's colour. Paint knocked off shows the dark primer under it, each flake's broken rim a hairline of bright steel;
+// where the round struck the steel is bare, burnished and scratched, and is metal in the surface channel. Never blood.
+// The baked normal of a mark a few centimetres across is only a few texels of tilt, so each mark is also lit into its
+// colour from above (Decals.addArmourMark lays it with +Y up the piece): a dent reads as a dent at any distance.
+
+const vec3 ARM_PRIMER = vec3(0.07, 0.075, 0.08);
+const vec3 ARM_STEEL = vec3(0.46, 0.48, 0.5);
+const vec3 ARM_LEAD = vec3(0.19, 0.195, 0.205);
+
+// Cells, with the ids of the nearest two: x, y the distances to them, z, w their ids.
+vec4 armourCells(vec2 uv, int n, uint seed) {
+  vec2 p = uv * float(n);
+  ivec2 i = ivec2(floor(p));
+  vec2 f = p - floor(p);
+  vec4 o = vec4(8.0, 8.0, 0.0, 0.0);
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      ivec2 c = ivec2(x, y);
+      ivec2 w = wrapCell(i + c, ivec2(n));
+      float d = length(vec2(c) + hash2(w, seed) - f);
+      float id = hash1(w, seed + 5u);
+      if (d < o.x) o = vec4(d, o.x, id, o.z);
+      else if (d < o.y) { o.y = d; o.w = id; }
+    }
+  }
+  return o;
+}
+
+// Flakes of paint knocked off round a strike, out to about reach, fewer further out. rim: the bright broken edge, only
+// where a flake meets paint still on.
+float armourChips(vec2 p, float reach, uint seed, out float rim) {
+  float far = length(p) / (reach * (1.0 + angularNoise(atan(p.y, p.x), 5, seed) * 0.3));
+  float near = 1.0 - smoothstep(0.2, 1.0, far);
+  vec4 a = armourCells(p * 0.5 + 0.5, 11, seed + 1u);
+  vec4 b = armourCells(p * 0.5 + 0.5, 29, seed + 2u);
+  float ta = near * 1.2 - 0.15;
+  float tb = (near * 1.4 - 0.1) * step(far, 1.3);
+  float ca = step(a.z, ta), cb = step(b.z, tb);
+  float edgeA = ca * (1.0 - step(a.w, ta)) * (1.0 - smoothstep(0.02, 0.07, a.y - a.x));
+  float edgeB = cb * (1.0 - step(b.w, tb)) * (1.0 - smoothstep(0.03, 0.1, b.y - b.x));
+  rim = max(edgeA, edgeB);
+  return max(ca, cb);
+}
+
+// Scratched steel: fine radial score lines thrown out from the strike over a brushed grain. 0..1 bright.
+float armourScratch(vec2 p, uint seed) {
+  float ang = atan(p.y, p.x);
+  float radial = pow(max(angularNoise(ang, 61, seed) * 0.5 + 0.5, 0.0), 7.0);
+  float grain = fbm(vec2(dot(p, vec2(0.8, 0.6)) * 0.5, dot(p, vec2(-0.6, 0.8)) * 6.0) + 0.5, ivec2(40, 3), 2, seed + 1u);
+  return clamp(radial * 0.8 + grain * 0.6, 0.0, 1.0);
+}
+
+// Paint scuffed pale by the splash of the strike: thin streaks out past the chips. Coverage 0..1.
+float armourScuff(vec2 p, float reach, uint seed) {
+  float r = length(p);
+  float streak = pow(max(angularNoise(atan(p.y, p.x), 29, seed) * 0.5 + 0.5, 0.0), 4.0);
+  float haze = fbm(p * 0.5 + 0.5, ivec2(14), 3, seed + 1u);
+  return (1.0 - smoothstep(reach * 0.35, reach, r - streak * 0.18)) * (0.25 + 0.75 * streak) * smoothstep(0.35, 0.7, haze + streak * 0.4);
+}
+
+// Heights, 0.5 the paint's own face. v 0 a dent, 1 a punched dent, 2 a crater, 3 a lead splash, 4 a scorch.
+float armourHeight(vec2 p, uint seed, int v) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  if (v < 2) {
+    float R = (v == 1 ? 0.2 : 0.25) * (1.0 + angularNoise(ang, 6, seed) * 0.1);
+    float x = clamp(r / R, 0.0, 1.0);
+    float h = 0.5 - (1.0 - x * x) * (1.0 - x * x) * (v == 1 ? 0.3 : 0.42) + exp(-pow((r - R * 1.08) / 0.05, 2.0)) * 0.09;
+    if (v == 1) {
+      h += pow(max(angularNoise(ang, 7, seed + 6u) * 0.5 + 0.5, 0.0), 1.5) * exp(-pow((r - 0.1) / 0.04, 2.0)) * 0.16;
+      h -= (1.0 - smoothstep(0.055, 0.075, r * (1.0 + angularNoise(ang, 7, seed + 5u) * 0.25))) * 0.4;
+    }
+    return h;
+  }
+  if (v == 2) {
+    float R = 0.4 * (1.0 + angularNoise(ang, 5, seed) * 0.12 + angularNoise(ang, 13, seed + 1u) * 0.05);
+    float x = clamp(r / R, 0.0, 1.0);
+    float petal = pow(max(angularNoise(ang, 9, seed + 2u) * 0.5 + 0.5, 0.0), 1.2);
+    float crush = 1.0 - smoothstep(0.05, 0.2, r + (fbm(p * 0.5 + 0.5, ivec2(20), 3, seed + 4u) - 0.5) * 0.12);
+    return 0.5 - (1.0 - x * x) * (1.0 - x * x) * 0.46 + exp(-pow((r - R * (1.04 + petal * 0.06)) / (0.05 + petal * 0.03), 2.0)) * 0.12
+      - crush * 0.04;
+  }
+  if (v == 3) {
+    float button = 1.0 - smoothstep(0.08, 0.11, r * (1.0 + angularNoise(ang, 8, seed + 4u) * 0.15));
+    float dent = 1.0 - smoothstep(0.0, 0.18, r);
+    return 0.5 - dent * dent * 0.2 + button * 0.07;
+  }
+  return 0.5;
+}
+
+// The mark's own light: from above and in front, against the flat paint's.
+float armourLight(vec2 p, uint seed, int v, float h) {
+  const float e = 0.012;
+  vec2 g = vec2(armourHeight(p + vec2(e, 0.0), seed, v) - h, armourHeight(p + vec2(0.0, e), seed, v) - h) / e;
+  vec3 n = normalize(vec3(-g * 0.4, 1.0));
+  return clamp(dot(n, vec3(0.0, 0.6, 0.8)) / 0.8, 0.15, 1.7);
+}
+
+// v 0, a rifle round: a dent with a raised lip, bare scratched steel in it, the paint chipped off round it.
+// v 1, armour-piercing: the same, punched through, the steel torn up round the hole in petals.
+void armourDent(vec2 p, uint seed, int v, float light, inout Surf s) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float R = (v == 1 ? 0.2 : 0.25) * (1.0 + angularNoise(ang, 6, seed) * 0.1);
+  float bare = 1.0 - smoothstep(R * 1.05, R * 1.22 + 0.08 * (angularNoise(ang, 9, seed + 4u) * 0.5 + 0.5), r);
+  float rim;
+  float chip = armourChips(p, v == 1 ? 0.5 : 0.6, seed + 10u, rim) * (1.0 - bare);
+  float scuff = armourScuff(p, 0.88, seed + 20u) * (1.0 - bare) * (1.0 - chip);
+  float scratch = armourScratch(p, seed + 30u);
+  float x = clamp(r / R, 0.0, 1.0);
+  // Ground grey where it struck square, polished up the walls by the round as it spread.
+  vec3 steel = ARM_STEEL * mix(0.55, 1.0, smoothstep(0.2, 0.9, x)) * (0.7 + 0.5 * scratch);
+  float smudge = v == 1 ? 0.0 : 1.0 - smoothstep(0.035, 0.09, r);
+  steel = mix(steel, ARM_LEAD, smudge * 0.8);
+  float hole = v == 1 ? 1.0 - smoothstep(0.055, 0.075, r * (1.0 + angularNoise(ang, 7, seed + 5u) * 0.25)) : 0.0;
+  vec3 col = mix(ARM_PRIMER, ARM_STEEL * 0.9, rim);
+  col = mix(col, steel, bare);
+  col *= mix(1.0, light, max(bare, chip));
+  col = mix(col, vec3(0.4, 0.41, 0.43), scuff);
+  col = mix(col, vec3(0.004), hole);
+  s.albedo = col;
+  s.height = armourHeight(p, seed, v) - chip * 0.02;
+  float shine = max(bare * (1.0 - smudge * 0.6), rim) * (1.0 - hole);
+  s.metal = shine + scuff * 0.2;
+  s.rough = mix(mix(0.85, 0.6, scuff), mix(0.28, 0.45, scratch), shine);
+  s.extra = clamp(max(max(bare, hole), max(chip, scuff * 0.5)), 0.0, 1.0);
+}
+
+// A big round (the Ultra Mag, the Sabot, the Judge): a deep crater with a rolled, petalled lip, the plate cracked out from
+// it in a few long kinked hairlines, the paint lifted in a band along each.
+void armourCrater(vec2 p, uint seed, float light, inout Surf s) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float R = 0.4 * (1.0 + angularNoise(ang, 5, seed) * 0.12 + angularNoise(ang, 13, seed + 1u) * 0.05);
+  float petal = pow(max(angularNoise(ang, 9, seed + 2u) * 0.5 + 0.5, 0.0), 1.2);
+  float crack = 0.0, lifted = 0.0;
+  const int m = 8;
+  int k0 = int(floor(fract(ang / 6.2831853 + 1.0) * float(m)));
+  for (int i = -1; i <= 1; i++) {
+    int k = (k0 + i + m) % m;
+    vec2 h = hash2(ivec2(k, 3), seed + 3u);
+    if (h.y < 0.25) continue;
+    float a = (float(k) + 0.5 + (h.x - 0.5) * 0.8) / float(m) * 6.2831853;
+    vec2 dir = vec2(cos(a), sin(a));
+    float along = dot(p, dir);
+    float out_ = along - R;
+    float across = dot(p, vec2(-dir.y, dir.x)) + 0.03 * sin(along * 19.0 + h.x * 40.0) * out_ + 0.012 * sin(along * 53.0 + h.y * 9.0) * out_;
+    float len = R + 0.1 + 0.35 * h.y;
+    float on = smoothstep(R * 0.98, R * 1.08, along) * (1.0 - smoothstep(len * 0.9, len, along));
+    float wide = 0.009 * (1.0 - 0.7 * clamp(out_ / (len - R), 0.0, 1.0));
+    crack = max(crack, (1.0 - smoothstep(wide * 0.4, wide * 1.3, abs(across))) * on);
+    lifted = max(lifted, (1.0 - smoothstep(0.015, 0.045 + 0.03 * h.y, abs(across))) * on);
+  }
+  float bare = 1.0 - smoothstep(R * 1.08, R * 1.26 + 0.07 * petal, r);
+  float rim;
+  float chip = max(armourChips(p, 0.75, seed + 10u, rim), lifted) * (1.0 - bare);
+  float scuff = armourScuff(p, 0.95, seed + 20u) * (1.0 - bare) * (1.0 - chip);
+  float scratch = armourScratch(p, seed + 30u);
+  float x = clamp(r / R, 0.0, 1.0);
+  float crush = 1.0 - smoothstep(0.05, 0.2, r + (fbm(p * 0.5 + 0.5, ivec2(20), 3, seed + 4u) - 0.5) * 0.12);
+  vec3 steel = ARM_STEEL * mix(0.5, 1.05, smoothstep(0.3, 1.0, x)) * (0.7 + 0.5 * scratch);
+  steel = mix(steel, vec3(0.12, 0.125, 0.13) * (0.7 + 0.6 * scratch), crush * 0.85);
+  vec3 col = mix(ARM_PRIMER, ARM_STEEL * 0.9, rim);
+  col = mix(col, steel, bare);
+  col *= mix(1.0, light, max(bare, chip));
+  col = mix(col, vec3(0.4, 0.41, 0.43), scuff);
+  col = mix(col, vec3(0.012), crack);
+  s.albedo = col;
+  s.height = armourHeight(p, seed, 2) - crack * 0.1 - chip * 0.02;
+  float shine = max(bare * (1.0 - crush * 0.6), rim) * (1.0 - crack);
+  s.metal = shine + scuff * 0.2;
+  s.rough = mix(mix(0.85, 0.6, scuff), mix(0.28, 0.5, crush), shine);
+  s.extra = clamp(max(max(bare, crack), max(chip, scuff * 0.5)), 0.0, 1.0);
+}
+
+// A pistol or SMG round, or a pellet: soft lead that flattened and smeared on the plate. A shallow dent under a dull grey
+// button of lead, a ragged splash of lead film round it thinning to its tips, flecks thrown past, scuffed paint.
+void armourLead(vec2 p, uint seed, float light, inout Surf s) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float spikes = pow(max(angularNoise(ang, 11, seed) * 0.5 + 0.5, 0.0), 2.2);
+  float ragged = fbm(p * 0.5 + 0.5, ivec2(9), 3, seed + 1u) - 0.5;
+  float reach = 0.2 + 0.3 * spikes + ragged * 0.16;
+  float grain = fbm(p * 0.5 + 0.5, ivec2(36), 3, seed + 2u);
+  float smear = 1.0 - smoothstep(reach * 0.8, reach, r);
+  float thick = 1.0 - smoothstep(0.0, reach, r);
+  vec3 w = worley(p * 0.5 + 0.5, ivec2(26), seed + 3u);
+  float fleck = (1.0 - smoothstep(0.08, 0.15, w.x)) * step(w.z, 0.3 * spikes + 0.08) * smoothstep(reach * 0.85, reach * 1.05, r) * (1.0 - smoothstep(0.55, 0.85, r));
+  float button = 1.0 - smoothstep(0.08, 0.11, r * (1.0 + angularNoise(ang, 8, seed + 4u) * 0.15));
+  float rim;
+  float chip = armourChips(p, 0.36, seed + 10u, rim) * (1.0 - smear);
+  float scuff = armourScuff(p, 0.72, seed + 20u) * (1.0 - smear) * (1.0 - chip);
+  vec3 lead = ARM_LEAD * (0.75 + 0.5 * grain) * mix(1.0, 0.75, thick);
+  vec3 col = mix(ARM_PRIMER, ARM_STEEL * 0.85, rim);
+  col = mix(col, vec3(0.38, 0.39, 0.41), scuff);
+  col = mix(col, lead, max(smear, fleck));
+  col = mix(col, ARM_LEAD * 1.4 * (0.85 + 0.3 * grain), button);
+  col *= mix(1.0, light, max(smear, chip));
+  s.albedo = col;
+  s.height = armourHeight(p, seed, 3) + smear * thick * 0.03 + fleck * 0.02 - chip * 0.02;
+  float lead_ = max(max(smear, fleck), button);
+  s.metal = max(max(smear, fleck) * 0.35, button * 0.6) + rim * 0.8 + scuff * 0.2;
+  s.rough = mix(mix(0.85, 0.6, scuff), mix(0.62, 0.42, button), lead_);
+  s.extra = clamp(max(max(smear * mix(0.55, 1.0, thick), fleck * 0.85), max(chip, scuff * 0.5)), 0.0, 1.0);
+}
+
+// A blast's splinters on a plate: the paint blistered and sooted black from the middle out, streaks of soot thrown
+// out, and the small bright pocks of splinters that struck the steel.
+void armourScorch(vec2 p, uint seed, inout Surf s) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  float edge = fbm(p * 0.5 + 0.5, ivec2(6), 5, seed);
+  float rays = pow(max(angularNoise(ang, 19, seed + 1u) * 0.5 + 0.5, 0.0), 3.0);
+  float reach = 0.45 + rays * 0.35 + (edge - 0.5) * 0.3;
+  float soot = 1.0 - smoothstep(reach * 0.3, reach, r);
+  vec3 bub = worley(p * 0.5 + 0.5, ivec2(18), seed + 2u);
+  float blister = smoothstep(0.55, 0.15, bub.x) * step(bub.z, 0.55) * smoothstep(0.1, 0.3, r) * (1.0 - smoothstep(0.35, 0.6, r));
+  vec3 pk = worley(p * 0.5 + 0.5, ivec2(15), seed + 3u);
+  float near = 1.0 - smoothstep(0.35, 0.65, r);
+  float pock = (1.0 - smoothstep(0.1, 0.17, pk.x)) * step(pk.z, 0.3) * near;
+  float pit = (1.0 - smoothstep(0.03, 0.07, pk.x)) * step(pk.z, 0.3) * near;
+  float grit = fbm(p * 0.5 + 0.5, ivec2(60), 3, seed + 4u);
+  vec3 col = vec3(0.016, 0.015, 0.014) * (0.6 + 0.8 * grit);
+  col = mix(col, vec3(0.045, 0.042, 0.04), blister * 0.7);
+  col = mix(col, ARM_STEEL * 0.9, pock);
+  col = mix(col, vec3(0.03), pit);
+  s.albedo = col;
+  s.height = 0.5 + blister * 0.06 - pock * 0.08 - pit * 0.05 + (grit - 0.5) * 0.03 * soot;
+  s.metal = pock * (1.0 - pit);
+  s.rough = mix(0.93, 0.3, pock);
+  s.extra = clamp(max(soot * soot * (3.0 - 2.0 * soot) * 0.95, max(pock, blister * 0.9 * soot)), 0.0, 1.0);
+}
+
+void armourMark(vec2 p, uint seed, int v, inout Surf s) {
+  if (v == 4) {
+    armourScorch(p, seed, s);
+    return;
+  }
+  float light = armourLight(p, seed, v, armourHeight(p, seed, v));
+  if (v < 2) armourDent(p, seed, v, light, s);
+  else if (v == 2) armourCrater(p, seed, light, s);
+  else armourLead(p, seed, light, s);
+}
+
 // Sword cut: narrow lens gouges with a torn rim, running along +X.
 void slashMark(vec2 p, uint seed, inout Surf s) {
   float gouge = 0.0;
@@ -819,6 +1088,8 @@ ${part === MARK_PART ? /* glsl */ `
   else if (cell < 34) slashMark(p, seed, s);
   else if (cell < 36) crackMark(p, seed, s);
   else if (cell < 38) sootMark(p, seed, cell - 36, s);
+  else if (cell < 43) armourMark(p, seed, cell - 38, s);
+  else if (cell < 45) greaseMark(p, seed, cell - 43, s);
   else if (cell < 65) return s;
   else scorchMark(p, seed, cell - 65, s);
   float edge = max(abs(p.x), abs(p.y));

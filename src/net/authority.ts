@@ -444,7 +444,7 @@ export class ClaimValidator {
 }
 
 /** The longest each status a guest may claim can last: the game's own longest (napalm's coat, Frost Nova, a bolt's fuse) with room. */
-export const STATUS_SECONDS: Readonly<Record<StatusClaim['kind'], number>> = { burn: 30, freeze: 20, bolt: 12 };
+export const STATUS_SECONDS: Readonly<Record<StatusClaim['kind'], number>> = { burn: 30, stickyBurn: 9, directBurn: 9, freeze: 20, bolt: 12 };
 
 /** Metres from `point` to the segment `a`-`b`: a beam's hit is named at its far end, and the enemy stands somewhere along it. */
 function fromSegment(point: readonly number[], a: readonly number[], b: readonly number[]): number {

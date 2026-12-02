@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Ctx, DamageInfo, ExplosionOptions, RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import type { EnemyInstance, ExplosionSpec, ModId } from '../core/gameplay';
 import { shellImpact } from '../frame/arms/shared';
 import { activeBombletCount, clearBomblets, updateBomblets } from '../frame/bomblets';
@@ -413,6 +414,15 @@ describe('WpCloud (White Phosphorus 6 m / 12 s airborne 3D burning cloud)', () =
     expect(hitUids.has(4)).toBe(false);
     expect(afflicted.every(a => a.kind === 'burn')).toBe(true);
 
+    // The cloud's own bite is left to the burn on a man it will cook through (enemies/phosphorus.ts `cloudBites`, tested
+    // there); with white phosphorus as it was (`?wpburn=0`) it bites everyone inside.
+    expect(damaged.length).toBe(0);
+    DevFlags.phosphorus = false;
+    try {
+      wp.update(WP.tick);
+    } finally {
+      DevFlags.phosphorus = true;
+    }
     const dmgUids = new Set(damaged.map(d => d.uid));
     expect(dmgUids.has(1)).toBe(true);
     expect(dmgUids.has(2)).toBe(true);
@@ -420,7 +430,7 @@ describe('WpCloud (White Phosphorus 6 m / 12 s airborne 3D burning cloud)', () =
     expect(dmgUids.has(4)).toBe(false);
 
     // Still active at 11.5 s, expires cleanly past 12 s.
-    wp.update(11.4);
+    wp.update(11.4 - WP.tick);
     expect(wp.activeCount).toBe(1);
     wp.update(0.6);
     expect(wp.activeCount).toBe(0);

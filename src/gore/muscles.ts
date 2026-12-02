@@ -85,14 +85,29 @@ export interface KnockdownOptions {
    * With a `budget`, 0..1 (`standBudget`), it may catch itself instead (`stand.ts`): nothing fades on the clock, the hold is
    * as strong as the balance it has left, and it is handed back standing, mid-stride, if it comes to rest on its feet within
    * `seconds`. Refused past `GoreTuning.maxStanding` and on uneven ground as well: the caller's animated stagger stands.
+   *
+   * With `led` as well (gore overhaul 2, stage 4a; needs a `budget`): its owner goes on running it (thinking, moving,
+   * shooting) and says each frame where its animation stands (`GoreSystem.steer`). `seconds` is not read: it stays on its
+   * muscles for as long as it is loosened, its strength comes back with time (`DownedBody.strength`), and it is handed back
+   * once that is full and it is calm. `told`: a co-op guest's copy, which loses its feet on the host's word alone
+   * (`GoreSystem.dropStanding`). `keep`: never handed back for being calm (stage 4b's always-physical bodies;
+   * `GoreSystem.keepStanding`). On a body gore already has led: with a `budget` it is a further stagger (the budget is
+   * lowered to it), without one it is a fall it will not catch, and with no `stumble` and no `cost` it is knocked off its feet.
    */
-  stumble?: { seconds: number; budget?: number };
+  stumble?: { seconds: number; budget?: number; led?: boolean; told?: boolean; keep?: boolean };
   /** For a further hit on a body catching its balance: the share of its health this one took, which its budget pays for. */
   cost?: number;
   /** What its wounds left it. On the first call it is there at once; on a further hit it eases in (`MuscleTuning.strengthRate`). */
   strength?: LimbStrength;
   /** On fire: once it is down it rolls, over and back, for this many seconds (`ReflexTuning.rollEvery`). */
   roll?: number;
+  /**
+   * With `stumble`: the hit's own reaction, given to the animation the body follows once gore has taken it
+   * (`CollapseDrive.react`): the flinch of size `flinch`, and for `hold` seconds a hand to the wound, or for `guard` seconds
+   * the arms up. Given to the animator before gore takes the body, the flinch's first step is read as body speed
+   * (`measureAnimVelocity`) and throws a hard stagger off its feet; given after, it reaches the body through its joints.
+   */
+  react?: { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number };
 }
 
 /** What the owner of a knocked-down character reads each frame. */
@@ -105,6 +120,16 @@ export interface DownedBody {
    * body itself.
    */
   readonly standing: boolean;
+  /**
+   * On its feet with its owner still running it (`KnockdownOptions.stumble.led`): the owner thinks, moves and shoots, tells
+   * gore where its animation stands (`GoreSystem.steer`), and does not place the root or run the animator. When this goes
+   * false with the body still here, it has lost its feet and is an ordinary knockdown: the body is the truth from there.
+   */
+  readonly led: boolean;
+  /** How strictly the body follows its animation, 0..1: 1 for a body gore does not loosen, 0 off its feet. */
+  readonly strength: number;
+  /** Metres between the hips and where the animation has them. */
+  readonly gap: number;
 }
 
 // Added the way core/gameplay.ts adds to the contracts, so the shared file stays out of this system's changes.
@@ -154,6 +179,33 @@ declare module '../core/contracts' {
      * null if gore does not have the body down.
      */
     tug?(char: CharacterInstance, pull: (position: THREE.Vector3, velocity: THREE.Vector3) => void): THREE.Vector3 | null;
+    /**
+     * A led body's owner, each frame (`DownedBody.led`): the animation the body follows stands at `at`, facing `yaw`, and
+     * `reeling` says the stagger that loosened it is still playing. Nothing for a body gore does not have led.
+     */
+    steer?(char: CharacterInstance, at: THREE.Vector3, yaw: number, reeling: boolean): void;
+    /**
+     * Hands a led body back to plain animation now, whatever its strength, with the root where its animation stands: its
+     * owner is about to do something a body on its muscles cannot follow (a leap, a freeze, a climb). False if gore does
+     * not have it led.
+     */
+    giveBack?(char: CharacterInstance): boolean;
+    /** Takes a led body off its feet now, where it is: a co-op guest's copy, on the host's word that its own has fallen. */
+    dropStanding?(char: CharacterInstance): boolean;
+    /** Whether a led body stays on its muscles once it is calm (stage 4b's always-physical bodies), or is handed back. */
+    keepStanding?(char: CharacterInstance, keep: boolean): void;
+    /**
+     * A led body's owner, each frame (stage 4b): the strength it rests at, 0..1 (on fire, dazed: its strength comes back
+     * to this and sinks to it), and how much it shakes, 0..1. Nothing for a body gore does not have led.
+     */
+    loosen?(char: CharacterInstance, rest: number, shake: number): void;
+    /**
+     * For an owner's own calls on the animator of a led body that read the root (`stumble`, `flinch`): the ragdoll has the
+     * root at the hips and unturned, so it is put where the animation stands until `unpresent`. False, and nothing done,
+     * for a body gore does not have led.
+     */
+    present?(char: CharacterInstance): boolean;
+    unpresent?(char: CharacterInstance): void;
   }
 }
 
@@ -506,6 +558,11 @@ export class JointMuscle {
   strengthTo = 1;
   /** Which of `LimbStrength` this joint answers to. Null on the root. */
   limb: keyof LimbStrength | null = null;
+  /**
+   * Loosened by a round where it struck, 0..1 (stage 4b, `MuscleState.slacken`): on a body on its feet on its muscles the
+   * drive is this much weaker, and it comes back over `StandTuning.limbSlackSeconds`.
+   */
+  slack = 0;
 }
 
 /** A body that is still trying to stand. Runs the animator against a ghost root and hands joints their targets. */
@@ -552,6 +609,31 @@ export class CollapseDrive {
   readonly swing: boolean[] = [];
   readonly swingFrom: THREE.Vector3[] = [];
   pinned = false;
+  /** Led (`Stand.led`): where its owner has the enemy this frame, and whether it has said so since the last look. */
+  readonly leadAt = new THREE.Vector3();
+  leadYaw = 0;
+  steered = false;
+  /**
+   * Led: how far the body was off its animation a frame ago, for the hand-back (`Gore.handStanding`,
+   * `CharacterAnimation.resume`): each bone's rotation in its parent over the animation's, the hips' place in the root less
+   * the animation's, and the seconds that frame took. With what it is off by now, that is how fast the difference is moving.
+   */
+  off: THREE.Quaternion[] | null = null;
+  readonly offHips = new THREE.Vector3();
+  offDt = 0;
+  /**
+   * Led, feet on the real floor (stage 4b): metres the floor under each foot is above (or below) the floor the animation
+   * walks on, which is its owner's (`ghost.y`), as gore's raycasts last found it (`floorTo`), and eased (`floor`). The
+   * animation's foot targets are raised by `floor`, so on a stair or a slope each foot stands on what is under it.
+   */
+  readonly floor: number[] = [];
+  readonly floorTo: number[] = [];
+  /** Each foot's height last frame as the animation had it, before `floor`. */
+  readonly footY: number[] = [];
+  /** Where gore last cast for the floor under each foot: x, z and the owner's floor, three numbers a foot. */
+  readonly floorRay = new Float64Array(12).fill(NaN);
+  /** Seconds to the next shake (`Stand.shake`). */
+  tremble = 0;
 
   /** Reads the pose and the root, so build this before the Rag takes them over. */
   constructor(
@@ -576,13 +658,78 @@ export class CollapseDrive {
     this.drift.z += dir.z * gain;
   }
 
+  /** Led: the owner's word on where the animation stands (`GoreSystem.steer`), taken up at the next `sampleCollapse`. */
+  steer(at: THREE.Vector3, yaw: number, reeling: boolean): void {
+    this.leadAt.copy(at);
+    this.leadYaw = yaw;
+    this.steered = true;
+    this.stand?.reel(reeling);
+  }
+
+  /**
+   * Puts the root where the animation stands, until `unpresent`: an owner's calls on the animator of a body gore has on its
+   * feet (`stumble`, `flinch`) read the root's place and yaw, which the ragdoll has at the hips and unturned. No matrix is
+   * touched, so the bones' world places stay the body's.
+   */
+  present(): void {
+    const root = this.root;
+    _heldAt.copy(root.position);
+    _heldQ.copy(root.quaternion);
+    root.position.copy(this.ghost);
+    root.quaternion.copy(this.facing);
+  }
+
+  /** After `present`: the root back where the ragdoll has it. */
+  unpresent(): void {
+    this.root.position.copy(_heldAt);
+    this.root.quaternion.copy(_heldQ);
+  }
+
   /** A flinch reads the character's yaw, and while the ragdoll has the root that is gone. */
   flinch(bone: number, dir: THREE.Vector3, magnitude: number): void {
     this.root.quaternion.copy(this.facing);
     this.anim.flinch(bone, dir, magnitude);
     this.root.quaternion.identity();
   }
+
+  /**
+   * The hit's reaction (`KnockdownOptions.react`), on the animation this body follows. The animator reads the root and the
+   * bones' world places, and while the ragdoll has them the root is elsewhere: it is put where the animation stands for the
+   * call, and back after. Nothing here moves a bone on this frame (the flinch is kicks to springs, the hand eases in), so
+   * it arrives through the joint drives over the next frames, never as speed.
+   */
+  react(r: NonNullable<KnockdownOptions['react']>): void {
+    // The ragdoll moved the root to the origin and the hips bone with it; the other bones are still the animation's.
+    const root = this.root;
+    const hips = this.bones[0]!;
+    _keepAt.copy(root.position);
+    _keepQ.copy(root.quaternion);
+    _keepHips.copy(hips.position);
+    _keepHipsQ.copy(hips.quaternion);
+    root.position.copy(this.ghost);
+    root.quaternion.copy(this.facing);
+    hips.position.copy(this.hipsLocal);
+    hips.quaternion.copy(this.local[0]!);
+    root.updateMatrixWorld(true);
+    // On its muscles and led, the round is on the real body: the animation takes none of the flinch (stage 4b).
+    const flinch = Math.min(r.flinch, StandTuning.flinchMost) * (this.stand?.led ? StandTuning.animFlinch : 1);
+    if (flinch > 0) this.anim.flinch(r.bone, r.dir, flinch, r.point);
+    if (r.guard > 0) this.anim.guard?.(r.guard);
+    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold);
+    root.position.copy(_keepAt);
+    root.quaternion.copy(_keepQ);
+    hips.position.copy(_keepHips);
+    hips.quaternion.copy(_keepHipsQ);
+    root.updateMatrixWorld(true);
+  }
 }
+
+const _keepAt = new THREE.Vector3();
+const _keepQ = new THREE.Quaternion();
+const _heldAt = new THREE.Vector3();
+const _heldQ = new THREE.Quaternion();
+const _keepHips = new THREE.Vector3();
+const _keepHipsQ = new THREE.Quaternion();
 
 const _rel = new THREE.Vector3();
 const _axis = new THREE.Vector3();
@@ -596,6 +743,8 @@ const _d = new THREE.Vector3();
 const _lever = new THREE.Vector3();
 const _swing = new THREE.Vector3();
 const _vec = { x: 0, y: 0, z: 0 };
+/** Each foot's height as its animation has it this frame, before the floor under it (`CollapseDrive.floor`). */
+const _raw: number[] = [];
 
 /** Upward force in newtons one part of a body fighting up asks of the lift, for `mass` kilograms of it. */
 function liftForce(part: RagPart, y: number, target: number, l: ReflexLift, mass: number): number {
@@ -603,6 +752,10 @@ function liftForce(part: RagPart, y: number, target: number, l: ReflexLift, mass
   return clamp(l.force * clamp((target - y) / l.band) - l.damping * mass * part.v.y, 0, l.force);
 }
 
+/** Metres in a frame past which a led body's owner has not walked it there but put it there (`CollapseDrive.steer`). */
+const LEAD_JUMP = 1.5;
+/** Rate a led body's drift follows how fast its owner is moving it, 1/s. */
+const LEAD_RATE = 10;
 /** Enough for a spasm to reach every joint of a person. */
 const MAX_BURST = 12;
 /** Pulses running at once. An SMG lands a round every 0.1 s, and each one sets off about three. Sized for faster fire than that. */
@@ -1419,6 +1572,23 @@ export class MuscleState {
     return true;
   }
 
+  /**
+   * A body catching its balance takes a hit it will not catch (a fall, on a led body): its stand becomes a stumble that can
+   * only end on the floor, over `seconds`, on the same chain. The hold is never stronger than its balance had left it.
+   * False for a body that was not catching its balance.
+   */
+  failStand(seconds: number): boolean {
+    const drive = this.collapse;
+    if (!drive?.alive || !drive.stand) return false;
+    drive.cap = clamp(drive.support, 0.3, 1);
+    drive.stand = null;
+    drive.pinned = false;
+    drive.time = 0;
+    drive.duration = seconds;
+    this.sampleStrengths(drive);
+    return true;
+  }
+
   /** Something hit a body that was going down anyway. It stops trying. */
   dropNow(): void {
     if (this.collapse) this.collapse.pace = MuscleTuning.dropPace;
@@ -1565,7 +1735,11 @@ export class MuscleState {
       legs += m.drive;
       n++;
     }
-    const carried = n > 0 ? legs / n : 0;
+    // Led, the drift is where its owner is walking it, which the pins carry in full: only what it has on top of that is
+    // momentum to catch.
+    const led = stand?.led === true;
+    const told = led && stand!.told;
+    const carried = led ? 1 : n > 0 ? legs / n : 0;
     const tip = Math.sqrt(h / (WEIGHT * rag.gravity));
     const ox = (balance.speed.x - drive.drift.x * carried) * tip;
     const oz = (balance.speed.z - drive.drift.z * carried) * tip;
@@ -1592,16 +1766,47 @@ export class MuscleState {
     // Catching itself, not on a frame that ran long: the animation has moved on by all of it and physics by four steps at
     // most, and a body that might have caught itself would be read as left behind. Six at once all went over on one hitch.
     if (!stand || dt <= s.slowFrame) {
-      if (balance.err > (stand ? s.giveUp : t.balanceLost)) return 'momentum';
-      if (balance.tilt > (stand ? s.abortTilt : t.tiltLost)) return 'tilt';
-      if (balance.gap > (stand ? s.knockOut : t.hipGapLost) * scale) return 'hips';
-      if (balance.height < t.sunkLost) return 'sunk';
+      // A co-op guest's led copy loses its feet on the host's word alone (`Stand.told`), unless its legs have gone.
+      if (!told) {
+        // Led and out of any stagger (stage 4b), its weight off its feet is its animation's (a lunge, a stop at a run, a
+        // shove from the crowd it walks in) and the hold and pins carry it: what fells it is its hips or chest leaving the
+        // animation's, below, or its strength spent.
+        if (balance.err > (stand ? s.giveUp : t.balanceLost) && !(led && !stand!.reeling && DevFlags.alwaysOn)) return 'momentum';
+        if (balance.tilt > (stand ? s.abortTilt : t.tiltLost)) return 'tilt';
+        // Led, the hips leaving the animation's drain its strength first (`Stand.advance`, the 0.3 m rule).
+        if (balance.gap > (led ? s.gapLost : stand ? s.knockOut : t.hipGapLost) * scale) return 'hips';
+      }
+      // Led and where its animation has it, a low body is the animation's own crouch (a Husk's lunge), not its legs gone.
+      if (balance.height < t.sunkLost && !(led && DevFlags.alwaysOn && balance.gap < s.knockOut * scale)) return 'sunk';
     }
     if (!stand) return null;
-    if (stand.support < s.spent || stand.steps > s.maxSteps) return 'spent';
+    if (stand.support < s.spent && !told) return 'spent';
     // Caught: at rest, over its feet and where its animation is, for long enough that it is not just the top of a sway.
-    const still = Math.hypot(balance.speed.x, balance.speed.z) < s.stableSpeed && chest.w.length() < s.stableSpin
+    // Led, at rest is against where its owner is walking it.
+    const over = Math.hypot(balance.speed.x - (led ? drive.drift.x : 0), balance.speed.z - (led ? drive.drift.z : 0)) < s.stableSpeed
       && stand.balance(balance.err) > s.stableBalance && balance.gap < s.stableGap * scale;
+    if (led) {
+      // No clock: it is on its muscles for as long as it is loosened. Reeling, it may still run out of catch steps.
+      if (stand.reeling) {
+        stand.calm = 0;
+        return stand.steps > s.maxSteps && !over && !told ? 'spent' : null;
+      }
+      const calm = stand.support >= s.calmStrength && stand.since >= s.regainAfter && balance.gap < s.stableGap * scale && balance.tilt < s.calmTilt
+        && Math.hypot(balance.speed.x - drive.drift.x, balance.speed.z - drive.drift.z) < s.calmSpeed;
+      stand.calm = calm ? stand.calm + dt : 0;
+      // Strength back to full and calm: handed back to plain animation, mid-stride (`Gore.handStanding`).
+      if (stand.calm >= s.stableHold && !stand.keep) stand.caught = true;
+      return null;
+    }
+    if (stand.steps > s.maxSteps) {
+      // Out of steps. Still going, it has not caught itself. Already over its feet and slow, that last footfall was the
+      // animation settling it after the catch: on the Test Range a hard stagger stood balanced 15 frames, its chest still
+      // turning with its arms, and went over from a standstill when the settling foot came down (gore.md, "On its feet").
+      if (!over) return 'spent';
+      stand.caught = true;
+      return null;
+    }
+    const still = over && chest.w.length() < s.stableSpin;
     stand.still = still ? stand.still + dt : 0;
     const late = drive.time >= drive.duration;
     if (late && !still) return 'clock';
@@ -1614,7 +1819,7 @@ export class MuscleState {
    * muscle at the strength the stumble left it, and falls the way its weight was going. Nothing is zeroed and nothing is
    * built: there is no switch to see.
    */
-  private fallOver(drive: CollapseDrive, lost: BalanceLost): void {
+  private fallOver(drive: CollapseDrive, lost: BalanceLost, tell = true): void {
     const parts = this.rag.parts;
     const g = this.rag.gravity;
     for (let i = 0; i < parts.length; i++) {
@@ -1629,7 +1834,19 @@ export class MuscleState {
     this.collapse = null;
     this.balance.lost = lost;
     this.balance.at = drive.time / drive.duration;
-    this.reflex?.offFeet(this.balance.speed, lost === 'thrown');
+    if (tell) this.reflex?.offFeet(this.balance.speed, lost === 'thrown');
+  }
+
+  /**
+   * A body on its feet on its muscles is knocked off them by a hit (a led body, `Gore.strikeLed`): what held it goes now, and
+   * the caller gives it the `Reflex` of a fresh knockdown, so the one that was waiting is told nothing. False for a body that
+   * was not on its feet.
+   */
+  endStand(why: BalanceLost): boolean {
+    const drive = this.collapse;
+    if (!drive?.alive) return false;
+    this.fallOver(drive, why, false);
+    return true;
   }
 
   /**
@@ -1801,11 +2018,36 @@ export class MuscleState {
       // On the collapse's own clock, so one a hit has hurried still gets all of both before it ends.
       this.easeFall(drive, dt * drive.pace);
     }
-    drive.stand?.advance(dt, this.balance.err);
-    drive.ghost.addScaledVector(drive.drift, dt);
-    drive.drift.multiplyScalar(Math.exp(-t.driftDecay * dt));
+    drive.stand?.advance(dt, this.balance.err, this.balance.gap / (this.rag.source.rig.height / HUMAN_HEIGHT));
+    const led = drive.stand?.led === true;
+    // Where the animation stood for the pose the bones still hold, before the ghost moves on.
+    const ghostWas = _b.copy(drive.ghost);
+    const facingWas = _q2.copy(drive.facing);
+    if (drive.steered && led) {
+      // Led: the animation stands where its owner has the enemy, and the drift is how fast that is going.
+      drive.steered = false;
+      _a.copy(drive.leadAt).sub(drive.ghost);
+      if (_a.lengthSq() > LEAD_JUMP * LEAD_JUMP) {
+        // Its owner put it somewhere else outright (a rescue through a spawn point): nothing to follow there. Handed back.
+        drive.drift.set(0, 0, 0);
+        drive.pinned = false;
+        drive.stand!.caught = true;
+      } else {
+        // Eased: its owner changes speed in a frame (a stagger's reel, a shove), and the pins take a few frames to bring
+        // the body with it. Read at once, that moment was momentum it could not catch, and it went over for it.
+        const k = 1 - Math.exp(-LEAD_RATE * dt);
+        drive.drift.x += (_a.x / dt - drive.drift.x) * k;
+        drive.drift.z += (_a.z / dt - drive.drift.z) * k;
+      }
+      drive.ghost.copy(drive.leadAt);
+      drive.facing.set(0, Math.sin(drive.leadYaw / 2), 0, Math.cos(drive.leadYaw / 2));
+    } else {
+      drive.ghost.addScaledVector(drive.drift, dt);
+      drive.drift.multiplyScalar(Math.exp(-t.driftDecay * dt));
+    }
 
     const { root, bones, local } = drive;
+    if (led) this.readOff(drive, facingWas, ghostWas, dt);
     root.position.copy(drive.ghost);
     root.quaternion.copy(drive.facing);
     // Rag.drive wrote physics into these. An animator that does not touch a bone must leave its target alone.
@@ -1822,8 +2064,70 @@ export class MuscleState {
     drive.hipsLocal.copy(bones[0]!.position);
     root.quaternion.identity();
 
+    if (drive.stand) this.loosen(drive, drive.stand, dt);
     this.sampleStrengths(drive);
     this.readPose(drive, dt);
+  }
+
+  /**
+   * Stage 4b: what a round loosened comes back (`JointMuscle.slack`), and a body that shakes (`Stand.shake`, on fire) gets a
+   * pulse across a random joint of its arms, spine or head now and then. Pulses are torque across a joint, so they shake
+   * the body against itself and cannot push it over.
+   */
+  private loosen(drive: CollapseDrive, stand: Stand, dt: number): void {
+    const t = StandTuning;
+    const parts = this.rag.parts;
+    const back = dt / t.limbSlackSeconds;
+    for (let i = 0; i < parts.length; i++) {
+      const m = parts[i]!.muscle!;
+      if (m.slack > 0) m.slack = Math.max(0, m.slack - back * Math.max(m.slack, 0.25));
+    }
+    if (stand.shake <= 0 || parts.length < 3) return;
+    drive.tremble -= dt;
+    if (drive.tremble > 0) return;
+    const rng = this.rng;
+    drive.tremble = (0.5 + rng()) / (t.trembleRate * clamp(stand.shake, 0.2, 1));
+    for (let tries = 0; tries < 4; tries++) {
+      const part = parts[1 + Math.floor(rng() * (parts.length - 1))]!;
+      if (!part.parent || part.muscle!.role === 'leg') continue;
+      _a.set(rng() - 0.5, rng() - 0.5, rng() - 0.5);
+      if (_a.lengthSq() < 1e-4) continue;
+      this.addJolt(part, _a.normalize(), t.trembleSpin * clamp(stand.shake) * (0.5 + 0.5 * rng()));
+      return;
+    }
+  }
+
+  /**
+   * A round on a body on its feet on its muscles (stage 4b): the joint it struck loosens by `amount`, 0..1, and the one above
+   * it by half that, both coming back over `StandTuning.limbSlackSeconds`. Never the legs, which carry it.
+   */
+  slacken(bone: number, amount: number): void {
+    if (!(amount > 0) || this.rag.parts.length < 2) return;
+    let part: RagPart | null = this.rag.partFor(bone);
+    for (let k = 0; k < 2 && part?.parent; k++, part = part.parent) {
+      const m = part.muscle!;
+      if (m.role !== 'leg') m.slack = Math.max(m.slack, clamp(amount * (k === 0 ? 1 : 0.5)));
+    }
+  }
+
+  /** How many feet the body is pinned by when it catches its balance (`readPins`): `CollapseDrive.floor` has one each. */
+  get footCount(): number {
+    return this.feet.length;
+  }
+
+  /**
+   * Led: how far the body is off its animation, read before the animator writes the next pose: the bones still hold what
+   * the ragdoll left on them last frame, and `local` the pose the animation had then (`CollapseDrive.off`).
+   */
+  private readOff(drive: CollapseDrive, facing: THREE.Quaternion, ghost: THREE.Vector3, dt: number): void {
+    const { bones, local } = drive;
+    const off = (drive.off ??= bones.map(() => new THREE.Quaternion()));
+    // The ragdoll has the root at the hips and unturned, so the hips bone holds the body's turn in the world.
+    off[0]!.copy(facing).conjugate().multiply(bones[0]!.quaternion).multiply(_q.copy(local[0]!).conjugate());
+    for (let i = 1; i < local.length; i++) off[i]!.copy(bones[i]!.quaternion).multiply(_q.copy(local[i]!).conjugate());
+    const hips = this.rag.parts[0]!.p;
+    drive.offHips.copy(hips).sub(ghost).applyQuaternion(_q.copy(facing).conjugate()).sub(drive.hipsLocal);
+    drive.offDt = dt;
   }
 
   private stumble(drive: CollapseDrive): void {
@@ -1902,7 +2206,7 @@ export class MuscleState {
         // Catching itself, not by strength: a weak leg is the knee it gives at (`buckleLeg`), which a weak drive would not follow.
         m.drive = catching ? StandTuning.legDrive : m.strength * fade(stand ? stand.leg : t.legFade, u, side === drive.weakLeg ? t.weakLegLead : 0);
       } else if (catching) {
-        m.drive = m.strength * catching.upper;
+        m.drive = m.strength * catching.upper * (1 - m.slack);
       } else if (stand) {
         m.drive = m.strength * fade(m.role === 'head' ? stand.head : m.role === 'arm' ? stand.arm : stand.spine, u, 0);
       } else {
@@ -1981,24 +2285,38 @@ export class MuscleState {
     const s = StandTuning;
     const { feet, chest } = this;
     const n = feet.length + (chest ? 1 : 0);
-    // The floor is where the lower foot is: uneven ground is refused.
+    // The floor is where the lower foot is: uneven ground is refused. Led with feet on the real floor (stage 4b), each
+    // foot's target is raised onto the floor under it (`CollapseDrive.floor`), and in the air or not is read on the
+    // animation's own height over its floor, so a foot on the step above is not a foot in the air.
     let low = Infinity;
+    const ease = 1 - Math.exp(-s.floorRate * dt);
     for (let i = 0; i < n; i++) {
       const pin = i < feet.length ? feet[i]! : chest!;
       const at = (drive.pinAt[i] ??= new THREE.Vector3());
       const v = (drive.pinV[i] ??= new THREE.Vector3());
       this.animPoint(drive, pin.part.bone, pin.at, _a);
+      if (i < feet.length) {
+        _raw[i] = _a.y;
+        const to = drive.floorTo[i] ?? 0;
+        const was = drive.floor[i] ?? 0;
+        // Eased onto a new floor, but at once while the foot is in the air: it lands where the step is.
+        drive.floor[i] = drive.swing[i] || !drive.pinned ? to : was + (to - was) * ease;
+        _a.y += drive.floor[i]!;
+      }
       if (drive.pinned && dt > 0) v.copy(_a).sub(at).divideScalar(dt);
       else if (i >= feet.length) v.set(drive.drift.x, 0, drive.drift.z);
       else v.set(0, 0, 0);
       at.copy(_a);
-      if (i < feet.length) low = Math.min(low, at.y);
+      if (i < feet.length) low = Math.min(low, _raw[i]!);
     }
     for (let i = 0; i < feet.length; i++) {
       // In the air from the moment the animation lifts it, which is some frames before it swings.
-      const speed = drive.pinV[i]!.length();
+      // Its speed less what the floor under it did, which is not the foot lifting.
+      const was = drive.footY[i] ?? _raw[i]!;
+      const speed = drive.pinned && dt > 0 ? Math.hypot(drive.pinV[i]!.x, drive.pinV[i]!.z, (_raw[i]! - was) / dt) : drive.pinV[i]!.length();
+      drive.footY[i] = _raw[i]!;
       const from = (drive.swingFrom[i] ??= new THREE.Vector3());
-      if (speed > s.swingSpeed || drive.pinAt[i]!.y > low + s.liftHeight) {
+      if (speed > s.swingSpeed || _raw[i]! > low + s.liftHeight) {
         if (!drive.swing[i]) from.copy(drive.pinAt[i]!);
         drive.swing[i] = true;
       } else if (drive.swing[i] && speed < s.plantSpeed) {

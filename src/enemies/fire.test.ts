@@ -13,8 +13,13 @@ import { DevFlags } from '../core/devflags';
 import type { EnemyId } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
 import { EnemyManager } from './EnemyManager';
+import type { Enemy } from './Enemy';
+import type { AiWorld } from './aiWorld';
 import { fearsFire, panic } from './behaviours';
 import { BURN_WATCHED, burnFear, FEAR, killDread, moraleState } from './outpost/morale';
+import type { Outpost } from './outpost';
+import { Soldier } from './outpost/soldier';
+import { WoundSystem } from './wounds';
 
 type Burnt = CharacterInstance & { burn: number };
 
@@ -64,7 +69,85 @@ function world() {
 const bite = (amount = 9): DamageInfo => ({ amount, type: 'fire', point: new THREE.Vector3(0, 1.2, -5.8), dir: new THREE.Vector3(0, 0, -1), force: 1, source: 'kiln', region: 'chest', bone: B.chest });
 const round = (amount: number): DamageInfo => ({ amount, type: 'bullet', point: new THREE.Vector3(0, 1.2, -5.8), dir: new THREE.Vector3(0, 0, -1), force: 5, source: 'smg', region: 'chest', bone: B.chest });
 
-afterEach(() => { DevFlags.fire = true; });
+afterEach(() => { DevFlags.fire = DevFlags.fireRules = true; });
+
+describe('fire rules', () => {
+  it('reaches the Brute under his plates and the Riot behind his shield', () => {
+    const { manager, spawn } = world();
+    const brute = spawn('brute');
+    const riot = spawn('riot');
+    const armour = brute.armor;
+    expect(armour).toBeGreaterThan(0);
+    for (const e of [brute, riot]) {
+      e.yaw = 0;
+      e.ward = 10;
+      expect(manager.applyDamage(e, bite()).dealt).toBe(9);
+      expect(e.health).toBe(e.maxHealth - 9);
+    }
+    expect(brute.armor).toBe(armour);
+    expect(riot.shield).toBeDefined();
+    DevFlags.fireRules = false;
+    manager.applyDamage(brute, bite());
+    expect(brute.health).toBe(brute.maxHealth - 9);
+    expect(brute.armor).toBeLessThan(armour);
+  });
+
+  it.each([undefined, 'sticky', 'direct'] as const)('rolls out ordinary fire only (coating %s)', mode => {
+    const { ctx, manager, spawn } = world();
+    const e = spawn('trooper');
+    const ai = { ctx, now: 2 } as AiWorld;
+    const wounds = new WoundSystem(ai, {} as Outpost, manager);
+    const soldier = new Soldier();
+    soldier.e = e;
+    soldier.injuries.rollAt = 1.5;
+    manager.afflict(e, 'burn', 4, mode);
+    const drop = vi.spyOn(manager.model, 'drop').mockImplementation(() => {});
+    const tick = wounds as unknown as { tickStanding(s: Soldier, b: Soldier['injuries'], now: number): void };
+    tick.tickStanding(soldier, soldier.injuries, ai.now);
+    expect(e.burning).toBe(mode ? 4 : 0.7);
+    expect(drop).toHaveBeenCalledTimes(mode ? 0 : 1);
+  });
+
+  it.each([
+    ['trooper', undefined, 4],
+    ['brute', undefined, 7.1],
+    ['trooper', 'direct', 2.5],
+    ['brute', 'direct', 2.5],
+  ] as const)('burns through a %s with coating %s and kills by fire at about %ss', (id, mode, total) => {
+    const { ctx, manager, spawn } = world();
+    const e = spawn(id);
+    let death = '';
+    ctx.events.on('enemy:killed', event => { death = event.damage?.type ?? ''; });
+    manager.afflict(e, 'burn', 8, mode);
+    const now = burnFor(manager, e, 8);
+    expect(now).toBeCloseTo(total, 1);
+    expect(now - e.burnCollapseAt + 1.5).toBeCloseTo(1.5, 1);
+    expect(death).toBe('fire');
+  });
+
+  it.each(['burner', 'juggernaut', 'titan'] as const)('exempts the %s from cooking through', id => {
+    const { manager, spawn } = world();
+    const e = spawn(id);
+    e.entrance = 'none';
+    manager.afflict(e, 'burn', 4, 'direct');
+    burnFor(manager, e, 4);
+    expect(e.burnCooked).toBe(0);
+    expect(e.burnCollapseAt).toBe(0);
+    expect(e.alive).toBe(true);
+  });
+});
+
+/** Advance the real status tick with the rest of the test range held still. */
+function burnFor(manager: EnemyManager, e: Enemy, seconds: number): number {
+  const loop = manager as unknown as { w: AiWorld; hasHazards: boolean; updateStatus(e: Enemy, dt: number): void };
+  loop.hasHazards = false;
+  let frame = 0;
+  for (; frame < seconds * 60 && e.alive; frame++) {
+    loop.w.now = (frame + 1) / 60;
+    loop.updateStatus(e, 1 / 60);
+  }
+  return frame / 60;
+}
 
 describe('fire chars by the damage it does', () => {
   it('each bite blackens the skin by its share of the body, with no time passing', () => {

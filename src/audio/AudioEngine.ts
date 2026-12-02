@@ -6,13 +6,14 @@
  */
 import * as THREE from 'three';
 import type {
-  AudioSystem, Ctx, LoopHandle, LoopOptions, MusicState, PlayOptions, SoundLayer,
+  AudioSystem, Ctx, FireBedKind, LoopHandle, LoopOptions, MusicState, PlayOptions, SoundLayer,
 } from '../core/contracts';
 import { clamp, damp, rand } from '../core/math';
 import { arbitrate } from './allocator';
 import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
 import { ALIASES, CATALOG, lookup, synthCount, type DistanceBlend, type SoundDef } from './catalog';
+import { FireBeds } from './fireBeds';
 import { PlayerFoley } from './foley';
 import { Mixer } from './mixer';
 import { MusicPlayer, type MusicSource } from './music';
@@ -128,6 +129,8 @@ export class AudioEngine implements AudioSystem {
   private musicPlayer: MusicPlayer | null = null;
   private foley: PlayerFoley | null = null;
   private reactions: Reactions | null = null;
+  /** The nearest few fires of each kind, heard (fireBeds.ts). */
+  readonly fireBeds = new FireBeds(this);
 
   private readonly sounds = new Map<string, Sound>();
   private readonly pool3d = emptyPool();
@@ -314,6 +317,7 @@ export class AudioEngine implements AudioSystem {
   private stopLoops(seconds: number): void {
     for (const v of this.pool3d.all) if (v.loop) v.stop(seconds);
     for (const v of this.pool2d.all) if (v.loop) v.stop(seconds);
+    this.fireBeds.reset(-1);
     this.bed = DEAD_HANDLE;
     this.bedRoom = null;
   }
@@ -425,6 +429,10 @@ export class AudioEngine implements AudioSystem {
     }
   }
 
+  fireBed(kind: FireBedKind, key: object, position: THREE.Vector3, level: number): void {
+    this.fireBeds.report(kind, key, position.x, position.y, position.z, level);
+  }
+
   startLoop(id: string, options: LoopOptions = NO_OPTIONS): LoopHandle {
     const sound = this.find(id);
     if (!sound) return DEAD_HANDLE;
@@ -497,10 +505,16 @@ export class AudioEngine implements AudioSystem {
   // Voices
   // -------------------------------------------------------------------------------------------
 
-  private pickBuffer(sound: Sound): AudioBuffer | null {
+  private pickBuffer(sound: Sound, variant?: number): AudioBuffer | null {
     const buffers = sound.buffers;
     if (!buffers || buffers.length === 0) return null;
     if (buffers.length === 1) return buffers[0]!;
+    // A caller that keeps its own order of takes (a burning man's screams, audio/burnVoices.ts).
+    if (variant !== undefined && variant >= 0) {
+      const i = Math.floor(variant) % buffers.length;
+      sound.lastPick = i;
+      return buffers[i]!;
+    }
     let i = Math.floor(Math.random() * buffers.length);
     if (i === sound.lastPick) i = (i + 1) % buffers.length;
     sound.lastPick = i;
@@ -573,7 +587,7 @@ export class AudioEngine implements AudioSystem {
       this.counts.notRunning++;
       return null;
     }
-    const buffer = this.pickBuffer(sound);
+    const buffer = this.pickBuffer(sound, options.variant);
     if (!buffer) {
       this.counts.missed++;
       this.bank!.want(sound);
@@ -726,6 +740,7 @@ export class AudioEngine implements AudioSystem {
     }
 
     if (this.inRun) {
+      this.fireBeds.update(time.elapsed, l.x, l.y, l.z);
       this.foley?.update(realDt);
       if (!time.paused) this.reactions?.update(time.dt, mixer.currentRoom);
     }

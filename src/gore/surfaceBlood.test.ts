@@ -1,0 +1,396 @@
+// Blood from the wounds (gore overhaul 2, DevFlags.bloodFlow): the soak that grows round a wound, and the paths the streaks
+// take down the body. The mesh is a flat front (a chest and belly) 1.2 m tall with a pouch standing off it; the bone sits
+// at the hips with no rotation, so bind space is world space until a test turns the body.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { BloodSurfacePool, BLOOD_MAP_SIZE, buildWalkMesh, findNearestTri, type WalkMesh } from '../characters/anatomy/bloodSurface';
+import type { LoadedModel } from '../characters/model';
+import type { CharacterInstance, Ctx } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import type { BloodField } from './blood';
+import type { SpurtField } from './spurt';
+import { SurfaceBloodField, SurfaceBloodTuning } from './surfaceBlood';
+
+const flowWas = DevFlags.bloodFlow;
+afterEach(() => {
+  DevFlags.bloodFlow = flowWas;
+});
+
+const X0 = -0.3, X1 = 0.3, Y0 = 0.6, Y1 = 1.8, CELL = 0.04, FRONT = 0.15;
+/** The front's UV island: u 0.05..0.65 across x, v 0.02..0.98 down y (top of the body at v 0.02). */
+const uOf = (x: number): number => 0.05 + ((x - X0) / (X1 - X0)) * 0.6;
+const vOf = (y: number): number => 0.02 + ((Y1 - y) / (Y1 - Y0)) * 0.96;
+
+/**
+ * The front as a grid of CELL squares, and with `pouch` a box 0.2 m wide standing 6 cm off it from y 1.45 down to 1.25:
+ * its face (UV u 0.7..0.95) and its bottom, which faces straight down (a lip).
+ */
+function makeModel(pouch: boolean): LoadedModel {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const v = (x: number, y: number, z: number, u: number, w: number): number => {
+    pos.push(x, y, z);
+    uv.push(u, w);
+    return pos.length / 3 - 1;
+  };
+  const nx = Math.round((X1 - X0) / CELL), ny = Math.round((Y1 - Y0) / CELL);
+  const grid: number[][] = [];
+  for (let j = 0; j <= ny; j++) {
+    grid.push([]);
+    for (let i = 0; i <= nx; i++) {
+      const x = X0 + i * CELL, y = Y1 - j * CELL;
+      grid[j]!.push(v(x, y, FRONT, uOf(x), vOf(y)));
+    }
+  }
+  // Wound so that the face points at +z (towards the shooter).
+  const quad = (a: number, b: number, c: number, d: number): void => {
+    idx.push(a, c, b, b, c, d);
+  };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) quad(grid[j]![i]!, grid[j]![i + 1]!, grid[j + 1]![i]!, grid[j + 1]![i + 1]!);
+  if (pouch) {
+    const px0 = -0.1, px1 = 0.1, top = 1.45, bot = 1.25, z = FRONT + 0.06;
+    const pu = (x: number): number => 0.7 + ((x - px0) / (px1 - px0)) * 0.25;
+    const pv = (y: number): number => 0.3 + ((top - y) / (top - bot)) * 0.1;
+    const face: number[][] = [];
+    for (let j = 0; j <= 5; j++) {
+      face.push([]);
+      for (let i = 0; i <= 5; i++) {
+        const x = px0 + (i * (px1 - px0)) / 5, y = top - (j * (top - bot)) / 5;
+        face[j]!.push(v(x, y, z, pu(x), pv(y)));
+      }
+    }
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) quad(face[j]![i]!, face[j]![i + 1]!, face[j + 1]![i]!, face[j + 1]![i + 1]!);
+    // The bottom: from the face's lower edge back to the front, facing down.
+    const back: number[] = [];
+    for (let i = 0; i <= 5; i++) {
+      const x = px0 + (i * (px1 - px0)) / 5;
+      back.push(v(x, bot, FRONT + 0.005, pu(x), 0.42));
+    }
+    for (let i = 0; i < 5; i++) quad(face[5]![i]!, face[5]![i + 1]!, back[i]!, back[i + 1]!);
+  }
+  const n = pos.length / 3;
+  const geom = new THREE.BufferGeometry();
+  geom.setIndex(idx);
+  return {
+    attributes: {
+      position: new THREE.BufferAttribute(new Float32Array(pos), 3),
+      normal: new THREE.BufferAttribute(new Float32Array(pos.length), 3),
+      uv: new THREE.BufferAttribute(new Float32Array(uv), 2),
+      skinIndex: new THREE.BufferAttribute(new Uint8Array(n * 4), 4),
+      skinWeight: new THREE.BufferAttribute(new Uint8Array(Array.from({ length: n * 4 }, (_, k) => (k % 4 === 0 ? 255 : 0))), 4),
+    },
+    lods: [geom, geom],
+    meta: { rigBoneCount: 1 },
+  } as unknown as LoadedModel;
+}
+
+const HIP = new THREE.Vector3(0, 1.2, 0);
+
+function makeChar(mesh: WalkMesh, pool: BloodSurfacePool, at = new THREE.Vector3()) {
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  root.position.copy(at);
+  scene.add(root);
+  const hip = new THREE.Bone();
+  hip.position.copy(HIP);
+  root.add(hip);
+  root.updateMatrixWorld(true);
+  const c = {
+    archetype: 'trooper',
+    root,
+    bones: [hip],
+    rig: { height: 1.85, bones: [{ parent: -1 }] },
+    severed: new Set(),
+    layer: 0,
+    bloodiness: 0,
+    a: { walkMesh: mesh, interior: new THREE.BufferGeometry(), bindPositions: [HIP.clone()], bloodPool: pool },
+    setBloodMapLayer(layer: number) {
+      this.layer = layer;
+    },
+    setBloodiness(b: number) {
+      this.bloodiness = b;
+    },
+    isHidden: () => false,
+  };
+  return c as unknown as CharacterInstance & { layer: number; bloodiness: number };
+}
+
+function harness(pool: BloodSurfacePool, player?: THREE.Vector3) {
+  let elapsed = 0;
+  const ctx = {
+    time: { get elapsed() { return elapsed; }, dt: 1 / 60 },
+    characters: { bloodPool: pool },
+    player: player ? { position: player } : undefined,
+  } as unknown as Ctx;
+  const blood = { drip: vi.fn(), droplet: vi.fn(), wetAt: vi.fn(() => false) } as unknown as BloodField & { drip: ReturnType<typeof vi.fn> };
+  let id = 1;
+  const spurts = { start: vi.fn(() => id++), setPower: vi.fn(), stop: vi.fn(), clampRemaining: vi.fn() } as unknown as SpurtField;
+  const field = new SurfaceBloodField(ctx, blood, spurts, pool);
+  return {
+    field,
+    blood,
+    run(seconds: number) {
+      const steps = Math.round(seconds * 60);
+      for (let i = 0; i < steps; i++) {
+        elapsed += 1 / 60;
+        field.update(1 / 60);
+      }
+    },
+  };
+}
+
+/** World point on the front at (x, y), on a body standing at the origin. */
+const onFront = (x: number, y: number): THREE.Vector3 => new THREE.Vector3(x, y, FRONT);
+
+/** Texels on the front's island with coverage over `min`, and the highest and lowest v (in body metres) they reach. */
+function frontCover(pool: BloodSurfacePool, layer: number, min = 0.05): { n: number; lowY: number; highY: number; minX: number; maxX: number } {
+  let n = 0, lowY = Infinity, highY = -Infinity, minX = Infinity, maxX = -Infinity;
+  for (let py = 0; py < BLOOD_MAP_SIZE; py++) {
+    for (let px = 0; px < BLOOD_MAP_SIZE; px++) {
+      const u = px / (BLOOD_MAP_SIZE - 1), v = py / (BLOOD_MAP_SIZE - 1);
+      if (u < 0.05 || u > 0.65 || v < 0.02 || v > 0.98) continue;
+      if (pool.sampleUv(layer, u, v)[0] <= min) continue;
+      n++;
+      const y = Y1 - ((v - 0.02) / 0.96) * (Y1 - Y0);
+      const x = X0 + ((u - 0.05) / 0.6) * (X1 - X0);
+      lowY = Math.min(lowY, y);
+      highY = Math.max(highY, y);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+  }
+  return { n, lowY, highY, minX, maxX };
+}
+
+/** Coverage on the front at body point (x, y). */
+const coverAt = (pool: BloodSurfacePool, layer: number, x: number, y: number): number => pool.sampleUv(layer, uOf(x), vOf(y))[0];
+
+describe('blood from the wounds: the soak', () => {
+  it('grows outward over seconds, faster and further for a bigger wound', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const sizes: Record<number, number[]> = {};
+    for (const tier of [1, 2, 3] as const) {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      SurfaceBloodTuning.bodyDrops = 0; // the soak alone
+      try {
+        expect(h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.5), tier, withSpurt: false })).toBe(true);
+        const layer = c.layer - 1;
+        sizes[tier] = [];
+        for (const t of [0.5, 2, 5, 10]) {
+          h.run(t - (sizes[tier]!.length ? [0.5, 2, 5, 10][sizes[tier]!.length - 1]! : 0));
+          sizes[tier]!.push(frontCover(pool, layer).n);
+        }
+      } finally {
+        SurfaceBloodTuning.bodyDrops = 28;
+      }
+    }
+    for (const tier of [1, 2, 3]) {
+      const s = sizes[tier]!;
+      // Seconds, not a stamp: each look is bigger than the last.
+      expect(s[1]).toBeGreaterThan(s[0]!);
+      expect(s[2]).toBeGreaterThan(s[1]!);
+      expect(s[3]).toBeGreaterThan(s[2]!);
+    }
+    // Bigger wounds: more at every time, and more added from 2 s to 10 s.
+    for (let k = 0; k < 4; k++) {
+      expect(sizes[2]![k]).toBeGreaterThan(sizes[1]![k]!);
+      expect(sizes[3]![k]).toBeGreaterThan(sizes[2]![k]!);
+    }
+    expect(sizes[3]![3]! - sizes[3]![1]!).toBeGreaterThan(sizes[1]![3]! - sizes[1]![1]!);
+  });
+
+  it('is thick at the wound and thin at its edge however often it is repainted (no flat block), and reaches further down than up', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    SurfaceBloodTuning.bodyDrops = 0;
+    try {
+      h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.5), tier: 3, withSpurt: false });
+      h.run(14);
+    } finally {
+      SurfaceBloodTuning.bodyDrops = 28;
+    }
+    const layer = c.layer - 1;
+    const r = (h.field as unknown as { bodies: { emitters: { soakRadius: number }[] }[] }).bodies[0]!.emitters[0]!.soakRadius;
+    expect(coverAt(pool, layer, 0, 1.5)).toBeGreaterThan(0.8);
+    // Across at 80% of its radius: thin, wicked blood, not the middle's thickness.
+    const across = (coverAt(pool, layer, 0.8 * r, 1.5) + coverAt(pool, layer, -0.8 * r, 1.5)) / 2;
+    expect(across).toBeLessThan(0.45);
+    const cover = frontCover(pool, layer);
+    const up = cover.highY - 1.5, down = 1.5 - cover.lowY;
+    expect(down).toBeGreaterThan(up * 1.4);
+  });
+
+  it('spreads down whichever way is down now: sideways on a body lying on its side', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    // On his side: bind +x is world down.
+    c.root.rotation.z = -Math.PI / 2;
+    c.root.updateMatrixWorld(true);
+    const at = new THREE.Vector3(0, 1.5 - HIP.y, FRONT).applyMatrix4(c.bones[0]!.matrixWorld);
+    SurfaceBloodTuning.bodyDrops = 0;
+    try {
+      h.field.bleedWound(c, { bone: 0, point: at, tier: 3, withSpurt: false });
+      h.run(6);
+    } finally {
+      SurfaceBloodTuning.bodyDrops = 28;
+    }
+    const cover = frontCover(pool, c.layer - 1);
+    expect(cover.maxX).toBeGreaterThan(-cover.minX * 1.4);
+  });
+
+  it('a dead body bleeds on for a while; under ?bloodflow=0 it stopped within 4.5 s', () => {
+    for (const flow of [true, false]) {
+      DevFlags.bloodFlow = flow;
+      const mesh = buildWalkMesh(makeModel(false))!;
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.5), tier: 2, withSpurt: false });
+      h.run(1);
+      h.field.onDeath(c);
+      const track = (h.field as unknown as { bodies: { emitters: { active: boolean; soakRadius: number }[] }[] }).bodies[0]!;
+      const r0 = track.emitters[0]!.soakRadius;
+      h.run(10);
+      const bleeding = track.emitters.some(e => e.active);
+      if (flow) {
+        expect(bleeding).toBe(true);
+        expect(track.emitters[0]!.soakRadius).toBeGreaterThan(r0 + 0.03);
+        h.run(15);
+        expect(track.emitters.some(e => e.active)).toBe(false);
+      } else {
+        expect(bleeding).toBe(false);
+      }
+    }
+  });
+
+  it('a man shot many times ends up drenched: his soaks spread further and meet', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const cover = (wounds: number): number => {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      const spots = [[0, 1.55], [0.15, 1.45], [-0.15, 1.45], [0, 1.3], [0.18, 1.2], [-0.18, 1.2], [0.08, 1.05], [-0.08, 1.05]];
+      for (let i = 0; i < wounds; i++) {
+        h.field.bleedWound(c, { bone: 0, point: onFront(spots[i % spots.length]![0]!, spots[i % spots.length]![1]!), tier: 2, withSpurt: false });
+        h.run(0.5);
+      }
+      h.run(20);
+      return frontCover(pool, c.layer - 1, 0.3).n;
+    };
+    const one = cover(1), many = cover(16);
+    // The whole front (0.6 m by 1.2 m, about 37,000 texels): over half of it thick with blood, from 16 wounds 0.5 m apart.
+    const front = Math.round((0.6 * 1.2) / ((1.2 / 0.96 / (BLOOD_MAP_SIZE - 1)) * (1 / (BLOOD_MAP_SIZE - 1))));
+    expect(many).toBeGreaterThan(one * 2.5);
+    expect(many).toBeGreaterThan(front * 0.5);
+  });
+});
+
+describe('blood from the wounds: the streaks', () => {
+  it('run straight down a standing body, below the wound, as thin lines', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.6), tier: 2, withSpurt: false });
+    h.run(8);
+    const layer = c.layer - 1;
+    // Well below the soak (which has reached about 0.13 m down by now): streaks, and only near the wound's column.
+    let hits = 0, wide = 0;
+    for (let x = -0.29; x <= 0.29; x += 0.005) {
+      const cov = coverAt(pool, layer, x, 1.2);
+      if (cov > 0.15) {
+        hits++;
+        if (Math.abs(x) > 0.15) wide++;
+      }
+    }
+    expect(hits).toBeGreaterThan(0);
+    expect(wide).toBe(0);
+    // Thin: they cover a small part of the row, not a sheet.
+    expect(hits).toBeLessThan(40);
+    // And nothing climbs: above the soak it is clean.
+    for (let x = -0.29; x <= 0.29; x += 0.01) expect(coverAt(pool, layer, x, 1.75)).toBeLessThan(0.05);
+  });
+
+  it('runs sideways to the floor on a body lying on its side', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    c.root.rotation.z = -Math.PI / 2;
+    c.root.updateMatrixWorld(true);
+    const at = new THREE.Vector3(-0.15, 1.4 - HIP.y, FRONT).applyMatrix4(c.bones[0]!.matrixWorld);
+    h.field.bleedWound(c, { bone: 0, point: at, tier: 2, withSpurt: false });
+    h.run(6);
+    const layer = c.layer - 1;
+    let toward = 0;
+    for (let y = 1.3; y <= 1.5; y += 0.005) toward = Math.max(toward, coverAt(pool, layer, 0.2, y));
+    expect(toward).toBeGreaterThan(0.15);
+    let down = 0;
+    for (let x = -0.25; x <= -0.05; x += 0.005) down = Math.max(down, coverAt(pool, layer, x, 0.9));
+    expect(down).toBeLessThan(0.05);
+  });
+
+  it('let a drop fall off a lip and carry on down the cloth below it; ?bloodflow=0 ended at the lip', () => {
+    const below: Record<string, number> = {};
+    for (const flow of [true, false]) {
+      DevFlags.bloodFlow = flow;
+      const mesh = buildWalkMesh(makeModel(true))!;
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      // On the pouch's face, near its top.
+      const bary = new Float32Array(3);
+      const onPouch = new THREE.Vector3(0, 1.42, FRONT + 0.06);
+      expect(mesh.triNormal[findNearestTri(mesh, 0, onPouch.x, onPouch.y, onPouch.z, bary) * 3 + 2]).toBeGreaterThan(0.9);
+      h.field.bleedWound(c, { bone: 0, point: onPouch, tier: 2, withSpurt: false });
+      h.run(10);
+      const layer = c.layer - 1;
+      let most = 0;
+      for (let x = -0.1; x <= 0.1; x += 0.004) for (let y = 0.95; y <= 1.15; y += 0.01) most = Math.max(most, coverAt(pool, layer, x, y));
+      below[String(flow)] = most;
+      expect(h.blood.drip).toHaveBeenCalled();
+      if (flow) expect(h.field.ends.lipDrips).toBeGreaterThan(0);
+    }
+    expect(below.true).toBeGreaterThan(0.15);
+    expect(below.false).toBeLessThan(0.05);
+  });
+
+  it('only the nearest bodies walk streaks; the rest still soak', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool, new THREE.Vector3(0, 0, 0));
+    const men = Array.from({ length: SurfaceBloodTuning.nearBodies + 3 }, (_, i) => makeChar(mesh, pool, new THREE.Vector3(0, 0, 2 + i * 2)));
+    for (const m of men) {
+      const at = new THREE.Vector3(0, 1.5 - HIP.y, FRONT).applyMatrix4(m.bones[0]!.matrixWorld);
+      h.field.bleedWound(m, { bone: 0, point: at, tier: 2, withSpurt: false });
+    }
+    h.run(0.6);
+    const spawned = h.field.dropletsSpawned;
+    h.run(6);
+    const tracks = (h.field as unknown as { bodies: { char: unknown; near: boolean }[] }).bodies;
+    const near = men.map(m => tracks.find(t => t.char === m)!.near);
+    expect(near.filter(Boolean).length).toBe(SurfaceBloodTuning.nearBodies);
+    expect(near.slice(0, SurfaceBloodTuning.nearBodies).every(Boolean)).toBe(true);
+    expect(h.field.dropletsSpawned).toBeGreaterThan(spawned);
+    // A far body: its soak grew, and no streak ever reached 0.25 m below its wound.
+    const far = men[men.length - 1]!;
+    expect(frontCover(pool, far.layer - 1).n).toBeGreaterThan(200);
+    let streak = 0;
+    for (let x = -0.29; x <= 0.29; x += 0.005) streak = Math.max(streak, coverAt(pool, far.layer - 1, x, 1.15));
+    expect(streak).toBeLessThan(0.05);
+  });
+});
