@@ -313,13 +313,53 @@ whichever body had died that frame: a grenade into a crowd left bodies frozen st
   ends. 'a body thrown or shot again starts its time over', last in the file, fails with the clock left at death (hips 1.4
   to 2.6 m up) and with a round not restarting it (the shot corpse asleep 12 frames of 90).
 
+## Firearm cuts at joints
+
+`?limbRules=0` restores the old limb pools and cut rules. The default gives each hand and foot its own hit region,
+pool and wrist or ankle cut. Both sides of those cuts reuse a smaller baked elbow or knee cap. The game keeps the
+hands and feet on the same physics bodies until they come off.
+
+A shot works on the pool of the segment it actually hits. When it empties a long-bone pool, the shot cuts at the nearer
+joint if it landed within the first or last quarter of the bone. The middle half strips the segment in place, with a
+crater about 15 cm wide and 6 cm deep before it blends with the ordinary hit wound. A later hit strong enough to spend a
+full pool cuts at the nearer remaining joint. Pellets in the frame that stripped a segment count as the same hit. A shot
+on a hand or foot can take that part directly. Corpses use the same placement rule and their existing 60-point threshold.
+Blasts keep their ring rolls, blades keep their slices, melee keeps its old limb threshold, and vaporizing kills still
+take the whole body.
+
+| Enemy | Upper arm | Forearm | Thigh | Shin | Hand | Foot |
+|---|---:|---:|---:|---:|---:|---:|
+| Husk, 50 health | 60 | 55 | 64 | 60 | 45 | 45 |
+| Trooper, 70 health | 84 | 77 | 89.6 | 84 | 63 | 63 |
+
+Pools scale with enemy health and the enemy's limb multiplier. At full damage a Crucible SMG round spends 25 points on
+a Husk. Two rounds can take a hand or foot, and three reach the cut threshold on a long bone. An Ultramag spends 300
+and can reach any of those pools with one round. In Endless Humans these spend 17.5 and 210 on a Trooper, four to six
+SMG rounds or one Ultramag. The stock shotgun spends about 75 per pellet at full damage, or 225 with the close-range
+bonus, before the faction multiplier and any damage falloff.
+
+Audit A's fight bot ran seeds 1–4, two waves per mode and gun, on each build. All 48 fights cleared both waves.
+The figures exclude the bot's forced kills (16 before, 9 after). Cut locations are the spots struck. “Other” includes
+hits without a recorded bone or position, mostly older corpse cuts. Strips include shots into corpses.
+
+| Mode and gun | Kills | Cuts per kill | Cut hits at joint / mid-bone / hand or foot / other | Strips per kill |
+|---|---:|---:|---:|---:|
+| Crucible, shotgun | 208 → 208 | 1.08 → 0.67 | 74 / 51 / 25 / 75 → 112 / 0 / 26 / 1 | 0.00 → 0.52 |
+| Crucible, SMG | 208 → 208 | 0.36 → 0.02 | 50 / 17 / 7 / 0 → 1 / 0 / 4 / 0 | 0 → 0.005 |
+| Crucible, Ultramag | 208 → 208 | 0.37 → 0.30 | 44 / 24 / 3 / 6 → 60 / 0 / 3 / 0 | 0.00 → 0.09 |
+| Endless Humans, shotgun | 67 → 71 | 0.78 → 0.48 | 18 / 13 / 5 / 16 → 28 / 0 / 6 / 0 | 0.00 → 0.44 |
+| Endless Humans, SMG | 69 → 72 | 0.00 → 0.03 | 0 / 0 / 0 / 0 → 1 / 0 / 0 / 1 | 0.00 → 0.00 |
+| Endless Humans, Ultramag | 62 → 64 | 0.65 → 0.50 | 20 / 14 / 2 / 4 → 26 / 0 / 4 / 2 | 0.00 → 0.30 |
+
 ## Co-op: every screen makes its own (2026-11-18)
 
-Nothing of gore crosses the wire. Each screen runs the damage model on its own copy of the body and calls this system as solo does
+The host sends its damage decisions. Each screen runs the effects on its own copy of the body
 (`docs/notes/coop.md`, "Gore on every screen"). What that asks of gore:
 
 - **`wound`, `headPellets`, `sever`, `knockdown`, the deaths** are called on a guest exactly as on the host, with the host's
   severity. Ragdolls, limbs, gibs, corpses, stains and pools are each machine's own and differ in where they land.
+- **`stripLimb`** is drawn on every screen from the host's strip event, including for a killing shot. Further shots
+  into a corpse use that screen's body and bone positions.
 - **`DamageInfo.from`:** the shooter's eye when the shooter is not the local player. `gutShot` and the pellet wound's size
   (`WoundField.pellet`) measure range from it; without it they read `ctx.player.eye`, as before.
 - **`damage.torso` and `damage.spill`** still carry the host's choice to the other screens (in the hit's `bits`), and `planGib`

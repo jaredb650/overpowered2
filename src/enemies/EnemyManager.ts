@@ -20,7 +20,8 @@ import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour
 import { fearsFire } from './behaviours';
 import { updateContact } from './contact';
 import { archetypeById } from '../characters/archetypes';
-import { ENEMIES, LIMB_SIZE, waveScale, type Footfall } from './data';
+import { ENEMIES, waveScale, type Footfall } from './data';
+import { LIMB_SIZE, limbPoolSize } from './limbPools';
 import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
 import { Director } from './director';
 import { Enemy } from './Enemy';
@@ -385,7 +386,8 @@ export class EnemyManager implements EnemySystem {
     const def = e.def;
     for (const key in LIMB_SIZE) {
       const region = key as GoreRegion;
-      e.limbHp.set(region, e.maxHealth * def.limbFrac * LIMB_SIZE[region]!);
+      if ((region.startsWith('hand') || region.startsWith('foot')) && !e.char.rig.bones.some(b => b.region === region)) continue;
+      e.limbHp.set(region, e.maxHealth * def.limbFrac * limbPoolSize(e, region));
     }
     if (e.id === 'drone') e.limbHp.set('abdomen', e.maxHealth * 0.3);
     e.limbHp.set('head', def.headPoolFixed ? def.headPool : e.maxHealth * def.headPool);
@@ -1388,7 +1390,8 @@ export class EnemyManager implements EnemySystem {
       // and a copy that went down just then is not placed again until it is up, so it kept two legs it did not have (the
       // co-op gore proof's "what is left of the body", on a watching guest, about one run in three).
       const lost = e.char.severed;
-      const own = (lost.has('legL') || lost.has('shinL') ? 0 : 1) + (lost.has('legR') || lost.has('shinR') ? 0 : 1);
+      const own = (lost.has('legL') || lost.has('shinL') || lost.has('footL') ? 0 : 1)
+        + (lost.has('legR') || lost.has('shinR') || lost.has('footR') ? 0 : 1);
       e.maim.legs = Math.min(view.legs, own);
     }
     if (e.stagger > 0) e.stagger -= dt;

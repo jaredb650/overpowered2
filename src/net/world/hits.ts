@@ -46,6 +46,8 @@ export type HitEvent =
   | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
+  /** A long bone stripped. The point and direction in the hit are in the struck bone's frame. */
+  | { t: 'strip'; uid: number; d: WireHit }
   /** A living trunk opened. The round's two torso bits carry the decision. */
   | { t: 'torsoOpen'; u: number; d: WireHit };
 
@@ -123,6 +125,15 @@ export class Hits implements WorldModule {
   /** `credit` is built first: its `enemy:killed` listener has named the killer before this one sends the death. */
   constructor(private readonly w: WorldContext, private readonly replicas: Replicas, private readonly credit: Credit, private readonly claims: Claims) {
     if (w.hosting) {
+      w.listen('enemy:stripped', ({ enemy, damage }) => {
+        const bone = damage.bone === undefined ? undefined : enemy.char.bones[damage.bone];
+        if (!bone) return;
+        bone.updateWorldMatrix(true, false);
+        const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+        const point = damage.point.clone().applyMatrix4(inv);
+        const dir = damage.dir.clone().transformDirection(inv);
+        w.send({ t: 'strip', uid: enemy.uid, d: packHit({ ...damage, point, dir }) });
+      });
       w.listen('enemy:hit', event => this.hitOut(event.enemy as Enemy, event.damage, event.result));
       w.listen('enemy:killed', event => {
         const by = this.credit.slot(event.enemy.uid);
@@ -138,6 +149,7 @@ export class Hits implements WorldModule {
     w.router.guest('hitfx', value => this.hitfxIn(value));
     w.router.guest('ack', (value, _from, now) => this.ackIn(value, now));
     w.router.guest('nack', (value, _from, now) => this.nackIn(value, now));
+    w.router.guest('strip', value => this.stripIn(value));
     w.router.guest('sever', value => this.severIn(value));
     w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
   }
@@ -419,6 +431,23 @@ export class Hits implements WorldModule {
     this.seen.shown++;
   }
 
+  private stripIn(value: Extract<HitEvent, { t: 'strip' }>): void {
+    const enemy = this.replicas.enemy(value.uid) ?? this.foretold.get(value.uid)?.body;
+    if (!enemy) {
+      this.replicas.whenSeen(value.uid, () => this.stripIn(value));
+      return;
+    }
+    if (enemy.uid !== value.uid) return;
+    const { char } = enemy;
+    const damage = unpackHit(value.d, char.rig.bones.length);
+    const bone = damage?.bone === undefined ? undefined : char.bones[damage.bone];
+    if (!damage || !bone) return;
+    bone.updateWorldMatrix(true, false);
+    damage.point.applyMatrix4(bone.matrixWorld);
+    damage.dir.transformDirection(bone.matrixWorld);
+    this.w.ctx.gore.stripLimb?.(char, damage);
+  }
+
   private severIn(value: Extract<HitEvent, { t: 'sever' }>): void {
     const { manager, session, ctx } = this.w;
     const enemy = this.replicas.enemy(value.uid);
@@ -616,4 +645,4 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', torsoOpen: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', strip: 'fact', torsoOpen: 'fact' };

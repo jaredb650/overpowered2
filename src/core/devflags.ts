@@ -96,6 +96,7 @@ export const DevFlags = {
   burnAudio: on('burnaudio'),
   fireRules: on('fireRules'),
   torsoRules: on('torsoRules'),
+  limbRules: on('limbRules'),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };

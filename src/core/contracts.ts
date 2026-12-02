@@ -340,6 +340,8 @@ export interface CharacterInstance {
   readonly anim: CharacterAnimation;
   /** Regions cut off so far. */
   readonly severed: ReadonlySet<GoreRegion>;
+  /** Stripped long bones and the frame the strip happened. Cleared when the character is reused. */
+  readonly strippedLimbs?: Map<number, number>;
   readonly torsoTrauma?: TorsoTrauma;
   /** Hides a bone and all its children and optionally shows the baked stump cap. Pure visual; GoreSystem does the rest. */
   hideLimb(boneIndex: number, showCap?: boolean): void;
@@ -508,6 +510,8 @@ export interface RagdollSlide {
 export interface GoreSystem extends GameSystem {
   /** Ray test against a character's bone capsules. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CapsuleHit | null;
+  /** Marks a stripped segment and opens the wound. True only on the first strip. */
+  stripLimb?(char: CharacterInstance, damage: DamageInfo): boolean;
   /**
    * Cuts off a limb. Spawns the physics part, blood trail and stump spray. Works alive or dead.
    * `velocity` is how fast the character was moving, which the limb keeps.

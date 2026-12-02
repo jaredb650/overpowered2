@@ -14,6 +14,7 @@ import type { DamageInfo } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import { clamp, smoothstep } from '../core/math';
 import type { Enemy } from './Enemy';
+import { limbPoolSize, usesJointLimbPools } from './limbPools';
 import { HEAVY_ROUND } from './wounds/rules';
 
 export interface ReactionProfile {
@@ -62,7 +63,7 @@ export function profileOf(e: Enemy): ReactionProfile | null {
 
 /** How much of a hit reaches balance. An arm can take it. A leg is what the body was standing on. */
 const REGION_SHOCK: Record<GoreRegion, number> = {
-  head: 1.2, chest: 1, abdomen: 1.15, armL: 0.5, armR: 0.5, forearmL: 0.35, forearmR: 0.35, legL: 1, legR: 1, shinL: 0.9, shinR: 0.9,
+  head: 1.2, chest: 1, abdomen: 1.15, armL: 0.5, armR: 0.5, forearmL: 0.35, forearmR: 0.35, legL: 1, legR: 1, shinL: 0.9, shinR: 0.9, handL: 0.35, handR: 0.35, footL: 0.9, footR: 0.9,
 };
 /** Shock per metre per second the hit would give the whole body, and per share of health it took. */
 const SHOCK_PER_SPEED = 1;
@@ -145,12 +146,12 @@ function knocksCold(d: DamageInfo): boolean {
 }
 
 function isLeg(region: GoreRegion): boolean {
-  return region.startsWith('leg') || region.startsWith('shin');
+  return region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
 }
 
 function legGone(e: Enemy, region: GoreRegion): number {
   const left = e.limbHp.get(region);
-  const whole = e.maxHealth * e.def.limbFrac;
+  const whole = e.maxHealth * e.def.limbFrac * (usesJointLimbPools(e) ? limbPoolSize(e, region) : 1);
   return left === undefined ? 0 : smoothstep(LEG_FAILS_FROM, 1, 1 - left / whole);
 }
 

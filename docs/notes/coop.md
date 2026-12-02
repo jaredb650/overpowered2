@@ -2236,6 +2236,14 @@ The host sends a living trunk opening once to every guest, including the shooter
 the same packed hit and two torso bits as a killing shot. A killing hit uses those bits in the existing `kill` event.
 Further shots into the corpse play on each screen's own body, where it fell there.
 
+## Limb cuts and strips
+
+The host spends the living body's limb pools and decides if the hit strips a segment or cuts at a joint. A reliable
+`strip` event tells all guests, including the shooter, which bone to mark and where. It uses the existing packed hit
+with the point and direction in the struck bone's own frame, so the wound follows each copy's pose. A shot that kills
+can send its strip before the death. The existing `sever` event and snapshot mask carry cuts. The hand and foot region
+IDs follow the original eleven. Further hits on corpses are effects on each screen's own copy.
+
 ## Sticky fire claims
 
 A guest reports napalm and white phosphorus through the existing `status` claim. The `stickyBurn` and `directBurn`

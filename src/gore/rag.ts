@@ -172,6 +172,15 @@ export class RagPart {
   twist = 0;
   shape: SwingShape | null = null;
   /** Where this joint sits on the parent, in the parent's frame. */
+  refreshMass(): void {
+    this.mass = this.body.mass();
+    this.body.localCom(this.com);
+    const inv = this.body.invPrincipalInertia();
+    this.invI.set(inv.x, inv.y, inv.z);
+    const frame = this.body.principalInertiaLocalFrame();
+    this.frame.set(frame.x, frame.y, frame.z, frame.w);
+  }
+
   readonly anchor = new THREE.Vector3();
   /** Twist axis in bind space, which is both parent and child local space at rest. */
   readonly axis = new THREE.Vector3(0, 1, 0);
@@ -405,6 +414,7 @@ export class Rag {
    * The chain at rest: one fixed capsule where each of its capsules lay, so the next body lands on it and a heap is as
    * high as its bodies. Empty while it simulates, and for a chain frozen without them.
    */
+  private readonly mergedCutColliders = new Map<number, RAPIER.Collider>();
   private readonly restShapes: RAPIER.Collider[] = [];
   /** The box round those capsules, for whoever looks for what lies where (mess.ts). Meaningless unless `resting`. */
   readonly restMin = new THREE.Vector3();
@@ -499,6 +509,7 @@ export class Rag {
 
     this.order.length = 0;
     this.partOf.fill(null);
+    this.mergedCutColliders.clear();
     this.parts.length = 0;
     for (let i = build.chainRoot; i < n; i++) if (mask[i] === 1) this.order.push(i);
 
@@ -588,7 +599,8 @@ export class Rag {
           .setRestitution(build.restitution)
           .setCollisionGroups(collisionGroups)
           .setSolverGroups(solverGroups);
-        world.createCollider(col, part.body);
+        const collider = world.createCollider(col, part.body);
+        if (b !== i && defs[b]!.severable) this.mergedCutColliders.set(b, collider);
         attached++;
       }
       if (attached === 0) {
@@ -597,12 +609,7 @@ export class Rag {
           part.body,
         );
       }
-      part.mass = part.body.mass();
-      part.body.localCom(part.com);
-      const inv = part.body.invPrincipalInertia();
-      part.invI.set(inv.x, inv.y, inv.z);
-      const frame = part.body.principalInertiaLocalFrame();
-      part.frame.set(frame.x, frame.y, frame.z, frame.w);
+      part.refreshMass();
 
       if (seeds) {
         // Seeds describe the bone origin. Rapier wants the centre of mass, which swings with the spin.
@@ -1330,6 +1337,15 @@ export class Rag {
   /** Removes `subtree` from this chain: its bodies go away and the bones stop being driven. */
   cut(subtree: Uint8Array): void {
     const { physics, parts, info } = this;
+    for (const [bone, collider] of this.mergedCutColliders) {
+      if (subtree[bone] !== 1) continue;
+      this.mergedCutColliders.delete(bone);
+      const owner = this.partFor(bone);
+      if (subtree[owner.bone] === 1) continue;
+      physics.world.removeCollider(collider, true);
+      owner.body.recomputeMassPropertiesFromColliders();
+      owner.refreshMass();
+    }
     for (let i = parts.length - 1; i >= 0; i--) {
       const part = parts[i]!;
       if (subtree[part.bone] !== 1) continue;

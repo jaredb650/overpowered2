@@ -9,10 +9,13 @@
  *  - `root` is an Object3D owned by the character. Bone 0 (hips) sits under it.
  */
 
+import { DevFlags } from '../core/devflags';
+
 export type GoreRegion =
   | 'head' | 'chest' | 'abdomen'
   | 'armL' | 'forearmL' | 'armR' | 'forearmR'
-  | 'legL' | 'shinL' | 'legR' | 'shinR';
+  | 'legL' | 'shinL' | 'legR' | 'shinR'
+  | 'handL' | 'handR' | 'footL' | 'footR';
 
 export type Vec3Tuple = readonly [number, number, number];
 
@@ -49,6 +52,8 @@ export interface BoneDef {
   collider?: { from: Vec3Tuple; to: Vec3Tuple; radius: number };
   /** True when the joint to the parent can be cut. Everything below it comes off with it. */
   severable?: boolean;
+  /** For a humanoid long bone, the other joint that a shot at this segment can cut. */
+  distalJoint?: number;
   /** 'body' gets a rigid body in a ragdoll; 'merge' rides rigidly on its parent's body. */
   ragdoll: 'body' | 'merge';
   joint?: JointDef;
@@ -98,43 +103,44 @@ export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): R
   const n = p.neck ?? 1;
   const g = p.girth ?? 1;
   const v = (x: number, y: number, z: number): Vec3Tuple => [x * s, y * s, z * s];
+  const separateEnds = DevFlags.limbRules;
   const shoulderX = 0.2 * b;
   const hipX = 0.1 * b;
-  const arm = (side: 1 | -1, upperName: string, foreName: string, handName: string, upperRegion: GoreRegion, foreRegion: GoreRegion, chest: number, baseIndex: number): BoneDef[] => [
+  const arm = (side: 1 | -1, upperName: string, foreName: string, handName: 'handL' | 'handR', upperRegion: GoreRegion, foreRegion: GoreRegion, chest: number, baseIndex: number): BoneDef[] => [
     {
-      name: upperName, parent: chest, offset: v(side * shoulderX, 0.235 * t, 0), region: upperRegion, severable: true, ragdoll: 'body',
+      name: upperName, parent: chest, offset: v(side * shoulderX, 0.235 * t, 0), region: upperRegion, severable: true, distalJoint: baseIndex + 1, ragdoll: 'body',
       hit: { from: v(0, 0, 0), to: v(side * 0.1 * r, -0.28 * r, 0), radius: 0.062 * s * b },
       joint: { kind: 'ball', cone: 1.9, twist: 0.8, role: 'arm' },
       // Forward and out, with the shoulder rolled in. Bind already holds the arm about 20 degrees off the body.
       relax: [-0.62, -side * 0.3, side * 0.22],
     },
     {
-      name: foreName, parent: baseIndex, offset: v(side * 0.1 * r, -0.28 * r, 0), region: foreRegion, severable: true, ragdoll: 'body',
+      name: foreName, parent: baseIndex, offset: v(side * 0.1 * r, -0.28 * r, 0), region: foreRegion, severable: true, distalJoint: baseIndex + 2, ragdoll: 'body',
       hit: { from: v(0, 0, 0), to: v(side * 0.08 * r, -0.25 * r, 0.02), radius: 0.05 * s * b },
       joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 2.4, role: 'arm' },
       relax: [-1.5, 0, 0],
     },
     {
-      name: handName, parent: baseIndex + 1, offset: v(side * 0.08 * r, -0.25 * r, 0.02), region: foreRegion, ragdoll: 'merge',
+      name: handName, parent: baseIndex + 1, offset: v(side * 0.08 * r, -0.25 * r, 0.02), region: separateEnds ? handName : foreRegion, severable: separateEnds, ragdoll: 'merge',
       hit: { from: v(0, 0, 0), to: v(side * 0.02, -0.1, 0.02), radius: 0.05 * s },
     },
   ];
-  const leg = (side: 1 | -1, thighName: string, shinName: string, footName: string, upperRegion: GoreRegion, lowerRegion: GoreRegion, baseIndex: number): BoneDef[] => [
+  const leg = (side: 1 | -1, thighName: string, shinName: string, footName: 'footL' | 'footR', upperRegion: GoreRegion, lowerRegion: GoreRegion, baseIndex: number): BoneDef[] => [
     {
-      name: thighName, parent: 0, offset: v(side * hipX, -0.05, 0), region: upperRegion, severable: true, ragdoll: 'body',
+      name: thighName, parent: 0, offset: v(side * hipX, -0.05, 0), region: upperRegion, severable: true, distalJoint: baseIndex + 1, ragdoll: 'body',
       hit: { from: v(0, 0, 0), to: v(0, -0.44, 0), radius: 0.085 * s * b },
       joint: { kind: 'ball', cone: 1.4, twist: 0.5, role: 'leg' },
       // Hip bent about 50 degrees, thigh drifting out, knee falling outward.
       relax: [-0.87, side * 0.22, side * 0.14],
     },
     {
-      name: shinName, parent: baseIndex, offset: v(0, -0.44, 0), region: lowerRegion, severable: true, ragdoll: 'body',
+      name: shinName, parent: baseIndex, offset: v(0, -0.44, 0), region: lowerRegion, severable: true, distalJoint: baseIndex + 2, ragdoll: 'body',
       hit: { from: v(0, 0, 0), to: v(0, -0.42, 0), radius: 0.065 * s * b },
       joint: { kind: 'hinge', axis: [1, 0, 0], min: -2.4, max: 0, role: 'leg' },
       relax: [0.87, 0, 0],
     },
     {
-      name: footName, parent: baseIndex + 1, offset: v(0, -0.42, 0), region: lowerRegion, ragdoll: 'merge',
+      name: footName, parent: baseIndex + 1, offset: v(0, -0.42, 0), region: separateEnds ? footName : lowerRegion, severable: separateEnds, ragdoll: 'merge',
       hit: { from: v(0, -0.03, -0.04), to: v(0, -0.05, 0.16), radius: 0.05 * s },
       // A ball at the heel, under the ankle. On the whole sole a dead shin stood up by itself like a boot, and the body
       // sat down on its heels; on a ball it tips, and the knees go.

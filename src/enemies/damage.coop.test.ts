@@ -21,7 +21,7 @@ function character(id: EnemyId): CharacterInstance {
   const bones = rig.bones.map(() => new THREE.Bone());
   rig.bones.forEach((def, i) => (def.parent >= 0 ? bones[def.parent]! : root).add(bones[i]!));
   const anim = { flinch: vi.fn(), stumble: vi.fn(), play: vi.fn(), daze: vi.fn(), guard: vi.fn(), holdWound: vi.fn(), getUp: vi.fn(), setLocomotion: vi.fn(), update: vi.fn() };
-  return { archetype: id, rig, root, bones, severed: new Set(), torsoTrauma: { energy: 0, at: 0, opened: false }, anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), isFractured: () => false,
+  return { archetype: id, rig, root, bones, severed: new Set(), strippedLimbs: new Map(), torsoTrauma: { energy: 0, at: 0, opened: false }, anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), isFractured: () => false,
     attachProp: (bone: number, prop: THREE.Object3D) => bones[bone]!.add(prop), release: vi.fn(), setLod: vi.fn() } as unknown as CharacterInstance;
 }
 
@@ -33,6 +33,10 @@ function world(knock = true) {
     grounded: true, alive: true, sliding: false, wallRunning: false, speed: 0 };
   const gore = {
     wound: vi.fn((_char: CharacterInstance, _d: DamageInfo, _severity: number) => false), headPellets: vi.fn(() => 1),
+    stripLimb: vi.fn((char: CharacterInstance, d: DamageInfo) => {
+      char.strippedLimbs!.set(d.bone!, ctx.time.frame);
+      return true;
+    }),
     sever: vi.fn((char: CharacterInstance, region: GoreRegion) => { lose(char, region); return { regions: [region], stump: new THREE.Vector3() }; }),
     knockdown: vi.fn(() => knock), downed: vi.fn(() => null), handedBack: vi.fn(() => null), rouse: vi.fn(),
     ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), vaporize: vi.fn(), owns: () => false,
@@ -42,7 +46,7 @@ function world(knock = true) {
     }),
   };
   const sounds: string[] = [];
-  const ctx = makeCtx({
+  const ctx: Ctx = makeCtx({
     gore: gore as unknown as Ctx['gore'], player: player as unknown as Ctx['player'],
     characters: { spawn: (id: EnemyId) => character(id) } as unknown as Ctx['characters'],
     audio: { play: (id: string) => { sounds.push(id); }, playOneOf: () => {}, startLoop: () => null } as unknown as Ctx['audio'],
@@ -68,6 +72,73 @@ const round = (source: keyof typeof WEAPONS, region: DamageInfo['region'] = 'che
     force: def.force, source, region, bone: region === 'head' ? B.head : B.chest, ...extra };
 };
 const told = (extra: Partial<HitFacts>): HitFacts => ({ ...newFacts(), ...extra });
+
+function limbRound(e: ReturnType<ReturnType<typeof world>['spawn']>, bone: number, along: number, source: 'smg' | 'ultramag' | 'shotgun') {
+  const { rig, bones } = e.char;
+  const def = rig.bones[bone]!;
+  const end = def.distalJoint === undefined ? def.hit!.to : rig.bones[def.distalJoint]!.offset;
+  const point = bones[bone]!.localToWorld(new THREE.Vector3(...end).multiplyScalar(along).add(new THREE.Vector3(0, 0, 0.03)));
+  return round(source, def.region, { point, bone, severMult: source === 'shotgun' ? 7.2 : WEAPONS[source].severMult });
+}
+
+describe('firearm cuts', () => {
+  it.each([[B.handL, 'handL', 'forearmL'], [B.handR, 'handR', 'forearmR'], [B.footL, 'footL', 'shinL'], [B.footR, 'footR', 'shinR']] as const)(
+    'cuts the struck hand or foot (%s) through its own pool',
+    (bone, region, parent) => {
+      const { manager, gore, spawn } = world();
+      const e = spawn('husk');
+      expect(e.char.rig.bones[bone]).toMatchObject({ region, severable: true });
+      expect(e.limbHp.get(region)).toBe(45);
+      manager.applyDamage(e, limbRound(e, bone, 0.5, 'ultramag'));
+      expect(gore.sever.mock.calls.map(([, cut]) => cut)).toEqual([region]);
+      expect(e.char.severed.has(parent)).toBe(false);
+    },
+  );
+
+  it('needs three SMG rounds near the knee and uses the ankle at the far end', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('husk');
+    expect(e.limbHp.get('shinR')).toBe(60);
+    for (let n = 0; n < 2; n++) manager.applyDamage(e, limbRound(e, B.shinR, 0.1, 'smg'));
+    expect(e.limbHp.get('shinR')).toBe(10);
+    expect(gore.sever).not.toHaveBeenCalled();
+    manager.applyDamage(e, limbRound(e, B.shinR, 0.1, 'smg'));
+    expect(gore.sever.mock.calls[0]?.[1]).toBe('shinR');
+
+    const another = spawn('husk');
+    manager.applyDamage(another, limbRound(another, B.shinR, 0.9, 'ultramag'));
+    expect(gore.sever.mock.calls[1]?.[1]).toBe('footR');
+  });
+
+  it('strips the calf first and only a later heavy hit tears it off at the nearer joint', () => {
+    const { manager, gore, spawn, ctx } = world();
+    const e = spawn('husk');
+    e.health = 500;
+    const shoot = (source: 'smg' | 'shotgun' | 'ultramag') => manager.applyDamage(e, limbRound(e, B.shinR, 0.4, source));
+    const strips = vi.fn();
+    ctx.events.on('enemy:stripped', strips);
+    shoot('shotgun');
+    shoot('shotgun');
+    shoot('smg');
+    expect(strips).toHaveBeenCalledOnce();
+    expect(gore.stripLimb).toHaveBeenCalledOnce();
+    expect(gore.sever).not.toHaveBeenCalled();
+    shoot('ultramag');
+    expect(gore.sever.mock.calls[0]?.[1]).toBe('shinR');
+  });
+
+  it('keeps a lethal calf strip on the body and does not predict one on a guest', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('husk');
+    manager.predictDamage(e, limbRound(e, B.shinR, 0.5, 'ultramag'));
+    expect(gore.stripLimb).not.toHaveBeenCalled();
+    expect(gore.sever).not.toHaveBeenCalled();
+    manager.applyDamage(e, limbRound(e, B.shinR, 0.5, 'ultramag'));
+    expect(gore.stripLimb).toHaveBeenCalledOnce();
+    expect(gore.sever).not.toHaveBeenCalled();
+    expect(e.alive).toBe(false);
+  });
+});
 
 describe('trunk openings', () => {
   it('opens on an energetic chest hit at range without needing a particular weapon or a kill', () => {

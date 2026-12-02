@@ -1,5 +1,6 @@
 /** Parses baked model files into shared GPU-ready geometry. */
 import * as THREE from 'three';
+import { addExtremityCaps } from './extremityCaps';
 import { MODEL_MAGIC, MODEL_VERSION, type CapRef, type ModelMeta, type SectionName } from './format';
 
 export interface LoadedModel {
@@ -71,25 +72,22 @@ export function parseModel(buf: ArrayBuffer): LoadedModel {
   const sw = u8('skinWeight');
   const skinIndex = si ? new THREE.BufferAttribute(si, 4) : null;
   const skinWeight = sw ? new THREE.BufferAttribute(sw, 4, true) : null;
-  const attributes = { position, normal, aColor, aMat, uv, skinIndex, skinWeight };
 
   const idx = (n: SectionName) => {
     const s = meta.sections[n];
     if (!s) return null;
     return meta.wideIndex ? new Uint32Array(buf, base + s.offset, s.bytes / 4) : new Uint16Array(buf, base + s.offset, s.bytes / 2);
   };
+  const lod0 = idx('lod0')!;
+  const { attributes, caps: capIndices, chains: chainData } = addExtremityCaps(
+    meta, { position, normal, aColor, aMat, uv, skinIndex, skinWeight }, lod0, idx('caps'), idx('chains'),
+  );
   const bounds = new THREE.Box3(new THREE.Vector3(...meta.bounds.min), new THREE.Vector3(...meta.bounds.max));
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   let edge: THREE.BufferAttribute;
   const make = (index: Uint16Array | Uint32Array) => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', position);
-    g.setAttribute('normal', normal);
-    g.setAttribute('aColor', aColor);
-    g.setAttribute('aMat', aMat);
-    if (uv) g.setAttribute('uv', uv);
-    if (skinIndex) g.setAttribute('skinIndex', skinIndex);
-    if (skinWeight) g.setAttribute('skinWeight', skinWeight);
+    for (const [name, attribute] of Object.entries(attributes)) if (attribute) g.setAttribute(name, attribute);
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.setAttribute('aEdge', edge);
     g.boundingBox = bounds;
@@ -97,25 +95,22 @@ export function parseModel(buf: ArrayBuffer): LoadedModel {
     return g;
   };
 
-  const lod0 = idx('lod0')!;
   const lodData: (Uint16Array | Uint32Array)[] = [lod0];
   for (const name of ['lod1', 'lod2'] as const) {
     const l = idx(name);
     if (l) lodData.push(l);
   }
-  edge = new THREE.BufferAttribute(longestEdges(position.array as Float32Array, lodData), 1);
+  edge = new THREE.BufferAttribute(longestEdges(attributes.position.array as Float32Array, lodData), 1);
   const lods = lodData.map(l => make(l));
-  const capIndices = idx('caps');
   const lodsWithCaps = capIndices?.length
     ? lodData.map(l => {
-      const merged = meta.wideIndex ? new Uint32Array(l.length + capIndices.length) : new Uint16Array(l.length + capIndices.length);
+      const merged = capIndices instanceof Uint32Array ? new Uint32Array(l.length + capIndices.length) : new Uint16Array(l.length + capIndices.length);
       merged.set(l);
       merged.set(capIndices, l.length);
       return make(merged);
     })
     : lods;
   const chains = new Map<number, THREE.BufferGeometry>();
-  const chainData = idx('chains');
   const capByBone = new Map<number, CapRef>();
   for (const c of meta.caps) {
     capByBone.set(c.bone, c);

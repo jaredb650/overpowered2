@@ -85,7 +85,7 @@ function context() {
     world: { playerSpawns: [{ position: new THREE.Vector3(4, 0, 4), yaw: 0 }] }, hud: { feed: vi.fn(), follow: vi.fn(() => () => {}), callout: vi.fn() },
     time: { dt: 0.016, realDt: 0.016, frame: 0 }, progression: { kills: 0, score: 0, headshots: 0, resume: vi.fn() }, contracts: { wallet: { credits: 0 } },
     camera: { setSeat: vi.fn(), addTrauma: vi.fn() }, input: { pressed: vi.fn(() => false), isDown: vi.fn(() => false) },
-    fx: { tracer: vi.fn(), muzzleFlash: vi.fn(), bloodHit: vi.fn(), impact: vi.fn() }, gore: { wound: vi.fn(), sever: vi.fn() },
+    fx: { tracer: vi.fn(), muzzleFlash: vi.fn(), bloodHit: vi.fn(), impact: vi.fn() }, gore: { wound: vi.fn(), sever: vi.fn(), stripLimb: vi.fn() },
     audio: { play: vi.fn() }, combat: { fireRay: vi.fn(), explode: vi.fn(), remoteHit: vi.fn(), killConfirm: vi.fn(), severConfirm: vi.fn() } } as unknown as Ctx;
   return { ctx, manager, player };
 }
@@ -348,6 +348,33 @@ describe('host-authoritative world over the mocked lobby transport', () => {
       .toEqual([[true, TUNING.autocannon.bossDamage], [true, TUNING.autocannon.bossDamage], [false, 99999]]);
     game.hw.dispose(); game.gw.dispose();
   });
+  it('sends a host strip once and keeps it on the struck bone in a different pose', () => {
+    const game = pair();
+    const enemy = game.host.manager.spawn('husk', new THREE.Vector3(0, 0, -10));
+    game.hw.update(); game.relay.flush();
+    const replica = game.guest.ctx.enemies.alive[0]!;
+    const hostBone = new THREE.Bone();
+    const guestBone = new THREE.Bone();
+    hostBone.position.set(0, 0, -10);
+    guestBone.position.set(1, 1, -10);
+    guestBone.rotation.y = Math.PI / 2;
+    Object.assign(enemy.char, { bones: [hostBone] });
+    Object.assign(replica.char, { bones: [guestBone] });
+    const local = new THREE.Vector3(0.04, -0.19, 0);
+    const damage: DamageInfo = { amount: 150, type: 'bullet', point: hostBone.localToWorld(local.clone()),
+      dir: new THREE.Vector3(0, 0, -1), force: 120, source: 'ultramag', bone: 0, region: 'shinL' };
+    game.host.ctx.events.emit('enemy:stripped', { enemy, damage });
+    game.relay.flush();
+    const strip = vi.mocked(game.guest.ctx.gore.stripLimb!);
+    expect(strip).toHaveBeenCalledOnce();
+    expect(strip.mock.calls[0]![0]).toBe(replica.char);
+    const shown = strip.mock.calls[0]![1];
+    expect(shown.point.distanceTo(guestBone.localToWorld(local.clone()))).toBeLessThan(0.001);
+    expect(shown.dir.x).toBeCloseTo(-1);
+    expect(game.guest.manager.showSever).not.toHaveBeenCalled();
+    game.hw.dispose(); game.gw.dispose();
+  });
+
   it('shows a hit, a cut and a death once each on a guest and never resurrects a killed id', () => {
     const game = pair(); const enemy = game.host.manager.spawn('husk', new THREE.Vector3(0, 0, -10));
     game.hw.update(); game.relay.flush();

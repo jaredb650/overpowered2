@@ -548,13 +548,12 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
 
 /** Base damage multipliers by region. Head stays at x2 from the first game; limbs take less but feed their own pools. */
 export const REGION_DAMAGE: Record<GoreRegion, number> = {
-  head: 2, chest: 1, abdomen: 1, armL: 0.75, armR: 0.75, forearmL: 0.6, forearmR: 0.6, legL: 0.75, legR: 0.75, shinL: 0.6, shinR: 0.6,
+  head: 2, chest: 1, abdomen: 1, armL: 0.75, armR: 0.75, forearmL: 0.6, forearmR: 0.6, legL: 0.75, legR: 0.75, shinL: 0.6, shinR: 0.6, handL: 0.6, handR: 0.6, footL: 0.6, footR: 0.6,
 };
 
 /** Size of each limb pool relative to the def's limbFrac. The lower joints are thinner. */
-export const LIMB_SIZE: Partial<Record<GoreRegion, number>> = {
-  armL: 1, armR: 1, forearmL: 0.7, forearmR: 0.7, legL: 1.2, legR: 1.2, shinL: 0.9, shinR: 0.9,
-};
+export { LIMB_SIZE } from './limbPools';
+
 
 /**
  * Wave scaling. Late waves get harder through numbers, mix, health and damage. Speed barely moves: a tide that speeds

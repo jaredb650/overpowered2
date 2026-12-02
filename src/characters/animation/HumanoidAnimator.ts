@@ -906,15 +906,15 @@ export class HumanoidAnimator implements CharacterAnimation {
   private refreshPlan(): void {
     if (this.severed.size === this.severedCount) return;
     this.severedCount = this.severed.size;
-    const legL = this.hidden(H.thighL) || this.hidden(H.shinL);
-    const legR = this.hidden(H.thighR) || this.hidden(H.shinR);
+    const legL = this.hidden(H.thighL) || this.hidden(H.shinL) || this.hidden(H.footL);
+    const legR = this.hidden(H.thighR) || this.hidden(H.shinR) || this.hidden(H.footR);
     this.armGoneL = this.hidden(H.upperArmL) || this.hidden(H.foreArmL);
     this.armGoneR = this.hidden(H.upperArmR) || this.hidden(H.foreArmR);
     this.headGone = this.hidden(H.neck) || this.hidden(H.head);
     const armless = this.armGoneL && this.armGoneR;
     this.plan = (legL && legR) || this.posture.prone ? (armless ? 'writhe' : 'crawl') : legL || legR ? 'hop' : 'biped';
-    this.feet[0]!.limb = this.hidden(H.thighL) || this.hidden(H.shinL) ? null : this.feet[0]!.limb;
-    this.feet[1]!.limb = this.hidden(H.thighR) || this.hidden(H.shinR) ? null : this.feet[1]!.limb;
+    this.feet[0]!.limb = legL ? null : this.feet[0]!.limb;
+    this.feet[1]!.limb = legR ? null : this.feet[1]!.limb;
     if (this.hidden(H.spine)) this.plan = 'biped';
   }
 

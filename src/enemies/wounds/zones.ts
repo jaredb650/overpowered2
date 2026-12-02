@@ -145,6 +145,7 @@ export function zoneOfRegion(region: GoreRegion, out: ZoneHit): ZoneHit {
   else if (region === 'chest') out.zone = 'lung';
   else if (region === 'abdomen') out.zone = 'gut';
   else if (region.startsWith('arm') || region.startsWith('forearm')) out.zone = 'arm';
+  else if (region.startsWith('hand')) out.zone = 'hand';
   else out.zone = 'thigh';
   return out;
 }

@@ -584,6 +584,7 @@ export class Character implements CharacterInstance {
   readonly mesh: THREE.SkinnedMesh;
   readonly anim: PooledAnimation;
   readonly severed = new Set<GoreRegion>();
+  readonly strippedLimbs = new Map<number, number>();
 
   readonly allBones: THREE.Bone[];
   readonly skeleton: THREE.Skeleton;
@@ -1362,6 +1363,7 @@ export class Character implements CharacterInstance {
 
   /** Called by the library. Restores the pristine pose and surface. */
   reset(): void {
+    this.strippedLimbs.clear();
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;
     this.torsoTrauma.opened = false;
     this.setBonesFrozen(false);

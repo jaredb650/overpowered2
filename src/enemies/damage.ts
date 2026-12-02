@@ -22,11 +22,13 @@ import { bursts, HEAVY_ROUND } from './wounds/rules';
 import type { ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
+import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
-import { ENEMIES, LIMB_SIZE, REGION_DAMAGE } from './data';
+import { ENEMIES, REGION_DAMAGE } from './data';
+import { LIMB_SIZE, limbPoolSize, usesJointLimbPools } from './limbPools';
 import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
@@ -206,7 +208,7 @@ const DEATH_CARRY = 0.6;
 export const CLUTCH = { share: 0.06, delay: 0.2, seconds: 1.1, perShare: 2, most: 2.2, gap: 1.1, guard: 0.45, hurtFrom: 0.5, hurtFull: 0.25, limpFrom: 0.1, limpFull: 0.9 };
 
 /** How lame a leg looks, 0..1, by the more spent of its two pools: what wear draws on it, as a limp (`CLUTCH`). */
-export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'>, upper: GoreRegion, lower: GoreRegion): number {
+export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, upper: GoreRegion, lower: GoreRegion): number {
   if (!DevFlags.wear) return 0;
   let spent = 0;
   const upperLeft = e.limbHp.get(upper);
@@ -237,9 +239,9 @@ const SEVER_FACTOR: Record<DamageType, number> = {
 export const WearTuning = { step: 0.5, headStep: 0.22, headMost: 0.65, trunk: 0.55, trunkMost: 0.7 };
 
 /** A region's pool when whole, as `EnemyManager` fills it. */
-function wholePool(e: Pick<Enemy, 'maxHealth' | 'def'>, region: GoreRegion): number {
+function wholePool(e: Pick<Enemy, 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, region: GoreRegion): number {
   if (region === 'head') return e.def.headPoolFixed ? e.def.headPool : e.maxHealth * e.def.headPool;
-  return e.maxHealth * e.def.limbFrac * (LIMB_SIZE[region] ?? 1);
+  return e.maxHealth * e.def.limbFrac * limbPoolSize(e, region);
 }
 
 /** Damage types that ignore where they land. */
@@ -256,9 +258,11 @@ const REGION_BONE: Record<GoreRegion, number> = {
   head: B.head, chest: B.chest, abdomen: B.spine,
   armL: B.upperArmL, forearmL: B.foreArmL, armR: B.upperArmR, forearmR: B.foreArmR,
   legL: B.thighL, shinL: B.shinL, legR: B.thighR, shinR: B.shinR,
+  handL: B.handL, handR: B.handR, footL: B.footL, footR: B.footR,
 };
 
-const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', forearmR: 'armR', shinL: 'legL', shinR: 'legR' };
+const END_PARENT: Partial<Record<GoreRegion, GoreRegion>> = { handL: 'forearmL', handR: 'forearmR', footL: 'shinL', footR: 'shinR' };
+const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', forearmR: 'armR', shinL: 'legL', shinR: 'legR', handL: 'armL', handR: 'armR', footL: 'legL', footR: 'legR' };
 
 /** A killing round of this much damage or more is a severe headshot. Below it he keeps his head, with a hole in it. */
 const HEAD_BURST_DAMAGE = 40;
@@ -412,10 +416,10 @@ const _strength: LimbStrength = { legL: 1, legR: 1, armL: 1, armR: 1, trunk: 1, 
 const _turn = new THREE.Vector3();
 
 /** What is left of a limb's pool, as strength: whole until `POOL_WEAK_FROM` of it is gone, nothing when all of it is. */
-function poolStrength(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'>, region: GoreRegion): number {
+function poolStrength(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, region: GoreRegion): number {
   const left = e.limbHp.get(region);
   if (left === undefined) return 1;
-  const whole = e.maxHealth * e.def.limbFrac * (LIMB_SIZE[region] ?? 1);
+  const whole = e.maxHealth * e.def.limbFrac * limbPoolSize(e, region);
   return 1 - smoothstep(POOL_WEAK_FROM, 1, 1 - left / whole);
 }
 
@@ -468,7 +472,7 @@ export function deathVelocity(e: Enemy, out: THREE.Vector3, now = Number.NaN): T
  */
 function pushesUp(e: Enemy): boolean {
   const s = e.char.severed;
-  if (s.has('armL') || s.has('armR') || s.has('forearmL') || s.has('forearmR') || s.has('legL') || s.has('legR') || s.has('shinL') || s.has('shinR')) return false;
+  if (s.has('armL') || s.has('armR') || s.has('forearmL') || s.has('forearmR') || s.has('legL') || s.has('legR') || s.has('shinL') || s.has('shinR') || s.has('handL') || s.has('handR') || s.has('footL') || s.has('footR')) return false;
   const c = e.char;
   return !c.isFractured(B.upperArmL) && !c.isFractured(B.foreArmL) && !c.isFractured(B.upperArmR) && !c.isFractured(B.foreArmR)
     && !c.isFractured(B.thighL) && !c.isFractured(B.shinL) && !c.isFractured(B.thighR) && !c.isFractured(B.shinR);
@@ -681,6 +685,7 @@ export class DamageModel {
     this.told = told;
     try {
       let region: GoreRegion = d.region ?? 'chest';
+      if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
       if (e.def.wholeLimbs) region = WHOLE_LIMB[region] ?? region;
       const blast = this.blastTold(told);
       if (blast) this.blastShown(e, d, blast);
@@ -729,6 +734,7 @@ export class DamageModel {
     }
 
     let region: GoreRegion = d.region ?? 'chest';
+    if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
     if (e.def.wholeLimbs) region = WHOLE_LIMB[region] ?? region;
 
     // A tank going up is the host's blast: a guest hears of it as the kill and the explosion.
@@ -1172,12 +1178,35 @@ export class DamageModel {
     } else if (region === 'chest' || region === 'abdomen') char.addWear(region, share, kind, WearTuning.trunkMost);
   }
 
-  private spendLimb(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult): void {
-    if (!e.limbHp.has(region) || region === 'head' || e.char.severed.has(region)) return;
-    const hit = d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * this.rules(e).limbWear;
+  /** Keep the old blast and melee thresholds in units of the current pool. */
+  private legacyLimbSpend(e: Enemy, region: GoreRegion, hit: number): number {
+    return hit * limbPoolSize(e, region) / (LIMB_SIZE[region] ?? 1);
+  }
+
+  private spendLimb(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult, lethal = false): void {
+    const current = e.limbHp.get(region);
+    if (current === undefined || region === 'head' || e.char.severed.has(region)) return;
+    const joints = usesJointLimbPools(e) && isLimbRound(d);
+    const factionWear = this.rules(e).limbWear;
+    const wear = joints ? Math.max(factionWear, 0.7) : factionWear;
+    const raw = d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * wear;
+    const hit = joints ? raw : this.legacyLimbSpend(e, region, raw);
     if (hit <= 0) return;
-    // A guest keeps count and cuts nothing: the limb comes off when the host says it did.
-    if (this.spendPool(e, region, hit, d) <= 0 && this.facts) this.sever(e, region, d, res);
+    // A guest counts wear. The host decides what comes off or strips, including on the killing shot.
+    const left = lethal && !joints ? current - hit : this.spendPool(e, region, hit, d);
+    if (left > 0 || !this.facts) return;
+    const char = e.char;
+    const bone = d.bone;
+    const cut = joints && bone !== undefined && char.rig.bones[bone]?.region === region && char.strippedLimbs
+      ? limbCut(char, bone, d, hit, wholePool(e, region), this.w.ctx.time.frame ?? this.w.ctx.time.elapsed)
+      : region;
+    if (cut === 'strip') {
+      if (this.w.ctx.gore.stripLimb?.(char, d)) this.w.ctx.events.emit('enemy:stripped', { enemy: e, damage: d });
+    } else if (cut) {
+      this.sever(e, cut, d, res);
+      // Choosing the joint at the far end leaves the struck segment on the body with its own pool.
+      if (cut !== region && char.severed.has(cut)) e.limbHp.set(region, wholePool(e, region));
+    }
   }
 
   /** An explosive hit with no ring to answer to, a rocket's own contact or a boss in a blast, works the limb pools. */
@@ -1187,7 +1216,7 @@ export class DamageModel {
     const region = pick(BLAST_LIMBS);
     if (e.limbHp.has(region) && !e.char.severed.has(region)) {
       const hit = d.amount * (d.severMult ?? 1) * SEVER_FACTOR.explosive * rules.limbWear;
-      if (this.spendPool(e, region, hit, d) <= 0) this.sever(e, region, d, res);
+      if (this.spendPool(e, region, this.legacyLimbSpend(e, region, hit), d) <= 0) this.sever(e, region, d, res);
     }
   }
 
@@ -1205,6 +1234,7 @@ export class DamageModel {
       const r = cut.regions[i]!;
       e.limbHp.delete(r);
       res?.severed.push(r);
+      if (i > 0 && END_PARENT[r]) continue;
       // Decided here, or the shooter's own cut on a guest. A cut a teammate made is not this player's news.
       if (this.facts || this.mine) ctx.events.emit('enemy:severed', i === 0 ? { enemy: e, region: r, damage: d, cut: at } : { enemy: e, region: r, damage: d });
     }
@@ -1263,12 +1293,12 @@ export class DamageModel {
     if (e.def.machine) return;
     const s = e.char.severed;
     const m = e.maim;
-    const legL = s.has('legL') || s.has('shinL');
-    const legR = s.has('legR') || s.has('shinR');
+    const legL = s.has('legL') || s.has('shinL') || s.has('footL');
+    const legR = s.has('legR') || s.has('shinR') || s.has('footR');
     const c = e.char;
     const body = this.m.outpost?.wounds.bodyOf(e) ?? null;
-    const armL = s.has('armL') || s.has('forearmL') || c.isFractured(B.upperArmL) || c.isFractured(B.foreArmL) || (body?.armL ?? false) || (body?.handL ?? false);
-    const armR = s.has('armR') || s.has('forearmR') || c.isFractured(B.upperArmR) || c.isFractured(B.foreArmR) || (body?.armR ?? false) || (body?.handR ?? false);
+    const armL = s.has('armL') || s.has('forearmL') || s.has('handL') || c.isFractured(B.upperArmL) || c.isFractured(B.foreArmL) || (body?.armL ?? false) || (body?.handL ?? false);
+    const armR = s.has('armR') || s.has('forearmR') || s.has('handR') || c.isFractured(B.upperArmR) || c.isFractured(B.foreArmR) || (body?.armR ?? false) || (body?.handR ?? false);
     m.legs = (legL ? 0 : 1) + (legR ? 0 : 1);
     // A broken leg still drags along. Crawling is for a body that has lost the legs, which the animator can see.
     if (m.legs > 1 && (c.isFractured(B.thighL) || c.isFractured(B.shinL) || c.isFractured(B.thighR) || c.isFractured(B.shinR))) m.legs = 1;
@@ -1418,7 +1448,8 @@ export class DamageModel {
     if (facing > -0.35) return false;
     // Shots at the exposed gun arm or the legs below the rim still land.
     const region = d.region;
-    if (region === 'armR' || region === 'forearmR' || region === 'shinL' || region === 'shinR') return false;
+    if (region === 'armR' || region === 'forearmR' || region === 'handR'
+      || region?.startsWith('shin') || region?.startsWith('foot')) return false;
     // An armour-piercing dart goes through the shield as it does a plate, and lands on the man behind it.
     if (d.armorPiercing) {
       this.w.ctx.audio.play('sabot_shield_pierce', { position: d.point, pitchJitter: 0.04 });
@@ -1445,7 +1476,7 @@ export class DamageModel {
       ctx.audio.play('riot_shield_hit', { position: d.point, volume: heavy ? 1.35 : 1.2, pitch: heavy ? 0.68 : 0.74, pitchJitter: 0.05 });
       ctx.fx.sparks?.(d.point, _n, heavy ? 22 : 16, 0xffe4a8);
       ctx.fx.impact?.(d.point, _n, 'metal', heavy ? 1.45 : 1.2);
-      const left = this.spendPool(e, 'armL', d.amount * (heavy ? 0.65 : 0.45), d);
+      const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (heavy ? 0.65 : 0.45)), d);
       if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
       if (e.alive && !e.downed) {
         e.shieldBroken = openFor;
@@ -1470,7 +1501,7 @@ export class DamageModel {
     e.char.anim.flinch(B.upperArmL, d.dir, 0.3);
     if (d.type === 'explosive' || d.amount >= 40) e.char.anim.play('block', 1.4);
     // Sustained fire batters the arm behind the shield: enough of it and the arm goes, shield and all.
-    const left = this.spendPool(e, 'armL', d.amount * (d.type === 'explosive' ? 0.35 : 0.22), d);
+    const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (d.type === 'explosive' ? 0.35 : 0.22)), d);
     if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
     this.emitHit(e, d, res);
   }
@@ -1506,10 +1537,7 @@ export class DamageModel {
   private lethal(e: Enemy, d: DamageInfo, res: DamageResult, region: GoreRegion, severNow: boolean, blast: BlastRoll | null = null): DamageResult {
     res.killed = true;
     // A vaporizing kill burns the whole of him: no limb is thrown off first, to lie there bleeding.
-    if (severNow && !d.vaporize && region !== 'head' && e.limbHp.has(region)) {
-      const left = (e.limbHp.get(region) ?? 0) - d.amount * (d.severMult ?? 1) * SEVER_FACTOR[d.type] * this.rules(e).limbWear;
-      if (left <= 0) this.sever(e, region, d, res);
-    }
+    if (severNow && !d.vaporize) this.spendLimb(e, region, d, res, true);
     this.kill(e, d, region, res, blast);
     this.emitHit(e, d, res);
     return res;
@@ -1854,8 +1882,8 @@ export class DamageModel {
     if (seen.lod !== 0 || !seen.inView || seen.dist > SWAY.range) return;
     if (this.swayCount >= SWAY.max && !this.swaying.includes(e)) return;
     if (!this.swaying.includes(e)) this.swaying.push(e);
-    const arm = region.startsWith('arm') || region.startsWith('forearm');
-    const leg = region.startsWith('leg') || region.startsWith('shin');
+    const arm = region.startsWith('arm') || region.startsWith('forearm') || region.startsWith('hand');
+    const leg = region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
     if (arm) anim.sway(region.endsWith('L') ? 'armL' : 'armR', d.dir, size, bone);
     else if (region === 'head') anim.sway('head', d.dir, size, bone);
     else anim.sway('trunk', d.dir, leg ? size * SWAY.legShare : size, leg ? B.spine : bone);
@@ -1863,7 +1891,7 @@ export class DamageModel {
 
   /** A round shakes his aim, and puts back the wind-up of an attack he is in the middle of (`SPOIL` in reactions.ts). */
   private spoilAim(e: Enemy, region: GoreRegion, size: number, share: number, stopped: boolean): void {
-    const add = shakenBy((region === 'armR' || region === 'forearmR') && e.maim.gunArm, size, share, stopped);
+    const add = shakenBy((region === 'armR' || region === 'forearmR' || region === 'handR') && e.maim.gunArm, size, share, stopped);
     e.shaken = Math.min(1, e.shaken + add);
     if (e.attackPhase !== 'windup' || e.attackLate >= SPOIL.late) return;
     const late = Math.min(SPOIL.late - e.attackLate, SPOIL.late * Math.min(1, add));

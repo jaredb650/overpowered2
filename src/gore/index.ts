@@ -14,6 +14,7 @@ import {
   type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { isLimbRound, limbCut } from './limbDamage';
 import { clamp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
@@ -1739,6 +1740,18 @@ export class Gore implements GoreSystem {
   // Severing
   // -------------------------------------------------------------------------------------------
 
+  stripLimb(char: CharacterInstance, damage: DamageInfo): boolean {
+    const bone = damage.bone;
+    const strips = char.strippedLimbs;
+    if (bone === undefined || !strips || strips.has(bone) || char.rig.bones[bone]?.distalJoint === undefined
+      || char.severed.has(char.rig.bones[bone]!.region)) return false;
+    strips.set(bone, this.ctx.time.frame ?? this.ctx.time.elapsed);
+    if (WoundTuning.level > 0 && !this.fire.sooted(char)) {
+      char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir: damage.dir, radius: 0.075, depth: 0.06, ragged: 1 });
+    }
+    return true;
+  }
+
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
     const info = rigInfo(char.rig);
     const bone = info.severBone.get(region);
@@ -1762,6 +1775,8 @@ export class Gore implements GoreSystem {
     const stump = new THREE.Vector3().setFromMatrixPosition(char.bones[bone]!.matrixWorld);
     const piece = this.takePiece(char, bone);
     markSubtree(info, bone, _mask);
+    const absent = body?.skip ?? _skip;
+    for (let i = bone + 1; i < info.count; i++) if (absent[i] === 1) _mask[i] = 0;
     if (body?.rag) {
       this.wake(body);
       // Prune stakes and pending pins attached to bones about to be severed so wake/updatePins never touch removed parts.
@@ -3220,7 +3235,9 @@ export class Gore implements GoreSystem {
       // Damage on a bone counts toward the nearest severable joint at or above it.
       const defs = char.rig.bones;
       let b = hit.bone;
-      while (b >= 0 && !defs[b]!.severable) b = defs[b]!.parent;
+      while (b >= 0 && (!defs[b]!.severable || (!isLimbRound(damage) && /^(hand|foot)[LR]$/.test(defs[b]!.region)))) {
+        b = defs[b]!.parent;
+      }
       const dmgSlot = b >= 0 ? b : hit.bone;
       const head = b >= 0 && defs[b]!.region === 'head';
       const sameFramePartial = head && target.partialHeadAt === this.ctx.time.elapsed;
@@ -3242,7 +3259,15 @@ export class Gore implements GoreSystem {
         this.headshot(char, damage, undefined, canPartial && Math.random() < partialChance ? 'partial' : 'burst');
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {
         target.damage[dmgSlot] = 0;
-        this.sever(char, defs[b]!.region, damage);
+        const jointRules = DevFlags.limbRules && !machine && canCrawl(char) && isLimbRound(damage);
+        const cut = jointRules
+          ? limbCut(char, b, damage, damage.amount * (damage.severMult ?? 1), lasts, this.ctx.time.frame ?? this.ctx.time.elapsed)
+          : defs[b]!.region;
+        if (cut) {
+          if (jointRules) damage.bone = hit.bone;
+          if (cut === 'strip') this.stripLimb(char, damage);
+          else this.sever(char, cut, damage);
+        }
       }
       // A downed living enemy is still the damage model's to open. Dead bodies keep the same accumulated trunk impacts.
       if (!target.down && !machine && DevFlags.torsoRules && DevFlags.gibbing

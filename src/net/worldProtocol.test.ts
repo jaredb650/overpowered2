@@ -3,7 +3,7 @@ import { CHUNK_BYTES, CHUNK_RECORDS, ChunkReader, ChunkWriter, ENEMY_IDS, FAR_EV
   decodeChunk, dueOn, encodeChunk, encodeRoster, intervalOf, keyOn, tierOf, unwrap, wireEnemy, type EnemyFrame } from './worldProtocol';
 
 const enemy = (uid = 1): EnemyFrame => ({ uid, id: 'husk', position: [1.25, -2, 30], velocity: [2.25, 0, -1.5], yaw: 0.75,
-  health: 13, maxHealth: 100, armor: 45, flags: 9, animation: 2, severed: 1 << 7, plates: 255, posture: 'handsUp',
+  health: 13, maxHealth: 100, armor: 45, flags: 9, animation: 2, severed: (1 << 7) | (15 << 11), plates: 255, posture: 'handsUp',
   full: true, tier: 1, legs: 1, rising: true, aiming: true, target: 3 });
 
 describe('enemy snapshot chunks', () => {

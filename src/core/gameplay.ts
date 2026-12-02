@@ -1101,6 +1101,7 @@ declare module './contracts' {
     'enemy:spawned': { enemy: EnemyInstance };
     'enemy:hit': { enemy: EnemyInstance; damage: DamageInfo; result: DamageResult };
     'enemy:killed': KillEvent;
+    'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
 

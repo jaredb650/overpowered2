@@ -41,7 +41,7 @@
  */
 import type { EnemyId, WavePhase } from '../../core/gameplay';
 import { UNRELIABLE_SAFE_BYTES } from '../room';
-import { ENEMY_IDS, type Vec } from './wire';
+import { ENEMY_IDS, REGIONS, type Vec } from './wire';
 
 export const SNAPSHOT_MAGIC = 0xc204;
 /** The host's send tick, ms: near enemies go every tick (20 a second). */
@@ -308,7 +308,7 @@ export class ChunkReader {
     if (e.full) {
       e.id = v.getUint8(o + 27); e.plates = v.getUint8(o + 28);
       e.posture = Math.min(POSTURES.length - 1, v.getUint8(o + 29));
-      e.severed = v.getUint16(o + 30, true) & 2047;
+      e.severed = v.getUint16(o + 30, true) & ((1 << REGIONS.length) - 1);
       e.health = v.getFloat32(o + 32, true); e.maxHealth = v.getFloat32(o + 36, true); e.armor = v.getFloat32(o + 40, true);
     }
     this.at = o + (e.full ? FULL_BYTES : MOTION_BYTES);

@@ -760,10 +760,10 @@ export class WoundSystem {
   private stumpBleed(e: Enemy): number {
     const s = e.char.severed;
     let stumps = 0;
-    if (s.has('legL') || s.has('shinL')) stumps++;
-    if (s.has('legR') || s.has('shinR')) stumps++;
-    if (s.has('armL') || s.has('forearmL')) stumps++;
-    if (s.has('armR') || s.has('forearmR')) stumps++;
+    if (s.has('legL') || s.has('shinL') || s.has('footL')) stumps++;
+    if (s.has('legR') || s.has('shinR') || s.has('footR')) stumps++;
+    if (s.has('armL') || s.has('forearmL') || s.has('handL')) stumps++;
+    if (s.has('armR') || s.has('forearmR') || s.has('handR')) stumps++;
     return stumps * STUMP_BLEED;
   }
 
@@ -776,11 +776,13 @@ export class WoundSystem {
       b.condition = 'wounded';
       this.announce(e, 'wounded');
     }
-    if (region.startsWith('leg') || region.startsWith('shin')) {
+    if (region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot')) {
       b.legGone = true;
       this.floor(s, b);
     } else if (region.startsWith('arm') || region.startsWith('forearm')) {
       this.loseLimb(s, b, region.endsWith('L') ? 1 : -1, 'arm');
+    } else if (region.startsWith('hand')) {
+      this.loseLimb(s, b, region.endsWith('L') ? 1 : -1, 'hand');
     }
   }
 }

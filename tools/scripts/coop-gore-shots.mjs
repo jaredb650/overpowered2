@@ -35,7 +35,7 @@ const CASES = {
   shotgunPointBlank: { gun: 'shotgun', kind: 'trooper', range: 2.2, hold: 60, settle: 1500, bullets: true, dies: true },
   explosive: { gun: 'rocket', kind: 'husk', range: 11, hold: 60, settle: 2200, dies: true },
   sword: { gun: 'sword', kind: 'husk', range: 1.9, hold: 120, settle: 1800, dies: true },
-  limb: { gun: 'shotgun', kind: 'trooper', range: 3, aim: 'legL', hold: 60, settle: 1600, health: 6000, pools: 1, bullets: true, severs: true },
+  limb: { gun: 'ultramag', kind: 'trooper', range: 5, aim: 'footL', hold: 60, settle: 1600, health: 6000, pools: 1, bullets: true, severs: true },
   headshotKill: { gun: 'harrow', kind: 'husk', range: 8, aim: 'head', hold: 60, settle: 1500, health: 30, bullets: true, dies: true, head: true },
 };
 
@@ -142,8 +142,7 @@ async function shoot(page, uid, region, hold, sleep) {
       if (index >= 0) {
         enemy.char.root.updateMatrixWorld(true);
         target = new V().setFromMatrixPosition(enemy.char.bones[index].matrixWorld);
-        // A bone's origin is its joint: a little down the thigh, the middle of the skull.
-        if (region.startsWith('leg')) target.y -= 0.18;
+        if (region.startsWith('foot')) enemy.char.bones[index].localToWorld(target.set(0, -0.04, 0.11));
         if (region === 'head') target.y += 0.08;
       }
     }

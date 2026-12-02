@@ -202,7 +202,7 @@ export class Claims implements WorldModule {
     const body = enemy as Enemy;
     const region = damage.region ?? 'chest';
     const facing = Math.sin(enemy.yaw) * damage.dir.x + Math.cos(enemy.yaw) * damage.dir.z;
-    const shield = body.shield && facing <= -0.35 && !['armR', 'forearmR', 'shinL', 'shinR'].includes(region);
+    const shield = body.shield && facing <= -0.35 && !['armR', 'forearmR', 'handR', 'shinL', 'shinR', 'footL', 'footR'].includes(region);
     const plate = body.plates.find(plate => plate.hp > 0 && plate.spec.regions.includes(region)
       && (!plate.spec.facing || (facing > 0) === (plate.spec.facing === 'back')));
     const flags = this.replicas.flags(enemy.uid);
