@@ -21,9 +21,11 @@ function world(hosting: boolean) {
   const radialListeners = new Set<(center: THREE.Vector3, radius: number, strength: number) => void>();
   let side: (packet: unknown) => void = () => {};
   const sendSide = vi.fn<(kind: number, value: unknown, to?: string) => void>();
-  const ctx = { time, physics: { radialListeners }, progression: { driveables: { vehicles, spawn } } };
+  const send = vi.fn<(event: WorldEvent) => void>();
+  const raycast = vi.fn(() => ({}));
+  const ctx = { time, physics: { radialListeners, raycast }, progression: { driveables: { vehicles, spawn } } };
   const w = {
-    ctx, hosting, ready: true, side: (_: number, read: typeof side) => { side = read; },
+    ctx, hosting, ready: true, send, side: (_: number, read: typeof side) => { side = read; },
     sendSide: (kind: number, packet: unknown, to?: string) => sendSide(kind, structuredClone(packet), to),
     session: { lobby: { me: { slot: hosting ? 0 : 1 } } },
   } as unknown as WorldContext;
@@ -53,10 +55,31 @@ function world(hosting: boolean) {
     return vehicle;
   }
   const bodies = new DriveBodies(w);
-  return { w, scene, bodies, time, vehicles, sendSide, radialListeners, hear: (packet: unknown) => side(packet) };
+  return { w, scene, bodies, time, vehicles, spawn, send, sendSide, radialListeners, hear: (packet: unknown) => side(packet) };
 }
 
 describe('riderless vehicle snapshots', () => {
+  it('introduces a guest-staged parked hull once and adopts the existing guest model', () => {
+    const host = world(true), guest = world(false);
+    const local = guest.spawn('moto', new THREE.Vector3(4, 0, 0));
+    guest.bodies.update(0.016);
+    const event = guest.send.mock.lastCall![0] as Extract<WorldEvent, { t: 'drvstage' }>;
+    expect(event).toMatchObject({ t: 'drvstage', id: 'moto' });
+    host.bodies.stage(event.v, 2, 'moto', null, event.p, new THREE.Vector3());
+    host.bodies.stage(event.v, 1, 'moto', null, event.p, new THREE.Vector3(200, 0, 0));
+    expect(host.vehicles).toHaveLength(0);
+    host.bodies.stage(event.v, 1, 'moto', null, event.p, new THREE.Vector3());
+    host.bodies.stage(event.v, 1, 'moto', null, event.p, new THREE.Vector3());
+    expect(host.vehicles).toHaveLength(1);
+    host.bodies.update(0.016);
+    guest.hear(host.sendSide.mock.lastCall![1]);
+    expect(guest.vehicles).toEqual([local]);
+    expect(local.coopParkedReplica).toBe(true);
+    guest.time.realElapsed += 2;
+    guest.bodies.update(0.016);
+    expect(guest.send).toHaveBeenCalledOnce();
+  });
+
   it('reuses the hull identity across dismount, relays the host motion, and ignores reordered state', () => {
     const host = world(true), guest = world(false);
     const key = 0x2000001;

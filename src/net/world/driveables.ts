@@ -41,6 +41,8 @@ class Rate {
 export type DriveablesEvent =
   /** 15 Hz pose of a player's occupied driveable vehicle (`p`: 13 numbers from `DriveableVehicle.wirePose`). */
   | { t: 'drv'; slot?: number; id: string; pool?: string; p: number[]; v?: number }
+  /** Guest places a vehicle before it has a driver. The host takes over its parked state. */
+  | { t: 'drvstage'; id: string; v: number; p: number[]; pool?: string }
   /** Reliable exit from a driveable vehicle (also releases/repositions any Badlands Motor Pool slot, or triggers crew promotion). */
   | { t: 'drvx'; slot?: number; pool?: string; p?: Vec; y?: number; dead?: 1; v?: number; m?: number[]; vel?: Vec }
   /** Visual FX for remote vehicle hitscan tracers, Particle Lance rays, and IR flares. */
@@ -136,7 +138,7 @@ export class Driveables implements WorldModule {
   private readonly lastBySlot = new Map<number, { id: DriveVehicleId; pool?: string; p: number[]; v?: number }>();
   /** Multi-crew roster per vehicle driver slot: `driverSlot -> Map<seatIndex, playerSlot>`. */
   private readonly crewByDriver = new Map<number, Map<number, number>>();
-  private readonly rates = new Map<string, { pose: Rate; fx: Rate; crew: Rate; hijack: Rate }>();
+  private readonly rates = new Map<string, { pose: Rate; fx: Rate; crew: Rate; hijack: Rate; stage: Rate }>();
   private readonly poseBuf: number[] = [];
   private materials: ModelMaterials | null = null;
   private local: ActiveLocal | null = null;
@@ -149,6 +151,7 @@ export class Driveables implements WorldModule {
   constructor(private readonly w: WorldContext, private readonly enemyVehicles: Vehicles) {
     this.bodies = new DriveBodies(w);
     w.router.both('drv', (v, from, now) => this.onPose(v, from, now));
+    w.router.host('drvstage', (v, from) => this.onStage(v, from));
     w.router.both('drvx', (v, from) => this.onExit(v, from));
     w.router.both('drvf', (v, from, now) => this.onFx(v, from, now));
     w.router.both('drvs', (v, from, now) => this.onCrewEvent(v, from, now));
@@ -301,7 +304,7 @@ export class Driveables implements WorldModule {
 
   private rate(from: string) {
     let r = this.rates.get(from);
-    if (!r) this.rates.set(from, r = { pose: new Rate(), fx: new Rate(), crew: new Rate(), hijack: new Rate() });
+    if (!r) this.rates.set(from, r = { pose: new Rate(), fx: new Rate(), crew: new Rate(), hijack: new Rate(), stage: new Rate() });
     return r;
   }
 
@@ -485,6 +488,15 @@ export class Driveables implements WorldModule {
     }
 
     this.applyRemotePose(who.slot, who.peerId, value.id, pool ?? null, p, now, v);
+  }
+
+  private onStage(value: Extract<DriveablesEvent, { t: 'drvstage' }>, from: string): void {
+    const who = this.slotOf(from, undefined);
+    if (!who || !this.rate(from).stage.take(this.w.ctx.time.realElapsed * 1000, 4) || this.w.life(from).down
+      || !isDriveId(value.id) || !validHullKey(value.v) || !validHullPose(value.p)
+      || (value.pool !== undefined && typeof value.pool !== 'string')) return;
+    const peer = this.w.session.remotes.get(who.peerId);
+    this.bodies.stage(value.v, who.slot, value.id, value.pool ?? null, value.p, peer?.char?.root.position);
   }
 
   private applyRemotePose(slot: number, peerId: string, id: DriveVehicleId, pool: string | null, p: number[], now: number, key?: number): void {
@@ -1234,6 +1246,7 @@ export class Driveables implements WorldModule {
 
 export const DRIVEABLES_WIRE: WireClasses<DriveablesEvent> = {
   drv: 'latest',
+  drvstage: 'fact',
   drvx: 'fact',
   drvf: 'cosmetic',
   drvs: 'fact',

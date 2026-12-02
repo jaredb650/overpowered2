@@ -159,9 +159,11 @@ export default async function (host, { sleep, outDir }) {
 
     for (const [role, thrower, other] of sheet ? [['host', host, guest]] : [['host', host, guest], ['guest', guest, host]]) {
       progress(`${role} plants, rides and bails`);
-      const uid = await stage(host, at);
-      const id = await host.waitForFunction(uid => window.__op2.ctx.progression.driveables.vehicles.find(v => v.uid === uid)?.stickyCarrier.link?.id, uid).then(h => h.jsonValue());
-      await guest.waitForFunction(id => window.__op2.ctx.progression.driveables.vehicles.some(v => v.stickyCarrier.link?.id === id), id, { timeout: 15000 });
+      await teleport(thrower, [x - 0.3, y, z - 3.4], Math.PI);
+      const uid = await stage(thrower, at);
+      const id = await thrower.waitForFunction(uid => window.__op2.ctx.progression.driveables.vehicles.find(v => v.uid === uid)?.stickyCarrier.link?.id, uid).then(h => h.jsonValue());
+      await other.waitForFunction(id => window.__op2.ctx.progression.driveables.vehicles.some(v => v.alive && v.stickyCarrier.link?.id === id), id, { timeout: 15000 });
+      if (!sheet) check(true, `${role}: the parked bike appeared on the other screen before boarding`);
       await watch(other, [x + 8.5, y, z - 0.95], id, true);
       await watch(thrower, [x - 0.3, y, z - 3.4], id, false);
       const target = x + 26;
@@ -204,7 +206,7 @@ export default async function (host, { sleep, outDir }) {
       const hp = await until(() => Promise.all([living(host), living(guest)]), ([h, g]) => h.length < crowd.length && JSON.stringify(h) === JSON.stringify(g), sleep);
       check(hp[0].length < crowd.length && JSON.stringify(hp[0]) === JSON.stringify(hp[1]), `${role}: the blast killed the same crowd members`, hp);
       await shot(other, `${role}-after`);
-      await host.evaluate(() => window.__bike.dispose());
+      await host.evaluate(id => window.__op2.ctx.progression.driveables.vehicles.find(v => v.stickyCarrier.link?.id === id)?.dispose(), id);
       await calm(host);
       await sleep(1700);
     }

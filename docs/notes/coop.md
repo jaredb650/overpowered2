@@ -3454,6 +3454,8 @@ the real models, airframe and wreck class on both sides).
 On exit, `drvx` carries the last pose and velocity. The host runs the empty hull's physics, including coasting, falling
 and pushes from explosions. Guests smooth poses from the same unreliable world lane as the enemy snapshots. Empty hulls
 send at up to 15 Hz while moving and 2 Hz at rest. A returning guest can receive the current list on arrival.
+An empty hull staged by a guest joins the same stream after the host checks its owner, location and ground. It can be
+used for planting a charge before anyone boards it.
 
 Satchel charges and RGL sticky bombs use `loop/stick` with the hull ID and a position and facing in the body model's own
 space. The same attachment survives a change between a driven copy and a riderless hull. The host checks a guest's

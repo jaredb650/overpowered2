@@ -1,5 +1,6 @@
 /** Host-simulated player vehicles between rides. Occupied hulls keep their existing driver pose stream. */
 import * as THREE from 'three';
+import { CG } from '../../core/contracts';
 import { damp, dampAngle, wrapAngle } from '../../core/math';
 import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
 import type { DriveableManager } from '../../vehicles/drive/manager';
@@ -14,7 +15,11 @@ const IDS = Object.keys(DRIVE_VEHICLES);
 const SEAT_STRIDE = 0x1000000;
 const SEND_MOVING = 1 / 15;
 const SEND_IDLE = 0.5;
+const STAGE_RETRY = 1;
+const MAX_STAGED_PER_SEAT = 8;
 const _at = new THREE.Vector3();
+const _probe = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
 const _impulse = new THREE.Vector3();
 
 type ParkedRow = [key: number, kind: DriveVehicleId, pose: number[], pool: string | null];
@@ -64,6 +69,7 @@ export class DriveBodies {
   private readonly replicas = new Map<number, Replica>();
   private readonly rows: ParkedRow[] = [];
   private readonly hullRows = new WeakMap<DriveableVehicle, ParkedRow>();
+  private readonly stageAgain = new WeakMap<DriveableVehicle, number>();
   /** Driver claims excluded from the parked stream until the host takes the wheel back. */
   private readonly driven = new Map<number, number>();
   private readonly links;
@@ -169,15 +175,52 @@ export class DriveBodies {
     this.next = 0;
   }
 
+  /** A guest placed an empty hull before anyone drove it. Start its simulation on the host. */
+  stage(key: number, slot: number, kind: DriveVehicleId, pool: string | null, pose: number[], peer: THREE.Vector3 | undefined): void {
+    if (Math.floor(key / SEAT_STRIDE) !== slot + 1 || this.driven.has(key) || this.find(key)) return;
+    const def = DRIVE_VEHICLES[kind];
+    if (pool && (def.category !== 'jet' || pool !== `carrier.catapult.${slot}`)) return;
+    _at.set(pose[0]!, pose[1]!, pose[2]!);
+    if (!peer || peer.distanceToSquared(_at) > 100 ** 2) return;
+    _probe.copy(_at).y += 2;
+    if (!this.w.ctx.physics.raycast(_probe, DOWN, 5, CG.World)) return;
+
+    let count = 0;
+    let replaced: DriveableVehicle | undefined;
+    const clearRadius = def.category === 'jet' ? 22 : 12;
+    const manager = driveablesOf(this.w);
+    if (!manager) return;
+    for (const v of manager.vehicles) {
+      const oldKey = v.stickyCarrier.link?.id;
+      if (!v.alive || oldKey === undefined || Math.floor(oldKey / SEAT_STRIDE) !== slot + 1) continue;
+      if (!replaced && !v.occupied && !this.driven.has(oldKey) && v.poolSlot === pool
+        && (pool || v.position.distanceToSquared(_at) < clearRadius ** 2)) {
+        replaced = v;
+      } else count++;
+    }
+    if (count >= MAX_STAGED_PER_SEAT) return;
+    replaced?.dispose();
+    const vehicle = manager.spawn(kind, _at, pose[3]!, { poolSlot: pool });
+    this.link(key, kind, vehicle.stickyCarrier);
+    this.next = 0;
+  }
+
   update(dt: number): void {
     const vehicles = this.vehicles();
     const slot = this.w.session.lobby.me?.slot;
     if (!vehicles || slot === undefined) return;
+    const now = this.w.ctx.time.realElapsed;
     let moving = false;
     for (const v of vehicles) {
       if (!v.alive || v.isRemoteDriven || v.remoteHidden) continue;
-      this.identify(v, slot);
-      if (!v.occupied && v.velocity.lengthSq() > 0.001) moving = true;
+      const key = this.identify(v, slot);
+      if (v.occupied) continue;
+      if (v.velocity.lengthSq() > 0.001) moving = true;
+      if (!this.w.hosting && this.w.ready && !v.coopParkedReplica && key !== undefined
+        && Math.floor(key / SEAT_STRIDE) === slot + 1 && now >= (this.stageAgain.get(v) ?? 0)) {
+        this.stageAgain.set(v, now + STAGE_RETRY);
+        this.w.send({ t: 'drvstage', id: v.def.id, v: key, p: v.wirePose([]), ...(v.poolSlot ? { pool: v.poolSlot } : {}) });
+      }
     }
     for (const [key, link] of this.links) {
       if (link.current && !link.current.root.parent && !this.driven.has(key)) {
@@ -195,7 +238,6 @@ export class DriveBodies {
       }
       return;
     }
-    const now = this.w.ctx.time.realElapsed;
     for (const [key, r] of this.replicas) {
       if (r.vehicle.occupied || this.driven.has(key)) continue;
       if (!r.vehicle.alive) {
