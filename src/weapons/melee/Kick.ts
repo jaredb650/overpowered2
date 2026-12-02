@@ -1043,6 +1043,7 @@ export class Kick {
         this.combat.feel.stop(0.045, true);
         c.hud.hitMarker('armor');
         c.hud.callout?.('GRENADE PUNTED');
+        c.events.emit('player:punt', { position: batted });
       }
     }
 

@@ -33,6 +33,7 @@ import { cardinal, listener } from './radio';
 import { personalityOf, type Personality } from './personality';
 import { conditionOf, type SpeakerCondition } from './condition';
 import { tickStates } from './states';
+import { Noticing } from './notice';
 
 /** Metres within which men shout to each other; beyond it, the radio. */
 export const SHOUT_RANGE = 20;
@@ -63,6 +64,7 @@ type Role = 'a' | 'b' | 'c';
 const ABLE: readonly SpeakerCondition[] = ['fine', 'hurt', 'armless'];
 const HANDS: readonly SpeakerCondition[] = ['fine', 'hurt'];
 const DOWN: readonly SpeakerCondition[] = ['down', 'dying'];
+const FINE: readonly SpeakerCondition[] = ['fine'];
 /**
  * Every step's concept, the conditions a man cast for it can be in, and the channels it is said on. The engine only casts a man
  * whose condition has a row for the step (`Comms.canSay`), so this is what the rows must cover: a test picks a line for every
@@ -113,6 +115,24 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   reloadAgainReply: { conds: HANDS, channels: ['shout'] },
   revengeAnswer: { conds: ABLE, channels: ['shout'] },
   resume: { conds: ABLE, channels: ['shout'] },
+  // Stage 3: noticing (chatter/notice.ts). The questions and remarks are only for a man who is Fine.
+  notice: { conds: ABLE, channels: ['shout'] },
+  gearSwitch: { conds: ABLE, channels: ['shout'] },
+  noticeAsk: { conds: FINE, channels: ['shout'] },
+  noticeAnswer: { conds: FINE, channels: ['shout'] },
+  noticeAfter: { conds: FINE, channels: ['shout'] },
+  radioNotice: { conds: ABLE, channels: ['radio'] },
+  radioNoticeReply: { conds: ABLE, channels: ['radio'] },
+  radioNoticeMore: { conds: ABLE, channels: ['radio'] },
+  gearBack: { conds: ABLE, channels: ['shout'] },
+  gearBackReply: { conds: FINE, channels: ['shout'] },
+  gearCount: { conds: ABLE, channels: ['shout'] },
+  gearCountReply: { conds: FINE, channels: ['shout'] },
+  coopCount: { conds: ABLE, channels: ['shout'] },
+  coopCountReply: { conds: ABLE, channels: ['shout'] },
+  coopSame: { conds: ABLE, channels: ['shout'] },
+  coopSameReply: { conds: FINE, channels: ['shout'] },
+  recruitSorry: { conds: ['captive'], channels: ['shout'] },
 };
 
 /** One line of a running conversation. `pick` chooses its concept when it comes due, or null to skip it. */
@@ -131,15 +151,31 @@ interface Step {
   /** For the sound-off: this step's own speaker or dead man. */
   who: Soldier | null;
   dead: DeadSnap | null;
+  /** This step's own channel, over the conversation's (a squad's shouted talk relayed on the radio). */
+  channel: 'radio' | 'shout' | null;
+  /** Waits for something to happen ("...Amend that." after the howitzer goes off), at most `waitMax` seconds, else skipped. */
+  waitFor: ((c: Convo) => boolean) | null;
+  waitMax: number;
+  /** His personality's own row wins over the shared ones (rules.ts `personal`): the noticing answers. */
+  personal: boolean;
+  /** Seconds this step waits for its squad's turn before it is left out (`STEP_WAIT` when 0). */
+  patience: number;
+  /** The line the rest hangs on (a report, a sighting): left out, the conversation ends rather than answer nothing. */
+  essential: boolean;
 }
 
 export type ConvoId =
   | 'rescueGo' | 'rescueDrag' | 'rescueTreat' | 'rescueUp' | 'rescueStable' | 'rescuerKilled' | 'patientDied' | 'saviorDied' | 'savedDied'
   | 'helmetCheck' | 'ownGoal' | 'fragKilled' | 'atFeet' | 'flashed' | 'backBlast'
-  | 'where' | 'lost' | 'soundOff' | 'pushback' | 'reloadAgain' | 'revenge';
+  | 'where' | 'lost' | 'soundOff' | 'pushback' | 'reloadAgain' | 'revenge'
+  // Stage 3, noticing (chatter/notice.ts).
+  | 'notice' | 'noticeRadio' | 'gearBack' | 'gearCount' | 'coopCount' | 'coopSame';
 
 /** Funny ones keep the 25 s gap. */
-const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>(['helmetCheck', 'ownGoal', 'atFeet', 'flashed', 'backBlast', 'pushback', 'reloadAgain']);
+const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>([
+  'helmetCheck', 'ownGoal', 'atFeet', 'flashed', 'backBlast', 'pushback', 'reloadAgain',
+  'notice', 'noticeRadio', 'gearBack', 'gearCount', 'coopCount', 'coopSame',
+]);
 /** Not cut by an urgent line: they are the urgent business. */
 const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled']);
 /**
@@ -150,9 +186,10 @@ const WEIGHT: Readonly<Record<ConvoId, number>> = {
   atFeet: 0, helmetCheck: 1, flashed: 1, backBlast: 1, pushback: 1, reloadAgain: 1, revenge: 1,
   ownGoal: 2, where: 2, lost: 2, soundOff: 2, saviorDied: 2, savedDied: 2,
   rescueGo: 3, rescueDrag: 3, rescueTreat: 3, rescueUp: 3, rescueStable: 3, rescuerKilled: 3, patientDied: 3, fragKilled: 3,
+  notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1,
 };
 
-class Convo {
+export class Convo {
   id: ConvoId = 'rescueGo';
   live = false;
   a: Soldier | null = null;
@@ -173,6 +210,13 @@ class Convo {
   /** What happened since it started, for the branches. */
   readonly seen: Record<string, boolean> = {};
   readonly slots: Record<string, string> = {};
+  /** The noticing's subject (a fact name: 'sword', 'airstrike', 'napalm'), passed to every step as a fact. */
+  subject = '';
+  /** When the current step began waiting for its `waitFor`. */
+  holdFrom = -1;
+  /** Lines said so far, and which opening this is (a slot is reused): the noticing checks its report was said. */
+  said = 0;
+  serial = 0;
 
   get funny(): boolean {
     return FUNNY.has(this.id);
@@ -188,6 +232,8 @@ class Convo {
     this.waitFrom = -1;
     this.resume = false;
     this.reach = SHOUT_RANGE * 1.25;
+    this.subject = '';
+    this.holdFrom = -1;
     for (const k in this.seen) delete this.seen[k];
     for (const k in this.slots) delete this.slots[k];
   }
@@ -206,6 +252,12 @@ class Convo {
     s.viewA = opts.viewA ?? false;
     s.who = opts.who ?? null;
     s.dead = opts.dead ?? null;
+    s.channel = opts.channel ?? null;
+    s.waitFor = opts.waitFor ?? null;
+    s.waitMax = opts.waitMax ?? 0;
+    s.personal = opts.personal ?? false;
+    s.patience = opts.patience ?? 0;
+    s.essential = opts.essential ?? false;
   }
 
   role(r: Role): Soldier | null {
@@ -214,7 +266,7 @@ class Convo {
 }
 
 function blankStep(): Step {
-  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, dead: null };
+  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false };
 }
 
 interface Thrown {
@@ -234,7 +286,10 @@ const NO_FLAGS: Record<string, boolean> = {};
 
 export class Conversations {
   private readonly pool: Convo[] = Array.from({ length: MAX_CONVOS }, () => new Convo());
+  /** The facts a subject's step is said with, reused. */
+  private readonly subjectFlags: Record<string, boolean> = {};
   private nextFunnyAt = 0;
+  private serial = 0;
   private readonly lineTimes = new Float64Array(PER_MINUTE).fill(-Infinity);
   private lineHead = 0;
   /** Our own line in the air: the urgent-line listener ignores it. */
@@ -254,8 +309,13 @@ export class Conversations {
   private lostAnyAt = -99;
   /** Lines this engine has said, by conversation, for the debug overlay and the tests. */
   readonly log: { id: ConvoId; kind: CommsKind; at: number }[] = [];
+  /** Conversations opened, and when, and whether they were light funny ones (the tests read the gap from this). */
+  readonly opened: { id: ConvoId; at: number; light: boolean }[] = [];
+  /** Stage 3: what the men notice of the player's gear and tricks. */
+  readonly notice: Noticing;
 
-  constructor(private readonly comms: Comms, private readonly w: AiWorld) {
+  constructor(readonly comms: Comms, readonly w: AiWorld) {
+    this.notice = new Noticing(this, w);
     const events = w.ctx.events;
     events.on('comms:line', line => this.heardLine(line));
     events.on('enemy:killed', k => {
@@ -269,7 +329,7 @@ export class Conversations {
     return isGuest(this.w.ctx);
   }
 
-  private get o(): Outpost | null {
+  get o(): Outpost | null {
     return this.w.enemies.outpost ?? null;
   }
 
@@ -290,6 +350,8 @@ export class Conversations {
     this.whereAt.clear();
     this.whereAnyAt = this.lostAnyAt = -99;
     this.log.length = 0;
+    this.opened.length = 0;
+    this.notice.reset();
   }
 
   /** True while a conversation is running on this squad. */
@@ -308,7 +370,7 @@ export class Conversations {
   // -------------------------------------------------------------------------------------------
 
   /** A fresh conversation on `a`'s squad, or null when the limits say no. */
-  private open(id: ConvoId, a: Soldier, b: Soldier | null, channel: 'radio' | 'shout' | 'auto' = 'shout'): Convo | null {
+  open(id: ConvoId, a: Soldier, b: Soldier | null, channel: 'radio' | 'shout' | 'auto' = 'shout'): Convo | null {
     if (this.deaf || !a.e.alive) return null;
     const now = this.w.now;
     const funny = FUNNY.has(id);
@@ -333,6 +395,9 @@ export class Conversations {
     if (!slot) return null;
     slot.clear();
     slot.live = true;
+    slot.serial = ++this.serial;
+    // Kept past the end (clear), so a watcher can still read whether its first line was said.
+    slot.said = 0;
     slot.id = id;
     slot.a = a;
     slot.b = b;
@@ -341,11 +406,13 @@ export class Conversations {
     slot.nextAt = now;
     slot.channel = channel === 'auto' ? (b && b.e.position.distanceTo(a.e.position) > SHOUT_RANGE ? 'radio' : 'shout') : channel;
     if (funny) this.nextFunnyAt = now + FUNNY_GAP;
+    if (this.opened.length > 200) this.opened.splice(0, 100);
+    this.opened.push({ id, at: now, light: funny && WEIGHT[id] <= 1 });
     return slot;
   }
 
   /** Room for `need` more conversation lines in the last minute. */
-  private budget(now: number, need: number): boolean {
+  budget(now: number, need: number): boolean {
     let used = 0;
     for (let i = 0; i < PER_MINUTE; i++) if (now - this.lineTimes[i]! < 60) used++;
     return used + need <= PER_MINUTE;
@@ -369,24 +436,38 @@ export class Conversations {
       this.scanAt = now + 1;
       this.scan(o, now);
     }
+    this.notice.update(o, now);
     for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
   }
 
   /** Says the conversation's next step, or ends it. */
-  private advance(c: Convo, now: number): void {
+  advance(c: Convo, now: number): void {
     for (let guard = 0; guard < MAX_STEPS; guard++) {
       if (c.at >= c.count) {
         c.clear();
         return;
       }
       const step = c.steps[c.at]!;
+      // Waiting for its moment ("...Amend that." once the howitzer has gone off): never longer than its own limit.
+      if (step.waitFor && !c.resume && !step.waitFor(c)) {
+        if (c.holdFrom < 0) c.holdFrom = now;
+        if (now - c.holdFrom < step.waitMax) {
+          c.nextAt = now + 0.25;
+          return;
+        }
+        c.holdFrom = -1;
+        c.at++;
+        continue;
+      }
+      c.holdFrom = -1;
       const kind = c.resume ? 'resume' : step.pick ? step.pick(c) : step.kind;
       if (!kind) {
         c.at++;
         continue;
       }
       let by = step.who ?? c.role(step.by);
-      if (!this.can(by, kind) || !this.inEarshot(c, by)) {
+      const channel = step.channel ?? c.channel;
+      if (!this.can(by, kind) || (channel === 'shout' && !this.inEarshot(c, by))) {
         const other = step.recast ? this.recast(c, by, kind) : null;
         if (!other) {
           // The man it hangs on is gone or cannot speak: a conversation about him ends; a side line is just left out.
@@ -401,7 +482,16 @@ export class Conversations {
       }
       const aboutDead = step.dead ?? (step.about === 'dead' ? c.dead : null);
       const aboutMan = !aboutDead && step.about && step.about !== 'dead' ? c.role(step.about) : null;
-      const extra: SayWith = { flags: step.flags?.(c) ?? NO_FLAGS, slots: c.slots, channel: c.channel, noQueue: true, view: step.viewA ? c.a : null };
+      let flags = step.flags?.(c) ?? NO_FLAGS;
+      if (c.subject) {
+        // The subject is a fact of every line in it; a step's own facts add to it.
+        const f = this.subjectFlags;
+        for (const k in f) delete f[k];
+        f[c.subject] = true;
+        if (flags !== NO_FLAGS) Object.assign(f, flags);
+        flags = f;
+      }
+      const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal };
       this.speaking = true;
       let until: number;
       try {
@@ -412,11 +502,15 @@ export class Conversations {
       if (until < 0) {
         // His squad's turn is taken, or the line is on its cooldown: wait a little, then leave it out.
         if (c.waitFrom < 0) c.waitFrom = now;
-        if (now - c.waitFrom < STEP_WAIT) {
+        if (now - c.waitFrom < (step.patience || STEP_WAIT)) {
           c.nextAt = now + 0.3;
           return;
         }
         c.waitFrom = -1;
+        if (step.essential && !c.resume) {
+          c.clear();
+          return;
+        }
         if (c.resume) c.resume = false;
         else c.at++;
         continue;
@@ -425,6 +519,7 @@ export class Conversations {
       this.lineHead = (this.lineHead + 1) % PER_MINUTE;
       if (this.log.length > 200) this.log.splice(0, 100);
       this.log.push({ id: c.id, kind, at: now });
+      c.said++;
       c.waitFrom = -1;
       if (c.resume) c.resume = false;
       else c.at++;
@@ -436,7 +531,7 @@ export class Conversations {
   }
 
   /** Able to say this, now. */
-  private can(s: Soldier | null, kind: CommsKind): s is Soldier {
+  can(s: Soldier | null, kind: CommsKind): s is Soldier {
     return !!s && this.comms.canSay(kind, s);
   }
 
@@ -556,7 +651,7 @@ export class Conversations {
    * The nearest squadmate of `s` within `range` who can say `kind`, preferring the personalities named (in order). `not` is
    * left out.
    */
-  private mate(s: Soldier, kind: CommsKind, range: number, prefer: readonly Personality[] = [], not: Soldier | null = null): Soldier | null {
+  mate(s: Soldier, kind: CommsKind, range: number, prefer: readonly Personality[] = [], not: Soldier | null = null): Soldier | null {
     let best: Soldier | null = null;
     let bestScore = Infinity;
     for (const m of s.squad.members) {
@@ -731,8 +826,8 @@ export class Conversations {
       if (t.uid === s.e.uid) {
         if (t.deliberate) return;
         // His own frag. Two witnesses settle what goes in the report.
-        const a = this.witness(o, s, null);
-        const b = a ? this.witness(o, s, a) : null;
+        const a = this.bystander(o, s, null);
+        const b = a ? this.bystander(o, s, a) : null;
         const c = a && b ? this.open('ownGoal', a, b) : null;
         if (!c) return;
         c.dead = snapDead(s, a);
@@ -744,7 +839,7 @@ export class Conversations {
       }
       const thrower = t.thrower && t.thrower.e.alive && t.thrower.e.uid === t.uid ? t.thrower : null;
       if (!thrower || !thrower.fighting) return;
-      const a = this.witness(o, s, thrower);
+      const a = this.bystander(o, s, thrower);
       const c = a ? this.open('fragKilled', a, thrower) : null;
       if (!c) return;
       c.dead = snapDead(s, a);
@@ -756,7 +851,7 @@ export class Conversations {
   }
 
   /** The nearest fighting man within 30 m of a body who can talk, not `not`. */
-  private witness(o: Outpost, dead: Soldier, not: Soldier | null): Soldier | null {
+  private bystander(o: Outpost, dead: Soldier, not: Soldier | null): Soldier | null {
     let best: Soldier | null = null;
     let near = 30 * 30;
     for (const m of o.soldiers) {

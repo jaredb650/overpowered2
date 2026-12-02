@@ -72,6 +72,11 @@ export interface ChatterFacts {
   personality?: Personality | null;
   /** A conversation keeps its channel: only rows on the radio ('radio') or only shouted ones ('shout'). Unset is either. */
   channel?: 'radio' | 'shout';
+  /**
+   * His personality's own rows win over the shared ones (one more point): the noticing answers, where who says it is the joke
+   * (squad chatter 2, part C). Unset keeps stage 1 and 2 as they were: a personality row is only a filter.
+   */
+  personal?: boolean;
 }
 
 export const TIER_OF: Record<ChatterState, Tier> = { confident: 'high', steady: 'high', shaken: 'medium', panicked: 'low', broken: 'desperate' };
@@ -144,6 +149,7 @@ export function score(r: ChatterRule, f: ChatterFacts): number {
   if (r.personality !== null && r.personality !== undefined && r.personality !== f.personality) return -1;
   if (f.channel !== undefined && r.radio !== (f.channel === 'radio')) return -1;
   let n = 1;
+  if (f.personal && r.personality) n++;
   if (r.unit) {
     if (!f.role || !r.unit.includes(f.role)) return -1;
     n++;

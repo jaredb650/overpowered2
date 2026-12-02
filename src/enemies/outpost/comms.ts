@@ -40,6 +40,8 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   contactReport: 22, copy: 4, status: 20, squadWiped: 14, sayAgain: 14, radioCheck: 14, radioLost: 14, radioGrab: 14, hit: 3, dying: 6, plateHeld: 15, plateGone: 4, pierced: 10, artery: 5, gut: 5, limbLost: 1, downed: 6, beg: 5, scream: 4, rescue: 6, lastStand: 5, pinning: 7, flushing: 6, rushing: 5, cutoff: 6, opening: 8, wounded: 7, dry: 5, hostage: 5, clearShot: 5,
   vehSpotted: 7, ordnance: 2.5, vehHijack: 4, vehRoadkill: 4, vehAir: 7, vehArmor: 7, groundAirCall: 14,
   airInbound: 8, airStrike: 7, airDogfight: 8, airEvade: 6.5, airDown: 4, airSplash: 6,
+  // Squad chatter 2, part C: a marksman's complaint.
+  holdStill: 30,
 };
 const DEFAULT_KIND_GAP = 2.5;
 /** Spacing between any two lines, so the feed stays readable. A casualty cuts in regardless. */
@@ -113,6 +115,8 @@ export interface SayWith {
   noQueue?: boolean;
   /** Read where the player is as this man sees him ("Where is he?" answered from the asker's view). */
   view?: Soldier | null;
+  /** His personality's own row wins where there is one (the noticing answers, rules.ts `personal`). */
+  personal?: boolean;
 }
 
 /**
@@ -358,6 +362,7 @@ export class Comms {
     facts.cond = cond;
     facts.personality = s ? personalityOf(s.voice) : null;
     facts.channel = extra?.channel;
+    facts.personal = extra?.personal ?? false;
     // His pair, if still on his feet in the squad: the crawling man calls him by name.
     // When recorded voice clips are active for garrison troops, only nicknames exist for {dead} and {buddy}; without a nickname, fall back to the plain voiced row.
     const voicesOn = ((w.ctx.hud as { settings?: { voices?: number } } | undefined)?.settings?.voices ?? 1) > 0;
@@ -548,6 +553,8 @@ export class Comms {
     flags.inVehicle = p.mount !== 'foot';
     flags.airborne = p.airborne;
     flags.heavyArmor = p.heavyArmor;
+    // Once they know his gear they call him by it ("Sword guy, left side!"), and in co-op tell the players apart by it.
+    this.talk.notice.nick(s, flags);
   }
 
   /**

@@ -46,7 +46,12 @@ export type CommsKind =
   | 'whereIsHe' | 'hereHeIs' | 'anyoneSee' | 'negative' | 'habitHint'
   | 'soundOff' | 'soundUp' | 'soundOffDead'
   | 'pushback' | 'thatsAnOrder' | 'fineGoing'
-  | 'reloadAgain' | 'reloadAgainReply' | 'revengeAnswer' | 'resume';
+  | 'reloadAgain' | 'reloadAgainReply' | 'revengeAnswer' | 'resume'
+  // Squad chatter 2, part C: noticing the player's gear and tricks (chatter/notice.ts).
+  | 'notice' | 'noticeAsk' | 'noticeAnswer' | 'noticeAfter' | 'radioNotice' | 'radioNoticeReply' | 'radioNoticeMore'
+  | 'gearSwitch' | 'gearBack' | 'gearBackReply' | 'gearCount' | 'gearCountReply' | 'holdStill'
+  | 'coopCount' | 'coopCountReply' | 'coopSame' | 'coopSameReply';
+
 
 export interface CommsLine {
   kind: CommsKind;

@@ -54,6 +54,8 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
     'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
     'whereIsHe', 'hereHeIs', 'anyoneSee', 'negative', 'habitHint',
+    'notice', 'gearSwitch', 'gearBack', 'radioNotice', 'radioNoticeReply', 'radioNoticeMore', 'gearCount', 'holdStill',
+    'coopCount', 'coopCountReply', 'coopSame',
   ],
   warn: ['ordnance', 'rescueBait'],
   /** The rescuer's own words, and what a man said to his rescuer. */
@@ -64,6 +66,11 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   banter: ['taunt', 'revenge'],
   /** Coming back to it after a rung bell, and answering a friend's check. */
   recover: ['cleared', 'youGoodReply', 'thanks'],
+  /**
+   * Remarks on what the player gets up to (squad chatter 2, part C): the bewildered questions and the deadpan answers.
+   * Only a man who is Fine makes them: never the hurt, the maimed or the dying.
+   */
+  joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply'],
 };
 
 const ABLE = B.fine | B.hurt | B.armless;
@@ -82,6 +89,7 @@ const MASK_OF_CLASS: Readonly<Record<string, number>> = {
   act: 0,
   banter: B.fine | B.hurt,
   recover: ABLE | B.dazed,
+  joke: B.fine,
   talk: ABLE,
 };
 

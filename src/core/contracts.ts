@@ -1434,6 +1434,8 @@ export interface GameEvents {
   /** `impact` is the height fallen in meters. `radius` is the shockwave reach in meters. `big`: a big slam (`MOVE.bigSlamHeight`). */
   'player:slam': { impact: number; position: THREE.Vector3; radius: number; big?: boolean };
   'player:slamstart': { position: THREE.Vector3 };
+  /** A kick batted a live enemy grenade away (weapons/melee/Kick.ts): the men saw their own grenade come back. */
+  'player:punt': { position: THREE.Vector3 };
   /** `height` is the climb in meters. */
   'player:mantle': { height: number };
   'player:vault': { height: number; seconds: number };
