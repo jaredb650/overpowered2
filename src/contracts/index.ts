@@ -9,12 +9,16 @@ import { createShop, type CrucibleShop } from './shop';
 import { ACTIVE } from './select';
 import { Sonar } from './sonar';
 import { Chips } from './chips';
+import { TagChip } from './tag';
+import { ScrambleChip } from './scramble';
 
 class Contracts implements ContractSystem {
   readonly def: ContractDef = ACTIVE.def;
   readonly sonar: Sonar;
-  /** Key T's brain chips (chips.ts): Sonar, and Thermal and Focus from the shop. */
+  /** Key T's brain chips (chips.ts): Sonar and 13 purchasable v2 Brain Chips. */
   readonly chips: Chips;
+  readonly tag: TagChip;
+  readonly scramble: ScrambleChip;
   readonly defense: Defense | null;
   /** Outpost Defense's radio: the Commander, the Council and the player's men. Only the fort has sides to name. */
   readonly radio: DefenseRadio | null;
@@ -24,6 +28,8 @@ class Contracts implements ContractSystem {
   constructor(private readonly ctx: Ctx) {
     this.sonar = new Sonar(ctx);
     this.chips = new Chips(ctx, this.sonar);
+    this.tag = new TagChip(ctx, this.chips);
+    this.scramble = new ScrambleChip(ctx, this.chips, this.tag);
     this.defense = createDefense(ctx);
     this.radio = this.defense && ACTIVE.map === 'fort' ? new DefenseRadio(ctx) : null;
     this.shop = createShop(ctx, this.chips.rack);

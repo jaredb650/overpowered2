@@ -48,3 +48,67 @@
   color: var(--steel); font-size: 0.88rem; line-height: 1.35; }
 .pc-maker-card b { color: var(--ink); }
 .pc-maker-card .on { color: var(--friend); font-weight: 700; }
+.scr-proc .pc-slots.pc-slots-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.32rem; }
+.scr-proc .pc-slots.pc-slots-4 .pc-slot { padding: 0.36rem 0.48rem; }
+.scr-proc .pc-slots.pc-slots-4 .pc-slot-n { font-size: 0.72rem; }
+.scr-proc .pc-slots.pc-slots-4 .pc-slot-v { font-size: 1.05rem; }
+
+/* -------------------------------------------------------------------------
+ * Tag Visor reticle, persistent through-wall Tag cards, weak-spot pins & Scramble subtitles
+ * ------------------------------------------------------------------------- */
+.tag-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
+
+.tag-reticle { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 0.45rem; }
+.tag-ring-svg { width: 5.4rem; height: 5.4rem; transform: rotate(-90deg);
+  filter: drop-shadow(0 0 0.4rem rgba(255, 200, 56, 0.55)); }
+.tag-ring-bg { fill: none; stroke: rgba(255, 200, 56, 0.22); stroke-width: 2.2; stroke-dasharray: 4 3; }
+.tag-ring-fg { fill: none; stroke: #ffc838; stroke-width: 3.4; stroke-linecap: round; transition: stroke 0.1s; }
+.tag-reticle.locked .tag-ring-fg { stroke: #4eff96; }
+.tag-ret-meta { display: flex; align-items: center; gap: 0.6rem; padding: 0.16rem 0.55rem;
+  background: rgba(8, 12, 16, 0.76); border: 0.0625rem solid rgba(255, 200, 56, 0.55);
+  font: 600 0.78rem/1.2 var(--mono); letter-spacing: 0.08em; color: #ffe08a; text-transform: uppercase; }
+.tag-ret-tmr { color: #ffc838; font-weight: 700; }
+
+/* Persistent through-wall tagged enemy / vehicle card */
+.tg-card { position: fixed; left: 0; top: 0; margin-left: -5.4rem; margin-top: -4.2rem; width: 10.8rem;
+  display: flex; flex-direction: column; gap: 0.18rem; padding: 0.28rem 0.45rem;
+  background: rgba(6, 10, 14, 0.82); border: 0.0625rem solid rgba(255, 200, 56, 0.7);
+  border-left: 0.22rem solid #ffc838; box-shadow: 0 0.2rem 0.75rem rgba(0, 0, 0, 0.55);
+  font: 600 0.72rem/1.15 var(--mono); color: #f6eed6; will-change: transform; }
+.tg-card.downed { border-color: rgba(255, 48, 64, 0.85); border-left-color: #ff2838; }
+.tg-card.scrambled { border-color: rgba(216, 56, 255, 0.9); border-left-color: #d838ff;
+  box-shadow: 0 0 0.9rem rgba(216, 56, 255, 0.45); }
+.tg-head { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; }
+.tg-name { font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-badge { padding: 0.05rem 0.28rem; font-size: 0.62rem; letter-spacing: 0.06em; color: #120d00;
+  background: #ffc838; font-weight: 800; white-space: nowrap; }
+.tg-card.downed .tg-badge { background: #ff2838; color: #fff; }
+.tg-card.scrambled .tg-badge { background: #d838ff; color: #fff; }
+
+.tg-hp-row { display: flex; align-items: center; gap: 0.35rem; }
+.tg-hp-bar { flex: 1; height: 0.34rem; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.tg-hp-fill { height: 100%; background: linear-gradient(90deg, #ff6b2c, #ffc838); }
+.tg-card.downed .tg-hp-fill { background: #ff2838; }
+.tg-card.scrambled .tg-hp-fill { background: #d838ff; }
+.tg-hp-txt { font-size: 0.64rem; color: #ffe7a8; min-width: 3.1rem; text-align: right; }
+.tg-arm { font-size: 0.64rem; color: #7ce2ff; letter-spacing: 0.05em; }
+
+/* Overhead unhinged subtitle-only bubble for scrambled enemies */
+.tg-sub { position: absolute; left: 50%; bottom: calc(100% + 0.38rem); transform: translateX(-50%);
+  max-width: 18rem; width: max-content; padding: 0.26rem 0.55rem;
+  background: rgba(28, 6, 36, 0.92); border: 0.08rem solid #e266ff;
+  color: #ffe2ff; font: 700 0.78rem/1.25 var(--mono); text-align: center;
+  box-shadow: 0 0 0.8rem rgba(216, 56, 255, 0.55); white-space: normal; }
+
+/* Projected weak-spot & vitals diamond reticles */
+.tg-wk { position: fixed; left: 0; top: 0; display: inline-flex; align-items: center; gap: 0.24rem;
+  margin-left: -0.35rem; margin-top: -0.35rem; will-change: transform; }
+.tg-wk-dot { width: 0.64rem; height: 0.64rem; border: 0.1rem solid #ffc838; transform: rotate(45deg);
+  background: rgba(255, 200, 56, 0.22); box-shadow: 0 0 0.35rem rgba(255, 200, 56, 0.65); }
+.tg-wk.crit .tg-wk-dot { border-color: #ff3a54; background: rgba(255, 58, 84, 0.3);
+  box-shadow: 0 0 0.45rem rgba(255, 58, 84, 0.85); }
+.tg-wk-lbl { padding: 0.04rem 0.26rem; background: rgba(6, 10, 14, 0.78);
+  font: 700 0.58rem/1.1 var(--mono); letter-spacing: 0.06em; color: #ffe08a; white-space: nowrap; }
+.tg-wk.crit .tg-wk-lbl { color: #ff8e9e; }
+
