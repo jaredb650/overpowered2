@@ -102,6 +102,29 @@ export class WorldContext {
 
   private readonly sides = new Map<number, (value: unknown, now: number) => void>();
 
+  private readonly byteSides = new Map<number, (bytes: Uint8Array, now: number) => void>();
+
+  /** Guest: hears one kind of binary side packet (`sendSideBytes`): the bytes after the 3-byte head. */
+  sideBytes(kind: number, handler: (bytes: Uint8Array, now: number) => void): void { this.byteSides.set(kind, handler); }
+
+  /**
+   * Host: a binary side packet: latest-wins bytes on the unreliable `world` lane, as `sendSide` but with no JSON. Counted
+   * with the snapshots' bytes (and in `sideBytesSent` by kind). Returns how many players it went to.
+   */
+  sendSideBytes(kind: number, payload: Uint8Array, to?: string): number {
+    const frame = new Uint8Array(3 + payload.byteLength);
+    frame[0] = SIDE_HEAD[0]; frame[1] = SIDE_HEAD[1]; frame[2] = kind & 0xff;
+    frame.set(payload, 3);
+    const recipients = this.sendSnapshot(frame.buffer, to);
+    this.stats.snapshotBytes += frame.byteLength * recipients;
+    this.stats.snapshotPackets += recipients;
+    this.sideBytesSent.set(kind, (this.sideBytesSent.get(kind) ?? 0) + frame.byteLength * recipients);
+    return recipients;
+  }
+
+  /** Host: bytes sent as binary side packets, by kind, since the world began. */
+  readonly sideBytesSent = new Map<number, number>();
+
   /** Guest: hears one kind of side packet (sideList.ts `SIDE`). */
   side(kind: number, handler: (value: unknown, now: number) => void): void { this.sides.set(kind, handler); }
 
@@ -125,6 +148,13 @@ export class WorldContext {
     if (data.byteLength >= 3) {
       const head = new Uint8Array(data, 0, 3);
       if (head[0] === SIDE_HEAD[0] && head[1] === SIDE_HEAD[1]) {
+        const raw = this.byteSides.get(head[2]!);
+        if (raw) {
+          if (!this.ready || this.hosting) return;
+          try { raw(new Uint8Array(data, 3), performance.now()); }
+          catch (error) { console.warn('[coop] Dropped a side packet that could not be read', error); }
+          return;
+        }
         const handler = this.sides.get(head[2]!);
         if (!handler || !this.ready || this.hosting) return;
         try { handler(JSON.parse(decoder.decode(new Uint8Array(data, 3))), performance.now()); }

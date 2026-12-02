@@ -276,6 +276,15 @@ export class TiamatRadio {
   private readonly proxPos = new THREE.Vector3();
   /** Seconds he still turns to the player who talked to him (his answer plus TALK_LOOK_AFTER); 0 when not. */
   private talkLook = 0;
+  /**
+   * Co-op host: is anyone (any player) within earshot of `pos`? Then a line is picked even when this player is too far
+   * to hear it: the others hear it. Null alone: the earshot is this player's.
+   */
+  earshot: ((pos: THREE.Vector3) => boolean) | null = null;
+  /** Co-op host: the head of the player whose [E] TALK he is answering, when it is another player's. Read by `talkLookPoint`. */
+  talkLookFrom: (() => THREE.Vector3 | null) | null = null;
+  /** A copy on another player's screen (puppet.ts): it never picks a line, it only says the ones the host picked. */
+  puppet = false;
 
   constructor(private readonly ctx: Ctx) {
     this.banter = new TiamatBanter(ctx, this);
@@ -337,6 +346,8 @@ export class TiamatRadio {
    */
   talkLookPoint(): THREE.Vector3 | null {
     if (this.talkLook <= 0 || this.down) return null;
+    const other = this.talkLookFrom?.();
+    if (other) return _lookPoint.copy(other);
     const p = this.ctx.player as unknown as { position?: THREE.Vector3; eye?: THREE.Vector3 } | undefined;
     const head = p?.eye ?? p?.position;
     return head ? _lookPoint.copy(head) : null;
@@ -366,9 +377,10 @@ export class TiamatRadio {
     const sub = subject ?? null;
     if (isBoxKind(kind)) return this.sayBox(kind, sub);
 
+    if (this.puppet) return null;
     const pos = origin ?? this.ctx.player?.position ?? _fallbackPos.set(0, 0, 0);
     const playerPos = this.ctx.player?.position;
-    if (playerPos && pos.distanceTo(playerPos) > TIAMAT_CHAT_EARSHOT) return null;
+    if (this.earshot ? !this.earshot(pos) : playerPos && pos.distanceTo(playerPos) > TIAMAT_CHAT_EARSHOT) return null;
 
     const priority = TIAMAT_PRIORITY[kind] ?? 2;
     if (!force) {
@@ -394,6 +406,19 @@ export class TiamatRadio {
     return this.speak(kind, sub, pos, priority);
   }
 
+  /**
+   * A copy on another player's screen says the line the host picked (net/world/tiamat.ts): the radio box for his deploy
+   * and death, else his voice from `origin` with the subtitle, heard by this player only within earshot. A line with no
+   * clip yet (`textOnly`) shows its subtitle without a sound, as on the host.
+   */
+  sayLine(line: TiamatLine, origin: THREE.Vector3, subject: TiamatSubject | null = null): void {
+    if (isBoxKind(line.kind)) {
+      this.sayBox(line.kind, subject, line);
+      return;
+    }
+    this.speak(line.kind, subject, origin, TIAMAT_PRIORITY[line.kind] ?? 2, line);
+  }
+
   private hold(kind: TiamatLineKind, subject: TiamatSubject | null, pos: THREE.Vector3): void {
     const p = this.pending;
     if (p && (TIAMAT_PRIORITY[p.kind] ?? 2) > (TIAMAT_PRIORITY[kind] ?? 2) && p.age < PENDING_LIFE) return;
@@ -407,8 +432,8 @@ export class TiamatRadio {
     }
   }
 
-  private speak(kind: TiamatLineKind, subject: TiamatSubject | null, pos: THREE.Vector3, priority: number): TiamatLine {
-    const line = this.picker.pick(kind, subject);
+  private speak(kind: TiamatLineKind, subject: TiamatSubject | null, pos: THREE.Vector3, priority: number, chosen?: TiamatLine): TiamatLine {
+    const line = chosen ?? this.picker.pick(kind, subject);
     this.stopProximityAudio();
     if (this.pending?.kind === kind) this.pending = null;
     this.kindWait.set(kind, TIAMAT_KIND_COOLDOWN[kind] ?? 6);
@@ -416,6 +441,13 @@ export class TiamatRadio {
     this.quiet = 0;
     this.proxPos.copy(pos);
     this.proxClock = tiamatLineSeconds(line.text);
+
+    // Picked for another player in earshot while this one is out of it: they hear it, this one does not.
+    const playerPos = this.ctx.player?.position;
+    if (playerPos && pos.distanceTo(playerPos) > TIAMAT_CHAT_EARSHOT) {
+      this.notify(line, subject);
+      return line;
+    }
 
     this.ctx.events?.emit?.('comms:line', {
       kind: 'ally',
@@ -432,8 +464,8 @@ export class TiamatRadio {
     return line;
   }
 
-  private sayBox(kind: TiamatLineKind, subject: TiamatSubject | null): TiamatLine {
-    const line = this.picker.pick(kind, subject);
+  private sayBox(kind: TiamatLineKind, subject: TiamatSubject | null, chosen?: TiamatLine): TiamatLine {
+    const line = chosen ?? this.picker.pick(kind, subject);
     this.down = kind === 'death';
     if (kind === 'deploy') this.sinceDeploy = 0;
     this.pending = null;
@@ -605,7 +637,7 @@ export class TiamatRadio {
     }
 
     if (origin && !this.down) {
-      this.banter.update(dt, origin);
+      if (!this.puppet) this.banter.update(dt, origin);
       this.talk.update(dt, origin);
     } else {
       this.talk.update(dt, null);

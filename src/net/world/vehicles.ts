@@ -158,6 +158,17 @@ export class Vehicles implements WorldModule {
   }
   /** Guest: the wrecks standing here, by the host's number (for the proofs). */
   get wreckCount(): number { return this.wrecks.size; }
+
+  /** Host: the number guests know this wreck by (told now if it is new), or 0 when the vehicle system does not hold it. */
+  wreckId(wreck: Wreck): number {
+    if (!this.wreckIds.has(wreck)) this.hostWrecks();
+    return this.wreckIds.get(wreck) ?? 0;
+  }
+
+  /** Guest: the copy of the host's wreck `wid` standing here, or null (not arrived yet, or cleared). */
+  guestWreck(wid: number): Wreck | null {
+    return this.wrecks.get(wid)?.wreck ?? null;
+  }
   /** Guest: one drawn vehicle's parts as they stand now (for the proofs). */
   parts(id: number): { speed: number; wheelTurn: number; roofGun: boolean; flags: number; lift: number; tracks: boolean[] } | null {
     const p = this.puppets.get(id);

@@ -48,6 +48,7 @@ import { Targeting } from './world/targeting';
 import { Vehicles } from './world/vehicles';
 import { Villain } from './world/villain';
 import { Warnings } from './world/warnings';
+import { TiamatNet } from './world/tiamat';
 
 export class CoopWorld {
   readonly stats: WorldContext['stats'];
@@ -85,6 +86,8 @@ export class CoopWorld {
   private readonly time: Clock;
   private readonly calls: Callins;
   private readonly hook: Skyhook;
+  /** TIAMAT on every screen (world/tiamat.ts). */
+  private readonly tiamatNet: TiamatNet;
   /** Host: a guest's events kept for a moment until that guest's body is in the world (world/late.ts). */
   private readonly late: Late;
   /** Run every frame in this order (`update`), and disposed in it. The snapshot goes out last. */
@@ -147,12 +150,13 @@ export class CoopWorld {
     this.pods = new Pods(w);
     this.props = new Props(w, this.credit, this.targeting);
     this.fireNet = new FireNet(w);
+    this.tiamatNet = new TiamatNet(w, this.vehicles, this.targeting);
     // A guest says so as its world comes up, and again once a second until the host has settled its seat (team.ts): the
     // spare for the session's own arrival word, which a host still booting does not hear. Every catch-up is safe twice.
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, w.later, this.time, moves, identity, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -210,6 +214,8 @@ export class CoopWorld {
   get callins(): Callins { return this.calls; }
   /** A streak perk's effect in the world, for the other screens: Chain Storm's arc from `at` to `to`, Frost Nova's ring at `at`. */
   perkFx(kind: 'arc' | 'nova', at: THREE.Vector3, to?: THREE.Vector3): void { this.calls.perkFx(kind, at, to); }
+  /** TIAMAT's wire on this screen (world/tiamat.ts): its books, and on a guest the copy drawn here. For the proofs. */
+  get tiamat(): TiamatNet { return this.tiamatNet; }
   /** The capture skyhook as this screen flies it (world/airlift.ts), for the proofs. */
   get skyhook(): Skyhook { return this.hook; }
   /** How many `boom`s the budget has left out (world/booms.ts). */
@@ -258,7 +264,7 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }

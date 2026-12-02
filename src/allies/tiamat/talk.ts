@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { isInteractivePrompt } from '../../ui/hud/worldlayer';
-import type { TiamatTalkKind } from './lines';
+import type { TiamatLine, TiamatTalkKind } from './lines';
 import type { TiamatRadio } from './radio';
 
 /** Metres (flat) from his centre within which the prompt shows. */
@@ -109,6 +109,11 @@ export class TiamatTalk {
   private lastLowAt = -1e9;
   /** Seconds his current answer still has to run: presses meanwhile only add to his annoyance. */
   private answering = 0;
+  /**
+   * Co-op guest: the press goes to the host, which answers for everyone near (net/world/tiamat.ts). Null alone and on the
+   * host: he answers here.
+   */
+  ask: ((order: boolean) => void) | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly radio: TiamatRadio) {
     radio.onSaid(line => {
@@ -184,10 +189,22 @@ export class TiamatTalk {
   }
 
   private answer(order: boolean, origin: THREE.Vector3): void {
+    if (this.ask) {
+      this.ask(order);
+      return;
+    }
+    this.answerFor(order, origin);
+  }
+
+  /**
+   * His answer to one press, said for everyone in earshot. The host runs it for its own player's press and for each
+   * guest's press it has checked (net/world/tiamat.ts); the line is null when he is still on his last answer.
+   */
+  answerFor(order: boolean, origin: THREE.Vector3): TiamatLine | null {
     const now = this.clock;
     this.presses.push(now);
     while (this.presses.length > 0 && this.presses[0]! < now - ANNOY_WINDOW) this.presses.shift();
-    if (this.answering > 0 && !order) return;
+    if (this.answering > 0 && !order) return null;
     const share = this.radio.healthShare?.() ?? 1;
     const kind = tiamatTalkKind({
       order,
@@ -200,6 +217,7 @@ export class TiamatTalk {
     const line = this.radio.bark(kind, origin, true);
     if (line) this.answering = Math.min(4, line.text.length * 0.075);
     if (kind === 'talk_annoyed') this.presses.length = 0;
+    return line;
   }
 
   /** Squad allies near: their orders own the held E. */

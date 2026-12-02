@@ -231,6 +231,9 @@ interface Peer {
   next: number;
 }
 
+/** The most one claimed shot on a big ally may take: an instakill there is a boss's 900 (weapons/data.ts `bossHit`). */
+const ALLY_CAP = 2000;
+
 /** Hits remembered per guest for the replay check: the last few seconds of the fastest gun. */
 const HITS_KEPT = 1024;
 
@@ -431,6 +434,29 @@ export class ClaimValidator {
     const peer = this.peer(id);
     if (!take(this.bucket(peer, 'hits:vehicle', 600), this.clock(peer, claim.at, now), 300, 600)) { this.no('flood'); return false; }
     if (claim.amount > INSTAKILL) claim.amount = INSTAKILL;
+    return true;
+  }
+
+  /**
+   * A guest's shot or blast on a big ally the host runs (TIAMAT: net/world/tiamat.ts): true if it may be tested and applied
+   * (`claim.amount` cut to its cap). The host tests the shot against its own copy of the ally's shape itself.
+   */
+  ally(id: string, value: unknown, now: number): boolean {
+    const claim = value as { o?: unknown; d?: unknown; a?: unknown; s?: unknown; n?: unknown; at?: unknown; r?: unknown } | null;
+    if (!claim || !validVec(claim.o as Vec) || !validVec(claim.d as Vec) || typeof claim.s !== 'string' || claim.s.length > 64
+      || typeof claim.a !== 'number' || !Number.isFinite(claim.a) || claim.a <= 0 || !Number.isSafeInteger(claim.n) || (claim.n as number) <= 0
+      || (claim.r !== undefined && (typeof claim.r !== 'number' || !Number.isFinite(claim.r) || claim.r <= 0 || claim.r > 60))) { this.no('shape'); return false; }
+    const peer = this.peer(id);
+    // The same shot twice (its number on that guest's page) is applied once.
+    const key = (claim.n as number) * 0x100000000 + (Math.round(typeof claim.at === 'number' && Number.isFinite(claim.at) ? claim.at : 0) >>> 0);
+    if (peer.seen.has(key)) { this.no('replay'); return false; }
+    const old = peer.ring[peer.next]!;
+    if (old !== 0) peer.seen.delete(old);
+    peer.ring[peer.next] = key;
+    peer.next = (peer.next + 1) % HITS_KEPT;
+    peer.seen.add(key);
+    if (!take(this.bucket(peer, 'hits:ally', 240), now, 120, 240)) { this.no('flood'); return false; }
+    if ((claim.a as number) > ALLY_CAP) { claim.a = ALLY_CAP; this.clamped++; }
     return true;
   }
 

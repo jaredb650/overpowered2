@@ -33,6 +33,7 @@ import type { MoveEvent } from './world/moves';
 import type { HurtEvent } from './world/targeting';
 import type { VehiclesEvent } from './world/vehicles';
 import type { VillainEvent } from './world/villain';
+import type { TiamatEvent } from './world/tiamat';
 import type { WarningEvent } from './world/warnings';
 
 import { AIRLIFT_WIRE } from './world/airlift';
@@ -63,6 +64,7 @@ import { VEHICLES_WIRE } from './world/vehicles';
 import { VILLAIN_PROPS_WIRE } from './world/villainProps';
 import { VILLAIN_WIRE } from './world/villain';
 import { WARNINGS_WIRE } from './world/warnings';
+import { TIAMAT_WIRE } from './world/tiamat';
 import { TEAM_WIRE } from './team';
 import { MISSION_WIRE } from './mission';
 import { CROWD_WIRE } from './world/crowd';
@@ -114,6 +116,7 @@ export type WorldEvent =
   | CrowdEvent      // world/crowd.ts: note, jam
   | TeamEvent       // team.ts: life, card, team, revive, up, wave, over, restore, kit, ready, vote, sync, mark
   | MissionEvent    // mission.ts: mission, gather
+  | TiamatEvent     // world/tiamat.ts: tlife, tfx, tloop, tcue, tsay, ttalk, tshot
   /** Host to guests: the host's tab went to the background (`on`) or came back. Declared, never sent or handled. */
   | { t: 'hidden'; on: boolean };
 
@@ -154,6 +157,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...TEAM_WIRE,
   ...MISSION_WIRE,
   ...CROWD_WIRE,
+  ...TIAMAT_WIRE,
   worldsync: 'fact',
   hidden: 'fact',
 });
