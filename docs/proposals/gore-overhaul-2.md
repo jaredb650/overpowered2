@@ -79,21 +79,37 @@ strands back, meat on the stripped bones, a ripped chest; both burnt faces via `
 approved this look on 2026-12-02 ("the newest ones generally look the best"); his one note: the new rim blood is a little
 bright next to the old, darker look with more bleeding round the wound.
 
-### Blood running down the body (owner, 2026-12-02)
+### Blood rethink (owner, 2026-12-02; after 2b, Opus)
 
-He asked earlier for Overgrowth-style blood: from a cut or hole, blood runs down the body in thin streaks. It exists
-(`src/gore/surfaceBlood.ts`, gravity-walking droplets in three bleeding tiers, painted into the body's blood layer) but he
-never notices it in play. To do (Opus): check it still works after the 27 Nov changes to `surfaceBlood.ts` and
-`anatomy/bloodSurface.ts`, find why it doesn't show (tiers, caps, thinness, colour, distance), and make the streaks read,
-with the darker blood he prefers.
+Today a badly hurt body can get big blood splotches pasted onto one area like stickers. They can look good, but the
+owner wants blood to come from the wounds instead: big wounds bleed, and the blood slowly spreads over the body from
+the wound, soaking outward and running down with gravity in thin Overgrowth-style streaks, dripping off onto the
+floor. **Keep** the look of a body completely soaked in blood: a man shot up badly enough ends up drenched, but he gets
+there by bleeding, not by a sticker. Darker blood, as he prefers.
 
-### Precise hits (owner's playtest, 2026-12-02; GPT, high, running)
+The streak system exists (`src/gore/surfaceBlood.ts`, gravity-walking droplets in three bleeding tiers, painted into
+the body's blood layer) but he never notices it in play. Check it still works after the 27 Nov changes to
+`surfaceBlood.ts` and `anatomy/bloodSurface.ts`, find why it doesn't show (tiers, caps, thinness, colour, distance),
+make it the main way blood gets onto a body, and replace the pasted splotches with soak that grows from the wounds.
+
+### Armour hit marks (owner, 2026-12-02; Opus)
+
+A round that hits a plate or a helmet leaves a mark of its own on the armour at the impact point: a dent with scuffed,
+chipped paint and bright scratched metal (a small crater for a big round, a splash of lead for a pistol), never blood.
+Precise hits (`eecb5a52`) already places a mark exactly where the round struck the armour; this makes that mark read
+as an armour impact. Sparks on the hit stay as they are. Every co-op screen draws its own from the hit.
+
+### Precise hits (owner's playtest, 2026-12-02; GPT, high; done: `eecb5a52`, `ed2b9d1d`, `?preciseHits=0` for the old)
 
 Bullet holes sometimes don't appear, or appear in the wrong place (a Gimlet round into the vest left a hole on the
 pelvis). Every hit must leave a mark exactly at its impact point on the visible body: a hole, a mark on a plate or helmet,
 or the bigger damage when the hit is big enough. Target: 100% of hits marked, within about 2 cm; when a body's wound
 slots are full, recycle an old small hole rather than drop the new one; a co-op guest's predicted hole lands on the same
 point as the host's.
+
+Result: missed marks 596 of 1,096 shots (54%) to 0; worst offset 65 cm to under 1 mm. Causes were far bodies skipping
+wounds, wounds drawn under armour, holes missing the skin, vest hits read as belly, and nearby holes merging. Not checked:
+burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
 
 ### Stage 2: bullets
 
