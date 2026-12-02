@@ -151,8 +151,8 @@ export class CoopWorld {
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, this.enemies];
-    this.parts = [...this.modules, this.booms, this.pods, sonar, implants];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, implants, this.enemies];
+    this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
       this.mission.resay();

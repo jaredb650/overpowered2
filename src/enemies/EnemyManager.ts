@@ -26,7 +26,7 @@ import { Director } from './director';
 import { Enemy } from './Enemy';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
-import { Outpost, outpostActive } from './outpost';
+import { Outpost, outpostActive, soldierOf } from './outpost';
 import { resetAirRadio } from './outpost/chatter/airRadio';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
@@ -683,6 +683,9 @@ export class EnemyManager implements EnemySystem {
       // The hologram is the player for this whole turn (`focusTarget`), line of sight to it included.
       this.focusTarget = decoy;
       e.quarry = decoy;
+      // A soldier at a friend's stand-in (`world.select`) fires at the hologram instead: its rounds go through `w.ctx.player`.
+      const soldier = soldierOf(e);
+      if (soldier) soldier.foe = null;
       this.sensePlayer();
       if (world && w.now - e.losAt >= 0.2) {
         e.losAt = w.now;

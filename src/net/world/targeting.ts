@@ -273,8 +273,10 @@ export class Targeting implements WorldModule {
   /** Host: the way a chaser runs at a remote target. False leaves the enemy's own movement in charge. */
   steer(enemy: Enemy, direction: THREE.Vector3): boolean {
     const { ctx } = this.w;
-    if (!this.isRemoteTarget()) return false;
-    const target = this.targetPlayer!.position;
+    // A hologram in reach is who it runs at (EnemyManager.updateEnemyAs picks the same one); with no line to it, over the nav to it.
+    const decoy = ctx.decoys?.count && !enemy.scriptedNpc ? ctx.decoys.pickTarget(enemy.position) : null;
+    if (!decoy && !this.isRemoteTarget()) return false;
+    const target = decoy ? decoy.position : this.targetPlayer!.position;
     if (enemy.hasLos) { direction.subVectors(target, enemy.position).setY(0).normalize(); return true; }
     const grid = ctx.world.nav as unknown as NavGrid;
     if (!grid.nodeCount) return false;

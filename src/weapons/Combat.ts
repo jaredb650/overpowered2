@@ -1062,7 +1062,9 @@ export class Combat implements CombatSystem {
     // A hologram decoy draws the shot if it is the first thing on the line (core/targets.ts).
     const decoy = c.decoys?.count ? c.decoys.sweep(st.origin, st.end, this.decoyAt) : null;
 
-    const remoteHit = c.coop?.world?.enemyRay(st.origin, st.end, spec.damage, spec.source, true, spec.tracer, spec.whizz, spec.armorPiercing);
+    // A friend behind the hologram is not hit through it: the ray they could take ends where the hologram's does.
+    const remoteEnd = decoy ? this.vD.copy(st.origin).addScaledVector(st.dir, limit * this.decoyAt.s) : st.end;
+    const remoteHit = c.coop?.world?.enemyRay(st.origin, remoteEnd, spec.damage, spec.source, true, spec.tracer, spec.whizz, spec.armorPiercing);
     if (remoteHit) {
       st.end.copy(remoteHit);
       r.hitEnemy = true;

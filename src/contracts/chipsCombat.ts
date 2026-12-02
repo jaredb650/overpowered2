@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
+import { isGuest } from '../core/coop';
 import type { EnemyInstance } from '../core/gameplay';
 import { soldierOf } from '../enemies/outpost';
 import { ALLY_SOURCE } from '../allies/data';
@@ -280,6 +281,15 @@ export class CookOffChip {
 export const DREAD_RANGE = 26;
 export const DREAD_MORALE_HIT = 55;
 export const DREAD_DREAD_SPIKE = 35;
+/** Compliance 2pc: the broadcast reaches this much further. */
+export const DREAD_COMPLIANCE_REACH = 1.35;
+
+declare module '../core/contracts' {
+  interface GameEvents {
+    /** Dread went out from `origin`. A co-op guest's is run by the host on its own enemies (net/world/implants.ts). */
+    'dread:cast': { origin: THREE.Vector3; comm2: boolean; massDefection: boolean };
+  }
+}
 
 interface StaggerEnemy extends EnemyInstance {
   stagger?: number;
@@ -303,12 +313,33 @@ export class DreadChip {
     if (!this.ctx.player.alive) return false;
     const comm2 = hasMakerTier(this.ctx, this.chips, 'compliance', 2);
     const massDefection = hasSynergy(this.ctx, this.chips, 'massDefection');
-    const radius = DREAD_RANGE * (comm2 ? 1.35 : 1.0);
-    const r2 = radius * radius;
+    const radius = DREAD_RANGE * (comm2 ? DREAD_COMPLIANCE_REACH : 1.0);
     const origin = this.ctx.player.position;
-    const now = this.ctx.time.elapsed;
 
     this.remaining = CHIPS.dread.duration + (comm2 ? 2 : 0);
+    // A co-op guest's enemies are the host's: the guest says it (net/world/implants.ts) and the host panics its own men.
+    const affected = isGuest(this.ctx) ? 0 : this.broadcast(origin, comm2, massDefection);
+
+    this.ctx.audio.play('perk_bloodthirst', { unaffectedByTime: true });
+    this.ctx.render.sweep?.(this.ctx.player.eye, 0xb838ff, 44, radius);
+    this.ctx.hud.callout?.(isGuest(this.ctx) ? 'DREAD BROADCAST SENT' : affected > 0 ? `DREAD BROADCAST · ${affected} PANICKED` : 'DREAD BROADCAST SENT');
+    this.ctx.events.emit('dread:cast', { origin: origin.clone(), comm2, massDefection });
+    return true;
+  }
+
+  /**
+   * Co-op host: a guest's Dread, run on the host's own enemies around the guest's place. `comm2` is the Compliance 2pc reach
+   * and `massDefection` the synergy, both as the guest says (a forged one buys a wider ring or a surrender, nothing else).
+   * Returns how many it reached.
+   */
+  applyRemote(origin: THREE.Vector3, comm2: boolean, massDefection: boolean): number {
+    return this.broadcast(origin, comm2, massDefection);
+  }
+
+  private broadcast(origin: THREE.Vector3, comm2: boolean, massDefection: boolean): number {
+    const radius = DREAD_RANGE * (comm2 ? DREAD_COMPLIANCE_REACH : 1.0);
+    const r2 = radius * radius;
+    const now = this.ctx.time.elapsed;
     let affected = 0;
 
     for (const e of this.ctx.enemies.alive) {
@@ -331,11 +362,7 @@ export class DreadChip {
         se.stagger = Math.max(se.stagger ?? 0, 3.5);
       }
     }
-
-    this.ctx.audio.play('perk_bloodthirst', { unaffectedByTime: true });
-    this.ctx.render.sweep?.(this.ctx.player.eye, 0xb838ff, 44, radius);
-    this.ctx.hud.callout?.(affected > 0 ? `DREAD BROADCAST · ${affected} PANICKED` : 'DREAD BROADCAST SENT');
-    return true;
+    return affected;
   }
 
   update(dt: number): void {

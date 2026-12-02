@@ -94,6 +94,9 @@ export const PROOFS = [
   // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
   P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
 
+  // A guest's Decoy, Bulwark and Dread run on the host ("Brain chips a guest casts")
+  P('chips-host', 'weapons-fx', 'coop-chips-host', { mode: 'outpost', sim: null, count: 'COOP_PLAYERS', ...look, t: 600 }),
+
   // call-ins ("Call-ins on every screen")
   P('callins-matrix', 'call-ins', 'coop-callins-matrix', { players: 3, sim: sim('CALLINS_SIM'), count: 'CALLINS_PLAYERS', tag: 'CALLINS_TAG', rtc: true, four: true, t: 1800 }),
   P('frame-loadout', 'call-ins', 'coop-frame-loadout', { t: 400 }),

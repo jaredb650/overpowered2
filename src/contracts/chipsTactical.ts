@@ -15,6 +15,7 @@ import { SONAR } from './data';
 import { activeMakerSets, activeSynergies, type SynergyId } from '../progression/synergies';
 import { CHIPS, type Chips } from './chips';
 import { DecoyRegistry, ShieldRegistry, type DecoyTarget, type ShotShield } from '../core/targets';
+import { isGuest } from '../core/coop';
 import type { Sonar } from './sonar';
 import type { TagChip } from './tag';
 
@@ -23,7 +24,7 @@ declare module '../core/contracts' {
     /** Emitted when Uplink fires its 24 m +25% chip-recharge pulse (co-op shares to teammates). */
     'uplink:pulse': { origin: THREE.Vector3; radius: number; share: number };
     /** Emitted when a Decoy hologram is deployed (co-op renders cosmetic hologram). */
-    'decoy:deployed': { position: THREE.Vector3; duration: number; volatile: boolean };
+    'decoy:deployed': { position: THREE.Vector3; duration: number; volatile: boolean; yaw?: number; twin?: THREE.Vector3 };
     /** Emitted when a Bulwark shield wall is placed (co-op mirrors barrier). */
     'bulwark:deployed': { position: THREE.Vector3; yaw: number; hp: number; duration: number };
     /** Emitted when Blink teleports the player. */
@@ -59,6 +60,8 @@ export interface DecoyClone {
   hp: number;
   remaining: number;
   volatile: boolean;
+  /** The way it faces (what a co-op screen draws it with). */
+  yaw?: number;
   mesh: THREE.Group | null;
   /** The stand-in enemies hold as their player (`quarry`, `w.ctx.player`): its `takeDamage` lands on this hologram. */
   quarryProxy: PlayerSystem;
@@ -81,7 +84,7 @@ interface QuarryEnemy extends EnemyInstance {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-function buildDecoyMesh(at: THREE.Vector3, yaw: number): THREE.Group {
+export function buildDecoyMesh(at: THREE.Vector3, yaw: number): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.55, wireframe: true });
   const coreMat = new THREE.MeshBasicMaterial({ color: 0x80f6ff, transparent: true, opacity: 0.35 });
@@ -129,17 +132,40 @@ export class DecoyChip {
     const yaw = Math.atan2(dir.x, dir.z);
     const volatile = hasSynergy(this.ctx, this.chips, 'volatileDecoy');
 
-    this.spawnClone(pos, yaw, volatile);
     // Phantom 3pc: spawns a twin flank hologram!
-    if (hasMakerTier(this.ctx, this.chips, 'nullform', 3)) {
-      const right = new THREE.Vector3(-dir.z, 0, dir.x);
-      this.spawnClone(pos.clone().addScaledVector(right, 3.0), yaw, volatile);
+    const twin = hasMakerTier(this.ctx, this.chips, 'nullform', 3)
+      ? pos.clone().addScaledVector(new THREE.Vector3(-dir.z, 0, dir.x), 3.0)
+      : null;
+    // A co-op guest asks the host for it (net/world/implants.ts): the real hologram stands in the host's world and every
+    // screen draws it from there. Nothing is spawned here, so nothing on this screen can disagree with the host.
+    if (!isGuest(this.ctx)) {
+      this.spawnClone(pos, yaw, volatile);
+      if (twin) this.spawnClone(twin, yaw, volatile);
     }
 
     this.ctx.audio.play('ui_confirm', { unaffectedByTime: true });
     this.ctx.hud.callout?.(volatile ? 'VOLATILE DECOY DEPLOYED' : 'HOLOGRAM DECOY DEPLOYED');
-    this.ctx.events.emit('decoy:deployed', { position: pos.clone(), duration: DECOY_DURATION, volatile });
+    this.ctx.events.emit('decoy:deployed', { position: pos.clone(), duration: DECOY_DURATION, volatile, yaw, ...(twin ? { twin } : {}) });
     return true;
+  }
+
+  /**
+   * Co-op host: a guest's decoy, run for real. Their older holograms go (quietly, no blast); one cast is at most two (the
+   * Phantom twin), each at the chip's own HP and no longer than its own time.
+   */
+  applyRemote(owner: string | number, pos: THREE.Vector3, yaw: number, volatile: boolean, twin: THREE.Vector3 | null = null, duration = DECOY_DURATION): void {
+    this.releaseOwned(owner);
+    const opts: DecoySpawnOptions = { owner, hp: DECOY_HP, duration: Math.min(DECOY_DURATION, Math.max(1, duration)) };
+    this.spawnAt(pos, yaw, volatile, opts);
+    if (twin) this.spawnAt(twin, yaw, volatile, opts);
+  }
+
+  private releaseOwned(owner: string | number): void {
+    for (let i = this.clones.length - 1; i >= 0; i--) {
+      if (this.clones[i]!.owner !== owner) continue;
+      this.release(this.clones[i]!);
+      this.clones.splice(i, 1);
+    }
   }
 
   /**
@@ -162,6 +188,7 @@ export class DecoyChip {
       hp: opts.hp ?? DECOY_HP,
       remaining: opts.duration ?? DECOY_DURATION,
       volatile,
+      yaw,
       mesh,
       owner,
     } as DecoyClone;
@@ -246,10 +273,18 @@ export class DecoyChip {
       }
     }
     this.wasDashing = dashing;
+    this.step(dt, false);
+  }
 
-    const tauntR2 = DECOY_TAUNT_RADIUS * DECOY_TAUNT_RADIUS;
+  /** A guest's holograms (made by `applyRemote`) run whether or not this player has the chip fitted. */
+  stepRemote(dt: number): void {
+    this.step(dt, true);
+  }
+
+  private step(dt: number, remote: boolean): void {
     for (let i = this.clones.length - 1; i >= 0; i--) {
       const c = this.clones[i]!;
+      if ((c.owner !== null) !== remote) continue;
       c.remaining -= dt;
       if (c.mesh) c.mesh.rotation.y += dt * 0.4;
 
@@ -275,13 +310,17 @@ export class DecoyChip {
 
   /** Death or unfit: the holograms vanish quietly (no Volatile blast), enemies drop them as quarry, nothing stays in the scene. */
   drop(): void {
-    if (this.clones.length === 0) return;
-    for (const c of this.clones) this.release(c);
-    this.clones.length = 0;
+    // Only this player's own: a guest's hologram is theirs and the host's world's (`reset` clears every one).
+    for (let i = this.clones.length - 1; i >= 0; i--) {
+      if (this.clones[i]!.owner !== null) continue;
+      this.release(this.clones[i]!);
+      this.clones.splice(i, 1);
+    }
   }
 
   reset(): void {
-    this.drop();
+    for (const c of this.clones) this.release(c);
+    this.clones.length = 0;
     this.dashAwarded.clear();
     this.wasDashing = false;
   }
@@ -425,7 +464,7 @@ export interface BulwarkWall {
   owner: string | number | null;
 }
 
-function buildBulwarkMesh(at: THREE.Vector3, yaw: number): THREE.Group {
+export function buildBulwarkMesh(at: THREE.Vector3, yaw: number): THREE.Group {
   const g = new THREE.Group();
   const paneMat = new THREE.MeshBasicMaterial({
     color: 0x44b8ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false,
@@ -456,7 +495,7 @@ export class BulwarkChip implements ShotShield {
       activate: () => this.activate(),
       get activeRemaining() { return self.walls.reduce((m, w) => Math.max(m, w.remaining), 0); },
       update: dt => this.update(dt),
-      drop: () => this.reset(),
+      drop: () => this.dropLocal(),
       reset: () => this.reset(),
     });
     // Player.takeDamage asks this before armour. Tests with a plain player object simply carry the property.
@@ -490,7 +529,8 @@ export class BulwarkChip implements ShotShield {
     const pos = player.position.clone().addScaledVector(fwd, 3.2);
     const yaw = Math.atan2(fwd.x, fwd.z);
     const maxHp = Math.round(BULWARK_HP * (hasMakerTier(this.ctx, this.chips, 'rampart', 2) ? 1.25 : 1));
-    this.placeAt(pos, yaw, maxHp, BULWARK_DURATION, null);
+    // A co-op guest asks the host for the wall (net/world/implants.ts); it stands in the host's world, where enemy fire is decided.
+    if (!isGuest(this.ctx)) this.placeAt(pos, yaw, maxHp, BULWARK_DURATION, null);
     this.ctx.audio.play('ui_confirm', { unaffectedByTime: true });
     this.ctx.hud.callout?.(`BULWARK SHIELD · ${maxHp} HP`);
     this.ctx.events.emit('bulwark:deployed', { position: pos.clone(), yaw, hp: maxHp, duration: BULWARK_DURATION });
@@ -519,6 +559,11 @@ export class BulwarkChip implements ShotShield {
     const wall: BulwarkWall = { position: pos.clone(), normal: fwd, right, yaw, hp, maxHp: hp, remaining: duration, mesh, owner };
     this.walls.push(wall);
     return wall;
+  }
+
+  /** Co-op host: a guest's wall, run for real, its HP and time held to what the chip can give (Rampart 2pc's +25% is the most). */
+  applyRemote(owner: string | number, pos: THREE.Vector3, yaw: number, hp: number, duration: number): BulwarkWall {
+    return this.placeAt(pos, yaw, Math.min(Math.round(BULWARK_HP * 1.25), Math.max(1, hp)), Math.min(BULWARK_DURATION, Math.max(1, duration)), owner);
   }
 
   /**
@@ -566,13 +611,33 @@ export class BulwarkChip implements ShotShield {
   private readonly _spark = new THREE.Vector3();
 
   update(dt: number): void {
+    this.step(dt, false);
+  }
+
+  /** A guest's walls run whether or not this player has the chip fitted. */
+  stepRemote(dt: number): void {
+    this.step(dt, true);
+  }
+
+  private step(dt: number, remote: boolean): void {
     for (let i = this.walls.length - 1; i >= 0; i--) {
       const w = this.walls[i]!;
+      if ((w.owner !== null) !== remote) continue;
       w.remaining -= dt;
       if (w.remaining <= 0 || w.hp <= 0) {
         if (w.mesh?.parent) w.mesh.parent.remove(w.mesh);
         this.walls.splice(i, 1);
       }
+    }
+  }
+
+  /** Unfit or death: this player's own walls go; a guest's are theirs. */
+  private dropLocal(): void {
+    for (let i = this.walls.length - 1; i >= 0; i--) {
+      const w = this.walls[i]!;
+      if (w.owner !== null) continue;
+      if (w.mesh?.parent) w.mesh.parent.remove(w.mesh);
+      this.walls.splice(i, 1);
     }
   }
 

@@ -85,6 +85,9 @@ class Contracts implements ContractSystem {
     // Tags and scrambles outlive the chip that made them, and show a teammate's on a screen without it: stepped fitted or not.
     this.tag.update(this.ctx.time.playerDt);
     this.scramble.update(this.ctx.time.dt);
+    // A guest's hologram and wall stand in this world, fitted or not.
+    this.decoy.stepRemote(this.ctx.time.dt);
+    this.bulwark.stepRemote(this.ctx.time.dt);
     this.defense?.update();
     this.radio?.update();
     this.shop?.update();

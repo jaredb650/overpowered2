@@ -8,6 +8,8 @@
  */
 import * as THREE from 'three';
 import type { ChipId } from '../../contracts/chips';
+import type { DreadChip } from '../../contracts/chipsCombat';
+import { buildBulwarkMesh, buildDecoyMesh, BULWARK_DURATION, DECOY_DURATION, type BulwarkChip, type DecoyChip } from '../../contracts/chipsTactical';
 import type { ImplantId } from '../../progression/implants';
 import type { WorldContext, WorldModule } from './context';
 import { validVec, type Vec } from './wire';
@@ -180,16 +182,46 @@ export type ImplantEvent =
    * doing, contracts/scramble.ts `applyRemote`). Host to guests (its own cast, or a guest's relayed): draw it.
    */
   | { t: 'implant'; kind: 'scramble'; enemyUid: number; v?: 1; outcome: string; line: string; at: Vec; slot?: number }
-  | { t: 'implant'; kind: 'decoy'; at: Vec; duration: number; volatile: boolean; slot?: number }
+  /**
+   * A Decoy. Guest to host: please stand a hologram here (`yaw` the way it faces, `twin` the Phantom 3pc's second one); the host
+   * checks it is near the caster and runs it for real as that guest's (contracts/chipsTactical.ts `applyRemote`). Host to
+   * guests: draw the ring and say who. The hologram itself reaches every screen as a `prop`.
+   */
+  | { t: 'implant'; kind: 'decoy'; at: Vec; duration: number; volatile: boolean; yaw?: number; twin?: Vec; slot?: number }
+  /** A Bulwark wall; the same, and the host holds its hp and time to what the chip can give. */
   | { t: 'implant'; kind: 'bulwark'; at: Vec; yaw: number; hp: number; duration: number; slot?: number }
+  /** Dread. Guest to host: I broadcast from here; the host panics its own men within reach of the guest. Host to guests: draw it. */
+  | { t: 'implant'; kind: 'dread'; at: Vec; comm2?: 1; mass?: 1; slot?: number }
+  /**
+   * Host to guests: a hologram (`what: 'decoy'`) or wall (`'wall'`) stands in the host's world (any player's, its own too),
+   * `left` seconds of life, or (`off`) is gone: broken, spent, or let go. Guests only draw it; the host decides everything.
+   * Said again every few seconds so a screen that missed it, or joined late, has it.
+   */
+  | { t: 'implant'; kind: 'prop'; id: number; what: 'decoy' | 'wall'; at: Vec; yaw: number; left: number; off?: 1; slot?: number }
   | { t: 'implant'; kind: 'blink'; from: Vec; to: Vec; slot?: number }
   | { t: 'implant'; kind: 'uplink'; at: Vec; radius: number; share: number; slot?: number }
   | { t: 'implant'; kind: 'squadLeader'; at: Vec; radius: number; share: number; slot?: number };
 
 const RATE_LIMIT_MS = 120;
+/** A guest's Decoy, Bulwark or Dread: no chip is ready again sooner than this (their cooldowns are 16 to 22 s; charge trims, never to nothing). */
+const CHIP_GAP_MS = 1500;
+/** How far from the caster's last known place a guest's Decoy or Bulwark may be put (m): 5.5 ahead, a 3 m twin, a pose a few metres behind. */
+const PLACE_REACH = 16;
+/** How far a Dread's origin may be from the caster's last known place (m). */
+const DREAD_REACH = 10;
+/** The host says its holograms and walls again this often (ms), for a screen that missed one. */
+const PROP_REPEAT_MS = 3000;
+/** Guest: a drawn prop that has not been said again for this long past its time is dropped (s). */
+const PROP_GRACE = 0.6;
+const MAX_PROPS = 16;
+
+interface ShownProp { what: 'decoy' | 'wall'; mesh: THREE.Group | null; left: number }
 const _up = new THREE.Vector3(0, 1, 0);
 
 interface ContractsCoopAccess {
+  decoy?: Pick<DecoyChip, 'clones' | 'applyRemote'>;
+  bulwark?: Pick<BulwarkChip, 'walls' | 'applyRemote'>;
+  dread?: Pick<DreadChip, 'applyRemote'>;
   chips?: { chargeAllFitted?(fraction: number): void };
   tag?: { shareTag(kind: 'enemy' | 'vehicle', uid: number): boolean };
   scramble?: { applyRemote(uid: number, vehicle: boolean, outcome: string, line: string, from: string | null): boolean };
@@ -200,6 +232,13 @@ const SCRAMBLE_LINE_MAX = 120;
 
 export class SharedImplants implements WorldModule {
   private readonly last = new Map<string, number>();
+  /** Host: what has been said to the guests, by the object that stands in the world. */
+  private readonly told = new Map<object, { id: number; what: 'decoy' | 'wall' }>();
+  private nextId = 1;
+  private repeatAt = 0;
+  private lastNow = 0;
+  /** Guest: the holograms and walls the host says stand, by id. */
+  private readonly shown = new Map<number, ShownProp>();
 
   constructor(private readonly w: WorldContext) {
     const { ctx, session } = w;
@@ -226,7 +265,15 @@ export class SharedImplants implements WorldModule {
     w.listen('decoy:deployed', e => {
       w.send({
         t: 'implant', kind: 'decoy',
-        at: e.position.toArray() as Vec, duration: e.duration, volatile: e.volatile, slot: mySlot(),
+        at: e.position.toArray() as Vec, duration: e.duration, volatile: e.volatile,
+        ...(e.yaw !== undefined ? { yaw: e.yaw } : {}), ...(e.twin ? { twin: e.twin.toArray() as Vec } : {}), slot: mySlot(),
+      });
+    });
+
+    w.listen('dread:cast', e => {
+      w.send({
+        t: 'implant', kind: 'dread', at: e.origin.toArray() as Vec,
+        ...(e.comm2 ? { comm2: 1 as const } : {}), ...(e.massDefection ? { mass: 1 as const } : {}), slot: mySlot(),
       });
     });
 
@@ -258,15 +305,18 @@ export class SharedImplants implements WorldModule {
 
       // Host validates rate limits & payloads before applying and relaying to other guests.
       if (session.hosting) {
+        if (value.kind === 'prop') return; // The host says where holograms and walls are; a guest never does.
         const key = `${from}:${value.kind}`;
         const prev = this.last.get(key) ?? -Infinity;
-        if (now - prev < RATE_LIMIT_MS) return;
+        const gap = value.kind === 'decoy' || value.kind === 'bulwark' || value.kind === 'dread' ? CHIP_GAP_MS : RATE_LIMIT_MS;
+        if (now - prev < gap) return;
         this.last.set(key, now);
       }
 
       if (!this.validPayload(value)) return;
-      // A Scramble the host could not run (target gone or taken, an outcome it cannot have) is not shown to anyone else.
-      if (!this.applyRemote(value, player.name, player.id) && value.kind === 'scramble' && session.hosting) return;
+      // What the host could not run (a Scramble's target gone, a cast from nowhere near its caster) is not shown to anyone else.
+      if (!this.applyRemote(value, player.name, player.id, now) && session.hosting
+        && (value.kind === 'scramble' || value.kind === 'decoy' || value.kind === 'bulwark' || value.kind === 'dread')) return;
 
       if (session.hosting) {
         w.relay({ ...value, slot: player.slot }, from);
@@ -282,7 +332,13 @@ export class SharedImplants implements WorldModule {
         return Number.isFinite(v.enemyUid) && typeof v.outcome === 'string' && typeof v.line === 'string'
           && v.line.length <= SCRAMBLE_LINE_MAX && validVec(v.at);
       case 'decoy':
-        return validVec(v.at) && Number.isFinite(v.duration) && v.duration > 0 && v.duration <= 20;
+        return validVec(v.at) && Number.isFinite(v.duration) && v.duration > 0 && v.duration <= 20
+          && (v.yaw === undefined || Number.isFinite(v.yaw)) && (v.twin === undefined || validVec(v.twin));
+      case 'dread':
+        return validVec(v.at);
+      case 'prop':
+        return validVec(v.at) && Number.isFinite(v.id) && Number.isFinite(v.yaw) && Number.isFinite(v.left) && v.left >= 0 && v.left <= 30
+          && (v.what === 'decoy' || v.what === 'wall');
       case 'bulwark':
         return validVec(v.at) && Number.isFinite(v.yaw) && Number.isFinite(v.hp) && v.hp > 0 && v.hp <= 2000;
       case 'blink':
@@ -294,7 +350,7 @@ export class SharedImplants implements WorldModule {
   }
 
   /** Shows (and, for the host's Scramble, runs) a teammate's ability here. False when a Scramble could not be had. */
-  private applyRemote(v: ImplantEvent, name: string, from: string): boolean {
+  private applyRemote(v: ImplantEvent, name: string, from: string, now: number): boolean {
     const { ctx } = this.w;
     const contracts = ctx.contracts as ContractsCoopAccess | undefined;
 
@@ -313,14 +369,38 @@ export class SharedImplants implements WorldModule {
       }
       case 'decoy': {
         const pos = new THREE.Vector3(...v.at);
+        // The host stands the real hologram up, as the caster's, where the caster really is.
+        if (this.w.hosting) {
+          if (!this.near(from, now, v.at, PLACE_REACH) || (v.twin && !this.near(from, now, v.twin, PLACE_REACH)) || !contracts?.decoy) return false;
+          contracts.decoy.applyRemote(from, pos, v.yaw ?? 0, v.volatile === true, v.twin ? new THREE.Vector3(...v.twin) : null, v.duration);
+        }
         ctx.fx.ring?.(pos, _up, '#46e2ff', 2.2);
         ctx.hud.feed(`${name} deployed ${v.volatile ? 'volatile decoy' : 'decoy'}`, '#46e2ff');
         break;
       }
       case 'bulwark': {
         const pos = new THREE.Vector3(...v.at);
+        if (this.w.hosting) {
+          if (!this.near(from, now, v.at, PLACE_REACH) || !contracts?.bulwark) return false;
+          contracts.bulwark.applyRemote(from, pos, v.yaw, v.hp, v.duration);
+        }
         ctx.fx.ring?.(pos, _up, '#39e0ff', 3.6);
         ctx.hud.feed(`${name} deployed bulwark shield`, '#39e0ff');
+        break;
+      }
+      case 'dread': {
+        const pos = new THREE.Vector3(...v.at);
+        let reached = -1;
+        if (this.w.hosting) {
+          if (!this.near(from, now, v.at, DREAD_REACH) || !contracts?.dread) return false;
+          reached = contracts.dread.applyRemote(pos, v.comm2 === 1, v.mass === 1);
+        }
+        ctx.render?.sweep?.(pos.clone().setY(pos.y + 1.6), 0xb838ff, 44, 26 * (v.comm2 === 1 ? 1.35 : 1));
+        ctx.hud.feed(reached >= 0 ? `${name} broadcast Dread (${reached} panicked)` : `${name} broadcast Dread`, '#b838ff');
+        break;
+      }
+      case 'prop': {
+        if (!this.w.hosting) this.showProp(v);
         break;
       }
       case 'blink': {
@@ -343,6 +423,93 @@ export class SharedImplants implements WorldModule {
       }
     }
     return true;
+  }
+
+  /** Host: is this guest's body (last pose) within `reach` metres of `at`, and are they up? A caster the host has no body for is nowhere. */
+  private near(id: string, now: number, at: Vec, reach: number): boolean {
+    if (this.w.life(id).down) return false;
+    const body = this.w.sender(id, now)?.char.root.position;
+    return !!body && Math.hypot(body.x - at[0], body.y - at[1], body.z - at[2]) <= reach;
+  }
+
+  // ---- Holograms and walls on every screen ----------------------------------------------------------------------
+
+  update(now: number): void {
+    const dt = this.lastNow > 0 ? Math.min(0.25, (now - this.lastNow) / 1000) : 0;
+    this.lastNow = now;
+    if (this.w.hosting) this.hostSync(now);
+    else this.guestStep(dt);
+  }
+
+  /** Host: tells the guests of each hologram and wall that stands, and of each that is gone, and repeats it now and then. */
+  private hostSync(now: number): void {
+    const contracts = this.w.ctx.contracts as ContractsCoopAccess | undefined;
+    const repeat = now >= this.repeatAt;
+    if (repeat) this.repeatAt = now + PROP_REPEAT_MS;
+    const decoys = contracts?.decoy?.clones, walls = contracts?.bulwark?.walls;
+    if (decoys) for (let i = 0; i < decoys.length; i++) {
+      const c = decoys[i]!;
+      const known = this.told.get(c);
+      if (!known || repeat) this.say(c, 'decoy', c.position, c.yaw ?? 0, c.remaining, known);
+    }
+    if (walls) for (let i = 0; i < walls.length; i++) {
+      const wall = walls[i]!;
+      const known = this.told.get(wall);
+      if (!known || repeat) this.say(wall, 'wall', wall.position, wall.yaw, wall.remaining, known);
+    }
+    if (this.told.size === 0) return;
+    for (const [object, known] of this.told) {
+      const still = known.what === 'decoy' ? decoys?.includes(object as never) : walls?.includes(object as never);
+      if (still) continue;
+      this.told.delete(object);
+      this.w.send({ t: 'implant', kind: 'prop', id: known.id, what: known.what, at: [0, 0, 0], yaw: 0, left: 0, off: 1, slot: this.w.session.lobby.me?.slot });
+    }
+  }
+
+  private say(object: object, what: 'decoy' | 'wall', at: THREE.Vector3, yaw: number, left: number, known?: { id: number; what: 'decoy' | 'wall' }): void {
+    const entry = known ?? { id: this.nextId++, what };
+    if (!known) this.told.set(object, entry);
+    this.w.send({ t: 'implant', kind: 'prop', id: entry.id, what, at: [at.x, at.y, at.z], yaw, left: Math.max(0, left), slot: this.w.session.lobby.me?.slot });
+  }
+
+  /** Guest: draws (or, `off`, takes down) one of the host's holograms or walls. */
+  private showProp(v: Extract<ImplantEvent, { kind: 'prop' }>): void {
+    const have = this.shown.get(v.id);
+    if (v.off) {
+      if (have) this.drop(v.id, have);
+      return;
+    }
+    if (have) { have.left = v.left + PROP_GRACE; return; }
+    if (this.shown.size >= MAX_PROPS) return;
+    const scene = this.w.ctx.render?.scene;
+    const at = new THREE.Vector3(...v.at);
+    const mesh = scene ? (v.what === 'decoy' ? buildDecoyMesh(at, v.yaw) : buildBulwarkMesh(at, v.yaw)) : null;
+    if (mesh && scene) scene.add(mesh);
+    this.shown.set(v.id, { what: v.what, mesh, left: Math.min(v.what === 'decoy' ? DECOY_DURATION : BULWARK_DURATION, v.left) + PROP_GRACE });
+  }
+
+  private guestStep(dt: number): void {
+    for (const [id, prop] of this.shown) {
+      prop.left -= dt;
+      if (prop.mesh && prop.what === 'decoy') prop.mesh.rotation.y += dt * 0.4;
+      if (prop.left <= 0) this.drop(id, prop);
+    }
+  }
+
+  private drop(id: number, prop: ShownProp): void {
+    this.shown.delete(id);
+    const mesh = prop.mesh;
+    if (!mesh) return;
+    mesh.parent?.remove(mesh);
+    mesh.traverse(o => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      (m.material as THREE.Material | undefined)?.dispose();
+    });
+  }
+
+  dispose(): void {
+    for (const [id, prop] of [...this.shown]) this.drop(id, prop);
   }
 
   forgetPeer(id: string): void {

@@ -2238,6 +2238,37 @@ a guest when all 48 enemies are in the near tier (27 bytes each, 20 times a seco
 - **A stall on real WebRTC** is proven only through the simulator and the unit tests (`events.test.ts`: a message the
   transport lost cuts the guest). Chrome's own packet loss was not used to stall a real data channel.
 
+## Brain chips a guest casts that run on the host (Dread, Decoy, Bulwark)
+
+The enemies are the host's, so a guest's chip that acts on enemies or fire must run there (`src/net/world/implants.ts`, test
+`src/net/world/chipsRemote.test.ts`, proof `tools/scripts/coop-chips-host.mjs`, `coop-all` id `chips-host`). Scramble works the
+same way (`contracts/scramble.ts applyRemote`).
+
+- **The request.** The guest's chip does its local part (sound, callout, cooldown) and spawns nothing; it emits `dread:cast`,
+  `decoy:deployed` (now with `yaw` and the Phantom `twin`) or `bulwark:deployed`, and `implants.ts` sends it to the host as an
+  `implant` fact. The host drops it unless the caster is up, has a pose, and is within 16 m (Decoy, Bulwark) or 10 m (Dread) of
+  the place it names, and unless 1.5 s have passed since that guest's last one of the kind (cooldowns are 16 to 22 s). Hp and time
+  are clamped to the chip's own: a Decoy is 180 HP and at most 10 s, a Bulwark at most 750 HP (Rampart 2pc's +25%) and 12 s,
+  one wall per guest, at most two holograms per guest. A bad payload (NaN, hp over 2000, time over 20 s) is dropped.
+- **Dread.** `DreadChip.applyRemote(origin, comm2, massDefection)`: every host man within 26 m of the guest (x1.35 with the
+  Compliance 2pc, which the guest says) loses 55 morale and gets the dread spike, as in single player; machines are untouched. The
+  feed line "X broadcast Dread (n panicked)" and the violet sweep are on every screen.
+- **Decoy.** `DecoyChip.applyRemote(owner, ...)` calls `spawnAt` with the guest as `owner`: it joins `ctx.decoys` on the host, so
+  host enemies sense, chase, aim at and shoot it, its HP, expiry and Volatile blast are the host's. **Bulwark.**
+  `BulwarkChip.applyRemote` calls `placeAt`: enemy rays (`Combat.enemyRay`), projectiles and blasts on the host stop on it, where
+  the damage is decided; teammates' fire passes. A guest's hologram or wall is stepped on the host (`stepRemote`) fitted or not,
+  and survives the host's own chip being dropped; a round reset clears every one.
+- **On every screen.** The host walks `decoy.clones` and `bulwark.walls` each frame and says each new one as an `implant`
+  `prop` event (id, kind, place, yaw, seconds left), and `off` when it is gone (broken, expired, let go). It says them all again
+  every 3 s, so a screen that missed one has it. A guest draws the meshes (`buildDecoyMesh`, `buildBulwarkMesh`) from those and
+  only those, and drops one the host stopped repeating once its time is up. The host's own casts go out the same way.
+- **In the fight.** In co-op a hologram in reach now also takes the melee (`everyPlayer` returns null while the enemy fights a
+  hologram), draws a soldier's aimed round (`soldier.foe` is cleared when a hologram is picked), draws the walk when there is no
+  line to it (`Targeting.steer` paths to the hologram) and shields a friend standing behind it from the same ray
+  (`Combat.enemyRay` clips the ray at the hologram before asking `world.enemyRay`).
+- **Not done.** A guest's cooldown is not shortened by what the wall absorbs on the host (that charge is the host's chip). The
+  tracers a guest sees of rounds aimed at them do not visibly end at the wall, though the damage does.
+
 ## Testing
 
 Unit tests: `src/net/lanes.test.ts`, `fast.test.ts` (the fallback), `loopback.test.ts` (the real Lobby over it), `netsim.test.ts`,
