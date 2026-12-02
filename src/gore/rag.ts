@@ -82,6 +82,16 @@ const tempoFlag = typeof location === 'undefined' ? null : new URLSearchParams(l
 const TEMPO = tempoFlag !== null && tempoFlag.trim() !== '' && Number.isFinite(Number(tempoFlag)) ? clamp(Number(tempoFlag), 0.5, 1) : 1;
 
 /** Joint feel. All rates are 1/seconds, applied through exp() so they do not depend on the step length. */
+/**
+ * How far a hit's spin (`ragdollTorque`) lifts the top speed it may throw a body at, from `RagTuning.maxShoveSpeed` (0) to
+ * `maxBlastSpeed` (1), reached at 2.2: the Hyper Mag's 2.4 is there. Past 2.4 (the Mattock's spin with the momentum it bled,
+ * weapons/mattock.ts) it goes on, half a step a unit, to 1.4: up to 12 m/s.
+ */
+export function throwShare(torque: number): number {
+  if (torque <= 2.4) return Math.min(Math.max(torque / 2.2, 0), 1);
+  return Math.min(1 + (torque - 2.4) * 0.5, 1.4);
+}
+
 export const RagTuning = {
   /**
    * The tempo of a fall: the share of world gravity a body falls under, 0.5..1. World gravity is 19, about twice the real

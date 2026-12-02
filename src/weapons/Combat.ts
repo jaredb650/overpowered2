@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
+import { isBlunt } from './mattock';
 import { CG, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
@@ -461,6 +462,14 @@ export class Combat implements CombatSystem {
       // A co-op guest's enemy dies on the host's word; what tells the shooter of the kill goes by its own guess, at once.
       const killed = toldKill(result);
       const heavyFlesh = d.type === 'pellet' || d.amount >= 55 || d.force >= 25;
+      if (isBlunt(d.load)) {
+        // A rubber round or a flash shell: a dull thud and a puff of dust off the clothes, no blood (weapons/mattock.ts).
+        this.play('hit_punch', point, 1, 0.06, 0.8);
+        c.fx.smoke(point, 0xb9b3a8, 0.22, 0.45);
+        c.hud.hitMarker(killed ? 'kill' : result.headshot ? 'head' : 'body');
+        if (killed && killStop > 0) this.feel.stop(killStop);
+        return result;
+      }
       if (result.headshot) {
         // You can hear whether it killed: the old headshot and a 2D puff over a little red mist, or a dry crack and nothing to see.
         if (killed) {
@@ -505,6 +514,11 @@ export class Combat implements CombatSystem {
       return;
     }
     if (d.type !== 'bullet' && d.type !== 'pellet') return;
+    if (isBlunt(d.load)) {
+      this.play('hit_punch', point, 1, 0.06, 0.8);
+      c.fx.smoke(point, 0xb9b3a8, 0.22, 0.45);
+      return;
+    }
     const normal = this.vRemote.copy(d.dir).negate();
     kitImpactNormal(enemy.char, d.bone, d.surface, normal);
     if (d.surface && d.surface.part !== -1 && !result.blocked) {
@@ -731,7 +745,7 @@ export class Combat implements CombatSystem {
           r.kills++;
           if (splits) cleave--;
         }
-        if (!res.blocked && !watching && wall && wall.distance - h.distance < WALL_BLOOD_REACH) {
+        if (!res.blocked && !watching && wall && wall.distance - h.distance < WALL_BLOOD_REACH && !isBlunt(spec.load)) {
           c.render.decals.add('blood', wall.point, wall.normal, rand(0.5, 1.1) * (killed ? 1.5 : 1), rand(0, 6.28));
         }
         if (spec.shock && !res.blocked) this.arc(h.point, h.enemy, dealt * SHOCK.damage, spec);

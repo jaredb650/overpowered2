@@ -129,6 +129,16 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xff8c1a, 2.9), size: 0.11, points: 6, inner: 0.25, petals: 1, petalLength: 0.2, life: FLASH,
     light: 0xff9230, lightPower: 11, lightRadius: 14, wisp: 0.05, sparks: 4,
   },
+  // The Mattock: the pump's flower, a third bigger, three long tongues and a fat wisp, for three frames.
+  mattock: {
+    color: hot(0xffa000, 2.2), size: 0.56, points: 9, inner: 0.24, petals: 3, petalLength: 1.25, life: FLASH * 1.6,
+    light: 0xffa448, lightPower: 11, lightRadius: 13, wisp: 0.28, sparks: 14,
+  },
+  // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
+  mattockBrake: {
+    color: hot(0xffa000, 2.4), size: 0.2, points: 7, inner: 0.24, petals: 1, petalLength: 0.3, life: FLASH * 1.4,
+    light: 0xffa448, lightPower: 11, lightRadius: 13, wisp: 0.2, sparks: 6,
+  },
 };
 
 /**
@@ -142,6 +152,12 @@ export const HYPER_FLASH = {
   ring: { radius: 0.115, life: 0.07 },
   jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.025, 0.052], half: 0.0275, deck: 0.0095, splay: [0.57, 0.82] },
 } as const;
+
+/**
+ * The Mattock brake's fire: a tongue out of each of its `ports` a flank, `back` m behind the muzzle point (viewmodels/models/
+ * mattock.ts `brake`), `length` long and `width` wide, thrown a little forward and up. Metres before the view-model scale.
+ */
+export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, length: 0.42, width: 0.075, life: 0.05 } as const;
 
 const _side = new THREE.Vector3();
 const AUTOCANNON_SECOND = hot(0xffff00, 2.4);
@@ -236,6 +252,29 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
         layer.petal(
           cx + ux * j.deck + ox * 0.007, cy + uy * j.deck, cz + uz * j.deck + oz * 0.007,
           ux * j.splay[1] + ox * j.splay[0], uy * j.splay[1], uz * j.splay[1] + oz * j.splay[0], HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth, j.life, 0.8, 0.5, 5,
+        );
+      }
+    }
+  }
+
+  if (kind === 'mattockBrake') {
+    // Out of the brake's side ports, flat to either flank: the sight line over the top stays clear.
+    const j = MATTOCK_BRAKE_FLASH;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
+    const sl = Math.hypot(nx, nz);
+    const sx = sl > 1e-4 ? -nz / sl : 1;
+    const sz = sl > 1e-4 ? nx / sl : 0;
+    for (let i = 0; i < j.back.length; i++) {
+      const back = j.back[i]!;
+      // The rear port takes the gas first and throws the longest flame.
+      const k = (1.15 - i * 0.15) * scale;
+      const cx = px - nx * back * scale, cy = py - ny * back * scale, cz = pz - nz * back * scale;
+      for (const side of [-1, 1]) {
+        const ox = sx * side, oz = sz * side;
+        layer.petal(
+          cx + ox * j.half * scale, cy, cz + oz * j.half * scale, ox + nx * 0.25, ny * 0.25 + 0.08, oz + nz * 0.25,
+          f.color, j.length * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.85, 0.5, 5,
         );
       }
     }

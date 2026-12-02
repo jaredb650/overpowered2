@@ -1,7 +1,8 @@
 /**
  * Viewmodel test page.
  *   ?weapon=<id>                 smg harrow shotgun thresher rocket quiver sabot autocannon sword judge rivet lance buzzsaw kiln stakegun walkie designator grenade
- *   ?view=inspect                model on its own at inspection scale. &yaw= &pitch= &dist= &fx= &fy= &fz= aim the camera at a point
+ *   ?view=inspect                model on its own at inspection scale. &yaw= &pitch= &dist= &fx= &fy= &fz= aim the camera at a point.
+ *                                It is dressed as it rests with `&mods=a,b` fitted (none by default); `&raw=1` shows every part at once
  *   ?view=fp (default)           real first-person rig. &pose=idle|fire|reload|draw|ads
  *   &engine=1 real renderer and baked hall, &manual=1 stepped clock. window.__vm exposes the rig and that clock.
  */
@@ -9,7 +10,9 @@ import * as THREE from 'three';
 import { createRenderSystem, type Renderer } from '../render';
 import { makeCtx, runLoop } from './harness';
 import type { BakedLight, Ctx, WorldMaterialName } from '../core/contracts';
-import type { WeaponId } from '../core/gameplay';
+import type { ModId, WeaponId } from '../core/gameplay';
+import { Anim } from '../weapons/viewmodels/def';
+import { dressModel } from '../weapons/viewmodels/rest';
 import { createViewmodels } from '../weapons/viewmodels';
 import type { Rig } from '../weapons/viewmodels/rig';
 import { Kit } from '../weapons/viewmodels/kit/kit';
@@ -166,6 +169,18 @@ export default async function viewmodelSandbox(params: URLSearchParams): Promise
       model.root.parent?.remove(model.root);
       pivot.add(model.root);
       const def = rig.allDefs[id];
+      if (def && !params.has('raw')) {
+        // As it rests in the hands and in the shop: its clip at rest (shells in the hand hidden) and only the fitted mods' parts.
+        const mods = new Set((params.get('mods') ?? '').split(',').filter(Boolean) as ModId[]);
+        const a = new Anim();
+        a.parts = model.parts;
+        a.model = model;
+        a.mods = mods;
+        a.mag = a.magSize = ammo.magSize;
+        model.resetParts();
+        def.animate(a);
+        dressModel(model.root, def, mods);
+      }
       if (def?.readout) {
         rig.a.model = model;
         rig.a.mag = ammo.mag;

@@ -53,7 +53,7 @@ export type PvpStarterWeaponId = PvpRifleId | PvpShotgunId | PvpPistolId;
 export type PvpMeleeId = 'sword';
 
 /** Tier 1, tactical power: a pad every 45 s. */
-export type PvpTier1WeaponId = 'awl' | 'mgl' | 'satchel' | 'kiln' | 'stakegun' | 'gaff';
+export type PvpTier1WeaponId = 'awl' | 'mgl' | 'satchel' | 'kiln' | 'stakegun' | 'gaff' | 'mattock';
 /** Tier 2, heavy power: a pad every 75 s. */
 export type PvpTier2WeaponId = 'rocket' | 'quiver' | 'piledriver' | 'buzzsaw' | 'autoclave';
 /** Tier 3, the orbital drop pod: every 120 s, announced to the whole map 15 s ahead. */

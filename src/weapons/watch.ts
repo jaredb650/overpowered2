@@ -30,6 +30,7 @@ import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
+import { flashBurst } from './mattockFire';
 
 // ---------------------------------------------------------------------------------------------
 // The table
@@ -91,6 +92,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   stakegun: { kind: 'projectile', sees: 'the stake in flight and standing in the wall; an exploding bolt sticks, beeps and blinks' },
   gaff: { kind: 'projectile', sees: 'the heavy harpoon in flight with its steel tether cable, skewering bodies to the wall and reeling' },
   bodkin: { kind: 'rounds', sees: 'three-round bursts of thin flechette tracers through plates and cover, leaving needles in the wall; its 20 mm OICW launcher fires flat-arc smart grenades' },
+  mattock: { kind: 'pellets', sees: 'every pellet of the fat 23 mm shell from the same seed, the big flash and report, the pump heard racking and the hull thrown; one round for the slug, rubber and flash loads, and the flash shell\'s white burst where it lands' },
   billhook: { kind: 'pellets', sees: 'every pellet of the semi-auto twelve-gauge shell from the same seed, or a single heavy slug when loaded' },
 };
 
@@ -256,6 +258,22 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   shearMagwell: { look: 'none', sees: MAGWELL },
   shearLight: { look: 'light', sees: LIGHT },
   shearLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
+  mattockSlug: { look: 'round', sees: 'one heavy slug tracer and a big wall impact in place of the pellets' },
+  mattockRubber: { look: 'round', sees: 'one round, no blood where it lands, the report a little higher' },
+  mattockFlash: { look: 'round', sees: 'one round and a white flash burst with a crack where it lands' },
+  mattockDragon: { look: 'pellets', sees: 'a tongue of flame, wide shower of glowing sparks, orange tracers and scorches' },
+  mattockFlechette: { look: 'pellets', sees: 'a needle of a tracer a dart, from the same seed, and the needles standing in the wall' },
+  mattockSawn: { look: 'pellets', sees: 'the wider sawn-off cone, from the same seed' },
+  mattockLong: { look: 'pellets', sees: 'the tighter choked cone, from the same seed' },
+  mattockTube: { look: 'none', sees: MAG },
+  mattockBrake: { look: 'report', sees: 'the flash thrown sideways out of the brake\'s ports and a sharper crack on the report' },
+  mattockGrease: { look: 'rate', sees: 'the faster pump: the rack heard sooner' },
+  mattockWalnut: { look: 'none', sees: 'less kick for the shooter: nothing a watcher sees' },
+  mattockRibbed: { look: 'none', sees: 'less shake for the shooter: nothing a watcher sees' },
+  mattockSlick: { look: 'none', sees: 'a faster draw and aim: nothing a watcher sees' },
+  mattockDot: { look: 'none', sees: SIGHT },
+  mattockLight: { look: 'light', sees: LIGHT },
+  mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -313,7 +331,7 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
-  raufoss: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -470,7 +488,14 @@ export class Watcher {
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
-        } else combat.fireRay(origin, d, shot);
+        } else {
+          const res = combat.fireRay(origin, d, shot);
+          // The Mattock's flash shell bursts where it stopped, on every screen (its daze is the shooter's, told to the host).
+          if (def.load === 'flash') {
+            flashBurst(this.ctx, res.end);
+            WATCHED.flashBursts++;
+          }
+        }
         WATCHED.rays++;
       }
     } finally {

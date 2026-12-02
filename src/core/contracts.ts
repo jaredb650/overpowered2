@@ -101,7 +101,11 @@ export interface DamageInfo {
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
-export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon';
+/**
+ * `rubber` is the Mattock's compliance round (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
+ * shell: no damage, a burst where it lands that dazes every man near it.
+ */
+export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash';
 
 export interface RayHit {
   point: THREE.Vector3;
@@ -723,7 +727,7 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockBrake';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */

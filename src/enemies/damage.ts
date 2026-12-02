@@ -26,6 +26,7 @@ import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
+import { isBlunt } from '../weapons/mattock';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
 import { ENEMIES, REGION_DAMAGE } from './data';
@@ -860,7 +861,7 @@ export class DamageModel {
       this.char(e, e.charred + (amount / e.maxHealth) * FIRE_CHAR);
     }
     const willOutpostBleed = facts && body !== null && placed !== null && !placed.glancing && placed.zone !== 'head' && placed.zone !== 'heart';
-    const willSwarmBleed = facts && !body && !e.def.machine && !e.isBoss
+    const willSwarmBleed = facts && !body && !e.def.machine && !e.isBoss && !isBlunt(d.load)
       && d.bone !== undefined && d.bone >= 0
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
@@ -920,7 +921,7 @@ export class DamageModel {
     if (opensTrunk) this.w.ctx.gore.blowOut?.(e.char, d);
 
     if (
-      !body && !e.def.machine && !e.isBoss
+      !body && !e.def.machine && !e.isBoss && !isBlunt(d.load)
       && d.bone !== undefined && d.bone >= 0
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
@@ -1663,7 +1664,7 @@ export class DamageModel {
     } else if (d.slicePlaneNormal) {
       sliced = true;
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
-    } else if (headshot && !e.def.machine && d.type === 'melee' && d.source !== 'stomp') {
+    } else if (headshot && !e.def.machine && ((d.type === 'melee' && d.source !== 'stomp') || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true);

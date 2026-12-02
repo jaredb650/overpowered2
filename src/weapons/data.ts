@@ -12,6 +12,7 @@ import type { SmartSpec } from './smartaim';
 import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
+import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -258,6 +259,16 @@ export interface WeaponDef {
   force: number;
   /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
   ragdollTorque?: number;
+  /**
+   * The distance fling (the Mattock's, weapons/mattock.ts FLING): each pellet's push and spin go by how far it flew, full up
+   * close and none at range, the spin once a body a pull and only on a body enough pellets reach. `ragdollTorque` is unused.
+   */
+  fling?: boolean;
+  /**
+   * The momentum bleed (the Mattock's, weapons/mattock.ts BLEED): the shot never shoves the player; it holds forward speed down a
+   * moment on the ground and takes some of the speed along the aim in the air, and what it took goes into the fling.
+   */
+  bleed?: boolean;
   headshotMult: number;
   muzzle: MuzzleKind;
   tracer: TracerKind;
@@ -280,6 +291,8 @@ export interface WeaponDef {
     /** Minimum recovery delay (seconds) when fire interrupts a shell-by-shell reload mid-load. */
     readonly interrupt?: number;
     readonly shellSound?: string;
+    /** Seconds the shell sound starts before the shell seats (at 0.72 of its step), for a sound whose peak is not its start. */
+    readonly shellLead?: number;
     readonly rackCues: readonly ReloadCue[];
   };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
@@ -511,6 +524,35 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     },
     recoil: 0.95, kick: 0.013, shake: 0.019, fovPunch: 1.4,
     ads: { zoom: 0.34, time: 0.2 },
+  },
+  // The giga pump shotgun (KS-23 inspired), after the Billhook on key 2: four fat 23 mm shells, a slow heavy pump, one blast that
+  // does what two pump shots do, and bodies thrown and spun up close, falling off to a pump's push at range (`fling`,
+  // weapons/mattock.ts). Firing never shoves the player: it bleeds their momentum instead (`bleed`). docs/proposals/mattock.md.
+  mattock: {
+    ...BASE, id: 'mattock', name: 'MATTOCK', slot: 2, base: 'shotgun', mode: 'semi',
+    magSize: 4, reserve: 20, maxReserve: 40, reloadTime: 2.65, drawTime: 0.34,
+    interval: 0.95, damage: 42, pellets: 8, spread: 0.06, severMult: 3, force: 30,
+    falloff: { from: 14, to: 34, floor: 0.4 },
+    fling: true, bleed: true,
+    // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
+    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 1.4,
+    sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
+    // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
+    // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.
+    cycleFoley: pumpCues(1),
+    reloadFoley: [
+      [0.12, 'mattock_shell_in'], [0.31, 'mattock_shell_in'], [0.5, 'mattock_shell_in'], [0.69, 'mattock_shell_in'],
+      [0.84, 'mattock_rack_back'], [0.93, 'mattock_rack_forward'],
+    ],
+    // Empty to full: 0.25 + 4 x 0.45 + 0.6 = 2.65 s. The shell's sound starts 0.11 s early so its clunk is the seat.
+    shellReload: {
+      start: RELOAD.start, perShell: RELOAD.perShell, end: RELOAD.end, emptyRack: RELOAD.emptyRack, interrupt: 0.3,
+      shellSound: 'mattock_shell_in', shellLead: SOUND_PEAK.shell,
+      rackCues: emptyRackCues(),
+    },
+    drawSound: 'weapon_draw_heavy',
+    recoil: 1.8, kick: 0.046, shake: 0.06, fovPunch: 4,
+    ads: { zoom: 0.32, time: 0.28 },
   },
   rocket: {
     ...BASE, id: 'rocket', name: 'ROCKET', slot: 3, mode: 'semi', round: 'rocket',

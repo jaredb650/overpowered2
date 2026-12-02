@@ -87,6 +87,8 @@ export const BLAST = {
   /** A pellet this hard is a point-blank shotgun, and a kill from one in the trunk rarely tears the body in two. */
   pointBlankForce: 100,
   pointBlankWaist: 0.05,
+  /** A gun's own point-blank waist tear, where it is not `pointBlankWaist`: the Mattock's fat shell tears one kill in five. */
+  pointBlankWaistBy: { mattock: 0.2 } as Readonly<Record<string, number>>,
 } as const;
 
 export interface BlastBody {
@@ -166,5 +168,6 @@ export function rollBlast(
 
 /** A point-blank shotgun can do by itself what the ring that maims does. Only a kill comes here. */
 export function tearsWaist(d: DamageInfo, region: GoreRegion, force: number, rng: () => number = Math.random): boolean {
-  return d.type === 'pellet' && force >= BLAST.pointBlankForce && (region === 'abdomen' || region === 'chest') && rng() < BLAST.pointBlankWaist;
+  return d.type === 'pellet' && force >= BLAST.pointBlankForce && (region === 'abdomen' || region === 'chest')
+    && rng() < (BLAST.pointBlankWaistBy[d.source] ?? BLAST.pointBlankWaist);
 }

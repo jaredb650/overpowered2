@@ -11,7 +11,7 @@ import { standing } from './order';
 /** Canonical display order for known mod slots. Unknown future slots sort alphabetically after these; Always on is last. */
 const SLOT_ORDER: readonly string[] = [
   'sight', 'ammo', 'barrel', 'length', 'muzzle', 'mag', 'loader',
-  'trigger', 'choke', 'hammer', 'grip', 'motor', 'bus', 'helix', 'capacitor', 'ball',
+  'trigger', 'choke', 'hammer', 'grip', 'stock', 'forend', 'motor', 'bus', 'helix', 'capacitor', 'ball',
 ];
 
 const SLOT_TITLES: Readonly<Record<string, string>> = {
@@ -26,6 +26,8 @@ const SLOT_TITLES: Readonly<Record<string, string>> = {
   choke: 'Choke',
   hammer: 'Hammer',
   grip: 'Grip',
+  stock: 'Stock',
+  forend: 'Forend',
   motor: 'Motor',
   bus: 'Bus',
   helix: 'Helix',

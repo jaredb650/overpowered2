@@ -214,6 +214,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 1800, wave: 9,
     lore: 'Semi-automatic twelve-gauge with an eight-shell tube and a folding hook stock. All of the pump\'s persuasion, none of the pause for reflection.',
   },
+  mattock: {
+    price: 2000, wave: 8,
+    lore: 'Built from anti-aircraft barrels the Council declined to accept, on the grounds that they were too large. Four shells, each the size of a disciplinary hearing. The pump is not a pause for reflection. It is a pause for recovery.',
+  },
   autoclave: {
     price: 3400, wave: 14,
     lore: 'A two-way pressure instrument. The outward stroke relocates occupants, fittings and remains across the premises; the inward stroke holds one of them at arm\'s length until the contractor decides where it is to be filed. Takes no ammunition. Classed as office equipment pending review.',
@@ -836,6 +840,71 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   billhookSlug: {
     price: 850, wave: 10,
     lore: 'Heavy twelve-gauge slugs for the Billhook: one true-flying projectile dealing two hundred damage and shattering armour plates on impact.',
+  },
+  // The Mattock's (docs/proposals/mattock.md). Every lock lands by wave 5 in Endless Humans (`lockWave`), after the gun's 4.
+  mattockSlug: {
+    price: 900, wave: 8,
+    lore: 'A solid steel slug for the Mattock, sold for opening doors. The Office notes that the arena has no doors, and that the slug has opened everything else instead, including the man behind it.',
+  },
+  mattockRubber: {
+    price: 500, wave: 8,
+    lore: 'A rubber compliance round. It does not wound, it does not bleed, and it does not leave a mark the Council would have to explain. The recipient lies down and reconsiders his position for some time.',
+  },
+  mattockFlash: {
+    price: 700, wave: 8,
+    lore: 'A flash shell. It bursts where it lands with a white light and a sharp report, and everyone within six metres forgets what they were doing. No damage is billed. Attention is billed separately.',
+  },
+  mattockDragon: {
+    price: 1100, wave: 10,
+    lore: 'Dragon\'s breath in a twenty-three millimetre hull: a yard of magnesium fire per pull. The Mattock was already too much. Procurement has stopped asking what too much is for.',
+  },
+  mattockFlechette: {
+    price: 900, wave: 9,
+    lore: 'Twenty-eight steel darts to a Mattock shell. They go through plates, they go through the man, and they stay in whatever is behind him as a record of the visit.',
+  },
+  mattockSawn: {
+    price: 500, wave: 8,
+    lore: 'The Mattock\'s barrel, shortened by someone in a hurry. A wider pattern, a shorter reach, and a gun that leaves the holster a tenth of a second sooner. Do not ask who shortened it.',
+  },
+  mattockLong: {
+    price: 600, wave: 9,
+    lore: 'A long barrel with a choke for the Mattock. The pattern stays together to twenty-two metres, which the Council considers a reasonable distance at which to begin a conversation.',
+  },
+  mattockTube: {
+    price: 650, wave: 10,
+    lore: 'An extended magazine tube: six shells where there were four. The tube is nearly as thick as the barrel and adds a weight the Office describes as reassuring.',
+  },
+  mattockBrake: {
+    price: 700, wave: 9,
+    lore: 'A ported muzzle brake. The gas goes out of the sides instead of into your shoulder, which halves the kick and the shake. The people standing beside you are not covered.',
+  },
+  mattockGrease: {
+    price: 700, wave: 10,
+    lore: 'The Mattock\'s action bars, polished and greased. The pump closes a quarter of a second sooner. It is still a pump: one pull, one shell, one form signed in triplicate.',
+  },
+  mattockWalnut: {
+    price: 450, wave: 8,
+    lore: 'A walnut stock with a thick rubber pad, in place of the skeleton steel. The muzzle climbs less and the shoulder complains less. It is slower out of the holster, being furniture.',
+  },
+  mattockRibbed: {
+    price: 400, wave: 9,
+    lore: 'A heavy ribbed steel forend. The gun stays steadier through the blast and kicks a little less, and takes longer to raise, as anything this sincere would.',
+  },
+  mattockSlick: {
+    price: 400, wave: 9,
+    lore: 'A short, slick polymer forend. The Mattock comes out of the holster and up to the eye noticeably sooner. Nothing else about it is light.',
+  },
+  mattockDot: {
+    price: 400, wave: 8,
+    lore: 'A low reflex sight on the Mattock\'s receiver rail: a clean dot over a barrel the width of a cup.',
+  },
+  mattockLight: {
+    price: 150, wave: 0,
+    lore: 'A weapon light clamped to the Mattock\'s barrel band, always on, so the four shells are spent on what was actually there.',
+  },
+  mattockLam: {
+    price: 450, wave: 8,
+    lore: 'A rail laser sight for the Mattock, projecting a steady red point and bringing the gun to the eye thirty percent faster. The point is mostly a courtesy at this calibre.',
   },
   bodkinAcog: {
     price: 700, wave: 8,

@@ -768,6 +768,13 @@ const gunShots: SoundDef[] = [
   shot('pump_shotgun_suppressed_shot', 'guns/pump_shotgun_suppressed_shot.mp3', 'gun', 0.31, 0.259, { send: 0.1 }),
   // The Billhook SPAS-12 (owner, 2026-11-23): heavy semi-auto 12-gauge boom right beside the pump shotgun.
   shot('billhook_shot', 'guns/billhook_shot.mp3', 'gun', 0.41, 0.376, { send: 0.2 }),
+  // The Mattock (owner, 2026-12-02; docs/proposals/mattock.md): the owner's KS-23 recordings. The shot just under the Hyper Mag
+  // on the ladder. The rack strokes sit a fifth over the pump's as heard (its `pump_rack_*` play at 0.24, SAMPLE_TRIM included, on
+  // files of 0.337 and 0.326: 0.081 and 0.078 heard), and the shell a step over the pump's shell (0.115). `loud` is each file's measured loudness (analyze.ts `loudness`).
+  shot('mattock_shot', 'guns/mattock_shot.mp3', 'gunHeavy', 0.44, 0.3064, { send: 0.28, duck: [0.22, 0.35] }),
+  shot('mattock_rack_back', 'guns/mattock_rack_back.mp3', 'foley', 0.097, 0.2428),
+  shot('mattock_rack_forward', 'guns/mattock_rack_forward.mp3', 'foley', 0.094, 0.2486),
+  shot('mattock_shell_in', 'guns/mattock_shell_in.mp3', 'foley', 0.125, 0.1768, { pitchJitter: 0.04 }),
   shot('hmg_shot', 'guns/hmg_shot.mp3', 'gun', 0.39, 0.25, { send: 0.3 }),
   shot('revolver_shot', 'guns/revolver_shot.mp3', 'gunHeavy', 0.41, 0.254),
   // The Deuce's barrel (the owner's newer shot, 2026-11-17). Both barrels at once is this played twice, a hair apart.

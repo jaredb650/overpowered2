@@ -207,6 +207,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Semi-auto combat shotgun. ${def.billhook.pellets} pellets of ${def.billhook.damage}, ${def.billhook.magSize}-shell tube`,
     note: 'Press 2 again to step to it. Pump damage without the pump cycle. Takes reflex, laser, extended tube, flechettes, dragon\'s breath or heavy slugs in Procurement.',
   },
+  mattock: {
+    name: 'Mattock', key: '2',
+    role: `Giga pump shotgun. ${def.mattock.pellets} pellets of ${def.mattock.damage}, ${def.mattock.magSize}-shell tube, a slow heavy pump`,
+    note: 'Press 2 again to step to it. Throws and spins men up close, a pump\'s push at range. Firing never shoves you back: it bleeds your speed and puts it into the throw. Takes slugs, rubber compliance rounds, flash shells, dragon\'s breath, flechettes, two barrels, two forends, a walnut stock and more in Procurement.',
+  },
   autoclave: {
     name: 'Bellows', key: '7',
     role: `Pressure instrument, no ammunition. A ${def.autoclave.damage}-damage shockwave that throws a room; a draw that lifts one body and carries it`,

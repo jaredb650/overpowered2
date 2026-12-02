@@ -1,0 +1,217 @@
+/**
+ * The Mattock's shot, as the player fires it (Weapons.ts `shootGun` calls in here; the rules and numbers are weapons/mattock.ts):
+ *
+ * - `bleed`: at the shot, takes the player's momentum instead of shoving them, and `hold` keeps forward speed down a moment after
+ *   a shot on the ground.
+ * - `plan`: draws the pull's pellet directions in the order the co-op seed gives them, and traces each one first, so every
+ *   pellet knows how far its body stands and how many of the pull's pellets that body takes.
+ * - `aim`: sets one pellet's push and spin from that: push by distance on every pellet, spin once a body, only on a body
+ *   enough pellets reach, falling to nothing at range.
+ * - `after`: what a rubber round or a flash shell does once its ray has landed.
+ */
+import * as THREE from 'three';
+import { CG, type Ctx, type PlayerSystem } from '../core/contracts';
+import type { EnemyInstance, ShotResult, ShotSpec } from '../core/gameplay';
+import { lerp, randomInCone } from '../core/math';
+import { MOVE } from '../player/tuning';
+import { TUNING, type WeaponDef } from './data';
+import { inMove } from './handling';
+import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt } from './mattock';
+
+/** Pellets a pull is planned for: the flechette load's 28 with a perk's extra on top. Past it, pellets push as at range. */
+const MAX = 64;
+/** A point-blank kill bursts the body this often, a pellet (the Hyper Mag's `gib`). */
+const POINT_BLANK_GIB = 0.08;
+const UP = new THREE.Vector3(0, 1, 0);
+
+type Mover = Pick<PlayerSystem, 'velocity' | 'grounded' | 'sliding' | 'modifiers' | 'forward'>
+  & Partial<Pick<PlayerSystem, 'dashing' | 'wallRunning' | 'mantling' | 'vaulting' | 'slamming'>>;
+
+/** The white burst of a flash shell at `at`: what the shooter and every watcher see and hear. */
+export function flashBurst(ctx: Ctx, at: THREE.Vector3, normal?: THREE.Vector3): void {
+  ctx.render.lights.flash(at, 0xffffff, 18, 12, 0.25);
+  ctx.audio.play('grenade_explode', { position: at, pitch: 1.6, volume: 0.8 });
+  const n = normal ?? UP;
+  ctx.fx.ring(at, n, 0xf4f8ff, 2.4);
+  ctx.fx.sparks(at, n, 18, 0xffffff);
+  ctx.fx.smoke(at, 0xe8ecef, 1.1, 1.6);
+}
+
+export class MattockFire {
+  /** Seconds since the last shot that held forward speed down on the ground. */
+  groundSince = 99;
+  /** What the last bleed took, m/s, and what it adds to this pull's fling. */
+  taken = 0;
+  private bonusTorque = 0;
+  private bonusPush = 1;
+  private readonly dirs = Array.from({ length: MAX }, () => new THREE.Vector3());
+  private readonly targets: (EnemyInstance | null)[] = new Array<EnemyInstance | null>(MAX).fill(null);
+  private readonly dist = new Float32Array(MAX);
+  /** The bodies this pull reaches, the pellets each takes, and whether it has had its spin. */
+  private readonly bodies: EnemyInstance[] = [];
+  private readonly counts: number[] = [];
+  private readonly spun: boolean[] = [];
+  private planned = 0;
+  private readonly flat = new THREE.Vector3();
+  private readonly found: EnemyInstance[] = [];
+
+  constructor(private readonly ctx: Ctx) {}
+
+  reset(): void {
+    this.groundSince = 99;
+    this.taken = 0;
+    this.bonusTorque = 0;
+    this.bonusPush = 1;
+  }
+
+  /**
+   * The shot never shoves the player. On the ground (and not in a dash, slide or other move) forward speed past
+   * `BLEED.groundCap` of run speed is taken, and `hold` keeps it under a cap that eases back. In the air `BLEED.air` of the
+   * speed along the aim is taken, when the player is moving toward the aim. Returns the m/s taken.
+   */
+  bleed(p: Mover): number {
+    const v = p.velocity;
+    const f = p.forward;
+    let taken = 0;
+    if (p.grounded) {
+      if (!inMove(p)) {
+        const flat = this.flat.set(f.x, 0, f.z);
+        if (flat.lengthSq() > 1e-6) {
+          flat.normalize();
+          const cap = BLEED.groundCap * MOVE.runSpeed * p.modifiers.speed;
+          const along = v.x * flat.x + v.z * flat.z;
+          if (along > cap) {
+            taken = along - cap;
+            v.x -= flat.x * taken;
+            v.z -= flat.z * taken;
+          }
+        }
+        this.groundSince = 0;
+      }
+    } else if (!(p.dashing || p.wallRunning || p.mantling)) {
+      const along = v.dot(f);
+      if (along > 0) {
+        taken = along * BLEED.air;
+        v.addScaledVector(f, -taken);
+      }
+    }
+    this.taken = taken;
+    const b = bleedBonus(taken);
+    this.bonusTorque = b.torque;
+    this.bonusPush = b.push;
+    return taken;
+  }
+
+  /** Every frame: forward speed on the ground stays under the easing cap for `BLEED.groundHold` s after a shot. */
+  hold(dt: number, p: Mover): void {
+    if (this.groundSince >= BLEED.groundHold) return;
+    this.groundSince += dt;
+    if (!p.grounded || inMove(p)) return;
+    const flat = this.flat.set(p.forward.x, 0, p.forward.z);
+    if (flat.lengthSq() < 1e-6) return;
+    flat.normalize();
+    // The legs win back `groundAccel` between two clamps, so the clamp sits half of that under the cap (handling.ts does the same).
+    const cap = groundCapAt(this.groundSince) * MOVE.runSpeed * p.modifiers.speed - MOVE.groundAccel * dt * 0.5;
+    const v = p.velocity;
+    const along = v.x * flat.x + v.z * flat.z;
+    if (along > cap && cap > 0) {
+      v.x -= flat.x * (along - cap);
+      v.z -= flat.z * (along - cap);
+    }
+  }
+
+  /**
+   * Draws `pellets` directions about `fwd` (in the order `random` gives them, as the co-op watchers draw them) and traces each:
+   * the living body it meets first, if no wall is nearer, and how far; or how far to a corpse or the wall. Returns how many were
+   * planned; `dir(i)` is each one's direction.
+   */
+  plan(eye: THREE.Vector3, fwd: THREE.Vector3, cone: number, random: () => number, pellets: number): number {
+    const c = this.ctx;
+    const n = Math.min(pellets, MAX);
+    this.bodies.length = this.counts.length = this.spun.length = 0;
+    for (let i = 0; i < n; i++) {
+      const d = cone > 0 ? randomInCone(fwd, cone, this.dirs[i]!, random) : this.dirs[i]!.copy(fwd);
+      let target: EnemyInstance | null = null;
+      let far: number = FLING.far + 10;
+      const hit = c.enemies.raycast(eye, d, far);
+      if (hit) {
+        const wall = c.physics.raycast(eye, d, hit.distance, CG.World);
+        if (!wall) {
+          target = hit.enemy;
+          far = hit.distance;
+        } else far = wall.distance;
+      }
+      if (!target) {
+        const wall = c.physics.raycast(eye, d, far, CG.World);
+        if (wall) far = wall.distance;
+        const corpse = c.gore.raycastCorpses?.(eye, d, far);
+        if (corpse) far = corpse.distance;
+      }
+      this.targets[i] = target;
+      this.dist[i] = far;
+      if (target) {
+        let k = this.bodies.indexOf(target);
+        if (k < 0) {
+          k = this.bodies.length;
+          this.bodies.push(target);
+          this.counts.push(0);
+          this.spun.push(false);
+        }
+        this.counts[k]!++;
+      }
+    }
+    this.planned = n;
+    return n;
+  }
+
+  dir(i: number): THREE.Vector3 {
+    return this.dirs[i]!;
+  }
+
+  /** Pellet `i`'s push and spin, and its chance to burst a body it kills up close. */
+  aim(i: number, shot: ShotSpec, def: WeaponDef, gib: boolean): void {
+    if (i >= this.planned) {
+      shot.force = def.force * this.bonusPush;
+      shot.ragdollTorque = undefined;
+      return;
+    }
+    const d = this.dist[i]!;
+    shot.force = flingForce(def.force, d) * this.bonusPush;
+    shot.ragdollTorque = undefined;
+    shot.gib = gib || (d < TUNING.shotgun.pointBlank && Math.random() < POINT_BLANK_GIB);
+    const target = this.targets[i];
+    // A rubber round knocks a man flat itself (`after`); it never spins him.
+    if (!target || def.load === 'rubber' || def.load === 'flash') return;
+    const k = this.bodies.indexOf(target);
+    if (k < 0 || this.spun[k]) return;
+    if (def.pellets > 1 && this.counts[k]! < FLING.minPellets) return;
+    const torque = flingTorque(d, this.bonusTorque);
+    if (torque <= 0) return;
+    this.spun[k] = true;
+    shot.ragdollTorque = torque;
+  }
+
+  /** After pellet `i`'s ray: a rubber round knocks its man flat and concusses him; a flash shell bursts where it stopped. */
+  after(i: number, res: ShotResult, def: WeaponDef, normal?: THREE.Vector3): void {
+    const c = this.ctx;
+    if (def.load === 'rubber') {
+      const target = i < this.planned ? this.targets[i] : null;
+      if (!target || !res.hitEnemy || !target.alive) return;
+      const d = this.dirs[i]!;
+      const flat = this.flat.set(d.x, 0, d.z);
+      if (flat.lengthSq() > 1e-6) flat.normalize();
+      const speed = lerp(RUBBER.punt[1], RUBBER.punt[0], flingAt(this.dist[i]!)) * Math.min(this.bonusPush, 1.3);
+      c.enemies.knockdown?.(target, flat, speed);
+      c.enemies.afflict(target, 'daze', res.headshot ? RUBBER.dazeHead : RUBBER.daze);
+      return;
+    }
+    if (def.load === 'flash') {
+      flashBurst(c, res.end, normal);
+      const n = c.enemies.query(res.end, FLASH.radius, this.found);
+      for (let k = 0; k < n; k++) {
+        const e = this.found[k]!;
+        if (e.alive) c.enemies.afflict(e, 'daze', FLASH.daze);
+      }
+    }
+  }
+}

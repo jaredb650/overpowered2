@@ -95,7 +95,9 @@ export function isSmallArm(d: Pick<DamageInfo, 'type' | 'source'>): boolean {
  * Small arms leave crisp bullet holes and let clustered bursts merge into craters instead of flaying region-wide
  * `SKIN_GONE` patches; shotguns, blades, cannons, and blasts still tear and strip skin dramatically.
  */
-export function wearScaleOf(d: Pick<DamageInfo, 'type' | 'source'>, part: 'trunk' | 'head' | 'limb'): number {
+export function wearScaleOf(d: Pick<DamageInfo, 'type' | 'source'> & { load?: DamageInfo['load'] }, part: 'trunk' | 'head' | 'limb'): number {
+  // A rubber round or a flash shell wears nothing (weapons/mattock.ts `isBlunt`).
+  if (d.load === 'rubber' || d.load === 'flash') return 0;
   switch (d.type) {
     case 'fire':
     case 'shock':

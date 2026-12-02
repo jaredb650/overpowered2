@@ -1462,8 +1462,24 @@ export class EnemyManager implements EnemySystem {
    * Fire, frost and the live bolt, from anything of the player's: the same write a weapon used to make itself. On a co-op guest
    * the enemy is a copy, so the host is told too (net/world/claims.ts `status`) and does this for real.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void {
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt' | 'daze', seconds: number, burnMode?: BurnMode): void {
     const e = enemy as Enemy;
+    if (kind === 'daze') {
+      // Concussed: a soldier's own concussion (wounds: no orders, aim down, stumbling, no shooting), the daze sway on the body,
+      // and a stagger. Bosses and machines shrug it off. A guest's copy only sways; the host does the rest.
+      if (!e.alive || e.isBoss || e.def.machine) return;
+      e.char.anim.daze?.(seconds);
+      if (!isGuest(this.ctx)) {
+        const s = soldierOf(e);
+        if (s) {
+          s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, this.w.now + seconds);
+          s.hasOrder = false;
+        }
+        this.model.stagger(e, Math.min(seconds, 1.6));
+      }
+      this.ctx.coop?.world?.status?.(enemy, 'daze', seconds);
+      return;
+    }
     if (kind === 'burn') {
       if (!e.alive) return;
       // What he burns with, for its sound: sticky or direct fire is napalm, and white phosphorus (which says so itself,

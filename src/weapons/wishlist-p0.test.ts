@@ -80,7 +80,7 @@ describe('wishlist Phase 0 data and mods', () => {
     expect(deuceQuadLong.falloff!.from).toBe(14);
 
     // Dragon's breath ignites reliably and sits in ammo slot.
-    expect(DRAGON_GUNS).toEqual(['thresher', 'billhook']);
+    expect(DRAGON_GUNS).toEqual(['thresher', 'billhook', 'mattock']);
     for (const gun of DRAGON_GUNS) {
       const d = moddedDef(gun, new Set([dragonOf(gun)]));
       expect(d.load).toBe('dragon');

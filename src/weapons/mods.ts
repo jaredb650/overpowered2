@@ -11,6 +11,7 @@ import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
 import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
+import { pumpCues } from './mattock';
 
 export interface ModDef {
   id: ModId;
@@ -20,7 +21,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball';
+  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'forend';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
 }
@@ -45,6 +46,16 @@ const awl = WEAPONS.awl;
 export const AWL_BARREL = { penetration: 0.4 } as const;
 /** The Awl's greased bolt: the whole cycle, every cue and the model's bolt with it, at this share: 0.65 s to 0.49 (92 to 123 a minute). */
 export const GREASE = 0.75;
+/**
+ * The Mattock's mods (docs/proposals/mattock.md). `MATTOCK_GREASE`: the greased pump's share of the pump (0.95 s to 0.7), the
+ * cues and the model's forend with it. `MATTOCK_BRAKE`: what the muzzle brake leaves of the kick, shake and FOV punch and of the
+ * gun's recoil. The stock and the forends: `MATTOCK_STOCK`, `MATTOCK_RIBBED`, `MATTOCK_SLICK`.
+ */
+export const MATTOCK_GREASE = 0.7 / 0.95;
+export const MATTOCK_BRAKE = { kick: 0.5, shake: 0.5, fovPunch: 0.6, recoil: 0.7 } as const;
+export const MATTOCK_STOCK = { kick: 0.72, recoil: 0.8, draw: 0.05 } as const;
+export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
+export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
 /** An ACOG's view: four times the hip view's magnification (90 to 28 degrees), twice the red dot's. See docs/notes/weapons.md. */
 const ACOG = { zoom: 0.69, time: 0.24 } as const;
 const DOT = { zoom: 0.4, time: 0.2 } as const;
@@ -54,7 +65,7 @@ const HOLO = { zoom: 0.42, time: 0.19 } as const;
 export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'judge', 'awl', 'flail'];
 
 /** AP and HP specialise in plates and flesh; +P multiplies damage and keeps ball penetration and plate rules. */
-function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon'>): ModDef {
+function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash'>): ModDef {
   const row = WEAPONS[gun];
   const ap = load === 'ap';
   return {
@@ -73,6 +84,7 @@ function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dr
  */
 export const LIGHT_GUNS = [
   'smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'awl', 'shotgun', 'thresher', 'deuce', 'billhook', 'judge', 'rivet', 'ultramag', 'autoraffica',
+  'mattock',
 ] as const satisfies readonly WeaponId[];
 export const lightOf = (gun: (typeof LIGHT_GUNS)[number]): ModId => `${gun}Light`;
 const light = (gun: (typeof LIGHT_GUNS)[number]): ModDef => ({ id: lightOf(gun), weapon: gun, name: 'Weapon light', patch: {} });
@@ -82,7 +94,7 @@ const light = (gun: (typeof LIGHT_GUNS)[number]): ModDef => ({ id: lightOf(gun),
  * (viewmodels/lam.ts) and, where the gun aims down sights, brings it to the eye 30% faster (matching `billhookLam`).
  */
 export const LAM_GUNS = [
-  'gimlet', 'harrow', 'shear', 'bodkin', 'flail', 'awl', 'sabot', 'shotgun', 'thresher', 'deuce', 'billhook',
+  'gimlet', 'harrow', 'shear', 'bodkin', 'flail', 'awl', 'sabot', 'shotgun', 'thresher', 'deuce', 'billhook', 'mattock',
 ] as const satisfies readonly WeaponId[];
 export const lamOf = (gun: (typeof LAM_GUNS)[number]): ModId => `${gun}Lam`;
 const laserSight = (gun: (typeof LAM_GUNS)[number]): ModDef => ({
@@ -91,7 +103,7 @@ const laserSight = (gun: (typeof LAM_GUNS)[number]): ModDef => ({
 });
 
 /** The guns that take flechettes: every one that fires pellets. The Judge fires one slug, so it does not. */
-export const FLECHETTE_GUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const satisfies readonly WeaponId[];
+export const FLECHETTE_GUNS = ['shotgun', 'thresher', 'deuce', 'billhook', 'mattock'] as const satisfies readonly WeaponId[];
 export const flechetteOf = (gun: (typeof FLECHETTE_GUNS)[number]): ModId => `${gun}Flechette`;
 /**
  * Flechettes, the shotguns' AP (AMMO.flechette): 3.5 times the pellets, each a quarter of one, in the gun's own cone, with a
@@ -111,8 +123,8 @@ function flechette(gun: (typeof FLECHETTE_GUNS)[number]): ModDef {
   };
 }
 
-/** The guns that take Dragon's breath: the Thresher and the Billhook (Q9 default). */
-export const DRAGON_GUNS = ['thresher', 'billhook'] as const satisfies readonly WeaponId[];
+/** The guns that take Dragon's breath: the Thresher, the Billhook (Q9 default) and the Mattock. */
+export const DRAGON_GUNS = ['thresher', 'billhook', 'mattock'] as const satisfies readonly WeaponId[];
 export const dragonOf = (gun: (typeof DRAGON_GUNS)[number]): ModId => `${gun}Dragon`;
 function dragon(gun: (typeof DRAGON_GUNS)[number]): ModDef {
   return {
@@ -548,6 +560,79 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'billhookSlug', weapon: 'billhook', name: 'Slugs', slot: 'ammo',
     patch: { pellets: 1, spread: 0, damage: 200, armour: 'medium', severMult: 2.8, force: 55, tracer: 'heavy', impactScale: 1.5 },
   },
+  // The Mattock's (docs/proposals/mattock.md). Ammo: one of the slug, the rubber round, dragon's breath, flechettes (below, with
+  // the other shotguns') and the flash shell. Each fires one round down the crosshair with no spread, as bullets do.
+  mattockSlug: {
+    id: 'mattockSlug', weapon: 'mattock', name: 'Eviction slug', slot: 'ammo',
+    patch: {
+      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0.5, severMult: 3.2, force: 40, gib: 0.1,
+      tracer: 'heavy', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
+    },
+  },
+  // Blunt: no blood, no cut, nothing severed (`load: 'rubber'`, weapons/mattock.ts RUBBER). It knocks a man flat and leaves him
+  // concussed, and barely hurts him. The shot is heard a little higher and softer.
+  mattockRubber: {
+    id: 'mattockRubber', weapon: 'mattock', name: 'Compliance round', slot: 'ammo',
+    patch: {
+      pellets: 1, spread: 0, damage: 10, load: 'rubber', canSever: false, severMult: 0, force: 30, headshotMult: 2,
+      tracer: 'bullet', impactScale: 0.5, falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.14, volume: 0.8, pitchJitter: 0.03 }],
+    },
+  },
+  // No damage: it bursts where it lands, a white flash and a crack, and every man within FLASH.radius stands concussed.
+  mattockFlash: {
+    id: 'mattockFlash', weapon: 'mattock', name: 'Flash shell', slot: 'ammo',
+    patch: {
+      pellets: 1, spread: 0, damage: 1, load: 'flash', canSever: false, severMult: 0, force: 5, tracer: 'bullet', impactScale: 0.3,
+      falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.08, volume: 0.85, pitchJitter: 0.03 }],
+    },
+  },
+  // Barrels, one or the other. A one-round load (slug, rubber, flash) keeps no spread under either.
+  mattockSawn: {
+    id: 'mattockSawn', weapon: 'mattock', name: 'Sawn-off barrel', slot: 'barrel',
+    patch: { falloff: { from: 8, to: 22, floor: 0.3 }, drawTime: 0.24 },
+    adjust: d => ({ spread: d.spread > 0 ? 0.085 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
+  },
+  mattockLong: {
+    id: 'mattockLong', weapon: 'mattock', name: 'Long barrel with choke', slot: 'barrel',
+    patch: { falloff: { from: 22, to: 45, floor: 0.4 } },
+    adjust: d => ({ spread: d.spread > 0 ? 0.04 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
+  },
+  mattockTube: { id: 'mattockTube', weapon: 'mattock', name: 'Extended tube', slot: 'mag', patch: { magSize: 6 } },
+  // A ported brake: the gas goes out of the flanks, so half the kick and shake, and the flash leaves sideways out of the ports.
+  mattockBrake: {
+    id: 'mattockBrake', weapon: 'mattock', name: 'Muzzle brake', slot: 'muzzle', patch: { muzzle: 'mattockBrake' },
+    adjust: d => ({
+      kick: d.kick * MATTOCK_BRAKE.kick, shake: d.shake * MATTOCK_BRAKE.shake, fovPunch: d.fovPunch * MATTOCK_BRAKE.fovPunch,
+      recoil: d.recoil * MATTOCK_BRAKE.recoil,
+      sounds: [...d.sounds, { id: 'billhook_shot', volume: 0.45, pitch: 1.25, pitchJitter: 0.04 }],
+    }),
+  },
+  // The pump at MATTOCK_GREASE: 0.95 s to 0.7 s between shots, the rack sounds and the forend with it. Still one shot a pull.
+  mattockGrease: {
+    id: 'mattockGrease', weapon: 'mattock', name: 'Greased pump', patch: {},
+    adjust: d => ({ interval: +(d.interval * MATTOCK_GREASE).toFixed(3), cycleFoley: pumpCues(MATTOCK_GREASE) }),
+  },
+  // In the skeleton stock's place: a walnut stock with a thick pad. Less muzzle climb, a gentler shove into the shoulder, and a
+  // twentieth of a second slower out of the holster.
+  mattockWalnut: {
+    id: 'mattockWalnut', weapon: 'mattock', name: 'Walnut stock', slot: 'stock', patch: {},
+    adjust: d => ({ kick: d.kick * MATTOCK_STOCK.kick, recoil: d.recoil * MATTOCK_STOCK.recoil, drawTime: d.drawTime + MATTOCK_STOCK.draw }),
+  },
+  // Forends, one or the other. Ribbed: heavy steel, the gun shakes less and kicks a little less, and comes up to the eye slower.
+  mattockRibbed: {
+    id: 'mattockRibbed', weapon: 'mattock', name: 'Ribbed forend', slot: 'forend', patch: {},
+    adjust: d => ({
+      shake: d.shake * MATTOCK_RIBBED.shake, kick: d.kick * MATTOCK_RIBBED.kick,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + MATTOCK_RIBBED.ads } } : {}),
+    }),
+  },
+  // Slick: short and light polymer, out of the holster and up to the eye faster.
+  mattockSlick: {
+    id: 'mattockSlick', weapon: 'mattock', name: 'Slick forend', slot: 'forend', patch: {},
+    adjust: d => ({ drawTime: d.drawTime * MATTOCK_SLICK.draw, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * MATTOCK_SLICK.ads } } : {}) }),
+  },
+  mattockDot: { id: 'mattockDot', weapon: 'mattock', name: 'Reflex sight', slot: 'sight', patch: { ads: DOT } },
+  mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
   // Bodkin mods: 4x optic, 36-round clear mag, 5-round burst or full-auto trigger pack, tungsten darts, 20mm OICW airburst launcher.
   bodkinAcog: { id: 'bodkinAcog', weapon: 'bodkin', name: '4x optic', slot: 'sight', patch: { ads: ACOG } },
   bodkinMag: { id: 'bodkinMag', weapon: 'bodkin', name: 'Extended magazine', slot: 'mag', patch: { magSize: 36 } },
@@ -625,7 +710,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
   rivetMagwell: magwell('rivet'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
-  thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'),
+  mattockFlechette: flechette('mattock'),
+  thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.
   metalstorm40mm: {
@@ -743,6 +829,8 @@ export const MOD_ORDER: readonly ModId[] = [
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
+  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake',
+  'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',

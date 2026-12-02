@@ -23,6 +23,7 @@ import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
+import { MattockFire } from './mattockFire';
 import { backblast, fillShot } from './shot';
 import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -151,6 +152,8 @@ export class Weapons implements WeaponSystem, Guard {
   private spinning = false;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
   private readonly handling = new Handling();
+  /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
+  private mattockFire: MattockFire | null = null;
   private streamOn = false;
   private loop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
@@ -1044,6 +1047,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.handling.reset();
+    this.mattockFire?.reset();
     this.pressBuffer = 0;
     this.autoReload = -1;
     this.drySwap = -1;
@@ -1327,6 +1331,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.handling.reset();
+    this.mattockFire?.reset();
     this.pressBuffer = 0;
     this.autoReload = -1;
     this.drySwap = -1;
@@ -1397,7 +1402,9 @@ export class Weapons implements WeaponSystem, Guard {
       const stepFrac = sr.perShell / raw;
       const shellSound = sr.shellSound ?? 'reload_shell_in';
       const cues: ReloadCue[] = [];
-      for (let i = 0; i < shells; i++) cues.push([startFrac + (i + 0.72) * stepFrac, shellSound]);
+      // A shell's sound starts `shellLead` s before it seats, so its loudest moment lands on the seat (the Mattock's).
+      const lead = (sr.shellLead ?? 0) / raw;
+      for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
       if (fromEmpty) {
         const rackBase = sr.start + shells * sr.perShell;
         for (const [frac, sound] of sr.rackCues) {
@@ -2511,28 +2518,36 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
-    if (scatter) {
+    // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
+    const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
+    if (mattock && def.bleed) mattock.bleed(c.player);
+    if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
       // One probe per trigger pull: a point-blank blast is a different event from a pellet at range.
       const near = c.enemies.raycast(eye, fwd, t.pointBlank);
       if (near) {
         shot.severMult = (shot.severMult ?? 1) * t.pointBlankSever;
-        shot.force = def.force * t.pointBlankForce;
+        // A distance-fling gun pushes each pellet by its own distance instead (`MattockFire.aim`).
+        if (!def.fling) shot.force = def.force * t.pointBlankForce;
         shot.killStop = HIT_STOP.shotgunPointBlank;
       }
     }
+    const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets) : 0;
+    const gib = shot.gib ?? false;
     let next = 1;
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
-      const dir = cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
       else if (lock) this.combat.fireAtHead(eye, lock, shot);
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
+        if (planned > 0) mattock!.after(i, res, def);
       }
     }
   }
@@ -2888,6 +2903,8 @@ export class Weapons implements WeaponSystem, Guard {
     const cap = this.handling.cap(dt, def, def.mode === 'spin' ? this.spin : 0);
     // Aimed or holding the riot shield up, the player walks. The same clamp, so dashes/slides/wall-runs are never cut.
     holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim), this.riotShield.moveSpeedMult), dt, this.handling);
+    // The Mattock's moment of slowed forward movement after a shot on the ground (mattockFire.ts `hold`).
+    this.mattockFire?.hold(dt, this.ctx.player);
   }
 
   /**
