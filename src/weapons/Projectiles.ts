@@ -11,7 +11,7 @@ import type { GoreRegion } from '../characters/rig';
 import type { Combat } from './Combat';
 import { EXPLOSIONS, SHAPED_CHARGE, SURFACE_SOUND, TUNING } from './data';
 import { closestSegmentPoints } from './geometry';
-import { damageKept, loadBudget, makeBudget, passBody, passWall, type Budget } from './penetration';
+import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
 import { helixOffset, type HelixSpec } from './helix';
 import { ROCKET_LASER } from './laser';
@@ -205,7 +205,7 @@ export interface Projectile {
   initialFuse: number;
   /** True once the player has snatched or batted this enemy grenade back. */
   thrownBack: boolean;
-  /** Programmed airburst distance in metres (OICW 20 mm smart grenade), 0 when impact-only. */
+  /** Programmed airburst distance in metres (OICW 20 mm smart grenade or Rocket Airburst fuze), 0 when impact-only. */
   airburstDist: number;
   /** Cumulative distance travelled along flight path in metres (used by programmed airburst). */
   traveled: number;
@@ -215,6 +215,18 @@ export interface Projectile {
   lanceMod: 'arc' | 'implosion' | null;
   /** Seconds until next Arc Ball zap tick. */
   arcClock: number;
+  /** Rocket tandem warhead (`rocketTandem`): precursor strips riot shields & armour plates before main charge. */
+  tandem: boolean;
+  tandemFired: boolean;
+  /** Rocket bunker buster (`rocketBunker`): pierces 1 wall and detonates on far side. */
+  bunker: boolean;
+  bunkerBreached: boolean;
+  /** Rocket tripwire (`rocketTripwire`): sticks to wall, arms laser beam, detonates when enemy crosses. */
+  tripwire: boolean;
+  tripArmed: boolean;
+  tripEnd: THREE.Vector3;
+  tripDir: THREE.Vector3;
+  tripLen: number;
 }
 
 function createProjectile(): Projectile {
@@ -234,6 +246,8 @@ function createProjectile(): Projectile {
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0,
+    tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
+    tripwire: false, tripArmed: false, tripEnd: new THREE.Vector3(), tripDir: new THREE.Vector3(), tripLen: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
 }
@@ -260,6 +274,13 @@ export class Projectiles {
   private readonly exitNormal = new THREE.Vector3();
   private readonly inverse = new THREE.Matrix4();
   private readonly nearby: EnemyInstance[] = [];
+  /** Pooled scratch vectors & shot specs for rocket airburst shrapnel, tandem precursor, and tripwire crossing checks. */
+  private readonly tripMid = new THREE.Vector3();
+  private readonly tripNormal = new THREE.Vector3();
+  private readonly tripTargets: EnemyInstance[] = [];
+  private readonly airburstFrag: ShotSpec = {
+    damage: 0, source: 'rocket', team: 'player', maxDistance: 14, force: 10, severMult: 1.8, type: 'pellet', tracer: 'heavy', impactScale: 0.9,
+  };
   /** A missile's retarget candidates: the enemies near it, then every live vehicle and aircraft. */
   private readonly candidates: MissileTarget[] = [];
   private readonly hulls: MissileTarget[] = [];
@@ -410,6 +431,15 @@ export class Projectiles {
     p.wp = spec.wp ?? false;
     p.cluster = spec.cluster ?? false;
     p.thermo = spec.thermo ?? false;
+    p.tandem = spec.tandem ?? false;
+    p.tandemFired = false;
+    p.bunker = spec.bunker ?? false;
+    p.bunkerBreached = false;
+    p.tripwire = spec.tripwire ?? false;
+    p.tripArmed = false;
+    p.tripEnd.set(0, 0, 0);
+    p.tripDir.set(0, 0, 0);
+    p.tripLen = 0;
     p.aerialCluster = spec.aerialCluster ?? false;
     p.thermobaric = spec.thermobaric ?? false;
     p.bomb = spec.bomb ?? false;
@@ -484,6 +514,13 @@ export class Projectiles {
     p.wp = false;
     p.cluster = false;
     p.thermo = false;
+    p.tandem = false;
+    p.tandemFired = false;
+    p.bunker = false;
+    p.bunkerBreached = false;
+    p.tripwire = false;
+    p.tripArmed = false;
+    p.tripLen = 0;
     p.aerialCluster = false;
     p.thermobaric = false;
     p.bomb = false;
@@ -504,6 +541,10 @@ export class Projectiles {
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
+      if (!p.live) {
+        this.retire(i);
+        continue;
+      }
       p.life -= dt;
       // A friend's round (co-op): everything it does this step is for the eye and the ear only.
       const watched = p.cosmetic;
@@ -512,6 +553,7 @@ export class Projectiles {
         if (p.kind === 'grenade') this.stepGrenade(p, dt);
         else if (p.resting) {
           if (p.quiver.active && p.quiver.phase === QPHASE.lodged) stepLodgedFuse(this.ctx, this.combat, p, dt);
+          else if (p.tripwire) this.stepTripwire(p, dt);
           else if (p.sticky) this.stepSticky(p, dt);
           else this.stepBomb(p, dt);
         } else this.step(p, dt);
@@ -547,6 +589,11 @@ export class Projectiles {
     }
     // A modded Quiver round whose time runs out still goes off as its warhead (a braid, an air burst, a jet), not as a plain blast.
     if (p.quiver.active && this.endQuiver(p, undefined, null)) {
+      p.live = false;
+      return;
+    }
+    if (p.tripwire && p.resting) {
+      if (p.tag !== 0 && !p.cosmetic) this.ctx.coop?.world?.landed(p.tag, p.position);
       p.live = false;
       return;
     }
@@ -907,7 +954,7 @@ export class Projectiles {
       }
       if (isRocket) return false;
     }
-    if (!isRocket) return false;
+    if (!isRocket || p.tripwire) return false;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
     const n = c.enemies.query(end, PROXIMITY + 1, this.nearby) || 0;
     // A guided missile's fuse is for its own mark: it may pass close by others on the way, and only a body square in its
@@ -962,6 +1009,8 @@ export class Projectiles {
       return;
     }
     if (p.quiver.active && onQuiverEnemyHit(this.ctx, this.combat, p, enemy, point, normal, dir, bone, region, this.live)) return;
+    // Tandem warhead: fire the small precursor charge first to shatter riot shields and strip armour plates before the main charge lands.
+    if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, point, dir, enemy);
     const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region, surface);
 
     if (p.kind === 'stake') {
@@ -1159,11 +1208,16 @@ export class Projectiles {
   private hitWorld(p: Projectile, wall: RayHit): void {
     const c = this.ctx;
     p.position.copy(wall.point);
+    if (p.tripwire) {
+      this.stickTripwire(p, wall.point, wall.normal);
+      return;
+    }
     if (p.sticky) {
       this.stickCharge(p, wall.point, wall.normal, null, undefined, wall.collider);
       return;
     }
     if (p.quiver.active && onQuiverWorldHit(c, this.combat, p, wall, this.dir, this.live)) return;
+    if (p.bunker && !p.bunkerBreached && this.bunkerBreach(p, wall)) return;
     // A stake's business with a wall is to stay in it.
     if (p.budget.left > 0 && p.kind !== 'stake' && this.goThrough(p, wall)) return;
     switch (p.kind) {
@@ -1185,6 +1239,189 @@ export class Projectiles {
         }
     }
     p.live = false;
+  }
+
+  /**
+   * Bunker buster (`rocketBunker`): punches through one wall or obstacle up to `maxWallThickness` m, sprays spall on the
+   * far face, and detonates on the far side with a concentrated breach blast. Thick terrain and ground planes stay solid.
+   */
+  private bunkerBreach(p: Projectile, wall: RayHit): boolean {
+    // Never burrow beneath the ground plane.
+    if (wall.normal.y > 0.85 && wall.point.y <= 0.15) return false;
+    const c = this.ctx;
+    const dir = this.dir;
+    const t = TUNING.rocketBunker;
+    const thickness = wallExit(c.physics, wall.point, dir, t.maxWallThickness, this.exit, this.exitNormal);
+    if (thickness < 0) return false;
+    p.bunkerBreached = true;
+    // Entry punch on the near face.
+    c.fx.impact(wall.point, wall.normal, wall.surface, 1.45);
+    c.render.decals.add('crack', wall.point, wall.normal, 0.9, rand(0, 6.28));
+    c.audio.play('concrete_crumble', { position: wall.point, volume: 0.95, pitch: 0.86, pitchJitter: 0.06 });
+    if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage * 0.5, p.source, wall.point);
+    // Exit breach spall on the far face.
+    this.combat.exitWall(this.exit, dir, this.exitNormal, wall.surface, 1.5);
+    c.render.decals.add('crack', this.exit, this.exitNormal, 1.0, rand(0, 6.28));
+    c.fx.sparks(this.exit, this.exitNormal, 12, 0xffaa44);
+    // Step clear of the far face without clipping into a second wall immediately behind it.
+    const probeStart = this.w.copy(this.exit).addScaledVector(dir, 0.04);
+    const second = c.physics.raycast(probeStart, dir, t.exitDepth, CG.World);
+    const pushOut = second ? Math.max(0.08, second.distance * 0.5) : t.exitDepth;
+    p.position.copy(this.exit).addScaledVector(dir, pushOut);
+    this.explode(p, this.exitNormal);
+    p.live = false;
+    return true;
+  }
+
+  /**
+   * Tandem warhead (`rocketTandem`) precursor charge: a sharp small detonation right ahead of the main shaped charge that
+   * shatters riot shields and strips all non-boss armour plates inside `precursorRadius` so the main warhead lands on flesh.
+   */
+  private tandemPrecursor(p: Projectile, center: THREE.Vector3, dir: THREE.Vector3, direct: EnemyInstance | null): void {
+    p.tandemFired = true;
+    const c = this.ctx;
+    const back = this.tripNormal.copy(dir).negate();
+    if (back.lengthSq() < 1e-4) back.copy(UP);
+    else back.normalize();
+    c.render.lights.flash(center, 0xffe0a0, 5, 6, 0.08);
+    c.fx.sparks(center, back, 16, 0xffd890);
+    c.fx.ring(center, back, 0xffe0a0, 2.2);
+    c.audio.play('impact_armor', { position: center, volume: 0.95, pitch: 1.28, pitchJitter: 0.05 });
+    if (p.cosmetic || p.ghost) return;
+
+    const t = TUNING.rocketTandem;
+    const o = this.combat.strikeOptions('explosive', p.source);
+    o.force = 4;
+    o.pierces = true;
+    o.quiet = true;
+    if (direct && direct.alive) {
+      this.combat.strike(direct, center, back, dir, undefined, 'chest', t.precursorDamage, o);
+    }
+    const n = c.enemies.query(center, t.precursorRadius, this.tripTargets) || 0;
+    for (let i = 0; i < n; i++) {
+      const e = this.tripTargets[i]!;
+      if (!e.alive || e === direct) continue;
+      const to = this.want.subVectors(e.center, center);
+      const dist = to.length();
+      if (dist > t.precursorRadius) continue;
+      if (dist > 1e-3) to.divideScalar(dist);
+      else to.copy(dir);
+      const o2 = this.combat.strikeOptions('explosive', p.source);
+      o2.force = 4;
+      o2.pierces = true;
+      o2.quiet = true;
+      this.combat.strike(e, e.center, back, to, undefined, 'chest', t.precursorDamage, o2);
+    }
+    this.tripTargets.length = 0;
+  }
+
+  /**
+   * Tripwire rocket (`rocketTripwire`): sticks flush to the struck wall with its nose pointing outward along the surface
+   * normal, enforces the hard cap (disarming the oldest planted rocket past the cap), and measures its laser beam span.
+   */
+  private stickTripwire(p: Projectile, point: THREE.Vector3, normal: THREE.Vector3): void {
+    const c = this.ctx;
+    const t = TUNING.rocketTripwire;
+    if (!p.cosmetic) {
+      // Hard cap on active planted tripwire rockets: oldest disarms cleanly when planting beyond the cap.
+      let active = 0;
+      let oldest: Projectile | null = null;
+      for (let i = 0; i < this.live.length; i++) {
+        const q = this.live[i]!;
+        if (q === p || !q.live || q.cosmetic || !q.tripwire || !q.resting) continue;
+        active++;
+        if (!oldest || q.serial < oldest.serial) oldest = q;
+      }
+      if (active >= t.maxActive && oldest) {
+        c.audio.play('fire_select', { position: oldest.position, volume: 0.6, pitch: 0.68 });
+        c.fx.sparks(oldest.position, oldest.tripDir, 5, 0x88bbff);
+        if (oldest.tag !== 0) c.coop?.world?.landed(oldest.tag, oldest.position);
+        oldest.live = false;
+        oldest.resting = false;
+        oldest.life = 0;
+      }
+    }
+
+    p.resting = true;
+    p.age = 0;
+    p.tripArmed = false;
+    p.wired = false;
+    p.trail = 'none';
+    p.life = t.lifetime;
+    p.blink = 1;
+
+    const out = p.tripDir.copy(normal);
+    if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+    else out.normalize();
+    p.stuckNormal.copy(out);
+    p.position.copy(point).addScaledVector(out, 0.14);
+    p.velocity.copy(out).multiplyScalar(0.01);
+
+    // Measure laser beam span straight out from the warhead along the wall normal.
+    const wall = c.physics.raycast(p.position, out, t.beamLength, CG.World);
+    p.tripLen = wall ? Math.max(0.4, wall.distance) : t.beamLength;
+    p.tripEnd.copy(p.position).addScaledVector(out, p.tripLen);
+
+    c.audio.play('mgl_stick', { position: p.position, pitch: 0.92 });
+    c.audio.play('stake_beep', { position: p.position, volume: 0.5, pitch: 1.35 });
+    c.fx.sparks(point, out, 6, 0xffaa44);
+  }
+
+  /** Planted tripwire rocket: arms after `armTime`, draws its thin visible beam, and detonates when an enemy crosses it. */
+  private stepTripwire(p: Projectile, dt: number): void {
+    const c = this.ctx;
+    const t = TUNING.rocketTripwire;
+    p.age += dt;
+    if (p.age < t.armTime) {
+      p.blink = (p.age * 10) % 1 < 0.5 ? 1 : 0;
+      return;
+    }
+    if (!p.tripArmed) {
+      p.tripArmed = true;
+      c.audio.play('stake_beep', { position: p.position, volume: 0.65, pitch: 1.75 });
+      c.render.lights.flash(p.position, 0xff4422, 2.5, 2.5, 0.12);
+    }
+    p.blink = (p.age * 1.6) % 1 < 0.3 ? 1 : 0;
+    // Pooled, allocation-free thin beam drawn on both local and co-op screens.
+    c.fx.beam(p.position, p.tripEnd, 'laser', 0.018, Math.max(0.06, dt * 2.2));
+    if (p.cosmetic || p.ghost) return;
+
+    // Check if any live enemy crosses the armed beam segment.
+    const mid = this.tripMid.lerpVectors(p.position, p.tripEnd, 0.5);
+    const queryR = p.tripLen * 0.5 + 2.0;
+    const n = c.enemies.query(mid, queryR, this.tripTargets) || 0;
+    const trig2 = t.triggerRadius * t.triggerRadius;
+    for (let i = 0; i < n; i++) {
+      const e = this.tripTargets[i]!;
+      if (!e.alive) continue;
+      const top = this.w.set(e.position.x, e.position.y + 1.75, e.position.z);
+      const hit = closestSegmentPoints(p.position, p.tripEnd, e.position, top);
+      if (hit.dist2 > trig2) continue;
+
+      // Tripped! Flash the beam, detonate the planted rocket, and fire focused frag along the beam axis for long spans.
+      this.tripTargets.length = 0;
+      c.audio.play('stake_beep', { position: p.position, volume: 0.8, pitch: 2.15 });
+      const crossAt = this.end.lerpVectors(p.position, p.tripEnd, hit.s);
+      c.fx.beam(p.position, crossAt, 'laser', 0.06, 0.16);
+      p.live = false;
+      this.explode(p, p.stuckNormal);
+      if (e.alive) {
+        const frag = this.airburstFrag;
+        frag.damage = p.blastDamage * 0.75;
+        frag.source = p.source;
+        frag.team = p.team;
+        frag.maxDistance = p.tripLen + 1;
+        frag.force = 22;
+        frag.severMult = 2;
+        frag.type = 'explosive';
+        frag.tracer = 'heavy';
+        frag.tracerFrom = p.position;
+        frag.impactScale = 1.1;
+        this.combat.fireRay(p.position, p.tripDir, frag);
+      }
+      return;
+    }
+    this.tripTargets.length = 0;
   }
 
   /**
@@ -1644,48 +1881,83 @@ export class Projectiles {
   }
 
   /**
-   * Bodkin OICW 20 mm programmed airburst: detonates in mid-air at the lased distance with a crisp amber shock ring,
-   * sparks, and radial/downward shrapnel fragments that reach enemies tucked behind low cover.
+   * Programmed airburst (Bodkin OICW 20 mm grenade or Rocket Airburst fuze): detonates in mid-air at the set range with
+   * a crisp amber shock ring, sparks, and downward-biased shrapnel that hits enemies behind cover from above.
    */
   private detonateAirburst(p: Projectile, dir: THREE.Vector3): void {
     const c = this.ctx;
     const at = this.end.copy(p.position);
+    const isRocket = p.kind === 'rocket';
     if (p.explosive) this.explode(p, undefined);
-    c.fx.ring(at, UP, '#ffaa38', Math.max(3.6, p.blastRadius * 1.15));
-    c.fx.sparks(at, dir, 26, '#ffc864');
-    c.render.lights.flash(at, '#ffaa38', 18, 12, 0.08);
-    if (p.cosmetic || p.ghost) return;
-    const t = TUNING.oicw;
-    const frag: ShotSpec = {
-      damage: t.shrapnelDamage,
-      source: p.source || 'bodkin',
-      team: p.team,
-      maxDistance: t.shrapnelRadius,
-      force: 10,
-      severMult: 1.8,
-      type: 'pellet',
-      tracer: 'heavy',
-      tracerFrom: at,
-      impactScale: 0.9,
-    };
-    const n = c.enemies.query(at, t.shrapnelRadius, this.nearby) || 0;
+    c.fx.ring(at, UP, '#ffaa38', Math.max(isRocket ? 5.2 : 3.6, p.blastRadius * 1.15));
+    c.fx.sparks(at, dir, isRocket ? 36 : 26, '#ffc864');
+    c.render.lights.flash(at, '#ffaa38', isRocket ? 24 : 18, isRocket ? 16 : 12, 0.1);
+    const radius = isRocket ? TUNING.rocketAirburst.shrapnelRange : TUNING.oicw.shrapnelRadius;
+    if (p.cosmetic || p.ghost) {
+      if (isRocket) {
+        const sprays = 8;
+        for (let i = 0; i < sprays; i++) {
+          const ang = (i / sprays) * Math.PI * 2;
+          this.want.set(Math.cos(ang) * 0.65, -0.76, Math.sin(ang) * 0.65).normalize();
+          const hit = typeof c.physics.raycastInto === 'function'
+            ? (c.physics.raycastInto(at, this.want, radius, CG.World, this.wallHit) ? this.wallHit : null)
+            : c.physics.raycast(at, this.want, radius, CG.World);
+          const dist = hit ? hit.distance : radius;
+          this.v.copy(at).addScaledVector(this.want, dist);
+          c.fx.tracer(at, this.v, 'heavy');
+          if (hit) c.fx.impact(hit.point, hit.normal, hit.surface, 0.9);
+        }
+      }
+      return;
+    }
+    const maxHits = isRocket ? TUNING.rocketAirburst.shrapnelCount : TUNING.oicw.shrapnelMaxTargets;
+    const frag = this.airburstFrag;
+    frag.damage = isRocket ? TUNING.rocketAirburst.shrapnelDamage : TUNING.oicw.shrapnelDamage;
+    frag.source = p.source || (isRocket ? 'rocket' : 'bodkin');
+    frag.team = p.team;
+    frag.maxDistance = radius;
+    frag.force = isRocket ? 16 : 10;
+    frag.severMult = 1.8;
+    frag.type = 'pellet';
+    frag.tracer = 'heavy';
+    frag.tracerFrom = at;
+    frag.impactScale = isRocket ? 1.1 : 0.9;
+
+    const n = c.enemies.query(at, radius, this.nearby) || 0;
     let hits = 0;
-    for (let i = 0; i < n && hits < t.shrapnelMaxTargets; i++) {
+    for (let i = 0; i < n && hits < maxHits; i++) {
       const e = this.nearby[i]!;
       if (!e.alive) continue;
-      this.want.subVectors(e.center, at);
+      // Aim toward upper torso/head so overhead airburst clears waist-high cover cleanly.
+      this.want.set(e.center.x, e.center.y + (isRocket ? 0.35 : 0), e.center.z).sub(at);
       const dist = this.want.length();
-      if (dist < 1e-3 || dist > t.shrapnelRadius) continue;
+      if (dist < 1e-3 || dist > radius) continue;
       this.want.divideScalar(dist);
       this.combat.fireRay(at, this.want, frag);
       hits++;
     }
     this.nearby.length = 0;
+    // Rocket airburst also paints a visible downward cone of hot shrapnel streaks for visual readability.
+    if (isRocket) {
+      const sprays = Math.min(8, Math.max(0, maxHits - hits));
+      for (let i = 0; i < sprays; i++) {
+        const ang = (i / Math.max(1, sprays)) * Math.PI * 2;
+        this.want.set(Math.cos(ang) * 0.65, -0.76, Math.sin(ang) * 0.65).normalize();
+        this.combat.fireRay(at, this.want, frag);
+      }
+    }
   }
 
   explode(p: Projectile, normal: THREE.Vector3 | undefined): void {
     // Co-op: the others' copy of this round ends here and now, wherever it has got to on their screens.
     if (p.tag !== 0 && !p.cosmetic) this.ctx.coop?.world?.landed(p.tag, p.position);
+    // Tandem precursor strips shields & armour before main blast (runs once per rocket, even on near-miss/wall impact).
+    if (p.tandem && !p.tandemFired) {
+      const d = this.w.copy(p.velocity);
+      if (d.lengthSq() > 1e-4) d.normalize();
+      else d.set(0, -1, 0);
+      this.tandemPrecursor(p, p.position, d, null);
+    }
     // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
     if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
     if (p.lanceMod === 'implosion') {
@@ -2003,10 +2275,17 @@ export class Projectiles {
         } finally {
           this.combat.watching--;
         }
-      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion') {
+      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion' || p.tandem || p.airburstDist > 0) {
         this.combat.watching++;
         try {
-          this.explode(p, undefined);
+          if (p.airburstDist > 0) {
+            const d = this.w.copy(p.velocity);
+            if (d.lengthSq() > 1e-4) d.normalize();
+            else d.set(0, -1, 0);
+            this.detonateAirburst(p, d);
+          } else {
+            this.explode(p, undefined);
+          }
         } finally {
           this.combat.watching--;
         }
@@ -2087,6 +2366,16 @@ export class Projectiles {
     return n;
   }
 
+  /** Number of currently planted (stuck) tripwire rockets. */
+  tripwireCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (p.live && p.tripwire && p.resting && !p.cosmetic) n++;
+    }
+    return n;
+  }
+
   /**
    * Immediately detonates all sticky bombs for `source` (planted only, or including in-flight when `includeInFlight` is true).
    * Returns how many stickies were detonated.
@@ -2115,11 +2404,11 @@ export class Projectiles {
     return count;
   }
 
-  /** Silently removes sticky bombs without detonating or dealing damage (used on match/weapon reset). */
+  /** Silently removes sticky bombs (and planted tripwires on full reset) without detonating or dealing damage. */
   clearStickies(source?: string): void {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
-      if (p.sticky && (!source || p.source === source)) this.retire(i);
+      if ((p.sticky || (!source && p.tripwire)) && (!source || p.source === source)) this.retire(i);
     }
   }
 

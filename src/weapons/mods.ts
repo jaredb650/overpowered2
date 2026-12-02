@@ -450,6 +450,52 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'rocketThermo', weapon: 'rocket', name: 'Thermobaric rockets', slot: 'ammo',
     patch: { thermo: true, altAmmo: { label: 'THERMOBARIC', hold: 0.3 } },
   },
+  // Tandem warhead (ammo slot): precursor charge shatters riot shields and strips armour plates before main charge lands.
+  rocketTandem: {
+    id: 'rocketTandem', weapon: 'rocket', name: 'Tandem warhead', slot: 'ammo',
+    patch: { tandem: true, altAmmo: { label: 'TANDEM', hold: 0.3 } },
+  },
+  // Airburst fuze (trigger slot): hold fire to dial range on the HUD, release to burst overhead and shred cover from above.
+  rocketAirburst: {
+    id: 'rocketAirburst', weapon: 'rocket', name: 'Airburst fuze', slot: 'trigger',
+    patch: { airburstFuze: true },
+  },
+  // Twin-tube rack (mag slot): two rockets loaded in parallel tubes, fire twice quickly, longer two-tube reload.
+  rocketTwin: {
+    id: 'rocketTwin', weapon: 'rocket', name: 'Twin-tube rack', slot: 'mag',
+    patch: {
+      magSize: TUNING.rocketTwin.magSize,
+      interval: TUNING.rocketTwin.interval,
+      reloadTime: TUNING.rocketTwin.reloadTime,
+      twinTube: true,
+      reloadFoley: [[0.12, 'reload_rocket'], [0.48, 'reload_rocket'], [0.84, 'reload_bolt']],
+    },
+    adjust: d => ({
+      sounds: [...d.sounds, { id: 'quiver_tube', volume: 0.48, pitch: 0.92, pitchJitter: 0.04 }],
+    }),
+  },
+  // Bunker buster (ammo slot): penetrates one wall/obstacle and detonates on the far side with a tighter concentrated blast.
+  rocketBunker: {
+    id: 'rocketBunker', weapon: 'rocket', name: 'Bunker buster', slot: 'ammo',
+    patch: { bunker: true, altAmmo: { label: 'BUNKER', hold: 0.3 } },
+  },
+  // Recoilless booster (grip/rear slot): boosted backblast throws the shooter backwards (works mid-air, zero self-damage).
+  rocketBooster: {
+    id: 'rocketBooster', weapon: 'rocket', name: 'Recoilless booster', slot: 'grip',
+    patch: { booster: true },
+    adjust: d => ({
+      sounds: [
+        ...d.sounds,
+        { id: 'dash', volume: 0.72, pitch: 0.72, pitchJitter: 0.04 },
+        { id: 'jump_pad', volume: 0.42, pitch: 0.85, pitchJitter: 0.04 },
+      ],
+    }),
+  },
+  // Tripwire rockets (ammo slot): sticks to surfaces and arms a thin laser tripwire that detonates when an enemy crosses it.
+  rocketTripwire: {
+    id: 'rocketTripwire', weapon: 'rocket', name: 'Tripwire rockets', slot: 'ammo',
+    patch: { tripwire: true, altAmmo: { label: 'TRIPWIRE', hold: 0.3 } },
+  },
   mglLong: {
     id: 'mglLong', weapon: 'mgl', name: 'Long barrel', slot: 'barrel',
     patch: { damage: 105, grenade: { ...WEAPONS.mgl.grenade!, speed: 70 } },
@@ -696,7 +742,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
-  'rocketTube', 'rocketWp', 'rocketThermo', 'mglLong', 'mglTrigger', 'howitzerCluster',
+  'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
   'kilnNozzle', 'kilnGel', 'kilnThermite', 'kilnTank',

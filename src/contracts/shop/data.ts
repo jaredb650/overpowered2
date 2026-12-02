@@ -631,6 +631,30 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1400, wave: 8,
     lore: 'Fuel-air warheads for the Rocket Launcher, in place of white phosphorus. Hold R to switch rounds; nine-tenths of the damage across thirteen metres, delivered as a wall of air that relocates personnel without consulting them.',
   },
+  rocketTandem: {
+    price: 1200, wave: 6,
+    lore: 'Dual-stage tandem warheads for the Rocket Launcher. Hold R to switch rounds; a forward precursor charge strips riot shields and heavy plate before the main charge arrives to settle the remaining paperwork.',
+  },
+  rocketAirburst: {
+    price: 1100, wave: 7,
+    lore: 'An inductive time-of-flight fuze setter for the Rocket Launcher. Hold fire to dial the range on the sight, release to burst above the wall and address personnel who thought cover was a contract clause.',
+  },
+  rocketTwin: {
+    price: 1350, wave: 8,
+    lore: 'A clamped parallel launch tube giving the Mule two ready rockets at a rapid follow-up cadence. Reloading both tubes takes longer; Procurement expects the first two rounds to buy the time.',
+  },
+  rocketBunker: {
+    price: 1300, wave: 7,
+    lore: 'Hardened delay-fuzed penetrator warheads for the Rocket Launcher. Hold R to switch rounds; punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',
+  },
+  rocketBooster: {
+    price: 1000, wave: 5,
+    lore: 'A flared thrust-vectoring venturi that redirects launch backblast straight behind the shoulder, throwing the contractor backwards on ground or mid-air with zero self-damage. Filed under tactical egress.',
+  },
+  rocketTripwire: {
+    price: 1250, wave: 7,
+    lore: 'Magnetic anchor warheads with an optical trip beam for the Rocket Launcher. Hold R to switch rounds; sticks where it lands, arms a thin beam across the lane, and retires the oldest mine past six.',
+  },
   mglLong: {
     price: 800, wave: 8,
     lore: 'An extended 40 mm barrel for the RGL, flattening the grenade arc to seventy metres a second and boosting direct impact damage to one hundred five.',

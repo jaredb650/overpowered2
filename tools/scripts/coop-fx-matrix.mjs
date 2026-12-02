@@ -58,7 +58,11 @@ const record = () => {
   const physics = ctx.physics, band = physics.radialBand;
   if (band) physics.radialBand = (...args) => { log.fx.waveBand = (log.fx.waveBand ?? 0) + 1; return band.apply(physics, args); };
   const rounds = ctx.combat.projectiles, spawnR = rounds.spawn;
-  rounds.spawn = (...args) => { if (args[0]?.thermo) log.fx.thermoRound = (log.fx.thermoRound ?? 0) + 1; return spawnR.apply(rounds, args); };
+  rounds.spawn = (...args) => {
+    if (args[0]?.thermo) log.fx.thermoRound = (log.fx.thermoRound ?? 0) + 1;
+    if (args[0]?.bunker) log.fx.bunkerRound = (log.fx.bunkerRound ?? 0) + 1;
+    return spawnR.apply(rounds, args);
+  };
   const decals = ctx.render.decals, add = decals.add;
   decals.add = (...args) => { log.decals[args[0]] = (log.decals[args[0]] ?? 0) + 1; at(`decal:${args[0]}`, args[1]); return add.apply(decals, args); };
   const lights = ctx.render.lights, flash = lights.flash;
@@ -112,6 +116,7 @@ const place = ([at, look]) => {
 const arm = ([weapon, mods, set]) => {
   const { ctx, game } = window.__op2; const w = ctx.weapons;
   if (game.state !== 'playing') game.setState('playing');
+  ctx.combat.projectiles.clearStickies?.();
   for (const action of ['fire', 'aim', 'reload', 'grenade', 'stim']) ctx.input.simulate(action, false);
   w.give(weapon); w.switchTo(weapon);
   for (const id of [...w.fitted]) w.fitMod(id, false);
@@ -319,6 +324,34 @@ const CASES = [
       ok(n(w.log.fx, 'thermoRound') === n(s.log.fx, 'thermoRound') && n(w.log.fx, 'thermoRound') >= 1, `the round flies as a thermobaric round (${n(s.log.fx, 'thermoRound')} and ${n(w.log.fx, 'thermoRound')})`, w.log.fx);
       ok(n(w.log.fx, 'waveBand') >= 10, `its wall of air travels on the watcher, band by band (${n(s.log.fx, 'waveBand')} on the shooter's, ${n(w.log.fx, 'waveBand')} here)`, w.log.fx);
     } }) },
+  { id: 'rocket-tandem', weapon: 'rocket', mods: ['rocketTandem'], set: { alt: true }, dummies: 1, fire: { tap: 80 }, settle: 2000, shotAt: 260,
+    expect: launcher({ more(s, w, ok) {
+      ok(n(w.log.sounds, 'impact_armor') >= 1, 'tandem precursor armour-strip crack is heard on the watcher', w.log.sounds);
+      ok(n(w.log.fx, 'ring') >= 1, 'tandem precursor ring is seen on the watcher', w.log.fx);
+    } }) },
+  { id: 'rocket-airburst', weapon: 'rocket', mods: ['rocketAirburst'], fire: { tap: 340 }, settle: 2000, shotAt: 640,
+    expect: launcher({ more(s, w, ok) {
+      ok(n(w.log.fx, 'ring') >= 1, 'airburst shock ring is seen on the watcher', w.log.fx);
+      ok(n(w.log.fx, 'tracer') >= 4, `airburst downward shrapnel tracers are seen (${n(s.log.fx, 'tracer')} and ${n(w.log.fx, 'tracer')})`, w.log.fx);
+    } }) },
+  { id: 'rocket-twin', weapon: 'rocket', mods: ['rocketTwin'], set: { mag: 2 }, fire: { pump: 280, ms: 650 }, settle: 2200, shotAt: 420,
+    expect: launcher({ more(s, w, ok) {
+      ok(s.sent.round >= 2 && w.drawn.round === s.sent.round, `both twin-tube rockets fired and arrived (${s.sent.round} and ${w.drawn.round})`, { sent: s.sent, drawn: w.drawn });
+    } }) },
+  { id: 'rocket-bunker', weapon: 'rocket', mods: ['rocketBunker'], set: { alt: true }, fire: { tap: 80 }, settle: 2200, shotAt: 360,
+    expect: launcher({ more(s, w, ok) {
+      ok(n(w.log.fx, 'bunkerRound') === n(s.log.fx, 'bunkerRound') && n(w.log.fx, 'bunkerRound') >= 1, `the round flies as a bunker-buster (${n(s.log.fx, 'bunkerRound')} and ${n(w.log.fx, 'bunkerRound')})`, w.log.fx);
+    } }) },
+  { id: 'rocket-booster', weapon: 'rocket', mods: ['rocketBooster'], fire: { tap: 80 }, settle: 2200, shotAt: 160,
+    expect: launcher({ more(s, w, ok) {
+      ok(n(w.log.fx, 'ring') >= 1 && n(w.log.fx, 'sparks') >= 2, 'amplified recoilless booster backblast is seen on the watcher', w.log.fx);
+    } }) },
+  { id: 'rocket-tripwire', weapon: 'rocket', mods: ['rocketTripwire'], set: { alt: true }, fire: { tap: 80 }, settle: 1600, shotAt: 1200,
+    expect(s, w, ok, info) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 1, `tripwire rocket arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      alike(s, w, ok, { same: ['muzzleFlash'], sounds: [...info.sounds, 'mgl_stick', 'stake_beep'] });
+      ok(n(w.log.fx, 'beam') >= 3, `armed tripwire laser beam is drawn on the watcher (${n(s.log.fx, 'beam')} and ${n(w.log.fx, 'beam')})`, w.log.fx);
+    } },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
   { id: 'quiver-cluster', weapon: 'quiver', mods: ['quiverCluster'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
     expect(s, w, ok) {
@@ -637,6 +670,7 @@ export default async function (host, { sleep, outDir }) {
         const action = c.action ?? 'fire';
         // Bodies in the lane, for what strikes bodies; none otherwise, so walls take it.
         await calm(host);
+        for (const page of party.pages) await page.evaluate(() => window.__op2.ctx.combat.projectiles.clearStickies?.());
         if (c.dummies) {
           await host.evaluate(([count, pts, tough]) => {
             const { ctx } = window.__op2; const V = ctx.player.position.constructor;

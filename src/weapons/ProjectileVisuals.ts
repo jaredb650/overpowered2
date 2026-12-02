@@ -527,7 +527,20 @@ export class ProjectileVisuals {
         if (p.thermo) {
           this.put(L.thermoRocket, pos, this.quat, k, k, k);
           this.put(L.thermoRocketBand, pos, this.quat, k, k, k);
-        } else this.put(L.rocket, pos, this.quat, k, k, k);
+        } else if (p.tandem) {
+          this.put(L.rocket, pos, this.quat, k * 0.96, k * 1.24, k * 0.96);
+          this.put(L.thermoRocketBand, pos, this.quat, k * 0.72, k * 0.65, k * 0.72);
+        } else if (p.bunker) {
+          this.put(L.rocket, pos, this.quat, k * 1.18, k * 1.06, k * 1.18);
+        } else {
+          this.put(L.rocket, pos, this.quat, k, k, k);
+        }
+        if (p.tripwire && p.resting) {
+          // Stuck tripwire rocket: no motor flare, pulsing red-amber laser emitter LED at nose tip.
+          const led = p.tripArmed ? (p.blink > 0 ? 1.35 : 0.68) : (p.blink > 0 ? 1.1 : 0.4);
+          this.put(L.stickyLed, pos.addScaledVector(this.dir, 0.36 * k), this.quat, led * k, led * k, led * k);
+          break;
+        }
         // The flare points back along the path, flickering only through its length.
         this.spin.setFromUnitVectors(Y, this.dir.negate());
         this.put(L.flare, pos.addScaledVector(this.dir, 0.4 * k), this.spin, k, (0.8 + Math.random() * 0.7) * k, k);

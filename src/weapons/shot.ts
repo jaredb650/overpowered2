@@ -57,11 +57,21 @@ const _back = new THREE.Vector3();
  * A launcher tube venting out of the back of the block: smoke over the shoulder and a spit of sparks, where anyone behind
  * sees it. From `eye`, looking along `forward`: the player's own, or a friend's on this screen.
  */
-export function backblast(ctx: Ctx, eye: THREE.Vector3, forward: THREE.Vector3): void {
+export function backblast(ctx: Ctx, eye: THREE.Vector3, forward: THREE.Vector3, boosted = false): void {
   const right = _right.crossVectors(forward, UP).normalize();
   const at = _at.copy(eye).addScaledVector(forward, -0.9).addScaledVector(right, 0.3);
   at.y -= 0.08;
+  _back.copy(forward).negate();
+  if (boosted) {
+    ctx.render.lights.flash(at, 0xffaa44, 5.5, 6.5, 0.16);
+    ctx.fx.ring(at, _back, 0xffb858, 2.2);
+    ctx.fx.smoke(at, 0xc8c2b8, 1.35, 1.8);
+    ctx.fx.sparks(at, _back, 16, 0xffb048);
+    ctx.fx.smoke(at.addScaledVector(forward, -1.5), 0xa09a90, 2.0, 2.4);
+    ctx.fx.sparks(at, _back, 10, 0xffe090);
+    return;
+  }
   ctx.fx.smoke(at, 0xb9b4aa, 0.8, 1.3);
-  ctx.fx.sparks(at, _back.copy(forward).negate(), 5, 0xffa040);
+  ctx.fx.sparks(at, _back, 5, 0xffa040);
   ctx.fx.smoke(at.addScaledVector(forward, -1.2), 0x989389, 1.3, 1.9);
 }

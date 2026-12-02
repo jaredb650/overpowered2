@@ -1138,3 +1138,21 @@ bands, a standoff probe), told to other screens by `tb` on the `round` event. Te
 Proofs: `tools/scripts/blast-wave.mjs` (a contact sheet trigger for any blast into a crowd, and `WAVE_REPORT=1` for how far
 bodies flew, how hard they landed and what a frame cost).
 
+## Six new Rocket Launcher mods (2026-12-02)
+
+Six mods added to `rocket` (`src/weapons/mods.ts`, `src/weapons/data.ts`, `src/contracts/shop/data.ts`). Same-slot mods exclude
+each other; different slots stack (`barrel` + `mag` + `trigger` + `grip` + `ammo`). All six unlock before wave 10 in Endless
+Humans (`lockWave('outpost', wave) < 10`) and sync in co-op (`src/weapons/watch.ts`, `src/net/world/remoteFire.ts`, `tools/scripts/coop-fx-matrix.mjs`).
+
+| Mod | Slot | Price | Wave (Crucible / Outpost) | Key numbers |
+|---|---|---|---|---|
+| `rocketTandem` (Tandem Warhead) | `ammo` | 1,200 | 6 / 3 | Precursor 35 dmg explosive AP (`precursorRadius` 4.5 m) shatters riot shields & strips all non-boss armour plates; main charge 1.35x direct / 1.0x splash, 7.2 m radius, 1.35x vs bosses. Hold R switches between Tandem and HE (auto-loads on fit). |
+| `rocketAirburst` (Airburst Fuze) | `trigger` | 1,100 | 7 / 4 | Quick tap fires impact; hold fire >= 0.10 s dials range 6..80 m at 28 m/s (shown on HUD crosshair & optic LCD); release fires rocket bursting mid-air at dialled distance (9.5 m blast + 16 downward shrapnel rays, 48 dmg each, 14 m reach). |
+| `rocketTwin` (Twin-Tube Rack) | `mag` | 1,350 | 8 / 4 | `magSize: 2`, `interval: 0.22 s`, `reloadTime: 2.35 s`; alternates barrels 0 and 1 (`muzzle` / `muzzle1`, or `muzzleLong` / `muzzleLong1`). |
+| `rocketBunker` (Bunker Buster) | `ammo` | 1,300 | 7 / 4 | Penetrates 1 wall/obstacle up to 2.8 m thick (`wallExit`), detonates 0.55 m past far face (`radius: 5.2 m`, 1.15x damage, 1.4x vs bosses). Ground planes and walls > 2.8 m explode on near face. Hold R switches with HE (auto-loads on fit). |
+| `rocketBooster` (Recoilless Booster) | `grip` | 1,000 | 5 / 3 | Throws shooter backward via `player.push()` (17.5 m/s grounded with 4.8 m/s `minLift`, 19.5 m/s mid-air, 14.5 m/s `maxUp`), zero self-damage, feeds dash/bunny-hop momentum; layered launch sound (`rocket_fire`, `reload_bolt`, `dash`, `jump_pad`) & amplified fiery backblast FX. |
+| `rocketTripwire` (Tripwire Rockets) | `ammo` | 1,250 | 7 / 4 | Sticks along struck wall normal, arms in 0.35 s, projects thin `'laser'` beam up to 14 m, detonates (8.5 m radius, 1.1x dmg + focused axial frag) when enemy crosses (`triggerRadius: 0.65 m`). Hard cap 6 planted (oldest disarms cleanly). Hold R switches with HE (auto-loads on fit). |
+
+Tests: `src/weapons/rocket-mods.test.ts`.
+
+

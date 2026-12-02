@@ -205,6 +205,18 @@ export interface WeaponDef {
   wp?: boolean;
   /** Thermobaric rockets fitted (hold R toggles them; TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
   thermo?: boolean;
+  /** Tandem warhead fitted (hold R toggles tandem rounds; precursor strips shields & armour before main charge). */
+  tandem?: boolean;
+  /** Bunker buster warhead fitted (hold R toggles wall-breaching rockets with smaller far-side blast). */
+  bunker?: boolean;
+  /** Tripwire rockets fitted (hold R toggles wall-sticking laser-beam tripwire mines). */
+  tripwire?: boolean;
+  /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
+  airburstFuze?: boolean;
+  /** Twin-tube rack fitted (2 rockets loaded, rapid alternating barrels, longer reload). */
+  twinTube?: boolean;
+  /** Recoilless booster fitted (backblast throws player backwards with zero self-damage). */
+  booster?: boolean;
   /** Howitzer cluster shell fitted (hold R toggles standoff bomblet carpet). */
   cluster?: boolean;
   /** The Quiver's fitted parts: warhead, pod, bus, seeker, motor, trigger, helix charge (quiverMods.ts). Unset is the plain launcher. */
@@ -1024,6 +1036,59 @@ export const TUNING = {
    * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
    */
   rocketThermo: { damage: 0.9, radius: 13, playerPush: 34 },
+  /** Tandem warhead (`rocketTandem`): precursor strips riot shields and all non-boss armour plates inside `precursorRadius` before main shaped charge lands. */
+  rocketTandem: {
+    precursorDamage: 35,
+    precursorRadius: 4.5,
+    directMult: 1.35,
+    splashMult: 1.0,
+    radius: 7.2,
+    bossMult: 1.35,
+  },
+  /** Airburst fuze (`rocketAirburst`): hold fire >= `holdDelay` to dial range (`minRange`..`maxRange` at `dialRate` m/s), release to fire; overhead burst rains shrapnel downward into cover. */
+  rocketAirburst: {
+    holdDelay: 0.1,
+    minRange: 6,
+    maxRange: 80,
+    dialRate: 28,
+    tickStep: 5,
+    radius: 9.5,
+    shrapnelCount: 16,
+    shrapnelDamage: 48,
+    shrapnelRange: 14,
+  },
+  /** Twin-tube rack (`rocketTwin`): dual-tube salvo timings. */
+  rocketTwin: {
+    magSize: 2,
+    interval: 0.22,
+    reloadTime: 2.35,
+  },
+  /** Bunker buster (`rocketBunker`): pierces 1 wall up to `maxWallThickness` m, detonates `exitDepth` m on the far side with a tighter, harder shaped blast. */
+  rocketBunker: {
+    maxWallThickness: 2.8,
+    exitDepth: 0.55,
+    radius: 5.2,
+    damageMult: 1.15,
+    directMult: 1.15,
+    breachDelay: 0.04,
+  },
+  /** Recoilless booster (`rocketBooster`): rear thruster impulse applied via `player.push` on fire (works grounded and mid-air, zero self-damage). */
+  rocketBooster: {
+    impulse: 17.5,
+    airImpulse: 19.5,
+    minLift: 4.8,
+    maxUp: 16,
+  },
+  /** Tripwire rockets (`rocketTripwire`): sticks to surface, arms after `armTime` s, casts `beamLength` m thin laser tripwire, hard-capped at `maxActive` planted mines. */
+  rocketTripwire: {
+    armTime: 0.35,
+    beamLength: 14,
+    triggerRadius: 0.85,
+    maxActive: 6,
+    lifetime: 90,
+    radius: 7.5,
+    damageMult: 1.15,
+  },
   /**
    * The Quiver. Hold to paint, let go to fire. A mark lands every `paintEvery` on the enemy nearest the crosshair inside
    * `cone` that is in sight and not yet marked; with nobody new in view it stacks on one already marked, a boss or a

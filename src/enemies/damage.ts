@@ -1376,9 +1376,10 @@ export class DamageModel {
 
   /** An armour-piercing round or a shaped charge on the body: the armour in its way is gone, and the round lands in full. */
   private tearOff(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult): void {
-    const all = !d.armorPiercing && !e.isBoss;
-    // A dart only takes what covers the spot it hit; a charge on a boss takes the nearest plate it can find.
-    const only = all ? null : this.plateFor(e, region, d) ?? (d.armorPiercing ? null : this.blastPlate(e));
+    const tandem = d.armorPiercing && d.type === 'explosive';
+    const all = (!d.armorPiercing || tandem) && !e.isBoss;
+    // A dart only takes what covers the spot it hit; a charge (or tandem precursor) on a boss takes the nearest plate it can find.
+    const only = all ? null : this.plateFor(e, region, d) ?? (d.armorPiercing && !tandem ? null : this.blastPlate(e));
     if (!all && !only) return;
     let torn = 0;
     for (let i = 0; i < e.plates.length; i++) {
@@ -1478,6 +1479,19 @@ export class DamageModel {
 
   private shieldStops(e: Enemy, d: DamageInfo, res: DamageResult): boolean {
     if (e.shieldBroken > 0 || e.downed) return false;
+    // Tandem precursor charge shatters the riot shield from any angle before the main shaped charge lands.
+    if (d.armorPiercing && d.type === 'explosive') {
+      if (this.facts) {
+        e.shield = false;
+        e.face = 'move';
+      }
+      e.shieldBroken = Math.max(e.shieldBroken, 6);
+      e.char.anim.breakShield?.(2);
+      this.w.ctx.audio.play('riot_shield_break', { position: d.point, pitchJitter: 0.04 });
+      this.w.ctx.fx.sparks?.(d.point, _n.copy(d.dir).negate(), 16, 0xffe4a8);
+      res.armour = 'broken';
+      return false;
+    }
     const facing = Math.sin(e.yaw) * d.dir.x + Math.cos(e.yaw) * d.dir.z;
     // Angle of the incoming shot against the body. The shield covers a little over the front half.
     if (facing > -0.35) return false;

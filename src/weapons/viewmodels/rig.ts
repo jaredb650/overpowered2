@@ -604,7 +604,9 @@ export class Rig implements ViewmodelRig {
     const def = isLeft ? this.defLeft : this.def;
     const sockets = def?.model.sockets;
     const can = def ? this.look(def, 'muzzle')?.muzzle : undefined;
-    const s = (barrel > 0 ? sockets?.[BARRELS[barrel] ?? ''] : undefined) ?? (can ? sockets?.[can] : undefined) ?? sockets?.muzzle;
+    const s = (barrel > 0 ? (can ? sockets?.[`${can}${barrel}`] : undefined) ?? sockets?.[BARRELS[barrel] ?? ''] : undefined)
+      ?? (can ? sockets?.[can] : undefined)
+      ?? sockets?.muzzle;
     if (!s) return out;
     _a.setFromMatrixPosition(s.matrixWorld);
     this.settleMuzzle(_a, isLeft);
