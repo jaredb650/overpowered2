@@ -32,6 +32,7 @@ import { Gun, type GunSpec } from '../../vehicles/guns';
 import { Skyline } from '../../vehicles/skyline';
 import { VehicleVision } from '../../vehicles/vision';
 import { EXPLOSIONS, SHAPED_CHARGE } from '../../weapons/data';
+import { spotterMultiplier } from '../../weapons/quiverSpotter';
 import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
@@ -816,7 +817,7 @@ export class VehicleSystem implements VehicleTargets {
       return false;
     }
     const v = part.owner;
-    let dealt = bulletDamage(v.def, part.def, amount, source);
+    let dealt = bulletDamage(v.def, part.def, amount, source) * spotterMultiplier(v, this.ctx.time.elapsed);
     if (dealt > 0 && part.def.id === 'cab' && v instanceof GroundVehicle) v.shotDriver(dealt, point);
     const pierced = dealt > 0 && v.def.armoured;
     const weak = pierced && source === 'sabot' ? v.weakAt(part, point) : null;
@@ -835,7 +836,7 @@ export class VehicleSystem implements VehicleTargets {
       return false;
     }
     const v = part.owner;
-    let dealt = directDamage(v.def, part.def, amount, kind, source);
+    let dealt = directDamage(v.def, part.def, amount, kind, source) * spotterMultiplier(v, this.ctx.time.elapsed);
     const weak = SHAPED_CHARGE[kind] ? v.weakAt(part, point) : null;
     if (weak) dealt = this.weakHit(v, weak, weak.charge, dealt, point);
     v.take(dealt, part, source, point);
@@ -873,7 +874,7 @@ export class VehicleSystem implements VehicleTargets {
       v.nearest(center, _near);
       if (_near.distance > spec.radius) continue;
       const falloff = 1 - (_near.distance / spec.radius) * (1 - def.edgeDamage);
-      const amount = spec.instakill ? Infinity : spec.damage * falloff;
+      const amount = (spec.instakill ? Infinity : spec.damage * falloff) * spotterMultiplier(v, this.ctx.time.elapsed);
       v.take(splashDamage(v.def, amount, spec.kind, spec.source), _near.part, spec.source, center);
       caught++;
     }

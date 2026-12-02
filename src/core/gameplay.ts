@@ -365,6 +365,8 @@ export interface PaintView {
   readonly marks: readonly MissileTarget[];
   /** How many marks the salvo can carry. */
   readonly max: number;
+  /** 0..1 Quiver Overcharge progress while holding past full lock. */
+  readonly overcharge?: number;
 }
 
 /**
@@ -568,6 +570,8 @@ export interface ExplosionSpec {
   cosmetic?: boolean;
   /** Co-op: every other screen flies its own copy of what made this blast and draws it there, so it is not sent as a `boom`. */
   mirrored?: boolean;
+  /** Reaches through cover (Quiver Braid charge breaching blast). */
+  ignoresCover?: boolean;
 }
 
 /**
@@ -667,6 +671,8 @@ export interface ProjectileSpec {
   chute?: boolean;
   /** Bodkin OICW 20mm smart grenade: programmed mid-air detonation distance in metres (0/unset = explode on impact). */
   airburstDist?: number;
+  /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */
+  quiver?: import('../weapons/quiverMods').QuiverRound;
 }
 
 export interface CombatSystem extends GameSystem {

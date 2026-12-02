@@ -9,7 +9,7 @@ import { TUNING } from './data';
 import type { Projectile, ProjectileKind } from './Projectiles';
 
 const CAPACITY: Record<ProjectileKind, number> = {
-  rocket: 48, shell: 64, grenade: 32, bullet: 192, plasma: 64, stake: 24,
+  rocket: 96, shell: 64, grenade: 32, bullet: 192, plasma: 64, stake: 24,
 };
 
 /** Per tracer kind: enemy bullets and bolts read by colour alone. */

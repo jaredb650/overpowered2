@@ -32,6 +32,7 @@ import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
 import { MAX_ALIVE } from './waves';
+import { spotterMultiplier } from '../weapons/quiverSpotter';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -1176,6 +1177,8 @@ export class EnemyManager implements EnemySystem {
     const world = this.ctx.coop?.world;
     if (world && !this.ctx.coop!.hosting) return world.claim(enemy, damage);
     if (world) this.sensePlayer();
+    const spot = spotterMultiplier(enemy, this.ctx.time.elapsed);
+    if (spot > 1) damage.amount *= spot;
     // A guest's claim: the damage model's player is that guest (the proxy above), and gore sizes by range from their eye.
     this.model.shooter = world?.notMine() ? this.player.eye : null;
     return this.model.apply(enemy as Enemy, damage);

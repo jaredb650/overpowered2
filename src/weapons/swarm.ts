@@ -51,13 +51,29 @@ export function stackOn(marks: readonly MissileTarget[], inView: readonly PaintC
   return best ? best.target : null;
 }
 
-/** The next mark: the unmarked target nearest the crosshair, else a spare on one already marked. */
-export function nextMark(marks: readonly MissileTarget[], inView: readonly PaintCandidate[]): MissileTarget | null {
+import { airborne, samFirst } from './quiverMods';
+
+/** The next mark: the unmarked target nearest the crosshair (or aircraft/hulls first when `samGroundY` is finite), else a spare. */
+export function nextMark(
+  marks: readonly MissileTarget[],
+  inView: readonly PaintCandidate[],
+  samGroundY?: number,
+): MissileTarget | null {
   let best: PaintCandidate | null = null;
+  let bestTier = -1;
+  const sam = samGroundY !== undefined;
   for (let i = 0; i < inView.length; i++) {
     const c = inView[i]!;
     if (!c.target.alive || marks.includes(c.target)) continue;
-    if (!best || c.angle < best.angle) best = c;
+    if (sam) {
+      const tier = airborne(c.target, samGroundY) ? 2 : samFirst(c.target) ? 1 : 0;
+      if (!best || tier > bestTier || (tier === bestTier && c.angle < best.angle)) {
+        best = c;
+        bestTier = tier;
+      }
+    } else if (!best || c.angle < best.angle) {
+      best = c;
+    }
   }
   return best ? best.target : stackOn(marks, inView);
 }
@@ -70,24 +86,35 @@ export class Painter {
   readonly marks: MissileTarget[] = [];
   painting = false;
   max = 4;
+  /** 0..1 Overcharge progress while holding past full lock (read by HUD lock markers). */
+  overcharge = 0;
   /** Seconds held. */
   held = 0;
+  private stepEvery: number;
+  private samGroundY: number | undefined;
   private clock = 0;
 
-  constructor(private readonly every: number) {}
+  constructor(private readonly every: number) {
+    this.stepEvery = every;
+  }
 
-  begin(max: number): void {
+  begin(max: number, every?: number, samGroundY?: number): void {
     this.marks.length = 0;
     this.painting = true;
     this.max = Math.max(0, max);
+    this.overcharge = 0;
     this.held = 0;
-    this.clock = this.every;
+    this.stepEvery = every ?? this.every;
+    this.samGroundY = samGroundY;
+    this.clock = this.stepEvery;
   }
 
   cancel(): void {
     this.marks.length = 0;
     this.painting = false;
+    this.overcharge = 0;
     this.held = 0;
+    this.samGroundY = undefined;
   }
 
   get full(): boolean {
@@ -106,14 +133,14 @@ export class Painter {
     this.clock -= dt;
     if (this.clock > 0) return null;
     // Asked only when a mark is due: what is in sight costs a ray per target in the cone.
-    const mark = nextMark(this.marks, look());
+    const mark = nextMark(this.marks, look(), this.samGroundY);
     // Nothing to paint: wait, and paint on the first frame someone comes into view.
     if (!mark) {
       this.clock = 0;
       return null;
     }
     this.marks.push(mark);
-    this.clock += this.every;
+    this.clock += this.stepEvery;
     if (this.clock < 0) this.clock = 0;
     return mark;
   }

@@ -19,6 +19,7 @@ import { Needles } from './needles';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, type Budget } from './penetration';
 import { Projectiles } from './Projectiles';
+import { spotterReset, spotterUpdate } from './quiverSpotter';
 import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 
@@ -261,6 +262,7 @@ export class Combat implements CombatSystem {
     this.projectiles.update(dt);
     this.flames.update(dt);
     this.needles.update();
+    spotterUpdate(this.ctx);
   }
 
   reset(): void {
@@ -268,6 +270,7 @@ export class Combat implements CombatSystem {
     this.flames.clear();
     this.bursts.reset();
     this.needles.clear();
+    spotterReset();
     this.feel.reset();
     this.queueLen = 0;
     this.exploding = false;
@@ -1330,7 +1333,7 @@ export class Combat implements CombatSystem {
       const near = closestOnSegment(center, foot, head, dir);
       const dist = near.distanceTo(center);
       if (dist > radius) continue;
-      if (!def.ignoresCover && !this.canReach(center, e)) continue;
+      if (!def.ignoresCover && !spec.ignoresCover && !this.canReach(center, e)) continue;
 
       const falloff = 1 - (dist / radius) * (1 - def.edgeDamage);
       let amount = spec.instakill ? 99999 : spec.damage * falloff;

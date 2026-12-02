@@ -1,0 +1,567 @@
+/**
+ * The Quiver's 16 mods: fit & override rules, wire codec, Spotter paint, SAM lead/PN intercept math,
+ * and full range integration (Weapons + Combat + Projectiles on real Rapier physics) for every mod
+ * and key combinations (MIRV x Cluster, MIRV x Flechette, Overcharge x Warheads, Top Attack indoors).
+ */
+import * as THREE from 'three';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MissileTarget, ModId } from '../core/gameplay';
+import { creditRule } from '../net/world/credit';
+import { MODS, moddedDef } from './mods';
+import {
+  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, airborne, charged, mirvChildren,
+  quiverMarks, quiverResolved, quiverRound, quiverSpecial, quiverTubes, samFirst,
+  type QuiverRound,
+} from './quiverMods';
+import {
+  QPHASE, airburstPointOver, computeSamGuidance, decodeQuiverWire, encodeQuiverWire, segmentPointClosest,
+} from './quiverRounds';
+import {
+  isSpotted, spotterCount, spotterMark, spotterMarkUid, spotterMultiplier, spotterReset, spotterUpdate,
+} from './quiverSpotter';
+import { clearBomblets, updateBomblets } from '../frame/bomblets';
+import { nextMark, type PaintCandidate } from './swarm';
+import { makeRange, type Range } from './testkit';
+
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+function runSim(r: Range, seconds: number, fps = 60): void {
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) {
+    r.run(1 / fps, fps);
+    updateBomblets(1 / fps, r.ctx);
+  }
+}
+
+const ALL_QUIVER_MODS: readonly ModId[] = [
+  'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette',
+  'quiverSix', 'quiverMicro', 'quiverSam', 'quiverMirv',
+  'quiverWide', 'quiverSpotter', 'quiverSprint', 'quiverLoiter',
+  'quiverTop', 'quiverOvercharge', 'quiverBraid', 'quiverAirburst',
+];
+
+function equipQuiver(r: Range, mods: readonly ModId[] = []): void {
+  r.weapons.setLoadout(['quiver'], { mods, exclusiveMods: true });
+}
+
+function aimAt(r: Range, target: THREE.Vector3): void {
+  r.player.forward.subVectors(target, r.player.eye).normalize();
+}
+
+function addBox(r: Range, x: number, y: number, z: number, w: number, h: number, d: number): void {
+  r.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(w * 0.5, h * 0.5, d * 0.5), null, 'concrete');
+  r.physics.flushQueries();
+}
+
+describe('quiverMods pure rules & overrides', () => {
+  it('registers all 16 mods on the quiver with expected slots and tube counts', () => {
+    for (const id of ALL_QUIVER_MODS) {
+      expect(MODS[id].weapon).toBe('quiver');
+      expect(MODS[id].slot).toBeTruthy();
+    }
+    expect(quiverTubes(undefined)).toBe(4);
+    expect(quiverMarks(undefined)).toBe(4);
+    expect(quiverTubes({ pod: 'six' })).toBe(6);
+    expect(quiverMarks({ pod: 'six' })).toBe(6);
+    expect(quiverTubes({ pod: 'micro' })).toBe(24);
+    expect(quiverMarks({ pod: 'micro' })).toBe(0);
+    expect(quiverTubes({ pod: 'sam' })).toBe(1);
+    expect(quiverMarks({ pod: 'sam' })).toBe(1);
+  });
+
+  it('enforces SAM overrides (MIRV + Helix) and Micro overrides (MIRV + Overcharge)', () => {
+    const samFit = moddedDef('quiver', new Set<ModId>(['quiverSam', 'quiverMirv', 'quiverBraid', 'quiverTandem'])).quiver!;
+    expect(samFit.pod).toBe('sam');
+    expect(samFit.mirv).toBe(false);
+    expect(samFit.helix).toBeUndefined();
+    expect(samFit.warhead).toBe('tandem');
+
+    const samAir = moddedDef('quiver', new Set<ModId>(['quiverSam', 'quiverAirburst'])).quiver!;
+    expect(samAir.helix).toBeUndefined();
+
+    const microFit = moddedDef('quiver', new Set<ModId>(['quiverMicro', 'quiverMirv', 'quiverOvercharge', 'quiverCluster'])).quiver!;
+    expect(microFit.pod).toBe('micro');
+    expect(microFit.mirv).toBe(false);
+    expect(microFit.overcharge).toBe(false);
+    expect(microFit.warhead).toBe('cluster');
+
+    expect(quiverResolved({ pod: 'sam', mirv: true, helix: 'braid' })).toEqual({ pod: 'sam', mirv: false, helix: undefined });
+    expect(quiverResolved({ pod: 'micro', mirv: true, overcharge: true })).toEqual({ pod: 'micro', mirv: false, overcharge: false });
+  });
+
+  it('scales counts cleanly with overcharge and builds QuiverRound', () => {
+    expect(charged(7, 11, 0)).toBe(7);
+    expect(charged(7, 11, 0.5)).toBe(9);
+    expect(charged(7, 11, 1)).toBe(11);
+    expect(mirvChildren(0)).toBe(3);
+    expect(mirvChildren(1)).toBe(5);
+
+    const out: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
+    quiverRound(out, { warhead: 'cluster', motor: 'top', mirv: true, overcharge: true }, 1);
+    expect(out.warhead).toBe(WARHEAD.cluster);
+    expect(out.motor).toBe(MOTOR.top);
+    expect(out.mirv).toBe(5);
+    expect(out.charge).toBe(1);
+    expect(quiverSpecial(out)).toBe(true);
+  });
+
+  it('round-trips QuiverRound through co-op wire encoding and rejects invalid tuples', () => {
+    const src: QuiverRound = {
+      warhead: WARHEAD.fuse, motor: MOTOR.loiter, mirv: 4, charge: 0.75,
+      sam: false, micro: false, child: true, helix: HELIX_END.braid, salvo: 6,
+    };
+    const wire = encodeQuiverWire(src);
+    expect(wire.length).toBe(7);
+    const dst: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0 };
+    expect(decodeQuiverWire(wire, dst)).toBe(true);
+    expect(dst).toEqual(src);
+
+    expect(decodeQuiverWire([0, 0, 0, 0, 0, 0, 0], dst)).toBe(false);
+    expect(decodeQuiverWire([99, 0, 0, 0, 0, 0, 0], dst)).toBe(false);
+    expect(decodeQuiverWire([1, 2], dst)).toBe(false);
+  });
+
+  it('credits all quiver_* damage sources as player-owned in co-op', () => {
+    for (const src of ['quiver', 'quiver_cluster', 'quiver_tandem', 'quiver_fuse', 'quiver_flechette', 'quiver_sam', 'quiver_braid', 'quiver_airburst']) {
+      expect(creditRule(src)).toBe('player');
+    }
+  });
+});
+
+describe('Spotter paint registry', () => {
+  beforeEach(() => {
+    spotterReset();
+  });
+
+  it('applies +25% damage multiplier for 5 seconds and expires cleanly', () => {
+    const t = { uid: 42, center: v(0, 1.2, -20), alive: true } as MissileTarget & { uid: number };
+    expect(spotterMultiplier(t, 10)).toBe(1);
+    expect(isSpotted(t, 10)).toBe(false);
+
+    spotterMark(t, 10);
+    expect(spotterMultiplier(t, 10)).toBeCloseTo(1.25, 5);
+    expect(spotterMultiplier(t, 14.9)).toBeCloseTo(1.25, 5);
+    expect(isSpotted(t, 14.9)).toBe(true);
+    expect(spotterCount(14.9)).toBe(1);
+
+    expect(spotterMultiplier(t, 15.01)).toBe(1);
+    expect(isSpotted(t, 15.01)).toBe(false);
+    expect(spotterCount(15.01)).toBe(0);
+  });
+
+  it('broadcasts uid to co-op and lets teammates mark by uid without re-broadcasting', () => {
+    const spottedSpy = vi.fn();
+    const enemy = { uid: 77, center: v(0, 1.2, -15), alive: true } as unknown as MissileTarget & { uid: number };
+    const ctx = {
+      coop: { world: { spotted: spottedSpy } },
+      enemies: { alive: [enemy] },
+    } as unknown as Parameters<typeof spotterMarkUid>[0];
+
+    spotterMark(enemy, 1, ctx, true);
+    expect(spottedSpy).toHaveBeenCalledWith(77);
+
+    spotterReset();
+    spottedSpy.mockClear();
+    expect(spotterMarkUid(ctx, 77, 2)).toBe(true);
+    expect(spotterMultiplier(enemy, 3)).toBeCloseTo(1.25, 5);
+    expect(spottedSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('SAM proportional navigation & aircraft priority', () => {
+  it('prioritizes airborne jets over ground vehicles and infantry in nextMark', () => {
+    const man: MissileTarget = { center: v(0, 1.2, -30), alive: true };
+    const tank: MissileTarget = { center: v(2, 1.8, -40), alive: true, paintRadius: 3.5 };
+    const jet: MissileTarget = { center: v(12, 65, -180), alive: true, paintRadius: 8.2 };
+    expect(airborne(jet, 0)).toBe(true);
+    expect(airborne(tank, 0)).toBe(false);
+    expect(samFirst(jet)).toBe(true);
+    expect(samFirst(tank)).toBe(true);
+    expect(samFirst(man)).toBe(false);
+
+    const seen: PaintCandidate[] = [
+      { target: man, angle: 0.01 },
+      { target: tank, angle: 0.05 },
+      { target: jet, angle: 0.14 },
+    ];
+    expect(nextMark([], seen, 0)).toBe(jet);
+    expect(nextMark([], seen.slice(0, 2), 0)).toBe(tank);
+  });
+
+  it('computes segment-point closest approach accurately for proximity fusing', () => {
+    const out = v(0, 0, 0);
+    const res = segmentPointClosest(v(0, 0, 0), v(10, 0, 0), v(5, 3, 0), out);
+    expect(res.s).toBeCloseTo(0.5, 5);
+    expect(res.dist).toBeCloseTo(3, 5);
+    expect(out.x).toBeCloseTo(5, 5);
+  });
+
+  it('guides a SAM via lead pursuit + 3D PN to intercept a fast crossing jet inside the 9 m proximity fuse', () => {
+    const jetPos = v(-90, 70, -220);
+    const jetVel = v(110, 0, 15);
+    const mPos = v(0, 2, 0);
+    const mVel = v(0, 12, -34).normalize().multiplyScalar(QUIVER_MODS.sam.launchSpeed);
+    const prevLos = v(0, 0, 0);
+    let hasLos = false;
+    const desired = v(0, 0, 0);
+    const dt = 1 / 60;
+    let minDist = Infinity;
+
+    for (let i = 0; i < 420; i++) {
+      jetPos.addScaledVector(jetVel, dt);
+      const speed = Math.min(QUIVER_MODS.sam.topSpeed, mVel.length() + QUIVER_MODS.sam.accel * dt);
+      computeSamGuidance(mPos, mVel, jetPos, jetVel, prevLos, hasLos, dt, QUIVER_MODS.sam.topSpeed, QUIVER_MODS.sam.gain, desired);
+      hasLos = true;
+
+      const curDir = mVel.clone().normalize();
+      const ang = curDir.angleTo(desired);
+      const maxTurn = QUIVER_MODS.sam.turnRate * dt;
+      if (ang <= maxTurn || ang < 1e-5) {
+        mVel.copy(desired).multiplyScalar(speed);
+      } else {
+        const axis = new THREE.Vector3().crossVectors(curDir, desired).normalize();
+        mVel.copy(curDir.applyAxisAngle(axis, maxTurn)).multiplyScalar(speed);
+      }
+
+      const nextPos = mPos.clone().addScaledVector(mVel, dt);
+      const cpa = segmentPointClosest(mPos, nextPos, jetPos, v(0, 0, 0));
+      minDist = Math.min(minDist, cpa.dist);
+      mPos.copy(nextPos);
+      if (minDist <= QUIVER_MODS.sam.fuse) break;
+    }
+
+    expect(minDist).toBeLessThanOrEqual(QUIVER_MODS.sam.fuse);
+  });
+});
+
+describe('Quiver mods range integration', () => {
+  beforeEach(() => {
+    spotterReset();
+    clearBomblets();
+  });
+
+  it('Six-tube pod holds 6 rounds, paints 6 marks, and launches 6 missiles', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverSix']);
+    expect(r.weapons.ammo('quiver').magSize).toBe(6);
+    expect(r.weapons.ammo('quiver').mag).toBe(6);
+    const d = r.enemies.add(0, -24, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(1.4);
+    expect(r.weapons.paint?.max).toBe(6);
+    expect(r.weapons.paint?.marks.length).toBe(6);
+
+    r.input.simulate('fire', false);
+    r.run(0.6);
+    expect(r.weapons.ammo('quiver').mag).toBe(0);
+    r.run(1.2);
+    expect(d.hits.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Micro-missile pod fires full-auto stream on hold and 8-round helix on RMB', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverMicro']);
+    expect(r.weapons.ammo('quiver').magSize).toBe(24);
+    const d = r.enemies.add(0, -20, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.6);
+    r.input.simulate('fire', false);
+    const spent = 24 - r.weapons.ammo('quiver').mag;
+    expect(spent).toBeGreaterThanOrEqual(5);
+    expect(r.weapons.paint?.painting).toBe(false);
+
+    // RMB fires 8-round helix salvo
+    const before = r.weapons.ammo('quiver').mag;
+    r.input.simulate('aim', true);
+    r.run(0.05);
+    r.input.simulate('aim', false);
+    r.run(0.8);
+    expect(before - r.weapons.ammo('quiver').mag).toBe(8);
+  });
+
+  it('SAM conversion locks a high fast jet and downs it in one shot via proximity fuse', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverSam']);
+    expect(r.weapons.ammo('quiver').magSize).toBe(1);
+
+    let jetAlive = true;
+    let jetHp = 1000;
+    const jetCenter = v(-35, 55, -170);
+    const jetVel = v(75, 0, 5);
+    const jet: MissileTarget & { velocity: THREE.Vector3; uid: number } = {
+      uid: 9001,
+      center: jetCenter,
+      velocity: jetVel,
+      paintRadius: 8.2,
+      get alive() { return jetAlive; },
+    };
+    (r.ctx.enemies as { vehicles?: unknown }).vehicles = {
+      paintable(out: MissileTarget[]) {
+        if (jetAlive) out.push(jet);
+        return jetAlive ? 1 : 0;
+      },
+      blast(center: THREE.Vector3, spec: { radius: number; damage: number }) {
+        if (jetAlive && center.distanceTo(jetCenter) <= spec.radius + 4) {
+          jetHp -= spec.damage;
+          if (jetHp <= 0) jetAlive = false;
+        }
+      },
+    };
+
+    aimAt(r, jetCenter);
+    r.input.simulate('fire', true);
+    r.run(0.3);
+    expect(r.weapons.paint?.marks[0]).toBe(jet);
+    r.input.simulate('fire', false);
+
+    for (let i = 0; i < 180 && jetAlive; i++) {
+      jetCenter.addScaledVector(jetVel, 1 / 60);
+      r.run(1 / 60);
+    }
+    expect(jetAlive).toBe(false);
+    expect(jetHp).toBeLessThanOrEqual(0);
+  });
+
+  it('Wide seeker paints faster and across a wider cone than base Quiver', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverWide']);
+    const d = r.enemies.add(7.2, -30, 5000);
+    aimAt(r, v(0, 1.2, -30));
+
+    r.input.simulate('fire', true);
+    r.run(0.15);
+    expect(r.weapons.paint?.marks).toContain(d);
+    r.input.simulate('fire', false);
+  });
+
+  it('Spotter paint highlights painted targets through walls', async () => {
+    const r = await makeRange();
+    const hl = vi.fn();
+    const baseRender = r.ctx.render;
+    r.ctx.render = new Proxy(baseRender, { get: (t, k) => (k === 'highlight' ? hl : Reflect.get(t, k)) });
+    equipQuiver(r, ['quiverSpotter']);
+    const d = r.enemies.add(0, -20, 5000);
+    (d.char as { mesh?: THREE.Object3D }).mesh = new THREE.Object3D();
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.25);
+    expect(isSpotted(d, r.ctx.time.elapsed)).toBe(true);
+    spotterUpdate(r.ctx);
+    expect(hl).toHaveBeenCalled();
+    r.input.simulate('fire', false);
+  });
+
+  it('Overcharge charges over 1.2 s after full lock and boosts plain warhead damage', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverOvercharge']);
+    const d = r.enemies.add(0, -22, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.9);
+    expect(r.weapons.paint?.marks.length).toBe(4);
+    r.run(1.3);
+    expect(r.weapons.paint?.overcharge).toBeCloseTo(1, 2);
+
+    r.input.simulate('fire', false);
+    r.run(1.2);
+    const maxHit = Math.max(...d.hits.map(h => h.amount));
+    expect(maxHit).toBeGreaterThan(130);
+  });
+
+  it('Cluster heads pops standoff and drops bomblets damaging the area', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverCluster']);
+    const d1 = r.enemies.add(0, -25, 5000);
+    const d2 = r.enemies.add(2.4, -27, 5000);
+    aimAt(r, d1.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.25);
+    r.input.simulate('fire', false);
+    runSim(r, 2.2);
+    expect(d1.hits.length + d2.hits.length).toBeGreaterThan(0);
+    expect(d1.hits.some(h => h.source === 'quiver_cluster') || d2.hits.some(h => h.source === 'quiver_cluster')).toBe(true);
+  });
+
+  it('Tandem penetrator ignores armor plates and spears through two enemies in line', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverTandem']);
+    const d1 = r.enemies.add(0, -18, 5000);
+    const d2 = r.enemies.add(0, -21, 5000);
+    d1.armor = 200;
+    d2.armor = 200;
+    aimAt(r, d1.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.05);
+    r.input.simulate('fire', false);
+    r.run(1.2);
+
+    const jet1 = d1.hits.find(h => h.source === 'quiver_tandem' && h.pierces);
+    const jet2 = d2.hits.find(h => h.source === 'quiver_tandem' && h.pierces);
+    expect(jet1).toBeTruthy();
+    expect(jet2).toBeTruthy();
+    expect(jet1!.amount).toBeGreaterThanOrEqual(QUIVER_MODS.tandem.damage * 0.9);
+    expect(jet2!.amount).toBeCloseTo(jet1!.amount * QUIVER_MODS.tandem.falloff, 0);
+  });
+
+  it('Delayed fuse punches, lodges with motor burning for ~1 s, then detonates', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverFuse']);
+    const d = r.enemies.add(0, -16, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.05);
+    r.input.simulate('fire', false);
+
+    const lodgedCount = () => r.combat.projectiles.active.filter(p => p.quiver.active && p.quiver.phase === QPHASE.lodged).length;
+    let sawLodged = false;
+    for (let i = 0; i < 60; i++) {
+      r.run(1 / 30);
+      if (lodgedCount() > 0) { sawLodged = true; break; }
+    }
+    expect(sawLodged).toBe(true);
+    const hitsBeforeBoom = d.hits.filter(h => h.type === 'explosive' && h.source === 'quiver_fuse').length;
+    expect(hitsBeforeBoom).toBe(0);
+
+    r.run(1.25);
+    expect(lodgedCount()).toBe(0);
+    expect(d.hits.some(h => h.type === 'explosive' && h.source === 'quiver_fuse')).toBe(true);
+  });
+
+  it('Flechette heads bursts standoff without fireball and shreds targets with severing darts', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverFlechette']);
+    const d = r.enemies.add(0, -24, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.25);
+    r.input.simulate('fire', false);
+    r.run(1.2);
+
+    const darts = d.hits.filter(h => h.source === 'quiver_flechette');
+    const fireballs = d.hits.filter(h => h.type === 'explosive');
+    expect(darts.length).toBeGreaterThan(0);
+    expect(darts[0]!.severMult).toBeGreaterThanOrEqual(QUIVER_MODS.flechette.severMult);
+    expect(fireballs.length).toBe(0);
+  });
+
+  it('MIRV bus splits into children and composes with Cluster and Flechette warheads', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverMirv', 'quiverFlechette']);
+    const d = r.enemies.add(0, -34, 5000);
+    aimAt(r, d.center);
+
+    r.input.simulate('fire', true);
+    r.run(0.25);
+    r.input.simulate('fire', false);
+    r.run(2.0);
+    const darts = d.hits.filter(h => h.source === 'quiver_flechette');
+    expect(darts.length).toBeGreaterThanOrEqual(4);
+
+    const r2 = await makeRange();
+    equipQuiver(r2, ['quiverMirv', 'quiverCluster']);
+    const d2 = r2.enemies.add(0, -34, 5000);
+    aimAt(r2, d2.center);
+
+    r2.input.simulate('fire', true);
+    r2.run(0.25);
+    r2.input.simulate('fire', false);
+    runSim(r2, 2.6);
+    expect(d2.hits.some(h => h.source === 'quiver_cluster')).toBe(true);
+  });
+
+  it('Sprint motor arrives noticeably faster than plain Quiver', async () => {
+    const rPlain = await makeRange();
+    equipQuiver(rPlain, []);
+    const dPlain = rPlain.enemies.add(0, -45, 5000);
+    aimAt(rPlain, dPlain.center);
+    rPlain.input.simulate('fire', true);
+    rPlain.run(0.25);
+    rPlain.input.simulate('fire', false);
+    let tPlain = 0;
+    while (dPlain.hits.length === 0 && tPlain < 3) { rPlain.run(1 / 60); tPlain += 1 / 60; }
+
+    const rSprint = await makeRange();
+    equipQuiver(rSprint, ['quiverSprint']);
+    const dSprint = rSprint.enemies.add(0, -45, 5000);
+    aimAt(rSprint, dSprint.center);
+    rSprint.input.simulate('fire', true);
+    rSprint.run(0.25);
+    rSprint.input.simulate('fire', false);
+    let tSprint = 0;
+    while (dSprint.hits.length === 0 && tSprint < 3) { rSprint.run(1 / 60); tSprint += 1 / 60; }
+
+    expect(tSprint).toBeLessThan(tPlain);
+  });
+
+  it('Loiter climbs, circles without a target, and dives when an enemy appears', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverLoiter']);
+    aimAt(r, v(0, 1.2, -30));
+
+    r.input.simulate('fire', true);
+    r.run(0.05);
+    r.input.simulate('fire', false);
+    r.run(1.2);
+
+    const d = r.enemies.add(0, -25, 5000);
+    r.run(2.5);
+    expect(d.hits.length).toBeGreaterThan(0);
+  });
+
+  it('Top attack climbs over an obstacle and dives onto the target, and clamps under low ceilings', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverTop']);
+    addBox(r, 0, 1.5, -14, 6, 3, 1);
+    const d = r.enemies.add(0, -24, 5000);
+    r.player.eye.set(0, 3.6, 0);
+    aimAt(r, d.center);
+    r.input.simulate('fire', true);
+    r.run(0.25);
+    r.input.simulate('fire', false);
+    r.run(2.5);
+    expect(d.hits.length).toBeGreaterThan(0);
+
+    const rIndoor = await makeRange();
+    addBox(rIndoor, 0, 3.5, -15, 40, 0.5, 40);
+    const ab = airburstPointOver(rIndoor.ctx, v(0, 0, -15), v(0, 0, 0));
+    expect(ab.y).toBeLessThan(3.5);
+  });
+
+  it('Braid charge delivers a cover-ignoring breach blast + far-side blast through a wall', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverBraid']);
+    addBox(r, 0, 2, -15, 8, 4, 1);
+    const d = r.enemies.add(0, -18, 5000);
+    aimAt(r, v(0, 1.5, -15));
+
+    r.input.simulate('aim', true);
+    r.run(0.05);
+    r.input.simulate('aim', false);
+    r.run(1.5);
+    expect(d.hits.some(h => h.source === 'quiver_braid')).toBe(true);
+  });
+
+  it('Air burst pops overhead and rains downward shrapnel onto enemies behind cover', async () => {
+    const r = await makeRange();
+    equipQuiver(r, ['quiverAirburst']);
+    addBox(r, 0, 1.0, -14, 6, 2.0, 0.8);
+    const d = r.enemies.add(0, -16, 5000);
+    aimAt(r, v(0, 1.2, -15.5));
+
+    r.input.simulate('aim', true);
+    r.run(0.05);
+    r.input.simulate('aim', false);
+    r.run(1.6);
+    expect(d.hits.some(h => h.source === 'quiver_airburst')).toBe(true);
+  });
+});

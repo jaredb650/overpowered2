@@ -21,6 +21,11 @@ import { WpCloud } from './wp';
 import { HOLD_BONE, HOLD_NONE, Hold, carrierLinks, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
+import {
+  QPHASE, clearQuiverState, createQuiverState, guideQuiverMissile, initQuiverProjectile,
+  landCosmeticQuiver, lodgeCosmeticFuse, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver,
+  stepLodgedFuse, type QuiverState,
+} from './quiverRounds';
 import { isGuest } from '../core/coop';
 import { ImplosionPool } from './lanceImplosion';
 import { LANCE_MODS } from './lanceMods';
@@ -200,6 +205,8 @@ export interface Projectile {
   airburstDist: number;
   /** Cumulative distance travelled along flight path in metres (used by programmed airburst). */
   traveled: number;
+  /** Pooled Quiver mod state (weapons/quiverRounds.ts). */
+  quiver: QuiverState;
   /** Lance plasma ball mod (`lanceArc` / `lanceImplosion`), null for plain or sticky. */
   lanceMod: 'arc' | 'implosion' | null;
   /** Seconds until next Arc Ball zap tick. */
@@ -220,7 +227,9 @@ function createProjectile(): Projectile {
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
-    initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0, lanceMod: null, arcClock: 0,
+    initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
+    quiver: createQuiverState(),
+    lanceMod: null, arcClock: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
 }
@@ -433,6 +442,7 @@ export class Projectiles {
       p.blastScale = blast.scale;
       p.blastShake = blast.shake;
     }
+    initQuiverProjectile(this.ctx, p, spec, this.live);
     this.visuals.tint(p, spec.tracer);
     this.live.push(p);
   }
@@ -463,6 +473,7 @@ export class Projectiles {
     p.bomb = false;
     p.napalm = false;
     p.chute = false;
+    clearQuiverState(p.quiver);
     p.laser = ROCKET_LASER;
     const last = this.live.pop()!;
     if (index < this.live.length) this.live[index] = last;
@@ -483,7 +494,8 @@ export class Projectiles {
       try {
         if (p.kind === 'grenade') this.stepGrenade(p, dt);
         else if (p.resting) {
-          if (p.sticky) this.stepSticky(p, dt);
+          if (p.quiver.active && p.quiver.phase === QPHASE.lodged) stepLodgedFuse(this.ctx, this.combat, p, dt);
+          else if (p.sticky) this.stepSticky(p, dt);
           else this.stepBomb(p, dt);
         } else this.step(p, dt);
         if (p.live && p.life <= 0) this.expire(p);
@@ -525,6 +537,8 @@ export class Projectiles {
     p.age += dt;
     if (p.wired) {
       if (p.laser.on) this.wire(p, dt);
+    } else if (p.quiver.active && guideQuiverMissile(c, p, dt)) {
+      // Handled by quiverRounds (SAM PN, Loiter climb/orbit/dive, Top Attack).
     } else if (p.turnRate > 0) this.guide(p, dt);
     else if (p.homing > 0) this.steer(p, dt);
     if (p.gravity > 0) p.velocity.y -= p.gravity * dt;
@@ -550,6 +564,7 @@ export class Projectiles {
     }
     if (len <= 0) return;
 
+    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, s => this.spawn(s))) return;
     if (p.flak && this.flakFuze(p, dir, len)) return;
     if (p.aerialCluster && p.age >= 0.08 && this.aerialClusterFuze(p, dt)) return;
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;
@@ -858,6 +873,7 @@ export class Projectiles {
       p.lastHit = enemy.uid;
       return;
     }
+    if (p.quiver.active && onQuiverEnemyHit(this.ctx, this.combat, p, enemy, point, normal, dir, bone, region, this.live)) return;
     const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region);
 
     if (p.kind === 'stake') {
@@ -1019,6 +1035,7 @@ export class Projectiles {
       this.stickCharge(p, wall.point, wall.normal, null, undefined, wall.collider);
       return;
     }
+    if (p.quiver.active && onQuiverWorldHit(c, this.combat, p, wall, this.dir, this.live)) return;
     // A stake's business with a wall is to stay in it.
     if (p.budget.left > 0 && p.kind !== 'stake' && this.goThrough(p, wall)) return;
     switch (p.kind) {
@@ -1301,7 +1318,9 @@ export class Projectiles {
   hold(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.cosmetic || !p.sticky || p.tag !== tag) continue;
+      if (!p.cosmetic || p.tag !== tag) continue;
+      if (p.quiver.active && lodgeCosmeticFuse(this.ctx, p, at, axis, uid, bone)) return;
+      if (!p.sticky) continue;
       const c = this.ctx;
       p.resting = true;
       p.life = p.kind === 'plasma' ? (p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse) + 0.5 : 600;
@@ -1823,7 +1842,14 @@ export class Projectiles {
       const p = this.live[i]!;
       if (!p.cosmetic || p.tag !== tag) continue;
       p.position.copy(at);
-      if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion') {
+      if (p.quiver.active) {
+        this.combat.watching++;
+        try {
+          landCosmeticQuiver(this.ctx, this.combat, p, at);
+        } finally {
+          this.combat.watching--;
+        }
+      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion') {
         this.combat.watching++;
         try {
           this.explode(p, undefined);

@@ -41,6 +41,10 @@ import { keepsAGun, type GunKit } from './handover';
 import { Microwave } from './microwave';
 import { Harpoon } from './harpoon';
 import { RiotShield, type RiotShieldState } from './shield';
+import { HELIX_END, QUIVER_MODS, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
+import { airburstPointOver } from './quiverRounds';
+import { spotterMark } from './quiverSpotter';
+import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
 
 interface Slot {
   def: WeaponDef;
@@ -234,6 +238,13 @@ export class Weapons implements WeaponSystem, Guard {
   private salvoShot = 0;
   private salvoClock = 0;
   private salvoDumb = false;
+  private salvoCharge = 0;
+  private salvoOverchargedSound = false;
+  private microShot = 0;
+  private readonly projQuiver: QuiverRound = {
+    warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0,
+  };
+  private readonly airburstAt = new THREE.Vector3();
   private readonly inView: PaintCandidate[] = [];
   private readonly candidatePool: PaintCandidate[] = [];
   private readonly paintables: MissileTarget[] = [];
@@ -2386,6 +2397,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.wp = undefined;
     p.cluster = undefined;
     p.airburstDist = undefined;
+    p.quiver = undefined;
     p.trail = trail;
     p.gib = false;
     p.severMult = this.modifiers.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
@@ -2607,16 +2619,47 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** Rounds the next salvo can carry. */
   private salvoRounds(s: Slot): number {
-    return this.modifiers.bottomlessMag ? TUNING.quiver.marks : Math.min(TUNING.quiver.marks, s.ammo.mag);
+    const tubes = quiverTubes(s.def.quiver);
+    return this.modifiers.bottomlessMag ? tubes : Math.min(tubes, s.ammo.mag);
   }
 
   private updatePaint(s: Slot, dt: number, held: boolean): void {
     const { audio, input, viewmodel } = this.ctx;
+    const fit = s.def.quiver;
     const p = this.painter;
     if (this.salvoLeft > 0) {
       this.stepSalvo(s, dt);
       return;
     }
+    // Micro-missile pod: full-auto stream on hold, no lock painting; right click fires an 8-round helix salvo.
+    if (fit?.pod === 'micro') {
+      if (input.pressed('aim') && s.cooldown <= 0) {
+        this.squareSalvo(s);
+        return;
+      }
+      if ((held || this.pressBuffer > 0) && s.cooldown <= 0) {
+        if (!this.canShoot(s)) {
+          this.dryFire();
+          this.pressBuffer = 0;
+          return;
+        }
+        this.pressBuffer = 0;
+        const cands = this.gatherInView();
+        let best: PaintCandidate | null = null;
+        for (let i = 0; i < cands.length; i++) {
+          const c = cands[i]!;
+          if (c.target.alive && (!best || c.angle < best.angle)) best = c;
+        }
+        const target = best ? best.target : null;
+        if (target && fit.seeker === 'spotter') spotterMark(target, this.ctx.time.elapsed, this.ctx);
+        this.salvoDumb = target === null;
+        this.salvoCharge = 0;
+        this.fireMissile(s, this.microShot++, false, 0, target);
+        s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate);
+      }
+      return;
+    }
+
     if (!p.painting) {
       if (input.pressed('aim') && s.cooldown <= 0) {
         this.squareSalvo(s);
@@ -2629,7 +2672,15 @@ export class Weapons implements WeaponSystem, Guard {
         return;
       }
       this.pressBuffer = 0;
-      p.begin(this.salvoRounds(s));
+      const every = fit?.seeker === 'wide'
+        ? QUIVER_MODS.wide.paintEvery
+        : fit?.pod === 'sam'
+          ? QUIVER_MODS.sam.paintEvery
+          : TUNING.quiver.paintEvery;
+      const samGroundY = fit?.pod === 'sam' ? this.ctx.player.position.y : undefined;
+      p.begin(this.salvoRounds(s), every, samGroundY);
+      this.salvoOverchargedSound = false;
+      setQuiverOvercharge(0);
       audio.play('quiver_arm');
     }
     if (held) {
@@ -2641,9 +2692,21 @@ export class Weapons implements WeaponSystem, Guard {
       }
       const marked = p.update(dt, this.look);
       if (marked) {
+        if (fit?.seeker === 'spotter') spotterMark(marked, this.ctx.time.elapsed, this.ctx);
         const n = p.marks.length;
         audio.play('quiver_lock', { pitch: 1 + (n - 1) * 0.16 });
         if (p.full) audio.play('quiver_full');
+      }
+      if (fit?.overcharge && p.full && p.max > 0) {
+        p.overcharge = clamp(p.overcharge + dt / QUIVER_MODS.overcharge.seconds, 0, 1);
+        setQuiverOvercharge(p.overcharge);
+        if (p.overcharge >= 1 && !this.salvoOverchargedSound) {
+          this.salvoOverchargedSound = true;
+          audio.play('quiver_full', { pitch: 1.38 });
+        }
+      } else if (p.overcharge > 0) {
+        p.overcharge = 0;
+        setQuiverOvercharge(0);
       }
       viewmodel.setCharge(p.max > 0 ? p.marks.length / p.max : 0);
       return;
@@ -2653,10 +2716,23 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** The trigger let go: every mark becomes a missile, spares on the best of them, or a dumb salvo with none. */
   private launch(s: Slot): void {
+    const fit = s.def.quiver;
     const n = this.salvoRounds(s);
+    const charge = fit?.overcharge ? this.painter.overcharge : 0;
     const aimed = this.painter.release(this.salvoTargets, n, this.gatherInView());
+    this.painter.overcharge = 0;
+    this.salvoOverchargedSound = false;
+    setQuiverOvercharge(0);
     this.ctx.viewmodel.setCharge(0);
     if (n <= 0) return;
+    if (fit?.seeker === 'spotter') {
+      const now = this.ctx.time.elapsed;
+      for (let i = 0; i < n; i++) {
+        const m = this.salvoTargets[i];
+        if (m && m.alive) spotterMark(m, now, this.ctx);
+      }
+    }
+    this.salvoCharge = charge;
     this.salvoLeft = n;
     this.salvoShot = 0;
     this.salvoClock = 0;
@@ -2669,8 +2745,20 @@ export class Weapons implements WeaponSystem, Guard {
       if (!this.startReload()) this.wentDry();
       return;
     }
-    const n = this.salvoRounds(s);
-    for (let i = 0; i < n; i++) this.fireMissile(s, i, true);
+    const fit = s.def.quiver;
+    // SAM is one unitary missile: right click fires it straight, unlocked (overrides helix).
+    if (fit?.pod === 'sam') {
+      this.salvoDumb = true;
+      this.salvoCharge = 0;
+      this.fireMissile(s, 0, false);
+      s.cooldown = TUNING.quiver.recover;
+      return;
+    }
+    const n = fit?.pod === 'micro'
+      ? Math.min(QUIVER_MODS.micro.helix, this.salvoRounds(s))
+      : this.salvoRounds(s);
+    this.salvoCharge = 0;
+    for (let i = 0; i < n; i++) this.fireMissile(s, i, true, n);
     s.cooldown = TUNING.quiver.recover;
   }
 
@@ -2690,11 +2778,15 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (this.salvoLeft > 0) return;
     s.cooldown = TUNING.quiver.recover;
+    this.salvoCharge = 0;
     for (let i = 0; i < this.salvoTargets.length; i++) this.salvoTargets[i] = null;
   }
 
   private stopPaint(): void {
     if (this.painter.painting || this.salvoLeft > 0 || this.fan.busy) this.ctx.viewmodel.setCharge(0);
+    setQuiverOvercharge(0);
+    this.salvoCharge = 0;
+    this.salvoOverchargedSound = false;
     this.smart.drop();
     this.fan.cancel();
     this.ctx.time.popScale(FAN_SLOWMO);
@@ -2725,10 +2817,23 @@ export class Weapons implements WeaponSystem, Guard {
     if (!target.alive) return;
     const c = this.ctx;
     const t = TUNING.quiver;
+    const fit = this.slots[this.current]?.def.quiver;
+    const range = fit?.pod === 'sam'
+      ? QUIVER_MODS.sam.range
+      : fit?.pod === 'micro'
+        ? QUIVER_MODS.micro.range
+        : t.range;
+    const cone = fit?.pod === 'sam'
+      ? Math.max(QUIVER_MODS.sam.cone, fit.seeker === 'wide' ? QUIVER_MODS.wide.cone : 0)
+      : fit?.seeker === 'wide'
+        ? QUIVER_MODS.wide.cone
+        : fit?.pod === 'micro'
+          ? QUIVER_MODS.micro.cone
+          : t.cone;
     const eye = c.player.eye;
     const at = this.v.copy(target.center);
     at.y += target.aimLift ?? 0;
-    const angle = angleOff(eye, c.player.forward, at, t.range, Math.cos(t.cone));
+    const angle = angleOff(eye, c.player.forward, at, range, Math.cos(cone));
     if (angle < 0) return;
     const dir = this.w.subVectors(at, eye);
     const dist = dir.length();
@@ -2743,62 +2848,166 @@ export class Weapons implements WeaponSystem, Guard {
     this.inView.push(slot);
   }
 
-  private fireMissile(s: Slot, index: number, square = false): void {
+  private fireMissile(
+    s: Slot,
+    index: number,
+    square = false,
+    helixCount = 0,
+    directTarget: MissileTarget | null = null,
+  ): void {
     const c = this.ctx;
     const def = s.def;
+    const fit = def.quiver;
     const t = TUNING.quiver;
     const m = this.modifiers;
-    // Tubes empty in order, top left, top right, bottom left, bottom right, so the one that fires is the first still loaded.
-    const barrel = m.bottomlessMag ? index % 4 : clamp(def.magSize - s.ammo.mag, 0, 3);
+    const tubes = quiverTubes(fit);
+    // Tubes empty in order, up to 6 barrels on the Six-tube pod, 0 on the single-tube SAM.
+    const barrel = fit?.pod === 'sam'
+      ? 0
+      : fit?.pod === 'micro'
+        ? index % 4
+        : m.bottomlessMag
+          ? index % tubes
+          : clamp(def.magSize - s.ammo.mag, 0, Math.min(5, tubes - 1));
     this.consume(s);
     this.shotFeedback(def, false, 1, barrel);
     this.backblast();
 
+    const q = quiverRound(this.projQuiver, fit, square ? 0 : this.salvoCharge);
+    if (square && fit?.helix) {
+      q.helix = fit.helix === 'braid' ? HELIX_END.braid : HELIX_END.airburst;
+      q.salvo = index === 0 ? Math.max(1, helixCount) : 0;
+      q.mirv = 0;
+    }
+
+    let launchSpeed: number = t.launchSpeed;
+    let accel: number = t.accel;
+    let topSpeed: number = t.topSpeed;
+    let turnRate: number = t.turnRate;
+    let steerDelay: number = t.steerDelay;
+    let weaveAmt: number = t.weave;
+    let size: number = t.size;
+    let blastRadius: number = t.radius;
+    let blastDamage: number = t.blastDamage;
+    let blastScale: number = t.blastScale;
+    let blastShake: number = t.blastShake;
+    let life: number | undefined;
+    let trail: ProjectileTrail = m.instakillBlast ? 'hellfire' : 'swarm';
+
+    if (q.sam) {
+      const S = QUIVER_MODS.sam;
+      launchSpeed = S.launchSpeed;
+      accel = S.accel;
+      topSpeed = S.topSpeed;
+      turnRate = S.turnRate;
+      steerDelay = S.steerDelay;
+      weaveAmt = 0;
+      size = S.size;
+      blastRadius = S.radius;
+      blastDamage = S.blast;
+      blastScale = S.scale;
+      blastShake = 0.04;
+      life = S.life;
+      trail = 'missile';
+    } else if (q.micro) {
+      const M = QUIVER_MODS.micro;
+      launchSpeed = M.launchSpeed;
+      topSpeed = M.topSpeed;
+      turnRate = M.turnRate;
+      weaveAmt = M.weave;
+      size = M.size;
+      blastRadius = M.radius;
+      blastDamage = M.blast;
+      blastScale = M.scale;
+      blastShake = 0.012;
+    }
+
+    if (fit?.motor === 'sprint') {
+      const SP = QUIVER_MODS.sprint;
+      launchSpeed *= SP.launch;
+      accel *= SP.accel;
+      topSpeed *= SP.top;
+      turnRate *= SP.turn;
+      weaveAmt *= SP.weave;
+    }
+
+    if (q.charge > 0) {
+      const OC = QUIVER_MODS.overcharge;
+      if (q.warhead === 0) {
+        blastRadius *= lerp(1, OC.radius, q.charge);
+        blastDamage *= lerp(1, OC.damage, q.charge);
+        blastScale *= lerp(1, OC.scale, q.charge);
+      }
+      if (!q.sam && q.charge > 0.45) trail = 'hellfire';
+    }
+
     const hell = m.instakillBlast;
-    const damage = def.damage * m.damage;
-    const p = this.fillProjectile('rocket', def, t.launchSpeed, damage, hell ? 'hellfire' : 'swarm');
-    // Each tube points a little off the block's centre, so the four leave in a fan and then turn in.
+    const damage = (q.micro ? QUIVER_MODS.micro.damage : def.damage) * m.damage;
+    const p = this.fillProjectile('rocket', def, launchSpeed, damage, trail);
+    if (life !== undefined) p.lifetime = life;
+
     const fwd = c.player.forward;
     const right = this.right.crossVectors(fwd, UP).normalize();
     const up = this.w.crossVectors(right, fwd).normalize();
     const sx = barrel % 2 === 0 ? -1 : 1;
     const sy = barrel < 2 ? 1 : -1;
     const dir = this.dir.copy(fwd);
+
     if (square) {
       const wall = c.physics.raycast(p.origin, fwd, t.range, CG.World);
       const body = c.enemies.raycast(p.origin, fwd, wall?.distance ?? t.range);
+      const hitDist = Math.max(0.1, body?.distance ?? wall?.distance ?? t.range);
       const h = this.projHelix;
-      h.phase = Math.atan2(sy, sx);
-      h.reach = Math.max(0.1, body?.distance ?? wall?.distance ?? t.range);
-      h.radius = t.helixRadius;
+      const total = Math.max(1, helixCount || tubes);
+      h.phase = total === 4 ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
+      h.radius = q.micro ? t.helixRadius * 0.72 : t.helixRadius;
       h.pitch = t.helixPitch;
       h.startRadius = t.square / Math.SQRT2;
       h.convergence = t.helixConvergence;
+      if (q.helix === HELIX_END.airburst) {
+        // Aim above the target point so the braided salvo bursts overhead and rains shrapnel over cover.
+        const groundPt = this.v.copy(p.origin).addScaledVector(fwd, hitDist);
+        if (wall && !body) groundPt.addScaledVector(wall.normal, 0.35);
+        const airPt = airburstPointOver(c, groundPt, this.airburstAt);
+        dir.subVectors(airPt, p.origin);
+        h.reach = Math.max(1.5, dir.length());
+        dir.divideScalar(h.reach);
+        right.crossVectors(dir, UP).normalize();
+        up.crossVectors(right, dir).normalize();
+      } else {
+        h.reach = hitDist;
+        dir.copy(fwd);
+      }
       p.helix = h;
-      p.origin.add(helixOffset(this.dir, right, up, h, 0));
+      p.origin.add(helixOffset(this.v, right, up, h, 0));
+    } else if (q.sam) {
+      // SAM leaves straight out of the single central shoulder tube.
       dir.copy(fwd);
     } else if (this.salvoDumb) {
       // Centred a touch above the crosshair, so the low pair does not go into the floor a few metres out.
       dir.addScaledVector(right, sx * t.fan * 0.5).addScaledVector(up, (sy + 1) * t.fan * 0.4).normalize();
-      randomInCone(dir, t.dumbSpread, dir);
+      randomInCone(dir, q.micro ? t.dumbSpread * 0.6 : t.dumbSpread, dir);
     } else {
       // Aimed missiles climb a touch as they leave, so the swarm arcs onto its marks rather than skimming the floor.
-      dir.addScaledVector(right, sx * t.fan).addScaledVector(up, sy * t.fan * 0.7 + t.fan * 0.6).normalize();
+      const fanScale = q.micro ? 0.45 : 1;
+      dir.addScaledVector(right, sx * t.fan * fanScale).addScaledVector(up, (sy * t.fan * 0.7 + t.fan * 0.6) * fanScale).normalize();
     }
-    p.velocity.copy(dir).multiplyScalar(t.launchSpeed);
-    p.target = square || this.salvoDumb ? null : this.salvoTargets[index] ?? null;
-    p.turnRate = t.turnRate;
-    p.steerDelay = t.steerDelay;
-    p.weave = square ? 0 : t.weave;
+
+    p.velocity.copy(dir).multiplyScalar(launchSpeed);
+    p.target = square || this.salvoDumb ? null : (directTarget ?? this.salvoTargets[index] ?? null);
+    p.turnRate = turnRate;
+    p.steerDelay = steerDelay;
+    p.weave = square ? 0 : weaveAmt;
     if (!square) p.helix = undefined;
-    p.accel = t.accel;
-    p.topSpeed = t.topSpeed;
-    p.size = t.size;
-    p.gib = true;
-    p.killStop = HIT_STOP.heavyKill;
+    p.accel = accel;
+    p.topSpeed = topSpeed;
+    p.size = size;
+    p.gib = q.warhead !== 3; // Delayed fuse knocks chunks off & ragdolls intact before the big boom.
+    p.killStop = q.micro ? 0 : HIT_STOP.heavyKill;
+    p.quiver = quiverSpecial(q) ? q : undefined;
     p.explosion = this.fillBlast(
-      t.radius * m.blastRadius, t.blastDamage * m.damage, hell ? 'hellfire' : 'rocket',
-      hell, undefined, TUNING.rocket.playerPush, t.blastScale, t.blastShake,
+      blastRadius * m.blastRadius, blastDamage * m.damage, hell ? 'hellfire' : 'rocket',
+      hell, undefined, TUNING.rocket.playerPush, blastScale, blastShake,
     );
     this.combat.spawnProjectile(p);
   }

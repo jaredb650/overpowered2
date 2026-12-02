@@ -1132,6 +1132,19 @@ export class Gore implements GoreSystem {
     return _tugAt;
   }
 
+  /** Continuous thrust on a ragdoll bone at `point` (Quiver Delayed Fuse): wakes the body and whips + flings it. */
+  thrustBone(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3): boolean {
+    const b = this.owned.get(char);
+    const rag = b?.rag;
+    if (!b || !rag) return false;
+    if (!rag.active) this.wake(b);
+    if (!rag.active) return false;
+    b.freshAt = this.ctx.time.elapsed;
+    rag.applyImpulse(bone, point, _v.copy(impulse).multiplyScalar(0.65));
+    rag.shove(_v2.copy(impulse).multiplyScalar(0.35), RagTuning.maxBlastSpeed);
+    return true;
+  }
+
   downed(char: CharacterInstance): DownedBody | null {
     return this.owned.get(char)?.down ?? null;
   }
