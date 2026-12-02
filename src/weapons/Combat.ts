@@ -3,6 +3,7 @@
  * numbers, feedback and kill credit have one code path instead of the first game's seven.
  */
 import * as THREE from 'three';
+import { kitImpactNormal } from '../gore/surface';
 import { CG, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
@@ -63,6 +64,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
 }
 
 interface HitSlot {
+  surface?: DamageInfo['surface'];
   enemy: EnemyInstance;
   distance: number;
   point: THREE.Vector3;
@@ -281,6 +283,7 @@ export class Combat implements CombatSystem {
     const d = this.damageRing[this.damageHead]!;
     this.damageHead = (this.damageHead + 1) % DAMAGE_RING;
     d.region = undefined;
+    d.surface = undefined;
     d.bone = undefined;
     d.slicePlaneNormal = undefined;
     d.gib = undefined;
@@ -373,7 +376,7 @@ export class Combat implements CombatSystem {
   /** The one place this system hands damage to an enemy. */
   strike(
     enemy: EnemyInstance, point: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3,
-    bone: number | undefined, region: GoreRegion | undefined, amount: number, o: StrikeOptions,
+    bone: number | undefined, region: GoreRegion | undefined, amount: number, o: StrikeOptions, surface?: DamageInfo['surface'],
   ): DamageResult {
     if (this.watching > 0) return NO_DAMAGE;
     const c = this.ctx;
@@ -387,6 +390,7 @@ export class Combat implements CombatSystem {
     d.source = o.source;
     d.region = region;
     d.bone = bone;
+    d.surface = surface;
     d.severMult = o.severMult;
     d.headshotMult = o.headshotMult;
     d.gib = o.gib || undefined;
@@ -429,6 +433,8 @@ export class Combat implements CombatSystem {
     }
 
     if (!quiet) {
+      const kit = d.surface && d.surface.part !== -1;
+      if (kit) c.fx.impact(point, normal, 'armor');
       // Armour that broke or let the round through has its own marker; the 2D armour sound comes from audio's enemy:hit.
       const armour = result.armour === 'broken' ? 'armorBroken' : result.armour === 'through' ? 'armorThrough' : null;
       // A dart through a plate flashes white off it; an incendiary round spits fire where it goes in.
@@ -454,7 +460,7 @@ export class Combat implements CombatSystem {
         c.hud.hitMarker(killed ? 'kill' : armour ?? 'head');
         this.feel.stop(killed ? HIT_STOP.headshotKill : HIT_STOP.headshot);
       } else {
-        c.fx.bloodHit(point, dir, d.load === 'flechette' ? 0.35 : 1);
+        if (!kit) c.fx.bloodHit(point, dir, d.load === 'flechette' ? 0.35 : 1);
         // The material of the hit, played strictly 3D from the body itself.
         if (enemy.machine) {
           this.play('machine_hit', point, 1, 0.06);
@@ -486,6 +492,12 @@ export class Combat implements CombatSystem {
     }
     if (d.type !== 'bullet' && d.type !== 'pellet') return;
     const normal = this.vRemote.copy(d.dir).negate();
+    kitImpactNormal(enemy.char, d.bone, d.surface, normal);
+    if (d.surface && d.surface.part !== -1 && !result.blocked) {
+      c.fx.impact(point, normal, 'armor');
+      this.play('impact_armor', point, 0.9, 0.05);
+      return;
+    }
     if (result.blocked) {
       c.fx.impact(point, normal, 'armor');
       this.play('impact_armor', point, 0.9, 0.05);
@@ -566,12 +578,12 @@ export class Combat implements CombatSystem {
    * `skip` is the list of a round that is resolved in more than one ray (the Lance's beam, a few bodies a frame): a body
    * already in it is not met again, so a later ray can start where the last one stopped without striking a survivor twice.
    */
-  private collectHits(st: RayState, limit: number, pierce: number, skip?: StruckList): number {
+  private collectHits(st: RayState, limit: number, pierce: number, precise: boolean, skip?: StruckList): number {
     const c = this.ctx;
     const hits = st.hits;
     if (pierce > 0 || skip) {
       const want = Math.min(pierce + 1, MAX_PIERCE_SLOTS);
-      const list = c.enemies.raycastAll(st.origin, st.dir, limit, skip ? MAX_PIERCE_SLOTS : want);
+      const list = c.enemies.raycastAll(st.origin, st.dir, limit, skip ? MAX_PIERCE_SLOTS : want, precise);
       if (!list) return 0;
       let n = 0;
       for (let i = 0; i < list.length && n < want; i++) {
@@ -579,6 +591,7 @@ export class Combat implements CombatSystem {
         if (skip && wasStruck(skip, h.enemy)) continue;
         const s = hits[n++]!;
         s.enemy = h.enemy;
+        s.surface = h.surface;
         s.distance = h.distance;
         s.point.copy(h.point);
         s.normal.copy(h.normal);
@@ -587,10 +600,11 @@ export class Combat implements CombatSystem {
       }
       return n;
     }
-    const h = c.enemies.raycast(st.origin, st.dir, limit);
+    const h = c.enemies.raycast(st.origin, st.dir, limit, precise);
     if (!h) return 0;
     const s = hits[0]!;
     s.enemy = h.enemy;
+    s.surface = h.surface;
     s.distance = h.distance;
     s.point.copy(h.point);
     s.normal.copy(h.normal);
@@ -614,6 +628,7 @@ export class Combat implements CombatSystem {
     const budget = loadBudget(st.budget, spec.penetrate, spec.bodyCost, spec.penetrateKeep, spec.penetrateWalls);
     const falloff = spec.falloff;
     const scale = spec.impactScale ?? 1;
+    const precise = spec.type === undefined || spec.type === 'bullet' || spec.type === 'pellet';
     // A cannon round bursts on the first thing it strikes and again where it stops, if it went on: two at most. A round
     // with a real blast of its own (Hellfire Rounds) has that instead.
     const burst = BURST_ON && !spec.blastRadius ? spec.burst : undefined;
@@ -625,7 +640,7 @@ export class Combat implements CombatSystem {
       // Bodies this round could still go through: the free ones, plus what its budget buys.
       let through = pierce;
       if (budget.left > 0) through += budget.body > 0 ? Math.floor(budget.left / budget.body + 1e-6) : MAX_PIERCE_SLOTS;
-      const count = this.collectHits(st, limit, Math.min(through, MAX_PIERCE_SLOTS - 1), spec.struck);
+      const count = this.collectHits(st, limit, Math.min(through, MAX_PIERCE_SLOTS - 1), precise, spec.struck);
       const stopsOnEnemy = count > 0 && count > through;
       const firstStop = stopsOnEnemy ? st.hits[count - 1]!.distance : limit;
 
@@ -684,7 +699,7 @@ export class Combat implements CombatSystem {
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
-        const res = this.strike(h.enemy, h.point, h.normal, st.dir, h.bone, h.region, dealt, o);
+        const res = this.strike(h.enemy, h.point, h.normal, st.dir, h.bone, h.region, dealt, o, h.surface);
         r.hitEnemy = true;
         // For a weapon that does something at every body its round struck: the Lance sets a plasma burst off at each.
         const list = spec.struck;
@@ -880,7 +895,7 @@ export class Combat implements CombatSystem {
     const from = this.vC.copy(st.origin);
     let left = limit;
     for (let i = 0; i < tries; i++) {
-      const hit = c.gore.raycastCorpses(from, st.dir, left);
+      const hit = c.gore.raycastCorpses(from, st.dir, left, spec.type === undefined || spec.type === 'bullet' || spec.type === 'pellet');
       if (!hit) return;
       const d = this.nextDamage();
       d.amount = damage;

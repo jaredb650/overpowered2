@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DecalKind } from '../core/contracts';
-import { DECAL_RINGS, Decals, MAX_DECALS, RING_CAPACITY, RING_OF, type DecalRing } from './Decals';
+import { clearDecalAnchor, DECAL_RINGS, Decals, MAX_DECALS, RING_CAPACITY, RING_OF, type DecalRing } from './Decals';
 import type { MaterialPatcher } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
 
@@ -31,6 +31,27 @@ function uploaded(d: Decals): [number, number][] {
   d.update(0, null as unknown as THREE.Texture, new THREE.PerspectiveCamera());
   return d.mesh.instanceMatrix.updateRanges.map(r => [r.start / 16, r.count / 16] as [number, number]);
 }
+
+it('carries a metal mark with its plate and clears it on reuse', () => {
+  const d = new Decals(patcher, atlas);
+  const plate = new THREE.Object3D();
+  const scene = new THREE.Scene();
+  scene.add(plate);
+  plate.position.x = 2;
+  scene.updateMatrixWorld();
+  d.addAttachedMetal(plate, at(0.1), up, 0.1);
+  const slot = baseOf('mark');
+  expect(xAt(d, slot)).toBeCloseTo(2.1);
+
+  plate.position.x = 5;
+  scene.updateMatrixWorld();
+  expect(uploaded(d)).toContainEqual([slot, 1]);
+  expect(xAt(d, slot)).toBeCloseTo(5.1);
+
+  clearDecalAnchor(plate);
+  uploaded(d);
+  expect(xAt(d, slot)).toBeNull();
+});
 
 describe('decal rings', () => {
   it('give every kind a ring, and the rings fill the buffer end to end', () => {

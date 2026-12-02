@@ -278,6 +278,21 @@ describe('a guest draws its own hit with nothing decided', () => {
     expect(sounds).toContain('armor_plate_off');
   });
 
+  it('uses the struck plate rather than blocking the entire chest region', () => {
+    const { manager, gore, spawn } = world();
+    const e = spawn('brute');
+    const plate = e.plates.findIndex(p => p.spec.bone === B.chest && p.spec.facing === 'front');
+    expect(plate).toBeGreaterThanOrEqual(0);
+    const point = new THREE.Vector3();
+    const normal = new THREE.Vector3(0, 0, 1);
+    const blocked = manager.predictDamage(e, round('rivet', 'chest', { surface: { point, normal, part: plate, mask: 0 } }));
+    expect(blocked.blocked).toBe(true);
+    expect(gore.wound).not.toHaveBeenCalled();
+    const cloth = manager.predictDamage(e, round('rivet', 'chest', { surface: { point, normal, part: -1, mask: 1 } }));
+    expect(cloth.blocked).toBe(false);
+    expect(gore.wound).toHaveBeenCalledOnce();
+  });
+
   it('reacts on the frame of the hit: a round to the head that the body lives through puts it on the floor', () => {
     const { manager, gore, spawn } = world();
     const e = spawn('husk');

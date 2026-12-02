@@ -738,6 +738,7 @@ export interface EnemyInstance {
 }
 
 export interface EnemyRayHit {
+  surface?: import('./contracts').SurfaceImpact;
   enemy: EnemyInstance;
   distance: number;
   point: THREE.Vector3;
@@ -870,9 +871,9 @@ export interface EnemySystem extends GameSystem {
   /** Spawned enemies not yet killed in this wave, including those queued. */
   readonly remaining: number;
   spawn(id: EnemyId, position: THREE.Vector3): EnemyInstance | null;
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): EnemyRayHit | null;
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): EnemyRayHit | null;
   /** All enemies along a ray, nearest first, up to `limit`. */
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[];
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise?: boolean): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
   /**

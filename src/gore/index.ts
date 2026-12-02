@@ -25,6 +25,7 @@ import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength } from './muscles';
 import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE } from './rag';
+import { markKitImpact, rayKit, raySkin } from './surface';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { Stand, StandTuning, strengthBudget } from './stand';
@@ -785,7 +786,7 @@ export class Gore implements GoreSystem {
     return body !== undefined && body.down === null;
   }
 
-  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CapsuleHit | null {
+  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): CapsuleHit | null {
     const info = rigInfo(char.rig);
     const hips = char.bones[0]!.matrixWorld.elements;
     if (!rayNearSphere(
@@ -796,16 +797,23 @@ export class Gore implements GoreSystem {
       markSevered(info, char.severed, _skip);
       skip = _skip;
     }
+    if (precise && DevFlags.preciseHits && char.mesh?.isSkinnedMesh) {
+      const hit = nextCapsuleHit();
+      const skin = raySkin(char.mesh, char.rig, skip, origin, dir, maxDist, hit);
+      const kit = rayKit(char.bones, char.rig, skip, origin, dir, skin ? hit.distance : maxDist, hit);
+      return skin || kit ? hit : null;
+    }
     if (!rayBones(info, char.bones, skip, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist)) return null;
     const hit = nextCapsuleHit();
     boneRayContact(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, hit.point, hit.normal);
+    hit.surface = undefined;
     hit.distance = boneRay.distance;
     hit.bone = boneRay.bone;
     hit.region = char.rig.bones[boneRay.bone]!.region;
     return hit;
   }
 
-  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CorpseHit | null {
+  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): CorpseHit | null {
     let best = maxDist;
     let bestHandle: DeadBody | LooseLimb | null = null;
     let bestBone = -1;
@@ -816,6 +824,7 @@ export class Gore implements GoreSystem {
     const dy = dir.y;
     const dz = dir.z;
     const out = corpseRing[corpseAt = (corpseAt + 1) % corpseRing.length]!;
+    out.surface = undefined;
     if (this.farBodies.length > 0) this.standOnRay(ox, oy, oz, dx, dy, dz, maxDist);
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
@@ -823,7 +832,19 @@ export class Gore implements GoreSystem {
       if (b.sinking >= 0 || b.down) continue;
       const hips = b.char.bones[0]!.matrixWorld.elements;
       if (!rayNearSphere(ox, oy, oz, dx, dy, dz, hips[12]!, hips[13]!, hips[14]!, b.info.reach[0]!, best)) continue;
+      if (precise && DevFlags.preciseHits && b.char.mesh?.isSkinnedMesh) {
+        const hit = this.raycastCharacter(b.char, origin, dir, best, true);
+        if (!hit) continue;
+        best = hit.distance;
+        bestHandle = b;
+        bestBone = hit.bone;
+        out.point.copy(hit.point);
+        out.normal.copy(hit.normal);
+        out.surface = hit.surface;
+        continue;
+      }
       if (rayBones(b.info, b.char.bones, b.skip, ox, oy, oz, dx, dy, dz, best)) {
+        out.surface = undefined;
         best = boneRay.distance;
         bestHandle = b;
         bestBone = boneRay.bone;
@@ -835,7 +856,22 @@ export class Gore implements GoreSystem {
       if (l.sinking >= 0) continue;
       const c = l.rag.center;
       if (!rayNearSphere(ox, oy, oz, dx, dy, dz, c.x, c.y, c.z, l.info.reach[l.rootBone]!, best)) continue;
+      const mesh = l.piece.mesh;
+      if (precise && DevFlags.preciseHits && mesh?.isSkinnedMesh) {
+        const hit = nextCapsuleHit();
+        const skin = raySkin(mesh, l.info.rig, l.skip, origin, dir, best, hit);
+        const kit = rayKit(l.piece.bones, l.info.rig, l.skip, origin, dir, skin ? hit.distance : best, hit);
+        if (!skin && !kit) continue;
+        best = hit.distance;
+        bestHandle = l;
+        bestBone = hit.bone;
+        out.point.copy(hit.point);
+        out.normal.copy(hit.normal);
+        out.surface = hit.surface;
+        continue;
+      }
       if (rayBones(l.info, l.piece.bones, l.skip, ox, oy, oz, dx, dy, dz, best)) {
+        out.surface = undefined;
         best = boneRay.distance;
         bestHandle = l;
         bestBone = boneRay.bone;
@@ -846,6 +882,7 @@ export class Gore implements GoreSystem {
     const organ = this.chunks.raycastOrgan(origin, dir, best);
     const slice = this.sliced.raycast(origin, dir, organ >= 0 ? organ : best, out.point, out.normal);
     if (slice) {
+      out.surface = undefined;
       out.distance = this.sliced.lastDistance;
       out.handle = slice;
       out.bone = -1;
@@ -853,6 +890,7 @@ export class Gore implements GoreSystem {
       return out;
     }
     if (organ >= 0) {
+      out.surface = undefined;
       out.distance = organ;
       out.point.copy(origin).addScaledVector(dir, organ);
       out.normal.copy(dir).negate();
@@ -1907,6 +1945,7 @@ export class Gore implements GoreSystem {
   }
 
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean }): boolean {
+    if (damage.surface && damage.surface.part !== -1) return false;
     this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
     const broke = this.wounds.broke;
@@ -3162,6 +3201,18 @@ export class Gore implements GoreSystem {
     const { fx } = this.ctx;
     // A loose organ: it bursts, and that is all of it.
     if (this.chunks.burstHit(target, damage.dir)) return;
+    damage.surface = hit.surface;
+    if (hit.surface && hit.surface.part !== -1) {
+      if (target instanceof DeadBody || target instanceof LooseLimb) {
+        const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
+        markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface);
+        if (target.rag && !target.rag.active) this.wake(target);
+        if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(forceOf(damage)));
+      }
+      fx.impact(hit.point, hit.normal, 'armor');
+      this.ctx.audio.play('impact_armor', { position: hit.point });
+      return;
+    }
     const machine = (target instanceof DeadBody && isMachine(target.char)) || (target instanceof LooseLimb && target.machine) || (target as { scrap?: boolean } | null)?.scrap === true;
     // Burnt past the soot line, the dead have no blood to give: a round knocks ash out of them.
     const dry = target instanceof DeadBody ? this.fire.sooted(target.char) : target instanceof LooseLimb ? this.fire.sooted(target.piece) : (target as { dry?: boolean } | null)?.dry === true;

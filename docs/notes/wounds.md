@@ -5,6 +5,33 @@
 
 `/?map=range` alone resolves to the swarm's contract. **Use `/?map=range&contract=outpost`** to shoot a man on the Test Range.
 
+## Precise bullet hits
+
+**`?preciseHits=0`** restores capsule hits, region-based plate coverage and the old marks. The default uses the triangles of
+the displayed skin and fitted armour for bullet and pellet rays. A hole keeps the point on its triangle in the model's rest
+pose, so a bent arm or a turning torso keeps the hole where it was hit. The same point is sent to the host and to observers.
+Damage, plate wear, deaths and limb loss still go by the host. A plate or helmet gets the existing metal decal attached to the
+piece and the impact flash at contact. A plate only soaks the shot if its mesh was struck.
+
+A fresh hole keeps its own centre. At 32 marks, the smallest old paint or hole makes room, favouring an older one when sizes
+tie. The far skinned body draws the same wound marks as paint. A body already packed into the distant corpse batch comes back
+out when shot. Particle and audio budgets are independent of writing the mark.
+
+On the Test Range, 1,096 scripted combat rays per build at 3 and 52 m, across Trooper, Husk, a plated Trooper and Brute.
+The shots included standing, walking, staggering and ragdoll poses, and 72 successive shots on one Husk. The probe compares
+the contact on the drawn mesh with the centre of the wound on that mesh or the recorded metal mark, before the body moves.
+
+| Result | Old | Precise |
+|---|---:|---:|
+| Missed marks | 583 (53.2%) | 0 |
+| Marks over 2 cm away | 154 | 0 |
+| Median / worst distance among marks | 0.32 / 70.63 cm | both under 1 mm |
+
+Of the 583 missing centres, 489 used the far material, 56 wound slots did not project onto skin, and 38 landed under visible
+kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were over 2 cm from the visible contact.
+The new run placed 1,022 skin marks and 74 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
+The host wrote the same entry point within a millimetre in the two-player proof.
+
 ## Public API
 
 ```ts

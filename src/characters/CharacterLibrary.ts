@@ -43,6 +43,7 @@ interface Loaded {
   woundMaterial: THREE.Material;
   woundDiscardMaterial: THREE.Material;
   farMaterial: THREE.Material;
+  farWoundMaterial?: THREE.Material;
   surface: SurfaceOptions;
   /** The same surface without the engine's lighting, made on request. */
   plain: THREE.Material | null;
@@ -112,7 +113,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
         const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
         const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
-        return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, surface, plain: null };
+        const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
+        return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
       })().catch(err => {
         this.models.delete(id);
         throw err;
@@ -167,6 +169,12 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const far = this.spawn(entry.id) as Character;
     far.setLod(FAR_LOD, true);
     const extras: Character[] = [graze, plain, far];
+    if (DevFlags.preciseHits) {
+      const woundedFar = this.spawn(entry.id) as Character;
+      woundedFar.setLod(FAR_LOD, true);
+      woundedFar.wound(hit);
+      extras.push(woundedFar);
+    }
     const machineEntry = [...this.entries.values()].find(e => !e.interior);
     if (machineEntry) {
       const machine = this.spawn(machineEntry.id) as Character;
@@ -190,7 +198,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
-    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial } = await this.loadModel(id);
+    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
     await Promise.all(kitOf(def).map(async p => {
       this.propCache.set(p.model, await this.loadModel(p.model));
     }));
@@ -214,7 +222,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
     const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
     const entry: Entry = {
-      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, interior, interiorFar, flesh: measure?.flesh ?? null, walkMesh, bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
+      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, interior, interiorFar, flesh: measure?.flesh ?? null, walkMesh, bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],
       acquireLimb: () => this.acquireLimb(entry),
     };
@@ -404,7 +412,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     void p.then(l => {
       const { model } = l;
       for (const g of [...model.lods, ...model.lodsWithCaps, ...model.chains.values()]) g.dispose();
-      for (const m of new Set([l.material, l.woundMaterial, l.woundDiscardMaterial, l.farMaterial, l.plain])) m?.dispose();
+      for (const m of new Set([l.material, l.woundMaterial, l.woundDiscardMaterial, l.farMaterial, l.farWoundMaterial, l.plain])) m?.dispose();
       l.surface.atlasA?.dispose();
       l.surface.atlasB?.dispose();
     });

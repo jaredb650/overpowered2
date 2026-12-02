@@ -27,6 +27,7 @@ import { COOP_FEEL } from '../feel';
 import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
+import { moveKitImpact } from '../../gore/surface';
 import { packFacts, packHit, packKill, unpackFacts, unpackHit, unpackKill, unpackNack, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
 import { ENEMY_IDS, REGIONS, type Vec } from './wire';
@@ -425,6 +426,7 @@ export class Hits implements WorldModule {
     if (!damage || !facts) return;
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
+    moveKitImpact(enemy.char, damage.bone, damage.surface, damage.point);
     const result = manager.showDamage(enemy, damage, facts, this.eyeOf(value.by));
     // The world's own (bleeding, fire, a fall) has no round to land.
     if (!WORLD_SOURCES.includes(damage.source) && damage.source !== 'burn') ctx.combat.remoteHit?.(enemy, damage, result);
@@ -627,6 +629,14 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
   out.source = d.source;
   out.region = d.region;
   out.bone = d.bone;
+  if (d.surface) {
+    const surface = out.surface ?? { point: new THREE.Vector3(), normal: new THREE.Vector3(), part: -1, mask: 0 };
+    surface.point.copy(d.surface.point);
+    surface.normal.copy(d.surface.normal);
+    surface.part = d.surface.part;
+    surface.mask = d.surface.mask;
+    out.surface = surface;
+  } else out.surface = undefined;
   out.load = d.load;
   out.pierces = d.pierces;
   out.armorPiercing = d.armorPiercing;

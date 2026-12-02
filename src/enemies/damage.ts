@@ -24,6 +24,7 @@ import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
+import { markKitImpact } from '../gore/surface';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
@@ -699,6 +700,7 @@ export class DamageModel {
   private run(e: Enemy, d: DamageInfo): DamageResult {
     const res = this.result();
     if (!e.alive) return res;
+    markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
     const told = this.told;
@@ -1327,6 +1329,10 @@ export class DamageModel {
   }
 
   private plateFor(e: Enemy, region: GoreRegion, d: DamageInfo): Plate | null {
+    if (DevFlags.preciseHits && d.surface) {
+      const plate = e.plates[d.surface.part];
+      return plate && plate.hp > 0 && plate.spec.bone === d.bone ? plate : null;
+    }
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
       if (p.hp <= 0 || !p.spec.regions.includes(region)) continue;

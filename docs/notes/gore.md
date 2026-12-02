@@ -351,6 +351,8 @@ hits without a recorded bone or position, mostly older corpse cuts. Strips inclu
 | Endless Humans, SMG | 69 → 72 | 0.00 → 0.03 | 0 / 0 / 0 / 0 → 1 / 0 / 0 / 1 | 0.00 → 0.00 |
 | Endless Humans, Ultramag | 62 → 64 | 0.65 → 0.50 | 20 / 14 / 2 / 4 → 26 / 0 / 4 / 2 | 0.00 → 0.30 |
 
+`?preciseHits=0` restores the old bullet contacts and mark placement. See `docs/notes/wounds.md`, "Precise bullet hits".
+
 ## Co-op: every screen makes its own (2026-11-18)
 
 The host sends its damage decisions. Each screen runs the effects on its own copy of the body

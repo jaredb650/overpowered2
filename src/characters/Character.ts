@@ -10,6 +10,8 @@ import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { Organ } from './anatomy/build';
 import { BAND_SIDE, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
+import { clearDecalAnchor } from '../render/Decals';
+import { SurfaceWoundBook } from './surfaceWounds';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
@@ -61,6 +63,7 @@ export interface ArchetypeData {
   woundDiscardMaterial: THREE.Material;
   /** Vertex-colour material for the far LOD. */
   farMaterial: THREE.Material;
+  farWoundMaterial?: THREE.Material;
   /** What is under the skin, shared by every body of this archetype. Null for machines, which get dents. */
   interior: THREE.BufferGeometry | null;
   /** The same at the next level of detail, about a third of the triangles. Without one nothing under the skin is drawn there. */
@@ -228,19 +231,25 @@ function woundRegions(a: ArchetypeData, bone: number, radius: number): number {
 }
 
 /** Puts a wound given in world space into a body's bind space. `v` is left on its centre. */
-function placeWound(a: ArchetypeData, book: WoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
+function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
   // World to bone local, then bone local to bind space: bind rotations are identity, so that is one add.
-  bone.updateWorldMatrix(true, false);
-  m.copy(bone.matrixWorld).invert();
-  v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
-  n.copy(hit.dir).transformDirection(m);
+  const surface = DevFlags.preciseHits && hit.surface?.part === -1 ? hit.surface : undefined;
+  if (surface) {
+    v.copy(surface.point);
+    n.copy(surface.normal).negate();
+  } else {
+    bone.updateWorldMatrix(true, false);
+    m.copy(bone.matrixWorld).invert();
+    v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
+    n.copy(hit.dir).transformDirection(m);
+  }
   spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze ? WoundKind.dent : hit.kind) as WoundKindId;
   spec.nx = n.x; spec.ny = n.y; spec.nz = n.z;
   spec.radius = hit.radius;
   spec.depth = hit.depth;
   spec.ragged = hit.ragged;
   spec.reach = hit.reach ?? 0;
-  spec.regions = woundRegions(a, boneIndex, hit.radius);
+  spec.regions = surface?.mask ?? woundRegions(a, boneIndex, hit.radius);
   const def = a.rig.bones[boneIndex]!;
   const boneLimit = (def.hit?.radius ?? 0.06) * (def.region === 'head' ? 0.8 : 1.5);
   spec.limit = hit.maxRadius !== undefined ? Math.min(boneLimit, hit.maxRadius) : boneLimit;
@@ -252,7 +261,7 @@ function placeWound(a: ArchetypeData, book: WoundBook, bone: THREE.Bone, boneInd
     spec.hx = spec.hy = spec.hz = 0;
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
-  book.add(spec);
+  book.add(spec, surface !== undefined);
 }
 
 interface AttachedProp {
@@ -747,7 +756,7 @@ export class Character implements CharacterInstance {
   private readonly standInBones = new Set<number>();
   private flash = 0;
   private flashAt = 0;
-  private readonly book: WoundBook;
+  private readonly book: SurfaceWoundBook;
   /** How far through its skin each region is (anatomy/wear.ts). Only a humanoid with flesh under its skin wears. */
   private readonly worn: WearBook;
   /** Where its skin is open on to what is under it (anatomy/open.ts). */
@@ -814,7 +823,7 @@ export class Character implements CharacterInstance {
     this.hidden = new Uint8Array(this.allBones.length);
     this.stress = new Float32Array(rigCount);
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
-    this.book = new WoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
+    this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
     });
@@ -1056,7 +1065,9 @@ export class Character implements CharacterInstance {
   }
 
   private skinMaterialFor(lodIndex: number): THREE.Material {
-    if (lodIndex >= FAR_LOD) return this.a.farMaterial;
+    if (lodIndex >= FAR_LOD) {
+      return DevFlags.preciseHits && this.book.count > 0 ? this.a.farWoundMaterial ?? this.a.farMaterial : this.a.farMaterial;
+    }
     if (!this.marked) return this.a.material;
     return this.holed ? this.a.woundDiscardMaterial : this.a.woundMaterial;
   }
@@ -1064,9 +1075,7 @@ export class Character implements CharacterInstance {
   /** Puts the body on the wounded program, with its inside if it has been opened. */
   private showWounds(): void {
     if (!this.marked) return;
-    if (this.mesh.material !== this.a.farMaterial) {
-      this.mesh.material = this.holed ? this.a.woundDiscardMaterial : this.a.woundMaterial;
-    }
+    this.mesh.material = this.skinMaterialFor(this.lod);
     if (!this.holed || !this.a.interior) return;
     if (!this.inside) {
       this.inside = makeInside(this.a, this.skeleton);
@@ -1621,6 +1630,7 @@ export class Character implements CharacterInstance {
     this.kitCharred = false;
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i]!;
+      clearDecalAnchor(p.object);
       if (p.untilReset) {
         p.object.removeFromParent();
         this.props.splice(i, 1);
@@ -1665,7 +1675,7 @@ export class SeveredPart implements SeveredLimb {
 
   private readonly extras: number;
   private readonly data: Float32Array;
-  private readonly book: WoundBook;
+  private readonly book: SurfaceWoundBook;
   private readonly worn: WearBook;
   private readonly opens: OpenBook;
   private inside: THREE.SkinnedMesh | null = null;
@@ -1706,7 +1716,7 @@ export class SeveredPart implements SeveredLimb {
       },
     };
     Object.defineProperty(mesh, 'boundingSphere', this.cullSphere);
-    this.book = new WoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
+    this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
     });

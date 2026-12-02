@@ -87,6 +87,7 @@ export const PROOFS = [
 
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),
+  P('precise-hits', 'gore', 'coop-precise-hits', { players: 2, t: 300 }),
   P('gore-limbs', 'gore', 'coop-gore-limbs', { players: 3, rtc: true, t: 400 }),
   P('gore-burn-torso', 'gore', 'coop-gore-burn-torso', { players: 3, rtc: true, t: 400 }),
   P('burn-audio', 'gore', 'coop-burn-audio', { players: 2, t: 400 }),

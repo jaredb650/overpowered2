@@ -33,6 +33,7 @@ import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
 import { MAX_ALIVE } from './waves';
+import { registerImpactPlate } from '../gore/surface';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -447,6 +448,7 @@ export class EnemyManager implements EnemySystem {
         mesh.scale.setScalar(1);
       }
       mesh.visible = true;
+      registerImpactPlate(mesh, i);
       const hp = spec.hp * e.maxHealth;
       total += hp;
       plates.push({ spec, hp, mesh, worn });
@@ -1414,7 +1416,7 @@ export class EnemyManager implements EnemySystem {
   // Queries
   // -------------------------------------------------------------------------------------------
 
-  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit): boolean {
+  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit, precise: boolean): boolean {
     const dx = e.center.x - origin.x;
     const dy = e.center.y - origin.y;
     const dz = e.center.z - origin.z;
@@ -1422,9 +1424,10 @@ export class EnemyManager implements EnemySystem {
     const reach = e.char.rig.height * 0.75 + 0.3;
     if (along < -reach || along > maxDist + reach) return false;
     if (dx * dx + dy * dy + dz * dz - along * along > reach * reach) return false;
-    const hit = this.ctx.gore.raycastCharacter(e.char, origin, dir, maxDist);
+    const hit = this.ctx.gore.raycastCharacter(e.char, origin, dir, maxDist, precise);
     if (!hit) return false;
     out.enemy = e;
+    out.surface = hit.surface;
     out.distance = hit.distance;
     out.point.copy(hit.point);
     out.normal.copy(hit.normal);
@@ -1433,17 +1436,18 @@ export class EnemyManager implements EnemySystem {
     return true;
   }
 
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): EnemyRayHit | null {
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): EnemyRayHit | null {
     const out = this.hitRing[this.hitHead]!;
     this.hitHead = (this.hitHead + 1) % this.hitRing.length;
     const test = this.allHits[0]!;
     let best = maxDist;
     let found = false;
     for (let i = 0; i < this.alive.length; i++) {
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test) || test.distance >= best) continue;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test, precise) || test.distance >= best) continue;
       best = test.distance;
       found = true;
       out.enemy = test.enemy;
+      out.surface = test.surface;
       out.distance = test.distance;
       out.point.copy(test.point);
       out.normal.copy(test.normal);
@@ -1453,13 +1457,13 @@ export class EnemyManager implements EnemySystem {
     return found ? out : null;
   }
 
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[] {
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise = false): EnemyRayHit[] {
     _hits.length = 0;
     const max = Math.min(limit, this.allHits.length);
     let used = 0;
     for (let i = 0; i < this.alive.length; i++) {
       const slot = this.allHits[used]!;
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot)) continue;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot, precise)) continue;
       _hits.push(slot);
       used++;
       if (used >= this.allHits.length) break;

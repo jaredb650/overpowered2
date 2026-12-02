@@ -97,6 +97,13 @@ interface RingState {
 
 const _at = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const anchorVersion = new WeakMap<THREE.Object3D, number>();
+const _attachedMatrix = new THREE.Matrix4();
+
+/** The prop is about to be reused on another body. Its old marks leave with the previous body. */
+export function clearDecalAnchor(object: THREE.Object3D): void {
+  if (anchorVersion.has(object)) anchorVersion.set(object, anchorVersion.get(object)! + 1);
+}
 /** A wall stain this big (quad edge, m) or bigger can start a run down the wall, and is sure to from `RUN_SURE`. */
 const RUN_FROM = 0.16;
 const RUN_SURE = 0.6;
@@ -162,6 +169,7 @@ export class Decals implements DecalSystem {
   /** Slots rewritten out of turn since the last upload (a soaked spot's), each sent as a range of its own. */
   private readonly loose = new Int32Array(48);
   private looseCount = 0;
+  private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
   /** Old blood kept in floor tiles once its decal is gone. */
   readonly floor: BloodMap;
   /** Persistent charred floor & ash tiles stamped by wildfires, blasts, and burning structures. */
@@ -389,6 +397,7 @@ export class Decals implements DecalSystem {
     const next = Math.max(1, Math.min(r.capacity, Math.floor(limit)));
     if (next === r.limit) return;
     if (r.live > next) {
+      if (ring === 'mark') for (let i = next; i < r.live; i++) this.attached.delete(r.base + i);
       if (r === this.bloodRing) for (let i = next; i < r.live; i++) this.unsoak(i);
       this.matrices.fill(0, (r.base + next) * 16, (r.base + r.live) * 16);
       if (ring === 'blood' || ring === 'big') {
@@ -422,6 +431,39 @@ export class Decals implements DecalSystem {
   add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation = Math.random() * Math.PI * 2): void {
     const [first, variants] = KIND_CELLS[kind];
     this.lay(this.ringOf[kind], first + Math.floor(Math.random() * variants), flagOf(kind), position, normal, size, size, rotation);
+  }
+
+  /** The existing metal impact decal, carried in the plate or helmet's own space. */
+  addAttachedMetal(object: THREE.Object3D, point: THREE.Vector3, normal: THREE.Vector3, size: number): void {
+    const r = this.ringOf.bulletMetal;
+    const slot = r.base + r.cursor;
+    this.lay(r, CELL.bulletMetal + 1, Flag.Mark, point, normal, size, size, Math.random() * Math.PI * 2);
+    const version = anchorVersion.get(object) ?? 0;
+    anchorVersion.set(object, version);
+    const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16);
+    this.attached.set(slot, { object, version, local });
+    _attachedMatrix.multiplyMatrices(object.matrixWorld, local).toArray(this.matrices, slot * 16);
+  }
+
+  private moveAttachedMarks(): void {
+    const r = this.ringOf.bulletMetal;
+    for (const [slot, mark] of this.attached) {
+      const stale = mark.version !== anchorVersion.get(mark.object);
+      let root: THREE.Object3D | null = mark.object;
+      while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+      const offset = slot * 16;
+      if (stale || !root || !root.visible) {
+        if (stale) this.attached.delete(slot);
+        if (this.matrices[offset + 15] === 0) continue;
+        this.matrices.fill(0, offset, offset + 16);
+      } else {
+        _attachedMatrix.multiplyMatrices(mark.object.matrixWorld, mark.local);
+        if (_attachedMatrix.elements.every((v, i) => Math.fround(v) === this.matrices[offset + i])) continue;
+        _attachedMatrix.toArray(this.matrices, offset);
+      }
+      if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = slot;
+      else r.flush = Math.max(r.flush, r.live);
+    }
   }
 
   /** How many cells the sheet has. */
@@ -631,6 +673,7 @@ export class Decals implements DecalSystem {
       }
     }
     const i = r.base + at;
+    if (r.name === 'mark') this.attached.delete(i);
     const reuse = at !== r.cursor;
     if (reuse) {
       // Its place in the ring is an older one's: it goes when that one would have. What it replaces goes into a floor
@@ -721,6 +764,7 @@ export class Decals implements DecalSystem {
       r.retired = 0;
     }
     this.cells.clear();
+    this.attached.clear();
     this.slotCell.fill(0);
     this.soaked = 0;
     this.looseCount = 0;
@@ -739,6 +783,7 @@ export class Decals implements DecalSystem {
     this.depth.value = depth;
     const e = camera.projectionMatrix.elements;
     this.proj.value.set(e[10]!, e[14]!);
+    this.moveAttachedMarks();
     let any = false;
     if (this.looseCount > 0) {
       this.mesh.instanceMatrix.clearUpdateRanges();

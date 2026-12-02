@@ -36,6 +36,16 @@ export type HeadOutcome = 'hole' | 'partial' | 'burst' | 'off';
 /** Pellets of one blast on one head that count as one very damaging hit, which bursts it. */
 export const HEAD_VOLLEY = 4;
 
+/** A point on the skinned model in bind space, or on a rigid piece in that mesh's own space. */
+export interface SurfaceImpact {
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** -1 is skin, -2 a worn helmet, otherwise the index of a fitted plate. */
+  part: number;
+  /** Region bit of the triangle's final vertex, as read by the wound material. */
+  mask: number;
+}
+
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
   amount: number;
@@ -54,6 +64,7 @@ export interface DamageInfo {
   region?: GoreRegion;
   /** Bone index that was struck. */
   bone?: number;
+  surface?: SurfaceImpact;
   /** Sword only: the plane of the cut, used for slice kills. */
   slicePlaneNormal?: THREE.Vector3;
   /** Forces a full gib on a lethal hit (a rocket's own contact, a crusher, and the like). */
@@ -173,6 +184,8 @@ export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'scorch' | 's
 
 export interface DecalSystem {
   add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number): void;
+  /** A metal mark in a movable plate or helmet's local coordinates. */
+  addAttachedMetal?(object: THREE.Object3D, point: THREE.Vector3, normal: THREE.Vector3, size: number): void;
   /** Stamps a persistent floor scorch/ash mark onto the scorch atlas (`ScorchMap`). */
   stampScorchFloor?(x: number, y: number, z: number, radius: number, strength?: number, ash?: boolean): void;
   clear(): void;
@@ -434,6 +447,7 @@ export interface SeveredLimb {
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
+  surface?: SurfaceImpact;
   bone: number;
   point: THREE.Vector3;
   /** Into the body. A wound is a slot along this line. */
@@ -461,6 +475,7 @@ export interface CharacterLibrary extends GameSystem {
 }
 
 export interface CapsuleHit {
+  surface?: SurfaceImpact;
   /** Distance along the ray. */
   distance: number;
   point: THREE.Vector3;
@@ -508,8 +523,8 @@ export interface RagdollSlide {
 }
 
 export interface GoreSystem extends GameSystem {
-  /** Ray test against a character's bone capsules. */
-  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CapsuleHit | null;
+  /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
+  raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
   /** Marks a stripped segment and opens the wound. True only on the first strip. */
   stripLimb?(char: CharacterInstance, damage: DamageInfo): boolean;
   /**
@@ -544,7 +559,7 @@ export interface GoreSystem extends GameSystem {
   /** Pellets of one blast (this frame) that have met this head so far, counting this one. 0 for anything not a pellet. */
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
-  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): CorpseHit | null;
+  raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CorpseHit | null;
   /** Pushes, wounds and possibly cuts up a dead body. */
   damageCorpse(hit: CorpseHit, damage: DamageInfo): void;
   /**
@@ -601,6 +616,7 @@ export interface GoreSystem extends GameSystem {
 }
 
 export interface CorpseHit {
+  surface?: SurfaceImpact;
   distance: number;
   point: THREE.Vector3;
   normal: THREE.Vector3;

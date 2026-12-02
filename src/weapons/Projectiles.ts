@@ -3,7 +3,7 @@
  * at any frame rate, and all of them share one fixed pool with oldest-out eviction.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit } from '../core/contracts';
+import { CG, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceImpact } from '../core/contracts';
 import { toldKill, type DamageResult, type EnemyInstance, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
@@ -51,6 +51,7 @@ const PLASMA_RING = 4.2;
 const PLASMA_WAKE_AFTER = 0.05;
 
 interface SweptHit {
+  surface?: SurfaceImpact;
   enemy: EnemyInstance;
   point: THREE.Vector3;
   normal: THREE.Vector3;
@@ -701,7 +702,7 @@ export class Projectiles {
    */
   private sweepThrough(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
     const c = this.ctx;
-    const list = c.enemies.raycastAll(p.position, dir, limit, MAX_SWEEP);
+    const list = c.enemies.raycastAll(p.position, dir, limit, MAX_SWEEP, p.kind === 'bullet');
     const n = list ? Math.min(list.length, MAX_SWEEP) : 0;
     const allyMaxDist = n > 0 ? list![0]!.distance : limit;
     if (p.team === 'player' && !p.cosmetic) {
@@ -725,6 +726,7 @@ export class Projectiles {
       const from = list[i]!;
       const to = this.swept[i]!;
       to.enemy = from.enemy;
+      to.surface = from.surface;
       to.point.copy(from.point);
       to.normal.copy(from.normal);
       to.bone = from.bone;
@@ -733,7 +735,7 @@ export class Projectiles {
     for (let i = 0; i < n; i++) {
       const h = this.swept[i]!;
       if (h.enemy.uid === p.lastHit || !h.enemy.alive) continue;
-      const res = this.strikeDirect(p, h.enemy, h.point, h.normal, dir, h.bone, h.region);
+      const res = this.strikeDirect(p, h.enemy, h.point, h.normal, dir, h.bone, h.region, h.surface);
       p.lastHit = h.enemy.uid;
       if (passBody(p.budget, res.blocked)) {
         this.combat.exitBody(h.point, dir, res.blocked || h.enemy.machine);
@@ -754,7 +756,7 @@ export class Projectiles {
     const isRocket = p.kind === 'rocket';
     // Rockets cast once out to `limit + ON_COURSE`: a hit within `limit` is direct contact, and any hit beyond `limit`
     // means the rocket is still on course so the proximity fuse holds off.
-    const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit);
+    const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit, p.kind === 'bullet');
     if (p.team === 'player' && !p.cosmetic) {
       const allyMaxDist = hit && hit.distance <= limit ? hit.distance : limit;
       const allyHit = c.allies?.shootableProvider?.(p.position, dir, allyMaxDist) ?? null;
@@ -774,7 +776,7 @@ export class Projectiles {
     if (hit) {
       if (hit.distance <= limit && hit.enemy.uid !== p.lastHit) {
         p.position.copy(hit.point);
-        this.hitEnemy(p, hit.enemy, hit.point, hit.normal, dir, hit.bone, hit.region);
+        this.hitEnemy(p, hit.enemy, hit.point, hit.normal, dir, hit.bone, hit.region, hit.surface);
         return true;
       }
       if (isRocket) return false;
@@ -801,7 +803,7 @@ export class Projectiles {
 
   private strikeDirect(
     p: Projectile, enemy: EnemyInstance, point: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3,
-    bone: number | undefined, region: GoreRegion | undefined,
+    bone: number | undefined, region: GoreRegion | undefined, surface?: SurfaceImpact,
   ): DamageResult {
     const combat = this.combat;
     // Only rockets are area damage on contact. A shell or stake to the head has to read as a headshot.
@@ -814,12 +816,12 @@ export class Projectiles {
     o.charge = p.explosive && !p.sticky ? SHAPED_CHARGE[p.blastKind] : undefined;
     o.pierces = p.armorPiercing;
     o.bossDamage = p.bossDamage;
-    return combat.strike(enemy, point, normal, dir, bone, region, p.damage, o);
+    return combat.strike(enemy, point, normal, dir, bone, region, p.damage, o, surface);
   }
 
   private hitEnemy(
     p: Projectile, enemy: EnemyInstance, point: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3,
-    bone: number | undefined, region: GoreRegion | undefined,
+    bone: number | undefined, region: GoreRegion | undefined, surface?: SurfaceImpact,
   ): void {
     // A friend's stake (co-op): whether it stopped in this body or went on through it is the shooter's to say, since the
     // body may stand somewhere else on their screen. The copy flies on, and ends where they say theirs did (`land`).
@@ -827,7 +829,7 @@ export class Projectiles {
       p.lastHit = enemy.uid;
       return;
     }
-    const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region);
+    const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region, surface);
 
     if (p.kind === 'stake') {
       if (p.fuse > 0) {

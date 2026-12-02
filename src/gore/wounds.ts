@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { HumanoidBone as B } from '../characters/rig';
-import type { CharacterInstance, Ctx, DamageInfo, WoundHit } from '../core/contracts';
+import type { CharacterInstance, Ctx, DamageInfo, SurfaceImpact, WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
-import { boneRay, boneRayContact, rayBones, rayCapsule } from './raycast';
+import { raySkin } from './surface';
+import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
 
@@ -78,6 +79,7 @@ const _along = new THREE.Vector3();
 const _from = new THREE.Vector3();
 const _jitter = new THREE.Vector3();
 const _skip = new Uint8Array(MAX_BONES);
+const _exitStart = new THREE.Vector3();
 
 const _hit: WoundHit = { kind: WoundKind.hole, bone: 0, point: _p, dir: _dir, radius: 0.02, depth: 0.05, ragged: 0 };
 
@@ -141,6 +143,7 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
 interface Flesh {
   wound(hit: WoundHit): void;
   readonly bones: readonly THREE.Object3D[];
+  readonly mesh?: THREE.SkinnedMesh;
   readonly lastWoundPromoted?: boolean;
 }
 
@@ -175,7 +178,7 @@ export class WoundPlanner {
 
   private cut(
     on: Flesh, kind: number, bone: number, point: THREE.Vector3, dir: THREE.Vector3,
-    radius: number, depth: number, ragged: number, length = 0, maxRadius?: number,
+    radius: number, depth: number, ragged: number, length = 0, maxRadius?: number, surface?: SurfaceImpact,
   ): void {
     if (WoundTuning.level === 0 && kind !== WoundKind.burn) {
       kind = WoundKind.graze;
@@ -186,6 +189,7 @@ export class WoundPlanner {
       if (maxRadius !== undefined) maxRadius *= WoundTuning.excessiveScale;
     }
     _hit.kind = kind;
+    _hit.surface = surface;
     _hit.bone = bone;
     _hit.point = point;
     _hit.dir = dir;
@@ -198,6 +202,7 @@ export class WoundPlanner {
     _hit.maxRadius = maxRadius;
     on.wound(_hit);
     _hit.maxRadius = undefined;
+    _hit.surface = undefined;
     if (
       kind === WoundKind.crater
       || kind === WoundKind.gash
@@ -246,25 +251,37 @@ export class WoundPlanner {
     return out.set(0, 0, -1);
   }
 
-  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean): void {
+  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact): void {
     const limb = isArmBone(bone) || isLegBone(bone);
     const smallCap = bite.entry <= 0.013 && bite.exit <= 0.018 ? 0.052 * size : undefined;
-    this.cut(on, bite.entry >= 0.03 ? WoundKind.crater : WoundKind.hole, bone, point, dir, bite.entry * size, bite.depth, Math.max(0.35, bite.ragged * 0.6), 0, smallCap);
+    if (surface && surface.part !== -1) return;
+    this.cut(on, bite.entry >= 0.03 ? WoundKind.crater : WoundKind.hole, bone, point, dir, bite.entry * size, bite.depth, Math.max(0.35, bite.ragged * 0.6), 0, smallCap, surface);
     const exit = limb ? bite.limbExit : bite.exit;
-    if (exit <= 0 || !this.exitOf(info, on.bones, bone, point, dir, _q)) return;
+    if (exit <= 0) return;
+    let exitSurface: SurfaceImpact | undefined;
+    if (surface && on.mesh?.isSkinnedMesh) {
+      const hit = nextCapsuleHit();
+      _exitStart.copy(point).addScaledVector(dir, 0.002);
+      if (!raySkin(on.mesh, info.rig, null, _exitStart, dir, 0.65 * size, hit, true)
+        || (hit.surface!.mask & surface.mask) === 0
+        || hit.distance < Math.min(0.05, 2 * exit) * size) return;
+      bone = hit.bone;
+      exitSurface = hit.surface;
+      _q.copy(hit.point);
+    } else if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
     // Inward from the far side, so the slot starts at the skin it comes out of.
     _n.copy(dir).negate();
-    this.cut(on, WoundKind.exit, bone, _q, _n, exit * size, bite.depth * 0.7, bite.ragged);
+    this.cut(on, WoundKind.exit, bone, _q, _n, exit * size, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
     if (!machine) this.ctx.fx.bloodHit(_q, dir, exit > 0.05 ? 1.2 : 0.7);
   }
 
   /** `from`: the shooter's eye when that is not the local player (co-op, `DamageInfo.from`). */
-  private pellet(on: Flesh, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, from?: THREE.Vector3): number {
+  private pellet(on: Flesh, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, from?: THREE.Vector3, surface?: SurfaceImpact): number {
     const t = WoundTuning;
     const range = clamp((point.distanceTo(from ?? this.ctx.player.eye) - t.pelletNear) / (t.pelletFar - t.pelletNear), 0, 1);
     const radius = lerp(0.047, 0.0115, Math.sqrt(range)) * size;
     _hit.reach = lerp(t.pelletMerge, 0, Math.min(1, range * 2));
-    this.cut(on, radius > 0.024 ? WoundKind.crater : WoundKind.hole, bone, point, dir, radius, lerp(0.09, 0.04, range), lerp(1, 0.35, range));
+    this.cut(on, radius > 0.024 ? WoundKind.crater : WoundKind.hole, bone, point, dir, radius, lerp(0.09, 0.04, range), lerp(1, 0.35, range), 0, undefined, surface);
     _hit.reach = 0;
     return lerp(1.3, 0.3, range);
   }
@@ -398,11 +415,11 @@ export class WoundPlanner {
       this.cut(char, WoundKind.graze, bone, point, this.inward(info, char.bones, bone, point, _n), lerp(0.05, 0.12, clamp(severity, 0, 1)) * size, 0.03, 0.4);
       if (!machine) this.strain(char, info, bone, d.amount * (d.type === 'crush' ? 2 : 1), size);
     } else if (d.type === 'pellet' || isShotgunSource(d.source)) {
-      const load = this.pellet(char, bone, point, d.dir, size, d.from);
+      const load = this.pellet(char, bone, point, d.dir, size, d.from, d.surface);
       if (!machine) this.strain(char, info, bone, d.amount * load, size);
     } else {
       const bite = BITES[d.source] ?? SMALL;
-      this.bullet(char, info, bite, bone, point, d.dir, size, machine);
+      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface);
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }
   }
@@ -414,7 +431,7 @@ export class WoundPlanner {
     limb.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') this.gash(limb, info, d, bone, point, 0.4, size);
     else if (d.type === 'melee' || d.type === 'crush') return;
-    else if (d.type === 'pellet' || isShotgunSource(d.source)) this.pellet(limb, bone, point, d.dir, size, d.from);
-    else this.bullet(limb, info, BITES[d.source] ?? SMALL, bone, point, d.dir, size, machine);
+    else if (d.type === 'pellet' || isShotgunSource(d.source)) this.pellet(limb, bone, point, d.dir, size, d.from, d.surface);
+    else this.bullet(limb, info, BITES[d.source] ?? SMALL, bone, point, d.dir, size, machine, d.surface);
   }
 }
