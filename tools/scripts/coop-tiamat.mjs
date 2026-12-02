@@ -286,24 +286,31 @@ export default async function (host, { sleep, outDir }) {
   // ---- 6b. The guest fires its own rocket at him: one outcome on every screen (caught, or a hit), never both -------------
   await host.evaluate(() => { const t = window.__op2.ctx.progression.callInsManager.tiamatIfBuilt; t.rocketCatchCooldown = 0; });
   const rk0 = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
-  await guest.evaluate(async () => {
+  const fireRocket = () => guest.evaluate(async () => {
     const { ctx, game } = window.__op2;
     const c = ctx.coop.world.tiamat.copy;
     const V = ctx.player.position.constructor;
     const at = c.position;
     ctx.player.teleport(new V(at.x + Math.sin(c.yaw) * 16, at.y, at.z + Math.cos(c.yaw) * 16), 0);
     ctx.weapons.give('rocket'); ctx.weapons.switchTo('rocket');
-    await new Promise(r => setTimeout(r, 700));
+    await new Promise(r => setTimeout(r, 900));
     const target = new V(at.x, at.y + 2.2, at.z);
     const d = target.sub(ctx.player.eye);
     ctx.player.yaw = Math.atan2(-d.x, -d.z); ctx.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
     if (game.state !== 'playing') game.setState('playing');
     ctx.weapons.refillMagazines?.();
     ctx.input.simulate('fire', true);
-    await new Promise(r => setTimeout(r, 120));
+    await new Promise(r => setTimeout(r, 150));
     ctx.input.simulate('fire', false);
   });
-  await sleep(1300);
+  // A rocket that never left (a weapon still coming up) or flew past is fired again, up to three times.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await fireRocket();
+    await sleep(1500);
+    const [h, g] = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
+    if (h.books.rocketsCaught > rk0[0].books.rocketsCaught || g.books.rocketsSent > rk0[1].books.rocketsSent || (h.books.damageBy[guestId] ?? 0) > (rk0[0].books.damageBy[guestId] ?? 0)) break;
+    out.rocketRetries = attempt + 1;
+  }
   await look('tiamat-6-guest-rocket', 12);
   await sleep(1500);
   const [hr, gr] = await Promise.all([tiamatOf(host), tiamatOf(guest)]);
