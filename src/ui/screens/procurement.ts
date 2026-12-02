@@ -169,7 +169,7 @@ export class ProcurementScreen implements Screen {
       mods: tab('mods', 'Mods'),
       streaks: tab('streaks', 'Streaks'),
       hardware: tab('hardware', 'Hardware'),
-      chips: tab('chips', 'Chips'),
+      chips: tab('chips', 'Brain chips'),
     };
     // The Frame's loadout is its own screen (frameLoadout.ts); its Back comes back here.
     const frameTab = h('button', 'tab pc-tab', 'Frame');
@@ -867,7 +867,7 @@ export class ProcurementScreen implements Screen {
         const w = CHIP_SLOT_WARES[i]!;
         const wave = lockWave(ACTIVE.def.id, w.wave);
         const text = open ? (id ? CHIPS[id].name : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
-        const box = div('pc-slot', span('pc-slot-n', `Chip ${i + 1}`), span('pc-slot-v', text));
+        const box = div('pc-slot', span('pc-slot-n', `Brain chip ${i + 1}`), span('pc-slot-v', text));
         box.classList.toggle('open', open);
         box.classList.toggle('worn', !!id);
         if (id) box.style.setProperty('--imp', CHIPS[id].color);
@@ -928,7 +928,7 @@ export class ProcurementScreen implements Screen {
     const right = o.fitted ? 'Fitted' : o.locked ? `Wave ${o.ware.wave}`
       : o.replacesChip && o.why === null ? `Replaces ${CHIPS[o.replacesChip].name}`
         : o.owned ? (chip ? 'Fit' : 'Open') : credits(o.ware.price);
-    const makerTag = chip && CHIPS[chip].maker ? MAKER_SHORT[CHIPS[chip].maker!] : (chip ? 'Chip' : 'Slot');
+    const makerTag = chip && CHIPS[chip].maker ? MAKER_SHORT[CHIPS[chip].maker!] : (chip ? 'Brain chip' : 'Slot');
     const ico = span('pc-ico pc-cls', makerTag);
     if (chip) ico.style.color = CHIPS[chip].color;
     const label = chip ? CHIPS[chip].name : `Brain chip slot ${o.act.id}`;

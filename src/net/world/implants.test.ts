@@ -24,7 +24,8 @@ interface PeerRig {
   sent: ImplantEvent[];
   relayed: Array<{ ev: ImplantEvent; except: string }>;
   tagged: number[];
-  chipCharges: Array<{ id: string; share: number }>;
+  scrambled: Array<{ uid: number; vehicle: boolean; outcome: string; from: string | null }>;
+  chipCharges: Array<{ share: number }>;
   feeds: string[];
   rings: Array<{ color: string; radius: number }>;
   deliver: (ev: ImplantEvent, from: string, now?: number) => void;
@@ -36,7 +37,8 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
   const sent: ImplantEvent[] = [];
   const relayed: Array<{ ev: ImplantEvent; except: string }> = [];
   const tagged: number[] = [];
-  const chipCharges: Array<{ id: string; share: number }> = [];
+  const scrambled: PeerRig['scrambled'] = [];
+  const chipCharges: Array<{ share: number }> = [];
   const feeds: string[] = [];
   const rings: Array<{ color: string; radius: number }> = [];
   let handler: ((v: ImplantEvent, from: string, now: number) => void) | null = null;
@@ -50,20 +52,28 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
 
   const ctx = {
     events,
-    player: { position: pos.clone() },
+    player: { position: pos.clone(), alive: true },
     enemies: { alive: [enemy7] },
     fx: { ring: vi.fn((_p: THREE.Vector3, _n: THREE.Vector3, color: string, radius: number) => { rings.push({ color, radius }); }) },
     hud: { feed: vi.fn((msg: string) => { feeds.push(msg); }) },
     contracts: {
       chips: {
-        current: 'tag',
-        chargeChip: (cid: string, _sec: number, share = 0) => { chipCharges.push({ id: cid, share }); },
-        tag: {
-          tagEnemy: (e: EnemyInstance, shared?: boolean) => {
-            tagged.push(e.uid);
-            events.emit('tag:applied', { kind: 'enemy', uid: e.uid, shared: Boolean(shared) });
-            return true;
-          },
+        chargeAllFitted: (share: number) => { chipCharges.push({ share }); },
+      },
+      tag: {
+        shareTag: (kind: 'enemy' | 'vehicle', uid: number) => {
+          if (kind === 'enemy' && uid !== enemy7.uid) return false;
+          tagged.push(kind === 'vehicle' ? -uid : uid);
+          events.emit('tag:applied', { kind, uid, shared: true });
+          return true;
+        },
+      },
+      // contracts/scramble.ts `applyRemote`: only enemy 7 is here to be scrambled.
+      scramble: {
+        applyRemote: (uid: number, vehicle: boolean, outcome: string, _line: string, from: string | null) => {
+          if (vehicle || uid !== enemy7.uid) return false;
+          scrambled.push({ uid, vehicle, outcome, from });
+          return true;
         },
       },
     },
@@ -87,7 +97,7 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
   const mod = new SharedImplants(w);
 
   return {
-    id, slot, name, hosting, events, sent, relayed, tagged, chipCharges, feeds, rings,
+    id, slot, name, hosting, events, sent, relayed, tagged, scrambled, chipCharges, feeds, rings,
     deliver: (ev, from, now = 1000) => handler?.(ev, from, now),
     mod,
   };
@@ -127,25 +137,55 @@ describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
     expect(g2.sent).toHaveLength(0);
   });
 
-  it('replicates Scramble outcome + overhead subtitle + shared Tag across host and peers', () => {
+  it('sends vehicle tags marked as vehicles, so a vehicle and an enemy with the same uid stay apart', () => {
+    const g1 = makePeer('g1', 1, 'GuestBravo', false);
+    const host = makePeer('host', 0, 'HostAlpha', true);
+    g1.events.emit('tag:applied', { kind: 'vehicle', uid: 7, shared: false });
+    expect(g1.sent).toEqual([{ t: 'implant', kind: 'tag', enemyUid: 7, v: 1, slot: 1 }]);
+    host.deliver(g1.sent[0]!, 'g1', 1000);
+    expect(host.tagged).toEqual([-7]);
+  });
+
+  it("runs a guest's Scramble on the host as that guest's doing, relays it for the others to draw, and never echoes", () => {
     const host = makePeer('host', 0, 'HostAlpha', true);
     const g1 = makePeer('g1', 1, 'GuestBravo', false);
+    const g2 = makePeer('g2', 2, 'GuestCharlie', false);
 
     g1.events.emit('scramble:triggered', {
       uid: 7,
       targetKind: 'infantry',
       outcome: 'grenade_suicide',
       position: new THREE.Vector3(10, 0, 0),
-      line: 'THE WALLS ARE FILING TAXES!',
+      line: 'THE GRENADE SAYS IT LOVES ME! GROUP HUG, BOYS!',
     });
     expect(g1.sent).toHaveLength(1);
     expect(g1.sent[0]!.kind).toBe('scramble');
 
+    // The host runs it with the caster's lobby id (kill credit theirs), shows it, and relays it.
     host.deliver(g1.sent[0]!, 'g1', 2000);
-    expect(host.tagged).toContain(7);
+    expect(host.scrambled).toEqual([{ uid: 7, vehicle: false, outcome: 'grenade_suicide', from: 'g1' }]);
     expect(host.rings.some(r => r.color === '#d838ff')).toBe(true);
-    expect(host.feeds.some(f => f.includes('GuestBravo') && f.includes('FILING TAXES'))).toBe(true);
+    expect(host.feeds.some(f => f.includes('GuestBravo') && f.includes('scrambled'))).toBe(true);
     expect(host.relayed).toHaveLength(1);
+
+    // What the host's own scramble module raises for it is marked remote: it is never sent on again.
+    host.events.emit('scramble:triggered', {
+      uid: 7, targetKind: 'infantry', outcome: 'grenade_suicide', position: new THREE.Vector3(), line: 'x', remote: true,
+    });
+    expect(host.sent).toHaveLength(0);
+
+    // Another guest draws the relayed one.
+    g2.deliver(host.relayed[0]!.ev, 'host', 2005);
+    expect(g2.scrambled).toEqual([{ uid: 7, vehicle: false, outcome: 'grenade_suicide', from: 'g1' }]);
+    expect(g2.sent).toHaveLength(0);
+  });
+
+  it('does not relay a Scramble the host could not run (target gone) or one with an outsized line', () => {
+    const host = makePeer('host', 0, 'HostAlpha', true);
+    host.deliver({ t: 'implant', kind: 'scramble', enemyUid: 99, outcome: 'grenade_suicide', line: 'x', at: [0, 0, 0], slot: 1 }, 'g1', 1000);
+    host.deliver({ t: 'implant', kind: 'scramble', enemyUid: 7, outcome: 'grenade_suicide', line: 'x'.repeat(500), at: [0, 0, 0], slot: 1 }, 'g1', 2000);
+    expect(host.scrambled).toHaveLength(0);
+    expect(host.relayed).toHaveLength(0);
   });
 
   it('replicates Uplink 24 m pulse and charges nearby teammates Brain Chips by +25%', () => {
@@ -159,8 +199,8 @@ describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
     nearGuest.deliver(host.sent[0]!, 'host', 3000);
     farGuest.deliver(host.sent[0]!, 'host', 3000);
 
-    expect(nearGuest.chipCharges).toEqual([{ id: 'tag', share: 0.25 }]);
-    expect(nearGuest.feeds.some(f => f.includes('Uplink') && f.includes('+25%'))).toBe(true);
+    expect(nearGuest.chipCharges).toEqual([{ share: 0.25 }]);
+    expect(nearGuest.feeds.some(f => f.includes('Uplink') && f.includes('+25%') && f.includes('brain chip'))).toBe(true);
     expect(farGuest.chipCharges).toHaveLength(0);
   });
 

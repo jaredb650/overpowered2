@@ -15,7 +15,7 @@ import type { Chips } from '../../contracts/chips';
 import type { ScrambleChip, ScrambledStatus } from '../../contracts/scramble';
 import type { TagChip, TaggedInfo } from '../../contracts/tag';
 import { EnemyBracketPool } from '../../vehicles/vision';
-import { div, span } from '../dom';
+import { div, Flag, Label, Shown, span } from '../dom';
 
 const MAX_TAG_CARDS = 24;
 const MAX_WEAK_PINS = 48;
@@ -24,19 +24,49 @@ const RING_CIRC = 2 * Math.PI * RING_R;
 
 const _proj = new THREE.Vector3();
 
+/** Moves a pooled element by a CSS transform, rebuilt only when its whole-pixel spot changes. */
+class Spot {
+  private x = NaN;
+  private y = NaN;
+  constructor(private readonly el: HTMLElement) {}
+  set(x: number, y: number): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    if (px === this.x && py === this.y) return;
+    this.x = px;
+    this.y = py;
+    this.el.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+  }
+}
+
+/** One pooled card: every write goes through a change check, so a still card costs no strings and no DOM work. */
 interface TagCardSlot {
-  el: HTMLElement;
-  name: HTMLElement;
-  badge: HTMLElement;
+  shown: Shown;
+  spot: Spot;
+  scrambled: Flag;
+  downed: Flag;
+  name: Label;
+  badge: Label;
   hpFill: HTMLElement;
-  hpText: HTMLElement;
-  armRow: HTMLElement;
-  sub: HTMLElement;
+  hpText: Label;
+  armShown: Shown;
+  arm: Label;
+  subShown: Shown;
+  sub: Label;
+  /** What the strings were last built from. */
+  hp: number;
+  max: number;
+  armor: number;
+  intact: number;
+  total: number;
+  line: string;
 }
 
 interface WeakPinSlot {
-  el: HTMLElement;
-  label: HTMLElement;
+  shown: Shown;
+  spot: Spot;
+  crit: Flag;
+  label: Label;
 }
 
 interface TagHost {
@@ -55,8 +85,20 @@ export class TagHud {
   private readonly cards: TagCardSlot[] = [];
   private readonly pins: WeakPinSlot[] = [];
   private readonly scrambleByUid = new Map<number, ScrambledStatus>();
+  /** Vehicles' apart: an enemy and a vehicle can have the same uid. */
+  private readonly vehicleScrambleByUid = new Map<number, ScrambledStatus>();
+  private readonly reticleShown: Shown;
+  private readonly reticleLocked: Flag;
+  private readonly reticleLocking: Flag;
+  private readonly reticleText: Label;
+  private readonly reticleTime: Label;
+  private ringQ = -1;
+  private timeQ = -1;
   private halfW = 720;
   private halfH = 450;
+  /** The last `project` result, in CSS pixels. */
+  private px = 0;
+  private py = 0;
 
   constructor(private readonly ctx: Ctx) {
     this.el = div('tag-layer');
@@ -86,7 +128,12 @@ export class TagHud {
     this.reticleLabel = span('tag-ret-lbl', 'SCANNING');
     this.reticleTimer = span('tag-ret-tmr', '15.0s');
     this.reticle = div('tag-reticle', svg, div('tag-ret-meta', this.reticleLabel, this.reticleTimer));
-    this.reticle.style.display = 'none';
+    this.reticleShown = new Shown(this.reticle);
+    this.reticleShown.set(false);
+    this.reticleLocked = new Flag(this.reticle, 'locked');
+    this.reticleLocking = new Flag(this.reticle, 'locking');
+    this.reticleText = new Label(this.reticleLabel);
+    this.reticleTime = new Label(this.reticleTimer);
     this.el.append(this.reticle);
 
     // Pooled through-wall tactical cards.
@@ -103,18 +150,25 @@ export class TagHud {
         div('tg-hp-row', div('tg-hp-bar', hpFill), hpText),
         armRow,
       );
-      el.style.display = 'none';
       this.el.append(el);
-      this.cards.push({ el, name, badge, hpFill, hpText, armRow, sub });
+      const shown = new Shown(el);
+      shown.set(false);
+      this.cards.push({
+        shown, spot: new Spot(el), scrambled: new Flag(el, 'scrambled'), downed: new Flag(el, 'downed'),
+        name: new Label(name), badge: new Label(badge), hpFill, hpText: new Label(hpText),
+        armShown: new Shown(armRow), arm: new Label(armRow), subShown: new Shown(sub), sub: new Label(sub),
+        hp: -1, max: -1, armor: -1, intact: -1, total: -1, line: '',
+      });
     }
 
     // Pooled weak-spot & vitals diamond reticles.
     for (let i = 0; i < MAX_WEAK_PINS; i++) {
       const label = span('tg-wk-lbl');
       const el = div('tg-wk', span('tg-wk-dot'), label);
-      el.style.display = 'none';
       this.el.append(el);
-      this.pins.push({ el, label });
+      const shown = new Shown(el);
+      shown.set(false);
+      this.pins.push({ shown, spot: new Spot(el), crit: new Flag(el, 'crit'), label: new Label(label) });
     }
 
     this.measure();
@@ -125,14 +179,17 @@ export class TagHud {
     this.halfH = (typeof innerHeight === 'number' ? innerHeight : 900) / 2;
   }
 
-  private project(worldPos: THREE.Vector3, cam: THREE.Camera): { x: number; y: number } | null {
+  /** Projects `worldPos` to CSS pixels into `px`, `py`. False when it is behind the camera or well off screen. */
+  private project(worldPos: THREE.Vector3, cam: THREE.Camera): boolean {
     _proj.copy(worldPos).project(cam);
     // Reject points behind the camera.
-    if (_proj.z < -1 || _proj.z > 1) return null;
+    if (_proj.z < -1 || _proj.z > 1) return false;
     const x = (_proj.x + 1) * this.halfW;
     const y = (1 - _proj.y) * this.halfH;
-    if (x < -80 || x > this.halfW * 2 + 80 || y < -80 || y > this.halfH * 2 + 80) return null;
-    return { x, y };
+    if (x < -80 || x > this.halfW * 2 + 80 || y < -80 || y > this.halfH * 2 + 80) return false;
+    this.px = x;
+    this.py = y;
+    return true;
   }
 
   update(): void {
@@ -157,31 +214,38 @@ export class TagHud {
     });
 
     if (!tag) {
-      this.reticle.style.display = 'none';
-      for (const c of this.cards) c.el.style.display = 'none';
-      for (const p of this.pins) p.el.style.display = 'none';
+      this.reticleShown.set(false);
+      for (const c of this.cards) c.shown.set(false);
+      for (const p of this.pins) p.shown.set(false);
       return;
     }
 
     // 1. Center visor lock reticle.
     const lock = tag.lockState();
+    this.reticleShown.set(lock.active);
     if (lock.active) {
-      this.reticle.style.display = '';
-      this.reticle.classList.toggle('locked', lock.alreadyTagged);
-      this.reticle.classList.toggle('locking', !lock.alreadyTagged && lock.progress > 0);
-      this.ringArc.setAttribute('stroke-dashoffset', String(RING_CIRC * (1 - lock.progress)));
-      this.reticleLabel.textContent = lock.targetName
+      this.reticleLocked.set(lock.alreadyTagged);
+      this.reticleLocking.set(!lock.alreadyTagged && lock.progress > 0);
+      const ringQ = Math.round(lock.progress * 200);
+      if (ringQ !== this.ringQ) {
+        this.ringQ = ringQ;
+        this.ringArc.setAttribute('stroke-dashoffset', String(RING_CIRC * (1 - ringQ / 200)));
+      }
+      this.reticleText.set(lock.targetName
         ? (lock.alreadyTagged ? `TAGGED · ${lock.targetName}` : `LOCKING · ${lock.targetName}`)
-        : 'TAG VISOR · AIM AT TARGET';
-      this.reticleTimer.textContent = `${lock.remaining.toFixed(1)}s`;
-    } else {
-      this.reticle.style.display = 'none';
+        : 'TAG VISOR · AIM AT TARGET');
+      const timeQ = Math.round(lock.remaining * 10);
+      if (timeQ !== this.timeQ) {
+        this.timeQ = timeQ;
+        this.reticleTime.set(`${(timeQ / 10).toFixed(1)}s`);
+      }
     }
 
     // 2. Index active scramble states by uid.
     this.scrambleByUid.clear();
+    this.vehicleScrambleByUid.clear();
     if (scramble) {
-      for (const s of scramble.readScrambled()) this.scrambleByUid.set(s.uid, s);
+      for (const s of scramble.readScrambled()) (s.targetKind === 'infantry' ? this.scrambleByUid : this.vehicleScrambleByUid).set(s.uid, s);
     }
 
     // 3. Project tagged enemies & vehicles + their weak-spot reticles.
@@ -191,73 +255,68 @@ export class TagHud {
 
     for (let i = 0; i < tagged.length && cardIdx < MAX_TAG_CARDS; i++) {
       const t = tagged[i]!;
-      const p = this.project(t.headPos, cam);
-      if (!p) continue;
+      if (!this.project(t.headPos, cam)) continue;
 
       const slot = this.cards[cardIdx++]!;
-      const scr = this.scrambleByUid.get(t.uid);
-      slot.el.style.display = '';
-      slot.el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
-      slot.el.classList.toggle('scrambled', !!scr);
-      slot.el.classList.toggle('downed', t.downed && !scr);
+      // Enemy and vehicle uids count apart: a scramble is looked up for its own kind only.
+      const scr = (t.kind === 'enemy' ? this.scrambleByUid : this.vehicleScrambleByUid).get(t.uid);
+      slot.shown.set(true);
+      slot.spot.set(this.px, this.py);
+      slot.scrambled.set(!!scr);
+      slot.downed.set(t.downed && !scr);
 
-      slot.name.textContent = t.name;
-      if (scr) {
-        slot.badge.textContent = scr.badge;
-      } else if (t.downed) {
-        slot.badge.textContent = 'DOWNED · ALIVE';
-      } else {
-        slot.badge.textContent = t.shared ? 'TAG · TEAM' : 'TAGGED';
+      slot.name.set(t.name);
+      slot.badge.set(scr ? scr.badge : t.downed ? 'DOWNED · ALIVE' : t.shared ? 'TAG · TEAM' : 'TAGGED');
+
+      if (t.health !== slot.hp || t.maxHealth !== slot.max) {
+        slot.hp = t.health;
+        slot.max = t.maxHealth;
+        const hpPct = Math.max(0, Math.min(100, (t.health / Math.max(1, t.maxHealth)) * 100));
+        slot.hpFill.style.width = `${hpPct.toFixed(1)}%`;
+        slot.hpText.set(`${t.health}/${t.maxHealth}`);
       }
-
-      const hpPct = Math.max(0, Math.min(100, (t.health / Math.max(1, t.maxHealth)) * 100));
-      slot.hpFill.style.width = `${hpPct.toFixed(1)}%`;
-      slot.hpText.textContent = `${t.health}/${t.maxHealth}`;
 
       // Armour & plate readout.
-      const parts: string[] = [];
-      if (t.armor > 0) parts.push(`ARM ${t.armor}`);
-      if (t.platesTotal > 0) {
-        parts.push(t.kind === 'vehicle' ? `PARTS ${t.platesIntact}/${t.platesTotal}` : `PLATES ${t.platesIntact}/${t.platesTotal}`);
-      }
-      if (parts.length > 0) {
-        slot.armRow.style.display = '';
-        slot.armRow.textContent = parts.join(' · ');
-      } else {
-        slot.armRow.style.display = 'none';
+      const hasArm = t.armor > 0 || t.platesTotal > 0;
+      slot.armShown.set(hasArm);
+      if (hasArm && (t.armor !== slot.armor || t.platesIntact !== slot.intact || t.platesTotal !== slot.total)) {
+        slot.armor = t.armor;
+        slot.intact = t.platesIntact;
+        slot.total = t.platesTotal;
+        const plates = t.platesTotal > 0 ? `${t.kind === 'vehicle' ? 'PARTS' : 'PLATES'} ${t.platesIntact}/${t.platesTotal}` : '';
+        slot.arm.set(t.armor > 0 ? (plates ? `ARM ${t.armor} · ${plates}` : `ARM ${t.armor}`) : plates);
       }
 
       // Unhinged subtitle-only line when scrambled.
-      if (scr && scr.lineRemaining > 0) {
-        slot.sub.style.display = '';
-        slot.sub.textContent = `"${scr.line}"`;
-      } else {
-        slot.sub.style.display = 'none';
+      const line = scr && scr.lineRemaining > 0 ? scr.line : '';
+      slot.subShown.set(line !== '');
+      if (line !== slot.line) {
+        slot.line = line;
+        if (line) slot.sub.set(`"${line}"`);
       }
 
-      // Weak-spot & vitals reticles (show up to 3 per tagged target).
+      // Weak-spot & vitals reticles.
       for (let w = 0; w < t.weakspots.length && pinIdx < MAX_WEAK_PINS; w++) {
         const wk = t.weakspots[w]!;
-        const wp = this.project(wk.pos, cam);
-        if (!wp) continue;
+        if (!this.project(wk.pos, cam)) continue;
         const pin = this.pins[pinIdx++]!;
-        pin.el.style.display = '';
-        pin.el.style.transform = `translate3d(${Math.round(wp.x)}px, ${Math.round(wp.y)}px, 0)`;
-        pin.el.classList.toggle('crit', wk.critical);
-        pin.label.textContent = wk.label;
+        pin.shown.set(true);
+        pin.spot.set(this.px, this.py);
+        pin.crit.set(wk.critical);
+        pin.label.set(wk.label);
       }
     }
 
     // Hide unused pooled slots.
-    for (let i = cardIdx; i < MAX_TAG_CARDS; i++) this.cards[i]!.el.style.display = 'none';
-    for (let i = pinIdx; i < MAX_WEAK_PINS; i++) this.pins[i]!.el.style.display = 'none';
+    for (let i = cardIdx; i < MAX_TAG_CARDS; i++) this.cards[i]!.shown.set(false);
+    for (let i = pinIdx; i < MAX_WEAK_PINS; i++) this.pins[i]!.shown.set(false);
   }
 
   hideAll(): void {
     this.thermalBrackets.hideAll();
-    this.reticle.style.display = 'none';
-    for (const c of this.cards) c.el.style.display = 'none';
-    for (const p of this.pins) p.el.style.display = 'none';
+    this.reticleShown.set(false);
+    for (const c of this.cards) c.shown.set(false);
+    for (const p of this.pins) p.shown.set(false);
   }
 
   reset(): void {

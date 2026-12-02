@@ -19,6 +19,10 @@ import type { WorldContext } from './context';
 import { Credit, LINGER_MS, creditRule } from './credit';
 import { Router } from './router';
 import { ENEMY_IDS } from './wire';
+import { Chips } from '../../contracts/chips';
+import { ScrambleChip } from '../../contracts/scramble';
+import { Sonar } from '../../contracts/sonar';
+import { TagChip } from '../../contracts/tag';
 
 function character(id: EnemyId): CharacterInstance {
   const rig = rigFor(archetypeById(id));
@@ -58,6 +62,7 @@ function hostGame() {
   (ctx as { coop?: unknown }).coop = { hosting: true, world: {
     notMine: (enemy?: { uid: number }) => credit.notMine(enemy), targetPlayer: null,
     status: (enemy: Enemy) => credit.lit(enemy.uid), burnSpread: (from: Enemy, to: Enemy) => credit.spread(from.uid, to.uid),
+    creditAs: (owner: string | null) => credit.as(owner),
   } };
   const manager = new EnemyManager(ctx);
   const kills: { uid: number; by: number; source: string }[] = [];
@@ -190,6 +195,39 @@ describe('a death by fire or by bleeding, made by the real status tick', () => {
     game.dispose();
   });
 
+  it('a Scrambled unit\'s doing is the caster\'s: a guest\'s Scramble kills for the guest, the host\'s for the host', () => {
+    const game = hostGame();
+    const ctx = game.ctx;
+    Object.assign(ctx, { enemies: game.manager, hud: { feed: () => {}, callout: () => {}, floatText: () => {} } });
+    const chips = new Chips(ctx, new Sonar(ctx));
+    const scramble = new ScrambleChip(ctx, chips, new TagChip(ctx, chips));
+
+    // The host hurt him first, then a guest scrambles him (applied on the host from the wire): his suicide is the guest's.
+    const a = game.spawn('trooper');
+    game.manager.applyDamage(a, game.round('smg', 5, a));
+    expect(scramble.applyRemote(a.uid, false, 'pistol_suicide', 'x', 'g')).toBe(true);
+    scramble.update(1.2);
+    expect(game.killOf(a)).toMatchObject({ source: 'scramble_pistol', by: 1 });
+
+    // A guest hurt him first, then the host scrambles him: the host's.
+    const b = game.spawn('trooper');
+    game.asGuest(() => game.manager.applyDamage(b, game.round('smg', 5, b)));
+    scramble.scrambleInfantry(b, 'pistol_suicide');
+    scramble.update(1.2);
+    expect(game.killOf(b)).toMatchObject({ source: 'scramble_pistol', by: 0 });
+
+    // What a guest's berserker shoots is the guest's kill too, and nothing he does is credited outside his own steps.
+    const c = game.spawn('trooper', 0);
+    const d = game.spawn('trooper', 2);
+    d.health = 30;
+    expect(scramble.applyRemote(c.uid, false, 'berserk_squad', 'x', 'g')).toBe(true);
+    scramble.update(0.4);
+    expect(game.killOf(d)).toMatchObject({ source: 'scramble_berserk', by: 1 });
+    expect(game.credit.crediting).toBeNull();
+    scramble.reset();
+    game.dispose();
+  });
+
   it('a source the table has never heard of is counted as the host\'s and written down', () => {
     const game = hostGame();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -272,5 +310,7 @@ describe('every damage source has a credit rule', () => {
     for (const id of ENEMY_IDS) expect(creditRule(id), id).toBe('linger');
     for (const source of ['bleed', 'burn', 'fell', 'crash', 'lava', 'crusher', 'electric', 'trample']) expect(creditRule(source), source).toBe('linger');
     expect(creditRule('ally_rifle')).toBe('ally');
+    // A Scrambled unit acts for whoever cast it (contracts/scramble.ts runs it under that player's name).
+    for (const source of ['scramble_grenade', 'scramble_pistol', 'scramble_berserk', 'scramble_kamikaze']) expect(creditRule(source), source).toBe('player');
   });
 });

@@ -113,7 +113,7 @@ export const REMOTE_CHIPS: Readonly<Record<ChipId, RemoteAbilitySpec>> = {
     wire: 'implant',
   },
   uplink: {
-    visual: 'Emerald 24 m tactical sync ring + "+25% chip charge" team notice + passive Sonar/Tag relay',
+    visual: 'Emerald 24 m tactical sync ring + "+25% brain chip charge" team notice + passive Sonar/Tag relay',
     audio: 'ui_confirm + feed notice',
     hostAuthoritative: false,
     wire: 'implant',
@@ -173,8 +173,13 @@ export const REMOTE_IMPLANTS: Readonly<Partial<Record<ImplantId, RemoteAbilitySp
 };
 
 export type ImplantEvent =
-  | { t: 'implant'; kind: 'tag'; enemyUid: number; slot?: number }
-  | { t: 'implant'; kind: 'scramble'; enemyUid: number; outcome: string; line: string; at: Vec; slot?: number }
+  /** `v`: the uid is a vehicle's (enemy and vehicle uids count apart and can be the same number). */
+  | { t: 'implant'; kind: 'tag'; enemyUid: number; v?: 1; slot?: number }
+  /**
+   * A Scramble. Guest to host: please scramble this target with this outcome (the host checks it and runs it as that guest's
+   * doing, contracts/scramble.ts `applyRemote`). Host to guests (its own cast, or a guest's relayed): draw it.
+   */
+  | { t: 'implant'; kind: 'scramble'; enemyUid: number; v?: 1; outcome: string; line: string; at: Vec; slot?: number }
   | { t: 'implant'; kind: 'decoy'; at: Vec; duration: number; volatile: boolean; slot?: number }
   | { t: 'implant'; kind: 'bulwark'; at: Vec; yaw: number; hp: number; duration: number; slot?: number }
   | { t: 'implant'; kind: 'blink'; from: Vec; to: Vec; slot?: number }
@@ -184,13 +189,14 @@ export type ImplantEvent =
 const RATE_LIMIT_MS = 120;
 const _up = new THREE.Vector3(0, 1, 0);
 
-interface ChipsCoopAccess {
-  current?: ChipId | null;
-  chargeChip?(id: ChipId, seconds: number, meterShare?: number): void;
-  tag?: {
-    tagEnemy(enemy: import('../../core/gameplay').EnemyInstance, shared?: boolean): boolean;
-  };
+interface ContractsCoopAccess {
+  chips?: { chargeAllFitted?(fraction: number): void };
+  tag?: { shareTag(kind: 'enemy' | 'vehicle', uid: number): boolean };
+  scramble?: { applyRemote(uid: number, vehicle: boolean, outcome: string, line: string, from: string | null): boolean };
 }
+
+/** The longest Scramble line any outcome has, with room: a longer one is not a line the game wrote. */
+const SCRAMBLE_LINE_MAX = 120;
 
 export class SharedImplants implements WorldModule {
   private readonly last = new Map<string, number>();
@@ -201,16 +207,18 @@ export class SharedImplants implements WorldModule {
 
     // Outbound listeners for local Implants v2 events.
     w.listen('tag:applied', e => {
-      if (e.shared || e.kind !== 'enemy') return; // Never echo an already-shared remote tag back onto the wire.
-      w.send({ t: 'implant', kind: 'tag', enemyUid: e.uid, slot: mySlot() });
+      if (e.shared) return; // Never echo an already-shared remote tag back onto the wire.
+      w.send({ t: 'implant', kind: 'tag', enemyUid: e.uid, ...(e.kind === 'vehicle' ? { v: 1 as const } : {}), slot: mySlot() });
     });
 
+    // This browser's own cast only: a teammate's (`remote`) came over the wire and the host relays it to the rest.
     w.listen('scramble:triggered', e => {
+      if (e.remote) return;
       const at: Vec = e.position
         ? (e.position.toArray() as Vec)
         : (ctx.player.position.toArray() as Vec);
       w.send({
-        t: 'implant', kind: 'scramble', enemyUid: e.uid,
+        t: 'implant', kind: 'scramble', enemyUid: e.uid, ...(e.targetKind !== 'infantry' ? { v: 1 as const } : {}),
         outcome: e.outcome, line: e.line, at, slot: mySlot(),
       });
     });
@@ -257,7 +265,8 @@ export class SharedImplants implements WorldModule {
       }
 
       if (!this.validPayload(value)) return;
-      this.applyRemote(value, player.name);
+      // A Scramble the host could not run (target gone or taken, an outcome it cannot have) is not shown to anyone else.
+      if (!this.applyRemote(value, player.name, player.id) && value.kind === 'scramble' && session.hosting) return;
 
       if (session.hosting) {
         w.relay({ ...value, slot: player.slot }, from);
@@ -270,7 +279,8 @@ export class SharedImplants implements WorldModule {
       case 'tag':
         return Number.isFinite(v.enemyUid) && v.enemyUid >= 0;
       case 'scramble':
-        return Number.isFinite(v.enemyUid) && typeof v.outcome === 'string' && typeof v.line === 'string' && validVec(v.at);
+        return Number.isFinite(v.enemyUid) && typeof v.outcome === 'string' && typeof v.line === 'string'
+          && v.line.length <= SCRAMBLE_LINE_MAX && validVec(v.at);
       case 'decoy':
         return validVec(v.at) && Number.isFinite(v.duration) && v.duration > 0 && v.duration <= 20;
       case 'bulwark':
@@ -283,24 +293,22 @@ export class SharedImplants implements WorldModule {
     }
   }
 
-  private applyRemote(v: ImplantEvent, name: string): void {
+  /** Shows (and, for the host's Scramble, runs) a teammate's ability here. False when a Scramble could not be had. */
+  private applyRemote(v: ImplantEvent, name: string, from: string): boolean {
     const { ctx } = this.w;
-    const chips = (ctx.contracts as { chips?: ChipsCoopAccess } | undefined)?.chips;
+    const contracts = ctx.contracts as ContractsCoopAccess | undefined;
 
     switch (v.kind) {
       case 'tag': {
-        const enemy = ctx.enemies.alive.find(e => e.uid === v.enemyUid);
-        if (enemy && chips?.tag) {
-          chips.tag.tagEnemy(enemy, true);
-        }
+        contracts?.tag?.shareTag(v.v ? 'vehicle' : 'enemy', v.enemyUid);
         break;
       }
       case 'scramble': {
+        // The host runs it for real, as the caster's doing (kills and score theirs); a guest draws it. Tagged on both.
+        if (!contracts?.scramble?.applyRemote(v.enemyUid, v.v === 1, v.outcome, v.line, from)) return false;
         const pos = new THREE.Vector3(...v.at);
         ctx.fx.ring?.(pos, _up, '#d838ff', 2.4);
-        const enemy = ctx.enemies.alive.find(e => e.uid === v.enemyUid);
-        if (enemy && chips?.tag) chips.tag.tagEnemy(enemy, true);
-        ctx.hud.feed(`${name} scrambled target: "${v.line.slice(0, 64)}"`, '#d838ff');
+        ctx.hud.feed(`${name} scrambled a target`, '#d838ff');
         break;
       }
       case 'decoy': {
@@ -322,25 +330,19 @@ export class SharedImplants implements WorldModule {
         ctx.fx.ring?.(to, _up, '#66f2ff', 2.0);
         break;
       }
-      case 'uplink': {
-        const origin = new THREE.Vector3(...v.at);
-        ctx.fx.ring?.(origin, _up, '#4cffb0', Math.min(24, v.radius));
-        const dist = ctx.player.position.distanceTo(origin);
-        if (dist <= v.radius && chips?.current && chips.chargeChip) {
-          chips.chargeChip(chips.current, 0, v.share);
-          ctx.hud.feed(`${name} synced Uplink (+${Math.round(v.share * 100)}% chip charge)`, '#4cffb0');
-        }
-        break;
-      }
+      case 'uplink':
       case 'squadLeader': {
+        // A teammate's pulse charges every brain chip fitted here by its share, within its radius (chips.ts `chargeAllFitted`).
         const origin = new THREE.Vector3(...v.at);
-        const dist = ctx.player.position.distanceTo(origin);
-        if (dist <= v.radius && chips?.current && chips.chargeChip) {
-          chips.chargeChip(chips.current, 0, v.share);
+        if (v.kind === 'uplink') ctx.fx.ring?.(origin, _up, '#4cffb0', Math.min(24, v.radius));
+        if (ctx.player.alive && ctx.player.position.distanceTo(origin) <= v.radius && contracts?.chips?.chargeAllFitted) {
+          contracts.chips.chargeAllFitted(v.share);
+          ctx.hud.feed(`${name} synced ${v.kind === 'uplink' ? 'Uplink' : 'Squad Leader'} (+${Math.round(v.share * 100)}% brain chip charge)`, '#4cffb0');
         }
         break;
       }
     }
+    return true;
   }
 
   forgetPeer(id: string): void {

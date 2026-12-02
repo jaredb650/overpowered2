@@ -50,6 +50,10 @@ class Contracts implements ContractSystem {
     this.cookOff = new CookOffChip(ctx, this.chips);
     this.dread = new DreadChip(ctx, this.chips);
     this.strafingRun = new StrafingRunChip(ctx, this.chips);
+    // What other systems reach through the rack (progression/streaksV2.ts, net/world/implants.ts).
+    this.chips.tag = this.tag;
+    this.chips.scramble = this.scramble;
+    this.chips.phase = this.phase;
     this.defense = createDefense(ctx);
     this.radio = this.defense && ACTIVE.map === 'fort' ? new DefenseRadio(ctx) : null;
     this.shop = createShop(ctx, this.chips.rack);
@@ -70,6 +74,9 @@ class Contracts implements ContractSystem {
 
   update(): void {
     this.chips.update();
+    // Tags and scrambles outlive the chip that made them, and show a teammate's on a screen without it: stepped fitted or not.
+    this.tag.update(this.ctx.time.playerDt);
+    this.scramble.update(this.ctx.time.dt);
     this.defense?.update();
     this.radio?.update();
     this.shop?.update();

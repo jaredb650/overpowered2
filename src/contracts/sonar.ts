@@ -1,5 +1,7 @@
 /**
- * Sonar ping, the issued brain chip on key T (DESIGN 14.5, chips.ts, docs/proposals/implants-v2.md).
+ * Sonar ping, the issued brain chip on key T (DESIGN 14.5, chips.ts, docs/proposals/implants-v2.md). The left hand taps the
+ * helmet, and on contact a ring goes out and every enemy shows through walls as it is reached. It costs nothing, so its whole
+ * job is that no round is ever held up by a lost straggler.
  *
  * Implants v2 upgrade — Dead-or-Alive readout:
  *   - Standing / active hostiles:   CYAN  (SONAR.enemyColor)
@@ -104,9 +106,11 @@ export class Sonar implements SonarState {
     return this.corpses;
   }
 
-  /** Play-based recharge / Uplink pulse: trims Sonar cooldown by `seconds`. */
-  trimCooldown(seconds: number): void {
-    if (seconds > 0) this.since += seconds;
+  /** Play-based recharge / Uplink pulse: trims Sonar cooldown by `seconds`. True if there was any cooldown to trim. */
+  trimCooldown(seconds: number): boolean {
+    if (seconds <= 0 || this.wait <= 0) return false;
+    this.since += seconds;
+    return true;
   }
 
   /** `press`: T worked the Sonar chip this frame (chips.ts reads the key). */

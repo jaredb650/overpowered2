@@ -16,6 +16,9 @@ import type { MakerId } from '../progression/implants';
 import { SONAR_ALIVE_DOWN_COLOR, SONAR_DEAD_COLOR, type Sonar } from './sonar';
 import { highlightEnemyVision } from '../vehicles/vision';
 import { KATA } from '../weapons/kata';
+import type { TagChip } from './tag';
+import type { ScrambleChip } from './scramble';
+import type { PhaseChip } from './chipsTactical';
 
 export type ChipId =
   | 'sonar' | 'thermal' | 'tag' | 'focus' | 'kata'
@@ -126,7 +129,7 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
     id: 'kata', name: 'Gun Kata', maker: 'kinesis', price: 2600, wave: 10, color: '#ff3d6e',
     cooldown: KATA.cooldown, duration: 0,
     recharge: '−1.5 s per akimbo kill',
-    does: `Hold T with akimbo guns: locks every enemy within ${KATA.radius} m in sight and fires a headshot burst at ${KATA.charge} s charge. ${KATA.cooldown} s CD. Tap T cycles chips.`,
+    does: `Hold T with akimbo guns: locks every enemy within ${KATA.radius} m in sight and fires a headshot burst at ${KATA.charge} s charge. ${KATA.cooldown} s CD. Tap T cycles brain chips.`,
     lore: 'Statistical analysis of ten thousand firefights, written behind the eyes. Requires two guns. The Council requires two signatures.',
   },
   scramble: {
@@ -218,7 +221,7 @@ export interface ChipSlotWare {
 /** Chip slots 1 & 2 are open at start; slots 3 & 4 are for sale. */
 export const CHIP_SLOT_WARES: readonly ChipSlotWare[] = [
   { price: 0, wave: 0, lore: 'Issued. Primary cranial socket.' },
-  { price: 0, wave: 0, lore: 'Issued. Secondary cranial socket. Hold T to cycle chips.' },
+  { price: 0, wave: 0, lore: 'Issued. Secondary cranial socket. Hold T to cycle brain chips.' },
   { price: 1600, wave: 6, lore: 'A third socket behind the ear. Hold T cycles cleanly through every fitted brain chip.' },
   { price: 2800, wave: 12, lore: 'Fourth and final cranial socket. Your skull now carries more firmware than the drop ship.' },
 ];
@@ -386,8 +389,15 @@ export class Chips {
   readonly charges = new Map<ChipId, number>();
   /** Registered runtime handlers for Phase 2/3 chips. */
   private readonly handlers = new Map<ChipId, ChipHandler>();
+  /** The same, as two arrays walked by index every frame (a Map's `for of` builds an entry array a step). */
+  private readonly handlerIds: ChipId[] = [];
+  private readonly handlerList: ChipHandler[] = [];
   /** Brief flash timer for play-based recharge HUD feedback. */
   private chargePulse = 0;
+  /** The chips other systems reach through the rack (set by contracts/index.ts; absent in bare test rigs). */
+  tag?: TagChip;
+  scramble?: ScrambleChip;
+  phase?: PhaseChip;
 
   readonly badge: ChipBadge = {
     name: 'Sonar', color: CHIPS.sonar.color, lit: true, text: '', fill: 0, count: 1, index: 0, chargePulse: 0,
@@ -410,6 +420,12 @@ export class Chips {
 
   /** Registers a Phase 2/3 runtime handler for a Brain Chip. */
   registerHandler(id: ChipId, handler: ChipHandler): void {
+    const at = this.handlerIds.indexOf(id);
+    if (at >= 0) this.handlerList[at] = handler;
+    else {
+      this.handlerIds.push(id);
+      this.handlerList.push(handler);
+    }
     this.handlers.set(id, handler);
   }
 
@@ -436,8 +452,7 @@ export class Chips {
     if (id === 'thermal') return;
     let changed = false;
     if (id === 'sonar') {
-      const s = this.sonar as unknown as { trimCooldown?(s: number): boolean };
-      if (s.trimCooldown?.(seconds)) changed = true;
+      if (this.sonar.trimCooldown(seconds)) changed = true;
     } else if (id === 'focus') {
       if (this.meter < 1 && meterShare > 0) {
         this.meter = Math.min(1, this.meter + meterShare);
@@ -600,9 +615,10 @@ export class Chips {
     // Stop any running chip that the shop took out.
     if (this.thermal && !this.rack.fitted.includes('thermal')) this.setThermal(false);
     if (this.focus && !this.rack.fitted.includes('focus')) this.setFocus(false);
-    for (const [id, h] of this.handlers) {
+    for (let i = 0; i < this.handlerIds.length; i++) {
+      const id = this.handlerIds[i]!;
       if (!this.rack.fitted.includes(id)) {
-        h.drop?.();
+        this.handlerList[i]!.drop?.();
         this.actives.delete(id);
       }
     }
@@ -657,14 +673,16 @@ export class Chips {
       });
     }
     this.updateFocus(dt);
-    for (const [id, h] of this.handlers) {
-      if (this.rack.fitted.includes(id)) h.update?.(dt);
+    for (let i = 0; i < this.handlerIds.length; i++) {
+      if (this.rack.fitted.includes(this.handlerIds[i]!)) this.handlerList[i]!.update?.(dt);
     }
     this.updateBadge();
   }
 
   private tickTimers(dt: number): void {
-    for (const [id, cd] of this.cooldowns) {
+    for (let i = 0; i < CHIP_ORDER.length; i++) {
+      const id = CHIP_ORDER[i]!;
+      const cd = this.cooldowns.get(id) ?? 0;
       if (cd <= 0) continue;
       const next = Math.max(0, cd - dt);
       const maxCharges = CHIPS[id].charges ?? 1;
@@ -681,7 +699,9 @@ export class Chips {
         this.cooldowns.set(id, next);
       }
     }
-    for (const [id, rem] of this.actives) {
+    for (let i = 0; i < CHIP_ORDER.length; i++) {
+      const id = CHIP_ORDER[i]!;
+      const rem = this.actives.get(id) ?? 0;
       if (rem <= 0) continue;
       const next = Math.max(0, rem - dt);
       if (next === 0) this.actives.delete(id);

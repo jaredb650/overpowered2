@@ -13,7 +13,9 @@ import { HumanoidBone as B } from '../characters/rig';
 import { ENEMIES } from '../enemies/data';
 import type { Plate } from '../enemies/armor';
 import type { Vehicle } from '../enemies/vehicles/vehicle';
+import type { WeakZone } from '../enemies/vehicles/data';
 import { activeMakerSets } from '../progression/synergies';
+import { paysFor } from './defense/data';
 import { CHIPS, type Chips } from './chips';
 import { isEnemyDowned } from './sonar';
 
@@ -34,6 +36,8 @@ export const TAG_HIGHLIGHT_COLOR = 0xffc838;
 export const TAG_CREDIT_BONUS_RATE = 0.5;
 /** Base kill credit estimate used when wallet earn rate isn't supplied directly. */
 const TAG_BASE_KILL_CREDITS = 90;
+/** At most this many targets stay tagged (spec section 8); a new tag past it lets the oldest go. */
+export const TAG_MAX = 32;
 
 export interface WeakspotPoint {
   label: string;
@@ -105,6 +109,32 @@ const WEAK_LABELS: Readonly<Record<string, string>> = {
 };
 
 const TANK_ENEMIES: ReadonlySet<string> = new Set(['bomber', 'burner', 'rocketeer']);
+const NO_PLATES: readonly Plate[] = [];
+const NO_ZONES: readonly WeakZone[] = [];
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+/** A pooled enemy readout: `spots` holds its three weak-spot points, `weakspots` the ones shown this frame. */
+type EnemyInfoSlot = Mutable<TaggedEnemyInfo> & { weakspots: WeakspotPoint[]; readonly spots: WeakspotPoint[] };
+type VehicleInfoSlot = Mutable<TaggedVehicleInfo> & { weakspots: WeakspotPoint[]; readonly spots: WeakspotPoint[] };
+
+function newEnemyInfo(enemy: EnemyInstance): EnemyInfoSlot {
+  return {
+    kind: 'enemy', uid: 0, enemy, name: '', health: 0, maxHealth: 1, armor: 0, platesIntact: 0, platesTotal: 0, downed: false,
+    shared: false, headPos: new THREE.Vector3(), weakspots: [],
+    spots: [
+      { label: 'HEAD', pos: new THREE.Vector3(), critical: true },
+      { label: 'VITALS', pos: new THREE.Vector3(), critical: false },
+      { label: 'FUEL TANK', pos: new THREE.Vector3(), critical: true },
+    ],
+  };
+}
+
+function newVehicleInfo(vehicle: Vehicle): VehicleInfoSlot {
+  return {
+    kind: 'vehicle', uid: 0, vehicle, name: '', health: 0, maxHealth: 1, armor: 0, platesIntact: 0, platesTotal: 0, downed: false,
+    shared: false, headPos: new THREE.Vector3(), weakspots: [], spots: [],
+  };
+}
 
 export class TagChip {
   /** Seconds remaining in the active tagging visor window. */
@@ -119,39 +149,72 @@ export class TagChip {
   private lockTargetName = '';
   private lockAlready = false;
   private lockSeconds = 0;
-  /** Optional predicate supplied by Scramble so scrambled enemies keep their magenta highlight instead of amber. */
+  /** Optional predicates supplied by Scramble so scrambled targets keep their magenta highlight instead of amber. */
   isScrambled: (uid: number) => boolean = () => false;
+  isVehicleScrambled: (uid: number) => boolean = () => false;
 
   private readonly highlightMeshes: THREE.Object3D[] = [];
   private readonly snapshots: TaggedInfo[] = [];
+  /** Pooled readouts, written in place each frame (grown once to the tag cap, never past it). */
+  private readonly enemyInfos: EnemyInfoSlot[] = [];
+  private readonly vehicleInfos: VehicleInfoSlot[] = [];
+  private readonly lock: { -readonly [K in keyof TagLockState]: TagLockState[K] } = {
+    active: false, remaining: 0, duration: TAG_WINDOW, progress: 0, targetName: '', alreadyTagged: false,
+  };
+  /** Vernier 2pc, worked out again only when the implants or the brain chips change. */
+  private vernier = false;
+  private vernierDirty = true;
+  private loadoutWatched = false;
 
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
     const self = this;
+    // No `update` here: tags last until death whatever is fitted, and a teammate's shared tags show on a screen without the
+    // chip. Contracts.update steps it every frame (contracts/index.ts). Unfitted, the visor closes (`drop`).
     chips.registerHandler('tag', {
       activate: () => this.activate(),
       get activeRemaining() { return self.windowLeft; },
-      update: dt => this.update(dt),
+      drop: () => this.closeVisor(),
       reset: () => this.reset(),
     });
+    chips.rack.onChange(() => { this.vernierDirty = true; });
 
-    ctx.events.on('enemy:killed', ({ enemy }) => {
+    ctx.events.on('enemy:killed', ({ enemy, damage }) => {
       if (!enemy) return;
       const entry = this.enemies.get(enemy.uid);
       if (!entry) return;
       this.enemies.delete(enemy.uid);
-      this.awardTagBonus(enemy);
+      // Paid as a kill is: the player's own (a teammate's kill pays on their screen), and nothing an ally or a gift did.
+      if (paysFor(damage.source) && !ctx.coop?.world?.notMine(enemy)) this.awardTagBonus(enemy);
     });
   }
 
   private hasVernier2pc(): boolean {
-    const loadout = (this.ctx.progression as unknown as { loadout?: { fitted?: ReadonlySet<import('../progression/implants').ImplantId> } }).loadout;
+    const loadout = (this.ctx.progression as unknown as {
+      loadout?: { fitted?: ReadonlySet<import('../progression/implants').ImplantId>; onChange?(fn: () => void): void };
+    } | undefined)?.loadout;
     if (!loadout?.fitted) return false;
-    return activeMakerSets(loadout.fitted, this.chips.rack.fitted).some(s => s.maker.id === 'vernier' && s.twoPiece);
+    if (!this.loadoutWatched && loadout.onChange) {
+      this.loadoutWatched = true;
+      loadout.onChange(() => { this.vernierDirty = true; });
+      this.vernierDirty = true;
+    }
+    if (this.vernierDirty || !this.loadoutWatched) {
+      this.vernierDirty = false;
+      this.vernier = activeMakerSets(loadout.fitted, this.chips.rack.fitted).some(s => s.maker.id === 'vernier' && s.twoPiece);
+    }
+    return this.vernier;
   }
 
   /** Lock duration in seconds: 0.5 s base, 0.2 s with Vernier 2pc. */
   get lockDuration(): number {
     return this.hasVernier2pc() ? TAG_LOCK_VERNIER : TAG_LOCK_SECONDS;
+  }
+
+  /** The chip came out of the rack: the visor shuts. Tags already placed stay until their targets die. */
+  private closeVisor(): void {
+    if (this.windowLeft <= 0 && this.lockUid < 0) return;
+    this.windowLeft = 0;
+    this.clearLock();
   }
 
   get active(): boolean {
@@ -170,17 +233,15 @@ export class TagChip {
     return this.vehicles.has(uid);
   }
 
-  /** Current lock reticle state for `TagHud`. */
+  /** Current lock reticle state for `TagHud`. One object, written in place: valid until the next call. */
   lockState(): TagLockState {
-    const dur = this.lockDuration;
-    return {
-      active: this.windowLeft > 0,
-      remaining: this.windowLeft,
-      duration: TAG_WINDOW,
-      progress: this.lockUid >= 0 ? Math.min(1, this.lockSeconds / dur) : 0,
-      targetName: this.lockTargetName,
-      alreadyTagged: this.lockAlready,
-    };
+    const l = this.lock;
+    l.active = this.windowLeft > 0;
+    l.remaining = this.windowLeft;
+    l.progress = l.active && this.lockUid >= 0 ? Math.min(1, this.lockSeconds / this.lockDuration) : 0;
+    l.targetName = this.lockTargetName;
+    l.alreadyTagged = this.lockAlready;
+    return l;
   }
 
   /** Activates the 15 s tagging visor window. */
@@ -197,6 +258,7 @@ export class TagChip {
   tagEnemy(enemy: EnemyInstance, shared = false): boolean {
     if (!enemy || !enemy.alive) return false;
     const isNew = !this.enemies.has(enemy.uid);
+    if (isNew) this.makeRoom();
     this.enemies.set(enemy.uid, { enemy, shared });
     if (isNew) {
       if (!shared) this.ctx.audio.play('hit_marker', { unaffectedByTime: true });
@@ -209,12 +271,23 @@ export class TagChip {
   tagVehicle(vehicle: Vehicle, shared = false): boolean {
     if (!vehicle || !vehicle.alive) return false;
     const isNew = !this.vehicles.has(vehicle.uid);
+    if (isNew) this.makeRoom();
     this.vehicles.set(vehicle.uid, { vehicle, shared });
     if (isNew) {
       if (!shared) this.ctx.audio.play('hit_marker', { unaffectedByTime: true });
       this.ctx.events.emit('tag:applied', { kind: 'vehicle', uid: vehicle.uid, shared });
     }
     return isNew;
+  }
+
+  /** At the cap, the oldest tag goes (Maps keep insertion order) so a new one always takes. */
+  private makeRoom(): void {
+    if (this.enemies.size + this.vehicles.size < TAG_MAX) return;
+    const from = this.enemies.size > 0 ? this.enemies : this.vehicles;
+    for (const uid of from.keys()) {
+      from.delete(uid);
+      return;
+    }
   }
 
   /** Co-op receive: applies a teammate's tag by uid if the target exists in this world. */
@@ -364,7 +437,7 @@ export class TagChip {
       if (entry.enemy.char?.mesh) meshes.push(entry.enemy.char.mesh);
     }
     for (const [uid, entry] of this.vehicles) {
-      if (!entry.vehicle.alive || this.isScrambled(uid)) continue;
+      if (!entry.vehicle.alive || this.isVehicleScrambled(uid)) continue;
       for (const m of entry.vehicle.meshes) meshes.push(m);
     }
     if (meshes.length > 0) {
@@ -386,87 +459,94 @@ export class TagChip {
     }
   }
 
-  /** Builds live tactical readouts for every tagged enemy and vehicle (consumed by `TagHud`). */
+  /** Builds live tactical readouts for every tagged enemy and vehicle (consumed by `TagHud`). Pooled: valid until the next call. */
   readTagged(): readonly TaggedInfo[] {
     const out = this.snapshots;
     out.length = 0;
+    let ei = 0;
+    let vi = 0;
 
     for (const { enemy, shared } of this.enemies.values()) {
       if (!enemy.alive) continue;
       const rich = enemy as RichEnemy;
-      const plates = rich.plates ?? [];
+      const plates = rich.plates ?? NO_PLATES;
       let intact = 0;
       for (const p of plates) if (p.hp > 0) intact++;
 
-      const headPos = new THREE.Vector3();
+      const info = this.enemyInfos[ei] ?? (this.enemyInfos[ei] = newEnemyInfo(enemy));
+      ei++;
+      const headPos = info.headPos;
       const headBone = enemy.char?.bones?.[B.head];
       if (headBone) headBone.getWorldPosition(headPos);
-      else headPos.copy(enemy.center).add(new THREE.Vector3(0, 0.65, 0));
+      else {
+        headPos.copy(enemy.center);
+        headPos.y += 0.65;
+      }
+      const spots = info.weakspots;
+      spots.length = 0;
+      const head = info.spots[0]!;
+      head.pos.copy(headPos);
+      spots.push(head);
 
-      const weakspots: WeakspotPoint[] = [];
-      weakspots.push({ label: 'HEAD', pos: headPos.clone(), critical: true });
-
+      const vitals = info.spots[1]!;
       const chestBone = enemy.char?.bones?.[B.chest];
-      const chestPos = new THREE.Vector3();
-      if (chestBone) chestBone.getWorldPosition(chestPos);
-      else chestPos.copy(enemy.center);
-      weakspots.push({ label: 'VITALS', pos: chestPos, critical: false });
+      if (chestBone) chestBone.getWorldPosition(vitals.pos);
+      else vitals.pos.copy(enemy.center);
+      spots.push(vitals);
 
       if (TANK_ENEMIES.has(enemy.id) && !rich.tankBlown) {
         // Back fuel/ordnance tank sits just behind upper spine.
-        const backPos = chestPos.clone();
-        backPos.x -= Math.sin(enemy.yaw) * 0.35;
-        backPos.z -= Math.cos(enemy.yaw) * 0.35;
-        weakspots.push({ label: 'FUEL TANK', pos: backPos, critical: true });
+        const tank = info.spots[2]!;
+        tank.pos.copy(vitals.pos);
+        tank.pos.x -= Math.sin(enemy.yaw) * 0.35;
+        tank.pos.z -= Math.cos(enemy.yaw) * 0.35;
+        spots.push(tank);
       }
 
-      out.push({
-        kind: 'enemy',
-        uid: enemy.uid,
-        enemy,
-        name: rich.displayName ?? ENEMIES[enemy.id]?.name ?? enemy.id.toUpperCase(),
-        health: Math.max(0, Math.ceil(enemy.health)),
-        maxHealth: Math.max(1, Math.ceil(enemy.maxHealth)),
-        armor: Math.max(0, Math.ceil(enemy.armor)),
-        platesIntact: intact,
-        platesTotal: plates.length,
-        downed: isEnemyDowned(this.ctx, enemy),
-        shared,
-        headPos,
-        weakspots,
-      });
+      info.uid = enemy.uid;
+      info.enemy = enemy;
+      info.name = rich.displayName ?? ENEMIES[enemy.id]?.name ?? enemy.id.toUpperCase();
+      info.health = Math.max(0, Math.ceil(enemy.health));
+      info.maxHealth = Math.max(1, Math.ceil(enemy.maxHealth));
+      info.armor = Math.max(0, Math.ceil(enemy.armor));
+      info.platesIntact = intact;
+      info.platesTotal = plates.length;
+      info.downed = isEnemyDowned(this.ctx, enemy);
+      info.shared = shared;
+      out.push(info);
     }
 
     for (const { vehicle, shared } of this.vehicles.values()) {
       if (!vehicle.alive || vehicle.retired) continue;
       let intact = 0;
       for (const p of vehicle.parts) if (!p.broken) intact++;
-      const headPos = vehicle.center.clone();
-      headPos.y += vehicle.def.roof + 0.6;
+      const info = this.vehicleInfos[vi] ?? (this.vehicleInfos[vi] = newVehicleInfo(vehicle));
+      vi++;
+      info.headPos.copy(vehicle.center);
+      info.headPos.y += vehicle.def.roof + 0.6;
 
-      const weakspots: WeakspotPoint[] = [];
+      const spots = info.weakspots;
+      spots.length = 0;
       _q.copy(vehicle.quaternion);
-      for (const wz of vehicle.def.weak ?? []) {
+      const zones = vehicle.def.weak ?? NO_ZONES;
+      for (let z = 0; z < zones.length; z++) {
+        const wz = zones[z]!;
         if (!wz.at) continue;
-        const pos = new THREE.Vector3(wz.at[0], wz.at[1], wz.at[2]).applyQuaternion(_q).add(vehicle.position);
-        weakspots.push({ label: WEAK_LABELS[wz.id] ?? wz.id.toUpperCase(), pos, critical: true });
+        const spot = info.spots[spots.length] ?? (info.spots[spots.length] = { label: '', pos: new THREE.Vector3(), critical: true });
+        spot.label = WEAK_LABELS[wz.id] ?? wz.id.toUpperCase();
+        spot.pos.set(wz.at[0], wz.at[1], wz.at[2]).applyQuaternion(_q).add(vehicle.position);
+        spots.push(spot);
       }
 
-      out.push({
-        kind: 'vehicle',
-        uid: vehicle.uid,
-        vehicle,
-        name: vehicle.def.name.toUpperCase(),
-        health: Math.max(0, Math.ceil(vehicle.health)),
-        maxHealth: Math.max(1, Math.ceil(vehicle.def.health)),
-        armor: 0,
-        platesIntact: intact,
-        platesTotal: vehicle.parts.length,
-        downed: false,
-        shared,
-        headPos,
-        weakspots,
-      });
+      info.uid = vehicle.uid;
+      info.vehicle = vehicle;
+      info.name = vehicle.def.name.toUpperCase();
+      info.health = Math.max(0, Math.ceil(vehicle.health));
+      info.maxHealth = Math.max(1, Math.ceil(vehicle.def.health));
+      info.platesIntact = intact;
+      info.platesTotal = vehicle.parts.length;
+      info.shared = shared;
+      out.push(info);
     }
 
     return out;

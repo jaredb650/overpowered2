@@ -104,7 +104,7 @@ export const EFFECTS: Readonly<Record<EffectId, EffectDef>> = {
   rampage: { ...perk('rampage', 'RAMPAGE', 'RAMPAGE', 'MISSING HP IS DAMAGE', '#ff4428', 10, 'refresh', 'bloodthirst', MAJOR), sound: 'perk_bloodthirst' },
   unseen: { ...perk('unseen', 'UNSEEN', 'UNSEEN', 'CLOAK EXTENDED // +40% MAG', '#7cc8ff', 5, 'refresh', null, MINOR), sound: 'style_bonus' },
   momentum: { ...perk('momentum', 'MOMENTUM', 'MOMENTUM', 'ZERO FRICTION', '#ffd933', 10, 'refresh', 'overdrive', MINOR), sound: 'perk_overdrive' },
-  squadLeader: { ...perk('squadLeader', 'SQUAD LEADER', 'SQUAD LEADER', 'TEAM CHIP CHARGE', '#4cffb0', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
+  squadLeader: { ...perk('squadLeader', 'SQUAD LEADER', 'SQUAD LEADER', 'TEAM BRAIN CHIP CHARGE', '#4cffb0', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
 
   quad: power('quad', 'QUAD DAMAGE', '4X DAMAGE', '#4a7dff', 15),
   haste: power('haste', 'HASTE', '1.5X SPEED AND FIRE RATE', '#ffd400', 15),

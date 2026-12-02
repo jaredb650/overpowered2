@@ -55,7 +55,16 @@ function makeEnemy(uid: number, pos: [number, number, number], over: Partial<Moc
 
 function makeVehicle(uid: number, kind: 'tank' | 'chopper', pos: [number, number, number]) {
   const mesh = new THREE.Mesh();
+  const sources: string[] = [];
   return {
+    sources,
+    /** As Vehicle.take: damage past the armour rules; a hull at 0 is destroyed (its wreck and kill are the vehicle's own). */
+    take(amount: number, _part: unknown, source: string) {
+      if (!this.alive || amount <= 0) return;
+      sources.push(source);
+      this.health -= amount;
+      if (this.health <= 0) this.alive = false;
+    },
     uid,
     position: new THREE.Vector3(...pos),
     center: new THREE.Vector3(...pos),
@@ -385,5 +394,81 @@ describe('Scramble brain chip', () => {
     r.scramble.update(1.0);
     expect(heli2.alive).toBe(false);
     expect(targetTank.health).toBeLessThan(targetTank.def.health);
+    // Through the vehicles' own damage (their wreck and kill come from it), never by flipping `alive` by hand.
+    expect(heli2.sources).toContain('scramble_kamikaze');
+    expect(tank2.sources).toContain('scramble_bail');
+  });
+
+  it('keeps an enemy and a vehicle with the same uid apart, and gives a scripted NPC its own AI back', () => {
+    const e = makeEnemy(60, [0, 0, -10], { scriptedNpc: false });
+    const v = makeVehicle(60, 'tank', [10, 0, -30]);
+    r.aliveEnemies.push(e);
+    r.liveVehicles.push(v);
+    r.scramble.scrambleInfantry(e, 'berserk_squad');
+    r.scramble.scrambleVehicle(v as never, 'vehicle_allied');
+    expect(r.scramble.activeCount).toBe(2);
+    expect(r.scramble.isScrambled(60)).toBe(true);
+    expect(r.scramble.isVehicleScrambled(60)).toBe(true);
+    expect(e.scriptedNpc).toBe(true);
+    r.scramble.update(10.5);
+    expect(r.scramble.isScrambled(60)).toBe(false);
+    expect(e.scriptedNpc).toBe(false);
+
+    // A mission's scripted NPC is never a target, and one already scripted keeps it after a forced scramble.
+    const npc = makeEnemy(61, [0, 0, -12], { scriptedNpc: true });
+    r.aliveEnemies.length = 0;
+    r.aliveEnemies.push(npc);
+    expect(r.scramble.activate()).toBe(false);
+    r.scramble.scrambleInfantry(npc, 'wild_panic');
+    r.scramble.update(7);
+    expect(npc.scriptedNpc).toBe(true);
+  });
+
+  it("on a co-op guest only draws it: the host runs it, so the guest's copy takes no damage and keeps the host's AI", () => {
+    (r.ctx as { coop?: unknown }).coop = { hosting: false, world: {} };
+    const sent: unknown[] = [];
+    r.events.on('scramble:triggered', e => sent.push(e));
+    const e = makeEnemy(90, [0, 0, -10]);
+    r.aliveEnemies.push(e);
+    r.scramble.rng = () => 0.4; // pistol_suicide
+    expect(r.scramble.activate()).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(e.scriptedNpc).toBeUndefined();
+    r.scramble.update(1.0);
+    expect(r.scramble.isScrambled(90)).toBe(true);
+    r.scramble.update(1.0);
+    expect(r.appliedDamage).toHaveLength(0);
+    expect(e.alive).toBe(true);
+    expect(r.scramble.isScrambled(90)).toBe(false);
+
+    // A teammate's scramble told to this guest is drawn, marked remote so it is never sent on.
+    const other = makeEnemy(91, [5, 0, -10]);
+    r.aliveEnemies.push(other);
+    expect(r.scramble.applyRemote(91, false, 'berserk_squad', 'x', 'host')).toBe(true);
+    expect((sent[1] as { remote?: boolean }).remote).toBe(true);
+    expect(r.scramble.applyRemote(91, false, 'vehicle_bail', 'x', 'host')).toBe(false);
+  });
+
+  it('never ends a boss: the suicide outcomes are a heavy hit (bossHit), not his health and armour', () => {
+    const boss = makeEnemy(70, [0, 0, -10], { isBoss: true, health: 5000, maxHealth: 5000 });
+    r.aliveEnemies.push(boss);
+    r.scramble.scrambleInfantry(boss, 'pistol_suicide');
+    r.scramble.update(1.2);
+    const hit = r.appliedDamage.find(d => d.enemy === boss && d.source === 'scramble_pistol');
+    expect(hit!.amount).toBeLessThan(5000);
+    expect(boss.alive).toBe(true);
+  });
+
+  it('reuses its halo meshes and shares their geometry: a second cast builds nothing new on the GPU', () => {
+    const a = makeEnemy(80, [0, 0, -10]);
+    r.aliveEnemies.push(a);
+    r.scramble.scrambleInfantry(a, 'wild_panic');
+    const halo = r.scene.children.find(c => c.type === 'Group')!;
+    r.scramble.update(7);
+    expect(r.scene.children.includes(halo)).toBe(false);
+    const b = makeEnemy(81, [0, 0, -10]);
+    r.aliveEnemies.push(b);
+    r.scramble.scrambleInfantry(b, 'wild_panic');
+    expect(r.scene.children.includes(halo)).toBe(true);
   });
 });

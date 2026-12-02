@@ -15,8 +15,13 @@ import type { Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { HumanoidBone as B } from '../characters/rig';
 import type { Vehicle } from '../enemies/vehicles/vehicle';
-import { CHIPS, type Chips } from './chips';
+import { isGuest } from '../core/coop';
+import { bossHit } from '../weapons/data';
+import type { Chips } from './chips';
 import type { TagChip } from './tag';
+
+/** An outright kill's size: `bossHit` turns it into a boss's heavy hit. */
+const INSTAKILL = 99999;
 
 export type ScrambleTargetKind = 'infantry' | 'vehicle' | 'aircraft';
 
@@ -43,6 +48,8 @@ declare module '../core/contracts' {
       position: THREE.Vector3;
       line: string;
       squadId?: number;
+      /** A teammate's cast, told to this browser: shown here, never sent on (net/world/implants.ts). */
+      remote?: boolean;
     };
   }
 }
@@ -116,7 +123,11 @@ interface RichEnemy extends EnemyInstance {
 
 interface VehicleListHost {
   vehicles?: { readonly live?: readonly Vehicle[] };
+  outpost?: { soldierOf?(e: object): { surrendered?: boolean; cuffed?: boolean } | undefined } | null;
 }
+
+/** At most this many scrambles run at once (spec section 8): a cast past it is refused, a bail's extra crew go unscrambled. */
+export const SCRAMBLE_MAX_ACTIVE = 8;
 
 export interface ScrambledStatus {
   readonly uid: number;
@@ -128,7 +139,20 @@ export interface ScrambledStatus {
   readonly headPos: THREE.Vector3;
 }
 
+/** A pooled `ScrambledStatus`: written in place every frame. */
+interface StatusSlot {
+  uid: number;
+  targetKind: ScrambleTargetKind;
+  outcome: ScrambleOutcome;
+  badge: string;
+  line: string;
+  lineRemaining: number;
+  readonly headPos: THREE.Vector3;
+}
+
 interface ActiveScramble {
+  /** The map key: an enemy's uid, or minus a vehicle's (the two count from 1 apart, so a bare uid can name both). */
+  key: number;
   uid: number;
   targetKind: ScrambleTargetKind;
   outcome: ScrambleOutcome;
@@ -141,42 +165,74 @@ interface ActiveScramble {
   line: string;
   lineRemaining: number;
   done: boolean;
-  /** 3D visual halo + crackling arc group mounted in scene. */
+  /** Pooled 3D halo + crackling arcs, in the scene while it runs. */
   halo: THREE.Group | null;
-  /** Live armed grenade mesh for grenade_suicide outcome. */
+  /** Pooled live grenade for grenade_suicide. */
   grenadeMesh: THREE.Mesh | null;
+  /**
+   * Co-op host: the lobby id of the guest who cast it. Everything the scrambled unit does is then that guest's doing, and the
+   * kills and score are theirs (net/world/credit.ts). Null: this browser's own player cast it (solo, or the host's own cast).
+   */
+  caster: string | null;
+  /** A guest's picture of a scramble the host runs: halo, subtitle and highlight only, never a step of behaviour or damage. */
+  visual: boolean;
+  /** The unit's `scriptedNpc` before the scramble took its AI, put back at the end (a mission's NPC stays a mission's NPC). */
+  wasScripted: boolean;
 }
 
 const _fwd = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _pos = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _down = new THREE.Vector3(0, -1, 0);
+const _shot = new THREE.Vector3();
 
 function isAircraftKind(kind: string): boolean {
   return kind === 'chopper' || kind === 'transport' || kind === 'doorGunner';
 }
 
+const INFANTRY_OUTCOMES: readonly ScrambleOutcome[] = ['grenade_suicide', 'pistol_suicide', 'berserk_squad', 'wild_panic'];
+const VEHICLE_OUTCOMES: readonly ScrambleOutcome[] = ['vehicle_allied', 'vehicle_bail'];
+const AIRCRAFT_OUTCOMES: readonly ScrambleOutcome[] = ['aircraft_allied', 'aircraft_kamikaze'];
+
+/** The outcomes a target of `kind` can roll: what the host accepts from a guest's cast. */
+export function outcomesFor(kind: ScrambleTargetKind): readonly ScrambleOutcome[] {
+  return kind === 'infantry' ? INFANTRY_OUTCOMES : kind === 'vehicle' ? VEHICLE_OUTCOMES : AIRCRAFT_OUTCOMES;
+}
+
+/** Halo and grenade parts are built once and shared by every pooled halo, so a cast allocates nothing on the GPU. */
+let shared: {
+  ringMat: THREE.MeshBasicMaterial; arcMat: THREE.MeshBasicMaterial; grenadeMat: THREE.MeshBasicMaterial;
+  outer: THREE.TorusGeometry; inner: THREE.TorusGeometry; arc: THREE.BoxGeometry; grenade: THREE.OctahedronGeometry;
+} | null = null;
+
+function parts(): NonNullable<typeof shared> {
+  shared ??= {
+    ringMat: new THREE.MeshBasicMaterial({ color: SCRAMBLE_COLOR, transparent: true, opacity: 0.9, depthWrite: false }),
+    arcMat: new THREE.MeshBasicMaterial({ color: 0xffa8ff, transparent: true, opacity: 0.95, depthWrite: false }),
+    grenadeMat: new THREE.MeshBasicMaterial({ color: 0xff3030 }),
+    outer: new THREE.TorusGeometry(0.38, 0.028, 6, 20),
+    inner: new THREE.TorusGeometry(0.24, 0.022, 6, 16),
+    arc: new THREE.BoxGeometry(0.035, 0.28, 0.035),
+    grenade: new THREE.OctahedronGeometry(0.11, 0),
+  };
+  return shared;
+}
+
 function buildCranialHalo(): THREE.Group {
+  const p = parts();
   const g = new THREE.Group();
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: SCRAMBLE_COLOR,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const outer = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.028, 6, 20), ringMat);
+  const outer = new THREE.Mesh(p.outer, p.ringMat);
   outer.rotation.x = Math.PI * 0.5;
-  const inner = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.022, 6, 16), ringMat);
+  const inner = new THREE.Mesh(p.inner, p.ringMat);
   inner.rotation.x = Math.PI * 0.35;
   inner.rotation.y = Math.PI * 0.25;
   g.add(outer, inner);
-
   // 4 jagged electric cranial arcs around the halo.
-  const arcMat = new THREE.MeshBasicMaterial({ color: 0xffa8ff, transparent: true, opacity: 0.95, depthWrite: false });
-  const arcGeo = new THREE.BoxGeometry(0.035, 0.28, 0.035);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
-    const spark = new THREE.Mesh(arcGeo, arcMat);
+    const spark = new THREE.Mesh(p.arc, p.arcMat);
     spark.position.set(Math.cos(a) * 0.34, 0.06, Math.sin(a) * 0.34);
     spark.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.45;
     g.add(spark);
@@ -184,15 +240,13 @@ function buildCranialHalo(): THREE.Group {
   return g;
 }
 
-function buildLiveGrenade(): THREE.Mesh {
-  const mat = new THREE.MeshBasicMaterial({ color: 0xff3030 });
-  return new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), mat);
-}
-
 export class ScrambleChip {
   private readonly active = new Map<number, ActiveScramble>();
   private readonly hlMeshes: THREE.Object3D[] = [];
-  private readonly statusList: ScrambledStatus[] = [];
+  private readonly statusList: StatusSlot[] = [];
+  private readonly statusPool: StatusSlot[] = [];
+  private readonly haloPool: THREE.Group[] = [];
+  private readonly grenadePool: THREE.Mesh[] = [];
   private pulseClock = 0;
   /** Injectable RNG for deterministic tests. */
   rng: () => number = () => Math.random();
@@ -203,16 +257,28 @@ export class ScrambleChip {
     private readonly tag: TagChip,
   ) {
     tag.isScrambled = uid => this.isScrambled(uid);
+    tag.isVehicleScrambled = uid => this.isVehicleScrambled(uid);
+    // No `update` or `drop` here: a scramble runs its course on the unit whatever happens to the caster's rack, and the host
+    // runs guests' scrambles without the chip fitted itself. Contracts.update steps it every frame (contracts/index.ts).
     chips.registerHandler('scramble', {
       activate: () => this.activate(),
       activeRemaining: 0,
-      update: dt => this.update(dt),
       reset: () => this.reset(),
     });
+    for (let i = 0; i < SCRAMBLE_MAX_ACTIVE; i++) {
+      this.statusPool.push({ uid: 0, targetKind: 'infantry', outcome: 'wild_panic', badge: '', line: '', lineRemaining: 0, headPos: new THREE.Vector3() });
+    }
   }
 
+  /** True while enemy `uid` is scrambled. */
   isScrambled(uid: number): boolean {
     const a = this.active.get(uid);
+    return Boolean(a && !a.done);
+  }
+
+  /** True while vehicle `uid` is scrambled. */
+  isVehicleScrambled(uid: number): boolean {
+    const a = this.active.get(-uid);
     return Boolean(a && !a.done);
   }
 
@@ -246,24 +312,40 @@ export class ScrambleChip {
     return pool[idx]!;
   }
 
-  /** Fires Scramble at the target under the crosshair. Returns false if no valid target is aimed at. */
+  /**
+   * Fires Scramble at the target under the crosshair. Returns false if no valid target is aimed at. A co-op guest only draws
+   * it and asks the host (net/world/implants.ts), which runs the real thing on its own copy as this guest's doing.
+   */
   activate(): boolean {
     if (!this.ctx.player.alive) return false;
+    if (this.active.size >= SCRAMBLE_MAX_ACTIVE) {
+      this.ctx.audio.play('ui_error', { unaffectedByTime: true });
+      this.ctx.hud.callout?.('SCRAMBLE · BANDWIDTH SATURATED');
+      return false;
+    }
     const hit = this.findTarget();
     if (!hit) {
       this.ctx.audio.play('ui_error', { unaffectedByTime: true });
       this.ctx.hud.callout?.('SCRAMBLE · NO TARGET LOCK');
       return false;
     }
+    const visual = isGuest(this.ctx);
     if (hit.kind === 'infantry' && hit.enemy) {
-      this.scrambleInfantry(hit.enemy);
+      this.start(hit.enemy, null, this.rollOutcome('infantry'), null, null, visual);
       return true;
     }
     if (hit.vehicle) {
-      this.scrambleVehicle(hit.vehicle);
+      this.start(null, hit.vehicle, this.rollOutcome(hit.kind), null, null, visual);
       return true;
     }
     return false;
+  }
+
+  /** A unit Scramble may take: hostile, not a mission's scripted NPC, not a prisoner or a man with his hands up. */
+  private canTake(e: RichEnemy): boolean {
+    if (!e.alive || e.nonHostile || e.scriptedNpc || this.active.has(e.uid)) return false;
+    const s = (this.ctx.enemies as unknown as VehicleListHost).outpost?.soldierOf?.(e);
+    return !s?.surrendered && !s?.cuffed;
   }
 
   private findTarget(): { kind: ScrambleTargetKind; enemy: RichEnemy | null; vehicle: Vehicle | null } | null {
@@ -278,7 +360,7 @@ export class ScrambleChip {
     let bestDot = SCRAMBLE_CONE_COS;
 
     for (const e of enemies.alive) {
-      if (!e.alive || this.active.has(e.uid)) continue;
+      if (!this.canTake(e as RichEnemy)) continue;
       _to.copy(e.center).sub(eye);
       const d2 = _to.lengthSq();
       if (d2 < 0.01 || d2 > maxD2) continue;
@@ -294,7 +376,7 @@ export class ScrambleChip {
 
     const vehList = (enemies as unknown as VehicleListHost).vehicles?.live ?? [];
     for (const v of vehList) {
-      if (!v.alive || v.retired || this.active.has(v.uid)) continue;
+      if (!v.alive || v.retired || this.active.has(-v.uid)) continue;
       _pos.copy(v.center);
       _pos.y += v.aimLift;
       _to.copy(_pos).sub(eye);
@@ -315,87 +397,92 @@ export class ScrambleChip {
 
   /** Applies Scramble directly to an infantry unit (also used by tank crew bail-out & tests). */
   scrambleInfantry(enemy: EnemyInstance, forcedOutcome?: ScrambleOutcome): ActiveScramble {
-    const rich = enemy as RichEnemy;
-    const outcome = forcedOutcome ?? this.rollOutcome('infantry');
-    const line = this.pickLine(outcome);
-    const duration = outcome === 'grenade_suicide' ? 1.8
-      : outcome === 'pistol_suicide' ? 1.1
-        : outcome === 'berserk_squad' ? 10.0
-          : 6.0;
-
-    // Take over AI so the scrambled unit acts out its neural meltdown instead of shooting the player.
-    rich.scriptedNpc = true;
-
-    const halo = this.mountHalo(enemy.center, 1.0);
-    const grenadeMesh = outcome === 'grenade_suicide' ? this.mountGrenade(enemy.center) : null;
-
-    const entry: ActiveScramble = {
-      uid: enemy.uid,
-      targetKind: 'infantry',
-      outcome,
-      enemy: rich,
-      vehicle: null,
-      kamikazeTarget: null,
-      elapsed: 0,
-      duration,
-      fireTimer: 0.35,
-      line,
-      lineRemaining: Math.min(duration + 1.5, 4.5),
-      done: false,
-      halo,
-      grenadeMesh,
-    };
-    this.active.set(enemy.uid, entry);
-
-    // Auto-Tag victim so the SCRAMBLED state is immediately visible through walls & to teammates.
-    this.tag.tagEnemy(enemy, false);
-    this.notifyTriggered(entry, enemy.position, rich.squad?.id);
-    return entry;
+    return this.start(enemy as RichEnemy, null, forcedOutcome ?? this.rollOutcome('infantry'), null, null, false)!;
   }
 
   /** Applies Scramble directly to an enemy tank, truck, humvee, or aircraft. */
   scrambleVehicle(vehicle: Vehicle, forcedOutcome?: ScrambleOutcome): ActiveScramble {
     const kind: ScrambleTargetKind = isAircraftKind(vehicle.def.kind) ? 'aircraft' : 'vehicle';
-    const outcome = forcedOutcome ?? this.rollOutcome(kind);
-    const line = this.pickLine(outcome);
-    const duration = outcome === 'vehicle_bail' ? 3.0
-      : outcome === 'aircraft_kamikaze' ? 5.0
-        : 12.0;
+    return this.start(null, vehicle, forcedOutcome ?? this.rollOutcome(kind), null, null, false)!;
+  }
 
-    const halo = this.mountHalo(vehicle.center, kind === 'aircraft' ? 3.2 : 2.6);
-    const kamikazeTarget = outcome === 'aircraft_kamikaze' ? this.findKamikazeTarget(vehicle) : null;
+  /**
+   * Co-op: a teammate's Scramble, by its target's uid. On the host (`from` the caster's lobby id) it runs for real as theirs;
+   * on a guest it is drawn only. A target that is gone, taken already, or an outcome it cannot have does nothing. True if it ran.
+   */
+  applyRemote(uid: number, vehicle: boolean, outcome: string, line: string, from: string | null): boolean {
+    const visual = isGuest(this.ctx);
+    if (vehicle) {
+      const list = (this.ctx.enemies as unknown as VehicleListHost).vehicles?.live ?? [];
+      const v = list.find(x => x.uid === uid && x.alive && !x.retired);
+      if (!v || this.active.has(-uid)) return false;
+      const kind: ScrambleTargetKind = isAircraftKind(v.def.kind) ? 'aircraft' : 'vehicle';
+      if (!outcomesFor(kind).includes(outcome as ScrambleOutcome)) return false;
+      return this.start(null, v, outcome as ScrambleOutcome, line, from, visual) !== null;
+    }
+    const e = this.ctx.enemies.alive.find(x => x.uid === uid) as RichEnemy | undefined;
+    if (!e || !outcomesFor('infantry').includes(outcome as ScrambleOutcome)) return false;
+    // The host checks the unit as the caster's own cast would have; a guest draws what the host already decided.
+    if (visual ? this.active.has(uid) || !e.alive : !this.canTake(e)) return false;
+    return this.start(e, null, outcome as ScrambleOutcome, line, from, visual) !== null;
+  }
 
+  private start(
+    enemy: RichEnemy | null, vehicle: Vehicle | null, outcome: ScrambleOutcome, wantLine: string | null, caster: string | null, visual: boolean,
+  ): ActiveScramble | null {
+    const key = vehicle ? -vehicle.uid : enemy!.uid;
+    if (this.active.has(key)) return this.active.get(key)!;
+    const kind: ScrambleTargetKind = enemy ? 'infantry' : isAircraftKind(vehicle!.def.kind) ? 'aircraft' : 'vehicle';
+    const line = wantLine !== null && SCRAMBLE_LINES[outcome].includes(wantLine) ? wantLine : this.pickLine(outcome);
+    const duration = enemy
+      ? outcome === 'grenade_suicide' ? 1.8 : outcome === 'pistol_suicide' ? 1.1 : outcome === 'berserk_squad' ? 10.0 : 6.0
+      : outcome === 'vehicle_bail' ? 3.0 : outcome === 'aircraft_kamikaze' ? 5.0 : 12.0;
+    const at = enemy ? enemy.center : vehicle!.center;
     const entry: ActiveScramble = {
-      uid: vehicle.uid,
+      key,
+      uid: enemy ? enemy.uid : vehicle!.uid,
       targetKind: kind,
       outcome,
-      enemy: null,
+      enemy,
       vehicle,
-      kamikazeTarget,
+      kamikazeTarget: null,
       elapsed: 0,
       duration,
-      fireTimer: 0.6,
+      fireTimer: enemy ? 0.35 : 0.6,
       line,
-      lineRemaining: 4.5,
+      lineRemaining: enemy ? Math.min(duration + 1.5, 4.5) : 4.5,
       done: false,
-      halo,
-      grenadeMesh: null,
+      halo: this.mountHalo(at, enemy ? 1.0 : kind === 'aircraft' ? 3.2 : 2.6),
+      grenadeMesh: outcome === 'grenade_suicide' ? this.mountGrenade(at) : null,
+      caster,
+      visual,
+      wasScripted: enemy?.scriptedNpc === true,
     };
-    this.active.set(vehicle.uid, entry);
-    this.tag.tagVehicle(vehicle, false);
-    this.notifyTriggered(entry, vehicle.position);
+    // Take over AI so the scrambled unit acts out its meltdown instead of shooting the player. A guest's copy is the host's
+    // puppet already: its AI is not its own to take.
+    if (enemy && !visual) enemy.scriptedNpc = true;
+    if (vehicle && outcome === 'aircraft_kamikaze' && !visual) entry.kamikazeTarget = this.findKamikazeTarget(vehicle);
+    this.active.set(key, entry);
 
-    if (outcome === 'vehicle_bail') {
-      this.executeVehicleBail(vehicle);
-    }
+    // Auto-Tag the victim so the SCRAMBLED state shows through walls (a teammate's is a shared tag, sent by nobody).
+    const teammates = caster !== null || (visual && wantLine !== null);
+    if (enemy) this.tag.tagEnemy(enemy, teammates);
+    else this.tag.tagVehicle(vehicle!, teammates);
+    this.notifyTriggered(entry, enemy ? enemy.position : vehicle!.position, enemy?.squad?.id, wantLine !== null);
+
+    if (outcome === 'vehicle_bail' && !visual) this.credited(entry, () => this.executeVehicleBail(entry));
     return entry;
   }
 
-  private notifyTriggered(entry: ActiveScramble, pos: THREE.Vector3, squadId?: number): void {
+  /**
+   * `remote`: a teammate's cast, told to this browser. It is shown and heard here, but never sent on again (the host relays it
+   * to the others), so the event carries the flag for net/world/implants.ts.
+   */
+  private notifyTriggered(entry: ActiveScramble, pos: THREE.Vector3, squadId: number | undefined, remote: boolean): void {
     this.ctx.audio.play('perk_chainStorm', { unaffectedByTime: true });
     // Subtitle-only feed line (no TTS audio generated or played).
     this.ctx.hud.feed?.(`[SCRAMBLED] "${entry.line}"`, SCRAMBLE_HEX);
-    this.ctx.hud.callout?.(SCRAMBLE_BADGE[entry.outcome]);
+    if (!remote) this.ctx.hud.callout?.(SCRAMBLE_BADGE[entry.outcome]);
     this.ctx.events.emit('scramble:triggered', {
       targetKind: entry.targetKind,
       uid: entry.uid,
@@ -403,15 +490,32 @@ export class ScrambleChip {
       position: pos.clone(),
       line: entry.line,
       squadId,
+      remote,
     });
+  }
+
+  /** Runs `work` as the caster's doing: on a co-op host every hit and kill in it is theirs (net/world/credit.ts). */
+  private credited(entry: ActiveScramble, work: () => void): void {
+    const world = this.ctx.coop?.hosting ? this.ctx.coop.world : null;
+    if (!world) {
+      work();
+      return;
+    }
+    const before = world.creditAs(entry.caster);
+    try {
+      work();
+    } finally {
+      world.creditAs(before);
+    }
   }
 
   private mountHalo(at: THREE.Vector3, scale: number): THREE.Group | null {
     const scene = this.ctx.render?.scene;
     if (!scene?.add) return null;
-    const g = buildCranialHalo();
+    const g = this.haloPool.pop() ?? buildCranialHalo();
     g.scale.setScalar(scale);
     g.position.copy(at);
+    g.rotation.set(0, 0, 0);
     scene.add(g);
     return g;
   }
@@ -419,17 +523,33 @@ export class ScrambleChip {
   private mountGrenade(at: THREE.Vector3): THREE.Mesh | null {
     const scene = this.ctx.render?.scene;
     if (!scene?.add) return null;
-    const m = buildLiveGrenade();
+    const p = parts();
+    const m = this.grenadePool.pop() ?? new THREE.Mesh(p.grenade, p.grenadeMat);
     m.position.copy(at);
+    m.scale.setScalar(1);
     scene.add(m);
     return m;
   }
 
+  /** Takes the halo and grenade out of the scene and back to their pools (the shared parts are never disposed). */
   private disposeVisuals(entry: ActiveScramble): void {
-    if (entry.halo?.parent) entry.halo.parent.remove(entry.halo);
-    if (entry.grenadeMesh?.parent) entry.grenadeMesh.parent.remove(entry.grenadeMesh);
+    if (entry.halo) {
+      entry.halo.parent?.remove(entry.halo);
+      if (this.haloPool.length < SCRAMBLE_MAX_ACTIVE * 2) this.haloPool.push(entry.halo);
+    }
+    if (entry.grenadeMesh) {
+      entry.grenadeMesh.parent?.remove(entry.grenadeMesh);
+      if (this.grenadePool.length < SCRAMBLE_MAX_ACTIVE * 2) this.grenadePool.push(entry.grenadeMesh);
+    }
     entry.halo = null;
     entry.grenadeMesh = null;
+  }
+
+  /** Ends a scramble: the unit's own AI back as it was, the visuals put away. */
+  private finish(entry: ActiveScramble): void {
+    if (entry.enemy && !entry.visual) entry.enemy.scriptedNpc = entry.wasScripted;
+    this.disposeVisuals(entry);
+    this.active.delete(entry.key);
   }
 
   private findKamikazeTarget(aircraft: Vehicle): Vehicle | EnemyInstance | null {
@@ -462,19 +582,22 @@ export class ScrambleChip {
     return bestInf;
   }
 
-  private executeVehicleBail(vehicle: Vehicle): void {
-    // Damage vehicle & spawn 3 panicked/berserk crew members around the hull.
-    vehicle.health = Math.max(0, vehicle.health - Math.max(250, vehicle.def.health * 0.45));
+  private executeVehicleBail(entry: ActiveScramble): void {
+    const vehicle = entry.vehicle!;
+    // Blow the hatches (real vehicle damage, so a hull it finishes leaves its wreck) and put 3 mad crew on foot around it.
+    _pos.copy(vehicle.center);
+    _pos.y += 1.4;
+    vehicle.take(Math.max(250, vehicle.def.health * 0.45), null, 'scramble_bail', _pos);
     const offsets: readonly [number, number][] = [[3.2, 0], [-3.2, 0.8], [0.5, 3.2]];
     for (let i = 0; i < offsets.length; i++) {
       const [ox, oz] = offsets[i]!;
       const spawnAt = new THREE.Vector3(vehicle.position.x + ox, vehicle.position.y, vehicle.position.z + oz);
       const crewman = this.ctx.enemies.spawn('trooper', spawnAt);
-      if (crewman) {
-        this.scrambleInfantry(crewman, i % 2 === 0 ? 'berserk_squad' : 'wild_panic');
+      if (crewman && this.active.size < SCRAMBLE_MAX_ACTIVE) {
+        this.start(crewman as RichEnemy, null, i % 2 === 0 ? 'berserk_squad' : 'wild_panic', null, entry.caster, false);
       }
     }
-    this.ctx.combat.explode(vehicle.center.clone().add(new THREE.Vector3(0, 1.4, 0)), {
+    this.ctx.combat.explode(_pos.clone(), {
       radius: 4.5,
       damage: 80,
       team: 'player',
@@ -498,24 +621,21 @@ export class ScrambleChip {
     return best;
   }
 
+  /** Every frame, fitted or not (contracts/index.ts): world time, as the units it drives live on it. */
   update(dt: number): void {
     this.pulseClock += dt;
     this.hlMeshes.length = 0;
 
-    for (const [uid, entry] of this.active) {
+    for (const entry of this.active.values()) {
       entry.elapsed += dt;
       if (entry.lineRemaining > 0) entry.lineRemaining = Math.max(0, entry.lineRemaining - dt);
 
-      if (entry.targetKind === 'infantry') {
-        this.stepInfantry(entry, dt);
-      } else {
-        this.stepVehicle(entry, dt);
-      }
+      if (entry.visual) this.stepVisual(entry);
+      else if (entry.targetKind === 'infantry') this.credited(entry, () => this.stepInfantry(entry, dt));
+      else this.credited(entry, () => this.stepVehicle(entry, dt));
 
       if (entry.done) {
-        if (entry.enemy) entry.enemy.scriptedNpc = false;
-        this.disposeVisuals(entry);
-        this.active.delete(uid);
+        this.finish(entry);
         continue;
       }
 
@@ -534,6 +654,24 @@ export class ScrambleChip {
       const pulse = 0.72 + 0.28 * Math.sin(this.pulseClock * 12);
       this.ctx.render.highlight(this.hlMeshes, SCRAMBLE_COLOR, pulse, 0.35);
     }
+  }
+
+  /** A guest's drawn copy: it lasts as the host's does, or until the unit is gone. The host's snapshots move the unit. */
+  private stepVisual(entry: ActiveScramble): void {
+    const gone = entry.enemy ? !entry.enemy.alive : !entry.vehicle?.alive || entry.vehicle.retired;
+    if (gone || entry.elapsed >= entry.duration + 0.5) entry.done = true;
+    else if (entry.grenadeMesh && entry.enemy) this.holdGrenade(entry, entry.enemy);
+  }
+
+  private holdGrenade(entry: ActiveScramble, e: RichEnemy): void {
+    const g = entry.grenadeMesh!;
+    g.position.set(Math.sin(e.yaw) * 0.35, 0.55, Math.cos(e.yaw) * 0.35).add(e.center);
+    g.scale.setScalar(1 + 0.35 * Math.sin(entry.elapsed * 28));
+  }
+
+  /** What kills a unit outright: everything he has, or a boss's heavy hit (weapons/data.ts `bossHit`), never a boss's end. */
+  private lethal(e: EnemyInstance, extra: number): number {
+    return e.isBoss ? bossHit(true, INSTAKILL) : e.health + e.armor + extra;
   }
 
   private stepInfantry(entry: ActiveScramble, dt: number): void {
@@ -559,10 +697,7 @@ export class ScrambleChip {
         } else {
           e.yaw += dt * 4.5;
         }
-        if (entry.grenadeMesh) {
-          entry.grenadeMesh.position.copy(e.center).add(new THREE.Vector3(Math.sin(e.yaw) * 0.35, 0.55, Math.cos(e.yaw) * 0.35));
-          entry.grenadeMesh.scale.setScalar(1 + 0.35 * Math.sin(entry.elapsed * 28));
-        }
+        if (entry.grenadeMesh) this.holdGrenade(entry, e);
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
           this.ctx.combat.explode(e.center.clone(), {
@@ -575,11 +710,11 @@ export class ScrambleChip {
           });
           if (e.alive) {
             this.ctx.enemies.applyDamage(e, {
-              amount: e.health + e.armor + 100,
+              amount: this.lethal(e, 100),
               type: 'explosive',
               source: 'scramble_grenade',
               point: e.center.clone(),
-              dir: new THREE.Vector3(0, 1, 0),
+              dir: _up.clone(),
               force: 18,
             });
           }
@@ -593,12 +728,14 @@ export class ScrambleChip {
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
           this.ctx.audio.play('enemy_pistol', { position: e.center });
+          _shot.copy(e.center);
+          _shot.y += 0.6;
           this.ctx.enemies.applyDamage(e, {
-            amount: e.health + e.armor + 250,
+            amount: this.lethal(e, 250),
             type: 'bullet',
             source: 'scramble_pistol',
             region: 'head',
-            point: e.center.clone().add(new THREE.Vector3(0, 0.6, 0)),
+            point: _shot.clone(),
             dir: new THREE.Vector3(Math.sin(e.yaw), 0.1, Math.cos(e.yaw)),
             force: 12,
           });
@@ -660,7 +797,7 @@ export class ScrambleChip {
             type: 'shock',
             source: 'scramble_panic',
             point: e.center.clone(),
-            dir: new THREE.Vector3(0, -1, 0),
+            dir: _down.clone(),
             force: 4,
           });
         }
@@ -706,7 +843,7 @@ export class ScrambleChip {
       case 'aircraft_kamikaze': {
         // Dive straight into the locked enemy tank (or enemy cluster) and detonate in a massive fireball!
         const tgt = entry.kamikazeTarget;
-        const aimPos = tgt && ('alive' in tgt ? tgt.alive : true)
+        const aimPos = tgt && tgt.alive
           ? tgt.position
           : (this.nearestHostileEnemy(v.position, -1, 140)?.position ?? _pos.set(v.position.x, 0, v.position.z));
         _dir.copy(aimPos).sub(v.position);
@@ -726,13 +863,9 @@ export class ScrambleChip {
             kind: 'rocket',
             scale: 2.0,
           });
-          // Destroy the kamikaze aircraft and heavily damage the impacted tank if present.
-          v.health = 0;
-          v.alive = false;
-          if (tgt && 'parts' in tgt && tgt.alive) {
-            tgt.health = Math.max(0, tgt.health - 450);
-            if (tgt.health <= 0) tgt.alive = false;
-          }
+          // The aircraft goes down for real (its wreck and kill come from its own destroy), and the tank it hit takes the ram.
+          v.take(v.health + 1, null, 'scramble_kamikaze', impact);
+          if (tgt && 'parts' in tgt && tgt.alive) tgt.take(450, null, 'scramble_kamikaze', impact);
         }
         break;
       }
@@ -745,7 +878,10 @@ export class ScrambleChip {
     if (entry.enemy) {
       const head = entry.enemy.char?.bones?.[B.head];
       if (head) head.getWorldPosition(h.position);
-      else h.position.copy(entry.enemy.center).add(new THREE.Vector3(0, 0.72, 0));
+      else {
+        h.position.copy(entry.enemy.center);
+        h.position.y += 0.72;
+      }
       h.position.y += 0.22;
     } else if (entry.vehicle) {
       h.position.copy(entry.vehicle.center);
@@ -755,37 +891,39 @@ export class ScrambleChip {
     h.rotation.z = Math.sin(this.pulseClock * 18) * 0.25;
   }
 
-  /** Live scrambled unit statuses (for `TagHud` badges & overhead subtitle-only lines). */
+  /** Live scrambled unit statuses (for `TagHud` badges & overhead subtitle-only lines). Pooled: valid until the next call. */
   readScrambled(): readonly ScrambledStatus[] {
     const out = this.statusList;
     out.length = 0;
     for (const entry of this.active.values()) {
-      if (entry.done) continue;
-      const headPos = new THREE.Vector3();
+      if (entry.done || out.length >= this.statusPool.length) continue;
+      const slot = this.statusPool[out.length]!;
+      const headPos = slot.headPos;
       if (entry.enemy) {
         const bone = entry.enemy.char?.bones?.[B.head];
         if (bone) bone.getWorldPosition(headPos);
-        else headPos.copy(entry.enemy.center).add(new THREE.Vector3(0, 0.75, 0));
+        else {
+          headPos.copy(entry.enemy.center);
+          headPos.y += 0.75;
+        }
       } else if (entry.vehicle) {
         headPos.copy(entry.vehicle.center);
         headPos.y += entry.vehicle.def.roof + 0.8;
       }
-      out.push({
-        uid: entry.uid,
-        targetKind: entry.targetKind,
-        outcome: entry.outcome,
-        badge: SCRAMBLE_BADGE[entry.outcome],
-        line: entry.line,
-        lineRemaining: entry.lineRemaining,
-        headPos,
-      });
+      slot.uid = entry.uid;
+      slot.targetKind = entry.targetKind;
+      slot.outcome = entry.outcome;
+      slot.badge = SCRAMBLE_BADGE[entry.outcome];
+      slot.line = entry.line;
+      slot.lineRemaining = entry.lineRemaining;
+      out.push(slot);
     }
     return out;
   }
 
   reset(): void {
     for (const entry of this.active.values()) {
-      if (entry.enemy) entry.enemy.scriptedNpc = false;
+      if (entry.enemy && !entry.visual) entry.enemy.scriptedNpc = entry.wasScripted;
       this.disposeVisuals(entry);
     }
     this.active.clear();
