@@ -15,7 +15,7 @@ import { breaking, revenge, tickOutcomes } from './outcomes';
 import { FAKE_RANGE, FUMBLE_SECONDS, plotting } from '../flight';
 import { HABIT_AT, PlayerMemory, rememberPlayer } from './memory';
 import { Offers } from './offers';
-import { BLACKLISTED_VOICES, VOICE_COUNT, VOICES } from './voices';
+import { BLACKLISTED_VOICES, STAND_IN, VOICED, VOICED_SLOTS, VOICE_COUNT, VOICES, clipFor, clipKey } from './voices';
 import { ACE_VOICES, ROLE_VOICE_POOLS, cutAir, makeAirSpeaker, resetAirRadio, sayAir, type AirCrewRole } from './airRadio';
 import { VehicleChatter } from './vehicles';
 import * as THREE from 'three';
@@ -797,6 +797,55 @@ describe('one voice per man, for life', () => {
     }
     expect(personal).toBeGreaterThan(10);
     expect(said.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('plays a clip only for the words said: a stand-in for {to} and {range}, never another number or place', () => {
+    const at = (id: string) => RULES.findIndex(r => r.id === id);
+    const gear = at('ch.garrison.gearCount.g.1');
+    const lie = at('ch.garrison.captiveLie.h.1');
+    const report = RULES.findIndex(r => r.text.includes('{to}') && r.text.includes('{range}'));
+    expect(STAND_IN).toEqual(new Set(['to', 'range']));
+    const keep = new Set(VOICED.clips);
+    try {
+      VOICED.clips.clear();
+      VOICED.clips.add(`${RULES[gear]!.id}~three.t2`);
+      VOICED.clips.add(`${RULES[lie]!.id}~court.t2`);
+      expect(clipFor(gear, { count: 'three' }, 0)).toBe(`${RULES[gear]!.id}~three.t2`);
+      expect(clipFor(gear, { count: 'six' }, 0)).toBeNull();
+      expect(clipFor(lie, { place: 'court' }, 0)).toBe(`${RULES[lie]!.id}~court.t2`);
+      expect(clipFor(lie, { place: 'tyres' }, 0)).toBeNull();
+      const lean = clipKey(report, { to: 'All units', range: '50 metres', cardinal: 'north', squad: 'Alpha', clock: "1 o'clock", count: 'one' });
+      VOICED.clips.add(`${lean}.t3`);
+      expect(clipFor(report, { to: 'Bravo', range: '120 metres', cardinal: 'north', squad: 'Alpha', clock: "1 o'clock", count: 'one' }, 1)).toBe(`${lean}.t3`);
+    } finally {
+      VOICED.clips.clear();
+      for (const c of keep) VOICED.clips.add(c);
+    }
+  });
+
+  it('ships clips only for words the game can say: each blank\'s value from slots.json or the row\'s own values, none for a text-only row', () => {
+    const clips = (JSON.parse(readFileSync('public/audio/chatter/manifest.json', 'utf8')) as { clips: string[] }).clips;
+    const byId = new Map(RULES.map(r => [r.id, r]));
+    const SLOT = /\{(\w+)\}/g;
+    let checked = 0;
+    for (const c of clips) {
+      const base = c.slice(0, c.lastIndexOf('.'));
+      const [id, vals] = base.split('~') as [string, string | undefined];
+      const r = byId.get(id);
+      if (!r) continue;
+      expect(r.voiced, c).not.toBe(false);
+      const keys = [...new Set([...r.text.matchAll(SLOT)].map(m => m[1]!))].sort();
+      if (keys.length === 0) { expect(vals, c).toBeUndefined(); continue; }
+      // Values may hold '-' themselves (north-east): walk the key blank by blank over each blank's allowed spellings.
+      const allowed = keys.map(k => (r.values?.[k] ?? VOICED_SLOTS[k] ?? []).map(v => v.replace(/\s+/g, '')));
+      const ok = (i: number, rest: string): boolean => i === keys.length - 1
+        ? allowed[i]!.includes(rest)
+        : allowed[i]!.some(v => rest.startsWith(`${v}-`) && ok(i + 1, rest.slice(v.length + 1)));
+      expect(ok(0, vals!), c).toBe(true);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(1000);
+    for (const r of RULES) if (r.values) for (const k in r.values) expect(r.text.includes(`{${k}}`), r.id).toBe(true);
   });
 
   it('ships a personality row\'s clips only in its own voice', () => {

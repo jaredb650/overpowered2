@@ -5,10 +5,12 @@
  *
  * A clip is `<row id>[~<slot values>].<voice>.<ext>` under `audio/chatter/`, listed in `manifest.json` there. Slot values are the
  * row's blanks in key order, spaces taken out, joined by '-': `ch.garrison.manDown.buddy.1~Patch.t2.mp3`. Only the values the voice
- * pass rendered exist (`VOICED_SLOTS`); for the blanks it rendered one value of (`{to}`, `{range}`), the take with that value stands in.
+ * pass rendered exist (`VOICED_SLOTS`, slots.json); for the blanks it rendered one value of (`STAND_IN`: `{to}`, `{range}`), the take
+ * with that value stands in.
  * A line with no take stays text. No three.js here, and nothing talks to ElevenLabs.
  */
 import { RULES } from './lines';
+import slotData from './slots.json';
 
 /**
  * File suffixes for recorded chatter takes.
@@ -66,12 +68,17 @@ export const VOICE_INDEX: Readonly<Record<VoiceSuffix, number>> = {
   tchief: 13,
 };
 
-/** What the voice pass renders for each blank. {dead} and {buddy} are nicknames, the names buddies use. */
-export const VOICED_SLOTS: Readonly<Record<string, readonly string[]>> = {
-  to: ['All units'],
-  range: ['50 metres'],
-  count: ['one', 'two'],
-};
+/**
+ * What the voice pass renders for each blank (`slots.json`, which the generator reads too). {dead} and {buddy} are nicknames, the
+ * names buddies use. A row may narrow or widen a blank with its own `values` (lines.json); only the clips on disk count in the end.
+ */
+export const VOICED_SLOTS: Readonly<Record<string, readonly string[]>> = slotData.values;
+
+/**
+ * Blanks the pass rendered with one value that stands in for any other ({to}, {range}: the line means the same). Every other blank
+ * needs its exact value: "three" never plays the "one" clip, and a place never another place's; without it the line is text.
+ */
+export const STAND_IN: ReadonlySet<string> = new Set(slotData.standIn);
 
 /** The clips that exist, and their file type. Filled once from the manifest; empty means text only. */
 export const VOICED = { clips: new Set<string>(), ext: 'mp3' };
@@ -87,16 +94,23 @@ export function clipKey(row: number, slots: Readonly<Record<string, string>>): s
 }
 
 /**
- * The file for this line in this voice, or null if there is none. Tries the words as said, then with the blanks the pass rendered only
- * one value of swapped for that value.
+ * The file for this line in this voice, or null if there is none. Tries the words as said, then with the stand-in blanks ({to},
+ * {range}) swapped for the one value the pass rendered.
  */
 export function clipFor(row: number, slots: Readonly<Record<string, string>>, voice: number): string | null {
   const v = VOICES[voice];
   if (row < 0 || !v) return null;
   const exact = `${clipKey(row, slots)}.${v}`;
   if (VOICED.clips.has(exact)) return exact;
-  const lean: Record<string, string> = { ...slots };
-  for (const k in VOICED_SLOTS) if (lean[k] !== undefined && !VOICED_SLOTS[k]!.includes(lean[k]!)) lean[k] = VOICED_SLOTS[k]![0]!;
+  let lean: Record<string, string> | null = null;
+  for (const k of STAND_IN) {
+    const said = slots[k];
+    const one = VOICED_SLOTS[k]?.[0];
+    if (said === undefined || one === undefined || said === one) continue;
+    lean ??= { ...slots };
+    lean[k] = one;
+  }
+  if (!lean) return null;
   const near = `${clipKey(row, lean)}.${v}`;
   return VOICED.clips.has(near) ? near : null;
 }

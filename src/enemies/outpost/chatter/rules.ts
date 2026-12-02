@@ -72,6 +72,13 @@ export interface ChatterRule {
    * the garrison's rows but never these: it has no Council.
    */
   council?: boolean;
+  /**
+   * For the voice pass only: the values its blanks are rendered with where the call site produces others than slots.json's (a
+   * gear count says three, six, ten, fifteen or twenty). The game looks a clip up by the words said, whatever this says.
+   */
+  values?: Readonly<Record<string, readonly string[]>>;
+  /** False: never voiced, the line is text only (a prisoner's tell with squad, count and place has tens of thousands of forms). */
+  voiced?: boolean;
 }
 
 export interface ChatterFacts {

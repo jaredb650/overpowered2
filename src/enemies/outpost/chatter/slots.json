@@ -1,0 +1,145 @@
+{
+  "_doc": "The values the voice pass renders for each blank of a chatter row (src/enemies/outpost/chatter/voices.ts VOICED_SLOTS and tools/voice/chatter-breeze.py both read this file, so the game's clip names and the generator's plan are the same list). A row may narrow or widen a blank to what its call site really produces with its own `values` field in lines.json; a row with `\"voiced\": false` is text only. `standIn` blanks were rendered with one value that stands in for any other (the line means the same); every other blank needs a clip with its exact value, else the line stays text. `place` is the zone names of the Endless Humans maps (Killhouse, the Office), lower case, as prisoners.ts says them; a place on another map stays text.",
+  "standIn": [
+    "to",
+    "range"
+  ],
+  "values": {
+    "dead": [
+      "Brick",
+      "Patch",
+      "Spark",
+      "Kid",
+      "Ghost",
+      "Wall",
+      "Buck",
+      "Moth",
+      "Tick",
+      "Lucky",
+      "Gravel",
+      "Ace"
+    ],
+    "buddy": [
+      "Brick",
+      "Patch",
+      "Spark",
+      "Kid",
+      "Ghost",
+      "Wall",
+      "Buck",
+      "Moth",
+      "Tick",
+      "Lucky",
+      "Gravel",
+      "Ace"
+    ],
+    "clock": [
+      "1 o'clock",
+      "2 o'clock",
+      "3 o'clock",
+      "4 o'clock",
+      "5 o'clock",
+      "6 o'clock",
+      "7 o'clock",
+      "8 o'clock",
+      "9 o'clock",
+      "10 o'clock",
+      "11 o'clock",
+      "12 o'clock"
+    ],
+    "squad": [
+      "Alpha",
+      "Bravo",
+      "Charlie",
+      "Delta",
+      "Echo",
+      "Foxtrot",
+      "Golf",
+      "Hotel"
+    ],
+    "lost": [
+      "Alpha",
+      "Bravo",
+      "Charlie",
+      "Delta",
+      "Echo",
+      "Foxtrot",
+      "Golf",
+      "Hotel"
+    ],
+    "cardinal": [
+      "north",
+      "north-east",
+      "east",
+      "south-east",
+      "south",
+      "south-west",
+      "west",
+      "north-west"
+    ],
+    "count": [
+      "one",
+      "two"
+    ],
+    "range": [
+      "50 metres"
+    ],
+    "to": [
+      "All units"
+    ],
+    "room": [
+      "TYRES",
+      "LANES",
+      "CRATES",
+      "STREET",
+      "SANDBAGS",
+      "PLYWOOD",
+      "TILES",
+      "PLANT",
+      "COURT",
+      "RING",
+      "YARD"
+    ],
+    "place": [
+      "court",
+      "ring",
+      "tyres",
+      "lanes",
+      "crates",
+      "street",
+      "sandbags",
+      "plywood",
+      "tiles",
+      "plant",
+      "yard",
+      "server room",
+      "copy room",
+      "stairs",
+      "lift lobby",
+      "supply",
+      "corridor",
+      "break room",
+      "records",
+      "waiting",
+      "lobby",
+      "cubicles",
+      "director",
+      "print room",
+      "it",
+      "executive",
+      "meeting a",
+      "meeting b",
+      "open office",
+      "lift shaft",
+      "skybridge",
+      "car park",
+      "car park roof",
+      "roof",
+      "service yard",
+      "loading lane",
+      "alley",
+      "plaza",
+      "east lane"
+    ]
+  }
+}
