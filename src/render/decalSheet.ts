@@ -69,9 +69,10 @@ export type ArmourMark = (typeof ArmourMark)[keyof typeof ArmourMark];
 /**
  * How the decal shader treats a cell. `Mark`: a picture, albedo and coverage as stored. `Blood`: liquid. `Run`: a run
  * down a wall, drawn in the shader. `Grow`: blood that spreads to its outline over a few seconds (a pool). `Floor`: a tile of
- * old dried blood (`BloodMap`), its "cell" the tile's number.
+ * old dried blood (`BloodMap`), its "cell" the tile's number. `ScorchFloor`: a tile of the char map (`ScorchMap`). `Crater`: a
+ * blast's mark, its "cell" a picture on the crater atlas (`craterAtlas.ts`), not on this sheet.
  */
-export const Flag = { Mark: 0, Blood: 1, Run: 2, Grow: 3, Floor: 4, ScorchFloor: 5 } as const;
+export const Flag = { Mark: 0, Blood: 1, Run: 2, Grow: 3, Floor: 4, ScorchFloor: 5, Crater: 6 } as const;
 export type Flag = (typeof Flag)[keyof typeof Flag];
 
 /**

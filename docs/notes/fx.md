@@ -329,3 +329,70 @@ is the gore's, not the effect's). One fuel-air bomb 17.3 / 23 / 66 (before: 17.6
 The thin wall (2026-12-02), same scene, three runs each, old and new build in turn: four thermobaric rockets 17.2 to 17.4 ms
 average, 20 to 22 at the 95th percentile, 71 to 84 worst (old: 17.2 to 17.4, 21 to 21.5, 81 to 87).
 
+
+## Craters (2026-12-02)
+
+Every blast leaves a mark sized to it, on the surface it struck, drawn from a texture atlas of pictures generated with
+ChatGPT's image tool (the first AI-made texture in the game, with the owner's approval; `docs/CREDITS.md`). Proposal and
+what came of it: `docs/proposals/explosion-craters.md`.
+
+**Where it happens.** `fx/recipes/craters.ts` → `blastMark(ctx, position, radius, kind, normal?)`, called once by the
+`explosion` recipe (so by every `Combat.explode`, every `fx.explosion`, and on every co-op screen from the explosions it
+already draws: `net/world/booms.ts`, cosmetic blasts) and by the nuke recipe. A blast that struck a wall or ceiling (a
+`normal` with y under 0.7) is marked on that face, found again with one ray from half a metre off it; anything else on the
+ground under it, one ray down as far as 0.75 of its radius (nothing in open air). A blast off the ground marks it less: a
+tier down from a third of the way up, and up to 45 % narrower. Blasts under 3 m radius (a hellfire round) and acid keep the
+old small `scorch` decal; so does a renderer without craters. The old extra marks laid beside the recipe's are gone: the
+floor char `Combat.blast` stamped (`ScorchMap`, still fed by fire), the barrel's and breakable's scorch and char, the AC-130's
+105 crack and bomb scorch, the airstrike finale's scorch, the nuke's centre scorch and crack, the Commander's mortar and
+boss mortar scorches; `megaBlast` and the Defense shells call `blastMark` themselves (a second mark on the same spot
+refreshes the first, so a landing that also explodes leaves one).
+
+**Tiers** (`craterTier`, `craterWidth`; mark width, the quad is 1.3 times it since the pictures' soot fades over their
+outer part):
+
+| Tier | Mark | Drawn for | Who |
+|---|---|---|---|
+| grenade | 2.2 m | radius under 6.5 m | frags (4), launched grenades (5.5), small enemy and Commander blasts |
+| rocket | 4 m | under 11 m | rockets (8), satchels (10.5), barrels (7), thermobaric rockets (always: wide burn, 1.4 times wider, no bowl) |
+| shell | 7 m | under 18 m, or any `howitzer` | every 105 (shoulder 13.5, AC-130 12, mech, TIAMAT, batteries), fuel tanks (13), plasma at most this |
+| bomb | 12 m | under 40 m, or any `thermobaric` | airstrike finale (20), AC-130 bomb (28), fuel-air bombs, `megaBlast` (30) |
+| huge | 36 m | 40 m and up, or `nuke` | the nuke |
+
+Width grows with the radius inside a tier (square root, 0.75 to 1.3 times), then a random 0.9 to 1.1.
+
+**Picture set** (`craterSet`): on a floor the surface kind picks `dirt`, `metal` (also `grate`, `armor`) or `concrete`
+(everything else); on a wall or ceiling a soot splash (`wall`, four pictures for every tier), or the metal set on metal.
+Two pictures per tier per floor set, a random one, turned at random and mirrored at random.
+
+**The pool** (`render/craters.ts`, `CraterPool`, pure and tested): the decal buffer's `crater` ring (128 slots, second
+from the bottom: over the char tiles, under old blood, burns, stains and holes). The cap is the quality preset's `craters`:
+32 / 64 / 96 / 128 on Low / Medium / High / Ultra. An eighth of it (at least 2) is kept for marks fading out: once the rest
+is full each new mark starts the oldest fading over 3 s, and its slot is free when it is gone. If every slot is still
+fading, a grenade or rocket mark is skipped; a shell, bomb or nuke takes the slot that has faded furthest. A mark landing
+within a third of a mark's width of one already on the same face (normals within 25 degrees, 0.6 m off its plane at most)
+refreshes it: it is the newest again, its embers relight, and it grows to the bigger tier and width of the two. No slot is
+allocated after load; the ring is sent to the GPU whole (at most 128 x 80 bytes) only on a frame a mark was laid or a fade
+ended.
+
+**Drawing** (`decalShader.glsl.ts`, kind 6): the same one instanced draw as every decal, the same depth test against the
+floor (a crater is cut at ledges and corners like any decal; it is allowed a step of 1.2 % of its width, so a 36 m mark
+lies over ground that is not quite flat). The picture's colour is brought down to sit in the world (20 % toward grey,
+times 0.7: the pictures are lit photographs, brighter and warmer than the game's albedo). Relief comes from the
+picture's own shading (two extra taps), so a light moving over a crater moves its rim. Shell, bomb and nuke marks (and
+thermobaric and hellfire ones at 0.8) glow for 2.2 s: scattered coals in the dark soot near the middle, yellow-orange
+cooling to dull red.
+
+**The atlas** (`tools/craters/pack.py`, Python with Pillow and numpy; sources in `tools/out/craters/src`, not in git):
+34 pictures (5 tiers x 3 floor sets x 2, and 4 wall splashes) in a grid of 256 px cells, 8 x 6: nuke marks 512 px, grenade
+marks 128, the rest 256. Each is cleaned (a light halo round a mark is darkened to soot), cropped square round the mark,
+scaled with premultiplied alpha and its colour bled out under the clear part, so mips do not fringe. Files:
+`public/assets/fx/craters.webp` 2048 x 1536, 975 KB, High and Ultra; `craters-low.webp` 1024 x 768, 302 KB, Low and Medium.
+One is downloaded, by the saved quality, decoded off the main thread (`ImageBitmapLoader`) and uploaded with mips before
+the first blast (`Renderer.loadCraterAtlas`); video memory 16 MB with mips, 4 MB on Low and Medium. Until it arrives a
+mark is not seen. `src/render/craterAtlas.ts` is written by the script. Contact sheet: `tools/craters/pack.py` writes
+`tools/out/craters/contact.png`.
+
+**Proof:** `tools/scripts/craters-proof.mjs` (scenes `rocket`, `wall`, `metal`, `shell`, `bomb`, `field`, `perf`); tests in
+`src/render/craters.test.ts` (tier mapping, widths, glow, sets, atlas layout, cap per quality, fade order, skip and steal,
+refresh, limit change, the buffer writes and no allocation).

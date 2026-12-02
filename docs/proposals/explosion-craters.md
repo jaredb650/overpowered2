@@ -1,5 +1,24 @@
 # Let explosions leave a mark
 
+## Built (2026-12-02)
+
+Built on branch `craters`; the system as it stands is described in `docs/notes/fx.md`, "Craters". What changed from the
+plan below:
+
+- **Pictures, not marks generated at load.** The owner allowed AI-made textures for this: 34 pictures made with ChatGPT's
+  image tool (5 tiers x concrete, dirt, metal x 2, and 4 wall splashes), packed into one WebP atlas (975 KB; 302 KB at half
+  size for Low and Medium; 16 MB / 4 MB of video memory). Not drawn on `decalSheet.ts`.
+- **Widths** as planned (2.2, 4, 7, 12, 36 m), tier by kind and radius (`fx/recipes/craters.ts`).
+- **Placement:** the struck face when the blast has a wall or ceiling normal, else one ray down, nothing in open air, a
+  smaller mark the higher the blast. Clipped at ledges and corners by the decals' own depth test. No short check sideways
+  for a blast without a normal beside a wall: it marks the floor.
+- **Caps** 32 / 64 / 96 / 128 as planned, an eighth kept for fading (3 s), small marks skipped when full, repeat hits
+  refresh. Ember glow on shell tier and up for 2.2 s.
+- **Not built:** a real dent and rim in the ground, pooled debris left in craters, partial-overlap "keep the stronger
+  darkening" (overlapping marks simply blend), the `sandbox/decals.ts` comparison page (`tools/scripts/craters-proof.mjs`
+  drives real blasts instead), a ceiling, corner, slope, barrel-chain and two-screen co-op proof (co-op needs no code: every
+  screen draws its own from the explosions it already draws).
+
 ## What players get today
 
 On `origin/dev` (`b3b1fbcf`), blasts can leave flat burns and cracks. The shared `fx/recipes/explosions.ts` → `explosion` puts a scorch on a nearby floor first, even on a direct wall hit. A wall or ceiling gets that scorch only if the floor check loses and the blast has a surface normal. `weapons/Combat.ts` → `blast` separately stamps floor char for blasts of radius 3.5 m or more, except acid and replays that only draw the blast or affect the local player. This helps explain why a wall can look clean after the smoke clears. Paths below are under `src/`.

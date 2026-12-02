@@ -43,7 +43,6 @@ const MAX_SHELLS = 8;
 
 const _a = new THREE.Vector3();
 const _sky = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
 
 type Stage = 'idle' | 'lasing' | 'flight' | 'smoke' | 'reload';
 
@@ -292,6 +291,5 @@ export class Mortars {
     // Co-op: the shell comes down on every screen (its blast is the usual `boom`).
     ctx.coop?.world?.warnings.strike(s.point, 0);
     this.c.boom(s.point, SHELL_RADIUS, SHELL_DAMAGE, this.cause);
-    ctx.render.decals.add('scorch', s.point, _up, SHELL_RADIUS * 0.5, rand(0, TAU));
   }
 }

@@ -831,8 +831,6 @@ export class Breakables {
     if (b.fire) {
       fx.explosion(c, { radius: b.radius, kind: 'barrel', scale: b.scale });
       render.lights.flash(c, 0xff8a30, b.flash, b.radius * 2.4, 0.3 + b.scale * 0.15);
-      render.decals?.add('scorch', _w.copy(p.p), UP, b.radius * 0.5);
-      render.decals?.stampScorchFloor?.(p.p.x, p.p.y, p.p.z, b.radius * 0.55, 0.9, false);
       if (!this.net?.guest) {
         this.ctx.world?.objects?.fire?.spillFuel(p.p, UP, Math.min(1.6, b.radius * 0.35), 'oil', 0.6);
       }

@@ -19,6 +19,7 @@ import { CG, type Ctx, type DamageInfo, type PlayOptions, type RayHit } from '..
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import { clamp, lerp, rand, TAU } from '../../core/math';
 import { MegaBlastVisualPool, type MegaBlastVisualFrame } from './megaBlastWave';
+import { blastMark } from './craters';
 
 export interface MegaBlastOptions {
   /** Damage source name for kill feed / telemetry. Defaults to `'wireBomb'`. */
@@ -348,10 +349,13 @@ class MegaBlastRunner {
     this._pos.set(at.x, Math.max(at.y, floorY) + 4 * s, at.z);
     c.render?.lights?.flash?.(this._pos, 0xff7b24, 95 * s, 85 * s, 1.55);
 
-    // Scorch & crack decals at ground zero.
-    this._pos.set(at.x, floorY + 0.03, at.z);
-    c.render?.decals?.add?.('scorch', this._pos, UP, 22 * s, rand(0, TAU));
-    c.render?.decals?.add?.('crack', this._pos, UP, 14 * s, rand(0, TAU));
+    // The crater at ground zero (craters.ts): a bomb's.
+    this._pos.set(at.x, floorY + 0.5, at.z);
+    if (!blastMark(c, this._pos, 30 * s, 'finisher')) {
+      this._pos.y = floorY + 0.03;
+      c.render?.decals?.add?.('scorch', this._pos, UP, 22 * s, rand(0, TAU));
+      c.render?.decals?.add?.('crack', this._pos, UP, 14 * s, rand(0, TAU));
+    }
 
     // Initial spark & ember burst + thermal shimmer over ground zero (no full-screen white-out!).
     c.fx?.sparks?.(at, UP, Math.min(80, Math.round(48 * s)), 0xffe29a);
