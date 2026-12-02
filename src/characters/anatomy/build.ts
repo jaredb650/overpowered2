@@ -544,7 +544,7 @@ function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, c
         const taper = mix(0.68, 1, Math.min(1, (t + 0.1) * 2));
         path.push([side * s.halfX * CAGE_FIT * taper * Math.cos(angle), y, cz + rz * Math.sin(angle)]);
       }
-      g.tube(path, (_t, k) => (k === 0 ? 0.006 * scale : k === steps + 1 ? 0 : 0.0082 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB, 0.7);
+      g.tube(path, (_t, k) => (k === 0 ? 0.006 * scale : k === steps + 1 ? 0 : 0.0075 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB, 0.7);
     }
   }
   const s = sliceAt(slices, y0, y1, mix(top, bottom, 0.4));
@@ -963,18 +963,21 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
 
     // Collar bone, breast bone to shoulder. It is what a chest wound high up finds.
     const collarFrom: V3 = [0.02 * side * scale, neck[1] - 0.04 * scale, (sliceAt(slices, y0, y1, neck[1] - 0.05 * scale).front) * CAGE_FIT];
-    g.tube([collarFrom, add(collarFrom, sub(shoulder, collarFrom), 0.5), shoulder], (_t, i) => (i === 2 ? 0 : 0.0095 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB);
+    g.tube([collarFrom, add(collarFrom, sub(shoulder, collarFrom), 0.5), shoulder], (_t, i) => (i === 2 ? 0 : 0.009 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB);
 
     const armR = measure.flesh[upper]!;
     const foreR = measure.flesh[fore]!;
     const thighR = measure.flesh[thigh]!;
     const shinR = measure.flesh[shin]!;
-    // Bones that read: thicker than life, a little, as everything here is.
-    const humerus = Math.max(armR * 0.36, 0.0155 * scale);
-    const forearmBone = Math.max(foreR * 0.25, 0.0098 * scale);
-    const femur = Math.max(thighR * 0.27, 0.021 * scale);
-    const tibia = Math.max(shinR * 0.4, 0.019 * scale);
-    const fibula = tibia * 0.52;
+    // Skinny bones, as thick at the middle of the shaft as the inner body before 2 Dec 2026 drew them (the owner's
+    // choice): its shafts were 0.22, 0.14, 0.2, 0.24 and 0.1 of the flesh radius, and a shaft here is 0.86 of `r` at
+    // its waist, so `r` is that over 0.86. The knobbed ends scale with it.
+    const WAIST = 0.86;
+    const humerus = armR * 0.22 / WAIST;
+    const forearmBone = foreR * 0.14 / WAIST;
+    const femur = thighR * 0.2 / WAIST;
+    const tibia = shinR * 0.24 / WAIST;
+    const fibula = shinR * 0.1 / WAIST;
 
     sleeve(g, shoulder, elbow, armR * 0.98, humerus, upper, upperArmForm(outA), [1, 0, 0], 0.3);
     sleeve(g, elbow, wrist, foreR * 0.98, forearmBone * 1.9, fore, foreArmForm(outA), [1, 0, 0], t => 0.45 + 0.5 * t);

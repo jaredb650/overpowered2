@@ -281,11 +281,11 @@ thickness, the head's box for the skull, the hand's and the boot's for theirs).
 
 | Part | What it is now |
 |---|---|
-| Limb bones | Thicker than life: humerus 0.36 of the arm's flesh radius (at least 15.5 mm), forearm pair 0.25 each, femur 0.27, shin bone 0.4 (at least 19 mm) with its sharp front edge, the thin one behind it half that. Knobbed, flared ends that round off; a knee cap |
+| Limb bones | Skinny, as thick as the old inner body's (the owner's choice, 2 Dec 2026): at the middle of the shaft the humerus is 0.22 of the arm's flesh radius, the forearm pair 0.14 each, the femur 0.2, the shin bone 0.24 with its sharp front edge, the thin one behind it 0.1 (`r` in `longBone` is these over 0.86, the shaft's waist). On the Husk that is a humerus 20 mm across, femur 31 mm, shin bone 20 mm (stage 1 first drew them 28, 36 and 33 mm). Knobbed, flared ends that round off, scaled with the shaft; a knee cap the same |
 | Muscle | A sleeve a segment with its own form (biceps and triceps, a forearm that narrows to a flat wrist, quads, a calf that is all at the back and ends in a tendon), rings every 2 cm; fibres run along the limb (`aFibre`), pale tendon at the ends |
 | Skull | One sculpted surface: brain case, brow, two sockets sunk 3.6 cm and dark inside, the nose's opening, cheek bones and the hollows under them, upper jaw. A separate lower jaw (body, chin, a blade up to each ear), 14 teeth a row, eyes, and 5.5 mm of flesh over all but the eyes, the nose and the teeth. All on the head bone, so `standIn` and `fold` (the partial heads of `src/gore/stumps/`) take it away with the head's skin |
 | Hands, feet | Wrist bones, four palm bones, three joints a finger and a thumb, clawed; heel, arch, five long bones and toes. One pose for every body (the rig has no finger bones) |
-| Trunk | As before (ribs, spine, pelvis, organs), ribs a little thicker, the breast bone a flat blade |
+| Trunk | As before (ribs, spine, pelvis, organs; rib radius 7.5 mm and collar bone 9 mm, as the old inner body had them), the breast bone a flat blade |
 
 Every vertex also carries where it goes when its flesh is drawn in to the bone (`aIn`) and how thin the flesh is there
 (`aFibre.z`). The first is the taper at the end of a stripped band and the shrink of charred muscle; the second is where
