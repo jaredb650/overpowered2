@@ -72,7 +72,8 @@ describe('Lane A rifle mod viewmodels', () => {
     expect(vertexCount(part!), `${weapon}.${modId} vertices`).toBeGreaterThan(24);
 
     if (look!.hides) {
-      expect(def.model.parts[look!.hides], `${weapon}.parts.${look!.hides}`).toBeDefined();
+      const hidden = typeof look!.hides === 'string' ? [look!.hides] : look!.hides;
+      for (const h of hidden) expect(def.model.parts[h], `${weapon}.parts.${h}`).toBeDefined();
     }
     if (look!.moves) {
       expect(def.model.parts[look!.moves.part], `${weapon}.parts.${look!.moves.part}`).toBeDefined();

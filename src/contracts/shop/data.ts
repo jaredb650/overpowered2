@@ -408,6 +408,18 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 850, wave: 6,
     lore: 'A compensator for the Ultramag. The gas leaves through the top, so the muzzle stays down and the next round leaves sooner. Procurement asked where the gas goes. Up, it was told, and filed it.',
   },
+  ultramagSlide: {
+    price: 800, wave: 4,
+    lore: 'A competition-milled Ultramag slide with angled lightning cuts over a fluted match barrel. Reciprocates in nearly half the time so your trigger finger sets the ceiling. Incompatible with the Hyper Mag Rebarrel.',
+  },
+  ultramagTrigger: {
+    price: 650, wave: 3,
+    lore: 'A flat skeletonized race trigger with a razor-short reset for the Ultramag. Stacks with the lightened slide, laser module and compensator to turn a heavy magnum into a hair-trigger competition gun.',
+  },
+  ultramagHyper: {
+    price: 1750, wave: 8,
+    lore: 'Rebuilds the Ultramag\'s entire upper into a brutalist cyber-magnum hand cannon firing overpressure .50-class thunderclaps through an expanding fire ring. Slower to cycle, violent in the wrist, and sends bodies cartwheeling across the room.',
+  },
   // The katana's energy blade (weapons/melee/data.ts ENERGY): late, dear, and the katana is issued, so everyone can fit it.
   swordEnergy: {
     price: 2200, wave: 12,

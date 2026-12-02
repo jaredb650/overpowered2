@@ -218,3 +218,59 @@ describe.each(DIALS)('the master force dial, tempo %s', dial => {
     expect(none).toBeLessThan(1.3);
   });
 });
+
+describe('Hyper Mag Rebarrel ragdoll fling & localized shoulder twist', () => {
+  it('flings a torso-hit body dramatically farther than stock Ultra Mag and twists violently on a shoulder hit', async () => {
+    const { moddedDef } = await import('../weapons/mods');
+    const stock = WEAPONS.ultramag;
+    const hyper = moddedDef('ultramag', new Set(['ultramagHyper']));
+
+    // Stock Ultra Mag chest kill vs Hyper Mag chest kill.
+    gore.clear();
+    const cStock = spawn();
+    const sStart = hips(cStock);
+    gore.ragdoll(cStock, { impulses: [{ bone: B.chest, point: new THREE.Vector3().setFromMatrixPosition(cStock.bones[B.chest]!.matrixWorld), impulse: v(0, 0, -stock.force) }] });
+    run(240);
+    const stockThrown = flat(hips(cStock), sStart);
+
+    gore.clear();
+    const cHyper = spawn();
+    const hStart = hips(cHyper);
+    gore.ragdoll(cHyper, {
+      impulses: [{
+        bone: B.chest,
+        point: new THREE.Vector3().setFromMatrixPosition(cHyper.bones[B.chest]!.matrixWorld),
+        impulse: v(0, hyper.force * 0.28, -hyper.force),
+        torque: hyper.ragdollTorque,
+      }],
+    });
+    run(240);
+    const hyperThrown = flat(hips(cHyper), hStart);
+    expect(hyperThrown).toBeGreaterThan(stockThrown * 2);
+    expect(hyperThrown).toBeGreaterThan(2.2);
+
+    // Off-center shoulder hit with Hyper Mag: measures early torso yaw twist vs stock shoulder hit.
+    const shoulderYawDelta = (force: number, torque?: number): number => {
+      gore.clear();
+      const c = spawn();
+      const shPt = new THREE.Vector3().setFromMatrixPosition(c.bones[B.upperArmR]!.matrixWorld);
+      const q0 = new THREE.Quaternion();
+      c.bones[B.chest]!.getWorldQuaternion(q0);
+      gore.ragdoll(c, { impulses: [{ bone: B.upperArmR, point: shPt, impulse: v(0, torque ? force * 0.28 : 0, -force), torque }] });
+      let maxAngle = 0;
+      const qNow = new THREE.Quaternion();
+      for (let i = 0; i < 30; i++) {
+        frame();
+        c.bones[B.chest]!.getWorldQuaternion(qNow);
+        maxAngle = Math.max(maxAngle, q0.angleTo(qNow));
+      }
+      return maxAngle;
+    };
+
+    const stockTwist = shoulderYawDelta(stock.force, undefined);
+    const hyperTwist = shoulderYawDelta(hyper.force, hyper.ragdollTorque);
+    gore.clear();
+    expect(hyperTwist).toBeGreaterThan(stockTwist * 1.4);
+    expect(hyperTwist).toBeGreaterThan(1.0);
+  });
+});

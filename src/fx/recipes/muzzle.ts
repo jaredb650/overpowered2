@@ -116,10 +116,18 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffc060, 2.4), size: 0.52, points: 4, inner: 0.13, petals: 3, petalLength: 1.5, life: 0.045,
     light: 0xffb860, lightPower: 12, lightRadius: 14, wisp: 0.2, sparks: 9,
   },
+  // Hyper Mag Rebarrel: colossal hand-cannon blast paired with twin blazing fire rings expanding from the muzzle.
+  hypermag: {
+    color: hot(0xff8c1a, 2.9), size: 0.56, points: 8, inner: 0.22, petals: 4, petalLength: 1.35, life: 0.06,
+    light: 0xff9230, lightPower: 14, lightRadius: 17, wisp: 0.34, sparks: 18,
+  },
 };
 
 const _side = new THREE.Vector3();
 const AUTOCANNON_SECOND = hot(0xffff00, 2.4);
+const HYPER_RING_OUTER = hot(0xff5208, 3.6);
+const HYPER_RING_INNER = hot(0xffd25a, 4.6);
+const HYPER_RING_CORE = hot(0xfff4d0, 4.0);
 
 function stack(
   layer: FlashLayer, f: MuzzleFx, x: number, y: number, z: number, dx: number, dy: number, dz: number, birth: number, scale: number,
@@ -147,10 +155,12 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   const r = core.ctx.render;
   let layer = core.muzzle;
   let px = x, py = y, pz = z, dx = dir.x, dy = dir.y, dz = dir.z, scale = 1;
+  let inView = false;
 
   if (core.muzzleView) {
     if (view) {
       layer = core.muzzleView;
+      inView = true;
     } else if (r.camera.position.distanceToSquared(position) < OWN_GUN * OWN_GUN) {
       // The viewmodel is drawn in its own depth slice, so a world-space flash at the muzzle would be
       // hidden by the gun that fired it. The two cameras share an eye and a depth axis, so only x and
@@ -168,6 +178,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       px = _v.x; py = _v.y; pz = _v.z;
       dx = _d.x; dy = _d.y; dz = _d.z;
       scale = 1 / k;
+      inView = true;
     }
   }
   stack(layer, f, px, py, pz, dx, dy, dz, birth, scale);
@@ -176,8 +187,26 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   if (kind === 'autocannon') {
     layer.star(px, py, pz, AUTOCANNON_SECOND, f.size * 0.5 * scale, birth + 0.05, 0.05, 8, 0.2, 1, 0.4, 4);
   }
+  // Hyper Mag Rebarrel: big blazing expanding fire ring right off the muzzle crown (view + world).
+  if (kind === 'hypermag') {
+    const rings = inView && core.muzzleRingsView ? core.muzzleRingsView : core.muzzleRings;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
+    // Slight push forward past the muzzle lip so the ring frames the bore cleanly.
+    const rx = px + nx * 0.07 * scale;
+    const ry = py + ny * 0.07 * scale;
+    const rz = pz + nz * 0.07 * scale;
+    // Outer thick blazing orange-red fire ring.
+    rings.add(rx, ry, rz, nx, ny, nz, HYPER_RING_OUTER, 0.95, birth, 0.145, 0.54 * scale, 0.28, 1, 0.25);
+    // Inner white-gold flame ring expanding just behind the outer halo.
+    rings.add(rx + nx * 0.03 * scale, ry + ny * 0.03 * scale, rz + nz * 0.03 * scale, nx, ny, nz, HYPER_RING_INNER, 1.0, birth, 0.105, 0.36 * scale, 0.34, 1, 0.55);
+    // Punchy hot core ring right at detonation.
+    rings.add(px, py, pz, nx, ny, nz, HYPER_RING_CORE, 0.9, birth, 0.075, 0.22 * scale, 0.42, 1, 0.85);
+    // Secondary fiery bloom star a moment later so the muzzle flash lingers with hand-cannon weight.
+    layer.star(rx, ry, rz, HYPER_RING_OUTER, f.size * 0.72 * scale, birth + 0.035, 0.065, 7, 0.32, 0.9, 0.45, 4);
+  }
 
-  r.lights.flash(position, f.light, f.lightPower, f.lightRadius, 0.06);
+  r.lights.flash(position, f.light, f.lightPower, f.lightRadius, kind === 'hypermag' ? 0.1 : 0.06);
   if (kind === 'sabot' || kind === 'snipe') wakeMuzzle(core, position, dir, kind);
 
   if (f.wisp > 0) {

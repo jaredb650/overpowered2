@@ -142,7 +142,10 @@ describe('Ultramag viewmodel', () => {
 
   it('shows each mod as a part, the extended magazine riding with the magazine', () => {
     for (const [id, look] of Object.entries(def.mods ?? {})) expect(def.model.parts[look!.part], id).toBeDefined();
-    expect(Object.keys(def.mods ?? {}).sort()).toEqual(['ultramagCan', 'ultramagComp', 'ultramagDot', 'ultramagLam', 'ultramagLight', 'ultramagMag', 'ultramagMagwell', 'ultramagShield']);
+    expect(Object.keys(def.mods ?? {}).sort()).toEqual([
+      'ultramagCan', 'ultramagComp', 'ultramagDot', 'ultramagHyper', 'ultramagLam', 'ultramagLight',
+      'ultramagMag', 'ultramagMagwell', 'ultramagShield', 'ultramagSlide', 'ultramagTrigger',
+    ]);
     // The laser's emitter faces down the bore, ahead of the module.
     const laser = def.model.sockets[def.mods!.ultramagLam!.laser!]!;
     expect(laser.position.z).toBeLessThan(-0.25);
@@ -150,6 +153,10 @@ describe('Ultramag viewmodel', () => {
     expect(def.model.parts.magExt!.parent).toBe(def.model.parts.mag);
     // The reflex sight rides the slide, so it cycles with it.
     expect(def.model.parts.rmr!.parent).toBe(def.model.parts.slide);
+    // Lightened slide, Hyper Mag slide, and Hair Trigger ride inside their moving parent groups.
+    expect(def.model.parts.slideLight!.parent).toBe(def.model.parts.slide);
+    expect(def.model.parts.slideHyper!.parent).toBe(def.model.parts.slide);
+    expect(def.model.parts.triggerRace!.parent).toBe(def.model.parts.trigger);
   });
 
   it('keeps the suppressor under the sight line and the reflex dot over the irons', () => {
@@ -157,7 +164,8 @@ describe('Ultramag viewmodel', () => {
     const can = new THREE.Box3().setFromObject(def.model.parts.can!);
     expect(can.max.y).toBeLessThan(def.sight![1] - 0.004);
     expect(can.min.z).toBeLessThan(def.model.sockets.muzzle!.position.z - 0.12);
-    expect(def.model.sockets.muzzleCan!.position.z).toBeLessThan(can.min.z + 0.003);
+    expect(def.model.sockets.muzzleCan!.parent).toBe(def.model.parts.can);
+    expect(def.model.sockets.muzzleCan!.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(can.min.z + 0.003);
     const dot = def.mods!.ultramagDot!;
     expect(dot.rear).toBeNull();
     // The rear blade stands behind the sight, nearer the eye: its top must fall under the window's bottom edge (10.5 mm
@@ -175,7 +183,8 @@ describe('Ultramag viewmodel', () => {
     expect(comp.max.y).toBeLessThan(def.sight![1] - 0.004);
     expect(comp.min.z).toBeLessThan(muzzle - 0.06);
     expect(comp.max.z).toBeLessThan(muzzle + 0.006);
-    expect(def.model.sockets.muzzleComp!.position.z).toBeLessThan(comp.min.z + 0.003);
+    expect(def.model.sockets.muzzleComp!.parent).toBe(def.model.parts.comp);
+    expect(def.model.sockets.muzzleComp!.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(comp.min.z + 0.003);
     expect(def.mods!.ultramagComp!.flip).toBe(COMP.flip);
   });
 
@@ -191,6 +200,33 @@ describe('Ultramag viewmodel', () => {
     pose(interval - 0.002, 6, -1, 1, ['ultramagComp', 'ultramagLam']);
     expect(def.model.parts.slide!.position.z).toBeCloseTo(0);
     expect(position('feedRound').z).toBeCloseTo(FEED[1]);
+  });
+
+  it('speeds up slide cycling with Lightened Slide so it finishes cleanly inside the full race-gun interval', () => {
+    // At t = 0.145 s the stock slide is still halfway back, while the lightened slide is already closed and ready.
+    expect(pose(0.145, 6, -1, 1).parts.slide!.position.z).toBeGreaterThan(TRAVEL * 0.5);
+    expect(pose(0.145, 6, -1, 1, ['ultramagSlide']).parts.slide!.position.z).toBeCloseTo(0);
+    const raceInterval = moddedDef('ultramag', new Set(['ultramagSlide', 'ultramagTrigger', 'ultramagComp', 'ultramagLam'])).interval;
+    expect(pose(raceInterval - 0.002, 6, -1, 1, ['ultramagSlide', 'ultramagTrigger', 'ultramagComp', 'ultramagLam']).parts.slide!.position.z).toBeCloseTo(0);
+  });
+
+  it('transforms upper shroud, extends muzzle, shifts can/comp forward, and hits much harder recoil on Hyper Mag Rebarrel', () => {
+    pose(99, 7, -1, 0);
+    const hyperBox = new THREE.Box3().setFromObject(def.model.parts.hyperShroud!);
+    const stockMuzzle = def.model.sockets.muzzle!.position.z;
+    const hyperMuzzle = def.model.sockets.muzzleHyper!.position.z;
+    expect(hyperMuzzle).toBeLessThan(stockMuzzle - 0.07);
+    expect(hyperBox.min.z).toBeLessThan(stockMuzzle - 0.07);
+    expect(def.mods!.ultramagHyper!.hides).toEqual(['slideStd', 'barrelStd']);
+    expect(def.mods!.ultramagHyper!.also).toBe('slideHyper');
+
+    // Dramatic Hyper Mag recoil animation vs stock at peak flip and heavy slide travel.
+    const bareKick = pose(0.026, 6, -1, 1);
+    const hyperKick = pose(0.026, 6, -1, 1, ['ultramagHyper']);
+    expect(hyperKick.gunR.x).toBeGreaterThan(bareKick.gunR.x * 2.2);
+    expect(hyperKick.gunP.z).toBeGreaterThan(bareKick.gunP.z * 2);
+    expect(Math.abs(hyperKick.gunR.z)).toBeGreaterThan(0.03);
+    expect(pose(0.08, 6, -1, 1, ['ultramagHyper']).parts.slide!.position.z).toBeGreaterThan(TRAVEL * 1.1);
   });
 
   it('leaves the reflex sight\'s window open from the aimed eye: nothing but its glass and its dot in the way', () => {
@@ -212,9 +248,9 @@ describe('Ultramag viewmodel', () => {
     pose(0.27, 0);
     pose(0.16);
     expect(position('feedRound').distanceTo(first)).toBeLessThan(1e-9);
-    expect(def.model.draws).toBeLessThanOrEqual(32);
-    // All mod parts are baked and hidden until fitted (including ultramagMagwell and the shared riot shield).
-    expect(def.model.triangles).toBeLessThan(50000);
+    // Includes 11 baked mod meshes (all hidden until fitted, including Lightened Slide, Hair Trigger, and Hyper Mag Rebarrel).
+    expect(def.model.draws).toBeLessThanOrEqual(48);
+    expect(def.model.triangles).toBeLessThan(70000);
     def.model.root.traverse(node => {
       if (!(node instanceof THREE.Mesh)) return;
       const positions = node.geometry.getAttribute('position');

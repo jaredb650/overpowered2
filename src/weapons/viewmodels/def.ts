@@ -69,8 +69,8 @@ export function ironsUp(def: ViewDef, fitted: ReadonlySet<ModId> | null | undefi
 /** A fitted mod on the gun: its part (hidden until fitted), and the sight or muzzle it puts in place of the gun's own. */
 export interface ModLook {
   part: string;
-  /** A part of the gun's own that the mod takes the place of, hidden while it is fitted: the Trommel's six barrels. */
-  hides?: string;
+  /** Part(s) of the gun's own that the mod takes the place of, hidden while it is fitted: e.g. the Trommel's six barrels or Ultramag's stock slide & barrel. */
+  hides?: string | readonly string[];
   /** A second part (or parts) shown with it, on other moving/nested parts of the gun than `part`: e.g. the Deuce's quad breech or Awl .50 Cal barrel/bolt/mag kit. */
   also?: string | readonly string[];
   /** Another part this mod moves along the bore while fitted, metres (+ is back): the Gimlet's short barrel brings its can back. */

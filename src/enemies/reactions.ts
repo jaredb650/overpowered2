@@ -210,6 +210,11 @@ export function chooseReaction(e: Enemy, d: DamageInfo, profile: ReactionProfile
     out.level = 'thrown';
     return out;
   }
+  if ((d.ragdollTorque ?? 0) > 0) {
+    out.level = 'thrown';
+    out.strength = Math.max(out.strength, 0.95);
+    return out;
+  }
   if (now < e.reactAt) return out;
   if (isLeg(region)) {
     const running = Math.hypot(e.velocity.x, e.velocity.z);

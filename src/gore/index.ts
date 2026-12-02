@@ -23,7 +23,7 @@ import { DryTuning, tickFlesh } from './cooked';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength } from './muscles';
-import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, type RagPart, SEED_STRIDE } from './rag';
+import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE } from './rag';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { Stand, StandTuning, strengthBudget } from './stand';
@@ -1126,23 +1126,23 @@ export class Gore implements GoreSystem {
           // Closed-loop balancer: full ballistic impulse lands directly on the bone (lever-arm r x J + CoM momentum),
           // plus equal-and-opposite internal joint whip (`muscle.jolt`) scaled by mass.
           const dv = (force * DevFlags.force) / rag.info.mass;
-          this.push(rag, i.bone, i.point, i.impulse, 0);
+          this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
           stumble.stand?.hit(dv, options.cost ?? 0);
           muscle?.onBalancerHit(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass) * 0.45);
         } else if (stumble?.stand && force > 0) {
           // Legacy ghost-pinned balance: all of it lands on the body, with no lift.
           const dv = (force * DevFlags.force) / rag.info.mass;
-          this.push(rag, i.bone, i.point, i.impulse, 0);
+          this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
           stumble.stand.hit(dv, options.cost ?? 0);
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         } else if (stumble && force > 0) {
-          this.push(rag, i.bone, i.point, _v.copy(i.impulse).multiplyScalar(1 - MuscleTuning.carryShare));
+          this.push(rag, i.bone, i.point, _v.copy(i.impulse).multiplyScalar(1 - MuscleTuning.carryShare), GoreTuning.bodyLift, i.torque);
           stumble.carry(_v.copy(i.impulse).divideScalar(force), (force * DevFlags.force) / rag.info.mass);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         } else {
-          this.push(rag, i.bone, i.point, i.impulse);
+          this.push(rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
           if (force > 0) muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         }
         // How hard it was hit, for how long it stays down, not how far it moves: that is left as it was for every size.
@@ -1313,14 +1313,21 @@ export class Gore implements GoreSystem {
   }
 
   /** A hit on a body: some of it at the bone it struck, which is what turns it, and the rest on the whole body. */
-  private push(rag: Rag, bone: number, point: THREE.Vector3, impulse: THREE.Vector3, lift = GoreTuning.bodyLift): void {
+  private push(rag: Rag, bone: number, point: THREE.Vector3, impulse: THREE.Vector3, lift = GoreTuning.bodyLift, torque = 0): void {
     const t = GoreTuning;
-    const share = t.bodyShare * clamp((impulse.length() - t.bodyShareFrom) / (t.bodyShareFull - t.bodyShareFrom));
+    const baseShare = t.bodyShare * clamp((impulse.length() - t.bodyShareFrom) / (t.bodyShareFull - t.bodyShareFrom));
+    const share = torque > 0 ? Math.max(baseShare, 0.76) : baseShare;
     rag.applyImpulse(bone, point, _v5.copy(impulse).multiplyScalar(1 - share));
-    if (share <= 0) return;
-    _v5.copy(impulse).multiplyScalar(share);
-    _v5.y += _v5.length() * lift;
-    rag.shove(_v5);
+    if (share > 0) {
+      const effLift = torque > 0 ? Math.max(lift, 0.3) : lift;
+      _v5.copy(impulse).multiplyScalar(share);
+      _v5.y += _v5.length() * effLift;
+      const maxSpeed = torque > 0
+        ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * clamp(torque / 2.2, 0, 1)
+        : RagTuning.maxShoveSpeed;
+      rag.shove(_v5, maxSpeed);
+    }
+    if (torque > 0) rag.applySpin(bone, point, impulse, torque);
   }
 
   /** The limbs' share of a hit, from what the caller said or else from the impulses themselves. */
@@ -1374,7 +1381,7 @@ export class Gore implements GoreSystem {
     body.smearAt.copy(body.rag.center);
     if (options?.impulses) {
       for (const i of options.impulses) {
-        this.push(body.rag, i.bone, i.point, i.impulse);
+        this.push(body.rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
         // The wall behind the shot takes what came through.
         const force = i.impulse.length();
         if (force < 1 || !Number.isFinite(force)) continue;
@@ -2168,7 +2175,13 @@ export class Gore implements GoreSystem {
       body.partialHeadKind = partialKind;
     }
     this.startRag(body, { velocity, limp: true });
-    if ((what === 'hole' || (what === 'partial' && partial)) && body.rag) {
+    if (damage.ragdollTorque && body.rag) {
+      const headBone = info.children[neck]![0] ?? neck;
+      const force = forceOf(damage);
+      _v.copy(damage.dir).normalize().multiplyScalar(force);
+      _v.y += force * 0.24;
+      this.push(body.rag, headBone, damage.point, _v, 0.24, damage.ragdollTorque);
+    } else if ((what === 'hole' || (what === 'partial' && partial)) && body.rag) {
       const headBone = info.children[neck]![0] ?? neck;
       const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
       body.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
@@ -3171,12 +3184,16 @@ export class Gore implements GoreSystem {
         // Skip legacy `muscle.struck()` pace-rushing so the balancer's own decay & shock drive the fall.
         const local = 0.45;
         target.rag.applyImpulse(hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(force * local));
-        target.rag.shove(_v.copy(damage.dir).multiplyScalar(force * (1 - local)));
+        const maxSpeed = damage.ragdollTorque
+          ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * clamp(damage.ragdollTorque / 2.2, 0, 1)
+          : RagTuning.maxShoveSpeed;
+        target.rag.shove(_v.copy(damage.dir).multiplyScalar(force * (1 - local)), maxSpeed);
+        if (damage.ragdollTorque) target.rag.applySpin(hit.bone, hit.point, damage.dir, damage.ragdollTorque);
         muscle?.onBalancerHit(hit.bone, hit.point, damage.dir, dv, hit.region);
       } else {
         // Legacy ghost-pinned collapse or limp ragdoll.
         const onBone = drive ? 1 - MuscleTuning.carryShare : 1;
-        if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(force * onBone));
+        if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(force * onBone), GoreTuning.bodyLift, damage.ragdollTorque);
         if (drive) drive.carry(damage.dir, dv);
         const jolt = joltOf(force, target.info.mass);
         muscle?.struck(impactStrength(force, target.info.mass));

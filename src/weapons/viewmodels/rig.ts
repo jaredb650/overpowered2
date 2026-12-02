@@ -1562,8 +1562,17 @@ export class Rig implements ViewmodelRig {
           }
         }
       }
-      const own = look.hides && on ? def.model.parts[look.hides] : undefined;
-      if (own) own.visible = false;
+      if (look.hides && on) {
+        if (typeof look.hides === 'string') {
+          const own = def.model.parts[look.hides];
+          if (own) own.visible = false;
+        } else {
+          for (const name of look.hides) {
+            const own = def.model.parts[name];
+            if (own) own.visible = false;
+          }
+        }
+      }
       const moved = look.moves && on ? def.model.parts[look.moves.part] : undefined;
       if (moved) moved.position.z += look.moves!.z;
       if (look.alsoMoves && on) {

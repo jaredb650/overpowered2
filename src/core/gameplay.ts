@@ -53,8 +53,8 @@ export type WeaponId =
 export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'reddot' | 'raufoss' | 'harrowAcog' | 'gimletAcog' | 'gimletDot' | 'gimletCan' | 'gimletGl'
   // The heavy guns' mods: the Trommel's 12 mm rechamber and the Sabot's muzzle brake.
   | 'trommel12' | 'sabotBrake'
-  // The Ultramag's suppressor, reflex sight, laser module, extended magazine and compensator.
-  | 'ultramagCan' | 'ultramagDot' | 'ultramagLam' | 'ultramagMag' | 'ultramagComp'
+  // The Ultramag's suppressor, reflex sight, laser module, extended magazine, compensator, lightened slide, hair trigger and Hyper Mag rebarrel.
+  | 'ultramagCan' | 'ultramagDot' | 'ultramagLam' | 'ultramagMag' | 'ultramagComp' | 'ultramagSlide' | 'ultramagTrigger' | 'ultramagHyper'
   // The Deuce's quad barrels and speed loader, the pump's choke, the Judge's extended hammer and comfort grip.
   | 'deuceQuad' | 'deuceLoader' | 'shotgunChoke' | 'judgeHammer' | 'judgeGrip'
   | 'smgAp' | 'smgHp' | 'gimletAp' | 'gimletHp' | 'harrowAp' | 'harrowHp'
@@ -421,6 +421,8 @@ export interface ShotSpec {
   /** Passes through this many targets. */
   pierce?: number;
   force?: number;
+  /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
+  ragdollTorque?: number;
   severMult?: number;
   /** Bullet explodes on impact with this radius. */
   blastRadius?: number;

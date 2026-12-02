@@ -4,7 +4,7 @@ import type { ModId } from '../core/gameplay';
 import { MOD_WARES, modWares } from '../contracts/shop/data';
 import { FINAL_WAVE } from '../enemies/commander/adaptations';
 import { WEAPONS } from './data';
-import { COMP, MODS, MOD_ORDER, moddedDef } from './mods';
+import { COMP, MODS, MOD_ORDER, ULTRAMAG_SLIDE, ULTRAMAG_TRIGGER, moddedDef } from './mods';
 import { makeRange, type Range } from './testkit';
 
 const KIT: readonly ModId[] = ['ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag'];
@@ -29,16 +29,17 @@ function fit(ids: readonly ModId[]): void {
   }
 }
 
-/** Shots the Ultramag has played, bare and suppressed. */
-const shots = () => r.record.sounds.filter(s => s === 'ultramag_shot' || s === 'ultramag_suppressed_shot').length;
+/** Shots the Ultramag has played, bare, suppressed, and Hyper Mag. */
+const shots = () => r.record.sounds.filter(s => s === 'ultramag_shot' || s === 'ultramag_suppressed_shot' || s === 'ultramag_hyper_shot').length;
 
 describe('the Ultramag mods on paper', () => {
   it('are the Ultramag\'s, sold in the shop and listed for the cheat panel', () => {
-    for (const id of KIT) {
+    for (const id of [...KIT, 'ultramagSlide', 'ultramagTrigger', 'ultramagHyper'] as ModId[]) {
       expect(MODS[id].weapon).toBe('ultramag');
       expect(MOD_ORDER).toContain(id);
       expect(MOD_WARES[id].price).toBeGreaterThan(0);
       expect(MOD_WARES[id].lore.length).toBeGreaterThan(40);
+      expect(modWares('outpost')[id].wave).toBeLessThanOrEqual(FINAL_WAVE - 1);
     }
   });
 
@@ -88,6 +89,43 @@ describe('the Ultramag mods on paper', () => {
     expect(MOD_WARES.ultramagComp.lore.length).toBeGreaterThan(40);
     expect(modWares('outpost').ultramagComp.wave).toBeLessThanOrEqual(FINAL_WAVE - 1);
   });
+
+  it('lightened slide & hair trigger: stack with LAM + Comp for competition race-gun cadence', () => {
+    const bare = WEAPONS.ultramag;
+    expect(MODS.ultramagSlide.slot).toBe('barrel');
+    expect(MODS.ultramagTrigger.slot).toBe('trigger');
+    const slide = moddedDef('ultramag', new Set(['ultramagSlide']));
+    expect(60 / slide.interval).toBeCloseTo((60 / bare.interval) * ULTRAMAG_SLIDE.rate);
+    const trigger = moddedDef('ultramag', new Set(['ultramagTrigger']));
+    expect(60 / trigger.interval).toBeCloseTo((60 / bare.interval) * ULTRAMAG_TRIGGER.rate);
+    const race = moddedDef('ultramag', new Set(['ultramagSlide', 'ultramagTrigger', 'ultramagComp', 'ultramagLam']));
+    expect(race.interval).toBeCloseTo(bare.interval / 1.25 / COMP.rate / ULTRAMAG_SLIDE.rate / ULTRAMAG_TRIGGER.rate);
+    expect(race.interval).toBeLessThan(0.17);
+  });
+
+  it('Hyper Mag Rebarrel: excludes Lightened Slide, slows cadence, boosts stopping power, fire-ring flash, custom audio, recoil & ragdoll torque', () => {
+    const bare = WEAPONS.ultramag;
+    expect(MODS.ultramagHyper.slot).toBe('barrel');
+    expect(MODS.ultramagSlide.slot).toBe('barrel');
+    const hyper = moddedDef('ultramag', new Set(['ultramagHyper']));
+    expect(hyper.interval).toBeGreaterThan(bare.interval * 1.4);
+    expect(hyper.damage).toBeGreaterThan(bare.damage * 1.5);
+    expect(hyper.armour).toBe('heavy');
+    expect(hyper.casing).toBe('cannon');
+    expect(hyper.muzzle).toBe('hypermag');
+    expect(hyper.sounds[0]!.id).toBe('ultramag_hyper_shot');
+    expect(hyper.force).toBeGreaterThanOrEqual(350);
+    expect(hyper.ragdollTorque).toBeGreaterThan(1.5);
+    expect(hyper.recoil).toBeGreaterThan(bare.recoil * 1.5);
+    expect(hyper.kick).toBeGreaterThan(bare.kick * 1.5);
+    expect(hyper.fovPunch).toBeGreaterThan(bare.fovPunch * 1.5);
+    // Pairing with suppressor keeps suppressed sound/flash while keeping Hyper Mag ballistics & ragdoll force.
+    const hyperCan = moddedDef('ultramag', new Set(['ultramagHyper', 'ultramagCan']));
+    expect(hyperCan.muzzle).toBe('suppressed');
+    expect(hyperCan.sounds[0]!.id).toBe('ultramag_suppressed_shot');
+    expect(hyperCan.force).toBe(hyper.force);
+    expect(hyperCan.ragdollTorque).toBe(hyper.ragdollTorque);
+  });
 });
 
 describe('the Ultramag mods in the hand', () => {
@@ -107,12 +145,36 @@ describe('the Ultramag mods in the hand', () => {
     expect(r.weapons.fitted.has('ultramagComp')).toBe(false);
   });
 
+  it('enforces mutual exclusion between Lightened Slide and Hyper Mag Rebarrel while keeping Hair Trigger & other mods', () => {
+    draw();
+    fit(['ultramagSlide', 'ultramagTrigger', 'ultramagDot', 'ultramagMag']);
+    expect(r.weapons.fitted.has('ultramagSlide')).toBe(true);
+    expect(r.weapons.fitted.has('ultramagTrigger')).toBe(true);
+    fit(['ultramagHyper']);
+    expect(r.weapons.fitted.has('ultramagHyper')).toBe(true);
+    expect(r.weapons.fitted.has('ultramagSlide')).toBe(false);
+    expect(r.weapons.fitted.has('ultramagTrigger')).toBe(true);
+    expect(r.weapons.fitted.has('ultramagDot')).toBe(true);
+    fit(['ultramagSlide']);
+    expect(r.weapons.fitted.has('ultramagSlide')).toBe(true);
+    expect(r.weapons.fitted.has('ultramagHyper')).toBe(false);
+  });
+
   it('fires the suppressed shot through the can', () => {
     draw();
     fit(['ultramagCan']);
     r.tap('fire');
     r.run(0.05);
     expect(r.record.sounds).toContain('ultramag_suppressed_shot');
+    expect(r.record.sounds).not.toContain('ultramag_shot');
+  });
+
+  it('fires the custom Hyper Mag sound when Hyper Mag Rebarrel is fitted', () => {
+    draw();
+    fit(['ultramagHyper']);
+    r.tap('fire');
+    r.run(0.05);
+    expect(r.record.sounds).toContain('ultramag_hyper_shot');
     expect(r.record.sounds).not.toContain('ultramag_shot');
   });
 
@@ -130,5 +192,16 @@ describe('the Ultramag mods in the hand', () => {
       expect(shots() - before, lam ? 'with the module' : 'bare').toBe(lam ? 2 : 1);
       r.run(0.5);
     }
+  });
+
+  it('accepts rapid race-gun semi-auto clicks (~0.18 s apart) when Lightened Slide + Hair Trigger + Comp + LAM are stacked', () => {
+    draw();
+    fit(['ultramagSlide', 'ultramagTrigger', 'ultramagComp', 'ultramagLam']);
+    const before = shots();
+    r.tap('fire');
+    r.run(0.17);
+    r.tap('fire');
+    r.run(1 / 60);
+    expect(shots() - before).toBe(2);
   });
 });

@@ -170,7 +170,9 @@ export class EnemyManager implements EnemySystem {
   readonly knockOptions: KnockdownOptions & { velocity: THREE.Vector3 } = { velocity: new THREE.Vector3() };
   readonly knockImpact = { dir: new THREE.Vector3(), strength: 0 };
   readonly knockTopple = new THREE.Vector3();
-  readonly knockImpulses = [{ bone: 0, point: new THREE.Vector3(), impulse: new THREE.Vector3() }];
+  readonly knockImpulses: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[] = [
+    { bone: 0, point: new THREE.Vector3(), impulse: new THREE.Vector3() },
+  ];
   readonly knockWound = { bone: 0, point: new THREE.Vector3() };
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */

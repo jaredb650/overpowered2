@@ -121,6 +121,8 @@ interface Knock {
   roll?: number;
   /** Entry ballistic impulse magnitude (N*s) applied at `point` on Frame 0 so r x J torque and muscle shock fire. */
   force?: number;
+  /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
+  torque?: number;
   /** Direct full-body launch velocity (m/s, including upward lift) for a Sparta kick ragdoll throw. */
   launch?: THREE.Vector3;
 }
@@ -373,7 +375,7 @@ const TIAMAT_JUGG_RAGDOLL_PROFILE: ReactionProfile = {
 
 const _knock: Knock = {};
 /** The one `Knock` every caller fills, all of it each time. */
-function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | undefined, knockout: boolean, point: THREE.Vector3 | undefined, stumble?: number, budget?: number, roll?: number, force?: number, launch?: THREE.Vector3): Knock {
+function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | undefined, knockout: boolean, point: THREE.Vector3 | undefined, stumble?: number, budget?: number, roll?: number, force?: number, launch?: THREE.Vector3, torque?: number): Knock {
   _knock.topple = topple;
   _knock.impact = impact;
   _knock.knockout = knockout;
@@ -383,6 +385,7 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.roll = roll;
   _knock.force = force;
   _knock.launch = launch;
+  _knock.torque = torque;
   return _knock;
 }
 
@@ -1657,7 +1660,7 @@ export class DamageModel {
    */
   private diesOnFeet(e: Enemy, d: DamageInfo, force: number): boolean {
     const standing = e.downed && DevFlags.carry && this.w.ctx.gore.downed(e.char)?.standing === true;
-    return DIES_ON_FEET.has(d.type) && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!e.downed || standing) && e.rising <= 0
+    return DIES_ON_FEET.has(d.type) && !d.ragdollTorque && force <= DIES_ON_FEET_FORCE && e.maim.legs === 2 && (!e.downed || standing) && e.rising <= 0
       && (!e.airborne || standing) && !e.pinned && !e.def.machine;
   }
 
@@ -1687,13 +1690,15 @@ export class DamageModel {
       _v.copy(d.dir).multiplyScalar(force);
       const lift = KICK_SOURCES.has(d.source)
         ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'slideKick' ? 0.34 : 0.24)
-        : 0.15;
+        : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
       this.m.ragdollOptions.impulses![0]!.bone = bone;
       this.m.ragdollOptions.impulses![0]!.point.copy(d.point);
       this.m.ragdollOptions.impulses![0]!.impulse.copy(_v);
+      this.m.ragdollOptions.impulses![0]!.torque = d.ragdollTorque;
     } else {
       this.m.ragdollOptions.impulses![0]!.impulse.set(0, 0, 0);
+      this.m.ragdollOptions.impulses![0]!.torque = undefined;
     }
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
     this.m.ragdollOptions.twitch = twitch;
@@ -1921,7 +1926,7 @@ export class DamageModel {
           return;
         }
       }
-      const how = knockAs(drops ? null : undefined, undefined, r.knockout, d.point, undefined, undefined, undefined, entryForce);
+      const how = knockAs(drops ? null : undefined, undefined, r.knockout, d.point, undefined, undefined, undefined, entryForce, undefined, d.ragdollTorque);
       if (this.knockDown(e, d.dir, r.strength, bone, profile, r.level === 'thrown', how)) {
         e.shock = 0;
         return;
@@ -2268,11 +2273,13 @@ export class DamageModel {
     else wound.point.setFromMatrixPosition(e.char.bones[bone]!.matrixWorld);
     o.wound = wound;
     // Preserve Frame-0 ballistic impulse so knockdown & active ragdoll receive genuine r x J lever-arm torque and muscle shock.
-    if (how?.force && how.force > 0 && !thrown) {
+    if (how?.force && how.force > 0 && (!thrown || (how.torque ?? 0) > 0)) {
       const imp = m.knockImpulses[0]!;
       imp.bone = bone;
       imp.point.copy(wound.point);
       imp.impulse.copy(dir).multiplyScalar(how.force);
+      if (how.torque) imp.impulse.y += how.force * 0.28;
+      imp.torque = how.torque;
       o.impulses = m.knockImpulses;
     } else o.impulses = undefined;
     o.knockout = cold;
@@ -2324,6 +2331,7 @@ export class DamageModel {
     i.bone = bone;
     i.point.copy(d.point);
     i.impulse.copy(dir ?? d.dir).multiplyScalar(force);
+    i.torque = d.ragdollTorque;
     o.impulses = m.knockImpulses;
     o.impact = undefined;
     o.topple = undefined;

@@ -1015,7 +1015,7 @@ export class Rag {
   }
 
   /** Moves the whole chain as one mass, shared out by weight. Nothing here turns it, however hard the push. */
-  shove(impulse: THREE.Vector3): void {
+  shove(impulse: THREE.Vector3, maxSpeed = RagTuning.maxShoveSpeed): void {
     if (this.parts.length === 0 || !Number.isFinite(impulse.x + impulse.y + impulse.z)) return;
     const length = impulse.length();
     if (length < 1e-6) return;
@@ -1026,9 +1026,52 @@ export class Rag {
     first.body.linvel(first.v);
     // Slower under less gravity, by the same share as a blast, so it lands as far.
     const throwScale = this.throwScale;
-    const room = Math.max(0, RagTuning.maxShoveSpeed * throwScale * Math.max(force, 1) - first.v.dot(impulse) / length);
+    const room = Math.max(0, maxSpeed * throwScale * Math.max(force, 1) - first.v.dot(impulse) / length);
     const speed = Math.min(((length * force) / mass) * throwScale, room);
     for (const part of this.parts) part.body.applyImpulse(_d.copy(impulse).multiplyScalar((speed * part.mass) / length), true);
+    this.pushed = true;
+    this.velFresh = false;
+    this.droveSleeping = false;
+  }
+
+  /**
+   * Localized rotational twist around the body's centre from a hit at `point` along `dir`.
+   * Off-center impacts (e.g. a shoulder, arm, or hip) amplify yaw spin so the body whips violently around its axis;
+   * high/low impacts (head, chest, legs) add pitch/tumble spin as the body is flung back.
+   */
+  applySpin(bone: number, point: THREE.Vector3, dir: THREE.Vector3, strength: number): void {
+    if (this.parts.length === 0 || strength <= 0) return;
+    if (!Number.isFinite(strength + point.x + point.y + point.z + dir.x + dir.y + dir.z)) return;
+    const dLen = dir.length();
+    if (dLen < 1e-5) return;
+    const hitPart = this.partFor(bone);
+    // Lever arm from ragdoll centre to hit point.
+    _a.set(point.x - this.center.x, point.y - this.center.y, point.z - this.center.z);
+    // Normalized shot direction.
+    _b.copy(dir).divideScalar(dLen);
+    // Torque direction tau = r x dir.
+    _c.crossVectors(_a, _b);
+    const lateral = Math.hypot(_a.x, _a.z);
+    // Off-center hits (shoulders, flanks, limbs) get dramatic yaw whip; dead-center hits still pitch backward violently.
+    if (lateral > 0.08) {
+      _c.y *= 2.8;
+    } else if (_c.lengthSq() < 0.01) {
+      // Pure center hit: pitch backwards about the horizontal right axis (dir x up).
+      _c.crossVectors(_b, _up);
+    }
+    const cLen = _c.length();
+    if (cLen < 1e-4) return;
+    const lever = clamp(Math.max(cLen, lateral * 1.35), 0.16, 0.95);
+    _c.divideScalar(cLen);
+    const force = Math.max(DevFlags.force, 0.5);
+    const scale = strength * lever * this.throwScale * force;
+    // Apply primary torque impulse to the struck part and transfer rotational whip into the trunk parts.
+    for (const part of this.parts) {
+      const share = part === hitPart ? 2.4 : part.bone <= 3 ? 1.55 : 0.45;
+      const mag = Math.min(part.mass * 1.4 * share * scale, part.mass * 18);
+      _d.copy(_c).multiplyScalar(mag);
+      part.body.applyTorqueImpulse(_d, true);
+    }
     this.pushed = true;
     this.velFresh = false;
     this.droveSleeping = false;

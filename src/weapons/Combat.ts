@@ -97,6 +97,7 @@ export interface StrikeOptions {
   type: DamageType;
   source: string;
   force: number;
+  ragdollTorque: number | undefined;
   severMult: number;
   headshotMult: number;
   gib: boolean;
@@ -185,7 +186,7 @@ export class Combat implements CombatSystem {
   private lastHardFleshAt = -Infinity;
 
   private readonly opts: StrikeOptions = {
-    type: 'bullet', source: '', force: 0, severMult: 1, headshotMult: 2, gib: false,
+    type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
     slicePlaneNormal: undefined, explosionId: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined,
   };
 
@@ -297,6 +298,7 @@ export class Combat implements CombatSystem {
     d.spill = undefined;
     d.from = undefined;
     d.claim = undefined;
+    d.ragdollTorque = undefined;
     return d;
   }
 
@@ -349,6 +351,7 @@ export class Combat implements CombatSystem {
     o.type = type;
     o.source = source;
     o.force = 0;
+    o.ragdollTorque = undefined;
     o.severMult = 1;
     o.headshotMult = 2;
     o.gib = false;
@@ -380,6 +383,7 @@ export class Combat implements CombatSystem {
     d.point.copy(point);
     d.dir.copy(dir);
     d.force = o.force;
+    d.ragdollTorque = o.ragdollTorque;
     d.source = o.source;
     d.region = region;
     d.bone = bone;
@@ -668,6 +672,7 @@ export class Combat implements CombatSystem {
         if (falloff) dealt *= rangeFalloff(falloff, flown + h.distance);
         const o = this.strikeOptions(spec.type ?? (spec.source === 'shotgun' ? 'pellet' : 'bullet'), spec.source);
         o.force = blood;
+        o.ragdollTorque = spec.ragdollTorque;
         o.severMult = spec.severMult ?? 1;
         o.headshotMult = spec.headshotMult ?? 2;
         o.killStop = spec.killStop ?? 0;
@@ -883,6 +888,7 @@ export class Combat implements CombatSystem {
       d.point.copy(hit.point);
       d.dir.copy(st.dir);
       d.force = spec.force ?? 0;
+      d.ragdollTorque = spec.ragdollTorque;
       d.source = spec.source;
       d.severMult = spec.severMult ?? 1;
       d.gib = spec.gib || undefined;

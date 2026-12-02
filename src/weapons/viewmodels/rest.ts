@@ -44,8 +44,15 @@ export function dressModel(root: THREE.Object3D, def: ViewDef, mods: ReadonlySet
   // First pass: reset shared hides/moves targets to their resting state so inactive mods cannot clobber active ones.
   for (const [, look] of entries) {
     if (look.hides) {
-      const own = root.getObjectByName(look.hides);
-      if (own) own.visible = true;
+      if (typeof look.hides === 'string') {
+        const own = root.getObjectByName(look.hides);
+        if (own) own.visible = true;
+      } else {
+        for (const name of look.hides) {
+          const own = root.getObjectByName(name);
+          if (own) own.visible = true;
+        }
+      }
     }
     if (look.moves) {
       const moved = root.getObjectByName(look.moves.part);
@@ -77,8 +84,17 @@ export function dressModel(root: THREE.Object3D, def: ViewDef, mods: ReadonlySet
       }
     }
     if (!on) continue;
-    const own = look.hides ? root.getObjectByName(look.hides) : undefined;
-    if (own) own.visible = false;
+    if (look.hides) {
+      if (typeof look.hides === 'string') {
+        const own = root.getObjectByName(look.hides);
+        if (own) own.visible = false;
+      } else {
+        for (const name of look.hides) {
+          const own = root.getObjectByName(name);
+          if (own) own.visible = false;
+        }
+      }
+    }
     const moved = look.moves ? root.getObjectByName(look.moves.part) : undefined;
     if (moved) moved.position.z += look.moves!.z;
     if (look.alsoMoves) {

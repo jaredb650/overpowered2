@@ -228,6 +228,8 @@ export interface WeaponDef {
   impactScale?: number;
   /** Push on ragdolls and severed parts, in newton-seconds per hit. 0 takes the default for bullets. A body is about 85 kg. */
   force: number;
+  /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
+  ragdollTorque?: number;
   headshotMult: number;
   muzzle: MuzzleKind;
   tracer: TracerKind;

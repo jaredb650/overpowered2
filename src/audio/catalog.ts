@@ -69,7 +69,7 @@ const samples: SoundDef[] = [
   // Doc 07: four voices cut at 20 Hz is where the SMG's stutter comes from. Keep it.
   sample('smg_fire.mp3', 'gun', 0.15, { maxVoices: 4 }),
   sample('shotgun_fire.mp3', 'gun', 0.16, { send: 0.2 }),
-  sample('rocket_fire.mp3', 'gun', 0.2, { near: 10, far: 160, send: 0.2 }),
+  sample('rocket_fire.mp3', 'gun', 0.34, { near: 10, far: 160, send: 0.2 }),
   sample('autocannon_fire.mp3', 'gun', 0.525, { send: 0.22 }),
   sample('autocannon_fire2.wav', 'gun', 0.395, { send: 0.22 }),
   sample('autocannon_zoom.wav', 'foley', 0.35),
@@ -690,63 +690,62 @@ const gunShots: SoundDef[] = [
   shot('deuce_open', 'guns/deuce_open.mp3', 'foley', 0.13, 0.172),
   shot('deuce_shell_in', 'guns/deuce_shell_in.mp3', 'foley', 0.125, 0.144, { pitchJitter: 0.05 }),
   shot('deuce_close', 'guns/deuce_close.mp3', 'foley', 0.13, 0.192),
-  shot('smg_shot', 'guns/smg_shot.mp3', 'gun', 0.143, 0.105),
-  // The SMG with its suppressor (the owner's, 2026-11-15): about 2 dB under the bare SMG, and less of it in the room.
-  shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.11, 0.17, { send: 0.08 }),
-  shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.138, 0.145),
-  shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.165, 0.381, { send: 0.2 }),
-  // The Gimlet (the owner's, 2026-11-15): bare between the SMG and the Harrow on the ladder; through its can about 2 dB under
-  // the bare SMG, with less of it in the room, as the SMG's suppressor is.
-  shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.155, 0.206, { send: 0.2 }),
-  shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.115, 0.118, { send: 0.08 }),
+  shot('smg_shot', 'guns/smg_shot.mp3', 'gun', 0.28, 0.105),
+  // The SMG with its suppressor (the owner's, 2026-11-15): ~3.4 dB under the bare SMG, and less of it in the room.
+  shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.19, 0.17, { send: 0.08 }),
+  shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
+  shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
+  // The Gimlet (the owner's, 2026-11-15): punchy carbine report; through its can ~3.7 dB under bare, with less room.
+  shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.206, { send: 0.2 }),
+  shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.21, 0.118, { send: 0.08 }),
   // The Bodkin flechette rifle (2026-11-27, local SA3 Medium hybrid + subtle hall tail): beefy bullpup punch + supersonic flechette whip shine.
-  shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.22, 0.310, { send: 0.2 }),
+  shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.36, 0.310, { send: 0.2 }),
   // The Autoraffica (the owner's, 2026-11-16): a suppressed pistol fired three at a time, so under the suppressed SMG.
-  shot('autoraffica_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.1, 0.243, { send: 0.08 }),
+  shot('autoraffica_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.18, 0.243, { send: 0.08 }),
   // The Rivet through its suppressor mod (2026-11-22): reuses the suppressed 9 mm pistol sample at single-shot level.
-  shot('rivet_suppressed_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.11, 0.243, { send: 0.08 }),
+  shot('rivet_suppressed_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.19, 0.243, { send: 0.08 }),
   // Its under-barrel launcher (the owner's, 2026-11-15): a heavier report than the rifle, under the shotguns.
-  shot('launcher_thump', 'guns/launcher_thump.mp3', 'gun', 0.19, 0.27, { send: 0.2 }),
+  shot('launcher_thump', 'guns/launcher_thump.mp3', 'gun', 0.35, 0.27, { send: 0.2 }),
   // The Milkor MGL (the owner's, 2026-11-22): revolving 40 mm grenade-launcher thoomp, fuller than the under-barrel tube.
-  shot('mgl_shot', 'guns/mgl_shot.mp3', 'gunHeavy', 0.22, 0.342, { send: 0.22, maxVoices: 4 }),
-  // The Awl (the owner's, 2026-11-16): a scout rifle's crack over the Harrow's 0.165 and under the Sabot's 0.246, with more of
-  // the room; through its can about 2.6 dB under, as the Gimlet's is.
-  shot('awl_shot', 'guns/awl_shot.mp3', 'gun', 0.21, 0.24, { send: 0.26 }),
-  shot('awl_suppressed_shot', 'guns/awl_suppressed_shot.mp3', 'gun', 0.155, 0.461, { send: 0.08 }),
+  shot('mgl_shot', 'guns/mgl_shot.mp3', 'gunHeavy', 0.38, 0.342, { send: 0.22, maxVoices: 4 }),
+  // The Awl (the owner's, 2026-11-16): a scout rifle's crack over the Harrow and under the Sabot, with more of
+  // the room; through its can ~3.6 dB under.
+  shot('awl_shot', 'guns/awl_shot.mp3', 'gun', 0.38, 0.24, { send: 0.26 }),
+  shot('awl_suppressed_shot', 'guns/awl_suppressed_shot.mp3', 'gun', 0.25, 0.461, { send: 0.08 }),
   // The .50 Cal Awl bare (the owner's, 2026-11-23): anti-materiel .50 BMG report on top of the small-arms ladder beside the Sabot.
-  shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.28, 0.314, { send: 0.36, duck: [0.22, 0.35] }),
-  // The .50 Cal Awl through its can (the owner's, 2026-11-23): deep suppressed .50 BMG thump, fuller than awl_suppressed_shot (0.155), under bare awl50_shot (0.28).
-  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.21, 0.18, { send: 0.1 }),
-  shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.204, 0.259, { send: 0.18 }),
-  shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.234, 0.3, { send: 0.2 }),
-  // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump, boosted so the heavy can punches through.
-  shot('pump_shotgun_suppressed_shot', 'guns/pump_shotgun_suppressed_shot.mp3', 'gun', 0.25, 0.259, { send: 0.1 }),
+  shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.45, 0.314, { send: 0.36, duck: [0.22, 0.35] }),
+  // The .50 Cal Awl through its can (the owner's, 2026-11-23): deep suppressed .50 BMG thump, fuller than awl_suppressed_shot, under bare awl50_shot.
+  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.31, 0.18, { send: 0.1 }),
+  shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
+  shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
+  // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
+  shot('pump_shotgun_suppressed_shot', 'guns/pump_shotgun_suppressed_shot.mp3', 'gun', 0.31, 0.259, { send: 0.1 }),
   // The Billhook SPAS-12 (owner, 2026-11-23): heavy semi-auto 12-gauge boom right beside the pump shotgun.
-  shot('billhook_shot', 'guns/billhook_shot.mp3', 'gun', 0.234, 0.376, { send: 0.2 }),
-  shot('hmg_shot', 'guns/hmg_shot.mp3', 'gun', 0.225, 0.25, { send: 0.3 }),
-  shot('revolver_shot', 'guns/revolver_shot.mp3', 'gunHeavy', 0.24, 0.254),
-  // The Deuce's barrel (the owner's newer shot, 2026-11-17). Both barrels at once is this played twice, a hair apart: 0.24 keeps
-  // the two together no hotter than the old shot's pair, and one barrel still over the pump.
-  shot('dbshotgun_shot', 'guns/dbshotgun_shot.mp3', 'gun', 0.24, 0.342, { send: 0.22, perFrame: 2 }),
-  // The Ultramag (the owner's newer shot, 2026-11-16): the hardest-hitting pistol, over the Rivet's 0.138, under every shotgun.
-  shot('ultramag_shot', 'guns/ultramag_shot.mp3', 'gunHeavy', 0.2, 0.34),
-  // Through its suppressor (the owner's, 2026-11-16): about 2.5 dB under the bare shot, with less of it in the room.
-  shot('ultramag_suppressed_shot', 'guns/ultramag_suppressed_shot.mp3', 'gun', 0.15, 0.198, { send: 0.08 }),
-  // The Sabot (owner, 2026-11-16): the loudest of the small arms, over the Deuce's 0.25 and the Judge's 0.24, level with the
-  // rocket's blast (0.271), under the bigger explosions (0.3 and up) and the autocannon's 0.43.
-  shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.27, 0.219, { send: 0.32 }),
+  shot('billhook_shot', 'guns/billhook_shot.mp3', 'gun', 0.41, 0.376, { send: 0.2 }),
+  shot('hmg_shot', 'guns/hmg_shot.mp3', 'gun', 0.39, 0.25, { send: 0.3 }),
+  shot('revolver_shot', 'guns/revolver_shot.mp3', 'gunHeavy', 0.41, 0.254),
+  // The Deuce's barrel (the owner's newer shot, 2026-11-17). Both barrels at once is this played twice, a hair apart.
+  shot('dbshotgun_shot', 'guns/dbshotgun_shot.mp3', 'gun', 0.41, 0.342, { send: 0.22, perFrame: 2 }),
+  // The Ultramag (the owner's newer shot, 2026-11-16): heavy magnum pistol report with real authority.
+  shot('ultramag_shot', 'guns/ultramag_shot.mp3', 'gunHeavy', 0.39, 0.34),
+  // Through its suppressor (the owner's, 2026-11-16): ~3.9 dB under the bare shot, with less of it in the room.
+  shot('ultramag_suppressed_shot', 'guns/ultramag_suppressed_shot.mp3', 'gun', 0.25, 0.198, { send: 0.08 }),
+  // The Hyper Mag Rebarrel (owner's ultra_heavy_magnum_50_cal_shot__4_.mp3): colossal .50-class hand cannon blast on top of the ladder.
+  shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.2995, { send: 0.36, duck: [0.28, 0.4] }),
+  // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
+  shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The 105 mm Howitzer (mech, AC-130, and shoulder-fired): heavy artillery report on top of the gun ladder.
   shot('howitzer_shot', 'guns/howitzer_shot.mp3', 'gunHeavy', 0.48, 0.378, { send: 0.32, near: 20, far: 260, pitchJitter: 0.03 }),
   // The Stakegun (2026-11-15): its shot, the string drawn back after each shot and on a reload (foley, at the pump's
   // level), and an exploding bolt's countdown beep, 3D.
-  shot('stakegun_shot', 'guns/stakegun_shot.mp3', 'gun', 0.24, 0.191, { send: 0.22 }),
+  shot('stakegun_shot', 'guns/stakegun_shot.mp3', 'gun', 0.39, 0.191, { send: 0.22 }),
   // The Gaff harpoon cannon (owner, 2026-11-23): heavy pneumatic launch + barbed spear zing over the Stakegun.
-  shot('gaff_shot', 'guns/gaff_shot.mp3', 'gunHeavy', 0.25, 0.375, { send: 0.26 }),
+  shot('gaff_shot', 'guns/gaff_shot.mp3', 'gunHeavy', 0.4, 0.375, { send: 0.26 }),
   shot('stakegun_string', 'guns/stakegun_string.mp3', 'foley', 0.054, 0.072),
   shot('stake_beep', 'guns/stake_beep.mp3', 'enemyFx', 0.08, 0.373, { priority: 7, maxVoices: 4, perFrame: 2, near: 6, far: 60, pitchJitter: 0 }),
-  // The Flail LMG (owner, 2026-11-27, flailShot.mp3): punchy 800 RPM light machine gun report between the Harrow and auto shotgun.
-  shot('flail_shot', 'guns/flail_shot.mp3', 'gun', 0.175, 0.385, { send: 0.22 }),
+  // The Flail LMG (owner, 2026-11-27, flailShot.mp3): punchy 800 RPM light machine gun report.
+  shot('flail_shot', 'guns/flail_shot.mp3', 'gun', 0.34, 0.385, { send: 0.22 }),
   // Thermal brain chip visor toggle (owner, 2026-11-27, thermalActivate.mp3): crisp electronic optic hum/engage on the reward mix.
   shot('thermal_activate', 'thermal_activate.mp3', 'reward', 0.22, 0.1682, { maxVoices: 2, pitchJitter: 0.02 }),
   // Sparta kick & head stomp (owner, 2026-11-27/29): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.

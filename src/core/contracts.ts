@@ -46,6 +46,8 @@ export interface DamageInfo {
   dir: THREE.Vector3;
   /** Push in newton-seconds on ragdolls and severed parts. 0 uses a default for the type. */
   force: number;
+  /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
+  ragdollTorque?: number;
   /** Which weapon or call-in caused it, e.g. 'smg', 'rocket', 'airstrike'. */
   source: string;
   /** Set by hit detection when a specific region was struck. */
@@ -479,7 +481,7 @@ export interface TorsoHalf {
 
 export interface RagdollOptions {
   /** World-space impulses to apply on spawn. */
-  impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3 }[];
+  impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** Linear velocity the character already had. */
   velocity?: THREE.Vector3;
 }
@@ -602,7 +604,7 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'acid';
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal';

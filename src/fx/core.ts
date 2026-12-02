@@ -56,6 +56,9 @@ export class FxCore {
   readonly muzzle: FlashLayer;
   /** Same, but drawn with the weapon in the view scene so the viewmodel cannot hide it. */
   readonly muzzleView: FlashLayer | null;
+  /** Fiery expanding muzzle rings on the player clock, world space and view space (Hyper Mag). */
+  readonly muzzleRings: RingLayer;
+  readonly muzzleRingsView: RingLayer | null;
   readonly trailRings: RingLayer;
   readonly waves: RingLayer;
   readonly shock: ShockLayer;
@@ -109,6 +112,7 @@ export class FxCore {
     this.flashes = new FlashLayer(scene, u, 256, 'fx.flashes');
     const playerClock = { ...u, uTime: u.uTimePlayer };
     this.muzzle = new FlashLayer(scene, playerClock, 128, 'fx.muzzle');
+    this.muzzleRings = new RingLayer(scene, playerClock, 48, 32, 'fx.muzzleRings');
     this.trailRings = new RingLayer(scene, u, 16, 512, 'fx.trailRings');
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
     this.shock = new ShockLayer(scene, u);
@@ -122,6 +126,7 @@ export class FxCore {
     // A stubbed render has a proxy here. Only a real scene can hold objects.
     const hasView = viewScene instanceof THREE.Scene;
     this.muzzleView = hasView ? new FlashLayer(viewScene, playerClock, 64, 'fx.muzzleView') : null;
+    this.muzzleRingsView = hasView ? new RingLayer(viewScene, playerClock, 48, 32, 'fx.muzzleRingsView') : null;
     this.lens = hasView ? new LensLayer(viewScene, atlas) : null;
   }
 
@@ -212,6 +217,8 @@ export class FxCore {
     this.flashes.ring.warm();
     this.muzzle.ring.warm();
     this.muzzleView?.ring.warm();
+    this.muzzleRings.ring.warm();
+    this.muzzleRingsView?.ring.warm();
     this.trailRings.ring.warm();
     this.waves.ring.warm();
     this.shock.ring.warm();
@@ -271,6 +278,8 @@ export class FxCore {
     const pn = u.uTimePlayer.value;
     this.muzzle.sync(pn);
     this.muzzleView?.sync(pn);
+    this.muzzleRings.sync(pn);
+    this.muzzleRingsView?.sync(pn);
     this.lens?.sync(this.ctx.time.realDt, w / h);
     // After the syncs, or they would hide the empty rings again before anything draws them.
     if (depth && !this.warmed) this.warm();
@@ -314,6 +323,8 @@ export class FxCore {
     this.flashes.ring.clear();
     this.muzzle.ring.clear();
     this.muzzleView?.ring.clear();
+    this.muzzleRings.ring.clear();
+    this.muzzleRingsView?.ring.clear();
     this.trailRings.ring.clear();
     this.waves.ring.clear();
     this.shock.ring.clear();

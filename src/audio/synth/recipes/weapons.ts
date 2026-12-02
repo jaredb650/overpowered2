@@ -98,7 +98,7 @@ export const weapons = [
 
   // Quiver. One tube lighting: a sharp pop and a quick tearing hiss, a third the length of the ROCKET's, so four in 0.3 s
   // are four. It sits under a pitched-up, cut-down `rocket_fire` (`quiver_fire` in catalog.ts) to keep the family voice.
-  r('quiver_tube', { dur: 0.9, n: 3, mix: 'gun', over: { volume: 0.5, send: 0.22, near: 8, far: 160 }, expect: { attackMs: [0, 8] } }, s => {
+  r('quiver_tube', { dur: 0.9, n: 3, mix: 'gun', over: { volume: 0.78, send: 0.22, near: 8, far: 160 }, expect: { attackMs: [0, 8] } }, s => {
     thump(s, 88, 0.09, 0.8, 2.6);
     s.noise('white', 0.05).hp(2600).env(perc(0.04, 1, 0.0005)).drive(3).out(0.8);
     s.noise('pink', 0.8).bp([[0, 2400], [0.15, 1300], [0.75, 600]], 0.8).env(perc(0.7, 0.85, 0.004)).drive(2.5).out(0.9);
@@ -168,7 +168,7 @@ export const weapons = [
     s.grains(1.5, t => 90 * (1 - t / 1.5) + 4, 0.0015).hp(3000).out(0.5);
   }),
   // The Lance's tap: a plasma ball leaving. A short falling chirp over a soft thump, small enough for four a second.
-  r('lance_plasma', { dur: 0.42, n: 3, mix: 'gun', over: { volume: 0.5 }, expect: { attackMs: [0, 8] } }, s => {
+  r('lance_plasma', { dur: 0.42, n: 3, mix: 'gun', over: { volume: 0.78 }, expect: { attackMs: [0, 8] } }, s => {
     laser(s, s.r(1500, 1800), s.r(240, 300), 0.2, 0.8);
     thump(s, 96, 0.11, 0.8, 2.6);
     s.noise('white', 0.04).hp(2400).env(perc(0.02, 0.7, 0.0004)).drive(3).out(0.6);
@@ -254,7 +254,7 @@ export const weapons = [
     s.grains(1.3, () => 50, 0.004).bp(1300, 1.2).drive(2).out(0.9);
     s.noise('pink').bp(900, 0.7).am(s.lfo(25, 0.5)).out(0.32);
   }),
-  r('minigun_fire_loop', { dur: 0.8, mix: 'loop2d', loop: true, over: { volume: 0.9, send: 0.24 }, seam: 0.1 }, s => {
+  r('minigun_fire_loop', { dur: 0.8, mix: 'loop2d', loop: true, over: { volume: 1.15, send: 0.24 }, seam: 0.1 }, s => {
     // Twenty rounds, 40 ms apart, so the loop is exactly a whole number of them. Each is three things written by hand: a
     // crack of 4 ms, a report of 30 ms, and a blow that falls from 150 Hz to 55 while it lasts.
     const n = Math.ceil((0.8 + 0.2) * s.sr);
@@ -300,7 +300,7 @@ export const weapons = [
     s.at(1.22, () => thump(s, 70, 0.1, 0.5, 2));
   }),
   // The last round of a burst and its roll-off, played as the barrage stops, so it ends on a report and not on a fade.
-  r('minigun_fire', { dur: 0.9, n: 3, mix: 'gun', over: { volume: 0.5, send: 0.3 }, expect: { attackMs: [0, 6], minSub: 0.03 } }, s => {
+  r('minigun_fire', { dur: 0.9, n: 3, mix: 'gun', over: { volume: 0.8, send: 0.3 }, expect: { attackMs: [0, 6], minSub: 0.03 } }, s => {
     gunshot(s, {
       crack: 0.7, crackHp: 2200, body: 400, bodyDecay: 0.09, bodyLevel: 1.2, sub: 1, subFreq: 62, subDecay: 0.16,
       tail: 0.7, tailDecay: 0.6, drive: 4.5, ring: 0.2, ringFreq: s.r(900, 1200),
@@ -516,14 +516,14 @@ export const weapons = [
   }),
 
   // Metal Storm: solid-state electronic ignition — razor-crisp snap with zero bolt clank, plus a tearing 1M RPM hyper-volley roar.
-  r('metalstorm_shot', { dur: 0.34, n: 3, mix: 'gun', over: { volume: 0.48, maxVoices: 6, perFrame: 2, send: 0.16 }, expect: { attackMs: [0, 6] } }, s => {
+  r('metalstorm_shot', { dur: 0.34, n: 3, mix: 'gun', over: { volume: 0.78, maxVoices: 6, perFrame: 2, send: 0.16 }, expect: { attackMs: [0, 6] } }, s => {
     gunshot(s, {
       crack: 1.6, crackHp: 2800, body: 1280, bodyDecay: 0.045, bodyLevel: 1.05, sub: 0.42, subFreq: 95, subDecay: 0.06,
       tail: 0.14, tailDecay: 0.22, drive: 4.2, ring: 0.28, ringFreq: s.r(3100, 3700),
     });
     zap(s, 0.032, 0.28, 320);
   }),
-  r('metalstorm_volley', { dur: 1.4, n: 2, mix: 'gunHeavy', over: { volume: 0.72, send: 0.3 }, expect: { attackMs: [0, 6], minSub: 0.05 } }, s => {
+  r('metalstorm_volley', { dur: 1.4, n: 2, mix: 'gunHeavy', over: { volume: 1.0, send: 0.3 }, expect: { attackMs: [0, 6], minSub: 0.05 } }, s => {
     // Sub-millisecond electronic ripple train collapsing into a thunderous wall of sound.
     for (let i = 0; i < 8; i++) {
       s.at(i * 0.008, () => {

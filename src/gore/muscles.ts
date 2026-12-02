@@ -55,7 +55,7 @@ export interface CollapseOptions {
 /** Knocked off its feet and alive. Everything here is about how it lands and how long it stays there. */
 export interface KnockdownOptions {
   /** World-space impulses, as on a ragdoll. A blast needs none: `Physics.radialImpulse` finds the body by itself. */
-  impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3 }[];
+  impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** What the character was already moving at. */
   velocity?: THREE.Vector3;
   /** Limbs thrown by the hit. Left out, it is worked out from `impulses`. */

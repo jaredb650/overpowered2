@@ -21,6 +21,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.tracer = m.tracer ?? def.tracer;
   s.pierce = 0;
   s.force = def.force;
+  s.ragdollTorque = def.ragdollTorque;
   s.severMult = m.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
   s.blastRadius = explosive ? TUNING.hellfireRounds.radius : undefined;
   s.ricochet = m.ricochet;

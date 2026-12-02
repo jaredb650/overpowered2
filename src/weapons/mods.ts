@@ -29,6 +29,9 @@ const smg = WEAPONS.smg;
  * is untouched.
  */
 export const COMP = { rate: 1.15, flip: 0.45 } as const;
+/** The Ultramag's race-gun slide and hair trigger: 28% and 25% faster semi-auto cadence, with a snappier 56% slide cycle. */
+export const ULTRAMAG_SLIDE = { rate: 1.28, cycle: 0.56 } as const;
+export const ULTRAMAG_TRIGGER = { rate: 1.25 } as const;
 const hmg = WEAPONS.piledriver;
 const awl = WEAPONS.awl;
 /**
@@ -288,6 +291,42 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   ultramagComp: {
     id: 'ultramagComp', weapon: 'ultramag', name: 'Compensator', slot: 'muzzle', patch: {},
     adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip }),
+  },
+  // Competition-milled lightened slide (`barrel` slot, mutually exclusive with Hyper Mag Rebarrel): faster click cadence + 56% slide cycle.
+  ultramagSlide: {
+    id: 'ultramagSlide', weapon: 'ultramag', name: 'Lightened slide', slot: 'barrel', patch: {},
+    adjust: d => ({ interval: d.interval / ULTRAMAG_SLIDE.rate }),
+  },
+  // Competition flat hair trigger (`trigger` slot): stacks freely with Lightened slide, LAM, and Compensator for full race-gun speed.
+  ultramagTrigger: {
+    id: 'ultramagTrigger', weapon: 'ultramag', name: 'Hair trigger', slot: 'trigger', patch: {},
+    adjust: d => ({ interval: d.interval / ULTRAMAG_TRIGGER.rate }),
+  },
+  // Hyper Mag Rebarrel (`barrel` slot, excludes Lightened slide): brutalist cyberpunk Desert Eagle conversion with slower fire rate,
+  // fire-ring muzzle flash, custom .50-class audio, heavy recoil/climb, and massive ragdoll fling + localized rotational twist.
+  ultramagHyper: {
+    id: 'ultramagHyper', weapon: 'ultramag', name: 'Hyper Mag Rebarrel', slot: 'barrel',
+    patch: {
+      armour: 'heavy',
+      casing: 'cannon',
+      muzzle: 'hypermag',
+      sounds: [{ id: 'ultramag_hyper_shot', pitchJitter: 0.02 }],
+      force: 560,
+      ragdollTorque: 2.4,
+      severMult: 3.2,
+      gib: 0.08,
+      impactScale: 2.3,
+      recoil: 2.15,
+      kick: 0.072,
+      shake: 0.068,
+      fovPunch: 4.8,
+      climb: { pitch: 0.042, yaw: 0.008 },
+    },
+    adjust: d => ({
+      damage: Math.round(d.damage * 1.55),
+      penetration: d.load === 'hp' ? 0 : d.penetration + 0.5,
+      interval: +(d.interval * 1.45).toFixed(3),
+    }),
   },
   judgeAp: rounds('judge', 'ap'), judgeHp: rounds('judge', 'hp'),
   autorafficaAp: rounds('autoraffica', 'ap'), autorafficaHp: rounds('autoraffica', 'hp'),
@@ -549,7 +588,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
   'autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag',
   'sabotBrake', 'trommel12', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
-  'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp',
+  'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
