@@ -233,6 +233,9 @@ class Fire {
   curlPlanned = false;
   /** Its skin burning away (stage 3a, burnBody.ts). */
   readonly away = new BurnAway();
+  /** Its uid (where its melting helmet's drips hang) and its fire's rate (thermite's), as the living body last said. */
+  seed = 0;
+  rate = 1;
   /** A flesh humanoid: the only kind that draws up. */
   flesh = false;
   /** Each joint's pose, relative to its parent, when its curl began (four floats a bone): the curl starts from there. */
@@ -351,13 +354,14 @@ export class FireField {
    * One frame of a body's skin burning away (stage 3a): how cooked it is alive (the fire rules' share, or its own seconds
    * alight on a co-op guest's copy), or how far through its corpse's burning; and now and then another place it catches.
    */
-  private burnAway(f: Fire, skin: Skinned, now: number): void {
+  private burnAway(f: Fire, skin: Skinned, now: number, dt: number): void {
     const alive = f.phase === Phase.Alive && !f.dead;
-    const secs = Math.max(0, f.fedAt - f.since);
+    // Its own seconds alight run at its fire's rate, as the host's `burnCooked` does: a guest's copy under thermite keeps up.
+    const secs = Math.max(0, f.fedAt - f.since) * f.rate;
     const through = FireTuning.boxer.through[f.kind !== 'fire' ? 0 : 1];
     const dose = alive ? clamp(Math.max(f.cooked, secs / through)) : 1;
     const k = f.phase === Phase.Corpse ? (now - f.since) / f.lasts : 1;
-    this.awayField.step(f.away, skin, alive, dose, alive ? Math.max(0, secs - through) : 0, k, f.dead);
+    this.awayField.step(f.away, skin, alive, dose, alive ? Math.max(0, secs - through) : 0, k, f.dead, dt, f.rate, f.seed);
     const body = f.body!;
     if (f.heat > 0.3 && f.capCount > 0 && body.setBurnOrigin && f.away.wantsPoint(now, skin)) {
       this.pointOn(f, _p);
@@ -498,9 +502,10 @@ export class FireField {
    * A living body is alight this frame. Call it every frame it burns. `kind` is what it burns with, for its sound.
    * `cooked` is the fire rules' share of it burnt through (EnemyManager `burnCooked`), which sets how hard it curls if it
    * dies; leave it out and its own seconds alight stand for it. `seed` (the enemy's uid) places a white phosphorus burn's
-   * specks, so every screen puts them in the same places (phosphorus.ts); without one they fall anywhere.
+   * specks, so every screen puts them in the same places (phosphorus.ts); without one they fall anywhere. It also hangs its
+   * melting helmet's drips (headgearMelt.ts). `rate` is its fire's speed (thermite's `burnRate`; 1 ordinary fire).
    */
-  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number, seed?: number): void {
+  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number, seed?: number, rate?: number): void {
     if (!DevFlags.fire) return;
     let f = this.by.get(char) ?? null;
     if (!f) {
@@ -524,6 +529,8 @@ export class FireField {
     }
     f.fedAt = this.ctx.time.elapsed;
     if (kind) f.kind = kind;
+    if (seed !== undefined) f.seed = seed;
+    if (rate !== undefined) f.rate = Math.max(1, rate);
     if (kind === 'wp') {
       if (!f.phos) this.phosphorus(f, seed);
     } else if (kind) f.phos = false;
@@ -781,6 +788,8 @@ export class FireField {
     f.ember = -1;
     f.kind = 'fire';
     f.away.reset(now, (source as Skinned & { burnOpen?: number }).burnOpen ?? 0);
+    f.seed = 0;
+    f.rate = 1;
     f.phos = false;
     f.specks.count = 0;
     f.phosAt = now;
@@ -1028,7 +1037,7 @@ export class FireField {
         // White phosphorus burns in points, not in every crack: the char glows dull between the specks.
         this.setEmber(f, skin, f.phos ? PhosTuning.ember : 1);
       }
-      if (DevFlags.burnAway && f.body && skin && !f.fireproof) this.burnAway(f, skin, now);
+      if (DevFlags.burnAway && f.body && skin && !f.fireproof) this.burnAway(f, skin, now, dt);
       if (f.capCount === 0) continue;
       if (f.piece) {
         f.at.addVectors(f.piece.min, f.piece.max).multiplyScalar(0.5).applyMatrix4(f.piece.root.matrixWorld);

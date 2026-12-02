@@ -1056,7 +1056,7 @@ export class EnemyManager implements EnemySystem {
     if (fire) {
       // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
       // and gore counts its own seconds alight instead).
-      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid);
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid, e.burnRate);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.

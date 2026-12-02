@@ -29,14 +29,15 @@ export type BurntFaceId = (typeof BurntFace)[keyof typeof BurntFace];
 
 /**
  * Which burnt face a body has, from its id (an enemy's `uid`): the same number on every co-op screen, so every screen
- * picks the same face and nothing is sent. About half and half.
+ * picks the same face and nothing is sent. Three in four get the skull (2026-12-02: the owner wants the skulls seen once
+ * the helmet has melted off), one in four the mask.
  */
 export function burntFaceFor(id: number): BurntFaceId {
   let h = Math.imul((id | 0) ^ 0x5bd1e995, 0x2c1b3c6d);
   h ^= h >>> 15;
   h = Math.imul(h, 0x297a2d39);
   h ^= h >>> 12;
-  return (h & 1) === 1 ? BurntFace.mask : BurntFace.skull;
+  return (h & 3) === 3 ? BurntFace.mask : BurntFace.skull;
 }
 
 /**
