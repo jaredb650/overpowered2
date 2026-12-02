@@ -1213,6 +1213,13 @@ and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus
   again only if `count` changes (a limb came off). Without the fire entry (a body gore no longer has), the same specks come
   from `specksFor(uid, rigInfo(char.rig), makeSpecks(), bone => !char.isHidden(bone))`. Eat quickly: the owner asked for
   holes to the bone round each speck; the burn rules have the body dead in 3.5 s.
+- **Measured** (`tools/scripts/wp-burn.mjs`, `WPB_CASE=measure`: Troopers set alight at once on the Test Range, the
+  first 3 s, two runs each; RTX 4090 machine, Chrome, dpr 2, 1440x900, with other agents' jobs running). Live particles:
+  6 bodies 510 to 580 with white phosphorus against 140 to 190 with napalm; 12 bodies 575 to 620 against 220 to 340 (the
+  spark budget and the far bodies' thinner rate hold the second six to about 50 more). The game's own work a frame
+  (`Game.cpuMs`): nobody burning 4.7 to 6.5 ms, 6 napalm 5.1, 6 white phosphorus 5.5; 12 nobody 5.2 to 5.8, 12 napalm
+  6.1, 12 white phosphorus 6.6 to 7.7. The differences are inside the run-to-run noise of the idle runs (1.8 ms) except
+  perhaps the 12-body case, about 1 ms over napalm. GPU time was not measured; no new layers or draw calls.
 - **Tests:** `src/enemies/phosphorus.test.ts` (each source marks it; not rolled out; cooks through in 1.5 s and dead by
   3.5 s whatever the build; the reaction for men only, napalm the hunched man; the bit and the postures cross; the switch),
   `src/gore/phosphorus.test.ts` (specks from the id, the same every time, on the skin; the look; corpse and cut limb; the

@@ -34,7 +34,7 @@ export default async function wpBurn(page, h) {
     const f = new V(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
     const side = new V(-f.z, 0, f.x);
     const ahead = (d, s = 0) => { const a = p.position.clone().addScaledVector(f, d).addScaledVector(side, s); a.y = 0; return a; };
-    const walk = (e, to, pace = 0.55) => { e.mode = 'point'; e.face = 'move'; e.pace = pace; e.moveTarget.copy(to); };
+    const walk = (e, to, pace = 0.55) => { e.dummy = false; e.mode = 'point'; e.face = 'move'; e.pace = pace; e.moveTarget.copy(to); };
     const wp = e => { ctx.enemies.afflict(e, 'burn', 6, 'sticky'); e.burnKind = 'wp'; };
     const men = [];
     if (CASE === 'squad' || CASE === 'husk') {
@@ -44,8 +44,9 @@ export default async function wpBurn(page, h) {
       // camera sees them, and not deep in its smoke. A Husk walks on through it.
       const offs = CASE === 'husk' ? [-0.9, 0.9] : [-2.1, -0.7, 0.7, 2.1];
       for (const s of offs) {
-        const e = lab.spawner.place(id, ahead(CASE === 'husk' ? 12.5 : 12 + Math.abs(s) * 0.3, s), 'off');
-        walk(e, ahead(1.5, s * 0.3), CASE === 'husk' ? 0.5 : 0.45);
+        // A Husk on its own mind comes for the player (who cannot be hurt here); a Trooper is walked toward him.
+        const e = lab.spawner.place(id, ahead(CASE === 'husk' ? 12.5 : 12 + Math.abs(s) * 0.3, s), CASE === 'husk' ? 'on' : 'off');
+        if (CASE !== 'husk') walk(e, ahead(1.5, s * 0.3), 0.45);
         men.push(e);
       }
       const c = ahead(CASE === 'husk' ? 14.5 : 14.2); c.y = 0.6;
@@ -92,7 +93,9 @@ export default async function wpBurn(page, h) {
       const t0 = last;
       await new Promise(done => {
         const step = now => {
-          times.push(now - last);
+          // The game's own work in the frame (Game.ts cpuMs: update and the render call), not the frame interval, which
+          // the display's refresh holds at 16.7 ms.
+          times.push(window.__op2.game.cpuMs ?? now - last);
           last = now;
           if (samples.length < Math.floor((now - t0) / 1000)) samples.push({ particles: ctx.fx.stats().particles, fire: ctx.gore.fire.stats(), alive: window.__wpb.men.filter(e => e.alive).length });
           if (now - t0 < 3000) requestAnimationFrame(step);
@@ -103,7 +106,7 @@ export default async function wpBurn(page, h) {
       times.shift();
       const sorted = [...times].sort((a, b) => a - b);
       const mean = times.reduce((a, b) => a + b, 0) / times.length;
-      return { frames: times.length, meanMs: +mean.toFixed(2), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(2), maxMs: +sorted.at(-1).toFixed(2), samples };
+      return { frames: times.length, cpuMeanMs: +mean.toFixed(2), cpuP95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(2), cpuMaxMs: +sorted.at(-1).toFixed(2), samples };
     });
     Object.assign(out, m);
   }
