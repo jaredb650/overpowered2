@@ -102,7 +102,7 @@ export interface DamageInfo {
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
 /**
- * `rubber` is the Mattock's compliance round (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
+ * `rubber` is the Mattock's rubber bullet (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
  * shell: no damage, a burst where it lands that dazes every man near it.
  */
 export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash';

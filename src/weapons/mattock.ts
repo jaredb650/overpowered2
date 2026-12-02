@@ -6,13 +6,13 @@
  *   smoothly to almost nothing at range. Spin lands once a body a pull, and only on a body enough pellets reach.
  * - The momentum bleed: the shot never shoves the player back. On the ground it holds forward speed down for a moment; in
  *   the air it takes a share of the velocity along the aim, and the speed it took is added to the fling.
- * - The rubber compliance round and the flash shell: no blood, a daze.
+ * - The rubber bullets and the flash shell: no blood, a daze.
  */
 import type { AmmoLoad } from '../core/contracts';
 import { clamp, lerp, smoothstep } from '../core/math';
 
 /**
- * A blunt load: the rubber compliance round and the flash shell. It never cuts, bores, bleeds or wounds; it lands as a thud
+ * A blunt load: the rubber bullet and the flash shell. It never cuts, bores, bleeds or wounds; it lands as a thud
  * (Combat.strike), gore draws no wound for it (Gore.wound), the damage model places no wound zone and leaves the head on.
  */
 export function isBlunt(load: AmmoLoad | undefined): boolean {
@@ -113,7 +113,7 @@ export function emptyRackCues(): readonly (readonly [number, string])[] {
   ];
 }
 
-/** The rubber compliance round. */
+/** Rubber bullets (`mattockRubber`). */
 export const RUBBER = {
   /** Seconds a man it hits stands concussed (dazed, aim dropped, no orders), longer on a head hit. */
   daze: 2.6,

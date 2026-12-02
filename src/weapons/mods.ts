@@ -563,7 +563,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The Mattock's (docs/proposals/mattock.md). Ammo: one of the slug, the rubber round, dragon's breath, flechettes (below, with
   // the other shotguns') and the flash shell. Each fires one round down the crosshair with no spread, as bullets do.
   mattockSlug: {
-    id: 'mattockSlug', weapon: 'mattock', name: 'Eviction slug', slot: 'ammo',
+    id: 'mattockSlug', weapon: 'mattock', name: 'Slugs', slot: 'ammo',
     patch: {
       pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0.5, severMult: 3.2, force: 40, gib: 0.1,
       tracer: 'heavy', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
@@ -572,7 +572,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // Blunt: no blood, no cut, nothing severed (`load: 'rubber'`, weapons/mattock.ts RUBBER). It knocks a man flat and leaves him
   // concussed, and barely hurts him. The shot is heard a little higher and softer.
   mattockRubber: {
-    id: 'mattockRubber', weapon: 'mattock', name: 'Compliance round', slot: 'ammo',
+    id: 'mattockRubber', weapon: 'mattock', name: 'Rubber bullets', slot: 'ammo',
     patch: {
       pellets: 1, spread: 0, damage: 10, load: 'rubber', canSever: false, severMult: 0, force: 30, headshotMult: 2,
       tracer: 'bullet', impactScale: 0.5, falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.14, volume: 0.8, pitchJitter: 0.03 }],

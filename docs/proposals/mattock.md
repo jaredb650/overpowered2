@@ -73,8 +73,8 @@ Same slot = one at a time. Every lock lands by the break after wave 5 in Endless
 
 | Mod | Slot | What | Price | Wave (EH) |
 |---|---|---|---|---|
-| Eviction slug `mattockSlug` | ammo | 1 round, no spread, 520, heavy armour class, through one body (0.5), sever 3.2, gib 10%, falloff 30 to 70 m to 60%, push 40 x the curve, spins | 900 | 8 (4) |
-| Compliance round `mattockRubber` | ammo | rubber: 1 round, 10 damage, cannot sever, blunt (no blood, no wound, no bore, no head burst), knocks the man flat at 9 m/s up close to 3.5 at range, then concussed 2.6 s (4 s on a head hit); a higher, softer report | 500 | 8 (4) |
+| Slugs `mattockSlug` | ammo | 1 round, no spread, 520, heavy armour class, through one body (0.5), sever 3.2, gib 10%, falloff 30 to 70 m to 60%, push 40 x the curve, spins | 900 | 8 (4) |
+| Rubber bullets `mattockRubber` | ammo | rubber: 1 round, 10 damage, cannot sever, blunt (no blood, no wound, no bore, no head burst), knocks the man flat at 9 m/s up close to 3.5 at range, then concussed 2.6 s (4 s on a head hit); a higher, softer report | 500 | 8 (4) |
 | Flash shell `mattockFlash` | ammo | 1 harmless round; where it stops: a white flash, the flashbang's crack, ring, sparks and smoke, and every man within 6 m concussed 3 s | 700 | 8 (4) |
 | Dragon's breath `mattockDragon` | ammo | joins `DRAGON_GUNS` | 1100 | 10 (5) |
 | Flechettes `mattockFlechette` | ammo | joins `FLECHETTE_GUNS`: 28 darts of 10.5 | 900 | 9 (5) |
@@ -99,7 +99,11 @@ by the load, so the slug has no extra multiplier against structures beyond its 5
 ## 4. The look (`models/mattock.ts`)
 
 A fat 23 mm barrel (outer radius 0.022 against the pump's 0.0145) with seven cooling fins at the breech and a plain chamfered
-crown; a magazine tube nearly as thick (0.0185) tied by a bevelled barrel band with a sling loop; a tall parkerized slab
+crown, in three clearly different lengths (owner, 2026-12-02): the plain barrel runs 0.56 m out of the receiver (muzzle at
+z -0.75); the sawn-off is cut back to 0.48 m (z -0.668, the length the gun was first built with); the long barrel runs 0.88 m
+(z -1.07, half as long again as the plain one) with a steel ring half way out, its front post set back behind the tip and its
+choke a short knurled sleeve with a brass ring at the tip. Each barrel has its own crown and post and its own sight picture;
+the brake takes the place of whichever crown or choke is fitted and moves with the barrel; the light and laser stay on the band; a magazine tube nearly as thick (0.0185) tied by a bevelled barrel band with a sling loop; a tall parkerized slab
 receiver with brushed steel side plates, two milled windows on the left and an ejection port on the right the bolt shows through;
 a deep forend of ten stippled-polymer ribs on twin action bars; a raked, finger-grooved stippled pistol grip; and the base
 **rod stock** (`rodStock`): a bevelled steel mount block on the grip's back with a lock screw and a collar, one straight 11.6 mm

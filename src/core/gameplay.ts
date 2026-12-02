@@ -102,7 +102,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
-  // Mattock mods (docs/proposals/mattock.md): eviction slug, rubber compliance round, dragon's breath, flechettes, flash shell,
+  // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
   // sawn-off and choked long barrels, extended tube, muzzle brake, greased pump, walnut stock, ribbed and slick forends, and
   // the shared light, laser sight and reflex sight.
   | 'mattockSlug' | 'mattockRubber' | 'mattockDragon' | 'mattockFlechette' | 'mattockFlash' | 'mattockSawn' | 'mattockLong'

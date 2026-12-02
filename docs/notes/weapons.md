@@ -1268,7 +1268,7 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
 - **Momentum bleed** (`bleed: true`, `BLEED`): never a shove. Ground: forward speed over 45% of a run is taken, held under a cap
   easing back over 0.35 s (dash, slide, wall run, mantle, vault, slam untouched). Air: 30% of the speed along the aim. What was
   taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
-- **Mods** (`MATTOCK_*` in `mods.ts`): Eviction slug, Compliance round (rubber, blunt: `load: 'rubber'`), Flash shell
+- **Mods** (`MATTOCK_*` in `mods.ts`): Slugs, Rubber bullets (blunt: `load: 'rubber'`), Flash shell
   (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
   tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), greased pump (0.7 s), walnut stock (new `stock`
   slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for

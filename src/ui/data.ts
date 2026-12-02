@@ -210,7 +210,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   mattock: {
     name: 'Mattock', key: '2',
     role: `Giga pump shotgun. ${def.mattock.pellets} pellets of ${def.mattock.damage}, ${def.mattock.magSize}-shell tube, a slow heavy pump`,
-    note: 'Press 2 again to step to it. Throws and spins men up close, a pump\'s push at range. Firing never shoves you back: it bleeds your speed and puts it into the throw. Takes slugs, rubber compliance rounds, flash shells, dragon\'s breath, flechettes, two barrels, two forends, a walnut stock and more in Procurement.',
+    note: 'Press 2 again to step to it. Throws and spins men up close, a pump\'s push at range. Firing never shoves you back: it bleeds your speed and puts it into the throw. Takes slugs, rubber bullets, flash shells, dragon\'s breath, flechettes, two barrels, two forends, a walnut stock and more in Procurement.',
   },
   autoclave: {
     name: 'Bellows', key: '7',

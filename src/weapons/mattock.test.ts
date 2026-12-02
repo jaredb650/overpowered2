@@ -273,7 +273,12 @@ describe('the Mattock\'s mods', () => {
     expect(slot('mattockGrease')).toBeUndefined();
   });
 
-  it('eviction slug: one round, no spread, 520, heavy, through one body', () => {
+  it('calls its loads plainly: Slugs and Rubber bullets (owner, 2026-12-02)', () => {
+    expect(MODS.mattockSlug.name).toBe('Slugs');
+    expect(MODS.mattockRubber.name).toBe('Rubber bullets');
+  });
+
+  it('slugs: one round, no spread, 520, heavy, through one body', () => {
     const d = fit('mattockSlug');
     expect(d.pellets).toBe(1);
     expect(d.spread).toBe(0);
@@ -285,7 +290,7 @@ describe('the Mattock\'s mods', () => {
     expect(fit('mattockSlug', 'mattockSawn').spread).toBe(0);
   });
 
-  it('compliance round: blunt, a scratch of damage, cannot sever, a knockdown and a daze', () => {
+  it('rubber bullets: blunt, a scratch of damage, cannot sever, a knockdown and a daze', () => {
     const d = fit('mattockRubber');
     expect(d.load).toBe('rubber');
     expect(isBlunt(d.load)).toBe(true);

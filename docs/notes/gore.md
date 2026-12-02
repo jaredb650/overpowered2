@@ -1819,7 +1819,7 @@ smoothly to 1x at 22 m), and the Hyper Mag's `ragdollTorque` (2.4 times the same
 pellet to reach a body that 3 or more of the pull's pellets reach (`MattockFire.aim`). The momentum the shot bleeds from the
 player adds up to +0.8 spin; above the Hyper Mag's 2.4, `throwShare` (`rag.ts`) lets the spin lift the top throw speed past
 `maxBlastSpeed` (share 1 at 2.2 to 2.4, then +0.5 a unit to 1.4: 12 m/s); the Hyper Mag at 2.4 is unchanged. Measured: a Trooper
-thrown 5.9 m at 2 m, 8.3 at 5 m, 3.3 at 10 m, 1.0 at 15 m, not at all at 25 m (pump 2.4 m at 2 m). The rubber compliance round
+thrown 5.9 m at 2 m, 8.3 at 5 m, 3.3 at 10 m, 1.0 at 15 m, not at all at 25 m (pump 2.4 m at 2 m). The rubber bullets
 and the flash shell are **blunt** (`isBlunt`): `Gore.wound` returns at once (no wound, bore, bone, surface bleed or blood), a
 corpse hit draws no blood, wound or opening, `wearScaleOf` is 0, the outpost wound model places no zone, and a killing head hit
 keeps the head (as a club's). The rubber round knocks a man flat (`enemies.knockdown`, 9 m/s up close to 3.5 at range) and dazes him.

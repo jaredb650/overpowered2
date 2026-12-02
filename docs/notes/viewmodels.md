@@ -546,6 +546,14 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
   the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
   buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
   the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
+- **Barrels** (2026-12-02): one builder (`barrelRun`: lathe, breech fins, its own crown part, front post) makes three lengths:
+  plain `baseBarrel` to z -0.75 (0.56 m out of the receiver), `sawn` to -0.668 (0.48 m, the first build's length, with the
+  standard tube and band), `longBarrel` to -1.07 (0.88 m) with a mid ring and a short `longChoke` sleeve at the tip. Muzzle
+  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake). The brake hides `crown`, `sawnCrown`, `longCrown`
+  and `longChoke`, and the sawn-off and long barrels move it by their muzzle's offset from the plain one. Each barrel's
+  ModLook carries its own sight picture (post at its muzzle + 0.04; the long's at -0.985, behind the choke) and its own
+  `relief` (the eye to the post: 0.9 plain, 0.82 sawn-off, 1.18 long), so the eye stays 0.147 m behind the notch on every barrel;
+  with one `relief` for all three, the long barrel put the eye in front of the notch.
 - **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
   with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
   sawn-off); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight

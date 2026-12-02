@@ -36,7 +36,16 @@ const TUBE = 0;
 const BARREL_R = 0.0222;
 const BORE_R = 0.0125;
 const TUBE_R = 0.0185;
-const MUZZLE = -0.668;
+/**
+ * Where each barrel ends (the owner, 2026-12-02: three clearly different lengths). The plain barrel runs 0.56 m out of the
+ * receiver; the sawn-off is cut back to 0.48 m (the gun's first, shorter barrel); the long barrel runs 0.88 m, half as long
+ * again as the plain one, with its choke a short sleeve at the tip.
+ */
+const MUZZLE = -0.75;
+const MUZZLE_SAWN = -0.668;
+const MUZZLE_LONG = -1.07;
+/** The long barrel's front post sits behind its choke sleeve. */
+const LONG_POST = MUZZLE_LONG + 0.085;
 const BAND = -0.548;
 /** Where the forend sits at rest, along the tube. */
 const PUMP_Z = -0.37;
@@ -236,31 +245,40 @@ function walnutStock(m: Mesher): void {
   });
 }
 
-/** The barrel, tube, band, crown and front sight: everything the sawn-off takes away. */
-function barrel(m: Mesher): void {
-  m.at([0, BORE, 0], null, () => {
-    m.use(F.barrel);
-    m.lathe([[BARREL_R + 0.0012, -0.186, 0], [BARREL_R + 0.0012, -0.24], [BARREL_R, -0.246], [BARREL_R - 0.0012, MUZZLE + 0.012, 0]], 28);
-    // Cooling flutes: a ring of fins at the breech.
-    m.use(F.barrelBlack);
-    for (let i = 0; i < 7; i++) {
-      const z = -0.254 - i * 0.0105;
-      m.at([0, 0, z], null, () => m.lathe([[BARREL_R + 0.0005, 0.003, 0], [BARREL_R + 0.0032, 0.0022], [BARREL_R + 0.0032, -0.0022], [BARREL_R + 0.0005, -0.003, 0]], 28, { chamfer: 0.0006 }));
-    }
-    // A plain crowned muzzle with a chamfer, and the big bore.
-    m.part('crown', [0, 0, 0], () => {
-      m.use(F.barrel);
-      m.lathe([[BARREL_R - 0.0012, MUZZLE + 0.012, 0], [BARREL_R + 0.0004, MUZZLE + 0.01], [BARREL_R + 0.0004, MUZZLE + 0.002], [BARREL_R - 0.003, MUZZLE], [BORE_R + 0.002, MUZZLE, 0]], 28, { chamfer: 0.0008 });
-      m.use(F.black);
-      m.lathe([[BORE_R + 0.002, MUZZLE, 0], [BORE_R, MUZZLE + 0.003], [BORE_R, MUZZLE + 0.06, 0], [0, MUZZLE + 0.0605, 0]], 22);
-    });
-    // Front sight: a tall post on a ramp, its bead lit.
-    m.at([0, BARREL_R - 0.001, MUZZLE + 0.04], null, () => {
-      m.use(F.steelDark);
-      m.side(poly([[0.026, 0], [-0.012, 0], [-0.016, 0.012, 0.003], [-0.006, 0.021, 0.002], [0.004, 0.021, 0.002], [0.006, 0.01, 0.004]], 0.0012), 0.0085, { bevel: 0.0008 });
-      m.glow('sight', () => m.at([0, 0.0215, -0.001], null, () => m.cyl(0.0026, 0.004, 12, 0)));
-    });
+/** A tall front post on a ramp, its bead lit, standing on the barrel at `z`. */
+function frontPost(m: Mesher, z: number): void {
+  m.at([0, BARREL_R - 0.001, z], null, () => {
+    m.use(F.steelDark);
+    m.side(poly([[0.026, 0], [-0.012, 0], [-0.016, 0.012, 0.003], [-0.006, 0.021, 0.002], [0.004, 0.021, 0.002], [0.006, 0.01, 0.004]], 0.0012), 0.0085, { bevel: 0.0008 });
+    m.glow('sight', () => m.at([0, 0.0215, -0.001], null, () => m.cyl(0.0026, 0.004, 12, 0)));
   });
+}
+
+/**
+ * A barrel from the receiver to `muzzle`, in the bore's frame: the tube, its breech fins, a plain chamfered crown and big bore
+ * as part `crown` (hidden under the brake), and the front post at `post`.
+ */
+function barrelRun(m: Mesher, muzzle: number, crown: string, post: number): void {
+  m.use(F.barrel);
+  m.lathe([[BARREL_R + 0.0012, -0.186, 0], [BARREL_R + 0.0012, -0.24], [BARREL_R, -0.246], [BARREL_R - 0.0012, muzzle + 0.012, 0]], 28);
+  // Cooling flutes: a ring of fins at the breech.
+  m.use(F.barrelBlack);
+  for (let i = 0; i < 7; i++) {
+    const z = -0.254 - i * 0.0105;
+    m.at([0, 0, z], null, () => m.lathe([[BARREL_R + 0.0005, 0.003, 0], [BARREL_R + 0.0032, 0.0022], [BARREL_R + 0.0032, -0.0022], [BARREL_R + 0.0005, -0.003, 0]], 28, { chamfer: 0.0006 }));
+  }
+  m.part(crown, [0, 0, 0], () => {
+    m.use(F.barrel);
+    m.lathe([[BARREL_R - 0.0012, muzzle + 0.012, 0], [BARREL_R + 0.0004, muzzle + 0.01], [BARREL_R + 0.0004, muzzle + 0.002], [BARREL_R - 0.003, muzzle], [BORE_R + 0.002, muzzle, 0]], 28, { chamfer: 0.0008 });
+    m.use(F.black);
+    m.lathe([[BORE_R + 0.002, muzzle, 0], [BORE_R, muzzle + 0.003], [BORE_R, muzzle + 0.06, 0], [0, muzzle + 0.0605, 0]], 22);
+  });
+  frontPost(m, post);
+}
+
+/** The plain barrel (`baseBarrel`, hidden by the long one), the tube and the band: everything the sawn-off takes away. */
+function barrel(m: Mesher): void {
+  m.at([0, BORE, 0], null, () => m.part('baseBarrel', [0, 0, 0], () => barrelRun(m, MUZZLE, 'crown', MUZZLE + 0.04)));
   // The tube, nearly as thick as the barrel, and its knurled cap.
   m.part('tubeStd', [0, 0, 0], () => m.at([0, TUBE, 0], null, () => tubeBody(m, -0.585)));
   // The band that ties barrel and tube, with a sling loop under it.
@@ -302,41 +320,42 @@ function tubeExt(m: Mesher): void {
   });
 }
 
-/** Sawn-off barrel (`mattockSawn`): cut back ahead of the forend's travel, raw steel crown, a short tube and its own band. */
+/**
+ * Sawn-off barrel (`mattockSawn`): the barrel cut back to 0.48 m out of the receiver (the length the gun first had), its own crown
+ * and post, the standard tube and band.
+ */
 function sawn(m: Mesher): void {
   m.part('sawn', [0, 0, 0], () => {
-    const cut = -0.452;
-    m.at([0, BORE, 0], null, () => {
-      m.use(F.barrel);
-      m.lathe([[BARREL_R + 0.0012, -0.186, 0], [BARREL_R + 0.0012, -0.24], [BARREL_R, -0.246], [BARREL_R, cut, 0]], 28);
-      m.use(F.barrelBlack);
-      for (let i = 0; i < 7; i++) m.at([0, 0, -0.254 - i * 0.0105], null, () => m.lathe([[BARREL_R + 0.0005, 0.003, 0], [BARREL_R + 0.0032, 0.0022], [BARREL_R + 0.0032, -0.0022], [BARREL_R + 0.0005, -0.003, 0]], 28, { chamfer: 0.0006 }));
-      m.use(F.steel);
-      m.lathe([[BARREL_R, cut, 0], [BARREL_R, cut - 0.005, 0.0004], [BORE_R + 0.001, cut - 0.005, 0.0003], [BORE_R + 0.001, cut, 0]], 28);
-      m.use(F.black);
-      m.lathe([[BORE_R + 0.001, cut - 0.005, 0], [BORE_R, cut + 0.05, 0], [0, cut + 0.0505, 0]], 22);
-      m.at([0, BARREL_R - 0.001, cut + 0.02], null, () => {
-        m.use(F.steelDark);
-        m.side(poly([[0.018, 0], [-0.008, 0], [-0.011, 0.011, 0.003], [0.002, 0.012, 0.003]], 0.001), 0.006, { bevel: 0.0008 });
-        m.glow('sight', () => m.at([0, 0.012, -0.004], null, () => m.cyl(0.0017, 0.004, 10, 0)));
-      });
-    });
-    m.at([0, TUBE, 0], null, () => tubeBody(m, cut + 0.012));
-    bandAt(m, cut + 0.034);
+    m.at([0, BORE, 0], null, () => barrelRun(m, MUZZLE_SAWN, 'sawnCrown', MUZZLE_SAWN + 0.04));
+    m.at([0, TUBE, 0], null, () => tubeBody(m, -0.585));
+    bandAt(m, BAND);
   });
 }
 
-/** Long barrel with choke (`mattockLong`): a choke tube out past the crown, a knurled collar and a brass constriction ring. */
+/**
+ * Long barrel with choke (`mattockLong`): the barrel run out to 0.88 m, a steel barrel ring half way along it, the post set back
+ * behind the tip, and at the tip a short choke sleeve (`longChoke`: a knurled collar, a brass constriction ring, a narrowed bore),
+ * which the brake takes the place of.
+ */
 function longBarrel(m: Mesher): void {
   m.part('longBarrel', [0, BORE, 0], () => {
-    const z0 = MUZZLE + 0.012;
-    m.use(F.steel);
-    m.lathe([[BARREL_R - 0.001, z0, 0], [BARREL_R + 0.0004, z0 - 0.002], [BARREL_R + 0.0004, z0 - 0.03], [BARREL_R + 0.0018, z0 - 0.032], [BARREL_R + 0.0018, z0 - 0.056], [BARREL_R - 0.0005, z0 - 0.06], [BARREL_R - 0.0012, z0 - 0.088], [BARREL_R - 0.003, z0 - 0.092], [BORE_R - 0.001, z0 - 0.092, 0]], 28, { chamfer: 0.0006 });
-    m.at([0, 0, z0 - 0.044], null, () => knurl(m, BARREL_R + 0.0022, 0.02, F.steelDark, 30, 0.0007));
-    m.use(F.brass);
-    m.at([0, 0, z0 - 0.07], null, () => m.lathe([[BARREL_R - 0.0008, 0.002, 0], [BARREL_R - 0.0006, 0], [BARREL_R - 0.0008, -0.002, 0]], 28));
-    m.use(F.black);
-    m.lathe([[BORE_R - 0.001, z0 - 0.092, 0], [BORE_R - 0.0018, z0 - 0.07], [BORE_R, z0 - 0.04], [0, z0 - 0.0395, 0]], 22);
+    barrelRun(m, MUZZLE_LONG, 'longCrown', LONG_POST);
+    // A ring half way out, to hold the long tube true: a steel collar with a sling stud under it.
+    m.use(F.steelDark);
+    m.at([0, 0, (MUZZLE + MUZZLE_LONG) / 2 + 0.06], null, () => {
+      m.lathe([[BARREL_R - 0.0004, 0.007, 0], [BARREL_R + 0.0026, 0.006], [BARREL_R + 0.0026, -0.006], [BARREL_R - 0.0004, -0.007, 0]], 28, { chamfer: 0.0006 });
+      m.at([0, -BARREL_R - 0.004, 0], [Math.PI / 2, 0, 0], () => m.cyl(0.0032, 0.008, 10, 0.0006));
+    });
+    m.part('longChoke', [0, 0, 0], () => {
+      const z0 = MUZZLE_LONG + 0.05;
+      m.use(F.steel);
+      m.lathe([[BARREL_R - 0.0004, z0, 0], [BARREL_R + 0.0016, z0 - 0.002], [BARREL_R + 0.0016, z0 - 0.024], [BARREL_R + 0.0008, z0 - 0.028], [BARREL_R + 0.0008, z0 - 0.046], [BARREL_R - 0.0014, z0 - 0.05], [BORE_R - 0.0012, z0 - 0.05, 0]], 28, { chamfer: 0.0006 });
+      m.at([0, 0, z0 - 0.012], null, () => knurl(m, BARREL_R + 0.0019, 0.016, F.steelDark, 30, 0.0007));
+      m.use(F.brass);
+      m.at([0, 0, z0 - 0.036], null, () => m.lathe([[BARREL_R + 0.0004, 0.0018, 0], [BARREL_R + 0.0012, 0], [BARREL_R + 0.0004, -0.0018, 0]], 28));
+      m.use(F.black);
+      m.lathe([[BORE_R - 0.0012, z0 - 0.05, 0], [BORE_R - 0.0018, z0 - 0.03], [BORE_R, z0 - 0.002], [0, z0 - 0.0015, 0]], 22);
+    });
   });
 }
 
@@ -530,8 +549,8 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   });
   lamSocket(model);
   model.socket('muzzle', [0, BORE, MUZZLE - 0.002]);
-  model.socket('muzzleLong', [0, BORE, MUZZLE - 0.082]);
-  model.socket('muzzleSawn', [0, BORE, -0.458]);
+  model.socket('muzzleLong', [0, BORE, MUZZLE_LONG - 0.002]);
+  model.socket('muzzleSawn', [0, BORE, MUZZLE_SAWN - 0.002]);
   model.socket('muzzleBrake', [0, 0, -0.106], [0, 0, 0], 'brake');
   model.socket('eject', [0.031, BORE + 0.004, -0.09]);
   // On the pistol grip's part, so the walnut stock can move the hand onto its own wrist (`mods` below).
@@ -636,7 +655,8 @@ export function mattockDef(kit: Kit): ViewDef {
     pos: [0.15, -0.122, -0.4],
     rot: [0.03, 0.08, 0],
     // ADS: the post's bead through the notch.
-    sight: [0, 0.0915, MUZZLE + 0.04], rear: [0, 0.0915, 0.045], relief: 0.82,
+    // `relief` is the eye to the front post: each barrel keeps the eye 0.147 m behind the notch, as the first build had it.
+    sight: [0, 0.0915, MUZZLE + 0.04], rear: [0, 0.0915, 0.045], relief: 0.9,
     // A big shove back and up, no roll and no yaw (the owner's rule for gun animations).
     recoil: { back: 0.092, lift: 0.02, pitch: 0.17, yaw: 0, roll: 0, omega: 24, zeta: 0.5 },
     right: { socket: 'gripR', pose: HANDS.grip },
@@ -647,15 +667,19 @@ export function mattockDef(kit: Kit): ViewDef {
     readout: a => drawCount(a, 'ammo', 0, a.magSize, '#9cff3a'),
     mods: {
       mattockDot: dotLook,
-      mattockBrake: { part: 'brake', hides: 'crown', muzzle: 'muzzleBrake' },
-      mattockLong: { part: 'longBarrel', hides: 'crown', muzzle: 'muzzleLong', moves: { part: 'brake', z: -0.08 } },
+      // The brake takes the place of whichever crown or choke is on the barrel fitted, and the long and sawn-off barrels move it.
+      mattockBrake: { part: 'brake', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzleBrake' },
+      mattockLong: {
+        part: 'longBarrel', hides: 'baseBarrel', muzzle: 'muzzleLong',
+        sight: [0, 0.0915, LONG_POST], rear: [0, 0.0915, 0.045], relief: 1.18,
+        moves: { part: 'brake', z: MUZZLE_LONG - MUZZLE },
+      },
       mattockTube: { part: 'tubeExt', hides: 'tubeStd' },
       // After the tube, so a sawn-off hides the long tube too.
       mattockSawn: {
         part: 'sawn', hides: ['barrelFull', 'tubeExt'], muzzle: 'muzzleSawn',
-        sight: [0, 0.0815, -0.432], rear: [0, 0.0915, 0.045], relief: 0.7,
-        moves: { part: 'brake', z: 0.216 },
-        alsoMoves: [{ part: 'light', z: 0.124 }, { part: 'lam', z: 0.124 }],
+        sight: [0, 0.0915, MUZZLE_SAWN + 0.04], rear: [0, 0.0915, 0.045], relief: 0.82,
+        moves: { part: 'brake', z: MUZZLE_SAWN - MUZZLE },
       },
       mattockGrease: { part: 'greaseBars', also: 'greaseBolt' },
       // The wooden stock has its own wrist: the pistol grip comes off, and the firing hand moves onto the wrist.

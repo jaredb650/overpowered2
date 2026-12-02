@@ -848,7 +848,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   mattockRubber: {
     price: 500, wave: 8,
-    lore: 'A rubber compliance round. It does not wound, it does not bleed, and it does not leave a mark the Council would have to explain. The recipient lies down and reconsiders his position for some time.',
+    lore: 'Rubber bullets for the Mattock: one heavy rubber round a shell. It does not wound, it does not bleed, and it does not leave a mark the Council would have to explain. The recipient lies down and reconsiders his position for some time.',
   },
   mattockFlash: {
     price: 700, wave: 8,
