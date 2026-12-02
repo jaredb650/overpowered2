@@ -188,7 +188,8 @@ export default async function (host, { sleep, outDir }) {
         const pair = await Promise.all([read(thrower, id), read(other, id)]);
         samples.push(pair.map(({ position, occupied, charges }) => ({ position, occupied, charges })));
         return pair;
-      }, ([a, b]) => a.ride?.pop && b.blast.length, sleep);
+      }, ([a, b]) => a.ride?.pop && a.blast.length && b.blast.length &&
+        [a, b].every(s => !s.charges.some(c => c.vehicle === id)), sleep);
       const [a, b] = result;
       const ride = a.ride;
       out.rides[role] = { ride, samples, a, b };
@@ -197,6 +198,7 @@ export default async function (host, { sleep, outDir }) {
       check(tracked.length >= 3 && tracked.every(([u, v]) => Math.abs(u.position[2] - v.position[2]) < 0.35 && Math.abs(u.position[0] - v.position[0]) < (sim ? 8 : 4)), `${role}: both screens followed the same riderless path`, tracked);
       check(tracked.every(([u, v]) => [u, v].every(s => s.charges.some(c => c.vehicle === id && c.resting && c.off < 0.75))), `${role}: charges stayed on their moving hulls`, tracked);
       check(ride.charges === 1 && a.blast.length && b.blast.some(at => dist(a.blast[0], at) < 0.03), `${role}: the blast matched within 3 cm`, { a: a.blast, b: b.blast });
+      check([a, b].every(s => !s.charges.some(c => c.vehicle === id)), `${role}: the charge cleared from both screens after detonation`, result);
       const living = page => page.evaluate(ids => window.__op2.ctx.enemies.alive.filter(e => ids.includes(e.uid) && e.alive).map(e => e.uid).sort(), crowd);
       const hp = await until(() => Promise.all([living(host), living(guest)]), ([h, g]) => h.length < crowd.length && JSON.stringify(h) === JSON.stringify(g), sleep);
       check(hp[0].length < crowd.length && JSON.stringify(hp[0]) === JSON.stringify(hp[1]), `${role}: the blast killed the same crowd members`, hp);
@@ -206,7 +208,7 @@ export default async function (host, { sleep, outDir }) {
       await sleep(1700);
     }
 
-    // A fast sticky bomb with the launcher's live projectile path, fired into the side of a teammate's ridden hull.
+    // Fire the launcher's fitted sticky round into the side of a teammate's ridden hull.
     const uid = await stage(host, at);
     const id = await host.waitForFunction(uid => window.__op2.ctx.progression.driveables.vehicles.find(v => v.uid === uid)?.stickyCarrier.link?.id, uid).then(h => h.jsonValue());
     await teleport(guest, [x, y, z - 3.4], Math.PI);
@@ -235,7 +237,19 @@ export default async function (host, { sleep, outDir }) {
     const [hostMgl, guestMgl] = movingClaim.map(s => s.charges.find(c => c.vehicle === id && c.source === 'mgl'));
     check(hostMgl?.copy && guestMgl && dist(hostMgl.local, guestMgl.local) < 0.002,
       'A guest sticky bomb hit the bike a teammate was riding and the host accepted the hold', movingClaim);
-    if (out.transport === 'rtc') out.channels = await Promise.all([rtcChannels(host), rtcChannels(guest)]);
+    await Promise.all([host, guest].map(page => page.evaluate(() => { window.__bikeBlast.length = 0; })));
+    check(await guest.evaluate(() => window.__op2.ctx.combat.projectiles.detonateStickies('mgl')) === 1,
+      'The guest detonated one sticky bomb');
+    const mglPop = await until(() => Promise.all([read(host, id), read(guest, id)]), pair =>
+      pair.every(s => s.blast.length === 1 && !s.charges.some(c => c.vehicle === id)), sleep);
+    out.mglPop = mglPop;
+    check(mglPop.every(s => s.blast.length === 1 && !s.charges.some(c => c.vehicle === id)) &&
+      dist(mglPop[0].blast[0], mglPop[1].blast[0]) < 0.03, 'Both screens showed one sticky bomb blast at the same spot', mglPop);
+    if (out.transport === 'rtc') {
+      out.channels = await Promise.all([rtcChannels(host), rtcChannels(guest)]);
+      check(out.channels.every(channels => ['data', 'op2-fast'].every(label => channels[label]?.state === 'open' &&
+        channels[label].messagesSent > 0 && channels[label].messagesReceived > 0)), 'Both browsers used both WebRTC data channels', out.channels);
+    }
     out.ok = true;
   } catch (error) {
     out.failure = String(error.message ?? error);

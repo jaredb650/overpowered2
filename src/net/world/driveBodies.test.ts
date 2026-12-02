@@ -17,7 +17,7 @@ function world(hosting: boolean) {
   const scene = new THREE.Scene();
   const time = { realElapsed: 0 };
   let uid = 0;
-  const vehicles: ReturnType<typeof spawn>[] = [];
+  const vehicles: ReturnType<typeof makeHull>[] = [];
   const radialListeners = new Set<(center: THREE.Vector3, radius: number, strength: number) => void>();
   let side: (packet: unknown) => void = () => {};
   const sendSide = vi.fn<(kind: number, value: unknown, to?: string) => void>();
@@ -27,14 +27,14 @@ function world(hosting: boolean) {
     sendSide: (kind: number, packet: unknown, to?: string) => sendSide(kind, structuredClone(packet), to),
     session: { lobby: { me: { slot: hosting ? 0 : 1 } } },
   } as unknown as WorldContext;
-  function spawn(kind: string, position = new THREE.Vector3(), yaw = 0, opts?: { poolSlot: string | null }) {
+  function makeHull(kind: string, position = new THREE.Vector3(), yaw = 0, opts?: { poolSlot: string | null }) {
     const root = new THREE.Object3D();
     const body = new THREE.Object3D();
     root.add(body);
     scene.add(root);
     root.position.copy(position);
     root.rotation.y = yaw;
-    const vehicle = {
+    return {
       uid: ++uid, alive: true, occupied: false, isRemoteDriven: false, remoteHidden: false, coopParkedReplica: false,
       def: { id: kind, mass: 2 }, poolSlot: opts?.poolSlot ?? null, stickyCarrier: carry(null, body, root),
       position: root.position, yaw, velocity: new THREE.Vector3(), phys: { speed: 0 },
@@ -46,6 +46,9 @@ function world(hosting: boolean) {
       applyParkedPose(p: number[]) { this.position.set(p[0]!, p[1]!, p[2]!); this.yaw = root.rotation.y = p[3]!; },
       dispose() { this.alive = false; root.removeFromParent(); },
     };
+  }
+  function spawn(...args: Parameters<typeof makeHull>) {
+    const vehicle = makeHull(...args);
     vehicles.push(vehicle);
     return vehicle;
   }
@@ -112,7 +115,7 @@ describe('host detonation of a guest vehicle charge', () => {
   it('validates the hull and shot, then spends the exact attachment once at the host pose', async () => {
     const r = await makeRange();
     const router = new Router();
-    const sent: WorldEvent[] = [], relayed: WorldEvent[] = [];
+    const sent: { event: WorldEvent; to?: string }[] = [], relayed: WorldEvent[] = [];
     const projectiles = r.combat.projectiles;
     const explode = vi.spyOn(r.combat, 'explode').mockImplementation(() => {});
     const creditAs = vi.fn(() => null);
@@ -129,7 +132,7 @@ describe('host detonation of a guest vehicle charge', () => {
     const w = {
       ctx: r.ctx, hosting: true, ready: true, router, listen() {}, life: () => ({ down: false }),
       session: { lobby: { me: { slot: 0 }, pingOf: () => 0 }, remotes: new Map([['guest', remote]]) },
-      send: (event: WorldEvent) => sent.push(event), relay: (event: WorldEvent) => relayed.push(event),
+      send: (event: WorldEvent, to?: string) => sent.push({ event, to }), relay: (event: WorldEvent) => relayed.push(event),
       sender: () => remote,
     } as unknown as WorldContext;
     new RemoteFire(w);
@@ -160,7 +163,7 @@ describe('host detonation of a guest vehicle charge', () => {
     expect(center.toArray()).toEqual([30, 4.15, 4]);
     expect(blast).toMatchObject({ radius: 10.5, damage: 420, source: 'satchel', remoteSelf: 'guest' });
     expect(creditAs.mock.calls).toEqual([['guest'], [null]]);
-    expect(sent).toContainEqual({ t: 'loop', k: 'pop', i: tag, slot });
+    expect(sent.filter(d => d.to === undefined)).toEqual([{ event: { t: 'loop', k: 'pop', i: tag, slot } }]);
     expect(projectiles.active).toHaveLength(0);
   });
 });

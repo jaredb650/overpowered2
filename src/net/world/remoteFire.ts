@@ -176,13 +176,13 @@ export class RemoteFire implements WorldModule {
     w.router.host('kata', (_value, from, now) => { w.validator.kata(from, now); });
   }
 
-  private send(event: FireEvent | LoopEvent | ProjEvent | KitEvent | MeleeFxEvent): void {
+  private send(event: FireEvent | LoopEvent | ProjEvent | KitEvent | MeleeFxEvent, to?: string): void {
     if (!this.w.ready) return;
     const slot = this.w.session.lobby.me?.slot;
-    const out = this.w.hosting ? { ...event, slot } : event;
+    const out = this.w.hosting && event.slot === undefined ? { ...event, slot } : event;
     this.sent[event.t]++;
     this.sent.bytes += wireEstimate(out);
-    this.w.send(out);
+    this.w.send(out, to);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -415,7 +415,9 @@ export class RemoteFire implements WorldModule {
   }
 
   private vehiclePop(event: LoopEvent, slot: number, from: string): void {
+    if (!finite(event.i, 1, 0xffff) || !Number.isInteger(event.i)) return;
     const shot = this.vehicleShot(slot, event.i);
+    let resolved = false;
     if (shot?.vehicleSticky) {
       const satchel = shot.source === 'satchel';
       const tuning = satchel ? TUNING.satchel : WEAPONS.mgl.grenade!;
@@ -429,9 +431,9 @@ export class RemoteFire implements WorldModule {
       blast.playerPush = satchel ? TUNING.satchel.playerPush : undefined;
       blast.scale = satchel ? TUNING.satchel.scale : undefined;
       blast.shake = satchel ? TUNING.satchel.shake : undefined;
-      (this.w.ctx.combat as Combat).projectiles.popVehicleSticky((slot << 16) | event.i!, from, blast);
+      resolved = (this.w.ctx.combat as Combat).projectiles.popVehicleSticky((slot << 16) | event.i, from, blast);
     }
-    if (finite(event.i, 1, 0xffff) && Number.isInteger(event.i)) this.send({ t: 'loop', k: 'pop', slot, i: event.i });
+    this.send({ t: 'loop', k: 'pop', slot, i: event.i }, resolved ? undefined : from);
   }
 
   private kitIn_(value: KitEvent, from: string): void {
