@@ -70,7 +70,7 @@ export const QUIVER_MODS = {
   /** Cluster heads: pops `standoff` m short and throws bomblets over a `length` by `width` patch, rippling over `ripple` s. */
   cluster: {
     standoff: 5, prox: 2.2,
-    count: 7, chargedCount: 11, child: 4, micro: 3,
+    count: 7, chargedCount: 11, child: 4, micro: 3, microCharged: 5, nano: 2, sam: 11, samCharged: 15,
     length: 7, width: 5.5, ripple: 0.45,
     radius: 2.4, damage: 48,
   },
@@ -94,12 +94,13 @@ export const QUIVER_MODS = {
     thrust: 1.0, chargedThrust: 1.7,
     force: 3600, maxSpeed: 10, lift: 0.75, drive: 0.65, shove: 9, wobble: 0.55,
     radius: 5, damage: 170, chargedScale: 1.45,
-    lodged: 12, severMult: 4, micro: 0.4, child: 0.55,
+    lodged: 12, severMult: 4, micro: 0.4, child: 0.55, nano: 0.25,
+    samAir: 1600, samGround: 340, samImpact: 400, airLodgeDist: 3.5, airLodgeProx: 5.5,
   },
   /** Flechette heads: `standoff` m short it throws `darts` down its line in a cone of `cone` rad, each good for `reach` m. */
   flechette: {
     standoff: 6, prox: 2.2,
-    darts: 18, chargedDarts: 30, child: 8, micro: 6,
+    darts: 18, chargedDarts: 30, child: 8, micro: 6, microCharged: 10, nano: 3, sam: 26, samCharged: 40,
     cone: 0.2, chargedCone: 0.32,
     damage: 34, reach: 24, pierce: 2, severMult: 3.2,
     /** One dart at each body in the cone, up to this many, so nobody it covers is missed. */
@@ -115,6 +116,7 @@ export const QUIVER_MODS = {
     tubes: 24, reload: 3.2, reserve: 72, maxReserve: 144, interval: 0.085,
     damage: 42, blast: 38, radius: 2, scale: 0.4, size: 0.34,
     cone: 0.14, range: 90, turnRate: 2.4, launchSpeed: 30, topSpeed: 66, weave: 0.16, helix: 8,
+    overchargeRateBoost: 0.2,
   },
   /**
    * SAM conversion: one big missile. It locks aircraft first inside `cone` out to `range`, boosts to `topSpeed`, steers by
@@ -128,6 +130,9 @@ export const QUIVER_MODS = {
     fuse: 9, direct: 700, blast: 320, radius: 7, scale: 1.15, size: 1.25, life: 9,
     /** What its fuse does to an aircraft inside it, on top of the blast: enough to down a jet in one. */
     air: 1600,
+    /** Top attack & CAP loiter altitudes/speeds, and flak airburst shrapnel. */
+    topHeight: 20, loiterHeight: 26, loiterRadius: 12, loiterSpeed: 42, loiterLook: 160,
+    airburstDarts: 24, airburstDamage: 48, airburstCone: 0.95,
   },
   /**
    * MIRV bus: `split` m short of its mark (or `dumb` s into a flight with none) a missile throws `children`, which fan out
@@ -137,8 +142,14 @@ export const QUIVER_MODS = {
     split: 16, dumb: 0.55, children: 3, chargedChildren: 5,
     fan: 0.5, lead: 0.14, ripple: 0.07, clear: 1, share: 0.5, radius: 0.72, size: 0.42,
     turnRate: 6.5, speed: 0.8,
+    /** Micro + MIRV nano rockets easter egg (tiny sparkling pops, shared damage budget, pool-capped). */
+    nanoChildren: 3, nanoChargedChildren: 4, nanoSplit: 10, nanoDumb: 0.42,
+    nanoFan: 0.62, nanoLead: 0.09, nanoRipple: 0.045, nanoSize: 0.19, nanoTurnRate: 8.5,
+    nanoSpeed: 0.85, nanoRadius: 0.62, nanoBudget: 1.12, maxNano: 72,
+    /** SAM + MIRV multi-target mini-SAM interceptors. */
+    samSplit: 28, samSpeed: 0.85, samSize: 0.72, samFuse: 6, samAir: 850,
   },
-  wide: { cone: 0.3, paintEvery: 0.12 },
+  wide: { cone: 0.3, samCone: 0.45, paintEvery: 0.12 },
   /** Spotter paint: a marked enemy is outlined through walls and takes `bonus` more from every source for `seconds`. */
   spotter: { seconds: 5, bonus: 0.25, max: 24 },
   /** Sprint motor: multipliers on the launch speed, acceleration, top speed, turn rate and weave. */
@@ -179,14 +190,12 @@ export function quiverMarks(fit: QuiverFit | undefined): number {
 }
 
 /**
- * What a fitted part gives way to. The SAM is one unitary missile: it takes the MIRV bus and both helix charges out (a
- * right click fires it straight, unlocked). The micro pod does not paint, so the overcharge has nothing to hold on, and its
- * rounds are too small for a bus. Returns the fit as it fires.
+ * Every Quiver slot now stacks cleanly with every other slot: SAM supports MIRV (multi-target mini-SAM interceptors),
+ * Braid (single heavy breaching shot), Air burst (flak proximity & overhead flak), Top attack (against ground targets) and
+ * Loiter (high CAP orbit); Micro supports MIRV (tiny sparkling nano rockets) and Overcharge (hold-to-ramp heat-up).
  */
 export function quiverResolved(fit: QuiverFit): QuiverFit {
-  if (fit.pod === 'sam') return { ...fit, mirv: false, helix: undefined };
-  if (fit.pod === 'micro') return { ...fit, mirv: false, overcharge: false };
-  return fit;
+  return { ...fit };
 }
 
 /** Bomblets, darts or children at `charge` (0 to 1), between the plain count and the overcharged one. */
@@ -194,9 +203,16 @@ export function charged(plain: number, full: number, charge: number): number {
   return Math.round(plain + (full - plain) * Math.max(0, Math.min(1, charge)));
 }
 
-/** Children a bus throws at `charge`. */
-export function mirvChildren(charge: number): number {
-  return charged(QUIVER_MODS.mirv.children, QUIVER_MODS.mirv.chargedChildren, charge);
+/** Children a bus throws at `charge` (micro pod splits into 3..4 nano rockets; full-size & SAM split into 3..5). */
+export function mirvChildren(charge: number, micro = false): number {
+  return micro
+    ? charged(QUIVER_MODS.mirv.nanoChildren, QUIVER_MODS.mirv.nanoChargedChildren, charge)
+    : charged(QUIVER_MODS.mirv.children, QUIVER_MODS.mirv.chargedChildren, charge);
+}
+
+/** True for a nano rocket (child of a Micro-missile pod + MIRV bus). */
+export function isNanoRound(r: QuiverRound): boolean {
+  return r.micro && r.child;
 }
 
 /** A target the SAM goes for first: an aircraft or a vehicle (anything with a hull to paint), before a man. */
@@ -248,9 +264,9 @@ export function helixCount(fit: QuiverFit | undefined): number {
   return fit?.pod === 'micro' ? QUIVER_MODS.micro.helix : quiverTubes(fit);
 }
 
-/** Share of a warhead each missile of a Braid or Air burst salvo carries: a full salvo is worth the plain four-tube one. */
+/** Share of a warhead each missile of a Braid or Air burst salvo carries: a full salvo is worth the plain four-tube one (SAM = 4x single). */
 export function helixShare(fit: QuiverFit | undefined): number {
-  return 4 / Math.max(4, helixCount(fit));
+  return 4 / Math.max(1, helixCount(fit));
 }
 
 const EMPTY: QuiverRound = {
@@ -263,7 +279,7 @@ export function quiverRound(out: QuiverRound, fit: QuiverFit | undefined, charge
   out.warhead = f.warhead ? WARHEAD[f.warhead] : 0;
   out.motor = f.motor ? MOTOR[f.motor] : 0;
   out.charge = f.overcharge ? Math.max(0, Math.min(1, charge)) : 0;
-  out.mirv = f.mirv ? mirvChildren(out.charge) : 0;
+  out.mirv = f.mirv ? mirvChildren(out.charge, f.pod === 'micro') : 0;
   out.sam = f.pod === 'sam';
   out.micro = f.pod === 'micro';
   out.child = false;

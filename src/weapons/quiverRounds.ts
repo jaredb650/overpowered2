@@ -17,7 +17,7 @@ import type { Projectile } from './Projectiles';
 import { TUNING } from './data';
 import { retarget, turnToward, weave } from './swarm';
 import {
-  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, charged, clearQuiverRound, flyingKind, quiverSpecial, samFirst,
+  HELIX_END, MOTOR, QUIVER_MODS, WARHEAD, charged, clearQuiverRound, flyingKind, isNanoRound, quiverSpecial, samFirst,
   type QuiverRound,
 } from './quiverMods';
 
@@ -72,6 +72,9 @@ export interface QuiverState {
   lodgeColl: RAPIER.Collider | null;
   lodgeCollLocal: THREE.Vector3;
   lodgeCollAxis: THREE.Vector3;
+  /** Lodged aircraft / vehicle target (SAM + Delayed Fuse). */
+  lodgeTarget: MissileTarget | null;
+  lodgeAir: boolean;
   lodgeSmoke: number;
   lodgeSparks: number;
   lodgeWobble: number;
@@ -103,6 +106,8 @@ export function createQuiverState(): QuiverState {
     lodgeColl: null,
     lodgeCollLocal: new THREE.Vector3(),
     lodgeCollAxis: new THREE.Vector3(0, 0, -1),
+    lodgeTarget: null,
+    lodgeAir: false,
     lodgeSmoke: 0,
     lodgeSparks: 0,
     lodgeWobble: 0,
@@ -126,6 +131,8 @@ export function clearQuiverState(s: QuiverState): void {
   s.lodgeBone = -1;
   s.lodgeNormal.set(0, 0, 0);
   s.lodgeColl = null;
+  s.lodgeTarget = null;
+  s.lodgeAir = false;
   s.lodgeSmoke = 0;
   s.lodgeSparks = 0;
   s.lodgeWobble = 0;
@@ -156,6 +163,8 @@ const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), 
 const _near: EnemyInstance[] = [];
 const _hulls: MissileTarget[] = [];
 const _cands: MissileTarget[] = [];
+const _mirvTargets: (MissileTarget | null)[] = [];
+const EMPTY_LIVE: readonly Projectile[] = [];
 const _bombletSpec: BombletSpec = {
   count: 7, length: 7, width: 5.5, ripple: 0.45, blastRadius: 2.4, damage: 48,
   circular: false, source: 'quiver_cluster', cosmetic: false,
@@ -173,6 +182,16 @@ const _childSpec: ProjectileSpec = {
 };
 const _childRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1 };
 const _childExplosion: Omit<ExplosionSpec, 'team' | 'source'> = { radius: 3, damage: 55, kind: 'rocket' };
+
+/** Active nano rockets (`micro && child`), counted directly from `live` so Micro + MIRV stays within pool caps. */
+function countNano(live: readonly Projectile[]): number {
+  let n = 0;
+  for (let i = 0; i < live.length; i++) {
+    const q = live[i]!.quiver;
+    if (q.active && isNanoRound(q.round)) n++;
+  }
+  return n;
+}
 
 /** Global caps for active loiterers and active lodged fuse rounds, counted directly from `live`. */
 function countPhase(live: readonly Projectile[], phase: QuiverPhase, motor?: number): number {
@@ -239,12 +258,14 @@ export function initQuiverProjectile(ctx: Ctx, p: Projectile, spec: ProjectileSp
   if (p.velocity.lengthSq() > 1e-6) qs.lastDir.copy(p.velocity).normalize();
 
   // Loiter motor: dumb-fired missiles climb and circle hunting for targets (within global cap).
+  // With SAM fitted, climbs to a higher CAP orbit (`sam.loiterHeight`) hunting aircraft first, then vehicles & ground troops.
   if (src.motor === MOTOR.loiter && !p.target && !p.helix && !src.child) {
     if (countPhase(live, QPHASE.climb, MOTOR.loiter) < QUIVER_MODS.loiter.flying) {
       const m = QUIVER_MODS.loiter;
+      const wantH = src.sam ? QUIVER_MODS.sam.loiterHeight : m.height;
       // Anchor slightly ahead of the shooter so the orbit sits cleanly downrange.
-      _v6.copy(p.position).addScaledVector(qs.lastDir, 12);
-      const climbY = loiterCeiling(ctx, p.position.x, p.position.y, p.position.z, _v6.x, _v6.z, p.position.y + m.height);
+      _v6.copy(p.position).addScaledVector(qs.lastDir, src.sam ? 20 : 12);
+      const climbY = loiterCeiling(ctx, p.position.x, p.position.y, p.position.z, _v6.x, _v6.z, p.position.y + wantH);
       // Indoors (less than `least` m of room under the ceiling) it does not loiter: it flies on as a plain missile.
       if (climbY - p.position.y >= m.least) {
         qs.phase = QPHASE.climb;
@@ -253,24 +274,30 @@ export function initQuiverProjectile(ctx: Ctx, p: Projectile, spec: ProjectileSp
         qs.anchor.copy(_v6);
         qs.climbY = climbY;
         // Extend lifetime to cover climb + full loiter + terminal dive.
-        p.life = Math.max(p.life, m.climb + m.seconds + 4.5);
+        p.life = Math.max(p.life, m.climb + m.seconds + (src.sam ? 6.0 : 4.5));
       }
     }
   } else if (src.motor === MOTOR.top && !p.helix && !src.child) {
-    // Top attack: check ceiling clearance above shooter & target; indoors (< least) falls back to direct.
-    const m = QUIVER_MODS.top;
-    const tx = p.target ? p.target.center.x : p.position.x + qs.lastDir.x * 28;
-    const ty = p.target ? p.target.center.y : p.position.y;
-    const tz = p.target ? p.target.center.z : p.position.z + qs.lastDir.z * 28;
-    const ceilHere = ceilingAt(ctx, p.position.x, p.position.y, p.position.z, m.height + 8);
-    const ceilThere = ceilingAt(ctx, tx, ty, tz, m.height + 8);
-    const maxY = Math.min(ceilHere, ceilThere) - m.clearance;
-    const baseY = Math.max(p.position.y, ty);
-    if (maxY - baseY >= m.least) {
-      qs.phase = QPHASE.climb;
-      qs.anchor.set(tx, ty, tz);
-      qs.climbY = Math.min(ty + m.height, maxY);
-      p.life = Math.max(p.life, 8.5);
+    // Top attack: SAM skips top attack against aircraft (keeps lead pursuit + proximity fuse) or steep sky dumb-shots,
+    // and flies a fast high top-attack loft against ground targets (tanks, vehicles, sites, soldiers).
+    const samSkipAir = src.sam && ((p.target && samAirTarget(ctx, p.target)) || (!p.target && qs.lastDir.y > 0.35));
+    if (!samSkipAir) {
+      const m = QUIVER_MODS.top;
+      const wantH = src.sam ? QUIVER_MODS.sam.topHeight : m.height;
+      const dumbReach = src.sam ? 45 : 28;
+      const tx = p.target ? p.target.center.x : p.position.x + qs.lastDir.x * dumbReach;
+      const ty = p.target ? p.target.center.y : p.position.y;
+      const tz = p.target ? p.target.center.z : p.position.z + qs.lastDir.z * dumbReach;
+      const ceilHere = ceilingAt(ctx, p.position.x, p.position.y, p.position.z, wantH + 8);
+      const ceilThere = ceilingAt(ctx, tx, ty, tz, wantH + 8);
+      const maxY = Math.min(ceilHere, ceilThere) - m.clearance;
+      const baseY = Math.max(p.position.y, ty);
+      if (maxY - baseY >= m.least) {
+        qs.phase = QPHASE.climb;
+        qs.anchor.set(tx, ty, tz);
+        qs.climbY = Math.min(ty + wantH, maxY);
+        p.life = Math.max(p.life, 8.5);
+      }
     }
   }
 }
@@ -386,7 +413,182 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
   const r = qs.round;
   // The motor's push is the caller's, once a frame for every round (`Projectiles.step`), before this steers.
 
-  // 1. SAM proportional navigation + intercept lead.
+  // 1. Loiter motor (climb -> circle & hunt -> dive). Runs before plain SAM PN so SAM + Loiter flies a high CAP orbit!
+  if (r.motor === MOTOR.loiter && !p.helix) {
+    // If fired with a target that later died and nobody is ahead, transition into loiter climb/circle!
+    if (qs.phase === QPHASE.normal && p.target && !p.target.alive) {
+      if (r.sam) {
+        const nextSam = findSamTarget(ctx, p.position, p.velocity);
+        if (nextSam) {
+          p.target = nextSam;
+          qs.hasLos = false;
+          qs.hasTargetPos = false;
+        }
+      }
+      if (!p.target || !p.target.alive) {
+        const m = QUIVER_MODS.loiter;
+        const climbY = loiterCeiling(
+          ctx, p.position.x, p.position.y, p.position.z, p.position.x, p.position.z, p.position.y + (r.sam ? 14 : 8),
+        );
+        // Room to circle: it circles there. Under a low ceiling it is left to the plain retarget (`Projectiles.guide`).
+        if (climbY - p.position.y >= m.least * 0.5) {
+          p.target = null;
+          qs.phase = QPHASE.circle;
+          qs.timer = m.seconds;
+          qs.anchor.copy(p.position);
+          qs.climbY = climbY;
+          p.life = Math.max(p.life, m.seconds + (r.sam ? 5.0 : 3.5));
+        }
+      }
+    }
+    const orbitRadius = r.sam ? QUIVER_MODS.sam.loiterRadius : QUIVER_MODS.loiter.radius;
+    const cruiseSpeed = r.sam ? QUIVER_MODS.sam.loiterSpeed : QUIVER_MODS.loiter.speed;
+    if (qs.phase === QPHASE.climb) {
+      const m = QUIVER_MODS.loiter;
+      qs.timer -= dt;
+      // It climbs on the orbit's own heading (a rising turn onto the circle), nose up by how far it still has to go, so it
+      // levels off as it reaches `climbY` instead of arriving nose-up and coasting 8 m over it.
+      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.3, -0.5, 1.6), orbitRadius);
+      turnToward(p.velocity, _v1, Math.max(m.turn * 1.4, r.sam ? 5.5 : 0) * dt);
+      // Throttle down to loiter cruise speed. The motor has already pushed this frame (`Projectiles.step`), so the brake
+      // takes that push back as well: without it the round flew the climb and the orbit at top speed, twice as high and wide.
+      const spd = p.velocity.length();
+      if (spd > cruiseSpeed) p.velocity.multiplyScalar(Math.max(cruiseSpeed, spd - (28 + p.accel) * dt) / spd);
+      if (qs.timer <= 0 || p.position.y >= qs.climbY - 1.5) {
+        qs.phase = QPHASE.circle;
+        qs.timer = m.seconds;
+      }
+      return true;
+    }
+    if (qs.phase === QPHASE.circle) {
+      const m = QUIVER_MODS.loiter;
+      qs.timer -= dt;
+      // Hunt for any live enemy or vehicle inside `look` m with clear LOS (SAM CAP checks aircraft & vehicles out to 160 m first).
+      const found = r.sam
+        ? findSamLoiterTarget(ctx, p.position, QUIVER_MODS.sam.loiterLook, m.look)
+        : findLoiterTarget(ctx, p.position, m.look);
+      if (found) {
+        p.target = found;
+        if (r.sam && samAirTarget(ctx, found)) {
+          // Aircraft spotted from CAP orbit: hand off straight to SAM proportional navigation + proximity fuse!
+          qs.phase = QPHASE.normal;
+          qs.hasLos = false;
+          qs.hasTargetPos = false;
+          p.accel = Math.max(p.accel, QUIVER_MODS.sam.accel);
+          p.topSpeed = Math.max(p.topSpeed, QUIVER_MODS.sam.topSpeed);
+          return true;
+        }
+        qs.phase = QPHASE.dive;
+        p.accel = Math.max(p.accel, r.sam ? QUIVER_MODS.sam.accel : TUNING.quiver.accel * 1.3);
+        p.topSpeed = Math.max(p.topSpeed, r.sam ? QUIVER_MODS.sam.topSpeed : TUNING.quiver.topSpeed * 1.15);
+        return true;
+      }
+      if (qs.timer <= 0) {
+        // Out of loiter time: dive down on the anchor point!
+        qs.phase = QPHASE.dive;
+        p.line.set(qs.anchor.x - p.position.x, -Math.max(12, p.position.y - qs.anchor.y + 10), qs.anchor.z - p.position.z).normalize();
+        return true;
+      }
+      // Circular holding orbit around `anchor` at altitude `climbY` and radius `orbitRadius`.
+      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.25, -0.5, 0.5), orbitRadius);
+      turnToward(p.velocity, _v1, Math.max(m.turn, r.sam ? 4.5 : 0) * dt);
+      const spd = p.velocity.length();
+      if (spd > 1e-3) {
+        // The motor's push this frame is taken back too (see the climb).
+        const nextSpd = spd + clamp(cruiseSpeed - spd, -(25 + p.accel) * dt, 25 * dt);
+        p.velocity.multiplyScalar(nextSpd / spd);
+      }
+      return true;
+    }
+    if (qs.phase === QPHASE.dive) {
+      const t = p.target;
+      const spd = Math.max(p.velocity.length(), 1);
+      if (t && t.alive) {
+        _v1.copy(t.center);
+        _v1.y += t.aimLift ?? 0;
+        if (r.sam) {
+          const rawVel = (t as { velocity?: THREE.Vector3 }).velocity;
+          if (rawVel && Number.isFinite(rawVel.x)) {
+            const tGo = clamp(_v1.distanceTo(p.position) / spd, 0, 0.8);
+            _v1.addScaledVector(rawVel, tGo);
+          }
+        }
+        _v1.sub(p.position);
+        if (_v1.lengthSq() > 1e-6) {
+          _v1.normalize();
+          turnToward(p.velocity, _v1, Math.max(p.turnRate, r.sam ? spd / 5.5 : 5.5) * dt);
+        }
+      } else {
+        turnToward(p.velocity, p.line, Math.max(p.turnRate, 4.5) * dt);
+      }
+      return true;
+    }
+  }
+
+  // 2. Top attack motor (climb over cover -> tip straight down onto target). Runs before plain SAM PN for ground targets!
+  if (r.motor === MOTOR.top && !p.helix && qs.phase !== QPHASE.normal) {
+    // Safety net: if a SAM's target became airborne, hand off to SAM proportional navigation immediately.
+    if (r.sam && p.target && p.target.alive && samAirTarget(ctx, p.target)) {
+      qs.phase = QPHASE.normal;
+    } else {
+      const m = QUIVER_MODS.top;
+      if (p.age < p.steerDelay * 0.5) return true;
+      const tVel = _v2.set(0, 0, 0);
+      if (p.target && p.target.alive) {
+        qs.anchor.copy(p.target.center);
+        qs.anchor.y += p.target.aimLift ?? 0;
+        const rawVel = (p.target as { velocity?: THREE.Vector3 }).velocity;
+        if (rawVel && Number.isFinite(rawVel.x)) {
+          tVel.copy(rawVel);
+        } else if (qs.hasTargetPos && dt > 1e-4) {
+          tVel.subVectors(qs.anchor, qs.prevTargetPos).divideScalar(dt);
+        }
+        qs.prevTargetPos.copy(qs.anchor);
+        qs.hasTargetPos = true;
+      }
+      const dx = qs.anchor.x - p.position.x;
+      const dz = qs.anchor.z - p.position.z;
+      const horiz = Math.hypot(dx, dz);
+      const spd = Math.max(p.velocity.length(), 1);
+      if (qs.phase === QPHASE.climb) {
+        const climbH = Math.max(1, qs.climbY - qs.anchor.y);
+        const samTip = Math.max(m.tip, Math.min(spd * 0.075, climbH * 0.75));
+        const shouldTip = r.sam
+          ? ((p.position.y >= qs.climbY - 2.5 && horiz <= samTip * 1.35) || horiz <= m.tip * 0.75)
+          : (horiz <= m.tip || (p.position.y >= qs.climbY - 1.5 && horiz <= m.tip * 1.8));
+        if (shouldTip) {
+          qs.phase = QPHASE.dive;
+        } else {
+          // Steer steeply up and forward toward the point `climbY` directly over the target.
+          const dy = qs.climbY - p.position.y;
+          const ahead = r.sam
+            ? Math.min(horiz, dy > 3 ? Math.max(5, horiz * 0.4) : 14)
+            : Math.min(horiz, 10);
+          const hScale = horiz > 1e-3 ? ahead / horiz : 0;
+          _v1.set(dx * hScale, dy, dz * hScale).normalize();
+          const climbTurn = r.sam ? Math.max(m.turn, p.turnRate, spd / 7.5) : m.turn;
+          turnToward(p.velocity, _v1, climbTurn * dt);
+          return true;
+        }
+      }
+      if (qs.phase === QPHASE.dive) {
+        _v1.copy(qs.anchor);
+        if (r.sam && tVel.lengthSq() > 1e-4) {
+          const tGo = clamp(_v1.distanceTo(p.position) / spd, 0, 0.8);
+          _v1.addScaledVector(tVel, tGo);
+        }
+        _v1.sub(p.position);
+        if (_v1.lengthSq() > 1e-6) {
+          _v1.normalize();
+          const diveTurn = r.sam ? Math.max(m.turn * 1.4, p.turnRate, spd / 5.5) : Math.max(m.turn * 1.4, p.turnRate);
+          turnToward(p.velocity, _v1, diveTurn * dt);
+        }
+        return true;
+      }
+    }
+  }
+
+  // 3. SAM proportional navigation + intercept lead (all aircraft targets, plain/sprint SAM, and SAM Loiter air intercept).
   if (r.sam) {
     if (p.age < p.steerDelay) return true;
     // Retarget onto nearest live aircraft/vehicle if current target died.
@@ -427,119 +629,6 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
     return true;
   }
 
-  // 2. Loiter motor (climb -> circle & hunt -> dive).
-  if (r.motor === MOTOR.loiter && !p.helix) {
-    // If fired with a target that later died and nobody is ahead, transition into loiter climb/circle!
-    if (qs.phase === QPHASE.normal && p.target && !p.target.alive) {
-      const m = QUIVER_MODS.loiter;
-      const climbY = loiterCeiling(ctx, p.position.x, p.position.y, p.position.z, p.position.x, p.position.z, p.position.y + 8);
-      // Room to circle: it circles there. Under a low ceiling it is left to the plain retarget (`Projectiles.guide`).
-      if (climbY - p.position.y >= m.least * 0.5) {
-        p.target = null;
-        qs.phase = QPHASE.circle;
-        qs.timer = m.seconds;
-        qs.anchor.copy(p.position);
-        qs.climbY = climbY;
-        p.life = Math.max(p.life, m.seconds + 3.5);
-      }
-    }
-    if (qs.phase === QPHASE.climb) {
-      const m = QUIVER_MODS.loiter;
-      qs.timer -= dt;
-      // It climbs on the orbit's own heading (a rising turn onto the circle), nose up by how far it still has to go, so it
-      // levels off as it reaches `climbY` instead of arriving nose-up and coasting 8 m over it.
-      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.3, -0.5, 1.6));
-      turnToward(p.velocity, _v1, m.turn * 1.4 * dt);
-      // Throttle down to loiter cruise speed. The motor has already pushed this frame (`Projectiles.step`), so the brake
-      // takes that push back as well: without it the round flew the climb and the orbit at top speed, twice as high and wide.
-      const spd = p.velocity.length();
-      if (spd > m.speed) p.velocity.multiplyScalar(Math.max(m.speed, spd - (28 + p.accel) * dt) / spd);
-      if (qs.timer <= 0 || p.position.y >= qs.climbY - 1.5) {
-        qs.phase = QPHASE.circle;
-        qs.timer = m.seconds;
-      }
-      return true;
-    }
-    if (qs.phase === QPHASE.circle) {
-      const m = QUIVER_MODS.loiter;
-      qs.timer -= dt;
-      // Hunt for any live enemy or vehicle inside `look` m with clear LOS.
-      const found = findLoiterTarget(ctx, p.position, m.look);
-      if (found) {
-        p.target = found;
-        qs.phase = QPHASE.dive;
-        p.accel = Math.max(p.accel, TUNING.quiver.accel * 1.3);
-        p.topSpeed = Math.max(p.topSpeed, TUNING.quiver.topSpeed * 1.15);
-        return true;
-      }
-      if (qs.timer <= 0) {
-        // Out of loiter time: dive down on the anchor point!
-        qs.phase = QPHASE.dive;
-        p.line.set(qs.anchor.x - p.position.x, -Math.max(12, p.position.y - qs.anchor.y + 10), qs.anchor.z - p.position.z).normalize();
-        return true;
-      }
-      // Circular holding orbit around `anchor` at altitude `climbY` and radius `m.radius`.
-      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.25, -0.5, 0.5));
-      turnToward(p.velocity, _v1, m.turn * dt);
-      const spd = p.velocity.length();
-      if (spd > 1e-3) {
-        // The motor's push this frame is taken back too (see the climb).
-        const nextSpd = spd + clamp(m.speed - spd, -(25 + p.accel) * dt, 25 * dt);
-        p.velocity.multiplyScalar(nextSpd / spd);
-      }
-      return true;
-    }
-    if (qs.phase === QPHASE.dive) {
-      const t = p.target;
-      if (t && t.alive) {
-        _v1.copy(t.center);
-        _v1.y += t.aimLift ?? 0;
-        _v1.sub(p.position);
-        if (_v1.lengthSq() > 1e-6) {
-          _v1.normalize();
-          turnToward(p.velocity, _v1, Math.max(p.turnRate, 5.5) * dt);
-        }
-      } else {
-        turnToward(p.velocity, p.line, Math.max(p.turnRate, 4.5) * dt);
-      }
-      return true;
-    }
-  }
-
-  // 3. Top attack motor (climb over cover -> tip straight down onto target).
-  if (r.motor === MOTOR.top && !p.helix && qs.phase !== QPHASE.normal) {
-    const m = QUIVER_MODS.top;
-    if (p.age < p.steerDelay * 0.5) return true;
-    if (p.target && p.target.alive) {
-      qs.anchor.copy(p.target.center);
-      qs.anchor.y += p.target.aimLift ?? 0;
-    }
-    const dx = qs.anchor.x - p.position.x;
-    const dz = qs.anchor.z - p.position.z;
-    const horiz = Math.hypot(dx, dz);
-    if (qs.phase === QPHASE.climb) {
-      if (horiz <= m.tip || (p.position.y >= qs.climbY - 1.5 && horiz <= m.tip * 1.8)) {
-        qs.phase = QPHASE.dive;
-      } else {
-        // Steer steeply up and forward toward the point `climbY` directly over the target.
-        const dy = qs.climbY - p.position.y;
-        const ahead = Math.min(horiz, 10);
-        const hScale = horiz > 1e-3 ? ahead / horiz : 0;
-        _v1.set(dx * hScale, dy, dz * hScale).normalize();
-        turnToward(p.velocity, _v1, m.turn * dt);
-        return true;
-      }
-    }
-    if (qs.phase === QPHASE.dive) {
-      _v1.subVectors(qs.anchor, p.position);
-      if (_v1.lengthSq() > 1e-6) {
-        _v1.normalize();
-        turnToward(p.velocity, _v1, Math.max(m.turn * 1.4, p.turnRate) * dt);
-      }
-      return true;
-    }
-  }
-
   return false;
 }
 
@@ -569,7 +658,7 @@ function findSamTarget(ctx: Ctx, pos: THREE.Vector3, vel: THREE.Vector3): Missil
  * The Loiter orbit's heading into `_v1`: along the circle of `QUIVER_MODS.loiter.radius` round `anchor` (with a pull back
  * onto it), and `up` of rise for each unit of that. The climb and the circle both steer by it.
  */
-function loiterWant(p: Projectile, qs: QuiverState, up: number): void {
+function loiterWant(p: Projectile, qs: QuiverState, up: number, radius: number = QUIVER_MODS.loiter.radius): void {
   const dx = p.position.x - qs.anchor.x;
   const dz = p.position.z - qs.anchor.z;
   const rad = Math.hypot(dx, dz);
@@ -578,7 +667,6 @@ function loiterWant(p: Projectile, qs: QuiverState, up: number): void {
   // Tangent direction around anchor (+ radial correction to keep orbit radius tight).
   const tx = -rz * qs.orbitSign;
   const tz = rx * qs.orbitSign;
-  const radius = QUIVER_MODS.loiter.radius;
   const radErr = clamp((radius - rad) / radius, -0.7, 0.7);
   _v1.set(tx + rx * radErr, 0, tz + rz * radErr);
   const flat = _v1.length();
@@ -620,6 +708,82 @@ function findLoiterTarget(ctx: Ctx, pos: THREE.Vector3, range: number): MissileT
   return best;
 }
 
+/** SAM CAP loiter scan: prioritizes aircraft inside `airRange`, then ground vehicles inside `airRange * 0.65`, then soldiers inside `groundRange`. */
+function findSamLoiterTarget(ctx: Ctx, pos: THREE.Vector3, airRange: number, groundRange: number): MissileTarget | null {
+  let bestAir: MissileTarget | null = null;
+  let bestAirD2 = airRange * airRange;
+  let bestVeh: MissileTarget | null = null;
+  let bestVehD2 = (airRange * 0.65) * (airRange * 0.65);
+  const v = ctx.enemies.vehicles;
+  if (v && typeof v.paintable === 'function') {
+    const m = v.paintable(_hulls);
+    for (let i = 0; i < m; i++) {
+      const h = _hulls[i]!;
+      if (!h.alive) continue;
+      const d2 = h.center.distanceToSquared(pos);
+      if (d2 < 4) continue;
+      if (samAirTarget(ctx, h)) {
+        if (d2 < bestAirD2) { bestAirD2 = d2; bestAir = h; }
+      } else if (d2 < bestVehD2) {
+        bestVehD2 = d2;
+        bestVeh = h;
+      }
+    }
+    _hulls.length = 0;
+  }
+  if (bestAir) return bestAir;
+  if (bestVeh) return bestVeh;
+  return findLoiterTarget(ctx, pos, groundRange);
+}
+
+/** Multi-target picker for SAM + MIRV interceptor buses: distributes children across distinct live aircraft/vehicles/enemies ahead. */
+function findMirvTargets(
+  ctx: Ctx,
+  pos: THREE.Vector3,
+  dir: THREE.Vector3,
+  primary: MissileTarget | null,
+  count: number,
+  out: (MissileTarget | null)[],
+): void {
+  out.length = 0;
+  _cands.length = 0;
+  if (primary && primary.alive) _cands.push(primary);
+  const v = ctx.enemies.vehicles;
+  if (v && typeof v.paintable === 'function') {
+    const maxR2 = QUIVER_MODS.sam.range * QUIVER_MODS.sam.range;
+    const m = v.paintable(_hulls);
+    for (let i = 0; i < m; i++) {
+      const h = _hulls[i]!;
+      if (!h.alive || h === primary) continue;
+      const d2 = h.center.distanceToSquared(pos);
+      if (d2 > maxR2 || d2 < 4) continue;
+      _v5.subVectors(h.center, pos).normalize();
+      if (_v5.dot(dir) < 0.15) continue;
+      _cands.push(h);
+    }
+    _hulls.length = 0;
+  }
+  if (_cands.length < count) {
+    const n = ctx.enemies.query(pos, 65, _near) || 0;
+    for (let i = 0; i < n; i++) {
+      const e = _near[i]!;
+      if (!e.alive || e === primary) continue;
+      _v5.subVectors(e.center, pos);
+      if (_v5.lengthSq() < 4) continue;
+      _v5.normalize();
+      if (_v5.dot(dir) < 0.2) continue;
+      _cands.push(e);
+    }
+    _near.length = 0;
+  }
+  if (_cands.length === 0) {
+    for (let i = 0; i < count; i++) out.push(primary);
+  } else {
+    for (let i = 0; i < count; i++) out.push(_cands[i % _cands.length]!);
+  }
+  _cands.length = 0;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Pre-step checks: MIRV split, SAM proximity fuse, Cluster/Flechette standoff, Airburst/Braid arrival
 // ---------------------------------------------------------------------------------------------
@@ -635,6 +799,7 @@ export function preStepQuiver(
   dir: THREE.Vector3,
   len: number,
   spawnChild: (spec: ProjectileSpec) => void,
+  live: readonly Projectile[] = EMPTY_LIVE,
 ): boolean {
   const qs = p.quiver;
   if (!qs.active) return false;
@@ -655,37 +820,47 @@ export function preStepQuiver(
     }
   }
 
-  // 2. MIRV bus split: `MIRV.split` (16 m) short of target, or `MIRV.dumb` (0.55 s) when flying dumb!
+  // 2. MIRV bus split: full-size (16 m / 0.55 s), micro nano easter egg (10 m / 0.42 s, pool-capped), SAM bus (28 m / 0.55 s).
   if (r.mirv > 0 && !r.child && p.age >= 0.14) {
+    const M = QUIVER_MODS.mirv;
+    const splitDist = r.micro ? M.nanoSplit : r.sam ? M.samSplit : M.split;
+    const dumbTime = r.micro ? M.nanoDumb : M.dumb;
     let shouldSplit = false;
     if (p.target && p.target.alive) {
       const dist = p.position.distanceTo(p.target.center);
       // Don't split while Top Attack / Loiter is still climbing away from the target.
       const readyPhase = qs.phase === QPHASE.normal || qs.phase === QPHASE.dive;
-      if (readyPhase && dist <= QUIVER_MODS.mirv.split) shouldSplit = true;
-    } else if (qs.phase !== QPHASE.climb && qs.phase !== QPHASE.circle && p.age >= QUIVER_MODS.mirv.dumb) {
+      if (readyPhase && dist <= splitDist) shouldSplit = true;
+    } else if (qs.phase !== QPHASE.climb && qs.phase !== QPHASE.circle && p.age >= dumbTime) {
       shouldSplit = true;
     }
     if (shouldSplit) {
-      // Ended before its children are made: a full pool then recycles something else, never this parent mid-split.
-      p.live = false;
-      splitMirvBus(ctx, p, dir, spawnChild);
-      return true;
+      if (r.micro && countNano(live) + 2 > M.maxNano) {
+        // Pool cap reached for nano rockets: let this micro missile continue intact without blowing the pool!
+      } else {
+        // Ended before its children are made: a full pool then recycles something else, never this parent mid-split.
+        p.live = false;
+        splitMirvBus(ctx, p, dir, spawnChild, live);
+        return true;
+      }
     }
   }
 
-  // 3. SAM proximity fuse vs aircraft (`QUIVER_MODS.sam.fuse = 9 m`).
+  // 3. SAM proximity fuse vs aircraft (`QUIVER_MODS.sam.fuse = 9 m`, mini-SAM `6 m`).
   if (r.sam && p.age >= 0.08) {
-    if (checkSamProx(ctx, combat, p, dir, len)) {
+    const res = checkSamProx(ctx, combat, p, dir, len, live);
+    if (res === 'detonated') {
       p.live = false;
       return true;
     }
+    if (res === 'lodged') return true;
   }
 
   // 4. Cluster or Flechette standoff fuze (skip while still climbing/circling or just launched).
   if ((r.warhead === WARHEAD.cluster || r.warhead === WARHEAD.flechette) && p.age >= 0.07 && qs.phase !== QPHASE.climb && qs.phase !== QPHASE.circle) {
-    const standoff = r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.standoff : QUIVER_MODS.flechette.standoff;
-    const prox = r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.prox : QUIVER_MODS.flechette.prox;
+    const nanoScale = isNanoRound(r) ? 0.65 : 1;
+    const standoff = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.standoff : QUIVER_MODS.flechette.standoff) * nanoScale;
+    const prox = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.prox : QUIVER_MODS.flechette.prox) * nanoScale;
     const at = checkStandoff(ctx, p, dir, len, standoff, prox, _v1);
     if (at) {
       p.position.copy(at);
@@ -705,40 +880,73 @@ function splitMirvBus(
   p: Projectile,
   dir: THREE.Vector3,
   spawnChild: (spec: ProjectileSpec) => void,
+  live: readonly Projectile[],
 ): void {
   const r = p.quiver.round;
-  const count = clamp(r.mirv, 2, QUIVER_MODS.mirv.chargedChildren);
   const M = QUIVER_MODS.mirv;
-  // Crisp separation pop: ring, bright gold-white sparks, smoke puff, pop sound.
-  ctx.fx?.ring?.(p.position, dir, '#ffcf66', 2.6);
-  ctx.fx?.sparks?.(p.position, dir, 18, '#ffe090');
-  ctx.fx?.smoke?.(p.position, 0xd8dce0, 1.1, 0.7);
-  ctx.audio?.play?.('quiver_lock', { position: p.position, volume: 0.75, pitch: 1.75 });
-  ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: 0.35, pitch: 1.5 });
+  const nano = r.micro;
+  const samBus = r.sam;
+  let count = clamp(r.mirv, 2, nano ? M.nanoChargedChildren : M.chargedChildren);
+  if (nano) count = Math.min(count, Math.max(2, M.maxNano - countNano(live)));
+
+  // Separation pop tailored to bus class: tiny sparkling chirp for nano, big booster pop for SAM, crisp gold pop for standard.
+  if (nano) {
+    ctx.fx?.ring?.(p.position, dir, '#ffe87c', 1.25);
+    ctx.fx?.sparks?.(p.position, dir, 12, '#fff2b0');
+    ctx.fx?.sparks?.(p.position, dir, 6, '#ffa4cc');
+    ctx.fx?.smoke?.(p.position, 0xfff0d8, 0.45, 0.4);
+    ctx.audio?.play?.('quiver_lock', { position: p.position, volume: 0.48, pitch: 2.35 });
+    ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: 0.2, pitch: 2.25 });
+  } else if (samBus) {
+    ctx.fx?.ring?.(p.position, dir, '#ffaa44', 3.6);
+    ctx.fx?.sparks?.(p.position, dir, 28, '#ffe090');
+    ctx.fx?.smoke?.(p.position, 0xd8dce0, 1.6, 0.9);
+    ctx.audio?.play?.('quiver_lock', { position: p.position, volume: 0.85, pitch: 1.45 });
+    ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: 0.48, pitch: 1.2 });
+  } else {
+    ctx.fx?.ring?.(p.position, dir, '#ffcf66', 2.6);
+    ctx.fx?.sparks?.(p.position, dir, 18, '#ffe090');
+    ctx.fx?.smoke?.(p.position, 0xd8dce0, 1.1, 0.7);
+    ctx.audio?.play?.('quiver_lock', { position: p.position, volume: 0.75, pitch: 1.75 });
+    ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: 0.35, pitch: 1.5 });
+  }
 
   basisFrom(dir, _right, _up);
-  const speed = Math.max(p.velocity.length() * M.speed, 26);
-  const topSpeed = Math.max(p.topSpeed * M.speed, speed);
+  const speedMul = nano ? M.nanoSpeed : samBus ? M.samSpeed : M.speed;
+  const speed = Math.max(p.velocity.length() * speedMul, nano ? 22 : samBus ? 60 : 26);
+  const topSpeed = Math.max(p.topSpeed * speedMul, samBus ? 145 : speed);
+  const fan = nano ? M.nanoFan : M.fan;
+  const lead = nano ? M.nanoLead : M.lead;
+  const ripple = nano ? M.nanoRipple : M.ripple;
+  const turnRate = nano ? M.nanoTurnRate : samBus ? Math.max(p.turnRate * 0.9, 10) : M.turnRate;
+  const splitRef = nano ? M.nanoSplit : samBus ? M.samSplit : M.split;
+  const share = nano ? M.nanoBudget / count : M.share;
+
+  // Multi-target distribution for SAM interceptor buses (splits across distinct aircraft/vehicles/enemies ahead!).
+  if (samBus) {
+    findMirvTargets(ctx, p.position, dir, p.target, count, _mirvTargets);
+  }
+
   // Room under the bus, for the children fanned downward (the floor is often a metre or two below it).
   const room = rayDist(ctx, p.position, DOWN, 40);
   // A bus that split close (its mark turned up near, or it flew dumb at one) spreads for less time, so all of it turns in.
   const t = p.target && p.target.alive ? p.target : null;
-  const near = t ? Math.min(1, Math.max(0.4, p.position.distanceTo(t.center) / M.split)) : 1;
+  const near = t ? Math.min(1, Math.max(0.4, p.position.distanceTo(t.center) / splitRef)) : 1;
 
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + 0.35;
     const ca = Math.cos(angle);
     const sa = Math.sin(angle);
-    const delay = (M.lead + i * M.ripple) * near;
+    const delay = (lead + i * ripple) * near;
     // Fan out radially around the parent axis.
     _v1.copy(dir)
-      .addScaledVector(_right, ca * M.fan)
-      .addScaledVector(_up, sa * M.fan)
+      .addScaledVector(_right, ca * fan)
+      .addScaledVector(_up, sa * fan)
       .normalize();
     // One fanned down goes no steeper than keeps it `clear` m off the floor over its straight run and the turn back in; the
     // rest of its spread goes sideways. Without this the low ones struck the ground 14 m short of the mark.
     if (_v1.y < 0 && Number.isFinite(room)) {
-      const run = speed * delay + speed / M.turnRate;
+      const run = speed * delay + speed / turnRate;
       const steep = Math.max(0, room - M.clear) / run;
       const flat = Math.hypot(_v1.x, _v1.z);
       if (-_v1.y > steep && flat > 1e-3 && steep < 1) {
@@ -751,45 +959,47 @@ function splitMirvBus(
     _childRound.motor = MOTOR.plain; // Children dive straight back onto the mark instead of re-climbing.
     _childRound.mirv = 0;
     _childRound.charge = r.charge;
-    _childRound.sam = false;
+    _childRound.sam = samBus;
     _childRound.micro = r.micro;
     _childRound.child = true;
-    _childRound.helix = HELIX_END.plain;
+    _childRound.helix = samBus ? r.helix : HELIX_END.plain;
     _childRound.salvo = 0;
     _childRound.salvoId = 0;
     _childRound.share = 1;
 
-    _childSpec.origin.copy(p.position).addScaledVector(_right, ca * 0.22).addScaledVector(_up, sa * 0.22);
+    const offset = nano ? 0.11 : samBus ? 0.34 : 0.22;
+    _childSpec.origin.copy(p.position).addScaledVector(_right, ca * offset).addScaledVector(_up, sa * offset);
     _childSpec.velocity.copy(_v1).multiplyScalar(speed);
     _childSpec.kind = 'rocket';
     _childSpec.team = p.team;
-    _childSpec.damage = p.damage * M.share;
+    _childSpec.damage = p.damage * share;
     _childSpec.source = p.source;
-    _childSpec.trail = 'swarm';
-    _childSpec.lifetime = Math.min(p.life + 2.5, 5);
-    _childSpec.target = p.target;
-    _childSpec.turnRate = M.turnRate;
+    _childSpec.trail = p.trail === 'hellfire' ? 'hellfire' : samBus ? 'missile' : 'swarm';
+    _childSpec.lifetime = Math.min(p.life + 2.5, samBus ? 6 : 5);
+    _childSpec.target = samBus ? (_mirvTargets[i] ?? p.target) : p.target;
+    _childSpec.turnRate = turnRate;
     // Stagger steerDelay so the children spread out visibly and then converge in a crisp ripple!
     _childSpec.steerDelay = delay;
-    _childSpec.weave = 0.08;
+    _childSpec.weave = nano ? 0.14 : samBus ? 0.03 : 0.08;
     _childSpec.accel = p.accel * 1.1;
     _childSpec.topSpeed = topSpeed;
-    _childSpec.size = M.size;
+    _childSpec.size = nano ? M.nanoSize : samBus ? M.samSize : M.size;
     _childSpec.gib = p.gib;
     _childSpec.cosmetic = p.cosmetic;
     _childSpec.tag = 0;
     _childSpec.quiver = _childRound;
 
-    _childExplosion.radius = p.blastRadius * M.radius;
-    _childExplosion.damage = p.blastDamage * M.share;
-    _childExplosion.kind = p.blastKind;
+    _childExplosion.radius = nano ? Math.max(0.9, p.blastRadius * M.nanoRadius) : p.blastRadius * M.radius;
+    _childExplosion.damage = p.blastDamage * share;
+    _childExplosion.kind = nano ? 'hellfireBullet' : p.blastKind;
     _childExplosion.instakill = p.blastInstakill;
-    _childExplosion.scale = (p.blastScale ?? 0.7) * 0.72;
-    _childExplosion.shake = (p.blastShake ?? 0.025) * 0.7;
+    _childExplosion.scale = nano ? 0.24 : (p.blastScale ?? 0.7) * 0.72;
+    _childExplosion.shake = nano ? 0.004 : (p.blastShake ?? 0.025) * 0.7;
     _childSpec.explosion = _childExplosion;
 
     spawnChild(_childSpec);
   }
+  _mirvTargets.length = 0;
 }
 
 /** What the SAM's fuse found this step: the hull it goes off for, how close, and where on the step. Module scratch. */
@@ -834,8 +1044,17 @@ function samConsider(ctx: Ctx, p: Projectile, t: MissileTarget): void {
   _samTarget = t;
 }
 
-function checkSamProx(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3, len: number): boolean {
-  const fuse = QUIVER_MODS.sam.fuse;
+function checkSamProx(
+  ctx: Ctx,
+  combat: Combat,
+  p: Projectile,
+  dir: THREE.Vector3,
+  len: number,
+  live: readonly Projectile[],
+): 'detonated' | 'lodged' | 'none' {
+  const r = p.quiver.round;
+  const S = QUIVER_MODS.sam;
+  const fuse = r.child ? QUIVER_MODS.mirv.samFuse : S.fuse;
   _samEnd.copy(p.position).addScaledVector(dir, len);
   _samTarget = null;
   _samBest = fuse;
@@ -846,34 +1065,165 @@ function checkSamProx(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector
     for (let i = 0; i < m; i++) samConsider(ctx, p, _hulls[i]!);
     _hulls.length = 0;
   }
-  const found = _samTarget;
+  const found = _samTarget as MissileTarget | null;
   _samTarget = null;
-  if (!found) return false;
+  if (!found) return 'none';
 
   p.position.copy(_samAt);
+
+  // SAM + Delayed Fuse: latches onto the aircraft fuselage, burns with roaring sparks, then blows it out of the sky!
+  if (r.warhead === WARHEAD.fuse) {
+    if (lodgeFuseOnAirTarget(ctx, combat, p, found, dir, live)) return 'lodged';
+    return 'detonated';
+  }
+
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
 
-  // Air-burst proximity blast: big enough radius + QUIVER_MODS.sam.air (1600) to one-shot jets reliably!
-  const S = QUIVER_MODS.sam;
-  const cMult = 1 + p.quiver.round.charge * 0.4;
-  ctx.fx?.ring?.(p.position, dir, '#ffaa44', fuse * 1.9);
-  ctx.fx?.sparks?.(p.position, dir, 40, '#ffe088');
-  ctx.render?.lights?.flash?.(p.position, 0xffaa40, 28, 28, 0.18);
+  const airDmg = r.child ? QUIVER_MODS.mirv.samAir : S.air;
+  const cMult = 1 + r.charge * 0.4;
+  const fxScale = r.child ? 0.72 : 1;
+
+  // SAM + Airburst: flak proximity blast with a dark flak smoke cloud and wide shrapnel burst aimed at the aircraft!
+  if (r.helix === HELIX_END.airburst) {
+    detonateSamFlak(ctx, combat, p, dir, found, fuse, airDmg * cMult, fxScale);
+    return 'detonated';
+  }
+
+  // Standard SAM air-burst proximity blast: big enough radius + QUIVER_MODS.sam.air (1600) to one-shot jets reliably!
+  ctx.fx?.ring?.(p.position, dir, '#ffaa44', fuse * 1.9 * fxScale);
+  ctx.fx?.sparks?.(p.position, dir, Math.round(40 * fxScale), '#ffe088');
+  ctx.render?.lights?.flash?.(p.position, 0xffaa40, 28 * fxScale, 28 * fxScale, 0.18);
 
   if (!p.cosmetic) {
-    _blastSpec.radius = Math.max(S.radius, S.fuse + 2.5) * cMult;
-    _blastSpec.damage = S.air * cMult;
+    _blastSpec.radius = Math.max(S.radius * fxScale, fuse + 2.5) * cMult;
+    _blastSpec.damage = airDmg * cMult;
     _blastSpec.kind = 'rocket';
     _blastSpec.source = 'quiver_sam';
     _blastSpec.team = p.team;
-    _blastSpec.scale = S.scale * cMult;
-    _blastSpec.shake = 0.04;
+    _blastSpec.scale = S.scale * fxScale * cMult;
+    _blastSpec.shake = 0.04 * fxScale;
     _blastSpec.cosmetic = false;
     _blastSpec.ignoresCover = false;
     _blastSpec.normal = undefined;
     combat.explode(p.position, _blastSpec);
   }
-  return true;
+
+  // Fitted warhead also triggers its signature effect at the proximity point!
+  if (r.warhead === WARHEAD.tandem) {
+    _v6.subVectors(found.center, p.position);
+    if (_v6.lengthSq() > 1e-6) _v6.normalize();
+    else _v6.copy(dir);
+    detonateTandem(ctx, combat, p, _v6, null, null);
+  } else if (r.warhead === WARHEAD.cluster) {
+    detonateQuiverCluster(ctx, p, dir);
+  } else if (r.warhead === WARHEAD.flechette) {
+    _v6.subVectors(found.center, p.position);
+    if (_v6.lengthSq() > 1e-6) _v6.normalize();
+    else _v6.copy(dir);
+    detonateFlechette(ctx, combat, p, _v6);
+  }
+  return 'detonated';
+}
+
+/** SAM + Airburst flak detonation: dark flak puff + proximity blast + wide shrapnel dart burst around the aircraft. */
+function detonateSamFlak(
+  ctx: Ctx,
+  combat: Combat,
+  p: Projectile,
+  dir: THREE.Vector3,
+  target: MissileTarget,
+  fuse: number,
+  airDmg: number,
+  fxScale: number,
+): void {
+  const S = QUIVER_MODS.sam;
+  const r = p.quiver.round;
+  const from = _v1.copy(p.position);
+  const aim = _v2.subVectors(target.center, from);
+  if (aim.lengthSq() > 1e-6) aim.normalize();
+  else aim.copy(dir);
+
+  ctx.fx?.ring?.(from, aim, '#ff8828', fuse * 2.1 * fxScale);
+  ctx.fx?.sparks?.(from, aim, Math.round(48 * fxScale), '#ffd878');
+  ctx.fx?.smoke?.(from, 0x2c3038, 3.5 * fxScale, 2.0);
+  ctx.render?.lights?.flash?.(from, 0xffaa44, 30 * fxScale, 28 * fxScale, 0.18);
+  ctx.audio?.play?.('30mmshell_explode', { position: from, volume: 0.9, pitch: 0.72 });
+
+  if (!p.cosmetic) {
+    _blastSpec.radius = Math.max(S.radius * fxScale, fuse + 3.0);
+    _blastSpec.damage = airDmg;
+    _blastSpec.kind = 'shell';
+    _blastSpec.source = 'quiver_sam_flak';
+    _blastSpec.team = p.team;
+    _blastSpec.scale = S.scale * fxScale;
+    _blastSpec.shake = 0.04 * fxScale;
+    _blastSpec.cosmetic = false;
+    _blastSpec.ignoresCover = false;
+    _blastSpec.normal = undefined;
+    combat.explode(from, _blastSpec);
+  }
+
+  const darts = r.child ? Math.round(S.airburstDarts * 0.45) : S.airburstDarts;
+  _dartSpec.damage = S.airburstDamage * (r.child ? 0.65 : 1);
+  _dartSpec.source = 'quiver_sam_flak';
+  _dartSpec.team = p.team;
+  _dartSpec.maxDistance = 30;
+  _dartSpec.pierce = 2;
+  _dartSpec.severMult = 2.6;
+  _dartSpec.tracer = 'heavy';
+  _dartSpec.armorPiercing = false;
+  for (let i = 0; i < darts; i++) {
+    randomInCone(aim, S.airburstCone, _v3);
+    combat.fireRay(from, _v3, _dartSpec);
+  }
+}
+
+/** Cute tiny sparkling pop for Micro-missile pod + MIRV nano rockets (plain warhead). */
+export function detonateNanoPop(
+  ctx: Ctx,
+  combat: Combat,
+  p: Projectile,
+  dir: THREE.Vector3,
+  normal: THREE.Vector3 | undefined,
+  struckEnemy: EnemyInstance | null,
+  wall: RayHit | null,
+): void {
+  const at = _v1.copy(p.position);
+  const cBoost = 1 + p.quiver.round.charge * 0.25;
+  const popDir = normal ?? dir;
+  if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, at);
+
+  // Cute bright sparkle pop: small golden ring, two-tone twinkling sparks, tiny flash & soft puff, high-pitched bang!
+  ctx.fx?.ring?.(at, popDir, '#ffe680', 1.35 * cBoost);
+  ctx.fx?.sparks?.(at, popDir, 10, '#fff4b8');
+  ctx.fx?.sparks?.(at, popDir, 6, '#ffb8d8');
+  ctx.fx?.smoke?.(at, 0xfff2e0, 0.45 * cBoost, 0.45);
+  ctx.render?.lights?.flash?.(at, 0xffe088, 7 * cBoost, 5 * cBoost, 0.07);
+  ctx.audio?.play?.('hellfirebullet_explode', { position: at, volume: 0.42, pitch: 2.0 + rand(-0.2, 0.2) });
+  ctx.audio?.play?.('30mmshell_explode', { position: at, volume: 0.16, pitch: 2.35 + rand(-0.12, 0.12) });
+
+  if (p.cosmetic) return;
+
+  if (struckEnemy && struckEnemy.alive) {
+    const o = combat.strikeOptions('explosive', p.source);
+    o.gib = false;
+    combat.strike(struckEnemy, at, _v6.copy(dir).negate(), dir, undefined, 'chest', p.damage, o);
+  } else if (wall?.collider) {
+    ctx.enemies.vehicles?.direct(wall.collider, at, p.damage, 'rocket', p.source);
+    ctx.world.objects?.damageExplosive(wall.collider, p.damage, p.source, at);
+  }
+
+  _blastSpec.radius = Math.max(0.9, p.blastRadius);
+  _blastSpec.damage = p.blastDamage;
+  _blastSpec.kind = 'hellfireBullet';
+  _blastSpec.source = p.source;
+  _blastSpec.team = p.team;
+  _blastSpec.scale = 0.24 * cBoost;
+  _blastSpec.shake = 0.004;
+  _blastSpec.cosmetic = false;
+  _blastSpec.ignoresCover = false;
+  _blastSpec.normal = normal;
+  combat.explode(at, _blastSpec);
 }
 
 /**
@@ -965,29 +1315,34 @@ function warheadLine(p: Projectile, dir: THREE.Vector3, reach: number, out: THRE
 export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector3): void {
   const r = p.quiver.round;
   const C = QUIVER_MODS.cluster;
+  const nano = isNanoRound(r);
   let count: number;
-  if (r.micro) count = C.micro;
+  if (nano) count = C.nano;
+  else if (r.sam && !r.child) count = charged(C.sam, C.samCharged, r.charge);
+  else if (r.micro) count = charged(C.micro, C.microCharged, r.charge);
   else if (r.child) count = C.child;
   else count = charged(C.count, C.chargedCount, r.charge);
 
-  const scale = r.micro ? 0.55 : r.child ? 0.72 : 1 + r.charge * 0.2;
-  ctx.fx?.ring?.(p.position, dir, '#ffb038', 3.4 * scale);
-  ctx.fx?.sparks?.(p.position, dir, 22, '#ffd478');
-  ctx.fx?.smoke?.(p.position, 0xd4d8de, 1.8 * scale, 1.3);
-  ctx.render?.lights?.flash?.(p.position, 0xffaa40, 14, 14, 0.14);
-  ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: 0.85, pitch: 0.9 });
+  const scale = nano ? 0.35 : r.sam && !r.child ? 1.25 + r.charge * 0.2 : r.micro ? 0.55 + r.charge * 0.15 : r.child ? 0.72 : 1 + r.charge * 0.2;
+  ctx.fx?.ring?.(p.position, dir, nano ? '#ffe680' : '#ffb038', 3.4 * scale);
+  ctx.fx?.sparks?.(p.position, dir, nano ? 10 : 22, nano ? '#fff2b0' : '#ffd478');
+  ctx.fx?.smoke?.(p.position, 0xd4d8de, 1.8 * scale, nano ? 0.6 : 1.3);
+  ctx.render?.lights?.flash?.(p.position, 0xffaa40, 14 * scale, 14 * scale, nano ? 0.08 : 0.14);
+  ctx.audio?.play?.('30mmshell_explode', { position: p.position, volume: nano ? 0.35 : 0.85, pitch: nano ? 1.95 : 0.9 });
+
+  // The carpet runs on toward a live mark from where it opened (a MIRV child that turned in beside him included).
+  warheadLine(p, dir, C.length + C.standoff, _v2);
 
   _bombletSpec.count = count;
   _bombletSpec.length = C.length * scale;
   _bombletSpec.width = C.width * scale;
-  _bombletSpec.ripple = C.ripple;
-  _bombletSpec.blastRadius = C.radius * (r.micro ? 0.7 : 1);
-  _bombletSpec.damage = C.damage * (r.micro ? 0.6 : 1);
-  _bombletSpec.circular = false;
+  _bombletSpec.ripple = nano ? C.ripple * 0.65 : C.ripple;
+  _bombletSpec.blastRadius = C.radius * (nano ? 0.52 : r.micro ? 0.7 : 1);
+  _bombletSpec.damage = C.damage * (nano ? 0.42 : r.micro ? 0.6 : r.sam && !r.child ? 1.15 : 1);
+  // Steep downward approach (Top attack / Loiter): open a circular overhead carpet straight onto the target area!
+  _bombletSpec.circular = _v2.y < -0.65;
   _bombletSpec.source = 'quiver_cluster';
   _bombletSpec.cosmetic = p.cosmetic;
-  // The carpet runs on toward a live mark from where it opened (a MIRV child that turned in beside him included).
-  warheadLine(p, dir, C.length + C.standoff, _v2);
   bombletCarpet(ctx, p.position, _v2, _bombletSpec);
 }
 
@@ -995,8 +1350,11 @@ export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector
 export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3): void {
   const r = p.quiver.round;
   const F = QUIVER_MODS.flechette;
+  const nano = isNanoRound(r);
   let darts: number;
-  if (r.micro) darts = F.micro;
+  if (nano) darts = F.nano;
+  else if (r.sam && !r.child) darts = charged(F.sam, F.samCharged, r.charge);
+  else if (r.micro) darts = charged(F.micro, F.microCharged, r.charge);
   else if (r.child) darts = F.child;
   else darts = charged(F.darts, F.chargedDarts, r.charge);
 
@@ -1008,13 +1366,13 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
   const from = _v1.copy(p.position);
 
   // Small sharp canister pop — deliberately NO fireball!
-  ctx.fx?.ring?.(from, line, '#e8f0ff', 2.4);
-  ctx.fx?.sparks?.(from, line, 24, '#ffd088');
-  ctx.fx?.smoke?.(from, 0xccd2da, 1.0, 0.6);
-  ctx.render?.lights?.flash?.(from, 0xffd090, 12, 10, 0.08);
-  ctx.audio?.play?.('shotgun_fire', { position: from, volume: 0.85, pitch: 0.85 });
+  ctx.fx?.ring?.(from, line, nano ? '#fff0a0' : '#e8f0ff', nano ? 1.1 : r.sam ? 3.2 : 2.4);
+  ctx.fx?.sparks?.(from, line, nano ? 10 : r.sam ? 34 : 24, '#ffd088');
+  ctx.fx?.smoke?.(from, 0xccd2da, nano ? 0.45 : 1.0, nano ? 0.35 : 0.6);
+  ctx.render?.lights?.flash?.(from, 0xffd090, nano ? 6 : 12, nano ? 5 : 10, 0.08);
+  ctx.audio?.play?.('shotgun_fire', { position: from, volume: nano ? 0.42 : 0.85, pitch: nano ? 1.85 : 0.85 });
 
-  _dartSpec.damage = F.damage * (r.micro ? 0.65 : r.child ? 0.8 : 1);
+  _dartSpec.damage = F.damage * (nano ? 0.45 : r.sam && !r.child ? 1.15 : r.micro ? 0.65 : r.child ? 0.8 : 1);
   _dartSpec.source = 'quiver_flechette';
   _dartSpec.team = p.team;
   _dartSpec.maxDistance = F.reach;
@@ -1025,7 +1383,7 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
 
   // Aimed guarantee: up to `F.aimed` enemies inside the cone each receive a dart straight at them, its mark first.
   let aimed = 0;
-  const maxAimed = r.micro ? 2 : r.child ? 4 : F.aimed;
+  const maxAimed = nano ? 1 : r.sam && !r.child ? F.aimed + 4 : r.micro ? 2 : r.child ? 4 : F.aimed;
   const cosCone = Math.cos(cone + 0.06);
   if (mark) {
     // The line is already at him, and inside the reach.
@@ -1309,7 +1667,7 @@ export function detonateBraid(
   if (p.cosmetic) return;
 
   // Shatter destructible walls / cover on the near side: the Quiver's own source, so it breaks what a rocket breaks.
-  ctx.world.objects?.damageExplosivesInRadius(nearAt, B.radius, B.wreck * r.share, 'quiver');
+  ctx.world.objects?.damageExplosivesInRadius(nearAt, B.radius, B.wreck * (r.sam ? 1.5 : r.share), 'quiver');
 
   // Primary breaching blast (ignoresCover = true!).
   _blastSpec.radius = B.radius;
@@ -1342,32 +1700,34 @@ export function detonateBraid(
  */
 export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector3): void {
   const A = QUIVER_MODS.airburst;
-  // A missile's share of a salvo (`QuiverRound.share`): eight micro missiles hit as hard as four plain ones.
-  const share = p.quiver.round.share;
+  const r = p.quiver.round;
+  // A missile's share of a salvo (`QuiverRound.share`): eight micro missiles hit as hard as four plain ones; SAM = single heavy flak burst.
+  const share = r.share;
+  const samFlak = r.sam;
   const from = _v1.copy(p.position);
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, from);
 
-  ctx.fx?.ring?.(from, DOWN, '#ff9938', A.radius * 2.2);
-  ctx.fx?.sparks?.(from, DOWN, 28, '#ffd478');
-  ctx.fx?.smoke?.(from, 0xd4d8de, 2.0, 1.3);
-  ctx.render?.lights?.flash?.(from, 0xffaa44, 18, 16, 0.14);
-  ctx.audio?.play?.('30mmshell_explode', { position: from, volume: 0.75, pitch: 1.05 });
+  ctx.fx?.ring?.(from, DOWN, samFlak ? '#ff8828' : '#ff9938', A.radius * (samFlak ? 2.8 : 2.2));
+  ctx.fx?.sparks?.(from, DOWN, samFlak ? 44 : 28, '#ffd478');
+  ctx.fx?.smoke?.(from, samFlak ? 0x2c3038 : 0xd4d8de, samFlak ? 3.4 : 2.0, samFlak ? 2.0 : 1.3);
+  ctx.render?.lights?.flash?.(from, 0xffaa44, samFlak ? 28 : 18, samFlak ? 24 : 16, 0.16);
+  ctx.audio?.play?.('30mmshell_explode', { position: from, volume: samFlak ? 0.9 : 0.75, pitch: samFlak ? 0.75 : 1.05 });
 
   if (!p.cosmetic) {
-    _blastSpec.radius = A.radius;
+    _blastSpec.radius = A.radius * (samFlak ? 1.45 : 1);
     _blastSpec.damage = A.blast * share;
     _blastSpec.kind = 'shell';
     _blastSpec.source = 'quiver_airburst';
     _blastSpec.team = p.team;
-    _blastSpec.scale = 0.65;
-    _blastSpec.shake = 0.015;
+    _blastSpec.scale = samFlak ? 1.05 : 0.65;
+    _blastSpec.shake = samFlak ? 0.035 : 0.015;
     _blastSpec.cosmetic = false;
     _blastSpec.ignoresCover = false;
     _blastSpec.normal = undefined;
     combat.explode(from, _blastSpec);
   }
 
-  _dartSpec.damage = A.damage * share;
+  _dartSpec.damage = samFlak ? QUIVER_MODS.sam.airburstDamage : A.damage * share;
   _dartSpec.source = 'quiver_airburst';
   _dartSpec.team = p.team;
   _dartSpec.maxDistance = A.reach;
@@ -1378,9 +1738,10 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
 
   // Aimed shrapnel straight down at enemies hiding under cover.
   let aimed = 0;
+  const maxAimed = samFlak ? A.aimed + 4 : A.aimed;
   const n = ctx.enemies.query(from, A.reach, _near) || 0;
   const cosCone = Math.cos(A.cone + 0.08);
-  for (let i = 0; i < n && aimed < A.aimed; i++) {
+  for (let i = 0; i < n && aimed < maxAimed; i++) {
     const e = _near[i]!;
     if (!e.alive) continue;
     _v3.subVectors(e.center, from);
@@ -1393,7 +1754,8 @@ export function detonateAirburst(ctx: Ctx, combat: Combat, p: Projectile, dir: T
   }
   _near.length = 0;
 
-  for (let i = 0; i < A.pellets; i++) {
+  const pellets = samFlak ? QUIVER_MODS.sam.airburstDarts : A.pellets;
+  for (let i = 0; i < pellets; i++) {
     randomInCone(DOWN, A.cone, _v3);
     combat.fireRay(from, _v3, _dartSpec);
   }
@@ -1422,7 +1784,7 @@ export function endQuiverRound(
     detonateBraid(ctx, combat, p, dir, normal);
     return true;
   }
-  if (r.helix === HELIX_END.airburst) {
+  if (r.helix === HELIX_END.airburst && p.helix) {
     detonateAirburst(ctx, combat, p, dir);
     return true;
   }
@@ -1460,6 +1822,10 @@ export function endQuiverRound(
     detonateDelayedFuse(ctx, combat, p, normal);
     return true;
   }
+  if (isNanoRound(r)) {
+    detonateNanoPop(ctx, combat, p, dir, normal, near, null);
+    return true;
+  }
   return false;
 }
 
@@ -1492,7 +1858,7 @@ export function onQuiverEnemyHit(
     p.live = false;
     return true;
   }
-  if (r.helix === HELIX_END.airburst) {
+  if (r.helix === HELIX_END.airburst && p.helix) {
     detonateAirburst(ctx, combat, p, dir);
     p.live = false;
     return true;
@@ -1519,6 +1885,11 @@ export function onQuiverEnemyHit(
     lodgeFuseOnEnemy(ctx, combat, p, enemy, point, normal, dir, bone, region, live);
     return true;
   }
+  if (isNanoRound(r)) {
+    detonateNanoPop(ctx, combat, p, dir, normal, enemy, null);
+    p.live = false;
+    return true;
+  }
   return false;
 }
 
@@ -1540,7 +1911,7 @@ export function onQuiverWorldHit(
     p.live = false;
     return true;
   }
-  if (r.helix === HELIX_END.airburst) {
+  if (r.helix === HELIX_END.airburst && p.helix) {
     detonateAirburst(ctx, combat, p, dir);
     p.live = false;
     return true;
@@ -1567,6 +1938,11 @@ export function onQuiverWorldHit(
     lodgeFuseOnWorld(ctx, combat, p, wall, dir, live);
     return true;
   }
+  if (isNanoRound(r)) {
+    detonateNanoPop(ctx, combat, p, dir, wall.normal, null, wall);
+    p.live = false;
+    return true;
+  }
   return false;
 }
 
@@ -1585,7 +1961,7 @@ function lodgeFuseOnEnemy(
   const qs = p.quiver;
   const r = qs.round;
   const F = QUIVER_MODS.fuse;
-  const scale = r.micro ? F.micro : r.child ? F.child : 1;
+  const scale = isNanoRound(r) ? F.nano : r.sam && !r.child ? 1.35 : r.micro ? F.micro : r.child ? F.child : 1;
 
   // Beyond global lodged cap: detonate immediately on contact.
   if (countPhase(live, QPHASE.lodged) >= F.lodged) {
@@ -1675,7 +2051,7 @@ function lodgeFuseOnWorld(
   const qs = p.quiver;
   const r = qs.round;
   const F = QUIVER_MODS.fuse;
-  const scale = r.micro ? F.micro : r.child ? F.child : 1;
+  const scale = isNanoRound(r) ? F.nano : r.sam && !r.child ? 1.35 : r.micro ? F.micro : r.child ? F.child : 1;
 
   if (countPhase(live, QPHASE.lodged) >= F.lodged) {
     detonateDelayedFuse(ctx, combat, p, wall.normal);
@@ -1722,6 +2098,57 @@ function lodgeFuseOnWorld(
   if (p.tag !== 0 && !p.cosmetic) {
     ctx.coop?.world?.stuck?.(p.tag, p.position, qs.lodgeAxis, 0, -1);
   }
+}
+
+/** SAM + Delayed Fuse: lodges on an aircraft in flight, burns with roaring flame/sparks, then blows it out of the sky! */
+function lodgeFuseOnAirTarget(
+  ctx: Ctx,
+  combat: Combat,
+  p: Projectile,
+  target: MissileTarget,
+  dir: THREE.Vector3,
+  live: readonly Projectile[],
+): boolean {
+  const qs = p.quiver;
+  const r = qs.round;
+  const F = QUIVER_MODS.fuse;
+  if (countPhase(live, QPHASE.lodged) >= F.lodged) {
+    qs.lodgeAir = true;
+    detonateDelayedFuse(ctx, combat, p, undefined);
+    return false;
+  }
+
+  ctx.fx?.sparks?.(p.position, dir, 26, '#ffaa40');
+  ctx.audio?.play?.('mgl_stick', { position: p.position, volume: 0.9, pitch: 0.68 });
+  ctx.audio?.play?.('quiver_fire', { position: p.position, volume: 0.65, pitch: 1.15 });
+
+  const burn = F.thrust + (F.chargedThrust - F.thrust) * r.charge;
+  qs.phase = QPHASE.lodged;
+  qs.timer = burn;
+  qs.lodgeWobble = rand(0, Math.PI * 2);
+  qs.lodgeSmoke = 0;
+  qs.lodgeSparks = 0;
+  qs.lodgeChar = null;
+  qs.lodgeEnemy = null;
+  qs.lodgeBone = -1;
+  qs.lodgeColl = null;
+  qs.lodgeTarget = target;
+  qs.lodgeAir = true;
+  qs.lodgeNormal.set(0, 0, 0);
+  // Clamp lodge offset close to the fuselage so the burning SAM visibly rides the aircraft!
+  qs.lodgeLocal.subVectors(p.position, target.center);
+  const d = qs.lodgeLocal.length();
+  if (d > F.airLodgeDist) qs.lodgeLocal.multiplyScalar(F.airLodgeDist / d);
+  p.position.copy(target.center).add(qs.lodgeLocal);
+  qs.lodgeAxis.copy(dir).normalize();
+  p.resting = true;
+  p.life = burn + 0.5;
+  p.trail = 'none';
+  p.velocity.copy(qs.lodgeAxis).multiplyScalar(0.05);
+  if (p.tag !== 0 && !p.cosmetic) {
+    ctx.coop?.world?.stuck?.(p.tag, p.position, qs.lodgeAxis, 0, -1);
+  }
+  return true;
 }
 
 /**
@@ -1838,7 +2265,7 @@ export function stepLodgedFuse(ctx: Ctx, combat: Combat, p: Projectile, dt: numb
   const qs = p.quiver;
   const r = qs.round;
   const F = QUIVER_MODS.fuse;
-  const scale = r.micro ? F.micro : r.child ? F.child : 1;
+  const scale = isNanoRound(r) ? F.nano : r.sam && !r.child ? 1.35 : r.micro ? F.micro : r.child ? F.child : 1;
 
   qs.timer -= dt;
   qs.lodgeWobble += dt;
@@ -1863,7 +2290,13 @@ export function stepLodgedFuse(ctx: Ctx, combat: Combat, p: Projectile, dt: numb
       trackedBone = true;
     }
   }
-  if (!trackedBone && qs.lodgeEnemy && qs.lodgeEnemy.alive) {
+  if (!trackedBone && qs.lodgeTarget) {
+    if (!qs.lodgeTarget.alive) {
+      qs.timer = 0;
+    } else {
+      p.position.copy(qs.lodgeTarget.center).add(qs.lodgeLocal);
+    }
+  } else if (!trackedBone && qs.lodgeEnemy && qs.lodgeEnemy.alive) {
     p.position.copy(qs.lodgeEnemy.center);
   } else if (!trackedBone && qs.lodgeColl && qs.lodgeColl.isValid?.()) {
     const tr = qs.lodgeColl.translation();
@@ -1932,22 +2365,37 @@ export function stepLodgedFuse(ctx: Ctx, combat: Combat, p: Projectile, dt: numb
 }
 
 function detonateDelayedFuse(ctx: Ctx, combat: Combat, p: Projectile, normal: THREE.Vector3 | undefined): void {
-  const r = p.quiver.round;
+  const qs = p.quiver;
+  const r = qs.round;
   const F = QUIVER_MODS.fuse;
-  const scale = (r.micro ? F.micro : r.child ? F.child : 1) * (1 + (F.chargedScale - 1) * r.charge);
+  const nano = isNanoRound(r);
+  const cBoost = 1 + (F.chargedScale - 1) * r.charge;
+  const scale = (nano ? F.nano : r.sam && !r.child ? 1.35 : r.micro ? F.micro : r.child ? F.child : 1) * cBoost;
   if (p.tag !== 0 && !p.cosmetic) ctx.coop?.world?.landed(p.tag, p.position);
 
-  ctx.fx?.ring?.(p.position, UP, '#ff7828', F.radius * 1.9 * scale);
-  ctx.fx?.sparks?.(p.position, UP, 32, '#ffcc66');
+  const airBlast = qs.lodgeAir && r.sam;
+  const radius = airBlast ? Math.max(QUIVER_MODS.sam.radius, QUIVER_MODS.sam.fuse + 2.5) * (1 + r.charge * 0.3) : F.radius * scale;
+  const damage = airBlast
+    ? (r.child ? QUIVER_MODS.mirv.samAir : F.samAir) * (1 + r.charge * 0.4)
+    : (r.sam && !r.child ? F.samGround : F.damage) * (r.sam && !r.child ? cBoost : scale);
+
+  ctx.fx?.ring?.(p.position, UP, nano ? '#ffe680' : '#ff7828', radius * 1.9);
+  ctx.fx?.sparks?.(p.position, UP, nano ? 12 : 32, '#ffcc66');
+  if (nano) ctx.audio?.play?.('hellfirebullet_explode', { position: p.position, volume: 0.42, pitch: 2.05 });
   if (p.cosmetic) return;
 
-  _blastSpec.radius = F.radius * scale;
-  _blastSpec.damage = F.damage * scale;
-  _blastSpec.kind = 'rocket';
-  _blastSpec.source = 'quiver_fuse';
+  // If lodged on a vehicle collider, apply direct hull damage before the splash so moving/rotating armour takes full force.
+  if (qs.lodgeColl && qs.lodgeColl.isValid?.()) {
+    ctx.enemies.vehicles?.direct(qs.lodgeColl, p.position, damage, 'rocket', 'quiver_fuse');
+  }
+
+  _blastSpec.radius = radius;
+  _blastSpec.damage = damage;
+  _blastSpec.kind = nano ? 'hellfireBullet' : 'rocket';
+  _blastSpec.source = airBlast ? 'quiver_sam' : 'quiver_fuse';
   _blastSpec.team = p.team;
-  _blastSpec.scale = 1.15 * scale;
-  _blastSpec.shake = 0.045 * scale;
+  _blastSpec.scale = nano ? 0.3 : airBlast ? QUIVER_MODS.sam.scale : 1.15 * scale;
+  _blastSpec.shake = nano ? 0.008 : Math.min(0.06, 0.045 * scale);
   _blastSpec.cosmetic = false;
   _blastSpec.ignoresCover = false;
   _blastSpec.normal = normal;
@@ -1971,7 +2419,7 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
     detonateBraid(ctx, combat, p, dir, undefined);
     return true;
   }
-  if (r.helix === HELIX_END.airburst) {
+  if (r.helix === HELIX_END.airburst && p.helix) {
     detonateAirburst(ctx, combat, p, dir);
     return true;
   }
@@ -1990,6 +2438,10 @@ export function landCosmeticQuiver(ctx: Ctx, combat: Combat, p: Projectile, at: 
   if (r.warhead === WARHEAD.fuse) {
     ctx.fx?.ring?.(at, UP, '#ff7828', QUIVER_MODS.fuse.radius * 1.6);
     ctx.fx?.sparks?.(at, UP, 24, '#ffcc66');
+    return true;
+  }
+  if (isNanoRound(r)) {
+    detonateNanoPop(ctx, combat, p, dir, undefined, null, null);
     return true;
   }
   return false;

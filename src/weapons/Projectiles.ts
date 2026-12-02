@@ -657,7 +657,7 @@ export class Projectiles {
     }
     if (len <= 0) return;
 
-    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild)) return;
+    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild, this.live)) return;
     if (p.flak && this.flakFuze(p, dir, len)) return;
     if (p.aerialCluster && p.age >= 0.08 && this.aerialClusterFuze(p, dt)) return;
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;

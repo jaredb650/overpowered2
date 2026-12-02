@@ -259,6 +259,7 @@ export class Weapons implements WeaponSystem, Guard {
   private salvoCharge = 0;
   private salvoOverchargedSound = false;
   private microShot = 0;
+  private microCharge = 0;
   /** The last helix salvo's number (`QuiverRound.salvoId`), starting somewhere random so two players' rarely meet. */
   private helixSalvo = Math.floor(Math.random() * 0xfffff);
   private readonly projQuiver: QuiverRound = {
@@ -2910,7 +2911,22 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     // Micro-missile pod: full-auto stream on hold, no lock painting; right click fires an 8-round helix salvo.
+    // With Overcharge fitted, holding fire ramps thermal charge (0..1 over 1.2 s) for hotter missiles, faster cadence, and bigger warheads/nanos.
     if (fit?.pod === 'micro') {
+      if (fit.overcharge && held && this.canShoot(s)) {
+        this.microCharge = clamp(this.microCharge + dt / QUIVER_MODS.overcharge.seconds, 0, 1);
+        p.overcharge = this.microCharge;
+        setQuiverOvercharge(this.microCharge);
+        if (this.microCharge >= 1 && !this.salvoOverchargedSound) {
+          this.salvoOverchargedSound = true;
+          audio.play('quiver_full', { pitch: 1.38 });
+        }
+      } else if (!held && (this.microCharge > 0 || p.overcharge > 0)) {
+        this.microCharge = 0;
+        p.overcharge = 0;
+        this.salvoOverchargedSound = false;
+        setQuiverOvercharge(0);
+      }
       if (input.pressed('aim') && s.cooldown <= 0) {
         this.squareSalvo(s);
         return;
@@ -2931,9 +2947,10 @@ export class Weapons implements WeaponSystem, Guard {
         const target = best ? best.target : null;
         if (target && fit.seeker === 'spotter') spotterMark(target, this.ctx.time.elapsed, this.ctx);
         this.salvoDumb = target === null;
-        this.salvoCharge = 0;
+        this.salvoCharge = fit.overcharge ? this.microCharge : 0;
         this.fireMissile(s, this.microShot++, false, 0, target);
-        s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate);
+        const rateBoost = 1 + QUIVER_MODS.micro.overchargeRateBoost * this.salvoCharge;
+        s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate * rateBoost);
       }
       return;
     }
@@ -3024,11 +3041,16 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     const fit = s.def.quiver;
-    // SAM is one unitary missile: right click fires it straight, unlocked (overrides helix).
+    // SAM is one large missile: right click fires straight unlocked, or as a heavy single Braid breacher / overhead Flak Air burst when fitted.
     if (fit?.pod === 'sam') {
       this.salvoDumb = true;
       this.salvoCharge = 0;
-      this.fireMissile(s, 0, false);
+      if (fit.helix) {
+        this.helixSalvo = this.helixSalvo % 0xfffff + 1;
+        this.fireMissile(s, 0, true, 1);
+      } else {
+        this.fireMissile(s, 0, false);
+      }
       s.cooldown = TUNING.quiver.recover;
       return;
     }
@@ -3066,6 +3088,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.painter.painting || this.salvoLeft > 0 || this.fan.busy) this.ctx.viewmodel.setCharge(0);
     setQuiverOvercharge(0);
     this.salvoCharge = 0;
+    this.microCharge = 0;
     this.salvoOverchargedSound = false;
     this.smart.drop();
     this.fan.cancel();
@@ -3104,7 +3127,7 @@ export class Weapons implements WeaponSystem, Guard {
         ? QUIVER_MODS.micro.range
         : t.range;
     const cone = fit?.pod === 'sam'
-      ? Math.max(QUIVER_MODS.sam.cone, fit.seeker === 'wide' ? QUIVER_MODS.wide.cone : 0)
+      ? (fit.seeker === 'wide' ? QUIVER_MODS.wide.samCone : QUIVER_MODS.sam.cone)
       : fit?.seeker === 'wide'
         ? QUIVER_MODS.wide.cone
         : fit?.pod === 'micro'
@@ -3162,6 +3185,9 @@ export class Weapons implements WeaponSystem, Guard {
       q.salvo = Math.max(1, helixCount);
       q.salvoId = this.helixSalvo;
       q.share = helixShare(fit);
+    } else if (!square && q.sam && fit?.helix === 'airburst') {
+      // Guided SAM + Air burst arms a flak-style proximity shrapnel burst against aircraft (without overriding ground warheads).
+      q.helix = HELIX_END.airburst;
     }
 
     let launchSpeed: number = t.launchSpeed;
@@ -3222,7 +3248,7 @@ export class Weapons implements WeaponSystem, Guard {
         blastDamage *= lerp(1, OC.damage, q.charge);
         blastScale *= lerp(1, OC.scale, q.charge);
       }
-      if (!q.sam && q.charge > 0.45) trail = 'hellfire';
+      if (q.charge > 0.45) trail = 'hellfire';
     }
 
     const hell = m.instakillBlast;
@@ -3246,9 +3272,9 @@ export class Weapons implements WeaponSystem, Guard {
       // The four-tube block: each missile from its own corner, whatever is left loaded (as before the mods). A pod spaces
       // its salvo evenly round the line.
       h.phase = tubes === 4 && !q.micro ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
-      h.radius = q.micro ? t.helixRadius * 0.72 : t.helixRadius;
+      h.radius = q.sam ? 0 : q.micro ? t.helixRadius * 0.72 : t.helixRadius;
       h.pitch = t.helixPitch;
-      h.startRadius = t.square / Math.SQRT2;
+      h.startRadius = q.sam ? 0 : t.square / Math.SQRT2;
       h.convergence = t.helixConvergence;
       if (q.helix === HELIX_END.airburst) {
         // Aim above the target point so the braided salvo bursts overhead and rains shrapnel over cover.
