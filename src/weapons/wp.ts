@@ -149,6 +149,16 @@ export class WpCloud {
     return this._activeCount;
   }
 
+  /** The burning clouds' centres, copied into `out` (no allocation): what the men warn each other of. Returns the count. */
+  liveCenters(out: readonly THREE.Vector3[]): number {
+    let n = 0;
+    for (let i = 0; i < WP.maxClouds && n < out.length; i++) {
+      const c = this.pool[i]!;
+      if (c.live && !c.cosmetic) out[n++]!.copy(c.center);
+    }
+    return n;
+  }
+
   /** Spawns a 6 m (radius 3 m) burning WP cloud at `center` lasting 12 s, plus its initial white-hot WP burst FX. */
   spawn(center: THREE.Vector3, source: string, cosmetic = false): void {
     let slot: CloudSlot | null = null;

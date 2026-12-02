@@ -256,15 +256,15 @@ describe('events, once a match each', () => {
   });
 });
 
-describe('every noticing step has a line', () => {
-  it('lists every step concept of notice.ts in STEP_REACH', () => {
+describe('every noticing and witness step has a line', () => {
+  it('lists every step concept of notice.ts and witness.ts in STEP_REACH', () => {
     const used = new Set<string>();
-    for (const file of ['notice.ts']) {
+    for (const file of ['notice.ts', 'witness.ts']) {
       const src = readFileSync(`src/enemies/outpost/chatter/${file}`, 'utf8');
       for (const m of src.matchAll(/\.step\('[abc]', '(\w+)'/g)) used.add(m[1]!);
       for (const m of src.matchAll(/\? '(\w+)' : '(\w+)'[,)]/g)) used.add(m[1]!).add(m[2]!);
     }
-    expect(used.size).toBeGreaterThan(15);
+    expect(used.size).toBeGreaterThan(25);
     for (const k of used) expect(STEP_REACH[k as CommsKind], `${k} has no STEP_REACH entry`).toBeTruthy();
   });
 });

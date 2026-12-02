@@ -2347,6 +2347,21 @@ export class Projectiles {
   }
 
   /** The local player's own charges of `source` that are out, flying or planted: what the satchel pack's limit counts. */
+  /**
+   * The bodies a live sticky charge is riding (an enemy, or a character's bone), into `out`, no allocation: "Something's stuck
+   * on your back" (squad chatter 2). Returns the count.
+   */
+  stuckBodies(out: unknown[]): number {
+    let n = 0;
+    for (let i = 0; i < this.live.length && n < out.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || !p.sticky || p.cosmetic || p.hold.dropped) continue;
+      const on = p.hold.enemy ?? p.hold.body;
+      if (on) out[n++] = on;
+    }
+    return n;
+  }
+
   chargesOut(source: string): number {
     let n = 0;
     for (let i = 0; i < this.live.length; i++) {

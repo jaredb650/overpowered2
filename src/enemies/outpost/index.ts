@@ -1332,7 +1332,8 @@ export class Outpost {
     this.w.ctx.events.emit('dread:spike', { dread: this.dread.value, cause });
     for (const s of this.soldiers) if (s.fighting) this.scare(s, amount * FEAR.spike);
     const first = this.soldiers[0];
-    if (first) this.comms.say('fear', first);
+    // A call-in with lines of its own has had them said (chatter/witness.ts); the rest keep the one fear line.
+    if (first && !this.comms.talk.witness.covered(cause)) this.comms.say('fear', first);
   }
 
   /**

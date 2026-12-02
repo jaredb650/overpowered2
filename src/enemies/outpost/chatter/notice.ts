@@ -373,9 +373,11 @@ export class Noticing {
       const b = this.bodies[i]!;
       const a = this.seer(o, b, NOTICE_RANGE);
       if (now - b.seenAt < 20) recent++;
+      const up = b.wasDown && !b.downed;
       b.wasDown = b.downed;
       if (!a) continue;
       b.seenAt = now;
+      if (up && this.nBodies > 1) this.talk.witness.revived(a);
       this.sighted(o, b, a, now);
       this.moves(o, b, a);
     }

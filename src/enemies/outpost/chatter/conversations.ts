@@ -34,6 +34,7 @@ import { personalityOf, type Personality } from './personality';
 import { conditionOf, type SpeakerCondition } from './condition';
 import { tickStates } from './states';
 import { Noticing } from './notice';
+import { Witness } from './witness';
 
 /** Metres within which men shout to each other; beyond it, the radio. */
 export const SHOUT_RANGE = 20;
@@ -133,6 +134,23 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   coopSame: { conds: ABLE, channels: ['shout'] },
   coopSameReply: { conds: FINE, channels: ['shout'] },
   recruitSorry: { conds: ['captive'], channels: ['shout'] },
+  // Stage 4: witnessed moments (chatter/witness.ts).
+  deathSeenReply: { conds: ABLE, channels: ['shout'] },
+  callinSeen: { conds: ABLE, channels: ['shout'] },
+  callinAsk: { conds: [...ABLE, 'broken'], channels: ['shout'] },
+  callinAnswer: { conds: [...ABLE, 'broken'], channels: ['shout'] },
+  callinRadio: { conds: ABLE, channels: ['radio'] },
+  callinRadioReply: { conds: ABLE, channels: ['radio'] },
+  hazardJoke: { conds: FINE, channels: ['shout'] },
+  hazardReply: { conds: FINE, channels: ['shout'] },
+  stuckOnYou: { conds: ABLE, channels: ['shout'] },
+  stuckWhat: { conds: ABLE, channels: ['shout'] },
+  stuckAfter: { conds: ABLE, channels: ['shout'] },
+  prisonerSeen: { conds: ABLE, channels: ['shout'] },
+  prisonerAsk: { conds: ABLE, channels: ['shout'] },
+  prisonerAnswer: { conds: ABLE, channels: ['shout'] },
+  momentSeen: { conds: ABLE, channels: ['shout'] },
+  momentReply: { conds: ABLE, channels: ['shout'] },
 };
 
 /** One line of a running conversation. `pick` chooses its concept when it comes due, or null to skip it. */
@@ -169,15 +187,17 @@ export type ConvoId =
   | 'helmetCheck' | 'ownGoal' | 'fragKilled' | 'atFeet' | 'flashed' | 'backBlast'
   | 'where' | 'lost' | 'soundOff' | 'pushback' | 'reloadAgain' | 'revenge'
   // Stage 3, noticing (chatter/notice.ts).
-  | 'notice' | 'noticeRadio' | 'gearBack' | 'gearCount' | 'coopCount' | 'coopSame';
+  | 'notice' | 'noticeRadio' | 'gearBack' | 'gearCount' | 'coopCount' | 'coopSame'
+  // Stage 4, witnessed moments (chatter/witness.ts).
+  | 'death' | 'callin' | 'callinRadio' | 'hazardJoke' | 'stuck' | 'prisoner' | 'moment';
 
 /** Funny ones keep the 25 s gap. */
 const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>([
   'helmetCheck', 'ownGoal', 'atFeet', 'flashed', 'backBlast', 'pushback', 'reloadAgain',
-  'notice', 'noticeRadio', 'gearBack', 'gearCount', 'coopCount', 'coopSame',
+  'notice', 'noticeRadio', 'gearBack', 'gearCount', 'coopCount', 'coopSame', 'hazardJoke',
 ]);
 /** Not cut by an urgent line: they are the urgent business. */
-const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled']);
+const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled', 'death', 'stuck']);
 /**
  * One per squad: a weightier one pushes a lighter one off. A rescue or a death is weightier than talk; a death by his own frag
  * makes the at-the-feet joke before it moot.
@@ -186,7 +206,8 @@ const WEIGHT: Readonly<Record<ConvoId, number>> = {
   atFeet: 0, helmetCheck: 1, flashed: 1, backBlast: 1, pushback: 1, reloadAgain: 1, revenge: 1,
   ownGoal: 2, where: 2, lost: 2, soundOff: 2, saviorDied: 2, savedDied: 2,
   rescueGo: 3, rescueDrag: 3, rescueTreat: 3, rescueUp: 3, rescueStable: 3, rescuerKilled: 3, patientDied: 3, fragKilled: 3,
-  notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1,
+  notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1, hazardJoke: 1,
+  callin: 2, callinRadio: 2, prisoner: 2, moment: 2, stuck: 2, death: 3,
 };
 
 export class Convo {
@@ -313,9 +334,12 @@ export class Conversations {
   readonly opened: { id: ConvoId; at: number; light: boolean }[] = [];
   /** Stage 3: what the men notice of the player's gear and tricks. */
   readonly notice: Noticing;
+  /** Stage 4: grief by how a man died, call-ins, hazards, prisoners. */
+  readonly witness: Witness;
 
   constructor(readonly comms: Comms, readonly w: AiWorld) {
     this.notice = new Noticing(this, w);
+    this.witness = new Witness(this, w);
     const events = w.ctx.events;
     events.on('comms:line', line => this.heardLine(line));
     events.on('enemy:killed', k => {
@@ -352,6 +376,7 @@ export class Conversations {
     this.log.length = 0;
     this.opened.length = 0;
     this.notice.reset();
+    this.witness.reset();
   }
 
   /** True while a conversation is running on this squad. */
@@ -437,6 +462,7 @@ export class Conversations {
       this.scan(o, now);
     }
     this.notice.update(o, now);
+    this.witness.update(o, now);
     for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
   }
 

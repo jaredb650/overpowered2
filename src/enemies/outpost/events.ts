@@ -50,8 +50,11 @@ export type CommsKind =
   // Squad chatter 2, part C: noticing the player's gear and tricks (chatter/notice.ts).
   | 'notice' | 'noticeAsk' | 'noticeAnswer' | 'noticeAfter' | 'radioNotice' | 'radioNoticeReply' | 'radioNoticeMore'
   | 'gearSwitch' | 'gearBack' | 'gearBackReply' | 'gearCount' | 'gearCountReply' | 'holdStill'
-  | 'coopCount' | 'coopCountReply' | 'coopSame' | 'coopSameReply';
-
+  | 'coopCount' | 'coopCountReply' | 'coopSame' | 'coopSameReply'
+  // Squad chatter 2, part D: witnessed moments (chatter/witness.ts).
+  | 'deathSeen' | 'deathSeenReply' | 'callinSeen' | 'callinAsk' | 'callinAnswer' | 'callinRadio' | 'callinRadioReply'
+  | 'hazardWarn' | 'hazardJoke' | 'hazardReply' | 'bodiesSeen' | 'stuckOnYou' | 'stuckWhat' | 'stuckAfter'
+  | 'prisonerSeen' | 'prisonerAsk' | 'prisonerAnswer' | 'momentSeen' | 'momentReply';
 
 export interface CommsLine {
   kind: CommsKind;

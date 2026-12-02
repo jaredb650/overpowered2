@@ -1,7 +1,7 @@
 # Squad chatter 2: what a man can say, and talking to each other
 
-Built on branch `chatter-2` (stages 1 and 2 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
-the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what stages 1 and 2
+Built on branch `chatter-2` (stages 1 to 4 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
+the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what stages 1 to 4
 added. All new rows are **text only** for now (no clip; the feed shows them and the synth grunt stands in, as for any row without
 a take). A later stage records them in all four voices. Every new row carries a `direction` field: the delivery note for Breeze.
 
@@ -112,6 +112,113 @@ ownGoalReport 4, ownGoalObject 4, ownGoalInsist 4, fragKilled 4, fragKilledReply
 blameEnemy 4, backBlast 4, backBlastReply 4, whereIsHe 7, hereHeIs 19, anyoneSee 4, negative 4, habitHint 13, soundOff 4,
 soundUp 5, soundOffDead 6, pushback 6, thatsAnOrder 5, fineGoing 4, reloadAgain 5, reloadAgainReply 4, revengeAnswer 6, resume 3.
 
+## Engine additions for stages 3 and 4 (`chatter/conversations.ts`, `rules.ts`)
+
+- A step can carry its own `channel` (a squad's shouted talk relayed on the radio by its operator), a `waitFor` (the line waits
+  for something to happen, at most `waitMax` s, else is left out: "...Amend that." waits for the howitzer to go off), `personal`
+  (his personality's own row wins: `ChatterFacts.personal` adds one point to a row whose `personality` matches; unset, as in
+  stages 1 and 2, a personality row is only a filter), `patience` (seconds it waits for its squad's turn; noticing steps wait
+  `PATIENCE` 7 s, others `STEP_WAIT` 4 s) and `essential` (the opening line: left out, the conversation ends rather than answer
+  nothing).
+- A conversation has a `subject` (a fact name: 'sword', 'airstrike', 'napalm') passed to every step as a fact, `said` (lines so
+  far) and `serial` (which opening). `Conversations.opened` logs every opening and whether it was a light funny one.
+- New ids: `notice`, `noticeRadio`, `gearBack`, `gearCount`, `coopCount`, `coopSame`, `hazardJoke` (light, keep the 25 s gap,
+  weight 1); `callin`, `callinRadio`, `prisoner`, `moment`, `stuck` (weight 2, not light); `death` (weight 3). `death` and
+  `stuck` are not cut by urgent lines.
+- New condition class `joke` (`condition.ts`): the bewildered questions and deadpan answers (`noticeAsk`, `noticeAnswer`,
+  `noticeAfter`, `gearBackReply`, `gearCountReply`, `coopSameReply`, `hazardJoke`, `hazardReply`) are said only by a man who is
+  Fine. `deathSeen` and `bodiesSeen` are grief; `callinAsk`/`callinAnswer` fear; `hazardWarn` a warning; the rest callouts.
+- `URGENT` gains `deathSeen` and `hazardWarn`: a hazard warning never waits for the line gap or the funny gap, and it cuts a joke
+  in the air. `KIND_GAP`: `holdStill` 30, `hazardWarn` 5, `momentSeen` 12, `bodiesSeen` 20.
+
+## Stage 3: noticing (`chatter/notice.ts`, `chatter/kit.ts`)
+
+**What counts as noticing.** Twice a second `Noticing` builds a table of the players (the host from `ctx.weapons`, each guest from
+`ctx.coop.remotes`: `remote.watcher.holding` and `watcher.has(mod)`, the guest's own `held` word; akimbo from the pose's `-ak`
+tag; position from the remote's body). A man notices a player only if he `sees` him, is after him (`Enemy.quarry` at the
+player's position; alone, whoever he sees is the player) and is within `NOTICE_RANGE` 40 m. The unmistakable sounds are heard by
+men who cannot see him, within `HEAR_RANGE` 140 m: the howitzer's and the Iron Storm's shots (`weapon:fired`), a heavy gun
+spinning up (`weapon:loop` kind `spin`: the Trommel, Piledriver and autocannon). Guest shots raise no `weapon:fired` on the host,
+so a guest's gear is noticed by sight only.
+
+**Subjects** (`kit.ts`, plain words, never the catalogue's names; a test checks): `sword`, `energyBlade` (`swordEnergy`),
+`akimbo` (the five akimbo guns), `shield` (`<gun>Shield`), `howitzer`, `ironStorm`, `mountedGun` (Trommel, Piledriver),
+`autocannon`, `beltFed` (Flail), `autoclave`, `harpoon` (Gaff), `stakegun`, `flamer` (Kiln), `beam` (Lance), `homing` (Quiver),
+`sticky` (RGL `mglSticky`), `satchel`, `shovel`, `crowbar`, `cosh` (the baton, said "baton"/"little club"), `knife`,
+`smartPistol` (Autoraffica), `bigMag` (Thresher; Flail and Piledriver boxes). Event subjects: `parry` (a `sword_deflect` hit),
+`suppressed` (a man drops within 0.35 s of a suppressed shot and his squad saw nothing), `grenadeKick` (new event `player:punt`
+from `Kick.ts` when a kick bats a live grenade), `decoy` (5 s after `decoy:deployed`, a man within 35 m), `bulwark`, `cloak`
+(`chip:used` phase, a man who saw him in the last 1.6 s), `blink` (on the radio), `focus` (`chip:used` focus, a man who sees
+him), `kata` (`chip:kata`, a survivor of a squad that lost two men within 3 s), `dread` (`dread:cast`, within 30 m),
+`scramble` (`scramble:triggered` infantry: a friend, and the scrambled man answers), `turncoat` (a Voice Box recruit within 30 m
+of a man of the side he left; the recruit answers with his own `recruitSorry`), `jets`, `wallRun`, `slide` (under fire: the
+seer fired in the last 1.2 s), `kickFly` (a kick hit that did not kill), `ledge` (a kicked man down 3 m within 2.5 s), `slam`
+(a big `player:slam`), `ninja` (`NINJA_KILLS` 4 blade kills in 25 s: the radio asks for a new threat category, four lines).
+
+**Reporting.** The first man to notice says it to his squad: `notice` (or `gearSwitch`, "He's swapped to artillery!", when he
+changed from something they had seen) -> `noticeAsk` (the Rookie first, then Stickler, Wiseguy, Veteran) -> `noticeAnswer` (the
+Veteran first) -> for the howitzer, Iron Storm and homing rockets `noticeAfter`, waiting up to 8 s for the gear to be used.
+40 % of the time the squad's operator relays it on the net (`radioNotice`). A radioman or leader with nobody near puts it on the
+net instead (`radioNotice` -> another squad's `radioNoticeReply`), as are Blink and the ninja request. The side knows a subject
+(`known`) from the moment its report opens, and forgets it again if the report itself was never said (a busy squad), so the
+next man may say it; after `GIVE_UP` 40 s in plain view it is known silently. The sword's glow is said only after the sword
+("Correction: the sword is glowing."). Every event subject is once a match.
+
+**Memory and nicknames.** Switching back to something known is `gearBack` -> `gearBackReply` ("And the shovel's back." ->
+"Course he is."). Kills by each subject are counted (`kills`) and said at `COUNTS` 3, 6, 10, 15, 20 by a man within 30 m of
+the body (`gearCount` -> `gearCountReply`, `{count}` in words). Once a report has been said, `Noticing.nick` (called from
+`Comms.read` for every line) sets his nickname fact with `NICK_CHANCE` 0.45: `nickSword`, `nickHowitzer`, `nickBarrels`,
+`nickBigGun`, `nickFlamer`, `nickHarpoon`, `nickShovel`, `nickTwoGuns`, `nickBeam`, `nickShield`, `nickKnife`, `nickDish`,
+`nickCannon`, with new `contact` and `hereHeIs` rows ("Sword guy! 2 o'clock!"); `coop` is set when two or more players were
+seen in the last 20 s and picks "The one with the sword!". A marksman (else any seer, 30 %) says `holdStill` after 4 dashes or
+jumps in 3 s.
+
+**Co-op.** `coopCount` ("There's two of them!") the first time two players are seen, answered with the real count when it comes
+due ("...There's four of them."); again when the count grows. `coopSame` when two players carry the same gear ("Two shovels.
+There are two shovels.") once a subject.
+
+Stage 3 rows (620; 370 shared, personality: Veteran 69, Wiseguy 70, Stickler 59, Rookie 52): notice 102, noticeAsk 207,
+noticeAnswer 87, noticeAfter 13, radioNotice 41, radioNoticeReply 35, radioNoticeMore 7, gearSwitch 18, gearBack 15,
+gearBackReply 10, gearCount 14, gearCountReply 8, holdStill 6, coopCount 5, coopCountReply 6, coopSame 10, coopSameReply 7,
+nickname rows in contact 20 and hereHeIs 9.
+
+## Stage 4: witnessed moments (`chatter/witness.ts`)
+
+- **Grief by how he died.** `squad.ts onLoss` asks `Witness.grief` before "Man down": `kit.ts deathFlags` reads the kill
+  (`damage.vaporize` vaporised; source `autoclave` boiled, `gaff` harpooned, `stakegun` pinned, `stomp` stomped, a kick source
+  kicked; his head off (`char.severed` has 'head') beheaded; `gibbed` blown apart; shovel, crowbar, baton blunt; call-in and
+  ally kills are left to their own lines). A man within 3.5 m behind a kicked or blown-apart body (from the player's side) says
+  `flewPast`; one within 2.2 m of a man beheaded, blown apart or boiled says `bloodOnMe`; else his buddy if he saw it, or the
+  nearest squadmate within `GRIEF_RANGE` 25 m. The line is said at once (`deathSeen`, URGENT) or "Man down" is said as before,
+  never both; 45 % of the time a friend answers (`deathSeenReply`, by personality). Straight, except the kicks and tools, where
+  the bewilderment is the point.
+- **Call-ins** (`callin:used`, `callin:teammate`): the man nearest where it lands, within 90 m: `callinSeen` -> `callinAsk` ->
+  `callinAnswer` for airstrike, Warthog, both choppers, sentry, orbital and Black Sun (as the orbital), AC-130, Frame, and
+  TIAMAT's first kill (`ally_tiamat*`). `Outpost.spike` leaves out its generic fear line when `Witness.covered` says the call-in
+  had its own. 7 s after the Warthog's call, if it killed men, another squad's operator asks on the net and is answered "That
+  was {squad}." ("...Was." if wiped). The nuke: one operator's call, cut off two thirds through by `comms:cut`, once a run.
+- **Hazards** (a scan a second, 8 men a scan round the roster): napalm (`Combat.flames.patches`, within radius + 3 m),
+  phosphorus (new `WpCloud.liveCenters`, within 7 m), world fire (`world.fire.heatAt` over 0.35), a satchel thrown in view
+  (`weapon:fired` satchel), a bomb on a friend (`EnemyInstance.bolted`, or new `Projectiles.stuckBodies`). `hazardWarn` is
+  said at once, `HAZARD_GAP` 10 s side-wide per kind; 40 % of the time a remark follows when the funny gap allows
+  (`hazardJoke` -> `hazardReply`). Barrels and tanks going off (`world:explosion`) get only the remark, after the bang.
+  Burning bodies (`Outpost.watchingBurn`) get a quiet `bodiesSeen` (not urgent, 30 s gap). The bomb on a friend is once a match
+  the conversation `stuckOnYou` -> `stuckWhat` (the man himself) -> `stuckAfter`, which waits up to 7 s for him to die.
+- **Prisoners**: `prisoner:freed` (released), `prisoner:secured` (lifted, with the third line "Up."), `prisoner:questioned`
+  truthful (talked), `enemy:executed` (straight): `prisonerSeen` about him -> `prisonerAsk` or `prisonerAnswer`.
+- **Moments**: `stim:inject` in view: `momentSeen` with `stim` ("He's patching up! Push!"); a co-op player getting up from
+  down in view (from the noticing table): `momentSeen` revived -> `momentReply`.
+
+Stage 4 rows (281; 205 shared, personality: Veteran 21, Wiseguy 19, Stickler 18, Rookie 18): deathSeen 41, deathSeenReply 22,
+callinSeen 23, callinAsk 30, callinAnswer 18, callinRadio 9, callinRadioReply 8, hazardWarn 18, bodiesSeen 7, hazardJoke 21,
+hazardReply 11, stuckOnYou 6, stuckWhat 4, stuckAfter 7, prisonerSeen 15, prisonerAsk 12, prisonerAnswer 13, momentSeen 9,
+momentReply 7.
+
+Game code touched outside the chatter: `squad.ts` (grief before "Man down"), `index.ts` (`spike` skips its fear line when
+covered), `core/contracts.ts` + `weapons/melee/Kick.ts` (`player:punt`), `weapons/wp.ts` (`liveCenters`),
+`weapons/Projectiles.ts` (`stuckBodies`). Only the two rookie and stickler voices are not dealt yet (`VOICE_COUNT` 2), so their
+rows wait for stage 5, as stage 1's did.
+
 ## Testing
 
 - `chatter/condition.test.ts`: no cocky row outside Fine and no defiant row outside Fine but the announced acts (by mask and by
@@ -130,8 +237,29 @@ soundUp 5, soundOffDead 6, pushback 6, thatsAnOrder 5, fineGoing 4, reloadAgain 
   bleeding out does it, the Outpost's own aid sends a helper, and the conversation plays; then a light round at a helmeted head.
 - Co-op proof `tools/scripts/coop-chatter2.mjs` (`coop-all.mjs --only chatter2`): the guest gets every new-row line the host
   said, same row, words and man, in the same order.
+- `chatter/notice.test.ts` (stage 3): subjects from a kit and a kill source; no catalogue names; no sighting without sight or
+  beyond 40 m; a first sighting with its question and answer, once a match; the howitzer heard out of sight; a report the squad
+  was too busy to say is retried, and no nickname comes before it; switch and "back on"; counts at 3; nicknames once known;
+  the glow said after the sword; personality rows picked for each of the four when `personal`, a shared one for a man with
+  none, and the Veteran's own row in a real conversation; a kick sending a man flying; a decoy; the ninja radio exchange in four
+  lines; every step of notice.ts and witness.ts in `STEP_REACH`; `deathFlags`.
+- `chatter/witness.test.ts` (stage 4): grief in place of "Man down" for boiled, beheaded, blown apart, vaporised, harpooned,
+  kicked; the flown-past and blood cases; a plain round is plain; no cocky grief row; napalm warned at once inside the funny gap
+  and the line gap, not again inside its gap; the sticky bomb conversation waits for the blast; an airstrike's lines and the
+  fear line left out; the nuke cut off, once; a man let go; a man shot with his hands up; a 10-minute fight with the howitzer,
+  sword, shovel, Iron Storm, kicks, call-ins and napalm: under 55 lines and 12 conversation lines a minute, and no light
+  conversation opening inside 25 s of the one before.
+- Browser proof `tools/scripts/chatter34.mjs` (Kill House, F4 readout on; the men's grenades taken away so their own frag calls
+  do not cut every conversation): the sword sighting and relay, the glow correction with its question and answer, the howitzer
+  switch, answer, shot and "...Amend that.", and a real sentry call-in's reaction.
+- Co-op proof `tools/scripts/coop-chatter34.mjs` (`coop-all.mjs --only chatter34`): a guest with a shovel in front of a squad,
+  the host far off with another gun: the host's men notice the guest's shovel, and the guest gets every stage 3 and 4 line,
+  same row, words, man and order.
 
 ## Not built here
 
-Stages 3 to 6 (noticing gear, witnessed moments beyond the own goals, the new voices, fresh-line memory). The voice pass. The
+Stages 5 and 6 (the new voices and their personalities' rows, small talk, wave briefings, fresh-line memory). From parts C and
+D, not built: the Office map's lines and finding a body later (stage 5 material). Known limits: blood on a man is judged by
+distance only; a guest's howitzer is seen, never heard (guest shots raise no event on the host); the jump jets, wall run and
+slide of a guest are read from the pose's move. The voice pass. The
 riot shield and ward sets (optional). The Commander stays out (owner's decision).

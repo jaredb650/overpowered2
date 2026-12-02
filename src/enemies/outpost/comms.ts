@@ -40,8 +40,8 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   contactReport: 22, copy: 4, status: 20, squadWiped: 14, sayAgain: 14, radioCheck: 14, radioLost: 14, radioGrab: 14, hit: 3, dying: 6, plateHeld: 15, plateGone: 4, pierced: 10, artery: 5, gut: 5, limbLost: 1, downed: 6, beg: 5, scream: 4, rescue: 6, lastStand: 5, pinning: 7, flushing: 6, rushing: 5, cutoff: 6, opening: 8, wounded: 7, dry: 5, hostage: 5, clearShot: 5,
   vehSpotted: 7, ordnance: 2.5, vehHijack: 4, vehRoadkill: 4, vehAir: 7, vehArmor: 7, groundAirCall: 14,
   airInbound: 8, airStrike: 7, airDogfight: 8, airEvade: 6.5, airDown: 4, airSplash: 6,
-  // Squad chatter 2, part C: a marksman's complaint.
-  holdStill: 30,
+  // Squad chatter 2, parts C and D: a marksman's complaint, a hazard warning, a witnessed moment.
+  holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
 };
 const DEFAULT_KIND_GAP = 2.5;
 /** Spacing between any two lines, so the feed stays readable. A casualty cuts in regardless. */

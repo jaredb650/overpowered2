@@ -44,10 +44,10 @@ const B = BIT;
 const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew'],
   /** Taking in how bad it is: not for a man whose head is still ringing. */
-  fear: ['fear', 'squadGone'],
+  fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer'],
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen'],
   hands: ['reloading', 'frag', 'flash', 'covering', 'rocketOut', 'set', 'dry'],
   order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
   callout: [
@@ -55,9 +55,9 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
     'whereIsHe', 'hereHeIs', 'anyoneSee', 'negative', 'habitHint',
     'notice', 'gearSwitch', 'gearBack', 'radioNotice', 'radioNoticeReply', 'radioNoticeMore', 'gearCount', 'holdStill',
-    'coopCount', 'coopCountReply', 'coopSame',
+    'coopCount', 'coopCountReply', 'coopSame', 'callinSeen', 'callinRadio', 'callinRadioReply', 'prisonerSeen', 'momentSeen', 'stuckOnYou', 'stuckWhat',
   ],
-  warn: ['ordnance', 'rescueBait'],
+  warn: ['ordnance', 'rescueBait', 'hazardWarn'],
   /** The rescuer's own words, and what a man said to his rescuer. */
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo'],
   patient: ['rescueReply', 'dragYelp', 'dontLie'],
@@ -67,10 +67,10 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   /** Coming back to it after a rung bell, and answering a friend's check. */
   recover: ['cleared', 'youGoodReply', 'thanks'],
   /**
-   * Remarks on what the player gets up to (squad chatter 2, part C): the bewildered questions and the deadpan answers.
+   * Remarks on what the player gets up to (squad chatter 2, parts C and D): the bewildered questions and the deadpan answers.
    * Only a man who is Fine makes them: never the hurt, the maimed or the dying.
    */
-  joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply'],
+  joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply', 'hazardJoke', 'hazardReply'],
 };
 
 const ABLE = B.fine | B.hurt | B.armless;
