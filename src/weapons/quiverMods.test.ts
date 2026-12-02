@@ -475,13 +475,41 @@ describe('Quiver mods range integration', () => {
     const d = r.enemies.add(0, -34, 5000);
     aimAt(r, d.center);
 
+    // Every flechette burst, by where it went off: a child's burst is its `child` darts (plus one aimed at each body in its
+    // cone) at 0.8 damage, a whole missile's would be `darts` at full damage. Where the children fly after the split, and so
+    // which bursts face the dummy, rides on the random weave and dart spread, so this counts bursts, not hits.
+    const F = QUIVER_MODS.flechette;
+    const bursts = new Map<string, { darts: number; damage: number }>();
+    const fire = r.combat.fireRay.bind(r.combat);
+    vi.spyOn(r.combat, 'fireRay').mockImplementation((from, dir, spec) => {
+      if (spec.source === 'quiver_flechette') {
+        const key = `${from.x.toFixed(3)},${from.y.toFixed(3)},${from.z.toFixed(3)}`;
+        const b = bursts.get(key) ?? { darts: 0, damage: spec.damage };
+        b.darts++;
+        bursts.set(key, b);
+      }
+      return fire(from, dir, spec);
+    });
+
     r.input.simulate('fire', true);
     r.run(0.25);
     r.input.simulate('fire', false);
     r.run(2.0);
-    // At least a dart from each of the three children (each throws one aimed dart at a body in its cone); the rest are random.
-    const darts = d.hits.filter(h => h.source === 'quiver_flechette');
-    expect(darts.length).toBeGreaterThanOrEqual(mirvChildren(0));
+    expect(bursts.size).toBeGreaterThanOrEqual(mirvChildren(0));
+    for (const b of bursts.values()) {
+      expect(b.darts).toBeGreaterThanOrEqual(F.child);
+      expect(b.darts).toBeLessThanOrEqual(F.child + 4);
+      expect(b.damage).toBeCloseTo(F.damage * 0.8);
+    }
+
+    // A child's burst at a body in front of it: its aimed dart cannot miss, whatever the spread draws.
+    const rc = await makeRange();
+    const dc = rc.enemies.add(0, -24, 5000);
+    straightRound(rc, { warhead: WARHEAD.flechette, child: true }, v(0, 1.2, -1), v(0, 0, -1));
+    rc.run(1.2);
+    const childDarts = dc.hits.filter(h => h.source === 'quiver_flechette');
+    expect(childDarts.length).toBeGreaterThanOrEqual(1);
+    expect(childDarts[0]!.severMult).toBeGreaterThanOrEqual(F.severMult);
 
     const r2 = await makeRange();
     equipQuiver(r2, ['quiverMirv', 'quiverCluster']);
