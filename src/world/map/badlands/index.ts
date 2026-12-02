@@ -103,11 +103,22 @@ function sandDune(
   g.tint(1);
 
   if (collide) {
-    k.noClimb(() => k.collide(0, h * 0.42, 0, hl * 0.78, h * 0.42, hw * 0.58, 'dirt'));
+    // Stacked boxes that follow the wedge: at height fraction t the sand spans z from -(hw - (hw + crest) t) to
+    // hw - (hw - crest) t and x to hl * (1 - 0.28 t); each box takes the footprint at its own middle.
+    const tiers = 5;
+    for (let i = 0; i < tiers; i++) {
+      const t0 = i / tiers;
+      const t1 = (i + 1) / tiers;
+      const tm = (t0 + t1) / 2;
+      const zp = hw - (hw - crest) * tm;
+      const zn = -hw + (hw + crest) * tm;
+      const hx = hl * (1 - 0.28 * tm);
+      k.noClimb(() => k.collide(0, (h * (t0 + t1)) / 2, (zp + zn) / 2, hx, (h * (t1 - t0)) / 2, (zp - zn) / 2, 'dirt'));
+    }
     const c = Math.abs(Math.cos(yaw));
     const s = Math.abs(Math.sin(yaw));
-    const ex = hl * 0.75 * c + hw * 0.55 * s;
-    const ez = hl * 0.75 * s + hw * 0.55 * c;
+    const ex = hl * c + hw * s;
+    const ez = hl * s + hw * c;
     spec.plan?.blocks.push({ x0: x - ex, z0: z - ez, x1: x + ex, z1: z + ez });
   }
   k.pop();
@@ -445,7 +456,7 @@ function authorDunesAndMesas(k: Kit, spec: MapSpec): void {
     const rx = 18 + (i % 2) * 4;
     const rz = 14 + ((i + 1) % 2) * 3;
     const h = 21 + (i % 3) * 5;
-    sandstoneMesa(k, spec, mx, mz, rx, rz, h, -a + 0.15, true);
+    sandstoneMesa(k, spec, mx, mz, rx, rz, h, -a + 0.15, true, true);
   }
 
   // Massive distant dawn horizon mesas (visual-only sky backdrop at r = 290..410 m for mech flight vistas)
@@ -469,7 +480,7 @@ function authorDunesAndMesas(k: Kit, spec: MapSpec): void {
     const br = 76 + (i % 2) * 10;
     const bx = Math.cos(a) * br;
     const bz = Math.sin(a) * br;
-    sandstoneMesa(k, spec, bx, bz, 3.2, 2.6, 2.8 + (i % 2) * 0.6, a, true);
+    sandstoneMesa(k, spec, bx, bz, 3.2, 2.6, 2.8 + (i % 2) * 0.6, a, true, true);
 
     const fr = 68;
     const fx = Math.cos(a + 0.12) * fr;
