@@ -135,7 +135,7 @@ export const QUIVER_MODS = {
    */
   mirv: {
     split: 16, dumb: 0.55, children: 3, chargedChildren: 5,
-    fan: 0.5, ripple: 0.07, share: 0.5, radius: 0.72, size: 0.42,
+    fan: 0.5, lead: 0.14, ripple: 0.07, clear: 1, share: 0.5, radius: 0.72, size: 0.42,
     turnRate: 6.5, speed: 0.8,
   },
   wide: { cone: 0.3, paintEvery: 0.12 },

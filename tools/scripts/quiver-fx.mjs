@@ -6,7 +6,8 @@
 //   TMPDIR=/tmp node tools/shot.mjs --port 5281 --dpr 2 --w 1440 --h 900 --wait 2000 --timeout 360 \
 //     --url "/?sandbox=range&live=1&load=husk,brute" --script tools/scripts/quiver-fx.mjs \
 //     --out tools/out/quiver-fx/quiver-fx.png
-// Optional: QFX_ONLY=cluster,tandem,fuse
+// Optional: QFX_ONLY=cluster,tandem,fuse (names: cluster tandem fuse flechette mirv mirvflechette overcharge loiter top braid
+// airburst micro spotter)
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -209,6 +210,31 @@ export default async function quiverFx(page, h) {
     await after(0.28); frames.push({ label: 't+0.88s child cluster pops', src: await snapBuf() });
     await after(0.45); frames.push({ label: 't+1.33s cluster-cluster carpet', src: await snapBuf() });
     results.mirv = await stitch('sheet-mirv-cluster.png', 'QUIVER — MIRV BUS x CLUSTER HEADS (split + fan + cluster-cluster)', frames);
+  }
+
+  // 5b. MIRV bus + Flechette: each child turns in, pops 6 m from its mark and throws its dart cone at him (QFX_ONLY=mirvflechette)
+  if (want('mirvflechette')) {
+    await resetArena(['quiverMirv', 'quiverFlechette']);
+    await ev(() => {
+      const R = window.__range;
+      const e = R.spawn('husk', 26, 0);
+      R.spawn('husk', 27, -2.2);
+      R.spawn('husk', 25, 2.2);
+      if (e) R.aimAt(e);
+    });
+    await after(0.2);
+    // Four marks over the group, then the salvo.
+    await hold('fire', true); await after(0.95); await hold('fire', false);
+    const frames = [];
+    const at = [0.24, 0.34, 0.44, 0.54, 0.66, 0.95];
+    const names = ['salvo leaving', 'first bus splits, children fan', 'children turn in', 'child pops 6 m out, darts at him', 'the ripple of pops', 'aftermath'];
+    let t = 0;
+    for (let i = 0; i < at.length; i++) {
+      await after(at[i] - t);
+      t = at[i];
+      frames.push({ label: `t+${at[i].toFixed(2)}s ${names[i]}`, src: await snapBuf(i === 3 || i === 4 ? `mirv-flechette-${i}` : null) });
+    }
+    results.mirvflechette = await stitch('sheet-mirv-flechette.png', 'QUIVER — MIRV BUS x FLECHETTE HEADS (fan, turn in, dart cones at the marks)', frames, 3);
   }
 
   // 6. Overcharge: HUD label + amber charge strip + massive blast

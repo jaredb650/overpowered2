@@ -146,6 +146,9 @@ const _v5 = new THREE.Vector3();
 const _v6 = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
+/** A Cluster or Flechette round's mark (`warheadLine`, `checkStandoff`), apart from the scratch the callers hold. */
+const _aimAt = new THREE.Vector3();
+const _aimTo = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
@@ -716,16 +719,33 @@ function splitMirvBus(
   basisFrom(dir, _right, _up);
   const speed = Math.max(p.velocity.length() * M.speed, 26);
   const topSpeed = Math.max(p.topSpeed * M.speed, speed);
+  // Room under the bus, for the children fanned downward (the floor is often a metre or two below it).
+  const room = rayDist(ctx, p.position, DOWN, 40);
+  // A bus that split close (its mark turned up near, or it flew dumb at one) spreads for less time, so all of it turns in.
+  const t = p.target && p.target.alive ? p.target : null;
+  const near = t ? Math.min(1, Math.max(0.4, p.position.distanceTo(t.center) / M.split)) : 1;
 
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + 0.35;
     const ca = Math.cos(angle);
     const sa = Math.sin(angle);
+    const delay = (M.lead + i * M.ripple) * near;
     // Fan out radially around the parent axis.
     _v1.copy(dir)
       .addScaledVector(_right, ca * M.fan)
       .addScaledVector(_up, sa * M.fan)
       .normalize();
+    // One fanned down goes no steeper than keeps it `clear` m off the floor over its straight run and the turn back in; the
+    // rest of its spread goes sideways. Without this the low ones struck the ground 14 m short of the mark.
+    if (_v1.y < 0 && Number.isFinite(room)) {
+      const run = speed * delay + speed / M.turnRate;
+      const steep = Math.max(0, room - M.clear) / run;
+      const flat = Math.hypot(_v1.x, _v1.z);
+      if (-_v1.y > steep && flat > 1e-3 && steep < 1) {
+        const k = Math.sqrt(1 - steep * steep) / flat;
+        _v1.set(_v1.x * k, -steep, _v1.z * k);
+      }
+    }
 
     _childRound.warhead = r.warhead;
     _childRound.motor = MOTOR.plain; // Children dive straight back onto the mark instead of re-climbing.
@@ -750,7 +770,7 @@ function splitMirvBus(
     _childSpec.target = p.target;
     _childSpec.turnRate = M.turnRate;
     // Stagger steerDelay so the children spread out visibly and then converge in a crisp ripple!
-    _childSpec.steerDelay = 0.14 + i * M.ripple;
+    _childSpec.steerDelay = delay;
     _childSpec.weave = 0.08;
     _childSpec.accel = p.accel * 1.1;
     _childSpec.topSpeed = topSpeed;
@@ -856,6 +876,13 @@ function checkSamProx(ctx: Ctx, combat: Combat, p: Projectile, dir: THREE.Vector
   return true;
 }
 
+/**
+ * Where on this step a Cluster or Flechette round's standoff fuse goes, or null. With a live mark it goes as it comes within
+ * `standoff` m of the mark's centre (plus the mark's `paintRadius`), wherever the round is pointing, so a child that turns
+ * in beside its man still bursts at him; a wall or the floor counts only when it is not short of the mark (a round skimming
+ * low or fanned down at the split is still steering for him, and if it does strike the ground first it bursts there, aimed).
+ * Without a mark, as before: `standoff` m short of the first wall, or of the first body within `prox` m of its line.
+ */
 function checkStandoff(
   ctx: Ctx,
   p: Projectile,
@@ -866,16 +893,32 @@ function checkStandoff(
   out: THREE.Vector3,
 ): THREE.Vector3 | null {
   const wallDist = rayDist(ctx, p.position, dir, step + standoff);
-  const wallAt = wallDist === Infinity ? Infinity : wallDist - standoff;
+  let wallAt = wallDist === Infinity ? Infinity : wallDist - standoff;
 
   let bodyAt = Infinity;
+  const t = p.target && p.target.alive ? p.target : null;
+  if (t) {
+    markPoint(t, _aimAt);
+    _aimTo.subVectors(_aimAt, p.position);
+    const d2 = _aimTo.lengthSq();
+    const ring = standoff + (t.paintRadius ?? 0);
+    if (d2 <= ring * ring) bodyAt = 0;
+    else {
+      const along = _aimTo.dot(dir);
+      const perp2 = d2 - along * along;
+      if (along > 0 && perp2 <= ring * ring) bodyAt = along - Math.sqrt(ring * ring - perp2);
+    }
+    // The surface is short of the mark: no reason to burst yet.
+    if (wallDist < Math.sqrt(d2) - 1) wallAt = Infinity;
+  }
+
   const look = step + standoff + prox;
   const mid = _v5.copy(p.position).addScaledVector(dir, look * 0.5);
   const n = ctx.enemies.query(mid, look * 0.5 + prox, _near) || 0;
   const prox2 = prox * prox;
   for (let i = 0; i < n; i++) {
     const e = _near[i]!;
-    if (!e.alive) continue;
+    if (!e.alive || e === t) continue;
     _v6.subVectors(e.center, p.position);
     const along = _v6.dot(dir);
     if (along <= 0 || along > look) continue;
@@ -884,19 +927,34 @@ function checkStandoff(
   }
   _near.length = 0;
 
-  if (p.target && p.target.alive) {
-    _v6.subVectors(p.target.center, p.position);
-    const along = _v6.dot(dir);
-    if (along > 0 && along <= look) {
-      _v6.addScaledVector(dir, -along);
-      const r = Math.max(prox, p.target.paintRadius ?? prox);
-      if (_v6.lengthSq() <= r * r && along - standoff < bodyAt) bodyAt = along - standoff;
-    }
-  }
-
   const first = Math.min(wallAt, bodyAt);
   if (first > step) return null;
   return out.copy(p.position).addScaledVector(dir, Math.max(0, first));
+}
+
+/** The point a missile steers for on its mark (`Projectiles.guide`): its centre, lifted by `aimLift`. */
+function markPoint(t: MissileTarget, out: THREE.Vector3): THREE.Vector3 {
+  out.copy(t.center);
+  out.y += t.aimLift ?? 0;
+  return out;
+}
+
+/**
+ * The line a Cluster or Flechette round throws its load down: from where it bursts at its live mark's centre, when the mark is
+ * inside `reach` and not behind it (more than 90 degrees off the way it flies), else the way it flies. The shooter and a
+ * watcher's copy (which has the same mark, `remoteFire.ts`) draw it alike. Returns the mark it aims at, or null.
+ */
+function warheadLine(p: Projectile, dir: THREE.Vector3, reach: number, out: THREE.Vector3): MissileTarget | null {
+  out.copy(dir).normalize();
+  const t = p.target;
+  if (!t || !t.alive) return null;
+  _aimTo.subVectors(markPoint(t, _aimAt), p.position);
+  const d = _aimTo.length();
+  if (d < 0.3 || d > reach) return null;
+  _aimTo.divideScalar(d);
+  if (_aimTo.dot(out) < 0) return null;
+  out.copy(_aimTo);
+  return t;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -928,7 +986,9 @@ export function detonateQuiverCluster(ctx: Ctx, p: Projectile, dir: THREE.Vector
   _bombletSpec.circular = false;
   _bombletSpec.source = 'quiver_cluster';
   _bombletSpec.cosmetic = p.cosmetic;
-  bombletCarpet(ctx, p.position, dir, _bombletSpec);
+  // The carpet runs on toward a live mark from where it opened (a MIRV child that turned in beside him included).
+  warheadLine(p, dir, C.length + C.standoff, _v2);
+  bombletCarpet(ctx, p.position, _v2, _bombletSpec);
 }
 
 /** Flechette heads: small canister pop (no fireball!) + dense visible cone of severing dart tracers. */
@@ -941,8 +1001,11 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
   else darts = charged(F.darts, F.chargedDarts, r.charge);
 
   const cone = F.cone + (F.chargedCone - F.cone) * r.charge;
+  // At its live mark when it has one in reach (whichever way the round was pointing as it burst), else down its own line.
+  // Taken before `from`: a watcher's copy hands its line in `_v1` (`landCosmeticQuiver`).
+  const line = _v2;
+  const mark = warheadLine(p, dir, F.reach, line);
   const from = _v1.copy(p.position);
-  const line = _v2.copy(dir).normalize();
 
   // Small sharp canister pop — deliberately NO fireball!
   ctx.fx?.ring?.(from, line, '#e8f0ff', 2.4);
@@ -960,14 +1023,19 @@ export function detonateFlechette(ctx: Ctx, combat: Combat, p: Projectile, dir: 
   _dartSpec.tracer = 'flechette';
   _dartSpec.armorPiercing = true;
 
-  // Aimed guarantee: up to `F.aimed` enemies inside the cone each receive a dart straight at them.
+  // Aimed guarantee: up to `F.aimed` enemies inside the cone each receive a dart straight at them, its mark first.
   let aimed = 0;
   const maxAimed = r.micro ? 2 : r.child ? 4 : F.aimed;
-  const n = ctx.enemies.query(from, F.reach, _near) || 0;
   const cosCone = Math.cos(cone + 0.06);
+  if (mark) {
+    // The line is already at him, and inside the reach.
+    combat.fireRay(from, _v3.copy(line), _dartSpec);
+    aimed++;
+  }
+  const n = ctx.enemies.query(from, F.reach, _near) || 0;
   for (let i = 0; i < n && aimed < maxAimed; i++) {
     const e = _near[i]!;
-    if (!e.alive) continue;
+    if (!e.alive || e === mark) continue;
     _v3.subVectors(e.center, from);
     const d = _v3.length();
     if (d < 0.2 || d > F.reach) continue;

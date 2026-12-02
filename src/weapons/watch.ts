@@ -158,7 +158,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   quiverCluster: { look: 'shell', sees: 'the missile popping open short of its mark and its bomblets landing and going off in a ripple' },
   quiverTandem: { look: 'shell', sees: 'the precursor pop, the copper-white jet through the target and the sparks out of its far side' },
   quiverFuse: { look: 'shell', sees: 'the missile lodged in the body with its motor burning, the body thrown about by it, then the blast' },
-  quiverFlechette: { look: 'shell', sees: 'the small pop and the cone of dart tracers down the missile\'s line' },
+  quiverFlechette: { look: 'shell', sees: 'the small pop and the cone of dart tracers at its mark, or down the missile\'s line without one' },
   quiverSix: { look: 'shell', sees: 'six missiles a salvo' },
   quiverMicro: { look: 'shell', sees: 'the stream of small missiles, each turning for its own target' },
   quiverSam: { look: 'shell', sees: 'one large fast missile with a heavy smoke trail leading its aircraft, and its proximity burst' },

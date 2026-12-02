@@ -22,6 +22,7 @@ import {
 import { clearBomblets, updateBomblets } from '../frame/bomblets';
 import { nextMark, type PaintCandidate } from './swarm';
 import { makeRange, type Range } from './testkit';
+import { mulberry32 } from '../core/math';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -521,6 +522,96 @@ describe('Quiver mods range integration', () => {
     r2.input.simulate('fire', false);
     runSim(r2, 2.6);
     expect(d2.hits.some(h => h.source === 'quiver_cluster')).toBe(true);
+  });
+
+  it('a locked MIRV x Flechette salvo puts darts into its mark from every child, none bursting short, on 20 seeds', async () => {
+    // Before: the children fanned downward saw the floor inside the 6 m standoff and burst into it about 14 m short, and the
+    // ones that turned in beside the mark burst pointing about 1 rad off it, with their aimed darts for bodies in the cone only.
+    // Twenty draws a run, and another twenty for each OP2_TEST_SEED.
+    const F = QUIVER_MODS.flechette;
+    const children = mirvChildren(0);
+    const base = Number(process.env.OP2_TEST_SEED) || 1;
+    for (let seed = 1; seed <= 20; seed++) {
+      Math.random = mulberry32(Math.imul(base, 7919) + seed * 104729);
+      spotterReset();
+      const r = await makeRange();
+      equipQuiver(r, ['quiverMirv', 'quiverFlechette']);
+      const dist = 25 + ((seed * 7) % 16);
+      const d = r.enemies.add(0, -dist, 1e7);
+      aimAt(r, d.center);
+      const bursts = new Map<string, THREE.Vector3>();
+      const fire = r.combat.fireRay.bind(r.combat);
+      vi.spyOn(r.combat, 'fireRay').mockImplementation((from, dir, spec) => {
+        if (spec.source === 'quiver_flechette') bursts.set(`${from.x.toFixed(3)},${from.y.toFixed(3)},${from.z.toFixed(3)}`, from.clone());
+        return fire(from, dir, spec);
+      });
+
+      r.input.simulate('fire', true);
+      r.run(1.0);
+      expect(r.weapons.paint?.marks.length).toBe(4);
+      r.input.simulate('fire', false);
+      r.run(2.5);
+
+      const at = `seed ${seed}, ${dist} m`;
+      expect(bursts.size, at).toBe(4 * children);
+      for (const b of bursts.values()) expect(b.distanceTo(d.center), at).toBeLessThanOrEqual(8);
+      const darts = d.hits.filter(h => h.source === 'quiver_flechette');
+      // Every child's aimed dart at least.
+      expect(darts.length, at).toBeGreaterThanOrEqual(4 * children);
+      expect(darts[0]!.amount, at).toBeCloseTo(F.damage * 0.8);
+    }
+  });
+
+  it('MIRV children of a plain, Tandem or Delayed fuse warhead turn in and strike the mark', async () => {
+    for (const [mod, source] of [[null, 'quiver'], ['quiverTandem', 'quiver_tandem'], ['quiverFuse', 'quiver_fuse']] as const) {
+      const r = await makeRange();
+      equipQuiver(r, mod ? ['quiverMirv', mod] : ['quiverMirv']);
+      const d = r.enemies.add(0, -32, 1e7);
+      aimAt(r, d.center);
+      r.input.simulate('fire', true);
+      r.run(1.0);
+      r.input.simulate('fire', false);
+      r.run(3.5);
+      const struck = d.hits.filter(h => h.source === source);
+      expect(struck.length, mod ?? 'plain').toBeGreaterThanOrEqual(mirvChildren(0));
+    }
+  });
+
+  it('a Flechette or Cluster round with a mark bursts at it, not at the floor short of it; without one, at the first surface', async () => {
+    // Leaving pointed down at a mark 20 m off, it turns up onto him after 0.15 s; the floor comes inside the 6 m standoff
+    // long before that (once it burst there, 16 m short).
+    const r = await makeRange();
+    const d = r.enemies.add(0, -20, 1e7);
+    const bursts: THREE.Vector3[] = [];
+    const fire = r.combat.fireRay.bind(r.combat);
+    vi.spyOn(r.combat, 'fireRay').mockImplementation((from, dir, spec) => {
+      if (spec.source === 'quiver_flechette' && !bursts.some(b => b.distanceToSquared(from) < 1e-6)) bursts.push(from.clone());
+      return fire(from, dir, spec);
+    });
+    r.combat.spawnProjectile({
+      origin: v(0, 1.5, -1), velocity: v(0, -0.18, -1).normalize().multiplyScalar(40), kind: 'rocket', team: 'player',
+      damage: 110, source: 'quiver', turnRate: 6.5, steerDelay: 0.15, accel: 0, topSpeed: 40, size: 0.6, target: d,
+      quiver: { warhead: WARHEAD.flechette, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: true, helix: 0, salvo: 0, salvoId: 0, share: 1 },
+      explosion: { radius: 3.5, damage: 90, kind: 'rocket' },
+    });
+    r.run(1.2);
+    expect(bursts.length).toBe(1);
+    expect(bursts[0]!.distanceTo(d.center)).toBeCloseTo(QUIVER_MODS.flechette.standoff, 0);
+    expect(d.hits.filter(h => h.source === 'quiver_flechette').length).toBeGreaterThanOrEqual(1);
+
+    // No mark: the plain standoff, 6 m short of the wall it flies at.
+    const r2 = await makeRange();
+    addBox(r2, 0, 2, -20, 8, 4, 1);
+    const at: THREE.Vector3[] = [];
+    const fire2 = r2.combat.fireRay.bind(r2.combat);
+    vi.spyOn(r2.combat, 'fireRay').mockImplementation((from, dir, spec) => {
+      if (spec.source === 'quiver_flechette' && at.length === 0) at.push(from.clone());
+      return fire2(from, dir, spec);
+    });
+    straightRound(r2, { warhead: WARHEAD.flechette }, v(0, 1.5, -1), v(0, 0, -1));
+    r2.run(1.2);
+    expect(at.length).toBe(1);
+    expect(-19.5 - at[0]!.z).toBeCloseTo(-QUIVER_MODS.flechette.standoff, 0);
   });
 
   it('Sprint motor arrives noticeably faster than plain Quiver', async () => {
