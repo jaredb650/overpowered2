@@ -75,17 +75,19 @@ export class VehicleHits {
    * Guest: my round landed on `collider`. True if that is a vehicle's box: the host is told, and the marker says what the
    * armour rules make of it (a guess; the host's word is what counts). `kind` is a rocket or shell landing on it.
    */
-  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind): boolean {
+  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind, quiet = false): boolean {
     const shape = collider ? this.shapes.get(collider.handle) : undefined;
     if (!shape) return false;
     const { ctx } = this.w;
     const def = VEHICLES[shape.kind];
     _local.copy(point).sub(shape.root.position).applyQuaternion(_q.copy(shape.root.quaternion).invert());
     this.claims.vehicleHit(shape.id, shape.part.id, _local, amount, source, kind);
-    const dealt = kind ? directDamage(def, shape.part, amount, kind, source) : bulletDamage(def, shape.part, amount, source);
-    const pierced = dealt > 0 && def.armoured && !kind;
-    ctx.hud.hitMarker(pierced ? 'armorThrough' : dealt > 0 ? 'body' : 'armor');
-    ctx.audio.play(pierced ? 'armour_through' : dealt > 0 ? 'hit_marker' : 'armour_stopped');
+    if (!quiet) {
+      const dealt = kind ? directDamage(def, shape.part, amount, kind, source) : bulletDamage(def, shape.part, amount, source);
+      const pierced = dealt > 0 && def.armoured && !kind;
+      ctx.hud.hitMarker(pierced ? 'armorThrough' : dealt > 0 ? 'body' : 'armor');
+      ctx.audio.play(pierced ? 'armour_through' : dealt > 0 ? 'hit_marker' : 'armour_stopped');
+    }
     return true;
   }
 

@@ -548,11 +548,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   kilnThermite: {
     price: 2600, wave: 14,
-    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, the pools sizzle, and a recipient burns six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
+    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, burns straight through armoured hulls and vehicles, and recipients burn six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
   },
   kilnTank: {
     price: 2400, wave: 13,
-    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. It does not run dry and it is never reloaded. The Council has stopped billing the fuel by the litre and now bills it by the outcome.',
+    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. Draws directly from your entire fuel reserve with no reloading until the tank runs dry. The Council still bills by the litre; it simply stopped pausing between invoices.',
   },
   // Wishlist mods: rifles, shotguns, launchers, key 4, pistols, riot shields, flared magwells, and new weapons (billhook, bodkin).
   gimletLong: {

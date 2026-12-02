@@ -883,7 +883,7 @@ export class VehicleSystem implements VehicleTargets {
   /** `quiet`: no hit marker or marker sound on this screen (a co-op guest's round, applied by the host: `claimed`). */
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet = false): boolean {
     // A co-op guest has only the shapes of the host's vehicles: its round is a claim (net/world/vehicleHits.ts).
-    if (this.ctx.coop?.world?.vehicleShot(collider, point, amount, source)) return true;
+    if (this.ctx.coop?.world?.vehicleShot(collider, point, amount, source, undefined, quiet)) return true;
     const part = this.part(collider);
     if (!part) {
       if (collider) for (const x of this.extras) if (x.shot(collider, point, amount, source)) return true;
@@ -895,7 +895,7 @@ export class VehicleSystem implements VehicleTargets {
     const pierced = dealt > 0 && v.def.armoured;
     const weak = pierced && source === 'sabot' ? v.weakAt(part, point) : null;
     if (weak) dealt = this.weakHit(v, weak, weak.sabot, dealt, point);
-    if (pierced) this.ctx.audio.play('sabot_on_vehicle', { position: point, pitchJitter: 0.04 });
+    if (pierced && source !== 'kiln_thermite') this.ctx.audio.play('sabot_on_vehicle', { position: point, pitchJitter: 0.04 });
     v.take(dealt, part, source, point);
     if (!quiet) this.marker(dealt > 0, !v.alive, pierced, weak !== null);
     return true;

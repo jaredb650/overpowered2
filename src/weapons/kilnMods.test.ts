@@ -8,7 +8,7 @@ import type { EnemyId, ModId } from '../core/gameplay';
 import { EnemyManager } from '../enemies/EnemyManager';
 import { makeCtx } from '../sandbox/harness';
 import { HudState } from '../ui/state';
-import { TUNING } from './data';
+import { TUNING, WEAPONS } from './data';
 import { brand, FUEL, KILN_MODS, streamOf } from './kilnMods';
 import { MOD_ORDER, MODS, moddedDef } from './mods';
 import { makeRange, type Range } from './testkit';
@@ -205,33 +205,42 @@ describe('Kiln mods', () => {
   });
 
   describe('Backpack tank (kilnTank)', () => {
-    it('is bottomless, never spends ammo, never reloads, and marks the HUD bottomless', () => {
-      fit('kilnTank');
+    it('feeds continuously from one combined reserve pool without reloading, runs dry at 0, and refills from pickups', () => {
       const kilnAmmo = (r.weapons as unknown as { slots: { kiln: { ammo: { mag: number; reserve: number } } } }).slots.kiln.ammo;
-      const startMag = kilnAmmo.mag;
-      const startReserve = kilnAmmo.reserve;
+      const beforeMag = kilnAmmo.mag;
+      const beforeReserve = kilnAmmo.reserve;
 
-      // Pour well past a full magazine (30 globs/s * 4s = 120 > 90 mag).
-      squeeze(4.0);
-      expect(kilnAmmo.mag).toBe(startMag);
-      expect(kilnAmmo.reserve).toBe(startReserve);
+      // Fitting merges the loaded canister into the single tank reserve and clears mag.
+      fit('kilnTank');
+      expect(r.weapons.packFed).toBe(true);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBe(Math.min(750, beforeMag + beforeReserve));
+      const tankStart = kilnAmmo.reserve;
+
+      // Pour well past a normal 150-round canister (30 globs/s * 6s = 180 > 150) without ever reloading.
+      squeeze(6.0);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBeLessThan(tankStart - WEAPONS.kiln.magSize);
+      expect(kilnAmmo.reserve).toBeGreaterThan(0);
       expect(r.weapons.reloading).toBe(false);
       expect(r.combat.flames.patches.some(p => p.live)).toBe(true);
 
-      // Manual reload is ignored, and firing still works even if mag is forced to 0.
-      kilnAmmo.mag = 0;
+      // Manual R reload is ignored.
       r.input.simulate('reload', true);
       r.run(0.1);
       r.input.simulate('reload', false);
       expect(r.weapons.reloading).toBe(false);
 
-      r.combat.flames.clear();
-      squeeze(0.25);
-      r.run(1.5);
-      expect(live().length).toBeGreaterThan(0);
+      // Weapon switching keeps the tank reserve intact.
+      const reserveBeforeSwitch = kilnAmmo.reserve;
+      r.weapons.switchTo('smg');
+      r.run(0.5);
+      r.weapons.switchTo('kiln');
+      r.run(0.6);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBe(reserveBeforeSwitch);
 
-      // HUD reads bottomless via packFed.
-      expect(r.weapons.packFed).toBe(true);
+      // HUD marks packFed (single reserve counter) rather than infinite bottomless.
       const hudCtx = makeCtx({
         weapons: r.weapons,
         enemies: r.enemies,
@@ -241,14 +250,58 @@ describe('Kiln mods', () => {
       });
       const hud = new HudState();
       hud.read(hudCtx);
-      expect(hud.bottomless).toBe(true);
+      expect(hud.packFed).toBe(true);
+      expect(hud.bottomless).toBe(false);
+      expect(hud.reserve).toBe(kilnAmmo.reserve);
 
-      // Unfitting restores normal magazine consumption.
+      // Draining the reserve stops firing at 0 (no infinite ammo) and emits weapon:empty.
+      let empties = 0;
+      const offEmpty = r.ctx.events.on('weapon:empty', () => { empties++; });
+      kilnAmmo.reserve = 5;
+      r.combat.flames.clear();
+      squeeze(0.5);
+      expect(kilnAmmo.reserve).toBe(0);
+      expect(r.weapons.reloading).toBe(false);
+      r.combat.flames.clear();
+      squeeze(0.25);
+      expect(r.combat.flames.patches.some(p => p.live)).toBe(false);
+      expect(empties).toBeGreaterThan(0);
+      offEmpty();
+
+      // Ammo pickup refills the reserve directly; switching back after dry auto-swap resumes firing with no reload.
+      r.weapons.addAmmo(0.5);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBeGreaterThan(0);
+      r.weapons.switchTo('kiln');
+      r.run(0.6);
+      squeeze(0.25);
+      r.run(1.5);
+      expect(live().length).toBeGreaterThan(0);
+
+      // refillMagazines pours one canister (90) into the backpack reserve, capped at 750, keeping mag at 0.
+      const beforeRefill = kilnAmmo.reserve;
+      r.weapons.refillMagazines();
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBe(Math.min(750, beforeRefill + WEAPONS.kiln.magSize));
+      // Full resupply tops the backpack up to its 750 cap.
+      r.weapons.addAmmo(1);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBe(750);
+
+      // Co-op receive keeps backpack fuel in reserve without splitting into a mag.
+      kilnAmmo.reserve = 100;
+      r.weapons.receive({ weapon: 'kiln', mods: ['kilnTank'], fitted: ['kilnTank'], mag: 0, reserve: 220 });
+      expect(r.weapons.packFed).toBe(true);
+      expect(kilnAmmo.mag).toBe(0);
+      expect(kilnAmmo.reserve).toBe(320);
+
+      // Unfitting pours a canister back into mag and restores normal magazine consumption.
       r.weapons.fitMod('kilnTank', false);
       expect(r.weapons.packFed).toBe(false);
-      kilnAmmo.mag = 50;
+      expect(kilnAmmo.mag).toBe(WEAPONS.kiln.magSize);
+      expect(kilnAmmo.reserve).toBe(320 - WEAPONS.kiln.magSize);
       squeeze(0.35);
-      expect(kilnAmmo.mag).toBeLessThan(50);
+      expect(kilnAmmo.mag).toBeLessThan(WEAPONS.kiln.magSize);
     });
   });
 
@@ -297,6 +350,58 @@ describe('Kiln mods', () => {
       squeeze(0.2);
       r.run(1.5);
       expect(kilnSplashCalls.some(f => f === FUEL.thermite)).toBe(true);
+    });
+
+    it('damages vehicles with thermite globs and pools, while plain napalm and gel leave vehicles untouched', () => {
+      const shots: { amount: number; source: string; quiet?: boolean }[] = [];
+      const blasts: { damage: number; radius: number; source: string; kind: string }[] = [];
+      let sparks = 0;
+      const origVehicles = (r.enemies as unknown as { vehicles?: Ctx['enemies']['vehicles'] }).vehicles;
+      (r.enemies as unknown as { vehicles: Ctx['enemies']['vehicles'] }).vehicles = {
+        shot: (_col, _pt, amount, source, quiet) => { shots.push({ amount, source, quiet }); return true; },
+        direct: () => false,
+        blast: (_c, spec) => { blasts.push({ damage: spec.damage, radius: spec.radius, source: spec.source, kind: spec.kind }); return 1; },
+        chopperAt: () => false,
+        setFriendly: () => {},
+      };
+      const origFx = r.ctx.fx;
+      (r.ctx as { fx: Ctx['fx'] }).fx = new Proxy(origFx, {
+        get(target, prop, receiver) {
+          if (prop === 'sparks') return () => { sparks++; };
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      // Plain napalm: globs and pools do not call vehicles.shot or vehicles.blast.
+      r.player.pitch = -0.35;
+      squeeze(0.25);
+      r.run(1.0);
+      expect(shots.length).toBe(0);
+      expect(blasts.length).toBe(0);
+
+      // Gel thickener: still does not damage vehicles.
+      r.combat.flames.clear();
+      fit('kilnGel');
+      squeeze(0.25);
+      r.run(1.0);
+      expect(shots.length).toBe(0);
+      expect(blasts.length).toBe(0);
+
+      // Thermite: globs hit vehicles with kiln_thermite + sparks, and pools sear nearby vehicles.
+      r.combat.flames.clear();
+      r.weapons.fitMod('kilnGel', false);
+      fit('kilnThermite');
+      squeeze(0.25);
+      r.run(1.0);
+      expect(shots.length).toBeGreaterThan(0);
+      expect(shots.every(x => x.source === 'kiln_thermite')).toBe(true);
+      expect(shots[0]!.amount).toBeCloseTo(9 * KILN_MODS.thermite.damage * KILN_MODS.thermite.vehicleGlob, 4);
+      expect(blasts.length).toBeGreaterThan(0);
+      expect(blasts.every(b => b.source === 'kiln_thermite' && b.damage === KILN_MODS.thermite.vehicleSear)).toBe(true);
+      expect(sparks).toBeGreaterThan(0);
+
+      (r.enemies as unknown as { vehicles: Ctx['enemies']['vehicles'] }).vehicles = origVehicles;
+      (r.ctx as { fx: Ctx['fx'] }).fx = origFx;
     });
 
     it('burns through enemies dramatically faster in EnemyManager and leaves bosses/machines unhurried', () => {

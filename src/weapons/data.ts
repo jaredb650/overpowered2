@@ -121,7 +121,7 @@ export interface WeaponDef {
    * Aim down sights on right click, for a gun whose right button does nothing else. `zoom` is the share the view narrows by,
    * `time` the seconds the gun takes to come up to the eye. What ADS does to spread, recoil and speed is `TUNING.ads`.
    */
-  ads?: { readonly zoom: number; readonly time: number };
+  ads?: { readonly zoom: number; readonly time: number; readonly hipZoom?: true };
   /** The held-breath zoom's hold and cooldown, seconds, where they differ from ADS_ZOOM's (adsZoom.ts): the SMG's stock. */
   breath?: { readonly hold: number; readonly cooldown: number };
   /**
@@ -825,6 +825,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     sounds: [],
     reloadFoley: [[0.1, 'reload_cell'], [0.72, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
     recoil: 0.14, kick: 0, shake: 0.0015,
+    // Zooms like akimbo on right click: modest FOV narrow, no sight picture, gun stays at the hip.
+    ads: { zoom: 0.3, time: 0.15, hipZoom: true },
   },
   stakegun: {
     ...BASE, id: 'stakegun', name: 'STAKEGUN', slot: 0, mode: 'semi', round: 'stake',

@@ -602,8 +602,9 @@ export class Crosshair {
     const hidden = s.scoped || s.targeting !== null;
     const smart = (this.ctx.weapons as { smartAim?: SmartAimView } | undefined)?.smartAim;
     const smartOn = !hidden && smart?.on === true;
-    // Aimed down sights, the gun's own sight is the crosshair. The ammo and combo readouts stay. Smart aim keeps it: it is the lock.
-    this.hide.set(hidden || (s.aim > 0.5 && !smartOn));
+    // Aimed down sights, the gun's own sight is the crosshair. Hip-zoom weapons (Kiln) and smart aim keep the reticle.
+    const keepReticle = smartOn || WEAPONS[s.weapon].ads?.hipZoom === true;
+    this.hide.set(hidden || (s.aim > 0.5 && !keepReticle));
     this.updateSmart(smartOn ? smart! : null, dt);
     const twin = (this.ctx.weapons as { smartAimLeft?: SmartAimView } | undefined)?.smartAimLeft;
     this.updateTwin(smartOn && twin?.on === true ? twin : null, dt);
@@ -648,13 +649,16 @@ export class Crosshair {
     }
 
     const melee = s.magSize === 0;
-    const showMag = !hidden && !melee && !s.bottomless && (s.reloading || s.mag / s.magSize <= 0.33);
+    const pack = s.packFed && !melee;
+    const pool = pack ? s.reserve : s.mag;
+    const cap = pack ? Math.max(1, s.maxReserve) : s.magSize;
+    const showMag = !hidden && !melee && !s.bottomless && (s.reloading || pool / cap <= (pack ? 0.25 : 0.33));
     this.magShown.set(showMag);
-    if (showMag) this.magTick.set(s.reloading ? s.reloadProgress : s.mag / s.magSize);
+    if (showMag) this.magTick.set(s.reloading ? s.reloadProgress : pool / cap);
 
-    const dry = !melee && !s.bottomless && s.mag === 0 && !s.reloading;
+    const dry = !melee && !s.bottomless && pool === 0 && !s.reloading;
     this.promptShown.set(dry && !hidden);
-    if (dry) this.prompt.set(s.reserve > 0 ? 'reload' : 'no ammo');
+    if (dry) this.prompt.set(!pack && s.reserve > 0 ? 'reload' : 'no ammo');
 
     const input = this.ctx.input as unknown as { labelFor?: (a: string) => unknown };
     const stimKey = typeof input.labelFor === 'function' ? input.labelFor('stim') : '';

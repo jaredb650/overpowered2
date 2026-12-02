@@ -907,7 +907,7 @@ export interface VehicleRadarTarget {
 /** Enemy vehicles, for whatever resolves a hit. A collider that is not a live vehicle's answers false, and the caller carries on as for any wall. */
 export interface VehicleTargets {
   /** Anything with no blast behind it. */
-  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string): boolean;
+  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet?: boolean): boolean;
   /** A rocket or a shell landing on it. Its blast then comes through `blast` like anyone else's. */
   direct(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, kind: ExplosionKind, source: string): boolean;
   /** Returns how many were caught. */

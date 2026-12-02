@@ -48,6 +48,8 @@ export class HudState {
   reserve = 0;
   maxReserve = 0;
   bottomless = false;
+  /** True when the held gun feeds straight from reserve with no reloading (the Kiln's backpack tank). */
+  packFed = false;
   reloading = false;
   reloadProgress = 0;
   scoped = false;
@@ -134,7 +136,7 @@ export class HudState {
     this.maxReserve = num(ammo?.maxReserve, 0);
     // A gun with no magazine to count (the satchel pack) reads as the perk does: no count, no reload, never dry.
     this.bottomless = bool(ctx.weapons.modifiers?.bottomlessMag) || WEAPONS[this.weapon]?.bottomless === true;
-    if (bool(w.packFed)) this.bottomless = true;
+    this.packFed = bool(w.packFed);
     this.reloading = bool(w.reloading);
     this.reloadProgress = num(w.reloadProgress, 0);
     this.scoped = bool(w.scoped);

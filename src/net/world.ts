@@ -308,8 +308,8 @@ export class CoopWorld {
    * Guest: my round landed on this collider (enemies/vehicles asks). True if it is the hit box of one of the host's vehicles:
    * the host is told. `kind`: a rocket or shell landing on it. False on the host and alone.
    */
-  vehicleShot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind): boolean {
-    return !this.session.hosting && this.claims.vehicleHits.shot(collider, point, amount, source, kind);
+  vehicleShot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind, quiet = false): boolean {
+    return !this.session.hosting && this.claims.vehicleHits.shot(collider, point, amount, source, kind, quiet);
   }
   /** Guest: my explosion, for the host's vehicles in it. True on a guest (nothing here to hurt), false on the host and alone. */
   vehicleBlast(center: THREE.Vector3, spec: ExplosionSpec): boolean {

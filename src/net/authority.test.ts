@@ -337,6 +337,10 @@ describe('blast, call-in, perk and body claims', () => {
     expect(validator.vehicle('guest', round, 100)).toBe(true);
     const tandem = { t: 'vhit', id: 2, part: 'hull', point: [0, 1, 0], amount: 135, source: 'rocket_tandem', kind: 'rocket', at: 100 };
     expect(validator.vehicle('guest', tandem, 100)).toBe(true);
+    const thermiteGlob = { t: 'vhit', id: 2, part: 'hull', point: [0, 1, 0], amount: 6.75, source: 'kiln_thermite', at: 100 };
+    expect(validator.vehicle('guest', thermiteGlob, 100)).toBe(true);
+    const thermitePool = { t: 'vhit', id: 2, point: [0, 0, 0], amount: 35, source: 'kiln_thermite', kind: 'barrel', radius: 2.6, inst: 2, at: 100 };
+    expect(validator.vehicle('guest', thermitePool, 100)).toBe(true);
     const shell = { t: 'vhit', id: 1, point: [0, 1, 0], amount: 1e9, source: 'autocannon', at: 100, kind: 'shell', radius: 5, inst: 1 };
     expect(validator.vehicle('guest', shell, 100)).toBe(true);
     expect(shell.amount).toBe(INSTAKILL);

@@ -681,7 +681,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   kilnNozzle: kilnMod('kilnNozzle', 'High-pressure nozzle', 'muzzle', { nozzle: true }),
   kilnGel: kilnMod('kilnGel', 'Gel thickener', 'ammo', { fuel: 'gel' }),
   kilnThermite: kilnMod('kilnThermite', 'Thermite additive', 'ammo', { fuel: 'thermite' }, { damage: WEAPONS.kiln.damage * KILN_MODS.thermite.damage }),
-  kilnTank: kilnMod('kilnTank', 'Backpack tank', 'mag', { tank: true }),
+  kilnTank: kilnMod('kilnTank', 'Backpack tank', 'mag', { tank: true }, {
+    reserve: WEAPONS.kiln.reserve + WEAPONS.kiln.magSize,
+    maxReserve: WEAPONS.kiln.maxReserve + WEAPONS.kiln.magSize,
+  }),
   // The Quiver's (quiverMods.ts has every number). Warheads: what a missile does where it lands.
   quiverCluster: quiverMod('quiverCluster', 'Cluster heads', 'ammo', { warhead: 'cluster' }),
   quiverTandem: quiverMod('quiverTandem', 'Tandem penetrator', 'ammo', { warhead: 'tandem' }),

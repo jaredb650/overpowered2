@@ -19,6 +19,7 @@ export const TANDEM_ARMOUR_KILL: ReadonlySet<VehicleKind> = new Set<VehicleKind>
 export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, source: string): number {
   if (!def.armoured) return amount * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);
   if (source === 'sabot') return amount * SABOT_ON_ARMOUR * part.scale;
+  if (source === 'kiln_thermite') return amount * part.scale;
   const skin = SKIN_BULLETS[source];
   return skin !== undefined && SKIN_PARTS.has(part.id) ? amount * skin * part.scale : 0;
 }
@@ -39,6 +40,7 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
 
 /** A blast nearby, already scaled by how far it was. `instakill` weapons have a number here: nothing one-shots armour by accident. */
 export function splashDamage(def: VehicleDef, amount: number, kind: ExplosionKind, source: string): number {
+  if (source === 'kiln_thermite') return amount;
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * (SOFT_SOURCE_SCALE[source] ?? 1);
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.splash : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;

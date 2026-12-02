@@ -160,6 +160,24 @@ describe('armour', () => {
     expect(splashDamage(HUMVEE, 680, 'finisher', 'frame_howitzer')).toBeGreaterThanOrEqual(HUMVEE.health);
     expect(splashDamage(TRUCK, 680, 'finisher', 'frame_howitzer')).toBeGreaterThanOrEqual(TRUCK.health);
   });
+
+  it('Kiln thermite burns through armoured tanks and soft-skins with globs and pools, while plain napalm does not', () => {
+    const globAmt = 9 * 1.5 * 0.5; // 6.75 per glob at 30 globs/s = 202.5 DPS
+    const tankGlob = bulletDamage(TANK, part(TANK, 'hull'), globAmt, 'kiln_thermite');
+    const tankPool = splashDamage(TANK, 35, 'barrel', 'kiln_thermite');
+    expect(tankGlob).toBeCloseTo(globAmt, 5);
+    expect(tankPool).toBeGreaterThan(20);
+    // Combined stream (30 globs/s) + splash pool (4 ticks/s) melts a 1000 HP tank in ~3-4 s.
+    const combinedDps = tankGlob * 30 + tankPool * 4;
+    expect(TANK.health / combinedDps).toBeGreaterThan(2.5);
+    expect(TANK.health / combinedDps).toBeLessThan(4.5);
+    // Soft-skin vehicles also take thermite glob and pool damage.
+    expect(bulletDamage(HUMVEE, part(HUMVEE, 'cab'), globAmt, 'kiln_thermite')).toBeCloseTo(globAmt * part(HUMVEE, 'cab').scale, 5);
+    expect(splashDamage(HUMVEE, 35, 'barrel', 'kiln_thermite')).toBeGreaterThan(20);
+    expect(bulletDamage(TRUCK, part(TRUCK, 'cab'), globAmt, 'kiln_thermite')).toBeCloseTo(globAmt * part(TRUCK, 'cab').scale, 5);
+    // Plain kiln flame is still ignored by tank armour.
+    expect(bulletDamage(TANK, part(TANK, 'hull'), 9, 'kiln')).toBe(0);
+  });
 });
 
 function drive(def: GroundDef, route: RoutePoint[], seconds: number, step: number, setup?: (d: Driver) => void): Driver {
