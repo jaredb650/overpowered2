@@ -895,7 +895,8 @@ export class VehicleSystem implements VehicleTargets {
     const pierced = dealt > 0 && v.def.armoured;
     const weak = pierced && source === 'sabot' ? v.weakAt(part, point) : null;
     if (weak) dealt = this.weakHit(v, weak, weak.sabot, dealt, point);
-    if (pierced && source !== 'kiln_thermite') this.ctx.audio.play('sabot_on_vehicle', { position: point, pitchJitter: 0.04 });
+    const thermite = source === 'kiln_thermite';
+    if (pierced && !thermite) this.ctx.audio.play('sabot_on_vehicle', { position: point, pitchJitter: 0.04 });
     v.take(dealt, part, source, point);
     if (!quiet) this.marker(dealt > 0, !v.alive, pierced, weak !== null);
     return true;
