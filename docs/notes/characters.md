@@ -260,7 +260,7 @@ own line, never by a noise read at the pixel: skin, flesh and far wall are at di
 | `setBurnOrigin(bone, worldPoint)` | Where the fire caught; called again (stage 3a), another place it eats in from: up to `BURN_PLAIN` (3) more, 28 cm apart, each opening on its own clock from when it caught (`burnPoints` counts them) |
 | `setBurnSpeck(slot, bone, local, radius)` | A white phosphorus speck's hole (stage 3a; slots 0 to 2): `local` in the bone's own space, as `gore/phosphorus.ts` keeps a speck; open to the bone (0.86) out to `radius`, ragged; 0 takes it away |
 | `fireOpenOver(bone, up)` | Fire's burn-open at a point over a joint, without the noise and as the skull face would have it (the CPU twin is `fireOpenAt` in `anatomy/glsl.ts`) |
-| `meltHeadgear(0..1)`, `shedHeadgear(out)` | The headgear on the head going soft (sinks, slumps, spreads) and dropping off into the world, kept as a prop off its bone and put back at reset |
+| `headgearOn(out)`, `meltHeadgear(0..1)`, `shedHeadgear(out)` | The props worn on the head; the prop going soft (sinks, tips forward, squashes, charred) while gore melts a pooled copy of its shape on it (`gore/headgearMelt.ts`; the LOD swap leaves a melting shape alone); sloughed off: hidden on its bone for gore to drop a charred copy. Reset shows it again with its own shape and place. The face is the skull for three in four (`burntFaceFor`) |
 | `openings` | How many openings the body carries |
 
 **The cap (stage 2b, `insideCap.ts`).** Every body with an inner body registers once (`insideBodies`); each frame gore

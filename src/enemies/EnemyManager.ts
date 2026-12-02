@@ -44,7 +44,17 @@ import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
+import { report } from '../core/report';
+import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
+
+/** A death's own step or last act that threw: reported once a kind, as the frame guard does, and the death carries on. */
+const deathFailures = new Set<string>();
+function reportOnce(error: unknown, stage: string): void {
+  if (deathFailures.has(stage)) return;
+  deathFailures.add(stage);
+  try { report(classifyError(error), { error, stage }); } catch { /* reporting never stops a death */ }
+}
 
 const byDistance = (a: EnemyRayHit, b: EnemyRayHit) => a.distance - b.distance;
 const _gridScratch: Enemy[] = [];
@@ -1046,7 +1056,7 @@ export class EnemyManager implements EnemySystem {
     if (fire) {
       // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
       // and gore counts its own seconds alight instead).
-      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid);
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid, e.burnRate);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -1305,19 +1315,32 @@ export class EnemyManager implements EnemySystem {
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const e = this.dying[i]!;
       e.dying -= dt;
-      if (e.dyingKind === 'crash') {
-        e.dying = this.updateCrash(e, dt) ? 0 : 1;
-      } else if (e.dyingKind === 'boss') {
-        e.boss!.dying(e, w, dt);
-        e.char.anim.update(dt, 0);
+      try {
+        if (e.dyingKind === 'crash') {
+          e.dying = this.updateCrash(e, dt) ? 0 : 1;
+        } else if (e.dyingKind === 'boss') {
+          e.boss!.dying(e, w, dt);
+          e.char.anim.update(dt, 0);
+        }
+      } catch (error) {
+        // A death that throws every frame would never reach its last act, and a boss's slow-mo would never end: go to it now.
+        e.dying = 0;
+        reportOnce(error, 'enemy-dying');
       }
       if (e.dying > 0) continue;
       // Off the list before the last act. Its blast reaches into other systems, and if one of them throws, a body
       // still on this list would replay the blast every frame and stop every enemy and the wave director with it.
       this.dying.splice(i, 1);
       this.recycle.push(e);
-      if (e.dyingKind === 'boss') e.boss!.finish(e, w);
-      else if (e.dyingKind === 'crash') this.crashImpact(e);
+      try {
+        if (e.dyingKind === 'boss') e.boss!.finish(e, w);
+        else if (e.dyingKind === 'crash') this.crashImpact(e);
+      } catch (error) {
+        reportOnce(error, 'enemy-death');
+      }
+      // A boss's death slow-mo lasts while a boss is dying and no longer, whatever its last act managed (its own `finish`
+      // ends it first thing). Popping what was never pushed (a kill by TIAMAT) does nothing.
+      if (e.dyingKind === 'boss' && !this.bossDying) ctx.time.popScale('bossDeath');
     }
   }
 
@@ -1889,7 +1912,7 @@ export class EnemyManager implements EnemySystem {
 
   /** Puts an enemy with a death still playing on the dying list. Called by the damage model. */
   holdForDeath(e: Enemy): void {
-    this.dying.push(e);
+    if (!this.dying.includes(e)) this.dying.push(e);
   }
 
   private flushRecycle(): void {

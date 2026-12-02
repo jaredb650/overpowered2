@@ -676,7 +676,7 @@ export interface GoreSystem extends GameSystem {
    * `cooked` is the fire rules' share of the living body burnt through, which sets how hard its corpse curls. `seed` (the
    * enemy's uid) places a white phosphorus burn's specks, the same on every screen (gore/phosphorus.ts).
    */
-  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number): void;
+  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number, rate?: number): void;
   burnOn?(char: CharacterInstance, fireproof?: boolean): void;
   /**
    * Starts or upgrades a 3-tier Overgrowth-style bleeding wound on a flesh humanoid (humans and husks; never machines):

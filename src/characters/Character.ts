@@ -1333,12 +1333,29 @@ export class Character implements CharacterInstance {
     return fireOpenAt(this.data, this.extras, at.x, at.y + up, at.z + 0.06, 0.5, false);
   }
 
-  /** What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone, to put it back at reset. */
-  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }>();
+  /**
+   * What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone and its own shape (gore swaps in a
+   * melting copy, gore/headgearMelt.ts), to put it back at reset.
+   */
+  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3; geometry: THREE.BufferGeometry | null }>();
 
   private keepHeadgearBase(p: AttachedProp): void {
     if (this.headgearBase.has(p.object)) return;
-    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone() });
+    const mesh = p.object as THREE.Mesh;
+    const geometry = mesh.isMesh && !mesh.geometry.userData.meltPiece ? mesh.geometry : null;
+    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone(), geometry });
+  }
+
+  /** The headgear still on his head, into `out` (cleared): every prop worn on the head bone, as `meltHeadgear` moves them. */
+  headgearOn(out: THREE.Object3D[]): number {
+    out.length = 0;
+    const head = H.head;
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head] || !p.object.visible) continue;
+      this.keepHeadgearBase(p);
+      out.push(p.object);
+    }
+    return out.length;
   }
 
   /**
@@ -1357,25 +1374,19 @@ export class Character implements CharacterInstance {
       p.object.position.set(base.pos.x, base.pos.y - 0.022 * s * t, base.pos.z + 0.008 * s * t);
       p.object.quaternion.copy(base.quat).multiply(q.setFromAxisAngle(X_AXIS, 0.14 * t));
       p.object.scale.set(base.scale.x * (1 + 0.05 * t), base.scale.y * (1 - 0.12 * t), base.scale.z * (1 + 0.04 * t));
+      // Blackened from the moment the fire reaches it, whatever the rest of his kit has come to.
+      if (t > 0) charKit(p.object, true);
     }
   }
 
   /**
-   * The melted headgear drops off the head: each prop still on the head bone is moved to the world where it hangs (into
-   * `out`, which is cleared), for gore to let fall. It stays one of his props, off its bone, as a helmet shot off does,
-   * and is put back on the head at reset. The count moved.
+   * The melted headgear sloughs off the head: each prop still on the head bone goes into `out` (cleared) and is hidden, for
+   * gore to drop a charred copy of it where it hung (gore/headgearMelt.ts). It stays one of his props, on its bone and
+   * hidden, and is shown again at reset. The count.
    */
   shedHeadgear(out: THREE.Object3D[]): number {
-    out.length = 0;
-    const head = H.head;
-    const world = this.root.parent;
-    if (!world) return 0;
-    for (const p of this.props) {
-      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
-      this.keepHeadgearBase(p);
-      world.attach(p.object);
-      out.push(p.object);
-    }
+    this.headgearOn(out);
+    for (const o of out) o.visible = false;
     return out.length;
   }
 
@@ -1386,6 +1397,8 @@ export class Character implements CharacterInstance {
       object.position.copy(base.pos);
       object.quaternion.copy(base.quat);
       object.scale.copy(base.scale);
+      object.visible = true;
+      if (base.geometry) (object as THREE.Mesh).geometry = base.geometry;
     }
     this.headgearBase.clear();
   }
@@ -1565,7 +1578,8 @@ export class Character implements CharacterInstance {
     for (let k = 0; k < this.props.length; k++) {
       const obj = this.props[k]!.object;
       const lods = propLodsMap.get(obj);
-      if (lods && lods.length > 1) {
+      // Headgear melting in a fire keeps its melting shape (gore/headgearMelt.ts) until reset.
+      if (lods && lods.length > 1 && !(obj as THREE.Mesh).geometry.userData.meltPiece) {
         const g = lods[Math.min(level, lods.length - 1)]!;
         if ((obj as THREE.Mesh).geometry !== g) (obj as THREE.Mesh).geometry = g;
       }
@@ -1629,6 +1643,13 @@ export class Character implements CharacterInstance {
       else {
         const clone = p.object.clone();
         clone.layers.set(0);
+        // A melting helmet's shape is gore's pooled copy, soon somebody else's: the corpse keeps one of its own.
+        const g = (clone as THREE.Mesh).geometry;
+        if (g?.userData.meltPiece) {
+          const own = g.clone();
+          own.userData = {};
+          (clone as THREE.Mesh).geometry = own;
+        }
         gear.push({ bone: p.bone, object: clone });
       }
     }

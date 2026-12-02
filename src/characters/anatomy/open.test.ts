@@ -150,15 +150,15 @@ describe('the texels and the shaders', () => {
 });
 
 describe('the two burnt faces', () => {
-  it('are picked from the id alone, about half and half', () => {
+  it('are picked from the id alone, about three skulls to one mask', () => {
     let masks = 0;
     for (let id = 1; id <= 2000; id++) {
       const f = burntFaceFor(id);
       expect(burntFaceFor(id)).toBe(f);
       if (f === BurntFace.mask) masks++;
     }
-    expect(masks).toBeGreaterThan(850);
-    expect(masks).toBeLessThan(1150);
+    expect(masks).toBeGreaterThan(400);
+    expect(masks).toBeLessThan(600);
     // Neighbouring ids (a wave spawned together) do not all get the same one.
     const run = [1, 2, 3, 4, 5, 6, 7, 8].map(burntFaceFor);
     expect(new Set(run).size).toBe(2);

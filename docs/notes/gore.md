@@ -1334,6 +1334,29 @@ Test Range, stationary bodies and one ignition. Times are seconds from ignition 
 | Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
 | Brute | lives → lives | lives → 7.10 | 2.52 |
 
+### A boss that dies burning (2026-12-02)
+
+The owner: "Burning a juggernaut and killing him glitches out he cant do his normal explode death when burned so it just
+locks into an eternal slowmo." A boss's death slow-mo starts in its controller's `onDeath` and ends only in its `finish`
+(the blast and the gibs), which runs from the enemies' dying list. The kill put the boss on that list at the very end of
+`DamageModel.kill`, after its voice and every `enemy:killed` listener: anything that threw in between (any listener, the
+Titan's own `onDeath`, which kills the whole field and every death in it) left him off the list, standing, never
+exploding, with the world at 0.4 speed for good. Fixed three ways (`5d17e583`):
+- `kill` puts a boss on the dying list before `onDeath` runs (`holdForDeath`, which no longer adds anyone twice).
+- `EnemyManager.updateDying` catches a death step or last act that throws: the death goes straight to its last act, the
+  rest of the list carries on, and the error is reported once. When the last dying boss has finished, `bossDeath` is let
+  go whatever its `finish` managed.
+- **The cap:** `core/time.ts` `SCALE_CAPS` lets `bossDeath` and the player's `hud-death` go by themselves after 9 s of
+  real time (the Titan's death runs about 7 s, the Juggernaut's 4.5 s); each new boss death counts from its own start.
+  Co-op's board already capped a boss's death at 9 s (`SLOW.bossDeath.cap`); Focus, SLOWMO and Time Warp keep their own
+  rules. Tests: `src/enemies/bossDeath.test.ts`.
+Not reproduced in the browser: 12 scripted runs of a burning Juggernaut (fire ticks, a gun, a rocket, a headshot, the Kiln's
+real hose with and without thermite, white phosphorus, an 8 s burn first, Test Range and Crucible) all exploded and gave the
+clock back. The fixes close the one path that gives exactly what the owner saw. Probes: `tools/scripts/jugg-burn-death.mjs`
+(Test Range; `JB_SHEET=1` as a `sheet.mjs` trigger, a label showing the world clock), `jugg-burn-crucible.mjs` (inside a
+Crucible run, every kill listener live), `jugg-burn-kiln.mjs` (the real Kiln hose, `JB_THERMITE=1`). Headgear pictures:
+`burnaway-look.mjs` cases `helmet` (real fire, `BA_TYPE`, `BA_FLAMES=0` to see the shapes) and `melt` (close on the head).
+
 ## White phosphorus (gore overhaul 2, stage 3c, 2026-12-02)
 
 **Switch: `?wpburn=0`** (`DevFlags.phosphorus`) is white phosphorus as it was on a body: napalm's flames, rule and panic.
@@ -1437,14 +1460,38 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   their own (`setBurnSpeck`), whatever the rest of the body is doing: 1.6 times the speck's size the moment it catches, 5.5
   times 2.6 s later (`speckHole`, at most 14 cm), down to the bone and never through (`SPECK_DEEPEST` 0.86), ragged.
 - **The face.** When a man first catches, `EnemyManager.burnLook` sets his burnt face from his id
-  (`setBurntFace(burntFaceFor(uid))`): half the skull with bared teeth, half the mask melted into the face, the same on every
-  screen. His headgear (a Trooper's helmet with its goggles is one prop on the head) goes soft as the fire opens the top of
-  his head: from 0.04 of burn-open there to 0.32 (`meltOf`, read at the brow, `fireOpenOver`) it sinks 2.2 cm, slumps
-  forward 0.14 rad and spreads (wider 5%, lower 12%: `meltHeadgear`), charred with the rest of his kit; once it has gone
-  soft and he is dead it drops off (`shedHeadgear`) and falls to the floor, where it lies until the body is given back
-  (16 at most falling, `BurnAwayField`). With the skull face the face's own gear in the skin (goggles, respirator) burns
-  away with the balaclava above the neck (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays,
-  melted into the face. Only burns do this.
+  (`setBurntFace(burntFaceFor(uid))`): three in four the skull with bared teeth, one in four the mask melted into the face
+  (it was half and half; 2026-12-02 the owner wanted the skulls seen), the same on every screen. With the skull face the
+  face's own gear in the skin (goggles, respirator, a Burner's diver helmet) burns away with the balaclava above the neck
+  (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays, melted into the face.
+- **Headgear melts off** (`src/gore/headgearMelt.ts`, `HeadgearTuning`; 2026-12-02, the owner: "we arent melting helmets
+  to reveal the skulls we made"). Any prop worn on the head bone melts: the Trooper's, Gunner's, Rocketeer's and Riot
+  helmets and an Endless Humans plate helmet. What drives it is the burn-open at his brow (`fireOpenOver`, 10 cm over
+  the head bone), which every screen already has.
+  - From 0.04 at the brow it is charred black at once (his kit's charred material) and blisters.
+  - It goes soft on a pooled copy of its own mesh (`MeltPiece`, 16 at most, melting or lying): the crown sinks 34% of
+    its height, lumpy; the lower shell spreads 16% (measured by where most of it is: an aerial does not set the scale, it wilts over); it slumps forward 16% of its height over the face; the rim runs down
+    in 7 drips up to 60% of its height long, thinner at the tips, placed from his uid. Normals are rebuilt with the
+    seams welded (molten, it has no hard edges). On top, the prop itself sinks 2.2 cm, tips 0.14 rad forward and
+    squashes (`meltHeadgear`).
+  - Its melt `m` follows the brow from 0.04 (nothing) to 0.45 (`through`: his face has burnt through, all of it), never
+    goes back, and moves at most 0.85 a second times his fire's rate, so a sudden flash still shows a melt and
+    thermite (`burnRate` 6) runs it six times as fast. A corpse 85% through its burning lets go of headgear at least
+    half melted, whatever its brow says.
+  - At 1 it sloughs off, alive or dead: the prop on his head is hidden (shown again at reset) and the piece drops in
+    its charred material from where it hung, off forward or aside (the direction from his uid), falls to the floor,
+    does not bounce, and runs flatter for 1.6 s where it lands (to `heap` 1.4). A boxy Gunner bucket keeps much of its box
+    shape on the floor. It lies there until its piece is the
+    oldest of 16 and needed again; a body baked into the far batch or given back does not take it away.
+  - Timing, Test Range, a Trooper: napalm (direct coating) has it off about 2.3 s after he caught, as he dies; an
+    ordinary fire about 1 s after his death (5.4 s after he caught), as his corpse burns on.
+  - Cost: a redraw is 1,699 vertices on the CPU (the Trooper's 2,400-triangle helmet), done only when the melt has moved
+    1.2% and at most 6 pieces a frame; nothing is allocated after a piece first fits a helmet shape. The melting copy is
+    batched with the other props (one batch per piece).
+  - Co-op: nothing new crosses. The brow comes from the burn every screen already draws; the drips and the fall from
+    the uid; the rate is the `burnRate` guests already get (a guest's own seconds alight now count at that rate too).
+  - Body armour plates are left on: they are steel, they do not melt, and a burnt-through trunk shows its ribs and
+    charred muscle round and under them already (the plate stays, sooted).
 - **The mid-burn phase** (`material.ts`, `BURN_SURFACE`). Ahead of the char's edge the skin used to scald a glossy salmon
   red (0.24 red), so a man burning for a second or two went pink all over. Now skin sears dark red going brown (0.115 to
   0.05 red), mottled, with pale blisters that keep a wet shine, and darker the nearer the char; cloth scorches brown and
@@ -1480,7 +1527,7 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   one floor scorch on the Test Range and reports the map.
 - **Weak spots.** The ribs from behind read as a cage of separate bars with dark between them, a little clean at a
   distance. Under the weapon light the soot and the char on the floor read grey-brown, not black (the light is many times
-  the night). The helmet's melt is the prop moved, squashed and tilted, not a deformed mesh. A limb cut off a burning body
+  the night). A limb cut off a burning body
   keeps the burn-open it had and opens no further.
 
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
