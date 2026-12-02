@@ -436,8 +436,9 @@ the same script with `LED_TRACE=300` under `tools/shot.mjs` prints the numbers.
 
 The nearest enemies in view within 15 m are always on their physical body, led by their AI exactly as a body on its muscles
 after a hard stagger is (stage 4a, above). The animation runs under the body as its target and the body follows it at one
-strength, 0 to 1. At full strength it looks as its animation does, so a body is taken onto its muscles, and given back, only
-there, and the change cannot be seen. Everything further, out of view or past the count is animation as before. **Switch:
+strength, 0 to 1. At full strength it holds its animation closely (since the wobble fix, below: before it, a fresh body
+trailed and shook well off it), so a body is taken onto its muscles, and given back, only there, and the change cannot be
+seen. Everything further, out of view or past the count is animation as before. **Switch:
 `?alwayson=0`** (`DevFlags.alwaysOn`) is stage 4a: only a hard stagger puts a body on its muscles, and stairs hand it back.
 Use the same value on every screen in co-op.
 
@@ -542,9 +543,93 @@ Sheets (`tools/out/gore2/4b/`, before = `&alwayson=0`): `AO=<scene> node tools/s
 --script tools/scripts/alwayson-seq.mjs --dpr 2 --w 1440 --h 900 --frames 30 --every 64 --out <file>` (`AO_SKIP_MS`,
 `AO_COUNT`, `AO_LEGS=meet` in the script's header). The numbers: `AO_TRACE=<frames>` with `tools/shot.mjs`.
 
-Known: a running body taken jumps its swinging foot a little on the frame (above); bodies under constant SMG fire sag at
-the knees and hold their guns lower, as their strength is low (that is the dial, but looks heavy at 0.5); "switches" in a Husk
-crowd are leaps and climbs, given back at full strength.
+Known: bodies under constant SMG fire sag at the knees and hold their guns lower, as their strength is low (that is the
+dial, but looks heavy at 0.5); "switches" in a Husk crowd are leaps and climbs, given back at full strength. (A running body
+taken jumped its swinging foot on the frame: fixed by the wobble fix, below.)
+
+#### Held where the animation is: the wobble fix (2026-12-02)
+
+The owner, on the public build with 4b: every fresh enemy was "wobbly, always flaring, constantly flailing", "super stumbly"
+before anyone touched it. Measured (`tools/scripts/wobble-probe.mjs`: each bone of an enemy nobody has hurt against where its
+animation has it, every frame, frozen clock), a fresh body at full strength (1.00 the whole time: nothing was lowering the
+dial) was well off its animation, and shaking:
+
+- **The joint drive was far weaker than it read.** Each joint's spring is solved against the inertia of the part it turns
+  alone, but the limb hanging from that part soaks the push up, so a shoulder pulled with about a fourteenth of its stiffness.
+  The 15% of their weight arms still carried at full drive then bent a standing Trooper's rifle arm 20 to 30 degrees off its
+  target (his left hand 26 cm off), and the solver fought itself frame to frame: the upper arm chattered at 5 rad/s (15 at the
+  95th percentile) against an animation turning it at 1. That is the flailing.
+- **Damped toward stillness, not toward the animation's speed.** On a turn the hips trailed up to 42 degrees and the arms,
+  driven weakly, were flung out by the trunk turning under them (the "flared arms"), up to 0.85 m at the hand.
+- **The take-over jump.** Gore reads how fast a body is moving by stepping its animator 1/90 s ahead and back
+  (`measureAnimVelocity`), and the step back did not put the feet's stride back: a foot in mid-swing went on 11 ms, and on the
+  next frame its target skipped ahead (0.17 m in a frame at a run), which the body followed.
+- Not the cause: the dial (never under 1 on a fresh body), living bodies touching (none in the measured scenes), the feet on
+  the real floor (flat ground; stairs below), the 4a led layer itself (it is what steers the body, unchanged).
+
+**What changed** (`src/gore/muscles.ts`, `stand.ts`, `rag.ts`; `src/characters/animation/HumanoidAnimator.ts`). The body is still
+always physical: nothing is handed to the animation and taken back. At full strength it is held where the animation has it,
+and every loosening lowers that hold smoothly:
+
+- **Every part held in the world** (`MuscleState.holdParts`, each physics sub-step). Each part but the hips (the hold has them)
+  is pulled toward where the animation has it in the world, its centre of mass and its turn, at the speed the animation moves
+  it, each by its own mass and inertia: a spring at `StandTuning.holdRate` (30 rad/s) damped a little past critical (1.3),
+  a pin with no reaction like the hold and the feet. The targets come from one pose (`readAim`, down the chain from the hips,
+  a leg's parts on the floor under that foot), so they agree with the joints and the parts stop fighting each other through
+  them. What a hit or a blast gives the body is real and comes back over about a tenth of a second: the weight it carries.
+- **How firmly, from the strength** (`JointMuscle.firm`, `CollapseDrive.firm`): nothing at `firmFrom` (0.5) of the body's
+  strength and of each joint's drive, all of it at full, smoothly between. The joint drive does the rest (`1 - firm` of it),
+  and with it the tone and the ligaments; held in full, they are not worked out at all. The whole body's hold falls at most
+  at `firmFall` (5 a second: death lets it go over 0.2 s) and rises at `firmRise` (3); one part loosened by a round (its
+  slack, the hit's whiplash) lets go at once and comes back at `partRise` (2 a second), so the hit plays out on the real body
+  before it is held again. Wounds lower the joints' drive and so the hold; fire and a daze lower the strength. The held parts
+  carry none of their weight (the legs carry theirs for their feet's grip, but not a swinging one's).
+- **Damped toward the animation's speed**: the hold on the hips and each joint drive aim at how fast the animation turns them
+  (`CollapseDrive.hipsW`, `JointMuscle.poseW`), by `StandTuning.follow` (1) of the strength.
+- **The feet's pins** firm up to `footRateFirm` (45 rad/s, from `footRate` 30) as the shin is held, and on the frame a body is
+  taken each foot is aimed at the speed it already has, not a standing one.
+- **The animator's probe** (`update(dt, lod, true)`) now puts back everything it moved: every number, flag and vector on the
+  animator and two levels into its records (feet, hands, springs, postures). This also steadies every knockdown and death
+  read from a walking body.
+
+`?alwayson=0` still puts back stage 4a; the hold only acts on a body on its feet, led and alive (and eases out after death).
+No new switch.
+
+**Measured** (`wobble-probe.mjs`, 900 frames a scene, frozen clock; today = 9cb9f502; centimetres at the 95th percentile):
+
+| Scene (enemies, all fresh) | Hands today → now | Feet today → now | Planted foot sliding, cm/s | Falls |
+|---|---|---|---|---|
+| `course`: a Trooper, a Husk, a Gunner and a Brute walking, running away (a turn about), running round, strafing, standing | 81 / 53 → 5.1 / 4.3 | 18 / 17 → 7.1 / 7.0 | 39 → 26 | 0 → 0 |
+| `fight`: four Troopers and two Gunners, their AI on, fighting the player (cover, strafing, shooting) | 57 / 30 → 2.9 / 2.8 | 14 / 13 → 5.9 / 5.5 | 45 → 29 | 0 → 0 |
+| `stairs`: two Troopers up and down the range's stairs, walking and jogging | 67 / 47 → 4.3 / 4.2 | 22 / 22 → 13 / 15 | 102 → 88 | 0 → 0 |
+| `stalker`: two Stalkers (11 m/s) and two Riots on the course | 89 / 86 → 9.5 / 8.8 | 20 / 20 → 9.1 / 8.8 | 36 → 21 | 1 → 0 |
+
+The hips are now within 3 cm (6.5 for Stalkers), the head within 2.6 (5.5). A Trooper standing still: hands 0.3 to 0.4 cm off.
+**Shake** (the error's frame-to-frame second difference, 95th percentile): hands 0.3 to 0.9 cm, about the animation's own
+(0.3 to 1.1); before, 0.6 to 1.6. The feet move as the animation's do (2.6 to 2.9 cm against its 2.2 to 2.4); what is left at
+the feet is lag through a fast swing and a planted foot easing the last centimetres onto its mark, not a shake. **The 2 cm
+targets are not met for the feet** (5.5 to 15 cm at the 95th percentile) or for the hands at a sprint and on turns (3 to
+9.5 cm): that is the follow-through the body is allowed, and it is smooth.
+
+Taken with no hit, the most a bone's movement changes on the frame (`src/gore/alwayson.test.ts`): 0.004 / 0.017 / 0.019 /
+0.074 m at 0 / 1.5 / 3 / 4.5 m/s, under its own stride's (0.117 / 0.076 / 0.096 m); before, 0.004 / 0.070 / 0.042 / 0.138.
+The test now requires it under 0.9 of the stride at every pace.
+
+**Hits still answer.** The same seeded run with and without the shots (`WOB=hit1`, `WOB_NOHIT=1`): most a bone moved in the
+0.7 s after the hit, head / chest / hands, today, now, and with `?alwayson=0` (the animated flinch): a Gimlet round in the
+chest 11 / 11 / 38 / 13 cm, 10 / 10 / 59 / 10, 33 / 18 / 56 / 33; in the arm 17 / 15 / 24 / 44, 14 / 15 / 63 / 24, 19 / 10 / 63 /
+35; in the leg 50 / 20 / 37 / 48, 42 / 13 / 75 / 41, 35 / 19 / 74 / 36; the edge of a grenade 45 / 12 / 45 / 39, 41 / 13 / 69 / 39,
+36 / 7 / 70 / 35. A Trooper shot every 0.4 s until he dies sags, buckles, goes to his knees and over as one body.
+
+**Cost.** Two physics sub-steps a frame, eight parts held each. Node bench (8 bodies on their muscles, real Rapier, 600 frames,
+five runs each, alternated): 0.70 to 0.83 ms a frame before, 0.74 to 0.98 now (fastest runs +0.04 ms, middle +0.15). The
+Crucible cost run (`alwayson-cost.mjs`) beside other agents' jobs (load 14 to 17: the spread between runs is bigger than the
+difference): 8 bodies over Off, median +0.8 ms before and +0.5 now; at Chrome's 2x throttle +2.2 and +2.9. Call it the 4b
+figures (+0.6 ms here, +1.4 at 2x throttle) plus up to 0.2 ms here and 0.4 at the throttle, not measured on a quiet machine.
+
+Probe: `WOB=<course|squad|fight|stairs|stalker|hit1|die|still|hits> WOB_TRACE=<frames> node tools/shot.mjs --port <yours>
+--url "/?map=range" --wait 0 --script tools/scripts/wobble-probe.mjs --out <file>` (header for the rest). Sheets (git-ignored,
+`tools/out/gore2/wobble/`): `WOB=squad`, `hit1`, `die` with `node tools/sheet.mjs ... --script tools/scripts/wobble-probe.mjs`.
 
 ### The ragdoll budget
 

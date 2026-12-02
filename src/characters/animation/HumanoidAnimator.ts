@@ -232,6 +232,41 @@ interface Hand {
 
 type Plan = 'biped' | 'hop' | 'crawl' | 'writhe';
 
+/** One value a probe (`update(dt, lod, true)`) changed, to put back. */
+interface Kept {
+  on: Record<string, unknown>;
+  key: string;
+  value: unknown;
+}
+
+/**
+ * Everything a probe may move on the animator, to put back after it: every number, flag, vector and turn on it and in its
+ * own records (feet, hands, springs, postures), two levels down. Not its bones, root, IK limbs or callbacks. The gait's own
+ * state was not put back before (stage 4b, the wobble fix): a foot in mid-swing went on 1/90 s further each time gore
+ * read the body's speed, and on the next frame its target skipped ahead (0.17 m in a frame at a run against its stride's
+ * 0.11), which a body just taken onto its muscles followed as a jump of the foot.
+ */
+function keep(on: Record<string, unknown>, depth: number, out: Kept[], seen: Set<object>): void {
+  if (seen.has(on)) return;
+  seen.add(on);
+  for (const key of Object.keys(on)) {
+    const value = on[key];
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string' || value === null) out.push({ on, key, value });
+    else if (value instanceof THREE.Vector3 || value instanceof THREE.Quaternion || value instanceof THREE.Vector2) out.push({ on, key, value: value.clone() });
+    else if (depth > 0 && typeof value === 'object' && !(value instanceof THREE.Object3D) && !(value instanceof Limb) && !(value instanceof Sway) && !ArrayBuffer.isView(value) && !(value instanceof Map) && !(value instanceof Set)) {
+      keep(value as Record<string, unknown>, depth - 1, out, seen);
+    }
+  }
+}
+
+function putBack(kept: readonly Kept[]): void {
+  for (const k of kept) {
+    const was = k.value;
+    if (was instanceof THREE.Vector3 || was instanceof THREE.Quaternion || was instanceof THREE.Vector2) (k.on[k.key] as THREE.Vector3).copy(was as THREE.Vector3);
+    else k.on[k.key] = was;
+  }
+}
+
 type Curve = readonly (readonly [number, number])[];
 
 /** Keyed curve lookup on [time, value] pairs with eased segments. */
@@ -997,9 +1032,12 @@ export class HumanoidAnimator implements CharacterAnimation {
       const lnf = this.leanFwd, lns = this.leanSide, spd = this.speed, tm = this.time;
       const onFoot = this.onFootstep;
       this.onFootstep = null;
+      const kept: Kept[] = [];
+      keep(this as unknown as Record<string, unknown>, 2, kept, new Set());
       try {
         this.advance(dt, this.lastLod >= 3 ? 2 : this.lastLod, true);
       } finally {
+        putBack(kept);
         this.onFootstep = onFoot;
         this.lastRoot.set(lx, ly, lz);
         this.frame.set(fx, fy, fz);

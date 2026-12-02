@@ -16,7 +16,8 @@ import { soldierOf } from '../enemies/outpost/soldier';
 import type { RoomId } from './reverb';
 import { DEAD_HANDLE } from './voices';
 import { RagdollAudio } from './ragdollAudio';
-import { BurnVoices } from './burnVoices';
+import { BurnVoices, GUEST_LAST_WORDS_WAIT } from './burnVoices';
+import { isGuest } from '../core/coop';
 import { burnMuted } from '../enemies/burnt';
 import { DevFlags } from '../core/devflags';
 
@@ -384,6 +385,8 @@ export class Reactions {
     // With the burn sounds on, a burning body is heard through gore's fire (gore/fire.ts reports it to fireBeds.ts), dead
     // or alive, and the synth flame loop here is only the game before them (`?burnaudio=0`, or `?fire=0`).
     if (DevFlags.burnAudio) {
+      // A guest's dying men wait a moment for the host's last words before their dying take.
+      this.burnVoices.lastWordsWait = isGuest(this.ctx) ? GUEST_LAST_WORDS_WAIT : 0;
       this.burnVoices.update(this.ctx.time.elapsed, alive, player.position.x, player.position.y, player.position.z);
     }
     if (DevFlags.burnAudio && DevFlags.fire) return;

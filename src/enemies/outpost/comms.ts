@@ -14,16 +14,19 @@ import * as THREE from 'three';
 import type { AiWorld } from '../aiWorld';
 import { shout } from '../attacks';
 import { FACTION, NAME_LIST, callName, speakerTag } from './chatter/names';
-import { ChatterMemory, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, type ChatterFacts, type Priority } from './chatter/rules';
+import { ChatterMemory, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, rowsFor, type ChatterFacts, type Priority } from './chatter/rules';
 import { RULES } from './chatter/lines';
 import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
 import { listener } from './chatter/radio';
 import { reactToCall, setReactedInSay } from './chatter/listeners';
 import { VOICED, clipFor } from './chatter/voices';
-import type { Soldier } from './soldier';
+import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
-import { burnMuted } from '../burnt';
+import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
+import { DevFlags } from '../../core/devflags';
+import type { EnemyInstance } from '../../core/gameplay';
+import { pickBurnRow } from './chatter/burnRows';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
@@ -59,13 +62,27 @@ const DISCIPLINED: ReadonlySet<CommsKind> = new Set<CommsKind>([
 ]);
 /**
  * Gore overhaul 2, stage 3d: a man on fire or badly burnt (enemies/burnt.ts) says none of his normal lines, ever again:
- * no reload calls, no callouts, no snide remarks, on the radio or off it. He screams and sobs instead (audio/burnVoices.ts).
- * Others may still talk about him. THE HOOK for the screamed lines to come (Breeze TTS, after the owner approves a script):
- * put a concept here, give it rows with the criterion `burnt: true` in chatter/lines.json and the concept's normal rows
- * `burnt: false` (`facts.flags.burnt` is set for a burnt speaker), so a burnt man says the screamed rows and nothing else.
- * Empty until then, so a burnt man says nothing at all.
+ * no reload calls, no callouts, no snide remarks, on the radio or off it. He screams and sobs instead (audio/burnVoices.ts),
+ * and now and then says one of these: his own words (rows with the criterion `burnt: true` in chatter/lines.json, the
+ * script in docs/proposals/burn-lines-script.md), through `burnLine`. Others may still talk about him.
  */
-export const BURN_LINES_HOOK: ReadonlySet<CommsKind> = new Set<CommsKind>([]);
+export const BURN_LINES_HOOK: ReadonlySet<CommsKind> = new Set<CommsKind>(BURN_CONCEPTS as ReadonlySet<CommsKind>);
+/** Seconds a dead burnt man's name, voice and squad are kept for his last words (`burnLast`), after his soldier is gone. */
+const LAST_WORDS_KEEP = 3;
+
+/** What a burn line needs of the man saying it, alive or a moment dead. */
+interface BurnSpeaker {
+  voice: number;
+  name: number;
+  desig: number;
+  rank: string;
+  squad: string;
+  mute: boolean;
+}
+
+const burnSpeaker = (s: Soldier): BurnSpeaker => ({
+  voice: s.voice, name: s.name, desig: s.desig, rank: s.rankDef.label, squad: s.squad.name, mute: s.injuries.mute,
+});
 /** A man's own pain cuts whatever he was saying. */
 const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying', 'limbLost', 'artery', 'gut', 'downed', 'plateGone']);
 /** Lines that bring an answer from another man in the squad, after the call has been said. */
@@ -165,10 +182,22 @@ export class Comms {
   };
   /** Alternates trooper voices for bodiless radio relays (`s === null`). */
   private relayVoice = 0;
+  /** Burnt men's words in the air, outside their squads' turns (`burnLine`), so death or a big hit still cuts them. */
+  private readonly burnTalks = new Map<unknown, { from: number; until: number; text: string; radio: boolean }>();
+  /** The burn row each man said last, by uid: never twice in a row. */
+  private readonly burnLastRow = new Map<number, number>();
+  /** Burnt men just killed, by uid: who they were, for their last words. */
+  private readonly lastWords = new Map<number, { at: number; who: BurnSpeaker }>();
 
   constructor(private readonly w: AiWorld) {
     const events = w.ctx.events;
-    events.on('enemy:killed', k => this.silence(k.enemy));
+    events.on('enemy:killed', k => {
+      // His soldier leaves the roster a frame later: keep what his last words need.
+      const s = soldierOf(k.enemy);
+      if (s && s.e === k.enemy && burnMuted(k.enemy)) this.lastWords.set(k.enemy.uid, { at: this.w.now, who: burnSpeaker(s) });
+      this.silence(k.enemy);
+    });
+    burnSpeech.say = (concept, e) => this.burnLine(concept, e);
     events.on('enemy:hit', h => {
       if (h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
     });
@@ -184,6 +213,9 @@ export class Comms {
     this.pending.length = 0;
     this.timers.length = 0;
     this.relayVoice = 0;
+    this.burnTalks.clear();
+    this.burnLastRow.clear();
+    this.lastWords.clear();
   }
 
   /** Reserves the shared radio net until `until`, so ground squads do not talk over air/vehicle radio calls. */
@@ -216,6 +248,12 @@ export class Comms {
   /** Whoever is saying something with this body stops, mid-word. */
   silence(enemy: unknown): void {
     for (const [key, talk] of this.talks) if (talk.s?.e === enemy) this.cut(key, talk);
+    const burn = this.burnTalks.get(enemy);
+    if (!burn) return;
+    this.burnTalks.delete(enemy);
+    // His take runs past the text's reading speed: while it plays it is cut, the words on the feed at most one short.
+    const at = Math.min(burn.text.length - 1, Math.floor((this.w.now - burn.from) / SPEAK_RATE));
+    if (this.w.now < burn.until) this.w.ctx.events.emit('comms:cut', { enemy: enemy as EnemyInstance, at, radio: burn.radio });
   }
 
   private cut(key: OutpostSquad | null, talk: Talk): void {
@@ -259,6 +297,11 @@ export class Comms {
     const now = w.now;
     if (this.deaf) return;
     if (s && !s.e.alive) return;
+    // A burnt man's words are his alone, said between his screams (`burnLine`), never in his squad's turn.
+    if (BURN_LINES_HOOK.has(kind)) {
+      if (s) this.burnLine(kind as BurnConcept, s.e);
+      return;
+    }
     // Physical AI reactions (dodging frags/flashes/backblast, medics responding to downed/scream, squad holding on gunDown)
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
@@ -367,6 +410,67 @@ export class Comms {
     const net = NET_CHAIN[kind];
     const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad) : null;
     if (op) this.queue(net!, op, null, { slots: { squad: s!.squad.name, to: op.squad.name } }, until + 0.3, until + 0.3, true);
+  }
+
+  /**
+   * A burnt man's own words (stage 3d): audio/burnVoices.ts asks for them on the host between his screams or sobs, and for
+   * `burnLast` as he dies. Said at once or not at all, outside his squad's turn: a man on fire does not wait to be heard.
+   * Only the radio-call rows go on the net, spaced by `RADIO_MIN_GAP`. Never the row he said last, nor a sentence inside
+   * its `SAME_*_TEXT_GAP` window. Returns the seconds his voice is busy, or 0 when nothing was said, and he screams instead.
+   * Co-op guests hear it as any row (net/world/chatter.ts): nothing new on the wire.
+   */
+  burnLine(concept: BurnConcept, e: EnemyInstance): number {
+    const { w, line } = this;
+    const now = w.now;
+    if (this.deaf || !DevFlags.burnAudio) return 0;
+    for (const [uid, kept] of this.lastWords) if (now - kept.at > LAST_WORDS_KEEP) this.lastWords.delete(uid);
+    const s = soldierOf(e);
+    // Last words are a dead man's, from what was kept at his death; the rest a living man's.
+    const who = concept === 'burnLast' ? (e.alive ? null : this.lastWords.get(e.uid)?.who ?? null) : e.alive && s && s.e === e ? burnSpeaker(s) : null;
+    if (!who || who.mute) return 0;
+    const radioOpen = now >= this.nextRadioAt;
+    const row = pickBurnRow({
+      rows: rowsFor(concept, FACTION),
+      last: this.burnLastRow.get(e.uid) ?? -1,
+      radioOpen,
+      flags: { burnt: true, alpha: who.squad === 'Alpha' },
+      fresh: r => {
+        const prev = this.recentTextAt.get(r.text.trim().toLowerCase());
+        return prev === undefined || now - prev >= (r.radio ? SAME_RADIO_TEXT_GAP : SAME_SHOUT_TEXT_GAP);
+      },
+      said: this.memory.said,
+      lastAt: this.memory.lastAt,
+    });
+    if (row < 0) return 0;
+    const rule = RULES[row]!;
+    const clip = clipFor(row, {}, who.voice);
+    // No take (voices off, or the list not loaded): a scream says more than a caption.
+    if (!clip || !VOICED.clips.has(clip)) return 0;
+    if (concept === 'burnLast') this.lastWords.delete(e.uid);
+    this.textDuplicate(rule.text, 0, now);
+    this.memory.lastAt[row] = now;
+    this.memory.said[row]!++;
+    this.burnLastRow.set(e.uid, row);
+    const hold = rule.hold ?? airtime(rule.text);
+    if (rule.radio) this.noteRadio(now + hold);
+    this.burnTalks.set(e, { from: now, until: now + hold, text: rule.text, radio: rule.radio });
+    line.kind = concept;
+    line.row = row;
+    line.name = rule.radio && who.desig >= 0 ? who.desig : who.name;
+    line.dead = -1;
+    line.slots = null;
+    line.text = rule.text;
+    line.squad = who.squad;
+    line.speaker = speakerTag(line.name, who.rank, who.squad);
+    line.enemy = e;
+    line.voice = who.voice;
+    line.clip = clip;
+    line.radio = false;
+    line.ally = false;
+    line.position.copy(e.center);
+    line.why = `${rule.id}  burnt${e.alive ? '' : ', dying'}  ${rule.priority}`;
+    w.ctx.events.emit('comms:line', line);
+    return hold;
   }
 
   /**

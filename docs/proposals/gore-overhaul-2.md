@@ -326,3 +326,24 @@ not for visual work as such; at most two or three jobs at once; one Fable job at
 - Co-op: every screen makes its own gore from the host's hits; anything new the host decides goes on the wire. Run the
   matching `tools/scripts/coop-all.mjs` proofs.
 - Update the system's note in `docs/notes/` with what was built and the numbers.
+
+## After the push (2026-12-02)
+
+The branch up to `b264e604` went to `dev` with the other open threads (merge `92148436`, final-check docs `06beee51`). Three
+commits on `gore-overhaul` came after and are not on `dev` yet: `461bf095` (the burnt men's approved burn lines, 72 clips),
+`f29ad354` (a co-op hit shown to watching guests back under its 125-byte budget) and `9cb9f502` (the claims-matrix proof
+puts out the last trial's fire first).
+
+**Co-op suite** (`coop-all.mjs`, suites clean, bad, rtc, four, guest; 195 runs on `d38155ad`, the code of `b264e604` but
+for the skin ray's speed): 169 passed. Each failure was run at the starting point 3897ab36 too:
+
+- **The gore work's, fixed on the branch:** `gore-bytes` (a hit to a watcher 134 bytes against 125, from the precise hits'
+  struck point; `f29ad354`) and `claims-matrix`, all four (the airstrike row: ground the host's trial left burning killed
+  the guest's fresh targets under the fire rules before the guest's strike landed, a fault of the proof, not the game;
+  `9cb9f502`). On `9cb9f502` both pass, and the whole gore lane with precise-hits and fixhits passes, 18 of 18.
+- **There before the gore work** (same failure at 3897ab36): `fx-matrix` (the Bodkin OICW's launcher thump, the Kiln's hose
+  drawing), `callins-matrix` (the Frame not gone when the caller's is), `worldb-vehicles` (the attack helicopter on the
+  guest), `missions-play/campaign` and `/foreclosure` (stuck in a section), `fixtail-rules/humans` (limb pools on the
+  guest's page for heavy helmets and the jammer).
+- **Once by chance** (passed on re-runs on the branch): `team-endings/wipe`, `attacks-crucible` (the machine rebooted under
+  them), `motion-moves` bad, `motion-vehicles` bad, `fixtail-rules` bad, `wire-stall` 4p, `guest-seat/foreclosure`.

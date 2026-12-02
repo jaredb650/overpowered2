@@ -10,14 +10,20 @@
  * Each screen runs this from what it already knows (burning is synced, `downed` is on every copy), so nothing goes on the
  * wire for it.
  *
- * The screamed words come later: `BURN_LINES_HOOK` in enemies/outpost/comms.ts.
+ * Now and then the take is words instead (docs/proposals/burn-lines-script.md): about 1 take in 5 on fire (`burnFire`, or
+ * `burnWP` burning with white phosphorus), never two word-takes in a row and at least `FIRE_WORDS_GAP` s from the end of
+ * his last line to the next; about 1 sob in 4 burnt and down (`burnDown`), `DOWN_WORDS_GAP` s apart; and his last words
+ * (`burnLast`) in place of the dying take about 1 time in 2. The words are chatter rows in his soldier voice, picked by the
+ * host's comms (`burnSpeech`, enemies/outpost/comms.ts `burnLine`) and played by the chatter voices, so a guest hears the
+ * same line through the chatter path. A line holds its slot like a take (`burnVoiceGate`): no fourth voice, words or not.
  */
 import type { AudioSystem, LoopHandle } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { rand } from '../core/math';
-import { burnVoiceState, type BurnVoiceState } from '../enemies/burnt';
+import { burnConceptFor, burnSpeech, burnVoiceGate, burnVoiceState, type BurnVoiceState } from '../enemies/burnt';
 import { lookup } from './catalog';
 import { DEAD_HANDLE } from './voices';
+import { DevFlags } from '../core/devflags';
 
 /** Men heard screaming or sobbing at once. */
 export const BURN_VOICE_CAP = 3;
@@ -32,6 +38,33 @@ const SOB_GAP: readonly [number, number] = [1.5, 4.5];
 const SCREAM_MIX: readonly (readonly [id: BurnVoiceId, weight: number])[] = [['burn_scream', 0.5], ['burn_moan', 0.35], ['burn_death', 0.15]];
 
 export type BurnVoiceId = 'burn_scream' | 'burn_moan' | 'burn_death' | 'burn_sob';
+
+/**
+ * The chance a take that may be words is words. After a line the gap passes over a scream or two (a sob or so down), which
+ * may not be words, so these make about 1 take in 5 on fire and 1 sob in 4 down with the owner's takes as long as they are
+ * (screams 2.8 to 6.8 s, sobs 3.8 to 4.8 s). The shares are checked in burnVoices.test.ts.
+ */
+export const FIRE_WORDS_CHANCE = 0.3;
+export const DOWN_WORDS_CHANCE = 0.35;
+/** Seconds from the end of a man's line before his next: on fire, and burnt and down. */
+export const FIRE_WORDS_GAP = 6;
+export const DOWN_WORDS_GAP = 10;
+/** The chance his death is last words instead of a dying take. */
+export const LAST_WORDS_CHANCE = 0.5;
+/** On a co-op guest: seconds a dying man's take waits for the host's last words to arrive. */
+export const GUEST_LAST_WORDS_WAIT = 0.4;
+
+/**
+ * Whether his next take is words: never right after words, and only once his last line is `FIRE_WORDS_GAP`
+ * (`DOWN_WORDS_GAP` down) behind him.
+ */
+export function wantsWords(
+  state: Exclude<BurnVoiceState, null>, wordsLast: boolean, sinceWords: number, random: () => number = Math.random,
+): boolean {
+  if (wordsLast) return false;
+  if (sinceWords < (state === 'scream' ? FIRE_WORDS_GAP : DOWN_WORDS_GAP)) return false;
+  return random() < (state === 'scream' ? FIRE_WORDS_CHANCE : DOWN_WORDS_CHANCE);
+}
 
 /** Takes behind each id, from the catalogue. */
 export function takesOf(id: BurnVoiceId): number {
@@ -74,8 +107,16 @@ interface Slot {
   state: BurnVoiceState;
   lastId: string | null;
   lastTake: number;
-  /** His death take is playing: the slot is his until it ends. */
+  /** His death take is playing, or his last words: the slot is his until they end. */
   dying: boolean;
+  /** A dying take is due, at world time `deathAt`. */
+  deathDue: boolean;
+  deathAt: number;
+  /** World time his words end: the slot is held, silent here, while the chatter voices say them. */
+  speakUntil: number;
+  /** Whether his last take was words, and when that line ended. */
+  wordsLast: boolean;
+  wordsEnd: number;
 }
 
 /** What the rules need of a man that EnemyInstance does not promise: the game's Enemy has them all. */
@@ -84,6 +125,7 @@ type Body = EnemyInstance & { downed?: boolean; burnCollapseAt?: number };
 export class BurnVoices {
   private readonly slots: Slot[] = Array.from({ length: BURN_VOICE_CAP }, () => ({
     e: null, uid: -1, handle: DEAD_HANDLE, nextAt: 0, state: null, lastId: null, lastTake: -1, dying: false,
+    deathDue: false, deathAt: 0, speakUntil: 0, wordsLast: false, wordsEnd: -Infinity,
   }));
   /** Men gone mortal or down by the wound system (host): out of the fight even on their feet. */
   private readonly hurt = new Set<number>();
@@ -93,8 +135,59 @@ export class BurnVoices {
   private now = 0;
   /** Takes started, for the checks. */
   played = 0;
+  /** Lines given a voice here, by concept, for the checks. */
+  readonly spoken: Record<string, number> = {};
+  /**
+   * Seconds a dying man's take waits for last words from elsewhere: 0 where the words are decided here (the host, single
+   * player), `GUEST_LAST_WORDS_WAIT` on a co-op guest, whose words come from the host.
+   */
+  lastWordsWait = 0;
+  /** For the tests: the dice. */
+  random: () => number = Math.random;
 
-  constructor(private readonly audio: AudioSystem) {}
+  constructor(private readonly audio: AudioSystem) {
+    burnVoiceGate.admit = (e, concept, hold) => this.admit(e, concept, hold);
+  }
+
+  /**
+   * A burnt man's words are about to be played (the chatter voices ask): yes if he holds a slot, or one is free for him,
+   * and then the slot is his, silent here, for `hold` s. No when the nearest three have them all: words on the feed only.
+   */
+  admit(e: EnemyInstance, concept: string, hold: number): boolean {
+    if (!DevFlags.burnAudio) return false;
+    const last = concept === 'burnLast';
+    let slot = this.slots.find(s => s.uid === e.uid && (s.e === e || s.dying)) ?? null;
+    if (!slot) {
+      slot = this.slots.find(s => !s.e && !s.dying) ?? null;
+      if (!slot) return false;
+      slot.e = e;
+      slot.uid = e.uid;
+      slot.state = this.stateOf(e);
+      slot.lastId = null;
+      slot.lastTake = -1;
+    }
+    slot.handle.stop(0.12);
+    slot.handle = DEAD_HANDLE;
+    slot.speakUntil = this.now + hold;
+    slot.wordsEnd = slot.speakUntil;
+    slot.wordsLast = true;
+    slot.nextAt = 0;
+    if (last || !e.alive) {
+      slot.dying = true;
+      slot.deathDue = false;
+      // Said his last: on a guest whose copy has not died yet, he is not picked to scream again.
+      this.silenced.add(e.uid);
+    }
+    this.spoken[concept] = (this.spoken[concept] ?? 0) + 1;
+    return true;
+  }
+
+  /** Asks the host's comms for his words; true if they are being said (the gate took his slot). */
+  private speak(slot: Slot, e: EnemyInstance, state: 'scream' | 'sob' | 'death'): boolean {
+    const say = burnSpeech.say;
+    if (!say) return false;
+    return say(burnConceptFor(e, state), e) > 0 && this.now < slot.speakUntil;
+  }
 
   condition(e: EnemyInstance, condition: string): void {
     if (condition === 'mortal' || condition === 'downed') this.hurt.add(e.uid);
@@ -124,7 +217,19 @@ export class BurnVoices {
   /** One man's voice: follow him, end him, or start his next take when the last one is done. */
   private tend(slot: Slot): void {
     if (slot.dying) {
-      if (!slot.handle.alive) this.free(slot);
+      if (slot.handle.alive || this.now < slot.speakUntil) return;
+      if (slot.deathDue) {
+        if (this.now < slot.deathAt) return;
+        // No last words came: he dies on a dying take.
+        slot.deathDue = false;
+        const pick = pickBurnTake('death', false, slot.lastId, slot.lastTake);
+        slot.handle = this.audio.startLoop(pick.id, { position: slot.e?.center, variant: pick.take });
+        if (slot.handle.alive) {
+          this.played++;
+          return;
+        }
+      }
+      this.free(slot);
       return;
     }
     const e = slot.e as Body | null;
@@ -135,12 +240,17 @@ export class BurnVoices {
       this.hurt.delete(slot.uid);
       this.silenced.delete(slot.uid);
       slot.handle.stop(0.12);
+      slot.handle = DEAD_HANDLE;
+      slot.speakUntil = 0;
       if (voiced) {
-        const pick = pickBurnTake('death', false, slot.lastId, slot.lastTake);
-        slot.handle = this.audio.startLoop(pick.id, { position: e.center, variant: pick.take });
-        if (slot.handle.alive) this.played++;
-        slot.dying = slot.handle.alive;
-        if (slot.dying) return;
+        slot.dying = true;
+        // About half the time his last words, if the host has a line for him; else, or on a guest until the host's
+        // words come, his dying take.
+        if (this.random() < LAST_WORDS_CHANCE && this.speak(slot, e, 'death')) return;
+        slot.deathDue = true;
+        slot.deathAt = this.now + this.lastWordsWait;
+        this.tend(slot);
+        return;
       }
       this.free(slot);
       return;
@@ -150,6 +260,8 @@ export class BurnVoices {
       slot.handle.setPosition(e.center);
       return;
     }
+    // His words are in the air (the chatter voices play them from his body).
+    if (this.now < slot.speakUntil) return;
     if (slot.state === null) {
       // The fire is out and he fights on, or he got up: his last take is done, and so is he.
       this.free(slot);
@@ -160,6 +272,8 @@ export class BurnVoices {
       return;
     }
     if (this.now < slot.nextAt) return;
+    if (wantsWords(slot.state, slot.wordsLast, this.now - slot.wordsEnd, this.random) && this.speak(slot, e, slot.state)) return;
+    slot.wordsLast = false;
     const pick = pickBurnTake(slot.state, (e.burnCollapseAt ?? 0) > 0, slot.lastId, slot.lastTake);
     slot.handle = this.audio.startLoop(pick.id, { position: e.center, variant: pick.take });
     slot.lastId = pick.id;
@@ -177,7 +291,7 @@ export class BurnVoices {
       let bestD = range2;
       for (let i = 0; i < alive.length; i++) {
         const e = alive[i]!;
-        if (!e.alive || this.has(e)) continue;
+        if (!e.alive || this.has(e) || this.silenced.has(e.uid)) continue;
         const dx = e.position.x - lx, dy = e.position.y - ly, dz = e.position.z - lz;
         const d = dx * dx + dy * dy + dz * dz;
         if (d >= bestD || this.stateOf(e) === null) continue;
@@ -192,12 +306,21 @@ export class BurnVoices {
       slot.nextAt = slot.state === 'scream' ? this.now : this.now + rand(...SOB_GAP) * 0.5;
       slot.lastId = null;
       slot.lastTake = -1;
+      slot.wordsLast = false;
+      slot.wordsEnd = -Infinity;
     }
   }
 
   private has(e: EnemyInstance): boolean {
     for (const slot of this.slots) if (slot.e === e && !slot.dying) return true;
     return false;
+  }
+
+  /** Slots holding a voice now: a take playing, words in the air, or a death waiting for its take. For the checks. */
+  voices(): number {
+    let n = 0;
+    for (const s of this.slots) if (s.handle.alive || this.now < s.speakUntil) n++;
+    return n;
   }
 
   private free(slot: Slot): void {
@@ -207,6 +330,11 @@ export class BurnVoices {
     slot.state = null;
     slot.nextAt = 0;
     slot.dying = false;
+    slot.deathDue = false;
+    slot.deathAt = 0;
+    slot.speakUntil = 0;
+    slot.wordsLast = false;
+    slot.wordsEnd = -Infinity;
   }
 
   reset(): void {
@@ -218,10 +346,11 @@ export class BurnVoices {
     this.silenced.clear();
     this.scanIn = 0;
     this.played = 0;
+    for (const k in this.spoken) delete this.spoken[k];
   }
 
   /** Who is heard now, for the checks. */
-  heard(): { uid: number; state: BurnVoiceState | 'death'; id: string | null }[] {
-    return this.slots.filter(s => s.e).map(s => ({ uid: s.uid, state: s.dying ? 'death' : s.state, id: s.lastId }));
+  heard(): { uid: number; state: BurnVoiceState | 'death'; id: string | null; words: boolean }[] {
+    return this.slots.filter(s => s.e).map(s => ({ uid: s.uid, state: s.dying ? 'death' : s.state, id: s.lastId, words: this.now < s.speakUntil }));
   }
 }

@@ -65,16 +65,21 @@ export interface GibPlan {
   seed: number;
 }
 
-/** A stable seed from where the round landed and what fired it. Guests get the same point over the wire. */
-export function seedOf(d: Pick<DamageInfo, 'point' | 'source'>): number {
+/**
+ * A stable seed from where the round landed and what fired it. Guests get the same point over the wire: a round that struck
+ * skin is seeded from its spot on the skin (bind space, millimetres), which the wire always carries, as a hit sent only to
+ * be shown leaves its world point out (net/world/hitWire.ts).
+ */
+export function seedOf(d: Pick<DamageInfo, 'point' | 'source' | 'surface'>): number {
   let h = 2166136261;
   const mix = (v: number) => {
     h ^= v;
     h = Math.imul(h, 16777619) >>> 0;
   };
-  mix(Math.round(d.point.x * 1000));
-  mix(Math.round(d.point.y * 1000));
-  mix(Math.round(d.point.z * 1000));
+  const at = d.surface?.part === -1 ? d.surface.point : d.point;
+  mix(Math.round(at.x * 1000));
+  mix(Math.round(at.y * 1000));
+  mix(Math.round(at.z * 1000));
   for (let i = 0; i < d.source.length; i++) mix(d.source.charCodeAt(i));
   return h >>> 0;
 }
