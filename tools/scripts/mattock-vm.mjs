@@ -81,7 +81,8 @@ export default async function mattockVm(page, helpers) {
   const stopStage = () => page.evaluate(() => { if (window.__stage) { window.__stage.active = false; window.__stage = null; } });
 
   if (only.includes('base')) {
-    await fit([]);
+    // MV_FIT=a,b: the base shots with these mods fitted (MV_TAG names them).
+    await fit((process.env.MV_FIT ?? '').split(',').filter(Boolean));
     await equip();
     await shot('hip');
     await page.evaluate(() => { window.__vm.rig.setAim(1); });
@@ -97,6 +98,7 @@ export default async function mattockVm(page, helpers) {
     await close('close-muzzle', [0.18, 0.12, -0.95], [0, 0.03, -0.62]);
     await close('close-under', [-0.15, -0.3, -0.12], [0, -0.02, -0.1]);
     await close('hands-left', [-0.45, -0.05, -0.2], [0, -0.02, -0.25], true);
+    await close('hands-right', [0.4, -0.06, 0.2], [0.02, -0.06, 0.06], true);
     await close('hands-under', [-0.12, -0.35, -0.3], [0, -0.02, -0.3], true);
     await close('stock-left', [-0.55, -0.05, 0.2], [0, -0.1, 0.18]);
     await free();

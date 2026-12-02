@@ -2,12 +2,14 @@
  * The Mattock: a giga pump shotgun (KS-23 inspired; docs/proposals/mattock.md). Built bulkier than the pump in every
  * direction: a fat 23 mm barrel with cooling flutes at the breech and a plain chamfered crown, a magazine tube nearly as
  * thick under it tied by a barrel band with a sling loop, a tall slab receiver with milled windows and a real ejection port
- * the bolt shows through, a deep grooved forend on twin action bars, a pistol grip and a skeleton steel stock.
+ * the bolt shows through, a deep grooved forend on twin action bars, a raked pistol grip, and the KS-23's own stock: one steel
+ * rod running straight back to a big crescent rubber pad.
  *
- * Its mods are parts: the walnut stock in the skeleton's place, the ribbed and slick forends, the greased pump's chrome bars,
- * the slab muzzle brake, the sawn-off and choked long barrels, the extended tube, the reflex sight, light and laser, and the
- * spare shells in the side saddle, whose hulls are the colour of the load fitted (buckshot green, slug steel, rubber blue,
- * dragon's breath red, flechette white, flash yellow). The shell in the hand on a reload is the same.
+ * Its mods are parts: the walnut stock (a wooden stock with its own wrist) in the rod stock's and pistol grip's place, the
+ * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake, the sawn-off and choked long barrels, the
+ * extended tube, the reflex sight, light and laser. The shells are solid brass; the ones in the magazine show through the
+ * receiver's windows and wear the fitted load's mark at the mouth (slug steel, rubber blue, dragon's breath red, flechette
+ * white, flash yellow; buckshot plain). The shell in the hand on a reload is the same.
  *
  * Its clip never rolls or twists the gun: the forend runs straight back and forward along the tube (weapons/mattock.ts `PUMP`),
  * and a reload tips the muzzle up to show the loading port underneath.
@@ -146,95 +148,91 @@ function receiver(m: Mesher): void {
   m.at([0, 0, 0.004], null, () => m.side(out, 0.016, { bevel: 0.0016, holes: [inner] }));
 }
 
-/** The pistol grip: stippled polymer with finger grooves and a steel cap. */
+/**
+ * The pistol grip: stippled polymer raked back under the receiver's heel, finger grooves, a steel cap. Its own part
+ * (`pistolGrip`), hidden by the walnut stock, which has a wrist of its own; the firing hand's socket rides on it, so the walnut
+ * stock's `alsoMoves` puts the hand on its wrist.
+ */
 function grip(m: Mesher): void {
-  const back = curve([[0.098, -0.03], [0.105, -0.07], [0.118, -0.11], [0.126, -0.148]], 5);
-  const front = curve([[0.086, -0.15], [0.078, -0.12], [0.07, -0.1], [0.072, -0.088], [0.064, -0.07], [0.066, -0.058], [0.058, -0.04], [0.054, -0.03]], 6);
-  m.use(F.polymerStipple);
-  m.side([...back, [0.127, -0.154], [0.088, -0.156], ...front], 0.036, { bevel: 0.006, smooth: 44 });
-  m.use(F.steelDark);
-  m.at([0, -0.157, 0.107], [-0.18, 0, 0], () => m.box(0.034, 0.005, 0.044, 0.0014));
-  m.use(F.polymer);
-  m.mirror(() => m.at([0.0182, -0.09, 0.094], [-0.27, 0, 0], () => m.box(0.0016, 0.05, 0.024, 0.0005)));
-}
-
-/**
- * A rounded path through `corners` (z, y) at `x`: straight runs, each corner bent on a radius of `r` (a quadratic arc), as a
- * rod is bent. Closed.
- */
-function bentLoop(corners: readonly V2[], x: number, r: number): [number, number, number][] {
-  const out: [number, number, number][] = [];
-  const n = corners.length;
-  for (let i = 0; i < n; i++) {
-    const a = corners[(i + n - 1) % n]!;
-    const c = corners[i]!;
-    const b = corners[(i + 1) % n]!;
-    const la = Math.hypot(a[0] - c[0], a[1] - c[1]);
-    const lb = Math.hypot(b[0] - c[0], b[1] - c[1]);
-    const ra = Math.min(r, la * 0.45), rb = Math.min(r, lb * 0.45);
-    const p1: V2 = [c[0] + ((a[0] - c[0]) / la) * ra, c[1] + ((a[1] - c[1]) / la) * ra];
-    const p2: V2 = [c[0] + ((b[0] - c[0]) / lb) * rb, c[1] + ((b[1] - c[1]) / lb) * rb];
-    for (let k = 0; k <= 6; k++) {
-      const t = k / 6;
-      const u = 1 - t;
-      out.push([x, u * u * p1[1] + 2 * u * t * c[1] + t * t * p2[1], u * u * p1[0] + 2 * u * t * c[0] + t * t * p2[0]]);
-    }
-  }
-  return out;
-}
-
-/**
- * The base stock, the KS-23's: a folding wire stock. Two loops of steel rod, one a side, sweeping sharply down from a hinge
- * block behind the grip to a low butt plate with a rubber pad, well under the line of the receiver, tied by cross rods.
- */
-function wireStock(m: Mesher): void {
-  m.part('wireStock', [0, 0, 0], () => {
-    const ROD = 0.005;
-    const HALF = 0.0135;
-    // Hinge top, butt top, butt bottom, hinge bottom: the frame of one side, in (z, y).
-    const loop: V2[] = [[0.1, 0.002], [0.322, -0.128], [0.31, -0.258], [0.108, -0.032]];
+  m.part('pistolGrip', [0, 0, 0], () => {
+    const back = curve([[0.098, -0.03], [0.105, -0.07], [0.118, -0.11], [0.126, -0.148]], 5);
+    const front = curve([[0.086, -0.15], [0.078, -0.12], [0.07, -0.1], [0.072, -0.088], [0.064, -0.07], [0.066, -0.058], [0.058, -0.04], [0.054, -0.03]], 6);
+    m.use(F.polymerStipple);
+    m.side([...back, [0.127, -0.154], [0.088, -0.156], ...front], 0.036, { bevel: 0.006, smooth: 44 });
     m.use(F.steelDark);
-    for (const x of [-HALF, HALF]) m.tube(bentLoop(loop, x, 0.018), ROD, { straight: true, closed: true, seg: 12 });
-    // A brace across each side's frame, half way back.
-    for (const x of [-HALF, HALF]) m.tube([[x, -0.05, 0.19], [x, -0.118, 0.2]], ROD * 0.85, { straight: true, seg: 10 });
-    // Cross rods between the sides: at the brace, and at the butt top and bottom.
-    m.use(F.steel);
-    for (const [y, z] of [[-0.084, 0.195], [-0.13, 0.319], [-0.254, 0.308]] as const) {
-      m.at([0, y, z], [0, Math.PI / 2, 0], () => m.cyl(ROD * 0.9, HALF * 2 + ROD * 2, 12, 0.0006));
-    }
-    // The hinge block on the receiver's heel, its pivot pin and the folding latch.
-    m.use(F.parkerized);
-    m.at([0, 0, 0], null, () => m.side(poly([[0.066, 0.016], [0.112, 0.012, 0.006], [0.118, -0.034, 0.006], [0.07, -0.038, 0.004]], 0.002), 0.038, { bevel: 0.0022 }));
-    m.use(F.steel);
-    m.at([0, -0.012, 0.104], [0, Math.PI / 2, 0], () => m.cyl(0.0052, 0.044, 14, 0.0007));
-    m.at([-0.0195, 0.002, 0.088], [0, -Math.PI / 2, 0], () => knurl(m, 0.0045, 0.004, F.steelDark, 12, 0.0004));
-    // The butt plate: steel, a little curved, the pad behind it.
-    m.use(F.steelDark);
-    const plate = curve([[0.316, -0.112], [0.322, -0.15], [0.322, -0.22], [0.312, -0.27]], 5);
-    m.side(poly([...plate, [0.322, -0.272], [0.333, -0.22, 0.004], [0.333, -0.15, 0.004], [0.326, -0.11]], 0.002), 0.046, { bevel: 0.0022 });
-    m.use(F.rubber);
-    m.side(poly([[0.333, -0.106], [0.35, -0.11, 0.008], [0.35, -0.272, 0.008], [0.333, -0.276]], 0.003), 0.05, { bevel: 0.004 });
-    m.use(F.steel);
-    m.mirror(() => {
-      screwX(m, 0.023, -0.14, 0.326, 1, 0.0022);
-      screwX(m, 0.023, -0.245, 0.32, 1, 0.0022);
-    });
+    m.at([0, -0.157, 0.107], [-0.18, 0, 0], () => m.box(0.034, 0.005, 0.044, 0.0014));
+    m.use(F.polymer);
+    m.mirror(() => m.at([0.0182, -0.09, 0.094], [-0.27, 0, 0], () => m.box(0.0016, 0.05, 0.024, 0.0005)));
   });
 }
 
-/** The walnut stock (`mattockWalnut`): a full straight stock with a thick pad, in the skeleton's place. */
+/** Where the stock's rod leaves its mount behind the grip, and where it meets the pad, in (z, y). */
+const ROD_FROM: V2 = [0.128, -0.047];
+const ROD_TO: V2 = [0.386, -0.058];
+const ROD_R = 0.0058;
+
+/**
+ * The base stock, the KS-23's (the owner's reference, configuration 2): one straight round steel rod running back from a
+ * small mount block behind the pistol grip, nearly level and only a little under the receiver's bottom line, to a big separate
+ * rubber butt pad: tall (taller than the receiver), thick, rounded, curved and concave on the shoulder side.
+ */
+function rodStock(m: Mesher): void {
+  m.part('rodStock', [0, 0, 0], () => {
+    // The mount: a bevelled steel block on the grip's back, a lock screw through it and a collar the rod seats in.
+    m.use(F.parkerized);
+    m.side(poly([[0.094, -0.031], [0.122, -0.034, 0.005], [0.13, -0.044, 0.004], [0.13, -0.054, 0.004], [0.114, -0.064, 0.005], [0.1, -0.062, 0.004]], 0.002), 0.028, { bevel: 0.0024 });
+    m.use(F.steel);
+    m.mirror(() => screwX(m, 0.0142, -0.048, 0.112, 1, 0.0026));
+    const len = Math.hypot(ROD_TO[0] - ROD_FROM[0], ROD_TO[1] - ROD_FROM[1]);
+    const tilt = Math.atan2(ROD_FROM[1] - ROD_TO[1], ROD_TO[0] - ROD_FROM[0]);
+    m.at([0, ROD_FROM[1], ROD_FROM[0]], [tilt, 0, 0], () => {
+      // The collar, then the rod, chamfered at both ends: the profile walks from the pad end (+Z) to the mount (-Z).
+      m.use(F.steelDark);
+      m.lathe([[0, 0.012, 0], [ROD_R + 0.0026, 0.012], [ROD_R + 0.0026, -0.004], [ROD_R + 0.0012, -0.006], [0, -0.006, 0]], 18, { chamfer: 0.0007 });
+      m.use(F.steel);
+      m.lathe([[0, len + 0.004, 0], [ROD_R - 0.0008, len + 0.004], [ROD_R, len + 0.002], [ROD_R, 0.002], [0, 0.002, 0]], 18, { chamfer: 0.0006 });
+      // Where it meets the pad: a steel flange and its nut.
+      m.use(F.steelDark);
+      m.at([0, 0, len - 0.004], null, () => m.lathe([[0, 0.004, 0], [0.016, 0.004], [0.017, 0.002], [0.017, -0.003], [0.0085, -0.006], [0, -0.006, 0]], 22, { chamfer: 0.0008 }));
+    });
+    // The pad: tall, thick, rounded, a crescent in side view: convex toward the gun, concave where the shoulder goes.
+    const pad = poly([
+      [0.397, 0.016, 0.012], [0.388, -0.02, 0.02], [0.385, -0.06, 0.02], [0.388, -0.1, 0.02], [0.397, -0.138, 0.012],
+      [0.41, -0.152, 0.01], [0.432, -0.144, 0.014], [0.421, -0.1, 0.03], [0.418, -0.06, 0.03], [0.421, -0.02, 0.03], [0.432, 0.024, 0.014],
+      [0.41, 0.032, 0.01],
+    ], 0.004, 4);
+    m.use(F.rubber);
+    m.side(pad, 0.05, { bevel: 0.008, smooth: 50 });
+    // A steel insert moulded into the pad's face, where the rod's flange bolts on, and three grip ribs across the back.
+    m.use(F.steelDark);
+    m.side(poly([[0.3835, -0.03, 0.004], [0.389, -0.032, 0.004], [0.389, -0.088, 0.004], [0.3835, -0.09, 0.004]], 0.002), 0.03, { bevel: 0.0012 });
+    m.use(F.polymer);
+    for (const y of [-0.025, -0.06, -0.095]) m.at([0, y, 0.4185], null, () => m.box(0.04, 0.003, 0.004, 0.001));
+  });
+}
+
+/**
+ * The walnut stock (`mattockWalnut`, the owner's reference configurations 1 and 3): a classic wooden shotgun stock with its own
+ * wrist (the pistol grip comes off), a straight comb, checkering at the wrist and a ventilated rubber recoil pad.
+ */
 function walnutStock(m: Mesher): void {
   m.part('walnutStock', [0, 0, 0], () => {
-    const top = curve([[0.07, 0.07], [0.15, 0.066], [0.26, 0.062], [0.345, 0.06]], 5);
-    const bottom = curve([[0.345, -0.108], [0.27, -0.094], [0.18, -0.07], [0.13, -0.05], [0.1, -0.034], [0.072, -0.028]], 6);
+    // The comb leaves the receiver's heel, dips to a slim wrist where the hand goes, and runs back to the heel of the butt.
+    const top = curve([[0.066, 0.074], [0.095, 0.062], [0.125, 0.038], [0.16, 0.036], [0.22, 0.044], [0.29, 0.05], [0.356, 0.053]], 8);
+    // Under it: a swell for the hand behind the trigger guard, the narrow wrist, then the long line down to the toe.
+    const bottom = curve([[0.356, -0.136], [0.29, -0.108], [0.22, -0.082], [0.165, -0.058], [0.135, -0.054], [0.11, -0.066], [0.09, -0.064], [0.076, -0.048], [0.066, -0.032]], 9);
     m.use(F.walnut);
-    m.side([...top, [0.35, 0.058], [0.35, -0.106], ...bottom], 0.04, { bevel: 0.006, smooth: 42 });
+    m.side([...top, [0.36, 0.05], [0.36, -0.132], ...bottom], 0.042, { bevel: 0.0065, smooth: 42 });
+    // Checkering where the firing hand wraps the wrist.
     m.use({ ...F.walnutDark, kind: 2 });
-    m.mirror(() => m.at([0.0195, 0.012, 0.17], null, () => m.side(poly([[-0.06, -0.02], [0.06, -0.026], [0.058, 0.03], [-0.058, 0.034]], 0.004), 0.003, { bevel: 0.001 })));
+    m.mirror(() => m.at([0.0205, 0, 0], null, () => m.side(poly([[0.088, 0.03], [0.15, 0.022], [0.15, -0.044], [0.1, -0.05]], 0.004), 0.003, { bevel: 0.001 })));
+    // The recoil pad, with its vents.
     m.use(F.rubber);
-    m.at([0, -0.024, 0.361], null, () => m.side(poly([[-0.008, 0.086], [0.012, 0.086, 0.006], [0.012, -0.088, 0.006], [-0.008, -0.088]], 0.003), 0.044, { bevel: 0.004 }));
+    m.side(poly([[0.358, 0.054, 0.004], [0.378, 0.054, 0.008], [0.378, -0.136, 0.008], [0.358, -0.138, 0.004]], 0.003), 0.045, { bevel: 0.004 });
+    m.use(F.black);
+    for (const y of [0.025, -0.01, -0.045, -0.08, -0.11]) m.at([0, y, 0.3695], null, () => m.box(0.046, 0.006, 0.012, 0.0015));
     m.use(F.steelDark);
-    m.at([0, -0.088, 0.26], null, () => m.lathe([[0.0055, 0.002, 0], [0.0055, -0.002], [0, -0.002, 0]], 12));
+    m.at([0, -0.1, 0.27], null, () => m.lathe([[0.0055, 0.002, 0], [0.0055, -0.002], [0, -0.002, 0]], 12));
   });
 }
 
@@ -482,7 +480,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   m.bevel = 0.0016;
   receiver(m);
   grip(m);
-  wireStock(m);
+  rodStock(m);
   walnutStock(m);
   m.part('barrelFull', [0, 0, 0], () => barrel(m));
   tubeExt(m);
@@ -536,7 +534,8 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   model.socket('muzzleSawn', [0, BORE, -0.458]);
   model.socket('muzzleBrake', [0, 0, -0.106], [0, 0, 0], 'brake');
   model.socket('eject', [0.031, BORE + 0.004, -0.09]);
-  model.hand('gripR', [0.022, -0.074, 0.092], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
+  // On the pistol grip's part, so the walnut stock can move the hand onto its own wrist (`mods` below).
+  model.hand('gripR', [0.022, -0.074, 0.092], [0, -0.96, 0.27], [-0.3, -0.25, -0.92], 'pistolGrip');
   // On the near flank of the deep forend, a little forward of its middle, so the hand shows round it at the hip.
   model.support('pumpL', [-0.016, -0.033, -0.04], 'pump');
   model.hand('shellHold', [-0.02, -0.008, 0.01], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'shell_buck');
@@ -659,7 +658,8 @@ export function mattockDef(kit: Kit): ViewDef {
         alsoMoves: [{ part: 'light', z: 0.124 }, { part: 'lam', z: 0.124 }],
       },
       mattockGrease: { part: 'greaseBars', also: 'greaseBolt' },
-      mattockWalnut: { part: 'walnutStock', hides: 'wireStock' },
+      // The wooden stock has its own wrist: the pistol grip comes off, and the firing hand moves onto the wrist.
+      mattockWalnut: { part: 'walnutStock', hides: ['rodStock', 'pistolGrip'], alsoMoves: [{ part: 'pistolGrip', y: 0.02, z: 0.012 }] },
       mattockRibbed: { part: 'forendRibbed', hides: 'forendStd' },
       mattockSlick: { part: 'forendSlick', hides: 'forendStd' },
       mattockLight: { part: 'light' },
