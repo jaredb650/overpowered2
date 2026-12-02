@@ -606,7 +606,14 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.harpoon.ropeOut) return this.harpoon.reeling ? 'REELING · RELEASE CUT' : 'HOLD RMB TO REEL';
       return 'RMB GRAPPLE';
     }
-    if (this.current === 'lance' && LANCE_ON) return this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
+    if (this.current === 'lance' && LANCE_ON) {
+      if (this.lance.ventRemaining > 0) return 'VENTING';
+      const base = this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
+      if (this.lance.stored === 'overbeam') return 'OVERCHARGE · STORED';
+      if (this.lance.stored) return `${base} · STORED`;
+      if (this.lance.overchargeReady) return 'OVERCHARGE';
+      return base;
+    }
     // An ammo mod (AP or HP) comes first, beside the Gimlet's bursts or Shear's hyperburst.
     const load = def.load === 'plusP' ? '+P' : def.load ? def.load.toUpperCase() : '';
     const sel = this.selectOf(def);
@@ -2362,6 +2369,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.fuse = undefined;
     p.wired = undefined;
     p.sticky = undefined;
+    p.lanceMod = undefined;
     p.wp = undefined;
     p.cluster = undefined;
     p.airburstDist = undefined;

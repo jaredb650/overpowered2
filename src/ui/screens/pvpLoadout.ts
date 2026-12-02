@@ -142,10 +142,11 @@ export function fitEveryMod(l: PvpLoadout, slot: PvpGunSlot): PvpLoadout {
 }
 
 type ModSlot = NonNullable<(typeof MODS)[ModId]['slot']>;
-const SLOT_ORDER: readonly ModSlot[] = ['sight', 'muzzle', 'barrel', 'length', 'choke', 'mag', 'loader', 'ammo', 'trigger', 'hammer', 'grip', 'motor', 'bus', 'helix'];
+const SLOT_ORDER: readonly ModSlot[] = ['sight', 'muzzle', 'barrel', 'length', 'choke', 'mag', 'loader', 'ammo', 'trigger', 'hammer', 'grip', 'motor', 'bus', 'helix', 'capacitor', 'ball'];
 const SLOT_LABEL: Readonly<Record<ModSlot, string>> = {
   sight: 'Sight', muzzle: 'Muzzle', barrel: 'Barrel', length: 'Barrel length', choke: 'Choke', mag: 'Magazine', loader: 'Loading',
   ammo: 'Ammunition', trigger: 'Trigger group', hammer: 'Hammer', grip: 'Grip', motor: 'Motor', bus: 'MIRV bus', helix: 'Helix charge',
+  capacitor: 'Capacitor', ball: 'Plasma ball',
 };
 const isOffHand = (mod: ModId): boolean => MODS[mod].patch.akimbo === true || MODS[mod].patch.shield === true;
 
@@ -378,6 +379,7 @@ const mult = (n: number): string => `×${n.toFixed(2).replace(/\.?0+$/, '')}`;
 const SLOT_ANCHOR: Readonly<Record<ModSlot, readonly [number, number]>> = {
   sight: [44, 4], muzzle: [93, 12], barrel: [80, 12], length: [72, 12], choke: [88, 12], mag: [50, 27], loader: [42, 22], ammo: [57, 23],
   trigger: [34, 19], hammer: [25, 8], grip: [28, 25], motor: [14, 12], bus: [60, 8], helix: [84, 20],
+  capacitor: [48, 8], ball: [68, 12],
 };
 function modAnchor(mod: ModId): readonly [number, number] {
   const slot = MODS[mod].slot;

@@ -109,12 +109,14 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Quiver's mods (weapons/quiverMods.ts): four warheads, three pods, the MIRV bus, two seekers, three motors, the
   // overcharge trigger and two helix charges.
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
-  | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst';
+  | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
+  // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
 
 export type Team = 'player' | 'enemy';
 
 /** Which of a gun's shots a `weapon:fired` was, when it is not its row's one ordinary round. */
-export type FireKind = 'gun' | 'rail' | 'beam' | 'ball' | 'giant' | 'hose' | 'swing';
+export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'hose' | 'swing';
 
 /**
  * What a shot adds for the other players' screens in co-op, where weapons/watch.ts draws it from the shooter's body: which
@@ -635,6 +637,8 @@ export interface ProjectileSpec {
   tag?: number;
   /** Milkor MGL sticky bomb: adheres to world geometry or struck enemies and awaits manual/swap detonation. */
   sticky?: boolean;
+  /** Lance plasma ball mod: 'arc' zaps nearby enemies in flight; 'implosion' opens a gravity vortex on impact. */
+  lanceMod?: 'arc' | 'implosion';
   /** Modeled aerial gravity bomb (Mk-82 / Mk-84 HE or BLU-27 napalm canister) with positional falling whistle. */
   bomb?: boolean;
   /** Incendiary BLU-27 napalm warhead: spreads a wide carpet of persistent burning napalm patches on impact. */

@@ -905,6 +905,43 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 550, wave: 5,
     lore: 'A right-flank laser aiming module mounted on the SHEAR\'s outer chassis, clear of the moving barrel and cutting sight-raise time by thirty percent.',
   },
+  // The Lance's nine mods (weapons/lanceMods.ts). Every lock lands at wave 8 or 9 of Endless Humans (including Office) through `lockWave`.
+  lanceScope: {
+    price: 1400, wave: 16,
+    lore: 'A four-power railgun optic mounted on the Lance\'s upper bridge. Right-click aims down the glass and Shift holds your breath; Procurement notes that the beam still does not bend around corners.',
+  },
+  lanceOvercharge: {
+    price: 2500, wave: 18,
+    lore: 'Twin dorsal over-voltage banks that push a full beam into an orbital-class third stage. Holding it past capacity triggers an automatic thermal vent and a brief lockout so the operator remains countable.',
+  },
+  lanceQuickCap: {
+    price: 1800, wave: 16,
+    lore: 'Low-impedance charging rails that cut full charge from 1.3 seconds to 0.8, at the cost of one fewer wall on a rail shot. Procurement advises choosing rooms with thinner walls.',
+  },
+  lancePrism: {
+    price: 2400, wave: 18,
+    lore: 'A precision beryllium beam splitter bolted across the emitter. A full charge leaves as three beams in a fixed narrow fan, tripling the paperwork per corridor.',
+  },
+  lanceStorage: {
+    price: 1700, wave: 17,
+    lore: 'A side-mounted capacitive storage cell. Reach full charge, release to bank it for six seconds while you dash, slide or run a wall, and press the trigger whenever the angle improves.',
+  },
+  lanceRapid: {
+    price: 1600, wave: 16,
+    lore: 'A high-frequency plasma injector that cycles ball shots at roughly twice the issued rate. Stacks with any ball payload; the Council bills the extra cells automatically.',
+  },
+  lanceSticky: {
+    price: 1900, wave: 17,
+    lore: 'Adhesive containment shells for the Lance\'s plasma balls. Each ball latches onto whatever it meets—wall, vehicle, or passing limb—and pops a second later in a neat plasma burst.',
+  },
+  lanceArc: {
+    price: 2000, wave: 17,
+    lore: 'Unshielded magnetic plasma balls that discharge arcs of lightning into every nearby recipient as they pass. Not recommended near sensitive electronics, or anyone standing near them.',
+  },
+  lanceImplosion: {
+    price: 2200, wave: 18,
+    lore: 'Collapsed-field plasma balls that open a brief gravity vortex on impact, gathering nearby personnel and loose remains into one tidy pile before popping them back out. Procurement has requested video.',
+  },
 };
 
 export const modWares = (contract: ContractId): Readonly<Record<ModId, Ware>> =>

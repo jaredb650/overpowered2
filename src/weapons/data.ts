@@ -10,6 +10,7 @@ import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
 import type { QuiverFit } from './quiverMods';
+import type { LanceFit } from './lanceMods';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -205,6 +206,8 @@ export interface WeaponDef {
   cluster?: boolean;
   /** The Quiver's fitted parts: warhead, pod, bus, seeker, motor, trigger, helix charge (quiverMods.ts). Unset is the plain launcher. */
   quiver?: QuiverFit;
+  /** The Lance's fitted mods (lanceMods.ts): scope, capacitor, prism, storage, rapid cycler, and ball payload. */
+  lance?: LanceFit;
   /** Riot shield fitted on a pistol (blocks frontal fire, replaces ADS with bash, excludes akimbo). */
   shield?: boolean;
   /** Microwave emitter stream (Autoclave: narrow cone heating enemies until they burst). */

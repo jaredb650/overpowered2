@@ -246,6 +246,33 @@ export const weapons = [
     s.at(0.03, () => zap(s, 1.35, 0.55, s.r(110, 150)));
     s.at(0.14, () => s.grains(1.8, t => 140 * (1 - t / 1.8) + 12, 0.0016, t => 0.9 - t * 0.45).hp(2600).out(0.65));
   }),
+  // Overcharge Capacitor thermal vent: pressurized plasma hiss dumping out of the side gills + lockout relay clunk.
+  r('lance_vent', { dur: 1.15, mix: 'gun', over: { volume: 0.72 }, expect: { attackMs: [0, 12] } }, s => {
+    click(s, 1200, 0.8, 0.012);
+    s.osc('sawtooth', [[0, 1800], [0.18, 420], [0.95, 110]], 1.0).lp(2600).env(perc(0.9, 0.7, 0.004)).out(0.55);
+    s.noise('white', 1.05).bp([[0, 3200], [0.5, 1400], [1.0, 620]], 1.6).env([[0, 0.001], [0.02, 1], [0.45, 0.65], [1.05, 0.001]]).drive(2.2).out(0.95);
+    s.at(0.05, () => zap(s, 0.4, 0.35, 95));
+  }),
+  // Arc Ball lightning zap: crisp high-voltage snap jumping off a flying plasma ball into nearby targets.
+  r('lance_arc', { dur: 0.24, n: 3, mix: 'gun', over: { volume: 0.48, maxVoices: 6, near: 12, far: 90 }, expect: { attackMs: [0, 8] } }, s => {
+    zap(s, 0.19, 0.85, s.r(140, 210));
+    s.noise('white', 0.05).hp(3200).env(perc(0.03, 0.8, 0.0003)).drive(4).out(0.75);
+    s.osc('triangle', [[0, s.r(2600, 3400)], [0.09, s.r(780, 1100)]], 0.11).env(perc(0.09, 0.55, 0.001)).out(0.5);
+  }),
+  // Implosion Ball suction phase: rising harmonic gravity vacuum whoosh pulling enemies and bodies inward.
+  r('lance_implode_pull', { dur: 0.9, mix: 'gun', over: { volume: 0.68, maxVoices: 5, near: 16, far: 130 }, expect: { centroid: [180, 4500] } }, s => {
+    s.osc('sine', [[0, 72], [0.55, 165], [0.85, 420]], 0.88).drive(2.0).env([[0, 0.01], [0.2, 0.55], [0.8, 1.0], [0.88, 0.01]]).out(0.85);
+    s.osc('triangle', [[0, 220], [0.6, 520], [0.85, 1180]], 0.88).detune(s.lfo(14, 35)).lp(2400).env([[0, 0.005], [0.35, 0.45], [0.82, 0.9], [0.88, 0.005]]).out(0.5);
+    s.noise('pink', 0.86).bp([[0, 320], [0.65, 1200], [0.85, 2900]], 2.2).env([[0, 0.01], [0.3, 0.5], [0.82, 1], [0.86, 0.01]]).out(0.7);
+  }),
+  // Implosion Ball pop: tight vacuum snap followed by a juicy bouncy plasma pop flinging the pile back out.
+  r('lance_implode_pop', { dur: 0.78, mix: 'blast', over: { volume: 0.82, maxVoices: 5, near: 18, far: 180 }, expect: { attackMs: [0, 8], minSub: 0.06 } }, s => {
+    thump(s, 140, 0.22, 1.0, 2.5);
+    s.osc('sine', [[0, 480], [0.03, 125], [0.22, 46]], 0.45).drive(2.4).env(perc(0.38, 1, 0.0006)).out(0.95);
+    s.noise('white', 0.08).hp(1400).env(perc(0.04, 0.9, 0.0003)).drive(5).out(0.85);
+    s.noise('brown', 0.65).lp([[0, 1800], [0.45, 220]]).env(perc(0.55, 0.85, 0.002)).drive(1.8).out(0.8);
+    s.at(0.015, () => zap(s, 0.35, 0.45, 130));
+  }),
 
   // Trommel, the 20 mm rotary cannon on key 8. The ids are the old minigun's, and the helicopter's door gun plays them too.
   // A heavy electric drive bringing a cluster of barrels round, and a barrage of 25 a second: slow enough that every round

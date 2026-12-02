@@ -22,6 +22,8 @@ import { HOLD_BONE, HOLD_NONE, Hold, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { isGuest } from '../core/coop';
+import { ImplosionPool } from './lanceImplosion';
+import { LANCE_MODS } from './lanceMods';
 
 const MAX_PROJECTILES = 256;
 /** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
@@ -195,6 +197,10 @@ export interface Projectile {
   airburstDist: number;
   /** Cumulative distance travelled along flight path in metres (used by programmed airburst). */
   traveled: number;
+  /** Lance plasma ball mod (`lanceArc` / `lanceImplosion`), null for plain or sticky. */
+  lanceMod: 'arc' | 'implosion' | null;
+  /** Seconds until next Arc Ball zap tick. */
+  arcClock: number;
 }
 
 function createProjectile(): Projectile {
@@ -210,7 +216,7 @@ function createProjectile(): Projectile {
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
-    initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
+    initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0, lanceMod: null, arcClock: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
 }
@@ -258,10 +264,12 @@ export class Projectiles {
   };
 
   readonly wp: WpCloud;
+  readonly implosions: ImplosionPool;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
     this.wp = new WpCloud(ctx);
+    this.implosions = new ImplosionPool(ctx);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -287,6 +295,7 @@ export class Projectiles {
     for (let i = this.live.length - 1; i >= 0; i--) this.retire(i);
     this.pendingCount = 0;
     this.wp.reset();
+    this.implosions.clear();
     this.visuals.clear();
   }
 
@@ -391,6 +400,8 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.lanceMod = spec.lanceMod ?? null;
+    p.arcClock = 0;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
     p.hold.clear();
@@ -435,6 +446,8 @@ export class Projectiles {
     p.stuckBone = null;
     p.hold.clear();
     p.sticky = false;
+    p.lanceMod = null;
+    p.arcClock = 0;
     p.airburstDist = 0;
     p.traveled = 0;
     p.wp = false;
@@ -453,6 +466,7 @@ export class Projectiles {
   update(dt: number): void {
     this.drainPins();
     this.wp.update(dt);
+    this.implosions.update(dt, this.combat);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -585,6 +599,44 @@ export class Projectiles {
     }
     p.position.addScaledVector(dir, len);
     p.traveled += len;
+    if (p.lanceMod === 'arc') this.stepArcBall(p, dt);
+  }
+
+  /** Lance Arc Ball (`lanceArc`): zaps nearby living enemies in line of sight with cyan lightning as the ball flies past. */
+  private stepArcBall(p: Projectile, dt: number): void {
+    const c = this.ctx;
+    const A = LANCE_MODS.arc;
+    p.arcClock -= dt;
+    if (p.arcClock > 0) return;
+    p.arcClock += A.tick;
+    const n = c.enemies.query(p.position, A.radius, this.nearby) || 0;
+    if (n === 0) return;
+    const dmgScale = p.baseDamage / Math.max(1, TUNING.lance.ball.damage);
+    const dmg = A.damage * dmgScale;
+    let zapped = 0;
+    for (let i = 0; i < n && zapped < A.maxTargets; i++) {
+      const e = this.nearby[i]!;
+      if (!e.alive) continue;
+      this.want.subVectors(e.center, p.position);
+      const dist = this.want.length();
+      if (dist > A.radius || dist < 1e-3) continue;
+      this.want.divideScalar(dist);
+      if (c.physics.raycast(p.position, this.want, dist, CG.World)) continue;
+      c.fx.arc(p.position, e.center, 0x7ff4ff, 0.11, 0.028);
+      c.fx.sparks(e.center, UP, 4, 0x7ff4ff);
+      if (!p.cosmetic) {
+        const o = this.combat.strikeOptions('shock', p.source);
+        o.force = 2.5;
+        o.quiet = true;
+        this.combat.strike(e, e.center, UP, this.want, undefined, 'chest', dmg, o);
+      }
+      zapped++;
+    }
+    this.nearby.length = 0;
+    if (zapped > 0) {
+      c.audio.play('lance_arc', { position: p.position });
+      if (!p.cosmetic) c.hud.hitMarker('body');
+    }
   }
 
   /** Enemy team homes on the player (unless spoofed by vehicle IR flares/smoke!), player team on the closest enemy or vehicle. */
@@ -1083,12 +1135,12 @@ export class Projectiles {
     p.resting = true;
     p.age = 0;
     p.blink = 1;
-    p.life = 600;
+    p.life = p.kind === 'plasma' ? (p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse) : 600;
     p.trail = 'none';
     const out = this.w.copy(normal);
     if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
     else out.normalize();
-    const gap = p.source === 'satchel' ? 0.055 : 0.045;
+    const gap = p.kind === 'plasma' ? 0.08 : p.source === 'satchel' ? 0.055 : 0.045;
     p.position.copy(point).addScaledVector(out, gap);
     p.velocity.copy(out).multiplyScalar(0.01);
     p.stuckNormal.copy(enemy ? this.v.set(0, 0, 0) : out);
@@ -1111,7 +1163,11 @@ export class Projectiles {
     }
     // Co-op: the others' copies of it take hold of the same thing, in the same place on it.
     if (p.tag !== 0 && !p.cosmetic) this.tellHold(p, enemy);
-    if (p.source === 'satchel') {
+    if (p.kind === 'plasma') {
+      c.audio.play('lance_plasma', { position: p.position, volume: 0.55, pitch: 1.35 });
+      c.fx.sparks(point, out, 6, 0x5dff8a);
+      c.render.lights?.flash?.(p.position, 0x5dff8a, 8, 5, 0.12);
+    } else if (p.source === 'satchel') {
       p.beeps = 0;
       c.audio.play('body_thud', { position: p.position, volume: 0.65, pitch: 0.8 });
       c.audio.play('mgl_stick', { position: p.position, pitch: 0.78 });
@@ -1142,10 +1198,18 @@ export class Projectiles {
     else world.stuck(p.tag, p.position, this.v.copy(p.velocity).normalize(), 0, -1);
   }
 
-  /** Planted sticky bomb or satchel charge: goes where what it holds goes, and pulses its armed LED until remote detonation. */
+  /** Planted sticky bomb, satchel charge, or sticky plasma ball: goes where what it holds goes, and pulses until pop/detonation. */
   private stepSticky(p: Projectile, dt: number): void {
     if (!this.ride(p, dt)) return;
     p.age += dt;
+    if (p.kind === 'plasma') {
+      const fuse = p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse;
+      const frac = clamp(p.age / fuse);
+      p.blink = Math.sin(p.age * (14 + 28 * frac)) > 0 ? 1 : 0;
+      if (Math.random() < (6 + 18 * frac) * dt) this.ctx.fx.sparks(p.position, UP, 2, 0x5dff8a);
+      if (frac > 0.72 && p.blink > 0) this.ctx.render.lights?.flash?.(p.position, 0x5dff8a, 10, 6, 0.06);
+      return;
+    }
     if (p.source === 'satchel') {
       const interval = TUNING.satchel.beepInterval;
       p.blink = (p.age % interval) < 0.24 ? 1 : 0;
@@ -1226,7 +1290,7 @@ export class Projectiles {
       if (!p.cosmetic || !p.sticky || p.tag !== tag) continue;
       const c = this.ctx;
       p.resting = true;
-      p.life = 600;
+      p.life = p.kind === 'plasma' ? (p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse) + 0.5 : 600;
       p.trail = 'none';
       p.stuckBone = null;
       p.stuckNormal.set(0, 0, 0);
@@ -1394,8 +1458,12 @@ export class Projectiles {
   explode(p: Projectile, normal: THREE.Vector3 | undefined): void {
     // Co-op: the others' copy of this round ends here and now, wherever it has got to on their screens.
     if (p.tag !== 0 && !p.cosmetic) this.ctx.coop?.world?.landed(p.tag, p.position);
-    // A friend's flak, cluster, WP or napalm round bursts for the eye and the ear (stepped under `Combat.watching`).
-    if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm) return;
+    // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
+    if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
+    if (p.lanceMod === 'implosion') {
+      this.implosions.spawn(p.position, normal ?? null, p.blastDamage, p.cosmetic);
+      return;
+    }
     if (p.flak) {
       flakBurst(this.ctx, this.combat, p.position, this.v.copy(p.velocity).normalize(), p.source);
       return;
@@ -1596,14 +1664,16 @@ export class Projectiles {
           p.ringClock -= realDt;
           break;
         }
+        const sparkCol = p.lanceMod === 'implosion' ? 0xb86eff : p.lanceMod === 'arc' ? 0x7ff4ff : p.sticky ? 0x5dff8a : 0x66ccff;
+        const ringCol = p.lanceMod === 'implosion' ? 0xb86eff : p.lanceMod === 'arc' ? 0x7ff4ff : p.sticky ? 0x5dff8a : 0x59d0ff;
         for (let i = 1; i <= n; i++) {
           if (p.age < PLASMA_WAKE_AFTER) continue;
           at.lerpVectors(p.lastTrail, p.position, (i * PLASMA_WAKE) / gap);
-          fx.sparks(at, p.velocity, 3, 0x66ccff);
+          fx.sparks(at, p.velocity, 3, sparkCol);
           p.ringClock += PLASMA_WAKE;
           if (p.ringClock < PLASMA_RING) continue;
           p.ringClock = 0;
-          fx.ring(at, p.velocity, 0x59d0ff, 0.1);
+          fx.ring(at, p.velocity, ringCol, 0.1);
         }
         p.ringClock -= realDt;
         p.lastTrail.lerp(p.position, (n * PLASMA_WAKE) / gap);
@@ -1683,7 +1753,7 @@ export class Projectiles {
       const p = this.live[i]!;
       if (!p.cosmetic || p.tag !== tag) continue;
       p.position.copy(at);
-      if (p.flak || p.cluster || p.wp) {
+      if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion') {
         this.combat.watching++;
         try {
           this.explode(p, undefined);

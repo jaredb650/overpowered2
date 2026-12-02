@@ -93,7 +93,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
 };
 
 /** What a mod changes of its gun for a watcher. */
-export type ModLook = 'none' | 'report' | 'round' | 'pellets' | 'second gun' | 'light' | 'blade' | 'shell' | 'rate';
+export type ModLook = 'none' | 'report' | 'round' | 'pellets' | 'second gun' | 'light' | 'blade' | 'shell' | 'beam' | 'rate';
 
 const SIGHT = 'a sight: nothing a watcher sees';
 const MAG = 'more rounds: nothing a watcher sees';
@@ -183,6 +183,16 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   ultramagLight: { look: 'light', sees: LIGHT }, autorafficaLight: { look: 'light', sees: LIGHT },
   billhookLight: { look: 'light', sees: LIGHT }, bodkinLight: { look: 'light', sees: LIGHT },
   swordEnergy: { look: 'blade', sees: 'the blade of light: its glow, its zap on a swing, its cauterizing sparks' },
+  // The Lance's nine mods (weapons/lanceMods.ts).
+  lanceScope: { look: 'none', sees: SIGHT },
+  lanceOvercharge: { look: 'beam', sees: 'the wider magenta-white stage-3 overcharge beam, its heavier thunder, and its longer burn' },
+  lanceQuickCap: { look: 'rate', sees: 'the faster full-charge cadence and one fewer wall pierced on a rail tap' },
+  lancePrism: { look: 'beam', sees: 'three sustained beams leaving the muzzle in a fixed narrow horizontal fan' },
+  lanceStorage: { look: 'none', sees: 'the banked full-charge shot firing immediately on the next press' },
+  lanceRapid: { look: 'rate', sees: 'the faster plasma ball cadence only' },
+  lanceSticky: { look: 'shell', sees: 'the emerald plasma ball sticking to a target, vehicle or wall and popping a second later' },
+  lanceArc: { look: 'shell', sees: 'the electric cyan plasma ball firing lightning arcs at nearby enemies in flight' },
+  lanceImplosion: { look: 'shell', sees: 'the violet-cyan plasma ball opening a gravity vortex on impact that pulls bodies in and pops them back out' },
   gimletGl: { look: 'shell', sees: 'the 40 mm grenade arcing out of the launcher, with its thump' },
   sabotBrake: { look: 'rate', sees: 'the faster rate only' }, ultramagLam: { look: 'rate', sees: 'the faster rate only' },
   ultramagComp: { look: 'rate', sees: 'the faster rate only' }, gimletShort: { look: 'rate', sees: 'the faster rate only' },
@@ -378,7 +388,7 @@ export class Watcher {
     WATCHED.shots++;
     WATCHED.last = `${weapon}:${note.kind}`;
     switch (note.kind) {
-      case 'rail': case 'beam': case 'ball': case 'giant':
+      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant':
         this.lanceShot(note.kind);
         return;
       case 'hose':
@@ -528,10 +538,10 @@ export class Watcher {
   private lanceShot(shot: LanceShot): void {
     const w = WATCHED;
     if (shot === 'rail') w.rails++;
-    else if (shot === 'beam') w.beams++;
+    else if (shot === 'beam' || shot === 'overbeam') w.beams++;
     else if (shot === 'ball') w.balls++;
     else w.giants++;
-    this.lance().replay(shot);
+    this.lance().replay(shot, this.rowOf('lance'));
   }
 
   // -------------------------------------------------------------------------------------------

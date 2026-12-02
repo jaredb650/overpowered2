@@ -9,6 +9,7 @@ import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
 import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
+import { LANCE_MODS, type LanceFit } from './lanceMods';
 
 export interface ModDef {
   id: ModId;
@@ -18,7 +19,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix';
+  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
 }
@@ -173,6 +174,13 @@ function quiverMod(
   id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: QuiverFit, patch: Partial<WeaponDef> = {},
 ): ModDef {
   return { id, weapon: 'quiver', name, slot, patch, adjust: d => ({ quiver: quiverResolved({ ...d.quiver, ...part }) }) };
+}
+/**
+ * A Lance mod (lanceMods.ts has every number): sets one part of `WeaponDef.lance` in `adjust` so independent slots
+ * (sight, capacitor, barrel, mag, trigger, ball) stack cleanly on the same gun.
+ */
+function lanceMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: LanceFit, patch: Partial<WeaponDef> = {}): ModDef {
+  return { id, weapon: 'lance', name, slot, patch, adjust: d => ({ lance: { ...d.lance, ...part } }) };
 }
 const QM = QUIVER_MODS;
 /** A pod's reload, heard a push a tube (up to six): the Quiver's own cues, stretched over the pod's time. */
@@ -588,6 +596,17 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     recoil: 1.1, kick: 0.022, shake: 0.04, fovPunch: 2,
     sounds: [{ id: 'quiver_fire', pitch: 0.72, pitchJitter: 0.03 }, { id: 'rocket_fire', volume: 0.7, pitchJitter: 0.03 }],
   }),
+  // The Lance's nine mods (lanceMods.ts). Sight, capacitor (overcharge vs quick), barrel (prism), mag (storage),
+  // trigger (rapid cycler), and ball payload (sticky vs arc vs implosion) all stack across separate slots.
+  lanceScope: lanceMod('lanceScope', 'Scope', 'sight', { scope: true }, { ads: ACOG }),
+  lanceOvercharge: lanceMod('lanceOvercharge', 'Overcharge capacitor', 'capacitor', { capacitor: 'overcharge' }),
+  lanceQuickCap: lanceMod('lanceQuickCap', 'Quick capacitor', 'capacitor', { capacitor: 'quick' }),
+  lancePrism: lanceMod('lancePrism', 'Prism splitter', 'barrel', { prism: true }),
+  lanceStorage: lanceMod('lanceStorage', 'Storage cell', 'mag', { storage: true }),
+  lanceRapid: lanceMod('lanceRapid', 'Rapid cycler', 'trigger', { rapid: true }, { interval: LANCE_MODS.rapid.interval }),
+  lanceSticky: lanceMod('lanceSticky', 'Sticky plasma', 'ball', { ball: 'sticky' }),
+  lanceArc: lanceMod('lanceArc', 'Arc ball', 'ball', { ball: 'arc' }),
+  lanceImplosion: lanceMod('lanceImplosion', 'Implosion ball', 'ball', { ball: 'implosion' }),
 };
 
 export const MOD_ORDER: readonly ModId[] = [
@@ -610,6 +629,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'metalstorm40mm', 'mglSticky',
   'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette', 'quiverSix', 'quiverMicro', 'quiverMirv', 'quiverWide', 'quiverSpotter',
   'quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverOvercharge', 'quiverBraid', 'quiverAirburst', 'quiverSam',
+  'lanceScope', 'lanceOvercharge', 'lanceQuickCap', 'lancePrism', 'lanceStorage', 'lanceRapid', 'lanceSticky', 'lanceArc', 'lanceImplosion',
   ...LIGHT_GUNS.map(lightOf),
   ...LAM_GUNS.map(lamOf),
   ...AKIMBO_GUNS.map(akimboOf),

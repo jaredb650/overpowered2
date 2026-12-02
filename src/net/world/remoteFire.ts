@@ -24,6 +24,7 @@ import type { TracerKind } from '../../core/contracts';
 import { SeededRandom, randomInCone } from '../../core/math';
 import { WEAPONS } from '../../weapons/data';
 import { LANCE_LOOK } from '../../weapons/lance';
+import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
 import { ROCKET_LASER } from '../../weapons/laser';
 import { MODS } from '../../weapons/mods';
 import { STIM } from '../../progression/data';
@@ -68,7 +69,7 @@ export type LoopEvent = {
  */
 export type ProjEvent = {
   t: 'round'; slot?: number; k: string; src: string; o: Vec; v: Vec; i?: number;
-  g?: number; l?: number; fu?: number; tr?: string; sz?: number; tc?: string; x?: 1; w?: 1; fk?: 1; st?: 1; wp?: 1; cl?: 1;
+  g?: number; l?: number; fu?: number; tr?: string; sz?: number; tc?: string; x?: 1; w?: 1; fk?: 1; st?: 1; wp?: 1; cl?: 1; lm?: 1 | 2;
   ab?: number; tg?: number; q?: number[]; hx?: number[];
 };
 /** The gun a player holds and the mods fitted to it, in MOD_ORDER. `on`: bit 1 the rocket's laser sight is up. */
@@ -242,7 +243,7 @@ export class RemoteFire implements WorldModule {
     let tag = 0;
     // A round whose end the others must be told: one that goes off, and a stake, which stops in a body or flies on through
     // it by what it did to that body on this screen.
-    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky) {
+    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky || spec.lanceMod === 'implosion') {
       tag = this.nextTag = this.nextTag % 0xffff + 1;
       event.i = tag;
     }
@@ -258,6 +259,8 @@ export class RemoteFire implements WorldModule {
     if (spec.sticky) event.st = 1;
     if (spec.wp) event.wp = 1;
     if (spec.cluster) event.cl = 1;
+    if (spec.lanceMod === 'arc') event.lm = LANCE_BALL_WIRE.arc;
+    else if (spec.lanceMod === 'implosion') event.lm = LANCE_BALL_WIRE.implosion;
     if (spec.airburstDist !== undefined && spec.airburstDist > 0) event.ab = mm(spec.airburstDist);
     if (spec.turnRate) {
       event.q = [mm(spec.turnRate), mm(spec.steerDelay ?? 0), mm(spec.weave ?? 0), mm(spec.accel ?? 0), mm(spec.topSpeed ?? 0)];
@@ -409,7 +412,7 @@ export class RemoteFire implements WorldModule {
     dir.normalize();
     const note = this.note;
     const flags = finite(event.f, 0, 255) ? event.f : 0;
-    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing' ? event.k : 'gun';
+    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'overbeam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing' ? event.k : 'gun';
     note.left = (flags & 1) !== 0;
     note.alt = (flags & 2) !== 0;
     note.barrel = flags >> 2;
@@ -479,6 +482,7 @@ export class RemoteFire implements WorldModule {
     spec.sticky = event.st === 1;
     spec.wp = event.wp === 1;
     spec.cluster = event.cl === 1;
+    spec.lanceMod = event.lm === LANCE_BALL_WIRE.arc ? 'arc' : event.lm === LANCE_BALL_WIRE.implosion ? 'implosion' : undefined;
     spec.airburstDist = finite(event.ab, 0.5, 500) ? event.ab : undefined;
     const q = Array.isArray(event.q) && event.q.length === 5 && event.q.every(n => finite(n, 0, 1000)) ? event.q : null;
     spec.turnRate = q ? q[0] : undefined;

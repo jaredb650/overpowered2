@@ -378,6 +378,11 @@ export class ProjectileVisuals {
     if (p.kind !== 'bullet' && p.kind !== 'plasma') return;
     let color = this.tints.get(p);
     if (!color) this.tints.set(p, (color = new THREE.Color()));
+    if (p.kind === 'plasma') {
+      if (p.lanceMod === 'implosion') { color.setHex(0xb86eff).multiplyScalar(4.4); return; }
+      if (p.lanceMod === 'arc') { color.setHex(0x7ff4ff).multiplyScalar(4.6); return; }
+      if (p.sticky) { color.setHex(0x5dff8a).multiplyScalar(4.4); return; }
+    }
     const hex = (tracer && BULLET_TINT[tracer]) ?? (p.kind === 'plasma' ? 0x35c8ff : 0xffee60);
     color.setHex(hex).multiplyScalar(p.kind === 'plasma' ? 4 : 3.2);
   }
@@ -557,7 +562,18 @@ export class ProjectileVisuals {
       case 'plasma': {
         // The Lance's ball sets its own size. Anything else is 1.
         const k = p.size;
-        const at = this.put(L.plasma, pos, this.quat, k, 1.6 * k, k);
+        let at: number;
+        if (p.sticky && p.resting) {
+          const frac = clamp(p.age / (p.fuse > 0 ? p.fuse : 1));
+          const pulse = 1 + (p.blink > 0 ? 0.28 : -0.05) + 0.35 * frac;
+          at = this.put(L.plasma, pos, this.quat, k * pulse, k * pulse, k * pulse);
+        } else if (p.lanceMod === 'implosion') {
+          p.spin += dt * 11;
+          this.spin.setFromAxisAngle(this.dir.set(0.45, 0.78, 0.42).normalize(), p.spin);
+          at = this.put(L.plasma, pos, this.spin, k * 1.18, k * 1.18, k * 1.18);
+        } else {
+          at = this.put(L.plasma, pos, this.quat, k, 1.6 * k, k);
+        }
         if (at >= 0) L.plasma.mesh.setColorAt(at, this.tints.get(p) ?? WHITE);
         break;
       }
