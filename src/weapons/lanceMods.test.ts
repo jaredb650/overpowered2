@@ -887,8 +887,8 @@ describe('Lance mods on the test range', () => {
       expect(subOrbs.length).toBe(LANCE_MODS.combo.sticky.scatterBase);
       r.run(0.4);
       expect(r.weapons.lance.fired.combos).toBe(1); // zero recursive combos!
-      // Sub-orbs latch and pop!
-      r.run(1.5);
+      // Sub-orbs fly, latch, and pop within flight + max fuse!
+      r.run(2.4);
       expect(r.combat.projectiles.active.filter(p => p.noCombo).length).toBe(0);
     });
 

@@ -1972,6 +1972,20 @@ export class Projectiles {
       else d.set(0, -1, 0);
       this.tandemPrecursor(p, p.position, d, null);
     }
+    // Mirrored Sticky Cluster Shatter sub-orb on a co-op guest: draw & sound its cosmetic plasmaBurst locally (zero damage, zero wire).
+    if (p.cosmetic && p.noCombo && p.kind === 'plasma') {
+      const c = this.ctx;
+      const at = this.v.copy(p.position);
+      if (normal) at.addScaledVector(normal, 0.15);
+      const def = EXPLOSIONS[p.blastKind];
+      c.fx.explosion(at, { radius: p.blastRadius, kind: p.blastKind, scale: p.blastScale, normal });
+      for (let i = 0; i < def.sounds.length; i++) {
+        const s = def.sounds[i]!;
+        c.audio.play(s.id, { position: at, volume: s.volume ?? 1, pitch: s.pitch ?? 1, pitchJitter: s.pitchJitter });
+      }
+      c.physics.radialImpulse?.(at, p.blastRadius * 1.35, def.impulse * p.blastRadius);
+      return;
+    }
     // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
     if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
     if (p.lanceMod === 'implosion') {

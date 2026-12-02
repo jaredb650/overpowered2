@@ -76,6 +76,7 @@ export interface ImplosionParams {
   superCombo?: boolean;
   overcharged?: boolean;
   mirrored?: boolean;
+  noSelfBlast?: boolean;
   fxScale?: number;
 }
 
@@ -88,6 +89,7 @@ interface VortexSlot {
   superCombo: boolean;
   overcharged: boolean;
   mirrored: boolean;
+  noSelfBlast: boolean;
   pullTime: number;
   pullRadius: number;
   enemySpeed: number;
@@ -141,7 +143,7 @@ export class ImplosionPool {
   constructor(private readonly ctx: Ctx) {
     for (let i = 0; i < MAX_VORTICES; i++) {
       this.slots.push({
-        active: false, age: 0, pullTick: 0, ringTick: 0, cosmetic: false, superCombo: false, overcharged: false, mirrored: false,
+        active: false, age: 0, pullTick: 0, ringTick: 0, cosmetic: false, superCombo: false, overcharged: false, mirrored: false, noSelfBlast: false,
         pullTime: IM.pullTime, pullRadius: IM.pullRadius, enemySpeed: IM.enemySpeed, bodyPull: IM.bodyPull,
         popRadius: IM.popRadius, damage: IM.popDamage, popImpulse: IM.popImpulse, fxScale: 1.45,
         center: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), mesh: null,
@@ -190,6 +192,7 @@ export class ImplosionPool {
     slot.superCombo = params.superCombo === true;
     slot.overcharged = params.overcharged === true;
     slot.mirrored = params.mirrored === true;
+    slot.noSelfBlast = params.noSelfBlast === true;
     slot.pullTime = params.pullTime;
     slot.pullRadius = params.pullRadius;
     slot.enemySpeed = params.enemySpeed;
@@ -363,6 +366,8 @@ export class ImplosionPool {
         this.superPopSpec.damage = s.damage;
         this.superPopSpec.scale = s.fxScale;
         this.superPopSpec.mirrored = s.mirrored;
+        this.superPopSpec.selfDamage = s.noSelfBlast ? 0 : 0.15;
+        this.superPopSpec.playerPush = s.noSelfBlast ? 0 : 22;
         combat.explode(s.center, this.superPopSpec);
       } else {
         c.fx.explosion(s.center, { radius: s.popRadius, kind: 'lanceComboImplosion', scale: s.fxScale });

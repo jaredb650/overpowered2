@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
 import { EXPLOSIONS } from '../../weapons/data';
-import { clearGiantNear, lanceComboFx } from '../../weapons/lance';
+import { clearGiantNear, lanceComboFx, spawnLanceStickyScatter } from '../../weapons/lance';
 import { LANCE_MODS, type LanceComboVariant } from '../../weapons/lanceMods';
 import type { WorldContext } from './context';
 import type { Targeting } from './targeting';
@@ -149,11 +149,7 @@ export class Booms {
     const kind = value.kind as ExplosionKind;
     const def = EXPLOSIONS[kind as keyof typeof EXPLOSIONS];
     const projs = (ctx.combat as {
-      projectiles?: {
-        clearPlasmaNear?: (p: THREE.Vector3, r: number) => void;
-        implosions?: { spawnEx: (p: THREE.Vector3, n: THREE.Vector3 | null, opts: import('../../weapons/lanceImplosion').ImplosionParams) => void };
-        arcStorms?: { spawn: (p: THREE.Vector3, r: number, d: number, dmg: number, max: number, cosmetic: boolean, over: boolean) => void };
-      };
+      projectiles?: import('../../weapons/Projectiles').Projectiles;
     } | undefined)?.projectiles;
     const isLanceCombo = kind === 'lanceCombo' || kind === 'lanceComboSticky' || kind === 'lanceComboArc' || kind === 'lanceComboImplosion';
     const overCombo = (scale ?? 2.8) >= LANCE_MODS.combo.overchargeBoomScale;
@@ -178,7 +174,9 @@ export class Booms {
       lanceComboFx(ctx, at, value.radius, variant, overCombo);
       projs?.clearPlasmaNear?.(at, 7);
       clearGiantNear(at, 7);
-      if (kind === 'lanceComboArc') {
+      if (kind === 'lanceComboSticky' && projs) {
+        spawnLanceStickyScatter(projs, at, overCombo, value.radius > 14, 1, true);
+      } else if (kind === 'lanceComboArc') {
         const ac = LANCE_MODS.combo.arc;
         const stormR = ac.stormRadius * (value.radius / (16 * ac.radiusMult));
         const dur = overCombo ? ac.stormDurationOver : value.radius > 14 ? ac.stormDurationCharged : ac.stormDuration;

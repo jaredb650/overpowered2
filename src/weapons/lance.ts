@@ -621,6 +621,65 @@ export function clearGiantNear(at: THREE.Vector3, radius: number): void {
   for (const lance of ACTIVE_GIANTS) lance.clearGiantsNear(at, r2);
 }
 
+const SCATTER_BLAST: NonNullable<ProjectileSpec['explosion']> = {
+  radius: CB.sticky.scatterRadius, damage: CB.sticky.scatterDamage, kind: 'plasmaBurst', scale: 1.25, mirrored: true,
+};
+const SCATTER_PROJ: ProjectileSpec = {
+  origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'plasma', team: 'player',
+  damage: 45, source: DEF.id, trail: 'plasma', size: 0.24, lifetime: 3.0, gravity: 16,
+  sticky: true, fuse: 0.7, noCombo: true, cosmetic: false,
+};
+const SCATTER_DIR = new THREE.Vector3();
+
+function scatterHash(n: number): number {
+  const s = Math.sin(n) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+/**
+ * Sticky Cluster Shatter sub-orbs: flings 6–10 emerald sticky plasma sub-orbs radially outward along deterministic paths
+ * seeded from `at`, so host (real damage) and every co-op guest (cosmetic copy via `booms.ts`) match without extra packets.
+ */
+export function spawnLanceStickyScatter(
+  projectiles: Combat['projectiles'],
+  at: THREE.Vector3,
+  overcharged: boolean,
+  charged: boolean,
+  dmgMult: number,
+  cosmetic: boolean,
+  noSelfBlast = false,
+): void {
+  const cs = CB.sticky;
+  const count = overcharged ? cs.scatterOver : charged ? cs.scatterCharged : cs.scatterBase;
+  const seed = Math.round(at.x * 10) * 73.1 + Math.round(at.y * 10) * 31.7 + Math.round(at.z * 10) * 19.3;
+  SCATTER_BLAST.radius = cs.scatterRadius;
+  SCATTER_BLAST.damage = cs.scatterDamage * dmgMult;
+  SCATTER_BLAST.scale = overcharged ? 1.45 : 1.25;
+  SCATTER_BLAST.mirrored = true;
+  SCATTER_BLAST.selfDamage = noSelfBlast ? 0 : undefined;
+  SCATTER_BLAST.playerPush = noSelfBlast ? 0 : undefined;
+  SCATTER_PROJ.damage = 45 * dmgMult;
+  SCATTER_PROJ.explosion = SCATTER_BLAST;
+  SCATTER_PROJ.cosmetic = cosmetic;
+  SCATTER_PROJ.sticky = true;
+  SCATTER_PROJ.noCombo = true;
+  SCATTER_PROJ.lanceMod = undefined;
+  for (let i = 0; i < count; i++) {
+    const h0 = scatterHash(seed + i * 17.3 + 1.1);
+    const h1 = scatterHash(seed + i * 29.7 + 3.7);
+    const h2 = scatterHash(seed + i * 43.1 + 7.3);
+    const h3 = scatterHash(seed + i * 61.9 + 11.9);
+    const ang = (i / count) * TAU + (h0 * 0.44 - 0.22);
+    const elev = i % 2 === 0 ? (0.14 + h1 * 0.34) : (-0.2 + h1 * 0.34);
+    const cosE = Math.cos(elev);
+    SCATTER_DIR.set(Math.cos(ang) * cosE, Math.sin(elev), Math.sin(ang) * cosE).normalize();
+    SCATTER_PROJ.origin.copy(at).addScaledVector(SCATTER_DIR, 0.4);
+    SCATTER_PROJ.velocity.copy(SCATTER_DIR).multiplyScalar(cs.scatterSpeed * (0.75 + h2 * 0.47));
+    SCATTER_PROJ.fuse = cs.scatterFuseMin + h3 * (cs.scatterFuseMax - cs.scatterFuseMin);
+    projectiles.spawn(SCATTER_PROJ, 0);
+  }
+}
+
 export class Lance {
   /** 0..1, for the HUD and the viewmodel. */
   level = 0;
@@ -705,14 +764,6 @@ export class Lance {
     selfDamage: COMBO.selfDamage, playerPush: COMBO.playerPush, scale: COMBO.scale, shake: COMBO.shake, vaporize: true,
   };
   private readonly ballBlast: NonNullable<ProjectileSpec['explosion']> = { radius: T.ball.radius, damage: 0, kind: 'plasmaBurst', scale: T.ball.scale };
-  private readonly scatterBlast: NonNullable<ProjectileSpec['explosion']> = {
-    radius: CB.sticky.scatterRadius, damage: CB.sticky.scatterDamage, kind: 'plasmaBurst', scale: 1.25,
-  };
-  private readonly scatterProj: ProjectileSpec = {
-    origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'plasma', team: 'player',
-    damage: 45, source: DEF.id, trail: 'plasma', size: 0.24, lifetime: 3.0, gravity: 16,
-    sticky: true, fuse: 0.7, noCombo: true, cosmetic: false,
-  };
   private readonly comboAt = new THREE.Vector3();
   private readonly comboInfo: { variant: LanceComboVariant } = { variant: 'plain' };
   private readonly near = new THREE.Vector3();
@@ -1854,6 +1905,7 @@ export class Lance {
     const baseRadius = COMBO.radius * tier.radius;
     const baseDamage = COMBO.damage * tier.damage * dmgMult;
     const prevWatch = combat.watching;
+    const remoteOwner = prevWatch > 0;
     // On the host, a guest's beam runs via Watcher under `combat.watching > 0`. Temporarily clear watching so the
     // host-authoritative combo blast deals real damage and broadcasts the `lanceCombo*` boom to every guest.
     combat.watching = 0;
@@ -1870,7 +1922,7 @@ export class Lance {
         combat.projectiles.implosions.spawnEx(at, null, {
           pullTime, pullRadius, enemySpeed: ci.enemySpeed, bodyWake: ci.bodyWake, bodyPull: ci.bodyPull,
           popRadius, popDamage, popImpulse: ci.popImpulse, lift: 0, cosmetic: false,
-          superCombo: true, overcharged: tier.over, mirrored: true, fxScale: tier.scale,
+          superCombo: true, overcharged: tier.over, mirrored: true, noSelfBlast: remoteOwner, fxScale: tier.scale,
         });
       } else {
         const kind: ExplosionKind = variant === 'sticky' ? 'lanceComboSticky' : variant === 'arc' ? 'lanceComboArc' : 'lanceCombo';
@@ -1882,11 +1934,13 @@ export class Lance {
         this.comboBlast.damage = baseDamage * dMult;
         this.comboBlast.scale = tier.scale;
         this.comboBlast.mirrored = undefined;
+        this.comboBlast.selfDamage = remoteOwner ? 0 : COMBO.selfDamage;
+        this.comboBlast.playerPush = remoteOwner ? 0 : COMBO.playerPush;
         combat.explode(at, this.comboBlast);
         lanceComboFx(this.ctx, at, radius, variant, tier.over);
 
         if (variant === 'sticky') {
-          this.spawnStickyScatter(at, tier.over, ballTier, dmgMult);
+          spawnLanceStickyScatter(combat.projectiles, at, tier.over, ballTier !== 'tap', dmgMult, false, remoteOwner);
         } else if (variant === 'arc') {
           const ac = CB.arc;
           const stormR = ac.stormRadius * tier.radius;
@@ -1906,30 +1960,6 @@ export class Lance {
     }
   }
 
-  /** Sticky Cluster Shatter: flings `6–10` emerald sticky plasma sub-orbs radially outward (with `noCombo: true`). */
-  private spawnStickyScatter(at: THREE.Vector3, overcharged: boolean, ballTier: BallTier, dmgMult: number): void {
-    const cs = CB.sticky;
-    const count = overcharged ? cs.scatterOver : ballTier !== 'tap' ? cs.scatterCharged : cs.scatterBase;
-    const p = this.scatterProj;
-    this.scatterBlast.radius = cs.scatterRadius;
-    this.scatterBlast.damage = cs.scatterDamage * dmgMult;
-    this.scatterBlast.scale = overcharged ? 1.45 : 1.25;
-    p.damage = 45 * dmgMult;
-    p.explosion = this.scatterBlast;
-    for (let i = 0; i < count; i++) {
-      const ang = (i / count) * TAU + rand(-0.22, 0.22);
-      const elev = i % 2 === 0 ? rand(0.14, 0.48) : rand(-0.2, 0.14);
-      const cosE = Math.cos(elev);
-      this.v.set(Math.cos(ang) * cosE, Math.sin(elev), Math.sin(ang) * cosE).normalize();
-      p.origin.copy(at).addScaledVector(this.v, 0.4);
-      p.velocity.copy(this.v).multiplyScalar(cs.scatterSpeed * rand(0.75, 1.22));
-      p.fuse = rand(cs.scatterFuseMin, cs.scatterFuseMax);
-      p.sticky = true;
-      p.noCombo = true;
-      p.lanceMod = undefined;
-      this.combat.spawnProjectile(p);
-    }
-  }
 
   /**
    * True when the body stands within `radius` of the line, plus its own 0.35 m: the body is its upright axis from 0.3 m off

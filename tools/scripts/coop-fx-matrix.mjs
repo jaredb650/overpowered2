@@ -283,8 +283,8 @@ const CASES = [
   { id: 'lance-overgiant', weapon: 'lance', mods: ['lanceOvercharge'], set: { ball: true }, fire: { overcharge: true }, settle: 4200, during: 'giant',
     expect(s, w, ok) {
       ok(w.watched.giants === 1, 'the overcharged giant ball starts on the watcher', w.watched);
-      ok(w.mid?.remotes.some(r => r.giant), 'it is in flight while the shooter's flies', w.mid?.remotes);
-      ok(w.watched.giantLands === 1 && !w.remotes.some(r => r.giant), 'it detonates on the watcher when the shooter's does', { watched: w.watched, remotes: w.remotes });
+      ok(w.mid?.remotes.some(r => r.giant), 'it is in flight while the shooter\'s flies', w.mid?.remotes);
+      ok(w.watched.giantLands === 1 && !w.remotes.some(r => r.giant), 'it detonates on the watcher when the shooter\'s does', { watched: w.watched, remotes: w.remotes });
       alike(s, w, ok, { same: ['ring', 'explosion'], sounds: ['lance_giant', 'lance_nova', 'lance_giant_loop'], slack: 0.35 });
     } },
   { id: 'lance-combo-plain', weapon: 'lance', fire: { combo: 'plain' }, settle: 2200, shotAt: 220,
@@ -294,8 +294,7 @@ const CASES = [
     } },
   { id: 'lance-combo-sticky', weapon: 'lance', mods: ['lanceSticky'], fire: { combo: 'sticky' }, settle: 2800, shotAt: 220,
     expect(s, w, ok) {
-      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'ring') >= 4, 'sticky cluster shatter draws rings and blasts on the watcher', w.log.fx);
-      ok(w.drawn.round >= 6, 'sticky scatter sub-orbs replicate to the watcher', w.drawn);
+      ok(n(w.log.fx, 'explosion') >= 5 && n(w.log.fx, 'ring') >= 4, 'sticky cluster shatter and its scatter sub-orbs draw rings and blasts on the watcher', w.log.fx);
       alike(s, w, ok, { sounds: ['lance_combo'], tol: 2.5, slack: 0.5 });
     } },
   { id: 'lance-combo-arc', weapon: 'lance', mods: ['lanceArc'], dummies: 2, tough: true, fire: { combo: 'arc' }, settle: 3200, shotAt: 280,
