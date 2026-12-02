@@ -98,9 +98,10 @@ export default async function (host, { sleep, outDir }) {
     check(frames >= 5, 'Both stayed on their muscles long enough to compare', out.seen.led);
     check(apart < 0.6, 'While on its muscles the copy\'s body stands where the host\'s enemy is', out.seen.led);
     check(low > 0.6 && !wentDown, 'The copy stayed on its feet and neither was downed', out.seen.led);
-    const hostBack = await until(() => body(host, man), h => h && !h.gore, sleep, 9000);
+    // (Gore hands it back in its own update, and the enemy's flag goes on the enemies' next: both, or it is caught between.)
+    const hostBack = await until(() => body(host, man), h => h && !h.gore && !h.physical, sleep, 9000);
     check(hostBack && !hostBack.gore && !hostBack.downed && !hostBack.physical, 'The host\'s enemy was handed back standing', hostBack);
-    const guestBack = await until(() => body(guest, man), g => g && !g.gore, sleep, 6000);
+    const guestBack = await until(() => body(guest, man), g => g && !g.gore && !g.physical, sleep, 6000);
     check(guestBack && !guestBack.gore && !guestBack.downed && guestBack.hips[1] > 0.6, 'The guest\'s copy was handed back standing', guestBack);
     await sleep(1200);
     const [there, here] = [await body(host, man), await body(guest, man)];
