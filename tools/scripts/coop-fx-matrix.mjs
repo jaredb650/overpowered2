@@ -296,6 +296,63 @@ const CASES = [
       ok(n(w.log.fx, 'beam') >= 5, `their laser line is drawn while the sight is up (${n(s.log.fx, 'beam')} frames and ${n(w.log.fx, 'beam')})`, n(w.log.fx, 'beam'));
     } }) },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
+  { id: 'quiver-cluster', weapon: 'quiver', mods: ['quiverCluster'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every cluster missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2, `standoff pop rings drawn on watcher (${n(w.log.fx, 'ring')})`, w.log.fx);
+      ok(n(w.log.fx, 'explosion') >= 6, `bomblet explosions ripple on watcher (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-tandem', weapon: 'quiver', mods: ['quiverTandem'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3600, shotAt: 1050,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every tandem missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'tracer') >= 6 && n(w.log.fx, 'sparks') >= 2, `copper-white AP jet tracers and spall sparks drawn on watcher (${n(w.log.fx, 'tracer')} tracers, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
+    } },
+  { id: 'quiver-flechette', weapon: 'quiver', mods: ['quiverFlechette'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 2800, shotAt: 850,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every flechette missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2 && n(w.log.fx, 'tracer') >= 20, `canister pop and dart cone tracers drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'tracer')} tracers)`, w.log.fx);
+    } },
+  { id: 'quiver-fuse', weapon: 'quiver', mods: ['quiverFuse'], dummies: 1, tough: true, fire: { hold: 450 }, settle: 3800, shotAt: 1100,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every delayed-fuse missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 2, `delayed blasts detonate on watcher (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-micro', weapon: 'quiver', mods: ['quiverMicro'], fire: { hold: 700 }, settle: 2800, shotAt: 450,
+    expect: launcher({ tol: 3, more(s, w, ok) {
+      ok(s.sent.round >= 6, `full-auto micro stream launches rapid salvo (${s.sent.round} rounds)`, s.sent);
+    } }) },
+  { id: 'quiver-sam', weapon: 'quiver', mods: ['quiverSam'], set: { mag: 1 }, fire: { hold: 350 }, settle: 2600, shotAt: 450,
+    expect: launcher({ tol: 3, more(s, w, ok) {
+      ok(s.sent.round === 1, `SAM fires one big missile (${s.sent.round})`, s.sent);
+    } }) },
+  { id: 'quiver-mirv', weapon: 'quiver', mods: ['quiverMirv'], dummies: 1, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every MIRV bus arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2 && n(w.log.fx, 'explosion') >= 6, `MIRV split rings and converging child blasts drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'explosion')} blasts)`, w.log.fx);
+    } },
+  { id: 'quiver-braid', weapon: 'quiver', mods: ['quiverBraid'], action: 'aim', fire: { tap: 80 }, settle: 3000, shotAt: 650,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every braided missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1, `braided breaching blast drawn on watcher (${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-airburst', weapon: 'quiver', mods: ['quiverAirburst'], action: 'aim', fire: { tap: 80 }, settle: 3000, shotAt: 650,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every airburst missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'tracer') >= 16, `overhead airburst shrapnel tracers drawn on watcher (${n(w.log.fx, 'tracer')})`, w.log.fx);
+    } },
+  { id: 'quiver-spotter', weapon: 'quiver', mods: ['quiverSpotter', 'quiverSix'], dummies: 2, tough: true, fire: { hold: 900 }, settle: 3400, shotAt: 700,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 6, `six-tube salvo arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.drawn.loop >= 1, `spotter paint synced to watcher (${w.drawn.loop} loop events)`, w.drawn);
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+    } },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'sabot-raufoss', weapon: 'sabot', mods: ['raufoss'], fire: { tap: 80 }, settle: 900, shotAt: 120,
     expect(s, w, ok) {
