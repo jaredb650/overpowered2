@@ -1,7 +1,8 @@
 /**
- * Talking to TIAMAT (`TiamatTalk`): stand close, look at him, and a `[E] TALK · HOLD [E] ORDER` prompt shows on him. A tap
+ * Talking to TIAMAT (`TiamatTalk`): stand close, look at him, and a `[E] TALK` prompt shows on him. A tap
  * gets a voiced answer picked by the moment (mid-fight, hurt, just wrecked a crowd, just shot by you, calm; pressing again and
- * again annoys him). A hold is the player trying to give him an order: he is the superior, so he refuses, loudly.
+ * again annoys him). The prompt never offers orders (he takes none), but holding E is a hidden joke: the player trying to give
+ * him an order gets one of his refusals, loudly.
  *
  * Lowest priority on the key: the prompt hides, and E does nothing here, whenever any other `[E]` prompt is on the HUD
  * (vehicles, guns, prisoners, revives, pods, squad orders...), while the player is in a seat, downed or dead, or after his
@@ -159,8 +160,9 @@ export class TiamatTalk {
       this.holding = -1;
       return;
     }
+    // Squad allies near own the held E (their orders), so the hidden order joke is only for when none are close.
     const canOrder = !this.squadNear(player.position);
-    this.setPrompt(canOrder ? `[${key}] TALK · HOLD [${key}] ORDER` : `[${key}] TALK`);
+    this.setPrompt(`[${key}] TALK`);
 
     if (input.pressed('interact')) {
       this.holding = 0;

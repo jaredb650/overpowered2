@@ -10,6 +10,7 @@ import {
   TIAMAT_COMBAT_KINDS,
   TIAMAT_LINES,
   TIAMAT_SUBJECTS,
+  TIAMAT_TEXT_ONLY_LINES,
   TIAMAT_TALK_KINDS,
   TIAMAT_TALK_LINES,
   TiamatLinePicker,
@@ -19,7 +20,7 @@ import {
   type TiamatLineKind,
   type TiamatSubject,
 } from './lines';
-import { TIAMAT_CHAT_EARSHOT, TIAMAT_GAP, TIAMAT_KIND_COOLDOWN, TIAMAT_PRIORITY, TiamatRadio, tiamatAttenuation } from './radio';
+import { TIAMAT_CHAT_EARSHOT, TIAMAT_GAP, TALK_LOOK_AFTER, TIAMAT_KIND_COOLDOWN, TIAMAT_PRIORITY, TiamatRadio, tiamatAttenuation, tiamatLineSeconds } from './radio';
 import { tiamatSubjectOfDrive, tiamatSubjectOfEnemy, tiamatSubjectOfVehicleKind } from './subjects';
 import { ORDER_HOLD, otherInteractPrompt, TALK_RANGE, tiamatInTalkReach, tiamatTalkKind } from './talk';
 
@@ -74,14 +75,42 @@ describe('TIAMAT line bank', () => {
     expect(tiamatPool('grudge', 'sniper').every(l => l.subject === 'sniper')).toBe(true);
   });
 
-  it('has a voiced clip in the manifest for every line', () => {
+  it('has a voiced clip in the manifest for every line, except the listed text-only ones', () => {
     const dir = path.resolve(__dirname, '../../../public/audio/voice');
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as { clips: string[] };
     const clips = new Set(manifest.clips);
+    const pending = new Set(TIAMAT_TEXT_ONLY_LINES.map(l => l.id));
     for (const l of TIAMAT_LINES) {
+      if (pending.has(l.id)) continue;
       expect(clips.has(l.id), `manifest: ${l.id}`).toBe(true);
       expect(fs.existsSync(path.join(dir, `${l.id}.mp3`)), `file: ${l.id}`).toBe(true);
     }
+    // A flagged line must really lack a clip: once voiced, drop the flag.
+    for (const id of pending) expect(clips.has(id), `voiced but still textOnly: ${id}`).toBe(false);
+  });
+
+  it('lists exactly the text-only lines in docs/notes/tiamat-pending-voice.md', () => {
+    const doc = fs.readFileSync(path.resolve(__dirname, '../../../docs/notes/tiamat-pending-voice.md'), 'utf8');
+    const listed = [...doc.matchAll(/`(tiamat\.[a-z_.0-9]+)`/g)].map(m => m[1]!);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect([...listed].sort()).toEqual(TIAMAT_TEXT_ONLY_LINES.map(l => l.id).sort());
+  });
+
+  it('has 8 to 12 lines for each new kind, with the rocket subjects', () => {
+    const newKinds: TiamatLineKind[] = [
+      'rocket_block', 'rocket_catch', 'rocket_return', 'rage', 'jet_swat', 'jet_swat_miss', 'idle_sit', 'idle_kick', 'idle_clean',
+    ];
+    for (const k of newKinds) {
+      const n = TIAMAT_LINES.filter(l => l.kind === k).length;
+      expect(n, k).toBeGreaterThanOrEqual(8);
+      expect(n, k).toBeLessThanOrEqual(12);
+    }
+    for (const k of ['rocket_block', 'rocket_catch', 'rocket_return'] as const) {
+      for (const s of ['rocketeer', 'tank', 'heli', 'jet', 'player'] as const) expect(tiamatHasTargeted(k, s), `${k}.${s}`).toBe(true);
+    }
+    expect(TIAMAT_PRIORITY.rage).toBe(3);
+    expect(TIAMAT_PRIORITY.jet_swat).toBe(3);
+    for (const k of ['idle_sit', 'idle_kick', 'idle_clean'] as const) expect(TIAMAT_PRIORITY[k]).toBe(1);
   });
 
   it('never repeats a line back to back, and deals a whole pool before repeating', () => {
@@ -250,6 +279,23 @@ describe('TIAMAT radio: one voice, priorities, gap, cooldowns', () => {
     expect(tiamatAttenuation(151)).toBe(0);
   });
 
+  it('never lets an idle antic cut in on anything, and rage jumps the queue', () => {
+    const w = makeWorld();
+    w.deploy();
+    expect(w.radio.bark('minigun', w.at)).not.toBeNull();
+    expect(w.radio.bark('idle_kick', w.at)).toBeNull();
+    expect(w.radio.bark('idle_sit', w.at)).toBeNull();
+    w.step(3);
+    // A text-only idle line still shows as a subtitle (comms feed) once he is quiet.
+    w.step(6);
+    const n = w.comms.length;
+    expect(w.radio.bark('idle_clean', w.at)).not.toBeNull();
+    expect(w.comms.length).toBe(n + 1);
+    // Banter-level: an ordinary combat bark cuts it short, it cuts nothing.
+    expect(w.radio.bark('rocket_block', w.at, false, 'tank')).not.toBeNull();
+    expect(w.radio.bark('idle_kick', w.at)).toBeNull();
+  });
+
   it('is silent after his death line until he deploys again', () => {
     const w = makeWorld();
     w.deploy();
@@ -317,6 +363,34 @@ describe('TIAMAT banter', () => {
   });
 });
 
+describe('TIAMAT talk look-at', () => {
+  it('looks at the player who talked to him while he answers and for 1.5 s after, else null', () => {
+    const w = makeWorld();
+    w.deploy();
+    expect(w.radio.talkLookPoint()).toBeNull();
+    w.ctx.player.position.set(0, 0, -5);
+    (w.ctx.player.eye as THREE.Vector3).set(0, 1.7, -5);
+    w.keys.pressed = true;
+    w.keys.down = true;
+    w.step(0.05);
+    w.keys.down = false;
+    w.step(0.05);
+    const first = w.radio.talkLookPoint();
+    expect(first).not.toBeNull();
+    expect(first!.y).toBeCloseTo(1.7);
+    expect(w.radio.talkLookPoint()).toBe(first); // one reused vector
+    const said = tiamatLineSeconds(w.comms[0]!);
+    w.step(said + TALK_LOOK_AFTER - 0.5);
+    expect(w.radio.talkLookPoint()).not.toBeNull();
+    w.step(0.7);
+    expect(w.radio.talkLookPoint()).toBeNull();
+    // Barks that are not talk answers do not turn his head.
+    w.step(5);
+    w.radio.bark('kill', w.at);
+    expect(w.radio.talkLookPoint()).toBeNull();
+  });
+});
+
 describe('TIAMAT talk', () => {
   it('needs the player close and looking at him', () => {
     const at = new THREE.Vector3(0, 0, 0);
@@ -356,7 +430,7 @@ describe('TIAMAT talk', () => {
     (w.ctx.player.eye as THREE.Vector3).set(0, 1.7, -5);
     w.step(0.1);
     const mine = w.markers.find(m => m.live && m.labelText.includes('TALK'));
-    expect(mine?.labelText).toBe('[E] TALK · HOLD [E] ORDER');
+    expect(mine?.labelText).toBe('[E] TALK'); // never advertises orders
 
     // Tap: a calm answer.
     w.keys.pressed = true;

@@ -226,7 +226,7 @@ mission/voice tests to verify.)*
 
 ## TIAMAT's voice (ally bark bank, `src/allies/tiamat/`)
 
-TIAMAT (the Council's ogre-robot warlord ally) has his own bank of **397 voiced lines** in `src/allies/tiamat/lines.ts`, separate
+TIAMAT (the Council's ogre-robot warlord ally) has his own bank of **397 voiced lines plus 100 text-only ones** (the 2026-12 upgrade, see below) in `src/allies/tiamat/lines.ts`, separate
 from his Desert Raid mission lines (`mission.desert_raid.tiamat.*`). Voice: saved Breeze voice **`desert_tiamat`**.
 
 | Group | Lines | Who says it | What |
@@ -250,8 +250,9 @@ plus 50 s per unit type, idle 45 s). Banter starts 6 s after he deploys. This re
 **Loud and far.** Proximity voice and chat out to **150 m** (was 65 m): full volume to 22 m, then a slow curve (about half at
 95 m, a quarter at 135 m). Gain 1.4 on the voice bus (was 1.45 on clips about 2 dB quieter).
 
-**Talking to him (`talk.ts`).** Within 6.5 m (flat, from his centre) and looking at him (within ~55 degrees): `[E] TALK · HOLD
-[E] ORDER` on him (`[E] TALK` alone when squad allies are within 20 m, whose orders own the held E). E is his only when no other
+**Talking to him (`talk.ts`).** Within 6.5 m (flat, from his centre) and looking at him (within ~55 degrees): `[E] TALK` on
+him, always (he takes no orders, so the prompt never offers them). Holding E is a hidden joke: it still gets one of his 10 order
+refusals (unless squad allies are within 20 m, whose orders own the held E). E is his only when no other
 `[E]` prompt is on the HUD (vehicles, guns, prisoners, revives, pods, squad) and the player is not seated, downed or dead.
 Pool by the moment: order > pestered (3 presses in 10 s) > shot by the player in the last 20 s > hurt > mid-fight > 4+ kills of
 his in 20 s > calm.
@@ -264,3 +265,17 @@ requests at once, retry on 409. Then ffmpeg: trim lead and tail silence (`silenc
 (voiced earlier) kept their takes and were only trimmed and re-levelled. Result: every clip -16.3 to -16.6 LUFS, peaks at or under
 -1.1 dBFS, 0.65 to 8.2 s, 26 minutes in all. Ids are in `public/audio/voice/manifest.json`; `src/allies/tiamat/voice.test.ts`
 fails if a line has no clip.
+
+**The upgrade lines (text only).** New kinds: `rocket_block`, `rocket_catch`, `rocket_return` (subjects `rocketeer`, `tank`, `heli`,
+`jet`, `player`: the player's own rockets, which he catches and throws at the enemy), `rage`, `jet_swat`, `jet_swat_miss`
+(combat group, 12/12/12/12/12/10 lines) and `idle_sit`, `idle_kick`, `idle_clean` (banter group, 10 each). The controller barks
+them with `radio.bark(kind, origin, force, subject)`. Priorities: `rage` and `jet_swat` 3 (urgent), `jet_swat_miss` and
+`rocket_*` 2, `idle_*` 1 (they never cut in on anything). Cooldowns: rocket_* 6 s, rage 25 s, jet_swat(_miss) 8 s, idle_* 20 s.
+These 100 lines carry `textOnly: true`: the radio shows them as subtitles / comms text and never fetches audio. They are listed
+in `docs/notes/tiamat-pending-voice.md`, and `voice.test.ts` requires that list to match the flags exactly and every other line to
+have a clip. **To voice them** (owner's approval first, Breeze TTS 2 running): `node tools/scripts/tiamat-voice-gen.mjs`
+voices only the lines missing from the manifest, levels them as above, copies them into `public/audio/voice/` and adds them to
+the manifest; `--dry-run` lists them and touches nothing, `--only <text>` and `--force` narrow and redo. Then remove the flags.
+
+**Looking at who talks.** `radio.talkLookPoint()` returns the head (eye) position of the player he is answering, from a talk
+answer until 1.5 s after it ends, else `null` (one reused vector, copy it). `controller.ts` turns his head and eyes to it.

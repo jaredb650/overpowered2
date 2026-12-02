@@ -32,7 +32,13 @@ export type TiamatCombatKind =
   | 'car_miss'
   | 'anti_jet'
   | 'aircraft_spotted'
-  | 'player_shot';
+  | 'player_shot'
+  | 'rocket_block'
+  | 'rocket_catch'
+  | 'rocket_return'
+  | 'rage'
+  | 'jet_swat'
+  | 'jet_swat_miss';
 
 /** Kinds he says about what goes on around him (banter.ts). */
 export type TiamatBanterKind =
@@ -56,7 +62,10 @@ export type TiamatBanterKind =
   | 'lull'
   | 'wave_start'
   | 'wave_clear'
-  | 'idle';
+  | 'idle'
+  | 'idle_sit'
+  | 'idle_kick'
+  | 'idle_clean';
 
 /** His answers when the player presses E at him (talk.ts). */
 export type TiamatTalkKind =
@@ -93,12 +102,12 @@ export const TIAMAT_SUBJECTS: readonly TiamatSubject[] = [
 export const TIAMAT_COMBAT_KINDS: readonly TiamatCombatKind[] = [
   'deploy', 'death', 'eyebeam', 'throw', 'melee', 'vehicle', 'howitzer', 'minigun', 'kill', 'shield_up', 'shield_bash',
   'shield_down', 'hurt', 'low_health', 'grudge', 'revenge', 'car_throw', 'car_hit_air', 'car_miss', 'anti_jet',
-  'aircraft_spotted', 'player_shot',
+  'aircraft_spotted', 'player_shot', 'rocket_block', 'rocket_catch', 'rocket_return', 'rage', 'jet_swat', 'jet_swat_miss',
 ];
 export const TIAMAT_BANTER_KINDS: readonly TiamatBanterKind[] = [
   'spot', 'flee', 'surrender', 'cower', 'execute', 'player_multikill', 'player_down', 'player_vehicle', 'player_frame',
   'airstrike', 'warthog', 'ac130', 'nuke', 'callin', 'callin_close', 'aircraft_down', 'kill_steal', 'lull', 'wave_start',
-  'wave_clear', 'idle',
+  'wave_clear', 'idle', 'idle_sit', 'idle_kick', 'idle_clean',
 ];
 export const TIAMAT_TALK_KINDS: readonly TiamatTalkKind[] = [
   'talk_calm', 'talk_fight', 'talk_hurt', 'talk_wrecked', 'talk_shot', 'talk_annoyed', 'talk_order',
@@ -113,6 +122,12 @@ export interface TiamatLine {
   readonly cue: string;
   /** Optional target: `bark(kind, origin, force, subject)` prefers lines whose subject matches. */
   readonly subject?: TiamatSubject;
+  /**
+   * True while the line has no recorded clip yet: subtitles and the comms feed only, no audio is fetched. Every such
+   * line is listed in `docs/notes/tiamat-pending-voice.md`; `voice.test.ts` keeps the two in step. Remove the flag when
+   * the clip is in `public/audio/voice/manifest.json`.
+   */
+  readonly textOnly?: true;
 }
 
 // ---- Delivery cues (Breeze `instruction`) ------------------------------------------------------------------------------
@@ -629,8 +644,157 @@ export const TIAMAT_TALK_LINES: readonly TiamatLine[] = [
   ]),
 ];
 
+
+// =========================================================================================================================
+// THE UPGRADE: rockets, rage, jets, loafing about. Text only until the clips are recorded (`textOnly`, see TiamatLine).
+// =========================================================================================================================
+const DELIGHT = 'booming gleeful warlord, delighted showing off, loud';
+const AFFRONT = 'booming outraged warlord, personally offended, loud';
+const SLOPPY = 'lazy booming warlord muttering to himself, relaxed and amused, medium loudness';
+
+/** Marks lines as not yet voiced. */
+const textOnly = (lines: readonly TiamatLine[]): TiamatLine[] => lines.map(l => ({ ...l, textOnly: true as const }));
+
+export const TIAMAT_UPGRADE_COMBAT_LINES: readonly TiamatLine[] = textOnly([
+  // ---- Blocking a rocket with the tower shield ----
+  ...C('rocket_block', null, 'smug', DELIGHT, [
+    'Rocket? Meet wall!',
+    'Boom! On my shield! Tickles!',
+    'Is that all? I have been hit harder by paperwork!',
+    'Shield: one. Rocket: zero!',
+  ]),
+  ...C('rocket_block', 'rocketeer', 'smug', SCORN, ['Rocket man! You spent your one rocket on my shield!', 'You aimed at TIAMAT? Bold. Wrong, but bold!']),
+  ...C('rocket_block', 'tank', 'smug', SCORN, ['Tank shell on the shield! Try a bigger one!', 'A cannon ball! Cute! Dented the paint, no more!']),
+  ...C('rocket_block', 'heli', 'irritated', SKY, ['Helicopter rockets! Bounce off, rotor-pig!']),
+  ...C('rocket_block', 'jet', 'irritated', SKY, ['Jet missile! On my shield! Come back and try again!']),
+  ...C('rocket_block', 'player', 'irritated', AFFRONT, ['Your rocket, little contractor?! On my shield?! Aim at THEM!', 'Friendly rocket on the wall! Watch where you point that tube!']),
+
+  // ---- Catching one in the siege claw ----
+  ...C('rocket_catch', null, 'cracked', DELIGHT, [
+    'Got it! Hold still, little rocket!',
+    'Caught! Look, I am holding a bomb!',
+    'Mine now! Thank you for the gift!',
+    'Ha! In the claw!',
+  ]),
+  ...C('rocket_catch', 'rocketeer', 'smug', GLEE, ['Rocket man, you threw me a present!', 'Caught your rocket! Do you want it back? You will get it back!']),
+  ...C('rocket_catch', 'tank', 'cracked', GLEE, ['A tank shell! In my hand! Ha ha ha!', 'I am holding a tank shell! Tell no one how heavy it is!']),
+  ...C('rocket_catch', 'heli', 'cracked', SKY, ['Snatched from the sky! Rotor-pig, your rocket is mine!']),
+  ...C('rocket_catch', 'jet', 'cracked', SKY, ['A jet missile! Caught like a ball! Come here, jet!']),
+  ...C('rocket_catch', 'player', 'smug', DELIGHT, ['Your rocket! I will use it better than you!', 'Little contractor, I caught your rocket! Do you see how good I am?']),
+
+  // ---- Throwing it back ----
+  ...C('rocket_return', null, 'cracked', ROAR, [
+    'Return to sender!',
+    'Special delivery! Postage paid!',
+    'Take it back! I do not accept gifts!',
+    'Your rocket! Catch!',
+  ]),
+  ...C('rocket_return', 'rocketeer', 'smug', GLEE, ['Rocket man! Here is your rocket! Open it!']),
+  ...C('rocket_return', 'tank', 'cracked', GLEE, ['Tank! Eat your own shell!']),
+  ...C('rocket_return', 'heli', 'cracked', SKY, ['Helicopter! Your own rocket! Fall down!', 'Back up the sky it goes! Burn, rotor-pig!']),
+  ...C('rocket_return', 'jet', 'cracked', SKY, ['Jet! Your missile is coming back for you!', 'Fast jet, faster rocket! Goodbye!']),
+  ...C('rocket_return', 'player', 'smug', DELIGHT, ['Your rocket, thrown better! Watch and learn!', 'Contractor! I improved your rocket! It has arms now!']),
+
+  // ---- Rage ----
+  ...C('rage', null, 'cracked', 'screaming apocalyptic warlord rage, voice cracking and booming, deafening', [
+    'ENOUGH! Now I am ANGRY!',
+    'You wanted TIAMAT? Now you get ALL of TIAMAT!',
+    'Warnings off! Safeties off! EVERYTHING off!',
+    'I was holding back! I was being NICE!',
+    'No more shield! No more mercy! No more PATIENCE!',
+    'My chassis is broken! So is my temper! RUN!',
+    'RED! EVERYTHING IS RED! I LOVE IT!',
+    'I will tear this whole sector out by the roots!',
+    'Come closer! I want to be the last thing you see!',
+    'Rage mode! There is no off switch! I checked!',
+    'Fear me properly this time!',
+    'The Council built me for this! Hold on, little contractor, it gets loud!',
+  ]),
+
+  // ---- Leaping at a low jet ----
+  ...C('jet_swat', null, 'cracked', SKY, [
+    'Come down from there!',
+    'Too low, jet! Got you!',
+    'Caught the sky coward! Crunch!',
+    'You flew in MY airspace! Gotcha!',
+    'Jet in the claw! Look at it wriggle!',
+    'Eat dirt, jet! Eat all of it!',
+    'I can jump, little jet! Nobody told you I could jump!',
+    'Fast? Not fast enough! SLAM!',
+    'Falling out of the sky! My favourite weather!',
+    'One jet, torn out of the clouds! Applause!',
+    'Hands off the sky! It is mine!',
+    'Who is scared now, jet?!',
+  ]),
+  ...C('jet_swat_miss', null, 'irritated', SKY, [
+    'Missed! The jet was too fast! Cowardly flying!',
+    'Come back! I was not finished!',
+    'Hold still, jet! You are ruining my jump!',
+    'That landing was deliberate! Ignore it!',
+    'Bah! My knees! Cheating jet!',
+    'Too high! I meant to miss! Mostly!',
+    'Do not laugh, contractor! He cheated!',
+    'Next time you do not get away! Next time!',
+    'Hit the ground instead! Rude ground!',
+    'Fast little sky coward! I will remember the stripes on your wings!',
+  ]),
+]);
+
+export const TIAMAT_UPGRADE_BANTER_LINES: readonly TiamatLine[] = textOnly([
+  // ---- Sitting on a wreck between waves ----
+  ...B('idle_sit', null, 'smug', SLOPPY, [
+    'This wreck is my throne. The Salt King had a plane, I have a truck.',
+    'Sit. Rest. Ignore the oil dripping on my leg.',
+    'Good wreck. Very sturdy. Someone did a nice job destroying it.',
+    'A king needs a seat. The seat does not need to be good.',
+    'Do not tell the Council I am sitting down. I am inspecting.',
+    'My knees creak. It is not age. It is gravity being rude.',
+    'I would nap, but I do not sleep. I stare angrily at nothing instead.',
+    'Wake me when more enemies arrive. I am not sleeping. I am resting my rage.',
+    'Look at me, little contractor. Warlord at ease. Fear the stillness.',
+    'This armchair used to be a tank. Now it is mine.',
+  ]),
+
+  // ---- Kicking bodies ----
+  ...B('idle_kick', null, 'smug', SLOPPY, [
+    'Still warm! Kick!',
+    'This one is in the way. I will fix that.',
+    'Football! Terrible football! They have no bounce!',
+    'Tidying up! Paperwork says clear the field!',
+    'Are you dead? Are you? Kick. Yes. Dead.',
+    'Over the wall with you! Distance counts!',
+    'Little meat-sack. Little meat-sock!',
+    'I was bored. You were available.',
+    'That is for the dent in my shin!',
+    'One for the Council! Two for me!',
+  ]),
+
+  // ---- Cleaning his claw ----
+  ...B('idle_clean', null, 'irritated', SLOPPY, [
+    'Blood in the hinge. Again. Always in the hinge.',
+    'A claw this size takes polish. Polish takes patience. I have neither.',
+    'Between the fingers! They hide between the fingers!',
+    'I should have a servant for this. Maintenance, bring me a rag! No one? Fine.',
+    'Shining my claw! Look at it gleam! Who is the shiny one? Me!',
+    'Ceramite does not chip. It only looks sad when dirty.',
+    'Someone left a helmet in my knuckle. Rude.',
+    'Wipe, wipe, wipe. I conquer worlds and I do laundry.',
+    'Do you want to hold my cleaning cloth, contractor? No? Smart.',
+    'I keep the claw clean for the next ones. Very polite of me.',
+  ]),
+]);
+
 /** Every line he has, in every group. */
-export const TIAMAT_LINES: readonly TiamatLine[] = [...TIAMAT_COMBAT_LINES, ...TIAMAT_BANTER_LINES, ...TIAMAT_TALK_LINES];
+export const TIAMAT_LINES: readonly TiamatLine[] = [
+  ...TIAMAT_COMBAT_LINES,
+  ...TIAMAT_BANTER_LINES,
+  ...TIAMAT_TALK_LINES,
+  ...TIAMAT_UPGRADE_COMBAT_LINES,
+  ...TIAMAT_UPGRADE_BANTER_LINES,
+];
+
+/** The lines that still have no recorded clip (subtitles only). */
+export const TIAMAT_TEXT_ONLY_LINES: readonly TiamatLine[] = TIAMAT_LINES.filter(l => l.textOnly);
 
 /** The words Breeze is given for a line: his name spoken as a word, not spelled out. */
 export function tiamatSpoken(text: string): string {

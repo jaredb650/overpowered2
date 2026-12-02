@@ -9,7 +9,8 @@
  *     from his position with distance rolloff and stereo pan, out to `TIAMAT_CHAT_EARSHOT` (150 m).
  *
  * He never talks over himself. Every line has a priority (`TIAMAT_PRIORITY`): death/deploy 4; getting hurt, aircraft, the
- * player shooting him and talk answers 3; his other combat barks 2; banter 1. A line may cut in only over banter; an urgent
+ * player shooting him, rage, jet swats and talk answers 3; his other combat barks (rocket block/catch/return too) 2; banter
+ * and his idle antics (sit, kick, clean) 1, which never cut in on anything. A line may cut in only over banter; an urgent
  * line (3) that finds him talking waits up to `PENDING_LIFE` seconds and plays when he stops. After a line ends there is
  * `TIAMAT_GAP` seconds of quiet before the next combat bark (urgent ones need only `URGENT_GAP`, banter `BANTER_GAP`), and
  * each kind has its own cooldown (`TIAMAT_KIND_COOLDOWN`).
@@ -62,6 +63,8 @@ export const TIAMAT_PRIORITY: Readonly<Record<TiamatLineKind, number>> = {
   anti_jet: 3,
   car_hit_air: 3,
   player_shot: 3,
+  rage: 3,
+  jet_swat: 3,
   talk_calm: 3,
   talk_fight: 3,
   talk_hurt: 3,
@@ -83,6 +86,10 @@ export const TIAMAT_PRIORITY: Readonly<Record<TiamatLineKind, number>> = {
   revenge: 2,
   car_throw: 2,
   car_miss: 2,
+  jet_swat_miss: 2,
+  rocket_block: 2,
+  rocket_catch: 2,
+  rocket_return: 2,
   player_down: 2,
   callin_close: 2,
   nuke: 2,
@@ -104,6 +111,9 @@ export const TIAMAT_PRIORITY: Readonly<Record<TiamatLineKind, number>> = {
   wave_start: 1,
   wave_clear: 1,
   idle: 1,
+  idle_sit: 1,
+  idle_kick: 1,
+  idle_clean: 1,
 };
 
 /** Seconds before the same kind may be said again. */
@@ -130,6 +140,12 @@ export const TIAMAT_KIND_COOLDOWN: Readonly<Record<TiamatLineKind, number>> = {
   anti_jet: 10,
   aircraft_spotted: 14,
   player_shot: 7,
+  rocket_block: 6,
+  rocket_catch: 6,
+  rocket_return: 6,
+  rage: 25,
+  jet_swat: 8,
+  jet_swat_miss: 8,
   spot: 10,
   flee: 16,
   surrender: 16,
@@ -151,6 +167,9 @@ export const TIAMAT_KIND_COOLDOWN: Readonly<Record<TiamatLineKind, number>> = {
   wave_start: 10,
   wave_clear: 10,
   idle: 45,
+  idle_sit: 20,
+  idle_kick: 20,
+  idle_clean: 20,
   talk_calm: 0,
   talk_fight: 0,
   talk_hurt: 0,
@@ -179,6 +198,10 @@ const _toSpeaker = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
 const _fallbackPos = new THREE.Vector3();
+const _lookPoint = new THREE.Vector3();
+
+/** Seconds he keeps looking at the player after his answer to a talk press ends. */
+export const TALK_LOOK_AFTER = 1.5;
 
 let sharedVoiceManifest: Promise<ReadonlySet<string>> | null = null;
 
@@ -251,10 +274,15 @@ export class TiamatRadio {
   private proxClock = 0;
   private proxKnown: ReadonlySet<string> | null = null;
   private readonly proxPos = new THREE.Vector3();
+  /** Seconds he still turns to the player who talked to him (his answer plus TALK_LOOK_AFTER); 0 when not. */
+  private talkLook = 0;
 
   constructor(private readonly ctx: Ctx) {
     this.banter = new TiamatBanter(ctx, this);
     this.talk = new TiamatTalk(ctx, this);
+    this.onSaid(line => {
+      if (line.kind.startsWith('talk_')) this.talkLook = tiamatLineSeconds(line.text) + TALK_LOOK_AFTER;
+    });
     if (typeof document === 'undefined') return;
     const settings = (ctx.hud as unknown as Partial<Hud> | undefined)?.settings;
     if (!settings) return;
@@ -301,6 +329,17 @@ export class TiamatRadio {
   /** True after his death line until he deploys again. */
   get isDown(): boolean {
     return this.down;
+  }
+
+  /**
+   * Where his head and eyes should turn: the head of the player who pressed E to talk, while he answers and for
+   * `TALK_LOOK_AFTER` seconds after; otherwise null. The returned vector is reused: copy it, do not keep it.
+   */
+  talkLookPoint(): THREE.Vector3 | null {
+    if (this.talkLook <= 0 || this.down) return null;
+    const p = this.ctx.player as unknown as { position?: THREE.Vector3; eye?: THREE.Vector3 } | undefined;
+    const head = p?.eye ?? p?.position;
+    return head ? _lookPoint.copy(head) : null;
   }
 
   /** Seconds the kind must still wait before it may be said. */
@@ -388,7 +427,7 @@ export class TiamatRadio {
       position: pos.clone(),
     });
 
-    this.playProximityClip(line.id, pos);
+    if (!line.textOnly) this.playProximityClip(line.id, pos);
     this.notify(line, subject);
     return line;
   }
@@ -413,7 +452,7 @@ export class TiamatRadio {
       this.textLabel.set(line.text);
       this.face.set('tiamat', line.tone);
       this.ctx.audio?.play?.('walkietalkie_fire', { pitch: 0.56, volume: 0.36, unaffectedByTime: true });
-      this.voice.say([line.id]);
+      this.voice.say([line.textOnly ? null : line.id]);
       this.airtime.begin(line.text, () => {
         // Dismissal handled in update() when airtime finishes.
       });
@@ -539,6 +578,7 @@ export class TiamatRadio {
 
   update(dt: number, origin?: THREE.Vector3 | null): void {
     this.sinceDeploy += dt;
+    if (this.talkLook > 0) this.talkLook = Math.max(0, this.talkLook - dt);
     for (const [kind, left] of this.kindWait) {
       if (left > 0) this.kindWait.set(kind, Math.max(0, left - dt));
     }
@@ -582,6 +622,7 @@ export class TiamatRadio {
 
   hush(): void {
     this.pending = null;
+    this.talkLook = 0;
     this.kindWait.clear();
     this.quiet = 999;
     this.currentPriority = 0;
