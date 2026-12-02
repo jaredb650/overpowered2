@@ -1,0 +1,151 @@
+# Gore overhaul 2: the plan (approved 2026-12-02)
+
+The owner's ask, in short: more layers to the gore. Big hits that don't amputate should tear flesh off and show bone. Limbs
+should come off only near joints, and torn, not sliced. Piercing rounds should punch holes you can see through. Fire should
+kill and char: burned down to bone with charred muscle still on it, faces burnt to the skull, the boxer's curl, and a white
+phosphorus burn of its own. Burning men should scream and sob, not chat on the radio. The active ragdoll should feel as
+natural as it once did, then become always physical with one strength dial, the GTA IV way.
+
+Work lands on the branch `gore-overhaul` (made from `origin/dev` 3897ab36), one commit per job, through a private index
+(below). Nothing is pushed until the owner says "push". Every behaviour change sits behind a URL switch (default = new)
+listed in `docs/notes/gore.md`, so the owner can compare in play.
+
+## What the audits found (2026-12-02)
+
+Three read-only audits ran first (their reports and pictures stay on the dev machine, not in git).
+
+- **Limbs.** They only come off at shoulder, elbow, hip and knee; a hand counts as the forearm, a foot as the shin, and
+  where along the bone the round landed is never read (`src/characters/rig.ts`, `src/gore/index.ts` sever path). Limb
+  pools are tiny next to what guns spend (a Husk forearm 17.5; an SMG round 25, an Ultramag 300). In Crucible bot fights
+  the shotgun cut 348 limbs for 304 kills, and more than half of forearm and shin cuts came from a hand, a foot or the far
+  half of the bone.
+- **Layers.** Every humanoid already carries a muscle sleeve and long bones under the skin of each limb, built in code at
+  load (`src/characters/anatomy/build.ts`), and a hidden inner body (ribs, spine, pelvis, skull) shown only through
+  wounds. A deep wound on a calf already shows a thin bone; no gun writes one. A see-through hole already works in a
+  limb, not in a chest (organs and spine are never cut).
+- **Stumps** are clean because the bone shrinks to a point under one baked cap per joint, and a cut throws no meat or
+  bone. Bone pieces exist only for heads (9-piece skull kit), ribs and whole-body bursts.
+- **Fire.** The "white ash" was bone-coloured paint from `85801a32` (corpse burn allowed to 1.0 with a painted skeleton),
+  so clothed bodies turned into cream mannequins. The orange triangles were embers (`Gore.ashPuff`) drawn as hard
+  triangles that could not rise. Fire killed only through health (a Brute lived through 8 s of napalm). White phosphorus
+  burned like napalm on a body. The burn curl existed but was weak (4 bodies, small angles, no shoulders).
+- **Ragdoll.** It did get worse. 19 Nov: the gore update's bigger flinch fired on the frame the physical body started and
+  threw a third to a half of hard staggers off their feet. 22 Nov: `1a457f61` (DynamicBalancer, on by default) replaced
+  the animation-following body with formula poses. The 27 Nov commits were not the cause. Cost of an always-physical
+  body: about 0.13 ms a body a frame on the dev PC (8 bodies +1.2 ms, 16 +2.1 ms); estimated 0.2 to 0.25 ms on an M1
+  laptop (8 bodies about +2 ms).
+
+## The owner's decisions (2026-12-02)
+
+- Fire ignores armour.
+- Sticky fire (napalm bombs and strikes, the flamethrower, napalm globs, white phosphorus) cannot be rolled out. Ordinary
+  fire (caught from explosions, burning ground or structures) can.
+- Charred bodies burn down to the bone **with chunks of charred muscle still on it**, never a clean skeleton under
+  floating burnt cloth. Bone shows through a shrunken, blackened body.
+- **Burnt faces, burns only:** once the helmet or balaclava burns away, the face is a grimace, lips burned back off bared
+  teeth, patches of blackened skull. Helmets may melt off. No death-face grimace for other deaths (it would clash with
+  head bursts and the partial-decapitation stumps).
+- Burnt bodies leave dark, singed, melted-flesh residue on the ground, not a red pool.
+- Burn the skin off the real body over the hidden inner body; no swap to a pre-made charred ragdoll.
+- Burning and burnt enemies never talk normally again (see stage 3d).
+- He plays on an M1 Mac laptop: the always-physical count must be capped there (about the nearest 6 to 8).
+- Pick each agent's model and effort for the job; be conservative with Fable.
+
+## Stages
+
+### Stage 0: fix what's broken
+
+| Job | Commit | Result |
+|---|---|---|
+| Ragdoll repair: animation back under a body staggering or dying on its feet; flinch snap fixed; balancer behind `?balancer=1` | `39d8472e` | Hard staggers caught 12/12 at every strength (was 12/6/0); deaths on the feet land at frames 44 to 134 (was all the same frame), travel 0.21 m (was 0.07) |
+| Fire rules: armour ignored, sticky vs ordinary fire, burned through = dead (`?fireRules=0` for the old) | `0442f199` | Ordinary fire kills a Trooper in 4.0 s, a Brute in 7.1 s (was survived); a direct napalm or flamethrower coating kills in about 2.5 s |
+| Chest blow-open by hit energy, on the side hit, on living bodies and corpses (`?torsoRules=0`) | `cedb7aed` | Crucible shotgun kills opened 10% → 53%; within 8 m 51% → 92%; Harrow 0% → 37%; SMG 0% → 7% |
+| Fire look quick fix: no cream body, black cracked crust with cooling cracks, shrink, ash flakes instead of triangles, burnt-body ground stain | in progress | |
+
+### Stage 1: the layer under the skin, built once
+
+One "skin open here" value with two drivers (bullets and fire, `material.ts` SKIN_GONE with WEAR_DRIVER and FIRE_DRIVER)
+and one upgrade of the hidden inner body: hands, feet, a proper skull, thicker bones, a raw look and a charred look (charred
+muscle clinging to bone), shown at distance too. The owner sees close-ups on a Husk and a Trooper before anything is built
+on it. Fable, high.
+
+### Stage 2: bullets
+
+- **2a (GPT, high):** hands and feet become their own cut zones. A big hit near a joint cuts there; a big hit mid-limb
+  strips it (a large wound until 2b); a second big hit on a stripped part cuts it. Pools rethought. Co-op: a strip event
+  or flag, four new region ids at the end of the wire list.
+- **2b (Fable, medium):** the strip wound (a band of skin and muscle torn off down to the bone, ragged ends, the outline
+  pinched in) and the see-through bore (widest for the Sabot dart and the Lance, then Hyper and Ultra Mag, small for AP;
+  chest bores cut organs and spine). A bore on a plated body only on the host's word.
+- **2c (Fable, high):** torn limb stumps, three or four variants each for arm and leg, built with the head-stump kit, on
+  the body and on the loose limb; a long-bone shard kit like the skull kit; meat and bone thrown on every cut; pale flecks
+  on heavy hits.
+
+### Stage 3: fire
+
+- **3a (Fable, high):** skin and clothes burn away in holes that spread from where the fire caught; the charred, shrunken
+  inner body shows, with charred muscle on the bones; plate armour stays, sooted; burnt faces and skulls (burns only);
+  melting helmets; the ground residue if stage 0 didn't finish it.
+- **3b (Opus, high):** the boxer's curl at real angles with shoulders, wrists and neck, on 8 bodies, its speed tied to
+  the heat; a living "on fire" posture that carries into the fall.
+- **3c (Opus, high; Fable only if the look falls short):** white phosphorus: burning specks stuck to the body spitting
+  white sparks, thick white smoke, few flames, holes eaten quickly to bone around each speck (about 4 burn points a body),
+  never rolled out; its own reaction (stops, claws at himself, knees, curls) and its own sizzle sounds. Co-op needs wire
+  room (the enemy flag byte is full); speck places come from the enemy's id so every screen agrees.
+- **3d, burn voices and chatter (Opus, high), after 3a to 3c:**
+  - A "burnt" mark on any enemy on fire or seriously burnt switches off all his normal radio and callout lines for good:
+    no reloads, no snide comments.
+  - On fire: screams (the owner's `screaming_on_fire`, `sad_screams_moaning` and `screaming_gurgling_dying` takes).
+  - Survived a burn but out of the fight (crawling, downed, mortally wounded): sobbing and dying sounds (`sobbing_dying`,
+    `gurgling_dying`).
+  - Any words still said are screamed in pain or terror over the radio: a new set of burn-only lines generated with
+    Breeze TTS 2 in the soldiers' existing voices (`docs/notes/voices.md`). The script goes to the owner for an OK
+    before anything is generated.
+  - The owner's 18 source files are WAV inside `.mp3` (40 kHz stereo, 3 to 7 s): trim the lead-in, level by measured
+    loudness, credit in `docs/CREDITS.md`, list in `docs/notes/audio.md`. Co-op players hear them too.
+
+### Stage 4: the always-physical ragdoll
+
+- **4a (Fable, high):** an enemy keeps thinking, moving and shooting while his body is physical; the AI position is the
+  truth while the strength is high and the hips are within 0.3 m, past that the body is.
+- **4b (Opus, high):** the nearest enemies in view are always physical at strength 1 (6 to 8 on a laptop, up to 16 on the
+  dev PC, a quality setting); one strength dial that hits, wounds, fire and blasts lower and time raises (dazed = low,
+  death = 0), retiring the separate sway and flinch springs for near bodies; feet pinned to the real floor (the
+  balancer's raycasts) so stairs and slopes work; one measurement on the owner's Mac.
+
+## How the work is staffed
+
+Cheapest model that does the job well; Fable only for visual work and the hardest engineering; at most two or three jobs
+at once; one Fable job at a time.
+
+| Kind of job | Model |
+|---|---|
+| Visual: inner body, strip and bore looks, stumps, bone kit, charred body | Fable (high; medium where it builds on stage 1) |
+| Hardest engineering: AI running on a physical body | Fable, high |
+| Physics tuning, effects, sound wiring, smaller look fixes | Opus, high |
+| Game rules, co-op wire, specs, code reviews | GPT-6.2 Sol (ChatGPT), high |
+| Plain test runs and sweeps | Sonnet or Opus, medium |
+
+## Rules for every agent
+
+- Edit in the shared folder (the owner plays from it). It is a mix of two git versions (local `dev` and `origin/dev`
+  split on 27 Nov); the owner said not to clean it up: never checkout, restore, stash or reset anything.
+- Commit only your own hunks to `gore-overhaul`, never `dev`:
+  ```sh
+  export GIT_INDEX_FILE=<scratch>/idx-<you>
+  OLD=$(git rev-parse refs/heads/gore-overhaul); git read-tree "$OLD"
+  git diff "$OLD" -- <your files> > all.patch     # keep ONLY your hunks in mine.patch
+  git apply --cached mine.patch
+  git diff --cached "$OLD" --name-only; git diff --cached "$OLD"
+  TREE=$(git write-tree); [ "$TREE" = "$(git rev-parse "$OLD^{tree}")" ] && exit 1
+  NEW=$(git commit-tree "$TREE" -p "$OLD" -F msg.txt)
+  git update-ref refs/heads/gore-overhaul "$NEW" "$OLD"
+  unset GIT_INDEX_FILE
+  ```
+- Prove each commit in your own clean worktree at the new commit (outside /tmp, own `npm ci`): `npx tsc --noEmit`, your
+  tests, and the whole Vitest suite at the end against the branch's starting point (report only new failures).
+- Own Vite on your own port with `OP2_NO_HMR=1`; never port 5173. Owner-facing pictures at dpr 2, 1440x900; contact
+  sheets for anything that moves.
+- Co-op: every screen makes its own gore from the host's hits; anything new the host decides goes on the wire. Run the
+  matching `tools/scripts/coop-all.mjs` proofs.
+- Update the system's note in `docs/notes/` with what was built and the numbers.
