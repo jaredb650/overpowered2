@@ -289,7 +289,9 @@ export function initQuiverProjectile(ctx: Ctx, p: Projectile, spec: ProjectileSp
       const ty = p.target ? p.target.center.y : p.position.y;
       const tz = p.target ? p.target.center.z : p.position.z + qs.lastDir.z * dumbReach;
       const ceilHere = ceilingAt(ctx, p.position.x, p.position.y, p.position.z, wantH + 8);
-      const ceilThere = ceilingAt(ctx, tx, ty, tz, wantH + 8);
+      // Start the ceiling ray clear of a tall target's own hull/turret (e.g. a tank's 3 m turret sits in CG.World).
+      const targetClear = p.target ? Math.min(3.5, Math.max(0.5, (p.target.paintRadius ?? 0) * 0.75 + 0.5)) : 0.5;
+      const ceilThere = ceilingAt(ctx, tx, ty + targetClear - 0.5, tz, wantH + 8);
       const maxY = Math.min(ceilHere, ceilThere) - m.clearance;
       const baseY = Math.max(p.position.y, ty);
       if (maxY - baseY >= m.least) {
@@ -566,21 +568,21 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
             : Math.min(horiz, 10);
           const hScale = horiz > 1e-3 ? ahead / horiz : 0;
           _v1.set(dx * hScale, dy, dz * hScale).normalize();
-          const climbTurn = r.sam ? Math.max(m.turn, p.turnRate, spd / 7.5) : m.turn;
+          const climbTurn = Math.max(m.turn, p.turnRate, spd / 7.5);
           turnToward(p.velocity, _v1, climbTurn * dt);
           return true;
         }
       }
       if (qs.phase === QPHASE.dive) {
         _v1.copy(qs.anchor);
-        if (r.sam && tVel.lengthSq() > 1e-4) {
+        if (tVel.lengthSq() > 1e-4) {
           const tGo = clamp(_v1.distanceTo(p.position) / spd, 0, 0.8);
           _v1.addScaledVector(tVel, tGo);
         }
         _v1.sub(p.position);
         if (_v1.lengthSq() > 1e-6) {
           _v1.normalize();
-          const diveTurn = r.sam ? Math.max(m.turn * 1.4, p.turnRate, spd / 5.5) : Math.max(m.turn * 1.4, p.turnRate);
+          const diveTurn = Math.max(m.turn * 1.4, p.turnRate, spd / 5.5);
           turnToward(p.velocity, _v1, diveTurn * dt);
         }
         return true;
@@ -857,10 +859,11 @@ export function preStepQuiver(
   }
 
   // 4. Cluster or Flechette standoff fuze (skip while still climbing/circling or just launched).
-  if ((r.warhead === WARHEAD.cluster || r.warhead === WARHEAD.flechette) && p.age >= 0.07 && qs.phase !== QPHASE.climb && qs.phase !== QPHASE.circle) {
-    const nanoScale = isNanoRound(r) ? 0.65 : 1;
-    const standoff = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.standoff : QUIVER_MODS.flechette.standoff) * nanoScale;
-    const prox = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.prox : QUIVER_MODS.flechette.prox) * nanoScale;
+  if ((r.warhead === WARHEAD.cluster || r.warhead === WARHEAD.flechette) && !(p.helix && r.helix !== HELIX_END.plain) && p.age >= 0.07 && qs.phase !== QPHASE.climb && qs.phase !== QPHASE.circle) {
+    // Match Cluster standoff to carpet scale so smaller Micro/Nano carpets blanket the target instead of landing short.
+    const standoffScale = isNanoRound(r) ? 0.42 : r.warhead === WARHEAD.cluster && r.micro ? 0.6 : r.warhead === WARHEAD.cluster && r.child ? 0.75 : 1;
+    const standoff = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.standoff : QUIVER_MODS.flechette.standoff) * standoffScale;
+    const prox = (r.warhead === WARHEAD.cluster ? QUIVER_MODS.cluster.prox : QUIVER_MODS.flechette.prox) * (isNanoRound(r) ? 0.65 : 1);
     const at = checkStandoff(ctx, p, dir, len, standoff, prox, _v1);
     if (at) {
       p.position.copy(at);
