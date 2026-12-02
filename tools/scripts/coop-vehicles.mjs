@@ -1,6 +1,6 @@
 // Host and guest each plant a satchel on a motorcycle, bail at 20 m/s and blow it up in a crowd.
 import { writeFileSync } from 'node:fs';
-import { calm, dummy, give, kit, live, rtcChannels, startParty, teleport } from './coop-kit.mjs';
+import { calm, dummy, give, kit, live, rtcChannels, setDraw, startParty, teleport } from './coop-kit.mjs';
 
 const sim = process.env.COOP_SIM || '';
 const sheet = !!process.env.OP2_SHEET;
@@ -147,7 +147,7 @@ export default async function (host, { sleep, outDir }) {
   const { check, progress, shot } = kit(outDir, 'coop-vehicles', out, sleep);
   let party;
   try {
-    party = await startParty(host, { sleep, progress, out, net: sim, ...(sheet ? { draw: 30 } : {}) });
+    party = await startParty(host, { sleep, progress, out, net: sim });
     const { guest } = party;
     cameraPage = guest;
     await live(party);
@@ -162,7 +162,7 @@ export default async function (host, { sleep, outDir }) {
       const uid = await stage(host, at);
       const id = await host.waitForFunction(uid => window.__op2.ctx.progression.driveables.vehicles.find(v => v.uid === uid)?.stickyCarrier.link?.id, uid).then(h => h.jsonValue());
       await guest.waitForFunction(id => window.__op2.ctx.progression.driveables.vehicles.some(v => v.stickyCarrier.link?.id === id), id, { timeout: 15000 });
-      await watch(other, [x + 12, y, z - 7], id, true);
+      await watch(other, [x + 8.5, y, z - 0.95], id, true);
       await watch(thrower, [x - 0.3, y, z - 3.4], id, false);
       const target = x + 26;
       const crowd = [];
@@ -177,6 +177,7 @@ export default async function (host, { sleep, outDir }) {
       const copy = theirs.charges.find(c => c.vehicle === id && c.copy);
       check(copy && dist(copy.local, mineCharge.local) < 0.002, `${role}: both use the same point on the hull`, { mine, theirs });
       if (sheet) {
+        await setDraw(guest, 24);
         // Let the sheet take a few frames of the planted charge before the rider boards.
         void sleep(600).then(() => armRide(thrower, id, target));
         return { transport: out.transport, motorcycle: id, target };
