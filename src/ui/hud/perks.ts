@@ -5,12 +5,56 @@
  * game's overlapping labels.
  */
 import { COLLAPSE, Flag, Label, Tenths, div, span } from '../dom';
-import type { ActiveEffect } from '../../core/gameplay';
+import type { ActiveEffect, StreakProgress } from '../../core/gameplay';
 import type { HudState } from '../state';
 
 const MAX_ROWS = 12;
+const MAX_PROGRESS = 6;
 /** Under this the row starts to look worried. */
 const EXPIRING = 2;
+
+class ProgressRow {
+  readonly el: HTMLElement;
+  private readonly fill: HTMLElement;
+  private readonly label: Label;
+  private readonly count: Label;
+  private readonly rearmFlag: Flag;
+  private lastColor = '';
+  private lastQ = -1;
+
+  constructor() {
+    const lbl = span('pk-pl');
+    const cnt = span('pk-pc');
+    this.fill = div('pk-pf');
+    this.el = div('pk-prog', this.fill, lbl, cnt);
+    this.el.style.display = 'none';
+    this.label = new Label(lbl);
+    this.count = new Label(cnt);
+    this.rearmFlag = new Flag(this.el, 'rearm');
+  }
+
+  show(p: StreakProgress): void {
+    this.el.style.display = '';
+    if (p.color !== this.lastColor) {
+      this.lastColor = p.color;
+      this.el.style.setProperty('--c', p.color);
+    }
+    this.label.set(p.label);
+    const rearming = p.rearming > 0;
+    this.rearmFlag.set(rearming);
+    this.count.set(rearming ? `${Math.ceil(p.rearming)}s` : `${p.current}/${p.need}`);
+    const frac = rearming ? 0 : Math.min(1, Math.max(0, p.current / Math.max(1, p.need)));
+    const q = Math.round(frac * 100);
+    if (q !== this.lastQ) {
+      this.lastQ = q;
+      this.fill.style.transform = `scaleX(${frac})`;
+    }
+  }
+
+  hide(): void {
+    this.el.style.display = 'none';
+  }
+}
 
 class Row {
   readonly el: HTMLElement;
@@ -95,6 +139,8 @@ class Row {
 export class Perks {
   readonly el: HTMLElement;
   private rows: Row[] = [];
+  private progs: ProgressRow[] = [];
+  private progBox: HTMLElement;
 
   constructor() {
     this.el = div('perks');
@@ -103,6 +149,13 @@ export class Perks {
       this.rows.push(row);
       this.el.append(row.el);
     }
+    this.progBox = div('pk-progs');
+    for (let i = 0; i < MAX_PROGRESS; i++) {
+      const pr = new ProgressRow();
+      this.progs.push(pr);
+      this.progBox.append(pr.el);
+    }
+    this.el.append(this.progBox);
   }
 
   private find(id: string): Row | null {
@@ -118,8 +171,8 @@ export class Perks {
       if (!row) {
         row = this.rows.find(r => r.id === null) ?? null;
         if (!row) continue;
-        // Keep rows in activation order on screen, whichever pool slot was free.
-        this.el.append(row.el);
+        // Keep rows in activation order on screen, always above the progress pills.
+        this.el.insertBefore(row.el, this.progBox);
         row.assign(e);
       }
       row.seen = true;
@@ -136,9 +189,17 @@ export class Perks {
         if (row.leaving <= 0) row.release();
       }
     }
+
+    const list = s.streakProgress;
+    for (let i = 0; i < this.progs.length; i++) {
+      const item = list[i];
+      if (item) this.progs[i]!.show(item);
+      else this.progs[i]!.hide();
+    }
   }
 
   reset(): void {
     for (const row of this.rows) if (row.id !== null) row.release();
+    for (const pr of this.progs) pr.hide();
   }
 }

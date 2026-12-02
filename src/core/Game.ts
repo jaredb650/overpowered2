@@ -19,6 +19,7 @@ import type { Ctx, GameEvents, GameState, GameSystem } from './contracts';
 import './gameplay';
 import type { Regroup, Room } from '../net';
 import { forgetRoom, handoffUsed, reconnectMatch, resumeFailed, resumedLobby, resumedMatch, roomToRejoin } from '../net/session';
+import { PVP } from '../contracts/select';
 
 type Factory = (...args: never[]) => unknown;
 type Progress = (fraction: number, label: string, crawl?: Crawl) => void;
@@ -70,6 +71,7 @@ export class Game {
   private readonly runAudio: () => void;
   private readonly runHud: () => void;
   private readonly runCoop: () => void;
+  private readonly runPvp: () => void;
   private readonly runSettle: () => void;
   private readonly runRender: () => void;
   private readonly runInput: () => void;
@@ -87,6 +89,7 @@ export class Game {
     this.runAudio = () => this.ctx.audio.update?.();
     this.runHud = () => this.ctx.hud.update?.();
     this.runCoop = () => this.ctx.coop?.update();
+    this.runPvp = () => this.ctx.pvp?.update();
     this.runSettle = () => this.ctx.render.settle?.();
     this.runRender = () => this.ctx.render.render();
     this.runInput = () => this.ctx.input.endFrame?.();
@@ -143,12 +146,23 @@ export class Game {
     return sys === c.waves && !c.coop.hosting;
   }
 
+  /**
+   * ARBITRATION (PVP): a match is on (src/pvp/bridge.ts). Single player's waves, enemies, allies, shop, perks and mission
+   * are not run under it: there is nobody to fight but the other players, and nothing left that could ask for slow motion.
+   */
+  private pvpSkips(sys: GameSystem): boolean {
+    const c = this.ctx;
+    if (!c.pvp?.active) return false;
+    return sys === c.waves || sys === c.enemies || sys === c.allies || sys === c.contracts || sys === c.campaign || sys === c.progression;
+  }
+
   setState(to: GameState): void {
     const from = this.state;
     if (from === to) return;
     this.state = to;
     if (this.ctx.coop) this.ctx.coop.localPaused = to !== 'playing';
-    this.ctx.time.paused = to !== 'playing' && !(to === 'paused' && this.ctx.coop);
+    // A co-op world and a PVP match are other people's too: the pause menu opens over a world that keeps running.
+    this.ctx.time.paused = to !== 'playing' && !(to === 'paused' && (this.ctx.coop || this.ctx.pvp?.active));
     this.ctx.events.emit('game:state', { from, to });
   }
 
@@ -173,7 +187,8 @@ export class Game {
     for (const sys of this.ordered) if (!this.freeRoamSkips(sys)) sys.reset?.();
     c.events.emit('run:start', {});
     // Co-op's load barrier: the host's waves (and directors, which the waves drive) wait until every player is in (net/index.ts `holding`).
-    if (!c.coop || (!c.coop.freeRoam && c.coop.hosting && !c.coop.holding)) c.waves.start?.();
+    // ARBITRATION (PVP): no waves at all. The other players are the fight.
+    if (!c.pvp?.active && (!c.coop || (!c.coop.freeRoam && c.coop.hosting && !c.coop.holding))) c.waves.start?.();
     this.setState('playing');
   }
 
@@ -194,7 +209,8 @@ export class Game {
   /** One world step. `draw` is false on the extra steps a co-op host takes to catch up on a long frame (time.ts `split`). */
   private frame(draw = true): void {
     const c = this.ctx;
-    if (this.state === 'playing' || (this.state === 'paused' && c.coop)) {
+    const pvp = c.pvp?.active === true;
+    if (this.state === 'playing' || (this.state === 'paused' && (c.coop || pvp))) {
       this.syncOrderedCache();
       const ordered = this.ordered;
       const names = this.orderedNames;
@@ -202,6 +218,9 @@ export class Game {
       for (let i = 0; i < ordered.length; i++) {
         const sys = ordered[i]!;
         if (this.freeRoamSkips(sys)) continue;
+        if (pvp && this.pvpSkips(sys)) continue;
+        // A PVP match under its pause menu: the world runs on, the local controls are let go.
+        if (pvp && this.state === 'paused' && (sys === c.player || sys === c.weapons || sys === c.viewmodel)) continue;
         // The load barrier holds the host's mission too: its runner opens on the campaign's first update.
         if (sys === c.campaign && c.coop?.hosting && c.coop.holding) continue;
         // Menus release local controls while the room, bodies, world and physics keep ticking.
@@ -217,12 +236,14 @@ export class Game {
       this.guard('hud', this.runHud);
     }
     this.guard('coop', this.runCoop);
+    // ARBITRATION (PVP): the match's own tick, in every state of the game (a match does not stop for a menu).
+    if (c.pvp) this.guard('pvp', this.runPvp);
     // Behind a screen nothing moves but a slow dolly, so a laptop sitting on the menu should not pay for full rate.
     // A screen with a moving picture of its own (the Crucible shop's turning gun) gets the menu's rate.
     const moving = (c.render as { backdrop?: { still: boolean } | null }).backdrop?.still === false;
     // A hidden co-op tab is ticked by a worker (run) and draws nothing: there is nobody to see it.
     const hidden = typeof document !== 'undefined' && document.hidden;
-    if (draw && !hidden && (this.state === 'playing' || c.coop || c.time.frame % (this.state === 'menu' || moving ? 2 : 4) === 0)) {
+    if (draw && !hidden && (this.state === 'playing' || c.coop || pvp || c.time.frame % (this.state === 'menu' || moving ? 2 : 4) === 0)) {
       // A proof page between its drawn frames: the scene is brought up to date for the game's own reads, and nothing is drawn.
       if (this.proof && !this.proof.due(c.time.realElapsed)) this.guard('settle', this.runSettle);
       else this.guard('render', this.runRender);
@@ -263,7 +284,7 @@ export class Game {
       if (!clocked) step(now);
     };
     requestAnimationFrame(tick);
-    keepTickingWhenHidden(() => !!this.ctx.coop, () => step(performance.now()));
+    keepTickingWhenHidden(() => !!this.ctx.coop || this.ctx.pvp?.active === true, () => step(performance.now()));
   }
 
   stats(): Record<string, unknown> {
@@ -391,11 +412,21 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
  * URL flags: ?contract=<id> and ?map=<id> pick the game (contracts/select.ts, which lists the rest), ?autostart=1 skips the
  * menus, ?dev=1 adds the dev panel (the dev server has it on every page unless ?dev=0), ?map=range is the Test Range. Bots
  * read window.__op2.
+ *
+ * ARBITRATION (PVP), src/pvp/urls.ts: ?pvp=1 opens the server browser; ?server=wss://... joins that server (on a page that
+ * is not on the server's map it first asks the server which map it is on and loads that one); ?pvp_quickhost=1 hosts a
+ * quick match on this page's map. Tests read window.__OP2_PVP__ (src/pvp/bridge.ts).
  */
 export async function startGame(params: URLSearchParams): Promise<void> {
   // The loading screen first: reconnecting the room can take seconds (the relay credentials, the relays themselves).
   showLoading();
   await reconnectMatch();
+  // A server to join that is on another map: that map's page is loaded instead of this one, before anything is built.
+  const pvpWanted = PVP.wanted && !resumedLobby;
+  if (pvpWanted && PVP.server) {
+    const { pvpPreflight } = await importRetry(() => import('../pvp/bridge'));
+    if (await pvpPreflight(PVP)) return;
+  }
   const report: Progress = (f, label, crawl) => loadingScreen.set(f, label, crawl);
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ctx = await createCtx(canvas, report);
@@ -433,6 +464,10 @@ export async function startGame(params: URLSearchParams): Promise<void> {
   } else if (resumeFailed) {
     game.setState('menu');
     (ctx.hud as Ctx['hud'] & { screens: { coopEnded(message: string): void } }).screens.coopEnded(resumeFailed);
+  } else if (pvpWanted) {
+    // ARBITRATION (PVP): the match (or the server browser) the address asked for. Everything else is src/pvp/bridge.ts.
+    const { installPvp } = await importRetry(() => import('../pvp/bridge'));
+    installPvp(ctx, game, params).boot(params.get('autostart') === '1');
   } else if (params.get('autostart') || ON_RANGE) game.newRun();
   else if (!params.get('join') && roomToRejoin()) {
     // Reloaded on the lobby page, between matches: back into the same room (ui/screens/coop.ts `rejoin`).

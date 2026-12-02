@@ -23,6 +23,7 @@ import type { ShopId } from '../../contracts/defense/data';
 import { SplashScreen } from './splash';
 import { CoopScreen } from './coop';
 import { FrameLoadoutScreen } from './frameLoadout';
+import { PvpBrowserWrap, PvpLoadoutWrap } from './pvpScreens';
 
 /**
  * 'rules' is the Crucible's, reached only from the main menu, and its Back goes straight there. 'loadout' and 'shop' are
@@ -30,7 +31,10 @@ import { FrameLoadoutScreen } from './frameLoadout';
  */
 export type ScreenName =
   | 'loading' | 'splash' | 'menu' | 'pause' | 'gameover' | 'complete' | 'guide' | 'settings' | 'rules' | 'loadout' | 'shop' | 'procurement' | 'coop'
-  | 'frame' | 'none';
+  | 'frame'
+  // ARBITRATION (PVP): the server browser and the loadout form (pvpScreens.ts).
+  | 'pvp' | 'pvpLoadout'
+  | 'none';
 
 /** Screens opened over another that Back returns to: the guide, settings and the Frame's loadout. */
 const ASIDE: readonly ScreenName[] = ['guide', 'settings', 'frame'];
@@ -75,6 +79,8 @@ export class Screens {
       procurement: new ProcurementScreen(ctx, hud),
       coop: new CoopScreen(ctx, hud),
       frame: new FrameLoadoutScreen(ctx, hud),
+      pvp: new PvpBrowserWrap(ctx, hud),
+      pvpLoadout: new PvpLoadoutWrap(ctx, hud),
     };
     this.el = div('screens');
     for (const s of Object.values(this.screens)) {

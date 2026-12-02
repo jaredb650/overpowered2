@@ -536,6 +536,24 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1100, wave: 7,
     lore: 'Magnetic 40 mm sticky charges for the RGL. Hold R to switch between HE and Sticky; right-click to detonate every planted charge at once. Procurement considers this a controlled demolition.',
   },
+  // The Kiln's (weapons/kilnMods.ts). None is sold before the Kiln itself (wave 10), and every lock lands by round 7 of Endless
+  // Humans through `lockWave`.
+  kilnNozzle: {
+    price: 1200, wave: 11,
+    lore: 'A narrower throat for the Kiln. The same fuel leaves a third faster and arrives half as far again, about thirty metres on a lob. The Council reminds contractors that distance from a fire is a courtesy, not a defence.',
+  },
+  kilnGel: {
+    price: 1400, wave: 12,
+    lore: 'A thickening agent for the Kiln\'s fuel. The stream stops drifting and drops where it is put, in wider pools that burn nearly twice as long, and it does not come off a recipient. Procurement tested it on a form. The form is still burning.',
+  },
+  kilnThermite: {
+    price: 2600, wave: 14,
+    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, the pools sizzle, and a recipient burns six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
+  },
+  kilnTank: {
+    price: 2400, wave: 13,
+    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. It does not run dry and it is never reloaded. The Council has stopped billing the fuel by the litre and now bills it by the outcome.',
+  },
   // Wishlist mods: rifles, shotguns, launchers, key 4, pistols, riot shields, flared magwells, and new weapons (billhook, bodkin).
   gimletLong: {
     price: 900, wave: 5,
@@ -624,6 +642,72 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   howitzerCluster: {
     price: 2000, wave: 11,
     lore: 'Standoff cluster munitions for the 105 mm Howitzer. Hold R to switch shells; bursts short of the target to carpet the zone with eighteen rippling bomblets.',
+  },
+  // The Quiver's (weapons/quiverMods.ts). None is sold before the launcher itself (wave 8), and every lock lands by round 9 of
+  // Endless Humans through `lockWave`.
+  quiverCluster: {
+    price: 1500, wave: 9,
+    lore: 'Cluster heads for the Quiver. Each missile opens five metres short and files seven bomblets across the area, which then go off in sequence. The Council asks that crowds be addressed collectively.',
+  },
+  quiverTandem: {
+    price: 1700, wave: 10,
+    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and whatever was standing behind the armour is consulted as well. Small blast. Plates, hulls and senior management are not considered obstacles.',
+  },
+  quiverFuse: {
+    price: 1600, wave: 10,
+    lore: 'A delayed fuse. The missile arrives, stays in the recipient with its motor still burning for one second, and then completes the delivery. The Council regrets any distance travelled in the meantime.',
+  },
+  quiverFlechette: {
+    price: 1500, wave: 9,
+    lore: 'Flechette heads. No fireball: six metres out the warhead opens and eighteen steel darts continue down the line on their own recognisance. Recommended for personnel. Not recommended for personnel.',
+  },
+  quiverSix: {
+    price: 1800, wave: 10,
+    lore: 'A six-tube pod. Six marks, six missiles, and a reload long enough to reflect on them. Procurement notes that the launcher was already called a Quiver and declines to rename it.',
+  },
+  quiverMicro: {
+    price: 2100, wave: 12,
+    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. Too small for a MIRV bus, and there is nothing to hold an overcharge on.',
+  },
+  quiverSam: {
+    price: 2200, wave: 10,
+    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. It is one missile, so the MIRV bus and both helix charges stand down while it is fitted.',
+  },
+  quiverMirv: {
+    price: 2600, wave: 14,
+    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three, which spread out and then agree on the same target a moment apart. Whatever warhead is fitted, every child carries its own. The Council calls this delegation.',
+  },
+  quiverWide: {
+    price: 800, wave: 8,
+    lore: 'A wide seeker head. Nearly twice the lock cone and a mark every eighth of a second, for the contractor who does not wish to look directly at the problem.',
+  },
+  quiverSpotter: {
+    price: 1100, wave: 9,
+    lore: 'Spotter paint. A marked target shows through walls for five seconds and takes a quarter more from every source, including colleagues. The Council regards this as sharing.',
+  },
+  quiverSprint: {
+    price: 900, wave: 8,
+    lore: 'A sprint motor. Twice the acceleration, half again the speed, tighter turns and very little weaving. It has somewhere to be.',
+  },
+  quiverLoiter: {
+    price: 1300, wave: 11,
+    lore: 'A loiter motor. A missile with nobody to visit climbs to twenty metres and circles for six seconds, then dives on the first person who steps outside. It bills by the lap.',
+  },
+  quiverTop: {
+    price: 1500, wave: 10,
+    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Indoors they take the direct route like everyone else.',
+  },
+  quiverOvercharge: {
+    price: 1800, wave: 13,
+    lore: 'An overcharge trigger. Keep holding after the locks and the warheads charge for a little over a second: more bomblets, more darts, a longer jet, a longer ride, more children, or simply a larger apology.',
+  },
+  quiverBraid: {
+    price: 1500, wave: 9,
+    lore: 'A braid charge for the helix salvo. The four meet at the aim point as one shaped blast that goes through the wall and continues on the far side. Doors are a courtesy.',
+  },
+  quiverAirburst: {
+    price: 1500, wave: 11,
+    lore: 'An air burst for the helix salvo. It goes off seven metres over the aim point and sends its fragments straight down, where the people behind the cover had filed themselves.',
   },
   autocannonBarrel: {
     price: 1200, wave: 7,
@@ -854,6 +938,43 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   shearLam: {
     price: 550, wave: 5,
     lore: 'A right-flank laser aiming module mounted on the SHEAR\'s outer chassis, clear of the moving barrel and cutting sight-raise time by thirty percent.',
+  },
+  // The Lance's nine mods (weapons/lanceMods.ts). Every lock lands at wave 8 or 9 of Endless Humans (including Office) through `lockWave`.
+  lanceScope: {
+    price: 1400, wave: 16,
+    lore: 'A four-power railgun optic mounted on the Lance\'s upper bridge. Right-click aims down the glass and Shift holds your breath; Procurement notes that the beam still does not bend around corners.',
+  },
+  lanceOvercharge: {
+    price: 2500, wave: 18,
+    lore: 'Twin dorsal over-voltage banks that push a full beam into an orbital-class third stage. Holding it past capacity triggers an automatic thermal vent and a brief lockout so the operator remains countable.',
+  },
+  lanceQuickCap: {
+    price: 1800, wave: 16,
+    lore: 'Low-impedance charging rails that cut full charge from 1.3 seconds to 0.8, at the cost of one fewer wall on a rail shot. Procurement advises choosing rooms with thinner walls.',
+  },
+  lancePrism: {
+    price: 2400, wave: 18,
+    lore: 'A precision beryllium beam splitter bolted across the emitter. A full charge leaves as three beams in a fixed narrow fan, tripling the paperwork per corridor.',
+  },
+  lanceStorage: {
+    price: 1700, wave: 17,
+    lore: 'A side-mounted capacitive storage cell. Reach full charge, release to bank it for six seconds while you dash, slide or run a wall, and press the trigger whenever the angle improves.',
+  },
+  lanceRapid: {
+    price: 1600, wave: 16,
+    lore: 'A high-frequency plasma injector that cycles ball shots at roughly twice the issued rate. Stacks with any ball payload; the Council bills the extra cells automatically.',
+  },
+  lanceSticky: {
+    price: 1900, wave: 17,
+    lore: 'Adhesive containment shells for the Lance\'s plasma balls. Each ball latches onto whatever it meets—wall, vehicle, or passing limb—and pops a second later in a neat plasma burst.',
+  },
+  lanceArc: {
+    price: 2000, wave: 17,
+    lore: 'Unshielded magnetic plasma balls that discharge arcs of lightning into every nearby recipient as they pass. Not recommended near sensitive electronics, or anyone standing near them.',
+  },
+  lanceImplosion: {
+    price: 2200, wave: 18,
+    lore: 'Collapsed-field plasma balls that open a brief gravity vortex on impact, gathering nearby personnel and loose remains into one tidy pile before popping them back out. Procurement has requested video.',
   },
 };
 

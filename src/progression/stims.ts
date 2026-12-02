@@ -20,10 +20,15 @@ export class Stims implements StimKit {
   private healed = false;
   private rest = 0;
 
+  /** Hardware stim speed multiplier (Field Medic solo sets 2 → 0.5 s injection). */
+  speedScale = 1;
+  /** Hardware bonus armour granted on stim injection (Field Medic solo sets +20). */
+  bonusArmor = 0;
+
   constructor(private readonly ctx: Ctx) {}
 
   get injecting(): number {
-    return this.t < 0 ? -1 : Math.min(1, this.t / STIM.seconds);
+    return this.t < 0 ? -1 : Math.min(1, this.t / (STIM.seconds / this.speedScale));
   }
 
   get full(): boolean {
@@ -60,9 +65,11 @@ export class Stims implements StimKit {
       this.t = -1;
       return;
     }
+    const dur = STIM.seconds / Math.max(this.speedScale, 0.25);
+    const hitAt = STIM.injectAt / Math.max(this.speedScale, 0.25);
     this.t += dt;
-    if (!this.healed && this.t >= STIM.injectAt) this.inject();
-    if (this.t >= STIM.seconds) {
+    if (!this.healed && this.t >= hitAt) this.inject();
+    if (this.t >= dur) {
       this.t = -1;
       this.rest = STIM.cooldown;
       return;
@@ -82,7 +89,7 @@ export class Stims implements StimKit {
     this.count--;
     this.t = 0;
     this.healed = false;
-    weapons.occupy?.(STIM.seconds);
+    weapons.occupy?.(STIM.seconds / Math.max(this.speedScale, 0.25));
     audio.play('stim_click');
     events.emit('stim:inject', {});
   }
@@ -91,6 +98,7 @@ export class Stims implements StimKit {
     const { audio, player, render } = this.ctx;
     this.healed = true;
     player.heal(STIM.heal);
+    if (this.bonusArmor > 0) player.addArmor(this.bonusArmor);
     audio.play('stim_hiss');
     render.post.flash(PICKUP_LOOK.health.color, 0.08, 0.3);
   }

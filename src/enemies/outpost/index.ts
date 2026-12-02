@@ -734,7 +734,7 @@ export class Outpost {
       s.e.flowUntil = 0;
       if (s.fighting && now >= s.senseAt) {
         s.senseAt = now + SENSE_INTERVAL;
-        if (crowd) this.manager.focus(s.e.quarry);
+        if (crowd || s.e.quarry) this.manager.focus(s.e.quarry);
         if (this.stealthMode) {
           const target = s.e.quarry ?? w.ctx.player;
           this.stealthPerceptOpts.lightLevel = this.lightQuery ? this.lightQuery(target.position) : 1;
@@ -749,7 +749,7 @@ export class Outpost {
       }
       if (s.hasOrder && now >= s.orderAt && this.routesLeft > 0) this.depart(s);
     }
-    if (crowd) this.manager.focus(null);
+    this.manager.focus(null);
 
     if (this.stealthMode) this.updateStealth(dt, now);
 
@@ -766,10 +766,11 @@ export class Outpost {
       if (now < q.thinkAt) continue;
       if (this.stealthMode && !this.stealth.lockdown && !this.stealth.isSquadAlert(q.id)) continue;
       // A squad plans against the player it is fighting.
-      if (crowd) this.manager.focus(this.quarryOf(q));
+      const fought = this.quarryOf(q);
+      if (crowd || fought) this.manager.focus(fought);
       q.think();
     }
-    if (crowd) this.manager.focus(null);
+    this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
     if (now >= this.aidAt) this.assignAid(now);
     if (now >= this.crossfireAt) this.spreadSectors(now);

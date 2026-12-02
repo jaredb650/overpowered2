@@ -5,6 +5,7 @@
  *        > Training, the tutorial (docs/design/tutorial.md). A first launch's Play goes straight there; an invite link never does
  *        > Survival > a map > what plays on it
  *        > Multiplayer, the co-op lobby (coop.ts)
+ *   Arbitration (PVP), the server browser: join a server or host a quick match (pvpScreens.ts)
  *   Frame, the Distraint Frame's loadout (frameLoadout.ts)
  *   Guide, Settings
  *
@@ -100,6 +101,8 @@ export class MainMenu implements Screen {
 
     this.root = this.makeLevel('', null, [
       [menuButton('Play', () => (!INVITE && isFirstLaunch() ? this.play(mode(TRAINING)) : this.enter(play))), null],
+      // ARBITRATION (PVP): the server browser (pvpScreens.ts). Joining or hosting from it is a page load onto the match's map.
+      [menuButton('Arbitration (PVP)', () => this.hud.screens.show('pvp')), null],
       [menuButton('Frame', () => this.hud.screens.show('frame')), null],
       [menuButton('Guide', () => this.hud.screens.show('guide')), null],
       [menuButton('Settings', () => this.hud.screens.show('settings')), null],

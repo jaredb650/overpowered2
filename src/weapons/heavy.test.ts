@@ -50,8 +50,9 @@ function hold(seconds: number, fps = 60): void {
 
 describe('key 8, the table', () => {
   it('holds the rotary cannon and the heavy machine gun, each its own unlock', () => {
-    expect(familyOfSlot(8)).toEqual(['buzzsaw', 'piledriver']);
-    expect(membersOf('buzzsaw')).toEqual(['piledriver']);
+    // The Iron Storm (Metal Storm) joined key 8 after these two, a member of the cannon's line of its own.
+    expect(familyOfSlot(8)).toEqual(['buzzsaw', 'piledriver', 'metalstorm']);
+    expect(membersOf('buzzsaw')).toEqual(['piledriver', 'metalstorm']);
     expect(hmg.base).toBe('buzzsaw');
     // Each comes in a cache of its own: the cannon's does not bring the heavy machine gun.
     expect(CACHE_ORDER).toContain('buzzsaw');

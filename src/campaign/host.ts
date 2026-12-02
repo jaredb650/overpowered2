@@ -2,7 +2,7 @@
  * The mission's hands in the real game. Every method here is the plainest thing that works with what the game has today, and any of
  * them can be replaced with `campaign.provide`, as `vehicle` is by the system that has the vehicles.
  */
-import { CHIPS, type ChipId, type ChipRack } from '../contracts/chips';
+import { CHIPS, migrateChipId, type ChipRack } from '../contracts/chips';
 import * as THREE from 'three';
 import type { Ally, AllyType } from '../allies';
 import type { Ctx, GameEvents, MusicState } from '../core/contracts';
@@ -502,11 +502,14 @@ export class GameHost implements MissionHost {
       case 'wreck':
         if (arg) this.courier.burn(this.runner.mission.marks[arg]!);
         return;
-      // A brain chip fitted for the mission (contracts/chips.ts): `{ do: 'call', name: 'chip', arg: 'thermal' }`. A mission
-      // starts on Sonar alone.
+      // A brain chip fitted for the mission (contracts/chips.ts): `{ do: 'call', name: 'chip', arg: 'thermal' }`.
       case 'chip': {
-        const chips = (ctx.contracts as unknown as { chips?: { rack: ChipRack } }).chips;
-        if (arg && Object.hasOwn(CHIPS, arg)) chips?.rack.fit(arg as ChipId, true);
+        const chips = (ctx.contracts as unknown as { chips?: { rack: ChipRack; select?(id: string): boolean } }).chips;
+        const id = arg ? migrateChipId(arg) : null;
+        if (id && chips) {
+          chips.rack.fit(id, true);
+          chips.select?.(id);
+        }
         return;
       }
       case 'fc.flakSalvo':

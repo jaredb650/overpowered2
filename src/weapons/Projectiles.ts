@@ -2,9 +2,10 @@
  * Everything with travel time. Each projectile sweeps a ray along its whole step, so nothing tunnels
  * at any frame rate, and all of them share one fixed pool with oldest-out eviction.
  */
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CG, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit } from '../core/contracts';
-import { toldKill, type DamageResult, type EnemyInstance, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
+import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb } from '../core/contracts';
+import { toldKill, type DamageResult, type EnemyInstance, type ExplosionSpec, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
 import type { Combat } from './Combat';
@@ -18,11 +19,21 @@ import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
 import { AcidPuddleSystem } from './acid';
+import { HOLD_BONE, HOLD_NONE, Hold, boneOnBody, carrierLinks, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
+import {
+  QPHASE, clearQuiverState, createQuiverState, endQuiverRound, guideQuiverMissile, initQuiverProjectile,
+  landCosmeticQuiver, lodgeCosmeticFuse, noteFuseDeath, onQuiverEnemyHit, onQuiverWorldHit, preStepQuiver,
+  stepLodgedFuse, type QuiverState,
+} from './quiverRounds';
 import { isGuest } from '../core/coop';
+import { ImplosionPool } from './lanceImplosion';
+import { LANCE_MODS } from './lanceMods';
 
 const MAX_PROJECTILES = 256;
+/** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
+const DROP_LIFE = 20;
 const UP = new THREE.Vector3(0, 1, 0);
 const HELIX_SMOKE_STEP = 0.4;
 /** Metres between volumetric smoke billows along an aircraft missile contrail. */
@@ -109,14 +120,16 @@ export interface Projectile {
    * at `stuckLocal` along `stuckAxis` in its space. `stuckNormal` is the face of a wall it is in, zero in a body.
    */
   stuckBone: THREE.Object3D | null;
-  /** Enemy a sticky bomb is attached to (tracks position while alive; safely detaches when dead/despawned). */
-  stuckEnemy: EnemyInstance | null;
-  stuckOffset: THREE.Vector3;
+  /** What a planted sticky bomb or satchel charge holds on to and goes with: a body's bone, a cut limb, a vehicle (hold.ts). */
+  hold: Hold;
   stuckLocal: THREE.Vector3;
   stuckAxis: THREE.Vector3;
   stuckNormal: THREE.Vector3;
   /** Milkor MGL sticky bomb: adheres to world geometry or enemies and awaits remote/swap detonation. */
   sticky: boolean;
+  /** A vehicle charge whose remote detonation is resolved on the host. */
+  vehicleSticky: boolean;
+  popPending: boolean;
   /** Beeps it has given, and seconds left of the light that blinks with each. */
   beeps: number;
   blink: number;
@@ -195,6 +208,12 @@ export interface Projectile {
   airburstDist: number;
   /** Cumulative distance travelled along flight path in metres (used by programmed airburst). */
   traveled: number;
+  /** Pooled Quiver mod state (weapons/quiverRounds.ts). */
+  quiver: QuiverState;
+  /** Lance plasma ball mod (`lanceArc` / `lanceImplosion`), null for plain or sticky. */
+  lanceMod: 'arc' | 'implosion' | null;
+  /** Seconds until next Arc Ball zap tick. */
+  arcClock: number;
 }
 
 function createProjectile(): Projectile {
@@ -204,13 +223,16 @@ function createProjectile(): Projectile {
     trail: 'none', ringClock: 0, smokeClock: 0, lastTrail: new THREE.Vector3(),
     visualOffset: new THREE.Vector3(), visualHold: 0, whizzed: false, resting: false, spin: 0,
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
-    stuckBone: null, stuckEnemy: null, stuckOffset: new THREE.Vector3(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    vehicleSticky: false, popPending: false,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
+    quiver: createQuiverState(),
+    lanceMod: null, arcClock: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
 }
@@ -259,11 +281,13 @@ export class Projectiles {
 
   readonly wp: WpCloud;
   readonly acid: AcidPuddleSystem;
+  readonly implosions: ImplosionPool;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
     this.wp = new WpCloud(ctx);
     this.acid = new AcidPuddleSystem(ctx);
+    this.implosions = new ImplosionPool(ctx);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -280,6 +304,11 @@ export class Projectiles {
 
   init(): void {
     this.visuals.init();
+    // Planted charges go with what they are on (hold.ts): a cut limb takes its charge, and each is put right as the frame is drawn.
+    this.ctx.events?.on?.('gore:limb', e => this.limbOff(e.char, e.limb, e.mask));
+    // A Delayed fuse a co-op teammate lodged in a body that is already dead on this screen still finds it (quiverRounds.ts).
+    this.ctx.events?.on?.('enemy:killed', e => noteFuseDeath(e.enemy));
+    this.ctx.render?.beforeDraw?.add(this.settle);
   }
 
   clear(): void {
@@ -287,6 +316,7 @@ export class Projectiles {
     this.pendingCount = 0;
     this.wp.reset();
     this.acid.reset();
+    this.implosions.clear();
     this.visuals.clear();
   }
 
@@ -304,9 +334,14 @@ export class Projectiles {
     const kind = spec.kind as ProjectileKind;
     let p = this.free.pop();
     if (!p) {
-      // Oldest-out: at the cap a new shot beats an old one that has probably left the fight.
-      let oldest = 0;
-      for (let i = 1; i < this.live.length; i++) if (this.live[i]!.serial < this.live[oldest]!.serial) oldest = i;
+      // Oldest-out: at the cap a new shot beats an old one that has probably left the fight. Never one that has already
+      // ended this frame and is still being read (a MIRV bus making its children): it goes back to the pool by itself.
+      let oldest = -1;
+      for (let i = 0; i < this.live.length; i++) {
+        const q = this.live[i]!;
+        if (q.live && (oldest < 0 || q.serial < this.live[oldest]!.serial)) oldest = i;
+      }
+      if (oldest < 0) return;
       this.retire(oldest);
       p = this.free.pop()!;
     }
@@ -392,11 +427,14 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.vehicleSticky = false;
+    p.popPending = false;
+    p.lanceMod = spec.lanceMod ?? null;
+    p.arcClock = 0;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
-    p.stuckEnemy = null;
+    p.hold.clear();
     p.stuckBone = null;
-    p.stuckOffset.set(0, 0, 0);
     p.stuckNormal.set(0, 0, 0);
     p.visualHold = 0;
     p.visualOffset.set(0, 0, 0);
@@ -418,6 +456,7 @@ export class Projectiles {
       p.blastScale = blast.scale;
       p.blastShake = blast.shake;
     }
+    initQuiverProjectile(this.ctx, p, spec, this.live);
     this.visuals.tint(p, spec.tracer);
     this.live.push(p);
   }
@@ -435,8 +474,10 @@ export class Projectiles {
     // A pooled missile must not keep a dead enemy reachable.
     p.target = null;
     p.stuckBone = null;
-    p.stuckEnemy = null;
+    p.hold.clear();
     p.sticky = false;
+    p.lanceMod = null;
+    p.arcClock = 0;
     p.airburstDist = 0;
     p.traveled = 0;
     p.wp = false;
@@ -447,6 +488,7 @@ export class Projectiles {
     p.bomb = false;
     p.napalm = false;
     p.chute = false;
+    clearQuiverState(p.quiver);
     p.laser = ROCKET_LASER;
     const last = this.live.pop()!;
     if (index < this.live.length) this.live[index] = last;
@@ -457,6 +499,7 @@ export class Projectiles {
     this.drainPins();
     this.wp.update(dt);
     this.acid.update(dt);
+    this.implosions.update(dt, this.combat);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -467,7 +510,8 @@ export class Projectiles {
       try {
         if (p.kind === 'grenade') this.stepGrenade(p, dt);
         else if (p.resting) {
-          if (p.sticky) this.stepSticky(p, dt);
+          if (p.quiver.active && p.quiver.phase === QPHASE.lodged) stepLodgedFuse(this.ctx, this.combat, p, dt);
+          else if (p.sticky) this.stepSticky(p, dt);
           else this.stepBomb(p, dt);
         } else this.step(p, dt);
         if (p.live && p.life <= 0) this.expire(p);
@@ -495,8 +539,36 @@ export class Projectiles {
   }
 
   private expire(p: Projectile): void {
+    if (p.vehicleSticky && !p.cosmetic && !p.popPending && this.requestVehiclePop(p)) return;
+    if (p.popPending) {
+      p.live = false;
+      return;
+    }
+    // A modded Quiver round whose time runs out still goes off as its warhead (a braid, an air burst, a jet), not as a plain blast.
+    if (p.quiver.active && this.endQuiver(p, undefined, null)) {
+      p.live = false;
+      return;
+    }
     if (p.explosive) this.explode(p, undefined);
     p.live = false;
+  }
+
+  /** Ends a modded Quiver round as its own warhead where it is (quiverRounds.ts `endQuiverRound`). False: a plain one. */
+  private endQuiver(p: Projectile, normal: THREE.Vector3 | undefined, near: EnemyInstance | null): boolean {
+    const dir = this.v.copy(p.velocity);
+    if (dir.lengthSq() > 1e-6) dir.normalize();
+    else dir.copy(p.quiver.lastDir);
+    return endQuiverRound(this.ctx, this.combat, p, dir, normal, near, this.live);
+  }
+
+  /** The MIRV bus's children, made while their parent is being stepped. One function for the pool's life, not one a frame. */
+  private readonly spawnChild = (spec: ProjectileSpec): void => this.spawn(spec);
+
+  /** The motor: speeds a guided round up toward its top speed, once a frame, whoever steers it. */
+  private accelerate(p: Projectile, dt: number): void {
+    if (p.accel <= 0) return;
+    const speed = p.velocity.length();
+    if (speed < p.topSpeed && speed > 1e-3) p.velocity.multiplyScalar(Math.min(p.topSpeed, speed + p.accel * dt) / speed);
   }
 
   private step(p: Projectile, dt: number): void {
@@ -504,6 +576,14 @@ export class Projectiles {
     p.age += dt;
     if (p.wired) {
       if (p.laser.on) this.wire(p, dt);
+    } else if (p.quiver.active) {
+      // The motor pushes once a frame, then the round steers: SAM PN, Loiter climb/orbit/dive and Top attack in quiverRounds,
+      // anything else the plain guide (which then leaves the speed alone).
+      this.accelerate(p, dt);
+      if (!guideQuiverMissile(c, p, dt)) {
+        if (p.turnRate > 0) this.guide(p, dt, false);
+        else if (p.homing > 0) this.steer(p, dt);
+      }
     } else if (p.turnRate > 0) this.guide(p, dt);
     else if (p.homing > 0) this.steer(p, dt);
     if (p.gravity > 0) p.velocity.y -= p.gravity * dt;
@@ -529,6 +609,7 @@ export class Projectiles {
     }
     if (len <= 0) return;
 
+    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild)) return;
     if (p.flak && this.flakFuze(p, dir, len)) return;
     if (p.aerialCluster && p.age >= 0.08 && this.aerialClusterFuze(p, dt)) return;
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;
@@ -572,7 +653,7 @@ export class Projectiles {
         // A stake that punched through stops short for this frame, so the next enemy on the line still gets swept.
         if (this.sweepEnemies(p, dir, limit)) return;
         if (p.kind === 'stake' && !p.cosmetic) this.sweepCorpses(p, dir, limit);
-      } else if (this.sweepPlayer(p, dir, limit)) {
+      } else if (this.shieldStop(p, dir, limit) || this.sweepPlayer(p, dir, limit)) {
         return;
       }
     }
@@ -589,6 +670,44 @@ export class Projectiles {
     }
     p.position.addScaledVector(dir, len);
     p.traveled += len;
+    if (p.lanceMod === 'arc') this.stepArcBall(p, dt);
+  }
+
+  /** Lance Arc Ball (`lanceArc`): zaps nearby living enemies in line of sight with cyan lightning as the ball flies past. */
+  private stepArcBall(p: Projectile, dt: number): void {
+    const c = this.ctx;
+    const A = LANCE_MODS.arc;
+    p.arcClock -= dt;
+    if (p.arcClock > 0) return;
+    p.arcClock += A.tick;
+    const n = c.enemies.query(p.position, A.radius, this.nearby) || 0;
+    if (n === 0) return;
+    const dmgScale = p.baseDamage / Math.max(1, TUNING.lance.ball.damage);
+    const dmg = A.damage * dmgScale;
+    let zapped = 0;
+    for (let i = 0; i < n && zapped < A.maxTargets; i++) {
+      const e = this.nearby[i]!;
+      if (!e.alive) continue;
+      this.want.subVectors(e.center, p.position);
+      const dist = this.want.length();
+      if (dist > A.radius || dist < 1e-3) continue;
+      this.want.divideScalar(dist);
+      if (c.physics.raycast(p.position, this.want, dist, CG.World)) continue;
+      c.fx.arc(p.position, e.center, 0x7ff4ff, 0.11, 0.028);
+      c.fx.sparks(e.center, UP, 4, 0x7ff4ff);
+      if (!p.cosmetic) {
+        const o = this.combat.strikeOptions('shock', p.source);
+        o.force = 2.5;
+        o.quiet = true;
+        this.combat.strike(e, e.center, UP, this.want, undefined, 'chest', dmg, o);
+      }
+      zapped++;
+    }
+    this.nearby.length = 0;
+    if (zapped > 0) {
+      c.audio.play('lance_arc', { position: p.position });
+      if (!p.cosmetic) c.hud.hitMarker('body');
+    }
   }
 
   /** Enemy team homes on the player (unless spoofed by vehicle IR flares/smoke!), player team on the closest enemy or vehicle. */
@@ -610,7 +729,8 @@ export class Projectiles {
         to.copy(activeVeh.position);
         to.y += 1.4;
       } else {
-        to.copy(c.player.eye);
+        const decoy = c.decoys?.count ? c.decoys.pickTarget(p.position, 80) : null;
+        to.copy(decoy ? decoy.eye : c.player.eye);
       }
     } else {
       let best = Infinity;
@@ -657,11 +777,8 @@ export class Projectiles {
    * nose at `turnRate` toward its mark, weaving less as it closes. A mark that dies hands it to the nearest live enemy
    * ahead of it; with nobody there it flies on straight, a dumb rocket.
    */
-  private guide(p: Projectile, dt: number): void {
-    if (p.accel > 0) {
-      const speed = p.velocity.length();
-      if (speed < p.topSpeed && speed > 1e-3) p.velocity.multiplyScalar(Math.min(p.topSpeed, speed + p.accel * dt) / speed);
-    }
+  private guide(p: Projectile, dt: number, accelerate = true): void {
+    if (accelerate) this.accelerate(p, dt);
     if (p.age < p.steerDelay) return;
     if (p.target && !p.target.alive) {
       const n = this.ctx.enemies.query(p.position, TUNING.quiver.retargetRange, this.nearby) || 0;
@@ -795,6 +912,12 @@ export class Projectiles {
       if (mark && e !== mark) continue;
       if (e.alive && e.center.distanceToSquared(end) < prox2) {
         p.position.copy(end);
+        // A modded Quiver round's near-miss fuse sets off its own warhead (jet, braid, air burst, fuse), not a plain blast.
+        // A Delayed fuse lodges in its mark instead, and lives on.
+        if (p.quiver.active && this.endQuiver(p, undefined, e)) {
+          if (p.quiver.phase !== QPHASE.lodged) p.live = false;
+          return true;
+        }
         this.explode(p, undefined);
         p.live = false;
         return true;
@@ -831,6 +954,7 @@ export class Projectiles {
       p.lastHit = enemy.uid;
       return;
     }
+    if (p.quiver.active && onQuiverEnemyHit(this.ctx, this.combat, p, enemy, point, normal, dir, bone, region, this.live)) return;
     const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region);
 
     if (p.kind === 'stake') {
@@ -941,10 +1065,50 @@ export class Projectiles {
     this.pendingCount = 0;
   }
 
+  private readonly shieldPt = new THREE.Vector3();
+  private readonly decoyAt = { s: 0 };
+
+  /**
+   * An enemy round that crosses a Bulwark wall from its front stops in it: a bullet ends in sparks, a rocket, shell or grenade
+   * goes off on the near face (so nothing behind is reached) and the wall pays the round's damage (core/targets.ts).
+   */
+  private shieldStop(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
+    const c = this.ctx;
+    if (!c.shields?.list.length) return false;
+    const end = this.end.copy(p.position).addScaledVector(dir, limit);
+    if (!c.shields.clip(p.position, end, Math.max(p.damage, p.blastDamage), this.shieldPt)) return false;
+    p.position.copy(this.shieldPt);
+    if (!p.cosmetic && p.explosive) this.explode(p, undefined);
+    p.live = false;
+    return true;
+  }
+
   private sweepPlayer(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
     const c = this.ctx;
     const player = c.player;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
+    // A hologram decoy that is nearer than the player takes the round instead.
+    const decoy = c.decoys?.count ? c.decoys.sweep(p.position, end, this.decoyAt) : null;
+    if (decoy && !p.cosmetic) {
+      let first = true;
+      if (player.alive) {
+        const inVeh = player.parked && player.interceptor !== null;
+        const topP = inVeh ? this.want.set(player.position.x, player.position.y + 2.6, player.position.z) : player.eye;
+        const pr = inVeh ? 2.15 : PLAYER_RADIUS;
+        const ph = closestSegmentPoints(p.position, end, player.position, topP);
+        first = ph.dist2 >= pr * pr || this.decoyAt.s <= ph.s;
+      }
+      if (first) {
+        p.position.lerp(end, this.decoyAt.s);
+        if (p.explosive) this.explode(p, undefined);
+        else {
+          decoy.hurt(p.damage, this.w.copy(p.position).addScaledVector(dir, -2));
+          c.fx.impact(p.position, this.w.copy(dir).negate(), 'metal', 0.5);
+        }
+        p.live = false;
+        return true;
+      }
+    }
     const remoteHit = c.coop?.world?.enemyRay(p.position, end, p.explosive ? 0 : p.damage, p.source, false);
     if (remoteHit) {
       p.position.copy(remoteHit);
@@ -989,9 +1153,10 @@ export class Projectiles {
     const c = this.ctx;
     p.position.copy(wall.point);
     if (p.sticky) {
-      this.stickCharge(p, wall.point, wall.normal, null, undefined);
+      this.stickCharge(p, wall.point, wall.normal, null, undefined, wall.collider);
       return;
     }
+    if (p.quiver.active && onQuiverWorldHit(c, this.combat, p, wall, this.dir, this.live)) return;
     // A stake's business with a wall is to stay in it.
     if (p.budget.left > 0 && p.kind !== 'stake' && this.goThrough(p, wall)) return;
     switch (p.kind) {
@@ -1107,37 +1272,52 @@ export class Projectiles {
   }
 
   /**
-   * A Milkor MGL sticky bomb latches onto a world surface (flush to `normal`) or onto a struck enemy (tracking
-   * their bone/world position while alive and safely staying at the last world point if they die or despawn).
+   * A Milkor MGL sticky bomb or a satchel charge latches on where it lands, flush to `normal`, and takes hold of what it
+   * landed on (hold.ts): the bone of a struck `enemy`, a vehicle or anything else whose hit box (`collider`) moves. It goes
+   * where that goes until it is set off. Plain map geometry holds nothing: the charge just stays.
    */
   private stickCharge(
     p: Projectile, point: THREE.Vector3, normal: THREE.Vector3, enemy: EnemyInstance | null, bone: number | undefined,
+    collider: RAPIER.Collider | null = null,
   ): void {
     const c = this.ctx;
     p.resting = true;
     p.age = 0;
     p.blink = 1;
-    p.life = 600;
+    p.life = p.kind === 'plasma' ? (p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse) : 600;
     p.trail = 'none';
     const out = this.w.copy(normal);
     if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
     else out.normalize();
-    p.position.copy(point).addScaledVector(out, p.source === 'satchel' ? 0.055 : 0.045);
+    const gap = p.kind === 'plasma' ? 0.08 : p.source === 'satchel' ? 0.055 : 0.045;
+    p.position.copy(point).addScaledVector(out, gap);
     p.velocity.copy(out).multiplyScalar(0.01);
     p.stuckNormal.copy(enemy ? this.v.set(0, 0, 0) : out);
-    p.stuckEnemy = enemy && enemy.alive ? enemy : null;
     p.stuckBone = null;
-    if (p.stuckEnemy) {
-      p.stuckOffset.copy(p.position).sub(p.stuckEnemy.position);
-      const b = bone !== undefined ? p.stuckEnemy.char?.bones?.[bone] : undefined;
-      if (b && b.parent) {
-        p.stuckBone = b;
-        const inv = this.inverse.copy(b.matrixWorld).invert();
-        p.stuckLocal.copy(p.position).applyMatrix4(inv);
-        p.stuckAxis.copy(out).transformDirection(inv);
-      }
+    const h = p.hold;
+    h.clear();
+    if (enemy) {
+      // The body is held by its bone whether the hit left him alive or not: a ragdoll is the same bones.
+      const char = enemy.char;
+      const held = bone !== undefined && char?.bones ? boneOnBody(char, bone) : -1;
+      const b = held >= 0 ? char.bones[held] : undefined;
+      if (b && b.parent && char.live !== false) h.toBone(char, held, b, p.position, out);
+      else if (enemy.alive) h.toEnemy(enemy, p.position);
+    } else if (collider) {
+      const carrier = carrierOf(collider);
+      if (carrier) {
+        // Onto the model itself, not the plain box round it.
+        seat(carrier, p.position, out, gap);
+        h.toCarrier(carrier, p.position, out);
+      } else if (this.moves(collider)) h.toBox(collider, p.position, out);
     }
-    if (p.source === 'satchel') {
+    // Co-op: the others' copies of it take hold of the same thing, in the same place on it.
+    if (p.tag !== 0 && !p.cosmetic) this.tellHold(p, enemy);
+    if (p.kind === 'plasma') {
+      c.audio.play('lance_plasma', { position: p.position, volume: 0.55, pitch: 1.35 });
+      c.fx.sparks(point, out, 6, 0x5dff8a);
+      c.render.lights?.flash?.(p.position, 0x5dff8a, 8, 5, 0.12);
+    } else if (p.source === 'satchel') {
       p.beeps = 0;
       c.audio.play('body_thud', { position: p.position, volume: 0.65, pitch: 0.8 });
       c.audio.play('mgl_stick', { position: p.position, pitch: 0.78 });
@@ -1149,22 +1329,40 @@ export class Projectiles {
     }
   }
 
-  /** Planted sticky bomb or satchel charge: tracks a live stuck enemy and pulses its armed LED until remote detonation. */
+  /**
+   * True for a hit box that something may move by hand: a box, a ball, a capsule. The map itself is triangle meshes and
+   * height fields, which never move, so a charge on a wall or the floor holds nothing and costs nothing a frame.
+   */
+  private moves(collider: RAPIER.Collider): boolean {
+    const shape = (collider as { shapeType?(): number }).shapeType?.();
+    const kinds = this.ctx.physics.R?.ShapeType;
+    return shape === undefined || !kinds || (shape !== kinds.TriMesh && shape !== kinds.HeightField);
+  }
+
+  /** Co-op: tells the other screens what the local player's charge `p` took hold of, and where on it. */
+  private tellHold(p: Projectile, enemy: EnemyInstance | null): void {
+    const world = this.ctx.coop?.world;
+    if (!world?.stuck) return;
+    const h = p.hold;
+    if (enemy && h.kind === HOLD_BONE) world.stuck(p.tag, h.local, h.axis, enemy.uid, h.bone);
+    else if (h.carrierLink && (p.source === 'satchel' || p.source === 'mgl')) {
+      p.vehicleSticky = true;
+      world.stuck(p.tag, h.local, h.axis, -h.carrierLink.id, -1);
+    } else world.stuck(p.tag, p.position, this.v.copy(p.velocity).normalize(), 0, -1);
+  }
+
+  /** Planted sticky bomb, satchel charge, or sticky plasma ball: goes where what it holds goes, and pulses until pop/detonation. */
   private stepSticky(p: Projectile, dt: number): void {
-    const e = p.stuckEnemy;
-    if (e) {
-      if (!e.alive) {
-        // Enemy died or despawned: cleanly detach and remain at the last known world position.
-        p.stuckEnemy = null;
-        p.stuckBone = null;
-      } else if (p.stuckBone) {
-        p.position.copy(p.stuckLocal).applyMatrix4(p.stuckBone.matrixWorld);
-        p.velocity.copy(p.stuckAxis).transformDirection(p.stuckBone.matrixWorld).multiplyScalar(0.01);
-      } else {
-        p.position.copy(e.position).add(p.stuckOffset);
-      }
-    }
+    if (!this.ride(p, dt)) return;
     p.age += dt;
+    if (p.kind === 'plasma') {
+      const fuse = p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse;
+      const frac = clamp(p.age / fuse);
+      p.blink = Math.sin(p.age * (14 + 28 * frac)) > 0 ? 1 : 0;
+      if (Math.random() < (6 + 18 * frac) * dt) this.ctx.fx.sparks(p.position, UP, 2, 0x5dff8a);
+      if (frac > 0.72 && p.blink > 0) this.ctx.render.lights?.flash?.(p.position, 0x5dff8a, 10, 6, 0.06);
+      return;
+    }
     if (p.source === 'satchel') {
       const interval = TUNING.satchel.beepInterval;
       p.blink = (p.age % interval) < 0.24 ? 1 : 0;
@@ -1175,6 +1373,175 @@ export class Projectiles {
     } else {
       p.blink = (p.age * 2.2) % 1 < 0.38 ? 1 : 0;
     }
+  }
+
+  /**
+   * Puts a planted charge where its hold is now. False: the hold is gone and the charge has dropped. A sticky plasma ball
+   * whose hold is gone does not drop (it has no weight and its fuse is a second): it stays where it last was and pops on time.
+   */
+  private ride(p: Projectile, dt: number): boolean {
+    const h = p.hold;
+    if (h.kind === HOLD_NONE) return true;
+    if (!h.follow(p.position, this.w, dt)) {
+      if (p.kind === 'plasma') {
+        h.clear();
+        p.stuckNormal.set(0, 0, 0);
+        return true;
+      }
+      this.dropCharge(p);
+      return false;
+    }
+    p.velocity.copy(this.w).multiplyScalar(0.01);
+    // A vehicle's face turns with it, and a blast stands off the face as it is now.
+    if (h.surface) p.stuckNormal.copy(this.w);
+    return true;
+  }
+
+  /**
+   * What a planted charge held is gone (the body cleared away or blown apart, the vehicle destroyed and its hit box taken
+   * off the map): it drops. It falls from where it was with the speed it was carried at, still armed, and sticks to
+   * whatever it lands on.
+   */
+  private dropCharge(p: Projectile): void {
+    p.resting = false;
+    p.velocity.copy(p.hold.velocity);
+    p.hold.clear();
+    p.hold.dropped = true;
+    p.stuckNormal.set(0, 0, 0);
+    p.life = DROP_LIFE;
+    p.lastHit = -1;
+    p.visualHold = 0;
+    p.lastTrail.copy(p.position);
+  }
+
+  /** A limb came off a body (`gore:limb`): a charge on one of its bones goes with the limb. */
+  private limbOff(char: CharacterInstance, limb: SeveredLimb, mask: Uint8Array): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const h = this.live[i]!.hold;
+      if (h.kind === HOLD_BONE && h.body === char && mask[h.bone] === 1) h.toLimb(limb);
+    }
+  }
+
+  /**
+   * As the frame is drawn (render `beforeDraw`): bodies, ragdolls and driven vehicles have moved since the projectiles'
+   * own step, so the charges on them are put where they are now and drawn again. Without it a charge on a motorcycle
+   * trails it by a frame of its speed. Does nothing with no charge on a body or a vehicle.
+   */
+  private readonly settle = (): void => {
+    let moved = false;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.resting || !p.sticky || !p.hold.late) continue;
+      // A hold lost here is left for the next step to drop, in its own place in the frame.
+      if (!p.hold.follow(p.position, this.w, 0)) continue;
+      p.velocity.copy(this.w).multiplyScalar(0.01);
+      moved = true;
+    }
+    if (moved) this.visuals.draw(this.live, 0);
+  };
+
+  /**
+   * Co-op: a friend's charge `tag` took hold on their screen. Its copy here goes to the same place: on `bone` of enemy
+   * `uid` at `at` facing `axis`, both in the bone's own space, or (uid 0) at world `at` facing `axis`, where it takes hold
+   * of whatever moving thing this screen has there. A negative uid identifies a player vehicle, in the hull's own space.
+   */
+  hold(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.cosmetic || p.tag !== tag) continue;
+      if (p.quiver.active && lodgeCosmeticFuse(this.ctx, p, at, axis, uid, bone)) return;
+      if (!p.sticky) continue;
+      const c = this.ctx;
+      p.resting = true;
+      p.life = p.kind === 'plasma' ? (p.fuse > 0 ? p.fuse : LANCE_MODS.sticky.fuse) + 0.5 : 600;
+      p.trail = 'none';
+      p.stuckBone = null;
+      p.stuckNormal.set(0, 0, 0);
+      p.hold.clear();
+      if (uid < 0) {
+        p.vehicleSticky = true;
+        const links = carrierLinks(c);
+        let link = links.get(-uid);
+        if (!link) links.set(-uid, link = { id: -uid, current: null });
+        p.hold.toCarrierLocal(link, at, axis);
+        this.ride(p, 0);
+        return;
+      }
+      if (uid > 0) {
+        let enemy: EnemyInstance | null = null;
+        const alive = c.enemies.alive;
+        for (let k = 0; k < alive.length; k++) if (alive[k]!.uid === uid) { enemy = alive[k]!; break; }
+        const b = enemy?.char?.bones?.[bone];
+        // Not on this screen (dead here already, or not yet arrived): the copy stays where its own flight left it.
+        if (!enemy || !b || !b.parent) return;
+        p.hold.toBoneLocal(enemy.char, bone, b, at, axis);
+        this.ride(p, 0);
+        return;
+      }
+      const out = this.end.copy(axis);
+      if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+      else out.normalize();
+      p.position.copy(at);
+      p.velocity.copy(out).multiplyScalar(0.01);
+      p.stuckNormal.copy(out);
+      // What is under it here: a ray back into the face it sits on.
+      const from = this.v.copy(at).addScaledVector(out, 0.25);
+      const dir = this.want.copy(out).negate();
+      const wall = c.physics.raycastInto?.(from, dir, 0.6, CG.World, this.wallHit) ? this.wallHit : null;
+      const collider = wall?.collider ?? null;
+      if (!collider) return;
+      const carrier = carrierOf(collider);
+      if (carrier) p.hold.toCarrier(carrier, p.position, out);
+      else if (this.moves(collider)) p.hold.toBox(collider, p.position, out);
+      return;
+    }
+  }
+
+  /** Host: settle the guest's accepted charge against the current hull and resolve its blast once. */
+  popVehicleSticky(tag: number, owner: string, spec: ExplosionSpec): boolean {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || !p.cosmetic || !p.vehicleSticky || p.tag !== tag) continue;
+      if (p.resting) this.ride(p, 0);
+      this.end.copy(p.position);
+      if (p.stuckNormal.lengthSq() > 0) {
+        this.end.addScaledVector(p.stuckNormal, 0.15);
+        spec.normal = p.stuckNormal;
+      } else spec.normal = undefined;
+      p.live = false;
+      const world = this.ctx.coop?.world;
+      const before = world?.creditAs(owner);
+      try {
+        this.combat.explode(this.end, spec);
+      } finally {
+        world?.creditAs(before ?? null);
+        const index = this.live.indexOf(p);
+        if (index >= 0) this.retire(index);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** The host answered a detonation request. The blast itself arrives through the normal world explosion path. */
+  endVehicleSticky(tag: number, local: boolean): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (p.tag !== tag || p.cosmetic === local || !p.vehicleSticky) continue;
+      p.live = false;
+      this.retire(i);
+      return;
+    }
+  }
+
+  private requestVehiclePop(p: Projectile): boolean {
+    if (!p.vehicleSticky || this.ctx.coop?.hosting !== false || !this.ctx.coop.world) return false;
+    if (!p.popPending) {
+      this.ctx.coop.world.requestVehiclePop(p.tag);
+      p.popPending = true;
+      p.life = 5;
+    }
+    return true;
   }
 
   private stepGrenade(p: Projectile, dt: number): void {
@@ -1205,6 +1572,8 @@ export class Projectiles {
           return;
         }
       }
+      // A Bulwark wall stops a thrown enemy grenade from its front: it goes off on the face, the wall pays for it.
+      if (p.team === 'enemy' && this.shieldStop(p, dir, len)) return;
       const hasInto = typeof c.physics.raycastInto === 'function';
       const wall = hasInto
         ? (c.physics.raycastInto(p.position, dir, reach, CG.World, this.wallHit) ? this.wallHit : null)
@@ -1310,8 +1679,12 @@ export class Projectiles {
   explode(p: Projectile, normal: THREE.Vector3 | undefined): void {
     // Co-op: the others' copy of this round ends here and now, wherever it has got to on their screens.
     if (p.tag !== 0 && !p.cosmetic) this.ctx.coop?.world?.landed(p.tag, p.position);
-    // A friend's flak, cluster, WP or napalm round bursts for the eye and the ear (stepped under `Combat.watching`).
-    if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm) return;
+    // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
+    if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
+    if (p.lanceMod === 'implosion') {
+      this.implosions.spawn(p.position, normal ?? null, p.blastDamage, p.cosmetic);
+      return;
+    }
     if (p.flak) {
       flakBurst(this.ctx, this.combat, p.position, this.v.copy(p.velocity).normalize(), p.source);
       return;
@@ -1510,14 +1883,16 @@ export class Projectiles {
           p.ringClock -= realDt;
           break;
         }
+        const sparkCol = p.lanceMod === 'implosion' ? 0xb86eff : p.lanceMod === 'arc' ? 0x7ff4ff : p.sticky ? 0x5dff8a : 0x66ccff;
+        const ringCol = p.lanceMod === 'implosion' ? 0xb86eff : p.lanceMod === 'arc' ? 0x7ff4ff : p.sticky ? 0x5dff8a : 0x59d0ff;
         for (let i = 1; i <= n; i++) {
           if (p.age < PLASMA_WAKE_AFTER) continue;
           at.lerpVectors(p.lastTrail, p.position, (i * PLASMA_WAKE) / gap);
-          fx.sparks(at, p.velocity, 3, 0x66ccff);
+          fx.sparks(at, p.velocity, 3, sparkCol);
           p.ringClock += PLASMA_WAKE;
           if (p.ringClock < PLASMA_RING) continue;
           p.ringClock = 0;
-          fx.ring(at, p.velocity, 0x59d0ff, 0.1);
+          fx.ring(at, p.velocity, ringCol, 0.1);
         }
         p.ringClock -= realDt;
         p.lastTrail.lerp(p.position, (n * PLASMA_WAKE) / gap);
@@ -1606,7 +1981,14 @@ export class Projectiles {
       const p = this.live[i]!;
       if (!p.cosmetic || p.tag !== tag) continue;
       p.position.copy(at);
-      if (p.flak || p.cluster || p.wp) {
+      if (p.quiver.active) {
+        this.combat.watching++;
+        try {
+          landCosmeticQuiver(this.ctx, this.combat, p, at);
+        } finally {
+          this.combat.watching--;
+        }
+      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion') {
         this.combat.watching++;
         try {
           this.explode(p, undefined);
@@ -1620,6 +2002,47 @@ export class Projectiles {
     }
   }
 
+  /**
+   * Lance beam + plasma ball combo: finds the nearest live player plasma ball still in flight within `radius` of the
+   * beam segment `[origin, origin + dir * reach]`, writes its position into `outAt`, retires it and returns true.
+   * Matches both local balls and co-op teammates' copies so the host can detonate either.
+   */
+  comboPlasma(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number, outAt: THREE.Vector3): boolean {
+    let bestIdx = -1;
+    let bestT = reach;
+    const r2 = radius * radius;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.resting) continue;
+      const to = this.w.subVectors(p.position, origin);
+      const t = to.dot(dir);
+      if (t < 0 || t > bestT) continue;
+      const d2 = to.lengthSq() - t * t;
+      if (d2 <= r2) {
+        bestIdx = i;
+        bestT = t;
+      }
+    }
+    if (bestIdx < 0) return false;
+    const hit = this.live[bestIdx]!;
+    outAt.copy(hit.position);
+    hit.live = false;
+    this.retire(bestIdx);
+    return true;
+  }
+
+  /** Co-op guest: removes any live plasma ball near a host-triggered Lance combo detonation so it disappears on cue. */
+  clearPlasmaNear(at: THREE.Vector3, radius: number): void {
+    const r2 = radius * radius;
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const p = this.live[i]!;
+      if (p.live && p.kind === 'plasma' && p.team === 'player' && p.position.distanceToSquared(at) <= r2) {
+        p.live = false;
+        this.retire(i);
+      }
+    }
+  }
+
   /** Grenades in a blast cook off a moment later. */
   caughtInBlast(center: THREE.Vector3, radius: number): void {
     const r2 = radius * radius;
@@ -1629,12 +2052,22 @@ export class Projectiles {
     }
   }
 
-  /** Number of currently planted (stuck & armed) sticky bombs for `source` (or all sources if omitted). */
+  /** The local player's own charges of `source` that are out, flying or planted: what the satchel pack's limit counts. */
+  chargesOut(source: string): number {
+    let n = 0;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (p.live && p.sticky && !p.cosmetic && p.source === source) n++;
+    }
+    return n;
+  }
+
+  /** Number of currently planted (stuck & armed) sticky bombs for `source` (or all sources if omitted), one that is dropping with them. */
   stickyCount(source?: string): number {
     let n = 0;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && p.resting && !p.cosmetic && (!source || p.source === source)) n++;
+      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && !p.popPending && (!source || p.source === source)) n++;
     }
     return n;
   }
@@ -1647,7 +2080,7 @@ export class Projectiles {
     const targets: Projectile[] = [];
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && !p.cosmetic && (includeInFlight || p.resting) && (!source || p.source === source)) {
+      if (p.live && p.sticky && !p.cosmetic && !p.popPending && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
         targets.push(p);
       }
     }
@@ -1656,6 +2089,8 @@ export class Projectiles {
       const p = targets[i]!;
       if (!p.live) continue;
       count++;
+      if (this.requestVehiclePop(p)) continue;
+      if (p.vehicleSticky && p.resting) this.ride(p, 0);
       // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
       p.live = false;
       this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);

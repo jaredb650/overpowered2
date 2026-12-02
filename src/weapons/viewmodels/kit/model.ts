@@ -26,6 +26,8 @@ export interface BuildOpts {
   glows?: Record<string, readonly [number, number]>;
   /** Pixel size per screen layer. */
   screens?: Record<string, readonly [number, number]>;
+  /** False: the builder has shaded the model itself (models/modAo.ts), so the kit's ambient occlusion bake is skipped. */
+  ao?: boolean;
 }
 
 function decalGeometry(l: Layer): THREE.BufferGeometry {
@@ -52,7 +54,7 @@ export class Model {
   private readonly rest: { node: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }[] = [];
 
   constructor(m: Mesher, mats: VmMaterials, o: BuildOpts = {}) {
-    bakeAo(m.tree);
+    if (o.ao !== false) bakeAo(m.tree);
     this.addPart(m.tree, this.root, mats, o);
   }
 

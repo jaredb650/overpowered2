@@ -43,6 +43,7 @@ import { Props } from './world/props';
 import { RemoteFire } from './world/remoteFire';
 import { WATCHED } from '../weapons/watch';
 import { Replicas } from './world/replicas';
+import { SharedImplants } from './world/implants';
 import { SharedSonar } from './world/sonar';
 import { Targeting } from './world/targeting';
 import { Vehicles } from './world/vehicles';
@@ -126,6 +127,7 @@ export class CoopWorld {
     this.hook = new Skyhook(w);
     // Sonar is shared; Thermal is each player's own and never sent. Focus slows the world for everyone (world/clock.ts).
     const sonar = new SharedSonar(w);
+    const implants = new SharedImplants(w);
     this.credit = new Credit(w, this.claims);
     this.hits = new Hits(w, this.enemies, this.credit, this.claims);
     // After Credit: a boss's death names its killer, which Credit works out on the same `enemy:killed`.
@@ -152,7 +154,7 @@ export class CoopWorld {
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, w.later, this.time, moves, identity, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -352,6 +354,11 @@ export class CoopWorld {
   enemySound(id: string, position: THREE.Vector3, volume?: number, pitch?: number): void { this.enemyFire.sound(id, position, volume, pitch); }
   /** The local player, whoever an enemy is after (`ctx.player` inside the enemy system can be a stand-in for a friend). */
   get me(): PlayerSystem { return this.ctx.player; }
+  /** The body standing in for the owner of a host-resolved explosion. */
+  blastOwner(id: string): PlayerSystem | undefined {
+    for (const target of this.targeting.players()) if (target.id === id) return target.player;
+    return undefined;
+  }
   /** Host: every player in the world, the host's first, for dangers that must test them all. Null on a guest. */
   hostPlayers(): readonly PlayerSystem[] | null { return this.targeting.hostPlayers(); }
   /** What a guest has told the host of itself, and the host taken, by kind (world/crowd.ts): for the proofs. */
@@ -366,6 +373,14 @@ export class CoopWorld {
   launched(spec: ProjectileSpec): number { return this.shots.projectile(spec); }
   /** The local player's own round `tag` went off at `at`: the others' copies of it end there. */
   landed(tag: number, at: THREE.Vector3): void { this.shots.landed(tag, at); }
+  /**
+   * The local player's own planted charge `tag` took hold (Projectiles.stickCharge): the others' copies of it go to the same
+   * place. Positive uid is an enemy bone, negative is a player vehicle, and 0 is world space.
+   */
+  stuck(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void { this.shots.stuck(tag, at, axis, uid, bone); }
+  requestVehiclePop(tag: number): void { this.shots.requestVehiclePop(tag); }
+  /** Quiver Spotter paint: tells teammates to outline `uid` (a vehicle's when `vehicle`) and apply the +25% damage bonus. */
+  spotted(uid: number, vehicle = false): void { this.shots.spotted(uid, vehicle); }
   /** What the local player is doing with their gun now, as the bits their pose carries (pose.ts DOING). */
   doing(): number { return this.shots.doing(); }
   /** What this player has sent of their weapons and drawn of the others', by kind (remoteFire.ts): for the proofs. */

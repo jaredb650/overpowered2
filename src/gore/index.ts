@@ -1379,6 +1379,23 @@ export class Gore implements GoreSystem {
     return _v3.normalize().multiplyScalar(impulse * lerp(1, edge, clamp(d / range)));
   }
 
+  /**
+   * Continuous thrust on a ragdoll bone at `point` (Quiver Delayed Fuse): wakes the body and whips + flings it, the whole
+   * body up to `maxSpeed` m/s. `Rag.shove` takes that cap as its second argument once the ragdoll work that adds it is in;
+   * before then it is ignored and the shove keeps its own cap (`RagTuning.maxShoveSpeed`).
+   */
+  thrustBone(char: CharacterInstance, bone: number, point: THREE.Vector3, impulse: THREE.Vector3, maxSpeed = 10): boolean {
+    const b = this.owned.get(char);
+    const rag = b?.rag;
+    if (!b || !rag) return false;
+    if (!rag.active) this.wake(b);
+    if (!rag.active) return false;
+    b.freshAt = this.ctx.time.elapsed;
+    rag.applyImpulse(bone, point, _v.copy(impulse).multiplyScalar(0.65));
+    (rag as { shove(impulse: THREE.Vector3, maxSpeed?: number): void }).shove(_v2.copy(impulse).multiplyScalar(0.35), maxSpeed);
+    return true;
+  }
+
   downed(char: CharacterInstance): DownedBody | null {
     return this.owned.get(char)?.down ?? null;
   }
@@ -2065,6 +2082,9 @@ export class Gore implements GoreSystem {
     return crawler;
   }
 
+  /** The `gore:limb` event's one object, filled again for each limb. */
+  private readonly limbOff = { char: null as unknown as CharacterInstance, limb: null as unknown as SeveredLimb, mask: null as unknown as Uint8Array };
+
   private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
@@ -2091,6 +2111,12 @@ export class Gore implements GoreSystem {
       limb.ribbon = this.trail.open(limb);
     }
     this.limbs.push(limb);
+    // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts).
+    const told = this.limbOff;
+    told.char = char;
+    told.limb = piece;
+    told.mask = mask;
+    this.ctx.events?.emit?.('gore:limb', told);
     return limb;
   }
 

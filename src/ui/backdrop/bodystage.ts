@@ -15,7 +15,7 @@ import type { Ctx } from '../../core/contracts';
 import type { Character } from '../../characters/Character';
 import { dressBody, undressBody } from '../../characters/implants';
 import { HumanoidBone as H } from '../../characters/rig';
-import { IMPLANTS, type ImplantClass, type ImplantId } from '../../progression/implants';
+import { IMPLANTS, type BodyRegion, type ImplantId } from '../../progression/implants';
 import type { Backdrop } from '../../render/Renderer';
 
 const ARCHETYPE = 'contractor';
@@ -23,17 +23,21 @@ const FOV = 26;
 /** Where he stands on the screen, as a share of its width and height: right of the list and above the card, as the gun does. */
 const SPOT = { x: 0.665, y: 0.36 } as const;
 
-/** What the camera looks at for each view, in his own space, how much of the screen's height it fills, and how he turns. */
-const VIEWS: Readonly<Record<ImplantClass | 'all' | 'back', { at: THREE.Vector3; span: number; yaw: number; swing: number }>> = {
+type StageView = BodyRegion | 'all';
+
+/** What the camera looks at for each body region, in his own space, how much of the screen's height it fills, and how he turns. */
+const VIEWS: Readonly<Record<StageView, { at: THREE.Vector3; span: number; yaw: number; swing: number }>> = {
   // The whole man above the shop's card, which takes the bottom quarter of the screen.
   all: { at: new THREE.Vector3(0, 0.98, 0), span: 2.75, yaw: 0, swing: -1 },
-  // His left arm, the one the first-person view shows, three-quarters on, so the back of the forearm faces the lens.
-  gun: { at: new THREE.Vector3(0.3, 1.1, 0.02), span: 1.0, yaw: -1.2, swing: 0.45 },
-  kill: { at: new THREE.Vector3(0, 1.69, 0.03), span: 0.78, yaw: 0.15, swing: 0.75 },
+  // His left arm, three-quarters on, so the back of the forearm faces the lens.
+  leftArm: { at: new THREE.Vector3(0.3, 1.1, 0.02), span: 1.0, yaw: -1.2, swing: 0.45 },
+  head: { at: new THREE.Vector3(0, 1.69, 0.03), span: 0.78, yaw: 0.15, swing: 0.75 },
   // The aim sits low on the shins, which puts it high on the screen, so his boots clear the card.
-  move: { at: new THREE.Vector3(0, 0.3, -0.04), span: 1.3, yaw: 1.0, swing: 0.6 },
-  // Jump Jet is the one Move implant worn on the back: his back to the lens, three-quarters, so both cells and a nozzle show.
+  shins: { at: new THREE.Vector3(0, 0.3, -0.04), span: 1.3, yaw: 1.0, swing: 0.6 },
+  // Back packs & mounts: his back to the lens, three-quarters.
   back: { at: new THREE.Vector3(0, 1.3, -0.2), span: 1.05, yaw: Math.PI - 0.5, swing: 0.45 },
+  // Chest plates, armour vests & harnesses: front torso three-quarters.
+  chest: { at: new THREE.Vector3(0, 1.28, 0.12), span: 1.05, yaw: 0.28, swing: 0.5 },
 };
 /** Radians a second he turns on the whole-loadout view; the close views swing to and fro instead. */
 const TURN = 0.4;
@@ -63,7 +67,7 @@ export class BodyStage {
   private body: Character | null = null;
   private loading: Promise<void> | null = null;
   private worn: ImplantId[] = [];
-  private view: ImplantClass | 'all' | 'back' = 'all';
+  private view: StageView = 'all';
   private angle = 0;
   private clock = 0;
   /** The camera's eased aim and span. */
@@ -112,16 +116,18 @@ export class BodyStage {
     return this.body !== null;
   }
 
-  /** He wears `fitted`, with `preview` put on in place of whatever of its class he has on. */
-  show(fitted: Iterable<ImplantId>, preview: ImplantId | null = null): void {
+  /** He wears `fitted`, with `preview` put on in place of whatever occupies the same body region. */
+  show(fitted: Iterable<ImplantId>, preview: ImplantId | null = null, forceView?: StageView): void {
     const worn = [...fitted];
     if (preview) {
-      const cls = IMPLANTS[preview].class;
-      for (let i = worn.length - 1; i >= 0; i--) if (IMPLANTS[worn[i]!].class === cls) worn.splice(i, 1);
+      const reg = IMPLANTS[preview].region;
+      for (let i = worn.length - 1; i >= 0; i--) {
+        if (IMPLANTS[worn[i]!].region === reg) worn.splice(i, 1);
+      }
       worn.push(preview);
     }
     this.worn = worn;
-    const view = preview === 'jumpJet' ? 'back' : preview ? IMPLANTS[preview].class : 'all';
+    const view: StageView = forceView ?? (preview ? IMPLANTS[preview].region : 'all');
     if (view !== this.view) {
       this.view = view;
       this.clock = 0;

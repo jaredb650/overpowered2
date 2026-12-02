@@ -61,8 +61,8 @@ export default async function (page, { sleep, outDir }) {
       check(Math.abs(c.enemyRatio - scale) <= 0.14, `Solo ${key}: enemies walk at ${scale}x their speed`, c);
     };
     await run('slowmo', 0.25, () => page.evaluate(() => window.__op2.ctx.progression.grant('slowmo')), () => page.evaluate(() => window.__op2.ctx.progression.perks.stop('slowmo')));
-    const tap = async () => { await page.evaluate(() => { const { ctx } = window.__op2, chips = ctx.contracts.chips; chips.rack.fit('focus', true); ctx.input.simulate('sonar', true); }); await sleep(60); await page.evaluate(() => window.__op2.ctx.input.simulate('sonar', false)); };
-    await page.evaluate(() => { const chips = window.__op2.ctx.contracts.chips; chips.rack.fit('focus', true); chips.meter = 1; chips.rest = 0; });
+    const tap = async () => { await page.evaluate(() => { const { ctx } = window.__op2, chips = ctx.contracts.chips; chips.rack.fit('focus', true); chips.select('focus'); ctx.input.simulate('sonar', true); }); await sleep(60); await page.evaluate(() => window.__op2.ctx.input.simulate('sonar', false)); };
+    await page.evaluate(() => { const chips = window.__op2.ctx.contracts.chips; chips.rack.fit('focus', true); chips.select('focus'); chips.meter = 1; chips.rest = 0; });
     await run('focus', 0.35, tap, tap);
     check(await page.evaluate(() => !document.querySelector('.ct')), 'Solo: no co-op slow-mo notice exists');
     const stop = await page.evaluate(async () => {

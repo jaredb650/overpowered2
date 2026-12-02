@@ -26,12 +26,13 @@ import { Director } from './director';
 import { Enemy } from './Enemy';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
-import { Outpost, outpostActive } from './outpost';
+import { Outpost, outpostActive, soldierOf } from './outpost';
 import { resetAirRadio } from './outpost/chatter/airRadio';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
 import { MAX_ALIVE } from './waves';
+import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -185,6 +186,12 @@ export class EnemyManager implements EnemySystem {
   private readonly director: Director;
   private readonly telegraphs: Telegraphs;
   private readonly player = new PlayerSense();
+  /**
+   * A hologram decoy (`ctx.decoys`) standing in for the player while this enemy, squad or soldier's senses run: everything
+   * that reads `w.player` or `w.ctx.player` meanwhile sees the decoy, so the AI perceives, chases, aims at and hurts it.
+   * Null: the usual player (co-op: whoever `world.select` picked).
+   */
+  private focusTarget: PlayerSystem | null = null;
   private readonly pool = new Pool<Enemy>(() => new Enemy(), e => e.reset());
   private readonly dying: Enemy[] = [];
   private readonly recycle: Enemy[] = [];
@@ -216,7 +223,7 @@ export class EnemyManager implements EnemySystem {
     // redirecting `player` to `ctx.coop.world.targetPlayer` in co-op.
     const ctxView = Object.create(ctx) as Ctx;
     Object.defineProperty(ctxView, 'player', {
-      get: () => ctx.coop?.world?.targetPlayer ?? ctx.player,
+      get: () => this.focusTarget ?? ctx.coop?.world?.targetPlayer ?? ctx.player,
       enumerable: true,
       configurable: true,
     });
@@ -560,7 +567,16 @@ export class EnemyManager implements EnemySystem {
   focus(player: PlayerSystem | null): void {
     const coop = this.ctx.coop;
     const world = coop?.world;
-    if (!world || !coop!.hosting) return;
+    if (!world) {
+      // Alone: the only other "player" there can be is a hologram decoy (a squad or soldier fighting one plans against it).
+      const decoy = player && this.ctx.decoys?.has(player) ? player : null;
+      if (decoy !== this.focusTarget) {
+        this.focusTarget = decoy;
+        this.sensePlayer();
+      }
+      return;
+    }
+    if (!coop!.hosting) return;
     const other = player && player !== this.ctx.player ? player : null;
     world.targetPlayer = other;
     this.sensePlayer();
@@ -582,7 +598,8 @@ export class EnemyManager implements EnemySystem {
     p.alive = src.alive;
     // Full at 11.5 m/s, just under the player's 12.5 run, so simply running gets all of it. Tricks earn score.
     p.evasion = clamp((p.speed - EVASION_FROM) / EVASION_SPAN);
-    p.ghost = this.ctx.progression.isActive?.('ghost') ?? false;
+    p.decoy = this.focusTarget !== null;
+    p.ghost = !p.decoy && (this.ctx.progression.isActive?.('ghost') ?? false);
 
     // Detect occupied player vehicle or Distraint Frame without allocating per frame.
     const prog = this.ctx.progression as unknown as {
@@ -650,11 +667,37 @@ export class EnemyManager implements EnemySystem {
   }
 
   private updateEnemy(e: Enemy, dt: number): void {
+    this.updateEnemyAs(e, dt);
+    if (this.focusTarget) {
+      this.focusTarget = null;
+      this.sensePlayer();
+    }
+  }
+
+  /** The enemy's turn. A hologram decoy within its reach is who it senses and fights instead of the player. */
+  private updateEnemyAs(e: Enemy, dt: number): void {
     const { w, player } = this;
     const world = this.ctx.coop?.world;
     if (world) {
       world.select(e, player);
       e.quarry = world.targetPlayer;
+    }
+    const decoys = this.ctx.decoys;
+    const decoy = decoys && decoys.count > 0 && !e.scriptedNpc ? decoys.pick(e.position) : null;
+    if (decoy) {
+      // The hologram is the player for this whole turn (`focusTarget`), line of sight to it included.
+      this.focusTarget = decoy;
+      e.quarry = decoy;
+      // A soldier at a friend's stand-in (`world.select`) fires at the hologram instead: its rounds go through `w.ctx.player`.
+      const soldier = soldierOf(e);
+      if (soldier) soldier.foe = null;
+      this.sensePlayer();
+      if (world && w.now - e.losAt >= 0.2) {
+        e.losAt = w.now;
+        e.hasLos = w.director.hasSight(e);
+      }
+    } else if (!world && e.quarry) {
+      e.quarry = null;
     }
     this.perceive(e, dt);
     this.updateStatus(e, dt);
@@ -669,7 +712,7 @@ export class EnemyManager implements EnemySystem {
     }
 
     if (e.frozen > 0) {
-      updateContact(e, w);
+      this.touch(e);
       this.place(e);
       return;
     }
@@ -688,7 +731,7 @@ export class EnemyManager implements EnemySystem {
       this.updateEntrance(e, dt);
     } else if (e.scriptedNpc) {
       if (e.mode !== 'hold') updateMovement(e, w, dt, this.alive);
-      updateContact(e, w);
+      this.touch(e);
       if (e.downed) return;
     } else {
       if (w.now >= e.thinkAt && this.thinks < MAX_THINKS_PER_FRAME && e.stagger <= 0) {
@@ -704,13 +747,27 @@ export class EnemyManager implements EnemySystem {
       tickAttack(e, w, dt);
       if (!e.alive) return;
       updateMovement(e, w, dt, this.alive);
-      updateContact(e, w);
+      this.touch(e);
       // Run over (`DamageModel.bodyCheck`): gore has the bones now. Animated on top, the hips would read as an instance the
       // library took back, and gore would let go the same frame.
       if (e.downed) return;
     }
     this.place(e);
     this.animate(e, dt);
+  }
+
+  /** Bodies bump the real player, never a hologram: the decoy steps aside for contact. */
+  private touch(e: Enemy): void {
+    const held = this.focusTarget;
+    if (held) {
+      this.focusTarget = null;
+      this.sensePlayer();
+    }
+    updateContact(e, this.w);
+    if (held) {
+      this.focusTarget = held;
+      this.sensePlayer();
+    }
   }
 
   /** Gore has the body and tells us where it got to. When it stops telling us, the body is ours again and getting up. */
@@ -763,6 +820,13 @@ export class EnemyManager implements EnemySystem {
   private thinkRoute(e: Enemy): void {
     const { w } = this;
     e.pathDist = this.ctx.world.nav.pathDistance(e.position);
+    // Chasing a hologram: the path field is to the real player, so there is no gain to judge, and nothing here is stuck.
+    if (w.player.decoy) {
+      e.bestPath = e.pathDist;
+      e.bestPathAt = w.now;
+      e.windowStart.copy(e.position);
+      return;
+    }
     if (e.pathDist < e.bestPath - PATH_GAIN || e.pathDist < ARRIVED_PATH) {
       e.bestPath = e.pathDist;
       e.bestPathAt = w.now;
@@ -836,6 +900,9 @@ export class EnemyManager implements EnemySystem {
 
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
     const { ctx } = this;
+    // Thermite on him (weapons/kilnMods.ts `brand`): his whole fire runs `burnRate` times as fast, the char, the burn damage
+    // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
+    dt *= e.burnRate;
     e.burning -= dt;
     if (e.burning <= 0) {
       this.burnOut(e);
@@ -889,6 +956,7 @@ export class EnemyManager implements EnemySystem {
   /** Its fire is out, or it is dead and the fire is its corpse's (gore's) from here. */
   private burnOut(e: Enemy): void {
     e.alight = false;
+    e.burnRate = 1;
     e.burnEmitter?.stop();
     e.burnEmitter = null;
   }
@@ -1178,13 +1246,30 @@ export class EnemyManager implements EnemySystem {
     }
   }
 
+  /** Knocks a living man flat along `dir` at `speed` m/s (host and solo only); false for a boss, a machine or a held body. */
+  knockdown(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean {
+    const world = this.ctx.coop?.world;
+    if (world && !this.ctx.coop!.hosting) return false;
+    return this.model.knockFlat(enemy as Enemy, dir, speed);
+  }
+
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult {
     const world = this.ctx.coop?.world;
     if (world && !this.ctx.coop!.hosting) return world.claim(enemy, damage);
     if (world) this.sensePlayer();
     // A guest's claim: the damage model's player is that guest (the proxy above), and gore sizes by range from their eye.
     this.model.shooter = world?.notMine() ? this.player.eye : null;
-    return this.model.apply(enemy as Enemy, damage);
+    const spot = spotterMultiplier(enemy, this.ctx.time.elapsed, SPOT_ENEMY);
+    if (spot <= 1) return this.model.apply(enemy as Enemy, damage);
+    // Spotter paint: the hit lands harder, but the caller's record is left as it was. Chain Storm, the orbital burn and the
+    // nuke reuse one record for every hit, and a bonus written into it would compound on the next.
+    const amount = damage.amount;
+    damage.amount = spottedAmount(amount, spot, enemy.isBoss);
+    try {
+      return this.model.apply(enemy as Enemy, damage);
+    } finally {
+      damage.amount = amount;
+    }
   }
 
   /**
@@ -1323,7 +1408,7 @@ export class EnemyManager implements EnemySystem {
     e.frozen = view.frozen ? Math.max(e.frozen, REPLICA_STATUS_HOLD) : Math.max(0, e.frozen - dt);
     skin.setFrost(Math.max(view.frost, clamp(e.frozen * 2)));
     e.burning = view.burning ? Math.max(e.burning, REPLICA_STATUS_HOLD) : Math.max(0, e.burning - dt);
-    if (e.burning > 0) this.burnLook(e, dt, skin);
+    if (e.burning > 0) this.burnLook(e, dt * e.burnRate, skin);
     else if (e.alight) this.burnOut(e);
     if (!e.def.machine) {
       // The host's word, but never more legs than this copy's body has left. The cut arrives as an event of its own, ahead

@@ -56,6 +56,8 @@ export class Enemy implements EnemyInstance {
   isBoss = false;
   frozen = 0;
   burning = 0;
+  /** Times as fast his fire runs: 1, or thermite's (weapons/kilnMods.ts). Back to 1 when the fire is out. */
+  burnRate = 1;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -278,6 +280,7 @@ export class Enemy implements EnemyInstance {
     this.score = 0;
     this.isBoss = false;
     this.frozen = this.burning = this.bolted = 0;
+    this.burnRate = 1;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;

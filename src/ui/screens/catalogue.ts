@@ -1,0 +1,535 @@
+/**
+ * Pure logic for Procurement's slot catalogue (Mods page) and grouped Weapons page (docs/proposals/shop-redesign.md, path B).
+ * No DOM and no three.js, so every grouping, preview, stat comparison and slot-angle rule is directly tested in catalogue.test.ts.
+ */
+import type { ModId, WeaponId } from '../../core/gameplay';
+import type { ShopOffer } from '../../contracts/shop/rules';
+import { WEAPONS as DEFS, WEAPON_ORDER, type WeaponDef } from '../../weapons/data';
+import { MODS, MOD_ORDER, type ModDef } from '../../weapons/mods';
+import { standing } from './order';
+
+/** Canonical display order for known mod slots. Unknown future slots sort alphabetically after these; Always on is last. */
+const SLOT_ORDER: readonly string[] = [
+  'sight', 'ammo', 'barrel', 'length', 'muzzle', 'mag', 'loader',
+  'trigger', 'choke', 'hammer', 'grip', 'motor', 'bus', 'helix', 'capacitor', 'ball',
+];
+
+const SLOT_TITLES: Readonly<Record<string, string>> = {
+  sight: 'Sight',
+  ammo: 'Ammo',
+  barrel: 'Barrel',
+  length: 'Length',
+  muzzle: 'Muzzle',
+  mag: 'Magazine',
+  loader: 'Loader',
+  trigger: 'Trigger',
+  choke: 'Choke',
+  hammer: 'Hammer',
+  grip: 'Grip',
+  motor: 'Motor',
+  bus: 'Bus',
+  helix: 'Helix',
+  capacitor: 'Capacitor',
+  ball: 'Payload',
+};
+
+const cmp = (a: string, b: string): number => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+/**
+ * The gun's fitted mods with `mod` swapped in (matching `Weapons.fitMod`: same-slot mods exclude each other; different slots
+ * and no-slot mods stack; another gun's mods are ignored). A hovered mod that is already fitted gives the gun's build as it is.
+ */
+export function previewMods(fittedOnGun: ReadonlySet<ModId>, mod: ModId): Set<ModId> {
+  const def = MODS[mod];
+  const weapon = def.weapon;
+  const out = new Set<ModId>();
+  for (const m of fittedOnGun) {
+    if (MODS[m]?.weapon !== weapon) continue;
+    out.add(m);
+  }
+  if (out.has(mod)) return out;
+  if (def.slot) {
+    for (const m of out) {
+      if (MODS[m]?.slot === def.slot) out.delete(m);
+    }
+  }
+  out.add(mod);
+  return out;
+}
+
+/** The currently fitted mod on the same gun that fitting `mod` would take off, or null if none (or if `mod` is already fitted). */
+export function replacedMod(fittedOnGun: ReadonlySet<ModId>, mod: ModId): ModId | null {
+  const def = MODS[mod];
+  if (!def.slot || fittedOnGun.has(mod)) return null;
+  for (const m of fittedOnGun) {
+    if (m !== mod && MODS[m]?.weapon === def.weapon && MODS[m]?.slot === def.slot) return m;
+  }
+  return null;
+}
+
+/** Fitted mods belonging only to `gun`. */
+export function fittedForGun(gun: WeaponId, fitted: ReadonlySet<ModId>): Set<ModId> {
+  const out = new Set<ModId>();
+  for (const m of fitted) if (MODS[m]?.weapon === gun) out.add(m);
+  return out;
+}
+
+/** Human-readable column/slot title. A `sight` slot holding only Akimbo / Riot shield reads as "Off hand". */
+export function slotTitle(slot: string | undefined, mods?: readonly ModId[]): string {
+  if (!slot) return 'Always on';
+  if (slot === 'sight' && mods && mods.length > 0) {
+    const offhandOnly = mods.every(id => {
+      const p = MODS[id]?.patch;
+      return Boolean(p?.akimbo || p?.shield);
+    });
+    if (offhandOnly) return 'Off hand';
+    const hasOffhand = mods.some(id => Boolean(MODS[id]?.patch.akimbo || MODS[id]?.patch.shield));
+    if (hasOffhand) return 'Sight / off hand';
+  }
+  return SLOT_TITLES[slot] ?? (slot.charAt(0).toUpperCase() + slot.slice(1));
+}
+
+/** Sort rank for a slot key (`undefined` = Always on, always last). */
+export function slotRank(slot: string | undefined): number {
+  if (!slot) return 9999;
+  const idx = SLOT_ORDER.indexOf(slot);
+  return idx >= 0 ? idx : 1000;
+}
+
+export interface SlotColumn {
+  /** `ModDef.slot`, or `null` for the "Always on" stackable column. */
+  slot: NonNullable<ModDef['slot']> | null;
+  title: string;
+  rule: 'one of these' | 'all of these stack';
+  /** Fixed order: price ascending, then name, so nothing jumps after a purchase. */
+  offers: ShopOffer[];
+}
+
+/**
+ * Builds the slot columns for `gun` directly from `MODS`, `ModDef.slot` and `offers`.
+ * Only slots the gun actually uses appear; order inside each slot is fixed (price ascending, then name).
+ */
+export function buildSlotColumns(gun: WeaponId, offers: readonly ShopOffer[]): SlotColumn[] {
+  const buckets = new Map<string, { slot: NonNullable<ModDef['slot']> | null; offers: ShopOffer[] }>();
+  for (const o of offers) {
+    if (o.act.kind !== 'mod') continue;
+    const def = MODS[o.act.id];
+    if (def.weapon !== gun) continue;
+    const key = def.slot ?? '__free__';
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { slot: def.slot ?? null, offers: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.offers.push(o);
+  }
+  const cols: SlotColumn[] = [...buckets.values()].map(b => {
+    const sorted = [...b.offers].sort((a, c) =>
+      a.ware.price - c.ware.price
+      || cmp(MODS[a.act.id as ModId].name, MODS[c.act.id as ModId].name),
+    );
+    const modIds = sorted.map(o => o.act.id as ModId);
+    return {
+      slot: b.slot,
+      title: slotTitle(b.slot ?? undefined, modIds),
+      rule: b.slot ? 'one of these' : 'all of these stack',
+      offers: sorted,
+    };
+  });
+  cols.sort((a, b) =>
+    slotRank(a.slot ?? undefined) - slotRank(b.slot ?? undefined)
+    || cmp(a.title, b.title),
+  );
+  return cols;
+}
+
+export interface GunModSummary {
+  total: number;
+  fitted: number;
+  owned: number;
+  /** Unowned and currently unlocked mods available to buy. */
+  toBuy: number;
+  /** Unowned and still wave-locked mods. */
+  locked: number;
+  /** Lowest price among all mods for this gun, or null if it has no mods. */
+  minPrice: number | null;
+  /** Per-slot breakdown in canonical slot order. */
+  slots: { title: string; count: number; stackable: boolean }[];
+}
+
+/** Counts and slot breakdown for one gun, built from the live mod offers. */
+export function gunModSummary(gun: WeaponId, offers: readonly ShopOffer[]): GunModSummary {
+  const cols = buildSlotColumns(gun, offers);
+  let total = 0;
+  let fitted = 0;
+  let owned = 0;
+  let toBuy = 0;
+  let locked = 0;
+  let minPrice: number | null = null;
+  for (const c of cols) {
+    for (const o of c.offers) {
+      total++;
+      if (o.fitted) fitted++;
+      if (o.owned) owned++;
+      else if (o.locked) locked++;
+      else toBuy++;
+      if (minPrice === null || o.ware.price < minPrice) minPrice = o.ware.price;
+    }
+  }
+  return {
+    total,
+    fitted,
+    owned,
+    toBuy,
+    locked,
+    minPrice,
+    slots: cols.map(c => ({ title: c.title, count: c.offers.length, stackable: c.slot === null })),
+  };
+}
+
+/**
+ * Short plain count for a gun's rail row on the Mods page: "4 fitted · 9 to buy", "0 fitted · 1 later" (mods still locked
+ * until a later wave are counted apart from the ones you can buy now), "4 fitted · all bought".
+ */
+export function railCounts(sum: Pick<GunModSummary, 'total' | 'fitted' | 'toBuy' | 'locked'>): string {
+  const parts = [`${sum.fitted} fitted`];
+  if (sum.toBuy > 0) parts.push(`${sum.toBuy} to buy`);
+  if (sum.locked > 0) parts.push(`${sum.locked} later`);
+  if (sum.toBuy === 0 && sum.locked === 0) parts.push('all bought');
+  return parts.join(' · ');
+}
+
+/** The guns the Mods rail lists: owned guns that have at least one mod in this contract (owned order kept). */
+export function railGuns(ownedGuns: readonly WeaponId[], offers: readonly ShopOffer[]): WeaponId[] {
+  return ownedGuns.filter(g => gunModSummary(g, offers).total > 0);
+}
+
+/** Owned weapons in canonical `WEAPON_ORDER` (key order), filtered to guns present in `weaponOffers`. */
+export function ownedGunsInOrder(weaponOffers: readonly ShopOffer[]): WeaponId[] {
+  const owned = new Set<WeaponId>();
+  for (const o of weaponOffers) if (o.act.kind === 'weapon' && o.owned) owned.add(o.act.id);
+  return WEAPON_ORDER.filter(id => owned.has(id));
+}
+
+/** Weapon kinds for the Weapons page, derived from `WeaponDef.slot` and `mode`. */
+export type WeaponKind = 'Rifles' | 'Pistols' | 'Shotguns' | 'Precision' | 'Explosives' | 'Heavy' | 'Special' | 'Melee';
+
+const KIND_ORDER: readonly WeaponKind[] = ['Rifles', 'Shotguns', 'Pistols', 'Precision', 'Explosives', 'Heavy', 'Special', 'Melee'];
+
+export function weaponKind(id: WeaponId): WeaponKind {
+  const d = DEFS[id];
+  if (d.mode === 'melee' || d.slot === 5) return 'Melee';
+  switch (d.slot) {
+    case 1: return 'Rifles';
+    case 2: return 'Shotguns';
+    case 3: return 'Explosives';
+    case 4: return 'Precision';
+    case 6: return 'Pistols';
+    case 8: return 'Heavy';
+    default: return 'Special';
+  }
+}
+
+export interface WeaponsPageGroup {
+  title: string;
+  kind: 'yours' | 'resupply' | 'catalog';
+  offers: ShopOffer[];
+}
+
+/**
+ * Groups the Weapons page: your owned guns first (in key order), then Resupply in its own group,
+ * then the remaining unowned guns grouped by kind (inside each kind: available, short of credits, locked; then price, then name).
+ */
+export function groupWeaponsPage(supply: readonly ShopOffer[], weapons: readonly ShopOffer[]): WeaponsPageGroup[] {
+  const groups: WeaponsPageGroup[] = [];
+  const orderIdx = new Map<WeaponId, number>(WEAPON_ORDER.map((id, i) => [id, i]));
+  const yours = weapons
+    .filter(o => o.act.kind === 'weapon' && o.owned)
+    .sort((a, b) => (orderIdx.get(a.act.id as WeaponId) ?? 999) - (orderIdx.get(b.act.id as WeaponId) ?? 999));
+  if (yours.length > 0) groups.push({ title: 'Yours', kind: 'yours', offers: yours });
+  if (supply.length > 0) groups.push({ title: 'Resupply', kind: 'resupply', offers: [...supply] });
+
+  const byKind = new Map<WeaponKind, ShopOffer[]>();
+  for (const o of weapons) {
+    if (o.act.kind !== 'weapon' || o.owned) continue;
+    const k = weaponKind(o.act.id);
+    const list = byKind.get(k) ?? [];
+    list.push(o);
+    byKind.set(k, list);
+  }
+  for (const k of KIND_ORDER) {
+    const list = byKind.get(k);
+    if (!list || list.length === 0) continue;
+    list.sort((a, b) =>
+      standing(a.why) - standing(b.why)
+      || a.ware.price - b.ware.price
+      || cmp(DEFS[a.act.id as WeaponId].name, DEFS[b.act.id as WeaponId].name),
+    );
+    groups.push({ title: k, kind: 'catalog', offers: list });
+  }
+  return groups;
+}
+
+/* --- Stat bars comparing current build against build after Enter (green gains, red losses) --- */
+
+const log01 = (v: number, lo: number, hi: number): number =>
+  Math.min(1, Math.max(0.04, Math.log(Math.max(lo * 0.5, v) / lo) / Math.log(hi / lo)));
+
+const perPull = (d: WeaponDef): number => d.damage * Math.max(1, d.pellets);
+const rpmOf = (d: WeaponDef): number => (60 / d.interval) * (d.akimbo ? 2 : 1);
+const fmtSec = (s: number): string => {
+  const two = s.toFixed(2);
+  return `${two.endsWith('0') ? s.toFixed(1) : two} s`;
+};
+
+interface StatMetric {
+  id: string;
+  label: string;
+  core: boolean;
+  applies(a: WeaponDef, b: WeaponDef): boolean;
+  /** Normalized 0..1 where higher is always better (faster reload/aim, tighter spread, lower recoil = higher bar). */
+  bar(d: WeaponDef): number;
+  text(d: WeaponDef): string;
+  /** Raw numeric comparison used to detect meaningful change. */
+  raw(d: WeaponDef): number;
+  eps: number;
+}
+
+const METRICS: readonly StatMetric[] = [
+  {
+    id: 'damage', label: 'Damage', core: true, applies: () => true,
+    bar: d => log01(perPull(d), 8, 1200),
+    text: d => `${Math.round(perPull(d))}${d.pellets > 1 ? ` (${d.pellets}x)` : ''}`,
+    raw: d => perPull(d), eps: 0.4,
+  },
+  {
+    id: 'rate', label: 'Rate', core: true, applies: () => true,
+    bar: d => log01(rpmOf(d), 40, 1800),
+    text: d => `${Math.round(rpmOf(d))} rpm`,
+    raw: d => rpmOf(d), eps: 0.5,
+  },
+  {
+    id: 'mag', label: 'Magazine', core: true, applies: () => true,
+    bar: d => (d.bottomless ? 1 : log01(Math.max(1, d.magSize), 1, 200)),
+    text: d => (d.bottomless ? '∞' : String(d.magSize)),
+    raw: d => (d.bottomless ? 9999 : d.magSize), eps: 0.1,
+  },
+  {
+    id: 'reload', label: 'Reload', core: true, applies: (a, b) => !a.bottomless || !b.bottomless,
+    bar: d => Math.max(0.06, Math.min(1, 1 - d.reloadTime / 3.4)),
+    text: d => fmtSec(d.reloadTime),
+    raw: d => -d.reloadTime, eps: 0.01,
+  },
+  {
+    id: 'aim', label: 'Aim time', core: false, applies: (a, b) => Boolean(a.ads && b.ads),
+    bar: d => Math.max(0.06, Math.min(1, 1 - (d.ads?.time ?? 0.25) / 0.42)),
+    text: d => `${(d.ads?.time ?? 0).toFixed(2)} s`,
+    raw: d => -(d.ads?.time ?? 0), eps: 0.002,
+  },
+  {
+    id: 'zoom', label: 'Zoom', core: false, applies: (a, b) => Boolean(a.ads && b.ads),
+    bar: d => Math.max(0.06, Math.min(1, (d.ads?.zoom ?? 0) / 0.8)),
+    text: d => `${Math.round((d.ads?.zoom ?? 0) * 100)}%`,
+    raw: d => d.ads?.zoom ?? 0, eps: 0.005,
+  },
+  {
+    id: 'penetration', label: 'Penetration', core: false, applies: (a, b) => a.penetration > 0 || b.penetration > 0,
+    bar: d => Math.max(0.04, Math.min(1, d.penetration / 3.2)),
+    text: d => `${d.penetration.toFixed(1)} m`,
+    raw: d => d.penetration, eps: 0.02,
+  },
+  {
+    id: 'spread', label: 'Spread', core: false, applies: (a, b) => a.spread > 0 || b.spread > 0,
+    bar: d => Math.max(0.06, Math.min(1, 1 - d.spread / 0.11)),
+    text: d => `${((d.spread * 180) / Math.PI).toFixed(1)}°`,
+    raw: d => -d.spread, eps: 0.001,
+  },
+  {
+    id: 'recoil', label: 'Recoil', core: false, applies: (a, b) => a.kick > 0 || b.kick > 0,
+    bar: d => Math.max(0.06, Math.min(1, 1 - d.kick / 0.085)),
+    text: d => String(Math.round(d.kick * 1000)),
+    raw: d => -d.kick, eps: 0.001,
+  },
+];
+
+export interface StatRow {
+  id: string;
+  label: string;
+  fromBar: number;
+  toBar: number;
+  fromText: string;
+  toText: string;
+  changed: boolean;
+  /** Positive when `after` is better than `before`, negative when worse, 0 when unchanged. */
+  sign: -1 | 0 | 1;
+}
+
+export interface StatComparison {
+  rows: StatRow[];
+  anyChanged: boolean;
+}
+
+/**
+ * Compares `before` (current build) with `after` (build after Enter).
+ * Returns all changed stats plus enough core stats to show at least 4 bars (up to 5 if many stats move).
+ */
+export function compareBuildStats(before: WeaponDef, after: WeaponDef): StatComparison {
+  const all: (StatRow & { core: boolean })[] = [];
+  for (const m of METRICS) {
+    if (!m.applies(before, after)) continue;
+    const rawDiff = m.raw(after) - m.raw(before);
+    const fromText = m.text(before);
+    const toText = m.text(after);
+    const changed = Math.abs(rawDiff) > m.eps || fromText !== toText;
+    const sign: -1 | 0 | 1 = !changed ? 0 : rawDiff > 0 ? 1 : rawDiff < 0 ? -1 : 0;
+    all.push({
+      id: m.id,
+      label: m.label,
+      fromBar: m.bar(before),
+      toBar: m.bar(after),
+      fromText,
+      toText,
+      changed,
+      sign,
+      core: m.core,
+    });
+  }
+  const changedRows = all.filter(r => r.changed);
+  const picked = new Set<string>(changedRows.slice(0, 5).map(r => r.id));
+  for (const id of ['damage', 'rate', 'mag']) {
+    if (picked.size >= 5) break;
+    if (all.some(r => r.id === id) && !picked.has(id)) picked.add(id);
+  }
+  for (const r of all) {
+    if (picked.size >= 4) break;
+    if (r.core && !picked.has(r.id)) picked.add(r.id);
+  }
+  const rows: StatRow[] = all
+    .filter(r => picked.has(r.id))
+    .map(({ core: _core, ...row }) => row);
+  return { rows, anyChanged: changedRows.length > 0 };
+}
+
+/**
+ * Plain-English one-line summary for mods that move none of the shown stat bars (weapon light, suppressors,
+ * red dot sights, riot shield, Quiver/Lance/Kiln special kits, alt ammo, etc.). Falls back to the catalogue lore.
+ */
+export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDef, lore: string): string {
+  const def = MODS[mod];
+  const p = def.patch;
+  const parts: string[] = [];
+
+  if (mod.endsWith('Light')) return 'Projects a bright weapon light in dark rooms. Always on while fitted.';
+  if (mod === 'swordEnergy') return 'Replaces the steel edge with a high-energy plasma blade.';
+  if (p.muzzle === 'suppressed' || (before.muzzle !== after.muzzle && after.muzzle === 'suppressed')) {
+    parts.push('Quiets the report and cuts muzzle flash');
+  }
+  if (p.shield) return 'Carries a ballistic shield on the off-arm; right click raises it to block frontal fire.';
+  if (p.akimbo) return 'Wields a matched twin in the left hand for alternating fire.';
+  if (p.launcher) return 'Mounts an underbarrel 40 mm grenade launcher (hold R to switch).';
+  if (p.raufoss) return 'Fires explosive penetrator darts that burst on impact and through cover.';
+  if (p.flak) return 'Proximity-fused air-burst shells that shred targets with a forward shrapnel cone.';
+  if (p.wp) return 'Adds white-phosphorus incendiary rockets (hold R to toggle).';
+  if (p.cluster) return 'Adds cluster submunition shells (hold R to toggle).';
+  if (p.altAmmo && !p.wp && !p.cluster) parts.push(`Adds ${p.altAmmo.label} alt ammo (hold R to toggle)`);
+  if (p.load === 'api') parts.push('Armour-piercing rounds that ignite flesh on hit');
+  else if (p.load === 'dragon') parts.push('Incendiary magnesium pellets that ignite targets on hit');
+  else if (p.load === 'ap') parts.push('Punches through armour plates');
+  else if (p.load === 'hp') parts.push('Heavy flesh damage; stopped by armour plates');
+  else if (p.load === 'flechette') parts.push('Armour-piercing steel darts that cause bleeding');
+  if (p.breath) parts.push('Holds focus zoom 60% longer and cools down 30% faster');
+  if (p.select) {
+    const modes = p.select.modes.join(' / ');
+    parts.push(`Changes fire selector to ${modes} (hold R)`);
+  }
+  if (p.shell) parts.push(`Faster shell velocity (${p.shell.speed} m/s) and ${p.shell.bossDamage} direct damage vs heavy targets`);
+
+  const special = SPECIAL_EFFECT[mod];
+  if (special) return special;
+  if (def.weapon === 'quiver' && def.patch.quiver) {
+    parts.push('Reconfigures the missile pod behaviour');
+  }
+  if (def.slot === 'sight' || mod.endsWith('Dot')) {
+    if (def.name.toLowerCase().includes('acog') || def.name.includes('4x')) {
+      parts.push('4x magnified optic for long-range precision');
+    } else if (def.name.toLowerCase().includes('holo')) {
+      parts.push('Wide holographic reticle for fast target acquisition');
+    } else {
+      parts.push('Clean illuminated dot sight for clear target tracking');
+    }
+  }
+
+  if (parts.length > 0) return `${parts.join('. ')}.`;
+  return lore;
+}
+
+const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
+  quiverCluster: 'Warheads split into cluster bomblets over the impact zone.',
+  quiverTandem: 'Tandem shaped charge punches through heavy armour and boss plating.',
+  quiverFuse: 'Delayed fuse burrows into targets before detonating for heavy internal blast.',
+  quiverFlechette: 'Air-bursts a cone of high-velocity steel darts into groups.',
+  quiverMirv: 'Splits each missile mid-flight into multiple warheads onto painted targets.',
+  quiverWide: 'Widens the target-painting cone so you lock groups much faster.',
+  quiverSpotter: 'Painted targets stay marked and take bonus damage from the salvo.',
+  quiverSprint: 'High-thrust motor rockets straight to targets at much higher speed.',
+  quiverLoiter: 'Missiles circle overhead and dive onto targets that step out of cover.',
+  quiverTop: 'Climbs and plunges straight down onto targets, bypassing frontal shields and cover.',
+  quiverOvercharge: 'Holding the paint overcharges the salvo for larger blasts and heavier damage.',
+  quiverBraid: 'Right-click helix salvo tightens into a concentrated high-impact braid.',
+  quiverAirburst: 'Right-click salvo detonates mid-air over enemies and behind cover.',
+  kilnNozzle: 'Pressurised nozzle extends flame reach and tightens the jet.',
+  kilnGel: 'Thickened gel sticks to floors, walls and targets, burning longer.',
+  kilnThermite: 'Superheated thermite burns through armour plates at higher damage.',
+  kilnTank: 'Backpack reservoir greatly increases fuel capacity before refilling.',
+  lanceScope: 'Adds a magnified 4x optic with extended focus zoom.',
+  lanceOvercharge: 'Capacitor holds a higher charge for devastating full-charge beams and balls.',
+  lanceQuickCap: 'Rapid-charge capacitor reaches full charge much faster.',
+  lancePrism: 'Splits the beam through a prism to sweep wider targets.',
+  lanceStorage: 'Storage cell holds extra energy capacity for sustained firing.',
+  lanceSticky: 'Plasma balls stick to surfaces and enemies before detonating.',
+  lanceArc: 'Plasma balls arc lightning to nearby enemies in flight.',
+  lanceImplosion: 'Plasma balls pull nearby enemies inward before imploding.',
+  judgeHammer: 'Charges fan-fire locks 30% faster (0.28 s per bar).',
+  judgeGrip: 'Raises fan-fire capacity from 3 locks to all 6 chambers.',
+};
+
+/** Target turntable angles (`yaw` offset from side-on, `pitch` tilt toward viewer; roll is always 0) for each slot. */
+export interface GunPose {
+  yaw: number;
+  pitch: number;
+}
+
+const SLOT_ANGLES: Readonly<Record<string, GunPose>> = {
+  sight: { yaw: -0.26, pitch: 0.34 },
+  muzzle: { yaw: 0.24, pitch: 0.08 },
+  barrel: { yaw: 0.06, pitch: 0.10 },
+  length: { yaw: 0.06, pitch: 0.10 },
+  choke: { yaw: 0.06, pitch: 0.10 },
+  mag: { yaw: -0.18, pitch: 0.03 },
+  loader: { yaw: -0.18, pitch: 0.03 },
+  capacitor: { yaw: -0.18, pitch: 0.03 },
+  trigger: { yaw: -0.34, pitch: 0.14 },
+  grip: { yaw: -0.34, pitch: 0.14 },
+  hammer: { yaw: -0.34, pitch: 0.14 },
+  ammo: { yaw: -0.12, pitch: 0.18 },
+  ball: { yaw: -0.12, pitch: 0.18 },
+  motor: { yaw: 0.30, pitch: 0.22 },
+  bus: { yaw: 0.30, pitch: 0.22 },
+  helix: { yaw: 0.30, pitch: 0.22 },
+  free: { yaw: 0.28, pitch: 0.16 },
+};
+
+/**
+ * Viewing angle for `GunStage` when hovering a mod of `slot` (or `'free'` for Always on).
+ * Sights tilt slightly from above; muzzle and barrel show side-on; magazines and loaders sit low; no roll ever.
+ */
+export function slotViewAngle(slot: NonNullable<ModDef['slot']> | 'free'): GunPose {
+  return SLOT_ANGLES[slot] ?? SLOT_ANGLES.free!;
+}
+
+/** Total mods defined for `gun` (from `MOD_ORDER`). */
+export function modCountForGun(gun: WeaponId): number {
+  let n = 0;
+  for (const id of MOD_ORDER) if (MODS[id].weapon === gun) n++;
+  return n;
+}

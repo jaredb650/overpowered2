@@ -1237,6 +1237,15 @@ friend's own, built `cosmetic` (`src/weapons/bellows.ts`), which hurts nothing a
   body flies there, and claimed hit by hit like any other. On another screen the thrown corpse may land elsewhere.
 - Proof: `tools/scripts/coop-fx-matrix.mjs`, cases `bellows-blast` and `bellows-carry`.
 
+**Planted charges hold the same thing on every screen.** A satchel charge or a sticky bomb goes with what it is planted on
+(`src/weapons/hold.ts`; docs/notes/weapons.md, "The Satchel Charge"). The copy on a watcher's screen flies and lands by
+itself, which may be somewhere else (the body stands a tenth of a second back there), so when the thrower's own takes hold it
+says where: `loop`, kind `stick`, `i` its number, and either `e` the enemy's uid, `b` the bone and `at`, `n` the point and
+facing in that bone's own space (about 85 bytes), or `at`, `n` in the world. The copy is put there and takes hold of the same
+bone of its own copy of that enemy, or of whatever moving hit box this screen has at that place (`Projectiles.hold`). The
+word is sent again each time the thrower's charge drops and lands. The host checks a guest's (a point on a body is within 4 m
+of the bone) and passes it on. Proof: `tools/scripts/coop-satchel.mjs` (`coop-all.mjs --only satchel`).
+
 **Loops follow the pose.** The Lance's sustained beam and the Kiln's stream are not streamed. A `fire` starts them, the friend's
 pose (eye and aim, already 20 a second on the unreliable lane) aims them, and a `loop` event or their own clock ends them: the beam
 after its one second, the stream 0.45 s after the last `fire` that says it is still on. So a lost or late event can never leave one
@@ -2262,6 +2271,37 @@ a guest when all 48 enemies are in the near tier (27 bytes each, 20 times a seco
 - **A stall on real WebRTC** is proven only through the simulator and the unit tests (`events.test.ts`: a message the
   transport lost cuts the guest). Chrome's own packet loss was not used to stall a real data channel.
 
+## Brain chips a guest casts that run on the host (Dread, Decoy, Bulwark)
+
+The enemies are the host's, so a guest's chip that acts on enemies or fire must run there (`src/net/world/implants.ts`, test
+`src/net/world/chipsRemote.test.ts`, proof `tools/scripts/coop-chips-host.mjs`, `coop-all` id `chips-host`). Scramble works the
+same way (`contracts/scramble.ts applyRemote`).
+
+- **The request.** The guest's chip does its local part (sound, callout, cooldown) and spawns nothing; it emits `dread:cast`,
+  `decoy:deployed` (now with `yaw` and the Phantom `twin`) or `bulwark:deployed`, and `implants.ts` sends it to the host as an
+  `implant` fact. The host drops it unless the caster is up, has a pose, and is within 16 m (Decoy, Bulwark) or 10 m (Dread) of
+  the place it names, and unless 1.5 s have passed since that guest's last one of the kind (cooldowns are 16 to 22 s). Hp and time
+  are clamped to the chip's own: a Decoy is 180 HP and at most 10 s, a Bulwark at most 750 HP (Rampart 2pc's +25%) and 12 s,
+  one wall per guest, at most two holograms per guest. A bad payload (NaN, hp over 2000, time over 20 s) is dropped.
+- **Dread.** `DreadChip.applyRemote(origin, comm2, massDefection)`: every host man within 26 m of the guest (x1.35 with the
+  Compliance 2pc, which the guest says) loses 55 morale and gets the dread spike, as in single player; machines are untouched. The
+  feed line "X broadcast Dread (n panicked)" and the violet sweep are on every screen.
+- **Decoy.** `DecoyChip.applyRemote(owner, ...)` calls `spawnAt` with the guest as `owner`: it joins `ctx.decoys` on the host, so
+  host enemies sense, chase, aim at and shoot it, its HP, expiry and Volatile blast are the host's. **Bulwark.**
+  `BulwarkChip.applyRemote` calls `placeAt`: enemy rays (`Combat.enemyRay`), projectiles and blasts on the host stop on it, where
+  the damage is decided; teammates' fire passes. A guest's hologram or wall is stepped on the host (`stepRemote`) fitted or not,
+  and survives the host's own chip being dropped; a round reset clears every one.
+- **On every screen.** The host walks `decoy.clones` and `bulwark.walls` each frame and says each new one as an `implant`
+  `prop` event (id, kind, place, yaw, seconds left), and `off` when it is gone (broken, expired, let go). It says them all again
+  every 3 s, so a screen that missed one has it. A guest draws the meshes (`buildDecoyMesh`, `buildBulwarkMesh`) from those and
+  only those, and drops one the host stopped repeating once its time is up. The host's own casts go out the same way.
+- **In the fight.** In co-op a hologram in reach now also takes the melee (`everyPlayer` returns null while the enemy fights a
+  hologram), draws a soldier's aimed round (`soldier.foe` is cleared when a hologram is picked), draws the walk when there is no
+  line to it (`Targeting.steer` paths to the hologram) and shields a friend standing behind it from the same ray
+  (`Combat.enemyRay` clips the ray at the hologram before asking `world.enemyRay`).
+- **Not done.** A guest's cooldown is not shortened by what the wall absorbs on the host (that charge is the host's chip). The
+  tracers a guest sees of rounds aimed at them do not visibly end at the wall, though the damage does.
+
 ## Testing
 
 Unit tests: `src/net/lanes.test.ts`, `fast.test.ts` (the fallback), `loopback.test.ts` (the real Lobby over it), `netsim.test.ts`,
@@ -2978,6 +3018,8 @@ page), and the others are trials. Cloudflare's free tier is the free option, so 
 
 ## Time: the team's slow motion
 
+**SLOWMO length (Implants v2).** A guest's request carries the perk's own length at its Mk tier (`progression.perkSeconds`: 5 / 6.25 / 7.5 s, plus a 0.25 s margin). The host clamps every request to the kind's cap: SLOWMO 7.75 s (the Mk III length), Time Warp 5.5 s, so a forged 20 s is cut short. The 12 s team budget and the down/dead rule are unchanged. Proof: `tools/scripts/coop-time-mk3.mjs` (`time-mk3` in coop-all).
+
 The owner's rule (decision 3 of the overhaul): **one player slows everyone, and every screen says who and with what. No slow-mo
 starts on any screen without that notice**, the causer's own screen included.
 
@@ -3471,6 +3513,23 @@ capture with the ring, the bounty of 300 to the captor alone, two guests holding
 
 Proof: `tools/scripts/coop-worldb-vehicles.mjs` (Outpost Defense's open field); unit tests `src/net/world/vehicleParts.test.ts` (5,
 the real models, airframe and wreck class on both sides).
+
+## Player vehicles between rides
+
+`world/driveBodies.ts` gives each player vehicle a shared hull ID. The driver still sends occupied poses through `drv`.
+On exit, `drvx` carries the last pose and velocity. The host runs the empty hull's physics, including coasting, falling
+and pushes from explosions. Guests smooth poses from the same unreliable world lane as the enemy snapshots. Empty hulls
+send at up to 15 Hz while moving and 2 Hz at rest. A returning guest can receive the current list on arrival.
+An empty hull staged by a guest joins the same stream after the host checks its owner, location and ground. It can be
+used for planting a charge before anyone boards it.
+
+Satchel charges and RGL sticky bombs use `loop/stick` with the hull ID and a position and facing in the body model's own
+space. The same attachment survives a change between a driven copy and a riderless hull. The host checks a guest's
+attachment against the live hull and the guest's tracked projectile. A guest detonation sends the projectile ID. The host
+uses the charge's current pose and the weapon's blast tuning, credits the thrower and sends the blast through `boom`.
+
+Run `tools/scripts/coop-all.mjs --port <port> --only coop-vehicles --suite clean,bad,rtc` for the motorcycle and sticky bomb
+proof. Unit coverage is in `src/net/world/driveBodies.test.ts`.
 
 ## Mounted guns: one gun, one gunner (overhaul, lane world-b)
 

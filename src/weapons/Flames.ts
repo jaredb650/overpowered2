@@ -16,10 +16,14 @@ import { clamp, lerp, rand } from '../core/math';
 import type { Combat } from './Combat';
 import { TUNING } from './data';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
+import { FUEL, KILN_MODS, LOOK_STEP, PLAIN_STREAM, STREAMS, brand, refuel, sizzle, streamAt, type Stream } from './kilnMods';
 
 const MAX_FLAMES = 160;
-/** 30 globs a second for `napalm.life` seconds is 66, a lob that long. A flat shot lands in 0.6 s, 18 globs. */
-const MAX_GLOBS = 72;
+/**
+ * 30 globs a second for `napalm.life` seconds is 66, a lob that long, and 84 for the 2.8 s of one through the high-pressure
+ * nozzle (kilnMods.ts). A flat shot lands in 0.6 s, 18 globs.
+ */
+const MAX_GLOBS = 96;
 /** Co-op: the friends' streams drawn here share one ring this long, a glob every `FRIEND_EVERY` s each. */
 const MAX_FRIEND_GLOBS = 72;
 export const FRIEND_EVERY = 1 / 15;
@@ -33,6 +37,8 @@ const PLAYER_RADIUS = 0.45;
 const SCORCH_GAP = 0.12;
 const MARKER_GAP = 0.14;
 const SPLASH_SOUND_GAP = 0.13;
+/** Seconds between 3D sizzle pops from burning thermite pools. */
+const SIZZLE_SOUND_GAP = 0.42;
 /** Globs fired further apart than this are two strands, not one hose. */
 const STRAND_GAP = 0.09;
 /** The hose leaves the nozzle and slides onto the true path, from the eye, over this long. */
@@ -61,6 +67,8 @@ interface Flame {
   hitCount: number;
   /** Co-op: whose stream it is, 0 the player's own, 1 to 3 a friend's drawn here (which burns nobody). */
   owner: number;
+  /** Napalm only: the stream it is of, fuel and nozzle (kilnMods.ts). The plain one unless a mod is fitted. */
+  mix: Stream;
 }
 
 export interface Patch {
@@ -74,13 +82,17 @@ export interface Patch {
   /** Seconds since the last glob fed it. */
   age: number;
   source: string;
+  /** The stream that last fed it (kilnMods.ts): a gel pool is wider and burns longer, a thermite pool spits and sears. */
+  mix: Stream;
+  /** Seconds it has burnt since it was lit, whoever feeds it. */
+  burnt: number;
 }
 
 function makeFlame(): Flame {
   return {
     live: false, serial: 0, team: 'player', napalm: false, damage: 0, source: '', position: new THREE.Vector3(),
     velocity: new THREE.Vector3(), offset: new THREE.Vector3(), born: 0, rise: 0, age: 0, life: 0,
-    hits: new Array<number>(MAX_HITS).fill(-1), hitCount: 0, owner: 0,
+    hits: new Array<number>(MAX_HITS).fill(-1), hitCount: 0, owner: 0, mix: PLAIN_STREAM,
   };
 }
 
@@ -115,13 +127,19 @@ export class Flames {
   private scorchClock = 0;
   private markerClock = 0;
   private splashClock = 0;
+  /** This frame's share of speed each stream keeps, by `Stream.look`. */
+  private readonly drags = new Float32Array(STREAMS.length);
+  private sizzleClock = 0;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     for (let i = 0; i < MAX_FLAMES; i++) this.pool.push(makeFlame());
     for (let i = 0; i < MAX_GLOBS; i++) this.globs.push(makeFlame());
     for (let i = 0; i < MAX_FRIEND_GLOBS; i++) this.friends.push(makeFlame());
     for (let i = 0; i < TUNING.napalm.patch.max; i++) {
-      this.patches.push({ live: false, cosmetic: false, serial: 0, position: new THREE.Vector3(), normal: new THREE.Vector3(), radius: 0, age: 0, source: '' });
+      this.patches.push({
+        live: false, cosmetic: false, serial: 0, position: new THREE.Vector3(), normal: new THREE.Vector3(), radius: 0, age: 0, source: '',
+        mix: PLAIN_STREAM, burnt: 0,
+      });
     }
   }
 
@@ -151,12 +169,13 @@ export class Flames {
    * the hose from `nozzle`, splashes and feeds a burning patch as the shooter's does, and bites and burns nobody.
    * `owner` is 1 to 3, one a friend.
    */
-  friendGlob(owner: number, origin: THREE.Vector3, velocity: THREE.Vector3, nozzle: THREE.Vector3): void {
+  friendGlob(owner: number, origin: THREE.Vector3, velocity: THREE.Vector3, nozzle: THREE.Vector3, look = 0): void {
     if (owner < 1 || owner >= HOSES) return;
     const spec = this.spec;
     spec.origin.copy(origin);
     spec.velocity.copy(velocity);
     spec.visualFrom = nozzle;
+    spec.kiln = look;
     const g = this.friends[this.friendHead]!;
     this.friendHead = (this.friendHead + 1) % MAX_FRIEND_GLOBS;
     if (!g.live) this.friendCount++;
@@ -223,7 +242,8 @@ export class Flames {
   }
 
   private fillGlob(g: Flame, spec: ProjectileSpec, owner: number): void {
-    const n = TUNING.napalm;
+    // The plain stream, or the one the gun's mods make of it.
+    const n = (g.mix = streamAt(spec.kiln));
     this.fill(g, spec);
     g.owner = owner;
     g.napalm = true;
@@ -244,6 +264,7 @@ export class Flames {
     this.scorchClock -= dt;
     this.markerClock -= dt;
     this.splashClock -= dt;
+    this.sizzleClock -= dt;
     if (this.count > 0) this.updateFlames(dt);
     if (this.globCount > 0 || this.friendCount > 0 || this.hoseDrawn) this.updateGlobs(dt);
     if (this.patchCount > 0) this.updatePatches(dt);
@@ -269,7 +290,8 @@ export class Flames {
   }
 
   private updateGlobs(dt: number): void {
-    const drag = Math.exp(-TUNING.napalm.drag * dt);
+    const drags = this.drags;
+    for (let i = 0; i < STREAMS.length; i++) drags[i] = Math.exp(-STREAMS[i]!.drag * dt);
     for (let i = 0; i < MAX_GLOBS; i++) {
       const g = this.globs[i]!;
       if (!g.live) continue;
@@ -278,7 +300,7 @@ export class Flames {
         this.kill(g);
         continue;
       }
-      g.velocity.multiplyScalar(drag);
+      g.velocity.multiplyScalar(drags[g.mix.look]!);
       g.velocity.y += g.rise * dt;
       this.move(g, dt);
       if (g.live) this.lickEnemies(g);
@@ -292,9 +314,11 @@ export class Flames {
           this.kill(g);
           continue;
         }
-        g.velocity.multiplyScalar(drag);
+        g.velocity.multiplyScalar(drags[g.mix.look]!);
         g.velocity.y += g.rise * dt;
         this.move(g, dt);
+        // A friend's thermite hurries the fire on whoever it touches, as their own game's does: on the host, where they burn.
+        if (g.live && g.mix.burnRate > 1) this.brandNear(g.position, this.radius(g), g.mix.burnRate);
       }
     }
     this.drawHose();
@@ -332,10 +356,10 @@ export class Flames {
       // A friend's globs come half as often, and a hitch in their word must not cut the hose in two.
       const start = !newer || newer.born - g.born > (owner === 0 ? STRAND_GAP : STRAND_GAP * 2.5);
       if (first && nozzle && this.clock - g.born < (owner === 0 ? STRAND_GAP : STRAND_GAP * 2.5)) {
-        this.write(n++, nozzle, 0, g.serial + 1, 1);
-        this.write(n++, this.place(g), g.age, g.serial, 0);
+        this.write(n++, nozzle, 0, g.serial + 1, 1, g.mix.look);
+        this.write(n++, this.place(g), g.age, g.serial, 0, g.mix.look);
       } else {
-        this.write(n++, this.place(g), g.age, g.serial, start ? 1 : 0);
+        this.write(n++, this.place(g), g.age, g.serial, start ? 1 : 0, g.mix.look);
       }
       first = false;
       newer = g;
@@ -348,7 +372,7 @@ export class Flames {
     return this.drawn.copy(g.position).addScaledVector(g.offset, slide * slide);
   }
 
-  private write(i: number, p: THREE.Vector3, age: number, serial: number, start: number): void {
+  private write(i: number, p: THREE.Vector3, age: number, serial: number, start: number, look = 0): void {
     const c = this.chain;
     const o = i * HOSE_STRIDE;
     if (o + HOSE_STRIDE > c.length) return;
@@ -356,7 +380,7 @@ export class Flames {
     c[o + 1] = p.y;
     c[o + 2] = p.z;
     c[o + 3] = age;
-    c[o + 4] = serial % 4096;
+    c[o + 4] = serial % LOOK_STEP + look * LOOK_STEP;
     c[o + 5] = start;
   }
 
@@ -369,7 +393,7 @@ export class Flames {
 
   private radius(f: Flame): number {
     if (f.napalm) {
-      const r = TUNING.napalm.radius;
+      const r = f.mix.radius;
       return lerp(r[0], r[1], f.age / f.life);
     }
     const k = TUNING.kiln;
@@ -393,8 +417,9 @@ export class Flames {
     if (f.team === 'player' && f.damage > 0) c.world.objects?.damageExplosive(wall.collider, f.damage, f.source, wall.point);
     if (f.napalm) {
       // Liquid does not slide off: it splashes and stays, burning.
-      this.feed(wall.point, wall.normal, f.source, f.owner > 0);
+      this.feed(wall.point, wall.normal, f.source, f.owner > 0, f.mix);
       c.fx.napalmSplash?.(wall.point, wall.normal);
+      if (f.mix.fuel) c.fx.kilnSplash?.(wall.point, wall.normal, f.mix.fuel);
       if (this.splashClock <= 0) {
         this.splashClock = SPLASH_SOUND_GAP;
         c.audio.play('flame_splash', { position: wall.point, pitchJitter: 0.12 });
@@ -413,8 +438,8 @@ export class Flames {
   }
 
   /** A glob landing: grows the patch it lands in, or lights a new one, putting out the oldest if the pool is full. */
-  feed(point: THREE.Vector3, normal: THREE.Vector3, source: string, cosmetic = false): Patch {
-    const t = TUNING.napalm.patch;
+  feed(point: THREE.Vector3, normal: THREE.Vector3, source: string, cosmetic = false, mix: Stream = PLAIN_STREAM): Patch {
+    const t = mix.patch;
     let best: Patch | null = null;
     let bestD2 = Infinity;
     let free: Patch | null = null;
@@ -435,7 +460,9 @@ export class Flames {
     }
     if (best) {
       best.age = 0;
-      best.radius = Math.min(t.maxRadius, best.radius + t.grow);
+      // What lands on a pool is what it burns as from then on.
+      best.mix = mix;
+      best.radius = Math.min(Math.max(t.maxRadius, best.radius), best.radius + t.grow);
       // The player's own napalm on a friend's patch makes it one that burns.
       if (!cosmetic) {
         best.cosmetic = false;
@@ -451,6 +478,8 @@ export class Flames {
     p.normal.copy(normal);
     p.radius = t.radius;
     p.age = 0;
+    p.burnt = 0;
+    p.mix = mix;
     p.source = source;
     p.cosmetic = cosmetic;
     this.patchCount++;
@@ -468,7 +497,7 @@ export class Flames {
     const hasWorldFire = !!this.ctx.world?.objects?.fire;
     for (const p of this.patches) {
       if (!p.live) continue;
-      p.age += dt;
+      p.age += dt * (t.life / p.mix.patch.life);
       if (p.age >= t.life) {
         p.live = false;
         this.patchCount--;
@@ -479,7 +508,74 @@ export class Flames {
         this.ctx.fx.napalm?.(p.position, p.normal, p.radius, heat * thin);
       }
       if (tick && !p.cosmetic) this.ignite(p);
+      if (p.mix.fuel) this.fuelPatch(p, dt, tick, thin);
     }
+  }
+
+  /** Mod-specific pool behaviour: gel refuels world fire and burns thick; thermite fountains sparks, sizzles and brands on a co-op host. */
+  private fuelPatch(p: Patch, dt: number, tick: boolean, thin: number): void {
+    const t = TUNING.napalm.patch;
+    const heat = clamp((t.life - p.age) / t.fade);
+    const prev = p.burnt;
+    p.burnt += dt;
+    this.ctx.fx.kilnPatch?.(p.position, p.normal, p.radius, heat * thin, p.mix.fuel);
+    if (p.mix.fuel === FUEL.gel && !p.cosmetic) {
+      if (Math.floor(prev / KILN_MODS.gel.feedEvery) !== Math.floor(p.burnt / KILN_MODS.gel.feedEvery)) {
+        refuel(this.ctx.world?.objects, p.position, p.normal, p.radius);
+      }
+    } else if (p.mix.fuel === FUEL.thermite) {
+      sizzle(this.ctx.audio, p, p.position, heat * thin);
+      if (this.sizzleClock <= 0 && heat > 0.15) {
+        this.sizzleClock = SIZZLE_SOUND_GAP;
+        this.ctx.audio.play('char_sizzle', { position: p.position, volume: 0.42 * heat, pitch: 1.28, pitchJitter: 0.14 });
+      }
+      if (p.cosmetic && tick && p.mix.burnRate > 1) this.brandNear(p.position, p.radius, p.mix.burnRate);
+    }
+  }
+
+  /** Co-op host: a friend's thermite glob or pool hurries the fire on anyone it touches once their hit lit him. */
+  private brandNear(at: THREE.Vector3, radius: number, rate: number): void {
+    const n = this.ctx.enemies.query(at, radius + 2.6, this.nearby) || 0;
+    const maxR = radius + BODY_RADIUS;
+    const maxR2 = maxR * maxR;
+    for (let i = 0; i < n; i++) {
+      const e = this.nearby[i]!;
+      if (!e.alive || e.burning <= 0) continue;
+      this.head.copy(e.position);
+      this.head.y += e.char.rig.height;
+      closestOnSegment(at, e.position, this.head, this.near);
+      if (this.near.distanceToSquared(at) > maxR2) continue;
+      brand(e, rate);
+    }
+  }
+
+  /** Gel holds longer on a walker; thermite brands his fire at `burnRate` and sears him for standing in the pool. */
+  private igniteMix(e: EnemyInstance, p: Patch): void {
+    const m = p.mix;
+    if (m.walkSeconds > TUNING.kiln.burnSeconds) {
+      this.ctx.enemies.afflict(e, 'burn', m.walkSeconds);
+      if ('stickyBurn' in e && typeof (e as { stickyBurn?: number }).stickyBurn === 'number') {
+        (e as { stickyBurn: number }).stickyBurn = Math.max((e as { stickyBurn: number }).stickyBurn, m.walkSeconds);
+      }
+    }
+    if (m.burnRate > 1) brand(e, m.burnRate);
+    if (m.sear > 0 && e.alive) {
+      const o = this.combat.strikeOptions('fire', p.source);
+      o.quiet = true;
+      o.force = 0;
+      this.combat.strike(e, this.near, p.normal, p.normal, undefined, undefined, m.sear, o);
+    }
+  }
+
+  /** Gel coats a man the stream hits for longer; thermite brands his fire at `burnRate`. */
+  private lickMix(e: EnemyInstance, m: Stream): void {
+    if (m.coatSeconds > TUNING.napalm.coatSeconds) {
+      this.ctx.enemies.afflict(e, 'burn', m.coatSeconds);
+      if ('stickyBurn' in e && typeof (e as { stickyBurn?: number }).stickyBurn === 'number') {
+        (e as { stickyBurn: number }).stickyBurn = Math.max((e as { stickyBurn: number }).stickyBurn, m.coatSeconds);
+      }
+    }
+    if (m.burnRate > 1) brand(e, m.burnRate);
   }
 
   /** As the white phosphorus does: anyone standing in it catches fire, and burns on after he leaves. */
@@ -495,6 +591,7 @@ export class Flames {
       closestOnSegment(p.position, e.position, this.head, this.near);
       if (this.near.distanceToSquared(p.position) > maxR2) continue;
       this.ctx.enemies.afflict(e, 'burn', TUNING.kiln.burnSeconds);
+      this.igniteMix(e, p);
     }
   }
 
@@ -524,6 +621,7 @@ export class Flames {
       f.damage *= BITE_DECAY;
       // Napalm sticks: a man the stream hits is coated in it.
       if (!res.blocked) c.enemies.afflict(e, 'burn', f.napalm ? TUNING.napalm.coatSeconds : TUNING.kiln.burnSeconds);
+      if (!res.blocked && f.napalm) this.lickMix(e, f.mix);
       if (this.markerClock <= 0 || toldKill(res)) {
         this.markerClock = MARKER_GAP;
         c.hud.hitMarker(toldKill(res) ? 'kill' : res.blocked ? 'armor' : 'body');

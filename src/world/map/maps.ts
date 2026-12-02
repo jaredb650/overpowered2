@@ -73,13 +73,40 @@ import {
   authorSumpKettle, SUMP_KETTLE_ATMOSPHERE, SUMP_KETTLE_BOUNDS, SUMP_KETTLE_HUB, SUMP_KETTLE_LEVELS,
   SUMP_KETTLE_LIGHT_BOUNDS, SUMP_KETTLE_LIGHT_CELL, SUMP_KETTLE_STAGES,
 } from './sumpKettle';
+// ARBITRATION (PVP): the four infantry arenas and the two combined-arms fronts (docs/proposals/pvp.md section 7).
+import {
+  authorSandglass, SANDGLASS_ATMOSPHERE, SANDGLASS_BOUNDS, SANDGLASS_HUB, SANDGLASS_LEVELS,
+  SANDGLASS_LIGHT_BOUNDS, SANDGLASS_LIGHT_CELL, SANDGLASS_STAGES,
+} from './sandglass';
+import {
+  authorAbattoir, ABATTOIR_ATMOSPHERE, ABATTOIR_BOUNDS, ABATTOIR_HUB, ABATTOIR_LEVELS,
+  ABATTOIR_LIGHT_BOUNDS, ABATTOIR_LIGHT_CELL, ABATTOIR_STAGES,
+} from './abattoir';
+import {
+  authorSpindle, SPINDLE_ATMOSPHERE, SPINDLE_BOUNDS, SPINDLE_HUB, SPINDLE_LEVELS,
+  SPINDLE_LIGHT_BOUNDS, SPINDLE_LIGHT_CELL, SPINDLE_STAGES,
+} from './spindle';
+import {
+  authorSkylinePvp, SKYLINE_PVP_ATMOSPHERE, SKYLINE_PVP_BOUNDS, SKYLINE_PVP_HUB, SKYLINE_PVP_LEVELS,
+  SKYLINE_PVP_LIGHT_BOUNDS, SKYLINE_PVP_LIGHT_CELL, SKYLINE_PVP_STAGES,
+} from './skyline_pvp';
+import {
+  authorFaultline, FAULTLINE_ATMOSPHERE, FAULTLINE_BOUNDS, FAULTLINE_HUB, FAULTLINE_LEVELS,
+  FAULTLINE_LIGHT_BOUNDS, FAULTLINE_LIGHT_CELL, FAULTLINE_NAV_BOUNDS, FAULTLINE_STAGES,
+} from './faultline';
+import {
+  authorFrontline, FRONTLINE_ATMOSPHERE, FRONTLINE_BOUNDS, FRONTLINE_HUB, FRONTLINE_LEVELS,
+  FRONTLINE_LIGHT_BOUNDS, FRONTLINE_LIGHT_CELL, FRONTLINE_NAV_BOUNDS, FRONTLINE_STAGES,
+} from './frontline';
 import { KH } from './killhouse/plan';
 import { LEVEL, RING } from './layout';
 import type { MapSpec } from './spec';
 import type { FireWindSpec, MapZone } from '../../core/contracts';
 import { ACTIVE } from '../../contracts/select';
 
-export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle';
+export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle'
+  // ARBITRATION (PVP).
+  | 'sandglass' | 'abattoir' | 'spindle' | 'skyline_pvp' | 'faultline' | 'frontline';
 
 export interface MapDef {
   id: MapId;
@@ -501,7 +528,102 @@ const sump_kettle: MapDef = {
   wind: { dirX: 0, dirZ: 1, speed: 0.4, gust: 0.2, dryness: 0.55, wetness: 0.25 },
 };
 
-const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind, sump_rim, sump_works, sump_deep, sump_kettle };
+// ---------------------------------------------------------------------------------------------
+// ARBITRATION (PVP) maps. Their pads, spawns and objectives are in src/pvp/mapLayouts.ts; these rows are the ground.
+// ---------------------------------------------------------------------------------------------
+
+type Span = { readonly x0: number; readonly y0: number; readonly z0: number; readonly x1: number; readonly y1: number; readonly z1: number };
+const span = (b: Span): THREE.Box3 => box(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
+/** Half the width of the square that holds a map, for the minimap. */
+const halfSquare = (b: Span): number => Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.z0), Math.abs(b.z1));
+
+const sandglass: MapDef = {
+  id: 'sandglass',
+  bounds: span(SANDGLASS_BOUNDS),
+  lightBounds: span(SANDGLASS_LIGHT_BOUNDS),
+  lightCell: SANDGLASS_LIGHT_CELL,
+  minimapExtent: halfSquare(SANDGLASS_BOUNDS),
+  navHub: SANDGLASS_HUB,
+  nav: { mutual: true, levels: [...SANDGLASS_LEVELS] },
+  stages: SANDGLASS_STAGES,
+  author: authorSandglass,
+  readyLabel: 'Convening Docket 2',
+  atmosphere: SANDGLASS_ATMOSPHERE,
+};
+
+const abattoir: MapDef = {
+  id: 'abattoir',
+  bounds: span(ABATTOIR_BOUNDS),
+  lightBounds: span(ABATTOIR_LIGHT_BOUNDS),
+  lightCell: ABATTOIR_LIGHT_CELL,
+  minimapExtent: halfSquare(ABATTOIR_BOUNDS),
+  navHub: ABATTOIR_HUB,
+  nav: { mutual: true, levels: [...ABATTOIR_LEVELS] },
+  stages: ABATTOIR_STAGES,
+  author: authorAbattoir,
+  readyLabel: 'Chilling the Abattoir',
+  atmosphere: ABATTOIR_ATMOSPHERE,
+};
+
+const spindle: MapDef = {
+  id: 'spindle',
+  bounds: span(SPINDLE_BOUNDS),
+  lightBounds: span(SPINDLE_LIGHT_BOUNDS),
+  lightCell: SPINDLE_LIGHT_CELL,
+  minimapExtent: halfSquare(SPINDLE_BOUNDS),
+  navHub: SPINDLE_HUB,
+  nav: { mutual: true, levels: [...SPINDLE_LEVELS] },
+  stages: SPINDLE_STAGES,
+  author: authorSpindle,
+  readyLabel: 'Spinning up the Spindle',
+  atmosphere: SPINDLE_ATMOSPHERE,
+};
+
+const skyline_pvp: MapDef = {
+  id: 'skyline_pvp',
+  bounds: span(SKYLINE_PVP_BOUNDS),
+  lightBounds: span(SKYLINE_PVP_LIGHT_BOUNDS),
+  lightCell: SKYLINE_PVP_LIGHT_CELL,
+  minimapExtent: halfSquare(SKYLINE_PVP_BOUNDS),
+  navHub: SKYLINE_PVP_HUB,
+  nav: { mutual: true, levels: [...SKYLINE_PVP_LEVELS] },
+  stages: SKYLINE_PVP_STAGES,
+  author: authorSkylinePvp,
+  readyLabel: 'Lighting the Tithe Towers',
+  atmosphere: SKYLINE_PVP_ATMOSPHERE,
+};
+
+const faultline: MapDef = {
+  id: 'faultline',
+  bounds: span(FAULTLINE_BOUNDS),
+  navBounds: span(FAULTLINE_NAV_BOUNDS),
+  lightBounds: span(FAULTLINE_LIGHT_BOUNDS),
+  lightCell: FAULTLINE_LIGHT_CELL,
+  minimapExtent: halfSquare(FAULTLINE_BOUNDS),
+  navHub: FAULTLINE_HUB,
+  nav: { mutual: true, levels: [...FAULTLINE_LEVELS] },
+  stages: FAULTLINE_STAGES,
+  author: authorFaultline,
+  readyLabel: 'Surveying the Faultline',
+  atmosphere: FAULTLINE_ATMOSPHERE,
+};
+
+const frontline: MapDef = {
+  id: 'frontline',
+  bounds: span(FRONTLINE_BOUNDS),
+  navBounds: span(FRONTLINE_NAV_BOUNDS),
+  lightBounds: span(FRONTLINE_LIGHT_BOUNDS),
+  lightCell: FRONTLINE_LIGHT_CELL,
+  minimapExtent: halfSquare(FRONTLINE_BOUNDS),
+  navHub: FRONTLINE_HUB,
+  nav: { mutual: true, levels: [...FRONTLINE_LEVELS] },
+  stages: FRONTLINE_STAGES,
+  author: authorFrontline,
+  readyLabel: 'Opening the Frontline',
+  atmosphere: FRONTLINE_ATMOSPHERE,
+};
+
+const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind, sump_rim, sump_works, sump_deep, sump_kettle, sandglass, abattoir, spindle, skyline_pvp, faultline, frontline };
 
 /** The map of the page's contract, or whatever `?map=` names. contracts/select.ts has the rules. */
 export function selectMap(): MapDef {

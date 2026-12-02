@@ -22,6 +22,7 @@ import { SeededRandom, randomInCone } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
+import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
@@ -94,7 +95,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
 };
 
 /** What a mod changes of its gun for a watcher. */
-export type ModLook = 'none' | 'report' | 'round' | 'pellets' | 'second gun' | 'light' | 'blade' | 'shell' | 'rate';
+export type ModLook = 'none' | 'report' | 'round' | 'pellets' | 'second gun' | 'light' | 'blade' | 'shell' | 'beam' | 'rate';
 
 const SIGHT = 'a sight: nothing a watcher sees';
 const MAG = 'more rounds: nothing a watcher sees';
@@ -155,8 +156,29 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketThermo: { look: 'shell', sees: 'the blunt banded thermobaric rocket in flight, then its wall of air travelling out and the bodies it throws as it passes' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },
+  // The Quiver's: what a missile carries crosses with it (`round` `qv`), and the copy runs the shooter's own code (quiverRounds.ts).
+  quiverCluster: { look: 'shell', sees: 'the missile popping open short of its mark and its bomblets landing and going off in a ripple' },
+  quiverTandem: { look: 'shell', sees: 'the precursor pop, the copper-white jet through the target and the sparks out of its far side' },
+  quiverFuse: { look: 'shell', sees: 'the missile lodged in the body with its motor burning, the body thrown about by it, then the blast' },
+  quiverFlechette: { look: 'shell', sees: 'the small pop and the cone of dart tracers at its mark, or down the missile\'s line without one' },
+  quiverSix: { look: 'shell', sees: 'six missiles a salvo' },
+  quiverMicro: { look: 'shell', sees: 'the stream of small missiles, each turning for its own target' },
+  quiverSam: { look: 'shell', sees: 'one large fast missile with a heavy smoke trail leading its aircraft, and its proximity burst' },
+  quiverMirv: { look: 'shell', sees: 'each missile splitting into children that fan out and converge, each ending as the fitted warhead does' },
+  quiverWide: { look: 'none', sees: SIGHT },
+  quiverSpotter: { look: 'none', sees: 'the painted enemy outlined through walls for five seconds; their hits on it get the bonus too' },
+  quiverSprint: { look: 'shell', sees: 'the faster, straighter missile' },
+  quiverLoiter: { look: 'shell', sees: 'the missile climbing, circling overhead with its smoke ring, and diving' },
+  quiverTop: { look: 'shell', sees: 'the missile climbing over its mark and coming straight down' },
+  quiverOvercharge: { look: 'shell', sees: 'the brighter, hotter missile and its bigger end: more bomblets, darts, children, a longer jet or ride' },
+  quiverBraid: { look: 'shell', sees: 'the helix salvo ending as one large blast and its second blast beyond the wall' },
+  quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and its shrapnel tracers raining down' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },
   mglSticky: { look: 'shell', sees: '40 mm sticky bombs clamping onto surfaces or targets with a pulsing red-amber LED until remote detonation' },
+  kilnNozzle: { look: 'round', sees: 'the stream leaving faster and flatter and landing half as far again' },
+  kilnGel: { look: 'round', sees: 'a thicker, darker rope that drops sooner, heavy drips off it, fat splashes and wider pools that burn longer' },
+  kilnThermite: { look: 'round', sees: 'a white-hot stream throwing sparks, splashes that spit, and pools that fountain sparks and sizzle' },
+  kilnTank: { look: 'none', sees: 'a hose to the pack in place of the tank: nothing a watcher sees but that they never reload' },
   smgAkimbo: { look: 'second gun', sees: AKIMBO }, rivetAkimbo: { look: 'second gun', sees: AKIMBO },
   ultramagAkimbo: { look: 'second gun', sees: AKIMBO }, judgeAkimbo: { look: 'second gun', sees: AKIMBO },
   autorafficaAkimbo: { look: 'second gun', sees: AKIMBO },
@@ -168,6 +190,16 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   ultramagLight: { look: 'light', sees: LIGHT }, autorafficaLight: { look: 'light', sees: LIGHT },
   billhookLight: { look: 'light', sees: LIGHT }, bodkinLight: { look: 'light', sees: LIGHT },
   swordEnergy: { look: 'blade', sees: 'the blade of light: its glow, its zap on a swing, its cauterizing sparks' },
+  // The Lance's nine mods (weapons/lanceMods.ts).
+  lanceScope: { look: 'none', sees: SIGHT },
+  lanceOvercharge: { look: 'beam', sees: 'the wider magenta-white stage-3 overcharge beam, its heavier thunder, and its longer burn' },
+  lanceQuickCap: { look: 'rate', sees: 'the faster full-charge cadence and one fewer wall pierced on a rail tap' },
+  lancePrism: { look: 'beam', sees: 'three sustained beams leaving the muzzle in a fixed narrow horizontal fan' },
+  lanceStorage: { look: 'none', sees: 'the banked full-charge shot firing immediately on the next press' },
+  lanceRapid: { look: 'rate', sees: 'the faster plasma ball cadence only' },
+  lanceSticky: { look: 'shell', sees: 'the emerald plasma ball sticking to a target, vehicle or wall and popping a second later' },
+  lanceArc: { look: 'shell', sees: 'the electric cyan plasma ball firing lightning arcs at nearby enemies in flight' },
+  lanceImplosion: { look: 'shell', sees: 'the violet-cyan plasma ball opening a gravity vortex on impact that pulls bodies in and pops them back out' },
   gimletGl: { look: 'shell', sees: 'the 40 mm grenade arcing out of the launcher, with its thump' },
   sabotBrake: { look: 'rate', sees: 'the faster rate only' }, ultramagLam: { look: 'rate', sees: 'the faster rate only' },
   ultramagComp: { look: 'rate', sees: 'the faster rate; on the Hyper Mag Rebarrel, the fire and V-shaped Heat Slug wake out of the ports' },
@@ -368,7 +400,7 @@ export class Watcher {
     WATCHED.shots++;
     WATCHED.last = `${weapon}:${note.kind}`;
     switch (note.kind) {
-      case 'rail': case 'beam': case 'ball': case 'giant':
+      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant':
         this.lanceShot(note.kind);
         return;
       case 'hose':
@@ -529,10 +561,10 @@ export class Watcher {
   private lanceShot(shot: LanceShot): void {
     const w = WATCHED;
     if (shot === 'rail') w.rails++;
-    else if (shot === 'beam') w.beams++;
+    else if (shot === 'beam' || shot === 'overbeam') w.beams++;
     else if (shot === 'ball') w.balls++;
     else w.giants++;
-    this.lance().replay(shot);
+    this.lance().replay(shot, this.rowOf('lance'));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -599,14 +631,15 @@ export class Watcher {
     }
     const nozzle = s.muzzle(this.muzzleAt);
     this.hoseLoop?.setPosition(nozzle);
-    const k = TUNING.napalm;
+    // Their own fit's stream: the nozzle's speed, the fuel's weight and look.
+    const k = streamOf(this.rowOf('kiln').kiln);
     this.hoseOwed += dt;
     while (this.hoseOwed >= FRIEND_EVERY) {
       this.hoseOwed -= FRIEND_EVERY;
       // As the shooter's own glob leaves: from the eye line, at the stream's speed, with most of their own motion.
       this.glob.copy(s.eye).addScaledVector(s.forward, 0.25);
       this.speed.copy(s.forward).multiplyScalar(k.speed).addScaledVector(s.velocity, 0.6);
-      this.combat.flames.friendGlob(s.seat, this.glob, this.speed, nozzle);
+      this.combat.flames.friendGlob(s.seat, this.glob, this.speed, nozzle, k.look);
       WATCHED.globs++;
     }
   }
@@ -804,6 +837,14 @@ export class Watcher {
   /** Their own round `id` went off at `at` on their screen: this screen's copy of it ends there. */
   landed(id: number, at: THREE.Vector3): void {
     this.combat.projectiles.land((this.shooter.seat << 16) | id, at);
+  }
+
+  /**
+   * Their own planted charge `id` took hold on their screen: this screen's copy goes to the same place and rides the same
+   * thing. `uid` above 0: on bone `bone` of that enemy, `at` and `axis` in the bone's own space. Else in the world.
+   */
+  stuck(id: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
+    this.combat.projectiles.hold((this.shooter.seat << 16) | id, at, axis, uid, bone);
   }
 
   /** Something of theirs that lasts ended: the beam, the giant ball (where it went off), the Kiln's stream. */

@@ -11,11 +11,13 @@
  *   ?dev=1                          The dev panel (F1 or backquote), in any build, the public site included
  *   ?dev=0                          On the dev server, no dev panel. It loads on every other page there (core/devflags.ts)
  *   ?rules=0                        The Crucible plays its standard rules, whatever the player has set (contracts/crucible.ts)
+ *   ?pvp=1 · ?server=wss://… · ?pvp_quickhost=1   ARBITRATION (PVP): the server browser, a server to join, a match to host (src/pvp/urls.ts)
  *
  * Every flag but ?map and ?autostart rides along when the menu moves to another contract.
  */
 import type { MapId } from '../world/map/maps';
 import { CONTRACTS, DEFAULT_CONTRACT, type ContractDef, type ContractId } from './data';
+import { PVP_URL_KEYS, parsePvpRequest, type PvpRequest } from '../pvp/urls';
 
 export interface ActiveContract {
   def: ContractDef;
@@ -25,7 +27,12 @@ export interface ActiveContract {
 }
 
 /** A record, not a list, so a new map that is missing here fails the typecheck. The real table imports three.js. */
-const MAP_IDS: Record<MapId, true> = { crucible: true, killhouse: true, outpost: true, fort: true, holdfast: true, office: true, range: true, annex: true, rooftop: true, chancery: true, bank: true, desert: true, badlands: true, endless_war: true, dogfight: true, airbase: true, strait: true, halcyon: true, openmind: true, sump_rim: true, sump_works: true, sump_deep: true, sump_kettle: true };
+const MAP_IDS: Record<MapId, true> = { crucible: true, killhouse: true, outpost: true, fort: true, holdfast: true, office: true, range: true, annex: true, rooftop: true, chancery: true, bank: true, desert: true, badlands: true, endless_war: true, dogfight: true, airbase: true, strait: true, halcyon: true, openmind: true, sump_rim: true, sump_works: true, sump_deep: true, sump_kettle: true,
+  // ARBITRATION (PVP).
+  sandglass: true, abattoir: true, spindle: true, skyline_pvp: true, faultline: true, frontline: true };
+
+/** Is this the id of a map this build can load? (ARBITRATION asks before it follows a server to its next map.) */
+export const isMapId = (id: string | null | undefined): id is MapId => typeof id === 'string' && Object.hasOwn(MAP_IDS, id);
 
 export function pickContract(contract: string | null, map: string | null): ActiveContract {
   const namedMap = map !== null && map in MAP_IDS ? (map as MapId) : null;
@@ -46,6 +53,13 @@ const query = new URLSearchParams(search);
 /** Fixed for the life of the page. */
 export const ACTIVE: ActiveContract = pickContract(query.get('contract'), query.get('map'));
 
+/**
+ * What the URL asks of ARBITRATION (PVP), if anything: `?pvp=1` (the server browser), `?server=wss://...` (join), or
+ * `?pvp_quickhost=1` (host on this page's map). `?map=` picks the map exactly as it does for a contract, and the contract
+ * that falls out of it (the default, unranked) only lends the page its menu: a PVP match runs none of its waves.
+ */
+export const PVP: PvpRequest = parsePvpRequest(query);
+
 /** The URL asked for this contract, where a bare one only fell through to the default. */
 export const NAMED: boolean = query.has('contract') || query.has('map');
 
@@ -57,6 +71,8 @@ export function contractSearch(id: ContractId, from: string, map?: MapId): strin
   const next = new URLSearchParams(from);
   next.delete('map');
   next.delete('autostart');
+  // A PVP page's own keys (src/pvp/urls.ts) name a server or a hosted match, not a contract: none of them comes along.
+  for (const key of PVP_URL_KEYS) next.delete(key);
   next.set('contract', id);
   if (map && map !== CONTRACTS.find(c => c.id === id)?.map) next.set('map', map);
   next.set('deploy', '1');

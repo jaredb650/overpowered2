@@ -74,6 +74,15 @@ export function leapTo(e: Enemy, target: THREE.Vector3, seconds: number, apex = 
 }
 
 function flowInto(e: Enemy, w: AiWorld, out: THREE.Vector3): void {
+  // A hologram decoy: the flow field leads to the real player, so with a clear line the enemy walks straight at the hologram.
+  if (w.player.decoy && e.hasLos) {
+    out.subVectors(w.player.position, e.position);
+    out.y = 0;
+    if (out.lengthSq() > 1e-4) {
+      out.normalize();
+      return;
+    }
+  }
   if (w.ctx.coop?.world?.steer(e, out)) return;
   const nav = w.ctx.world.nav;
   if (nav.flowDirection(e.position, out)) return;

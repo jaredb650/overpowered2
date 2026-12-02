@@ -37,7 +37,7 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -63,6 +63,12 @@ const record = () => {
   decals.add = (...args) => { log.decals[args[0]] = (log.decals[args[0]] ?? 0) + 1; at(`decal:${args[0]}`, args[1]); return add.apply(decals, args); };
   const lights = ctx.render.lights, flash = lights.flash;
   lights.flash = (...args) => { log.lights++; return flash.apply(lights, args); };
+  // A Delayed fuse's motor throwing a body: counted as gore is asked, on the shooter's screen and on a watcher's copy alike.
+  const gore = ctx.gore, thrust = gore?.thrustBone;
+  if (typeof thrust === 'function') gore.thrustBone = (...args) => { log.fx.thrustBone = (log.fx.thrustBone ?? 0) + 1; return thrust.apply(gore, args); };
+  // Spotter paint told to the others (a new mark, or one about to run out there).
+  const world = ctx.coop?.world, spotted = world?.spotted;
+  if (typeof spotted === 'function') world.spotted = (...args) => { log.fx.spotSent = (log.fx.spotSent ?? 0) + 1; return spotted.apply(world, args); };
   const audio = ctx.audio, play = audio.play, loop = audio.startLoop;
   audio.play = (id, options) => {
     log.sounds[id] = (log.sounds[id] ?? 0) + 1;
@@ -214,7 +220,7 @@ const CASES = [
       alike(s, w, ok, { same: ['beam', 'arc', 'ring'], ends: ['beam'], sounds: ['lance_thunder', 'railgun_fire', 'railgun_beam'] });
       ok(n(w.log.fx, 'explosion') >= 3, 'a plasma burst at each body (the shooter\'s booms)', w.log.fx);
     } },
-  { id: 'lance-beam', weapon: 'lance', fire: { charge: true }, settle: 1700, during: 'beam',
+  { id: 'lance-beam', weapon: 'lance', fire: { charge: true }, settle: 2700, during: 'beam',
     expect(s, w, ok) {
       ok(w.watched.beams === 1, 'the beam starts on the watcher', w.watched);
       ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
@@ -224,10 +230,40 @@ const CASES = [
       ok(n(w.log.fx, 'sparks') >= n(s.log.fx, 'sparks') * 0.5 && n(w.log.fx, 'sparks') >= 10, `the end of it sparks, tick by tick (${n(s.log.fx, 'sparks')} and ${n(w.log.fx, 'sparks')})`, w.log.fx);
       ok(w.log.lights >= s.log.lights * 0.7 && w.log.lights > 5, `its light at the wall, tick by tick (${s.log.lights} and ${w.log.lights})`, w.log.lights);
     } },
+  { id: 'lance-overcharge', weapon: 'lance', mods: ['lanceOvercharge'], fire: { overcharge: true }, settle: 3700, during: 'beam',
+    expect(s, w, ok) {
+      ok(w.watched.beams === 1, 'the overcharge beam starts on the watcher', w.watched);
+      ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
+      ok(!w.remotes.some(r => r.beaming), 'and has stopped at the end', w.remotes);
+      alike(s, w, ok, { sounds: ['lance_beam_loop', 'orbital_beam_loop', 'lance_thunder', 'orbital_strike'], decals: ['scorch'], tol: 1.8, slack: 0.5 });
+      ok(n(w.log.fx, 'sparks') >= 10, `overcharge sparks at the wall (${n(w.log.fx, 'sparks')})`, w.log.fx);
+    } },
+  { id: 'lance-prism', weapon: 'lance', mods: ['lancePrism'], fire: { charge: true }, settle: 2700, during: 'beam',
+    expect(s, w, ok) {
+      ok(w.watched.beams === 1, 'the prism fan starts on the watcher', w.watched);
+      ok(w.mid?.remotes.some(r => r.beaming), 'it is pouring while the shooter\'s pours', w.mid?.remotes);
+      ok(!w.remotes.some(r => r.beaming), 'and has stopped at the end', w.remotes);
+      alike(s, w, ok, { sounds: ['lance_beam_loop', 'lance_thunder'], decals: ['scorch'], tol: 2.0, slack: 0.5 });
+    } },
   { id: 'lance-ball', weapon: 'lance', set: { ball: true }, fire: { tap: 60 }, settle: 1700, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.balls === 1 && w.drawn.round === 1, 'the ball leaves as a ball, and flies as a projectile', { watched: w.watched, drawn: w.drawn });
       alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma'], tol: 1 });
+    } },
+  { id: 'lance-sticky', weapon: 'lance', mods: ['lanceSticky'], set: { ball: true }, fire: { tap: 60 }, settle: 2400, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the sticky ball leaves as a ball and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma'], tol: 1.5 });
+    } },
+  { id: 'lance-arc', weapon: 'lance', mods: ['lanceArc'], set: { ball: true }, dummies: 2, tough: true, fire: { tap: 60 }, settle: 1800, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the arc ball leaves and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { sounds: ['lance_plasma'], tol: 1.5 });
+    } },
+  { id: 'lance-implosion', weapon: 'lance', mods: ['lanceImplosion'], set: { ball: true }, fire: { tap: 60 }, settle: 2500, shotAt: 150,
+    expect(s, w, ok) {
+      ok(w.watched.balls === 1 && w.drawn.round === 1, 'the implosion ball leaves and flies on the watcher', { watched: w.watched, drawn: w.drawn });
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_plasma', 'lance_implode_pop'], tol: 1.5, slack: 0.5 });
     } },
   { id: 'lance-giant', weapon: 'lance', set: { ball: true }, fire: { charge: true }, settle: 3600, during: 'giant',
     expect(s, w, ok) {
@@ -239,7 +275,7 @@ const CASES = [
       const mine = (s.log.points.explosion ?? [])[0], theirs = w.log.points.explosion ?? [];
       ok(!!mine && theirs.some(q => near(mine, q, 1.5)), 'the nova goes off where the shooter\'s did', { mine, theirs });
     } },
-  { id: 'lance-charge', weapon: 'lance', fire: { chargeTo: 0.5 }, cancel: 'aim', settle: 700,
+  { id: 'lance-charge', weapon: 'lance', fire: { chargeTo: 0.5 }, cancel: 'reload', cancelHold: 420, settle: 700,
     expect(s, w, ok) {
       ok(n(w.log.fx, 'inhale') > 0 && n(w.log.loops, 'railgun_charge_loop') === 1, 'the charge is seen and heard at their muzzle', { fx: w.log.fx, loops: w.log.loops });
     } },
@@ -284,6 +320,66 @@ const CASES = [
       ok(n(w.log.fx, 'waveBand') >= 10, `its wall of air travels on the watcher, band by band (${n(s.log.fx, 'waveBand')} on the shooter's, ${n(w.log.fx, 'waveBand')} here)`, w.log.fx);
     } }) },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
+  { id: 'quiver-cluster', weapon: 'quiver', mods: ['quiverCluster'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every cluster missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2, `standoff pop rings drawn on watcher (${n(w.log.fx, 'ring')})`, w.log.fx);
+      ok(n(w.log.fx, 'explosion') >= 6, `bomblet explosions ripple on watcher (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-tandem', weapon: 'quiver', mods: ['quiverTandem'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3600, shotAt: 1050,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every tandem missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'beam') >= 4 && n(w.log.fx, 'tracer') >= 2 && n(w.log.fx, 'sparks') >= 2, `copper-white AP jet beams, needles and spall sparks drawn on watcher (${n(w.log.fx, 'beam')} beams, ${n(w.log.fx, 'tracer')} tracers, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
+    } },
+  { id: 'quiver-flechette', weapon: 'quiver', mods: ['quiverFlechette'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 2800, shotAt: 850,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every flechette missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2 && n(w.log.fx, 'tracer') >= 20, `canister pop and dart cone tracers drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'tracer')} tracers)`, w.log.fx);
+    } },
+  { id: 'quiver-fuse', weapon: 'quiver', mods: ['quiverFuse'], dummies: 1, tough: true, fire: { hold: 450 }, settle: 3800, shotAt: 1100,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every delayed-fuse missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 2, `delayed blasts detonate on watcher (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+      ok(n(w.log.fx, 'thrustBone') >= 10, `the burning motor throws the watcher's copy of the body (${n(s.log.fx, 'thrustBone')} pushes there, ${n(w.log.fx, 'thrustBone')} here)`, w.log.fx);
+    } },
+  { id: 'quiver-micro', weapon: 'quiver', mods: ['quiverMicro'], fire: { hold: 700 }, settle: 2800, shotAt: 450,
+    expect: launcher({ tol: 3, more(s, w, ok) {
+      ok(s.sent.round >= 6, `full-auto micro stream launches rapid salvo (${s.sent.round} rounds)`, s.sent);
+    } }) },
+  { id: 'quiver-sam', weapon: 'quiver', mods: ['quiverSam'], set: { mag: 1 }, fire: { hold: 350 }, settle: 2600, shotAt: 450,
+    expect: launcher({ tol: 3, more(s, w, ok) {
+      ok(s.sent.round === 1, `SAM fires one big missile (${s.sent.round})`, s.sent);
+    } }) },
+  { id: 'quiver-mirv', weapon: 'quiver', mods: ['quiverMirv'], dummies: 1, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every MIRV bus arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 2 && n(w.log.fx, 'explosion') >= 6, `MIRV split rings and converging child blasts drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'explosion')} blasts)`, w.log.fx);
+    } },
+  { id: 'quiver-braid', weapon: 'quiver', mods: ['quiverBraid'], action: 'aim', fire: { tap: 80 }, settle: 3000, shotAt: 650,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every braided missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1, `braided breaching blast drawn on watcher (${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-airburst', weapon: 'quiver', mods: ['quiverAirburst'], action: 'aim', fire: { tap: 80 }, settle: 3000, shotAt: 650,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every airburst missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+      ok(n(w.log.fx, 'tracer') >= 16, `overhead airburst shrapnel tracers drawn on watcher (${n(w.log.fx, 'tracer')})`, w.log.fx);
+    } },
+  { id: 'quiver-spotter', weapon: 'quiver', mods: ['quiverSpotter', 'quiverSix'], dummies: 2, tough: true, fire: { hold: 900 }, settle: 3400, shotAt: 700,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 6, `six-tube salvo arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.drawn.loop >= 1, `spotter paint synced to watcher (${w.drawn.loop} loop events)`, w.drawn);
+      // Six marks on two bodies and the release re-marking them: told once a body, not once a mark.
+      ok(n(s.log.fx, 'spotSent') >= 1 && n(s.log.fx, 'spotSent') <= 3, `a re-mark is not sent again while the others' copy has time left (${n(s.log.fx, 'spotSent')} spot marks sent for 2 bodies)`, s.log.fx);
+      ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+    } },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'sabot-raufoss', weapon: 'sabot', mods: ['raufoss'], fire: { tap: 80 }, settle: 900, shotAt: 120,
     expect(s, w, ok) {
@@ -374,6 +470,43 @@ const CASES = [
       ok(!w.remotes.some(r => r.carrying || r.drawing), 'until they let go', w.remotes);
       ok(n(w.log.loops, 'railgun_charge_loop') >= 1, 'its hum is heard from their gun', w.log.loops);
       ok(w.enemies.length === 1 && s.enemies.length === 1, 'the body is alive on both screens: carried, not killed', { shooter: s.enemies, watcher: w.enemies });
+    } },
+  { id: 'kiln-nozzle', weapon: 'kiln', mods: ['kilnNozzle'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their nozzle stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3, 'the hose and its splashes are drawn', w.log.fx);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the long stream lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-gel', weapon: 'kiln', mods: ['kilnGel'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their gel stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3 && n(w.log.fx, 'kilnSplash') >= 3 && n(w.log.fx, 'kilnPatch') > 15, 'the gel hose, splatters and tarred pools are drawn', w.log.fx);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the heavy gel lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-thermite', weapon: 'kiln', mods: ['kilnThermite'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their thermite stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3 && n(w.log.fx, 'kilnSplash') >= 3 && n(w.log.fx, 'kilnPatch') > 15, 'the thermite hose, spark bursts and sizzling pools are drawn', w.log.fx);
+      ok(n(w.log.sounds, 'char_sizzle') >= 1, 'the watcher hears the thermite pools sizzle in 3D', w.log.sounds);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the thermite lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-tank', weapon: 'kiln', mods: ['kilnTank'], set: { mag: 10 }, fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their pack-fed stream pours continuously past a small mag', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      ok(w.watched.reloads === 0, 'the pack tank never reloads', w.watched);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3, 'the hose and its splashes are drawn', w.log.fx);
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
     } },
   { id: 'stakegun', weapon: 'stakegun', fire: { pump: 700, ms: 1500 }, settle: 1200, shotAt: 150,
     expect: launcher({ same: ['stake'], ends: ['stake'], sounds: ['stake_hit_wall'], decals: ['crack'], tol: 0.6 }) },
@@ -546,6 +679,7 @@ export default async function (host, { sleep, outDir }) {
         }, c.prep);
         if (c.before) { await shooter.evaluate(hold, [c.before, true]); await sleep(120); await shooter.evaluate(hold, [c.before, false]); await sleep(200); }
         await sleep(500);
+        if (c.weapon === 'kiln') for (const page of party.pages) await page.evaluate(() => window.__op2.ctx.combat.flames.clear());
         for (const page of party.pages) await page.evaluate(record);
         const before = await Promise.all(party.pages.map(p => p.evaluate(read)));
         const fire = c.fire;
@@ -566,10 +700,11 @@ export default async function (host, { sleep, outDir }) {
           await until(shooter, level => window.__op2.ctx.weapons.charge >= level, fire.chargeTo);
           await sleep(350);
           await pair();
-          await shooter.evaluate(hold, [c.cancel, true]); await sleep(120); await shooter.evaluate(hold, [c.cancel, false]);
+          await shooter.evaluate(hold, [c.cancel, true]); await sleep(c.cancelHold ?? 120); await shooter.evaluate(hold, [c.cancel, false]);
           await shooter.evaluate(hold, [action, false]);
-        } else if (fire.charge) {
-          await until(shooter, () => window.__op2.ctx.weapons.charge >= 1);
+        } else if (fire.charge || fire.overcharge) {
+          if (fire.overcharge) await until(shooter, () => window.__op2.ctx.weapons.lance.overchargeReady);
+          else await until(shooter, () => window.__op2.ctx.weapons.charge >= 1);
           await shooter.evaluate(hold, [action, false]);
           // The shot is under way on the shooter: read the watchers a moment into it, and take the pictures then.
           await until(shooter, kind => { const l = window.__op2.ctx.weapons.lance; return kind === 'beam' ? l.beaming : !!l.giantAt; }, c.during);

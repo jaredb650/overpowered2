@@ -10,9 +10,9 @@ import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
 import { inPlay } from '../weapons/families';
 import { MODS, MOD_ORDER } from '../weapons/mods';
 import type { ModCheat } from './mods';
-import { CLASS_NAMES, IMPLANTS, IMPLANT_ORDER, type ImplantId } from '../progression/implants';
+import { HARDWARE_ORDER, IMPLANTS, STREAK_ORDER, type ImplantId, type StreakTier } from '../progression/implants';
 import type { ImplantCheat } from './implants';
-import { CHIPS, CHIP_ORDER, type ChipId } from '../contracts/chips';
+import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
 import type { AiMode, LabSettings } from './settings';
 
@@ -40,7 +40,8 @@ const ORDER = byLabel(ENEMY_LIST, id => ENEMIES[id].name);
 const WEAPON_LIST = (): WeaponId[] => byLabel(WEAPON_ORDER.filter(inPlay), id => [String(WEAPONS[id].slot), WEAPONS[id].name]);
 const MOD_LIST = byLabel(MOD_ORDER, id => [WEAPONS[MODS[id].weapon].name, MODS[id].name]);
 const CALLIN_LIST = byLabel(CALLIN_ORDER, id => CALLINS[id].name);
-const IMPLANT_LIST = byLabel(IMPLANT_ORDER, id => [CLASS_NAMES[IMPLANTS[id].class], implantLabel(id)]);
+const STREAK_LIST = byLabel(STREAK_ORDER, id => implantLabel(id));
+const HARDWARE_LIST = byLabel(HARDWARE_ORDER, id => [IMPLANTS[id].offLabel ? '1' : '0', implantLabel(id)]);
 const CHIP_LIST = byLabel(CHIP_ORDER, id => CHIPS[id].name);
 const PERK_LIST = byLabel(PERKS, id => EFFECTS[id].label);
 const POWERUP_LIST = byLabel(POWERUPS, id => EFFECTS[id].label);
@@ -152,7 +153,7 @@ export class LabPanel {
   private readonly typeButtons = new Map<EnemyId, HTMLButtonElement>();
   private readonly aiButtons = new Map<AiMode, HTMLButtonElement>();
   private readonly modButtons = new Map<ModId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
-  private readonly implantButtons = new Map<ImplantId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
+  private readonly implantButtons = new Map<ImplantId, { grant: HTMLButtonElement; fit: HTMLButtonElement; mk?: HTMLButtonElement }>();
   private readonly chipButtons = new Map<ChipId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
   private chipSlotButton: HTMLButtonElement | null = null;
   private shopWeaponsButton: HTMLButtonElement | null = null;
@@ -345,11 +346,23 @@ export class LabPanel {
     this.el.append(el('h2', '', 'CALL-INS TO INVENTORY'));
     const calls = el('div', 'lab-grid wide');
     for (const id of CALLIN_LIST) this.button(calls, CALLINS[id].name, () => this.on.grantCallIn(id));
-    // A row an implant, as the mods have: the perk buttons below still grant any perk, fitted or not.
-    this.el.append(calls, el('h2', '', 'IMPLANTS'));
-    for (const id of IMPLANT_LIST) {
+    // A row an implant, split by v2 family: Streak Implants (with Mk+ upgrade) and Hardware / Off-Label.
+    this.el.append(calls, el('h2', '', 'STREAK IMPLANTS'));
+    for (const id of STREAK_LIST) {
       const row = el('div', 'lab-row');
-      const grant = this.button(row, `${CLASS_NAMES[IMPLANTS[id].class]}: ${implantLabel(id)}`, () => this.on.implant(id, 'grant'));
+      const grant = this.button(row, implantLabel(id), () => this.on.implant(id, 'grant'));
+      const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'));
+      const mk = this.button(row, 'Mk I', () => this.on.implant(id, 'upgrade'));
+      grant.title = 'Grant it, unfitted';
+      mk.title = 'Upgrade tier (Mk I → II → III)';
+      this.implantButtons.set(id, { grant, fit, mk });
+      this.el.append(row);
+    }
+    this.el.append(el('h2', '', 'HARDWARE & OFF-LABEL'));
+    for (const id of HARDWARE_LIST) {
+      const row = el('div', 'lab-row');
+      const prefix = IMPLANTS[id].offLabel ? '[OFF] ' : '';
+      const grant = this.button(row, `${prefix}${implantLabel(id)}`, () => this.on.implant(id, 'grant'));
       const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'));
       grant.title = 'Grant it, unfitted';
       this.implantButtons.set(id, { grant, fit });
@@ -358,14 +371,14 @@ export class LabPanel {
     this.el.append(el('h2', '', 'BRAIN CHIPS (T)'));
     for (const id of CHIP_LIST) {
       const row = el('div', 'lab-row');
-      const grant = this.button(row, `Brain chip: ${CHIPS[id].name}`, () => this.on.chip(id, 'grant'));
+      const grant = this.button(row, CHIPS[id].name, () => this.on.chip(id, 'grant'));
       const fit = this.button(row, 'Fit', () => this.on.chip(id, 'fit'));
       grant.title = 'Grant it, unfitted';
       this.chipButtons.set(id, { grant, fit });
       this.el.append(row);
     }
     const slotRow = el('div', 'lab-row');
-    this.chipSlotButton = this.button(slotRow, 'Open brain chip slot 2', () => this.on.chip('slot', 'fit'));
+    this.chipSlotButton = this.button(slotRow, `Open chip slot (2/${CHIP_SLOTS})`, () => this.on.chip('slot', 'fit'));
     this.el.append(slotRow, el('h2', '', 'PERKS'));
     const perks = el('div', 'lab-grid wide');
     for (const id of PERK_LIST) this.button(perks, EFFECTS[id].label, () => this.on.grant(id));
@@ -482,12 +495,18 @@ export class LabPanel {
   }
 
   /** Lit while owned; the second button says what a press does now. */
-  syncImplants(owned: ReadonlySet<ImplantId>, fitted: ReadonlySet<ImplantId>): void {
+  syncImplants(owned: ReadonlySet<ImplantId>, fitted: ReadonlySet<ImplantId>, tiers?: ReadonlyMap<ImplantId, StreakTier>): void {
     for (const [id, b] of this.implantButtons) {
       b.grant.classList.toggle('on', owned.has(id));
       const label = fitted.has(id) ? 'Remove' : 'Fit';
       if (b.fit.textContent !== label) b.fit.textContent = label;
       b.fit.classList.toggle('on', fitted.has(id));
+      if (b.mk) {
+        const tier = tiers?.get(id) ?? 1;
+        const tLabel = tier === 3 ? 'Mk III' : tier === 2 ? 'Mk II' : 'Mk I';
+        if (b.mk.textContent !== tLabel) b.mk.textContent = tLabel;
+        b.mk.classList.toggle('on', tier > 1);
+      }
     }
   }
 
@@ -499,7 +518,10 @@ export class LabPanel {
       if (b.fit.textContent !== label) b.fit.textContent = label;
       b.fit.classList.toggle('on', fitted.includes(id));
     }
-    this.chipSlotButton?.classList.toggle('on', slots >= 2);
+    if (this.chipSlotButton) {
+      this.chipSlotButton.textContent = slots >= CHIP_SLOTS ? `Chip slots (${slots}/${CHIP_SLOTS})` : `Open chip slot (${slots}/${CHIP_SLOTS})`;
+      this.chipSlotButton.classList.toggle('on', slots >= CHIP_SLOTS);
+    }
   }
 
   /** Lit while every weapon is unlocked in the shop regardless of wave cleared. */

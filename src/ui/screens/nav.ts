@@ -6,6 +6,8 @@ export interface NavItem {
   activate?(): void;
   /** Left or right on this item. Returns false to let the key fall through. */
   adjust?(dir: -1 | 1): boolean;
+  /** Up or down on this item. Returns false to let the key fall through to linear list movement. */
+  vertical?(dir: -1 | 1): boolean;
   /** Runs when the item gains focus by keyboard, or by pointer too when `hover` is set. */
   focused?(): void;
   /**
@@ -96,8 +98,12 @@ export class Nav {
     if (this.suspended || this.held > 0) return false;
     const item = this.items[this.index];
     switch (e.code) {
-      case 'ArrowUp': case 'KeyW': this.move(-1); return true;
-      case 'ArrowDown': case 'KeyS': this.move(1); return true;
+      case 'ArrowUp': case 'KeyW':
+        if (!item?.vertical?.(-1)) this.move(-1);
+        return true;
+      case 'ArrowDown': case 'KeyS':
+        if (!item?.vertical?.(1)) this.move(1);
+        return true;
       case 'ArrowLeft': case 'KeyA':
         if (!item?.adjust?.(-1)) this.left?.();
         return true;

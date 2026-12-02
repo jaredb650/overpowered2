@@ -34,6 +34,7 @@ import { CG, type CharacterInstance, type Ctx } from '../../core/contracts';
 import type { EnemyInstance, KickMove, WeaponModifiers } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
 import type { Combat } from '../Combat';
+import { extraDamage } from '../../progression/implants';
 
 export const KICK = {
   /** Total kick animation duration (seconds) — swift, snapping Sparta thrust. */
@@ -909,7 +910,7 @@ export class Kick {
     o.quiet = true;
 
     const headBone = this.boneIndex(target, 'head', HumanoidBone.head);
-    const dmg = STOMP.damage * Math.max(1, this.modifiers.damage);
+    const dmg = STOMP.damage * extraDamage(Math.max(1, this.modifiers.damage), this.modifiers.meleeDamage ?? 1);
     const res = this.combat.strike(target, head, UP, this.strikeDir, headBone, 'head', dmg, o);
 
     // Spray blood up directly around the descending boot heel so the crush reads unmistakably in view.
@@ -941,7 +942,7 @@ export class Kick {
     let brokeShield = false;
 
     const n = Math.min(c.enemies.query(eye, spec.reach + 2.5, this.list) || 0, MAX_LIST);
-    const damage = spec.damage * this.modifiers.damage;
+    const damage = spec.damage * extraDamage(this.modifiers.damage, this.modifiers.meleeDamage ?? 1);
 
     for (let i = 0; i < n; i++) {
       const e = this.list[i]!;

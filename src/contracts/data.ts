@@ -753,6 +753,11 @@ export const SONAR = {
   lastCooldown: 3,
   /** At or under this many left, the short cooldown applies. */
   lastEnemies: 3,
+  /** The shortest a cooldown can be made by a set bonus. */
+  minCooldown: 1,
+  /** Concordat Relay 2pc: range multiplier and seconds off the cooldown. */
+  concordatRange: 1.35,
+  concordatCut: 2,
   /** Seconds from the key to the fingers reaching the helmet. The ping goes out on contact. */
   tapLead: 0.14,
   /** Seconds the ring takes to cross the map, whatever its size. Enemies light up as it reaches them. */

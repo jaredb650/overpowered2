@@ -95,7 +95,8 @@ export function shout(e: Enemy, w: AiWorld, line: string, volume = 0.7): void {
  * guest and for a guest's copy of an attack: there the one sensed player is tested, as always.
  */
 export function everyPlayer(w: AiWorld): readonly PlayerSystem[] | null {
-  return w.cosmetic ? null : w.ctx.coop?.world?.hostPlayers() ?? null;
+  // A hologram decoy is the one being fought (EnemyManager.updateEnemyAs): the swing is tested on it alone, as in single player.
+  return w.cosmetic || w.player.decoy ? null : w.ctx.coop?.world?.hostPlayers() ?? null;
 }
 
 /**

@@ -91,6 +91,11 @@ export const PROOFS = [
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),
+  // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
+  P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
+
+  // A guest's Decoy, Bulwark and Dread run on the host ("Brain chips a guest casts")
+  P('chips-host', 'weapons-fx', 'coop-chips-host', { mode: 'outpost', sim: null, count: 'COOP_PLAYERS', ...look, t: 600 }),
 
   // call-ins ("Call-ins on every screen")
   P('callins-matrix', 'call-ins', 'coop-callins-matrix', { players: 3, sim: sim('CALLINS_SIM'), count: 'CALLINS_PLAYERS', tag: 'CALLINS_TAG', rtc: true, four: true, t: 1800 }),
@@ -110,9 +115,11 @@ export const PROOFS = [
   P('worldb-props', 'world-b', 'coop-worldb-props', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 700 }),
   P('worldb-prisoners', 'world-b', 'coop-worldb-prisoners', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 900 }),
   P('worldb-vehicles', 'world-b', 'coop-worldb-vehicles', { mode: 'defense', count: 'COOP_PLAYERS', t: 900 }),
+  P('coop-vehicles', 'world-b', 'coop-vehicles', { rtc: true, t: 360 }),
 
   // time: the team's slow motion
   P('time-team', 'time', 'coop-time-team', { count: 'COOP_PLAYERS', rtc: true, four: true, fourEnv: { COOP_ONLY: 'guest-focus,host-focus,both,perk,boss,dropped,budget,down' }, t: 700 }),
+  P('time-mk3', 'time', 'coop-time-mk3', { sim: null, t: 300, slow: true }),
   P('time-slowhost', 'time', 'coop-time-slowhost', { sim: null, t: 400, slow: true }),
   P('time-solo', 'time', 'coop-time-solo', { players: 1, transport: 'none', url: '/?contract=crucible&autostart=1', wait: 3000, sim: null, t: 300 }),
 

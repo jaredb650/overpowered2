@@ -49,6 +49,12 @@ export abstract class Vehicle {
   readonly meshes: THREE.Object3D[] = [];
   /** Radians the turret stands off the hull. */
   protected turretYaw = 0;
+  /**
+   * Scramble turned it on its own side (contracts/scramble.ts): while set it never looks for, aims at or hurts the player, a
+   * teammate or a squad ally, and its real guns fire for the player's side at enemy men and machines. `caster` is the co-op
+   * guest whose doing it is (null: this browser's own player), so the kills are theirs.
+   */
+  allied: { caster: string | null } | null = null;
 
   constructor(protected readonly sys: VehicleSystem, readonly def: VehicleDef, readonly tag: string | null) {
     this.health = def.health;
@@ -68,6 +74,9 @@ export abstract class Vehicle {
       if ((o as THREE.Mesh).isMesh) this.meshes.push(o);
     });
   }
+
+  /** Forgets what it was aiming at, so the next look picks a target for its new side (Scramble turns it, and turns it back). */
+  retarget(): void {}
 
   abstract update(dt: number): void;
   /** The end of it: the blast, the wreck and the books. */

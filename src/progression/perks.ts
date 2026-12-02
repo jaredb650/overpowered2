@@ -12,7 +12,8 @@ import type { Ctx, GradeName } from '../core/contracts';
 import type { ActiveEffect, PowerupId } from '../core/gameplay';
 import { clamp, invLerp } from '../core/math';
 import { EFFECTS, POWERUPS, SHOT_LAYERS, STACK, TRACER_ORDER, type EffectDef, type EffectId } from './data';
-import { CAPS, IMPLANTS_ON } from './implants';
+import { CAPS, IMPLANTS_ON, isStreakImplant, tierDurationScale, tierEffectScale, type StreakTier } from './implants';
+import type { StreakModifiers } from './streaksV2';
 
 const isCapsule = (id: EffectId): boolean => POWERUPS.includes(id as PowerupId);
 
@@ -38,12 +39,49 @@ export class PerkRunner {
   /** Co-op: a teammate's slow-mo gives this screen its look too. It ranks as that perk would, under a seat's picture. */
   private sharedGrade: GradeName | null = null;
   private wasInvulnerable = false;
+  /** Optional passive modifier snapshot contributed by HardwareRuntime (Glass Jaw, Bleeder, Heavy Frame, Second Heart, Maker Sets). */
+  private hardwareMods: { readonly damage: number; readonly speed: number; readonly damageTaken: number; readonly invulnerable: boolean } | null = null;
+  /** Optional modifier snapshot contributed by StreaksV2Runtime (new v2 streaks + Maker Sets). */
+  private streakMods: StreakModifiers | null = null;
+  /** Optional Mk tier lookup from Loadout (defaults to Mk I). */
+  private tierLookup: ((id: EffectId) => StreakTier) | null = null;
 
   constructor(private readonly ctx: Ctx) {
     for (const id of Object.keys(EFFECTS) as EffectId[]) {
       const def = EFFECTS[id];
       this.pool.set(id, { id, label: def.label, color: def.color, remaining: 0, duration: def.seconds, stacks: 0 });
     }
+  }
+
+  attachHardware(mods: { readonly damage: number; readonly speed: number; readonly damageTaken: number; readonly invulnerable: boolean }): void {
+    this.hardwareMods = mods;
+  }
+
+  attachStreaks(mods: StreakModifiers, tierLookup: (id: EffectId) => StreakTier): void {
+    this.streakMods = mods;
+    this.tierLookup = tierLookup;
+  }
+
+  private tierOf(id: EffectId): StreakTier {
+    if (!isStreakImplant(id) || !this.tierLookup) return 1;
+    return this.tierLookup(id);
+  }
+
+  private scaledDuration(id: EffectId, baseSeconds: number): number {
+    if (baseSeconds <= 0) return baseSeconds;
+    return baseSeconds * tierDurationScale(this.tierOf(id));
+  }
+
+  /** How long this perk runs for this player right now: its base seconds scaled by the Mk tier of its implant. */
+  durationOf(id: EffectId): number {
+    return this.scaledDuration(id, EFFECTS[id].seconds);
+  }
+
+  /** Extends an active effect's remaining time (e.g. Abattoir 3pc +1.5 s on sever). */
+  extend(id: EffectId, seconds: number): void {
+    const effect = this.pool.get(id);
+    if (!effect || effect.stacks <= 0 || seconds <= 0) return;
+    effect.remaining = Math.min(effect.duration * 2, effect.remaining + seconds);
   }
 
   listen(listener: EffectListener): void {
@@ -62,10 +100,12 @@ export class PerkRunner {
   grant(id: EffectId): void {
     const def = EFFECTS[id];
     const effect = this.pool.get(id)!;
+    const dur = this.scaledDuration(id, def.seconds);
 
     if (effect.stacks > 0) {
       if (def.retrigger === 'ignore') return;
-      effect.remaining = def.seconds;
+      effect.duration = dur;
+      effect.remaining = dur;
       for (const l of this.listeners) l.onEffectRefresh?.(id);
       if (def.retrigger === 'stack' && effect.stacks < def.maxStacks) {
         effect.stacks++;
@@ -88,10 +128,11 @@ export class PerkRunner {
       return;
     }
     effect.stacks = 1;
-    effect.remaining = def.seconds;
+    effect.duration = dur;
+    effect.remaining = dur;
     this.effects.push(effect);
     this.announce(def, 1);
-    this.ctx.events.emit('perk:start', { id, seconds: def.seconds, label: def.label, color: def.color });
+    this.ctx.events.emit('perk:start', { id, seconds: dur, label: def.label, color: def.color });
   }
 
   private announce(def: EffectDef, stacks: number): void {
@@ -149,6 +190,11 @@ export class PerkRunner {
     this.ctx.render.post.setGrade('death', GRADE_RELEASE);
   }
 
+  /** A streak's bonus `base` (1.5 = +50%) scaled by the Mk tier of its implant. */
+  private scaleBonus(id: EffectId, base: number): number {
+    return 1 + (base - 1) * tierEffectScale(this.tierOf(id));
+  }
+
   private applyModifiers(): void {
     const { player, weapons } = this.ctx;
     const w = weapons.modifiers;
@@ -159,15 +205,22 @@ export class PerkRunner {
     const bloodthirst = on('bloodthirst');
     const haste = on('haste');
 
-    let damage = 1;
-    if (bloodthirst) damage *= STACK.damage.bloodthirst;
-    if (berserk) damage *= STACK.damage.berserk;
+    const hw = this.hardwareMods;
+    const st = this.streakMods;
+
+    let damage = (hw ? hw.damage : 1) * (st ? st.damage : 1);
+    if (bloodthirst) damage *= this.scaleBonus('bloodthirst', STACK.damage.bloodthirst);
+    if (berserk) damage *= this.scaleBonus('berserk', STACK.damage.berserk);
     if (on('quad')) damage *= STACK.damage.quad;
-    if (on('overdrive')) damage *= this.overdriveDamage();
+    if (on('overdrive')) damage *= this.scaleBonus('overdrive', this.overdriveDamage());
     const geneva = this.pool.get('geneva')!.stacks;
     w.damage = damage * (1 + geneva * STACK.genevaDamagePerStack);
 
-    w.fireRate = (berserk ? STACK.fireRate.berserk : 1) * (haste ? STACK.fireRate.haste : 1) * (1 + geneva * STACK.genevaFireRatePerStack);
+    w.fireRate =
+      (berserk ? this.scaleBonus('berserk', STACK.fireRate.berserk) : 1) *
+      (haste ? STACK.fireRate.haste : 1) *
+      (st ? st.fireRate : 1) *
+      (1 + geneva * STACK.genevaFireRatePerStack);
     w.bottomlessMag = bloodthirst || berserk;
     w.pellets = (bloodthirst ? STACK.pellets.bloodthirst : 1) * (berserk ? STACK.pellets.berserk : 1);
     if (IMPLANTS_ON) {
@@ -178,7 +231,7 @@ export class PerkRunner {
       w.pellets = Math.min(w.pellets, CAPS.pellets);
     }
     w.explosiveRounds = hellfire;
-    w.blastRadius = hellfire ? STACK.hellfireBlast : 1;
+    w.blastRadius = (hellfire ? STACK.hellfireBlast : 1) * (st ? st.blastRadius : 1);
     w.instakillBlast = hellfire;
     w.akimbo = berserk;
     w.ricochet = on('ricochet') ? STACK.ricochetBounces : 0;
@@ -196,12 +249,19 @@ export class PerkRunner {
     for (const [id, sample] of SHOT_LAYERS) if (on(id)) w.shotLayers.push(sample);
 
     const adrenaline = 1 + this.pool.get('adrenaline')!.stacks * STACK.adrenalinePerStack;
-    const speed = adrenaline * (berserk ? STACK.speed.berserk : 1) * (haste ? STACK.speed.haste : 1);
+    const speed =
+      adrenaline *
+      (berserk ? this.scaleBonus('berserk', STACK.speed.berserk) : 1) *
+      (haste ? STACK.speed.haste : 1) *
+      (hw ? hw.speed : 1) *
+      (st ? st.speed : 1);
     p.speed = Math.min(speed, STACK.maxSpeed);
+    p.damageTaken = hw ? hw.damageTaken : 1;
     // Written on the edge only: a debug god mode owns this flag the rest of the time.
-    if (berserk !== this.wasInvulnerable) {
-      this.wasInvulnerable = berserk;
-      p.invulnerable = berserk;
+    const wantInvuln = berserk || (hw?.invulnerable === true);
+    if (wantInvuln !== this.wasInvulnerable) {
+      this.wasInvulnerable = wantInvuln;
+      p.invulnerable = wantInvuln;
     }
   }
 

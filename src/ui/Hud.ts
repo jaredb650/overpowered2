@@ -36,6 +36,7 @@ import { Minimap, type MinimapPoint } from './hud/minimap';
 import { Compass } from './hud/compass';
 import { Scoreboard } from './hud/scoreboard';
 import { SonarChip } from './hud/sonar';
+import { TagHud } from './hud/tags';
 import { Stragglers } from './hud/stragglers';
 import { NowPlaying } from './hud/nowplaying';
 import { Callout } from './hud/callout';
@@ -105,6 +106,7 @@ export class Hud implements HudSystem {
   private styleLane: StyleLane;
   private comms: CommsFeed;
   private sonar: SonarChip;
+  private tagHud: TagHud;
   private crosshair: Crosshair;
   private callouts: Callout;
   private holdRing = new HoldRing();
@@ -174,6 +176,7 @@ export class Hud implements HudSystem {
     this.styleLane = new StyleLane();
     this.comms = new CommsFeed();
     this.sonar = new SonarChip(ctx);
+    this.tagHud = new TagHud(ctx);
     this.crosshair = new Crosshair(ctx);
     this.crosshair.el.append(this.holdRing.el);
     this.callouts = new Callout();
@@ -222,12 +225,14 @@ export class Hud implements HudSystem {
     tagPart(this.feedLane.el, 'feeds');
     tagPart(this.comms.el, 'feeds');
     tagPart(this.worldLayer.el, 'markers');
+    tagPart(this.tagHud.el, 'markers');
     tagPart(this.bubbles.el, 'markers');
     tagPart(this.defense?.ring, 'markers');
 
     this.hud = div('hud',
       this.lowFrame.el,
       this.worldLayer.el,
+      this.tagHud.el,
       this.bubbles.el,
       this.grenadeWarn.el,
       this.scope.el,
@@ -301,6 +306,7 @@ export class Hud implements HudSystem {
 
   private onResize = (): void => {
     this.worldLayer.measure();
+    this.tagHud.measure();
     this.minimap.measure();
     this.compass.measure();
     this.bubbles.measure();
@@ -429,6 +435,7 @@ export class Hud implements HudSystem {
     this.bubbles.reset();
     this.voices.reset();
     this.sonar.reset();
+    this.tagHud.reset();
     this.crosshair.reset();
     this.worldLayer.reset();
     this.boss.reset();
@@ -455,6 +462,9 @@ export class Hud implements HudSystem {
 
   private onDeath(): void {
     if (this.ctx.coop?.world) return;
+    // ARBITRATION (PVP): a death is the match's (a 3 s death cam and a respawn, src/pvp/bridge.ts), never the game over
+    // screen, and never the death beat's slow motion.
+    if (this.ctx.pvp?.active) return;
     if (this.deathClock > 0) return;
     this.deathClock = DEATH_BEAT;
     this.ctx.time.pushScale('hud-death', 0.3, 0.08, 0.2);
@@ -764,6 +774,7 @@ export class Hud implements HudSystem {
       dt,
     );
     this.worldLayer.update(dt);
+    this.tagHud.update();
     this.compass.update();
     this.bubbles.update(dt);
     this.grenadeWarn.update(true);

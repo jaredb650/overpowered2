@@ -1,324 +1,242 @@
-/** FLIR Thermal Vision unit tests: post-grade optics (no CSS invert), 32 m smooth falloff, visibleFill glow, cooling corpses, and registered heat sources. */
+/**
+ * Redesigned Thermal Brain Chip Verification (docs/proposals/implants-v2.md):
+ *  - Kept with id 'thermal' and name 'Thermal' (no save migration needed)
+ *  - Tap T toggles continuous through-wall enemy vision on/off (no cooldown)
+ *  - Reuses shared VehicleVision highlight path (src/vehicles/vision.ts) with red-alive / grey-dead readout
+ *  - Drops the AC-130 black-hot full-screen grade completely
+ *  - Supports mission ThermalSources (Chancery/Desert Raid bulbs, cameras, breakers) and chips.select('thermal')
+ *  - Preserves AC-130 / vehicle GRADES.thermal and Frame Sensor Cockpit THERMAL palette
+ */
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { Ctx, GradeName } from '../core/contracts';
-import { GameTime } from '../core/time';
-import { XRay } from '../render/XRay';
+import { describe, expect, it, vi } from 'vitest';
+import type { Ctx, GameEvents } from '../core/contracts';
+import { EventBus } from '../core/events';
+import type { EnemyInstance } from '../core/gameplay';
+import { FINAL_WAVE } from '../enemies/commander/adaptations';
+import { cleanKit } from '../net/kit';
 import { GRADES } from '../render/post/grades';
-import { Chips, THERMAL, THERMAL_CORPSE_COOL, THERMAL_FALLOFF_START, THERMAL_RANGE } from './chips';
-import { Sonar } from './sonar';
-
-const FPS = 60;
+import { CHIPS, CHIP_ORDER, ChipRack, Chips, THERMAL, migrateChipId } from './chips';
+import { lockWave } from './shop/data';
+import { SONAR_ALIVE_DOWN_COLOR, SONAR_DEAD_COLOR, Sonar } from './sonar';
 
 interface HighlightCall {
   meshes: THREE.Object3D[];
-  color: THREE.ColorRepresentation;
+  color: unknown;
   strength: number;
   visibleFill: number;
 }
 
-interface GradeCall {
-  name: GradeName;
-  blendSeconds: number | undefined;
-}
-
-interface TestEnemy {
-  position: THREE.Vector3;
-  char: { mesh: THREE.Object3D };
-}
-
-function createRig() {
-  const down = new Set<string>();
-  const pressed = new Set<string>();
-  const released = new Set<string>();
-  const handlers = new Map<string, ((e: unknown) => void)[]>();
-  const highlights: HighlightCall[] = [];
-  const postGrades: GradeCall[] = [];
-  const heldGrades: (GradeName | null)[] = [];
-  const sounds: string[] = [];
-  const taps: boolean[] = [];
-  const style = { filter: '' };
-  const enemies: TestEnemy[] = [];
-  const player = {
+function makeEnemy(uid: number, pos: [number, number, number], extra: Record<string, unknown> = {}): EnemyInstance {
+  const mesh = new THREE.Mesh();
+  const p = new THREE.Vector3(...pos);
+  return {
+    uid,
+    id: 'trooper',
+    position: p.clone(),
+    velocity: new THREE.Vector3(),
+    center: p.clone().add(new THREE.Vector3(0, 1, 0)),
+    yaw: 0,
+    health: 100,
+    maxHealth: 100,
+    armor: 0,
     alive: true,
-    parked: false,
-    eye: new THREE.Vector3(0, 1.6, 0),
-    position: new THREE.Vector3(0, 0, 0),
-  };
+    score: 100,
+    isBoss: false,
+    frozen: 0,
+    burning: 0,
+    machine: false,
+    bolted: 0,
+    char: { mesh, root: new THREE.Group(), bones: [], rig: {} as never, severed: new Set() } as never,
+    ...extra,
+  } as EnemyInstance;
+}
+
+function makeThermalRig() {
+  const events = new EventBus<GameEvents>();
+  const highlights: HighlightCall[] = [];
+  const gradeCalls: unknown[] = [];
+  const tapEvents: boolean[] = [];
+  const alive: EnemyInstance[] = [];
+  const pressedKeys = new Set<string>();
+  const downKeys = new Set<string>();
+  const releasedKeys = new Set<string>();
+  const player = { alive: true, parked: false, eye: new THREE.Vector3(0, 1.7, 0), position: new THREE.Vector3() };
+
+  events.on('thermal:tap', e => tapEvents.push(e.on));
 
   const ctx = {
-    time: new GameTime(),
+    events,
+    player,
+    time: { playerDt: 1 / 60, realDt: 1 / 60, dt: 1 / 60, elapsed: 0 },
     input: {
-      pressed: (a: string) => pressed.has(a),
-      isDown: (a: string) => down.has(a),
-      released: (a: string) => released.has(a),
+      pressed: (a: string) => pressedKeys.has(a),
+      isDown: (a: string) => downKeys.has(a),
+      released: (a: string) => releasedKeys.has(a),
       labelFor: () => 'T',
     },
-    events: {
-      on: (k: string, fn: (e: unknown) => void) => handlers.set(k, [...(handlers.get(k) ?? []), fn]),
-      emit: (k: string, e: unknown) => {
-        if (k === 'thermal:tap') taps.push((e as { on: boolean }).on);
-        for (const fn of handlers.get(k) ?? []) fn(e);
-      },
-    },
-    audio: { play: (id: string) => { sounds.push(id); } },
-    hud: { callout: () => {} },
-    player,
-    enemies: { remaining: 0, alive: enemies },
-    world: { bounds: new THREE.Box3(new THREE.Vector3(-80, 0, -80), new THREE.Vector3(80, 16, 80)) },
+    world: { bounds: new THREE.Box3(new THREE.Vector3(-40, 0, -40), new THREE.Vector3(40, 20, 40)) },
+    enemies: { alive, remaining: 5 },
+    weapons: { akimbo: false },
     render: {
-      renderer: { domElement: { style } },
-      post: {
-        setGrade: (name: GradeName, blendSeconds?: number) => postGrades.push({ name, blendSeconds }),
-      },
-      highlight: (meshes: readonly THREE.Object3D[], color: THREE.ColorRepresentation, strength = 1, visibleFill = 0) => {
+      sweep: vi.fn(),
+      highlight: (meshes: readonly THREE.Object3D[], color: unknown, strength = 1, visibleFill = 0) => {
         highlights.push({ meshes: [...meshes], color, strength, visibleFill });
       },
-      sweep: () => {},
+      post: {
+        grade: (name: unknown) => gradeCalls.push(name),
+        flash: vi.fn(),
+        chromatic: vi.fn(),
+      },
     },
-    progression: {
-      holdGrade: (g: GradeName | null) => heldGrades.push(g),
-    },
+    audio: { play: vi.fn() },
+    hud: { callout: vi.fn(), feed: vi.fn() },
   } as unknown as Ctx;
 
   const sonar = new Sonar(ctx);
   const chips = new Chips(ctx, sonar);
-  chips.rack.fit('thermal', true);
 
-  const step = (dt = 1 / FPS, tap = false): void => {
-    highlights.length = 0;
-    pressed.clear();
-    released.clear();
-    if (tap) {
-      pressed.add('sonar');
-      down.add('sonar');
-    } else if (down.has('sonar')) {
-      released.add('sonar');
-      down.delete('sonar');
+  const tapT = () => {
+    pressedKeys.clear();
+    downKeys.clear();
+    releasedKeys.clear();
+    if (chips.rack.fitted.length < 2) {
+      pressedKeys.add('sonar');
+      chips.update();
+      pressedKeys.clear();
+    } else {
+      pressedKeys.add('sonar');
+      downKeys.add('sonar');
+      chips.update();
+      pressedKeys.clear();
+      downKeys.clear();
+      releasedKeys.add('sonar');
+      chips.update();
+      releasedKeys.clear();
     }
-    ctx.time.tick(dt);
-    chips.update();
   };
 
-  const advance = (seconds: number): void => {
-    const steps = Math.round(seconds * FPS);
-    for (let i = 0; i < steps; i++) step(1 / FPS);
-  };
-
-  return { ctx, chips, enemies, player, style, highlights, postGrades, heldGrades, sounds, taps, step, advance };
+  return { ctx, events, sonar, chips, alive, highlights, gradeCalls, tapEvents, player, tapT };
 }
 
-let r: ReturnType<typeof createRig>;
-beforeEach(() => {
-  r = createRig();
-});
+describe('Thermal brain chip (redesigned superior toggleable Sonar)', () => {
+  it('stays in the v2 catalog with id thermal, costs more than Sonar, unlocks by wave 9 in Endless Humans, and needs no migration', () => {
+    expect(CHIP_ORDER).toContain('thermal');
+    expect(CHIPS.thermal.name).toBe('Thermal');
+    expect(CHIPS.thermal.price).toBeGreaterThan(CHIPS.sonar.price);
+    expect(CHIPS.thermal.cooldown).toBe(0);
+    expect(lockWave('outpost', CHIPS.thermal.wave)).toBeLessThanOrEqual(FINAL_WAVE - 1);
+    expect(migrateChipId('thermal')).toBe('thermal');
+    expect(migrateChipId('bogus')).toBeNull();
 
-describe('FLIR Thermal Vision', () => {
-  it('applies AC-130 black-hot filter, visor tap animation, and thermal_activate audio on toggle', () => {
-    expect(THERMAL.filter).toBe('grayscale(1) contrast(1.3) invert(1)');
+    const kit = cleanKit({
+      guns: [{ weapon: 'smg', mods: [], fitted: [], mag: 10, reserve: 30 }],
+      current: 'smg',
+      grenades: 1,
+      stims: 1,
+      implants: ['bloodthirst'],
+      implantsFitted: ['bloodthirst'],
+      implantSlots: 2,
+      chips: ['sonar', 'thermal'],
+      chipsFitted: ['thermal'],
+      chipSlots: 2,
+      callIns: [],
+      combo: 0,
+      headshots: 0,
+    })!;
+    expect(kit.chips).toEqual(['sonar', 'thermal']);
+    expect(kit.chipsFitted).toEqual(['thermal']);
+  });
+
+  it('toggles on/off with T (no cooldown, no AC-130 black-hot grade) and selects cleanly for Desert Raid', () => {
+    const r = makeThermalRig();
+    // Desert Raid fits Thermal alongside issued Sonar and selects Thermal into hand.
+    r.chips.rack.fit('thermal', true);
+    expect(r.chips.select('thermal')).toBe(true);
+    expect(r.chips.current).toBe('thermal');
+
+    r.tapT();
+    expect(r.chips.thermal).toBe(true);
+    expect(r.chips.badge.lit).toBe(true);
+    expect(r.chips.badge.text).toBe('ON');
+    expect(r.chips.badge.fill).toBe(1);
+    expect(r.tapEvents).toEqual([true]);
+    // Must NEVER apply the old AC-130 black-hot full-screen grade.
+    expect(r.gradeCalls).toHaveLength(0);
+
+    // Stays on across subsequent frames without draining or expiring.
+    for (let i = 0; i < 60; i++) r.chips.update();
+    expect(r.chips.thermal).toBe(true);
+    expect(r.gradeCalls).toHaveLength(0);
+
+    // Tap T again toggles it cleanly off.
+    r.tapT();
+    expect(r.chips.thermal).toBe(false);
+    expect(r.chips.badge.lit).toBe(false);
+    expect(r.chips.badge.text).toBe('');
+    expect(r.tapEvents).toEqual([true, false]);
+  });
+
+  it('highlights standing hostiles, RED downed-alive ragdolls, GREY dead corpses, and ThermalSources, pausing inside vehicles', () => {
+    const r = makeThermalRig();
+    const standing = makeEnemy(1, [0, 0, -10]);
+    const downedAlive = makeEnemy(2, [3, 0, -12], { downed: true });
+    const deadCorpse = makeEnemy(3, [-3, 0, -14]);
+    const hotBulb = new THREE.Mesh();
+    const warmBreaker = new THREE.Mesh();
+
+    r.alive.push(standing, downedAlive);
+    r.events.emit('enemy:killed', { enemy: deadCorpse, damage: { source: 'rifle', type: 'bullet', amount: 100 } } as never);
+    r.chips.setThermalSources(() => ({ hot: [hotBulb], warm: [warmBreaker] }));
+    r.chips.rack.fit('thermal', true);
+    r.chips.select('thermal');
+    r.chips.setThermal(true);
+
+    r.highlights.length = 0;
+    r.chips.update();
+
+    const standingHl = r.highlights.find(h => h.meshes.includes(standing.char.mesh));
+    const downedHl = r.highlights.find(h => h.meshes.includes(downedAlive.char.mesh));
+    const deadHl = r.highlights.find(h => h.meshes.includes(deadCorpse.char.mesh));
+    const hotHl = r.highlights.find(h => h.meshes.includes(hotBulb));
+    const warmHl = r.highlights.find(h => h.meshes.includes(warmBreaker));
+
+    expect(standingHl?.color).toBe(THERMAL.outlineColor);
+    expect(downedHl?.color).toBe(SONAR_ALIVE_DOWN_COLOR);
+    expect(deadHl?.color).toBe(SONAR_DEAD_COLOR);
+    expect(hotHl).toBeDefined();
+    expect(warmHl).toBeDefined();
+
+    // Active-ragdoll standing/led enemies keep a gore.downed body with standing=true; they must still read as standing, NOT downed RED.
+    (r.ctx as unknown as { gore: unknown }).gore = {
+      downed: (c: unknown) => (c === standing.char ? { standing: true, led: true } : null),
+    };
+    r.highlights.length = 0;
+    r.chips.update();
+    expect(r.highlights.find(h => h.meshes.includes(standing.char.mesh))?.color).toBe(THERMAL.outlineColor);
+
+    // While seated in a vehicle (player.parked), GunnerSeat owns VehicleVision so on-foot Thermal suppresses its highlight pass.
+    r.player.parked = true;
+    r.highlights.length = 0;
+    r.chips.update();
+    expect(r.highlights).toHaveLength(0);
+    r.player.parked = false;
+
+    // Unequipping or dying turns Thermal off cleanly.
+    r.chips.rack.fit('thermal', false);
+    r.chips.update();
+    expect(r.chips.thermal).toBe(false);
+
+    r.chips.rack.fit('thermal', true);
+    r.chips.setThermal(true);
+    expect(r.chips.thermal).toBe(true);
+    r.events.emit('player:died', {} as never);
+    expect(r.chips.thermal).toBe(false);
+  });
+
+  it('preserves AC-130 / vehicle GRADES.thermal and Frame Sensor Cockpit THERMAL highlight palette', () => {
+    expect(GRADES.thermal).toBeDefined();
     expect(THERMAL.enemyColor).toBe('#ffffff');
-
-    r.step(1 / FPS, true);
-    expect(r.chips.thermal).toBe(true);
-    expect(r.style.filter).toBe(THERMAL.filter);
-    expect(r.taps).toEqual([true]);
-    expect(r.sounds).toContain('thermal_activate');
-
-    r.step(1 / FPS);
-    r.step(1 / FPS, true);
-    expect(r.chips.thermal).toBe(false);
-    expect(r.style.filter).toBe('');
-    expect(r.taps).toEqual([true, false]);
-    expect(r.sounds.filter(s => s === 'thermal_activate')).toHaveLength(2);
-  });
-
-  it('activates the thermal post grade (0.14 s blend) and restores default cleanly on off and reset', () => {
-    r.step(1 / FPS, true);
-    expect(r.chips.thermal).toBe(true);
-    expect(r.postGrades).toEqual([{ name: 'thermal', blendSeconds: 0.14 }]);
-    expect(r.heldGrades).toEqual(['thermal']);
-
-    // Staying on does not spam setGrade every frame
-    r.step(1 / FPS);
-    r.step(1 / FPS);
-    expect(r.postGrades).toHaveLength(1);
-
-    // Toggle off restores 'default'
-    r.step(1 / FPS, true);
-    expect(r.chips.thermal).toBe(false);
-    expect(r.postGrades).toEqual([
-      { name: 'thermal', blendSeconds: 0.14 },
-      { name: 'default', blendSeconds: 0.14 },
-    ]);
-    expect(r.heldGrades).toEqual(['thermal', null]);
-
-    // Toggle back on, then reset() restores 'default'
-    r.postGrades.length = 0;
-    r.heldGrades.length = 0;
-    r.step(1 / FPS);
-    r.step(1 / FPS, true);
-    expect(r.chips.thermal).toBe(true);
-    expect(r.postGrades).toEqual([{ name: 'thermal', blendSeconds: 0.14 }]);
-
-    r.chips.reset();
-    expect(r.chips.thermal).toBe(false);
-    expect(r.postGrades).toEqual([
-      { name: 'thermal', blendSeconds: 0.14 },
-      { name: 'default', blendSeconds: 0.14 },
-    ]);
-    expect(r.heldGrades).toEqual(['thermal', null]);
-  });
-
-  it('highlights living enemies within 32 m with visibleFill > 0, fades smoothly over 26..32 m, and culls enemies at 45 m', () => {
-    expect(THERMAL_RANGE).toBe(32);
-    expect(THERMAL_FALLOFF_START).toBe(26);
-
-    const closeMesh = new THREE.Object3D();
-    const midMesh = new THREE.Object3D();
-    const edgeMesh = new THREE.Object3D();
-    const farMesh = new THREE.Object3D();
-    r.enemies.push(
-      { position: new THREE.Vector3(0, 0, -12), char: { mesh: closeMesh } },
-      { position: new THREE.Vector3(0, 0, -28), char: { mesh: midMesh } },
-      { position: new THREE.Vector3(0, 0, -31), char: { mesh: edgeMesh } },
-      { position: new THREE.Vector3(0, 0, -45), char: { mesh: farMesh } },
-    );
-
-    r.step(1 / FPS, true);
-
-    const closeBatch = r.highlights.find(h => h.meshes.includes(closeMesh));
-    const midBatch = r.highlights.find(h => h.meshes.includes(midMesh));
-    const edgeBatch = r.highlights.find(h => h.meshes.includes(edgeMesh));
-    const farBatch = r.highlights.find(h => h.meshes.includes(farMesh));
-
-    expect(closeBatch).toBeDefined();
-    expect(closeBatch!.strength).toBe(1);
-    expect(closeBatch!.visibleFill).toBeCloseTo(THERMAL.visibleFill, 3);
-    expect(closeBatch!.visibleFill).toBeGreaterThan(0.8);
-
-    expect(midBatch).toBeDefined();
-    expect(midBatch!.strength).toBeGreaterThan(0.5);
-    expect(midBatch!.strength).toBeLessThan(1);
-    expect(midBatch!.visibleFill).toBeGreaterThan(0);
-
-    expect(edgeBatch).toBeDefined();
-    expect(edgeBatch!.strength).toBeGreaterThan(0);
-    expect(edgeBatch!.strength).toBeLessThan(midBatch!.strength);
-    expect(edgeBatch!.visibleFill).toBeGreaterThan(0);
-    expect(edgeBatch!.visibleFill).toBeLessThan(midBatch!.visibleFill);
-
-    expect(farBatch).toBeUndefined();
-  });
-
-  it('tracks cooling corpses after enemy:killed and fades them out after 20 s', () => {
-    expect(THERMAL_CORPSE_COOL).toBe(20);
-
-    const victim: TestEnemy = { position: new THREE.Vector3(0, 0, -10), char: { mesh: new THREE.Object3D() } };
-    const gibbedVictim: TestEnemy = { position: new THREE.Vector3(0, 0, -8), char: { mesh: new THREE.Object3D() } };
-    r.enemies.push(victim);
-
-    // Turn thermal on
-    r.step(1 / FPS, true);
-
-    // Kill the victim and remove from alive list
-    r.enemies.length = 0;
-    r.ctx.events.emit('enemy:killed', { enemy: victim, gibbed: false, sliced: false } as never);
-    r.ctx.events.emit('enemy:killed', { enemy: gibbedVictim, gibbed: true, sliced: false } as never);
-
-    // Immediately after death: warm orange-red cooling highlight
-    r.step(0.1);
-    const freshBatch = r.highlights.find(h => h.meshes.includes(victim.char.mesh));
-    expect(freshBatch).toBeDefined();
-    expect(freshBatch!.color).toBe(THERMAL.corpseHotColor);
-    expect(freshBatch!.strength).toBeGreaterThan(0.7);
-    expect(freshBatch!.visibleFill).toBeGreaterThan(0.5);
-    // Gibbed enemies leave no intact corpse
-    expect(r.highlights.some(h => h.meshes.includes(gibbedVictim.char.mesh))).toBe(false);
-
-    // Halfway through cooling (12 s total): dimmer cooler ember
-    r.advance(12);
-    const coolerBatch = r.highlights.find(h => h.meshes.includes(victim.char.mesh));
-    expect(coolerBatch).toBeDefined();
-    expect(coolerBatch!.color).toBe(THERMAL.corpseCoolColor);
-    expect(coolerBatch!.strength).toBeLessThan(freshBatch!.strength);
-
-    // Past 20 s: completely cooled and no longer highlighted
-    r.advance(9);
-    const expiredBatch = r.highlights.find(h => h.meshes.includes(victim.char.mesh));
-    expect(expiredBatch).toBeUndefined();
-  });
-
-  it('highlights registered thermal sources within 32 m when thermal is active', () => {
-    const bulb = new THREE.Object3D();
-    bulb.position.set(0, 3, -10);
-    const breaker = new THREE.Object3D();
-    breaker.position.set(4, 1.5, -14);
-    const darkBulb = new THREE.Object3D();
-    darkBulb.position.set(0, 3, -5);
-    darkBulb.visible = false;
-    const farCamera = new THREE.Object3D();
-    farCamera.position.set(0, 3, -45);
-
-    r.chips.rack.setThermalSources(() => ({
-      hot: [bulb, darkBulb],
-      warm: [breaker, farCamera],
-    }));
-
-    // While thermal is OFF, sources are not highlighted
-    r.step(1 / FPS);
-    expect(r.highlights).toHaveLength(0);
-
-    // Turn thermal ON
-    r.step(1 / FPS, true);
-    const hotBatch = r.highlights.find(h => h.meshes.includes(bulb));
-    const warmBatch = r.highlights.find(h => h.meshes.includes(breaker));
-
-    expect(hotBatch).toBeDefined();
-    expect(hotBatch!.color).toBe(THERMAL.sourceHotColor);
-    expect(hotBatch!.visibleFill).toBeGreaterThan(0);
-    expect(hotBatch!.meshes).not.toContain(darkBulb);
-
-    expect(warmBatch).toBeDefined();
-    expect(warmBatch!.color).toBe(THERMAL.sourceWarmColor);
-    expect(warmBatch!.visibleFill).toBeGreaterThan(0);
-    expect(warmBatch!.meshes).not.toContain(farCamera);
-
-    // Clearing provider stops highlighting sources
-    r.chips.rack.setThermalSources(null);
-    r.step(1 / FPS);
-    expect(r.highlights).toHaveLength(0);
-  });
-
-  it('supports up to 8 simultaneous XRay batches and binds uVisibleFill per batch', () => {
-    const xray = new XRay();
-    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
-    const depth = new THREE.Texture();
-
-    const meshes = Array.from({ length: 8 }, () => new THREE.Object3D());
-    // Batch 0: default visibleFill (Sonar / gunner compatibility)
-    xray.add([meshes[0]!], '#00ffff', 1);
-    // Batches 1..7: thermal heat tiers with explicit visibleFill
-    for (let i = 1; i < 8; i++) {
-      xray.add([meshes[i]!], '#ffaa33', 0.5 + i * 0.05, i * 0.1);
-    }
-
-    const fills: number[] = [];
-    while (xray.next(depth, cam)) {
-      fills.push(xray.material.uniforms.uVisibleFill!.value as number);
-    }
-    expect(fills).toHaveLength(8);
-    expect(fills[0]).toBe(0);
-    expect(fills[7]).toBeCloseTo(0.7, 5);
-  });
-
-  it('tunes the thermal post grade with cool lifted shadows for dark-room navigability', () => {
-    const g = GRADES.thermal;
-    // Cool midnight-indigo shadow lift (blue > green > red) so pitch-black rooms stay navigable
-    expect(g.lift[2]).toBeGreaterThan(g.lift[1]);
-    expect(g.lift[1]).toBeGreaterThan(g.lift[0]);
-    expect(g.shadowTint[2]).toBeGreaterThan(g.shadowTint[0]);
-    // Warm highlights so white-hot / amber bodies pop against cold rooms
-    expect(g.highlightTint[0]).toBeGreaterThan(g.highlightTint[2]);
-    expect(g.isolate).toBeGreaterThan(0.7);
+    expect(THERMAL.visibleFill).toBeGreaterThan(0);
+    expect(new ChipRack().owned.has('sonar')).toBe(true);
   });
 });

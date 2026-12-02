@@ -21,7 +21,7 @@ function side(hosting: boolean, slot: number) {
   const listeners = new Map<string, ((payload: unknown) => void)[]>();
   const sent: WorldEvent[] = [];
   const relayed: WorldEvent[] = [];
-  const watcher = { held: false, hold: vi.fn(function (this: { held: boolean }) { this.held = true; }), fire: vi.fn(), loop: vi.fn(), launch: vi.fn(), meleeFx: vi.fn(), landed: vi.fn() };
+  const watcher = { held: false, hold: vi.fn(function (this: { held: boolean }) { this.held = true; }), fire: vi.fn(), loop: vi.fn(), launch: vi.fn(), meleeFx: vi.fn(), landed: vi.fn(), stuck: vi.fn() };
   const root = new THREE.Group();
   const remote = { player: { slot: hosting ? 1 : 0 }, char: { root }, watcher };
   const weapons = { current: 'smg', fitted: new Set<string>(), akimbo: false, reloading: false, charge: 0 };
@@ -173,6 +173,39 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     explosion: { radius: 8, damage: 100, kind: 'rocket' }, ...over,
   });
 
+  it('a planted charge says what it took hold of: a bone of an enemy in the bone\'s own space, or a place in the world', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    // On the chest (bone 2) of enemy 7, a hand's width out from the bone.
+    host.fire.stuck(4, v(0.1234567, -0.2, 0.3), v(0, 0, 1), 7, 2);
+    expect(host.sent[0]).toEqual({ t: 'loop', k: 'stick', i: 4, at: [0.123, -0.2, 0.3], n: [0, 0, 1], e: 7, b: 2, slot: 0 });
+    expect(JSON.stringify(host.sent[0]).length).toBeLessThan(90);
+    guest.hear(host.sent[0]!);
+    expect(guest.watcher.stuck).toHaveBeenCalledOnce();
+    const [id, at, axis, uid, bone] = guest.watcher.stuck.mock.calls[0]! as [number, THREE.Vector3, THREE.Vector3, number, number];
+    expect([id, uid, bone]).toEqual([4, 7, 2]);
+    expect(at.toArray()).toEqual([0.123, -0.2, 0.3]);
+    expect(axis.z).toBe(1);
+
+    // On a wall or a vehicle: where it is in the world, and no enemy.
+    host.fire.stuck(5, v(12, 1.5, -30), v(1, 0, 0), 0, -1);
+    expect(host.sent[1]).toEqual({ t: 'loop', k: 'stick', i: 5, at: [12, 1.5, -30], n: [1, 0, 0], slot: 0 });
+    guest.hear(host.sent[1]!);
+    expect(guest.watcher.stuck.mock.calls[1]!.slice(3)).toEqual([0, -1]);
+    expect((guest.watcher.stuck.mock.calls[1]![1] as THREE.Vector3).z).toBe(-30);
+
+    // The host passes a guest's on to the other guests, and drops one that is not a charge on a body or has no place.
+    const relay = side(true, 0);
+    relay.hear({ t: 'loop', k: 'stick', i: 6, at: [0, 0.1, 0.2], n: [0, 1, 0], e: 7, b: 2 } as LoopEvent);
+    expect(relay.watcher.stuck).toHaveBeenCalledOnce();
+    expect(relay.relayed).toHaveLength(1);
+    relay.hear({ t: 'loop', k: 'stick', i: 6, at: [0, 90, 0.2], n: [0, 1, 0], e: 7, b: 2 } as LoopEvent);
+    relay.hear({ t: 'loop', k: 'stick', i: 6, n: [0, 1, 0] } as LoopEvent);
+    relay.hear({ t: 'loop', k: 'stick', i: 0, at: [0, 1, 0], n: [0, 1, 0] } as LoopEvent);
+    expect(relay.watcher.stuck).toHaveBeenCalledOnce();
+    expect(relay.watcher.landed).not.toHaveBeenCalled();
+    expect(relay.watcher.loop).not.toHaveBeenCalled();
+  });
+
   it('a rocket crosses as its kind, start and speed, and is launched there as a copy that knows it explodes', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.fire.projectile(rocket({ wired: true }));
@@ -212,6 +245,36 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect((host.sent[0] as ProjEvent).q).toEqual([3.6, 0.14, 0.1, 80, 58]);
     expect((host.sent[1] as ProjEvent).hx).toEqual([0.7854, 40, 0.7, 15, 0.42, 12]);
     void missile; void braid;
+  });
+
+  it('a missile after a vehicle says so: enemies and vehicles count their uids apart, and the watcher looks in the right list', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    // Enemy 7 (a soldier, with a body) and vehicle 7 (a tank) on both screens.
+    const soldier = { uid: 7, alive: true, char: {}, center: v(0, 1.2, -20) };
+    const tank = { uid: 7, alive: true, center: v(5, 1, -40), paintRadius: 3, def: { kind: 'tank' } };
+    for (const s of [host, guest]) {
+      const enemies = (s.fire as unknown as { w: { ctx: { enemies: Record<string, unknown> } } }).w.ctx.enemies;
+      enemies.alive = [soldier];
+      enemies.vehicles = { paintable: (out: unknown[]) => { out.length = 0; out.push(tank); return 1; } };
+    }
+    const q = { turnRate: 3.6, steerDelay: 0.14, weave: 0.1, accel: 80, topSpeed: 58, size: 0.6 };
+    host.fire.projectile(rocket({ source: 'quiver', target: tank as never, ...q }));
+    host.fire.projectile(rocket({ source: 'quiver', target: soldier as never, ...q }));
+    expect((host.sent[0] as ProjEvent).tk).toBe(1);
+    expect((host.sent[1] as ProjEvent).tk).toBeUndefined();
+    // The receiver's scratch spec is reused: read each target as it is handed over.
+    const targets: unknown[] = [];
+    guest.watcher.launch.mockImplementation((spec: ProjectileSpec) => { targets.push(spec.target); });
+    for (const event of host.sent) guest.hear(event);
+    expect(targets[0]).toBe(tank);
+    expect(targets[1]).toBe(soldier);
+  });
+
+  it('a Spotter mark says whether it is on a vehicle', () => {
+    const host = side(true, 0);
+    host.fire.spotted(7);
+    host.fire.spotted(7, true);
+    expect(host.sent).toEqual([{ t: 'loop', k: 'spot', e: 7, slot: 0 }, { t: 'loop', k: 'spot', e: 7, vk: 1, slot: 0 }]);
   });
 
   it('only a gun\'s own round or a thrown grenade is sent: not a copy, not napalm, not a call-in\'s shell', () => {

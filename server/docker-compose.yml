@@ -1,0 +1,49 @@
+# OVERPOWERED 2 PVP dedicated server on any machine with Docker.
+#
+#   docker compose -f server/docker-compose.yml up -d --build
+#   curl http://localhost:8080/health
+#
+# Players on the same network connect to ws://<this machine>:8080. The public site is https, so players there need
+# wss://: put a TLS proxy in front (Caddy does it with one line: `pvp.example.com { reverse_proxy localhost:8080 }`)
+# and set PVP_ADVERTISE_URL to the wss:// address.
+#
+# Settings come from the environment (a `.env` file beside this one, or the shell):
+#   PVP_MAP=rooftop PVP_MODE=ffa PVP_MAX_PLAYERS=8 docker compose -f server/docker-compose.yml up -d
+name: overpowered2-pvp
+
+services:
+  pvp:
+    build:
+      # The repository root: the image needs src/ as well as server/.
+      context: ..
+      dockerfile: server/Dockerfile
+    image: overpowered2-pvp
+    # A real init as process 1, so `docker stop` reaches the server at once.
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 10s
+    ports:
+      - "${PVP_PORT:-8080}:8080"
+    environment:
+      PVP_MAP: ${PVP_MAP:-killhouse}
+      PVP_MODE: ${PVP_MODE:-tdm}
+      PVP_MAX_PLAYERS: ${PVP_MAX_PLAYERS:-16}
+      PVP_NAME: ${PVP_NAME:-OVERPOWERED 2 Arbitration}
+      # The wss:// address players use, when the server is behind a proxy. Empty: none advertised.
+      PVP_ADVERTISE_URL: ${PVP_ADVERTISE_URL:-}
+      # Read if the file is there (map rotation, mutators, admin password). See the volume below.
+      PVP_CONFIG: /app/config/server.config.json
+    volumes:
+      # Optional. Put a server.config.json in this folder to use one; an empty folder is fine.
+      # A folder and not the file itself: Docker turns a missing file into a directory of that name.
+      - type: bind
+        source: ${PVP_CONFIG_DIR:-./config}
+        target: /app/config
+        read_only: true
+        bind:
+          create_host_path: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -9,6 +9,9 @@ import type { AmmoLoad, ExplosionKind, MuzzleKind, SurfaceKind, TracerKind } fro
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
+import type { KilnFit } from './kilnMods';
+import type { QuiverFit } from './quiverMods';
+import type { LanceFit } from './lanceMods';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -69,6 +72,11 @@ export interface WeaponDef {
   /** What leaves the barrel, for a gun that does not fire a hitscan round. Unset is hitscan. */
   round?: 'rocket' | 'shell' | 'stake' | 'grenade';
   magSize: number;
+  /**
+   * No magazine to count: a shot spends nothing, so the gun never reloads, never runs dry, and the HUD shows no count
+   * (the satchel pack). The Blood Thirst perk's `modifiers.bottomlessMag` does the same to every gun for a while.
+   */
+  bottomless?: boolean;
   /** Rounds in reserve at the start of a run or when unlocked. */
   reserve: number;
   maxReserve: number;
@@ -199,12 +207,18 @@ export interface WeaponDef {
   thermo?: boolean;
   /** Howitzer cluster shell fitted (hold R toggles standoff bomblet carpet). */
   cluster?: boolean;
+  /** The Quiver's fitted parts: warhead, pod, bus, seeker, motor, trigger, helix charge (quiverMods.ts). Unset is the plain launcher. */
+  quiver?: QuiverFit;
+  /** The Lance's fitted mods (lanceMods.ts): scope, capacitor, prism, storage, rapid cycler, and ball payload. */
+  lance?: LanceFit;
   /** Riot shield fitted on a pistol (blocks frontal fire, replaces ADS with bash, excludes akimbo). */
   shield?: boolean;
   /** The Bellows: no rounds, a shockwave on the trigger and a draw that carries a body on right click (`BELLOWS`, weapons/bellows.ts). */
   bellows?: boolean;
   /** Harpoon cannon (Gaff: multi-body skewer, wall pin, reel-in grapple rope). */
   harpoon?: boolean;
+  /** The Kiln's fitted parts: nozzle, fuel, backpack tank (kilnMods.ts). Unset is the gun as issued. */
+  kiln?: KilnFit;
   /** An under-barrel launcher is fitted (the Gimlet's mod): hold R raises it, and then it fires `LAUNCHER`'s round. */
   launcher?: boolean;
   /** Hit-stop on a kill, seconds. */
@@ -529,6 +543,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   satchel: {
     ...BASE, id: 'satchel', name: 'SATCHEL CHARGE', slot: 3, base: 'rocket', mode: 'semi', round: 'grenade',
     magSize: 4, reserve: 12, maxReserve: 24, reloadTime: 2.0, drawTime: 0.28,
+    // The pack is bottomless (owner): a toss spends nothing, so there is no reload. `TUNING.satchel.maxOut` charges at once.
+    bottomless: true,
     interval: 0.9, damage: 35, severMult: 2.2, force: 60, headshotMult: 1.5,
     grenade: { speed: 19, gravity: 22, life: 14, radius: 10.5, blast: 420 },
     muzzle: 'rocket', tracer: 'heavy', casing: null,
@@ -703,8 +719,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // trigger is full auto at 800 a minute, each round to a head; unlocked, one round a pull.
     smart: { hold: 0.3, cone: 0.14, keep: 1.25, range: 70, track: 2, rest: 0.6, grace: 0.2, interval: 0.075 },
   },
-  // Right click toggles beam and ball. A tap is a rail shot or a plasma ball, a full charge a sustained beam or a giant
-  // ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
+  // Hold R toggles beam and ball (tap R reloads). A tap is a rail shot or a plasma ball, a full charge a sustained beam or
+  // a giant ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
   // `interval` is between balls, and `damage`, `kick`, `shake` and `fovPunch` are the rail shot's.
   lance: {
     ...BASE, id: 'lance', name: 'LANCE', slot: 7, mode: 'charge',
@@ -1071,13 +1087,16 @@ export const TUNING = {
   /** How many heads it hops to is `headHops` in its row. */
   judge: { ricochetRange: 28, ricochetDamage: 0.8 },
   /**
-   * The Lance. Right click toggles the mode: the beam (blue) or the ball (green). In both a press let go short of a full
+   * The Lance. Hold R toggles the mode: the beam (blue) or the ball (green). In both a press let go short of a full
    * charge is the tap and a full charge is the big shot. Beam mode taps `rail`, the old gun's full beam, with a plasma burst
-   * at every body it strikes (a ball when the cell cannot pay for it), and a full charge is `beam`, a second of sustained
-   * beam that vaporizes what it touches. Ball mode taps `ball` and a full charge is `giant`. The rules are
-   * src/weapons/lance.ts. `minCharge`, `minDamage`, `maxTargets` and `cleave` are the old gun's, which `?lance=old` brings back.
+   * at every body it strikes (a ball when the cell cannot pay for it), and a full charge is `beam`, two seconds of sustained
+   * beam that vaporizes what it touches. Ball mode taps `ball` and a full charge is `giant`. A beam hitting a flying plasma
+   * ball triggers `combo`, a massive emerald-cyan plasma detonation. The rules are src/weapons/lance.ts. `minCharge`,
+   * `minDamage`, `maxTargets` and `cleave` are the old gun's, which `?lance=old` brings back.
    */
   lance: {
+    /** Seconds R must be held to switch between beam and ball modes; releasing sooner reloads. */
+    modeHold: 0.3,
     /** Seconds from the start of the charge to full. 1 before the beam and the giant ball. */
     chargeTime: LANCE_OLD ? 0.85 : 1.3,
     /** Below this the trigger release is a fizzle, not a shot. */
@@ -1138,9 +1157,9 @@ export const TUNING = {
      * owner: a massive beam); `radius`, what it strikes, is as it was, and already about the width of the core as it leaves.
      */
     beam: {
-      // `trauma` is the shake held all the second at full power (a level: trauma is a max, not a sum). `width` and `sheath` are the
-      // core's and the glow's widths, drawn only: `radius` is what it strikes, so the damage is as it was (2026-11-17).
-      cost: 6, seconds: 1, dps: 3000, tick: 0.05, radius: 0.45, range: 400, burn: 6, push: 4.5, trauma: 0.62, recover: 0.35,
+      // `trauma` is the shake held all the duration at full power (a level: trauma is a max, not a sum). `width` and `sheath` are the
+      // core's and the glow's widths, drawn only: `radius` is what it strikes. Doubled from 1 s to 2 s so the charge pays off.
+      cost: 6, seconds: 2, dps: 3000, tick: 0.05, radius: 0.45, range: 400, burn: 6, push: 4.5, trauma: 0.62, recover: 0.35,
       width: 1.15, sheath: 2.4, thick: 2.2, thin: 0.12,
     },
     /**
@@ -1150,6 +1169,13 @@ export const TUNING = {
     giant: {
       cost: 4, speed: 15, life: 6, size: 1.4, blast: 10, damage: 900, scale: 2.2, shake: 0.4, playerPush: 16, selfDamage: 0.2,
       recoil: 1.6, kick: 0.09, shakeFire: 0.12, fovPunch: 6, recover: 0.7,
+    },
+    /**
+     * Beam + flying plasma ball combo detonation: far larger than either shot alone, vaporizing everything caught in the
+     * core. `hitRadius` is the catch distance around a rail line (sustained beams add their own beam radius on top).
+     */
+    combo: {
+      radius: 16, damage: 1400, hitRadius: 1.1, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
     },
     /** A full beam's first flash is this many times its width, for a tenth of a second. */
     sheath: 3.5,
@@ -1269,11 +1295,13 @@ export const TUNING = {
   /**
    * Satchel Charges: heavy canvas-wrapped demolition charges lobbed in a weighty arc (`speed`, `gravity`, `lobUp`).
    * Always stick to walls, structures, vehicles, or enemies and await RMB remote clacker detonation for a massive
-   * structural demolition blast (`radius` 10.5 m, `blast` 420, `source: 'satchel'`).
+   * structural demolition blast (`radius` 10.5 m, `blast` 420, `source: 'satchel'`). A planted charge goes with what it is
+   * on (hold.ts). The pack is bottomless; `maxOut` is the most charges out at once, flying or planted: one more is not
+   * thrown until some are set off (16 was a full pack and its spares when the pack still ran out).
    */
   satchel: {
     speed: 19, gravity: 22, lobUp: 3.5, life: 14, radius: 10.5, blast: 420,
-    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1,
+    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1, maxOut: 16,
   },
   /**
    * Shoulder-Fired 105mm Howitzer: massive high-velocity recoilless artillery shell with gentle long-range ballistic arc,
@@ -1447,6 +1475,11 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
   plasmaBurst: {
     ...BLAST, shake: 0.02, shakeRange: 18, selfDamage: 0.15, selfCap: 6, playerPush: 0, impulse: 10,
     sounds: [{ id: 'plasma_burst', pitchJitter: 0.1 }], flash: 0, fovPunch: 0, noKillStop: true,
+  },
+  // Lance beam hitting a plasma ball in flight: massive emerald-cyan combo detonation.
+  lanceCombo: {
+    ...BLAST, shake: 0.75, shakeRange: 90, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 35, playerPush: 20, impulse: 24,
+    sounds: [{ id: 'lance_combo' }], flash: 0.48, fovPunch: 7.5,
   },
   enemy: { ...BLAST, selfDamage: 1, selfCap: 999, playerPush: 16, flash: 0.2 },
   barrel: {

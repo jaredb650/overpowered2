@@ -22,8 +22,8 @@ export const RED_BEAM_RADIUS = RED_BEAM_DIAMETER * 0.5;
 const CORE_RADIUS = 0.28;
 /** Taper distance out of the muzzle (m) so the beam widens dramatically without blinding the pilot. */
 const MUZZLE_TAPER = 3.5;
-/** Max concurrent red beams pooled per scene (supports dual Red Beam arms + co-op teammates). */
-export const RED_BEAM_POOL_SIZE = 4;
+/** Max concurrent red beams pooled per scene (supports dual Red Beam arms + TIAMAT twin eye-beams + co-op teammates). */
+export const RED_BEAM_POOL_SIZE = 6;
 /** Pooled pulsing energy rings per beam slot. */
 const RING_COUNT = 6;
 /** Portion of beam duration at the end over which width and intensity collapse. */

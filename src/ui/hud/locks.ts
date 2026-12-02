@@ -132,7 +132,10 @@ export class LockMarkers {
       this.full = full;
       this.el.classList.toggle('full', full);
     }
-    const text = showLabel ? `LOCK ${paint.marks.length}/${paint.max}` : '';
+    const oc = showLabel ? (paint.overcharge ?? 0) : 0;
+    const text = showLabel
+      ? (oc > 0.01 ? (oc >= 0.99 ? 'OVERCHARGE MAX' : `OVERCHARGE ${Math.round(oc * 100)}%`) : `LOCK ${paint.marks.length}/${paint.max}`)
+      : '';
     if (text !== this.labelText) {
       this.labelText = text;
       this.label.textContent = text;

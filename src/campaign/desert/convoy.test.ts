@@ -1114,14 +1114,19 @@ describe('DesertConvoy — Saltblood 2-Up Motos, 2-Up Quads, Colored Technicals 
     env.step(convoy, 0.4);
     expect(env.smokeCalls.length).toBeGreaterThan(0);
 
-    // Aim straight north toward truck and shred with LMB .50 HMG + RMB 40mm AGL
-    const curMid = convoy.getTruckPosition(new THREE.Vector3());
-    targetTruck.position.set(curMid.x, 0, curMid.z - 20);
-    targetTruck.root.position.copy(targetTruck.position);
+    // Aim straight north toward truck and shred with LMB .50 HMG + RMB 40mm AGL. The truck is held 20 m dead ahead every
+    // frame: left to its own driving it wanders by the random numbers drawn before, and out of the line of fire.
+    const curMid = new THREE.Vector3();
     convoy.setAim(0, -0.05);
     env.downActions.add('fire');
     env.downActions.add('aim');
-    env.step(convoy, 1.4);
+    for (let f = 0; f < 84 && targetTruck.alive; f++) {
+      convoy.getTruckPosition(curMid);
+      targetTruck.position.set(curMid.x, 0, curMid.z - 20);
+      targetTruck.yaw = 0;
+      targetTruck.root.position.copy(targetTruck.position);
+      env.step(convoy, 1 / 60);
+    }
     env.downActions.delete('fire');
     env.downActions.delete('aim');
     env.step(convoy, 0.4);

@@ -131,11 +131,13 @@ describe('the break', () => {
 });
 
 describe('locks', () => {
-  it('opens in every endless survival game but Outpost Defense, which has its own shops', () => {
-    const endless = CONTRACTS.filter(c => !c.mission && !c.economy).map(c => c.id);
+  it('opens in every endless survival game but Outpost Defense and Dogfight, which have their own shops', () => {
+    // Dogfight sells from its own Carrier Defense terminal for combat credits (src/enemies/dogfight/terminalUi.ts).
+    const endless = CONTRACTS.filter(c => !c.mission && !c.economy && c.id !== 'dogfight').map(c => c.id);
     expect([...SHOP_CONTRACTS].sort()).toEqual(endless.sort());
     expect(SHOP_CONTRACTS).toContain('outpost');
     expect(SHOP_CONTRACTS).not.toContain('defense');
+    expect(SHOP_CONTRACTS).not.toContain('dogfight');
   });
 
   it('lists every player weapon: the caches\' guns for sale, the issued ones as issued, each with a price, a wave and a line', () => {
@@ -148,8 +150,9 @@ describe('locks', () => {
     // Every mod for sale has its line, the AP and HP rounds among them.
     for (const id of MOD_ORDER) expect(MOD_WARES[id].lore.length, id).toBeGreaterThan(40);
     expect(modOffers(view({})).filter(o => MODS[o.act.id as ModId].slot === 'ammo').length)
-      // ...and the Rocket's two special warheads, white phosphorus and thermobaric, which share the launcher's ammo slot.
-      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 2);
+      // ...the Rocket's two special warheads, white phosphorus and thermobaric, which share the launcher's ammo slot,
+      // the Quiver's four warheads and the Kiln's two fuels.
+      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 2 + 4 + 2);
     const rows = weaponOffers(view({ cleared: 0, credits: 0 }));
     expect(rows.find(o => o.act.id === 'smg')!.why).toBe('Issued');
     expect(rows.find(o => o.act.id === 'piledriver')!.why).toBe(`Released after wave ${WEAPON_WARES.piledriver!.wave}`);
@@ -282,29 +285,38 @@ describe('implants', () => {
     expect(implant(view({ cleared: 4, inBreak: false }), 'hellfire').why).toBe('Between waves only');
   });
 
-  it('sells slot 2 after wave 5 and slot 3 after wave 12, in order', () => {
-    expect(slot(view({ cleared: 4 }), 2).why).toBe('Released after wave 5');
-    expect(slot(view({ cleared: 5 }), 2).why).toBeNull();
-    expect(slot(view({ cleared: 12 }), 3).why).toBe('Open slot 2 first');
-    expect(slot(view({ cleared: 12, slots: 2 }), 3).why).toBeNull();
-    expect(slot(view({ cleared: 12, slots: 2 }), 2).owned).toBe(true);
+  it('sells streak slot 3 after wave 4 and slot 4 after wave 10, in order', () => {
+    const sSlot = (v: ShopView, id: number) => implantOffers(v).find(o => o.act.kind === 'slot' && o.act.family === 'streak' && o.act.id === id)!;
+    const hSlot = (v: ShopView, id: number) => implantOffers(v).find(o => o.act.kind === 'slot' && o.act.family === 'hardware' && o.act.id === id)!;
+    expect(sSlot(view({ cleared: 3, slots: 2 }), 3).why).toBe('Released after wave 4');
+    expect(sSlot(view({ cleared: 4, slots: 2 }), 3).why).toBeNull();
+    expect(sSlot(view({ cleared: 10, slots: 2 }), 4).why).toBe('Open slot 3 first');
+    expect(sSlot(view({ cleared: 10, slots: 3 }), 4).why).toBeNull();
+    expect(sSlot(view({ cleared: 10, slots: 3 }), 3).owned).toBe(true);
+    expect(hSlot(view({ cleared: 2, hardwareSlots: 1 }), 2).why).toBe('Released after wave 3');
+    expect(hSlot(view({ cleared: 3, hardwareSlots: 1 }), 2).why).toBeNull();
   });
 
-  it('buys and fits through the loadout, charges once, and refits free', () => {
+  it('buys, fits, and upgrades Streak implants and opens slots through the loadout', () => {
     const loadout = shop.loadout;
-    breakAfter(6, 10_000);
+    breakAfter(7, 20_000);
     expect(shop.buy({ kind: 'implant', id: 'berserk' })).toBeNull();
     expect([...loadout.fitted]).toEqual(['berserk']);
-    expect(shop.credits).toBe(10_000 - IMPLANTS.berserk.price);
+    expect(shop.credits).toBe(20_000 - IMPLANTS.berserk.price);
     expect(shop.buy({ kind: 'implant', id: 'bloodthirst' })).toBeNull();
     expect([...loadout.fitted]).toEqual(['bloodthirst']);
-    expect(shop.credits).toBe(10_000 - IMPLANTS.berserk.price);
-    expect(shop.buy({ kind: 'implant', id: 'butcher' })).toBe('No free slot');
-    expect(shop.buy({ kind: 'slot', id: 2 })).toBeNull();
-    expect(loadout.slots).toBe(2);
+    expect(shop.credits).toBe(20_000 - IMPLANTS.berserk.price);
+    // Slot 2 is already open in v2, so butcher fits right away; a 3rd streak needs slot 3.
     expect(shop.buy({ kind: 'implant', id: 'butcher' })).toBeNull();
     expect(new Set(loadout.fitted)).toEqual(new Set(['bloodthirst', 'butcher']));
-    expect(shop.credits).toBe(10_000 - IMPLANTS.berserk.price - 1500 - IMPLANTS.butcher.price);
+    expect(shop.buy({ kind: 'implant', id: 'skyfall' })).toBe('No free slot');
+    expect(shop.buy({ kind: 'slot', family: 'streak', id: 3 })).toBeNull();
+    expect(loadout.streakSlots).toBe(3);
+    expect(shop.buy({ kind: 'implant', id: 'skyfall' })).toBeNull();
+    expect(new Set(loadout.fitted)).toEqual(new Set(['bloodthirst', 'butcher', 'skyfall']));
+    // Mk II upgrade on owned streak implant.
+    expect(shop.buy({ kind: 'upgrade', id: 'bloodthirst' })).toBeNull();
+    expect(loadout.tierOf('bloodthirst')).toBe(2);
   });
 });
 

@@ -7,7 +7,7 @@ import { ALLY_TYPES, type AllyType } from '../../allies/data';
 import type { StructureStage } from '../../core/contracts';
 import type { CallInId, WeaponId } from '../../core/gameplay';
 import { CALLINS, CALLIN_ORDER, implantLabel } from '../../progression/data';
-import { IMPLANTS, type ImplantId } from '../../progression/implants';
+import { IMPLANTS, type ImplantFamily, type ImplantId, type StreakTier } from '../../progression/implants';
 import { implantOffers } from '../shop/rules';
 import { WEAPONS, WEAPON_ORDER } from '../../weapons/data';
 import { FORT_POSTS, type FortPost } from '../../world/map/fort/plan';
@@ -29,9 +29,10 @@ export type Act =
   | { kind: 'repair'; index: number }
   | { kind: 'stim' }
   | { kind: 'rebuild'; shop: ShopId }
-  /** An implant, bought and fitted or refitted free, and an implant slot by number (docs/proposals/implants.md). */
+  /** An implant (streak or hardware), Mk II/III streak upgrade, or Streak/Hardware slot unlock. */
   | { kind: 'implant'; id: ImplantId }
-  | { kind: 'slot'; id: number };
+  | { kind: 'upgrade'; id: ImplantId }
+  | { kind: 'slot'; id: number; family?: ImplantFamily };
 
 export interface Offer {
   section: string;
@@ -73,7 +74,14 @@ export interface ShopView {
   mortars: number;
   mortarsMax: number;
   /** The implant loadout and the last wave cleared, for the Infirmary's implants. Unset: none sold. */
-  implants?: { owned: ReadonlySet<ImplantId>; fitted: ReadonlySet<ImplantId>; slots: number; cleared: number };
+  implants?: {
+    owned: ReadonlySet<ImplantId>;
+    fitted: ReadonlySet<ImplantId>;
+    slots: number;
+    hardwareSlots?: number;
+    tiers?: ReadonlyMap<ImplantId, StreakTier>;
+    cleared: number;
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -244,17 +252,36 @@ function implants(v: ShopView): Offer[] {
   if (!i) return [];
   const rows = implantOffers({
     credits: v.credits, inBreak: v.inBreak, cleared: i.cleared, owned: v.owned, mods: new Set(), fitted: new Set(),
-    implants: i.owned, implantsFitted: i.fitted, slots: i.slots, chips: new Set(), chipsFitted: [], chipSlots: 1,
+    implants: i.owned, implantsFitted: i.fitted, slots: i.slots, hardwareSlots: i.hardwareSlots, implantTiers: i.tiers,
+    chips: new Set(), chipsFitted: [], chipSlots: 2,
   });
   return rows.map((o): Offer => {
     const a = o.act;
-    const imp = a.kind === 'implant' ? a.id : null;
-    const name = imp ? implantLabel(imp).replace(/!$/, '') : `Implant slot ${a.id}`;
-    const detail = imp ? (o.fitted ? 'Fitted. Enter takes it off' : o.replaces ? `Replaces ${implantLabel(o.replaces).replace(/!$/, '')}` : IMPLANTS[imp].does)
-      : o.owned ? 'Open' : 'One more implant, of a class not fitted';
+    if (a.kind === 'upgrade') {
+      const mk = o.upgradeTo === 3 ? 'Mk III' : 'Mk II';
+      return {
+        section: 'Streak Upgrades', label: `${implantLabel(a.id).replace(/!$/, '')} ${mk}`,
+        detail: o.ware.lore, price: o.ware.price, why: o.why, act: { kind: 'upgrade', id: a.id },
+      };
+    }
+    if (a.kind === 'slot') {
+      const fam = a.family === 'hardware' ? 'Hardware' : 'Streak';
+      return {
+        section: fam === 'Hardware' ? 'Hardware' : 'Streak Implants',
+        label: `${fam} slot ${a.id}`,
+        detail: o.owned ? 'Open' : `Opens ${fam.toLowerCase()} slot ${a.id}`,
+        price: o.owned ? 0 : o.ware.price, why: o.owned ? 'Open' : o.why,
+        act: { kind: 'slot', id: a.id, family: a.family },
+      };
+    }
+    const imp = a.id as ImplantId;
+    const def = IMPLANTS[imp];
+    const section = def.family === 'hardware' ? (def.offLabel ? 'Off-Label Hardware' : 'Hardware') : 'Streak Implants';
+    const name = implantLabel(imp).replace(/!$/, '');
+    const detail = o.fitted ? 'Fitted. Enter takes it off' : o.replaces ? `Replaces ${implantLabel(o.replaces).replace(/!$/, '')}` : def.does;
     return {
-      section: 'Implants', label: name, detail, price: o.owned ? 0 : o.ware.price, why: o.owned && !imp ? 'Open' : o.why,
-      act: imp ? { kind: 'implant', id: imp } : { kind: 'slot', id: a.id as number },
+      section, label: name, detail, price: o.owned ? 0 : o.ware.price, why: o.why,
+      act: { kind: 'implant', id: imp },
     };
   });
 }

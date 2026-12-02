@@ -5,7 +5,10 @@
 | File | What it is |
 |---|---|
 | `data.ts` | Every number. Tune here |
-| `implants.ts` | The implant loadout: classes, prices, slots, caps, the default, `Loadout`. Pure, no three.js. See "Implants" below |
+| `implants.ts` | The Implants v2 catalogue & `Loadout`: 3 families (`streak`, `hardware`, `chip`), 20 Streak Implants (Mk I/II/III), 18 Hardware & Off-Label units, 9 Maker Sets, 2→4 slot tracks, `CORE` (`adrenaline`, `geneva`; `slowmo` is now a fittable Streak Implant). Pure, no three.js. See "Implants" below |
+| `hardware.ts` | Runtime controller for all 18 Hardware & Off-Label units (Jump Jet, Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster, Recoil Thrusters, Hydraulic Arm, Blast Lining, Steady Hand, Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic, Glass Jaw, Bleeder, Heavy Frame) |
+| `streaksV2.ts` | Runtime controller for the 12 new v2 Streak Implants, Mk I/II/III scaling, all 9 Maker Set 2pc/3pc bonuses, all 10 cross-item synergies, and HUD trigger progress pills |
+| `synergies.ts` | Pure resolver for Maker Set piece counts (2pc/3pc across fitted Streaks, Hardware, and Brain Chips) and the 10 named cross-item synergies |
 | `index.ts` | The kill flow: counters, ladder, style gate, assists, frame update, reset |
 | `perks.ts` | Activation, countdowns, stacking, the one writer of `weapons.modifiers` and `player.modifiers`, grade choice |
 | `counters.ts` | `TimeWindow` (sliding) and `Combo` (gap-based) |
@@ -31,42 +34,73 @@
 
 ## Implants
 
-`docs/proposals/implants.md` is the design. Built 2026-11-15:
+`docs/proposals/implants.md` is the v1 design (built 2026-11-15); `docs/proposals/implants-v2.md` is the v2 overhaul:
 
-- **Core, always on:** SLOWMO, Adrenaline, Geneva Suggestion (`CORE`).
-- **Implants, one a class:** Gun (Blood Thirst, Hellfire, Berserk), Kill (Butcher, Chain Reaction, Chain Storm), Move (Skyfall, Overdrive).
-  Progression grants an implant's perk only when it is fitted (`Loadout.allows`, checked in `tryGrant` in `index.ts`). The lab's
-  perk buttons and `progression.grant()` still grant anything.
-- **Slots:** 1 open, 2 for 1,500 after wave 5, 3 for 3,000 after wave 12 (`SLOT_WARES`). Every run starts on the default: the core
-  and Blood Thirst in slot 1 (`Progression.reset` calls `loadout.reset()`). Purchases last one run.
-- **Rearm:** 30 s after any implant's effect ends (`CAPS.rearm`; the style perks had it already). Blood Thirst's and Hellfire's
-  windows now clear when they fire, and Berserk's and Chain Storm's combo rung moves on even while the perk runs. Before, all four
-  re-armed on the first kill after they ended, which in a swarm meant always on.
+- **Core, always on:** Adrenaline and Geneva Suggestion (`CORE`). **SLOWMO** was moved out of `CORE` into a 0-credit Streak Implant (owned by default, unfitted at run start) so Crucible players no longer trigger unwanted slow-mo unless they deliberately fit it.
+- **Three families & 2→4 slot tracks:**
+  - **(A) Streak Implants** (`family: 'streak'`, 20 total: v1's 8 + SLOWMO + 11 new — Interrogator, Dive Bomber, Frenzy, Demolitions, Executioner, Deadeye, Reputation, Rampage, Unseen, Momentum, Squad Leader). Start with 2 slots, expand to 4 (`STREAK_SLOT_WARES`). Every Streak Implant has **Mk I / Mk II / Mk III** shop upgrades scaling duration (`1x / 1.25x / 1.5x`), effect magnitude (`1x / 1.15x / 1.3x`), and rearm cooldown (`30 s / 25 s / 20 s`). Live trigger progress (e.g. `BUTCHER 3/5`, `DEADEYE 2/3`) surfaces on the HUD via `HudState.streakProgress`.
+  - **(B) Hardware** (`family: 'hardware'`, 18 total: 15 standard including Jump Jet, Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster, Recoil Thrusters, Hydraulic Arm, Blast Lining, Steady Hand, Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic + 3 **Off-Label** units with hard downsides: Glass Jaw, Bleeder, Heavy Frame). Start with 1 slot, expand to 4 (`HARDWARE_SLOT_WARES`). Always-on passives driven by `HardwareRuntime` (`src/progression/hardware.ts`). **Steady Hand** sets `AdsZoom.holdScale` 2 and `cooldownScale` 0.75: the Shift focus zoom holds **7 s** where the rule elsewhere is 3.5 s (11.2 s on an SMG with the full stock, whose own breath is 5.6 s) and cools 1.875 s instead of 2.5 s. The owner approved the 7 s by name (2026-12-02); it is the one exception to the 3.5 s cap in `CLAUDE.md`. Test: `src/weapons/adsZoom.test.ts`.
+  - **(C) Brain Chips** (`family: 'chip'`, 15 total in `src/contracts/chips.ts` + `sonar.ts` + `tag.ts` + `scramble.ts` + `chipsTactical.ts` + `chipsCombat.ts`). **Thermal** (`thermal`, 1,900 cr, wave 5, Vernier) is kept and redesigned as a toggleable "superior Sonar" reusing `src/vehicles/vision.ts` (`highlightEnemyVision` + `EnemyBracketPool` / `.gn-tag` brackets) with zero black-hot full-screen grade and the same red-alive / grey-dead ragdoll readout as Sonar (no save migration needed). Also includes Sonar (upgraded with 3-bucket dead-or-alive readout: **CYAN** standing, **RED** downed/ragdolled alive/rising, **GREY** dead corpses capped at 32), Focus, Gun Kata, **Tag** (15 s visor, 0.5 s crosshair lock ring, persistent through-wall HP/armour-plate/weak-spot telemetry, +50% kill credits, shared in co-op), **Scramble** (random unpredictable infantry/tank/aircraft hijacks with violet cranial halo + subtitle-only unhinged lines + `scramble:triggered` squad-radio hook), Decoy, Bloodhound, Cook Off, Dread, Strafing Run, Phase, Bulwark, Blink, and Uplink. Start with 2 slots, expand to 4 (`CHIP_SLOT_WARES`). Chips recharge faster by matching playstyle (e.g. Tag from headshots, Scramble from executions, Decoy from dashing past enemies).
+- **Decoy and Bulwark in a fight (single player; `src/core/targets.ts`).** Both hang registries on `ctx` (`ctx.decoys`, `ctx.shields`), made by the chips. **Decoy:** a hologram (180 HP, `CHIPS.decoy.duration` = 10 s) is a `DecoyTarget`; `EnemyManager.updateEnemyAs` asks `ctx.decoys.pick(e.position)` for every enemy within 22 m and, if one answers, sets `focusTarget` for that enemy's whole turn: `w.player` and `w.ctx.player` are the hologram's stand-in, so perception, aim, movement, melee and gunfire all use it (line of sight via `Director.hasSight`, soldiers' senses and squad thinking through `focus()`, ground vehicles through `VehicleSystem.quarry`). Contact bumps (`touch`), suppression and flashbangs still use the real player, and a chasing enemy is never "stranded" (the path field is to the real player). Rounds that meet it (projectile sweep, `Combat.enemyRay`, enemy blasts, homing missiles) hurt it, not the player. It ends at 0 HP or time; `DecoyChip.spawnAt(pos, yaw, volatile, { owner, hp, duration })` is the one entry a co-op host uses for a guest's cast. With no line of sight a chaser follows the flow field (to the real player) until it sees the hologram; in co-op it paths to the hologram instead (`Targeting.steer`), its melee tests the hologram alone (`everyPlayer`) and soldiers who were aiming at a friend aim at it. **In co-op a guest's Decoy, Bulwark and Dread run on the host** (the host validates place and rate, clamps HP and time, owns the hologram or wall as that guest's; Dread is -55 morale within 26 m of the guest, 35% wider with Compliance 2pc), and every screen draws the hologram and wall the host says stand: `docs/notes/coop.md`, "Brain chips a guest casts that run on the host". **Bulwark:** `BulwarkChip` is a `ShotShield`; an enemy projectile, grenade or hitscan ray crossing a live wall from its front stops 0.12 m in front of the face (rockets and grenades go off there), the wall pays the round's damage (and the chip recharges 1 s per 40), and an enemy blast reaching the player through a wall is absorbed whole, no shove. The player's own fire passes. `BulwarkChip.placeAt(pos, yaw, hp, duration, owner)` is the co-op entry (one wall per owner). Tests: `src/enemies/decoy.test.ts`, `src/contracts/bulwarkFire.test.ts`; proof `tools/scripts/decoy-live.mjs`.
+- **Concordat Relay 2pc is live on Sonar and Uplink:** `applyConcordatSonar` (`contracts/chipsTactical.ts`, re-read twice a second from `contracts/index.ts`) sets `Sonar.rangeScale` 1.35 (ring reach 85 m to 115 m on the Outpost map, same sweep time so it also moves faster) and `Sonar.cooldownCut` 2 s (8 to 6, the few-enemies 3 to 1; `SONAR.minCooldown` 1 s). The Uplink pulse radius is 24 m x 1.35 and teammates receive the sender's radius. In co-op the SLOWMO team slow-mo lasts the perk's Mk length (5 / 6.25 / 7.5 s plus 0.25 s): the clock asks `progression.perkSeconds`, and the host clamps any request to `SLOW.slowmo.cap` (7.75 s).
+- **9 Maker Sets & 10 Cross-Item Synergies:** Every Streak, Hardware unit, and Brain Chip belongs to one of 9 Galactic Council suppliers (`MAKERS`: Aetherlift, Abattoir, Kiln, Vernier, Compliance, Rampart, Nullform, Kinesis, Concordat). Fitting 2 or 3 pieces from the same maker activates set bonuses; 10 named cross-item pairs (e.g. Decoy + Blast Boots = Volatile Hologram, Tag + Deadeye = Rail Through Walls, Scramble + Interrogator = Viral Broadcast) are resolved in `synergies.ts` and executed in `streaksV2.ts`, `hardware.ts` and `contracts/chipsTactical.ts` / `chipsCombat.ts`.
+- **Rearm & Caps:** 30 s base rearm (`CAPS.rearm`, trimmed by Mk II/III). Global caps stay hard: damage `6x`, fire rate `2x`, pellets `2x`, speed `3.5x`, exploding-bullet blasts `6/frame` (shared by Hellfire and Strafing Run), Cook Off staggered max 12/cast.
+- **Rearm history:** before implants, Blood Thirst, Hellfire, Berserk and Chain Storm all re-armed on the first kill after they
+  ended, which in a swarm meant always on. Blood Thirst's and Hellfire's windows now clear when they fire, and Berserk's and Chain
+  Storm's combo rung moves on even while the perk runs.
 - **Berserk, toned:** invulnerable, dual SMGs and bottomless as before; 2x damage (was 5x), 1.5x fire rate (3x), 1.4x speed (2x),
-  no extra pellets (3x).
-- **One capsule at a time:** a new capsule ends the one running, silently (`PerkRunner.grant`). Frost Nova is one-shot and ends
-  nothing.
+  no extra pellets (3x) (`STACK` in `data.ts`; `?implants=0` keeps the old numbers).
+- **One capsule at a time:** a new capsule ends the one running, silently (`PerkRunner.grant`). Frost Nova is one-shot and ends nothing.
 - **Bullet blasts:** at most 6 Hellfire bullet blasts a frame (`Combat.bulletBlast`). Past that a round hits as a plain one at
   Hellfire's 1.25x. The stake's exploding round is a projectile and is not counted.
+- The HUD's combo ladder shows Berserk and Chain Storm only when fitted (`rungShown`, `ui/hud/combo.ts`).
 - **Taking one off** (shop or lab) ends its effect silently; putting one on clears its kill window (`loadoutChanged`).
-- **The look:** each implant is a part on the contractor (`src/characters/implants.ts`): Gun on the left forearm, Kill a visor,
-  Move on both shins, the core a spine. `dressBody` dresses the baked contractor (the menu's, from `lastWorn()`; the shop's studio,
-  `ui/backdrop/bodystage.ts`), and `wearOnViewmodel` puts the Gun part on the first-person left arm whenever the loadout changes.
-  Sandbox: `/?sandbox=implants&fit=hellfire,butcher&preview=skyfall&yaw=0.5`.
-- The HUD's combo ladder shows Berserk and Chain Storm only when fitted (`rungShown`).
-- **Jump Jet** (Move, 1800, after wave 6; Endless Humans after wave 3) is the one implant that is not a perk: always on while
-  fitted, `loadoutChanged` sets `player.jumpJet`. In place of the double jump, jump pressed again in the air, or held 0.22 s
-  from a jump, burns a back-mounted jet (`jetForces` and `updateJet` in `player/Player.ts`, numbers `jet*` in `player/tuning.ts`):
-  3 s of fuel, a climb at up to 7 m/s that fades to a hover over 1.6 s of burn since the ground (about 6 m up), extra air control
-  to 10 m/s. Let go and it coasts. It refills 2 s after the last burn, full in 3 s; on the ground 0.5 s, full in 1.2 s. A wall
-  run, climb, cling, dash, slam, mantle or vault takes over from it, and with jump still held it burns again once they end. The
-  HUD's tach shows the tank beside the dash pips. Sound `flame_loop` at 1.3 (the Frame's jets at 0.55), `flame_ignite`,
-  `flame_stop`; flames `fx.jet`. Co-op sends it as the `jet` pose, and friends draw the flames from the back. The part is a
-  twin-cell pack on the chest bone, slotted so the core's spine shows; the studio turns him round for it (`back` view).
-- **Bought** in the Crucible's and Endless Humans' supply-pod shop, on Procurement's Implants page (`implantOffers` in
-  `contracts/shop/rules.ts`, `CrucibleShop.buy`), and at Outpost Defense's Infirmary (`contracts/defense/economy.ts`).
-- `?implants=0` (dev) is the old game: every perk earnable, the old Berserk, no caps and no rearm on the four above.
-- Lab: an IMPLANTS section with a row an implant: grant it, or fit it (opening every slot; the class rule still holds) or take it off.
+- **The look:** each implant/hardware unit maps to an anatomical mount on the contractor (`src/characters/implants.ts`: forearm, visor, shins, chest, back, spine, shoulder, boots) and is dressed on the baked contractor (`BodyStage` studio in Procurement) and first-person viewmodel (`wearOnViewmodel`).
+- **Jump Jet** (now in Hardware, 1800, after wave 6; Endless Humans after wave 3): always on while fitted, `loadoutChanged` sets `player.jumpJet`. In place of the double jump, jump pressed again in the air, or held 0.22 s from a jump, burns a back-mounted jet (`jetForces` and `updateJet` in `player/Player.ts`, numbers `jet*` in `player/tuning.ts`): 3 s of fuel, climb at up to 7 m/s fading to hover over 1.6 s, extra air control to 10 m/s. Let go and it coasts. It refills 2 s after the last burn, full in 3 s; on the ground 0.5 s, full in 1.2 s. A wall run, climb, cling, dash, slam, mantle or vault takes over from it, and with jump still held it burns again once they end. The HUD's tach shows the tank beside the dash pips. Sound `flame_loop` at 1.3 (the Frame's jets at 0.55), `flame_ignite`, `flame_stop`; flames `fx.jet`. Co-op sends it as the `jet` pose, and friends draw the back flames. The part is a twin-cell pack on the chest bone, slotted so the core's spine shows; the studio turns him round for it (`back` view).
+- **Procurement, Infirmary & Lab:** Procurement exposes dedicated **Streak Implants**, **Hardware**, and **Brain Chips** tabs (alongside Weapons, Mods, and Frame), with Maker Set pills, Mk II/III upgrade rows, Off-Label downside callouts, and `lockWave` keeping every unlock reachable by the break after wave 9 in Endless Humans. Outpost Defense's Infirmary (`contracts/defense/economy.ts`) and the Lab (`src/lab/implants.ts`) expose all 3 families and Mk tier upgrades.
+- **Co-op replication:** `src/net/world/implants.ts` (`SharedImplants`, `REMOTE_CHIPS`, `REMOTE_IMPLANTS`, `IMPLANT_WIRE = { implant: 'fact' }`) replicates Tag (no-echo `shared=true`), Scramble outcomes/subtitles/halos, Decoy holograms, Bulwark shields, Blink warp bursts, and Uplink/Squad Leader team chip-charge pulses with host validation and 120 ms rate-limiting. `slowmo` and `focus` continue through host-authoritative `SlowBoard` (`src/net/world/slow.ts`, `clock.ts`) with the mandatory `"X used Y"` team notice.
+- `?implants=0` (dev) keeps the old perk-ladder mode for A/B comparison: every perk earnable, the old Berserk, no caps and no rearm.
+- Sandbox: `/?sandbox=implants&fit=hellfire,butcher&preview=skyfall&yaw=0.5`.
+- **Scramble's kills are the caster's.** Everything a Scrambled unit does (its suicide, the squadmates it shoots, an allied tank's
+  shells, a kamikaze) is damage source `scramble_*`, which the co-op credit table counts as the player's own (`PLAYER_MADE` in
+  `net/world/credit.ts`). A guest's Scramble is a request: the guest draws the halo and line on its copy only, and sends
+  `{ t: 'implant', kind: 'scramble' }`; the host checks the target (alive, hostile, not a scripted NPC, not a prisoner) and the
+  outcome, then runs it on its own enemy under `creditAs(guest)` (`ScrambleChip.applyRemote`), so kills, pay and score go to the
+  guest, and relays it for the others to draw. The host's own cast credits the host. Solo, every Scramble kill is the player's.
+  Bosses take a heavy hit from the suicide outcomes (`bossHit`), never their end. At most 8 scrambles at once
+  (`SCRAMBLE_MAX_ACTIVE`); enemy and vehicle uids are kept apart (a vehicle's key is minus its uid). Tags and scrambles are
+  stepped every frame by `Contracts.update`, fitted or not, so a teammate's show on a screen without the chip.
+- **Scramble moves and shoots like the rest of the game** (`contracts/scrambleWalk.ts`, `enemies/vehicles/`). Infantry: Scramble
+  never writes a position. A Scrambled man has `scriptedNpc` set (his AI is off, `EnemyManager` still runs `updateMovement` on him),
+  and Scramble writes his goal (`mode 'point'`, `moveTarget`, `pace`) from an A* route over the nav graph (the outpost's
+  `RouteFinder`, or its own on the same graph), repathed every 0.9 s. So he goes round walls, stays on the floor, and runs the
+  normal run animation. The flow-field escapes to the player are switched off for him (`probeAt`, `flowUntil`) and given back at
+  the end. Berserk (10 s): walks the route to the nearest other enemy, stops 7 m off with a clear line (physics ray, no shooting
+  through walls), side-steps and shoots (34 per 0.55 s); the player is never a target. Wild panic (6 s): runs to a new reachable
+  spot 5 to 12 m off (route at most 2.5x the straight line) every 0.9 to 2 s, 1.3x speed. Grenade man runs the route to a mate.
+  Bailed crew spawn on the nearest walkable spot and are berserk or panic men. Machines: `vehicle_allied` and `aircraft_allied` set
+  `Vehicle.allied = { caster }` for 12 s (and `retarget()`, which drops the old aim). While set, `VehicleSystem.findGroundTarget`
+  (`by: vehicle`) returns only enemy men and enemy machines in range with a clear line (armour first for a tank), never the
+  player, a teammate or a squad ally, never another allied machine, a scripted man or a prisoner; the tank's cannon and roof gun,
+  the gunship's gun and rockets and the door gunner's minigun all fire as `team: 'player'`, source `scramble_*`, with no blast
+  push or self damage and no friendly-fire blast on the player's allies; the allied tank does not ram; a gunship ignores the
+  player's own aircraft. Co-op: `VehicleSystem.update` runs an allied machine under `creditAs(caster)`, so its rays and direct
+  hits are the guest's; a shell or rocket in flight is credited when it lands to the host (not yet carried with its owner).
+  `aircraft_kamikaze` and `vehicle_bail` are as before. Tests: `contracts/scramble.test.ts`; proof `tools/scripts/scramble-proof.mjs`.
+- **Voice Box** enlists the surrendered man the player questions (`prisoner:questioned`); it never listens to E itself, so tap
+  to question and hold to capture work as before. While enlisted (18 s, at most 3) his own AI is off and nothing targets him
+  (`scriptedNpc`, `nonHostile`, restored after). He follows the player (`stepRecruit`): in `flow` mode, the enemy nav's flow
+  field to the player, with walk and run animation, whenever the player is over 8 m off (or over 10 m while he has a target), and
+  plants (`point` mode, facing locked) inside 5 m. Every 0.3 s he looks for the nearest hostile man within 28 m with a clear
+  world ray; he turns on him (under 0.35 rad), plays `shoot`, and fires one 24 damage round every 0.65 s under the
+  `ally_recruit` source (credit as before). A shot only ever lands on that enemy, never the player. Past 14 m from the player he
+  breaks off to catch up. His mode and facing are put back on release.
+- **Hydraulic Arm fling**: the player's own melee hit (`MELEE_SRC`) calls `ctx.enemies.knockdown(enemy, dir, 18)`
+  (`EnemyManager.knockdown` -> `DamageModel.knockFlat`), the real gore knockdown a Sparta kick uses: thrown along the strike at
+  18 m/s (lighter men go further; a lift of 2.5 m/s or more), lies and rises as after a blast (about 5-7 s after a long slide).
+  A man already down takes the push on his body. A corpse gets an 18 m/s impulse (`gore.damageCorpse`, force 18 x 85). Bosses and
+  machines are not knocked (`profileOf` is null), nor a co-op guest's copy. The same call is behind `applyKnockdown`, so Blast Boots'
+  dash, Second Heart, Kinetic Plating, Slide Spikes and the hurled limb knock men down for real.
 
 ## Public API
 

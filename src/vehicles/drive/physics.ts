@@ -20,6 +20,14 @@ import { clamp, damp, dampAngle } from '../../core/math';
 import type { DriveVehicleDef, VehicleInput, VehiclePhysicsState } from './types';
 
 const GRAVITY = 26.5;
+/**
+ * How fast a ground vehicle with nobody on it loses its speed, a second (it rolls about `speed / this` metres). It was 4.5
+ * for all of them, which stopped a motorcycle from 40 m/s in 9 m: a bike the player jumps off now rolls on (67 m from top
+ * speed, 33 m from half), so one with charges on it can be sent into a crowd. Trucks roll less, a tank's tracks still bite.
+ */
+const RIDERLESS_COAST = { moto: 0.6, wheeled: 1.6, tracked: 4.5, hover: 1 } as const;
+const riderlessCoast = (def: DriveVehicleDef): number =>
+  def.category === 'moto' ? RIDERLESS_COAST.moto : def.category === 'tracked' ? RIDERLESS_COAST.tracked : RIDERLESS_COAST.wheeled;
 const WALL_PAD = 0.65;
 
 const _origin = new THREE.Vector3();
@@ -377,7 +385,7 @@ function stepGroundChassis(
     }
     vFwd = Math.max(-topRev, vFwd + accelCmd * dt);
   } else {
-    vFwd = damp(vFwd, 0, occupied ? 1.9 : 4.5, dt);
+    vFwd = damp(vFwd, 0, occupied ? 1.9 : riderlessCoast(def), dt);
   }
 
   // Steering & drift dynamics (moto gets speed-sensitive steering stabilization so it's crisp yet never twitchy at 150 km/h!).
@@ -535,7 +543,7 @@ function stepHoverBike(
   } else if (throttle < -0.02) {
     vFwd = Math.max(-def.maxReverse, vFwd + def.accel * 0.8 * throttle * dt);
   } else {
-    vFwd = damp(vFwd, 0, occupied ? 1.4 : 3.8, dt);
+    vFwd = damp(vFwd, 0, occupied ? 1.4 : RIDERLESS_COAST.hover, dt);
   }
 
   const turnMult = 0.55 + 0.45 * clamp(Math.abs(vFwd) / 14, 0, 1);

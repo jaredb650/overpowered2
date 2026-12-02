@@ -7,7 +7,7 @@
 import type { WorldContext } from './context';
 
 /** The side packet kinds. Add at the end only. */
-export const SIDE = { vehicles: 1, allies: 2, jets: 3 } as const;
+export const SIDE = { vehicles: 1, allies: 2, jets: 3, driveables: 4 } as const;
 /** Bytes of rows in one part: with the frame's head and the part's own fields it stays under the safe unreliable size (room.ts). */
 export const PART_BYTES = 900;
 const MOST_PARTS = 16;
@@ -15,7 +15,7 @@ const MOST_PARTS = 16;
 interface Part { at: number; i: number; n: number; list: unknown[] }
 
 /** Host: `rows`, stamped `at` (the host's clock, ms), to every guest. An empty list is one empty part: nothing is out now. */
-export function sendList(w: WorldContext, kind: number, at: number, rows: readonly unknown[]): number {
+export function sendList(w: WorldContext, kind: number, at: number, rows: readonly unknown[], to?: string): number {
   const groups: unknown[][] = [];
   let group: unknown[] = [], size = 0;
   for (const row of rows) {
@@ -26,7 +26,7 @@ export function sendList(w: WorldContext, kind: number, at: number, rows: readon
   }
   groups.push(group);
   const n = Math.min(MOST_PARTS, groups.length);
-  for (let i = 0; i < n; i++) w.sendSide(kind, { at, i, n, list: groups[i]! } satisfies Part);
+  for (let i = 0; i < n; i++) w.sendSide(kind, { at, i, n, list: groups[i]! } satisfies Part, to);
   return n;
 }
 

@@ -84,6 +84,8 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'metalstorm40mm'
   // Milkor MGL's Sticky Bomb 40mm conversion.
   | 'mglSticky'
+  // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
+  | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
   | 'gimletLong' | 'harrowShort' | 'harrowBrake' | 'harrowMag' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
@@ -105,12 +107,18 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Tactical rail laser sights for every rifle and shotgun (weapons/mods.ts LAM_GUNS; billhookLam above).
   | 'gimletLam' | 'harrowLam' | 'shearLam' | 'bodkinLam' | 'flailLam' | 'awlLam' | 'sabotLam' | 'shotgunLam' | 'thresherLam' | 'deuceLam'
   // Flail lightened bolt (1200 rpm MG42-class rate) and EOTech-style holographic sights.
-  | 'flailBolt' | 'flailHolo' | 'gimletHolo' | 'harrowHolo' | 'piledriverHolo';
+  | 'flailBolt' | 'flailHolo' | 'gimletHolo' | 'harrowHolo' | 'piledriverHolo'
+  // The Quiver's mods (weapons/quiverMods.ts): four warheads, three pods, the MIRV bus, two seekers, three motors, the
+  // overcharge trigger and two helix charges.
+  | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
+  | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
+  // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
 
 export type Team = 'player' | 'enemy';
 
 /** Which of a gun's shots a `weapon:fired` was, when it is not its row's one ordinary round. */
-export type FireKind = 'gun' | 'rail' | 'beam' | 'ball' | 'giant' | 'hose' | 'swing' | 'punt' | 'grab';
+export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'hose' | 'swing' | 'punt' | 'grab';
 
 /**
  * What a shot adds for the other players' screens in co-op, where weapons/watch.ts draws it from the shooter's body: which
@@ -208,6 +216,18 @@ export interface WeaponModifiers {
   tracer: TracerKind | null;
   /** Extra sample layered on each shot, e.g. 'hellfire_shot'. */
   shotLayers: string[];
+  /** Deadeye armed shot: pierces every body in a line and ignores armour. */
+  deadeyePierce?: boolean;
+  /** Multiplier on player explosion damage (Demolitions, etc.). */
+  blastDamage?: number;
+  /** Multiplier on melee swing speed (Frenzy, Abattoir 2pc). */
+  meleeSpeed?: number;
+  /** Multiplier on melee damage (Frenzy). */
+  meleeDamage?: number;
+  /** Multiplier on player weapon recoil (Recoil Thrusters, Stabilized Fire). */
+  recoilScale?: number;
+  /** Next-shot damage multiplier (Phase 3x, etc.); consumed on next weapon fire. */
+  nextShotMult?: number;
 }
 
 export interface AmmoState {
@@ -349,6 +369,8 @@ export interface PaintView {
   readonly marks: readonly MissileTarget[];
   /** How many marks the salvo can carry. */
   readonly max: number;
+  /** 0..1 Quiver Overcharge progress while holding past full lock. */
+  readonly overcharge?: number;
 }
 
 /**
@@ -530,6 +552,8 @@ export interface ExplosionSpec {
   selfDamage?: number;
   /** Launches the player when inside. Enables rocket jumping. */
   playerPush?: number;
+  /** Host-resolved shot by a guest. Apply the blast's self damage and push to its owner. */
+  remoteSelf?: string;
   /** Surface normal at the blast, for the scorch mark. Without it the floor below is used. */
   normal?: THREE.Vector3;
   /** Multiplies particle counts and sizes. */
@@ -552,6 +576,8 @@ export interface ExplosionSpec {
   cosmetic?: boolean;
   /** Co-op: every other screen flies its own copy of what made this blast and draws it there, so it is not sent as a `boom`. */
   mirrored?: boolean;
+  /** Reaches through cover (Quiver Braid charge breaching blast). */
+  ignoresCover?: boolean;
 }
 
 /**
@@ -591,6 +617,8 @@ export interface ProjectileSpec {
   killStop?: number;
   /** Flames only: the caller draws the fire with fx.flame itself. */
   silent?: boolean;
+  /** The Kiln's napalm only: which stream it is, fuel and nozzle (weapons/kilnMods.ts `STREAMS`). Unset is the plain one. */
+  kiln?: number;
   /** Co-op: a copy of a projectile another browser owns. It flies and draws; it hurts nothing and never explodes. */
   cosmetic?: boolean;
   /** Penetration budget, as on ShotSpec. A round with any goes through walls and bodies until it is spent. */
@@ -641,6 +669,8 @@ export interface ProjectileSpec {
   tag?: number;
   /** Milkor MGL sticky bomb: adheres to world geometry or struck enemies and awaits manual/swap detonation. */
   sticky?: boolean;
+  /** Lance plasma ball mod: 'arc' zaps nearby enemies in flight; 'implosion' opens a gravity vortex on impact. */
+  lanceMod?: 'arc' | 'implosion';
   /** Modeled aerial gravity bomb (Mk-82 / Mk-84 HE or BLU-27 napalm canister) with positional falling whistle. */
   bomb?: boolean;
   /** Incendiary BLU-27 napalm warhead: spreads a wide carpet of persistent burning napalm patches on impact. */
@@ -649,6 +679,8 @@ export interface ProjectileSpec {
   chute?: boolean;
   /** Bodkin OICW 20mm smart grenade: programmed mid-air detonation distance in metres (0/unset = explode on impact). */
   airburstDist?: number;
+  /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */
+  quiver?: import('../weapons/quiverMods').QuiverRound;
 }
 
 export interface CombatSystem extends GameSystem {
@@ -727,6 +759,11 @@ export interface EnemyInstance {
   frozen: number;
   /** Seconds left of burning. */
   burning: number;
+  /**
+   * Times as fast his fire runs while he burns: 1, or thermite's (weapons/kilnMods.ts `KILN_MODS.thermite.burnRate`). The
+   * char, the burn damage and the burning through all go by it; back to 1 when the fire is out. Unset is 1.
+   */
+  burnRate?: number;
   /** Sparks where anything else would bleed. */
   readonly machine: boolean;
   /** World time an exploding bolt stuck in him goes off, while it is in him. He runs to his friends. */
@@ -875,6 +912,8 @@ export interface EnemySystem extends GameSystem {
   raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
+  /** Knocks a living man flat along `dir` at `speed` m/s; he lies and gets up as after a blast. False for a boss, machine or held body. */
+  knockdown?(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean;
   /**
    * The one place a weapon, call-in or perk sets an enemy alight (`burn`: at least `seconds` more), freezes it (`freeze`: for
    * `seconds`) or leaves a live bolt in it (`bolt`: its fuse). A co-op guest's goes to the host as a claim.
@@ -901,7 +940,10 @@ export interface WaveSystem extends GameSystem {
 
 export type PerkId =
   | 'bloodthirst' | 'hellfire' | 'berserk' | 'adrenaline' | 'slowmo'
-  | 'chainStorm' | 'butcher' | 'skyfall' | 'chainReaction' | 'overdrive' | 'geneva';
+  | 'chainStorm' | 'butcher' | 'skyfall' | 'chainReaction' | 'overdrive' | 'geneva'
+  // Implants v2 streak implants (docs/proposals/implants-v2.md)
+  | 'interrogator' | 'diveBomber' | 'frenzy' | 'demolitions' | 'executioner'
+  | 'deadeye' | 'reputation' | 'rampage' | 'unseen' | 'momentum' | 'squadLeader';
 
 export type CallInId = 'airstrike' | 'warthog' | 'doorGunner' | 'sentry' | 'attackChopper' | 'orbital' | 'ac130' | 'frame' | 'blackSun' | 'nuke';
 
@@ -920,6 +962,19 @@ export interface ActiveEffect {
   stacks: number;
 }
 
+/** Live trigger progress for a fitted Streak Implant, shown on the HUD (e.g. "BUTCHER 3/5"). */
+export interface StreakProgress {
+  id: PerkId;
+  label: string;
+  color: string;
+  /** Current count toward activation. */
+  current: number;
+  /** Target count required to trigger. */
+  need: number;
+  /** Seconds left on rearm cooldown, or 0 when ready. */
+  rearming: number;
+}
+
 export interface ProgressionSystem extends GameSystem {
   readonly score: number;
   readonly kills: number;
@@ -932,10 +987,14 @@ export interface ProgressionSystem extends GameSystem {
   /** Current score multiplier. */
   readonly multiplier: number;
   readonly effects: readonly ActiveEffect[];
+  /** Live trigger progress pills for fitted streak implants (non-zero progress or rearming). */
+  readonly streakProgress?: readonly StreakProgress[];
   readonly callIns: ReadonlySet<CallInId>;
   /** Set while the player is choosing a strike position. */
   readonly targeting: CallInId | null;
   isActive(id: PerkId | PowerupId): boolean;
+  /** How long a perk runs for this player, seconds, at the Mk tier of its implant. */
+  perkSeconds?(id: PerkId | PowerupId): number;
   /** Forces a perk on, for tests and debug. */
   grant(id: PerkId | PowerupId): void;
   grantCallIn(id: CallInId): void;

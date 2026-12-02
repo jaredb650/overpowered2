@@ -106,6 +106,7 @@ const tapChip = async (page, sleep) => {
     const { ctx, game } = window.__op2, chips = ctx.contracts.chips;
     if (game.state !== 'playing') game.setState('playing');
     if (!chips.rack.fitted.includes('focus')) chips.rack.fit('focus', true);
+    chips.select('focus');
     ctx.input.simulate('sonar', true);
     return performance.timeOrigin + performance.now();
   });
@@ -114,7 +115,7 @@ const tapChip = async (page, sleep) => {
   return at;
 };
 const grant = (page, id) => page.evaluate(id => { window.__op2.ctx.progression.grant(id); return performance.timeOrigin + performance.now(); }, id);
-const fillFocus = page => page.evaluate(() => { const chips = window.__op2.ctx.contracts.chips; chips.rack.fit('focus', true); chips.meter = 1; chips.rest = 0; });
+const fillFocus = page => page.evaluate(() => { const chips = window.__op2.ctx.contracts.chips; chips.rack.fit('focus', true); chips.select('focus'); chips.meter = 1; chips.rest = 0; });
 const fillBudget = host => host.evaluate(() => { window.__op2.ctx.coop.world.slowBoard.bank = 12; });
 
 export default async function (host, { sleep, outDir }) {

@@ -737,6 +737,9 @@ const gunShots: SoundDef[] = [
   // The Gimlet (the owner's, 2026-11-15): punchy carbine report; through its can ~3.7 dB under bare, with less room.
   shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.206, { send: 0.2 }),
   shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.21, 0.118, { send: 0.08 }),
+  // The Shear AN-94 hyperburst rifle (owner, 2026-11-27, ShearShot.wav): sharp 1,800 RPM pulse crack between Gimlet and Harrow
+  // (raised with every other gun shot from 0.16, 2026-12-02).
+  shot('shear_shot', 'guns/shear_shot.mp3', 'gun', 0.325, 0.2602, { send: 0.2, perFrame: 2 }),
   // The Bodkin flechette rifle (2026-11-27, local SA3 Medium hybrid + subtle hall tail): beefy bullpup punch + supersonic flechette whip shine.
   shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.36, 0.310, { send: 0.2 }),
   // The Autoraffica (the owner's, 2026-11-16): a suppressed pistol fired three at a time, so under the suppressed SMG.

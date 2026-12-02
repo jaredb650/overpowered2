@@ -442,9 +442,9 @@ export class BankRun {
     this.fastRopeView.roll = 0;
     this.ctx.camera.setSeat(this.fastRopeView);
 
-    if (this.ctx.audio.has('chopper_rotor_loop')) {
+    if (this.ctx.audio.has('heli_rotor_loop')) {
       this.fastRopeLoop?.stop();
-      this.fastRopeLoop = this.ctx.audio.startLoop('chopper_rotor_loop', { volume: 0.45, pitch: 1.0 });
+      this.fastRopeLoop = this.ctx.audio.startLoop('heli_rotor_loop', { volume: 0.45, pitch: 1.0 });
     }
   }
 
@@ -532,8 +532,8 @@ export class BankRun {
     heli.root.add(ropes);
 
     let loop: LoopHandle | null = null;
-    if (this.ctx.audio.has('chopper_rotor_loop')) {
-      loop = this.ctx.audio.startLoop('chopper_rotor_loop', {
+    if (this.ctx.audio.has('heli_rotor_loop')) {
+      loop = this.ctx.audio.startLoop('heli_rotor_loop', {
         position: heli.root.position,
         volume: 0.36,
         pitch: 1.06,

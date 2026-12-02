@@ -19,6 +19,8 @@ const PLASMA_FIRE: FirePalette = { outer: hot(0x1140ff, 1.1), mid: hot(0x22aaff,
 const ENEMY_FIRE: FirePalette = { outer: hot(0xee0030, 1.1), mid: hot(0xff2060, 1.15), inner: hot(0xffa0c0, 2.6), glow: hot(0xff1044, 0.3) };
 const WHITE_FIRE: FirePalette = { outer: hot(0x8899aa, 0.9), mid: hot(0xccddee, 1.2), inner: hot(0xffffff, 3), glow: hot(0xbfd8ff, 0.24) };
 const ACID_FIRE: FirePalette = { outer: hot(0x1db814, 1.1), mid: hot(0x55ff22, 1.35), inner: hot(0xd8ff78, 2.4), glow: hot(0x38e818, 0.42) };
+const COMBO_FIRE: FirePalette = { outer: hot(0x00d48a, 1.3), mid: hot(0x38f2ff, 1.6), inner: hot(0xffffff, 3.8), glow: hot(0x1effcc, 0.55) };
+const COMBO_EMERALD = hot(0x22ffaa, 1.35);
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
@@ -193,6 +195,32 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     light: 0x66ccff,
     lightGain: 0.75,
     flash: hot(0xdff4ff, 26),
+  },
+  // Lance beam + flying plasma ball combo. Its body of light (core, shock shells, floor ring) is lanceNova.ts; this is the
+  // plasma fire that fills the blast and lingers, the spark streaks and the floor dust. No chips: square chips by the
+  // hundred read as confetti (2026-12-02), and its orange debris was off its colour.
+  lanceCombo: {
+    ...ROCKET,
+    base: 16,
+    chips: [],
+    hellfire: false,
+    shockReach: 1.0,
+    shockLife: 0.34,
+    shockCut: 0.6,
+    sparks: 150,
+    sparkColor: COMBO_EMERALD,
+    fire: COMBO_FIRE,
+    fireScale: 0.36,
+    fireLife: 3.2,
+    lingerFlames: 26,
+    smoke: 0,
+    debris: 0,
+    dust: true,
+    scorch: 0.52,
+    embers: 0,
+    light: 0x44ffee,
+    lightGain: 2.4,
+    flash: hot(0xe6ffff, 34),
   },
   enemy: {
     ...ROCKET,

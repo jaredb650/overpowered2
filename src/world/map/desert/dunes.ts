@@ -219,6 +219,7 @@ export function sandstoneMesa(
   h: number,
   yaw = 0,
   collide = true,
+  fit = false,
 ): void {
   const g = k.geo;
   k.push(x, 0, z, yaw);
@@ -231,7 +232,20 @@ export function sandstoneMesa(
   g.bevel(-rx * 0.04, h * 0.90, rz * 0.03, rx * 0.62, h * 0.14, rz * 0.60, Math.min(rx, rz) * 0.12);
   g.tint(1);
 
-  if (collide) {
+  if (collide && fit) {
+    // Solid where it is drawn: one box per drawn tier, the base at its full footprint (the default box below
+    // is 15 % short of the base, which lets bodies stand inside the lowest tier).
+    k.noClimb(() => {
+      k.collide(0, h * 0.22, 0, rx, h * 0.22, rz, 'concrete');
+      k.collide(rx * 0.05, h * 0.68, -rz * 0.04, rx * 0.78, h * 0.24, rz * 0.78, 'concrete');
+      k.collide(-rx * 0.04, h * 0.98, rz * 0.03, rx * 0.62, h * 0.06, rz * 0.6, 'concrete');
+    });
+    const c = Math.abs(Math.cos(yaw));
+    const s = Math.abs(Math.sin(yaw));
+    const ex = rx * c + rz * s;
+    const ez = rx * s + rz * c;
+    spec.plan?.blocks.push({ x0: x - ex, z0: z - ez, x1: x + ex, z1: z + ez });
+  } else if (collide) {
     k.noClimb(() => k.collide(0, h * 0.5, 0, rx * 0.85, h * 0.5, rz * 0.85, 'concrete'));
     const c = Math.abs(Math.cos(yaw));
     const s = Math.abs(Math.sin(yaw));

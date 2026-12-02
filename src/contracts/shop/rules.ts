@@ -3,8 +3,12 @@
  * sold, at what price, and why a row cannot be had now. No three.js and no ctx. index.ts takes the snapshot and carries out.
  */
 import type { ModId, WeaponId } from '../../core/gameplay';
-import { IMPLANTS, IMPLANT_ORDER, SLOT_WARES, type ImplantId } from '../../progression/implants';
-import { CHIPS, CHIP_ORDER, CHIP_SLOT, type ChipId } from '../chips';
+import {
+  HARDWARE_ORDER, HARDWARE_SLOT_WARES, HARDWARE_START_SLOTS, IMPLANTS, STREAK_ORDER,
+  STREAK_SLOT_WARES, STREAK_START_SLOTS, upgradePrice, upgradeWave,
+  type ImplantFamily, type ImplantId, type StreakTier,
+} from '../../progression/implants';
+import { CHIPS, CHIP_ORDER, CHIP_SLOT_WARES, CHIP_START_SLOTS, type ChipId } from '../chips';
 import { inPlay } from '../../weapons/families';
 import { MODS, MOD_ORDER } from '../../weapons/mods';
 import { keepsAGun } from '../../weapons/handover';
@@ -16,10 +20,12 @@ const released = (w: Ware): Ware => ({ ...w, wave: lockWave(ACTIVE.def.id, w.wav
 
 export type ShopAct =
   | { kind: 'weapon'; id: WeaponId } | { kind: 'mod'; id: ModId }
-  /** An implant (progression/implants.ts), and an implant slot by its number, 2 or 3. */
-  | { kind: 'implant'; id: ImplantId } | { kind: 'slot'; id: number }
-  /** A brain chip (contracts/chips.ts), and the second chip slot. */
-  | { kind: 'chip'; id: ChipId } | { kind: 'chipSlot'; id: 2 }
+  /** A Streak or Hardware implant, a Mk II/III Streak upgrade, or a Streak/Hardware slot unlock. */
+  | { kind: 'implant'; id: ImplantId }
+  | { kind: 'upgrade'; id: ImplantId }
+  | { kind: 'slot'; id: number; family?: ImplantFamily }
+  /** A brain chip (contracts/chips.ts), or chip slot 3 / 4. */
+  | { kind: 'chip'; id: ChipId } | { kind: 'chipSlot'; id: number }
   /** Resupply at the pod: ammunition, health or armour, as often as it is wanted. */
   | { kind: 'supply'; id: SupplyId };
 
@@ -32,10 +38,12 @@ export interface ShopView {
   owned: ReadonlySet<WeaponId>;
   mods: ReadonlySet<ModId>;
   fitted: ReadonlySet<ModId>;
-  /** Implants bought this run, fitted now, and the slots open. */
+  /** Implants bought this run, fitted now, Streak slots open, Hardware slots open, and Streak Mk tiers. */
   implants: ReadonlySet<ImplantId>;
   implantsFitted: ReadonlySet<ImplantId>;
   slots: number;
+  hardwareSlots?: number;
+  implantTiers?: ReadonlyMap<ImplantId, StreakTier>;
   /** Brain chips bought this run, fitted now in slot order, and the chip slots open. */
   chips: ReadonlySet<ChipId>;
   chipsFitted: readonly ChipId[];
@@ -49,18 +57,21 @@ export interface ShopView {
 export interface ShopOffer {
   act: ShopAct;
   ware: Ware;
-  /** Owned already: a weapon in hand, or a mod bought (then the row fits or takes it off). */
+  /** Owned already: a weapon in hand, or a mod/implant/chip bought (then the row fits or takes it off). */
   owned: boolean;
-  /** A mod, fitted now. */
+  /** A mod/implant/chip fitted now. */
   fitted: boolean;
   /** Shut until this wave has been cleared: the lock the menu shows. */
   locked: boolean;
   /** Why the row does nothing now, or null. */
   why: string | null;
-  /** An implant: the one of its class fitted now, which Enter takes off to fit this one. */
+  /** An implant: the fitted implant sharing its exclusiveGroup, which fitting replaces. */
   replaces?: ImplantId | null;
   /** A chip: the one in the last slot, which fitting this takes out when every slot is full. */
   replacesChip?: ChipId | null;
+  /** Current Mk tier (1..3) on a streak implant, or target tier (2..3) on an upgrade row. */
+  tier?: StreakTier;
+  upgradeTo?: 2 | 3;
   /** A gun owned: what selling it back pays, and why it cannot be sold now, or null. */
   refund?: number;
   sell?: string | null;
@@ -121,46 +132,88 @@ export function modOffers(v: ShopView): ShopOffer[] {
   });
 }
 
-/**
- * The two slots for sale, then every implant by class (docs/proposals/implants.md). A slot is bought in order. An implant bought is
- * fitted or taken off with the same row, free; one of a class already fitted takes that one's place; a new class needs a free slot.
- */
-export function implantOffers(v: ShopView): ShopOffer[] {
+function familyImplantOffers(v: ShopView, family: ImplantFamily): ShopOffer[] {
+  const slotWares = family === 'hardware' ? HARDWARE_SLOT_WARES : STREAK_SLOT_WARES;
+  const startSlots = family === 'hardware' ? HARDWARE_START_SLOTS : STREAK_START_SLOTS;
+  const openSlots = family === 'hardware' ? (v.hardwareSlots ?? HARDWARE_START_SLOTS) : v.slots;
+  const order = family === 'hardware' ? HARDWARE_ORDER : STREAK_ORDER;
+
+  let fittedCount = 0;
+  for (const f of v.implantsFitted) if (IMPLANTS[f]?.family === family) fittedCount++;
+
   const slots: ShopOffer[] = [];
-  for (let n = 2; n <= SLOT_WARES.length; n++) {
-    const ware = released(SLOT_WARES[n - 1]!);
-    const owned = v.slots >= n;
+  for (let n = startSlots + 1; n <= slotWares.length; n++) {
+    const ware = released(slotWares[n - 1]!);
+    const owned = openSlots >= n;
     const locked = !owned && lockOf(ware, v);
-    const why = owned ? 'Open' : locked ? lockLine(ware) : v.slots < n - 1 ? `Open slot ${n - 1} first` : between(v) ?? afford(ware.price, v);
-    slots.push({ act: { kind: 'slot', id: n }, ware, owned, fitted: false, locked, why });
+    const why = owned ? 'Open' : locked ? lockLine(ware) : openSlots < n - 1 ? `Open slot ${n - 1} first` : between(v) ?? afford(ware.price, v);
+    slots.push({ act: { kind: 'slot', id: n, family }, ware, owned, fitted: false, locked, why });
   }
-  const implants = IMPLANT_ORDER.map((id): ShopOffer => {
+
+  const items: ShopOffer[] = [];
+  const upgrades: ShopOffer[] = [];
+  for (const id of order) {
     const d = IMPLANTS[id];
     const ware = released({ price: d.price, wave: d.wave, lore: d.lore });
     const owned = v.implants.has(id);
     const fitted = v.implantsFitted.has(id);
     const locked = !owned && lockOf(ware, v);
     let replaces: ImplantId | null = null;
-    for (const f of v.implantsFitted) if (f !== id && IMPLANTS[f].class === d.class) replaces = f;
-    const full = !fitted && !replaces && v.implantsFitted.size >= v.slots;
+    if (d.exclusiveGroup) {
+      for (const f of v.implantsFitted) if (f !== id && IMPLANTS[f]?.exclusiveGroup === d.exclusiveGroup) replaces = f;
+    }
+    const full = !fitted && !replaces && fittedCount >= openSlots;
     const why = locked ? lockLine(ware) : between(v) ?? (full ? 'No free slot' : owned ? null : afford(ware.price, v));
-    return { act: { kind: 'implant', id }, ware, owned, fitted, locked, why, replaces };
-  });
-  return [...slots, ...implants];
+    const tier: StreakTier = family === 'streak' ? (v.implantTiers?.get(id) ?? 1) : 1;
+    items.push({ act: { kind: 'implant', id }, ware, owned, fitted, locked, why, replaces, tier });
+
+    // Owned Streak Implants below Mk III expose a Mk II / Mk III upgrade row.
+    if (family === 'streak' && owned && tier < 3) {
+      const next = (tier + 1) as 2 | 3;
+      const uWare = released({
+        price: upgradePrice(id, next),
+        wave: upgradeWave(id, next),
+        lore: `Upgrades ${d.name} to Mk ${next === 2 ? 'II' : 'III'}: +${next === 2 ? 25 : 50}% duration, ${next === 2 ? 25 : 20} s rearm, +${next === 2 ? 15 : 30}% effect magnitude.`,
+      });
+      const uLocked = lockOf(uWare, v);
+      const uWhy = uLocked ? lockLine(uWare) : between(v) ?? afford(uWare.price, v);
+      upgrades.push({
+        act: { kind: 'upgrade', id }, ware: uWare, owned: false, fitted: false, locked: uLocked,
+        why: uWhy, tier, upgradeTo: next,
+      });
+    }
+  }
+  return [...slots, ...items, ...upgrades];
+}
+
+/** Streak Implants page: Streak slots 3–4, all 20 Streak Implants, and Mk II/III upgrades for owned streaks. */
+export function streakOffers(v: ShopView): ShopOffer[] {
+  return familyImplantOffers(v, 'streak');
+}
+
+/** Hardware page: Hardware slots 2–4, all 15 Hardware units, and 3 Off-Label units. */
+export function hardwareOffers(v: ShopView): ShopOffer[] {
+  return familyImplantOffers(v, 'hardware');
+}
+
+/** Combined Streak + Hardware offers (used by Outpost Defense Infirmary and legacy callers). */
+export function implantOffers(v: ShopView): ShopOffer[] {
+  return [...streakOffers(v), ...hardwareOffers(v)];
 }
 
 /**
- * The second chip slot, then the chips, under the implants on the same page. A chip bought is fitted or taken out with the same
- * row, free; with every slot full it takes the last slot's place.
+ * Brain Chips page: chip slots 3 & 4, then all 14 Brain Chips. A chip bought is fitted or taken out with the same row,
+ * free; with every slot full it takes the last slot's place.
  */
 export function chipOffers(v: ShopView): ShopOffer[] {
-  const slotWare = released(CHIP_SLOT);
-  const open = v.chipSlots >= 2;
-  const slotLocked = !open && lockOf(slotWare, v);
-  const slot: ShopOffer = {
-    act: { kind: 'chipSlot', id: 2 }, ware: slotWare, owned: open, fitted: false, locked: slotLocked,
-    why: open ? 'Open' : slotLocked ? lockLine(slotWare) : between(v) ?? afford(slotWare.price, v),
-  };
+  const slots: ShopOffer[] = [];
+  for (let n = CHIP_START_SLOTS + 1; n <= CHIP_SLOT_WARES.length; n++) {
+    const slotWare = released(CHIP_SLOT_WARES[n - 1]!);
+    const open = v.chipSlots >= n;
+    const slotLocked = !open && lockOf(slotWare, v);
+    const why = open ? 'Open' : slotLocked ? lockLine(slotWare) : v.chipSlots < n - 1 ? `Open slot ${n - 1} first` : between(v) ?? afford(slotWare.price, v);
+    slots.push({ act: { kind: 'chipSlot', id: n }, ware: slotWare, owned: open, fitted: false, locked: slotLocked, why });
+  }
   const chips = CHIP_ORDER.map((id): ShopOffer => {
     const d = CHIPS[id];
     const ware = released({ price: d.price, wave: d.wave, lore: d.lore });
@@ -171,7 +224,7 @@ export function chipOffers(v: ShopView): ShopOffer[] {
     const why = locked ? lockLine(ware) : between(v) ?? (owned ? null : afford(ware.price, v));
     return { act: { kind: 'chip', id }, ware, owned, fitted, locked, why, replacesChip };
   });
-  return [slot, ...chips];
+  return [...slots, ...chips];
 }
 
 /** Ammunition, health and armour, at the head of the weapons page. Never owned: shut only while full, or out of a break. */
@@ -187,5 +240,9 @@ export function supplyOffers(v: ShopView): ShopOffer[] {
 export function offerFor(act: ShopAct, v: ShopView): ShopOffer | undefined {
   const list = act.kind === 'supply' ? supplyOffers(v) : act.kind === 'weapon' ? weaponOffers(v) : act.kind === 'mod' ? modOffers(v)
     : act.kind === 'chip' || act.kind === 'chipSlot' ? chipOffers(v) : implantOffers(v);
-  return list.find(o => o.act.kind === act.kind && o.act.id === act.id);
+  return list.find(o => {
+    if (o.act.kind !== act.kind || o.act.id !== act.id) return false;
+    if (act.kind === 'slot' && o.act.kind === 'slot') return (o.act.family ?? 'streak') === (act.family ?? 'streak');
+    return true;
+  });
 }

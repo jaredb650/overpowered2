@@ -9,7 +9,7 @@ import type { MissileTarget, SeatPanel } from '../core/gameplay';
 import { Flag, Label, Meter, Num, Shown, div, markup, span } from '../ui/dom';
 import type { DriveVehicleId, HudViewMode } from './drive/types';
 import type { GunnerSeat, SeatRig } from './seat';
-import { VehicleVision } from './vision';
+import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
 import './gunner.css';
 
 export type GunnerTone = 'thermal' | 'door' | 'mount' | 'gunship' | 'frame' | 'vehicle';
@@ -24,7 +24,6 @@ export interface GunnerWeapon {
   selected?: boolean;
 }
 
-const MAX_TAGS = 48;
 const MAX_MARKS = 8;
 const MAX_WEAPONS = 8;
 const MAX_LEADS = 6;
@@ -169,41 +168,6 @@ const COCKPIT_OVERLAYS: Readonly<Partial<Record<DriveVehicleId, string>>> = {
 };
 
 const _p = new THREE.Vector3();
-const NONE: readonly never[] = [];
-
-class Tag {
-  readonly el: HTMLElement;
-  private shown: Shown;
-  private held: Flag;
-  private boss: Flag;
-  private x = NaN;
-  private y = NaN;
-
-  constructor() {
-    this.el = div('gn-tag');
-    this.shown = new Shown(this.el, 'block');
-    this.held = new Flag(this.el, 'held');
-    this.boss = new Flag(this.el, 'boss');
-    this.shown.set(false);
-  }
-
-  place(x: number, y: number, held: boolean, boss: boolean): void {
-    this.shown.set(true);
-    this.held.set(held);
-    this.boss.set(boss);
-    const px = Math.round(x);
-    const py = Math.round(y);
-    if (px === this.x && py === this.y) return;
-    this.x = px;
-    this.y = py;
-    this.el.style.transform = `translate3d(${px}px,${py}px,0)`;
-  }
-
-  hide(): void {
-    this.shown.set(false);
-  }
-}
-
 class Mark {
   readonly el = div('gn-mark');
   private readonly shown = new Shown(this.el, 'block');
@@ -271,7 +235,7 @@ class WeaponRow {
 
 export class GunnerHud implements SeatPanel {
   readonly el: HTMLElement;
-  private readonly tags: Tag[] = [];
+  private readonly brackets: EnemyBracketPool;
   private readonly marks: Mark[] = [];
   private readonly leads: LeadPip[] = [];
   private readonly body: HTMLElement;
@@ -363,11 +327,7 @@ export class GunnerHud implements SeatPanel {
 
   constructor(private readonly ctx: Ctx, private readonly rig: SeatRig) {
     const tags = div('gn-tags');
-    for (let i = 0; i < MAX_TAGS; i++) {
-      const tag = new Tag();
-      this.tags.push(tag);
-      tags.append(tag.el);
-    }
+    this.brackets = new EnemyBracketPool(tags, MAX_ENEMY_BRACKETS);
     this.body = div('gn-body', span('', 'YOU'));
     tags.append(this.body);
     for (let i = 0; i < MAX_MARKS; i++) {
@@ -925,18 +885,13 @@ export class GunnerHud implements SeatPanel {
   }
 
   private tagEnemies(): void {
-    const { enemies, render } = this.ctx;
-    const { prisoners } = this.rig;
-    const camera = render.camera;
-    const showBoxes = VehicleVision.enabled && this.rig.enemyVision !== false && this.rig.seat?.boxes !== false;
-    let used = 0;
-    for (const e of showBoxes ? enemies.alive : NONE) {
-      if (used >= MAX_TAGS) break;
-      _p.copy(e.center).project(camera);
-      if (_p.z > 1 || Math.abs(_p.x) > 1 || Math.abs(_p.y) > 1) continue;
-      this.tags[used++]!.place((_p.x * 0.5 + 0.5) * this.width, (0.5 - _p.y * 0.5) * this.height, prisoners.has(e.uid), e.isBoss);
-    }
-    for (let i = used; i < MAX_TAGS; i++) this.tags[i]!.hide();
+    const show = VehicleVision.enabled && this.rig.enemyVision !== false && this.rig.seat?.boxes !== false;
+    this.brackets.update(this.ctx, {
+      show,
+      width: this.width,
+      height: this.height,
+      prisoners: this.rig.prisoners,
+    });
   }
 
   private tagBody(): void {

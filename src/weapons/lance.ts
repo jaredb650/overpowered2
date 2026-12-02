@@ -1,9 +1,10 @@
 /**
- * The Lance. Right click toggles its two modes, and in each a press let go short of a full charge is a tap, a full charge
- * the big shot. Beam mode (the gun glows blue): a tap is the rail shot, through bodies and up to two walls, with a plasma
- * burst at every body it strikes; a full charge is a second of sustained beam down the aim that vaporizes what it touches
- * and sets fire to what lives. Ball mode (green): a tap is a plasma ball; a full charge is a giant slow ball that ends in a
- * plasma blast on whatever it meets, and vaporizes what that kills.
+ * The Lance. Hold R toggles its two modes (tap R reloads), and in each a press let go short of a full charge is a tap, a
+ * full charge the big shot. Beam mode (the gun glows blue): a tap is the rail shot, through bodies and up to two walls, with
+ * a plasma burst at every body it strikes; a full charge is two seconds of sustained beam down the aim that vaporizes what it
+ * touches and sets fire to what lives. Ball mode (green): a tap is a plasma ball; a full charge is a giant slow ball that
+ * ends in a plasma blast on whatever it meets, and vaporizes what that kills. Any Lance beam hitting a flying plasma ball
+ * (yours or a teammate's) triggers a massive combo plasma detonation (host-authoritative in co-op).
  *
  * Four parts. The rules of the charge are plain functions. `PlasmaChain` is the pool the rail shot's bursts wait in.
  * `Lance` is the trigger and the shots, driven by `Weapons` through the few things it needs of it (`LanceHost`), so none of
@@ -20,6 +21,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type LoopOptions, type PlayOptions } from '../core/contracts';
+import { isGuest } from '../core/coop';
 import type {
   AmmoState, EnemyInstance, ExplosionSpec, ProjectileSpec, ProjectileTrail, ShotSpec, StruckList, WeaponModifiers,
 } from '../core/gameplay';
@@ -27,6 +29,8 @@ import { clamp, rand, randomUnit, TAU } from '../core/math';
 import { orbitalMaterials } from '../progression/callins/orbital';
 import type { Combat } from './Combat';
 import { HIT_STOP, LANCE_OLD, TUNING, WEAPONS, type WeaponDef } from './data';
+import { LANCE_MODS } from './lanceMods';
+import { novaBurst, warmNova } from './lanceNova';
 
 export const LANCE_ON = !LANCE_OLD;
 
@@ -34,6 +38,10 @@ const T = TUNING.lance;
 const RAIL = T.rail;
 const BEAM = T.beam;
 const GIANT = T.giant;
+const COMBO = T.combo;
+const OC = LANCE_MODS.overcharge;
+const PRISM = LANCE_MODS.prism;
+const STORAGE = LANCE_MODS.storage;
 /** The shares of the charge it ticks at, full last. */
 export const MARKS: readonly number[] = [...T.marks, 1];
 const EPS = 1e-6;
@@ -48,7 +56,7 @@ const CRACKLE_TO = 11;
 // ---------------------------------------------------------------------------------------------
 
 export type LanceMode = 'beam' | 'ball';
-export type LanceShot = 'rail' | 'ball' | 'beam' | 'giant';
+export type LanceShot = 'rail' | 'ball' | 'beam' | 'giant' | 'overbeam';
 
 /** The last mark a charge of `level` has reached, or -1 under the first. The last mark is full. */
 export function markAt(level: number): number {
@@ -66,8 +74,13 @@ export function chargeCap(mag: number, mode: LanceMode, bottomless = false): num
 }
 
 /** The charge after the trigger has been down `held` seconds. Nothing for the length of a tap, then a line to `cap`. */
-export function chargeAfter(held: number, cap = 1): number {
-  return Math.min(cap, clamp((held - T.tapTime) / T.chargeTime));
+export function chargeAfter(held: number, cap = 1, chargeTime: number = T.chargeTime): number {
+  return Math.min(cap, clamp((held - T.tapTime) / chargeTime));
+}
+
+/** Overcharge progress (0..1) after holding past full charge (`T.tapTime + chargeTime`) with `lanceOvercharge` fitted. */
+export function overchargeAfter(held: number, chargeTime: number = T.chargeTime): number {
+  return clamp((held - T.tapTime - chargeTime) / OC.chargeTime);
 }
 
 /**
@@ -81,23 +94,35 @@ export function shotFor(mode: LanceMode, level: number, mag: number, bottomless 
 
 /**
  * How thick the beam is drawn `t` seconds in, as a share of its widths: chunky as it leaves and nearly as chunky for most of
- * the second, then running out of energy into a thin line over its last `BEAM_FADE`.
+ * its duration, then running out of energy into a thin line over its last `BEAM_FADE`.
  */
-export const beamGirth = (t: number): number => {
-  const k = clamp(t / BEAM.seconds);
+export const beamGirth = (t: number, duration: number = BEAM.seconds): number => {
+  const k = clamp(t / duration);
   const fade = clamp((k - (1 - BEAM_FADE)) / BEAM_FADE);
   return Math.max(BEAM.thin, BEAM.thick * (1 - 0.3 * k) * (1 - fade) + BEAM.thin * fade);
 };
 const BEAM_FADE = 0.15;
 
+/**
+ * Metres from the line a full beam hurts, the way it is drawn: half the white core's width (`BEAM.width` times the girth,
+ * `widthScale` for Overcharge or a Prism beam), never under `floor` (the beam's own `radius`, which only matters in its last
+ * fading tenth). A body counts when it stands this far plus its own 0.35 m from the line (`touches`). Was the fixed
+ * `radius` alone until 2026-12-02 (0.45 m stock, 0.9 m Overcharge), when the core was drawn 1.27 m and 2.47 m half-wide:
+ * troopers stood inside the drawn beam and lived.
+ */
+export const beamHurtRadius = (t: number, duration: number, widthScale: number, floor: number): number =>
+  Math.max(floor, BEAM.width * 0.5 * beamGirth(t, duration) * widthScale);
+
 /** Cells a beam `t` seconds old has paid: one at a time as it goes, the last at its end, so it is never empty mid-beam. */
-export const beamPaid = (t: number): number => Math.min(BEAM.cost, Math.floor((t / BEAM.seconds) * BEAM.cost + EPS));
+export const beamPaid = (t: number, duration: number = BEAM.seconds, cost: number = BEAM.cost): number =>
+  Math.min(cost, Math.floor((t / duration) * cost + EPS));
 
 /**
  * What the gun in the hands and the HUD show that the charge alone does not: the mode, the world time it last changed,
- * and 0..1 while a beam pours out of it. One Lance is ever in the hands.
+ * 0..1 while a beam pours out of it, overcharge progress, stored charge fraction, and thermal vent lockout fraction.
+ * One Lance is ever in the hands.
  */
-export const LANCE_LOOK = { ball: false, toggled: -99, beam: 0 };
+export const LANCE_LOOK = { ball: false, toggled: -99, beam: 0, overcharge: 0, stored: 0, vent: 0 };
 
 // ---------------------------------------------------------------------------------------------
 // The chain of bursts
@@ -242,9 +267,6 @@ export interface LanceHolder {
   muzzle(out: THREE.Vector3): THREE.Vector3;
 }
 
-/** The slot a friend's Lance fires from: nothing reads its cell. */
-const PUPPET: LanceSlot = { def: WEAPONS.lance, cooldown: 0, ammo: { mag: 99, magSize: 99, reserve: 0, maxReserve: 0 } };
-
 const DEF = WEAPONS.lance;
 /** The ball's own feedback: the row's numbers are the rail shot's. */
 const BALL_DEF: WeaponDef = {
@@ -253,6 +275,7 @@ const BALL_DEF: WeaponDef = {
 };
 /** The beam's first frame. What it does after is its own. */
 const BEAM_DEF: WeaponDef = { ...DEF, sounds: [{ id: 'railgun_fire', pitch: 0.8 }], recoil: 1.5, kick: 0.05, shake: 0.12, fovPunch: 0 };
+const OVERBEAM_DEF: WeaponDef = { ...DEF, sounds: [{ id: 'railgun_fire', pitch: 0.62 }], recoil: 2.3, kick: 0.08, shake: 0.22, fovPunch: 0 };
 const GIANT_DEF: WeaponDef = {
   ...DEF, muzzle: 'plasma', sounds: [{ id: 'lance_giant' }],
   recoil: GIANT.recoil, kick: GIANT.kick, shake: GIANT.shakeFire, fovPunch: GIANT.fovPunch,
@@ -286,6 +309,9 @@ const RING = 0x7fdcff;
 const BOLT = 0xa8ecff;
 const FLASH = 0x9fdcff;
 const GREEN = 0x5dff8a;
+const OVER_RING = 0xe860ff;
+const OVER_BOLT = 0xf09cff;
+const OVER_FLASH = 0xe060ff;
 /** The charge hum's pitch from nothing to full, as a share of the loop as recorded. */
 const HUM_LOW = 0.42;
 const HUM_STEPS = 12;
@@ -294,21 +320,29 @@ const HUM_START = { pitch: HUM_LOW, volume: 0.3 };
 const TICK = { pitch: 1 };
 /** The beam's bass: a blast's punch as it leaves, and the Orbital Lance's roar an octave and more down under it while it pours. */
 const BEAM_PUNCH = { volume: 0.7, pitch: 0.75 };
+const OVER_PUNCH = { volume: 0.95, pitch: 0.56 };
 const RUMBLE = { volume: 0.9, pitch: 0.6, fadeIn: 0.03 };
+const OVER_RUMBLE = { volume: 1.0, pitch: 0.48, fadeIn: 0.03 };
 const MODE_SOUND = { pitch: 1 };
 const AT = { position: undefined as THREE.Vector3 | undefined };
 /** A friend's Lance: one sound's options with their muzzle put in, reused. */
 const HEARD: PlayOptions = {};
 const UP = new THREE.Vector3(0, 1, 0);
 const BASIS = new THREE.Matrix4();
-/** Under half width at the muzzle and full width four metres out, so it leaves the gun fat but does not fill the view. */
+/**
+ * `uMin` of its width at the muzzle and full width `uTaper` metres out (a fifth and 5 m), so it leaves the gun fat but does
+ * not fill the view. A Prism beam's is a tenth and 18 m (`PRISM_TAPER`): three beams from one muzzle overlap on the screen
+ * of whoever fired them until they are well apart, so each stays thin until it is.
+ */
 const RIBBON_VERT = /* glsl */ `
 uniform float uLen;
+uniform float uTaper;
+uniform float uMin;
 varying vec2 vUv;
 void main() {
   vUv = uv;
   vec3 p = position;
-  p.x *= mix(0.2, 1.0, clamp(p.y * uLen / 5.0, 0.0, 1.0));
+  p.x *= mix(uMin, 1.0, clamp(p.y * uLen / uTaper, 0.0, 1.0));
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 /** The Orbital Lance's beam (progression/callins/orbital.ts) across a ribbon: a hot core, a rim colour round it, pulses racing down. */
@@ -319,6 +353,7 @@ uniform vec3 uRim;
 uniform float uTime;
 uniform float uPower;
 uniform float uLen;
+uniform float uFade;
 varying vec2 vUv;
 void main() {
   float x = 1.0 - abs(vUv.x * 2.0 - 1.0);
@@ -329,7 +364,7 @@ void main() {
   // Wider again, and a white-hot centre on top of it (2026-11-17): the middle half burns white, its middle sixth past white.
   vec3 c = uRim * pow(x, 1.2) * pulse + uCore * (smoothstep(0.15, 0.55, x) + 0.3 * pow(x, 2.0) + 1.5 * smoothstep(0.82, 0.97, x));
   // Faded in off the muzzle, where the charge orb is: a ribbon that starts square on is a hard edge across the view.
-  gl_FragColor = vec4(c * uPower * smoothstep(0.0, 2.0, d), 1.0);
+  gl_FragColor = vec4(c * uPower * smoothstep(0.0, uFade, d), 1.0);
 }`;
 /**
  * The full beam's outer shell: an open tube round the core, thin at the muzzle and full width `SHELL_TAPER` m out, its wall
@@ -338,13 +373,15 @@ void main() {
  */
 const SHELL_VERT = /* glsl */ `
 uniform float uLen;
+uniform float uTaper;
+uniform float uMin;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vView;
 void main() {
   vUv = uv;
   vec3 p = position;
-  p.xz *= mix(0.3, 1.0, clamp(p.y * uLen / 5.0, 0.0, 1.0));
+  p.xz *= mix(uMin * 1.5, 1.0, clamp(p.y * uLen / uTaper, 0.0, 1.0));
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vN = normalize(normalMatrix * normal);
   vView = normalize(-mv.xyz);
@@ -357,6 +394,7 @@ uniform vec3 uRim;
 uniform float uTime;
 uniform float uPower;
 uniform float uLen;
+uniform float uFade;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vView;
@@ -376,7 +414,7 @@ void main() {
   float n = wrapNoise(vec2(a, d * 0.5 - uTime * 34.0), 8.0) * 0.6 + wrapNoise(vec2(a * 2.0, d * 1.3 - uTime * 58.0), 16.0) * 0.4;
   float streak = smoothstep(0.42, 0.9, n);
   float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 1.4);
-  float ends = smoothstep(0.0, 0.8, d) * (1.0 - smoothstep(uLen - 3.0, uLen, d));
+  float ends = smoothstep(0.0, uFade * 0.4, d) * (1.0 - smoothstep(uLen - 3.0, uLen, d));
   vec3 c = uRim * (0.18 + streak * 1.3) * edge + uCore * streak * streak * 0.5 * edge;
   gl_FragColor = vec4(c * uPower * ends, 1.0);
 }`;
@@ -406,6 +444,12 @@ void main() {
 }`;
 /** The shell's width over the core's, the muzzle orb's radius and the impact bloom's, all times `beamGirth`. Metres. */
 const SHELL_WIDTH = 0.62;
+/**
+ * Metres from the muzzle to a beam's full width, its share of that width at the muzzle (shell: half again), and the metres
+ * it fades in over off the muzzle (shell: four tenths of that).
+ */
+const TAPER = { length: 5, min: 0.2, fade: 2 } as const;
+const PRISM_TAPER = { length: 18, min: 0.1, fade: 9 } as const;
 const ORB_RADIUS = 0.13;
 const BLOOM_RADIUS = 1.5;
 /** A strip `segments` long from y 0 to 1, its rows bunched at y 0 (the muzzle), where its taper is drawn. */
@@ -423,7 +467,18 @@ const LAND_WAIT = 0.6;
 const LOOP_BEAM_OFF = { weapon: 'lance' as const, kind: 'beam' as const, on: false, at: new THREE.Vector3(), normal: null as THREE.Vector3 | null };
 const LOOP_GIANT_OFF = { weapon: 'lance' as const, kind: 'giant' as const, on: false, at: new THREE.Vector3(), normal: null as THREE.Vector3 | null };
 
-/** The sustained beam while it lasts. */
+/** One beam visual rig: core ribbon, outer sheath ribbon, swirling shell tube, and wall impact bloom. */
+interface BeamRig {
+  column: THREE.Mesh;
+  sheath: THREE.Mesh;
+  shell: THREE.Mesh;
+  bloom: THREE.Mesh;
+  colMat: THREE.ShaderMaterial;
+  sheathMat: THREE.ShaderMaterial;
+  shellMat: THREE.ShaderMaterial;
+}
+
+/** The sustained beam while it lasts (1 beam stock/overcharge, or 3 beams in a fixed fan with `lancePrism`). */
 interface Beam {
   active: boolean;
   slot: LanceSlot | null;
@@ -432,12 +487,20 @@ interface Beam {
   tickIn: number;
   paid: number;
   damage: number;
+  duration: number;
+  cost: number;
+  radius: number;
+  widthScale: number;
+  trauma: number;
+  push: number;
+  overcharged: boolean;
+  count: number;
   readonly from: THREE.Vector3;
-  readonly to: THREE.Vector3;
-  readonly normal: THREE.Vector3;
-  /** It ends on a wall, not in the air. */
-  wall: boolean;
-  readonly scorched: THREE.Vector3;
+  readonly dirs: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  readonly ends: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  readonly normals: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  readonly walls: [boolean, boolean, boolean];
+  readonly scorched: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
 }
 
 interface Giant {
@@ -448,6 +511,57 @@ interface Giant {
   readonly dir: THREE.Vector3;
 }
 
+/** Live Lance instances with an active giant ball in flight, so any beam (yours or a teammate's) can detonate it. */
+const ACTIVE_GIANTS = new Set<Lance>();
+const COMBO_V = new THREE.Vector3();
+const COMBO_TILT_A = new THREE.Vector3(0.55, 0.78, 0.3).normalize();
+const COMBO_TILT_B = new THREE.Vector3(-0.6, 0.72, -0.35).normalize();
+const COMBO_CORE = 0xe8ffff;
+const COMBO_TEAL = 0x1effcc;
+
+/**
+ * The look of a Lance beam + plasma ball combo, filling its whole blast (`radius`, 16 m): a white-hot core 9 m across that
+ * burns on for over a second, a shock shell out to the full radius in a third of a second and a slower one past it, a ring
+ * along the floor (lanceNova.ts), lightning out to the edge, and on top the `lanceCombo` recipe's lingering plasma fire and
+ * spark streaks (fx/recipes/explosions.ts; no chips, which read as confetti). Close by, the view is hit hard.
+ * Called on the host/solo trigger AND on guests when the host broadcasts the `lanceCombo` boom.
+ */
+export function lanceComboFx(ctx: Ctx, at: THREE.Vector3, radius: number): void {
+  const { fx, render, camera, player } = ctx;
+  novaBurst(ctx, at, radius);
+  // Shock fronts along three axes, at the full radius (`ring` takes a diameter).
+  fx.ring(at, UP, COMBO_TEAL, radius * 2.1);
+  fx.ring(at, COMBO_TILT_A, BOLT, radius * 2);
+  fx.ring(at, COMBO_TILT_B, GREEN, radius * 1.9);
+  fx.ring(at, UP, COMBO_CORE, radius * 1.2);
+  // Lightning whipping out of the core to the edge of the blast.
+  for (let i = 0; i < 16; i++) {
+    randomUnit(COMBO_V).multiplyScalar(rand(0.55, 1.0) * radius).add(at);
+    const col = i % 3 === 0 ? COMBO_CORE : i % 3 === 1 ? BOLT : GREEN;
+    fx.arc(at, COMBO_V, col, rand(0.28, 0.5), 0.09);
+  }
+  fx.heatShimmer(at, radius * 1.25, 1.6);
+  render.lights.flash(at, COMBO_TEAL, 90, radius * 4, 1.1);
+  const close = clamp(1 - at.distanceTo(player.position) / (radius * 4.5));
+  render.post.flash(COMBO_CORE, 0.45 + 0.75 * close, 0.55);
+  render.post.chromatic(2.2 * close + 0.4, 0.75);
+  render.post.radialBlur(0.6 * close + 0.12, 0.55);
+  camera.addTrauma(0.45 + 0.55 * close);
+  if (close > 0.05) {
+    camera.fovPunch(12 * close, 0.4);
+    camera.kick(0.06 * close, rand(-0.03, 0.03) * close, rand(-0.04, 0.04) * close);
+  }
+}
+
+/** Co-op guest: silently ends any active giant ball near a host-triggered combo detonation. */
+export function clearGiantNear(at: THREE.Vector3, radius: number): void {
+  const r2 = radius * radius;
+  for (const lance of ACTIVE_GIANTS) {
+    const pos = lance.giantAt;
+    if (pos && pos.distanceToSquared(at) <= r2) lance.clearGiant();
+  }
+}
+
 export class Lance {
   /** 0..1, for the HUD and the viewmodel. */
   level = 0;
@@ -455,12 +569,21 @@ export class Lance {
   stage = -1;
   mode: LanceMode = 'beam';
   readonly chain = new PlasmaChain();
-  /** Shots fired, by kind, and the rail shot's bursts: for tests and the lab. */
-  readonly fired = { balls: 0, rails: 0, beams: 0, giants: 0, bursts: 0 };
+  /** Shots fired, by kind, and the rail shot's bursts, combos & thermal vents: for tests and the lab. */
+  readonly fired = { balls: 0, rails: 0, beams: 0, overbeams: 0, giants: 0, bursts: 0, combos: 0, vents: 0 };
 
   private holding = false;
   private heldFor = 0;
   private charging = false;
+  /** Overcharge Capacitor (`lanceOvercharge`): stage-3 progress (0..1), ready latch, post-overcharge hold, and lockout. */
+  private overcharge = 0;
+  private overReady = false;
+  private overHeld = 0;
+  private overWarned = false;
+  private ventLock = 0;
+  /** Storage Cell (`lanceStorage`): banked full-charge shot and remaining hold seconds. */
+  private storedShot: LanceShot | null = null;
+  private storedLeft = 0;
   private hum: LoopHandle | null = null;
   private humStep = -1;
   private fovFrom = Number.NaN;
@@ -469,6 +592,8 @@ export class Lance {
   private punchFrom = 0;
   private punchDeg = 0;
   private inhaleOwed = 0;
+  /** Per-instance puppet slot so each co-op teammate's Lance preserves its own fitted mods. */
+  private readonly puppetSlot: LanceSlot = { def: WEAPONS.lance, cooldown: 0, ammo: { mag: 99, magSize: 99, reserve: 0, maxReserve: 0 } };
 
   private readonly struck: StruckList;
   private readonly sweep: Sweep = {
@@ -476,16 +601,30 @@ export class Lance {
     bodies: 0, walls: 0, cleave: 0, reach: 0, perFrame: 0, kills: 0, at: 0, first: true,
   };
   private readonly beamState: Beam = {
-    active: false, slot: null, t: 0, tickIn: 0, paid: 0, damage: 0, from: new THREE.Vector3(), to: new THREE.Vector3(),
-    normal: new THREE.Vector3(), wall: false, scorched: new THREE.Vector3(),
+    active: false, slot: null, t: 0, tickIn: 0, paid: 0, damage: 0,
+    duration: BEAM.seconds, cost: BEAM.cost, radius: BEAM.radius, widthScale: 1, trauma: BEAM.trauma, push: BEAM.push,
+    overcharged: false, count: 1,
+    from: new THREE.Vector3(),
+    dirs: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
+    ends: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
+    normals: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
+    walls: [false, false, false],
+    scorched: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
   };
   private readonly giant: Giant = { active: false, age: 0, damage: 0, at: new THREE.Vector3(), dir: new THREE.Vector3() };
   private beamLoop: LoopHandle | null = null;
   private giantLoop: LoopHandle | null = null;
-  /** The beam's column and the giant ball: the Orbital Lance's shader, in the gun's colours. Built on first use. */
+  /** The beam's columns (up to 3 for Prism Splitter) and the giant ball. Built on first use. */
   private look: {
-    column: THREE.Mesh; sheath: THREE.Mesh; shell: THREE.Mesh; charge: THREE.Mesh; bloom: THREE.Mesh;
-    orb: THREE.Mesh; halo: THREE.Mesh; orbMat: THREE.ShaderMaterial;
+    beams: [BeamRig, BeamRig, BeamRig];
+    charge: THREE.Mesh;
+    orb: THREE.Mesh;
+    halo: THREE.Mesh;
+    orbMat: THREE.ShaderMaterial;
+    glowMat: THREE.ShaderMaterial;
+    strip: THREE.BufferGeometry;
+    tube: THREE.BufferGeometry;
+    ball: THREE.BufferGeometry;
   } | null = null;
   /** The bass under the beam: the Orbital Lance's roar, pitched down. */
   private rumble: LoopHandle | null = null;
@@ -498,13 +637,22 @@ export class Lance {
     radius: GIANT.blast, damage: 0, kind: 'plasma', source: DEF.id, team: 'player', selfDamage: GIANT.selfDamage,
     playerPush: GIANT.playerPush, scale: GIANT.scale, shake: GIANT.shake, vaporize: true,
   };
+  private readonly comboBlast: ExplosionSpec = {
+    radius: COMBO.radius, damage: COMBO.damage, kind: 'lanceCombo', source: DEF.id, team: 'player',
+    selfDamage: COMBO.selfDamage, playerPush: COMBO.playerPush, scale: COMBO.scale, shake: COMBO.shake, vaporize: true,
+  };
   private readonly ballBlast: NonNullable<ProjectileSpec['explosion']> = { radius: T.ball.radius, damage: 0, kind: 'plasmaBurst', scale: T.ball.scale };
+  private readonly comboAt = new THREE.Vector3();
   private readonly near = new THREE.Vector3();
   private readonly far = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
+  private readonly fanRight = new THREE.Vector3();
+  private readonly fanUp = new THREE.Vector3();
+  private readonly beamFrom = new THREE.Vector3();
   private readonly muzzlePos = new THREE.Vector3();
   private readonly list: EnemyInstance[] = [];
+  private readonly tickedIds = new Set<number>();
   private readonly fireLink = (link: Link): void => this.setOff(link);
   /** How bright the beam is drawn, 0..1: `LANCE_LOOK.beam` for the player's own. */
   private beamPower = 0;
@@ -540,6 +688,11 @@ export class Lance {
     return this.holder ? this.holder.forward : this.ctx.player.forward;
   }
 
+  /** True when the player is aiming down sights (with `lanceScope`), so charge zoom does not fight ADS FOV. */
+  private get aiming(): boolean {
+    return this.self && ((this.ctx.weapons?.aim ?? 0) > 0.01 || this.ctx.weapons?.scoped === true);
+  }
+
   /** A sound of the gun's: in the player's own ears, or out of a friend's muzzle. */
   private say(id: string, options?: PlayOptions): void {
     if (this.self) {
@@ -573,6 +726,46 @@ export class Lance {
     return this.beamState.active;
   }
 
+  /** Number of active sustained beams (0 idle, 1 stock/overcharge, 3 with Prism Splitter). */
+  get beamCount(): number {
+    return this.beamState.active ? this.beamState.count : 0;
+  }
+
+  /** True when the currently firing sustained beam is Stage-3 Overcharged. */
+  get beamOvercharged(): boolean {
+    return this.beamState.active && this.beamState.overcharged;
+  }
+
+  /** Active sustained beam ray directions (valid for indices `< beamCount`). */
+  get beamDirections(): readonly THREE.Vector3[] {
+    return this.beamState.dirs;
+  }
+
+  /** Stage-3 overcharge progress (0..1) while holding past full charge with `lanceOvercharge`. */
+  get overcharging(): number {
+    return this.overcharge;
+  }
+
+  /** True once Stage-3 overcharge is locked and ready to fire. */
+  get overchargeReady(): boolean {
+    return this.overReady;
+  }
+
+  /** Banked shot held in the Storage Cell (`lanceStorage`), or null. */
+  get stored(): LanceShot | null {
+    return this.storedShot;
+  }
+
+  /** Remaining seconds a banked charge will stay in the Storage Cell. */
+  get storedRemaining(): number {
+    return this.storedLeft;
+  }
+
+  /** Remaining seconds of thermal vent lockout after overholding Overcharge. */
+  get ventRemaining(): number {
+    return this.ventLock;
+  }
+
   /** The giant ball in flight, or null. */
   get giantAt(): THREE.Vector3 | null {
     return this.giant.active ? this.giant.at : null;
@@ -584,7 +777,7 @@ export class Lance {
 
   /**
    * Every frame, whatever is in hand: a rail shot still on its way strikes its next few bodies, the bursts it has booked go
-   * off on the world clock, the beam pours on, and the giant ball flies.
+   * off on the world clock, the beam pours on, the giant ball flies, and storage/vent timers tick down.
    */
   tick(): void {
     // A friend's: every ray, burst and tick of it is for the eye and the ear only.
@@ -592,12 +785,26 @@ export class Lance {
     const watched = !this.self;
     if (watched) combat.watching++;
     try {
+      const dt = this.ctx.time.dt;
       if (this.primed > 0 && --this.primed === 0) this.warm(false);
       if (this.punching) this.stepPunch();
+      if (this.ventLock > 0 && dt > 0) {
+        this.ventLock = Math.max(0, this.ventLock - dt);
+        if (this.self) LANCE_LOOK.vent = clamp(this.ventLock / OC.ventLock);
+      }
+      if (this.storedLeft > 0 && dt > 0) {
+        this.storedLeft -= dt;
+        if (this.storedLeft <= 0) {
+          this.clearStored();
+          if (this.self) this.ctx.audio.play('railgun_fizzle', { volume: 0.45 });
+        } else if (this.self) {
+          LANCE_LOOK.stored = clamp(this.storedLeft / STORAGE.holdSeconds);
+        }
+      }
       if (this.sweep.active) this.step();
       if (this.chain.pending > 0) this.chain.drain(this.ctx.time.elapsed, this.fireLink);
-      if (this.beamState.active) this.stepBeam(this.ctx.time.dt);
-      if (this.giant.active) this.stepGiant(this.ctx.time.dt);
+      if (this.beamState.active) this.stepBeam(dt);
+      if (this.giant.active) this.stepGiant(dt);
     } finally {
       if (watched) combat.watching--;
     }
@@ -605,17 +812,20 @@ export class Lance {
 
   /**
    * A friend's shot (co-op), as their game fired it: the same shot from their body, drawn and heard here. `replay('beam')`
-   * pours until `stop()` or its second is up; a giant ball flies until `land()` or its own end.
+   * / `replay('overbeam')` pours until `stop()` or its duration is up; a giant ball flies until `land()` or its own end.
+   * `def` carries their fitted Lance mods (Prism Splitter, Quick Capacitor, etc.).
    */
-  replay(shot: LanceShot): void {
+  replay(shot: LanceShot, def?: WeaponDef): void {
     if (this.self) return;
+    this.puppetSlot.def = def ?? WEAPONS.lance;
     const combat = this.combat;
     combat.watching++;
     try {
-      if (shot === 'ball') this.fireBall(PUPPET);
-      else if (shot === 'giant') this.fireGiant(PUPPET);
-      else if (shot === 'beam') this.startBeam(PUPPET);
-      else this.fireRail(PUPPET);
+      if (shot === 'ball') this.fireBall(this.puppetSlot);
+      else if (shot === 'giant') this.fireGiant(this.puppetSlot);
+      else if (shot === 'beam') this.startBeam(this.puppetSlot, false);
+      else if (shot === 'overbeam') this.startBeam(this.puppetSlot, true);
+      else this.fireRail(this.puppetSlot);
     } finally {
       combat.watching--;
     }
@@ -656,13 +866,23 @@ export class Lance {
     const look = this.look;
     if (!look) return;
     this.look = null;
-    for (const m of [look.column, look.sheath, look.shell, look.charge, look.bloom, look.orb, look.halo]) {
-      m.removeFromParent();
-      (m.material as THREE.Material).dispose();
+    for (const r of look.beams) {
+      r.column.removeFromParent();
+      r.sheath.removeFromParent();
+      r.shell.removeFromParent();
+      r.bloom.removeFromParent();
+      r.colMat.dispose();
+      r.sheathMat.dispose();
+      r.shellMat.dispose();
     }
-    look.column.geometry.dispose();
-    look.shell.geometry.dispose();
-    look.charge.geometry.dispose();
+    look.charge.removeFromParent();
+    look.orb.removeFromParent();
+    look.halo.removeFromParent();
+    look.glowMat.dispose();
+    look.orbMat.dispose();
+    look.strip.dispose();
+    look.tube.dispose();
+    look.ball.dispose();
   }
   private primed = 0;
 
@@ -670,13 +890,7 @@ export class Lance {
   update(s: LanceSlot, dt: number, held: boolean): void {
     const { input } = this.ctx;
     const h = this.host;
-    // Alt fire toggles the mode, and lets go of a charge on the way, as right click always did.
-    if (input.pressed('aim')) {
-      if (this.charging) this.ctx.audio.play('railgun_fizzle');
-      this.cancel();
-      this.toggle();
-      return;
-    }
+    if (this.ventLock > 0) return;
     if (!this.holding) {
       if (s.cooldown > 0) return;
       if (!h.canShoot(s)) {
@@ -684,6 +898,22 @@ export class Lance {
         return;
       }
       if (!h.takePress()) return;
+      // Storage Cell: a banked full charge fires immediately on the next trigger press.
+      if (this.storedShot !== null && this.storedLeft > 0) {
+        const stored = this.storedShot;
+        const need = stored === 'overbeam' ? OC.cost : stored === 'beam' ? BEAM.cost : GIANT.cost;
+        this.clearStored();
+        if (h.modifiers.bottomlessMag || s.ammo.mag >= need) {
+          if (stored === 'giant') {
+            this.fireGiant(s);
+            const fov = this.ctx.camera.fov;
+            if (!this.aiming && typeof fov === 'number') this.punch(fov, GIANT.fovPunch);
+          } else {
+            this.startBeam(s, stored === 'overbeam');
+          }
+          return;
+        }
+      }
       this.holding = true;
       this.heldFor = 0;
     }
@@ -692,9 +922,23 @@ export class Lance {
       return;
     }
     this.heldFor += dt;
-    const level = chargeAfter(this.heldFor, chargeCap(s.ammo.mag, this.mode, h.modifiers.bottomlessMag));
+    const chargeTime = s.def.lance?.capacitor === 'quick' ? LANCE_MODS.quickCap.chargeTime : T.chargeTime;
+    const level = chargeAfter(this.heldFor, chargeCap(s.ammo.mag, this.mode, h.modifiers.bottomlessMag), chargeTime);
     if (level <= 0) return;
-    this.charge(level, dt);
+    this.charge(s, level, dt, chargeTime);
+  }
+
+  /** Hold R: toggles beam/ball mode, cancelling any active or stored charge with a fizzle and calling out the new mode. */
+  switchMode(): void {
+    if (this.charging || this.storedShot !== null) this.ctx.audio.play('railgun_fizzle');
+    this.cancel();
+    this.toggle();
+    this.ctx.hud.callout?.(this.mode === 'ball' ? 'BALL' : 'BEAM');
+  }
+
+  /** Silently clears an active giant ball (used when a combo detonation consumes it). */
+  clearGiant(): void {
+    this.endGiant();
   }
 
   /** Beam to ball and back. */
@@ -706,17 +950,27 @@ export class Lance {
     this.ctx.audio.play('lance_mode', MODE_SOUND);
   }
 
-  private charge(level: number, dt: number): void {
+  private charge(s: LanceSlot, level: number, dt: number, chargeTime: number): void {
     const { audio, camera, viewmodel, fx } = this.ctx;
+    const aiming = this.aiming;
     if (!this.charging) {
       this.charging = true;
+      this.overcharge = 0;
+      this.overReady = false;
+      this.overHeld = 0;
+      this.overWarned = false;
       this.hum = audio.startLoop?.('railgun_charge_loop', HUM_START) ?? null;
       this.humStep = -1;
       this.inhaleOwed = 0;
       this.ensureLook();
       this.warm(true);
-      // A charge begun while the last shot's punch is still out narrows from the view it is going back to.
-      this.fovFrom = this.punching ? this.punchFrom : typeof camera.fov === 'number' ? camera.fov : Number.NaN;
+      // Do not fight ADS FOV when aiming through `lanceScope`.
+      if (aiming) {
+        this.fovFrom = Number.NaN;
+      } else {
+        // A charge begun while the last shot's punch is still out narrows from the view it is going back to.
+        this.fovFrom = this.punching ? this.punchFrom : typeof camera.fov === 'number' ? camera.fov : Number.NaN;
+      }
       this.punching = false;
     }
     this.level = level;
@@ -728,31 +982,86 @@ export class Lance {
       audio.play('lance_stage', TICK);
       if (this.stage === MARKS.length - 1) audio.play('railgun_ready');
     }
-    // The hum climbs with the charge itself. Its level moves in steps, so the mixer is written a dozen times, not every frame.
-    this.hum?.setPitch(HUM_LOW + (1 - HUM_LOW) * level, 0.05);
-    const step = Math.round(level * HUM_STEPS);
+
+    // Overcharge Capacitor (`lanceOvercharge`): holding past full in beam mode climbs into Stage 3.
+    let oc = 0;
+    const canOver = level >= 1 - EPS
+      && this.mode === 'beam'
+      && s.def.lance?.capacitor === 'overcharge'
+      && (this.host.modifiers.bottomlessMag || s.ammo.mag >= OC.cost);
+    if (canOver) {
+      oc = overchargeAfter(this.heldFor, chargeTime);
+      this.overcharge = oc;
+      if (this.self) LANCE_LOOK.overcharge = oc;
+      if (oc >= 1 - EPS) {
+        if (!this.overReady) {
+          this.overReady = true;
+          TICK.pitch = 2.05;
+          audio.play('lance_stage', TICK);
+          audio.play('railgun_ready', { pitch: 1.35 });
+        }
+        this.overHeld += dt;
+        if (!this.overWarned && this.overHeld >= OC.warnAt) {
+          this.overWarned = true;
+          TICK.pitch = 2.45;
+          audio.play('lance_stage', TICK);
+        }
+        if (this.overHeld >= OC.ventAfter) {
+          this.triggerVent(s);
+          return;
+        }
+      }
+    }
+
+    // The hum climbs with the charge itself (and higher through Stage 3 Overcharge).
+    this.hum?.setPitch(HUM_LOW + (1 - HUM_LOW) * level + 0.55 * oc, 0.05);
+    const step = Math.round((level + oc * 0.5) * HUM_STEPS);
     if (step !== this.humStep) {
       this.humStep = step;
-      this.hum?.setVolume(0.3 + 0.7 * level, 0.08);
+      this.hum?.setVolume(Math.min(1, 0.3 + 0.7 * level + 0.2 * oc), 0.08);
     }
     viewmodel.setCharge(level);
-    if (Number.isFinite(this.fovFrom)) camera.setZoom(this.fovFrom - T.fovPull * level * level);
+    if (aiming) {
+      this.fovFrom = Number.NaN;
+    } else if (Number.isFinite(this.fovFrom)) {
+      camera.setZoom(this.fovFrom - T.fovPull * (level * level + 0.35 * oc));
+    }
 
     // Energy pulled in from all round the gun, faster and from nearer as it fills, and the view shaking with it.
     const k = T.inhale;
-    const color = this.mode === 'ball' ? GREEN : BOLT;
+    const color = oc > 0.05 ? OVER_BOLT : this.mode === 'ball' ? GREEN : BOLT;
     const muzzle = this.muzzle();
-    this.inhaleOwed += k.rate * level * level * dt;
+    this.inhaleOwed += k.rate * (level * level + 0.8 * oc) * dt;
     const n = Math.floor(this.inhaleOwed);
     if (n > 0) {
       this.inhaleOwed -= n;
       fx.inhale?.(muzzle, k.reach * (1 - 0.35 * level), n, color);
     }
-    if (Math.random() < k.arcs * level * level * dt) {
+    if (Math.random() < k.arcs * (level * level + 1.2 * oc) * dt) {
       randomUnit(this.v).multiplyScalar(rand(0.5, 1.3) * k.reach * 0.6).add(muzzle);
-      fx.arc(this.v, muzzle, color, 0.07, 0.008);
+      fx.arc(this.v, muzzle, color, 0.07, 0.008 + 0.006 * oc);
     }
-    camera.addTrauma(k.trauma * level * level * level * dt);
+    camera.addTrauma(k.trauma * (level * level * level + 1.15 * oc) * dt);
+  }
+
+  /** Overcharge held past `OC.ventAfter`: dumps the charge harmlessly in a thermal vent and briefly locks the Lance. */
+  private triggerVent(s: LanceSlot): void {
+    const c = this.ctx;
+    this.stopCharge();
+    this.ventLock = OC.ventLock;
+    s.cooldown = Math.max(s.cooldown, OC.ventLock);
+    this.fired.vents++;
+    if (this.self) {
+      LANCE_LOOK.vent = 1;
+      const muzzle = this.muzzle();
+      c.audio.play('lance_vent');
+      c.fx.sparks(muzzle, UP, 18, OVER_BOLT);
+      c.fx.smoke?.(muzzle, 0xd8d0e4, 0.45, 0.9);
+      c.render.post.flash(OVER_FLASH, 0.25, 0.16);
+      c.camera.addTrauma(0.45);
+      c.camera.kick(0.04, rand(-0.02, 0.02), rand(-0.02, 0.02));
+      c.hud.callout?.('THERMAL VENT');
+    }
   }
 
   /** The muzzle now, in world space, from the gun in the hands. */
@@ -766,17 +1075,32 @@ export class Lance {
 
   private release(s: LanceSlot): void {
     const level = this.charging ? this.level : 0;
+    const wasOver = this.charging && this.overReady;
+    const aiming = this.aiming;
     const fov = this.ctx.camera.fov;
-    // A tap never narrowed the view, so its punch is thrown from the view as it is.
-    const from = Number.isFinite(this.fovFrom) ? this.fovFrom : typeof fov === 'number' ? fov : Number.NaN;
-    this.cancel();
-    const shot = shotFor(this.mode, level, s.ammo.mag, this.host.modifiers.bottomlessMag);
+    // A tap never narrowed the view, so its punch is thrown from the view as it is. While ADS, skip zoom punch.
+    const from = aiming ? Number.NaN : (Number.isFinite(this.fovFrom) ? this.fovFrom : typeof fov === 'number' ? fov : Number.NaN);
+    this.stopCharge();
+    const shot: LanceShot = wasOver ? 'overbeam' : shotFor(this.mode, level, s.ammo.mag, this.host.modifiers.bottomlessMag);
+    // Storage Cell (`lanceStorage`): releasing a completed full charge banks it so the player can move freely and fire later.
+    if (s.def.lance?.storage && (shot === 'beam' || shot === 'giant' || shot === 'overbeam')) {
+      this.storedShot = shot;
+      this.storedLeft = STORAGE.holdSeconds;
+      if (this.self) {
+        LANCE_LOOK.stored = 1;
+        LANCE_LOOK.overcharge = shot === 'overbeam' ? 1 : 0;
+        this.ctx.audio.play('railgun_ready', { pitch: 1.15, volume: 0.85 });
+        this.ctx.hud.callout?.('CHARGE STORED');
+      }
+      return;
+    }
     if (shot === 'ball') this.fireBall(s);
     else if (shot === 'giant') {
       this.fireGiant(s);
       this.punch(from, GIANT.fovPunch);
-    } else if (shot === 'beam') this.startBeam(s);
-    else {
+    } else if (shot === 'beam' || shot === 'overbeam') {
+      this.startBeam(s, shot === 'overbeam');
+    } else {
       this.fireRail(s);
       this.punch(from, DEF.fovPunch);
     }
@@ -788,7 +1112,7 @@ export class Lance {
    * over `T.punchTime` on the real clock (the hit-stop does not hold it), then let go where the free view already is.
    */
   private punch(from: number, degrees: number): void {
-    if (!Number.isFinite(from) || degrees <= 0) return;
+    if (!Number.isFinite(from) || degrees <= 0 || this.aiming) return;
     this.punching = true;
     this.punchFrom = from;
     this.punchDeg = degrees;
@@ -798,7 +1122,7 @@ export class Lance {
 
   private stepPunch(): void {
     this.punchLeft -= this.ctx.time.realDt;
-    if (this.punchLeft <= 0) {
+    if (this.punchLeft <= 0 || this.aiming) {
       this.endPunch();
       return;
     }
@@ -813,18 +1137,19 @@ export class Lance {
     this.ctx.camera.setZoom(null);
   }
 
-  /**
-   * Lets go of a press and whatever it had charged, with nothing fired and nothing spent, and ends a beam where it is: a
-   * switch, a reload, a melee, a pause, a death. Bursts already booked still go off, and a giant ball flies on.
-   */
-  cancel(): void {
+  /** Stops the current trigger hold/charge without touching a Storage Cell's banked shot. */
+  private stopCharge(): void {
     this.endPunch();
-    if (this.beamState.active) this.endBeam();
     if (!this.holding && !this.charging) return;
     this.holding = false;
     this.heldFor = 0;
     this.level = 0;
     this.stage = -1;
+    this.overcharge = 0;
+    this.overReady = false;
+    this.overHeld = 0;
+    this.overWarned = false;
+    if (this.self && !this.beamState.active) LANCE_LOOK.overcharge = 0;
     if (!this.charging) return;
     this.charging = false;
     this.warm(false);
@@ -835,16 +1160,39 @@ export class Lance {
     this.fovFrom = Number.NaN;
   }
 
+  private clearStored(): void {
+    this.storedShot = null;
+    this.storedLeft = 0;
+    if (this.self) {
+      LANCE_LOOK.stored = 0;
+      if (!this.charging && !this.beamState.active) LANCE_LOOK.overcharge = 0;
+    }
+  }
+
+  /**
+   * Lets go of a press and whatever it had charged or banked, with nothing fired and nothing spent, and ends a beam where
+   * it is: a switch, a reload, a melee, a pause, a death. Bursts already booked still go off, and a giant ball flies on.
+   */
+  cancel(): void {
+    this.stopCharge();
+    this.clearStored();
+    if (this.beamState.active) this.endBeam();
+  }
+
   /** A new run: nothing held, nothing on its way, nothing waiting to go off, and back in beam mode. */
   reset(): void {
     this.cancel();
+    this.ventLock = 0;
     this.endSweep();
     this.chain.clear();
     this.endGiant();
     this.mode = 'beam';
     LANCE_LOOK.ball = false;
     LANCE_LOOK.beam = 0;
-    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.giants = this.fired.bursts = 0;
+    LANCE_LOOK.overcharge = 0;
+    LANCE_LOOK.stored = 0;
+    LANCE_LOOK.vent = 0;
+    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.overbeams = this.fired.giants = this.fired.bursts = this.fired.combos = this.fired.vents = 0;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -855,6 +1203,7 @@ export class Lance {
     const h = this.host;
     const b = T.ball;
     const m = h.modifiers;
+    const ballMod = s.def.lance?.ball;
     h.consume(s, b.cost);
     h.feedback(BALL_DEF, 1, 'ball');
     // A friend's ball flies here as every friend's projectile does (Combat.spawnProjectile sends it): only its flash and sound are this.
@@ -865,8 +1214,31 @@ export class Lance {
     p.severMult = m.alwaysSever ? 1000 : b.severMult;
     p.killStop = b.killStop;
     p.size = b.size;
+    p.sticky = false;
+    p.fuse = 0;
+    p.lanceMod = undefined;
     // Reused: the pool copies a projectile's blast out of its spec when it spawns.
-    this.ballBlast.damage = b.splash * m.damage;
+    if (ballMod === 'sticky') {
+      p.sticky = true;
+      p.fuse = LANCE_MODS.sticky.fuse;
+      this.ballBlast.radius = LANCE_MODS.sticky.radius;
+      this.ballBlast.damage = LANCE_MODS.sticky.damage * m.damage;
+      this.ballBlast.scale = LANCE_MODS.sticky.scale;
+    } else if (ballMod === 'arc') {
+      p.lanceMod = 'arc';
+      this.ballBlast.radius = b.radius;
+      this.ballBlast.damage = b.splash * m.damage;
+      this.ballBlast.scale = b.scale;
+    } else if (ballMod === 'implosion') {
+      p.lanceMod = 'implosion';
+      this.ballBlast.radius = LANCE_MODS.implosion.popRadius;
+      this.ballBlast.damage = LANCE_MODS.implosion.popDamage * m.damage;
+      this.ballBlast.scale = 1.45;
+    } else {
+      this.ballBlast.radius = b.radius;
+      this.ballBlast.damage = b.splash * m.damage;
+      this.ballBlast.scale = b.scale;
+    }
     p.explosion = this.ballBlast;
     this.combat.spawnProjectile(p);
     s.cooldown = h.interval(s.def);
@@ -893,7 +1265,7 @@ export class Lance {
     sw.damage = def.damage * RAIL.damage * m.damage;
     sw.burstDamage = RAIL.burstDamage * m.damage;
     sw.bodies = RAIL.pierce + 1;
-    sw.walls = RAIL.walls;
+    sw.walls = Math.max(0, RAIL.walls - (def.lance?.capacitor === 'quick' ? LANCE_MODS.quickCap.wallsLost : 0));
     sw.cleave = RAIL.cleave;
     sw.reach = RANGE;
     // A few bodies a frame for the long line. A shot a perk bounces or blows up at its end is one ray as it always was:
@@ -971,6 +1343,7 @@ export class Lance {
     sw.kills += kills;
 
     this.drawRail(sw.from, this.end, sw.first);
+    this.checkCombo(sw.origin, sw.dir, sw.origin.distanceTo(this.end), COMBO.hitRadius);
     this.chain.load(list, sw.dir, sw.at, RAIL.burst, sw.burstDamage, T.chain.first, T.chain.gap, before);
     const stop = Math.min(HIT_STOP.lanceShot + sw.kills * HIT_STOP.lancePerExtraKill, HIT_STOP.lanceMax);
     if (hit && this.self) combat.feel.stop(stop, true);
@@ -1031,42 +1404,89 @@ export class Lance {
   // The beam
   // -------------------------------------------------------------------------------------------
 
-  private startBeam(s: LanceSlot): void {
+  private startBeam(s: LanceSlot, overcharged = false): void {
     const c = this.ctx;
     const h = this.host;
     const b = this.beamState;
-    h.feedback(BEAM_DEF, 1, 'beam');
+    const prism = s.def.lance?.prism === true;
+    h.feedback(overcharged ? OVERBEAM_DEF : BEAM_DEF, 1, overcharged ? 'overbeam' : 'beam');
     this.fired.beams++;
-    s.cooldown = BEAM.seconds + BEAM.recover;
+    if (overcharged) this.fired.overbeams++;
+    b.overcharged = overcharged;
+    b.duration = overcharged ? OC.seconds : BEAM.seconds;
+    b.cost = overcharged ? OC.cost : BEAM.cost;
+    b.radius = (overcharged ? OC.radius : BEAM.radius) * (prism ? PRISM.widthScale : 1);
+    b.widthScale = (overcharged ? OC.widthScale : 1) * (prism ? PRISM.widthScale : 1);
+    b.trauma = overcharged ? OC.trauma : BEAM.trauma;
+    b.push = overcharged ? OC.push : BEAM.push;
+    b.count = prism ? PRISM.angles.length : 1;
+    s.cooldown = b.duration + (overcharged ? OC.recover : BEAM.recover);
     b.active = true;
     b.slot = s;
     b.t = 0;
     b.tickIn = 0;
     b.paid = 0;
-    b.damage = BEAM.dps * BEAM.tick * h.modifiers.damage;
-    b.scorched.set(Infinity, 0, 0);
+    b.damage = (overcharged ? OC.dps : BEAM.dps) * BEAM.tick * h.modifiers.damage;
+    for (let i = 0; i < b.scorched.length; i++) b.scorched[i]!.set(Infinity, 0, 0);
     this.ensureLook();
     this.warm(false);
+    this.applyBeamPalette(overcharged);
     const look = this.look!;
-    look.column.visible = look.sheath.visible = look.shell.visible = look.charge.visible = true;
-    this.say('lance_thunder');
-    this.say('orbital_strike', BEAM_PUNCH);
-    this.beamLoop = this.startLoop('lance_beam_loop');
-    this.rumble = this.startLoop('orbital_beam_loop', RUMBLE);
+    look.charge.visible = true;
+    for (let i = 0; i < look.beams.length; i++) {
+      const r = look.beams[i]!;
+      const on = i < b.count;
+      r.column.visible = r.sheath.visible = r.shell.visible = on;
+      r.bloom.visible = false;
+    }
+    this.say('lance_thunder', overcharged ? { pitch: 0.72, volume: 1.0 } : undefined);
+    this.say('orbital_strike', overcharged ? OVER_PUNCH : BEAM_PUNCH);
+    this.beamLoop = this.startLoop('lance_beam_loop', overcharged ? { pitch: 0.78 } : undefined);
+    this.rumble = this.startLoop('orbital_beam_loop', overcharged ? OVER_RUMBLE : RUMBLE);
     if (this.self) {
-      c.render.post.flash(FLASH, 0.5, 0.22);
-      c.render.post.chromatic(1.2, 0.35);
-      c.render.post.radialBlur(0.45, 0.35);
-      c.camera.addTrauma(0.9);
-      c.camera.fovPunch(8, 0.3);
-      c.camera.kick(0.05, rand(-0.01, 0.01), rand(-0.02, 0.02));
+      LANCE_LOOK.overcharge = overcharged ? 1 : 0;
+      c.render.post.flash(overcharged ? OVER_FLASH : FLASH, overcharged ? 0.68 : 0.5, overcharged ? 0.3 : 0.22);
+      c.render.post.chromatic(overcharged ? 1.65 : 1.2, overcharged ? 0.45 : 0.35);
+      c.render.post.radialBlur(overcharged ? 0.6 : 0.45, overcharged ? 0.45 : 0.35);
+      c.camera.addTrauma(overcharged ? 1.0 : 0.9);
+      c.camera.fovPunch(overcharged ? 11 : 8, 0.32);
+      c.camera.kick(overcharged ? 0.08 : 0.05, rand(-0.015, 0.015), rand(-0.025, 0.025));
     }
     this.stepBeam(0, true);
   }
 
+  /** Updates the beam shader uniform colors for stock electric blue vs Overcharge orbital magenta-white. */
+  private applyBeamPalette(overcharged: boolean): void {
+    const look = this.look;
+    if (!look) return;
+    if (overcharged) {
+      for (const r of look.beams) {
+        (r.colMat.uniforms.uCore!.value as THREE.Color).set('#ffffff').multiplyScalar(28);
+        (r.colMat.uniforms.uRim!.value as THREE.Color).set('#e84dff').multiplyScalar(12);
+        (r.sheathMat.uniforms.uCore!.value as THREE.Color).set('#ffd8ff').multiplyScalar(2);
+        (r.sheathMat.uniforms.uRim!.value as THREE.Color).set('#b828ff').multiplyScalar(6.5);
+        (r.shellMat.uniforms.uCore!.value as THREE.Color).set('#fff0ff').multiplyScalar(3.8);
+        (r.shellMat.uniforms.uRim!.value as THREE.Color).set('#d038ff').multiplyScalar(4.5);
+      }
+      (look.glowMat.uniforms.uCore!.value as THREE.Color).set('#ffffff').multiplyScalar(11);
+      (look.glowMat.uniforms.uRim!.value as THREE.Color).set('#e048ff').multiplyScalar(6.5);
+    } else {
+      for (const r of look.beams) {
+        (r.colMat.uniforms.uCore!.value as THREE.Color).set('#f4fbff').multiplyScalar(22);
+        (r.colMat.uniforms.uRim!.value as THREE.Color).set('#5ab4ff').multiplyScalar(9);
+        (r.sheathMat.uniforms.uCore!.value as THREE.Color).set('#9fd8ff').multiplyScalar(0);
+        (r.sheathMat.uniforms.uRim!.value as THREE.Color).set('#2f7bff').multiplyScalar(4.5);
+        (r.shellMat.uniforms.uCore!.value as THREE.Color).set('#e8f6ff').multiplyScalar(2.5);
+        (r.shellMat.uniforms.uRim!.value as THREE.Color).set('#3f8dff').multiplyScalar(3);
+      }
+      (look.glowMat.uniforms.uCore!.value as THREE.Color).set('#ffffff').multiplyScalar(8);
+      (look.glowMat.uniforms.uRim!.value as THREE.Color).set('#4aa8ff').multiplyScalar(4);
+    }
+  }
+
   /**
-   * One frame of beam: down the aim from the muzzle to the first wall, striking every body near the line in ticks, drawn
-   * as the Orbital Lance's column, and shaking, burning and shoving all the while.
+   * One frame of beam: down the aim (or 3 deterministic fan angles with Prism Splitter) from the muzzle to the first wall,
+   * striking every body near the line in ticks, drawn as the Orbital Lance's column, shaking, burning and shoving all the while.
    */
   private stepBeam(dt: number, first = false): void {
     const c = this.ctx;
@@ -1078,126 +1498,226 @@ export class Lance {
       return;
     }
     b.t += dt;
-    const owed = beamPaid(b.t);
+    const owed = beamPaid(b.t, b.duration, b.cost);
     if (owed > b.paid) {
       this.host.consume(s, owed - b.paid);
       b.paid = owed;
     }
-    const k = b.t / BEAM.seconds;
-    // Swells in in a blink and thins away over its last fifth.
+    const k = b.t / b.duration;
     // Full in a blink, white-hot to its last tenth, then gone.
     const power = Math.min(1, b.t / 0.06 + 0.25) * (1 - clamp((k - 0.9) / 0.1) * 0.7);
     this.beamPower = power;
     const self = this.self;
     if (self) LANCE_LOOK.beam = power;
     const eye = this.eye;
-    const dir = this.aim;
-    const wall = c.physics.raycast(eye, dir, BEAM.range, CG.World);
-    b.wall = wall !== null;
-    if (wall) {
-      b.to.copy(wall.point);
-      b.normal.copy(wall.normal);
-    } else b.to.copy(eye).addScaledVector(dir, BEAM.range);
+    const aim = this.aim;
+    if (b.count === 1) {
+      b.dirs[0].copy(aim);
+    } else {
+      this.fanRight.crossVectors(aim, UP);
+      if (this.fanRight.lengthSq() < 1e-6) this.fanRight.set(1, 0, 0);
+      else this.fanRight.normalize();
+      this.fanUp.crossVectors(this.fanRight, aim).normalize();
+      for (let i = 0; i < b.count; i++) {
+        const a = PRISM.angles[i]!;
+        b.dirs[i]!.copy(aim).multiplyScalar(Math.cos(a)).addScaledVector(this.fanRight, Math.sin(a));
+        // The side beams dip a little: three beams level with the eye lie on one line on the firer's screen.
+        if (a !== 0) b.dirs[i]!.addScaledVector(this.fanUp, -Math.tan(PRISM.dip));
+        b.dirs[i]!.normalize();
+      }
+    }
+    for (let i = 0; i < b.count; i++) {
+      const dir = b.dirs[i]!;
+      const wall = c.physics.raycast(eye, dir, BEAM.range, CG.World);
+      b.walls[i] = wall !== null;
+      if (wall) {
+        b.ends[i]!.copy(wall.point);
+        b.normals[i]!.copy(wall.normal);
+      } else {
+        b.ends[i]!.copy(eye).addScaledVector(dir, BEAM.range);
+      }
+    }
     b.from.copy(this.muzzle());
     this.drawBeam(power);
 
     b.tickIn -= dt;
-    if (b.tickIn <= 0) {
+    let ticks = 0;
+    while (b.tickIn <= 0 && ticks < 4) {
       b.tickIn += BEAM.tick;
-      this.beamTick(eye, dir, power);
+      ticks++;
+      this.beamTick(eye, power);
     }
     if (self) {
-      // Trauma is a max and not a sum, so the beam holds it at a level the whole second, a violent one.
-      c.camera.addTrauma(BEAM.trauma * power);
-      c.player.velocity.x -= dir.x * BEAM.push * dt;
-      c.player.velocity.z -= dir.z * BEAM.push * dt;
+      // Trauma is a max and not a sum, so the beam holds it at a level the whole duration, a violent one.
+      c.camera.addTrauma(b.trauma * power);
+      c.player.velocity.x -= aim.x * b.push * dt;
+      c.player.velocity.z -= aim.z * b.push * dt;
     } else {
       // A friend's beam is heard from their gun, wherever it swings to.
       this.beamLoop?.setPosition(b.from);
       this.rumble?.setPosition(b.from);
     }
     this.beamLoop?.setVolume(0.4 + 0.6 * power, 0.05);
-    this.rumble?.setVolume(RUMBLE.volume * power, 0.05);
-    if (b.t >= BEAM.seconds) this.endBeam();
+    this.rumble?.setVolume((b.overcharged ? OVER_RUMBLE.volume : RUMBLE.volume) * power, 0.05);
+    if (b.t >= b.duration) this.endBeam();
   }
 
-  /** What the beam does each tick: every body near the line burns or goes, and the end of it scorches and sparks. */
-  private beamTick(eye: THREE.Vector3, dir: THREE.Vector3, power: number): void {
+  /** What the beam does each tick: every body near any active beam burns or vaporizes, and each end scorches and sparks. */
+  private beamTick(eye: THREE.Vector3, power: number): void {
     const c = this.ctx;
     const b = this.beamState;
     const { fx } = c;
-    const reach = eye.distanceTo(b.to);
-    const mid = this.near.lerpVectors(eye, b.to, 0.5);
-    const n = c.enemies.query(mid, reach / 2 + 3, this.list);
+    const sparkCol = b.overcharged ? OVER_BOLT : 0xbfeeff;
+    const wallSparkCol = b.overcharged ? 0xffd0ff : 0xd8f4ff;
+    const ringCol = b.overcharged ? OVER_RING : RING;
+    const lightCol = b.overcharged ? OVER_FLASH : 0x8fd8ff;
+    const girth = beamGirth(b.t, b.duration) * b.widthScale;
+    // What it hurts is what it draws: half the core's width (`beamHurtRadius`).
+    const hurt = beamHurtRadius(b.t, b.duration, b.widthScale, b.radius);
     let struck = 0;
-    for (let i = 0; i < n; i++) {
-      const e = this.list[i]!;
-      if (!e.alive || !this.touches(e, eye, dir, reach)) continue;
-      // Filled for each: a kill can set off a tank, and that blast fills the same scratch.
-      const o = this.combat.strikeOptions('fire', DEF.id);
-      o.force = BURN_FORCE;
-      o.severMult = 1.5;
-      o.quiet = true;
-      o.pierces = true;
-      o.vaporize = true;
-      const res = this.combat.strike(e, this.far, UP, dir, undefined, 'chest', b.damage, o);
-      struck++;
-      // A friend's beam sets nobody alight here: whether he burns is the host's word.
-      if (this.self && !res.killed && e.alive) c.enemies.afflict(e, 'burn', BEAM.burn);
-      fx.sparks(this.far, UP, 5, 0xbfeeff);
-      fx.embers(this.far, 3, 0.6);
-    }
-    this.list.length = 0;
-    if (struck > 0 && this.self) c.hud.hitMarker('body');
+    this.tickedIds.clear();
 
+    for (let bi = 0; bi < b.count; bi++) {
+      const dir = b.dirs[bi]!;
+      const at = b.ends[bi]!;
+      const normal = b.normals[bi]!;
+      const scorched = b.scorched[bi]!;
+      const reach = eye.distanceTo(at);
+      const mid = this.near.lerpVectors(eye, at, 0.5);
+      const n = c.enemies.query(mid, reach / 2 + 3 + hurt, this.list);
+      for (let i = 0; i < n; i++) {
+        const e = this.list[i]!;
+        if (!e.alive || this.tickedIds.has(e.uid) || !this.touches(e, eye, dir, reach, hurt)) continue;
+        this.tickedIds.add(e.uid);
+        // Filled for each: a kill can set off a tank, and that blast fills the same scratch.
+        const o = this.combat.strikeOptions('fire', DEF.id);
+        o.force = BURN_FORCE;
+        o.severMult = b.overcharged ? 2.2 : 1.5;
+        o.quiet = true;
+        o.pierces = true;
+        o.vaporize = true;
+        const res = this.combat.strike(e, this.far, UP, dir, undefined, 'chest', b.damage, o);
+        struck++;
+        // A friend's beam sets nobody alight here: whether he burns is the host's word.
+        if (this.self && !res.killed && e.alive) c.enemies.afflict(e, 'burn', BEAM.burn);
+        fx.sparks(this.far, UP, b.overcharged ? 8 : 5, sparkCol);
+        fx.embers(this.far, b.overcharged ? 5 : 3, 0.6);
+      }
+      this.list.length = 0;
+
+      // The air boils along it, nearest first (center beam, or sole beam).
+      const len = b.from.distanceTo(at);
+      if (bi === 0 || b.count === 1) {
+        for (const k of [0.12, 0.45]) if (len * k > 2) fx.heatShimmer(this.v.lerpVectors(b.from, at, k), 1.4 + len * k * 0.03, 0.2);
+      }
+      if (b.walls[bi]) {
+        fx.sparks(at, normal, b.count > 1 ? 10 : b.overcharged ? 26 : 18, wallSparkCol);
+        fx.embers(at, b.count > 1 ? 3 : b.overcharged ? 10 : 6, 1.4);
+        fx.heatShimmer(at, b.overcharged ? 3.8 : 2.6, 0.25);
+        if (Math.random() < (b.count > 1 ? 0.35 : 0.5)) fx.ring(at, normal, ringCol, 3.2 * girth);
+        c.render.lights.flash(at, lightCol, (b.overcharged ? 38 : 26) * power, b.overcharged ? 22 : 16, 0.08);
+        if (scorched.distanceToSquared(at) > 0.45 * 0.45) {
+          scorched.copy(at);
+          c.render.decals.add('scorch', at, normal, b.overcharged ? 3.8 : 2.6, rand(0, TAU));
+          c.render.decals.add('crack', at, normal, b.overcharged ? 1.6 : 1.1, rand(0, TAU));
+        }
+        c.physics.radialImpulse(at, b.overcharged ? 4.0 : 2.5, b.overcharged ? 12 : 6);
+      }
+      // Energy crackling along it, out to its end, thicker while the beam is.
+      if (reach > CRACKLE_FROM + 1) {
+        const arcs = b.count > 1 ? 1 : b.overcharged ? 4 : 3;
+        for (let i = 0; i < arcs; i++) {
+          this.v.lerpVectors(b.from, at, rand(CRACKLE_FROM / reach, 1));
+          this.w.copy(this.v).add(randomUnit(this.far).multiplyScalar(rand(0.6, 1.6) * girth));
+          fx.arc(this.v, this.w, i === 0 ? 0xffffff : sparkCol, 0.09, 0.03 * girth);
+        }
+      }
+      this.checkCombo(eye, dir, reach, hurt + COMBO.hitRadius);
+    }
+
+    if (struck > 0 && this.self) c.hud.hitMarker('body');
     // The gun bucks in the hands every tick: up, and either way, on top of the held shake.
-    if (this.self) c.camera.kick(rand(0.006, 0.014) * power, rand(-0.008, 0.008) * power, rand(-0.01, 0.01) * power);
-    // The air boils along it, nearest first.
-    const len = b.from.distanceTo(b.to);
-    for (const k of [0.12, 0.45]) if (len * k > 2) fx.heatShimmer(this.v.lerpVectors(b.from, b.to, k), 1.4 + len * k * 0.03, 0.2);
-    // The end of the line, and a bolt crackling off it somewhere along the first stretch.
-    const at = b.to;
-    if (b.wall) {
-      fx.sparks(at, b.normal, 18, 0xd8f4ff);
-      fx.embers(at, 6, 1.4);
-      fx.heatShimmer(at, 2.6, 0.25);
-      if (Math.random() < 0.5) fx.ring(at, b.normal, RING, 3.2 * beamGirth(b.t));
-      c.render.lights.flash(at, 0x8fd8ff, 26 * power, 16, 0.08);
-      if (b.scorched.distanceToSquared(at) > 0.45 * 0.45) {
-        b.scorched.copy(at);
-        c.render.decals.add('scorch', at, b.normal, 2.6, rand(0, TAU));
-        c.render.decals.add('crack', at, b.normal, 1.1, rand(0, TAU));
-      }
-      c.physics.radialImpulse(at, 2.5, 6);
+    if (this.self) {
+      const k = b.overcharged ? 1.45 : 1;
+      c.camera.kick(rand(0.006, 0.014) * power * k, rand(-0.008, 0.008) * power * k, rand(-0.01, 0.01) * power * k);
+      c.render.post.chromatic((b.overcharged ? 0.38 : 0.25) * power, 0.08);
     }
-    // Energy crackling along it, out to its end, thicker while the beam is.
-    const girth = beamGirth(b.t);
-    if (reach > CRACKLE_FROM + 1) {
-      for (let i = 0; i < 3; i++) {
-        this.v.lerpVectors(b.from, at, rand(CRACKLE_FROM / reach, 1));
-        this.w.copy(this.v).add(randomUnit(this.far).multiplyScalar(rand(0.6, 1.6) * girth));
-        fx.arc(this.v, this.w, i === 0 ? 0xffffff : BOLT, 0.09, 0.03 * girth);
-      }
-    }
-    if (this.self) c.render.post.chromatic(0.25 * power, 0.08);
   }
 
-  /** True when the body stands within the beam's radius of the line: tested at its feet, its middle and its head. */
-  private touches(e: EnemyInstance, eye: THREE.Vector3, dir: THREE.Vector3, reach: number): boolean {
-    const top = e.char ? e.char.rig.height : 1.8;
-    const room = BEAM.radius + 0.35;
-    for (let i = 0; i < 3; i++) {
-      const y = e.position.y + 0.3 + (top - 0.3) * (i / 2);
-      this.w.set(e.position.x - eye.x, y - eye.y, e.position.z - eye.z);
-      const along = this.w.dot(dir);
-      if (along < 0 || along > reach) continue;
-      this.w.addScaledVector(dir, -along);
-      if (this.w.lengthSq() <= room * room) {
-        this.far.copy(eye).addScaledVector(dir, along);
-        return true;
+  /**
+   * Checks whether the beam segment `[origin, origin + dir * reach]` strikes any flying plasma ball (regular or giant,
+   * yours or a teammate's). In co-op only the host decides combos; guests receive the authoritative `lanceCombo` boom.
+   */
+  private checkCombo(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number): void {
+    if (isGuest(this.ctx) || reach <= 0) return;
+    const projs = this.combat.projectiles;
+    // Regular plasma balls in flight (local or teammates' cosmetic copies on the host).
+    while (projs.comboPlasma(origin, dir, reach, radius, this.comboAt)) {
+      this.triggerCombo(this.comboAt);
+    }
+    // Giant plasma balls in flight (yours or any teammate's).
+    const giantR = radius + GIANT.size * 0.6;
+    const giantR2 = giantR * giantR;
+    for (const lance of ACTIVE_GIANTS) {
+      const pos = lance.giantAt;
+      if (!pos) continue;
+      this.w.subVectors(pos, origin);
+      const t = this.w.dot(dir);
+      if (t < 0 || t > reach) continue;
+      if (this.w.lengthSq() - t * t <= giantR2) {
+        this.comboAt.copy(pos);
+        lance.clearGiant();
+        this.triggerCombo(this.comboAt);
       }
     }
-    return false;
+  }
+
+  /** Detonates a beam+ball combo authoritatively (damage + broadcast boom on host/solo) with its original FX and sound. */
+  private triggerCombo(at: THREE.Vector3): void {
+    const combat = this.combat;
+    const prevWatch = combat.watching;
+    // On the host, a guest's beam runs via Watcher under `combat.watching > 0`. Temporarily clear watching so the
+    // host-authoritative combo blast deals real damage and broadcasts the `lanceCombo` boom to every guest.
+    combat.watching = 0;
+    try {
+      this.comboBlast.damage = COMBO.damage * this.host.modifiers.damage;
+      combat.explode(at, this.comboBlast);
+    } finally {
+      combat.watching = prevWatch;
+    }
+    this.fired.combos++;
+    lanceComboFx(this.ctx, at, COMBO.radius);
+    const close = clamp(1 - at.distanceTo(this.ctx.player.position) / (COMBO.radius * 4.5));
+    if (close > 0.05) this.ctx.time.hitStop(0.065 * close);
+  }
+
+  /**
+   * True when the body stands within `radius` of the line, plus its own 0.35 m: the body is its upright axis from 0.3 m off
+   * the floor to the top of its head, and the line is tested against the nearest point of it (a level beam through his
+   * middle is as close as its sideways distance, where three points on him had it further off). A body whose nearest
+   * point is behind the eye or past the line's end (a wall) is not touched. `far` is left at that point on the line.
+   */
+  private touches(e: EnemyInstance, eye: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number = BEAM.radius): boolean {
+    const top = e.char ? e.char.rig.height : 1.8;
+    const room = radius + 0.35;
+    const h = top - 0.3;
+    const px = e.position.x - eye.x;
+    const py = e.position.y + 0.3 - eye.y;
+    const pz = e.position.z - eye.z;
+    // The nearest points of the line and the axis, then each held to its own length.
+    const b = dir.y;
+    const dw = -(px * dir.x + py * dir.y + pz * dir.z);
+    const ew = -py;
+    const denom = 1 - b * b;
+    let y = denom > 1e-6 ? clamp((ew - b * dw) / denom, 0, h) : h * 0.5;
+    let along = px * dir.x + (py + y) * dir.y + pz * dir.z;
+    y = clamp(eye.y + dir.y * along - (e.position.y + 0.3), 0, h);
+    along = px * dir.x + (py + y) * dir.y + pz * dir.z;
+    if (along < 0 || along > reach) return false;
+    this.w.set(px, py + y, pz).addScaledVector(dir, -along);
+    if (this.w.lengthSq() > room * room) return false;
+    this.far.copy(eye).addScaledVector(dir, along);
+    return true;
   }
 
   private endBeam(): void {
@@ -1205,15 +1725,19 @@ export class Lance {
     if (!b.active) return;
     b.active = false;
     // Whatever was owed is paid, so a beam let go of early costs what a whole one does.
-    if (b.slot && b.paid < BEAM.cost) this.host.consume(b.slot, BEAM.cost - b.paid);
+    if (b.slot && b.paid < b.cost) this.host.consume(b.slot, b.cost - b.paid);
     b.slot = null;
     this.beamPower = 0;
     if (this.self) {
       LANCE_LOOK.beam = 0;
+      if (!this.charging && this.storedShot !== 'overbeam') LANCE_LOOK.overcharge = 0;
       // Co-op: the others' copy of it ends with it.
       this.ctx.events.emit('weapon:loop', LOOP_BEAM_OFF);
     }
-    if (this.look) this.look.column.visible = this.look.sheath.visible = this.look.shell.visible = this.look.charge.visible = this.look.bloom.visible = false;
+    if (this.look) {
+      this.look.charge.visible = false;
+      for (const r of this.look.beams) r.column.visible = r.sheath.visible = r.shell.visible = r.bloom.visible = false;
+    }
     this.beamLoop?.stop(0.12);
     this.beamLoop = null;
     this.rumble?.stop(0.4);
@@ -1222,65 +1746,95 @@ export class Lance {
   }
 
   /**
-   * The beam is two ribbons turned to the eye about the line, a white-hot core in a wide blue sheath, with the Orbital
-   * Lance's pulses racing down them. A column like the Orbital's goes dark seen down its own length, which is how the gun sees it.
+   * Each active beam is two ribbons turned to the eye about the line, a white-hot core in a wide sheath, plus a swirling
+   * outer tube and wall bloom. Prism Splitter renders all 3 beams in its deterministic fan; Overcharge scales girth up to
+   * orbital scale.
    */
   private drawBeam(power: number): void {
     const look = this.look!;
     const b = this.beamState;
     const time = this.ctx.time.elapsed;
-    const len = Math.max(0.1, b.from.distanceTo(b.to));
     const flicker = 1 + Math.sin(time * 61) * 0.08 + Math.sin(time * 23) * 0.05;
-    const dir = this.v.subVectors(b.to, b.from).divideScalar(len);
-    // Across the line, square to the eye from the middle of it: the eye of whoever is looking, which is this screen's player.
-    const side = this.w.copy(b.from).lerp(b.to, 0.5).sub(this.ctx.player.eye).cross(dir);
-    if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
-    side.normalize();
-    const normal = this.near.crossVectors(side, dir);
-    BASIS.makeBasis(side, dir, normal);
-    for (const [mesh, width] of [[look.column, BEAM.width], [look.sheath, BEAM.sheath]] as const) {
-      const mat = mesh.material as THREE.ShaderMaterial;
-      mat.uniforms.uTime!.value = time;
-      mat.uniforms.uPower!.value = power;
-      mat.uniforms.uLen!.value = len;
-      mesh.position.copy(b.from);
-      mesh.quaternion.setFromRotationMatrix(BASIS);
-      mesh.scale.set(width * 2 * flicker * beamGirth(b.t), len, 1);
+    const girth = beamGirth(b.t, b.duration) * b.widthScale;
+    const viewerEye = this.ctx.player.eye;
+    const taper = b.count > 1 ? PRISM_TAPER : TAPER;
+
+    for (let i = 0; i < b.count; i++) {
+      const rig = look.beams[i]!;
+      const to = b.ends[i]!;
+      const wallNormal = b.normals[i]!;
+      // A Prism's beams leave the splitter a hand's width apart (`PRISM.spread`), so they are three from the first metre.
+      const from = this.beamFrom.copy(b.from);
+      if (b.count > 1) from.addScaledVector(this.fanRight, Math.sign(PRISM.angles[i]!) * PRISM.spread);
+      const len = Math.max(0.1, from.distanceTo(to));
+      const dir = this.v.subVectors(to, from).divideScalar(len);
+      // Across the line, square to the eye from the middle of it: the eye of whoever is looking, which is this screen's player.
+      const side = this.w.copy(from).lerp(to, 0.5).sub(viewerEye).cross(dir);
+      if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
+      side.normalize();
+      const normal = this.near.crossVectors(side, dir);
+      BASIS.makeBasis(side, dir, normal);
+      for (const [mesh, mat, width] of [
+        [rig.column, rig.colMat, BEAM.width],
+        [rig.sheath, rig.sheathMat, BEAM.sheath],
+      ] as const) {
+        mat.uniforms.uTime!.value = time;
+        mat.uniforms.uPower!.value = power;
+        mat.uniforms.uLen!.value = len;
+        mat.uniforms.uTaper!.value = taper.length;
+        mat.uniforms.uMin!.value = taper.min;
+        mat.uniforms.uFade!.value = taper.fade;
+        mesh.position.copy(from);
+        mesh.quaternion.setFromRotationMatrix(BASIS);
+        mesh.scale.set(width * 2 * flicker * girth, len, 1);
+      }
+      // The shell is round the line, so it needs no turning to the eye; its seam twists with the swirl.
+      const shell = rig.shell;
+      rig.shellMat.uniforms.uTime!.value = time;
+      rig.shellMat.uniforms.uPower!.value = power;
+      rig.shellMat.uniforms.uLen!.value = len;
+      rig.shellMat.uniforms.uTaper!.value = taper.length;
+      rig.shellMat.uniforms.uMin!.value = taper.min;
+      rig.shellMat.uniforms.uFade!.value = taper.fade;
+      shell.position.copy(from);
+      shell.quaternion.setFromUnitVectors(UP, dir);
+      const r = BEAM.width * SHELL_WIDTH * girth * (1 + Math.sin(time * 41) * 0.05);
+      shell.scale.set(r, len, r);
+      rig.bloom.visible = b.walls[i]!;
+      rig.bloom.position.copy(to).addScaledVector(wallNormal, 0.3);
+      rig.bloom.scale.setScalar(BLOOM_RADIUS * girth * (1 + Math.sin(time * 29) * 0.12));
     }
-    // The shell is round the line, so it needs no turning to the eye; its seam twists with the swirl.
-    const girth = beamGirth(b.t);
-    const shell = look.shell;
-    const shellMat = shell.material as THREE.ShaderMaterial;
-    shellMat.uniforms.uTime!.value = time;
-    shellMat.uniforms.uPower!.value = power;
-    shellMat.uniforms.uLen!.value = len;
-    shell.position.copy(b.from);
-    shell.quaternion.setFromUnitVectors(UP, dir);
-    const r = BEAM.width * SHELL_WIDTH * girth * (1 + Math.sin(time * 41) * 0.05);
-    shell.scale.set(r, len, r);
-    const glow = look.charge.material as THREE.ShaderMaterial;
-    glow.uniforms.uTime!.value = time;
-    glow.uniforms.uPower!.value = power;
+
+    look.glowMat.uniforms.uTime!.value = time;
+    look.glowMat.uniforms.uPower!.value = power;
     look.charge.position.copy(b.from);
-    look.charge.scale.setScalar(ORB_RADIUS * (0.7 + 0.3 * girth / BEAM.thick) * flicker);
-    look.bloom.visible = b.wall;
-    look.bloom.position.copy(b.to).addScaledVector(b.normal, 0.3);
-    look.bloom.scale.setScalar(BLOOM_RADIUS * girth * (1 + Math.sin(time * 29) * 0.12));
+    const orbScale = ORB_RADIUS * (0.7 + 0.3 * beamGirth(b.t, b.duration) / BEAM.thick) * (b.overcharged ? 1.45 : 1) * flicker;
+    look.charge.scale.setScalar(orbScale);
   }
 
   /**
    * Built the first time the gun charges, and drawn at nothing while it does, so the programs are compiled before the first
-   * shot and not on its frame.
+   * shot and not on its frame. Pools 3 beam rigs for `lancePrism`.
    */
   private ensureLook(): void {
     if (this.look) return;
+    // The combo's light too: its programs compile now, while the gun charges, not on the combo's frame.
+    warmNova(this.ctx);
     const { scene } = this.ctx.render;
     const ribbon = (core: string, rim: string, coreGain: number, rimGain: number): THREE.ShaderMaterial => new THREE.ShaderMaterial({
       vertexShader: RIBBON_VERT, fragmentShader: RIBBON_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide, toneMapped: false, fog: false,
       uniforms: {
         uCore: { value: new THREE.Color(core).multiplyScalar(coreGain) }, uRim: { value: new THREE.Color(rim).multiplyScalar(rimGain) },
-        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 },
+        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 }, uTaper: { value: TAPER.length }, uMin: { value: TAPER.min }, uFade: { value: TAPER.fade },
+      },
+    });
+    const makeShellMat = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+      vertexShader: SHELL_VERT, fragmentShader: SHELL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide, toneMapped: false, fog: false,
+      uniforms: {
+        uCore: { value: new THREE.Color('#e8f6ff').multiplyScalar(2.5) }, uRim: { value: new THREE.Color('#3f8dff').multiplyScalar(3) },
+        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 }, uTaper: { value: TAPER.length }, uMin: { value: TAPER.min }, uFade: { value: TAPER.fade },
       },
     });
     // The Orbital's own shader on a sphere is a glowing orb. Its colours are shared objects: these get their own.
@@ -1298,14 +1852,6 @@ export class Lance {
         uTime: { value: 0 }, uPower: { value: 0 },
       },
     });
-    const shellMat = new THREE.ShaderMaterial({
-      vertexShader: SHELL_VERT, fragmentShader: SHELL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide, toneMapped: false, fog: false,
-      uniforms: {
-        uCore: { value: new THREE.Color('#e8f6ff').multiplyScalar(2.5) }, uRim: { value: new THREE.Color('#3f8dff').multiplyScalar(3) },
-        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 },
-      },
-    });
     const ball = new THREE.IcosahedronGeometry(1, 3);
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
       const m = new THREE.Mesh(geo, mat);
@@ -1314,10 +1860,30 @@ export class Lance {
       scene.add(m);
       return m;
     };
+    const makeRig = (): BeamRig => {
+      const colMat = ribbon('#f4fbff', '#5ab4ff', 22, 9);
+      const sheathMat = ribbon('#9fd8ff', '#2f7bff', 0, 4.5);
+      const shellMat = makeShellMat();
+      return {
+        column: mesh(strip, colMat),
+        sheath: mesh(strip, sheathMat),
+        shell: mesh(tube, shellMat),
+        bloom: mesh(ball, glowMat),
+        colMat,
+        sheathMat,
+        shellMat,
+      };
+    };
     this.look = {
-      column: mesh(strip, ribbon('#f4fbff', '#5ab4ff', 22, 9)), sheath: mesh(strip, ribbon('#9fd8ff', '#2f7bff', 0, 4.5)),
-      shell: mesh(tube, shellMat), charge: mesh(ball, glowMat), bloom: mesh(ball, glowMat),
-      orb: mesh(ball, orb), halo: mesh(ball, orb), orbMat: orb,
+      beams: [makeRig(), makeRig(), makeRig()],
+      charge: mesh(ball, glowMat),
+      orb: mesh(ball, orb),
+      halo: mesh(ball, orb),
+      orbMat: orb,
+      glowMat,
+      strip,
+      tube,
+      ball,
     };
   }
 
@@ -1325,17 +1891,18 @@ export class Lance {
   private warm(on: boolean): void {
     const look = this.look;
     if (!look || this.beamState.active || this.giant.active) return;
-    for (const m of [look.column, look.sheath, look.shell, look.charge, look.orb, look.halo]) {
+    const r0 = look.beams[0];
+    for (const m of [r0.column, r0.sheath, r0.shell, look.charge, look.orb, look.halo]) {
       m.visible = on;
       if (!on) continue;
       m.position.copy(this.ctx.player.eye);
       m.scale.setScalar(1e-4);
     }
     look.orbMat.uniforms.uPower!.value = 0;
-    (look.column.material as THREE.ShaderMaterial).uniforms.uPower!.value = 0;
-    (look.sheath.material as THREE.ShaderMaterial).uniforms.uPower!.value = 0;
-    (look.shell.material as THREE.ShaderMaterial).uniforms.uPower!.value = 0;
-    (look.charge.material as THREE.ShaderMaterial).uniforms.uPower!.value = 0;
+    r0.colMat.uniforms.uPower!.value = 0;
+    r0.sheathMat.uniforms.uPower!.value = 0;
+    r0.shellMat.uniforms.uPower!.value = 0;
+    look.glowMat.uniforms.uPower!.value = 0;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1353,6 +1920,7 @@ export class Lance {
     // One in the air at a time: a second sets the first off where it is.
     if (g.active) this.detonate(null);
     g.active = true;
+    ACTIVE_GIANTS.add(this);
     g.age = 0;
     g.damage = GIANT.damage * h.modifiers.damage;
     g.dir.copy(this.aim);
@@ -1481,6 +2049,7 @@ export class Lance {
 
   private endGiant(): void {
     this.giant.active = false;
+    ACTIVE_GIANTS.delete(this);
     this.landBy = 0;
     if (this.look) this.look.orb.visible = this.look.halo.visible = false;
     this.giantLoop?.stop(0.1);

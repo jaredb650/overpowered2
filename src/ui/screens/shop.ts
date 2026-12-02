@@ -46,6 +46,7 @@ function offerIcon(o: Offer): HTMLElement {
       return c;
     }
     case 'slot': return span('sp-ico s sp-cls', 'Slot');
+    case 'upgrade': return span('sp-ico s sp-cls', 'Mk+');
   }
 }
 

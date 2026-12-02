@@ -21,6 +21,7 @@ import { LamBeams, ROCKET_LAM_RANGE, type LaserCast } from './lam';
 import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
+import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
 
@@ -72,7 +73,7 @@ const _smart = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 /** Socket names of a gun's barrels after the first, which is `muzzle`. */
-const BARRELS: readonly string[] = ['muzzle', 'muzzle1', 'muzzle2', 'muzzle3'];
+const BARRELS: readonly string[] = ['muzzle', 'muzzle1', 'muzzle2', 'muzzle3', 'muzzle4', 'muzzle5'];
 /** Aim past which a magnified optic's `inner` part is hidden (ModLook.inner). */
 const INNER_AT = 0.85;
 const _a = new THREE.Vector3();
@@ -305,6 +306,9 @@ export class Rig implements ViewmodelRig {
   private lastMag = -1;
   private lastMagLeft = -1;
   private lastBucket = -1;
+  /** The fit (`Weapons.fittedVersion`) and the studio's screen drawings (`restScreens`) the side screen was last drawn at. */
+  private lastFit = -1;
+  private lastRest = -1;
   private lastWrist = '';
   private wristClock = 0;
   private lastGrenades = -1;
@@ -1042,9 +1046,14 @@ export class Rig implements ViewmodelRig {
     a.magSize = am.magSize;
     a.reserve = am.reserve;
     const bucket = Math.round(a.charge * 20);
-    if (a.mag !== this.lastMag || bucket !== this.lastBucket) {
+    // Drawn again on a new fit too, and after the shop's studio drew a dressed clone on the screen this gun shares with it.
+    const fit = (this.ctx.weapons as { fittedVersion?: number }).fittedVersion ?? 0;
+    const rest = restScreens();
+    if (a.mag !== this.lastMag || bucket !== this.lastBucket || fit !== this.lastFit || rest !== this.lastRest) {
       this.lastMag = a.mag;
       this.lastBucket = bucket;
+      this.lastFit = fit;
+      this.lastRest = rest;
       def.readout?.(a);
     }
   }

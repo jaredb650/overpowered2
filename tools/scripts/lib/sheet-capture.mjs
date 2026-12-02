@@ -23,6 +23,8 @@ export default async function (page, h0) {
   }
   const scriptResult = user?.default ? await user.default(page, h) : undefined;
   const evalResult = cfg.eval ? await page.evaluate(cfg.eval) : undefined;
+  // A live co-op trigger can ask for the guest's view while the main page runs the host.
+  const subject = cfg.live ? user?.sheetPage?.() ?? page : page;
 
   // The frames. Frozen clock: step to each time exactly (whole 16 ms frames) and shoot. Live: shoot as close to each time as
   // the machine allows and print the time it really was.
@@ -43,12 +45,12 @@ export default async function (page, h0) {
       ms = steppedFrames * steady.FRAME_MS;
     }
     const name = `f-${String(i).padStart(4, '0')}.png`;
-    await page.screenshot({ path: join(cfg.dir, name), clip });
+    await subject.screenshot({ path: join(cfg.dir, name), clip });
     frames.push({ name, ms: Math.round(ms) });
   }
 
   // The sheet is drawn by a page of its own (device pixel ratio 1), which shrinks the frames and prints the times.
-  const view = page.viewportSize();
+  const view = subject.viewportSize();
   const shown = pick(frames.length, cfg.pick);
   const grid = layout({ count: shown.length, cols: cfg.cols, tile: cfg.tile, frameW: clip?.width ?? view.width, frameH: clip?.height ?? view.height });
   const clock = cfg.live ? 'real time (times are approximate)' : `frozen clock, seed ${cfg.seed}`;

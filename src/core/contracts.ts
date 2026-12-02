@@ -662,8 +662,9 @@ export interface CorpseHit {
 
 export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
-export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
-export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal';
+export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
+/** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
+export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
 export type SlashKind = 'light' | 'heavy' | 'sweep' | 'finisher' | 'wave';
 export type EmitterPreset =
   | 'stumpSpray' | 'bloodTrail' | 'rocketTrail' | 'smokeTrail' | 'fireTrail' | 'sparkTrail'
@@ -782,6 +783,10 @@ export interface FxSystem extends GameSystem {
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */
   napalmSplash?(position: THREE.Vector3, normal: THREE.Vector3): void;
+  /** The Kiln's fitted fuels (weapons/kilnMods.ts `FUEL`): gel splatter or thermite spark burst on a glob landing. */
+  kilnSplash?(position: THREE.Vector3, normal: THREE.Vector3, fuel: 0 | 1 | 2): void;
+  /** One frame of a gel (1) or thermite (2) burning pool over the napalm bed: dark oil smoke, or white-gold sparks and steam. */
+  kilnPatch?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number, fuel: 0 | 1 | 2): void;
   /**
    * Fire on a body, a piece at a time, paced by gore's fire (gore/fire.ts): one lick of flame `size` metres across at a
    * point (`heat` 0..1, a dying fire is shorter and redder), a thread of smoke off what smoulders, the glow a fire throws

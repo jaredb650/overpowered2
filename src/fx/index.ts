@@ -26,6 +26,7 @@ import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
+import { kilnHose, kilnPatch, kilnSplash } from './recipes/kilnFuel';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
@@ -302,6 +303,7 @@ class Fx implements FxSystem {
 
   hose(chain: Float32Array, count: number): void {
     hose(this.core, chain, count);
+    kilnHose(this.core, chain, count);
   }
 
   bloodHose(chain: Float32Array, count: number): void {
@@ -316,6 +318,14 @@ class Fx implements FxSystem {
 
   napalmSplash(position: THREE.Vector3, normal: THREE.Vector3): void {
     napalmSplash(this.core, position, normal);
+  }
+
+  kilnSplash(position: THREE.Vector3, normal: THREE.Vector3, fuel: 0 | 1 | 2): void {
+    kilnSplash(this.core, position, normal, fuel);
+  }
+
+  kilnPatch(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number, fuel: 0 | 1 | 2): void {
+    kilnPatch(this.core, position, normal, radius, heat, fuel);
   }
 
   flameLick(position: THREE.Vector3, size: number, heat = 1): void {

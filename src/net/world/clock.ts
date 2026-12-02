@@ -305,7 +305,12 @@ export class Clock implements WorldModule, TimeGate {
       const meter = (this.w.ctx.contracts as { chips?: { meter?: number } } | undefined)?.chips?.meter;
       return typeof meter === 'number' ? meter * FOCUS.seconds + 0.25 : SLOW.focus.cap;
     }
-    return kind === 'slowmo' || kind === 'timeWarp' ? EFFECTS[kind].seconds + 0.25 : SLOW[kind].cap;
+    if (kind === 'slowmo' || kind === 'timeWarp') {
+      // The perk's own length at its Mk tier (SLOWMO 5 / 6.25 / 7.5 s), so the world stays slow exactly as long as the perk runs.
+      const seconds = (this.w.ctx.progression as { perkSeconds?(id: string): number } | undefined)?.perkSeconds?.(kind);
+      return (typeof seconds === 'number' && seconds > 0 ? seconds : EFFECTS[kind].seconds) + 0.25;
+    }
+    return SLOW[kind].cap;
   }
 
   /** Guest: my own request on my own screen, until the host's state lists it. */

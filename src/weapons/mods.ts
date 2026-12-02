@@ -8,6 +8,9 @@ import type { AmmoLoad } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
 import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
+import { KILN_MODS, type KilnFit } from './kilnMods';
+import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
+import { LANCE_MODS, type LanceFit } from './lanceMods';
 
 export interface ModDef {
   id: ModId;
@@ -17,7 +20,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle';
+  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
 }
@@ -166,6 +169,39 @@ const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
   id: shieldOf(gun), weapon: gun, name: 'Riot shield', slot: 'sight',
   patch: { shield: true, ads: undefined, altFan: undefined },
 });
+
+/**
+ * A Kiln mod (kilnMods.ts has every number): it sets one part of the gun's fit, `WeaponDef.kiln`, which `Weapons.ts` fires by,
+ * `Flames.ts` flies and `watch.ts` draws for the other players. Worked out in `adjust`, so the nozzle stacks with a fuel.
+ */
+function kilnMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: KilnFit, patch: Partial<WeaponDef> = {}): ModDef {
+  return { id, weapon: 'kiln', name, slot, patch, adjust: d => ({ kiln: { ...d.kiln, ...part } }) };
+}
+
+/**
+ * A Quiver mod (quiverMods.ts): it sets one part of the launcher's fit, `WeaponDef.quiver`, which `Weapons.ts` paints and fires
+ * by and `quiverRounds.ts` flies. Worked out in `adjust`, so the parts stack; `patch` is what the part changes of the row itself.
+ */
+function quiverMod(
+  id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: QuiverFit, patch: Partial<WeaponDef> = {},
+): ModDef {
+  return { id, weapon: 'quiver', name, slot, patch, adjust: d => ({ quiver: quiverResolved({ ...d.quiver, ...part }) }) };
+}
+/**
+ * A Lance mod (lanceMods.ts has every number): sets one part of `WeaponDef.lance` in `adjust` so independent slots
+ * (sight, capacitor, barrel, mag, trigger, ball) stack cleanly on the same gun.
+ */
+function lanceMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: LanceFit, patch: Partial<WeaponDef> = {}): ModDef {
+  return { id, weapon: 'lance', name, slot, patch, adjust: d => ({ lance: { ...d.lance, ...part } }) };
+}
+const QM = QUIVER_MODS;
+/** A pod's reload, heard a push a tube (up to six): the Quiver's own cues, stretched over the pod's time. */
+function podFoley(pushes: number): WeaponDef['reloadFoley'] {
+  const out: (readonly [number, string])[] = [[0.06, 'reload_mag_out']];
+  for (let i = 0; i < pushes; i++) out.push([0.2 + (0.56 * i) / Math.max(1, pushes - 1 || 1), 'quiver_load']);
+  out.push([0.88, 'reload_bolt']);
+  return out;
+}
 
 export const MODS: Readonly<Record<ModId, ModDef>> = {
   awlAcog: { id: 'awlAcog', weapon: 'awl', name: 'ACOG', slot: 'sight', patch: { scope: false, ads: ACOG } },
@@ -595,6 +631,54 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mglSticky', weapon: 'mgl', name: 'Sticky Bomb',
     patch: { altAmmo: { label: 'STICKY', hold: 0.3 } },
   },
+  // The Kiln's (kilnMods.ts). The nozzle is the muzzle; gel and thermite are both the fuel, so one takes the other off; the
+  // backpack tank is the magazine. Thermite's glob bites harder, which is the row's damage.
+  kilnNozzle: kilnMod('kilnNozzle', 'High-pressure nozzle', 'muzzle', { nozzle: true }),
+  kilnGel: kilnMod('kilnGel', 'Gel thickener', 'ammo', { fuel: 'gel' }),
+  kilnThermite: kilnMod('kilnThermite', 'Thermite additive', 'ammo', { fuel: 'thermite' }, { damage: WEAPONS.kiln.damage * KILN_MODS.thermite.damage }),
+  kilnTank: kilnMod('kilnTank', 'Backpack tank', 'mag', { tank: true }),
+  // The Quiver's (quiverMods.ts has every number). Warheads: what a missile does where it lands.
+  quiverCluster: quiverMod('quiverCluster', 'Cluster heads', 'ammo', { warhead: 'cluster' }),
+  quiverTandem: quiverMod('quiverTandem', 'Tandem penetrator', 'ammo', { warhead: 'tandem' }),
+  quiverFuse: quiverMod('quiverFuse', 'Delayed fuse', 'ammo', { warhead: 'fuse' }),
+  quiverFlechette: quiverMod('quiverFlechette', 'Flechette heads', 'ammo', { warhead: 'flechette' }),
+  // Pods: six tubes and six marks; a box of micro-missiles fired full auto; one big anti-aircraft missile.
+  quiverSix: quiverMod('quiverSix', 'Six-tube pod', 'loader', { pod: 'six' }, {
+    magSize: QM.six.tubes, reloadTime: QM.six.reload, reserve: QM.six.reserve, maxReserve: QM.six.maxReserve, reloadFoley: podFoley(6),
+  }),
+  quiverMicro: quiverMod('quiverMicro', 'Micro-missile pod', 'loader', { pod: 'micro' }, {
+    magSize: QM.micro.tubes, reloadTime: QM.micro.reload, reserve: QM.micro.reserve, maxReserve: QM.micro.maxReserve,
+    interval: QM.micro.interval, damage: QM.micro.damage, reloadFoley: podFoley(3),
+    recoil: 0.3, kick: 0.006, shake: 0.011, fovPunch: 0.4,
+    sounds: [{ id: 'quiver_fire', volume: 0.7, pitch: 1.45, pitchJitter: 0.08 }],
+  }),
+  quiverMirv: quiverMod('quiverMirv', 'MIRV bus', 'bus', { mirv: true }),
+  quiverWide: quiverMod('quiverWide', 'Wide seeker', 'sight', { seeker: 'wide' }),
+  quiverSpotter: quiverMod('quiverSpotter', 'Spotter paint', 'sight', { seeker: 'spotter' }),
+  quiverSprint: quiverMod('quiverSprint', 'Sprint motor', 'motor', { motor: 'sprint' }),
+  quiverLoiter: quiverMod('quiverLoiter', 'Loiter', 'motor', { motor: 'loiter' }),
+  quiverTop: quiverMod('quiverTop', 'Top attack', 'motor', { motor: 'top' }),
+  quiverOvercharge: quiverMod('quiverOvercharge', 'Overcharge', 'trigger', { overcharge: true }),
+  quiverBraid: quiverMod('quiverBraid', 'Braid charge', 'helix', { helix: 'braid' }),
+  quiverAirburst: quiverMod('quiverAirburst', 'Air burst', 'helix', { helix: 'airburst' }),
+  // Last of the Quiver's in MOD_ORDER, so what it overrides (the bus, the helix charges) is settled after they are read.
+  quiverSam: quiverMod('quiverSam', 'SAM conversion', 'loader', { pod: 'sam' }, {
+    magSize: QM.sam.tubes, reloadTime: QM.sam.reload, reserve: QM.sam.reserve, maxReserve: QM.sam.maxReserve, damage: QM.sam.direct,
+    reloadFoley: [[0.1, 'reload_mag_out'], [0.5, 'quiver_load'], [0.86, 'reload_bolt']],
+    recoil: 1.1, kick: 0.022, shake: 0.04, fovPunch: 2,
+    sounds: [{ id: 'quiver_fire', pitch: 0.72, pitchJitter: 0.03 }, { id: 'rocket_fire', volume: 0.7, pitchJitter: 0.03 }],
+  }),
+  // The Lance's nine mods (lanceMods.ts). Sight, capacitor (overcharge vs quick), barrel (prism), mag (storage),
+  // trigger (rapid cycler), and ball payload (sticky vs arc vs implosion) all stack across separate slots.
+  lanceScope: lanceMod('lanceScope', 'Scope', 'sight', { scope: true }, { ads: ACOG }),
+  lanceOvercharge: lanceMod('lanceOvercharge', 'Overcharge capacitor', 'capacitor', { capacitor: 'overcharge' }),
+  lanceQuickCap: lanceMod('lanceQuickCap', 'Quick capacitor', 'capacitor', { capacitor: 'quick' }),
+  lancePrism: lanceMod('lancePrism', 'Prism splitter', 'barrel', { prism: true }),
+  lanceStorage: lanceMod('lanceStorage', 'Storage cell', 'mag', { storage: true }),
+  lanceRapid: lanceMod('lanceRapid', 'Rapid cycler', 'trigger', { rapid: true }, { interval: LANCE_MODS.rapid.interval }),
+  lanceSticky: lanceMod('lanceSticky', 'Sticky plasma', 'ball', { ball: 'sticky' }),
+  lanceArc: lanceMod('lanceArc', 'Arc ball', 'ball', { ball: 'arc' }),
+  lanceImplosion: lanceMod('lanceImplosion', 'Implosion ball', 'ball', { ball: 'implosion' }),
 };
 
 export const MOD_ORDER: readonly ModId[] = [
@@ -615,6 +699,10 @@ export const MOD_ORDER: readonly ModId[] = [
   'rocketTube', 'rocketWp', 'rocketThermo', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
+  'kilnNozzle', 'kilnGel', 'kilnThermite', 'kilnTank',
+  'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette', 'quiverSix', 'quiverMicro', 'quiverMirv', 'quiverWide', 'quiverSpotter',
+  'quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverOvercharge', 'quiverBraid', 'quiverAirburst', 'quiverSam',
+  'lanceScope', 'lanceOvercharge', 'lanceQuickCap', 'lancePrism', 'lanceStorage', 'lanceRapid', 'lanceSticky', 'lanceArc', 'lanceImplosion',
   ...LIGHT_GUNS.map(lightOf),
   ...LAM_GUNS.map(lamOf),
   ...AKIMBO_GUNS.map(akimboOf),

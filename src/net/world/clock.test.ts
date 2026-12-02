@@ -210,6 +210,33 @@ describe("the team's slow-mo over the mocked transport", () => {
     game.dispose();
   });
 
+  it("a guest's SLOWMO holds the world slow for its Mk tier's length on every screen (Mk I 5 s, Mk III 7.5 s), names the guest, and a forged 20 s is clamped", () => {
+    const held = (perk: number | undefined, forge = false) => {
+      const game = party(1);
+      const a = game.g[0]!;
+      if (perk !== undefined) (a.ctx.progression as unknown as { perkSeconds: () => number }).perkSeconds = () => perk;
+      game.run(0.2);
+      if (forge) game.relay.queue.length = 0, (a.world as unknown as { w: { send(e: unknown): void } }).w.send({ t: 'slow', id: 'slowmo', on: true, s: 20 });
+      else a.time.pushScale('slowmo', 0.25, 0.18, 0.4);
+      let host = 0, guest = 0, noticed = false;
+      for (let t = 0; t < 12; t += 0.05) {
+        game.frame();
+        if (game.host.world.slows.length > 0) host += 0.05;
+        if (a.world.slows.length > 0) { guest += 0.05; noticed = true; }
+      }
+      game.dispose();
+      return { host, guest, noticed };
+    };
+    const mk1 = held(undefined);
+    const mk3 = held(7.5);
+    const forged = held(7.5, true);
+    expect(mk1.host).toBeGreaterThan(5.0); expect(mk1.host).toBeLessThan(5.9);
+    expect(mk3.host).toBeGreaterThan(7.4); expect(mk3.host).toBeLessThan(8.3);
+    expect(mk3.guest).toBeGreaterThan(7.4); expect(mk3.guest).toBeLessThan(8.3);
+    expect(mk3.noticed).toBe(true);
+    expect(forged.host).toBeLessThan(8.3);
+  });
+
   it('refuses a downed player, on a guest and on the host, and says why to that player only', () => {
     const game = party(2);
     const [a, b] = game.g as [typeof game.g[number], typeof game.g[number]];

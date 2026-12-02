@@ -47,6 +47,11 @@ export class Player implements PlayerSystem {
   armor = 0;
   modifiers: PlayerModifiers = { ...NEUTRAL_MODIFIERS };
   interceptor: ((damage: PlayerDamage) => boolean) | null = null;
+  /**
+   * Asked after the interceptor, before armour: true means a placed barrier (Bulwark) absorbed the hit. Not for seats,
+   * so it does not share `interceptor`, which a vehicle owns while the player is parked.
+   */
+  shotBlocker: ((damage: PlayerDamage) => boolean) | null = null;
   /** Radians of look per pixel. */
   sensitivity = T.sensitivity;
   invertY = false;
@@ -88,10 +93,37 @@ export class Player implements PlayerSystem {
   peakSpeed = 0;
   /** Jump Jet fitted (progression sets it): a press in the air, or jump held, burns the jet instead of the double jump. */
   jumpJet = false;
-  /** Seconds of burn left in the tank, 0 to `MOVE.jetFuel`. */
+  /** Seconds of burn left in the tank, 0 to `jetFuelMax`. */
   jetFuel: number = T.jetFuel;
   /** Burning on the last tick. */
   jetting = false;
+
+  // Implants v2 hardware & streak hooks (neutral defaults; written by HardwareRuntime / PerkRunner)
+  armorCap: number = T.maxArmor;
+  armorAbsorb: number = T.armorAbsorb;
+  armorWear = 1;
+  overhealCap: number = T.overhealMax;
+  knockbackScale = 1;
+  dashDisabled = false;
+  longDash = false;
+  wallRunHoldScale = 1;
+  wallRunMaxScale = 1;
+  wallRunSpeedScale = 1;
+  jetFuelMax: number = T.jetFuel;
+  airControlScale = 1;
+  noFallStagger = false;
+  dashRechargeScale = 1;
+  keepMomentum = false;
+  /** AI visual perception multiplier: 1 = normal, 0.15 = Cloak Weave, 0 = Phase invisible. */
+  stealthScale = 1;
+  /** Self-damage multiplier on player's own explosions (Blast Lining 0.35, Blast Boots / Kiln 3pc 0). */
+  selfBlastDamageScale = 1;
+  /** Self-push multiplier on player's own explosions (Blast Lining 1.6). */
+  selfBlastPushScale = 1;
+  /** Co-op revive hold speed multiplier (Field Medic 3). */
+  reviveSpeedScale = 1;
+  /** Lethal-damage intercept for Second Heart hardware. Returns true when death was prevented. */
+  secondHeartHook: (() => boolean) | null = null;
 
   /** What the camera, the weapon, the free hand and the legs do for each move. Read by CameraRig and the viewmodel rig. */
   readonly moveAnim = new MoveAnim();
@@ -130,6 +162,7 @@ export class Player implements PlayerSystem {
   private hasWish = false;
   private jumpHeld = false;
   private slideHeld = false;
+  private dashHeld = false;
   private jumpBufferT = 0;
   private jumpFresh = false;
   private dashBufferT = 0;
@@ -449,6 +482,7 @@ export class Player implements PlayerSystem {
     }
     // Aimed down sights or scoped, the dash key is the weapon's further zoom (weapons/adsZoom.ts), not a dash.
     const aimHeld = (this.ctx as { weapons?: { aimHeld?: boolean } }).weapons?.aimHeld === true;
+    this.dashHeld = input.isDown('dash') && !aimHeld;
     if (input.pressed('dash') && !aimHeld) this.dashBufferT = T.dashBuffer;
     if (input.pressed('slide')) this.slideLatch = true;
     if (!this.slideHeld) this.slideQueued = false;
@@ -456,7 +490,7 @@ export class Player implements PlayerSystem {
 
   private clearInput(): void {
     this.fwd = this.side = 0;
-    this.jumpHeld = this.slideHeld = this.jumpFresh = this.heldJump = this.slideLatch = this.slideQueued = false;
+    this.jumpHeld = this.slideHeld = this.dashHeld = this.jumpFresh = this.heldJump = this.slideLatch = this.slideQueued = false;
     this.jumpBufferT = this.dashBufferT = 0;
   }
 
@@ -548,7 +582,13 @@ export class Player implements PlayerSystem {
     this.noWallT = Math.max(0, this.noWallT - h);
     this.wallCoyoteT = Math.max(0, this.wallCoyoteT - h);
     this.bounceT = Math.max(0, this.bounceT - h);
-    if (this.dashCharges < T.dashCharges) this.dashCharges = Math.min(T.dashCharges, this.dashCharges + h / T.dashRecharge);
+    if (this.longDash) {
+      if (this.dashT <= 0 && this.dashCharges < T.dashCharges) {
+        this.dashCharges = Math.min(T.dashCharges, this.dashCharges + (h * T.dashCharges * this.dashRechargeScale) / 2.2);
+      }
+    } else if (this.dashCharges < T.dashCharges) {
+      this.dashCharges = Math.min(T.dashCharges, this.dashCharges + (h * this.dashRechargeScale) / T.dashRecharge);
+    }
   }
 
   private computeWish(): void {
@@ -639,7 +679,7 @@ export class Player implements PlayerSystem {
     this.jetIdleT += h;
     const ground = this.grounded;
     if (this.jetIdleT >= (ground ? T.jetGroundDelay : T.jetRechargeDelay)) {
-      this.jetFuel = Math.min(T.jetFuel, this.jetFuel + (h * T.jetFuel) / (ground ? T.jetGroundRefill : T.jetRefill));
+      this.jetFuel = Math.min(this.jetFuelMax, this.jetFuel + (h * this.jetFuelMax) / (ground ? T.jetGroundRefill : T.jetRefill));
     }
   }
 
@@ -739,7 +779,7 @@ export class Player implements PlayerSystem {
     }
 
     let base = (this.crouched ? T.crouchSpeed : T.runSpeed) * scale;
-    if (this.landWeightT > 0) base *= 1 - this.landWeight * (this.landWeightT / T.landWeightTime);
+    if (this.landWeightT > 0 && !this.keepMomentum) base *= 1 - this.landWeight * (this.landWeightT / T.landWeightTime);
 
     // The wish lives in the ground plane at full length, so a ramp changes nothing about top speed.
     const n = this.groundN;
@@ -796,7 +836,9 @@ export class Player implements PlayerSystem {
     const kept = across > grip ? (across - grip) / across : 0;
     const next = along < 0
       ? moveToward(along, 0, grip)
-      : moveToward(along, base, (along < base ? T.groundAccel : T.overspeedDecel) * scale * h);
+      : (along > base && this.keepMomentum)
+        ? along
+        : moveToward(along, base, (along < base ? T.groundAccel : T.overspeedDecel) * scale * h);
     v.x = tx * next + cx * kept + mx * push;
     v.y = ty * next + cy * kept + my * push;
     v.z = tz * next + cz * kept + mz * push;
@@ -1020,7 +1062,7 @@ export class Player implements PlayerSystem {
     v.y += (n.y * n.y - 1) * g * h;
     v.z += n.z * n.y * g * h;
 
-    let friction = T.slideFriction;
+    let friction = this.keepMomentum ? 0 : T.slideFriction;
     if (this.hasWish) {
       const s = this.speed;
       if (s > 1e-3) {
@@ -1030,8 +1072,8 @@ export class Player implements PlayerSystem {
       }
     }
     const speed = v.length();
-    friction += T.slideOverDrag * Math.max(0, speed - T.runSpeed * this.modifiers.speed);
-    if (speed > 1e-3) v.multiplyScalar(Math.max(0, speed - friction * h) / speed);
+    if (!this.keepMomentum) friction += T.slideOverDrag * Math.max(0, speed - T.runSpeed * this.modifiers.speed);
+    if (speed > 1e-3 && friction > 0) v.multiplyScalar(Math.max(0, speed - friction * h) / speed);
   }
 
   private slideAfterMove(): void {
@@ -1069,7 +1111,7 @@ export class Player implements PlayerSystem {
     const fall = Math.max(this.slamStartY - this.pos.y, 0);
     this.slamFall = fall + this.slamBonusFall(impactSpeed);
     // Meters really fallen, not the bonus for arriving fast: a slam's own acceleration from 5 m is worth 6.3 of it.
-    const big = fall >= T.bigSlamHeight;
+    const big = fall >= T.bigSlamHeight && !this.noFallStagger;
     // A big slam has no bounce: the price of the hit is the moment on the floor.
     this.bounceT = big ? 0 : T.slamBounceWindow;
     const radius = lerp(T.slamRadiusMin, T.slamRadiusMax, clamp(this.slamFall / T.slamRadiusFall)) * (big ? T.bigSlamReach : 1);
@@ -1126,13 +1168,13 @@ export class Player implements PlayerSystem {
       const speed = this.speed;
       const along = v.x * this.wishX + v.z * this.wishZ;
       if (speed < wish) {
-        quakeAccelerate(v, this.wishX, this.wishZ, wish, T.airAccelSlow, h);
+        quakeAccelerate(v, this.wishX, this.wishZ, wish, T.airAccelSlow * this.airControlScale, h);
       } else if (this.fwd === 0) {
-        quakeAccelerate(v, this.wishX, this.wishZ, Math.min(wish, T.sideWishSpeed), T.sideAccel, h);
+        quakeAccelerate(v, this.wishX, this.wishZ, Math.min(wish, T.sideWishSpeed), T.sideAccel * this.airControlScale, h);
       } else {
-        quakeAccelerate(v, this.wishX, this.wishZ, wish, along < 0 ? T.airStopAccel : T.airAccel, h);
+        quakeAccelerate(v, this.wishX, this.wishZ, wish, (along < 0 ? T.airStopAccel : T.airAccel) * this.airControlScale, h);
       }
-      if (this.fwd > 0 && this.side === 0) airSteer(v, this.wishX, this.wishZ, T.airControl, h);
+      if (this.fwd > 0 && this.side === 0) airSteer(v, this.wishX, this.wishZ, T.airControl * this.airControlScale, h);
     }
     v.y -= T.gravity * h;
   }
@@ -1150,6 +1192,38 @@ export class Player implements PlayerSystem {
   // --- Dash ----------------------------------------------------------------------------------------------------
 
   private handleDash(): void {
+    if (this.dashDisabled) {
+      this.dashBufferT = 0;
+      return;
+    }
+    if (this.longDash) {
+      if (this.dashT > 0) return;
+      const free = this.modifiers.infiniteDash && !this.grounded;
+      const minFuel = T.dashCharges * 0.15;
+      if (!this.dashHeld || (this.dashCharges < minFuel && !free)) return;
+      this.dashBufferT = 0;
+      let dx = this.wishX;
+      let dz = this.wishZ;
+      if (!this.hasWish) {
+        dx = -Math.sin(this.simYaw);
+        dz = -Math.cos(this.simYaw);
+      }
+      if (this.wallRunning) this.endWallRun();
+      if (this.climbing || this.clinging) this.leaveWall();
+      if (this.sliding) this.endSlide();
+      if (this.slamming) this.slamming = false;
+      this.dashDirX = dx;
+      this.dashDirZ = dz;
+      this.dashEntrySpeed = this.speed;
+      this.dashStartSpeed = Math.max(22 * this.modifiers.speed, this.dashEntrySpeed + 3);
+      // Max sustained burn is 0.75 s scaled by remaining fuel
+      this.dashT = free ? 0.75 : 0.75 * clamp(this.dashCharges / T.dashCharges);
+      this.dashGrounded = this.grounded;
+      if (this.v.y < 0) this.v.y = 0;
+      this.tmp.set(dx, 0, dz);
+      this.ctx.events.emit('player:dashed', { dir: this.tmp.clone() });
+      return;
+    }
     if (this.dashBufferT <= 0 || this.dashT > 0) return;
     const free = this.modifiers.infiniteDash && !this.grounded;
     if (this.dashCharges < 1 && !free) return;
@@ -1197,6 +1271,18 @@ export class Player implements PlayerSystem {
 
   private dashForces(): void {
     const v = this.v;
+    if (this.longDash) {
+      // Smoothly steerable Surge Thruster along look or WASD wish at 4.5 rad/s
+      const tx = this.hasWish ? this.wishX : -Math.sin(this.simYaw);
+      const tz = this.hasWish ? this.wishZ : -Math.cos(this.simYaw);
+      const curAngle = Math.atan2(this.dashDirX, this.dashDirZ);
+      const tgtAngle = Math.atan2(tx, tz);
+      const delta = wrapAngle(tgtAngle - curAngle);
+      const maxTurn = 4.5 * this.fixedDt;
+      const nextAngle = curAngle + clamp(delta, -maxTurn, maxTurn);
+      this.dashDirX = Math.sin(nextAngle);
+      this.dashDirZ = Math.cos(nextAngle);
+    }
     const s = this.dashStartSpeed;
     v.x = this.dashDirX * s;
     v.z = this.dashDirZ * s;
@@ -1213,6 +1299,13 @@ export class Player implements PlayerSystem {
       this.dashT = 0;
       return;
     }
+    if (this.longDash) {
+      const free = this.modifiers.infiniteDash && !this.grounded;
+      if (!free) this.dashCharges = Math.max(0, this.dashCharges - (h * T.dashCharges) / 0.75);
+      this.dashT -= h;
+      if (!this.dashHeld || this.dashT <= 0 || (!free && this.dashCharges <= 0.001)) this.endDash(false);
+      return;
+    }
     this.dashT -= h;
     if (this.dashT <= 0) this.endDash(false);
   }
@@ -1225,7 +1318,7 @@ export class Player implements PlayerSystem {
     this.dashT = 0;
     const s = this.speed;
     if (s < 1e-3) return;
-    const floor = keep ? T.dashKeep : T.dashExit;
+    const floor = this.longDash ? 16 : (keep ? T.dashKeep : T.dashExit);
     const exit = Math.max(this.dashEntrySpeed, floor * this.modifiers.speed);
     // Clipped against a wall, the exit keeps the same share of the speed that survived.
     const k = (exit * Math.min(1, s / this.dashStartSpeed)) / s;
@@ -1328,9 +1421,9 @@ export class Player implements PlayerSystem {
     this.wallRunT += h;
     let along = v.x * t.x + v.z * t.z;
     if (this.hasWish && this.wishX * t.x + this.wishZ * t.z > 0) {
-      along = moveToward(along, Math.max(along, T.wallRunSpeed * this.modifiers.speed), T.wallRunAccel * h);
+      along = moveToward(along, Math.max(along, T.wallRunSpeed * this.wallRunSpeedScale * this.modifiers.speed), T.wallRunAccel * h);
     }
-    if (this.wallRunT < T.wallRunHold) v.y = damp(v.y, 0, T.wallRunVyDamp, h);
+    if (this.wallRunT < T.wallRunHold * this.wallRunHoldScale) v.y = damp(v.y, 0, T.wallRunVyDamp, h);
     else v.y = Math.max(v.y - T.gravity * T.wallRunFallScale * h, -T.wallRunMaxFall);
     v.x = t.x * along;
     v.z = t.z * along;
@@ -1345,7 +1438,7 @@ export class Player implements PlayerSystem {
     }
     const along = this.speed;
     const pushingOff = this.hasWish && this.wishX * this.wallN.x + this.wishZ * this.wallN.z > 0.7;
-    if (this.wallRunT > T.wallRunMax || along < T.wallRunEndSpeed || pushingOff || this.fwd <= 0) {
+    if (this.wallRunT > T.wallRunMax * this.wallRunMaxScale || along < T.wallRunEndSpeed || pushingOff || this.fwd <= 0) {
       this.endWallRun();
       return;
     }
@@ -2092,18 +2185,26 @@ export class Player implements PlayerSystem {
     if (isGuest(this.ctx) && !this.ctx.coop.world.allowsLocalDamage(damage)) return;
     if (!this.alive || this.modifiers.invulnerable || (this.parked && !this.exposed) || this.parkGrace > 0) return;
     if (this.interceptor?.(damage)) return;
+    if (this.shotBlocker?.(damage)) return;
     const amount = damage.amount * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;
     let toHealth = amount;
     if (this.armor > 0 && damage.type !== 'true' && damage.type !== 'hazard') {
-      const absorbed = Math.min(this.armor, amount * T.armorAbsorb);
-      this.armor -= absorbed;
+      const wear = Math.max(0.1, this.armorWear);
+      const absorbed = Math.min(this.armor / wear, amount * this.armorAbsorb);
+      this.armor = Math.max(0, this.armor - absorbed * wear);
       toHealth -= absorbed;
     }
     this.health -= toHealth;
     this.ctx.events.emit('player:damaged', { amount, from: damage.from, type: damage.type });
-    if (this.health <= 0) this.die(damage.source);
+    if (this.health <= 0) {
+      if (this.secondHeartHook?.()) {
+        this.health = Math.max(1, this.health);
+        return;
+      }
+      this.die(damage.source);
+    }
   }
 
   private die(source: string): void {
@@ -2122,7 +2223,7 @@ export class Player implements PlayerSystem {
 
   heal(amount: number, overheal = false): void {
     if (!this.alive || amount <= 0) return;
-    const cap = overheal ? T.overhealMax : Math.max(this.maxHealth, this.health);
+    const cap = overheal ? this.overhealCap : Math.max(this.maxHealth, this.health);
     const next = Math.min(cap, this.health + amount);
     const gained = next - this.health;
     if (gained <= 0) return;
@@ -2131,13 +2232,23 @@ export class Player implements PlayerSystem {
   }
 
   addArmor(amount: number): void {
-    this.armor = Math.min(T.maxArmor, this.armor + amount);
+    this.armor = Math.min(this.armorCap, this.armor + amount);
   }
 
   // --- External motion -----------------------------------------------------------------------------------------
 
   launch(velocity: THREE.Vector3): void {
     if (this.parked) return;
+    const k = this.knockbackScale;
+    if (k < 1) {
+      const mag = velocity.length() * k;
+      if (mag < 0.4) return;
+      this.interruptForLaunch();
+      this.v.x += velocity.x * k;
+      this.v.z += velocity.z * k;
+      this.v.y = velocity.y * k;
+      return;
+    }
     this.interruptForLaunch();
     this.v.x += velocity.x;
     this.v.z += velocity.z;
@@ -2147,6 +2258,13 @@ export class Player implements PlayerSystem {
   /** Adds velocity on all axes, for blasts that should stack with a jump. */
   push(velocity: THREE.Vector3): void {
     if (this.parked) return;
+    const k = this.knockbackScale;
+    if (k < 1) {
+      if (velocity.length() * k < 0.4) return;
+      this.interruptForLaunch();
+      this.v.addScaledVector(velocity, k);
+      return;
+    }
     this.interruptForLaunch();
     this.v.add(velocity);
   }
@@ -2170,7 +2288,12 @@ export class Player implements PlayerSystem {
     this.noGroundT = 0.12;
   }
 
-  teleport(position: THREE.Vector3, yaw?: number): void {
+  /** `keepMotion` (Blink): the velocity, the view pitch and the air moves (double jump, jet fuel) go through the jump unchanged. */
+  teleport(position: THREE.Vector3, yaw?: number, keepMotion = false): void {
+    const keepPitch = this.pitch;
+    const hadDoubleJump = this.hasDoubleJump;
+    const fuel = this.jetFuel;
+    const vx = this.v.x, vy = this.v.y, vz = this.v.z;
     this.pos.copy(position);
     this.prev.copy(position);
     this.position.copy(position);
@@ -2196,13 +2319,19 @@ export class Player implements PlayerSystem {
     this.coyoteT = this.jumpBufferT = this.dashBufferT = this.noGroundT = this.landGraceT = this.landWeightT = 0;
     this.slideQueued = this.flung = this.wallPressed = false;
     this.hasDoubleJump = true;
-    this.jetFuel = T.jetFuel;
+    this.jetFuel = this.jetFuelMax;
     this.jetLit = this.jetting = false;
     this.jetBurnT = 0;
     this.hasLastWall = false;
     this.stepSmooth = 0;
     this.eye.copy(position);
     this.eye.y += this.eyeHeight;
+    if (keepMotion) {
+      this.v.set(vx, vy, vz);
+      this.pitch = keepPitch;
+      this.hasDoubleJump = hadDoubleJump;
+      this.jetFuel = fuel;
+    }
   }
 
   park(feet: THREE.Vector3, exposed = false): void {
@@ -2239,6 +2368,25 @@ export class Player implements PlayerSystem {
     this.downed = false;
     this.health = this.maxHealth = T.maxHealth;
     this.armor = 0;
+    this.armorCap = T.maxArmor;
+    this.armorAbsorb = T.armorAbsorb;
+    this.armorWear = 1;
+    this.overhealCap = T.overhealMax;
+    this.knockbackScale = 1;
+    this.dashDisabled = false;
+    this.longDash = false;
+    this.wallRunHoldScale = 1;
+    this.wallRunMaxScale = 1;
+    this.wallRunSpeedScale = 1;
+    this.jetFuelMax = T.jetFuel;
+    this.airControlScale = 1;
+    this.noFallStagger = false;
+    this.dashRechargeScale = 1;
+    this.keepMomentum = false;
+    this.stealthScale = 1;
+    this.selfBlastDamageScale = 1;
+    this.selfBlastPushScale = 1;
+    this.reviveSpeedScale = 1;
     this.lastDamageT = 0;
     this.dashCharges = T.dashCharges;
     this.slideCooldownT = 0;

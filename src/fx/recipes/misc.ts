@@ -86,6 +86,7 @@ const BEAMS: Record<BeamKind, BeamFx> = {
   laser: { color: hot(0xff1a10, 2.6), width: 0.012, life: 0.04, core: 3, rings: false, sparks: 0, spark: SPARK.red },
   sniper: { color: hot(0xff2010, 2.6), width: 0.06, life: 0.3, core: 5, rings: false, sparks: 8, spark: SPARK.red },
   heal: { color: hot(0x33ff99, 2), width: 0.05, life: 0.2, core: 4, rings: false, sparks: 0, spark: SPARK.white },
+  jet: { color: hot(0xffc890, 2.8), width: 0.14, life: 0.18, core: 10, rings: false, sparks: 18, spark: SPARK.amber },
 };
 
 export function beam(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: BeamKind, width?: number, seconds?: number): void {

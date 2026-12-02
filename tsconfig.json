@@ -17,6 +17,6 @@
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "tools/**/*.ts", "vite.config.ts"],
+  "include": ["src", "server", "tools/**/*.ts", "vite.config.ts"],
   "exclude": ["tools/out"]
 }

@@ -12,7 +12,7 @@ import type { Ctx, GradeName } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { DamageInfo } from '../core/contracts';
 import type {
-  ActiveEffect, CallInId, DamageResult, EnemyInstance, KillEvent, PerkId, PickupKind, PowerupId, ProgressionSystem,
+  ActiveEffect, CallInId, DamageResult, EnemyInstance, KillEvent, PerkId, PickupKind, PowerupId, ProgressionSystem, StreakProgress,
 } from '../core/gameplay';
 import type { Flight } from '../vehicles/flight';
 import { ALLY_SOURCE } from '../allies/data';
@@ -31,7 +31,8 @@ import {
 
 const STYLE: ReadonlySet<EffectId> = new Set(STYLE_PERKS);
 import { FrostNova } from './frost';
-import { CAPS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, saveWorn, type ImplantId } from './implants';
+import { HardwareRuntime } from './hardware';
+import { IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, isStreakImplant, saveWorn, tierRearm, type ImplantId } from './implants';
 import { wearOnViewmodel } from '../characters/implants';
 import { ModelMaterials } from './modelkit';
 import { PerkRunner } from './perks';
@@ -39,6 +40,7 @@ import { Pickups } from './pickups/pickups';
 import { DropPods } from './pickups/pods';
 import { ScoreKeeper } from './score';
 import { Stims } from './stims';
+import { StreaksV2Runtime } from './streaksV2';
 
 const COMBO_PITCH_STEP = 0.015;
 const COMBO_BREAK_MIN = 5;
@@ -74,6 +76,8 @@ class Progression implements ProgressionSystem {
   private pickupsManager!: Pickups;
   private pods!: DropPods;
   private stimKit!: Stims;
+  private hardwareRuntime!: HardwareRuntime;
+  private streaksV2!: StreaksV2Runtime;
   private explosionId: number | null = null;
   private explosionKills = 0;
   private regenTick = 0;
@@ -92,6 +96,11 @@ class Progression implements ProgressionSystem {
   private readonly wasFitted = new Set<ImplantId>();
   /** Scratch for the HUD's combined pickup list. */
   private readonly listed: { kind: PickupKind; position: THREE.Vector3; active: boolean }[] = [];
+  /** Scratch for live HUD trigger progress pills (e.g. "BUTCHER 3/5"). */
+  private readonly progressBuffer: StreakProgress[] = [];
+  /** The brain chip rack this progression listens to (it is built after progression), and whether Steady Hand's zoom was found. */
+  private hookedRack: object | null = null;
+  private adsSynced = false;
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -114,6 +123,12 @@ class Progression implements ProgressionSystem {
     this.chains = new ChainEffects(ctx);
     this.frost = new FrostNova(ctx);
     this.stimKit = new Stims(ctx);
+    this.hardwareRuntime = new HardwareRuntime(ctx, this.stimKit);
+    this.hardwareRuntime.init();
+    this.perks.attachHardware(this.hardwareRuntime.modifiers);
+    this.streaksV2 = new StreaksV2Runtime(ctx, this.loadout, this.perks);
+    this.streaksV2.init((id, now) => this.tryGrant(id, now));
+    this.perks.attachStreaks(this.streaksV2.modifiers, id => (isImplant(id) ? this.loadout.tierOf(id) : 1));
     this.pickupsManager = new Pickups(ctx, materials, this.stimKit);
     // Where the Crucible sells its guns, the pods bring its shop every break instead (contracts/shop).
     this.pods = new DropPods(ctx, materials, SHOP_ON);
@@ -128,6 +143,8 @@ class Progression implements ProgressionSystem {
     this.resetComboRungs();
     this.resetStyleGate();
     this.loadout.onChange(() => this.loadoutChanged());
+    // The first pass only wires things up: it must not write the default loadout over the one the menu remembers.
+    this.loadoutChanged(false);
 
     const { events } = ctx;
     // An ally's hits and kills (src/allies) pay nothing, move no combo and feed no perk: they are not the player's.
@@ -165,6 +182,18 @@ class Progression implements ProgressionSystem {
   get comboTimer(): number { return this.comboCounter.left / COMBO_WINDOW; }
   get multiplier(): number { return this.scoreKeeper.comboTier(this.combo) * this.scoreKeeper.speedTier(); }
   get effects(): readonly ActiveEffect[] { return this.perks.effects; }
+  get streakProgress(): readonly StreakProgress[] {
+    this.streaksV2.fillProgress(
+      this.progressBuffer,
+      this.ctx.time.realElapsed,
+      this.rearmAt,
+      this.windows,
+      this.combo,
+      this.comboAt,
+      this.explosionKills,
+    );
+    return this.progressBuffer;
+  }
   get callIns(): ReadonlySet<CallInId> { return this.callInsManager.held; }
   /** Co-op's line to the call-ins: this player's told to the others, theirs flown here (callins/link.ts, net/world/callins.ts). */
   get callinLink(): CallinLink { return this.callInsManager; }
@@ -183,6 +212,11 @@ class Progression implements ProgressionSystem {
 
   isActive(id: PerkId | PowerupId): boolean {
     return this.perks.isActive(id);
+  }
+
+  /** How long a perk runs for this player, seconds: its base length times the Mk tier of its implant (SLOWMO 5 / 6.25 / 7.5). */
+  perkSeconds(id: PerkId | PowerupId): number {
+    return this.perks.durationOf(id);
   }
 
   grant(id: PerkId | PowerupId): void {
@@ -286,6 +320,7 @@ class Progression implements ProgressionSystem {
       }
     }
     if (!assist) this.feedWindows(e, now);
+    this.streaksV2.onKill(e, now, assist);
 
     if (this.perks.isActive('vampire')) this.drain(e);
     this.frost.onKill(e);
@@ -316,8 +351,8 @@ class Progression implements ProgressionSystem {
   }
 
   /**
-   * Starts a perk if the loadout and the gates allow it: core always; an implant only fitted, not running, and 30 s after it
-   * last ended; a style perk also not inside STYLE_GATE.spacing of another. True if it started (or, for core, retriggered).
+   * Starts a perk if the loadout and the gates allow it: core always; an implant only fitted, not running, and after its
+   * Mk-scaled rearm cooldown; a style perk also not inside STYLE_GATE.spacing of another. True if it started (or, for core, retriggered).
    */
   private tryGrant(id: EffectId, now: number): boolean {
     if (!this.loadout.allows(id)) return false;
@@ -334,17 +369,25 @@ class Progression implements ProgressionSystem {
 
   private countExplosion(e: KillEvent, now: number): void {
     // Under Hellfire every round is an explosion and every rocket an instakill, so nothing here is earned.
-    if (e.explosionId === null || this.perks.isActive('hellfire')) return;
-    if (e.explosionId !== this.explosionId) {
-      this.explosionId = e.explosionId;
+    if (this.perks.isActive('hellfire')) return;
+    // Chain Cook-Off synergy: Cook Off kills count as valid explosion kills toward Chain Reaction.
+    const cookCredit = this.streaksV2.isCookOffChainCredit(e);
+    if (e.explosionId === null && !cookCredit) return;
+    const key = cookCredit ? -999 : e.explosionId;
+    if (key !== this.explosionId) {
+      this.explosionId = key;
       this.explosionKills = 0;
     }
     if (++this.explosionKills >= CHAIN_REACTION_KILLS) this.tryGrant('chainReaction', now);
   }
 
   private onHit(enemy: EnemyInstance, damage: DamageInfo, result: DamageResult): void {
+    const now = this.ctx.time.realElapsed;
+    if (!ASSIST_SOURCES.test(damage.source)) {
+      this.streaksV2.onHit(enemy, damage, result, now);
+    }
     if (!result.headshot || result.killed || ASSIST_SOURCES.test(damage.source)) return;
-    this.noteHeadshot(enemy, this.ctx.time.realElapsed);
+    this.noteHeadshot(enemy, now);
     this.scoreKeeper.onHeadshotHit(enemy, this.combo, result);
   }
 
@@ -354,6 +397,7 @@ class Progression implements ProgressionSystem {
     this.lastHeadUid = enemy.uid;
     this.lastHeadAt = now;
     if (!sameHead) this.tripWindow('slowmo', now);
+    this.streaksV2.onHeadshot(now);
   }
 
   private onSevered(enemy: EnemyInstance, damage: DamageInfo): void {
@@ -363,12 +407,14 @@ class Progression implements ProgressionSystem {
     if (last !== undefined && now - last < WINDOWS.butcher.span) return;
     this.severedAt.set(enemy.uid, now);
     this.tripStyle('butcher', now);
+    this.streaksV2.onSevered();
     if (this.severedAt.size > MAX_SEVER_MEMORY) this.severedAt.clear();
   }
 
   private onExecuted(enemy: EnemyInstance): void {
     this.scoreKeeper.onExecution(enemy, this.combo);
     this.perks.grant('geneva');
+    this.streaksV2.onExecuted(enemy, this.ctx.time.realElapsed);
   }
 
   private drain(e: KillEvent): void {
@@ -425,8 +471,11 @@ class Progression implements ProgressionSystem {
 
   private effectEnded(id: EffectId): void {
     const { audio, player, time } = this.ctx;
-    // Before implants only the style perks had a rearm.
-    if (isImplant(id) && (IMPLANTS_ON || STYLE.has(id))) this.rearmAt.set(id, time.realElapsed + (IMPLANTS_ON ? CAPS.rearm : STYLE_GATE.rearm));
+    // Before implants only the style perks had a rearm; Mk II/III trim the rearm cooldown (30 -> 25 -> 20 s).
+    if (isImplant(id) && (IMPLANTS_ON || STYLE.has(id))) {
+      const wait = IMPLANTS_ON ? tierRearm(this.loadout.tierOf(id)) : STYLE_GATE.rearm;
+      this.rearmAt.set(id, time.realElapsed + wait);
+    }
     switch (id) {
       case 'slowmo':
         time.popScale('slowmo');
@@ -454,22 +503,55 @@ class Progression implements ProgressionSystem {
    * The shop or the cheat panel changed the loadout (the run is paused under either). An effect taken off ends silently; one
    * put on arms with its kill window empty. The arm on the viewmodel changes with it, and the menu remembers it.
    */
-  private loadoutChanged(): void {
+  private loadoutChanged(save = true): void {
     const { fitted } = this.loadout;
     for (const id of IMPLANT_ORDER) {
       const on = fitted.has(id);
-      if (id === 'jumpJet') continue;
+      if (!isStreakImplant(id)) continue;
       if (!on && this.perks.isActive(id) && IMPLANTS_ON) this.perks.stop(id);
       if (on && !this.wasFitted.has(id)) {
         if (id in this.windows) this.windows[id as keyof typeof this.windows].clear();
+        if (id in this.streaksV2.windows) this.streaksV2.windows[id as keyof typeof this.streaksV2.windows].clear();
+        if (id === 'squadLeader') this.streaksV2.windows.squadLeaderSolo.clear();
+        if (id === 'deadeye') this.streaksV2.deadeyeChain = 0;
         if (id === 'chainReaction') this.explosionKills = 0;
       }
     }
     this.wasFitted.clear();
     for (const id of fitted) this.wasFitted.add(id);
     wearOnViewmodel(this.ctx, this.loadout.ofClass('gun'));
-    (this.ctx.player as { jumpJet?: boolean }).jumpJet = fitted.has('jumpJet');
-    saveWorn(fitted);
+    this.syncDeps();
+    if (save) saveWorn(fitted);
+  }
+
+  /** Hardware and Maker Set bonuses read the fitted implants AND the fitted brain chips: both are re-read here. */
+  private syncDeps(): void {
+    const fittedChips = (this.ctx.contracts as { chips?: { rack?: { fitted?: ReadonlySet<string> } } } | undefined)?.chips?.rack?.fitted;
+    this.hardwareRuntime?.sync(this.loadout.fitted, fittedChips);
+    this.streaksV2?.syncMakers();
+  }
+
+  /** Progression is built before the contracts and the weapons are ready: subscribe to the brain chip rack and re-sync once they exist. */
+  private hookLateDeps(): void {
+    const chips = (this.ctx.contracts as { chips?: { rack?: { fitted?: unknown; onChange?: (fn: () => void) => void } } } | undefined)?.chips;
+    const rack = chips?.rack;
+    if (rack && rack !== this.hookedRack && typeof rack.onChange === 'function' && (Array.isArray(rack.fitted) || rack.fitted instanceof Set)) {
+      this.hookedRack = rack;
+      rack.onChange(() => this.syncDeps());
+      this.syncDeps();
+    }
+    if (!this.adsSynced && (this.ctx.weapons as { adsZoom?: unknown } | undefined)?.adsZoom) {
+      this.adsSynced = true;
+      this.syncDeps();
+    }
+  }
+
+  get hardware(): HardwareRuntime {
+    return this.hardwareRuntime;
+  }
+
+  get streaks(): StreaksV2Runtime {
+    return this.streaksV2;
   }
 
   // --- Frame -----------------------------------------------------------------------------------
@@ -485,6 +567,9 @@ class Progression implements ProgressionSystem {
       this.ctx.events.emit('combo:changed', { combo: 0 });
     }
 
+    this.hookLateDeps();
+    this.hardwareRuntime.update(time.dt, real);
+    this.streaksV2.update(real, time.realElapsed);
     this.perks.update(real);
     this.scoreKeeper.update(real);
     this.chains.update(real);
@@ -509,6 +594,9 @@ class Progression implements ProgressionSystem {
     this.perks.clear();
     // Every run starts on the default loadout: purchases last one run, as guns and mods do.
     this.loadout.reset();
+    this.hardwareRuntime.reset();
+    this.streaksV2.reset();
+    this.loadoutChanged(false);
     this.scoreKeeper.reset();
     this.comboCounter.clear();
     for (const w of Object.values(this.windows)) w.clear();

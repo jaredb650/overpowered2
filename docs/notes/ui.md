@@ -50,28 +50,49 @@ greyed, its notice says why, and choosing it only plays the error sound; a map w
 the root each time, except back from the Crucible rules, which lands on their button. The URL flags are untouched (`contracts/select.ts`).
 `tools/scripts/menu-tree.mjs` walks every level by mouse and keys and screenshots each (`tools/out/menu/`).
 
-## The shops: order, hover, confirm (owner, 2026-11-22)
+## The shops: slot catalogue, order, hover, confirm (owner, 2026-11-22 & 2026-12-02)
 
-Procurement (`screens/procurement.ts`, the Crucible and Endless Humans) and Outpost Defense's shops (`screens/shop.ts`).
+Procurement (`screens/procurement.ts`, `screens/catalogue.ts`, `css/procurement.css`; The Crucible, Endless Humans, Retraining and
+Endless War) and Outpost Defense's shops (`screens/shop.ts`).
 
-- **Order** (`screens/order.ts`, tested in `order.test.ts`). Every page of Procurement lists its rows in three groups, each under a small
-  heading: **Available now** (Enter does something: buy it with the credits there, or fit or take off something bought already),
-  **Insufficient funds** (only the credits are missing, a why-not of `Need N more`), **Not at this time** (everything else, greyed with
-  the `shut` class: locked to a later wave, a mod for a gun not owned, owned or issued already, full, no free slot). Inside a group the
-  rows of one kind stay together (resupply before guns; implant slots, implants, the brain chip slot, brain chips) and sort by name; a
-  mod sorts by its gun's name first, so one gun's mods sit side by side. "Needs its gun" is not short of credits (the old row colouring
-  read any why-not starting "Need" as poor; it now reads `standing()`). Outpost Defense keeps its sections in the economy's order and
-  sorts inside each the same way. After a purchase the focus stays on the row it was on if the bought thing stayed in its group (a mod
-  fitted), else on the same place in the list (a gun bought drops to the bottom; the focus does not chase it).
-- **Hover selects** (`screens/nav.ts`, `NavItem.hover`). On a shop row the mouse moving over it selects it exactly as the arrow keys do:
-  the card and the turning model (or the contractor) show the row under the mouse. A click lands on the row under it even if the
-  keyboard's focus was elsewhere (a list scrolled under a still mouse). Tabs and buttons keep the old rule: the mouse paints the focus
-  but does not open them.
+- **Procurement Weapons page** (`groupWeaponsPage` in `screens/catalogue.ts`). Your owned guns come first under **Yours**, showing
+  fitted mod count and real modded numbers (damage, rate, magazine, reload, etc. from `moddedDef` over the gun's fitted set) plus fitted
+  mod chips. **Resupply** rows sit in their own group. Unowned guns follow grouped by kind (Rifles, Shotguns, Pistols, Precision,
+  Explosives, Heavy, Special, Melee); their card lists their mod slots and mod count (`"N mods across M slots"`). Selling stays where it
+  is. Enter on an owned gun with mods jumps straight to its Mods catalogue.
+- **Procurement Mods page — slot catalogue** (`buildSlotColumns` in `screens/catalogue.ts`). Built from `MODS`, `ModDef.slot` and shop
+  offers, never hard-coded. Left column lists **only guns you own that have at least one mod in this contract** (`railGuns`; the Satchel, melee tools and the like stay off) with weapon icons (`icons.ts`) and `railCounts`: `"4 fitted · 9 to buy"`, and a mod still locked until a later wave is counted apart as `"· 2 later"` (`"0 fitted · 1 later"` for the Sword; `"all bought"` when nothing is left). Right
+  side shows one column per slot the selected gun uses (`"SIGHT · one of these"`) plus `"Always on · all of these stack"` for mods with
+  no slot, wrapping onto two rows if a gun has more than seven columns so even 16-mod guns fit with no page scroll. The top row (floating gun left, mod card right, `.pc-cat-head`) takes **all the height the slot grid leaves** (at least 24.5 rem, at most 40 rem; about 40 rem tall at 1440x900 for the Quiver's four-deep columns, which still end 85 px above the key legend), so the gun gets the empty space under the grid rather than a fixed box. The card keeps its own height and shows the mod's description in full (no line clamp). Inside each slot the
+  order is **fixed** (price ascending, then name) so tiles never jump after a purchase. Tile states: green edge + `Fitted`, `Bought ·
+  fitting is free`, amber price, red price + `Need N more`, lock + `After wave N · price`, and a dashed `"comes off"` outline on the
+  fitted mod that the hovered mod would replace.
+- **Stacked preview, bars and gun framing** (`previewMods`, `compareBuildStats`, `describeModEffect`, `slotViewAngle` in
+  `screens/catalogue.ts`; `backdrop/gunstage.ts`). Hovering a mod dresses the floating gun with the gun's whole fitted build with that
+  mod swapped in (same-slot mods exclude each other; different slots and no-slot mods stack). Build chips under the gun list what comes
+  off (struck through), `+ new`, fitted mods, and empty slots (`Barrel: stock`). Stat bars compare the build now against the build after
+  Enter: green for gains, **red for losses**, showing changed stats or a one-line plain description when a mod moves no shown bar. The
+  action line and `ConfirmBox` note say which fitted mod comes off. A mod taken off stays bought and refits free. `GunStage` frames the
+  floating gun from the **build as dressed** (`visibleHalfExtents` of what is visible after `dressModel`: a long magazine, a shield or a
+  twin gun count, so no gun runs into the chips or title), with room for the slot-view tilt and the nearest face's perspective. On
+  the Mods page it may span 92 % of the box's width and 94 % of its height (`spanW`/`spanH` from `syncStageArea`; 64 %/78 % elsewhere).
+  The camera distance eases when a hovered mod changes the fit and snaps on a gun change. It eases pitch/yaw (never rolling) to show
+  the hovered slot, and otherwise gently drifts. `tools/scripts/shop-catalogue.mjs` measures the projected gun against its box for
+  every tile of five guns (`SHOP_STEP=sweep`).
+- **Keys in Procurement.** `Tab` switches pages (Weapons, Mods, Implants). On Mods, `[` and `]` change gun, Up/Down move within a slot,
+  Left/Right move between slots (Left from the first slot moves to the gun list), Enter acts, and **Esc leaves the shop in one press**.
+- **Implants page and Outpost Defense order** (`screens/order.ts`, tested in `order.test.ts`). Procurement's Implants page (untouched
+  while implants are redesigned) and Outpost Defense's shops still group rows into **Available now**, **Insufficient funds** (`Need N
+  more`) and **Not at this time** (greyed `.shut`). Outpost Defense keeps its sections in the economy's order.
+- **Hover selects** (`screens/nav.ts`, `NavItem.hover`). On a shop row or mod tile the mouse moving over it selects it exactly as the
+  arrow keys do: the card and the turning model (or the contractor) show what is under the mouse. A click lands on the row under it even
+  if the keyboard's focus was elsewhere. Tabs and buttons keep the old rule: the mouse paints the focus but does not open them.
 - **Confirm** (`screens/confirm.ts`, `ConfirmBox`). Enter or a click on anything that costs credits puts up "Form 7742-C · Confirmation
-  of intent": "Are you sure you'd like to buy the Flail?", the price, and one line of the Office's small print. Enter, Space or Buy
-  buys; Esc, Backspace, Cancel or a click outside the form drops it, and nothing is spent. While it is up it takes every key (a
-  capture listener on the window), so E, X and the arrows do nothing under it. Fitting or taking off something bought, and a row that
-  cannot be had (it says why), act at once with no form. The form closes if the screen closes or the page turns.
+  of intent": "Are you sure you'd like to buy the Flail?", the price, an optional replacement line when a fitted mod will come off, and
+  one line of the Office's small print. Enter, Space or Buy buys; Esc, Backspace, Cancel or a click outside the form drops it, and
+  nothing is spent. While it is up it takes every key (a capture listener on the window), so E, X and the arrows do nothing under it.
+  Fitting or taking off something bought, and an unavailable row, act at once with no form. The form closes if the screen closes or the
+  page turns.
 
 ## The Frame's loadout
 

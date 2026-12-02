@@ -5,7 +5,7 @@
  * Coordinates are the map's: x east, y up, z south. A yaw of 0 looks north, along -z, as `player.teleport` takes it.
  */
 import type { AllyType } from '../allies/data';
-import type { ChipId } from '../contracts/chips';
+import type { LegacyChipId } from '../contracts/chips';
 import type { GameEvents, MusicState, WorldMaterialName } from '../core/contracts';
 import type { CallInId, EnemyId, ModId, PickupKind, WeaponId } from '../core/gameplay';
 import type { AdaptationId } from '../enemies/commander/adaptations';
@@ -72,8 +72,8 @@ export interface Loadout {
   mods?: readonly ModId[];
   /** When true, clear default ISSUED mods before fitting `mods`. */
   exclusiveMods?: boolean;
-  /** Brain chip fitted on deploy. */
-  chip?: ChipId;
+  /** Brain chip fitted and selected on deploy (e.g. 'thermal'). */
+  chip?: LegacyChipId;
 }
 
 export interface Checkpoint {

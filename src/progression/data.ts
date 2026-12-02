@@ -5,7 +5,7 @@
 import type { GradeName } from '../core/contracts';
 import type { CallInId, PerkId, PickupKind, PowerupId, WeaponId } from '../core/gameplay';
 import { inPlay } from '../weapons/families';
-import { IMPLANTS_ON, JUMP_JET, type ImplantId } from './implants';
+import { IMPLANTS, IMPLANTS_ON, type ImplantId } from './implants';
 
 export type EffectId = PerkId | PowerupId;
 
@@ -93,6 +93,19 @@ export const EFFECTS: Readonly<Record<EffectId, EffectDef>> = {
   overdrive: perk('overdrive', 'OVERDRIVE', 'OVERDRIVE', 'SPEED IS DAMAGE', '#ffe500', 10, 'ignore', 'overdrive', MAJOR),
   geneva: { ...perk('geneva', 'GENEVA SUGGESTION', 'GENEVA SUGGESTION', 'ADVISORY ONLY', '#e8e2c8', 6, 'stack', null, MINOR, 5), sound: 'style_bonus' },
 
+  // Implants v2 streak effects
+  interrogator: { ...perk('interrogator', 'INTERROGATOR', 'INTERROGATOR', 'RESUPPLY EXTRACTED', '#c48bff', 4, 'refresh', null, MINOR), sound: 'style_bonus' },
+  diveBomber: { ...perk('diveBomber', 'DIVE BOMBER', 'DIVE BOMBER', 'AIRBORNE REFUEL', '#58e2ff', 8, 'refresh', null, MINOR), sound: 'perk_skyfall' },
+  frenzy: { ...perk('frenzy', 'FRENZY', 'FRENZY', 'BLADE SURGE', '#ff3868', 6, 'refresh', 'bloodthirst', MAJOR), sound: 'perk_butcher' },
+  demolitions: { ...perk('demolitions', 'DEMOLITIONS', 'DEMOLITIONS', 'GRENADE RECYCLE // +20% BLAST', '#ff962e', 10, 'refresh', 'hellfire', MINOR), sound: 'perk_chainReaction' },
+  executioner: { ...perk('executioner', 'EXECUTIONER', 'EXECUTIONER', 'TAG TRANSFERRED // +15% RATE', '#ffe066', 5, 'refresh', null, MINOR), sound: 'style_bonus' },
+  deadeye: { ...perk('deadeye', 'DEADEYE', 'DEADEYE', 'NEXT SHOT PIERCES ALL', '#78fff0', 10, 'refresh', null, MAJOR), sound: 'perk_slowmo' },
+  reputation: { ...perk('reputation', 'REPUTATION', 'REPUTATION', '2.2X MORALE SHOCK', '#e050ff', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
+  rampage: { ...perk('rampage', 'RAMPAGE', 'RAMPAGE', 'MISSING HP IS DAMAGE', '#ff4428', 10, 'refresh', 'bloodthirst', MAJOR), sound: 'perk_bloodthirst' },
+  unseen: { ...perk('unseen', 'UNSEEN', 'UNSEEN', 'CLOAK EXTENDED // +40% MAG', '#7cc8ff', 5, 'refresh', null, MINOR), sound: 'style_bonus' },
+  momentum: { ...perk('momentum', 'MOMENTUM', 'MOMENTUM', 'ZERO FRICTION', '#ffd933', 10, 'refresh', 'overdrive', MINOR), sound: 'perk_overdrive' },
+  squadLeader: { ...perk('squadLeader', 'SQUAD LEADER', 'SQUAD LEADER', 'TEAM BRAIN CHIP CHARGE', '#4cffb0', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
+
   quad: power('quad', 'QUAD DAMAGE', '4X DAMAGE', '#4a7dff', 15),
   haste: power('haste', 'HASTE', '1.5X SPEED AND FIRE RATE', '#ffd400', 15),
   vampire: power('vampire', 'VAMPIRE', 'KILLS HEAL', '#c4122f', 15),
@@ -105,9 +118,9 @@ export const EFFECTS: Readonly<Record<EffectId, EffectDef>> = {
   timeWarp: power('timeWarp', 'TIME WARP', 'THE WORLD CRAWLS', '#e0b3ff', 5, 'slowmo'),
 };
 
-/** An implant's name and colour: its effect's, or Jump Jet's own, which has none. */
-export const implantLabel = (id: ImplantId): string => (id === 'jumpJet' ? JUMP_JET.label : EFFECTS[id].label);
-export const implantColor = (id: ImplantId): string => (id === 'jumpJet' ? JUMP_JET.color : EFFECTS[id].color);
+/** An implant's display label and accent colour (works for both Streak Implants and Hardware). */
+export const implantLabel = (id: ImplantId): string => IMPLANTS[id].label;
+export const implantColor = (id: ImplantId): string => IMPLANTS[id].color;
 
 /**
  * Stacking, in one place. Damage and speed multiply across effects, which is what lets a good run feel like cheating; the caps
