@@ -644,7 +644,7 @@ export class Projectiles {
         // A stake that punched through stops short for this frame, so the next enemy on the line still gets swept.
         if (this.sweepEnemies(p, dir, limit)) return;
         if (p.kind === 'stake' && !p.cosmetic) this.sweepCorpses(p, dir, limit);
-      } else if (this.sweepPlayer(p, dir, limit)) {
+      } else if (this.shieldStop(p, dir, limit) || this.sweepPlayer(p, dir, limit)) {
         return;
       }
     }
@@ -720,7 +720,8 @@ export class Projectiles {
         to.copy(activeVeh.position);
         to.y += 1.4;
       } else {
-        to.copy(c.player.eye);
+        const decoy = c.decoys?.count ? c.decoys.pickTarget(p.position, 80) : null;
+        to.copy(decoy ? decoy.eye : c.player.eye);
       }
     } else {
       let best = Infinity;
@@ -1023,10 +1024,50 @@ export class Projectiles {
     this.pendingCount = 0;
   }
 
+  private readonly shieldPt = new THREE.Vector3();
+  private readonly decoyAt = { s: 0 };
+
+  /**
+   * An enemy round that crosses a Bulwark wall from its front stops in it: a bullet ends in sparks, a rocket, shell or grenade
+   * goes off on the near face (so nothing behind is reached) and the wall pays the round's damage (core/targets.ts).
+   */
+  private shieldStop(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
+    const c = this.ctx;
+    if (!c.shields?.list.length) return false;
+    const end = this.end.copy(p.position).addScaledVector(dir, limit);
+    if (!c.shields.clip(p.position, end, Math.max(p.damage, p.blastDamage), this.shieldPt)) return false;
+    p.position.copy(this.shieldPt);
+    if (!p.cosmetic && p.explosive) this.explode(p, undefined);
+    p.live = false;
+    return true;
+  }
+
   private sweepPlayer(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
     const c = this.ctx;
     const player = c.player;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
+    // A hologram decoy that is nearer than the player takes the round instead.
+    const decoy = c.decoys?.count ? c.decoys.sweep(p.position, end, this.decoyAt) : null;
+    if (decoy && !p.cosmetic) {
+      let first = true;
+      if (player.alive) {
+        const inVeh = player.parked && player.interceptor !== null;
+        const topP = inVeh ? this.want.set(player.position.x, player.position.y + 2.6, player.position.z) : player.eye;
+        const pr = inVeh ? 2.15 : PLAYER_RADIUS;
+        const ph = closestSegmentPoints(p.position, end, player.position, topP);
+        first = ph.dist2 >= pr * pr || this.decoyAt.s <= ph.s;
+      }
+      if (first) {
+        p.position.lerp(end, this.decoyAt.s);
+        if (p.explosive) this.explode(p, undefined);
+        else {
+          decoy.hurt(p.damage, this.w.copy(p.position).addScaledVector(dir, -2));
+          c.fx.impact(p.position, this.w.copy(dir).negate(), 'metal', 0.5);
+        }
+        p.live = false;
+        return true;
+      }
+    }
     const remoteHit = c.coop?.world?.enemyRay(p.position, end, p.explosive ? 0 : p.damage, p.source, false);
     if (remoteHit) {
       p.position.copy(remoteHit);
@@ -1490,6 +1531,8 @@ export class Projectiles {
           return;
         }
       }
+      // A Bulwark wall stops a thrown enemy grenade from its front: it goes off on the face, the wall pays for it.
+      if (p.team === 'enemy' && this.shieldStop(p, dir, len)) return;
       const hasInto = typeof c.physics.raycastInto === 'function';
       const wall = hasInto
         ? (c.physics.raycastInto(p.position, dir, reach, CG.World, this.wallHit) ? this.wallHit : null)

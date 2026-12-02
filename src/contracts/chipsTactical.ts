@@ -13,6 +13,7 @@ import type { ImplantId, MakerId } from '../progression/implants';
 import { WEAPONS } from '../weapons/data';
 import { activeMakerSets, activeSynergies, type SynergyId } from '../progression/synergies';
 import { CHIPS, type Chips } from './chips';
+import { DecoyRegistry, ShieldRegistry, type DecoyTarget, type ShotShield } from '../core/targets';
 import type { Sonar } from './sonar';
 import type { TagChip } from './tag';
 
@@ -47,23 +48,37 @@ function hasSynergy(ctx: Ctx, chips: Chips, id: SynergyId): boolean {
 // 1. DECOY — holographic clone drawing enemy fire & attention
 // =================================================================================================
 
-export const DECOY_DURATION = CHIPS.decoy.duration; // 8 s
+export const DECOY_DURATION = CHIPS.decoy.duration; // from the chip table (chips.ts)
 export const DECOY_HP = 180;
 export const DECOY_TAUNT_RADIUS = 22;
 
-interface DecoyClone {
+export interface DecoyClone {
   position: THREE.Vector3;
   eye: THREE.Vector3;
   hp: number;
   remaining: number;
   volatile: boolean;
   mesh: THREE.Group | null;
+  /** The stand-in enemies hold as their player (`quarry`, `w.ctx.player`): its `takeDamage` lands on this hologram. */
   quarryProxy: PlayerSystem;
+  /** Who cast it: null is the local player; a co-op host passes the guest's id or slot. */
+  owner: string | number | null;
+  /** What the shared decoy registry (`ctx.decoys`, core/targets.ts) holds for it. */
+  target: DecoyTarget;
+}
+
+/** Where a hologram is placed by something other than the local player's own cast (a co-op host running a guest's). */
+export interface DecoySpawnOptions {
+  owner?: string | number | null;
+  hp?: number;
+  duration?: number;
 }
 
 interface QuarryEnemy extends EnemyInstance {
   quarry?: PlayerSystem | null;
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 function buildDecoyMesh(at: THREE.Vector3, yaw: number): THREE.Group {
   const g = new THREE.Group();
@@ -89,6 +104,7 @@ export class DecoyChip {
 
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
     const self = this;
+    ctx.decoys ??= new DecoyRegistry();
     chips.registerHandler('decoy', {
       activate: () => this.activate(),
       get activeRemaining() { return self.clones.reduce((m, c) => Math.max(m, c.remaining), 0); },
@@ -125,33 +141,94 @@ export class DecoyChip {
     return true;
   }
 
-  private spawnClone(pos: THREE.Vector3, yaw: number, volatile: boolean): void {
+  /**
+   * Stands a hologram at `pos` facing `yaw`. Every cast goes through here, and so does a co-op host that runs a guest's
+   * decoy on the host (pass `opts.owner`): it joins `ctx.decoys`, so every enemy within the taunt radius takes it for the
+   * player, aims and shoots at it, and goes back to the real player when its HP or time runs out.
+   */
+  spawnAt(pos: THREE.Vector3, yaw: number, volatile: boolean, opts: DecoySpawnOptions = {}): DecoyClone {
+    const ctx = this.ctx;
     const eye = pos.clone().add(new THREE.Vector3(0, 1.5, 0));
-    const scene = this.ctx.render?.scene;
+    const scene = ctx.render?.scene;
     const mesh = scene ? buildDecoyMesh(pos, yaw) : null;
     if (mesh && scene) scene.add(mesh);
+    const owner = opts.owner ?? null;
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
 
-    const clone: DecoyClone = {
+    const clone = {
       position: pos,
       eye,
-      hp: DECOY_HP,
-      remaining: DECOY_DURATION,
+      hp: opts.hp ?? DECOY_HP,
+      remaining: opts.duration ?? DECOY_DURATION,
       volatile,
       mesh,
-      quarryProxy: null as unknown as PlayerSystem,
-    };
-    // Built on the real player so getters (speed, grounded, crouched...) still answer; a spread copies only own fields.
-    const proxy = Object.create(this.ctx.player) as PlayerSystem;
+      owner,
+    } as DecoyClone;
+    // Built on the real player so getters (heading, state...) still answer; a spread copies only own fields. What an enemy
+    // does to "the player" (hurt, push, launch...) must land on the hologram or on nothing, never on the real body.
+    const proxy = Object.create(ctx.player) as PlayerSystem;
+    const noop = (): void => {};
     Object.defineProperties(proxy, {
       position: { value: clone.position },
       eye: { value: clone.eye },
       velocity: { value: new THREE.Vector3() },
+      forward: { value: forward },
       alive: { get: () => clone.remaining > 0 && clone.hp > 0 },
-      takeDamage: { value: (d?: PlayerDamage) => { clone.hp = Math.max(0, clone.hp - (d?.amount ?? 0)); } },
+      grounded: { value: true },
+      sliding: { value: false },
+      wallRunning: { value: false },
+      dashing: { value: false },
+      crouched: { value: false },
+      slamming: { value: false },
+      mantling: { value: false },
+      vaulting: { value: false },
+      parked: { value: false },
+      speed: { value: 0 },
+      state: { value: 'ground' },
+      interceptor: { value: null, writable: true },
+      takeDamage: { value: (d?: PlayerDamage) => clone.target.hurt(d?.amount ?? 0, d?.from) },
+      push: { value: noop },
+      launch: { value: noop },
+      heal: { value: noop },
+      addArmor: { value: noop },
+      teleport: { value: noop },
+      park: { value: noop },
+      unpark: { value: noop },
+      carry: { value: noop },
     });
     clone.quarryProxy = proxy;
-
+    clone.target = {
+      position: clone.position,
+      eye: clone.eye,
+      radius: DECOY_TAUNT_RADIUS,
+      owner,
+      proxy,
+      get alive() { return clone.remaining > 0 && clone.hp > 0; },
+      hurt: (amount, from) => {
+        if (clone.hp <= 0 || amount <= 0) return;
+        clone.hp = Math.max(0, clone.hp - amount);
+        ctx.fx?.sparks?.(clone.eye, from ? this.away.subVectors(from, clone.eye).normalize() : UP, 3, 0x80f6ff);
+      },
+    };
+    ctx.decoys!.add(clone.target);
     this.clones.push(clone);
+    return clone;
+  }
+
+  private spawnClone(pos: THREE.Vector3, yaw: number, volatile: boolean): void {
+    this.spawnAt(pos, yaw, volatile);
+  }
+
+  private readonly away = new THREE.Vector3();
+
+  private release(c: DecoyClone): void {
+    this.ctx.decoys?.remove(c.target);
+    // Enemies that held it as quarry let it go.
+    for (const e of this.ctx.enemies.alive) {
+      const qe = e as QuarryEnemy;
+      if (qe.quarry === c.quarryProxy) qe.quarry = null;
+    }
+    if (c.mesh?.parent) c.mesh.parent.remove(c.mesh);
   }
 
   update(dt: number): void {
@@ -187,36 +264,18 @@ export class DecoyChip {
             scale: 1.15,
           });
         }
-        // Release enemy quarries back to normal.
-        for (const e of this.ctx.enemies.alive) {
-          const qe = e as QuarryEnemy;
-          if (qe.quarry === c.quarryProxy) qe.quarry = null;
-        }
-        if (c.mesh?.parent) c.mesh.parent.remove(c.mesh);
+        this.release(c);
         this.clones.splice(i, 1);
         continue;
       }
-
-      // Taunt enemies within 22 m to lock onto the hologram.
-      for (const e of this.ctx.enemies.alive) {
-        if (!e.alive) continue;
-        if (e.position.distanceToSquared(c.position) <= tauntR2) {
-          (e as QuarryEnemy).quarry = c.quarryProxy;
-        }
-      }
+      // Enemies within DECOY_TAUNT_RADIUS take it for the player: EnemyManager asks `ctx.decoys` for each one every frame.
     }
   }
 
   /** Death or unfit: the holograms vanish quietly (no Volatile blast), enemies drop them as quarry, nothing stays in the scene. */
   drop(): void {
     if (this.clones.length === 0) return;
-    for (const c of this.clones) {
-      for (const e of this.ctx.enemies.alive) {
-        const qe = e as QuarryEnemy;
-        if (qe.quarry === c.quarryProxy) qe.quarry = null;
-      }
-      if (c.mesh?.parent) c.mesh.parent.remove(c.mesh);
-    }
+    for (const c of this.clones) this.release(c);
     this.clones.length = 0;
   }
 
@@ -361,6 +420,8 @@ export interface BulwarkWall {
   maxHp: number;
   remaining: number;
   mesh: THREE.Group | null;
+  /** Who set it: null is the local player; a co-op host passes the guest's id or slot. Each owner has at most BULWARK_MAX_WALLS. */
+  owner: string | number | null;
 }
 
 function buildBulwarkMesh(at: THREE.Vector3, yaw: number): THREE.Group {
@@ -381,12 +442,15 @@ function buildBulwarkMesh(at: THREE.Vector3, yaw: number): THREE.Group {
   return g;
 }
 
-export class BulwarkChip {
+export class BulwarkChip implements ShotShield {
   readonly walls: BulwarkWall[] = [];
   private readonly _to = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx, private readonly chips: Chips) {
     const self = this;
+    // Enemy bullets, rockets, shells and grenades in flight ask `ctx.shields` before they fly on (Projectiles, Combat.enemyRay).
+    ctx.shields ??= new ShieldRegistry();
+    ctx.shields.add(this);
     chips.registerHandler('bulwark', {
       activate: () => this.activate(),
       get activeRemaining() { return self.walls.reduce((m, w) => Math.max(m, w.remaining), 0); },
@@ -424,20 +488,8 @@ export class BulwarkChip {
 
     const pos = player.position.clone().addScaledVector(fwd, 3.2);
     const yaw = Math.atan2(fwd.x, fwd.z);
-    const right = new THREE.Vector3(fwd.z, 0, -fwd.x).normalize();
     const maxHp = Math.round(BULWARK_HP * (hasMakerTier(this.ctx, this.chips, 'rampart', 2) ? 1.25 : 1));
-
-    // Enforce max 2 walls by retiring oldest.
-    while (this.walls.length >= BULWARK_MAX_WALLS) {
-      const old = this.walls.shift()!;
-      if (old.mesh?.parent) old.mesh.parent.remove(old.mesh);
-    }
-
-    const scene = this.ctx.render?.scene;
-    const mesh = scene ? buildBulwarkMesh(pos, yaw) : null;
-    if (mesh && scene) scene.add(mesh);
-
-    this.walls.push({ position: pos, normal: fwd, right, yaw, hp: maxHp, maxHp, remaining: BULWARK_DURATION, mesh });
+    this.placeAt(pos, yaw, maxHp, BULWARK_DURATION, null);
     this.ctx.audio.play('ui_confirm', { unaffectedByTime: true });
     this.ctx.hud.callout?.(`BULWARK SHIELD · ${maxHp} HP`);
     this.ctx.events.emit('bulwark:deployed', { position: pos.clone(), yaw, hp: maxHp, duration: BULWARK_DURATION });
@@ -445,10 +497,34 @@ export class BulwarkChip {
   }
 
   /**
+   * Stands a wall with its face turned along `yaw` (the way the caster looked; enemies in front of it are stopped). Every
+   * cast goes through here, and so does a co-op host that runs a guest's wall: pass that guest as `owner`. An owner keeps one
+   * wall; placing another retires the first.
+   */
+  placeAt(pos: THREE.Vector3, yaw: number, hp: number, duration: number, owner: string | number | null = null): BulwarkWall {
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const right = new THREE.Vector3(fwd.z, 0, -fwd.x).normalize();
+    // Retire the owner's oldest wall(s).
+    for (let i = this.walls.length - 1, mine = 0; i >= 0; i--) {
+      if (this.walls[i]!.owner !== owner) continue;
+      if (++mine >= BULWARK_MAX_WALLS) {
+        const old = this.walls.splice(i, 1)[0]!;
+        if (old.mesh?.parent) old.mesh.parent.remove(old.mesh);
+      }
+    }
+    const scene = this.ctx.render?.scene;
+    const mesh = scene ? buildBulwarkMesh(pos, yaw) : null;
+    if (mesh && scene) scene.add(mesh);
+    const wall: BulwarkWall = { position: pos.clone(), normal: fwd, right, yaw, hp, maxHp: hp, remaining: duration, mesh, owner };
+    this.walls.push(wall);
+    return wall;
+  }
+
+  /**
    * Tests whether an enemy shot travelling from `from` to `to` intersects an active one-way Bulwark shield.
    * Player shots pass freely; enemy shots hit the wall and deduct `damage` from its HP pool.
    */
-  interceptEnemyShot(from: THREE.Vector3, to: THREE.Vector3, damage: number): boolean {
+  interceptEnemyShot(from: THREE.Vector3, to: THREE.Vector3, damage: number, out?: THREE.Vector3): boolean {
     const halfW = BULWARK_WIDTH * 0.5;
     for (const w of this.walls) {
       if (w.hp <= 0 || w.remaining <= 0) continue;
@@ -467,11 +543,26 @@ export class BulwarkChip {
       const lateral = relX * w.right.x + relZ * w.right.z;
       if (Math.abs(lateral) <= halfW) {
         w.hp = Math.max(0, w.hp - damage);
+        // Just in front of the face, so a blast set off here is still on the enemy's side of the wall.
+        out?.set(hitX, hitY, hitZ).addScaledVector(w.normal, 0.12);
         return true;
       }
     }
     return false;
   }
+
+  /**
+   * ShotShield: an enemy projectile or ray along `from` -> `to` that crosses a live wall from its front stops there, the wall
+   * loses `damage`, sparks fly and the chip's cooldown shortens the same way it does for a hit on the player.
+   */
+  clip(from: THREE.Vector3, to: THREE.Vector3, damage: number, out: THREE.Vector3): boolean {
+    if (this.walls.length === 0 || !this.interceptEnemyShot(from, to, damage, out)) return false;
+    this.chips.chargeChip('bulwark', damage / 40);
+    const fx = this.ctx.fx;
+    if (fx?.sparks) fx.sparks(out, this._spark.copy(this.walls[0]!.normal), 6, 0x8be2ff);
+    return true;
+  }
+  private readonly _spark = new THREE.Vector3();
 
   update(dt: number): void {
     for (let i = this.walls.length - 1; i >= 0; i--) {

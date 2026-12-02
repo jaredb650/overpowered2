@@ -67,6 +67,8 @@ export class PlayerSense {
   evasion = 0;
   /** The Ghost powerup: past this range enemies cannot tell where the player is. */
   ghost = false;
+  /** True while this is a hologram decoy (`ctx.decoys`) and not the player: it is not moving, whatever the player's own track says. */
+  decoy = false;
   /** Current vehicle/Frame mount class. */
   mount: PlayerMount = 'foot';
   /** Specific driveable id or 'frame', or null on foot. */

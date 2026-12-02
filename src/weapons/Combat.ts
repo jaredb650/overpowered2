@@ -22,6 +22,7 @@ import { Projectiles } from './Projectiles';
 import { spotterReset, spotterUpdate } from './quiverSpotter';
 import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
+import type { DecoyTarget } from '../core/targets';
 
 const MAX_RANGE = 800;
 /** Walls passed plus bounces. A sabot through a row of sheet metal is what needs the room. */
@@ -1033,6 +1034,16 @@ export class Combat implements CombatSystem {
     this.play(SURFACE_SOUND[surface], point, 0.9, 0.06);
   }
 
+  private readonly decoyAt = { s: 0 };
+
+  /** An enemy ray that struck a hologram decoy: the tracer ends on it and it takes the damage. */
+  private shootDecoy(st: RayState, spec: ShotSpec, decoy: DecoyTarget, limit: number): void {
+    st.end.copy(st.origin).addScaledVector(st.dir, limit * this.decoyAt.s);
+    st.result.hitEnemy = true;
+    if (spec.tracer) this.ctx.fx.tracer(st.from, st.end, spec.tracer);
+    decoy.hurt(spec.damage, st.origin);
+  }
+
   private enemyRay(st: RayState, spec: ShotSpec): void {
     const c = this.ctx;
     const r = st.result;
@@ -1040,6 +1051,16 @@ export class Combat implements CombatSystem {
     const wall = c.physics.raycast(st.origin, st.dir, max, CG.World);
     const limit = wall ? wall.distance : max;
     st.end.copy(st.origin).addScaledVector(st.dir, limit);
+
+    // A Bulwark wall stops an enemy ray from its front: the tracer ends in the shield and the wall takes the damage.
+    if (c.shields?.list.length && c.shields.clip(st.origin, st.end, spec.damage, this.vA)) {
+      st.end.copy(this.vA);
+      r.hitWorld = true;
+      if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
+      return;
+    }
+    // A hologram decoy draws the shot if it is the first thing on the line (core/targets.ts).
+    const decoy = c.decoys?.count ? c.decoys.sweep(st.origin, st.end, this.decoyAt) : null;
 
     const remoteHit = c.coop?.world?.enemyRay(st.origin, st.end, spec.damage, spec.source, true, spec.tracer, spec.whizz, spec.armorPiercing);
     if (remoteHit) {
@@ -1055,6 +1076,10 @@ export class Combat implements CombatSystem {
       const top = inVehicle ? this.vB.set(player.position.x, player.position.y + 2.6, player.position.z) : player.eye;
       const hitRadius = inVehicle ? 2.15 : PLAYER_RADIUS;
       const hit = closestSegmentPoints(st.origin, st.end, player.position, top);
+      if (decoy && (hit.dist2 >= hitRadius * hitRadius || this.decoyAt.s <= hit.s)) {
+        this.shootDecoy(st, spec, decoy, limit);
+        return;
+      }
       if (hit.dist2 < hitRadius * hitRadius) {
         st.end.copy(st.origin).addScaledVector(st.dir, limit * hit.s);
         r.hitEnemy = true;
@@ -1070,6 +1095,10 @@ export class Combat implements CombatSystem {
       if (hit.dist2 < WHIZZ_RADIUS * WHIZZ_RADIUS && hit.s > 0.02 && hit.s < 0.98) {
         this.play(spec.whizz ?? 'bullet_whizz', this.vA.copy(st.origin).addScaledVector(st.dir, limit * hit.s), 0.7, 0.1);
       }
+    }
+    if (decoy) {
+      this.shootDecoy(st, spec, decoy, limit);
+      return;
     }
     if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
     if (wall) {
@@ -1396,6 +1425,8 @@ export class Combat implements CombatSystem {
   private blastPlayer(center: THREE.Vector3, spec: ExplosionSpec): void {
     const c = this.ctx;
     c.coop?.world?.blast(center, spec);
+    // An enemy blast hurts a hologram decoy in its radius too (the player's own never does).
+    if (spec.team === 'enemy' && c.decoys?.count) c.decoys.blast(center, spec.radius, spec.damage);
     const player = spec.remoteSelf ? c.coop?.world?.blastOwner(spec.remoteSelf) : c.player;
     if (!player?.alive) return;
     const def = EXPLOSIONS[spec.kind];
@@ -1419,6 +1450,8 @@ export class Combat implements CombatSystem {
     const fraction = own ? (spec.selfDamage ?? def.selfDamage) * selfDmgScale : 1;
     const raw = spec.damage * falloff * fraction;
     const amount = own ? Math.min(raw, def.selfCap) : raw;
+    // A Bulwark wall between an enemy blast and the player takes it all: no damage, no shove (core/targets.ts).
+    if (!own && amount > 0 && c.shields?.list.length && c.shields.clip(center, near, amount, this.vE)) return;
     if (amount > 0) player.takeDamage({ amount, from: center, type: 'explosive', source: spec.source });
 
     const push = (spec.playerPush ?? def.playerPush) * selfPushScale * (1 - (dist / radius) * 0.65);

@@ -146,11 +146,14 @@ export class Director {
 
   /** Eye to eye. Also used by cover search with a different origin. */
   hasSight(e: Enemy): boolean {
-    if (this.w.player.ghost && e.dist > GHOST_RANGE) return false;
+    // A hologram decoy that has the enemy's attention is who it looks for (never hidden by Ghost).
+    const decoys = this.w.ctx.decoys;
+    const decoy = decoys && decoys.count > 0 ? decoys.pickTarget(e.position) : null;
+    if (!decoy && this.w.player.ghost && e.dist > GHOST_RANGE) return false;
     this.from.copy(e.position);
     // Hanging on a wall its head is level with its hands, not a standing height above them.
     this.from.y += e.pinned ? 0.5 : e.def.eyeHeight;
-    return this.clearLine(this.from, this.w.player.eye);
+    return this.clearLine(this.from, decoy ? decoy.eye : this.w.player.eye);
   }
 
   clearLine(a: THREE.Vector3, b: THREE.Vector3): boolean {

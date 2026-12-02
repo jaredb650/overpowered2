@@ -184,6 +184,12 @@ export class EnemyManager implements EnemySystem {
   private readonly director: Director;
   private readonly telegraphs: Telegraphs;
   private readonly player = new PlayerSense();
+  /**
+   * A hologram decoy (`ctx.decoys`) standing in for the player while this enemy, squad or soldier's senses run: everything
+   * that reads `w.player` or `w.ctx.player` meanwhile sees the decoy, so the AI perceives, chases, aims at and hurts it.
+   * Null: the usual player (co-op: whoever `world.select` picked).
+   */
+  private focusTarget: PlayerSystem | null = null;
   private readonly pool = new Pool<Enemy>(() => new Enemy(), e => e.reset());
   private readonly dying: Enemy[] = [];
   private readonly recycle: Enemy[] = [];
@@ -215,7 +221,7 @@ export class EnemyManager implements EnemySystem {
     // redirecting `player` to `ctx.coop.world.targetPlayer` in co-op.
     const ctxView = Object.create(ctx) as Ctx;
     Object.defineProperty(ctxView, 'player', {
-      get: () => ctx.coop?.world?.targetPlayer ?? ctx.player,
+      get: () => this.focusTarget ?? ctx.coop?.world?.targetPlayer ?? ctx.player,
       enumerable: true,
       configurable: true,
     });
@@ -556,7 +562,16 @@ export class EnemyManager implements EnemySystem {
   focus(player: PlayerSystem | null): void {
     const coop = this.ctx.coop;
     const world = coop?.world;
-    if (!world || !coop!.hosting) return;
+    if (!world) {
+      // Alone: the only other "player" there can be is a hologram decoy (a squad or soldier fighting one plans against it).
+      const decoy = player && this.ctx.decoys?.has(player) ? player : null;
+      if (decoy !== this.focusTarget) {
+        this.focusTarget = decoy;
+        this.sensePlayer();
+      }
+      return;
+    }
+    if (!coop!.hosting) return;
     const other = player && player !== this.ctx.player ? player : null;
     world.targetPlayer = other;
     this.sensePlayer();
@@ -578,7 +593,8 @@ export class EnemyManager implements EnemySystem {
     p.alive = src.alive;
     // Full at 11.5 m/s, just under the player's 12.5 run, so simply running gets all of it. Tricks earn score.
     p.evasion = clamp((p.speed - EVASION_FROM) / EVASION_SPAN);
-    p.ghost = this.ctx.progression.isActive?.('ghost') ?? false;
+    p.decoy = this.focusTarget !== null;
+    p.ghost = !p.decoy && (this.ctx.progression.isActive?.('ghost') ?? false);
 
     // Detect occupied player vehicle or Distraint Frame without allocating per frame.
     const prog = this.ctx.progression as unknown as {
@@ -646,11 +662,34 @@ export class EnemyManager implements EnemySystem {
   }
 
   private updateEnemy(e: Enemy, dt: number): void {
+    this.updateEnemyAs(e, dt);
+    if (this.focusTarget) {
+      this.focusTarget = null;
+      this.sensePlayer();
+    }
+  }
+
+  /** The enemy's turn. A hologram decoy within its reach is who it senses and fights instead of the player. */
+  private updateEnemyAs(e: Enemy, dt: number): void {
     const { w, player } = this;
     const world = this.ctx.coop?.world;
     if (world) {
       world.select(e, player);
       e.quarry = world.targetPlayer;
+    }
+    const decoys = this.ctx.decoys;
+    const decoy = decoys && decoys.count > 0 && !e.scriptedNpc ? decoys.pick(e.position) : null;
+    if (decoy) {
+      // The hologram is the player for this whole turn (`focusTarget`), line of sight to it included.
+      this.focusTarget = decoy;
+      e.quarry = decoy;
+      this.sensePlayer();
+      if (world && w.now - e.losAt >= 0.2) {
+        e.losAt = w.now;
+        e.hasLos = w.director.hasSight(e);
+      }
+    } else if (!world && e.quarry) {
+      e.quarry = null;
     }
     this.perceive(e, dt);
     this.updateStatus(e, dt);
@@ -665,7 +704,7 @@ export class EnemyManager implements EnemySystem {
     }
 
     if (e.frozen > 0) {
-      updateContact(e, w);
+      this.touch(e);
       this.place(e);
       return;
     }
@@ -684,7 +723,7 @@ export class EnemyManager implements EnemySystem {
       this.updateEntrance(e, dt);
     } else if (e.scriptedNpc) {
       if (e.mode !== 'hold') updateMovement(e, w, dt, this.alive);
-      updateContact(e, w);
+      this.touch(e);
       if (e.downed) return;
     } else {
       if (w.now >= e.thinkAt && this.thinks < MAX_THINKS_PER_FRAME && e.stagger <= 0) {
@@ -700,13 +739,27 @@ export class EnemyManager implements EnemySystem {
       tickAttack(e, w, dt);
       if (!e.alive) return;
       updateMovement(e, w, dt, this.alive);
-      updateContact(e, w);
+      this.touch(e);
       // Run over (`DamageModel.bodyCheck`): gore has the bones now. Animated on top, the hips would read as an instance the
       // library took back, and gore would let go the same frame.
       if (e.downed) return;
     }
     this.place(e);
     this.animate(e, dt);
+  }
+
+  /** Bodies bump the real player, never a hologram: the decoy steps aside for contact. */
+  private touch(e: Enemy): void {
+    const held = this.focusTarget;
+    if (held) {
+      this.focusTarget = null;
+      this.sensePlayer();
+    }
+    updateContact(e, this.w);
+    if (held) {
+      this.focusTarget = held;
+      this.sensePlayer();
+    }
   }
 
   /** Gore has the body and tells us where it got to. When it stops telling us, the body is ours again and getting up. */
@@ -759,6 +812,13 @@ export class EnemyManager implements EnemySystem {
   private thinkRoute(e: Enemy): void {
     const { w } = this;
     e.pathDist = this.ctx.world.nav.pathDistance(e.position);
+    // Chasing a hologram: the path field is to the real player, so there is no gain to judge, and nothing here is stuck.
+    if (w.player.decoy) {
+      e.bestPath = e.pathDist;
+      e.bestPathAt = w.now;
+      e.windowStart.copy(e.position);
+      return;
+    }
     if (e.pathDist < e.bestPath - PATH_GAIN || e.pathDist < ARRIVED_PATH) {
       e.bestPath = e.pathDist;
       e.bestPathAt = w.now;

@@ -300,6 +300,10 @@ export class VehicleSystem implements VehicleTargets {
 
   /** Who a machine at `from` looks for: the player (on foot or in a driveable vehicle/mech). */
   quarry(from: THREE.Vector3): PlayerSystem {
+    // A hologram decoy (`ctx.decoys`) in reach draws a machine's gun like it draws a man's.
+    const decoys = this.ctx.decoys;
+    const decoy = decoys && decoys.count > 0 ? decoys.pick(from, 80) : null;
+    if (decoy) return decoy;
     const everyone = this.ctx.coop?.world?.hostPlayers();
     let best = this.ctx.player;
     if (!everyone) return best;

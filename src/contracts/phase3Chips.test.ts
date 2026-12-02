@@ -169,13 +169,16 @@ describe('Phase 3 Tactical Brain Chips', () => {
     expect(r.decoy.clones).toHaveLength(2); // Phantom 3pc twin hologram!
 
     r.decoy.update(0.1);
-    expect(e.quarry).toBe(r.decoy.clones[0]!.quarryProxy);
+    // Every enemy within the taunt radius takes the hologram for the player (EnemyManager asks the registry each frame).
+    expect(r.ctx.decoys!.pick(e.position)).toBe(r.decoy.clones[0]!.quarryProxy);
+    expect(r.ctx.decoys!.count).toBe(2);
 
     // Expire clones -> Volatile Decoy detonates explosions!
     r.decoy.update(11.0);
     expect(r.decoy.clones).toHaveLength(0);
     expect(r.explosions.filter(x => x.source === 'volatile_decoy')).toHaveLength(2);
-    expect(e.quarry).toBeNull();
+    expect(r.ctx.decoys!.count).toBe(0);
+    expect(r.ctx.decoys!.pick(e.position)).toBeNull();
   });
 
   it('Decoy proxy answers the real player getters, soaks damage, and ends (quarries freed, mesh gone) on death', () => {
@@ -200,7 +203,7 @@ describe('Phase 3 Tactical Brain Chips', () => {
     r.chips.update();
     r.decoy.drop();
     expect(r.decoy.clones).toHaveLength(0);
-    expect(e.quarry).toBeNull();
+    expect(r.ctx.decoys!.count).toBe(0);
     expect(scene.children.length).toBe(before - 1);
     expect(r.explosions).toHaveLength(0); // no volatile blast on a quiet drop
   });

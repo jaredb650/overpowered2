@@ -72,7 +72,8 @@ export class Suppression {
     const world = this.ctx.coop?.world;
     if (world?.targetPlayer && world.targetPlayer !== world.me) return;
     const { player } = this.w;
-    if (!player.alive) return;
+    // Rounds fired at a hologram decoy suppress nobody: the player is somewhere else.
+    if (!player.alive || player.decoy) return;
     _to.subVectors(player.chest, muzzle);
     const along = _to.dot(dir);
     if (along <= 0) return;
@@ -92,6 +93,7 @@ export class Suppression {
   flash(at: THREE.Vector3): boolean {
     const { w } = this;
     const p = w.player;
+    if (p.decoy) return false;
     const d = p.eye.distanceTo(at);
     if (d > BLIND_RANGE || !w.director.clearLine(at, p.eye)) return false;
     _to.subVectors(at, p.eye).normalize();

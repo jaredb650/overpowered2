@@ -51,7 +51,8 @@ export class TargetTrack {
 /** Writes where the target will be when a round leaving `from` at `speed` gets there, as far as this man can tell. */
 export function interceptPoint(w: AiWorld, track: TargetTrack, from: THREE.Vector3, speed: number, lead: number, out: THREE.Vector3): THREE.Vector3 {
   const p = w.player;
-  const v = track.velocity;
+  // A hologram stands still: the lead is for a player who runs, and the track is his.
+  const v = p.decoy ? p.velocity : track.velocity;
   // Two passes: the flight time depends on where the target ends up, and at these speeds the second pass is within a few centimetres.
   let flight = Math.min(MAX_LEAD_FLIGHT, from.distanceTo(p.chest) / speed);
   out.copy(p.chest).addScaledVector(v, flight);
