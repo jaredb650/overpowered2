@@ -27,10 +27,10 @@ const TAG = NET ? 'bad' : 'clean';
 const record = () => {
   const { ctx } = window.__op2;
   if (window.__fx) { window.__fx.reset(); return; }
-  const log = { fx: {}, sounds: {}, loops: {}, decals: {}, lights: 0, points: {}, flat: [] };
+  const log = { fx: {}, sounds: {}, loops: {}, decals: {}, lights: 0, points: {}, flat: [], flashes: {} };
   const R = window.__fx = {
     log,
-    reset() { log.fx = {}; log.sounds = {}; log.loops = {}; log.decals = {}; log.lights = 0; log.points = {}; log.flat = []; },
+    reset() { log.fx = {}; log.sounds = {}; log.loops = {}; log.decals = {}; log.lights = 0; log.points = {}; log.flat = []; log.flashes = {}; },
   };
   const at = (name, v) => { if (v && typeof v.x === 'number') (log.points[name] ??= []).push([+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)]); };
   const fx = ctx.fx;
@@ -42,6 +42,8 @@ const record = () => {
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
       log.fx[name] = (log.fx[name] ?? 0) + 1;
+      // Which flash: a mod can change its shape (the Hyper Mag's compensator).
+      if (name === 'muzzleFlash') log.flashes[args[2]] = (log.flashes[args[2]] ?? 0) + 1;
       if (name !== 'hose' && name !== 'napalm') at(name, args[ENDS[name] ? 1 : 0]);
       return real.apply(fx, args);
     };
@@ -297,6 +299,12 @@ const CASES = [
   { id: 'judge', weapon: 'judge', fire: { pump: 550, ms: 1300 }, settle: 700, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'rivet', weapon: 'rivet', fire: { pump: 180, ms: 900 }, settle: 700, shotAt: 200, expect: gun() },
   { id: 'ultramag', weapon: 'ultramag', mods: ['ultramagCan'], fire: { pump: 450, ms: 1200 }, settle: 700, shotAt: 120, expect: gun({ sounds: ['ultramag_suppressed_shot'] }) },
+  // The Hyper Mag Rebarrel with its compensator: its own report, and on every screen the fire out of the comp's ports, not the ring.
+  { id: 'ultramag-hyper-comp', weapon: 'ultramag', mods: ['ultramagHyper', 'ultramagComp'], fire: { pump: 600, ms: 1500 }, settle: 900, shotAt: 25,
+    expect: gun({ sounds: ['ultramag_hyper_shot'], more(s, w, ok) {
+      ok((w.log.flashes.hypercomp ?? 0) === s.sent.fire && !w.log.flashes.hypermag, 'the flash is the compensator\'s, out of its ports, for every shot', w.log.flashes);
+      ok((s.log.flashes.hypercomp ?? 0) === s.sent.fire, 'and the shooter\'s own is the same one', s.log.flashes);
+    } }) },
   { id: 'autoraffica', weapon: 'autoraffica', fire: { pump: 500, ms: 1200 }, settle: 700, shotAt: 150, expect: gun() },
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
     expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['minigun_fire_loop', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {

@@ -3,8 +3,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { ModId } from '../../../core/gameplay';
 import { WEAPONS } from '../../data';
 import { COMP, moddedDef } from '../../mods';
+import { HYPER_FLASH } from '../../../fx/recipes/muzzle';
 import { Anim, type ViewDef } from '../def';
 import { Kit } from '../kit/kit';
+import { dressModel, restingModel } from '../rest';
 import type { VmMaterials } from '../kit/materials';
 import { ultramagDef } from './ultramag';
 
@@ -210,23 +212,155 @@ describe('Ultramag viewmodel', () => {
     expect(pose(raceInterval - 0.002, 6, -1, 1, ['ultramagSlide', 'ultramagTrigger', 'ultramagComp', 'ultramagLam']).parts.slide!.position.z).toBeCloseTo(0);
   });
 
-  it('transforms upper shroud, extends muzzle, shifts can/comp forward, and hits much harder recoil on Hyper Mag Rebarrel', () => {
+  it('swaps the upper for the Hyper Mag\'s: a longer, wider, deeper block, and a much harder kick straight up and back', () => {
     pose(99, 7, -1, 0);
     const hyperBox = new THREE.Box3().setFromObject(def.model.parts.hyperShroud!);
+    const stockBox = new THREE.Box3().setFromObject(def.model.parts.slideStd!);
     const stockMuzzle = def.model.sockets.muzzle!.position.z;
     const hyperMuzzle = def.model.sockets.muzzleHyper!.position.z;
-    expect(hyperMuzzle).toBeLessThan(stockMuzzle - 0.07);
-    expect(hyperBox.min.z).toBeLessThan(stockMuzzle - 0.07);
-    expect(def.mods!.ultramagHyper!.hides).toEqual(['slideStd', 'barrelStd']);
-    expect(def.mods!.ultramagHyper!.also).toBe('slideHyper');
+    expect(hyperMuzzle).toBeLessThan(stockMuzzle - 0.05);
+    expect(hyperBox.min.z).toBeLessThan(stockMuzzle - 0.05);
+    // Chunky: half as wide again as the stock slide, and twice its height side on, its flanks down over the frame.
+    const size = (box: THREE.Box3) => box.getSize(new THREE.Vector3());
+    expect(size(hyperBox).x).toBeGreaterThan(size(stockBox).x * 1.5);
+    expect(size(hyperBox).y).toBeGreaterThan(size(stockBox).y * 2);
+    expect(hyperBox.min.y).toBeLessThan(-0.025);
+    // Nothing on it stands over the sight line, and the front sight's dot is on it.
+    expect(hyperBox.max.y).toBeLessThan(def.mods!.ultramagHyper!.sight![1] + 0.005 * S);
+    expect(def.mods!.ultramagHyper!.sight![1]).toBeCloseTo(def.sight![1]);
+    expect(def.mods!.ultramagHyper!.hides).toEqual(['slideStd', 'barrelStd', 'compStd']);
+    expect(def.mods!.ultramagHyper!.also).toEqual(['slideHyper', 'compHyper']);
+    // The Hyper Mag's slide is the block's width, and the hands are where they were: the grip sockets are the frame's.
+    const slideBox = new THREE.Box3().setFromObject(def.model.parts.slideHyper!);
+    expect(size(slideBox).x).toBeCloseTo(size(hyperBox).x, 2);
+    expect(def.model.sockets.gripR!.parent).toBe(def.model.root);
+    expect(def.model.sockets.gripL!.parent).toBe(def.model.root);
 
-    // Dramatic Hyper Mag recoil animation vs stock at peak flip and heavy slide travel.
+    // A dramatic kick against the stock gun's at the peak, with the slide thrown further: and no roll, no twist.
     const bareKick = pose(0.026, 6, -1, 1);
     const hyperKick = pose(0.026, 6, -1, 1, ['ultramagHyper']);
     expect(hyperKick.gunR.x).toBeGreaterThan(bareKick.gunR.x * 2.2);
     expect(hyperKick.gunP.z).toBeGreaterThan(bareKick.gunP.z * 2);
-    expect(Math.abs(hyperKick.gunR.z)).toBeGreaterThan(0.03);
+    for (const time of [0.01, 0.026, 0.08, 0.2]) {
+      for (const shots of [1, 2]) {
+        const kick = pose(time, 6, -1, shots, ['ultramagHyper']);
+        expect(kick.gunR.z, `roll at ${time}`).toBe(0);
+        expect(kick.gunR.y, `twist at ${time}`).toBe(0);
+      }
+    }
     expect(pose(0.08, 6, -1, 1, ['ultramagHyper']).parts.slide!.position.z).toBeGreaterThan(TRAVEL * 1.1);
+  });
+
+  it('wears its own compensator on the Hyper Mag: a wider ported block in the stock one\'s place, its muzzle at its face', () => {
+    pose(99, 7, -1, 0);
+    const parts = def.model.parts;
+    expect(parts.compStd!.parent).toBe(parts.comp);
+    expect(parts.compHyper!.parent).toBe(parts.comp);
+    const stock = new THREE.Box3().setFromObject(parts.compStd!);
+    const hyper = new THREE.Box3().setFromObject(parts.compHyper!);
+    expect(hyper.max.x - hyper.min.x).toBeGreaterThan((stock.max.x - stock.min.x) * 1.5);
+    expect(hyper.max.y).toBeLessThan(def.sight![1] - 0.004);
+    // The same length as the stock one, so the one muzzle socket is at both faces.
+    expect(hyper.min.z).toBeCloseTo(stock.min.z, 2);
+    expect(def.model.sockets.muzzleComp!.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(hyper.min.z + 0.003);
+
+    // As the shop's studio and a dropped gun dress it (rest.ts), and so as the hands do: one body at a time.
+    const copy = restingModel('ultramag', def).root;
+    const shown = (name: string): boolean => {
+      let node: THREE.Object3D | null = copy.getObjectByName(name) ?? null;
+      expect(node, name).not.toBeNull();
+      for (; node; node = node.parent) if (!node.visible) return false;
+      return true;
+    };
+    dressModel(copy, def, new Set(['ultramagComp']));
+    expect([shown('compStd'), shown('compHyper'), shown('hyperShroud'), shown('slideStd')]).toEqual([true, false, false, true]);
+    dressModel(copy, def, new Set(['ultramagHyper', 'ultramagComp']));
+    expect([shown('compStd'), shown('compHyper'), shown('hyperShroud'), shown('slideStd')]).toEqual([false, true, true, false]);
+    dressModel(copy, def, new Set(['ultramagHyper']));
+    expect([shown('compStd'), shown('compHyper'), shown('hyperShroud'), shown('slideHyper')]).toEqual([false, false, true, true]);
+    dressModel(copy, def, new Set(['ultramagComp', 'ultramagSlide']));
+    expect([shown('compStd'), shown('compHyper'), shown('hyperShroud'), shown('slideLight')]).toEqual([true, false, false, true]);
+  });
+
+  it('cuts the Hyper Mag\'s windows, bore and ports right through: every one is open', () => {
+    pose(99, 7, -1, 0);
+    const hit = (part: string, from: [number, number, number], dir: [number, number, number]): THREE.Vector3 | null => {
+      const origin = new THREE.Vector3(...from).multiplyScalar(S);
+      const hits = new THREE.Raycaster(origin, new THREE.Vector3(...dir)).intersectObject(def.model.parts[part]!, true);
+      return hits.length ? hits[0]!.point.clone().divideScalar(S) : null;
+    };
+    // Authored numbers, as in the model: the plates' outer face is 0.03 from the middle, the frame's flank 0.0206.
+    for (const side of [1, -1]) {
+      // The four raked windows over the barrel: the ray passes the plate and lands on the barrel behind it.
+      for (let index = 0; index < 4; index++) {
+        const at = hit('hyperShroud', [side, 0.0375, -0.138 - index * 0.058], [-side, 0, 0])!;
+        expect(Math.abs(at.x), `window ${index}`).toBeLessThan(0.0206);
+      }
+      // The long one over the frame's flute: nothing of the block behind it.
+      expect(hit('hyperShroud', [side, 0.008, -0.22], [-side, 0, 0]), 'flute window').toBeNull();
+      // And the plate is there between them.
+      expect(Math.abs(hit('hyperShroud', [side, 0.022, -0.22], [-side, 0, 0])!.x)).toBeCloseTo(0.03, 3);
+    }
+    // The bore, from in front: open for 3 cm at least. And the port under it, down to its back wall.
+    const muzzle = def.model.sockets.muzzleHyper!.position.z / S;
+    expect(hit('hyperShroud', [0, 0.0475, -1], [0, 0, 1])!.z).toBeGreaterThan(muzzle + 0.03);
+    expect(hit('hyperShroud', [0.008, 0.012, -1], [0, 0, 1])!.z).toBeGreaterThan(muzzle + 0.02);
+    // Its compensator (z from the stock muzzle face here: the part moves forward when it is fitted): both chambers open
+    // through the top and through each flank, and the bore through its front wall.
+    for (const z of [-0.335 - 0.024, -0.335 - 0.057]) {
+      expect(hit('compHyper', [0, 1, z], [0, -1, 0])!.y, `top port at ${z}`).toBeLessThan(0.03);
+      for (const side of [1, -1]) expect(hit('compHyper', [side, 0.037, z], [-side, 0, 0]), `side port at ${z}`).toBeNull();
+    }
+    expect(hit('compHyper', [0, 0.0475, -1], [0, 0, 1])).toBeNull();
+    expect(hit('compHyper', [0.02, 0.04, -1], [0, 0, 1])!.z).toBeCloseTo(-0.335 - 0.08, 2);
+  });
+
+  it('throws the compensator\'s fire from where its ports are (`HYPER_FLASH.jet`: move those numbers with the model)', () => {
+    pose(99, 7, -1, 0);
+    const jet = HYPER_FLASH.jet;
+    const body = new THREE.Box3().setFromObject(def.model.parts.compHyper!);
+    const muzzle = def.model.sockets.muzzleComp!.getWorldPosition(new THREE.Vector3());
+    // Out of each flank at the block's own half width, and off the top at the deck's height over the bore.
+    expect(Math.abs(jet.half - (body.max.x - body.min.x) / 2)).toBeLessThan(0.004);
+    expect(Math.abs(jet.deck - (body.max.y - muzzle.y))).toBeLessThan(0.004);
+    // Each chamber's distance behind the muzzle point is inside the block, and the two are apart.
+    const length = body.max.z - muzzle.z;
+    for (const back of jet.back) {
+      expect(back).toBeGreaterThan(0.008);
+      expect(back).toBeLessThan(length - 0.008);
+    }
+    expect(Math.abs(jet.back[1] - jet.back[0])).toBeGreaterThan(0.02);
+  });
+
+  it('seats the suppressor and the compensator on the Hyper Mag\'s muzzle face, and the laser and light clear of its skirts', () => {
+    const copy = restingModel('ultramag', def).root;
+    const box = (name: string) => new THREE.Box3().setFromObject(copy.getObjectByName(name)!);
+    for (const [mod, part] of [['ultramagCan', 'can'], ['ultramagComp', 'compHyper']] as const) {
+      dressModel(copy, def, new Set(['ultramagHyper', mod]));
+      copy.updateMatrixWorld(true);
+      const block = box('hyperShroud');
+      const fitted = box(part);
+      // Its back is at the muzzle face: no gap, and no more of it inside the block than the barrel stub.
+      expect(fitted.max.z, mod).toBeGreaterThan(block.min.z - 0.0015);
+      expect(fitted.max.z, mod).toBeLessThan(block.min.z + 0.012);
+      // Under the sight line, and its muzzle ahead of the block's.
+      const socket = copy.getObjectByName(def.mods![mod]!.muzzle!)!.getWorldPosition(new THREE.Vector3());
+      const sightY = copy.getObjectByName('hyperShroud')!.localToWorld(new THREE.Vector3(...def.mods!.ultramagHyper!.sight!)).y;
+      expect(fitted.max.y, mod).toBeLessThan(sightY - 0.004);
+      expect(socket.z, mod).toBeLessThan(block.min.z - 0.06);
+    }
+    // The laser hangs under the frame between the skirts, and the light clamps outside the left one.
+    dressModel(copy, def, new Set(['ultramagHyper', 'ultramagLam', 'ultramagLight']));
+    copy.updateMatrixWorld(true);
+    const block = box('hyperShroud');
+    const lam = box('lam');
+    const light = box('light');
+    const halfSkirt = (block.max.x - block.min.x) / 2 - 0.0025 * S;
+    const centre = (block.max.x + block.min.x) / 2;
+    expect(lam.max.x - centre).toBeLessThan(halfSkirt - 0.008 * S);
+    expect(lam.min.x - centre).toBeGreaterThan(-halfSkirt + 0.008 * S);
+    expect(light.max.x - centre).toBeLessThan(-halfSkirt + 0.002);
+    expect(light.max.x - centre).toBeGreaterThan(-halfSkirt - 0.002);
   });
 
   it('leaves the reflex sight\'s window open from the aimed eye: nothing but its glass and its dot in the way', () => {
@@ -248,8 +382,8 @@ describe('Ultramag viewmodel', () => {
     pose(0.27, 0);
     pose(0.16);
     expect(position('feedRound').distanceTo(first)).toBeLessThan(1e-9);
-    // Includes 11 baked mod meshes (all hidden until fitted, including Lightened Slide, Hair Trigger, and Hyper Mag Rebarrel).
-    expect(def.model.draws).toBeLessThanOrEqual(48);
+    // Includes the baked mod meshes (all hidden until fitted: the Lightened Slide, Hair Trigger, Hyper Mag Rebarrel and its own compensator).
+    expect(def.model.draws).toBeLessThanOrEqual(50);
     expect(def.model.triangles).toBeLessThan(70000);
     def.model.root.traverse(node => {
       if (!(node instanceof THREE.Mesh)) return;

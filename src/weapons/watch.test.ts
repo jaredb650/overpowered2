@@ -182,6 +182,29 @@ describe('a friend\'s shots, drawn here', () => {
     expect(r.record.sounds).toContain('smg_suppressed_shot');
   });
 
+  it('a friend\'s Hyper Mag: its fire ring, and with the compensator the fire out of the ports, as on their own screen', () => {
+    const watcher = new Watcher(r.ctx, friend());
+    const flash = vi.fn();
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'muzzleFlash' ? flash : Reflect.get(t, k)) });
+    const shoot = () => {
+      r.record.sounds.length = 0;
+      watcher.fire('ultramag', v(0, 1, 0), v(0, 0, -1), { ...plainNote({ to: v(0, 0, 0) } as FireNote), rays: 1 });
+      return flash.mock.calls.at(-1)![2];
+    };
+    watcher.hold('ultramag', ['ultramagHyper']);
+    expect(shoot()).toBe('hypermag');
+    expect(r.record.sounds).toContain('ultramag_hyper_shot');
+    watcher.hold('ultramag', ['ultramagHyper', 'ultramagComp']);
+    expect(shoot()).toBe('hypercomp');
+    expect(r.record.sounds).toContain('ultramag_hyper_shot');
+    // The can wins over both, and the compensator alone leaves the stock flash.
+    watcher.hold('ultramag', ['ultramagHyper', 'ultramagCan']);
+    expect(shoot()).toBe('suppressed');
+    watcher.hold('ultramag', ['ultramagComp']);
+    expect(shoot()).toBe(WEAPONS.ultramag.muzzle);
+  });
+
   it('a round that goes through cover goes through it for the watcher: entry, exit crater and the tracer beyond', () => {
     r.wall(-10, 0.3);
     r.wall(-20, 4);

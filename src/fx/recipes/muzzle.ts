@@ -116,18 +116,35 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffc060, 2.4), size: 0.52, points: 4, inner: 0.13, petals: 3, petalLength: 1.5, life: 0.045,
     light: 0xffb860, lightPower: 12, lightRadius: 14, wisp: 0.2, sparks: 9,
   },
-  // Hyper Mag Rebarrel: colossal hand-cannon blast paired with twin blazing fire rings expanding from the muzzle.
+  // Hyper Mag Rebarrel: a hand cannon's blast kept small at the muzzle, so the target shows through it. A tight star and two
+  // short tongues for two frames, and one fire ring (`HYPER_FLASH`) that opens to a hand's width and is gone in four.
   hypermag: {
-    color: hot(0xff8c1a, 2.9), size: 0.56, points: 8, inner: 0.22, petals: 4, petalLength: 1.35, life: 0.06,
-    light: 0xff9230, lightPower: 14, lightRadius: 17, wisp: 0.34, sparks: 18,
+    color: hot(0xff8c1a, 2.9), size: 0.17, points: 8, inner: 0.22, petals: 2, petalLength: 0.4, life: FLASH,
+    light: 0xff9230, lightPower: 11, lightRadius: 14, wisp: 0.06, sparks: 6,
+  },
+  // The same shot through the Hyper Mag's compensator: no ring. A smaller star at the bore, and the fire leaves through the
+  // ports (`HYPER_FLASH.jet`): a tongue out of each flank and two up off the top, at each of its two chambers.
+  hypercomp: {
+    color: hot(0xff8c1a, 2.9), size: 0.11, points: 6, inner: 0.25, petals: 1, petalLength: 0.2, life: FLASH,
+    light: 0xff9230, lightPower: 11, lightRadius: 14, wisp: 0.05, sparks: 4,
   },
 };
+
+/**
+ * The Hyper Mag's fire. `ring`: the ring's final radius and its life (it was 0.54 m and 0.145 s, with a 0.56 m star, and hid the
+ * target: owner's playtest). `jet`: the compensator's tongues, their length to the side and up, their half width and life, and
+ * where its ports are from the muzzle point (ultramag.ts `hyperCompBody` at the built size): how far back each chamber is,
+ * half the block's width, and the deck's height over the bore. All in metres before the view-model scale.
+ */
+export const HYPER_FLASH = {
+  ring: { radius: 0.115, life: 0.07 },
+  jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.024, 0.054], half: 0.03, deck: 0.016 },
+} as const;
 
 const _side = new THREE.Vector3();
 const AUTOCANNON_SECOND = hot(0xffff00, 2.4);
 const HYPER_RING_OUTER = hot(0xff5208, 3.6);
 const HYPER_RING_INNER = hot(0xffd25a, 4.6);
-const HYPER_RING_CORE = hot(0xfff4d0, 4.0);
 
 function stack(
   layer: FlashLayer, f: MuzzleFx, x: number, y: number, z: number, dx: number, dy: number, dz: number, birth: number, scale: number,
@@ -187,26 +204,42 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   if (kind === 'autocannon') {
     layer.star(px, py, pz, AUTOCANNON_SECOND, f.size * 0.5 * scale, birth + 0.05, 0.05, 8, 0.2, 1, 0.4, 4);
   }
-  // Hyper Mag Rebarrel: big blazing expanding fire ring right off the muzzle crown (view + world).
   if (kind === 'hypermag') {
+    // One fire ring off the muzzle face, with a hotter one inside it: small, and gone before the round lands.
     const rings = inView && core.muzzleRingsView ? core.muzzleRingsView : core.muzzleRings;
     const dl = Math.hypot(dx, dy, dz) || 1;
     const nx = dx / dl, ny = dy / dl, nz = dz / dl;
-    // Slight push forward past the muzzle lip so the ring frames the bore cleanly.
-    const rx = px + nx * 0.07 * scale;
-    const ry = py + ny * 0.07 * scale;
-    const rz = pz + nz * 0.07 * scale;
-    // Outer thick blazing orange-red fire ring.
-    rings.add(rx, ry, rz, nx, ny, nz, HYPER_RING_OUTER, 0.95, birth, 0.145, 0.54 * scale, 0.28, 1, 0.25);
-    // Inner white-gold flame ring expanding just behind the outer halo.
-    rings.add(rx + nx * 0.03 * scale, ry + ny * 0.03 * scale, rz + nz * 0.03 * scale, nx, ny, nz, HYPER_RING_INNER, 1.0, birth, 0.105, 0.36 * scale, 0.34, 1, 0.55);
-    // Punchy hot core ring right at detonation.
-    rings.add(px, py, pz, nx, ny, nz, HYPER_RING_CORE, 0.9, birth, 0.075, 0.22 * scale, 0.42, 1, 0.85);
-    // Secondary fiery bloom star a moment later so the muzzle flash lingers with hand-cannon weight.
-    layer.star(rx, ry, rz, HYPER_RING_OUTER, f.size * 0.72 * scale, birth + 0.035, 0.065, 7, 0.32, 0.9, 0.45, 4);
+    const { radius, life } = HYPER_FLASH.ring;
+    const ahead = 0.03 * scale;
+    rings.add(px + nx * ahead, py + ny * ahead, pz + nz * ahead, nx, ny, nz, HYPER_RING_OUTER, 0.95, birth, life, radius * scale, 0.3, 1, 0.25);
+    rings.add(px, py, pz, nx, ny, nz, HYPER_RING_INNER, 1.0, birth, life * 0.7, radius * 0.6 * scale, 0.36, 1, 0.6);
+  } else if (kind === 'hypercomp') {
+    // Out of the compensator's ports: sideways out of each flank and up off the top in a V, clear of the sight line.
+    const j = HYPER_FLASH.jet;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
+    // The gun's right (the bore across straight up) and its up.
+    const sl = Math.hypot(nx, nz);
+    const sx = sl > 1e-4 ? -nz / sl : 1;
+    const sz = sl > 1e-4 ? nx / sl : 0;
+    const ux = -sz * ny, uy = sz * nx - sx * nz, uz = sx * ny;
+    for (let i = 0; i < j.back.length; i++) {
+      const back = j.back[i]!;
+      // The chamber nearer the breech takes the gas first and throws the longer flame.
+      const k = (i === 0 ? 0.8 : 1) * scale;
+      const cx = px - nx * back, cy = py - ny * back, cz = pz - nz * back;
+      for (const side of [-1, 1]) {
+        const ox = sx * side, oz = sz * side;
+        layer.petal(cx + ox * j.half, cy, cz + oz * j.half, ox + nx * 0.2, ny * 0.2, oz + nz * 0.2, HYPER_RING_OUTER, j.side * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.8, 0.5, 5);
+        layer.petal(
+          cx + ux * j.deck + ox * 0.007, cy + uy * j.deck, cz + uz * j.deck + oz * 0.007,
+          ux * 0.82 + ox * 0.57, uy * 0.82, uz * 0.82 + oz * 0.57, HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth, j.life, 0.8, 0.5, 5,
+        );
+      }
+    }
   }
 
-  r.lights.flash(position, f.light, f.lightPower, f.lightRadius, kind === 'hypermag' ? 0.1 : 0.06);
+  r.lights.flash(position, f.light, f.lightPower, f.lightRadius, kind === 'hypermag' || kind === 'hypercomp' ? 0.07 : 0.06);
   if (kind === 'sabot' || kind === 'snipe') wakeMuzzle(core, position, dir, kind);
 
   if (f.wisp > 0) {

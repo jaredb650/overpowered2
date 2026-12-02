@@ -288,9 +288,11 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   ultramagMag: { id: 'ultramagMag', weapon: 'ultramag', name: 'Extended magazine', patch: { magSize: 11, reloadTime: 1.4 } },
   // A race-gun compensator in the can's place (the muzzle slot): its ports throw the gas up, so it fires faster with less flip
   // (`COMP`). Worked out last, so it stacks with the laser's quarter: 0.36 s to 0.313, both 0.25, past the slide's 0.245 s cycle.
+  // On the Hyper Mag Rebarrel it is that upper's own ported block (ultramag.ts `compHyper`), and the fire ring gives way to
+  // fire out of its ports (`hypercomp`, fx/recipes/muzzle.ts).
   ultramagComp: {
     id: 'ultramagComp', weapon: 'ultramag', name: 'Compensator', slot: 'muzzle', patch: {},
-    adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip }),
+    adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip, ...(d.muzzle === 'hypermag' ? { muzzle: 'hypercomp' as const } : {}) }),
   },
   // Competition-milled lightened slide (`barrel` slot, mutually exclusive with Hyper Mag Rebarrel): faster click cadence + 56% slide cycle.
   ultramagSlide: {
@@ -302,8 +304,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'ultramagTrigger', weapon: 'ultramag', name: 'Hair trigger', slot: 'trigger', patch: {},
     adjust: d => ({ interval: d.interval / ULTRAMAG_TRIGGER.rate }),
   },
-  // Hyper Mag Rebarrel (`barrel` slot, excludes Lightened slide): brutalist cyberpunk Desert Eagle conversion with slower fire rate,
-  // fire-ring muzzle flash, custom .50-class audio, heavy recoil/climb, and massive ragdoll fling + localized rotational twist.
+  // Hyper Mag Rebarrel (`barrel` slot, excludes Lightened slide): a slab-sided hand-cannon upper with a slower fire rate, a small
+  // fire-ring muzzle flash, its own .50-class report, heavy recoil and climb, and a big ragdoll throw and twist. Every other
+  // Ultramag mod fits with it: the suppressor (its flash and report win), the compensator (its own block, fire out of the ports),
+  // the sight, laser, light, magazines, magwell, hair trigger, rounds, shield and the second gun.
   ultramagHyper: {
     id: 'ultramagHyper', weapon: 'ultramag', name: 'Hyper Mag Rebarrel', slot: 'barrel',
     patch: {

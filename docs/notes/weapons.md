@@ -304,6 +304,48 @@ cover, `interval` 0.36 to 0.288 s (a quarter more shots a second, still one a cl
 `ultramagMag` (500): 11 rounds, not 7, `reloadTime` 1.4 s, a sleeve and a second pad under the stock pad. It needs
 `Weapons.fitMod` to carry a fitted row's `magSize` onto the slot's ammo. `src/weapons/ultramagmods.test.ts` holds them.
 
+**The Ultramag's later mods** (`src/weapons/mods.ts`; how each looks is in docs/notes/viewmodels.md, "The Ultramag's mods on the gun"):
+
+- `ultramagComp`, Compensator (850, wave 6, `slot: 'muzzle'`, so it and the can take each other off): `COMP`, 15% more shots a
+  minute (0.36 to 0.313 s) and 0.45 of the kick and of the muzzle flip.
+- `ultramagSlide`, Lightened slide (800, wave 4, `slot: 'barrel'`): `ULTRAMAG_SLIDE`, 28% more shots a minute (0.36 to 0.281 s),
+  and the slide runs its cycle in 0.56 of the time, so it is home inside that.
+- `ultramagTrigger`, Hair trigger (650, wave 3, `slot: 'trigger'`): `ULTRAMAG_TRIGGER`, 25% more shots a minute (0.36 to 0.288 s)
+  and a shorter pull. Slide, trigger, compensator and laser module all stack: 0.36 / 1.28 / 1.25 / 1.15 / 1.25 = 0.157 s.
+- `ultramagHyper`, Hyper Mag Rebarrel (1,750, wave 8, `slot: 'barrel'`, so it takes the lightened slide off and the slide takes
+  it off): the hand cannon (2026-12-01). Damage x1.55 (150 to 233), the wait between shots x1.45 (0.36 to 0.522 s), `armour:
+  'heavy'`, 0.5 m more penetration (none with HP), `force` 560 with `ragdollTorque` 2.4 (the throw and the twist of the body it
+  kills), `severMult` 3.2, `gib` 0.08, `impactScale` 2.3, a cannon's casing, its own report (`ultramag_hyper_shot`), recoil 2.15,
+  kick 0.072, shake 0.068, FOV punch 4.8, and a real climb of 0.042 rad a shot. Its flash is `hypermag`.
+
+*The Hyper Mag's flash* (`src/fx/recipes/muzzle.ts`, `HYPER_FLASH`). The first build's hid the target (owner's playtest,
+2026-12-01): a 0.56 m star with four 1.35 m tongues for 0.06 s, three rings out to 0.54 m over 0.145 s, a second 0.4 m star to
+0.1 s, 18 sparks and a 0.34 m wisp of smoke that grew to 1.1 m. Now a 0.17 m star with two 0.4 m tongues for 0.03 s, one fire
+ring that opens to 0.115 m in 0.07 s with a hotter one inside it (0.069 m, 0.049 s), 6 sparks and a 0.06 m wisp; the light is
+11 at 14 m for 0.07 s. (In the hands every size is about halved again, as every gun's flash is: the view model's scale.)
+Measured on a shot at a Trooper 7 m off at 1440 x 900 (`tools/scripts/ultramag-hyper-flash.mjs` under `tools/sheet.mjs`): fire
+covered up to 6.0% of the screen and was there for 144 ms; now up to 0.5%, gone by 96 ms, and the hit on him shows a
+frame after the flash starts (0.6% and gone by 64 ms with the compensator).
+
+*With the compensator* the gun's row says `muzzle: 'hypercomp'` (the compensator's `adjust` swaps it in when the flash it
+finds is `hypermag`; on the stock gun and with the lightened slide it changes no flash). No ring: a 0.11 m star and one 0.2 m
+tongue at the bore, and eight tongues out of the compensator's ports (`HYPER_FLASH.jet`) for 0.045 s. At each of its two
+chambers (0.024 and 0.054 m behind the muzzle point) one leaves each flank (0.26 m; the chamber nearer the muzzle 0.8 of
+that) and two leave the top in a V, 35 degrees either side of straight up (0.19 m), so the sight line between them stays
+clear. With the can it is `suppressed`, as on the stock gun: the can's flash and report win, the Hyper Mag's hit stays.
+
+*What fits with it.* Every Ultramag mod but the lightened slide: either muzzle or none, a kind of round, the second gun or
+the shield, the magwell, the hair trigger, and the sight, laser, light and long magazine on or off, 2,304 sets in all.
+`ultramagmods.test.ts` fits every one in the hands and checks a click puts a round out of the gun, and that the Hyper Mag
+with the compensator empties a magazine, reloads and fires again; `tools/scripts/ultramag-hyper-live.mjs` does ten of them in
+the real game, hip and aimed, across a reload and a weapon switch. The owner reported (2026-12-01) that adding the compensator
+to the Hyper Mag left the gun unable to fire. It could not be reproduced on that build: the rows, the hands and the real game
+all fired with both fitted. The tests above are there to hold it.
+
+*In co-op* a friend's shot is drawn from their fitted row, so a friend with both shows the fire out of the ports
+(`REMOTE_MODS.ultramagComp`; `watch.test.ts` holds it); the browser case is `ultramag-hyper-comp` in
+`tools/scripts/coop-fx-matrix.mjs`.
+
 **The Autoraffica** (2026-11-15, docs/proposals/weapons-update.md section 14). A machine pistol with its suppressor built in. `mode: 'semi'` with `pullBurst` (`{ rounds: 3, recover: 0.3 }`): a pull fires three at the row's `interval` (0.05 s, so 1200 a minute in the burst) through `Weapons.updateBurst`, the Gimlet's, and letting go does not cut it short; holding the trigger is one pull. Then 0.3 s before the next, so a burst every 0.4 s: 7.5 rounds and 180 damage a second to the body at the fastest clicking, 540 to the head. 24 a round, headshots times 3, `falloff` 30 to 65 m to half, no limbs, `armour` unset (light: a plate stops it). A real climb of 0.002 a round, a third of a degree a burst. `muzzle: 'suppressed'` and the owner's suppressed shot (`autoraffica_shot`), so it is quiet always, and no mod of its own touches its report or flash; its mods are AP and HP rounds (`autorafficaAp`, `autorafficaHp`, through mods.ts `rounds()` like every pistol's) and the extended magazine (`autorafficaMag`, 2026-11-16: 30 rounds where it holds 21, reload 1.1 s to 1.25 s; the Crucible's 800 after wave 4). A mod that changes `magSize` resizes the gun's magazine in `Weapons.fitMod`: rounds over the new size go back to the reserve, and a reload fills the bigger one. ADS on right click (0.34, 0.16 s).
 
 *Smart aim* (`smart` in the row, the rules `src/weapons/smartaim.ts`, the world side `Weapons.headNear` and `headSeen`, which the Judge's `fanLook` now uses too). R works as the Gimlet's: held `hold` (0.3 s) it switches the smart aim on or off (`fire_select`, callout `SMART` or `BURST`); a shorter press reloads. It is a toggle, not a hold, so the left hand stays free for moving: the owner can ask for a hold. It stays on across a switch away and back, and is off at a new run. While it is on, every frame:

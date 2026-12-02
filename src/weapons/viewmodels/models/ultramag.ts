@@ -10,14 +10,16 @@
  * Its mods (weapons/mods.ts), each a part shown while fitted, all four stacking: a square suppressor on a barrel stub, its top
  * under the sight line; a chunky reflex sight on the slide ahead of the rear sight, close to the eye for a wide window; a laser module
  * under the dust cover; and an extended magazine standing out of the grip. A compensator takes the can's place on the barrel.
+ * The Hyper Mag Rebarrel swaps the whole upper for a slab-sided hand cannon (`hyperShroud`, `slideHyper`), and the compensator
+ * worn with it is its own (`compHyper`): a ported block with a keel under it.
  * Authored a tenth larger than it is built: the whole mesh is scaled by `S` before it becomes a model, so every number below is in the authored size and `k()` scales the rest.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher, type PartNode, type V3 } from '../kit/mesher';
-import { circle, curve, poly, rect, slot, slotRow, type P2, type V2 } from '../kit/shapes';
-import { screwX } from '../kit/details';
+import { circle, curve, ngon, poly, rect, slot, slotRow, type P2, type V2 } from '../kit/shapes';
+import { hexBolt, hexX, screwX } from '../kit/details';
 import { hold, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
@@ -33,12 +35,27 @@ const S = 0.9;
 const k = (v: V3): V3 => [v[0] * S, v[1] * S, v[2] * S];
 const BORE = 0.0475;
 const MUZZLE = -0.335;
-/** Hyper Mag Rebarrel: extended cyberpunk Desert Eagle monolith muzzle & front sight post. */
-const HYPER_MUZZLE = -0.43;
-const HYPER_POST_Z = HYPER_MUZZLE + 0.022;
-const HYPER_SW = 0.026;
+/**
+ * Hyper Mag Rebarrel. A fixed barrel block from the slide's front to a squared muzzle 6.5 cm past the stock one, and a short slide
+ * behind it: both one faceted slab, `HW` half wide, its flanks upright from an undercut (`HY_CH`) to the shoulder (`HY_SH`) and
+ * a hard facet from there in to the deck. The block's flanks run down over the frame and a little past it as skirts, to the
+ * line of the jaw (`HYPER_JAW`) the muzzle block (`HYPER_BLOCK` long) drops to: twice the stock upper's height, side on.
+ */
+const HYPER_MUZZLE = -0.4;
+const HYPER_BLOCK = 0.036;
+const HYPER_POST_Z = HYPER_MUZZLE + 0.026;
+const HW = 0.03;
+const HY_CH = 0.0325;
+const HY_SH = 0.05;
+/** Half width of the slide's deck, where the reflex sight sits, and the height of the barrel block's lower one. */
+const HYPER_DECK_W = 0.0155;
+const HYPER_DECK = 0.063;
+const HYPER_JAW = -0.034;
+/** Half width of the muzzle block, and of the Hyper Mag's own compensator. */
+const HYPER_BW = 0.0325;
+const HYPER_CW = 0.0335;
 const HYPER_SLIDE_FRONT = -0.082;
-const HYPER_SLIDE_REAR = 0.122;
+const HYPER_SLIDE_REAR = 0.12;
 /** Slide underside and top, and its half width. */
 const SY0 = 0.024;
 const SY1 = 0.066;
@@ -89,10 +106,9 @@ const CAN_TITANIUM: Finish = { color: 0x4c535e, rough: 0.29, metal: 0.92, wear: 
 /** Competition race-gun finishes: TiN gold-titanium fluted match barrel and dark-anodized competition slide. */
 const RACE_SLIDE: Finish = { color: 0x4b515c, rough: 0.26, metal: 0.92, wear: 0.14, kind: Kind.brushed };
 const RACE_GOLD: Finish = { color: 0xc9a34c, rough: 0.2, metal: 0.96, wear: 0.08, kind: Kind.brushed };
-/** Hyper Mag Rebarrel brutalist cyberpunk armor finishes. */
-const HYPER_ARMOR: Finish = { color: 0x1c1f25, rough: 0.38, metal: 0.78, wear: 0.28, kind: Kind.brushed };
-const HYPER_STEEL: Finish = { color: 0x454d58, rough: 0.27, metal: 0.94, wear: 0.2, kind: Kind.brushed };
-const HYPER_COPPER: Finish = { color: 0x9c5a2c, rough: 0.28, metal: 0.92, wear: 0.18 };
+/** Hyper Mag Rebarrel: blued armour for the slabs, a paler gunmetal for the muzzle block, the rail and the ribs. Its barrel is the stainless. */
+const HYPER_ARMOR: Finish = { color: 0x20242b, rough: 0.4, metal: 0.8, wear: 0.34, kind: Kind.brushed };
+const HYPER_STEEL: Finish = { color: 0x5b646f, rough: 0.3, metal: 0.94, wear: 0.24, kind: Kind.brushed };
 
 /** Slide section, seen from behind: flat sides, a steep facet, then a rounded top flat. */
 function slideSection(): V2[] {
@@ -102,15 +118,43 @@ function slideSection(): V2[] {
   ], 0.0016);
 }
 
-/** Wide angular cyberpunk Desert Eagle cross-section: flared armored flanks beveling cleanly into the sight deck at SY1. */
-function hyperSection(w = HYPER_SW, top = SY1): V2[] {
-  return poly([
-    [-SW + 0.001, SY0], [SW - 0.001, SY0],
-    [w, 0.032], [w, 0.051],
-    [w - 0.0075, top - 0.003, 0.002], [0.012, top, 0.002],
-    [-0.012, top, 0.002], [-w + 0.0075, top - 0.003, 0.002],
-    [-w, 0.051], [-w, 0.032],
-  ], 0.0012);
+/**
+ * A polygon with hard corners: one small chamfer each, never an arc. A prism's `bevel` insets this outline for its end caps,
+ * and a chamfer smaller than the bevel folds over there and breaks the cap (its holes close up): keep `r` over the bevel, or
+ * pass 0 for corners left sharp.
+ */
+const hard = (pts: readonly P2[], r = 0.0015): V2[] => poly(pts, r, 1);
+
+/** Half width of the Hyper Mag's top facet at height `y`: from the shoulder in to the slide's deck. */
+const facetX = (y: number): number => HW - (HW - HYPER_DECK_W) * ((y - HY_SH) / (SY1 - HY_SH));
+
+/** A window in a side plate (z, y), from `z0` forward to `z1`, its top edge `lean` further forward than its foot. */
+const raked = (z0: number, z1: number, y0: number, y1: number, lean: number, r = 0.0012): V2[] =>
+  hard([[z0, y0], [z1, y0], [z1 - lean, y1], [z0 - lean, y1]], r);
+
+/** The Hyper Mag's section, seen from behind, cut off flat at `top`: undercut, upright flank, facet, deck. */
+function hyperSection(top = SY1): V2[] {
+  const deck = facetX(top);
+  return hard([
+    [-FW - 0.001, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, HY_SH], [deck, top], [-deck, top], [-HW, HY_SH], [-HW, HY_CH],
+  ]);
+}
+
+/**
+ * The Hyper Mag's rear sight: a wide block with an ear each side of the same U notch as the stock blade, so the sight picture
+ * and the reflex sight's clearance over it are the stock gun's.
+ */
+function hyperRearSight(m: Mesher, rearZ: number): void {
+  const top = SIGHT_Y + 0.0052;
+  m.use(HYPER_STEEL);
+  m.at([0, 0, rearZ], null, () => m.front(hard([
+    [-0.0138, SY1 - 0.001, 0], [0.0138, SY1 - 0.001, 0], [0.0138, SIGHT_Y - 0.002], [0.0108, top], [0.0021, top, 0.0004],
+    [0.0021, SIGHT_Y - 0.0017, 0.0012], [-0.0021, SIGHT_Y - 0.0017, 0.0012], [-0.0021, top, 0.0004], [-0.0108, top], [-0.0138, SIGHT_Y - 0.002],
+  ], 0), 0.02, { bevel: 0.0009 }));
+  // Anti-glare cuts across its rear face, under the notch.
+  m.use(F.black);
+  for (let index = 0; index < 2; index++) m.at([0, SY1 + 0.0012 + index * 0.0022, rearZ + 0.0101], null, () => m.box(0.022, 0.0008, 0.0005, 0.0001));
+  m.glow('rear', () => m.mirror(() => m.at([0.0058, SIGHT_Y, rearZ + 0.0103], null, () => m.cyl(0.0009, 0.0006, 8, 0))));
 }
 
 /** Slanted serrations on both flanks of the slide, from z0 to z1: raised ribs over a dark cut. */
@@ -252,49 +296,8 @@ function slide(m: Mesher): NonNullable<ViewDef['mods']>['ultramagDot'] {
       m.glow('accent', () => m.mirror(() => m.at([SW + 0.0004, 0.032, 0.062], null, () => m.box(0.0004, 0.0014, 0.058, 0))));
     });
 
-    // Hyper Mag Rebarrel (`ultramagHyper`): massive rear-reciprocating armored Desert Eagle cyber-slide locking behind the fixed shroud.
-    m.part('slideHyper', [0, 0, 0], () => {
-      const hSec = hyperSection(HYPER_SW, SY1);
-      const hScoop = poly([
-        [-SW + 0.001, SY0], [SW - 0.001, SY0], [HYPER_SW, 0.032], [HYPER_SW, 0.052],
-        [HYPER_SW - 0.005, 0.056], [-HYPER_SW + 0.005, 0.056], [-HYPER_SW, 0.052], [-HYPER_SW, 0.032],
-      ], 0.001);
-      m.use(HYPER_ARMOR);
-      m.at([0, 0, BREECH + SCOOP / 2], null, () => m.front(hScoop, SCOOP + 0.002, { bevel: 0.0014, capBack: false }));
-      m.at([0, 0, (BREECH + SCOOP + HYPER_SLIDE_REAR) / 2], null, () => m.front(hSec, HYPER_SLIDE_REAR - BREECH - SCOOP, { bevel: 0.0018 }));
-      // Flared armored port rails flanking the oversized ejection port (wide open right side for cannon brass).
-      const hLeft = poly([[-SW + 0.001, SY0], [-SW + 0.0075, SY0], [-SW + 0.0075, 0.052], [-HYPER_SW + 0.003, 0.055], [-HYPER_SW, 0.051], [-HYPER_SW, 0.032]], 0.001);
-      const hRight = poly([[SW - 0.006, SY0], [SW - 0.001, SY0], [HYPER_SW, 0.032], [HYPER_SW, 0.0385], [SW - 0.006, 0.0385]], 0.001);
-      m.at([0, 0, (HYPER_SLIDE_FRONT + BREECH) / 2], null, () => {
-        m.front(hLeft, BREECH - HYPER_SLIDE_FRONT + 0.002, { capFront: false, capBack: false });
-        m.front(hRight, BREECH - HYPER_SLIDE_FRONT + 0.002, { capFront: false, capBack: false });
-      });
-      // Brutalist forward-raked armored flank serration cheeks & glowing amber-crimson thermal status strips.
-      m.mirror(() => {
-        m.use(F.black);
-        m.at([HYPER_SW + 0.0001, 0.043, 0.078], null, () => m.box(0.0008, 0.017, 0.068, 0.0002));
-        m.use(HYPER_STEEL);
-        for (let i = 0; i < 6; i++) {
-          const z = 0.05 + i * 0.0112;
-          m.at([HYPER_SW + 0.0009, 0.043, z], [-0.42, 0, 0], () => m.box(0.0022, 0.0175, 0.0046, 0.0005));
-        }
-        // Heavy rear armored cheek fin flaring past the slide face.
-        m.at([HYPER_SW - 0.0022, 0.052, HYPER_SLIDE_REAR - 0.006], null, () => m.box(0.0055, 0.016, 0.022, 0.0012));
-        // Thermal slit along lower bevel.
-        m.use(F.black);
-        m.at([HYPER_SW - 0.0004, 0.0315, 0.072], null, () => m.box(0.0008, 0.0036, 0.062, 0.0002));
-        m.glow('hyper', () => m.at([HYPER_SW, 0.0315, 0.072], null, () => m.box(0.0005, 0.0016, 0.056, 0)));
-      });
-      // Brutalist armored rear bulkhead with heavy recoil backplate & oversized firing pin boss.
-      m.use(HYPER_STEEL);
-      m.at([0, 0.045, HYPER_SLIDE_REAR + 0.0012], null, () => m.box(0.034, 0.026, 0.0032, 0.0008));
-      m.use(F.black);
-      m.at([0, BORE, HYPER_SLIDE_REAR + 0.0026], null, () => m.cyl(0.0048, 0.0014, 8, 0.0003));
-      m.use(HYPER_COPPER);
-      m.at([0, BORE, HYPER_SLIDE_REAR + 0.0032], null, () => m.cyl(0.0024, 0.0014, 8, 0.0003));
-      breechDetail(m, HYPER_SW - 0.003);
-      rearSight(m, REAR_Z + 0.012, HYPER_STEEL);
-    });
+    // Hyper Mag Rebarrel (`ultramagHyper`): the short slab slide that runs behind the fixed barrel block.
+    m.part('slideHyper', [0, 0, 0], () => hyperSlide(m));
 
     // Open reflex sight rides directly on `slide` so it mounts flush and cycles with stock, lightened, and Hyper Mag slides.
     dotLook = openReflex(m, [0, SY1, RMR_Z], { name: 'rmr', scale: 1.12, riser: 0.0062, relief: 0.17, finish: FRAME, accent: NITRIDE, modelScale: S });
@@ -354,119 +357,168 @@ function barrel(m: Mesher): void {
     m.glow('accent', () => m.at([0, 0.0599, -0.02], null, () => m.box(0.0016, 0.0004, 0.024, 0)));
   });
 
-  // Hyper Mag Rebarrel (`ultramagHyper`): massive brutalist cyberpunk Desert Eagle fixed upper barrel monolith,
-  // reverse-raked bulldog chin, vented thermal blast gills, menacing crowned .50-class muzzle, and armored top rib.
-  m.part('hyperShroud', [0, 0, 0], () => {
-    const zBack = HYPER_SLIDE_FRONT - 0.002; // -0.084
-    const zFront = HYPER_MUZZLE; // -0.43
-    const bodyLen = zBack - zFront;
-    const bodyMid = (zBack + zFront) / 2;
+  // Hyper Mag Rebarrel (`ultramagHyper`): the fixed barrel block, from the slide's front to the squared muzzle.
+  m.part('hyperShroud', [0, 0, 0], () => hyperShroud(m));
+}
 
-    // Oversized faceted trapezoidal Desert Eagle fixed barrel monolith (stays <= 0.0655 across top so RMR/irons stay razor-clear).
-    m.use(HYPER_ARMOR);
-    const shroudSec = hyperSection(HYPER_SW, 0.0652);
-    m.at([0, 0, bodyMid], null, () => m.front(shroudSec, bodyLen, { bevel: 0.002, holes: [circle(0, BORE, 0.0135, 16)] }));
-
-    // Extended reverse-raked bulldog gas-block chin & weighted under-barrel shroud wrapping forward past the stock frame dust cover.
-    m.use(HYPER_ARMOR);
-    const chinProfile = poly([
-      [MUZZLE + 0.02, SY0 + 0.002], [MUZZLE + 0.02, -0.0285],
-      [zFront + 0.036, -0.0285, 0.004], [zFront + 0.004, 0.016, 0.004],
-      [zFront, SY0 + 0.002],
-    ], 0.0018);
-    m.side(chinProfile, FW * 2 + 0.003, { bevel: 0.0018 });
-    // Armored ventral picatinny teeth / heat-sink ridges along the bulldog chin underside.
-    m.use(HYPER_STEEL);
-    for (let i = 0; i < 4; i++) {
-      const rz = MUZZLE - 0.008 - i * 0.014;
-      m.at([0, -0.0292, rz], null, () => m.box(0.026, 0.0034, 0.0068, 0.0005));
-    }
-
-    // Brutalist side expansion cavities + heavy louvered titanium blast-gill plates + glowing thermal core slits.
-    const gillA = zBack - 0.022; // -0.106
-    const gillB = zFront + 0.036; // -0.394
-    const gillMid = (gillA + gillB) / 2;
-    const gillLen = gillA - gillB;
-    m.mirror(() => {
-      // Dark recessed side chamber behind the louvered armor plate.
-      m.use(F.black);
-      m.at([HYPER_SW - 0.0006, 0.0425, gillMid], null, () => m.box(0.0014, 0.018, gillLen - 0.01, 0));
-      // Glowing hot-amber/crimson thermal core strip visible through the forward blast vents.
-      m.glow('hyper', () => m.at([HYPER_SW - 0.0002, 0.0425, (gillB + gillMid) / 2 - 0.01], null, () => m.box(0.0008, 0.0065, gillLen * 0.46, 0)));
-      // Heavy machined louvered armor flank plate with 5 aggressive forward-slanted vent slots.
-      m.use(HYPER_STEEL);
-      const flankPlate = poly([
-        [gillA, 0.032], [gillA, 0.0525], [gillB + 0.014, 0.0525], [gillB, 0.044], [gillB, 0.032],
-      ], 0.0016);
-      const vents = slotRow(gillA - 0.026, 0.0425, gillB + 0.032, 0.0425, 5, 0.016, 0.0064, 1.05);
-      m.at([HYPER_SW + 0.0008, 0, 0], null, () => m.side(flankPlate, 0.0032, { bevel: 0.0008, holes: vents }));
-      // Exposed copper/bronze high-pressure gas-return pipe running along the lower shoulder seam.
-      m.use(HYPER_COPPER);
-      m.at([HYPER_SW - 0.0032, 0.0278, gillMid - 0.012], null, () => m.cyl(0.0034, gillLen - 0.02, 10, 0.0004));
-      // Heavy retention hex bolts anchoring the armored side shroud.
-      screwX(m, HYPER_SW + 0.0024, 0.0355, gillA - 0.01, 1, 0.0024, F.steelDark);
-      screwX(m, HYPER_SW + 0.0024, 0.0355, gillB + 0.014, 1, 0.0024, F.steelDark);
-    });
-
-    // Aggressive top twin-rail deck framing a matte-black anti-glare central rib + dual forward top thermal blast ports.
-    m.use(F.black);
-    m.at([0, 0.0652, bodyMid], null, () => m.box(0.0165, 0.0012, bodyLen - 0.012, 0));
-    m.use(HYPER_STEEL);
-    m.mirror(() => {
-      // Twin serrated cyber-spine flank ridges along the upper chamfers (below RMR ray cone).
-      m.at([0.0108, 0.0655, bodyMid + 0.008], null, () => m.box(0.0042, 0.0022, bodyLen - 0.036, 0.0005));
-    });
-    // Cross-notched futuristic rail ribs along the mid-spine.
-    for (let i = 0; i < 6; i++) {
-      const rz = zBack - 0.032 - i * 0.034;
-      m.at([0, 0.0655, rz], null, () => m.box(0.016, 0.0018, 0.012, 0.0004));
-    }
-    // Dual forward top magma-vent compensator ports just behind the front sight crown.
-    for (const pz of [zFront + 0.056, zFront + 0.082]) {
-      m.use(F.black);
-      m.at([0, 0.0653, pz], null, () => m.box(0.0155, 0.0022, 0.016, 0));
-      m.glow('hyper', () => m.at([0, 0.0648, pz], null, () => m.box(0.0115, 0.0008, 0.011, 0)));
-    }
-
-    // Massive armored .50-class muzzle crown with 4 aggressive machined standoff teeth & deep dark bore.
-    m.at([0, BORE, 0], null, () => {
-      m.use(HYPER_STEEL);
-      m.lathe([
-        [0.0154, zFront + 0.014, 0],
-        [0.0154, zFront - 0.002, 0.0008],
-        [0.0132, zFront - 0.004, 0.0006],
-        [0.0108, zFront - 0.004, 0.0004],
-        [0.0108, zFront + 0.008, 0],
-      ], 16);
-      // Four brutalist angled crown standoff prongs around the muzzle face.
-      for (let i = 0; i < 4; i++) {
-        const a = Math.PI / 4 + (i * Math.PI) / 2;
-        m.at([Math.cos(a) * 0.0142, Math.sin(a) * 0.0142, zFront - 0.0035], [0, 0, a], () => m.box(0.0046, 0.0052, 0.0095, 0.0006));
-      }
-      m.use(F.black);
-      m.lathe([
-        [0.0108, zFront + 0.001, 0],
-        [0.0104, zFront + 0.048, 0],
-        [0, zFront + 0.05, 0],
-      ], 12);
-    });
-
-    // Shrouded winged cyber front sight post at HYPER_POST_Z, matching SIGHT_Y.
-    m.use(HYPER_STEEL);
-    m.at([0, 0, HYPER_POST_Z], null, () => m.side(poly([
-      [0.006, 0.064, 0], [0.004, SIGHT_Y + 0.004, 0.0007], [-0.0035, SIGHT_Y + 0.004, 0.001], [-0.01, 0.064, 0],
-    ], 0.0008), 0.0052, { bevel: 0.0006 }));
-    m.glow('sight', () => m.at([0, SIGHT_Y, HYPER_POST_Z + 0.0042], null, () => m.cyl(0.0017, 0.0008, 8, 0)));
-
-    // Heavy armored breech hood visible through the ejection port.
-    m.use(HYPER_STEEL);
-    const hood = poly([[-0.0148, 0.0355], [0.0148, 0.0355], [0.0148, 0.0605], [-0.0148, 0.0605]], 0.0022);
-    m.at([0, 0, (PORT - 0.012 + BREECH) / 2], null, () => m.front(hood, BREECH - PORT + 0.012, { bevel: 0.0012, holes: [circle(0, BORE, ROUND_R * 1.24, 14)] }));
-    m.use(HYPER_COPPER);
-    m.at([0, 0.0608, -0.022], null, () => m.box(0.009, 0.0012, 0.032, 0.0003));
-    m.use(F.black);
-    m.at([0, BORE, BREECH - 0.056], null, () => m.cyl(ROUND_R * 1.24, 0.002, 12, 0));
+/**
+ * The Hyper Mag's slide, in the slide's frame: the barrel block's section carried back over the grip, cut open across the top
+ * and down the right flank for the port, a bridge over the barrel hood at its front, five raked ribs to rack it by, and its
+ * tail slotted for the hammer. The deck is the stock slide's height, so the reflex sight sits on it unchanged.
+ */
+function hyperSlide(m: Mesher): void {
+  const inner = 0.0135;
+  const railTop = 0.0605;
+  const tail = 0.1;
+  // The port's rails, drawn on the right: the tall one the left flank keeps, and the low one the right flank is cut down to.
+  const tall = hard([[inner, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, HY_SH], [facetX(railTop), railTop], [inner, railTop]]);
+  const low = hard([[inner, SY0], [FW + 0.001, SY0], [HW, HY_CH], [HW, 0.04], [inner, 0.04]]);
+  const slotted = hard([
+    [-FW - 0.001, SY0], [-0.0062, SY0], [-0.0062, 0.039], [0.0062, 0.039], [0.0062, SY0], [FW + 0.001, SY0],
+    [HW, HY_CH], [HW, HY_SH], [HYPER_DECK_W, SY1], [-HYPER_DECK_W, SY1], [-HW, HY_SH], [-HW, HY_CH],
+  ]);
+  const span = (a: number, b: number, fn: () => void) => m.at([0, 0, (a + b) / 2], null, fn);
+  m.use(HYPER_ARMOR);
+  // Behind the breech face: the step down to the bore line the stock slide has, the full block, and the slotted tail.
+  span(BREECH - 0.001, BREECH + SCOOP + 0.001, () => m.front(hyperSection(0.056), SCOOP + 0.002, { bevel: 0.0012, capBack: false }));
+  span(BREECH + SCOOP, tail, () => m.front(hyperSection(), tail - BREECH - SCOOP, { bevel: 0.0012 }));
+  span(tail, HYPER_SLIDE_REAR, () => m.front(slotted, HYPER_SLIDE_REAR - tail, { bevel: 0.0012 }));
+  // The port: open across the top and down the right flank. Ahead of it a ring round the barrel hood, bridged over the top.
+  span(HYPER_SLIDE_FRONT, BREECH + 0.001, () => m.reflected(() => m.front(tall, BREECH + 0.001 - HYPER_SLIDE_FRONT, { bevel: 0.0012, capFront: false })));
+  span(HYPER_SLIDE_FRONT, PORT, () => {
+    m.front(tall, PORT - HYPER_SLIDE_FRONT, { bevel: 0.0012 });
+    m.front(hard([[-facetX(railTop), railTop], [facetX(railTop), railTop], [HYPER_DECK_W, SY1], [-HYPER_DECK_W, SY1]], 0), PORT - HYPER_SLIDE_FRONT, { bevel: 0.0012 });
   });
+  span(PORT, BREECH + 0.001, () => m.front(low, BREECH + 0.001 - PORT, { capFront: false, capBack: false }));
+  m.mirror(() => {
+    // Five slab ribs raked forward over a dark cut.
+    m.use(F.black);
+    m.at([HW + 0.0002, 0, 0], null, () => m.side(raked(0.112, 0.046, 0.0332, 0.0496, 0.007, 0), 0.0006, { bevel: 0 }));
+    m.use(HYPER_STEEL);
+    for (let index = 0; index < 5; index++) {
+      const z = 0.057 + index * 0.0125;
+      m.at([HW + 0.001, 0, 0], null, () => m.side(raked(z + 0.0036, z - 0.0036, 0.0338, 0.049, 0.007, 0), 0.003, { bevel: 0.0008 }));
+    }
+    // One thin line of light low on the flank, ahead of the ribs: it flares with the shot.
+    m.use(F.black);
+    m.at([HW + 0.0001, 0.0366, -0.02], null, () => m.box(0.0006, 0.0032, 0.112, 0.0002));
+    m.glow('hyper', () => m.at([HW + 0.0004, 0.0366, -0.02], null, () => m.box(0.0004, 0.001, 0.108, 0)));
+  });
+  // Rear face: anti-glare cuts over the firing-pin cap.
+  m.use(F.black);
+  for (let index = 0; index < 3; index++) m.at([0, 0.0535 + index * 0.004, HYPER_SLIDE_REAR + 0.0002], null, () => m.box(0.03, 0.0012, 0.0006, 0.0002));
+  m.use(STAINLESS);
+  m.at([0, BORE, HYPER_SLIDE_REAR + 0.0012], null, () => m.cyl(0.0024, 0.0016, 8, 0.0004));
+  breechDetail(m);
+  hyperRearSight(m, REAR_Z + 0.012);
+}
+
+/**
+ * The Hyper Mag's fixed barrel block. A roof of two hard facets over an armour plate each flank, the plates running down over
+ * the frame as skirts; five raked windows cut through each plate onto an eight-sided stainless barrel, and a long one under
+ * them onto the frame's flute and its counterweight rod. A toothed rail down the deck to a ramped front sight, and a squared
+ * muzzle block that drops to a jaw under the bore, a port cut through it there. Nothing on it is round but the bore.
+ */
+function hyperShroud(m: Mesher): void {
+  const zBack = HYPER_SLIDE_FRONT - 0.002;
+  const zFront = HYPER_MUZZLE;
+  const zBlock = zFront + HYPER_BLOCK;
+  const mid = (zBack + zBlock) / 2;
+  const len = zBack - zBlock;
+  const deck = facetX(HYPER_DECK);
+
+  // The roof: the two facets and the deck between them, into the muzzle block.
+  m.use(HYPER_ARMOR);
+  m.at([0, 0, mid - 0.001], null, () => m.front(hard([[-HW, HY_SH], [HW, HY_SH], [deck, HYPER_DECK], [-deck, HYPER_DECK]], 0), len + 0.002, { bevel: 0.0014, capBack: false }));
+  // A plate each flank, stepping down over the frame ahead of the slide stop. Its windows are cut through.
+  const windows: V2[][] = [];
+  for (let index = 0; index < 4; index++) {
+    const z0 = -0.112 - index * 0.058;
+    windows.push(raked(z0, z0 - 0.042, 0.029, 0.046, 0.01));
+  }
+  const flute = raked(-0.152, -0.3, 0.0008, 0.0148, 0.006);
+  const plate = hard([
+    [zBack, HY_SH], [zBack, SY0], [-0.102, SY0], [-0.146, HYPER_JAW], [zBlock - 0.002, HYPER_JAW], [zBlock - 0.002, HY_SH],
+  ], 0.0022);
+  m.mirror(() => {
+    m.use(HYPER_ARMOR);
+    m.at([(FW + HW) / 2, 0, 0], null, () => m.side(plate, HW - FW, { bevel: 0.0016, holes: [...windows, flute] }));
+    for (const [z, y] of [[-0.097, 0.041], [zBlock + 0.009, 0.041], [zBlock + 0.009, 0.0075], [-0.163, -0.0235], [zBlock + 0.009, -0.0235]] as const) {
+      hexX(m, HW, y, z, 1, 0.0026, HYPER_STEEL);
+    }
+  });
+  // Behind the windows: the barrel, eight flats of stainless, over a dark web that carries a thin line of light each side.
+  m.use(STAINLESS);
+  m.at([0, BORE, mid], null, () => m.front(ngon(0, 0, 0.0128, 8, Math.PI / 8), len, { bevel: 0, capFront: false, capBack: false }));
+  m.use(F.black);
+  m.at([0, 0.031, mid], null, () => m.box(0.008, 0.014, len, 0));
+  m.glow('hyper', () => m.mirror(() => m.at([0.0042, 0.0326, mid - 0.012], null, () => m.box(0.0005, 0.0012, len - 0.05, 0))));
+  // The block's back wall, open round the barrel hood.
+  m.use(HYPER_ARMOR);
+  m.at([0, 0, zBack - 0.002], null, () => m.front(hard([
+    [-FW, SY0], [FW, SY0], [FW, HY_SH], [0.0134, HY_SH], [0.0134, 0.0348], [-0.0134, 0.0348], [-0.0134, HY_SH], [-FW, HY_SH],
+  ], 0), 0.004, { bevel: 0.0008 }));
+
+  // The rail: a raised rib down the deck with cross teeth, from the block's back to the front sight.
+  m.use(HYPER_STEEL);
+  const rz0 = zBack - 0.006;
+  const rz1 = HYPER_POST_Z + 0.018;
+  m.at([0, 0, (rz0 + rz1) / 2], null, () => m.front(hard([
+    [-0.0108, HYPER_DECK - 0.0005], [0.0108, HYPER_DECK - 0.0005], [0.009, 0.0668], [-0.009, 0.0668],
+  ], 0), rz0 - rz1, { bevel: 0.001 }));
+  for (let z = rz0 - 0.008; z > rz1 + 0.006; z -= 0.0125) m.at([0, 0.0679, z], null, () => m.box(0.018, 0.0026, 0.0072, 0.0006));
+
+  // The muzzle block: a squared face, chamfered hard, from the deck down past the frame to the jaw. The bore, a steel crown set
+  // into it, and under the bore a port cut through onto the head of the recoil rod.
+  const face = hard([
+    [-0.021, HYPER_JAW], [0.021, HYPER_JAW], [HYPER_BW, -0.02], [HYPER_BW, HY_SH], [0.019, 0.0645], [-0.019, 0.0645], [-HYPER_BW, HY_SH], [-HYPER_BW, -0.02],
+  ], 0);
+  const port = hard([[-0.01, -0.021], [0.01, -0.021], [0.0145, 0.019], [-0.0145, 0.019]], 0.0012);
+  m.use(HYPER_STEEL);
+  m.at([0, 0, zFront + HYPER_BLOCK / 2], null, () => m.front(face, HYPER_BLOCK, { bevel: 0.0028, holes: [circle(0, BORE, 0.0118, 20), port] }));
+  m.use(F.black);
+  m.at([0, -0.001, zFront + 0.031], null, () => m.box(0.032, 0.044, 0.002, 0));
+  m.at([0, -0.001, zFront + 0.025], [0, Math.PI, 0], () => hexBolt(m, 0.0064, STAINLESS));
+  m.glow('hyper', () => m.at([0, 0.0155, zFront + 0.028], null, () => m.box(0.02, 0.0009, 0.0006, 0)));
+  m.mirror(() => {
+    // Two raked cuts in each cheek of the block.
+    m.use(F.black);
+    for (const z of [zFront + 0.03, zFront + 0.018]) {
+      m.at([HYPER_BW + 0.0002, 0, 0], null, () => m.side(raked(z, z - 0.007, 0.024, 0.046, 0.005, 0), 0.0006, { bevel: 0 }));
+    }
+  });
+  m.at([0, BORE, 0], null, () => {
+    m.use(STAINLESS);
+    m.lathe([[0.0118, zFront + 0.007, 0], [0.0118, zFront + 0.0022], [0.0094, zFront + 0.0022], [0.0094, zFront + 0.007, 0]], 20);
+    m.use(F.black);
+    m.lathe([[0.0094, zFront + 0.003, 0], [0.009, zFront + 0.05, 0], [0, zFront + 0.052, 0]], 12);
+  });
+  // The chin: armour from the frame's nose to the muzzle block, a step deeper than the frame, ridged underneath.
+  m.use(HYPER_ARMOR);
+  m.side(hard([
+    [zBlock - 0.002, SY0 + 0.001], [-0.312, SY0 + 0.001], [-0.312, -0.0285], [-0.33, HYPER_JAW + 0.002], [zBlock - 0.002, HYPER_JAW + 0.002],
+  ], 0.0022), 0.052, { bevel: 0.0016 });
+  m.use(HYPER_STEEL);
+  for (const z of [zBlock + 0.03, zBlock + 0.0185, zBlock + 0.007]) m.at([0, HYPER_JAW + 0.0022, z], null, () => m.box(0.034, 0.003, 0.0062, 0.0006));
+
+  // Front sight on the muzzle block: a ramped blade on a stepped foot, its dot on the sight line.
+  m.use(HYPER_STEEL);
+  m.at([0, 0, HYPER_POST_Z], null, () => {
+    m.side(hard([[0.014, 0.064], [0.01, 0.0686], [-0.012, 0.0686], [-0.019, 0.064]], 0), 0.015, { bevel: 0.0009 });
+    m.side(poly([[0.0045, 0.068, 0], [0.0035, SIGHT_Y + 0.004, 0.0007], [-0.003, SIGHT_Y + 0.004, 0.001], [-0.011, 0.068, 0]], 0.0008), 0.0054, { bevel: 0.0006 });
+  });
+  m.glow('sight', () => m.at([0, SIGHT_Y, HYPER_POST_Z + 0.0042], null, () => m.cyl(0.0017, 0.0008, 8, 0)));
+
+  // The barrel hood in the port: the square block the slide's ring runs back over, the chamber mouth facing back.
+  m.use(STAINLESS);
+  m.at([0, 0, (zBack - 0.006 + BREECH) / 2], null, () => m.front(
+    hard([[-0.0128, 0.0355], [0.0128, 0.0355], [0.0128, 0.0598], [-0.0128, 0.0598]], 0.0016),
+    BREECH - zBack + 0.006, { bevel: 0.0012, holes: [circle(0, BORE, ROUND_R * 1.24, 14)] },
+  ));
+  m.use(F.black);
+  m.at([0, BORE, BREECH - 0.056], null, () => m.cyl(ROUND_R * 1.24, 0.002, 12, 0));
+  m.at([0, 0.06, -0.026], null, () => m.box(0.0036, 0.0006, 0.03, 0.0002));
+  m.glow('hyper', () => m.at([0, 0.0602, -0.026], null, () => m.box(0.0012, 0.0004, 0.026, 0)));
 }
 
 /** Frame outline in side view, flush with the muzzle in front, the beavertail tang behind. */
@@ -768,7 +820,11 @@ function compensator(m: Mesher): void {
   m.part('comp', [0, BORE, MUZZLE], () => {
     m.use(F.barrel);
     m.at([0, 0, -0.004], null, () => m.cyl(0.0106, 0.01, 18, 0.0004));
-    m.at([0, -BORE, 0], null, () => compBody(m));
+    // Two bodies on the one stub: the stock gun's, and the Hyper Mag's own, shown in its place while that is fitted.
+    m.at([0, -BORE, 0], null, () => {
+      m.part('compStd', [0, 0, 0], () => compBody(m));
+      m.part('compHyper', [0, 0, 0], () => hyperCompBody(m));
+    });
   });
 }
 
@@ -828,6 +884,64 @@ function compBody(m: Mesher): void {
     m.at([FW + 0.0001, 0.0075, (z0 + z1) / 2 + 0.004], null, () => m.box(0.0006, 0.0034, z0 - z1 - 0.014, 0.0002));
     screwX(m, FW + 0.0002, -0.0225, -0.006, 1, 0.0021, F.steelDark);
     screwX(m, FW + 0.0002, -0.0065, -0.006, 1, 0.0021, F.steelDark);
+  });
+}
+
+/**
+ * The Hyper Mag's own compensator (shown in the stock one's place while both are fitted), in the slide's frame: y from the
+ * frame's origin, z from the muzzle face. A block of the muzzle's own section, a touch wider, on the same barrel stub: three
+ * walls round the bore with two chambers between them, each open through the top and through both flanks, so the gas leaves
+ * up and sideways. Only a floor under the chambers and a rail along each top corner join the walls. Under it a keel in the
+ * upper's armour, raked up to the front with a window cut through, carrying the jaw's line forward.
+ */
+function hyperCompBody(m: Mesher): void {
+  const z0 = -0.0008;
+  const z1 = -COMP_LEN;
+  const low = 0.014;
+  const top = 0.0648;
+  const deck = 0.02;
+  /** The side ports' sill and lintel, and the top ports' half width. */
+  const sill = 0.0285;
+  const lintel = 0.0455;
+  const tw = 0.013;
+  const span = (a: number, b: number, fn: () => void) => m.at([0, 0, (a + b) / 2], null, fn);
+  const section = hard([
+    [-0.024, low], [0.024, low], [HYPER_CW, 0.024], [HYPER_CW, HY_SH], [deck, top], [-deck, top], [-HYPER_CW, HY_SH], [-HYPER_CW, 0.024],
+  ], 0);
+  const floor = hard([[-0.024, low], [0.024, low], [HYPER_CW, 0.024], [HYPER_CW, sill], [-HYPER_CW, sill]], 0);
+  const rail = hard([[HYPER_CW, lintel], [HYPER_CW, HY_SH], [deck, top], [tw, top], [tw, 0.0605], [0.0285, lintel]], 0);
+  const walls: [number, number][] = [[z0, -0.011], [-0.0365, -0.0445], [-0.07, z1]];
+  const chambers: [number, number][] = [[-0.011, -0.0365], [-0.0445, -0.07]];
+  m.use(HYPER_STEEL);
+  for (const [a, b] of walls) span(a, b, () => m.front(section, a - b, { bevel: 0.0018, holes: [circle(0, BORE, 0.0098, 18)] }));
+  for (const [a, b] of chambers) {
+    span(a, b, () => {
+      m.front(floor, a - b + 0.003, { capFront: false, capBack: false });
+      m.mirror(() => m.front(rail, a - b + 0.003, { capFront: false, capBack: false }));
+    });
+  }
+  // The chambers dark inside, a rim's width in from every edge so the chamfers stay bright; a thin line of light on each sill.
+  for (const [a, b] of chambers) {
+    const length = a - b - 0.004;
+    m.use(F.black);
+    m.at([0, sill + 0.0003, (a + b) / 2], null, () => m.box(HYPER_CW * 2 - 0.006, 0.0006, length, 0.0001));
+    // On the walls, either side of the bore: it stays open from the muzzle back to the barrel.
+    for (const z of [a - 0.0019, b + 0.0019]) {
+      m.mirror(() => m.at([(0.0115 + HYPER_CW - 0.003) / 2, (sill + lintel) / 2, z], null, () => m.box(HYPER_CW - 0.003 - 0.0115, lintel - sill - 0.003, 0.0006, 0.0001)));
+    }
+    m.glow('hyper', () => m.mirror(() => m.at([HYPER_CW - 0.0022, sill + 0.0011, (a + b) / 2], null, () => m.box(0.0006, 0.001, length - 0.004, 0))));
+  }
+  // The crown: a bright steel ring set into the front face round the bore.
+  m.use(STAINLESS);
+  m.at([0, BORE, z1 - 0.0002], null, () => m.lathe([[0.0098, 0.0016, 0], [0.012, 0.0012], [0.0124, -0.0006], [0.0098, -0.0006, 0]], 20));
+  // The keel.
+  m.use(HYPER_ARMOR);
+  m.side(hard([[z0, low + 0.001], [z0, HYPER_JAW], [-0.026, HYPER_JAW], [-0.066, 0.004], [z1 + 0.004, low + 0.001]], 0.0022), 0.046, {
+    bevel: 0.0016, holes: [hard([[-0.01, -0.026], [-0.027, -0.026], [-0.052, 0.003], [-0.01, 0.003]], 0.0018)],
+  });
+  m.mirror(() => {
+    hexX(m, 0.023, 0.0085, -0.006, 1, 0.0022, HYPER_STEEL);
+    hexX(m, 0.023, 0.0085, -0.062, 1, 0.0022, HYPER_STEEL);
   });
 }
 
@@ -951,7 +1065,8 @@ function buildUltramag(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   const model = new Model(m, kit.mats, {
     glows: {
       sight: [0xff6a1a, 7], rear: [0xffe2c4, 2], accent: [0xff2a1c, 3.2],
-      hyper: [0xff5814, 4.2], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
+      // Dim as built, which is how the shop's studio and a dropped gun show it: the clip flares it with the shot.
+      hyper: [0xff5814, 1.2], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
     },
   });
   model.socket('muzzle', k([0, BORE, MUZZLE - 0.004]));
@@ -1043,16 +1158,15 @@ function clip(a: Anim): void {
   a.glow('sight', irons);
   a.glow('rear', irons);
   a.glow('accent', 1 + (cycling ? (1 - Math.min(1, time / homeEnd)) * 1.6 : 0));
-  a.glow('hyper', 0.85 + (fired ? Math.exp(-time / 0.24) * 3.8 : 0) + a.heat * 1.8);
+  // The Hyper Mag's lines are all but dark at rest and flare with the shot: warm light only when it fires.
+  a.glow('hyper', 0.1 + (fired ? Math.exp(-time / 0.2) * 14 : 0) + a.heat * 5);
   if (fired) {
     // A compensator's ports hold recoil down (`COMP.flip`); the slide still runs its whole cycle.
     const comp = a.mods?.has('ultramagComp') ? COMP.flip : 1;
     if (hyper) {
-      // Hyper Mag Rebarrel: violent hand-cannon muzzle flip, massive wrist kick, slight roll, and slower authoritative settle.
+      // Hyper Mag Rebarrel: a violent flip and a hard shove back, straight up and back with no roll, and a slower settle.
       const env = (time < 0.026 ? outQuad(time / 0.026) : Math.exp(-(time - 0.026) / 0.135)) * (1 - a.aim * 0.42) * comp;
-      const rollSign = a.shots % 2 === 0 ? 1 : -1;
       a.gunR.x += env * 0.34;
-      a.gunR.z += env * 0.055 * rollSign;
       a.gunP.z += env * 0.052;
       a.gunP.y += env * 0.018;
     } else {
@@ -1149,10 +1263,11 @@ export function ultramagDef(kit: Kit): ViewDef {
       ultramagLight: { part: 'light' },
       ultramagSlide: { part: 'slideLight', also: 'barrelLight', hides: ['slideStd', 'barrelStd'] },
       ultramagTrigger: { part: 'triggerRace', hides: 'triggerStd' },
+      // With the compensator fitted too, the Hyper Mag's own body (`compHyper`) shows on the stub in the stock one's place.
       ultramagHyper: {
         part: 'hyperShroud',
-        also: 'slideHyper',
-        hides: ['slideStd', 'barrelStd'],
+        also: ['slideHyper', 'compHyper'],
+        hides: ['slideStd', 'barrelStd', 'compStd'],
         muzzle: 'muzzleHyper',
         sight: k([0, SIGHT_Y, HYPER_POST_Z + 0.0042]),
         rear: k([0, SIGHT_Y, REAR_Z + 0.012]),
@@ -1160,6 +1275,8 @@ export function ultramagDef(kit: Kit): ViewDef {
         alsoMoves: [
           { part: 'can', z: hyperShift },
           { part: 'comp', z: hyperShift },
+          // The weapon light clamps to the frame's left flank: out to the skirt that covers it.
+          { part: 'light', x: -(HW - FW) * S },
         ],
       },
     },
