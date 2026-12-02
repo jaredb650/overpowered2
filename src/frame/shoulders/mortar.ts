@@ -594,7 +594,7 @@ class MortarField {
             const dx = e.position.x - p.pos.x;
             const dz = e.position.z - p.pos.z;
             if (dx * dx + dz * dz <= reach2) {
-              c.enemies.afflict(e, 'burn', W.burnSeconds);
+              c.enemies.afflict(e, 'burn', W.burnSeconds, 'sticky');
             }
           }
           _near.length = 0;

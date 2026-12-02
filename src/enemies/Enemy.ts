@@ -56,6 +56,13 @@ export class Enemy implements EnemyInstance {
   isBoss = false;
   frozen = 0;
   burning = 0;
+  /** Sticky fuel can wear out before the ordinary fire it started. */
+  stickyBurn = 0;
+  directBurn = false;
+  /** Cumulative share of the heat needed to burn through the body. */
+  burnCooked = 0;
+  /** World time the body gives out, once it has burned through. */
+  burnCollapseAt = 0;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -278,6 +285,8 @@ export class Enemy implements EnemyInstance {
     this.score = 0;
     this.isBoss = false;
     this.frozen = this.burning = this.bolted = 0;
+    this.stickyBurn = this.burnCooked = this.burnCollapseAt = 0;
+    this.directBurn = false;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;

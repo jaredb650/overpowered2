@@ -693,6 +693,8 @@ export type EnemyId =
   | 'spitter' | 'hound' | 'butcher' | 'bloater' | 'clone_haywire' | 'howler' | 'lurker'
   | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder';
 
+export type BurnMode = 'sticky' | 'direct';
+
 export interface EnemyInstance {
   readonly uid: number;
   readonly id: EnemyId;
@@ -866,7 +868,7 @@ export interface EnemySystem extends GameSystem {
    * The one place a weapon, call-in or perk sets an enemy alight (`burn`: at least `seconds` more), freezes it (`freeze`: for
    * `seconds`) or leaves a live bolt in it (`bolt`: its fuse). A co-op guest's goes to the host as a claim.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number): void;
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void;
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;

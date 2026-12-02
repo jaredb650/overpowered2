@@ -1149,7 +1149,7 @@ export class Combat implements CombatSystem {
       const n = c.enemies.query(center, burnReach, this.blastList) || 0;
       for (let i = 0; i < n; i++) {
         const e = this.blastList[i]!;
-        if (e.alive) c.enemies.afflict(e, 'burn', 9);
+        if (e.alive) c.enemies.afflict(e, 'burn', 9, 'direct');
       }
     }
   }

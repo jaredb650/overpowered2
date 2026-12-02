@@ -9,7 +9,7 @@ import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
-import type { DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
+import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
 import { clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
@@ -54,6 +54,9 @@ const NEAR_MISS_MAX_DIST = 45;
 const MAX_STRIKES = 16;
 const BURN_TICK = 0.25;
 const BURN_SPREAD_RADIUS = 2.4;
+const BURN_THROUGH_SECONDS = 2.5;
+const DIRECT_BURN_THROUGH_SECONDS = 1;
+const BURN_COLLAPSE_SECONDS = 1.5;
 /** Skin blackens to full char over about this many seconds on fire. */
 const CHAR_SECONDS = 3.5;
 /** Seconds of a Warden's speed boost after the aura last touched it. */
@@ -686,6 +689,10 @@ export class EnemyManager implements EnemySystem {
 
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
+    } else if (e.burnCollapseAt > 0) {
+      updateMovement(e, w, dt, this.alive);
+      updateContact(e, w);
+      if (e.downed) return;
     } else if (e.scriptedNpc) {
       if (e.mode !== 'hold') updateMovement(e, w, dt, this.alive);
       updateContact(e, w);
@@ -830,12 +837,37 @@ export class EnemyManager implements EnemySystem {
         return;
       }
     }
-    if (e.burning > 0) this.updateBurn(e, dt, skin);
+    if (e.burning > 0 || e.burnCollapseAt > 0) this.updateBurn(e, dt, skin);
     if (e.alive) this.updateHazard(e, dt);
   }
 
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
     const { ctx } = this;
+    if (DevFlags.fireRules) {
+      if (e.stickyBurn > 0) e.stickyBurn = Math.max(0, e.stickyBurn - dt);
+      if (e.burnCollapseAt > 0) {
+        if (this.w.now >= e.burnCollapseAt) {
+          this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', Math.max(e.health, e.maxHealth) * 3));
+          return;
+        }
+        this.burnLook(e, dt, skin);
+        return;
+      }
+      if (!e.def.fireproof && !e.def.machine && !e.isBoss && e.id !== 'juggernaut') {
+        const { scale, bulk } = archetypeById(e.char.archetype).proportions;
+        const duration = e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
+        e.burnCooked += Math.min(dt, e.burning) / duration;
+        if (e.burnCooked >= 1) {
+          e.burnCollapseAt = this.w.now + BURN_COLLAPSE_SECONDS;
+          e.burning = Math.max(e.burning, BURN_COLLAPSE_SECONDS);
+          e.mode = 'hold';
+          finishAttack(e, this.w, true);
+          if (!this.outpost?.wounds.burnMortal(e, e.burnCollapseAt) && !e.downed) this.model.stagger(e, BURN_COLLAPSE_SECONDS);
+          return;
+        }
+      }
+      if (e.stickyBurn <= 0) e.directBurn = false;
+    }
     e.burning -= dt;
     if (e.burning <= 0) {
       this.burnOut(e);
@@ -847,9 +879,10 @@ export class EnemyManager implements EnemySystem {
     e.burnTick = BURN_TICK;
     const n = this.query(e.position, BURN_SPREAD_RADIUS, this.nearby);
     for (let i = 0; i < n; i++) {
-      const o = this.nearby[i]!;
+      const o = this.nearby[i]! as Enemy;
       if (o !== e && o.burning <= 0) {
-        o.burning = 2.5;
+        if (DevFlags.fireRules) this.model.ignite(o, 2.5);
+        else o.burning = 2.5;
         // Co-op: a death by this new fire is whose the first fire was (net/world/credit.ts).
         ctx.coop?.world?.burnSpread?.(e, o);
       }
@@ -1191,13 +1224,23 @@ export class EnemyManager implements EnemySystem {
    * Fire, frost and the live bolt, from anything of the player's: the same write a weapon used to make itself. On a co-op guest
    * the enemy is a copy, so the host is told too (net/world/claims.ts `status`) and does this for real.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number): void {
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void {
     const e = enemy as Enemy;
-    if (kind === 'burn') e.burning = Math.max(e.burning, seconds);
+    if (kind === 'burn') {
+      if (!e.alive) return;
+      if (DevFlags.fireRules && !isGuest(this.ctx)) {
+        if (burnMode) {
+          e.stickyBurn = Math.max(e.stickyBurn, seconds);
+          if (burnMode === 'direct') e.directBurn = true;
+        }
+        this.model.ignite(e, seconds);
+      } else e.burning = Math.max(e.burning, seconds);
+    }
     else if (kind === 'freeze') e.frozen = seconds;
     else e.bolted = this.ctx.time.elapsed + seconds;
     // The host is told (a guest), or notes whose fire it is for the death it may end in (the host).
-    this.ctx.coop?.world?.status?.(enemy, kind, seconds);
+    const status = kind === 'burn' && burnMode ? (burnMode === 'direct' ? 'directBurn' : 'stickyBurn') : kind;
+    this.ctx.coop?.world?.status?.(enemy, status, seconds);
   }
 
   /**

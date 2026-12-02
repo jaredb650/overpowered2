@@ -752,7 +752,7 @@ export class FireSim implements WorldFireSystem {
       _dmg.dir.set(0, 1, 0);
       _dmg.source = c.fuelKind === 'napalm' ? 'napalm' : 'world_fire';
       enemies.applyDamage(e, _dmg);
-      enemies.afflict?.(e, 'burn', 4.2);
+      enemies.afflict?.(e, 'burn', 4.2, c.fuelKind === 'napalm' ? 'sticky' : undefined);
     }
   }
 

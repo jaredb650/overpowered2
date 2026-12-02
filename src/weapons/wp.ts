@@ -284,7 +284,7 @@ export class WpCloud {
       closestOnSegment(c.center, _feet, _head, _closest);
       if (_closest.distanceToSquared(c.center) > reach2) continue;
 
-      enemies.afflict?.(e, 'burn', WP.burnSeconds);
+      enemies.afflict?.(e, 'burn', WP.burnSeconds, 'sticky');
       if (typeof enemies.applyDamage === 'function') {
         _dmg.amount = WP.tickDamage;
         _dmg.source = c.source;

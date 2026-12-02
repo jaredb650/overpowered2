@@ -36,7 +36,7 @@ import { ENEMY_IDS, packDamage, REGIONS, validVec, type Vec, type WireDamage } f
 export interface HitClaim { t: 'hit'; shot: number; at?: number; target: number; weapon: string; origin: Vec; damage: WireDamage; hop?: 1; local?: Vec }
 /** Guest to host: my weapon, call-in or perk set enemy `uid` alight, froze it, or left a live bolt in it, for `s` seconds. */
 export interface StatusClaim { t: 'status'; uid: number; kind: StatusKind; s: number; at?: number }
-export type StatusKind = 'burn' | 'freeze' | 'bolt';
+export type StatusKind = 'burn' | 'stickyBurn' | 'directBurn' | 'freeze' | 'bolt';
 /**
  * Guest to host: my round struck vehicle `id` on `part` at `point` (`kind`: a shaped charge's direct hit), or, with `radius`, my
  * blast went off at `point` and reaches every vehicle in it. Vehicles live on the host; a guest only has their shapes.
@@ -359,7 +359,11 @@ export class Claims implements WorldModule {
     // Applied as that guest's doing, so the host's own note of whose fire it is (credit.ts `lit`) names the guest.
     this.current = from;
     this.currentShot = 0;
-    try { this.w.manager.afflict(enemy, value.kind, seconds); }
+    try {
+      const kind = value.kind;
+      if (kind === 'stickyBurn' || kind === 'directBurn') this.w.manager.afflict(enemy, 'burn', seconds, kind === 'directBurn' ? 'direct' : 'sticky');
+      else this.w.manager.afflict(enemy, kind, seconds);
+    }
     finally { this.current = null; }
   }
 

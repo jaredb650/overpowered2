@@ -704,6 +704,28 @@ and nothing is sent.
 - **Soaked bodies.** A body that comes to rest in a wet spot that was there before it is as bloody as a body gets
   (`soakBody`, bloodiness 0.9), before it lays its own patch.
 - Tests: `tracks.test.ts`; `blood.test.ts`, "blood that reacts". Scenes: `decal-scenes.mjs` `prints` and `walk`.
+## Fire rules (gore overhaul, 2026-12-02)
+
+`?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.
+Fire reaches health through plates and carried shields without spending armour. An ordinary fire, including fire from an
+explosion, a neighbour, or burning scenery, can be rolled out. Napalm, a flamethrower hit, and white phosphorus stick
+for the length of the coating. Fire started by a coated body on its neighbour is ordinary.
+
+The host adds up the time a body spends on fire. A Trooper cooks through after 2.5 s, with more time for larger bodies.
+A direct flame or napalm coating cooks through after 1 s. Once cooked, the body stops fighting, stays alight, and dies
+1.5 s later. A standing Outpost soldier stumbles through the mortal wound act. Fireproof bodies, machines, the Juggernaut
+and bosses are exempt from cooking through. Fire can also kill by taking all of a body's health.
+
+Test Range, stationary bodies and one ignition. Times are seconds from ignition to death.
+
+| Enemy | 4 s ordinary, old → new | 8 s ordinary, old → new | Direct coating, new |
+|---|---:|---:|---:|
+| Trooper | 3.37 → 4.03 | 3.37 → 4.03 | 2.52 |
+| Gunner | 3.88 → 4.60 | 3.88 → 4.60 | 2.52 |
+| Riot | lives → 4.95 | 4.68 → 4.95 | 2.52 |
+| Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
+| Brute | lives → lives | lives → 7.10 | 2.52 |
+
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
 
 `FireField` (`gore.fire`) is one list of everything alight or smouldering: the living, corpses, and limbs cut from either. It only

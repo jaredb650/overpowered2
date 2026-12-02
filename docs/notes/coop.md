@@ -2229,6 +2229,13 @@ a guest when all 48 enemies are in the near tier (27 bytes each, 20 times a seco
 - **A stall on real WebRTC** is proven only through the simulator and the unit tests (`events.test.ts`: a message the
   transport lost cuts the guest). Chrome's own packet loss was not used to stall a real data channel.
 
+## Sticky fire claims
+
+A guest reports napalm and white phosphorus through the existing `status` claim. The `stickyBurn` and `directBurn`
+kinds tell the host how it caught. The host uses the same rules as for its own weapons, including the cap on claimed
+duration. Guests still see the one burning flag and get an ordinary fire death. The enemy snapshot and kill layouts
+stay the same.
+
 ## Testing
 
 Unit tests: `src/net/lanes.test.ts`, `fast.test.ts` (the fallback), `loopback.test.ts` (the real Lobby over it), `netsim.test.ts`,

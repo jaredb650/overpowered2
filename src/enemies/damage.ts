@@ -701,7 +701,8 @@ export class DamageModel {
       this.hitWard(e, d, res);
       return res;
     }
-    if (told ? told.stop === 'shield' : e.shield && this.shieldStops(e, d, res)) {
+    const bypassArmour = DevFlags.fireRules && d.type === 'fire';
+    if (told ? told.stop === 'shield' : !bypassArmour && e.shield && this.shieldStops(e, d, res)) {
       found.stop = 'shield';
       found.armour = 'stopped';
       this.shieldHit(e, d, res);
@@ -733,7 +734,7 @@ export class DamageModel {
     this.headVolley = region === 'head' && !area ? this.w.ctx.gore.headPellets(e.char, d) : 0;
 
     // A plate does nothing about a fire, or about blood that is already leaving.
-    const reaches = (!body || d.type === 'explosive' || !area) && !kneeling;
+    const reaches = (!bypassArmour || told !== null) && (!body || d.type === 'explosive' || !area) && !kneeling;
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);

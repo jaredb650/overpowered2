@@ -434,7 +434,7 @@ export class FlamerArmGun implements FrameArmGun {
       if (lateralSq > allowedR * allowedR) continue;
 
       this.damageEnemy(e, damage, dir);
-      enemies.afflict?.(e, 'burn', FLAMER.burnSeconds);
+      enemies.afflict?.(e, 'burn', FLAMER.burnSeconds, 'direct');
       fx.embers?.(e.center, 3, 0.8);
       struck++;
     }
