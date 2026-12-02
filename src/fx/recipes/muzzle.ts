@@ -6,6 +6,7 @@ import { SmokeMode } from '../layers/smoke';
 import type { FlashLayer } from '../layers/flashes';
 import { hot, type Rgb } from '../layers/shared';
 import { SMOKE, SPARK } from '../palette';
+import type { HeatSlugKind } from './heatSlug';
 import { wake, wakeMuzzle } from './sabot';
 
 interface MuzzleFx {
@@ -134,11 +135,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
  * The Hyper Mag's fire. `ring`: the ring's final radius and its life (it was 0.54 m and 0.145 s, with a 0.56 m star, and hid the
  * target: owner's playtest). `jet`: the compensator's tongues, their length to the side and up, their half width and life, and
  * where its ports are from the muzzle point (ultramag.ts `hyperCompBody` at the built size): how far back each chamber is,
- * half the block's width, and the deck's height over the bore. All in metres before the view-model scale.
+ * half the block's width, and the deck's height over the bore. All in metres before the view-model scale. `splay`: which way
+ * the two top tongues go, to the side and up; the Heat Slug's wake leaves along them too (heatSlug.ts).
  */
 export const HYPER_FLASH = {
   ring: { radius: 0.115, life: 0.07 },
-  jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.025, 0.052], half: 0.0275, deck: 0.0095 },
+  jet: { side: 0.26, up: 0.19, width: 0.06, life: 0.045, back: [0.025, 0.052], half: 0.0275, deck: 0.0095, splay: [0.57, 0.82] },
 } as const;
 
 const _side = new THREE.Vector3();
@@ -233,7 +235,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
         layer.petal(cx + ox * j.half, cy, cz + oz * j.half, ox + nx * 0.2, ny * 0.2, oz + nz * 0.2, HYPER_RING_OUTER, j.side * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.8, 0.5, 5);
         layer.petal(
           cx + ux * j.deck + ox * 0.007, cy + uy * j.deck, cz + uz * j.deck + oz * 0.007,
-          ux * 0.82 + ox * 0.57, uy * 0.82, uz * 0.82 + oz * 0.57, HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth, j.life, 0.8, 0.5, 5,
+          ux * j.splay[1] + ox * j.splay[0], uy * j.splay[1], uz * j.splay[1] + oz * j.splay[0], HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth, j.life, 0.8, 0.5, 5,
         );
       }
     }
@@ -265,7 +267,10 @@ interface TracerFx {
   minPx: number;
 }
 
-const TRACERS: Record<TracerKind, TracerFx> = {
+/** The Heat Slug's three are not a line with a tail: recipes/heatSlug.ts draws them. */
+export type LineTracerKind = Exclude<TracerKind, HeatSlugKind>;
+
+const TRACERS: Record<LineTracerKind, TracerFx> = {
   bullet: { color: hot(0xffc040, 3), width: 0.013, speed: 520, length: 11, core: 6, minPx: 1.1 },
   heavy: { color: hot(0xffa030, 3), width: 0.032, speed: 340, length: 18, core: 6, minPx: 1.5 },
   hellfire: { color: hot(0xff5a10, 3), width: 0.036, speed: 340, length: 12, core: 4.5, minPx: 1.6 },
@@ -294,7 +299,7 @@ const TRACERS: Record<TracerKind, TracerFx> = {
   raufoss: { color: hot(0xffc860, 4.2), width: 0.05, speed: 400, length: 26, core: 9, minPx: 2 },
 };
 
-export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void {
+export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
   const f = TRACERS[kind];
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
   if (kind === 'sabot' || kind === 'snipe' || kind === 'scout' || kind === 'scoutLong') wake(core, from, to, kind);

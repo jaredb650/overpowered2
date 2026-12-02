@@ -289,10 +289,13 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // A race-gun compensator in the can's place (the muzzle slot): its ports throw the gas up, so it fires faster with less flip
   // (`COMP`). Worked out last, so it stacks with the laser's quarter: 0.36 s to 0.313, both 0.25, past the slide's 0.245 s cycle.
   // On the Hyper Mag Rebarrel it is that upper's own ported block (ultramag.ts `compHyper`), and the fire ring gives way to
-  // fire out of its ports (`hypercomp`, fx/recipes/muzzle.ts).
+  // fire out of its ports (`hypercomp`, fx/recipes/muzzle.ts); the Heat Slug's wake leaves those ports as a V (`heatSlugComp`).
   ultramagComp: {
     id: 'ultramagComp', weapon: 'ultramag', name: 'Compensator', slot: 'muzzle', patch: {},
-    adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip, ...(d.muzzle === 'hypermag' ? { muzzle: 'hypercomp' as const } : {}) }),
+    adjust: d => ({
+      interval: d.interval / COMP.rate, kick: d.kick * COMP.flip,
+      ...(d.muzzle === 'hypermag' ? { muzzle: 'hypercomp' as const, tracer: 'heatSlugComp' as const } : {}),
+    }),
   },
   // Competition-milled lightened slide (`barrel` slot, mutually exclusive with Hyper Mag Rebarrel): faster click cadence + 56% slide cycle.
   ultramagSlide: {
@@ -308,6 +311,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // fire-ring muzzle flash, its own .50-class report, heavy recoil and climb, and a big ragdoll throw and twist. Every other
   // Ultramag mod fits with it: the suppressor (its flash and report win), the compensator (its own block, fire out of the ports),
   // the sight, laser, light, magazines, magwell, hair trigger, rounds, shield and the second gun.
+  // Its round is the Heat Slug (fx/recipes/heatSlug.ts): a short white-hot slug and the air it bends, whatever is loaded (the
+  // load still decides the hit). Through the suppressor it is the ghost round: the air alone (`heatGhost`). `adjust`, because
+  // the rounds' own patches set a tracer and the can's flash is known only once every patch is on.
   ultramagHyper: {
     id: 'ultramagHyper', weapon: 'ultramag', name: 'Hyper Mag Rebarrel', slot: 'barrel',
     patch: {
@@ -330,6 +336,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       damage: Math.round(d.damage * 1.55),
       penetration: d.load === 'hp' ? 0 : d.penetration + 0.5,
       interval: +(d.interval * 1.45).toFixed(3),
+      tracer: d.muzzle === 'suppressed' ? 'heatGhost' as const : 'heatSlug' as const,
     }),
   },
   judgeAp: rounds('judge', 'ap'), judgeHp: rounds('judge', 'hp'),

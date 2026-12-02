@@ -236,7 +236,7 @@ export class FxCore {
     this.lines.ring.warm();
     this.arcs.ring.warm();
     this.slashes.ring.warm();
-    this.shimmer.ring.warm();
+    this.shimmer.warm();
     this.walls.ring.warm();
     this.hose.warm();
     this.bloodHose.warm();
@@ -345,7 +345,7 @@ export class FxCore {
     this.lines.ring.clear();
     this.arcs.ring.clear();
     this.slashes.ring.clear();
-    this.shimmer.ring.clear();
+    this.shimmer.clear();
     this.walls.ring.clear();
     this.hose.clear();
     this.bloodHose.clear();

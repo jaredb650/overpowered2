@@ -377,9 +377,25 @@ the real game, hip and aimed, across a reload and a weapon switch. The owner rep
 to the Hyper Mag left the gun unable to fire. It could not be reproduced on that build: the rows, the hands and the real game
 all fired with both fitted. The tests above are there to hold it.
 
-*In co-op* a friend's shot is drawn from their fitted row, so a friend with both shows the fire out of the ports
-(`REMOTE_MODS.ultramagComp`; `watch.test.ts` holds it); the browser case is `ultramag-hyper-comp` in
-`tools/scripts/coop-fx-matrix.mjs`.
+*The Heat Slug* (`src/fx/recipes/heatSlug.ts`, `src/fx/layers/shimmer.ts`, 2026-12-02). With `ultramagHyper` fitted, the
+round swaps its `heavy` tracer for a Heat Slug so the air does the talking without a big bullet: a short, fast, white-hot core
+with a thin warm-orange rim (6 m long at 700 m/s, 0.014 m wide — a third the length and twice the speed of `heavy`), plus a
+1.3 m ember glow for the shooter's eye. Behind it a thin heat-haze refraction wake (0.095 m half-width, lingering 0.36 s and
+fading from the muzzle forward) bends the scene through the shimmer layer's pooled wake bank (`WAKE_CAP` 256, `SHOT_RECORDS`
+16), punctuated every 2.5 m by faint expanding pressure rings (0.24 m, 0.18 s, up to 12 per shot) and a small 0.36 m, 0.13 s
+impact shimmer thump that leaves the target and gore unobstructed (ragdoll knockback untouched). With `ultramagComp` the tracer
+becomes `heatSlugComp`: the wake opens as a symmetric V from `HYPER_FLASH.jet`'s compensator ports and closes into one line at
+2.8 m. With `ultramagCan` it becomes `heatGhost`: no slug core or ember light at all, only the refraction wake and impact
+thump ("ghost round"). Stock Ultramag, `ultramagSlide`, `ultramagTrigger`, and bare `ultramagComp` / `ultramagCan` keep their
+existing tracers; no spread changes. Measured on a 7 m Trooper shot at 1440 x 900 dpr 2 (single-frame shimmer/tracer toggle):
+the Heat Slug itself peaks at 0.21% of the screen hip bare (0.35% comp, 0.17% can) and 1.11% aimed bare on the +16 ms frame
+(0.02% by +32 ms; 0.42% aimed comp, 0.06% aimed can), with the target and blood clearly visible on the frame after the shot.
+`src/fx/recipes/heatSlug.test.ts` holds tracer selection across all mod sets, ring spacing, and pool caps.
+
+*In co-op* a friend's shot is drawn from their fitted row, so a watcher sees the full side-on wavy wake, pressure rings, and
+impact thump as well as the compensator V (`REMOTE_MODS.ultramagComp`) and suppressor ghost round (`REMOTE_MODS.ultramagCan`;
+`watch.test.ts` holds the remote row); the browser cases are `ultramag-hyper`, `ultramag-hyper-comp`, and
+`ultramag-hyper-can` in `tools/scripts/coop-fx-matrix.mjs`.
 
 **The Autoraffica** (2026-11-15, docs/proposals/weapons-update.md section 14). A machine pistol with its suppressor built in. `mode: 'semi'` with `pullBurst` (`{ rounds: 3, recover: 0.3 }`): a pull fires three at the row's `interval` (0.05 s, so 1200 a minute in the burst) through `Weapons.updateBurst`, the Gimlet's, and letting go does not cut it short; holding the trigger is one pull. Then 0.3 s before the next, so a burst every 0.4 s: 7.5 rounds and 180 damage a second to the body at the fastest clicking, 540 to the head. 24 a round, headshots times 3, `falloff` 30 to 65 m to half, no limbs, `armour` unset (light: a plate stops it). A real climb of 0.002 a round, a third of a degree a burst. `muzzle: 'suppressed'` and the owner's suppressed shot (`autoraffica_shot`), so it is quiet always, and no mod of its own touches its report or flash; its mods are AP and HP rounds (`autorafficaAp`, `autorafficaHp`, through mods.ts `rounds()` like every pistol's) and the extended magazine (`autorafficaMag`, 2026-11-16: 30 rounds where it holds 21, reload 1.1 s to 1.25 s; the Crucible's 800 after wave 4). A mod that changes `magSize` resizes the gun's magazine in `Weapons.fitMod`: rounds over the new size go back to the reserve, and a reload fills the bigger one. ADS on right click (0.34, 0.16 s).
 

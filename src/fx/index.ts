@@ -22,6 +22,7 @@ import { embers, explosion } from './recipes/explosions';
 import { impact } from './recipes/impacts';
 import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
+import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
@@ -89,7 +90,8 @@ class Fx implements FxSystem {
   }
 
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void {
-    tracer(this.core, from, to, kind);
+    if (isHeatSlug(kind)) heatSlug(this.core, from, to, kind);
+    else tracer(this.core, from, to, kind);
   }
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
