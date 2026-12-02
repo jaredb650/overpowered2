@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { FireNote, ModId } from '../core/gameplay';
 import { MOD_WARES, lockWave } from '../contracts/shop/data';
 import { TUNING, WEAPONS } from './data';
-import { LANCE_LOOK, beamGirth, beamHurtRadius } from './lance';
+import { LANCE_LOOK, beamGirth, beamHurtRadius, comboFromGiant, type Lance } from './lance';
 import { LANCE_MODS } from './lanceMods';
 import { HOLD_BONE, HOLD_NONE } from './hold';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
@@ -1005,6 +1005,51 @@ describe('Lance mods on the test range', () => {
       watcher.loop('giant', v(0, 1.5, -10), v(0, 0, 1), false);
       watcher.update(1.4);
       expect(d.hits.length).toBe(0);
+    });
+
+    it('a teammate\'s Sticky Giant latches onto a body on this screen too, and waits for their game to say it went off', () => {
+      const d = r.enemies.add(0, -10);
+      const f = friend();
+      const watcher = new Watcher(r.ctx, f);
+      watcher.hold('lance', ['lanceSticky']);
+      const note: FireNote = {
+        kind: 'giant', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: v(0, 0, 0),
+      };
+      watcher.fire('lance', f.eye, f.forward, note);
+      const lance = (watcher as unknown as { lance(): Lance }).lance();
+      // The puppet Lance runs on the game's clock: step both a frame at a time.
+      const step = (seconds: number) => {
+        for (let t = 0; t < seconds - 1e-6; t += 1 / 60) {
+          r.run(1 / 60);
+          watcher.update(1 / 60);
+        }
+      };
+      step(1.0);
+      // Stuck on the trooper, where the host's beam can still find it, and not flown on past him.
+      expect(lance.giantAt).not.toBeNull();
+      expect(lance.giantAt!.distanceTo(d.center)).toBeLessThan(2);
+      // Past its own fuse it still waits for the shooter's `land` ...
+      step(LANCE_MODS.sticky.giantFuse);
+      expect(lance.giantCount).toBe(1);
+      // ... and goes off by itself only if that never comes. It hurt nobody here.
+      step(1.0);
+      expect(lance.giantCount).toBe(0);
+      expect(d.hits.length).toBe(0);
+    });
+
+    it('a guest reads a giant ball\'s combo from the blast radius exactly as the host chose it, for every tier and variant', () => {
+      const tiers = LANCE_MODS.combo.tiers;
+      const variants = [
+        ['plain', 1], ['sticky', LANCE_MODS.combo.sticky.radiusMult], ['arc', LANCE_MODS.combo.arc.radiusMult],
+        ['implosion', LANCE_MODS.combo.implosion.popRadiusMult],
+      ] as const;
+      for (const [variant, mult] of variants) {
+        for (const [name, tier] of Object.entries(tiers)) {
+          if (tier.over) continue;
+          const radius = T.combo.radius * tier.radius * mult;
+          expect(comboFromGiant(variant, radius), `${variant} ${name}`).toBe(name.startsWith('giant'));
+        }
+      }
     });
 
     it('cosmetic ArcStormPool and Super-Singularity ImplosionPool on a co-op guest run visuals with zero damage', () => {

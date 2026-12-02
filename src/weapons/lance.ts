@@ -615,6 +615,15 @@ export function lanceComboFx(
   }
 }
 
+/**
+ * Co-op guest: whether a `lanceCombo*` boom of `radius` (as the host sent it) came from a giant ball, as the host's
+ * `ballTier !== 'tap'`: a tap ball's tier is 1.12 of the combo radius at most, a giant's 1.25 and up (`LANCE_MODS.combo.tiers`).
+ */
+export function comboFromGiant(variant: LanceComboVariant, radius: number): boolean {
+  const mult = variant === 'sticky' ? CB.sticky.radiusMult : variant === 'arc' ? CB.arc.radiusMult : variant === 'implosion' ? CB.implosion.popRadiusMult : 1;
+  return radius / (COMBO.radius * mult) > 1.2;
+}
+
 /** Co-op guest: silently ends any active giant ball near a host-triggered combo detonation. */
 export function clearGiantNear(at: THREE.Vector3, radius: number): void {
   const r2 = radius * radius;
@@ -2337,8 +2346,7 @@ export class Lance {
         }
         g.fuse -= dt;
         if (g.fuse <= 0) {
-          if (this.self) this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
-          else this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
+          this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
           continue;
         }
         this.drawGiantAt(i);
@@ -2361,7 +2369,9 @@ export class Lance {
 
       const move = g.speed * dt;
       const wall = c.physics.raycast(g.at, g.dir, move + r, CG.World);
-      const body = this.self ? c.enemies.raycast(g.at, g.dir, move + r) : null;
+      // A friend's Sticky Giant latches onto bodies here too (where it goes, not what it does), so its copy sits where the host's
+      // beams can still set it off; whether it hurt anyone is the shooter's word.
+      const body = this.self || g.sticky ? c.enemies.raycast(g.at, g.dir, move + r) : null;
       if (wall && (!body || wall.distance <= body.distance)) {
         g.at.addScaledVector(g.dir, Math.max(0, wall.distance - r * 0.5));
         if (g.sticky) {
@@ -2388,7 +2398,7 @@ export class Lance {
       }
       g.at.addScaledVector(g.dir, move);
       let touchEnemy: EnemyInstance | null = null;
-      if (this.self) {
+      if (this.self || g.sticky) {
         const n = c.enemies.query(g.at, r + 1.2, this.list);
         for (let j = 0; j < n && !touchEnemy; j++) {
           const e = this.list[j]!;
@@ -2428,7 +2438,8 @@ export class Lance {
   /** Sticky Giant latches onto a wall or enemy and arms its focused fuse (remains shootable for Sticky Cluster Shatter). */
   private latchGiant(g: Giant, enemy: EnemyInstance | null, normal: THREE.Vector3 | null): void {
     g.stuck = true;
-    g.fuse = ST.giantFuse;
+    // A friend's copy waits for their game to say where it went off (`land`) and only pops by itself if that never comes.
+    g.fuse = ST.giantFuse + (this.self ? 0 : LAND_WAIT);
     g.stickEnemy = enemy;
     if (enemy) g.stickOffset.subVectors(g.at, enemy.center);
     if (normal) {

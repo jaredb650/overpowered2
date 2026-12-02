@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
 import { EXPLOSIONS } from '../../weapons/data';
-import { clearGiantNear, lanceComboFx, spawnLanceStickyScatter } from '../../weapons/lance';
+import { clearGiantNear, comboFromGiant, lanceComboFx, spawnLanceStickyScatter } from '../../weapons/lance';
 import { LANCE_MODS, type LanceComboVariant } from '../../weapons/lanceMods';
 import type { WorldContext } from './context';
 import type { Targeting } from './targeting';
@@ -158,7 +158,7 @@ export class Booms {
       projs?.clearPlasmaNear?.(at, 7);
       clearGiantNear(at, 7);
       const ci = LANCE_MODS.combo.implosion;
-      const pullTime = overCombo ? ci.pullTimeOver : value.radius > 18 ? ci.pullTimeCharged : ci.pullTime;
+      const pullTime = overCombo ? ci.pullTimeOver : comboFromGiant('implosion', value.radius) ? ci.pullTimeCharged : ci.pullTime;
       const pullRadius = ci.pullRadius * (value.radius / 16);
       projs?.implosions?.spawnEx(at, null, {
         pullTime, pullRadius, enemySpeed: ci.enemySpeed, bodyWake: ci.bodyWake, bodyPull: ci.bodyPull,
@@ -174,13 +174,14 @@ export class Booms {
       lanceComboFx(ctx, at, value.radius, variant, overCombo);
       projs?.clearPlasmaNear?.(at, 7);
       clearGiantNear(at, 7);
+      const charged = comboFromGiant(variant, value.radius);
       if (kind === 'lanceComboSticky' && projs) {
-        spawnLanceStickyScatter(projs, at, overCombo, value.radius > 14, 1, true);
+        spawnLanceStickyScatter(projs, at, overCombo, charged, 1, true);
       } else if (kind === 'lanceComboArc') {
         const ac = LANCE_MODS.combo.arc;
         const stormR = ac.stormRadius * (value.radius / (16 * ac.radiusMult));
-        const dur = overCombo ? ac.stormDurationOver : value.radius > 14 ? ac.stormDurationCharged : ac.stormDuration;
-        const maxT = overCombo ? ac.maxTargetsOver : value.radius > 14 ? ac.maxTargetsCharged : ac.maxTargets;
+        const dur = overCombo ? ac.stormDurationOver : charged ? ac.stormDurationCharged : ac.stormDuration;
+        const maxT = overCombo ? ac.maxTargetsOver : charged ? ac.maxTargetsCharged : ac.maxTargets;
         projs?.arcStorms?.spawn(at, stormR, dur, 0, maxT, true, overCombo);
       }
     }
