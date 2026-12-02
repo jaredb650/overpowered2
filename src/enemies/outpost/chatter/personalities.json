@@ -1,0 +1,45 @@
+{
+  "_doc": "Squad chatter 2: each ground-soldier voice has one fixed personality for life (docs/notes/voices.md, 'Squad chatter 2'). personalities maps a personality to its clip suffix; voices maps a suffix to its Breeze voice id (the .breeze file in the Breeze voices folder; the reference clips and transcripts are in tools/voice/refs/). Lines with personality null are shared (every voice says them); a line with a personality is said only by that personality's voice.",
+  "personalities": {
+    "veteran": "t2",
+    "stickler": "t3",
+    "rookie": "t4",
+    "wiseguy": "t5"
+  },
+  "voices": {
+    "t2": "trooper1",
+    "t3": "trooper2",
+    "t4": "trooper3",
+    "t5": "trooper4"
+  },
+  "traits": {
+    "veteran": "Dry, unimpressed. Gravelly, bright and rough; calm lines flat, shouts hard. (trooper1, t2)",
+    "stickler": "Procedure, forms, regulations: the Council in a helmet. Smooth, dark, even and measured. (trooper2, t3)",
+    "rookie": "Nervous; asks what everyone is thinking. Young, light, quick, a little breathless. (trooper3, t4)",
+    "wiseguy": "Sarcasm. Relaxed, dry, unhurried, a smirk in the voice. (trooper4, t5)"
+  },
+  "flavour": {
+    "veteran": "dry and unimpressed",
+    "stickler": "precise, by the book",
+    "rookie": "a little nervous and tight",
+    "wiseguy": "dry and wry, a smirk in his voice"
+  },
+  "design": {
+    "t4": {
+      "voice": "trooper3",
+      "prompt": "A nervous young man in his early twenties, a fresh army recruit with a high-pitched, slightly squeaky tenor voice. Speaks quickly and a bit breathlessly, anxious, earnest, voice tight with nerves.",
+      "seed": 4,
+      "cfg": 2.2,
+      "ref": "tools/voice/refs/trooper3_ref.wav",
+      "refText": "Squad two, this is Delta three. We are holding the east gate, three hostiles down, no casualties on our side. Ammunition is fine, the radio works, and the road behind us is clear. Over."
+    },
+    "t5": {
+      "voice": "trooper4",
+      "prompt": "A wisecracking man in his early thirties, medium-low relaxed voice, casual street-smart delivery with a smirk, sarcastic undertone, slightly raspy.",
+      "seed": 12,
+      "cfg": 2.2,
+      "ref": "tools/voice/refs/trooper4_ref.wav",
+      "refText": "Squad two, this is Delta three. We are holding the east gate, three hostiles down, no casualties on our side. Ammunition is fine, the radio works, and the road behind us is clear. Over."
+    }
+  }
+}
