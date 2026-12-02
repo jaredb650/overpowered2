@@ -2,12 +2,20 @@ export {
   TiamatAlly,
   TIAMAT_STATS,
   isStationaryTiamatAction,
+  type LiveRocketLike,
   type TiamatAction,
+  type TiamatIdleAnticKind,
   type TiamatJetTarget,
+  type TiamatRageStatus,
   type TiamatShieldStatus,
   type TiamatStatus,
 } from './controller';
 export { TiamatModel, type TiamatClawAction, type TiamatPoseInput } from './model';
+export {
+  TiamatRageState,
+  DEFAULT_TIAMAT_RAGE_CONFIG,
+  type TiamatRageConfig,
+} from './rage';
 export {
   buildTiamatShield,
   updateTiamatShield,
@@ -28,9 +36,13 @@ export {
 } from './threat';
 export {
   CAR_THROW_ARC_OPTS,
+  JET_SWAT_OPTS,
   SOLDIER_AIR_THROW_OPTS,
+  solveJetSwatLeap,
   solveThrownVehicleArc,
   solveLeadIntercept,
+  type JetSwatOptions,
+  type JetSwatSolution,
   type ThrowArcOptions,
   type ThrowArcSolution,
   type LeadSolution,

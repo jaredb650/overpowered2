@@ -10,10 +10,12 @@
  * Zero per-hit heap allocations: all threat slots and recent-hit records are pre-allocated pools.
  */
 import * as THREE from 'three';
+import type { Ctx } from '../../core/contracts';
 import { wrapAngle } from '../../core/math';
 import type { Enemy } from '../../enemies/Enemy';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import type { TiamatSubject } from './lines';
+import { tiamatSubjectOfDrive, tiamatSubjectOfEnemy, tiamatSubjectOfVehicleKind } from './subjects';
 
 export type ThreatEntityKind = 'enemy' | 'vehicle' | 'direction';
 
@@ -90,65 +92,20 @@ interface RecentHit {
 const MAX_THREATS = 24;
 const MAX_RECENT_HITS = 40;
 const TWO_PI = Math.PI * 2;
+const _enemyIdScratch = { id: '' };
 
-/** Maps an `EnemyId` (`src/enemies/data.ts`) to TIAMAT's voice `TiamatSubject`. */
-export function subjectForEnemyId(id: string | undefined | null): TiamatSubject | undefined {
+/** Maps an `EnemyId` (`src/enemies/data.ts`) to TIAMAT's voice `TiamatSubject` via `subjects.ts`. */
+export function subjectForEnemyId(id: string | undefined | null, ctx?: Ctx | null): TiamatSubject | undefined {
   if (!id) return undefined;
-  switch (id) {
-    case 'trooper':
-    case 'riot':
-    case 'clone_haywire':
-    case 'turned_bailiff':
-      return 'rifleman';
-    // Watch the naming in src/enemies/data.ts: `brute` is the heavy minigunner, `gunner` is the shotgunner.
-    case 'brute':
-    case 'burner':
-      return 'gunner';
-    case 'gunner':
-      return 'shotgunner';
-    case 'sniper':
-      return 'sniper';
-    case 'rocketeer':
-    case 'spitter':
-      return 'rocketeer';
-    case 'juggernaut':
-    case 'titan':
-    case 'damaged_titan':
-    case 'misprint':
-    case 'remainder':
-      return 'juggernaut';
-    case 'drone':
-    case 'skitter':
-      return 'drone';
-    default:
-      return undefined;
-  }
+  _enemyIdScratch.id = id;
+  return tiamatSubjectOfEnemy(_enemyIdScratch, ctx) ?? undefined;
 }
 
-/** Maps an enemy vehicle or aircraft kind/label to TIAMAT's voice `TiamatSubject`. */
+/** Maps an enemy vehicle or aircraft kind/label to TIAMAT's voice `TiamatSubject` via `subjects.ts`. */
 export function subjectForVehicleKind(kind: string | undefined | null): TiamatSubject | undefined {
   if (!kind) return undefined;
-  switch (kind) {
-    case 'humvee':
-      return 'car';
-    case 'truck':
-      return 'truck';
-    case 'tank':
-      return 'tank';
-    case 'chopper':
-    case 'transport':
-    case 'doorGunner':
-      return 'heli';
-    case 'jet':
-    case 'hornet':
-    case 'harrier':
-    case 'warthog':
-    case 'lancer':
-    case 'raptor':
-      return 'jet';
-    default:
-      return undefined;
-  }
+  if (kind === 'jet') return 'jet';
+  return tiamatSubjectOfVehicleKind(kind) ?? tiamatSubjectOfDrive(kind) ?? undefined;
 }
 
 /** Maps a wreck's footprint (`halfLength`) to a rough vehicle subject when the original `VehicleDef` is gone. */
@@ -159,10 +116,10 @@ export function subjectForWreckSize(halfWidth: number, halfLength: number): Tiam
 }
 
 /** Best-effort subject resolution from a free-form damage `source` string (e.g. `'brute'`, `'tank_gun'`, `'player'`). */
-export function subjectForDamageSource(source: string | undefined | null): TiamatSubject | undefined {
+export function subjectForDamageSource(source: string | undefined | null, ctx?: Ctx | null): TiamatSubject | undefined {
   if (!source) return undefined;
   if (source === 'player' || source.startsWith('player_')) return 'player';
-  const fromEnemy = subjectForEnemyId(source);
+  const fromEnemy = subjectForEnemyId(source, ctx);
   if (fromEnemy) return fromEnemy;
   const fromVeh = subjectForVehicleKind(source);
   if (fromVeh) return fromVeh;

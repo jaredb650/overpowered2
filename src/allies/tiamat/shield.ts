@@ -23,16 +23,17 @@ const CHASSIS_MID = '#434e58';
 const CHASSIS_OBSIDIAN = '#161b20';
 const CHASSIS_IRON = '#2e363f';
 const PISTON_STEEL = '#8c97a3';
-const WAR_STRIPE_MAIN = '#a81c14';
+const SCUTUM_CRIMSON = '#8f1913';
+const SCUTUM_CRIMSON_DEEP = '#6c120d';
 const CLAW_TIP_STEEL = '#aab4be';
 const SHELL_BRASS = '#c69a42';
 
-/** Cylinder curvature radius of the deployed scutum (m). */
-const SHIELD_RADIUS = 1.26;
-/** Half-angle of the center slab on the cylinder (~15 deg -> 30 deg center span). */
-const CENTER_HALF_ARC = 0.265;
-/** Angular span of each curved folding flank wing (~23 deg -> ~76 deg total scutum arc). */
-const WING_ARC = 0.40;
+/** Cylinder curvature radius of the deployed scutum (m) — tight enough for unmistakable Roman barrel curve. */
+const SHIELD_RADIUS = 0.92;
+/** Half-angle of the center slab on the cylinder (~19.5 deg -> 39 deg center span). */
+const CENTER_HALF_ARC = 0.34;
+/** Angular span of each curved folding flank wing (~31 deg -> ~101 deg total scutum wrap, ~1.42 m chord, ~0.33 m depth). */
+const WING_ARC = 0.54;
 
 const COOL_GLOW = new THREE.Color('#ff9a2e');
 const HOT_GLOW = new THREE.Color('#ff2610');
@@ -81,7 +82,7 @@ function curvedPlateGeo(
   a1: number,
   height: number,
   bevel = 0.014,
-  arcSegs = 8,
+  arcSegs = 12,
   baseRadius = SHIELD_RADIUS,
 ): THREE.BufferGeometry {
   const rOut = radius;
@@ -105,8 +106,8 @@ function curvedPlateGeo(
   }
   shape.closePath();
 
-  const b = Math.min(bevel, thickness * 0.32, height * 0.16);
-  const core = Math.max(0.006, height - b * 2);
+  const b = Math.min(bevel, thickness * 0.34, height * 0.22);
+  const core = Math.max(0.004, height - b * 2);
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: core,
     bevelEnabled: b > 0,
@@ -121,7 +122,7 @@ function curvedPlateGeo(
   return geo;
 }
 
-/** Octagonal chamfered slab for the Roman *umbo* boss & mechanical clamp details. */
+/** Octagonal chamfered slab for the forearm cradle clamp details. */
 function octoBox(w: number, h: number, d: number, chamfer = 0.025): THREE.BufferGeometry {
   const k = Math.min(chamfer, w * 0.34, h * 0.34);
   const b = Math.min(k * 0.55, d * 0.25);
@@ -137,6 +138,27 @@ function octoBox(w: number, h: number, d: number, chamfer = 0.025): THREE.Buffer
     d,
     b,
   );
+}
+
+/** Smooth lathed hemispherical Roman *umbo* dome oriented along +Z. */
+function umboDomeGeo(outerRadius: number, depth: number, radialSegs = 20): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [];
+  // Machined outer collar step -> smooth convex dome -> subtle apex boss
+  pts.push(new THREE.Vector2(outerRadius, 0));
+  pts.push(new THREE.Vector2(outerRadius, depth * 0.14));
+  pts.push(new THREE.Vector2(outerRadius * 0.9, depth * 0.22));
+  const steps = 8;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const theta = t * (Math.PI * 0.5);
+    const r = Math.cos(theta) * outerRadius * 0.88;
+    const y = depth * 0.22 + Math.sin(theta) * (depth * 0.78);
+    pts.push(new THREE.Vector2(Math.max(0.002, r), y));
+  }
+  const geo = new THREE.LatheGeometry(pts, radialSegs);
+  geo.rotateX(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -168,15 +190,14 @@ export function buildTiamatShield(
     parent.add(m);
   };
 
-  // ---- 1. Vambrace Forearm Clamp & Core Center Spine -----------------------------------------------------------
+  // ---- 1. Vambrace Forearm Clamp & Curved Crimson Center Field + Umbo ------------------------------------------
   const coreB = new ModelBuilder();
 
   // Forearm clamping cradle + hydraulic swivel ring (hugs the left gauntlet behind the core shield spine)
   coreB.solid(octoBox(0.36, 0.58, 0.12, 0.03), CHASSIS_OBSIDIAN, { at: [0, 0, -0.14] });
-  coreB.cyl(0.16, 0.18, 0.07, 10, PISTON_STEEL, { at: [0, 0, -0.11], rot: [Math.PI / 2, 0, 0] });
+  coreB.cyl(0.16, 0.18, 0.07, 12, PISTON_STEEL, { at: [0, 0, -0.11], rot: [Math.PI / 2, 0, 0] });
   coreB.solid(octoBox(0.38, 0.11, 0.16, 0.02), CHASSIS_IRON, { at: [0, 0.2, -0.16] });
   coreB.solid(octoBox(0.38, 0.11, 0.16, 0.02), CHASSIS_IRON, { at: [0, -0.2, -0.16] });
-  // Brass locking pins on clamp straps
   for (const sy of [-0.2, 0.2]) {
     for (const sx of [-0.15, 0.15]) {
       coreB.cyl(0.022, 0.022, 0.18, 8, SHELL_BRASS, { at: [sx, sy, -0.16], rot: [Math.PI / 2, 0, 0] });
@@ -185,198 +206,222 @@ export function buildTiamatShield(
 
   // Twin vertical telescoping steel rail housings behind the center slab
   for (const sx of [-0.19, 0.19]) {
-    coreB.solid(octoBox(0.075, 0.72, 0.08, 0.015), CHASSIS_IRON, { at: [sx, 0, -0.09] });
-    coreB.cyl(0.026, 0.026, 0.74, 10, PISTON_STEEL, { at: [sx, 0, -0.09] });
+    coreB.solid(octoBox(0.075, 0.72, 0.08, 0.015), CHASSIS_IRON, { at: [sx, 0, -0.10] });
+    coreB.cyl(0.026, 0.026, 0.74, 10, PISTON_STEEL, { at: [sx, 0, -0.10] });
   }
 
-  // Central curved scutum slab (bevelled ExtrudeGeometry)
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS, 0.078, -CENTER_HALF_ARC, CENTER_HALF_ARC, 0.72, 0.014, 8), CHASSIS_DARK);
-  // Subtle recessed inner obsidian backing plate
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS - 0.068, 0.024, -CENTER_HALF_ARC + 0.03, CENTER_HALF_ARC - 0.03, 0.64, 0.006, 6), CHASSIS_OBSIDIAN);
-  // Proud vertical chamfered steel center rib flanking the umbo
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.032, 0.028, -0.048, 0.048, 0.70, 0.006, 3), CHASSIS_MID);
-  // Bold crimson Roman war-stripe plates proudly raised above the slab bevel!
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.026, 0.024, -CENTER_HALF_ARC + 0.025, -CENTER_HALF_ARC + 0.105, 0.64, 0.005, 4), WAR_STRIPE_MAIN);
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.026, 0.024, CENTER_HALF_ARC - 0.105, CENTER_HALF_ARC - 0.025, 0.64, 0.005, 4), WAR_STRIPE_MAIN);
-  // Horizontal machined steel telescoping seam collars at top & bottom of core slab
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.034, 0.032, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.048, 0.006, 6), PISTON_STEEL, { at: [0, 0.34, 0] });
-  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.034, 0.032, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.048, 0.006, 6), PISTON_STEEL, { at: [0, -0.34, 0] });
+  // Continuous curved crimson scutum field (outer face) backed by forged obsidian inner liner
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS, 0.056, -CENTER_HALF_ARC, CENTER_HALF_ARC, 0.72, 0.012, 12), SCUTUM_CRIMSON);
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS - 0.052, 0.028, -CENTER_HALF_ARC + 0.012, CENTER_HALF_ARC - 0.012, 0.70, 0.006, 10), CHASSIS_OBSIDIAN);
 
-  // Faceted Roman Umbo (central shield boss) — iron bevelled housing + brass collar + machined steel dome
-  coreB.solid(octoBox(0.35, 0.37, 0.085, 0.07), CHASSIS_IRON, { at: [0, 0, 0.048] });
-  coreB.solid(octoBox(0.25, 0.27, 0.09, 0.055), SHELL_BRASS, { at: [0, 0, 0.072] });
-  coreB.cyl(0.096, 0.112, 0.058, 8, PISTON_STEEL, { at: [0, 0, 0.104], rot: [Math.PI / 2, Math.PI / 8, 0] });
-  coreB.cyl(0.056, 0.07, 0.036, 8, CHASSIS_OBSIDIAN, { at: [0, 0, 0.132], rot: [Math.PI / 2, Math.PI / 8, 0] });
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-    coreB.cyl(0.017, 0.017, 0.038, 6, SHELL_BRASS, {
-      at: [Math.cos(a) * 0.138, Math.sin(a) * 0.148, 0.088],
-      rot: [Math.PI / 2, 0, 0],
-    });
+  // Subtle tapered dark-iron Roman *spina* midrib running vertically through the umbo
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.022, 0.024, -0.044, 0.044, 0.72, 0.006, 4), CHASSIS_IRON);
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.026, 0.014, -0.054, -0.044, 0.70, 0.003, 2), SHELL_BRASS);
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.026, 0.014, 0.044, 0.054, 0.70, 0.003, 2), SHELL_BRASS);
+
+  // Sculpted Roman *Umbo* (central shield boss): curved iron escutcheon + brushed brass collar + smooth steel dome
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.032, 0.036, -0.22, 0.22, 0.38, 0.012, 8), CHASSIS_IRON);
+  coreB.solid(curvedPlateGeo(SHIELD_RADIUS + 0.038, 0.020, -0.20, 0.20, 0.34, 0.008, 8), SCUTUM_CRIMSON_DEEP);
+  // Brushed brass flanged boss ring + sculpted domed steel umbo + central machined cap
+  coreB.cyl(0.155, 0.172, 0.038, 20, SHELL_BRASS, { at: [0, 0, 0.038], rot: [Math.PI / 2, 0, 0] });
+  coreB.solid(umboDomeGeo(0.136, 0.145, 20), CHASSIS_MID, { at: [0, 0, 0.048] });
+  coreB.cyl(0.038, 0.048, 0.026, 12, SHELL_BRASS, { at: [0, 0, 0.184], rot: [Math.PI / 2, 0, 0] });
+  // 4 forged brass diagonal wing-straps radiating from the umbo (classic legionary fulmen motif, curved onto cylinder)
+  for (const sx of [-1, 1] as const) {
+    for (const sy of [-1, 1] as const) {
+      const ang = sx * 0.21;
+      const rx = Math.sin(ang) * (SHIELD_RADIUS + 0.024);
+      const rz = (Math.cos(ang) - 1) * (SHIELD_RADIUS + 0.024);
+      const wing = prism([[-0.085, -0.016], [0.085, -0.01], [0.085, 0.01], [-0.085, 0.016]], 0.018, 0.004);
+      coreB.solid(wing, SHELL_BRASS, {
+        at: [rx, sy * 0.145, rz],
+        rot: [0, ang, sx * sy * 0.42],
+      });
+    }
+  }
+  // 4 perimeter escutcheon rivets
+  for (const sx of [-1, 1] as const) {
+    for (const sy of [-1, 1] as const) {
+      const ang = sx * 0.175;
+      coreB.cyl(0.016, 0.016, 0.036, 8, PISTON_STEEL, {
+        at: [Math.sin(ang) * (SHIELD_RADIUS + 0.036), sy * 0.14, (Math.cos(ang) - 1) * (SHIELD_RADIUS + 0.036)],
+        rot: [Math.PI / 2, 0, -ang],
+      });
+    }
   }
 
-  // Exposed mechanical brass/steel hinge knuckles on the left and right edges of the center plate
+  // Mechanical brass/steel hinge knuckles tucked neatly along the vertical seams
   const edgeX = Math.sin(CENTER_HALF_ARC) * SHIELD_RADIUS;
   const edgeZ = (Math.cos(CENTER_HALF_ARC) - 1) * SHIELD_RADIUS;
   for (const side of [-1, 1] as const) {
     for (const hy of [-0.24, 0.24]) {
-      coreB.cyl(0.034, 0.034, 0.135, 10, SHELL_BRASS, { at: [side * edgeX, hy, edgeZ - 0.02] });
-      coreB.cyl(0.02, 0.02, 0.175, 8, PISTON_STEEL, { at: [side * edgeX, hy, edgeZ - 0.02] });
+      coreB.cyl(0.028, 0.028, 0.12, 10, SHELL_BRASS, { at: [side * edgeX, hy, edgeZ - 0.028] });
+      coreB.cyl(0.018, 0.018, 0.155, 8, PISTON_STEEL, { at: [side * edgeX, hy, edgeZ - 0.028] });
     }
   }
 
   carriage.add(materials.group(coreB, gearMat));
 
-  // Thin inset power slits framing the umbo (recessed crisp lines sitting flush on the center spine)
-  addGlowStrip(carriage, new THREE.BoxGeometry(0.014, 0.17, 0.014), 0, 0.255, 0.042);
-  addGlowStrip(carriage, new THREE.BoxGeometry(0.014, 0.17, 0.014), 0, -0.255, 0.042);
+  // Razor-thin inset vertical glow channels recessed along the center spina above/below the umbo
+  addGlowStrip(carriage, curvedPlateGeo(SHIELD_RADIUS + 0.028, 0.009, -0.009, 0.009, 0.155, 0.001, 2), 0, 0.275, 0);
+  addGlowStrip(carriage, curvedPlateGeo(SHIELD_RADIUS + 0.028, 0.009, -0.009, 0.009, 0.155, 0.001, 2), 0, -0.275, 0);
 
   const faceAnchor = new THREE.Object3D();
-  faceAnchor.position.set(0, 0, 0.15);
+  faceAnchor.position.set(0, 0, 0.18);
   carriage.add(faceAnchor);
 
-  // ---- 2. Upper Telescoping Curved Slab ------------------------------------------------------------------------
+  // ---- 2. Upper Telescoping Curved Crimson Slab (+ Bevelled Roman Brow Rim) ------------------------------------
   const upperSlide = new THREE.Group();
   upperSlide.name = 'tiamat_shield_upper';
   carriage.add(upperSlide);
   const upB = new ModelBuilder();
-  const upR = SHIELD_RADIUS - 0.012;
-  // Curved rectangular top scutum segment
-  upB.solid(curvedPlateGeo(upR, 0.068, -CENTER_HALF_ARC + 0.006, CENTER_HALF_ARC - 0.006, 0.76, 0.012, 8), CHASSIS_DARK);
-  // Reinforced upper Roman brow trim (brass + steel crown flanking a center eye-peek notch)
-  upB.solid(curvedPlateGeo(upR + 0.03, 0.052, -CENTER_HALF_ARC + 0.004, -0.072, 0.11, 0.01, 4), CHASSIS_MID, { at: [0, 0.35, 0] });
-  upB.solid(curvedPlateGeo(upR + 0.03, 0.052, 0.072, CENTER_HALF_ARC - 0.004, 0.11, 0.01, 4), CHASSIS_MID, { at: [0, 0.35, 0] });
-  upB.solid(curvedPlateGeo(upR + 0.036, 0.036, -CENTER_HALF_ARC + 0.004, -0.072, 0.036, 0.006, 4), SHELL_BRASS, { at: [0, 0.385, 0] });
-  upB.solid(curvedPlateGeo(upR + 0.036, 0.036, 0.072, CENTER_HALF_ARC - 0.004, 0.036, 0.006, 4), SHELL_BRASS, { at: [0, 0.385, 0] });
-  upB.solid(curvedPlateGeo(upR + 0.028, 0.034, -0.082, 0.082, 0.052, 0.007, 3), PISTON_STEEL, { at: [0, 0.31, 0] });
-  // Bold crimson war stripes continuing cleanly from center slab (proud of bevel)
-  upB.solid(curvedPlateGeo(upR + 0.025, 0.022, -CENTER_HALF_ARC + 0.026, -CENTER_HALF_ARC + 0.105, 0.62, 0.005, 4), WAR_STRIPE_MAIN, { at: [0, -0.03, 0] });
-  upB.solid(curvedPlateGeo(upR + 0.025, 0.022, CENTER_HALF_ARC - 0.105, CENTER_HALF_ARC - 0.026, 0.62, 0.005, 4), WAR_STRIPE_MAIN, { at: [0, -0.03, 0] });
-  // Vertical center ridge + brass corner studs
-  upB.solid(curvedPlateGeo(upR + 0.028, 0.026, -0.04, 0.04, 0.60, 0.006, 2), CHASSIS_MID, { at: [0, -0.04, 0] });
-  for (const sx of [-0.22, 0.22]) {
-    upB.cyl(0.02, 0.02, 0.035, 6, SHELL_BRASS, { at: [sx, 0.25, 0.012], rot: [Math.PI / 2, 0, 0] });
-  }
+  const upR = SHIELD_RADIUS - 0.008;
+  // Continuous curved crimson upper field + dark backing
+  upB.solid(curvedPlateGeo(upR, 0.052, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.76, 0.010, 12), SCUTUM_CRIMSON);
+  upB.solid(curvedPlateGeo(upR - 0.048, 0.024, -CENTER_HALF_ARC + 0.014, CENTER_HALF_ARC - 0.014, 0.72, 0.005, 10), CHASSIS_OBSIDIAN);
+  // Continuing vertical spina midrib tapering into the brow
+  upB.solid(curvedPlateGeo(upR + 0.020, 0.022, -0.038, 0.038, 0.64, 0.005, 4), CHASSIS_IRON, { at: [0, -0.04, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.024, 0.012, -0.046, -0.038, 0.62, 0.002, 2), SHELL_BRASS, { at: [0, -0.04, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.024, 0.012, 0.038, 0.046, 0.62, 0.002, 2), SHELL_BRASS, { at: [0, -0.04, 0] });
+  // Continuous bevelled top rim (dark forged iron binding + thin brushed brass edging flanking a shallow eye-peek notch)
+  upB.solid(curvedPlateGeo(upR + 0.028, 0.064, -CENTER_HALF_ARC + 0.002, -0.088, 0.092, 0.012, 6), CHASSIS_DARK, { at: [0, 0.355, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.028, 0.064, 0.088, CENTER_HALF_ARC - 0.002, 0.092, 0.012, 6), CHASSIS_DARK, { at: [0, 0.355, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.034, 0.032, -CENTER_HALF_ARC + 0.002, -0.088, 0.028, 0.006, 6), SHELL_BRASS, { at: [0, 0.388, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.034, 0.032, 0.088, CENTER_HALF_ARC - 0.002, 0.028, 0.006, 6), SHELL_BRASS, { at: [0, 0.388, 0] });
+  upB.solid(curvedPlateGeo(upR + 0.024, 0.042, -0.095, 0.095, 0.046, 0.008, 4), CHASSIS_IRON, { at: [0, 0.322, 0] });
   // Twin hydraulic telescoping rods sliding down into the core rail sleeves
   for (const sx of [-0.19, 0.19]) {
-    upB.cyl(0.024, 0.024, 0.72, 10, PISTON_STEEL, { at: [sx, -0.34, -0.088] });
+    upB.cyl(0.024, 0.024, 0.72, 10, PISTON_STEEL, { at: [sx, -0.34, -0.096] });
   }
   upperSlide.add(materials.group(upB, gearMat));
-  // Thin inset horizontal amber heat slit below brow
-  addGlowStrip(upperSlide, curvedPlateGeo(upR + 0.024, 0.014, -0.18, 0.18, 0.014, 0.002, 5), 0, 0.26, 0);
+  // Thin curved inset glow line tucked directly beneath the upper bevelled rim
+  addGlowStrip(upperSlide, curvedPlateGeo(upR + 0.016, 0.010, -CENTER_HALF_ARC + 0.024, CENTER_HALF_ARC - 0.024, 0.010, 0.001, 10), 0, 0.292, 0);
 
-  // ---- 3. Lower Telescoping Curved Slab (+ Serrated Ramming Rim) -----------------------------------------------
+  // ---- 3. Lower Telescoping Curved Crimson Slab (+ Bevelled Iron Ramming Rim) ----------------------------------
   const lowerSlide = new THREE.Group();
   lowerSlide.name = 'tiamat_shield_lower';
   carriage.add(lowerSlide);
   const loB = new ModelBuilder();
-  const loR = SHIELD_RADIUS - 0.012;
-  loB.solid(curvedPlateGeo(loR, 0.068, -CENTER_HALF_ARC + 0.006, CENTER_HALF_ARC - 0.006, 0.80, 0.012, 8), CHASSIS_DARK);
-  // Heavy steel/brass lower ramming apron
-  loB.solid(curvedPlateGeo(loR + 0.032, 0.052, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.15, 0.01, 6), CHASSIS_MID, { at: [0, -0.33, 0] });
-  loB.solid(curvedPlateGeo(loR + 0.038, 0.034, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.036, 0.006, 6), SHELL_BRASS, { at: [0, -0.25, 0] });
-  // Bold crimson stripes + center spine
-  loB.solid(curvedPlateGeo(loR + 0.025, 0.022, -CENTER_HALF_ARC + 0.026, -CENTER_HALF_ARC + 0.105, 0.58, 0.005, 4), WAR_STRIPE_MAIN, { at: [0, 0.06, 0] });
-  loB.solid(curvedPlateGeo(loR + 0.025, 0.022, CENTER_HALF_ARC - 0.105, CENTER_HALF_ARC - 0.026, 0.58, 0.005, 4), WAR_STRIPE_MAIN, { at: [0, 0.06, 0] });
-  loB.solid(curvedPlateGeo(loR + 0.028, 0.026, -0.04, 0.04, 0.60, 0.006, 2), CHASSIS_MID, { at: [0, 0.06, 0] });
-  // 5 bevelled steel ramming teeth along the bottom edge (reads clearly during shield charge/bash!)
+  const loR = SHIELD_RADIUS - 0.008;
+  // Continuous curved crimson lower field + dark backing
+  loB.solid(curvedPlateGeo(loR, 0.052, -CENTER_HALF_ARC + 0.004, CENTER_HALF_ARC - 0.004, 0.80, 0.010, 12), SCUTUM_CRIMSON);
+  loB.solid(curvedPlateGeo(loR - 0.048, 0.024, -CENTER_HALF_ARC + 0.014, CENTER_HALF_ARC - 0.014, 0.76, 0.005, 10), CHASSIS_OBSIDIAN);
+  // Continuing vertical spina midrib
+  loB.solid(curvedPlateGeo(loR + 0.020, 0.022, -0.038, 0.038, 0.64, 0.005, 4), CHASSIS_IRON, { at: [0, 0.06, 0] });
+  loB.solid(curvedPlateGeo(loR + 0.024, 0.012, -0.046, -0.038, 0.62, 0.002, 2), SHELL_BRASS, { at: [0, 0.06, 0] });
+  loB.solid(curvedPlateGeo(loR + 0.024, 0.012, 0.038, 0.046, 0.62, 0.002, 2), SHELL_BRASS, { at: [0, 0.06, 0] });
+  // Continuous bevelled lower iron shoe + brushed brass trim band
+  loB.solid(curvedPlateGeo(loR + 0.028, 0.066, -CENTER_HALF_ARC + 0.002, CENTER_HALF_ARC - 0.002, 0.115, 0.012, 10), CHASSIS_DARK, { at: [0, -0.355, 0] });
+  loB.solid(curvedPlateGeo(loR + 0.034, 0.030, -CENTER_HALF_ARC + 0.002, CENTER_HALF_ARC - 0.002, 0.028, 0.006, 10), SHELL_BRASS, { at: [0, -0.292, 0] });
+  // 5 forged bevelled steel ramming teeth along the bottom edge (for shield charge/bash!)
   for (let i = -2; i <= 2; i++) {
-    const a = i * 0.098;
-    const tx = Math.sin(a) * (loR - 0.008);
-    const tz = (Math.cos(a) - 1) * (loR - 0.008);
-    const tooth = prism([[-0.038, 0.055], [0.038, 0.055], [0.016, -0.075], [-0.016, -0.075]], 0.052, 0.008);
+    const a = i * 0.12;
+    const tx = Math.sin(a) * (loR - 0.006);
+    const tz = (Math.cos(a) - 1) * (loR - 0.006);
+    const tooth = prism([[-0.036, 0.05], [0.036, 0.05], [0.014, -0.068], [-0.014, -0.068]], 0.048, 0.008);
     loB.solid(tooth, CLAW_TIP_STEEL, { at: [tx, -0.435, tz], rot: [0, a, 0] });
   }
   // Twin hydraulic telescoping rods sliding up into the core rail sleeves
   for (const sx of [-0.19, 0.19]) {
-    loB.cyl(0.024, 0.024, 0.72, 10, PISTON_STEEL, { at: [sx, 0.34, -0.088] });
+    loB.cyl(0.024, 0.024, 0.72, 10, PISTON_STEEL, { at: [sx, 0.34, -0.096] });
   }
   lowerSlide.add(materials.group(loB, gearMat));
-  addGlowStrip(lowerSlide, curvedPlateGeo(loR + 0.024, 0.014, -0.18, 0.18, 0.014, 0.002, 5), 0, -0.21, 0);
+  // Thin curved inset glow line above the lower brass rim
+  addGlowStrip(lowerSlide, curvedPlateGeo(loR + 0.016, 0.010, -CENTER_HALF_ARC + 0.024, CENTER_HALF_ARC - 0.024, 0.010, 0.001, 10), 0, -0.264, 0);
 
-  // ---- 4. Left & Right Folding Curved Flank Wings (with telescoping upper/lower sub-flaps) ---------------------
+  // ---- 4. Left & Right Folding Curved Flank Wings (continuous cylindrical crimson arc + bevelled outer rim) ----
   const buildWing = (side: -1 | 1): { pivot: THREE.Group; upper: THREE.Group; lower: THREE.Group } => {
     const pivot = new THREE.Group();
     pivot.name = side < 0 ? 'tiamat_shield_wing_R' : 'tiamat_shield_wing_L';
-    // Hinge sits right at the vertical seam of the center plate
-    pivot.position.set(side * edgeX, 0, edgeZ - 0.022);
+    pivot.position.set(side * edgeX, 0, edgeZ - 0.016);
     carriage.add(pivot);
 
-    // Local coordinates inside the wing: build the curved segment starting from angle `side * CENTER_HALF_ARC`
-    // and shift by `(-side * edgeX, 0, -edgeZ + 0.022)` so the hinge edge lies at local (0, 0, 0)!
     const aStart = side > 0 ? CENTER_HALF_ARC : -(CENTER_HALF_ARC + WING_ARC);
     const aEnd = side > 0 ? CENTER_HALF_ARC + WING_ARC : -CENTER_HALF_ARC;
     const shiftX = -side * edgeX;
-    const shiftZ = -edgeZ + 0.022;
+    const shiftZ = -edgeZ + 0.016;
 
     const shiftGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
       g.translate(shiftX, 0, shiftZ);
       return g;
     };
 
-    // Wing center section
+    // Outer perimeter vertical iron & brass rim angles
+    const rimIronA0 = side > 0 ? aEnd - 0.088 : aStart;
+    const rimIronA1 = side > 0 ? aEnd : aStart + 0.088;
+    const rimBrassA0 = side > 0 ? aEnd - 0.118 : aStart + 0.088;
+    const rimBrassA1 = side > 0 ? aEnd - 0.088 : aStart + 0.118;
+    const glowRimA0 = side > 0 ? aEnd - 0.138 : aStart + 0.126;
+    const glowRimA1 = side > 0 ? aEnd - 0.126 : aStart + 0.138;
+
+    // Wing center section: continuous crimson field with bevelled outer rim (no boxy horizontal collars!)
     const wB = new ModelBuilder();
-    const wR = SHIELD_RADIUS - 0.006;
-    wB.solid(shiftGeo(curvedPlateGeo(wR, 0.068, aStart, aEnd, 0.70, 0.012, 6)), CHASSIS_DARK);
-    // Proud outer vertical machined steel & brass edge bumper framing the curved scutum silhouette!
-    const outerA0 = side > 0 ? aEnd - 0.068 : aStart;
-    const outerA1 = side > 0 ? aEnd : aStart + 0.068;
-    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.026, 0.062, outerA0, outerA1, 0.72, 0.008, 2)), PISTON_STEEL);
-    const brassA0 = side > 0 ? aEnd - 0.095 : aStart + 0.068;
-    const brassA1 = side > 0 ? aEnd - 0.068 : aStart + 0.095;
-    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.024, 0.026, brassA0, brassA1, 0.70, 0.004, 2)), SHELL_BRASS);
-    // Horizontal crimson war-band across center of each flank wing
-    const midA = (aStart + aEnd) * 0.5;
-    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.024, 0.022, aStart + 0.06, aEnd - 0.095, 0.24, 0.005, 4)), WAR_STRIPE_MAIN);
-    // Horizontal machined seam collars on wing
-    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.03, 0.028, aStart + 0.01, aEnd - 0.01, 0.044, 0.005, 5)), PISTON_STEEL, { at: [0, 0.33, 0] });
-    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.03, 0.028, aStart + 0.01, aEnd - 0.01, 0.044, 0.005, 5)), PISTON_STEEL, { at: [0, -0.33, 0] });
-    // Inner structural gusset ribs behind wing
-    wB.solid(shiftGeo(curvedPlateGeo(wR - 0.058, 0.032, aStart + 0.04, aEnd - 0.04, 0.09, 0.005, 4)), CHASSIS_OBSIDIAN, { at: [0, 0.22, 0] });
-    wB.solid(shiftGeo(curvedPlateGeo(wR - 0.058, 0.032, aStart + 0.04, aEnd - 0.04, 0.09, 0.005, 4)), CHASSIS_OBSIDIAN, { at: [0, -0.22, 0] });
-    // Brass rivets along outer flank
-    for (const ry of [-0.22, 0, 0.22]) {
-      const rx = Math.sin(midA) * (wR + 0.018) + shiftX;
-      const rz = (Math.cos(midA) - 1) * (wR + 0.018) + shiftZ;
-      wB.cyl(0.018, 0.018, 0.032, 6, SHELL_BRASS, { at: [rx, ry, rz], rot: [Math.PI / 2, 0, -midA] });
-    }
+    const wR = SHIELD_RADIUS - 0.004;
+    wB.solid(shiftGeo(curvedPlateGeo(wR, 0.052, aStart, aEnd, 0.72, 0.010, 10)), SCUTUM_CRIMSON);
+    wB.solid(shiftGeo(curvedPlateGeo(wR - 0.048, 0.024, aStart + 0.012, aEnd - 0.012, 0.68, 0.005, 8)), CHASSIS_OBSIDIAN);
+    // Bevelled dark-iron outer edge binding + thin brushed brass inlay strip
+    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.024, 0.062, rimIronA0, rimIronA1, 0.72, 0.010, 3)), CHASSIS_DARK);
+    wB.solid(shiftGeo(curvedPlateGeo(wR + 0.022, 0.024, rimBrassA0, rimBrassA1, 0.72, 0.004, 2)), SHELL_BRASS);
+    // Inner structural gusset ribs behind wing (concave side)
+    wB.solid(shiftGeo(curvedPlateGeo(wR - 0.062, 0.028, aStart + 0.04, aEnd - 0.04, 0.085, 0.005, 6)), CHASSIS_IRON, { at: [0, 0.22, 0] });
+    wB.solid(shiftGeo(curvedPlateGeo(wR - 0.062, 0.028, aStart + 0.04, aEnd - 0.04, 0.085, 0.005, 6)), CHASSIS_IRON, { at: [0, -0.22, 0] });
     pivot.add(materials.group(wB, gearMat));
 
-    // Thin inset vertical glow line along the seam edge
-    const seamA0 = side > 0 ? aStart + 0.038 : aEnd - 0.054;
-    const seamA1 = side > 0 ? aStart + 0.054 : aEnd - 0.038;
-    addGlowStrip(pivot, shiftGeo(curvedPlateGeo(wR + 0.022, 0.014, seamA0, seamA1, 0.58, 0.002, 2)), 0, 0, 0);
+    // Thin curved vertical inset glow line tracing inside the brass outer rim
+    addGlowStrip(pivot, shiftGeo(curvedPlateGeo(wR + 0.015, 0.010, glowRimA0, glowRimA1, 0.68, 0.001, 2)), 0, 0, 0);
 
     // Wing upper telescoping sub-flap
     const upper = new THREE.Group();
     pivot.add(upper);
     const wuB = new ModelBuilder();
-    const wuR = wR - 0.012;
-    wuB.solid(shiftGeo(curvedPlateGeo(wuR, 0.058, aStart + 0.008, aEnd - 0.008, 0.72, 0.011, 6)), CHASSIS_DARK);
-    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.028, 0.046, aStart + 0.006, aEnd - 0.006, 0.11, 0.008, 5)), CHASSIS_MID, { at: [0, 0.32, 0] });
-    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.034, 0.034, aStart + 0.006, aEnd - 0.006, 0.034, 0.005, 5)), SHELL_BRASS, { at: [0, 0.365, 0] });
-    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.024, 0.052, outerA0, outerA1, 0.72, 0.007, 2)), PISTON_STEEL);
-    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.022, 0.02, aStart + 0.05, aEnd - 0.095, 0.22, 0.004, 4)), WAR_STRIPE_MAIN, { at: [0, 0.04, 0] });
+    const wuR = wR - 0.008;
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR, 0.048, aStart + 0.004, aEnd - 0.004, 0.74, 0.010, 10)), SCUTUM_CRIMSON);
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR - 0.044, 0.022, aStart + 0.014, aEnd - 0.014, 0.70, 0.005, 8)), CHASSIS_OBSIDIAN);
+    // Continuous top & outer curved bevelled rim meeting the center brow flush
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.026, 0.060, aStart + 0.002, aEnd - 0.002, 0.092, 0.012, 8)), CHASSIS_DARK, { at: [0, 0.345, 0] });
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.032, 0.030, aStart + 0.002, aEnd - 0.002, 0.028, 0.006, 8)), SHELL_BRASS, { at: [0, 0.378, 0] });
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.024, 0.058, rimIronA0, rimIronA1, 0.74, 0.010, 3)), CHASSIS_DARK);
+    wuB.solid(shiftGeo(curvedPlateGeo(wuR + 0.022, 0.022, rimBrassA0, rimBrassA1, 0.70, 0.004, 2)), SHELL_BRASS, { at: [0, -0.02, 0] });
+    // Corner brass boss rivet where top & side rims meet
+    const cornerA = side > 0 ? aEnd - 0.048 : aStart + 0.048;
+    wuB.cyl(0.020, 0.020, 0.034, 8, SHELL_BRASS, {
+      at: [Math.sin(cornerA) * (wuR + 0.026) + shiftX, 0.345, (Math.cos(cornerA) - 1) * (wuR + 0.026) + shiftZ],
+      rot: [Math.PI / 2, 0, -cornerA],
+    });
     upper.add(materials.group(wuB, gearMat));
+    // Thin inset glow continuation along upper rim + vertical side rim
+    const topGlowA0 = side > 0 ? aStart + 0.016 : aStart + 0.132;
+    const topGlowA1 = side > 0 ? aEnd - 0.132 : aEnd - 0.016;
+    addGlowStrip(upper, shiftGeo(curvedPlateGeo(wuR + 0.015, 0.010, topGlowA0, topGlowA1, 0.010, 0.001, 8)), 0, 0.282, 0);
+    addGlowStrip(upper, shiftGeo(curvedPlateGeo(wuR + 0.015, 0.010, glowRimA0, glowRimA1, 0.56, 0.001, 2)), 0, -0.01, 0);
 
     // Wing lower telescoping sub-flap
     const lower = new THREE.Group();
     pivot.add(lower);
     const wlB = new ModelBuilder();
-    const wlR = wR - 0.012;
-    wlB.solid(shiftGeo(curvedPlateGeo(wlR, 0.058, aStart + 0.008, aEnd - 0.008, 0.76, 0.011, 6)), CHASSIS_DARK);
-    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.03, 0.048, aStart + 0.006, aEnd - 0.006, 0.14, 0.009, 5)), CHASSIS_MID, { at: [0, -0.32, 0] });
-    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.034, 0.034, aStart + 0.006, aEnd - 0.006, 0.034, 0.005, 5)), SHELL_BRASS, { at: [0, -0.25, 0] });
-    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.024, 0.052, outerA0, outerA1, 0.76, 0.007, 2)), PISTON_STEEL);
-    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.022, 0.02, aStart + 0.05, aEnd - 0.095, 0.22, 0.004, 4)), WAR_STRIPE_MAIN, { at: [0, -0.02, 0] });
-    // Flanking ramming tooth on outer lower corner
+    const wlR = wR - 0.008;
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR, 0.048, aStart + 0.004, aEnd - 0.004, 0.78, 0.010, 10)), SCUTUM_CRIMSON);
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR - 0.044, 0.022, aStart + 0.014, aEnd - 0.014, 0.74, 0.005, 8)), CHASSIS_OBSIDIAN);
+    // Continuous bottom & outer curved bevelled rim meeting the center ramming shoe flush
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.026, 0.062, aStart + 0.002, aEnd - 0.002, 0.115, 0.012, 8)), CHASSIS_DARK, { at: [0, -0.345, 0] });
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.032, 0.028, aStart + 0.002, aEnd - 0.002, 0.028, 0.006, 8)), SHELL_BRASS, { at: [0, -0.282, 0] });
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.024, 0.058, rimIronA0, rimIronA1, 0.78, 0.010, 3)), CHASSIS_DARK);
+    wlB.solid(shiftGeo(curvedPlateGeo(wlR + 0.022, 0.022, rimBrassA0, rimBrassA1, 0.72, 0.004, 2)), SHELL_BRASS, { at: [0, 0.02, 0] });
+    // Corner brass rivet + flanking ramming tooth
+    wlB.cyl(0.020, 0.020, 0.034, 8, SHELL_BRASS, {
+      at: [Math.sin(cornerA) * (wlR + 0.026) + shiftX, -0.345, (Math.cos(cornerA) - 1) * (wlR + 0.026) + shiftZ],
+      rot: [Math.PI / 2, 0, -cornerA],
+    });
     const tA = (aStart + aEnd) * 0.5;
-    const tooth = prism([[-0.038, 0.05], [0.038, 0.05], [0.015, -0.072], [-0.015, -0.072]], 0.048, 0.008);
+    const tooth = prism([[-0.036, 0.048], [0.036, 0.048], [0.014, -0.066], [-0.014, -0.066]], 0.046, 0.008);
     wlB.solid(tooth, CLAW_TIP_STEEL, {
-      at: [Math.sin(tA) * (wlR - 0.008) + shiftX, -0.415, (Math.cos(tA) - 1) * (wlR - 0.008) + shiftZ],
+      at: [Math.sin(tA) * (wlR - 0.006) + shiftX, -0.42, (Math.cos(tA) - 1) * (wlR - 0.006) + shiftZ],
       rot: [0, tA, 0],
     });
     lower.add(materials.group(wlB, gearMat));
+    // Thin inset glow continuation along lower rim + vertical side rim
+    addGlowStrip(lower, shiftGeo(curvedPlateGeo(wlR + 0.015, 0.010, topGlowA0, topGlowA1, 0.010, 0.001, 8)), 0, -0.256, 0);
+    addGlowStrip(lower, shiftGeo(curvedPlateGeo(wlR + 0.015, 0.010, glowRimA0, glowRimA1, 0.58, 0.001, 2)), 0, 0.02, 0);
 
     return { pivot, upper, lower };
   };

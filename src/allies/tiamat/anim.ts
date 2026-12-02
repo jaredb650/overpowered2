@@ -121,11 +121,28 @@ export class Fader {
 
 /** Seconds to cross-fade into an action's pose. Big whole-body moves take longer; a hit lands fast. */
 export function blendTimeFor(to: string, from: string): number {
-  if (to === 'sweep' || to === 'leap_air' || to === 'leap_slam' || to === 'shield_bash' || to === 'car_throw_release') return 0.1;
-  if (to === 'windup' || to === 'grab_hold' || to === 'shield_charge' || to === 'car_hold') return 0.14;
+  if (
+    to === 'sweep' ||
+    to === 'leap_air' ||
+    to === 'leap_slam' ||
+    to === 'shield_bash' ||
+    to === 'car_throw_release' ||
+    to === 'rocket_catch' ||
+    to === 'rocket_return' ||
+    to === 'jet_swat'
+  ) return 0.1;
+  if (to === 'windup' || to === 'grab_hold' || to === 'shield_charge' || to === 'car_hold' || to === 'idle_kick') return 0.14;
   if (to === 'idle') {
     if (from === 'vulcan_fire' || from === 'vulcan_windup') return 0.34;
-    if (from === 'throw_release' || from === 'sweep' || from === 'shield_bash' || from === 'car_throw_release') return 0.24;
+    if (
+      from === 'throw_release' ||
+      from === 'sweep' ||
+      from === 'shield_bash' ||
+      from === 'car_throw_release' ||
+      from === 'rocket_return' ||
+      from === 'jet_swat'
+    ) return 0.24;
+    if (from.startsWith('idle_')) return 0.14;
     return 0.26;
   }
   if (
@@ -138,7 +155,7 @@ export function blendTimeFor(to: string, from: string): number {
   ) {
     return 0.28;
   }
-  if (to.startsWith('taunt')) return 0.26;
+  if (to.startsWith('taunt') || to.startsWith('idle_')) return 0.26;
   return 0.18;
 }
 

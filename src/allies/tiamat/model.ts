@@ -144,7 +144,13 @@ export type TiamatClawAction =
   | 'shield_bash'
   | 'car_pickup'
   | 'car_hold'
-  | 'car_throw_release';
+  | 'car_throw_release'
+  | 'rocket_catch'
+  | 'rocket_return'
+  | 'jet_swat'
+  | 'idle_sit'
+  | 'idle_kick'
+  | 'idle_clean';
 
 export interface TiamatPoseInput {
   /** Horizontal travel speed in m/s (0 = idle, ~6.8 brisk stride, ~10.8 relentless charge). */
@@ -212,6 +218,12 @@ export interface TiamatPoseInput {
   shieldGuard?: number;
   /** 0..1 brief recoil jolt & seam flash when the siege shield blocks incoming bullets or rockets. */
   shieldImpact?: number;
+  /** 0..1 low-health / boss phase 2 rage intensity: drives hotter weak spots and brighter red eyes. */
+  rageLevel?: number;
+  /** True while holding a snatched rocket in the left siege claw before hurling it back. */
+  heldRocket?: boolean;
+  /** True when turning head and eyes specifically to look at a player talking to him. */
+  talkLook?: boolean;
 }
 
 const CHASSIS_DARK = '#252b31';
@@ -474,6 +486,7 @@ const HOWITZER_STOWED_FOR: ReadonlySet<TiamatClawAction> = new Set<TiamatClawAct
   'howitzer_barrage_windup', 'howitzer_barrage_fire', 'leap_windup', 'leap_air', 'leap_slam',
   'shield_charge_windup', 'shield_charge', 'shield_bash',
   'car_pickup', 'car_hold', 'car_throw_release',
+  'rocket_catch', 'rocket_return', 'jet_swat', 'idle_clean',
 ]);
 
 const THROW_RELEASE = throwGripDuringHold(new THREE.Vector3(), 1, 0);
@@ -547,6 +560,9 @@ export class TiamatModel {
   /** The second joint of each talon: the hooked blade, hinged on the armoured knuckle. */
   private readonly clawTips: THREE.Group[] = [];
   private readonly clawGripAnchor = new THREE.Object3D();
+  private readonly heldRocketGroup = new THREE.Group();
+  private readonly heldRocketPlume: THREE.Mesh;
+  private readonly heldRocketPlumeMat: THREE.MeshBasicMaterial;
   private readonly leftPalmAnchor = new THREE.Object3D();
   private readonly shieldMount = new THREE.Group();
   private readonly shieldRig: TiamatShieldRig;
@@ -690,6 +706,39 @@ export class TiamatModel {
     this.eyeFlareR = new THREE.Mesh(flareGeo, this.eyeFlareMat);
     this.eyeAnchorL.add(this.eyeFlareL);
     this.eyeAnchorR.add(this.eyeFlareR);
+
+    // Visible snatched rocket prop clutched inside his siege claw (sized to read clearly in his massive talons)
+    this.heldRocketGroup.name = 'tiamat_held_rocket';
+    const rB = new ModelBuilder();
+    // Main warhead fuselage along +Z (nose forward out of the claw)
+    rB.cyl(0.088, 0.088, 0.92, 12, '#4c573c', { at: [0, 0, 0], rot: [Math.PI / 2, 0, 0] });
+    rB.cyl(0.095, 0.095, 0.14, 12, '#b02418', { at: [0, 0, 0.30], rot: [Math.PI / 2, 0, 0] });
+    rB.cyl(0.008, 0.088, 0.34, 12, '#7d8790', { at: [0, 0, 0.62], rot: [Math.PI / 2, 0, 0] });
+    rB.cyl(0.072, 0.052, 0.14, 10, '#252b31', { at: [0, 0, -0.52], rot: [Math.PI / 2, 0, 0] });
+    // 4 cruciform tail stabilizer fins
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      rB.box(0.016, 0.18, 0.24, '#353e46', {
+        at: [Math.cos(a) * 0.125, Math.sin(a) * 0.125, -0.34],
+        rot: [0, 0, a + Math.PI / 2],
+      });
+    }
+    this.heldRocketGroup.add(materials.group(rB, this.gearMat));
+    this.heldRocketPlumeMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffaa38'),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const plumeGeo = new THREE.ConeGeometry(0.085, 0.52, 10);
+    plumeGeo.rotateX(-Math.PI / 2);
+    plumeGeo.translate(0, 0, -0.82);
+    this.heldRocketPlume = new THREE.Mesh(plumeGeo, this.heldRocketPlumeMat);
+    this.heldRocketGroup.add(this.heldRocketPlume);
+    this.heldRocketGroup.visible = false;
+    this.clawGripAnchor.add(this.heldRocketGroup);
 
     // Attach to fallback bones initially (reparented cleanly to real baked `Character` bones once ready!)
     this.attachGearToBones(this.fallbackChest, this.fallbackHead, this.fallbackForeArmR, this.fallbackHandL, this.fallbackHandL);
@@ -1502,9 +1551,9 @@ export class TiamatModel {
       this.lastYaw = yawNow;
 
       // The head turns to a new target in a fifth of a second, not in one frame.
-      const look = 1 - Math.exp(-11 * dt);
-      this.lookYaw += (clamp(input.headYaw, -0.75, 0.75) - this.lookYaw) * look;
-      this.lookPitch += (clamp(input.headPitch, -0.45, 0.45) - this.lookPitch) * look;
+      const look = dt > 0 ? 1 - Math.exp(-11 * dt) : 1;
+      this.lookYaw += (clamp(input.headYaw, -0.95, 0.95) - this.lookYaw) * look;
+      this.lookPitch += (clamp(input.headPitch, -0.55, 0.55) - this.lookPitch) * look;
 
       _loco.speed = speed;
       _loco.moveX = 0;
@@ -1542,10 +1591,40 @@ export class TiamatModel {
       // Layers 3 and 4: trunk and arms onto the aim point, with recoil and flinch under the forearm's last solve.
       this.applyAimLayer(dt, input);
 
+      // Layer 5: explicit head & eye tracking toward current attack target or talking player (`radio.talkLookPoint()`).
+      const headB = this.char.bones[H.head];
+      if (
+        headB &&
+        input.clawAction !== 'taunt_chestbeat' &&
+        input.clawAction !== 'taunt_flex' &&
+        input.clawAction !== 'idle_clean'
+      ) {
+        const hipsB0 = this.char.bones[H.hips];
+        const spineB0 = this.char.bones[H.spine];
+        const chestB0 = this.char.bones[H.chest];
+        let bodyTwist = 0;
+        let bodyPitch = 0;
+        if (hipsB0 && spineB0 && chestB0) {
+          _qOverride.copy(hipsB0.quaternion).multiply(spineB0.quaternion).multiply(chestB0.quaternion);
+          _v0.set(0, 0, 1).applyQuaternion(_qOverride);
+          bodyTwist = Math.atan2(_v0.x, _v0.z);
+          bodyPitch = Math.atan2(_v0.y, Math.hypot(_v0.x, _v0.z));
+        }
+        const localYaw = clamp(this.lookYaw - bodyTwist, -0.88, 0.88);
+        const localPitch = clamp(-this.lookPitch + bodyPitch, -0.52, 0.52);
+        const headWeight = input.eyeRage > 0.15 ? 0.96 : (input.talkLook ? 0.92 : 0.82);
+        _qOverride.setFromEuler(_euler.set(localPitch, localYaw, 0, 'YXZ'));
+        headB.quaternion.slerp(_qOverride, headWeight);
+      }
+
       if (input.hitFlash > 0.05) {
         (this.char as unknown as { hitFlash?: (n: number) => void }).hitFlash?.(input.hitFlash * 0.45);
       }
     } else {
+      const look = dt > 0 ? 1 - Math.exp(-11 * dt) : 1;
+      this.lookYaw += (clamp(input.headYaw, -0.95, 0.95) - this.lookYaw) * look;
+      this.lookPitch += (clamp(input.headPitch, -0.55, 0.55) - this.lookPitch) * look;
+      this.fallbackHead.rotation.set(clamp(-this.lookPitch, -0.52, 0.52), clamp(this.lookYaw, -0.88, 0.88), 0, 'YXZ');
       this.poseFallback(input);
     }
     this.lastAction = input.clawAction;
@@ -1590,14 +1669,32 @@ export class TiamatModel {
     // 4. Articulated four-talon power claw: splayed open at rest, hooked shut round whatever it holds
     this.applyClawGrip(input.clawGrip);
 
-    // 5. Eye-beam charging & firing flare glow inside both ocular sockets
-    const rage = clamp(input.eyeRage, 0, 1);
-    const flareScale = 0.4 + rage * 2.1;
+    // 4b. Caught rocket held in his siege claw (with live flickering thruster plume)
+    const holdingRocket = input.heldRocket === true;
+    this.heldRocketGroup.visible = holdingRocket;
+    if (holdingRocket) {
+      const pFlicker = 0.8 + 0.25 * Math.sin(this.animTime * 48);
+      this.heldRocketPlume.scale.set(1, 1, pFlicker);
+      this.heldRocketPlumeMat.opacity = 0.72 + 0.22 * Math.sin(this.animTime * 37);
+    }
+
+    // 5. Eye-beam & rage flare glow inside both ocular sockets (hotter, brighter crimson during low-HP rage!)
+    const rageLevel = clamp(input.rageLevel ?? 0, 0, 1);
+    const ragePulse = rageLevel > 0.01 ? 0.90 + 0.10 * Math.sin(this.animTime * 19) : 1;
+    const baseEye = input.talkLook ? 0.24 : 0.16;
+    const effectiveEye = clamp(Math.max(input.eyeRage, rageLevel * 0.90 * ragePulse, baseEye), 0, 1);
+    // Keep rage eyes crisp inside the ocular sockets; reserve large bloom spheres for active eye-beam charge!
+    const flareScale = 0.24 + input.eyeRage * 2.15 + rageLevel * 0.10 * ragePulse + (input.talkLook ? 0.04 : 0);
     this.eyeFlareL.scale.setScalar(flareScale);
     this.eyeFlareR.scale.setScalar(flareScale);
-    this.eyeFlareMat.opacity = rage > 0.02 ? clamp(rage * 0.92, 0, 0.95) : 0;
-    this.eyeFlareL.visible = rage > 0.02;
-    this.eyeFlareR.visible = rage > 0.02;
+    this.eyeFlareMat.color.setRGB(
+      1.35 + rageLevel * 1.45 + input.eyeRage * 1.05,
+      0.04 + input.eyeRage * 0.14,
+      0.01,
+    );
+    this.eyeFlareMat.opacity = effectiveEye > 0.02 ? clamp(effectiveEye * 0.94, 0, 0.98) : 0;
+    this.eyeFlareL.visible = effectiveEye > 0.02;
+    this.eyeFlareR.visible = effectiveEye > 0.02;
 
     // 6. Left-palm crimson Lance plasma charge orb (grows during palm_charge, flashes during palm_shot)
     const charge = clamp(input.palmChargeLevel ?? 0, 0, 1);
@@ -1620,13 +1717,16 @@ export class TiamatModel {
       this.palmChargeHalo.visible = false;
     }
 
-    // 7. Furnace flare: black at rest, up with `exhaustBoost`, with a fast flicker
-    const boost = clamp(input.exhaustBoost ?? 0, 0, 1);
+    // 7. Furnace & weak-spot flare: black at rest, raised by `exhaustBoost`, and blazing molten hot in Rage!
+    const boost = clamp(Math.max(input.exhaustBoost ?? 0, rageLevel * 0.92), 0, 1);
     this.furnaceLevel += (boost - this.furnaceLevel) * (1 - Math.exp(-(boost > this.furnaceLevel ? 14 : 5) * dt));
     if (this.furnaceLevel > 0.01) {
-      const flicker = 0.86 + 0.14 * Math.sin(this.animTime * 47) * Math.sin(this.animTime * 13.3);
+      const flicker = 0.86 + 0.14 * Math.sin(this.animTime * (47 + rageLevel * 22)) * Math.sin(this.animTime * 13.3);
       this.furnaceGroup.visible = true;
-      this.furnaceMat.color.setRGB(2.6, 0.95, 0.22).multiplyScalar(this.furnaceLevel * flicker);
+      const rCol = 2.6 + rageLevel * 1.45;
+      const gCol = 0.95 + rageLevel * 0.55;
+      const bCol = 0.22 + rageLevel * 0.18;
+      this.furnaceMat.color.setRGB(rCol, gCol, bCol).multiplyScalar(this.furnaceLevel * flicker);
     } else {
       this.furnaceGroup.visible = false;
     }
@@ -1792,12 +1892,25 @@ export class TiamatModel {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Current smoothed relative head look yaw (rad). */
+  get headLookYaw(): number {
+    return this.lookYaw;
+  }
+
+  /** Current smoothed relative head look pitch (rad). */
+  get headLookPitch(): number {
+    return this.lookPitch;
+  }
+
   private isContinuousPhasePair(from: TiamatClawAction, to: TiamatClawAction): boolean {
     return (from === 'windup' && to === 'sweep')
       || (from === 'vulcan_windup' && to === 'vulcan_fire')
       || (from === 'howitzer_aim' && to === 'howitzer_fire')
       || (from === 'howitzer_barrage_windup' && to === 'howitzer_barrage_fire')
       || (from === 'leap_windup' && to === 'leap_air')
+      || (from === 'leap_windup' && to === 'jet_swat')
+      || (from === 'leap_air' && to === 'jet_swat')
+      || (from === 'jet_swat' && to === 'leap_slam')
       || (from === 'leap_air' && to === 'leap_slam')
       || (from === 'palm_charge' && to === 'palm_blast_release')
       || (from === 'grab_hold' && to === 'throw_release')
@@ -1805,7 +1918,8 @@ export class TiamatModel {
       || (from === 'shield_charge_windup' && to === 'shield_charge')
       || (from === 'shield_charge' && to === 'shield_bash')
       || (from === 'car_pickup' && to === 'car_hold')
-      || (from === 'car_hold' && to === 'car_throw_release');
+      || (from === 'car_hold' && to === 'car_throw_release')
+      || (from === 'rocket_catch' && to === 'rocket_return');
   }
 
   private captureBlendPose(): void {
@@ -2920,6 +3034,199 @@ export class TiamatModel {
         _qOverride.setFromEuler(_euler.set(-0.42 * (1 - whip * 0.45), 0, 0));
         foreR.quaternion.slerp(_qOverride, 0.95);
       }
+    } else if (input.clawAction === 'rocket_catch') {
+      // Snatches an incoming rocket right out of mid-air with his siege claw and holds it up for a beat!
+      const snap = smooth01(Math.min(1, p / 0.28));
+      const recoil = p < 0.35 ? Math.sin((p / 0.35) * Math.PI) * 0.16 : 0;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.24 - recoil * 0.4, 0, 0.14));
+        thighL.quaternion.slerp(_qOverride, 0.8);
+        _qOverride.setFromEuler(_euler.set(-0.18, 0, -0.14));
+        thighR.quaternion.slerp(_qOverride, 0.8);
+        _qOverride.setFromEuler(_euler.set(0.32 + recoil * 0.5, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.8);
+        shinR.quaternion.slerp(_qOverride, 0.8);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(-0.08 - recoil, 0.18 * snap, 0));
+        spine.quaternion.slerp(_qOverride, 0.86);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.12 - recoil, 0.26 * snap, -0.05 * snap));
+        chest.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (upperL && foreL) {
+        // Left siege claw reaches out chest-high and clamps down on the rocket, then pulls it in slightly to inspect
+        const holdPull = p > 0.35 ? smooth01((p - 0.35) / 0.65) : 0;
+        _qOverride.setFromEuler(_euler.set(-1.32 + holdPull * 0.22, -0.18 + holdPull * 0.22, 0.26));
+        upperL.quaternion.slerp(_qOverride, 0.95);
+        _qOverride.setFromEuler(_euler.set(-0.36 - holdPull * 0.58, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.95);
+      }
+    } else if (input.clawAction === 'rocket_return') {
+      // Winds left siege claw back behind shoulder (p < 0.34), then whips forward hurling the caught rocket back!
+      const wind = p < 0.34 ? smooth01(p / 0.34) : 0;
+      const whip = p >= 0.34 ? smooth01((p - 0.34) / 0.34) : 0;
+      const follow = p > 0.68 ? smooth01((p - 0.68) / 0.32) : 0;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-0.22 - 0.20 * whip, 0, 0.18));
+        thighL.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(-0.26 + 0.16 * whip, 0, -0.18));
+        thighR.quaternion.slerp(_qOverride, 0.84);
+        _qOverride.setFromEuler(_euler.set(0.32 + 0.18 * whip, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.84);
+        shinR.quaternion.slerp(_qOverride, 0.84);
+      }
+      if (spine) {
+        const yawTwist = p < 0.34 ? 0.34 * wind : 0.34 - 0.82 * whip * (1 - follow * 0.35);
+        _qOverride.setFromEuler(_euler.set(-0.12 * wind + 0.22 * whip, yawTwist, 0));
+        spine.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (chest) {
+        const yawTwist = p < 0.34 ? 0.44 * wind : 0.44 - 0.96 * whip * (1 - follow * 0.35);
+        _qOverride.setFromEuler(_euler.set(-0.16 * wind + 0.28 * whip, yawTwist, 0));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperL && foreL) {
+        const armX = p < 0.34 ? -1.42 - 1.15 * wind : -2.57 + 2.05 * whip * (1 - follow * 0.2);
+        const armY = p < 0.34 ? -0.34 * wind : -0.34 + 0.82 * whip;
+        _qOverride.setFromEuler(_euler.set(armX, armY, 0.38 - 0.28 * whip));
+        upperL.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(p < 0.34 ? -0.95 * wind : -0.95 * (1 - whip * 0.72), 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.96);
+      }
+    } else if (input.clawAction === 'jet_swat') {
+      // Airborne colossal claw-swipe at leap apex to rip a low-flying jet out of the sky!
+      rightArmHandled = true;
+      const slash = smooth01(Math.min(1, p / 0.55));
+      if (thighL && thighR && shinL && shinR) {
+        _qOverride.setFromEuler(_euler.set(-0.78, 0, 0.16));
+        thighL.quaternion.slerp(_qOverride, 0.9);
+        _qOverride.setFromEuler(_euler.set(-0.56, 0, -0.16));
+        thighR.quaternion.slerp(_qOverride, 0.9);
+        _qOverride.setFromEuler(_euler.set(1.12, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.9);
+        _qOverride.setFromEuler(_euler.set(0.92, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(-0.18 + 0.28 * slash, 0.42 - 0.95 * slash, 0));
+        spine.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(-0.24 + 0.34 * slash, 0.55 - 1.20 * slash, -0.14 + 0.28 * slash));
+        chest.quaternion.slerp(_qOverride, 0.94);
+      }
+      if (upperL && foreL) {
+        // Sweeps left siege claw from high-wide overhead diagonally across the flight path!
+        _qOverride.setFromEuler(_euler.set(-2.65 + 1.48 * slash, -0.62 + 1.45 * slash, 0.78 - 0.98 * slash));
+        upperL.quaternion.slerp(_qOverride, 0.98);
+        _qOverride.setFromEuler(_euler.set(-0.24 - 0.18 * (1 - slash), 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.98);
+      }
+      if (upperR && foreR) {
+        _qOverride.setFromEuler(_euler.set(-0.52, -0.25, -0.58));
+        upperR.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-1.12, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.9);
+      }
+    } else if (input.clawAction === 'idle_sit') {
+      // Between waves: sits heavily on a nearby wreck or the ground, forearms draped over knees, minigun rested across his lap!
+      rightArmHandled = true;
+      const sitIn = p < 0.12 ? smooth01(p / 0.12) : (p > 0.88 ? 1 - smooth01((p - 0.88) / 0.12) : 1);
+      const breathe = Math.sin(this.animTime * 1.9) * 0.03 * sitIn;
+      if (thighL && thighR && shinL && shinR) {
+        this.legsPosed = true;
+        _qOverride.setFromEuler(_euler.set(-1.54 * sitIn, 0, 0.34 * sitIn));
+        thighL.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(-1.50 * sitIn, 0, -0.34 * sitIn));
+        thighR.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(1.56 * sitIn, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(1.52 * sitIn, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.96);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.28 * sitIn + breathe, 0, 0));
+        spine.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.22 * sitIn + breathe, 0.08 * Math.sin(this.animTime * 0.7) * sitIn, 0));
+        chest.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperL && foreL) {
+        // Left siege claw draped lazily over left knee
+        _qOverride.setFromEuler(_euler.set(-0.78 * sitIn, 0.18 * sitIn, 0.22 * sitIn));
+        upperL.quaternion.slerp(_qOverride, 0.92);
+        _qOverride.setFromEuler(_euler.set(-0.88 * sitIn, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperR && foreR) {
+        // Heavy rotary cannon laid diagonally across his right knee/lap
+        _qOverride.setFromEuler(_euler.set(-0.58 * sitIn, -0.22 * sitIn, -0.26 * sitIn));
+        upperR.quaternion.slerp(_qOverride, 0.92);
+        _qOverride.setFromEuler(_euler.set(-1.26 * sitIn, 0, 0));
+        foreR.quaternion.slerp(_qOverride, 0.92);
+      }
+    } else if (input.clawAction === 'idle_kick') {
+      // Between waves: chambers his massive armored right boot back and punts a nearby corpse flying!
+      const back = p < 0.34 ? smooth01(p / 0.34) : 0;
+      const punt = p >= 0.34 && p < 0.66 ? smooth01((p - 0.34) / 0.24) : (p >= 0.66 ? 1 - smooth01((p - 0.66) / 0.34) : 0);
+      if (thighL && thighR && shinL && shinR) {
+        // Left leg stays planted; right leg swings back then boots powerfully forward
+        _qOverride.setFromEuler(_euler.set(-0.14, 0, 0.08));
+        thighL.quaternion.slerp(_qOverride, 0.85);
+        _qOverride.setFromEuler(_euler.set(0.18, 0, 0));
+        shinL.quaternion.slerp(_qOverride, 0.85);
+
+        const rThighX = p < 0.34 ? 0.62 * back : 0.62 * (1 - punt) - 1.05 * punt;
+        const rShinX = p < 0.34 ? 0.88 * back : 0.88 * (1 - punt) + 0.14 * punt;
+        _qOverride.setFromEuler(_euler.set(rThighX, 0, -0.10));
+        thighR.quaternion.slerp(_qOverride, 0.96);
+        _qOverride.setFromEuler(_euler.set(rShinX, 0, 0));
+        shinR.quaternion.slerp(_qOverride, 0.96);
+      }
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.10 * back - 0.14 * punt, -0.16 * back + 0.26 * punt, 0.08 * punt));
+        spine.quaternion.slerp(_qOverride, 0.88);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.08 * back - 0.12 * punt, -0.22 * back + 0.32 * punt, 0.06 * punt));
+        chest.quaternion.slerp(_qOverride, 0.9);
+      }
+      if (upperL && foreL) {
+        // Counter-balance swing of the left arm
+        _qOverride.setFromEuler(_euler.set(-0.32 + 0.45 * punt, 0, 0.34));
+        upperL.quaternion.slerp(_qOverride, 0.88);
+        _qOverride.setFromEuler(_euler.set(-0.62, 0, 0));
+        foreL.quaternion.slerp(_qOverride, 0.88);
+      }
+    } else if (input.clawAction === 'idle_clean') {
+      // Between waves: lifts his siege claw up in front of his visor and scrapes/flexes gore off the talons!
+      const raise = p < 0.16 ? smooth01(p / 0.16) : (p > 0.84 ? 1 - smooth01((p - 0.84) / 0.16) : 1);
+      const inspectCycle = Math.sin(this.animTime * 5.2) * raise;
+      const pickCycle = Math.sin(this.animTime * 9.5) * raise;
+      if (spine) {
+        _qOverride.setFromEuler(_euler.set(0.06 * raise, -0.12 * raise, 0));
+        spine.quaternion.slerp(_qOverride, 0.82);
+      }
+      if (chest) {
+        _qOverride.setFromEuler(_euler.set(0.08 * raise, -0.16 * raise, 0.04 * inspectCycle));
+        chest.quaternion.slerp(_qOverride, 0.85);
+      }
+      if (head) {
+        // Tilts helmet down and slightly left to inspect his talons closely
+        _qOverride.setFromEuler(_euler.set(0.32 * raise, 0.30 * raise + 0.06 * inspectCycle, -0.12 * raise));
+        head.quaternion.slerp(_qOverride, 0.92);
+      }
+      if (upperL && foreL) {
+        _qOverride.setFromEuler(_euler.set(-1.18 * raise, 0.34 * raise, -0.18 * raise + 0.08 * inspectCycle));
+        upperL.quaternion.slerp(_qOverride, 0.94);
+        _qOverride.setFromEuler(_euler.set(-1.42 * raise + 0.10 * pickCycle, 0.25 * inspectCycle, 0.16 * raise));
+        foreL.quaternion.slerp(_qOverride, 0.94);
+      }
     }
 
     // Standard right-arm vulcan carry when not in a dedicated full-body heavy/taunt/melee stance
@@ -2976,6 +3283,12 @@ export class TiamatModel {
       input.clawAction !== 'car_pickup' &&
       input.clawAction !== 'car_hold' &&
       input.clawAction !== 'car_throw_release' &&
+      input.clawAction !== 'rocket_catch' &&
+      input.clawAction !== 'rocket_return' &&
+      input.clawAction !== 'jet_swat' &&
+      input.clawAction !== 'idle_sit' &&
+      input.clawAction !== 'idle_kick' &&
+      input.clawAction !== 'idle_clean' &&
       input.clawAction !== 'leap_windup' &&
       input.clawAction !== 'leap_air' &&
       input.clawAction !== 'leap_slam' &&
@@ -3012,6 +3325,8 @@ export class TiamatModel {
     this.eyeFlareMat.dispose();
     this.furnaceMat.dispose();
     this.furnaceGroup.traverse(o => (o as THREE.Mesh).geometry?.dispose());
+    this.heldRocketPlumeMat.dispose();
+    this.heldRocketPlume.geometry.dispose();
     this.palmOrbMat.dispose();
     this.palmOrbGeo.dispose();
     this.shieldRig.dispose();

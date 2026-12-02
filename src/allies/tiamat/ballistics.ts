@@ -251,3 +251,131 @@ export function solveLeadIntercept(
   );
   return { feasible: true, time: t };
 }
+
+export interface JetSwatOptions {
+  /** Crouch windup duration before TIAMAT leaves the ground (s). */
+  readonly windupDuration: number;
+  /** Minimum leap airborne duration (s). */
+  readonly minAirDuration: number;
+  /** Maximum leap airborne duration (s). */
+  readonly maxAirDuration: number;
+  /** Minimum jet height above TIAMAT's feet to treat as a mid-air swat (m). */
+  readonly minAltitude: number;
+  /** Maximum claw apex height above TIAMAT's feet (m). */
+  readonly maxClawAltitude: number;
+  /** Claw vertical reach above TIAMAT's feet at apex (m). */
+  readonly clawHeightOffset: number;
+  /** Maximum horizontal distance from TIAMAT to the apex intercept (m). */
+  readonly maxApexHorizDist: number;
+  /** Maximum total horizontal leap landing distance (m). */
+  readonly maxLandingDist: number;
+}
+
+export const JET_SWAT_OPTS: JetSwatOptions = {
+  windupDuration: 0.24,
+  minAirDuration: 0.56,
+  maxAirDuration: 1.48,
+  minAltitude: 5.5,
+  maxClawAltitude: 27.5,
+  clawHeightOffset: 3.3,
+  maxApexHorizDist: 26,
+  maxLandingDist: 48,
+};
+
+export interface JetSwatSolution {
+  feasible: boolean;
+  /** Total time from leap start (including windup) until TIAMAT reaches apex intercept (s). */
+  interceptTime: number;
+  /** Airborne leap duration (s) so apex (`u = 0.5`) lands on `interceptTime`. */
+  airDuration: number;
+  /** Required parabola `peakY` above start/landing height (m). */
+  peakY: number;
+  /** Predicted 3D jet position at apex intercept. */
+  readonly intercept: THREE.Vector3;
+  /** Ground landing point (XZ; Y set to `origin.y`) so `lerp(origin, landing, 0.5)` equals `intercept` XZ. */
+  readonly landing: THREE.Vector3;
+}
+
+/**
+ * Solves whether an enemy jet passing at `(jetPos, jetVel)` will cross low and close enough for
+ * TIAMAT to leap from `origin` and claw it out of the sky at the apex (`u = 0.5`) of his leap.
+ *
+ * Zero heap allocations: writes directly into `out`.
+ */
+export function solveJetSwatLeap(
+  origin: THREE.Vector3,
+  jetPos: THREE.Vector3,
+  jetVel: THREE.Vector3,
+  opts: JetSwatOptions,
+  out: JetSwatSolution,
+): boolean {
+  const steps = 24;
+  const minT = opts.windupDuration + opts.minAirDuration * 0.5;
+  const maxT = opts.windupDuration + opts.maxAirDuration * 0.5;
+  const dt = (maxT - minT) / steps;
+
+  let bestScore = Infinity;
+  let bestTime = -1;
+  let bestIx = 0;
+  let bestIy = 0;
+  let bestIz = 0;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = minT + dt * i;
+    const ix = jetPos.x + jetVel.x * t;
+    const iy = jetPos.y + jetVel.y * t;
+    const iz = jetPos.z + jetVel.z * t;
+
+    const alt = iy - origin.y;
+    if (alt < opts.minAltitude || alt > opts.maxClawAltitude) continue;
+
+    const dx = ix - origin.x;
+    const dz = iz - origin.z;
+    const horiz = Math.hypot(dx, dz);
+    if (horiz > opts.maxApexHorizDist) continue;
+
+    // Prefer close horizontal apex intercepts and crisp mid-range leap times (~0.65-0.95 s total)
+    const airDur = (t - opts.windupDuration) * 2;
+    const score = horiz + Math.abs(airDur - 0.88) * 10 + Math.max(0, alt - 18) * 0.7;
+    if (score < bestScore) {
+      bestScore = score;
+      bestTime = t;
+      bestIx = ix;
+      bestIy = iy;
+      bestIz = iz;
+    }
+  }
+
+  if (bestTime < 0) {
+    out.feasible = false;
+    out.interceptTime = 0;
+    out.airDuration = 0;
+    out.peakY = 0;
+    out.intercept.copy(jetPos);
+    out.landing.copy(origin);
+    return false;
+  }
+
+  const airDuration = Math.max(opts.minAirDuration, Math.min(opts.maxAirDuration, (bestTime - opts.windupDuration) * 2));
+  const dx = bestIx - origin.x;
+  const dz = bestIz - origin.z;
+  let landDx = dx * 2;
+  let landDz = dz * 2;
+  const landDist = Math.hypot(landDx, landDz);
+  if (landDist > opts.maxLandingDist && landDist > 1e-4) {
+    const s = opts.maxLandingDist / landDist;
+    landDx *= s;
+    landDz *= s;
+  }
+
+  const peakY = Math.max(5.2, Math.min(opts.maxClawAltitude - opts.clawHeightOffset, bestIy - origin.y - opts.clawHeightOffset));
+
+  out.feasible = true;
+  out.interceptTime = bestTime;
+  out.airDuration = airDuration;
+  out.peakY = peakY;
+  out.intercept.set(bestIx, bestIy, bestIz);
+  out.landing.set(origin.x + landDx, origin.y, origin.z + landDz);
+  return true;
+}
+

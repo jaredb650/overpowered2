@@ -1358,6 +1358,33 @@ export class Gore implements GoreSystem {
     return thrown;
   }
 
+  /** Copies the world position of the nearest non-sinking corpse/ragdoll within `maxDist` of `origin` into `out`. */
+  nearestCorpse(origin: THREE.Vector3, maxDist: number, out: THREE.Vector3): boolean {
+    let bestD2 = maxDist * maxDist;
+    let found = false;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i]!;
+      if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
+      const d2 = b.rag.center.distanceToSquared(origin);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        out.copy(b.rag.center);
+        found = true;
+      }
+    }
+    for (let i = 0; i < this.farBodies.length; i++) {
+      const f = this.farBodies[i]!;
+      if (f.sinking >= 0) continue;
+      const d2 = f.rag.center.distanceToSquared(origin);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        out.copy(f.rag.center);
+        found = true;
+      }
+    }
+    return found;
+  }
+
   /** Metres from `origin` to `at` if it lies in the cone (or within `near`), else -1. */
   private inCone(at: THREE.Vector3, origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, near: number): number {
     const x = at.x - origin.x;

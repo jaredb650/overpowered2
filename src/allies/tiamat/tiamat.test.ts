@@ -22,18 +22,28 @@ import { profileOf } from '../../enemies/reactions';
 import { activeRedBeamCount } from '../../fx/recipes/redBeam';
 import { ModelMaterials } from '../../progression/modelkit';
 import { AIM, angleBetween, TIMING, wrapPi } from './anim';
-import { CAR_THROW_ARC_OPTS, solveLeadIntercept, solveThrownVehicleArc } from './ballistics';
+import {
+  CAR_THROW_ARC_OPTS,
+  JET_SWAT_OPTS,
+  solveJetSwatLeap,
+  solveLeadIntercept,
+  solveThrownVehicleArc,
+  type JetSwatSolution,
+} from './ballistics';
 import {
   isStationaryTiamatAction,
   TiamatAlly,
   TIAMAT_STATS,
+  type LiveRocketLike,
   type TiamatAction,
   type TiamatJetTarget,
 } from './controller';
 import { TIAMAT_COMBAT_LINES, TiamatLinePicker, type TiamatLineKind, type TiamatSubject } from './lines';
 import { TiamatModel, type TiamatClawAction, type TiamatPoseInput } from './model';
+import { DEFAULT_TIAMAT_RAGE_CONFIG, TiamatRageState } from './rage';
 import { buildTiamatShield, isIncomingBlockedByShield, updateTiamatShield } from './shield';
-import { TiamatThreatTracker } from './threat';
+import { tiamatSubjectOfVehicleKind } from './subjects';
+import { subjectForEnemyId, subjectForVehicleKind, TiamatThreatTracker } from './threat';
 
 function makeMaterials(scene: THREE.Scene): ModelMaterials {
   const ctx = {
@@ -47,6 +57,7 @@ function makeMaterials(scene: THREE.Scene): ModelMaterials {
 
 interface FakeEnemy {
   uid: number;
+  id: string;
   alive: boolean;
   health: number;
   isBoss: boolean;
@@ -71,8 +82,10 @@ function makeEnemy(uid: number, x: number, z: number, opts?: Partial<FakeEnemy>)
   const pos = new THREE.Vector3(x, 0, z);
   const root = new THREE.Group();
   root.position.copy(pos);
+  const id = opts?.id ?? opts?.def?.id ?? 'trooper';
   return {
     uid,
+    id,
     alive: true,
     health: 120,
     maxHealth: 120,
@@ -89,7 +102,7 @@ function makeEnemy(uid: number, x: number, z: number, opts?: Partial<FakeEnemy>)
     position: pos,
     velocity: new THREE.Vector3(),
     push: new THREE.Vector3(),
-    def: { id: 'trooper' },
+    def: { id },
     char: { root },
     ...opts,
   };
@@ -133,6 +146,17 @@ function makeTiamatHarness() {
   }> = [];
   const registeredTargets = new Set<unknown>();
   const outpostSoldiers: Array<{ e: { id: string; position: THREE.Vector3 }; foe: Foe | null }> = [];
+  const liveRockets: LiveRocketLike[] = [];
+  const spawnedProjectiles: Array<{
+    origin: THREE.Vector3;
+    velocity: THREE.Vector3;
+    kind: string;
+    team: string;
+    source: string;
+    damage: number;
+  }> = [];
+  const corpses: THREE.Vector3[] = [];
+  const punts: Array<{ origin: THREE.Vector3; dir: THREE.Vector3 }> = [];
   const alliesHost: {
     extraFoeProvider: ((soldier: Soldier) => Foe | null) | null;
     shootableProvider: ((origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => {
@@ -144,10 +168,12 @@ function makeTiamatHarness() {
       hit: (damage: number, point: THREE.Vector3, dir: THREE.Vector3, source: string, headshot: boolean) => void;
     } | null) | null;
     blastReceiver: ((center: THREE.Vector3, radius: number, damage: number, source: string) => void) | null;
+    interceptRocket: ((p: LiveRocketLike) => boolean) | null;
   } = {
     extraFoeProvider: null,
     shootableProvider: null,
     blastReceiver: null,
+    interceptRocket: null,
   };
 
   const time = { elapsed: 0, dt: 1 / 60, playerDt: 1 / 60 };
@@ -221,9 +247,57 @@ function makeTiamatHarness() {
       arc: vi.fn(),
       inhale: vi.fn(),
     },
+    gore: {
+      nearestCorpse: (origin: THREE.Vector3, maxDist: number, out: THREE.Vector3) => {
+        let bestD2 = maxDist * maxDist;
+        let found = false;
+        for (const c of corpses) {
+          const d2 = c.distanceToSquared(origin);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            out.copy(c);
+            found = true;
+          }
+        }
+        return found;
+      },
+      punt: vi.fn((origin: THREE.Vector3, dir: THREE.Vector3) => {
+        punts.push({ origin: origin.clone(), dir: dir.clone() });
+        return corpses.length > 0 ? 1 : 0;
+      }),
+    },
     combat: {
       explode: vi.fn((at: THREE.Vector3, spec: { source: string; selfDamage?: number; kind?: string }) => {
         blasts.push({ at: at.clone(), source: spec.source, selfDamage: spec.selfDamage ?? 1, kind: spec.kind });
+      }),
+      projectiles: {
+        active: liveRockets,
+        consumeProjectile: (p: LiveRocketLike) => {
+          const idx = liveRockets.indexOf(p);
+          if (idx >= 0) {
+            liveRockets.splice(idx, 1);
+            p.live = false;
+            return true;
+          }
+          return false;
+        },
+      },
+      spawnProjectile: vi.fn((spec: {
+        origin: THREE.Vector3;
+        velocity: THREE.Vector3;
+        kind: string;
+        team: string;
+        source: string;
+        damage: number;
+      }) => {
+        spawnedProjectiles.push({
+          origin: spec.origin.clone(),
+          velocity: spec.velocity.clone(),
+          kind: spec.kind,
+          team: spec.team,
+          source: spec.source,
+          damage: spec.damage,
+        });
       }),
     },
     enemies: {
@@ -278,6 +352,7 @@ function makeTiamatHarness() {
         },
         registerFriendlyTarget: (t: unknown) => registeredTargets.add(t),
         unregisterFriendlyTarget: (t: unknown) => registeredTargets.delete(t),
+        cancelFriendlyBlastNear: vi.fn(() => false),
       },
     },
   } as unknown as Ctx;
@@ -302,6 +377,10 @@ function makeTiamatHarness() {
     alliesHost,
     outpostSoldiers,
     commsLines,
+    liveRockets,
+    spawnedProjectiles,
+    corpses,
+    punts,
     step: (tiamat: TiamatAlly, seconds: number, dt = 0.04) => {
       const steps = Math.ceil(seconds / dt);
       for (let i = 0; i < steps; i++) {
@@ -1865,4 +1944,549 @@ describe('TIAMAT Threat Awareness, Siege Shield, Anti-Air Car Throws, Anti-Jet &
     tiamat.dispose();
   });
 });
+
+describe('TIAMAT Upgrades (rockets, rage, jet swat, head track, idle antics, voice, scutum)', () => {
+  it('blocks incoming enemy rockets with the raised shield and barks rocket_block', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0); // facing +Z
+    tiamat.rocketCatchChance = 0; // force shield block
+    const startHp = tiamat.health;
+
+    // Enemy rocketeer fires a visible rocket straight at TIAMAT from +Z
+    const rocketeer = makeEnemy(101, 0, 22, { def: { id: 'rocketeer' } });
+    h.alive.push(rocketeer);
+    const rocket: LiveRocketLike = {
+      live: true,
+      serial: 1001,
+      kind: 'rocket',
+      team: 'enemy',
+      source: 'rocketeer_rpg',
+      damage: 140,
+      position: new THREE.Vector3(0, 2.2, 11),
+      velocity: new THREE.Vector3(0, 0, -28),
+    };
+    h.liveRockets.push(rocket);
+
+    const dt = 1 / 60;
+    for (let i = 0; i < 40 && rocket.live; i++) {
+      rocket.position.addScaledVector(rocket.velocity, dt);
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+
+    expect(rocket.live).toBe(false);
+    expect(tiamat.rocketStats.blocked).toBeGreaterThanOrEqual(1);
+    expect(tiamat.health).toBe(startHp);
+    expect(barks.some(b => b.kind === 'rocket_block' && b.subject === 'rocketeer')).toBe(true);
+
+    tiamat.dispose();
+  });
+
+  it('catches an incoming enemy rocket mid-air, holds it, and throws it back with rocket_catch & rocket_return', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0); // facing +Z
+    tiamat.rocketCatchChance = 1; // force claw catch
+
+    const rocketeer = makeEnemy(102, 0, 26, { def: { id: 'rocketeer' } });
+    h.alive.push(rocketeer);
+
+    const rocket: LiveRocketLike = {
+      live: true,
+      serial: 1002,
+      kind: 'rocket',
+      team: 'enemy',
+      source: 'rocketeer_rpg',
+      damage: 140,
+      position: new THREE.Vector3(0, 2.3, 6.5),
+      velocity: new THREE.Vector3(0, 0, -24),
+    };
+    h.liveRockets.push(rocket);
+
+    const dt = 1 / 60;
+    let sawHeldRocket = false;
+    let sawCatchAction = false;
+    let sawReturnAction = false;
+    for (let i = 0; i < 140; i++) {
+      if (rocket.live) rocket.position.addScaledVector(rocket.velocity, dt);
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+      const act = (tiamat as unknown as { action: TiamatAction }).action;
+      if (act === 'rocket_catch') sawCatchAction = true;
+      if (act === 'rocket_return') sawReturnAction = true;
+      if (tiamat.model.root.getObjectByName('tiamat_held_rocket')?.visible) {
+        sawHeldRocket = true;
+      }
+      if (tiamat.rocketStats.returned >= 1) break;
+    }
+
+    expect(rocket.live).toBe(false);
+    expect(sawCatchAction).toBe(true);
+    expect(sawReturnAction).toBe(true);
+    expect(sawHeldRocket).toBe(true);
+    expect(tiamat.rocketStats.caught).toBeGreaterThanOrEqual(1);
+    expect(tiamat.rocketStats.returned).toBeGreaterThanOrEqual(1);
+    expect(barks.some(b => b.kind === 'rocket_catch' && b.subject === 'rocketeer')).toBe(true);
+    expect(barks.some(b => b.kind === 'rocket_return' && b.subject === 'rocketeer')).toBe(true);
+
+    const retProj = h.spawnedProjectiles.find(p => p.source === 'ally_tiamat_rocket_return');
+    expect(retProj).toBeDefined();
+    expect(retProj!.team).toBe('player');
+    expect(retProj!.velocity.z).toBeGreaterThan(20); // hurled back toward +Z rocketeer
+
+    tiamat.dispose();
+  });
+
+  it('catches player-fired rockets headed at him and throws them at an enemy (subject player, never back at player)', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    // Player stands at -Z, enemy stands at +Z
+    h.ctx.player.position.set(0, 0, -14);
+    h.ctx.player.eye.set(0, 1.7, -14);
+    const enemy = makeEnemy(103, 0, 28, { def: { id: 'trooper' } });
+    h.alive.push(enemy);
+
+    // Player rocket flying from -Z toward TIAMAT
+    const pRocket: LiveRocketLike = {
+      live: true,
+      serial: 1003,
+      kind: 'rocket',
+      team: 'player',
+      source: 'rpg',
+      damage: 220,
+      position: new THREE.Vector3(0, 2.2, -3.5),
+      velocity: new THREE.Vector3(0, 0, 32),
+    };
+    const caught = h.alliesHost.interceptRocket!(pRocket);
+    expect(caught).toBe(true);
+    expect(pRocket.live).toBe(false);
+    expect(tiamat.rocketStats.playerCaught).toBe(1);
+    expect(barks.some(b => b.kind === 'rocket_catch' && b.subject === 'player')).toBe(true);
+
+    const dt = 1 / 60;
+    for (let i = 0; i < 120 && tiamat.rocketStats.returned === 0; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+
+    expect(tiamat.rocketStats.returned).toBe(1);
+    expect(barks.some(b => b.kind === 'rocket_return' && b.subject === 'player')).toBe(true);
+    const retProj = h.spawnedProjectiles.find(p => p.source === 'ally_tiamat_rocket_return');
+    expect(retProj).toBeDefined();
+    // Returned toward +Z enemy, NEVER toward -Z player
+    expect(retProj!.velocity.z).toBeGreaterThan(20);
+
+    tiamat.dispose();
+  });
+
+  it('TiamatRageState handles enter/exit hysteresis and Boss Phase-2 permanent lock cleanly', () => {
+    const allyRage = new TiamatRageState(DEFAULT_TIAMAT_RAGE_CONFIG);
+    expect(allyRage.active).toBe(false);
+    expect(allyRage.moveSpeedMult).toBe(1);
+
+    // 31% HP -> stays calm
+    expect(allyRage.step(0.31, 0.1, 1.0).entered).toBe(false);
+    expect(allyRage.active).toBe(false);
+
+    // 30% HP -> enters rage once
+    const entered = allyRage.step(0.30, 0.25, 2.0);
+    expect(entered.entered).toBe(true);
+    expect(allyRage.active).toBe(true);
+    expect(allyRage.entries).toBe(1);
+    expect(allyRage.moveSpeedMult).toBeGreaterThan(1.1);
+    expect(allyRage.cooldownTickMult).toBeGreaterThan(1.2);
+    expect(allyRage.heavyRecoveryMult).toBeLessThan(0.8);
+    expect(allyRage.intensity).toBeGreaterThan(0.4);
+
+    // 40% HP (between 30% and 45%) -> hysteresis keeps rage active
+    expect(allyRage.step(0.40, 0.25, 3.0).exited).toBe(false);
+    expect(allyRage.active).toBe(true);
+
+    // 46% HP -> exits rage cleanly
+    expect(allyRage.step(0.46, 0.25, 4.0).exited).toBe(true);
+    expect(allyRage.active).toBe(false);
+
+    // Boss Phase 2 preset: exitFraction > 1 locks rage permanently once entered
+    const bossPhase2 = new TiamatRageState({ ...DEFAULT_TIAMAT_RAGE_CONFIG, exitFraction: 1.1 });
+    expect(bossPhase2.step(0.28, 0.1, 10.0).entered).toBe(true);
+    expect(bossPhase2.step(1.0, 0.1, 11.0).exited).toBe(false);
+    expect(bossPhase2.active).toBe(true);
+  });
+
+  it('enters low-health rage on controller, barks rage once, boosts glow, and ticks cooldowns faster', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    const dt = 1 / 60;
+    h.ctx.time.elapsed += dt;
+    tiamat.update(dt);
+    const modelAny = tiamat.model as unknown as {
+      eyeFlareMat: THREE.MeshBasicMaterial;
+      furnaceMat: THREE.MeshBasicMaterial;
+      furnaceGroup: THREE.Group;
+    };
+    const calmEyeR = modelAny.eyeFlareMat.color.r;
+
+    // Drop HP below 30% (accounting for TIAMAT's 0.65 body armor mitigation)
+    tiamat.takeDamage(tiamat.maxHealth * 1.15, new THREE.Vector3(0, 2, 10), 'tank_gun');
+    expect(tiamat.health / tiamat.maxHealth).toBeLessThanOrEqual(0.30);
+
+    // Seed a cooldown to verify accelerated tick rate
+    const tAny = tiamat as unknown as { eyebeamCooldown: number };
+    tAny.eyebeamCooldown = 10;
+    for (let i = 0; i < 60; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+
+    expect(tiamat.rageStatus.active).toBe(true);
+    expect(tiamat.rageStatus.intensity).toBeGreaterThan(0.8);
+    expect(barks.filter(b => b.kind === 'rage').length).toBe(1);
+    expect(modelAny.eyeFlareMat.color.r).toBeGreaterThan(calmEyeR + 0.8);
+    expect(modelAny.furnaceGroup.visible).toBe(true);
+    expect(modelAny.furnaceMat.color.r).toBeGreaterThan(2.5);
+    // 1 second of rage ticks ~1.48 s off cooldown (so < 8.7 s left vs 9.0 s calm)
+    expect(tAny.eyebeamCooldown).toBeLessThan(8.7);
+
+    // Heal past 45% -> leaves rage
+    tiamat.health = tiamat.maxHealth * 0.60;
+    h.ctx.time.elapsed += dt;
+    tiamat.update(dt);
+    expect(tiamat.rageStatus.active).toBe(false);
+
+    tiamat.dispose();
+  });
+
+  it('solves low-pass jet swat leaps and claws an enemy jet out of the sky (plus jet_swat_miss on miss)', () => {
+    // 1. Pure solver checks
+    const sol: JetSwatSolution = {
+      feasible: false,
+      interceptTime: 0,
+      airDuration: 0,
+      peakY: 0,
+      intercept: new THREE.Vector3(),
+      landing: new THREE.Vector3(),
+    };
+    const ok = solveJetSwatLeap(
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-42, 13.5, 10),
+      new THREE.Vector3(38, 0, 0),
+      JET_SWAT_OPTS,
+      sol,
+    );
+    expect(ok).toBe(true);
+    expect(sol.feasible).toBe(true);
+    expect(sol.peakY).toBeGreaterThan(8);
+
+    // Too high (65 m altitude) -> infeasible
+    const tooHigh = solveJetSwatLeap(
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-40, 65, 10),
+      new THREE.Vector3(40, 0, 0),
+      JET_SWAT_OPTS,
+      sol,
+    );
+    expect(tooHigh).toBe(false);
+
+    // 2. Full controller autonomous jet swat hit
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    let jetHp = 600;
+    const lowJet: TiamatJetTarget = {
+      alive: true,
+      team: 'enemy',
+      position: new THREE.Vector3(-40, 12.5, 9),
+      velocity: new THREE.Vector3(38, 0, 0),
+      applyDamage(amount: number) {
+        jetHp -= amount;
+        if (jetHp <= 0) (this as { alive: boolean }).alive = false;
+      },
+    };
+    h.extras.push(lowJet);
+
+    const dt = 1 / 60;
+    for (let i = 0; i < 180 && lowJet.alive; i++) {
+      lowJet.position.addScaledVector(lowJet.velocity, dt);
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+
+    expect(tiamat.jetSwatStats.attempts).toBeGreaterThanOrEqual(1);
+    expect(tiamat.jetSwatStats.hits).toBeGreaterThanOrEqual(1);
+    expect(lowJet.alive).toBe(false);
+    expect(barks.some(b => b.kind === 'jet_swat' && b.subject === 'jet')).toBe(true);
+
+    // 3. Jet suddenly veers out of reach mid-leap -> lands with jet_swat_miss
+    for (let i = 0; i < 120; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    const dodgyJet: TiamatJetTarget = {
+      alive: true,
+      team: 'enemy',
+      position: new THREE.Vector3(tiamat.position.x - 40, 12.5, tiamat.position.z + 9),
+      velocity: new THREE.Vector3(38, 0, 0),
+      applyDamage() {},
+    };
+    h.extras.length = 0;
+    h.extras.push(dodgyJet);
+    const launched = tiamat.triggerJetSwat(dodgyJet, true);
+    expect(launched).toBe(true);
+    // Jet climbs away out of claw range
+    dodgyJet.position.y = 85;
+    for (let i = 0; i < 180 && tiamat.jetSwatStats.misses === 0; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    expect(tiamat.jetSwatStats.misses).toBeGreaterThanOrEqual(1);
+    expect(barks.some(b => b.kind === 'jet_swat_miss' && b.subject === 'jet')).toBe(true);
+
+    tiamat.dispose();
+  });
+
+  it('tracks attack targets and radio.talkLookPoint() with head & eyes without aiming weapons at player', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0); // facing +Z
+    // Keep player close by so TIAMAT stays facing +Z instead of walking to follow
+    h.ctx.player.position.set(0, 0, 5);
+    h.ctx.player.eye.set(0, 1.7, 5);
+
+    // Player stands off to TIAMAT's left (+X, +Z) and talks to him
+    const talkPt = new THREE.Vector3(8, 1.8, 5);
+    tiamat.radio.talkLookPoint = () => talkPt;
+
+    const dt = 1 / 60;
+    for (let i = 0; i < 45; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    // Head turned positively toward +X player
+    expect(tiamat.model.headLookYaw).toBeGreaterThan(0.35);
+    expect((tiamat as unknown as { poseInput: TiamatPoseInput }).poseInput.talkLook).toBe(true);
+    expect((tiamat as unknown as { poseInput: TiamatPoseInput }).poseInput.aimPoint).toBeNull();
+
+    // When mid-attack (eyebeam_charge) on an enemy to his right (-X), head tracks the enemy, ignoring talkLookPoint
+    const enemy = makeEnemy(104, -14, 18, { def: { id: 'trooper' } });
+    h.alive.push(enemy);
+    const tAny = tiamat as unknown as {
+      action: TiamatAction;
+      beamTargetCurr: THREE.Vector3;
+      actionTimer: number;
+      poseInput: TiamatPoseInput;
+    };
+    tAny.action = 'eyebeam_charge';
+    tAny.actionTimer = 0.2;
+    tAny.beamTargetCurr.copy(enemy.position);
+
+    let minHeadYaw = Infinity;
+    for (let i = 0; i < 30; i++) {
+      tAny.action = 'eyebeam_charge';
+      tAny.actionTimer = 0.2;
+      tAny.beamTargetCurr.set(-14, 1.4, 18);
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+      if (tiamat.model.headLookYaw < minHeadYaw) minHeadYaw = tiamat.model.headLookYaw;
+    }
+    expect(tAny.poseInput.talkLook).toBe(false);
+    expect(minHeadYaw).toBeLessThan(-0.2);
+
+    tiamat.dispose();
+  });
+
+  it('performs between-waves idle antics (sit, kick corpse, clean claw), barks, respects follow bounds, and breaks off on threat', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    h.ctx.player.position.set(0, 0, -6);
+
+    // 1. Sit on a nearby wreck
+    const wreckRoot = new THREE.Group();
+    wreckRoot.position.set(4, 0, 3);
+    h.wrecks.push({
+      root: wreckRoot,
+      halfWidth: 1.4,
+      halfLength: 2.2,
+      toss: vi.fn(),
+    });
+    expect(tiamat.triggerIdleAntic('sit', true)).toBe(true);
+    const dt = 1 / 60;
+    for (let i = 0; i < 150 && (tiamat as unknown as { action: TiamatAction }).action !== 'idle_sit'; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    expect((tiamat as unknown as { action: TiamatAction }).action).toBe('idle_sit');
+    expect(barks.some(b => b.kind === 'idle_sit')).toBe(true);
+
+    // Breaking off immediately when a hostile appears
+    const foe = makeEnemy(105, 0, 20, { def: { id: 'trooper' } });
+    h.alive.push(foe);
+    h.ctx.time.elapsed += dt;
+    tiamat.update(dt);
+    expect((tiamat as unknown as { action: TiamatAction }).action).not.toBe('idle_sit');
+
+    // Clear enemy for kick test
+    h.alive.length = 0;
+
+    // 2. Kick a nearby corpse -> calls gore.punt and barks idle_kick
+    h.corpses.push(new THREE.Vector3(tiamat.position.x + 2.5, 0, tiamat.position.z + 2.5));
+    expect(tiamat.triggerIdleAntic('kick', true)).toBe(true);
+    for (let i = 0; i < 180 && h.punts.length === 0; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    expect(h.punts.length).toBeGreaterThanOrEqual(1);
+    expect(barks.some(b => b.kind === 'idle_kick')).toBe(true);
+
+    // 3. Clean claw -> barks idle_clean and breaks off if player runs away past followResumeDist
+    expect(tiamat.triggerIdleAntic('clean', true)).toBe(true);
+    h.ctx.time.elapsed += dt;
+    tiamat.update(dt);
+    expect((tiamat as unknown as { action: TiamatAction }).action).toBe('idle_clean');
+    expect(barks.some(b => b.kind === 'idle_clean')).toBe(true);
+
+    // Move followed player far away -> TIAMAT breaks off idle_clean immediately to follow
+    h.ctx.player.position.set(0, 0, -40);
+    h.ctx.time.elapsed += dt;
+    tiamat.update(dt);
+    expect((tiamat as unknown as { action: TiamatAction }).action).not.toBe('idle_clean');
+
+    // Also verify far-away corpse outside player follow leash is NOT picked
+    h.corpses.length = 0;
+    h.corpses.push(new THREE.Vector3(tiamat.position.x + 10, 0, tiamat.position.z + 10));
+    h.ctx.player.position.set(tiamat.position.x, 0, tiamat.position.z - 12);
+    expect(tiamat.triggerIdleAntic('kick', false)).toBe(false);
+
+    tiamat.dispose();
+  });
+
+  it('wires radio.healthShare, passes TiamatSubject on throw/kill/melee/eyebeam, and shares threat->subjects mapping', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    const barks: Array<{ kind: TiamatLineKind; subject?: TiamatSubject }> = [];
+    const origBark = tiamat.radio.bark.bind(tiamat.radio);
+    tiamat.radio.bark = vi.fn((kind, origin, force, subject) => {
+      barks.push({ kind, subject });
+      return origBark(kind, origin, force, subject);
+    });
+
+    tiamat.deploy(new THREE.Vector3(0, 0, 0), 0);
+    expect(typeof tiamat.radio.healthShare).toBe('function');
+    expect(tiamat.radio.healthShare!()).toBeCloseTo(1, 3);
+    tiamat.health = tiamat.maxHealth * 0.5;
+    expect(tiamat.radio.healthShare!()).toBeCloseTo(0.5, 3);
+
+    // Unified subject mapping between threat.ts and subjects.ts
+    expect(subjectForVehicleKind('tank')).toBe(tiamatSubjectOfVehicleKind('tank'));
+    expect(subjectForVehicleKind('chopper')).toBe(tiamatSubjectOfVehicleKind('chopper'));
+    expect(subjectForVehicleKind('humvee')).toBe(tiamatSubjectOfVehicleKind('humvee'));
+    expect(subjectForEnemyId('rocketeer')).toBe('rocketeer');
+    expect(subjectForEnemyId('brute')).toBe('gunner');
+
+    // Verify melee & kill pass subjects (brute -> 'gunner')
+    const brute = makeEnemy(106, 0, 4.0, { health: 50, def: { id: 'brute' } });
+    h.alive.push(brute);
+    const dt = 1 / 60;
+    for (let i = 0; i < 60 && brute.alive; i++) {
+      h.ctx.time.elapsed += dt;
+      tiamat.update(dt);
+    }
+    expect(barks.some(b => (b.kind === 'melee' || b.kind === 'kill') && b.subject === 'gunner')).toBe(true);
+
+    tiamat.dispose();
+  });
+
+  it('builds a curved Roman scutum with genuine cylindrical curvature, umbo, crimson field, and thin inset glow lines', () => {
+    const scene = new THREE.Scene();
+    const materials = makeMaterials(scene);
+    const gearMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+    const rig = buildTiamatShield(materials, gearMat);
+
+    updateTiamatShield(rig, 0, 0, 0, 0);
+    const stowedBox = new THREE.Box3().setFromObject(rig.root);
+    const stowedSize = stowedBox.getSize(new THREE.Vector3());
+
+    updateTiamatShield(rig, 1, 0.35, 1, 0);
+    rig.root.updateMatrixWorld(true);
+    const deployedBox = new THREE.Box3().setFromObject(rig.root);
+    const deployedSize = deployedBox.getSize(new THREE.Vector3());
+
+    // Deployed scutum expands tall (~2.2m) & wide (~1.4m) with genuine barrel depth (>0.32m)
+    expect(deployedSize.y).toBeGreaterThan(stowedSize.y * 1.6);
+    expect(deployedSize.x).toBeGreaterThan(1.25);
+    expect(deployedSize.z).toBeGreaterThan(0.32);
+
+    // Verify real cylindrical curvature on the deployed scutum:
+    // outer front vertices at center (|x| < 0.12) sit measurably further +Z than flank wing outer edges (|x| > 0.55)
+    let centerMaxZ = -Infinity;
+    let wingMaxZ = -Infinity;
+    let totalVerts = 0;
+    const v = new THREE.Vector3();
+    rig.carriage.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const pos = m.geometry.getAttribute('position');
+      if (!pos) return;
+      totalVerts += pos.count;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        // Carriage local Z: approximate via world transform relative to carriage origin
+        rig.carriage.worldToLocal(v);
+        if (Math.abs(v.x) < 0.12) centerMaxZ = Math.max(centerMaxZ, v.z);
+        if (Math.abs(v.x) > 0.55) wingMaxZ = Math.max(wingMaxZ, v.z);
+      }
+    });
+    expect(totalVerts).toBeGreaterThan(1500);
+    expect(centerMaxZ - wingMaxZ).toBeGreaterThan(0.22);
+
+    rig.dispose();
+    gearMat.dispose();
+  });
+});
+
 

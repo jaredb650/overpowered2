@@ -759,10 +759,15 @@ export class Projectiles {
     // Rockets cast once out to `limit + ON_COURSE`: a hit within `limit` is direct contact, and any hit beyond `limit`
     // means the rocket is still on course so the proximity fuse holds off.
     const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit);
-    if (p.team === 'player' && !p.cosmetic) {
+    if (p.team === 'player' && !p.cosmetic && p.source !== 'ally_tiamat_rocket_return') {
       const allyMaxDist = hit && hit.distance <= limit ? hit.distance : limit;
       const allyHit = c.allies?.shootableProvider?.(p.position, dir, allyMaxDist) ?? null;
       if (allyHit) {
+        // Give TIAMAT first refusal to catch an incoming player rocket cleanly out of the air before it detonates on him.
+        if (isRocket && (c.allies as unknown as { interceptRocket?: (proj: Projectile) => boolean } | undefined)?.interceptRocket?.(p)) {
+          p.live = false;
+          return true;
+        }
         p.position.copy(allyHit.point);
         allyHit.hit(p.damage, allyHit.point, dir, p.source, allyHit.headshot);
         c.hud.hitMarker(
@@ -1594,6 +1599,14 @@ export class Projectiles {
     p.live = false;
     const at = this.live.indexOf(p);
     if (at >= 0) this.retire(at);
+  }
+
+  /** Removes a live projectile from flight without detonating it (e.g. TIAMAT catching or blocking an incoming rocket). */
+  consumeProjectile(p: Projectile): boolean {
+    const at = this.live.indexOf(p);
+    if (at < 0) return false;
+    this.retire(at);
+    return true;
   }
 
   /**
