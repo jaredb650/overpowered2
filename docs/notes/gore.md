@@ -1225,6 +1225,79 @@ and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus
   `src/gore/phosphorus.test.ts` (specks from the id, the same every time, on the skin; the look; corpse and cut limb; the
   caps; the switch), `src/frame/shoulders/mortar.test.ts` (the mortar marks it). Pictures: `tools/scripts/wp-burn.mjs`.
 
+## Burnt away (gore overhaul 2, stage 3a, 2026-12-02)
+
+**Switch: `?burnaway=0`** (`DevFlags.burnAway`) is the burn of stage 3b: a crust on the skin, no holes in it, the helmet
+on, red round a hole in a burnt body, soot and no grease on the floor. The owner: burning changes the silhouette (flesh
+burns away, the body shrinks and blackens, bone shows, charred muscle still on the bone, never a clean skeleton under
+floating burnt cloth); a direct napalm or flamethrower hit "burns them up"; once the helmet or balaclava burns away the
+face shows, the mask melted into it or a burnt skull with bared teeth; disturbing, not ashy. Files: `src/gore/burnBody.ts`
+(what drives it), a few lines in `src/gore/fire.ts`, the skin's layer (`characters/anatomy/glsl.ts`, `material.ts`,
+`interior.ts`, `backing.ts`, `Character.ts`; docs/notes/characters.md "The layer under the skin"), the floor
+(`render/ScorchMap.ts`, the `grease` decal).
+
+- **The skin burns off for real** (`BurnAwayTuning`). Each frame of a body's fire, `FireField.burnAway` drives
+  `Character.setBurnOpen` from what this screen already knows. Alive: up to 0.4 as he cooks through (`aliveOpen`: the fire
+  rules' share cooked, `burnCooked`, or on a co-op guest's copy its own seconds alight against the rules' times; nothing
+  under 0.12 of it), then 0.05 more a second he burns on, at most 0.5: holes where the fire caught. Dead: on from there to
+  0.55 (died barely cooked) up to 0.94 (burnt through: every death by napalm, the flamethrower or the fire rules), most of
+  the way by 80% of the corpse's burning (5 to 8 s) (`corpseOpen`). The skin and clothes go in holes and the stage 1
+  skinny charred body shows: shrunken charred muscle, ribs, skull, bones. Plate stays, sooted. It never closes again.
+- **Several places it caught** (burn points, `EXTRA_BURN`). Besides where it first caught, every 0.3 to 0.65 s while
+  flames are on the body (`pointEvery`) it catches somewhere new on its skin (`pointOn`, weighted by skin), up to 3 more
+  places at least 28 cm from the others (`BURN_PLAIN`, `BURN_POINT_GAP`); a flamethrower's bites that land elsewhere on him
+  add theirs the same way (`setBurnOrigin` after the first). Each opens on a clock of its own from when it caught and
+  catches up by 70% of what was left (`BURN_POINT_CATCH`), its holes spreading over half the fire's reach
+  (`BURN_POINT_LOCAL`): holes eat in from several places at once, not one front walking across him.
+- **White phosphorus specks** (stage 3c's `gore.fire.specks`). The 3 biggest specks on a WP-burning body each eat a hole of
+  their own (`setBurnSpeck`), whatever the rest of the body is doing: 1.6 times the speck's size the moment it catches, 5.5
+  times 2.6 s later (`speckHole`, at most 14 cm), down to the bone and never through (`SPECK_DEEPEST` 0.86), ragged.
+- **The face.** When a man first catches, `EnemyManager.burnLook` sets his burnt face from his id
+  (`setBurntFace(burntFaceFor(uid))`): half the skull with bared teeth, half the mask melted into the face, the same on every
+  screen. His headgear (a Trooper's helmet with its goggles is one prop on the head) goes soft as the fire opens the top of
+  his head: from 0.04 of burn-open there to 0.32 (`meltOf`, read at the brow, `fireOpenOver`) it sinks 2.2 cm, slumps
+  forward 0.14 rad and spreads (wider 5%, lower 12%: `meltHeadgear`), charred with the rest of his kit; once it has gone
+  soft and he is dead it drops off (`shedHeadgear`) and falls to the floor, where it lies until the body is given back
+  (16 at most falling, `BurnAwayField`). With the skull face the face's own gear in the skin (goggles, respirator) burns
+  away with the balaclava above the neck (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays,
+  melted into the face. Only burns do this.
+- **The mid-burn phase** (`material.ts`, `BURN_SURFACE`). Ahead of the char's edge the skin used to scald a glossy salmon
+  red (0.24 red), so a man burning for a second or two went pink all over. Now skin sears dark red going brown (0.115 to
+  0.05 red), mottled, with pale blisters that keep a wet shine, and darker the nearer the char; cloth scorches brown and
+  dull (roughness 0.62 to 0.85).
+- **Shooting or blowing open a charred body.** A hole in a body past the soot line (char 0.35 to 0.55 and over) draws no
+  blood round it and a charred wall and rim (`material.ts`, `wCooked`): before, a burnt chest blown open was a red crater
+  with blood soaked round it. Its pieces were already charred and dry (`chunks.char`, "A burnt body is dry" above); burnt
+  bone keeps charred meat stuck on it in patches and is sootier (`interior.ts`).
+- **The floor.** Under a burnt body, over its soot, a greasy residue (`grease`, a new decal kind, two cells of the sheet:
+  rendered fat and char, dark brown-black, glossy where the fat pooled, with charred crumbs; `decalAtlas.glsl.ts`
+  `greaseMark`), 0.8 of the mark's size (0.9 under a limb); and the floor itself charred (`stampScorchFloor`, 0.75 of the
+  mark's size). **Why the floor scorch drew nothing on the Test Range:** a scorch tile's quad was laid at its floor
+  level's rounded height (`round(y / 0.02) * 0.02`), and the range's floor is at 1 cm, half way between two levels: the
+  quad sat a centimetre over the floor and the decals' own depth test (3 cm plus a little with distance, along the view)
+  threw it away at any shallow angle. A tile is now laid at the height of the floor that was stamped (`ScorchMap.tileFor`).
+  This also fixes the world fire's scorch on floors at odd centimetres. (The dried-blood floor tiles, `BloodMap`, round the
+  same way and may have the same fault; not looked at.)
+- **Co-op.** Nothing new crosses. Burn-open, burn points, the speck holes, the melt and the drop are each screen's own from
+  what it already has: the fire status and its kind, a death by fire, its own seconds alight, the specks from the uid. The
+  face comes from the uid. The burn points' places are each screen's own dice (flamethrower bites: where the bite landed on
+  that screen), so two screens' holes can differ in where they are, not in how burnt the body is.
+- **The cap.** A burnt-open body draws the full inner body only among the nearest 6 opened bodies (stage 2b's
+  `?insides=`), the lighter one past that.
+- **Cost, measured** (2026-12-02, RTX 4090, Test Range at 1440x900 dpr 2, `tools/scripts/fire-bench.mjs`, 480 frames
+  with a GPU sync, new and `?burnaway=0` alternated, the machine shared with other agents). Ten corpses burning and burnt
+  open (`FIRE_CASE=tendead`, 7 s in): 6.13 / 5.84 / 5.28 ms a frame against 4.99 / 5.53 / 5.19, about +0.5 ms, 139 draws
+  against 119 (an inner body and a far wall each). Ten men alight (`ten`): 5.95 / 6.15 against 6.46 / 6.18, no difference.
+  **The owner's M1 laptop is an estimate, not a measurement:** stage 1 put a burnt-open body up close at about 0.35 ms
+  there, so ten close by about 2 to 3.5 ms; the cap of 6 full inner bodies keeps the rest on the lighter one.
+- **Pictures** (`tools/scripts/burnaway-look.mjs` with `tools/sheet.mjs`; cases `napalm`, `fire`, `flame`, `face`
+  (`BA_FACE` 0 skull, 1 mask), `melt`, `shoot`, `floor`; add `&burnaway=0` for before). `burnaway-floor-probe.mjs` stamps
+  one floor scorch on the Test Range and reports the map.
+- **Weak spots.** The ribs from behind read as a cage of separate bars with dark between them, a little clean at a
+  distance. Under the weapon light the soot and the char on the floor read grey-brown, not black (the light is many times
+  the night). The helmet's melt is the prop moved, squashed and tilted, not a deformed mesh. A limb cut off a burning body
+  keeps the burn-open it had and opens no further.
+
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
 
 `FireField` (`gore.fire`) is one list of everything alight or smouldering: the living, corpses, and limbs cut from either. It only
@@ -1354,8 +1427,7 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
 **Under the crust (gore overhaul 2, stage 1, 2026-12-02; `?underskin=0` for a build without it).** The skin can now
 really open on to a charred inner body: `Character.setBurnOpen(0..1)` burns it away in holes spreading from where the
 fire caught, and what shows is shrunken charred muscle on darkened bone, never a clean skeleton
-(`docs/notes/characters.md`, "The layer under the skin"). **Nothing here drives it yet**: `gore/fire.ts` is unchanged, and
-stage 3a is its first caller. Two things did change for a burning body in this stage: a wound in a charred body shows
+(`docs/notes/characters.md`, "The layer under the skin"). Stage 3a drives it ("Burnt away" above). Two things did change for a burning body in this stage: a wound in a charred body shows
 charred flesh and not raw, and the crust no longer has a pale blue line along every split (the rim light was catching
 the splits' bump).
 
@@ -1397,10 +1469,9 @@ every pixel of the clothed body was "bone". All of the below is `DevFlags.burnLo
   `soot` mark, `FireTuning.singe` (2) times the mark's size across (2.4 to 3.2 m for a man), so the darker marks sit on a
   singed patch of floor. One decal slot more a body (4 in the `scorch` ring, was 3); a limb leaves its one mark only. A
   body still alight when it comes to rest, even if its char is not yet past the soot line, also gets soot and not a red
-  pool (`freezeBody`). Tried and dropped: `decals.stampScorchFloor` (the `ScorchMap` floor charring the world fire uses)
-  drew nothing visible on the Test Range, even at 2.5 m and full strength (2026-12-02; its tiles were live), so it is not
-  used here; worth a look by whoever owns `render/`. Not done: a glossy, greasy look to the residue; the decal sheet has
-  no such cell (a new `DecalKind`, a cell in `decalSheet.ts` and a shape in `decalAtlas.glsl.ts`, all in `render/`).
+  pool (`freezeBody`). Tried and dropped then: `decals.stampScorchFloor` (the `ScorchMap` floor charring the world fire uses)
+  drew nothing visible on the Test Range (2026-12-02). Stage 3a found why and fixed it, and added the greasy residue
+  ("Burnt away" above).
 - **Cost, measured** (2026-12-02, RTX 4090, Test Range at 1440x900 dpr 2, `tools/scripts/fire-bench.mjs`, 600 frames, three
   rounds each, nothing else rendering): ten corpses burning, the charred look 7.25 / 7.42 / 7.67 ms a frame (mean), the old
   look (`?burnlook=0`) 7.00 / 7.36 / 7.48, nobody burning 6.54 / 7.27 / 7.48. No difference above run-to-run noise; the same

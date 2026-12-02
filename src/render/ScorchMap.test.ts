@@ -66,6 +66,19 @@ describe('ScorchMap persistent floor charring tiles', () => {
     expect(r.draws).toBe(3);
   });
 
+  it('lays a tile on the floor that was stamped, not at its level\'s rounded height (the Test Range floor is at 1 cm)', () => {
+    const { d } = makeDecals(1);
+    const r = fakeRenderer();
+    // 0.01 is half way between the 0 and 0.02 levels: rounded, the quad sat a centimetre over the floor and the decals'
+    // depth test threw it away at any shallow angle (gore overhaul 2, stage 3a).
+    d.stampScorchFloor(6, 0.01, 6, 1.5, 0.9, false);
+    d.scorchFloor.flush(r);
+    const tileIdx = [...Array(SCORCH_TILES).keys()].find(i => d.scorchFloor.tileAt(i) !== null)!;
+    const slot = d.base('scorchFloor') + tileIdx;
+    const m = d.mesh.instanceMatrix.array as Float32Array;
+    expect(m[slot * 16 + 13]).toBeCloseTo(0.01 + 0.0005, 6);
+  });
+
   it('evicts the least-recently-used tile past the tile limit and resets cleanly on clear()', () => {
     const { d, tick } = makeDecals(0);
     const r = fakeRenderer();

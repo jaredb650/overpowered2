@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, BURN_SHRINK, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { Organ } from './anatomy/build';
-import { BAND_SIDE, type BurntFaceId, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
+import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
@@ -105,6 +105,7 @@ function poseSum(bones: readonly THREE.Bone[]): number {
 const _wornProps: THREE.Object3D[] = [];
 let _poseChain = new Uint8Array(64);
 const SURFACE_EPS = 1e-4;
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 function makeBones(a: ArchetypeData): THREE.Bone[] {
   const out: THREE.Bone[] = [];
@@ -507,8 +508,9 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   const w0 = s.extras + EXTRA_WOUNDS * 4;
   // Where the skin is open (anatomy/open.ts): painted, and a stripped band drawn in to the bone, as the far level has it.
   const open0 = s.extras + EXTRA_OPEN * 4;
-  const opens = s.a.interior && DevFlags.underSkin ? Math.min(Math.round(d[open0]!), (EXTRA_TEXELS - EXTRA_OPEN - OPEN_HEAD_TEXELS) / OPEN_TEXELS) : 0;
-  const fireOpen = s.a.interior && DevFlags.underSkin ? d[open0 + 1]! : 0;
+  const opens = s.a.interior && DevFlags.underSkin ? Math.min(Math.round(d[open0]!), MAX_OPENS) : 0;
+  // Fire's opening, from where it caught and every burn point (anatomy/glsl.ts, `fireOpenAt`).
+  const fireOpens = !!s.a.interior && DevFlags.underSkin && (d[open0 + 1]! > 0.004 || d[s.extras + EXTRA_BURN * 4 + 1]! > 0);
   const n = far.verts.length;
   const live = farLive.length >= n ? farLive : (farLive = new Uint8Array(n));
   const e = farE;
@@ -670,10 +672,10 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
       if (depth > through) { through = depth; cooked = 0.95; }
     }
     // Skin open (material.ts, OPEN_DRIVER, as it paints where no hole can be cut): muscle, then bone; fire's is charred.
-    if (fireOpen > 0.004 && mat[i * 4 + 1]! <= 127 && d[params + 2]! <= 1) {
-      let fo = Math.min(1, Math.max(0, (fireOpen * 1.5 - from * 0.5 - 0.275) * 1.6));
-      // The burnt face that keeps its mask (anatomy/open.ts, `BurntFace`): the head's skin does not burn open.
-      if (d[open0 + 2]! > 0.5) fo *= 1 - smooth(d[open0 + 3]! - 0.03, d[open0 + 3]! + 0.03, y);
+    // Plate does not burn open, but for a skull-faced body's face gear (anatomy/glsl.ts, `op2FirePlate`).
+    if (fireOpens && (mat[i * 4 + 1]! <= 127 || (DevFlags.burnAway && d[open0 + 2]! < 0.5 && y > d[open0 + 3]! + HEAD_GEAR_ABOVE_NECK))) {
+      // The burnt face that keeps its mask (anatomy/open.ts, `BurntFace`) is in it: the head's skin does not burn open.
+      const fo = fireOpenAt(d, s.extras, x, y, z);
       if (fo > openAt) { openAt = fo; openChar = 1; }
     }
     if (openAt > OpenDepth.skin) {
@@ -1233,15 +1235,152 @@ export class Character implements CharacterInstance {
   setBurnOrigin(boneIndex: number, worldPoint: THREE.Vector3): void {
     const o = this.extras + EXTRA_FIRE * 4;
     const bone = this.bones[boneIndex];
-    if (!bone || this.data[o + 3]! > 0) return;
+    if (!bone) return;
     // World to bone local, then bone local to bind space, as a wound is placed.
     bone.updateWorldMatrix(true, false);
     v.copy(worldPoint).applyMatrix4(m.copy(bone.matrixWorld).invert()).add(this.a.bindPositions[boneIndex]!);
+    // Caught already: somewhere new the fire touched is another place it eats in from (stage 3a), if it is far enough
+    // from the others to be a place of its own.
+    if (this.data[o + 3]! > 0) {
+      this.addBurnPoint(v.x, v.y, v.z);
+      return;
+    }
     this.data[o] = v.x;
     this.data[o + 1] = v.y;
     this.data[o + 2] = v.z;
     this.data[o + 3] = 1;
     this.skeletonDirty = true;
+  }
+
+  /**
+   * Another place the fire eats into the skin from (gore overhaul 2, stage 3a; anatomy/glsl.ts `EXTRA_BURN`), bind space.
+   * It opens from now on, on a clock of its own that catches up with the rest by the time the body is wholly burnt open.
+   * Ignored nearer than `BURN_POINT_GAP` to where it caught or to another point, and past `BURN_PLAIN` of them. True if it
+   * was kept.
+   */
+  private addBurnPoint(x: number, y: number, z: number): boolean {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
+    const d = this.data;
+    const o = this.extras + EXTRA_FIRE * 4;
+    if (Math.hypot(x - d[o]!, y - d[o + 1]!, z - d[o + 2]!) < BURN_POINT_GAP) return false;
+    const bh = this.extras + EXTRA_BURN * 4;
+    for (let i = 0; i < BURN_PLAIN; i++) {
+      const q = bh + (1 + i) * 4;
+      if (d[q + 3]! > 0.5) {
+        if (Math.hypot(x - d[q]!, y - d[q + 1]!, z - d[q + 2]!) < BURN_POINT_GAP) return false;
+        continue;
+      }
+      d[q] = x; d[q + 1] = y; d[q + 2] = z;
+      d[q + 3] = BurnPointCode.plain + Math.min(0.95, this.opens.fire);
+      d[bh] = Math.max(d[bh]!, i + 1);
+      this.skeletonDirty = true;
+      return true;
+    }
+    return false;
+  }
+
+  /** Places fire eats in from besides where it caught, 0 to `BURN_PLAIN`. */
+  get burnPoints(): number {
+    const bh = this.extras + EXTRA_BURN * 4;
+    let n = 0;
+    for (let i = 0; i < BURN_PLAIN; i++) if (this.data[bh + (1 + i) * 4 + 3]! > 0.5) n++;
+    return n;
+  }
+
+  /**
+   * A white phosphorus speck's hole (stage 3a, for 3c's specks; `slot` 0 to `BURN_SPECKS - 1`): the skin round the point
+   * `local` on `boneIndex` (in that bone's own space, metres, as gore/phosphorus.ts keeps a speck) is burnt open to the
+   * bone out to `radius` metres, ragged, whatever the rest of the body is doing. Call it again with a larger radius as
+   * it eats in; 0 takes it away. Flesh humanoids only.
+   */
+  setBurnSpeck(slot: number, boneIndex: number, local: THREE.Vector3, radius: number): void {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid' || !DevFlags.underSkin) return;
+    if (slot < 0 || slot >= BURN_SPECKS || !this.bones[boneIndex]) return;
+    const d = this.data;
+    const bh = this.extras + EXTRA_BURN * 4;
+    const q = bh + (1 + BURN_PLAIN + slot) * 4;
+    const code = radius > 0.001 ? BurnPointCode.speck + radius : 0;
+    if (Math.abs(d[q + 3]! - code) <= 1e-4) return;
+    v.copy(local).add(this.a.bindPositions[boneIndex]!);
+    d[q] = v.x; d[q + 1] = v.y; d[q + 2] = v.z; d[q + 3] = code;
+    let used = 0, widest = 0;
+    for (let i = 0; i < BURN_POINTS; i++) {
+      const w = d[bh + (1 + i) * 4 + 3]!;
+      if (w > 0.5) used = i + 1;
+      if (w >= BurnPointCode.speck) widest = Math.max(widest, w - BurnPointCode.speck);
+    }
+    d[bh] = used;
+    d[bh + 1] = widest;
+    this.skeletonDirty = true;
+    if (widest > 0) this.showWounds();
+  }
+
+  /**
+   * How far fire has burnt the skin open, 0..1, at the bind-space point `up` metres above `boneIndex`'s joint (the skin
+   * shader's `op2FireOpen`, without its noise): the burnt face's headgear melts by it (gore/burnBody.ts).
+   */
+  fireOpenOver(boneIndex: number, up = 0): number {
+    const at = this.a.bindPositions[boneIndex];
+    if (!at || !this.a.interior || !DevFlags.underSkin) return 0;
+    // As the skull face would have it: the mask face's helmet melts off all the same, and its mask stays on under it.
+    return fireOpenAt(this.data, this.extras, at.x, at.y + up, at.z + 0.06, 0.5, false);
+  }
+
+  /** What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone, to put it back at reset. */
+  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }>();
+
+  private keepHeadgearBase(p: AttachedProp): void {
+    if (this.headgearBase.has(p.object)) return;
+    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone() });
+  }
+
+  /**
+   * The headgear on the head (a helmet, its goggles and respirator: one prop on the head bone) going soft in the fire,
+   * `k` 0..1 (stage 3a, gore/burnBody.ts): it sinks, slumps forward over the face and spreads as it sags. Props already
+   * off the head (shot off, shed) are left alone. Put back at reset.
+   */
+  meltHeadgear(k: number): void {
+    const head = H.head;
+    const t = Math.min(1, Math.max(0, k));
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
+      this.keepHeadgearBase(p);
+      const base = this.headgearBase.get(p.object)!;
+      const s = base.scale.x;
+      p.object.position.set(base.pos.x, base.pos.y - 0.022 * s * t, base.pos.z + 0.008 * s * t);
+      p.object.quaternion.copy(base.quat).multiply(q.setFromAxisAngle(X_AXIS, 0.14 * t));
+      p.object.scale.set(base.scale.x * (1 + 0.05 * t), base.scale.y * (1 - 0.12 * t), base.scale.z * (1 + 0.04 * t));
+    }
+  }
+
+  /**
+   * The melted headgear drops off the head: each prop still on the head bone is moved to the world where it hangs (into
+   * `out`, which is cleared), for gore to let fall. It stays one of his props, off its bone, as a helmet shot off does,
+   * and is put back on the head at reset. The count moved.
+   */
+  shedHeadgear(out: THREE.Object3D[]): number {
+    out.length = 0;
+    const head = H.head;
+    const world = this.root.parent;
+    if (!world) return 0;
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
+      this.keepHeadgearBase(p);
+      world.attach(p.object);
+      out.push(p.object);
+    }
+    return out.length;
+  }
+
+  /** Puts headgear that melted or fell back on the head as it was (reset). */
+  private restoreHeadgear(): void {
+    for (const [object, base] of this.headgearBase) {
+      if (object.parent !== this.bones[base.bone]) this.bones[base.bone]!.add(object);
+      object.position.copy(base.pos);
+      object.quaternion.copy(base.quat);
+      object.scale.copy(base.scale);
+    }
+    this.headgearBase.clear();
   }
 
   /**
@@ -1680,6 +1819,7 @@ export class Character implements CharacterInstance {
     this.data.fill(0, this.extras, this.extras + EXTRA_TEXELS * 4);
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
+    this.restoreHeadgear();
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i]!;
       clearDecalAnchor(p.object);

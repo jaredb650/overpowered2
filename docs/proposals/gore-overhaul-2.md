@@ -135,6 +135,13 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
   type) and real floor charring (the permanent floor-scorch call drew nothing on the Test Range). Shooting or blowing open
   a charred body must throw charred chunks and open a charred wound, not raw pink meat and a red chest (stage 0 found it
   does today).
+  - **Done (`?burnaway=0` for before; `docs/notes/gore.md`, "Burnt away"):** skin and clothes burn off in holes from where
+    the fire caught and up to 3 more places it catches while flames are on him (and round the 3 biggest white phosphorus
+    specks), alive to 0.4 open, a corpse on to 0.55 to 0.94 by how cooked it died, down to the skinny charred body; the
+    face from the uid, the helmet sagging and dropping off as the head opens (a skull face's goggles and respirator burn
+    away with it); seared dark-red blistered skin and scorched cloth instead of the pink phase; no blood and a charred wall
+    round a hole in a charred body; a greasy residue decal and the floor charred under a burnt body (the floor scorch drew
+    nothing because its tiles sat at a rounded floor height, a centimetre over the Test Range's floor). Nothing on the wire.
 - **3b (Opus, high):** the boxer's curl at real angles with shoulders, wrists and neck, on 8 bodies, its speed tied to
   the heat; a living "on fire" posture that carries into the fall.
 - **3c (Opus, high; Fable only if the look falls short):** white phosphorus: burning specks stuck to the body spitting

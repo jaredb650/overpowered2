@@ -6,6 +6,7 @@ import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundKind } from '
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
+import { DevFlags } from '../../core/devflags';
 
 /** Extra texels after the bone matrices. */
 export const EXTRA_PARAMS = 0;
@@ -29,7 +30,78 @@ export const EXTRA_BLOOD_MAP = EXTRA_WEAR + WEAR_TEXELS;
  * openings, three texels each.
  */
 export const EXTRA_OPEN = EXTRA_BLOOD_MAP + 1;
-export const EXTRA_TEXELS = EXTRA_OPEN + OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS;
+/**
+ * Where fire eats into the skin besides where it first caught (gore overhaul 2, stage 3a): one head texel (x how many
+ * slots are in use, y the widest white phosphorus speck's hole, metres, so a body with none skips them), then
+ * `BURN_POINTS` texels: a bind-space point in xyz and in w what it is (`BurnPointCode`). Plain points (more places the
+ * fire caught) take the first `BURN_PLAIN` slots, specks (white phosphorus, stage 3c) the rest.
+ */
+export const EXTRA_BURN = EXTRA_OPEN + OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS;
+export const BURN_POINTS = 6;
+export const BURN_PLAIN = 3;
+/** White phosphorus specks a body's skin holds holes for (`Character.setBurnSpeck`): its biggest few. */
+export const BURN_SPECKS = BURN_POINTS - BURN_PLAIN;
+/**
+ * A plain burn point's own clock catches up with the place the fire first caught by this share of what was left to burn
+ * open when it caught, and its holes spread over this share of the fire's reach: it eats in round itself, fast.
+ */
+export const BURN_POINT_CATCH = 0.7;
+export const BURN_POINT_LOCAL = 0.5;
+/** Metres a new plain burn point must be from where the fire caught and from the others, or it is the same place. */
+export const BURN_POINT_GAP = 0.28;
+export const EXTRA_TEXELS = EXTRA_BURN + 1 + BURN_POINTS;
+
+/**
+ * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
+ * opened the body (`setBurnOpen`) when it caught there: from then on it opens as the place it first caught does, on a
+ * clock of its own that catches up by the time the body is wholly open. 2 and over: a speck, `2 + radius`, the radius in
+ * metres of the hole it has eaten round itself, whatever the rest of the body is doing.
+ */
+export const BurnPointCode = { plain: 1, speck: 2 } as const;
+
+/** Metres above the neck's line from which a skull-faced body's face gear (plate in its skin) burns away with the face. */
+export const HEAD_GEAR_ABOVE_NECK = 0.04;
+
+/** The most a speck opens the skin: down to the bone, never through it. */
+export const SPECK_DEEPEST = 0.86;
+
+/**
+ * How open fire has burnt the skin at bind-space point p (x, y, z), 0..1: the CPU twin of `op2FireOpen` (below), for a
+ * baked far body and for the burnt face's headgear. `d` is the bone texture's array, `extras` the float offset of its
+ * extra texels, `patches` the noise (0..1; 0.5 where none is read). `mask` false reads the head as the skull face would
+ * have it even on a body with the mask face (its helmet melts all the same).
+ */
+export function fireOpenAt(d: Float32Array, extras: number, x: number, y: number, z: number, patches = 0.5, mask = true): number {
+  const head = extras + EXTRA_OPEN * 4;
+  const f = d[head + 1]!;
+  const bh = extras + EXTRA_BURN * 4;
+  if ((f <= 0.004 && d[bh + 1]! <= 0) || d[extras + EXTRA_PARAMS * 4 + 2]! > 1) return 0;
+  const at = extras + EXTRA_FIRE * 4;
+  const reach = (o: number): number => Math.min(1, Math.max(0, Math.hypot(x - d[o]!, y - d[o + 1]!, z - d[o + 2]!) / FIRE_REACH));
+  const one = (k: number, from: number): number => Math.min(1, Math.max(0, (k * 1.5 - from * 0.5 - patches * 0.55) * 1.6));
+  let open = f > 0.004 ? one(f, d[at + 3]! > 0.5 ? reach(at) : 0.45) : 0;
+  const n = Math.min(BURN_POINTS, Math.round(d[bh]!));
+  for (let i = 0; i < n; i++) {
+    const o = bh + (1 + i) * 4;
+    const w = d[o + 3]!;
+    if (w < 0.5) continue;
+    if (w < BurnPointCode.speck) {
+      const start = w - 1;
+      if (f > start) open = Math.max(open, one(Math.min(1, (f - start) / Math.max((1 - start) * BURN_POINT_CATCH, 0.05)), Math.min(1, reach(o) / BURN_POINT_LOCAL)));
+    } else {
+      const r = w - 2;
+      const dist = Math.hypot(x - d[o]!, y - d[o + 1]!, z - d[o + 2]!);
+      open = Math.max(open, Math.min(SPECK_DEEPEST, Math.max(0, (r - dist) / Math.max(r * 0.5, 0.008) * 0.5 + 0.5 - (patches - 0.5) * 0.6)));
+    }
+  }
+  // The burnt face that keeps its mask does not open above the neck.
+  if (mask && d[head + 2]! > 0.5) {
+    const neck = d[head + 3]!;
+    const t = Math.min(1, Math.max(0, (y - (neck - 0.03)) / 0.06));
+    open *= 1 - t * t * (3 - 2 * t);
+  }
+  return open;
+}
 /**
  * One size for every rig (32×32 = 1024 texels). Fits humanoid (37 bones), quadruped hound (41 bones),
  * and 22-bone Misprint (46 bones) plus fire, wounds, wear and blood map with ample room to spare.
@@ -383,7 +455,7 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
 // pixel. \`margin\` is the longest edge at the vertex. Fire's opening is everywhere at once.
 float op2OpenNear(vec3 p, float margin) {
   vec4 head = op2Extra(OP2_OPEN);
-  float near = head.y > 0.004 ? 1.0 : -1.0;
+  float near = head.y > 0.004 || op2Extra(${EXTRA_BURN}).y > 0.0 ? 1.0 : -1.0;
   int n = int(head.x);
   for (int i = 0; i < OP2_MAX_OPENS; i++) {
     if (i >= n) break;
@@ -392,18 +464,42 @@ float op2OpenNear(vec3 p, float margin) {
   }
   return near;
 }
+// Whether plate (metal in the skin: a Trooper's goggles and respirator) at p holds out against fire's opening, 1, or
+// burns away with the face, 0 (stage 3a): above the neck, on a body with the skull face, the face's gear goes with the
+// balaclava so the skull shows; everywhere else, and on the mask face, plate stays, sooted.
+float op2FirePlate(vec3 p) {
+  ${DevFlags.burnAway ? `vec4 head = op2Extra(OP2_OPEN);
+  return head.z < 0.5 && p.y > head.w + ${HEAD_GEAR_ABOVE_NECK.toFixed(2)} ? 0.0 : 1.0;` : 'return 1.0;'}
+}
 // Fire's driver: how open the skin has burnt at p, 0 to 1, from how far the fire has opened the body
 // (Character.setBurnOpen) and how far p is from where it caught (setBurnOrigin). \`patches\` is a noise, 0 to 1, that
 // breaks it into holes. At 0.3 there are holes where it caught; at 0.6 most of the skin there has gone and half of it
 // at the far end of the body; at 1 all of it.
 // The burnt face that keeps its mask (open.ts, \`BurntFace\`, head texel z) does not open above the neck (head texel w).
+// Stage 3a: the fire eats in from every place it caught (the burn points, \`EXTRA_BURN\`), each on its own clock, and
+// round each white phosphorus speck a hole of the speck's own size. The CPU twin is \`fireOpenAt\`.
 float op2FireOpen(vec3 p, float patches) {
   vec4 head = op2Extra(OP2_OPEN);
+  vec4 bh = op2Extra(${EXTRA_BURN});
   float f = head.y;
-  if (f <= 0.004 || op2Extra(${EXTRA_PARAMS}).z > 1.0) return 0.0;
+  if ((f <= 0.004 && bh.y <= 0.0) || op2Extra(${EXTRA_PARAMS}).z > 1.0) return 0.0;
   vec4 at = op2Extra(${EXTRA_FIRE});
   float from = at.w > 0.5 ? clamp(distance(p, at.xyz) / OP2_FIRE_REACH, 0.0, 1.0) : 0.45;
-  float open = clamp((f * 1.5 - from * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0);
+  float open = f > 0.004 ? clamp((f * 1.5 - from * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0) : 0.0;
+  int n = int(bh.x + 0.5);
+  for (int i = 0; i < ${BURN_POINTS}; i++) {
+    if (i >= n) break;
+    vec4 q = op2Extra(${EXTRA_BURN + 1} + i);
+    if (q.w < 0.5) continue;
+    float dist = distance(p, q.xyz);
+    if (q.w < ${BurnPointCode.speck}.0) {
+      float start = q.w - 1.0;
+      if (f > start) open = max(open, clamp((min(1.0, (f - start) / max((1.0 - start) * ${BURN_POINT_CATCH.toFixed(2)}, 0.05)) * 1.5 - clamp(dist / (OP2_FIRE_REACH * ${BURN_POINT_LOCAL.toFixed(2)}), 0.0, 1.0) * 0.5 - patches * 0.55) * 1.6, 0.0, 1.0));
+    } else {
+      float r = q.w - 2.0;
+      open = max(open, min(${SPECK_DEEPEST.toFixed(2)}, max(0.0, (r - dist) / max(r * 0.5, 0.008) * 0.5 + 0.5 - (patches - 0.5) * 0.6)));
+    }
+  }
   return head.z > 0.5 ? open * (1.0 - smoothstep(head.w - 0.03, head.w + 0.03, p.y)) : open;
 }
 `;

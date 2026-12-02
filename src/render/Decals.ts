@@ -58,6 +58,7 @@ export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   crack: 'mark',
   scorch: 'scorch',
   soot: 'scorch',
+  grease: 'scorch',
   blood: 'blood',
   bloodPool: 'blood',
   bloodSmear: 'blood',

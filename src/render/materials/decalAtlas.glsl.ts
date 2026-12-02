@@ -709,6 +709,28 @@ void sootMark(vec2 p, uint seed, int v, inout Surf s) {
   s.extra = body * (0.55 + 0.45 * fine) * 0.92;
 }
 
+// What a burnt body leaves where it lay (gore overhaul 2, stage 3a): rendered fat and charred residue, a dark brown-black
+// film that is thicker and glossy where the fat pooled, with a raised wet edge to each pool, charred crumbs stuck in it
+// and an amber shine where it is thin. v 0: a blotch. v 1: drawn out along +X, as a body lies.
+void greaseMark(vec2 p, uint seed, int v, inout Surf s) {
+  vec2 q = v == 1 ? vec2(p.x * 0.6, p.y * 1.45) : p;
+  float cloud = fbm(p * 0.5 + 0.5, ivec2(5), 5, seed);
+  float fine = fbm(p * 0.5 + 0.5, ivec2(26), 4, seed + 1u);
+  float body = 1.0 - smoothstep(0.22, 0.84, length(q) + (cloud - 0.5) * 0.75);
+  // Pools: where the fat ran together. A field that is high in the middle of each, for a rounded wet surface.
+  float poolN = fbm(p * 0.5 + 0.5, ivec2(7), 4, seed + 2u);
+  float pool = smoothstep(0.44, 0.6, poolN + body * 0.2 - 0.1) * body;
+  float crumb = smoothstep(0.74, 0.8, fbm(p * 0.5 + 0.5, ivec2(40), 3, seed + 3u)) * body;
+  vec3 film = mix(vec3(0.03, 0.017, 0.009), vec3(0.011, 0.007, 0.005), body);
+  vec3 fat = vec3(0.03, 0.017, 0.008) * (0.7 + 0.6 * fine);
+  s.albedo = mix(film * (0.75 + 0.5 * fine), mix(fat, vec3(0.008, 0.005, 0.004), smoothstep(0.66, 0.8, poolN)), pool);
+  s.albedo = mix(s.albedo, vec3(0.004), crumb);
+  s.height = 0.5 + pool * 0.05 * smoothstep(0.5, 0.75, poolN) + crumb * 0.06 + (fine - 0.5) * 0.02 * body;
+  s.rough = mix(mix(0.55, 0.34, body), 0.17, pool) + crumb * 0.5;
+  s.metal = 0.0;
+  s.extra = clamp(body * (0.62 + 0.38 * fine) * 0.95 + pool * 0.2, 0.0, 0.96);
+}
+
 // ---- Armour ------------------------------------------------------------------------------------------------------
 // What a round leaves on a plate or a helmet (gore/surface.ts, armourMarkOf, picks the cell and its size). Laid over the
 // piece's own paint: outside the strike the coverage falls to nothing and the paint shows, so nothing here carries the
@@ -1067,6 +1089,7 @@ ${part === MARK_PART ? /* glsl */ `
   else if (cell < 36) crackMark(p, seed, s);
   else if (cell < 38) sootMark(p, seed, cell - 36, s);
   else if (cell < 43) armourMark(p, seed, cell - 38, s);
+  else if (cell < 45) greaseMark(p, seed, cell - 43, s);
   else if (cell < 65) return s;
   else scorchMark(p, seed, cell - 65, s);
   float edge = max(abs(p.x), abs(p.y));

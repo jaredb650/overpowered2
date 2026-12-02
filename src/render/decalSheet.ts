@@ -49,6 +49,8 @@ export const CELL = {
   soot: 36,
   /** Rounds on armour, one cell each in `ArmourMark` order: a dent, a punched dent, a crater, a lead splash, a scorch. */
   armour: 38,
+  /** What a burnt body leaves under it: melted fat and charred residue, dark and greasy, shining where it pooled. */
+  grease: 43,
   /** A tile of fine detail the decal shader repeats at real size: dried cracks, blotches, mist specks. */
   detail: 47,
   burst: 48,
@@ -123,6 +125,7 @@ export const KIND_CELLS: Record<DecalKind, readonly [number, number]> = {
   exit: [CELL.exit, 2],
   scorch: [CELL.scorch, 3],
   soot: [CELL.soot, 2],
+  grease: [CELL.grease, 2],
   blood: [CELL.drop, 4],
   bloodPool: [CELL.pool, 3],
   bloodSmear: [CELL.wipe, 3],

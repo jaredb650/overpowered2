@@ -24,6 +24,8 @@ const CHAR_LOOK = DevFlags.burnLook;
  * DevFlags.underSkin): read once, as the page loads.
  */
 const OPENS = DevFlags.underSkin;
+/** Burnt away (gore overhaul 2, stage 3a; `?burnaway=0` for stage 3b's burn, DevFlags.burnAway): read once, as the page loads. */
+const BURN_AWAY = DevFlags.burnAway;
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -286,7 +288,7 @@ const OPEN_DRIVER = /* glsl */ `
     if (vOpenNear > 0.0) {
       float under;
       vec4 opn = op2Opens(vBind, vRegion, 0.0, under);
-      float fireOpen = sPlate > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind));
+      float fireOpen = sPlate * op2FirePlate(vBind) > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind));
       float open = max(opn.x, fireOpen);
       // A round's opening (not fire's, which seals what it burns, and not a charred one) is torn: the skin is soaked
       // with blood out round it, and its last centimetres before the edge are torn meat in strands, as the old crater's
@@ -466,9 +468,21 @@ const BURN_SURFACE = /* glsl */ `
     float crack = op2Crack(macro, micro) * charred * flesh;
     float scald = smoothstep(-0.38, -0.08, behind) * (1.0 - charred) * flesh;
     float blister = smoothstep(0.58, 0.78, micro.a * 0.6 + macro.r * 0.4) * scald;
-    sAlb = mix(sAlb, vec3(0.24, 0.022, 0.016) + sAlb * vec3(0.32, 0.06, 0.04), scald * 0.82);
+${BURN_AWAY ? `    // Seared, not pink (stage 3a: a burning man went salmon for a second or two before he charred). Cloth scorches
+    // brown and stiff; skin sears dark red going brown, mottled, with pale blisters and dark lifting patches, and goes
+    // darker the nearer the char's edge; only the blisters keep a wet shine.
+    float weave = vDetailW.y;
+    float sear = smoothstep(-0.38, -0.02, behind);
+    float mottle = smoothstep(0.35, 0.7, macro.a * 0.6 + micro.r * 0.4);
+    vec3 seared = mix(vec3(0.115, 0.022, 0.012), vec3(0.05, 0.016, 0.009), sear) * mix(1.0, 0.55, mottle);
+    vec3 scorched = mix(vec3(0.085, 0.05, 0.026), vec3(0.03, 0.019, 0.012), sear) * mix(1.0, 0.6, mottle);
+    sAlb = mix(sAlb, mix(seared, scorched, weave), scald * 0.9);
+    sAlb = mix(sAlb, vec3(0.2, 0.13, 0.07), blister * 0.32 * (1.0 - weave));
+    sRough = mix(sRough, mix(0.62, 0.85, weave), scald);
+    sRough = mix(sRough, 0.3, blister * (1.0 - weave) * 0.8);
+    sWoundH += (blister * (1.0 - weave) * 0.0012 - mottle * scald * 0.0006);` : `    sAlb = mix(sAlb, vec3(0.24, 0.022, 0.016) + sAlb * vec3(0.32, 0.06, 0.04), scald * 0.82);
     sAlb = mix(sAlb, vec3(0.36, 0.14, 0.08), blister * 0.45);
-    sRough = mix(sRough, 0.22, scald * 0.65);
+    sRough = mix(sRough, 0.22, scald * 0.65);`}
     // Char: brown where the edge has only just passed, then black (the charred look: a near-neutral black, so a hard light
     // shows matt black crust and not mahogany).
     vec3 coal = mix(${CHAR_LOOK ? 'vec3(0.03, 0.017, 0.012), vec3(0.0095, 0.009, 0.0085)' : 'vec3(0.036, 0.016, 0.01), vec3(0.01, 0.009, 0.009)'}, smoothstep(0.04, 0.36, behind));
@@ -679,6 +693,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float tearBig = (texture2D(tDetail, vBind.xy * 0.31 + vBind.z * 0.23 + 0.11).a - 0.5) * 2.6;
     float tear = (macro.a - 0.5) * 2.0;
     float tearFine = (micro.r - 0.5) * 0.0075;
+    // Burnt away (stage 3a): a hole in a charred body is a hole in a crust: no blood round it, its wall and rim charred
+    // meat, from the soot line (gore/fire.ts FireTuning.sootFrom, char 0.5) on, as gore makes its pieces dry.
+    float wCooked = ${BURN_AWAY ? 'smoothstep(0.35, 0.55, min(burn, 1.0))' : '0.0'};
     for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
       if (i >= wounds) break;
       int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -749,6 +766,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float kit = clamp(vDetailW.y + vDetailW.z, 0.0, 1.0);
     stain *= 1.0 - kit * 0.45;
     #endif
+    stain *= 1.0 - wCooked;
     if (stain > 0.0) {
       // Dark where it is thick. Bright paint is what made the old wounds look drawn on.
       float wet = stain * (0.8 + grain * 0.2) * (hasBloodMap ? 0.65 : 1.0);
@@ -772,19 +790,24 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float inner = -edge / funnel;
       float streak = macro.a * 0.5 + micro.a * 0.5;
       sAlb = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), vec3(0.02, 0.0015, 0.002), pow(inner, 1.4));
-      sRough = 0.34;
+      // Charred: the crust's wall, cooked meat in its splits, black deep in.
+      sAlb = mix(sAlb, mix(mix(vec3(0.04, 0.022, 0.014), vec3(0.012, 0.009, 0.008), smoothstep(0.35, 0.65, streak)), vec3(0.004), pow(inner, 1.4)), wCooked);
+      sRough = mix(0.34, 0.85, wCooked);
       sMetal = 0.0;
       sWoundH -= rimWidth * 0.5 + inner * funnel * 0.45;
-      sBare = max(sBare, (1.0 - inner * 0.6) * 0.65 * (1.0 - sDry * 0.55) * (1.0 - sCoal));
+      sBare = max(sBare, (1.0 - inner * 0.6) * 0.65 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - wCooked));
+      sCoal = max(sCoal, wCooked);
     } else if (ring > 0.0) {
       // Bruised, then torn.
       sAlb = mix(sAlb, vec3(0.035, 0.004, 0.008), ring * 0.8);
       vec3 raw = mix(vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
+      // Charred: the crust broken back to dark cooked meat, not raw.
+      raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), wCooked);
       sAlb = mix(sAlb, raw, rim);
-      sRough = mix(sRough, 0.26, ring);
+      sRough = mix(sRough, mix(0.26, 0.8, wCooked), ring);
       sMetal *= 1.0 - rim;
       sWoundH -= rim * rim * rimWidth * 0.7;
-      sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal));
+      sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - wCooked));
     }
     #ifdef OP2_KIT_HOLES
     if (kit > 0.5 && ring > 0.0) {

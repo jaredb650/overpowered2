@@ -257,6 +257,10 @@ own line, never by a noise read at the pixel: skin, flesh and far wall are at di
 | `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through |
 | `openPatch(bone, worldPoint, radius, depth = OpenDepth.toMuscle, char = 0)` | A bite at a point on the skin. Call it again from inside to widen or deepen it |
 | `setBurnOpen(0..1)`, `burnOpen` | Fire's driver, above |
+| `setBurnOrigin(bone, worldPoint)` | Where the fire caught; called again (stage 3a), another place it eats in from: up to `BURN_PLAIN` (3) more, 28 cm apart, each opening on its own clock from when it caught (`burnPoints` counts them) |
+| `setBurnSpeck(slot, bone, local, radius)` | A white phosphorus speck's hole (stage 3a; slots 0 to 2): `local` in the bone's own space, as `gore/phosphorus.ts` keeps a speck; open to the bone (0.86) out to `radius`, ragged; 0 takes it away |
+| `fireOpenOver(bone, up)` | Fire's burn-open at a point over a joint, without the noise and as the skull face would have it (the CPU twin is `fireOpenAt` in `anatomy/glsl.ts`) |
+| `meltHeadgear(0..1)`, `shedHeadgear(out)` | The headgear on the head going soft (sinks, slumps, spreads) and dropping off into the world, kept as a prop off its bone and put back at reset |
 | `openings` | How many openings the body carries |
 
 **The cap (stage 2b, `insideCap.ts`).** Every body with an inner body registers once (`insideBodies`); each frame gore
@@ -274,8 +278,14 @@ radius)` with the radius by gun (about 0.04 for the Sabot and the Lance, 0.03 Hy
 body only on the host's word. A strip on a body that is already burnt: pass `char = 1` (or the body's `burn`): the band
 then keeps charred flesh on the bone. A loose limb takes its openings with it (`copySurfaceTo`).
 
-**How stage 3a calls it.** Beside the `setBurn` and `setBurnThrough` it already drives (`gore/fire.ts`), once the char is
-whole: `skin.setBurnOpen(k)` rising with the burning, to about 0.5 for a body burnt out ("partly gone") and up to 0.9 for
+**Stage 3a (done 2026-12-02; `docs/notes/gore.md`, "Burnt away").** `gore/burnBody.ts` drives `setBurnOpen` (alive to
+0.4, a corpse to 0.55 to 0.94), new burn points, the speck holes and the headgear; `EnemyManager.burnLook` sets the face.
+**Burn points** are a block after the openings (`EXTRA_BURN`: a head texel, x the slots in use and y the widest speck's
+hole, then 6 texels, a bind-space point and in w `1 + start` for a plain point or `2 + radius` for a speck), read by
+`op2FireOpen` and its CPU twin `fireOpenAt` (the baked far body and the headgear use it). **Plate** still never burns open,
+but above the neck of a skull-faced body (`op2FirePlate`: a Trooper's goggles and respirator are metal in his skin) it
+burns away with the face. The plan as it stood before 3a was built: beside the `setBurn` and `setBurnThrough` it already
+drives (`gore/fire.ts`), once the char is whole: `skin.setBurnOpen(k)` rising with the burning, to about 0.5 for a body burnt out ("partly gone") and up to 0.9 for
 one burnt right through. `setBurnThrough` still shrinks the skin and paints it where it has not opened; its painted bone
 slivers should be turned down as `setBurnOpen` rises, since real bone now shows (`SKIN_GONE`, `sChar > 0.5`). White
 phosphorus (3c): one `openPatch(bone, point, radius, OpenDepth.toBone, 1)` a speck, called again with a larger radius as
@@ -354,7 +364,7 @@ a body on the Test Range (`CASES=`, `TAG=`; add `&underskin=0` to the URL for th
 the weapon light): a stripped calf and bicep, an opened chest, a bored thigh, the charred calf, the burnt Trooper, the
 face (muscle, skull, burnt), a hand, a foot, and the far levels.
 
-**Not done, and known weak spots.** No body in the game is opened by anything yet (2b, 3a). The inner body casts no
+**Not done, and known weak spots.** (Bullets open bodies since 2b, fire since 3a.) The inner body casts no
 shadow of its own: a stripped limb's shadow has a gap where the skin was. Muscle is a shell: through a wide patch on the
 trunk the space between the muscle and the ribs is empty, and the cut edge of a sleeve has no thickness. Skin has no
 thickness either: where fire leaves pieces of gear that stood proud of the body (a pouch, a glove's cuff), they can
@@ -460,7 +470,7 @@ it burns, and the burnt body is the owner's target as it is.
   only in slivers). Kept in the opening head texel (z the face, w the neck's bind height, kept through a clear; a clear
   goes back to the skull). `op2FireOpen` reads it, so the skin, the inner body, the far wall, the far level and the
   baked far body (`bakeSkin`) agree. `burntFaceFor(uid)` is a hash of the enemy's id, about half and half, so every
-  co-op screen picks the same face and nothing is sent. Nothing calls it yet (stage 3a; helmets come off there).
+  co-op screen picks the same face and nothing is sent. Stage 3a calls it when a man first catches fire (`EnemyManager.burnLook`) and takes his helmet off as it melts.
 
 Pictures (old | stage 1 | this pass, dpr 2 at 1440 x 900, frozen): `tools/scripts/underskin-proof.mjs` with the new cases
 `face-burnt-skull` and `face-burnt-mask`. Cost (`underskin-bench.mjs`, 10 Troopers each with a stripped calf and bicep,

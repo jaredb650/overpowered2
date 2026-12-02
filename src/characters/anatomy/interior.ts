@@ -14,6 +14,10 @@ import type { Ctx } from '../../core/contracts';
 import { EXTRA_FIRE, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { Part } from './build';
+import { DevFlags } from '../../core/devflags';
+
+/** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
+const BURN_AWAY = DevFlags.burnAway;
 
 /**
  * The most light a charred pixel gives back, as radiance before the tone map, whatever is shone on it: the skin's own
@@ -372,6 +376,13 @@ if (vPart == ${Part.muscle}) {
   float soot = smoothstep(0.42, 0.74, macro.r * 0.6 + micro.a * 0.4);
   float shade = clamp(vTint.r / 0.66, 0.08, 1.2);
   vec3 burntBone = mix((tooth ? vec3(0.34, 0.3, 0.21) : vec3(0.17, 0.145, 0.112)) * (0.72 + micro.r * 0.3), vec3(0.026, 0.022, 0.02), soot * (tooth ? 0.45 : 0.85)) * shade;
+  ${BURN_AWAY ? `// Burnt away (stage 3a): never a clean bone. Soot over most of it, and charred meat still stuck to it in patches,
+  // standing proud, as the owner asked ("chunks of charred muscle still on the bone"); teeth keep their pale.
+  if (!tooth) {
+    float stuck = smoothstep(0.5, 0.62, op2Lump(vBind * 1.6 + 0.3) * 0.55 + macro.a * 0.3 + micro.r * 0.15);
+    burntBone = mix(burntBone * mix(1.0, 0.45, smoothstep(0.3, 0.6, macro.r)), mix(vec3(0.045, 0.03, 0.022), vec3(0.016, 0.012, 0.01), micro.a), stuck);
+    sHeight += stuck * 0.0025 * sChar;
+  }` : ''}
   sAlb = mix(sAlb, burntBone, sChar);
   sRough = mix(sRough, 0.74, sChar);
   sMost = tooth ? OP2_COAL_TOOTH : OP2_COAL_BONE * shade;

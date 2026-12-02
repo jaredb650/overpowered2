@@ -99,7 +99,7 @@ if (vWoundNear > 0.0) {
 ${OPENS ? `if (vOpenNear.x > 0.0) {
   // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.
   float under;
-  float open = max(op2Opens(vBind, vRegion, 0.0, under).x, vOpenNear.y > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind)));
+  float open = max(op2Opens(vBind, vRegion, 0.0, under).x, vOpenNear.y * op2FirePlate(vBind) > 0.5 ? 0.0 : op2FireOpen(vBind, op2Patches(vBind)));
   if (open > OP2_OPEN_SKIN) discard;
   // The inside of a body is wet and dark red where light gets in at an opening, and black further in; burnt, it is black.
   // It has some form too: what faces the eye is a little lighter than what turns away.

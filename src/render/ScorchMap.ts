@@ -186,7 +186,12 @@ export class ScorchMap {
     return true;
   }
 
-  private tileFor(ix: number, iz: number, iy: number, now: number, renderer: THREE.WebGLRenderer): number {
+  /**
+   * `y` is the floor's real height where the stamp landed: the tile's quad is laid there, not at its level's rounded
+   * height (`iy * level`). A floor half way between two levels (the Test Range's, at 1 cm) put the quad a centimetre
+   * over it, and the decals' depth test threw it away at any shallow angle: the scorch drew nothing (gore overhaul 2, 3a).
+   */
+  private tileFor(ix: number, iz: number, iy: number, now: number, renderer: THREE.WebGLRenderer, y = iy * MapTuning.level): number {
     let oldest = 0;
     for (let i = 0; i < this.limit; i++) {
       const t = this.tiles[i]!;
@@ -206,7 +211,7 @@ export class ScorchMap {
     t.live = true;
     const n = MapTuning.tilePx;
     this.wipe(renderer, (oldest % MapTuning.side) * n, Math.floor(oldest / MapTuning.side) * n, n, n);
-    this.host.tile(oldest, (ix + 0.5) * SCORCH_TILE_SPAN, iy * MapTuning.level, (iz + 0.5) * SCORCH_TILE_SPAN, SCORCH_TILE_SPAN);
+    this.host.tile(oldest, (ix + 0.5) * SCORCH_TILE_SPAN, y, (iz + 0.5) * SCORCH_TILE_SPAN, SCORCH_TILE_SPAN);
     return oldest;
   }
 
@@ -245,7 +250,7 @@ export class ScorchMap {
 
       for (let ix = minIx; ix <= maxIx; ix++) {
         for (let iz = minIz; iz <= maxIz; iz++) {
-          const i = this.tileFor(ix, iz, iy, now, renderer);
+          const i = this.tileFor(ix, iz, iy, now, renderer, cy);
           const tx = (i % t.side) * t.tilePx + t.guard;
           const ty = Math.floor(i / t.side) * t.tilePx + t.guard;
           const inner = t.tilePx - 2 * t.guard;

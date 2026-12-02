@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BurntFace, burntFaceFor, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OPEN_UNDER, OpenBook, OpenDepth, OpenShape, type OpenSpec } from './open';
-import { BONE_TEXTURE_SIZE, EXTRA_OPEN, EXTRA_TEXELS, OPEN_COMMON, OPEN_PINCH_VERTEX } from './glsl';
+import { BONE_TEXTURE_SIZE, BURN_POINTS, EXTRA_BURN, EXTRA_OPEN, EXTRA_TEXELS, OPEN_COMMON, OPEN_PINCH_VERTEX } from './glsl';
 
 const TEXELS = OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS;
 
@@ -128,7 +128,9 @@ describe('where the skin is open', () => {
 
 describe('the texels and the shaders', () => {
   it('fit after the bones of the biggest rig, with the rest of the surface', () => {
-    expect(EXTRA_TEXELS - EXTRA_OPEN).toBe(TEXELS);
+    // The openings, then fire's burn points (stage 3a: a head texel and BURN_POINTS).
+    expect(EXTRA_BURN - EXTRA_OPEN).toBe(TEXELS);
+    expect(EXTRA_TEXELS - EXTRA_BURN).toBe(1 + BURN_POINTS);
     // 46 bones (the Misprint) is the most a body has.
     expect(46 * 4 + EXTRA_TEXELS).toBeLessThan(BONE_TEXTURE_SIZE * BONE_TEXTURE_SIZE);
   });

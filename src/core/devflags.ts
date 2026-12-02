@@ -90,6 +90,13 @@ export const DevFlags = {
    */
   underSkin: on('underskin'),
   /**
+   * Burnt away (gore overhaul 2, stage 3a; docs/notes/gore.md "Burnt away"): fire burns the skin and clothes off a body in
+   * holes from several places it caught, down to the skinny charred body under them; the burnt face shows as the helmet
+   * melts and drops off; a seared, blistered skin rather than a pink one mid-burn; charred chunks and a charred wound when
+   * a charred body is shot or blown open; a greasy, charred floor under it. Off (`?burnaway=0`) is the burn of stage 3b.
+   */
+  burnAway: on('burnaway'),
+  /**
    * The gore update's fire (gore/fire.ts): char by fire damage, corpses that burn on and smoulder, flames off the whole
    * body, soot for blood. Off (`?fire=0`) is fire as it was: a timer, one emitter on the chest, out at death.
    */

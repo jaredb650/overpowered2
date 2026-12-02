@@ -18,6 +18,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import type { RigDef } from '../characters/rig';
 import type { Rag } from './rag';
 import { CAP_STRIDE, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
+import { BurnAway, BurnAwayField } from './burnBody';
 import { keepSpecks, makeSpecks, MAX_SPECKS, phosRate, phosSparks, phosSpecksDrawn, PhosTuning, specksFor, type Specks } from './phosphorus';
 
 export const FireTuning = {
@@ -230,6 +231,8 @@ class Fire {
   curlU = 0;
   /** Its curl is planned (it died as a flesh humanoid) but has not begun: it starts once its fall is over. */
   curlPlanned = false;
+  /** Its skin burning away (stage 3a, burnBody.ts). */
+  readonly away = new BurnAway();
   /** A flesh humanoid: the only kind that draws up. */
   flesh = false;
   /** Each joint's pose, relative to its parent, when its curl began (four floats a bone): the curl starts from there. */
@@ -337,7 +340,32 @@ export class FireField {
     private readonly ctx: Ctx,
     private readonly isCorpse: (char: CharacterInstance) => boolean,
     private readonly ragOf: (char: CharacterInstance) => Rag | null = () => null,
-  ) {}
+  ) {
+    this.awayField = new BurnAwayField(ctx);
+  }
+
+  /** Burnt away (stage 3a): the skin's burn-open, its burn points and the melting headgear (burnBody.ts). */
+  private readonly awayField: BurnAwayField;
+
+  /**
+   * One frame of a body's skin burning away (stage 3a): how cooked it is alive (the fire rules' share, or its own seconds
+   * alight on a co-op guest's copy), or how far through its corpse's burning; and now and then another place it catches.
+   */
+  private burnAway(f: Fire, skin: Skinned, now: number): void {
+    const alive = f.phase === Phase.Alive && !f.dead;
+    const secs = Math.max(0, f.fedAt - f.since);
+    const through = FireTuning.boxer.through[f.kind !== 'fire' ? 0 : 1];
+    const dose = alive ? clamp(Math.max(f.cooked, secs / through)) : 1;
+    const k = f.phase === Phase.Corpse ? (now - f.since) / f.lasts : 1;
+    this.awayField.step(f.away, skin, alive, dose, alive ? Math.max(0, secs - through) : 0, k, f.dead);
+    const body = f.body!;
+    if (f.heat > 0.3 && f.capCount > 0 && body.setBurnOrigin && f.away.wantsPoint(now, skin)) {
+      this.pointOn(f, _p);
+      body.setBurnOrigin(f.info!.capBone[f.caps[this.lastCap]!]!, _p);
+    }
+    // White phosphorus (stage 3c): the biggest few of its specks eat holes round themselves.
+    if (f.phos) this.awayField.specks(skin, this.specks(f.body!), now - f.phosAt);
+  }
 
   /**
    * The heat is still drawing this corpse up: gore keeps its ragdoll awake until it is done, and then freezes it as it
@@ -752,6 +780,7 @@ export class FireField {
     f.nextScorch = now + 0.7;
     f.ember = -1;
     f.kind = 'fire';
+    f.away.reset(now, (source as Skinned & { burnOpen?: number }).burnOpen ?? 0);
     f.phos = false;
     f.specks.count = 0;
     f.phosAt = now;
@@ -806,6 +835,8 @@ export class FireField {
       f.curlSeconds = _plan.seconds;
       f.curlU = 0;
     }
+    // Its skin burns on away to where a body this cooked ends (stage 3a).
+    if (f.body && !f.away.corpse) f.away.toCorpse(doseOf(f.cooked, f.phase === Phase.Alive && !f.dead ? Math.max(0, f.fedAt - f.since) : 0, f.kind !== 'fire'));
     f.phase = Phase.Corpse;
     f.dead = true;
     f.since = now;
@@ -883,6 +914,12 @@ export class FireField {
     // the darker marks sit on it.
     if (DevFlags.burnLook && size >= 0.9) decals.add('soot', _hit.point, _hit.normal, size * FireTuning.singe, along + rand(-0.4, 0.4));
     decals.add('soot', _hit.point, _hit.normal, size * 1.3, along + rand(-0.25, 0.25));
+    // Burnt away (stage 3a): the floor itself charred under it (render/ScorchMap.ts), and over the soot the greasy residue
+    // of what burned there, shining where the fat pooled.
+    if (DevFlags.burnAway) {
+      decals.stampScorchFloor?.(_hit.point.x, _hit.point.y, _hit.point.z, size * 0.75, 0.95, false);
+      decals.add('grease', _hit.point, _hit.normal, size * (size < 0.9 ? 0.9 : 0.8), along + rand(-0.2, 0.2));
+    }
     if (size < 0.9) return true;
     decals.add('scorch', _hit.point, _hit.normal, size * 0.55);
     const a = rand(0, Math.PI * 2);
@@ -915,6 +952,8 @@ export class FireField {
     const { time, fx, render } = this.ctx;
     const now = time.elapsed;
     this.licks = 0;
+    // Headgear that melted off a head falls on whether or not anything still burns.
+    this.awayField.update(dt);
     // Nothing alight is nearly every frame of the game.
     if (this.by.size === 0) return;
     const cam = render.camera.matrixWorld.elements;
@@ -989,6 +1028,7 @@ export class FireField {
         // White phosphorus burns in points, not in every crack: the char glows dull between the specks.
         this.setEmber(f, skin, f.phos ? PhosTuning.ember : 1);
       }
+      if (DevFlags.burnAway && f.body && skin && !f.fireproof) this.burnAway(f, skin, now);
       if (f.capCount === 0) continue;
       if (f.piece) {
         f.at.addVectors(f.piece.min, f.piece.max).multiplyScalar(0.5).applyMatrix4(f.piece.root.matrixWorld);
@@ -1205,6 +1245,7 @@ export class FireField {
   }
 
   clear(): void {
+    this.awayField.clear();
     for (const f of this.fires) if (f.live) this.drop(f);
   }
 

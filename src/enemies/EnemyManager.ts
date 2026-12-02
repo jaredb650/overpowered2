@@ -40,6 +40,7 @@ import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
 import { DevFlags } from '../core/devflags';
+import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
 import { ACTIVE } from '../contracts/select';
 
@@ -958,6 +959,8 @@ export class EnemyManager implements EnemySystem {
     const fire = DevFlags.fire ? ctx.gore.alight : undefined;
     if (!e.alight) {
       e.alight = true;
+      // Which burnt face shows once the fire opens his head (stage 3a): from his id, so every co-op screen shows the same.
+      if (DevFlags.burnAway) (e.char as unknown as { setBurntFace?(face: BurntFaceId): void }).setBurntFace?.(burntFaceFor(e.uid));
       ctx.audio.play('char_sizzle', { position: e.center });
     }
     if (fire) {
