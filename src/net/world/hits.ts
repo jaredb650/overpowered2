@@ -257,7 +257,10 @@ export class Hits implements WorldModule {
     this.seen.deaths++;
     enemy.predead = 0;
     try { manager.replayDeath(enemy, damage, damage.gib === true, told, null); }
-    finally { this.replicas.map.delete(uid); }
+    finally {
+      this.replicas.keepBody(uid);
+      this.replicas.map.delete(uid);
+    }
   }
 
   /** Guest: a copy this player's hit dropped for dead is not dead on the host: it gets up, as from any knockdown. */
@@ -498,6 +501,7 @@ export class Hits implements WorldModule {
       ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: enemy?.isBoss === true, head: value.head === true });
       this.toldKill.delete(value.uid);
       this.onKill.delete(value.uid);
+      this.replicas.keepBody(value.uid);
       this.replicas.map.delete(value.uid);
     }
   }

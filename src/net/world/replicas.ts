@@ -93,6 +93,8 @@ const HOST_UP_MS = 600;
 const SEVER_WAIT_MS = 800;
 /** A missing enemy waits this long for its `kill` before it is simply withdrawn, ms. */
 const GONE_MS = 500;
+/** Killed men kept for their last words (`Replicas.body`). */
+const BODIES_KEPT = 16;
 /** Something for an enemy not yet seen waits this long for it, ms; and at most this many wait at once. */
 const WAIT_MS = 1500;
 const WAIT_MAX = 128;
@@ -149,6 +151,22 @@ export class Replicas implements WorldModule {
 
   /** Guest: the copy of this enemy, if it is drawn here. */
   enemy(uid: number): Enemy | undefined { return this.map.get(uid)?.enemy; }
+  /**
+   * Guest: the last `BODIES_KEPT` men killed here, by uid, for words that come after the kill (a burnt man's last words,
+   * net/world/chatter.ts): his copy leaves `map` with the kill. Only while the body is still his (the pool reuses it).
+   */
+  private readonly bodies = new Map<number, Enemy>();
+  keepBody(uid: number): void {
+    const enemy = this.map.get(uid)?.enemy;
+    if (!enemy) return;
+    this.bodies.delete(uid);
+    this.bodies.set(uid, enemy);
+    if (this.bodies.size > BODIES_KEPT) this.bodies.delete(this.bodies.keys().next().value!);
+  }
+  body(uid: number): Enemy | undefined {
+    const enemy = this.bodies.get(uid);
+    return enemy && enemy.uid === uid ? enemy : undefined;
+  }
   /** Guest: the flag bits of this enemy's latest state (0 if unknown). */
   flags(uid: number): number { return this.map.get(uid)?.to.flags ?? 0; }
 

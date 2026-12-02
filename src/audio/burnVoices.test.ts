@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import type { AudioSystem, LoopHandle, LoopOptions } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { lookup } from './catalog';
-import { BURN_VOICE_CAP, BurnVoices, pickBurnTake, takesOf } from './burnVoices';
+import { BURN_VOICE_CAP, BurnVoices, DOWN_WORDS_GAP, FIRE_WORDS_GAP, GUEST_LAST_WORDS_WAIT, pickBurnTake, takesOf } from './burnVoices';
+import { burnSpeech, burnVoiceGate } from '../enemies/burnt';
+import { DevFlags } from '../core/devflags';
+import { mulberry32 } from '../core/math';
 
 /** Voices that play for `seconds` of world time, as the engine's one-shots do. */
 function engine() {
@@ -154,5 +157,161 @@ describe('burn voices', () => {
     expect(voices.stateOf(staggering)).toBe(null);
     voices.condition(staggering, 'mortal');
     expect(voices.stateOf(staggering)).toBe('sob');
+  });
+});
+
+describe('burn voices: a burnt man\'s words', () => {
+  /** The owner's takes as long as they are, so the shares come out as in the game. */
+  const LENGTH: Record<string, number> = { burn_scream: 6.68, burn_moan: 2.85, burn_death: 4.66, burn_sob: 4.27 };
+  const HOLD = 2.6;
+  type Said = { uid: number; concept: string; at: number; until: number };
+  function rig(seed = 7, speaks = true) {
+    let now = 0;
+    const takes: { id: string; uid: number; at: number; until: number; stopped: boolean }[] = [];
+    let speaker = -1;
+    const audio = {
+      startLoop(id: string): LoopHandle {
+        const v = { id, uid: speaker, at: now, until: now + LENGTH[id]!, stopped: false };
+        takes.push(v);
+        return {
+          get alive() { return !v.stopped && now < v.until; },
+          setVolume() {}, setPitch() {}, setPosition() {},
+          stop() { v.stopped = true; v.until = Math.min(v.until, now); },
+        };
+      },
+    } as unknown as AudioSystem;
+    const voices = new BurnVoices(audio);
+    voices.random = mulberry32(seed);
+    const said: Said[] = [];
+    // The host's comms and the chatter voices in one: a line said is a line the gate must admit.
+    burnSpeech.say = speaks ? (concept, e) => {
+      if (!burnVoiceGate.admit!(e, concept, HOLD)) return 0;
+      said.push({ uid: e.uid, concept, at: now, until: now + HOLD });
+      return HOLD;
+    } : null;
+    const step = (men: Man[], from: number, seconds: number, each?: (t: number) => void): number => {
+      let t = from;
+      for (; t < from + seconds; t += 1 / 30) {
+        now = t;
+        speaker = -1;
+        voices.update(t, men, 0, 0, 0);
+        each?.(t);
+      }
+      return t;
+    };
+    return { voices, takes, said, step, setSpeaker: (u: number) => { speaker = u; } };
+  }
+  afterEach(() => {
+    burnSpeech.say = null;
+    DevFlags.burnAudio = true;
+  });
+
+  /** One man's takes and lines in order: 'w' a line, 't' a take. */
+  function sequence(r: ReturnType<typeof rig>, e: Man): { kind: 'w' | 't'; at: number; until: number }[] {
+    const takes = r.takes.filter(t => t.uid === -1 || t.uid === e.uid).map(t => ({ kind: 't' as const, at: t.at, until: t.until }));
+    const lines = r.said.filter(s => s.uid === e.uid).map(s => ({ kind: 'w' as const, at: s.at, until: s.until }));
+    return [...takes, ...lines].sort((a, b) => a.at - b.at);
+  }
+
+  it('on fire, about 1 take in 5 is words, never two running, 6 s from the end of his last line', () => {
+    const r = rig(11);
+    const e = man(5, { burning: 9999 });
+    r.step([e], 0, 3000);
+    const seq = sequence(r, e);
+    const words = seq.filter(s => s.kind === 'w').length;
+    const share = words / seq.length;
+    expect(share).toBeGreaterThan(0.17);
+    expect(share).toBeLessThan(0.23);
+    let lastWordsEnd = -Infinity;
+    for (let i = 0; i < seq.length; i++) {
+      if (seq[i]!.kind !== 'w') continue;
+      expect(seq[i - 1]?.kind).not.toBe('w');
+      expect(seq[i]!.at - lastWordsEnd).toBeGreaterThanOrEqual(FIRE_WORDS_GAP);
+      lastWordsEnd = seq[i]!.until;
+    }
+    // Nothing plays over his words.
+    for (const w of seq.filter(s => s.kind === 'w')) for (const t of seq.filter(s => s.kind === 't')) expect(t.until <= w.at + 0.13 || t.at >= w.until).toBe(true);
+    expect(new Set(r.said.map(s => s.concept))).toEqual(new Set(['burnFire']));
+  });
+
+  it('burning with white phosphorus says burnWP, and burnt and down says burnDown about 1 sob in 4, 10 s apart', () => {
+    const r = rig(5);
+    const wp = man(4, { burning: 9999, burnKind: 'wp' } as Partial<Man>);
+    r.step([wp], 0, 300);
+    expect(r.said.length).toBeGreaterThan(5);
+    expect(new Set(r.said.map(s => s.concept))).toEqual(new Set(['burnWP']));
+
+    const d = rig(9);
+    const down = man(4, { burnt: true, downed: true });
+    d.step([down], 0, 4000);
+    const seq = sequence(d, down);
+    const share = seq.filter(s => s.kind === 'w').length / seq.length;
+    expect(share).toBeGreaterThan(0.21);
+    expect(share).toBeLessThan(0.29);
+    let lastEnd = -Infinity;
+    for (let i = 0; i < seq.length; i++) {
+      if (seq[i]!.kind !== 'w') continue;
+      expect(seq[i - 1]?.kind).not.toBe('w');
+      expect(seq[i]!.at - lastEnd).toBeGreaterThanOrEqual(DOWN_WORDS_GAP);
+      lastEnd = seq[i]!.until;
+    }
+    expect(new Set(d.said.map(s => s.concept))).toEqual(new Set(['burnDown']));
+    expect(d.takes.every(t => t.id === 'burn_sob')).toBe(true);
+  });
+
+  it('dies on his last words about 1 time in 2, with no dying take under them', () => {
+    const r = rig(21);
+    let last = 0;
+    let takesAtDeath = 0;
+    let t = 0;
+    for (let n = 0; n < 400; n++) {
+      const e = man(3, { burning: 99 });
+      t = r.step([e], t, 1);
+      (e as { alive: boolean }).alive = false;
+      const said = r.said.length;
+      const before = r.takes.length;
+      t = r.step([e], t, 6);
+      const words = r.said.length > said && r.said.at(-1)!.concept === 'burnLast';
+      if (words) last++;
+      const deathTakes = r.takes.slice(before).filter(x => x.id === 'burn_death').length;
+      if (words) expect(deathTakes).toBe(0);
+      else takesAtDeath += deathTakes;
+    }
+    expect(last / 400).toBeGreaterThan(0.43);
+    expect(last / 400).toBeLessThan(0.57);
+    expect(takesAtDeath).toBe(400 - last);
+  });
+
+  it('never more than three voices, words or screams: the nearest three speak, and a fourth line is not admitted', () => {
+    const r = rig(4);
+    const men = [1, 2, 3, 4, 5, 6].map(x => man(x, { burning: 9999 }));
+    let most = 0;
+    r.step(men, 0, 300, () => { most = Math.max(most, r.voices.voices()); });
+    expect(most).toBe(BURN_VOICE_CAP);
+    expect(r.said.length).toBeGreaterThan(20);
+    const nearest = new Set(men.slice(0, 3).map(m => m.uid));
+    expect(r.said.every(s => nearest.has(s.uid))).toBe(true);
+    // A line for the fourth man, from another screen's pick, is words on the feed only.
+    expect(burnVoiceGate.admit!(men[4]!, 'burnFire', 2)).toBe(false);
+  });
+
+  it('on a guest the dying take waits a moment for the host\'s last words, and ?burnaudio=0 admits nothing', () => {
+    const r = rig(2, false);
+    r.voices.lastWordsWait = GUEST_LAST_WORDS_WAIT;
+    const a = man(2, { burning: 99 });
+    const b = man(3, { burning: 99 });
+    let t = r.step([a, b], 0, 1);
+    (a as { alive: boolean }).alive = false;
+    (b as { alive: boolean }).alive = false;
+    const before = r.takes.length;
+    t = r.step([a, b], t, 0.2);
+    expect(r.takes.length).toBe(before);
+    // The host's words for a arrive through the chatter path.
+    expect(burnVoiceGate.admit!(a, 'burnLast', 2)).toBe(true);
+    t = r.step([a, b], t, 3);
+    expect(r.takes.slice(before).filter(x => x.id === 'burn_death')).toHaveLength(1);
+    expect(r.voices.spoken.burnLast).toBe(1);
+    DevFlags.burnAudio = false;
+    expect(burnVoiceGate.admit!(man(1, { burning: 9 }), 'burnFire', 2)).toBe(false);
   });
 });

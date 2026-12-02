@@ -83,6 +83,11 @@ account with Eleven v3, in voices he made there ("Trooper 2" and "Trooper 3"), f
 recording or voice is in them. `tools/scripts/chatter-voices.mjs` made them and cut them down for the web (mono MP3, 24 kHz, 32 kbps,
 silence trimmed, -18 LUFS); `manifest.json` lists them.
 
+**Burn lines** (gore overhaul 2, 2026-12-02): `public/audio/chatter/ch.garrison.burn*.{t2,t3}.mp3`, 72 clips, the burning soldiers'
+words from the owner's approved script (`docs/proposals/burn-lines-script.md`), generated locally with Breeze TTS 2 in the saved
+voices `trooper1` and `trooper2`, which were cloned from the owner's own trooper chatter (above). Written for the game; no
+third-party recording. Level -16 LUFS screamed, -20 LUFS quiet, mono MP3 24 kHz 32 kbps (`docs/notes/voices.md`, "Burn lines").
+
 ## Licences
 
 | Source | Licence | Terms | Read at |

@@ -17,7 +17,8 @@ import type { Ctx } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { RULES } from '../../enemies/outpost/chatter/lines';
 import { NAME_LIST } from '../../enemies/outpost/chatter/names';
-import { RANK } from '../../enemies/outpost/chatter/rules';
+import { RANK, airtime } from '../../enemies/outpost/chatter/rules';
+import { BURN_CONCEPTS, burnVoiceGate } from '../../enemies/burnt';
 import { VOICED, clipFor, relayClip } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import type { Settings } from '../settings';
@@ -181,6 +182,12 @@ export class ChatterVoices {
       for (const p of this.pool) if (p.rank <= rank && (!slot || p.rank < slot.rank || (p.rank === slot.rank && p.bornAt < slot.bornAt))) slot = p;
     }
     if (!slot) return false;
+    // A burnt man's words take one of the nearest three burn voices, and stop his scream; with all three taken, nobody hears
+    // a fourth (audio/burnVoices.ts).
+    if (BURN_CONCEPTS.has(line.kind) && line.enemy) {
+      const hold = (line.row !== undefined && line.row >= 0 ? RULES[line.row]?.hold : undefined) ?? airtime(line.text);
+      if (!burnVoiceGate.admit?.(line.enemy, line.kind, hold)) return false;
+    }
     this.wire();
     slot.off?.abort();
     slot.off = null;
