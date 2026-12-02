@@ -11,8 +11,10 @@
 //          melt    the same Trooper burning away on his feet, close on his head: the helmet sags and drops off (gore's own code)
 //          shoot   a Trooper burnt out by napalm, then shotgun rounds into his corpse, then a rocket at it
 //          floor   a Trooper burnt out by napalm, then the camera looks down at the floor where he lies (BA_HIDE=1 hides him)
+//          wp      a Trooper set alight with white phosphorus (as if he had walked out of a cloud): its specks eat their own holes
 // BA_DIST  metres from the camera (default by case)       BA_SIDE  radians round the body from its front (default by case)
 // BA_TYPE  archetype (default trooper)                    BA_LIGHT 1 keeps the weapon light on
+// BA_SMOKE 0 turns white phosphorus's smoke off (only to see its holes; the game always smokes)
 const CASE = process.env.BA_CASE ?? 'napalm';
 const TYPE = process.env.BA_TYPE ?? 'trooper';
 const FACE = Number(process.env.BA_FACE ?? 0);
@@ -26,6 +28,7 @@ const DEF = {
   melt: { dist: 0.95, side: 0.6, fov: 40, aim: 'head' },
   shoot: { dist: 2.0, side: 1.1, fov: 45, aim: 'hips' },
   floor: { dist: 2.2, side: 1.1, fov: 50, aim: 'hips' },
+  wp: { dist: 1.5, side: 0.5, fov: 45, aim: 'spine' },
 }[CASE] ?? { dist: 2.6, side: 1.1, fov: 48, aim: 'spine' };
 const DIST = Number(process.env.BA_DIST ?? DEF.dist);
 const SIDE = Number(process.env.BA_SIDE ?? DEF.side);
@@ -35,6 +38,7 @@ export default async function look(page, h) {
   await h.sleep(600);
   const away = await page.evaluate(async () => (await import('/src/gore/burnBody.ts')));
   void away;
+  if (process.env.BA_SMOKE === '0') await page.evaluate(async () => { (await import('/src/gore/phosphorus.ts')).PhosTuning.smoke = 0; });
   const out = await page.evaluate(async ([CASE, TYPE, FACE, HIDE, LIGHT, DIST, SIDE, DEF]) => {
     const { ctx } = window.__op2;
     const lab = window.__lab;
@@ -96,6 +100,11 @@ export default async function look(page, h) {
       ctx.enemies.afflict(e, 'burn', 8, 'direct');
     }
     if (CASE === 'fire') ctx.enemies.afflict(e, 'burn', 8);
+    if (CASE === 'wp') {
+      e.mode = 'hold';
+      ctx.enemies.afflict(e, 'burn', 6, 'sticky');
+      e.burnKind = 'wp';
+    }
     if (CASE === 'face' || CASE === 'melt') {
       e.health = e.maxHealth = 1e6;
       const c = e.char;
@@ -163,7 +172,7 @@ export default async function look(page, h) {
         const c = bonePos('chest');
         ctx.combat.explode(c.clone().setY(c.y + 0.1), { radius: 3, damage: 400, kind: 'rocket', source: 'rocket', team: 'player' });
       }
-      if ((CASE === 'napalm' || CASE === 'shoot' || CASE === 'fire' || CASE === 'flame') && state.deadAt !== undefined && !state.followed && t > state.deadAt + 1.2) {
+      if ((CASE === 'napalm' || CASE === 'shoot' || CASE === 'fire' || CASE === 'flame' || CASE === 'wp') && state.deadAt !== undefined && !state.followed && t > state.deadAt + 1.2) {
         state.followed = true;
         look('hips', DIST, SIDE, DEF.fov, 0.9);
       }
