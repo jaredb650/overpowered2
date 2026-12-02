@@ -38,7 +38,7 @@ import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
-import { DEFAULT_SHATTER_CHANCE, type Plate } from './armor';
+import { DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
 
@@ -665,6 +665,7 @@ export class DamageModel {
     r.dealt = 0;
     r.killed = r.headshot = r.blocked = false;
     r.armour = undefined;
+    r.helmet = undefined;
     r.killSoon = r.doomed = undefined;
     r.sure = undefined;
     r.severed.length = 0;
@@ -817,6 +818,8 @@ export class DamageModel {
       if (broken) this.shootOff(e, plate, d);
       if (body && facts) wounds!.onPlate(e, plate, d, region);
       res.armour = broken ? 'broken' : through <= 0 ? 'stopped' : 'through';
+      // Chatter tells a helmet from a chest plate (squad chatter 2, part A): the same hit rings his bell.
+      if (isHelmetPlate(plate.spec)) res.helmet = true;
       found.plate = e.plates.indexOf(plate);
       found.broke = broken;
       found.armour = res.armour;

@@ -23,7 +23,8 @@ import { OutpostSquad } from '../squad';
 import { RULES } from './lines';
 import { BURN_CONCEPTS } from '../../burnt';
 import { NAME_LIST, NAME_POOLS, NameRoll, callName, poolOf, speakerTag } from './names';
-import { ChatterMemory, SPEAK_RATE, TIER_OF, rowsFor, type ChatterFacts, type Tier } from './rules';
+import { ChatterMemory, SPEAK_RATE, TIER_OF, rowsFor, score, type ChatterFacts, type Tier } from './rules';
+import { conceptOpen } from './condition';
 
 vi.mock('../../attacks', async original => ({ ...(await original<object>()), say: vi.fn(), shout: vi.fn() }));
 
@@ -59,13 +60,15 @@ describe('the rule table', () => {
   it('has something for every man to say, whatever his tier', () => {
     // Only a burnt man says the burn concepts, and only through Comms.burnLine (enemies/burnt.ts).
     for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c))) {
+      // A concept only a captive (or only a dazed man...) says is checked in the first condition that says it (chatter/condition.ts).
+      const cond = (['fine', 'captive', 'dazed', 'down', 'hurt'] as const).find(c => conceptOpen(concept, c))!;
       for (const tier of TIERS) {
         // A concept only one role says (the rocketeer's "Rocket out!") is checked as that role.
         const rows = rowsFor(concept, 'garrison');
         const role = rows.every(i => RULES[i]!.unit) ? RULES[rows[0]!]!.unit![0]! : 'rifle';
-        const n = rows.filter(i => Object.keys(RULES[i]!.criteria).length === 0 && RULES[i]!.morale_tier.includes(tier) && (!RULES[i]!.unit || RULES[i]!.unit!.includes(role))).length;
+        const n = rows.filter(i => Object.keys(RULES[i]!.criteria).length === 0 && RULES[i]!.morale_tier.includes(tier) && (!RULES[i]!.unit || RULES[i]!.unit!.includes(role)) && RULES[i]!.personality === null).length;
         expect(n, `${concept} ${tier}`).toBeGreaterThanOrEqual(3);
-        expect(new ChatterMemory().pick(concept, { ...facts(tier), role }, 0, () => 0.99), `${concept} ${tier}`).toBeGreaterThanOrEqual(0);
+        expect(new ChatterMemory().pick(concept, { ...facts(tier), role, cond }, 0, () => 0.99), `${concept} ${tier}`).toBeGreaterThanOrEqual(0);
       }
     }
   });
@@ -111,7 +114,8 @@ describe('not repeating', () => {
       const before = last.get(row);
       if (before !== undefined) expect(t - before, RULES[row]!.id).toBeGreaterThanOrEqual(RULES[row]!.cooldown);
       last.set(row, t);
-      const pool = rowsFor(concept, 'garrison').filter(i => RULES[i]!.morale_tier.includes(tier) && Object.keys(RULES[i]!.criteria).length === 0 && !RULES[i]!.unit);
+      // Its siblings: the rows a man of no personality, in no special condition, could have said instead.
+      const pool = rowsFor(concept, 'garrison').filter(i => RULES[i]!.morale_tier.includes(tier) && Object.keys(RULES[i]!.criteria).length === 0 && !RULES[i]!.unit && score(RULES[i]!, facts(tier)) >= 0);
       if (m.said[row]! > 1) expect(pool.every(i => m.said[i]! > 0), RULES[row]!.id).toBe(true);
     }
     expect(lines).toBeGreaterThan(500);

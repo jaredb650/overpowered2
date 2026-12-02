@@ -23,6 +23,8 @@ import { pose, type Soldier } from './soldier';
 import { soldierAttacks } from './weapons';
 
 /** Seconds between a man's looks at how the fight is going. */
+/** How a prisoner counts his friends out loud. */
+const COUNT_WORDS = ['nobody', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 const JUDGE_EVERY = 1;
 /** Seconds after being hit before he can decide anything. A round is never the reason. */
 const HIT_GRACE = 2.5;
@@ -499,6 +501,10 @@ export class Prisoners {
     let told = '';
     let most = 0;
     let n = 0;
+    let bestSquad = '';
+    let bestMen = 0;
+    let bestPlace = '';
+    let ambush = false;
     for (const q of o.squads) {
       const men = q.fighters();
       if (men === 0 || n >= MAX_MARKS) continue;
@@ -512,8 +518,16 @@ export class Prisoners {
       most = worth;
       const place = (ctx.world.zoneAt(lead.position)?.name ?? 'the yard').toLowerCase();
       told = q.goal === 'waylay' ? `${q.name}, ${men} men, waiting on the door by the ${place}!` : `${q.name}, ${men} men, by the ${place}!`;
+      bestSquad = q.name;
+      bestMen = men;
+      bestPlace = place;
+      ambush = q.goal === 'waylay';
     }
-    o.comms.relay(n > 0 ? `${told} Please. That's all I know.` : 'There\'s nobody left! It\'s just me!', s, null);
+    // His own words for it, as rows (squad chatter 2: captive lines), with the hand-written sentence as the fallback.
+    const said = n > 0
+      ? o.comms.say('captiveTell', s, null, { slots: { squad: bestSquad, count: COUNT_WORDS[bestMen] ?? String(bestMen), place: bestPlace }, flags: { ambush, one: bestMen === 1 } })
+      : o.comms.say('captiveNone', s);
+    if (said < 0) o.comms.relay(n > 0 ? `${told} Please. That's all I know.` : 'There\'s nobody left! It\'s just me!', s, null);
     this.revealUntil = w.now + REVEAL_SECONDS;
     this.marksUntil = w.now + REVEAL_SECONDS;
   }
@@ -540,7 +554,7 @@ export class Prisoners {
       this.marks.push(ctx.hud.marker(_a.copy(at).setY(at.y + 1.2).clone(), 'SQUAD?', LIE_COLOR));
       this.said.push({ at: _a.clone(), label: 'SQUAD?' });
       this.marksUntil = w.now + REVEAL_SECONDS;
-      o.comms.relay(`They all pulled back to the ${place}! I swear!`, s, null);
+      if (o.comms.say('captiveLie', s, null, { slots: { place } }) < 0) o.comms.relay(`They all pulled back to the ${place}! I swear!`, s, null);
     } else o.comms.relay('I don\'t know anything! I swear!', s, null);
   }
 

@@ -11,6 +11,8 @@ import type { CommsKind } from '../events';
 import type { Role } from '../doctrine';
 import type { MoraleState } from '../morale';
 import { NOTHING, RULES } from './lines';
+import { ALLOW, BIT, type SpeakerCondition } from './condition';
+import type { Personality } from './personality';
 
 export type Faction = 'garrison' | 'holdfast' | 'bureau';
 /** 'confident' arrives with the morale outcomes. Until then nobody is in it, and the High rows cover it. */
@@ -33,7 +35,7 @@ export interface ChatterRule {
   criteria: Readonly<Record<string, boolean>>;
   /** Roles that may say it. Null is anyone. */
   unit: readonly Role[] | null;
-  /** Stage 8's temperaments. Null for now. */
+  /** Said only by a man of this personality (chatter/personality.ts); null is a shared line every voice says. */
   personality: string | null;
   morale_tier: readonly Tier[];
   /** Slots: {dead} the man it is about, {clock} {cardinal} {squad} {target} where a stage fills them. */
@@ -54,6 +56,8 @@ export interface ChatterRule {
    * voices' clips, enemies/burnt.ts).
    */
   hold?: number;
+  /** A short delivery note for the voice pass (Breeze TTS takes it as direction): "dazed, slurred", "flat, sarcastic". */
+  direction?: string;
 }
 
 export interface ChatterFacts {
@@ -62,6 +66,12 @@ export interface ChatterFacts {
   role: Role | null;
   /** The moment's boolean facts, read by `criteria`. */
   flags: Record<string, boolean>;
+  /** The speaker's condition (chatter/condition.ts): only the rows his body allows. Unset is Fine. */
+  cond?: SpeakerCondition;
+  /** The speaker's personality: a personality row needs it to match. Unset or null says shared rows only. */
+  personality?: Personality | null;
+  /** A conversation keeps its channel: only rows on the radio ('radio') or only shouted ones ('shout'). Unset is either. */
+  channel?: 'radio' | 'shout';
 }
 
 export const TIER_OF: Record<ChatterState, Tier> = { confident: 'high', steady: 'high', shaken: 'medium', panicked: 'low', broken: 'desperate' };
@@ -123,9 +133,16 @@ export function priorityOf(concept: CommsKind, f?: ChatterFacts): Priority {
 export const rowsFor = (concept: CommsKind, faction: Faction): readonly number[] =>
   INDEX.get(`${faction}/${concept}`) ?? INDEX.get(`garrison/${concept}`) ?? [];
 
-/** How many criteria the row has, or -1 if one fails. */
+/** Each row's condition mask (chatter/condition.ts `ALLOW`), by the row itself, so `score` can take a bare rule. */
+const MASK = new Map<ChatterRule, number>();
+RULES.forEach((r, i) => MASK.set(r, ALLOW[i]!));
+
+/** How many criteria the row has, or -1 if one fails, or the speaker's condition, personality or channel rules it out. */
 export function score(r: ChatterRule, f: ChatterFacts): number {
   if (!r.morale_tier.includes(f.tier)) return -1;
+  if (((MASK.get(r) ?? BIT.fine) & BIT[f.cond ?? 'fine']) === 0) return -1;
+  if (r.personality !== null && r.personality !== undefined && r.personality !== f.personality) return -1;
+  if (f.channel !== undefined && r.radio !== (f.channel === 'radio')) return -1;
   let n = 1;
   if (r.unit) {
     if (!f.role || !r.unit.includes(f.role)) return -1;

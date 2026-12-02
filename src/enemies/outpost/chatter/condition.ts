@@ -1,0 +1,161 @@
+/**
+ * "Could he say that?" (docs/proposals/squad-chatter-2.md, part A). When a man is about to speak, his body decides which lines he
+ * may say. A concussed man does not say "Ha. Plates held."; a man with no arms does not call a reload; a man on the floor calls
+ * for help, answers his rescuer, warns, begs and dies, and says nothing else.
+ *
+ *   condition  when                                                  may say
+ *   fine       default                                               anything
+ *   dazed      a rung bell: a helmet stop or a glancing head hit,    pain, fear and his own dazed lines; no orders, no callouts,
+ *              a blast concussion, a friend's flash, getting up      nothing cocky or defiant
+ *              from a knockdown
+ *   hurt       wounded but on his feet                               tactical calls said through pain; nothing cocky or defiant
+ *   armless    an arm or a hand gone or useless                      pain, medic, fear, warnings, callouts; no reload, frag or
+ *                                                                    covering, no orders
+ *   down       on the floor, crawling                                medic, answers to his rescuer, warnings, begging, pain
+ *   dying      mortal: his last seconds                              dying lines, pain, begging, his last stand
+ *   burnt      on fire or burnt (enemies/burnt.ts)                   the burn job's four sets, through Comms.burnLine only
+ *   mute       a throat or lung wound                                nothing
+ *   broken     broken nerve, fleeing, cornered                       panic, fleeing, begging, grief; no orders, nothing cocky
+ *   captive    surrendered, cuffed, collared, a Voice Box recruit    captive lines, pleading, pain
+ *
+ * The table is over concepts, plus the rows' emotion tags: a cocky row is said only while Fine, a defiant one too, except the
+ * few that announce what the game is doing (`ACT`: the last stand's pin, the fake surrender's grenade, refusing to break, a
+ * bravado man's taunt while his nerve goes). A row with a condition among its criteria (`dazed: true`, `hurt: true`...) is that
+ * condition's own variant and is said only then; it outscores the plain rows by its criterion, so a hurt man says the hurt
+ * "Reloading" where he has one. Each row's set is worked out once, as a bit mask (`ALLOW`), so the picker's test is one AND.
+ *
+ * No three.js, so a test can feed it.
+ */
+import type { CommsKind } from '../events';
+import type { Soldier } from '../soldier';
+import { burnMuted } from '../../burnt';
+import { RULES } from './lines';
+import type { ChatterRule } from './rules';
+
+export type SpeakerCondition = 'fine' | 'dazed' | 'hurt' | 'armless' | 'down' | 'dying' | 'burnt' | 'mute' | 'broken' | 'captive';
+export const CONDITIONS: readonly SpeakerCondition[] = ['fine', 'dazed', 'hurt', 'armless', 'down', 'dying', 'burnt', 'mute', 'broken', 'captive'];
+
+export const BIT: Readonly<Record<SpeakerCondition, number>> = {
+  fine: 1, dazed: 2, hurt: 4, armless: 8, down: 16, dying: 32, burnt: 64, mute: 128, broken: 256, captive: 512,
+};
+const B = BIT;
+
+/** What each kind of line is, for the table. A concept missing here is talk: said by a man in a fit state to talk. */
+const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
+  pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew'],
+  fear: ['fear', 'panic', 'flee', 'surrender', 'squadGone', 'refused'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied'],
+  hands: ['reloading', 'frag', 'flash', 'covering', 'rocketOut', 'set', 'dry'],
+  order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
+  callout: [
+    'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
+    'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
+    'whereIsHe', 'hereHeIs', 'anyoneSee', 'negative', 'habitHint',
+  ],
+  warn: ['ordnance', 'rescueBait'],
+  /** The rescuer's own words, and what a man said to his rescuer. */
+  aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo'],
+  patient: ['rescueReply', 'dragYelp', 'dontLie'],
+  captive: ['captiveTell', 'captiveLie', 'captiveNone', 'cuffed', 'lifted', 'recruitJoin', 'recruitSorry'],
+  act: ['lastStand', 'fakeOut', 'holdout'],
+  banter: ['taunt', 'revenge'],
+  /** Coming back to it after a rung bell, and answering a friend's check. */
+  recover: ['cleared', 'youGoodReply', 'thanks'],
+};
+
+const ABLE = B.fine | B.hurt | B.armless;
+const MASK_OF_CLASS: Readonly<Record<string, number>> = {
+  pain: ABLE | B.dazed | B.down | B.broken,
+  fear: ABLE | B.dazed | B.broken,
+  grief: ABLE | B.down | B.broken,
+  hands: B.fine | B.hurt,
+  order: B.fine | B.hurt,
+  callout: ABLE,
+  warn: ABLE | B.down,
+  aid: ABLE,
+  patient: B.down | B.dying | B.fine | B.hurt,
+  captive: B.captive,
+  act: 0,
+  banter: B.fine | B.hurt,
+  recover: ABLE | B.dazed,
+  talk: ABLE,
+};
+
+/** Who is still allowed his announced act, whatever his condition. */
+const ACT: Readonly<Partial<Record<CommsKind, number>>> = {
+  lastStand: B.fine | B.hurt | B.armless | B.down | B.dying,
+  fakeOut: B.fine | B.captive,
+  holdout: B.fine | B.hurt | B.armless | B.broken,
+};
+/** A dying man's few words. */
+const DYING: ReadonlySet<CommsKind> = new Set<CommsKind>(['dying', 'scream', 'hit', 'beg', 'medic', 'downed', 'artery', 'gut', 'limbLost', 'lastStand', 'rescueReply', 'dragYelp', 'dontLie', 'rescueBait', 'rescuerKilled']);
+/** What a prisoner may still say. */
+const CAPTIVE: ReadonlySet<CommsKind> = new Set<CommsKind>(['surrender', 'beg', 'refused', 'fakeOut', 'panic', 'scream', 'hit', 'dying']);
+
+const CLASS_OF = new Map<string, string>();
+for (const c in CLASS) for (const k of CLASS[c]!) CLASS_OF.set(k, c);
+
+/** The table's class of a concept ('talk' when not listed). */
+export const classOf = (concept: CommsKind): string => CLASS_OF.get(concept) ?? 'talk';
+
+/** Condition facts a row may carry as criteria, making it that condition's own line. */
+export const CONDITION_FLAGS: ReadonlySet<string> = new Set<string>(['dazed', 'hurt', 'armless', 'down', 'dying', 'broken', 'captive']);
+
+/** The conditions a concept is said in, before any row's emotion. */
+export function conceptMask(concept: CommsKind): number {
+  let m = ACT[concept] ?? MASK_OF_CLASS[classOf(concept)]!;
+  if (DYING.has(concept)) m |= B.dying;
+  if (CAPTIVE.has(concept)) m |= B.captive;
+  return m;
+}
+
+/** The conditions this row may be said in. */
+export function rowMask(r: ChatterRule): number {
+  // A condition's own variant: said in that condition only (its criterion is what keeps it out of the others).
+  let own = 0;
+  for (const k in r.criteria) if (r.criteria[k] && CONDITION_FLAGS.has(k)) own |= B[k as SpeakerCondition];
+  if (own) return own;
+  let m = conceptMask(r.concept);
+  if (r.emotion === 'cocky' || r.emotion === 'defiant') {
+    // The bravado tell ("Is that all you got?") is a man whose nerve is going: hurt or broken, never dazed or down.
+    const bravado = r.concept === 'taunt' && r.criteria.bravado === true;
+    m &= ACT[r.concept] ?? (bravado ? B.fine | B.hurt | B.broken : B.fine);
+  }
+  return m;
+}
+
+/** Every row's mask, by row index. */
+export const ALLOW: Uint16Array = Uint16Array.from(RULES, rowMask);
+
+/** True when some row of this concept may be said in this condition (any tier). */
+export function conceptOpen(concept: CommsKind, cond: SpeakerCondition): boolean {
+  const bit = B[cond];
+  const rows = OPEN.get(concept);
+  return rows !== undefined && (rows & bit) !== 0;
+}
+const OPEN = new Map<CommsKind, number>();
+RULES.forEach((r, i) => OPEN.set(r.concept, (OPEN.get(r.concept) ?? 0) | ALLOW[i]!));
+
+/** Seconds after a knockdown's get-up that he is still dazed (`Soldier.dazedUntil`, set by chatter/states.ts). */
+export const KNOCKED_DAZE = 2;
+
+/**
+ * His condition now, worst first. `now` is the AI clock. A Voice Box recruit (hardware.ts: `nonHostile` on a questioned man) is a
+ * captive for this: he fights for the player, but every word out of him is a prisoner's.
+ */
+export function conditionOf(s: Soldier, now: number): SpeakerCondition {
+  const b = s.injuries;
+  // Plain objects stand in for bodies in the tests: a missing field is a healthy one.
+  const e = s.e as Partial<Soldier['e']> & Soldier['e'];
+  if (b.mute) return 'mute';
+  if (burnMuted(e)) return 'burnt';
+  if (s.surrendered || s.cuffed || s.collared || (s.questioned && (e as { nonHostile?: boolean }).nonHostile === true)) return 'captive';
+  if (b.condition === 'mortal') return 'dying';
+  if (s.downed || b.floored || s.crawling) return 'down';
+  if (b.concussed(now) || (e.rising ?? 0) > 0 || (e.downed === true && !s.downed) || now < s.dazedUntil) return 'dazed';
+  if (s.state === 'broken' || s.fate === 'flee' || s.corner !== 'none') return 'broken';
+  const m = e.maim;
+  if ((m && (!m.gunArm || !m.offArm)) || b.armL || b.armR || b.handL || b.handR) return 'armless';
+  if (b.count > 0 || b.limp !== 0 || b.hunched) return 'hurt';
+  return 'fine';
+}

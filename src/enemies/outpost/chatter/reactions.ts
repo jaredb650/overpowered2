@@ -4,7 +4,9 @@
  * Nothing here changes what anyone does, and nothing reaches into the gore or damage code: if their events change, only this file
  * follows.
  *
- *   enemy:hit        armour 'stopped' -> plateHeld, 'broken' -> plateGone, through a plate or past it on AP -> pierced
+ *   enemy:hit        armour 'stopped' -> plateHeld, 'broken' -> plateGone, through a plate or past it on AP -> pierced;
+ *                    a helmet (`result.helmet`) -> helmetHeld / helmetGone instead, said dazed (the hit rings his bell)
+ *   prisoner:cuffed, prisoner:secured   the captive's own words in cuffs and on the drone's line
  *   enemy:wounded    an artery (carotid, inner thigh) -> artery, the gut or pelvis -> gut
  *   enemy:severed    an arm or a leg, while he lives -> limbLost, with the `arm` or `leg` fact
  *   enemy:condition  downed -> downed
@@ -33,6 +35,13 @@ export function listenForWounds(w: AiWorld, comms: Comms): void {
     const s = live(enemy);
     if (!s || result.killed) return;
     const plated = s.e.plates.some(p => p.hp > 0);
+    // A helmet is not a plate (squad chatter 2, part A): the same hit rings his bell, so its lines are dazed ones. A round
+    // through the helmet is the head wound's to voice.
+    if (result.helmet) {
+      if (result.armour === 'stopped') comms.say('helmetHeld', s);
+      else if (result.armour === 'broken') comms.say('helmetGone', s);
+      return;
+    }
     if (result.armour === 'stopped') comms.say('plateHeld', s);
     else if (result.armour === 'broken') comms.say('plateGone', s);
     else if (result.armour === 'through' || (plated && (damage.pierces || damage.armorPiercing || damage.load === 'ap') && result.dealt > 0)) comms.say('pierced', s);
@@ -65,5 +74,14 @@ export function listenForWounds(w: AiWorld, comms: Comms): void {
   events.on('enemy:condition', ({ enemy, condition }) => {
     const s = live(enemy);
     if (s && condition === 'downed') comms.say('downed', s);
+  });
+  // A prisoner in cuffs, and then on the drone's line (squad chatter 2, part A: captive lines).
+  events.on('prisoner:cuffed', ({ enemy }) => {
+    const s = soldierOf(enemy);
+    if (s?.e.alive) comms.say('cuffed', s);
+  });
+  events.on('prisoner:secured', ({ enemy }) => {
+    const s = soldierOf(enemy);
+    if (s?.e.alive) comms.say('lifted', s);
   });
 }

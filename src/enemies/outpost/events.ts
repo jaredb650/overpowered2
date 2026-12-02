@@ -33,7 +33,20 @@ export type CommsKind =
   | 'vehSpotted' | 'ordnance' | 'vehHijack' | 'vehRoadkill' | 'vehAir' | 'vehArmor' | 'groundAirCall'
   | 'airInbound' | 'airStrike' | 'airDogfight' | 'airEvade' | 'airDown' | 'airSplash'
   // A burnt man's own words (gore overhaul 2, stage 3d; enemies/burnt.ts): only he says them, between his screams and sobs.
-  | 'burnFire' | 'burnWP' | 'burnDown' | 'burnLast';
+  | 'burnFire' | 'burnWP' | 'burnDown' | 'burnLast'
+  // Squad chatter 2, part A: what his body lets him say (chatter/condition.ts).
+  | 'helmetHeld' | 'helmetGone' | 'dazed' | 'cleared'
+  | 'captiveTell' | 'captiveLie' | 'captiveNone' | 'cuffed' | 'lifted' | 'recruitJoin' | 'recruitSorry'
+  // Squad chatter 2, part B: the steps of the conversations (chatter/conversations.ts).
+  | 'rescueReply' | 'rescueBait' | 'escortGo' | 'dragStart' | 'dragYelp' | 'treating' | 'revived' | 'thanks' | 'cantStandLie' | 'dontLie'
+  | 'rescuerKilled' | 'patientDied' | 'saviorDied' | 'savedDied'
+  | 'youGood' | 'youGoodReply' | 'hesGood'
+  | 'ownGoalReport' | 'ownGoalObject' | 'ownGoalInsist' | 'fragKilled' | 'fragKilledReply' | 'watchThrow' | 'thenMove' | 'whoThrew' | 'blameEnemy'
+  | 'backBlast' | 'backBlastReply'
+  | 'whereIsHe' | 'hereHeIs' | 'anyoneSee' | 'negative' | 'habitHint'
+  | 'soundOff' | 'soundUp' | 'soundOffDead'
+  | 'pushback' | 'thatsAnOrder' | 'fineGoing'
+  | 'reloadAgain' | 'reloadAgainReply' | 'revengeAnswer' | 'resume';
 
 export interface CommsLine {
   kind: CommsKind;

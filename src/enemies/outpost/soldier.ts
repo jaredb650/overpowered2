@@ -187,6 +187,15 @@ export class Soldier {
   crawlPlanAt = 0;
   /** Last time he called out, which is what brings people. */
   calledAt = -99;
+  /** Squad chatter 2 (chatter/states.ts): dazed until then after getting up from a knockdown; the condition he last spoke from. */
+  dazedUntil = 0;
+  chatCond = 0;
+  /** When he last said a line, and when he first spoke as a Voice Box recruit (-1: never). */
+  spokeAt = -99;
+  recruitAt = -1;
+  /** His "Reloading!" calls, and when the count started: three in a minute brings "Again?". */
+  reloadCalls = 0;
+  reloadSince = -99;
 
   /** An ally he has turned his gun on instead of the player. See `Foe`. */
   foe: Foe | null = null;
@@ -272,6 +281,9 @@ export class Soldier {
     this.droppedAt = this.scramble = null;
     this.crawlPlanAt = 0;
     this.calledAt = -99;
+    this.dazedUntil = this.chatCond = this.reloadCalls = 0;
+    this.reloadSince = this.spokeAt = -99;
+    this.recruitAt = -1;
     this.foe = null;
   }
 

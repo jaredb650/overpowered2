@@ -830,6 +830,8 @@ export interface DamageResult {
   blocked: boolean;
   /** What a plate, helmet, shield or ward made of the round. Unset when no armour was in the way. */
   armour?: ArmourOutcome;
+  /** The armour in the way was a helmet (only with `armour` from a plate). Chatter says helmet lines for it, not plate lines. */
+  helmet?: boolean;
   /**
    * Co-op guest only: this hit should kill by the guest's own reckoning. The body dies on the host's word, so `killed` stays
    * false; what tells the shooter of a kill (the marker, the headshot's sound, hit-stop) goes by this, at once.
