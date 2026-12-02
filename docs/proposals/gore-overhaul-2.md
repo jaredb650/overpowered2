@@ -67,24 +67,43 @@ Three read-only audits ran first (their reports and pictures stay on the dev mac
 One "skin open here" value with two drivers (bullets and fire, `material.ts` SKIN_GONE with WEAR_DRIVER and FIRE_DRIVER)
 and one upgrade of the hidden inner body: hands, feet, a proper skull, thicker bones, a raw look and a charred look (charred
 muscle clinging to bone), shown at distance too. The owner sees close-ups on a Husk and a Trooper before anything is built
-on it. Fable, high.
+on it. Fable, high. Built as `00550a4e` (API on `Character`: `stripLimb`, `boreThrough`, `openPatch`, `setBurnOpen`;
+`?underskin=0` for the old).
+
+**The owner's review (2026-12-02):** the skinny charred body as a whole is exactly what he wanted. But for wounds the old
+look generally wins: the new strips, chest and thigh are too clean; he wants the shredded, stringy muscle and ragged edges
+of the old one back (stage 1's tidy-up of "loose flaps" and ragged skin edges is the likely cause). Bones go back to the old
+thin thickness (fix running, Opus medium). Burnt faces: keep **both** as variations, the old one (mask melted into the
+face) and the new one (burnt skull, bared teeth). Next: a shredded-look pass (Opus, high) after the bone fix.
+
+### Precise hits (owner's playtest, 2026-12-02; GPT, high, running)
+
+Bullet holes sometimes don't appear, or appear in the wrong place (a Gimlet round into the vest left a hole on the
+pelvis). Every hit must leave a mark exactly at its impact point on the visible body: a hole, a mark on a plate or helmet,
+or the bigger damage when the hit is big enough. Target: 100% of hits marked, within about 2 cm; when a body's wound
+slots are full, recycle an old small hole rather than drop the new one; a co-op guest's predicted hole lands on the same
+point as the host's.
 
 ### Stage 2: bullets
 
 - **2a (GPT, high):** hands and feet become their own cut zones. A big hit near a joint cuts there; a big hit mid-limb
   strips it (a large wound until 2b); a second big hit on a stripped part cuts it. Pools rethought. Co-op: a strip event
   or flag, four new region ids at the end of the wire list.
-- **2b (Fable, medium):** the strip wound (a band of skin and muscle torn off down to the bone, ragged ends, the outline
-  pinched in) and the see-through bore (widest for the Sabot dart and the Lance, then Hyper and Ultra Mag, small for AP;
-  chest bores cut organs and spine). A bore on a plated body only on the host's word.
+- **2b (Opus, high):** the strip wound (a band of skin and muscle torn off down to the bone, shredded ragged ends, the
+  outline pinched in) and the see-through bore (widest for the Sabot dart and the Lance, then Hyper and Ultra Mag, small
+  for AP; chest bores cut organs and spine). A bore on a plated body only on the host's word. **Wounds that get worse
+  (owner, important):** once a chest is blown open and the lungs show, further heavy hits into that opening destroy the
+  lungs and organs along the shot's line, and enough of them punch a straight cavity clean through that you can see
+  through.
 - **2c (Fable, high):** torn limb stumps, three or four variants each for arm and leg, built with the head-stump kit, on
   the body and on the loose limb; a long-bone shard kit like the skull kit; meat and bone thrown on every cut; pale flecks
   on heavy hits.
 
 ### Stage 3: fire
 
-- **3a (Fable, high):** skin and clothes burn away in holes that spread from where the fire caught; the charred, shrunken
-  inner body shows, with charred muscle on the bones; plate armour stays, sooted; burnt faces and skulls (burns only);
+- **3a (Opus, high):** skin and clothes burn away in holes that spread from where the fire caught; the charred, shrunken
+  inner body shows, with charred muscle on the bones; plate armour stays, sooted; burnt faces and skulls (burns only; two
+  variations: the mask melted into the face, and the burnt skull with bared teeth);
   melting helmets; a greasy sheen on the burnt-body ground stain (stage 0 made it dark but not glossy; needs a new stain
   type) and real floor charring (the permanent floor-scorch call drew nothing on the Test Range). Shooting or blowing open
   a charred body must throw charred chunks and open a charred wound, not raw pink meat and a red chest (stage 0 found it
@@ -143,7 +162,8 @@ at once; one Fable job at a time.
 
 | Kind of job | Model |
 |---|---|
-| Visual: inner body, strip and bore looks, stumps, bone kit, charred body | Fable (high; medium where it builds on stage 1) |
+| Hard modelling: torn stumps, bone kit | Fable, high |
+| Visual work that drives what stage 1 built: strip and bore looks, the shredded-look pass, the charred body | Opus, high |
 | Hardest engineering: AI running on a physical body | Fable, high |
 | Physics tuning, effects, sound wiring, smaller look fixes | Opus, high |
 | Game rules, co-op wire, specs, code reviews | GPT-6.2 Sol (ChatGPT), high |
