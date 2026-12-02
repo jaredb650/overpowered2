@@ -143,6 +143,9 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _hits: EnemyRayHit[] = [];
+/** `raycast`'s precise pass: the candidates nearest first, and where each one's reach starts along the ray. */
+const _order = new Uint16Array(512);
+const _entry = new Float64Array(512);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function makeHit(): EnemyRayHit {
@@ -1563,7 +1566,13 @@ export class EnemyManager implements EnemySystem {
     const test = this.allHits[0]!;
     let best = maxDist;
     let found = false;
-    for (let i = 0; i < this.alive.length; i++) {
+    // The skin ray costs more than the capsules: the bodies nearest along the ray first, and none whose reach starts past
+    // the nearest hit so far (a pellet into a crowd tests the man it strikes, not the twenty behind him).
+    const sorted = precise && this.alive.length <= _order.length;
+    const count = sorted ? this.nearestFirst(origin, dir, maxDist) : this.alive.length;
+    for (let n = 0; n < count; n++) {
+      if (sorted && _entry[n]! >= best) break;
+      const i = sorted ? _order[n]! : n;
       if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test, precise) || test.distance >= best) continue;
       best = test.distance;
       found = true;
@@ -1576,6 +1585,30 @@ export class EnemyManager implements EnemySystem {
       out.region = test.region;
     }
     return found ? out : null;
+  }
+
+  /**
+   * Fills `_order` with the living enemies the ray could meet (rayEnemy's own reach test), nearest first by where their
+   * reach starts along it (`_entry`), and returns how many.
+   */
+  private nearestFirst(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
+    let n = 0;
+    for (let i = 0; i < this.alive.length; i++) {
+      const e = this.alive[i]!;
+      const dx = e.center.x - origin.x;
+      const dy = e.center.y - origin.y;
+      const dz = e.center.z - origin.z;
+      const along = dx * dir.x + dy * dir.y + dz * dir.z;
+      const reach = e.char.rig.height * 0.75 + 0.3;
+      if (along < -reach || along > maxDist + reach) continue;
+      if (dx * dx + dy * dy + dz * dz - along * along > reach * reach) continue;
+      const entry = Math.max(0, along - reach);
+      let k = n++;
+      for (; k > 0 && _entry[k - 1]! > entry; k--) { _entry[k] = _entry[k - 1]!; _order[k] = _order[k - 1]!; }
+      _entry[k] = entry;
+      _order[k] = i;
+    }
+    return n;
   }
 
   raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise = false): EnemyRayHit[] {

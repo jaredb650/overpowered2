@@ -111,6 +111,10 @@ Result: missed marks 596 of 1,096 shots (54%) to 0; worst offset 65 cm to under 
 wounds, wounds drawn under armour, holes missing the skin, vest hits read as belly, and nearby holes merging. Not checked:
 burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
 
+Cost (final check, then the performance pass): the exact skin ray cost about 43 ms over `?preciseHits=0` a shotgun blast into
+a crowd of 20 on the dev PC, 8.8 ms after `d38155ad`, now 0.7 ms median and 1.7 ms at the 95th percentile, with every mark on
+the same point (`docs/notes/wounds.md`, "What the skin ray costs"). Not measured on the M1.
+
 ### Stage 2: bullets
 
 - **2a (GPT, high):** hands and feet become their own cut zones. A big hit near a joint cuts there; a big hit mid-limb

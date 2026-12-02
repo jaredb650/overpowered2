@@ -32,6 +32,47 @@ kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were 
 The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
 The host wrote the same entry point within a millimetre in the two-player proof.
 
+### What the skin ray costs
+
+The skin ray (`raySkin`, `src/gore/surface.ts`) finds the exact posed triangle a round strikes. Testing every triangle of
+every body near a pellet cost 45 ms a shotgun blast into a crowd; `d38155ad` culled by bone (10.5 ms). The performance pass
+(gore overhaul 2) makes it cheap without giving up any exactness:
+
+- **Per geometry, at load** (`prepareSkinRay`, called by `CharacterLibrary` for every level of detail with and without
+  stump caps): the triangles sorted under the bone that leads them, then split in halves until a cluster holds 24 or fewer.
+  Each cluster keeps its rest box and the most each other bone weighs on it; each bone keeps the rest box of every vertex it
+  weighs on. 186 geometries of 31 bodies took about 0.6 s here in all, about 20 ms a body kind.
+- **Per pose, only when a ray comes near** (`PosedVertices`, one per mesh and geometry, so a body changing level of detail
+  keeps its own): the whole body's box (each bone's rest box carried by that bone), then, if the ray goes through it, every
+  cluster's box where the pose puts it. A cluster's box is its rest box carried by its leading bone, grown on each axis by
+  the most the other bones can pull a blended vertex from there (weight times the difference of the two bones' transforms over
+  the box) and by the weights' byte rounding. That is a true bound for any pose, including a limb collapsed by a cut, a fold
+  and a ragdoll bent double, so nothing is guessed and no body falls back to the full test.
+- **Per ray:** the body's box, then the bones' boxes (each the box round its clusters'), then the clusters it passes, nearest
+  first, stopping once one starts past the nearest hit. Only those clusters' vertices are skinned (from the pose's bone
+  matrices, the raw attribute arrays, as three does it), each once a pose, shared by every pellet and round that frame.
+- `EnemyManager.raycast` with precise hits tests the living nearest along the ray first and stops at the first whose reach
+  starts past the nearest hit so far: a pellet into a crowd tests the man it strikes, not everyone behind him.
+
+`SkinRayTuning.cull = false` is the full test and `fastSkin = false` skins as three does, for checks. The result is the same
+triangle and point as the full test: 9,000 rays at walking, staggering, dead, burnt and cut bodies of six kinds found the
+same point every time (0 mismatches, 0 mm), and 600 rays into a crowd of 20 picked the same man at the same point as
+testing every body. The placement probe (1,280 shots at 3 and 52 m on walking, staggering, dead, burnt and cut Troopers,
+Husks, plated Troopers and Brutes) marked every hit, worst 0.0003 cm off the visible impact, as before. Co-op is unchanged:
+the guest sends the same rest-pose point, and the host's ray finds the same triangle it did.
+
+Cost on the dev PC: the real trigger pull (`Weapons.shootGun`, every pellet through `Combat.fireRay`, wounds, blood and
+marks) timed on the CPU with 20 bodies walking and 4 corpses at their feet on the Test Range, 118 pulls a build and setting,
+the builds taken in turn on a machine shared with a co-op suite:
+
+| Over `?preciseHits=0`, median / 95th percentile | Before `d38155ad` | `d38155ad` | Now |
+|---|---:|---:|---:|
+| Shotgun blast (6 pellets) | +43.2 / +85.1 ms | +8.8 / +17.3 ms | +0.7 / +1.7 ms |
+| Gimlet round | +19.1 / +36.4 ms | +2.4 / +5.7 ms | +0.3 / +0.9 ms |
+| SMG round | +21.4 / +36.9 ms | +1.9 / +4.5 ms | +0.2 / +0.6 ms |
+
+With `?preciseHits=0` a blast costs 1.7 ms median here. Not measured on the M1 (about twice these on its CPU).
+
 ### Armour hit marks
 
 **`?armourMarks=0`** restores the one pale metal mark for every round (and the raw rim round holes in baked kit). The default

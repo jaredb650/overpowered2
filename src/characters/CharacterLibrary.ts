@@ -18,6 +18,7 @@ import { ACTIVE } from '../contracts/select';
 import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
+import { prepareSkinRay } from '../gore/surface';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -202,6 +203,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     await Promise.all(kitOf(def).map(async p => {
       this.propCache.set(p.model, await this.loadModel(p.model));
     }));
+    // Precise hits: the skin ray's triangle clusters for every level of detail, now rather than at the first round.
+    if (DevFlags.preciseHits && model.meta.kind === 'character') {
+      for (const g of model.lods) prepareSkinRay(g);
+      for (const g of model.lodsWithCaps) prepareSkinRay(g);
+    }
     const bindPositions = model.meta.skeleton.map(b => new THREE.Vector3(...b.pos));
     const bindInverses = bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
     const n = model.meta.skeleton.length;
