@@ -509,11 +509,11 @@ export class TiamatNet implements WorldModule, TiamatPresenter {
     const g = this.guestHead.gen;
     if (g <= this.closedUpTo || g < this.gen) { this.books.posesOld++; return; }
     if (g !== this.gen && !this.open(g)) return;
-    this.books.posesIn++;
     const at = this.guestHead.at;
     this.clock.observe(at, now);
     const d = this.decoded;
     if (!this.motion.push(at, d.x, d.y, d.z, d.yaw, d.vx, d.vy, d.vz)) { this.books.posesOld++; return; }
+    this.books.posesIn++;
     // Kept by host time, oldest first: the oldest slot is reused.
     let slot = this.ring[0]!;
     for (const r of this.ring) if (r.at < slot.at) slot = r;

@@ -2490,3 +2490,60 @@ describe('TIAMAT Upgrades (rockets, rage, jet swat, head track, idle antics, voi
 });
 
 
+
+describe('TIAMAT in co-op (presentation, hit shape)', () => {
+  it('alone, records nothing: the tap is off and nothing is told', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 20), 0);
+    h.step(tiamat, 1.0, 0.05);
+    expect(tiamat.tap.on).toBe(false);
+    expect(tiamat.tap.take()).toBeNull();
+    expect(tiamat.presenter).toBeNull();
+    tiamat.dispose();
+  });
+
+  it('another player\'s shot, as the host applies it, does what the host player\'s own does', () => {
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(0, 0, 20), 0);
+    const chest = tiamat.model.glowWeakspotWorldCenter(0, new THREE.Vector3());
+    const from = chest.clone().add(new THREE.Vector3(0, 0, 14));
+    const dir = chest.clone().sub(from).normalize();
+    const hp = tiamat.health;
+    expect(tiamat.applyRemoteShot(from, dir, 100, 60, 'smg')).toBe('weak');
+    expect(hp - tiamat.health).toBe(60);
+    const low = new THREE.Vector3(0, 1.0, 0);
+    expect(tiamat.applyRemoteShot(low, new THREE.Vector3(0, 0, 1), 100, 120, 'smg')).toBe('armour');
+    expect(hp - tiamat.health).toBe(60);
+    expect(tiamat.applyRemoteShot(new THREE.Vector3(30, 1, 0), new THREE.Vector3(0, 0, 1), 100, 120, 'smg')).toBeNull();
+    tiamat.triggerShield(true, from);
+    expect(tiamat.applyRemoteShot(from, dir, 100, 60, 'smg')).toBe('shield');
+    expect(hp - tiamat.health).toBe(60);
+    tiamat.dispose();
+  });
+
+  it('a guest\'s copy posed from his pose is shot where he is: same weak spot, same armour', async () => {
+    const { TiamatPuppet } = await import('./puppet');
+    const { createPoseState } = await import('./presentation');
+    const h = makeTiamatHarness();
+    const tiamat = new TiamatAlly(h.ctx, h.materials);
+    tiamat.deploy(new THREE.Vector3(4, 0, 20), 0.7);
+    h.step(tiamat, 0.5, 0.05);
+    const puppet = new TiamatPuppet(h.ctx, h.materials);
+    puppet.onShot = () => {};
+    puppet.show();
+    const pose = tiamat.fillPose(createPoseState());
+    for (let i = 0; i < 10; i++) puppet.present(pose, 0.05);
+    const chest = tiamat.model.glowWeakspotWorldCenter(0, new THREE.Vector3());
+    const from = chest.clone().add(new THREE.Vector3(Math.sin(tiamat.yaw) * 14, 0, Math.cos(tiamat.yaw) * 14));
+    const dir = chest.clone().sub(from).normalize();
+    const mine = puppet.raycast(from, dir, 100);
+    expect(mine?.weakspot).toBe(true);
+    expect(mine!.point.distanceTo(chest)).toBeLessThan(0.5);
+    const leg = puppet.raycast(new THREE.Vector3(tiamat.position.x, tiamat.position.y + 1, tiamat.position.z - 20), new THREE.Vector3(0, 0, 1), 100);
+    expect(leg?.weakspot).toBe(false);
+    puppet.dispose();
+    tiamat.dispose();
+  });
+});

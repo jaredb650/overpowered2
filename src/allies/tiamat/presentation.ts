@@ -81,6 +81,8 @@ const FX_METHODS = [
 ] as const;
 const FX_CODE = new Map<string, number>(FX_METHODS.map((m, i) => [m, i]));
 const FX_SKIP = new Set(['attachEmitter', 'lensBlood', 'clear', 'warm', 'init', 'update', 'dispose']);
+/** Which argument of an effect is a particle count (clamped when played back). */
+const COUNT_ARG: Readonly<Record<string, number>> = { sparks: 2, embers: 1, chips: 2, inhale: 2, jet: 2 };
 
 /** Op codes past the effects. */
 export const OP = {
@@ -507,10 +509,13 @@ export class TiamatOpPlayer {
       const args: unknown[] = [];
       for (let i = from; i < row.length && i < from + 8; i++) {
         let a = dec(row[i]);
-        // Counts and sizes stay what a real call would ask for.
-        if (typeof a === 'number' && Math.abs(a) > 1e6) a = undefined;
+        // A number past a colour's is no real argument.
+        if (typeof a === 'number' && Math.abs(a) > 0xffffff) a = undefined;
         args.push(a);
       }
+      // Particle counts stay what a real call would ask for.
+      const count = COUNT_ARG[name];
+      if (count !== undefined && typeof args[count] === 'number') args[count] = Math.max(0, Math.min(200, args[count] as number));
       if (!(args[0] instanceof THREE.Vector3)) return false;
       (fn as (...a: unknown[]) => void).apply(ctx.fx, args);
       return true;
