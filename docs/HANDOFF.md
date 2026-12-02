@@ -17,6 +17,9 @@ Update this file when the state below changes.
   `tools/out/gore-update/LOOK.md` on the dev machine (not in git). Open for the owner: "a hit spoils his aim" has almost no
   effect as tuned (0.35 s against a 0.8 s burst gap); the one-step physics change is off by default (`?onestep=1`); a tie-break
   fix in `src/player/collide.ts` (the Office start no longer hangs in the desk); GPU memory is up about 150 MB.
+- **The Bellows (2026-12-02):** key 7's second gun, the microwave Autoclave, is replaced under the same id (`autoclave`) by a
+  physics toy: a shockwave that throws a room and a draw that carries one body on the crosshair and throws it. No ammunition.
+  `docs/notes/weapons.md`, "The Bellows". Nobody has played it yet; its numbers are a first guess.
 - **Local on `dev`, NOT pushed:** Campaign Mission 2 (**Foreclosure**, `/?contract=foreclosure`) is now complete nose-to-tail
   across all 16 sections (Stages 4, 5, 8, 10, 11): upgraded Distraint Frame (bevelled hull/cockpit, 3-stage canopy cracks,
   locational `FrameParts` + HUD diagram, destructible stalls, wreck tossing, vehicle stagger, `kneel`/`board`/`eject`, leg

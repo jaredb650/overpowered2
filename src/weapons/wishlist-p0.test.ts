@@ -158,7 +158,7 @@ describe('wishlist Phase 0 data and mods', () => {
     expect(bodMod.bossDamage).toBe(65);
 
     expect(WEAPONS.autoclave.slot).toBe(7);
-    expect(WEAPONS.autoclave.microwave).toBe(true);
+    expect(WEAPONS.autoclave.bellows).toBe(true);
     expect(WEAPONS.gaff.slot).toBe(0);
     expect(WEAPONS.gaff.harpoon).toBe(true);
     expect(WEAPONS.gaff.damage).toBe(550);

@@ -75,7 +75,8 @@ const read = () => {
   const { ctx } = window.__op2;
   const fxw = ctx.coop.world.weaponFx;
   const remotes = [...ctx.coop.remotes.values()].map(r => ({ slot: r.player.slot, beaming: r.watcher.beaming, giant: r.watcher.giantAt?.toArray().map(n => +n.toFixed(2)) ?? null,
-    holding: r.watcher.holding, held: r.watcher.held, lit: r.watcher.lit, pouring: r.watcher.pouring }));
+    holding: r.watcher.holding, held: r.watcher.held, lit: r.watcher.lit, pouring: r.watcher.pouring,
+    carrying: r.watcher.carrying, carriedUid: r.watcher.carriedUid, drawing: r.watcher.drawing }));
   return { globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
     projectiles: ctx.combat.projectiles.active.filter(p => p.cosmetic).length, own: ctx.combat.projectiles.active.filter(p => !p.cosmetic).length,
     enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning })) };
@@ -325,6 +326,25 @@ const CASES = [
       ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3 && n(w.log.fx, 'napalm') > 20, 'the hose, its splashes and burning pools are drawn', w.log.fx);
       ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the napalm lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
       ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  // The Bellows (weapon id `autoclave`): its shockwave into three bodies, and its carry of one, which every screen carries too.
+  { id: 'bellows-blast', weapon: 'autoclave', dummies: 3, tough: true, fire: { tap: 80 }, settle: 2200, shotAt: 150,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.drawn.fire === s.sent.fire, `the shockwave arrived (${s.sent.fire} sent, ${w.drawn.fire} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.watched.punts >= 1, 'it is drawn from their muzzle by a Bellows of their own', w.watched);
+      ok(['slam_impact', 'launcher_thump', 'jump_pad'].every(id => n(w.log.sounds, id) >= 1), 'and heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'heatShimmer') >= 3 && w.log.lights >= 1, 'with the bend in the air down its cone and its flash of light', { fx: w.log.fx, lights: w.log.lights });
+      const moved = e => s.enemies.some(a => a.uid === e.uid);
+      ok(w.enemies.length === s.enemies.length && w.enemies.every(moved), 'the same bodies are there on both screens after it', { shooter: s.enemies.length, watcher: w.enemies.length });
+    } },
+  { id: 'bellows-carry', weapon: 'autoclave', dummies: 1, action: 'aim', fire: { hold: 2400 }, settle: 1800, shotAt: 1600, during: 'carry',
+    expect(s, w, ok) {
+      ok(w.watched.grabs >= 4, `they say it carries, a few times a second (${w.watched.grabs})`, w.watched);
+      ok(w.mid?.remotes.some(r => r.drawing), 'their beam is drawn while they carry', w.mid?.remotes);
+      ok(w.mid?.remotes.some(r => r.carrying && r.carriedUid > 0), 'and this screen carries the same enemy with them', w.mid?.remotes);
+      ok(!w.remotes.some(r => r.carrying || r.drawing), 'until they let go', w.remotes);
+      ok(n(w.log.loops, 'railgun_charge_loop') >= 1, 'its hum is heard from their gun', w.log.loops);
+      ok(w.enemies.length === 1 && s.enemies.length === 1, 'the body is alive on both screens: carried, not killed', { shooter: s.enemies, watcher: w.enemies });
     } },
   { id: 'stakegun', weapon: 'stakegun', fire: { pump: 700, ms: 1500 }, settle: 1200, shotAt: 150,
     expect: launcher({ same: ['stake'], ends: ['stake'], sounds: ['stake_hit_wall'], decals: ['crack'], tol: 0.6 }) },

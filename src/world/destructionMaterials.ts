@@ -155,7 +155,7 @@ const AUTOCANNONS = new Set<string>([
 ]);
 
 const FIRE_SOURCES = new Set<string>([
-  'flame', 'flamer', 'fire', 'kiln', 'autoclave', 'frame_flamer', 'lancer_dump_burn', 'napalm',
+  'flame', 'flamer', 'fire', 'kiln', 'frame_flamer', 'lancer_dump_burn', 'napalm',
 ]);
 
 const MELEE_LIGHT = new Set<string>([

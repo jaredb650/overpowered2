@@ -232,4 +232,42 @@ export class Physics implements PhysicsSystem {
     }
     bodies.length = 0;
   }
+
+  coneImpulse(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, speed: number): number {
+    const reach = range * 0.5;
+    const ball = (this.radialBall ??= new RAPIER.Ball(reach));
+    ball.radius = reach;
+    const seen = this.radialSeen;
+    seen.clear();
+    const bodies = this.radialBodies;
+    bodies.length = 0;
+    const scratch = this.radialT;
+    const at = this.radialVec.copy(origin).addScaledVector(dir, reach);
+    this.world.intersectionsWithShape(at, this.identity, ball, collider => {
+      const body = collider.parent();
+      if (!body || seen.has(body.handle) || !body.isDynamic() || body.userData === OWN_BLAST) return true;
+      seen.add(body.handle);
+      bodies.push(body);
+      return true;
+    }, undefined, queryGroups(CG.Ragdoll | CG.Gib | CG.Debris));
+    // Rapier loses what is applied from inside its own query, so the throw goes on once it has returned.
+    let thrown = 0;
+    const v = this.radialVec;
+    for (const body of bodies) {
+      const t = body.translation(scratch);
+      v.set(t.x - origin.x, t.y - origin.y, t.z - origin.z);
+      const d = v.length();
+      if (d > range || (d > 1.2 && v.dot(dir) / d < cosHalf)) continue;
+      if (d > 1e-4) v.divideScalar(d);
+      else v.copy(dir);
+      // Away from the muzzle, leaning to the cone's axis, and up enough to clear the floor.
+      v.lerp(dir, 0.5);
+      v.y = Math.max(v.y, 0) + 0.3;
+      v.normalize().multiplyScalar(speed * DevFlags.force * (1 - 0.6 * Math.min(1, d / range)));
+      body.setLinvel(v, true);
+      thrown++;
+    }
+    bodies.length = 0;
+    return thrown;
+  }
 }

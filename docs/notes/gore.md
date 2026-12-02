@@ -278,6 +278,31 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
 `GoreSystem`: optional `velocity` on `sever` and `headshot`. `CorpseHit`: `bone`, `region`. `SeverResult`: `torso`, plus the
 `TorsoHalf` interface. On the concrete `Gore`: `owns`, `blast`, `stats`, `limbCenter`.
 
+**Held and thrown (2026-12-02, for the Bellows, `src/weapons/bellows.ts`).** Five optional members on `GoreSystem`, and one on
+`PhysicsSystem`:
+
+- `carry(target, pull, share, float)`: one frame of carrying a body by one bone. `target` is a corpse hit (a dead body or loose
+  limb, by the bone the hit named) or a character gore has (dead, or down and alive: by its chest). `pull` changes that bone's
+  velocity, as `tug`'s does; every other part takes `share` of the change, and `float` of gravity is taken off the chain for the
+  frame. One bone alone cannot drag a body: set on a 2 kg forearm, a velocity is shared out through the joints by mass and the
+  body barely moves; and the chest of a hanging body needs about 55 m/s² of lift to hold the rest up. Wakes a frozen body, keeps
+  it a character (`holdUntil`) and out of the ragdoll budget's freeze while it is carried. Null once the body is gone.
+- `fling(target, impulse, keep)`: the whole chain put at `impulse / mass` m/s, at most `GoreTuning.flingMax` (30), times
+  `Rag.throwScale`. A round's push (`Rag.shove`) tops out at 5 m/s and a blast's at 10: this is a launch. A stumbling body leaves
+  its feet, a living one's reflexes are told it is in the air, and the limbs get the kick a blast's throw gives them. The
+  landing is read as any other (`Rag.pushed` is only set on the frame of the throw), so the landing sounds fire.
+- `punt(origin, dir, range, cosHalf, impulse, near, edge, lift)`: `fling` for every dead body and loose limb in a cone, the
+  nearest few baked bodies stood up first, as `blast` does. The living (down or not) are left to the hit that reaches them.
+- `aloft(char, lie)`: a body down and alive that is held off the floor: its reflex is put back to its fall whenever it thinks it
+  has landed, so it does not gather itself to get up in the hand, and `lie` is how long it lies once it does land.
+- `centerOf(target, out)`: where a body gore has is.
+- `PhysicsSystem.coneImpulse(origin, dir, range, cosHalf, speed)`: the same cone for what gore does not throw (gibs, organs,
+  debris, sliced halves): every dynamic body in it that is not marked `OWN_BLAST` leaves at `speed`, less with distance.
+
+`enemies/damage.ts` reads two hits of the Bellows' by source and type (`isPunt`, `isSeize`): `punt` (a man is knocked down and
+flung, a kill's corpse is flung, a downed body is flung as it lies, what cannot fall is shoved) and `seize` (a liftable man goes
+down limp with `Knock.lie` 30 s, to be carried).
+
 ## Torso breaks, organs, guts and spurts
 
 `torso.ts`, `organs.ts`, `rope.ts`, `spurt.ts`. Proposal and audit: `docs/proposals/torso-gore.md`. Sandbox:

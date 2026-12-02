@@ -19,7 +19,7 @@ describe('the remote FX table', () => {
   it('has a row for every weapon, of the kind that weapon\'s own row fires', () => {
     for (const id of WEAPON_ORDER) {
       const def = WEAPONS[id];
-      const want = def.mode === 'melee' ? 'melee' : def.mode === 'stream' ? 'hose' : def.mode === 'charge' ? 'lance'
+      const want = def.bellows ? 'bellows' : def.mode === 'melee' ? 'melee' : def.mode === 'stream' ? 'hose' : def.mode === 'charge' ? 'lance'
         : def.round || def.mode === 'paint' ? 'projectile' : def.pellets > 1 ? 'pellets' : 'rounds';
       expect(REMOTE_FX[id], id).toBeDefined();
       expect(REMOTE_FX[id].kind, id).toBe(want);
@@ -459,6 +459,36 @@ describe('a friend\'s shots, drawn here', () => {
     watcher.fire('kiln', v(0, 1, 0), v(0, 0, -1), plainNote({ to: v(0, 0, 0) } as FireNote, 'hose'));
     step(0.9);
     expect(watcher.pouring).toBe(false);
+    watcher.dispose();
+  });
+
+  it('the Bellows: their shockwave is seen and heard and hurts nobody; their beam is up while they say they carry, and no longer', () => {
+    r.wall(-20, 1);
+    const man = r.enemies.add(0, -4) as Dummy;
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const step = (seconds: number): void => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) { r.ctx.time.tick(1 / 60); watcher.update(1 / 60); r.combat.update(); }
+    };
+    watcher.fire('autoclave', v(0, 1, 0), v(0, 0, -1), plainNote({ to: v(0, 0, 0) } as FireNote, 'punt'));
+    step(0.3);
+    expect(WATCHED.last).toBe('autoclave:punt');
+    for (const id of ['slam_impact', 'launcher_thump', 'jump_pad']) expect(r.record.sounds).toContain(id);
+    // The man stood in the cone: the hit is the shooter's own game's to make, not this screen's.
+    expect(man.hits).toHaveLength(0);
+    const grab = { ...plainNote({ to: v(0, 0, 0) } as FireNote, 'grab'), uid: 0, dist: 4 };
+    watcher.fire('autoclave', v(0, 1, 0), v(0, 0, -1), grab);
+    step(0.1);
+    expect(watcher.drawing).toBe(true);
+    // Nothing dead on their aim here, and no enemy named: the beam is drawn, and nothing is carried.
+    expect(watcher.carrying).toBe(false);
+    watcher.loop('hose', null, null);
+    expect(watcher.drawing).toBe(false);
+    // With no word at all it ends by itself.
+    watcher.fire('autoclave', v(0, 1, 0), v(0, 0, -1), grab);
+    step(0.9);
+    expect(watcher.drawing).toBe(false);
+    expect(man.hits).toHaveLength(0);
     watcher.dispose();
   });
 

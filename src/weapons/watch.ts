@@ -20,13 +20,13 @@ import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, Weap
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInCone } from '../core/math';
 import type { Combat } from './Combat';
-import { LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, type SoundLayer, type WeaponDef } from './data';
+import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
 import { Raufoss } from './raufoss';
-import { Microwave } from './microwave';
+import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 
@@ -43,8 +43,9 @@ import { backblast, fillShot } from './shot';
  * - `lance`: a `Lance` of the friend's own (rail, beam, ball, giant ball).
  * - `hose`: the Kiln's stream, napalm and all, from the friend's nozzle.
  * - `melee`: the swing on the friend's body and its slash at their blade.
+ * - `bellows`: a `Bellows` of the friend's own (weapons/bellows.ts): its pulse and its beam, and what it carries carried here.
  */
-export type RemoteKind = 'rounds' | 'pellets' | 'projectile' | 'lance' | 'hose' | 'melee';
+export type RemoteKind = 'rounds' | 'pellets' | 'projectile' | 'lance' | 'hose' | 'melee' | 'bellows';
 
 export interface RemoteRow {
   kind: RemoteKind;
@@ -85,7 +86,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   piledriver: { kind: 'rounds', sees: `${BULLET}, through walls with exit craters; Raufoss bursts when loaded` },
   metalstorm: { kind: 'rounds', sees: 'electronic stacked-barrel tracers from the 36-barrel matrix, up to a 1M RPM hyper-volley; 40mm FireStorm grenades arc as projectiles' },
   kiln: { kind: 'hose', sees: 'the napalm stream from their nozzle, its splashes, burning pools and scorches' },
-  autoclave: { kind: 'hose', sees: 'the heat shimmer ahead of the emitter and the rising hum as targets steam, swell and burst' },
+  autoclave: { kind: 'bellows', sees: 'the shockwave\'s rings running out from their muzzle with its thump, the dead and loose pieces on this screen thrown by it; the warm beam curving from their muzzle to the body they carry, which is carried here too, and thrown when they throw it' },
   stakegun: { kind: 'projectile', sees: 'the stake in flight and standing in the wall; an exploding bolt sticks, beeps and blinks' },
   gaff: { kind: 'projectile', sees: 'the heavy harpoon in flight with its steel tether cable, skewering bodies to the wall and reeling' },
   bodkin: { kind: 'rounds', sees: 'three-round bursts of thin flechette tracers through plates and cover, leaving needles in the wall; its 20 mm OICW launcher fires flat-arc smart grenades' },
@@ -273,7 +274,7 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
-  raufoss: 0, hose: 0, globs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -298,12 +299,13 @@ export class Watcher {
   readonly laser = { on: false, at: new THREE.Vector3() };
   /** True once they have said what they hold (`hold`). */
   held = false;
-  /** Their Kiln or Autoclave: seconds it still streams without another word, its sound, and napalm glob cadence. */
+  /** Their Kiln: seconds it still streams without another word, its sound, and napalm glob cadence. */
   private hoseLeft = 0;
   private hoseLoop: LoopHandle | null = null;
   private hoseOwed = 0;
   private hoseWeapon: WeaponId = 'kiln';
-  private microwave: Microwave | null = null;
+  /** Their Bellows: its pulses, its beam, and this screen's copy of what it carries. */
+  private bellows: Bellows | null = null;
   private harpoon: Harpoon | null = null;
   /** What their pose last said they were doing, to tell a start from more of the same. */
   private readonly was: Doing = { reload: false, stim: false, laser: false, charge: false, ball: false };
@@ -371,12 +373,23 @@ export class Watcher {
       case 'hose':
         this.pour(weapon);
         return;
+      case 'punt':
+        // Their Bellows' shockwave, or (`alt`) its throw of what it carried.
+        WATCHED.punts++;
+        s.gesture('shoot');
+        (this.bellows ??= new Bellows(this.ctx, true)).shown(origin, dir, s.muzzle(this.muzzleAt), note.alt);
+        return;
+      case 'grab':
+        // Their Bellows carries something: this screen carries it with them until they say it let go (`loop`, kind `hose`).
+        WATCHED.grabs++;
+        (this.bellows ??= new Bellows(this.ctx, true)).watch(note.uid ?? 0, note.dist || BELLOWS.holdDist);
+        return;
       case 'swing':
         this.swing(note);
         return;
     }
     const kind = REMOTE_FX[weapon].kind;
-    if (kind === 'melee' || kind === 'hose' || kind === 'lance') return;
+    if (kind === 'melee' || kind === 'hose' || kind === 'lance' || kind === 'bellows') return;
     this.feedback(def, note.left, note.barrel);
     if (weapon === 'gaff') {
       const at = s.muzzle(this.muzzleAt, note.left);
@@ -552,20 +565,16 @@ export class Watcher {
   // The Kiln
   // -------------------------------------------------------------------------------------------
 
-  /** Their Kiln or Autoclave is on: it starts if it was not, and streams from their nozzle down their aim until they say it stopped. */
+  /** Their Kiln is on: it starts if it was not, and streams from their nozzle down their aim until they say it stopped. */
   private pour(weapon: WeaponId): void {
     WATCHED.hose++;
     if (this.hoseLeft <= 0 || this.hoseWeapon !== weapon) {
       this.hoseLoop?.stop(0.08);
       this.hoseWeapon = weapon;
       this.shooter.muzzle(this.muzzleAt);
-      if (weapon === 'autoclave') {
-        this.hoseLoop = this.ctx.audio.startLoop?.('railgun_charge_loop', { position: this.muzzleAt, volume: REPORT * 0.65, pitch: 0.9 }) ?? null;
-      } else {
-        this.say('flame_ignite');
-        this.hoseLoop = this.ctx.audio.startLoop?.('flame_hose_loop', { position: this.muzzleAt, volume: REPORT }) ?? null;
-        this.hoseOwed = FRIEND_EVERY;
-      }
+      this.say('flame_ignite');
+      this.hoseLoop = this.ctx.audio.startLoop?.('flame_hose_loop', { position: this.muzzleAt, volume: REPORT }) ?? null;
+      this.hoseOwed = FRIEND_EVERY;
     }
     this.hoseLeft = HOSE_HOLD;
   }
@@ -575,13 +584,11 @@ export class Watcher {
     this.hoseLeft = 0;
     this.hoseLoop?.stop(0.1);
     this.hoseLoop = null;
-    if (this.hoseWeapon !== 'autoclave') {
-      this.shooter.muzzle(this.muzzleAt);
-      this.say('flame_stop');
-    }
+    this.shooter.muzzle(this.muzzleAt);
+    this.say('flame_stop');
   }
 
-  /** A frame of their stream: Autoclave heat shimmer cone, or Kiln napalm globs (Flames.friendGlob) that burn nobody. */
+  /** A frame of their stream: the Kiln's napalm globs (Flames.friendGlob), which burn nobody. */
   private stream(dt: number): void {
     const s = this.shooter;
     this.hoseLeft -= dt;
@@ -591,10 +598,6 @@ export class Watcher {
     }
     const nozzle = s.muzzle(this.muzzleAt);
     this.hoseLoop?.setPosition(nozzle);
-    if (this.hoseWeapon === 'autoclave') {
-      (this.microwave ??= new Microwave(this.ctx)).emitShimmer(nozzle, s.forward, dt);
-      return;
-    }
     const k = TUNING.napalm;
     this.hoseOwed += dt;
     while (this.hoseOwed >= FRIEND_EVERY) {
@@ -783,6 +786,20 @@ export class Watcher {
     return this.hoseLeft > 0;
   }
 
+  /** True while this screen carries something for their Bellows, and the living enemy it is (0: something dead): for tests and the proofs. */
+  get carrying(): boolean {
+    return this.bellows?.holding ?? false;
+  }
+
+  get carriedUid(): number {
+    return this.bellows?.heldUid ?? 0;
+  }
+
+  /** True while their Bellows' beam is drawn, carrying or not. */
+  get drawing(): boolean {
+    return this.bellows?.watching ?? false;
+  }
+
   /** Their own round `id` went off at `at` on their screen: this screen's copy of it ends there. */
   landed(id: number, at: THREE.Vector3): void {
     this.combat.projectiles.land((this.shooter.seat << 16) | id, at);
@@ -797,7 +814,10 @@ export class Watcher {
       this.say(on ? 'minigun_spinup' : 'minigun_spindown', REPORT);
       return;
     }
-    if (kind === 'hose') this.stopPour();
+    if (kind === 'hose') {
+      this.stopPour();
+      this.bellows?.unwatch();
+    }
     else if (kind === 'spin') this.barrageLeft = Math.min(this.barrageLeft, 0.001);
     else if (kind === 'beam') {
       WATCHED.beamStops++;
@@ -825,6 +845,10 @@ export class Watcher {
   update(dt: number): void {
     this.puppet?.tick();
     if (this.hoseLeft > 0) this.stream(this.ctx.time.dt);
+    if (this.bellows) {
+      const s = this.shooter;
+      this.bellows.follow(this.ctx.time.dt, s.eye, s.forward, s.muzzle(this.muzzleAt));
+    }
     if (this.harpoon && (this.harpoon.active || this.harpoon.embeddedCount > 0)) {
       const s = this.shooter;
       this.harpoon.update(this.ctx.time.dt, false, false, s.muzzle(this.muzzleAt), s.eye, s.forward);
@@ -846,8 +870,8 @@ export class Watcher {
     this.puppet = null;
     this.harpoon?.dispose();
     this.harpoon = null;
-    this.microwave?.reset();
-    this.microwave = null;
+    this.bellows?.dispose();
+    this.bellows = null;
     this.barrage?.stop(0.05);
     this.barrage = null;
     this.hoseLoop?.stop(0.05);

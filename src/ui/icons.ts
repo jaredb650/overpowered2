@@ -120,10 +120,10 @@ const WEAPON_PATHS: Record<WeaponId, string> = {
   billhook:
     'M1 12H5V22H1Z M5 12H26V15H5Z M5 20H18V23H5Z M26 9H54V19H26Z M54 8H93V12H54Z M54 13H88V17H54Z ' +
     'M56 17H80V20H56Z M28 19H37L33 30H24Z',
-  // Autoclave: directed microwave emitter with waveguide dish, twin cooling fins and capacitor pack below.
+  // Bellows (id `autoclave`): a stocked body, a pleated bellows boot, a flared horn mouth with a ring standing off it, the cell below.
   autoclave:
-    'M4 10H12V22H4Z M12 8H62V21H12Z M62 11H80V18H62Z M80 6L92 9V20L80 23Z M24 4H54V8H24Z ' +
-    'M20 21H30L26 31H17Z M38 21H58V29H38Z',
+    'M4 10H12V22H4Z M12 8H52V21H12Z M54 9H56V20H54Z M58 8H60V21H58Z M62 9H64V20H62Z M66 8H68V21H66Z ' +
+    'M70 10L84 4V25L70 19Z M88 5H91V24H88Z M24 4H46V8H24Z M20 21H30L26 31H17Z M36 21H52V29H36Z',
   // Gaff: shoulder-fired harpoon cannon with barbed spear projecting ahead and winch drum slung underneath.
   gaff:
     'M2 11H12V21H2Z M12 9H64V18H12Z M64 12H95L85 8V12H64Z M64 15H95L85 19V15H64Z ' +

@@ -276,6 +276,12 @@ export interface PhysicsSystem extends GameSystem {
   climbable(collider: RAPIER.Collider | null): boolean;
   /** Applies a radial impulse to every dynamic body in range (ragdolls, gibs, debris). */
   radialImpulse(center: THREE.Vector3, radius: number, strength: number): void;
+  /**
+   * A directed blast on loose things: every dynamic body in the cone (`cosHalf` about `dir`, out to `range`) that nobody else
+   * throws (gibs, organs, debris, sliced halves) leaves at `speed` m/s away from `origin`, less with distance. Ragdolls are
+   * gore's to throw (`GoreSystem.punt`). Optional so a stand-in need not have it.
+   */
+  coneImpulse?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, speed: number): number;
   /** Run before every sub-step with the timestep. Ragdoll joint limits live here. */
   readonly preStep: Set<(dt: number) => void>;
   /** Told about every radialImpulse before it is applied, so frozen corpses can wake up and take it. */
@@ -547,6 +553,33 @@ export interface GoreSystem extends GameSystem {
   rising?(char: CharacterInstance): boolean;
   /** Pins a corpse or limb to the world at a point, for the Stakegun. */
   pin(hit: CorpseHit, anchor: THREE.Vector3): void;
+  /**
+   * One frame of carrying a body by one bone (the Bellows, weapons/bellows.ts): a corpse or loose limb by the bone a corpse
+   * hit named, a character gore has (dead, or down and alive) by its chest. `pull` gets that bone's position and velocity and
+   * changes the velocity; the rest of the chain takes `share` of the change, and `float` of gravity is taken off it for the
+   * frame. Returns the bone's position, or null once there is nothing to carry. Optional so a stand-in need not have it.
+   */
+  carry?(
+    target: CorpseHit | CharacterInstance, pull: (position: THREE.Vector3, velocity: THREE.Vector3) => void, share?: number, float?: number,
+  ): THREE.Vector3 | null;
+  /**
+   * A body that is down, alive and held off the floor does not gather itself to get up, and lies `lie` seconds once it
+   * lands. Called every frame it is held, and once with a short `lie` as it is let go.
+   */
+  aloft?(char: CharacterInstance, lie: number): void;
+  /** Where a body gore has is (its hips), written to `out`: a character, dead or down, or a corpse hit. False if there is none. */
+  centerOf?(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean;
+  /**
+   * Throws a whole body as one, at the speed `impulse` (newton-seconds) gives its mass: a character gore has (dead, or down
+   * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
+   */
+  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
+  /**
+   * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
+   * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
+   * far end. The living are thrown by the hit that reaches them. Returns how many it threw.
+   */
+  punt?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number, lift?: number): number;
   /**
    * Vaporized: the body goes limp, floats up off the floor turning slowly, glows and burns away to ash, then is gone. Takes
    * ownership like `ragdoll`. Past its cap the body is ash on the spot. Optional so a stand-in need not have it.

@@ -7,8 +7,9 @@
  *   shot hit is a claim with its own shot id (claims.ts). The host lets a guest's through when it left their body and is
  *   not a flood (authority.ts `acceptFire`).
  * - `round`: a projectile left the gun (a rocket, a shell, a grenade, a stake, a plasma ball): every screen flies its own copy.
- * - `loop`: something that lasts ended: the Lance's beam, its giant ball (where it went off), the Kiln's stream. Each begins
- *   with a `fire` of that kind, and its aim between is the friend's pose, which already crosses 20 times a second.
+ * - `loop`: something that lasts ended: the Lance's beam, its giant ball (where it went off), the Kiln's stream, the Bellows'
+ *   carry (kind `hose`). Each begins with a `fire` of that kind, and its aim between is the friend's pose, which already
+ *   crosses 20 times a second.
  * - `held`: the gun in hand and the mods fitted to it, sent when either changes, so a suppressed shot sounds suppressed there.
  * - `mfx`: something a melee swing drew in the air (a slash, a ring, dash streaks, a slam), drawn there in the same place.
  *
@@ -45,6 +46,11 @@ export type FireEvent = {
   tc?: number;
   /** A melee swing: its sound and pitch. Its `f`: bit 1 a heavy swing, bit 2 the energy blade. */
   snd?: string; p?: number;
+  /**
+   * The Bellows carrying something (`k` 'grab', a few a second while it does): `u` the living enemy it carries (unset: something
+   * dead, on the aim), `d` metres from the eye it is held at. Its shockwave is `k` 'punt', with bit 2 of `f` for a throw.
+   */
+  u?: number; d?: number;
 };
 /** Something a swing drew in the air (core/gameplay.ts MeleeFx), as its vectors and numbers. */
 export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; slot?: number };
@@ -214,6 +220,10 @@ export class RemoteFire implements WorldModule {
         event.s = note.seed;
       }
       if (note.rays !== 1 && note.kind === 'gun') event.n = note.rays;
+      if (note.kind === 'grab') {
+        if (note.uid) event.u = note.uid;
+        event.d = mm(note.dist ?? 0);
+      }
     }
     event.dir = [unit(way.x), unit(way.y), unit(way.z)];
     // A perk's tracer (Hellfire, Bloodthirst, Berserk) is this player's to say: the others do not know their perks.
@@ -391,7 +401,10 @@ export class RemoteFire implements WorldModule {
     dir.normalize();
     const note = this.note;
     const flags = finite(event.f, 0, 255) ? event.f : 0;
-    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing' ? event.k : 'gun';
+    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing'
+      || event.k === 'punt' || event.k === 'grab' ? event.k : 'gun';
+    note.uid = finite(event.u, 1, 0x7fffffff) ? Math.floor(event.u) : 0;
+    note.dist = finite(event.d, 0, 64) ? event.d : 0;
     note.left = (flags & 1) !== 0;
     note.alt = (flags & 2) !== 0;
     note.barrel = flags >> 2;

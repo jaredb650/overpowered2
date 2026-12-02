@@ -207,9 +207,9 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     note: 'Press 2 again to step to it. Pump damage without the pump cycle. Takes reflex, laser, extended tube, flechettes, dragon\'s breath or heavy slugs in Procurement.',
   },
   autoclave: {
-    name: 'Autoclave', key: '7',
-    role: 'Directed microwave emitter. Boils armoured targets from the inside out',
-    note: 'Press 7 again to swap with the Lance. Faint heat-shimmer cone bypasses plate armour: targets stagger and steam, drop their weapons and swell, then burst.',
+    name: 'Bellows', key: '7',
+    role: `Pressure instrument, no ammunition. A ${def.autoclave.damage}-damage shockwave that throws a room; a draw that lifts one body and carries it`,
+    note: 'Press 7 again to swap with the Lance. Left click blasts everything in a short cone off its feet. Hold right click on a body, living or dead, to lift it and carry it on the crosshair; the wheel moves it nearer or further; left click throws it. Bosses, machines and Brutes are too heavy to lift.',
   },
   gaff: {
     name: 'Gaff', key: '0',

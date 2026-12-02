@@ -404,7 +404,6 @@ export class ClaimValidator {
       if (!Object.hasOwn(CALLIN_KILLS, damage.source) || CALLIN_KILLS[damage.source] !== (damage.blastKind ?? damage.type)) return undefined;
       return damage.source === 'nuke' ? NUKE : INSTAKILL;
     }
-    if (kind === 'gun' && damage.source === 'autoclave' && damage.type === 'true') return Math.min(damage.amount, INSTAKILL);
     if (kind !== 'blast' || !Object.hasOwn(WEAPONS, damage.source)) return undefined;
     const gun = WEAPONS[damage.source as WeaponId];
     const hits = gun.round === 'shell' ? gun.damage >= INSTAKILL && damage.blastKind === 'shell' : gun.round === 'rocket' && damage.blastKind === 'hellfire';

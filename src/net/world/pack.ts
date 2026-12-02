@@ -40,7 +40,7 @@ export const WORDS = new Words([
   'husk', 'trooper', 'gunner', 'brute', 'stalker', 'riot', 'sniper', 'rocketeer', 'leaper', 'bomber', 'burner', 'warden', 'skitter', 'drone', 'juggernaut', 'titan',
   'bullet', 'pellet', 'explosive', 'melee', 'slash', 'crush', 'true', 'burn', 'freeze', 'bolt',
   'chest', 'abdomen', 'armL', 'forearmL', 'armR', 'forearmR', 'legL', 'shinL', 'legR', 'shinR',
-  'down', 'respawn', 'start', 'clear', 'intermission', 'active', 'rail', 'beam', 'ball', 'giant', 'hose', 'swing', 'spin',
+  'down', 'respawn', 'start', 'clear', 'intermission', 'active', 'rail', 'beam', 'ball', 'giant', 'hose', 'swing', 'spin', 'punt', 'grab',
   'stagger', 'stumble', 'daze', 'roar', 'land', 'leap', 'block', 'getUp', 'crucible', 'outpost', 'defense', 'campaign', 'foreclosure',
   'dragon', 'wp', 'cl', 'rocket_wp', 'howitzer_cluster',
   'rooftop', 'badlands', 'endless_war', 'dogfight', 'drv', 'drvx', 'drvf', 'drvs', 'drvg', 'vhijack', 'vhijackok', 'pool',

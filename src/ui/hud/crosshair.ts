@@ -213,7 +213,7 @@ const RETICLES: Record<WeaponId, Reticle> = {
     arms: four(poly('3,-14 14,-14 14,-3 11.6,-3 11.6,-11.6 3,-11.6')),
     diagonal: true, gap: 1, kick: 5.5, speedGap: 0, trueCone: true,
   },
-  // Autoclave: open heat-emitter arcs framing the narrow microwave cone.
+  // Bellows (id `autoclave`): open arcs either side of the dot, the mouth of its cone.
   autoclave: { core: DOT, arms: ['', ARC_E, '', ARC_W], gap: -4, kick: 0.4, speedGap: 1.5 },
   // Gaff: heavy harpoon diamond with barbed side flanges and long vertical lead post.
   gaff: {

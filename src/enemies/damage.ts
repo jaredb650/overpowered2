@@ -28,7 +28,7 @@ import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, 
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
 import { ENEMIES, LIMB_SIZE, REGION_DAMAGE } from './data';
 import { wearKindOf } from '../characters/anatomy/wear';
-import { AMMO, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
+import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
 import { say } from './attacks';
 import { finishAttack } from './brain';
@@ -58,6 +58,13 @@ const kickScale = (source: string): number => (
         : source === 'roundhouse' ? 1.18
           : 1
 );
+/**
+ * The Bellows' two hits (weapons/bellows.ts, numbers in `BELLOWS`): its shockwave, or a body it threw landing on another,
+ * which throws a body whole; and its draw, which takes a living body off its feet limp, to be carried.
+ */
+export const isPunt = (d: Pick<DamageInfo, 'source' | 'type'>): boolean => d.source === BELLOWS.source && d.type === BELLOWS.puntType;
+export const isSeize = (d: Pick<DamageInfo, 'source' | 'type'>): boolean => d.source === BELLOWS.source && d.type === BELLOWS.seizeType;
+const _puntPush = new THREE.Vector3();
 /** Seconds of failing to catch itself before a fall, least and most. */
 const FALL_LEAD_MIN = 0.16;
 const FALL_LEAD_MAX = 0.42;
@@ -125,6 +132,8 @@ interface Knock {
   torque?: number;
   /** Direct full-body launch velocity (m/s, including upward lift) for a Sparta kick ragdoll throw. */
   launch?: THREE.Vector3;
+  /** Seconds it lies before it tries to get up, whatever its profile says: a body the Bellows holds. */
+  lie?: number;
 }
 const _stumble: { seconds: number; budget?: number } = { seconds: 0 };
 /**
@@ -386,6 +395,7 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.force = force;
   _knock.launch = launch;
   _knock.torque = torque;
+  _knock.lie = undefined;
   return _knock;
 }
 
@@ -1396,12 +1406,12 @@ export class DamageModel {
   /** The shield took it: its ring, the arm behind it jolted, and that arm worn a little further. */
   private shieldHit(e: Enemy, d: DamageInfo, res: DamageResult): void {
     const { ctx } = this.w;
-    if (KICK_SOURCES.has(d.source)) {
-      // Purposeful shield-break: kick slams the shield wide open, staggers him back on his feet, and exposes his chest/head.
+    if (KICK_SOURCES.has(d.source) || isPunt(d)) {
+      // Purposeful shield-break: kick (or the Bellows' shockwave) slams the shield wide open, staggers him back on his feet, and exposes his chest/head.
       res.blocked = true;
       res.armour = 'broken';
       this.found.armour = 'broken';
-      const heavy = d.source === 'diveKick' || d.source === 'tornado' || d.source === 'wallKick';
+      const heavy = d.source === 'diveKick' || d.source === 'tornado' || d.source === 'wallKick' || isPunt(d);
       const openFor = heavy ? SHIELD_BREAK_SECONDS + 0.45 : SHIELD_BREAK_SECONDS;
       const hLen = Math.hypot(d.dir.x, d.dir.z);
       if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -1585,6 +1595,9 @@ export class DamageModel {
       else this.ragdoll(e, d, force, twitch);
     }
 
+    // The Bellows throws what it kills: the corpse leaves whole, at the speed the shockwave gives its weight.
+    if (isPunt(d) && !gibbed && !sliced) ctx.gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force), 0.1);
+
     if (res) res.headshot = headshot;
 
     const ev: KillEvent = {
@@ -1732,6 +1745,12 @@ export class DamageModel {
 
     const pushForce = d.force || DEFAULT_FORCE[d.type];
     e.pressure = Math.min(1, e.pressure + 0.22 + frac);
+    if (d.source === BELLOWS.source && (isPunt(d) || isSeize(d))) {
+      if (e.pinned) dropOff(e);
+      if (isSeize(d)) this.seize(e, d, profile);
+      else this.punt(e, d, profile, pushForce, amount);
+      return;
+    }
     if (KICK_SOURCES.has(d.source)) {
       const scale = kickScale(d.source);
       if (e.downed) {
@@ -2158,6 +2177,84 @@ export class DamageModel {
   }
 
   /**
+   * The Bellows' shockwave on a body it did not kill: a man is thrown whole, a real ragdoll at the speed the push gives his
+   * weight (`gore.fling`), and gets up when he has landed; a body already on the floor (or held) is thrown as it lies. What
+   * cannot fall (a boss, a machine, a body mid-entrance, or no room for another ragdoll) is shoved back and staggered.
+   */
+  private punt(e: Enemy, d: DamageInfo, profile: ReactionProfile | null, force: number, amount: number): void {
+    const { gore } = this.w.ctx;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    const weight = clamp(1 - e.def.mass * 0.55, 0.42, 1);
+    _puntPush.copy(d.dir).multiplyScalar(force * weight);
+    if (e.downed) {
+      gore.fling?.(e.char, _puntPush, 0.1);
+      this.cryOut(e);
+      return;
+    }
+    const held = e.frozen > 0 || e.entrance !== 'none';
+    if (profile && KNOCK_PASS && !held && !e.isBoss) {
+      const strength = clamp(0.9 * weight, 0.45, 1);
+      _kickLaunch.copy(d.dir).multiplyScalar(Math.min(13, force / 110) * weight);
+      _kickLaunch.y = Math.max(_kickLaunch.y, 2.4 * weight);
+      _kickTopple.copy(_kickDir).multiplyScalar(3 * weight);
+      const how = knockAs(_kickTopple, weight, false, d.point, undefined, undefined, undefined, 130 * weight, _kickLaunch);
+      if (this.knockDown(e, _kickDir, strength, B.chest, profile, false, how)) {
+        // `knockDown` used the shared vectors: the push is worked out again.
+        gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force * weight), 0);
+        const found = this.found;
+        found.level = 'thrown';
+        found.strength = strength;
+        found.knockout = found.tripped = false;
+        e.shock = 0;
+        e.reactAt = this.w.now + profile.cooldown;
+        if (profile.pain > 0) this.cryOut(e);
+        return;
+      }
+    }
+    const shove = (e.isBoss ? 1.6 : 9 * weight) * clamp(force / 1500, 0.3, 1.5);
+    e.push.x += _kickDir.x * shove;
+    e.push.z += _kickDir.z * shove;
+    unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
+    if (e.isBoss) {
+      e.poise += amount * 1.5;
+      if (e.poise >= e.def.poise * e.maxHealth) {
+        e.poise = 0;
+        this.stagger(e, 0.65);
+      }
+      return;
+    }
+    if (!e.def.machine) e.char.anim.flinch(B.chest, _kickDir, 1, d.point);
+    this.stagger(e, STAGGER_MAX, profile ? _kickDir : undefined, 1, B.chest, (profile?.reel ?? 1.5) * 2);
+    if (profile && profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
+   * The Bellows' draw on a living body: it goes limp, a living ragdoll, and lies for `BELLOWS.heldLie` seconds unless the
+   * one holding it lets it up sooner (`gore.rouse`). The holder carries it by its chest (`gore.carry`). Nothing for a body too
+   * heavy to lift, one that cannot fall, or one already down, which is carried as it is.
+   */
+  private seize(e: Enemy, d: DamageInfo, profile: ReactionProfile | null): void {
+    if (e.downed || !profile || !bellowsLifts(e) || !KNOCK_PASS || e.frozen > 0 || e.entrance !== 'none') return;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    // Taken off the floor: up, and a little toward whoever draws it (`d.dir` is the way the draw pulls).
+    _kickLaunch.set(_kickDir.x * 1.5, 3.2, _kickDir.z * 1.5);
+    const how = knockAs(null, 0.35, false, d.point, undefined, undefined, undefined, undefined, _kickLaunch);
+    how.lie = BELLOWS.heldLie;
+    if (!this.knockDown(e, _kickDir, 0.5, B.chest, profile, false, how)) return;
+    const found = this.found;
+    found.level = 'thrown';
+    found.strength = 0.5;
+    found.knockout = found.tripped = false;
+    e.shock = 0;
+    e.reactAt = this.w.now + profile.cooldown;
+    if (profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
    * Sparta kick: launches a standing humanoid straight back into a flying physics ragdoll (`gore.knockdown`)
    * with upward lift, chest lever-arm torque, and zero stumble delay so kicking a crowd opens real space.
    */
@@ -2297,7 +2394,7 @@ export class DamageModel {
     // Before gore has the body: what it hands back at the end depends on this.
     if (floored) wounds!.stayDown(e);
     o.hurt = floored ? 1 : profile.pain * (0.5 + strength * 0.5);
-    o.lie = floored ? wounds!.lieSeconds(wounds!.bodyOf(e)!) : rand(profile.lie[0], profile.lie[1]) * (0.7 + strength * 0.6) * (cold ? KNOCKOUT_LIE : 1);
+    o.lie = floored ? wounds!.lieSeconds(wounds!.bodyOf(e)!) : how?.lie ?? rand(profile.lie[0], profile.lie[1]) * (0.7 + strength * 0.6) * (cold ? KNOCKOUT_LIE : 1);
     // A guest's copy lies until the host's own gets up (net/world/replicas.ts rouses it), not by a clock of its own.
     if (!this.facts) o.lie = REPLICA_LIE;
     // With all four limbs it pushes itself part of the way up on the floor, and the clip plays the rest in the rest of the time.

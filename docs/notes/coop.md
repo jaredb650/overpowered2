@@ -1181,7 +1181,7 @@ The damage is always the shooter's own game's, as claims the host checks. The bl
 
 | Piece | File | What |
 |---|---|---|
-| The table | `src/weapons/watch.ts` `REMOTE_FX`, `REMOTE_MODS` | One row a weapon (`rounds`, `pellets`, `projectile`, `lance`, `hose`, `melee`) and one a mod, each with what a watcher sees in plain words. They are `Record`s over every `WeaponId` and `ModId`, so `tsc` refuses a new weapon or mod without its row, and `watch.test.ts` holds each row to what the weapon's own row fires |
+| The table | `src/weapons/watch.ts` `REMOTE_FX`, `REMOTE_MODS` | One row a weapon (`rounds`, `pellets`, `projectile`, `lance`, `hose`, `melee`, `bellows`) and one a mod, each with what a watcher sees in plain words. They are `Record`s over every `WeaponId` and `ModId`, so `tsc` refuses a new weapon or mod without its row, and `watch.test.ts` holds each row to what the weapon's own row fires |
 | The dispatcher | `src/weapons/watch.ts` `Watcher` | One a friend. `fire` (a shot), `launch` (a projectile), `loop` (a beam, giant ball or stream ended), `meleeFx` (a slash in the air), `hold` (their gun and mods), `doing` (their pose's bits), `update` |
 | The friend's body | `src/net/remote.ts` | `Shooter`: their eye and aim from the pose (20 Hz, interpolated), their third-person muzzle (the left gun's for akimbo), a gesture on the body, their seat (1 to 3) and their weapon light |
 | The wire | `src/net/world/remoteFire.ts` | Below |
@@ -1193,7 +1193,7 @@ rest), draws them and passes them on with the sender's slot.
 
 | Event | When | Fields | Bytes |
 |---|---|---|---:|
-| `fire` | Every pull, swing, Lance shot; a held Kiln every 120 ms | `weapon`, `origin` (mm), `dir` (1e-4), and only when needed: `k` kind (`rail`, `beam`, `ball`, `giant`, `hose`, `swing`), `f` flags (left hand, second load, barrel; or heavy, energy for a swing), `n` rounds, `c` cone and `s` seed for a scatter, `snd` and `p` for a swing | 80 to 110 |
+| `fire` | Every pull, swing, Lance shot; a held Kiln every 120 ms; the Bellows' shockwave and throw, and its carry every 120 ms | `weapon`, `origin` (mm), `dir` (1e-4), and only when needed: `k` kind (`rail`, `beam`, `ball`, `giant`, `hose`, `swing`, `punt`, `grab`), `u` and `d` for a `grab` (the living enemy carried, and how far out), `f` flags (left hand, second load, barrel; or heavy, energy for a swing), `n` rounds, `c` cone and `s` seed for a scatter, `snd` and `p` for a swing | 80 to 110 |
 | `round` | A gun's round or a thrown grenade leaves (`Combat.spawnProjectile`) | `k` kind, `src`, `o`, `v`, and when set: gravity, life, fuse, trail, size, tint, explodes, wired, flak, the target's uid, the missile's five flight numbers, a helix salvo's six | 90 to 190 |
 | `loop` | The beam ends, the giant ball goes off (`at`, `n`), the Kiln stops, or the sender's own explosive round `i` went off at `at` (`k: 'proj'`) | `k` | 30 to 70 |
 | `held` | The gun in hand or its fitted mods change (looked at every 0.4 s); the host repeats everyone's to a guest who arrives later | `weapon`, `mods` | 40 to 90 |
@@ -1203,6 +1203,29 @@ rest), draws them and passes them on with the sender's slot.
 sends the count, the cone it used (choke and ADS included) and the seed; the watcher draws the same directions with the same
 generator. Single player still uses `Math.random` and is untouched. One round off the aim (the Trommel's wobble) is sent as its own
 direction, and a locked shot (smart aim, a fanned shot, Gun Kata) as the direction to the head.
+
+**The Bellows on other screens (2026-12-02).** `REMOTE_FX.autoclave` is kind `bellows`: the watcher keeps a `Bellows` of the
+friend's own, built `cosmetic` (`src/weapons/bellows.ts`), which hurts nothing and takes nothing off its feet.
+
+- **Shockwave** (`fire`, `k: 'punt'`): its rings, flash and report from the friend's muzzle, and this screen's own dead, loose
+  limbs, gibs and debris in the cone are thrown by it (corpses are each screen's own, so each throws its own). The living are hit
+  by the shooter's game alone: each body in the cone is a hit claim (source `autoclave`, type `melee`) the host checks as a gun's
+  (`limitsOf('autoclave')`: one shot every 0.55 s with room, 110 damage) and applies, so the host's damage model throws the real
+  enemy and its `down` move knocks the copies down on every guest.
+- **Carry** (`fire`, `k: 'grab'`, every 120 ms while something is carried, with `u` the enemy's number or nothing for the dead,
+  and `d` the distance; ended by a `loop` of kind `hose`, or 0.75 s without another word): the watcher draws the beam from the
+  friend's muzzle and carries the same thing on this screen, following the friend's pose between words. For a **living** enemy
+  that is this screen's copy of it, once it is down here. **On the host that carry is what moves the real enemy a guest holds**:
+  the guest asked with a hit claim (source `autoclave`, type `shock`, 1 damage) that the host checked and its damage model
+  answered by taking the body off its feet; the host's watcher then carries it only if it is down, liftable (`bellowsLifts`) and
+  within 24 m of that guest's eye. A guest's own screen carries its own copy at once, on its own prediction of that hit. For the
+  **dead**, the watcher takes the corpse on the friend's aim on this screen, if there is one: corpses are not shared, so it may
+  be a different body, or none (then only the beam is drawn).
+- **Throw** (`fire`, `k: 'punt'`, bit 2 of `f`): the watcher throws what it carries for them. A living enemy's throw is also a
+  hit claim (60 damage, 2,200 N·s) that the host applies, and its damage model throws the real body.
+- **Not shared:** the knock a thrown body gives the living it lands on is worked out on the thrower's screen, from where the
+  body flies there, and claimed hit by hit like any other. On another screen the thrown corpse may land elsewhere.
+- Proof: `tools/scripts/coop-fx-matrix.mjs`, cases `bellows-blast` and `bellows-carry`.
 
 **Loops follow the pose.** The Lance's sustained beam and the Kiln's stream are not streamed. A `fire` starts them, the friend's
 pose (eye and aim, already 20 a second on the unreliable lane) aims them, and a `loop` event or their own clock ends them: the beam

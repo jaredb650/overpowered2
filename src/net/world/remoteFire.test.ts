@@ -114,6 +114,32 @@ describe('a shot on the wire', () => {
     expect(host.sent.length).toBeLessThanOrEqual(9);
   });
 
+  it('the Bellows\' shockwave and throw carry their kind, and its carry the enemy it holds and how far out; junk is dropped', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    const at = { weapon: 'autoclave' as const, origin: v(0, 1.6, 0), dir: v(0, 0, -1) };
+    host.emit('weapon:fired', { ...at, note: note({ kind: 'punt' }) });
+    host.emit('weapon:fired', { ...at, note: note({ kind: 'punt', alt: true }) });
+    host.emit('weapon:fired', { ...at, note: note({ kind: 'grab', uid: 41, dist: 5.25 }) });
+    host.emit('weapon:fired', { ...at, note: note({ kind: 'grab', uid: 0, dist: 3 }) });
+    const events = host.sent as FireEvent[];
+    expect(events.map(e => e.k)).toEqual(['punt', 'punt', 'grab', 'grab']);
+    expect(events[0]!.f).toBeUndefined();
+    expect(events[1]!.f).toBe(2);
+    expect(events[2]).toMatchObject({ u: 41, d: 5.25 });
+    expect(events[3]!.u).toBeUndefined();
+    expect(events[3]!.d).toBe(3);
+    const told: { kind: string; alt: boolean; uid?: number; dist?: number }[] = [];
+    guest.watcher.fire.mockImplementation((_w: unknown, _o: unknown, _d: unknown, n: FireNote) => { told.push({ kind: n.kind, alt: n.alt, uid: n.uid, dist: n.dist }); });
+    for (const event of events) guest.hear(event);
+    guest.hear({ ...events[2]!, u: -5, d: 1e9 });
+    guest.hear({ ...events[2]!, u: 'x' as unknown as number, d: NaN });
+    expect(told).toEqual([
+      { kind: 'punt', alt: false, uid: 0, dist: 0 }, { kind: 'punt', alt: true, uid: 0, dist: 0 },
+      { kind: 'grab', alt: false, uid: 41, dist: 5.25 }, { kind: 'grab', alt: false, uid: 0, dist: 3 },
+      { kind: 'grab', alt: false, uid: 0, dist: 0 }, { kind: 'grab', alt: false, uid: 0, dist: 0 },
+    ]);
+  });
+
   it('a swing carries its sound, its weight and the energy blade; junk in those fields is dropped', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.emit('weapon:fired', { weapon: 'sword', origin: v(0, 1.6, 0), dir: v(0, 0, -1), note: note({ kind: 'swing', swing: { sound: 'sword_swing', pitch: 1.12, heavy: true, energy: true } }) });

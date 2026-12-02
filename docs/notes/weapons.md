@@ -2,6 +2,40 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## The Bellows: a shockwave and a draw (2026-12-02)
+
+The microwave gun (the Autoclave) is gone: the owner's word was that it "sucks", and that key 7's second gun should be a physics
+toy for playing with the ragdolls. The weapon id is still `autoclave` (saves, caches, the Commander and the wire know it by that);
+its name is **BELLOWS**, a pressure instrument with no ammunition. `src/weapons/bellows.ts` (`Bellows`), numbers in `BELLOWS` in
+`src/weapons/data.ts`, the row `WEAPONS.autoclave` (`bellows: true`, `mode: 'semi'`, `magSize: 0`). `src/weapons/microwave.ts`
+and its test are deleted; the boiling, steam, swell and pop are gone with them.
+
+| | What | Numbers |
+|---|---|---|
+| **Left click: the shockwave** | Everything in a cone ahead of the muzzle is thrown. A living body takes a blow (`melee`, source `autoclave`) through `enemies.applyDamage`; the damage model throws it as a real ragdoll (`DamageModel.punt`: `knockDown` then `gore.fling`) and it gets up when it has landed, or it dies and its corpse is thrown. A Riot's shield is knocked open as a heavy kick does. The dead, loose limbs, gibs, organs and debris in the cone are thrown by `GoreSystem.punt` and `PhysicsSystem.coneImpulse`; what its five lines meet in the world within 7 m (the aim and four at 60 % of the cone) takes 70 damage as a round's hit would give it, each thing once: furniture and glass break, a barrel goes off | 110 damage at the muzzle falling to 45 % at 12 m; 1,500 N·s falling to half (about 18 m/s on a Trooper at the muzzle); cone 26° either side, 12 m deep, plus anything within 2.4 m; one every 0.55 s; no ammunition |
+| **Right click held: the draw** | The body under the crosshair is taken and carried on it. A corpse or loose limb is taken by the bone that was aimed at (a foot, a wrist); a living body by its chest, once the draw's own hit (`shock`, 1 damage, source `autoclave`) has taken it off its feet: limp, alive, a living ragdoll (`DamageModel.seize`, `gore.knockdown` with a 30 s lie). It gets up 0.9 s after it is let go and has landed. A near miss still takes a corpse (eight more lines within 4° of the aim) or the nearest living body within 4.5° | Reach 16 m. Carried at 4.2 m (a fresh take is reeled there at 7 m/s), 2.3 to 11 m on the wheel, 0.7 m a notch. Spring 95 /s², damping 11 /s, top speed 26 m/s; the rest of the body takes 60 % of the spring's pull and 70 % of gravity is taken off it (`GoreSystem.carry`). Let go if it is 6 m from the hold point for 0.6 s, and never held through a wall |
+| **Left click while carrying: the throw** | The body leaves along the aim. A living one takes it as a blow (60 damage, 2,200 N·s) so the host decides it in co-op; a dead one is `gore.fling`. For 1.6 s it is a projectile: a living enemy within 1.15 m of it is hit once for 55 and knocked off its feet | About 26 m/s on a Trooper; the throw's top speed is `GoreTuning.flingMax`, 30 m/s |
+| **What it cannot lift** | A boss, a machine, and anything with `mass` over 0.5 in `enemies/data.ts` (Brute, Hook Butcher, Vat Bloater, Juggernaut, Titan): `bellowsLifts`. The HUD line on the gun's name says `TOO HEAVY TO LIFT`, with the error blip; a body its hit could not take off its feet (frozen, mid-entrance, no room for another ragdoll, a shield in the way) says `NO GRIP`. Vehicles are not bodies and are not looked at. The shockwave still shoves and staggers what it cannot throw | |
+
+- **The wheel** is the carried body's distance while something is carried, and the next gun otherwise (`Weapons.readSwitch` skips the
+  cycle while `bellows.holding`). Nothing else read `input.consumeWheel()`; the Bellows does, every frame it is in hand.
+- **The HUD line** (`WeaponSystem.ammoMode`): `LMB BLAST · HOLD RMB LIFT`, `HOLDING 4.2M · LMB THROW · WHEEL REACH`, or the two refusals.
+- **What is seen:** a pulse is four rings of warm light leaving the muzzle 40 ms apart, each running down the aim and opening as
+  it goes (own additive meshes, pooled, 12), with heat shimmer and floor dust under them and one flash of light. The carry is a
+  camera-facing ribbon on a curve from the muzzle to the held bone (it leaves along the bore and bends to where the body really
+  is, so a body that lags pulls it into an arc), a glow at the grab point, `fx.inhale` slivers and a small light there.
+- **What is heard,** all from the catalogue, no new files: the shockwave is `slam_impact` + `launcher_thump` + `jump_pad` layered;
+  the throw `slam_impact` + `launcher_thump` + `lance_thunder`; the take `magnet_pull`; the hum `railgun_charge_loop` at low pitch,
+  rising as the body is pulled about; letting go `railgun_fizzle`; a refusal `ui_error`. The bodies' own landing sounds
+  (`ragdoll_slam_heavy`, `ragdoll_armor_thud`, `limb_thud`, `body_fall_concrete` and the rest) are gore's, and fire for every
+  body it throws.
+- **Shop:** 3,400 credits, wave 14 (wave 7 in Endless Humans by `lockWave`). The cheat panel lists it with every weapon in play
+  (`WEAPON_ORDER`). Outpost Defense's price row is unchanged.
+- **Co-op:** `docs/notes/coop.md`, "Weapons on other screens": a friend's Bellows is a `Bellows` of their own on this screen.
+- **Tests:** `src/weapons/bellows.test.ts` (31): the row, the cone, the take/carry/drop/throw state machine, the weight limit, a
+  friend's copy, and gore's `fling`, `punt` and `carry` on real Rapier ragdolls. `tools/scripts/bellows-live.mjs` is the browser
+  proof and the contact sheets' scenes.
+
 ## SHEAR Hyperburst Rifle & Bodkin OICW 20mm Smart Airburst Launcher
 
 - **SHEAR (`shear`, key 1, `base: 'smg'`, `mode: 'auto'`):** AN-94-inspired delayed-blowback hyperburst assault rifle (44 damage, 30-round mag, 150 reserve / 300 max, 0.25 m penetration, zero bullet spread, falloff 55–120 m down to 0.72). Every trigger pull opens with a 2-round **1,800 RPM** (`0.0333 s`) zero-climb hyperburst (`hyperBurst`, `noClimb = true` on `shootGun`) that seamlessly transitions into **600 RPM** (`0.10 s`) full-auto with muzzle climb; releasing the trigger for `0.06 s` re-arms the hyperburst. Hold `R` cycles `HYPER AUTO → 2-RD BURST → SEMI`. Unlocked in its own cache (`CACHE_ORDER`), Procurement (`1,150 cr`, wave 5), and Outpost Defense (`1,150 cr`).
@@ -18,7 +52,7 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
 - **New weapons:**
   - **Bodkin** (`bodkin`, key 1, `base: 'smg'`, `mode: 'burst'`): bullpup high-velocity flechette rifle inspired by the Steyr ACR — 3-round burst, 27 damage/round, 0.35 m penetration, low recoil, 24-round mag; mods: `bodkinAcog`, `bodkinDot`, `bodkinLong`, `bodkinCan`, `bodkinMag`, `bodkinAuto` (full-auto conversion), `bodkinOicw` (over-barrel 20mm smart airburst launcher).
   - **Billhook** (`billhook`, key 2, `base: 'shotgun'`, `mode: 'semi'`): SPAS-12-inspired semi-auto combat shotgun — 8 shells, 6 pellets × 28, rapid semi-auto with tube reload; mods: `billhookChoke`, `billhookLong`, `billhookExt`, `billhookDot`, `billhookDragon` (Dragon's Breath incendiary), `billhookFlechette`, `billhookSlug`.
-  - **Autoclave** (`autoclave`, key 7, `base: 'lance'`, `mode: 'microwave'`): industrial directed microwave emitter (`src/weapons/microwave.ts`) with 3-stage boiling (steam → skin swell/blister → internal rupture pop with gore/aoe splatter), faint heat-shimmer cone only (no visible beam or dynamic light), magazine-fed battery cell.
+  - **Autoclave** (`autoclave`, key 7, `base: 'lance'`): the directed microwave emitter. **Replaced on 2026-12-02 by the Bellows**, under the same id: see "The Bellows" above.
   - **Gaff** (`gaff`, key 9, `base: 'stakegun'`, `mode: 'harpoon'`): shoulder-fired heavy harpoon cannon (`src/weapons/harpoon.ts`) with a 3D braided steel rope, multi-body impale/skewer (up to 6 enemies) and stacked wall pins, plus RMB winch grapple sling (tap RMB mid-pull to cut line early and preserve momentum).
 - **Shop & UI renames:** `"MILKOR MGL"` → **`RGL`** and `"METAL STORM"` → **`IRON STORM`** across all player-facing UI, shop, HUD, and loadout copy; internal ids (`mgl`, `metalstorm`) remain unchanged.
 - **Autoraffica smart-gun rework (`src/weapons/smartaim.ts`):** Hold `R` toggles between 3-round burst and smart fire. In smart mode, holding LMB paints up to 6 enemy heads inside the smart cone with a short per-head charge-up and an on-head radial loading indicator (`src/ui/hud/locks.ts`). Releasing LMB at **any** point (while painting or while firing) cancels the sequence immediately; keeping LMB held automatically snaps through every locked head. Akimbo pistols hide the static twin crosshair at rest and only reveal it when firing or moving.

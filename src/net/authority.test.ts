@@ -146,15 +146,22 @@ describe('friends-only hit sanity checks', () => {
     expect(limitsOf('metalstorm')!.fastest).toBeCloseTo(Math.max(0.004, 60 / maxRpm));
     expect(limitsOf('metalstorm')!.pellets).toBeGreaterThanOrEqual(maxVolley);
   });
-  it('allows Autoclave Stage-3 true-damage pop through the instakill check', () => {
+  it('takes the Bellows\' two hits as a gun\'s: its shockwave, and its draw, which is cut to the gun\'s cap and never a kill', () => {
     const validator = new ClaimValidator();
-    const pop: HitClaim = {
+    const punt: HitClaim = {
       ...claim(1, 200),
       weapon: 'autoclave',
-      damage: { amount: 1e6, type: 'true', source: 'autoclave', force: 0, region: 'chest', point: target, dir: [0, 0, -1] },
+      damage: { amount: WEAPONS.autoclave.damage, type: 'melee', source: 'autoclave', force: WEAPONS.autoclave.force, region: 'chest', point: target, dir: [0, 0.3, -1] },
     };
-    expect(validator.check('guest', pop, 220, scene()).ok).toBe(true);
-    expect(pop.damage.amount).toBe(INSTAKILL);
+    expect(validator.check('guest', punt, 220, scene()).ok).toBe(true);
+    expect(punt.damage.amount).toBe(WEAPONS.autoclave.damage);
+    const seize: HitClaim = {
+      ...claim(2, 900),
+      weapon: 'autoclave',
+      damage: { amount: 1e6, type: 'shock', source: 'autoclave', force: 0, region: 'chest', point: target, dir: [0, 0, 1] },
+    };
+    expect(validator.check('guest', seize, 920, scene()).ok).toBe(true);
+    expect(seize.damage.amount).toBeLessThan(INSTAKILL);
   });
 });
 

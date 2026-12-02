@@ -216,7 +216,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   autoclave: {
     price: 3400, wave: 14,
-    lore: 'A directed-microwave emitter that ripples the air in a faint heat shimmer and boils armoured targets from the inside out. No flash, no beam, just rising steam and an eventual housekeeping claim.',
+    lore: 'A two-way pressure instrument. The outward stroke relocates occupants, fittings and remains across the premises; the inward stroke holds one of them at arm\'s length until the contractor decides where it is to be filed. Takes no ammunition. Classed as office equipment pending review.',
   },
   gaff: {
     price: 2600, wave: 13,

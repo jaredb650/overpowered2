@@ -37,7 +37,7 @@ import { KATA, bearing, kataTargets } from './kata';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { DroppedGuns } from './dropped';
 import { keepsAGun, type GunKit } from './handover';
-import { Microwave } from './microwave';
+import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { RiotShield, type RiotShieldState } from './shield';
 
@@ -287,10 +287,12 @@ export class Weapons implements WeaponSystem, Guard {
   };
   private readonly projHelix: HelixSpec = { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 };
 
-  /** Directed microwave cone boiler (Autoclave) and tethered harpoon skewer/grapple controller (Gaff). */
-  readonly microwave: Microwave;
+  /** The Bellows' shockwave and draw (weapon id `autoclave`), and the tethered harpoon skewer/grapple controller (Gaff). */
+  readonly bellows: Bellows;
   readonly harpoon: Harpoon;
-  private microwaveTicked = false;
+  private bellowsTicked = false;
+  /** Seconds until the others are next told the Bellows still carries something (co-op). */
+  private bellowsTold = 0;
 
   constructor(private readonly ctx: Ctx) {
     const slots = {} as Record<WeaponId, Slot>;
@@ -303,7 +305,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.slots = slots;
     this.sword = new Melee(ctx, this.combat, this.modifiers);
     this.kicker = new Kick(ctx, this.combat, this.modifiers);
-    this.microwave = new Microwave(ctx);
+    this.bellows = new Bellows(ctx);
     this.harpoon = new Harpoon(ctx);
     // The Lance's trigger, its beams and its bursts are lance.ts. This is all it needs of the arsenal.
     this.lance = new Lance(ctx, {
@@ -417,7 +419,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.sword.reset();
     this.kicker.reset();
     this.lance.reset();
-    this.microwave.reset();
+    this.bellows.reset();
     this.harpoon.reset();
     this.altLoaded.clear();
     this.mods.clear();
@@ -606,6 +608,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.harpoon.ropeOut) return this.harpoon.reeling ? 'REELING · RELEASE CUT' : 'HOLD RMB TO REEL';
       return 'RMB GRAPPLE';
     }
+    if (def.bellows) return this.bellows.status;
     // An ammo mod (AP or HP) comes first, beside the Gimlet's bursts or Shear's hyperburst.
     const load = def.load === 'plusP' ? '+P' : def.load ? def.load.toUpperCase() : '';
     const sel = this.selectOf(def);
@@ -932,11 +935,11 @@ export class Weapons implements WeaponSystem, Guard {
   update(): void {
     // The bursts a Lance beam booked go off whatever is in hand now, dead or holstered included.
     this.lance.tick();
-    this.microwaveTicked = false;
+    this.bellowsTicked = false;
     this.frame();
     const p = this.ctx.player;
     const dt = this.ctx.time.playerDt;
-    if (!this.microwaveTicked) this.microwave.update(dt, false, p.eye, p.forward, this.muzzleAt);
+    if (!this.bellowsTicked) this.idleBellows(dt);
     this.updateHarpoon(dt);
     this.dropped.update(this.ctx.time.realDt);
     this.rigEye.copy(p.eye);
@@ -1153,8 +1156,11 @@ export class Weapons implements WeaponSystem, Guard {
       if (id) this.switchTo(id);
     }
     if (input.pressed('weaponLast')) this.switchTo(this.lastWeapon);
-    if (input.pressed('weaponNext')) this.cycle(1);
-    if (input.pressed('weaponPrev')) this.cycle(-1);
+    // While the Bellows carries something the wheel is its reach, not the next gun.
+    if (!this.bellows.holding) {
+      if (input.pressed('weaponNext')) this.cycle(1);
+      if (input.pressed('weaponPrev')) this.cycle(-1);
+    }
     if (this.pendingSwitch && !this.sword.committed) {
       const id = this.pendingSwitch;
       this.pendingSwitch = null;
@@ -1511,6 +1517,10 @@ export class Weapons implements WeaponSystem, Guard {
 
     // Akimbo: the off hand has its own gun, not the hammer, and right click is the zoom.
     if (def.altFan && !def.akimbo && this.updateFan(s, dt)) return;
+    if (def.bellows) {
+      this.updateBellows(s, dt);
+      return;
+    }
     switch (def.mode) {
       case 'auto': this.updateAuto(s, dt, held); break;
       case 'semi': this.updateSemi(s, held); break;
@@ -1928,40 +1938,6 @@ export class Weapons implements WeaponSystem, Guard {
 
   private updateStream(s: Slot, dt: number, held: boolean): void {
     const c = this.ctx;
-    if (s.def.microwave) {
-      this.microwaveTicked = true;
-      const firing = held && this.canShoot(s);
-      const at = this.muzzle(false);
-      const active = this.microwave.update(dt, firing, c.player.eye, c.player.forward, at);
-      c.viewmodel.setCharge(active ? 1 : 0);
-      if (!firing) {
-        if (this.streamOn) {
-          this.streamOn = false;
-          HOSE_OFF.weapon = s.def.id;
-          c.events.emit('weapon:loop', HOSE_OFF);
-        }
-        if (held) this.dryFire();
-        if (s.cooldown < 0) s.cooldown = 0;
-        return;
-      }
-      this.streamOn = true;
-      const interval = this.interval(s.def);
-      while (s.cooldown <= 0 && this.canShoot(s)) {
-        this.consume(s);
-        c.viewmodel.fire(s.def.recoil, false);
-        this.combat.feel.shake(s.def.shake);
-        const e = this.firedEvent;
-        e.weapon = s.def.id;
-        e.origin.copy(c.player.eye);
-        e.dir.copy(c.player.forward);
-        e.suppressed = false;
-        this.note.kind = 'hose';
-        c.events.emit('weapon:fired', e);
-        this.note.kind = 'gun';
-        s.cooldown += interval;
-      }
-      return;
-    }
     if (!held || !this.canShoot(s)) {
       if (this.streamOn) {
         this.streamOn = false;
@@ -1984,6 +1960,76 @@ export class Weapons implements WeaponSystem, Guard {
       this.shootFlame(s);
       s.cooldown += interval;
     }
+  }
+
+  /**
+   * The Bellows in hand (weapons/bellows.ts): the trigger is its shockwave, or the throw of what it carries; the right
+   * button held is its draw, and the wheel the reach it carries at. Co-op: the others are told of each pulse (`punt`, with
+   * `alt` for a throw), a few times a second that it still carries and what (`grab`), and when it lets go (the hose's `loop`).
+   */
+  private updateBellows(s: Slot, dt: number): void {
+    const c = this.ctx;
+    const b = this.bellows;
+    const def = s.def;
+    this.bellowsTicked = true;
+    const fire = this.pressBuffer > 0;
+    const wheel = c.input.consumeWheel?.() ?? 0;
+    const at = this.muzzle(false);
+    b.update(dt, fire, c.input.isDown('aim'), wheel, c.player.eye, c.player.forward, at, this.modifiers.damage);
+    c.viewmodel.setCharge(b.holding ? 1 : 0);
+    if (b.did.punt || b.did.launch) {
+      const strength = b.did.launch ? 1.2 : 1;
+      this.pressBuffer = 0;
+      s.cooldown = def.interval;
+      c.viewmodel.fire(def.recoil * strength, false);
+      c.camera.kick(def.kick * strength, (Math.random() - 0.5) * def.kick * 0.4, 0);
+      this.combat.feel.shake(def.shake * strength);
+      c.camera.fovPunch(def.fovPunch * strength, 0.14);
+      this.tellBellows('punt', b.did.launch, 0);
+    }
+    if (b.did.grabbed) this.bellowsTold = 0;
+    if (b.holding) {
+      this.bellowsTold -= dt;
+      if (this.bellowsTold <= 0) {
+        this.bellowsTold = 0.12;
+        this.tellBellows('grab', false, b.heldUid);
+      }
+    } else if (b.did.dropped && !b.did.launch) {
+      HOSE_OFF.weapon = def.id;
+      c.events.emit('weapon:loop', HOSE_OFF);
+    }
+  }
+
+  /** The Bellows is not in hand this frame: what it carried is let go (and the others told), and what it drew fades. */
+  private idleBellows(dt: number): void {
+    const b = this.bellows;
+    const was = b.holding;
+    b.idle(dt);
+    if (was) {
+      HOSE_OFF.weapon = 'autoclave';
+      this.ctx.events.emit('weapon:loop', HOSE_OFF);
+    }
+  }
+
+  private tellBellows(kind: 'punt' | 'grab', thrown: boolean, uid: number): void {
+    const c = this.ctx;
+    const e = this.firedEvent;
+    e.weapon = 'autoclave';
+    e.origin.copy(c.player.eye);
+    e.dir.copy(c.player.forward);
+    e.suppressed = false;
+    const note = this.note;
+    note.kind = kind;
+    note.left = false;
+    note.barrel = 0;
+    note.alt = thrown;
+    note.uid = uid;
+    note.dist = this.bellows.dist;
+    c.events.emit('weapon:fired', e);
+    note.kind = 'gun';
+    note.alt = false;
+    note.uid = 0;
+    note.dist = 0;
   }
 
   private setLoop(id: string): void {
@@ -2012,14 +2058,17 @@ export class Weapons implements WeaponSystem, Guard {
   private barrage = false;
 
   private endContinuous(): void {
-    // Co-op: the others' copy of the Kiln's or Autoclave's stream ends with it.
-    if (this.loopKind === 'flame_hose_loop' || (this.streamOn && this.current === 'autoclave')) {
+    // Co-op: the others' copy of the Kiln's stream ends with it.
+    if (this.loopKind === 'flame_hose_loop') {
       HOSE_OFF.weapon = this.current;
       this.ctx.events.emit('weapon:loop', HOSE_OFF);
     }
-    if (this.streamOn && this.current === 'autoclave') {
-      this.microwave.update(1e-4, false, this.ctx.player.eye, this.ctx.player.forward, this.muzzleAt);
+    // Whatever the Bellows carries is let go, and the others' copy of its beam with it.
+    if (this.bellows.holding) {
+      this.bellows.release();
       this.ctx.viewmodel.setCharge(0);
+      HOSE_OFF.weapon = 'autoclave';
+      this.ctx.events.emit('weapon:loop', HOSE_OFF);
     }
     // Everything that ends a loop ends a Lance charge too: a switch, a reload, a melee, a pause, a death.
     this.lance.cancel();

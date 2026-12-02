@@ -14,7 +14,7 @@ import {
   type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { clamp, rand, randomInCone, randomUnit } from '../core/math';
+import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
 import { Tracks } from './tracks';
@@ -108,6 +108,8 @@ export const VaporTuning = {
 };
 
 export const GoreTuning = {
+  /** Fastest a throw (`Gore.fling`, `Gore.punt`: the Bellows) puts a whole chain, in m/s at full gravity. A blast's top is `RagTuning.maxBlastSpeed`, 10. */
+  flingMax: 30,
   /** Simulated ragdolls. Past this the oldest at rest freezes. */
   maxRagdolls: 14,
   /**
@@ -409,6 +411,8 @@ class FarBody {
 /** The rig's chest bone (HumanoidBone.chest), where a line takes hold. */
 const CHEST = 2;
 const _tugAt = new THREE.Vector3();
+const _flingPush = new THREE.Vector3();
+const _flingV = new THREE.Vector3();
 const _tugV = new THREE.Vector3();
 
 class Knockdown implements DownedBody {
@@ -1171,6 +1175,205 @@ export class Gore implements GoreSystem {
     pull(_tugAt, _tugV);
     part.body.setLinvel(_tugV, true);
     return _tugAt;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Held and thrown: the Bellows (weapons/bellows.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** The dead body or loose limb a corpse hit named, if it is still there to be handled: not sunk, burnt away or given back. */
+  private handled(handle: unknown): PinTarget | null {
+    if (handle instanceof DeadBody) {
+      return handle.rag && handle.sinking < 0 && handle.vapor < 0 && !handle.down && this.owned.get(handle.char) === handle ? handle : null;
+    }
+    if (handle instanceof LooseLimb) return handle.sinking < 0 && this.limbs.includes(handle) ? handle : null;
+    return null;
+  }
+
+  /**
+   * A body that is down, alive and held off the floor: it is in the air again as far as its reflexes know, so it does not
+   * gather itself to get up in the hand, and once it lands it lies `lie` seconds before it starts up. Called every frame it
+   * is held, and once, with a short `lie`, as it is let go. Nothing for a body gore does not have down.
+   */
+  aloft(char: CharacterInstance, lie: number): void {
+    const body = this.owned.get(char);
+    const reflex = body?.down ? body.rag?.muscle?.reflex : null;
+    if (!reflex) return;
+    reflex.lie = lie;
+    if (reflex.phase !== 'fall') reflex.thrown();
+  }
+
+  /** Where a body gore has is: its hips, written to `out`. A character (dead, or down and alive) or a corpse hit. False if gore has no such body. */
+  centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
+    const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
+    const rag = body?.rag;
+    if (!rag) return false;
+    out.copy(rag.center);
+    return true;
+  }
+
+  /**
+   * One frame of carrying a body by one bone (the Bellows): a corpse or a loose limb by the bone the hit named, a character
+   * gore has (dead, or down and alive) by its chest. `pull` gets that bone's position and velocity and changes the velocity,
+   * as `tug`; every other part of the chain takes `share` of that change, so the whole body comes along and not only as fast
+   * as one forearm can drag eighty kilos through its joints; and `float` of gravity is taken off the chain for the frame, so
+   * what hangs from the bone hangs lightly. The joints do the rest: the limbs trail and swing. A frozen body is woken, and
+   * stays a moving ragdoll for as long as it is carried. Returns where the bone is, or null once there is nothing to carry
+   * (sunk, burnt away, got up, or an organ or a sliced half, which have nothing to hold them by).
+   */
+  carry(
+    target: CorpseHit | CharacterInstance, pull: (position: THREE.Vector3, velocity: THREE.Vector3) => void, share = 0, float = 0,
+  ): THREE.Vector3 | null {
+    const hit = 'handle' in target ? target : null;
+    const body = hit ? this.handled(hit.handle) : this.owned.get(target as CharacterInstance) ?? null;
+    const rag = body?.rag;
+    if (!body || !rag) return null;
+    const whole = body instanceof DeadBody;
+    if (whole && (body.sinking >= 0 || body.vapor >= 0)) return null;
+    if (!rag.active) {
+      this.wake(body);
+      if (!rag.active) return null;
+      if (whole) body.pooled = false;
+    }
+    const now = this.ctx.time.elapsed;
+    if (whole) {
+      body.freshAt = now;
+      body.holdUntil = Math.max(body.holdUntil, now + 0.5);
+      // Dying on its feet, it stops trying in the hand. A living body's reflexes are its own (`aloft`).
+      if (!body.down && rag.muscle?.collapse) rag.goLimp();
+    } else body.crawler?.kill();
+    const bone = hit && hit.bone >= 0 ? hit.bone : CHEST;
+    const held = rag.partFor(bone);
+    held.body.translation(_tugAt);
+    held.body.linvel(_tugV);
+    _flingV.copy(_tugV);
+    pull(_tugAt, _tugV);
+    // What the pull added, and what gravity will add this frame that the carry takes back.
+    _flingV.subVectors(_tugV, _flingV);
+    const up = float > 0 ? -this.ctx.physics.world.gravity.y * rag.gravity * float * this.ctx.time.dt : 0;
+    _tugV.y += up;
+    held.body.setLinvel(_tugV, true);
+    if (share > 0 || up > 0) {
+      for (const part of rag.parts) {
+        if (part === held) continue;
+        part.body.linvel(part.v);
+        part.v.addScaledVector(_flingV, share);
+        part.v.y += up;
+        part.body.setLinvel(part.v, true);
+      }
+    }
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    return _tugAt;
+  }
+
+  /**
+   * Throws a whole chain as one: every part is put at the speed `impulse` (newton-seconds) gives the body's mass, at most
+   * `GoreTuning.flingMax` m/s, with `keep` of what it was already doing. Unlike a round's push (`Rag.shove`, a few m/s at
+   * most) this is a launch: a body flies, lands and is heard landing. For a character gore has (dead, or down and alive) or
+   * a corpse hit. False if there is nothing to throw.
+   */
+  fling(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep = 0): boolean {
+    const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
+    if (body instanceof DeadBody && (body.sinking >= 0 || body.vapor >= 0)) return false;
+    return body !== null && this.throwChain(body, impulse, keep);
+  }
+
+  private throwChain(target: PinTarget, push: THREE.Vector3, keep: number): boolean {
+    const rag = target.rag;
+    const force = push.length();
+    if (!rag || force < 1e-3 || !Number.isFinite(force)) return false;
+    // Its own copy: waking a chain runs the budget, which has the shared scratch vectors.
+    const impulse = _flingPush.copy(push);
+    if (!rag.active) {
+      if (!this.hasRoom(target)) return false;
+      this.wake(target);
+      if (!rag.active) return false;
+    }
+    const whole = target instanceof DeadBody;
+    // A loose limb's `info` is the whole body's: it is as heavy as its own chain.
+    const mass = Math.max(1, whole ? Math.max(target.info.mass, rag.mass) : rag.mass);
+    const speed = Math.min((force * DevFlags.force) / mass, GoreTuning.flingMax) * rag.throwScale;
+    const velocity = _flingV.copy(impulse).multiplyScalar(speed / force);
+    // On its feet (stumbling, or dying there) it leaves them with the throw.
+    rag.muscle?.loseFooting('thrown');
+    rag.muscle?.dropNow();
+    rag.muscle?.reflex?.thrown();
+    for (const part of rag.parts) {
+      part.body.linvel(part.v);
+      part.v.multiplyScalar(keep).add(velocity);
+      part.body.setLinvel(part.v, true);
+    }
+    // The limbs trail the trunk, as a blast's throw has them.
+    rag.muscle?.kick(impulse.divideScalar(force), clamp(speed / GoreTuning.flingMax) * (whole ? massShare(rag.info.mass, MuscleTuning.blastMassExp) : 1));
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    if (whole) {
+      target.freshAt = this.ctx.time.elapsed;
+      target.pooled = false;
+      target.smearLeft = Math.max(target.smearLeft, 3);
+    } else target.crawler?.kill();
+    return true;
+  }
+
+  /**
+   * A directed blast: every dead body and loose limb inside the cone (`cosHalf` about `dir` from `origin`, out to `range`,
+   * and anything within `near` metres whichever way it lies) is woken and thrown away from `origin`, with the most at the
+   * muzzle and `edge` of it at the far end. The living are not touched: they are thrown by the hit that reaches them
+   * (enemies/damage.ts). Returns how many chains it threw.
+   */
+  punt(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28): number {
+    // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few, as a blast has them.
+    for (let n = 0; n < 4 && this.farBodies.length > 0; n++) {
+      let close: FarBody | null = null;
+      let best = range;
+      for (const f of this.farBodies) {
+        if (f.sinking >= 0) continue;
+        const d = this.inCone(f.rag.center, origin, dir, range, cosHalf, near);
+        if (d >= 0 && d < best) {
+          best = d;
+          close = f;
+        }
+      }
+      if (!close || !this.mayStand() || !this.standUp(close)) break;
+    }
+    let thrown = 0;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i]!;
+      if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
+      const d = this.inCone(b.rag.center, origin, dir, range, cosHalf, near);
+      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) thrown++;
+    }
+    for (let i = 0; i < this.limbs.length; i++) {
+      const l = this.limbs[i]!;
+      if (l.sinking >= 0) continue;
+      const d = this.inCone(l.rag.center, origin, dir, range, cosHalf, near);
+      // A limb is a few kilos: it takes the speed a body would, not the speed that push would give it.
+      if (d >= 0 && this.throwChain(l, this.puntImpulse(l.rag.center, origin, dir, d, range, impulse * (l.rag.mass / HUMAN_MASS), edge, lift), 0.15)) thrown++;
+    }
+    if (thrown > 0) this.enforceBudget();
+    return thrown;
+  }
+
+  /** Metres from `origin` to `at` if it lies in the cone (or within `near`), else -1. */
+  private inCone(at: THREE.Vector3, origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, near: number): number {
+    const x = at.x - origin.x;
+    const y = at.y - origin.y;
+    const z = at.z - origin.z;
+    const d = Math.hypot(x, y, z);
+    if (d > range) return -1;
+    if (d <= near) return d;
+    return (x * dir.x + y * dir.y + z * dir.z) / d >= cosHalf ? d : -1;
+  }
+
+  /** The push on a body `d` metres out: away from `origin`, leaning to the cone's axis, and up enough to leave the floor. */
+  private puntImpulse(at: THREE.Vector3, origin: THREE.Vector3, dir: THREE.Vector3, d: number, range: number, impulse: number, edge: number, lift: number): THREE.Vector3 {
+    _v3.copy(at).sub(origin);
+    if (d > 1e-4) _v3.divideScalar(d);
+    else _v3.copy(dir);
+    _v3.lerp(dir, 0.5);
+    _v3.y = Math.max(_v3.y, 0) + lift;
+    return _v3.normalize().multiplyScalar(impulse * lerp(1, edge, clamp(d / range)));
   }
 
   downed(char: CharacterInstance): DownedBody | null {

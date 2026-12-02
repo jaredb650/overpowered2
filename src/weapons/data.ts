@@ -199,8 +199,8 @@ export interface WeaponDef {
   cluster?: boolean;
   /** Riot shield fitted on a pistol (blocks frontal fire, replaces ADS with bash, excludes akimbo). */
   shield?: boolean;
-  /** Microwave emitter stream (Autoclave: narrow cone heating enemies until they burst). */
-  microwave?: boolean;
+  /** The Bellows: no rounds, a shockwave on the trigger and a draw that carries a body on right click (`BELLOWS`, weapons/bellows.ts). */
+  bellows?: boolean;
   /** Harpoon cannon (Gaff: multi-body skewer, wall pin, reel-in grapple rope). */
   harpoon?: boolean;
   /** An under-barrel launcher is fitted (the Gimlet's mod): hold R raises it, and then it fires `LAUNCHER`'s round. */
@@ -713,16 +713,19 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadFoley: [[0.12, 'reload_cell'], [0.78, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
     recoil: 1.3, kick: 0.075, shake: 0.14, fovPunch: 7,
   },
-  // The microwave gun, under the Lance on key 7: an invisible narrow-cone microwave emitter (shimmer only) that ignores
-  // armour plates and boils targets from within until they stagger, scream, swell and burst.
+  // The Bellows, under the Lance on key 7 (the id is the old microwave gun's: saves, caches and the Commander know it by it).
+  // A pressure instrument with no ammunition: left click is a shockwave that throws whatever stands in its cone, right click
+  // held is a draw that lifts one body and carries it on the crosshair, and left click while holding throws it. All of its
+  // numbers are `BELLOWS` below; `interval` is the pause between two shockwaves, `damage` and `force` the shockwave's at the
+  // muzzle. src/weapons/bellows.ts.
   autoclave: {
-    ...BASE, id: 'autoclave', name: 'AUTOCLAVE', slot: 7, base: 'lance', mode: 'stream', microwave: true,
-    magSize: 120, reserve: 240, maxReserve: 480, reloadTime: 1.8, drawTime: 0.28,
-    interval: 1 / 30, damage: 12, severMult: 0, canSever: false, force: 0, headshotMult: 1, armorPiercing: true,
+    ...BASE, id: 'autoclave', name: 'BELLOWS', slot: 7, base: 'lance', mode: 'semi', bellows: true,
+    magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.28,
+    interval: 0.55, damage: 110, severMult: 0, canSever: false, force: 1500, headshotMult: 1,
     muzzle: 'plasma', tracer: 'bullet',
     sounds: [],
-    reloadFoley: [[0.12, 'reload_cell'], [0.78, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
-    recoil: 0.08, kick: 0, shake: 0.001,
+    reloadFoley: [], drawSound: 'weapon_draw_heavy',
+    recoil: 1.5, kick: 0.045, shake: 0.2, fovPunch: 5,
   },
   // The 20 mm rotary cannon. Big rounds, twenty-five a second once the barrels are turning, each one going off where it
   // lands (`burst`: a flash, a crack and fragments inside half a metre, never a blast). It goes through nothing. `force` 34
@@ -882,6 +885,88 @@ export const WEAPON_ORDER: readonly WeaponId[] = (Object.keys(WEAPONS) as Weapon
 export const STARTING_WEAPONS: readonly WeaponId[] = [
   'smg', 'shotgun', 'rivet', 'sword',
 ];
+
+/**
+ * The Bellows (id `autoclave`, weapons/bellows.ts): a shockwave that throws and a draw that carries. Read by the weapon, by
+ * the damage model (enemies/damage.ts: its two kinds of hit, told apart by their damage type) and by the host's check.
+ */
+export const BELLOWS = {
+  /** What its hits say made them: the weapon's id, so a kill is the gun's and a co-op claim is checked as a gun's. */
+  source: 'autoclave',
+  /** The shockwave's hit is a blow, and the draw's (it takes a living body off its feet, limp) a shock that leaves no mark. */
+  puntType: 'melee',
+  seizeType: 'shock',
+
+  /** The shockwave: a cone this many degrees either side of the aim, this many metres deep, and everything within `near` of the muzzle. */
+  coneDeg: 26,
+  coneCos: Math.cos((26 * Math.PI) / 180),
+  range: 12,
+  near: 2.4,
+  /** Damage at the muzzle (the row's `damage`), falling to this share of it at the end of the cone. */
+  edgeDamage: 0.45,
+  /** Newton-seconds on a body at the muzzle (the row's `force`: 19 m/s on an 80 kg man), falling to this share at the end. */
+  edgeForce: 0.5,
+  /** How far up a thrown body's direction leans, as a share of its speed. */
+  lift: 0.42,
+  /** Metres per second loose pieces (gibs, organs, debris) leave at. */
+  debrisSpeed: 17,
+  /**
+   * What the shockwave does to the world: five lines (the aim, and four at 60 % of the cone's angle) each knock the first thing
+   * they meet within `breakReach` metres as a round of `breakDamage` would: furniture and glass break, a barrel goes off.
+   */
+  breakDamage: 70,
+  breakReach: 7,
+  /** The draw: how far it reaches, and how far off the crosshair (degrees) a body can lie and still be taken. */
+  grabRange: 16,
+  grabConeDeg: 4.5,
+  /** Metres from the eye a held body is carried at: where it starts, its least and most, and what one wheel notch moves it. */
+  holdDist: 4.2,
+  holdMin: 2.3,
+  holdMax: 11,
+  holdStep: 0.7,
+  /**
+   * The carry is a spring on the bone it was taken by (`GoreSystem.carry`): this stiffness (1/s², per metre off the hold
+   * point) and damping (1/s) give a pull that overshoots a little and settles, and `holdSpeed` is the fastest it moves.
+   */
+  spring: 95,
+  damping: 11,
+  holdSpeed: 26,
+  /** The rest of the body takes this share of what the spring does to the held bone, and this share of gravity is taken off it. */
+  carryShare: 0.6,
+  carryFloat: 0.7,
+  /** Metres a second a freshly taken body is brought in (or let out) to `holdDist`, until the wheel says otherwise. */
+  reel: 7,
+  /** Further than this from its hold point for `strainSeconds` (caught behind a wall), a body is let go. */
+  strain: 6,
+  strainSeconds: 0.6,
+  /** A living body may be drawn if its `mass` (enemies/data.ts) is at most this, and it is no boss or machine. Brutes and up are too heavy. */
+  liftMass: 0.5,
+  /** The damage the draw's hit carries (it is a hit so that co-op's host checks it like any other), and seconds a held living body lies limp. */
+  seizeDamage: 1,
+  heldLie: 30,
+  /** Seconds a living body dropped from the draw lies before it starts up. */
+  dropLie: 0.9,
+
+  /** Throwing what is held: newton-seconds along the aim (27 m/s on an 80 kg man), the damage a living body takes, and the kick. */
+  launchForce: 2200,
+  launchDamage: 60,
+  /**
+   * A thrown body is a projectile for `bowlSeconds`: a living enemy within `bowlRadius` of it is hit once for `bowlDamage`
+   * and knocked off its feet by `bowlForce`.
+   */
+  bowlSeconds: 1.6,
+  bowlRadius: 1.15,
+  bowlDamage: 55,
+  bowlForce: 750,
+  bowlSpeed: 7,
+  /** Seconds after a shockwave or a throw before the draw takes hold again. */
+  regrab: 0.3,
+} as const;
+
+/** True for a living body the Bellows' draw can lift: no boss, no machine, and no heavier than `BELLOWS.liftMass`. */
+export function bellowsLifts(e: { isBoss: boolean; machine?: boolean; def?: { mass?: number; machine?: boolean } }): boolean {
+  return !e.isBoss && !e.machine && !e.def?.machine && (e.def?.mass ?? 0) <= BELLOWS.liftMass;
+}
 
 /** Per-weapon behaviour that does not fit every row of the table. */
 export const TUNING = {

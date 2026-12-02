@@ -41,7 +41,7 @@ export type WeaponId =
   // Shoulder-fired 105mm recoilless artillery howitzer on key 3.
   | 'howitzer'
   // Weapons wishlist (docs/proposals/weapons-wishlist.md): semi-auto combat shotgun (key 2), flechette bullpup (key 1),
-  // microwave gun (key 7), and harpoon cannon (key 0).
+  // the Bellows (key 7; its id is the old microwave gun's), and harpoon cannon (key 0).
   | 'billhook' | 'bodkin' | 'autoclave' | 'gaff'
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
   | 'shear';
@@ -110,7 +110,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
 export type Team = 'player' | 'enemy';
 
 /** Which of a gun's shots a `weapon:fired` was, when it is not its row's one ordinary round. */
-export type FireKind = 'gun' | 'rail' | 'beam' | 'ball' | 'giant' | 'hose' | 'swing';
+export type FireKind = 'gun' | 'rail' | 'beam' | 'ball' | 'giant' | 'hose' | 'swing' | 'punt' | 'grab';
 
 /**
  * What a shot adds for the other players' screens in co-op, where weapons/watch.ts draws it from the shooter's body: which
@@ -145,6 +145,12 @@ export interface FireNote {
    * Berserk), as the shooter said it. Unset or null: the gun's own tracer.
    */
   tracer?: TracerKind | null;
+  /**
+   * The Bellows (`kind` 'grab', sent a few times a second while it carries something): the living enemy it carries by its
+   * number (0: something dead, on the aim), and how far from the eye it holds it, metres. A `punt` with `alt` is the throw.
+   */
+  uid?: number;
+  dist?: number;
 }
 
 /**
