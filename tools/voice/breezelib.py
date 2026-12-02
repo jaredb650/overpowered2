@@ -92,19 +92,33 @@ def wer(ref, hyp):
 class Stt:
     """faster-whisper large-v3 on the GPU (int8_float16). Loads on first use."""
 
-    def __init__(self, device='cuda'):
+    def __init__(self, device='cuda', model=None):
         self.device = device
+        self.model_dir = model or WHISPER_DIR
         self.model = None
+
+    def _load(self, WhisperModel):
+        return WhisperModel(self.model_dir, device=self.device, compute_type='int8_float16' if self.device == 'cuda' else 'int8',
+                            **({} if self.device == 'cuda' else {'cpu_threads': int(os.environ.get('OP2_STT_THREADS', '8'))}))
 
     def heard(self, x24k):
         """The words heard in a 24 kHz float array."""
-        if self.model is None:
+        while self.model is None:
             from faster_whisper import WhisperModel
-            self.model = WhisperModel(WHISPER_DIR, device=self.device, compute_type='int8_float16' if self.device == 'cuda' else 'int8')
+            try:
+                self.model = self._load(WhisperModel)
+            except RuntimeError as e:
+                if 'out of memory' not in str(e): raise
+                time.sleep(5)
         from scipy.signal import resample_poly
         x16 = resample_poly(x24k, 2, 3).astype(np.float32)
-        segs, _ = self.model.transcribe(x16, language='en', beam_size=5, condition_on_previous_text=False, vad_filter=False)
-        return ' '.join(s.text.strip() for s in segs).strip()
+        for attempt in range(12):
+            try:
+                segs, _ = self.model.transcribe(x16, language='en', beam_size=5, condition_on_previous_text=False, vad_filter=False)
+                return ' '.join(s.text.strip() for s in segs).strip()
+            except RuntimeError as e:  # the GPU is shared: another job's burst can leave no room for a moment
+                if 'out of memory' not in str(e) or attempt == 11: raise
+                time.sleep(2.0 + attempt)
 
 
 def lufs(x, sr=SR):

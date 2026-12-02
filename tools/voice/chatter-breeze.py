@@ -68,8 +68,9 @@ def expansions(row):
     """[(clip key, spoken text)] for a row: one entry, or one per combination of its blanks' values."""
     keys = slot_keys(row['text'])
     combos = [{}]
+    vals = dict(VALUES, **(row.get('values') or {}))  # a row may narrow a blank to the values its call site really produces
     for k in keys:
-        combos = [dict(c, **{k: v}) for c in combos for v in VALUES[k]]
+        combos = [dict(c, **{k: v}) for c in combos for v in vals[k]]
     out = []
     for c in combos:
         text = SLOT.sub(lambda m: spoken(m.group(1), c[m.group(1)]), row['text'])
@@ -211,7 +212,7 @@ def allowed_errors(n, loud):
     return n // 6 + (1 if loud and n >= 3 else 0)
 
 
-STT = bl.Stt()
+STT = bl.Stt(os.environ.get('OP2_STT', 'cuda'), os.environ.get('OP2_STT_MODEL'))
 STT_LOCK = threading.Lock()  # one speech-to-text pass at a time; generation runs beside it
 
 
@@ -303,6 +304,36 @@ def write_manifest(out):
 CFG = [2.4, 2.0, 2.6, 2.2, 2.8, 2.3, 2.5]
 
 
+class Servers:
+    """Several Breeze servers, each allowed `cap` requests at once (its --parallel over two: a directed line is two streams). A request
+    goes to a server with a free place, so the servers all stay busy and none is told it is busy."""
+
+    def __init__(self, ports, cap):
+        self.ports = ports
+        self.sems = [threading.Semaphore(cap) for _ in ports]
+        self.turn = 0
+        self.lock = threading.Lock()
+        self.count = [0] * len(ports)
+
+    def speak(self, *a, **kw):
+        while True:
+            with self.lock:
+                self.turn += 1
+                start = self.turn
+            for i in range(len(self.ports)):
+                j = (start + i) % len(self.ports)
+                if self.sems[j].acquire(blocking=False):
+                    try:
+                        self.count[j] += 1
+                        return bl.speak(*a, port=self.ports[j], **kw)
+                    finally:
+                        self.sems[j].release()
+            time.sleep(0.02)
+
+
+SERVERS = None
+
+
 def seed_for(file, k):
     return int(hashlib.sha1(f'{file}#{k}'.encode()).hexdigest()[:7], 16)
 
@@ -313,7 +344,7 @@ def make(job, args, work, led_lock):
     best = None
     for k in range(args.tries):
         cfg = CFG[(k + (args.cfg_shift)) % len(CFG)]
-        data = bl.speak(job['text'], port=args.port, voice_id=job['voice'], instruction=job['direction'], cfg=cfg, seed=seed_for(job['file'], k))
+        data = SERVERS.speak(job['text'], voice_id=job['voice'], instruction=job['direction'], cfg=cfg, seed=seed_for(job['file'], k))
         x = bl.pcm(data)
         ok, score, reasons, heard, an = check_take(x, job['text'], job['row'])
         if best is None or score < best['score']:
@@ -399,7 +430,8 @@ def recheck(jobs, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--port', type=int, default=8080)
+    ap.add_argument('--port', default='8080', help='the Breeze server port, or several separated by commas (requests are spread over them)')
+    ap.add_argument('--streams', type=int, default=0, help='requests at once per server: its --parallel over two (default: --workers over the servers)')
     ap.add_argument('--voices', help='suffixes, e.g. t4,t5 (default: every voice in personalities.json)')
     ap.add_argument('--only', help='row id prefixes, comma separated')
     ap.add_argument('--rows-from', help='a JSON list of row ids, or of full rows (new rows not yet in lines.json)')
@@ -442,6 +474,11 @@ def main():
     print(json.dumps(dict(planned=len(jobs), todo=len(todo), per_voice=per, estimated_megabytes=round(estimate_mb(todo, args.out), 1),
                           already_failed=len(skip))))
     if args.dry_run or not todo: return
+    global SERVERS
+    ports = [int(p) for p in str(args.port).split(',') if p]
+    cap = args.streams or max(1, args.workers // len(ports))
+    SERVERS = Servers(ports, cap)
+    args.workers = int(cap * len(ports) * 1.7) + 2  # more threads than places: the ones waiting on the take check do not hold a place
     led = threading.Lock()
     done = ok = 0
     t0 = time.time()
