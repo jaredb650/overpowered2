@@ -299,4 +299,24 @@ Generated locally with `moss-soundeffect-v2` (mastered, loop-crossfaded, and vet
 | `mech_ragdoll_bump_4.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
 | `mech_ragdoll_bump_5.mp3` | `mech_ragdoll_bump` | Local (`moss-soundeffect-v2`) | Project original |
 
+## Owner's high-velocity ragdoll impacts
 
+Supplied by the owner on 2026-12-02 for a body flung into the floor or a wall (`ragdoll_slam_heavy`, `ragdoll_bone_break`,
+`public/audio/sfx/ragdoll/`). Each was 16-bit PCM WAV inside an `.mp3` name (40 kHz stereo, 44.1 kHz for two); mixed to mono at 44.1 kHz,
+the silent lead-in cut under a 2 ms fade-in, cut 80 ms after the tail falls 40 dB under its peak with a fade-out, levelled to loudness
+0.205 (peaks under -1 dB), 160 kbit/s.
+
+| File | Owner's recording | Source | Licence |
+|---|---|---|---|
+| `ragdoll_slam_heavy_1.mp3` | crunchy_beefy_body_slamming_into_floor (1) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_slam_heavy_2.mp3` | crunchy_beefy_body_slamming_into_floor (3) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_slam_heavy_3.mp3` | crunchy_beefy_body_slamming_into_floor (4) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_slam_heavy_4.mp3` | punch_hard (3) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_slam_heavy_5.mp3` | punch_hard (4) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_1.mp3` | punch_hard_bone_popping (1) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_2.mp3` | punch_hard_bone_popping (2) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_3.mp3` | punch_hard_bone_popping (3) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_4.mp3` | punch_hard_bone_popping (4) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_5.mp3` | bones_crackling (1) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_6.mp3` | bonecracking_punch_through_clothes (2) | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `ragdoll_bone_break_7.mp3` | bonecracking_punch_through_clothes (4) | Supplied by the owner | Not recorded; publishing approved by the owner |

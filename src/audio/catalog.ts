@@ -209,6 +209,11 @@ const VOICE_LINE: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2
 const RAGDOLL_LAND: Partial<MixProfile> = { family: 'ragdollLand', familyMax: 8, perFrame: 2, priority: 4, near: 10, far: 115 };
 /** The heaviest landings: they steal before lighter ones and carry furthest. */
 const RAGDOLL_SLAM: Partial<MixProfile> = { ...RAGDOLL_LAND, priority: 5, near: 12, far: 140 };
+/**
+ * A body flung into the floor (`ragdoll_slam_heavy`, `ragdoll_bone_break`): a family of its own again, so the ordinary landings of
+ * the same pile cannot thin the payoff away; its 4 voices, one start a frame and ragdollAudio.ts's budgets cap a pile of them.
+ */
+const RAGDOLL_HEAVY: Partial<MixProfile> = { ...RAGDOLL_SLAM, family: 'ragdollHeavy', familyMax: 4, perFrame: 1, priority: 6 };
 /** Knocks and settling: their own small family, short range, the first to go. */
 const RAGDOLL_KNOCK: Partial<MixProfile> = { family: 'ragdollKnock', familyMax: 4, perFrame: 2, priority: 2, near: 5, far: 55 };
 const woundSamples: SoundDef[] = [
@@ -381,6 +386,22 @@ const ragdollSamples: SoundDef[] = [
     'ragdoll_impact_hard',
     ['ragdoll_impact_hard_1.mp3', 'ragdoll_impact_hard_2.mp3', 'ragdoll_impact_hard_3.mp3', 'ragdoll_impact_hard_4.mp3'],
     'flesh', 0.34, 'body_thud', { ...RAGDOLL_SLAM, maxVoices: 4, send: 0.1, pitchJitter: 0.08 },
+  ),
+  // The owner's recordings (2026-12-02) for a body flung into the floor or a wall at speed (strength 0.85 and up: TIAMAT's
+  // smack and throw, blasts). Five slams and seven bone breaks, each levelled to loudness 0.205, played on top of the floor's own
+  // landing. The slam is the payoff and the loudest thing a body does; the break crunches over half of them.
+  ragdollPack(
+    'ragdoll_slam_heavy',
+    ['ragdoll_slam_heavy_1.mp3', 'ragdoll_slam_heavy_2.mp3', 'ragdoll_slam_heavy_3.mp3', 'ragdoll_slam_heavy_4.mp3', 'ragdoll_slam_heavy_5.mp3'],
+    'flesh', 0.42, 'body_thud', { ...RAGDOLL_HEAVY, maxVoices: 3, send: 0.12, pitchJitter: 0.06 },
+  ),
+  ragdollPack(
+    'ragdoll_bone_break',
+    [
+      'ragdoll_bone_break_1.mp3', 'ragdoll_bone_break_2.mp3', 'ragdoll_bone_break_3.mp3', 'ragdoll_bone_break_4.mp3',
+      'ragdoll_bone_break_5.mp3', 'ragdoll_bone_break_6.mp3', 'ragdoll_bone_break_7.mp3',
+    ],
+    'flesh', 0.30, 'bone_crack', { ...RAGDOLL_HEAVY, priority: 5, maxVoices: 2, near: 8, far: 95, send: 0.08, pitchJitter: 0.07 },
   ),
   ragdollPack(
     'ragdoll_impact_dirt',

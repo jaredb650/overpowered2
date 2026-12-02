@@ -49,6 +49,18 @@ const BUMP_BELOW = 0.25;
 const SOFT_BODY_BELOW = 0.45;
 const WET_LAYER_AT = 0.55;
 const HARD_SLAM_AT = 0.72;
+/**
+ * A body flung into the floor or a wall (a blast, TIAMAT's smack or throw): about 10 m/s and up going in. It takes the
+ * owner's heavy slam (`ragdoll_slam_heavy`) in place of `ragdoll_impact_hard`, and half the time a bone breaking on top.
+ */
+const HEAVY_SLAM_AT = 0.85;
+const BONE_BREAK_CHANCE = 0.5;
+/** A limb or head arriving this hard can break too, less often: flung bodies mostly come down limb first. */
+const LIMB_BREAK_AT = 0.92;
+const LIMB_BREAK_CHANCE = 0.3;
+/** Bone breaks heard per second and at once, so a pile of flung bodies crunches a few times, not every time. */
+const BONE_RATE = 2;
+const BONE_BURST = 2;
 const DRAG_AT = 0.7;
 const DRAG_CHANCE = 0.15;
 const DRIP_CHANCE = 0.35;
@@ -87,6 +99,7 @@ export class RagdollAudio {
   private slamTokens = SLAM_BURST;
   private organTokens = ORGAN_BURST;
   private bumpTokens = BUMP_BURST;
+  private boneTokens = BONE_BURST;
   private foleyTokens = FOLEY_BURST;
 
   private readonly scrapes: ScrapeSlot[] = Array.from({ length: SCRAPE_SLOTS }, () => ({
@@ -216,8 +229,11 @@ export class RagdollAudio {
           this.play('body_fall_concrete', position, volume, pitch);
         }
 
-        // High-speed wall/floor slam weight layer.
-        if (strength >= HARD_SLAM_AT) {
+        // High-speed wall/floor slam weight layer: the owner's heavy slam for a flung body, the generic one under it.
+        if (strength >= HEAVY_SLAM_AT) {
+          this.play('ragdoll_slam_heavy', position, volume * 0.95, pitch * rand(0.94, 1.02), 0.004);
+          this.boneBreak(position, volume, pitch, BONE_BREAK_CHANCE);
+        } else if (strength >= HARD_SLAM_AT) {
           this.play('ragdoll_impact_hard', position, volume * 0.82, pitch * 0.96, 0.006);
         }
         // Armored gear thud & tactical rattle layer.
@@ -240,6 +256,7 @@ export class RagdollAudio {
         else if (surface === 'glass') this.play('ragdoll_impact_glass', position, volume * 0.75, pitch * 1.15);
         else if (surface === 'dirt') this.play('ragdoll_impact_dirt', position, volume * 0.75, pitch * 1.15);
         else this.play('limb_thud', position, volume, pitch);
+        if (strength >= LIMB_BREAK_AT) this.boneBreak(position, volume * 0.85, pitch * 1.06, LIMB_BREAK_CHANCE);
         if (material === 'armored' && strength >= 0.45) {
           this.play('ragdoll_armor_thud', position, volume * 0.45, pitch * 1.18, 0.008);
         }
@@ -251,6 +268,7 @@ export class RagdollAudio {
         else if (surface === 'glass') this.play('ragdoll_impact_glass', position, volume * 0.85, pitch * 1.08);
         else if (surface === 'flesh') this.play('ragdoll_impact_flesh', position, volume * 0.85, pitch * 1.05);
         else this.play('head_thud', position, volume, pitch);
+        if (strength >= LIMB_BREAK_AT) this.boneBreak(position, volume * 0.85, pitch * 1.04, LIMB_BREAK_CHANCE);
         if (material === 'armored' && strength >= 0.35) {
           this.play('ragdoll_armor_thud', position, volume * 0.55, pitch * 1.2, 0.006);
         }
@@ -258,6 +276,13 @@ export class RagdollAudio {
         break;
       }
     }
+  }
+
+  /** A bone breaking under a flung body's landing, on its own small budget. Machines have no bones and never get here. */
+  private boneBreak(position: Vector3, volume: number, pitch: number, chance: number): void {
+    if (this.boneTokens < 1 || Math.random() >= chance) return;
+    this.boneTokens--;
+    this.play('ragdoll_bone_break', position, volume, pitch * rand(0.95, 1.05), 0.012);
   }
 
   /** Handles loose cloth rustle, tactical gear rattle, and joint-limit snaps (`gore:rustle`). */
@@ -286,6 +311,7 @@ export class RagdollAudio {
     this.slamTokens = Math.min(SLAM_BURST, this.slamTokens + SLAM_RATE * dt);
     this.organTokens = Math.min(ORGAN_BURST, this.organTokens + ORGAN_RATE * dt);
     this.bumpTokens = Math.min(BUMP_BURST, this.bumpTokens + BUMP_RATE * dt);
+    this.boneTokens = Math.min(BONE_BURST, this.boneTokens + BONE_RATE * dt);
     this.foleyTokens = Math.min(FOLEY_BURST, this.foleyTokens + FOLEY_RATE * dt);
 
     const slides = this.ctx.gore?.slidingRagdolls?.();
@@ -404,6 +430,7 @@ export class RagdollAudio {
     this.slamTokens = SLAM_BURST;
     this.organTokens = ORGAN_BURST;
     this.bumpTokens = BUMP_BURST;
+    this.boneTokens = BONE_BURST;
     this.foleyTokens = FOLEY_BURST;
   }
 }

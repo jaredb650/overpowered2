@@ -1094,7 +1094,7 @@ Owner-provided 3D sound effects for TIAMAT (`src/allies/tiamat/`):
 
 HL2/GMod-style loose ragdoll audio (`src/audio/ragdollAudio.ts`, driven by `src/gore/rag.ts`, `src/gore/impacts.ts`, and `src/gore/index.ts`). Uses gravity-compensated vector `Δv` impact detection (catching wall slams, deflections, and secondary limb hits alongside floor drops), spatial stutter suppression, corpse-pile flesh detection, relative joint-spin foley (`gore:rustle`), and a 3-slot 3D continuous scrape loop pool fed by `ctx.gore.slidingRagdolls()`.
 
-62 mono samples in `public/audio/sfx/ragdoll/` across 18 catalogue ids:
+74 mono samples in `public/audio/sfx/ragdoll/` across 20 catalogue ids (62 generated, 12 the owner's):
 
 - **Continuous scrape loops (3-slot pool within 25 m, volume/pitch modulated by slide speed):**
   - `ragdoll_scrape_concrete_loop` (2 takes): cloth/body sliding over concrete, asphalt, or tile.
@@ -1104,7 +1104,15 @@ HL2/GMod-style loose ragdoll audio (`src/audio/ragdollAudio.ts`, driven by `src/
   - `mech_ragdoll_scrape_loop`: machine ragdoll (skitter, drone, titan) metal chassis skid.
 - **Surface- and velocity-tiered impacts:**
   - `ragdoll_impact_soft` (5 takes): gentle body slump / slow roll (`strength` 0.25–0.45) on concrete/metal.
-  - `ragdoll_impact_hard` (4 takes): heavy wall/floor slam punch layered at `strength >= 0.72`.
+  - `ragdoll_impact_hard` (4 takes): heavy wall/floor slam punch layered at `strength` 0.72 to 0.85.
+  - `ragdoll_slam_heavy` (5 takes, the owner's recordings, 2026-12-02): a body flung into the floor or a wall, layered in place of
+    `ragdoll_impact_hard` on a `body` landing at `strength >= 0.85` (about 10 m/s going in: TIAMAT's smack and throw, blasts), at 0.95 of
+    the landing's volume. Level 0.42, near 12 m / far 140 m, priority 6, 3 voices, one start a frame, in its own family
+    `ragdollHeavy` (4 voices, with `ragdoll_bone_break`) so the ordinary landings of the same pile cannot thin it away.
+  - `ragdoll_bone_break` (7 takes, the owner's recordings): a bone popping or cracking on top of half the heavy slams
+    (`BONE_BREAK_CHANCE` 0.5), and on 30% of limb or head landings at `strength >= 0.92`. Its own budget, 2 a second with a burst of 2,
+    so a pile of flung bodies crunches a few times, not every time. Level 0.30, near 8 m / far 95 m, priority 5, 2 voices. Never on a
+    machine. Files and how they were cut: `docs/CREDITS.md`, "Owner's high-velocity ragdoll impacts".
   - `ragdoll_impact_dirt` (4 takes): body or limb landing on dirt/gravel.
   - `ragdoll_impact_flesh` (4 takes): corpse-on-corpse pile thud.
   - `ragdoll_impact_glass` (3 takes): body, limb, or head hitting glass.
@@ -1130,7 +1138,9 @@ and in the shared `flesh` family the gore of the same kill thinned and dropped t
 | Id | Level (was) | Near / far m (was) | Priority |
 |---|---|---|---|
 | `body_fall_concrete`, `body_fall_metal` | 0.27 (0.15; `pack` volume 0.9, was 0.5) | 12 / 140 (5 / 55) | 5 |
-| `ragdoll_impact_hard` (layer at strength 0.72 and up) | 0.34 (0.22) | 12 / 140 (6 / 58) | 5 |
+| `ragdoll_impact_hard` (layer at strength 0.72 to 0.85) | 0.34 (0.22) | 12 / 140 (6 / 58) | 5 |
+| `ragdoll_slam_heavy` (layer at 0.85 and up, new) | 0.42 | 12 / 140 | 6 |
+| `ragdoll_bone_break` (half the heavy slams, new) | 0.30 | 8 / 95 | 5 |
 | `limb_thud` | 0.21 (0.11; volume 0.7, was 0.36) | 8 / 95 (5 / 55) | 4 |
 | `head_thud` | 0.24 (0.13; volume 0.8, was 0.42) | 8 / 95 (5 / 55) | 4 |
 | `ragdoll_impact_soft` | 0.22 (0.12) | 6 / 75 (4 / 40) | 3 |
@@ -1144,7 +1154,7 @@ and in the shared `flesh` family the gore of the same kill thinned and dropped t
 | `ragdoll_bump` | 0.13 (0.075) | 5 / 55 (3 / 35) | 2 |
 | `mech_ragdoll_bump` | 0.18 (0.11) | 5 / 55 (4 / 38) | 2 |
 
-All the landings are in their own family, `ragdollLand` (8 voices), and the knocks in `ragdollKnock` (4), so gunfire and gore
+All the landings are in their own family, `ragdollLand` (8 voices; the heavy slam and bone break in `ragdollHeavy`, 4), and the knocks in `ragdollKnock` (4), so gunfire and gore
 neither thin them nor take their voices (`RAGDOLL_LAND`, `RAGDOLL_SLAM`, `RAGDOLL_KNOCK` in `catalog.ts`). A hard body landing at
 50 m now plays at 0.22 of its full level (was 0.02). `head_thud` is also the melee's sound on a head, which is louder with it.
 The foley (rustle, rattle, joint crack) and the scrape loops are unchanged.
@@ -1152,7 +1162,8 @@ The foley (rustle, rattle, joint crack) and the scrape loops are unchanged.
 Same probe, before and after (three runs of the sweep with the player 20 m off, two at 45 m, three throws): landing sounds asked
 for per sweep 22 then 43, voices started 12 to 14 then 23 to 26, hard slams heard 2 or 3 then 5 to 8, knocks started 5 of 21
 then 20 of 21. A throw lands one body, mostly limb first: 12 landing voices before, 13 after (the budget was not its problem),
-each about three and a half times louder at the player. TIAMAT's flung bodies go through gore's ordinary ragdoll path (the kill hands
+each about three and a half times louder at the player. With the owner's heavy slam and bone break added (same probe): each sweep plays the heavy
+slam 5 to 7 times and a bone break 3 to 5 times; each throw 2 or 3 slams and 1 to 3 breaks. TIAMAT's flung bodies go through gore's ordinary ragdoll path (the kill hands
 the launch velocity to `EnemyDamage.deathVelocity`), so nothing in TIAMAT needed changing.
 
 

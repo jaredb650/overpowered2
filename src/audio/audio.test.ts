@@ -705,7 +705,7 @@ describe('ragdoll audio', () => {
     // Velocity bands on concrete: soft (<0.45), medium, hard slam (>=0.72 layers ragdoll_impact_hard).
     emit({ strength: 0.35 });
     emit({ strength: 0.58 });
-    emit({ strength: 0.85 });
+    emit({ strength: 0.8 });
     expect(r.count('ragdoll_impact_soft')).toBe(1);
     expect(r.count('body_fall_concrete')).toBe(2);
     expect(r.count('ragdoll_impact_hard')).toBe(1);
@@ -767,7 +767,7 @@ describe('ragdoll audio', () => {
     }
     r.step(1);
     for (let i = 0; i < 3; i++) {
-      r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 0.85, kind: 'body' });
+      r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 0.8, kind: 'body' });
     }
     expect(r.count('body_fall_concrete')).toBe(3);
     expect(r.count('ragdoll_impact_hard')).toBe(3);
@@ -781,12 +781,48 @@ describe('ragdoll audio', () => {
     expect(r.count('body_fall_concrete')).toBeLessThan(10);
   });
 
+  it('gives a flung body the heavy slam, a bone break on some, and caps the breaks over a pile', () => {
+    const r = rig((_o, _dir, _max, _mask, out) => {
+      out.surface = 'concrete';
+      return true;
+    });
+    const real = Math.random;
+    try {
+      Math.random = () => 0.1;
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.95, kind: 'body' });
+      expect(r.count('body_fall_concrete')).toBe(1);
+      expect(r.count('ragdoll_slam_heavy')).toBe(1);
+      expect(r.count('ragdoll_impact_hard')).toBe(0);
+      expect(r.count('ragdoll_bone_break')).toBe(1);
+      // Twelve more flung bodies at once: every one slams, but the breaks stop at the budget.
+      for (let i = 0; i < 12; i++) r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 1, kind: 'body' });
+      expect(r.count('ragdoll_bone_break')).toBe(2);
+      // A limb arriving flat out can break as well; a machine never does.
+      r.step(60);
+      r.plays.length = 0;
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.97, kind: 'limb' });
+      expect(r.count('ragdoll_bone_break')).toBe(1);
+      r.step(60);
+      r.plays.length = 0;
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 1, kind: 'body', material: 'machine' });
+      expect(r.count('ragdoll_bone_break') + r.count('ragdoll_slam_heavy')).toBe(0);
+      // Under the heavy band, the old hard layer and no break.
+      r.step(60);
+      r.plays.length = 0;
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.8, kind: 'body' });
+      expect(r.count('ragdoll_impact_hard')).toBe(1);
+      expect(r.count('ragdoll_slam_heavy') + r.count('ragdoll_bone_break')).toBe(0);
+    } finally {
+      Math.random = real;
+    }
+  });
+
   it('hears a body slammed down 50 m away, and a knock or a chunk that far is not worth a voice', () => {
     const r = rig((_o, _dir, _max, _mask, out) => {
       out.surface = 'concrete';
       return true;
     });
-    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 50), strength: 0.85, kind: 'body' });
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 50), strength: 0.8, kind: 'body' });
     expect(r.count('body_fall_concrete')).toBe(1);
     expect(r.count('ragdoll_impact_hard')).toBe(1);
     r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 70), strength: 0.15, kind: 'body' });
@@ -794,9 +830,9 @@ describe('ragdoll audio', () => {
     expect(r.count('ragdoll_bump')).toBe(0);
     expect(r.count('gore_splat') + r.count('organ_splat') + r.count('blood_squish')).toBe(0);
     // The catalogue carries a landing that far: in range, and in a family of its own that gunfire and gore cannot thin.
-    for (const id of ['body_fall_concrete', 'body_fall_metal', 'ragdoll_impact_hard', 'ragdoll_impact_dirt', 'limb_thud', 'head_thud']) {
+    for (const id of ['body_fall_concrete', 'body_fall_metal', 'ragdoll_impact_hard', 'ragdoll_slam_heavy', 'ragdoll_bone_break', 'ragdoll_impact_dirt', 'limb_thud', 'head_thud']) {
       const def = lookup(id)!;
-      expect(def.family, id).toBe('ragdollLand');
+      expect(def.family, id).toMatch(/^ragdoll(Land|Heavy)$/);
       expect(attenuation(50, def.near, def.far), id).toBeGreaterThan(0.1);
     }
     expect(lookup('ragdoll_bump')!.family).toBe('ragdollKnock');
