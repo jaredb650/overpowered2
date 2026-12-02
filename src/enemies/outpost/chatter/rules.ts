@@ -58,6 +58,11 @@ export interface ChatterRule {
   hold?: number;
   /** A short delivery note for the voice pass (Breeze TTS takes it as direction): "dazed, slurred", "flat, sarcastic". */
   direction?: string;
+  /**
+   * Council talk: forms, the wellness hour, pay grades, the pension, Command's paperwork. A dockside militia (Holdfast) borrows
+   * the garrison's rows but never these: it has no Council.
+   */
+  council?: boolean;
 }
 
 export interface ChatterFacts {
@@ -92,6 +97,8 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'ordnance', 'vehHijack', 'airInbound', 'airDown', 'airEvade', 'groundAirCall',
   // Squad chatter 2, part D: a friend killed in front of him, and a hazard at his feet. Warnings never wait for the gap.
   'deathSeen', 'hazardWarn',
+  // Stage 5: a friend killed mid-sentence, and a body found.
+  'smallTalkCut', 'bodyFound',
 ]);
 
 /** Rows by `faction/concept`, in table order. */
@@ -150,6 +157,7 @@ export function score(r: ChatterRule, f: ChatterFacts): number {
   if (((MASK.get(r) ?? BIT.fine) & BIT[f.cond ?? 'fine']) === 0) return -1;
   if (r.personality !== null && r.personality !== undefined && r.personality !== f.personality) return -1;
   if (f.channel !== undefined && r.radio !== (f.channel === 'radio')) return -1;
+  if (r.council && f.faction === 'holdfast') return -1;
   let n = 1;
   if (f.personal && r.personality) n++;
   if (r.unit) {

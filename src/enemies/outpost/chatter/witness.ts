@@ -32,6 +32,7 @@ import { SHOUT_RANGE } from './conversations';
 import { RULES } from './lines';
 import { SPEAK_RATE } from './rules';
 import { CALLIN_FACT, DEATH_FLAGS, deathFlags, type DeathFacts } from './kit';
+import { CAST } from './personality';
 
 /** Metres within which a man sees a friend die, and how far a call-in is seen from. */
 export const GRIEF_RANGE = 25;
@@ -199,7 +200,7 @@ export class Witness {
     if (until < 0) return false;
     // Sometimes a friend answers him: steadying him, or as lost as he is.
     if (Math.random() < 0.45) {
-      const b = this.talk.mate(a, 'deathSeenReply', SHOUT_RANGE, ['veteran', 'stickler', 'wiseguy', 'rookie']);
+      const b = this.talk.mate(a, 'deathSeenReply', SHOUT_RANGE, CAST.flat);
       const c = b ? this.talk.open('death', b, a) : null;
       if (c) {
         c.subject = method;
@@ -248,7 +249,7 @@ export class Witness {
       }
     }
     if (!a) return false;
-    const b = this.talk.mate(a, 'callinAsk', SHOUT_RANGE, ['rookie', 'wiseguy', 'stickler', 'veteran']);
+    const b = this.talk.mate(a, 'callinAsk', SHOUT_RANGE, CAST.ask);
     const c = this.talk.open('callin', a, b);
     if (!c) {
       // No room for the conversation: the warning alone, as the old fear line was.
@@ -258,7 +259,7 @@ export class Witness {
     c.step('a', 'callinSeen', { essential: true, patience: PATIENCE });
     if (b) {
       c.step('b', 'callinAsk', { personal: true, patience: PATIENCE });
-      c.c = this.talk.mate(a, 'callinAnswer', SHOUT_RANGE, ['veteran', 'stickler', 'wiseguy'], b) ?? a;
+      c.c = this.talk.mate(a, 'callinAnswer', SHOUT_RANGE, CAST.flat, b) ?? a;
       c.step('c', 'callinAnswer', { personal: true, patience: PATIENCE });
     }
     this.talk.advance(c, this.now);
@@ -409,7 +410,7 @@ export class Witness {
     if (until < 0) return false;
     this.warnedAt.set(hazard, now);
     if (hazard !== 'stuckBomb' && Math.random() < HAZARD_JOKE) {
-      const a = this.talk.mate(s, 'hazardJoke', SHOUT_RANGE, ['rookie', 'wiseguy', 'stickler']);
+      const a = this.talk.mate(s, 'hazardJoke', SHOUT_RANGE, CAST.ask);
       if (a) this.joke(a, hazard, false, s, until);
     }
     return true;
@@ -417,7 +418,7 @@ export class Witness {
 
   /** "Where do I breathe, then?" -> "Through your teeth." Light: the funny gap applies. */
   private joke(a: Soldier, hazard: Hazard, after: boolean, b: Soldier | null = null, from = this.now): void {
-    const reply = b ?? this.talk.mate(a, 'hazardReply', SHOUT_RANGE, ['veteran', 'stickler', 'wiseguy']);
+    const reply = b ?? this.talk.mate(a, 'hazardReply', SHOUT_RANGE, CAST.undercut);
     const c = this.talk.open('hazardJoke', a, reply);
     if (!c) return;
     c.subject = hazard;
@@ -445,7 +446,7 @@ export class Witness {
       if (c) {
         this.stuckGag = true;
         c.dead = snapDead(s, a);
-        c.c = this.talk.mate(a, 'stuckAfter', SHOUT_RANGE, ['veteran', 'stickler', 'wiseguy'], s);
+        c.c = this.talk.mate(a, 'stuckAfter', SHOUT_RANGE, CAST.flat, s);
         c.step('a', 'stuckOnYou', { about: 'b', essential: true, patience: PATIENCE });
         c.step('b', 'stuckWhat', { patience: PATIENCE });
         // The punchline waits for the blast; if he lives, there is none.
@@ -464,7 +465,7 @@ export class Witness {
     if (!o || !this.host || !s) return;
     const a = this.nearest(o, s.e.position, range, 'prisonerSeen', false, s);
     if (!a) return;
-    const b = this.talk.mate(a, answer, SHOUT_RANGE, what === 'executed' ? ['veteran', 'rookie'] : ['rookie', 'wiseguy', 'stickler', 'veteran']);
+    const b = this.talk.mate(a, answer, SHOUT_RANGE, what === 'executed' ? CAST.flat : what === 'released' ? CAST.log : CAST.ask);
     const c = this.talk.open('prisoner', a, b);
     if (!c) return;
     c.subject = what;
@@ -491,7 +492,7 @@ export class Witness {
 
   /** A co-op player picked back up by a teammate, seen by `a` (chatter/notice.ts tells). */
   revived(a: Soldier): void {
-    const b = this.talk.mate(a, 'momentReply', SHOUT_RANGE, ['rookie', 'veteran', 'wiseguy', 'stickler']);
+    const b = this.talk.mate(a, 'momentReply', SHOUT_RANGE, CAST.ask);
     const c = this.talk.open('moment', a, b);
     if (!c) return;
     c.subject = 'revived';

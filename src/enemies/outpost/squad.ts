@@ -348,7 +348,8 @@ export class OutpostSquad implements Squad {
       const buddy = dead?.buddy;
       const voice = buddy && buddy.squad === this && buddy.fighting && !buddy.injuries.mute && this.members.includes(buddy) ? buddy : this.members[0]!;
       // How he died, if a man saw it (squad chatter 2, part D: "Where's his head?"); otherwise a body taken apart is said as one.
-      if (!o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.headshot || kill.severedCount > 0 } });
+      // Killed mid-chat (squad chatter 2, stage 5): the man he was talking to reacts instead ("Hale? ...Hale!").
+      if (!o.comms.talk?.quiet.cutShort(dead) && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.headshot || kill.severedCount > 0 } });
       // The squad's anchor: losing him is said, and the men hear it (chatter/listeners.ts).
       if (dead?.role === 'machinegun') {
         o.comms.after(1.5, () => {
@@ -428,6 +429,11 @@ export class OutpostSquad implements Squad {
   // -------------------------------------------------------------------------------------------
   // Knowledge
   // -------------------------------------------------------------------------------------------
+
+  /** Lying in ambush, keeping silent (the chatter's small talk leaves such a squad alone). */
+  get inAmbush(): boolean {
+    return this.lying;
+  }
 
   get inContact(): boolean {
     return this.outpost.w.now - this.seenAt < CONTACT_MEMORY;

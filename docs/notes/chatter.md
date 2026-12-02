@@ -1,6 +1,6 @@
 # Squad chatter 2: what a man can say, and talking to each other
 
-Built on branch `chatter-2` (stages 1 to 4 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
+Built on branch `chatter-2` (stages 1 to 5 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
 the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what stages 1 to 4
 added. All new rows are **text only** for now (no clip; the feed shows them and the synth grunt stands in, as for any row without
 a take). A later stage records them in all four voices. Every new row carries a `direction` field: the delivery note for Breeze.
@@ -50,7 +50,7 @@ his friends as rows now (`captiveTell` with `{squad}`, `{count}`, `{place}`, an 
 
 **Personalities** (`chatter/personality.ts`). A man's personality is his voice's: `personalities.json` in the chatter folder
 (`{ "veteran": "t2", ... }`, written by the voices job) is read with an eager glob; until it exists the provisional pairing is
-t2 = Veteran, t3 = Wiseguy. A row with `personality` is said only by that personality; null rows are shared. Rookie and Stickler
+the voices job's final one (t2 Veteran, t3 Stickler, t4 Rookie, t5 Wiseguy; stage 5). A row with `personality` is said only by that personality; null rows are shared. Rookie and Stickler
 rows exist but nobody says them until their voices are dealt (`VOICE_COUNT` stays 2). Bravado stays its own trait.
 
 Stage 1 rows (116): helmetHeld 13, helmetGone 9, dazed 11, cleared 9, captiveTell 7, captiveLie 3, captiveNone 3, cuffed 5,
@@ -219,6 +219,84 @@ covered), `core/contracts.ts` + `weapons/melee/Kick.ts` (`player:punt`), `weapon
 `weapons/Projectiles.ts` (`stuckBodies`). Only the two rookie and stickler voices are not dealt yet (`VOICE_COUNT` 2), so their
 rows wait for stage 5, as stage 1's did.
 
+## Stage 5: personalities as behaviour, quiet moments, arrivals, the Office (`chatter/quiet.ts`, `chatter/arrivals.ts`)
+
+**Voices and personalities** (`chatter/personality.ts`). The provisional pairing is now the voices job's final one: t2 Veteran,
+t3 Stickler, t4 Rookie, t5 Wiseguy (`PROVISIONAL`). `mapPersonalities` reads that job's `personalities.json` in its real shape
+(`{ "personalities": { "veteran": "t2", ... } }`, a flat one too) when it is merged. `VOICE_COUNT` stays 2 here, so until the voices
+job deals t4 and t5 only the Veteran and the Stickler speak; the Rookie and Wiseguy rows wait for them.
+
+**Who gets which part.** `CAST` is the casting table every conversation uses: `ask` (the Rookie first), `flat` (the Veteran), `log`
+(the Stickler), `undercut` (the Wiseguy); a preferred man counts 8 m nearer (`Conversations.mate`). Every `mate` call of stages
+2 to 5 now names one of the four. The Stickler, who led nothing before, now files the own-goal report (`ownGoalReport`), counts the
+kills aloud (`gearCountReply`), asks about a man let go, opens the forms and wellness small talk and answers the briefing; the
+Wiseguy answers "Again?", the helmet check's third line, two of a kind and the hazard remarks.
+
+**Bravado** stays its own trait, now dealt by personality (`BRAVADO_BY`, 25 % on average once four voices are dealt): Wiseguy 42 %,
+Veteran 30 %, Rookie 22 %, Stickler 6 %. The taunt calls ask for the speaker's own row (`personal`): the Rookie's bravado is a
+nervous show-off ("You don't scare me! Much!"), the Wiseguy and the Veteran have two each, the Stickler says the shared ones.
+
+**Small talk** (`Quiet`). Two men of a squad within 7 m chat in a fixed script: 14 scripts (`SCRIPTS`: forms, the wellness hour,
+the pension, pay grades, the food, boots, the night shift, promotion), 3 or 4 lines, each cast by personality, each step's own
+personality variant winning where there is one. Only while nothing is happening: the squad has never seen the player
+(`seenAt`), is not lying in ambush (`OutpostSquad.inAmbush`), nobody on the map sees him, every man of it is steady and Fine, and
+`QUIET_FOR` 20 s have passed without a kill, a hit, an unsuppressed shot, a call-in or a fight called aloud (contact, reload,
+frag, pain, a flank...); a match starts as if something just had. In stealth mode only while every man of the squad is unaware.
+`SMALL_TALK_GAP` 150 s map-wide, once a squad, a 12 % chance at each 2 s scan, and it does not hold up the funny-line gap. Any work
+said in the squad ends it for good (`heardLine`). Its lines are said by silent stealth guards too (`SayWith.quiet`).
+In Endless Humans the Commander re-fixes the player every 6 s and the squads hunt him, so small talk there needs a real lull
+(the player unseen and quiet for 20 s before a squad has ever seen him): rare by design. It is at home in stealth missions.
+
+**Cut short.** One of the two killed mid-chat: Comms cuts his line mid-word (`comms:cut`, as before), and `squad.ts onLoss` asks
+`Quiet.cutShort` before grief and "Man down": the other man's reaction (`smallTalkCut`, critical, cutting his own sentence:
+"{dead}? ...{dead}!", the Veteran's "Down. Shooter. Get low, get low.").
+
+**The stealth ladder.** `StealthDirector` gained `onChatter` (fired with `onGuardStateChange`, which the mission owns, plus what
+made him suspicious: sound, sight, a light going out) and `onCorpseFound` (a corpse now carries the dead man's `snapDead` and when
+he fell). Unaware to suspicious: `heardThat` ("Did you hear that?") -> a squadmate's `heardReply` (Veteran "Rats. Place is full of
+rats.", Rookie "That wasn't nothing.") -> the leader's `checkIt` with the real compass ("Check the north side."); `LADDER_GAP` 25 s.
+The search running out: `allClear` (60 %, 30 s apart). Outside stealth mode the old "Heard something" (`noise`) of a squad that has
+never seen him gets the answer and the order half the time. A body found: `bodyFound`, said at once before the alert spreads,
+naming him when the finder may, and "He's been here a while." when he fell over `STALE_BODY` 30 s before.
+
+**Wave briefings** (`Arrivals`). Any wave mode whose men come in as squads (`wave:start` and the Outpost's squads: Endless Humans,
+the Office, Outpost Defense, Rooftop...). The first squad formed after the wave starts (`Outpost.lastSquadId`) briefs on the net
+once a second man is in (or 6 s): its radioman's `waveBrief` -> `waveBriefAsk` (a squadmate, the Rookie first; else another
+squad's operator) -> `waveBriefAnswer` (the Stickler, the Veteran on the final round) -> `waveBriefMore` when there is one more
+true thing. The facts are last wave's real tally (`Arrivals.last`): men lost (`lostFew` with `{count}` in words, `lostMany` from
+12), prisoners taken, call-ins used, the best-known gear from the noticing memory (the most kills among the subjects the side
+knows), or more than one player. Wave 1 is `first` ("Command says one man." -> "One? Just the one?" -> "One. Forty pages of
+briefing. One."). The final round of Endless Humans (`FINAL_WAVE` 10, contract `outpost` only, `Arrivals.isFinal`) is `final`:
+"That's everyone. Nobody after us." -> "Nobody? Then who comes for us?" -> "We are the reserves." On the Office the shift words.
+
+**The Office** (`?map=office` only, `Arrivals.onOffice`). Every 1.5 s the player's room is looked up from the map's own plan
+(`officeRoom`, `world/map/office/plan.ts ROOMS` by floor; corridors, stairs and the lift lobby are not places). The first time a
+man who sees him within 40 m has him in a named room: `officeSpot` ("He's in Records!") -> a squadmate's `officeReply` ("Not
+Records! Those are originals!", the Wiseguy first). Once a room a match, 45 s apart, light (the funny-line gap applies).
+
+**Holdfast has no Council.** A row may carry `council: true` (rules.ts); `score` rules it out for the `holdfast` faction, which
+otherwise borrows the garrison's rows. 66 rows are tagged: 18 old ones (the pension, the forms, Council property, requisitions,
+"submit a form"...) and 48 new (the Council small-talk scripts and a few Stickler answers). A test checks that every concept with
+a Council row still has a plain row for Holdfast in every tier. Of the 14 scripts, food1, boots1, shift1 and shift2 are not
+Council talk, so the militia can still chat.
+
+**Hazard warnings now cut in.** Stage 4 said a hazard warning is said at once, but its rows were `tactical`, so it waited behind
+a squadmate's ordinary call (the stage 4 test failed for 7 seeds in 8). The 18 `hazardWarn` rows are now `critical`.
+
+Stage 5 rows (257; 191 shared, personality: Veteran 15, Rookie 16, Stickler 17, Wiseguy 18): smallTalk 17, smallTalkReply 22,
+smallTalkMore 17, smallTalkEnd 14, smallTalkCut 10, heardThat 10, heardReply 11, checkIt 5, allClear 7, bodyFound 9, waveBrief 16,
+waveBriefAsk 15, waveBriefAnswer 15, waveBriefMore 30, officeSpot 20, officeReply 31, taunt (bravado by personality) 8.
+
+Tests: `chatter/quiet.test.ts` (small talk only while nothing is happening, a script's lines, never in a fight, cut short by a kill
+with the dead man cut mid-word and the friend's reaction, every script step has a line and only for a Fine man, the ladder from
+silent guards with the real compass, a body found named and stale, the stealth hooks kept apart from the mission's, Holdfast never
+saying a Council row and never left silent, the mapping in the real JSON's shape, every part of `CAST` used, bravado by personality)
+and `chatter/arrivals.test.ts` (wave 1's briefing, a later wave's real count in words and its call-in, the final round only on
+round 10 of Endless Humans and not Rooftop's tenth, the Office's rooms only on the Office map and once a room). Browser proof
+`tools/scripts/chatter56.mjs` (Kill House, F4 readout): wave 1's briefing on the net; then, with the Ghost powerup (no fix) and the
+men's notice zeroed each frame so a lull can happen, small talk starts after 20 quiet seconds and its second speaker is shot dead
+mid-word; his friend reacts.
+
 ## Testing
 
 - `chatter/condition.test.ts`: no cocky row outside Fine and no defiant row outside Fine but the announced acts (by mask and by
@@ -258,8 +336,7 @@ rows wait for stage 5, as stage 1's did.
 
 ## Not built here
 
-Stages 5 and 6 (the new voices and their personalities' rows, small talk, wave briefings, fresh-line memory). From parts C and
-D, not built: the Office map's lines and finding a body later (stage 5 material). Known limits: blood on a man is judged by
+Stage 6 (fresh-line memory, once-ever lines, tuning). Known limits: blood on a man is judged by
 distance only; a guest's howitzer is seen, never heard (guest shots raise no event on the host); the jump jets, wall run and
 slide of a guest are read from the pose's move. The voice pass. The
 riot shield and ward sets (optional). The Commander stays out (owner's decision).

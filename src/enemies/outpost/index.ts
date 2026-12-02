@@ -42,11 +42,12 @@ import { FACTION, NameRoll } from './chatter/names';
 import { listenForWounds } from './chatter/reactions';
 import { listenToEachOther } from './chatter/listeners';
 import { BRAVADO, breaking, tickOutcomes } from './chatter/outcomes';
+import { bravadoChance } from './chatter/personality';
 import { PlayerMemory, rememberPlayer } from './chatter/memory';
 import { Offers } from './chatter/offers';
 import { VehicleChatter } from './chatter/vehicles';
 import { resetAirRadio } from './chatter/airRadio';
-import { Comms } from './comms';
+import { Comms, snapDead } from './comms';
 import { CoverMap, type CoverSpot, type SpotReading } from './cover';
 import { Mind, type CrowdLink, type CrowdPlayer, type Note } from './crowd';
 import { CALLSIGNS, defaultDoctrine, fireRules, MAX_SQUAD, ROLE_OF, ROLES, type Doctrine } from './doctrine';
@@ -224,6 +225,10 @@ export class Outpost {
   private forming: OutpostSquad | null = null;
   private gate: THREE.Vector3 | null = null;
   private squadSerial = 0;
+  /** The last squad's serial (`OutpostSquad.id`): a squad formed after a moment has a higher one (the wave briefing). */
+  get lastSquadId(): number {
+    return this.squadSerial;
+  }
   private mapReady = false;
   private routesLeft = 0;
   private moraleAt = 0;
@@ -260,6 +265,9 @@ export class Outpost {
     this.captives = new Prisoners(w, this);
     this.suppression = new Suppression(w);
     this.stealth.onLockdown = reason => this.onStealthLockdown(reason);
+    // Squad chatter 2, stage 5 (chatter/quiet.ts): "Did you hear that?", the search running out, a body found.
+    this.stealth.onChatter = (a, prev, cause) => this.comms.talk.quiet.stealthChanged(this, a.enemyId, a.state, prev, cause, a.investigateTarget);
+    this.stealth.onCorpseFound = (a, tag, fellAt) => this.comms.talk.quiet.bodyFound(this, a.enemyId, tag, fellAt);
   }
 
   /** True on contracts that run Outpost SWAT squads without The Commander (e.g. Rooftop Mode). */
@@ -659,7 +667,8 @@ export class Outpost {
     squad.join(s);
     this.commission(s, squad);
     this.names.enlist(s, FACTION, s.role, s.rank, squad.leader === s, squad.members.map(m => m.nick));
-    s.bravado = Math.random() < BRAVADO;
+    // Bravado by personality (chatter/personality.ts): mostly the Wiseguy and the Veteran, a Rookie now and then, the Stickler hardly.
+    s.bravado = Math.random() < bravadoChance(s.voice, BRAVADO);
     e.squad = squad;
     e.behaviours = SOLDIER_BEHAVIOURS;
     e.attacks = soldierAttacks(e.id);
@@ -1562,7 +1571,7 @@ export class Outpost {
     if (!s) return;
     const { dread, w } = this;
     if (this.stealthMode && !k.damage.vaporize) {
-      this.stealth.registerCorpse(k.enemy.position);
+      this.stealth.registerCorpse(k.enemy.position, snapDead(s));
     }
     this.names.died(s);
     const severed = k.severedCount;

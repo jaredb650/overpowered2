@@ -47,7 +47,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer'],
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut'],
   hands: ['reloading', 'frag', 'flash', 'covering', 'rocketOut', 'set', 'dry'],
   order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
   callout: [
@@ -56,6 +56,8 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'whereIsHe', 'hereHeIs', 'anyoneSee', 'negative', 'habitHint',
     'notice', 'gearSwitch', 'gearBack', 'radioNotice', 'radioNoticeReply', 'radioNoticeMore', 'gearCount', 'holdStill',
     'coopCount', 'coopCountReply', 'coopSame', 'callinSeen', 'callinRadio', 'callinRadioReply', 'prisonerSeen', 'momentSeen', 'stuckOnYou', 'stuckWhat',
+    // Stage 5: the stealth ladder, a body found, the wave briefing, the Office's rooms.
+    'heardThat', 'heardReply', 'checkIt', 'allClear', 'bodyFound', 'waveBrief', 'waveBriefAsk', 'waveBriefAnswer', 'waveBriefMore', 'officeSpot',
   ],
   warn: ['ordnance', 'rescueBait', 'hazardWarn'],
   /** The rescuer's own words, and what a man said to his rescuer. */
@@ -70,7 +72,9 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
    * Remarks on what the player gets up to (squad chatter 2, parts C and D): the bewildered questions and the deadpan answers.
    * Only a man who is Fine makes them: never the hurt, the maimed or the dying.
    */
-  joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply', 'hazardJoke', 'hazardReply'],
+  joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply', 'hazardJoke', 'hazardReply', 'officeReply'],
+  /** Small talk while nothing is happening (stage 5): only between men who are Fine. */
+  idle: ['smallTalk', 'smallTalkReply', 'smallTalkMore', 'smallTalkEnd'],
 };
 
 const ABLE = B.fine | B.hurt | B.armless;
@@ -90,6 +94,7 @@ const MASK_OF_CLASS: Readonly<Record<string, number>> = {
   banter: B.fine | B.hurt,
   recover: ABLE | B.dazed,
   joke: B.fine,
+  idle: B.fine,
   talk: ABLE,
 };
 

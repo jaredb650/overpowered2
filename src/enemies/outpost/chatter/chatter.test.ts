@@ -676,7 +676,7 @@ describe('morale outcomes', () => {
     a.sees = true;
     tickOutcomes(o, 1);
     random.mockRestore();
-    expect(comms.say).toHaveBeenLastCalledWith('taunt', a, null, { flags: { bravado: true } });
+    expect(comms.say).toHaveBeenLastCalledWith('taunt', a, null, { flags: { bravado: true }, personal: true });
   });
 });
 

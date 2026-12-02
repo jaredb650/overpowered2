@@ -42,6 +42,8 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   airInbound: 8, airStrike: 7, airDogfight: 8, airEvade: 6.5, airDown: 4, airSplash: 6,
   // Squad chatter 2, parts C and D: a marksman's complaint, a hazard warning, a witnessed moment.
   holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
+  // Stage 5: the stealth ladder's search running out, a body found, the Office.
+  allClear: 20, bodyFound: 3, heardThat: 6,
 };
 const DEFAULT_KIND_GAP = 2.5;
 /** Spacing between any two lines, so the feed stays readable. A casualty cuts in regardless. */
@@ -117,6 +119,10 @@ export interface SayWith {
   view?: Soldier | null;
   /** His personality's own row wins where there is one (the noticing answers, rules.ts `personal`). */
   personal?: boolean;
+  /** Said even by a man keeping silent (`Soldier.silent`: stealth mode's guards): small talk, the stealth ladder, a body found. */
+  quiet?: boolean;
+  /** A light, funny conversation's line (for the tuning readout: how often one held up a tactical call). */
+  light?: boolean;
 }
 
 /**
@@ -168,6 +174,8 @@ interface Talk {
   pain: boolean;
   /** On the radio: a cut dies in static. */
   radio: boolean;
+  /** A light conversation's line (the tuning readout). */
+  light: boolean;
 }
 
 interface Pending {
@@ -205,6 +213,13 @@ export class Comms {
   private readonly lastWords = new Map<number, { at: number; who: BurnSpeaker }>();
   /** Squad chatter 2, part B: the conversations (chatter/conversations.ts). */
   readonly talk: Conversations;
+  /**
+   * For the tuning readout (stage 6): lines said, and tactical or critical calls held up or lost because a light conversation's
+   * line had the air (its squad's turn, or the line gap after it).
+   */
+  readonly stats = { lines: 0, funnyBeatTactical: 0 };
+  /** The last line's end of gap came from a light conversation's line. */
+  private gapLight = false;
 
   constructor(private readonly w: AiWorld) {
     this.talk = new Conversations(this, w);
@@ -235,14 +250,16 @@ export class Comms {
     this.burnLastRow.clear();
     this.lastWords.clear();
     this.talk.reset();
+    this.stats.lines = this.stats.funnyBeatTactical = 0;
+    this.gapLight = false;
   }
 
   /**
    * Whether this man could say a line of this concept now: alive, a voice, not keeping silent, and a row his condition allows
    * (chatter/condition.ts). Conversations ask before casting him; the fixed answers (`CHAIN`) pass over a man who cannot.
    */
-  canSay(kind: CommsKind, s: Soldier): boolean {
-    if (!s.e.alive || s.injuries.mute || s.silent) return false;
+  canSay(kind: CommsKind, s: Soldier, quiet = false): boolean {
+    if (!s.e.alive || s.injuries.mute || (s.silent && !quiet)) return false;
     const cond = conditionOf(s, this.w.now);
     return cond !== 'burnt' && cond !== 'mute' && conceptOpen(kind, cond);
   }
@@ -336,7 +353,7 @@ export class Comms {
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
     // A hole in the lung or the throat takes the voice with it, and a man in an ambush is not going to give it away.
-    if (s?.injuries.mute || s?.silent) return -1;
+    if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return -1;
     // What his body lets him say (chatter/condition.ts). Mute and burnt are the two rules above and below, kept as they were:
     // a burnt man says none of his normal lines, only his own words through `burnLine`.
     const cond: SpeakerCondition = s ? conditionOf(s, now) : 'fine';
@@ -389,11 +406,15 @@ export class Comms {
         this.cut(key, talk);
         cut = true;
       } else {
+        if (talk.light && RANK[priority] >= RANK.tactical && talk.s !== s) this.stats.funnyBeatTactical++;
         if (s && !extra?.noQueue) this.queue(kind, s, deadSnap, extra, talk.until + 0.15, wanted ?? now, reply);
         return -1;
       }
     }
-    if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply) return -1;
+    if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply) {
+      if (this.gapLight && RANK[priority] >= RANK.tactical) this.stats.funnyBeatTactical++;
+      return -1;
+    }
     this.kindAt.set(kind, now + (KIND_GAP[kind] ?? DEFAULT_KIND_GAP));
     // Every row on its cooldown is silence, which keeps the kind's gap like a line would.
     const row = this.memory.pick(kind, facts, now);
@@ -413,6 +434,8 @@ export class Comms {
       if (this.textDuplicate(text, dedupeGap, now)) return -1;
     }
     this.nextLineAt = now + LINE_GAP;
+    this.gapLight = extra?.light === true;
+    this.stats.lines++;
     line.kind = kind;
     line.row = row;
     line.name = nameId;
@@ -435,7 +458,7 @@ export class Comms {
     line.why = `${rule.id}  ${why.score} pts, ${why.rivals} tied  ${facts.tier}${facts.role ? ` ${facts.role}` : ''}${flags}  ${rule.priority}`;
     const until = now + airtime(line.text);
     if (rule.radio) this.noteRadio(until);
-    this.talks.set(key, { s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio });
+    this.talks.set(key, { s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
     setReactedInSay(true);
     try {
       w.ctx.events.emit('comms:line', line);
@@ -588,6 +611,7 @@ export class Comms {
       if (prev && now < prev.until) this.cut(s.squad, prev);
     }
     this.nextLineAt = now + LINE_GAP;
+    this.gapLight = false;
     line.kind = 'order';
     line.text = text;
     line.row = line.dead = -1;
@@ -605,7 +629,7 @@ export class Comms {
     if (radio) this.noteRadio(until);
     if (s) {
       line.position.copy(s.e.center);
-      this.talks.set(s.squad, { s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio });
+      this.talks.set(s.squad, { s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
     } else line.position.copy(w.player.position);
     w.ctx.events.emit('comms:line', line);
   }

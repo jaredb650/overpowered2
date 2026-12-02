@@ -299,7 +299,7 @@ export function standOff(o: Outpost, s: Soldier, now: number): boolean {
     }
     if (s.corner === 'cower') o.comms.say('beg', s);
     // The bravado rows are the "come on, I'm right here" ones.
-    else if (seen) o.comms.say('taunt', s, null, { flags: { bravado: true } });
+    else if (seen) o.comms.say('taunt', s, null, { flags: { bravado: true }, personal: true });
     return true;
   }
   if (s.corner !== 'self') return false;

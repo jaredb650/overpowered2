@@ -114,6 +114,9 @@ interface CorpseSlot {
   active: boolean;
   discovered: boolean;
   readonly position: THREE.Vector3;
+  /** Whose body (the chatter's snapshot of him), and when he fell: "Found Collins. He's been here a while." */
+  tag: unknown;
+  at: number;
 }
 
 const MAX_CORPSES = 32;
@@ -157,7 +160,9 @@ function createAgent(enemyId: number, squadId: number, position: THREE.Vector3, 
 export class StealthDirector {
   private readonly agents = new Map<number, StealthAgent>();
   private readonly agentList: StealthAgent[] = [];
-  private readonly corpses: CorpseSlot[] = Array.from({ length: MAX_CORPSES }, () => ({
+  private readonly corpses: CorpseSlot[] = Array.from({ length: MAX_CORPSES }, (): CorpseSlot => ({
+    tag: null,
+    at: 0,
     active: false,
     discovered: false,
     position: new THREE.Vector3(),
@@ -206,6 +211,18 @@ export class StealthDirector {
   onAlarmInterrupted: ((enemyId: number) => void) | null = null;
   /** Invoked when an individual guard transitions between unaware / suspicious / alert. */
   onGuardStateChange: ((agent: StealthAgent, prev: Exclude<StealthState, 'lockdown'>) => void) | null = null;
+  /**
+   * The same transitions for the squad chatter (chatter/quiet.ts: "Did you hear that?"), kept apart from `onGuardStateChange`,
+   * which a mission owns. `cause` is what made him suspicious: a sound, a glimpse, a light going out.
+   */
+  onChatter: ((agent: StealthAgent, prev: Exclude<StealthState, 'lockdown'>, cause: 'sound' | 'sight' | 'light' | null) => void) | null = null;
+  /** A guard found a body: its tag (`registerCorpse`) and when it fell. Said before the alert spreads. */
+  onCorpseFound: ((agent: StealthAgent, tag: unknown, fellAt: number) => void) | null = null;
+
+  private changed(agent: StealthAgent, prev: Exclude<StealthState, 'lockdown'>, cause: 'sound' | 'sight' | 'light' | null = null): void {
+    this.onGuardStateChange?.(agent, prev);
+    this.onChatter?.(agent, prev, cause);
+  }
 
   reset(): void {
     this.agents.clear();
@@ -213,6 +230,7 @@ export class StealthDirector {
     for (let i = 0; i < this.corpses.length; i++) {
       this.corpses[i]!.active = false;
       this.corpses[i]!.discovered = false;
+      this.corpses[i]!.tag = null;
     }
     this.corpseCursor = 0;
     this.corpseCheckAt = 0;
@@ -347,7 +365,7 @@ export class StealthDirector {
 
     if (clamped >= STEALTH_TUNING.suspiciousNotice) {
       if (agent.state === 'unaware') {
-        this.makeSuspicious(agent, playerPos, t);
+        this.makeSuspicious(agent, playerPos, t, 'sight');
       } else if (agent.state === 'suspicious' && clamped > prevNotice) {
         agent.investigateTarget.copy(playerPos);
         agent.hasInvestigateTarget = true;
@@ -387,7 +405,7 @@ export class StealthDirector {
       if (loud) {
         this.alertGuard(a, pos, t);
       } else if (a.state === 'unaware' || a.state === 'suspicious') {
-        this.makeSuspicious(a, pos, t);
+        this.makeSuspicious(a, pos, t, 'sound');
         if (a.notice < STEALTH_TUNING.suspiciousNotice) a.notice = STEALTH_TUNING.suspiciousNotice;
       } else {
         a.lastKnownPos.copy(pos);
@@ -417,17 +435,19 @@ export class StealthDirector {
       }
     }
     if (!best) return 0;
-    this.makeSuspicious(best, pos, t);
+    this.makeSuspicious(best, pos, t, 'light');
     if (best.notice < STEALTH_TUNING.suspiciousNotice) best.notice = STEALTH_TUNING.suspiciousNotice;
     return 1;
   }
 
-  registerCorpse(pos: THREE.Vector3): void {
+  registerCorpse(pos: THREE.Vector3, tag: unknown = null): void {
     const slot = this.corpses[this.corpseCursor]!;
     this.corpseCursor = (this.corpseCursor + 1) % MAX_CORPSES;
     slot.active = true;
     slot.discovered = false;
     slot.position.copy(pos);
+    slot.tag = tag;
+    slot.at = this.clock;
   }
 
   /** Checks whether any living unaware/suspicious guard sees an undiscovered corpse within 11 m in LOS. */
@@ -467,6 +487,7 @@ export class StealthDirector {
 
         corpse.discovered = true;
         discoveries++;
+        this.onCorpseFound?.(a, corpse.tag, corpse.at);
         this.alertGuard(a, corpse.position, t);
         break;
       }
@@ -527,7 +548,7 @@ export class StealthDirector {
       a.state = 'alert';
       a.notice = 1;
       a.hasInvestigateTarget = false;
-      if (prev !== 'alert') this.onGuardStateChange?.(a, prev);
+      if (prev !== 'alert') this.changed(a, prev);
     }
     this.onLockdown?.(reason);
   }
@@ -611,7 +632,7 @@ export class StealthDirector {
           a.investigateReached = false;
           a.investigateTimer = 0;
           a.notice = Math.min(a.notice, 0.05);
-          this.onGuardStateChange?.(a, prev);
+          this.changed(a, prev);
         }
       }
     }
@@ -689,7 +710,7 @@ export class StealthDirector {
   // Internal transitions
   // -------------------------------------------------------------------------------------------
 
-  private makeSuspicious(agent: StealthAgent, targetPos: THREE.Vector3, _now: number): void {
+  private makeSuspicious(agent: StealthAgent, targetPos: THREE.Vector3, _now: number, cause: 'sound' | 'sight' | 'light' | null = null): void {
     if (agent.state === 'alert') return;
     const prev = agent.state;
     agent.state = 'suspicious';
@@ -697,7 +718,7 @@ export class StealthDirector {
     agent.hasInvestigateTarget = true;
     agent.investigateTimer = STEALTH_TUNING.investigateSeconds;
     agent.investigateReached = false;
-    if (prev !== 'suspicious') this.onGuardStateChange?.(agent, prev);
+    if (prev !== 'suspicious') this.changed(agent, prev, cause);
   }
 
   private alertGuard(source: StealthAgent, threatPos: THREE.Vector3, now: number): void {
@@ -717,7 +738,7 @@ export class StealthDirector {
       a.investigateTimer = 0;
       a.hasLastKnownPos = true;
       a.lastKnownPos.copy(threatPos);
-      if (prev !== 'alert') this.onGuardStateChange?.(a, prev);
+      if (prev !== 'alert') this.changed(a, prev);
     }
 
     if (!this.lockdown) {

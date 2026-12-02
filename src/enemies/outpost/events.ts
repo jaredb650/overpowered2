@@ -54,7 +54,12 @@ export type CommsKind =
   // Squad chatter 2, part D: witnessed moments (chatter/witness.ts).
   | 'deathSeen' | 'deathSeenReply' | 'callinSeen' | 'callinAsk' | 'callinAnswer' | 'callinRadio' | 'callinRadioReply'
   | 'hazardWarn' | 'hazardJoke' | 'hazardReply' | 'bodiesSeen' | 'stuckOnYou' | 'stuckWhat' | 'stuckAfter'
-  | 'prisonerSeen' | 'prisonerAsk' | 'prisonerAnswer' | 'momentSeen' | 'momentReply';
+  | 'prisonerSeen' | 'prisonerAsk' | 'prisonerAnswer' | 'momentSeen' | 'momentReply'
+  // Squad chatter 2, stage 5: quiet moments (chatter/quiet.ts), wave arrivals and the Office (chatter/arrivals.ts).
+  | 'smallTalk' | 'smallTalkReply' | 'smallTalkMore' | 'smallTalkEnd' | 'smallTalkCut'
+  | 'heardThat' | 'heardReply' | 'checkIt' | 'allClear' | 'bodyFound'
+  | 'waveBrief' | 'waveBriefAsk' | 'waveBriefAnswer' | 'waveBriefMore'
+  | 'officeSpot' | 'officeReply';
 
 export interface CommsLine {
   kind: CommsKind;

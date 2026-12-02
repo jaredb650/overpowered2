@@ -71,5 +71,5 @@ export function tickOutcomes(o: Outpost, now: number): void {
     }
     if (!taunter && s.fighting && s.sees && ((hurt && s.state === 'steady') || (s.bravado && (s.state === 'shaken' || s.state === 'panicked')))) taunter = s;
   }
-  if (taunter && Math.random() < TAUNT_ROLL) o.comms.say('taunt', taunter, null, { flags: { bravado: taunter.bravado && taunter.state !== 'steady' } });
+  if (taunter && Math.random() < TAUNT_ROLL) o.comms.say('taunt', taunter, null, { flags: { bravado: taunter.bravado && taunter.state !== 'steady' }, personal: true });
 }

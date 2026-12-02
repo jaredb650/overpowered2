@@ -257,13 +257,17 @@ describe('events, once a match each', () => {
 });
 
 describe('every noticing and witness step has a line', () => {
-  it('lists every step concept of notice.ts and witness.ts in STEP_REACH', () => {
+  it('lists every step concept of notice.ts, witness.ts, quiet.ts and arrivals.ts in STEP_REACH', () => {
     const used = new Set<string>();
-    for (const file of ['notice.ts', 'witness.ts']) {
+    for (const file of ['notice.ts', 'witness.ts', 'quiet.ts', 'arrivals.ts']) {
       const src = readFileSync(`src/enemies/outpost/chatter/${file}`, 'utf8');
       for (const m of src.matchAll(/\.step\('[abc]', '(\w+)'/g)) used.add(m[1]!);
       for (const m of src.matchAll(/\? '(\w+)' : '(\w+)'[,)]/g)) used.add(m[1]!).add(m[2]!);
+      // Small talk's steps are a list (quiet.ts STEP_KINDS).
+      for (const m of src.matchAll(/STEP_KINDS = \[([^\]]+)\]/g)) for (const k of m[1]!.matchAll(/'(\w+)'/g)) used.add(k[1]!);
     }
+    // A step's speaker ('a' : 'b') is not a concept.
+    for (const role of ['a', 'b', 'c']) used.delete(role);
     expect(used.size).toBeGreaterThan(25);
     for (const k of used) expect(STEP_REACH[k as CommsKind], `${k} has no STEP_REACH entry`).toBeTruthy();
   });

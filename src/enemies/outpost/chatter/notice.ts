@@ -37,7 +37,7 @@ import { isMelee } from '../../../weapons/melee/data';
 import type { ModId, WeaponId } from '../../../core/gameplay';
 import { snapDead } from '../comms';
 import { isGuest } from '../../../core/coop';
-import type { Personality } from './personality';
+import { CAST, type Personality } from './personality';
 import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { BLADE_SOURCES, KICK_SOURCES, KIT_SUBJECTS, NICK, countWord, kitOf, subjectOfSource, type Subject } from './kit';
@@ -74,8 +74,8 @@ const MAX_PENDING = 8;
 const MAX_LEDGES = 4;
 
 /** Who asks about a new thing, and who answers it, in order of preference. */
-const ASKERS: readonly Personality[] = ['rookie', 'stickler', 'wiseguy', 'veteran'];
-const ANSWERERS: readonly Personality[] = ['veteran', 'wiseguy', 'stickler'];
+const ASKERS: readonly Personality[] = CAST.ask;
+const ANSWERERS: readonly Personality[] = CAST.flat;
 /** Said on the net, by nature: the reclassification request and the word nobody may use on an open channel. */
 const RADIO_SUBJECTS: ReadonlySet<Subject> = new Set<Subject>(['blink', 'ninja']);
 /** A last word that waits for the gear to be used ("Negative, artillery has a crew." ... boom ... "...Amend that."). */
@@ -460,7 +460,7 @@ export class Noticing {
   /** "He's back on the howitzer." -> "Of course he is." */
   private back(sub: Subject, a: Soldier): boolean {
     if (!this.talk.can(a, 'gearBack')) return false;
-    const b = this.talk.mate(a, 'gearBackReply', SHOUT_RANGE, ['veteran', 'wiseguy', 'stickler', 'rookie']);
+    const b = this.talk.mate(a, 'gearBackReply', SHOUT_RANGE, CAST.flat);
     const c = this.talk.open('gearBack', a, b);
     if (!c) return false;
     c.subject = sub;
@@ -483,7 +483,7 @@ export class Noticing {
       const first = this.reportedPlayers < 2;
       const a = this.anySeer(o, 'coopCount');
       if (a && !this.once.has(first ? 'coop2' : `coop${this.recentPlayers}`)) {
-        const b = this.talk.mate(a, 'coopCountReply', SHOUT_RANGE, ['rookie', 'veteran', 'wiseguy', 'stickler']);
+        const b = this.talk.mate(a, 'coopCountReply', SHOUT_RANGE, CAST.ask);
         const c = this.talk.open('coopCount', a, b);
         if (c) {
           this.once.add(first ? 'coop2' : `coop${this.recentPlayers}`);
@@ -513,7 +513,7 @@ export class Noticing {
         if (y.main !== x.main || now - y.seenAt > 10 || this.once.has(`same:${x.main}`)) continue;
         const a = this.seer(o, y, NOTICE_RANGE, 'coopSame') ?? this.seer(o, x, NOTICE_RANGE, 'coopSame');
         if (!a) continue;
-        const b = this.talk.mate(a, 'coopSameReply', SHOUT_RANGE, ['wiseguy', 'veteran', 'stickler', 'rookie']);
+        const b = this.talk.mate(a, 'coopSameReply', SHOUT_RANGE, CAST.undercut);
         const c = this.talk.open('coopSame', a, b);
         if (!c) continue;
         this.once.add(`same:${x.main}`);
@@ -707,7 +707,7 @@ export class Noticing {
     if (!COUNTS.includes(n) || (this.countSaid.get(sub) ?? 0) >= n) return;
     const a = this.near(o, dead.e.position, 30, 'gearCount', false, dead);
     if (!a) return;
-    const b = this.talk.mate(a, 'gearCountReply', SHOUT_RANGE, ['veteran', 'stickler', 'wiseguy', 'rookie']);
+    const b = this.talk.mate(a, 'gearCountReply', SHOUT_RANGE, CAST.log);
     const c = this.talk.open('gearCount', a, b);
     if (!c) return;
     this.countSaid.set(sub, n);

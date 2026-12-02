@@ -1,6 +1,6 @@
 # Proposal: squad chatter 2 — soldiers who talk to each other and notice things
 
-**Status (2026-12-02): stages 1 to 4 built on branch `chatter-2` (text-only rows, no clips yet; see `docs/notes/chatter.md`). Stages 5 and 6 not built.** Builds on `docs/proposals/squad-chatter.md`
+**Status (2026-12-02): stages 1 to 5 built on branch `chatter-2` (text-only rows, no clips yet; see `docs/notes/chatter.md`). Stage 6 not built.** Builds on `docs/proposals/squad-chatter.md`
 (stages A to I, built) and the owner's spec `docs/design/squad-comms.md`. That spec already asked for personalities per soldier and
 for answers like "Where is he?" → "Second floor, left window!"; neither was built. The burn lines (`burn-lines-script.md`) are
 being built in another job right now and are not part of this plan, except that part A takes over their on/off switch.
@@ -421,7 +421,7 @@ Each stage is written, approved by the owner, built, tested and voiced on its ow
 - **2. Conversations.** The engine, the rescue, the own goals and friendly fire, and "Where is he?" About 150 lines. **Built** (231 rows, `chatter/conversations.ts`; also lost him, the sound-off, pushback, "Again?", revenge answered, the helmet check).
 - **3. Noticing.** Weapons, mods, akimbo, brain chips, feats, nicknames, and telling co-op players apart. About 350 lines. **Built** (620 rows, `chatter/notice.ts`, `kit.ts`).
 - **4. Witnessed moments.** Grief by how a man died, call-ins, hazards, prisoners. About 250 lines. **Built** (281 rows, `chatter/witness.ts`).
-- **5. Personalities and new voices.** Also small talk and wave briefings. About 300 lines, plus re-voicing the shared lines.
+- **5. Personalities and new voices.** Also small talk and wave briefings. About 300 lines, plus re-voicing the shared lines. **Built** (257 rows, `chatter/quiet.ts`, `arrivals.ts`, casting by `CAST`; the new voices are the voices job's).
 - **6. New-lines-first memory, once-ever lines, tuning by play.**
 
 ## 8. The owner's decisions (2026-12-02)

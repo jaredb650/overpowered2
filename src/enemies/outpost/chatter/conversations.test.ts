@@ -190,7 +190,10 @@ describe('the other conversations', () => {
     const bravo = new OutpostSquad(2, 'Bravo', o);
     squads.push(alpha, bravo);
     const asker = man(alpha, soldiers, 0, 0);
-    man(alpha, soldiers, 1, 3);
+    const other = man(alpha, soldiers, 1, 3);
+    // The Stickler asks before the Veteran (t3 is the Stickler): make the asker the one.
+    asker.voice = 1;
+    other.voice = 0;
     const seer = man(bravo, soldiers, 2, 8);
     man(bravo, soldiers, 3, 10);
     seer.sees = true;

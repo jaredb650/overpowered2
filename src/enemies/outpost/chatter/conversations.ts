@@ -30,11 +30,13 @@ import { isGuest } from '../../../core/coop';
 import { RULES } from './lines';
 import { URGENT, airtime } from './rules';
 import { cardinal, listener } from './radio';
-import { personalityOf, type Personality } from './personality';
+import { CAST, personalityOf, type Personality } from './personality';
 import { conditionOf, type SpeakerCondition } from './condition';
 import { tickStates } from './states';
 import { Noticing } from './notice';
 import { Witness } from './witness';
+import { Quiet } from './quiet';
+import { Arrivals } from './arrivals';
 
 /** Metres within which men shout to each other; beyond it, the radio. */
 export const SHOUT_RANGE = 20;
@@ -151,6 +153,20 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   prisonerAnswer: { conds: ABLE, channels: ['shout'] },
   momentSeen: { conds: ABLE, channels: ['shout'] },
   momentReply: { conds: ABLE, channels: ['shout'] },
+  // Stage 5: quiet moments (chatter/quiet.ts), arrivals and the Office (chatter/arrivals.ts).
+  smallTalk: { conds: FINE, channels: ['shout'] },
+  smallTalkReply: { conds: FINE, channels: ['shout'] },
+  smallTalkMore: { conds: FINE, channels: ['shout'] },
+  smallTalkEnd: { conds: FINE, channels: ['shout'] },
+  heardThat: { conds: ABLE, channels: ['shout'] },
+  heardReply: { conds: ABLE, channels: ['shout'] },
+  checkIt: { conds: ABLE, channels: ['shout'] },
+  waveBrief: { conds: ABLE, channels: ['radio'] },
+  waveBriefAsk: { conds: ABLE, channels: ['radio'] },
+  waveBriefAnswer: { conds: ABLE, channels: ['radio'] },
+  waveBriefMore: { conds: ABLE, channels: ['radio'] },
+  officeSpot: { conds: ABLE, channels: ['shout'] },
+  officeReply: { conds: FINE, channels: ['shout'] },
 };
 
 /** One line of a running conversation. `pick` chooses its concept when it comes due, or null to skip it. */
@@ -189,12 +205,15 @@ export type ConvoId =
   // Stage 3, noticing (chatter/notice.ts).
   | 'notice' | 'noticeRadio' | 'gearBack' | 'gearCount' | 'coopCount' | 'coopSame'
   // Stage 4, witnessed moments (chatter/witness.ts).
-  | 'death' | 'callin' | 'callinRadio' | 'hazardJoke' | 'stuck' | 'prisoner' | 'moment';
+  | 'death' | 'callin' | 'callinRadio' | 'hazardJoke' | 'stuck' | 'prisoner' | 'moment'
+  // Stage 5, quiet moments (chatter/quiet.ts), arrivals and the Office (chatter/arrivals.ts).
+  | 'smallTalk' | 'ladder' | 'brief' | 'office';
 
 /** Funny ones keep the 25 s gap. */
 const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>([
   'helmetCheck', 'ownGoal', 'atFeet', 'flashed', 'backBlast', 'pushback', 'reloadAgain',
   'notice', 'noticeRadio', 'gearBack', 'gearCount', 'coopCount', 'coopSame', 'hazardJoke',
+  'smallTalk', 'office',
 ]);
 /** Not cut by an urgent line: they are the urgent business. */
 const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled', 'death', 'stuck']);
@@ -208,6 +227,7 @@ const WEIGHT: Readonly<Record<ConvoId, number>> = {
   rescueGo: 3, rescueDrag: 3, rescueTreat: 3, rescueUp: 3, rescueStable: 3, rescuerKilled: 3, patientDied: 3, fragKilled: 3,
   notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1, hazardJoke: 1,
   callin: 2, callinRadio: 2, prisoner: 2, moment: 2, stuck: 2, death: 3,
+  smallTalk: 0, ladder: 1, office: 1, brief: 2,
 };
 
 export class Convo {
@@ -238,6 +258,8 @@ export class Convo {
   /** Lines said so far, and which opening this is (a slot is reused): the noticing checks its report was said. */
   said = 0;
   serial = 0;
+  /** Said by men keeping quiet otherwise (stealth mode's silent guards): small talk, the ladder. */
+  quiet = false;
 
   get funny(): boolean {
     return FUNNY.has(this.id);
@@ -255,6 +277,7 @@ export class Convo {
     this.reach = SHOUT_RANGE * 1.25;
     this.subject = '';
     this.holdFrom = -1;
+    this.quiet = false;
     for (const k in this.seen) delete this.seen[k];
     for (const k in this.slots) delete this.slots[k];
   }
@@ -336,10 +359,18 @@ export class Conversations {
   readonly notice: Noticing;
   /** Stage 4: grief by how a man died, call-ins, hazards, prisoners. */
   readonly witness: Witness;
+  /** Stage 5: small talk, the stealth ladder, a body found. */
+  readonly quiet: Quiet;
+  /** Stage 5: the wave briefing and the Office's rooms. */
+  readonly arrivals: Arrivals;
+  /** For the tuning readout: conversations opened, played to the end, cut by something urgent, or dropped (a step left out). */
+  readonly stats = { opened: 0, finished: 0, cut: 0, dropped: 0 };
 
   constructor(readonly comms: Comms, readonly w: AiWorld) {
     this.notice = new Noticing(this, w);
     this.witness = new Witness(this, w);
+    this.quiet = new Quiet(this, w);
+    this.arrivals = new Arrivals(this, w);
     const events = w.ctx.events;
     events.on('comms:line', line => this.heardLine(line));
     events.on('enemy:killed', k => {
@@ -377,6 +408,9 @@ export class Conversations {
     this.opened.length = 0;
     this.notice.reset();
     this.witness.reset();
+    this.quiet.reset();
+    this.arrivals.reset();
+    this.stats.opened = this.stats.finished = this.stats.cut = this.stats.dropped = 0;
   }
 
   /** True while a conversation is running on this squad. */
@@ -430,9 +464,11 @@ export class Conversations {
     slot.startedAt = now;
     slot.nextAt = now;
     slot.channel = channel === 'auto' ? (b && b.e.position.distanceTo(a.e.position) > SHOUT_RANGE ? 'radio' : 'shout') : channel;
-    if (funny) this.nextFunnyAt = now + FUNNY_GAP;
+    // Small talk keeps its own, longer gap (chatter/quiet.ts) and does not hold up the jokes of the fight that ends it.
+    if (funny && id !== 'smallTalk') this.nextFunnyAt = now + FUNNY_GAP;
     if (this.opened.length > 200) this.opened.splice(0, 100);
     this.opened.push({ id, at: now, light: funny && WEIGHT[id] <= 1 });
+    this.stats.opened++;
     return slot;
   }
 
@@ -463,6 +499,8 @@ export class Conversations {
     }
     this.notice.update(o, now);
     this.witness.update(o, now);
+    this.quiet.update(o, now);
+    this.arrivals.update(o, now);
     for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
   }
 
@@ -470,6 +508,7 @@ export class Conversations {
   advance(c: Convo, now: number): void {
     for (let guard = 0; guard < MAX_STEPS; guard++) {
       if (c.at >= c.count) {
+        if (c.said > 0) this.stats.finished++;
         c.clear();
         return;
       }
@@ -493,11 +532,12 @@ export class Conversations {
       }
       let by = step.who ?? c.role(step.by);
       const channel = step.channel ?? c.channel;
-      if (!this.can(by, kind) || (channel === 'shout' && !this.inEarshot(c, by))) {
+      if (!this.can(by, kind, c.quiet) || (channel === 'shout' && !this.inEarshot(c, by))) {
         const other = step.recast ? this.recast(c, by, kind) : null;
         if (!other) {
           // The man it hangs on is gone or cannot speak: a conversation about him ends; a side line is just left out.
           if (step.by === 'a' && !step.recast && !step.who) {
+            this.stats.dropped++;
             c.clear();
             return;
           }
@@ -517,7 +557,7 @@ export class Conversations {
         if (flags !== NO_FLAGS) Object.assign(f, flags);
         flags = f;
       }
-      const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal };
+      const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
       this.speaking = true;
       let until: number;
       try {
@@ -534,6 +574,7 @@ export class Conversations {
         }
         c.waitFrom = -1;
         if (step.essential && !c.resume) {
+          this.stats.dropped++;
           c.clear();
           return;
         }
@@ -556,9 +597,9 @@ export class Conversations {
     c.clear();
   }
 
-  /** Able to say this, now. */
-  can(s: Soldier | null, kind: CommsKind): s is Soldier {
-    return !!s && this.comms.canSay(kind, s);
+  /** Able to say this, now. `quiet`: a man keeping silence may still say it (small talk, the stealth ladder). */
+  can(s: Soldier | null, kind: CommsKind, quiet = false): s is Soldier {
+    return !!s && this.comms.canSay(kind, s, quiet);
   }
 
   /** A shouted conversation needs its men within shouting distance of the one who spoke before. */
@@ -575,7 +616,7 @@ export class Conversations {
     let best: Soldier | null = null;
     let near = SHOUT_RANGE * SHOUT_RANGE;
     for (const m of c.squad.members) {
-      if (m === gone || m === c.a || m === c.b || !m.fighting || !this.can(m, kind)) continue;
+      if (m === gone || m === c.a || m === c.b || !m.fighting || !this.can(m, kind, c.quiet)) continue;
       const d = m.e.position.distanceToSquared(at);
       if (d < near) {
         near = d;
@@ -590,10 +631,20 @@ export class Conversations {
     if (this.speaking || this.deaf || !line.enemy) return;
     const s = soldierOf(line.enemy);
     if (!s) return;
-    const critical = URGENT.has(line.kind) || (line.row !== undefined && line.row >= 0 && RULES[line.row]?.priority === 'critical');
-    if (!critical) return;
+    const rule = line.row !== undefined && line.row >= 0 ? RULES[line.row] : undefined;
+    const critical = URGENT.has(line.kind) || rule?.priority === 'critical';
+    // Small talk never plays in a fight: any work said in the squad ends it, for good.
+    const work = critical || rule?.priority === 'tactical' || line.kind === 'order';
+    if (!work) return;
     for (const c of this.pool) {
       if (!c.live || c.squad !== s.squad || URGENT_CONVO.has(c.id)) continue;
+      if (c.id === 'smallTalk') {
+        this.stats.cut++;
+        c.clear();
+        continue;
+      }
+      if (!critical) continue;
+      this.stats.cut++;
       if (c.funny && c.at > 0 && c.at < c.count && !c.resume && Math.random() < RESUME) {
         c.resume = true;
         c.nextAt = this.w.now + airtime(line.text) + 1.2;
@@ -619,7 +670,7 @@ export class Conversations {
           s.reloadCalls = 0;
         }
         if (++s.reloadCalls < 3 || Math.random() > 0.6) return false;
-        const b = this.mate(s, 'reloadAgain', SHOUT_RANGE, ['wiseguy', 'veteran']);
+        const b = this.mate(s, 'reloadAgain', SHOUT_RANGE, CAST.undercut);
         const c = b ? this.open('reloadAgain', s, b) : null;
         if (!c) return false;
         s.reloadCalls = 0;
@@ -630,11 +681,11 @@ export class Conversations {
       }
       case 'helmetHeld': {
         if (Math.random() > 0.5) return false;
-        const b = this.mate(s, 'youGood', 12, ['rookie', 'veteran']);
+        const b = this.mate(s, 'youGood', 12, CAST.ask);
         const c = b ? this.open('helmetCheck', b, s) : null;
         if (!c) return false;
         c.nextAt = until + 0.5;
-        c.c = this.mate(s, 'hesGood', SHOUT_RANGE, ['wiseguy', 'veteran'], b);
+        c.c = this.mate(s, 'hesGood', SHOUT_RANGE, CAST.undercut, b);
         c.step('a', 'youGood', { about: 'b' });
         c.step('b', 'youGoodReply', { flags: cv => ((cv.seen.wasDazed = conditionOf(cv.b!, this.w.now) === 'dazed'), NO_FLAGS) });
         c.step('c', 'hesGood', { about: 'b', recast: false, flags: cv => (cv.seen.wasDazed ? DAZED_REPLY : NO_FLAGS) });
@@ -642,7 +693,7 @@ export class Conversations {
       }
       case 'revenge': {
         if (Math.random() > 0.5) return false;
-        const b = this.mate(s, 'revengeAnswer', SHOUT_RANGE, ['veteran', 'rookie']);
+        const b = this.mate(s, 'revengeAnswer', SHOUT_RANGE, CAST.flat);
         const c = b ? this.open('revenge', s, b) : null;
         if (!c) return false;
         c.nextAt = until + 0.2;
@@ -654,6 +705,12 @@ export class Conversations {
       case 'flushing':
       case 'cutoff':
         return this.pushback(s, until);
+      case 'noise': {
+        // "Heard something" from a squad that has never seen him: "Probably nothing." -> "Check the east side."
+        const o = this.o;
+        if (o && Array.isArray(o.squads)) this.quiet.noise(o, s, until);
+        return false;
+      }
       default:
         return false;
     }
@@ -662,7 +719,7 @@ export class Conversations {
   /** The leader's order, and the man who does not like it. */
   private pushback(leader: Soldier, until: number): boolean {
     if (!leader.isLeader || Math.random() > 0.22) return false;
-    const a = this.mate(leader, 'pushback', SHOUT_RANGE, ['rookie', 'wiseguy']);
+    const a = this.mate(leader, 'pushback', SHOUT_RANGE, CAST.ask);
     if (!a || (a.state !== 'steady' && a.state !== 'shaken')) return false;
     const c = this.open('pushback', a, leader);
     if (!c) return false;
@@ -675,13 +732,13 @@ export class Conversations {
 
   /**
    * The nearest squadmate of `s` within `range` who can say `kind`, preferring the personalities named (in order). `not` is
-   * left out.
+   * left out. `quiet`: a man keeping silence counts (stealth mode's guards, for small talk and the ladder).
    */
-  mate(s: Soldier, kind: CommsKind, range: number, prefer: readonly Personality[] = [], not: Soldier | null = null): Soldier | null {
+  mate(s: Soldier, kind: CommsKind, range: number, prefer: readonly Personality[] = [], not: Soldier | null = null, quiet = false): Soldier | null {
     let best: Soldier | null = null;
     let bestScore = Infinity;
     for (const m of s.squad.members) {
-      if (m === s || m === not || !m.fighting || !this.can(m, kind)) continue;
+      if (m === s || m === not || !m.fighting || !this.can(m, kind, quiet)) continue;
       const d = m.e.position.distanceTo(s.e.position);
       if (d > range) continue;
       const p = personalityOf(m.voice);
@@ -852,7 +909,8 @@ export class Conversations {
       if (t.uid === s.e.uid) {
         if (t.deliberate) return;
         // His own frag. Two witnesses settle what goes in the report.
-        const a = this.bystander(o, s, null);
+        // The report is the Stickler's: "For the report: hostile ordnance."
+        const a = this.bystander(o, s, null, CAST.log);
         const b = a ? this.bystander(o, s, a) : null;
         const c = a && b ? this.open('ownGoal', a, b) : null;
         if (!c) return;
@@ -876,13 +934,17 @@ export class Conversations {
     }
   }
 
-  /** The nearest fighting man within 30 m of a body who can talk, not `not`. */
-  private bystander(o: Outpost, dead: Soldier, not: Soldier | null): Soldier | null {
+  /** The nearest fighting man within 30 m of a body who can talk, not `not`; a preferred personality counts as 8 m nearer. */
+  private bystander(o: Outpost, dead: Soldier, not: Soldier | null, prefer: readonly Personality[] = []): Soldier | null {
     let best: Soldier | null = null;
-    let near = 30 * 30;
+    let near = 30;
     for (const m of o.soldiers) {
       if (m === dead || m === not || !m.fighting || !this.can(m, 'ownGoalReport')) continue;
-      const d = m.e.position.distanceToSquared(dead.e.position);
+      const far = m.e.position.distanceTo(dead.e.position);
+      if (far > 30) continue;
+      const p = prefer.length > 0 ? personalityOf(m.voice) : null;
+      const rank = p ? prefer.indexOf(p) : -1;
+      const d = far - (rank >= 0 ? 8 * (prefer.length - rank) / prefer.length : 0);
       if (d < near) {
         near = d;
         best = m;
