@@ -524,6 +524,24 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1100, wave: 7,
     lore: 'Magnetic 40 mm sticky charges for the RGL. Hold R to switch between HE and Sticky; right-click to detonate every planted charge at once. Procurement considers this a controlled demolition.',
   },
+  // The Kiln's (weapons/kilnMods.ts). None is sold before the Kiln itself (wave 10), and every lock lands by round 7 of Endless
+  // Humans through `lockWave`.
+  kilnNozzle: {
+    price: 1200, wave: 11,
+    lore: 'A narrower throat for the Kiln. The same fuel leaves a third faster and arrives half as far again, about thirty metres on a lob. The Council reminds contractors that distance from a fire is a courtesy, not a defence.',
+  },
+  kilnGel: {
+    price: 1400, wave: 12,
+    lore: 'A thickening agent for the Kiln\'s fuel. The stream stops drifting and drops where it is put, in wider pools that burn nearly twice as long, and it does not come off a recipient. Procurement tested it on a form. The form is still burning.',
+  },
+  kilnThermite: {
+    price: 2600, wave: 14,
+    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, the pools sizzle, and a recipient burns six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
+  },
+  kilnTank: {
+    price: 2400, wave: 13,
+    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. It does not run dry and it is never reloaded. The Council has stopped billing the fuel by the litre and now bills it by the outcome.',
+  },
   // Wishlist mods: rifles, shotguns, launchers, key 4, pistols, riot shields, flared magwells, and new weapons (billhook, bodkin).
   gimletLong: {
     price: 900, wave: 5,

@@ -9,6 +9,7 @@ import type { AmmoLoad, ExplosionKind, MuzzleKind, SurfaceKind, TracerKind } fro
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
+import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
 
@@ -214,6 +215,8 @@ export interface WeaponDef {
   microwave?: boolean;
   /** Harpoon cannon (Gaff: multi-body skewer, wall pin, reel-in grapple rope). */
   harpoon?: boolean;
+  /** The Kiln's fitted parts: nozzle, fuel, backpack tank (kilnMods.ts). Unset is the gun as issued. */
+  kiln?: KilnFit;
   /** An under-barrel launcher is fitted (the Gimlet's mod): hold R raises it, and then it fires `LAUNCHER`'s round. */
   launcher?: boolean;
   /** Hit-stop on a kill, seconds. */

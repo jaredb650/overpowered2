@@ -84,6 +84,8 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'metalstorm40mm'
   // Milkor MGL's Sticky Bomb 40mm conversion.
   | 'mglSticky'
+  // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
+  | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
   | 'gimletLong' | 'harrowShort' | 'harrowBrake' | 'harrowMag' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
@@ -605,6 +607,8 @@ export interface ProjectileSpec {
   killStop?: number;
   /** Flames only: the caller draws the fire with fx.flame itself. */
   silent?: boolean;
+  /** The Kiln's napalm only: which stream it is, fuel and nozzle (weapons/kilnMods.ts `STREAMS`). Unset is the plain one. */
+  kiln?: number;
   /** Co-op: a copy of a projectile another browser owns. It flies and draws; it hurts nothing and never explodes. */
   cosmetic?: boolean;
   /** Penetration budget, as on ShotSpec. A round with any goes through walls and bodies until it is spent. */
@@ -734,6 +738,11 @@ export interface EnemyInstance {
   frozen: number;
   /** Seconds left of burning. */
   burning: number;
+  /**
+   * Times as fast his fire runs while he burns: 1, or thermite's (weapons/kilnMods.ts `KILN_MODS.thermite.burnRate`). The
+   * char, the burn damage and the burning through all go by it; back to 1 when the fire is out. Unset is 1.
+   */
+  burnRate?: number;
   /** Sparks where anything else would bleed. */
   readonly machine: boolean;
   /** World time an exploding bolt stuck in him goes off, while it is in him. He runs to his friends. */

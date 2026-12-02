@@ -698,6 +698,10 @@ export interface FxSystem extends GameSystem {
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */
   napalmSplash?(position: THREE.Vector3, normal: THREE.Vector3): void;
+  /** The Kiln's fitted fuels (weapons/kilnMods.ts `FUEL`): gel splatter or thermite spark burst on a glob landing. */
+  kilnSplash?(position: THREE.Vector3, normal: THREE.Vector3, fuel: 0 | 1 | 2): void;
+  /** One frame of a gel (1) or thermite (2) burning pool over the napalm bed: dark oil smoke, or white-gold sparks and steam. */
+  kilnPatch?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number, fuel: 0 | 1 | 2): void;
   /**
    * Fire on a body, a piece at a time, paced by gore's fire (gore/fire.ts): one lick of flame `size` metres across at a
    * point (`heat` 0..1, a dying fire is shorter and redder), a thread of smoke off what smoulders, the glow a fire throws

@@ -15,8 +15,10 @@ import { ORDER, type FxUniforms } from './shared';
  */
 const SUB = 3;
 /** Chain points the ribbon can take: every glob and the nozzle of the player's own stream, and of the friends' drawn here in co-op. */
-const MAX_IN = 148;
+const MAX_IN = 176;
 const STRIDE = 6;
+/** `Flames` packs a glob's stream look (`0..5`, weapons/kilnMods.ts `STREAMS`) above this in the serial slot. */
+const LOOK_STEP = 4096;
 
 const VERT = /* glsl */ `
 attribute vec4 aS;
@@ -54,27 +56,63 @@ float vnoise(vec2 p) {
 
 void main() {
   float x = abs(vS.x);
+  float look = floor(vS.w + 0.5);
+  float fuel = mod(look, 3.0);
   float k = clamp(vS.z / 1.15, 0.0, 1.0);
   // Rides with the liquid (one glob is a thirtieth of a second of hose), and boils in place on top of that.
   float n = vnoise(vec2(vS.y * 0.7, vS.x * 1.6)) * 0.55
     + vnoise(vec2(vS.y * 1.9 - uTime * 6.0, vS.x * 3.1 + uTime * 2.3)) * 0.3
     + vnoise(vec2(vS.y * 4.3, vS.x * 6.0 - uTime * 9.0)) * 0.15;
-  // A smooth rope at the nozzle that tears at the edges as it ages and breaks up.
-  float edge = mix(0.9, 0.55, k) + (n - 0.5) * mix(0.35, 1.1, k);
-  float a = 1.0 - smoothstep(edge - mix(0.18, 0.3, k), edge, x);
-  if (a <= 0.004) discard;
 
-  float core = 1.0 - smoothstep(0.0, mix(0.55, 0.12, k), x + (0.5 - n) * 0.25);
-  vec3 col = mix(uOrange, uAmber, smoothstep(0.35, 0.7, n));
-  col = mix(col, uRed, smoothstep(0.55, 1.0, k) * (1.0 - n));
-  col = mix(col, uYellow, core);
-  // The liquid itself, white hot down the middle of the fresh stretch.
-  col += vec3(4.0, 3.2, 2.0) * core * core * (1.0 - k) * (1.0 - k);
-  col *= mix(1.0, 0.6, k * k);
-  a *= 1.0 - smoothstep(1.6, 2.1, vS.z);
-  col = mix(col, uFogColor, vFog);
-  // Mostly light: it covers a little of what is behind it, so a stream crossing a bright sky still reads.
-  gl_FragColor = vec4(col * a, a * 0.45);
+  if (fuel > 0.5 && fuel < 1.5) {
+    // Gel thickener: heavier, lumpier dark-crimson and burnt-amber viscous rope that stays opaque and cohesive.
+    float lump = vnoise(vec2(vS.y * 0.52, 2.3)) * 0.65 + vnoise(vec2(vS.y * 1.4 - uTime * 3.0, 5.1)) * 0.35;
+    float edge = mix(0.95, 0.72, k) + (lump - 0.5) * mix(0.32, 0.58, k);
+    float a = 1.0 - smoothstep(edge - mix(0.12, 0.2, k), edge, x);
+    if (a <= 0.004) discard;
+    float core = 1.0 - smoothstep(0.0, mix(0.62, 0.24, k), x + (0.5 - n) * 0.18);
+    vec3 tar = uRed * 0.42;
+    vec3 col = mix(tar, uOrange * 0.9, smoothstep(0.25, 0.72, n));
+    col = mix(col, uAmber, core * 0.85);
+    col += vec3(2.2, 1.1, 0.35) * core * core * (1.0 - k * 0.7);
+    col *= mix(1.0, 0.7, k * k);
+    a *= 1.0 - smoothstep(1.9, 2.6, vS.z);
+    col = mix(col, uFogColor, vFog);
+    gl_FragColor = vec4(col * a, a * 0.76);
+  } else if (fuel > 1.5) {
+    // Thermite additive: searing white-gold magnesium core crackling with hot spark filaments along its edges.
+    float crackle = vnoise(vec2(vS.y * 5.2 - uTime * 16.0, vS.x * 7.5 + uTime * 4.0));
+    float edge = mix(0.92, 0.62, k) + (n - 0.5) * mix(0.38, 1.0, k) + (crackle - 0.5) * 0.22;
+    float a = 1.0 - smoothstep(edge - mix(0.16, 0.28, k), edge, x);
+    if (a <= 0.004) discard;
+    float core = 1.0 - smoothstep(0.0, mix(0.7, 0.28, k), x + (0.5 - n) * 0.2);
+    vec3 gold = vec3(2.6, 2.2, 1.1);
+    vec3 col = mix(uYellow, gold, smoothstep(0.25, 0.75, n));
+    col = mix(col, vec3(3.8, 3.6, 3.1), core);
+    col += vec3(6.2, 5.8, 4.9) * core * core * (1.0 - k * 0.55);
+    col += vec3(4.5, 4.0, 2.6) * smoothstep(0.76, 0.96, crackle) * (1.0 - core);
+    col *= mix(1.0, 0.72, k * k);
+    a *= 1.0 - smoothstep(2.0, 2.75, vS.z);
+    col = mix(col, uFogColor, vFog);
+    gl_FragColor = vec4(col * a, a * 0.52);
+  } else {
+    // Plain napalm: a smooth rope at the nozzle that tears at the edges as it ages and breaks up.
+    float edge = mix(0.9, 0.55, k) + (n - 0.5) * mix(0.35, 1.1, k);
+    float a = 1.0 - smoothstep(edge - mix(0.18, 0.3, k), edge, x);
+    if (a <= 0.004) discard;
+
+    float core = 1.0 - smoothstep(0.0, mix(0.55, 0.12, k), x + (0.5 - n) * 0.25);
+    vec3 col = mix(uOrange, uAmber, smoothstep(0.35, 0.7, n));
+    col = mix(col, uRed, smoothstep(0.55, 1.0, k) * (1.0 - n));
+    col = mix(col, uYellow, core);
+    // The liquid itself, white hot down the middle of the fresh stretch.
+    col += vec3(4.0, 3.2, 2.0) * core * core * (1.0 - k) * (1.0 - k);
+    col *= mix(1.0, 0.6, k * k);
+    a *= 1.0 - smoothstep(1.9, 2.7, vS.z);
+    col = mix(col, uFogColor, vFog);
+    // Mostly light: it covers a little of what is behind it, so a stream crossing a bright sky still reads.
+    gl_FragColor = vec4(col * a, a * 0.45);
+  }
   ${OUTPUT_FRAG}
 }
 `;
@@ -167,9 +205,14 @@ function cr(p0: number, p1: number, p2: number, p3: number, t: number): number {
   return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t2 * t);
 }
 
-/** Metres across, by age: a rope out of the nozzle that spreads as it flies. */
-export function hoseWidth(age: number): number {
-  return 0.09 + 0.55 * Math.min(1, age / 1.1) ** 0.8;
+/** Metres across, by age and stream look (`0..5`, weapons/kilnMods.ts `STREAMS`): a rope out of the nozzle that spreads as it flies. */
+export function hoseWidth(age: number, look = 0): number {
+  const spread = Math.min(1, age / 1.1) ** 0.8;
+  const fuel = look % 3;
+  const nozzle = look >= 3;
+  if (fuel === 1) return (nozzle ? 0.1 : 0.135) + (nozzle ? 0.34 : 0.44) * spread;
+  if (fuel === 2) return (nozzle ? 0.064 : 0.085) + (nozzle ? 0.36 : 0.46) * spread;
+  return (nozzle ? 0.068 : 0.09) + (nozzle ? 0.38 : 0.55) * spread;
 }
 
 export class HoseLayer {
@@ -182,7 +225,7 @@ export class HoseLayer {
   private readonly index: Uint16Array;
   /** The resampled centre line, x y z age serial per point. */
   private readonly line: Float32Array;
-  private readonly width: (age: number) => number;
+  private readonly width: (age: number, look?: number) => number;
   private count = 0;
 
   constructor(scene: THREE.Scene, uniforms: FxUniforms, style?: HoseStyle) {
@@ -233,8 +276,9 @@ export class HoseLayer {
       let e = s + 1;
       while (e < n && chain[e * STRIDE + 5]! === 0) e++;
       if (e - s >= 2) {
+        const look = Math.floor(chain[s * STRIDE + 4]! / LOOK_STEP);
         const m = this.resample(chain, s, e);
-        const r = this.ribbon(m, verts, tris, eye);
+        const r = this.ribbon(m, verts, tris, eye, look);
         verts = r[0];
         tris = r[1];
       }
@@ -264,20 +308,24 @@ export class HoseLayer {
     const L = this.line;
     let m = 0;
     const at = (i: number, k: number) => chain[Math.min(Math.max(i, s), e - 1) * STRIDE + k]!;
+    const ser = (i: number) => at(i, 4) % LOOK_STEP;
     for (let i = s; i < e - 1; i++) {
+      const s0 = ser(i);
+      const s1 = ser(i + 1);
       for (let j = 0; j < SUB; j++) {
         const t = j / SUB;
         const o = m * 5;
         if (o + 5 > L.length) return m;
         for (let k = 0; k < 3; k++) L[o + k] = cr(at(i - 1, k), at(i, k), at(i + 1, k), at(i + 2, k), t);
         L[o + 3] = at(i, 3) + (at(i + 1, 3) - at(i, 3)) * t;
-        L[o + 4] = at(i, 4) + (at(i + 1, 4) - at(i, 4)) * t;
+        L[o + 4] = s0 + (s1 - s0) * t;
         m++;
       }
     }
     const o = m * 5;
     if (o + 5 <= L.length) {
-      for (let k = 0; k < 5; k++) L[o + k] = at(e - 1, k);
+      for (let k = 0; k < 4; k++) L[o + k] = at(e - 1, k);
+      L[o + 4] = ser(e - 1);
       m++;
     }
     return m;
@@ -285,7 +333,7 @@ export class HoseLayer {
 
   private readonly out: [number, number] = [0, 0];
 
-  private ribbon(m: number, verts: number, tris: number, eye: THREE.Vector3): [number, number] {
+  private ribbon(m: number, verts: number, tris: number, eye: THREE.Vector3, look: number): [number, number] {
     const L = this.line;
     const P = this.pos;
     const S = this.strip;
@@ -306,7 +354,7 @@ export class HoseLayer {
       const age = L[o + 3]!;
       // The open end tapers off instead of stopping square.
       const tip = i === m - 1 ? 0.35 : 1;
-      const w = this.width(age) * 0.5 * tip;
+      const w = this.width(age, look) * 0.5 * tip;
       for (let side = -1; side <= 1; side += 2) {
         _q.copy(_p).addScaledVector(_s, w * side);
         P[verts * 3] = _q.x;
@@ -315,7 +363,7 @@ export class HoseLayer {
         S[verts * 4] = side;
         S[verts * 4 + 1] = L[o + 4]!;
         S[verts * 4 + 2] = age;
-        S[verts * 4 + 3] = 0;
+        S[verts * 4 + 3] = look;
         verts++;
       }
     }

@@ -8,6 +8,7 @@ import type { AmmoLoad } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
 import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
+import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
 
@@ -165,6 +166,14 @@ const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
   id: shieldOf(gun), weapon: gun, name: 'Riot shield', slot: 'sight',
   patch: { shield: true, ads: undefined, altFan: undefined },
 });
+
+/**
+ * A Kiln mod (kilnMods.ts has every number): it sets one part of the gun's fit, `WeaponDef.kiln`, which `Weapons.ts` fires by,
+ * `Flames.ts` flies and `watch.ts` draws for the other players. Worked out in `adjust`, so the nozzle stacks with a fuel.
+ */
+function kilnMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: KilnFit, patch: Partial<WeaponDef> = {}): ModDef {
+  return { id, weapon: 'kiln', name, slot, patch, adjust: d => ({ kiln: { ...d.kiln, ...part } }) };
+}
 
 /**
  * A Quiver mod (quiverMods.ts): it sets one part of the launcher's fit, `WeaponDef.quiver`, which `Weapons.ts` paints and fires
@@ -565,6 +574,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mglSticky', weapon: 'mgl', name: 'Sticky Bomb',
     patch: { altAmmo: { label: 'STICKY', hold: 0.3 } },
   },
+  // The Kiln's (kilnMods.ts). The nozzle is the muzzle; gel and thermite are both the fuel, so one takes the other off; the
+  // backpack tank is the magazine. Thermite's glob bites harder, which is the row's damage.
+  kilnNozzle: kilnMod('kilnNozzle', 'High-pressure nozzle', 'muzzle', { nozzle: true }),
+  kilnGel: kilnMod('kilnGel', 'Gel thickener', 'ammo', { fuel: 'gel' }),
+  kilnThermite: kilnMod('kilnThermite', 'Thermite additive', 'ammo', { fuel: 'thermite' }, { damage: WEAPONS.kiln.damage * KILN_MODS.thermite.damage }),
+  kilnTank: kilnMod('kilnTank', 'Backpack tank', 'mag', { tank: true }),
   // The Quiver's (quiverMods.ts has every number). Warheads: what a missile does where it lands.
   quiverCluster: quiverMod('quiverCluster', 'Cluster heads', 'ammo', { warhead: 'cluster' }),
   quiverTandem: quiverMod('quiverTandem', 'Tandem penetrator', 'ammo', { warhead: 'tandem' }),
@@ -627,6 +642,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'rocketTube', 'rocketWp', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
+  'kilnNozzle', 'kilnGel', 'kilnThermite', 'kilnTank',
   'quiverCluster', 'quiverTandem', 'quiverFuse', 'quiverFlechette', 'quiverSix', 'quiverMicro', 'quiverMirv', 'quiverWide', 'quiverSpotter',
   'quiverSprint', 'quiverLoiter', 'quiverTop', 'quiverOvercharge', 'quiverBraid', 'quiverAirburst', 'quiverSam',
   'lanceScope', 'lanceOvercharge', 'lanceQuickCap', 'lancePrism', 'lanceStorage', 'lanceRapid', 'lanceSticky', 'lanceArc', 'lanceImplosion',

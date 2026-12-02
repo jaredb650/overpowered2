@@ -37,7 +37,7 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -318,6 +318,43 @@ const CASES = [
       ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the napalm lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
       ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
     } },
+  { id: 'kiln-nozzle', weapon: 'kiln', mods: ['kilnNozzle'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their nozzle stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3, 'the hose and its splashes are drawn', w.log.fx);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the long stream lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-gel', weapon: 'kiln', mods: ['kilnGel'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their gel stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3 && n(w.log.fx, 'kilnSplash') >= 3 && n(w.log.fx, 'kilnPatch') > 15, 'the gel hose, splatters and tarred pools are drawn', w.log.fx);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the heavy gel lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-thermite', weapon: 'kiln', mods: ['kilnThermite'], fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their thermite stream pours while the shooter\'s does', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3 && n(w.log.fx, 'kilnSplash') >= 3 && n(w.log.fx, 'kilnPatch') > 15, 'the thermite hose, spark bursts and sizzling pools are drawn', w.log.fx);
+      ok(n(w.log.sounds, 'char_sizzle') >= 1, 'the watcher hears the thermite pools sizzle in 3D', w.log.sounds);
+      ok(matched(s.log.points.napalmSplash ?? [], w.log.points.napalmSplash ?? [], 2.5) >= 0.6, 'the thermite lands about where the shooter\'s lands', { s: (s.log.points.napalmSplash ?? []).slice(0, 4), w: (w.log.points.napalmSplash ?? []).slice(0, 4) });
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
+  { id: 'kiln-tank', weapon: 'kiln', mods: ['kilnTank'], set: { mag: 10 }, fire: { hold: 1800 }, settle: 3200, shotAt: 1300, during: 'hose',
+    expect(s, w, ok) {
+      ok(w.mid?.remotes.some(r => r.pouring) && w.mid.globs > 3, 'their pack-fed stream pours continuously past a small mag', w.mid);
+      ok(!w.remotes.some(r => r.pouring), 'and stops when they let go', w.remotes);
+      ok(w.watched.reloads === 0, 'the pack tank never reloads', w.watched);
+      alike(s, w, ok, { sounds: ['flame_ignite', 'flame_hose_loop', 'flame_stop'] });
+      ok(n(w.log.fx, 'hose') > 20 && n(w.log.fx, 'napalmSplash') >= 3, 'the hose and its splashes are drawn', w.log.fx);
+      ok(n(w.log.decals, 'scorch') >= 1, 'it scorches', w.log.decals);
+    } },
   { id: 'stakegun', weapon: 'stakegun', fire: { pump: 700, ms: 1500 }, settle: 1200, shotAt: 150,
     expect: launcher({ same: ['stake'], ends: ['stake'], sounds: ['stake_hit_wall'], decals: ['crack'], tol: 0.6 }) },
   { id: 'stakegun-bolt', weapon: 'stakegun', set: { alt: true }, fire: { tap: 80 }, settle: 3000, shotAt: 600,
@@ -489,6 +526,7 @@ export default async function (host, { sleep, outDir }) {
         }, c.prep);
         if (c.before) { await shooter.evaluate(hold, [c.before, true]); await sleep(120); await shooter.evaluate(hold, [c.before, false]); await sleep(200); }
         await sleep(500);
+        if (c.weapon === 'kiln') for (const page of party.pages) await page.evaluate(() => window.__op2.ctx.combat.flames.clear());
         for (const page of party.pages) await page.evaluate(record);
         const before = await Promise.all(party.pages.map(p => p.evaluate(read)));
         const fire = c.fire;

@@ -22,6 +22,7 @@ import { SeededRandom, randomInCone } from '../core/math';
 import type { Combat } from './Combat';
 import { LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
+import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
@@ -172,6 +173,10 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and its shrapnel tracers raining down' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },
   mglSticky: { look: 'shell', sees: '40 mm sticky bombs clamping onto surfaces or targets with a pulsing red-amber LED until remote detonation' },
+  kilnNozzle: { look: 'round', sees: 'the stream leaving faster and flatter and landing half as far again' },
+  kilnGel: { look: 'round', sees: 'a thicker, darker rope that drops sooner, heavy drips off it, fat splashes and wider pools that burn longer' },
+  kilnThermite: { look: 'round', sees: 'a white-hot stream throwing sparks, splashes that spit, and pools that fountain sparks and sizzle' },
+  kilnTank: { look: 'none', sees: 'a hose to the pack in place of the tank: nothing a watcher sees but that they never reload' },
   smgAkimbo: { look: 'second gun', sees: AKIMBO }, rivetAkimbo: { look: 'second gun', sees: AKIMBO },
   ultramagAkimbo: { look: 'second gun', sees: AKIMBO }, judgeAkimbo: { look: 'second gun', sees: AKIMBO },
   autorafficaAkimbo: { look: 'second gun', sees: AKIMBO },
@@ -618,14 +623,15 @@ export class Watcher {
       (this.microwave ??= new Microwave(this.ctx)).emitShimmer(nozzle, s.forward, dt);
       return;
     }
-    const k = TUNING.napalm;
+    // Their own fit's stream: the nozzle's speed, the fuel's weight and look.
+    const k = streamOf(this.rowOf('kiln').kiln);
     this.hoseOwed += dt;
     while (this.hoseOwed >= FRIEND_EVERY) {
       this.hoseOwed -= FRIEND_EVERY;
       // As the shooter's own glob leaves: from the eye line, at the stream's speed, with most of their own motion.
       this.glob.copy(s.eye).addScaledVector(s.forward, 0.25);
       this.speed.copy(s.forward).multiplyScalar(k.speed).addScaledVector(s.velocity, 0.6);
-      this.combat.flames.friendGlob(s.seat, this.glob, this.speed, nozzle);
+      this.combat.flames.friendGlob(s.seat, this.glob, this.speed, nozzle, k.look);
       WATCHED.globs++;
     }
   }

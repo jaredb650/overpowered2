@@ -18,6 +18,7 @@ import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
 import { AdsZoom } from './adsZoom';
 import { ISSUED, MODS, MOD_ORDER, moddedDef } from './mods';
+import { streamOf } from './kilnMods';
 import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
@@ -449,6 +450,11 @@ export class Weapons implements WeaponSystem, Guard {
   // Public state
   // -------------------------------------------------------------------------------------------
 
+  /** The gun in hand is fed from the pack (the Kiln's backpack tank): never dry, never reloaded. The HUD shows it as it does the perk. */
+  get packFed(): boolean {
+    return !!this.held.def.kiln?.tank;
+  }
+
   get reloading(): boolean {
     return this.reloadLeft > 0;
   }
@@ -675,6 +681,8 @@ export class Weapons implements WeaponSystem, Guard {
       a.maxReserve = nextDef.maxReserve;
       if (a.reserve > a.maxReserve) a.reserve = a.maxReserve;
     }
+    // The Kiln's backpack tank is always full: whatever was in the tank on the gun, the hose is.
+    if (nextDef.kiln?.tank) a.mag = a.magSize;
     // Fitting or taking off the launcher or a trigger mod that changes fire modes resets stale selector state.
     const savedSelect = this.selector.get(weapon);
     if (MODS[id].patch.launcher || (savedSelect !== undefined && !nextDef.select?.modes.includes(savedSelect))) {
@@ -1229,6 +1237,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private ammoEmpty(id: WeaponId): boolean {
+    if (this.slots[id].def.kiln?.tank) return false;
     const a = this.slots[id].ammo;
     return a.magSize > 0 && a.mag === 0;
   }
@@ -1243,6 +1252,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (s.def.mode === 'melee' || this.reloading || a.mag >= a.magSize || a.reserve <= 0) return false;
     if (s.def.cycleTime && s.cooldown > 0) return false;
     if (this.modifiers.bottomlessMag) return false;
+    if (s.def.kiln?.tank) return false;
     // A salvo in the air finishes before the tubes are opened.
     if (this.salvoLeft > 0 || this.fan.phase === 'fire') return false;
     if (this.boltPending === s.def.id) this.boltPending = null;
@@ -1541,6 +1551,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
+    if (s.def.kiln?.tank) return true;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1571,6 +1582,8 @@ export class Weapons implements WeaponSystem, Guard {
   private consume(s: Slot, rounds = 1, holdReload = false): void {
     // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
+    // Fed from the pack (the Kiln's backpack tank): nothing leaves the gun's own count, so it is never dry and never reloads.
+    if (s.def.kiln?.tank) return;
     s.ammo.mag = Math.max(0, s.ammo.mag - rounds);
     if (s.ammo.mag > 0) return;
     // Keep the Gaff in hand while its steel tether is out so RMB can reel until released before reloading.
@@ -2513,9 +2526,11 @@ export class Weapons implements WeaponSystem, Guard {
   private shootFlame(s: Slot): void {
     const c = this.ctx;
     const def = s.def;
-    const k = TUNING.napalm;
+    // The stream as fitted (kilnMods.ts): the nozzle's speed, the fuel's weight, and which of them it looks like.
+    const k = streamOf(def.kiln);
     this.consume(s);
     const p = this.fillProjectile('flame', def, k.speed, def.damage * this.modifiers.damage, 'none');
+    p.kiln = k.look;
     p.velocity.addScaledVector(c.player.velocity, 0.6);
     p.lifetime = k.life;
     p.gravity = k.gravity;

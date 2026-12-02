@@ -831,6 +831,9 @@ export class EnemyManager implements EnemySystem {
 
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
     const { ctx } = this;
+    // Thermite on him (weapons/kilnMods.ts `brand`): his whole fire runs `burnRate` times as fast, the char, the burn damage
+    // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
+    dt *= e.burnRate;
     e.burning -= dt;
     if (e.burning <= 0) {
       this.burnOut(e);
@@ -881,6 +884,7 @@ export class EnemyManager implements EnemySystem {
   /** Its fire is out, or it is dead and the fire is its corpse's (gore's) from here. */
   private burnOut(e: Enemy): void {
     e.alight = false;
+    e.burnRate = 1;
     e.burnEmitter?.stop();
     e.burnEmitter = null;
   }
@@ -1313,7 +1317,7 @@ export class EnemyManager implements EnemySystem {
     e.frozen = view.frozen ? Math.max(e.frozen, REPLICA_STATUS_HOLD) : Math.max(0, e.frozen - dt);
     skin.setFrost(Math.max(view.frost, clamp(e.frozen * 2)));
     e.burning = view.burning ? Math.max(e.burning, REPLICA_STATUS_HOLD) : Math.max(0, e.burning - dt);
-    if (e.burning > 0) this.burnLook(e, dt, skin);
+    if (e.burning > 0) this.burnLook(e, dt * e.burnRate, skin);
     else if (e.alight) this.burnOut(e);
     if (!e.def.machine) {
       // The host's word, but never more legs than this copy's body has left. The cut arrives as an event of its own, ahead
