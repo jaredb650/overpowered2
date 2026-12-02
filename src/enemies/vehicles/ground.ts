@@ -259,6 +259,16 @@ export class GroundVehicle extends Vehicle {
     return this.crew.aboard;
   }
 
+  override retarget(): void {
+    this.endLay();
+    this.stage = 'loading';
+    this.sees = false;
+    this.seenAt = -99;
+    this.currentTarget = null;
+    this.quarry = null;
+    this.lookIn = 0;
+  }
+
   /** True while the vehicle is intact, mobile, and not crippled by lost tracks or coasting fire. */
   get canDrive(): boolean {
     return this.alive && !this.retired && !this.order.parked && !this.drive.coasting
@@ -338,6 +348,7 @@ export class GroundVehicle extends Vehicle {
     const target = this.sys.findGroundTarget(_pivot, range, {
       requireLos: true,
       preferArmor: !!this.def.cannon,
+      by: this,
     });
     this.currentTarget = target;
     this.quarry = target?.player ?? null;
@@ -497,10 +508,17 @@ export class GroundVehicle extends Vehicle {
     SHELL.damage = c.damage;
     SHELL.explosion!.radius = c.radius;
     SHELL.explosion!.damage = c.damage;
+    // Scrambled: the shell is the player's side's. It bursts on the enemy and never throws or hurts the player (no push, no self damage).
+    const allied = this.allied !== null;
+    SHELL.team = allied ? 'player' : 'enemy';
+    SHELL.source = allied ? 'scramble_tank_cannon' : 'tank_cannon';
+    SHELL.explosion!.kind = allied ? 'rocket' : 'enemy';
+    SHELL.explosion!.playerPush = allied ? 0 : 20;
+    SHELL.explosion!.selfDamage = allied ? 0 : undefined;
     combat.spawnProjectile(SHELL);
-    // Deliver shell splash to friendly ground troops and AI armor on arrival.
+    // Deliver shell splash to friendly ground troops and AI armor on arrival (not when it is on their side).
     const travel = _muzzle.distanceTo(this.layAt) / Math.max(1, c.speed);
-    sys.scheduleFriendlyBlast(this.layAt, c.radius, c.damage, travel, 'tank_cannon');
+    if (!allied) sys.scheduleFriendlyBlast(this.layAt, c.radius, c.damage, travel, 'tank_cannon');
     // Through combat, so a co-op guest sees the flash too (it draws the same flash here).
     combat.enemyMuzzle(_muzzle, _dir, 'autocannon');
     fx.smoke(_muzzle, '#8a8478', 2.6, 1.6);
@@ -520,6 +538,7 @@ export class GroundVehicle extends Vehicle {
     const { mount } = this;
     if (!mount) return;
     this.pivot(_pivot);
+    mount.setAllied(this.allied !== null);
     const firing = this.gunnerUp && !this.broken('turret');
     if (!firing || (!this.sees && this.sys.now - this.seenAt > 2)) {
       mount.idle(dt, _pivot);
@@ -609,7 +628,7 @@ export class GroundVehicle extends Vehicle {
     const reachZ = def.halfLength + PLAYER_RADIUS;
     if (Math.abs(across) >= reachX || Math.abs(along) >= reachZ) return;
     const speed = Math.abs(drive.speed);
-    if (speed > RAM_FROM && ready && Math.sign(along) === Math.sign(drive.speed)) {
+    if (speed > RAM_FROM && ready && !this.allied && Math.sign(along) === Math.sign(drive.speed)) {
       this.ramReady = RAM_COOLDOWN;
       const share = speed / def.drive.top;
       player.takeDamage({ amount: def.ram.damage * share, from: this.position, type: 'crush', source: 'vehicle_ram' });

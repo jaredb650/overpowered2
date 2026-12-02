@@ -23,6 +23,7 @@ interface MockEnemy extends EnemyInstance {
   plates?: { hp: number }[];
   tankBlown?: boolean;
   scriptedNpc?: boolean;
+  mode?: string; face?: string; pace?: number; moveTarget?: THREE.Vector3; probeAt?: number; flowUntil?: number;
 }
 
 function makeEnemy(uid: number, pos: [number, number, number], over: Partial<MockEnemy> = {}): MockEnemy {
@@ -49,6 +50,8 @@ function makeEnemy(uid: number, pos: [number, number, number], over: Partial<Moc
     bolted: 0,
     char: { mesh, root, bones: [], rig: {} as never, severed: new Set() } as never,
     plates: [{ hp: 40 }, { hp: 40 }, { hp: 0 }],
+    // The enemy manager's movement fields: Scramble writes goals here and never his position.
+    mode: 'flow', face: 'move', pace: 1, moveTarget: new THREE.Vector3(), probeAt: 0, flowUntil: 0,
     ...over,
   };
 }
@@ -354,7 +357,12 @@ describe('Scramble brain chip', () => {
     r.scramble.scrambleInfantry(e3, 'wild_panic');
     const startPos = e3.position.clone();
     r.scramble.update(0.5);
-    expect(e3.position.distanceTo(startPos)).toBeGreaterThan(0.5);
+    // He runs by goals the enemy manager walks (nav and collision), and Scramble never moves his position itself.
+    expect(e3.position.distanceTo(startPos)).toBe(0);
+    expect(e3.mode).toBe('point');
+    expect(e3.moveTarget!.distanceTo(startPos)).toBeGreaterThan(3);
+    r.scramble.update(0.5);
+    expect(e3.position.distanceTo(startPos)).toBe(0);
     r.scramble.update(6.0);
     expect(r.appliedDamage.some(d => d.enemy === e3 && d.source === 'scramble_panic')).toBe(true);
   });
@@ -368,7 +376,9 @@ describe('Scramble brain chip', () => {
     r.liveVehicles.push(tank1);
     r.scramble.scrambleVehicle(tank1 as never, 'vehicle_allied');
     r.scramble.update(0.7);
-    expect(r.explosions.length).toBeGreaterThanOrEqual(1);
+    // Its own guns do the shooting (`Vehicle.allied`, enemies/vehicles/); Scramble fakes no explosions any more.
+    expect(r.explosions.length).toBe(0);
+    expect((tank1 as unknown as { allied: unknown }).allied).toEqual({ caster: null });
 
     // 2. Tank bail damages hull and spawns 3 scrambled mad crewmen on foot!
     const tank2 = makeVehicle(51, 'tank', [5, 0, -25]);
@@ -384,7 +394,10 @@ describe('Scramble brain chip', () => {
     const expBefore = r.explosions.length;
     r.scramble.scrambleVehicle(heli1 as never, 'aircraft_allied');
     r.scramble.update(0.8);
-    expect(r.explosions.length).toBeGreaterThan(expBefore);
+    expect(r.explosions.length).toBe(expBefore);
+    expect((heli1 as unknown as { allied: unknown }).allied).toEqual({ caster: null });
+    r.scramble.update(12);
+    expect((heli1 as unknown as { allied: unknown }).allied).toBeNull();
 
     // 4. Aircraft kamikazes straight into the nearest enemy tank and explodes!
     const heli2 = makeVehicle(53, 'chopper', [40, 20, -20]);

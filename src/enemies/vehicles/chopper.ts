@@ -171,7 +171,8 @@ export class EnemyChopper extends Vehicle {
     }
     this.look(dt);
     this.plot(dt);
-    const friendly = sys.friendly;
+    // A Scrambled gunship has no quarrel with the player's own aircraft.
+    const friendly = this.allied ? null : sys.friendly;
     this.plan.altitude = friendly ? Math.max(FLOOR_LEAST, friendly.position.y - CHOPPER.underFriendly) : CHOPPER.pilot.altitude;
     this.pilot.update(dt, this.focus, this.skyline.along(this.pilot.position, this.pilot.velocity, FLOOR_AHEAD));
     this.stepFrame(dt);
@@ -181,6 +182,15 @@ export class EnemyChopper extends Vehicle {
     this.engines.update(this.position, 1, dt);
   }
 
+  override retarget(): void {
+    this.sees = false;
+    this.seenAt = -99;
+    this.currentTarget = null;
+    this.salvo = 0;
+    this.lookIn = 0;
+    this.mount.idle(0, _pivot);
+  }
+
   private look(dt: number): void {
     this.lookIn -= dt;
     if (this.lookIn > 0) return;
@@ -188,6 +198,7 @@ export class EnemyChopper extends Vehicle {
     this.rig.frame.mount('chin', _pivot);
     const target = this.sys.findGroundTarget(_pivot, CHOPPER.gun.range * 1.4, {
       requireLos: true,
+      by: this,
     });
     this.currentTarget = target;
     if (!target) {
@@ -214,15 +225,16 @@ export class EnemyChopper extends Vehicle {
         sayAir(sys.ctx, 'airStrike', this.speaker, { strafe: true });
       } else if (this.marks.length > 0) this.leg = (this.leg + 1) % this.marks.length;
     }
-    const friendly = sys.friendly;
+    const friendly = this.allied ? null : sys.friendly;
     if (friendly) this.focus.copy(friendly.position);
     else if (this.pressing && this.currentTarget) this.focus.copy(this.currentTarget.position);
-    else if (this.pressing) this.focus.copy(sys.quarry(this.position).position);
+    else if (this.pressing && !this.allied) this.focus.copy(sys.quarry(this.position).position);
     else if (this.marks.length > 0) this.focus.copy(this.marks[this.leg]!);
   }
 
   private attack(dt: number): void {
     const { mount } = this;
+    mount.setAllied(this.allied !== null);
     const fresh = this.sys.now - this.seenAt < REMEMBERS;
     if (!this.pressing || !fresh) {
       mount.idle(dt, _pivot);
@@ -275,9 +287,16 @@ export class EnemyChopper extends Vehicle {
     _aim.copy(_p).sub(_pos).normalize();
     randomInCone(_aim, rockets.spread, _dir);
     _vel.copy(_dir).multiplyScalar(rockets.speed);
+    // Scrambled: the rocket is the player's side's, and never throws or hurts the player.
+    const allied = this.allied !== null;
+    ROCKET.team = allied ? 'player' : 'enemy';
+    ROCKET.source = allied ? 'scramble_gunship_rocket' : 'gunship_rocket';
+    ROCKET.explosion!.kind = allied ? 'rocket' : 'enemy';
+    ROCKET.explosion!.selfDamage = allied ? 0 : undefined;
+    ROCKET.explosion!.playerPush = allied ? 0 : undefined;
     combat.spawnProjectile(ROCKET);
     const travel = _pos.distanceTo(_p) / Math.max(1, rockets.speed);
-    this.sys.scheduleFriendlyBlast(_p, rockets.radius, rockets.damage, travel, 'gunship_rocket');
+    if (!allied) this.sys.scheduleFriendlyBlast(_p, rockets.radius, rockets.damage, travel, 'gunship_rocket');
     // Through combat, so a co-op guest sees the flash too (it draws the same flash here).
     combat.enemyMuzzle(_pos, _dir, 'rocket');
     audio.play('enemy_rocket_fire', { position: _pos });

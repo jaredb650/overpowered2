@@ -154,6 +154,13 @@ export class EnemyDoorGunner extends Vehicle {
     this.engines.update(this.position, 1, dt);
   }
 
+  override retarget(): void {
+    this.sees = false;
+    this.seenAt = -99;
+    this.lookIn = 0;
+    this.mount.idle(0, _pivot);
+  }
+
   private flyOrbit(dt: number): void {
     const { orbit } = DOOR_GUNNER;
     const quarry = this.sys.quarry(this.position);
@@ -161,8 +168,14 @@ export class EnemyDoorGunner extends Vehicle {
     const limitX = Math.max(12, Math.min(bounds.max.x, -bounds.min.x) - orbit.radius * 0.4);
     const limitZ = Math.max(12, Math.min(bounds.max.z, -bounds.min.z) - orbit.radius * 0.4);
 
-    // Drift focus gently toward the player so the orbit stays over the active rooftop fight.
-    if (quarry.alive && (!quarry.parked || quarry.interceptor !== null)) {
+    // Drift focus gently toward the player so the orbit stays over the active rooftop fight. Scrambled, over what it is shooting.
+    if (this.allied) {
+      if (this.sees || this.sys.now - this.seenAt < REMEMBERS) {
+        this.focus.x = damp(this.focus.x, clamp(this.lastSeen.x, -limitX, limitX), 0.35, dt);
+        this.focus.z = damp(this.focus.z, clamp(this.lastSeen.z, -limitZ, limitZ), 0.35, dt);
+        this.focus.y = damp(this.focus.y, this.lastSeen.y, 0.5, dt);
+      }
+    } else if (quarry.alive && (!quarry.parked || quarry.interceptor !== null)) {
       this.focus.x = damp(this.focus.x, clamp(quarry.position.x, -limitX, limitX), 0.35, dt);
       this.focus.z = damp(this.focus.z, clamp(quarry.position.z, -limitZ, limitZ), 0.35, dt);
       this.focus.y = damp(this.focus.y, quarry.position.y, 0.5, dt);
@@ -204,6 +217,15 @@ export class EnemyDoorGunner extends Vehicle {
     if (this.lookIn > 0) return;
     this.lookIn = LOOK_EVERY;
     this.frame.mount('door', _pivot);
+    if (this.allied) {
+      const t = this.sys.findGroundTarget(_pivot, DOOR_GUNNER.gun.range * 1.25, { requireLos: true, by: this, includeAirbornePlayer: true });
+      this.sees = t !== null;
+      if (!t) return;
+      this.lastSeen.copy(t.position);
+      this.lastSeen.y += t.aimLift;
+      this.seenAt = this.sys.now;
+      return;
+    }
     const player = this.sys.quarry(_pivot);
     _aim.copy(player.position);
     _aim.y += 1.0;
@@ -216,6 +238,7 @@ export class EnemyDoorGunner extends Vehicle {
 
   private fireDoorGun(dt: number): void {
     this.frame.mount('door', _pivot);
+    this.mount.setAllied(this.allied !== null);
     const fresh = this.sys.now - this.seenAt < REMEMBERS;
     if (!fresh) {
       this.mount.idle(dt, _pivot);

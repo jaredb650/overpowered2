@@ -36,8 +36,14 @@ export class Mount {
   private settled = 0;
   private readonly shot: ShotSpec;
 
-  constructor(private readonly ctx: Ctx, private readonly def: MountDef, readonly gun: Gun, source: string, private readonly sound: string, private readonly pitchShift: number) {
-    this.shot = { damage: def.damage, source, team: 'enemy', maxDistance: def.range * 1.3, tracerFrom: _muzzle };
+  constructor(private readonly ctx: Ctx, private readonly def: MountDef, readonly gun: Gun, private readonly source: string, private readonly sound: string, private readonly pitchShift: number) {
+    this.shot = { damage: def.damage, source: this.source, team: 'enemy', maxDistance: def.range * 1.3, tracerFrom: _muzzle };
+  }
+
+  /** A Scrambled machine's gun fires for the player's side (source `scramble_*`, credited to the caster); false is its own. */
+  setAllied(allied: boolean): void {
+    this.shot.team = allied ? 'player' : 'enemy';
+    this.shot.source = allied ? `scramble_${this.source}` : this.source;
   }
 
   /** Points it at once, for a vehicle that has just arrived. */

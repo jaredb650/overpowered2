@@ -69,6 +69,23 @@
   Bosses take a heavy hit from the suicide outcomes (`bossHit`), never their end. At most 8 scrambles at once
   (`SCRAMBLE_MAX_ACTIVE`); enemy and vehicle uids are kept apart (a vehicle's key is minus its uid). Tags and scrambles are
   stepped every frame by `Contracts.update`, fitted or not, so a teammate's show on a screen without the chip.
+- **Scramble moves and shoots like the rest of the game** (`contracts/scrambleWalk.ts`, `enemies/vehicles/`). Infantry: Scramble
+  never writes a position. A Scrambled man has `scriptedNpc` set (his AI is off, `EnemyManager` still runs `updateMovement` on him),
+  and Scramble writes his goal (`mode 'point'`, `moveTarget`, `pace`) from an A* route over the nav graph (the outpost's
+  `RouteFinder`, or its own on the same graph), repathed every 0.9 s. So he goes round walls, stays on the floor, and runs the
+  normal run animation. The flow-field escapes to the player are switched off for him (`probeAt`, `flowUntil`) and given back at
+  the end. Berserk (10 s): walks the route to the nearest other enemy, stops 7 m off with a clear line (physics ray, no shooting
+  through walls), side-steps and shoots (34 per 0.55 s); the player is never a target. Wild panic (6 s): runs to a new reachable
+  spot 5 to 12 m off (route at most 2.5x the straight line) every 0.9 to 2 s, 1.3x speed. Grenade man runs the route to a mate.
+  Bailed crew spawn on the nearest walkable spot and are berserk or panic men. Machines: `vehicle_allied` and `aircraft_allied` set
+  `Vehicle.allied = { caster }` for 12 s (and `retarget()`, which drops the old aim). While set, `VehicleSystem.findGroundTarget`
+  (`by: vehicle`) returns only enemy men and enemy machines in range with a clear line (armour first for a tank), never the
+  player, a teammate or a squad ally, never another allied machine, a scripted man or a prisoner; the tank's cannon and roof gun,
+  the gunship's gun and rockets and the door gunner's minigun all fire as `team: 'player'`, source `scramble_*`, with no blast
+  push or self damage and no friendly-fire blast on the player's allies; the allied tank does not ram; a gunship ignores the
+  player's own aircraft. Co-op: `VehicleSystem.update` runs an allied machine under `creditAs(caster)`, so its rays and direct
+  hits are the guest's; a shell or rocket in flight is credited when it lands to the host (not yet carried with its owner).
+  `aircraft_kamikaze` and `vehicle_bail` are as before. Tests: `contracts/scramble.test.ts`; proof `tools/scripts/scramble-proof.mjs`.
 - **Voice Box** enlists the surrendered man the player questions (`prisoner:questioned`); it never listens to E itself, so tap
   to question and hold to capture work as before. While enlisted (18 s, at most 3) his own AI is off and nothing targets him
   (`scriptedNpc`, `nonHostile`, restored after); he fires on the others from `stepVoiceBoxRecruits`. He stands where he is.

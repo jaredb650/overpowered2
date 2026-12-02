@@ -21,7 +21,7 @@ import { ON_RANGE } from '../../core/devflags';
 import { MISSION_ID } from '../../campaign/select';
 import type { ExplosionKind, RayHit } from '../../core/contracts';
 import { CG, type Ctx, type PlayerSystem } from '../../core/contracts';
-import type { EnemyId, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
+import type { EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
 import type { Ally } from '../../allies/ally';
 import { clamp, rand } from '../../core/math';
 import { Airframe } from '../../progression/callins/airframe';
@@ -72,7 +72,7 @@ export interface FriendlyGroundTarget {
 
 /** Resolved ground/low-altitude hostile target returned by `VehicleSystem.findGroundTarget()`. */
 export interface GroundTargetResult {
-  readonly kind: 'player' | 'ally' | 'friendly_vehicle';
+  readonly kind: 'player' | 'ally' | 'friendly_vehicle' | 'enemy';
   readonly position: THREE.Vector3;
   readonly velocity: THREE.Vector3;
   readonly distance: number;
@@ -80,9 +80,14 @@ export interface GroundTargetResult {
   readonly player?: PlayerSystem;
   readonly ally?: Ally;
   readonly vehicle?: FriendlyGroundTarget;
+  /** `kind` 'enemy' (a Scrambled machine's target): an enemy man, or another enemy machine. */
+  readonly enemy?: EnemyInstance;
+  readonly machine?: Vehicle;
 }
 
 export interface GroundTargetOptions {
+  /** The machine asking. A Scrambled (`allied`) one is handed enemy men and machines only, never the player, a teammate or an ally. */
+  readonly by?: Vehicle;
   /** Require unobstructed LOS via `lineClear` (default true). */
   readonly requireLos?: boolean;
   /** Explicit ceiling on player world Y for ground vehicles (default 18; players above 25m are always ignored by ground units). */
@@ -141,6 +146,7 @@ const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), 
 const _near: { distance: number; part: PartState | null } = { distance: 0, part: null };
 const _men: Enemy[] = [];
 const _losPt = new THREE.Vector3();
+const _still = new THREE.Vector3();
 
 interface GroundCand {
   kind: 'player' | 'ally' | 'friendly_vehicle';
@@ -370,6 +376,7 @@ export class VehicleSystem implements VehicleTargets {
    *  3. Registered / provided friendly AI vehicles (`setFriendlyVehicles` / `registerFriendlyTarget`).
    */
   findGroundTarget(from: THREE.Vector3, maxRange: number, opts?: GroundTargetOptions): GroundTargetResult | null {
+    if (opts?.by?.allied) return this.findEnemyTarget(from, maxRange, opts);
     const requireLos = opts?.requireLos !== false;
     const includeAirborne = opts?.includeAirbornePlayer === true;
     const preferArmor = opts?.preferArmor === true;
@@ -557,6 +564,49 @@ export class VehicleSystem implements VehicleTargets {
     }
 
     return null;
+  }
+
+  /**
+   * What a Scrambled machine shoots at: the nearest enemy man or machine in range with a clear line (armour first, with
+   * `preferArmor`). Never the player, a teammate or a squad ally, and never another Scrambled machine, a mission's scripted
+   * man, a prisoner or a man whose hands are up.
+   */
+  private findEnemyTarget(from: THREE.Vector3, maxRange: number, opts: GroundTargetOptions): GroundTargetResult | null {
+    const me = opts.by!;
+    const maxR2 = maxRange * maxRange;
+    const requireLos = opts.requireLos !== false;
+    let best: GroundTargetResult | null = null;
+    let bestScore = Infinity;
+    const consider = (enemy: EnemyInstance | null, machine: Vehicle | null, at: THREE.Vector3, lift: number, vel: THREE.Vector3, weight: number): void => {
+      const dx = at.x - from.x;
+      const dy = at.y + lift - from.y;
+      const dz = at.z - from.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= maxR2) return;
+      const dist = Math.sqrt(d2);
+      const score = dist * weight;
+      if (score >= bestScore) return;
+      if (requireLos) {
+        _losPt.set(at.x, at.y + lift, at.z);
+        if (!this.lineClear(from, _losPt)) return;
+      }
+      bestScore = score;
+      best = { kind: 'enemy', position: at, velocity: vel, distance: dist, aimLift: lift, enemy: enemy ?? undefined, machine: machine ?? undefined };
+    };
+    const men = this.ctx.enemies.alive;
+    for (let i = 0; i < men.length; i++) {
+      const e = men[i]! as EnemyInstance & { nonHostile?: boolean; scriptedNpc?: boolean; downed?: boolean };
+      if (!e.alive || e.nonHostile || e.scriptedNpc) continue;
+      const s = soldierOf(e as unknown as Enemy);
+      if (s?.surrendered || s?.cuffed) continue;
+      consider(e, null, e.position, Math.max(0.6, e.center.y - e.position.y), e.velocity, 1);
+    }
+    for (let i = 0; i < this.live.length; i++) {
+      const v = this.live[i]!;
+      if (v === me || !v.alive || v.retired || v.allied) continue;
+      consider(null, v, v.position, v.aimLift, _still, opts.preferArmor && v.def.armoured ? 0.78 : 1);
+    }
+    return best as GroundTargetResult | null;
   }
 
   /** Schedules an enemy tank shell / chopper rocket / mortar blast against friendly allies and AI vehicles. */
@@ -1305,7 +1355,15 @@ export class VehicleSystem implements VehicleTargets {
     if (this.pendingFriendlyBlasts.length > 0) this.tickFriendlyBlasts(dt);
     if (this.live.length === 0 && this.wrecks.length === 0 && this.waiting.length === 0 && this.extras.length === 0) return;
     this.traffic(dt);
-    for (let i = 0; i < this.live.length; i++) this.live[i]!.update(dt);
+    const world = this.ctx.coop?.hosting ? this.ctx.coop.world : null;
+    for (let i = 0; i < this.live.length; i++) {
+      const v = this.live[i]!;
+      // A Scrambled machine's rounds are the caster's doing: kills and score go to them (net/world/credit.ts).
+      if (v.allied && world) {
+        const before = world.creditAs(v.allied.caster);
+        try { v.update(dt); } finally { world.creditAs(before); }
+      } else v.update(dt);
+    }
     for (let i = this.live.length - 1; i >= 0; i--) if (this.live[i]!.retired) this.live.splice(i, 1);
     for (const w of this.wrecks) w.update(dt);
     this.shoveMen(dt);

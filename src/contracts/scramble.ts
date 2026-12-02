@@ -11,10 +11,12 @@
  * Emits `'scramble:triggered'` so squad radio can later react to who went haywire and how.
  */
 import * as THREE from 'three';
-import type { Ctx } from '../core/contracts';
+import { CG, type Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { HumanoidBone as B } from '../characters/rig';
 import type { Vehicle } from '../enemies/vehicles/vehicle';
+import { RouteFinder, type NavGrid } from '../enemies/outpost/routes';
+import { ScrambleWalker, type WalkBody } from './scrambleWalk';
 import { isGuest } from '../core/coop';
 import { bossHit } from '../weapons/data';
 import type { Chips } from './chips';
@@ -114,7 +116,7 @@ export const SCRAMBLE_BADGE: Readonly<Record<ScrambleOutcome, string>> = {
   aircraft_kamikaze: 'SCRAMBLED · KAMIKAZE',
 };
 
-interface RichEnemy extends EnemyInstance {
+interface RichEnemy extends EnemyInstance, WalkBody {
   scriptedNpc?: boolean;
   nonHostile?: boolean;
   squad?: { id?: number } | null;
@@ -176,6 +178,14 @@ interface ActiveScramble {
   caster: string | null;
   /** A guest's picture of a scramble the host runs: halo, subtitle and highlight only, never a step of behaviour or damage. */
   visual: boolean;
+  /** Infantry: how he walks (goals and routes only: the enemy manager moves him, `scrambleWalk.ts`). */
+  walker: ScrambleWalker | null;
+  /** Berserk: when he last turned and which way he is side-stepping. */
+  strafeAt: number;
+  strafeSide: number;
+  /** Wild panic: the next place he runs to, and when he picks another. */
+  panicTo: THREE.Vector3;
+  panicAt: number;
   /** The unit's `scriptedNpc` before the scramble took its AI, put back at the end (a mission's NPC stays a mission's NPC). */
   wasScripted: boolean;
 }
@@ -187,6 +197,9 @@ const _dir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _down = new THREE.Vector3(0, -1, 0);
 const _shot = new THREE.Vector3();
+const _ray = new THREE.Vector3();
+const _eye = new THREE.Vector3();
+const _nav = new THREE.Vector3();
 
 function isAircraftKind(kind: string): boolean {
   return kind === 'chopper' || kind === 'transport' || kind === 'doorGunner';
@@ -457,11 +470,24 @@ export class ScrambleChip {
       caster,
       visual,
       wasScripted: enemy?.scriptedNpc === true,
+      walker: enemy && !visual ? new ScrambleWalker(() => this.routes()) : null,
+      strafeAt: 0,
+      strafeSide: 1,
+      panicTo: new THREE.Vector3(),
+      panicAt: 0,
     };
     // Take over AI so the scrambled unit acts out its meltdown instead of shooting the player. A guest's copy is the host's
     // puppet already: its AI is not its own to take.
-    if (enemy && !visual) enemy.scriptedNpc = true;
+    if (enemy && !visual) {
+      enemy.scriptedNpc = true;
+      entry.walker!.begin(enemy);
+    }
     if (vehicle && outcome === 'aircraft_kamikaze' && !visual) entry.kamikazeTarget = this.findKamikazeTarget(vehicle);
+    // Turned: its own guns now fire for the player's side, and it forgets who it was aiming at (enemies/vehicles/vehicle.ts).
+    if (vehicle && !visual && (outcome === 'vehicle_allied' || outcome === 'aircraft_allied')) {
+      vehicle.allied = { caster };
+      vehicle.retarget?.();
+    }
     this.active.set(key, entry);
 
     // Auto-Tag the victim so the SCRAMBLED state shows through walls (a teammate's is a shared tag, sent by nobody).
@@ -545,9 +571,57 @@ export class ScrambleChip {
     entry.grenadeMesh = null;
   }
 
+  /** Gives the unit back what the scramble took: his own AI and movement, or a machine's own side and aim. */
+  private release(entry: ActiveScramble): void {
+    if (entry.visual) return;
+    if (entry.enemy) {
+      entry.walker?.end(entry.enemy);
+      entry.enemy.scriptedNpc = entry.wasScripted;
+    }
+    if (entry.vehicle?.allied) {
+      entry.vehicle.allied = null;
+      entry.vehicle.retarget?.();
+    }
+  }
+
+  private ownRoutes: RouteFinder | null = null;
+  private navBroken = false;
+
+  /** The way-finder every Scrambled man walks by: the outpost's, or one built on the map's nav graph. Null on a page with no nav. */
+  private routes(): RouteFinder | null {
+    const shared = (this.ctx.enemies as unknown as { outpost?: { routes?: RouteFinder } }).outpost?.routes;
+    if (shared?.ready) return shared;
+    if (this.ownRoutes?.ready) return this.ownRoutes;
+    const nav = this.ctx.world?.nav as unknown as NavGrid | undefined;
+    if (this.navBroken || !nav?.nodeCount || !nav.colStart || !nav.px) return null;
+    const finder = new RouteFinder();
+    try {
+      finder.build(nav);
+    } catch {
+      // A nav that is not a real grid (a test stub): no routes, and he walks straight at his goal.
+      this.navBroken = true;
+      return null;
+    }
+    this.ownRoutes = finder;
+    return finder;
+  }
+
+  /** True when nothing solid stands between two points (a Scrambled man shoots through no wall). */
+  private clearShot(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const physics = this.ctx.physics;
+    if (!physics?.raycast) return true;
+    _ray.subVectors(to, from);
+    const d = _ray.length();
+    if (d < 0.5) return true;
+    _ray.multiplyScalar(1 / d);
+    const hit = physics.raycast(from, _ray, d - 0.3, CG.World) as { distance?: unknown } | null;
+    // A real hit has a distance; anything else (no hit, or a stub physics) is a clear line.
+    return !hit || typeof hit.distance !== 'number';
+  }
+
   /** Ends a scramble: the unit's own AI back as it was, the visuals put away. */
   private finish(entry: ActiveScramble): void {
-    if (entry.enemy && !entry.visual) entry.enemy.scriptedNpc = entry.wasScripted;
+    this.release(entry);
     this.disposeVisuals(entry);
     this.active.delete(entry.key);
   }
@@ -592,6 +666,8 @@ export class ScrambleChip {
     for (let i = 0; i < offsets.length; i++) {
       const [ox, oz] = offsets[i]!;
       const spawnAt = new THREE.Vector3(vehicle.position.x + ox, vehicle.position.y, vehicle.position.z + oz);
+      // On the floor, not inside the hull or a wall: the nearest walkable spot to the offset.
+      if (this.ctx.world?.nav?.nearest?.(spawnAt, 4, _nav)) spawnAt.copy(_nav);
       const crewman = this.ctx.enemies.spawn('trooper', spawnAt);
       if (crewman && this.active.size < SCRAMBLE_MAX_ACTIVE) {
         this.start(crewman as RichEnemy, null, i % 2 === 0 ? 'berserk_squad' : 'wild_panic', null, entry.caster, false);
@@ -683,20 +759,10 @@ export class ScrambleChip {
 
     switch (entry.outcome) {
       case 'grenade_suicide': {
-        // Sprints erratically toward nearby squadmates holding a glowing live grenade, then detonates!
+        // Sprints toward the nearest man holding a glowing live grenade, then detonates. He runs the nav route like anyone.
         const buddy = this.nearestHostileEnemy(e.position, e.uid, 20);
-        if (buddy) {
-          _dir.copy(buddy.position).sub(e.position);
-          _dir.y = 0;
-          if (_dir.lengthSq() > 0.04) {
-            _dir.normalize();
-            e.yaw = Math.atan2(_dir.x, _dir.z);
-            e.position.addScaledVector(_dir, 5.2 * dt);
-            e.center.addScaledVector(_dir, 5.2 * dt);
-          }
-        } else {
-          e.yaw += dt * 4.5;
-        }
+        if (buddy) entry.walker!.walk(e, buddy.position, 1.25, entry.elapsed);
+        else this.spinOnSpot(entry, e, dt, 4.5);
         if (entry.grenadeMesh) this.holdGrenade(entry, e);
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
@@ -724,6 +790,7 @@ export class ScrambleChip {
 
       case 'pistol_suicide': {
         // Trembles briefly, then shoots himself in the head.
+        entry.walker!.stand(e);
         e.yaw += Math.sin(entry.elapsed * 32) * dt * 2.2;
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
@@ -744,34 +811,43 @@ export class ScrambleChip {
       }
 
       case 'berserk_squad': {
-        // Hunts and shoots his own squadmates!
+        // Hunts his own squadmates, and only them: he walks to one by the route, then stands off and side-steps while he shoots.
+        // The player is never his target (nothing here aims at, or damages, anyone but another enemy).
         const target = this.nearestHostileEnemy(e.position, e.uid, 45);
         if (target) {
           _dir.copy(target.position).sub(e.position);
           _dir.y = 0;
           const dist = _dir.length();
-          if (dist > 0.1) {
-            _dir.multiplyScalar(1 / dist);
+          if (dist > 0.1) _dir.multiplyScalar(1 / dist);
+          _eye.copy(e.center);
+          const sees = dist < 7 && this.clearShot(_eye, target.center);
+          if (sees) {
+            // Close enough and a clear line: face him, side-step, shoot.
             e.yaw = Math.atan2(_dir.x, _dir.z);
-            if (dist > 6) {
-              e.position.addScaledVector(_dir, 4.4 * dt);
-              e.center.addScaledVector(_dir, 4.4 * dt);
+            if (entry.elapsed >= entry.strafeAt) {
+              entry.strafeAt = entry.elapsed + 1.1;
+              entry.strafeSide = -entry.strafeSide;
             }
-          }
-          entry.fireTimer -= dt;
-          if (entry.fireTimer <= 0) {
-            entry.fireTimer = 0.55;
-            this.ctx.audio.play('enemy_shoot', { position: e.center });
-            this.ctx.enemies.applyDamage(target, {
-              amount: 34,
-              type: 'bullet',
-              source: 'scramble_berserk',
-              point: target.center.clone(),
-              dir: _dir.clone(),
-              force: 5,
-            });
+            _pos.set(e.position.x + _dir.z * entry.strafeSide * 1.6, e.position.y, e.position.z - _dir.x * entry.strafeSide * 1.6);
+            entry.walker!.sidestep(e, _pos, 0.7);
+            entry.fireTimer -= dt;
+            if (entry.fireTimer <= 0) {
+              entry.fireTimer = 0.55;
+              this.ctx.audio.play('enemy_shoot', { position: e.center });
+              this.ctx.enemies.applyDamage(target, {
+                amount: 34,
+                type: 'bullet',
+                source: 'scramble_berserk',
+                point: target.center.clone(),
+                dir: _dir.clone(),
+                force: 5,
+              });
+            }
+          } else {
+            entry.walker!.walk(e, target.position, 1.2, entry.elapsed);
           }
         } else {
+          entry.walker!.stand(e);
           e.yaw += dt * 3.0;
         }
         if (entry.elapsed >= entry.duration) entry.done = true;
@@ -779,12 +855,9 @@ export class ScrambleChip {
       }
 
       case 'wild_panic': {
-        // Sprints in frantic zigzag circles, firing wildly into the sky, then collapses.
-        const spin = Math.sin(entry.elapsed * 4.2) * 3.5;
-        e.yaw += spin * dt;
-        _dir.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
-        e.position.addScaledVector(_dir, 4.8 * dt);
-        e.center.addScaledVector(_dir, 4.8 * dt);
+        // Sprints about screaming, firing wildly into the sky: from one reachable spot to the next, never through a wall.
+        if (entry.elapsed >= entry.panicAt) this.pickPanicSpot(entry, e);
+        if (entry.walker!.walk(e, entry.panicTo, 1.3, entry.elapsed) < 0.8) entry.panicAt = 0;
         entry.fireTimer -= dt;
         if (entry.fireTimer <= 0) {
           entry.fireTimer = 0.7;
@@ -806,6 +879,36 @@ export class ScrambleChip {
     }
   }
 
+  /** A man with no walkable goal turns on the spot. */
+  private spinOnSpot(entry: ActiveScramble, e: RichEnemy, dt: number, rate: number): void {
+    entry.walker!.stand(e);
+    e.yaw += dt * rate;
+  }
+
+  /** Somewhere new for a panicking man to run: 5 to 12 m off, on the walkable floor, with a route to it. */
+  private pickPanicSpot(entry: ActiveScramble, e: RichEnemy): void {
+    entry.panicAt = entry.elapsed + 0.9 + this.rng() * 1.1;
+    const nav = this.ctx.world?.nav;
+    const finder = this.routes();
+    for (let i = 0; i < 6; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const d = 5 + this.rng() * 7;
+      _pos.set(e.position.x + Math.sin(a) * d, e.position.y, e.position.z + Math.cos(a) * d);
+      if (nav?.nearest) {
+        if (!nav.nearest(_pos, 3, _nav)) continue;
+        _pos.copy(_nav);
+      }
+      entry.panicTo.copy(_pos);
+      entry.walker!.retarget();
+      // Only a place he can really get to: a spot behind a wall with a long way round is not worth running for.
+      if (!finder) return;
+      const r = entry.walker!;
+      if (r.reach(e, _pos, finder) <= d * 2.5) return;
+    }
+    // Nowhere sensible: keep the last pick (or stay put).
+    entry.panicTo.copy(e.position);
+  }
+
   private stepVehicle(entry: ActiveScramble, dt: number): void {
     const v = entry.vehicle;
     if (!v || !v.alive || v.retired) {
@@ -816,21 +919,8 @@ export class ScrambleChip {
     switch (entry.outcome) {
       case 'vehicle_allied':
       case 'aircraft_allied': {
-        entry.fireTimer -= dt;
-        if (entry.fireTimer <= 0) {
-          entry.fireTimer = entry.outcome === 'vehicle_allied' ? 2.0 : 1.4;
-          const target = this.nearestHostileEnemy(v.position, -1, 95);
-          if (target) {
-            this.ctx.combat.explode(target.center.clone(), {
-              radius: entry.outcome === 'vehicle_allied' ? 5.5 : 4.0,
-              damage: entry.outcome === 'vehicle_allied' ? 160 : 95,
-              team: 'player',
-              source: entry.outcome === 'vehicle_allied' ? 'scramble_tank' : 'scramble_aircraft',
-              kind: 'rocket',
-              scale: 1.0,
-            });
-          }
-        }
+        // Nothing is faked here: the machine's own turret, cannon, MG and rockets now fire for the player's side at enemy men and
+        // machines (`Vehicle.allied`, `VehicleSystem.findGroundTarget`), and never at the player, a teammate or an ally.
         if (entry.elapsed >= entry.duration) entry.done = true;
         break;
       }
@@ -923,7 +1013,7 @@ export class ScrambleChip {
 
   reset(): void {
     for (const entry of this.active.values()) {
-      if (entry.enemy && !entry.visual) entry.enemy.scriptedNpc = entry.wasScripted;
+      this.release(entry);
       this.disposeVisuals(entry);
     }
     this.active.clear();
