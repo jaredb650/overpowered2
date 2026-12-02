@@ -10,7 +10,7 @@ import * as THREE from 'three';
 
 export type PostureName =
   | 'stand' | 'crouch' | 'cover' | 'peek' | 'leanLeft' | 'leanRight' | 'handsUp' | 'kneel' | 'cower' | 'flee' | 'drag' | 'revive' | 'downed'
-  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple';
+  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning';
 
 interface Shape {
   /** Hips lowered. */
@@ -38,10 +38,12 @@ interface Shape {
   tremble: number;
   /** 1 leaves the right hand out of `hands`. */
   leftOnly: number;
+  /** Radians the gun's muzzle hangs down from the aim: he has stopped holding it on anything. */
+  droop: number;
 }
 
 const FLAT: Shape = {
-  drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0,
+  drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0, droop: 0,
 };
 
 const SHAPES: Record<PostureName, Shape> = {
@@ -73,6 +75,9 @@ const SHAPES: Record<PostureName, Shape> = {
   fumble: { ...FLAT, drop: 0.25, shift: 0.01, bend: 0.2, head: 0.3, kneel: 1, hands: 1, x: -0.12, y: -0.36, z: 0.34, flare: 0.3, pump: 0.6, tremble: 1 },
   // On his feet, head bowed slightly, the pistol in his left hand raised tight against his left temple.
   temple: { ...FLAT, drop: 0.04, bend: 0.12, head: 0.24, roll: 0.08, hands: 1, x: 0.02, y: 0.46, z: 0.06, flare: 1, tremble: 0.75, leftOnly: 1 },
+  // On fire (gore overhaul 2, stage 3b): hunched over, arms drawn in with the hands up before his face, shaking and
+  // beating at himself. It carries into the fall of a man burnt through, and the fall into the corpse's boxer's curl.
+  burning: { ...FLAT, drop: 0.05, bend: 0.5, head: 0.12, hands: 1, x: -0.16, y: 0.06, z: 0.3, flare: 0.35, pump: 0.35, tremble: 3.5, droop: 1.1 },
 };
 
 const KEYS = Object.keys(FLAT) as (keyof Shape)[];
@@ -121,6 +126,10 @@ export class Postures {
 
   get head(): number {
     return this.now.head;
+  }
+
+  get droop(): number {
+    return this.now.droop;
   }
 
   set(name: PostureName): void {

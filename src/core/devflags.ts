@@ -101,6 +101,13 @@ export const DevFlags = {
    * burning men talking as any other.
    */
   burnAudio: on('burnaudio'),
+  /**
+   * The boxer's curl (gore overhaul 2, stage 3b; docs/notes/gore.md "Fire on bodies"): a burning corpse draws up hard
+   * (elbows, knees, hips, back, shoulders forward so the fists come up to the chin, wrists bent, head back), as fast as
+   * its burn was fierce, on the nearest 8, and holds it; a burning man hunches with his arms drawn in and his hands
+   * shaking. Off (`?boxer=0`) is the weak curl of before (4 bodies, small angles) and no burning posture.
+   */
+  boxer: on('boxer'),
   fireRules: on('fireRules'),
   torsoRules: on('torsoRules'),
   limbRules: on('limbRules'),

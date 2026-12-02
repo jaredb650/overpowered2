@@ -914,7 +914,9 @@ export class EnemyManager implements EnemySystem {
       ctx.audio.play('char_sizzle', { position: e.center });
     }
     if (fire) {
-      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind);
+      // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
+      // and gore counts its own seconds alight instead).
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -925,6 +927,23 @@ export class EnemyManager implements EnemySystem {
       e.charred = Math.min(1, e.charred + dt / CHAR_SECONDS);
       skin.setBurn(e.charred);
     }
+  }
+
+  /**
+   * A man on fire (not a zombie, a machine or a boss: `fearsFire`) hunches with his arms drawn in and his hands up and
+   * shaking: the `burning` posture (characters/animation/postures.ts; `DevFlags.boxer`). Set just before the animator runs,
+   * so it stands over whatever his orders last asked of his body, except lying on the floor or in cuffs. It holds through
+   * the burned-through collapse and into his fall, which hands it to the corpse's boxer's curl (gore/fire.ts). When the
+   * fire is out he stands, and his orders pose him again at their next say. Co-op: the posture number every guest already
+   * gets carries it (net/world/snapshot.ts `POSTURES`).
+   */
+  private burnPose(e: Enemy): void {
+    const anim = e.char.anim as unknown as { setPosture?(posture: string): void; posture?: { name?: string } };
+    if (!anim.setPosture) return;
+    const now = anim.posture?.name;
+    if (e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
+      if (now !== 'burning' && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture('burning');
+    } else if (now === 'burning') anim.setPosture('stand');
   }
 
   /** Its fire is out, or it is dead and the fire is its corpse's (gore's) from here. */
@@ -1063,6 +1082,7 @@ export class EnemyManager implements EnemySystem {
     e.char.anim.setLocomotion(l);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
+    if (DevFlags.boxer && !isGuest(this.ctx)) this.burnPose(e);
     e.char.anim.update(dt, drawn);
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);

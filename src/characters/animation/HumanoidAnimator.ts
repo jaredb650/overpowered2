@@ -1655,6 +1655,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     const run = this.runBlend * this.moveBlend;
     // Sprinting drops the muzzle, so a charging soldier looks like one.
     if (st === 'rifle') { wy -= run * 0.09; wz -= run * 0.04; pitch += run * 0.32; }
+    // A posture that has stopped aiming it (on fire): the muzzle hangs.
+    pitch += this.posture.droop;
     let weaponYawOff = 0;
     if (this.shieldBreakW > 0.01 && (st === 'shield' || this.shieldRot !== null)) {
       const sb = this.shieldBreakW;

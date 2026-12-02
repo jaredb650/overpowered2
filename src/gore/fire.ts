@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { CG, type BurnKind, type CharacterInstance, type Ctx, type RayHit, type SeveredLimb } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { ARCHETYPES } from '../characters/archetypes';
 import type { RigDef } from '../characters/rig';
 import type { Rag } from './rag';
 import { CAP_STRIDE, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
@@ -56,8 +57,34 @@ export const FireTuning = {
   curlBy: 0.55,
   curlDrive: 0.9,
   curlHold: 0.2,
-  curls: 4,
-  curlPose: { elbow: 2, knee: 1.25, hip: 0.75, spine: 0.3 },
+  curls: DevFlags.boxer ? 8 : 4,
+  curlPose: DevFlags.boxer ? { elbow: 2.5, knee: 2.2, hip: 1.5, spine: 0.7 } : { elbow: 2, knee: 1.25, hip: 0.75, spine: 0.3 },
+  /**
+   * The boxer's curl (gore overhaul 2, stage 3b; `DevFlags.boxer`, `?boxer=0` for the curl above alone). On top of
+   * `curlPose`: the shoulders brought forward and in so the fists come up near the chin (`shoulder`, a rotation vector from
+   * bind for the left arm, mirrored for the right), the thighs a little apart (`thighOut`), the head drawn back against
+   * the rounded back (`neck`), the wrists bent in (`wrist`, a rotation vector, left hand) and the toes pointed (`ankle`).
+   *
+   * How far and how fast go with the heat (`curlPlan`): `dose` 0..1 is how cooked the body was when it died (the fire
+   * rules' share burnt through, `cooked`, or this screen's own seconds alight against the rules' times), and at full a body
+   * draws all the way up in `fastest` seconds; at none it goes `least` of the way in `slowest`. One killed outright by fire,
+   * with no time alight, counts as `unfed`. It is kept awake `settle` seconds after it gets there, then frozen as it lies.
+   */
+  boxer: {
+    shoulder: [-0.85, -0.95, -0.5] as readonly [number, number, number],
+    thighOut: 0.14,
+    neck: 0.35,
+    wrist: [-0.25, 0, -1.0] as readonly [number, number, number],
+    ankle: 0.5,
+    drive: 1,
+    fastest: 1.2,
+    slowest: 4.5,
+    least: 0.35,
+    unfed: 0.7,
+    settle: 1.2,
+    /** Seconds alight that the fire rules count as burnt through (EnemyManager: 1 s for a direct or sticky flame, 2.5 else). */
+    through: [1, 2.5] as readonly [number, number],
+  },
   /**
    * The fire burns through the skin (F2; `setBurnThrough`, drawn by the skin shader). Alive, once the char is past
    * `eatFrom`, by `eatAlive` a second up to `eatAliveMax`: patches of bared muscle on a man who has burned for some seconds.
@@ -77,6 +104,29 @@ export const FireTuning = {
 };
 
 const enum Phase { Alive, Corpse, Smoulder }
+
+/** The boxer's curl for a body that died this cooked (0..1): how far it draws up, 0..1, and in how many seconds. */
+export function curlPlan(dose: number, out: { amount: number; seconds: number } = { amount: 0, seconds: 0 }): { amount: number; seconds: number } {
+  const b = FireTuning.boxer;
+  const d = clamp(dose);
+  out.amount = FireTuning.curl * (b.least + (1 - b.least) * d);
+  out.seconds = b.slowest + (b.fastest - b.slowest) * d;
+  return out;
+}
+
+/**
+ * How cooked a body was when it died, 0..1, for its curl: the fire rules' share burnt through if its owner said
+ * (`cooked`, the host's and single player's `burnCooked`), else its seconds alight against the rules' times for what it
+ * burned with (`sticky`: napalm, a flamethrower, white phosphorus). Killed outright by fire, never alight: `unfed`.
+ */
+export function doseOf(cooked: number, aliveSeconds: number, sticky: boolean): number {
+  const b = FireTuning.boxer;
+  if (cooked <= 0 && aliveSeconds <= 0) return b.unfed;
+  return clamp(Math.max(cooked, aliveSeconds / b.through[sticky ? 0 : 1]));
+}
+
+/** Rigs that are built, not grown: they do not draw up in the heat. */
+const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
 
 /**
  * The instance colour that says how burnt a rigid piece of a body is, 0..1: red 1 is not at all. The wet materials of
@@ -168,6 +218,21 @@ class Fire {
   /** 0..1, how far the heat has drawn this corpse up, and whether it is one of the few still doing so. */
   curl = 0;
   curling = false;
+  /**
+   * The boxer's curl: the fire rules' share burnt through, as its owner last said (0 if never); when it died (world
+   * seconds; 0 not yet); how far and how fast it draws up from there (`curlPlan`), and how far along that it is, 0..1.
+   */
+  cooked = 0;
+  curlAt = 0;
+  curlAmount = 0;
+  curlSeconds = 1;
+  curlU = 0;
+  /** Its curl is planned (it died as a flesh humanoid) but has not begun: it starts once its fall is over. */
+  curlPlanned = false;
+  /** A flesh humanoid: the only kind that draws up. */
+  flesh = false;
+  /** Each joint's pose, relative to its parent, when its curl began (four floats a bone): the curl starts from there. */
+  readonly curlFrom = new Float32Array(MAX_BONES * 4);
   /** A rigid piece: flames come off its box, not off capsules. */
   piece: BurningPiece | null = null;
   /** A baked body: smoke comes off the points it lies at. */
@@ -185,6 +250,17 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const LIGHT = 0xff7a30;
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const _plan = { amount: 0, seconds: 1 };
+const _rv = new THREE.Vector3();
+const _rq = new THREE.Quaternion();
+const _cq = new THREE.Quaternion();
+const _tq = new THREE.Quaternion();
+/** A rotation vector, scaled by `k`, as a quaternion. */
+function fromRotation(x: number, y: number, z: number, k: number, out: THREE.Quaternion): THREE.Quaternion {
+  _rv.set(x * k, y * k, z * k);
+  const angle = _rv.length();
+  return angle < 1e-6 ? out.identity() : out.setFromAxisAngle(_rv.multiplyScalar(1 / angle), angle);
+}
 
 /** The skin of a whole body of this rig, in the measure `FireField.measure` weighs capsules by. */
 const skins = new WeakMap<RigInfo, number>();
@@ -232,6 +308,8 @@ export class FireField {
   private lastCap = 0;
   /** Reusable scratch array for sorting active flaming fires by distance without allocation. */
   private readonly flamingScratch: Fire[] = [];
+  /** The same, for the corpses that may curl. */
+  private readonly curlScratch: Fire[] = [];
 
   /**
    * @param isCorpse True while gore has this body as a corpse: dead, not being vaporized, not handed back.
@@ -281,8 +359,101 @@ export class FireField {
     for (const c of rag.parts) if (c.body.isSleeping()) c.body.wakeUp();
   }
 
-  /** A living body is alight this frame. Call it every frame it burns. `kind` is what it burns with, for its sound. */
-  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind): void {
+  /**
+   * The boxer's curl, for the nearest `curls` corpses whose ragdolls are awake (a frozen one holds what it froze in, and
+   * takes no place). One still drawing up keeps its chain awake and unfrozen; one done holds its pose through its muscles
+   * while it is awake (shot, kicked) and is otherwise left to settle and freeze as any body does.
+   */
+  private chooseCurls(now: number, dt: number): void {
+    const list = this.curlScratch;
+    list.length = 0;
+    for (const f of this.fires) {
+      if (!f.live) continue;
+      f.curling = false;
+      if (!f.curlPlanned || !f.body) continue;
+      if (!this.ragOf(f.body)?.active) continue;
+      list.push(f);
+    }
+    if (list.length > 1) list.sort((a, b) => a.dist2 - b.dist2);
+    const n = Math.min(list.length, FireTuning.curls);
+    for (let i = 0; i < n; i++) {
+      const f = list[i]!;
+      const drawing = f.curlAt === 0 || now - f.curlAt < f.curlSeconds + FireTuning.boxer.settle;
+      f.curling = this.drawUpBoxer(f, now, dt) && drawing;
+    }
+  }
+
+  /**
+   * One frame of the boxer's curl on a corpse: each joint's target goes from where it lay when the curl began to the
+   * boxer's pose by the curl's progress, with a firm drive, so nothing is yanked straight first. Not while its fall is
+   * still being played out (`collapse`): the curl's clock starts when that is over, from the pose it fell into. False if
+   * it has no ragdoll awake.
+   */
+  private drawUpBoxer(f: Fire, now: number, dt: number): boolean {
+    const rag = this.ragOf(f.body!);
+    if (!rag?.active) return false;
+    if (rag.muscle?.collapse) return true;
+    const t = FireTuning;
+    const pose = t.curlPose;
+    const b = t.boxer;
+    const bones = f.info!.rig.bones;
+    const from = f.curlFrom;
+    if (f.curlAt === 0) {
+      f.curlAt = now;
+      f.curlU = 0;
+      f.curl = 0;
+      for (const c of rag.parts) {
+        if (!c.parent) continue;
+        const pr = c.parent.body.rotation();
+        const cr = c.body.rotation();
+        _rq.set(-pr.x, -pr.y, -pr.z, pr.w).multiply(_cq.set(cr.x, cr.y, cr.z, cr.w));
+        _rq.toArray(from, c.bone * 4);
+      }
+    }
+    const a = f.curlAmount;
+    const u = f.curlU;
+    const s = u * u * (3 - 2 * u);
+    // Firm from the start: the target starts where the joint is.
+    const drive = b.drive * Math.min(1, 0.35 + u * 2);
+    for (const c of rag.parts) {
+      const m = c.muscle;
+      if (!c.parent || !m || m.broken) continue;
+      const name = bones[c.bone]!.name;
+      const side = name.endsWith('R') ? -1 : 1;
+      const target = _tq;
+      if (name.startsWith('foreArm')) target.setFromAxisAngle(m.hingeAxis, clamp(-pose.elbow * a, m.lo, m.hi));
+      else if (name.startsWith('shin')) target.setFromAxisAngle(m.hingeAxis, clamp(pose.knee * a, m.lo, m.hi));
+      else if (name.startsWith('thigh')) fromRotation(-pose.hip, 0, side * b.thighOut, a, target);
+      else if (name === 'chest' || name === 'spine') fromRotation(pose.spine, 0, 0, a, target);
+      else if (name === 'head') fromRotation(-b.neck, 0, 0, a, target);
+      else if (name.startsWith('upperArm')) fromRotation(b.shoulder[0], side * b.shoulder[1], side * b.shoulder[2], a, target);
+      else continue;
+      _cq.fromArray(from, c.bone * 4);
+      m.pose.slerpQuaternions(_cq, target, s);
+      m.drive = Math.max(m.drive, drive);
+    }
+    // The hands and feet have no bodies of their own: their bones are turned straight, easing in with the curl.
+    const k = 1 - Math.exp(-6 * dt * Math.max(s, 0.15));
+    const src = f.body!.bones;
+    for (let i = 0; i < bones.length; i++) {
+      const name = bones[i]!.name;
+      const side = name.endsWith('R') ? -1 : 1;
+      if (name.startsWith('hand')) fromRotation(b.wrist[0], side * b.wrist[1], side * b.wrist[2], a, _tq);
+      else if (name.startsWith('foot')) fromRotation(b.ankle, 0, 0, a, _tq);
+      else continue;
+      src[i]?.quaternion.slerp(_tq, k);
+    }
+    // A body at rest is asleep, and a sleeping chain's muscles are not stepped. Done, it is let sleep.
+    if (u < 1 || now - f.curlAt < f.curlSeconds + b.settle) for (const c of rag.parts) if (c.body.isSleeping()) c.body.wakeUp();
+    return true;
+  }
+
+  /**
+   * A living body is alight this frame. Call it every frame it burns. `kind` is what it burns with, for its sound.
+   * `cooked` is the fire rules' share of it burnt through (EnemyManager `burnCooked`), which sets how hard it curls if it
+   * dies; leave it out and its own seconds alight stand for it.
+   */
+  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number): void {
     if (!DevFlags.fire) return;
     let f = this.by.get(char) ?? null;
     if (!f) {
@@ -301,6 +472,7 @@ export class FireField {
     }
     f.fedAt = this.ctx.time.elapsed;
     if (kind) f.kind = kind;
+    if (cooked !== undefined && cooked > f.cooked) f.cooked = cooked;
   }
 
   /**
@@ -406,6 +578,7 @@ export class FireField {
     f.body = char;
     f.info = rigInfo(char.rig);
     f.scale = char.rig.height / 1.85;
+    f.flesh = char.rig.bones[6]?.name === 'foreArmL' && !MACHINES.has(char.archetype);
     f.ember = -1;
     this.measure(f, null);
   }
@@ -499,6 +672,12 @@ export class FireField {
     f.eaten = f.eatenFrom = (source as Skinned).burnThrough ?? 0;
     f.curl = 0;
     f.curling = false;
+    f.cooked = 0;
+    f.curlAt = 0;
+    f.curlAmount = 0;
+    f.curlU = 0;
+    f.curlPlanned = false;
+    f.flesh = !!body && !!rig && rig.bones[6]?.name === 'foreArmL' && !MACHINES.has(body.archetype);
     f.scorched = false;
     f.scorchTries = 0;
     f.nextScorch = now + 0.7;
@@ -538,6 +717,15 @@ export class FireField {
 
   private toCorpse(f: Fire, seconds: readonly [number, number]): void {
     const now = this.ctx.time.elapsed;
+    // The boxer's curl is set by how cooked it died. A body only: a limb or a piece has no joints left to draw up.
+    if (f.body && !f.curlPlanned) {
+      const alight = f.phase === Phase.Alive && !f.dead ? Math.max(0, f.fedAt - f.since) : 0;
+      curlPlan(doseOf(f.cooked, alight, f.kind !== 'fire'), _plan);
+      f.curlPlanned = f.flesh && !f.fireproof;
+      f.curlAmount = _plan.amount;
+      f.curlSeconds = _plan.seconds;
+      f.curlU = 0;
+    }
     f.phase = Phase.Corpse;
     f.dead = true;
     f.since = now;
@@ -694,9 +882,17 @@ export class FireField {
             skin?.setBurnThrough?.(f.eaten);
           }
           // The heat draws it up as it blackens. Flesh only: what is built to burn does not shrink in it.
-          const u = clamp(k / t.curlBy);
-          f.curl = f.body && !f.fireproof ? t.curl * u * u * (3 - 2 * u) : 0;
+          if (!DevFlags.boxer) {
+            const u = clamp(k / t.curlBy);
+            f.curl = f.body && !f.fireproof ? t.curl * u * u * (3 - 2 * u) : 0;
+          }
         }
+      }
+      // The boxer's curl runs on its own clock from the end of its fall, whatever the flames are doing (`chooseCurls`).
+      if (f.curlPlanned && f.curlAt > 0) {
+        const u = clamp((now - f.curlAt) / f.curlSeconds);
+        f.curlU = u;
+        f.curl = f.curlAmount * u * u * (3 - 2 * u);
       }
       if (f.phase === Phase.Smoulder) {
         const k = (now - f.since) / f.lasts;
@@ -749,9 +945,11 @@ export class FireField {
       f.near = rank < t.near;
       all += t.rate * f.heat * f.amount * (f.near ? 1 : t.farRate);
       // The nearest few burning corpses draw up; one further off, or done, is left to lie and freeze as any body does.
-      const draws = f.phase === Phase.Corpse && f.curl > 0 && (now - f.since) / f.lasts < t.curlBy + t.curlHold && rank < t.curls && DevFlags.fire;
-      f.curling = draws;
-      if (draws) this.drawUp(f);
+      if (!DevFlags.boxer) {
+        const draws = f.phase === Phase.Corpse && f.curl > 0 && (now - f.since) / f.lasts < t.curlBy + t.curlHold && rank < t.curls && DevFlags.fire;
+        f.curling = draws;
+        if (draws) this.drawUp(f);
+      }
       if (rank < t.lights && now >= f.nextLight) {
         const gap = rand(0.11, 0.2);
         f.nextLight = now + gap;
@@ -766,6 +964,7 @@ export class FireField {
       }
     }
     const thin = all > t.budget ? t.budget / all : 1;
+    if (DevFlags.boxer && DevFlags.fire) this.chooseCurls(now, dt);
 
     for (const f of this.fires) {
       if (!f.live || f.capCount === 0) continue;

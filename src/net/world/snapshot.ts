@@ -90,7 +90,7 @@ export const CHUNK_RECORDS = Math.floor((CHUNK_BYTES - HEADER_BYTES) / MOTION_BY
 
 /** A man's posture (characters/animation/postures.ts), so a guest sees him with his hands up, cuffed, cowering or in cover. */
 export const POSTURES = ['stand', 'crouch', 'cover', 'peek', 'leanLeft', 'leanRight', 'handsUp', 'kneel', 'cower', 'flee', 'drag', 'revive', 'downed',
-  'hunched', 'pistol', 'cuffed', 'bound', 'fumble', 'temple'] as const;
+  'hunched', 'pistol', 'cuffed', 'bound', 'fumble', 'temple', 'burning'] as const;
 export type PostureId = typeof POSTURES[number];
 /** Flag bits. */
 export const AIRBORNE = 1, DOWNED = 2, FROZEN = 4, BURNING = 8, SHIELD = 16, WARD = 32, BOSS_ENTRY = 64;

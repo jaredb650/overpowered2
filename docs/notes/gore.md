@@ -985,6 +985,49 @@ gore.fire.stats();                    // { alight, smouldering, licks } for chec
   Gore does not freeze a body while `fire.curling(char)` (`freezable`, and the settle check in `update`); 20% of the burn
   later (`curlHold`) it is let go and freezes as any body does, which is what holds the pose. Flesh humanoids only. A limb
   pinned under the body stays where it is.
+  This is now the curl of `?boxer=0` only; the game's own is the boxer's curl below.
+- **The boxer's curl (gore overhaul 2, stage 3b, 2026-12-02; `DevFlags.boxer`, `?boxer=0` for the curl above).** Heat
+  shortens the muscles: a burnt corpse curls into the pugilistic pose and keeps it.
+  - **The pose** (`FireTuning.curlPose`, `FireTuning.boxer`; `FireField.drawUpBoxer`): elbows 2.5 rad (the hinge stops at
+    2.4), knees 2.2, hips 1.5 with the thighs 0.14 apart, the back rounded 0.7, the head drawn back 0.35 against it, and the
+    shoulders brought forward and in (rotation vector -0.85, -0.95, -0.5 from bind for the left arm, mirrored for the right)
+    so the fists come up by the chin. The hands and feet have no ragdoll bodies: their bones are turned directly, the
+    wrists bent in (-0.25, 0, -1.0) and the toes pointed (0.5). The rig has no finger bones, so there is no claw beyond
+    the bent wrist.
+  - **How far and how fast go with the heat** (`curlPlan`, `doseOf`). The dose is how cooked the body was when it died,
+    0..1: the fire rules' share burnt through (`burnCooked`, handed to gore by `EnemyManager.burnLook` through
+    `gore.alight(char, fireproof, kind, cooked)`), or on a co-op guest's copy its own seconds alight over the rules' times
+    (1 s for napalm, a flamethrower or white phosphorus, 2.5 s for ordinary fire). A body killed outright by fire, never
+    alight, counts 0.7. Dose 1 draws all the way up in 1.2 s; dose 0 goes 35% of the way in 4.5 s; in between, straight
+    lines. A man burnt through by napalm curls hard and fast; one shot a second after catching an ordinary fire curls a
+    little, slowly.
+  - **From where it fell.** The curl's clock starts when the fall is over (the collapse that plays a death on the feet
+    out, `muscle.collapse`), and each joint's target goes from the pose it fell into to the boxer's, smoothstepped, with a
+    drive of 0.35 rising to 1 by a third of the way, so nothing is pulled straight first and nothing pops.
+  - **It holds.** A body still drawing up (its curl's seconds plus 1.2 s, `settle`) is kept awake and is not frozen
+    (`fire.curling`); then it settles and freezes as any body does, which holds the pose for good, glow cooling, flames out.
+    Shot or kicked awake again while its fire entry lasts (the 30 s smoulder), its muscles hold the curl rather than
+    letting it flop. Past that a woken body is limp.
+  - **The nearest 8** (`curls`, was 4) bodies whose ragdolls are awake curl; a frozen one takes no place. Flesh humanoids
+    only: rigs without the humanoid's bones and archetypes with machine stumps (`MACHINES`) never curl.
+  - **Measured** (`tools/scripts/boxer-curl.mjs`, Test Range): a Trooper shot dead and then lit ends with both fists 17 to
+    20 cm from his chin, elbows 2.1, knees 1.7 to 1.8 (`?boxer=0`: fists 0.5 to 0.7 m away, knees 1.1 to 1.25). A Trooper
+    burnt through by napalm falls forward from his hunch into a kneeling, face-down curl, knees 2.1 to 2.2, one arm under
+    him (it cannot close: elbow 0.8 to 1.7). Eight corpses curling at once: physics step 1.28 to 1.34 ms a frame while all
+    eight draw up, 0.79 ms over the first 8 s against 0.65 to 0.68 ms with `?boxer=0` (RTX 4090 machine, Chrome); gore's
+    own update 0.26 to 0.32 ms against 0.21 to 0.28.
+  - **The burning man** (`characters/animation/postures.ts` `burning`; `EnemyManager.burnPose`): a man on fire (not a
+    zombie, machine or boss: `fearsFire`) hunches (bend 0.5), draws his hands in before his face (x -0.16, y 0.06,
+    z 0.3 arm lengths from the shoulder) shaking (tremble 3.5) and beating (pump 0.35), and lets his gun hang, muzzle
+    1.1 rad down (`droop`, read by `HumanoidAnimator.computeWeapon`). Set every frame just before his animator runs, over
+    whatever his orders asked, except lying on the floor or in cuffs; when the fire is out he stands and his orders pose
+    him again. It carries through the burned-through collapse into the death fall, so the corpse's curl starts from it.
+    Zombies keep coming as before. Behind `?boxer=0` too.
+  - **Co-op.** Each screen curls its own corpses from what it already knows (the death by fire, its own seconds
+    alight). The living posture rides the posture number every guest already gets: `burning` is a new last value in
+    `POSTURES` (`net/world/snapshot.ts`, index 19), no new bytes. Nothing else crosses. Proof:
+  `coop-all.mjs --only burn-posture` (`coop-burn-posture.mjs`: the guest sees the burning posture on every burning man and
+  the corpses curl on both screens).
 - **A burnt body's pieces are burnt (F3, and the fit pass).** Every rigid piece of a body is drawn as an instance, and
   its instance colour says how burnt it is (`burnTint` in `fire.ts`: white is not at all). `Gore.gib`, `burstLimb` and
   `blowOut` set `chunks.char` to the body's char round their spawns. Three things read that colour: the skin's own
