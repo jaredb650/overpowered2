@@ -15,16 +15,30 @@ import {
 import { clamp, lerp, rand } from '../core/math';
 import { DEAD_HANDLE } from './voices';
 
-/** Landings past this range are never worth a voice. */
-const LANDING_RANGE = 55;
+/**
+ * Landings past this range are never worth a voice. A body flung by a blast or by TIAMAT comes down 30 to 60 m from where
+ * it was hit, so this reaches past that; the catalogue's `far` (95 to 140 m) does the fading.
+ */
+const LANDING_RANGE = 100;
+/** Knocks, settling bumps and gib chunks are small sounds: past this they are not worth a token. */
+const KNOCK_RANGE = 55;
 /** Full multi-limb, directional-probe, rustle, and gear-rattle detail inside this radius. */
 const DETAIL_RANGE = 18;
 /** Continuous scrape loops are audible within this radius. */
 const SCRAPE_RANGE = 25;
 
-/** Token budgets: landings, micro-bumps, and loose-motion foley never steal from each other. */
-const LANDING_RATE = 9;
-const LANDING_BURST = 5;
+/**
+ * Token budgets: landings, gib chunks, micro-bumps, and loose-motion foley never steal from each other. A gib throws thirty
+ * pieces at once; on the landings' budget they used to spend it all, and the bodies that came down after were silent.
+ * Hard body slams (`HARD_SLAM_AT` and up) have a small budget of their own besides, so the landing that matters most is
+ * heard however busy the rest of the pile is.
+ */
+const LANDING_RATE = 10;
+const LANDING_BURST = 6;
+const SLAM_RATE = 4;
+const SLAM_BURST = 3;
+const ORGAN_RATE = 6;
+const ORGAN_BURST = 3;
 const BUMP_RATE = 6;
 const BUMP_BURST = 3;
 const FOLEY_RATE = 5;
@@ -70,6 +84,8 @@ export class RagdollAudio {
   };
 
   private landingTokens = LANDING_BURST;
+  private slamTokens = SLAM_BURST;
+  private organTokens = ORGAN_BURST;
   private bumpTokens = BUMP_BURST;
   private foleyTokens = FOLEY_BURST;
 
@@ -126,6 +142,8 @@ export class RagdollAudio {
     const massScale = e.massScale ?? 1;
     const massPitch = clamp(1 / Math.pow(Math.max(massScale, 0.25), 0.22), 0.78, 1.18);
     const close = distSq <= DETAIL_RANGE * DETAIL_RANGE;
+    const small = kind === 'organ' || strength < BUMP_BELOW;
+    if (small && distSq > KNOCK_RANGE * KNOCK_RANGE) return;
 
     // Micro-bump / settling knock band (below 0.25) on its own token budget.
     if (kind !== 'organ' && strength < BUMP_BELOW) {
@@ -148,8 +166,16 @@ export class RagdollAudio {
     // Distance LOD: beyond 18 m, skip quiet limb/head taps so distant fights keep headroom for bodies.
     if (!close && kind !== 'body' && kind !== 'organ' && strength < 0.45) return;
 
-    if (this.landingTokens < 1) return;
-    this.landingTokens--;
+    if (kind === 'organ') {
+      if (this.organTokens < 1) return;
+      this.organTokens--;
+    } else if (this.landingTokens >= 1) {
+      this.landingTokens--;
+    } else if (kind === 'body' && strength >= HARD_SLAM_AT && this.slamTokens >= 1) {
+      this.slamTokens--;
+    } else {
+      return;
+    }
 
     const volume = 0.35 + 0.65 * strength;
     const pitch = (1.08 - 0.16 * strength) * massPitch;
@@ -257,6 +283,8 @@ export class RagdollAudio {
   /** Refills token buckets and updates the 3-slot continuous scrape loop pool. */
   update(dt: number): void {
     this.landingTokens = Math.min(LANDING_BURST, this.landingTokens + LANDING_RATE * dt);
+    this.slamTokens = Math.min(SLAM_BURST, this.slamTokens + SLAM_RATE * dt);
+    this.organTokens = Math.min(ORGAN_BURST, this.organTokens + ORGAN_RATE * dt);
     this.bumpTokens = Math.min(BUMP_BURST, this.bumpTokens + BUMP_RATE * dt);
     this.foleyTokens = Math.min(FOLEY_BURST, this.foleyTokens + FOLEY_RATE * dt);
 
@@ -373,6 +401,8 @@ export class RagdollAudio {
     for (const slot of this.scrapes) if (slot.uid >= 0) this.releaseScrape(slot);
     this.scrapeClock = 0;
     this.landingTokens = LANDING_BURST;
+    this.slamTokens = SLAM_BURST;
+    this.organTokens = ORGAN_BURST;
     this.bumpTokens = BUMP_BURST;
     this.foleyTokens = FOLEY_BURST;
   }

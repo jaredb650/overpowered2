@@ -200,6 +200,17 @@ function takes(id: string, count: number, mix: MixClass, level: number, fallback
  * in the low mids. The world sounds sit with the guns for the big events, and the ragdoll's knocks well under them.
  */
 const VOICE_LINE: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2 };
+/**
+ * A ragdoll landing (docs/notes/audio.md, "Loose ragdoll sound system"). Its own family, so gunfire and the gore of a
+ * fight can neither thin it out nor take its voices, and long enough ranges that a body slammed down 50 m away is still
+ * heard: a body flung by a blast or by TIAMAT lands well away from where it was hit. `familyMax` 8 with the token
+ * budgets in ragdollAudio.ts is what keeps a pile of bodies from becoming a wall of thuds.
+ */
+const RAGDOLL_LAND: Partial<MixProfile> = { family: 'ragdollLand', familyMax: 8, perFrame: 2, priority: 4, near: 10, far: 115 };
+/** The heaviest landings: they steal before lighter ones and carry furthest. */
+const RAGDOLL_SLAM: Partial<MixProfile> = { ...RAGDOLL_LAND, priority: 5, near: 12, far: 140 };
+/** Knocks and settling: their own small family, short range, the first to go. */
+const RAGDOLL_KNOCK: Partial<MixProfile> = { family: 'ragdollKnock', familyMax: 4, perFrame: 2, priority: 2, near: 5, far: 55 };
 const woundSamples: SoundDef[] = [
   takes('wound_minor', 3, 'reward', 0.16, 'hit_marker', CONFIRM),
   takes('wound_crippling', 4, 'reward', 0.21, 'hit_marker', CONFIRM),
@@ -211,7 +222,7 @@ const woundSamples: SoundDef[] = [
   takes('blood_spray', 2, 'gore', 0.12, 'blood_spurt', { priority: 4, maxVoices: 2, perFrame: 1, near: 4, far: 40 }),
   shot('gib_rain', 'gore2/gib_rain.mp3', 'gore', 0.16, 0.075, { priority: 4, maxVoices: 2, perFrame: 1, near: 8, far: 80, pitchJitter: 0.06 }),
   takes('gore_splat', 3, 'flesh', 0.14, 'gib_squelch'),
-  takes('ragdoll_bump', 7, 'flesh', 0.075, 'body_thud', { priority: 2, maxVoices: 3, near: 3, far: 35, pitchJitter: 0.12 }),
+  takes('ragdoll_bump', 7, 'flesh', 0.13, 'body_thud', { ...RAGDOLL_KNOCK, maxVoices: 3, pitchJitter: 0.12 }),
 ];
 
 /**
@@ -364,37 +375,37 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_impact_soft',
     ['ragdoll_impact_soft_1.mp3', 'ragdoll_impact_soft_2.mp3', 'ragdoll_impact_soft_3.mp3', 'ragdoll_impact_soft_4.mp3', 'ragdoll_impact_soft_5.mp3'],
-    'flesh', 0.12, 'body_thud', { priority: 2, maxVoices: 3, near: 4, far: 40, pitchJitter: 0.11 },
+    'flesh', 0.22, 'body_thud', { ...RAGDOLL_LAND, priority: 3, maxVoices: 3, near: 6, far: 75, pitchJitter: 0.11 },
   ),
   ragdollPack(
     'ragdoll_impact_hard',
     ['ragdoll_impact_hard_1.mp3', 'ragdoll_impact_hard_2.mp3', 'ragdoll_impact_hard_3.mp3', 'ragdoll_impact_hard_4.mp3'],
-    'flesh', 0.22, 'body_thud', { priority: 3, maxVoices: 3, near: 6, far: 58, send: 0.1, pitchJitter: 0.08 },
+    'flesh', 0.34, 'body_thud', { ...RAGDOLL_SLAM, maxVoices: 4, send: 0.1, pitchJitter: 0.08 },
   ),
   ragdollPack(
     'ragdoll_impact_dirt',
     ['ragdoll_impact_dirt_1.mp3', 'ragdoll_impact_dirt_2.mp3', 'ragdoll_impact_dirt_3.mp3', 'ragdoll_impact_dirt_4.mp3'],
-    'flesh', 0.15, 'body_thud', { priority: 3, maxVoices: 3, near: 5, far: 50, pitchJitter: 0.1 },
+    'flesh', 0.30, 'body_thud', { ...RAGDOLL_LAND, maxVoices: 3, pitchJitter: 0.1 },
   ),
   ragdollPack(
     'ragdoll_impact_flesh',
     ['ragdoll_impact_flesh_1.mp3', 'ragdoll_impact_flesh_2.mp3', 'ragdoll_impact_flesh_3.mp3', 'ragdoll_impact_flesh_4.mp3'],
-    'flesh', 0.15, 'gib_land', { priority: 3, maxVoices: 3, near: 5, far: 48, pitchJitter: 0.1 },
+    'flesh', 0.28, 'gib_land', { ...RAGDOLL_LAND, maxVoices: 3, pitchJitter: 0.1 },
   ),
   ragdollPack(
     'ragdoll_impact_glass',
     ['ragdoll_impact_glass_1.mp3', 'ragdoll_impact_glass_2.mp3', 'ragdoll_impact_glass_3.mp3'],
-    'flesh', 0.18, 'impact_glass', { priority: 3, maxVoices: 2, near: 6, far: 55, send: 0.12, pitchJitter: 0.09 },
+    'flesh', 0.32, 'impact_glass', { ...RAGDOLL_LAND, maxVoices: 2, send: 0.12, pitchJitter: 0.09 },
   ),
   ragdollPack(
     'limb_thud_metal',
     ['limb_thud_metal_1.mp3', 'limb_thud_metal_2.mp3', 'limb_thud_metal_3.mp3', 'limb_thud_metal_4.mp3'],
-    'flesh', 0.14, 'metal_clang', { priority: 3, maxVoices: 3, near: 5, far: 45, send: 0.1, pitchJitter: 0.11 },
+    'flesh', 0.26, 'metal_clang', { ...RAGDOLL_LAND, maxVoices: 3, near: 8, far: 95, send: 0.1, pitchJitter: 0.11 },
   ),
   ragdollPack(
     'head_thud_metal',
     ['head_thud_metal_1.mp3', 'head_thud_metal_2.mp3', 'head_thud_metal_3.mp3'],
-    'flesh', 0.16, 'metal_clang', { priority: 3, maxVoices: 2, near: 5, far: 50, send: 0.1, pitchJitter: 0.1 },
+    'flesh', 0.30, 'metal_clang', { ...RAGDOLL_LAND, maxVoices: 2, near: 8, far: 95, send: 0.1, pitchJitter: 0.1 },
   ),
 
   // Loose movement foley: cloth rustle, tactical gear rattle, armor plate thud, joint snap (4 IDs, 18 files).
@@ -411,7 +422,7 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'ragdoll_armor_thud',
     ['ragdoll_armor_thud_1.mp3', 'ragdoll_armor_thud_2.mp3', 'ragdoll_armor_thud_3.mp3', 'ragdoll_armor_thud_4.mp3'],
-    'flesh', 0.15, 'impact_armor', { priority: 3, maxVoices: 3, perFrame: 1, near: 5, far: 48, send: 0.09, pitchJitter: 0.09 },
+    'flesh', 0.24, 'impact_armor', { ...RAGDOLL_LAND, priority: 3, maxVoices: 3, perFrame: 1, near: 8, far: 95, send: 0.09, pitchJitter: 0.09 },
   ),
   ragdollPack(
     'ragdoll_joint_crack',
@@ -423,12 +434,12 @@ const ragdollSamples: SoundDef[] = [
   ragdollPack(
     'mech_ragdoll_impact',
     ['mech_ragdoll_impact_1.mp3', 'mech_ragdoll_impact_2.mp3', 'mech_ragdoll_impact_3.mp3', 'mech_ragdoll_impact_4.mp3', 'mech_ragdoll_impact_5.mp3'],
-    'machine', 0.20, 'metal_clang', { priority: 3, maxVoices: 3, perFrame: 1, near: 6, far: 60, send: 0.14, pitchJitter: 0.09 },
+    'machine', 0.36, 'metal_clang', { ...RAGDOLL_SLAM, maxVoices: 3, perFrame: 1, send: 0.14, pitchJitter: 0.09 },
   ),
   ragdollPack(
     'mech_ragdoll_bump',
     ['mech_ragdoll_bump_1.mp3', 'mech_ragdoll_bump_2.mp3', 'mech_ragdoll_bump_3.mp3', 'mech_ragdoll_bump_4.mp3', 'mech_ragdoll_bump_5.mp3'],
-    'machine', 0.11, 'metal_clang', { priority: 2, maxVoices: 3, perFrame: 1, near: 4, far: 38, send: 0.1, pitchJitter: 0.11 },
+    'machine', 0.18, 'metal_clang', { ...RAGDOLL_KNOCK, maxVoices: 3, perFrame: 1, send: 0.1, pitchJitter: 0.11 },
   ),
 ];
 
@@ -783,10 +794,12 @@ const BODY_HIT: Partial<MixProfile> = { family: undefined, familyMax: undefined,
 
 /** Volumes sit these against the synth gore around them: 0.42 is `body_thud`, 0.72 is `limb_sever`. */
 const packs: SoundDef[] = [
-  pack('body_fall_concrete', 5, 'body_thud', 0.5),
-  pack('body_fall_metal', 5, 'body_thud', 0.5, { send: 0.1 }),
-  pack('limb_thud', 5, 'gib_land', 0.36),
-  pack('head_thud', 4, 'body_thud', 0.42),
+  // A ragdoll's landings (ragdollAudio.ts). A pack is matched to loudness 0.3, so 0.9 is 0.27 on the gun ladder (it was
+  // 0.15): a body hitting concrete a little over a bullet into flesh (0.22), with `ragdoll_impact_hard` on a hard one.
+  pack('body_fall_concrete', 5, 'body_thud', 0.9, RAGDOLL_SLAM),
+  pack('body_fall_metal', 5, 'body_thud', 0.9, { ...RAGDOLL_SLAM, send: 0.1 }),
+  pack('limb_thud', 5, 'gib_land', 0.7, { ...RAGDOLL_LAND, near: 8, far: 95 }),
+  pack('head_thud', 4, 'body_thud', 0.8, { ...RAGDOLL_LAND, near: 8, far: 95 }),
   pack('wet_slap', 5, 'gib_land', 0.38),
   pack('organ_splat', 5, 'gib_squelch', 0.46),
   pack('flesh_slosh', 4, 'gib_squelch', 0.3, { maxVoices: 2 }),

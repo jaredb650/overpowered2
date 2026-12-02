@@ -70,8 +70,13 @@ export const ImpactTuning = {
   /** A chunk this size or larger is at full strength. Smaller ones fall off to `organFloor`. */
   organFullSize: 0.1,
   organFloor: 0.35,
-  /** Events per frame across everything. A gib lands thirty pieces at once and the mixer only keeps a few. */
+  /** Body, limb and head events per frame across everything. */
   perFrame: 6,
+  /**
+   * Organ and chunk events per frame, apart: a gib lands thirty pieces at once and the mixer only keeps a few, and on one
+   * shared budget those pieces used to leave nothing for the bodies landing on the same frames.
+   */
+  organsPerFrame: 4,
   /** Loose rustle / gear / joint events per frame across everything. */
   rustlesPerFrame: 4,
 };
@@ -95,6 +100,7 @@ export class ImpactEvents {
     position: new THREE.Vector3(), strength: 0, material: 'flesh', kind: 'rustle',
   };
   private left = ImpactTuning.perFrame;
+  private organsLeft = ImpactTuning.organsPerFrame;
   private rustlesLeft = ImpactTuning.rustlesPerFrame;
 
   constructor(private readonly ctx: Ctx) {}
@@ -102,6 +108,7 @@ export class ImpactEvents {
   /** Call once a frame, before anything lands. */
   frame(): void {
     this.left = ImpactTuning.perFrame;
+    this.organsLeft = ImpactTuning.organsPerFrame;
     this.rustlesLeft = ImpactTuning.rustlesPerFrame;
   }
 
@@ -115,8 +122,10 @@ export class ImpactEvents {
     const t = ImpactTuning[kind];
     const now = this.ctx.time.elapsed;
     const soft = lost < t.min;
-    if (lost < ('soft' in t ? t.soft : t.min) || now < readyAt || this.left <= 0) return readyAt;
-    this.left--;
+    const organ = kind === 'organ';
+    if (lost < ('soft' in t ? t.soft : t.min) || now < readyAt || (organ ? this.organsLeft : this.left) <= 0) return readyAt;
+    if (organ) this.organsLeft--;
+    else this.left--;
     const p = this.payload;
     p.position.copy(at);
     p.strength = soft ? Math.min(SOFT_CAP, clamp(speed / t.full) * scale) : clamp(speed / t.full) * scale;

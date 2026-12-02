@@ -108,7 +108,8 @@ kill stacks twice.
 
 ## Landings
 
-`gore:impact` is `{ position, strength, kind }`, declared in `src/gore/impacts.ts`. `reactions.ts` turns it into sound:
+`gore:impact` is `{ position, strength, kind }`, declared in `src/gore/impacts.ts`. `ragdollAudio.ts` (through `reactions.ts`) turns it
+into sound; the table is the plain floor case, and "Loose ragdoll sound system" at the end has the surfaces, layers and levels:
 
 | Kind | Sound | Above strength 0.55, also |
 |---|---|---|
@@ -119,7 +120,7 @@ kill stacks twice.
 
 A `body`, `limb` or `head` contact under strength 0.25 is a ragdoll rolling or sliding rather than landing, and gets a short
 knock, `ragdoll_bump` (seven takes), in place of a quiet body fall: many small knocks as it settles are what give a ragdoll
-weight. They have their own budget, 6 a second with a burst of 3, so they never spend a landing's, and gore's per-body
+weight. They have their own budget, 6 a second with a burst of 3, so they never spend a landing's, and none past 55 m; gore's per-body
 `cooldown` (0.25 s for a body) already spaces one body's. Gore reports nothing under `min` (0.9 m/s lost per kg for a
 body), so a slow slide is mostly silent today: see the follow-up in `docs/proposals/gore-sounds.md`.
 
@@ -128,8 +129,10 @@ and a sliced half's landing as it would have been at full gravity: `strength` an
 Chunks keep world gravity and report as they land. `ImpactTuning` itself is untouched.
 
 Volume runs 0.35 to 1 with strength, and pitch falls as strength rises. Only a `body` asks what it landed on, with one ray. A pile of bodies is capped
-four ways: gore allows 6 events a frame, `reactions.ts` hears 9 a second with a burst of 5 and nothing past 55 m, the `flesh` family holds 6
-voices, and thinning takes the rest when the mix is crowded.
+four ways: gore allows 6 body, limb and head events a frame (and 4 organ chunks apart), `ragdollAudio.ts` hears 10 landings a second with a
+burst of 6 (plus 4 a second, burst 3, kept for hard body slams) and nothing past 100 m, the `ragdollLand` family holds 8 voices, and thinning
+takes the rest when the mix is crowded. Since 2026-12-02 a gib's chunks have their own budget (6 a second, burst 3, nothing past 55 m): on
+the shared one a gib's thirty pieces spent it all and the bodies landing after them were silent.
 
 ## Body hits
 
@@ -314,7 +317,7 @@ the mean take lands:
   warden) are human, the swarm's own (husk, stalker, leaper, bomber, burner, juggernaut) zombie; drones, skitters and
   the titan keep their machine and boss sounds. `vox_death`, the synth they all used, is their fallback
 - World: `limb_rip` 0.2 (two takes, the first again as a third), `gib_rain` 0.16, `blood_spray` 0.12 (two takes, cut to
-  2.5 s, one start every 1.2 s at most), `gore_splat` 0.14 (three), `ragdoll_bump` 0.075 (seven, heard to 35 m)
+  2.5 s, one start every 1.2 s at most), `gore_splat` 0.14 (three), `ragdoll_bump` 0.13 (seven, heard to 55 m, `ragdollKnock` family; 0.075 to 35 m before 2026-12-02)
 - Wet steps: for 6 s after a body is gibbed, the player's steps within 3.5 m of where it happened add `wet_squelch`
   (`src/player/feedback.ts`)
 
@@ -1115,5 +1118,41 @@ HL2/GMod-style loose ragdoll audio (`src/audio/ragdollAudio.ts`, driven by `src/
 - **Machine ragdolls:**
   - `mech_ragdoll_impact` (5 takes): metallic chassis slam for downed skitters, drones, and titans.
   - `mech_ragdoll_bump` (5 takes): settling chassis knocks and secondary rattle tails.
+
+### Levels and ranges (2026-12-02)
+
+The owner heard almost none of it: bodies TIAMAT smacked or threw flew and hit the ground in silence. A probe
+(TIAMAT's melee sweep on six troopers on the Test Range, the player 20 to 45 m from where they landed) found three causes.
+The landings were quiet (`body_fall_concrete` 0.15 on the gun ladder) and short (`flesh` mix, far 55 m: 0.02 of full level at
+50 m, where flung bodies come down); a gib's chunks spent the landing budget, so of 35 hard body contacts 22 reached a sound;
+and in the shared `flesh` family the gore of the same kill thinned and dropped them. Now:
+
+| Id | Level (was) | Near / far m (was) | Priority |
+|---|---|---|---|
+| `body_fall_concrete`, `body_fall_metal` | 0.27 (0.15; `pack` volume 0.9, was 0.5) | 12 / 140 (5 / 55) | 5 |
+| `ragdoll_impact_hard` (layer at strength 0.72 and up) | 0.34 (0.22) | 12 / 140 (6 / 58) | 5 |
+| `limb_thud` | 0.21 (0.11; volume 0.7, was 0.36) | 8 / 95 (5 / 55) | 4 |
+| `head_thud` | 0.24 (0.13; volume 0.8, was 0.42) | 8 / 95 (5 / 55) | 4 |
+| `ragdoll_impact_soft` | 0.22 (0.12) | 6 / 75 (4 / 40) | 3 |
+| `ragdoll_impact_dirt` | 0.30 (0.15) | 10 / 115 (5 / 50) | 4 |
+| `ragdoll_impact_flesh` | 0.28 (0.15) | 10 / 115 (5 / 48) | 4 |
+| `ragdoll_impact_glass` | 0.32 (0.18) | 10 / 115 (6 / 55) | 4 |
+| `limb_thud_metal` | 0.26 (0.14) | 8 / 95 (5 / 45) | 4 |
+| `head_thud_metal` | 0.30 (0.16) | 8 / 95 (5 / 50) | 4 |
+| `ragdoll_armor_thud` | 0.24 (0.15) | 8 / 95 (5 / 48) | 3 |
+| `mech_ragdoll_impact` | 0.36 (0.20) | 12 / 140 (6 / 60) | 5 |
+| `ragdoll_bump` | 0.13 (0.075) | 5 / 55 (3 / 35) | 2 |
+| `mech_ragdoll_bump` | 0.18 (0.11) | 5 / 55 (4 / 38) | 2 |
+
+All the landings are in their own family, `ragdollLand` (8 voices), and the knocks in `ragdollKnock` (4), so gunfire and gore
+neither thin them nor take their voices (`RAGDOLL_LAND`, `RAGDOLL_SLAM`, `RAGDOLL_KNOCK` in `catalog.ts`). A hard body landing at
+50 m now plays at 0.22 of its full level (was 0.02). `head_thud` is also the melee's sound on a head, which is louder with it.
+The foley (rustle, rattle, joint crack) and the scrape loops are unchanged.
+
+Same probe, before and after (three runs of the sweep with the player 20 m off, two at 45 m, three throws): landing sounds asked
+for per sweep 22 then 43, voices started 12 to 14 then 23 to 26, hard slams heard 2 or 3 then 5 to 8, knocks started 5 of 21
+then 20 of 21. A throw lands one body, mostly limb first: 12 landing voices before, 13 after (the budget was not its problem),
+each about three and a half times louder at the player. TIAMAT's flung bodies go through gore's ordinary ragdoll path (the kill hands
+the launch velocity to `EnemyDamage.deathVelocity`), so nothing in TIAMAT needed changing.
 
 

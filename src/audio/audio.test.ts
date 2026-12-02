@@ -756,6 +756,52 @@ describe('ragdoll audio', () => {
     expect(r.count('ragdoll_joint_crack')).toBe(0);
   });
 
+  it('keeps a gib’s chunks from using up the landings of the bodies coming down after it', () => {
+    const r = rig((_o, _dir, _max, _mask, out) => {
+      out.surface = 'concrete';
+      return true;
+    });
+    // Thirty organ chunks land on one frame, then three bodies slam down on the next.
+    for (let i = 0; i < 30; i++) {
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 6), strength: 0.6, kind: 'organ' });
+    }
+    r.step(1);
+    for (let i = 0; i < 3; i++) {
+      r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 0.85, kind: 'body' });
+    }
+    expect(r.count('body_fall_concrete')).toBe(3);
+    expect(r.count('ragdoll_impact_hard')).toBe(3);
+    // A pile is still capped: past the landing budget only hard slams get through, and only a few more of them.
+    r.step(1);
+    r.plays.length = 0;
+    for (let i = 0; i < 20; i++) {
+      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.85, kind: 'body' });
+    }
+    expect(r.count('body_fall_concrete')).toBeGreaterThan(2);
+    expect(r.count('body_fall_concrete')).toBeLessThan(10);
+  });
+
+  it('hears a body slammed down 50 m away, and a knock or a chunk that far is not worth a voice', () => {
+    const r = rig((_o, _dir, _max, _mask, out) => {
+      out.surface = 'concrete';
+      return true;
+    });
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 50), strength: 0.85, kind: 'body' });
+    expect(r.count('body_fall_concrete')).toBe(1);
+    expect(r.count('ragdoll_impact_hard')).toBe(1);
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 70), strength: 0.15, kind: 'body' });
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 70), strength: 0.6, kind: 'organ' });
+    expect(r.count('ragdoll_bump')).toBe(0);
+    expect(r.count('gore_splat') + r.count('organ_splat') + r.count('blood_squish')).toBe(0);
+    // The catalogue carries a landing that far: in range, and in a family of its own that gunfire and gore cannot thin.
+    for (const id of ['body_fall_concrete', 'body_fall_metal', 'ragdoll_impact_hard', 'ragdoll_impact_dirt', 'limb_thud', 'head_thud']) {
+      const def = lookup(id)!;
+      expect(def.family, id).toBe('ragdollLand');
+      expect(attenuation(50, def.near, def.far), id).toBeGreaterThan(0.1);
+    }
+    expect(lookup('ragdoll_bump')!.family).toBe('ragdollKnock');
+  });
+
   it('drives a 3-slot continuous scrape loop pool with surface swaps and clean shutdown', () => {
     let surface: SurfaceKind = 'concrete';
     const slides: RagdollSlide[] = [
