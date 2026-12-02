@@ -193,7 +193,11 @@ describe('visible impacts', () => {
     const decoded = unpackSurface(packed)!;
     expect(decoded.point.distanceTo(point)).toBeLessThan(0.001);
     expect(decoded.normal.dot(normal)).toBeGreaterThan(0.9999);
-    expect(unpackSurface([...packed.slice(0, 6), -1, 3])).toBeUndefined();
+    expect(decoded.mask).toBe(4);
+    expect(decoded.part).toBe(-1);
+    expect(unpackSurface([...packed.slice(0, 4), 39])).toBeUndefined();
+    expect(unpackSurface([...packed, 0])).toBeUndefined();
+    for (const part of [-2, 0, 5, 31]) expect(unpackSurface(packSurface({ point, normal, part, mask: 0 }))).toMatchObject({ part, mask: 0 });
   });
 });
 

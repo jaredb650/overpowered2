@@ -62,6 +62,29 @@ export const StandTuning = {
   pinRegain: 0.35,
   /** Share of that the pins on the feet give way by, sideways. */
   footYield: 1,
+  /**
+   * Led (stage 4b, the wobble fix): the share of the animation's own speed each joint and the hips are damped toward, at
+   * full strength (it goes with the strength). 0 is the drive of before, damped toward stillness: at full strength a fresh
+   * body's hips turned up to 42 degrees behind its animation's at a run, and its hands trailed up to 0.85 m.
+   */
+  follow: 1,
+  /**
+   * Led and on its feet (stage 4b, the wobble fix): each part is held where the animation has it in the world
+   * (`MuscleState.holdParts`), a critically damped spring at `holdRate` rad/s (`holdDamping`), as much as `hold` at full
+   * strength. It goes from nothing at `firmFrom` of its strength (and of each joint's drive) to all of it at full, smoothly,
+   * so a hit's whiplash, a round's slack, a wound and fire loosen it and nothing changes in a frame.
+   */
+  hold: 1,
+  holdRate: 30,
+  holdDamping: 1.3,
+  firmFrom: 0.5,
+  /** How fast the whole body's hold may fall and rise, a second (`CollapseDrive.firm`): death lets it go over 0.2 s. */
+  firmFall: 5,
+  firmRise: 3,
+  /** How fast one part's hold comes back after a hit loosened it, a second (`JointMuscle.firm`). */
+  partRise: 2,
+  /** The pins on the feet, held firm (stage 4b, the wobble fix): `footRate` goes up to this as the shin is `firm`. */
+  footRateFirm: 45,
   /** Rate the hold follows the balance it has, 1/s. */
   supportRate: 8,
   /**

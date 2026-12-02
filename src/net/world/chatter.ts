@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { soldierOf } from '../../enemies/outpost/soldier';
+import { BURN_CONCEPTS } from '../../enemies/burnt';
 import { RULES } from '../../enemies/outpost/chatter/lines';
 import { NAME_LIST, speakerTag } from '../../enemies/outpost/chatter/names';
 import { lineText } from '../../enemies/outpost/chatter/rules';
@@ -81,7 +82,8 @@ export class Chatter {
     const row = !isRelay && Number.isInteger(value.line) ? RULES[value.line] : undefined;
     if ((!row && !isRelay) || typeof value.squad !== 'string' || value.squad.length > 24) return;
     if (isRelay && (typeof value.text !== 'string' || value.text.length > 160)) return;
-    const enemy = value.uid ? this.replicas.enemy(value.uid) ?? null : null;
+    // A burnt man's last words come after his kill, when his copy has left the drawn ones.
+    const enemy = value.uid ? this.replicas.enemy(value.uid) ?? (row && BURN_CONCEPTS.has(row.concept) ? this.replicas.body(value.uid) : undefined) ?? null : null;
     const radio = (row?.radio === true) || value.radio === true;
     // Drop non-radio local shouts when the speaker replica is missing on the guest instead of playing them at the guest's ear.
     if (value.uid && !enemy && !radio) return;

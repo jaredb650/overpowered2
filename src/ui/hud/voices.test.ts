@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { RULES } from '../../enemies/outpost/chatter/lines';
+import { burnVoiceGate } from '../../enemies/burnt';
 import { VOICED, VOICE_INDEX, clipFor } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import type { Settings } from '../settings';
@@ -268,3 +269,23 @@ it('does not double-layer the exact same radio clip while it is already playing 
 
 
 
+
+it('asks the burn voices before a burnt man\'s words, with the row\'s hold: no slot, no voice (audio/burnVoices.ts)', () => {
+  const { voices } = setup();
+  const burn = row('ch.garrison.burnFire.plea.1');
+  VOICED.clips.add(`${RULES[burn]!.id}.t2`);
+  const asked: [string, number][] = [];
+  let open = false;
+  burnVoiceGate.admit = (_e, concept, hold) => { asked.push([concept, hold]); return open; };
+  try {
+    expect(voices.say(line(burn, man(10), 0))).toBe(false);
+    open = true;
+    expect(voices.say(line(burn, man(10), 0))).toBe(true);
+    expect(asked).toEqual([['burnFire', RULES[burn]!.hold!], ['burnFire', RULES[burn]!.hold!]]);
+    // Other lines never ask.
+    expect(voices.say(line(MOVING, man(10), 1))).toBe(true);
+    expect(asked).toHaveLength(2);
+  } finally {
+    burnVoiceGate.admit = null;
+  }
+});

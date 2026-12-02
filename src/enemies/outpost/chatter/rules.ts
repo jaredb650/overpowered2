@@ -49,6 +49,11 @@ export interface ChatterRule {
   weight?: number;
   /** Once a run. */
   once?: boolean;
+  /**
+   * Seconds his voice is busy with it, where the recorded take outlasts `airtime` (the burn lines: the longer of the two
+   * voices' clips, enemies/burnt.ts).
+   */
+  hold?: number;
 }
 
 export interface ChatterFacts {

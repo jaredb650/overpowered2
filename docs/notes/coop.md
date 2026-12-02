@@ -1103,15 +1103,31 @@ rings, set from the local quality setting alone. Nothing in `src/gore`, `src/fx`
 | `torsoOpen` | `u` uid, `d` the round that opened a living trunk | Host to all guests |
 | `kill` | `uid`, `id`, `at`, `yaw`, `gib`, `by`, `head`, `k` the death's findings, `d` | Host to guests |
 
-`d` (`packHit`): `[type, bone, region, x, y, z (mm), dx, dy, dz (127ths), amount (tenths), force (tenths), bits, source, load]`
-plus a cut's plane. `bits`: gib, pierces, armour-piercing, vaporize, spill, the trunk's break (2 bits), slice. Millimetres because
-gore seeds a broken trunk's pieces from the point (`planGib`), so every screen breaks it the same way. `f` (`packFacts`): `[amount
+`d` (`packHit`): `[type, bone, region, dx, dy, dz (127ths), amount (tenths), force (tenths), bits, source, load]`, then a cut's
+plane (3, with the slice bit), then the world point `x, y, z` (mm), then the spot the round struck (`packSurface`, 5) when the
+precise hits found one; what follows the plane is told by its length (3 a point, 5 a spot, 8 both). `bits`: gib, pierces,
+armour-piercing, vaporize, spill, the trunk's break (2 bits), slice. Millimetres because gore seeds a broken trunk's pieces, a
+torn stump and the thrown bone from the point (`seedOf`, `planGib`), so every screen breaks it the same way.
+
+The spot struck (`packSurface`): `[x, y, z, normal, what]`: the point in millimetres in the body's bind space on skin (in the
+piece's own frame on armour), the normal folded onto an octahedron as one number (512 steps a side: 0.17 degrees on average,
+at worst 0.47, as fine as the old 127ths a component), and what was struck as one number (on skin the index of its region
+bits, 0 to 5; a helmet 6; plate `k` 7 + k). A `hitfx` whose round struck skin leaves the world point out (`packHit(d, true)`):
+the watcher puts it on its own copy of the body from the skin spot, carried by the struck bone as three skins a vertex weighed
+wholly to it (`skinImpactWorld`, `src/gore/surface.ts`), which lands the blood and the exit wound's ray on the body it draws
+instead of where the host's body stood. So that every screen still seeds the same, `seedOf` takes a skin hit's seed from the
+skin spot, which every event carries exactly; armour hits, kills, cuts and strips keep their world point. A host and a guest
+must both run precise hits (or both `?preciseHits=0`) for skin hits' trunk pieces to match: a screen with it off ignores the
+spot and seeds from the point. `f` (`packFacts`): `[amount
 (tenths), bits, plate index, strength (hundredths)]`; bits: what stopped it (3), the armour outcome (2), broke, headshot, reaction
 level (3), knockout, tripped, blast roll (4). `k` (`packKill`): blast roll, frozen, heavy head, and the killing hit's amount.
 
 Sizes as JSON, before the match wrapper every message on the reliable lane carries today (58 bytes, the wire lane's to
 remove): `hitfx` about 115 bytes, `ack` about 65; the old `hitfx` was about 330 and went to the shooter too
-(`hitWire.test.ts` holds them under 120 and 70 for a sample). Measured in the browser, a guest emptying a gun into sixteen
+(`hitWire.test.ts` holds them under 120 and 70 for a sample). The precise hits' spot (eecb5a52, eight numbers: point, normal
+in 127ths, part, region bits) took a Buzzsaw `hitfx` to 137 bytes and failed `gore-bytes` (limit 125); the packing above
+brought it back to 119 (Buzzsaw) and 120 (pump shotgun), `ack` 65 and 67 as before (2026-12-02). Measured in the
+browser, a guest emptying a gun into sixteen
 bodies for six seconds at 60 fps on a clean link (`tools/scripts/coop-gore-bytes.mjs`, 2026-11-18):
 
 | Gun | Shots a second | Hits a second | To each watching guest (`hitfx`) | To the shooter (`ack`) |

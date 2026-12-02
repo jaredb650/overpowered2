@@ -1,8 +1,9 @@
 # Burn lines: the words a burning soldier still says
 
-**For approval; nothing generated.** This is the script for gore overhaul 2, stage 3d (`docs/proposals/gore-overhaul-2.md`): the
-few words a soldier who is on fire, or badly burnt, still says over the radio. No audio has been made and no voice server or key
-has been touched. Nothing is generated until the owner says yes, or cuts, or rewrites lines. Every line is original, uses no
+**Approved by the owner as written on 2026-12-02 (all 36 lines, both voices, #6 and #32 kept) and generated the same day:**
+72 clips with Breeze TTS 2 in `trooper1` and `trooper2` (`docs/notes/voices.md`, "Burn lines"), wired in as "How they plug in"
+says (`docs/notes/audio.md`, "Burning", "Words"). This is the script for gore overhaul 2, stage 3d
+(`docs/proposals/gore-overhaul-2.md`): the few words a soldier who is on fire, or badly burnt, still says over the radio. Every line is original, uses no
 brand names and no slurs, and uses only what the soldiers already say on the radio ("Command", the squad name, "medic").
 Screams and sobs are already in the game (`src/audio/burnVoices.ts`); these lines are the *words* on top of them.
 
