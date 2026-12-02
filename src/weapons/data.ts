@@ -702,8 +702,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // trigger is full auto at 800 a minute, each round to a head; unlocked, one round a pull.
     smart: { hold: 0.3, cone: 0.14, keep: 1.25, range: 70, track: 2, rest: 0.6, grace: 0.2, interval: 0.075 },
   },
-  // Right click toggles beam and ball. A tap is a rail shot or a plasma ball, a full charge a sustained beam or a giant
-  // ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
+  // Hold R toggles beam and ball (tap R reloads). A tap is a rail shot or a plasma ball, a full charge a sustained beam or
+  // a giant ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
   // `interval` is between balls, and `damage`, `kick`, `shake` and `fovPunch` are the rail shot's.
   lance: {
     ...BASE, id: 'lance', name: 'LANCE', slot: 7, mode: 'charge',
@@ -979,13 +979,16 @@ export const TUNING = {
   /** How many heads it hops to is `headHops` in its row. */
   judge: { ricochetRange: 28, ricochetDamage: 0.8 },
   /**
-   * The Lance. Right click toggles the mode: the beam (blue) or the ball (green). In both a press let go short of a full
+   * The Lance. Hold R toggles the mode: the beam (blue) or the ball (green). In both a press let go short of a full
    * charge is the tap and a full charge is the big shot. Beam mode taps `rail`, the old gun's full beam, with a plasma burst
-   * at every body it strikes (a ball when the cell cannot pay for it), and a full charge is `beam`, a second of sustained
-   * beam that vaporizes what it touches. Ball mode taps `ball` and a full charge is `giant`. The rules are
-   * src/weapons/lance.ts. `minCharge`, `minDamage`, `maxTargets` and `cleave` are the old gun's, which `?lance=old` brings back.
+   * at every body it strikes (a ball when the cell cannot pay for it), and a full charge is `beam`, two seconds of sustained
+   * beam that vaporizes what it touches. Ball mode taps `ball` and a full charge is `giant`. A beam hitting a flying plasma
+   * ball triggers `combo`, a massive emerald-cyan plasma detonation. The rules are src/weapons/lance.ts. `minCharge`,
+   * `minDamage`, `maxTargets` and `cleave` are the old gun's, which `?lance=old` brings back.
    */
   lance: {
+    /** Seconds R must be held to switch between beam and ball modes; releasing sooner reloads. */
+    modeHold: 0.3,
     /** Seconds from the start of the charge to full. 1 before the beam and the giant ball. */
     chargeTime: LANCE_OLD ? 0.85 : 1.3,
     /** Below this the trigger release is a fizzle, not a shot. */
@@ -1046,9 +1049,9 @@ export const TUNING = {
      * owner: a massive beam); `radius`, what it strikes, is as it was, and already about the width of the core as it leaves.
      */
     beam: {
-      // `trauma` is the shake held all the second at full power (a level: trauma is a max, not a sum). `width` and `sheath` are the
-      // core's and the glow's widths, drawn only: `radius` is what it strikes, so the damage is as it was (2026-11-17).
-      cost: 6, seconds: 1, dps: 3000, tick: 0.05, radius: 0.45, range: 400, burn: 6, push: 4.5, trauma: 0.62, recover: 0.35,
+      // `trauma` is the shake held all the duration at full power (a level: trauma is a max, not a sum). `width` and `sheath` are the
+      // core's and the glow's widths, drawn only: `radius` is what it strikes. Doubled from 1 s to 2 s so the charge pays off.
+      cost: 6, seconds: 2, dps: 3000, tick: 0.05, radius: 0.45, range: 400, burn: 6, push: 4.5, trauma: 0.62, recover: 0.35,
       width: 1.15, sheath: 2.4, thick: 2.2, thin: 0.12,
     },
     /**
@@ -1058,6 +1061,13 @@ export const TUNING = {
     giant: {
       cost: 4, speed: 15, life: 6, size: 1.4, blast: 10, damage: 900, scale: 2.2, shake: 0.4, playerPush: 16, selfDamage: 0.2,
       recoil: 1.6, kick: 0.09, shakeFire: 0.12, fovPunch: 6, recover: 0.7,
+    },
+    /**
+     * Beam + flying plasma ball combo detonation: far larger than either shot alone, vaporizing everything caught in the
+     * core. `hitRadius` is the catch distance around a rail line (sustained beams add their own beam radius on top).
+     */
+    combo: {
+      radius: 16, damage: 1400, hitRadius: 1.1, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
     },
     /** A full beam's first flash is this many times its width, for a tenth of a second. */
     sheath: 3.5,
@@ -1336,6 +1346,11 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
   plasmaBurst: {
     ...BLAST, shake: 0.02, shakeRange: 18, selfDamage: 0.15, selfCap: 6, playerPush: 0, impulse: 10,
     sounds: [{ id: 'plasma_burst', pitchJitter: 0.1 }], flash: 0, fovPunch: 0, noKillStop: true,
+  },
+  // Lance beam hitting a plasma ball in flight: massive emerald-cyan combo detonation.
+  lanceCombo: {
+    ...BLAST, shake: 0.75, shakeRange: 90, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 35, playerPush: 20, impulse: 24,
+    sounds: [{ id: 'lance_combo' }], flash: 0.48, fovPunch: 7.5,
   },
   enemy: { ...BLAST, selfDamage: 1, selfCap: 999, playerPush: 16, flash: 0.2 },
   barrel: {

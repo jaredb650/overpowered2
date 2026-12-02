@@ -220,11 +220,31 @@ export const weapons = [
     s.osc('sine', [[0, 900], [1.6, 2600]], 1.7).am(s.lfo(24, 0.5)).env([[0, 0.0001], [0.2, 0.25], [1.6, 0.0001]]).out(0.3);
     zap(s, 0.3, 0.3, 110);
   }),
-  // Right click on the Lance: the bank switching over, a clack and a two-note chirp.
+  // Hold R on the Lance: the bank switching over, a clack and a two-note chirp.
   r('lance_mode', { dur: 0.3, mix: 'reward', over: { volume: 0.32 }, expect: { centroid: [700, 7000] } }, s => {
     click(s, 2100, 0.7, 0.006);
     s.osc('square', [[0, 700], [0.06, 1400]], 0.08).lp(3600).env(perc(0.07, 0.6, 0.002)).out(0.45);
     s.at(0.08, () => s.osc('square', 1860, 0.1).lp(4200).env(perc(0.09, 0.5, 0.002)).out(0.4));
+  }),
+  // Lance beam hitting a plasma ball in flight: an electromagnetic collapse snap into a cataclysmic plasma nova boom.
+  r('lance_combo', {
+    dur: 3.1, n: 2, mix: 'blast',
+    over: { volume: 0.98, priority: 10, maxVoices: 3, near: 26, far: 340, send: 0.45, duck: [0.55, 1.1] },
+    expect: { attackMs: [0, 8], minSub: 0.08 },
+  }, s => {
+    // Immediate blinding plasma snap + sub-bass implosion-nova drop.
+    s.noise('white', 0.09).hp(1800).env(perc(0.025, 1, 0.0002)).drive(8, 'hard').out(1);
+    s.osc('sawtooth', [[0, 6200], [0.045, 2200], [0.22, 110]], 0.28).drive(5, 'fold').env(perc(0.24, 1, 0.0003)).out(0.85);
+    s.osc('sine', [[0, 210], [0.05, 68], [0.35, 34], [2.4, 20]], 2.7).drive(2.8).env(perc(2.2, 1, 0.001)).out(1);
+    // Expanding emerald-cyan plasma roar + resonant harmonic shimmer ring.
+    s.noise('brown', 2.9).lp([[0, 3200], [0.25, 950], [2.6, 95]]).am(s.wander(6, 0.45)).env(perc(2.5, 1, 0.003)).gain(2.2).drive(2.4).out(1);
+    s.at(0.02, () => {
+      s.osc('triangle', [[0, 1480], [0.3, 860], [1.4, 340]], 1.6).detune(s.lfo(19, 45)).lp(4200).env(perc(1.3, 0.42, 0.004)).out(0.55);
+      modal(s, { f0: 940, modes: MODES.bell, decay: 0.9, level: 0.32, strike: 0.15 });
+    });
+    // Secondary crackling electrical arcs rolling out of the shockwave.
+    s.at(0.03, () => zap(s, 1.35, 0.55, s.r(110, 150)));
+    s.at(0.14, () => s.grains(1.8, t => 140 * (1 - t / 1.8) + 12, 0.0016, t => 0.9 - t * 0.45).hp(2600).out(0.65));
   }),
 
   // Trommel, the 20 mm rotary cannon on key 8. The ids are the old minigun's, and the helicopter's door gun plays them too.

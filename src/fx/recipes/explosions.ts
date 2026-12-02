@@ -18,6 +18,7 @@ const FLAME: FirePalette = { outer: FIRE.red, mid: FIRE.orange, inner: FIRE.yell
 const PLASMA_FIRE: FirePalette = { outer: hot(0x1140ff, 1.1), mid: hot(0x22aaff, 1.2), inner: hot(0xbfeeff, 3), glow: hot(0x2288ff, 0.3) };
 const ENEMY_FIRE: FirePalette = { outer: hot(0xee0030, 1.1), mid: hot(0xff2060, 1.15), inner: hot(0xffa0c0, 2.6), glow: hot(0xff1044, 0.3) };
 const WHITE_FIRE: FirePalette = { outer: hot(0x8899aa, 0.9), mid: hot(0xccddee, 1.2), inner: hot(0xffffff, 3), glow: hot(0xbfd8ff, 0.24) };
+const COMBO_FIRE: FirePalette = { outer: hot(0x00d48a, 1.3), mid: hot(0x38f2ff, 1.6), inner: hot(0xffffff, 3.8), glow: hot(0x1effcc, 0.55) };
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
@@ -164,6 +165,29 @@ const RECIPES: Record<ExplosionRecipeKind, Recipe> = {
     light: 0x66ccff,
     lightGain: 0.75,
     flash: hot(0xdff4ff, 26),
+  },
+  // Lance beam + flying plasma ball combo: blinding cyan-emerald-white plasma core collapse-nova.
+  lanceCombo: {
+    ...ROCKET,
+    base: 16,
+    chips: [[CHIP.cyan, 85], [CHIP.blueWhite, 65], [CHIP.acidBright, 55], [CHIP.white, 40]],
+    hellfire: true,
+    shockReach: 1.05,
+    shockLife: 0.22,
+    shockCut: 0.55,
+    sparks: 100,
+    sparkColor: SPARK.cyan,
+    fire: COMBO_FIRE,
+    fireScale: 1.15,
+    fireLife: 1.65,
+    smoke: 0,
+    debris: 14,
+    dust: true,
+    scorch: 0.52,
+    embers: 36,
+    light: 0x44ffee,
+    lightGain: 1.85,
+    flash: hot(0xe6ffff, 34),
   },
   enemy: {
     ...ROCKET,

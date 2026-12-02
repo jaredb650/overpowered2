@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import type { ExplosionKind } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
 import { EXPLOSIONS } from '../../weapons/data';
+import { clearGiantNear, lanceComboFx } from '../../weapons/lance';
 import type { WorldContext } from './context';
 import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
@@ -148,6 +149,11 @@ export class Booms {
     const def = EXPLOSIONS[kind as keyof typeof EXPLOSIONS];
     // What a guest's blast does to the host's vehicles is a claim of its own (claims.ts `vhit`), not this drawing.
     ctx.fx.explosion(at, { radius: value.radius, kind, scale });
+    if (kind === 'lanceCombo') {
+      lanceComboFx(ctx, at, value.radius);
+      (ctx.combat as { projectiles?: { clearPlasmaNear?: (p: THREE.Vector3, r: number) => void } } | undefined)?.projectiles?.clearPlasmaNear?.(at, 5);
+      clearGiantNear(at, 5);
+    }
     for (const sound of def.sounds) ctx.audio.play(sound.id, { ...sound, position: at });
     ctx.physics?.radialImpulse?.(at, value.radius * 1.35, def.impulse * value.radius);
     const near = ctx.player.eye.distanceTo(at);

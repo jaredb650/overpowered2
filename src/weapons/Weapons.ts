@@ -606,6 +606,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.harpoon.ropeOut) return this.harpoon.reeling ? 'REELING · RELEASE CUT' : 'HOLD RMB TO REEL';
       return 'RMB GRAPPLE';
     }
+    if (this.current === 'lance' && LANCE_ON) return this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
     // An ammo mod (AP or HP) comes first, beside the Gimlet's bursts or Shear's hyperburst.
     const load = def.load === 'plusP' ? '+P' : def.load ? def.load.toUpperCase() : '';
     const sel = this.selectOf(def);
@@ -1309,9 +1310,10 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateCycle(dt);
     const { input } = this.ctx;
     const def = this.slots[this.current].def;
-    // A `select`, `smart`, `rateSelect` or held `altAmmo` gun reads R on its release: held past `hold` it switches
+    // A `select`, `smart`, `rateSelect`, held `altAmmo` or Lance gun reads R on its release: held past `hold` it switches
     // (`select`), let go sooner it reloads.
-    const hold = (def.select ?? def.smart ?? def.altAmmo ?? def.rateSelect)?.hold;
+    const hold = (def.select ?? def.smart ?? def.altAmmo ?? def.rateSelect)?.hold
+      ?? (def.mode === 'charge' && LANCE_ON ? TUNING.lance.modeHold : undefined);
     let tap = false;
     if (hold !== undefined) {
       if (input.pressed('reload') && !this.reloading) this.rHeld = 0;
@@ -1430,7 +1432,12 @@ export class Weapons implements WeaponSystem, Guard {
    * the active setting under the crosshair.
    */
   private select(): void {
-    const alt = this.slots[this.current].def.altAmmo;
+    const def = this.slots[this.current].def;
+    if (def.mode === 'charge' && LANCE_ON) {
+      this.lance.switchMode();
+      return;
+    }
+    const alt = def.altAmmo;
     if (alt) {
       this.toggleAmmo(this.current, alt.label);
       return;

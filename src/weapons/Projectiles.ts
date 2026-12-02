@@ -1572,6 +1572,47 @@ export class Projectiles {
     }
   }
 
+  /**
+   * Lance beam + plasma ball combo: finds the nearest live player plasma ball still in flight within `radius` of the
+   * beam segment `[origin, origin + dir * reach]`, writes its position into `outAt`, retires it and returns true.
+   * Matches both local balls and co-op teammates' copies so the host can detonate either.
+   */
+  comboPlasma(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number, outAt: THREE.Vector3): boolean {
+    let bestIdx = -1;
+    let bestT = reach;
+    const r2 = radius * radius;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.resting) continue;
+      const to = this.w.subVectors(p.position, origin);
+      const t = to.dot(dir);
+      if (t < 0 || t > bestT) continue;
+      const d2 = to.lengthSq() - t * t;
+      if (d2 <= r2) {
+        bestIdx = i;
+        bestT = t;
+      }
+    }
+    if (bestIdx < 0) return false;
+    const hit = this.live[bestIdx]!;
+    outAt.copy(hit.position);
+    hit.live = false;
+    this.retire(bestIdx);
+    return true;
+  }
+
+  /** Co-op guest: removes any live plasma ball near a host-triggered Lance combo detonation so it disappears on cue. */
+  clearPlasmaNear(at: THREE.Vector3, radius: number): void {
+    const r2 = radius * radius;
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const p = this.live[i]!;
+      if (p.live && p.kind === 'plasma' && p.team === 'player' && p.position.distanceToSquared(at) <= r2) {
+        p.live = false;
+        this.retire(i);
+      }
+    }
+  }
+
   /** Grenades in a blast cook off a moment later. */
   caughtInBlast(center: THREE.Vector3, radius: number): void {
     const r2 = radius * radius;

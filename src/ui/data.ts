@@ -162,10 +162,10 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   lance: {
     name: 'Lance', key: '7',
-    role: LANCE_OLD ? 'Railgun. Hold to charge, release to fire' : 'Railgun. Tap to fire, hold for a full charge. Right click: beam or ball',
+    role: LANCE_OLD ? 'Railgun. Hold to charge, release to fire' : 'Railgun. Tap to fire, hold for a full charge. Hold R: beam or ball',
     note: LANCE_OLD
       ? 'Pierces everything in line and severs what it touches.'
-      : `Beam: a tap goes through everyone in line and ${TUNING.lance.walls} walls, a plasma burst at each body; a full charge is a second of beam that vaporizes what it touches. Ball: a tap is a plasma ball, a full charge a giant one that bursts on whatever it meets.`,
+      : `Hold R to switch between beam and ball; tap R reloads. Beam: a tap goes through everyone in line and ${TUNING.lance.walls} walls, a plasma burst at each body; a full charge is two seconds of beam that vaporizes what it touches. Ball: a tap is a plasma ball, a full charge a giant one that bursts on whatever it meets. Hit any flying plasma ball with a Lance beam to detonate it in a massive combo nova.`,
   },
   buzzsaw: {
     name: def.buzzsaw.name.charAt(0) + def.buzzsaw.name.slice(1).toLowerCase(), key: '8',

@@ -181,9 +181,16 @@ describe('on the range', () => {
     r.input.simulate('fire', false);
     r.run(1 / fps, fps);
   };
-  /** Right click: to ball mode from the start of each test. */
+  /** Hold R past `modeHold` to switch between beam and ball modes. */
+  const holdR = (seconds = T.modeHold + 0.05) => {
+    r.input.simulate('reload', true);
+    r.run(seconds);
+    r.input.simulate('reload', false);
+    r.run(1 / 60);
+  };
+  /** Hold R: to ball mode from the start of each test. */
   const ballMode = () => {
-    r.tap('aim');
+    holdR();
     expect(r.weapons.lance.mode).toBe('ball');
   };
   const railHits = (d: Dummy) => d.hits.filter(h => h.type === 'bullet');
@@ -196,28 +203,48 @@ describe('on the range', () => {
     expect(cell()).toBe(WEAPONS.lance.magSize);
     expect(r.weapons.lance.mode).toBe('beam');
     expect(LANCE_LOOK.ball).toBe(false);
+    expect(r.weapons.ammoMode).toBe('BEAM');
   });
 
   describe('the modes', () => {
-    it('right click toggles beam and ball, and the gun and the HUD read it', () => {
-      r.tap('aim');
-      expect(r.weapons.lance.mode).toBe('ball');
-      expect(LANCE_LOOK.ball).toBe(true);
-      expect(r.record.sounds).toContain('lance_mode');
+    it('holding R toggles beam and ball, and the gun and the HUD read it; RMB does not switch', () => {
+      // Right click is now free (reserved for Scope ADS) and must NOT toggle modes.
       r.tap('aim');
       expect(r.weapons.lance.mode).toBe('beam');
       expect(LANCE_LOOK.ball).toBe(false);
+
+      holdR();
+      expect(r.weapons.lance.mode).toBe('ball');
+      expect(LANCE_LOOK.ball).toBe(true);
+      expect(r.weapons.ammoMode).toBe('BALL');
+      expect(r.record.sounds).toContain('lance_mode');
+
+      holdR();
+      expect(r.weapons.lance.mode).toBe('beam');
+      expect(LANCE_LOOK.ball).toBe(false);
+      expect(r.weapons.ammoMode).toBe('BEAM');
       expect(cell()).toBe(WEAPONS.lance.magSize);
     });
 
-    it('right click mid-charge lets the charge go, spends nothing, and toggles', () => {
+    it('tapping R reloads instead of toggling mode', () => {
+      click(); // rail shot spends 3
+      expect(cell()).toBe(WEAPONS.lance.magSize - RAIL.cost);
+      r.tap('reload');
+      expect(r.weapons.reloading).toBe(true);
+      expect(r.weapons.lance.mode).toBe('beam');
+      r.run(WEAPONS.lance.reloadTime + 0.1);
+      expect(cell()).toBe(WEAPONS.lance.magSize);
+    });
+
+    it('holding R mid-charge lets the charge go, spends nothing, and toggles', () => {
       const d = r.enemies.add(0, -8);
       r.input.simulate('fire', true);
       r.run(0.6);
       expect(r.weapons.charge).toBeGreaterThan(0.3);
-      r.input.simulate('aim', true);
+      r.input.simulate('reload', true);
+      r.run(T.modeHold + 0.05);
+      r.input.simulate('reload', false);
       r.run(1 / 60);
-      r.input.simulate('aim', false);
       expect(r.weapons.charge).toBe(0);
       expect(r.weapons.lance.mode).toBe('ball');
       expect(r.record.sounds).toContain('railgun_fizzle');
@@ -781,6 +808,77 @@ describe('on the range', () => {
       expect(line.map(d => railHits(d).length)).toEqual([1, 1, 1, 0]);
       expect(r.record.blasts.length).toBe(3);
       [-5.45, -14.45, -24.45].forEach((z, i) => expect(r.record.blasts[i]!.z).toBeCloseTo(z, 1));
+    });
+  });
+
+  describe('base upgrades: 2s beam and beam+ball combo', () => {
+    it('full-charge sustained beam lasts 2.0 seconds (doubled from 1.0 s) and keeps damaging past 1.5 s', () => {
+      expect(BEAM.seconds).toBe(2);
+      const d = r.enemies.add(0, -10);
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.beaming).toBe(true);
+      r.run(1.5);
+      expect(r.weapons.lance.beaming).toBe(true);
+      const hitsAt15 = burnHits(d).length;
+      expect(hitsAt15).toBeGreaterThanOrEqual(28);
+      r.run(0.45);
+      expect(burnHits(d).length).toBeGreaterThan(hitsAt15);
+      r.run(0.15);
+      expect(r.weapons.lance.beaming).toBe(false);
+    });
+
+    it('rail beam hitting a plasma ball in flight detonates a massive combo explosion far bigger than either alone', () => {
+      const farEnemy = r.enemies.add(8, -14);
+      // Spawn a player plasma ball in flight along the beam line.
+      r.combat.spawnProjectile({
+        origin: new THREE.Vector3(0, 1.5, -14),
+        velocity: new THREE.Vector3(0, 0, -20),
+        kind: 'plasma', team: 'player', damage: 60, source: 'lance',
+        lifetime: 2,
+      });
+      expect(balls().length).toBe(1);
+
+      click();
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(balls().length).toBe(0);
+      expect(r.record.sounds).toContain('lance_combo');
+      // 8 m away is far outside a plasma ball's 2.2 m radius and rail burst's 2.8 m radius, but well inside the 16 m combo!
+      expect(T.combo.radius).toBeGreaterThan(T.giant.blast);
+      expect(T.combo.damage).toBeGreaterThan(T.giant.damage);
+      expect(burstHits(farEnemy).length).toBe(1);
+      expect(burstHits(farEnemy)[0]!.blastKind).toBe('lanceCombo');
+    });
+
+    it('sustained beam hitting a teammate\'s plasma ball on the host triggers the combo; guests never decide combos locally', () => {
+      const farEnemy = r.enemies.add(7, -14);
+      const sentBlasts: string[] = [];
+      const world = { blast: (_at: THREE.Vector3, spec: { kind: string }) => sentBlasts.push(spec.kind) };
+      // Cosmetic plasma ball representing a co-op teammate's ball on the host.
+      r.combat.spawnProjectile({
+        origin: new THREE.Vector3(0, 1.5, -12),
+        velocity: new THREE.Vector3(0, 0, -1),
+        kind: 'plasma', team: 'player', damage: 0, source: 'lance',
+        lifetime: 5, cosmetic: true,
+      });
+      // On a guest, a beam must NOT locally trigger the combo explosion.
+      (r.ctx as unknown as { coop?: { hosting: boolean; world: unknown } }).coop = { hosting: false, world };
+      click();
+      expect(r.weapons.lance.fired.combos).toBe(0);
+      expect(balls().length).toBe(1);
+      expect(burstHits(farEnemy).length).toBe(0);
+      expect(sentBlasts).toEqual([]);
+
+      // On the host, the beam detonates the teammate's flying plasma ball authoritatively and broadcasts lanceCombo.
+      (r.ctx as unknown as { coop?: { hosting: boolean; world: unknown } }).coop = { hosting: true, world };
+      r.run(T.recover + 0.1);
+      hold(FULL_HOLD);
+      expect(r.weapons.lance.fired.combos).toBe(1);
+      expect(balls().length).toBe(0);
+      expect(burstHits(farEnemy).length).toBe(1);
+      expect(burstHits(farEnemy)[0]!.blastKind).toBe('lanceCombo');
+      expect(sentBlasts).toContain('lanceCombo');
+      expect(r.record.sounds).toContain('lance_combo');
+      (r.ctx as unknown as { coop?: unknown }).coop = undefined;
     });
   });
 });

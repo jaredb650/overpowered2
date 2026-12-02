@@ -1,9 +1,10 @@
 /**
- * The Lance. Right click toggles its two modes, and in each a press let go short of a full charge is a tap, a full charge
- * the big shot. Beam mode (the gun glows blue): a tap is the rail shot, through bodies and up to two walls, with a plasma
- * burst at every body it strikes; a full charge is a second of sustained beam down the aim that vaporizes what it touches
- * and sets fire to what lives. Ball mode (green): a tap is a plasma ball; a full charge is a giant slow ball that ends in a
- * plasma blast on whatever it meets, and vaporizes what that kills.
+ * The Lance. Hold R toggles its two modes (tap R reloads), and in each a press let go short of a full charge is a tap, a
+ * full charge the big shot. Beam mode (the gun glows blue): a tap is the rail shot, through bodies and up to two walls, with
+ * a plasma burst at every body it strikes; a full charge is two seconds of sustained beam down the aim that vaporizes what it
+ * touches and sets fire to what lives. Ball mode (green): a tap is a plasma ball; a full charge is a giant slow ball that
+ * ends in a plasma blast on whatever it meets, and vaporizes what that kills. Any Lance beam hitting a flying plasma ball
+ * (yours or a teammate's) triggers a massive combo plasma detonation (host-authoritative in co-op).
  *
  * Four parts. The rules of the charge are plain functions. `PlasmaChain` is the pool the rail shot's bursts wait in.
  * `Lance` is the trigger and the shots, driven by `Weapons` through the few things it needs of it (`LanceHost`), so none of
@@ -20,6 +21,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type LoopOptions, type PlayOptions } from '../core/contracts';
+import { isGuest } from '../core/coop';
 import type {
   AmmoState, EnemyInstance, ExplosionSpec, ProjectileSpec, ProjectileTrail, ShotSpec, StruckList, WeaponModifiers,
 } from '../core/gameplay';
@@ -34,6 +36,7 @@ const T = TUNING.lance;
 const RAIL = T.rail;
 const BEAM = T.beam;
 const GIANT = T.giant;
+const COMBO = T.combo;
 /** The shares of the charge it ticks at, full last. */
 export const MARKS: readonly number[] = [...T.marks, 1];
 const EPS = 1e-6;
@@ -448,6 +451,56 @@ interface Giant {
   readonly dir: THREE.Vector3;
 }
 
+/** Live Lance instances with an active giant ball in flight, so any beam (yours or a teammate's) can detonate it. */
+const ACTIVE_GIANTS = new Set<Lance>();
+const COMBO_V = new THREE.Vector3();
+const COMBO_TILT_A = new THREE.Vector3(0.55, 0.78, 0.3).normalize();
+const COMBO_TILT_B = new THREE.Vector3(-0.6, 0.72, -0.35).normalize();
+const COMBO_CORE = 0xe8ffff;
+const COMBO_TEAL = 0x1effcc;
+
+/**
+ * Original multi-ring + radial arc + post-FX burst for a Lance beam + plasma ball combo detonation.
+ * Called on the host/solo trigger AND on guests when the host broadcasts the `lanceCombo` boom.
+ */
+export function lanceComboFx(ctx: Ctx, at: THREE.Vector3, radius: number): void {
+  const { fx, render, camera, player } = ctx;
+  // Triple-axis expanding emerald/cyan/white shock rings.
+  fx.ring(at, UP, COMBO_TEAL, radius * 2.1);
+  fx.ring(at, COMBO_TILT_A, BOLT, radius * 1.65);
+  fx.ring(at, COMBO_TILT_B, GREEN, radius * 1.45);
+  fx.ring(at, UP, COMBO_CORE, radius * 0.95);
+  // Radial electrical lightning whips discharging out of the collapsed plasma core.
+  for (let i = 0; i < 10; i++) {
+    randomUnit(COMBO_V).multiplyScalar(rand(0.45, 1.05) * radius).add(at);
+    const col = i % 3 === 0 ? COMBO_CORE : i % 3 === 1 ? BOLT : GREEN;
+    fx.arc(at, COMBO_V, col, 0.24, 0.055);
+  }
+  // Secondary emerald-cyan plasma sub-flashes around the core.
+  for (let i = 0; i < 4; i++) {
+    randomUnit(COMBO_V).multiplyScalar(rand(0.2, 0.45) * radius).add(at);
+    COMBO_V.y = Math.max(COMBO_V.y, at.y);
+    fx.explosion(COMBO_V, { radius: radius * 0.26, kind: 'plasmaBurst', scale: 1.35 });
+  }
+  fx.heatShimmer(at, radius * 1.25, 1.15);
+  fx.embers(at, 56, radius * 0.36);
+  render.lights.flash(at, COMBO_TEAL, 65, radius * 3.5, 0.65);
+  const close = clamp(1 - at.distanceTo(player.position) / (radius * 4.5));
+  render.post.flash(COMBO_TEAL, 0.28 + 0.52 * close, 0.45);
+  render.post.chromatic(1.6 * close + 0.3, 0.55);
+  render.post.radialBlur(0.42 * close + 0.08, 0.4);
+  camera.addTrauma(0.32 + 0.68 * close);
+}
+
+/** Co-op guest: silently ends any active giant ball near a host-triggered combo detonation. */
+export function clearGiantNear(at: THREE.Vector3, radius: number): void {
+  const r2 = radius * radius;
+  for (const lance of ACTIVE_GIANTS) {
+    const pos = lance.giantAt;
+    if (pos && pos.distanceToSquared(at) <= r2) lance.clearGiant();
+  }
+}
+
 export class Lance {
   /** 0..1, for the HUD and the viewmodel. */
   level = 0;
@@ -455,8 +508,8 @@ export class Lance {
   stage = -1;
   mode: LanceMode = 'beam';
   readonly chain = new PlasmaChain();
-  /** Shots fired, by kind, and the rail shot's bursts: for tests and the lab. */
-  readonly fired = { balls: 0, rails: 0, beams: 0, giants: 0, bursts: 0 };
+  /** Shots fired, by kind, and the rail shot's bursts & combos: for tests and the lab. */
+  readonly fired = { balls: 0, rails: 0, beams: 0, giants: 0, bursts: 0, combos: 0 };
 
   private holding = false;
   private heldFor = 0;
@@ -498,7 +551,12 @@ export class Lance {
     radius: GIANT.blast, damage: 0, kind: 'plasma', source: DEF.id, team: 'player', selfDamage: GIANT.selfDamage,
     playerPush: GIANT.playerPush, scale: GIANT.scale, shake: GIANT.shake, vaporize: true,
   };
+  private readonly comboBlast: ExplosionSpec = {
+    radius: COMBO.radius, damage: COMBO.damage, kind: 'lanceCombo', source: DEF.id, team: 'player',
+    selfDamage: COMBO.selfDamage, playerPush: COMBO.playerPush, scale: COMBO.scale, shake: COMBO.shake, vaporize: true,
+  };
   private readonly ballBlast: NonNullable<ProjectileSpec['explosion']> = { radius: T.ball.radius, damage: 0, kind: 'plasmaBurst', scale: T.ball.scale };
+  private readonly comboAt = new THREE.Vector3();
   private readonly near = new THREE.Vector3();
   private readonly far = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -670,13 +728,6 @@ export class Lance {
   update(s: LanceSlot, dt: number, held: boolean): void {
     const { input } = this.ctx;
     const h = this.host;
-    // Alt fire toggles the mode, and lets go of a charge on the way, as right click always did.
-    if (input.pressed('aim')) {
-      if (this.charging) this.ctx.audio.play('railgun_fizzle');
-      this.cancel();
-      this.toggle();
-      return;
-    }
     if (!this.holding) {
       if (s.cooldown > 0) return;
       if (!h.canShoot(s)) {
@@ -695,6 +746,19 @@ export class Lance {
     const level = chargeAfter(this.heldFor, chargeCap(s.ammo.mag, this.mode, h.modifiers.bottomlessMag));
     if (level <= 0) return;
     this.charge(level, dt);
+  }
+
+  /** Hold R: toggles beam/ball mode, cancelling any active charge with a fizzle and calling out the new mode. */
+  switchMode(): void {
+    if (this.charging) this.ctx.audio.play('railgun_fizzle');
+    this.cancel();
+    this.toggle();
+    this.ctx.hud.callout?.(this.mode === 'ball' ? 'BALL' : 'BEAM');
+  }
+
+  /** Silently clears an active giant ball (used when a combo detonation consumes it). */
+  clearGiant(): void {
+    this.endGiant();
   }
 
   /** Beam to ball and back. */
@@ -844,7 +908,7 @@ export class Lance {
     this.mode = 'beam';
     LANCE_LOOK.ball = false;
     LANCE_LOOK.beam = 0;
-    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.giants = this.fired.bursts = 0;
+    this.fired.balls = this.fired.rails = this.fired.beams = this.fired.giants = this.fired.bursts = this.fired.combos = 0;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -971,6 +1035,7 @@ export class Lance {
     sw.kills += kills;
 
     this.drawRail(sw.from, this.end, sw.first);
+    this.checkCombo(sw.origin, sw.dir, sw.origin.distanceTo(this.end), COMBO.hitRadius);
     this.chain.load(list, sw.dir, sw.at, RAIL.burst, sw.burstDamage, T.chain.first, T.chain.gap, before);
     const stop = Math.min(HIT_STOP.lanceShot + sw.kills * HIT_STOP.lancePerExtraKill, HIT_STOP.lanceMax);
     if (hit && this.self) combat.feel.stop(stop, true);
@@ -1180,6 +1245,54 @@ export class Lance {
       }
     }
     if (this.self) c.render.post.chromatic(0.25 * power, 0.08);
+    this.checkCombo(eye, dir, reach, BEAM.radius + COMBO.hitRadius);
+  }
+
+  /**
+   * Checks whether the beam segment `[origin, origin + dir * reach]` strikes any flying plasma ball (regular or giant,
+   * yours or a teammate's). In co-op only the host decides combos; guests receive the authoritative `lanceCombo` boom.
+   */
+  private checkCombo(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number): void {
+    if (isGuest(this.ctx) || reach <= 0) return;
+    const projs = this.combat.projectiles;
+    // Regular plasma balls in flight (local or teammates' cosmetic copies on the host).
+    while (projs.comboPlasma(origin, dir, reach, radius, this.comboAt)) {
+      this.triggerCombo(this.comboAt);
+    }
+    // Giant plasma balls in flight (yours or any teammate's).
+    const giantR = radius + GIANT.size * 0.6;
+    const giantR2 = giantR * giantR;
+    for (const lance of ACTIVE_GIANTS) {
+      const pos = lance.giantAt;
+      if (!pos) continue;
+      this.w.subVectors(pos, origin);
+      const t = this.w.dot(dir);
+      if (t < 0 || t > reach) continue;
+      if (this.w.lengthSq() - t * t <= giantR2) {
+        this.comboAt.copy(pos);
+        lance.clearGiant();
+        this.triggerCombo(this.comboAt);
+      }
+    }
+  }
+
+  /** Detonates a beam+ball combo authoritatively (damage + broadcast boom on host/solo) with its original FX and sound. */
+  private triggerCombo(at: THREE.Vector3): void {
+    const combat = this.combat;
+    const prevWatch = combat.watching;
+    // On the host, a guest's beam runs via Watcher under `combat.watching > 0`. Temporarily clear watching so the
+    // host-authoritative combo blast deals real damage and broadcasts the `lanceCombo` boom to every guest.
+    combat.watching = 0;
+    try {
+      this.comboBlast.damage = COMBO.damage * this.host.modifiers.damage;
+      combat.explode(at, this.comboBlast);
+    } finally {
+      combat.watching = prevWatch;
+    }
+    this.fired.combos++;
+    lanceComboFx(this.ctx, at, COMBO.radius);
+    const close = clamp(1 - at.distanceTo(this.ctx.player.position) / (COMBO.radius * 4.5));
+    if (close > 0.05) this.ctx.time.hitStop(0.065 * close);
   }
 
   /** True when the body stands within the beam's radius of the line: tested at its feet, its middle and its head. */
@@ -1353,6 +1466,7 @@ export class Lance {
     // One in the air at a time: a second sets the first off where it is.
     if (g.active) this.detonate(null);
     g.active = true;
+    ACTIVE_GIANTS.add(this);
     g.age = 0;
     g.damage = GIANT.damage * h.modifiers.damage;
     g.dir.copy(this.aim);
@@ -1481,6 +1595,7 @@ export class Lance {
 
   private endGiant(): void {
     this.giant.active = false;
+    ACTIVE_GIANTS.delete(this);
     this.landBy = 0;
     if (this.look) this.look.orb.visible = this.look.halo.visible = false;
     this.giantLoop?.stop(0.1);
