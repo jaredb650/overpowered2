@@ -21,6 +21,7 @@ import { VehicleChatter } from './vehicles';
 import * as THREE from 'three';
 import { OutpostSquad } from '../squad';
 import { RULES } from './lines';
+import { BURN_CONCEPTS } from '../../burnt';
 import { NAME_LIST, NAME_POOLS, NameRoll, callName, poolOf, speakerTag } from './names';
 import { ChatterMemory, SPEAK_RATE, TIER_OF, rowsFor, type ChatterFacts, type Tier } from './rules';
 
@@ -51,11 +52,13 @@ describe('the rule table', () => {
   });
 
   it('holds each tier to what it calls the player and how it talks', () => {
-    for (const r of RULES) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
+    // A burnt man's words (`burnt: true`) are screamed whatever his nerve: "Put it out!" is about the fire, not the player.
+    for (const r of RULES) if (!r.criteria.burnt) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
   });
 
   it('has something for every man to say, whatever his tier', () => {
-    for (const concept of CONCEPTS) {
+    // Only a burnt man says the burn concepts, and only through Comms.burnLine (enemies/burnt.ts).
+    for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c))) {
       for (const tier of TIERS) {
         // A concept only one role says (the rocketeer's "Rocket out!") is checked as that role.
         const rows = rowsFor(concept, 'garrison');

@@ -279,3 +279,36 @@ the manifest; `--dry-run` lists them and touches nothing, `--only <text>` and `-
 
 **Looking at who talks.** `radio.talkLookPoint()` returns the head (eye) position of the player he is answering, from a talk
 answer until 1.5 s after it ends, else `null` (one reused vector, copy it). `controller.ts` turns his head and eyes to it.
+
+## Burn lines (gore overhaul 2, stage 3d; 2026-12-02)
+
+The words a burning or badly burnt soldier still says: the owner's approved script `docs/proposals/burn-lines-script.md`, all 36
+lines, each in both soldier voices, `trooper1` (`.t2`) and `trooper2` (`.t3`): 72 clips, `public/audio/chatter/ch.garrison.burn*.mp3`,
+listed in the chatter `manifest.json` and as rows of `src/enemies/outpost/chatter/lines.json` (criterion `burnt: true`, a `hold`
+field = the longer of the two takes + 0.1 s). How they are used: `docs/notes/audio.md`, "Burning", "Words".
+
+**How the clips were made.** Server run with `--parallel 8` (started with `setsid nohup .../serve.sh --parallel 8`, stopped with
+`pkill -x breeze-server` after), four requests at once, retry on 409. `voice_id` = `trooper1` / `trooper2`, `text` = the line exactly
+as in the script, `instruction` = a short line of context for the group (e.g. "A soldier burning alive, screaming in agony and
+terror", "+ into his radio" on the radio calls) followed by the script's delivery note, `cfg_scale` 2.2 / 2.5 / 2.7 / 2.9 / 2.5
+over five takes a clip (360 takes); the four clips with at most one clean take got five more (20). Raw PCM takes are kept in
+`tools/out/gore2/burn-lines/raw/` (git-ignored).
+
+**How the winner was picked, by measurement (nobody has listened yet).** Every take transcribed with faster-whisper large-v3 (the
+local install at `/opt/wyoming-whisper`, its own Python venv, run on the GPU). Ruled out: words not exactly the script's (case and
+punctuation ignored), any clipped sample, a silence over 0.9 s inside it (1.3 s for lines with "..."), a length outside 0.16 to 0.62
+s a word + 1.6 s. Of the rest: screamed lines (`burnFire`, `burnWP`) the highest on loudness + brightness (spectral centroid) + pitch,
+each scored against all screamed takes; the quiet lines (`burnDown`, `burnLast`) the quietest. The game file is then transcribed again;
+four winners mis-heard after encoding were replaced by their next-best clean take. All 72 game files transcribe to the exact words.
+62 of the 380 takes had wrong words (mostly an added "Ah!", "Oh!" or "is" for "as" in "Log me as lost").
+
+**Encoding.** Trim to 30 ms before the first sound and 100 ms after the last (frames 42 dB under the take's loudest, floor -50 dBFS),
+5 ms fade in and 30 ms fade out, gain to the target by measured loudness (`ebur128`), `alimiter` at -1.5 dBFS, mono 24 kHz
+32 kbit/s MP3 like the rest of the chatter. Targets: screamed -16 LUFS (the owner's burn screams measure -14.3 to -17.8, the trooper
+chatter about -18.2), quiet -20 LUFS (his sobs -20.0 to -24.9). Result: screamed -16.2 to -16.7 LUFS, quiet -19.8 to -20.5, peaks at
+or under -1.2 dBFS, 0.65 to 4.13 s long.
+
+**For the owner:** `tools/out/gore2/burn-lines/listen-trooper1-t2.mp3` and `listen-trooper2-t3.mp3` (all 36 in script order, 0.7 s
+apart) and `tools/out/gore2/burn-lines/takes.md` (the winning take of every clip, why, the takes ruled out, start times in the
+listening files). The scripts are in `tools/out/gore2/burn-lines/work/` (`gen.py`, `score.py`, `pick.py`, `encode.py`, `recheck.py`,
+`retry.py`); `tools/out/` is git-ignored, so they live only on this machine.

@@ -879,6 +879,25 @@ export function moveKitImpact(char: { bones: readonly THREE.Bone[]; rig: RigDef 
   if (mesh) out.copy(impact.point).applyMatrix4(mesh.matrixWorld);
 }
 
+/**
+ * Where a spot on the skin (bind space, as `raySkin` keeps it) is on this screen's copy of the body, carried by the bone it was
+ * struck on as three skins a vertex weighed wholly to that bone. A co-op hit sent without its world point is put here
+ * (net/world/hitWire.ts). Without the skin, the bone's own place. False without the bone.
+ */
+export function skinImpactWorld(mesh: THREE.SkinnedMesh | undefined, bone: THREE.Bone | undefined, index: number, point: THREE.Vector3, out: THREE.Vector3): boolean {
+  if (!bone) return false;
+  bone.updateWorldMatrix(true, false);
+  const inverse = mesh?.skeleton?.boneInverses[index];
+  if (!mesh || !inverse || mesh.skeleton.bones[index] !== bone) {
+    out.setFromMatrixPosition(bone.matrixWorld);
+    return true;
+  }
+  mesh.updateWorldMatrix(true, false);
+  out.copy(point).applyMatrix4(mesh.bindMatrix).applyMatrix4(inverse).applyMatrix4(bone.matrixWorld)
+    .applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
+  return true;
+}
+
 export function kitImpactNormal(
   char: { bones: readonly THREE.Bone[]; rig: RigDef }, bone: number | undefined, impact: SurfaceImpact | undefined, out: THREE.Vector3,
 ): void {

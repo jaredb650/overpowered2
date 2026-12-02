@@ -66,3 +66,32 @@ export function burnVoiceState(e: BurnFacts, outOfFight: boolean): BurnVoiceStat
   if (e.burnt && outOfFight) return 'sob';
   return null;
 }
+
+/**
+ * A burnt man's own words (stage 3d, `docs/proposals/burn-lines-script.md`): Breeze TTS lines in his two soldier voices,
+ * rows of the chatter table (`ch.garrison.burn*`). `burnFire` on fire, `burnWP` on fire with white phosphorus
+ * (`burnKind === 'wp'`), `burnDown` burnt and out of the fight, `burnLast` as he dies.
+ */
+export type BurnConcept = 'burnFire' | 'burnWP' | 'burnDown' | 'burnLast';
+export const BURN_CONCEPTS: ReadonlySet<string> = new Set<BurnConcept>(['burnFire', 'burnWP', 'burnDown', 'burnLast']);
+
+/**
+ * Who says them. The Outpost's comms set `say` (enemies/outpost/comms.ts `burnLine`): the host's rule table picks the
+ * row and sends it to co-op guests as any line. It returns the seconds his voice is busy, or 0 when nothing was said (a
+ * guest, a man with no soldier behind him, no row free): then he screams or sobs instead. audio/burnVoices.ts asks.
+ */
+export const burnSpeech: { say: ((concept: BurnConcept, e: EnemyInstance) => number) | null } = { say: null };
+
+/**
+ * Whether this screen gives a burnt man's words a voice: audio/burnVoices.ts sets it, and the chatter voices (ui/hud/voices.ts)
+ * ask before playing a burn line. True takes or keeps one of the nearest `BURN_VOICE_CAP` slots for `hold` seconds and stops
+ * his scream; false (every slot held by a nearer man) leaves the line as words on the feed, never a fourth voice.
+ */
+export const burnVoiceGate: { admit: ((e: EnemyInstance, concept: string, hold: number) => boolean) | null } = { admit: null };
+
+/** What he says words of now, by what he is burning with and how he is. */
+export function burnConceptFor(e: Pick<EnemyInstance, 'burnKind'>, state: 'scream' | 'sob' | 'death'): BurnConcept {
+  if (state === 'death') return 'burnLast';
+  if (state === 'sob') return 'burnDown';
+  return e.burnKind === 'wp' ? 'burnWP' : 'burnFire';
+}
