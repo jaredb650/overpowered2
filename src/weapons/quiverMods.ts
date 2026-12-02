@@ -148,7 +148,7 @@ export const QUIVER_MODS = {
    * dives on the first enemy it can see inside `look`. `flying` of them at once at most. Under a ceiling with less than
    * `least` m of room it does not loiter: it flies on as a plain missile (as Top attack does).
    */
-  loiter: { height: 20, radius: 9, seconds: 6, look: 46, speed: 30, climb: 1.1, flying: 16, turn: 3.2, least: 5 },
+  loiter: { height: 20, radius: 9, seconds: 6, look: 46, speed: 30, climb: 1.1, flying: 16, turn: 4, least: 5 },
   /**
    * Top attack: it climbs to `height` m over its mark (as high as the ceiling lets it, less `clearance`), and tips over
    * `tip` m out from it to come straight down. Under a ceiling lower than `least` it flies the direct line.

@@ -443,13 +443,14 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
     if (qs.phase === QPHASE.climb) {
       const m = QUIVER_MODS.loiter;
       qs.timer -= dt;
-      _v1.set(qs.anchor.x - p.position.x, qs.climbY - p.position.y, qs.anchor.z - p.position.z);
-      if (_v1.lengthSq() > 1e-4) _v1.normalize();
-      else _v1.copy(UP);
+      // It climbs on the orbit's own heading (a rising turn onto the circle), nose up by how far it still has to go, so it
+      // levels off as it reaches `climbY` instead of arriving nose-up and coasting 8 m over it.
+      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.3, -0.5, 1.6));
       turnToward(p.velocity, _v1, m.turn * 1.4 * dt);
-      // Throttle smoothly down to loiter cruise speed near apex.
+      // Throttle down to loiter cruise speed. The motor has already pushed this frame (`Projectiles.step`), so the brake
+      // takes that push back as well: without it the round flew the climb and the orbit at top speed, twice as high and wide.
       const spd = p.velocity.length();
-      if (spd > m.speed) p.velocity.multiplyScalar(Math.max(m.speed, spd - 28 * dt) / spd);
+      if (spd > m.speed) p.velocity.multiplyScalar(Math.max(m.speed, spd - (28 + p.accel) * dt) / spd);
       if (qs.timer <= 0 || p.position.y >= qs.climbY - 1.5) {
         qs.phase = QPHASE.circle;
         qs.timer = m.seconds;
@@ -475,21 +476,12 @@ export function guideQuiverMissile(ctx: Ctx, p: Projectile, dt: number): boolean
         return true;
       }
       // Circular holding orbit around `anchor` at altitude `climbY` and radius `m.radius`.
-      const dx = p.position.x - qs.anchor.x;
-      const dz = p.position.z - qs.anchor.z;
-      const rad = Math.hypot(dx, dz);
-      const rx = rad > 1e-3 ? dx / rad : 1;
-      const rz = rad > 1e-3 ? dz / rad : 0;
-      // Tangent direction around anchor (+ radial correction to keep orbit radius tight).
-      const tx = -rz * qs.orbitSign;
-      const tz = rx * qs.orbitSign;
-      const radErr = clamp((m.radius - rad) / m.radius, -0.7, 0.7);
-      const altErr = clamp((qs.climbY - p.position.y) * 0.25, -0.5, 0.5);
-      _v1.set(tx + rx * radErr, altErr, tz + rz * radErr).normalize();
+      loiterWant(p, qs, clamp((qs.climbY - p.position.y) * 0.25, -0.5, 0.5));
       turnToward(p.velocity, _v1, m.turn * dt);
       const spd = p.velocity.length();
       if (spd > 1e-3) {
-        const nextSpd = spd + clamp(m.speed - spd, -25 * dt, 25 * dt);
+        // The motor's push this frame is taken back too (see the climb).
+        const nextSpd = spd + clamp(m.speed - spd, -(25 + p.accel) * dt, 25 * dt);
         p.velocity.multiplyScalar(nextSpd / spd);
       }
       return true;
@@ -568,6 +560,27 @@ function findSamTarget(ctx: Ctx, pos: THREE.Vector3, vel: THREE.Vector3): Missil
   _cands.length = 0;
   _near.length = 0;
   return best;
+}
+
+/**
+ * The Loiter orbit's heading into `_v1`: along the circle of `QUIVER_MODS.loiter.radius` round `anchor` (with a pull back
+ * onto it), and `up` of rise for each unit of that. The climb and the circle both steer by it.
+ */
+function loiterWant(p: Projectile, qs: QuiverState, up: number): void {
+  const dx = p.position.x - qs.anchor.x;
+  const dz = p.position.z - qs.anchor.z;
+  const rad = Math.hypot(dx, dz);
+  const rx = rad > 1e-3 ? dx / rad : 1;
+  const rz = rad > 1e-3 ? dz / rad : 0;
+  // Tangent direction around anchor (+ radial correction to keep orbit radius tight).
+  const tx = -rz * qs.orbitSign;
+  const tz = rx * qs.orbitSign;
+  const radius = QUIVER_MODS.loiter.radius;
+  const radErr = clamp((radius - rad) / radius, -0.7, 0.7);
+  _v1.set(tx + rx * radErr, 0, tz + rz * radErr);
+  const flat = _v1.length();
+  _v1.y = up * flat;
+  _v1.normalize();
 }
 
 function findLoiterTarget(ctx: Ctx, pos: THREE.Vector3, range: number): MissileTarget | null {

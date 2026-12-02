@@ -538,3 +538,45 @@ describe('a MIRV split with the projectile pool full', () => {
     expect(children[0]!.z).toBeGreaterThan(-30);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Loiter climb and orbit
+// ---------------------------------------------------------------------------------------------
+
+describe('the Loiter motor climbs and circles as its numbers say', () => {
+  // The motor pushes before the loiter steering throttles (`Projectiles.step`); when the brake did not take that push back
+  // the round flew at top speed (58 m/s) and climbed to about 40 m and circled about 18 m wide.
+  it.each([30, 60, 144])('at %i fps: peak about `height` m over the launch, orbit about `radius` m round the anchor', async (fps) => {
+    const r = await makeRange();
+    const t = TUNING.quiver;
+    const m = QUIVER_MODS.loiter;
+    const y0 = 1.4;
+    r.combat.spawnProjectile({
+      origin: v(0, y0, -1), velocity: v(0, 0, -t.launchSpeed), kind: 'rocket', team: 'player', damage: 110, source: 'quiver',
+      turnRate: t.turnRate, steerDelay: t.steerDelay, accel: t.accel, topSpeed: t.topSpeed, size: 0.6,
+      quiver: round({ motor: MOTOR.loiter }), explosion: { radius: 3.5, damage: 90, kind: 'rocket' },
+    });
+    const p = r.combat.projectiles.active[0]!;
+    expect(p.quiver.phase).toBe(QPHASE.climb);
+    let peak = -Infinity;
+    let circling = 0;
+    let lo = Infinity;
+    let hi = 0;
+    for (let i = 0; i < (m.climb + m.seconds) * fps && p.live && p.quiver.phase !== QPHASE.dive; i++) {
+      r.run(1 / fps, fps);
+      peak = Math.max(peak, p.position.y);
+      if (p.quiver.phase !== QPHASE.circle) continue;
+      circling += 1 / fps;
+      const rad = Math.hypot(p.position.x - p.quiver.anchor.x, p.position.z - p.quiver.anchor.z);
+      lo = Math.min(lo, rad);
+      hi = Math.max(hi, rad);
+    }
+    // It circled the whole hunt (nobody about) and then dove.
+    expect(circling).toBeGreaterThan(m.seconds - 0.2);
+    expect(p.quiver.phase).toBe(QPHASE.dive);
+    expect(peak - y0).toBeGreaterThan(m.height * 0.8);
+    expect(peak - y0).toBeLessThan(m.height * 1.2);
+    expect(lo).toBeGreaterThan(m.radius * 0.8);
+    expect(hi).toBeLessThan(m.radius * 1.2);
+  });
+});
