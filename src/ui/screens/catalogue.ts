@@ -187,6 +187,23 @@ export function gunModSummary(gun: WeaponId, offers: readonly ShopOffer[]): GunM
   };
 }
 
+/**
+ * Short plain count for a gun's rail row on the Mods page: "4 fitted · 9 to buy", "0 fitted · 1 later" (mods still locked
+ * until a later wave are counted apart from the ones you can buy now), "4 fitted · all bought".
+ */
+export function railCounts(sum: Pick<GunModSummary, 'total' | 'fitted' | 'toBuy' | 'locked'>): string {
+  const parts = [`${sum.fitted} fitted`];
+  if (sum.toBuy > 0) parts.push(`${sum.toBuy} to buy`);
+  if (sum.locked > 0) parts.push(`${sum.locked} later`);
+  if (sum.toBuy === 0 && sum.locked === 0) parts.push('all bought');
+  return parts.join(' · ');
+}
+
+/** The guns the Mods rail lists: owned guns that have at least one mod in this contract (owned order kept). */
+export function railGuns(ownedGuns: readonly WeaponId[], offers: readonly ShopOffer[]): WeaponId[] {
+  return ownedGuns.filter(g => gunModSummary(g, offers).total > 0);
+}
+
 /** Owned weapons in canonical `WEAPON_ORDER` (key order), filtered to guns present in `weaponOffers`. */
 export function ownedGunsInOrder(weaponOffers: readonly ShopOffer[]): WeaponId[] {
   const owned = new Set<WeaponId>();

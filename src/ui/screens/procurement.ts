@@ -39,6 +39,8 @@ import {
   groupWeaponsPage,
   gunModSummary,
   ownedGunsInOrder,
+  railCounts,
+  railGuns,
   previewMods,
   replacedMod,
   slotTitle,
@@ -343,12 +345,12 @@ export class ProcurementScreen implements Screen {
     if (r.width > 40 && r.height > 40) {
       // Leave breathing room for the gun title at top and the build chips (1 or 2 rows) at bottom.
       const chipsH = this.cat.chips.getBoundingClientRect().height;
-      const padTop = Math.max(r.height * 0.21, 56);
-      const padBot = Math.max(r.height * 0.16, chipsH + 16);
+      const padTop = Math.max(r.height * 0.16, 60);
+      const padBot = Math.max(r.height * 0.06, chipsH + 14);
       const innerH = Math.max(40, r.height - padTop - padBot);
       const cx = (r.left + r.width / 2) / vw;
       const cy = (r.top + padTop + innerH / 2) / vh;
-      this.stage.setArea({ x: cx, y: cy, w: r.width / vw, h: innerH / vh, spanW: 0.80, spanH: 0.86 });
+      this.stage.setArea({ x: cx, y: cy, w: r.width / vw, h: innerH / vh, spanW: 0.92, spanH: 0.94 });
     } else {
       this.stage.setArea(MODS_STAGE_FALLBACK);
     }
@@ -510,7 +512,8 @@ export class ProcurementScreen implements Screen {
   private refreshMods(follow?: ShopAct, focusLeftGun = false): void {
     const shop = this.shop!;
     const weaponOffers = shop.weaponOffers();
-    this.ownedGuns = ownedGunsInOrder(weaponOffers);
+    // Guns with no mods at all in this contract stay off the rail.
+    this.ownedGuns = railGuns(ownedGunsInOrder(weaponOffers), this.modOffersCache);
     const unownedCount = weaponOffers.filter(o => o.act.kind === 'weapon' && !o.owned).length;
 
     if (follow?.kind === 'mod') {
@@ -552,7 +555,7 @@ export class ProcurementScreen implements Screen {
     for (let gIdx = 0; gIdx < this.ownedGuns.length; gIdx++) {
       const g = this.ownedGuns[gIdx]!;
       const sum = gunModSummary(g, this.modOffersCache);
-      const subText = sum.total === 0 ? 'no mods' : `${sum.fitted} fitted · ${sum.toBuy} to buy`;
+      const subText = railCounts(sum);
       const el = div('pc-gun-row',
         span('pc-ico', markup(weaponIcon(g))),
         div('pc-gun-meta', span('pc-gun-name', INFO[g].name), span('pc-gun-sub', subText)),
@@ -772,7 +775,7 @@ export class ProcurementScreen implements Screen {
 
     this.cat.cardName.set(INFO[gun].name);
     this.cat.cardRole.set(sum.total > 0
-      ? `${sum.fitted} of ${sum.total} mods fitted (${sum.toBuy} to buy). Press → or hover any slot to preview.`
+      ? `${sum.fitted} of ${sum.total} mods fitted${sum.toBuy > 0 ? `, ${sum.toBuy} to buy` : ''}${sum.locked > 0 ? `, ${sum.locked} later` : ''}. Press → or hover any slot to preview.`
       : `Key ${DEFS[gun].slot}. ${INFO[gun].role}`);
     this.renderBars(this.cat.cardStats, DEFS[gun], built);
     this.cat.cardLore.set(INFO[gun].note);
@@ -1178,7 +1181,7 @@ export class ProcurementScreen implements Screen {
     const c = this.card;
     c.name.set(INFO[id].name);
     if (o.owned && fitted.size > 0) {
-      c.role.set(`Key ${DEFS[id].slot} · ${weaponKind(id)} · ${sum.fitted} of ${sum.total} mods fitted (real modded stats below).`);
+      c.role.set(`Key ${DEFS[id].slot} · ${weaponKind(id)} · ${sum.fitted} of ${sum.total} mods fitted. Numbers include your mods.`);
     } else {
       c.role.set(`Key ${DEFS[id].slot}. ${INFO[id].role}`);
     }
@@ -1189,12 +1192,12 @@ export class ProcurementScreen implements Screen {
       if (fitted.size > 0) {
         const fittedNames = MOD_ORDER.filter(m => fitted.has(m)).map(m => span('pc-mtag fit', MODS[m].name));
         c.mods.replaceChildren(
-          span('pc-gun-mods-h', `Fitted (${sum.fitted}/${sum.total} · ${sum.toBuy} more to buy on Mods tab)`),
+          span('pc-gun-mods-h', `Fitted: ${sum.fitted} of ${sum.total}.${sum.toBuy + sum.locked > 0 ? ` ${sum.toBuy + sum.locked} more on the Mods page.` : ''}`),
           div('pc-gun-mods-tags', ...fittedNames),
         );
       } else if (sum.total > 0) {
         c.mods.replaceChildren(
-          span('pc-gun-mods-h', `Stock · ${sum.total} mods across ${sum.slots.length} slot${sum.slots.length === 1 ? '' : 's'} (${sum.toBuy} ready to buy on Mods tab)`),
+          span('pc-gun-mods-h', `Stock · ${sum.total} mods across ${sum.slots.length} slot${sum.slots.length === 1 ? '' : 's'} (${sum.toBuy} ready to buy on the Mods page)`),
           div('pc-gun-mods-tags', ...sum.slots.map(s => span('pc-mtag', `${s.title} (${s.count})`))),
         );
       } else {

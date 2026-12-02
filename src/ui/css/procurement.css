@@ -73,7 +73,7 @@
 .scr-proc.pc-mode-mods .pc-cat-main { display: flex; }
 
 /* Top row: floating gun viewport on left, detail card on right */
-.pc-cat-head { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(29rem, 1fr); gap: 1.5rem; height: 24.5rem; flex: none; }
+.pc-cat-head { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(29rem, 1fr); gap: 1.5rem; flex: 1 1 0; min-height: 24.5rem; max-height: 40rem; }
 .pc-cat-stage { position: relative; height: 100%; pointer-events: none; }
 .pc-cat-gn { position: absolute; left: 0.2rem; top: 0; font: 2.75rem/1 var(--display); color: var(--ink); text-shadow: var(--edge-big); z-index: 2; }
 .pc-cat-gs { position: absolute; left: 0.2rem; top: 3.05rem; font-size: 0.88rem; color: var(--steel); text-shadow: var(--edge); z-index: 2; }
@@ -87,7 +87,7 @@
 
 /* Mod detail card (top right) */
 .pc-cat-card { display: flex; flex-direction: column; padding: 0.95rem 1.2rem 0.8rem; background: rgba(7, 10, 14, 0.82);
-  border-top: 0.22rem solid var(--hot); min-height: 0; }
+  border-top: 0.22rem solid var(--hot); min-height: 0; align-self: start; max-height: 100%; overflow: hidden; }
 .pc-cat-cname { font: 2.35rem/1 var(--display); color: var(--ink); text-shadow: var(--edge); }
 .pc-cat-crole { margin: 0.38rem 0 0.65rem; color: var(--steel); font-size: 0.88rem; line-height: 1.38; }
 .pc-cat-stats { display: flex; flex-direction: column; gap: 0.4rem; }
@@ -95,8 +95,7 @@
 .pc-cat-stats .pc-stat-k { font-size: 0.86rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .pc-cat-stats .pc-stat-v { font-size: 0.9rem; }
 .pc-cat-stats .pc-bar { height: 0.56rem; }
-.pc-cat-clore { margin: 0.55rem 0 0; color: var(--steel); font-size: 0.82rem; font-style: italic; line-height: 1.32;
-  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pc-cat-clore { margin: 0.55rem 0 0; color: var(--steel); font-size: 0.82rem; font-style: italic; line-height: 1.32; margin-bottom: 0.7rem; }
 .pc-cat-buy { margin-top: auto; padding-top: 0.65rem; border-top: 0.0625rem solid rgba(157, 176, 189, 0.22);
   display: flex; align-items: flex-end; justify-content: space-between; gap: 0.8rem; }
 .pc-cat-price { font: 2.6rem/0.92 var(--display); color: var(--amber); }
@@ -109,7 +108,7 @@
 
 /* Slot columns grid */
 .pc-cat-grid { display: grid; grid-template-columns: repeat(var(--pc-cols, 7), minmax(0, 1fr)); gap: 0.7rem;
-  margin-top: 1.15rem; flex: 1 1 auto; min-height: 0; align-content: start; }
+  margin-top: 1.15rem; flex: none; align-content: start; }
 .pc-cat-grid.few { grid-template-columns: repeat(var(--pc-cols, 4), minmax(12rem, 16.5rem)); }
 .pc-cat-empty { padding: 1.4rem 1.6rem; border: 0.0625rem solid #26323d; background: rgba(11, 17, 24, 0.78);
   color: var(--steel); font-size: 1rem; }

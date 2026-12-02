@@ -14,6 +14,8 @@ import {
   groupWeaponsPage,
   gunModSummary,
   previewMods,
+  railCounts,
+  railGuns,
   replacedMod,
   slotViewAngle,
 } from './catalogue';
@@ -141,6 +143,36 @@ describe('buildSlotColumns and fixed ordering', () => {
     expect(summary.owned).toBe(3);
     expect(summary.toBuy + summary.locked + summary.owned).toBe(summary.total);
     expect(summary.minPrice).toBeGreaterThan(0);
+  });
+});
+
+describe('Mods rail counts', () => {
+  it('counts a mod that is locked until a later wave as "later", not as "to buy"', () => {
+    const v = view({ owned: new Set<WeaponId>(['sword']), credits: 5_000, cleared: 0 });
+    const sum = gunModSummary('sword', modOffers(v));
+    expect(sum.total).toBeGreaterThan(0);
+    expect(sum.locked).toBe(sum.total);
+    expect(sum.toBuy).toBe(0);
+    expect(railCounts(sum)).toBe(`0 fitted · ${sum.total} later`);
+  });
+
+  it('shows fitted, to buy and later side by side, and "all bought" when nothing is left', () => {
+    expect(railCounts({ total: 13, fitted: 4, toBuy: 9, locked: 0 })).toBe('4 fitted · 9 to buy');
+    expect(railCounts({ total: 13, fitted: 4, toBuy: 7, locked: 2 })).toBe('4 fitted · 7 to buy · 2 later');
+    expect(railCounts({ total: 3, fitted: 3, toBuy: 0, locked: 0 })).toBe('3 fitted · all bought');
+  });
+
+  it('leaves a gun with no mods at all off the rail', () => {
+    const modless = Object.keys(WEAPONS).filter(id => !MOD_ORDER.some(m => MODS[m].weapon === id)) as WeaponId[];
+    const v = view({ owned: new Set<WeaponId>(['harrow', 'sword', ...modless]), cleared: 0 });
+    const offers = modOffers(v);
+    const owned: WeaponId[] = ['harrow', ...modless, 'sword'];
+    const rail = railGuns(owned, offers);
+    expect(rail).toContain('harrow');
+    expect(rail).toContain('sword');
+    for (const g of modless) expect(rail).not.toContain(g);
+    // Owned order is kept.
+    expect(rail.indexOf('harrow')).toBeLessThan(rail.indexOf('sword'));
   });
 });
 

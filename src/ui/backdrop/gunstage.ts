@@ -35,6 +35,8 @@ const DEFAULT_AREA: StageArea = { x: 0.65, y: 0.34, w: 0.68, h: 0.56 };
 const FOV = 26;
 /** Share of the area's width the gun spans when framed. */
 const SPAN_W = 0.64;
+/** Extra margin kept around the measured build so lens perspective and the slot-view tilt never touch the area edge. */
+const FIT_MARGIN = 1.04;
 /** Upper bound on the share of the area's height so tall guns and akimbo twins never clip into text. */
 const SPAN_H = 0.78;
 /** Exponential ease speed (1/s) when turning toward a hovered slot's viewing angle. */
@@ -69,6 +71,35 @@ function visibleBounds(root: THREE.Object3D): THREE.Box3 {
   return box;
 }
 
+/** Half extents of the visible meshes under `root`, measured in `frame`'s local space, about `frame`'s origin. */
+function visibleHalfExtents(root: THREE.Object3D, frame: THREE.Object3D): THREE.Vector3 {
+  frame.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+  const m = new THREE.Matrix4();
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  const walk = (obj: THREE.Object3D) => {
+    if (!obj.visible) return;
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      if (mesh.geometry.boundingBox) {
+        m.multiplyMatrices(inv, mesh.matrixWorld);
+        tmp.copy(mesh.geometry.boundingBox).applyMatrix4(m);
+        box.union(tmp);
+      }
+    }
+    for (const child of obj.children) walk(child);
+  };
+  walk(root);
+  if (box.isEmpty()) return new THREE.Vector3();
+  return new THREE.Vector3(
+    Math.max(Math.abs(box.min.x), Math.abs(box.max.x)),
+    Math.max(Math.abs(box.min.y), Math.abs(box.max.y)),
+    Math.max(Math.abs(box.min.z), Math.abs(box.max.z)),
+  );
+}
+
 export class GunStage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.01, 50);
@@ -82,8 +113,6 @@ export class GunStage {
   private on = false;
   /** Akimbo is in the set shown: a second gun lies under the first (`twin`). */
   private twinOn = false;
-  /** Riot shield is in the set shown: slightly wider framing so the shield stays inside the area. */
-  private shieldOn = false;
   /** Current turntable yaw (offset from side-on `-PI/2`) and pitch (positive tilts top toward camera). Roll is always 0. */
   private yaw = 0;
   private pitch = 0.14;
@@ -92,6 +121,11 @@ export class GunStage {
   private targetPose: GunPose | null = null;
   private lastW = 0;
   private lastH = 0;
+  /** Camera distance now and where it is easing to (a hovered mod can add parts, e.g. a long magazine, that change the fit). */
+  private dist = 4;
+  private distTarget = 4;
+  /** Half extents of the build shown, in the turntable's own space (what `frame` fits). */
+  private fit = new THREE.Vector3(0.2, 0.08, 0.2);
 
   constructor(private readonly ctx: Ctx) {
     this.setBackdrop();
@@ -154,10 +188,8 @@ export class GunStage {
   show(id: WeaponId, mods: ReadonlySet<ModId>): void {
     const def = this.defs()[id];
     if (!def) return;
-    const prevTwin = this.twinOn;
-    const prevShield = this.shieldOn;
+    const prevShown = this.shown;
     this.twinOn = mods.has(`${id}Akimbo` as ModId);
-    this.shieldOn = mods.has(`${id}Shield` as ModId);
     const c = this.clone(id, def);
     if (this.shown !== id) {
       this.turntable.clear();
@@ -168,12 +200,12 @@ export class GunStage {
         this.yaw = 0;
         this.pitch = 0.14;
       }
-      this.frame(c);
-    } else if (prevTwin !== this.twinOn || prevShield !== this.shieldOn) {
-      this.frame(c);
     }
     dressModel(c.root, def, mods);
     this.twin();
+    // Fit the build as dressed (long magazines, shields, a twin gun), not the stock gun, so nothing runs out of its area.
+    this.fit.copy(visibleHalfExtents(c.root, this.turntable));
+    this.frame(c, this.shown !== prevShown);
   }
 
   update(dt: number): void {
@@ -191,6 +223,11 @@ export class GunStage {
       this.pitch += (driftPitch - this.pitch) * Math.min(1, k * 0.6);
     }
     this.twin();
+    if (Math.abs(this.dist - this.distTarget) > 1e-4) {
+      this.dist += (this.distTarget - this.dist) * k;
+      this.camera.position.set(0, 0, this.dist);
+      this.camera.lookAt(0, 0, 0);
+    }
     // Side on, muzzle to the right, tilted purely toward/away from viewer; never roll or twist.
     this.turntable.rotation.x = this.pitch;
     this.turntable.rotation.y = -Math.PI / 2 + this.yaw;
@@ -261,18 +298,27 @@ export class GunStage {
     return out;
   }
 
-  /** Frames the gun so it spans ~60% of its area without clipping vertically. */
-  private frame(c: CachedGun): void {
+  /**
+   * Frames the build as dressed (`this.fit`) inside its area: `spanW`/`spanH` of the area's width/height at most, with room for
+   * the nearest face (perspective) and for the slot-view tilt. `snap` jumps the camera there; otherwise `update` eases it.
+   */
+  private frame(_c: CachedGun, snap = true): void {
     this.aspect();
     const halfH = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     const halfW = halfH * this.camera.aspect;
-    const scale = this.twinOn || this.shieldOn ? 1.18 : 1;
     const spanW = this.area.spanW ?? SPAN_W;
     const spanH = this.area.spanH ?? SPAN_H;
-    const distW = (c.length * scale / 2) / (halfW * this.area.w * spanW);
-    const distH = (c.height * scale / 2) / (halfH * this.area.h * spanH);
-    const dist = Math.max(distW, distH);
-    this.camera.position.set(0, 0, dist);
+    const f = this.fit;
+    const halfLen = Math.max(f.x, f.z, 0.04);
+    const depth = Math.min(f.x, f.z);
+    // Turning (drift reaches ~0.34 rad of yaw) swings some depth sideways the same way.
+    // The tallest tilt a slot view uses is ~0.35 rad: part of the gun's depth then stands up on screen.
+    const halfUp = (f.y + depth * 0.35) * FIT_MARGIN;
+    const distW = ((halfLen + depth * 0.34) * FIT_MARGIN) / (halfW * this.area.w * spanW);
+    const distH = halfUp / (halfH * this.area.h * spanH);
+    this.distTarget = Math.max(distW, distH) + depth;
+    if (snap) this.dist = this.distTarget;
+    this.camera.position.set(0, 0, this.dist);
     this.camera.lookAt(0, 0, 0);
   }
 

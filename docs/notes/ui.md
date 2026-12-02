@@ -61,9 +61,9 @@ Endless War) and Outpost Defense's shops (`screens/shop.ts`).
   Explosives, Heavy, Special, Melee); their card lists their mod slots and mod count (`"N mods across M slots"`). Selling stays where it
   is. Enter on an owned gun with mods jumps straight to its Mods catalogue.
 - **Procurement Mods page — slot catalogue** (`buildSlotColumns` in `screens/catalogue.ts`). Built from `MODS`, `ModDef.slot` and shop
-  offers, never hard-coded. Left column lists **only guns you own** with weapon icons (`icons.ts`) and `"N fitted · M to buy"`. Right
+  offers, never hard-coded. Left column lists **only guns you own that have at least one mod in this contract** (`railGuns`; the Satchel, melee tools and the like stay off) with weapon icons (`icons.ts`) and `railCounts`: `"4 fitted · 9 to buy"`, and a mod still locked until a later wave is counted apart as `"· 2 later"` (`"0 fitted · 1 later"` for the Sword; `"all bought"` when nothing is left). Right
   side shows one column per slot the selected gun uses (`"SIGHT · one of these"`) plus `"Always on · all of these stack"` for mods with
-  no slot, wrapping onto two rows if a gun has more than seven columns so even 16-mod guns fit with no page scroll. Inside each slot the
+  no slot, wrapping onto two rows if a gun has more than seven columns so even 16-mod guns fit with no page scroll. The top row (floating gun left, mod card right, `.pc-cat-head`) takes **all the height the slot grid leaves** (at least 24.5 rem, at most 40 rem; about 40 rem tall at 1440x900 for the Quiver's four-deep columns, which still end 85 px above the key legend), so the gun gets the empty space under the grid rather than a fixed box. The card keeps its own height and shows the mod's description in full (no line clamp). Inside each slot the
   order is **fixed** (price ascending, then name) so tiles never jump after a purchase. Tile states: green edge + `Fitted`, `Bought ·
   fitting is free`, amber price, red price + `Need N more`, lock + `After wave N · price`, and a dashed `"comes off"` outline on the
   fitted mod that the hovered mod would replace.
@@ -73,8 +73,12 @@ Endless War) and Outpost Defense's shops (`screens/shop.ts`).
   off (struck through), `+ new`, fitted mods, and empty slots (`Barrel: stock`). Stat bars compare the build now against the build after
   Enter: green for gains, **red for losses**, showing changed stats or a one-line plain description when a mod moves no shown bar. The
   action line and `ConfirmBox` note say which fitted mod comes off. A mod taken off stays bought and refits free. `GunStage` frames the
-  floating gun from visible stock bounds to span ~64 % of its showcase area, eases pitch/yaw (never rolling) to show the hovered slot,
-  and otherwise gently drifts.
+  floating gun from the **build as dressed** (`visibleHalfExtents` of what is visible after `dressModel`: a long magazine, a shield or a
+  twin gun count, so no gun runs into the chips or title), with room for the slot-view tilt and the nearest face's perspective. On
+  the Mods page it may span 92 % of the box's width and 94 % of its height (`spanW`/`spanH` from `syncStageArea`; 64 %/78 % elsewhere).
+  The camera distance eases when a hovered mod changes the fit and snaps on a gun change. It eases pitch/yaw (never rolling) to show
+  the hovered slot, and otherwise gently drifts. `tools/scripts/shop-catalogue.mjs` measures the projected gun against its box for
+  every tile of five guns (`SHOP_STEP=sweep`).
 - **Keys in Procurement.** `Tab` switches pages (Weapons, Mods, Implants). On Mods, `[` and `]` change gun, Up/Down move within a slot,
   Left/Right move between slots (Left from the first slot moves to the gun list), Enter acts, and **Esc leaves the shop in one press**.
 - **Implants page and Outpost Defense order** (`screens/order.ts`, tested in `order.test.ts`). Procurement's Implants page (untouched
