@@ -675,7 +675,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverTandem: {
     price: 1700, wave: 10,
-    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and whatever was standing behind the armour is consulted as well. Small blast. Plates, hulls and senior management are not considered obstacles.',
+    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and any armoured tank or APC it meets directly is concluded in one. Small blast. Plates, hulls and senior management are not considered obstacles.',
   },
   quiverFuse: {
     price: 1600, wave: 10,
@@ -691,15 +691,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverMicro: {
     price: 2100, wave: 12,
-    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. Too small for a MIRV bus, and there is nothing to hold an overcharge on.',
+    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. With a MIRV bus each one divides into tiny sparkling nano rockets; with Overcharge, holding the trigger heats the stream up to full output.',
   },
   quiverSam: {
     price: 2200, wave: 10,
-    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. It is one missile, so the MIRV bus and both helix charges stand down while it is fitted.',
+    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. Accepts every other Quiver slot: top-attacks ground armour, splits into mini-SAM interceptors with MIRV, orbits on combat air patrol with Loiter, and fires heavy flak or breaching shots with Air burst or Braid.',
   },
   quiverMirv: {
     price: 2600, wave: 14,
-    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three, which spread out and then agree on the same target a moment apart. Whatever warhead is fitted, every child carries its own. The Council calls this delegation.',
+    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three (five overcharged), which spread out and then agree on the same target a moment apart; on a Micro pod they divide into tiny sparkling nano rockets, and on a SAM into multi-target mini-SAM interceptors. The Council calls this delegation.',
   },
   quiverWide: {
     price: 800, wave: 8,
@@ -719,11 +719,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverTop: {
     price: 1500, wave: 10,
-    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Indoors they take the direct route like everyone else.',
+    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Also climbs for ground armour when fitted with a SAM, while leaving aircraft to direct lead pursuit. Indoors they take the direct route like everyone else.',
   },
   quiverOvercharge: {
     price: 1800, wave: 13,
-    lore: 'An overcharge trigger. Keep holding after the locks and the warheads charge for a little over a second: more bomblets, more darts, a longer jet, a longer ride, more children, or simply a larger apology.',
+    lore: 'An overcharge trigger. Keep holding after the locks (or hold fire on a Micro pod) and the warheads charge for a little over a second: more bomblets, more darts, faster micro cadence, a longer jet, a longer ride, more children, or simply a larger apology.',
   },
   quiverBraid: {
     price: 1500, wave: 9,
