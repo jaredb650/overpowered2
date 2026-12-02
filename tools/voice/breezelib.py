@@ -14,6 +14,7 @@ import random
 import re
 import subprocess
 import time
+import http.client
 import urllib.error
 import urllib.request
 import uuid
@@ -51,7 +52,7 @@ def speak(text, port=8080, voice_id=None, instruction=None, cfg=None, seed=None,
                 time.sleep(0.2 + random.random() * 0.8)
                 continue
             raise
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, OSError) as e:
             last = e
             time.sleep(min(10.0, 1.0 + attempt))
     raise RuntimeError(f'breeze server gave up: {last}')
@@ -123,6 +124,8 @@ class Stt:
 
 def lufs(x, sr=SR):
     """Integrated loudness (ebur128) and sample peak in dBFS of a float array."""
+    if 0 < len(x) < int(1.5 * sr):  # ebur128 cannot measure under 0.4 s ("Up." read -70 LUFS): repeat the take, same loudness
+        x = np.tile(x, int(np.ceil(1.5 * sr / len(x))))
     p = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af',
                         'ebur128=peak=true', '-f', 'null', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
     e = p.stderr.decode('utf8', 'replace')
@@ -178,15 +181,19 @@ def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84):
     part = path + '.part'  # written whole, then moved into place: a stopped run never leaves half a clip that a resume would trust
     seg.astype('<f4').tofile(tmp)
     try:
-        for attempt in range(2):
+        for attempt in range(4):
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', tmp, '-af',
-                            f'volume={gain:.2f}dB,alimiter=limit={limit}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
+                            f'volume={gain:.2f}dB,alimiter=limit={limit:.3f}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
                             '-c:a', 'libmp3lame', '-b:a', bitrate, '-f', 'mp3', part], check=True)
             m = measure(part)
-            if attempt == 0 and abs(m['lufs'] - target_lufs) > 0.25:
+            redo = False
+            if m['peak'] > -1.0 and attempt < 3:  # the MP3 coder overshoots the limiter: pull the ceiling down
+                limit *= 0.9
+                redo = True
+            elif abs(m['lufs'] - target_lufs) > 0.25 and attempt < 3:
                 gain += target_lufs - m['lufs']
-                continue
-            break
+                redo = True
+            if not redo: break
         os.replace(part, path)
     finally:
         for f in (tmp, part):

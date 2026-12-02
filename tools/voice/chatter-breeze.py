@@ -186,6 +186,7 @@ def letters(t):
     for w in bl.words(t):
         w = SPELL.get(w, w)
         if INTERJ.match(w): continue
+        w = re.sub(r"'s$", '', w)  # "he's switched" is heard "he switched"
         out.append(re.sub(r"[^a-z0-9]", '', w))
     return ''.join(out)
 
