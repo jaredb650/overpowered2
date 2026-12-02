@@ -18,6 +18,8 @@ export interface Ask {
   what: string;
   /** Its price, already formatted. */
   price: string;
+  /** Optional plain-text notice under the price, such as which fitted mod comes off. */
+  note?: string;
   yes(): void;
   /** Runs on Esc, Cancel or a click outside. */
   no?(): void;
@@ -27,6 +29,7 @@ export class ConfirmBox {
   readonly el: HTMLElement;
   private readonly text: HTMLElement;
   private readonly price: HTMLElement;
+  private readonly noteEl: HTMLElement;
   private readonly small: HTMLElement;
   private current: Ask | null = null;
   private asked = 0;
@@ -34,6 +37,8 @@ export class ConfirmBox {
   constructor(private readonly sound: (id: string) => void = () => undefined) {
     this.text = span('cf-q');
     this.price = span('cf-price');
+    this.noteEl = span('cf-note');
+    this.noteEl.style.display = 'none';
     this.small = span('cf-small');
     const yesBtn = h('button', 'cf-btn cf-yes', 'Buy');
     yesBtn.type = 'button';
@@ -41,7 +46,7 @@ export class ConfirmBox {
     noBtn.type = 'button';
     yesBtn.addEventListener('click', e => { e.stopPropagation(); this.answer(true); });
     noBtn.addEventListener('click', e => { e.stopPropagation(); this.answer(false); });
-    const box = div('cf-box', span('cf-form', 'Form 7742-C · Confirmation of intent'), this.text, this.price, this.small,
+    const box = div('cf-box', span('cf-form', 'Form 7742-C · Confirmation of intent'), this.text, this.price, this.noteEl, this.small,
       div('cf-btns', noBtn, span('cf-keys', 'Enter: buy · Esc: cancel'), yesBtn));
     box.addEventListener('click', e => e.stopPropagation());
     this.el = div('cf', box);
@@ -67,6 +72,8 @@ export class ConfirmBox {
     this.current = a;
     this.text.textContent = `Are you sure you'd like to buy ${a.what}?`;
     this.price.textContent = a.price;
+    this.noteEl.textContent = a.note ?? '';
+    this.noteEl.style.display = a.note ? '' : 'none';
     this.small.textContent = FINE_PRINT[this.asked++ % FINE_PRINT.length]!;
     this.el.style.display = '';
   }

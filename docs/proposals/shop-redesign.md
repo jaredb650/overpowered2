@@ -3,9 +3,19 @@
 Owner's words (2026-12-02): the shop is "too listy". Hovering a mod shows the gun with that mod alone, not stacked on what is
 fitted. The mods are not organized. Asked for design paths and a plan for all the shop menus: weapons, mods, implants and the rest.
 
-This is a proposal. Nothing in `src/` has changed. Mockups are static pages in `docs/proposals/shop-redesign/` (open them in a
-browser; they fetch nothing). They use the game's fonts, colours, real item names, prices and wave locks, and renders of the real gun
-and body models.
+This proposal was adopted in part on 2026-12-02 (see Decisions below). Mockups are static pages in `docs/proposals/shop-redesign/`
+(open them in a browser; they fetch nothing). They use the game's fonts, colours, real item names, prices and wave locks, and renders
+of the real gun and body models.
+
+## Decisions (2026-12-02)
+
+- **Path B, slot catalogue**, chosen for Procurement's Mods page because it is faster to use, alongside stage 1 (stacked preview, red/green bars, replacement notices, larger gun angled to the hovered slot) and stage 3 (Weapons page grouped with owned guns first and real modded numbers).
+- **Implants page and brain chips left untouched** while the implant system is being redesigned.
+- **Outpost Defense shops and loadout (`shop.ts`, `loadout.ts`), starter screen, and Frame tab left untouched** for later.
+- **No garage look:** keep the floating gun on the dark studio backdrop (`src/ui/backdrop/gunstage.ts`), not the Frame garage style.
+- **Mods page lists only guns you own.** Unowned guns list their slots and mod count on their card on the Weapons page; their mods cannot be bought until you own the gun.
+- **Fixed order inside each slot** (price ascending, then name) so nothing jumps after a purchase.
+- **Keys:** `[` and `]` change gun, `Tab` changes page, Up/Down move within a slot, Left/Right move between slots (Left from the first slot goes to the gun list), Enter acts, **Esc still leaves the shop in one press**, hover selects like arrow keys, and every purchase still asks first. The page keeps the name **Mods**.
 
 ## 1. What exists
 
