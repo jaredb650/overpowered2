@@ -105,6 +105,7 @@ function backBlast(o: Outpost, gunner: Soldier): void {
   const e = gunner.e;
   const fx = Math.sin(e.yaw);
   const fz = Math.cos(e.yaw);
+  let told = false;
   for (const m of o.soldiers) {
     if (m === gunner || !m.fighting || m.squad.directed) continue;
     const dx = m.e.position.x - e.position.x;
@@ -112,6 +113,11 @@ function backBlast(o: Outpost, gunner: Soldier): void {
     const back = -(dx * fx + dz * fz);
     const side = dx * -fz + dz * fx;
     if (back <= 0 || back > BLAST_BACK || Math.abs(side) > BLAST_SIDE) continue;
+    // "Watch the back blast, you nearly cooked me!" (chatter/conversations.ts): the first man caught behind him says it.
+    if (!told && o.comms?.talk) {
+      o.comms.talk.backBlast(gunner, m);
+      told = true;
+    }
     // Out to whichever side he is already leaning to.
     const out = side >= 0 ? 1 : -1;
     _dest.set(m.e.position.x + -fz * out * (BLAST_SIDE + 1), m.e.position.y, m.e.position.z + fx * out * (BLAST_SIDE + 1));

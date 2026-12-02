@@ -144,6 +144,8 @@ interface Bang {
   at: number;
   position: THREE.Vector3;
   live: boolean;
+  /** Who threw it, for "Who threw that?" when it dazes his own men (chatter/conversations.ts). */
+  by: Soldier | null;
 }
 
 interface StealthImpactPayload {
@@ -240,7 +242,7 @@ export class Outpost {
   private readonly radioOrigin = new THREE.Vector3();
   private readonly fleePlacesBuf: THREE.Vector3[] = [];
   private readonly bangs: Bang[] = [
-    { at: 0, position: new THREE.Vector3(), live: false }, { at: 0, position: new THREE.Vector3(), live: false }, { at: 0, position: new THREE.Vector3(), live: false },
+    { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null },
   ];
 
   constructor(readonly w: AiWorld, private readonly manager: EnemyManager) {
@@ -914,6 +916,8 @@ export class Outpost {
     this.soldiers.splice(i, 1);
     if (s.surrendered) this.prisoners--;
     if (s.spot) s.spot.claimedBy = 0;
+    // Killed mid-rescue, or later the man who saved someone or was saved: said before the links go (chatter/conversations.ts).
+    this.comms.talk.detached(s);
     if (s.patient) s.patient.rescuer = null;
     if (s.rescuer) s.rescuer.patient = null;
     this.captives.gone(s);
@@ -1700,8 +1704,9 @@ export class Outpost {
       if (!best) continue;
       best.patient = hurt;
       hurt.rescuer = best;
-      this.comms.say('rescue', best);
-      if (now - hurt.calledAt < CALLED_FOR) this.sendEscort(best, hurt);
+      const escort = now - hurt.calledAt < CALLED_FOR ? this.sendEscort(best, hurt) : null;
+      // The rescue as a conversation: "Hang on, I've got you." -> "Hurry." (or "Don't! He's waiting for you!") -> the escort.
+      if (!this.comms.talk.rescue('go', best, hurt, escort)) this.comms.say('rescue', best);
     }
   }
 
@@ -1709,23 +1714,26 @@ export class Outpost {
     return s.fighting && !s.patient && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
-  /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. */
-  private sendEscort(rescuer: Soldier, hurt: Soldier): void {
-    if (rescuer.squad.directed) return;
+  /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */
+  private sendEscort(rescuer: Soldier, hurt: Soldier): Soldier | null {
+    if (rescuer.squad.directed) return null;
     let sent = 0;
+    let first: Soldier | null = null;
     for (const s of rescuer.squad.members) {
-      if (sent >= WoundTuning.baitEscort) return;
+      if (sent >= WoundTuning.baitEscort) return first;
       if (s === rescuer || s.squad.directed || !this.canHelp(s)) continue;
       this.order(s, hurt.e.position, null, 2, sent * 0.4, 1);
+      first ??= s;
       sent++;
     }
+    return first;
   }
 
   // -------------------------------------------------------------------------------------------
   // Flashbangs
   // -------------------------------------------------------------------------------------------
 
-  flashbang(at: THREE.Vector3, fuse: number): void {
+  flashbang(at: THREE.Vector3, fuse: number, by: Soldier | null = null): void {
     let b = null;
     for (let i = 0; i < this.bangs.length; i++) {
       if (!this.bangs[i]!.live) {
@@ -1736,6 +1744,7 @@ export class Outpost {
     if (!b) return;
     b.live = true;
     b.at = this.w.now + fuse;
+    b.by = by;
     b.position.copy(at);
     // Co-op host: it goes off on every screen, and each player's own eyes decide how blind they go.
     this.w.ctx.coop?.world?.warnings.bang(at, fuse);
@@ -1750,9 +1759,16 @@ export class Outpost {
       ctx.render.lights.flash(b.position, 0xffffff, 18, 12, 0.25);
       _b.copy(b.position);
       _b.y += 0.6;
+      let first: Soldier | null = null;
       for (const s of this.soldiers) {
-        if (s.fighting && s.e.position.distanceToSquared(_b) < FLASH_FRIENDLY * FLASH_FRIENDLY) s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, now + 1.5);
+        if (s.fighting && s.e.position.distanceToSquared(_b) < FLASH_FRIENDLY * FLASH_FRIENDLY) {
+          s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, now + 1.5);
+          if (s !== b.by) first ??= s;
+        }
       }
+      // His own men dazed by his own flash: "Who threw that?" -> "...The enemy did."
+      if (first) this.comms.talk.flashed(b.by, first);
+      b.by = null;
       // Co-op: the opening is the blinded player's. The host's own eyes here; a guest says when it was theirs (`told`, 'blind').
       if (this.suppression.flash(_b)) this.seizeOpening('opening', BLIND_OPENING, { blind: true }, this.own());
     }

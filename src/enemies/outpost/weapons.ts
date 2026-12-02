@@ -400,8 +400,10 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
     explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1 },
   });
   w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
-  if (flash) o.flashbang(_target, fuse);
+  if (flash) o.flashbang(_target, fuse, s);
   else w.telegraphs.zone(_target, FRAG_RADIUS, fuse);
+  // Who threw it, where and when, for own goals and friendly fire (chatter/conversations.ts).
+  o.comms.talk.thrown(s, _target, fuse, flash);
 }
 
 const grenade: AttackDef = {
@@ -446,6 +448,9 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });
   w.telegraphs.zone(_muzzle, FRAG_RADIUS, LAST_FUSE);
+  // Dropped on purpose: his own death by it is no joke, but a friend's is still on him.
+  const s = soldierOf(e);
+  if (s) s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true);
 }
 
 /** Riot officers still bash. It is the one melee a soldier does on purpose, and it needs the shield. */

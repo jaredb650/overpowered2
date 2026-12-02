@@ -29,7 +29,7 @@ import type { EnemyInstance } from '../../core/gameplay';
 import { pickBurnRow } from './chatter/burnRows';
 import { CONDITION_FLAGS, conceptOpen, conditionOf, type SpeakerCondition } from './chatter/condition';
 import { personalityOf } from './chatter/personality';
-import { tickStates } from './chatter/states';
+import { Conversations } from './chatter/conversations';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
@@ -199,10 +199,11 @@ export class Comms {
   private readonly burnLastRow = new Map<number, number>();
   /** Burnt men just killed, by uid: who they were, for their last words. */
   private readonly lastWords = new Map<number, { at: number; who: BurnSpeaker }>();
-  /** When the speakers' conditions are next read (chatter/states.ts). */
-  private statesAt = 0;
+  /** Squad chatter 2, part B: the conversations (chatter/conversations.ts). */
+  readonly talk: Conversations;
 
   constructor(private readonly w: AiWorld) {
+    this.talk = new Conversations(this, w);
     const events = w.ctx.events;
     events.on('enemy:killed', k => {
       // His soldier leaves the roster a frame later: keep what his last words need.
@@ -229,7 +230,7 @@ export class Comms {
     this.burnTalks.clear();
     this.burnLastRow.clear();
     this.lastWords.clear();
-    this.statesAt = 0;
+    this.talk.reset();
   }
 
   /**
@@ -290,11 +291,7 @@ export class Comms {
   /** Lines that waited for their turn, looked up again now it has come. */
   update(): void {
     const now = this.w.now;
-    const o = this.w.enemies.outpost;
-    if (o && !this.deaf && Array.isArray(o.soldiers) && now >= this.statesAt) {
-      this.statesAt = now + 0.25;
-      tickStates(o, this, now);
-    }
+    this.talk.update();
     for (let i = this.timers.length - 1; i >= 0; i--) {
       const t = this.timers[i]!;
       if (now < t.at) continue;
@@ -444,8 +441,10 @@ export class Comms {
     // His recorded voice says it, when it can; the synth grunt only stands in where there is no take.
     if (s && kind !== 'dying' && !resolvedClip) shout(s.e, w, rule.channel === 'scream' ? 'vox_scream' : s.e.def.voice.attack, 0.45);
     if (s) s.spokeAt = now;
+    // A conversation may take the answer over ("Reloading!" -> "Again?"), or start from what was just said (chatter/conversations.ts).
+    const taken = s ? this.talk.said(kind, s, until) : false;
     const answer = CHAIN[kind];
-    const by = s && answer ? this.answerer(s, answer) : null;
+    const by = s && answer && !taken ? this.answerer(s, answer) : null;
     if (by) this.queue(answer!, by, null, null, until + 0.1, until + 0.1, true);
     const net = NET_CHAIN[kind];
     const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad) : null;

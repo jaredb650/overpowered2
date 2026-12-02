@@ -435,6 +435,7 @@ const flee: Behaviour = {
 
 function beginTreatment(e: Enemy, w: AiWorld, s: Soldier): void {
   s.aidStage = 'treat';
+  if (s.patient) w.enemies.outpost?.comms.talk.rescue('treat', s, s.patient);
   s.aidUntil = w.now + (s.role === 'medic' ? MEDIC_TREAT_SECONDS : TREAT_SECONDS);
   e.mode = 'hold';
   e.face = 'lock';
@@ -493,6 +494,8 @@ const aid: Behaviour = {
         e.face = 'lock';
         e.pace = paceFor(e, DRAG_SPEED);
         pose(e, 'drag');
+        // "Moving you. This'll hurt." -> a yelp (chatter/conversations.ts).
+        o.comms.talk.rescue('drag', s, patient);
       } else beginTreatment(e, w, s);
     } else if (s.aidStage === 'drag') {
       lookAt(e, patient.e.position, dt);
@@ -500,6 +503,8 @@ const aid: Behaviour = {
       if (walkRoute(e, s, w)) beginTreatment(e, w, s);
     } else if (w.now >= s.aidUntil) {
       o.wounds.revive(patient, patient.e.maxHealth * REVIVE_HEALTH);
+      // Back up: "You're good. Up." -> "I owe you one." Or patched but he cannot stand: "You're gonna be fine." -> "Don't lie to me."
+      o.comms.talk.rescue(patient.downed ? 'stable' : 'up', s, patient);
       patient.rescuer = null;
       s.patient = null;
     } else lookAt(e, patient.e.position, dt);

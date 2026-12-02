@@ -31,7 +31,8 @@ export function tickStates(o: Outpost, comms: Comms, now: number): void {
     const bit = BIT[cond];
     const was = s.chatCond;
     s.chatCond = bit;
-    if (was === 0 || was === bit) {
+    // A man in the middle of a conversation answers in it ("...What?"), not with a line of his own about his head.
+    if (was === 0 || was === bit || comms.talk.busy(s.squad)) {
       recruit(o, comms, s, cond === 'captive', now);
       continue;
     }
