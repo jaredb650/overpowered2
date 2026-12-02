@@ -40,8 +40,8 @@ export const SHOUT_RANGE = 20;
 export const FUNNY_GAP = 25;
 /** Conversation lines a minute, across the map. */
 export const PER_MINUTE = 12;
-/** How long a step waits for its speaker's turn before it is skipped. */
-const STEP_WAIT = 2.5;
+/** How long a step waits for its speaker's turn before it is skipped (a busy fight keeps squads talking). */
+const STEP_WAIT = 4;
 /** Conversations at once, and steps in one. */
 const MAX_CONVOS = 6;
 const MAX_STEPS = 8;

@@ -1,6 +1,6 @@
 # Proposal: squad chatter 2 — soldiers who talk to each other and notice things
 
-**Status: plan for the owner's OK (2026-12-02). Nothing built, no lines generated.** Builds on `docs/proposals/squad-chatter.md`
+**Status (2026-12-02): stages 1 and 2 built on branch `chatter-2` (text-only rows, no clips yet; see `docs/notes/chatter.md`). Stages 3 to 6 not built.** Builds on `docs/proposals/squad-chatter.md`
 (stages A to I, built) and the owner's spec `docs/design/squad-comms.md`. That spec already asked for personalities per soldier and
 for answers like "Where is he?" → "Second floor, left window!"; neither was built. The burn lines (`burn-lines-script.md`) are
 being built in another job right now and are not part of this plan, except that part A takes over their on/off switch.
@@ -417,8 +417,8 @@ new voices need samples (question 1 below).
 Each stage is written, approved by the owner, built, tested and voiced on its own, and is playable alone.
 
 - **0. Wait for the burn lines job.** It's editing `comms.ts` and `lines.json` right now.
-- **1. Speech limits and helmet lines.** The smallest stage, and it fixes "cocky while concussed" straight away. About 50 new lines.
-- **2. Conversations.** The engine, the rescue, the own goals and friendly fire, and "Where is he?" About 150 lines.
+- **1. Speech limits and helmet lines.** The smallest stage, and it fixes "cocky while concussed" straight away. About 50 new lines. **Built** (116 rows, `chatter/condition.ts`, `states.ts`, `personality.ts`).
+- **2. Conversations.** The engine, the rescue, the own goals and friendly fire, and "Where is he?" About 150 lines. **Built** (231 rows, `chatter/conversations.ts`; also lost him, the sound-off, pushback, "Again?", revenge answered, the helmet check).
 - **3. Noticing.** Weapons, mods, akimbo, brain chips, feats, nicknames, and telling co-op players apart. About 350 lines.
 - **4. Witnessed moments.** Grief by how a man died, call-ins, hazards, prisoners. About 250 lines.
 - **5. Personalities and new voices.** Also small talk and wave briefings. About 300 lines, plus re-voicing the shared lines.

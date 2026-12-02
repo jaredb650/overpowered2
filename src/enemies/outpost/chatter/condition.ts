@@ -5,7 +5,7 @@
  *
  *   condition  when                                                  may say
  *   fine       default                                               anything
- *   dazed      a rung bell: a helmet stop or a glancing head hit,    pain, fear and his own dazed lines; no orders, no callouts,
+ *   dazed      a rung bell: a helmet stop or a glancing head hit,    pain, panic and his own dazed lines; no orders, no callouts,
  *              a blast concussion, a friend's flash, getting up      nothing cocky or defiant
  *              from a knockdown
  *   hurt       wounded but on his feet                               tactical calls said through pain; nothing cocky or defiant
@@ -43,7 +43,10 @@ const B = BIT;
 /** What each kind of line is, for the table. A concept missing here is talk: said by a man in a fit state to talk. */
 const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew'],
-  fear: ['fear', 'panic', 'flee', 'surrender', 'squadGone', 'refused'],
+  /** Taking in how bad it is: not for a man whose head is still ringing. */
+  fear: ['fear', 'squadGone'],
+  /** Blind fear: a dazed man can still run, beg and give up. */
+  panic: ['panic', 'flee', 'surrender', 'refused'],
   grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied'],
   hands: ['reloading', 'frag', 'flash', 'covering', 'rocketOut', 'set', 'dry'],
   order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
@@ -66,7 +69,8 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
 const ABLE = B.fine | B.hurt | B.armless;
 const MASK_OF_CLASS: Readonly<Record<string, number>> = {
   pain: ABLE | B.dazed | B.down | B.broken,
-  fear: ABLE | B.dazed | B.broken,
+  fear: ABLE | B.broken,
+  panic: ABLE | B.dazed | B.broken,
   grief: ABLE | B.down | B.broken,
   hands: B.fine | B.hurt,
   order: B.fine | B.hurt,

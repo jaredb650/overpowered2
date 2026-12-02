@@ -113,6 +113,11 @@ Goals are `destroy`, `survive`, `recover`, `waylay`. A drill that fails is off t
 - **Soldier state lives in a WeakMap**, not on `Enemy`, because only this contract needs it. A soldier leaves the roster a frame late,
   because `enemy:killed` still reads him, and the pool can hand his body to a new man first. `flushLeaving` checks for that.
 
+## Squad chatter 2
+
+What a man may say by his condition (dazed, hurt, armless, down, dying, broken, captive), helmet lines apart from plate lines, and
+the conversations (the rescue and its turns, own goals, where is he...): `docs/notes/chatter.md`.
+
 ## Hooks for later work
 
 **Wounds.** Built: see `docs/notes/wounds.md`. `outpost.setDowned` is now the wounds' own call. Calling it from outside puts a man on the floor with no clock, so go through

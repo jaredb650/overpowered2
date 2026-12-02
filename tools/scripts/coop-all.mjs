@@ -92,6 +92,8 @@ export const PROOFS = [
   P('gore-burn-torso', 'gore', 'coop-gore-burn-torso', { players: 3, rtc: true, t: 400 }),
   P('burn-audio', 'gore', 'coop-burn-audio', { players: 2, t: 400 }),
   P('burn-lines', 'gore', 'coop-burn-lines', { mode: 'outpost', players: 2, t: 500 }),
+  // Squad chatter 2: the conversations' new rows reach a guest by the same chatter path, same row, words and order.
+  P('chatter2', 'gore', 'coop-chatter2', { mode: 'outpost', players: 2, t: 400 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),
   P('gore-bytes', 'gore', 'coop-gore-bytes', { players: 3, sim: null, t: 500 }),
