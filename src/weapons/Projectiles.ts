@@ -2,8 +2,9 @@
  * Everything with travel time. Each projectile sweeps a ray along its whole step, so nothing tunnels
  * at any frame rate, and all of them share one fixed pool with oldest-out eviction.
  */
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CG, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb } from '../core/contracts';
 import { toldKill, type DamageResult, type EnemyInstance, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
@@ -17,11 +18,14 @@ import { ROCKET_LASER } from './laser';
 import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
+import { HOLD_BONE, HOLD_NONE, Hold, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { isGuest } from '../core/coop';
 
 const MAX_PROJECTILES = 256;
+/** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
+const DROP_LIFE = 20;
 const UP = new THREE.Vector3(0, 1, 0);
 const HELIX_SMOKE_STEP = 0.4;
 /** Metres between volumetric smoke billows along an aircraft missile contrail. */
@@ -108,9 +112,8 @@ export interface Projectile {
    * at `stuckLocal` along `stuckAxis` in its space. `stuckNormal` is the face of a wall it is in, zero in a body.
    */
   stuckBone: THREE.Object3D | null;
-  /** Enemy a sticky bomb is attached to (tracks position while alive; safely detaches when dead/despawned). */
-  stuckEnemy: EnemyInstance | null;
-  stuckOffset: THREE.Vector3;
+  /** What a planted sticky bomb or satchel charge holds on to and goes with: a body's bone, a cut limb, a vehicle (hold.ts). */
+  hold: Hold;
   stuckLocal: THREE.Vector3;
   stuckAxis: THREE.Vector3;
   stuckNormal: THREE.Vector3;
@@ -201,7 +204,7 @@ function createProjectile(): Projectile {
     trail: 'none', ringClock: 0, smokeClock: 0, lastTrail: new THREE.Vector3(),
     visualOffset: new THREE.Vector3(), visualHold: 0, whizzed: false, resting: false, spin: 0,
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
-    stuckBone: null, stuckEnemy: null, stuckOffset: new THREE.Vector3(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
@@ -275,6 +278,9 @@ export class Projectiles {
 
   init(): void {
     this.visuals.init();
+    // Planted charges go with what they are on (hold.ts): a cut limb takes its charge, and each is put right as the frame is drawn.
+    this.ctx.events?.on?.('gore:limb', e => this.limbOff(e.char, e.limb, e.mask));
+    this.ctx.render?.beforeDraw?.add(this.settle);
   }
 
   clear(): void {
@@ -387,9 +393,8 @@ export class Projectiles {
     p.sticky = spec.sticky ?? false;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
-    p.stuckEnemy = null;
+    p.hold.clear();
     p.stuckBone = null;
-    p.stuckOffset.set(0, 0, 0);
     p.stuckNormal.set(0, 0, 0);
     p.visualHold = 0;
     p.visualOffset.set(0, 0, 0);
@@ -428,7 +433,7 @@ export class Projectiles {
     // A pooled missile must not keep a dead enemy reachable.
     p.target = null;
     p.stuckBone = null;
-    p.stuckEnemy = null;
+    p.hold.clear();
     p.sticky = false;
     p.airburstDist = 0;
     p.traveled = 0;
@@ -948,7 +953,7 @@ export class Projectiles {
     const c = this.ctx;
     p.position.copy(wall.point);
     if (p.sticky) {
-      this.stickCharge(p, wall.point, wall.normal, null, undefined);
+      this.stickCharge(p, wall.point, wall.normal, null, undefined, wall.collider);
       return;
     }
     // A stake's business with a wall is to stay in it.
@@ -1066,11 +1071,13 @@ export class Projectiles {
   }
 
   /**
-   * A Milkor MGL sticky bomb latches onto a world surface (flush to `normal`) or onto a struck enemy (tracking
-   * their bone/world position while alive and safely staying at the last world point if they die or despawn).
+   * A Milkor MGL sticky bomb or a satchel charge latches on where it lands, flush to `normal`, and takes hold of what it
+   * landed on (hold.ts): the bone of a struck `enemy`, a vehicle or anything else whose hit box (`collider`) moves. It goes
+   * where that goes until it is set off. Plain map geometry holds nothing: the charge just stays.
    */
   private stickCharge(
     p: Projectile, point: THREE.Vector3, normal: THREE.Vector3, enemy: EnemyInstance | null, bone: number | undefined,
+    collider: RAPIER.Collider | null = null,
   ): void {
     const c = this.ctx;
     p.resting = true;
@@ -1081,21 +1088,29 @@ export class Projectiles {
     const out = this.w.copy(normal);
     if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
     else out.normalize();
-    p.position.copy(point).addScaledVector(out, p.source === 'satchel' ? 0.055 : 0.045);
+    const gap = p.source === 'satchel' ? 0.055 : 0.045;
+    p.position.copy(point).addScaledVector(out, gap);
     p.velocity.copy(out).multiplyScalar(0.01);
     p.stuckNormal.copy(enemy ? this.v.set(0, 0, 0) : out);
-    p.stuckEnemy = enemy && enemy.alive ? enemy : null;
     p.stuckBone = null;
-    if (p.stuckEnemy) {
-      p.stuckOffset.copy(p.position).sub(p.stuckEnemy.position);
-      const b = bone !== undefined ? p.stuckEnemy.char?.bones?.[bone] : undefined;
-      if (b && b.parent) {
-        p.stuckBone = b;
-        const inv = this.inverse.copy(b.matrixWorld).invert();
-        p.stuckLocal.copy(p.position).applyMatrix4(inv);
-        p.stuckAxis.copy(out).transformDirection(inv);
-      }
+    const h = p.hold;
+    h.clear();
+    if (enemy) {
+      // The body is held by its bone whether the hit left him alive or not: a ragdoll is the same bones.
+      const char = enemy.char;
+      const b = bone !== undefined ? char?.bones?.[bone] : undefined;
+      if (b && b.parent && char.live !== false) h.toBone(char, bone!, b, p.position, out);
+      else if (enemy.alive) h.toEnemy(enemy, p.position);
+    } else if (collider) {
+      const carrier = carrierOf(collider);
+      if (carrier) {
+        // Onto the model itself, not the plain box round it.
+        seat(carrier, p.position, out, gap);
+        h.toCarrier(carrier, p.position, out);
+      } else if (this.moves(collider)) h.toBox(collider, p.position, out);
     }
+    // Co-op: the others' copies of it take hold of the same thing, in the same place on it.
+    if (p.tag !== 0 && !p.cosmetic) this.tellHold(p, enemy);
     if (p.source === 'satchel') {
       p.beeps = 0;
       c.audio.play('body_thud', { position: p.position, volume: 0.65, pitch: 0.8 });
@@ -1108,21 +1123,28 @@ export class Projectiles {
     }
   }
 
-  /** Planted sticky bomb or satchel charge: tracks a live stuck enemy and pulses its armed LED until remote detonation. */
+  /**
+   * True for a hit box that something may move by hand: a box, a ball, a capsule. The map itself is triangle meshes and
+   * height fields, which never move, so a charge on a wall or the floor holds nothing and costs nothing a frame.
+   */
+  private moves(collider: RAPIER.Collider): boolean {
+    const shape = (collider as { shapeType?(): number }).shapeType?.();
+    const kinds = this.ctx.physics.R?.ShapeType;
+    return shape === undefined || !kinds || (shape !== kinds.TriMesh && shape !== kinds.HeightField);
+  }
+
+  /** Co-op: tells the other screens what the local player's charge `p` took hold of, and where on it. */
+  private tellHold(p: Projectile, enemy: EnemyInstance | null): void {
+    const world = this.ctx.coop?.world;
+    if (!world?.stuck) return;
+    const h = p.hold;
+    if (enemy && h.kind === HOLD_BONE) world.stuck(p.tag, h.local, h.axis, enemy.uid, h.bone);
+    else world.stuck(p.tag, p.position, this.v.copy(p.velocity).normalize(), 0, -1);
+  }
+
+  /** Planted sticky bomb or satchel charge: goes where what it holds goes, and pulses its armed LED until remote detonation. */
   private stepSticky(p: Projectile, dt: number): void {
-    const e = p.stuckEnemy;
-    if (e) {
-      if (!e.alive) {
-        // Enemy died or despawned: cleanly detach and remain at the last known world position.
-        p.stuckEnemy = null;
-        p.stuckBone = null;
-      } else if (p.stuckBone) {
-        p.position.copy(p.stuckLocal).applyMatrix4(p.stuckBone.matrixWorld);
-        p.velocity.copy(p.stuckAxis).transformDirection(p.stuckBone.matrixWorld).multiplyScalar(0.01);
-      } else {
-        p.position.copy(e.position).add(p.stuckOffset);
-      }
-    }
+    if (!this.ride(p, dt)) return;
     p.age += dt;
     if (p.source === 'satchel') {
       const interval = TUNING.satchel.beepInterval;
@@ -1133,6 +1155,109 @@ export class Projectiles {
       }
     } else {
       p.blink = (p.age * 2.2) % 1 < 0.38 ? 1 : 0;
+    }
+  }
+
+  /** Puts a planted charge where its hold is now. False: the hold is gone and the charge has dropped. */
+  private ride(p: Projectile, dt: number): boolean {
+    const h = p.hold;
+    if (h.kind === HOLD_NONE) return true;
+    if (!h.follow(p.position, this.w, dt)) {
+      this.dropCharge(p);
+      return false;
+    }
+    p.velocity.copy(this.w).multiplyScalar(0.01);
+    // A vehicle's face turns with it, and a blast stands off the face as it is now.
+    if (h.surface) p.stuckNormal.copy(this.w);
+    return true;
+  }
+
+  /**
+   * What a planted charge held is gone (the body cleared away or blown apart, the vehicle destroyed and its hit box taken
+   * off the map): it drops. It falls from where it was with the speed it was carried at, still armed, and sticks to
+   * whatever it lands on.
+   */
+  private dropCharge(p: Projectile): void {
+    p.resting = false;
+    p.velocity.copy(p.hold.velocity);
+    p.hold.clear();
+    p.hold.dropped = true;
+    p.stuckNormal.set(0, 0, 0);
+    p.life = DROP_LIFE;
+    p.lastHit = -1;
+    p.visualHold = 0;
+    p.lastTrail.copy(p.position);
+  }
+
+  /** A limb came off a body (`gore:limb`): a charge on one of its bones goes with the limb. */
+  private limbOff(char: CharacterInstance, limb: SeveredLimb, mask: Uint8Array): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const h = this.live[i]!.hold;
+      if (h.kind === HOLD_BONE && h.body === char && mask[h.bone] === 1) h.toLimb(limb);
+    }
+  }
+
+  /**
+   * As the frame is drawn (render `beforeDraw`): bodies, ragdolls and driven vehicles have moved since the projectiles'
+   * own step, so the charges on them are put where they are now and drawn again. Without it a charge on a motorcycle
+   * trails it by a frame of its speed. Does nothing with no charge on a body or a vehicle.
+   */
+  private readonly settle = (): void => {
+    let moved = false;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.resting || !p.sticky || !p.hold.late) continue;
+      // A hold lost here is left for the next step to drop, in its own place in the frame.
+      if (!p.hold.follow(p.position, this.w, 0)) continue;
+      p.velocity.copy(this.w).multiplyScalar(0.01);
+      moved = true;
+    }
+    if (moved) this.visuals.draw(this.live, 0);
+  };
+
+  /**
+   * Co-op: a friend's charge `tag` took hold on their screen. Its copy here goes to the same place: on `bone` of enemy
+   * `uid` at `at` facing `axis`, both in the bone's own space, or (uid 0) at world `at` facing `axis`, where it takes hold
+   * of whatever moving thing this screen has there. Told again each time the friend's charge drops and lands.
+   */
+  hold(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.cosmetic || !p.sticky || p.tag !== tag) continue;
+      const c = this.ctx;
+      p.resting = true;
+      p.life = 600;
+      p.trail = 'none';
+      p.stuckBone = null;
+      p.stuckNormal.set(0, 0, 0);
+      p.hold.clear();
+      if (uid > 0) {
+        let enemy: EnemyInstance | null = null;
+        const alive = c.enemies.alive;
+        for (let k = 0; k < alive.length; k++) if (alive[k]!.uid === uid) { enemy = alive[k]!; break; }
+        const b = enemy?.char?.bones?.[bone];
+        // Not on this screen (dead here already, or not yet arrived): the copy stays where its own flight left it.
+        if (!enemy || !b || !b.parent) return;
+        p.hold.toBoneLocal(enemy.char, bone, b, at, axis);
+        this.ride(p, 0);
+        return;
+      }
+      const out = this.end.copy(axis);
+      if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+      else out.normalize();
+      p.position.copy(at);
+      p.velocity.copy(out).multiplyScalar(0.01);
+      p.stuckNormal.copy(out);
+      // What is under it here: a ray back into the face it sits on.
+      const from = this.v.copy(at).addScaledVector(out, 0.25);
+      const dir = this.want.copy(out).negate();
+      const wall = c.physics.raycastInto?.(from, dir, 0.6, CG.World, this.wallHit) ? this.wallHit : null;
+      const collider = wall?.collider ?? null;
+      if (!collider) return;
+      const carrier = carrierOf(collider);
+      if (carrier) p.hold.toCarrier(carrier, p.position, out);
+      else if (this.moves(collider)) p.hold.toBox(collider, p.position, out);
+      return;
     }
   }
 
@@ -1622,12 +1747,22 @@ export class Projectiles {
     }
   }
 
-  /** Number of currently planted (stuck & armed) sticky bombs for `source` (or all sources if omitted). */
+  /** The local player's own charges of `source` that are out, flying or planted: what the satchel pack's limit counts. */
+  chargesOut(source: string): number {
+    let n = 0;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (p.live && p.sticky && !p.cosmetic && p.source === source) n++;
+    }
+    return n;
+  }
+
+  /** Number of currently planted (stuck & armed) sticky bombs for `source` (or all sources if omitted), one that is dropping with them. */
   stickyCount(source?: string): number {
     let n = 0;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && p.resting && !p.cosmetic && (!source || p.source === source)) n++;
+      if (p.live && p.sticky && (p.resting || p.hold.dropped) && !p.cosmetic && (!source || p.source === source)) n++;
     }
     return n;
   }
@@ -1640,7 +1775,7 @@ export class Projectiles {
     const targets: Projectile[] = [];
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.live && p.sticky && !p.cosmetic && (includeInFlight || p.resting) && (!source || p.source === source)) {
+      if (p.live && p.sticky && !p.cosmetic && (includeInFlight || p.resting || p.hold.dropped) && (!source || p.source === source)) {
         targets.push(p);
       }
     }

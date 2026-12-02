@@ -51,9 +51,14 @@ export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: 
 /**
  * Something that lasts ended (`weapon:loop`). `at` and `n`: where a giant ball went off, and the wall's normal there. `proj`:
  * the sender's own projectile `i` went off at `at` (or, a stake, stopped in a body there), so its copies end there. `whine`:
- * the rotary cannon's barrels began to turn (`on`) or ran down.
+ * the rotary cannon's barrels began to turn (`on`) or ran down. `stick`: the sender's own planted charge `i` (a satchel
+ * charge, a sticky bomb) took hold: at `at` facing `n` in the world, or, with `e` and `b`, on bone `b` of enemy `e`, `at`
+ * and `n` then being in that bone's own space, so its copies ride the same body in the same place.
  */
-export type LoopEvent = { t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1 };
+export type LoopEvent = {
+  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
+  e?: number; b?: number;
+};
 /**
  * A projectile left a player's gun: every other screen flies its own copy, which hurts nothing. `k` its kind, `src` the
  * weapon (or `grenade`), `o` and `v` where it starts and how fast, `i` its number if it explodes (a `loop` of kind `proj` ends
@@ -270,6 +275,19 @@ export class RemoteFire implements WorldModule {
     this.send({ t: 'loop', k: 'proj', i: tag, at: point(at) });
   }
 
+  /**
+   * The local player's own planted charge `tag` took hold (Projectiles.stickCharge): the others' copies go to the same
+   * place. `uid` above 0: on bone `bone` of that enemy, `at` and `axis` in the bone's own space. Else in the world.
+   */
+  stuck(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
+    const event: LoopEvent = { t: 'loop', k: 'stick', i: tag, at: point(at), n: [unit(axis.x), unit(axis.y), unit(axis.z)] };
+    if (uid > 0 && bone >= 0) {
+      event.e = uid;
+      event.b = bone;
+    }
+    this.send(event);
+  }
+
   /** Every frame: what the local player holds is told to the others when it changes. */
   /** Guest: the gun in hand is told again (the host shows the others whatever it last heard). */
   resay(): void { this.kitSent = ''; this.kitIn = 0; }
@@ -414,13 +432,21 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawLoop(event: LoopEvent): void {
-    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj') return;
+    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick') return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     this.drawn.loop++;
     const at = validVec(event.at) ? this.at.set(event.at[0], event.at[1], event.at[2]) : null;
     if (event.k === 'proj') {
       if (at && finite(event.i, 1, 0xffff)) remote.watcher.landed(event.i, at);
+      return;
+    }
+    if (event.k === 'stick') {
+      if (!at || !validVec(event.n) || !finite(event.i, 1, 0xffff)) return;
+      const onBody = finite(event.e, 1, 0xffffffff) && finite(event.b, 0, 255);
+      // On a body the point is within the bone's own space, an arm's length at most: anything further is not a charge on him.
+      if (onBody && at.lengthSq() > 16) return;
+      remote.watcher.stuck(event.i, at, this.normal.set(event.n[0], event.n[1], event.n[2]), onBody ? event.e! : 0, onBody ? Math.floor(event.b!) : -1);
       return;
     }
     const normal = validVec(event.n) ? this.normal.set(event.n[0], event.n[1], event.n[2]).normalize() : null;

@@ -801,6 +801,14 @@ export class Watcher {
     this.combat.projectiles.land((this.shooter.seat << 16) | id, at);
   }
 
+  /**
+   * Their own planted charge `id` took hold on their screen: this screen's copy goes to the same place and rides the same
+   * thing. `uid` above 0: on bone `bone` of that enemy, `at` and `axis` in the bone's own space. Else in the world.
+   */
+  stuck(id: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
+    this.combat.projectiles.hold((this.shooter.seat << 16) | id, at, axis, uid, bone);
+  }
+
   /** Something of theirs that lasts ended: the beam, the giant ball (where it went off), the Kiln's stream. */
   loop(kind: 'beam' | 'giant' | 'hose' | 'spin' | 'whine', at: THREE.Vector3 | null, normal: THREE.Vector3 | null, on = false): void {
     if (kind === 'whine') {

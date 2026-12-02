@@ -362,6 +362,11 @@ export class CoopWorld {
   launched(spec: ProjectileSpec): number { return this.shots.projectile(spec); }
   /** The local player's own round `tag` went off at `at`: the others' copies of it end there. */
   landed(tag: number, at: THREE.Vector3): void { this.shots.landed(tag, at); }
+  /**
+   * The local player's own planted charge `tag` took hold (Projectiles.stickCharge): the others' copies of it go to the same
+   * place. On bone `bone` of enemy `uid`, `at` and `axis` are in the bone's own space; with uid 0 they are world space.
+   */
+  stuck(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void { this.shots.stuck(tag, at, axis, uid, bone); }
   /** What the local player is doing with their gun now, as the bits their pose carries (pose.ts DOING). */
   doing(): number { return this.shots.doing(); }
   /** What this player has sent of their weapons and drawn of the others', by kind (remoteFire.ts): for the proofs. */

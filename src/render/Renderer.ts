@@ -664,6 +664,9 @@ export class Renderer implements RenderSystem {
     this.lastTriangles = renderer.info.render.triangles;
   }
 
+  /** Run as a frame is drawn, after the scene's world matrices are up to date and before anything goes to the GPU. */
+  readonly beforeDraw = new Set<() => void>();
+
   /**
    * A frame that is not drawn (a test page between its drawn frames, core/proofmode.ts). Everything in render() that game
    * code reads or that counts time still happens: the scenes' world matrices, the live lights' lifetimes, the post
@@ -700,6 +703,8 @@ export class Renderer implements RenderSystem {
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
     scene.updateMatrixWorld();
+    // What must sit exactly on something that moved this frame (a charge on a body or a vehicle) is put there now.
+    for (const settle of this.beforeDraw) settle();
     this.propBatcher.sync(scene, camera);
     viewScene.updateMatrixWorld();
     engine.opCamToWorld.value.copy(camera.matrixWorld);

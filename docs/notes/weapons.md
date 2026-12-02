@@ -117,6 +117,63 @@ hits at 20 fps, damage numbers and reuse. Smoke follows the actual curved positi
 | `handling.ts` | A gun too heavy to run with: the cap a row's `slow` puts on the player's speed, how it eases, and the moves it leaves alone |
 | `testkit.ts` | A firing range for Vitest: the real `Weapons` and `Combat` on real Rapier, stand-in enemies, a stepped clock |
 
+## The Satchel Charge
+
+Key 3 (`satchel`, `src/weapons/data.ts`, `TUNING.satchel`): a canvas demolition pack lobbed in a heavy arc (19 m/s, 3.5 m/s of
+lift, gravity 22). It always sticks, and right click squeezes the clacker: every planted charge goes off, 420 damage in 10.5 m
+with the structural blast (`source: 'satchel'`). Planted charges stay armed through a weapon switch; they go off when the player
+dies or parts with the gun, and are cleared silently on a reset.
+
+**The pack is bottomless** (owner, 2026-12-02): `WeaponDef.bottomless`. A toss spends nothing, so there is no reload, no reload
+key, no "dry", and the HUD shows the infinity sign the bottomless-magazine perk shows (`HudState.bottomless`). What limits it
+is **16 charges out at once** (`TUNING.satchel.maxOut`, flying or planted: `Projectiles.chargesOut`): the seventeenth toss clicks
+and calls out "16 CHARGES OUT · RMB DETONATE" until some are set off. Before, the only limit was ammunition (4 in the pack and
+12 spare, so 16 was also the most there could be).
+
+**A planted charge goes with what it is on** (`src/weapons/hold.ts`, used by `Projectiles.stickCharge`; the MGL's sticky bombs
+get the same). Each charge has a `Hold`:
+
+| It landed on | It holds | How it follows |
+|---|---|---|
+| An enemy | The bone it struck | The bone's world matrix: with the man as he moves, on his ragdoll when he dies (the same bones) |
+| A bone that is then cut off | The same bone of the cut limb | Gore says a limb came off (`gore:limb`, `gore/index.ts addLimb`, with which bones went) and the hold moves to the limb |
+| An enemy vehicle, a wreck, anything whose hit box is moved by hand | The hit box | The box's own position and turn, read from Rapier. A box that has not moved for 30 looks is read one look in 6 |
+| A player's vehicle (`vehicles/drive`) | The vehicle's model (`carry()` in its constructor) | Its hull box is put away under the map while the local player drives, so the box answers for the model. The charge is sat on the model's real surface, not on the plain box round it (`seat`) |
+| The map (a triangle mesh) | Nothing | It stays where it is |
+
+**When what it held is gone** the charge **drops**: it falls from where it was with the speed it was carried at, still armed,
+and sticks to whatever it lands on (`Projectiles.dropCharge`). That is: a body cleared away or blown to pieces (the pooled
+body's `epoch` counts up when it is given back, `Character.release`), a bone burst with no limb left (it is folded to nothing),
+a vehicle destroyed (its box goes under the map, or its model leaves the scene). A dropping charge is still the player's: it
+is counted on the HUD and right click sets it off in the air. It has 20 s to land before it goes off where it is.
+
+It goes off **where it is now**: the blast is at the charge's present place, and on a vehicle it stands 0.15 m off the face as
+the face is turned now.
+
+**Drawn exactly on it.** Ragdolls and driven vehicles move after the projectiles' own step, so a charge on one would trail it
+by a frame of its speed (half a metre on a motorcycle at 30 m/s). The renderer runs `beforeDraw` (`Renderer.beforeDraw`, a
+set of callbacks, after the scene's matrices are up to date and before anything is drawn) and `Projectiles.settle` puts each
+charge on a bone or a model where that is now and draws the projectiles again. Measured on the Test Range: 0 m off the bone
+and off the hull, every drawn frame.
+
+**A vehicle nobody is on rolls on** (`vehicles/drive/physics.ts`, `RIDERLESS_COAST`). It lost its speed at 4.5 a second
+whatever it was, which stopped a motorcycle from 40 m/s in 9 m. Now a motorcycle loses 0.6 a second (67 m from top speed, 33 m
+from 20 m/s), a wheeled truck 1.6, a hover bike 1, a tank 4.5 as before. So: plant charges on a bike, ride it at a crowd,
+jump off, and set them off when it gets there. A riderless bike still runs men down on its way.
+
+**Co-op.** A friend's charge is a copy this screen flies itself. When the thrower's own takes hold it says so (`loop`, kind
+`stick`: on a body the enemy's uid, the bone and the point in the bone's own space; else the place in the world), and the
+copy goes to the same place and holds the same thing (`Projectiles.hold`), again each time the thrower's drops and lands.
+Bodies on the floor are each screen's own, so a charge on a ragdoll lies where that screen's ragdoll lies. The blast is the
+thrower's, at the thrower's charge. Not done: a vehicle a teammate is driving is a copy without a hit box on the other
+screens, and a vehicle nobody is on does not roll on the other screens (it is parked where its driver left it), so a charge
+on a friend's rolling bike is seen on the parked one until it goes off, which is where the thrower's is.
+
+Proofs: `src/weapons/satchel.test.ts` (17 tests), `src/net/world/remoteFire.test.ts` (the `stick` word),
+`tools/scripts/satchel-ride.mjs` (two motion sheets on the Test Range: a charge on a walking soldier, then on his ragdoll;
+three charges tossed on a parked motorcycle, ridden, left, rolling 30 m into a group and set off there) and the co-op
+proof `tools/scripts/coop-satchel.mjs` (`coop-all.mjs --only satchel`: 35 checks on a clean and on a bad network).
+
 ## Other players' weapons (co-op)
 
 Every weapon, load and mod is drawn on the other players' screens by this code, not by a co-op look-alike: `src/weapons/watch.ts`

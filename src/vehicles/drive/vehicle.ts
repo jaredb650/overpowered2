@@ -31,6 +31,7 @@ import { HYBRID_HMG_AGL, VULCAN_AA } from './guns';
 import { buildVehicleModel, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
+import { carry } from '../../weapons/hold';
 import { animateRider, setRiderAccent } from './riders';
 import type {
   DriveVehicleDef,
@@ -275,6 +276,8 @@ export class DriveableVehicle {
       const half = new THREE.Vector3(this.def.halfWidth * 0.9, this.def.halfHeight * 0.85, this.def.halfLength * 0.9);
       const center = position.clone().setY(position.y + this.def.halfHeight);
       this.collider = ctx.physics.addStaticBox(center, half, null, 'metal');
+      // A charge planted on the hull rides the vehicle itself: this box is put away while the local player drives it.
+      carry(this.collider, this.model.body, this.model.root);
     }
 
     // Kinematic Rapier rigid body with CG.Ragdoll membership so active ragdolls, gibs & debris physically

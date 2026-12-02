@@ -129,7 +129,8 @@ export class HudState {
     this.magSize = num(ammo?.magSize, 0);
     this.reserve = num(ammo?.reserve, 0);
     this.maxReserve = num(ammo?.maxReserve, 0);
-    this.bottomless = bool(ctx.weapons.modifiers?.bottomlessMag);
+    // A gun with no magazine to count (the satchel pack) reads as the perk does: no count, no reload, never dry.
+    this.bottomless = bool(ctx.weapons.modifiers?.bottomlessMag) || WEAPONS[this.weapon]?.bottomless === true;
     this.reloading = bool(w.reloading);
     this.reloadProgress = num(w.reloadProgress, 0);
     this.scoped = bool(w.scoped);

@@ -91,6 +91,8 @@ export const PROOFS = [
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),
+  // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
+  P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
 
   // call-ins ("Call-ins on every screen")
   P('callins-matrix', 'call-ins', 'coop-callins-matrix', { players: 3, sim: sim('CALLINS_SIM'), count: 'CALLINS_PLAYERS', tag: 'CALLINS_TAG', rtc: true, four: true, t: 1800 }),

@@ -1204,6 +1204,15 @@ sends the count, the cone it used (choke and ADS included) and the seed; the wat
 generator. Single player still uses `Math.random` and is untouched. One round off the aim (the Trommel's wobble) is sent as its own
 direction, and a locked shot (smart aim, a fanned shot, Gun Kata) as the direction to the head.
 
+**Planted charges hold the same thing on every screen.** A satchel charge or a sticky bomb goes with what it is planted on
+(`src/weapons/hold.ts`; docs/notes/weapons.md, "The Satchel Charge"). The copy on a watcher's screen flies and lands by
+itself, which may be somewhere else (the body stands a tenth of a second back there), so when the thrower's own takes hold it
+says where: `loop`, kind `stick`, `i` its number, and either `e` the enemy's uid, `b` the bone and `at`, `n` the point and
+facing in that bone's own space (about 85 bytes), or `at`, `n` in the world. The copy is put there and takes hold of the same
+bone of its own copy of that enemy, or of whatever moving hit box this screen has at that place (`Projectiles.hold`). The
+word is sent again each time the thrower's charge drops and lands. The host checks a guest's (a point on a body is within 4 m
+of the bone) and passes it on. Proof: `tools/scripts/coop-satchel.mjs` (`coop-all.mjs --only satchel`).
+
 **Loops follow the pose.** The Lance's sustained beam and the Kiln's stream are not streamed. A `fire` starts them, the friend's
 pose (eye and aim, already 20 a second on the unreliable lane) aims them, and a `loop` event or their own clock ends them: the beam
 after its one second, the stream 0.45 s after the last `fire` that says it is still on. So a lost or late event can never leave one

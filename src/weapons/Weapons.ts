@@ -1535,7 +1535,9 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag;
+    // The satchel pack never empties: what stops a toss is how many charges are out at once.
+    if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
+    return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
   }
 
   /** Trigger on an empty gun: reload if possible, otherwise tell the player and find them something that shoots. */
@@ -1543,9 +1545,10 @@ export class Weapons implements WeaponSystem, Guard {
     const { input } = this.ctx;
     if (!input.pressed('fire')) return;
     if (this.startReload()) return;
-    if (this.current === 'satchel' && this.combat.projectiles.stickyCount('satchel') > 0) {
+    if (this.current === 'satchel') {
+      // Every charge the pack allows is out: nothing is thrown until some are set off.
       this.ctx.audio.play('weapon_dry');
-      this.ctx.hud.callout?.('RMB DETONATE');
+      this.ctx.hud.callout?.(`${TUNING.satchel.maxOut} CHARGES OUT · RMB DETONATE`);
       return;
     }
     this.wentDry();
@@ -1560,7 +1563,8 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private consume(s: Slot, rounds = 1, holdReload = false): void {
-    if (this.modifiers.bottomlessMag) return;
+    // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
+    if (this.modifiers.bottomlessMag || s.def.bottomless) return;
     s.ammo.mag = Math.max(0, s.ammo.mag - rounds);
     if (s.ammo.mag > 0) return;
     // Keep the Gaff in hand while its steel tether is out so RMB can reel until released before reloading.

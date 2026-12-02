@@ -1255,8 +1255,12 @@ export class Character implements CharacterInstance {
   }
 
   release(): void {
+    this.epoch++;
     this.releaseHook?.(this);
   }
+
+  /** Counts up each time it is given back, so whatever still holds on to it (a planted charge, weapons/hold.ts) can tell. */
+  epoch = 0;
 
   /** Set by the library. */
   releaseHook: ((c: Character) => void) | null = null;
@@ -1270,6 +1274,8 @@ export class SeveredPart implements SeveredLimb {
   readonly allBones: THREE.Bone[];
   readonly skeleton: THREE.Skeleton;
   live = false;
+  /** As the body's: counts up each time the limb is given back. */
+  epoch = 0;
   releaseHook: ((p: SeveredPart) => void) | null = null;
 
   private readonly extras: number;
@@ -1559,6 +1565,7 @@ export class SeveredPart implements SeveredLimb {
     this.lastPoseSum = Number.NaN;
     this.installSkeletonUpdate();
     this.root.removeFromParent();
+    this.epoch++;
     this.releaseHook?.(this);
   }
 }

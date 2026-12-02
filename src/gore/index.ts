@@ -1807,6 +1807,9 @@ export class Gore implements GoreSystem {
     return crawler;
   }
 
+  /** The `gore:limb` event's one object, filled again for each limb. */
+  private readonly limbOff = { char: null as unknown as CharacterInstance, limb: null as unknown as SeveredLimb, mask: null as unknown as Uint8Array };
+
   private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
@@ -1832,6 +1835,12 @@ export class Gore implements GoreSystem {
       limb.ribbon = this.trail.open(limb);
     }
     this.limbs.push(limb);
+    // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts).
+    const told = this.limbOff;
+    told.char = char;
+    told.limb = piece;
+    told.mask = mask;
+    this.ctx.events?.emit?.('gore:limb', told);
     return limb;
   }
 

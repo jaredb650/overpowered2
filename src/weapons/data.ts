@@ -70,6 +70,11 @@ export interface WeaponDef {
   /** What leaves the barrel, for a gun that does not fire a hitscan round. Unset is hitscan. */
   round?: 'rocket' | 'shell' | 'stake' | 'grenade';
   magSize: number;
+  /**
+   * No magazine to count: a shot spends nothing, so the gun never reloads, never runs dry, and the HUD shows no count
+   * (the satchel pack). The Blood Thirst perk's `modifiers.bottomlessMag` does the same to every gun for a while.
+   */
+  bottomless?: boolean;
   /** Rounds in reserve at the start of a run or when unlocked. */
   reserve: number;
   maxReserve: number;
@@ -528,6 +533,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   satchel: {
     ...BASE, id: 'satchel', name: 'SATCHEL CHARGE', slot: 3, base: 'rocket', mode: 'semi', round: 'grenade',
     magSize: 4, reserve: 12, maxReserve: 24, reloadTime: 2.0, drawTime: 0.28,
+    // The pack is bottomless (owner): a toss spends nothing, so there is no reload. `TUNING.satchel.maxOut` charges at once.
+    bottomless: true,
     interval: 0.9, damage: 35, severMult: 2.2, force: 60, headshotMult: 1.5,
     grenade: { speed: 19, gravity: 22, life: 14, radius: 10.5, blast: 420 },
     muzzle: 'rocket', tracer: 'heavy', casing: null,
@@ -1187,11 +1194,13 @@ export const TUNING = {
   /**
    * Satchel Charges: heavy canvas-wrapped demolition charges lobbed in a weighty arc (`speed`, `gravity`, `lobUp`).
    * Always stick to walls, structures, vehicles, or enemies and await RMB remote clacker detonation for a massive
-   * structural demolition blast (`radius` 10.5 m, `blast` 420, `source: 'satchel'`).
+   * structural demolition blast (`radius` 10.5 m, `blast` 420, `source: 'satchel'`). A planted charge goes with what it is
+   * on (hold.ts). The pack is bottomless; `maxOut` is the most charges out at once, flying or planted: one more is not
+   * thrown until some are set off (16 was a full pack and its spares when the pack still ran out).
    */
   satchel: {
     speed: 19, gravity: 22, lobUp: 3.5, life: 14, radius: 10.5, blast: 420,
-    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1,
+    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1, maxOut: 16,
   },
   /**
    * Shoulder-Fired 105mm Howitzer: massive high-velocity recoilless artillery shell with gentle long-range ballistic arc,
