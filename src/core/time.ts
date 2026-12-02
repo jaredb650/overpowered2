@@ -26,8 +26,19 @@ export const HOST_STEP = 0.125;
 /** Co-op host: the share of a frame the extra world steps may cost. Past it the steps get longer instead of more. */
 const HOST_STEP_BUDGET = 0.5;
 
+/**
+ * The longest a death's slow-mo may hold the world, seconds of real time, however it was left: a boss's death (the Titan's
+ * runs about 7 s, the Juggernaut's about 4.5 s) and the player's own death beat. Past it the request lets go by itself, so a
+ * death whose last act never came cannot leave the world slow for good. Co-op's board has the same cap for a boss
+ * (net/world/slow.ts `SLOW.bossDeath.cap`).
+ */
+export const SCALE_CAPS: Readonly<Record<string, number>> = { bossDeath: 9, 'hud-death': 9 };
+
 interface ScaleRequest {
   scale: number;
+  /** Real seconds it has been asked for, and the most it may be (`SCALE_CAPS`; Infinity for the rest). */
+  age: number;
+  cap: number;
   fadeIn: number;
   fadeOut: number;
   /** 0..1 blend toward `scale`. */
@@ -84,10 +95,12 @@ export class GameTime {
       existing.scale = scale;
       existing.fadeIn = fadeIn;
       existing.fadeOut = fadeOut;
+      // Asked again (another boss dies): its cap counts from now.
+      existing.age = 0;
       existing.releasing = false;
       return;
     }
-    this.requests.set(id, { scale, fadeIn, fadeOut, weight: 0, releasing: false });
+    this.requests.set(id, { scale, fadeIn, fadeOut, weight: 0, releasing: false, age: 0, cap: SCALE_CAPS[id] ?? Infinity });
   }
 
   unshare(id: string): void {
@@ -144,6 +157,8 @@ export class GameTime {
         }
       } else {
         r.weight = Math.min(1, r.weight + (r.fadeIn > 0 ? blend / r.fadeIn : 1));
+        r.age += Math.min(Math.max(rawSeconds, 0), 0.25);
+        if (r.age >= r.cap) r.releasing = true;
       }
       slow = Math.min(slow, 1 + (r.scale - 1) * r.weight);
     }

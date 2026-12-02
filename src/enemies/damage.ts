@@ -1644,6 +1644,10 @@ export class DamageModel {
     } else if (e.boss) {
       e.dyingKind = 'boss';
       e.dying = e.boss.deathSeconds;
+      // On the dying list before any of the death runs. Its slow-mo starts in `onDeath`, and only its last act (`finish`, run
+      // from that list) ends it and blows him apart: anything that threw after `onDeath` (the Titan's field dying with it, a
+      // listener of the kill) used to leave him off the list, standing, with the world slowed for good.
+      this.m.holdForDeath(e);
       e.boss.onDeath(e, this.w, d);
     } else if (e.def.id === 'drone') {
       this.m.startCrash(e);
