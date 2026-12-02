@@ -114,6 +114,8 @@ export type TiamatKick = (typeof KICKS)[number];
 
 /** Seconds between two recorded moves of one loop: a loop following him is moved here by the guest itself in between. */
 const LOOP_PLACE_GAP = 0.2;
+/** Seconds between two recorded volume or pitch changes of one loop. */
+const LOOP_TUNE_GAP = 0.1;
 /** Ops a frame, at most (a flood from a bug must not choke the lane). */
 const OPS_PER_FRAME = 64;
 
@@ -198,7 +200,7 @@ function dec(x: unknown): unknown {
 
 // ---- The tap (the machine that runs him) --------------------------------------------------------------------------
 
-interface TappedLoop { readonly n: number; readonly id: string; readonly options: unknown[]; placedAt: number; readonly place: THREE.Vector3; alive: boolean }
+interface TappedLoop { readonly n: number; readonly id: string; readonly options: unknown[]; placedAt: number; readonly place: THREE.Vector3; alive: boolean; tunedAt: number }
 
 /** A loop handle that writes down what is done with it, and does it. */
 class RecordedLoop implements LoopHandle {
@@ -308,6 +310,12 @@ export class TiamatTap {
     if (!entry.alive) return;
     // Loop changes are never thinned or muted away: a stop that is lost leaves a sound going on another screen.
     if (!this.on) return;
+    // A pitch or volume swept every frame (a beam's charge) is told ten times a second: the sound follows close enough.
+    if (code !== OP.loopStop) {
+      const now = this.raw.time?.elapsed ?? 0;
+      if (now - entry.tunedAt < LOOP_TUNE_GAP) return;
+      entry.tunedAt = now;
+    }
     const op = code === OP.loopStop ? [code, entry.n, enc(a)] : [code, entry.n, enc(a), enc(b)];
     if (this.ops.length < OPS_PER_FRAME * 2) this.ops.push(op);
   }
@@ -383,7 +391,7 @@ export class TiamatTap {
             if (prop === 'startLoop') {
               const handle = fn.apply(t, args) as LoopHandle;
               if (!handle || !isText(args[0], 64)) return handle;
-              const entry: TappedLoop = { n: ++this.loopSerial, id: args[0], options: encLoop(args[1] as LoopOptions | undefined), placedAt: 0, place: new THREE.Vector3(), alive: true };
+              const entry: TappedLoop = { n: ++this.loopSerial, id: args[0], options: encLoop(args[1] as LoopOptions | undefined), placedAt: 0, place: new THREE.Vector3(), alive: true, tunedAt: -Infinity };
               this.loops.set(entry.n, entry);
               if (this.ops.length < OPS_PER_FRAME * 2) this.ops.push([OP.loopStart, entry.n, entry.id, entry.options]);
               return new RecordedLoop(this, handle, entry);
