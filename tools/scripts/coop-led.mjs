@@ -11,6 +11,9 @@
 //   - a second hard hit that fells the host's enemy takes the guest's copy off its feet too (the host's `down`);
 //   - a host's body that loses its feet by itself takes the copy off its feet (the host's word, by its `downed` flag),
 //     and a copy never goes down while the host's stands.
+// Parts 1 to 3 are stage 4a's own rules, with stage 4b's nearest few off on both pages ("Physical bodies" Off). Part 4
+// turns them on (8 on both): an enemy near both players is on its body on both screens with no hit at all, at full
+// strength, the guest's copy told (it falls on the host's word alone), and it stays on its feet on both.
 import { writeFileSync } from 'node:fs';
 import { calm, kit, live, startParty } from './coop-kit.mjs';
 
@@ -71,6 +74,8 @@ export default async function (host, { sleep, outDir }) {
     await host.evaluate(() => { window.__op2.ctx.waves.nextWaveIn = 1e9; });
     for (const page of party.pages) await page.evaluate(() => { const { ctx } = window.__op2; ctx.player.modifiers.invulnerable = true; ctx.player.yaw = ctx.world.playerSpawns[0].yaw; ctx.player.pitch = -0.1; });
     await guest.waitForFunction(() => window.__op2.ctx.enemies.alive.length === 0, null, { timeout: 2500 }).catch(() => {});
+    const bodies = n => Promise.all(party.pages.map(page => page.evaluate(async n => { (await import('/src/enemies/alwaysOn.ts')).AlwaysOnTuning.count = n; }, n)));
+    await bodies(0);
 
     // 1. A hard stagger it catches: on its muscles and in the fight on both screens, and handed back on both.
     const man = await stand(host, 7, -1);
@@ -138,6 +143,24 @@ export default async function (host, { sleep, outDir }) {
     const followed = await until(() => body(guest, man), g => g && g.gore && !g.led, sleep, 4000);
     check(followed && followed.gore && !followed.led, 'The guest\'s copy lost its feet on the host\'s word', followed);
     await shot(guest, 'lost-its-feet');
+
+    // 4. Stage 4b: the nearest few always on their bodies, on both screens, each from its own view.
+    await bodies(8);
+    const near = await stand(host, 6, 1.5);
+    const kept = await until(() => body(host, near), h => h?.physical && h.led, sleep, 4000);
+    check(kept?.physical && kept.led && !kept.downed && kept.strength >= 0.97, 'Stage 4b: the host\'s enemy nearby is on its body with no hit, at full strength, not downed', kept);
+    const keptCopy = await until(() => body(guest, near), g => g?.physical && g.led, sleep, 4000);
+    check(keptCopy?.physical && keptCopy.led && !keptCopy.downed, 'Stage 4b: the guest\'s copy is on its own body too', keptCopy);
+    const told = await guest.evaluate(uid => { const { ctx } = window.__op2; const e = ctx.coop.world.replicas?.get?.(uid)?.enemy; return ctx.gore.owned.get(e.char)?.rag?.muscle?.collapse?.stand?.told === true; }, near);
+    check(told, 'Stage 4b: the guest\'s copy falls on the host\'s word alone (told)', told);
+    let fell = false;
+    for (let i = 0; i < 30; i++) {
+      const [h, g] = [await body(host, near), await body(guest, near)];
+      fell ||= !h?.alive || h.downed || g?.downed || (g?.gore && !g.led);
+      await sleep(50);
+    }
+    check(!fell, 'Stage 4b: both stayed on their feet for 1.5 s', fell);
+    await shot(guest, 'always-on');
     check(out.errors.length === 0, 'No page exceptions', out.errors);
     return out;
   } catch (error) {

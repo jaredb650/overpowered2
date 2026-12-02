@@ -201,6 +201,16 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
   dev PC, a quality setting); one strength dial that hits, wounds, fire and blasts lower and time raises (dazed = low,
   death = 0), retiring the separate sway and flinch springs for near bodies; feet pinned to the real floor (the
   balancer's raycasts) so stairs and slopes work; one measurement on the owner's Mac.
+  **Done (`?alwayson=0` for 4a; `docs/notes/gore.md`, "Always on its muscles, the nearest few").** The nearest enemies in
+  view within 15 m are on their body for good, taken and given back at full strength; "Physical bodies" in Settings, Video
+  (Off / 4 / 6 / 8 / 12 / 16, default 8, cut by the automatic step-down) and a row in the cheat panel. Rounds land on the real
+  body and loosen the part struck (no flinch spring in the animation); fire rests it at 0.62 and shakes it; a daze rests it
+  lower; a blast's edge loosens and pushes it rather than always throwing it. Out of a stagger only its hips or chest leaving
+  the animation (or its strength spent) fells it. Feet stand on the real floor (a raycast under each foot), so the range's
+  stairs keep it on its muscles. Living bodies pass through each other (their own collision groups): 16 Husks rushing the
+  player through each other, 10 s, four seeds, fell twice in all (9 to 16 a run before). Cost in a Crucible fight here: 8
+  about +0.6 ms, 16 about +1.4 ms; at Chrome's 2x throttle (about the M1) 8 about +1.4 ms. Not measured on the Mac itself.
+  Co-op: nothing new on the wire; a guest's copy on its muscles now plays every move the host sends (`moves.ts`).
 
 ## How the work is staffed
 

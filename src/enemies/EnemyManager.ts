@@ -39,6 +39,7 @@ import { registerImpactPlate } from '../gore/surface';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
+import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
@@ -209,6 +210,9 @@ export class EnemyManager implements EnemySystem {
   private hitHead = 0;
   private readonly allHits: EnemyRayHit[] = Array.from({ length: 32 }, makeHit);
   private readonly loco: LocomotionInput = { speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true };
+  /** The nearest few, always on their physical body (gore overhaul 2, stage 4b). */
+  readonly alwaysOn: AlwaysOn;
+  private readonly onHost: AlwaysOnHost = { view: e => this.localView(e) };
   private readonly tick: DamageInfo = {
     amount: 0, type: 'fire', point: new THREE.Vector3(), dir: new THREE.Vector3(0, 1, 0), force: 0, source: 'fire',
   };
@@ -252,6 +256,7 @@ export class EnemyManager implements EnemySystem {
     };
     this.director = new Director(this.w);
     this.telegraphs = new Telegraphs(ctx);
+    this.alwaysOn = new AlwaysOn(ctx);
     this.debris = new PlateDebris(ctx);
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
@@ -299,6 +304,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.reset();
     resetAirRadio();
     this.vehicles?.reset();
+    this.alwaysOn.reset();
   }
 
   /** The AI's view of the game, for co-op's copies of attacks and warnings (net/world/attacks.ts, warnings.ts). */
@@ -515,6 +521,8 @@ export class EnemyManager implements EnemySystem {
     if (isGuest(ctx)) {
       // A guest runs no AI, but it does show the host's attacks: the warnings tick, and being shot at tells (suppression).
       this.sensePlayer();
+      // Its own copies' bodies, from its own view, before they are placed (stage 4b).
+      this.alwaysOn.update(this.alive, this.onHost, true);
       ctx.coop.world.updateGuests();
       this.updateDying(dt);
       this.telegraphs.update(dt);
@@ -548,6 +556,8 @@ export class EnemyManager implements EnemySystem {
     }
 
     this.grid.rebuild(this.alive);
+    // The nearest few onto their bodies, and the rest off, before any of them is run this frame (stage 4b).
+    this.alwaysOn.update(this.alive, this.onHost, false);
     const list = this.frameList;
     list.length = 0;
     for (let i = 0; i < this.alive.length; i++) list.push(this.alive[i]!);

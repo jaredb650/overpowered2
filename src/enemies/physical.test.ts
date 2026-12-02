@@ -18,6 +18,7 @@ import { WEAPONS } from '../weapons/data';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 import type { ReactionLevel } from './reactions';
+import { AlwaysOnTuning, pickNearest, type Candidate } from './alwaysOn';
 
 /** The reaction every hit here gets, whatever the dice say. */
 const told: { level: ReactionLevel; strength: number } = { level: 'stagger', strength: 0.6 };
@@ -153,6 +154,8 @@ beforeEach(() => {
   told.strength = 0.6;
   DevFlags.balancer = false;
   DevFlags.physAi = true;
+  // Stage 4a's own rules: no body is on its muscles but for a hard stagger. Stage 4b's nearest few are below.
+  AlwaysOnTuning.count = 0;
   // The warnings an attack draws (laser sights, muzzle glints) paint their sprites on a canvas at `init`.
   vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => paint() }) });
 });
@@ -446,5 +449,104 @@ describe('a co-op guest\'s copy', () => {
     expect(calls[0]!.stumble?.told).toBe(true);
     expect(e.physical).toBe(true);
     expect(e.downed).toBe(false);
+  });
+});
+
+describe('always on, the nearest few (gore overhaul 2, stage 4b)', () => {
+  const rows = (dists: number[], held: number[] = []): Candidate[] => dists.map((dist, i) => ({ dist, held: held.includes(i) }));
+
+  it('picks the nearest, with one already held kept against a newcomer that is not `margin` nearer', () => {
+    const out: number[] = [];
+    expect(pickNearest(rows([9, 3, 12, 5, 7]), 3, 1.5, out)).toBe(3);
+    expect(out).toEqual([1, 3, 4]);
+    // The one at 7.5 already held keeps its place against a newcomer at 7: it counts as 6.
+    pickNearest(rows([3, 5, 7.5, 7], [2]), 3, 1.5, out);
+    expect(out).toEqual([0, 1, 2]);
+    // A newcomer more than the margin nearer takes it.
+    pickNearest(rows([3, 5, 9, 7], [2]), 3, 1.5, out);
+    expect(out).toEqual([0, 1, 3]);
+    expect(pickNearest(rows([1, 2]), 0, 1.5, out)).toBe(0);
+    expect(pickNearest(rows([1, 2]), 4, 1.5, out)).toBe(2);
+  });
+
+  it('the nearest N in view within 15 m are taken with no hit, at full strength, kept for good; the rest stay on their animation', () => {
+    AlwaysOnTuning.count = 3;
+    const { manager, spawn, calls, bodies, frames } = world();
+    const es = [4, 7, 10, 13, 16.5].map(d => spawn('gunner', d));
+    frames(1);
+    const taken = calls.filter(c => c.stumble?.keep);
+    expect(taken).toHaveLength(3);
+    for (const c of taken) {
+      expect(c.stumble).toMatchObject({ budget: 1, led: true, keep: true, told: false });
+      expect(c.impulses).toBe(0);
+    }
+    expect(es.map(e => e.physical)).toEqual([true, true, true, false, false]);
+    expect(es.slice(0, 3).every(e => bodies.get(e.char)?.strength === 1 && e.bodyStrength === 1 && !e.downed)).toBe(true);
+    // Its AI goes on: the ones on their bodies are steered, the others still animate themselves.
+    frames(30);
+    expect(es.slice(0, 3).every(e => e.physical)).toBe(true);
+    expect(anim(es[3]!).update).toHaveBeenCalled();
+    expect(manager.alwaysOn.held.size).toBe(3);
+  });
+
+  it('one that leaves the few at full strength is handed back on that frame (where it looks as its animation does), and a newcomer taken', () => {
+    AlwaysOnTuning.count = 2;
+    const { manager, spawn, gore, frames } = world();
+    const a = spawn('gunner', 5);
+    const b = spawn('gunner', 9);
+    const c = spawn('gunner', 13);
+    frames(1);
+    expect([a.physical, b.physical, c.physical]).toEqual([true, true, false]);
+    AlwaysOnTuning.count = 1;
+    frames(1);
+    expect(gore.giveBack).toHaveBeenCalledWith(b.char);
+    expect(b.physical).toBe(false);
+    expect(b.bodyStrength).toBe(1);
+    expect(a.physical).toBe(true);
+    expect(manager.alwaysOn.held.has(b)).toBe(false);
+    // Off: every one is let go.
+    AlwaysOnTuning.count = 0;
+    frames(1);
+    expect(a.physical).toBe(false);
+    expect(manager.alwaysOn.held.size).toBe(0);
+  });
+
+  it('not taken out of view, in the air, frozen, mid-stagger or with a leg gone; kept out of view for a second, then let go', () => {
+    AlwaysOnTuning.count = 4;
+    const { manager, spawn, frames, ctx } = world();
+    const seen = spawn('gunner', 5);
+    const away = spawn('gunner', 6);
+    const air = spawn('gunner', 7);
+    const ice = spawn('gunner', 8);
+    // Behind the player: out of view every frame (`perceive` reads it from where the player looks).
+    away.position.set(0, 0, 6);
+    away.char.root.position.copy(away.position);
+    away.inView = false;
+    air.airborne = true;
+    air.verticalSpeed = 3;
+    ice.frozen = 5;
+    frames(1);
+    expect([seen.physical, away.physical, air.physical, ice.physical]).toEqual([true, false, false, false]);
+    // The player turns away: the one held is kept a while, then given back.
+    (ctx.player as { forward: THREE.Vector3 }).forward.set(0, 0, 1);
+    frames(30);
+    expect(seen.physical).toBe(true);
+    frames(60);
+    expect(seen.physical).toBe(false);
+    expect(manager.alwaysOn.released).toBeGreaterThan(0);
+  });
+
+  it('with `?alwayson=0` none is taken', () => {
+    AlwaysOnTuning.count = 4;
+    DevFlags.alwaysOn = false;
+    try {
+      const { spawn, calls, frames } = world();
+      const e = spawn('gunner', 5);
+      frames(5);
+      expect(e.physical).toBe(false);
+      expect(calls).toHaveLength(0);
+    } finally {
+      DevFlags.alwaysOn = true;
+    }
   });
 });

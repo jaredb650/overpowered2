@@ -65,7 +65,17 @@ export interface RagBuild {
  * chunks.ts gives them `Ragdoll` to meet in return), so meat, organs and ribs lie on a heap and not under it. Nothing
  * living, no bullet and no player: none of those has `Ragdoll` in what it meets.
  */
-const REST_GROUPS = groups(CG.Ragdoll, CG.Ragdoll | CG.Gib | CG.Debris);
+/**
+ * A living body on its feet on its muscles (`Rag.living`, stage 4b) is in groups of its own. Its legs (`LIVING_LEG`) meet
+ * the world alone. The rest of it (`LIVING_UPPER`) meets the world, the dead and loose limbs, whose filters name it, and
+ * never another living body: the AI keeps them apart as it always has, and where they brush they pass, as animated bodies
+ * do. The world's own colliders meet every group.
+ */
+const LIVING_LEG = 1 << 10;
+const LIVING_UPPER = 1 << 11;
+const LIVING_LEGS = groups(LIVING_LEG, CG.World);
+const LIVING_UPPERS = groups(LIVING_UPPER, CG.World | CG.Ragdoll | CG.Gib);
+const REST_GROUPS = groups(CG.Ragdoll, CG.Ragdoll | CG.Gib | CG.Debris | LIVING_UPPER);
 
 const tempoFlag = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('raggrav');
 /** `?raggrav=0.75` sets the tempo dial at load, held to 0.5..1. Left out, or not a number, it is 1. */
@@ -1021,6 +1031,26 @@ export class Rag {
     this.droveSleeping = false;
   }
 
+  /** In the living groups (`living`). */
+  livingLegs = false;
+
+  /**
+   * A living body on its feet on its muscles (stage 4b): it passes through other living bodies, and its legs through the
+   * dead as well, so a crowd brushing past each other, or walking over the dead, does not trip itself (`LIVING_UPPER`).
+   * Off when it falls or dies: from there it lies on and under the others. Out of `CG.Ragdoll` while it lasts, so a
+   * query for loose bodies (`Physics.radialImpulse`) passes it by: gore throws a body with muscles itself.
+   */
+  living(on: boolean): void {
+    if (this.livingLegs === on) return;
+    this.livingLegs = on;
+    const back = on ? 0 : groups(this.build.membership, this.build.collidesWith);
+    for (const part of this.parts) {
+      const set = on ? (part.muscle?.role === 'leg' ? LIVING_LEGS : LIVING_UPPERS) : back;
+      const body = part.body;
+      for (let i = 0, n = body.numColliders(); i < n; i++) body.collider(i).setCollisionGroups(set);
+    }
+  }
+
   /** Moves the whole chain as one mass, shared out by weight. Nothing here turns it, however hard the push. */
   shove(impulse: THREE.Vector3, maxSpeed = RagTuning.maxShoveSpeed): void {
     if (this.parts.length === 0 || !Number.isFinite(impulse.x + impulse.y + impulse.z)) return;
@@ -1503,9 +1533,9 @@ function correct(c: RagPart, p: RagPart, axis: THREE.Vector3, rel: THREE.Vector3
 /** Collision filters for the chain kinds. */
 export const BodyFilter = {
   membership: CG.Ragdoll,
-  collidesWith: CG.World | CG.Ragdoll | CG.Gib,
+  collidesWith: CG.World | CG.Ragdoll | CG.Gib | LIVING_UPPER,
 };
 export const LimbFilter = {
   membership: CG.Gib,
-  collidesWith: CG.World | CG.Ragdoll | CG.Gib,
+  collidesWith: CG.World | CG.Ragdoll | CG.Gib | LIVING_UPPER,
 };

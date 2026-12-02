@@ -129,6 +129,14 @@ export const DevFlags = {
    * waits) and the body is handed back or falls within 2.5 s.
    */
   physAi: on('physai'),
+  /**
+   * Gore overhaul 2, stage 4b (docs/notes/gore.md, "Always on its muscles"): the nearest enemies in view within 15 m are
+   * always on their physical body at full strength (the count is a setting, "Physical bodies"), hits, wounds, fire and
+   * daze only lower its strength, feet stand on the real floor so stairs and slopes keep them on it, and living bodies'
+   * legs pass through each other so a crowd does not trip itself. Off (`?alwayson=0`) is stage 4a: only a hard stagger
+   * puts a body on its muscles, and stairs hand it back.
+   */
+  alwaysOn: on('alwayson'),
   fireRules: on('fireRules'),
   torsoRules: on('torsoRules'),
   limbRules: on('limbRules'),

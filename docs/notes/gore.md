@@ -34,7 +34,10 @@ its muscles (`stand.ts`): every stagger is the animation's, on its springs. `bal
 (`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
 formula poses instead of its animation. See "On its feet: the animation under the body again". `physai=0` puts back
 "on its muscles means out of the fight" (gore overhaul 2, stage 4a), everywhere, the game included: the AI waits while gore
-has a body on its feet, and the body is handed back or falls within 2.5 s. See "Still fighting on its muscles".
+has a body on its feet, and the body is handed back or falls within 2.5 s. See "Still fighting on its muscles". `alwayson=0`
+puts back stage 4a (gore overhaul 2, stage 4b), everywhere, the game included: only a hard stagger puts a body on its muscles,
+a round's flinch goes to the animation it follows, and stairs hand a body back to its animation. See "Always on its muscles,
+the nearest few".
 
 ```
 node tools/shot.mjs --url "/?sandbox=gore&scenario=blast&hold=1" --wait 9000 --out tools/out/blast.png \
@@ -428,6 +431,120 @@ bad network, four players.
 Sheets: `LED=run|walk|stand|down|again|fire node tools/sheet.mjs --port <yours> --url "/?map=range" --script
 tools/scripts/led-seq.mjs --frames 36 --every 96 --cols 6 --dpr 2 --w 1440 --h 900 --crop 560,270,320,340 --out <file>`;
 the same script with `LED_TRACE=300` under `tools/shot.mjs` prints the numbers.
+
+### Always on its muscles, the nearest few (gore overhaul 2, stage 4b, 2026-12-02)
+
+The nearest enemies in view within 15 m are always on their physical body, led by their AI exactly as a body on its muscles
+after a hard stagger is (stage 4a, above). The animation runs under the body as its target and the body follows it at one
+strength, 0 to 1. At full strength it looks as its animation does, so a body is taken onto its muscles, and given back, only
+there, and the change cannot be seen. Everything further, out of view or past the count is animation as before. **Switch:
+`?alwayson=0`** (`DevFlags.alwaysOn`) is stage 4a: only a hard stagger puts a body on its muscles, and stairs hand it back.
+Use the same value on every screen in co-op.
+
+**Which bodies** (`src/enemies/alwaysOn.ts`, `AlwaysOn`, run by `EnemyManager.update` before any enemy is run, so the
+frame's own update already steers the ones it took):
+
+- Taken: in view, at the nearest level of detail, within `AlwaysOnTuning.range` (15 m). Kept: within `keepRange` (18 m) and
+  out of view for no longer than `outOfView` (1 s). The nearest `count` of those, one already kept counted `margin` (1.5 m)
+  nearer than it is, so two at about the same distance do not swap (`pickNearest`, pure).
+- Never: a boss, a machine, a scripted or carried man, one pinned (on a vehicle, a wall), in the air, frozen, arriving,
+  getting up, on fewer than two legs or crawling. Not taken mid-stagger, except a daze after getting up.
+- Taken with no hit (`gore.knockdown` with `stumble: { budget: 1, led: true, keep: true }`; `Stand.steady`: nothing
+  loosened, nothing reeling, so it is held at full strength from the first frame). A body already on its muscles after a
+  hard stagger is simply kept (`keepStanding`). A kept body takes none of gore's stagger places (`maxStanding`,
+  `maxKnockdowns`) or its ragdoll budget (`maxRagdolls`): the count is its own.
+- Let go when it leaves the few: at strength 0.97 or more it is handed back on that frame (`giveBack`, the 4a hand-back
+  that keeps its speed); weaker, it is no longer kept and is handed back once it is calm, as in 4a.
+- **The setting:** "Physical bodies" in Settings, Video: Off / 4 / 6 / 8 / 12 / 16, **default 8** (`PHYSICAL_BODY_COUNTS`,
+  `Settings.bodies`). The automatic step-down cuts it to 0.75 and then 0.5 of that on a machine missing 60
+  (`AlwaysOnTuning.ease`, by `GoreLoad.ease`). The cheat panel (Test Range) has a row of the same counts, BODIES section.
+
+**One dial.** Everything only lowers the strength (`Stand.budget`, which `Stand.support` follows) and time raises it:
+
+| What | What it does to the strength |
+|---|---|
+| A round | As in 4a (`Stand.hit`: its share of the health off the budget, loose for a moment by how hard it moved the body), and now the part it struck loosens: that joint's drive drops by 0.35 plus 0.6 for each m/s the round gave the body, at most 0.8, its parent's by half, back over 0.45 s (`MuscleState.slacken`, `JointMuscle.slack`; never the legs). The animation the body follows takes **no flinch** (`StandTuning.animFlinch` 0): the round is on the real body, and no spring adds a second, made-up flinch. The hand to the wound and the arms up still go to the animation |
+| A hard stagger, a fall, a knockdown | As in 4a (`strikeLed`) |
+| Wounds | Per limb, as before (`LimbStrength`, `MuscleState.strengthen`; a weak leg buckles in the animation it follows) |
+| On fire | Rests at 0.62 (`Stand.rest`, `AlwaysOnTuning.burnRest`) and shakes (`Stand.shake`: a pulse across a random joint of the arms, spine or head 14 times a second at full shake, up to 7 rad/s; torque across a joint, so it cannot push the body over); white phosphorus shakes harder. 0.62 is over the aim and move gates, so a burning man still runs and, if he is not afraid of fire, shoots |
+| Dazed (after getting up) | Rests at down to 0.5 at a full daze (`AlwaysOnTuning.dazeRest`, from `HumanoidAnimator.dazed`) |
+| A blast's edge | Costs 1.5 of the strength per share of a full throw (`MuscleTuning.blastFull`), unpins it as a 2 m/s hit per share, and pushes it with 0.35 of the throw; only one that leaves nothing takes it off its feet (`Gore.throwFromBlast`, `StandTuning.blastCost`). Before, any blast reaching a body on its muscles threw it |
+| Time | Back at 0.6 a second after 0.35 s with no hit, up to its resting strength; over it, it sinks to it at 1.2 a second (`StandTuning.restSink`) |
+| Death | Strength to 0: it dies on its feet from the motion it was in, as in 4a |
+
+The separate fake physics of a hit (the struck part on springs, `sway.ts`, and the flinch springs) are no longer given to a
+body on its muscles; far and animated bodies keep them. 4a's gates stand (under 0.5 no aimed fire, under 0.3 no moving on
+purpose).
+
+**Out of a stagger, nothing but its hips or chest leaving the animation fells it.** A body kept on its muscles and not
+staggering is not read for momentum (its weight off its feet is its animation's: a Husk's lunge, a stop at a run, a shove
+from the crowd it walks in; the hold and the pins carry it where its owner walks it), its strength is its budget alone (not
+the balance it reads), and a low body that is where its animation has it is the animation's crouch, not its legs gone
+(`balance.height`, 'sunk'). What fells it is the 0.3 m rule, its chest leaning 0.8 rad off its animation's, or its strength
+spent. While a stagger plays it is read exactly as in 4a.
+
+**Feet on the real floor** (`Gore.floorFeet`, `CollapseDrive.floor`, `MuscleState.readPins`). A raycast down through where
+the animation had each foot last frame finds the floor under it (a foot that moved under 3 cm keeps what it found), as metres
+over the floor its owner walks it on, within ±0.45 m (`StandTuning.floorStep`). The animation's foot target is raised by it:
+eased at 14/s while the foot is planted, at once while it is in the air, so it lands on the step. In the air or not is read
+on the animation's own height over its floor, so a foot on the step above is not a swinging foot. The range's stairs (a
+slope collider) and a 0.2 m step keep it on its muscles; only a drop under its owner's place of more than 0.45 m (a ledge,
+not a stair) hands it back (strong) or trips it (weak). With the switch off the old refusal on uneven ground is back.
+
+**A crowd** (`Rag.living`). A body on its feet and led is in collision groups of its own: its legs meet only the world, the
+rest of it meets the world, the dead and loose limbs, and no living body meets another. The AI keeps them apart as it always
+has, and where they brush they pass, as animated bodies do. Off its feet or dead, it meets everything again on that frame.
+Living bodies are out of `CG.Ragdoll` while it lasts, so a query for loose bodies (the physics' blast push) passes them by;
+gore throws a body with muscles itself.
+
+**Measured** (`src/gore/alwayson.test.ts`, real Rapier and the real animator; `src/enemies/physical.test.ts`, the picker
+through the real manager):
+
+| | |
+|---|---|
+| Taken with no hit at 0 / 1.5 / 3 / 4.5 m/s: most a bone's movement changes on the frame | 0.004 / 0.070 / 0.042 / 0.138 m, against its own stride's 0.000 / 0.117 / 0.076 / 0.096 m. At a run the foot in the air jumps a little more than its stride does, for one frame (4a's take as it was) |
+| Held 4 s, least strength / given back: most a bone's movement changes | 1.00 at every speed (0.97 at 4.5 m/s before the momentum rule) / 0.002 / 0.066 / 0.076 / 0.103 m |
+| Resting strength 0.6, then 1 | 0.60 after 1 s; full again 46 frames after it goes back to 1 |
+| Shaking at 0.62 for 6 s, walking | the head turns 1.7 times as fast on average (4.38 rad/s against 2.55); on its feet throughout |
+| A round in the forearm | its slack 0.45, gone a second later; no flinch given to the animation |
+| Walking up a 0.2 m step | on its muscles throughout, strength 1.0; each foot's lowest on the step 0.261 m (flat 0.060): on it, not in it. With `?alwayson=0` the same walk fails |
+| Eight walking through each other at 0.3 m, legs crossing, 8 s | 8 of 8 on their feet (with their legs meeting: 4 of 8) |
+
+On the Test Range (`tools/scripts/alwayson-seq.mjs`, frozen clock):
+
+| Scene | |
+|---|---|
+| `squad`: five Troopers walking at the player, an SMG round into one every 5 frames, 6 s | 0 switches, 0 falls, up to 5 on their bodies, least strength 0.51. With `?alwayson=0`: on their muscles only after a hard stagger (2.4 on average) |
+| `stairs`: a Trooper walks up the range's stairs and takes a rifle round half way up | on his body from the foot of the stairs to the top, 0 falls, strength 0.76 at the round and full again; feet on the steps (hips 0.9 m over his owner's floor throughout) |
+| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s) |
+| `crowd`: 16 Husks bunched up rushing the player, 10 s, four seeds | 2 falls in all (each 'hips': the 0.6 m rule), against 10 with their legs meeting and 9 to 16 a run before the momentum and crouch rules |
+
+**Cost** (`tools/scripts/alwayson-cost.mjs`: the mode's own waves plus the mode's own kinds kept at 18 in front of the
+player, an SMG round into the nearest every 6 frames, 600 frames a count at 1440x900 dpr 2 on the RTX 4090 machine, load 4
+to 8, timers of 0.1 ms: rough; medians a frame of the physics step plus gore's and the enemies' updates):
+
+| | Off | 4 | 8 | 16 |
+|---|---|---|---|---|
+| Crucible, 42 alive (on their bodies on average: 2.1, 5.1, 9.1, 16.4) | 1.6 ms | 1.5 | 2.2 (+0.6) | 3.0 (+1.4) |
+| Endless Humans, 17 alive (most down or out of view: 3.5 to 4 on their bodies whatever the count) | 1.1 to 1.8 | 1.8 | 1.7 | 1.7 |
+| Crucible at Chrome's 2x CPU throttle (about the M1 laptop), 42 alive | 2.1 ms | 2.4 (+0.3) | 3.5 (+1.4); the game's CPU 10.5 ms against 9.2 | |
+
+About 0.08 ms a body here and 0.17 at the 2x throttle; the audit's estimate for the M1 is 0.2 to 0.25. **On the M1: 8 bodies
+about +1.4 to 2 ms of a frame**, 4 about +0.5 to 1. Not measured on the Mac itself.
+
+**Co-op.** Nothing new crosses the wire. Each screen picks its own nearest few from its own view; a guest's copies are taken
+`told`, so they fall on the host's word alone (4a's way). One change outside gore: a guest's copy on its muscles now plays
+every move the host sends (a roar, a land, a daze), on the animation its body follows; before, only the host's stumble and
+knockdown (`net/world/moves.ts`). `tools/scripts/coop-led.mjs` runs 4a's checks with the count at 0 on both pages, then a
+part 4 with 8: a nearby enemy is on its body on both screens with no hit, the guest's copy told, both on their feet.
+
+Sheets (`tools/out/gore2/4b/`, before = `&alwayson=0`): `AO=<scene> node tools/sheet.mjs --port <yours> --url "/?map=range"
+--script tools/scripts/alwayson-seq.mjs --dpr 2 --w 1440 --h 900 --frames 30 --every 64 --out <file>` (`AO_SKIP_MS`,
+`AO_COUNT`, `AO_LEGS=meet` in the script's header). The numbers: `AO_TRACE=<frames>` with `tools/shot.mjs`.
+
+Known: a running body taken jumps its swinging foot a little on the frame (above); bodies under constant SMG fire sag at
+the knees and hold their guns lower, as their strength is low (that is the dial, but looks heavy at 0.5); "switches" in a Husk
+crowd are leaps and climbs, given back at full strength.
 
 ### The ragdoll budget
 

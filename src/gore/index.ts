@@ -23,7 +23,7 @@ import { FireField, FireTuning, type ParkedFire } from './fire';
 import { DryTuning, tickFlesh } from './cooked';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
-import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength } from './muscles';
+import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
 import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE } from './rag';
 import { markKitImpact, rayKit, raySkin } from './surface';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
@@ -429,6 +429,11 @@ class Knockdown implements DownedBody {
  * runs out of instances. A ragdoll keeps the hips at the root's origin, and a reset puts them back at standing
  * height, so that tells a corpse from a recycled enemy without any cooperation from the library.
  */
+/** One of the nearest few kept on its muscles for good (stage 4b's always-physical bodies), on its feet and led. */
+function kept(b: DeadBody): boolean {
+  return b.down?.led === true && b.rag?.muscle?.collapse?.stand?.keep === true;
+}
+
 function reclaimed(b: DeadBody): boolean {
   if (b.rag === null) return false;
   return b.char.root.parent === null || b.char.bones[0]!.position.lengthSq() > 1e-6;
@@ -1083,8 +1088,11 @@ export class Gore implements GoreSystem {
     // Losing its balance takes two feet to lose it on, and one of the few places for it. Refused, the caller has the old way.
     // Catching it has places of its own, and takes level ground under both feet when running legacy ghost playback.
     const catching = stumble?.budget !== undefined;
-    if (stumble && (!STAND_PASS || this.feetOf(char, catching) < 2)) return false;
-    if (stumble && (catching ? this.standing() >= t.maxStanding : this.stumbling() >= t.maxStumbles)) return false;
+    // Led with feet on the real floor (stage 4b), uneven ground is no reason to refuse it. A body kept on its muscles for
+    // good is one of the nearest few (`keep`), whose count its owner keeps, and takes none of the stagger places.
+    const floored = catching && stumble!.led === true && DevFlags.alwaysOn && !DevFlags.balancer;
+    if (stumble && (!STAND_PASS || this.feetOf(char, catching && !floored) < 2)) return false;
+    if (stumble && !(floored && stumble.keep) && (catching ? this.standing() >= t.maxStanding : this.stumbling() >= t.maxStumbles)) return false;
     const hurt = options?.hurt ?? 0.6;
     const ground = char.root.position.y;
     const yaw = yawOf(char.root.quaternion);
@@ -1100,6 +1108,8 @@ export class Gore implements GoreSystem {
         stand.keep = stumble!.keep === true;
         drive.leadAt.copy(drive.ghost);
         drive.leadYaw = yaw;
+        // Taken with no hit (stage 4b): at full strength, nothing loosened, where it looks as its animation does.
+        if (stand.keep && stumble!.budget! >= 1 && !options?.impulses) stand.steady();
       }
     }
     const body = this.adopt(char);
@@ -1139,6 +1149,7 @@ export class Gore implements GoreSystem {
     body.down.center.copy(rag.center);
     body.down.standing = drive !== null;
     body.down.led = drive?.stand?.led === true;
+    if (body.down.led && DevFlags.alwaysOn) rag.living(true);
     body.down.strength = drive ? clamp(drive.stand ? drive.stand.support : drive.support) : 0;
     return true;
   }
@@ -1217,6 +1228,38 @@ export class Gore implements GoreSystem {
     return n;
   }
 
+  /**
+   * Feet on the real floor (stage 4b): the floor under each foot of a led body, from a raycast down through where its
+   * animation had the foot last frame, as metres over the floor its owner walks it on (`CollapseDrive.floorTo`). A foot
+   * that has hardly moved keeps what it found (about a ray a foot every few frames while it is planted). False when there
+   * is no floor its owner could be standing on under the body itself: a ledge, not a stair.
+   */
+  private floorFeet(drive: CollapseDrive, muscle: MuscleState): boolean {
+    const n = muscle.footCount;
+    const y = drive.ghost.y;
+    const step = StandTuning.floorStep;
+    if (drive.pinned) {
+      for (let i = 0; i < n; i++) {
+        const at = drive.pinAt[i];
+        if (!at) continue;
+        const k = i * 3;
+        const was = drive.floorRay;
+        if (Math.abs(was[k]! - at.x) < 0.03 && Math.abs(was[k + 1]! - at.z) < 0.03 && Math.abs(was[k + 2]! - y) < 0.02) continue;
+        was[k] = at.x;
+        was[k + 1] = at.z;
+        was[k + 2] = y;
+        _v2.set(at.x, y + step + 0.2, at.z);
+        const hit = this.ctx.physics.raycastInto(_v2, _down, 2 * step + 0.2, CG.World, _ground);
+        // Nothing under a foot within a stair's reach: the edge of a ledge. It stands where its animation has it.
+        drive.floorTo[i] = hit ? clamp(_ground.point.y - y, -step, step) : 0;
+      }
+    }
+    // Its owner's place over a drop or under a step no stair has: let go there, as before.
+    _v2.set(drive.ghost.x, y + 0.5, drive.ghost.z);
+    if (!this.ctx.physics.raycastInto(_v2, _down, 0.5 + step, CG.World, _ground)) return false;
+    return Math.abs(_ground.point.y - y) <= step;
+  }
+
   /** True if the ground under `at` is within `StandTuning.uneven` of `y`. */
   private levelUnder(at: THREE.Vector3, y: number): boolean {
     const reach = StandTuning.uneven;
@@ -1259,6 +1302,9 @@ export class Gore implements GoreSystem {
           const dv = (force * DevFlags.force) / rag.info.mass;
           this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
           stumble.stand.hit(dv, options.cost ?? 0);
+          // On its muscles and led (stage 4b), the part it struck goes loose for a moment.
+          const st = StandTuning;
+          if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv));
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         } else if (stumble && force > 0) {
@@ -1311,6 +1357,13 @@ export class Gore implements GoreSystem {
   keepStanding(char: CharacterInstance, keep: boolean): void {
     const stand = this.ledDrive(char)?.stand;
     if (stand) stand.keep = keep;
+  }
+
+  loosen(char: CharacterInstance, rest: number, shake: number): void {
+    const stand = this.ledDrive(char)?.stand;
+    if (!stand) return;
+    stand.rest = clamp(rest);
+    stand.shake = clamp(shake);
   }
 
   /**
@@ -1372,7 +1425,7 @@ export class Gore implements GoreSystem {
 
   private knockedDown(): number {
     let n = 0;
-    for (const b of this.bodies) if (b.down) n++;
+    for (const b of this.bodies) if (b.down && !kept(b)) n++;
     return n;
   }
 
@@ -1482,7 +1535,7 @@ export class Gore implements GoreSystem {
   /** Living bodies catching their balance. */
   private standing(): number {
     let n = 0;
-    for (const b of this.bodies) if (b.rag?.muscle?.collapse?.stand) n++;
+    for (const b of this.bodies) if (b.rag?.muscle?.collapse?.stand && !kept(b)) n++;
     return n;
   }
 
@@ -1611,7 +1664,8 @@ export class Gore implements GoreSystem {
   private budgetRagdolls(keep?: PinTarget): void {
     const t = GoreTuning;
     let live = 0;
-    for (const b of this.bodies) if (b.rag?.active && b.sinking < 0) live++;
+    // The nearest few kept on their muscles for good (stage 4b) are a count of their own (`AlwaysOnTuning.count`).
+    for (const b of this.bodies) if (b.rag?.active && b.sinking < 0 && !kept(b)) live++;
     this.over = false;
     if (live <= t.maxRagdolls) return;
     const now = this.ctx.time.elapsed;
@@ -3916,6 +3970,19 @@ export class Gore implements GoreSystem {
     rag.pushed = true;
     // With no room a wake only swaps places with a chain already moving, and that one comes back at rest.
     if (!rag.active && !this.hasRoom(target)) return;
+    // On its feet on its muscles for good (stage 4b), the edge of a blast only loosens it and pushes it: it costs it what
+    // the blast reaches it with, as a share of a full throw (`StandTuning.blastCost`), and only one it cannot stand
+    // (nothing left to stand with) takes it off its feet. Anything heavier is the damage model's knockdown.
+    const stand = target instanceof DeadBody && target.down?.led ? rag.muscle?.collapse?.stand : null;
+    if (stand && DevFlags.alwaysOn) {
+      const share = clamp((strength * (1 - distance / radius)) / MuscleTuning.blastFull);
+      stand.hit(share * StandTuning.blastDv, 0);
+      stand.budget -= share * StandTuning.blastCost;
+      if (stand.budget > StandTuning.spent) {
+        rag.radialImpulse(center, radius, strength * StandTuning.blastPush);
+        return;
+      }
+    }
     // A chain that has already stepped is in the query structures, so Physics finds it, but what it applies from
     // inside that query is lost (see `docs/notes/gore.md`). The muscle layer throws its own, along one line.
     if (!rag.active || rag.age <= 0 || rag.muscle) {
@@ -4021,10 +4088,21 @@ export class Gore implements GoreSystem {
         continue;
       }
       if (!rag?.active) continue;
+      // Off its feet or dead, its legs meet the other bodies again (stage 4b, `Rag.living`).
+      if (rag.livingLegs && !b.down?.led) rag.living(false);
       // Catching its balance, the ground has to go on being there, where its animation is walking it.
       // DynamicBalancer tracks per-foot ground height directly, so only the legacy kinematic ghost needs levelUnder.
       const walked = rag.muscle?.collapse;
-      if (walked?.stand && !walked.balancer) {
+      if (walked?.stand?.led && !walked.balancer && DevFlags.alwaysOn) {
+        // Led with feet on the real floor (stage 4b): a raycast under each foot, and the animation's foot stands on what
+        // it finds. Only a drop no stair has (`StandTuning.floorStep`) under where its owner has it hands it back.
+        if (!this.floorFeet(walked, rag.muscle!)) {
+          if (walked.stand.support >= StandTuning.aimFrom) walked.stand.caught = true;
+          else rag.muscle!.loseFooting('sunk');
+        }
+        const reflex = rag.muscle!.reflex;
+        if (reflex) reflex.groundY = walked.ghost.y;
+      } else if (walked?.stand && !walked.balancer) {
         const stand = walked.stand;
         const reflex = rag.muscle!.reflex;
         // Led (stage 4a), its floor is where its owner walks it. Onto stairs or a ledge with its strength still good, it is

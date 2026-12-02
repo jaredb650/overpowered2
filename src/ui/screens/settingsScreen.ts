@@ -14,6 +14,7 @@ import {
   type Settings,
 } from '../settings';
 import type { Nav, NavItem } from './nav';
+import { PHYSICAL_BODY_LABELS } from '../../enemies/alwaysOn';
 import { menuButton } from './parts';
 import type { Screen } from './Screens';
 
@@ -238,6 +239,7 @@ export class SettingsScreen implements Screen {
     const sfx = new Slider('Effects volume', 0, 1, 0.05, () => s.sfx, v => { s.sfx = v; }, pct, tick);
     const music = new Slider('Music volume', 0, 1, 0.05, () => s.music, v => { s.music = v; }, pct, tick);
     const quality = new Stepper('Graphics quality', QUALITY_LEVELS, () => s.quality, v => { s.quality = v; }, qualityTick);
+    const bodies = new Stepper('Physical bodies', PHYSICAL_BODY_LABELS, () => s.bodies, v => { s.bodies = v; }, tick);
     const gore = new Stepper('Gore', GORE_LEVELS, () => s.gore, v => { s.gore = v; }, tick);
     const mess = new Stepper('Mess', MESS_NAMES, () => s.mess, v => { s.mess = v; }, tick);
     const puffAll = new Stepper('All blood puffs', BLOOD_PUFF_LABELS, () => s.bloodPuffScale, v => { s.bloodPuffScale = v; }, tick);
@@ -263,7 +265,7 @@ export class SettingsScreen implements Screen {
     const vehicleVision = new Stepper('Vehicle enemy vision', ['Off', 'On'], () => (s.vehicleVision ? 1 : 0), v => { s.vehicleVision = v === 1; }, tick);
     const reports = new Stepper('Anonymous error reports', ['Off', 'On'], () => reporter.enabled() ? 1 : 0, v => reporter.setEnabled(v === 1), () => {});
     this.cheatRow = new CheatRow(text => this.note.set(text), id => this.ctx.audio.play?.(id));
-    const general = [sensitivity, fov, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, suppression, hitText, chatter];
+    const general = [sensitivity, fov, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, hitText, chatter];
     const goreRows = [gore, mess, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
     const hudRows = [hudAll, hudCrosshair, hudVitals, hudWeapons, hudMinimap, hudScore, hudFeeds, hudMarkers, vehicleVision];
     this.refreshers = [...general, ...goreRows, ...hudRows, reports].map(r => () => r.refresh());
@@ -276,7 +278,7 @@ export class SettingsScreen implements Screen {
         el: div('gd-panel', div('set-list',
           span('gd-h', 'Controls and view'), sensitivity.el, fov.el, invert.el, hop.el, aimMode.el, aimSens.el,
           span('gd-h', 'Audio'), master.el, sfx.el, music.el, voices.el,
-          span('gd-h', 'Video'), quality.el, suppression.el, hitText.el, chatter.el,
+          span('gd-h', 'Video'), quality.el, bodies.el, suppression.el, hitText.el, chatter.el,
           span('gd-h', 'Cheats'), this.cheatRow.el,
         )),
         rows: [...general, this.cheatRow],

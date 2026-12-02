@@ -9,6 +9,7 @@
  * mid-stride. `?stand=0` switches all of it off.
  */
 import { clamp, lerp, smoothstep } from '../core/math';
+import { DevFlags } from '../core/devflags';
 import type { LimbStrength } from './muscles';
 
 export const StandTuning = {
@@ -128,6 +129,47 @@ export const StandTuning = {
   toldFloor: 0.4,
   /** How loose the upper body hangs with no strength left, as a share of `holdDrive`: what is left of it sways. */
   ledSlack: 0.55,
+  /**
+   * Always on its muscles (stage 4b, `?alwayson=0` for 4a). A resting strength under 1 (`Stand.rest`: on fire, dazed) is
+   * where the strength comes back to, and a strength over it sinks to it at `restSink` a second.
+   */
+  restSink: 1.2,
+  /**
+   * Share of a hit's flinch the animation a body on its muscles follows is given (`CollapseDrive.react`). 0 with stage 4b:
+   * the round lands on the real body, which loosens where it was struck (`limbSlack`), and no spring in the animation adds
+   * a second, made-up flinch on top. 1 is stage 4a's.
+   */
+  animFlinch: DevFlags.alwaysOn ? 0 : 1,
+  /**
+   * A round on a body on its muscles loosens the part it struck (stage 4b): that joint's drive drops by `limbSlack` (and its
+   * parent's by half that) plus `limbSlackPerDv` for each m/s the hit gave the body, at most `limbSlackMost`, and comes back
+   * over `limbSlackSeconds`. An arm shot hangs and swings for a moment; a chest shot folds the trunk a little.
+   */
+  limbSlack: DevFlags.alwaysOn ? 0.35 : 0,
+  limbSlackPerDv: 0.6,
+  limbSlackMost: 0.8,
+  limbSlackSeconds: 0.45,
+  /**
+   * Shaking (`Stand.shake`, a burning man): pulses across random joints of the arms, spine and head, `trembleRate` a second
+   * at full shake, each turning its joint at up to `trembleSpin` rad/s.
+   */
+  trembleRate: 14,
+  trembleSpin: 7,
+  /**
+   * Feet on the real floor (stage 4b, gore's `floorFeet`): rate, 1/s, a planted foot's target eases onto a new floor under
+   * it (a foot in the air takes it at once), and the most the floor under a foot may differ from its owner's, in metres:
+   * past `floorStep` it is a ledge, not a stair.
+   */
+  floorRate: 14,
+  floorStep: 0.45,
+  /**
+   * The edge of a blast on a body on its muscles for good (stage 4b, gore's `throwFromBlast`): per share of a full throw
+   * (`MuscleTuning.blastFull`) it costs `blastCost` of its strength and unpins it as a hit changing its speed by `blastDv`
+   * m/s would; it is pushed by `blastPush` of the throw. With nothing left it is thrown, as any stumbling body.
+   */
+  blastCost: 1.5,
+  blastDv: 2,
+  blastPush: 0.35,
 };
 
 /** The budget a hit of this strength, 0..1, leaves a body to catch itself with. */
@@ -169,6 +211,13 @@ export class Stand {
   calm = 0;
   /** Led: it stays on its muscles when it is calm (stage 4b's always-physical bodies; `GoreSystem.keepStanding`). */
   keep = false;
+  /**
+   * Led: the strength it rests at, 0..1 (stage 4b; `GoreSystem.loosen`): 1 for a body nothing ails; lower on fire or dazed.
+   * Its strength comes back to this and no further, and sinks to it if it is over.
+   */
+  rest = 1;
+  /** Led: how much it shakes, 0..1 (a burning man): pulses across the joints of its arms, spine and head (`StandTuning.trembleRate`). */
+  shake = 0;
 
   constructor(public budget: number) {}
 
@@ -194,6 +243,17 @@ export class Stand {
     this.budget -= StandTuning.perStep;
   }
 
+  /**
+   * Taken onto its muscles with no hit (stage 4b's always-physical bodies): nothing was loosened, nothing is reeling, and it
+   * is held at full strength from the first frame, where it looks as its animation does.
+   */
+  steady(): void {
+    this.loose = 0;
+    this.since = StandTuning.regainAfter;
+    this.reeling = false;
+    this.steps = 0;
+  }
+
   /** Led: its owner says whether it is still staggering. Out of the stagger its catch steps are forgotten. */
   reel(on: boolean): void {
     if (this.reeling && !on) this.steps = 0;
@@ -216,11 +276,15 @@ export class Stand {
     this.yielded = Math.max(0, this.yielded - dt / t.pinRegain);
     if (this.led) {
       const far = clamp((gap - t.knockOut) / (t.gapFull - t.knockOut));
+      const rest = clamp(this.rest);
       if (far > 0) this.budget -= t.gapDrain * far * dt;
-      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(1, this.budget + t.regain * dt);
+      else if (this.budget > rest) this.budget = Math.max(rest, this.budget - t.restSink * dt);
+      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(rest, this.budget + t.regain * dt);
       if (this.told) this.budget = Math.max(this.budget, t.toldFloor);
     }
-    const want = clamp(Math.min(this.budget, this.balance(err)));
+    // Led and out of any stagger (stage 4b), its owner carries its weight where it walks it: only the budget holds it back.
+    const steady = this.led && !this.reeling && DevFlags.alwaysOn;
+    const want = clamp(steady ? this.budget : Math.min(this.budget, this.balance(err)));
     this.support += (want - this.support) * (1 - Math.exp(-t.supportRate * dt));
   }
 

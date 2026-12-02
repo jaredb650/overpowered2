@@ -769,6 +769,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.dazeFor = Math.max(this.dazeFor, seconds);
   }
 
+  /** How dazed it is now, 0..1 (eased in and out): a body on its muscles rests the weaker for it (gore overhaul 2, stage 4b). */
+  get dazed(): number {
+    return this.dazeW;
+  }
+
   breakShield(seconds: number): void {
     this.shieldBreakFor = Math.max(this.shieldBreakFor, seconds);
   }

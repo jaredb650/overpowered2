@@ -270,10 +270,10 @@ export class Moves implements WorldModule {
         // (Not one this player's own hit dropped for dead a moment ago: that waits for the host's answer to the hit, hits.ts.)
         if (down) { if (enemy.predead === 0) gore.rouse?.(enemy.char); }
         else anim.getUp?.(GET_UPS[a[0]!] ?? 'prone', Math.max(0.2, Math.min(6, a[1] ?? 1)), Math.max(0, Math.min(1, a[2] ?? 0.5)), Math.max(0, Math.min(0.9, a[3] ?? 0)));
-      } else if (down && !(down.led && (move === 'down' || move === 'stumble'))) {
+      } else if (down && !down.led) {
         // Gore has the body: an animator clip would fight it. A second fall on a body already down is nothing new. (A copy
-        // still in the fight on its muscles, stage 4a, does take the host's stumble, on the animation its body follows,
-        // and the host's knockdown, on that body.)
+        // still in the fight on its muscles, stages 4a and 4b, takes every move: a clip, a daze and the host's stumble play
+        // on the animation its body follows, and the host's knockdown lands on that body.)
       } else if (move === 'down') {
         if (this.knock(enemy, event)) state.down = now;
       } else if (move === 'stumble') {
