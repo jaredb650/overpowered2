@@ -255,9 +255,12 @@ function readout(a: Anim): void {
   const { g, canvas, texture } = s;
   const w = canvas.width;
   const h = canvas.height;
-  const isSam = a.magSize === 1 || (a.magSize <= 0 && a.mods?.has('quiverSam') === true);
-  const isMicro = !isSam && (a.magSize > 6 || (a.magSize <= 0 && a.mods?.has('quiverMicro') === true));
-  const isSix = !isSam && !isMicro && (a.magSize === 6 || (a.magSize <= 0 && a.mods?.has('quiverSix') === true));
+  // The pod by what is fitted, wherever that is known (in the hands, or a dressed clone in the shop's studio). Only a clone
+  // with no fit at all goes by the magazine, and a full four-tube one is the plain box.
+  const mods = a.mods;
+  const isSam = mods ? mods.has('quiverSam') : a.magSize === 1;
+  const isMicro = !isSam && (mods ? mods.has('quiverMicro') : a.magSize > 6);
+  const isSix = !isSam && !isMicro && (mods ? mods.has('quiverSix') : a.magSize === 6);
   const maxMarks = isSam ? 1 : isSix ? 6 : isMicro ? 6 : 4;
   const marks = Math.round(a.charge * maxMarks);
 

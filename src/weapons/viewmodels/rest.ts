@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { ModId, WeaponId } from '../../core/gameplay';
 import { WEAPONS } from '../data';
+import { moddedDef } from '../mods';
 import { Anim, ironsUp, type ViewDef } from './def';
 
 /** The model at rest, centred in a holder; `size` is its longest side. */
@@ -93,4 +94,28 @@ export function dressModel(root: THREE.Object3D, def: ViewDef, mods: ReadonlySet
   }
   const irons = def.irons ? root.getObjectByName(def.irons) : undefined;
   if (irons) irons.visible = ironsUp(def, mods);
+  if (def.readout) drawRestScreen(def, mods);
+}
+
+let restDrawn = 0;
+/** Counts the times a resting clone has drawn on a side screen it shares with the gun in the hands (`dressModel`). */
+export function restScreens(): number {
+  return restDrawn;
+}
+
+/**
+ * A gun with a side screen (the Quiver's lock panel) shows the dressed fit on it, full: its pod, its tubes, not whatever the
+ * gun in the hands last drew. The clone shares that screen's canvas, so the rig draws its own again when it is next held
+ * (`restScreens`). Once a dressing, not a frame.
+ */
+function drawRestScreen(def: ViewDef, mods: ReadonlySet<ModId>): void {
+  const a = new Anim();
+  a.parts = def.model.parts;
+  a.model = def.model;
+  a.mods = mods;
+  const id = def.id as WeaponId;
+  const row = Object.hasOwn(WEAPONS, id) ? moddedDef(id, mods) : null;
+  a.mag = a.magSize = Math.max(1, row?.magSize ?? 1);
+  def.readout!(a);
+  restDrawn++;
 }
