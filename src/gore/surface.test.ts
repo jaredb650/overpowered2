@@ -5,7 +5,7 @@ import { MAX_WOUNDS, newWoundSpec, WOUND_TEXELS, WoundKind } from '../characters
 import { SurfaceWoundBook } from '../characters/surfaceWounds';
 import { packSurface, unpackSurface } from '../net/world/hitWire';
 import { nextCapsuleHit } from './raycast';
-import { rayKit, raySkin, registerImpactPlate } from './surface';
+import { forgetPose, rayKit, raySkin, registerImpactPlate, SkinRayTuning } from './surface';
 
 const forward = new THREE.Vector3(0, 0, -1);
 
@@ -43,6 +43,75 @@ describe('visible impacts', () => {
     expect(raySkin(mesh, rig, null, new THREE.Vector3(0.4, 0.2, 1), forward, 2, hit)).toBe(true);
     expect(hit.point.z).toBeCloseTo(0.44);
     expect(hit.surface!.point.z).toBe(0);
+  });
+
+  it('culls by bone and skins from the pose, and finds the same point as the full test (final check)', () => {
+    // A chain of bones, each with a ring of quads round it weighted to it and its parent, posed, scaled and moved.
+    const rig = humanoidRig('test');
+    const n = rig.bones.length;
+    const bones = rig.bones.map(() => new THREE.Bone());
+    for (let i = 1; i < n; i++) { bones[i - 1]!.add(bones[i]!); bones[i]!.position.y = 0.12; }
+    const pos: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        for (const dy of [0, 0.12]) {
+          pos.push(Math.cos(a) * 0.1, i * 0.12 + dy, Math.sin(a) * 0.1);
+          si.push(i, Math.max(0, i - 1), 0, 0);
+          sw.push(dy ? 0.7 : 1, dy ? 0.3 : 0, 0, 0);
+        }
+      }
+      for (let k = 0; k < 8; k++) {
+        const v = i * 16 + k * 2, w = i * 16 + ((k + 1) % 8) * 2;
+        idx.push(v, w, v + 1, w, w + 1, v + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setIndex(idx);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+    mesh.add(bones[0]!);
+    mesh.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton(bones));
+    bones[3]!.rotation.z = 0.6;
+    bones[7]!.rotation.x = -0.8;
+    bones[9]!.scale.setScalar(1.15);
+    mesh.position.set(2, 0.5, -3);
+    mesh.rotation.y = 0.7;
+    mesh.updateMatrixWorld(true);
+    const a = nextCapsuleHit(), b = nextCapsuleHit();
+    let hits = 0;
+    let seed = 5;
+    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    try {
+      for (let k = 0; k < 800; k++) {
+        // Half way, a limb is cut off: its bone collapses to nothing (COLLAPSED), dragging the skin blended with it.
+        if (k === 400) { bones[6]!.scale.setScalar(1e-5); mesh.updateMatrixWorld(true); }
+        // And then one folded through its bind inverse, as `Character.fold` does under a partial head stump.
+        if (k === 600) {
+          const inverses = mesh.skeleton.boneInverses.slice();
+          inverses[12] = new THREE.Matrix4().makeScale(1e-5, 1e-5, 1e-5).multiply(inverses[12]!);
+          mesh.skeleton.boneInverses = inverses;
+        }
+        const o = new THREE.Vector3(2 + (rnd() - 0.5) * 4, 0.5 + rnd() * 2.5, -3 + (rnd() - 0.5) * 4);
+        const to = new THREE.Vector3(2 + (rnd() - 0.5) * 0.4, 0.5 + rnd() * 2.2, -3 + (rnd() - 0.5) * 0.4);
+        const d = to.sub(o).normalize();
+        SkinRayTuning.cull = false; SkinRayTuning.fastSkin = false; forgetPose(mesh);
+        const full = raySkin(mesh, rig, null, o, d, 10, a);
+        SkinRayTuning.cull = true; SkinRayTuning.fastSkin = true; forgetPose(mesh);
+        const quick = raySkin(mesh, rig, null, o, d, 10, b);
+        expect(quick).toBe(full);
+        if (!full) continue;
+        hits++;
+        expect(b.point.distanceTo(a.point)).toBeLessThan(1e-5);
+        expect(b.bone).toBe(a.bone);
+      }
+    } finally {
+      SkinRayTuning.cull = true; SkinRayTuning.fastSkin = true;
+    }
+    expect(hits).toBeGreaterThan(50);
   });
 
   it('places a rifle exit past a fold near the entry', () => {

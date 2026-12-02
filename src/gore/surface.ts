@@ -20,6 +20,14 @@ interface PosedVertices {
   seen: Uint32Array;
   frame: number;
   matrices: Float64Array;
+  /**
+   * Per bone, its world matrix times its bind inverse, and (last) the mesh's world matrix times the bind's inverse:
+   * worked out once a pose, so a vertex costs its four weighted transforms and not a 4x4 product per weight, as three's
+   * `getVertexPosition` does (final check of gore overhaul 2). Null for a mesh with morph targets, which takes three's way.
+   */
+  skin: Float64Array | null;
+  /** The skeleton's bind inverses the skin was worked out from: `Character.fold` swaps in its own array. */
+  inverses: THREE.Matrix4[] | null;
 }
 const poses = new WeakMap<THREE.SkinnedMesh, PosedVertices>();
 
@@ -30,7 +38,10 @@ function vertices(mesh: THREE.SkinnedMesh): PosedVertices {
   let cache = poses.get(mesh);
   if (cache?.geometry !== geometry) {
     const count = geometry.attributes.position!.count;
-    cache = { geometry, xyz: new Float32Array(count * 3), seen: new Uint32Array(count), frame: 1, matrices: new Float64Array((bones.length + 1) * 16) };
+    cache = {
+      geometry, xyz: new Float32Array(count * 3), seen: new Uint32Array(count), frame: 1, matrices: new Float64Array((bones.length + 1) * 16),
+      skin: geometry.morphAttributes.position ? null : new Float64Array((bones.length + 1) * 16), inverses: null,
+    };
     poses.set(mesh, cache);
   }
   const { matrices } = cache;
@@ -45,11 +56,59 @@ function vertices(mesh: THREE.SkinnedMesh): PosedVertices {
       changed = true;
     }
   }
+  if (cache.inverses !== mesh.skeleton.boneInverses) {
+    cache.inverses = mesh.skeleton.boneInverses;
+    changed = true;
+  }
   if (changed && ++cache.frame > 0xffffffff) {
     cache.seen.fill(0);
     cache.frame = 1;
   }
+  if (changed && cache.skin) {
+    const inverses = mesh.skeleton.boneInverses;
+    for (let i = 0; i < bones.length; i++) {
+      _product.multiplyMatrices(bones[i]!.matrixWorld, inverses[i]!);
+      cache.skin.set(_product.elements, i * 16);
+    }
+    _product.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse);
+    cache.skin.set(_product.elements, bones.length * 16);
+  }
   return cache;
+}
+const _product = new THREE.Matrix4();
+
+/** Drops a mesh's skinned vertices, so the next ray skins them afresh (checks that compare two ways of skinning). */
+export function forgetPose(mesh: THREE.SkinnedMesh): void {
+  poses.delete(mesh);
+}
+
+/** `getVertexPosition` then the mesh's world matrix, the same sums in the same order, from the pose's own matrices. */
+function skinVertex(mesh: THREE.SkinnedMesh, skin: Float64Array, index: number, out: THREE.Vector3): void {
+  const geo = mesh.geometry;
+  const position = geo.attributes.position!, skinIndex = geo.attributes.skinIndex!, skinWeight = geo.attributes.skinWeight!;
+  const bm = mesh.bindMatrix.elements;
+  const px = position.getX(index), py = position.getY(index), pz = position.getZ(index);
+  const x = bm[0]! * px + bm[4]! * py + bm[8]! * pz + bm[12]!;
+  const y = bm[1]! * px + bm[5]! * py + bm[9]! * pz + bm[13]!;
+  const z = bm[2]! * px + bm[6]! * py + bm[10]! * pz + bm[14]!;
+  const w = bm[3]! * px + bm[7]! * py + bm[11]! * pz + bm[15]!;
+  let sx = 0, sy = 0, sz = 0;
+  for (let k = 0; k < 4; k++) {
+    const weight = skinWeight.getComponent(index, k);
+    if (weight === 0) continue;
+    const o = skinIndex.getComponent(index, k) * 16;
+    sx += (skin[o]! * x + skin[o + 4]! * y + skin[o + 8]! * z + skin[o + 12]! * w) * weight;
+    sy += (skin[o + 1]! * x + skin[o + 5]! * y + skin[o + 9]! * z + skin[o + 13]! * w) * weight;
+    sz += (skin[o + 2]! * x + skin[o + 6]! * y + skin[o + 10]! * z + skin[o + 14]! * w) * weight;
+  }
+  // The bind's inverse and the world matrix as one (the last slot), as a point with w 1, as `applyMatrix4` takes it.
+  const m = mesh.skeleton.bones.length * 16;
+  const ow = 1 / (skin[m + 3]! * sx + skin[m + 7]! * sy + skin[m + 11]! * sz + skin[m + 15]!);
+  out.set(
+    (skin[m]! * sx + skin[m + 4]! * sy + skin[m + 8]! * sz + skin[m + 12]!) * ow,
+    (skin[m + 1]! * sx + skin[m + 5]! * sy + skin[m + 9]! * sz + skin[m + 13]!) * ow,
+    (skin[m + 2]! * sx + skin[m + 6]! * sy + skin[m + 10]! * sz + skin[m + 14]!) * ow,
+  );
 }
 
 function vertex(mesh: THREE.SkinnedMesh, cache: PosedVertices, index: number, out: THREE.Vector3): void {
@@ -58,13 +117,154 @@ function vertex(mesh: THREE.SkinnedMesh, cache: PosedVertices, index: number, ou
     out.fromArray(cache.xyz, at);
     return;
   }
-  mesh.getVertexPosition(index, out).applyMatrix4(mesh.matrixWorld);
+  if (cache.skin && SkinRayTuning.fastSkin) skinVertex(mesh, cache.skin, index, out);
+  else mesh.getVertexPosition(index, out).applyMatrix4(mesh.matrixWorld);
   out.toArray(cache.xyz, at);
   cache.seen[index] = cache.frame;
 }
 
+/**
+ * The skin ray's cull (final check of gore overhaul 2). The first ray near a moving body in a frame skinned every vertex of
+ * it on the CPU: a shotgun blast into a crowd cost 20 to 80 ms of a frame on the dev PC (`?preciseHits=0`: none). Per
+ * geometry, once: the bone that leads each vertex and, per bone, how far its vertices lie from it in the bind pose. Per ray:
+ * a triangle none of whose vertices' bones the ray passes within that reach (scaled as the bone is, plus `margin` for
+ * blended joints) is not skinned or tested. `cull` false is the full test, for checks; `fastSkin` false skins a vertex the
+ * way three does (`vertex` below), for checks.
+ */
+export const SkinRayTuning = { cull: true, margin: 0.15, fastSkin: true };
+
+interface BoneReaches {
+  geometry: THREE.BufferGeometry;
+  /** The skeleton bone that weighs most on each vertex. */
+  lead: Uint16Array;
+  /** Per skeleton bone: the farthest of its vertices from it in the bind pose, metres; -1 when it leads none. */
+  reach: Float32Array;
+  /**
+   * The triangles (their first place in the index) each bone leads a vertex of: bone j's are `tris[first[j]..first[j+1]]`.
+   * A triangle with vertices on two or three bones is in each list; `stamp` keeps one ray from testing it twice.
+   */
+  first: Uint32Array;
+  tris: Uint32Array;
+  stamp: Uint32Array;
+  ray: number;
+  /** The index the lists were made from (a new one remakes them). */
+  index: THREE.BufferAttribute | null;
+}
+const reaches = new WeakMap<THREE.SkinnedMesh, BoneReaches>();
+const _inverse = new THREE.Matrix4();
+const _bindAt = new THREE.Vector3();
+const _origin = new THREE.Vector3();
+let near = new Uint8Array(64);
+
+function boneReaches(mesh: THREE.SkinnedMesh): BoneReaches {
+  const geometry = mesh.geometry;
+  let r = reaches.get(mesh);
+  if (r?.geometry === geometry && r.reach.length === mesh.skeleton.bones.length && r.index === geometry.index) return r;
+  const { position, skinIndex, skinWeight } = geometry.attributes;
+  const count = position!.count;
+  const bones = mesh.skeleton.bones.length;
+  const lead = new Uint16Array(count);
+  const reach = new Float32Array(bones).fill(-1);
+  const origins = new Float32Array(bones * 3);
+  for (let j = 0; j < bones; j++) {
+    _inverse.copy(mesh.skeleton.boneInverses[j]!).invert();
+    origins[j * 3] = _inverse.elements[12]!;
+    origins[j * 3 + 1] = _inverse.elements[13]!;
+    origins[j * 3 + 2] = _inverse.elements[14]!;
+  }
+  for (let v = 0; v < count; v++) {
+    let j = 0;
+    let w = -1;
+    for (let k = 0; k < 4; k++) {
+      const wk = skinWeight!.getComponent(v, k);
+      if (wk > w) { w = wk; j = skinIndex!.getComponent(v, k); }
+    }
+    if (j >= bones) j = 0;
+    lead[v] = j;
+    _bindAt.fromBufferAttribute(position as THREE.BufferAttribute, v).applyMatrix4(mesh.bindMatrix);
+    const d = Math.hypot(_bindAt.x - origins[j * 3]!, _bindAt.y - origins[j * 3 + 1]!, _bindAt.z - origins[j * 3 + 2]!);
+    if (d > reach[j]!) reach[j] = d;
+  }
+  const index = geometry.index;
+  const ix = index ? index.array : null;
+  const tcount = ix ? Math.floor(ix.length / 3) : 0;
+  const first = new Uint32Array(bones + 1);
+  const leadsOf = (t: number, k: number): number => lead[ix![t * 3 + k]!]!;
+  const each = (t: number, visit: (j: number) => void): void => {
+    const j0 = leadsOf(t, 0), j1 = leadsOf(t, 1), j2 = leadsOf(t, 2);
+    visit(j0);
+    if (j1 !== j0) visit(j1);
+    if (j2 !== j0 && j2 !== j1) visit(j2);
+  };
+  for (let t = 0; t < tcount; t++) each(t, j => { first[j + 1]!++; });
+  for (let j = 0; j < bones; j++) first[j + 1] = first[j + 1]! + first[j]!;
+  const fill = first.slice(0, bones);
+  const tris = new Uint32Array(first[bones]!);
+  for (let t = 0; t < tcount; t++) each(t, j => { tris[fill[j]!++] = t * 3; });
+  r = { geometry, lead, reach, first, tris, stamp: new Uint32Array(tcount), ray: 0, index };
+  reaches.set(mesh, r);
+  return r;
+}
+
+/**
+ * Marks in `near` the skeleton bones the ray (from `origin` along `dir`, `limit` long) passes within reach of. False when the
+ * body has a bone collapsed to nothing (a limb cut off hides its bones so): the skin blended with it is pulled away from
+ * where its bones' reach says, so that body takes the full test.
+ */
+function markNear(
+  mesh: THREE.SkinnedMesh, rigBones: number, r: BoneReaches, skin: Float64Array, origin: THREE.Vector3, dir: THREE.Vector3, limit: number,
+): boolean {
+  const bones = mesh.skeleton.bones;
+  if (near.length < bones.length) near = new Uint8Array(bones.length * 2);
+  // Only the rig's own bones: the stump caps' bones after them hold their caps rigidly and sit collapsed while hidden. Read
+  // from the skinning matrices, so a bone folded through its bind inverse (`Character.fold`) counts as one cut off.
+  for (let j = 0; j < Math.min(rigBones, bones.length); j++) {
+    const o = j * 16;
+    if (skin[o]! * skin[o]! + skin[o + 1]! * skin[o + 1]! + skin[o + 2]! * skin[o + 2]! < 1e-8) return false;
+  }
+  for (let j = 0; j < bones.length; j++) {
+    near[j] = 0;
+    const reach = r.reach[j]!;
+    if (reach < 0) continue;
+    const e = bones[j]!.matrixWorld.elements;
+    const scale = Math.sqrt(e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!);
+    // A hidden cap's bone, collapsed: nothing of it to hit.
+    if (scale < 1e-4) continue;
+    // Where the bone's own origin lands, as a vertex on it alone would: the bind's inverse, then the mesh.
+    _origin.set(e[12]!, e[13]!, e[14]!).applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
+    const ox = _origin.x - origin.x, oy = _origin.y - origin.y, oz = _origin.z - origin.z;
+    const t = Math.min(limit, Math.max(0, ox * dir.x + oy * dir.y + oz * dir.z));
+    const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
+    const within = reach * Math.max(1, scale) + SkinRayTuning.margin;
+    if (px * px + py * py + pz * pz <= within * within) near[j] = 1;
+  }
+  return true;
+}
+
 const bitAt = (bone: number): number => bone <= 4 ? 1 : bone <= 7 ? 2 : bone <= 10 ? 4 : bone <= 13 ? 8 : bone <= 16 ? 16 : 31;
 const lane = (attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, vertex: number, i: number): number => attr.getComponent(vertex, i);
+
+/** The nearest triangle so far (or the farthest, for an exit) of the ray being tested. */
+const found = { best: 0, ai: -1, bi: -1, ci: -1 };
+
+function tryTriangle(
+  mesh: THREE.SkinnedMesh, cache: PosedVertices, ix: THREE.TypedArray, t: number,
+  origin: THREE.Vector3, limit: number, exit: boolean, out: CapsuleHit,
+): void {
+  const ia = ix[t]!, ib = ix[t + 1]!, ic = ix[t + 2]!;
+  vertex(mesh, cache, ia, a);
+  vertex(mesh, cache, ib, b);
+  vertex(mesh, cache, ic, c);
+  if (!(exit ? ray.intersectTriangle(c, b, a, true, point) : ray.intersectTriangle(a, b, c, true, point))) return;
+  const distance = point.distanceTo(origin);
+  // An exit belongs on the far side. A rim or folded layer just inside the entry may also have a back face.
+  if (distance >= limit || (exit ? distance <= found.best : distance >= found.best)) return;
+  found.best = distance;
+  found.ai = ia; found.bi = ib; found.ci = ic;
+  out.point.copy(point);
+  THREE.Triangle.getBarycoord(point, a, b, c, bary);
+  THREE.Triangle.getNormal(a, b, c, out.normal);
+}
 
 /** The exact triangle being drawn. Keep its bind point so a multi-bone joint can't pull the mark away from it. */
 export function raySkin(
@@ -78,26 +278,31 @@ export function raySkin(
 
   ray.set(origin, dir);
   const cache = vertices(mesh);
+  let cull = SkinRayTuning.cull && cache.skin ? boneReaches(mesh) : null;
+  if (cull && !markNear(mesh, rig.bones.length, cull, cache.skin!, origin, dir, limit)) cull = null;
   const start = geo.drawRange.start;
   const end = Math.min(index.count, start + geo.drawRange.count);
-  let best = exit ? 0 : limit;
-  let ai = -1, bi = -1, ci = -1;
-  for (let t = start; t < end; t += 3) {
-    const ia = index.getX(t), ib = index.getX(t + 1), ic = index.getX(t + 2);
-    vertex(mesh, cache, ia, a);
-    vertex(mesh, cache, ib, b);
-    vertex(mesh, cache, ic, c);
-    if (!(exit ? ray.intersectTriangle(c, b, a, true, point) : ray.intersectTriangle(a, b, c, true, point))) continue;
-    const distance = point.distanceTo(origin);
-    // An exit belongs on the far side. A rim or folded layer just inside the entry may also have a back face.
-    if (distance >= limit || (exit ? distance <= best : distance >= best)) continue;
-    best = distance;
-    ai = ia; bi = ib; ci = ic;
-    out.point.copy(point);
-    THREE.Triangle.getBarycoord(point, a, b, c, bary);
-    THREE.Triangle.getNormal(a, b, c, out.normal);
+  const ix = index.array;
+  found.best = exit ? 0 : limit;
+  found.ai = -1;
+  if (cull) {
+    // Only the triangles of the bones the ray passes near, each once.
+    if (++cull.ray > 0xffffffff) { cull.stamp.fill(0); cull.ray = 1; }
+    const bones = mesh.skeleton.bones.length;
+    for (let j = 0; j < bones; j++) {
+      if (!near[j]) continue;
+      for (let k = cull.first[j]!; k < cull.first[j + 1]!; k++) {
+        const t = cull.tris[k]!;
+        if (t < start || t >= end || cull.stamp[t / 3] === cull.ray) continue;
+        cull.stamp[t / 3] = cull.ray;
+        tryTriangle(mesh, cache, ix, t, origin, limit, exit, out);
+      }
+    }
+  } else {
+    for (let t = start; t < end; t += 3) tryTriangle(mesh, cache, ix, t, origin, limit, exit, out);
   }
-  if (ai < 0) return false;
+  if (found.ai < 0) return false;
+  const best = found.best, ai = found.ai, bi = found.bi, ci = found.ci;
 
   weights.fill(0, 0, rig.bones.length);
   let flatBone = 0;
