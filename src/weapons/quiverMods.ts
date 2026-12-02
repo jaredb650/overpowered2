@@ -80,9 +80,9 @@ export const QUIVER_MODS = {
    */
   tandem: {
     radius: 1.6, blast: 35,
-    damage: 340, vehicle: 2.2, boss: 520,
+    damage: 340, vehicle: 2.2, vehicleDirect: 1100, boss: 520,
     reach: 7, chargedReach: 13, bodies: 2, chargedBodies: 4, wall: 1.2,
-    falloff: 0.7, micro: 0.35, child: 0.5,
+    falloff: 0.7, micro: 0.35, microVehicle: 0.25, child: 0.5, nano: 0.16, nanoVehicle: 0.125, samMult: 1.25,
   },
   /**
    * Delayed fuse: it stays in what it hit with its motor burning. `thrust` s of shove at the lodge point (`force` newtons on

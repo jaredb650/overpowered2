@@ -19,9 +19,16 @@ export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, sou
   return skin !== undefined && SKIN_PARTS.has(part.id) ? amount * skin * part.scale : 0;
 }
 
+/** Most a single Quiver tandem penetrator jet counts for on armour: bypasses the 300 shaped-charge cap while keeping micro/child scaling and capping bad claims. */
+export const TANDEM_ARMOUR_MOST = 1600;
+
 /** A rocket or a shell landing on the part itself. The blast that follows is counted apart, by `splashDamage`. */
 export function directDamage(def: VehicleDef, part: PartDef, amount: number, kind: ExplosionKind, source: string): number {
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);
+  if (source === 'quiver_tandem') {
+    // Precursor clears reactive armour so the shaped-charge jet delivers its calibrated punch through any part (tracks included).
+    return Math.min(amount, TANDEM_ARMOUR_MOST) * Math.max(1, part.scale);
+  }
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.direct : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;
   const perfect = part.id === 'cockpit' && kind === 'shell' ? COCKPIT_SHELL_SCALE : 1;

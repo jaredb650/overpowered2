@@ -1088,6 +1088,7 @@ export function tandemJetLength(
 
 const _farOut = { far: -1 };
 const _jetFrom = new THREE.Vector3();
+const _wallNormal = new THREE.Vector3();
 
 /**
  * Tandem penetrator: small precursor pop, then a bright copper-white shaped-charge jet that spears forward through armor,
@@ -1104,84 +1105,127 @@ export function detonateTandem(
 ): void {
   const r = p.quiver.round;
   const T = QUIVER_MODS.tandem;
-  const scale = r.micro ? T.micro : r.child ? T.child : 1;
-  const reach = charged(T.reach, T.chargedReach, r.charge) * (r.micro ? 0.65 : 1);
-  const maxBodies = r.micro ? 1 : r.child ? 2 : charged(T.bodies, T.chargedBodies, r.charge);
+  const nano = r.micro && r.child;
+  const samMult = r.sam ? (r.child ? 0.7 : T.samMult) : 1;
+  const scale = nano ? T.nano : r.micro ? T.micro : r.child ? T.child : 1;
+  const vehicleScale = nano ? T.nanoVehicle : r.micro ? T.microVehicle : r.child ? T.child : 1;
+  const chargeBoost = 1 + r.charge * 0.2;
+  const vehicleDmg = T.vehicleDirect * vehicleScale * samMult * chargeBoost;
+  const reach = charged(T.reach, T.chargedReach, r.charge) * (nano ? 0.45 : r.micro ? 0.65 : r.sam && !r.child ? 1.25 : 1);
+  const maxBodies = nano ? 1 : r.micro ? (r.charge > 0.5 ? 2 : 1) : r.child ? 2 : charged(T.bodies, T.chargedBodies, r.charge);
   const line = _v1.copy(dir).normalize();
   const origin = _v2.copy(p.position);
-  const fxScale = r.micro ? 0.55 : r.child ? 0.75 : 1;
-  void struckEnemy;
+  const fxScale = nano ? 0.36 : r.micro ? 0.55 : r.child ? 0.75 : r.sam ? 1.2 : 1;
+  const wallNormal = wall ? _wallNormal.copy(wall.normal) : null;
 
-  // 1. Precursor pop at impact point: a hard white-hot flash first, so the eye has it before the jet.
+  // 1. Precursor visual flash at impact point (damage blast runs after the jet so it never kills/moves targets before the jet fires).
   ctx.fx?.muzzleFlash?.(origin, line, 'rocket', false);
   ctx.fx?.ring?.(origin, line, '#ff9038', T.radius * 1.4 * fxScale);
-  ctx.fx?.sparks?.(origin, line, Math.round(20 * fxScale), '#ffbb55');
-  ctx.render?.lights?.flash?.(origin, 0xffd8a0, 26 * fxScale, 14, 0.12);
-  ctx.audio?.play?.('30mmshell_explode', { position: origin, volume: 0.75, pitch: 1.15 });
-  ctx.audio?.play?.('sabot_fire', { position: origin, volume: 0.65, pitch: 1.25 });
+  ctx.fx?.sparks?.(origin, line, Math.max(6, Math.round(20 * fxScale)), '#ffbb55');
+  ctx.render?.lights?.flash?.(origin, 0xffd8a0, 26 * fxScale, 14 * fxScale, 0.12);
+  ctx.audio?.play?.('30mmshell_explode', { position: origin, volume: nano ? 0.38 : 0.75, pitch: nano ? 2.05 : 1.15 });
+  ctx.audio?.play?.('sabot_fire', { position: origin, volume: nano ? 0.35 : 0.65, pitch: nano ? 1.85 : 1.25 });
 
-  if (!p.cosmetic) {
-    _blastSpec.radius = T.radius * (r.micro ? 0.7 : 1);
-    _blastSpec.damage = T.blast * scale;
-    _blastSpec.kind = 'shell';
-    _blastSpec.source = 'quiver_tandem';
-    _blastSpec.team = p.team;
-    _blastSpec.scale = 0.42;
-    _blastSpec.shake = 0.015;
-    _blastSpec.cosmetic = false;
-    _blastSpec.ignoresCover = false;
-    _blastSpec.normal = wall?.normal;
-    combat.explode(origin, _blastSpec);
-  }
-
-  // 2. The jet's length: to the first wall, or through one thin wall when overcharged.
-  if (wall && !p.cosmetic && wall.collider) {
-    ctx.enemies.vehicles?.direct(wall.collider, origin, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
-    ctx.world.objects?.damageExplosivesInRadius(origin, 2.2, T.damage * 1.4 * scale, 'quiver_tandem');
+  // 2. The jet's length and vehicle penetration (evaluated before the precursor blast so colliders are still live).
+  let hitVehicle = false;
+  if (!p.cosmetic && wall?.collider) {
+    hitVehicle = !!ctx.enemies.vehicles?.direct(wall.collider, origin, vehicleDmg, 'rocket', 'quiver_tandem');
+    ctx.world.objects?.damageExplosive(wall.collider, vehicleDmg * 0.6, 'quiver_tandem', origin);
+    ctx.world.objects?.damageExplosivesInRadius(origin, 2.8, vehicleDmg * 0.6, 'quiver_tandem');
   }
   const pierce = r.charge > 0.4 ? T.wall : 0;
   const jetLen = tandemJetLength(ctx, origin, line, reach, pierce, wall ? 0 : null, _farOut);
   const far = _farOut.far;
-  if (!wall && jetLen < reach && !p.cosmetic && far < 0) {
-    // It stopped on a wall (or a hull) of its own finding: a vehicle there takes the jet.
-    const wHit = ctx.physics.raycast(origin, line, jetLen + 0.05, CG.World);
-    if (wHit?.collider) ctx.enemies.vehicles?.direct(wHit.collider, wHit.point, T.damage * T.vehicle * scale, 'rocket', 'quiver_tandem');
-  }
-
-  // 3. Bodies along the jet, nearest first, plates ignored (`pierces`). raycastAll does not see walls: the jet's own length
-  // (clipped above) is what keeps it from reaching anyone behind one.
-  if (!p.cosmetic && jetLen > 0) {
-    const jetStart = _v3.copy(origin).addScaledVector(line, -0.35);
-    let dmg = T.damage * scale;
-    let bossDmg = T.boss * scale;
-    let hitCount = 0;
-    const hits = ctx.enemies.raycastAll(jetStart, line, jetLen + 0.35, maxBodies + 2);
-    if (hits) {
-      for (let i = 0; i < hits.length && hitCount < maxBodies; i++) {
-        const h = hits[i]!;
-        if (!h.enemy.alive) continue;
-        const o = combat.strikeOptions('bullet', 'quiver_tandem');
-        o.pierces = true;
-        o.force = 48;
-        o.severMult = 2.6;
-        o.gib = false;
-        o.bossDamage = bossDmg;
-        combat.strike(h.enemy, h.point, h.normal, line, h.bone, h.region, dmg, o);
-        // Molten copper spall out of the far side of the body.
-        const spallAt = _v4.copy(h.point).addScaledVector(line, 0.55);
-        ctx.fx?.sparks?.(spallAt, line, 26, '#ffaa38');
-        ctx.fx?.sparks?.(spallAt, line, 12, '#fff2d0');
-        ctx.fx?.ring?.(spallAt, line, '#ffbb55', 0.9);
-        dmg *= T.falloff;
-        bossDmg *= T.falloff;
-        hitCount++;
+  if (!p.cosmetic && !hitVehicle) {
+    // Check the first surface the jet meets (even if overcharge pierced it — e.g. a thin tank turret hit after a roof gunner).
+    if (!wall) {
+      const firstHit = ctx.physics.raycast(origin, line, reach, CG.World);
+      if (firstHit?.collider) {
+        hitVehicle = !!ctx.enemies.vehicles?.direct(firstHit.collider, firstHit.point, vehicleDmg, 'rocket', 'quiver_tandem');
+        if (hitVehicle) ctx.world.objects?.damageExplosivesInRadius(firstHit.point, 2.2, vehicleDmg * 0.5, 'quiver_tandem');
+      }
+    }
+    // Overcharged jet pierced a thin non-vehicle wall: check for a vehicle behind the far face as well.
+    if (!hitVehicle && far >= 0 && jetLen < reach) {
+      const afterWall = _v3.copy(origin).addScaledVector(line, far + 0.02);
+      const behindHit = ctx.physics.raycast(afterWall, line, Math.max(0.05, jetLen - far + 0.05), CG.World);
+      if (behindHit?.collider) {
+        hitVehicle = !!ctx.enemies.vehicles?.direct(behindHit.collider, behindHit.point, vehicleDmg, 'rocket', 'quiver_tandem');
       }
     }
   }
 
-  // 4. The jet itself: a thick copper-white line that holds for a sixth of a second, from a hand's width before the
+  // 3. Bodies along the jet, nearest first, plates ignored (`pierces`).
+  // A directly struck enemy is always hit first even if they stand flush against a wall (jetLen === 0).
+  const enemyJetLen = hitVehicle ? Math.max(jetLen, Math.min(reach, 4.5)) : jetLen;
+  if (!p.cosmetic && (enemyJetLen > 0 || struckEnemy !== null)) {
+    let dmg = T.damage * scale * samMult;
+    let bossDmg = T.boss * scale * samMult;
+    let hitCount = 0;
+
+    if (struckEnemy && struckEnemy.alive) {
+      const o = combat.strikeOptions('bullet', 'quiver_tandem');
+      o.pierces = true;
+      o.force = 48 * fxScale;
+      o.severMult = 2.6;
+      o.gib = false;
+      o.bossDamage = bossDmg;
+      const rev = _v6.copy(line).negate();
+      combat.strike(struckEnemy, origin, rev, line, undefined, 'chest', dmg, o);
+      const spallAt = _v4.copy(origin).addScaledVector(line, 0.55);
+      ctx.fx?.sparks?.(spallAt, line, Math.max(8, Math.round(26 * fxScale)), '#ffaa38');
+      ctx.fx?.sparks?.(spallAt, line, Math.max(4, Math.round(12 * fxScale)), '#fff2d0');
+      ctx.fx?.ring?.(spallAt, line, '#ffbb55', 0.9 * fxScale);
+      dmg *= T.falloff;
+      bossDmg *= T.falloff;
+      hitCount++;
+    }
+
+    if (enemyJetLen > 0 && hitCount < maxBodies) {
+      const jetStart = _v3.copy(origin).addScaledVector(line, -0.35);
+      const hits = ctx.enemies.raycastAll(jetStart, line, enemyJetLen + 0.35, maxBodies + 3);
+      if (hits) {
+        for (let i = 0; i < hits.length && hitCount < maxBodies; i++) {
+          const h = hits[i]!;
+          if (!h.enemy.alive || h.enemy === struckEnemy) continue;
+          const o = combat.strikeOptions('bullet', 'quiver_tandem');
+          o.pierces = true;
+          o.force = 48 * fxScale;
+          o.severMult = 2.6;
+          o.gib = false;
+          o.bossDamage = bossDmg;
+          combat.strike(h.enemy, h.point, h.normal, line, h.bone, h.region, dmg, o);
+          // Molten copper spall out of the far side of the body.
+          const spallAt = _v4.copy(h.point).addScaledVector(line, 0.55);
+          ctx.fx?.sparks?.(spallAt, line, Math.max(8, Math.round(26 * fxScale)), '#ffaa38');
+          ctx.fx?.sparks?.(spallAt, line, Math.max(4, Math.round(12 * fxScale)), '#fff2d0');
+          ctx.fx?.ring?.(spallAt, line, '#ffbb55', 0.9 * fxScale);
+          dmg *= T.falloff;
+          bossDmg *= T.falloff;
+          hitCount++;
+        }
+      }
+    }
+  }
+
+  // 4. Precursor splash blast at impact point (after jet hits so it never disrupts the jet).
+  if (!p.cosmetic) {
+    _blastSpec.radius = T.radius * (nano ? 0.55 : r.micro ? 0.7 : 1);
+    _blastSpec.damage = T.blast * scale;
+    _blastSpec.kind = nano ? 'hellfireBullet' : 'shell';
+    _blastSpec.source = 'quiver_tandem';
+    _blastSpec.team = p.team;
+    _blastSpec.scale = 0.42 * fxScale;
+    _blastSpec.shake = 0.015 * fxScale;
+    _blastSpec.cosmetic = false;
+    _blastSpec.ignoresCover = false;
+    _blastSpec.normal = wallNormal ?? undefined;
+    combat.explode(origin, _blastSpec);
+  }
+
+  // 5. The jet itself: a thick copper-white line that holds for a sixth of a second, from a hand's width before the
   // impact (where the charge forms it) to where it stopped, with spall where it ends.
-  const tail = Math.max(jetLen, 0.25);
+  const tail = hitVehicle ? Math.max(jetLen, Math.min(reach, 4.5)) : Math.max(jetLen, 0.25);
   _jetFrom.copy(origin).addScaledVector(line, -0.6 * fxScale);
   const jetEnd = _v4.copy(origin).addScaledVector(line, tail);
   ctx.fx?.beam?.(_jetFrom, jetEnd, 'jet', 0.15 * fxScale, 0.18);
@@ -1191,16 +1235,16 @@ export function detonateTandem(
   if (far >= 0) {
     // Out of the far face of the wall it went through: a spray of spall and a ring on the back of the wall.
     const exit = _v3.copy(origin).addScaledVector(line, far);
-    ctx.fx?.sparks?.(exit, line, Math.round(34 * fxScale), '#ffaa44');
-    ctx.fx?.sparks?.(exit, line, Math.round(14 * fxScale), '#fff2d0');
+    ctx.fx?.sparks?.(exit, line, Math.max(8, Math.round(34 * fxScale)), '#ffaa44');
+    ctx.fx?.sparks?.(exit, line, Math.max(4, Math.round(14 * fxScale)), '#fff2d0');
     ctx.fx?.ring?.(exit, line, '#ffe0aa', 1.4 * fxScale);
   }
-  if (jetLen < reach) {
+  if (!hitVehicle && jetLen < reach) {
     // Stopped on a wall: it splashes back off the face.
     _v6.copy(line).negate();
-    ctx.fx?.sparks?.(jetEnd, _v6, Math.round(22 * fxScale), '#ffaa44');
+    ctx.fx?.sparks?.(jetEnd, _v6, Math.max(6, Math.round(22 * fxScale)), '#ffaa44');
   } else {
-    ctx.fx?.sparks?.(jetEnd, line, Math.round(18 * fxScale), '#ff9933');
+    ctx.fx?.sparks?.(jetEnd, line, Math.max(6, Math.round(18 * fxScale)), '#ff9933');
   }
 }
 
