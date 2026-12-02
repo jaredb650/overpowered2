@@ -9,3 +9,6 @@ tools/out-vite.log
 # Commercial tracks and large masters. Rebuild with tools/import-music.mjs from the original repo.
 public/audio/music/*
 !public/audio/music/manifest.json
+
+# Python bytecode (tools/voice)
+__pycache__/

@@ -1,5 +1,5 @@
 {
-  "_doc": "The values the voice pass renders for each blank of a chatter row (src/enemies/outpost/chatter/voices.ts VOICED_SLOTS and tools/voice/chatter-breeze.py both read this file, so the game's clip names and the generator's plan are the same list). A row may narrow or widen a blank to what its call site really produces with its own `values` field in lines.json; a row with `\"voiced\": false` is text only. `standIn` blanks were rendered with one value that stands in for any other (the line means the same); every other blank needs a clip with its exact value, else the line stays text. `place` is the zone names of the Endless Humans maps (Killhouse, the Office), lower case, as prisoners.ts says them; a place on another map stays text.",
+  "_doc": "The values the voice pass renders for each blank of a chatter row (src/enemies/outpost/chatter/voices.ts VOICED_SLOTS and tools/voice/chatter-breeze.py both read this file, so the game's clip names and the generator's plan are the same list). A row may narrow or widen a blank to what its call site really produces with its own `values` field in lines.json; a row with `\"voiced\": false` is text only. `standIn` blanks were rendered with one value that stands in for any other (the line means the same); every other blank needs a clip with its exact value, else the line stays text. {place} (a prisoner's tell or lie: the map zone, with squad and count) has no values: those 10 rows are text only (owner's decision, 2026-12-02: squad x count x place would be about 154,000 clips).",
   "standIn": [
     "to",
     "range"
@@ -99,47 +99,6 @@
       "COURT",
       "RING",
       "YARD"
-    ],
-    "place": [
-      "court",
-      "ring",
-      "tyres",
-      "lanes",
-      "crates",
-      "street",
-      "sandbags",
-      "plywood",
-      "tiles",
-      "plant",
-      "yard",
-      "server room",
-      "copy room",
-      "stairs",
-      "lift lobby",
-      "supply",
-      "corridor",
-      "break room",
-      "records",
-      "waiting",
-      "lobby",
-      "cubicles",
-      "director",
-      "print room",
-      "it",
-      "executive",
-      "meeting a",
-      "meeting b",
-      "open office",
-      "lift shaft",
-      "skybridge",
-      "car park",
-      "car park roof",
-      "roof",
-      "service yard",
-      "loading lane",
-      "alley",
-      "plaza",
-      "east lane"
     ]
   }
 }
