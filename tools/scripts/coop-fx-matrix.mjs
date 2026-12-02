@@ -55,6 +55,12 @@ const record = () => {
   decals.add = (...args) => { log.decals[args[0]] = (log.decals[args[0]] ?? 0) + 1; at(`decal:${args[0]}`, args[1]); return add.apply(decals, args); };
   const lights = ctx.render.lights, flash = lights.flash;
   lights.flash = (...args) => { log.lights++; return flash.apply(lights, args); };
+  // A Delayed fuse's motor throwing a body: counted as gore is asked, on the shooter's screen and on a watcher's copy alike.
+  const gore = ctx.gore, thrust = gore?.thrustBone;
+  if (typeof thrust === 'function') gore.thrustBone = (...args) => { log.fx.thrustBone = (log.fx.thrustBone ?? 0) + 1; return thrust.apply(gore, args); };
+  // Spotter paint told to the others (a new mark, or one about to run out there).
+  const world = ctx.coop?.world, spotted = world?.spotted;
+  if (typeof spotted === 'function') world.spotted = (...args) => { log.fx.spotSent = (log.fx.spotSent ?? 0) + 1; return spotted.apply(world, args); };
   const audio = ctx.audio, play = audio.play, loop = audio.startLoop;
   audio.play = (id, options) => {
     log.sounds[id] = (log.sounds[id] ?? 0) + 1;
@@ -307,7 +313,7 @@ const CASES = [
     expect(s, w, ok) {
       ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every tandem missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
       ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
-      ok(n(w.log.fx, 'tracer') >= 6 && n(w.log.fx, 'sparks') >= 2, `copper-white AP jet tracers and spall sparks drawn on watcher (${n(w.log.fx, 'tracer')} tracers, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
+      ok(n(w.log.fx, 'beam') >= 4 && n(w.log.fx, 'tracer') >= 2 && n(w.log.fx, 'sparks') >= 2, `copper-white AP jet beams, needles and spall sparks drawn on watcher (${n(w.log.fx, 'beam')} beams, ${n(w.log.fx, 'tracer')} tracers, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
     } },
   { id: 'quiver-flechette', weapon: 'quiver', mods: ['quiverFlechette'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 2800, shotAt: 850,
     expect(s, w, ok) {
@@ -320,6 +326,7 @@ const CASES = [
       ok(w.drawn.round === s.sent.round && s.sent.round >= 4, `every delayed-fuse missile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
       ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
       ok(n(w.log.fx, 'explosion') >= 2, `delayed blasts detonate on watcher (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+      ok(n(w.log.fx, 'thrustBone') >= 10, `the burning motor throws the watcher's copy of the body (${n(s.log.fx, 'thrustBone')} pushes there, ${n(w.log.fx, 'thrustBone')} here)`, w.log.fx);
     } },
   { id: 'quiver-micro', weapon: 'quiver', mods: ['quiverMicro'], fire: { hold: 700 }, settle: 2800, shotAt: 450,
     expect: launcher({ tol: 3, more(s, w, ok) {
@@ -351,6 +358,8 @@ const CASES = [
     expect(s, w, ok) {
       ok(w.drawn.round === s.sent.round && s.sent.round === 6, `six-tube salvo arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
       ok(w.drawn.loop >= 1, `spotter paint synced to watcher (${w.drawn.loop} loop events)`, w.drawn);
+      // Six marks on two bodies and the release re-marking them: told once a body, not once a mark.
+      ok(n(s.log.fx, 'spotSent') >= 1 && n(s.log.fx, 'spotSent') <= 3, `a re-mark is not sent again while the others' copy has time left (${n(s.log.fx, 'spotSent')} spot marks sent for 2 bodies)`, s.log.fx);
       ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
     } },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
