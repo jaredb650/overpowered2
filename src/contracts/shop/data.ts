@@ -625,15 +625,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   rocketWp: {
     price: 1600, wave: 9,
-    lore: 'White phosphorus warheads for the Rocket Launcher. Hold R to switch rounds; detonation leaves a six-metre burning cloud for twelve seconds that ignites anyone inside.',
+    lore: 'White phosphorus warheads replacing standard rockets while fitted. Detonation leaves a six-metre burning cloud for twelve seconds that ignites anyone inside.',
   },
   rocketThermo: {
     price: 1400, wave: 8,
-    lore: 'Fuel-air warheads for the Rocket Launcher, in place of white phosphorus. Hold R to switch rounds; nine-tenths of the damage across thirteen metres, delivered as a wall of air that relocates personnel without consulting them.',
+    lore: 'Fuel-air warheads replacing standard rockets while fitted. Nine-tenths of the damage across thirteen metres, delivered as a fast wall of air that relocates personnel without consulting them.',
   },
   rocketTandem: {
     price: 1200, wave: 6,
-    lore: 'Dual-stage tandem warheads for the Rocket Launcher. Hold R to switch rounds; a forward precursor charge strips riot shields and heavy plate before the main charge arrives to settle the remaining paperwork.',
+    lore: 'Dual-stage tandem warheads replacing standard rockets while fitted. A forward precursor charge strips riot shields and heavy plate before the main charge arrives, and a direct hit settles a main battle tank in one filing.',
   },
   rocketAirburst: {
     price: 1100, wave: 7,
@@ -645,15 +645,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   rocketBunker: {
     price: 1300, wave: 7,
-    lore: 'Hardened delay-fuzed penetrator warheads for the Rocket Launcher. Hold R to switch rounds; punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',
+    lore: 'Hardened delay-fuzed penetrator warheads replacing standard rockets while fitted. Punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',
   },
   rocketBooster: {
     price: 1000, wave: 5,
-    lore: 'A flared thrust-vectoring venturi that redirects launch backblast straight behind the shoulder, throwing the contractor backwards on ground or mid-air with zero self-damage. Filed under tactical egress.',
+    lore: 'A flared recoilless venturi that counter-vents launch backblast behind the shoulder, cancelling the launcher\'s backward kick on every shot. Filed under posture compliance.',
   },
   rocketTripwire: {
     price: 1250, wave: 7,
-    lore: 'Magnetic anchor warheads with an optical trip beam for the Rocket Launcher. Hold R to switch rounds; sticks where it lands, arms a thin beam across the lane, and retires the oldest mine past six.',
+    lore: 'Magnetic anchor warheads with an optical trip beam replacing standard rockets while fitted. Sticks where it lands, arms a thin beam across the lane, and retires the oldest mine past six.',
   },
   mglLong: {
     price: 800, wave: 8,

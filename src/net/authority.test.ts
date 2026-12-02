@@ -335,6 +335,8 @@ describe('blast, call-in, perk and body claims', () => {
     const validator = new ClaimValidator();
     const round = { t: 'vhit', id: 3, part: 'engine', point: [0, 1, 0], amount: 60, source: 'harrow', at: 100 };
     expect(validator.vehicle('guest', round, 100)).toBe(true);
+    const tandem = { t: 'vhit', id: 2, part: 'hull', point: [0, 1, 0], amount: 135, source: 'rocket_tandem', kind: 'rocket', at: 100 };
+    expect(validator.vehicle('guest', tandem, 100)).toBe(true);
     const shell = { t: 'vhit', id: 1, point: [0, 1, 0], amount: 1e9, source: 'autocannon', at: 100, kind: 'shell', radius: 5, inst: 1 };
     expect(validator.vehicle('guest', shell, 100)).toBe(true);
     expect(shell.amount).toBe(INSTAKILL);

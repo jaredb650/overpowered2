@@ -673,7 +673,12 @@ export class Weapons implements WeaponSystem, Guard {
       return 'RMB GRAPPLE';
     }
     if (this.current === 'rocket') {
-      let label = alt && this.altLoaded.has('rocket') ? alt.label : '';
+      let label = def.wp ? 'WP'
+        : def.thermo ? 'THERMOBARIC'
+        : def.tandem ? 'TANDEM'
+        : def.bunker ? 'BUNKER'
+        : def.tripwire ? 'TRIPWIRE'
+        : '';
       const planted = this.combat.projectiles.tripwireCount?.() ?? 0;
       if (planted > 0) {
         const tw = `${planted}/${TUNING.rocketTripwire.maxActive}`;
@@ -766,12 +771,6 @@ export class Weapons implements WeaponSystem, Guard {
       this.selector.delete(weapon);
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
-    // Thermobaric, Tandem, Bunker Buster, and Tripwire rockets load immediately when fitted; hold R goes back to HE.
-    // WP, in the same slot, starts on HE as it always has.
-    else if (weapon === 'rocket' && MODS[id].patch.altAmmo) {
-      if (id !== 'rocketWp' && this.fitted.has(id)) this.altLoaded.add(weapon);
-      else this.altLoaded.delete(weapon);
-    }
     if (weapon === this.current) {
       this.clearScope(false);
       this.resetHyper();
@@ -2633,12 +2632,11 @@ export class Weapons implements WeaponSystem, Guard {
     const p = this.fillProjectile('rocket', def, speed, damage, hell ? 'hellfire' : 'smoke');
     p.wired = def.laser === true;
     if (def.rocket?.laserTurn) p.turnRate = def.rocket.laserTurn;
-    const alt = !!def.altAmmo && this.altLoaded.has('rocket');
-    const isThermo = alt && def.thermo === true;
-    const isTandem = alt && def.tandem === true;
-    const isBunker = alt && def.bunker === true;
-    const isTripwire = alt && def.tripwire === true;
-    p.wp = alt && !isThermo && !isTandem && !isBunker && !isTripwire;
+    const isThermo = def.thermo === true;
+    const isTandem = def.tandem === true;
+    const isBunker = def.bunker === true;
+    const isTripwire = def.tripwire === true;
+    p.wp = def.wp === true;
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
 
@@ -2683,31 +2681,18 @@ export class Weapons implements WeaponSystem, Guard {
       );
     }
 
-    if (this.pendingAirburstDist > 0 && !isTripwire) {
+    if (this.pendingAirburstDist > 0) {
       p.airburstDist = this.pendingAirburstDist;
     }
 
     this.combat.spawnProjectile(p);
 
     if (def.booster) {
+      // Recoilless counter-vent: vents backblast behind the shoulder and cancels launch knockback.
       this.backblast(true);
-      this.applyRocketBooster();
+    } else {
+      this.shoveBack(TUNING.rocket.push, TUNING.rocket.groundPush);
     }
-  }
-
-  /**
-   * Recoilless booster (`rocketBooster`): throws the player opposite the aim line through the player movement's existing
-   * `push` impulse path. Works grounded and mid-air, feeds dash and bunny-hop momentum, and causes zero self-damage.
-   */
-  private applyRocketBooster(): void {
-    const t = TUNING.rocketBooster;
-    const p = this.ctx.player;
-    const speed = p.grounded ? t.impulse : t.airImpulse;
-    const imp = this.v.copy(p.forward).multiplyScalar(-speed);
-    if (p.grounded && imp.y < t.minLift) imp.y = t.minLift;
-    if (imp.y > t.maxUp) imp.y = t.maxUp;
-    p.push(imp);
-    this.ctx.camera.fovPunch(3.2, 0.16);
   }
 
   private shootShell(def: WeaponDef): void {

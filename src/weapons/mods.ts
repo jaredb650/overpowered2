@@ -441,19 +441,18 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   rocketWp: {
     id: 'rocketWp', weapon: 'rocket', name: 'WP rockets', slot: 'ammo',
-    patch: { wp: true, altAmmo: { label: 'WP', hold: 0.3 } },
+    patch: { wp: true },
   },
-  // Thermobaric rockets: the launcher's other special warhead, in WP's slot (one kind of special round to a tube). Hold R
-  // switches to it and back. 90% of the rocket's damage over 13 m where the rocket has 8, and a wall of air that throws
-  // every body it reaches (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). Loaded when it is fitted (Weapons.fitMod).
+  // Thermobaric rockets: replaces standard HE while fitted. 90% of the rocket's damage over 13 m where the rocket has 8,
+  // and a 92 m/s wall of air that throws every body it reaches (TUNING.rocketThermo, EXPLOSIONS.thermoRocket).
   rocketThermo: {
     id: 'rocketThermo', weapon: 'rocket', name: 'Thermobaric rockets', slot: 'ammo',
-    patch: { thermo: true, altAmmo: { label: 'THERMOBARIC', hold: 0.3 } },
+    patch: { thermo: true },
   },
-  // Tandem warhead (ammo slot): precursor charge shatters riot shields and strips armour plates before main charge lands.
+  // Tandem warhead (ammo slot): replaces standard HE while fitted; precursor strips shields/plates before main charge and one-shots tanks.
   rocketTandem: {
     id: 'rocketTandem', weapon: 'rocket', name: 'Tandem warhead', slot: 'ammo',
-    patch: { tandem: true, altAmmo: { label: 'TANDEM', hold: 0.3 } },
+    patch: { tandem: true },
   },
   // Airburst fuze (trigger slot): hold fire to dial range on the HUD, release to burst overhead and shred cover from above.
   rocketAirburst: {
@@ -474,12 +473,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       sounds: [...d.sounds, { id: 'quiver_tube', volume: 0.48, pitch: 0.92, pitchJitter: 0.04 }],
     }),
   },
-  // Bunker buster (ammo slot): penetrates one wall/obstacle and detonates on the far side with a tighter concentrated blast.
+  // Bunker buster (ammo slot): replaces standard HE while fitted; penetrates one wall and detonates on the far side.
   rocketBunker: {
     id: 'rocketBunker', weapon: 'rocket', name: 'Bunker buster', slot: 'ammo',
-    patch: { bunker: true, altAmmo: { label: 'BUNKER', hold: 0.3 } },
+    patch: { bunker: true },
   },
-  // Recoilless booster (grip/rear slot): boosted backblast throws the shooter backwards (works mid-air, zero self-damage).
+  // Recoilless booster (grip/rear slot): counter-vents launch backblast behind the shoulder, cancelling firing knockback.
   rocketBooster: {
     id: 'rocketBooster', weapon: 'rocket', name: 'Recoilless booster', slot: 'grip',
     patch: { booster: true },
@@ -491,10 +490,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       ],
     }),
   },
-  // Tripwire rockets (ammo slot): sticks to surfaces and arms a thin laser tripwire that detonates when an enemy crosses it.
+  // Tripwire rockets (ammo slot): replaces standard HE while fitted; sticks to surfaces and arms a thin laser tripwire.
   rocketTripwire: {
     id: 'rocketTripwire', weapon: 'rocket', name: 'Tripwire rockets', slot: 'ammo',
-    patch: { tripwire: true, altAmmo: { label: 'TRIPWIRE', hold: 0.3 } },
+    patch: { tripwire: true },
   },
   mglLong: {
     id: 'mglLong', weapon: 'mgl', name: 'Long barrel', slot: 'barrel',

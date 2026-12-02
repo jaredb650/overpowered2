@@ -429,7 +429,7 @@ export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDe
   if (p.launcher) return 'Mounts an underbarrel 40 mm grenade launcher (hold R to switch).';
   if (p.raufoss) return 'Fires explosive penetrator darts that burst on impact and through cover.';
   if (p.flak) return 'Proximity-fused air-burst shells that shred targets with a forward shrapnel cone.';
-  if (p.wp) return 'Adds white-phosphorus incendiary rockets (hold R to toggle).';
+  if (p.wp) return 'Replaces standard rockets with white-phosphorus incendiary warheads.';
   if (p.cluster) return 'Adds cluster submunition shells (hold R to toggle).';
   if (p.altAmmo && !p.wp && !p.cluster) parts.push(`Adds ${p.altAmmo.label} alt ammo (hold R to toggle)`);
   if (p.load === 'api') parts.push('Armour-piercing rounds that ignite flesh on hit');
@@ -481,6 +481,12 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   kilnGel: 'Thickened gel sticks to floors, walls and targets, burning longer.',
   kilnThermite: 'Superheated thermite burns through armour plates at higher damage.',
   kilnTank: 'Backpack reservoir greatly increases fuel capacity before refilling.',
+  rocketThermo: 'Replaces standard rockets with fuel-air warheads that send out a fast 13 m shockwave.',
+  rocketTandem: 'Replaces standard rockets with tandem warheads that strip shields/armour and destroy tanks in one direct hit.',
+  rocketBunker: 'Replaces standard rockets with delay-fuzed penetrators that breach through one wall.',
+  rocketTripwire: 'Replaces standard rockets with wall-sticking laser tripwire mines (up to 6 active).',
+  rocketBooster: 'Counter-vents launch backblast behind the shoulder, cancelling firing knockback.',
+  rocketAirburst: 'Hold fire to dial a mid-air detonation distance and rain shrapnel over cover.',
   lanceScope: 'Adds a magnified 4x optic with extended focus zoom.',
   lanceOvercharge: 'Capacitor holds a higher charge for devastating full-charge beams and balls.',
   lanceQuickCap: 'Rapid-charge capacitor reaches full charge much faster.',

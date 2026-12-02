@@ -4,12 +4,16 @@
  * The shaped-charge rule is the same as on a plated man (`SHAPED_CHARGE`): a direct hit doubles and goes through, its splash has
  * little left. Soft-skins have no armour to go through, so blasts simply wreck them and bullets count.
  */
+import type { VehicleKind } from '../../campaign/types';
 import type { ExplosionKind } from '../../core/contracts';
 import { SHAPED_CHARGE } from '../../weapons/data';
 import {
   ARMOUR_BLAST_MOST, ARMOUR_BLAST_SHARE, COCKPIT_SHELL_SCALE, SABOT_ON_ARMOUR, SKIN_BULLETS, SKIN_PARTS, SOFT_BLAST_SCALE, SOFT_SOURCE_SCALE, SOURCE_SCALE,
   type PartDef, type VehicleDef,
 } from './data';
+
+/** Armoured ground vehicle kinds destroyed in a single direct tandem rocket hit (`rocketTandem`). */
+export const TANDEM_ARMOUR_KILL: ReadonlySet<VehicleKind> = new Set<VehicleKind>(['tank']);
 
 /** Bullets are anything that lands with no blast behind it. */
 export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, source: string): number {
@@ -28,7 +32,9 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
   // A perfect round stays perfect whichever gun sent it, unless the round cannot penetrate armour at all (scale 0).
   const baseScale = SOURCE_SCALE[source] ?? 1;
   const scale = baseScale === 0 ? 0 : perfect > 1 ? 1 : baseScale;
-  return hit * part.scale * perfect * scale;
+  const dealt = hit * part.scale * perfect * scale;
+  if (source === 'rocket_tandem' && TANDEM_ARMOUR_KILL.has(def.kind)) return Math.max(dealt, def.health);
+  return dealt;
 }
 
 /** A blast nearby, already scaled by how far it was. `instakill` weapons have a number here: nothing one-shots armour by accident. */

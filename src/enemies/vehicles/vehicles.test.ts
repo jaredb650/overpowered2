@@ -6,7 +6,7 @@ import { FakeHost } from '../../campaign/testkit';
 import type { Mission } from '../../campaign/types';
 import { wrapAngle } from '../../core/math';
 import { FlightPath, type FlightMark } from '../../vehicles/flight';
-import { WEAPONS } from '../../weapons/data';
+import { TUNING, WEAPONS } from '../../weapons/data';
 import { bulletDamage, directDamage, splashDamage } from './armour';
 import { CHOPPER, HUMVEE, SOFT_FIRE_AT, TANK, TRUCK, type GroundDef, type PartDef, type VehicleDef } from './data';
 import { Driver, type RoutePoint } from './drive';
@@ -114,9 +114,17 @@ describe('armour', () => {
     expect(directDamage(CHOPPER, part(CHOPPER, 'rotor'), 100, 'shell', 'chopper_cannon')).toBeLessThan(part(CHOPPER, 'rotor').pool / 4);
   });
 
-  it('nothing one-shots a tank by accident', () => {
+  it('nothing one-shots a tank by accident, while a direct tandem rocket destroys a tank on any part', () => {
     expect(splashDamage(TANK, Infinity, 'grenade', 'perk')).toBeLessThan(TANK.health);
     expect(splashDamage(TANK, Infinity, 'rocket', 'rocket')).toBeLessThan(TANK.health);
+    const tandemAmt = ROCKET * TUNING.rocketTandem.directMult;
+    for (const p of TANK.parts) {
+      expect(directDamage(TANK, p, tandemAmt, 'rocket', 'rocket_tandem'), p.id).toBeGreaterThanOrEqual(TANK.health);
+    }
+    // Splash alone from a missed tandem rocket does not one-shot a tank.
+    expect(splashDamage(TANK, ROCKET, 'rocket', 'rocket_tandem')).toBeLessThan(TANK.health);
+    // Airborne chopper keeps regular shaped-charge math (not in TANDEM_ARMOUR_KILL).
+    expect(directDamage(CHOPPER, part(CHOPPER, 'body'), tandemAmt, 'rocket', 'rocket_tandem')).toBeLessThan(CHOPPER.health);
   });
 
   it('Frame flak and rotary airburst deal 0 to armoured tanks, and airburst deals 0.35x to soft-skins', () => {

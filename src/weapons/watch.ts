@@ -158,7 +158,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketAirburst: { look: 'shell', sees: 'the airburst rocket bursting mid-air at its dialled range with a shock ring and downward shrapnel tracers' },
   rocketTwin: { look: 'rate', sees: 'two rapid rockets fired back-to-back from alternating twin launch tubes' },
   rocketBunker: { look: 'shell', sees: 'the hardened bunker-buster rocket punching through a wall with entry and exit breaches before detonating on the far side' },
-  rocketBooster: { look: 'report', sees: 'the heavy flared recoilless booster backblast throwing sparks, flash and smoke behind the shooter as they launch backward' },
+  rocketBooster: { look: 'report', sees: 'the heavy flared recoilless venturi backblast throwing sparks, flash and smoke behind the shoulder as it cancels launch knockback' },
   rocketTripwire: { look: 'shell', sees: 'the tripwire rocket sticking to the surface and projecting a glowing thin trip-beam until an enemy crosses it' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },

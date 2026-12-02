@@ -247,14 +247,16 @@ describe('rocket launcher mods in action', () => {
     expect(p.explosion?.damage).toBeCloseTo(WEAPONS.rocket.damage * TUNING.rocketTandem.splashMult);
 
     r.run(0.5);
-    // Precursor lands first with armorPiercing explosive, stripping all 3 plates before main direct + blast arrive.
+    // Precursor lands first with armorPiercing explosive, stripping all 3 plates before main direct + blast arrive,
+    // and the main shaped charge keeps its 2x armoured direct multiplier (35 + 135*2 = 305 direct + splash).
     expect(target.hits.length).toBeGreaterThanOrEqual(2);
     expect(target.hits[0]!.type).toBe('explosive');
     expect(target.hits[0]!.armorPiercing).toBe(true);
     expect(target.hits[0]!.pierces).toBe(true);
     expect(target.hits[0]!.amount).toBe(TUNING.rocketTandem.precursorDamage);
+    expect(target.hits[1]!.amount).toBeCloseTo(WEAPONS.rocket.damage * TUNING.rocketTandem.directMult * 2, 4);
     expect(target.armor).toBe(0);
-    expect(target.health).toBeLessThan(200);
+    expect(target.health).toBeLessThan(100);
   });
 
   it('Airburst fuze: hold fire dials range on HUD, release fires rocket that bursts in mid-air over cover', () => {
@@ -371,27 +373,190 @@ describe('rocket launcher mods in action', () => {
     expect(boom.z).toBeGreaterThan(-10.5);
   });
 
-  it('Recoilless booster: throws player backward grounded and mid-air via player.push with zero self-damage', () => {
-    fit('rocketBooster');
+  it('Plain rocket applies subtle backward knockback (gentler grounded than airborne), and Recoilless booster cancels it', () => {
+    // Stock rocket grounded: subtle backward push (+Z when facing -Z), horizontal only, zero self-damage.
     r.player.grounded = true;
     r.player.velocity.set(0, 0, 0);
     r.player.damage.length = 0;
-
-    // Facing -Z: firing should throw the player in +Z (backward) with slight upward lift and zero self-damage.
     r.tap('fire');
-    expect(r.player.velocity.z).toBeGreaterThanOrEqual(TUNING.rocketBooster.impulse - 0.5);
-    expect(r.player.velocity.y).toBeGreaterThanOrEqual(TUNING.rocketBooster.minLift - 0.5);
+    expect(r.player.velocity.z).toBeCloseTo(TUNING.rocket.push * TUNING.rocket.groundPush, 3);
+    expect(r.player.velocity.z).toBeGreaterThanOrEqual(1.5);
+    expect(r.player.velocity.z).toBeLessThanOrEqual(2.5);
+    expect(r.player.velocity.y).toBeCloseTo(0, 4);
     expect(r.player.damage.length).toBe(0);
 
-    // Wait for reload, then fire mid-air looking downward to rocket-boost upward and backward.
+    // Stock rocket airborne: slightly stronger backward push, still subtle.
+    r.run(2.5);
+    r.player.grounded = false;
+    r.player.velocity.set(0, 0, 0);
+    r.tap('fire');
+    expect(r.player.velocity.z).toBeCloseTo(TUNING.rocket.push, 3);
+    expect(r.player.velocity.z).toBeGreaterThan(TUNING.rocket.push * TUNING.rocket.groundPush);
+    expect(r.player.velocity.z).toBeLessThanOrEqual(2.5);
+
+    // With Recoilless booster fitted: firing moves the player by 0 both grounded and mid-air.
+    r.run(2.5);
+    fit('rocketBooster');
+    r.player.grounded = true;
+    r.player.velocity.set(0, 0, 0);
+    r.tap('fire');
+    expect(r.player.velocity.length()).toBe(0);
+    expect(r.player.damage.length).toBe(0);
+
     r.run(2.5);
     r.player.grounded = false;
     r.player.velocity.set(0, 0, 0);
     r.player.forward.set(0, -0.5, -0.866).normalize();
     r.tap('fire');
-    expect(r.player.velocity.z).toBeGreaterThan(15);
-    expect(r.player.velocity.y).toBeGreaterThan(8);
+    expect(r.player.velocity.length()).toBe(0);
     expect(r.player.damage.length).toBe(0);
+  });
+
+  it('Ammo override: all five rocket ammo mods replace HE without hold-R, and R only reloads', () => {
+    const expected: Record<ModId, { label: string; check: (p: ProjectileSpec) => boolean }> = {
+      rocketWp: { label: 'WP', check: p => p.wp === true },
+      rocketThermo: { label: 'THERMOBARIC', check: p => p.thermo === true },
+      rocketTandem: { label: 'TANDEM', check: p => p.tandem === true },
+      rocketBunker: { label: 'BUNKER', check: p => p.bunker === true },
+      rocketTripwire: { label: 'TRIPWIRE', check: p => p.tripwire === true },
+    } as Record<ModId, { label: string; check: (p: ProjectileSpec) => boolean }>;
+
+    for (const id of AMMO_MODS) {
+      expect(MODS[id].patch.altAmmo, id).toBeUndefined();
+      fit(id);
+      expect(r.weapons.ammoMode, id).toBe(expected[id]!.label);
+      // Holding R does not switch back to HE.
+      r.input.simulate('reload', true);
+      r.run(0.45);
+      r.input.simulate('reload', false);
+      r.run(1 / 60);
+      expect(r.weapons.ammoMode, `${id} after hold R`).toBe(expected[id]!.label);
+      r.weapons.refillMagazines();
+      r.run(1.2);
+      r.tap('fire');
+      expect(expected[id]!.check(spawned.at(-1)!), `${id} fired`).toBe(true);
+    }
+
+    // Starting a run via setLoadout({ mods }) also loads the special round with no toggle.
+    r.weapons.setLoadout(['rocket'], { mods: ['rocketWp'], exclusiveMods: true });
+    r.run(0.6);
+    expect(r.weapons.ammoMode).toBe('WP');
+    r.tap('fire');
+    expect(spawned.at(-1)!.wp).toBe(true);
+  });
+
+  it('Tandem direct hit on a tank is not hijacked by proximity fuse and passes rocket_tandem to vehicles.direct', () => {
+    fit('rocketTandem');
+    // Put a wall (standing in for a tank hull collider) at z = -10 and an enemy right beside it at x = 0.8, z = -9.6.
+    r.wall(-10, 1.5);
+    const gunner = r.enemies.add(0.8, -9.6, 200) as Dummy;
+    const directs: { collider: unknown; source: string; kind: string; damage: number }[] = [];
+    (r.ctx.enemies as unknown as { vehicles: unknown }).vehicles = {
+      direct: (collider: unknown, _point: THREE.Vector3, damage: number, kind: string, source: string) => {
+        directs.push({ collider, source, kind, damage });
+        return collider != null;
+      },
+      blast: () => 0,
+    } as unknown as typeof r.ctx.enemies.vehicles;
+
+    r.tap('fire');
+    r.run(0.5);
+    // Must hit the hull directly as rocket_tandem instead of proximity-fusing on the nearby gunner.
+    expect(directs.length).toBe(1);
+    expect(directs[0]!.collider).toBeTruthy();
+    expect(directs[0]!.source).toBe('rocket_tandem');
+    expect(directs[0]!.kind).toBe('rocket');
+    expect(gunner.health).toBeLessThan(200);
+  });
+
+  it('Rocket combos: tube, twin, booster, airburst, and laser compose cleanly with every ammo mod', () => {
+    // 1. Tube + Twin + Booster + every ammo mod: faster rocket, 2 alternating shots, 0 knockback, right ammo.
+    fit('rocketTube');
+    fit('rocketTwin');
+    fit('rocketBooster');
+    for (const id of AMMO_MODS) {
+      fit(id);
+      r.weapons.refillMagazines();
+      r.player.velocity.set(0, 0, 0);
+      r.run(0.4);
+      r.tap('fire');
+      const first = spawned.at(-1)!;
+      expect(first.velocity.length(), `${id} tube speed`).toBeCloseTo(56, 1);
+      expect(r.player.velocity.length(), `${id} booster cancel`).toBe(0);
+      r.run(TUNING.rocketTwin.interval + 0.05);
+      r.tap('fire');
+      const second = spawned.at(-1)!;
+      expect(second.velocity.length(), `${id} twin second`).toBeCloseTo(56, 1);
+      expect(r.player.velocity.length(), `${id} twin booster cancel`).toBe(0);
+      if (id === 'rocketWp') expect(first.wp && second.wp).toBe(true);
+      if (id === 'rocketThermo') expect(first.thermo && second.thermo).toBe(true);
+      if (id === 'rocketTandem') expect(first.tandem && second.tandem).toBe(true);
+      if (id === 'rocketBunker') expect(first.bunker && second.bunker).toBe(true);
+      if (id === 'rocketTripwire') expect(first.tripwire && second.tripwire).toBe(true);
+    }
+
+    // 2. Airburst + Tripwire: quick tap plants a tripwire; holding fire dials mid-air airburst detonation.
+    fit('rocketAirburst');
+    fit('rocketTripwire');
+    r.weapons.refillMagazines();
+    r.wall(-12, 1);
+    r.run(0.4);
+    r.tap('fire');
+    expect(spawned.at(-1)!.tripwire).toBe(true);
+    expect(spawned.at(-1)!.airburstDist ?? 0).toBe(0);
+
+    r.run(0.5);
+    const t = TUNING.rocketAirburst;
+    r.input.simulate('fire', true);
+    r.run(t.holdDelay + (8 - t.minRange) / t.dialRate);
+    r.input.simulate('fire', false);
+    r.run(1 / 60);
+    const abTrip = spawned.at(-1)!;
+    expect(abTrip.tripwire).toBe(true);
+    expect(abTrip.airburstDist).toBeGreaterThan(6);
+    expect(abTrip.airburstDist).toBeLessThan(11);
+
+    // 3. Airburst + Tandem: overhead burst fires tandem precursor stripping armour before blast & shrapnel.
+    fit('rocketTandem');
+    r.weapons.refillMagazines();
+    r.run(0.5);
+    const armoured = r.enemies.add(0, -10, 300) as Dummy;
+    armoured.armor = 3;
+    const origApply = r.enemies.applyDamage.bind(r.enemies);
+    r.enemies.applyDamage = (e, d) => {
+      if (d.armorPiercing && d.type === 'explosive') e.armor = 0;
+      return origApply(e, d);
+    };
+    r.player.forward.set(0, 0.14, -0.99).normalize();
+    r.input.simulate('fire', true);
+    r.run(t.holdDelay + (10 - t.minRange) / t.dialRate);
+    r.input.simulate('fire', false);
+    r.run(0.5);
+    expect(armoured.armor).toBe(0);
+    expect(armoured.health).toBeLessThan(300);
+
+    // 4. Bunker & Tripwire direct hits on vehicles detonate on the hull instead of breaching or sticking.
+    for (const ammo of ['rocketBunker', 'rocketTripwire'] as ModId[]) {
+      r.reset();
+      r.weapons.give('rocket');
+      r.weapons.switchTo('rocket');
+      r.run(0.6);
+      fit(ammo);
+      r.wall(-10, 1.0);
+      let hits = 0;
+      (r.ctx.enemies as unknown as { vehicles: unknown }).vehicles = {
+        direct: (collider: unknown) => {
+          if (collider != null) { hits++; return true; }
+          return false;
+        },
+        blast: () => 0,
+      } as unknown as typeof r.ctx.enemies.vehicles;
+      r.tap('fire');
+      r.run(0.5);
+      expect(hits, `${ammo} vehicle direct`).toBe(1);
+      expect(r.record.explosions, `${ammo} exploded on vehicle`).toBe(1);
+      expect(r.combat.projectiles.tripwireCount(), `${ammo} no stuck tripwire`).toBe(0);
+    }
   });
 
   it('Tripwire rockets: sticks to wall, arms visible laser beam, detonates when enemy crosses, and enforces hard cap 6', () => {

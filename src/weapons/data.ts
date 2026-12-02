@@ -1027,11 +1027,13 @@ export const TUNING = {
   },
   rocket: {
     speed: 40, radius: 8, selfDamage: 0.14, playerPush: 27,
+    /** Subtle recoil shove opposite the aim (`shoveBack`): gentler grounded than airborne; cancelled by `rocketBooster`. */
+    push: 2.2, groundPush: 0.72,
     /** Laser guidance: radians a second the nose turns toward the dot (a 17 m circle at `speed`, so it arcs), and the dot's reach. */
     laserTurn: 2.4, laserRange: 400,
   },
   /**
-   * The Rocket's thermobaric warhead (`rocketThermo`, hold R): less of a fireball and far more air. `damage` is its share
+   * The Rocket's thermobaric warhead (`rocketThermo`): less of a fireball and far more air. `damage` is its share
    * of the rocket's own at the centre, `radius` its reach (the rocket's is 8), `playerPush` the rocket jump it gives. How
    * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
    */
@@ -1072,12 +1074,9 @@ export const TUNING = {
     directMult: 1.15,
     breachDelay: 0.04,
   },
-  /** Recoilless booster (`rocketBooster`): rear thruster impulse applied via `player.push` on fire (works grounded and mid-air, zero self-damage). */
+  /** Recoilless booster (`rocketBooster`): counter-vents launch exhaust behind the shoulder, cancelling `TUNING.rocket.push` completely. */
   rocketBooster: {
-    impulse: 17.5,
-    airImpulse: 19.5,
-    minLift: 4.8,
-    maxUp: 16,
+    cancelsPush: true,
   },
   /** Tripwire rockets (`rocketTripwire`): sticks to surface, arms after `armTime` s, casts `beamLength` m thin laser tripwire, hard-capped at `maxActive` planted mines. */
   rocketTripwire: {
@@ -1574,7 +1573,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     },
   },
   // The Rocket's thermobaric round: a moderate fireball and a wall of air. Its bodies are struck and thrown as the wall
-  // reaches them (46 m/s: the 13 m of its radius in 0.28 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
+  // reaches them (92 m/s: the 13 m of its radius in 0.14 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
   // loose goes out to 1.45 radii. Heard as a sharp crack and a thump, short, with a second thump as the wall passes the player.
   thermoRocket: {
     ...BLAST, shake: 0.1, shakeRange: 44, edgeDamage: 0.45, selfDamage: TUNING.rocket.selfDamage, selfCap: 16,
@@ -1585,7 +1584,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
       { id: 'stomp_impact', volume: 0.9, pitch: 0.55 },
     ],
     wave: {
-      speed: 46, reach: 1.45, flat: 1.4, top: 1.7,
+      speed: 92, reach: 1.45, flat: 1.4, top: 1.7,
       arrive: [{ id: 'stomp_impact', volume: 0.8, pitch: 0.48 }, { id: 'launcher_thump', volume: 0.6, pitch: 0.55 }],
     },
   },

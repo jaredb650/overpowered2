@@ -33,7 +33,7 @@ describe('the mod', () => {
     const def = moddedDef('rocket', new Set<ModId>(['rocketThermo']));
     expect(def.thermo).toBe(true);
     expect(def.wp).toBeFalsy();
-    expect(def.altAmmo).toEqual({ label: 'THERMOBARIC', hold: 0.3 });
+    expect(def.altAmmo).toBeUndefined();
     // The barrel is another slot, and stacks.
     const both = moddedDef('rocket', new Set<ModId>(['rocketTube', 'rocketThermo']));
     expect(both.thermo).toBe(true);
@@ -68,7 +68,7 @@ describe('the mod', () => {
     // The Crucible reads the catalogue's own waves; Endless Humans halves them and caps them under its last round.
     const ware = modWares('crucible').rocketThermo;
     expect(ware.price).toBeGreaterThan(0);
-    expect(ware.lore).toMatch(/Hold R/);
+    expect(ware.lore).not.toMatch(/Hold R/);
     expect(lockWave('outpost', ware.wave)).toBeLessThan(FINAL_WAVE);
     expect(modWares('outpost').rocketThermo.wave).toBeLessThan(FINAL_WAVE);
     // Never before the launcher it fits is sold.
@@ -142,23 +142,22 @@ describe('the launcher', () => {
     r.weapons.fitMod(id, on);
   };
 
-  it('loads the round as the mod is fitted, and hold R goes to HE and back', () => {
+  it('overrides plain HE immediately when fitted, and holding R never toggles back to HE', () => {
     expect(r.weapons.ammoMode).toBe('');
     fit('rocketThermo');
     expect(r.weapons.ammoMode).toBe('THERMOBARIC');
     holdR();
-    expect(r.weapons.ammoMode).toBe('');
-    holdR();
     expect(r.weapons.ammoMode).toBe('THERMOBARIC');
+    fit('rocketThermo', false);
+    expect(r.weapons.ammoMode).toBe('');
   });
 
-  it('holds one kind of special round: white phosphorus takes it off, and it takes white phosphorus off', () => {
+  it('holds one kind of special round: white phosphorus takes it off and loads WP immediately without hold R', () => {
     fit('rocketThermo');
     fit('rocketWp');
     expect(r.weapons.fitted.has('rocketThermo')).toBe(false);
     expect(r.weapons.fitted.has('rocketWp')).toBe(true);
-    // White phosphorus starts on HE, as it always has.
-    expect(r.weapons.ammoMode).toBe('');
+    expect(r.weapons.ammoMode).toBe('WP');
     fit('rocketThermo');
     expect(r.weapons.fitted.has('rocketWp')).toBe(false);
     expect(r.weapons.ammoMode).toBe('THERMOBARIC');
@@ -166,7 +165,7 @@ describe('the launcher', () => {
     expect(r.weapons.ammoMode).toBe('');
   });
 
-  it('fires a thermobaric rocket: its own blast, wider and a little weaker, and no white phosphorus', () => {
+  it('fires a thermobaric rocket whenever fitted, and plain HE only when unfitted', () => {
     fit('rocketThermo');
     r.tap('fire');
     const p = spawned.at(-1)!;
@@ -177,9 +176,13 @@ describe('the launcher', () => {
     expect(p.explosion!.radius).toBe(T.radius);
     expect(p.explosion!.damage).toBeCloseTo(WEAPONS.rocket.damage * T.damage);
     expect(p.explosion!.playerPush).toBe(T.playerPush);
-    // And on HE the launcher is the launcher it was.
+    // Holding R does not revert to HE while fitted; unfitting restores plain HE.
     r.run(3);
     holdR();
+    r.tap('fire');
+    expect(spawned.at(-1)!.thermo).toBe(true);
+    r.run(3);
+    fit('rocketThermo', false);
     r.tap('fire');
     const he = spawned.at(-1)!;
     expect(he.thermo).toBeFalsy();
@@ -188,13 +191,17 @@ describe('the launcher', () => {
     expect(he.explosion!.damage).toBe(WEAPONS.rocket.damage);
   });
 
-  it('with white phosphorus fitted still fires white phosphorus', () => {
+  it('with white phosphorus fitted fires WP immediately with no toggle', () => {
     fit('rocketWp');
-    holdR();
     expect(r.weapons.ammoMode).toBe('WP');
     r.tap('fire');
     expect(spawned.at(-1)!.wp).toBe(true);
     expect(spawned.at(-1)!.thermo).toBeFalsy();
+  });
+
+  it('runs the thermobaric shockwave and visual wall in lockstep at 92 m/s', () => {
+    expect(WAVE.speed).toBe(92);
+    expect(SHOCK_WALLS.thermoRocket!.speed).toBe(92);
   });
 });
 

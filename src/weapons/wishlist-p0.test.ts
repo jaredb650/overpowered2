@@ -95,7 +95,7 @@ describe('wishlist Phase 0 data and mods', () => {
     expect(rTube.damage).toBe(130);
     expect(rTube.rocket!.laserTurn).toBeGreaterThan(2.5);
     expect(rTube.wp).toBe(true);
-    expect(rTube.altAmmo?.label).toBe('WP');
+    expect(rTube.altAmmo).toBeUndefined();
 
     const mgl = moddedDef('mgl', new Set<ModId>(['mglLong', 'mglTrigger']));
     expect(mgl.grenade!.speed).toBe(70);
