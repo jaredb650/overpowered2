@@ -5,7 +5,7 @@ import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
 import { SCORCH_TILES, ScorchMap } from './ScorchMap';
 import {
-  BIG_CELLS, BIG_ROOT, CELL, CELL_COUNT, DRAG_ASPECT, Flag, KIND_CELLS, chooseSplat, flagOf, flipsOf, isBloodCell, lipOf, printThin, type BigKind, type SplatHow,
+  ArmourMark, BIG_CELLS, BIG_ROOT, CELL, CELL_COUNT, DRAG_ASPECT, Flag, KIND_CELLS, chooseSplat, flagOf, flipsOf, isBloodCell, lipOf, printThin, type BigKind, type SplatHow,
 } from './decalSheet';
 import {
   DECAL_FRAG_MAIN, DECAL_FRAG_PARS, DECAL_LIGHT, DECAL_METALNESS, DECAL_NORMAL, DECAL_ROUGHNESS, DECAL_VERT_MAIN, DECAL_VERT_PARS,
@@ -22,13 +22,32 @@ import {
  * - `big`: large stains laid for coverage (a burst under a gib, a fan along a shot). Few, and kept longest.
  * - `blood`: every small stain, smear, run and pool. The detail on top of the big ones.
  * - `mark`: holes, exit craters, cracks and cuts. On top: a round into a bloody wall still leaves its hole.
+ * - `armour`: rounds on plates and helmets (`addArmourMark`), each carried in its piece's own space. A ring of its own so
+ *   a wall of bullet holes cannot wipe the marks off a man's armour, and so moving pieces upload only this stretch.
  *
  * `capacity` is the room each ring has in the buffer and never changes. `limit` (`setLimit`, the "Mess" setting) is how
  * much of it is in use.
  */
-export type DecalRing = 'scorchFloor' | 'floor' | 'scorch' | 'big' | 'blood' | 'mark';
-export const DECAL_RINGS: readonly DecalRing[] = ['scorchFloor', 'floor', 'scorch', 'big', 'blood', 'mark'];
-export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = { scorchFloor: SCORCH_TILES, floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536 };
+export type DecalRing = 'scorchFloor' | 'floor' | 'scorch' | 'big' | 'blood' | 'mark' | 'armour';
+export const DECAL_RINGS: readonly DecalRing[] = ['scorchFloor', 'floor', 'scorch', 'big', 'blood', 'mark', 'armour'];
+export const RING_CAPACITY: Readonly<Record<DecalRing, number>> = {
+  scorchFloor: SCORCH_TILES, floor: TILES, scorch: 256, big: 256, blood: 12288, mark: 1536, armour: 640,
+};
+/** The most marks one armour piece keeps, and one body over all its pieces (as many as its skin keeps wounds). The oldest gives way. */
+export const ARMOUR_MARKS_PIECE = 12;
+export const ARMOUR_MARKS_BODY = 32;
+
+/** One plate or helmet carrying marks, and the slots of the `armour` ring that are its own, oldest first. */
+interface ArmourAnchor {
+  readonly object: THREE.Object3D;
+  /** The body it belongs to, for `ARMOUR_MARKS_BODY`. */
+  readonly owner: object;
+  readonly version: number;
+  readonly slots: number[];
+  /** The piece's world matrix the slots were last written from: a piece that has not moved costs one compare. */
+  readonly world: Float64Array;
+  shown: boolean;
+}
 /** Which ring a kind lives in. A new kind needs a row here and in `KIND_CELLS` (`decalSheet.ts`). */
 export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   bullet: 'mark',
@@ -99,6 +118,7 @@ const _at = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const anchorVersion = new WeakMap<THREE.Object3D, number>();
 const _attachedMatrix = new THREE.Matrix4();
+const _local = new THREE.Matrix4();
 
 /** The prop is about to be reused on another body. Its old marks leave with the previous body. */
 export function clearDecalAnchor(object: THREE.Object3D): void {
@@ -125,6 +145,12 @@ declare module '../core/contracts' {
      * or two. Does nothing on a floor or ceiling. `splat` calls it by itself for big enough wall stains.
      */
     run(position: THREE.Vector3, normal: THREE.Vector3, size: number): void;
+    /**
+     * A round's mark on a plate or a helmet (`ArmourMark`: a dent, a punched dent, a crater, a lead splash, a scorch),
+     * `point` and `normal` in the piece's own space and `size` in its units. It rides the piece wherever it goes, and is
+     * gone when the piece is hidden or given to another body (`clearDecalAnchor`). `owner` is the body, for the caps.
+     */
+    addArmourMark?(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark): void;
     /**
      * One big composition, `size` metres across (a `drag` is that long and two fifths as wide): the coverage a violent
      * event leaves at once, in one decal where dozens of small stains used to stand. `dir` turns it: a `fan` and a
@@ -170,6 +196,13 @@ export class Decals implements DecalSystem {
   private readonly loose = new Int32Array(48);
   private looseCount = 0;
   private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
+  private readonly armourRing: RingState;
+  private readonly anchors = new Map<THREE.Object3D, ArmourAnchor>();
+  /** Per slot of the armour ring: its anchor, its matrix in the piece's space, and when it was laid (for the oldest). */
+  private readonly armourOf: (ArmourAnchor | null)[] = new Array<ArmourAnchor | null>(RING_CAPACITY.armour).fill(null);
+  private readonly armourLocal = new Float32Array(RING_CAPACITY.armour * 16);
+  private readonly armourAge = new Float64Array(RING_CAPACITY.armour);
+  private armourCount = 0;
   /** Old blood kept in floor tiles once its decal is gone. */
   readonly floor: BloodMap;
   /** Persistent charred floor & ash tiles stamped by wildfires, blasts, and burning structures. */
@@ -251,6 +284,7 @@ export class Decals implements DecalSystem {
     }
     for (const kind of Object.keys(RING_OF) as DecalKind[]) this.ringOf[kind] = this.rings[DECAL_RINGS.indexOf(RING_OF[kind])]!;
     this.bloodRing = this.ring('blood');
+    this.armourRing = this.ring('armour');
     this.slotCell = new Float64Array(RING_CAPACITY.blood);
     this.slotLayers = new Float32Array(RING_CAPACITY.blood);
     const blood = [this.ring('big'), this.ring('blood')];
@@ -443,6 +477,114 @@ export class Decals implements DecalSystem {
     const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16);
     this.attached.set(slot, { object, version, local });
     _attachedMatrix.multiplyMatrices(object.matrixWorld, local).toArray(this.matrices, slot * 16);
+  }
+
+  addArmourMark(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark): void {
+    const r = this.armourRing;
+    const version = anchorVersion.get(object) ?? 0;
+    anchorVersion.set(object, version);
+    let anchor = this.anchors.get(object);
+    if (anchor && anchor.version !== version) {
+      this.dropAnchor(anchor);
+      anchor = undefined;
+    }
+    if (!anchor) {
+      anchor = { object, owner, version, slots: [], world: new Float64Array(16), shown: false };
+      this.anchors.set(object, anchor);
+    }
+    if (anchor.slots.length >= ARMOUR_MARKS_PIECE) this.dropArmourSlot(anchor, 0);
+    else this.capBody(owner);
+    const slot = r.base + r.cursor;
+    // Upright, give or take, and mirrored only across: each mark is drawn lit from above (`decalAtlas.glsl.ts`, armourLight).
+    this.lay(r, CELL.armour + mark, Flag.Mark, point, normal, size, size, (Math.random() - 0.5) * 0.5, 0.5, Math.random() < 0.5 ? 1 : 0);
+    const at = slot - r.base;
+    this.armourOf[at] = anchor;
+    this.armourAge[at] = ++this.armourCount;
+    anchor.slots.push(slot);
+    this.armourLocal.set(this.matrices.subarray(slot * 16, slot * 16 + 16), at * 16);
+    // Written from the piece now; the next frame's pass finds it already in place unless the piece moves.
+    anchor.world[0] = NaN;
+    _attachedMatrix.multiplyMatrices(object.matrixWorld, _local.fromArray(this.armourLocal, at * 16)).toArray(this.matrices, slot * 16);
+  }
+
+  /** A body at `ARMOUR_MARKS_BODY` gives up its oldest mark on any piece. */
+  private capBody(owner: object): void {
+    let n = 0;
+    let oldest: ArmourAnchor | null = null;
+    let age = Infinity;
+    for (const a of this.anchors.values()) {
+      if (a.owner !== owner || a.slots.length === 0) continue;
+      n += a.slots.length;
+      const first = this.armourAge[a.slots[0]! - this.armourRing.base]!;
+      if (first < age) {
+        age = first;
+        oldest = a;
+      }
+    }
+    if (n >= ARMOUR_MARKS_BODY && oldest) this.dropArmourSlot(oldest, 0);
+  }
+
+  private dropArmourSlot(anchor: ArmourAnchor, index: number): void {
+    const slot = anchor.slots[index]!;
+    anchor.slots.splice(index, 1);
+    this.armourOf[slot - this.armourRing.base] = null;
+    this.matrices.fill(0, slot * 16, slot * 16 + 16);
+    this.armourRing.flush = Math.max(this.armourRing.flush, this.armourRing.live);
+  }
+
+  private dropAnchor(anchor: ArmourAnchor): void {
+    while (anchor.slots.length > 0) this.dropArmourSlot(anchor, anchor.slots.length - 1);
+    this.anchors.delete(anchor.object);
+  }
+
+  /** The ring is about to write over `slot`: it leaves the piece that had it. */
+  private unanchor(slot: number): void {
+    const at = slot - this.armourRing.base;
+    const anchor = this.armourOf[at];
+    if (!anchor) return;
+    this.armourOf[at] = null;
+    const i = anchor.slots.indexOf(slot);
+    if (i >= 0) anchor.slots.splice(i, 1);
+  }
+
+  /**
+   * Every marked piece, once a frame: a piece given to another body loses its marks, a hidden one (shot off and gone, a
+   * body packed into the far batch) draws none, and one that moved takes its marks with it. A piece standing still costs
+   * one compare of its matrix.
+   */
+  private moveArmourMarks(): void {
+    if (this.anchors.size === 0) return;
+    const r = this.armourRing;
+    let moved = false;
+    for (const a of this.anchors.values()) {
+      if (a.slots.length === 0 || a.version !== anchorVersion.get(a.object)) {
+        moved = moved || a.slots.length > 0;
+        this.dropAnchor(a);
+        continue;
+      }
+      let root: THREE.Object3D | null = a.object;
+      while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+      if (!root || !root.visible) {
+        if (a.shown) {
+          for (const slot of a.slots) this.matrices.fill(0, slot * 16, slot * 16 + 16);
+          a.shown = false;
+          moved = true;
+        }
+        continue;
+      }
+      const e = a.object.matrixWorld.elements;
+      const w = a.world;
+      let same = a.shown;
+      for (let k = 0; same && k < 16; k++) same = w[k] === e[k];
+      if (same) continue;
+      for (let k = 0; k < 16; k++) w[k] = e[k]!;
+      a.shown = true;
+      for (const slot of a.slots) {
+        _attachedMatrix.multiplyMatrices(a.object.matrixWorld, _local.fromArray(this.armourLocal, (slot - r.base) * 16)).toArray(this.matrices, slot * 16);
+      }
+      moved = true;
+    }
+    if (moved) r.flush = Math.max(r.flush, r.live);
   }
 
   private moveAttachedMarks(): void {
@@ -674,6 +816,7 @@ export class Decals implements DecalSystem {
     }
     const i = r.base + at;
     if (r.name === 'mark') this.attached.delete(i);
+    else if (r === this.armourRing) this.unanchor(i);
     const reuse = at !== r.cursor;
     if (reuse) {
       // Its place in the ring is an older one's: it goes when that one would have. What it replaces goes into a floor
@@ -765,6 +908,8 @@ export class Decals implements DecalSystem {
     }
     this.cells.clear();
     this.attached.clear();
+    this.anchors.clear();
+    this.armourOf.fill(null);
     this.slotCell.fill(0);
     this.soaked = 0;
     this.looseCount = 0;
@@ -784,6 +929,7 @@ export class Decals implements DecalSystem {
     const e = camera.projectionMatrix.elements;
     this.proj.value.set(e[10]!, e[14]!);
     this.moveAttachedMarks();
+    this.moveArmourMarks();
     let any = false;
     if (this.looseCount > 0) {
       this.mesh.instanceMatrix.clearUpdateRanges();

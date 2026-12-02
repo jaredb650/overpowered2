@@ -706,7 +706,7 @@ export class DamageModel {
   private run(e: Enemy, d: DamageInfo): DamageResult {
     const res = this.result();
     if (!e.alive) return res;
-    markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface);
+    markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
     const told = this.told;

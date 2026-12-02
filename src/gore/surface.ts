@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { CapsuleHit, DecalSystem, SurfaceImpact } from '../core/contracts';
+import type { CapsuleHit, DamageInfo, DecalSystem, SurfaceImpact } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { ArmourMark } from '../render/decalSheet';
 import type { RigDef } from '../characters/rig';
 
 const ray = new THREE.Ray();
@@ -219,13 +221,65 @@ export function kitImpactNormal(
   if (mesh) out.copy(impact.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(mesh.matrixWorld));
 }
 
-/** Draws the existing metal strike mark where this kit was touched, before damage can knock it loose. */
+/** Rounds that leave a crater on armour: the big pistol rounds, the slug guns and the dart. */
+const CRATER = new Set(['ultramag', 'judge', 'sabot', 'awl', 'stakegun', 'gaff', 'piledriver', 'lance']);
+/** Soft pistol and SMG rounds: the lead flattens and splashes. */
+const LEAD = new Set(['smg', 'rivet', 'autoraffica', 'metalstorm']);
+
+/** What a round leaves on a plate or a helmet, and how big (metres across the decal; the mark itself fills about half). */
+export interface ArmourMarkChoice {
+  mark: ArmourMark;
+  size: number;
+}
+
+/**
+ * The mark for this hit on armour, by its round: a scorch for a blast's splinters, a lead splash for a pellet or a pistol
+ * or SMG round, a punched dent for armour-piercing, a crater for the big rounds (larger for the Hyper Mag's rebarrel and
+ * the Sabot's dart), and a dent for every other rifle round, a little larger the heavier it is. Unknown sources go by
+ * their damage. Pure, so every co-op screen draws the same mark from the same hit.
+ */
+export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'ragdollTorque' | 'blastKind'>, out: ArmourMarkChoice): ArmourMarkChoice {
+  const amount = Math.max(d.amount, 0);
+  if (d.type === 'explosive' || d.blastKind !== undefined) {
+    out.mark = ArmourMark.scorch;
+    out.size = 0.16;
+  } else if (d.type === 'pellet') {
+    out.mark = ArmourMark.lead;
+    out.size = 0.045;
+  } else if (CRATER.has(d.source) || amount >= 100) {
+    out.mark = ArmourMark.crater;
+    out.size = d.source === 'sabot' || d.source === 'lance' ? 0.15 : (d.ragdollTorque ?? 0) > 0 ? 0.14 : 0.105;
+  } else if (d.load === 'ap' || d.load === 'api') {
+    out.mark = ArmourMark.punch;
+    out.size = 0.07;
+  } else if (LEAD.has(d.source) || amount <= 30) {
+    out.mark = ArmourMark.lead;
+    out.size = d.source === 'smg' ? 0.075 : 0.07;
+  } else {
+    out.mark = ArmourMark.dent;
+    out.size = 0.07 + Math.min(Math.max((amount - 30) / 60, 0), 1) * 0.03;
+  }
+  return out;
+}
+
+const choice: ArmourMarkChoice = { mark: ArmourMark.dent, size: 0 };
+
+/**
+ * Draws the round's mark where this kit was touched, before damage can knock it loose: by its round (`armourMarkOf`) with
+ * `?armourMarks=1`, the default, or the one old metal strike mark for every round with `?armourMarks=0`.
+ */
 export function markKitImpact(
   decals: DecalSystem | undefined, bones: readonly THREE.Bone[], rig: RigDef, bone: number | undefined, impact: SurfaceImpact | undefined,
+  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'ragdollTorque' | 'blastKind'>,
 ): void {
-  if (!decals?.addAttachedMetal || !impact || impact.part === -1 || bone === undefined) return;
+  if (!decals || !impact || impact.part === -1 || bone === undefined) return;
   const mesh = kitMesh(bones[bone], rig.bones[bone]?.name ?? '', impact.part);
   if (!mesh) return;
   const scale = Math.abs(mesh.getWorldScale(point).x) || 1;
-  decals.addAttachedMetal(mesh, impact.point, impact.normal, 0.10 / scale);
+  if (DevFlags.armourMarks && damage && decals.addArmourMark) {
+    armourMarkOf(damage, choice);
+    decals.addArmourMark(mesh, bones[0] ?? mesh, impact.point, impact.normal, choice.size / scale, choice.mark);
+    return;
+  }
+  decals.addAttachedMetal?.(mesh, impact.point, impact.normal, 0.10 / scale);
 }

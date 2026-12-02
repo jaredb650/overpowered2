@@ -113,6 +113,12 @@ export const DevFlags = {
   limbRules: on('limbRules'),
   preciseHits: on('preciseHits'),
   /**
+   * Gore overhaul 2, armour hit marks (gore/surface.ts armourMarkOf; docs/notes/wounds.md "Armour hit marks"): a round on
+   * a plate or a helmet leaves its own mark (a dent with chipped paint and bare scratched steel, a cracked crater for a big
+   * round, a lead splash for a pistol or SMG round, a scorch for splinters). Off (`?armourMarks=0`) is the one metal mark.
+   */
+  armourMarks: on('armourMarks'),
+  /**
    * Gore overhaul 2, stage 2b (gore/openings.ts): a mid-limb strip takes a band of skin and muscle off to the bone, piercing
    * rounds bore holes you can see through, and a blown-open chest gets worse into a cavity. Off (`?openwounds=0`) is lane
    * 2a's placeholder crater for a strip, no bores and no worsening.

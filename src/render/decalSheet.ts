@@ -47,6 +47,8 @@ export const CELL = {
   slash: 32,
   crack: 34,
   soot: 36,
+  /** Rounds on armour, one cell each in `ArmourMark` order: a dent, a punched dent, a crater, a lead splash, a scorch. */
+  armour: 38,
   /** A tile of fine detail the decal shader repeats at real size: dried cracks, blotches, mist specks. */
   detail: 47,
   burst: 48,
@@ -57,6 +59,10 @@ export const CELL = {
   ring: 62,
   scorch: 65,
 } as const;
+
+/** What a round leaves on a plate or a helmet: the cell is `CELL.armour` plus this (`materials/decalAtlas.glsl.ts`). */
+export const ArmourMark = { dent: 0, punch: 1, crater: 2, lead: 3, scorch: 4 } as const;
+export type ArmourMark = (typeof ArmourMark)[keyof typeof ArmourMark];
 
 /**
  * How the decal shader treats a cell. `Mark`: a picture, albedo and coverage as stored. `Blood`: liquid. `Run`: a run

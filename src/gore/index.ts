@@ -3362,7 +3362,7 @@ export class Gore implements GoreSystem {
     if (hit.surface && hit.surface.part !== -1) {
       if (target instanceof DeadBody || target instanceof LooseLimb) {
         const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
-        markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface);
+        markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface, damage);
         if (target.rag && !target.rag.active) this.wake(target);
         if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(forceOf(damage)));
       }

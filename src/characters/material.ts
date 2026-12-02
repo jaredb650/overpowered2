@@ -651,6 +651,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float stainScale = hasBloodMap ? 0.55 : 1.0;
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
     float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0;
+    vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
     // the body lies flat to it, because this is only ever the wobble in an edge.
@@ -699,6 +700,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         if (kind == OP2_CRATER) m -= radius * op2Lobes(off, axis, t0.xyz) * smoothstep(0.035, 0.055, radius);
         if (m < edge) {
           edge = m;
+          edgeAt = t0.xyz;
+          edgeAxis = axis;
           rimWidth = kind == OP2_GASH ? 0.007 : clamp(radius * 0.45, 0.006, 0.03);
           funnel = min(radius * 0.6, 0.022);
         }
@@ -720,6 +723,11 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sRough = mix(sRough, 0.34, split);
     }
     float bare = 1.0 - sMetal;
+    #ifdef OP2_KIT_HOLES
+    // Cloth and baked plate (the detail kinds: vDetailW.y weave, .z painted plate) soak less than skin round a hole.
+    float kit = clamp(vDetailW.y + vDetailW.z, 0.0, 1.0);
+    stain *= 1.0 - kit * 0.45;
+    #endif
     if (stain > 0.0) {
       // Dark where it is thick. Bright paint is what made the old wounds look drawn on.
       float wet = stain * (0.8 + grain * 0.2) * (hasBloodMap ? 0.65 : 1.0);
@@ -735,6 +743,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     }
     float ring = 1.0 - smoothstep(0.0, rimWidth * 3.0, edge);
     float rim = 1.0 - smoothstep(0.0, rimWidth, edge);
+    #ifdef OP2_KIT_HOLES
+    vec3 kitAlb = sAlb;
+    float kitBare = sBare, kitWoundH = sWoundH;
+    #endif
     if (edge < 0.0) {
       float inner = -edge / funnel;
       float streak = macro.a * 0.5 + micro.a * 0.5;
@@ -753,6 +765,47 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sWoundH -= rim * rim * rimWidth * 0.7;
       sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal));
     }
+    #ifdef OP2_KIT_HOLES
+    if (kit > 0.5 && ring > 0.0) {
+      // A round through kit is not raw meat at the edge (docs/notes/wounds.md, "Armour hit marks"). Spokes round the hole,
+      // by the angle about the round's line, so they run outward whatever the hole's size: spoke picks each one's look.
+      vec3 out_ = vBind - edgeAt;
+      vec3 side = normalize(cross(edgeAxis, abs(edgeAxis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+      float turn = atan(dot(out_, cross(edgeAxis, side)), dot(out_, side)) * 7.0;
+      float spoke = fract(sin(floor(turn) * 127.1 + 31.7) * 43758.5);
+      float spoke2 = fract(sin(floor(turn) * 311.7 + 7.3) * 24634.6);
+      float across = abs(fract(turn) - 0.5 - (spoke2 - 0.5) * 0.4);
+      vec3 hole = vec3(0.012, 0.007, 0.007);
+      if (vDetailW.y > 0.5) {
+        // Cloth tears: threads frayed out over the cut and into the hole, pale where the dye is broken, and a ring of grey
+        // where the round wiped through the weave.
+        float thread = step(0.35, spoke) * (1.0 - smoothstep(0.1, 0.22, across));
+        float reach = rimWidth * mix(0.4, 1.3, spoke2);
+        float fringe = thread * step(-reach, edge) * (1.0 - smoothstep(0.0, rimWidth * 1.4 * thread, edge));
+        vec3 fibre = kitAlb * 1.5 + vec3(0.05, 0.053, 0.06);
+        float wipe = (1.0 - smoothstep(rimWidth * 0.3, rimWidth * 2.2, edge)) * step(0.0, edge);
+        sAlb = edge < 0.0 ? hole : mix(kitAlb, kitAlb * 0.3 + vec3(0.012), wipe * 0.85);
+        sAlb = mix(sAlb, fibre, fringe * 0.85);
+        sRough = 0.92;
+        sMetal = 0.0;
+        sBare = kitBare;
+        sWoundH = kitWoundH - (1.0 - fringe) * step(edge, 0.0) * rimWidth * 0.4 + fringe * 0.0006;
+      } else {
+        // Painted plate punched through: a lip of bare bright steel at the hole, the paint chipped off round it to the
+        // dark primer in flakes, fewer further out.
+        // Torn petals: each tapers to a point along its spoke.
+        float petal = rimWidth * mix(0.25, 0.75, spoke2) * max(1.0 - across * 2.6 - micro.g * 0.3, 0.0);
+        float lip = (1.0 - smoothstep(petal * 0.7, petal, edge)) * step(0.0, edge) * step(0.3, spoke);
+        float chip = step(smoothstep(0.0, rimWidth * 2.8, edge), spoke2 * 0.8 + micro.g * 0.4) * step(0.0, edge) * ring;
+        sAlb = edge < 0.0 ? hole : mix(kitAlb, vec3(0.06, 0.065, 0.07), chip);
+        sAlb = mix(sAlb, vec3(0.42, 0.44, 0.47) * (0.75 + 0.4 * spoke), lip);
+        sMetal = lip;
+        sRough = mix(mix(sRough, 0.8, chip), 0.3, lip);
+        sBare = kitBare;
+        sWoundH = kitWoundH - step(edge, 0.0) * rimWidth * 0.5 + lip * 0.0008 - chip * 0.0003;
+      }
+    }
+    #endif
     if (pit > 0.0 || torn > 0.0) {
       sAlb = mix(sAlb, vec3(0.3, 0.3, 0.32), torn);
       sMetal = mix(sMetal, 1.0, torn);
@@ -993,6 +1046,8 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
+  // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
+  if (o.wounds && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_KIT_HOLES: 1 };
   if (o.charred) material.defines = { ...material.defines, OP2_CHARRED: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: o.detail };

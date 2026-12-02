@@ -32,6 +32,44 @@ kit. Old merges moved 38 marks over 2 cm, and 29 of the old armour flashes were 
 The new run placed 990 skin marks and 106 metal decals. The guest's Gimlet shot marked the vest on the firing frame.
 The host wrote the same entry point within a millimetre in the two-player proof.
 
+### Armour hit marks
+
+**`?armourMarks=0`** restores the one pale metal mark for every round (and the raw rim round holes in baked kit). The default
+gives a plate or helmet a mark by the round that struck it, at the precise contact, never blood. `armourMarkOf`
+(`src/gore/surface.ts`) picks it; the pictures are five cells of the decal sheet from `CELL.armour` (38 to 42,
+`armourMark` in `src/render/materials/decalAtlas.glsl.ts`):
+
+| Round | Mark | Decal across |
+|---|---|---|
+| Rifle rounds (Gimlet, Harrow, Flail, Bodkin; anything 31 to 99 damage) | A dent with a raised lip, bare scratched steel in it, the paint chipped off round it to the dark primer, pale scuffs thrown out | 7 to 10 cm, by damage |
+| Armour-piercing load | The same dent punched through, steel petals torn up round the hole | 7 cm |
+| Ultra Mag, Judge, Sabot, Awl, Stakegun, Gaff, Piledriver, Lance, or 100 damage and up | A deep crater with a rolled lip, kinked hairline cracks out of it, paint lifted along them | 10.5 cm; Hyper Mag 14, Sabot and Lance 15 |
+| SMG, Rivet, Autoraffica, Metalstorm, or 30 damage and less | A grey splash of flattened lead over a shallow dent, flecks thrown past | 7 to 7.5 cm |
+| Shotgun pellets | The same lead splash, small | 4.5 cm |
+| A blast's splinters (`explosive`) | Soot and blistered paint with bright splinter pocks | 16 cm |
+
+The mark fills about half its decal. Every mark is lit from above in its own colour (`armourLight`): a mark a few cm across is
+only a few texels of baked normal, and the drawn light is what makes a dent read as a dent. Decals lay it upright for that.
+
+The marks live in their own ring of the decal buffer, `armour` (640 slots, `src/render/Decals.ts`, `addArmourMark`), so wall
+holes never wipe them. Each is held in its piece's own space and placed again each frame the piece moves: it stays on through
+ragdolls, flies with a plate knocked off whole, hides with a hidden piece (and in the far corpse batch) and is cleared when
+the pooled piece goes to another body (`clearDecalAnchor`). A piece keeps 12 (`ARMOUR_MARKS_PIECE`) and a body 32 over all
+its pieces (`ARMOUR_MARKS_BODY`, as many as its skin keeps wounds); the oldest gives way. A piece standing still costs one
+compare of its matrix. Sparks and the armour sound on the hit are as before. Co-op: every screen picks the mark from the hit it
+already has (source, type, damage, load), so nothing new goes on the wire.
+
+Baked kit on the skin (a Trooper's vest panels, a Brute's suit) is not a separate piece: a round through it is a wound like any
+other, but the character shader (`OP2_KIT_HOLES` in `src/characters/material.ts`) draws its rim as kit, by the vertex's
+detail kind. Painted plate (the "metal" kind) is punched: a broken lip of bare steel in torn petals, paint chipped round it.
+Cloth (the "weave" kind) tears: frayed threads over the cut, a grey ring where the round wiped through. Blood soaks kit 45%
+less widely than skin round a hole. The blood that runs down a vest (`bloodSurface`) is not changed.
+
+Measured on the Test Range (`tools/scripts/armour-marks-bench.mjs`): 20 plated Troopers idling (every piece moving every
+frame), 480 marks: the decal pass under 0.1 ms a frame (90th percentile 0.1 ms), game CPU a frame 4.1 to 4.9 ms with or
+without (run-to-run noise). Pictures: `tools/scripts/armour-marks.mjs` (cases `trooper-plate`, `trooper-helmet`,
+`brute-plate`, `trooper-ap`, `trooper-vest`; `?armourMarks=0` names them `old`).
+
 ## Public API
 
 ```ts
