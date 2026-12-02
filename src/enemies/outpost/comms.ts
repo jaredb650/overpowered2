@@ -30,6 +30,10 @@ import { pickBurnRow } from './chatter/burnRows';
 import { CONDITION_FLAGS, conceptOpen, conditionOf, type SpeakerCondition } from './chatter/condition';
 import { personalityOf } from './chatter/personality';
 import { Conversations } from './chatter/conversations';
+import { heardRows } from './chatter/heard';
+
+/** The chatter setting's "Off" (ui/settings.ts CHATTER_OFF; not imported: that module pulls in the gore and render tuning). */
+const CHATTER_OFF = 2;
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
@@ -46,6 +50,11 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   allClear: 20, bodyFound: 3, heardThat: 6,
 };
 const DEFAULT_KIND_GAP = 2.5;
+/**
+ * Seconds before the same man says this kind again (stage 6 tuning: one panicked man went through all ten panic rows, one every
+ * 5 s, for a minute). Other men are not held back.
+ */
+const PER_MAN_GAP: Partial<Record<CommsKind, number>> = { panic: 15 };
 /** Spacing between any two lines, so the feed stays readable. A casualty cuts in regardless. */
 const LINE_GAP = 1.3;
 /** Breathing room on the shared radio net after a transmission ends, and minimum spacing between separate radio calls. */
@@ -193,7 +202,8 @@ export class Comms {
   private nextRadioAt = 0;
   private readonly kindAt = new Map<CommsKind, number>();
   private readonly recentTextAt = new Map<string, number>();
-  readonly memory = new ChatterMemory();
+  /** What has been said this run, and what this profile has heard before (chatter/heard.ts: new lines first). */
+  readonly memory = new ChatterMemory(heardRows());
   /** Who is talking for each squad (null for Command), and until when. */
   private readonly talks = new Map<OutpostSquad | null, Talk>();
   private readonly pending: Pending[] = [];
@@ -220,6 +230,8 @@ export class Comms {
   readonly stats = { lines: 0, funnyBeatTactical: 0 };
   /** The last line's end of gap came from a light conversation's line. */
   private gapLight = false;
+  /** When each man (by uid) last said a kind with a `PER_MAN_GAP`. */
+  private readonly manAt = new Map<number, number>();
 
   constructor(private readonly w: AiWorld) {
     this.talk = new Conversations(this, w);
@@ -229,14 +241,28 @@ export class Comms {
       const s = soldierOf(k.enemy);
       if (s && s.e === k.enemy && burnMuted(k.enemy)) this.lastWords.set(k.enemy.uid, { at: this.w.now, who: burnSpeaker(s) });
       this.silence(k.enemy);
+      this.manAt.delete(k.enemy.uid);
     });
     burnSpeech.say = (concept, e) => this.burnLine(concept, e);
+    // New lines first (stage 6): a row on the feed or in his ears is heard, on the host and on a guest alike.
+    events.on('comms:line', l => this.heard(l.row));
     events.on('enemy:hit', h => {
       if (h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
     });
   }
 
+  /** The player heard this row, if he can hear or read the chatter at all; written to storage at most every few seconds. */
+  private heard(row: number | undefined): void {
+    const h = this.memory.heard;
+    if (!h || row === undefined || row < 0 || row >= RULES.length) return;
+    const settings = (this.w.ctx.hud as { settings?: { chatter?: number; voices?: number } } | undefined)?.settings;
+    if (settings && (settings.chatter ?? 0) >= CHATTER_OFF && (settings.voices ?? 1) <= 0) return;
+    h.hear(row);
+    h.flush(this.w.now);
+  }
+
   reset(): void {
+    this.memory.heard?.flush(this.w.now, true);
     this.nextLineAt = 0;
     this.nextRadioAt = 0;
     this.kindAt.clear();
@@ -252,6 +278,7 @@ export class Comms {
     this.talk.reset();
     this.stats.lines = this.stats.funnyBeatTactical = 0;
     this.gapLight = false;
+    this.manAt.clear();
   }
 
   /**
@@ -362,6 +389,8 @@ export class Comms {
     if (s && !conceptOpen(kind, cond)) return -1;
     if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return -1;
     if (now < (this.kindAt.get(kind) ?? 0)) return -1;
+    const manGap = PER_MAN_GAP[kind];
+    if (s && manGap !== undefined && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return -1;
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -435,6 +464,7 @@ export class Comms {
     }
     this.nextLineAt = now + LINE_GAP;
     this.gapLight = extra?.light === true;
+    if (s && manGap !== undefined) this.manAt.set(s.e.uid, now);
     this.stats.lines++;
     line.kind = kind;
     line.row = row;

@@ -262,3 +262,18 @@ describe('personality as behaviour', () => {
     expect(RULES[plain]!.personality).toBeNull();
   });
 });
+
+describe('stage 6 tuning', () => {
+  it('one panicked man screams a new line at most every 15 s; another man is not held back', () => {
+    const f = yard();
+    const [a, b] = [f.men[0]!, f.men[3]!];
+    a.state = b.state = 'panicked';
+    f.w.now = 100;
+    expect(f.comms.say('panic', a)).toBeGreaterThan(0);
+    f.w.now = 108;
+    expect(f.comms.say('panic', a)).toBeLessThan(0);
+    expect(f.comms.say('panic', b)).toBeGreaterThan(0);
+    f.w.now = 116;
+    expect(f.comms.say('panic', a)).toBeGreaterThan(0);
+  });
+});

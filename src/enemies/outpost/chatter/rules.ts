@@ -13,6 +13,7 @@ import type { MoraleState } from '../morale';
 import { NOTHING, RULES } from './lines';
 import { ALLOW, BIT, type SpeakerCondition } from './condition';
 import type { Personality } from './personality';
+import type { HeardRows } from './heard';
 
 export type Faction = 'garrison' | 'holdfast' | 'bureau';
 /** 'confident' arrives with the morale outcomes. Until then nobody is in it, and the High rows cover it. */
@@ -49,8 +50,11 @@ export interface ChatterRule {
   emotion: ChatterEmotion;
   channel: ChatterChannel;
   weight?: number;
-  /** Once a run. */
-  once?: boolean;
+  /**
+   * 'match': said once a run. 'ever': said once on this profile, remembered across sessions (chatter/heard.ts): the best rare
+   * gags. Without storage an 'ever' row is once a run.
+   */
+  once?: 'match' | 'ever';
   /**
    * Seconds his voice is busy with it, where the recorded take outlasts `airtime` (the burn lines: the longer of the two
    * voices' clips, enemies/burnt.ts).
@@ -174,11 +178,16 @@ export function score(r: ChatterRule, f: ChatterFacts): number {
 /** Why the last row won, for the debug overlay. */
 export interface ChatterWhy { row: number; score: number; rivals: number }
 
-/** What has been said this run. Cleared by `reset`. */
+/**
+ * What has been said this run. Cleared by `reset`. `heard` is what this profile has heard across sessions (chatter/heard.ts):
+ * among rows that tie, one never heard wins first; null (no storage, the tests) leaves the order as it always was.
+ */
 export class ChatterMemory {
   readonly lastAt = new Float64Array(RULES.length).fill(-Infinity);
   readonly said = new Uint16Array(RULES.length);
   readonly why: ChatterWhy = { row: -1, score: 0, rivals: 0 };
+
+  constructor(readonly heard: HeardRows | null = null) {}
 
   reset(): void {
     this.lastAt.fill(-Infinity);
@@ -193,20 +202,27 @@ export class ChatterMemory {
     let best = -1;
     for (const i of rows) best = Math.max(best, this.open(i, now) ? score(RULES[i]!, f) : -1);
     if (best < 0) return -1;
+    // Among the rows that tie for best: one never heard on this profile, then one not said this run (weighted at random),
+    // then the one said longest ago.
+    const ever = this.heard?.ever ?? null;
     let fresh = 0;
+    let unheard = 0;
     let oldest = -1;
     let rivals = 0;
     for (const i of rows) {
       if (!this.open(i, now) || score(RULES[i]!, f) !== best) continue;
       rivals++;
-      if (this.said[i] === 0) fresh += RULES[i]!.weight ?? 1;
-      else if (oldest < 0 || this.lastAt[i]! < this.lastAt[oldest]!) oldest = i;
+      if (this.said[i] === 0) {
+        fresh += RULES[i]!.weight ?? 1;
+        if (ever && !ever[i]) unheard += RULES[i]!.weight ?? 1;
+      } else if (oldest < 0 || this.lastAt[i]! < this.lastAt[oldest]!) oldest = i;
     }
     let chosen = oldest;
     if (fresh > 0) {
-      let roll = random() * fresh;
+      const onlyUnheard = unheard > 0;
+      let roll = random() * (onlyUnheard ? unheard : fresh);
       for (const i of rows) {
-        if (this.said[i] !== 0 || !this.open(i, now) || score(RULES[i]!, f) !== best) continue;
+        if (this.said[i] !== 0 || (onlyUnheard && ever![i]) || !this.open(i, now) || score(RULES[i]!, f) !== best) continue;
         chosen = i;
         roll -= RULES[i]!.weight ?? 1;
         if (roll < 0) break;
@@ -223,6 +239,7 @@ export class ChatterMemory {
   private open(i: number, now: number): boolean {
     const r = RULES[i]!;
     if (r.once && this.said[i]! > 0) return false;
+    if (r.once === 'ever' && this.heard?.ever[i]) return false;
     return now - this.lastAt[i]! >= r.cooldown;
   }
 }

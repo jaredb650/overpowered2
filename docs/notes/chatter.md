@@ -1,6 +1,6 @@
 # Squad chatter 2: what a man can say, and talking to each other
 
-Built on branch `chatter-2` (stages 1 to 5 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
+Built on branch `chatter-2` (stages 1 to 6 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
 the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what stages 1 to 4
 added. All new rows are **text only** for now (no clip; the feed shows them and the synth grunt stands in, as for any row without
 a take). A later stage records them in all four voices. Every new row carries a `direction` field: the delivery note for Breeze.
@@ -297,6 +297,50 @@ round 10 of Endless Humans and not Rooftop's tenth, the Office's rooms only on t
 men's notice zeroed each frame so a lull can happen, small talk starts after 20 quiet seconds and its second speaker is shot dead
 mid-word; his friend reacts.
 
+## Stage 6: new lines first, once-ever lines, tuning (`chatter/heard.ts`, `rules.ts`, `comms.ts`)
+
+**New lines first.** `HeardRows` remembers, across sessions, which rows this profile has heard: the row ids in localStorage
+(`op2.chatter.heard.v1`, one id a line, oldest first, at most `HEARD_CAP` 6000, more than the table's 2,567 rows; ids the table no
+longer has are dropped on load). Comms records every row on the feed (`comms:line`, host and guest alike) unless the chatter text is
+Off and the voices are off too (nothing could be heard), and writes at most every 5 s of game time (and on a reset). Every storage
+access is in try/catch: nothing stored, a private window, a full or blocked storage, or none at all (the tests: `heardRows()` is
+null) all work, and then the picker is exactly as before. In `ChatterMemory.pick`, among the rows that tie for best and are open:
+first a row never heard on this profile (weighted at random), then a row not said this run, then the one said longest ago. It
+never overrides a cooldown, the condition gate, a personality or specificity: it only orders the ties.
+
+**Once-ever lines.** `once` now means `'match'` (once a run) or `'ever'` (once on this profile; without storage, once a run). Nine
+rows are `'ever'`, each in a pool that keeps other rows so the moment never goes silent: the nuke's "Command, we have a bright
+light over the—", the sticky bomb's "...For the report: adhesive ordnance.", the ninja's "Copy. Ninja. I'll tell the others." and
+"...Ninja. Recommend ninja.", the howitzer's "...Wheels optional, apparently.", Blink's "Copy. Very relocated. Hugely relocated.",
+the Iron Storm's "More than we have. That's the count.", the decoy's "Sir, I think I've been shooting a picture." and the Office's
+"Mind the plants. Facilities counts the plants." Unheard rows win first, so a player meets each of them early, once.
+
+**Tuning by play** (`tools/scripts/chatter-tune.mjs`: Endless Humans on the Kill House, a bot that aims at the nearest man it
+can see and fires, a new station every 30 s, 8 minutes, waves 1 to 5). Before / after:
+
+| | before | after |
+|---|---|---|
+| lines a minute (mean) | 20.5 | 20.7 |
+| busiest 60 s | 38 | 33 |
+| radio lines a minute | 5.4 | 5.9 |
+| conversations opened / finished / cut / dropped | 31 / 21 / 1 / 5 | 24 / 18 / 1 / 4 |
+| rows said again within 2 min | 6 (all panic or surrender) | 2 (pain grunts) |
+| a funny conversation's line holding up a tactical call | 0 | 0 |
+| panic lines | 19 | 7 |
+| wave briefings | 5 of 5 waves | 5 of 5 |
+
+Not too chatty (the test caps are 55 lines and 12 conversation lines a minute) and not too quiet, so the caps stay. The one fix:
+a panicked man went through all ten panic rows, one every 5 s, for a minute; now one man says a panic line at most every
+`PER_MAN_GAP` 15 s (comms.ts), others are not held back. `Comms.stats` (lines, `funnyBeatTactical`) and `Conversations.stats`
+(opened, finished, cut, dropped) are the counters the bot reads. Fights are not repeatable, so the two runs differ by more than the
+fix; the panic numbers and the repeats are the fix's.
+
+Tests: `chatter/heard.test.ts` (a row never heard wins its tie; all heard, the old order; specificity and cooldowns untouched;
+written at most every few seconds and read back; only ids, capped, unknown ids dropped; a storage that throws, none, or nothing
+stored; `once` is 'match' or 'ever', a short list, never a pool's only row; an 'ever' row once on a profile and once a match
+without storage; the Off setting matches `ui/settings.ts`), and the per-man panic gap in `quiet.test.ts`. In the browser, 45 s of
+wave 1 stored 11 row ids.
+
 ## Testing
 
 - `chatter/condition.test.ts`: no cocky row outside Fine and no defiant row outside Fine but the announced acts (by mask and by
@@ -336,7 +380,11 @@ mid-word; his friend reacts.
 
 ## Not built here
 
-Stage 6 (fresh-line memory, once-ever lines, tuning). Known limits: blood on a man is judged by
+Known limits: blood on a man is judged by
 distance only; a guest's howitzer is seen, never heard (guest shots raise no event on the host); the jump jets, wall run and
-slide of a guest are read from the pose's move. The voice pass. The
-riot shield and ward sets (optional). The Commander stays out (owner's decision).
+slide of a guest are read from the pose's move. The voice pass (stages 5 and 6 rows are text only; the Rookie and Wiseguy speak
+once the voices job deals t4 and t5). The riot shield and ward sets (optional). The Commander stays out (owner's decision).
+Small talk in Endless Humans needs a real lull (the Commander's fix keeps the squads hunting): it is rare there by design, at home
+in stealth missions; the stealth ladder and bodies found are stealth mode only (Quiet Title), proved by unit tests, not in a
+browser. The Phase cloak does not reach the Outpost's eyes (`PlayerSense` carries no stealth value; seen while building the proof,
+not changed here).
