@@ -383,7 +383,7 @@ Weapon ids still written in `Weapons.ts`, each for a reason: `smg` for akimbo, b
 | **SAM + Loiter** | Dumb shots climb to a 26 m CAP orbit (12 m radius, 42 m/s), scanning 160 m for aircraft (hands off to SAM PN) then vehicles and ground troops. |
 | **SAM + Braid (RMB)** | Single straight heavy breaching shot (`share` 4×, `radius` 0) delivering the full 4-tube breach blast + far-side blast through cover. |
 | **SAM + Air burst** | LMB vs aircraft: dark flak cloud + 24 flak shrapnel darts on proximity trigger (ground warheads still fire on ground hits). RMB: single heavy overhead flak burst (24 darts × 48 dmg). |
-| **SAM + Delayed fuse** | Latches onto aircraft fuselage (`lodgeAir = true`), burns with roaring sparks/smoke while riding it, then detonates for 1600 air blast. |
+| **SAM + Delayed fuse** | Latches onto aircraft fuselage (`lodgeAir = true`), burns with roaring sparks/smoke while riding it, then detonates for 1600 air blast. In co-op a watcher's copy takes hold of the nearest live aircraft within `COSMETIC_AIR_CATCH` 14 m of the shooter's lodge point (`lodgeCosmeticFuse`) and rides it too. |
 | **SAM + Tandem / Cluster / Flechette** | Proximity kills on aircraft also fire the warhead at the target; ground hits deliver full SAM-scaled warheads (`samMult` 1.25× tandem, 11–15 cluster bomblets, 26–40 flechette darts). |
 | **SAM + Wide** | Expands SAM lock cone from 0.30 to 0.45 rad. |
 | **Micro + MIRV** | Easter egg: each micro missile splits 10 m out into 3 (4 overcharged) tiny nano rockets (`size` 0.19, `maxNano` 72) sharing 1.12× damage with sparkling gold/pink pops and pitched-up audio. |

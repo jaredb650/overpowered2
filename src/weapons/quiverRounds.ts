@@ -2258,10 +2258,54 @@ export function lodgeCosmeticFuse(
   qs.lodgeChar = null;
   qs.lodgeEnemy = null;
   qs.lodgeBone = -1;
-  p.position.copy(at);
   qs.lodgeAxis.copy(axis).normalize();
   p.velocity.copy(qs.lodgeAxis).multiplyScalar(0.05);
+  // A SAM's fuse took hold of an aircraft on the shooter's screen: this copy takes hold of the same one here and rides it
+  // (`stepLodgedFuse` follows `lodgeTarget`), instead of hanging at the world point while the jet flies on.
+  const air = qs.round.sam ? cosmeticAirTarget(ctx, p, at) : null;
+  if (air) {
+    qs.lodgeTarget = air;
+    qs.lodgeAir = true;
+    qs.lodgeLocal.subVectors(at, air.center);
+    const d = qs.lodgeLocal.length();
+    if (d > F.airLodgeDist) qs.lodgeLocal.multiplyScalar(F.airLodgeDist / d);
+    p.position.copy(air.center).add(qs.lodgeLocal);
+    return true;
+  }
+  qs.lodgeTarget = null;
+  p.position.copy(at);
   return true;
+}
+
+/**
+ * How far from a SAM fuse's lodge point (sent by the shooter) a watcher looks for the aircraft it lodged in. The shooter's
+ * point is at most `airLodgeDist` from the hull's centre there; the rest is the hull moving while the message travels.
+ */
+export const COSMETIC_AIR_CATCH = 14;
+
+/** The live aircraft nearest `at` within `COSMETIC_AIR_CATCH` on this screen (the round's own target first), or null. */
+function cosmeticAirTarget(ctx: Ctx, p: Projectile, at: THREE.Vector3): MissileTarget | null {
+  _airBest = null;
+  _airBestD = COSMETIC_AIR_CATCH;
+  considerAir(ctx, p.target, at);
+  const v = ctx.enemies.vehicles;
+  if (v && typeof v.paintable === 'function') {
+    const m = v.paintable(_hulls);
+    for (let i = 0; i < m; i++) considerAir(ctx, _hulls[i], at);
+    _hulls.length = 0;
+  }
+  const best = _airBest;
+  _airBest = null;
+  return best;
+}
+let _airBest: MissileTarget | null = null;
+let _airBestD = 0;
+function considerAir(ctx: Ctx, t: MissileTarget | null | undefined, at: THREE.Vector3): void {
+  if (!t || !t.alive) return;
+  const d = t.center.distanceTo(at);
+  if (d > _airBestD || !samAirTarget(ctx, t)) return;
+  _airBest = t;
+  _airBestD = d;
 }
 
 /** Per-frame update for a lodged Delayed Fuse missile: tracks bone/vehicle, thrusts & whips ragdoll, emits flame/smoke, then booms! */
