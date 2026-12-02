@@ -30,6 +30,7 @@ import { orbitalMaterials } from '../progression/callins/orbital';
 import type { Combat } from './Combat';
 import { HIT_STOP, LANCE_OLD, TUNING, WEAPONS, type WeaponDef } from './data';
 import { LANCE_MODS } from './lanceMods';
+import { novaBurst, warmNova } from './lanceNova';
 
 export const LANCE_ON = !LANCE_OLD;
 
@@ -101,6 +102,16 @@ export const beamGirth = (t: number, duration: number = BEAM.seconds): number =>
   return Math.max(BEAM.thin, BEAM.thick * (1 - 0.3 * k) * (1 - fade) + BEAM.thin * fade);
 };
 const BEAM_FADE = 0.15;
+
+/**
+ * Metres from the line a full beam hurts, the way it is drawn: half the white core's width (`BEAM.width` times the girth,
+ * `widthScale` for Overcharge or a Prism beam), never under `floor` (the beam's own `radius`, which only matters in its last
+ * fading tenth). A body counts when it stands this far plus its own 0.35 m from the line (`touches`). Was the fixed
+ * `radius` alone until 2026-12-02 (0.45 m stock, 0.9 m Overcharge), when the core was drawn 1.27 m and 2.47 m half-wide:
+ * troopers stood inside the drawn beam and lived.
+ */
+export const beamHurtRadius = (t: number, duration: number, widthScale: number, floor: number): number =>
+  Math.max(floor, BEAM.width * 0.5 * beamGirth(t, duration) * widthScale);
 
 /** Cells a beam `t` seconds old has paid: one at a time as it goes, the last at its end, so it is never empty mid-beam. */
 export const beamPaid = (t: number, duration: number = BEAM.seconds, cost: number = BEAM.cost): number =>
@@ -318,14 +329,20 @@ const AT = { position: undefined as THREE.Vector3 | undefined };
 const HEARD: PlayOptions = {};
 const UP = new THREE.Vector3(0, 1, 0);
 const BASIS = new THREE.Matrix4();
-/** Under half width at the muzzle and full width four metres out, so it leaves the gun fat but does not fill the view. */
+/**
+ * `uMin` of its width at the muzzle and full width `uTaper` metres out (a fifth and 5 m), so it leaves the gun fat but does
+ * not fill the view. A Prism beam's is a tenth and 18 m (`PRISM_TAPER`): three beams from one muzzle overlap on the screen
+ * of whoever fired them until they are well apart, so each stays thin until it is.
+ */
 const RIBBON_VERT = /* glsl */ `
 uniform float uLen;
+uniform float uTaper;
+uniform float uMin;
 varying vec2 vUv;
 void main() {
   vUv = uv;
   vec3 p = position;
-  p.x *= mix(0.2, 1.0, clamp(p.y * uLen / 5.0, 0.0, 1.0));
+  p.x *= mix(uMin, 1.0, clamp(p.y * uLen / uTaper, 0.0, 1.0));
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 /** The Orbital Lance's beam (progression/callins/orbital.ts) across a ribbon: a hot core, a rim colour round it, pulses racing down. */
@@ -336,6 +353,7 @@ uniform vec3 uRim;
 uniform float uTime;
 uniform float uPower;
 uniform float uLen;
+uniform float uFade;
 varying vec2 vUv;
 void main() {
   float x = 1.0 - abs(vUv.x * 2.0 - 1.0);
@@ -346,7 +364,7 @@ void main() {
   // Wider again, and a white-hot centre on top of it (2026-11-17): the middle half burns white, its middle sixth past white.
   vec3 c = uRim * pow(x, 1.2) * pulse + uCore * (smoothstep(0.15, 0.55, x) + 0.3 * pow(x, 2.0) + 1.5 * smoothstep(0.82, 0.97, x));
   // Faded in off the muzzle, where the charge orb is: a ribbon that starts square on is a hard edge across the view.
-  gl_FragColor = vec4(c * uPower * smoothstep(0.0, 2.0, d), 1.0);
+  gl_FragColor = vec4(c * uPower * smoothstep(0.0, uFade, d), 1.0);
 }`;
 /**
  * The full beam's outer shell: an open tube round the core, thin at the muzzle and full width `SHELL_TAPER` m out, its wall
@@ -355,13 +373,15 @@ void main() {
  */
 const SHELL_VERT = /* glsl */ `
 uniform float uLen;
+uniform float uTaper;
+uniform float uMin;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vView;
 void main() {
   vUv = uv;
   vec3 p = position;
-  p.xz *= mix(0.3, 1.0, clamp(p.y * uLen / 5.0, 0.0, 1.0));
+  p.xz *= mix(uMin * 1.5, 1.0, clamp(p.y * uLen / uTaper, 0.0, 1.0));
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vN = normalize(normalMatrix * normal);
   vView = normalize(-mv.xyz);
@@ -374,6 +394,7 @@ uniform vec3 uRim;
 uniform float uTime;
 uniform float uPower;
 uniform float uLen;
+uniform float uFade;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vView;
@@ -393,7 +414,7 @@ void main() {
   float n = wrapNoise(vec2(a, d * 0.5 - uTime * 34.0), 8.0) * 0.6 + wrapNoise(vec2(a * 2.0, d * 1.3 - uTime * 58.0), 16.0) * 0.4;
   float streak = smoothstep(0.42, 0.9, n);
   float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 1.4);
-  float ends = smoothstep(0.0, 0.8, d) * (1.0 - smoothstep(uLen - 3.0, uLen, d));
+  float ends = smoothstep(0.0, uFade * 0.4, d) * (1.0 - smoothstep(uLen - 3.0, uLen, d));
   vec3 c = uRim * (0.18 + streak * 1.3) * edge + uCore * streak * streak * 0.5 * edge;
   gl_FragColor = vec4(c * uPower * ends, 1.0);
 }`;
@@ -423,6 +444,12 @@ void main() {
 }`;
 /** The shell's width over the core's, the muzzle orb's radius and the impact bloom's, all times `beamGirth`. Metres. */
 const SHELL_WIDTH = 0.62;
+/**
+ * Metres from the muzzle to a beam's full width, its share of that width at the muzzle (shell: half again), and the metres
+ * it fades in over off the muzzle (shell: four tenths of that).
+ */
+const TAPER = { length: 5, min: 0.2, fade: 2 } as const;
+const PRISM_TAPER = { length: 18, min: 0.1, fade: 9 } as const;
 const ORB_RADIUS = 0.13;
 const BLOOM_RADIUS = 1.5;
 /** A strip `segments` long from y 0 to 1, its rows bunched at y 0 (the muzzle), where its taper is drawn. */
@@ -493,36 +520,37 @@ const COMBO_CORE = 0xe8ffff;
 const COMBO_TEAL = 0x1effcc;
 
 /**
- * Original multi-ring + radial arc + post-FX burst for a Lance beam + plasma ball combo detonation.
+ * The look of a Lance beam + plasma ball combo, filling its whole blast (`radius`, 16 m): a white-hot core 9 m across that
+ * burns on for over a second, a shock shell out to the full radius in a third of a second and a slower one past it, a ring
+ * along the floor (lanceNova.ts), lightning out to the edge, and on top the `lanceCombo` recipe's lingering plasma fire and
+ * spark streaks (fx/recipes/explosions.ts; no chips, which read as confetti). Close by, the view is hit hard.
  * Called on the host/solo trigger AND on guests when the host broadcasts the `lanceCombo` boom.
  */
 export function lanceComboFx(ctx: Ctx, at: THREE.Vector3, radius: number): void {
   const { fx, render, camera, player } = ctx;
-  // Triple-axis expanding emerald/cyan/white shock rings.
+  novaBurst(ctx, at, radius);
+  // Shock fronts along three axes, at the full radius (`ring` takes a diameter).
   fx.ring(at, UP, COMBO_TEAL, radius * 2.1);
-  fx.ring(at, COMBO_TILT_A, BOLT, radius * 1.65);
-  fx.ring(at, COMBO_TILT_B, GREEN, radius * 1.45);
-  fx.ring(at, UP, COMBO_CORE, radius * 0.95);
-  // Radial electrical lightning whips discharging out of the collapsed plasma core.
-  for (let i = 0; i < 10; i++) {
-    randomUnit(COMBO_V).multiplyScalar(rand(0.45, 1.05) * radius).add(at);
+  fx.ring(at, COMBO_TILT_A, BOLT, radius * 2);
+  fx.ring(at, COMBO_TILT_B, GREEN, radius * 1.9);
+  fx.ring(at, UP, COMBO_CORE, radius * 1.2);
+  // Lightning whipping out of the core to the edge of the blast.
+  for (let i = 0; i < 16; i++) {
+    randomUnit(COMBO_V).multiplyScalar(rand(0.55, 1.0) * radius).add(at);
     const col = i % 3 === 0 ? COMBO_CORE : i % 3 === 1 ? BOLT : GREEN;
-    fx.arc(at, COMBO_V, col, 0.24, 0.055);
+    fx.arc(at, COMBO_V, col, rand(0.28, 0.5), 0.09);
   }
-  // Secondary emerald-cyan plasma sub-flashes around the core.
-  for (let i = 0; i < 4; i++) {
-    randomUnit(COMBO_V).multiplyScalar(rand(0.2, 0.45) * radius).add(at);
-    COMBO_V.y = Math.max(COMBO_V.y, at.y);
-    fx.explosion(COMBO_V, { radius: radius * 0.26, kind: 'plasmaBurst', scale: 1.35 });
-  }
-  fx.heatShimmer(at, radius * 1.25, 1.15);
-  fx.embers(at, 56, radius * 0.36);
-  render.lights.flash(at, COMBO_TEAL, 65, radius * 3.5, 0.65);
+  fx.heatShimmer(at, radius * 1.25, 1.6);
+  render.lights.flash(at, COMBO_TEAL, 90, radius * 4, 1.1);
   const close = clamp(1 - at.distanceTo(player.position) / (radius * 4.5));
-  render.post.flash(COMBO_TEAL, 0.28 + 0.52 * close, 0.45);
-  render.post.chromatic(1.6 * close + 0.3, 0.55);
-  render.post.radialBlur(0.42 * close + 0.08, 0.4);
-  camera.addTrauma(0.32 + 0.68 * close);
+  render.post.flash(COMBO_CORE, 0.45 + 0.75 * close, 0.55);
+  render.post.chromatic(2.2 * close + 0.4, 0.75);
+  render.post.radialBlur(0.6 * close + 0.12, 0.55);
+  camera.addTrauma(0.45 + 0.55 * close);
+  if (close > 0.05) {
+    camera.fovPunch(12 * close, 0.4);
+    camera.kick(0.06 * close, rand(-0.03, 0.03) * close, rand(-0.04, 0.04) * close);
+  }
 }
 
 /** Co-op guest: silently ends any active giant ball near a host-triggered combo detonation. */
@@ -620,6 +648,8 @@ export class Lance {
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
   private readonly fanRight = new THREE.Vector3();
+  private readonly fanUp = new THREE.Vector3();
+  private readonly beamFrom = new THREE.Vector3();
   private readonly muzzlePos = new THREE.Vector3();
   private readonly list: EnemyInstance[] = [];
   private readonly tickedIds = new Set<number>();
@@ -1385,7 +1415,7 @@ export class Lance {
     b.overcharged = overcharged;
     b.duration = overcharged ? OC.seconds : BEAM.seconds;
     b.cost = overcharged ? OC.cost : BEAM.cost;
-    b.radius = overcharged ? OC.radius : BEAM.radius;
+    b.radius = (overcharged ? OC.radius : BEAM.radius) * (prism ? PRISM.widthScale : 1);
     b.widthScale = (overcharged ? OC.widthScale : 1) * (prism ? PRISM.widthScale : 1);
     b.trauma = overcharged ? OC.trauma : BEAM.trauma;
     b.push = overcharged ? OC.push : BEAM.push;
@@ -1487,9 +1517,13 @@ export class Lance {
       this.fanRight.crossVectors(aim, UP);
       if (this.fanRight.lengthSq() < 1e-6) this.fanRight.set(1, 0, 0);
       else this.fanRight.normalize();
+      this.fanUp.crossVectors(this.fanRight, aim).normalize();
       for (let i = 0; i < b.count; i++) {
         const a = PRISM.angles[i]!;
-        b.dirs[i]!.copy(aim).multiplyScalar(Math.cos(a)).addScaledVector(this.fanRight, Math.sin(a)).normalize();
+        b.dirs[i]!.copy(aim).multiplyScalar(Math.cos(a)).addScaledVector(this.fanRight, Math.sin(a));
+        // The side beams dip a little: three beams level with the eye lie on one line on the firer's screen.
+        if (a !== 0) b.dirs[i]!.addScaledVector(this.fanUp, -Math.tan(PRISM.dip));
+        b.dirs[i]!.normalize();
       }
     }
     for (let i = 0; i < b.count; i++) {
@@ -1538,6 +1572,8 @@ export class Lance {
     const ringCol = b.overcharged ? OVER_RING : RING;
     const lightCol = b.overcharged ? OVER_FLASH : 0x8fd8ff;
     const girth = beamGirth(b.t, b.duration) * b.widthScale;
+    // What it hurts is what it draws: half the core's width (`beamHurtRadius`).
+    const hurt = beamHurtRadius(b.t, b.duration, b.widthScale, b.radius);
     let struck = 0;
     this.tickedIds.clear();
 
@@ -1548,10 +1584,10 @@ export class Lance {
       const scorched = b.scorched[bi]!;
       const reach = eye.distanceTo(at);
       const mid = this.near.lerpVectors(eye, at, 0.5);
-      const n = c.enemies.query(mid, reach / 2 + 3 + b.radius, this.list);
+      const n = c.enemies.query(mid, reach / 2 + 3 + hurt, this.list);
       for (let i = 0; i < n; i++) {
         const e = this.list[i]!;
-        if (!e.alive || this.tickedIds.has(e.uid) || !this.touches(e, eye, dir, reach, b.radius)) continue;
+        if (!e.alive || this.tickedIds.has(e.uid) || !this.touches(e, eye, dir, reach, hurt)) continue;
         this.tickedIds.add(e.uid);
         // Filled for each: a kill can set off a tank, and that blast fills the same scratch.
         const o = this.combat.strikeOptions('fire', DEF.id);
@@ -1596,7 +1632,7 @@ export class Lance {
           fx.arc(this.v, this.w, i === 0 ? 0xffffff : sparkCol, 0.09, 0.03 * girth);
         }
       }
-      this.checkCombo(eye, dir, reach, b.radius + COMBO.hitRadius);
+      this.checkCombo(eye, dir, reach, hurt + COMBO.hitRadius);
     }
 
     if (struck > 0 && this.self) c.hud.hitMarker('body');
@@ -1655,22 +1691,33 @@ export class Lance {
     if (close > 0.05) this.ctx.time.hitStop(0.065 * close);
   }
 
-  /** True when the body stands within `radius` of the line: tested at its feet, its middle and its head. */
+  /**
+   * True when the body stands within `radius` of the line, plus its own 0.35 m: the body is its upright axis from 0.3 m off
+   * the floor to the top of its head, and the line is tested against the nearest point of it (a level beam through his
+   * middle is as close as its sideways distance, where three points on him had it further off). A body whose nearest
+   * point is behind the eye or past the line's end (a wall) is not touched. `far` is left at that point on the line.
+   */
   private touches(e: EnemyInstance, eye: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number = BEAM.radius): boolean {
     const top = e.char ? e.char.rig.height : 1.8;
     const room = radius + 0.35;
-    for (let i = 0; i < 3; i++) {
-      const y = e.position.y + 0.3 + (top - 0.3) * (i / 2);
-      this.w.set(e.position.x - eye.x, y - eye.y, e.position.z - eye.z);
-      const along = this.w.dot(dir);
-      if (along < 0 || along > reach) continue;
-      this.w.addScaledVector(dir, -along);
-      if (this.w.lengthSq() <= room * room) {
-        this.far.copy(eye).addScaledVector(dir, along);
-        return true;
-      }
-    }
-    return false;
+    const h = top - 0.3;
+    const px = e.position.x - eye.x;
+    const py = e.position.y + 0.3 - eye.y;
+    const pz = e.position.z - eye.z;
+    // The nearest points of the line and the axis, then each held to its own length.
+    const b = dir.y;
+    const dw = -(px * dir.x + py * dir.y + pz * dir.z);
+    const ew = -py;
+    const denom = 1 - b * b;
+    let y = denom > 1e-6 ? clamp((ew - b * dw) / denom, 0, h) : h * 0.5;
+    let along = px * dir.x + (py + y) * dir.y + pz * dir.z;
+    y = clamp(eye.y + dir.y * along - (e.position.y + 0.3), 0, h);
+    along = px * dir.x + (py + y) * dir.y + pz * dir.z;
+    if (along < 0 || along > reach) return false;
+    this.w.set(px, py + y, pz).addScaledVector(dir, -along);
+    if (this.w.lengthSq() > room * room) return false;
+    this.far.copy(eye).addScaledVector(dir, along);
+    return true;
   }
 
   private endBeam(): void {
@@ -1710,15 +1757,19 @@ export class Lance {
     const flicker = 1 + Math.sin(time * 61) * 0.08 + Math.sin(time * 23) * 0.05;
     const girth = beamGirth(b.t, b.duration) * b.widthScale;
     const viewerEye = this.ctx.player.eye;
+    const taper = b.count > 1 ? PRISM_TAPER : TAPER;
 
     for (let i = 0; i < b.count; i++) {
       const rig = look.beams[i]!;
       const to = b.ends[i]!;
       const wallNormal = b.normals[i]!;
-      const len = Math.max(0.1, b.from.distanceTo(to));
-      const dir = this.v.subVectors(to, b.from).divideScalar(len);
+      // A Prism's beams leave the splitter a hand's width apart (`PRISM.spread`), so they are three from the first metre.
+      const from = this.beamFrom.copy(b.from);
+      if (b.count > 1) from.addScaledVector(this.fanRight, Math.sign(PRISM.angles[i]!) * PRISM.spread);
+      const len = Math.max(0.1, from.distanceTo(to));
+      const dir = this.v.subVectors(to, from).divideScalar(len);
       // Across the line, square to the eye from the middle of it: the eye of whoever is looking, which is this screen's player.
-      const side = this.w.copy(b.from).lerp(to, 0.5).sub(viewerEye).cross(dir);
+      const side = this.w.copy(from).lerp(to, 0.5).sub(viewerEye).cross(dir);
       if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
       side.normalize();
       const normal = this.near.crossVectors(side, dir);
@@ -1730,7 +1781,10 @@ export class Lance {
         mat.uniforms.uTime!.value = time;
         mat.uniforms.uPower!.value = power;
         mat.uniforms.uLen!.value = len;
-        mesh.position.copy(b.from);
+        mat.uniforms.uTaper!.value = taper.length;
+        mat.uniforms.uMin!.value = taper.min;
+        mat.uniforms.uFade!.value = taper.fade;
+        mesh.position.copy(from);
         mesh.quaternion.setFromRotationMatrix(BASIS);
         mesh.scale.set(width * 2 * flicker * girth, len, 1);
       }
@@ -1739,7 +1793,10 @@ export class Lance {
       rig.shellMat.uniforms.uTime!.value = time;
       rig.shellMat.uniforms.uPower!.value = power;
       rig.shellMat.uniforms.uLen!.value = len;
-      shell.position.copy(b.from);
+      rig.shellMat.uniforms.uTaper!.value = taper.length;
+      rig.shellMat.uniforms.uMin!.value = taper.min;
+      rig.shellMat.uniforms.uFade!.value = taper.fade;
+      shell.position.copy(from);
       shell.quaternion.setFromUnitVectors(UP, dir);
       const r = BEAM.width * SHELL_WIDTH * girth * (1 + Math.sin(time * 41) * 0.05);
       shell.scale.set(r, len, r);
@@ -1761,13 +1818,15 @@ export class Lance {
    */
   private ensureLook(): void {
     if (this.look) return;
+    // The combo's light too: its programs compile now, while the gun charges, not on the combo's frame.
+    warmNova(this.ctx);
     const { scene } = this.ctx.render;
     const ribbon = (core: string, rim: string, coreGain: number, rimGain: number): THREE.ShaderMaterial => new THREE.ShaderMaterial({
       vertexShader: RIBBON_VERT, fragmentShader: RIBBON_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide, toneMapped: false, fog: false,
       uniforms: {
         uCore: { value: new THREE.Color(core).multiplyScalar(coreGain) }, uRim: { value: new THREE.Color(rim).multiplyScalar(rimGain) },
-        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 },
+        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 }, uTaper: { value: TAPER.length }, uMin: { value: TAPER.min }, uFade: { value: TAPER.fade },
       },
     });
     const makeShellMat = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
@@ -1775,7 +1834,7 @@ export class Lance {
       side: THREE.DoubleSide, toneMapped: false, fog: false,
       uniforms: {
         uCore: { value: new THREE.Color('#e8f6ff').multiplyScalar(2.5) }, uRim: { value: new THREE.Color('#3f8dff').multiplyScalar(3) },
-        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 },
+        uTime: { value: 0 }, uPower: { value: 0 }, uLen: { value: 1 }, uTaper: { value: TAPER.length }, uMin: { value: TAPER.min }, uFade: { value: TAPER.fade },
       },
     });
     // The Orbital's own shader on a sphere is a glowing orb. Its colours are shared objects: these get their own.

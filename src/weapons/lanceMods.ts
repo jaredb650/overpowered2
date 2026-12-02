@@ -38,6 +38,7 @@ export const LANCE_MODS = {
     cost: 8,
     seconds: 3.0,
     dps: 5200,
+    /** The least it hurts from the line; it hurts within half its drawn core, 2.5 m as it leaves the gun (lance.ts `beamHurtRadius`). */
     radius: 0.9,
     widthScale: 1.95,
     trauma: 0.82,
@@ -54,11 +55,18 @@ export const LANCE_MODS = {
   },
   /**
    * Prism Splitter (`lancePrism`, slot `barrel`):
-   * Full-charge beams (including Overcharge) split into 3 beams in a fixed deterministic fan (±4.5°).
+   * Full-charge beams (including Overcharge) split into 3 beams in a fixed deterministic fan (±9°, 3.2 m apart at 20 m),
+   * each drawn at `widthScale` of a whole beam's width (core, glow, shell and bloom alike) and hurting within half its own
+   * drawn core (`beamHurtRadius` in lance.ts). The side beams also dip `dip` radians (2.3°: 0.8 m lower at 20 m, the floor
+   * about 40 m out from a standing player), because three beams level with the eye lie on one line on the firer's own
+   * screen; dipped, the fan opens there too. The side beams are drawn leaving the gun `spread` metres to either side of the
+   * muzzle (drawn only: they hurt along the eye's lines). Was ±4.5° at 0.78, level, until 2026-12-02: the three read as one fat beam.
    */
   prism: {
-    angles: [-0.0785398, 0, 0.0785398] as readonly [number, number, number],
-    widthScale: 0.78,
+    angles: [-0.15707963, 0, 0.15707963] as readonly [number, number, number],
+    widthScale: 0.4,
+    dip: 0.04,
+    spread: 0.22,
   },
   /**
    * Storage Cell (`lanceStorage`, slot `mag`):

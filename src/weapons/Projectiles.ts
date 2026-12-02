@@ -18,7 +18,7 @@ import { ROCKET_LASER } from './laser';
 import { ProjectileVisuals } from './ProjectileVisuals';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
-import { HOLD_BONE, HOLD_NONE, Hold, carrierLinks, carrierOf, seat } from './hold';
+import { HOLD_BONE, HOLD_NONE, Hold, boneOnBody, carrierLinks, carrierOf, seat } from './hold';
 import { checkAerialClusterAirburst, checkClusterStandoff, detonateAerialCluster, detonateCluster } from './cluster';
 import { THROWBACK, safeThrowbackFuse, throwbackPriority, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import {
@@ -1178,8 +1178,9 @@ export class Projectiles {
     if (enemy) {
       // The body is held by its bone whether the hit left him alive or not: a ragdoll is the same bones.
       const char = enemy.char;
-      const b = bone !== undefined ? char?.bones?.[bone] : undefined;
-      if (b && b.parent && char.live !== false) h.toBone(char, bone!, b, p.position, out);
+      const held = bone !== undefined && char?.bones ? boneOnBody(char, bone) : -1;
+      const b = held >= 0 ? char.bones[held] : undefined;
+      if (b && b.parent && char.live !== false) h.toBone(char, held, b, p.position, out);
       else if (enemy.alive) h.toEnemy(enemy, p.position);
     } else if (collider) {
       const carrier = carrierOf(collider);
@@ -1253,11 +1254,19 @@ export class Projectiles {
     }
   }
 
-  /** Puts a planted charge where its hold is now. False: the hold is gone and the charge has dropped. */
+  /**
+   * Puts a planted charge where its hold is now. False: the hold is gone and the charge has dropped. A sticky plasma ball
+   * whose hold is gone does not drop (it has no weight and its fuse is a second): it stays where it last was and pops on time.
+   */
   private ride(p: Projectile, dt: number): boolean {
     const h = p.hold;
     if (h.kind === HOLD_NONE) return true;
     if (!h.follow(p.position, this.w, dt)) {
+      if (p.kind === 'plasma') {
+        h.clear();
+        p.stuckNormal.set(0, 0, 0);
+        return true;
+      }
       this.dropCharge(p);
       return false;
     }

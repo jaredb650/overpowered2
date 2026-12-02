@@ -9,8 +9,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { FireNote, ModId } from '../core/gameplay';
 import { MOD_WARES, lockWave } from '../contracts/shop/data';
 import { TUNING, WEAPONS } from './data';
-import { LANCE_LOOK } from './lance';
+import { LANCE_LOOK, beamGirth, beamHurtRadius } from './lance';
 import { LANCE_MODS } from './lanceMods';
+import { HOLD_BONE, HOLD_NONE } from './hold';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_MODS, WATCHED, Watcher, type Shooter } from './watch';
@@ -253,6 +254,88 @@ describe('Lance mods on the test range', () => {
       expect(burnHits(right).length).toBeGreaterThan(0);
       expect(burnHits(outside).length).toBe(0);
     });
+
+    it('fans at fixed ±9°, each beam drawn thin enough that the three stand apart at 20 m', () => {
+      const [l, c, rr] = LANCE_MODS.prism.angles;
+      expect(c).toBe(0);
+      expect(l).toBe(-rr);
+      expect(rr * 180 / Math.PI).toBeCloseTo(9, 3);
+      // The side beams dip a fixed 2.3°, so the fan opens on the firer's own screen and still meets a body 20 m out.
+      expect(LANCE_MODS.prism.dip * 180 / Math.PI).toBeCloseTo(2.29, 1);
+      expect(1.62 - 20 * Math.tan(LANCE_MODS.prism.dip)).toBeGreaterThan(0.6);
+      // Adjacent beams 20 m out are further apart than one beam's whole drawn glow (sheath) as it leaves the gun.
+      const apart = 2 * 20 * Math.sin(rr / 2);
+      const glow = BEAM.sheath * BEAM.thick * LANCE_MODS.prism.widthScale;
+      expect(apart).toBeGreaterThan(glow * 1.4);
+    });
+
+    it('each prism beam hurts within its own drawn core and not a whole beam\'s', () => {
+      fit('lancePrism');
+      // 15 m out, halfway between the middle beam and the right one: 1.18 m from either line, which is inside a whole
+      // beam's core (1.27 m half-width, plus the body's 0.35 m) but outside a prism beam's (0.51 m plus 0.35 m).
+      const half = LANCE_MODS.prism.angles[2] / 2;
+      const off = r.enemies.add(15 * Math.tan(half), -15);
+      const on = r.enemies.add(0, -15);
+      hold(FULL_HOLD);
+      r.run(0.3);
+      expect(burnHits(on).length).toBeGreaterThan(0);
+      expect(burnHits(off).length).toBe(0);
+    });
+  });
+
+  describe('Beam hurts what it draws', () => {
+    type Look = { beams: { column: { scale: THREE.Vector3 } }[] };
+    type State = { t: number; duration: number; widthScale: number; radius: number };
+    const lance = () => r.weapons.lance as unknown as { look: Look; beamState: State };
+    /** Half the drawn white core's width, metres (the core strip is 0.5 m wide at scale 1, scaled by width x 2 x girth). */
+    const drawnHalf = () => lance().look.beams[0]!.column.scale.x * 0.5 * 0.5;
+
+    it.each([
+      ['stock', [] as ModId[], 1.2, 1.35],
+      ['overcharge', ['lanceOvercharge'] as ModId[], 2.4, 2.6],
+      ['prism', ['lancePrism'] as ModId[], 0.48, 0.54],
+    ])('%s: its hurt radius is half its drawn core, all the way through', (_name, mods, lo, hi) => {
+      fit(...mods);
+      r.input.simulate('fire', true);
+      r.run(T.tapTime + T.chargeTime + (mods.includes('lanceOvercharge') ? LANCE_MODS.overcharge.chargeTime + 0.08 : 0.1));
+      r.input.simulate('fire', false);
+      r.run(1 / 60);
+      expect(r.weapons.lance.beaming).toBe(true);
+      const b = lance().beamState;
+      const start = beamHurtRadius(0, b.duration, b.widthScale, b.radius);
+      expect(start).toBeGreaterThan(lo);
+      expect(start).toBeLessThan(hi);
+      for (let i = 0; i < 8; i++) {
+        const hurt = beamHurtRadius(b.t, b.duration, b.widthScale, b.radius);
+        // The core flickers ±13 % about its width.
+        expect(Math.abs(drawnHalf() - hurt) / hurt).toBeLessThan(0.15);
+        r.run(b.duration * 0.1);
+      }
+    });
+
+    it('stock: a trooper 1.6 m off the line, inside the drawn core, burns; one 2.4 m off does not', () => {
+      const inside = r.enemies.add(1.6, -10);
+      const outside = r.enemies.add(-2.4, -10);
+      hold(FULL_HOLD);
+      r.run(0.3);
+      expect(burnHits(inside).length).toBeGreaterThan(0);
+      expect(burnHits(outside).length).toBe(0);
+      expect(BEAM.width * 0.5 * beamGirth(0)).toBeGreaterThan(1.2);
+    });
+
+    it('overcharge: a trooper 2.7 m off the line is inside its 5 m core and is vaporized', () => {
+      fit('lanceOvercharge');
+      const inside = r.enemies.add(2.7, -12);
+      const outside = r.enemies.add(-4, -12);
+      r.input.simulate('fire', true);
+      r.run(T.tapTime + T.chargeTime + LANCE_MODS.overcharge.chargeTime + 0.08);
+      r.input.simulate('fire', false);
+      r.run(0.3);
+      const hits = burnHits(inside);
+      expect(hits.length).toBeGreaterThan(0);
+      expect(hits.every(h => h.vaporize === true)).toBe(true);
+      expect(burnHits(outside).length).toBe(0);
+    });
   });
 
   describe('5. Storage Cell (lanceStorage)', () => {
@@ -344,6 +427,100 @@ describe('Lance mods on the test range', () => {
       r.run(0.75);
       expect(r.record.explosions).toBeGreaterThan(beforePop);
       expect(d.hits.some(h => h.type === 'explosive')).toBe(true);
+    });
+  });
+
+  describe('7b. Sticky Plasma on a body (lanceSticky)', () => {
+    /** A man with a real spine and chest under one root, as the rig has them (spine 1, chest 2). */
+    const rigged = (x: number, z: number) => {
+      const enemy = r.enemies.add(x, z, 100000);
+      const root = new THREE.Group();
+      root.position.copy(enemy.position);
+      const spine = enemy.char.bones[1]!;
+      const chest = enemy.char.bones[2]!;
+      spine.position.set(0, 0.8, 0);
+      chest.position.set(0, 0.2, 0);
+      root.add(spine);
+      spine.add(chest);
+      root.updateMatrixWorld(true);
+      const char = enemy.char as unknown as { epoch: number; live: boolean };
+      char.epoch = 0;
+      char.live = true;
+      const move = (nx: number, nz: number) => {
+        enemy.position.set(nx, 0, nz);
+        enemy.center.set(nx, 1.2, nz);
+        root.position.set(nx, 0, nz);
+        root.updateMatrixWorld(true);
+      };
+      return { enemy, root, spine, chest, move };
+    };
+    /** Fires a sticky ball and steps until it has stuck. Returns it and the seconds it took. */
+    const stickOne = () => {
+      click();
+      let t = 0;
+      let ball = balls()[0];
+      while (ball && !ball.resting && t < 1) {
+        r.run(1 / 60);
+        t += 1 / 60;
+        ball = balls()[0];
+      }
+      expect(ball?.resting).toBe(true);
+      return ball!;
+    };
+    /** Steps until the ball has gone off; the seconds that took. */
+    const untilPop = (ball: ReturnType<typeof balls>[number], limit = 3) => {
+      const before = r.record.explosions;
+      let t = 0;
+      while (ball.live && r.record.explosions === before && t < limit) {
+        r.run(1 / 60);
+        t += 1 / 60;
+      }
+      return t;
+    };
+
+    it('takes hold of the nearest bone still on the body when the hit cut off the bone it struck, rides it, and pops at 1 s', () => {
+      fit('lanceSticky');
+      ballMode();
+      const man = rigged(0, -8);
+      // The ball's own hit cut the chest away (gore folds its bone, Character.hideLimb) before the charge took hold.
+      man.chest.scale.setScalar(1e-5);
+      man.root.updateMatrixWorld(true);
+      const ball = stickOne();
+      expect(ball.hold.kind).toBe(HOLD_BONE);
+      expect(ball.hold.bone).toBe(1);
+      const local = man.spine.worldToLocal(ball.position.clone());
+      for (let i = 1; i <= 20; i++) {
+        man.move(i * 0.15, -8 - i * 0.05);
+        r.run(1 / 60);
+        expect(ball.resting).toBe(true);
+        expect(ball.position.distanceTo(man.spine.localToWorld(local.clone()))).toBeLessThan(1e-4);
+      }
+      const t = 20 / 60 + untilPop(ball);
+      expect(t).toBeGreaterThan(LANCE_MODS.sticky.fuse - 0.1);
+      expect(t).toBeLessThan(LANCE_MODS.sticky.fuse + 0.1);
+    });
+
+    it('loses its hold (the bone is cut away under it) and still pops on its fuse where it was, not floating for 20 s', () => {
+      fit('lanceSticky');
+      ballMode();
+      const man = rigged(0, -8);
+      const ball = stickOne();
+      expect(ball.hold.kind).toBe(HOLD_BONE);
+      expect(ball.hold.bone).toBe(2);
+      r.run(0.2);
+      man.chest.scale.setScalar(1e-5);
+      man.root.updateMatrixWorld(true);
+      const at = ball.position.clone();
+      r.run(1 / 60);
+      expect(ball.hold.kind).toBe(HOLD_NONE);
+      expect(ball.resting).toBe(true);
+      expect(ball.life).toBeLessThan(LANCE_MODS.sticky.fuse);
+      r.run(0.3);
+      expect(ball.position.distanceTo(at)).toBeLessThan(1e-6);
+      const t = 0.2 + 1 / 60 + 0.3 + untilPop(ball);
+      expect(t).toBeGreaterThan(LANCE_MODS.sticky.fuse - 0.1);
+      expect(t).toBeLessThan(LANCE_MODS.sticky.fuse + 0.1);
+      expect(ball.live).toBe(false);
     });
   });
 

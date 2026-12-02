@@ -163,6 +163,27 @@ const _at = new THREE.Vector3();
 type Pooled = { readonly epoch?: number };
 type Moved = { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number }; isValid?(): boolean };
 
+/** A bone's own scale under this has been folded away (Character.hideLimb sets 1e-5). */
+const FOLDED_SCALE = 1e-2;
+
+/**
+ * The bone of `char` a charge that struck bone `index` takes hold of: that bone, or, if it is no longer on the body, the
+ * nearest one above it that is. A hit can cut off the very bone it struck (a plasma ball to a hand held across the chest),
+ * and gore tells of the cut (`gore:limb`) before the charge takes hold, so the charge would hold a bone folded away and
+ * lose it on its first look. -1: nothing above it is left either.
+ */
+export function boneOnBody(char: CharacterInstance, index: number): number {
+  const rig = char.rig?.bones;
+  let at = index;
+  for (let i = index, n = 0; i >= 0 && n < 64; n++) {
+    const parent = rig?.[i]?.parent ?? -1;
+    const bone = char.bones[i];
+    if (bone && bone.scale.x < FOLDED_SCALE) at = parent;
+    i = parent;
+  }
+  return at;
+}
+
 export class Hold {
   kind: HoldKind = HOLD_NONE;
   /** The bone, or the carrier's model. */
