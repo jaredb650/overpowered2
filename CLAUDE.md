@@ -77,7 +77,8 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
 ## Game facts — never get these wrong
 
 - **There is no sprint. Shift = DASH.** There is **no ADS sway**. Holding Shift while aiming down sights = "focus" zoom only,
-  capped at 3.5 s with a cooldown (hold-breath style; `src/weapons/adsZoom.ts`).
+  capped at 3.5 s with a cooldown (hold-breath style; `src/weapons/adsZoom.ts`). **Exception: the Steady Hand hardware implant
+  doubles it to 7 s** (cooldown −25%; owner-approved by name, 2026-12-02; `src/progression/hardware.ts`). Don't "fix" it back.
 - **Bullet weapons have no spread** (owner's design; bullets go where the crosshair is). Never add spread or use it as a balance lever.
 - **Shotguns are the exception: they keep pellet spread** (pump, Thresher, Deuce, any pellet gun). Never zero, flatten or "fix"
   shotgun spread, and never touch a shotgun spread value unless asked. The Thresher's slightly tightened spread stays.

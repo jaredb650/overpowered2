@@ -59,6 +59,19 @@ describe('one breath', () => {
     expect(z.on).toBe(true);
   });
 
+  it('Steady Hand (the owner-approved exception to the 3.5 s cap) holds 7 s and cools a quarter faster', () => {
+    const z = new AdsZoom();
+    z.holdScale = 2; // what HardwareRuntime sets while Steady Hand is fitted
+    z.cooldownScale = 0.75;
+    step(z, 6.9, true, true);
+    expect(z.on).toBe(true);
+    step(z, 0.2, true, true);
+    expect(z.on).toBe(false);
+    // 2.5 x 0.75 = 1.875 s, less the few frames already counted down since the breath ran out.
+    expect(z.cool).toBeGreaterThan(ADS_ZOOM.cooldown * 0.75 - 0.15);
+    expect(z.cool).toBeLessThanOrEqual(ADS_ZOOM.cooldown * 0.75);
+  });
+
   it('a press during the cooldown does nothing', () => {
     const z = new AdsZoom();
     step(z, ADS_ZOOM.hold + 0.1, true, true);

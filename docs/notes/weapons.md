@@ -584,7 +584,8 @@ mouth, not past it, so the two still fit together. Its burst and semi modes use 
 tape round the magazine with a pull tab, reload x0.7 as an `adjust` (1.0 to 0.7 s, the Gimlet's is 1.02), so it stacks with the
 50-round `smgMag` (the tape sits above the long mag's sleeve, on either mag, and rides out and back in the reload). `smgStock` (350
 after wave 1, no slot): a full stock in place of the wire one (`stockFull` hides `stockStd`), with `breath` on the row: the held-breath
-zoom (adsZoom.ts) holds 5.6 s where it held 3.5 and cools 1.75 s where it cooled 2.5; `Weapons` passes the row's `breath` to
+zoom (adsZoom.ts) holds 5.6 s where it held 3.5 and cools 1.75 s where it cooled 2.5 (the Steady Hand hardware implant doubles any
+breath, so 7 s on a plain gun and 11.2 s with this stock; `docs/notes/progression.md`); `Weapons` passes the row's `breath` to
 `AdsZoom.update`. Endless Humans locks: 0 and 1. Tests: `src/weapons/smgmods.test.ts`, shots: `tools/scripts/smgmods-shots.mjs`.
 
 **The shotgun and Judge mods** (2026-11-16, the owner's). Four more slots, one each to a gun: `barrel`, `loader`, `choke`, `hammer`,
