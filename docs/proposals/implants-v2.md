@@ -225,25 +225,31 @@ Per `CLAUDE.md` and `docs/notes/coop.md`:
 
 ## 10. Phased Build Order & Status Log
 
-Built in clean, independently verified, individually committed phases:
+Built in clean, independently verified, individually committed phases on `dev`:
 
-- **Step 1 (Spec):** `docs/proposals/implants-v2.md` — **BUILT**.
-- **Phase 1 (Framework):**
-  - Three families (`streak`, `hardware`, `chip`) + new slot layout (2→4 streak, 1→4 hardware, 2→4 chip) + `Loadout` & `ChipRack` v2 + Mk I/II/III streak upgrades.
-  - Remove `slowmo` from `CORE` into fittable Streak Implant; cut `thermal` brain chip + `migrateChipId('thermal' → 'tag')`.
-  - Maker Sets (`MAKERS`, 9 suppliers, 2pc/3pc resolver), Off-Label flag, Play-based chip recharge hooks, Synergy helpers (`synergies.ts`), HUD streak trigger progress (`HudState.streakProgress`).
-  - Updated Procurement shop (3-family tabs/sections: Streak Implants, Hardware, Brain Chips + Maker Set strip + Mk II/III upgrade rows + Off-Label badges), Outpost Defense Infirmary compatibility, Lab cheat panel rows for all 3 families + Mk upgrades.
-  - `src/characters/implants.ts` body visual parts & `BodyStage` studio views for all new families/items.
-  - Full Vitest tests for framework, migration, maker sets, slots, Mk tiers, shop rules.
-- **Phase 2 (Priority Brain Chips — Sonar Dead/Alive, Tag, Scramble):**
-  - Sonar dead-or-alive readout (RED ragdolled alive/rising, GREY dead corpses, cyan standing).
-  - Tag brain chip (15 s window, 0.5 s crosshair lock ring, persistent wall-penetrating HP/armour-plate/weak-spot/vitals overlay, +50% kill credits, shared in co-op, headshot recharge).
-  - Scramble brain chip (random unpredictable infantry/tank/aircraft outcomes, visual cranial glitch arc + halo, unhinged subtitle-only lines, `scramble:triggered` radio hook, counts as Tagged, execution recharge).
-- **Phase 3 (Remaining Brain Chips — 10 chips):**
-  - Decoy (+ Blast Boots explosion synergy), Bloodhound, Cook Off, Dread (outpost morale/surrender integration), Strafing Run, Phase, Bulwark, Blink, Uplink (co-op share + team charge pulse).
-- **Phase 4 (Hardware & Off-Label — 17 units):**
-  - Jump Jet in Hardware; Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster (`longDash`), Recoil Thrusters, Hydraulic Arm (fling + limb rip/throw), Blast Lining, Steady Hand (`adsZoom.ts` 3.5→7 s), Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic; Off-Label: Glass Jaw, Bleeder, Heavy Frame.
-- **Phase 5 (New Streak Implants — 12 streaks + Maker Set Runtime + Synergies):**
-  - SLOWMO, Interrogator, Dive Bomber, Frenzy, Demolitions, Executioner, Deadeye, Reputation, Rampage, Unseen, Momentum, Squad Leader; full runtime application of all 9 Maker Set 2pc/3pc bonuses and all 10 cross-item synergies; HUD trigger progress display.
-- **Phase 6 (Co-op Wire, Visual Polish, Notes, & Visual Proof):**
-  - Co-op wire (`src/net/world/implants.ts`, `REMOTE_CHIPS`/`REMOTE_IMPLANTS` in `src/weapons/watch.ts` or companion module, co-op tests & proof), `docs/notes/progression.md` update, dpr-2 1440×900 Playwright screenshots (`tools/out/implants-v2/`) of the new shop pages, Tag overlay, Scrambled enemy, and Sonar dead/alive readout, plus motion contact sheet (`tools/sheet.mjs`) for animated elements.
+- **Step 1 (Spec):** `docs/proposals/implants-v2.md` — **BUILT** (`4577a6be`).
+- **Phase 1 (Framework):** — **BUILT** (`e0db14fb`).
+  - Three families (`streak`, `hardware`, `chip`) + 2→4 slot tracks (`STREAK_SLOT_WARES`, `HARDWARE_SLOT_WARES`, `CHIP_SLOT_WARES`) + `Loadout` & `ChipRack` v2 + Mk I/II/III streak upgrades.
+  - Moved `slowmo` out of `CORE` into a 0-credit Streak Implant (owned by default, unfitted); cut `thermal` brain chip + `migrateChipId('thermal' → 'tag')`.
+  - Maker Sets (`MAKERS`, 9 suppliers, 2pc/3pc resolver in `src/progression/synergies.ts`), Off-Label flag, play-based chip recharge hooks, HUD streak trigger progress (`HudState.streakProgress`).
+  - Updated Procurement (`streaks`, `hardware`, `chips` pages + Maker Set strip + Mk II/III upgrade rows + Off-Label badges), Outpost Defense Infirmary compatibility, Lab cheat panel rows for all 3 families + Mk upgrades.
+  - `src/characters/implants.ts` anatomical parts & `BodyStage` views for all new families/items.
+- **Phase 2 (Priority Brain Chips — Sonar Dead/Alive, Tag, Scramble):** — **BUILT** (`285498c7`, refined in Phase 6).
+  - Sonar 3-bucket dead-or-alive readout: **CYAN** standing, **RED** downed/ragdolled alive/rising, **GREY** dead corpses (capped at 32).
+  - Tag brain chip: 15 s visor, 0.5 s crosshair lock ring (0.2 s with Vernier 2pc), persistent wall-penetrating HP / live armour-plate (`p.hp > 0`) / weak-spot (`HEAD`, `VITALS`, `FUEL TANK`, vehicle weak zones) overlay, +50% kill credits, shared in co-op, headshot recharge.
+  - Scramble brain chip: random unpredictable infantry/tank/aircraft outcomes, crackling violet cranial halo + magenta highlight, unhinged subtitle-only lines (no TTS audio generated), `scramble:triggered` squad-radio hook, auto-Tags victim, execution recharge.
+- **Phase 3 (Remaining Brain Chips — 9 chips):** — **BUILT** (`8c12422c`).
+  - Decoy (+ Blast Boots Volatile Hologram synergy), Bloodhound, Cook Off (staggered max 12/cast), Dread (Outpost morale/surrender integration), Strafing Run (shares 6/frame bullet-blast cap with Hellfire), Phase (4 s cloak + 3× first shot), Bulwark (one-way deployable shield wall), Blink (35 m safe-clearance warp), Uplink (co-op share + 24 m +25% team chip-charge pulse).
+- **Phase 4 (Hardware & Off-Label — 18 units):** — **BUILT** (`0010af33`).
+  - Jump Jet moved to Hardware; Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster (`longDash`), Recoil Thrusters, Hydraulic Arm (fling + limb rip/throw), Blast Lining, Steady Hand (`adsZoom.ts` 3.5→7 s), Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic; Off-Label: Glass Jaw, Bleeder, Heavy Frame.
+- **Phase 5 (New Streak Implants — 12 streaks + Maker Set Runtime + Synergies):** — **BUILT** (`6eaadd9c`).
+  - SLOWMO, Interrogator, Dive Bomber, Frenzy, Demolitions, Executioner, Deadeye, Reputation, Rampage, Unseen, Momentum, Squad Leader; runtime execution of all 9 Maker Set 2pc/3pc bonuses and all 10 cross-item synergies; HUD trigger progress pills (`src/progression/streaksV2.ts`).
+- **Phase 6 (Co-op Wire, Docs, Visual Proof & Final Verification):** — **BUILT** (this commit).
+  - Co-op wire (`src/net/world/implants.ts`, `REMOTE_CHIPS` for all 14 chips, `REMOTE_IMPLANTS`, `IMPLANT_WIRE = { implant: 'fact' }`, host 120 ms rate-limiting & payload validation, no-echo `shared=true` Tag relay, Scramble outcome/subtitle relay, Decoy/Bulwark/Blink/Uplink/Squad Leader relay; `src/net/world/implants.test.ts` co-op proof tests).
+  - Updated `docs/notes/progression.md` with Implants v2 documentation.
+  - Captured and inspected dpr-2 1440×900 Playwright screenshots in `tools/out/implants-v2/` covering Procurement (Streaks, Hardware, Chips), Tag overlay, Scrambled enemy, and Sonar dead-or-alive readout.
+  - **Honest caveats / future follow-ups:**
+    - Scramble lines are intentionally subtitle-only (HUD feed + world overhead bubble); no TTS voices were generated pending owner approval.
+    - Squad radio chatter reacting to `scramble:triggered` is hooked via the event bus (`uid`, `targetKind`, `outcome`, `position`, `line`, `squadId?`) ready for the voice/radio system to subscribe.
+    - Co-op replication is verified via unit & multi-peer wire simulation tests (`src/net/world/implants.test.ts`); live two-tab WebRTC visual soaking can be added to the co-op matrix later.
+

@@ -48,7 +48,7 @@ function makeEnemy(uid: number, pos: [number, number, number], over: Partial<Moc
     machine: false,
     bolted: 0,
     char: { mesh, root, bones: [], rig: {} as never, severed: new Set() } as never,
-    plates: [{ broken: false }, { broken: false }, { broken: true }],
+    plates: [{ hp: 40 }, { hp: 40 }, { hp: 0 }],
     ...over,
   };
 }
@@ -80,7 +80,7 @@ function makeRig() {
   const events = new EventBus();
   const highlights: { meshes: readonly THREE.Object3D[]; color: unknown; strength: number; visibleFill: number }[] = [];
   const explosions: unknown[] = [];
-  const appliedDamage: { enemy: EnemyInstance; amount: number; source: string; headshot?: boolean }[] = [];
+  const appliedDamage: { enemy: EnemyInstance; amount: number; source: string; region?: string }[] = [];
   const feedLines: string[] = [];
   const audioCalls: string[] = [];
   let walletEarned = 0;
@@ -116,7 +116,7 @@ function makeRig() {
       floatText: vi.fn(),
     },
     combat: {
-      explode: (spec: unknown) => { explosions.push(spec); },
+      explode: (pos: THREE.Vector3, spec: unknown) => { explosions.push({ pos, spec }); },
     },
     gore: {
       downed: () => null,
@@ -128,8 +128,8 @@ function makeRig() {
       get alive() { return aliveEnemies; },
       get remaining() { return aliveEnemies.filter(e => e.alive).length; },
       vehicles: { get live() { return liveVehicles; } },
-      applyDamage: (enemy: EnemyInstance, d: { amount: number; source: string; headshot?: boolean }) => {
-        appliedDamage.push({ enemy, amount: d.amount, source: d.source, headshot: d.headshot });
+      applyDamage: (enemy: EnemyInstance, d: { amount: number; source: string; region?: string }) => {
+        appliedDamage.push({ enemy, amount: d.amount, source: d.source, region: d.region });
         enemy.health = Math.max(0, enemy.health - d.amount);
         if (enemy.health <= 0) enemy.alive = false;
         return { killed: !enemy.alive, dealt: d.amount };
@@ -329,7 +329,7 @@ describe('Scramble brain chip', () => {
     r.scramble.scrambleInfantry(e1, 'pistol_suicide');
     r.scramble.update(1.3);
     expect(e1.alive).toBe(false);
-    expect(r.appliedDamage.some(d => d.enemy === e1 && d.headshot && d.source === 'scramble_pistol')).toBe(true);
+    expect(r.appliedDamage.some(d => d.enemy === e1 && d.region === 'head' && d.source === 'scramble_pistol')).toBe(true);
 
     // 2. berserk_squad attacks his own squadmate
     const e2 = makeEnemy(22, [0, 0, -10]);

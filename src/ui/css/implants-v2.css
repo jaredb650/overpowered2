@@ -77,10 +77,10 @@
   border-left: 0.22rem solid #ffc838; box-shadow: 0 0.2rem 0.75rem rgba(0, 0, 0, 0.55);
   font: 600 0.72rem/1.15 var(--mono); color: #f6eed6; will-change: transform; }
 .tg-card.downed { border-color: rgba(255, 48, 64, 0.85); border-left-color: #ff2838; }
-.tg-card.scrambled { border-color: rgba(216, 56, 255, 0.9); border-left-color: #d838ff;
+.tg-card.scrambled { width: 13.8rem; margin-left: -6.9rem; border-color: rgba(216, 56, 255, 0.9); border-left-color: #d838ff;
   box-shadow: 0 0 0.9rem rgba(216, 56, 255, 0.45); }
-.tg-head { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; }
-.tg-name { font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-head { display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; }
+.tg-name { font-weight: 700; color: #fff; min-width: 3.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tg-badge { padding: 0.05rem 0.28rem; font-size: 0.62rem; letter-spacing: 0.06em; color: #120d00;
   background: #ffc838; font-weight: 800; white-space: nowrap; }
 .tg-card.downed .tg-badge { background: #ff2838; color: #fff; }

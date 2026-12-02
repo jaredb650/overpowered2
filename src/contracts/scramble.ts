@@ -474,13 +474,12 @@ export class ScrambleChip {
         this.scrambleInfantry(crewman, i % 2 === 0 ? 'berserk_squad' : 'wild_panic');
       }
     }
-    this.ctx.combat.explode({
-      center: vehicle.center.clone().add(new THREE.Vector3(0, 1.4, 0)),
+    this.ctx.combat.explode(vehicle.center.clone().add(new THREE.Vector3(0, 1.4, 0)), {
       radius: 4.5,
       damage: 80,
       team: 'player',
       source: 'scramble_bail',
-      kind: 'frag',
+      kind: 'grenade',
       scale: 0.9,
     });
   }
@@ -566,13 +565,12 @@ export class ScrambleChip {
         }
         if (entry.elapsed >= entry.duration) {
           entry.done = true;
-          this.ctx.combat.explode({
-            center: e.center.clone(),
+          this.ctx.combat.explode(e.center.clone(), {
             radius: 5.5,
             damage: 185,
             team: 'player',
             source: 'scramble_grenade',
-            kind: 'frag',
+            kind: 'grenade',
             scale: 1.1,
           });
           if (e.alive) {
@@ -581,6 +579,8 @@ export class ScrambleChip {
               type: 'explosive',
               source: 'scramble_grenade',
               point: e.center.clone(),
+              dir: new THREE.Vector3(0, 1, 0),
+              force: 18,
             });
           }
         }
@@ -597,8 +597,10 @@ export class ScrambleChip {
             amount: e.health + e.armor + 250,
             type: 'bullet',
             source: 'scramble_pistol',
-            headshot: true,
+            region: 'head',
             point: e.center.clone().add(new THREE.Vector3(0, 0.6, 0)),
+            dir: new THREE.Vector3(Math.sin(e.yaw), 0.1, Math.cos(e.yaw)),
+            force: 12,
           });
         }
         break;
@@ -628,7 +630,8 @@ export class ScrambleChip {
               type: 'bullet',
               source: 'scramble_berserk',
               point: target.center.clone(),
-              direction: _dir.clone(),
+              dir: _dir.clone(),
+              force: 5,
             });
           }
         } else {
@@ -654,9 +657,11 @@ export class ScrambleChip {
           entry.done = true;
           this.ctx.enemies.applyDamage(e, {
             amount: Math.max(20, e.health * 0.35),
-            type: 'energy',
+            type: 'shock',
             source: 'scramble_panic',
             point: e.center.clone(),
+            dir: new THREE.Vector3(0, -1, 0),
+            force: 4,
           });
         }
         break;
@@ -679,8 +684,7 @@ export class ScrambleChip {
           entry.fireTimer = entry.outcome === 'vehicle_allied' ? 2.0 : 1.4;
           const target = this.nearestHostileEnemy(v.position, -1, 95);
           if (target) {
-            this.ctx.combat.explode({
-              center: target.center.clone(),
+            this.ctx.combat.explode(target.center.clone(), {
               radius: entry.outcome === 'vehicle_allied' ? 5.5 : 4.0,
               damage: entry.outcome === 'vehicle_allied' ? 160 : 95,
               team: 'player',
@@ -714,8 +718,7 @@ export class ScrambleChip {
         if (dist <= 5.5 || v.position.y <= 1.5 || entry.elapsed >= entry.duration) {
           entry.done = true;
           const impact = aimPos.clone();
-          this.ctx.combat.explode({
-            center: impact,
+          this.ctx.combat.explode(impact, {
             radius: 12,
             damage: 450,
             team: 'player',

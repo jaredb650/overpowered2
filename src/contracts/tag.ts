@@ -396,7 +396,7 @@ export class TagChip {
       const rich = enemy as RichEnemy;
       const plates = rich.plates ?? [];
       let intact = 0;
-      for (const p of plates) if (!p.broken) intact++;
+      for (const p of plates) if (p.hp > 0) intact++;
 
       const headPos = new THREE.Vector3();
       const headBone = enemy.char?.bones?.[B.head];
@@ -406,7 +406,7 @@ export class TagChip {
       const weakspots: WeakspotPoint[] = [];
       weakspots.push({ label: 'HEAD', pos: headPos.clone(), critical: true });
 
-      const chestBone = enemy.char?.bones?.[B.upperChest] ?? enemy.char?.bones?.[B.chest];
+      const chestBone = enemy.char?.bones?.[B.chest];
       const chestPos = new THREE.Vector3();
       if (chestBone) chestBone.getWorldPosition(chestPos);
       else chestPos.copy(enemy.center);
@@ -446,7 +446,8 @@ export class TagChip {
 
       const weakspots: WeakspotPoint[] = [];
       _q.copy(vehicle.quaternion);
-      for (const wz of vehicle.def.weak) {
+      for (const wz of vehicle.def.weak ?? []) {
+        if (!wz.at) continue;
         const pos = new THREE.Vector3(wz.at[0], wz.at[1], wz.at[2]).applyQuaternion(_q).add(vehicle.position);
         weakspots.push({ label: WEAK_LABELS[wz.id] ?? wz.id.toUpperCase(), pos, critical: true });
       }

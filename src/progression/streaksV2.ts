@@ -233,7 +233,7 @@ export class StreaksV2Runtime {
     }
 
     // 6. REPUTATION (2 brutal kills in 6 s -> 10 s active: 2.2x morale shock to witnesses within 18 m [23.4 m Compliance 2pc]).
-    const brutal = Boolean(e.gibbed || e.sliced || e.severed > 0 || e.damage.type === 'slash');
+    const brutal = Boolean(e.gibbed || e.sliced || (e.severedCount ?? 0) > 0 || e.damage.type === 'slash');
     if (!assist && brutal && this.allowed('reputation')) {
       if (this.perks.isActive('reputation')) {
         this.applyReputationShock(e.enemy);
@@ -248,7 +248,7 @@ export class StreaksV2Runtime {
       const soldier = soldierOf(e.enemy) as { hasLos?: boolean; losAt?: number } | undefined;
       const neverSpotted = soldier !== undefined && (!soldier.hasLos || (soldier.losAt ?? 0) === 0);
       const hidden =
-        (player.stealthScale ?? 1) < 0.5 ||
+        ((player as { stealthScale?: number }).stealthScale ?? 1) < 0.5 ||
         Boolean(chips?.phase?.active || chips?.phase?.breaking) ||
         this.perks.isActive('ghost');
       if (neverSpotted || hidden) {
@@ -337,11 +337,12 @@ export class StreaksV2Runtime {
         try {
           this.ctx.enemies.applyDamage(enemy, {
             amount: extra,
-            from: damage.from,
             type: damage.type,
             source: `${damage.source}_maker`,
-            hitPoint: damage.hitPoint,
-            headshot: result.headshot,
+            point: damage.point,
+            dir: damage.dir,
+            force: damage.force ?? 0,
+            region: damage.region,
           });
         } finally {
           this.applyingBonusHit = false;
@@ -426,7 +427,7 @@ export class StreaksV2Runtime {
     // Track Nullform 3pc ambush armed state whenever cloaked, Phased, or Unseen.
     if (this.hasMaker('nullform', 3)) {
       const stealthActive =
-        (player.stealthScale ?? 1) < 0.5 ||
+        ((player as { stealthScale?: number }).stealthScale ?? 1) < 0.5 ||
         Boolean(chips?.phase?.active) ||
         this.perks.isActive('unseen');
       if (stealthActive) this.nullformAmbushArmed = true;
@@ -769,11 +770,11 @@ export class StreaksV2Runtime {
         hits++;
         this.ctx.enemies.applyDamage(e, {
           amount: pierceDmg,
-          from: _rayStart.clone(),
           type: 'bullet',
           source: 'deadeye_pierce',
-          hitPoint: e.center.clone(),
-          headshot: false,
+          point: e.center.clone(),
+          dir: _dir.clone(),
+          force: 8,
         });
       }
     } finally {
@@ -812,7 +813,11 @@ export class StreaksV2Runtime {
       chips.chargeChip(cur, 0, share);
     }
     if (inCoop) {
-      this.ctx.events.emit('squadLeader:charge', { share, radius: 20 });
+      this.ctx.events.emit('uplink:pulse', {
+        origin: this.ctx.player.position.clone(),
+        radius: 20,
+        share,
+      });
     }
   }
 

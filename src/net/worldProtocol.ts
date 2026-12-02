@@ -25,6 +25,7 @@ import type { HitEvent } from './world/hits';
 import type { PodEvent } from './world/pods';
 import type { PropEvent } from './world/props';
 import type { FireEvent, KataEvent, KitEvent, LoopEvent, MeleeFxEvent, ProjEvent } from './world/remoteFire';
+import type { ImplantEvent } from './world/implants';
 import type { SonarEvent } from './world/sonar';
 import type { AwardEvent } from './world/credit';
 import type { WhoEvent } from './world/identity';
@@ -51,6 +52,7 @@ import { FORT_WIRE } from './world/fort';
 import { GUNS_WIRE } from './world/guns';
 import { HITS_WIRE } from './world/hits';
 import { IDENTITY_WIRE } from './world/identity';
+import { IMPLANT_WIRE } from './world/implants';
 import { MOVES_WIRE } from './world/moves';
 import { PODS_WIRE } from './world/pods';
 import { PROPS_WIRE } from './world/props';
@@ -91,6 +93,7 @@ export type WorldEvent =
   | CallinsEvent    // world/callins.ts: callin, cin, cnews, mech, aadown
   | AirliftEvent    // world/airlift.ts: airlift
   | SonarEvent      // world/sonar.ts: sonar
+  | ImplantEvent    // world/implants.ts: implant (tag, scramble, decoy, bulwark, blink, uplink, squadLeader)
   | ChatterEvent    // world/chatter.ts: chatter, chatcut
   | SlowEvent       // world/clock.ts: slow
   | CaptureEvent    // world/capture.ts: capture, credit
@@ -137,6 +140,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...GUNS_WIRE,
   ...HITS_WIRE,
   ...IDENTITY_WIRE,
+  ...IMPLANT_WIRE,
   ...MOVES_WIRE,
   ...PODS_WIRE,
   ...PROPS_WIRE,

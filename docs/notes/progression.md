@@ -5,7 +5,10 @@
 | File | What it is |
 |---|---|
 | `data.ts` | Every number. Tune here |
-| `implants.ts` | The implant loadout: classes, prices, slots, caps, the default, `Loadout`. Pure, no three.js. See "Implants" below |
+| `implants.ts` | The Implants v2 catalogue & `Loadout`: 3 families (`streak`, `hardware`, `chip`), 20 Streak Implants (Mk I/II/III), 18 Hardware & Off-Label units, 9 Maker Sets, 2→4 slot tracks, `CORE` (`adrenaline`, `geneva`; `slowmo` is now a fittable Streak Implant). Pure, no three.js. See "Implants" below |
+| `hardware.ts` | Runtime controller for all 18 Hardware & Off-Label units (Jump Jet, Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster, Recoil Thrusters, Hydraulic Arm, Blast Lining, Steady Hand, Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic, Glass Jaw, Bleeder, Heavy Frame) |
+| `streaksV2.ts` | Runtime controller for the 12 new v2 Streak Implants, Mk I/II/III scaling, all 9 Maker Set 2pc/3pc bonuses, all 10 cross-item synergies, and HUD trigger progress pills |
+| `synergies.ts` | Pure resolver for Maker Set piece counts (2pc/3pc across fitted Streaks, Hardware, and Brain Chips) and the 10 named cross-item synergies |
 | `index.ts` | The kill flow: counters, ladder, style gate, assists, frame update, reset |
 | `perks.ts` | Activation, countdowns, stacking, the one writer of `weapons.modifiers` and `player.modifiers`, grade choice |
 | `counters.ts` | `TimeWindow` (sliding) and `Combo` (gap-based) |
@@ -31,42 +34,22 @@
 
 ## Implants
 
-`docs/proposals/implants.md` is the design. Built 2026-11-15:
+`docs/proposals/implants.md` is the v1 design (built 2026-11-15); `docs/proposals/implants-v2.md` is the v2 overhaul:
 
-- **Core, always on:** SLOWMO, Adrenaline, Geneva Suggestion (`CORE`).
-- **Implants, one a class:** Gun (Blood Thirst, Hellfire, Berserk), Kill (Butcher, Chain Reaction, Chain Storm), Move (Skyfall, Overdrive).
-  Progression grants an implant's perk only when it is fitted (`Loadout.allows`, checked in `tryGrant` in `index.ts`). The lab's
-  perk buttons and `progression.grant()` still grant anything.
-- **Slots:** 1 open, 2 for 1,500 after wave 5, 3 for 3,000 after wave 12 (`SLOT_WARES`). Every run starts on the default: the core
-  and Blood Thirst in slot 1 (`Progression.reset` calls `loadout.reset()`). Purchases last one run.
-- **Rearm:** 30 s after any implant's effect ends (`CAPS.rearm`; the style perks had it already). Blood Thirst's and Hellfire's
-  windows now clear when they fire, and Berserk's and Chain Storm's combo rung moves on even while the perk runs. Before, all four
-  re-armed on the first kill after they ended, which in a swarm meant always on.
-- **Berserk, toned:** invulnerable, dual SMGs and bottomless as before; 2x damage (was 5x), 1.5x fire rate (3x), 1.4x speed (2x),
-  no extra pellets (3x).
-- **One capsule at a time:** a new capsule ends the one running, silently (`PerkRunner.grant`). Frost Nova is one-shot and ends
-  nothing.
-- **Bullet blasts:** at most 6 Hellfire bullet blasts a frame (`Combat.bulletBlast`). Past that a round hits as a plain one at
-  Hellfire's 1.25x. The stake's exploding round is a projectile and is not counted.
+- **Core, always on:** Adrenaline and Geneva Suggestion (`CORE`). **SLOWMO** was moved out of `CORE` into a 0-credit Streak Implant (owned by default, unfitted at run start) so Crucible players no longer trigger unwanted slow-mo unless they deliberately fit it.
+- **Three families & 2→4 slot tracks:**
+  - **(A) Streak Implants** (`family: 'streak'`, 20 total: v1's 8 + SLOWMO + 11 new — Interrogator, Dive Bomber, Frenzy, Demolitions, Executioner, Deadeye, Reputation, Rampage, Unseen, Momentum, Squad Leader). Start with 2 slots, expand to 4 (`STREAK_SLOT_WARES`). Every Streak Implant has **Mk I / Mk II / Mk III** shop upgrades scaling duration (`1x / 1.25x / 1.5x`), effect magnitude (`1x / 1.15x / 1.3x`), and rearm cooldown (`30 s / 25 s / 20 s`). Live trigger progress (e.g. `BUTCHER 3/5`, `DEADEYE 2/3`) surfaces on the HUD via `HudState.streakProgress`.
+  - **(B) Hardware** (`family: 'hardware'`, 18 total: 15 standard including Jump Jet, Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster, Recoil Thrusters, Hydraulic Arm, Blast Lining, Steady Hand, Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic + 3 **Off-Label** units with hard downsides: Glass Jaw, Bleeder, Heavy Frame). Start with 1 slot, expand to 4 (`HARDWARE_SLOT_WARES`). Always-on passives driven by `HardwareController` (`src/progression/hardware.ts`).
+  - **(C) Brain Chips** (`family: 'chip'`, 14 total in `src/contracts/chips.ts` + `sonar.ts` + `tag.ts` + `scramble.ts` + `chipAbilities.ts`). **Thermal was cut** and migrated to **Tag** (`migrateChipId('thermal' → 'tag')`). Includes Sonar (upgraded with 3-bucket dead-or-alive readout: **CYAN** standing, **RED** downed/ragdolled alive/rising, **GREY** dead corpses capped at 32), Focus, Gun Kata, **Tag** (15 s visor, 0.5 s crosshair lock ring, persistent through-wall HP/armour-plate/weak-spot telemetry, +50% kill credits, shared in co-op), **Scramble** (random unpredictable infantry/tank/aircraft hijacks with violet cranial halo + subtitle-only unhinged lines + `scramble:triggered` squad-radio hook), Decoy, Bloodhound, Cook Off, Dread, Strafing Run, Phase, Bulwark, Blink, and Uplink. Start with 2 slots, expand to 4 (`CHIP_SLOT_WARES`). Chips recharge faster by matching playstyle (e.g. Tag from headshots, Scramble from executions, Decoy from dashing past enemies).
+- **9 Maker Sets & 10 Cross-Item Synergies:** Every Streak, Hardware unit, and Brain Chip belongs to one of 9 Galactic Council suppliers (`MAKERS`: Aetherlift, Abattoir, Kiln, Vernier, Compliance, Rampart, Nullform, Kinesis, Concordat). Fitting 2 or 3 pieces from the same maker activates set bonuses; 10 named cross-item pairs (e.g. Decoy + Blast Boots = Volatile Hologram, Tag + Deadeye = Rail Through Walls, Scramble + Interrogator = Viral Broadcast) are resolved in `synergies.ts` and executed in `streaksV2.ts` / `chipAbilities.ts`.
+- **Rearm & Caps:** 30 s base rearm (`CAPS.rearm`, trimmed by Mk II/III). Global caps stay hard: damage `6x`, fire rate `2x`, pellets `2x`, speed `3.5x`, exploding-bullet blasts `6/frame` (shared by Hellfire and Strafing Run), Cook Off staggered max 12/cast.
+- **One capsule at a time:** a new capsule ends the one running, silently (`PerkRunner.grant`). Frost Nova is one-shot and ends nothing.
 - **Taking one off** (shop or lab) ends its effect silently; putting one on clears its kill window (`loadoutChanged`).
-- **The look:** each implant is a part on the contractor (`src/characters/implants.ts`): Gun on the left forearm, Kill a visor,
-  Move on both shins, the core a spine. `dressBody` dresses the baked contractor (the menu's, from `lastWorn()`; the shop's studio,
-  `ui/backdrop/bodystage.ts`), and `wearOnViewmodel` puts the Gun part on the first-person left arm whenever the loadout changes.
-  Sandbox: `/?sandbox=implants&fit=hellfire,butcher&preview=skyfall&yaw=0.5`.
-- The HUD's combo ladder shows Berserk and Chain Storm only when fitted (`rungShown`).
-- **Jump Jet** (Move, 1800, after wave 6; Endless Humans after wave 3) is the one implant that is not a perk: always on while
-  fitted, `loadoutChanged` sets `player.jumpJet`. In place of the double jump, jump pressed again in the air, or held 0.22 s
-  from a jump, burns a back-mounted jet (`jetForces` and `updateJet` in `player/Player.ts`, numbers `jet*` in `player/tuning.ts`):
-  3 s of fuel, a climb at up to 7 m/s that fades to a hover over 1.6 s of burn since the ground (about 6 m up), extra air control
-  to 10 m/s. Let go and it coasts. It refills 2 s after the last burn, full in 3 s; on the ground 0.5 s, full in 1.2 s. A wall
-  run, climb, cling, dash, slam, mantle or vault takes over from it, and with jump still held it burns again once they end. The
-  HUD's tach shows the tank beside the dash pips. Sound `flame_loop` at 1.3 (the Frame's jets at 0.55), `flame_ignite`,
-  `flame_stop`; flames `fx.jet`. Co-op sends it as the `jet` pose, and friends draw the flames from the back. The part is a
-  twin-cell pack on the chest bone, slotted so the core's spine shows; the studio turns him round for it (`back` view).
-- **Bought** in the Crucible's and Endless Humans' supply-pod shop, on Procurement's Implants page (`implantOffers` in
-  `contracts/shop/rules.ts`, `CrucibleShop.buy`), and at Outpost Defense's Infirmary (`contracts/defense/economy.ts`).
-- `?implants=0` (dev) is the old game: every perk earnable, the old Berserk, no caps and no rearm on the four above.
-- Lab: an IMPLANTS section with a row an implant: grant it, or fit it (opening every slot; the class rule still holds) or take it off.
+- **The look:** each implant/hardware unit maps to an anatomical mount on the contractor (`src/characters/implants.ts`: forearm, visor, shins, chest, back, spine, shoulder, boots) and is dressed on the baked contractor (`BodyStage` studio in Procurement) and first-person viewmodel (`wearOnViewmodel`).
+- **Jump Jet** (now in Hardware, 1800, after wave 6; Endless Humans after wave 3): always on while fitted, `loadoutChanged` sets `player.jumpJet`. In place of the double jump, jump pressed again in the air, or held 0.22 s from a jump, burns a back-mounted jet (`jetForces` and `updateJet` in `player/Player.ts`, numbers `jet*` in `player/tuning.ts`): 3 s of fuel, climb at up to 7 m/s fading to hover over 1.6 s, extra air control to 10 m/s. Co-op sends it as the `jet` pose, and friends draw the back flames.
+- **Procurement, Infirmary & Lab:** Procurement exposes dedicated **Streak Implants**, **Hardware**, and **Brain Chips** tabs (alongside Weapons, Mods, and Frame), with Maker Set pills, Mk II/III upgrade rows, Off-Label downside callouts, and `lockWave` keeping every unlock reachable by the break after wave 9 in Endless Humans. Outpost Defense's Infirmary (`contracts/defense/economy.ts`) and the Lab (`src/lab/implants.ts`) expose all 3 families and Mk tier upgrades.
+- **Co-op replication:** `src/net/world/implants.ts` (`SharedImplants`, `REMOTE_CHIPS`, `REMOTE_IMPLANTS`, `IMPLANT_WIRE = { implant: 'fact' }`) replicates Tag (no-echo `shared=true`), Scramble outcomes/subtitles/halos, Decoy holograms, Bulwark shields, Blink warp bursts, and Uplink/Squad Leader team chip-charge pulses with host validation and 120 ms rate-limiting. `slowmo` and `focus` continue through host-authoritative `SlowBoard` (`src/net/world/slow.ts`, `clock.ts`) with the mandatory `"X used Y"` team notice.
+- `?implants=0` (dev) keeps the old perk-ladder mode for A/B comparison.
 
 ## Public API
 

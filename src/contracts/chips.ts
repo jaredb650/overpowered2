@@ -345,8 +345,6 @@ declare module '../core/contracts' {
     'chip:used': { id: ChipId };
     /** Emitted when play-based recharge trims a chip's cooldown or adds meter. */
     'chip:charged': { id: ChipId; amount: number };
-    /** Emitted by Scramble when a target's brainstem is scrambled (hook for future squad radio reactions). */
-    'scramble:triggered': { enemyId: string; targetKind: 'infantry' | 'tank' | 'aircraft'; outcome: string; line: string };
   }
 }
 
