@@ -8,14 +8,15 @@ import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
 import { curve, poly, rect, slotRow } from '../kit/shapes';
-import { coil, rail, screwX } from '../kit/details';
+import { coil, hexX, rail, screwX, screwY } from '../kit/details';
 import * as THREE from 'three';
 import { clamp, lerp } from '../../../core/math';
 import { LANCE_LOOK, MARKS } from '../../lance';
 import { hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
-import type { Anim, ViewDef } from '../def';
+import type { Anim, ModLook, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { pullTrigger } from './common';
+import { OPTIC_GLOWS, acog, acogShade } from './optics';
 
 /** The marks of the charge (src/weapons/lance.ts), full last. A capacitor fills on the way to each. */
 const STAGE_AT: readonly number[] = MARKS;
@@ -26,10 +27,20 @@ const HUM = [0, 0.0005, 0.0013, 0.0042] as const;
 const SHAKE = 0.0065;
 /** Every glow and its HDR level. Beam mode is each one's own colour; ball mode turns them all to `GREEN` over `TINT_TIME`. */
 const GLOWS: Record<string, readonly [number, number]> = {
+  ...OPTIC_GLOWS,
   sight: [0x35e8ff, 7], rail: [0x7ff4ff, 1], cell: [0x35e8ff, 2.4],
   cap0: [0x45e8ff, 1], cap1: [0x45e8ff, 1], cap2: [0x45e8ff, 1], cap3: [0x45e8ff, 1],
+  overcap: [0xff4df2, 2.2],
+  prism: [0x8cf8ff, 3.0],
+  storage: [0x35e8ff, 2.6],
+  rapidCoil: [0x4dff9b, 2.2],
+  stickyTip: [0x3dff7a, 3.4],
+  arcProng: [0x6be8ff, 3.8],
+  implodeRing: [0xb45cff, 3.4],
 };
 const GREEN = new THREE.Color(0x4dff7a);
+const MAGENTA = new THREE.Color(0xff4df2);
+const AMBER = new THREE.Color(0xff6b22);
 const TINT_TIME = 0.18;
 const _tint = new THREE.Color();
 
@@ -73,10 +84,10 @@ function body(m: Mesher): void {
   m.use(F.rubber);
   m.at([0, 0.056, 0.292], null, () => m.front(rect(-0.032, -0.048, 0.032, 0.048, 0.012), 0.026, { bevel: 0.0036 }));
 
-  // Rail on the shoulder for the optic, and a low collimator with its own charge arc.
+  // Rail on the shoulder for the optic, and a low collimator hidden when `lanceScope` is fitted.
   m.use(F.anodized);
   m.at([0, 0.1315, 0.09], null, () => rail(m, 0.075, -0.075, 0.0212, F.anodized));
-  m.at([0, 0.139, 0.09], null, () => {
+  m.part('collimator', [0, 0.139, 0.09], () => {
     m.use(CERAMIC_DARK);
     m.at([0, 0.006, 0], null, () => m.box(0.032, 0.012, 0.05, 0.0014, 0.003));
     const frameO = poly([[-0.021, 0.0], [0.021, 0.0], [0.024, 0.03, 0.008], [0.012, 0.042, 0.005], [-0.012, 0.042, 0.005], [-0.024, 0.03, 0.008]], 0.002);
@@ -100,28 +111,31 @@ function body(m: Mesher): void {
 
 function caps(m: Mesher): void {
   // Four capacitors on the left shoulder: end caps, glass sleeves, a core that lights as it fills.
-  const x = -0.0515;
-  const y = 0.094;
-  m.use(CERAMIC_DARK);
-  m.at([x + 0.012, y - 0.008, 0.0], null, () => m.box(0.018, 0.024, 0.27, 0.002, 0.004));
-  for (let i = 0; i < CAPS.length; i++) {
-    const z = 0.1 - i * 0.066;
-    m.at([x, y, z], null, () => {
-      m.use(F.steel);
-      m.lathe([[0.0072, 0.03, 0], [0.0138, 0.03], [0.0138, 0.022], [0.0122, 0.0205, 0]], 18);
-      m.lathe([[0.0122, -0.0205, 0], [0.0138, -0.022], [0.0138, -0.03], [0.0072, -0.03, 0]], 18);
-      m.use(F.copper);
-      m.lathe([[0.0045, 0.033, 0], [0.0045, 0.03, 0]], 10);
-      m.glow(CAPS[i]!, () => m.lathe([[0, 0.0205, 0], [0.0074, 0.0205], [0.0074, -0.0205], [0, -0.0205, 0]], 12, { chamfer: 0 }));
-      m.use(F.copperCoil);
-      coil(m, 0.0084, 0.0007, 0.037, 9, F.copperCoil);
-      m.glass(() => m.lathe([[0.0122, 0.0205, 0], [0.0122, -0.0205, 0]], 18, { chamfer: 0 }));
-    });
-  }
-  // Bus bar tying them together.
-  m.use(F.copper);
-  m.at([x + 0.0015, y + 0.0165, 0.0], null, () => m.box(0.008, 0.0024, 0.27, 0.0006));
-  for (let i = 0; i < 4; i++) m.at([x + 0.0015, y + 0.0135, 0.1 - i * 0.066], null, () => m.box(0.0032, 0.007, 0.0065, 0.0005));
+  // Wrapped as `capsStock` so `lanceQuickCap` can swap in its sleek finned rapid-cycle bank.
+  m.part('capsStock', [0, 0, 0], () => {
+    const x = -0.0515;
+    const y = 0.094;
+    m.use(CERAMIC_DARK);
+    m.at([x + 0.012, y - 0.008, 0.0], null, () => m.box(0.018, 0.024, 0.27, 0.002, 0.004));
+    for (let i = 0; i < CAPS.length; i++) {
+      const z = 0.1 - i * 0.066;
+      m.at([x, y, z], null, () => {
+        m.use(F.steel);
+        m.lathe([[0.0072, 0.03, 0], [0.0138, 0.03], [0.0138, 0.022], [0.0122, 0.0205, 0]], 18);
+        m.lathe([[0.0122, -0.0205, 0], [0.0138, -0.022], [0.0138, -0.03], [0.0072, -0.03, 0]], 18);
+        m.use(F.copper);
+        m.lathe([[0.0045, 0.033, 0], [0.0045, 0.03, 0]], 10);
+        m.glow(CAPS[i]!, () => m.lathe([[0, 0.0205, 0], [0.0074, 0.0205], [0.0074, -0.0205], [0, -0.0205, 0]], 12, { chamfer: 0 }));
+        m.use(F.copperCoil);
+        coil(m, 0.0084, 0.0007, 0.037, 9, F.copperCoil);
+        m.glass(() => m.lathe([[0.0122, 0.0205, 0], [0.0122, -0.0205, 0]], 18, { chamfer: 0 }));
+      });
+    }
+    // Bus bar tying them together.
+    m.use(F.copper);
+    m.at([x + 0.0015, y + 0.0165, 0.0], null, () => m.box(0.008, 0.0024, 0.27, 0.0006));
+    for (let i = 0; i < 4; i++) m.at([x + 0.0015, y + 0.0135, 0.1 - i * 0.066], null, () => m.box(0.0032, 0.007, 0.0065, 0.0005));
+  });
 }
 
 function rails(m: Mesher): void {
@@ -202,7 +216,276 @@ function cell(m: Mesher): void {
   });
 }
 
-function buildLance(kit: Kit): Model {
+/** Mod: Overcharge Capacitor — twin heavy right-shoulder over-voltage cans, armored left shroud, and crossover copper bus. */
+function modOvercharge(m: Mesher): void {
+  m.part('overcharge', [0, 0, 0], () => {
+    // Right shoulder heavy triple booster bank with ceramic cowl and magenta cores.
+    const rx = 0.0555;
+    const ry = 0.096;
+    m.use(CERAMIC_DARK);
+    m.at([rx - 0.014, ry - 0.006, 0.005], null, () => m.box(0.018, 0.028, 0.275, 0.0022, 0.004));
+    for (let i = 0; i < 3; i++) {
+      const z = 0.092 - i * 0.092;
+      m.at([rx, ry, z], null, () => {
+        m.use(F.steelDark);
+        m.lathe([[0.009, 0.04, 0], [0.0172, 0.04], [0.0172, 0.029], [0.0154, 0.027, 0]], 16);
+        m.lathe([[0.0154, -0.027, 0], [0.0172, -0.029], [0.0172, -0.04], [0.009, -0.04, 0]], 16);
+        m.use(F.copper);
+        m.lathe([[0.006, 0.044, 0], [0.006, 0.04, 0]], 10);
+        m.glow('overcap', () => m.lathe([[0, 0.027, 0], [0.0095, 0.027], [0.0095, -0.027], [0, -0.027, 0]], 12, { chamfer: 0 }));
+        m.use(F.copperCoil);
+        coil(m, 0.0112, 0.0009, 0.049, 8, F.copperCoil);
+        m.glass(() => m.lathe([[0.0154, 0.027, 0], [0.0154, -0.027, 0]], 16, { chamfer: 0 }));
+      });
+    }
+    // Sculpted ceramic-white armor cowl capping the right booster bank, with vent slots.
+    const cowl = poly([[0.142, 0.088], [0.146, 0.116, 0.008], [0.115, 0.128, 0.01], [-0.115, 0.128, 0.01], [-0.146, 0.112, 0.008], [-0.142, 0.088]], 0.002);
+    m.use(CERAMIC);
+    m.at([rx + 0.0185, 0, 0.002], null, () => m.side(cowl, 0.0055, { bevel: 0.0012, holes: slotRow(-0.085, 0.108, 0.085, 0.108, 4, 0.014, 0.028, 0) }));
+    hexX(m, rx + 0.0215, 0.096, 0.126, 1, 0.0028);
+    hexX(m, rx + 0.0215, 0.096, -0.122, 1, 0.0028);
+    // Left flank outboard over-voltage cowl + magenta overload bar visible from first-person.
+    const lShield = poly([[0.142, 0.072], [0.148, 0.114, 0.008], [0.118, 0.126, 0.008], [-0.118, 0.122, 0.008], [-0.146, 0.104, 0.006], [-0.142, 0.072]], 0.002);
+    m.use(CERAMIC);
+    m.at([-0.0685, 0, 0.0], null, () => m.side(lShield, 0.0046, { bevel: 0.001, holes: slotRow(-0.095, 0.095, 0.095, 0.095, 4, 0.018, 0.036, 0) }));
+    m.use(CERAMIC_DARK);
+    m.at([-0.063, 0.118, 0.0], null, () => m.box(0.015, 0.007, 0.255, 0.0012));
+    m.glow('overcap', () => {
+      m.at([-0.0712, 0.116, 0.0], null, () => m.box(0.0012, 0.0038, 0.215, 0));
+      m.at([rx + 0.0216, 0.118, 0.002], null, () => m.box(0.0012, 0.0038, 0.215, 0));
+    });
+    // Heavy copper crossover bus bar tucked cleanly behind the optic rail (clear of scope and charge screen).
+    m.use(F.copper);
+    m.tube([[-0.056, 0.114, 0.135], [-0.048, 0.128, 0.176], [0, 0.131, 0.181], [0.048, 0.128, 0.176], [rx, 0.114, 0.135]], 0.0038, { seg: 8, samples: 18 });
+    m.at([rx - 0.002, ry + 0.021, 0.002], null, () => m.box(0.009, 0.003, 0.26, 0.0008));
+  });
+}
+
+/** Mod: Quick Capacitor — sleek low-profile ceramic & copper-finned fast-cycle bank replacing stock `capsStock`. */
+function modQuickCap(m: Mesher): void {
+  m.part('quickCap', [0, 0, 0], () => {
+    const x = -0.0435;
+    const y = 0.094;
+    // Streamlined bevelled ceramic housing hugging closer to the receiver than stock.
+    const housing = poly([[0.132, -0.014], [0.14, 0.008, 0.006], [0.106, 0.02, 0.006], [-0.116, 0.018, 0.006], [-0.14, 0.002, 0.005], [-0.13, -0.014]], 0.002);
+    m.use(CERAMIC);
+    m.at([x, y, 0.0], null, () => m.side(housing, 0.019, { bevel: 0.0018 }));
+    // Dark recessed thermal channel on outer face.
+    m.use(CERAMIC_DARK);
+    m.at([x - 0.0095, y + 0.001, 0.0], null, () => m.box(0.004, 0.022, 0.236, 0.0008));
+    // Ten precision milled copper cooling fins along the flank.
+    m.use(F.copper);
+    for (let i = 0; i < 10; i++) {
+      const z = 0.108 - i * 0.024;
+      m.at([x - 0.0112, y + 0.001, z], null, () => m.box(0.0075, 0.025, 0.0032, 0.0005));
+    }
+    // Four compact fast-cycle glow strips along the upper bevel, tied to cap0..cap3.
+    for (let i = 0; i < CAPS.length; i++) {
+      const z = 0.09 - i * 0.06;
+      m.use(F.steelDark);
+      m.at([x - 0.004, y + 0.0185, z], null, () => m.box(0.012, 0.0035, 0.044, 0.0006));
+      m.glow(CAPS[i]!, () => m.at([x - 0.0055, y + 0.0204, z], null, () => m.box(0.007, 0.0014, 0.036, 0)));
+    }
+    // Brushed steel retention straps & socket screws.
+    m.use(F.steel);
+    for (const z of [0.122, -0.122]) {
+      m.at([x - 0.001, y + 0.002, z], null, () => m.box(0.023, 0.032, 0.008, 0.001));
+      screwX(m, x - 0.0128, y + 0.002, z, -1, 0.002);
+    }
+  });
+}
+
+/** Mod: Prism Splitter — triple-crystal beryllium beam-splitting yoke bolted ahead of the muzzle block. */
+function modPrism(m: Mesher): void {
+  m.part('prism', [0, BORE, RAIL_Z1 - 0.024], () => {
+    // Clamping collar seated over the muzzle nose.
+    m.use(CERAMIC_DARK);
+    m.at([0, 0, 0.004], null, () => {
+      m.front(poly([[-0.042, -0.034], [0.042, -0.034], [0.046, -0.02], [0.046, 0.02], [0.042, 0.034], [-0.042, 0.034], [-0.046, 0.02], [-0.046, -0.02]], 0.003), 0.022, { bevel: 0.0016, holes: [rect(-0.022, -0.013, 0.022, 0.013, 0.002)] });
+    });
+    // Wide flared horizontal splitter head with 3 faceted emitter ports.
+    const headO = poly([
+      [-0.056, -0.022], [0.056, -0.022], [0.062, -0.01], [0.062, 0.01],
+      [0.056, 0.022], [-0.056, 0.022], [-0.062, 0.01], [-0.062, -0.01],
+    ], 0.003);
+    const portC = rect(-0.011, -0.0085, 0.011, 0.0085, 0.0018);
+    const portL = rect(-0.046, -0.0085, -0.024, 0.0085, 0.0018);
+    const portR = rect(0.024, -0.0085, 0.046, 0.0085, 0.0018);
+    m.use(CERAMIC);
+    m.at([0, 0, -0.028], null, () => m.front(headO, 0.036, { bevel: 0.0022, holes: [portC, portL, portR] }));
+    // Brushed steel top/bottom structural clamps with screws.
+    m.use(F.steel);
+    for (const sy of [-1, 1] as const) {
+      m.at([0, sy * 0.0245, -0.024], null, () => m.box(0.096, 0.0045, 0.032, 0.001));
+    }
+    screwY(m, -0.036, 0.0268, -0.024, 0.002, F.steelDark);
+    screwY(m, 0.036, 0.0268, -0.024, 0.002, F.steelDark);
+    screwY(m, 0, 0.0268, -0.024, 0.002, F.steelDark);
+    // Copper thermal side bars.
+    m.use(F.copper);
+    m.mirror(() => m.at([0.063, 0, -0.026], null, () => m.box(0.0038, 0.014, 0.028, 0.0008)));
+    // Three angled faceted crystal emitters inside the ports.
+    for (const [x, yaw] of [[-0.035, 0.14], [0, 0], [0.035, -0.14]] as const) {
+      m.at([x, 0, -0.032], [0, yaw, 0], () => {
+        m.glow('prism', () => m.front(poly([[-0.0065, -0.0045], [0.0065, -0.0045], [0.008, 0], [0.0065, 0.0045], [-0.0065, 0.0045], [-0.008, 0]], 0.0006), 0.016, { bevel: 0.0008 }));
+        m.glass(() => m.at([0, 0, -0.012], null, () => m.front(rect(-0.0095, -0.007, 0.0095, 0.007, 0.0012), 0.0012, { bevel: 0 })));
+      });
+    }
+  });
+}
+
+/** Mod: Storage Cell — canted under-rail reserve capacitive cylinder ahead of the foregrip with live charge gauge. */
+function modStorage(m: Mesher): void {
+  m.part('storage', [0, BORE - 0.048, -0.44], () => {
+    // Under-rail mounting saddle gripping the forward rail yokes.
+    m.use(CERAMIC_DARK);
+    m.at([0, 0.006, 0], null, () => m.box(0.048, 0.012, 0.15, 0.0018, 0.003));
+    // Twin steel retention straps clamping the offset reserve cylinder.
+    m.use(F.steel);
+    for (const z of [-0.048, 0.048]) {
+      m.at([-0.014, -0.008, z], [0, 0, 0.35], () => m.front(rect(-0.022, -0.019, 0.022, 0.019, 0.006), 0.011, { bevel: 0.001 }));
+    }
+    // Armored cylindrical reserve cell canted left-downward so it reads clearly in first-person.
+    m.at([-0.02, -0.011, 0], null, () => {
+      m.use(CERAMIC);
+      m.lathe([[0.008, 0.078, 0], [0.0185, 0.074], [0.0195, 0.056], [0.0165, 0.052, 0]], 16);
+      m.lathe([[0.0165, -0.052, 0], [0.0195, -0.056], [0.0185, -0.074], [0.008, -0.078, 0]], 16);
+      m.use(F.steelDark);
+      m.lathe([[0.005, 0.083, 0], [0.011, 0.083], [0.011, 0.078, 0]], 12);
+      m.lathe([[0.011, -0.078, 0], [0.011, -0.083], [0.005, -0.083, 0]], 12);
+      m.use(F.copperCoil);
+      coil(m, 0.0128, 0.001, 0.096, 10, F.copperCoil);
+      m.glow('storage', () => {
+        m.lathe([[0, 0.051, 0], [0.0095, 0.051], [0.0095, -0.051], [0, -0.051, 0]], 12, { chamfer: 0 });
+        // Segmented outer charge bar facing left-up toward the camera.
+        for (let k = 0; k < 4; k++) {
+          m.at([-0.0172, 0.0055, 0.036 - k * 0.024], [0, 0, -0.32], () => m.box(0.0016, 0.005, 0.016, 0));
+        }
+      });
+      m.glass(() => m.lathe([[0.0164, 0.052, 0], [0.0164, -0.052, 0]], 16, { chamfer: 0 }));
+    });
+    // Braided copper power lead feeding cleanly back toward the receiver.
+    m.use(F.copper);
+    m.tube([[-0.02, -0.011, 0.08], [-0.034, -0.004, 0.125], [-0.036, 0.018, 0.21], [-0.028, 0.03, 0.275]], 0.0032, { seg: 8, samples: 16 });
+  });
+}
+
+/** Mod: Rapid Cycler — triple-ring copper induction accelerator collar wrapped around the forward rails. */
+function modRapid(m: Mesher): void {
+  m.part('rapid', [0, BORE, -0.61], () => {
+    // Split ceramic top/bottom clamping bridge spanning yokes 4–6.
+    m.use(CERAMIC);
+    for (const sy of [-1, 1] as const) {
+      m.at([0, sy * 0.044, 0], null, () => m.box(0.042, 0.0085, 0.126, 0.0018, 0.003));
+    }
+    // Three stepped heavy copper induction accelerator collars encircling the rails.
+    for (const z of [-0.042, 0, 0.042]) {
+      m.at([0, 0, z], null, () => {
+        m.use(F.copperCoil);
+        m.front(poly([[-0.042, -0.042], [0.042, -0.042], [0.046, -0.028], [0.046, 0.028], [0.042, 0.042], [-0.042, 0.042], [-0.046, 0.028], [-0.046, -0.028]], 0.004), 0.014, { bevel: 0.0014, holes: [rect(-0.035, -0.035, 0.035, 0.035, 0.004)] });
+      });
+    }
+    // Side cooling manifolds with fin slots & emerald-cyan cycle pulse strips.
+    const finBar = poly([[-0.06, -0.018], [0.06, -0.018], [0.064, -0.008], [0.064, 0.008], [0.06, 0.018], [-0.06, 0.018], [-0.064, 0.008], [-0.064, -0.008]], 0.002);
+    m.mirror(() => {
+      m.use(F.anodizedGrey);
+      m.at([0.045, 0, 0], null, () => m.side(finBar, 0.008, { bevel: 0.0012, holes: slotRow(-0.042, 0, 0.042, 0, 5, 0.018, 0.006, Math.PI / 2) }));
+      m.glow('rapidCoil', () => m.at([0.0494, 0.012, 0], null, () => m.box(0.0012, 0.0026, 0.104, 0)));
+      screwX(m, 0.0492, -0.012, 0.052, 1, 0.002);
+      screwX(m, 0.0492, -0.012, -0.052, 1, 0.002);
+    });
+  });
+}
+
+/** Mod: Sticky Plasma — mirrored pressurized emerald gel-containment vials and twin cheek nozzles at the muzzle. */
+function modSticky(m: Mesher): void {
+  m.part('sticky', [0, BORE, RAIL_Z1 - 0.01], () => {
+    m.mirror(() => {
+      // Sculpted dark-ceramic cheek bracket gripping the muzzle block flank.
+      m.use(CERAMIC_DARK);
+      m.at([0.044, 0, 0.008], null, () => m.box(0.014, 0.028, 0.072, 0.0018, 0.003));
+      // Pressurized emerald containment vial mounted outboard of the bracket.
+      m.at([0.053, 0, 0.012], null, () => {
+        m.use(F.steel);
+        m.lathe([[0.005, 0.036, 0], [0.0105, 0.034], [0.0105, 0.025], [0.0088, 0.023, 0]], 14);
+        m.lathe([[0.0088, -0.023, 0], [0.0105, -0.025], [0.0105, -0.034], [0.005, -0.036, 0]], 14);
+        m.glow('stickyTip', () => m.lathe([[0, 0.023, 0], [0.006, 0.023], [0.006, -0.023], [0, -0.023, 0]], 10, { chamfer: 0 }));
+        m.glass(() => m.lathe([[0.0088, 0.023, 0], [0.0088, -0.023, 0]], 14, { chamfer: 0 }));
+      });
+      // Angled injector nozzle pointing slightly inward ahead of the muzzle cheeks (clear of prism).
+      m.at([0.049, 0, -0.036], [0, 0.16, 0], () => {
+        m.use(F.steelDark);
+        m.lathe([[0.0052, 0.016, 0], [0.0072, 0.014], [0.0046, -0.014], [0.0028, -0.016, 0]], 12);
+        m.glow('stickyTip', () => m.at([0, 0, -0.0165], null, () => m.cyl(0.0026, 0.0012, 10, 0)));
+      });
+      m.use(F.copper);
+      m.tube([[0.053, 0.008, 0.048], [0.046, 0.016, 0.068], [0.036, 0.014, 0.088]], 0.0022, { seg: 6, samples: 10 });
+    });
+  });
+}
+
+/** Mod: Arc Core — twin swept-forward Tesla discharge prongs with ribbed ceramic HV insulators at the muzzle. */
+function modArc(m: Mesher): void {
+  m.part('arc', [0, BORE, RAIL_Z1 - 0.01], () => {
+    m.mirror(() => {
+      // Upper-outer mounting shoulder bolted to the muzzle block bevel (clear of prism & sticky space).
+      m.use(CERAMIC_DARK);
+      m.at([0.036, 0.034, 0.004], [0, 0, -0.45], () => m.box(0.018, 0.016, 0.048, 0.0018, 0.003));
+      // Swept forward HV prong with 4 ribbed ceramic insulator discs, copper choke collar, and glowing tip.
+      m.at([0.043, 0.034, -0.048], [0.06, 0.05, 0], () => {
+        m.use(F.steel);
+        m.lathe([[0.0048, 0.046, 0], [0.0056, 0.044], [0.0032, -0.048], [0.0018, -0.058, 0]], 12);
+        // Ribbed white ceramic HV insulator discs.
+        m.use(CERAMIC);
+        for (let k = 0; k < 4; k++) {
+          m.at([0, 0, 0.022 - k * 0.013], null, () => m.lathe([[0.005, 0.0026, 0], [0.0102, 0.0022], [0.0102, -0.0022], [0.005, -0.0026, 0]], 14));
+        }
+        // Copper induction choke ring.
+        m.use(F.copperCoil);
+        coil(m, 0.0064, 0.0009, 0.018, 5, F.copperCoil);
+        // Glowing electric-cyan Tesla emitter tip.
+        m.glow('arcProng', () => {
+          m.at([0, 0, -0.058], null, () => m.lathe([[0, 0.004, 0], [0.0034, 0.002], [0.0034, -0.002], [0, -0.0055, 0]], 10, { chamfer: 0 }));
+        });
+      });
+    });
+  });
+}
+
+/** Mod: Implosion Core — gyroscopic dual-ring singularity containment halo ringing the muzzle block. */
+function modImplosion(m: Mesher): void {
+  m.part('implosion', [0, BORE, RAIL_Z1 + 0.004], () => {
+    // Top and bottom dark-ceramic gimbal yoke mounts gripping the muzzle block.
+    m.use(CERAMIC_DARK);
+    for (const sy of [-1, 1] as const) {
+      m.at([0, sy * 0.049, 0], null, () => m.box(0.026, 0.012, 0.026, 0.0016, 0.003));
+      m.use(F.steel);
+      m.at([0, sy * 0.056, 0], [Math.PI / 2, 0, 0], () => m.cyl(0.0045, 0.008, 10));
+      m.use(CERAMIC_DARK);
+    }
+    // Outer stationary stabilizer ring framing the spinning inner gyro.
+    m.use(F.anodized);
+    m.pipe(0.062, 0.057, 0.012, 32);
+    // Spinning inner titanium/copper singularity containment halo (`implodeGyro` animated in `clip`).
+    m.part('implodeGyro', [0, 0, 0], () => {
+      m.use(F.steel);
+      m.pipe(0.0545, 0.049, 0.014, 32);
+      // Four radial copper field-focusing nodes around the ring.
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        m.at([Math.cos(a) * 0.052, Math.sin(a) * 0.052, 0], [0, 0, a], () => {
+          m.use(F.copper);
+          m.box(0.009, 0.009, 0.018, 0.0012);
+          m.glow('implodeRing', () => m.at([-0.0045, 0, 0], null, () => m.box(0.0022, 0.0055, 0.012, 0)));
+        });
+      }
+      // Continuous thin violet singularity filament along the inner bevel.
+      m.glow('implodeRing', () => m.pipe(0.0492, 0.0478, 0.0055, 32));
+    });
+  });
+}
+
+function buildLance(kit: Kit): { model: Model; scope: ModLook } {
   const m = kit.mesher();
   m.bevel = 0.0016;
   body(m);
@@ -210,6 +493,15 @@ function buildLance(kit: Kit): Model {
   rails(m);
   vents(m);
   cell(m);
+  const scope = acog(m, [0, 0.139, 0.09], 'lanceScope');
+  modOvercharge(m);
+  modQuickCap(m);
+  modPrism(m);
+  modStorage(m);
+  modRapid(m);
+  modSticky(m);
+  modArc(m);
+  modImplosion(m);
   m.part('bolt', [-0.0345, 0.106, 0.02], () => {
     m.use(F.steelDark);
     m.at([-0.004, 0, 0], null, () => m.box(0.0085, 0.009, 0.014, 0.0012));
@@ -224,13 +516,14 @@ function buildLance(kit: Kit): Model {
     glows: GLOWS,
     screens: { charge: [192, 112] },
   });
+  acogShade(model, 'lanceScope');
   model.socket('muzzle', [0, BORE, RAIL_Z1 - 0.03]);
   model.socket('eject', [0.036, 0.09, 0.05]);
   model.hand('gripR', [0.018, -0.046, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.foregrip('gripL', [-0.018, BORE - 0.112, -0.27]);
   model.hand('cellHold', [-0.03, 0, 0.0], [-0.1, 0.1, -0.98], [0.9, 0.05, -0.2], 'cell');
   model.hand('boltHold', [-0.022, 0, 0.0], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'bolt');
-  return model;
+  return { model, scope };
 }
 
 function drawScreen(a: Anim): void {
@@ -239,14 +532,18 @@ function drawScreen(a: Anim): void {
   const { g, canvas, texture } = s;
   const w = canvas.width;
   const h = canvas.height;
+  const vent = LANCE_LOOK.vent > 0;
+  const over = !vent && LANCE_LOOK.overcharge > 0;
+  const stored = !vent && !over && LANCE_LOOK.stored > 0;
   const full = a.charge >= 0.999;
-  const ink = LANCE_LOOK.ball ? '#4dff7a' : '#35e8ff';
+  const ink = vent ? '#ff6b22' : over ? '#ff6bf5' : LANCE_LOOK.ball ? '#4dff7a' : '#35e8ff';
   g.fillStyle = '#03090d';
   g.fillRect(0, 0, w, h);
-  g.fillStyle = full ? '#ffffff' : ink;
+  g.fillStyle = (full || stored) && !vent ? '#ffffff' : ink;
   g.font = '800 44px "Courier New", monospace';
   g.textBaseline = 'top';
-  g.fillText(full ? 'MAX' : `${String(Math.round(a.charge * 100)).padStart(3, '0')}%`, 8, 6);
+  const main = vent ? 'VENT' : over ? 'OVER' : stored ? 'HOLD' : full ? 'MAX' : `${String(Math.round(a.charge * 100)).padStart(3, '0')}%`;
+  g.fillText(main, 8, 6);
   // The mode: what a tap and a full charge fire.
   g.font = '800 26px "Courier New", monospace';
   g.fillText(LANCE_LOOK.ball ? 'BALL' : 'BEAM', 118, 14);
@@ -254,8 +551,9 @@ function drawScreen(a: Anim): void {
   g.fillText(`CELL ${a.mag}/${a.magSize}`, 8, 54);
   g.fillStyle = '#123';
   g.fillRect(8, 84, w - 16, 18);
-  g.fillStyle = full ? '#ffffff' : ink;
-  g.fillRect(8, 84, (w - 16) * a.charge, 18);
+  g.fillStyle = (full || stored) && !vent ? '#ffffff' : ink;
+  const bar = vent ? clamp(LANCE_LOOK.vent) : over ? clamp(LANCE_LOOK.overcharge) : stored ? clamp(LANCE_LOOK.stored) : a.charge;
+  g.fillRect(8, 84, (w - 16) * bar, 18);
   // A notch at each stage short of full.
   g.fillStyle = '#03090d';
   for (let i = 0; i < STAGE_AT.length - 1; i++) g.fillRect(8 + (w - 16) * STAGE_AT[i]! - 2, 84, 4, 18);
@@ -273,16 +571,28 @@ function stageOf(charge: number): number {
 let seenStage = 0;
 let stageLanded = -99;
 let shownBall = false;
+let shownSpecial = '';
 let tint = 0;
 let flipAt = -99;
 
-/** `a.glow` in the mode's colour: the glow's own in beam mode, green in ball mode, blended through a toggle. */
+/** `a.glow` in the mode's colour: the glow's own in beam mode, green in ball mode, magenta on overcharge, amber while venting. */
 function glow(a: Anim, name: string, level: number): void {
   a.glow(name, level);
-  if (tint <= 0) return;
   const m = a.model!.glows[name];
-  if (!m) return;
-  _tint.copy(GREEN).multiplyScalar(GLOWS[name]![1] * level);
+  const spec = GLOWS[name];
+  if (!m || !spec) return;
+  if (LANCE_LOOK.vent > 0) {
+    _tint.copy(AMBER).multiplyScalar(spec[1] * level);
+    m.color.lerp(_tint, clamp(LANCE_LOOK.vent * 1.4));
+    return;
+  }
+  if (LANCE_LOOK.overcharge > 0) {
+    _tint.copy(MAGENTA).multiplyScalar(spec[1] * level);
+    m.color.lerp(_tint, clamp(LANCE_LOOK.overcharge));
+    return;
+  }
+  if (tint <= 0) return;
+  _tint.copy(GREEN).multiplyScalar(spec[1] * level);
   m.color.lerp(_tint, tint);
 }
 
@@ -291,14 +601,19 @@ function clip(a: Anim): void {
   pullTrigger(a, 0.1, 0.3);
   const c = a.charge;
   const t = a.sinceFire;
+  const over = LANCE_LOOK.overcharge;
+  const stored = LANCE_LOOK.stored;
+  const ventFrac = LANCE_LOOK.vent;
   // A beam pouring out holds the bank at the flash of a shot for as long as it lasts.
   const beam = LANCE_LOOK.beam;
   // The bank discharges in a flash, then bleeds down over the half-second after a shot.
   const burst = Math.max(t < 0.5 ? (1 - t / 0.5) ** 2 * a.strength : 0, beam);
   tint = clamp(tint + (LANCE_LOOK.ball ? 1 : -1) * a.dt / TINT_TIME);
-  if (LANCE_LOOK.ball !== shownBall) {
+  const special = `${ventFrac > 0 ? Math.round(ventFrac * 10) : ''}|${over > 0 ? Math.round(over * 10) : ''}|${stored > 0 ? Math.round(stored * 10) : ''}`;
+  if (LANCE_LOOK.ball !== shownBall || special !== shownSpecial) {
+    if (LANCE_LOOK.ball !== shownBall) flipAt = a.time;
     shownBall = LANCE_LOOK.ball;
-    flipAt = a.time;
+    shownSpecial = special;
     drawScreen(a);
   }
   // A toggle flares the bank in its new colour.
@@ -320,16 +635,27 @@ function clip(a: Anim): void {
     } else if (stage >= STAGE_AT.length) {
       level += 8 + 3 * Math.sin(a.time * 44) + pop * 10;
     }
-    glow(a, CAPS[i]!, level + flip * 6 + beam * (4 + 4 * Math.sin(a.time * 70 + i)));
+    if (ventFrac > 0) level = 0.15 + 0.35 * ventFrac;
+    glow(a, CAPS[i]!, level + flip * 6 + beam * (4 + 4 * Math.sin(a.time * 70 + i)) + over * 6);
   }
   const full = c >= 0.999 ? 1 + 0.25 * Math.sin(a.time * 44) : 0;
-  glow(a, 'rail', 0.06 + c * c * 5 + stage * 2 + pop * 6 + full * 5 + burst * 16 + flip * 3);
+  glow(a, 'rail', 0.06 + c * c * 5 + stage * 2 + pop * 6 + full * 5 + burst * 16 + flip * 3 + over * 8);
   glow(a, 'sight', 0.9 + c * 0.8 + flip);
-  glow(a, 'cell', 0.7 + c * 1.1 + flip * 2 + beam * 2);
+  glow(a, 'cell', 0.7 + c * 1.1 + flip * 2 + beam * 2 + over * 3);
+
+  // Mod-specific emissive pulses and animated gyro ring.
+  glow(a, 'overcap', 0.35 + over * (5.5 + 2.2 * Math.sin(a.time * 52)) + beam * 4 + burst * 3);
+  glow(a, 'prism', 0.45 + c * 2.2 + burst * 5 + over * 3.5);
+  glow(a, 'storage', 0.35 + (stored > 0 ? 2.6 + 1.1 * Math.sin(a.time * 18) : c * 1.4));
+  a.glow('rapidCoil', 0.45 + (LANCE_LOOK.ball ? 1.4 : 0.3) + burst * 3.5);
+  a.glow('stickyTip', 0.65 + (LANCE_LOOK.ball ? 1.2 + 0.35 * Math.sin(a.time * 8) : 0.2) + burst * 2.5);
+  a.glow('arcProng', 0.6 + (LANCE_LOOK.ball ? 1.3 + 0.6 * Math.sin(a.time * 36) : 0.25) + burst * 3.5);
+  a.glow('implodeRing', 0.65 + (LANCE_LOOK.ball ? 1.3 + 0.45 * Math.sin(a.time * 14) : 0.3) + burst * 3);
+  if (P.implodeGyro) P.implodeGyro.rotation.z = a.time * (1.8 + c * 5 + beam * 7 + (LANCE_LOOK.ball ? 1.2 : 0));
 
   // Hum in the hands: small and fast, stepping up with each stage, under a shake that climbs to a fight to hold it at full
   // and holds there while a beam pours out.
-  const shake = Math.max(c * c * c, beam * 0.85);
+  const shake = Math.max(c * c * c, beam * 0.85, over * 1.15);
   const hum = c * c * 0.0006 + HUM[Math.min(stage, HUM.length - 1)]! + shake * SHAKE * (0.75 + 0.25 * Math.sin(a.time * 13));
   a.gunP.x += Math.sin(a.time * 91) * hum;
   a.gunP.y += Math.sin(a.time * 107 + 1) * hum;
@@ -343,7 +669,7 @@ function clip(a: Anim): void {
   a.gunP.y -= c * 0.004;
   a.gunR.x += pop * 0.012;
 
-  const vent = Math.max(seg(c, 0.3, 1), t < 0.8 ? 1 - seg(t, 0.25, 0.8) : 0);
+  const vent = Math.max(seg(c, 0.3, 1), over, ventFrac * 1.2, t < 0.8 ? 1 - seg(t, 0.25, 0.8) : 0);
   P.vent0!.rotation.x -= vent * 0.75;
   P.vent1!.rotation.x -= vent * 0.75;
   P.vent2!.rotation.x -= vent * 0.75;
@@ -391,14 +717,27 @@ function clip(a: Anim): void {
 }
 
 export function lanceDef(kit: Kit): ViewDef {
+  const { model, scope } = buildLance(kit);
   return {
     id: 'lance',
-    model: buildLance(kit),
+    model,
     pos: [0.205, -0.225, -0.47],
     rot: [0.012, 0.06, 0],
     recoil: { back: 0.1, lift: 0.016, pitch: 0.1, yaw: 0.012, roll: 0.04, omega: 26, zeta: 0.5 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.foregrip },
+    irons: 'collimator',
+    mods: {
+      lanceScope: scope,
+      lanceOvercharge: { part: 'overcharge' },
+      lanceQuickCap: { part: 'quickCap', hides: 'capsStock' },
+      lancePrism: { part: 'prism' },
+      lanceStorage: { part: 'storage' },
+      lanceRapid: { part: 'rapid' },
+      lanceSticky: { part: 'sticky' },
+      lanceArc: { part: 'arc' },
+      lanceImplosion: { part: 'implosion' },
+    },
     animate: clip,
     readout: drawScreen,
   };
