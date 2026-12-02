@@ -1131,8 +1131,9 @@ soaked husk ten`; the header has the commands).
 
 `?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.
 Fire reaches health through plates and carried shields without spending armour. An ordinary fire, including fire from an
-explosion, a neighbour, or burning scenery, can be rolled out. Napalm, a flamethrower hit, and white phosphorus stick
-for the length of the coating. Fire started by a coated body on its neighbour is ordinary.
+explosion, a neighbour, or burning scenery, can be rolled out. Napalm and a flamethrower hit stick for the length of the
+coating; white phosphorus sticks for as long as it burns (its own rule: "White phosphorus" below). Fire started by a
+coated body on its neighbour is ordinary.
 
 The host adds up the time a body spends on fire. A Trooper cooks through after 2.5 s, with more time for larger bodies.
 A direct flame or napalm coating cooks through after 1 s. Once cooked, the body stops fighting, stays alight, and dies
@@ -1148,6 +1149,70 @@ Test Range, stationary bodies and one ignition. Times are seconds from ignition 
 | Riot | lives → 4.95 | 4.68 → 4.95 | 2.52 |
 | Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
 | Brute | lives → lives | lives → 7.10 | 2.52 |
+
+## White phosphorus (gore overhaul 2, stage 3c, 2026-12-02)
+
+**Switch: `?wpburn=0`** (`DevFlags.phosphorus`) is white phosphorus as it was on a body: napalm's flames, rule and panic.
+The owner: "almost like thermite instead of napalm: no big flames, just sizzling, searing sparks, then maybe some flames",
+and its own reaction for a man who walks into it. Files: `src/enemies/phosphorus.ts` (the rule and the reaction),
+`src/gore/phosphorus.ts` (where the specks are, the tuning, the caps), `src/gore/fire.ts` (`burnPhos`, the drawing),
+`src/fx/recipes/phosphorus.ts` (the three particles), `src/characters/animation/postures.ts` (`seared`, `searedKneel`).
+
+- **What it is.** A burn whose `burnKind` is `'wp'`, set by what touched him: the rocket's cloud (`weapons/wp.ts`), the
+  AC-130's round (`progression/callins/ac130.ts` `Phosphorus`) and the Frame's mortar (`frame/shoulders/mortar.ts`). Each
+  calls `afflict(e, 'burn', s, 'sticky')` and marks `burnKind = 'wp'`; a co-op guest's drawn cloud only marks a copy
+  already burning. The burn's look, rule and reaction all read `burnKind`.
+- **On the body (`PhosTuning`).** 6 to 10 burning specks stuck to him (`specks`), each 1.6 to 3.4 cm in radius (`size`),
+  catching over the first 0.7 s (`stagger`; the biggest at once). Each is a white-hot dot drawn 3 cm off the skin so the
+  body does not hide it (`lift`; `fx.phosSpeck`: an additive heart at 9x white at least 5 cm across, half the time a pale
+  blue-white halo 3 to 4 times that; 15 a second, each 0.08 to 0.13 s, so a steady flickering point) spitting short white
+  sparks out of the skin (`fx.phosSpit`: 5.5 spits a second of 2 to 4 sparks, 0.25 to 0.7 s, falling at 11 m/s² and
+  bouncing on the floor under him, found every 0.5 s). The glow in the cracks of his char is 0.3 while it burns (`ember`;
+  an ordinary fire's is 1), so the body reads dark between the specks and not as orange-veined napalm char. Thick white smoke rolls up off the specks
+  (`fx.phosSmoke`: 9 puffs a second, 1.8 to 3.2 s, growing 4 to 6.5 times). A cold white light (`0xe8f0ff`, 1.6 to 4.4 cd,
+  5.5 m) flickers every 45 to 110 ms on the nearest 3 of everything alight (the fire's own `lights` cap). A few small flames
+  only where his clothes catch: 12% of an ordinary fire's licks at 60% of their size. The skin chars as any fire's, from the
+  biggest speck (`setBurnOrigin`). The corpse burns on with it (`burnOn`, `corpseBurn` 5 to 8 s), and a limb cut off takes
+  the specks on it while the body keeps the rest; a rigid piece spits from anywhere on itself.
+- **The caps.** The nearest 6 bodies burning with it (`full`) at the full rate; the rest at 30% (`farRate`) and on their 4
+  biggest specks only (`farSpecks`); all of them together held to 700 sparks a second (`budget`), past which every body
+  thins alike. The flames count against the fire's own budget at their 12%.
+- **The rule (`enemies/phosphorus.ts`).** It cannot be rolled out (`stickyBurn` is held at the burn left), and it burns until
+  he is dead or it runs out. It cooks a body through in 1.5 s (`PHOS_BURN_THROUGH_SECONDS`) whatever its build (a direct
+  napalm hit is 1 s, an ordinary fire 2.5 s on a Trooper and more on a bigger man), and from there he gives out over 2 s
+  (`PHOS_COLLAPSE_SECONDS`, napalm 1.5 s): every man and zombie caught is dead by 3.5 s, the Brute included. The rocket
+  cloud's own bite (14 every 0.25 s) is left to what the rules do not cook (bosses, machines, the Juggernaut, what is built
+  to burn; `cloudBites`): on a Trooper it killed him in about a second, before he was on his knees. Bosses, machines and
+  the Juggernaut burn until it runs out (5 or 6 s after they leave it) and take the cloud's bite.
+- **Caught by WP: the reaction (`searedReacts`; humans only).** A man (not a zombie, a machine, a boss, or anything built to
+  burn) stops dead where it caught him: his orders stop (`EnemyManager.seared`, mode `hold`, facing locked, any attack
+  dropped). He beats and claws at himself: the `seared` posture, bent over (0.38), head down at himself (0.38), the gun
+  hanging (1.4 rad), hands at his body clawing (`claw`: each hand goes from place to place on him, chest, belly, the other
+  shoulder, his face, every 0.42 s, the right half a beat behind, moving there in the first quarter and raking 0.22 arm
+  lengths down over the rest), beating (`pump` 0.6) and shaking (`tremble` 2.2). He lurches on the spot every 0.55 to 1 s (a
+  0.35 s stumble at a quarter strength). Burnt through at 1.5 s he goes to his knees still clawing (`searedKneel`: kneel 1,
+  bend 0.62, pump 0.8, tremble 2.8), not through the Outpost soldier's stumbling mortal act, and at 3.5 s he dies there and
+  falls from his knees into the boxer's curl. Zombies keep coming, sparking. If it runs out first (one the rules do not
+  cook) his orders take him back at once. A man down on the floor stays down.
+- **Co-op.** The enemy flag byte is full, so the host's word crosses as the top bit of the record's `bits` byte
+  (`net/world/snapshot.ts` `PHOSPHORUS`, held as the ninth bit of `flags` at both ends; no new bytes, the magic unchanged);
+  a guest's copy burning with that bit burns with white phosphorus (`EnemyManager.replicaStatus`). The specks are placed
+  from the enemy's uid (`gore.alight(char, fireproof, kind, cooked, seed)`), the same on every screen. The postures ride
+  the posture number (`POSTURES` 20 `seared`, 21 `searedKneel`). No status claim was added: a guest's own white
+  phosphorus is the host's cloud. Proof: `coop-all.mjs --only wp-burn` (`coop-wp-burn.mjs`).
+- **For stage 3a (the skin eaten into holes round each speck).** `gore.fire.specks(charOrLimb)` gives the specks burning on
+  a body or a limb cut from one, or null (`Specks`, `gore/phosphorus.ts`): `count`, then for each, biggest first,
+  `bone[i]` (the rig bone), `at[3i..3i+2]` (the point on the skin in that bone's own space, metres: world =
+  `char.bones[bone[i]].matrixWorld` applied to it, as `FireField.speckAt` does), `out[3i..]` (the way out of the skin
+  there, bone space), `size[i]` (its radius, metres) and `delay[i]` (seconds after he caught that it caught). Take the
+  first 4 for the shader's burn points; they hold still on the body, so set them once when `specks` first answers, and
+  again only if `count` changes (a limb came off). Without the fire entry (a body gore no longer has), the same specks come
+  from `specksFor(uid, rigInfo(char.rig), makeSpecks(), bone => !char.isHidden(bone))`. Eat quickly: the owner asked for
+  holes to the bone round each speck; the burn rules have the body dead in 3.5 s.
+- **Tests:** `src/enemies/phosphorus.test.ts` (each source marks it; not rolled out; cooks through in 1.5 s and dead by
+  3.5 s whatever the build; the reaction for men only, napalm the hunched man; the bit and the postures cross; the switch),
+  `src/gore/phosphorus.test.ts` (specks from the id, the same every time, on the skin; the look; corpse and cut limb; the
+  caps; the switch), `src/frame/shoulders/mortar.test.ts` (the mortar marks it). Pictures: `tools/scripts/wp-burn.mjs`.
 
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
 

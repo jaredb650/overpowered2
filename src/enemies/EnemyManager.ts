@@ -19,6 +19,7 @@ import { PlateDebris, plateGeometry, plateMaterial, type Plate, type PlateSpec }
 import { shout } from './attacks';
 import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour } from './brain';
 import { fearsFire } from './behaviours';
+import { cooksThrough, PHOS_BURN_THROUGH_SECONDS, PHOS_COLLAPSE_SECONDS, PHOS_STAGGER, searedPosture, searedReacts, wpBurning } from './phosphorus';
 import { updateContact } from './contact';
 import { archetypeById } from '../characters/archetypes';
 import { ENEMIES, waveScale, type Footfall } from './data';
@@ -109,6 +110,8 @@ export interface ReplicaView {
   /** Legs it can stand on, 0-2. */
   legs: number;
   rising: boolean;
+  /** It burns with white phosphorus, by the host's word (enemies/phosphorus.ts). */
+  phosphorus?: boolean;
 }
 
 /** A guest's copy stays frozen or burning this long past the host's last word of it, seconds. */
@@ -698,7 +701,7 @@ export class EnemyManager implements EnemySystem {
 
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
-    } else if (e.burnCollapseAt > 0) {
+    } else if (this.seared(e) || e.burnCollapseAt > 0) {
       updateMovement(e, w, dt, this.alive);
       updateContact(e, w);
       if (e.downed) return;
@@ -889,6 +892,9 @@ export class EnemyManager implements EnemySystem {
     if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
     if (DevFlags.fireRules) {
       if (e.stickyBurn > 0) e.stickyBurn = Math.max(0, e.stickyBurn - dt);
+      // White phosphorus sticks for as long as it burns: nothing puts it out (enemies/phosphorus.ts).
+      const wp = wpBurning(e);
+      if (wp) e.stickyBurn = Math.max(e.stickyBurn, e.burning);
       if (e.burnCollapseAt > 0) {
         if (this.w.now >= e.burnCollapseAt) {
           this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', Math.max(e.health, e.maxHealth) * 3));
@@ -897,17 +903,20 @@ export class EnemyManager implements EnemySystem {
         this.burnLook(e, dt, skin);
         return;
       }
-      if (!e.def.fireproof && !e.def.machine && !e.isBoss && e.id !== 'juggernaut') {
+      if (cooksThrough(e)) {
         const { scale, bulk } = archetypeById(e.char.archetype).proportions;
-        const duration = e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
+        const duration = wp ? PHOS_BURN_THROUGH_SECONDS : e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
         e.burnCooked += Math.min(dt, e.burning) / duration;
         markBurnt(e, e.burnCooked, e.burnHeld);
         if (e.burnCooked >= 1) {
-          e.burnCollapseAt = this.w.now + BURN_COLLAPSE_SECONDS;
-          e.burning = Math.max(e.burning, BURN_COLLAPSE_SECONDS);
+          const collapse = wp ? PHOS_COLLAPSE_SECONDS : BURN_COLLAPSE_SECONDS;
+          e.burnCollapseAt = this.w.now + collapse;
+          e.burning = Math.max(e.burning, collapse);
           e.mode = 'hold';
           finishAttack(e, this.w, true);
-          if (!this.outpost?.wounds.burnMortal(e, e.burnCollapseAt) && !e.downed) this.model.stagger(e, BURN_COLLAPSE_SECONDS);
+          // Caught by white phosphorus, a man goes to his knees clawing (`burnPose`), not through the stumbling act.
+          if (wp && searedReacts(e)) return;
+          if (!this.outpost?.wounds.burnMortal(e, e.burnCollapseAt) && !e.downed) this.model.stagger(e, collapse);
           return;
         }
       }
@@ -954,7 +963,7 @@ export class EnemyManager implements EnemySystem {
     if (fire) {
       // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
       // and gore counts its own seconds alight instead).
-      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked);
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -980,8 +989,41 @@ export class EnemyManager implements EnemySystem {
     if (!anim.setPosture) return;
     const now = anim.posture?.name;
     if (e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
-      if (now !== 'burning' && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture('burning');
-    } else if (now === 'burning') anim.setPosture('stand');
+      // Caught by white phosphorus he claws at himself, on his feet and then on his knees (enemies/phosphorus.ts).
+      const want = searedReacts(e) ? searedPosture(e) : 'burning';
+      if (now !== want && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture(want);
+    } else if (now === 'burning' || now === 'seared' || now === 'searedKneel') anim.setPosture('stand');
+  }
+
+  /**
+   * A man caught by white phosphorus (enemies/phosphorus.ts `searedReacts`): his orders stop. He stops dead where it caught
+   * him, drops what he was doing, and lurches now and then on the spot while he claws at himself (the posture is
+   * `burnPose`'s), until he burns through and goes to his knees, and down. True while it holds him. If it runs out first
+   * (a body the rules do not cook), his orders take him back at once.
+   */
+  private seared(e: Enemy): boolean {
+    if (!searedReacts(e) || e.downed) {
+      if (e.searedAt > 0) {
+        e.searedAt = 0;
+        e.thinkAt = 0;
+      }
+      return false;
+    }
+    const w = this.w;
+    if (e.searedAt === 0) {
+      e.searedAt = w.now;
+      e.searedLurch = w.now + rand(0.1, 0.3);
+      e.mode = 'hold';
+      e.face = 'lock';
+      if (e.attack) finishAttack(e, w, true);
+    }
+    if (e.burnCollapseAt === 0 && w.now >= e.searedLurch && !isGuest(this.ctx)) {
+      e.searedLurch = w.now + rand(PHOS_STAGGER[0], PHOS_STAGGER[1]);
+      const a = rand(0, TAU);
+      _a.set(Math.sin(a), 0, Math.cos(a));
+      this.model.stagger(e, 0.35, _a, 0.25, B.chest, 0.7);
+    }
+    return true;
   }
 
   /** Its fire is out, or it is dead and the fire is its corpse's (gore's) from here. */
@@ -1443,6 +1485,8 @@ export class EnemyManager implements EnemySystem {
     e.frozen = view.frozen ? Math.max(e.frozen, REPLICA_STATUS_HOLD) : Math.max(0, e.frozen - dt);
     skin.setFrost(Math.max(view.frost, clamp(e.frozen * 2)));
     e.burning = view.burning ? Math.max(e.burning, REPLICA_STATUS_HOLD) : Math.max(0, e.burning - dt);
+    // What it burns with is the host's to say when it is white phosphorus: its specks and its sparks are drawn from it.
+    if (view.burning && view.phosphorus) e.burnKind = 'wp';
     if (e.burning > 0) {
       // A guest's copy has no `burnCooked`: its own seconds on fire mark it burnt (enemies/burnt.ts).
       e.burnHeld += dt;

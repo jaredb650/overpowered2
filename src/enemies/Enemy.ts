@@ -69,6 +69,12 @@ export class Enemy implements EnemyInstance {
   burnt = false;
   /** Seconds on fire, on a co-op guest's copy, which has no `burnCooked`: what marks him burnt there (enemies/burnt.ts). */
   burnHeld = 0;
+  /**
+   * Caught by white phosphorus (enemies/phosphorus.ts): the world time his reaction began (0: none), and when he next
+   * lurches while it holds him on his feet.
+   */
+  searedAt = 0;
+  searedLurch = 0;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -304,6 +310,7 @@ export class Enemy implements EnemyInstance {
     this.burnKind = 'fire';
     this.burnt = false;
     this.burnHeld = 0;
+    this.searedAt = this.searedLurch = 0;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;

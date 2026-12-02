@@ -12,6 +12,7 @@ import { CG, type Ctx, type DamageInfo, type RayHit } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import { closestOnSegment } from './geometry';
+import { cloudBites, type PhosFacts } from '../enemies/phosphorus';
 
 export const WP = {
   /** Cloud diameter across, metres. */
@@ -294,7 +295,9 @@ export class WpCloud {
 
       enemies.afflict?.(e, 'burn', WP.burnSeconds, 'sticky');
       e.burnKind = 'wp';
-      if (typeof enemies.applyDamage === 'function') {
+      // Its own bite only on what the burn will not cook through (enemies/phosphorus.ts): on a man it would kill him in a
+      // second, before the burn has him on his knees.
+      if (typeof enemies.applyDamage === 'function' && cloudBites(e as EnemyInstance & { def?: PhosFacts['def'] })) {
         _dmg.amount = WP.tickDamage;
         _dmg.source = c.source;
         _dmg.point.copy(_closest);

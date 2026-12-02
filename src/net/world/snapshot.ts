@@ -23,7 +23,7 @@
  * for `FULL_TICKS` after anything in it changes, and at least every `KEY_EVERY` ticks.
  *
  * | 0 | u32 | uid |
- * | 4 | u8 | bits: 1 full, 2|4 tier (0 near, 1 far, 2 far and thinned), 8|16 legs it can stand on (0-2), 32 getting up, 64 aiming at its target |
+ * | 4 | u8 | bits: 1 full, 2|4 tier (0 near, 1 far, 2 far and thinned), 8|16 legs it can stand on (0-2), 32 getting up, 64 aiming at its target, 128 burning with white phosphorus (`PHOSPHORUS`) |
  * | 5 | u8 | flags: 1 airborne, 2 downed, 4 frozen, 8 burning, 16 shield, 32 ward, 64 boss entry, 128 can be cuffed |
  * | 6 | u8 | state: 1|2 coarse animation (0 move, 1 windup, 2 attack, 3 stagger), 4|8 the slot of the player it is after |
  * | 7 | 3 x f32 | feet position |
@@ -90,12 +90,17 @@ export const CHUNK_RECORDS = Math.floor((CHUNK_BYTES - HEADER_BYTES) / MOTION_BY
 
 /** A man's posture (characters/animation/postures.ts), so a guest sees him with his hands up, cuffed, cowering or in cover. */
 export const POSTURES = ['stand', 'crouch', 'cover', 'peek', 'leanLeft', 'leanRight', 'handsUp', 'kneel', 'cower', 'flee', 'drag', 'revive', 'downed',
-  'hunched', 'pistol', 'cuffed', 'bound', 'fumble', 'temple', 'burning'] as const;
+  'hunched', 'pistol', 'cuffed', 'bound', 'fumble', 'temple', 'burning', 'seared', 'searedKneel'] as const;
 export type PostureId = typeof POSTURES[number];
 /** Flag bits. */
 export const AIRBORNE = 1, DOWNED = 2, FROZEN = 4, BURNING = 8, SHIELD = 16, WARD = 32, BOSS_ENTRY = 64;
 /** Flag bit: he has surrendered and can be cuffed (Endless Humans). */
 export const CAPTURABLE = 128;
+/**
+ * He burns with white phosphorus (gore overhaul 2, stage 3c; enemies/phosphorus.ts). The flags byte is full, so this one
+ * crosses as the top bit of the record's `bits` byte; both ends hold it in `flags` as the ninth bit.
+ */
+export const PHOSPHORUS = 256;
 export const WAVE_PHASES: readonly WavePhase[] = ['intermission', 'spawning', 'clearing', 'boss'];
 
 /** One enemy's record, as numbers. Both ends keep one and reuse it: nothing is made per enemy. */
@@ -173,7 +178,7 @@ export class ChunkWriter {
   add(e: WireEnemy): void {
     const v = this.view, o = this.at;
     v.setUint32(o, e.uid, true);
-    v.setUint8(o + 4, (e.full ? 1 : 0) | (e.tier & 3) << 1 | (e.legs & 3) << 3 | (e.rising ? 32 : 0) | (e.aiming ? 64 : 0));
+    v.setUint8(o + 4, (e.full ? 1 : 0) | (e.tier & 3) << 1 | (e.legs & 3) << 3 | (e.rising ? 32 : 0) | (e.aiming ? 64 : 0) | (e.flags & PHOSPHORUS ? 128 : 0));
     v.setUint8(o + 5, e.flags & 255);
     v.setUint8(o + 6, (e.animation & 3) | (e.target & 3) << 2);
     // Whatever the game holds, what goes out can be read: one enemy with a broken number (a `NaN` health, a fall past the
@@ -299,7 +304,7 @@ export class ChunkReader {
     e.uid = v.getUint32(o, true);
     const bits = v.getUint8(o + 4);
     e.full = (bits & 1) !== 0; e.tier = bits >> 1 & 3; e.legs = Math.min(2, bits >> 3 & 3); e.rising = (bits & 32) !== 0; e.aiming = (bits & 64) !== 0;
-    e.flags = v.getUint8(o + 5);
+    e.flags = v.getUint8(o + 5) | (bits & 128 ? PHOSPHORUS : 0);
     const state = v.getUint8(o + 6);
     e.animation = state & 3; e.target = state >> 2 & 3;
     e.x = v.getFloat32(o + 7, true); e.y = v.getFloat32(o + 11, true); e.z = v.getFloat32(o + 15, true);

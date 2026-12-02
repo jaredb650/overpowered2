@@ -333,6 +333,9 @@ describe('Mortar Rack munitions (HE, WP, Cluster) and co-op', () => {
     expect(h.smokes.some(s => s.color === 0xf4f6f8)).toBe(true);
     expect(h.burned.some(b => b.uid === 1)).toBe(true);
     expect(h.burned.some(b => b.uid === 2)).toBe(false);
+    // What it burns him with is white phosphorus (enemies/phosphorus.ts): its own burn, not napalm's.
+    expect(inside.burnKind).toBe('wp');
+    expect(outside.burnKind).toBeUndefined();
 
     // Step another 13.5 s (total > 14 s): WP patch expires cleanly.
     for (let i = 0; i < Math.round(13.5 / DT); i++) {

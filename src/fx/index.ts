@@ -27,6 +27,7 @@ import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { fireGlow, fireSpit, flameLick, smokeWisp } from './recipes/fire';
 import { ashFlakes } from './recipes/ash';
+import { phosSmoke, phosSpeck, phosSpit } from './recipes/phosphorus';
 
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
@@ -335,6 +336,18 @@ class Fx implements FxSystem {
 
   ashFlakes(position: THREE.Vector3, size: number, heat: number): void {
     ashFlakes(this.core, position.x, position.y, position.z, size, heat);
+  }
+
+  phosSpeck(position: THREE.Vector3, size: number, heat: number, life: number): void {
+    phosSpeck(this.core, position.x, position.y, position.z, size, heat, life);
+  }
+
+  phosSpit(position: THREE.Vector3, out: THREE.Vector3, count: number, floor = -1e6): void {
+    phosSpit(this.core, position.x, position.y, position.z, out.x, out.y, out.z, count, floor);
+  }
+
+  phosSmoke(position: THREE.Vector3, size: number): void {
+    phosSmoke(this.core, position.x, position.y, position.z, size);
   }
 
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */

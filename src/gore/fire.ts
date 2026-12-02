@@ -18,6 +18,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import type { RigDef } from '../characters/rig';
 import type { Rag } from './rag';
 import { CAP_STRIDE, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
+import { keepSpecks, makeSpecks, MAX_SPECKS, phosRate, phosSparks, phosSpecksDrawn, PhosTuning, specksFor, type Specks } from './phosphorus';
 
 export const FireTuning = {
   /** Bodies and limbs alight or smouldering at once. A new fire past it takes the place of the coldest. */
@@ -241,6 +242,20 @@ class Fire {
   ember = -1;
   /** What it burns with, for its sound: the living body's, handed on to its corpse and its pieces. */
   kind: BurnKind = 'fire';
+  /**
+   * White phosphorus (stage 3c; phosphorus.ts): it burns as specks stuck to it, not as flames. Its specks (none on a
+   * rigid piece, which spits from anywhere on itself), the world time it caught, what each speck owes of dots and sparks,
+   * its place among the bodies burning with it (nearest 0), and the floor its sparks bounce on.
+   */
+  phos = false;
+  readonly specks: Specks = makeSpecks();
+  phosAt = 0;
+  readonly dotAcc = new Float32Array(MAX_SPECKS);
+  readonly spitAcc = new Float32Array(MAX_SPECKS);
+  phosSmokeAcc = 0;
+  phosRank = 0;
+  floorY = -1e6;
+  nextFloor = 0;
 }
 
 const _p = new THREE.Vector3();
@@ -249,6 +264,7 @@ const _down = new THREE.Vector3(0, -1, 0);
 const _up = new THREE.Vector3(0, 1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const LIGHT = 0xff7a30;
+const _n = new THREE.Vector3();
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _plan = { amount: 0, seconds: 1 };
 const _rv = new THREE.Vector3();
@@ -304,6 +320,8 @@ export class FireField {
   private readonly by = new Map<Burnable, Fire>();
   /** Licks drawn in the last frame, for the checks. */
   licks = 0;
+  /** White phosphorus sparks thrown in the last frame, for the checks. */
+  sparks = 0;
   /** Which of an entry's capsules `pointOn` last chose. */
   private lastCap = 0;
   /** Reusable scratch array for sorting active flaming fires by distance without allocation. */
@@ -451,19 +469,25 @@ export class FireField {
   /**
    * A living body is alight this frame. Call it every frame it burns. `kind` is what it burns with, for its sound.
    * `cooked` is the fire rules' share of it burnt through (EnemyManager `burnCooked`), which sets how hard it curls if it
-   * dies; leave it out and its own seconds alight stand for it.
+   * dies; leave it out and its own seconds alight stand for it. `seed` (the enemy's uid) places a white phosphorus burn's
+   * specks, so every screen puts them in the same places (phosphorus.ts); without one they fall anywhere.
    */
-  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number): void {
+  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number, seed?: number): void {
     if (!DevFlags.fire) return;
     let f = this.by.get(char) ?? null;
     if (!f) {
       f = this.take(char, char, char.rig, fireproof);
       if (!f) return;
-      // Lit by something with no point of its own (a patch he stood in, the man beside him): it catches somewhere on him.
-      // A flame that struck him has already said where (`setBurnOrigin` keeps the first).
+      if (kind === 'wp') this.phosphorus(f, seed);
+      // Lit by something with no point of its own (a patch he stood in, the man beside him): it catches somewhere on him,
+      // and white phosphorus where its biggest speck is. A flame that struck him has already said where (`setBurnOrigin`
+      // keeps the first).
       if (f.capCount > 0 && char.setBurnOrigin) {
-        this.pointOn(f, _p);
-        char.setBurnOrigin(f.info!.capBone[f.caps[this.lastCap]!]!, _p);
+        if (f.phos && f.specks.count > 0) char.setBurnOrigin(f.specks.bone[0]!, this.speckAt(f, 0, _p, null));
+        else {
+          this.pointOn(f, _p);
+          char.setBurnOrigin(f.info!.capBone[f.caps[this.lastCap]!]!, _p);
+        }
       }
     } else if (f.phase !== Phase.Alive) {
       // Lit again while it smoked.
@@ -472,6 +496,9 @@ export class FireField {
     }
     f.fedAt = this.ctx.time.elapsed;
     if (kind) f.kind = kind;
+    if (kind === 'wp') {
+      if (!f.phos) this.phosphorus(f, seed);
+    } else if (kind) f.phos = false;
     if (cooked !== undefined && cooked > f.cooked) f.cooked = cooked;
   }
 
@@ -495,6 +522,16 @@ export class FireField {
     if (!from) return;
     this.measure(from, null);
     const f = this.take(piece, null, char.rig, from.fireproof, onPiece);
+    if (from.phos) {
+      // Its specks go with what they were stuck to: the limb's are off the body, and the body's are what is left on it.
+      if (f) {
+        keepSpecks(from.specks, f.specks, bone => onPiece[bone] === 1);
+        f.phos = true;
+        f.phosAt = from.phosAt;
+      }
+      const body = char as CharacterInstance & { isHidden?(bone: number): boolean };
+      keepSpecks(from.specks, from.specks, bone => body.isHidden?.(bone) !== true && onPiece[bone] !== 1);
+    }
     if (!f) return;
     f.heat = from.heat;
     f.kind = from.kind;
@@ -521,6 +558,9 @@ export class FireField {
     if (!f) return;
     f.heat = from.heat;
     f.kind = from.kind;
+    // White phosphorus on a piece spits from anywhere on it: it has no bones for specks.
+    f.phos = from.phos;
+    f.phosAt = from.phosAt;
     f.amount *= share;
     if (from.phase === Phase.Smoulder) {
       f.phase = Phase.Smoulder;
@@ -581,6 +621,35 @@ export class FireField {
     f.flesh = char.rig.bones[6]?.name === 'foreArmL' && !MACHINES.has(char.archetype);
     f.ember = -1;
     this.measure(f, null);
+  }
+
+  /**
+   * The white phosphorus specks burning on a body or a limb cut from one, or null if it is not burning with it (stage 3c;
+   * phosphorus.ts `Specks`): for each, the rig bone it is stuck to and the point in that bone's space, biggest first. The
+   * same on every screen. The skin's burn holes (stage 3a) read these; see docs/notes/gore.md, "White phosphorus".
+   */
+  specks(source: CharacterInstance | SeveredLimb): Specks | null {
+    const f = this.by.get(source);
+    return f?.phos && f.specks.count > 0 ? f.specks : null;
+  }
+
+  /** It burns with white phosphorus from now: its specks are placed from `seed`, on what is left of it. */
+  private phosphorus(f: Fire, seed: number | undefined): void {
+    if (!DevFlags.phosphorus || f.fireproof) return;
+    f.phos = true;
+    f.phosAt = this.ctx.time.elapsed;
+    f.specks.count = 0;
+    if (!f.info || !f.body) return;
+    const body = f.body as CharacterInstance & { isHidden?(bone: number): boolean };
+    specksFor(seed ?? Math.floor(Math.random() * 0x7fffffff), f.info, f.specks, bone => body.isHidden?.(bone) !== true);
+  }
+
+  /** Speck `i` of a fire, in the world, and the way out of the skin there into `out` if given. */
+  private speckAt(f: Fire, i: number, at: THREE.Vector3, out: THREE.Vector3 | null): THREE.Vector3 {
+    const m = (f.source as Skinned).bones[f.specks.bone[i]!]!.matrixWorld;
+    at.fromArray(f.specks.at, i * 3).applyMatrix4(m);
+    if (out) out.fromArray(f.specks.out, i * 3).transformDirection(m);
+    return at;
   }
 
   /** The body, limb or piece is gone from the world, or is somebody else's now. */
@@ -683,6 +752,17 @@ export class FireField {
     f.nextScorch = now + 0.7;
     f.ember = -1;
     f.kind = 'fire';
+    f.phos = false;
+    f.specks.count = 0;
+    f.phosAt = now;
+    f.phosSmokeAcc = Math.random();
+    f.phosRank = 0;
+    f.floorY = -1e6;
+    f.nextFloor = 0;
+    for (let i = 0; i < MAX_SPECKS; i++) {
+      f.dotAcc[i] = Math.random();
+      f.spitAcc[i] = Math.random();
+    }
     this.measure(f, only);
     this.by.set(source, f);
     return f;
@@ -906,7 +986,8 @@ export class FireField {
         this.setEmber(f, skin, 0.6 * (1 - k) ** 3);
         f.heat = 0;
       } else {
-        this.setEmber(f, skin, 1);
+        // White phosphorus burns in points, not in every crack: the char glows dull between the specks.
+        this.setEmber(f, skin, f.phos ? PhosTuning.ember : 1);
       }
       if (f.capCount === 0) continue;
       if (f.piece) {
@@ -939,11 +1020,19 @@ export class FireField {
     }
     if (flamingList.length > 1) flamingList.sort((a, b) => a.dist2 - b.dist2);
     let rank = 0;
+    // White phosphorus has its own ranking and its own budget, of sparks (phosphorus.ts): the nearest few at the full rate.
+    let phosRank = 0;
+    let sparksAsked = 0;
+    const P = PhosTuning;
     for (let i = 0; i < flamingList.length; i++) {
       const f = flamingList[i]!;
       if (i > 0 && f.dist2 > flamingList[i - 1]!.dist2) rank = i;
       f.near = rank < t.near;
-      all += t.rate * f.heat * f.amount * (f.near ? 1 : t.farRate);
+      all += t.rate * f.heat * f.amount * (f.near ? 1 : t.farRate) * (f.phos ? P.flames : 1);
+      if (f.phos) {
+        f.phosRank = phosRank++;
+        sparksAsked += phosSparks(f.phosRank, Math.max(f.specks.count, 3), f.heat);
+      }
       // The nearest few burning corpses draw up; one further off, or done, is left to lie and freeze as any body does.
       if (!DevFlags.boxer) {
         const draws = f.phase === Phase.Corpse && f.curl > 0 && (now - f.since) / f.lasts < t.curlBy + t.curlHold && rank < t.curls && DevFlags.fire;
@@ -951,11 +1040,18 @@ export class FireField {
         if (draws) this.drawUp(f);
       }
       if (rank < t.lights && now >= f.nextLight) {
-        const gap = rand(0.11, 0.2);
-        f.nextLight = now + gap;
         const size = Math.sqrt(f.amount);
         _p.copy(f.at).addScaledVector(_up, 0.35 * f.scale);
-        render.lights.flash(_p, LIGHT, rand(t.light[0], t.light[1]) * f.heat * size, t.lightRadius * (0.6 + 0.4 * size), gap);
+        if (f.phos) {
+          // White phosphorus: a cold white light that flickers fast, the specks' and not a fire's.
+          const gap = rand(P.flicker[0], P.flicker[1]);
+          f.nextLight = now + gap;
+          render.lights.flash(_p, P.lightColor, rand(P.light[0], P.light[1]) * f.heat * size, P.lightRadius * (0.6 + 0.4 * size), gap);
+        } else {
+          const gap = rand(0.11, 0.2);
+          f.nextLight = now + gap;
+          render.lights.flash(_p, LIGHT, rand(t.light[0], t.light[1]) * f.heat * size, t.lightRadius * (0.6 + 0.4 * size), gap);
+        }
       }
       if (rank < t.shimmers && f.heat > 0.4 && now >= f.nextShimmer) {
         f.nextShimmer = now + 0.45;
@@ -964,13 +1060,16 @@ export class FireField {
       }
     }
     const thin = all > t.budget ? t.budget / all : 1;
+    const sparkThin = sparksAsked > P.budget ? P.budget / sparksAsked : 1;
+    this.sparks = 0;
     if (DevFlags.boxer && DevFlags.fire) this.chooseCurls(now, dt);
 
     for (const f of this.fires) {
       if (!f.live || f.capCount === 0) continue;
       const near = f.near;
       const share = f.amount;
-      if (f.heat > 0) {
+      if (f.heat > 0 && f.phos) this.burnPhos(f, dt, now, thin, sparkThin);
+      else if (f.heat > 0) {
         f.acc += dt * t.rate * f.heat * share * (near ? 1 : t.farRate) * thin;
         while (f.acc >= 1) {
           f.acc -= 1;
@@ -1012,6 +1111,80 @@ export class FireField {
     }
   }
 
+  /**
+   * One frame of white phosphorus burning on `f` (phosphorus.ts): a white-hot dot at each speck that has caught, the short
+   * white sparks it spits out of the skin, thick white smoke rolling up off it, and a few small flames where the clothes
+   * catch. The nearest `full` at the full rate, the rest thinner and only their biggest specks; `sparkThin` holds every
+   * body's sparks to the budget, `thin` its flames to the fire's.
+   */
+  private burnPhos(f: Fire, dt: number, now: number, thin: number, sparkThin: number): void {
+    const P = PhosTuning;
+    const fx = this.ctx.fx;
+    const heat = f.heat;
+    const rate = phosRate(f.phosRank);
+    f.acc += dt * FireTuning.rate * P.flames * heat * f.amount * rate * thin;
+    while (f.acc >= 1) {
+      f.acc -= 1;
+      const r = this.pointOn(f, _p);
+      fx.flameLick?.(_p, (0.2 + r * 1.55) * P.flameSize * (0.75 + 0.25 * heat), heat);
+      this.licks++;
+    }
+    // What its sparks bounce on, looked for now and then.
+    if (now >= f.nextFloor) {
+      f.nextFloor = now + 0.5;
+      const y = this.floorUnder(f.at);
+      f.floorY = Number.isFinite(y) ? y : -1e6;
+    }
+    const s = f.specks;
+    const n = phosSpecksDrawn(f.phosRank, s.count);
+    const since = now - f.phosAt;
+    let lit = 0;
+    if (s.count === 0) {
+      // A piece: it spits from anywhere on itself.
+      f.spitAcc[0] = f.spitAcc[0]! + dt * P.spit * 3 * heat * rate * sparkThin;
+      while (f.spitAcc[0]! >= 1) {
+        f.spitAcc[0] = f.spitAcc[0]! - 1;
+        this.pointOn(f, _p);
+        fx.phosSpit?.(_p, _up, 2, f.floorY);
+        this.sparks += 2;
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        if (since < s.delay[i]!) continue;
+        lit++;
+        this.speckAt(f, i, _p, _n);
+        const size = s.size[i]! * f.scale;
+        // Stood just off the skin, or the skin hides it.
+        _p.addScaledVector(_n, P.lift * f.scale);
+        f.dotAcc[i] = f.dotAcc[i]! + dt * P.dot;
+        while (f.dotAcc[i]! >= 1) {
+          f.dotAcc[i] = f.dotAcc[i]! - 1;
+          fx.phosSpeck?.(_p, size, heat, rand(P.dotLife[0], P.dotLife[1]));
+        }
+        f.spitAcc[i] = f.spitAcc[i]! + dt * P.spit * heat * rate * sparkThin;
+        while (f.spitAcc[i]! >= 1) {
+          f.spitAcc[i] = f.spitAcc[i]! - 1;
+          const count = P.sparks[0] + Math.floor(Math.random() * (P.sparks[1] - P.sparks[0] + 1));
+          fx.phosSpit?.(_p, _n, count, f.floorY);
+          this.sparks += count;
+        }
+      }
+    }
+    // Thick white smoke, off the specks that burn (or anywhere on a piece).
+    f.phosSmokeAcc += dt * P.smoke * heat * Math.max(f.amount, 0.3) * rate;
+    while (f.phosSmokeAcc >= 1) {
+      f.phosSmokeAcc -= 1;
+      if (lit > 0) {
+        // A speck that has caught: the biggest always has.
+        let i = Math.floor(Math.random() * n);
+        if (since < s.delay[i]!) i = 0;
+        this.speckAt(f, i, _p, null);
+        _p.y += 0.05;
+      } else this.pointOn(f, _p);
+      fx.phosSmoke?.(_p, rand(0.09, 0.16) * f.scale);
+    }
+  }
+
   private floorUnder(at: THREE.Vector3): number {
     return this.ctx.physics.raycastInto(_o.set(at.x, at.y + 0.3, at.z), _down, 2, CG.World, _hit) ? _hit.point.y : -Infinity;
   }
@@ -1035,14 +1208,18 @@ export class FireField {
     for (const f of this.fires) if (f.live) this.drop(f);
   }
 
-  stats(): { alight: number; smouldering: number; licks: number } {
+  stats(): { alight: number; smouldering: number; licks: number; phos: number; sparks: number } {
     let alight = 0;
     let smouldering = 0;
+    let phos = 0;
     for (const f of this.fires) {
       if (!f.live) continue;
       if (f.phase === Phase.Smoulder) smouldering++;
-      else alight++;
+      else {
+        alight++;
+        if (f.phos) phos++;
+      }
     }
-    return { alight, smouldering, licks: this.licks };
+    return { alight, smouldering, licks: this.licks, phos, sparks: this.sparks };
   }
 }

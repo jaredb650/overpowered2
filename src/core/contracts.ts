@@ -606,9 +606,10 @@ export interface GoreSystem extends GameSystem {
    * it burns: flames off the whole of it, a light, heat shimmer. `burnOn`: it died burning or by fire, called before the
    * body is handed over: the corpse burns on for seconds, blackening the rest of the way, then smoulders, and leaves soot
    * for blood; a limb or a piece thrown off by that death burns too. Optional so a stand-in need not have them.
-   * `cooked` is the fire rules' share of the living body burnt through, which sets how hard its corpse curls.
+   * `cooked` is the fire rules' share of the living body burnt through, which sets how hard its corpse curls. `seed` (the
+   * enemy's uid) places a white phosphorus burn's specks, the same on every screen (gore/phosphorus.ts).
    */
-  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number): void;
+  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number): void;
   burnOn?(char: CharacterInstance, fireproof?: boolean): void;
   /**
    * Starts or upgrades a 3-tier Overgrowth-style bleeding wound on a flesh humanoid (humans and husks; never machines):
@@ -791,6 +792,13 @@ export interface FxSystem extends GameSystem {
    * up and go. `size` 1 is a round's worth; `heat` 0..1 how hot the body still is (a few flakes glow while it is).
    */
   ashFlakes?(position: THREE.Vector3, size: number, heat: number): void;
+  /**
+   * White phosphorus burning on a body (gore/phosphorus.ts): a white-hot dot `size` metres in radius living `life` seconds;
+   * a spit of `count` short white sparks thrown out along `out` that bounce off `floor`; a puff of thick white smoke.
+   */
+  phosSpeck?(position: THREE.Vector3, size: number, heat: number, life: number): void;
+  phosSpit?(position: THREE.Vector3, out: THREE.Vector3, count: number, floor?: number): void;
+  phosSmoke?(position: THREE.Vector3, size: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------

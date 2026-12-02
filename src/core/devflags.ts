@@ -109,6 +109,13 @@ export const DevFlags = {
    */
   boxer: on('boxer'),
   /**
+   * White phosphorus burns as its own kind (gore overhaul 2, stage 3c; gore/phosphorus.ts, docs/notes/gore.md "White
+   * phosphorus"): burning specks stuck to the body spitting white sparks, thick white smoke and a cold white light, few
+   * flames; it cooks a body through in 1.5 s and cannot be put out; a man caught by it stops dead, claws at himself,
+   * staggers, goes to his knees and down. Off (`?wpburn=0`) is white phosphorus as napalm on a body, as before.
+   */
+  phosphorus: on('wpburn'),
+  /**
    * Gore overhaul 2, stage 4a (docs/notes/gore.md, "Still fighting on its muscles"): an enemy whose body gore has on its
    * feet on its muscles goes on thinking, moving, aiming and shooting, its body's strength says what it may do, and it stays
    * on its muscles for as long as it is loosened. Off (`?physai=0`) is before: on its muscles means out of the fight (the AI

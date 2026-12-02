@@ -24,7 +24,7 @@ import { HELMET } from '../../enemies/wounds/armour';
 import { capturable } from './capture';
 import type { WorldContext, WorldModule } from './context';
 import { HostClock, MotionBuffer, SendClock, motionSample, type MotionSample } from './motion';
-import { AIRBORNE, BOSS_ENTRY, BURNING, CAPTURABLE, CEILING_BYTES, ChunkReader, ChunkWriter, DOWNED, FALL_BACK_TICKS, FAR_EVERY, FAR_EVERY_TIGHT, FROZEN, FULL_TICKS, NEAR_HOLD_TICKS,
+import { AIRBORNE, BOSS_ENTRY, BURNING, CAPTURABLE, PHOSPHORUS, CEILING_BYTES, ChunkReader, ChunkWriter, DOWNED, FALL_BACK_TICKS, FAR_EVERY, FAR_EVERY_TIGHT, FROZEN, FULL_TICKS, NEAR_HOLD_TICKS,
   POSTURES, ROSTER_EVERY, SHIELD, TICK_MS, WARD, WAVE_PHASES, dueOn, intervalOf, keyOn, tierOf, unwrap, wireEnemy, type PostureId, type WireEnemy } from './snapshot';
 import type { Targeting } from './targeting';
 import { ENEMY_IDS, REGIONS } from './wire';
@@ -130,7 +130,7 @@ export class Replicas implements WorldModule {
   private lastFrame = 0;
   private readonly sample = motionSample();
   private readonly waiting: { uid: number; until: number; run: (enemy: Enemy) => void }[] = [];
-  private readonly view: ReplicaView = { frost: 0, frozen: false, burning: false, aiming: false, feet: null, eye: null, legs: 2, rising: false };
+  private readonly view: ReplicaView = { frost: 0, frozen: false, burning: false, aiming: false, feet: null, eye: null, legs: 2, rising: false, phosphorus: false };
   private readonly slotFeet = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private readonly slotEye = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private readonly slotKnown = [false, false, false, false];
@@ -334,6 +334,7 @@ export class Replicas implements WorldModule {
       view.frost = frozen ? Math.max(replica.frost, 0.5) : replica.frost < 0.02 ? 0 : replica.frost;
       view.frozen = frozen;
       view.burning = (flags & BURNING) !== 0;
+      view.phosphorus = (flags & PHOSPHORUS) !== 0;
       view.legs = state >> 4 & 3;
       view.rising = (state & 64) !== 0;
       const slot = state >> 2 & 3;
@@ -523,7 +524,8 @@ export class Replicas implements WorldModule {
     e.legs = enemy.maim.legs; e.rising = enemy.rising > 0;
     e.aiming = enemy.attack !== null || enemy.face === 'player';
     e.flags = (enemy.airborne ? AIRBORNE : 0) | (enemy.downed ? DOWNED : 0) | (enemy.frozen > 0 ? FROZEN : 0) | (enemy.burning > 0 ? BURNING : 0)
-      | (enemy.shield ? SHIELD : 0) | (enemy.ward > 0 ? WARD : 0) | (enemy.entrance === 'boss' ? BOSS_ENTRY : 0) | (capturable(enemy) ? CAPTURABLE : 0);
+      | (enemy.shield ? SHIELD : 0) | (enemy.ward > 0 ? WARD : 0) | (enemy.entrance === 'boss' ? BOSS_ENTRY : 0) | (capturable(enemy) ? CAPTURABLE : 0)
+      | ((enemy.burning > 0 || enemy.burnCollapseAt > 0) && enemy.burnKind === 'wp' ? PHOSPHORUS : 0);
     e.animation = enemy.attack ? enemy.attackPhase === 'windup' ? 1 : 2 : enemy.stagger > 0 ? 3 : 0;
     e.target = target;
     e.x = enemy.position.x; e.y = enemy.position.y; e.z = enemy.position.z; e.yaw = enemy.yaw;
