@@ -150,6 +150,7 @@ burnt and sliced bodies, WebRTC, the M1 cost of far bodies now drawing holes.
   - Any words still said are screamed in pain or terror over the radio: a new set of burn-only lines generated with
     Breeze TTS 2 in the soldiers' existing voices (`docs/notes/voices.md`). The script goes to the owner for an OK
     before anything is generated.
+    The script for approval: `docs/proposals/burn-lines-script.md` (36 lines, nothing generated).
   - The owner's 18 source files are WAV inside `.mp3` (40 kHz stereo, 3 to 7 s): trim the lead-in, level by measured
     loudness, credit in `docs/CREDITS.md`, list in `docs/notes/audio.md`. Co-op players hear them too.
   - **Done (lane S, with 3e), except the screamed words:** the burnt mark (`src/enemies/burnt.ts`: on fire, or `burnCooked`
