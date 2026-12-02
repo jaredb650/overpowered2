@@ -652,7 +652,9 @@ export class Defense {
       mortars: this.mortars.count,
       mortarsMax: this.mortars.max,
       implants: this.loadout && {
-        owned: this.loadout.owned, fitted: this.loadout.fitted, slots: this.loadout.slots, cleared: this.inBreak ? this.waves.wave : this.waves.wave - 1,
+        owned: this.loadout.owned, fitted: this.loadout.fitted, slots: this.loadout.streakSlots,
+        hardwareSlots: this.loadout.hardwareSlots, tiers: this.loadout.tiers,
+        cleared: this.inBreak ? this.waves.wave : this.waves.wave - 1,
       },
     };
   }
@@ -838,8 +840,10 @@ export class Defense {
         const l = this.loadout!;
         return l.fit(act.id, !l.fitted.has(act.id)) ? null : 'No free slot';
       }
+      case 'upgrade':
+        return this.loadout!.upgrade(act.id) ? null : 'Cannot upgrade';
       case 'slot':
-        return this.loadout!.openSlot() ? null : 'Every slot is open';
+        return this.loadout!.openSlot(act.family ?? 'streak') ? null : 'Every slot is open';
       case 'rebuild':
         this.shops[act.shop].restore();
         this.paint();

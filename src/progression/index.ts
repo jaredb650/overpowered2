@@ -31,7 +31,7 @@ import {
 
 const STYLE: ReadonlySet<EffectId> = new Set(STYLE_PERKS);
 import { FrostNova } from './frost';
-import { CAPS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, saveWorn, type ImplantId } from './implants';
+import { CAPS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, isStreakImplant, saveWorn, type ImplantId } from './implants';
 import { wearOnViewmodel } from '../characters/implants';
 import { ModelMaterials } from './modelkit';
 import { PerkRunner } from './perks';
@@ -458,7 +458,7 @@ class Progression implements ProgressionSystem {
     const { fitted } = this.loadout;
     for (const id of IMPLANT_ORDER) {
       const on = fitted.has(id);
-      if (id === 'jumpJet') continue;
+      if (!isStreakImplant(id)) continue;
       if (!on && this.perks.isActive(id) && IMPLANTS_ON) this.perks.stop(id);
       if (on && !this.wasFitted.has(id)) {
         if (id in this.windows) this.windows[id as keyof typeof this.windows].clear();

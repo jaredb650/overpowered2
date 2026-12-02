@@ -9,62 +9,121 @@ import { makeRange } from '../weapons/testkit';
 import { EFFECTS, STACK, implantColor, implantLabel } from './data';
 import { lockWave } from '../contracts/shop/data';
 import { FINAL_WAVE } from '../enemies/commander/adaptations';
-import { CAPS, CORE, DEFAULT_FITTED, IMPLANTS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, SLOT_WARES, rungShown } from './implants';
+import {
+  CAPS, CORE, DEFAULT_FITTED, DEFAULT_OWNED, HARDWARE_ORDER, HARDWARE_SLOT_WARES, HARDWARE_START_SLOTS,
+  IMPLANTS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, MAKERS, MAKER_ORDER, STREAK_ORDER, STREAK_SLOT_WARES,
+  STREAK_START_SLOTS, rungShown, upgradePrice, upgradeWave,
+} from './implants';
 import { implantCheat } from '../lab/implants';
 import { createProgression } from './index';
 import { PerkRunner } from './perks';
 
-describe('the loadout', () => {
-  it('starts on the default: Blood Thirst in the one open slot', () => {
+describe('the loadout (Implants v2)', () => {
+  it('starts on the default: Blood Thirst fitted, SLOWMO issued unfitted, 2 streak slots & 1 hardware slot', () => {
     const l = new Loadout();
     expect(IMPLANTS_ON).toBe(true);
     expect([...l.fitted]).toEqual([...DEFAULT_FITTED]);
+    expect([...l.owned]).toEqual([...DEFAULT_OWNED]);
     expect(l.fitted.has('bloodthirst')).toBe(true);
-    expect(l.slots).toBe(1);
-    expect(SLOT_WARES.map(s => [s.price, s.wave])).toEqual([[0, 0], [1500, 5], [3000, 12]]);
+    expect(l.owned.has('slowmo')).toBe(true);
+    expect(l.fitted.has('slowmo')).toBe(false);
+    expect(l.streakSlots).toBe(STREAK_START_SLOTS);
+    expect(l.hardwareSlots).toBe(HARDWARE_START_SLOTS);
+    expect(STREAK_SLOT_WARES.map(s => [s.price, s.wave])).toEqual([[0, 0], [0, 0], [1400, 4], [2600, 10]]);
+    expect(HARDWARE_SLOT_WARES.map(s => [s.price, s.wave])).toEqual([[0, 0], [1200, 3], [2200, 8], [3400, 14]]);
   });
 
-  it('holds one implant a class: a second of the class replaces the first', () => {
+  it('enforces exclusive groups (gun & dash) while allowing non-exclusive streaks to coexist', () => {
     const l = new Loadout();
-    l.openSlot();
-    l.openSlot();
+    l.openSlot('streak');
+    l.openSlot('streak');
     expect(l.replaces('berserk')).toBe('bloodthirst');
     expect(l.fit('berserk', true)).toBe(true);
     expect([...l.fitted]).toEqual(['berserk']);
     expect(l.fit('hellfire', true)).toBe(true);
     expect([...l.fitted]).toEqual(['hellfire']);
-    expect(l.fit('butcher', true) && l.fit('skyfall', true)).toBe(true);
-    expect(l.fit('chainStorm', true)).toBe(true);
-    expect(new Set(l.fitted)).toEqual(new Set(['hellfire', 'chainStorm', 'skyfall']));
-    const classes = [...l.fitted].map(id => IMPLANTS[id].class);
-    expect(new Set(classes).size).toBe(classes.length);
+    // Non-exclusive streaks fit alongside each other up to streakSlots (4).
+    expect(l.fit('butcher', true) && l.fit('skyfall', true) && l.fit('chainStorm', true)).toBe(true);
+    expect(new Set(l.fitted)).toEqual(new Set(['hellfire', 'butcher', 'skyfall', 'chainStorm']));
+    // Hardware dash group: longDash replaces heavyFrame (and vice versa).
+    expect(l.fit('longDash', true)).toBe(true);
+    expect(l.replaces('heavyFrame')).toBe('longDash');
+    expect(l.fit('heavyFrame', true)).toBe(true);
+    expect(l.fitted.has('longDash')).toBe(false);
+    expect(l.fitted.has('heavyFrame')).toBe(true);
   });
 
-  it('needs a free slot for a new class, and three slots at most', () => {
+  it('needs a free slot per family, up to 4 streak slots and 4 hardware slots', () => {
     const l = new Loadout();
-    expect(l.whyNotFit('butcher')).toBe('No free slot');
-    expect(l.fit('butcher', true)).toBe(false);
-    expect(l.fitted.has('butcher')).toBe(false);
-    // A replacement needs no free slot.
-    expect(l.fit('hellfire', true)).toBe(true);
-    expect(l.openSlot()).toBe(true);
+    // Starts with 2 streak slots (bloodthirst in 1, 1 free).
+    expect(l.whyNotFit('butcher')).toBeNull();
     expect(l.fit('butcher', true)).toBe(true);
-    expect(l.openSlot()).toBe(true);
-    expect(l.openSlot()).toBe(false);
-    expect(l.slots).toBe(3);
+    expect(l.whyNotFit('skyfall')).toBe('No free slot');
+    expect(l.fit('skyfall', true)).toBe(false);
+    // Replacement in gun exclusive group needs no free slot.
+    expect(l.fit('hellfire', true)).toBe(true);
+    expect(l.openSlot('streak')).toBe(true);
+    expect(l.fit('skyfall', true)).toBe(true);
+    expect(l.openSlot('streak')).toBe(true);
+    expect(l.openSlot('streak')).toBe(false);
+    expect(l.streakSlots).toBe(4);
     expect(l.fit('overdrive', true)).toBe(true);
-    expect(l.fitted.size).toBe(3);
+    expect([...l.fitted].filter(id => IMPLANTS[id].family === 'streak').length).toBe(4);
+    // Hardware slots are independent (starts at 1, opens up to 4).
+    expect(l.fit('jumpJet', true)).toBe(true);
+    expect(l.whyNotFit('blastBoots')).toBe('No free slot');
+    expect(l.openSlot('hardware')).toBe(true);
+    expect(l.fit('blastBoots', true)).toBe(true);
+    expect(l.openSlot('hardware')).toBe(true);
+    expect(l.openSlot('hardware')).toBe(true);
+    expect(l.openSlot('hardware')).toBe(false);
+    expect(l.hardwareSlots).toBe(4);
   });
 
-  it('allows the core always, an implant only fitted, and a capsule always', () => {
+  it('allows CORE always, Streak implants only when fitted (including SLOWMO), and capsules always', () => {
     const l = new Loadout();
     for (const id of CORE) expect(l.allows(id)).toBe(true);
     expect(l.allows('bloodthirst')).toBe(true);
     expect(l.allows('berserk')).toBe(false);
+    expect(l.allows('slowmo')).toBe(false);
     expect(l.allows('quad')).toBe(true);
+    l.fit('slowmo', true);
+    expect(l.allows('slowmo')).toBe(true);
     l.fit('bloodthirst', false);
     expect(l.allows('bloodthirst')).toBe(false);
-    expect(l.allows('slowmo')).toBe(true);
+  });
+
+  it('upgrades owned Streak implants to Mk II and Mk III and resets tiers on reset', () => {
+    const l = new Loadout();
+    expect(l.tierOf('bloodthirst')).toBe(1);
+    expect(upgradePrice('bloodthirst', 2)).toBeGreaterThan(0);
+    expect(upgradeWave('bloodthirst', 3)).toBeLessThanOrEqual(FINAL_WAVE - 1);
+    expect(l.upgrade('bloodthirst')).toBe(2);
+    expect(l.tierOf('bloodthirst')).toBe(2);
+    expect(l.upgrade('bloodthirst')).toBe(3);
+    expect(l.tierOf('bloodthirst')).toBe(3);
+    expect(l.upgrade('bloodthirst')).toBeNull();
+    l.reset();
+    expect(l.tierOf('bloodthirst')).toBe(1);
+  });
+
+  it('lands every implant and slot unlock by wave 9 in Endless Humans and gives every item lore', () => {
+    expect(STREAK_ORDER.length).toBe(20);
+    expect(HARDWARE_ORDER.length).toBe(18);
+    expect(MAKER_ORDER.length).toBe(9);
+    for (const id of IMPLANT_ORDER) {
+      const d = IMPLANTS[id];
+      expect(lockWave('outpost', d.wave), id).toBeLessThanOrEqual(FINAL_WAVE - 1);
+      expect(d.lore.length, id).toBeGreaterThan(20);
+      if (d.maker) expect(MAKERS[d.maker]).toBeDefined();
+      if (d.offLabel) {
+        expect(d.maker).toBeNull();
+        expect(d.costNote).toBeTruthy();
+      }
+    }
+    for (const w of [...STREAK_SLOT_WARES, ...HARDWARE_SLOT_WARES]) {
+      expect(lockWave('outpost', w.wave)).toBeLessThanOrEqual(FINAL_WAVE - 1);
+    }
   });
 
   it('shows Berserk and Chain Storm on the combo ladder only when fitted', () => {
@@ -78,7 +137,7 @@ describe('the loadout', () => {
     expect(rungShown('Berserk')).toBe(false);
   });
 
-  it('lets the cheat panel grant, and fit past the slots but not past the class rule', () => {
+  it('lets the cheat panel grant, fit past slots, and upgrade Mk tiers', () => {
     const l = new Loadout();
     implantCheat(l, 'chainStorm', 'grant');
     expect(l.owned.has('chainStorm')).toBe(true);
@@ -87,19 +146,24 @@ describe('the loadout', () => {
     implantCheat(l, 'overdrive', 'fit');
     implantCheat(l, 'berserk', 'fit');
     expect(new Set(l.fitted)).toEqual(new Set(['chainStorm', 'overdrive', 'berserk']));
+    implantCheat(l, 'berserk', 'upgrade');
+    expect(l.tierOf('berserk')).toBe(2);
     implantCheat(l, 'berserk', 'fit');
     expect(l.fitted.has('berserk')).toBe(false);
   });
 
   it('goes back to the default on reset', () => {
     const l = new Loadout();
-    l.openSlot();
+    l.openSlot('streak');
+    l.openSlot('hardware');
     l.fit('berserk', true);
     l.fit('skyfall', true);
+    l.fit('jumpJet', true);
     l.reset();
     expect([...l.fitted]).toEqual(['bloodthirst']);
-    expect([...l.owned]).toEqual(['bloodthirst']);
-    expect(l.slots).toBe(1);
+    expect([...l.owned]).toEqual(['bloodthirst', 'slowmo']);
+    expect(l.streakSlots).toBe(STREAK_START_SLOTS);
+    expect(l.hardwareSlots).toBe(HARDWARE_START_SLOTS);
   });
 });
 
@@ -287,43 +351,41 @@ describe('progression with implants', () => {
 
   it('starts every run on the default loadout', () => {
     const { prog } = progression();
-    prog.loadout.openSlot();
+    prog.loadout.openSlot('streak');
     prog.loadout.fit('hellfire', true);
     prog.loadout.fit('skyfall', true);
     prog.reset();
     expect([...prog.loadout.fitted]).toEqual(['bloodthirst']);
-    expect(prog.loadout.slots).toBe(1);
+    expect(prog.loadout.streakSlots).toBe(STREAK_START_SLOTS);
+    expect(prog.loadout.hardwareSlots).toBe(HARDWARE_START_SLOTS);
   });
 });
 
-describe('Jump Jet', () => {
-  it('is a Move implant on the back, sold after wave 6 in the Crucible and by wave 9 in Endless Humans', () => {
+describe('Jump Jet (Hardware)', () => {
+  it('is a Hardware implant on the back, sold by wave 9 in Endless Humans', () => {
     const d = IMPLANTS.jumpJet;
-    expect(d.class).toBe('move');
+    expect(d.family).toBe('hardware');
+    expect(d.region).toBe('back');
     expect(d.price).toBe(1800);
     expect(IMPLANT_ORDER).toContain('jumpJet');
-    expect(lockWave('crucible', d.wave)).toBe(6);
     expect(lockWave('outpost', d.wave)).toBeLessThanOrEqual(FINAL_WAVE - 1);
     expect(d.lore.length).toBeGreaterThan(40);
-    // Not a perk: progression never grants it, and its name and colour are its own.
     expect(implantLabel('jumpJet')).toBe('JUMP JET');
     expect(implantColor('skyfall')).toBe(EFFECTS.skyfall.color);
   });
 
-  it('replaces Skyfall or Overdrive in the Move class', () => {
+  it('lives in Hardware slots alongside Streak implants like Skyfall', () => {
     const l = new Loadout();
-    l.openSlot();
     l.fit('skyfall', true);
-    expect(l.replaces('jumpJet')).toBe('skyfall');
+    expect(l.replaces('jumpJet')).toBeNull();
     l.fit('jumpJet', true);
-    expect(new Set(l.fitted)).toEqual(new Set(['bloodthirst', 'jumpJet']));
+    expect(new Set(l.fitted)).toEqual(new Set(['bloodthirst', 'skyfall', 'jumpJet']));
   });
 
   it('puts the jet on the player while fitted, and takes it off with it and on a new run', () => {
     const { prog, ctx } = progression();
     const player = ctx.player as unknown as { jumpJet?: boolean };
     expect(player.jumpJet).toBe(false);
-    prog.loadout.openSlot();
     prog.loadout.fit('jumpJet', true);
     expect(player.jumpJet).toBe(true);
     prog.loadout.fit('jumpJet', false);

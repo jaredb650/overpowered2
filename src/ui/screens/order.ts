@@ -13,8 +13,7 @@
 import type { ShopOffer } from '../../contracts/shop/rules';
 import { SUPPLY_WARES } from '../../contracts/shop/data';
 import { CHIPS } from '../../contracts/chips';
-import { implantLabel } from '../../progression/data';
-import type { ImplantId } from '../../progression/implants';
+import { IMPLANTS, type ImplantId } from '../../progression/implants';
 import { MODS } from '../../weapons/mods';
 import { WEAPONS as INFO } from '../data';
 
@@ -44,9 +43,8 @@ export function byStanding<T>(rows: readonly T[], key: (row: T) => RowKey): T[] 
   return keyed.map(x => x.row);
 }
 
-/** "BERSERK!" to "Berserk", "CHAIN STORM" to "Chain Storm". */
-export const implantName = (id: ImplantId): string =>
-  implantLabel(id).replace(/!$/, '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+/** Display name for any Streak or Hardware implant. */
+export const implantName = (id: ImplantId): string => IMPLANTS[id].name;
 
 /** The name a Procurement row shows for what it sells. */
 export function offerName(o: ShopOffer): string {
@@ -56,13 +54,16 @@ export function offerName(o: ShopOffer): string {
     case 'weapon': return INFO[a.id].name;
     case 'mod': return MODS[a.id].name;
     case 'implant': return implantName(a.id);
-    case 'slot': return `Implant slot ${a.id}`;
+    case 'upgrade': return `${implantName(a.id)} Mk ${o.upgradeTo === 3 ? 'III' : 'II'}`;
+    case 'slot': return `${a.family === 'hardware' ? 'Hardware' : 'Streak'} slot ${a.id}`;
     case 'chip': return `${CHIPS[a.id].name} brain chip`;
-    case 'chipSlot': return 'Brain chip slot 2';
+    case 'chipSlot': return `Brain chip slot ${a.id}`;
   }
 }
 
-const KIND: Readonly<Record<ShopOffer['act']['kind'], number>> = { supply: 0, weapon: 1, mod: 1, slot: 0, implant: 1, chipSlot: 2, chip: 3 };
+const KIND: Readonly<Record<ShopOffer['act']['kind'], number>> = {
+  supply: 0, weapon: 1, mod: 1, slot: 0, implant: 1, upgrade: 2, chipSlot: 0, chip: 1,
+};
 
 /** Procurement's key for one row. */
 export function offerKey(o: ShopOffer): RowKey {

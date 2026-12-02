@@ -46,6 +46,7 @@ function offerIcon(o: Offer): HTMLElement {
       return c;
     }
     case 'slot': return span('sp-ico s sp-cls', 'Slot');
+    case 'upgrade': return span('sp-ico s sp-cls', 'Mk+');
   }
 }
 
@@ -93,6 +94,11 @@ export class ShopScreen implements Screen {
     // E is the counter's key, so it shuts the menu too.
     addEventListener('keydown', e => {
       if (this.hud.screens.name === 'shop' && e.code === 'KeyE' && !e.repeat) this.leave();
+    });
+    this.ctx.events.on('shop:refresh', () => {
+      if (this.hud.screens.name !== 'shop') return;
+      this.confirm.close();
+      this.refresh(this.nav?.index ?? 0);
     });
   }
 

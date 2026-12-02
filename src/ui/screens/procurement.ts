@@ -23,8 +23,13 @@ import { issued, type ShopAct, type ShopOffer } from '../../contracts/shop/rules
 import { WEAPONS as DEFS, type WeaponDef } from '../../weapons/data';
 import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
 import { PICKUP_LOOK, implantColor } from '../../progression/data';
-import { CLASS_NAMES, CLASS_REGION, CORE_COPY, IMPLANTS, SLOT_WARES, type ImplantId } from '../../progression/implants';
-import { CHIPS, CHIP_SLOTS } from '../../contracts/chips';
+import '../css/implants-v2.css';
+import {
+  CORE_COPY, FAMILY_NAMES, HARDWARE_SLOT_WARES, IMPLANTS, MAKERS, REGION_NAMES, STREAK_SLOT_WARES,
+  tierDurationScale, tierEffectScale, tierRearm, type ImplantId, type MakerId, type StreakTier,
+} from '../../progression/implants';
+import { activeMakerSets, activeSynergies, makerCount } from '../../progression/synergies';
+import { CHIPS, CHIP_SLOTS, CHIP_SLOT_WARES } from '../../contracts/chips';
 import { BodyStage } from '../backdrop/bodystage';
 import { GunStage } from '../backdrop/gunstage';
 import { WEAPONS as INFO } from '../data';
@@ -40,13 +45,21 @@ import type { Screen } from './Screens';
 /** Co-op: seconds a wave must have been running under the open shop before the shop shuts itself. */
 const SHUT_AFTER = 0.75;
 
-type Page = 'weapons' | 'mods' | 'implants';
-const PAGES: readonly Page[] = ['weapons', 'mods', 'implants'];
+type Page = 'weapons' | 'mods' | 'streaks' | 'hardware' | 'chips';
+const PAGES: readonly Page[] = ['weapons', 'mods', 'streaks', 'hardware', 'chips'];
+const isBodyPage = (p: Page): boolean => p === 'streaks' || p === 'hardware' || p === 'chips';
+
+const MAKER_SHORT: Readonly<Record<MakerId, string>> = {
+  abattoir: 'ABT', ironclad: 'IRC', vector: 'VEC', vernier: 'VRN', phantom: 'PHT',
+  kiln: 'KLN', voltaic: 'VLT', cadence: 'CDN', commissar: 'CMR',
+};
+const TIER_ROMAN: Readonly<Record<StreakTier, string>> = { 1: 'Mk I', 2: 'Mk II', 3: 'Mk III' };
 
 /** The headings over the three groups of rows (order.ts). */
 const GROUP_NAMES: Readonly<Record<Standing, string>> = { 0: 'Available now', 1: 'Insufficient funds', 2: 'Not at this time' };
 
-const sameAct = (a: ShopAct, b: ShopAct): boolean => a.kind === b.kind && a.id === b.id;
+const sameAct = (a: ShopAct, b: ShopAct): boolean =>
+  a.kind === b.kind && a.id === b.id && (a.kind !== 'slot' || b.kind !== 'slot' || a.family === b.family);
 
 const LOCK_ICON = '<svg class="pc-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2h1.5v8h-9V6Zm1.6 0h2.8V4a1.4 1.4 0 0 0-2.8 0Z"/></svg>';
 
@@ -81,9 +94,9 @@ export class ProcurementScreen implements Screen {
   private readonly stage: GunStage;
   private readonly body: BodyStage;
   private readonly list: HTMLElement;
-  /** The implants page's head: the three slots, the two chip slots, and the core. */
+  /** The implant pages' head: the active family's 4 slots, active Maker Sets/Synergies, and the core. */
   private readonly slotStrip: HTMLElement;
-  private readonly chipStrip: HTMLElement;
+  private readonly makerStrip: HTMLElement;
   private readonly implantHead: HTMLElement;
   private readonly tabs: Record<Page, HTMLElement>;
   private readonly wallet: Label;
@@ -111,7 +124,10 @@ export class ProcurementScreen implements Screen {
       t.addEventListener('click', () => this.turn(p));
       return t;
     };
-    this.tabs = { weapons: tab('weapons', 'Weapons'), mods: tab('mods', 'Mods'), implants: tab('implants', 'Implants') };
+    this.tabs = {
+      weapons: tab('weapons', 'Weapons'), mods: tab('mods', 'Mods'),
+      streaks: tab('streaks', 'Streaks'), hardware: tab('hardware', 'Hardware'), chips: tab('chips', 'Chips'),
+    };
     // The Frame's loadout is its own screen (frameLoadout.ts); its Back comes back here.
     const frameTab = h('button', 'tab pc-tab', 'Frame');
     frameTab.type = 'button';
@@ -119,9 +135,9 @@ export class ProcurementScreen implements Screen {
       this.ctx.audio.play?.('ui_hover');
       this.hud.screens.show('frame');
     });
-    this.slotStrip = div('pc-slots');
-    this.chipStrip = div('pc-slots pc-chips');
-    this.implantHead = div('pc-imp-head', this.slotStrip, this.chipStrip, span('pc-core', CORE_COPY));
+    this.slotStrip = div('pc-slots pc-slots-4');
+    this.makerStrip = div('pc-makers');
+    this.implantHead = div('pc-imp-head', this.slotStrip, this.makerStrip, span('pc-core', CORE_COPY));
     const wallet = span('pc-cr-n');
     const phase = span('pc-phase');
     const note = span('pc-note');
@@ -145,7 +161,7 @@ export class ProcurementScreen implements Screen {
         span('pc-title', SHOP_COPY.title),
         div('pc-cr', span('pc-cr-t', 'Credits'), wallet),
         phase,
-        div('pc-tabs', this.tabs.weapons, this.tabs.mods, this.tabs.implants, frameTab),
+        div('pc-tabs', this.tabs.weapons, this.tabs.mods, this.tabs.streaks, this.tabs.hardware, this.tabs.chips, frameTab),
         this.implantHead,
         this.list,
         note,
@@ -198,7 +214,7 @@ export class ProcurementScreen implements Screen {
   /** The gun's studio or the contractor's, whichever the page wants, or neither. */
   private studio(on: boolean): void {
     // A resupply row shows the contractor, not a gun.
-    const body = on && (this.page === 'implants' || this.focusAct?.kind === 'supply');
+    const body = on && (isBodyPage(this.page) || this.focusAct?.kind === 'supply');
     const gun = on && !body;
     // Down first, so the one going up is the one the renderer keeps.
     if (!gun) this.stage.active = false;
@@ -257,10 +273,15 @@ export class ProcurementScreen implements Screen {
     const shop = this.shop;
     if (!shop) return;
     for (const p of PAGES) this.tabs[p].classList.toggle('on', p === this.page);
-    this.offers = orderOffers(this.page === 'weapons' ? [...shop.supplyOffers(), ...shop.weaponOffers()] : this.page === 'mods' ? shop.modOffers()
-      : [...shop.implantOffers(), ...shop.chipOffers()]);
-    this.implantHead.style.display = this.page === 'implants' ? '' : 'none';
-    if (this.page === 'implants') this.slots();
+    this.offers = orderOffers(
+      this.page === 'weapons' ? [...shop.supplyOffers(), ...shop.weaponOffers()]
+        : this.page === 'mods' ? shop.modOffers()
+          : this.page === 'streaks' ? shop.streakOffers()
+            : this.page === 'hardware' ? shop.hardwareOffers()
+              : shop.chipOffers(),
+    );
+    this.implantHead.style.display = isBodyPage(this.page) ? '' : 'none';
+    if (isBodyPage(this.page)) this.slots();
     const items: NavItem[] = [];
     const kids: HTMLElement[] = [];
     let group = -1;
@@ -288,44 +309,83 @@ export class ProcurementScreen implements Screen {
     this.select(this.offers[at]!);
   }
 
-  /** The three slots as boxes: what each holds, or what opening it costs, or the wave it waits for. */
+  /** Active family's 4-slot strip + active Maker Set Bonuses & Cross-Item Synergies strip. */
   private slots(): void {
-    const l = this.shop!.loadout;
-    const fitted = [...l.fitted];
-    const cleared = this.shop!.view().cleared;
-    this.slotStrip.replaceChildren(...SLOT_WARES.map((w, i) => {
-      const id = fitted[i];
-      const open = i < l.slots;
-      const wave = lockWave(ACTIVE.def.id, w.wave);
-      const text = open ? (id ? implantName(id) : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
-      const box = div('pc-slot', span('pc-slot-n', `Slot ${i + 1}`), span('pc-slot-v', text));
-      box.classList.toggle('open', open);
-      box.classList.toggle('worn', !!id);
-      if (id) box.style.setProperty('--imp', implantColor(id));
-      return box;
-    }));
-    const rack = this.shop!.chips;
-    this.chipStrip.replaceChildren(...Array.from({ length: CHIP_SLOTS }, (_, i) => {
-      const id = rack.fitted[i];
-      const open = i < rack.slots;
-      const text = open ? (id ? CHIPS[id].name : 'Empty') : 'For sale';
-      const box = div('pc-slot', span('pc-slot-n', `Brain chip ${i + 1}`), span('pc-slot-v', text));
-      box.classList.toggle('open', open);
-      box.classList.toggle('worn', !!id);
-      if (id) box.style.setProperty('--imp', CHIPS[id].color);
-      return box;
-    }));
+    const shop = this.shop!;
+    const l = shop.loadout;
+    const rack = shop.chips;
+    const cleared = shop.view().cleared;
+
+    if (this.page === 'chips') {
+      this.slotStrip.replaceChildren(...Array.from({ length: CHIP_SLOTS }, (_, i) => {
+        const id = rack.fitted[i];
+        const open = i < rack.slots;
+        const w = CHIP_SLOT_WARES[i]!;
+        const wave = lockWave(ACTIVE.def.id, w.wave);
+        const text = open ? (id ? CHIPS[id].name : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const box = div('pc-slot', span('pc-slot-n', `Chip ${i + 1}`), span('pc-slot-v', text));
+        box.classList.toggle('open', open);
+        box.classList.toggle('worn', !!id);
+        if (id) box.style.setProperty('--imp', CHIPS[id].color);
+        return box;
+      }));
+    } else {
+      const fam = this.page === 'hardware' ? 'hardware' : 'streak';
+      const wares = fam === 'hardware' ? HARDWARE_SLOT_WARES : STREAK_SLOT_WARES;
+      const openCount = fam === 'hardware' ? l.hardwareSlots : l.streakSlots;
+      const fitted = [...l.fitted].filter(id => IMPLANTS[id].family === fam);
+      const prefix = fam === 'hardware' ? 'HW' : 'Streak';
+      this.slotStrip.replaceChildren(...wares.map((w, i) => {
+        const id = fitted[i];
+        const open = i < openCount;
+        const wave = lockWave(ACTIVE.def.id, w.wave);
+        const text = open ? (id ? implantName(id) : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const box = div('pc-slot', span('pc-slot-n', `${prefix} ${i + 1}`), span('pc-slot-v', text));
+        box.classList.toggle('open', open);
+        box.classList.toggle('worn', !!id);
+        if (id) box.style.setProperty('--imp', implantColor(id));
+        return box;
+      }));
+    }
+
+    const pills: HTMLElement[] = [];
+    for (const s of activeMakerSets(l.fitted, rack.fitted)) {
+      const cls = s.threePiece ? 'pc-maker-pill p3' : s.twoPiece ? 'pc-maker-pill p2' : 'pc-maker-pill';
+      const badge = s.threePiece ? `${s.count}/3 · 3PC` : s.twoPiece ? `${s.count}/3 · 2PC` : `${s.count}/3`;
+      const pill = div(cls, h('b', '', MAKER_SHORT[s.maker.id]), span('', badge));
+      pill.title = `${s.maker.name}\n2pc: ${s.maker.bonus2}\n3pc: ${s.maker.bonus3}`;
+      pills.push(pill);
+    }
+    for (const syn of activeSynergies(l.fitted, rack.fitted)) {
+      const pill = div('pc-maker-pill syn', h('b', '', 'SYN'), span('', syn.name));
+      pill.title = syn.effect;
+      pills.push(pill);
+    }
+    this.makerStrip.replaceChildren(...pills);
   }
 
-  /** A chip's row or the chip slot's, as an implant's. */
+  private makerBlock(maker: MakerId | null): HTMLElement | null {
+    if (!maker) return null;
+    const def = MAKERS[maker];
+    const shop = this.shop!;
+    const n = makerCount(maker, shop.loadout.fitted, shop.chips.fitted);
+    return div('pc-maker-card',
+      h('b', '', `${def.name} (${n}/3 fitted)`),
+      div(n >= 2 ? 'on' : '', `2pc: ${def.bonus2}`),
+      div(n >= 3 ? 'on' : '', `3pc: ${def.bonus3}`),
+    );
+  }
+
+  /** A brain chip's row or a chip slot's. */
   private chipRow(o: ShopOffer): NavItem {
     const chip = o.act.kind === 'chip' ? o.act.id : null;
     const right = o.fitted ? 'Fitted' : o.locked ? `Wave ${o.ware.wave}`
       : o.replacesChip && o.why === null ? `Replaces ${CHIPS[o.replacesChip].name}`
         : o.owned ? (chip ? 'Fit' : 'Open') : credits(o.ware.price);
-    const ico = span('pc-ico pc-cls', chip ? 'Brain chip' : 'Slot');
+    const makerTag = chip && CHIPS[chip].maker ? MAKER_SHORT[CHIPS[chip].maker!] : (chip ? 'Chip' : 'Slot');
+    const ico = span('pc-ico pc-cls', makerTag);
     if (chip) ico.style.color = CHIPS[chip].color;
-    const label = chip ? `${CHIPS[chip].name} brain chip` : 'Brain chip slot 2';
+    const label = chip ? CHIPS[chip].name : `Brain chip slot ${o.act.id}`;
     const el = div('pc-row', ico, span('pc-k', label), span('pc-v', o.locked ? markup(LOCK_ICON) : null, right));
     el.classList.toggle('locked', o.locked);
     el.classList.toggle('owned', o.owned && !o.fitted);
@@ -334,16 +394,32 @@ export class ProcurementScreen implements Screen {
     return { el, activate: () => this.choose(o), focused: () => this.select(o) };
   }
 
-  /** A chip in focus: him as he is, and its card. */
+  /** A chip in focus: contractor as he is, and its card. */
   private selectChip(o: ShopOffer): void {
     const chip = o.act.kind === 'chip' ? o.act.id : null;
     this.body.show(this.shop!.loadout.fitted, null);
     const c = this.card;
     const line = (k: string, v: string) => div('pc-line', span('pc-stat-k', k), span('pc-line-v', v));
-    c.name.set(chip ? `${CHIPS[chip].name} brain chip` : 'Brain chip slot 2');
-    c.role.set(chip ? `Brain chip, key ${this.ctx.input.labelFor('sonar')}. Bought and fitted here, used whenever you like.`
-      : `A second brain chip. Tap ${this.ctx.input.labelFor('sonar')} to use the one in hand, hold it to change.`);
-    c.stats.replaceChildren(...(chip ? [line('Does', CHIPS[chip].does)] : []));
+    const key = this.ctx.input.labelFor('sonar');
+    if (chip) {
+      const d = CHIPS[chip];
+      const charges = d.charges ?? 1;
+      c.name.set(d.name);
+      c.role.set(`Brain chip, key ${key}. Tap to fire active chip, hold to switch.${d.maker ? ` Made by ${MAKERS[d.maker].name}.` : ''}`);
+      const rows: HTMLElement[] = [line('Does', d.does)];
+      const timing = charges > 1
+        ? `${charges} charges · ${d.cooldown} s recharge`
+        : d.duration > 0 ? `${d.duration} s active · ${d.cooldown} s cooldown` : `${d.cooldown} s cooldown`;
+      rows.push(line('Timing', timing));
+      if (d.recharge) rows.push(line('Charges', d.recharge));
+      const mk = this.makerBlock(d.maker);
+      if (mk) rows.push(mk);
+      c.stats.replaceChildren(...rows);
+    } else {
+      c.name.set(`Brain chip slot ${o.act.id}`);
+      c.role.set(`Opens brain chip slot ${o.act.id} of ${CHIP_SLOTS}. Tap ${key} to use the chip in hand, hold to cycle.`);
+      c.stats.replaceChildren();
+    }
     c.lore.set(o.ware.lore);
     const verb = o.fitted ? 'Take out' : o.replacesChip ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${CHIPS[o.replacesChip].name}`
       : o.owned ? 'Fit' : chip ? 'Buy and fit' : 'Buy';
@@ -354,19 +430,43 @@ export class ProcurementScreen implements Screen {
     c.buy.classList.toggle('poor', standing(o.why) === 1);
   }
 
-  /** An implant's row or a slot's: its class in the icon's place, in the implant's colour. */
+  /** An implant, slot, or Mk II/III upgrade row. */
   private implantRow(o: ShopOffer): NavItem {
-    const imp = o.act.kind === 'implant' ? o.act.id : null;
-    const label = imp ? implantName(imp) : `Implant slot ${o.act.id}`;
+    const act = o.act;
+    const isUp = act.kind === 'upgrade';
+    const imp = act.kind === 'implant' || act.kind === 'upgrade' ? act.id : null;
+    const def = imp ? IMPLANTS[imp] : null;
+    const l = this.shop!.loadout;
+    const curTier = imp && def?.family === 'streak' ? l.tierOf(imp) : 1;
+    const nextTier = Math.min(3, curTier + 1) as 2 | 3;
+
+    const labelNodes: (string | HTMLElement)[] = [];
+    if (act.kind === 'upgrade') {
+      labelNodes.push(`${implantName(act.id)} → ${TIER_ROMAN[nextTier]}`);
+    } else if (imp) {
+      labelNodes.push(implantName(imp));
+      if (def?.family === 'streak' && o.owned && curTier > 1) labelNodes.push(span('pc-tier', TIER_ROMAN[curTier]));
+    } else if (act.kind === 'slot') {
+      labelNodes.push(`${act.family === 'hardware' ? 'Hardware' : 'Streak'} slot ${act.id}`);
+    }
+
     const right = o.fitted ? 'Fitted' : o.locked ? `Wave ${o.ware.wave}`
       : o.replaces && o.why === null ? `Replaces ${implantName(o.replaces)}`
-        : o.owned ? (imp ? 'Fit' : 'Open') : credits(o.ware.price);
-    const ico = span('pc-ico pc-cls', imp ? CLASS_NAMES[IMPLANTS[imp].class] : 'Slot');
-    if (imp) ico.style.color = implantColor(imp);
-    const el = div('pc-row', ico, span('pc-k', label), span('pc-v', o.locked ? markup(LOCK_ICON) : null, right));
+        : o.owned ? (imp ? (isUp ? 'Done' : 'Fit') : 'Open') : credits(o.ware.price);
+
+    const tag = isUp ? TIER_ROMAN[nextTier]
+      : def?.offLabel ? 'OFF-LBL'
+        : def?.maker ? MAKER_SHORT[def.maker]
+          : def ? FAMILY_NAMES[def.family].slice(0, 6)
+            : 'Slot';
+    const ico = span('pc-ico pc-cls', tag);
+    if (imp && !isUp) ico.style.color = implantColor(imp);
+    const el = div('pc-row', ico, span('pc-k', ...labelNodes), span('pc-v', o.locked ? markup(LOCK_ICON) : null, right));
     el.classList.toggle('locked', o.locked);
     el.classList.toggle('owned', o.owned && !o.fitted);
     el.classList.toggle('fitted', o.fitted);
+    el.classList.toggle('offlabel', !!def?.offLabel && !isUp);
+    el.classList.toggle('upgrade', isUp);
     el.classList.toggle('poor', standing(o.why) === 1);
     return { el, activate: () => this.choose(o), focused: () => this.select(o) };
   }
@@ -404,8 +504,8 @@ export class ProcurementScreen implements Screen {
 
   private row(o: ShopOffer): NavItem {
     if (o.act.kind === 'supply') return this.supplyRow(o.act.id, o);
-    if (o.act.kind === 'implant' || o.act.kind === 'slot') return this.implantRow(o);
     if (o.act.kind === 'chip' || o.act.kind === 'chipSlot') return this.chipRow(o);
+    if (o.act.kind !== 'weapon' && o.act.kind !== 'mod') return this.implantRow(o);
     const gun = o.act.kind === 'weapon' ? o.act.id : MODS[o.act.id].weapon;
     const label = o.act.kind === 'weapon' ? INFO[o.act.id].name : MODS[o.act.id].name;
     const right = o.fitted ? 'Fitted' : o.owned ? (o.act.kind === 'mod' ? 'Fit' : issued(o.ware) ? 'Issued' : 'Owned')
@@ -422,24 +522,54 @@ export class ProcurementScreen implements Screen {
     return { el, activate: () => this.choose(o), focused: () => this.select(o) };
   }
 
-  /** An implant in focus: put on him in the studio, and its card. A slot: him as he is. */
+  /** An implant, slot, or Mk upgrade in focus: fitted on him in the studio, and its detail card. */
   private selectImplant(o: ShopOffer): void {
-    const imp = o.act.kind === 'implant' ? o.act.id : null;
+    const act = o.act;
+    const imp = act.kind === 'implant' || act.kind === 'upgrade' ? act.id : null;
+    const nextTier = (imp ? Math.min(3, this.shop!.loadout.tierOf(imp) + 1) : 2) as 2 | 3;
     this.body.show(this.shop!.loadout.fitted, imp);
     const c = this.card;
     const line = (k: string, v: string) => div('pc-line', span('pc-stat-k', k), span('pc-line-v', v));
-    if (imp) {
+    if (act.kind === 'upgrade' && imp) {
       const d = IMPLANTS[imp];
-      c.name.set(implantName(imp));
-      c.role.set(`${CLASS_NAMES[d.class]} implant, on the ${CLASS_REGION[d.class]}: ${d.part}. One of each class at a time.`);
-      c.stats.replaceChildren(line('Trigger', d.trigger), line('Does', d.does), line('Rearms', '30 s after it ends'));
-    } else {
-      c.name.set(`Implant slot ${o.act.id}`);
-      c.role.set('Holds one more implant, of a class you have not fitted.');
+      const prev = (nextTier - 1) as StreakTier;
+      c.name.set(`${implantName(imp)} · ${TIER_ROMAN[nextTier]}`);
+      c.role.set(`Streak implant upgrade (${TIER_ROMAN[prev]} → ${TIER_ROMAN[nextTier]}). Permanent for this run.`);
+      c.stats.replaceChildren(
+        line('Duration', `${Math.round(tierDurationScale(prev) * 100)}% → ${Math.round(tierDurationScale(nextTier) * 100)}%`),
+        line('Rearm', `${tierRearm(prev)} s → ${tierRearm(nextTier)} s`),
+        line('Output', `${Math.round(tierEffectScale(prev) * 100)}% → ${Math.round(tierEffectScale(nextTier) * 100)}%`),
+        line('Does', d.does),
+      );
+    } else if (imp) {
+      const d = IMPLANTS[imp];
+      const tier = this.shop!.loadout.tierOf(imp);
+      const region = REGION_NAMES[d.region];
+      const familyTag = d.offLabel ? 'Off-Label hardware' : FAMILY_NAMES[d.family];
+      const excl = d.exclusiveGroup ? ` Mutually exclusive within the ${d.exclusiveGroup} group.` : '';
+      c.name.set(d.family === 'streak' && o.owned && tier > 1 ? `${implantName(imp)} · ${TIER_ROMAN[tier]}` : implantName(imp));
+      c.role.set(`${familyTag}, on the ${region}: ${d.part}.${excl}`);
+      const rows: HTMLElement[] = [];
+      if (d.family === 'streak') {
+        rows.push(line('Trigger', d.trigger), line('Does', d.does), line('Rearms', `${tierRearm(tier)} s after it ends (${TIER_ROMAN[tier]})`));
+      } else {
+        rows.push(line('Passive', d.does));
+        if (d.offLabel && d.costNote) rows.push(div('pc-offlabel-cost', `OFF-LABEL COST: ${d.costNote}`));
+      }
+      const mk = this.makerBlock(d.maker);
+      if (mk) rows.push(mk);
+      c.stats.replaceChildren(...rows);
+    } else if (act.kind === 'slot') {
+      const fam = act.family === 'hardware' ? 'Hardware' : 'Streak implant';
+      c.name.set(`${fam} slot ${act.id}`);
+      c.role.set(`Opens ${fam.toLowerCase()} slot ${act.id} of 4.`);
       c.stats.replaceChildren();
     }
     c.lore.set(o.ware.lore);
-    const verb = o.fitted ? 'Take off' : o.replaces ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${implantName(o.replaces)}` : o.owned ? 'Fit' : imp ? 'Buy and fit' : 'Buy';
+    const verb = act.kind === 'upgrade' ? `Upgrade to ${TIER_ROMAN[nextTier]}`
+      : o.fitted ? 'Take off'
+        : o.replaces ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${implantName(o.replaces)}`
+          : o.owned ? 'Fit' : imp ? 'Buy and fit' : 'Buy';
     c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : imp ? 'Bought' : 'Open') : credits(o.ware.price));
     c.state.set(o.why ?? `Enter: ${verb}`);
     c.buy.classList.toggle('locked', o.locked);
@@ -458,7 +588,7 @@ export class ProcurementScreen implements Screen {
       this.selectSupply(o.act.id, o);
       return;
     }
-    if (o.act.kind === 'implant' || o.act.kind === 'slot') {
+    if (o.act.kind === 'implant' || o.act.kind === 'upgrade' || o.act.kind === 'slot') {
       this.selectImplant(o);
       return;
     }
@@ -569,7 +699,7 @@ export class ProcurementScreen implements Screen {
       const fitted = act.kind === 'mod' ? this.ctx.weapons.fitted?.has(act.id) : act.kind === 'chip' ? shop.chips.fitted.includes(act.id)
         : act.kind === 'implant' && shop.loadout.fitted.has(act.id);
       const bought = act.kind === 'supply' || act.kind === 'weapon' || act.kind === 'slot' || act.kind === 'chipSlot';
-      this.note.set(bought ? `Bought: ${name}` : fitted ? `Fitted: ${name}` : `Taken off: ${name}`);
+      this.note.set(act.kind === 'upgrade' ? `Upgraded: ${name}` : bought ? `Bought: ${name}` : fitted ? `Fitted: ${name}` : `Taken off: ${name}`);
       this.ctx.audio.play?.('ui_confirm');
     }
     this.refresh(Math.max(0, this.offers.indexOf(o)), act, standing(o.why));

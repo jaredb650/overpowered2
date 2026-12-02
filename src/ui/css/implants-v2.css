@@ -1,0 +1,50 @@
+/*
+ * Implants v2 procurement styling (docs/proposals/implants-v2.md).
+ * Kept in its own stylesheet so screens.css and procurement.css remain untouched.
+ * All sizes use rem (1rem = 12px at 1440x900, 16px at 1920x1080).
+ */
+
+/* Fit all 6 procurement tabs (Weapons · Mods · Streaks · Hardware · Chips · Frame) inside the 36rem sidebar. */
+.scr-proc .pc-tabs { flex-wrap: nowrap; gap: 0.12rem; margin: 0 1.2rem 0.6rem; }
+.scr-proc .pc-tab { padding: 0 0.56rem; font-size: 1.55rem; white-space: nowrap; }
+.scr-proc.pc-mode-mods .pc-tabs { flex-wrap: wrap; gap: 0.1rem; margin: 0 1rem 0.6rem; }
+.scr-proc.pc-mode-mods .pc-tab { padding: 0 0.48rem; font-size: 1.32rem; }
+
+/* Four-slot strip for Streak Implants, Hardware, and Brain Chips. */
+.scr-proc .pc-slots.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.32rem; }
+.scr-proc .pc-slots.four .pc-slot { padding: 0.36rem 0.48rem; }
+.scr-proc .pc-slots.four .pc-slot-n { font-size: 0.72rem; }
+.scr-proc .pc-slots.four .pc-slot-v { font-size: 1.05rem; }
+
+/* Active Maker Set & Synergy strip under the slots. */
+.pc-makers { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
+.pc-makers:empty { display: none; }
+.pc-maker-pill { display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.14rem 0.45rem;
+  border: 0.0625rem solid rgba(157, 176, 189, 0.28); background: rgba(7, 10, 14, 0.72);
+  font-size: 0.76rem; color: var(--steel); letter-spacing: 0.02em; }
+.pc-maker-pill b { font-weight: 700; color: var(--ink); }
+.pc-maker-pill.p2 { border-color: rgba(57, 224, 255, 0.55); color: var(--cold); }
+.pc-maker-pill.p2 b { color: var(--cold); }
+.pc-maker-pill.p3 { border-color: rgba(255, 200, 74, 0.7); color: var(--amber); background: rgba(255, 200, 74, 0.1); }
+.pc-maker-pill.p3 b { color: var(--amber); }
+.pc-maker-pill.syn { border-color: rgba(61, 255, 122, 0.6); color: var(--friend); background: rgba(61, 255, 122, 0.08); }
+
+/* Off-Label hazard rows & card callout. */
+.scr-proc .pc-row.offlabel { border-left: 0.2rem solid var(--hot); }
+.scr-proc .pc-row.offlabel .pc-ico { color: var(--hot) !important; }
+.scr-proc .pc-row.offlabel.focus .pc-ico { color: #000 !important; }
+.pc-offlabel-cost { padding: 0.4rem 0.65rem; border-left: 0.2rem solid var(--blood); background: rgba(255, 68, 68, 0.1);
+  color: #ff9a9a; font-size: 0.92rem; line-height: 1.32; }
+
+/* Streak Mk II / Mk III upgrade rows. */
+.scr-proc .pc-row.upgrade .pc-ico { color: var(--amber) !important; }
+.scr-proc .pc-row.upgrade.focus .pc-ico { color: #000 !important; }
+.pc-tier { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.3rem; font: 0.82rem/1.1 var(--mono);
+  border: 0.0625rem solid rgba(255, 200, 74, 0.55); color: var(--amber); vertical-align: 0.12rem; }
+.scr-proc .pc-row.focus .pc-tier { border-color: #000; color: #000; }
+
+/* Maker / synergy info block inside the detail card. */
+.pc-maker-card { padding: 0.38rem 0.6rem; border-left: 0.2rem solid var(--cold); background: rgba(57, 224, 255, 0.07);
+  color: var(--steel); font-size: 0.88rem; line-height: 1.35; }
+.pc-maker-card b { color: var(--ink); }
+.pc-maker-card .on { color: var(--friend); font-weight: 700; }

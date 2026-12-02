@@ -604,27 +604,34 @@ describe('seats: a rejoin gives the kit back and is not a free revive', () => {
     expect(cleanKit({ guns: [] })).toBeNull();
     expect(cleanKit({ guns: [{ weapon: 'not-a-gun', mods: [], fitted: [], mag: 1, reserve: 1 }] })).toBeNull();
     const kit = cleanKit({ guns: [{ weapon: 'smg', mods: ['suppressor', 'bogus'], fitted: ['bogus'], mag: 1e9, reserve: -5 }, { weapon: 'smg', mods: [], fitted: [], mag: 1, reserve: 1 }],
-      current: 'lance', grenades: 1e9, stims: NaN, implants: ['berserk', 'x'], implantsFitted: ['x', 'berserk', 'slowmo'], implantSlots: 99,
+      current: 'lance', grenades: 1e9, stims: NaN, implants: ['berserk', 'x'], implantsFitted: ['x', 'berserk', 'slowmo'], implantSlots: 99, hardwareSlots: 99,
+      implantTiers: { berserk: 9, jumpJet: 3, bogus: 2 },
       chips: ['thermal', 'zzz'], chipsFitted: ['thermal', 'focus'], chipSlots: -3, callIns: ['nuke', 'pizza'], combo: 1e9, headshots: 'many' })!;
     expect(kit.guns).toHaveLength(1);
     expect(kit.guns[0]).toMatchObject({ weapon: 'smg', mods: ['suppressor'], fitted: [], reserve: 0 });
     expect(kit.guns[0]!.mag).toBeLessThan(1000);
-    expect(kit).toMatchObject({ current: 'smg', stims: 0, implants: ['berserk'], implantsFitted: ['berserk'], chips: ['thermal'], chipsFitted: ['thermal'], chipSlots: 1, callIns: ['nuke'], combo: 9999, headshots: 0 });
+    // Legacy 'thermal' migrates to 'tag'; slowmo is not in owned implants so it is dropped from implantsFitted.
+    expect(kit).toMatchObject({ current: 'smg', stims: 0, implants: ['berserk'], implantsFitted: ['berserk'], chips: ['tag'], chipsFitted: ['tag'], chipSlots: 1, callIns: ['nuke'], combo: 9999, headshots: 0 });
     expect(kit.grenades).toBeLessThanOrEqual(6);
-    expect(kit.implantSlots).toBeLessThanOrEqual(3);
+    expect(kit.implantSlots).toBeLessThanOrEqual(4);
+    expect(kit.hardwareSlots).toBeLessThanOrEqual(4);
+    expect(kit.implantTiers).toEqual({ berserk: 3 });
   });
   it('puts a kit back through the game\'s own calls', () => {
     const side = context();
     applyKit(side.ctx, cleanKit({ guns: [{ weapon: 'smg', mods: [], fitted: [], mag: 4, reserve: 9 }, { weapon: 'shotgun', mods: [], fitted: [], mag: 2, reserve: 3 }], current: 'shotgun',
-      grenades: 2, stims: 0, implants: [], implantsFitted: [], implantSlots: 2, chips: ['sonar', 'thermal'], chipsFitted: ['thermal'], chipSlots: 2, callIns: ['warthog'], combo: 5, headshots: 0 })!);
+      grenades: 2, stims: 0, implants: ['berserk'], implantsFitted: ['berserk'], implantSlots: 3, hardwareSlots: 2, implantTiers: { berserk: 2 },
+      chips: ['sonar', 'thermal'], chipsFitted: ['thermal'], chipSlots: 2, callIns: ['warthog'], combo: 5, headshots: 0 })!);
     expect(side.weapons.setLoadout).toHaveBeenCalledWith(['shotgun', 'smg'], 2);
     expect(side.weapons.ammo('smg')).toMatchObject({ mag: 4, reserve: 9 });
     expect(side.progression.grantCallIn).toHaveBeenCalledWith('warthog');
     expect(side.progression.setCombo).toHaveBeenCalledWith(5);
     expect(side.stims.count).toBe(0);
-    expect(side.progression.loadout.slots).toBe(2);
+    expect(side.progression.loadout.streakSlots).toBe(3);
+    expect(side.progression.loadout.hardwareSlots).toBe(2);
+    expect(side.progression.loadout.tierOf('berserk')).toBe(2);
     const rack = (side.ctx.contracts as unknown as { chips: { rack: ChipRack } }).chips.rack;
-    expect([...rack.fitted]).toEqual(['thermal']);
+    expect([...rack.fitted]).toEqual(['tag']);
     expect(rack.slots).toBe(2);
   });
 });

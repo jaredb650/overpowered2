@@ -112,7 +112,7 @@ export class Lab {
       },
       implant: (id, act) => {
         implantCheat(this.loadout, id, act);
-        this.panel.syncImplants(this.loadout.owned, this.loadout.fitted);
+        this.panel.syncImplants(this.loadout.owned, this.loadout.fitted, this.loadout.tiers);
       },
       chip: (id, act) => {
         const rack = this.chips;

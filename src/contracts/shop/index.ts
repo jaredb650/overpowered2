@@ -12,7 +12,7 @@ import { BOSS_PAY, killPayIn, SHOP_ANYTIME, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK,
 import { MOVE } from '../../player/tuning';
 import type { Loadout } from '../../progression/implants';
 import { ChipRack } from '../chips';
-import { chipOffers, implantOffers, modOffers, offerFor, supplyOffers, weaponOffers, type ShopAct, type ShopOffer, type ShopView } from './rules';
+import { chipOffers, hardwareOffers, implantOffers, modOffers, offerFor, streakOffers, supplyOffers, weaponOffers, type ShopAct, type ShopOffer, type ShopView } from './rules';
 
 declare module '../../core/contracts' {
   interface GameEvents {
@@ -101,7 +101,8 @@ export class CrucibleShop {
     return {
       credits: this.credits, inBreak: this.inBreak, cleared: SHOP_ANYTIME ? Infinity : this.inBreak ? waves.wave : waves.wave - 1,
       owned: w.owned, mods: w.mods, fitted: w.fitted,
-      implants: this.loadout.owned, implantsFitted: this.loadout.fitted, slots: this.loadout.slots,
+      implants: this.loadout.owned, implantsFitted: this.loadout.fitted,
+      slots: this.loadout.streakSlots, hardwareSlots: this.loadout.hardwareSlots, implantTiers: this.loadout.tiers,
       chips: this.chips.owned, chipsFitted: this.chips.fitted, chipSlots: this.chips.slots, full: this.full(),
     };
   }
@@ -129,6 +130,14 @@ export class CrucibleShop {
     return supplyOffers(this.view());
   }
 
+  streakOffers(): ShopOffer[] {
+    return streakOffers(this.view());
+  }
+
+  hardwareOffers(): ShopOffer[] {
+    return hardwareOffers(this.view());
+  }
+
   implantOffers(): ShopOffer[] {
     return implantOffers(this.view());
   }
@@ -146,8 +155,8 @@ export class CrucibleShop {
   }
 
   /**
-   * Buys a gun (exactly that one), buys and fits a mod or an implant, or fits or takes off one already bought, free; or buys the
-   * next implant slot. Returns why not, or null once it is done.
+   * Buys a gun, buys/fits a mod, implant, hardware, or brain chip, upgrades an owned Streak Implant to Mk II/III,
+   * or opens a Streak / Hardware / Chip slot. Returns why not, or null once it is done.
    */
   buy(act: ShopAct): string | null {
     const offer = offerFor(act, this.view());
@@ -160,14 +169,15 @@ export class CrucibleShop {
       else if (act.id === 'heal') player.heal(player.maxHealth - player.health);
       else player.addArmor(SUPPLY_ARMOR);
     } else if (act.kind === 'slot') {
-      this.loadout.openSlot();
+      this.loadout.openSlot(act.family ?? 'streak');
+    } else if (act.kind === 'upgrade') {
+      if (!this.loadout.upgrade(act.id)) return 'Cannot upgrade';
     } else if (act.kind === 'chipSlot') {
       this.chips.openSlot();
     } else if (act.kind === 'chip') {
       this.chips.fit(act.id, !offer.fitted);
       if (offer.owned) return null;
     } else if (act.kind === 'implant') {
-      // Fitting one takes off the one of its class (Loadout.fit); progression ends a removed effect and arms the new one.
       if (offer.owned) {
         this.loadout.fit(act.id, !offer.fitted);
         return null;

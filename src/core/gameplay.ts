@@ -208,6 +208,20 @@ export interface WeaponModifiers {
   tracer: TracerKind | null;
   /** Extra sample layered on each shot, e.g. 'hellfire_shot'. */
   shotLayers: string[];
+  /** Deadeye armed shot: pierces every body in a line and ignores armour. */
+  deadeyePierce?: boolean;
+  /** Multiplier on player explosion damage (Demolitions, etc.). */
+  blastDamage?: number;
+  /** Multiplier on melee swing speed (Frenzy, Abattoir 2pc). */
+  meleeSpeed?: number;
+  /** Multiplier on player weapon recoil (Recoil Thrusters, Stabilized Fire). */
+  recoilScale?: number;
+  /** Multiplier on explosive damage taken by the player (Blast Lining, Ironclad 2pc). */
+  blastResist?: number;
+  /** Multiplier on all incoming damage (Glass Jaw 1.4, Heavy Frame 0.8). */
+  incomingDamage?: number;
+  /** Next-shot damage multiplier (Phase 3x, etc.); consumed on next weapon fire. */
+  nextShotMult?: number;
 }
 
 export interface AmmoState {
@@ -894,7 +908,10 @@ export interface WaveSystem extends GameSystem {
 
 export type PerkId =
   | 'bloodthirst' | 'hellfire' | 'berserk' | 'adrenaline' | 'slowmo'
-  | 'chainStorm' | 'butcher' | 'skyfall' | 'chainReaction' | 'overdrive' | 'geneva';
+  | 'chainStorm' | 'butcher' | 'skyfall' | 'chainReaction' | 'overdrive' | 'geneva'
+  // Implants v2 streak implants (docs/proposals/implants-v2.md)
+  | 'interrogator' | 'diveBomber' | 'frenzy' | 'demolitions' | 'executioner'
+  | 'deadeye' | 'reputation' | 'rampage' | 'unseen' | 'momentum' | 'squadLeader';
 
 export type CallInId = 'airstrike' | 'warthog' | 'doorGunner' | 'sentry' | 'attackChopper' | 'orbital' | 'ac130' | 'frame' | 'blackSun' | 'nuke';
 
@@ -906,11 +923,22 @@ export type PickupKind = 'health' | 'ammo' | 'armor' | 'megaHealth' | 'heavyArmo
 
 export interface ActiveEffect {
   id: PerkId | PowerupId;
-  label: string;
-  color: string;
   remaining: number;
   duration: number;
   stacks: number;
+}
+
+/** Live trigger progress for a fitted Streak Implant, shown on the HUD (e.g. "BUTCHER 3/5"). */
+export interface StreakProgress {
+  id: PerkId;
+  label: string;
+  color: string;
+  /** Current count toward activation. */
+  current: number;
+  /** Target count required to trigger. */
+  need: number;
+  /** Seconds left on rearm cooldown, or 0 when ready. */
+  rearming: number;
 }
 
 export interface ProgressionSystem extends GameSystem {
@@ -925,6 +953,8 @@ export interface ProgressionSystem extends GameSystem {
   /** Current score multiplier. */
   readonly multiplier: number;
   readonly effects: readonly ActiveEffect[];
+  /** Live trigger progress pills for fitted streak implants (non-zero progress or rearming). */
+  readonly streakProgress?: readonly StreakProgress[];
   readonly callIns: ReadonlySet<CallInId>;
   /** Set while the player is choosing a strike position. */
   readonly targeting: CallInId | null;

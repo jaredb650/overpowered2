@@ -283,7 +283,11 @@ describe('the contract', () => {
 
 describe('implants at the Infirmary', () => {
   const kit = (over: Partial<NonNullable<ShopView['implants']>> = {}) => ({
-    implants: { owned: new Set(['bloodthirst'] as const), fitted: new Set(['bloodthirst'] as const), slots: 1, cleared: 0, ...over },
+    implants: {
+      owned: new Set(['bloodthirst', 'slowmo'] as const),
+      fitted: new Set(['bloodthirst', 'slowmo'] as const),
+      slots: 2, hardwareSlots: 1, cleared: 0, ...over,
+    },
   });
 
   it('sells them at the Crucible\'s prices and wave locks, and refits one bought for nothing', () => {
@@ -294,8 +298,11 @@ describe('implants at the Infirmary', () => {
     expect(hellfire.detail).toBe('Replaces BLOOD THIRST');
     expect(find(list, { kind: 'implant', id: 'berserk' }).why).toBe('Released after wave 6');
     expect(find(list, { kind: 'implant', id: 'butcher' }).why).toBe('No free slot');
-    expect(find(list, { kind: 'slot', id: 2 }).why).toBe('Released after wave 5');
+    expect(find(list, { kind: 'slot', id: 3, family: 'streak' }).why).toBeNull();
+    expect(find(list, { kind: 'slot', id: 4, family: 'streak' }).why).toBe('Released after wave 10');
+    expect(find(list, { kind: 'slot', id: 2, family: 'hardware' }).why).toBeNull();
+    expect(find(list, { kind: 'slot', id: 3, family: 'hardware' }).why).toBe('Released after wave 8');
     expect(find(list, { kind: 'implant', id: 'bloodthirst' }).price).toBe(0);
-    expect(offers('infirmary', view()).some(o => o.section === 'Implants')).toBe(false);
+    expect(offers('infirmary', view()).some(o => o.section === 'Streak Implants' || o.section === 'Hardware')).toBe(false);
   });
 });

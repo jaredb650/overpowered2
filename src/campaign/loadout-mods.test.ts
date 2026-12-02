@@ -264,7 +264,7 @@ describe('MissionRunner and GameHost stealth loadout, chip, and enemy:hit releas
     host.runner = new MissionRunner(makeMission(true), host);
     host.deploy(null, host.runner.mission.loadout);
 
-    expect(rack.fitted).toEqual(['thermal']);
+    expect(rack.fitted).toEqual(['sonar', 'tag']);
     expect(r.weapons.fitted.has('ultramagCan')).toBe(true);
     expect(r.weapons.fitted.has('gimletAcog')).toBe(false);
 
