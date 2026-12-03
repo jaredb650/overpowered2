@@ -75,6 +75,22 @@ export const CavitationTuning = {
   bumpCap: 0.6,
   /** Most the bump tilts the skin's normal for the light (the length added to a unit normal, 0.6 is about 30 degrees). */
   maxTilt: 0.6,
+  /**
+   * A head a cavitating round bursts (gore/index.ts `burstHead`): it stays on for this many seconds of world time (slow
+   * motion stretches it), ballooning, and bursts at the swell's peak (`rise`). Everything else of the kill (score, hit
+   * marker, sounds) is on the hit frame; only the burst waits. With the 25 ms hit-stop that is about 65 ms at full speed.
+   */
+  headBeat: 0.04,
+  /** The head's balloon push as a share of the round's swell height: the Awl at 1x grows the head about 1.45 times. */
+  headSwell: 1.1,
+  /** The head's balloon girth, in head hit radii: 2 swells the whole skull nearly evenly. */
+  headGirth: 2,
+  /** How far the head's swell reaches along the round's path, in head hit radii: through the whole skull. */
+  headReach: 2.5,
+  /** Metres: a head swell pushing less than this at its peak is not worth the wait, and the head bursts at once. */
+  headMin: 0.01,
+  /** Metres the head's swell fades in over round the base of the neck (on a 1.85 m body), so the shoulders stay. */
+  neckFade: 0.08,
   /** Metres along the round's path, into the body, over which skin swells: the far side of a limb or a trunk too. */
   reach: 0.3,
   /** How much of the entry's swell the far side (exit) gets. */
@@ -122,6 +138,42 @@ export function cavitySize(k: number, size: number, out: { height: number; radiu
   return out;
 }
 
+/**
+ * What keeps still while a body swells (`CharacterInstance.cavitate`): on a body shot the head (its helmet is rigid), on
+ * a head swell the body below the neck; 'none' on a rig that is not a man's, or a limb.
+ */
+export type CavityHold = 'head' | 'body' | 'none';
+
+/** What a head burst's swell is, in metres (`headBurstSwell`). */
+export interface HeadSwell {
+  /** The swell's height at its peak (the balloon's push). */
+  height: number;
+  /** The bump's width (its 1/e radius). */
+  width: number;
+  /** The balloon's girth. */
+  girth: number;
+  /** How far along the round's path it reaches. */
+  reach: number;
+}
+
+/**
+ * The swell a round of cavity `k` gives a head it bursts, on a body of `size` (as `cavitySize`) whose head's hit radius is
+ * `headRadius` (metres, the rig's own size): null when the slider is off or it would push under `headMin`, and then the
+ * head bursts at once as it always did.
+ */
+export function headBurstSwell(k: number, size: number, headRadius: number, out: HeadSwell): HeadSwell | null {
+  const c = CavitationTuning;
+  if (k <= 0 || c.strength <= 0 || headRadius <= 0) return null;
+  const s = cavitySize(k, size, _size);
+  out.girth = headRadius * c.headGirth;
+  out.height = Math.min(s.height * c.headSwell, c.foldCap * out.girth);
+  out.width = s.radius;
+  out.reach = headRadius * c.headReach;
+  return out.height >= c.headMin ? out : null;
+}
+
+const _size = { height: 0, radius: 0 };
+
 /** The balloon's girth in metres (see `CavitationTuning.girth`): `capRadius` is the struck bone's hit capsule radius, 0 for none. */
 export function cavityGirth(radius: number, capRadius: number): number {
   return Math.max(radius, CavitationTuning.girth * capRadius);
@@ -133,7 +185,8 @@ type V3 = readonly [number, number, number];
  * Where one pulse moves the skin at bind-space point `p` with normal `nrm`, written to `out` (metres, bind space), as the
  * shader does (`op2Cavity` in characters/anatomy/glsl.ts; keep the two the same). `point`: where the round went in;
  * `path`: its way in, as long as the swell reaches; `height` the pulse's height now; `still` and `fade`: the bind-space
- * height round which it fades out, and half that fade (0, none), so the head keeps still. Plate in the skin moves with it.
+ * height round which it fades, and half that fade: over 0 the head keeps still above it, under 0 the body below it, 0 none.
+ * Plate in the skin moves with it.
  */
 export function cavityPush(
   p: V3, nrm: V3, point: V3, path: V3, width: number, girth: number, height: number, still = 0, fade = 0,
@@ -157,7 +210,7 @@ export function cavityPush(
   const s2 = rr / (girth * girth);
   if ((r2 > 9 && s2 > c.girthCut) || along > reach) return out;
   const deep = (1 - smooth(reach * 0.75, reach, along)) * (1 + (c.exitShare - 1) * Math.min(1, Math.max(0, along / reach)));
-  const moves = fade > 0 ? 1 - smooth(still - fade, still + fade, p[1]) : 1;
+  const moves = fade > 0 ? 1 - smooth(still - fade, still + fade, p[1]) : fade < 0 ? smooth(still + fade, still - fade, p[1]) : 1;
   const h = moves * clamp(height * c.bump, c.bumpCap * width) * smooth(-width, 0, along) * deep * Math.exp(-r2);
   const amp = clamp(height * c.balloon, c.foldCap * girth) * smooth(-girth, 0, along) * deep;
   const k = (amp / (BALLOON_PEAK * girth)) * Math.exp(-s2) * (1 - smooth(c.girthCut * 0.5, c.girthCut, s2)) * moves;

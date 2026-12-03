@@ -193,6 +193,44 @@ covers the chest for the swell's whole life at the default blood puff size, and 
 motion, or on a limb or a side-on body. Also: the shadow pass draws bodies without any vertex push (`MoonShadows`, one
 override material), so a big swell can catch the old body's shadow on itself for its half second.
 
+**Head bursts** (2026-12-03, owner: "that would be insane"). A cavitating round that bursts a head (`headOutcome`
+'burst', `GoreSystem.headshot` → `burstHead` in `gore/index.ts`) first balloons the whole head and neck, then bursts it
+into the usual pieces, blood and stump at the swell's peak.
+
+- **The beat.** `CavitationTuning.headBeat` = 40 ms of world time (slow motion stretches it). At 60 fps the burst lands on
+  the first frame past it: 51 ms of world time after the hit, measured. The headshot's 25 ms hit-stop is on the world
+  clock too, so at full speed it is **about 75 to 80 ms of real time** from the shot to the burst (measured four times on
+  a husk and once on a trooper in Badlands); in co-op, with no hit-stop, about 50 ms.
+- **What waits and what does not.** The kill, score, hit marker, kill event, helmet thrown off (`throwHelmet`), the body
+  going limp and the burst's sounds (`head_burst`, `skull_fragments`) are all on the hit frame. Only what is seen waits:
+  `burstHeadNow` (pieces, mist, fan, splatter, the neck stump, its spurt, and the head cut from the ragdoll), run from
+  `update` when the beat is over (`headsGoing`, at most 16 at once; past that a head bursts at once).
+- **How big.** One more pulse on the head (`headBurstSwell`): the balloon (as a body swell's, away from the round's path,
+  which goes in through the near side of the skull), with its girth 2 head hit radii, so the skull swells nearly evenly,
+  and a reach of 2.5 radii, through the whole head. Its push is 1.1x the round's swell height, held by the fold cap
+  (0.75 girth). The body below the neck keeps still: the swell fades in over 8 cm round the base of the neck. A head about
+  20 cm wide grows to about: the Awl 1.4x at 1x, 2.4x at 5x and 10x (held by the fold cap); the Harrow 1.2x, 1.8x, 2.4x.
+  A swell pushing under 1 cm (pistols, SMGs) is not worth the wait: that head bursts at once.
+- **No double burst, nothing reads the head as gone too soon.** `headGoing(char)` is true for the beat. Meanwhile a second
+  `headshot` does nothing, `sever(char, 'head')` returns nothing, a corpse round into the head is let be (as a partial
+  head mounted that frame), and gibbing, vaporizing or giving the body back drops the burst. The kill event's
+  `severedCount` counts a head going (`enemies/damage.ts`, `net/world/hits.ts`), so the dismember style still scores.
+  The body's ragdoll is asked for the headless twitch by name. A body whose head is already off when the beat ends, or
+  whose instance went to someone else, does not burst.
+- **When not.** At once, as before: the slider off (`?cavitation=0`), a round not in `CAVITY` (shotguns, blasts, stomps,
+  melee), a round stopped by a fitted plate on the head (the Brute's; it stays on and rigid), a machine, a far body (the
+  pulse is not placed at `FAR_LOD`), and a body without `cavitate`. A head shot that does not burst it ('hole', or the
+  'partial' head an Awl gives half the time on a husk or trooper) gets the ordinary swell.
+- **Helmets.** Thrown off on the hit frame, before the beat, as before: the head swells bare and never through one.
+- **Co-op.** Nothing new on the wire. A guest plays the death from the host's kill (`killShown` → the same `headshot` with
+  the host's outcome) and runs the same beat on its own clock. A snapshot that says the head is off before the guest's beat
+  ends asks `sever`, which waits (`headGoing`); the head is off when the burst comes. Reasoned from the code, not run in a
+  co-op browser proof.
+- **Seeing it.** At full speed the muzzle flash, the "+175 HEADSHOT" text and the blood puff sit over the head for most
+  of the beat: the swollen head shows for a frame or two and it reads as one hit. In slow motion it is plain.
+  `tools/scripts/cavitation-headburst.mjs` (a `tools/sheet.mjs` trigger on the frozen clock: `HEAD_ENEMY`, `HEAD_SLOW`,
+  `HEAD_STRENGTH`, `HEAD_PUFF`, `HEAD_HITTEXT=2` for no hit text). Tests: `src/gore/headBurstSwell.test.ts`.
+
 **Probe.** `node tools/shot.mjs --port <yours> --url "/?contract=badlands&autostart=1" --script
 tools/scripts/cavitation-live.mjs --dpr 2 --w 1440 --h 900 --wait 500 --timeout 360 --out <dir>/x.png` with
 `CAV_MODE=sheet` (frames from the player's camera at set world times after the hit, and the peak with the swell taken
@@ -210,7 +248,8 @@ wounded program only, as before. The CPU side is unchanged (one slot write a hit
 `cavitate.test.ts`), `src/characters/anatomy/glsl.ts` (`EXTRA_CAV`, `CAV_TEXELS`, `CAVITY_VERTEX`),
 `src/characters/material.ts` and `anatomy/backing.ts` (the push), `src/core/devflags.ts` (`cavitation`),
 `src/ui/settings.ts` (the slider), `src/sandbox/gore.ts` (`scenario=cavity`, `slow=<x>`, `__gore.shoot(weapon, bone)`),
-`tools/scripts/cavitation-live.mjs` (real play).
+`tools/scripts/cavitation-live.mjs` (real play), `tools/scripts/cavitation-headburst.mjs` (a head bursting),
+`src/gore/index.ts` (`burstHead`, `swellHead`, `burstHeadNow`, `headGoing`; test `headBurstSwell.test.ts`).
 
 **Not done.** Severed limbs do not swell (they have no `cavitate`). The shadow pass does not swell. Not seen in co-op.
 

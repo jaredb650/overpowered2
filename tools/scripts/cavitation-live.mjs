@@ -82,6 +82,21 @@ function prelude(o) {
     },
     hookGore() {
       const g = ctx.gore;
+      // When a head bursts (its pieces and mist), on the world clock and in real milliseconds.
+      const fx = ctx.fx;
+      const headBurst = fx.headBurst.bind(fx);
+      fx.headBurst = (at, dir) => {
+        log.push({ at: 'burst', t: ctx.time.elapsed, real: performance.now() });
+        return headBurst(at, dir);
+      };
+      const headshot = g.headshot.bind(g);
+      g.headshot = (char, d, v, outcome) => {
+        const entry = { at: 'headshot', outcome: outcome ?? null, t: ctx.time.elapsed, real: performance.now(), going: null };
+        if (char === this.e?.char) log.push(entry);
+        const r = headshot(char, d, v, outcome);
+        entry.going = g.headGoing?.(char) ?? null;
+        return r;
+      };
       const wound = g.wound.bind(g);
       g.wound = (char, d, severity, opts) => {
         if (char === this.e?.char) log.push({ at: 'gore.wound', type: d.type, source: d.source, bone: d.bone, part: d.surface?.part ?? null, alive: this.e.alive, strength: window.__cavStrength?.() });

@@ -44,6 +44,7 @@ import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeA
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
+import { CavitationTuning, cavityOf, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
 import { OpenDepth } from '../characters/anatomy/open';
 import { mulberry32 } from '../core/math';
@@ -285,6 +286,8 @@ const joltOf = (force: number, mass: number): number =>
   clamp((force * DevFlags.force) / MuscleTuning.joltFull) ** MuscleTuning.joltCurve * massShare(mass, MuscleTuning.joltMassExp);
 
 const MAX_STAKES = 3;
+/** Heads at most swelling to burst at once (`burstHead`); past it a head bursts at once, as it always did. */
+const MAX_HEADS_GOING = 16;
 /** Seconds a cut limb must have flown before a travelling blast wave's later bands may throw it again (`Gore.blast`). */
 const WAVE_LIMB_AGE = 0.25;
 
@@ -2377,6 +2380,8 @@ export class Gore implements GoreSystem {
   }
 
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
+    // A head swelling to burst is not cut off whole meanwhile: it bursts.
+    if (region === 'head' && this.headGoing(char)) return null;
     const info = rigInfo(char.rig);
     const bone = info.severBone.get(region);
     if (bone === undefined) return null;
@@ -2849,6 +2854,8 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   headshot(char: CharacterInstance, damage: DamageInfo, velocity?: THREE.Vector3, outcome?: HeadOutcome): void {
+    // A head already swelling to burst (`burstHead`) is gone as far as any later round is concerned: it bursts once.
+    if (this.headGoing(char)) return;
     this.surfaceBlood.onDeath(char);
     const info = rigInfo(char.rig);
     const neck = info.severBone.get('head');
@@ -2922,7 +2929,8 @@ export class Gore implements GoreSystem {
       body.partialHeadAt = this.ctx.time.elapsed;
       body.partialHeadKind = partialKind;
     }
-    this.startRag(body, { velocity, limp: true });
+    // A head swelling to burst is still on: the twitch a headless body gets is asked for by name.
+    this.startRag(body, { velocity, limp: true, twitch: burst && this.headGoing(char) ? GoreTuning.headshotTwitch : undefined });
     if (damage.ragdollTorque && body.rag) {
       const headBone = info.children[neck]![0] ?? neck;
       const force = forceOf(damage);
@@ -2994,9 +3002,75 @@ export class Gore implements GoreSystem {
 
   /**
    * The Fallout burst: the head comes apart into the pieces it is made of, sized to it, and the neck is left a stump.
-   * Works on a body gore already has, which loses the head's part of its ragdoll as a cut limb would.
+   * Works on a body gore already has, which loses the head's part of its ragdoll as a cut limb would. A round that
+   * cavitates (gore/cavitation.ts) first balloons the head for `CavitationTuning.headBeat` of world time and the burst
+   * comes at the swell's peak (`burstHeadNow` from `update`); the burst's sounds are on the hit frame either way.
    */
   private burstHead(char: CharacterInstance, neck: number, damage: DamageInfo): void {
+    if (this.headGoing(char)) return;
+    const at = this.headAt(char, neck);
+    if (damage.source !== 'stomp') {
+      this.ctx.audio.play('head_burst', { position: at, volume: 1, pitchJitter: 0.08 });
+      if (Math.random() < 0.7) {
+        this.ctx.audio.play('skull_fragments', { position: at, volume: 0.85, pitchJitter: 0.1, delay: 0.04 });
+      }
+    }
+    if (this.swellHead(char, neck, damage, at)) return;
+    this.burstHeadNow(char, neck, damage.dir);
+  }
+
+  /** Heads swelling to burst: each bursts at `at` on the world clock (`update`). */
+  private readonly headsGoing: { char: CharacterInstance; neck: number; at: number; dir: THREE.Vector3 }[] = [];
+  private readonly headSwellOut: HeadSwell = { height: 0, width: 0, girth: 0, reach: 0 };
+
+  /** Whether this body's head is swelling to burst: it counts as gone to any later round, and bursts once. */
+  headGoing(char: CharacterInstance): boolean {
+    for (const h of this.headsGoing) if (h.char === char) return true;
+    return false;
+  }
+
+  /**
+   * Starts a head's cavity swell ahead of its burst, if the round cavitates and the head can show it (a near flesh body
+   * that takes pulses). False: burst it now.
+   */
+  private swellHead(char: CharacterInstance, neck: number, damage: DamageInfo, at: THREE.Vector3): boolean {
+    if (!char.cavitate || isMachine(char) || this.headsGoing.length >= MAX_HEADS_GOING) return false;
+    // Not under a fitted plate, which stays on and rigid. A worn helmet is thrown off on the hit frame (enemies/damage.ts
+    // `throwHelmet`, before the kill reaches here), so the head swells bare.
+    if (damage.surface && damage.surface.part >= 0) return false;
+    const info = rigInfo(char.rig);
+    const headBone = info.children[neck]![0] ?? neck;
+    const r = char.rig.bones[headBone]!.hit?.radius ?? 0.1;
+    const swell = headBurstSwell(cavityOf(damage.type, damage.source), (char.rig.height / 1.85) ** 0.7, r, this.headSwellOut);
+    if (!swell) return false;
+    // In through the near side of the skull along the round's line, so the balloon is round the head's middle.
+    const dir = _v2.copy(damage.dir).normalize();
+    _v3.copy(at).addScaledVector(dir, -r);
+    if (!char.cavitate(headBone, _v3, dir, undefined, swell.height, swell.width, swell.reach, swell.girth, 'body')) return false;
+    this.headsGoing.push({ char, neck, at: this.ctx.time.elapsed + CavitationTuning.headBeat, dir: dir.clone() });
+    return true;
+  }
+
+  /** Heads whose beat is over burst; one whose body went away meanwhile (gibbed, cleared, given back) is dropped. */
+  private burstHeadsDue(now: number): void {
+    for (let i = this.headsGoing.length - 1; i >= 0; i--) {
+      const h = this.headsGoing[i]!;
+      if (now < h.at) continue;
+      this.headsGoing.splice(i, 1);
+      const body = this.owned.get(h.char);
+      if (body && reclaimed(body)) continue;
+      if (!h.char.root.parent || h.char.severed.has('head')) continue;
+      this.burstHeadNow(h.char, h.neck, h.dir);
+    }
+  }
+
+  /** Forgets a head swelling to burst: its body is going another way (gibbed, vaporized, given back). */
+  private dropHeadGoing(char: CharacterInstance): void {
+    for (let i = this.headsGoing.length - 1; i >= 0; i--) if (this.headsGoing[i]!.char === char) this.headsGoing.splice(i, 1);
+  }
+
+  /** The burst itself: pieces, blood, the stump, and the head's part of the ragdoll cut away. */
+  private burstHeadNow(char: CharacterInstance, neck: number, dir: THREE.Vector3): void {
     const { fx } = this.ctx;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
@@ -3009,27 +3083,21 @@ export class Gore implements GoreSystem {
       body.rag.cut(_mask);
       for (let i = 0; i < info.count; i++) if (_mask[i] === 1) body.skip[i] = 1;
     }
-    fx.headBurst(at, damage.dir);
+    fx.headBurst(at, dir);
     // A prone head faces wherever the body lies; standing, the body's facing is close enough for nine pieces in flight.
     char.root.getWorldQuaternion(_q);
     // The hit radius sits inside the skin, and a helmet bigger still: the pieces are a little over it.
-    this.chunks.burstHead(at, _q, r * 1.15, damage.dir);
+    this.chunks.burstHead(at, _q, r * 1.15, dir);
     for (let i = 0; i < 3; i++) {
-      scatter(damage.dir, 4, 4, 7, _v);
+      scatter(dir, 4, 4, 7, _v);
       this.chunks.spawn('meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.03, 0.05));
     }
     this.hideNeck(char, neck);
-    if (damage.source !== 'stomp') {
-      this.ctx.audio.play('head_burst', { position: at, volume: 1, pitchJitter: 0.08 });
-      if (Math.random() < 0.7) {
-        this.ctx.audio.play('skull_fragments', { position: at, volume: 0.85, pitchJitter: 0.1, delay: 0.04 });
-      }
-    }
     this.startStump(char, neck, 1.7);
     fx.bloodMist(at, 0.3, 'headburst');
     // One fan past the body and a sheet on the wall behind stand for most of what was nine separate stains.
-    this.blood.fan(at, damage.dir, 1.5);
-    this.blood.splatterAlong(at, damage.dir, 5, 8, 0.6);
+    this.blood.fan(at, dir, 1.5);
+    this.blood.splatterAlong(at, dir, 5, 8, 0.6);
     this.blood.spray(at, _up, 10, 11, 0.32, 0.12);
   }
 
@@ -3094,6 +3162,8 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   gib(char: CharacterInstance, center: THREE.Vector3, force: number, damage?: DamageInfo): void {
+    // A head swelling to burst goes with the rest of him.
+    this.dropHeadGoing(char);
     if (!DevFlags.gibbing) {
       this.ragdoll(char);
       return;
@@ -3768,6 +3838,7 @@ export class Gore implements GoreSystem {
 
   /** Releases all gore ownership and per-character effects before an external caller returns `char` to its pool. */
   releaseChar(char: CharacterInstance): void {
+    this.dropHeadGoing(char);
     this.stopStumpsFor(char.root);
     this.fire.forget(char);
     this.surfaceBlood.forget(char);
@@ -3786,6 +3857,7 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
 
   vaporize(char: CharacterInstance, velocity?: THREE.Vector3): void {
+    this.dropHeadGoing(char);
     const v = VaporTuning;
     let body = this.owned.get(char) ?? null;
     if (body && (body.vapor >= 0 || body.sinking >= 0)) return;
@@ -4010,7 +4082,8 @@ export class Gore implements GoreSystem {
       }
       const dmgSlot = b >= 0 ? b : hit.bone;
       const head = b >= 0 && defs[b]!.region === 'head';
-      const sameFramePartial = head && target.partialHeadAt === this.ctx.time.elapsed;
+      // A partial head wound mounted this frame, or a head swelling to burst (`burstHead`): later rounds leave it be.
+      const sameFramePartial = head && (target.partialHeadAt === this.ctx.time.elapsed || this.headGoing(char));
       if (!sameFramePartial) {
         target.damage[dmgSlot] = target.damage[dmgSlot]! + damage.amount * (damage.severMult ?? 1);
       }
@@ -4436,6 +4509,7 @@ export class Gore implements GoreSystem {
     const dt = time.dt;
     const now = time.elapsed;
     this.blood.resetBudget();
+    if (this.headsGoing.length > 0) this.burstHeadsDue(now);
     tickFlesh(now);
     this.dryTheDead(now);
     this.impacts.frame();
@@ -4811,6 +4885,7 @@ export class Gore implements GoreSystem {
 
   clear(): void {
     this.activeSlides.length = 0;
+    this.headsGoing.length = 0;
     for (const b of this.bodies) {
       const ground = b.rag?.muscle?.reflex?.groundY ?? 0;
       b.rag?.destroy();

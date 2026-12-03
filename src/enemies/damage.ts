@@ -1720,7 +1720,8 @@ export class DamageModel {
       headshot,
       gibbed,
       sliced,
-      severedCount: e.char.severed.size,
+      // A head swelling to burst is off as far as the kill is concerned (gore `headGoing`).
+      severedCount: e.char.severed.size + (ctx.gore.headGoing?.(e.char) ? 1 : 0),
       playerAirborne: !ctx.player.grounded,
       playerSliding: ctx.player.sliding,
       playerWallRunning: ctx.player.wallRunning,

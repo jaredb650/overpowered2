@@ -272,8 +272,8 @@ export class WoundPlanner {
     if (cavity > 0 && !machine && WoundTuning.level > 0 && CavitationTuning.strength > 0 && on.cavitate) {
       cavitySize(cavity, size, _cav);
       // The head keeps still on a body shot: a helmet is a rigid prop the skin would push through.
-      const stillHead = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck;
-      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), stillHead);
+      const hold = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck ? 'head' : 'none';
+      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), hold);
     }
     const exit = limb ? bite.limbExit : bite.exit;
     if (exit <= 0) return;

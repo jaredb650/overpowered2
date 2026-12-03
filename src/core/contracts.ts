@@ -10,6 +10,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { EventBus } from './events';
 import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
+import type { CavityHold } from '../gore/cavitation';
 
 // ---------------------------------------------------------------------------------------------
 // Shared vocabulary
@@ -418,10 +419,10 @@ export interface CharacterInstance {
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
    * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's
-   * width if not given), the head keeping still if `stillHead` (a body shot on a humanoid), and it falls back within half a second of world
-   * time. Cosmetic only.
+   * width if not given), `hold` keeping the head still (a body shot) or the body below the neck (a head swell), and it falls back within half a second of world
+   * time. Cosmetic only. False if no pulse was placed (a far body, a hidden bone, nothing to swell).
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, stillHead?: boolean): void;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold): boolean;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
   isFractured(boneIndex: number): boolean;
@@ -627,6 +628,11 @@ export interface GoreSystem extends GameSystem {
    * On a body gore already has (down, rising or dead) it bursts the head or leaves it.
    */
   headshot(char: CharacterInstance, damage: DamageInfo, velocity?: THREE.Vector3, outcome?: HeadOutcome): void;
+  /**
+   * Whether this body's head is swelling to burst (a cavitating round, gore/cavitation.ts `headBeat`): still on for a few
+   * hundredths of a second of world time, but gone as far as the kill and any later round are concerned.
+   */
+  headGoing?(char: CharacterInstance): boolean;
   /** Pellets of one blast (this frame) that have met this head so far, counting this one. 0 for anything not a pellet. */
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */

@@ -712,6 +712,13 @@ whichever body had died that frame: a grenade into a crowd left bodies frozen st
   ends. 'a body thrown or shot again starts its time over', last in the file, fails with the clock left at death (hips 1.4
   to 2.6 m up) and with a round not restarting it (the shot corpse asleep 12 frames of 90).
 
+## A head that balloons before it bursts (2026-12-03)
+
+A rifle or sniper round that bursts a head (`burstHead`) first swells the whole head for 40 ms of world time, then bursts
+it at the swell's peak; everything but the burst itself (kill, score, sounds, helmet) is on the hit frame. While it swells,
+`headGoing(char)` is true and nothing bursts or cuts it a second time. Detail, numbers and when it does not happen:
+`docs/notes/wounds.md`, "Temporary cavitation", "Head bursts".
+
 ## Firearm cuts at joints
 
 `?limbRules=0` restores the old limb pools and cut rules. The default gives each hand and foot its own hit region,

@@ -1,7 +1,7 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
-import { CavitationTuning, cavityEnvelope } from '../gore/cavitation';
+import { CavitationTuning, cavityEnvelope, type CavityHold } from '../gore/cavitation';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
@@ -991,9 +991,9 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, stillHead = false): void {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none'): boolean {
     const bone = this.bones[boneIndex];
-    if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return;
+    if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
     bone.updateWorldMatrix(true, false);
     m.copy(bone.matrixWorld).invert();
@@ -1014,13 +1014,16 @@ export class Character implements CharacterInstance {
     d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = 0;
     d[o + 4] = n.x; d[o + 5] = n.y; d[o + 6] = n.z; d[o + 7] = radius;
     d[o + 8] = Math.max(girth, radius);
-    // The head keeps still: the swell fades out over 12 cm (on a 1.85 m body) round the base of the neck, in bind space.
-    const still = stillHead && this.a.def.rig === 'humanoid';
-    d[o + 9] = still ? this.a.bindPositions[H.neck]!.y : 0;
-    d[o + 10] = still ? CavitationTuning.headFade * 0.5 * (this.rig.height / 1.85) : 0;
+    // A fade round the base of the neck, in bind space (a humanoid stands upright in it): on a body shot the head keeps
+    // still above it (z > 0), on a head swell the body keeps still below it (z < 0).
+    const humanoid = this.a.def.rig === 'humanoid' && hold !== 'none';
+    const scale = this.rig.height / 1.85;
+    d[o + 9] = humanoid ? this.a.bindPositions[H.neck]!.y : 0;
+    d[o + 10] = !humanoid ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
     d[o + 11] = 0;
     // Only the wounded program draws a swell: a body with no wound yet goes on it while the pulse lives (`marked`).
     this.showWounds();
+    return true;
   }
 
   /**

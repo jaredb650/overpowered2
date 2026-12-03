@@ -56,8 +56,8 @@ export const EXTRA_TEXELS = EXTRA_BURN + 1 + BURN_POINTS;
  * point in xyz, and in w the swell's height now in metres (0: the slot is empty). The second: the round's path into the
  * body in bind space, as long as the swell reaches along it, and in w the swell's width in metres. The third: in x its
  * girth, the 1/e radius round the path out to which the part struck balloons sideways (`cavityGirth`); in y the height
- * (bind space) round which it fades out so the head keeps still on a body shot (a helmet is rigid), in z half that fade,
- * 0 for none. They lie after
+ * (bind space) of the base of the neck, and in z half a fade round it: over 0 the head keeps still above it (a body
+ * shot; a helmet is rigid), under 0 the body keeps still below it (a head swelling to burst), 0 none. They lie after
  * `EXTRA_TEXELS` on purpose: a pulse lives half a second, so a severed limb's copy and a corpse's snapshot (which
  * copy `EXTRA_TEXELS`) never carry one along frozen.
  */
@@ -623,8 +623,10 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     float s2 = rr / g2;
     if ((r2 > 9.0 && s2 > ${CavitationTuning.girthCut.toFixed(3)}) || along > reach) continue;
     float deep = (1.0 - smoothstep(reach * 0.75, reach, along)) * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
-    // On a body shot the head keeps still (y: the height in bind space it fades out round, z: half the fade; 0 for none).
-    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y) : 1.0;
+    // A fade round the base of the neck (y: its height in bind space, z: half the fade): over 0 the head keeps still above
+    // it (a body shot), under 0 the body keeps still below it (a head swelling to burst), 0 none.
+    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
+      : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
     // The bump, along the normal, kept low enough for its width that it never makes a spike.
     float h = moves * clamp(t0.w * ${CavitationTuning.bump.toFixed(3)}, -${CavitationTuning.bumpCap.toFixed(3)} * t1.w, ${CavitationTuning.bumpCap.toFixed(3)} * t1.w)
       * smoothstep(-t1.w, 0.0, along) * deep * exp(-r2);

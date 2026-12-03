@@ -63,7 +63,7 @@ describe('temporary cavitation on a body', () => {
     const c = new Character(a);
     c.root.updateMatrixWorld(true);
     expect(c.mesh.material).toBe(a.material);
-    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, true);
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, 'head');
     expect(c.mesh.material).toBe(a.woundMaterial);
     // Still on it at another level of detail while the pulse lives.
     c.setLod(1, true);
@@ -79,7 +79,7 @@ describe('temporary cavitation on a body', () => {
     const a = archetype();
     const c = new Character(a);
     c.root.updateMatrixWorld(true);
-    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, true);
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, 'head');
     const d = c.skeleton.boneMatrices!;
     const o = (c as unknown as { extras: number }).extras + EXTRA_CAV * 4;
     expect(CAV_TEXELS).toBe(3);

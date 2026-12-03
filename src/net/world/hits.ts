@@ -568,7 +568,7 @@ export class Hits implements WorldModule {
   private ownKill(enemy: Enemy, damage: DamageInfo, gibbed: boolean, headshot: boolean): void {
     const { ctx } = this.w;
     const p = ctx.player;
-    const event: KillEvent = { enemy, damage, headshot, gibbed, sliced: !!damage.slicePlaneNormal, severedCount: enemy.char.severed.size,
+    const event: KillEvent = { enemy, damage, headshot, gibbed, sliced: !!damage.slicePlaneNormal, severedCount: enemy.char.severed.size + (ctx.gore.headGoing?.(enemy.char) ? 1 : 0),
       playerAirborne: !p.grounded, playerSliding: p.sliding, playerWallRunning: p.wallRunning, playerSpeed: p.speed,
       distance: enemy.position.distanceTo(p.position), explosionId: damage.explosionId ?? null };
     ctx.events.emit('enemy:killed', event);
