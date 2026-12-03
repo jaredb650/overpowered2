@@ -57,6 +57,34 @@ describe('Flail viewmodel', () => {
     expect(def.model.triangles).toBeLessThan(60000);
   });
 
+  it('grows the 200 box out sideways, not down: wider than the 100 pouch, about as deep under the gun', () => {
+    def.model.resetParts();
+    def.model.root.updateMatrixWorld(true);
+    const size = (name: string) => new THREE.Box3().setFromObject(def.model.parts[name]!).getSize(new THREE.Vector3());
+    const std = size('boxStd');
+    const ext = size('boxExt');
+    // It was 7 cm wide and 15.6 cm deep under the gun: it only got taller (owner, 2026-12-03).
+    expect(ext.x).toBeGreaterThan(std.x * 1.5);
+    expect(ext.y).toBeLessThan(std.y + 0.01);
+    expect(ext.x * ext.y * ext.z).toBeGreaterThan(std.x * std.y * std.z * 1.8);
+  });
+
+  it('takes the wider box by its own outer face on the reload', () => {
+    const steps = (a: Anim) => a.left.names.slice(0, a.left.steps);
+    const a = new Anim();
+    a.model = def.model;
+    a.parts = def.model.parts;
+    a.reload = 0.14;
+    a.mag = 0;
+    a.magSize = 100;
+    a.mods = new Set(['flailBox']);
+    def.model.resetParts();
+    def.animate(a);
+    expect(steps(a)).toContain('boxHoldExt');
+    expect(steps(reloadAt(0.14))).toContain('boxHold');
+    expect(steps(reloadAt(0.14))).not.toContain('boxHoldExt');
+  });
+
   it('puts each optic\'s sight point on the cover where the cover puts it, centred over the bore', () => {
     def.model.resetParts();
     def.model.root.updateMatrixWorld(true);

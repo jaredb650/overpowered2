@@ -5,9 +5,9 @@
  * left, a bipod folded forward under the barrel, a fixed angular stock. Graphite anodizing, black polymer and a pale ceramic shield,
  * cyan lines let into the receiver and cover, and an amber line in each of the shield's vents that brightens as the barrel heats.
  *
- * The stock 100 is a soft pouch on a polymer frame, a round count lit down its face; the shop's 200 (`flailBox`) is a hard box twice
- * the volume, deeper and longer forward, with the same lid height so the belt climbs out of it the same way. Origin at the top of the
- * grip.
+ * The stock 100 is a soft pouch on a polymer frame, a round count lit down its face; the shop's 200 (`flailBox`) is a hard box more
+ * than twice the volume, grown out sideways (nearly twice the pouch's width, about its depth under the gun), with the same lid height
+ * so the belt climbs out of it the same way. Origin at the top of the grip.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
@@ -637,9 +637,9 @@ function cover(m: Mesher): { dot: ModLook; holo: ModLook; scope: ModLook } {
 
 /** The stock 100: a soft cloth pouch on a polymer frame. Part space: the middle of its top. */
 function pouch(m: Mesher): void {
-  const W = 0.056;
-  const H = 0.104;
-  const D = 0.1;
+  const W = POUCH.w;
+  const H = POUCH.h - 0.012;
+  const D = POUCH.d;
   m.use(F.polymer);
   // The frame it hangs from: a lipped collar on the mount, the latch on its back.
   m.at([0, -0.006, 0], null, () => m.box(W + 0.004, 0.012, D + 0.004, 0.0018, 0.004));
@@ -660,39 +660,47 @@ function pouch(m: Mesher): void {
   countStrip(m, 'countStd', [-(W / 2 + 0.0016), -0.096, 0.012], 0.044);
 }
 
-/** The shop's 200: a hard polymer box, deeper and longer forward, ribbed, a window on the belt and a latch on its lid. */
+/** The shop's 200's box, in the `box` part's frame: wide where the 100 is deep, about the pouch's depth under the gun. */
+export const HARD_BOX = { w: 0.104, h: 0.12, d: 0.124, x: -0.012, z: -0.012 } as const;
+/** The 100's pouch, the same way. */
+export const POUCH = { w: 0.056, h: 0.116, d: 0.1 } as const;
+
+/**
+ * The shop's 200: a hard polymer box twice the volume and more, grown out sideways rather than down (owner, 2026-12-03: it only got
+ * taller): about as deep under the gun as the pouch, nearly twice its width, most of the extra out to the left under the belt.
+ * Ribbed, a window on the belt and a latch on its lid.
+ */
 function hardBox(m: Mesher): void {
-  const W = 0.07;
-  const H = 0.156;
-  const D = 0.136;
-  const zc = -0.016;
-  m.at([0, -H / 2, zc], null, () => {
+  const { w: W, h: H, d: D, x: xc, z: zc } = HARD_BOX;
+  const WIN = H - 0.06;
+  m.at([xc, -H / 2, zc], null, () => {
     m.use(F.olive);
     m.box(W, H, D, 0.003, 0.008);
     m.use(F.oliveDark);
-    // Ribs across both faces and a lid band round the top.
-    m.mirror(() => { for (const z of [0.008, 0.048]) m.at([W / 2, -0.006, z], null, () => m.box(0.004, H - 0.03, 0.012, 0.001, 0.002)); });
+    // Ribs down both flanks and across the wide front and back, a lid band round the top and a skid round the bottom.
+    m.mirror(() => { for (const z of [0.016, 0.044]) m.at([W / 2, -0.006, z], null, () => m.box(0.004, H - 0.03, 0.012, 0.001, 0.002)); });
+    for (const z of [-D / 2, D / 2]) for (const x of [-0.03, 0.03]) m.at([x, -0.006, z], null, () => m.box(0.012, H - 0.03, 0.004, 0.001, 0.002));
     m.at([0, H / 2 - 0.008, 0], null, () => m.box(W + 0.003, 0.012, D + 0.003, 0.0016, 0.006));
     m.at([0, -H / 2 + 0.004, 0], null, () => m.box(W + 0.002, 0.008, D + 0.002, 0.0016, 0.006));
-    // The window onto the belt: a slot down the outer face between two ribs, the folded rounds in it, noses forward.
+    // The window onto the belt: a slot down the outer face ahead of the ribs, the folded rounds in it, noses forward.
     m.use(F.black);
-    m.at([-(W / 2 + 0.0002), 0.004, -0.033], null, () => m.box(0.002, H - 0.06, 0.058, 0.0006));
+    m.at([-(W / 2 + 0.0002), 0.004, -0.026], null, () => m.box(0.002, WIN, 0.058, 0.0006));
     // Standing a hair proud of the black, in a frame under a clear pane: the belt folded inside, seen through it.
-    for (let i = 0; i < 8; i++) m.at([-(W / 2 - 0.0032), H / 2 - 0.034 - i * PITCH, -0.006], null, () => linked(m));
+    for (let i = 0; i < 5; i++) m.at([-(W / 2 - 0.0032), WIN / 2 - 0.002 - i * PITCH, 0.001], null, () => linked(m));
     m.use(F.oliveDark);
-    m.at([-(W / 2 + 0.0014), 0.004, -0.033], null, () => m.side(rect(-0.032, -(H - 0.06) / 2 - 0.004, 0.032, (H - 0.06) / 2 + 0.004, 0.003), 0.003, {
-      bevel: 0.0008, holes: [rect(-0.029, -(H - 0.06) / 2, 0.029, (H - 0.06) / 2, 0.002)],
+    m.at([-(W / 2 + 0.0014), 0.004, -0.026], null, () => m.side(rect(-0.032, -WIN / 2 - 0.004, 0.032, WIN / 2 + 0.004, 0.003), 0.003, {
+      bevel: 0.0008, holes: [rect(-0.029, -WIN / 2, 0.029, WIN / 2, 0.002)],
     }));
-    m.glass(() => m.at([-(W / 2 + 0.0026), 0.004, -0.033], null, () => m.box(0.0006, H - 0.062, 0.058, 0)));
-    // The lid latch on its front, the hinge on its back.
+    m.glass(() => m.at([-(W / 2 + 0.0026), 0.004, -0.026], null, () => m.box(0.0006, WIN - 0.002, 0.058, 0)));
+    // The lid latch on its front, the hinge along its back.
     m.use(F.steelDark);
     m.at([0, H / 2 - 0.016, -D / 2 - 0.003], null, () => m.box(0.026, 0.016, 0.006, 0.0012, 0.002));
     m.at([0, H / 2 - 0.004, D / 2 + 0.002], [0, Math.PI / 2, 0], () => m.cyl(0.0036, W - 0.01, 12));
-    m.at([-(W / 2 + 0.0006), H / 2 - 0.05, 0.034], [0, -Math.PI / 2, 0], () => m.decal('cal556', 0.05, 0.0078, 0xd8d0a0));
+    m.at([-(W / 2 + 0.0006), -H / 2 + 0.018, -0.026], [0, -Math.PI / 2, 0], () => m.decal('cal556', 0.05, 0.0078, 0xd8d0a0));
   });
   m.use(F.polymer);
   m.at([0, -0.006, 0], null, () => m.box(0.06, 0.012, 0.104, 0.0018, 0.004));
-  countStrip(m, 'countExt', [-(W / 2 + 0.003), -0.14, 0.046], 0.11);
+  countStrip(m, 'countExt', [xc - W / 2 - 0.003, -H + 0.018, zc + 0.056], H - 0.04);
 }
 
 /** A lit line in a black channel, `len` long upward from `at`, in a part of its own the clip scales by the count left. */
@@ -778,6 +786,8 @@ function buildFlail(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   model.support('gripL', [-0.001, -0.002, -0.3]);
   model.hand('coverHold', [-0.016, 0.018, COVER_LEN - 0.012], [-0.3, 0.4, -0.86], [0.85, 0.3, -0.42], 'cover');
   model.hand('boxHold', [-0.034, -0.05, 0.006], [-0.1, 0.1, -0.98], [0.9, 0.05, -0.2], 'box');
+  // The 200's outer face is 3 cm further out: the same hold on it.
+  model.hand('boxHoldExt', [HARD_BOX.x - HARD_BOX.w / 2 + 0.001, -0.05, 0.006], [-0.1, 0.1, -0.98], [0.9, 0.05, -0.2], 'box');
   model.grasp('beltHold', [-0.018, -0.024, -0.006], [1, 0, 0], [0, 0.35, -0.94], 'belt');
   model.hand('chargeHold', [-0.03, 0.0, 0.004], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'charge');
   return {
@@ -862,11 +872,12 @@ function clip(a: Anim): void {
   a.gunP.z -= present * 0.02 - rack * 0.02;
 
   const h = a.left;
+  const boxHold = a.mods?.has('flailBox') ? 'boxHoldExt' : 'boxHold';
   h.fingerRate = 34;
   h.to('coverHold', inOut(seg(p, 0.0, 0.06)));
-  h.to('boxHold', inOut(seg(p, 0.1, 0.16)));
+  h.to(boxHold, inOut(seg(p, 0.1, 0.16)));
   h.to('pouchL', inOut(seg(p, 0.27, 0.34)));
-  h.to('boxHold', inOut(seg(p, 0.35, 0.45)));
+  h.to(boxHold, inOut(seg(p, 0.35, 0.45)));
   h.to('beltHold', inOut(seg(p, 0.48, 0.52)));
   h.to('coverHold', inOut(seg(p, 0.6, 0.65)));
   h.to('chargeHold', inOut(seg(p, 0.73, 0.79)));

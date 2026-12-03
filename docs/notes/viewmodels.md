@@ -28,12 +28,16 @@ First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sand
 
 `models/flail.ts`: receiver, feed cover hinged at its front (part `cover`, carrying the rail, the rear flip-up `irons` and both
 optics, so they ride up on a reload), a `box` part holding `boxStd` (the 100's coyote cloth pouch on a polymer frame) and `boxExt`
-(the 200's hard box with a window, `flailBox` hides the pouch), the `belt` (three rounds on the tray, six down the left flank), and a
+(the 200's hard box with a window, `flailBox` hides the pouch; grown out sideways, not down, 2026-12-03, owner: "it just gets
+taller": 10.4 cm wide, 12 cm deep under the gun and 12.4 cm long, against the pouch's 5.6 by 11.6 by 10 cm and its own old 7 by
+15.6 by 13.6 cm, most of the extra width out to the left under the belt so its right face stays where it was; sizes in
+`HARD_BOX`/`POUCH`, the reload takes it by its own outer face with hand socket `boxHoldExt`), the `belt` (three rounds on the tray, six down the left flank), and a
 lit round count down the box face (`countStd`/`countExt`, scaled by the count left). Ceramic heat shield with an amber line in each
 vent (brightens with heat), cyan inset lines on receiver, cover and handguard. The off hand uses the shared handguard frame
-(`gripL`); the reload walks it `coverHold`, `boxHold`, `pouchL`, `boxHold`, `beltHold`, `coverHold`, `chargeHold`. 29,500
+(`gripL`); the reload walks it `coverHold`, `boxHold` (`boxHoldExt` on the 200), `pouchL`, `boxHold`, `beltHold`, `coverHold`, `chargeHold`. 29,500
 triangles with every look built in (cap 31,000 in its test). The decal atlas was full: its stencil is a 176x26 strip in the last
-row. Stills: `tools/scripts/flail-shots.mjs` (sandbox) and `flail-live.mjs` (range: ADS with the zoom, a reload, a friend in third
+row. Stills: `tools/scripts/flail-shots.mjs` (sandbox), `flail-box-shots.mjs` (100 against 200: hip, studio side/front/3-4,
+`FLAIL_RELOAD=1` for the box hold) and `flail-live.mjs` (range: ADS with the zoom, a reload, a friend in third
 person, who holds the rifle prop as the Gimlet and Harrow do).
 
 ## Awl scout viewmodel
