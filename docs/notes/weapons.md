@@ -1287,6 +1287,26 @@ Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is
 Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.mjs` (each shotgun through the real mixer), `tools/scripts/mattock-live.mjs` (throws, bleed, rubber, flash on the range),
 `tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots).
 
+## The Tacker: full-auto machine pistol (2026-12-03)
+
+Futuristic full-auto cyberpunk machine pistol, id `tacker`, key 6 (`base: "judge"`, joining Judge, Rivet, Ultramag, and Autoraffica).
+
+- **Row** (`WEAPONS.tacker`): `mode: "auto"`, 30 rounds (180 reserve, 360 max), `interval: 0.048` (1,250 rpm vs SMG `0.075` = 800 rpm), `damage: 18`, `headshotMult: 2.75`, `falloff: { from: 18, to: 42, floor: 0.38 }` (375 DPS close / 142.5 DPS far vs SMG 333.3 close / 166.7 far), `reloadTime: 1.0` (`tacticalReload.scale: 0.78`), `drawTime: 0.12`, `recoil: 0.85`, `kick: 0.0052`, `shake: 0.005`, `fovPunch: 0.22`, `climb: { pitch: 0.0034, yaw: 0.0014 }`, `ads: { zoom: 0.34, time: 0.15 }`, `spread: 0` under every mod combination, `casing: "pistol"`, `tracer: "pistol"`, `muzzle: "pistol"`. 950 credits, Crucible wave 4.
+- **Mods** (13 total, all bought in the shop):
+  - `tackerMag` (`mag`, 450 cr, w4): 45-round extended magazine.
+  - `tackerCan` (`muzzle`, 550 cr, w6): custom angular vented suppressor (`muzzle: "suppressed"`, `smg_suppressed_shot` at pitch 1.24, low acoustic range).
+  - `tackerComp` (`muzzle`, 500 cr, w4): twin-chamber angular compensator (`kick * 0.65`, `recoil * 0.82`, `climb * 0.65`).
+  - `tackerDot` (400 cr, w2): low-profile holographic reflex sight (no slot so it stays fitted with akimbo).
+  - `tackerLam` (450 cr, w4): under-rail laser module (`ads.time * 0.7`; 30% faster ADS snap instead of raising fire rate further on a 1,250 rpm gun).
+  - `tackerLight` (`LIGHT_GUNS`, 150 cr, w0): side-rail weapon light.
+  - `tackerMagwell` (`MAGWELL_GUNS`, 350 cr, w4): flared magwell.
+  - `tackerAp` / `tackerHp` / `tackerPlusP` (`AMMO_GUNS`, 400 / 400 / 350 cr, w4 / w2 / w0): AP, HP, and +P rounds.
+  - `tackerShield` (`SHIELD_GUNS`, 1200 cr, w6): off-hand ballistic riot shield (excludes akimbo).
+  - `tackerAkimbo` (`AKIMBO_GUNS`, 1500 cr, w8): dual-wield machine pistols via `leftOf` (excludes shield).
+  - `tackerStock` ("Extending stock", `stock` slot, 650 cr, w6; excludes nothing): unlocks the Tacker's factory-fitted collapsed twin-rail stock (`kick * 0.6`, `recoil * 0.68`, `climb * 0.6`, `drawTime + 0.04`, `breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 }`). Base gun carries the collapsed stock and is held one-handed (off hand out of view); with `tackerStock` the stock extends 21.8 cm on every gun: with the off hand free it is a two-handed rifle hold with the support hand on the handguard, with `tackerAkimbo` or `tackerShield` each gun stays one-handed with its stock extended.
+- **Sounds:** reuses existing catalog ids only (no new audio files): `smg_shot` (pitch 1.28), `smg_suppressed_shot` (pitch 1.24), `reload_mag_out`, `reload_mag_in`, `gimlet_rack_bolt`.
+- **Co-op & tests:** `tacker` and `tacker-suppressed` cases in `tools/scripts/coop-fx-matrix.mjs`; unit tests in `src/weapons/tackerMods.test.ts`.
+
 ## Harrow 2.0 (2026-12-03)
 
 Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/models/harrow.ts`), four new mods, concussive unsuppressed short-barrel firing feel, and MP5-style HK-slap reload timing. Base Harrow stats and all existing mods are unchanged (60 dmg, 600 rpm, 24 rd, 1.35 s empty / 1.053 s tactical reload).

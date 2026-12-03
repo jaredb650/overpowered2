@@ -110,6 +110,7 @@ export function dressModel(root: THREE.Object3D, def: ViewDef, mods: ReadonlySet
   }
   const irons = def.irons ? root.getObjectByName(def.irons) : undefined;
   if (irons) irons.visible = ironsUp(def, mods);
+  def.dress?.(root, mods);
   if (def.readout) drawRestScreen(def, mods);
 }
 

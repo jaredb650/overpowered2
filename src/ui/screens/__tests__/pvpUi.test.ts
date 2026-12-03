@@ -241,7 +241,7 @@ describe('the loadout rules, with no screen', () => {
     const pool = (slot: string) => PVP_GUN_SLOTS.find(s => s.slot === slot)!.pool as readonly string[];
     expect(pool('rifle')).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
     expect(pool('shotgun')).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
-    expect(pool('pistol')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica']);
+    expect(pool('pistol')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker']);
     const l = withGun(PVP_PRESETS[0]!, 'rifle', 'flail');
     expect(l.rifle).toBe('flail');
     expect(l.rifleMods).toEqual([]);
@@ -427,7 +427,7 @@ describe('PvpLoadoutScreen', () => {
     root.one('[data-slot="shotgun"]').click();
     expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
     root.one('[data-slot="pistol"]').click();
-    expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica']);
+    expect(ids(root.all('[data-gun]'), 'data-gun')).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker']);
 
     // The katana is a badge: it has no button and cannot be clicked away.
     const melee = root.one('[data-slot="melee"]');

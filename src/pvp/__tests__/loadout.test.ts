@@ -43,8 +43,8 @@ describe('the starter pools', () => {
   it('are the spec\'s: six rifles, four shotguns, four pistols', () => {
     expect([...PVP_RIFLES]).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
     expect([...PVP_SHOTGUNS]).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
-    expect([...PVP_PISTOLS]).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica']);
-    expect(PVP_STARTER_WEAPONS).toHaveLength(14);
+    expect([...PVP_PISTOLS]).toEqual(['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker']);
+    expect(PVP_STARTER_WEAPONS).toHaveLength(15);
     expect(PVP_ISSUED_MELEE).toBe('sword');
     for (const id of PVP_STARTER_WEAPONS) expect(Object.hasOwn(WEAPONS, id), id).toBe(true);
   });

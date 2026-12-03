@@ -797,6 +797,21 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // trigger is full auto at 800 a minute, each round to a head; unlocked, one round a pull.
     smart: { hold: 0.3, cone: 0.14, keep: 1.25, range: 70, track: 2, rest: 0.6, grace: 0.2, interval: 0.075 },
   },
+  // Compact cyberpunk machine pistol on key 6: 1,250 rounds a minute full auto (faster than the SMG's 800), 30 rounds in the
+  // grip, sharp short-range falloff so it hoses rooms without beating the SMG across a yard, and real one-handed climb to fight.
+  tacker: {
+    ...BASE, id: 'tacker', name: 'TACKER', slot: 6, base: 'judge', mode: 'auto',
+    magSize: 30, reserve: 180, maxReserve: 360, reloadTime: 1.0, drawTime: 0.12,
+    interval: 0.048, damage: 18, canSever: false, force: 4.5, headshotMult: 2.75, impactScale: 0.85,
+    falloff: { from: 18, to: 42, floor: 0.38 },
+    muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
+    sounds: [{ id: 'smg_shot', pitch: 1.28, pitchJitter: 0.04, volume: 0.92 }],
+    reloadFoley: [[0.05, 'reload_mag_out'], [0.48, 'reload_mag_in'], [0.76, 'gimlet_rack_bolt']],
+    tacticalReload: { scale: 0.78, foley: [[0.06, 'reload_mag_out'], [0.6, 'reload_mag_in']] },
+    recoil: 0.85, kick: 0.0052, shake: 0.005, fovPunch: 0.22,
+    climb: { pitch: 0.0034, yaw: 0.0014 },
+    ads: { zoom: 0.34, time: 0.15 },
+  },
   // Hold R toggles beam and ball (tap R reloads). A tap is a rail shot or a plasma ball, a full charge a sustained beam or
   // a giant ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
   // `interval` is between balls, and `damage`, `kick`, `shake` and `fovPunch` are the rail shot's.

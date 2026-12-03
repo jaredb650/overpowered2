@@ -17,7 +17,7 @@ import {
 import { PVP_BRAIN_CHIPS, PVP_DISABLED_FEATURES, PVP_PLAYER_MAX_HP, PVP_STRAFE_RUNS, PVP_ZERO_SLOWMO, pvpModdedStats } from '../balance';
 import { PvpSession, pvpLocalFlags, type PvpEngineBridge, type PvpLocalState } from '../client';
 import {
-  PVP_EXTRAP_MAX_MS, PVP_INTERP_DELAY_MS, PVP_MUZZLE_LIGHTS, PVP_TEAM_LOOK, PoseTrack, RemotePlayerManager, intersectPlayerHitbox, pvpPelletDirs,
+  PVP_EXTRAP_MAX_MS, PVP_INTERP_DELAY_MS, PVP_MUZZLE_LIGHTS, PVP_TEAM_LOOK, PoseTrack, RemotePlayerManager, intersectPlayerHitbox, pvpPelletDirs, weaponShapeOf,
   type PvpBodyHit, type PvpDeathBurst, type SampledPose,
 } from '../hitboxes';
 import { PVP_BRAIN_CHIP_LABEL, PVP_HUD_FALLBACK_CSS, PvpHud } from '../hud';
@@ -82,6 +82,10 @@ const count = (root: THREE.Object3D, test: (o: THREE.Object3D) => boolean): numb
 // ---------------------------------------------------------------------------------------------
 
 describe('RemotePlayerManager (hitboxes.ts)', () => {
+  it('maps the Tacker to the pistol silhouette for other PvP players', () => {
+    expect(weaponShapeOf('tacker')).toBe('pistol');
+  });
+
   it('draws a body between two snapshots, 100 ms behind the newest', () => {
     const scene = new THREE.Scene();
     const m = new RemotePlayerManager(scene, { localSlot: 0 });

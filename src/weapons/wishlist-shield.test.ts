@@ -27,7 +27,7 @@ let glassMat: THREE.MeshStandardMaterial;
 beforeAll(() => {
   vi.stubGlobal('document', {
     createElement: () => ({
-      getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }),
+      getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {}, fillText() {} }),
     }),
   });
   hardMat = new THREE.MeshStandardMaterial({ name: 'hard' });
@@ -51,7 +51,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe('Wishlist Lane F — Riot shield viewmodels', () => {
   it('wires ${gun}Shield into all 4 pistols with finite geometry, glass viewport, and clear central viewing slit', () => {
-    expect([...SHIELD_GUNS]).toEqual(['rivet', 'ultramag', 'judge', 'autoraffica']);
+    expect([...SHIELD_GUNS]).toEqual(['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker']);
 
     for (const gun of SHIELD_GUNS) {
       const modId = shieldOf(gun);

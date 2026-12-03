@@ -69,7 +69,7 @@ const DOT = { zoom: 0.4, time: 0.2 } as const;
 const HOLO = { zoom: 0.42, time: 0.19 } as const;
 
 /** The guns that take AP, HP and +P rounds: the SMG, the rifles and the four pistols. */
-export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'judge', 'awl', 'flail'];
+export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'judge', 'awl', 'flail'];
 
 /** AP and HP specialise in plates and flesh; +P multiplies damage and keeps ball penetration and plate rules. */
 function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash'>): ModDef {
@@ -90,7 +90,7 @@ function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dr
  * for it), it is the rig's one spotlight (viewmodels/rig.ts `updateLight`) and changes nothing in the row.
  */
 export const LIGHT_GUNS = [
-  'smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'awl', 'shotgun', 'thresher', 'deuce', 'billhook', 'judge', 'rivet', 'ultramag', 'autoraffica',
+  'smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'awl', 'shotgun', 'thresher', 'deuce', 'billhook', 'judge', 'rivet', 'ultramag', 'autoraffica', 'tacker',
   'mattock',
 ] as const satisfies readonly WeaponId[];
 export const lightOf = (gun: (typeof LIGHT_GUNS)[number]): ModId => `${gun}Light`;
@@ -153,7 +153,7 @@ function incendiary(gun: (typeof API_GUNS)[number]): ModDef {
  * Flared magwell: 15% faster reload (`adjust` runs last, so it stacks with extended magazines and with akimbo's doubled reload).
  * Another gun joins by adding its id here (and ModId).
  */
-export const MAGWELL_GUNS = ['harrow', 'gimlet', 'shear', 'ultramag', 'rivet', 'bodkin'] as const satisfies readonly WeaponId[];
+export const MAGWELL_GUNS = ['harrow', 'gimlet', 'shear', 'ultramag', 'rivet', 'tacker', 'bodkin'] as const satisfies readonly WeaponId[];
 export const magwellOf = (gun: (typeof MAGWELL_GUNS)[number]): ModId => `${gun}Magwell`;
 export const MAGWELL_SCALE = 0.85;
 const magwell = (gun: (typeof MAGWELL_GUNS)[number]): ModDef => ({
@@ -169,7 +169,7 @@ const magwell = (gun: (typeof MAGWELL_GUNS)[number]): ModDef => ({
  * gun (Weapons.ts `smartL`).
  * The magazine and the reload are worked out last (`adjust`), so an extended magazine or mag tape doubles with them.
  */
-export const AKIMBO_GUNS = ['smg', 'rivet', 'ultramag', 'judge', 'autoraffica'] as const satisfies readonly WeaponId[];
+export const AKIMBO_GUNS = ['smg', 'rivet', 'ultramag', 'judge', 'autoraffica', 'tacker'] as const satisfies readonly WeaponId[];
 export const akimboOf = (gun: (typeof AKIMBO_GUNS)[number]): ModId => `${gun}Akimbo`;
 /** Akimbo's right click: the view narrows by this share, as irons do, and the guns stay where they are. */
 export const AKIMBO_ADS = { zoom: 0.3, time: 0.15 } as const;
@@ -182,7 +182,7 @@ const akimbo = (gun: (typeof AKIMBO_GUNS)[number]): ModDef => ({
  * Riot shield: fits any of the four pistols in the `sight` slot (excludes akimbo). Carried on the off-arm;
  * replaces ADS (and the Judge's fan) with raising the shield on right click.
  */
-export const SHIELD_GUNS = ['rivet', 'ultramag', 'judge', 'autoraffica'] as const satisfies readonly WeaponId[];
+export const SHIELD_GUNS = ['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker'] as const satisfies readonly WeaponId[];
 export const shieldOf = (gun: (typeof SHIELD_GUNS)[number]): ModId => `${gun}Shield`;
 const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
   id: shieldOf(gun), weapon: gun, name: 'Riot shield', slot: 'sight',
@@ -379,6 +379,39 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'rivetComp', weapon: 'rivet', name: 'Compensator', slot: 'muzzle', patch: {},
     adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip }),
   },
+  // Tacker's dedicated mods: 45-rd mag, custom angular suppressor, compensator (less climb & kick without pushing 1,250 rpm
+  // further), micro reflex sight (no slot so it stays on with akimbo for the look), laser module (30% faster ADS snap like
+  // rifle/shotgun lasers instead of raising 1,250 rpm), and retracting stock (40% less climb & kick, SMG-style longer breath
+  // focus zoom, slightly slower draw; own `stock` slot so it stacks with both akimbo and riot shield).
+  tackerMag: { id: 'tackerMag', weapon: 'tacker', name: 'Extended magazine', slot: 'mag', patch: { magSize: 45 } },
+  tackerCan: {
+    id: 'tackerCan', weapon: 'tacker', name: 'Suppressor', slot: 'muzzle',
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'smg_suppressed_shot', pitch: 1.24, pitchJitter: 0.04 }] },
+  },
+  tackerComp: {
+    id: 'tackerComp', weapon: 'tacker', name: 'Compensator', slot: 'muzzle', patch: {},
+    adjust: d => ({
+      kick: d.kick * 0.65,
+      recoil: d.recoil * 0.82,
+      ...(d.climb ? { climb: { pitch: d.climb.pitch * 0.65, yaw: d.climb.yaw * 0.65 } } : {}),
+    }),
+  },
+  tackerDot: { id: 'tackerDot', weapon: 'tacker', name: 'Reflex sight', patch: {} },
+  tackerLam: {
+    id: 'tackerLam', weapon: 'tacker', name: 'Laser module', patch: {},
+    adjust: d => (d.ads ? { ads: { ...d.ads, time: d.ads.time * 0.7 } } : {}),
+  },
+  tackerStock: {
+    id: 'tackerStock', weapon: 'tacker', name: 'Extending stock', slot: 'stock',
+    patch: { breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 } },
+    adjust: d => ({
+      kick: d.kick * 0.6,
+      recoil: d.recoil * 0.68,
+      drawTime: d.drawTime + 0.04,
+      ...(d.climb ? { climb: { pitch: d.climb.pitch * 0.6, yaw: d.climb.yaw * 0.6 } } : {}),
+    }),
+  },
+  tackerAp: rounds('tacker', 'ap'), tackerHp: rounds('tacker', 'hp'), tackerPlusP: rounds('tacker', 'plusP'),
   piledriverBox: { id: 'piledriverBox', weapon: 'piledriver', name: 'Extended box', slot: 'mag', patch: { magSize: 100 } },
   smgAp: rounds('smg', 'ap'), smgHp: rounds('smg', 'hp'),
   gimletAp: rounds('gimlet', 'ap'), gimletHp: rounds('gimlet', 'hp'),
@@ -579,7 +612,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   smgLight: light('smg'), gimletLight: light('gimlet'), harrowLight: light('harrow'), shearLight: light('shear'), bodkinLight: light('bodkin'), awlLight: light('awl'),
   shotgunLight: light('shotgun'), thresherLight: light('thresher'), deuceLight: light('deuce'), billhookLight: light('billhook'),
-  judgeLight: light('judge'), rivetLight: light('rivet'), ultramagLight: light('ultramag'), autorafficaLight: light('autoraffica'),
+  judgeLight: light('judge'), rivetLight: light('rivet'), ultramagLight: light('ultramag'), autorafficaLight: light('autoraffica'), tackerLight: light('tacker'),
   // The Flail's: a red dot or an ACOG on the feed cover's rail, one or the other; a box of 200 where it was 100, a beat longer to
   // swap; heavy M60/MG42-inspired barrel (880 rpm, 44 dmg, Harrow penetration/armour); enhanced stock; and the rifles' rounds.
   flailDot: { id: 'flailDot', weapon: 'flail', name: 'Red dot sight', slot: 'sight', patch: { ads: DOT } },
@@ -764,10 +797,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   shearAp: rounds('shear', 'ap'), shearHp: rounds('shear', 'hp'), shearPlusP: rounds('shear', 'plusP'),
   smgAkimbo: akimbo('smg'), rivetAkimbo: akimbo('rivet'), ultramagAkimbo: akimbo('ultramag'), judgeAkimbo: akimbo('judge'),
-  autorafficaAkimbo: akimbo('autoraffica'),
-  rivetShield: shield('rivet'), ultramagShield: shield('ultramag'), judgeShield: shield('judge'), autorafficaShield: shield('autoraffica'),
+  autorafficaAkimbo: akimbo('autoraffica'), tackerAkimbo: akimbo('tacker'),
+  rivetShield: shield('rivet'), ultramagShield: shield('ultramag'), judgeShield: shield('judge'), autorafficaShield: shield('autoraffica'), tackerShield: shield('tacker'),
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
-  rivetMagwell: magwell('rivet'), bodkinMagwell: magwell('bodkin'),
+  rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
   // The Mattock's 13 pellets would make 46 darts by the shared rule: it keeps 28 darts, each 13 (364 a blast, 0.875 of its
   // buckshot's 416, the rule's share).
@@ -887,6 +920,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'sabotBrake', 'trommel12', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
+  'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',

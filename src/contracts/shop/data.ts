@@ -134,6 +134,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 2100, wave: 12,
     lore: 'Three-round bursts through a shrouded, weighted barrel built for urban compliance. Hold R for smart mode, hold the trigger to paint every head in the ring, and let the pistol work its way through the list.',
   },
+  tacker: {
+    price: 950, wave: 4,
+    lore: 'Thirty rounds in the grip at twelve hundred and fifty a minute, shipped with its twin-rod stock pinned shut so you can run it one-handed. A bullet hose for hallways; past twenty metres, Procurement advises sending a letter instead.',
+  },
   ultramag: {
     price: 1200, wave: 4,
     lore: 'The hardest-hitting pistol in the catalogue, for when the argument has to end in one sentence. The slide is polished so the last thing they see is themselves.',
@@ -491,6 +495,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   rivetLight: { price: 150, wave: 0, lore: 'The cheapest light in the catalogue on the cheapest pistol in it. The dark is not defeated, only reduced.' },
   ultramagLight: { price: 150, wave: 0, lore: 'A light for the Ultramag that shares the rail with the laser, if you bought both. The polished slide makes it look twice the price.' },
   autorafficaLight: { price: 150, wave: 0, lore: 'A light on the Autoraffica. The smart aim already finds heads in the dark. This is so you can watch.' },
+  tackerLight: { price: 150, wave: 0, lore: 'A side-rail lamp for the Tacker. Illuminates the hallway just long enough to empty thirty rounds into it.' },
   // Flechettes for the shotguns and API for the Harrow (weapons/mods.ts): ammo mods, one to a gun like AP, HP and +P.
   shotgunFlechette: {
     price: 700, wave: 3,
@@ -805,6 +810,54 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   bodkinMagwell: {
     price: 300, wave: 2,
     lore: 'A funnelled rear magazine housing for the Bodkin bullpup, guiding the clear flechette magazine straight into the catch fifteen percent faster.',
+  },
+  tackerMag: {
+    price: 450, wave: 4,
+    lore: 'Forty-five rounds in one stick for the Tacker. At twelve hundred and fifty a minute, that buys you an extra three quarters of a second before the click.',
+  },
+  tackerCan: {
+    price: 550, wave: 6,
+    lore: 'An angular carbon-and-steel suppressor milled to match the Tacker\'s upper. Reduces a twelve-hundred-round-a-minute riot to an urgent sewing machine.',
+  },
+  tackerComp: {
+    price: 500, wave: 4,
+    lore: 'A twin-chamber brushed-steel compensator that vents gas straight up, taking thirty-five percent of the climb and kick out of a full-auto grip.',
+  },
+  tackerDot: {
+    price: 400, wave: 2,
+    lore: 'A micro open reflex sight perched atop the baby carry handle. Gives the Tacker a crisp red dot to watch while the muzzle tries to climb past it.',
+  },
+  tackerLam: {
+    price: 450, wave: 4,
+    lore: 'A side-rail red laser module for the Tacker. Projects a centre-aligned beam and brings the sights up thirty percent quicker; nobody asked it to fire any faster.',
+  },
+  tackerStock: {
+    price: 650, wave: 6,
+    lore: 'Unlocks the Tacker\'s pinned twin-rod stock so it extends to the shoulder, cutting climb and kick by forty percent. With the off hand free it rides on the forend like a carbine; with akimbo or a shield it extends anyway and nobody has asked why.',
+  },
+  tackerMagwell: {
+    price: 350, wave: 4,
+    lore: 'A flared silver-steel magwell bolted to the Tacker\'s grip. Fifteen percent quicker back into the hose, one hand or two.',
+  },
+  tackerAp: {
+    price: 400, wave: 4,
+    lore: 'Armour-piercing rounds for the Tacker. Thirty high-velocity needles a magazine, because plate only lasts so long against a stapler.',
+  },
+  tackerHp: {
+    price: 400, wave: 2,
+    lore: 'Hollow-points for the Tacker. Twenty rounds a second at hallway distance; Procurement has stopped issuing brooms to the janitorial wing.',
+  },
+  tackerPlusP: {
+    price: 350, wave: 0,
+    lore: 'Overpressure loads for the Tacker. Twenty percent hotter per round in a receiver already running as fast as the spring can follow.',
+  },
+  tackerAkimbo: {
+    price: 1500, wave: 8,
+    lore: 'A second Tacker for the left hand. Sixty rounds on tap, ninety with the long sticks, and both stocks folded neatly out of your teeth.',
+  },
+  tackerShield: {
+    price: 1200, wave: 6,
+    lore: 'A ballistic riot shield on the off-arm, leaving the Tacker one-handed with its stock retracted. Hold right click to stand behind the slit and hose whatever walks up to it.',
   },
   rivetShield: {
     price: 1200, wave: 6,
