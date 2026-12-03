@@ -1,0 +1,186 @@
+/**
+ * The Harrow's polymer stock (`harrowPoly`) and integrated sight (`harrowIsight`): slots and clashes, the sight's 3x view, the
+ * stock changing nothing but the look, the shop and co-op rows, the parts they show and hide, and the reticle's drawing.
+ */
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ModId } from '../core/gameplay';
+import { MOD_WARES, lockWave } from '../contracts/shop/data';
+import { previewMods, replacedMods } from '../ui/screens/catalogue';
+import { REMOTE_MODS } from './watch';
+import { WEAPONS } from './data';
+import { HARROW_ISIGHT, HARROW_STOCK, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
+import { makeRange } from './testkit';
+import { Anim, type ViewDef } from './viewmodels/def';
+import { Kit } from './viewmodels/kit/kit';
+import type { VmMaterials } from './viewmodels/kit/materials';
+import { harrowDef } from './viewmodels/models/harrow';
+import { HOLDOVER_ROWS, drawHoldoverReticle, holdoverReach } from './viewmodels/models/reticle';
+import { dressModel } from './viewmodels/rest';
+
+let def: ViewDef;
+
+beforeAll(() => {
+  vi.stubGlobal('document', {
+    createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }),
+  });
+  const material = new THREE.MeshStandardMaterial();
+  def = harrowDef(new Kit({
+    hard: material, glass: material, decal: material,
+    decalRegions: new Proxy({}, { get: () => [0, 0, 1, 1] }),
+    glow(color: number) { const g = new THREE.MeshBasicMaterial({ color }); g.userData.base = g.color.clone(); return g; },
+  } as unknown as VmMaterials));
+});
+
+/** Magnification of an `ads.zoom` over the 90 degree hip view, as the docs count it (tan of the half angles). */
+const power = (zoom: number) => Math.tan(Math.PI / 4) / Math.tan((Math.PI / 4) * (1 - zoom));
+
+describe('Harrow integrated sight', () => {
+  it('is a 3x sight in the optic slot, between the holo (2x) and the ACOG (4x), a touch quicker than the ACOG', () => {
+    expect(MODS.harrowIsight.slot).toBe('sight');
+    expect(MODS.harrowIsight.weapon).toBe('harrow');
+    const ads = moddedDef('harrow', new Set<ModId>(['harrowIsight'])).ads!;
+    expect(ads).toEqual(HARROW_ISIGHT);
+    expect(power(ads.zoom)).toBeCloseTo(3, 1);
+    expect(power(moddedDef('harrow', new Set<ModId>(['harrowAcog'])).ads!.zoom)).toBeCloseTo(4, 1);
+    expect(ads.time).toBeLessThan(MODS.harrowAcog.patch.ads!.time);
+    // Only the view: damage, rate and handling are the bare gun's.
+    const { ads: _a, ...rest } = moddedDef('harrow', new Set<ModId>(['harrowIsight']));
+    const { ads: _b, ...bare } = moddedDef('harrow', new Set());
+    expect(rest).toEqual(bare);
+  });
+
+  it('stacks with the long barrel and the folding stock as the ACOG does', () => {
+    const long = moddedDef('harrow', new Set<ModId>(['harrowIsight', 'harrowLong'])).ads!;
+    expect(long.time).toBeCloseTo(HARROW_ISIGHT.time + 0.03, 6);
+    expect(long.zoom).toBe(HARROW_ISIGHT.zoom);
+    const fold = moddedDef('harrow', new Set<ModId>(['harrowIsight', 'harrowStock'])).ads!;
+    expect(fold.time).toBeCloseTo(HARROW_ISIGHT.time * HARROW_STOCK.ads, 6);
+  });
+
+  it('excludes the red dot, holo and ACOG, and nothing else of the Harrow', () => {
+    for (const m of ['reddot', 'harrowHolo', 'harrowAcog'] as const) {
+      expect(modsClash('harrowIsight', m)).toBe(true);
+      expect(modsClash(m, 'harrowIsight')).toBe(true);
+    }
+    for (const m of MOD_ORDER.filter(m => MODS[m].weapon === 'harrow' && MODS[m].slot !== 'sight')) {
+      expect(modsClash('harrowIsight', m)).toBe(false);
+    }
+    expect(replacedMods(new Set<ModId>(['harrowAcog', 'harrowLong']), 'harrowIsight')).toEqual(['harrowAcog']);
+    expect([...previewMods(new Set<ModId>(['harrowAcog', 'harrowLong']), 'harrowIsight')].sort()).toEqual(['harrowIsight', 'harrowLong']);
+  });
+
+  it('takes the ACOG off when fitted in the game', async () => {
+    const r = await makeRange();
+    const w = r.weapons;
+    for (const m of ['harrowAcog', 'harrowIsight', 'harrowPoly'] as const) w.grantMod(m);
+    w.fitMod('harrowAcog');
+    w.fitMod('harrowPoly');
+    expect(w.fitMod('harrowIsight')).toBe(true);
+    expect([...w.fitted].filter(m => MODS[m].weapon === 'harrow').sort()).toEqual(['harrowIsight', 'harrowPoly']);
+  });
+
+  it('is the handle: shows its housing, hides the rail and the rear peep, aims through its eyepiece level', () => {
+    const clone = def.model.root.clone();
+    const vis = (n: string) => clone.getObjectByName(n)!.visible;
+    dressModel(clone, def, new Set<ModId>(['harrowIsight', 'harrowLong']));
+    expect(vis('isight')).toBe(true);
+    expect(vis('handleRail')).toBe(false);
+    expect(vis('rearSight')).toBe(false);
+    expect(vis('barrelLong')).toBe(true);
+    dressModel(clone, def, new Set<ModId>(['harrowAcog']));
+    expect(vis('isight')).toBe(false);
+    expect(vis('handleRail')).toBe(true);
+    expect(vis('rearSight')).toBe(true);
+
+    const look = def.mods!.harrowIsight!;
+    expect(look.rear).toBeNull();
+    expect(look.eye?.socket).toBe('isightEye');
+    expect(def.model.sockets.isightEye).toBeDefined();
+    // The eyepiece's clear circle subtends the ACOG's angle, so it frames the same share of the screen.
+    const acog = def.mods!.harrowAcog!;
+    def.model.root.updateMatrixWorld(true);
+    const z = (s: string) => new THREE.Vector3().setFromMatrixPosition(def.model.sockets[s]!.matrixWorld).z;
+    const eye = (l: typeof look) => l.sight![2] + l.relief!;
+    expect(look.eye!.radius / (eye(look) - z('isightEye'))).toBeCloseTo(acog.eye!.radius / (eye(acog) - z('acogEye')), 2);
+    // The glass sits at or behind the rear sight tower's end (z 0.108), so no part of it stands in the picture.
+    expect(z('isightEye')).toBeGreaterThanOrEqual(0.108);
+    // Its look comes before the barrels', so its sight wins over their iron-sight points.
+    const keys = Object.keys(def.mods!);
+    expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowShort'));
+    expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowLong'));
+    expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowSd'));
+  });
+
+  it('puts the front sight tritium out under it', () => {
+    const a = new Anim();
+    a.parts = def.model.parts;
+    a.model = def.model;
+    a.mods = new Set<ModId>(['harrowIsight']);
+    a.mag = a.magSize = 24;
+    def.model.resetParts();
+    let seen = -1;
+    a.glow = (name: string, v: number) => { if (name === 'sight') seen = v; };
+    def.animate(a);
+    expect(seen).toBe(0);
+  });
+});
+
+describe('Harrow polymer stock', () => {
+  it('is a stock-slot mod that changes nothing but the look, and replaces the folding stock', () => {
+    expect(MODS.harrowPoly.slot).toBe('stock');
+    expect(moddedDef('harrow', new Set<ModId>(['harrowPoly']))).toEqual(WEAPONS.harrow);
+    expect(modsClash('harrowPoly', 'harrowStock')).toBe(true);
+    for (const m of MOD_ORDER.filter(m => MODS[m].weapon === 'harrow' && MODS[m].slot !== 'stock')) expect(modsClash('harrowPoly', m)).toBe(false);
+    expect(replacedMods(new Set<ModId>(['harrowStock']), 'harrowPoly')).toEqual(['harrowStock']);
+  });
+
+  it('shows its own part in place of the walnut stock and the folding one', () => {
+    const clone = def.model.root.clone();
+    const vis = (n: string) => clone.getObjectByName(n)!.visible;
+    dressModel(clone, def, new Set<ModId>(['harrowPoly']));
+    expect(vis('stockPoly')).toBe(true);
+    expect(vis('stockStd')).toBe(false);
+    expect(vis('stockFold')).toBe(false);
+    dressModel(clone, def, new Set());
+    expect(vis('stockPoly')).toBe(false);
+    expect(vis('stockStd')).toBe(true);
+    // It starts on the receiver's rear cap (z 0.164) and ends near the walnut stock's butt.
+    const box = new THREE.Box3().setFromObject(def.model.parts.stockPoly!);
+    expect(box.min.z).toBeLessThan(0.164);
+    expect(box.max.z).toBeGreaterThan(0.40);
+    expect(box.max.z).toBeLessThan(0.43);
+  });
+});
+
+describe('Harrow stock and sight rows', () => {
+  it.each([
+    ['harrowIsight', 800],
+    ['harrowPoly', 350],
+  ] as const)('%s costs %i, unlocks before round 10 of Endless Humans, and has a co-op row', (id, price) => {
+    expect(MOD_WARES[id].price).toBe(price);
+    expect(lockWave('outpost', MOD_WARES[id].wave)).toBeLessThanOrEqual(9);
+    expect(MOD_WARES[id].lore.length).toBeGreaterThan(40);
+    expect(REMOTE_MODS[id].look).toBe('none');
+  });
+});
+
+describe('integrated sight reticle', () => {
+  it('draws numbers only, rows of holdover dots each wider than the last, red inner cross and black outer arms', () => {
+    const texts: string[] = [];
+    const strokes = new Set<string>();
+    let dots = 0;
+    const g = {
+      clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, fill() { dots++; },
+      arc() {}, stroke() { strokes.add(String(g.strokeStyle)); },
+      fillText(t: string) { texts.push(t); },
+      strokeStyle: '', fillStyle: '', lineWidth: 1, lineCap: 'butt', font: '', textAlign: 'left', textBaseline: 'top',
+    };
+    drawHoldoverReticle(g as unknown as CanvasRenderingContext2D, 1024);
+    expect(texts.length).toBeGreaterThan(10);
+    for (const t of texts) expect(t).toMatch(/^\d+$/);
+    expect(strokes.size).toBe(2);
+    for (let i = 1; i < HOLDOVER_ROWS.length; i++) expect(holdoverReach(HOLDOVER_ROWS[i]!)).toBeGreaterThan(holdoverReach(HOLDOVER_ROWS[i - 1]!));
+    expect(dots).toBe(HOLDOVER_ROWS.reduce((n, y) => n + 2 * holdoverReach(y), 0));
+  });
+});

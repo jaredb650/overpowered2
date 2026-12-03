@@ -223,6 +223,8 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   harrowSd: { look: 'report', sees: 'the short barrel\'s faster rate with the deep suppressed report and the small dim flash' },
   harrowCan: { look: 'report', sees: 'the deep suppressed report and the small dim flash' },
   harrowStock: { look: 'none', sees: 'faster draw and aim for the shooter: nothing a watcher sees' },
+  harrowPoly: { look: 'none', sees: 'a stock: nothing a watcher sees' },
+  harrowIsight: { look: 'none', sees: SIGHT },
   harrowBolt: { look: 'rate', sees: 'the faster tuned-bolt cyclic rate, stacking with the short barrel and brake' },
   harrowBrake: { look: 'rate', sees: 'the faster rate only' },
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },

@@ -223,11 +223,8 @@ export function acog(m: Mesher, at: Tuple3, name = 'acog'): ModLook {
 
 let shadeMap: THREE.CanvasTexture | null = null;
 
-/**
- * The dark rim inside the ACOG's eyepiece: clear in the middle, closing to black at its edge, as an exit pupil looks with the
- * eye a little off it. Built once, a disc on the eyepiece's glass. Call after the Model is made.
- */
-export function acogShade(model: Model, name = 'acog'): void {
+/** The exit pupil's dark rim, a radial alpha map: clear to 70 percent of the radius, closing to black at the edge. Made once. */
+function shadeTexture(): THREE.CanvasTexture | null {
   if (!shadeMap && typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     c.width = c.height = 256;
@@ -242,17 +239,34 @@ export function acogShade(model: Model, name = 'acog'): void {
     g.fillRect(0, 0, 256, 256);
     shadeMap = new THREE.CanvasTexture(c);
   }
+  return shadeMap;
+}
+
+/**
+ * A magnified eyepiece on part `name`: the socket `<name>Eye` at the middle of its glass (`at`, in the part's frame; ModLook.eye)
+ * and the dark rim disc on that glass, `radius` across, facing the eye (+Z). Call after the Model is made.
+ */
+export function eyepieceShade(model: Model, name: string, at: Tuple3, radius: number): void {
   const part = model.parts[name];
   if (!part) return;
-  model.socket(`${name}Eye`, [0, AXIS, EYE_BACK], [0, 0, 0], name);
-  if (!shadeMap) return;
+  model.socket(`${name}Eye`, at, [0, 0, 0], name);
+  const map = shadeTexture();
+  if (!map) return;
   const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(EYE_R, 48),
-    new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: shadeMap, transparent: true, depthWrite: false }),
+    new THREE.CircleGeometry(radius, 48),
+    new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: map, transparent: true, depthWrite: false }),
   );
-  disc.position.set(0, AXIS, EYE_BACK + 0.0025);
+  disc.position.set(at[0], at[1], at[2] + 0.0025);
   disc.renderOrder = 2;
   part.add(disc);
+}
+
+/**
+ * The dark rim inside the ACOG's eyepiece: clear in the middle, closing to black at its edge, as an exit pupil looks with the
+ * eye a little off it. Built once, a disc on the eyepiece's glass. Call after the Model is made.
+ */
+export function acogShade(model: Model, name = 'acog'): void {
+  eyepieceShade(model, name, [0, AXIS, EYE_BACK], EYE_R);
 }
 
 /** Local dot offset (y above slide top, z ahead of mount centre) for `openReflex` at scale 1. */
