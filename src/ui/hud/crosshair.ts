@@ -167,6 +167,8 @@ const RETICLES: Record<WeaponId, Reticle> = {
   },
   // Small and open: a dot in a ring of four short ticks.
   rivet: { core: DOT, arms: four(tick(4, 1.25, 2)), gap: 5, kick: 3.6, speedGap: 2 },
+  // Compact rapid-fire ticks around a tight dot: crisp for a 1,250 rpm bullet hose.
+  tacker: { core: DOT, arms: four(tick(3.5, 1.25, 1.8)), gap: 4.5, kick: 2.8, speedGap: 2 },
   // The heavy pistol: four thick short bars around a dot, thrown wide by every round.
   ultramag: { core: DOT, arms: four(tick(6, 1.9, 3)), gap: 6, kick: 10, speedGap: 2 },
   // The machine pistol: a dot in an X of four short ticks, opened by the burst. Smart aim draws its circle round it.

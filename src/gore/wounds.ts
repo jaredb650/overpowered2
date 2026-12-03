@@ -56,6 +56,7 @@ const BITES: Record<string, Bite> = {
   harrow: REVOLVER, rivet: SMALL, sabot: LANCE,
   gimlet: RIFLE, shear: RIFLE, flail: RIFLE,
   autoraffica: { ...SMALL, ragged: 0.45, breaks: 0.45 },
+  tacker: SMALL,
   metalstorm: { entry: 0.0135, exit: 0.028, limbExit: 0.024, depth: 0.065, ragged: 0.6, breaks: 0.7 },
   awl: { entry: 0.032, exit: 0.068, limbExit: 0.048, depth: 0.14, ragged: 0.85, breaks: 0.9 },
   howitzer: { entry: 0.065, exit: 0.15, limbExit: 0.12, depth: 0.16, ragged: 1, breaks: 4 },

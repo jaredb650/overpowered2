@@ -34,6 +34,7 @@ import { thresherDef } from './thresher';
 import { trommelDef } from './trommel';
 import { ultramagDef } from './ultramag';
 import { autorafficaDef } from './autoraffica';
+import { tackerDef } from './tacker';
 import { autoclaveDef } from './autoclave';
 import { billhookDef } from './billhook';
 import { mattockDef } from './mattock';
@@ -59,13 +60,13 @@ export function buildDefs(kit: Kit): Record<string, ViewDef> {
     buzzsaw: SLOT8_OLD ? buzzsawDef(kit) : trommelDef(kit), piledriver: piledriverDef(kit), metalstorm: metalstormDef(kit),
     // Family members: the second weapon on a number key. One line here and one row in WEAPONS is the whole of adding one.
     harrow: harrowDef(kit), shear: shearDef(kit), bodkin: bodkinDef(kit), rivet: rivetDef(kit), sabot: sabotDef(kit), awl: awlDef(kit), thresher: thresherDef(kit), billhook: billhookDef(kit), mattock: mattockDef(kit), quiver: quiverDef(kit), mgl: mglDef(kit), satchel: satchelDef(kit), howitzer: howitzerDef(kit),
-    deuce: deuceDef(kit), ultramag: ultramagDef(kit), gimlet: gimletDef(kit), autoraffica: autorafficaDef(kit),
+    deuce: deuceDef(kit), ultramag: ultramagDef(kit), gimlet: gimletDef(kit), autoraffica: autorafficaDef(kit), tacker: tackerDef(kit),
     flail: flailDef(kit),
     // Key 5 beside the sword. Their swings are one clip, models/melee.ts, with each one's own poses.
     knife: knifeDef(kit), crowbar: crowbarDef(kit), shovel: shovelDef(kit), baton: batonDef(kit),
     // The akimbo mod's left-hand pistols (weapons/mods.ts AKIMBO_GUNS); the SMG's own `smgLeft` is above.
     rivetLeft: leftOf(rivetDef(kit)), ultramagLeft: leftOf(ultramagDef(kit)), judgeLeft: leftOf(judgeDef(kit)),
-    autorafficaLeft: leftOf(autorafficaDef(kit)),
+    autorafficaLeft: leftOf(autorafficaDef(kit)), tackerLeft: leftOf(tackerDef(kit)),
   };
 }
 

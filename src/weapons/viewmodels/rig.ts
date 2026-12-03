@@ -1617,6 +1617,7 @@ export class Rig implements ViewmodelRig {
     }
     const irons = def.irons ? def.model.parts[def.irons] : undefined;
     if (irons) irons.visible = ironsUp(def, fitted);
+    def.dress?.(def.model.root, fitted);
   }
 
   get currentDef(): ViewDef | null {

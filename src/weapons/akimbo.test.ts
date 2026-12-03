@@ -49,7 +49,7 @@ function smartOn(): void {
 
 describe('akimbo on paper', () => {
   it('fits the SMG and every pistol, each with a shop row that lands by the break after wave 9 in Endless Humans', () => {
-    expect([...AKIMBO_GUNS].sort()).toEqual(['autoraffica', 'judge', 'rivet', 'smg', 'ultramag']);
+    expect([...AKIMBO_GUNS].sort()).toEqual(['autoraffica', 'judge', 'rivet', 'smg', 'tacker', 'ultramag']);
     // Every slot-6 gun is a pistol: none left out.
     for (const id of Object.keys(WEAPONS) as WeaponId[]) if (WEAPONS[id].slot === 6) expect(AKIMBO_GUNS).toContain(id);
     const endless = modWares('outpost');

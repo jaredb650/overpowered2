@@ -47,7 +47,7 @@ export type PvpRifleId = 'smg' | 'gimlet' | 'harrow' | 'shear' | 'bodkin' | 'fla
 /** Key 2. */
 export type PvpShotgunId = 'shotgun' | 'thresher' | 'deuce' | 'billhook';
 /** Key 3. */
-export type PvpPistolId = 'rivet' | 'judge' | 'ultramag' | 'autoraffica';
+export type PvpPistolId = 'rivet' | 'judge' | 'ultramag' | 'autoraffica' | 'tacker';
 export type PvpStarterWeaponId = PvpRifleId | PvpShotgunId | PvpPistolId;
 /** The katana every player is issued. Not part of `PvpLoadout`: it cannot be left behind. */
 export type PvpMeleeId = 'sword';

@@ -34,7 +34,7 @@ export const PVP_RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'
 /** Key 2. */
 export const PVP_SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const satisfies readonly PvpShotgunId[];
 /** Key 3. */
-export const PVP_PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica'] as const satisfies readonly PvpPistolId[];
+export const PVP_PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker'] as const satisfies readonly PvpPistolId[];
 export const PVP_STARTER_WEAPONS: readonly PvpStarterWeaponId[] = [...PVP_RIFLES, ...PVP_SHOTGUNS, ...PVP_PISTOLS];
 /** The katana every player carries besides the loadout. */
 export const PVP_ISSUED_MELEE = 'sword' as const satisfies WeaponId;

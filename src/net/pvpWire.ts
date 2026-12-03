@@ -93,7 +93,7 @@ export const WIRE_WEAPONS = [
   'smg', 'shotgun', 'rocket', 'autocannon', 'sword', 'judge', 'lance', 'buzzsaw', 'kiln', 'stakegun',
   'harrow', 'rivet', 'sabot', 'quiver', 'thresher', 'knife', 'crowbar', 'shovel', 'baton', 'piledriver',
   'metalstorm', 'deuce', 'ultramag', 'autoraffica', 'gimlet', 'awl', 'flail', 'mgl', 'satchel', 'howitzer',
-  'billhook', 'bodkin', 'autoclave', 'gaff', 'shear', 'mattock',
+  'billhook', 'bodkin', 'autoclave', 'gaff', 'shear', 'mattock', 'tacker',
 ] as const satisfies readonly WeaponId[];
 
 /** Where a damage source that is not a weapon starts: a source below it is `WIRE_WEAPONS[index]`. */

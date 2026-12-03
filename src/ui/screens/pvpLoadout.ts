@@ -99,6 +99,7 @@ const GUN_ROLE: Readonly<Record<PvpStarterWeaponId, string>> = {
   judge: 'Six-shot revolver. Two to the body.',
   ultramag: 'Hand cannon. Two, if one is the head.',
   autoraffica: 'Machine pistol. Smart aim locks bodies only.',
+  tacker: 'Full-auto machine pistol. Bullet hose up close.',
 };
 
 export const gunOf = (l: PvpLoadout, slot: PvpGunSlot): PvpStarterWeaponId => l[slot];

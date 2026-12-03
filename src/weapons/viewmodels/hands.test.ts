@@ -90,7 +90,7 @@ describe('hand frames and support grips', () => {
     expect(fingers.x).toBeGreaterThan(0.4);
   });
 
-  it.each(['judge', 'rivet', 'ultramag', 'autoraffica'])('%s holds thumbs forward: support palm on the left panel, fingers down round the firing hand', id => {
+  it.each(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker'])('%s holds thumbs forward: support palm on the left panel, fingers down round the firing hand', id => {
     const def = defs[id]!;
     expect(def.left!.pose).toBe(HANDS.pistolSupport);
     const socket = def.model.sockets[def.left!.socket]!;

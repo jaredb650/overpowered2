@@ -55,6 +55,7 @@ const SUPPRESSOR_MOD_BY_WEAPON: Partial<Record<WeaponId, ModId>> = {
   gimlet: 'gimletCan',
   ultramag: 'ultramagCan',
   rivet: 'rivetCan',
+  tacker: 'tackerCan',
   shotgun: 'shotgunCan',
 };
 

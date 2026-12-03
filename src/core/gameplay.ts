@@ -29,7 +29,7 @@ export type WeaponId =
   | 'piledriver' | 'metalstorm'
   // The double-barrel on key 2 and the heavy pistol on key 6 (docs/proposals/weapons-update.md section 8), and the machine
   // pistol with the smart aim beside it (section 14).
-  | 'deuce' | 'ultramag' | 'autoraffica'
+  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker'
   // The carbine on key 1, between the SMG and the Harrow (docs/proposals/weapons-update.md section 11).
   | 'gimlet' | 'awl'
   // The light machine gun on key 1, after the Harrow: a belt-fed box of 100.
@@ -75,11 +75,11 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'swordEnergy'
   // The weapon light, one a gun: every rifle, shotgun and pistol (weapons/mods.ts LIGHT_GUNS).
   | 'smgLight' | 'gimletLight' | 'harrowLight' | 'shearLight' | 'awlLight' | 'shotgunLight' | 'thresherLight' | 'deuceLight'
-  | 'judgeLight' | 'rivetLight' | 'ultramagLight' | 'autorafficaLight' | 'billhookLight' | 'bodkinLight'
+  | 'judgeLight' | 'rivetLight' | 'ultramagLight' | 'autorafficaLight' | 'tackerLight' | 'billhookLight' | 'bodkinLight'
   // Flechettes for every shotgun and API rounds for the Harrow (weapons/mods.ts FLECHETTE_GUNS, API_GUNS).
   | 'shotgunFlechette' | 'thresherFlechette' | 'deuceFlechette' | 'billhookFlechette' | 'harrowApi' | 'flailApi'
   // Akimbo: a second gun of the same in the left hand (weapons/mods.ts AKIMBO_GUNS).
-  | 'smgAkimbo' | 'rivetAkimbo' | 'ultramagAkimbo' | 'judgeAkimbo' | 'autorafficaAkimbo'
+  | 'smgAkimbo' | 'rivetAkimbo' | 'ultramagAkimbo' | 'judgeAkimbo' | 'autorafficaAkimbo' | 'tackerAkimbo'
   // The Flail's red dot and ACOG, its 200-round box, and AP, HP and +P rounds.
   | 'flailDot' | 'flailAcog' | 'flailBox' | 'flailAp' | 'flailHp' | 'flailPlusP'
   // Metal Storm's 40mm FireStorm grenade matrix conversion.
@@ -91,7 +91,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
   | 'gimletLong' | 'harrowShort' | 'harrowBrake' | 'harrowMag' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
-  | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'bodkinMagwell'
+  | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
   | 'shotgunSawedOff' | 'shotgunBolt' | 'shotgunCan' | 'shotgunDot' | 'thresherDragon' | 'thresherDot' | 'billhookDragon' | 'deuceLong' | 'deuceDot'
   // Launchers & key 4 wishlist: Rocket tube, WP, thermobaric, tandem, airburst, twin-tube, bunker buster, booster, tripwire; MGL long barrel & trigger; Howitzer cluster; Autocannon barrel.
@@ -99,7 +99,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
   // Pistols wishlist: Judge extended barrel & compensator; Rivet comp, suppressor, reflex, laser; Riot shield (SHIELD_GUNS).
   | 'judgeLong' | 'judgeComp' | 'rivetComp' | 'rivetCan' | 'rivetDot' | 'rivetLam'
-  | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield'
+  | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield' | 'tackerShield'
+  // Tacker machine pistol mods: 45-rd mag, custom suppressor, compensator, reflex sight, laser module, retracting stock, ammo.
+  | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,

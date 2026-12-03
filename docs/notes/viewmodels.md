@@ -568,3 +568,14 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
 - **Heat:** `heatPerShot` 0.05 (times the 1.8 recoil: about the pump's 0.09 a shot). 0.14 turned the whole barrel red in one shot.
 - **Sandbox:** `?sandbox=viewmodels&view=inspect` now dresses the model as it rests (its clip at rest, only `&mods=a,b` fitted;
   `&raw=1` shows every part at once as before), so a stray mod part or a hand's shell no longer shows on a bare gun.
+
+## The Tacker (`models/tacker.ts`, 2026-12-03)
+
+Compact futuristic two-tone machine pistol (~39.2k tris, 33 draws) in matte black polymer (`POLY`), flat brushed silver-grey receiver (`SILVER`, `Kind.satin`), black nitride barrel/internals (`NITRIDE`), and satin titanium fasteners (`TITANIUM`).
+
+- **Receiver, carry handle & charger:** chamfered brushed-silver upper receiver with an extruded continuous 45-deg stepped cyan side trace (`m.side()` ribbon polygon), open-arch loop carry handle on top with low-profile open iron sights (hidden when `tackerDot` is fitted), and an ambidextrous T-shaped charging handle (`charger`) tucked cleanly underneath the carry-handle arch over the black slotted polymer handguard.
+- **Grip, mags & mods:** raked ergonomic pistol grip (`GRIP_RAKE = -0.24`) housing flush-seated 30-rd (`magStd`) and extended 45-rd (`magExt`) magazines plus color-coded ammo collars (`ammoBand`, all angled to match `GRIP_RAKE`), flared magwell (`magwell`), custom angular vented suppressor (`can`, `muzzleCan`), twin-chamber compensator (`comp`, `muzzleComp`), low-profile reflex sight (`dot`), side-rail weapon light (`light`), under-rail laser module (`lam`), and shared ballistic riot shield (`tackerShield`).
+- **Retracting stock & fold-down foregrip (`tackerStock`):** replaces the flat rear `endcap` with a twin-rail brushed-silver skeletal stock (`stockMount`, `stockRails`, butt pad) plus a hinged under-barrel vertical foregrip (`foregripPivot`). Driven identically in both `dressTacker` (shop studio turntable) and `clip` (first-person rig):
+  - **Extended two-handed** (`tackerStock` without akimbo or shield): rails slide back to shoulder length, foregrip swings straight down, off-hand grips `foregripL` (`[-0.014, -0.048, -0.006]`), and `pose` shifts to a braced two-handed rest/ADS stance.
+  - **Retracted one-handed** (`tackerStock` with `tackerAkimbo` or `tackerShield`): rails collapse tight against the receiver cheeks, foregrip folds flush forward under the handguard, and the gun reverts to its one-handed stance.
+- **Clip:** zero roll/yaw recoil (`roll: 0, yaw: 0`); magazines drop and seat along the raked grip axis, and an empty reload reaches the left hand up under the carry handle to pull the T-shaped charging handle straight back (`chargerL`).

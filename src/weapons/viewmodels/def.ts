@@ -58,6 +58,8 @@ export interface ViewDef {
   mods?: Partial<Record<ModId, ModLook>>;
   /** A part (flip-up irons) shown only while none of `mods` that brings a sight is fitted. */
   irons?: string;
+  /** Optional multi-mod pose hook run after `dressModel` / `dressMods` (e.g. Tacker stock extended vs retracted & foregrip fold). */
+  dress?: (root: THREE.Object3D, mods: ReadonlySet<ModId> | null | undefined) => void;
 }
 
 /** Whether `def` shows its `irons` with `fitted` on: no optic among them. */

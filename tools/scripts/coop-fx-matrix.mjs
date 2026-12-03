@@ -529,6 +529,8 @@ const CASES = [
       ok((s.log.tracers.heatGhost ?? 0) >= s.sent.fire && (s.log.tracers.heatGhost ?? 0) === n(s.log.fx, 'tracer'), 'and the shooter\'s own is the same one', s.log.tracers);
     } }) },
   { id: 'autoraffica', weapon: 'autoraffica', fire: { pump: 500, ms: 1200 }, settle: 700, shotAt: 150, expect: gun() },
+  { id: 'tacker', weapon: 'tacker', fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun() },
+  { id: 'tacker-suppressed', weapon: 'tacker', mods: ['tackerCan'], fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun({ sounds: ['smg_suppressed_shot'] }) },
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
     expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['minigun_fire_loop', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
       ok(w.watched.whines >= 2, `the barrels are heard to spin up and to run down (${w.watched.whines} whines)`, w.watched);

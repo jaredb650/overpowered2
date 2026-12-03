@@ -165,6 +165,8 @@ export const PVP_WEAPON_STATS: Readonly<Record<PvpWeaponStatId, PvpWeaponStats>>
   // ---- Pistols (key 3) ----
   // 7 / 3 at 571 a minute: 0.63 s / 0.21 s. The finisher.
   rivet: gun({ damage: 22, rpm: 571, headshotMult: 2.5, ...fall(25, 55, 0.5), magSize: 15, reserveAmmo: 60 }),
+  // 11 / 5 at 1,250 a minute: 0.48 s / 0.19 s. Hallway hose that drops off past 18 m.
+  tacker: gun({ damage: 14, rpm: 1250, headshotMult: 2.2, ...fall(18, 42, 0.38), magSize: 30, reserveAmmo: 120 }),
   // Two to the body (0.42 s), one to the head inside 18 m. Six shots and a slow hammer.
   judge: gun({ damage: 76, rpm: 143, headshotMult: 2, ...fall(18, 45, 0.5), magSize: 6, reserveAmmo: 24, vehicleMult: 0.15 }),
   // Three to the body (0.72 s), or two with one of them a head (0.36 s), out to 35 m.

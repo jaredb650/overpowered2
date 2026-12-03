@@ -269,6 +269,7 @@ export class GunStage {
       if (!src || o === copy) return;
       o.visible = src.visible;
       o.position.copy(src.position);
+      o.quaternion.copy(src.quaternion);
     });
   }
 

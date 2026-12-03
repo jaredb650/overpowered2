@@ -161,6 +161,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Machine pistol. Three rounds of ${def.autoraffica.damage} a pull, ${def.autoraffica.magSize} in the magazine`,
     note: 'Press 6 again to step to it. Hold R to switch between burst and smart fire. In smart mode, hold left click to paint up to six heads in the cone and snap an automatic burst through each; letting go at any point cancels. Tap R reloads. Right click aims.',
   },
+  tacker: {
+    name: 'Tacker', key: '6',
+    role: `Machine pistol. ${def.tacker.damage} damage, ${def.tacker.magSize} rounds at 1,250 rpm full auto`,
+    note: `Press 6 again to step to it. Faster than the SMG up close, falls off hard past ${def.tacker.falloff!.from} m, and climbs in one hand. Fit the retracting stock to shoulder it two-handed or keep it collapsed with akimbo or a shield.`,
+  },
   lance: {
     name: 'Lance', key: '7',
     role: LANCE_OLD ? 'Railgun. Hold to charge, release to fire' : 'Railgun. Tap to fire, hold for a full charge. Hold R: beam or ball',
