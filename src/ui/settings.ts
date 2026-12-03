@@ -134,6 +134,8 @@ export const valueToSlider = (v: number, min: number, max: number, curve = 1): n
 export const FOV_RANGE = [70, 120] as const;
 export const AIM_SENSITIVITY_RANGE = [0.3, 1.5] as const;
 export const CAVITATION_RANGE = [1, 10] as const;
+/** The Cavitation slider is hidden and the strength locked at 10x for everyone (owner, 2026-12-03). Set false to bring the slider back (and unhide its row in settingsScreen.ts). */
+export const CAVITATION_LOCKED = true;
 
 const clampPuffIdx = (v: number): number => clamp(Math.round(v), 0, BLOOD_PUFF_SCALES.length - 1);
 
@@ -160,7 +162,7 @@ function sanitize(s: Settings): void {
   s.chatter = clamp(Math.round(s.chatter), 0, CHATTER_LEVELS.length - 1);
   s.voices = clamp(s.voices);
   s.bodies = clamp(Math.round(s.bodies), 0, PHYSICAL_BODY_COUNTS.length - 1);
-  s.cavitation = clamp(Math.round(s.cavitation * 10) / 10, ...CAVITATION_RANGE);
+  s.cavitation = CAVITATION_LOCKED ? 10 : clamp(Math.round(s.cavitation * 10) / 10, ...CAVITATION_RANGE);
 }
 
 export function loadSettings(): Settings {
@@ -363,7 +365,7 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   if (!s.suppression) ctx.render?.post?.setSuppression?.(0);
   VehicleVision.enabled = s.vehicleVision;
   // A `?cavitation=` in the address (0 turns it off) wins over the slider for the session.
-  CavitationTuning.strength = DevFlags.cavitationInUrl ? DevFlags.cavitation : clamp(s.cavitation, ...CAVITATION_RANGE);
+  CavitationTuning.strength = DevFlags.cavitationInUrl ? DevFlags.cavitation : CAVITATION_LOCKED ? 10 : clamp(s.cavitation, ...CAVITATION_RANGE);
   AlwaysOnTuning.count = PHYSICAL_BODY_COUNTS[s.bodies] ?? AlwaysOnTuning.count;
   (ctx.hud as { applyHudSettings?(settings: Settings): void } | undefined)?.applyHudSettings?.(s);
 }

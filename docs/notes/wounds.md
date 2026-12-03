@@ -207,7 +207,7 @@ noticeable ... 10x cavitation is our default").
   whole, only on a near body (not at `FAR_LOD`, 60 m and over; the far program never runs it). Every contract and every
   enemy with a flesh body: soldiers and husks alike, spawned by a wave or by the lab's spawn panel (`gore.wound` runs for
   every hit in `enemies/damage.ts`; the `wounds: 'anatomy'` rule is the separate hit-zone system and does not gate it).
-- **The Cavitation slider.** Settings, Gore tab, under Mess: 1.0x to 10.0x in 0.1 steps, saved with the other settings
+- **The Cavitation slider is hidden and the strength locked at 10x** (owner, 2026-12-03; `CAVITATION_LOCKED` in `src/ui/settings.ts`, a saved value of any number is ignored; flip it to false and re-add the row in `settingsScreen.ts` to bring it back; `?cavitation=<n>` still overrides). What follows is the slider as built. Settings, Gore tab, under Mess: 1.0x to 10.0x in 0.1 steps, saved with the other settings
   (`cavitation`, default **10**, and `DevFlags.cavitation` 10 with no `?cavitation=`; a fresh profile, or a saved one
   without the key, gets 10; a value saved by an older build, 1 included, is kept as it is), applied live to `CavitationTuning.strength` by `applySettings` (`src/ui/settings.ts`), no
   reload. A `?cavitation=<n>` in the address wins for that session (`DevFlags.cavitationInUrl`); `?cavitation=0` turns it

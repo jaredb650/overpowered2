@@ -311,7 +311,7 @@ describe('vehicle enemy vision setting', () => {
 
 
 describe('the Cavitation slider', () => {
-  it('defaults to 10 (owner, 2026-12-03), keeps a saved value, and clamps hand-edited ones to 1..10', async () => {
+  it('defaults to 10 (owner, 2026-12-03), ignores any saved value (locked at 10x)', async () => {
     const { CAVITATION_RANGE } = await import('./settings');
     const { DevFlags } = await import('../core/devflags');
     expect(CAVITATION_RANGE).toEqual([1, 10]);
@@ -322,12 +322,11 @@ describe('the Cavitation slider', () => {
     store({ fov: 95 });
     expect(loadSettings().cavitation).toBe(10);
     expect(DevFlags.cavitation).toBe(10);
-    store({ cavitation: 3.4 });
-    expect(loadSettings().cavitation).toBe(3.4);
-    store({ cavitation: 99 });
-    expect(loadSettings().cavitation).toBe(10);
-    store({ cavitation: 0 });
-    expect(loadSettings().cavitation).toBe(1);
+    // Locked at 10x (owner, 2026-12-03): whatever an older build saved is ignored.
+    for (const v of [1, 3.4, 99, 0]) {
+      store({ cavitation: v });
+      expect(loadSettings().cavitation).toBe(10);
+    }
   });
 
   it('saves, and applies live to CavitationTuning.strength unless the address sets it', async () => {
@@ -341,11 +340,10 @@ describe('the Cavitation slider', () => {
     try {
       const s = { ...DEFAULTS, cavitation: 3.4 };
       saveSettings(s);
-      expect(JSON.parse(setItem.mock.calls[0]![1] as string).cavitation).toBe(3.4);
       applySettings(ctx, s);
-      expect(CavitationTuning.strength).toBe(3.4);
-      applySettings(ctx, { ...s, cavitation: 7.5 });
-      expect(CavitationTuning.strength).toBe(7.5);
+      expect(CavitationTuning.strength).toBe(10);
+      applySettings(ctx, { ...s, cavitation: 1 });
+      expect(CavitationTuning.strength).toBe(10);
       (DevFlags as { cavitationInUrl: boolean }).cavitationInUrl = true;
       applySettings(ctx, s);
       expect(CavitationTuning.strength).toBe(DevFlags.cavitation);
