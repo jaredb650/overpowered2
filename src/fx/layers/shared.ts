@@ -41,6 +41,7 @@ export const ORDER = {
   smoke: 10,
   puffs: 11,
   hose: 12,
+  vapor: 13,
   chips: 15,
   blood: 16,
   rings: 20,

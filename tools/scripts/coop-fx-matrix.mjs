@@ -328,6 +328,7 @@ const CASES = [
   { id: 'smg-light', weapon: 'smg', mods: ['smgLight'], fire: { hold: 300 }, settle: 900, shotAt: 250,
     expect(s, w, ok) { ok(w.remotes.some(r => r.lit), 'their weapon light is lit on the watcher', w.remotes); } },
   { id: 'gimlet', weapon: 'gimlet', mods: ['gimletCan'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
+  { id: 'gimlet-long', weapon: 'gimlet', mods: ['gimletLong'], fire: { hold: 700 }, settle: 900, shotAt: 120, expect: gun() },
   { id: 'gimlet-launcher', weapon: 'gimlet', mods: ['gimletGl'], set: { launcher: true }, fire: { pump: 900, ms: 2400 }, settle: 2800, shotAt: 1500, expect: launcher({ sounds: ['launcher_thump'] }) },
   { id: 'harrow', weapon: 'harrow', fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'harrow-api', weapon: 'harrow', mods: ['harrowApi'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok(n(w.log.fx, 'sparks') >= s.sent.fire, 'API sparks where the rounds land', w.log.fx); } }) },

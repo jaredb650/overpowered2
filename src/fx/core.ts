@@ -17,6 +17,7 @@ import { ShockWallLayer } from './layers/shockwall';
 import { SlashLayer } from './layers/slashes';
 import { SmokeLayer } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
+import { VaporLayer } from './layers/vapor';
 import { StainQueue } from './stains';
 
 /**
@@ -64,6 +65,8 @@ export class FxCore {
   readonly waves: RingLayer;
   readonly shock: ShockLayer;
   readonly lines: LineLayer;
+  /** The torn air behind a very fast round (recipes/supersonic.ts). */
+  readonly vapor: VaporLayer;
   readonly arcs: ArcLayer;
   readonly slashes: SlashLayer;
   readonly lens: LensLayer | null;
@@ -120,6 +123,7 @@ export class FxCore {
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
     this.shock = new ShockLayer(scene, u);
     this.lines = new LineLayer(scene, u);
+    this.vapor = new VaporLayer(scene, u);
     this.arcs = new ArcLayer(scene, u);
     this.slashes = new SlashLayer(scene, u);
     this.shimmer = new ShimmerLayer(scene, u);
@@ -234,6 +238,7 @@ export class FxCore {
     this.waves.ring.warm();
     this.shock.ring.warm();
     this.lines.ring.warm();
+    this.vapor.ring.warm();
     this.arcs.ring.warm();
     this.slashes.ring.warm();
     this.shimmer.warm();
@@ -283,6 +288,7 @@ export class FxCore {
     this.waves.sync(now);
     this.shock.sync(now);
     this.lines.sync(now);
+    this.vapor.sync(now);
     this.arcs.sync(now);
     this.slashes.sync(now);
     this.shimmer.sync(now, cam);
@@ -343,6 +349,7 @@ export class FxCore {
     this.waves.ring.clear();
     this.shock.ring.clear();
     this.lines.ring.clear();
+    this.vapor.ring.clear();
     this.arcs.ring.clear();
     this.slashes.ring.clear();
     this.shimmer.clear();
