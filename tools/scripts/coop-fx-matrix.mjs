@@ -586,10 +586,10 @@ const CASES = [
     } }) },
   { id: 'autoraffica', weapon: 'autoraffica', fire: { pump: 500, ms: 1200 }, settle: 700, shotAt: 150, expect: gun() },
   { id: 'tacker', weapon: 'tacker', fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun() },
-  { id: 'tacker-suppressed', weapon: 'tacker', mods: ['tackerCan'], fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun({ sounds: ['smg_suppressed_shot'] }) },
+  { id: 'tacker-suppressed', weapon: 'tacker', mods: ['tackerCan'], fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun({ sounds: ['tacker_suppressed_shot'] }) },
   // Shredder needles: 1,750 a minute, the thin 'needle' tracer, the flechette rifle's crack under the report, needles in the wall.
   { id: 'tacker-needle', weapon: 'tacker', mods: ['tackerNeedle'], fire: { hold: 650 }, settle: 700, shotAt: 350,
-    expect: gun({ sounds: ['smg_shot', 'bodkin_shot'], same: ['needle'], more(s, w, ok) {
+    expect: gun({ sounds: ['tacker_shot', 'bodkin_shot'], same: ['needle'], more(s, w, ok) {
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
     } }) },

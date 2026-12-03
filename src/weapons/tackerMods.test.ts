@@ -122,7 +122,10 @@ describe('Tacker mods and stock stacking', () => {
     const base = WEAPONS.tacker;
     const can = moddedDef('tacker', new Set(['tackerCan']));
     expect(can.muzzle).toBe('suppressed');
-    expect(can.sounds[0]!.id).toBe('smg_suppressed_shot');
+    expect(can.sounds.map(l => l.id)).toEqual(['tacker_suppressed_shot']);
+    expect(can.sounds[0]!.pitch ?? 1).toBe(1);
+    expect(base.sounds.map(l => l.id)).toEqual(['tacker_shot']);
+    expect(base.sounds[0]!.pitch ?? 1).toBe(1);
 
     const comp = moddedDef('tacker', new Set(['tackerComp']));
     expect(comp.climb!.pitch).toBeCloseTo(base.climb!.pitch * 0.65, 6);
@@ -214,10 +217,10 @@ describe('Tacker shredder needles', () => {
     expect(dps(needle, 5) / dps(base, 5)).toBeGreaterThan(0.95);
     expect(dps(needle, 5) / dps(base, 5)).toBeLessThan(1.05);
     expect(dps(needle, 35)).toBeGreaterThan(dps(base, 35));
-    expect(needle.sounds.map(l => l.id)).toEqual(['smg_shot', 'bodkin_shot']);
-    expect(needle.sounds[0]!.pitch!).toBeGreaterThan(base.sounds[0]!.pitch!);
+    expect(needle.sounds.map(l => l.id)).toEqual(['tacker_shot', 'bodkin_shot']);
+    expect(needle.sounds[0]!.pitch!).toBeCloseTo((base.sounds[0]!.pitch ?? 1) * 1.06, 6);
     const quiet = moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerCan']));
-    expect(quiet.sounds.map(l => l.id)).toEqual(['smg_suppressed_shot', 'bullet_flyby']);
+    expect(quiet.sounds.map(l => l.id)).toEqual(['tacker_suppressed_shot', 'bullet_flyby']);
   });
 
   it('is stopped by a plate like the gun\'s ball, and wears it less', () => {

@@ -83,7 +83,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   rivet: { kind: 'rounds', sees: BULLET },
   ultramag: { kind: 'rounds', sees: BULLET },
   autoraffica: { kind: 'rounds', sees: `${BULLET}; a smart round goes to the head it locked` },
-  tacker: { kind: 'rounds', sees: BULLET },
+  tacker: { kind: 'rounds', sees: `${BULLET}; its own report (tacker_shot, tacker_suppressed_shot through the can)` },
   lance: { kind: 'lance', sees: 'the rail with its bolt and a plasma burst at each body; the charged beam (column, sheath, shell, end sparks, scorch, light, its loop heard from the gun); the ball and the giant ball in flight and going off' },
   buzzsaw: { kind: 'rounds', sees: 'every 20 mm round and its burst where it lands, the barrage heard from their gun' },
   piledriver: { kind: 'rounds', sees: `${BULLET}, through walls with exit craters; Raufoss bursts when loaded` },

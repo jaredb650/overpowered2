@@ -742,6 +742,11 @@ const gunShots: SoundDef[] = [
   shot('smg_shot', 'guns/smg_shot.mp3', 'gun', 0.28, 0.105),
   // The SMG with its suppressor (the owner's, 2026-11-15): ~3.4 dB under the bare SMG, and less of it in the room.
   shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.19, 0.17, { send: 0.08 }),
+  // The Tacker's own (the owner's, 2026-12-03, tackerShot.mp3 / tackerSuppressed.mp3), played as recorded: on the ladder at what it
+  // had as the SMG's shot at pitch 1.28 and volume 0.92 (0.26), and through its can at the SMG can's 0.19 (2.7 dB under). Four
+  // voices and one start a frame like the SMG: at 1,250 rpm each shot rings 0.19 s before the next-but-three retriggers it.
+  shot('tacker_shot', 'guns/tacker_shot.mp3', 'gun', 0.26, 0.2481),
+  shot('tacker_suppressed_shot', 'guns/tacker_suppressed_shot.mp3', 'gun', 0.19, 0.2267, { send: 0.08 }),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
   // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under

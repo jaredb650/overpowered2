@@ -74,6 +74,9 @@ pulled back, flicked up into the notch, magazine out, magazine in, handle slappe
 `harrow2SuppressedShot.mp3`, `harrow2OpenBolt.mp3`, `harrow2CockingNotchLockOpen.mp3`, `harrow2RemoveMag.mp3`, `harrow2InsertMag.mp3`,
 `harrow2HKSlap.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono, normalised and encoded to
 44.1 kHz MP3.
+`tacker_shot.mp3` and `tacker_suppressed_shot.mp3` (the Tacker's shot, bare and through its suppressor; 2026-12-03, the owner's
+`tackerShot.mp3` and `tackerSuppressed.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono,
+normalised and encoded to 44.1 kHz MP3.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,

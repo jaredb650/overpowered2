@@ -373,6 +373,24 @@ mag out 0.047 (click on 0.08), mag in 0.529 (seat at 0.595). Other players hear 
 (`watch.ts`). `harrow_shot`, `harrow_mag_out`, `harrow_mag_in` and `harrow_rack_bolt` stay in the catalog; the Shear still reloads with the
 last three. Test: `src/weapons/harrow2.test.ts`.
 
+**The Tacker's own shots** (2026-12-03, the owner's `tackerShot.mp3` and `tackerSuppressed.mp3`, 0.91 s 44.1 kHz stereo 320 kbit/s MP3;
+each averaged to mono, the lead-in cut to 1 ms before the first sound (51.9 and 50.8 ms of it), a 60 ms cosine fade at the end, peaks to
+-1.2 dBFS, 160 kbit/s mono in `sfx/guns/`, 0.863 s each). They replace the borrowed `smg_shot` at pitch 1.28 and `smg_suppressed_shot` at
+1.24 and play at the owner's pitch (the `gun` mix's 2.5% jitter only). `tacker_shot` (loudness 0.248, -22.0 LUFS in the file) sits at 0.26
+on the `gun` ladder, where the old pitched SMG shot at volume 0.92 landed, so one round is as loud as before. `tacker_suppressed_shot`
+(loudness 0.227, -21.2 LUFS in the file) sits at the SMG can's 0.19 with its `send` 0.08: 2.7 dB under the bare shot on the loudest-50 ms
+meter, 1.1 LU integrated as played (-22.7 against -21.6 LUFS; the owner's suppressed take has a longer, fuller body). The suppressor
+(`tackerCan`) takes it; the shredder needles (`tackerNeedle`) keep their layers over the new shot: the shot 6% higher with `bodkin_shot`
+under it, and behind the can the suppressed shot 6% higher with the `bullet_flyby` hiss.
+Rapid fire is the SMG's rule, kept: four voices of an id, the next shot retriggers the oldest with a 4 ms fade, one start a frame. Each
+round rings 192 ms at 1,250 rpm, 137 ms with the needles (1,750), 96 ms akimbo (2,500) and 69 ms akimbo with needles (3,500). Mixed offline
+the engine's way (`trimFor`, the voice rule, the ladder gains), a 1,250 rpm stream peaks 4.3 dB over one round (akimbo 4.8) and reads
+0.37 on the loudness meter, against 0.33 for the old Tacker's stream and 0.48 for the Shear's at 1,800; its peak is 2.9 dB under the old
+Tacker stream's and 3.8 dB under one SMG round's, so it asks no more of the limiter than before. One start a frame stays (`perFrame` 1):
+at 30 fps the akimbo needles land two rounds in a frame, and two would start two identical copies on one sample (+6 dB, the stream at
+0.86); one drops the second and the stream stays at 0.38. Other players hear both through the Watcher, which builds the shooter's gun
+from its fitted mods (`watch.ts`; `tools/scripts/coop-fx-matrix.mjs` cases `tacker`, `tacker-suppressed`, `tacker-needle`).
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's

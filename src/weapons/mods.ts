@@ -389,7 +389,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   tackerMag: { id: 'tackerMag', weapon: 'tacker', name: 'Extended magazine', slot: 'mag', patch: { magSize: 45 } },
   tackerCan: {
     id: 'tackerCan', weapon: 'tacker', name: 'Suppressor', slot: 'muzzle',
-    patch: { muzzle: 'suppressed', sounds: [{ id: 'smg_suppressed_shot', pitch: 1.24, pitchJitter: 0.04 }] },
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'tacker_suppressed_shot' }] },
   },
   tackerComp: {
     id: 'tackerComp', weapon: 'tacker', name: 'Compensator', slot: 'muzzle', patch: {},
