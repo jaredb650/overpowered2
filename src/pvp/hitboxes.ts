@@ -202,7 +202,7 @@ export const PVP_WEAPON_SHAPES: readonly PvpWeaponShape[] = ['rifle', 'shotgun',
 export function weaponShapeOf(weapon: string | null | undefined): PvpWeaponShape {
   const w = weapon ?? '';
   if (/^(shotgun|thresher|deuce|billhook)/.test(w)) return 'shotgun';
-  if (/^(rivet|judge|ultramag|autoraffica)/.test(w)) return 'pistol';
+  if (/^(rivet|judge|ultramag|autoraffica|tacker)/.test(w)) return 'pistol';
   if (/^(sword|knife|crowbar|shovel|baton)/.test(w)) return 'blade';
   if (/^(rocket|quiver|mgl|sabot|howitzer|autocannon|piledriver|buzzsaw|metalstorm|lance|kiln|autoclave|satchel|stakegun|gaff)/.test(w)) return 'heavy';
   return 'rifle';
