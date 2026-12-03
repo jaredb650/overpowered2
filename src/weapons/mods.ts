@@ -344,7 +344,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => (d.ads ? { ads: { ...d.ads, time: d.ads.time * 0.7 } } : {}),
   },
   tackerStock: {
-    id: 'tackerStock', weapon: 'tacker', name: 'Retracting stock', slot: 'stock',
+    id: 'tackerStock', weapon: 'tacker', name: 'Extending stock', slot: 'stock',
     patch: { breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 } },
     adjust: d => ({
       kick: d.kick * 0.6,

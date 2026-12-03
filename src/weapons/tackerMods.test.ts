@@ -203,45 +203,51 @@ describe('Tacker viewmodel holds and shop studio dressing', () => {
 
     const { root } = restingModel('tacker', def);
 
-    // Bare gun: endcap visible, stock hidden, foregrip folded up.
+    // Bare gun: collapsed stock is always fitted and visible at rest z = 0 (toe stowed), foregrip folded up.
     dressModel(root, def, new Set());
-    expect(root.getObjectByName('endcap')!.visible).toBe(true);
-    expect(root.getObjectByName('stock')!.visible).toBe(false);
+    expect(root.getObjectByName('stock')!.visible).toBe(true);
+    expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
+    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Stock alone: endcap hidden, stock visible & extended, foregrip swung down vertical.
+    // Stock alone: stock visibly extends rearward > 20 cm, drop buttpad descends, foregrip swings down vertical.
     dressModel(root, def, new Set(['tackerStock']));
-    expect(root.getObjectByName('endcap')!.visible).toBe(false);
     expect(root.getObjectByName('stock')!.visible).toBe(true);
-    expect(root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.1);
+    expect(root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.2);
+    expect(root.getObjectByName('stockToe')!.position.y).toBeLessThan(-0.04);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeCloseTo(0, 6);
 
-    // Stock + Akimbo: stock still visible, retracted to rest z = 0, foregrip folded up.
+    // Stock + Akimbo: stock stays visible and collapsed to rest z = 0 (toe stowed), foregrip folded up.
     dressModel(root, def, new Set(['tackerStock', 'tackerAkimbo']));
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
+    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Stock + Shield: stock still visible, retracted to rest z = 0, foregrip folded up, shield visible.
+    // Stock + Shield: stock stays visible and collapsed to rest z = 0 (toe stowed), foregrip folded up, shield visible.
     dressModel(root, def, new Set(['tackerStock', 'tackerShield']));
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('shield')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
+    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Left akimbo gun twin also dresses stock retracted cleanly.
+    // Left akimbo gun twin also wears the collapsed stock cleanly (with or without tackerStock fitted).
     const leftRest = restingModel('tacker', leftDef);
+    dressModel(leftRest.root, leftDef, new Set(['tackerAkimbo']));
+    expect(leftRest.root.getObjectByName('stock')!.visible).toBe(true);
+    expect(leftRest.root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
     dressModel(leftRest.root, leftDef, new Set(['tackerStock', 'tackerAkimbo']));
     expect(leftRest.root.getObjectByName('stock')!.visible).toBe(true);
     expect(leftRest.root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
     expect(leftRest.root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Every visual mod part shows when fitted and hides when removed.
+    // Every toggleable visual mod part shows when fitted and hides when removed.
     const partMods: readonly [ModId, string][] = [
       ['tackerMag', 'magExt'], ['tackerCan', 'can'], ['tackerComp', 'comp'], ['tackerDot', 'dot'],
       ['tackerLam', 'lam'], ['tackerLight', 'light'], ['tackerMagwell', 'magwell'],
       ['tackerAp', 'ammoAp'], ['tackerHp', 'ammoHp'], ['tackerPlusP', 'ammoPlusP'],
-      ['tackerStock', 'stock'], ['tackerShield', 'shield'],
+      ['tackerShield', 'shield'],
     ];
     for (const [id, partName] of partMods) {
       dressModel(root, def, new Set([id]));

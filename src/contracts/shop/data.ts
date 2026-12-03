@@ -136,7 +136,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   tacker: {
     price: 950, wave: 4,
-    lore: 'Thirty rounds in the grip at twelve hundred and fifty a minute, delivered with one hand and no stock as standard. A bullet hose for hallways; past twenty metres, Procurement advises sending a letter instead.',
+    lore: 'Thirty rounds in the grip at twelve hundred and fifty a minute, shipped with its twin-rod stock pinned shut so you can run it one-handed. A bullet hose for hallways; past twenty metres, Procurement advises sending a letter instead.',
   },
   ultramag: {
     price: 1200, wave: 4,
@@ -812,7 +812,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   tackerStock: {
     price: 650, wave: 6,
-    lore: 'A retracting twin-rod stock for the Tacker. Cuts climb and kick by forty percent and holds focus zoom like a proper carbine; when the off hand is free, the front grip drops down to meet it. Keeps working collapsed with akimbo or a shield.',
+    lore: 'Unlocks the Tacker\'s pinned twin-rod stock so it extends to the shoulder, drops the front grip down for a two-handed carbine hold when your off hand is free, and cuts climb and kick by forty percent. Stays collapsed with akimbo or a shield and keeps the tighter recoil either way.',
   },
   tackerMagwell: {
     price: 350, wave: 4,
