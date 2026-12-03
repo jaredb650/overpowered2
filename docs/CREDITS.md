@@ -56,7 +56,7 @@ owner's own AI-generated sounds as well (`m4Shot.mp3` and `suppressedM4Shot.mp3`
 (`glShot.mp3`), trimmed, mixed down to mono and faded out.
 `awl_shot.mp3` and `awl_suppressed_shot.mp3` (the Awl scout rifle, bare and suppressed) in `public/audio/sfx/guns` are the
 owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trimmed, mixed down to mono and faded out.
-`flail_shot.mp3` (the Flail LMG, `flailShot.mp3`, 2026-11-27) in `public/audio/sfx/guns`, `thermal_activate.mp3` (the Thermal brain chip toggle, `thermalActivate.mp3`, 2026-11-27) in `public/audio/sfx`, and `tank_cannon.mp3` (the tank main gun, `tank_cannon__4_.mp3`, 2026-11-27) in `public/audio/sfx/vehicles` are the owner's own sounds as well, trimmed, normalized, mixed down to mono, and encoded to 44.1 kHz MP3.
+`flail_shot.mp3` (the Flail LMG, `flail2Sound.wav`, 2026-12-03, replacing `flailShot.mp3` of 2026-11-27) in `public/audio/sfx/guns`, `thermal_activate.mp3` (the Thermal brain chip toggle, `thermalActivate.mp3`, 2026-11-27) in `public/audio/sfx`, and `tank_cannon.mp3` (the tank main gun, `tank_cannon__4_.mp3`, 2026-11-27) in `public/audio/sfx/vehicles` are the owner's own sounds as well, trimmed, normalized, mixed down to mono, and encoded to 44.1 kHz MP3.
 `mattock_shot.mp3`, `mattock_rack_back.mp3`, `mattock_rack_forward.mp3` and `mattock_shell_in.mp3` (the Mattock's shot, pump strokes and
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also

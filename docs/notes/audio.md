@@ -429,7 +429,7 @@ Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the ri
 **The Flail's sounds** (2026-11-17, no files of its own yet). Its shot is `gimlet_shot` at pitch 0.9, the same 5.56 report a
 step heavier; its draw `weapon_draw_heavy`. The belt-fed reload is existing foley: `revolver_open` (feed cover up), `reload_mag_out`
 (box off), `reload_mag_in` (box on), `reload_shell_in` (belt laid on the tray), `revolver_close` (cover down), `reload_bolt` (the
-charging handle). A recorded LMG report would replace the stand-in.
+charging handle). The stand-in shot was later replaced by the owner's own `flail_shot` (`flailShot.mp3` 2026-11-27, then `flail2Sound.wav` 2026-12-03; see the list under "Progress and UI").
 
 **The Awl's shots** (2026-11-16, the owner's `scoutShot.mp3` and `scoutSuppressedShot.mp3`). `awl_shot` replaces the stand-in
 `harrow_shot` at pitch 0.88, `awl_suppressed_shot` (the `awlCan` mod) the stand-in `gimlet_suppressed_shot` at 0.8; both play at
@@ -615,7 +615,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Waves:** `wave_start`, `wave_start_hard`, `wave_clear`, `wave_tick`, `boss_alarm`, `boss_intro`, `boss_death`
 - **Score:** `combo_tick` (pass `pitch` for rising combos), `combo_tier`, `combo_break`, `multikill`, `style_bonus`, `score_tick`, `highscore`, `game_over`
 - **Sonar & Thermal chips:** `sonar_ping`, `thermal_activate` (owner's `thermalActivate.mp3`, 44.1 kHz mono MP3, measured loudness 0.1682, `reward` level 0.22 — played when toggling the Thermal visor on/off)
-- **Flail LMG:** `flail_shot` (owner's `flailShot.mp3`, 44.1 kHz mono MP3, measured loudness 0.385, `gun` level 0.175)
+- **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.235. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the new one plays there too)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`
 
