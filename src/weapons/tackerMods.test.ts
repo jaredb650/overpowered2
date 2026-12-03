@@ -194,49 +194,39 @@ describe('Tacker shop unlocks and co-op watch rows', () => {
 });
 
 describe('Tacker viewmodel holds and shop studio dressing', () => {
-  it('dresses stock extended + foregrip down alone, and stock retracted + foregrip folded with akimbo or shield', () => {
+  it('keeps the stock collapsed on the bare gun and extends it with the stock mod on every gun, akimbo and shield too', () => {
     const defs = buildAllDefs();
     const def = defs.tacker!;
     const leftDef = defs.tackerLeft!;
     expect(def).toBeDefined();
     expect(leftDef).toBeDefined();
+    // One-handed by default: no support hand on the gun; the rifle hold's support hand sits on the forend.
+    expect(def.left).toBeNull();
+    expect(def.model.sockets.forendL).toBeDefined();
 
     const { root } = restingModel('tacker', def);
+    expect(root.getObjectByName('foregrip')).toBeUndefined();
 
-    // Bare gun: collapsed stock is always fitted and visible at rest z = 0, foregrip folded up.
+    // Bare gun: collapsed stock is always fitted and visible at rest z = 0.
     dressModel(root, def, new Set());
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Stock alone: stock visibly extends rearward > 20 cm, foregrip swings down vertical.
-    dressModel(root, def, new Set(['tackerStock']));
-    expect(root.getObjectByName('stock')!.visible).toBe(true);
-    expect(root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.2);
-    expect(root.getObjectByName('foregrip')!.rotation.x).toBeCloseTo(0, 6);
-
-    // Stock + Akimbo: stock stays visible and collapsed to rest z = 0, foregrip folded up.
-    dressModel(root, def, new Set(['tackerStock', 'tackerAkimbo']));
-    expect(root.getObjectByName('stock')!.visible).toBe(true);
-    expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
-
-    // Stock + Shield: stock stays visible and collapsed to rest z = 0, foregrip folded up, shield visible.
-    dressModel(root, def, new Set(['tackerStock', 'tackerShield']));
-    expect(root.getObjectByName('stock')!.visible).toBe(true);
+    // The stock mod extends the stock > 20 cm rearward, alone, with akimbo and with the shield.
+    for (const mods of [['tackerStock'], ['tackerStock', 'tackerAkimbo'], ['tackerStock', 'tackerShield']] as ModId[][]) {
+      dressModel(root, def, new Set(mods));
+      expect(root.getObjectByName('stock')!.visible).toBe(true);
+      expect(root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.2);
+    }
     expect(root.getObjectByName('shield')!.visible).toBe(true);
-    expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Left akimbo gun twin also wears the collapsed stock cleanly (with or without tackerStock fitted).
+    // Left akimbo gun twin: collapsed without the stock mod, extended with it.
     const leftRest = restingModel('tacker', leftDef);
     dressModel(leftRest.root, leftDef, new Set(['tackerAkimbo']));
     expect(leftRest.root.getObjectByName('stock')!.visible).toBe(true);
     expect(leftRest.root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
     dressModel(leftRest.root, leftDef, new Set(['tackerStock', 'tackerAkimbo']));
-    expect(leftRest.root.getObjectByName('stock')!.visible).toBe(true);
-    expect(leftRest.root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(leftRest.root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
+    expect(leftRest.root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.2);
 
     // Every toggleable visual mod part shows when fitted and hides when removed.
     const partMods: readonly [ModId, string][] = [

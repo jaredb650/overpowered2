@@ -828,7 +828,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   tackerStock: {
     price: 650, wave: 6,
-    lore: 'Unlocks the Tacker\'s pinned twin-rod stock so it extends to the shoulder, drops the front grip down for a two-handed carbine hold when your off hand is free, and cuts climb and kick by forty percent. Stays collapsed with akimbo or a shield and keeps the tighter recoil either way.',
+    lore: 'Unlocks the Tacker\'s pinned twin-rod stock so it extends to the shoulder, cutting climb and kick by forty percent. With the off hand free it rides on the forend like a carbine; with akimbo or a shield it extends anyway and nobody has asked why.',
   },
   tackerMagwell: {
     price: 350, wave: 4,

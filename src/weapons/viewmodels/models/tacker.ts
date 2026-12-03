@@ -7,16 +7,13 @@
  * generously radiused trigger guard, and an organically lofted contoured pistol grip housing a grip-fed
  * magazine. Zero cyan/blue accents, zero emissives on the bare gun, and zero digital round counter.
  *
- * Arrives stockless with its compact front grip folded flush forward under the slotted handguard.
  * Built-in collapsed twin-rail stock + Extending stock mod (`tackerStock`, driven in both `clip` and `dress`):
- *   0. Base gun (no stock mod): the twin-rail skeletal stock is always fitted and collapsed cleanly behind
- *      the receiver (standing ribbed dark rubber buttplate, clear of the grip hand and thumb), front grip
- *      folded up, held in the standard pistol stance.
- *   1. Stock mod + other hand free: the twin brushed-steel rails slide 21.8 cm rearward to the shoulder,
- *      the front vertical grip swings down for the support hand (`foregripL`), and the gun shifts into a
- *      shouldered two-handed rifle-type stance.
- *   2. Akimbo or Riot Shield (with or without Stock mod): stock stays collapsed behind the receiver on every
- *      gun (including the left akimbo twin), clear of the hands, front grip folded up, one hand per gun.
+ *   0. Base gun (no stock mod, no akimbo, no shield): stock collapsed behind the receiver; held one-handed in the
+ *      right akimbo gun's grip and place (`AKIMBO_*`), the off hand out of view (`left: null`).
+ *   1. Stock mod + other hand free: the rails slide 21.8 cm rearward to the shoulder and the support hand wraps
+ *      the slotted handguard like a rifle (`forendL`).
+ *   2. Akimbo or Riot Shield: one hand per gun (the shield on the off arm); the stock mod extends every stock.
+ * In the one-handed holds the off hand comes up from `pouchL` (off screen) only to reload, and goes back to it.
  */
 import * as THREE from 'three';
 import type { ModId } from '../../../core/gameplay';
@@ -59,7 +56,10 @@ const CAN_END = -0.326;
 const CHARGE_TRAVEL = 0.056;
 const BOLT_TRAVEL = 0.036;
 const STOCK_EXTEND = 0.218;
-const FOREGRIP_FOLD_RAD = Math.PI * 0.49;
+// The rig's akimbo push for the right gun (rig.ts `composeGun`): the one-handed hold reuses it, faded out when aiming.
+const AKIMBO_X = 0.045;
+const AKIMBO_Y = -0.015;
+const AKIMBO_YAW = -0.1;
 
 // Grip rake: negative X-rotation tilts -Y (grip/mag bottom) toward +Z (rearward), ~19.5 deg sweep matching concept.
 const GRIP_RAKE = 0.34;
@@ -84,9 +84,9 @@ const AMMO_AP: Finish = { color: 0x4b93bf, rough: 0.28, metal: 0.92, wear: 0.10 
 const AMMO_HP: Finish = { color: 0xc2462d, rough: 0.30, metal: 0.85, wear: 0.12 };
 const AMMO_PLUSP: Finish = { color: 0xcfaa46, rough: 0.24, metal: 0.96, wear: 0.08 };
 
-/** Helper: true when the retracting stock should extend rearward and the front grip swing down. */
+/** The stock mod extends the stock on every gun, one-handed (akimbo, shield) or not. */
 function stockExtended(mods: ReadonlySet<ModId> | null | undefined): boolean {
-  return mods?.has('tackerStock') === true && !mods.has('tackerAkimbo') && !mods.has('tackerShield');
+  return mods?.has('tackerStock') === true;
 }
 
 /** Builds a closed 2D ribbon polygon of half-width `hw` along an open polyline (for machined panel seams). */
@@ -672,35 +672,6 @@ function magazine(m: Mesher): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Compact Fold-Down Front Grip (folded flush forward under handguard by default; swings down with stock alone)
-// ---------------------------------------------------------------------------------------------
-function foldDownForegrip(m: Mesher): void {
-  m.part('foregrip', [0, -0.010, -0.086], () => {
-    m.use(STEEL_DARK);
-    m.at([0, -0.002, -0.004], [0, 0, Math.PI / 2], () => m.cyl(0.0062, 0.019, 16, 0.0007));
-    m.mirror(() => screwX(m, 0.0098, -0.002, -0.004, 1, 0.0018, SILVER));
-
-    m.use(POLYMER);
-    const stem = poly([
-      [-0.016, -0.005], [0.004, -0.005],
-      [0.005, -0.024, 0.0025], [0.004, -0.066, 0.0030],
-      [0.000, -0.072, 0.0025], [-0.014, -0.072, 0.0025],
-      [-0.017, -0.064, 0.0025], [-0.017, -0.020, 0.0025],
-    ], 0.0014, 4);
-    m.side(stem, 0.020, { bevel: 0.0022, smooth: 50 });
-
-    m.use(GRIP_STIPPLE);
-    m.mirror(() => m.at([0.0101, -0.042, -0.006], null, () => m.box(0.0016, 0.042, 0.012, 0.0005)));
-    m.use(STEEL_DARK);
-    for (let i = 0; i < 3; i++) {
-      m.at([0, -0.026 - i * 0.0115, -0.0170], null, () => m.box(0.0145, 0.0028, 0.0022, 0.0005));
-    }
-    m.use(SILVER);
-    m.at([0, -0.071, -0.007], null, () => m.box(0.0160, 0.0032, 0.0145, 0.0006));
-  });
-}
-
-// ---------------------------------------------------------------------------------------------
 // Permanent Rear Stock Mount & Always-Fitted Retracting Twin-Rail Stock (Round-2 buttplate)
 // ---------------------------------------------------------------------------------------------
 function rearEndcapAndStock(m: Mesher): void {
@@ -839,7 +810,6 @@ function buildTacker(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mo
   carryHandleAndCharger(m);
   barrelAndMuzzles(m);
   magazine(m);
-  foldDownForegrip(m);
   rearEndcapAndStock(m);
   magwell(m);
   laserModule(m);
@@ -879,10 +849,8 @@ function buildTacker(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mo
   // Firing hand: the shared pistol-grip wrap (fingers round the front strap, index on the trigger, thumb along the
   // left side), its side axis tilted to this grip's 19.5 deg rake; 28 mm clear of the collapsed butt plate.
   model.hand('gripR', [0.0205, -0.052, 0.060], [0, -0.943, 0.333], [-0.3, -0.25, -0.92]);
-  // Default off-hand pistol support (thumbs-forward wrap, matching slot-6 pistols & `hands.test.ts`).
-  model.pistolSupport('gripL', [-0.0290, -0.052, 0.057]);
-  // Two-handed stocked support hand gripping the deployed fold-down vertical foregrip.
-  model.foregrip('foregripL', [-0.014, -0.048, -0.006], 'foregrip');
+  // Rifle hold (stock mod, off hand free): support hand wrapped under the slotted handguard (z = -0.151..-0.054).
+  model.support('forendL', [0, -0.014, -0.102]);
   // Magazine hand socket on the moving `mag` part (aligned to the rearward GRIP_RAKE).
   model.hand('magHold', [-0.014, -0.084, 0.029], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
   // Under-carry-handle hook charging-handle grip socket (parented directly to `charge` hook lever).
@@ -902,10 +870,6 @@ function dressTacker(root: THREE.Object3D, mods: ReadonlySet<ModId> | null | und
     const restZ = (slide.userData.restZ ??= slide.position.z) as number;
     slide.position.z = restZ + (extended ? STOCK_EXTEND : 0);
   }
-  const fg = root.getObjectByName('foregrip');
-  if (fg) {
-    fg.rotation.x = extended ? 0 : FOREGRIP_FOLD_RAD;
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -918,6 +882,9 @@ function clip(a: Anim): void {
   const hasAkimbo = mods?.has('tackerAkimbo') === true;
   const hasShield = mods?.has('tackerShield') === true;
   const twoHandedStock = hasStock && !hasAkimbo && !hasShield;
+  const oneHanded = !twoHandedStock && !hasAkimbo && !hasShield;
+  // No support hand on the gun (`left: null`): the rifle hold puts it on the forend, a reload brings it up from the pouch.
+  a.left.pose.set(twoHandedStock ? HANDS.support : HANDS.grip);
 
   pullTrigger(a, 0.036, 0.34);
 
@@ -942,7 +909,14 @@ function clip(a: Anim): void {
   // Shouldered two-handed rifle-type stance when stock is extended (other hand free):
   // pushes the carbine forward & slightly canted inward at hip so the extended rails and both hands read cleanly,
   // and keeps a slight forward -Z relief along the exact sight line during ADS so both hands remain visible on target.
-  const restHand = twoHandedStock ? 'foregripL' : 'gripL';
+  const restHand = twoHandedStock ? 'forendL' : 'pouchL';
+  if (oneHanded) {
+    // The right akimbo gun's place, so the one-handed gun sits where it does beside its twin.
+    const hip = 1 - a.aim;
+    a.gunP.x += hip * AKIMBO_X;
+    a.gunP.y += hip * AKIMBO_Y;
+    a.gunR.y += hip * AKIMBO_YAW;
+  }
   if (twoHandedStock) {
     const shoulder = 1 - a.aim;
     a.gunP.x += shoulder * 0.022;
@@ -950,8 +924,7 @@ function clip(a: Anim): void {
     a.gunP.z -= shoulder * 0.072 + a.aim * 0.145;
     a.gunR.x += shoulder * 0.014;
     a.gunR.y += shoulder * 0.085;
-    a.left.base = 'foregripL';
-    if (p < 0) a.left.shape(HANDS.foregrip, 1);
+    a.left.base = 'forendL';
   }
 
   // Clean draw straight up out of holster (no rolling/twisting).
@@ -966,6 +939,7 @@ function clip(a: Anim): void {
     const mag = P.mag!;
     const h = a.left;
     h.fingerRate = 44;
+    if (!twoHandedStock) h.base = 'pouchL';
     if (fromEmpty) {
       // Empty reload: drop/swap grip mag along GRIP_RAKE, then reach inside carry handle to pull hook charger straight back.
       // Foley: out 0.05, in 0.48, charging handle rack 0.76.
@@ -996,7 +970,6 @@ function clip(a: Anim): void {
       h.to(restHand, inOut(seg(p, 0.86, 0.98)));
       h.shape(HANDS.cup, hold(p, 0.22, 0.34, 0.52, 0.58));
       h.shape(HANDS.pinch, hold(p, 0.62, 0.70, 0.84, 0.90));
-      if (twoHandedStock) h.shape(HANDS.foregrip, inOut(seg(p, 0.88, 0.98)));
     } else {
       // Tactical reload (round left in chamber): swap magazine cleanly along GRIP_RAKE and skip the charging handle.
       // Foley: out 0.06, in 0.60.
@@ -1018,7 +991,6 @@ function clip(a: Anim): void {
       h.to('magHold', inOut(seg(p, 0.34, 0.48)));
       h.to(restHand, inOut(seg(p, 0.70, 0.96)));
       h.shape(HANDS.cup, hold(p, 0.28, 0.42, 0.65, 0.73));
-      if (twoHandedStock) h.shape(HANDS.foregrip, inOut(seg(p, 0.74, 0.96)));
     }
   }
 
@@ -1038,7 +1010,7 @@ export function tackerDef(kit: Kit): ViewDef {
     relief: 0.28,
     recoil: { back: 0.018, lift: 0.0065, pitch: 0.055, yaw: 0.010, roll: 0, omega: 48, zeta: 0.56 },
     right: { socket: 'gripR', pose: HANDS.grip },
-    left: { socket: 'gripL', pose: HANDS.pistolSupport },
+    left: null,
     heatPerShot: 0.014,
     irons: 'irons',
     mods: {
