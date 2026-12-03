@@ -5,6 +5,15 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Squad chatter 2 (branch `chatter-2`, 2026-12-02): push-ready, NOT merged into `dev` and NOT pushed.** Soldiers who talk to
+  each other (rescues, helmet checks, own goals, "Where is he?"), notice the player's gear and tricks, react to call-ins, hazards
+  and prisoners, brief each wave, make small talk, with four voices of one personality each (t2 Veteran, t3 Stickler, t4 Rookie,
+  t5 Wiseguy) and every line voiced in them: 23,088 clips, 244.6 MB in `public/audio/chatter/`; the owner's seven pain grunts
+  for soldiers, and any damaging hit cutting a talking man's line. `docs/notes/chatter.md` ("The four voices"),
+  `docs/notes/voices.md` ("Squad chatter 2"), plan `docs/proposals/squad-chatter-2.md`. Open: the t2/t3 clips of the old rows
+  are ElevenLabs-made and everything newer Breeze-made (same loudness, slightly different grain); nobody has listened to the new
+  clips yet; the ten prisoner rows with a place are text only (owner's decision); small talk is rare in Endless Humans by design;
+  the Phase cloak does not hide the player from human soldiers (an older bug, not from this branch).
 - **Gore overhaul 2 (branch `gore-overhaul`, 2026-12-02), pushed with the other open threads on 2026-12-02.** Made from `origin/dev` 3897ab36; every stage of
   `docs/proposals/gore-overhaul-2.md` (ragdoll repair, fire rules, chest rules, the inner body, precise hits, strips and
   bores, torn stumps and bone pieces, blood from wounds, armour marks, burn-away, the boxer's curl, white phosphorus, burn

@@ -1,9 +1,9 @@
 # Squad chatter 2: what a man can say, and talking to each other
 
-Built on branch `chatter-2` (stages 1 to 6 of `docs/proposals/squad-chatter-2.md`). The chatter system itself (rows, the picker,
-the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what stages 1 to 4
-added. All new rows are **text only** for now (no clip; the feed shows them and the synth grunt stands in, as for any row without
-a take). A later stage records them in all four voices. Every new row carries a `direction` field: the delivery note for Breeze.
+Built on branch `chatter-2` (stages 1 to 6 of `docs/proposals/squad-chatter-2.md`, and the voices). The chatter system itself
+(rows, the picker, the radio, the voices) is `docs/design/squad-comms.md` and `docs/proposals/squad-chatter.md`; this note is what
+squad chatter 2 added. Every row is voiced in all four soldier voices (a personality row in its own voice only) except the few
+listed in "The four voices" below, which stay text. Every new row carries a `direction` field: the delivery note for Breeze.
 
 ## Stage 1: "Could he say that?" (`src/enemies/outpost/chatter/condition.ts`)
 
@@ -469,12 +469,64 @@ stops. A guest hears the cut as `chatcut`, as for every cut. Tests: `chatter/hit
   the host far off with another gun: the host's men notice the guest's shovel, and the guest gets every stage 3 and 4 line,
   same row, words, man and order.
 
+## The four voices (final state, 2026-12-02)
+
+A man is dealt one of four voices for life when he joins his first squad, and the voice is his personality
+(`chatter/personalities.json`): `t2` Veteran, `t3` Stickler, `t4` Rookie, `t5` Wiseguy (`chatter/voices.ts`: `VOICES` indices
+0 to 3, `VOICE_COUNT = 4`; the pilot and crew voices follow from index 4, looked up by name through `VOICE_INDEX`).
+
+- **Dealing** (`squad.ts join`): the voice after his buddy's, or in turn from a place that moves with the squad's id
+  (`(id + seat - 1) % 4`), so every four men in a row are all four voices, buddies never share one and a leader is not always
+  the same voice. Replicated to guests with the soldier's identity (`net/world/identity.ts`).
+- **Personality rows** (`personality` set in `lines.json`, 418 rows) are picked only for a man of that personality
+  (`rules.ts score`), and their clips exist only in that voice (`chatter.test.ts`, "ships a personality row's clips only in its
+  own voice"; the four-voices browser proof below).
+- **Relayed commander clips** (`Comms.relay` with a clip key and no man) cycle over all four voices. Command's own radio lines
+  with no speaker (the thermal `fix`) are always `t2`.
+- **Pain grunts** (`audio/hitGrunts.ts VOICE_PITCH`): t2 0.97, t3 1.03, t4 1.06 (the young one), t5 0.94.
+- **Which clip plays** (`voices.ts clipFor`): the exact words said, `<row id>~<blank values>.<voice>`. Only `{to}` and `{range}`
+  stand in (`STAND_IN`: rendered once with "All units" and "50 metres"); any other blank needs its exact value, so a count of
+  "three" never plays the "one" take and the line is text instead. Every blank's rendered values are in `chatter/slots.json`,
+  which the generator reads too; a row may widen or narrow a blank with its own `values` (the gear counts say three, six, ten,
+  fifteen, twenty; the co-op counts two to four; the wave briefings' losses one to twenty). `chatter.test.ts` checks every clip
+  on disk is a name the game can ask for.
+- **Lines started by a blank** start with a capital on the feed (`rules.ts lineText`: "Six. Keep your head down.").
+
+**Clips** (`public/audio/chatter/`, 244.6 MB, 23,088 clips in `manifest.json`):
+
+| Voice | Rows 0 to 1061 (stage I and burn rows) | Rows 1062 on (squad chatter 2) | Commander relay | MB |
+|---|---|---|---|---|
+| `t2` Veteran | 2,533 (ElevenLabs; burn rows Breeze) | 3,032 (Breeze) | 121 | 66.0 |
+| `t3` Stickler | 2,533 (ElevenLabs; burn rows Breeze) | 3,036 (Breeze) | 121 | 59.6 |
+| `t4` Rookie | 2,533 (Breeze) | 3,011 (Breeze) | 121 | 50.1 |
+| `t5` Wiseguy | 2,533 (Breeze) | 3,032 (Breeze) | 121 | 64.2 |
+
+The other 361 files (3.6 MB) are the pilots', tank crews' and call-in aircrews' (`airRadio.ts`, `callins/radio.ts`). Rows: 2,567 in
+`lines.json` (1,505 added by squad chatter 2; 89 are the air radio's, voiced by the pilots). The `t2` and `t3` voices of rows
+1062 on are Breeze copies of the owner's ElevenLabs voices (`trooper1`, `trooper2`), like the burn rows: the same loudness
+(-18 LUFS) but a slightly different grain from the old ElevenLabs takes. How they were made: `docs/notes/voices.md`.
+
+**Text only, and why:**
+- The ten prisoner rows with a `{place}` (`captiveTell` h.1 to h.3, ambush.1 and .2, one.1 and .2; `captiveLie` h.1 to h.3,
+  marked `"voiced": false`): squad x count x map zone would be about 154,000 clips (owner's decision, 2026-12-02). The prisoner's
+  `captiveNone` and the "I don't know anything" relay are voiced.
+- Two clips the take check never passed in 23 tries: `smallTalkCut.dead.1~Wall.t2` (heard "Whoa! Whoa!") and
+  `waveBriefAnswer.lostFew.vet.1~ten.t2` (the "ten" swallowed). Those two lines are text for that voice and value.
+- A blank value the pass did not render (a squad past Hotel, a nickname-less dead man: `comms.ts` already picks the plain row
+  when voices are on, a count outside a row's `values`): that line is text.
+
+Tests: `chatter.test.ts` ("one voice per man, for life": four voices dealt, personality rows said and shipped in their own voice,
+exact clip lookup, every clip a name the game can say, capitals), `burnLines.test.ts` (the 36 burn rows in all four voices),
+`hitGrunts.test.ts` (four tilts). Browser proof `tools/scripts/chatter-voices4.mjs` (Endless Humans on the Kill House, a bot
+playing 6 minutes): on 2026-12-02, 85 lines, all with a clip, 83 played by an audio element (t2 21, t3 25, t4 17, t5 17), none
+failed; 4 personality rows, each in its own voice; 4 asks answered, all by another man in another voice.
+
 ## Not built here
 
 Known limits: blood on a man is judged by
 distance only; a guest's howitzer is seen, never heard (guest shots raise no event on the host); the jump jets, wall run and
-slide of a guest are read from the pose's move. The voice pass (stages 5 and 6 rows are text only; the Rookie and Wiseguy speak
-once the voices job deals t4 and t5). The riot shield and ward sets (optional). The Commander stays out (owner's decision).
+slide of a guest are read from the pose's move. Nobody has listened to the new clips yet (a sampler:
+`tools/out/chatter2/sampler/` on the dev machine). The riot shield and ward sets (optional). The Commander stays out (owner's decision).
 Small talk in Endless Humans needs a real lull (the Commander's fix keeps the squads hunting): it is rare there by design, at home
 in stealth missions; the stealth ladder and bodies found are stealth mode only (Quiet Title), proved by unit tests, not in a
 browser. The Phase cloak does not reach the Outpost's eyes (`PlayerSense` carries no stealth value; seen while building the proof,

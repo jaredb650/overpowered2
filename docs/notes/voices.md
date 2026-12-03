@@ -405,15 +405,18 @@ $PY tools/voice/chatter-breeze.py --port 8091 --rows-from new-rows.json         
 $PY tools/voice/chatter-breeze.py --recheck --voices t4,t5                      # read every clip back; lists mismatches
 $PY tools/voice/chatter-breeze.py --rescue                                      # judge logged failures again from their raw takes
 $PY tools/voice/chatter-breeze.py --manifest                                    # rebuild manifest.json from the files on disk
-$PY tools/voice/chatter-breeze.py --check-plan                                  # the plan's t2/t3 names against the clips on disk
+$PY tools/voice/chatter-breeze.py --check-plan                                  # the plan against the clips on disk, every voice
+$PY tools/voice/chatter-breeze.py --port 8301,8302 --streams 8 --post-check     # two servers; read each written MP3 back
 ```
 
 - **What it voices.** Every row of `lines.json` (`personality: null` rows in every voice; a row with a personality in that
   personality's voice only) plus `tools/voice/relay-lines.json`: the 41 commander relay keys (`radio.*`, `chatter.*`, `siege.*`: lines
   of `src/enemies/commander/lines.ts` that the squad voices say through `relayClip`). The 89 `ch.garrison.air*` rows are the pilots'
-  (`airRadio.ts`) and are skipped (`--air` includes them). Blanks are expanded to every value the game can fill (`NICKS`, `NATO`, the
-  clock, the eight compass words, the 11 room names...) exactly as `voices.ts` `clipKey` builds the file name; `--check-plan` proves
-  the plan equals the 5,308 t2/t3 clips on disk, name for name.
+  (`airRadio.ts`) and are skipped (`--air` includes them). Blanks are expanded to every value in
+  `src/enemies/outpost/chatter/slots.json` (the nicknames, NATO squads, the clock, the eight compass words, counts...), which the
+  game's `voices.ts` reads too, or a row's own `values`; a row with `"voiced": false` is skipped. File names are built exactly as
+  `voices.ts` `clipKey` builds them; `--check-plan` lists, voice by voice, what the plan wants that is not on disk and what is on
+  disk that the game could never ask for (0 on 2026-12-02).
 - **Delivery.** The row's own `direction` field is Breeze's `instruction`, else `tools/voice/burn-directions.json` (the burn rows'
   screamed/whispered notes), else one made from the row's emotion, channel, priority and concept (urgent, panic, calm, pain, afraid,
   cocky, defiant, hushed, grief, pleading; a radio row "speaking into his radio"; `critical` intense; `idle` off duty). `cfg_scale`
@@ -449,7 +452,7 @@ read-back of every written file.
 (screamed burn rows -16, quiet ones -20; a sample of 300 spans -20.1 to -16.1), true peak at or under -1.0 dBFS on all (0.42 s to 8.1 s long).
 The final read-back of all 5,298 files found **0 mismatches**.
 
-**Never passed (10 clips, so no file: the game shows the text).** Whisper, in five takes, kept hearing a different word:
+**Never passed in that run (10 clips; all made in the last pass, below).** Whisper, in five takes, kept hearing a different word:
 `ch.garrison.lost.scared.1.t5` ("Lost visual." heard "Last visual."), `plateGone.pro.2.t5` ("Armour's cracked."), `spring.pro.4.t5`
 ("Light him up."), `reloading.shaken.1.t5` ("Keep him... keep it off me!": the "..." is dropped), `revenge.namedLow.2~Moth.t5` ("For
 Moth!"), `radioCheck.all.2~Golf.t5` ("Golf, how copy?" heard "Gov."), `contactReport.low.1~north-west-50metres-Delta-Allunits.t5` (a
@@ -460,8 +463,34 @@ what was heard, the cfg, how many takes it took) is in `tools/out/chatter2/gen/l
 **A burn row's `hold`** (seconds the line is held in the air, `lines.json`) is the longest take + 0.1 s over the voices. With four voices
 15 of the 36 are too short for the new takes; `tools/voice/burn-holds.json` has each row's `hold_now` and `hold_for_four_voices`.
 
-**What the game code needs for the two voices** (the chatter builder, not this job): `voices.ts` `VOICES` gets `'t4'` and `'t5'` at
-indices 2 and 3 (ground voices come first), `VOICE_COUNT = 4`, `VOICE_INDEX` gets `t4: 2, t5: 3` and the pilot and crew indices move up
-by two (names, never numbers, are used); `squad.ts` deals voices with `% VOICE_COUNT` already; `comms.ts` relay voice
-(`this.relayVoice++ & 1`) must become `% VOICE_COUNT`; the personality of a man is `personalities.json` `personalities` read backwards
-from his voice suffix; the existing tests that pin `VOICE_COUNT` to 2 and the ground voices to `0, 1` change to 4 and `0..3`.
+**The game code for the four voices** is built (`docs/notes/chatter.md`, "The four voices"): `VOICES` has `t4` and `t5` at indices
+2 and 3, `VOICE_COUNT = 4`, the relay cycles all four, personality follows the voice through `personalities.json`, and the 15 burn
+rows' `hold` values are set from `burn-holds.json`.
+
+### Squad chatter 2 rows (1062 on) and the last pass (2026-12-02)
+
+Two more runs of the same generator, after the four voices above:
+
+- **Rows 1062 to 2309** (stages 1 to 4; the recording job, branch `chatter-2-rec`): 8,601 of 8,603 clips in all four voices, two
+  Breeze servers (`--parallel 8` each) and the `--post-check` read-back of the written MP3 (32 kbit/s can turn "Moth" into
+  "Moss"). Generator changes there: several servers (`--port a,b`, `--streams`), a row's `values`, `'s` forgiven ("Beam's" /
+  "Beams"), the MP3 peak held under -1 dBFS by lowering the limiter's ceiling instead of the level.
+- **Rows 2310 on** (stages 5 and 6), the gear counts (three, six, ten, fifteen, twenty), the co-op counts (three and four) and
+  every clip that had failed before: 3,520 clips, two servers on ports 8301 and 8302, `--streams 8 --post-check`, about 52 clips
+  a minute (the speech-to-text pass, not the servers, is the limit). The check now reads "1800" as "eighteen hundred" and "40B" as
+  "40-B"; 17 false failures were judged again from their kept raw takes (`--rescue`), the rest retried with `--retry-failed
+  --tries 10` and then 18.
+
+| Voice | Clips | MB |
+|---|---|---|
+| `t2` Veteran | 5,686 | 66.0 |
+| `t3` Stickler | 5,690 | 59.6 |
+| `t4` Rookie | 5,665 | 50.1 |
+| `t5` Wiseguy | 5,686 | 64.2 |
+
+Plus 361 pilot and crew clips: 23,088 in the manifest, 244.6 MB. All ten clips the first `t4`/`t5` run could not make, and the
+recording job's two (`notice.scramble.1~Wall.t4`, `patientDied.named.1~Wall.t4`), passed with new seeds. **Never passed (text
+only):** `ch.garrison.smallTalkCut.dead.1~Wall.t2` ("Wall? ...Wall!" heard as "Whoa! Whoa!") and
+`ch.garrison.waveBriefAnswer.lostFew.vet.1~ten.t2` (the opening "ten" swallowed). The ten prisoner rows with a `{place}` are text
+only by the owner's decision (about 154,000 clips). Nobody has listened to the clips of rows 1062 on yet: a two-minute sampler of
+the main scenes is `tools/out/chatter2/sampler/` on the dev machine (git-ignored).

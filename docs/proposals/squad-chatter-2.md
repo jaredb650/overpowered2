@@ -1,6 +1,6 @@
 # Proposal: squad chatter 2 — soldiers who talk to each other and notice things
 
-**Status (2026-12-02): stages 1 to 6 built on branch `chatter-2` (text-only rows, no clips yet; see `docs/notes/chatter.md`).** Builds on `docs/proposals/squad-chatter.md`
+**Status (2026-12-02): fully built on branch `chatter-2`: stages 1 to 6, the four voices and every row voiced in them (23,088 clips; ten prisoner rows text only by the owner's decision). See `docs/notes/chatter.md`, "The four voices". Not merged into `dev` or pushed.** Builds on `docs/proposals/squad-chatter.md`
 (stages A to I, built) and the owner's spec `docs/design/squad-comms.md`. That spec already asked for personalities per soldier and
 for answers like "Where is he?" → "Second floor, left window!"; neither was built. The burn lines (`burn-lines-script.md`) are
 being built in another job right now and are not part of this plan, except that part A takes over their on/off switch.
