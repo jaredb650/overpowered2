@@ -280,6 +280,38 @@ const CASES = [
       const mine = (s.log.points.explosion ?? [])[0], theirs = w.log.points.explosion ?? [];
       ok(!!mine && theirs.some(q => near(mine, q, 1.5)), 'the nova goes off where the shooter\'s did', { mine, theirs });
     } },
+  { id: 'lance-overgiant', weapon: 'lance', mods: ['lanceOvercharge'], set: { ball: true }, fire: { overcharge: true }, settle: 4200, during: 'giant',
+    expect(s, w, ok) {
+      ok(w.watched.giants === 1, 'the overcharged giant ball starts on the watcher', w.watched);
+      ok(w.mid?.remotes.some(r => r.giant), 'it is in flight while the shooter\'s flies', w.mid?.remotes);
+      ok(w.watched.giantLands === 1 && !w.remotes.some(r => r.giant), 'it detonates on the watcher when the shooter\'s does', { watched: w.watched, remotes: w.remotes });
+      alike(s, w, ok, { same: ['ring', 'explosion'], sounds: ['lance_giant', 'lance_nova', 'lance_giant_loop'], slack: 0.35 });
+    } },
+  { id: 'lance-combo-plain', weapon: 'lance', fire: { combo: 'plain' }, settle: 2200, shotAt: 220,
+    expect(s, w, ok) {
+      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'ring') >= 4, 'plain midair combo nova draws rings and explosion on the watcher', w.log.fx);
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_combo'], tol: 2.5, slack: 0.5 });
+    } },
+  { id: 'lance-combo-sticky', weapon: 'lance', mods: ['lanceSticky'], fire: { combo: 'sticky' }, settle: 2800, shotAt: 220,
+    expect(s, w, ok) {
+      ok(n(w.log.fx, 'explosion') >= 5 && n(w.log.fx, 'ring') >= 4, 'sticky cluster shatter and its scatter sub-orbs draw rings and blasts on the watcher', w.log.fx);
+      alike(s, w, ok, { sounds: ['lance_combo'], tol: 2.5, slack: 0.5 });
+    } },
+  { id: 'lance-combo-arc', weapon: 'lance', mods: ['lanceArc'], dummies: 2, tough: true, fire: { combo: 'arc' }, settle: 3200, shotAt: 280,
+    expect(s, w, ok) {
+      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'arc') >= 20, 'arc lightning storm crackles across the room on the watcher', w.log.fx);
+      alike(s, w, ok, { sounds: ['lance_combo', 'lance_arc'], tol: 2.5, slack: 0.6 });
+    } },
+  { id: 'lance-combo-implosion', weapon: 'lance', mods: ['lanceImplosion'], dummies: 2, tough: true, fire: { combo: 'implosion' }, settle: 3200, shotAt: 700,
+    expect(s, w, ok) {
+      ok(n(w.log.fx, 'ring') >= 4 && n(w.log.fx, 'arc') >= 10, 'super-singularity pull and collapse nova render on the watcher', w.log.fx);
+      alike(s, w, ok, { sounds: ['lance_implode_pull', 'lance_implode_pop'], tol: 2.5, slack: 0.6 });
+    } },
+  { id: 'lance-combo-overcharge', weapon: 'lance', mods: ['lanceOvercharge', 'lanceStorage'], fire: { combo: 'overcharge' }, settle: 3800, shotAt: 250,
+    expect(s, w, ok) {
+      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'ring') >= 5, 'overcharged combo nova renders its extra shock rings on the watcher', w.log.fx);
+      alike(s, w, ok, { ends: ['explosion'], sounds: ['lance_combo'], tol: 2.5, slack: 0.5 });
+    } },
   { id: 'lance-charge', weapon: 'lance', fire: { chargeTo: 0.5 }, cancel: 'reload', cancelHold: 420, settle: 700,
     expect(s, w, ok) {
       ok(n(w.log.fx, 'inhale') > 0 && n(w.log.loops, 'railgun_charge_loop') === 1, 'the charge is seen and heard at their muzzle', { fx: w.log.fx, loops: w.log.loops });
@@ -306,6 +338,19 @@ const CASES = [
   { id: 'shotgun-flechette', weapon: 'shotgun', mods: ['shotgunFlechette'], fire: { pump: 650, ms: 1500 }, settle: 900, shotAt: 120,
     expect: gun({ casing: false, same: ['needle'] }) },
   { id: 'shotgun-choke', weapon: 'shotgun', mods: ['shotgunChoke'], fire: { pump: 650, ms: 800 }, settle: 900, shotAt: 120, expect: gun({ casing: false, tol: 0.5 }) },
+  // The Mattock (docs/proposals/mattock.md): a slow pump, so one shot a second; each load and the parts that change what is drawn.
+  { id: 'mattock', weapon: 'mattock', fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-slug', weapon: 'mattock', mods: ['mattockSlug'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-rubber', weapon: 'mattock', mods: ['mattockRubber'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-flash', weapon: 'mattock', mods: ['mattockFlash'], fire: { pump: 1100, ms: 2400 }, settle: 1400, shotAt: 120,
+    expect: gun({ casing: false, more(s, w, ok) { ok(w.watched.flashBursts >= s.sent.fire, 'the flash shell bursts where it lands on the watcher', w.watched); } }) },
+  { id: 'mattock-dragon', weapon: 'mattock', mods: ['mattockDragon'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-flechette', weapon: 'mattock', mods: ['mattockFlechette'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120,
+    expect: gun({ casing: false, same: ['needle'] }) },
+  { id: 'mattock-sawn', weapon: 'mattock', mods: ['mattockSawn'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-long', weapon: 'mattock', mods: ['mattockLong'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false, tol: 0.5 }) },
+  { id: 'mattock-brake', weapon: 'mattock', mods: ['mattockBrake'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-grease', weapon: 'mattock', mods: ['mattockGrease'], fire: { pump: 850, ms: 1800 }, settle: 1000, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'thresher', weapon: 'thresher', fire: { hold: 800 }, settle: 800, shotAt: 400, expect: gun() },
   { id: 'deuce', weapon: 'deuce', set: { mag: 2 }, fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'deuce-both', weapon: 'deuce', set: { mag: 2 }, action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false, same: [] }) },
@@ -412,6 +457,24 @@ const CASES = [
       // Six marks on two bodies and the release re-marking them: told once a body, not once a mark.
       ok(n(s.log.fx, 'spotSent') >= 1 && n(s.log.fx, 'spotSent') <= 3, `a re-mark is not sent again while the others' copy has time left (${n(s.log.fx, 'spotSent')} spot marks sent for 2 bodies)`, s.log.fx);
       ok(w.projectiles === 0, 'no copy is left flying', w.projectiles);
+    } },
+  { id: 'quiver-micro-mirv', weapon: 'quiver', mods: ['quiverMicro', 'quiverMirv'], dummies: 2, tough: true, fire: { hold: 420 }, settle: 3200, shotAt: 700,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round >= 3, `micro MIRV stream arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no nano rocket copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'ring') >= 4 && n(w.log.fx, 'sparks') >= 6, `nano split rings and sparkling pops drawn on watcher (${n(w.log.fx, 'ring')} rings, ${n(w.log.fx, 'sparks')} sparks)`, w.log.fx);
+    } },
+  { id: 'quiver-sam-top', weapon: 'quiver', mods: ['quiverSam', 'quiverTop'], set: { mag: 1 }, dummies: 1, tough: true, fire: { hold: 450 }, settle: 3000, shotAt: 550,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 1, `SAM top-attack round arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no SAM copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1, `SAM top-attack blast drawn on watcher (${n(w.log.fx, 'explosion')})`, w.log.fx);
+    } },
+  { id: 'quiver-sam-airburst', weapon: 'quiver', mods: ['quiverSam', 'quiverAirburst'], set: { mag: 1 }, action: 'aim', fire: { tap: 80 }, settle: 2800, shotAt: 450,
+    expect(s, w, ok) {
+      ok(w.drawn.round === s.sent.round && s.sent.round === 1, `SAM airburst round arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no SAM flak copy left flying', w.projectiles);
+      ok(n(w.log.fx, 'tracer') >= 16, `SAM overhead flak tracers drawn on watcher (${n(w.log.fx, 'tracer')})`, w.log.fx);
     } },
   { id: 'sabot', weapon: 'sabot', fire: { pump: 600, ms: 1300 }, settle: 800, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'sabot-raufoss', weapon: 'sabot', mods: ['raufoss'], fire: { tap: 80 }, settle: 900, shotAt: 120,
@@ -725,11 +788,41 @@ export default async function (host, { sleep, outDir }) {
           out.screenshots.push(a, b, d);
         };
         const started = Date.now();
-        if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
+        if (fire.combo) {
+          // Spawn a live player plasma ball straight down the shooter's aim 10 m ahead (same path as a ball shot) and shoot it midair!
+          const mode = fire.combo;
+          if (mode === 'overcharge') {
+            // Bank an Overbeam in Storage, then spawn the ball and click once to blast it with the Overbeam.
+            await shooter.evaluate(hold, ['fire', true]);
+            await until(shooter, () => window.__op2.ctx.weapons.lance.overchargeReady);
+            await shooter.evaluate(hold, ['fire', false]);
+            await sleep(80);
+          }
+          await shooter.evaluate(variant => {
+            const { ctx } = window.__op2;
+            const origin = ctx.player.eye.clone().addScaledVector(ctx.player.forward, 10);
+            const velocity = ctx.player.forward.clone().multiplyScalar(8);
+            ctx.combat.spawnProjectile({
+              origin, velocity, kind: 'plasma', team: 'player', damage: 60, source: 'lance',
+              trail: 'plasma', size: 0.28, lifetime: 3,
+              sticky: variant === 'sticky', fuse: variant === 'sticky' ? 1.0 : 0,
+              lanceMod: variant === 'arc' ? 'arc' : variant === 'implosion' ? 'implosion' : undefined,
+              explosion: { radius: 2.2, damage: 40, kind: 'plasmaBurst', scale: 0.7 },
+            });
+          }, mode);
+          await sleep(120);
+          await shooter.evaluate(hold, ['fire', true]);
+          await sleep(80);
+          await shooter.evaluate(hold, ['fire', false]);
+          await sleep(c.shotAt ?? 220);
+          await pair();
+        } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else await shooter.evaluate(hold, [action, true]);
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
-        if (fire.chargeTo) {
+        if (fire.combo) {
+          // Handled above.
+        } else if (fire.chargeTo) {
           // A charge under way, not let go: the watchers see it gather for a moment, then it is cancelled.
           await until(shooter, level => window.__op2.ctx.weapons.charge >= level, fire.chargeTo);
           await sleep(350);

@@ -29,13 +29,15 @@ export const VOICE_POOL = 5;
 export const EARSHOT = 65;
 const NEAR = 14;
 const FAR_LEVEL = 0.42;
+/** A shout's level at `d` metres from his body: full inside NEAR, down to FAR_LEVEL at EARSHOT (and silent past it). */
+export const shoutFalloff = (d: number): number => (d <= NEAR ? 1 : Math.max(FAR_LEVEL, 1 - ((1 - FAR_LEVEL) * (d - NEAR)) / (EARSHOT - NEAR)));
 /** Other lines under a warning. */
 const UNDER_WARNING = 0.38;
 /** Enemy/ambient chatter ducks under mission radio (Viper, Council, Darrow, Mercer, Halvorsen). */
 const UNDER_CAMPAIGN = 0.24;
 const CUT_FADE = 0.03;
 /** Voice clips peak around -7 dB while gunfire peaks near -1.5 dB; boost via Web Audio so callouts cut through combat without drowning mission dialogue. */
-const VOICE_GAIN = 1.35;
+export const VOICE_GAIN = 1.35;
 /** Makeup gain on the 300–3200 Hz radio bandpass so enemy chopper/radio traffic stays tucked below mission radio. */
 const RADIO_MAKEUP = 0.85;
 /** Recovery guards so a stuck element never leaks a pool slot. */
@@ -298,7 +300,7 @@ export class ChatterVoices {
       let side = 0;
       if (!p.radio && p.enemy) {
         const d = this.distance(p.enemy);
-        level *= d <= NEAR ? 1 : Math.max(FAR_LEVEL, 1 - ((1 - FAR_LEVEL) * (d - NEAR)) / (EARSHOT - NEAR));
+        level *= shoutFalloff(d);
         if (camera instanceof THREE.Camera) {
           _v.copy(p.enemy.center).applyMatrix4(camera.matrixWorldInverse);
           side = THREE.MathUtils.clamp(_v.x / (Math.hypot(_v.x, _v.z) || 1), -1, 1) * 0.8;

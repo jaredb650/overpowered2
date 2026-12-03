@@ -1,5 +1,5 @@
 /**
- * White Phosphorus burning cloud (`rocketWp` alternate ammo on the Rocket launcher, toggled with hold R).
+ * White Phosphorus burning cloud (`rocketWp` on the Rocket launcher: while it is fitted, every rocket is a WP round).
  *
  * On impact a WP rocket leaves a billowing 6 m-diameter (3 m-radius) chemical cloud lasting 12 s. Unlike a floor-only
  * napalm patch, the WP cloud tests enemies against the full 3D sphere of the cloud (feet-to-head capsule segment), so

@@ -68,7 +68,7 @@ export const BLAST = {
   /** Small enough that the fireball only takes a body or two out of a crowd. Most of a grenade's work is the ring round it. */
   rings: {
     rocket: [0.25, 0.65], grenade: [0.22, 0.62], hellfire: [0.3, 0.7], hellfireBullet: [0.14, 0.6], shell: [0.3, 0.7],
-    plasma: [0.25, 0.65], plasmaBurst: [0, 0.62], lanceCombo: [0.55, 1.0], enemy: [0.25, 0.65], barrel: [0.28, 0.68], finisher: [0.25, 0.65], howitzer: [0.25, 0.65], thermobaric: [0.55, 1.0], nuke: [1, 1], acid: [0.22, 0.58],
+    plasma: [0.25, 0.65], plasmaBurst: [0, 0.62], lanceCombo: [0.55, 1.0], lanceComboSticky: [0.45, 0.95], lanceComboArc: [0.35, 0.9], lanceComboImplosion: [0.6, 1.0], enemy: [0.25, 0.65], barrel: [0.28, 0.68], finisher: [0.25, 0.65], howitzer: [0.25, 0.65], thermobaric: [0.55, 1.0], nuke: [1, 1], acid: [0.22, 0.58],
     // A ring that maims as wide as a rocket's (5.2 m of its 13) and no wider: past it a thermobaric rocket only throws.
     thermoRocket: [0.14, 0.4],
   } as Readonly<Record<ExplosionKind, Rings>>,
@@ -87,6 +87,8 @@ export const BLAST = {
   /** A pellet this hard is a point-blank shotgun, and a kill from one in the trunk rarely tears the body in two. */
   pointBlankForce: 100,
   pointBlankWaist: 0.05,
+  /** A gun's own point-blank waist tear, where it is not `pointBlankWaist`: the Mattock's fat shell tears one kill in five. */
+  pointBlankWaistBy: { mattock: 0.2 } as Readonly<Record<string, number>>,
 } as const;
 
 export interface BlastBody {
@@ -166,5 +168,6 @@ export function rollBlast(
 
 /** A point-blank shotgun can do by itself what the ring that maims does. Only a kill comes here. */
 export function tearsWaist(d: DamageInfo, region: GoreRegion, force: number, rng: () => number = Math.random): boolean {
-  return d.type === 'pellet' && force >= BLAST.pointBlankForce && (region === 'abdomen' || region === 'chest') && rng() < BLAST.pointBlankWaist;
+  return d.type === 'pellet' && force >= BLAST.pointBlankForce && (region === 'abdomen' || region === 'chest')
+    && rng() < (BLAST.pointBlankWaistBy[d.source] ?? BLAST.pointBlankWaist);
 }

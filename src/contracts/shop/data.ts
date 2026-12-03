@@ -214,6 +214,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 1800, wave: 9,
     lore: 'Semi-automatic twelve-gauge with an eight-shell tube and a folding hook stock. All of the pump\'s persuasion, none of the pause for reflection.',
   },
+  mattock: {
+    price: 2000, wave: 8,
+    lore: 'Built from anti-aircraft barrels the Council declined to accept, on the grounds that they were too large. Four shells, each the size of a disciplinary hearing. The pump is not a pause for reflection. It is a pause for recovery.',
+  },
   autoclave: {
     price: 3400, wave: 14,
     lore: 'A two-way pressure instrument. The outward stroke relocates occupants, fittings and remains across the premises; the inward stroke holds one of them at arm\'s length until the contractor decides where it is to be filed. Takes no ammunition. Classed as office equipment pending review.',
@@ -548,11 +552,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   kilnThermite: {
     price: 2600, wave: 14,
-    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, the pools sizzle, and a recipient burns six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
+    lore: 'A metal additive for the Kiln\'s fuel. The stream spits sparks, burns straight through armoured hulls and vehicles, and recipients burn six times as fast, which the Council has agreed to call efficient. Takes the place of the gel thickener: the tank holds one opinion at a time.',
   },
   kilnTank: {
     price: 2400, wave: 13,
-    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. It does not run dry and it is never reloaded. The Council has stopped billing the fuel by the litre and now bills it by the outcome.',
+    lore: 'A hose from the Kiln to a tank on your back, in place of the one on the gun. Draws directly from your entire fuel reserve with no reloading until the tank runs dry. The Council still bills by the litre; it simply stopped pausing between invoices.',
   },
   // Wishlist mods: rifles, shotguns, launchers, key 4, pistols, riot shields, flared magwells, and new weapons (billhook, bodkin).
   gimletLong: {
@@ -625,15 +629,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   rocketWp: {
     price: 1600, wave: 9,
-    lore: 'White phosphorus warheads for the Rocket Launcher. Hold R to switch rounds; detonation leaves a six-metre burning cloud for twelve seconds that ignites anyone inside.',
+    lore: 'White phosphorus warheads replacing standard rockets while fitted. Detonation leaves a six-metre burning cloud for twelve seconds that ignites anyone inside.',
   },
   rocketThermo: {
     price: 1400, wave: 8,
-    lore: 'Fuel-air warheads for the Rocket Launcher, in place of white phosphorus. Hold R to switch rounds; nine-tenths of the damage across thirteen metres, delivered as a wall of air that relocates personnel without consulting them.',
+    lore: 'Fuel-air warheads replacing standard rockets while fitted. Nine-tenths of the damage across thirteen metres, delivered as a fast wall of air that relocates personnel without consulting them.',
   },
   rocketTandem: {
     price: 1200, wave: 6,
-    lore: 'Dual-stage tandem warheads for the Rocket Launcher. Hold R to switch rounds; a forward precursor charge strips riot shields and heavy plate before the main charge arrives to settle the remaining paperwork.',
+    lore: 'Dual-stage tandem warheads replacing standard rockets while fitted. A forward precursor charge strips riot shields and heavy plate before the main charge arrives, and a direct hit settles a main battle tank in one filing.',
   },
   rocketAirburst: {
     price: 1100, wave: 7,
@@ -645,15 +649,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   rocketBunker: {
     price: 1300, wave: 7,
-    lore: 'Hardened delay-fuzed penetrator warheads for the Rocket Launcher. Hold R to switch rounds; punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',
+    lore: 'Hardened delay-fuzed penetrator warheads replacing standard rockets while fitted. Punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',
   },
   rocketBooster: {
     price: 1000, wave: 5,
-    lore: 'A flared thrust-vectoring venturi that redirects launch backblast straight behind the shoulder, throwing the contractor backwards on ground or mid-air with zero self-damage. Filed under tactical egress.',
+    lore: 'A flared recoilless venturi that counter-vents launch backblast behind the shoulder, cancelling the launcher\'s backward kick on every shot. Filed under posture compliance.',
   },
   rocketTripwire: {
     price: 1250, wave: 7,
-    lore: 'Magnetic anchor warheads with an optical trip beam for the Rocket Launcher. Hold R to switch rounds; sticks where it lands, arms a thin beam across the lane, and retires the oldest mine past six.',
+    lore: 'Magnetic anchor warheads with an optical trip beam replacing standard rockets while fitted. Sticks where it lands, arms a thin beam across the lane, and retires the oldest mine past six.',
   },
   mglLong: {
     price: 800, wave: 8,
@@ -675,7 +679,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverTandem: {
     price: 1700, wave: 10,
-    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and whatever was standing behind the armour is consulted as well. Small blast. Plates, hulls and senior management are not considered obstacles.',
+    lore: 'A tandem penetrator. A small charge knocks, a copper jet enters, and any armoured tank or APC it meets directly is concluded in one. Small blast. Plates, hulls and senior management are not considered obstacles.',
   },
   quiverFuse: {
     price: 1600, wave: 10,
@@ -691,15 +695,15 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverMicro: {
     price: 2100, wave: 12,
-    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. Too small for a MIRV bus, and there is nothing to hold an overcharge on.',
+    lore: 'A pod of twenty-four micro-missiles, fired for as long as the trigger is held, each making its own small decision about whoever is nearest the crosshair. With a MIRV bus each one divides into tiny sparkling nano rockets; with Overcharge, holding the trigger heats the stream up to full output.',
   },
   quiverSam: {
     price: 2200, wave: 10,
-    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. It is one missile, so the MIRV bus and both helix charges stand down while it is fitted.',
+    lore: 'A surface-to-air conversion: one large missile that locks aircraft first, leads its target instead of chasing it, and goes off within nine metres of anything with wings. Accepts every other Quiver slot: top-attacks ground armour, splits into mini-SAM interceptors with MIRV, orbits on combat air patrol with Loiter, and fires heavy flak or breaching shots with Air burst or Braid.',
   },
   quiverMirv: {
     price: 2600, wave: 14,
-    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three, which spread out and then agree on the same target a moment apart. Whatever warhead is fitted, every child carries its own. The Council calls this delegation.',
+    lore: 'A MIRV bus. Sixteen metres short of the mark each missile divides into three (five overcharged), which spread out and then agree on the same target a moment apart; on a Micro pod they divide into tiny sparkling nano rockets, and on a SAM into multi-target mini-SAM interceptors. The Council calls this delegation.',
   },
   quiverWide: {
     price: 800, wave: 8,
@@ -719,11 +723,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   quiverTop: {
     price: 1500, wave: 10,
-    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Indoors they take the direct route like everyone else.',
+    lore: 'Top attack. Missiles climb, then come straight down onto their marks, on the understanding that cover is rarely filed overhead. Also climbs for ground armour when fitted with a SAM, while leaving aircraft to direct lead pursuit. Indoors they take the direct route like everyone else.',
   },
   quiverOvercharge: {
     price: 1800, wave: 13,
-    lore: 'An overcharge trigger. Keep holding after the locks and the warheads charge for a little over a second: more bomblets, more darts, a longer jet, a longer ride, more children, or simply a larger apology.',
+    lore: 'An overcharge trigger. Keep holding after the locks (or hold fire on a Micro pod) and the warheads charge for a little over a second: more bomblets, more darts, faster micro cadence, a longer jet, a longer ride, more children, or simply a larger apology.',
   },
   quiverBraid: {
     price: 1500, wave: 9,
@@ -836,6 +840,71 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   billhookSlug: {
     price: 850, wave: 10,
     lore: 'Heavy twelve-gauge slugs for the Billhook: one true-flying projectile dealing two hundred damage and shattering armour plates on impact.',
+  },
+  // The Mattock's (docs/proposals/mattock.md). Every lock lands by wave 5 in Endless Humans (`lockWave`), after the gun's 4.
+  mattockSlug: {
+    price: 900, wave: 8,
+    lore: 'A solid steel slug for the Mattock, sold for opening doors. The Office notes that the arena has no doors, and that the slug has opened everything else instead, including the man behind it.',
+  },
+  mattockRubber: {
+    price: 500, wave: 8,
+    lore: 'Rubber bullets for the Mattock: one heavy rubber round a shell. It does not wound, it does not bleed, and it does not leave a mark the Council would have to explain. The recipient lies down and reconsiders his position for some time.',
+  },
+  mattockFlash: {
+    price: 700, wave: 8,
+    lore: 'A flash shell. It bursts where it lands with a white light and a sharp report, and everyone within six metres forgets what they were doing. No damage is billed. Attention is billed separately.',
+  },
+  mattockDragon: {
+    price: 1100, wave: 10,
+    lore: 'Dragon\'s breath in a twenty-three millimetre hull: a yard of magnesium fire per pull. The Mattock was already too much. Procurement has stopped asking what too much is for.',
+  },
+  mattockFlechette: {
+    price: 900, wave: 9,
+    lore: 'Twenty-eight steel darts to a Mattock shell. They go through plates, they go through the man, and they stay in whatever is behind him as a record of the visit.',
+  },
+  mattockSawn: {
+    price: 500, wave: 8,
+    lore: 'The Mattock\'s barrel, shortened by someone in a hurry. A wider pattern, a shorter reach, and a gun that leaves the holster a tenth of a second sooner. Do not ask who shortened it.',
+  },
+  mattockLong: {
+    price: 600, wave: 9,
+    lore: 'A long barrel with a choke for the Mattock. The pattern stays together to twenty-two metres, which the Council considers a reasonable distance at which to begin a conversation.',
+  },
+  mattockTube: {
+    price: 650, wave: 10,
+    lore: 'An extended magazine tube: six shells where there were four. The tube is nearly as thick as the barrel and adds a weight the Office describes as reassuring.',
+  },
+  mattockBrake: {
+    price: 700, wave: 9,
+    lore: 'A ported muzzle brake. The gas goes out of the sides instead of into your shoulder, which halves the kick and the shake. The people standing beside you are not covered.',
+  },
+  mattockGrease: {
+    price: 700, wave: 10,
+    lore: 'The Mattock\'s action bars, polished and greased. The pump closes a quarter of a second sooner. It is still a pump: one pull, one shell, one form signed in triplicate.',
+  },
+  mattockWalnut: {
+    price: 450, wave: 8,
+    lore: 'A walnut stock with a proper wrist and a thick rubber pad, in place of the steel rod and the pistol grip. The muzzle climbs less and the shoulder complains less. It is slower out of the holster, being furniture.',
+  },
+  mattockRibbed: {
+    price: 400, wave: 9,
+    lore: 'A heavy ribbed steel forend. The gun stays steadier through the blast and kicks a little less, and takes longer to raise, as anything this sincere would.',
+  },
+  mattockSlick: {
+    price: 400, wave: 9,
+    lore: 'A short, slick polymer forend. The Mattock comes out of the holster and up to the eye noticeably sooner. Nothing else about it is light.',
+  },
+  mattockDot: {
+    price: 400, wave: 8,
+    lore: 'A low reflex sight on the Mattock\'s receiver rail: a clean dot over a barrel the width of a cup.',
+  },
+  mattockLight: {
+    price: 150, wave: 0,
+    lore: 'A weapon light clamped to the Mattock\'s barrel band, always on, so the four shells are spent on what was actually there.',
+  },
+  mattockLam: {
+    price: 450, wave: 8,
+    lore: 'A rail laser sight for the Mattock, projecting a steady red point and bringing the gun to the eye thirty percent faster. The point is mostly a courtesy at this calibre.',
   },
   bodkinAcog: {
     price: 700, wave: 8,
@@ -966,39 +1035,39 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The Lance's nine mods (weapons/lanceMods.ts). Every lock lands at wave 8 or 9 of Endless Humans (including Office) through `lockWave`.
   lanceScope: {
     price: 1400, wave: 16,
-    lore: 'A four-power railgun optic mounted on the Lance\'s upper bridge. Right-click aims down the glass and Shift holds your breath; Procurement notes that the beam still does not bend around corners.',
+    lore: 'A four-power railgun optic mounted on the Lance\'s upper bridge. Right-click aims down the glass, Shift holds your breath, and any Prism fan narrows cleanly down the sightline; Procurement notes that the beam still does not bend around corners.',
   },
   lanceOvercharge: {
     price: 2500, wave: 18,
-    lore: 'Twin dorsal over-voltage banks that push a full beam into an orbital-class third stage. Holding it past capacity triggers an automatic thermal vent and a brief lockout so the operator remains countable.',
+    lore: 'Twin dorsal over-voltage banks that push a full beam or giant plasma ball into an orbital-class third stage. Holding it past capacity triggers an automatic thermal vent and a brief lockout so the operator remains countable.',
   },
   lanceQuickCap: {
     price: 1800, wave: 16,
-    lore: 'Low-impedance charging rails that cut full charge from 1.3 seconds to 0.8, at the cost of one fewer wall on a rail shot. Procurement advises choosing rooms with thinner walls.',
+    lore: 'Low-impedance charging rails that cut full charge from 1.3 seconds to 0.8 in both Beam and Ball modes, at the cost of one fewer wall on a rail shot. Procurement advises choosing rooms with thinner walls.',
   },
   lancePrism: {
     price: 2400, wave: 18,
-    lore: 'A precision beryllium beam splitter bolted across the emitter. A full charge leaves as three beams in a fixed narrow fan, tripling the paperwork per corridor.',
+    lore: 'A precision beryllium beam splitter bolted across the emitter. A full charge leaves as three beams—or three giant plasma orbs—in a fixed fan, tripling the paperwork per corridor.',
   },
   lanceStorage: {
     price: 1700, wave: 17,
-    lore: 'A side-mounted capacitive storage cell. Reach full charge, release to bank it for six seconds while you dash, slide or run a wall, and press the trigger whenever the angle improves.',
+    lore: 'A side-mounted capacitive storage cell. Reach full charge, release to bank it for six seconds while you dash, slide, wall-run, or toggle Beam and Ball modes, and press the trigger whenever the angle improves.',
   },
   lanceRapid: {
     price: 1600, wave: 16,
-    lore: 'A high-frequency plasma injector that cycles ball shots at roughly twice the issued rate. Stacks with any ball payload; the Council bills the extra cells automatically.',
+    lore: 'A high-frequency plasma injector that cycles ball shots at roughly twice the issued rate and trims post-shot recovery across every mode. Stacks with any ball payload; the Council bills the extra cells automatically.',
   },
   lanceSticky: {
     price: 1900, wave: 17,
-    lore: 'Adhesive containment shells for the Lance\'s plasma balls. Each ball latches onto whatever it meets—wall, vehicle, or passing limb—and pops a second later in a neat plasma burst.',
+    lore: 'Adhesive containment shells for the Lance\'s plasma balls. Each ball—giant ones included—latches onto whatever it meets, pops a second later, or shatters into a radial sticky cluster when struck by a beam.',
   },
   lanceArc: {
     price: 2000, wave: 17,
-    lore: 'Unshielded magnetic plasma balls that discharge arcs of lightning into every nearby recipient as they pass. Not recommended near sensitive electronics, or anyone standing near them.',
+    lore: 'Unshielded magnetic plasma balls that discharge arcs of lightning into every nearby recipient as they pass, or open a hovering lightning supercell when struck mid-flight by a beam. Not recommended near sensitive electronics.',
   },
   lanceImplosion: {
     price: 2200, wave: 18,
-    lore: 'Collapsed-field plasma balls that open a brief gravity vortex on impact, gathering nearby personnel and loose remains into one tidy pile before popping them back out. Procurement has requested video.',
+    lore: 'Collapsed-field plasma balls that open a brief gravity vortex on impact—or a room-wide super-singularity if detonated mid-flight by a beam—gathering nearby personnel and loose remains into one tidy pile before popping them back out. Procurement has requested video.',
   },
 };
 

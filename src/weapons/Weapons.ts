@@ -23,6 +23,7 @@ import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
+import { MattockFire } from './mattockFire';
 import { backblast, fillShot } from './shot';
 import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -151,6 +152,8 @@ export class Weapons implements WeaponSystem, Guard {
   private spinning = false;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
   private readonly handling = new Handling();
+  /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
+  private mattockFire: MattockFire | null = null;
   private streamOn = false;
   private loop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
@@ -259,6 +262,7 @@ export class Weapons implements WeaponSystem, Guard {
   private salvoCharge = 0;
   private salvoOverchargedSound = false;
   private microShot = 0;
+  private microCharge = 0;
   /** The last helix salvo's number (`QuiverRound.salvoId`), starting somewhere random so two players' rarely meet. */
   private helixSalvo = Math.floor(Math.random() * 0xfffff);
   private readonly projQuiver: QuiverRound = {
@@ -487,7 +491,7 @@ export class Weapons implements WeaponSystem, Guard {
   // Public state
   // -------------------------------------------------------------------------------------------
 
-  /** The gun in hand is fed from the pack (the Kiln's backpack tank): never dry, never reloaded. The HUD shows it as it does the perk. */
+  /** The gun in hand is fed straight from reserve (the Kiln's backpack tank): no reloading, empties when reserve is 0. */
   get packFed(): boolean {
     return !!this.held.def.kiln?.tank;
   }
@@ -673,7 +677,12 @@ export class Weapons implements WeaponSystem, Guard {
       return 'RMB GRAPPLE';
     }
     if (this.current === 'rocket') {
-      let label = alt && this.altLoaded.has('rocket') ? alt.label : '';
+      let label = def.wp ? 'WP'
+        : def.thermo ? 'THERMOBARIC'
+        : def.tandem ? 'TANDEM'
+        : def.bunker ? 'BUNKER'
+        : def.tripwire ? 'TRIPWIRE'
+        : '';
       const planted = this.combat.projectiles.tripwireCount?.() ?? 0;
       if (planted > 0) {
         const tw = `${planted}/${TUNING.rocketTripwire.maxActive}`;
@@ -691,8 +700,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'lance' && LANCE_ON) {
       if (this.lance.ventRemaining > 0) return 'VENTING';
       const base = this.lance.mode === 'ball' ? 'BALL' : 'BEAM';
-      if (this.lance.stored === 'overbeam') return 'OVERCHARGE · STORED';
-      if (this.lance.stored) return `${base} · STORED`;
+      const st = this.lance.stored;
+      if (st) {
+        const storedIsBall = st === 'giant' || st === 'overgiant';
+        const inMatch = storedIsBall === (this.lance.mode === 'ball');
+        if (inMatch) return st === 'overbeam' || st === 'overgiant' ? 'OVERCHARGE · STORED' : `${base} · STORED`;
+        return storedIsBall ? 'BEAM · BALL STORED' : 'BALL · BEAM STORED';
+      }
       if (this.lance.overchargeReady) return 'OVERCHARGE';
       return base;
     }
@@ -734,6 +748,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.fitted.add(id);
     } else this.fitted.delete(id);
     this.fittedVersion++;
+    const wasTank = !!this.slots[weapon].def.kiln?.tank;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
     if (weapon === 'bodkin') {
@@ -754,24 +769,29 @@ export class Weapons implements WeaponSystem, Guard {
         a.mag = a.magSize;
       }
     }
-    if (a.maxReserve !== nextDef.maxReserve) {
+    const isTank = !!nextDef.kiln?.tank;
+    if (!wasTank && isTank) {
+      // Fitting the backpack tank folds the gun's tank into one direct-fed reserve pool and cancels any active reload.
+      a.maxReserve = nextDef.maxReserve;
+      a.reserve = Math.min(a.maxReserve, a.reserve + a.mag);
+      a.mag = 0;
+      if (weapon === this.current && this.reloading) this.endReload(false);
+    } else if (wasTank && !isTank) {
+      // Unfitting the backpack tank pours a fresh gun tank back out of the reserve pool.
+      const load = Math.min(a.magSize, a.reserve);
+      a.mag = load;
+      a.maxReserve = nextDef.maxReserve;
+      a.reserve = Math.min(a.maxReserve, a.reserve - load);
+    } else if (a.maxReserve !== nextDef.maxReserve) {
       a.maxReserve = nextDef.maxReserve;
       if (a.reserve > a.maxReserve) a.reserve = a.maxReserve;
     }
-    // The Kiln's backpack tank is always full: whatever was in the tank on the gun, the hose is.
-    if (nextDef.kiln?.tank) a.mag = a.magSize;
     // Fitting or taking off the launcher or a trigger mod that changes fire modes resets stale selector state.
     const savedSelect = this.selector.get(weapon);
     if (MODS[id].patch.launcher || (savedSelect !== undefined && !nextDef.select?.modes.includes(savedSelect))) {
       this.selector.delete(weapon);
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
-    // Thermobaric, Tandem, Bunker Buster, and Tripwire rockets load immediately when fitted; hold R goes back to HE.
-    // WP, in the same slot, starts on HE as it always has.
-    else if (weapon === 'rocket' && MODS[id].patch.altAmmo) {
-      if (id !== 'rocketWp' && this.fitted.has(id)) this.altLoaded.add(weapon);
-      else this.altLoaded.delete(weapon);
-    }
     if (weapon === this.current) {
       this.clearScope(false);
       this.resetHyper();
@@ -853,7 +873,7 @@ export class Weapons implements WeaponSystem, Guard {
       for (const id of weapons) {
         const s = this.slots[id];
         s.ammo.magSize = s.def.magSize;
-        s.ammo.mag = s.def.magSize;
+        s.ammo.mag = s.def.kiln?.tank ? 0 : s.def.magSize;
         s.ammo.reserve = s.def.reserve;
         s.ammo.maxReserve = s.def.maxReserve;
       }
@@ -910,8 +930,13 @@ export class Weapons implements WeaponSystem, Guard {
     for (const m of kit.fitted) this.fitMod(m, true);
     const a = this.slots[id].ammo;
     if (fresh) {
-      a.mag = Math.min(kit.mag, a.magSize);
-      a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag - a.mag);
+      if (this.slots[id].def.kiln?.tank) {
+        a.mag = 0;
+        a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag);
+      } else {
+        a.mag = Math.min(kit.mag, a.magSize);
+        a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag - a.mag);
+      }
       this.ctx.events.emit('weapon:unlocked', { weapon: id });
       this.switchTo(id);
     } else a.reserve = Math.min(a.maxReserve, a.reserve + kit.mag + kit.reserve);
@@ -950,7 +975,15 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   refillMagazines(): void {
-    for (const id of WEAPON_ORDER) this.slots[id].ammo.mag = this.slots[id].def.magSize;
+    for (const id of WEAPON_ORDER) {
+      const s = this.slots[id];
+      if (s.def.kiln?.tank) {
+        s.ammo.mag = 0;
+        s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.def.magSize);
+      } else {
+        s.ammo.mag = s.def.magSize;
+      }
+    }
     this.glSlot.ammo.mag = LAUNCHER.magSize;
     this.oicwSlot.ammo.mag = OICW_LAUNCHER.magSize;
     if (this.reloading) this.endReload(false);
@@ -1014,6 +1047,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.handling.reset();
+    this.mattockFire?.reset();
     this.pressBuffer = 0;
     this.autoReload = -1;
     this.drySwap = -1;
@@ -1297,6 +1331,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.handling.reset();
+    this.mattockFire?.reset();
     this.pressBuffer = 0;
     this.autoReload = -1;
     this.drySwap = -1;
@@ -1367,7 +1402,9 @@ export class Weapons implements WeaponSystem, Guard {
       const stepFrac = sr.perShell / raw;
       const shellSound = sr.shellSound ?? 'reload_shell_in';
       const cues: ReloadCue[] = [];
-      for (let i = 0; i < shells; i++) cues.push([startFrac + (i + 0.72) * stepFrac, shellSound]);
+      // A shell's sound starts `shellLead` s before it seats, so its loudest moment lands on the seat (the Mattock's).
+      const lead = (sr.shellLead ?? 0) / raw;
+      for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
       if (fromEmpty) {
         const rackBase = sr.start + shells * sr.perShell;
         for (const [frac, sound] of sr.rackCues) {
@@ -1644,7 +1681,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    if (s.def.kiln?.tank) return true;
+    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1675,8 +1712,17 @@ export class Weapons implements WeaponSystem, Guard {
   private consume(s: Slot, rounds = 1, holdReload = false): void {
     // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
-    // Fed from the pack (the Kiln's backpack tank): nothing leaves the gun's own count, so it is never dry and never reloads.
-    if (s.def.kiln?.tank) return;
+    // Fed from the pack (the Kiln's backpack tank): depletes reserve directly with no reloading; runs dry at 0.
+    if (s.def.kiln?.tank) {
+      // A refill that wrote the gun's own tank (a rack, the tutorial's refill) pours it into the pack, which is all the hose reads.
+      if (s.ammo.mag > 0) {
+        s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.ammo.mag);
+        s.ammo.mag = 0;
+      }
+      s.ammo.reserve = Math.max(0, s.ammo.reserve - rounds);
+      if (s.ammo.reserve === 0) this.wentDry();
+      return;
+    }
     s.ammo.mag = Math.max(0, s.ammo.mag - rounds);
     if (s.ammo.mag > 0) return;
     // Keep the Gaff in hand while its steel tether is out so RMB can reel until released before reloading.
@@ -2474,28 +2520,37 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
-    if (scatter) {
+    // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
+    const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
+    if (mattock && def.bleed) mattock.bleed(c.player);
+    if (mattock) mattock.rumble(def);
+    if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
       // One probe per trigger pull: a point-blank blast is a different event from a pellet at range.
       const near = c.enemies.raycast(eye, fwd, t.pointBlank);
       if (near) {
         shot.severMult = (shot.severMult ?? 1) * t.pointBlankSever;
-        shot.force = def.force * t.pointBlankForce;
+        // A distance-fling gun pushes each pellet by its own distance instead (`MattockFire.aim`).
+        if (!def.fling) shot.force = def.force * t.pointBlankForce;
         shot.killStop = HIT_STOP.shotgunPointBlank;
       }
     }
+    const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets) : 0;
+    const gib = shot.gib ?? false;
     let next = 1;
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
-      const dir = cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
       else if (lock) this.combat.fireAtHead(eye, lock, shot);
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
+        if (planned > 0) mattock!.after(i, res, def);
       }
     }
   }
@@ -2593,23 +2648,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.kind = kind;
     p.damage = damage;
     p.source = def.id;
-    p.explosion = undefined;
-    p.gravity = undefined;
-    p.lifetime = undefined;
-    p.tracer = undefined;
-    p.homing = undefined;
-    p.fuse = undefined;
-    p.wired = undefined;
-    p.sticky = undefined;
-    p.lanceMod = undefined;
-    p.wp = undefined;
-    p.thermo = undefined;
-    p.tandem = undefined;
-    p.bunker = undefined;
-    p.tripwire = undefined;
-    p.cluster = undefined;
-    p.airburstDist = undefined;
-    p.quiver = undefined;
+    clearProjectileSpec(p);
     p.trail = trail;
     p.gib = false;
     p.severMult = this.modifiers.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
@@ -2635,12 +2674,11 @@ export class Weapons implements WeaponSystem, Guard {
     const p = this.fillProjectile('rocket', def, speed, damage, hell ? 'hellfire' : 'smoke');
     p.wired = def.laser === true;
     if (def.rocket?.laserTurn) p.turnRate = def.rocket.laserTurn;
-    const alt = !!def.altAmmo && this.altLoaded.has('rocket');
-    const isThermo = alt && def.thermo === true;
-    const isTandem = alt && def.tandem === true;
-    const isBunker = alt && def.bunker === true;
-    const isTripwire = alt && def.tripwire === true;
-    p.wp = alt && !isThermo && !isTandem && !isBunker && !isTripwire;
+    const isThermo = def.thermo === true;
+    const isTandem = def.tandem === true;
+    const isBunker = def.bunker === true;
+    const isTripwire = def.tripwire === true;
+    p.wp = def.wp === true;
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
 
@@ -2685,31 +2723,18 @@ export class Weapons implements WeaponSystem, Guard {
       );
     }
 
-    if (this.pendingAirburstDist > 0 && !isTripwire) {
+    if (this.pendingAirburstDist > 0) {
       p.airburstDist = this.pendingAirburstDist;
     }
 
     this.combat.spawnProjectile(p);
 
     if (def.booster) {
+      // Recoilless counter-vent: vents backblast behind the shoulder and cancels launch knockback.
       this.backblast(true);
-      this.applyRocketBooster();
+    } else {
+      this.shoveBack(TUNING.rocket.push, TUNING.rocket.groundPush);
     }
-  }
-
-  /**
-   * Recoilless booster (`rocketBooster`): throws the player opposite the aim line through the player movement's existing
-   * `push` impulse path. Works grounded and mid-air, feeds dash and bunny-hop momentum, and causes zero self-damage.
-   */
-  private applyRocketBooster(): void {
-    const t = TUNING.rocketBooster;
-    const p = this.ctx.player;
-    const speed = p.grounded ? t.impulse : t.airImpulse;
-    const imp = this.v.copy(p.forward).multiplyScalar(-speed);
-    if (p.grounded && imp.y < t.minLift) imp.y = t.minLift;
-    if (imp.y > t.maxUp) imp.y = t.maxUp;
-    p.push(imp);
-    this.ctx.camera.fovPunch(3.2, 0.16);
   }
 
   private shootShell(def: WeaponDef): void {
@@ -2881,6 +2906,9 @@ export class Weapons implements WeaponSystem, Guard {
     const cap = this.handling.cap(dt, def, def.mode === 'spin' ? this.spin : 0);
     // Aimed or holding the riot shield up, the player walks. The same clamp, so dashes/slides/wall-runs are never cut.
     holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim), this.riotShield.moveSpeedMult), dt, this.handling);
+    // The Mattock's moment of slowed forward movement after a shot on the ground (mattockFire.ts `hold`).
+    this.mattockFire?.hold(dt, this.ctx.player);
+    this.mattockFire?.tickRumble(dt);
   }
 
   /**
@@ -2912,7 +2940,22 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     // Micro-missile pod: full-auto stream on hold, no lock painting; right click fires an 8-round helix salvo.
+    // With Overcharge fitted, holding fire ramps thermal charge (0..1 over 1.2 s) for hotter missiles, faster cadence, and bigger warheads/nanos.
     if (fit?.pod === 'micro') {
+      if (fit.overcharge && held && this.canShoot(s)) {
+        this.microCharge = clamp(this.microCharge + dt / QUIVER_MODS.overcharge.seconds, 0, 1);
+        p.overcharge = this.microCharge;
+        setQuiverOvercharge(this.microCharge);
+        if (this.microCharge >= 1 && !this.salvoOverchargedSound) {
+          this.salvoOverchargedSound = true;
+          audio.play('quiver_full', { pitch: 1.38 });
+        }
+      } else if (!held && (this.microCharge > 0 || p.overcharge > 0)) {
+        this.microCharge = 0;
+        p.overcharge = 0;
+        this.salvoOverchargedSound = false;
+        setQuiverOvercharge(0);
+      }
       if (input.pressed('aim') && s.cooldown <= 0) {
         this.squareSalvo(s);
         return;
@@ -2933,9 +2976,10 @@ export class Weapons implements WeaponSystem, Guard {
         const target = best ? best.target : null;
         if (target && fit.seeker === 'spotter') spotterMark(target, this.ctx.time.elapsed, this.ctx);
         this.salvoDumb = target === null;
-        this.salvoCharge = 0;
+        this.salvoCharge = fit.overcharge ? this.microCharge : 0;
         this.fireMissile(s, this.microShot++, false, 0, target);
-        s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate);
+        const rateBoost = 1 + QUIVER_MODS.micro.overchargeRateBoost * this.salvoCharge;
+        s.cooldown = QUIVER_MODS.micro.interval / Math.max(0.25, this.modifiers.fireRate * rateBoost);
       }
       return;
     }
@@ -3026,11 +3070,16 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     const fit = s.def.quiver;
-    // SAM is one unitary missile: right click fires it straight, unlocked (overrides helix).
+    // SAM is one large missile: right click fires straight unlocked, or as a heavy single Braid breacher / overhead Flak Air burst when fitted.
     if (fit?.pod === 'sam') {
       this.salvoDumb = true;
       this.salvoCharge = 0;
-      this.fireMissile(s, 0, false);
+      if (fit.helix) {
+        this.helixSalvo = this.helixSalvo % 0xfffff + 1;
+        this.fireMissile(s, 0, true, 1);
+      } else {
+        this.fireMissile(s, 0, false);
+      }
       s.cooldown = TUNING.quiver.recover;
       return;
     }
@@ -3068,6 +3117,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.painter.painting || this.salvoLeft > 0 || this.fan.busy) this.ctx.viewmodel.setCharge(0);
     setQuiverOvercharge(0);
     this.salvoCharge = 0;
+    this.microCharge = 0;
     this.salvoOverchargedSound = false;
     this.smart.drop();
     this.fan.cancel();
@@ -3106,7 +3156,7 @@ export class Weapons implements WeaponSystem, Guard {
         ? QUIVER_MODS.micro.range
         : t.range;
     const cone = fit?.pod === 'sam'
-      ? Math.max(QUIVER_MODS.sam.cone, fit.seeker === 'wide' ? QUIVER_MODS.wide.cone : 0)
+      ? (fit.seeker === 'wide' ? QUIVER_MODS.wide.samCone : QUIVER_MODS.sam.cone)
       : fit?.seeker === 'wide'
         ? QUIVER_MODS.wide.cone
         : fit?.pod === 'micro'
@@ -3164,6 +3214,9 @@ export class Weapons implements WeaponSystem, Guard {
       q.salvo = Math.max(1, helixCount);
       q.salvoId = this.helixSalvo;
       q.share = helixShare(fit);
+    } else if (!square && q.sam && fit?.helix === 'airburst') {
+      // Guided SAM + Air burst arms a flak-style proximity shrapnel burst against aircraft (without overriding ground warheads).
+      q.helix = HELIX_END.airburst;
     }
 
     let launchSpeed: number = t.launchSpeed;
@@ -3224,7 +3277,7 @@ export class Weapons implements WeaponSystem, Guard {
         blastDamage *= lerp(1, OC.damage, q.charge);
         blastScale *= lerp(1, OC.scale, q.charge);
       }
-      if (!q.sam && q.charge > 0.45) trail = 'hellfire';
+      if (q.charge > 0.45) trail = 'hellfire';
     }
 
     const hell = m.instakillBlast;
@@ -3248,9 +3301,9 @@ export class Weapons implements WeaponSystem, Guard {
       // The four-tube block: each missile from its own corner, whatever is left loaded (as before the mods). A pod spaces
       // its salvo evenly round the line.
       h.phase = tubes === 4 && !q.micro ? Math.atan2(sy, sx) : (index / total) * Math.PI * 2 + Math.PI / 4;
-      h.radius = q.micro ? t.helixRadius * 0.72 : t.helixRadius;
+      h.radius = q.sam ? 0 : q.micro ? t.helixRadius * 0.72 : t.helixRadius;
       h.pitch = t.helixPitch;
-      h.startRadius = t.square / Math.SQRT2;
+      h.startRadius = q.sam ? 0 : t.square / Math.SQRT2;
       h.convergence = t.helixConvergence;
       if (q.helix === HELIX_END.airburst) {
         // Aim above the target point so the braided salvo bursts overhead and rains shrapnel over cover.
@@ -3529,8 +3582,8 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.adsZoom.update(c.time.realDt, up || this.scopeShown, oicwUp ? false : c.input.isDown('dash'), aimDef.breath);
     c.camera.setAim?.(1 - (aimDef.ads?.zoom ?? 0) * w, lerp(1, this.aimSensitivity, w), this.adsZoom.mag);
-    // Akimbo has no sights to look down: the view zooms and the guns stay at the hip.
-    c.viewmodel.setAim?.(this.akimboOn ? 0 : w);
+    // Akimbo and hip-zoom weapons (the Kiln) have no sights to look down: the view zooms and the gun stays at the hip.
+    c.viewmodel.setAim?.(this.akimboOn || aimDef.ads?.hipZoom ? 0 : w);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -3698,6 +3751,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.velocity.copy(player.forward).multiplyScalar(t.throwSpeed * strength);
     p.velocity.y += t.throwUp * strength;
     p.velocity.addScaledVector(player.velocity, t.inherit);
+    clearProjectileSpec(p);
     p.kind = 'grenade';
     p.damage = t.damage;
     p.source = 'grenade';
@@ -3705,18 +3759,10 @@ export class Weapons implements WeaponSystem, Guard {
     p.fuse = fuse;
     p.lifetime = fuse + 1;
     p.trail = 'none';
-    p.tracer = undefined;
     p.explosion = this.fillBlast(t.radius, t.damage * this.modifiers.damage, 'grenade');
     p.visualFrom = undefined;
-    p.homing = undefined;
     p.sticky = false;
     p.wired = false;
-    p.wp = undefined;
-    p.thermo = undefined;
-    p.tandem = undefined;
-    p.bunker = undefined;
-    p.tripwire = undefined;
-    p.airburstDist = undefined;
     p.gib = false;
     p.severMult = 1;
     p.force = undefined;
@@ -3730,6 +3776,36 @@ export class Weapons implements WeaponSystem, Guard {
     this.combat.spawnProjectile(p);
     if (strength > 0) c.audio.play('grenade_throw');
   }
+}
+
+/**
+ * Resets every weapon- and mod-specific field on the shared `Weapons.projectile` spec so a thrown grenade or another
+ * weapon's round can never inherit a previous shot's mod flags (e.g. Lance `lanceMod`, Howitzer `cluster`, Quiver).
+ */
+function clearProjectileSpec(p: ProjectileSpec): void {
+  p.explosion = undefined;
+  p.gravity = undefined;
+  p.lifetime = undefined;
+  p.tracer = undefined;
+  p.homing = undefined;
+  p.fuse = undefined;
+  p.wired = undefined;
+  p.sticky = undefined;
+  p.lanceMod = undefined;
+  p.noCombo = undefined;
+  p.wp = undefined;
+  p.thermo = undefined;
+  p.tandem = undefined;
+  p.bunker = undefined;
+  p.tripwire = undefined;
+  p.cluster = undefined;
+  p.airburstDist = undefined;
+  p.quiver = undefined;
+  p.bossDamage = undefined;
+  p.kiln = undefined;
+  p.bomb = undefined;
+  p.napalm = undefined;
+  p.chute = undefined;
 }
 
 /** Clears what only a guided missile sets, on the one spec every projectile of the player's is filled into. */

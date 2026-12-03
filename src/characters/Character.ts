@@ -1,9 +1,10 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
-import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
+import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
+import { CavitationTuning, cavityEnvelope } from '../gore/cavitation';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
@@ -126,7 +127,7 @@ function makeBones(a: ArchetypeData): THREE.Bone[] {
 function makeSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): { skeleton: THREE.Skeleton; extras: number } {
   const skeleton = new THREE.Skeleton(bones, inverses);
   const size = BONE_TEXTURE_SIZE;
-  if (bones.length * 4 + EXTRA_TEXELS > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
+  if (bones.length * 4 + EXTRA_ALL > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
   const data = new Float32Array(size * size * 4);
   data.set(skeleton.boneMatrices!);
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
@@ -785,6 +786,10 @@ export class Character implements CharacterInstance {
   readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
   /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
   private fullInside = true;
+  /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
+  private readonly cavAt = new Float64Array(CAV_PULSES);
+  private readonly cavHeight = new Float32Array(CAV_PULSES);
+  private cavLive = 0;
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -872,6 +877,9 @@ export class Character implements CharacterInstance {
     const skel = this.skeleton;
     const bones = this.allBones;
     skel.update = () => {
+      // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
+      // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
+      if (this.cavLive > 0) this.stepCavity();
       const sum = poseSum(bones);
       if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
       this.skeletonDirty = false;
@@ -981,6 +989,54 @@ export class Character implements CharacterInstance {
 
   get lastWoundPromoted(): boolean {
     return this.book.lastPromoted;
+  }
+
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void {
+    const bone = this.bones[boneIndex];
+    if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return;
+    // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
+    bone.updateWorldMatrix(true, false);
+    m.copy(bone.matrixWorld).invert();
+    if (DevFlags.preciseHits && surface?.part === -1) v.copy(surface.point);
+    else v.copy(point).applyMatrix4(m).add(this.a.bindPositions[boneIndex]!);
+    n.copy(dir).transformDirection(m).multiplyScalar(reach);
+    // A free slot, or the oldest.
+    let slot = 0;
+    for (let i = 0; i < CAV_PULSES; i++) {
+      if (this.cavHeight[i]! <= 0) { slot = i; break; }
+      if (this.cavAt[i]! < this.cavAt[slot]!) slot = i;
+    }
+    if (this.cavHeight[slot]! <= 0) this.cavLive++;
+    this.cavAt[slot] = this.a.time.elapsed;
+    this.cavHeight[slot] = height;
+    const o = this.extras + (EXTRA_CAV + slot * CAV_TEXELS) * 4;
+    const d = this.data;
+    d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = 0;
+    d[o + 4] = n.x; d[o + 5] = n.y; d[o + 6] = n.z; d[o + 7] = radius;
+  }
+
+  /**
+   * Each live swell's height now, on the world clock, from the skeleton's once-a-frame update (so only while the body is
+   * drawn). A slot past its life is freed.
+   */
+  private stepCavity(): void {
+    const now = this.a.time.elapsed;
+    const d = this.data;
+    for (let i = 0; i < CAV_PULSES; i++) {
+      const h = this.cavHeight[i]!;
+      if (h <= 0) continue;
+      const t = now - this.cavAt[i]!;
+      const o = this.extras + (EXTRA_CAV + i * CAV_TEXELS) * 4 + 3;
+      if (t >= CavitationTuning.life) {
+        this.cavHeight[i] = 0;
+        this.cavLive--;
+        d[o] = 0;
+      } else {
+        d[o] = h * cavityEnvelope(t);
+      }
+    }
+    // Goes up with this frame's bones: one upload a frame, never two.
+    this.skeletonDirty = true;
   }
 
   /**
@@ -1333,12 +1389,29 @@ export class Character implements CharacterInstance {
     return fireOpenAt(this.data, this.extras, at.x, at.y + up, at.z + 0.06, 0.5, false);
   }
 
-  /** What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone, to put it back at reset. */
-  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }>();
+  /**
+   * What `meltHeadgear` and `shedHeadgear` took from each prop: where it sat on its bone and its own shape (gore swaps in a
+   * melting copy, gore/headgearMelt.ts), to put it back at reset.
+   */
+  private readonly headgearBase = new Map<THREE.Object3D, { bone: number; pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3; geometry: THREE.BufferGeometry | null }>();
 
   private keepHeadgearBase(p: AttachedProp): void {
     if (this.headgearBase.has(p.object)) return;
-    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone() });
+    const mesh = p.object as THREE.Mesh;
+    const geometry = mesh.isMesh && !mesh.geometry.userData.meltPiece ? mesh.geometry : null;
+    this.headgearBase.set(p.object, { bone: p.bone, pos: p.object.position.clone(), quat: p.object.quaternion.clone(), scale: p.object.scale.clone(), geometry });
+  }
+
+  /** The headgear still on his head, into `out` (cleared): every prop worn on the head bone, as `meltHeadgear` moves them. */
+  headgearOn(out: THREE.Object3D[]): number {
+    out.length = 0;
+    const head = H.head;
+    for (const p of this.props) {
+      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head] || !p.object.visible) continue;
+      this.keepHeadgearBase(p);
+      out.push(p.object);
+    }
+    return out.length;
   }
 
   /**
@@ -1357,25 +1430,19 @@ export class Character implements CharacterInstance {
       p.object.position.set(base.pos.x, base.pos.y - 0.022 * s * t, base.pos.z + 0.008 * s * t);
       p.object.quaternion.copy(base.quat).multiply(q.setFromAxisAngle(X_AXIS, 0.14 * t));
       p.object.scale.set(base.scale.x * (1 + 0.05 * t), base.scale.y * (1 - 0.12 * t), base.scale.z * (1 + 0.04 * t));
+      // Blackened from the moment the fire reaches it, whatever the rest of his kit has come to.
+      if (t > 0) charKit(p.object, true);
     }
   }
 
   /**
-   * The melted headgear drops off the head: each prop still on the head bone is moved to the world where it hangs (into
-   * `out`, which is cleared), for gore to let fall. It stays one of his props, off its bone, as a helmet shot off does,
-   * and is put back on the head at reset. The count moved.
+   * The melted headgear sloughs off the head: each prop still on the head bone goes into `out` (cleared) and is hidden, for
+   * gore to drop a charred copy of it where it hung (gore/headgearMelt.ts). It stays one of his props, on its bone and
+   * hidden, and is shown again at reset. The count.
    */
   shedHeadgear(out: THREE.Object3D[]): number {
-    out.length = 0;
-    const head = H.head;
-    const world = this.root.parent;
-    if (!world) return 0;
-    for (const p of this.props) {
-      if (p.bone !== head || p.untilReset || p.object.parent !== this.bones[head]) continue;
-      this.keepHeadgearBase(p);
-      world.attach(p.object);
-      out.push(p.object);
-    }
+    this.headgearOn(out);
+    for (const o of out) o.visible = false;
     return out.length;
   }
 
@@ -1386,6 +1453,8 @@ export class Character implements CharacterInstance {
       object.position.copy(base.pos);
       object.quaternion.copy(base.quat);
       object.scale.copy(base.scale);
+      object.visible = true;
+      if (base.geometry) (object as THREE.Mesh).geometry = base.geometry;
     }
     this.headgearBase.clear();
   }
@@ -1565,7 +1634,8 @@ export class Character implements CharacterInstance {
     for (let k = 0; k < this.props.length; k++) {
       const obj = this.props[k]!.object;
       const lods = propLodsMap.get(obj);
-      if (lods && lods.length > 1) {
+      // Headgear melting in a fire keeps its melting shape (gore/headgearMelt.ts) until reset.
+      if (lods && lods.length > 1 && !(obj as THREE.Mesh).geometry.userData.meltPiece) {
         const g = lods[Math.min(level, lods.length - 1)]!;
         if ((obj as THREE.Mesh).geometry !== g) (obj as THREE.Mesh).geometry = g;
       }
@@ -1629,6 +1699,13 @@ export class Character implements CharacterInstance {
       else {
         const clone = p.object.clone();
         clone.layers.set(0);
+        // A melting helmet's shape is gore's pooled copy, soon somebody else's: the corpse keeps one of its own.
+        const g = (clone as THREE.Mesh).geometry;
+        if (g?.userData.meltPiece) {
+          const own = g.clone();
+          own.userData = {};
+          (clone as THREE.Mesh).geometry = own;
+        }
         gear.push({ bone: p.bone, object: clone });
       }
     }
@@ -1823,7 +1900,9 @@ export class Character implements CharacterInstance {
     this.mesh.castShadow = true;
     if (this.inside) this.showInside(FAR_LOD);
     this.a.bloodPool?.release(this);
-    this.data.fill(0, this.extras, this.extras + EXTRA_TEXELS * 4);
+    this.data.fill(0, this.extras, this.extras + EXTRA_ALL * 4);
+    this.cavHeight.fill(0);
+    this.cavLive = 0;
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
     this.restoreHeadgear();

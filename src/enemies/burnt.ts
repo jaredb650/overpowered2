@@ -16,7 +16,11 @@ import type { EnemyId, EnemyInstance } from '../core/gameplay';
 
 /** Share of the body burnt through past which he is burnt for good: about half. */
 export const BURNT_COOKED = 0.5;
-/** On a guest's copy: seconds on fire that stand for `BURNT_COOKED` (EnemyManager's BURN_THROUGH_SECONDS is 2.5). */
+/**
+ * On a guest's copy: seconds on fire that stand for `BURNT_COOKED` (EnemyManager's BURN_THROUGH_SECONDS is 2.5). Kept short
+ * under the slow burn (enemies/slowBurn.ts) too: a man on fire is muted while he burns anyway, and a survivor is marked
+ * burnt outright, on the host and, by his `scorched` posture, on a guest.
+ */
 export const BURNT_SECONDS = 1.25;
 
 /** What the rules read off an enemy. Every field is on the game's `Enemy`; the tests pass plain objects. */

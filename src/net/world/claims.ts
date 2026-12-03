@@ -38,7 +38,7 @@ import { ENEMY_IDS, packDamage, REGIONS, validVec, type Vec, type WireDamage } f
 export interface HitClaim { t: 'hit'; shot: number; at?: number; target: number; weapon: string; origin: Vec; damage: WireDamage; hop?: 1; local?: Vec; surface?: number[] }
 /** Guest to host: my weapon, call-in or perk set enemy `uid` alight, froze it, or left a live bolt in it, for `s` seconds. */
 export interface StatusClaim { t: 'status'; uid: number; kind: StatusKind; s: number; at?: number }
-export type StatusKind = 'burn' | 'stickyBurn' | 'directBurn' | 'freeze' | 'bolt';
+export type StatusKind = 'burn' | 'stickyBurn' | 'directBurn' | 'freeze' | 'bolt' | 'daze';
 /**
  * Guest to host: my round struck vehicle `id` on `part` at `point` (`kind`: a shaped charge's direct hit), or, with `radius`, my
  * blast went off at `point` and reaches every vehicle in it. Vehicles live on the host; a guest only has their shapes.
@@ -74,7 +74,7 @@ const _local = new THREE.Vector3();
 const _claimLocal = new THREE.Vector3();
 
 const DAMAGE_TYPES: readonly DamageInfo['type'][] = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
-const LOADS: readonly NonNullable<DamageInfo['load']>[] = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon'];
+const LOADS: readonly NonNullable<DamageInfo['load']>[] = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash'];
 const ARMOURS: readonly NonNullable<DamageInfo['armour']>[] = ['light', 'medium', 'heavy'];
 const within = (n: unknown, least: number, most: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= least && n <= most;
 

@@ -71,13 +71,15 @@ describe('catalogue', () => {
     // Anything on a line that reaches audio, or fills a field that later does. Ids always contain an underscore.
     const audible = /audio|[sS]ound|Foley|voice|[lL]oop\b|say\(|tell|extra|shockwave\(/;
     const notIds = /^(fx|ui|hud|sfx|run|wave|player|enemy|perk|world|combo|score|weapon|pickup|callin)_?$/;
+    // Names that hold the word "tell" but are not sounds: the Damaged Titan's wind-up state (campaign/sump/enemies/variants.ts).
+    const notSounds = new Set(['stump_tell']);
     const unknown: string[] = [];
     for (const file of files) {
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!audible.test(line) || line.trimStart().startsWith('//') || line.trimStart().startsWith('*')) continue;
         for (const m of line.matchAll(/'([a-zA-Z0-9]+_[a-zA-Z0-9_]+)'/g)) {
           const id = m[1]!;
-          if (!notIds.test(id) && !lookup(id)) unknown.push(`${file.slice(root.length + 1)}: ${id}`);
+          if (!notIds.test(id) && !notSounds.has(id) && !lookup(id)) unknown.push(`${file.slice(root.length + 1)}: ${id}`);
         }
       }
     }

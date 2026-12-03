@@ -18,6 +18,7 @@ import { WEAPONS, type WeaponDef } from '../weapons/data';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { MODS, MOD_ORDER, moddedDef } from '../weapons/mods';
 import { KATA } from '../weapons/kata';
+import { TANDEM_ARMOUR_MOST } from '../enemies/vehicles/armour';
 import { ENERGY, isMelee } from '../weapons/melee/data';
 
 const distance = (left: readonly number[], right: readonly number[]) => Math.hypot(...left.map((value, index) => value - right[index]!));
@@ -183,7 +184,7 @@ const CLOSE = 6;
 const DOUBT: readonly [rate: number, burst: number] = [1, 8];
 
 const TYPES = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
-const LOADS = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon'];
+const LOADS = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash'];
 const ARMOURS = ['light', 'medium', 'heavy'];
 
 /** What the host knows about the two ends of a claim when it arrives. */
@@ -433,6 +434,7 @@ export class ClaimValidator {
       || (claim.radius !== undefined && (!Number.isFinite(claim.radius) || claim.radius <= 0 || claim.radius > 200))) { this.no('shape'); return false; }
     const peer = this.peer(id);
     if (!take(this.bucket(peer, 'hits:vehicle', 600), this.clock(peer, claim.at, now), 300, 600)) { this.no('flood'); return false; }
+    if (claim.source === 'quiver_tandem' && claim.amount > TANDEM_ARMOUR_MOST) claim.amount = TANDEM_ARMOUR_MOST;
     if (claim.amount > INSTAKILL) claim.amount = INSTAKILL;
     return true;
   }
@@ -470,7 +472,7 @@ export class ClaimValidator {
 }
 
 /** The longest each status a guest may claim can last: the game's own longest (napalm's coat, Frost Nova, a bolt's fuse) with room. */
-export const STATUS_SECONDS: Readonly<Record<StatusClaim['kind'], number>> = { burn: 30, stickyBurn: 9, directBurn: 9, freeze: 20, bolt: 12 };
+export const STATUS_SECONDS: Readonly<Record<StatusClaim['kind'], number>> = { burn: 30, stickyBurn: 9, directBurn: 9, freeze: 20, bolt: 12, daze: 5 };
 
 /** Metres from `point` to the segment `a`-`b`: a beam's hit is named at its far end, and the enemy stands somewhere along it. */
 function fromSegment(point: readonly number[], a: readonly number[], b: readonly number[]): number {

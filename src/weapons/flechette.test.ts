@@ -33,16 +33,20 @@ function blast(pellets: number, damage: number, plates: number, hp: number, load
 
 describe('flechettes (AMMO.flechette)', () => {
   it('fit every pellet gun, three and a half times the pellets at a quarter each, in the same cone', () => {
-    expect(FLECHETTE_GUNS).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
+    expect(FLECHETTE_GUNS).toEqual(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']);
     // The Judge fires one slug, not shells of pellets.
     expect(WEAPONS.judge.pellets).toBe(1);
-    const counts = { shotgun: 21, thresher: 14, deuce: 28, billhook: 21 };
+    const counts = { shotgun: 21, thresher: 14, deuce: 28, billhook: 21, mattock: 28 };
     for (const gun of FLECHETTE_GUNS) {
       const row = WEAPONS[gun];
       const def = moddedDef(gun, new Set([flechetteOf(gun)]));
       expect(def.pellets, gun).toBe(counts[gun]);
-      expect(def.pellets / row.pellets, gun).toBeGreaterThanOrEqual(3);
-      expect(def.damage, gun).toBeCloseTo(row.damage * AMMO.flechette.flesh, 6);
+      // The Mattock's 13-pellet wall would make 46 darts by the rule: it keeps 28, each worth the rule's share of its blast.
+      if (gun === 'mattock') expect(def.pellets * def.damage).toBeCloseTo(row.pellets * row.damage * AMMO.flechette.pellets * AMMO.flechette.flesh, 0);
+      else {
+        expect(def.pellets / row.pellets, gun).toBeGreaterThanOrEqual(3);
+        expect(def.damage, gun).toBeCloseTo(row.damage * AMMO.flechette.flesh, 6);
+      }
       // The pattern stays a pattern: the gun's own spread, never zero.
       expect(def.spread, gun).toBe(row.spread);
       expect(def.spread, gun).toBeGreaterThan(0);

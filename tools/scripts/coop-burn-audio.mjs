@@ -41,10 +41,18 @@ export default async function (host, { sleep, outDir }) {
     })));
     await host.evaluate(ids => {
       const { ctx } = window.__op2;
-      for (const e of ctx.enemies.alive.filter(e => ids.includes(e.uid))) ctx.enemies.afflict(e, 'burn', 30, 'sticky');
+      for (const e of ctx.enemies.alive.filter(e => ids.includes(e.uid))) {
+        ctx.enemies.afflict(e, 'burn', 30, 'sticky');
+        // The slow burn (enemies/slowBurn.ts) would take them 31.5 s: none rolls, and they are hastened below.
+        e.burnRollAt = Infinity;
+      }
     }, ids);
     const seen = { host: [], guest: [] };
     for (let i = 0; i < 60; i++) {
+      // 2.5 s in, burnt through: they go down and die over the next 1.5 s, screaming their dying takes.
+      if (i === 25) await host.evaluate(ids => {
+        for (const e of window.__op2.ctx.enemies.alive.filter(e => ids.includes(e.uid))) e.burnCooked = 0.999;
+      }, ids);
       seen.host.push(await host.evaluate(listen));
       seen.guest.push(await party.guest.evaluate(listen));
       await sleep(100);

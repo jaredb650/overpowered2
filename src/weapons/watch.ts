@@ -30,6 +30,7 @@ import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
+import { flashBurst } from './mattockFire';
 
 // ---------------------------------------------------------------------------------------------
 // The table
@@ -91,6 +92,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   stakegun: { kind: 'projectile', sees: 'the stake in flight and standing in the wall; an exploding bolt sticks, beeps and blinks' },
   gaff: { kind: 'projectile', sees: 'the heavy harpoon in flight with its steel tether cable, skewering bodies to the wall and reeling' },
   bodkin: { kind: 'rounds', sees: 'three-round bursts of thin flechette tracers through plates and cover, leaving needles in the wall; its 20 mm OICW launcher fires flat-arc smart grenades' },
+  mattock: { kind: 'pellets', sees: 'every pellet of the fat 23 mm shell from the same seed, the big flash and report, the pump heard racking and the hull thrown; one round for the slug, rubber and flash loads, and the flash shell\'s white burst where it lands' },
   billhook: { kind: 'pellets', sees: 'every pellet of the semi-auto twelve-gauge shell from the same seed, or a single heavy slug when loaded' },
 };
 
@@ -158,7 +160,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketAirburst: { look: 'shell', sees: 'the airburst rocket bursting mid-air at its dialled range with a shock ring and downward shrapnel tracers' },
   rocketTwin: { look: 'rate', sees: 'two rapid rockets fired back-to-back from alternating twin launch tubes' },
   rocketBunker: { look: 'shell', sees: 'the hardened bunker-buster rocket punching through a wall with entry and exit breaches before detonating on the far side' },
-  rocketBooster: { look: 'report', sees: 'the heavy flared recoilless booster backblast throwing sparks, flash and smoke behind the shooter as they launch backward' },
+  rocketBooster: { look: 'report', sees: 'the heavy flared recoilless venturi backblast throwing sparks, flash and smoke behind the shoulder as it cancels launch knockback' },
   rocketTripwire: { look: 'shell', sees: 'the tripwire rocket sticking to the surface and projecting a glowing thin trip-beam until an enemy crosses it' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },
@@ -169,22 +171,22 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   quiverFlechette: { look: 'shell', sees: 'the small pop and the cone of dart tracers at its mark, or down the missile\'s line without one' },
   quiverSix: { look: 'shell', sees: 'six missiles a salvo' },
   quiverMicro: { look: 'shell', sees: 'the stream of small missiles, each turning for its own target' },
-  quiverSam: { look: 'shell', sees: 'one large fast missile with a heavy smoke trail leading its aircraft, and its proximity burst' },
-  quiverMirv: { look: 'shell', sees: 'each missile splitting into children that fan out and converge, each ending as the fitted warhead does' },
+  quiverSam: { look: 'shell', sees: 'one large fast missile with a heavy smoke trail leading its aircraft (or lofting into top attack on ground armour), and its proximity or flak burst' },
+  quiverMirv: { look: 'shell', sees: 'each missile splitting into children (tiny sparkling nano rockets on the Micro pod, multi-target mini-SAMs on the SAM) that fan out and converge, each ending as the fitted warhead does' },
   quiverWide: { look: 'none', sees: SIGHT },
   quiverSpotter: { look: 'none', sees: 'the painted enemy outlined through walls for five seconds; their hits on it get the bonus too' },
   quiverSprint: { look: 'shell', sees: 'the faster, straighter missile' },
   quiverLoiter: { look: 'shell', sees: 'the missile climbing, circling overhead with its smoke ring, and diving' },
   quiverTop: { look: 'shell', sees: 'the missile climbing over its mark and coming straight down' },
-  quiverOvercharge: { look: 'shell', sees: 'the brighter, hotter missile and its bigger end: more bomblets, darts, children, a longer jet or ride' },
+  quiverOvercharge: { look: 'shell', sees: 'the brighter, hotter missile (and heated-up Micro stream) and its bigger end: more bomblets, darts, children, a longer jet or ride' },
   quiverBraid: { look: 'shell', sees: 'the helix salvo ending as one large blast and its second blast beyond the wall' },
   quiverAirburst: { look: 'shell', sees: 'the helix salvo bursting in the air and its shrapnel tracers raining down' },
   metalstorm40mm: { look: 'shell', sees: 'stacked 40 mm HE grenades arcing from the FireStorm barrel matrix, with a heavy launcher thump' },
   mglSticky: { look: 'shell', sees: '40 mm sticky bombs clamping onto surfaces or targets with a pulsing red-amber LED until remote detonation' },
   kilnNozzle: { look: 'round', sees: 'the stream leaving faster and flatter and landing half as far again' },
   kilnGel: { look: 'round', sees: 'a thicker, darker rope that drops sooner, heavy drips off it, fat splashes and wider pools that burn longer' },
-  kilnThermite: { look: 'round', sees: 'a white-hot stream throwing sparks, splashes that spit, and pools that fountain sparks and sizzle' },
-  kilnTank: { look: 'none', sees: 'a hose to the pack in place of the tank: nothing a watcher sees but that they never reload' },
+  kilnThermite: { look: 'round', sees: 'a white-hot stream throwing sparks on hulls and flesh, splashes that spit, and pools that sear vehicles and fountain sparks' },
+  kilnTank: { look: 'none', sees: 'a hose to the pack in place of the tank: draws straight from reserve so they never pause to reload' },
   smgAkimbo: { look: 'second gun', sees: AKIMBO }, rivetAkimbo: { look: 'second gun', sees: AKIMBO },
   ultramagAkimbo: { look: 'second gun', sees: AKIMBO }, judgeAkimbo: { look: 'second gun', sees: AKIMBO },
   autorafficaAkimbo: { look: 'second gun', sees: AKIMBO },
@@ -256,6 +258,22 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   shearMagwell: { look: 'none', sees: MAGWELL },
   shearLight: { look: 'light', sees: LIGHT },
   shearLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
+  mattockSlug: { look: 'round', sees: 'one heavy slug tracer and a big wall impact in place of the pellets' },
+  mattockRubber: { look: 'round', sees: 'one round, no blood where it lands, the report a little higher' },
+  mattockFlash: { look: 'round', sees: 'one round and a white flash burst with a crack where it lands' },
+  mattockDragon: { look: 'pellets', sees: 'a tongue of flame, wide shower of glowing sparks, orange tracers and scorches' },
+  mattockFlechette: { look: 'pellets', sees: 'a needle of a tracer a dart, from the same seed, and the needles standing in the wall' },
+  mattockSawn: { look: 'pellets', sees: 'the wider sawn-off cone, from the same seed' },
+  mattockLong: { look: 'pellets', sees: 'the tighter choked cone, from the same seed' },
+  mattockTube: { look: 'none', sees: MAG },
+  mattockBrake: { look: 'report', sees: 'the flash thrown sideways out of the brake\'s ports and a sharper crack on the report' },
+  mattockGrease: { look: 'rate', sees: 'the faster pump: the rack heard sooner' },
+  mattockWalnut: { look: 'none', sees: 'less kick for the shooter: nothing a watcher sees' },
+  mattockRibbed: { look: 'none', sees: 'less shake for the shooter: nothing a watcher sees' },
+  mattockSlick: { look: 'none', sees: 'a faster draw and aim: nothing a watcher sees' },
+  mattockDot: { look: 'none', sees: SIGHT },
+  mattockLight: { look: 'light', sees: LIGHT },
+  mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -313,7 +331,7 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
-  raufoss: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -406,8 +424,8 @@ export class Watcher {
     WATCHED.shots++;
     WATCHED.last = `${weapon}:${note.kind}`;
     switch (note.kind) {
-      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant':
-        this.lanceShot(note.kind);
+      case 'rail': case 'beam': case 'overbeam': case 'ball': case 'giant': case 'overgiant':
+        this.lanceShot(note.kind, note.aimed);
         return;
       case 'hose':
         this.pour(weapon);
@@ -470,7 +488,14 @@ export class Watcher {
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
-        } else combat.fireRay(origin, d, shot);
+        } else {
+          const res = combat.fireRay(origin, d, shot);
+          // The Mattock's flash shell bursts where it stopped, on every screen (its daze is the shooter's, told to the host).
+          if (def.load === 'flash') {
+            flashBurst(this.ctx, res.end);
+            WATCHED.flashBursts++;
+          }
+        }
         WATCHED.rays++;
       }
     } finally {
@@ -568,13 +593,13 @@ export class Watcher {
     };
   }
 
-  private lanceShot(shot: LanceShot): void {
+  private lanceShot(shot: LanceShot, aimed = false): void {
     const w = WATCHED;
     if (shot === 'rail') w.rails++;
     else if (shot === 'beam' || shot === 'overbeam') w.beams++;
     else if (shot === 'ball') w.balls++;
     else w.giants++;
-    this.lance().replay(shot, this.rowOf('lance'));
+    this.lance().replay(shot, this.rowOf('lance'), aimed);
   }
 
   // -------------------------------------------------------------------------------------------

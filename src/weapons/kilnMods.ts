@@ -6,8 +6,8 @@
  *   pools that burn longer, and a man it touches stays coated.
  * - Thermite additive (`kilnThermite`, the fuel, so not with gel): white-hot and spitting sparks. Whoever it lights burns
  *   `thermite.burnRate` times as fast, and its pools sear whoever stands in them.
- * - Backpack tank (`kilnTank`, the magazine): a hose to the pack in place of the tank on the gun. It never runs dry and is
- *   never reloaded.
+ * - Backpack tank (`kilnTank`, the magazine): a hose to the pack in place of the tank on the gun. No reloading: fuel draws
+ *   straight from the reserve pool and runs dry when the reserve hits zero.
  *
  * The nozzle and a fuel are different slots, so they stack: `STREAMS` holds all six streams (three fuels by two nozzles),
  * worked out once. `weapons/mods.ts` writes the fit into the gun's row (`WeaponDef.kiln`), `Weapons.ts` fires by it,
@@ -54,7 +54,12 @@ export const KILN_MODS = {
    * as fast, so he chars, takes his burn damage and burns through in a sixth of the time. Each glob bites `damage` times
    * as hard, and a pool hits everyone standing in it for `sear` every check (four a second) on top of lighting them.
    */
-  thermite: { burnRate: 6, damage: 1.5, sear: 26 },
+  /**
+   * `vehicleGlob` scales each glob's hit against vehicles/tanks/turrets (30 * 13.5 * 0.5 = 202.5 DPS on a tank hull);
+   * `vehicleSear` is pool damage per 0.25 s tick within `p.radius + vehicleReach` (~100-140 DPS), melting a 1000 HP
+   * tank in ~3.3 s of sustained stream (~4.9 s globs alone).
+   */
+  thermite: { burnRate: 6, damage: 1.5, sear: 26, vehicleGlob: 0.5, vehicleSear: 35, vehicleReach: 1.2 },
 } as const;
 
 /** The fuel in a stream, as a number the hose ribbon and the effects can carry: 0 napalm, 1 gel, 2 thermite. */

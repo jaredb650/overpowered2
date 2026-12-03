@@ -35,6 +35,8 @@ import { Injuries } from './injuries';
 import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, type ZoneId } from './rules';
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
+import { DevFlags } from '../../core/devflags';
+import { SHAMBLE_SPEED, SURVIVOR_CRAWLS } from '../slowBurn';
 import { resolveZone, type ZoneHit } from './zones';
 
 const LABEL_COLOR = '#ff5040';
@@ -136,7 +138,8 @@ export class WoundSystem {
 
   /** Where it landed. Null for a hit with no place on the body. */
   read(e: Enemy, d: DamageInfo, region: GoreRegion): ZoneHit | null {
-    if (!PLACED.has(d.type)) return null;
+    // A rubber round or a flash shell places no wound: it bruises (weapons/mattock.ts `isBlunt`).
+    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash') return null;
     const bone = d.bone === undefined ? undefined : e.char.bones[d.bone];
     return resolveZone(bone, d.bone, region, d.point, d.dir, e.char.rig.height / 1.85, this.hit);
   }
@@ -262,9 +265,43 @@ export class WoundSystem {
       b.condition = 'wounded';
       this.announce(s.e, 'wounded');
     }
-    if (b.rollAt === 0 && !(s.e.stickyBurn > 0 || s.e.burnCollapseAt > 0)) {
+    // With the slow burn the fire rules say who rolls and when (enemies/slowBurn.ts, EnemyManager `rollOut`); before it,
+    // every man on ordinary fire threw himself down 1.5 to 3 s in, and got up and fought on.
+    if (!DevFlags.slowBurn && b.rollAt === 0 && !(s.e.stickyBurn > 0 || s.e.burnCollapseAt > 0)) {
       b.rollAt = this.w.now + rand(T.fireRoll[0], T.fireRoll[1]);
     }
+  }
+
+  /**
+   * He rolled his fire out and lived (enemies/slowBurn.ts): a burn survivor, out of the fight for good. Called as he throws
+   * himself down. One time in `SURVIVOR_CRAWLS` (and always if he cannot stand) he stays on the floor, his rifle left
+   * where he fell, and crawls as any man on the floor does; else he gets up without it and shambles on a limp at
+   * `SHAMBLE_SPEED` at most (behaviours.ts `scorched`). No last stand either way. His burns take him at `until` (the
+   * enemy manager's clock), not the floor's bleeding clock.
+   */
+  burnSurvived(e: Enemy, until: number): void {
+    const b = this.bodyOf(e);
+    if (!b) return;
+    const s = soldierOf(e)!;
+    b.cauterise();
+    b.lastStandRolled = true;
+    b.lastStand = 'none';
+    b.rollAt = 0;
+    if (b.condition === 'healthy') {
+      b.condition = 'wounded';
+      this.announce(e, 'wounded');
+    }
+    if (b.floored || !b.canStand || chance(SURVIVOR_CRAWLS)) {
+      this.floor(s, b);
+      // The roll is his fall (the enemy manager's `drop`), not the damage model's.
+      this.fallDue = false;
+      b.bleedsOutAt = Math.max(b.bleedsOutAt, until + 1);
+    } else {
+      if (s.weapon !== 'none') this.o.dropWeapon(s, false);
+      if (b.limp === 0) b.limp = chance(0.5) ? 1 : -1;
+      b.speed = Math.min(b.speed, SHAMBLE_SPEED);
+    }
+    this.syncBody(s, b);
   }
 
   /** Set alight by something that was not a flame: a blast. He panics the same. */
@@ -552,7 +589,8 @@ export class WoundSystem {
 
   /** Back up with empty hands: the gun where he dropped it if he can still use one, or the pistol, or nothing and he runs. */
   private rearm(s: Soldier, b: Injuries): void {
-    if (s.weapon !== 'none') return;
+    // A burn survivor goes on with nothing in his hands (enemies/slowBurn.ts).
+    if (s.weapon !== 'none' || s.e.burnSurvivor) return;
     const usable = !b.armless && (!s.def.twoHanded || (!b.armL && !b.armR && !b.handL && !b.handR));
     if (usable && s.droppedAt) s.scramble = s.droppedAt;
     else if (!b.armless && s.def.sidearm && !s.spentSidearm) this.drawSidearm(s, b);
@@ -605,7 +643,7 @@ export class WoundSystem {
       b.nextStumble = now + rand(0.9, 1.9);
       this.stumble(e, 0.3, b);
     } else if (b.limp !== 0 && !e.downed) this.limp(e, b);
-    if (e.burning > 0 && b.rollAt > 0 && now >= b.rollAt && !e.downed && !(e.stickyBurn > 0 || e.burnCollapseAt > 0)) {
+    if (!DevFlags.slowBurn && e.burning > 0 && b.rollAt > 0 && now >= b.rollAt && !e.downed && !(e.stickyBurn > 0 || e.burnCollapseAt > 0)) {
       // Stop, drop: the floor is the first thing anyone thinks of, and it does put the fire out.
       b.rollAt = 0;
       e.burning = Math.min(e.burning, 0.7);

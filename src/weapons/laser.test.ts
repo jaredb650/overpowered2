@@ -13,7 +13,7 @@ import { dressModel } from './viewmodels/rest';
 
 const RIFLES = ['gimlet', 'harrow', 'shear', 'bodkin', 'flail'] as const;
 const SNIPERS = ['awl', 'sabot'] as const;
-const SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const;
+const SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook', 'mattock'] as const;
 
 function buildAllDefs() {
   vi.stubGlobal('document', {

@@ -83,24 +83,24 @@ describe('quiverMods pure rules & overrides', () => {
     expect(quiverMarks({ pod: 'sam' })).toBe(1);
   });
 
-  it('enforces SAM overrides (MIRV + Helix) and Micro overrides (MIRV + Overcharge)', () => {
+  it('allows every Quiver slot to stack cleanly (SAM + MIRV/Helix, Micro + MIRV/Overcharge)', () => {
     const samFit = moddedDef('quiver', new Set<ModId>(['quiverSam', 'quiverMirv', 'quiverBraid', 'quiverTandem'])).quiver!;
     expect(samFit.pod).toBe('sam');
-    expect(samFit.mirv).toBe(false);
-    expect(samFit.helix).toBeUndefined();
+    expect(samFit.mirv).toBe(true);
+    expect(samFit.helix).toBe('braid');
     expect(samFit.warhead).toBe('tandem');
 
     const samAir = moddedDef('quiver', new Set<ModId>(['quiverSam', 'quiverAirburst'])).quiver!;
-    expect(samAir.helix).toBeUndefined();
+    expect(samAir.helix).toBe('airburst');
 
     const microFit = moddedDef('quiver', new Set<ModId>(['quiverMicro', 'quiverMirv', 'quiverOvercharge', 'quiverCluster'])).quiver!;
     expect(microFit.pod).toBe('micro');
-    expect(microFit.mirv).toBe(false);
-    expect(microFit.overcharge).toBe(false);
+    expect(microFit.mirv).toBe(true);
+    expect(microFit.overcharge).toBe(true);
     expect(microFit.warhead).toBe('cluster');
 
-    expect(quiverResolved({ pod: 'sam', mirv: true, helix: 'braid' })).toEqual({ pod: 'sam', mirv: false, helix: undefined });
-    expect(quiverResolved({ pod: 'micro', mirv: true, overcharge: true })).toEqual({ pod: 'micro', mirv: false, overcharge: false });
+    expect(quiverResolved({ pod: 'sam', mirv: true, helix: 'braid' })).toEqual({ pod: 'sam', mirv: true, helix: 'braid' });
+    expect(quiverResolved({ pod: 'micro', mirv: true, overcharge: true })).toEqual({ pod: 'micro', mirv: true, overcharge: true });
   });
 
   it('scales counts cleanly with overcharge and builds QuiverRound', () => {

@@ -26,6 +26,7 @@ import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, wearScaleOf } from '../gore/wounds';
+import { isBlunt } from '../weapons/mattock';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
 import { ENEMIES, REGION_DAMAGE } from './data';
@@ -42,6 +43,7 @@ import type { Enemy } from './Enemy';
 import { DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
+import { FIRE_CONTACT, FLAME_SOURCES, slowBurns } from './slowBurn';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
 const SHOVE_GAIN = 1.35;
@@ -781,6 +783,8 @@ export class DamageModel {
     let amount = d.amount * (area ? 1 : region === 'head' ? headMul : REGION_DAMAGE[region]);
     const kneeling = body !== null && wounds!.kneeling(e);
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
+    // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
+    if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
     res.headshot = region === 'head' && !area && (d.source === 'stomp' || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
       amount = told.amount;
@@ -864,7 +868,7 @@ export class DamageModel {
       this.char(e, e.charred + (amount / e.maxHealth) * FIRE_CHAR);
     }
     const willOutpostBleed = facts && body !== null && placed !== null && !placed.glancing && placed.zone !== 'head' && placed.zone !== 'heart';
-    const willSwarmBleed = facts && !body && !e.def.machine && !e.isBoss
+    const willSwarmBleed = facts && !body && !e.def.machine && !e.isBoss && !isBlunt(d.load)
       && d.bone !== undefined && d.bone >= 0
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
@@ -924,7 +928,7 @@ export class DamageModel {
     if (opensTrunk) this.w.ctx.gore.blowOut?.(e.char, d);
 
     if (
-      !body && !e.def.machine && !e.isBoss
+      !body && !e.def.machine && !e.isBoss && !isBlunt(d.load)
       && d.bone !== undefined && d.bone >= 0
       && (d.type === 'bullet' || d.type === 'pellet' || d.type === 'slash' || d.type === 'melee' || d.type === 'explosive')
       && (e.health / e.maxHealth < 0.35 || e.darts > 0 || e.bleed > 0)
@@ -1648,6 +1652,10 @@ export class DamageModel {
     } else if (e.boss) {
       e.dyingKind = 'boss';
       e.dying = e.boss.deathSeconds;
+      // On the dying list before any of the death runs. Its slow-mo starts in `onDeath`, and only its last act (`finish`, run
+      // from that list) ends it and blows him apart: anything that threw after `onDeath` (the Titan's field dying with it, a
+      // listener of the kill) used to leave him off the list, standing, with the world slowed for good.
+      this.m.holdForDeath(e);
       e.boss.onDeath(e, this.w, d);
     } else if (e.def.id === 'drone') {
       this.m.startCrash(e);
@@ -1663,7 +1671,7 @@ export class DamageModel {
     } else if (d.slicePlaneNormal) {
       sliced = true;
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
-    } else if (headshot && !e.def.machine && d.type === 'melee' && d.source !== 'stomp') {
+    } else if (headshot && !e.def.machine && ((d.type === 'melee' && d.source !== 'stomp') || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true);

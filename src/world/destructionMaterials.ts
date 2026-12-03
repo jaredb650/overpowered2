@@ -136,7 +136,7 @@ const SMALL_ARMS = new Set<string>([
 ]);
 
 const SHOTGUNS = new Set<string>([
-  'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag',
+  'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag', 'mattock',
 ]);
 
 const HEAVY_MGS = new Set<string>([

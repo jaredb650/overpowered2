@@ -48,10 +48,10 @@ function pelletAngles(shots: number): number[] {
 describe('aim down sights', () => {
   it('is on the guns whose right button does nothing else, and only them', () => {
     const ads = (Object.keys(WEAPONS) as WeaponId[]).filter(id => WEAPONS[id].ads);
-    expect(ads).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail', 'shotgun', 'thresher', 'billhook', 'mgl', 'howitzer', 'rivet', 'ultramag', 'autoraffica', 'piledriver', 'metalstorm']);
+    expect(ads).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail', 'shotgun', 'thresher', 'billhook', 'mattock', 'mgl', 'howitzer', 'rivet', 'ultramag', 'autoraffica', 'piledriver', 'metalstorm', 'kiln']);
     // The Deuce's right click is both barrels, the Judge's its fanning, the Rocket's its laser, the Stakegun's its other round
     // (the Piledriver's went to R held and it aims). The Rivet aims again since its burst went to the Autoraffica, whose burst is the trigger's.
-    for (const id of ['rocket', 'sabot', 'autocannon', 'lance', 'buzzsaw', 'quiver', 'sword', 'knife', 'kiln', 'deuce', 'judge', 'stakegun'] as WeaponId[]) {
+    for (const id of ['rocket', 'sabot', 'autocannon', 'lance', 'buzzsaw', 'quiver', 'sword', 'knife', 'deuce', 'judge', 'stakegun'] as WeaponId[]) {
       expect(WEAPONS[id].ads, id).toBeUndefined();
     }
   });
@@ -167,7 +167,7 @@ describe('aim down sights', () => {
   });
 
   it('leaves every gun with its own right-button use alone', () => {
-    for (const id of ['lance', 'buzzsaw', 'quiver', 'sword', 'kiln'] as WeaponId[]) {
+    for (const id of ['lance', 'buzzsaw', 'quiver', 'sword'] as WeaponId[]) {
       draw(id);
       r.tap('aim');
       r.input.simulate('aim', true);
@@ -182,5 +182,43 @@ describe('aim down sights', () => {
     draw('smg');
     r.run(0.4);
     expect(r.weapons.aim).toBe(0);
+  });
+
+  it('gives the Kiln hip-zoom on right click without raising sights, matching akimbo', () => {
+    const vmAim: number[] = [];
+    (r.ctx.viewmodel as unknown as { setAim(a: number): void }).setAim = a => { vmAim.push(a); };
+    draw('kiln');
+    vmAim.length = 0;
+
+    // Toggle mode narrows FOV to 0.7 (0.3 zoom) while keeping the viewmodel in hip pose.
+    r.tap('aim');
+    r.run(0.3);
+    expect(r.weapons.aim).toBe(1);
+    expect(fov).toBeCloseTo(1 - WEAPONS.kiln.ads!.zoom, 5);
+    expect(vmAim.length).toBeGreaterThan(0);
+    expect(vmAim.every(a => a === 0)).toBe(true);
+
+    // Shift focus zoom stacks on top of Kiln hip-zoom.
+    r.input.simulate('dash', true);
+    r.run(0.3);
+    expect(r.weapons.adsZoom.mag).toBeGreaterThan(1.05);
+    r.input.simulate('dash', false);
+    r.tap('aim');
+    r.run(0.3);
+    expect(r.weapons.aim).toBe(0);
+    expect(fov).toBe(1);
+
+    // Hold mode zooms only while RMB is held and still never raises the viewmodel.
+    r.weapons.aimHold = true;
+    vmAim.length = 0;
+    r.input.simulate('aim', true);
+    r.run(0.3);
+    expect(r.weapons.aim).toBe(1);
+    expect(fov).toBeCloseTo(0.7, 5);
+    expect(vmAim.every(a => a === 0)).toBe(true);
+    r.input.simulate('aim', false);
+    r.run(0.3);
+    expect(r.weapons.aim).toBe(0);
+    expect(fov).toBe(1);
   });
 });

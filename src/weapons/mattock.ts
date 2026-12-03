@@ -1,0 +1,152 @@
+/**
+ * The Mattock (docs/proposals/mattock.md): the giga pump shotgun's own rules, as numbers and pure functions, so tests read them
+ * as the game does. No three.js scene and no import of the weapon table (data.ts imports this).
+ *
+ * - The distance fling: a body hit up close is thrown hard and spun (the Hyper Mag's `ragdollTorque` path), falling off
+ *   smoothly to almost nothing at range. Spin lands once a body a pull, and only on a body enough pellets reach.
+ * - The momentum bleed: the shot never shoves the player back. On the ground it holds forward speed down for a moment; in
+ *   the air it takes a share of the velocity along the aim, and the speed it took is added to the fling.
+ * - The rubber bullets and the flash shell: no blood, a daze.
+ */
+import type { AmmoLoad } from '../core/contracts';
+import { clamp, lerp, smoothstep } from '../core/math';
+
+/**
+ * A blunt load: the rubber bullet and the flash shell. It never cuts, bores, bleeds or wounds; it lands as a thud
+ * (Combat.strike), gore draws no wound for it (Gore.wound), the damage model places no wound zone and leaves the head on.
+ */
+export function isBlunt(load: AmmoLoad | undefined): boolean {
+  return load === 'rubber' || load === 'flash';
+}
+
+/** The distance fling. Metres from the eye along the pellet. */
+export const FLING = {
+  /** Full fling to here. */
+  near: 3,
+  /** None from here. */
+  far: 22,
+  /**
+   * Spin at full fling (owner, 2026-12-02: "more force on the ragdolls"): 3.8, past the Hyper Mag's 2.4, so the top throw
+   * speed is 13.5 m/s up close where it was 10 (`throwShare`, gore/rag.ts). The Hyper Mag is unchanged.
+   */
+  torque: 3.8,
+  /** Push on a pellet is the row's `force` times this at full fling, falling with the fling to 1x at `far`. */
+  push: 15,
+  /**
+   * A body takes the spin only when this share of the pull's pellets reach it, and never fewer than `minPellets` (5 of the
+   * 13 of buckshot, 10 of 28 flechettes). A slug or rubber round (one pellet) always.
+   */
+  minShare: 0.35,
+  minPellets: 3,
+  /** Under this much fling the pull spins nobody: a stray pellet at range never throws a man. */
+  minFling: 0.15,
+} as const;
+
+/** 1 at point blank, 0 past `FLING.far`: smooth in between (10 m about 0.69, 15 m about 0.31, 20 m about 0.03). */
+export function flingAt(distance: number): number {
+  return 1 - smoothstep(FLING.near, FLING.far, distance);
+}
+
+/** A pellet's push at `distance`: `force` up to `force * FLING.push` up close. */
+export function flingForce(force: number, distance: number): number {
+  return force * lerp(1, FLING.push, flingAt(distance));
+}
+
+/** The spin a body gets at `distance`, with `bonus` from the bled momentum (`bleedBonus`), or 0 for none. */
+export function flingTorque(distance: number, bonus = 0): number {
+  const f = flingAt(distance);
+  if (f < FLING.minFling) return 0;
+  return FLING.torque * f + bonus * f;
+}
+
+/** Pellets a body needs of a pull of `pellets` before it takes the spin. */
+export function spinNeeds(pellets: number): number {
+  return pellets <= 1 ? 1 : Math.max(FLING.minPellets, Math.ceil(FLING.minShare * pellets));
+}
+
+/**
+ * The shot's low rumble on the camera (owner: "more screen shake"): a pitch wobble at `hz`, `amp` radians, dying away over
+ * `seconds`, on top of the kick, the shake and the FOV punch. Scaled by the row's shake against the plain gun's, so the brake
+ * halves it.
+ */
+export const RUMBLE = { amp: 0.0075, hz: 13, seconds: 0.38 } as const;
+
+/** The rumble's offset `t` seconds after the shot, at `scale`. */
+export function rumbleAt(t: number, scale: number): number {
+  if (t < 0 || t >= RUMBLE.seconds) return 0;
+  const left = 1 - t / RUMBLE.seconds;
+  return RUMBLE.amp * scale * left * left * Math.sin(2 * Math.PI * RUMBLE.hz * t);
+}
+
+/** The momentum bleed. */
+export const BLEED = {
+  /** On the ground: forward speed (along the aim, level) is cut to this share of run speed at the shot... */
+  groundCap: 0.45,
+  /** ...and held under a cap that eases back from `groundCap` to run speed over this many seconds. */
+  groundHold: 0.35,
+  /** In the air: this share of the velocity along the aim (when it is toward the aim) is taken at the shot. */
+  air: 0.3,
+  /** Each m/s taken adds this much spin to the pull's fling, up to `torqueMax`. */
+  torquePer: 0.1,
+  torqueMax: 0.8,
+  /** And this share more push a m/s, up to `pushMax` times. */
+  pushPer: 0.06,
+  pushMax: 1.5,
+} as const;
+
+/** The spin and push the bled speed `taken` (m/s) adds to the shot. */
+export function bleedBonus(taken: number): { torque: number; push: number } {
+  const t = Math.max(0, taken);
+  return { torque: Math.min(BLEED.torquePer * t, BLEED.torqueMax), push: Math.min(1 + BLEED.pushPer * t, BLEED.pushMax) };
+}
+
+/** The ground cap on forward speed, as a share of run speed, `since` seconds after a shot. 1 is no cap. */
+export function groundCapAt(since: number): number {
+  if (since >= BLEED.groundHold) return 1;
+  return lerp(BLEED.groundCap, 1, smoothstep(0, 1, clamp(since / BLEED.groundHold)));
+}
+
+/**
+ * The pump, seconds after the shot (viewmodels/models/mattock.ts clip): the forend starts back at `start`, stops back at `back`,
+ * turns at `turn` and is home at `home`, `travel` m along the tube. The greased pump runs all of it at MATTOCK_GREASE.
+ */
+export const PUMP = { start: 0.3, back: 0.42, turn: 0.46, home: 0.62, travel: 0.11 } as const;
+/**
+ * Seconds from the start of each of the owner's recordings to the moment that must land on the model, as the audio report measures
+ * them in the engine (tools/scripts/audio-report.mjs). `back`: the open-breech recording is a 0.12 s rattle from 10 ms in, the
+ * forend hauled back; it is cued so the rattle covers the pull and ends on the stop. `forward`: the close-breech slam reaches 90%
+ * of its peak 65 ms in, on the forend's stop home. `shell`: the insert's clunk, 108 ms in, on the shell seating.
+ */
+export const SOUND_PEAK = { back: 0.1, forward: 0.07, shell: 0.11 } as const;
+/** The shell-by-shell reload, seconds: before the first shell, a shell, after the last, and the rack after a reload from empty. */
+export const RELOAD = { start: 0.25, perShell: 0.45, end: 0.2, emptyRack: 0.6 } as const;
+/** Inside the empty rack's window, seconds: the forend back, then home. */
+export const EMPTY_RACK = { back: 0.2, home: 0.45 } as const;
+
+/** The pump's sounds after a shot, the whole cycle at `scale` of itself: each lands its peak on the forend's stop. */
+export function pumpCues(scale: number): readonly (readonly [number, string])[] {
+  return [
+    [+(PUMP.back * scale - SOUND_PEAK.back).toFixed(3), 'mattock_rack_back'],
+    [+(PUMP.home * scale - SOUND_PEAK.forward).toFixed(3), 'mattock_rack_forward'],
+  ];
+}
+
+/** The rack after a reload from empty, as shares of `RELOAD.emptyRack` (what `shellReload.rackCues` takes). */
+export function emptyRackCues(): readonly (readonly [number, string])[] {
+  return [
+    [+((EMPTY_RACK.back - SOUND_PEAK.back) / RELOAD.emptyRack).toFixed(3), 'mattock_rack_back'],
+    [+((EMPTY_RACK.home - SOUND_PEAK.forward) / RELOAD.emptyRack).toFixed(3), 'mattock_rack_forward'],
+  ];
+}
+
+/** Rubber bullets (`mattockRubber`). */
+export const RUBBER = {
+  /** Seconds a man it hits stands concussed (dazed, aim dropped, no orders), longer on a head hit. */
+  daze: 2.6,
+  dazeHead: 4,
+  /** Speed it knocks a man flat at, m/s, at full fling; falls with distance to `punt[1]` at `FLING.far` and past. */
+  punt: [9, 3.5] as const,
+} as const;
+
+/** The flash shell: bursts where it lands, no damage, every man in `radius` m concussed for `daze` s. */
+export const FLASH = { radius: 6, daze: 3, range: 60 } as const;

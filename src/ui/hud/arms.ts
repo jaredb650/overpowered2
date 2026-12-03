@@ -187,15 +187,18 @@ export class Arms {
     }
 
     const melee = s.magSize === 0;
-    const count = s.bottomless && !melee ? '∞' : melee ? '–' : String(s.mag);
+    const pack = s.packFed && !s.bottomless && !melee;
+    const pool = pack ? s.reserve : s.mag;
+    const cap = pack ? Math.max(1, s.maxReserve) : s.magSize;
+    const count = s.bottomless && !melee ? '∞' : melee ? '–' : String(pool);
     this.mag.set(count);
-    this.reserve.set(melee ? '' : s.bottomless ? '∞' : String(s.reserve));
-    this.magBar.set(melee || s.bottomless ? 1 : s.mag / s.magSize);
+    this.reserve.set(melee || pack ? '' : s.bottomless ? '∞' : String(s.reserve));
+    this.magBar.set(melee || s.bottomless ? 1 : pool / cap);
 
-    const ratio = melee ? 1 : s.mag / s.magSize;
+    const ratio = melee ? 1 : pool / cap;
     this.infinite.set(s.bottomless && !melee);
-    this.empty.set(!s.bottomless && !melee && s.mag === 0);
-    this.lowAmmo.set(!s.bottomless && !melee && s.mag > 0 && ratio <= 0.33);
+    this.empty.set(!s.bottomless && !melee && pool === 0);
+    this.lowAmmo.set(!s.bottomless && !melee && pool > 0 && ratio <= (pack ? 0.25 : 0.33));
 
     this.reloadRow.set(s.reloading);
     if (s.reloading) this.reload.set(s.reloadProgress);

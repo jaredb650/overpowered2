@@ -24,8 +24,9 @@ import { DryTuning, tickFlesh } from './cooked';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
-import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE } from './rag';
+import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE, throwShare } from './rag';
 import { markKitImpact, rayKit, raySkin } from './surface';
+import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { Stand, StandTuning, strengthBudget } from './stand';
@@ -696,8 +697,8 @@ export class Gore implements GoreSystem {
     }, char => this.owned.get(char)?.rag ?? null);
   }
 
-  alight(char: CharacterInstance, fireproof?: boolean, kind?: Parameters<FireField['feed']>[2], cooked?: number, seed?: number): void {
-    this.fire.feed(char, fireproof, kind, cooked, seed);
+  alight(char: CharacterInstance, fireproof?: boolean, kind?: Parameters<FireField['feed']>[2], cooked?: number, seed?: number, rate?: number, through?: number): void {
+    this.fire.feed(char, fireproof, kind, cooked, seed, rate, through);
   }
 
   burnOn(char: CharacterInstance, fireproof?: boolean): void {
@@ -1808,7 +1809,7 @@ export class Gore implements GoreSystem {
       _v5.copy(impulse).multiplyScalar(share);
       _v5.y += _v5.length() * effLift;
       const maxSpeed = torque > 0
-        ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * clamp(torque / 2.2, 0, 1)
+        ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * throwShare(torque)
         : RagTuning.maxShoveSpeed;
       rag.shove(_v5, maxSpeed);
     }
@@ -2630,6 +2631,8 @@ export class Gore implements GoreSystem {
 
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
     if (damage.surface && damage.surface.part !== -1) return false;
+    // A rubber round or a flash shell: a bruise under the skin, nothing that shows (weapons/mattock.ts `isBlunt`).
+    if (isBlunt(damage.load)) return false;
     this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
     const broke = this.wounds.broke;
@@ -3935,7 +3938,7 @@ export class Gore implements GoreSystem {
       fx.sparks(hit.point, damage.dir, 8);
     } else if (dry) {
       this.ashPuff(hit.point, 1, target instanceof DeadBody ? this.fire.heatOf(target.char) : target instanceof LooseLimb ? this.fire.heatOf(target.piece) : 0);
-    } else {
+    } else if (!isBlunt(damage.load)) {
       fx.bloodHit(hit.point, damage.dir, 0.8);
       this.blood.spray(hit.point, damage.dir, 3, 7, 0.4, 0.09);
     }
@@ -3976,7 +3979,7 @@ export class Gore implements GoreSystem {
         const local = 0.45;
         target.rag.applyImpulse(hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(force * local));
         const maxSpeed = damage.ragdollTorque
-          ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * clamp(damage.ragdollTorque / 2.2, 0, 1)
+          ? RagTuning.maxShoveSpeed + (RagTuning.maxBlastSpeed - RagTuning.maxShoveSpeed) * throwShare(damage.ragdollTorque)
           : RagTuning.maxShoveSpeed;
         target.rag.shove(_v.copy(damage.dir).multiplyScalar(force * (1 - local)), maxSpeed);
         if (damage.ragdollTorque) target.rag.applySpin(hit.bone, hit.point, damage.dir, damage.ragdollTorque);
@@ -3992,9 +3995,9 @@ export class Gore implements GoreSystem {
         muscle?.jolt(hit.bone, hit.point, damage.dir, jolt);
         muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS));
       }
-      this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
-      this.openFromHit(char, damage, hit.bone, hit.point);
-      if (!machine && !dry) {
+      if (!isBlunt(damage.load)) this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
+      if (!isBlunt(damage.load)) this.openFromHit(char, damage, hit.bone, hit.point);
+      if (!machine && !dry && !isBlunt(damage.load)) {
         this.surfaceBlood.bleedWound(char, { bone: hit.bone, point: hit.point, tier: 1, duration: 4.5, withSpurt: false });
         this.blood.onHit(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
       }

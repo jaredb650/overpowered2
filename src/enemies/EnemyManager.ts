@@ -11,7 +11,7 @@ import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
 import { mayAim, StandTuning } from '../gore/stand';
 import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, EnemySystem, WeaponId } from '../core/gameplay';
-import { clamp, rand, TAU } from '../core/math';
+import { chance, clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
 import { SPOIL } from './reactions';
@@ -44,7 +44,18 @@ import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
+import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
+import { report } from '../core/report';
+import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
+
+/** A death's own step or last act that threw: reported once a kind, as the frame guard does, and the death carries on. */
+const deathFailures = new Set<string>();
+function reportOnce(error: unknown, stage: string): void {
+  if (deathFailures.has(stage)) return;
+  deathFailures.add(stage);
+  try { report(classifyError(error), { error, stage }); } catch { /* reporting never stops a death */ }
+}
 
 const byDistance = (a: EnemyRayHit, b: EnemyRayHit) => a.distance - b.distance;
 const _gridScratch: Enemy[] = [];
@@ -774,7 +785,8 @@ export class EnemyManager implements EnemySystem {
         thinkBehaviours(e, w);
         // Panic takes the hands too, but the ones built to burn, and the dead, keep fighting. A body too loose on its
         // muscles to aim (`mayAim`, stage 4a) starts nothing.
-        if (player.alive && (e.burning <= 0 || !fearsFire(e)) && mayAim(e.bodyStrength)) thinkAttacks(e, w);
+        // A man who rolled his fire out and lived (enemies/slowBurn.ts) has no fight left in him at all.
+        if (player.alive && (e.burning <= 0 || !fearsFire(e)) && !e.burnSurvivor && mayAim(e.bodyStrength)) thinkAttacks(e, w);
         this.bark(e);
       }
       e.behaviour?.frame?.(e, w, dt);
@@ -962,7 +974,50 @@ export class EnemyManager implements EnemySystem {
       }
     }
     if (e.burning > 0 || e.burnCollapseAt > 0) this.updateBurn(e, dt, skin);
+    // A man who rolled his fire out lives on until his burns take him (enemies/slowBurn.ts), so a wave still ends.
+    else if (e.burnSurvivorUntil > 0 && this.w.now >= e.burnSurvivorUntil && e.alive) {
+      e.burnSurvivorUntil = 0;
+      this.applyDamage(e, this.statusDamage(e, 'burn', 'true', Math.max(e.health, e.maxHealth) * 3));
+      return;
+    }
     if (e.alive) this.updateHazard(e, dt);
+  }
+
+  /** Seconds of fire that burn him through, by what he burns with and his build (`BURN_THROUGH_SECONDS` and the rest). */
+  private burnThrough(e: Enemy, wp: boolean, slow: boolean): number {
+    if (wp) return PHOS_BURN_THROUGH_SECONDS;
+    const { scale, bulk } = archetypeById(e.char.archetype).proportions;
+    const build = scale * scale * bulk;
+    if (slow) return slowBurnSeconds(build);
+    return e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * build;
+  }
+
+  /** He may throw himself down and roll now: on his feet, nothing sticky left on him, not already going down. */
+  private mayRoll(e: Enemy): boolean {
+    return e.stickyBurn <= 0 && !e.downed && e.fallIn <= 0 && e.burnCollapseAt === 0 && !e.airborne && e.maim.legs === 2 && e.frozen <= 0;
+  }
+
+  /**
+   * Stop, drop and roll (enemies/slowBurn.ts): he throws himself down and rolls, the fire is out `ROLL_SMOTHER` s later,
+   * and he lives on as a burn survivor, out of the fight, with little health left. An Outpost soldier's wounds say whether
+   * he stays on the floor and crawls or gets up and shambles (wounds/index.ts `burnSurvived`).
+   */
+  private rollOut(e: Enemy): void {
+    const now = this.w.now;
+    e.burnRollAt = Infinity;
+    e.burnRolling = now + ROLL_SMOTHER;
+    e.burning = Math.min(e.burning, ROLL_SMOTHER);
+    e.stickyBurn = 0;
+    e.directBurn = false;
+    e.health = Math.min(e.health, e.maxHealth * SURVIVOR_HEALTH);
+    e.burnt = true;
+    if (!e.burnSurvivor) {
+      e.burnSurvivor = true;
+      e.burnSurvivorUntil = now + rand(SURVIVOR_LIVES[0], SURVIVOR_LIVES[1]);
+    }
+    finishAttack(e, this.w, true);
+    this.outpost?.wounds.burnSurvived(e, e.burnSurvivorUntil);
+    this.model.drop(e, 0.6, B.chest, rand(ROLL_SECONDS[0], ROLL_SECONDS[1]));
   }
 
   private updateBurn(e: Enemy, dt: number, skin: Skin): void {
@@ -971,6 +1026,8 @@ export class EnemyManager implements EnemySystem {
     // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
     dt *= e.burnRate;
     if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
+    // A man on ordinary fire burns slowly, and may roll it out (enemies/slowBurn.ts).
+    const slow = slowBurns(e);
     if (DevFlags.fireRules) {
       if (e.stickyBurn > 0) e.stickyBurn = Math.max(0, e.stickyBurn - dt);
       // White phosphorus sticks for as long as it burns: nothing puts it out (enemies/phosphorus.ts).
@@ -984,9 +1041,14 @@ export class EnemyManager implements EnemySystem {
         this.burnLook(e, dt, skin);
         return;
       }
+      if (slow && e.burning > 0) {
+        // The fire takes hold: his clothes burn on by themselves until it kills him or he rolls it out.
+        if (e.burnRolling === 0) e.burning = Math.max(e.burning, dt + BURN_TICK);
+        if (e.burnRollAt === 0) e.burnRollAt = chance(ROLL_CHANCE) ? this.w.now + rand(ROLL_AFTER[0], ROLL_AFTER[1]) : Infinity;
+        if (this.w.now >= e.burnRollAt && this.mayRoll(e)) this.rollOut(e);
+      }
       if (cooksThrough(e)) {
-        const { scale, bulk } = archetypeById(e.char.archetype).proportions;
-        const duration = wp ? PHOS_BURN_THROUGH_SECONDS : e.directBurn ? DIRECT_BURN_THROUGH_SECONDS : BURN_THROUGH_SECONDS * scale * scale * bulk;
+        const duration = this.burnThrough(e, wp, slow);
         e.burnCooked += Math.min(dt, e.burning) / duration;
         markBurnt(e, e.burnCooked, e.burnHeld);
         if (e.burnCooked >= 1) {
@@ -1015,7 +1077,9 @@ export class EnemyManager implements EnemySystem {
     const n = this.query(e.position, BURN_SPREAD_RADIUS, this.nearby);
     for (let i = 0; i < n; i++) {
       const o = this.nearby[i]! as Enemy;
-      if (o !== e && o.burning <= 0) {
+      // A man who has just rolled his own fire out (enemies/slowBurn.ts) is on the floor smothered, or stumbling off: a
+      // burning comrade brushing past does not light him again. A flame on him still does.
+      if (o !== e && o.burning <= 0 && !o.burnSurvivor) {
         o.burnKind = 'fire';
         if (DevFlags.fireRules) this.model.ignite(o, 2.5);
         else o.burning = 2.5;
@@ -1026,7 +1090,9 @@ export class EnemyManager implements EnemySystem {
     if (e.alive) {
       ctx.world?.objects?.fire?.addHeat(e.position, 1.4, 0.38, 'burning_enemy');
     }
-    if (!e.def.fireproof) this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', 3 + e.maxHealth * 0.03));
+    // The slow burn takes a little at a time (`SLOW_BURN_HEALTH` over the whole of it): the clock, not this, kills him.
+    const bite = slow ? slowBurnBite(e.maxHealth, BURN_TICK, this.burnThrough(e, false, true)) : 3 + e.maxHealth * 0.03;
+    if (!e.def.fireproof) this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', bite));
   }
 
   /**
@@ -1046,7 +1112,9 @@ export class EnemyManager implements EnemySystem {
     if (fire) {
       // The fire rules' share of him burnt through: how hard his corpse curls if he dies of it (a guest's copy has none,
       // and gore counts its own seconds alight instead).
-      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid);
+      // A slow burn says how long it takes, so a co-op guest's copy (no `burnCooked`) burns away at the host's pace.
+      const slow = slowBurns(e);
+      ctx.gore.alight!(e.char, e.def.fireproof, e.burnKind, e.burnCooked, e.uid, e.burnRate, slow ? this.burnThrough(e, false, true) : undefined);
     } else if (!e.burnEmitter) {
       // Fire as it was (`?fire=0`), and for a stand-in gore: one emitter, on the chest and not over the root, which a body
       // thrown by a blast leaves lying 1.2 m under the flames.
@@ -1054,7 +1122,7 @@ export class EnemyManager implements EnemySystem {
       e.burnEmitter = chest ? ctx.fx.attachEmitter(e.char.bones[B.chest]!, 'burning') : ctx.fx.attachEmitter(e.char.root, 'burning', _a.set(0, e.def.chest, 0));
     }
     if (!e.def.fireproof) {
-      e.charred = Math.min(1, e.charred + dt / CHAR_SECONDS);
+      e.charred = Math.min(1, e.charred + dt / (slowBurns(e) ? SLOW_CHAR_SECONDS : CHAR_SECONDS));
       skin.setBurn(e.charred);
     }
   }
@@ -1071,11 +1139,15 @@ export class EnemyManager implements EnemySystem {
     const anim = e.char.anim as unknown as { setPosture?(posture: string): void; posture?: { name?: string } };
     if (!anim.setPosture) return;
     const now = anim.posture?.name;
-    if (e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
+    if (DevFlags.boxer && e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
       // Caught by white phosphorus he claws at himself, on his feet and then on his knees (enemies/phosphorus.ts).
       const want = searedReacts(e) ? searedPosture(e) : 'burning';
       if (now !== want && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture(want);
-    } else if (now === 'burning' || now === 'seared' || now === 'searedKneel') anim.setPosture('stand');
+    } else if (e.alive && e.burnSurvivor && !e.downed) {
+      // Rolled it out and lived (enemies/slowBurn.ts): hunched over his burns, arms drawn in, whatever his orders say. It
+      // is also how a co-op guest knows him (the posture number crosses; `placeReplica`).
+      if (now !== 'scorched' && now !== 'downed' && now !== 'cuffed' && now !== 'bound' && now !== 'handsUp' && now !== 'kneel') anim.setPosture('scorched');
+    } else if (now === 'burning' || now === 'seared' || now === 'searedKneel' || now === 'scorched') anim.setPosture('stand');
   }
 
   /**
@@ -1113,6 +1185,8 @@ export class EnemyManager implements EnemySystem {
   private burnOut(e: Enemy): void {
     e.alight = false;
     e.burnRate = 1;
+    // Lit again, he may roll again.
+    e.burnRollAt = e.burnRolling = 0;
     e.burnEmitter?.stop();
     e.burnEmitter = null;
   }
@@ -1251,7 +1325,7 @@ export class EnemyManager implements EnemySystem {
     e.char.anim.setLocomotion(l);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
-    if (DevFlags.boxer && !isGuest(this.ctx)) this.burnPose(e);
+    if ((DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
     // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
     if (!e.physical) e.char.anim.update(dt, drawn);
     (e.char as unknown as Skin).setLod(drawn);
@@ -1305,19 +1379,32 @@ export class EnemyManager implements EnemySystem {
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const e = this.dying[i]!;
       e.dying -= dt;
-      if (e.dyingKind === 'crash') {
-        e.dying = this.updateCrash(e, dt) ? 0 : 1;
-      } else if (e.dyingKind === 'boss') {
-        e.boss!.dying(e, w, dt);
-        e.char.anim.update(dt, 0);
+      try {
+        if (e.dyingKind === 'crash') {
+          e.dying = this.updateCrash(e, dt) ? 0 : 1;
+        } else if (e.dyingKind === 'boss') {
+          e.boss!.dying(e, w, dt);
+          e.char.anim.update(dt, 0);
+        }
+      } catch (error) {
+        // A death that throws every frame would never reach its last act, and a boss's slow-mo would never end: go to it now.
+        e.dying = 0;
+        reportOnce(error, 'enemy-dying');
       }
       if (e.dying > 0) continue;
       // Off the list before the last act. Its blast reaches into other systems, and if one of them throws, a body
       // still on this list would replay the blast every frame and stop every enemy and the wave director with it.
       this.dying.splice(i, 1);
       this.recycle.push(e);
-      if (e.dyingKind === 'boss') e.boss!.finish(e, w);
-      else if (e.dyingKind === 'crash') this.crashImpact(e);
+      try {
+        if (e.dyingKind === 'boss') e.boss!.finish(e, w);
+        else if (e.dyingKind === 'crash') this.crashImpact(e);
+      } catch (error) {
+        reportOnce(error, 'enemy-death');
+      }
+      // A boss's death slow-mo lasts while a boss is dying and no longer, whatever its last act managed (its own `finish`
+      // ends it first thing). Popping what was never pushed (a kill by TIAMAT) does nothing.
+      if (e.dyingKind === 'boss' && !this.bossDying) ctx.time.popScale('bossDeath');
     }
   }
 
@@ -1439,8 +1526,24 @@ export class EnemyManager implements EnemySystem {
    * Fire, frost and the live bolt, from anything of the player's: the same write a weapon used to make itself. On a co-op guest
    * the enemy is a copy, so the host is told too (net/world/claims.ts `status`) and does this for real.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void {
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt' | 'daze', seconds: number, burnMode?: BurnMode): void {
     const e = enemy as Enemy;
+    if (kind === 'daze') {
+      // Concussed: a soldier's own concussion (wounds: no orders, aim down, stumbling, no shooting), the daze sway on the body,
+      // and a stagger. Bosses and machines shrug it off. A guest's copy only sways; the host does the rest.
+      if (!e.alive || e.isBoss || e.def.machine) return;
+      e.char.anim.daze?.(seconds);
+      if (!isGuest(this.ctx)) {
+        const s = soldierOf(e);
+        if (s) {
+          s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, this.w.now + seconds);
+          s.hasOrder = false;
+        }
+        this.model.stagger(e, Math.min(seconds, 1.6));
+      }
+      this.ctx.coop?.world?.status?.(enemy, 'daze', seconds);
+      return;
+    }
     if (kind === 'burn') {
       if (!e.alive) return;
       // What he burns with, for its sound: sticky or direct fire is napalm, and white phosphorus (which says so itself,
@@ -1555,6 +1658,8 @@ export class EnemyManager implements EnemySystem {
    */
   placeReplica(enemy: Enemy, dt: number, posture: string, view?: ReplicaView): void {
     if (view) this.replicaStatus(enemy, dt, view);
+    // The host's burn survivor (enemies/slowBurn.ts) stands in his own posture: this page knows him by it, for his sobbing.
+    if (posture === 'scorched' && !enemy.burnSurvivor) enemy.burnSurvivor = enemy.burnt = true;
     // The reactions this page's gore started on it from a hit (lane "gore"): its shock fades as the host's does, a fall it
     // staggered into comes due, and what its hits pushed it by is dropped, because the host's position is where it stands.
     // (Its own ragdoll, once it is down, is replicas.ts's to wait out.)
@@ -1889,7 +1994,7 @@ export class EnemyManager implements EnemySystem {
 
   /** Puts an enemy with a death still playing on the dying list. Called by the damage model. */
   holdForDeath(e: Enemy): void {
-    this.dying.push(e);
+    if (!this.dying.includes(e)) this.dying.push(e);
   }
 
   private flushRecycle(): void {

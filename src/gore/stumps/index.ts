@@ -193,6 +193,16 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   bailiffHeavy: { scale: 1.08, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x1a1b1e, headColor: 0x181718, rise: 0.04 },
   civilian: { scale: 0.98, neck: [0.074, 0.076], head: [0.086, 0.221, 0.104], neckColor: 0x8a6a58, headColor: 0x795b4a },
   press: { scale: 1, neck: [0.062, 0.064], head: [0.086, 0.220, 0.104], neckColor: 0x373f4c, headColor: 0x614b41 },
+  // The seven that came with the Sump and the Bile Spitter, measured as the rest were and held inside the cast's range (a
+  // neck 0.8 to 1.35 and a head 0.9 to 1.15 of the unit's, so a stump's warp stays plain). The Bloater has no neck of its own
+  // to read (its head sits on its shoulders), so it takes the Brute's; its colours, and the Lurker's pale ones, may want a nudge.
+  spitter: { scale: 0.98, neck: [0.090, 0.092], head: [0.098, 0.211, 0.110], neckColor: 0x7d6839, headColor: 0x614b49 },
+  butcher: { scale: 1.19, neck: [0.085, 0.087], head: [0.097, 0.205, 0.100], neckColor: 0xbe7d7a, headColor: 0x606768 },
+  bloater: { scale: 1.05, neck: [0.088, 0.090], head: [0.090, 0.198, 0.100], neckColor: 0xbdc5c2, headColor: 0xbdc5c2 },
+  clone_haywire: { scale: 1, neck: [0.090, 0.092], head: [0.104, 0.225, 0.120], neckColor: 0x877d7d, headColor: 0x5b6063 },
+  howler: { scale: 1.05, neck: [0.090, 0.092], head: [0.093, 0.203, 0.101], neckColor: 0xaab7b5, headColor: 0x64686e },
+  lurker: { scale: 1.15, neck: [0.060, 0.062], head: [0.086, 0.213, 0.109], neckColor: 0xe6e9df, headColor: 0xe2e5db },
+  turned_bailiff: { scale: 1.04, neck: [0.070, 0.072], head: [0.104, 0.229, 0.115], neckColor: 0x7b7e7e, headColor: 0x474947 },
 };
 
 /** The fit for an archetype. One with no entry gets the Trooper's proportions at `scale`. */

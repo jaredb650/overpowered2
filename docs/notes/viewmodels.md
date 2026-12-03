@@ -525,3 +525,46 @@ both barrels simultaneously without overlapping stackable slots:
   gas-bypass pressure manifold (`boosterGauge` slit + steel bypass pipe) readable in first-person view.
 
 
+
+## The Mattock (`models/mattock.ts`, 2026-12-02)
+
+The giga pump shotgun, built bulkier than the pump in every direction (barrel outer radius 0.022 against 0.0145, a tube of 0.0185
+nearly as fat, a receiver 0.061 wide and 0.114 tall). Parts and their finishes: parkerized slab receiver with brushed-steel side
+plates (`PLATE`), two milled windows on the left and a small one low on the right showing the magazine's shells, an ejection port
+on the right with the bolt (steel, serrated) behind it riding with the forend; barrel (`F.barrel`) with seven breech fins
+(`barrelBlack`), chamfered crown and big black bore; band with hex bolts and a sling loop; tall front post on a ramp (glow
+`sight`, bead radius 0.0026) and a two-ear notch rear sight (`irons: 'rearSight'`; built as two convex ears because a concave
+prism outline's cap filled the notch and hid the post); ten-rib stippled forend (`forendStd`) on twin action bars; stippled pistol
+grip (its own part, `pistolGrip`, carrying the firing hand's `gripR` socket); the base **rod stock** (`rodStock`, the owner's
+reference photo, configuration 2): a mount block behind the grip, one straight 11.6 mm lathe rod running back nearly level
+(2.4 degrees down, `ROD_FROM` to `ROD_TO`), a flange, and a tall thick crescent rubber butt pad (0.18 m, convex toward the gun,
+concave at the shoulder) with a steel insert. The walnut stock (configurations 1 and 3) is a classic stock with its own
+checkered wrist and a ventilated pad; it hides `rodStock` and `pistolGrip` and moves `pistolGrip` (hidden, so only the hand
+socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
+
+- **Shells** (`shell23`): solid brass (`BRASS`: 0xb8904c, metal 1, rough 0.36), rim, extractor groove, copper primer, a card at
+  the mouth; a load wears a coloured band and card (`MARK`: slug steel, rubber blue, dragon red, flechette white, flash yellow,
+  buckshot plain). The window shells are one part a load (`window_<load>`, the ammo mods' `ModLook`s swap them, so the shop shows
+  the load), the shell in the hand one part a load (`shell_<load>`, the clip picks it by `a.mods`).
+- **Barrels** (2026-12-02): one builder (`barrelRun`: lathe, breech fins, its own crown part, front post) makes three lengths:
+  plain `baseBarrel` to z -0.75 (0.56 m out of the receiver), `sawn` to -0.668 (0.48 m, the first build's length, with the
+  standard tube and band), `longBarrel` to -1.07 (0.88 m) with a mid ring and a short `longChoke` sleeve at the tip. Muzzle
+  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake). The brake hides `crown`, `sawnCrown`, `longCrown`
+  and `longChoke`, and the sawn-off and long barrels move it by their muzzle's offset from the plain one. Each barrel's
+  ModLook carries its own sight picture (post at its muzzle + 0.04; the long's at -0.985, behind the choke) and its own
+  `relief` (the eye to the post: 0.9 plain, 0.82 sawn-off, 1.18 long), so the eye stays 0.147 m behind the notch on every barrel;
+  with one `relief` for all three, the long barrel put the eye in front of the notch.
+- **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
+  with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
+  sawn-off); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
+  picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
+  band's flanks.
+- **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
+  0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
+  the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the
+  owner's recording lands its clunk; from empty the rack runs on `EMPTY_RACK` (back 0.2 s, home 0.45 s into the 0.6 s).
+- **Hands:** `gripR` on the pistol grip; `pumpL` on the forend's near flank, forward of its middle (`[-0.016, -0.033, -0.04]`), so
+  the hand shows round the deep forend at the hip.
+- **Heat:** `heatPerShot` 0.05 (times the 1.8 recoil: about the pump's 0.09 a shot). 0.14 turned the whole barrel red in one shot.
+- **Sandbox:** `?sandbox=viewmodels&view=inspect` now dresses the model as it rests (its clip at rest, only `&mods=a,b` fitted;
+  `&raw=1` shows every part at once as before), so a stray mod part or a hand's shell no longer shows on a bare gun.

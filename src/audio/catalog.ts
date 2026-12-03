@@ -771,6 +771,15 @@ const gunShots: SoundDef[] = [
   shot('pump_shotgun_suppressed_shot', 'guns/pump_shotgun_suppressed_shot.mp3', 'gun', 0.31, 0.259, { send: 0.1 }),
   // The Billhook SPAS-12 (owner, 2026-11-23): heavy semi-auto 12-gauge boom right beside the pump shotgun.
   shot('billhook_shot', 'guns/billhook_shot.mp3', 'gun', 0.41, 0.376, { send: 0.2 }),
+  // The Mattock (owner, 2026-12-02; docs/proposals/mattock.md): the owner's KS-23 recordings. The shot (`ks23ImprovedShot.wav`)
+  // is saturated a little so its body is as dense as the pump's; at 0.42 it is heard level with the pump through the mixer
+  // (owner: 0.72 was "almost too loud"; the crunch carries it). It ducks the music harder. The rack strokes sit a fifth over
+  // the pump's as heard (its `pump_rack_*` play at 0.24, SAMPLE_TRIM included, on files of 0.337 and 0.326: 0.081 and 0.078
+  // heard), and the shell a step over the pump's shell (0.115). `loud` is each file's measured loudness (analyze.ts `loudness`).
+  shot('mattock_shot', 'guns/mattock_shot.mp3', 'gunHeavy', 0.42, 0.4755, { send: 0.3, duck: [0.3, 0.45] }),
+  shot('mattock_rack_back', 'guns/mattock_rack_back.mp3', 'foley', 0.097, 0.2428),
+  shot('mattock_rack_forward', 'guns/mattock_rack_forward.mp3', 'foley', 0.094, 0.2486),
+  shot('mattock_shell_in', 'guns/mattock_shell_in.mp3', 'foley', 0.125, 0.1768, { pitchJitter: 0.04 }),
   shot('hmg_shot', 'guns/hmg_shot.mp3', 'gun', 0.39, 0.25, { send: 0.3 }),
   shot('revolver_shot', 'guns/revolver_shot.mp3', 'gunHeavy', 0.41, 0.254),
   // The Deuce's barrel (the owner's newer shot, 2026-11-17). Both barrels at once is this played twice, a hair apart.
@@ -829,10 +838,24 @@ function burnVoice(id: string, count: number, loud: number, level: number, fallb
   return { ...MIX.voice, ...BURN_VOICE, ...over, critical: false, volume: level / (loud * trimFor(loud)), id, kind: 'sample', loop: false, fallback, files };
 }
 
-/** Screams cap themselves too (burnVoices.ts holds them to the nearest three): one family, so nothing else stacks on them. */
+/**
+ * Screams cap themselves too (burnVoices.ts holds them to the nearest three): one family, so nothing else stacks on them.
+ * Full level out to 20 m and heard to 90 (2026-12-02, the owner: screams quieter than the men's talk): a man's lines are
+ * full out to 14 m and fall only to 0.42 at 65 m (ui/hud/voices.ts), so a scream that faded from 6 m was 8 dB under his
+ * talk at 10 m. Now a scream is 3 to 4.5 dB over his talk out to 25 m, about level with it at 40 m (`BURN_OVER_CHATTER`).
+ */
 const BURN_VOICE: Partial<MixProfile> = {
-  priority: 5, maxVoices: 3, perFrame: 1, family: 'burnVoice', familyMax: 4, near: 6, far: 75, send: 0.13, pitchJitter: 0.03,
+  priority: 5, maxVoices: 3, perFrame: 1, family: 'burnVoice', familyMax: 4, near: 20, far: 90, send: 0.13, pitchJitter: 0.03,
 };
+/**
+ * What a soldier's spoken line measures (the loudest 50 ms, `analyze.ts loudness`): the median of 135 of the garrison's
+ * chatter takes, 0.238 (0.208 to 0.289 from the tenth to the ninetieth), times the chatter voices' own lift (`VOICE_GAIN`
+ * 1.35 in ui/hud/voices.ts), on the same master and sfx levels. A burn scream's level sits `BURN_OVER_CHATTER` dB over it.
+ */
+export const CHATTER_LEVEL = 0.238 * 1.35;
+export const BURN_OVER_CHATTER = 3.8;
+/** Where each burn voice lands by that measure (the loudest 50 ms; `vox_dying_human` is 0.22). */
+export const BURN_LEVEL = { burn_scream: 0.5, burn_moan: 0.455, burn_death: 0.545, burn_sob: 0.3 } as const;
 const BURN_LOOP: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2, send: 0.16, fadeIn: 0.6, fadeOut: 0.8 };
 
 export const burnSamples: SoundDef[] = [
@@ -846,13 +869,15 @@ export const burnSamples: SoundDef[] = [
   // Burning flesh: burning_flesh_3 and _4 (2.6 and 2.5 s), the first listed twice for the three a pack lists. Round every body
   // alight or smouldering. Replaces the synth `flame_burn_loop` on burning men.
   burnLoop('flesh_burning_loop', ['flesh_burning_loop_1.mp3', 'flesh_burning_loop_2.mp3', 'flesh_burning_loop_1.mp3'], 0.1019, 0.058, 0.035, 'flame_burn_loop', { ...BURN_LOOP, near: 3, far: 30 }),
-  // On fire: screaming_on_fire_1-3 (6.4 to 6.8 s) and sad_screams_moaning_1-4 (2.8 s).
-  burnVoice('burn_scream', 3, 0.2713, 0.22, 'vox_scream', {}),
-  burnVoice('burn_moan', 4, 0.2792, 0.2, 'vox_scream', {}),
+  // On fire: screaming_on_fire_1-3 (6.4 to 6.8 s) and sad_screams_moaning_1-4 (2.8 s). Levels were 0.22, 0.2 and 0.24
+  // (7.1 dB lower) until 2026-12-02; the three keep their order.
+  burnVoice('burn_scream', 3, 0.2713, BURN_LEVEL.burn_scream, 'vox_scream', {}),
+  burnVoice('burn_moan', 4, 0.2792, BURN_LEVEL.burn_moan, 'vox_scream', {}),
   // Burnt through and dying, and a burning man's death: screaming_gurgling_dying_2-4 (4.4 to 4.8 s).
-  burnVoice('burn_death', 3, 0.2653, 0.24, 'vox_scream', {}),
-  // Burnt, alive and out of the fight: sobbing_dying_1, 1b, 2, 3, 3b, 4 and gurgling_dying_1, 3 (3.7 to 4.8 s).
-  burnVoice('burn_sob', 8, 0.2521, 0.14, 'vox_choke', { near: 4, far: 45 }),
+  burnVoice('burn_death', 3, 0.2653, BURN_LEVEL.burn_death, 'vox_scream', {}),
+  // Burnt, alive and out of the fight: sobbing_dying_1, 1b, 2, 3, 3b, 4 and gurgling_dying_1, 3 (3.7 to 4.8 s). Was 0.14
+  // from 4 m to 45: a burn survivor's sobbing is about as loud as the men's talk close up (enemies/slowBurn.ts).
+  burnVoice('burn_sob', 8, 0.2521, BURN_LEVEL.burn_sob, 'vox_choke', { near: 10, far: 60 }),
 ];
 
 /**

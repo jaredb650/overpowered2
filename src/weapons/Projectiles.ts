@@ -28,8 +28,9 @@ import {
   stepLodgedFuse, type QuiverState,
 } from './quiverRounds';
 import { isGuest } from '../core/coop';
+import { ArcStormPool } from './lanceArcStorm';
 import { ImplosionPool } from './lanceImplosion';
-import { LANCE_MODS } from './lanceMods';
+import { LANCE_MODS, type LanceComboVariant } from './lanceMods';
 
 const MAX_PROJECTILES = 256;
 /** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
@@ -217,6 +218,10 @@ export interface Projectile {
   lanceMod: 'arc' | 'implosion' | null;
   /** Seconds until next Arc Ball zap tick. */
   arcClock: number;
+  /** Previous frame position for swept Lance Beam × Plasma Ball combo checks. */
+  prevPosition: THREE.Vector3;
+  /** Internal: sticky combo scatter sub-charges skip Beam × Ball re-triggering. */
+  noCombo: boolean;
   /** Rocket tandem warhead (`rocketTandem`): precursor strips riot shields & armour plates before main charge. */
   tandem: boolean;
   tandemFired: boolean;
@@ -247,7 +252,7 @@ function createProjectile(): Projectile {
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
-    lanceMod: null, arcClock: 0,
+    lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
     tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
     tripwire: false, tripArmed: false, tripEnd: new THREE.Vector3(), tripDir: new THREE.Vector3(), tripLen: 0,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
@@ -293,6 +298,8 @@ export class Projectiles {
   private readonly shotResult = { projectile: null as unknown as Projectile, at: 0 };
   private readonly ahead: [number, number] = [Infinity, 0];
   private readonly wallHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+  /** The rocket fuse's look ahead (`solidAhead`): its own, so it never overwrites `wallHit` mid-step. */
+  private readonly aheadHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
   private readonly steerTargets: import('../core/gameplay').VehicleRadarTarget[] = [];
   private readonly blastSpec = {
     radius: 0, damage: 0, kind: 'rocket' as ExplosionKind, source: '', team: 'player' as Team,
@@ -306,12 +313,14 @@ export class Projectiles {
   readonly wp: WpCloud;
   readonly acid: AcidPuddleSystem;
   readonly implosions: ImplosionPool;
+  readonly arcStorms: ArcStormPool;
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {
     this.visuals = new ProjectileVisuals(ctx);
     this.wp = new WpCloud(ctx);
     this.acid = new AcidPuddleSystem(ctx);
     this.implosions = new ImplosionPool(ctx);
+    this.arcStorms = new ArcStormPool(ctx);
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.free.push(createProjectile());
     }
@@ -341,6 +350,7 @@ export class Projectiles {
     this.wp.reset();
     this.acid.reset();
     this.implosions.clear();
+    this.arcStorms.clear();
     this.visuals.clear();
   }
 
@@ -462,8 +472,11 @@ export class Projectiles {
     p.sticky = spec.sticky ?? false;
     p.vehicleSticky = false;
     p.popPending = false;
-    p.lanceMod = spec.lanceMod ?? null;
+    // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
+    p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null;
     p.arcClock = 0;
+    p.prevPosition.copy(spec.origin);
+    p.noCombo = spec.noCombo === true;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
     p.hold.clear();
@@ -512,6 +525,7 @@ export class Projectiles {
     p.sticky = false;
     p.lanceMod = null;
     p.arcClock = 0;
+    p.noCombo = false;
     p.airburstDist = 0;
     p.traveled = 0;
     p.wp = false;
@@ -541,6 +555,7 @@ export class Projectiles {
     this.wp.update(dt);
     this.acid.update(dt);
     this.implosions.update(dt, this.combat);
+    this.arcStorms.update(dt, this.combat);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -549,6 +564,7 @@ export class Projectiles {
         continue;
       }
       p.life -= dt;
+      p.prevPosition.copy(p.position);
       // A friend's round (co-op): everything it does this step is for the eye and the ear only.
       const watched = p.cosmetic;
       if (watched) this.combat.watching++;
@@ -660,7 +676,7 @@ export class Projectiles {
     }
     if (len <= 0) return;
 
-    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild)) return;
+    if (p.quiver.active && preStepQuiver(c, this.combat, p, dir, len, this.spawnChild, this.live)) return;
     if (p.flak && this.flakFuze(p, dir, len)) return;
     if (p.aerialCluster && p.age >= 0.08 && this.aerialClusterFuze(p, dt)) return;
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;
@@ -702,7 +718,7 @@ export class Projectiles {
     if (limit > 0) {
       if (p.team === 'player') {
         // A stake that punched through stops short for this frame, so the next enemy on the line still gets swept.
-        if (this.sweepEnemies(p, dir, limit)) return;
+        if (this.sweepEnemies(p, dir, limit, wall !== null)) return;
         if (p.kind === 'stake' && !p.cosmetic) this.sweepCorpses(p, dir, limit);
       } else if (this.shieldStop(p, dir, limit) || this.sweepPlayer(p, dir, limit)) {
         return;
@@ -921,7 +937,7 @@ export class Projectiles {
     return false;
   }
 
-  private sweepEnemies(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
+  private sweepEnemies(p: Projectile, dir: THREE.Vector3, limit: number, hasWall = false): boolean {
     const c = this.ctx;
     if (p.budget.left > 0 && p.kind !== 'stake' && p.kind !== 'rocket') return this.sweepThrough(p, dir, limit);
     const isRocket = p.kind === 'rocket';
@@ -957,7 +973,10 @@ export class Projectiles {
       }
       if (isRocket) return false;
     }
+    // When a non-Quiver rocket is hitting (or about to hit) a solid wall or vehicle right ahead, let `hitWorld`
+    // resolve the direct impact (tank hull, bunker wall) instead of letting a nearby gunner/enemy hijack it via proximity fuse.
     if (!isRocket || p.tripwire) return false;
+    if (!p.quiver.active && (hasWall || this.solidAhead(p.position, dir, limit + PROXIMITY + 1))) return false;
     const end = this.end.copy(p.position).addScaledVector(dir, limit);
     const n = c.enemies.query(end, PROXIMITY + 1, this.nearby) || 0;
     // A guided missile's fuse is for its own mark: it may pass close by others on the way, and only a body square in its
@@ -983,9 +1002,17 @@ export class Projectiles {
     return false;
   }
 
+  /** Whether a wall or a vehicle's hull lies within `reach` along `dir` (no allocation: the rocket fuse asks every frame). */
+  private solidAhead(from: THREE.Vector3, dir: THREE.Vector3, reach: number): boolean {
+    const physics = this.ctx.physics;
+    return typeof physics.raycastInto === 'function'
+      ? physics.raycastInto(from, dir, reach, CG.World, this.aheadHit)
+      : physics.raycast(from, dir, reach, CG.World) !== null;
+  }
+
   private strikeDirect(
     p: Projectile, enemy: EnemyInstance, point: THREE.Vector3, normal: THREE.Vector3, dir: THREE.Vector3,
-    bone: number | undefined, region: GoreRegion | undefined, surface?: SurfaceImpact,
+    bone: number | undefined, region: GoreRegion | undefined, surface?: SurfaceImpact, forceCharge = false,
   ): DamageResult {
     const combat = this.combat;
     // Only rockets are area damage on contact. A shell or stake to the head has to read as a headshot.
@@ -997,8 +1024,10 @@ export class Projectiles {
     o.killStop = p.killStop;
     o.charge = p.explosive && !p.sticky ? SHAPED_CHARGE[p.blastKind] : undefined;
     o.pierces = p.armorPiercing;
-    o.bossDamage = p.bossDamage;
-    return combat.strike(enemy, point, normal, dir, bone, region, p.damage, o, surface);
+    // Tandem precursor just stripped the target's plates/shield: preserve the shaped-charge direct multiplier on the main warhead.
+    const chargeMult = forceCharge && o.charge ? o.charge.direct : 1;
+    o.bossDamage = p.bossDamage !== undefined ? p.bossDamage * chargeMult : undefined;
+    return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
   }
 
   private hitEnemy(
@@ -1013,8 +1042,9 @@ export class Projectiles {
     }
     if (p.quiver.active && onQuiverEnemyHit(this.ctx, this.combat, p, enemy, point, normal, dir, bone, region, this.live)) return;
     // Tandem warhead: fire the small precursor charge first to shatter riot shields and strip armour plates before the main charge lands.
+    const wasArmoured = enemy.armor > 0;
     if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, point, dir, enemy);
-    const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region, surface);
+    const res = this.strikeDirect(p, enemy, point, normal, dir, bone, region, surface, p.tandem && wasArmoured && enemy.armor === 0);
 
     if (p.kind === 'stake') {
       if (p.fuse > 0) {
@@ -1212,6 +1242,12 @@ export class Projectiles {
     const c = this.ctx;
     p.position.copy(wall.point);
     if (p.tripwire) {
+      // A direct hit on a vehicle detonates on the hull instead of planting a floating tripwire.
+      if (p.team === 'player' && !p.cosmetic && c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, p.source)) {
+        this.explode(p, wall.normal);
+        p.live = false;
+        return;
+      }
       this.stickTripwire(p, wall.point, wall.normal);
       return;
     }
@@ -1220,7 +1256,15 @@ export class Projectiles {
       return;
     }
     if (p.quiver.active && onQuiverWorldHit(c, this.combat, p, wall, this.dir, this.live)) return;
-    if (p.bunker && !p.bunkerBreached && this.bunkerBreach(p, wall)) return;
+    if (p.bunker && !p.bunkerBreached) {
+      // Vehicles are targets, not walls to burrow past.
+      if (p.team === 'player' && !p.cosmetic && c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, p.source)) {
+        this.explode(p, wall.normal);
+        p.live = false;
+        return;
+      }
+      if (this.bunkerBreach(p, wall)) return;
+    }
     // A stake's business with a wall is to stay in it.
     if (p.budget.left > 0 && p.kind !== 'stake' && this.goThrough(p, wall)) return;
     switch (p.kind) {
@@ -1237,7 +1281,9 @@ export class Projectiles {
         break;
       default:
         if (p.explosive) {
-          if (p.team === 'player' && !p.cosmetic) c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, p.source);
+          if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, wall.point, this.dir, null);
+          const src = p.tandem ? 'rocket_tandem' : p.source;
+          if (p.team === 'player' && !p.cosmetic) c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, src);
           this.explode(p, wall.normal);
         }
     }
@@ -1961,6 +2007,20 @@ export class Projectiles {
       else d.set(0, -1, 0);
       this.tandemPrecursor(p, p.position, d, null);
     }
+    // Mirrored Sticky Cluster Shatter sub-orb on a co-op guest: draw & sound its cosmetic plasmaBurst locally (zero damage, zero wire).
+    if (p.cosmetic && p.noCombo && p.kind === 'plasma') {
+      const c = this.ctx;
+      const at = this.v.copy(p.position);
+      if (normal) at.addScaledVector(normal, 0.15);
+      const def = EXPLOSIONS[p.blastKind];
+      c.fx.explosion(at, { radius: p.blastRadius, kind: p.blastKind, scale: p.blastScale, normal });
+      for (let i = 0; i < def.sounds.length; i++) {
+        const s = def.sounds[i]!;
+        c.audio.play(s.id, { position: at, volume: s.volume ?? 1, pitch: s.pitch ?? 1, pitchJitter: s.pitchJitter });
+      }
+      c.physics.radialImpulse?.(at, p.blastRadius * 1.35, def.impulse * p.blastRadius);
+      return;
+    }
     // A friend's flak, cluster, WP, napalm, or Lance implosion round bursts for the eye and the ear (stepped under `Combat.watching`).
     if (p.cosmetic && !p.flak && !p.cluster && !p.aerialCluster && !p.wp && !p.napalm && p.lanceMod !== 'implosion') return;
     if (p.lanceMod === 'implosion') {
@@ -2306,25 +2366,50 @@ export class Projectiles {
    * beam segment `[origin, origin + dir * reach]`, writes its position into `outAt`, retires it and returns true.
    * Matches both local balls and co-op teammates' copies so the host can detonate either.
    */
-  comboPlasma(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, radius: number, outAt: THREE.Vector3): boolean {
+  comboPlasma(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    reach: number,
+    radius: number,
+    outAt: THREE.Vector3,
+    outInfo?: { variant: LanceComboVariant },
+  ): boolean {
     let bestIdx = -1;
     let bestT = reach;
     const r2 = radius * radius;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.resting) continue;
-      const to = this.w.subVectors(p.position, origin);
-      const t = to.dot(dir);
-      if (t < 0 || t > bestT) continue;
-      const d2 = to.lengthSq() - t * t;
-      if (d2 <= r2) {
+      if (!p.live || p.kind !== 'plasma' || p.team !== 'player' || p.noCombo) continue;
+      // Flying balls and latched Sticky Plasma balls are both valid combo targets.
+      if (p.resting && !p.sticky) continue;
+      // Check current position, previous frame position, and midpoint so fast 80 m/s balls never tunnel past a beam.
+      let matched = false;
+      let matchT = bestT;
+      for (let sample = 0; sample < 3; sample++) {
+        if (sample === 0) this.v.copy(p.position);
+        else if (sample === 1) this.v.copy(p.prevPosition);
+        else this.v.lerpVectors(p.prevPosition, p.position, 0.5);
+        const to = this.w.subVectors(this.v, origin);
+        const t = to.dot(dir);
+        if (t < -0.5 || t > matchT) continue;
+        const clampedT = Math.max(0, t);
+        const d2 = to.lengthSq() - clampedT * clampedT;
+        if (d2 <= r2) {
+          matched = true;
+          matchT = clampedT;
+        }
+      }
+      if (matched) {
         bestIdx = i;
-        bestT = t;
+        bestT = matchT;
       }
     }
     if (bestIdx < 0) return false;
     const hit = this.live[bestIdx]!;
     outAt.copy(hit.position);
+    if (outInfo) {
+      outInfo.variant = hit.lanceMod === 'arc' ? 'arc' : hit.lanceMod === 'implosion' ? 'implosion' : hit.sticky ? 'sticky' : 'plain';
+    }
     hit.live = false;
     this.retire(bestIdx);
     return true;

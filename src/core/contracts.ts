@@ -103,7 +103,11 @@ export interface DamageInfo {
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
-export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon';
+/**
+ * `rubber` is the Mattock's rubber bullet (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
+ * shell: no damage, a burst where it lands that dazes every man near it.
+ */
+export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash';
 
 export interface RayHit {
   point: THREE.Vector3;
@@ -411,6 +415,11 @@ export interface CharacterInstance {
   addWound(boneIndex: number, worldPoint: THREE.Vector3, radius: number): void;
   /** Damages the body itself. Near wounds merge into one bigger wound. Survives into ragdolls, corpses and limbs. */
   wound(hit: WoundHit): void;
+  /**
+   * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
+   * along the round's path `dir` (world), and falls back within a fifth of a second of world time. Cosmetic only.
+   */
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
   isFractured(boneIndex: number): boolean;
@@ -678,7 +687,7 @@ export interface GoreSystem extends GameSystem {
    * `cooked` is the fire rules' share of the living body burnt through, which sets how hard its corpse curls. `seed` (the
    * enemy's uid) places a white phosphorus burn's specks, the same on every screen (gore/phosphorus.ts).
    */
-  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number): void;
+  alight?(char: CharacterInstance, fireproof?: boolean, kind?: BurnKind, cooked?: number, seed?: number, rate?: number, through?: number): void;
   burnOn?(char: CharacterInstance, fireproof?: boolean): void;
   /**
    * Starts or upgrades a 3-tier Overgrowth-style bleeding wound on a flesh humanoid (humans and husks; never machines):
@@ -725,9 +734,9 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
-export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
+export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
 export type SlashKind = 'light' | 'heavy' | 'sweep' | 'finisher' | 'wave';

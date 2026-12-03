@@ -44,7 +44,9 @@ export type WeaponId =
   // the Bellows (key 7; its id is the old microwave gun's), and harpoon cannon (key 0).
   | 'billhook' | 'bodkin' | 'autoclave' | 'gaff'
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
-  | 'shear';
+  | 'shear'
+  // The giga pump shotgun (KS-23 inspired) on key 2, after the Billhook: four fat shells, a slow pump, bodies thrown hard up close.
+  | 'mattock';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -100,6 +102,12 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
+  // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
+  // sawn-off and choked long barrels, extended tube, muzzle brake, greased pump, walnut stock, ribbed and slick forends, and
+  // the shared light, laser sight and reflex sight.
+  | 'mattockSlug' | 'mattockRubber' | 'mattockDragon' | 'mattockFlechette' | 'mattockFlash' | 'mattockSawn' | 'mattockLong'
+  | 'mattockTube' | 'mattockBrake' | 'mattockGrease' | 'mattockWalnut' | 'mattockRibbed' | 'mattockSlick'
+  | 'mattockLight' | 'mattockLam' | 'mattockDot'
   // Bodkin mods: 4x optic, extended mag, 5-round burst, full-auto conversion, tungsten darts, 20mm OICW airburst launcher.
   | 'bodkinAcog' | 'bodkinMag' | 'bodkinBurst5' | 'bodkinAuto' | 'bodkinTungsten' | 'bodkinOicw'
   // Shear mods: 3-round hyperburst, overdrive sear, 60-rd casket mag, long/short barrel, suppressor, figure-8 brake, optics, ammo.
@@ -119,7 +127,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
 export type Team = 'player' | 'enemy';
 
 /** Which of a gun's shots a `weapon:fired` was, when it is not its row's one ordinary round. */
-export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'hose' | 'swing' | 'punt' | 'grab';
+export type FireKind = 'gun' | 'rail' | 'beam' | 'overbeam' | 'ball' | 'giant' | 'overgiant' | 'hose' | 'swing' | 'punt' | 'grab';
 
 /**
  * What a shot adds for the other players' screens in co-op, where weapons/watch.ts draws it from the shooter's body: which
@@ -700,6 +708,8 @@ export interface ProjectileSpec {
   sticky?: boolean;
   /** Lance plasma ball mod: 'arc' zaps nearby enemies in flight; 'implosion' opens a gravity vortex on impact. */
   lanceMod?: 'arc' | 'implosion';
+  /** Internal: Sticky combo scatter sub-charges do not recursively re-trigger Beam × Ball combos. */
+  noCombo?: boolean;
   /** Modeled aerial gravity bomb (Mk-82 / Mk-84 HE or BLU-27 napalm canister) with positional falling whistle. */
   bomb?: boolean;
   /** Incendiary BLU-27 napalm warhead: spreads a wide carpet of persistent burning napalm patches on impact. */
@@ -914,7 +924,7 @@ export interface VehicleRadarTarget {
 /** Enemy vehicles, for whatever resolves a hit. A collider that is not a live vehicle's answers false, and the caller carries on as for any wall. */
 export interface VehicleTargets {
   /** Anything with no blast behind it. */
-  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string): boolean;
+  shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet?: boolean): boolean;
   /** A rocket or a shell landing on it. Its blast then comes through `blast` like anyone else's. */
   direct(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, kind: ExplosionKind, source: string): boolean;
   /** Returns how many were caught. */
@@ -961,9 +971,9 @@ export interface EnemySystem extends GameSystem {
   knockdown?(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean;
   /**
    * The one place a weapon, call-in or perk sets an enemy alight (`burn`: at least `seconds` more), freezes it (`freeze`: for
-   * `seconds`) or leaves a live bolt in it (`bolt`: its fuse). A co-op guest's goes to the host as a claim.
+   * `seconds`), leaves a live bolt in it (`bolt`: its fuse) or concusses it (`daze`: the Mattock's rubber round and flash shell). A co-op guest's goes to the host as a claim.
    */
-  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number, burnMode?: BurnMode): void;
+  afflict(enemy: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt' | 'daze', seconds: number, burnMode?: BurnMode): void;
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;

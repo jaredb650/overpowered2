@@ -114,7 +114,8 @@ class Dummies implements EnemySystem {
     }
     return list.sort((a, b) => a.distance - b.distance).slice(0, limit);
   }
-  afflict(e: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt', seconds: number): void {
+  afflict(e: EnemyInstance, kind: 'burn' | 'freeze' | 'bolt' | 'daze', seconds: number): void {
+    if (kind === 'daze') return;
     if (kind === 'burn') e.burning = Math.max(e.burning, seconds);
     else if (kind === 'freeze') e.frozen = seconds;
     else e.bolted = this.now() + seconds;

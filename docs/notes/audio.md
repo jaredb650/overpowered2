@@ -455,6 +455,24 @@ borrowed pitched `pump_shotgun_shot` on the semi-auto SPAS-12. Source was a 2 s 
 averaged to mono at 44.1 kHz, 104 ms lead-in cut, scaled -2.85 dB to avoid MP3 overshoot, faded out from 1.15 s to 1.45 s,
 peak at -0.3 dB (0 clipped), 160 kbit/s, measured loudness 0.376, on the `gun` mix at 0.234 on the ladder (`send` 0.2).
 
+**The Mattock's four** (2026-12-02, the owner's KS-23 recordings, copied from the attachments; `docs/proposals/mattock.md`
+section 5 and 7): `mattock_shot` (round 4, the owner's `ks23ImprovedShot.wav`: a real 44.1 kHz stereo WAV, 1.51 s, peaking at 0 dB;
+averaged to mono, 4 ms lead-in cut, faded 1.146 to 1.416 s over its hard cut at 1.43 s, then a tanh soft-clip with 8 dB of drive
+and back to a -1.3 dB peak so its noise-like body (crest 7.6 dB) is as dense as the pump's (4.1 dB) and is not ducked by the master
+limiter; measured loudness 0.476, on the `gunHeavy` mix at 0.42 (it was 0.72, "almost too loud": the crunch carries it), `send` 0.3,
+`duck` 0.3/0.45; heard over 400 ms through the real mixer at -7.5 dB against the pump's -7.7 to -7.9 and the Hyper Mag's -8.6,
+with the brake's crack layer (0.26) -8.0, `tools/scripts/mattock-audio-peak.mjs`), `mattock_rack_back` (`ks23OpenBreech.wav`: the forend hauled back, 0.334 s, loudest
+76 ms in, loudness 0.243, `foley` at 0.097, a fifth over the pump's rack as heard), `mattock_rack_forward` (`ks23CloseBreech.mp3`,
+a WAV inside: the forend slammed home, 12 ms lead-in cut, cut to 0.45 s from 0.87 with a fade from 0.30 s, loudest 81 ms in,
+loudness 0.249, `foley` at 0.094) and `mattock_shell_in` (`ks23InsertShell.wav`: a shell thumbed into the tube, 30 ms lead-in cut,
+cut to 0.30 s from 0.76 with a fade from 0.22 s, loudest 119 ms in, loudness 0.177, `foley` at 0.125 against the pump shell's
+0.115, `pitchJitter` 0.04). All 160 kbit/s MP3 in `sfx/guns/`, peaks about -2 dB. Each is cued early (`weapons/mattock.ts` `SOUND_PEAK`, from the audio report's
+in-engine measures) so it lands on the model: the open-breech rattle (0.12 s from 10 ms in) covers the forend's pull and ends on its
+stop, the slam (65 ms in) on the stop home, the clunk (108 ms in) on the shell seating: rack back 0.32 s and forward 0.55 s after a
+shot (greased pump 0.209 and 0.387), on an empty reload 0.167 and 0.633 of the 0.6 s rack, a shell 0.11 s before it seats
+(`shellReload.shellLead`). Replacing one: overwrite its file in `public/audio/sfx/guns/` and re-measure its `loud` and
+its `SOUND_PEAK`.
+
 **The Gaff's shot** (2026-11-23, `guns/gaff_shot.mp3`, the owner's `gaffShot.mp3`): `gaff_shot` replaces the borrowed pitched
 `stakegun_shot` on the Gaff harpoon cannon. Source was a 2 s stereo WAV at 40 kHz inside an `.mp3` name: averaged to mono at
 44.1 kHz, 141 ms lead-in cut, scaled -2.4 dB to avoid MP3 overshoot, faded out from 1.45 s to 1.709 s, peak at -0.5 dB (0 clipped),
@@ -1103,12 +1121,23 @@ are mono with a 60 ms fade at the end. The takes of one id are levelled alike (l
 | `napalm_burning_loop` | `napalm_burning_1` | 3.9 s | 0.191, 0.051 | 0.065 | 5 / 60 m | Burning ground that is mostly napalm, and napalm-coated men |
 | `fire_burning_loop` | `fire_burning_3` | 3.1 s | 0.134, 0.032 | 0.06 | 5 / 55 m | Ordinary burning ground, burning shacks and stalls, burning building nodes, men alight from ordinary fire |
 | `flesh_burning_loop` (2 takes, the first listed twice) | `burning_flesh_3`, `_4` | 2.6, 2.5 s | 0.102, 0.058 | 0.035 | 3 / 30 m | Every body alight or smouldering, living or dead, and burning limbs |
-| `burn_scream` (3) | `screaming_on_fire_1`-`3` | 6.4 to 6.8 s | 0.271 | 0.22 | 6 / 75 m | A man on fire |
-| `burn_moan` (4) | `sad_screams_moaning_1`-`4` | 2.8 s | 0.279 | 0.2 | 6 / 75 m | A man on fire |
-| `burn_death` (3) | `screaming_gurgling_dying_2`-`4` | 4.4 to 4.8 s | 0.265 | 0.24 | 6 / 75 m | On fire, rarer; every take once he has burnt through and is going down; his death while screaming or sobbing |
-| `burn_sob` (8) | `sobbing_dying_1`, `1b`, `2`, `3`, `3b`, `4`, `gurgling_dying_1`, `3` | 3.7 to 4.8 s | 0.252 | 0.14 | 4 / 45 m | Burnt, fire out, and out of the fight |
+| `burn_scream` (3) | `screaming_on_fire_1`-`3` | 6.4 to 6.8 s | 0.271 | 0.5 (was 0.22) | 20 / 90 m (was 6 / 75) | A man on fire |
+| `burn_moan` (4) | `sad_screams_moaning_1`-`4` | 2.8 s | 0.279 | 0.455 (was 0.2) | 20 / 90 m | A man on fire |
+| `burn_death` (3) | `screaming_gurgling_dying_2`-`4` | 4.4 to 4.8 s | 0.265 | 0.545 (was 0.24) | 20 / 90 m | On fire, rarer; every take once he has burnt through and is going down; his death while screaming or sobbing |
+| `burn_sob` (8) | `sobbing_dying_1`, `1b`, `2`, `3`, `3b`, `4`, `gurgling_dying_1`, `3` | 3.7 to 4.8 s | 0.252 | 0.3 (was 0.14) | 10 / 60 m (was 4 / 45) | Burnt, fire out, and out of the fight (a burn survivor, docs/notes/gore.md "The slow burn") |
 
 "Level" is where the id lands by the measure named (the loudest 50 ms for voices, `vox_dying_human` being 0.22; sustained for loops).
+
+**Screams over the men's talk (2026-12-02).** The owner: burning screams were quieter than the soldiers' normal radio and
+voice chatter. Measured by the same loudest-50 ms meter (`analyze.ts loudness`, through ffmpeg): 135 of the garrison's
+chatter takes have a median of 0.238 (0.208 to 0.289 tenth to ninetieth), and the chatter voices lift them by `VOICE_GAIN`
+1.35 (ui/hud/voices.ts) onto the same master and sfx levels, so a soldier's spoken line lands at 0.321 (`CHATTER_LEVEL` in
+catalog.ts). His line is full out to 14 m and falls only to 0.42 at 65 m (`shoutFalloff`); a scream at 0.22 that faded
+from 6 m was 3.3 dB under it at arm's length, 7.7 dB under at 10 m and 13.5 dB under at 20 m. Now the screams sit at 0.5
+(`BURN_LEVEL`, +7.1 dB; moan 0.455, dying 0.545, in the same order as before) and are full out to 20 m and heard to 90:
+3.8 dB over his talk close up (`BURN_OVER_CHATTER`), 3 to 4.5 dB over it out to 25 m, level with it at about 40 m. Sobs went
+from 0.14 to 0.3 (10 to 60 m), about as loud as his talk close up, so a burn survivor is heard. No file was changed. Checks:
+`src/audio/burnVoices.test.ts` ("burn voice level").
 Volumes are worked out from these in `catalog.ts` (`burnLoop`, `burnVoice`), including the bank's `trimFor` cap of 2.5 for the
 quiet loops. Loops sit on `loop3d` at priority 4, voices on `voice` at priority 5 in a family of their own (`burnVoice`, 4).
 

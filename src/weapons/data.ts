@@ -12,6 +12,7 @@ import type { SmartSpec } from './smartaim';
 import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
+import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -121,7 +122,7 @@ export interface WeaponDef {
    * Aim down sights on right click, for a gun whose right button does nothing else. `zoom` is the share the view narrows by,
    * `time` the seconds the gun takes to come up to the eye. What ADS does to spread, recoil and speed is `TUNING.ads`.
    */
-  ads?: { readonly zoom: number; readonly time: number };
+  ads?: { readonly zoom: number; readonly time: number; readonly hipZoom?: true };
   /** The held-breath zoom's hold and cooldown, seconds, where they differ from ADS_ZOOM's (adsZoom.ts): the SMG's stock. */
   breath?: { readonly hold: number; readonly cooldown: number };
   /**
@@ -201,15 +202,15 @@ export interface WeaponDef {
   shell?: { readonly speed: number; readonly bossDamage?: number };
   /** Optional damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
-  /** White phosphorus rockets fitted (hold R toggles WP cloud rounds). */
+  /** White phosphorus rockets fitted: every rocket is a WP cloud round while it is (`rocketWp`). */
   wp?: boolean;
-  /** Thermobaric rockets fitted (hold R toggles them; TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
+  /** Thermobaric rockets fitted: every rocket is one while it is (TUNING.rocketThermo, EXPLOSIONS.thermoRocket). */
   thermo?: boolean;
-  /** Tandem warhead fitted (hold R toggles tandem rounds; precursor strips shields & armour before main charge). */
+  /** Tandem warhead fitted: every rocket is one while it is (precursor strips shields & armour before main charge). */
   tandem?: boolean;
-  /** Bunker buster warhead fitted (hold R toggles wall-breaching rockets with smaller far-side blast). */
+  /** Bunker buster warhead fitted: every rocket breaches one wall and bursts, smaller, on the far side. */
   bunker?: boolean;
-  /** Tripwire rockets fitted (hold R toggles wall-sticking laser-beam tripwire mines). */
+  /** Tripwire rockets fitted: every rocket sticks where it lands and arms a laser-beam tripwire. */
   tripwire?: boolean;
   /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
   airburstFuze?: boolean;
@@ -258,6 +259,16 @@ export interface WeaponDef {
   force: number;
   /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
   ragdollTorque?: number;
+  /**
+   * The distance fling (the Mattock's, weapons/mattock.ts FLING): each pellet's push and spin go by how far it flew, full up
+   * close and none at range, the spin once a body a pull and only on a body enough pellets reach. `ragdollTorque` is unused.
+   */
+  fling?: boolean;
+  /**
+   * The momentum bleed (the Mattock's, weapons/mattock.ts BLEED): the shot never shoves the player; it holds forward speed down a
+   * moment on the ground and takes some of the speed along the aim in the air, and what it took goes into the fling.
+   */
+  bleed?: boolean;
   headshotMult: number;
   muzzle: MuzzleKind;
   tracer: TracerKind;
@@ -280,6 +291,8 @@ export interface WeaponDef {
     /** Minimum recovery delay (seconds) when fire interrupts a shell-by-shell reload mid-load. */
     readonly interrupt?: number;
     readonly shellSound?: string;
+    /** Seconds the shell sound starts before the shell seats (at 0.72 of its step), for a sound whose peak is not its start. */
+    readonly shellLead?: number;
     readonly rackCues: readonly ReloadCue[];
   };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
@@ -366,7 +379,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // A reload 15% quicker than its first 1.2 s (owner, 2026-11-16); the clip and its foley are fractions of it, so they keep up.
     magSize: 30, reserve: 210, maxReserve: 420, reloadTime: 1.02, drawTime: 0.2,
     // 800 rounds a minute, the SMG's.
-    interval: 0.075, damage: 40, severMult: 1.4, force: 10,
+    interval: 0.075, damage: 40, severMult: 1.4, force: 17,
     falloff: { from: 60, to: 140, floor: 0.75 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'gimlet_shot', pitchJitter: 0.03 }],
@@ -383,7 +396,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   harrow: {
     ...BASE, id: 'harrow', name: 'HARROW', slot: 1, base: 'smg', mode: 'auto',
     magSize: 24, reserve: 144, maxReserve: 288, reloadTime: 1.35, drawTime: 0.22,
-    interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 14, headshotMult: 2, armour: 'medium',
+    interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 20, headshotMult: 2, armour: 'medium',
     penetration: 0.5,
     muzzle: 'carbine', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'harrow_shot', pitchJitter: 0.03 }],
@@ -400,7 +413,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   shear: {
     ...BASE, id: 'shear', name: 'SHEAR', slot: 1, base: 'smg', mode: 'auto',
     magSize: 30, reserve: 180, maxReserve: 360, reloadTime: 1.15, drawTime: 0.2,
-    interval: 0.1, damage: 44, severMult: 1.5, canSever: true, force: 11, headshotMult: 2, armour: 'medium',
+    interval: 0.1, damage: 44, severMult: 1.5, canSever: true, force: 18, headshotMult: 2, armour: 'medium',
     penetration: 0.25,
     falloff: { from: 75, to: 160, floor: 0.8 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
@@ -418,7 +431,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   bodkin: {
     ...BASE, id: 'bodkin', name: 'BODKIN', slot: 1, base: 'smg', mode: 'auto',
     magSize: 24, reserve: 144, maxReserve: 288, reloadTime: 1.2, drawTime: 0.2,
-    interval: 0.05, damage: 38, severMult: 0, canSever: false, force: 3, headshotMult: 2,
+    interval: 0.05, damage: 38, severMult: 0, canSever: false, force: 15, headshotMult: 2,
     penetration: 1.6, bodyCost: 0.35, armorPiercing: true, load: 'flechette',
     muzzle: 'carbine', tracer: 'flechette', casing: 'rifle',
     sounds: [{ id: 'bodkin_shot', pitchJitter: 0.03 }],
@@ -433,7 +446,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   flail: {
     ...BASE, id: 'flail', name: 'FLAIL', slot: 1, base: 'smg', mode: 'auto',
     magSize: 100, reserve: 300, maxReserve: 600, reloadTime: 2.8, drawTime: 0.34,
-    interval: 0.075, damage: 36, severMult: 1.4, force: 11, penetration: 0.2,
+    interval: 0.075, damage: 36, severMult: 1.4, force: 16, penetration: 0.2,
     falloff: { from: 50, to: 120, floor: 0.7 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'flail_shot', pitchJitter: 0.03 }],
@@ -511,6 +524,39 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     },
     recoil: 0.95, kick: 0.013, shake: 0.019, fovPunch: 1.4,
     ads: { zoom: 0.34, time: 0.2 },
+  },
+  // The giga pump shotgun (KS-23 inspired), after the Billhook on key 2: four fat 23 mm shells, a slow heavy pump, one blast that
+  // does what two pump shots do, and bodies thrown and spun up close, falling off to a pump's push at range (`fling`,
+  // weapons/mattock.ts). Firing never shoves the player: it bleeds their momentum instead (`bleed`). docs/proposals/mattock.md.
+  mattock: {
+    ...BASE, id: 'mattock', name: 'MATTOCK', slot: 2, base: 'shotgun', mode: 'semi',
+    magSize: 4, reserve: 20, maxReserve: 40, reloadTime: 2.65, drawTime: 0.34,
+    // A wall of buckshot (owner, 2026-12-02): 13 pellets of 32, 416 a blast, in the same 0.06 cone; 42 a pellet of push (+40%).
+    interval: 0.95, damage: 32, pellets: 13, spread: 0.06, severMult: 3, force: 42,
+    falloff: { from: 14, to: 34, floor: 0.4 },
+    fling: true, bleed: true,
+    // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
+    // Impact 1.0 a pellet: 13 of them are a dense wall of hits that still leaves the man readable (1.4 hid him half a second).
+    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 1,
+    sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
+    // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
+    // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.
+    cycleFoley: pumpCues(1),
+    reloadFoley: [
+      [0.12, 'mattock_shell_in'], [0.31, 'mattock_shell_in'], [0.5, 'mattock_shell_in'], [0.69, 'mattock_shell_in'],
+      [0.84, 'mattock_rack_back'], [0.93, 'mattock_rack_forward'],
+    ],
+    // Empty to full: 0.25 + 4 x 0.45 + 0.6 = 2.65 s. The shell's sound starts 0.11 s early so its clunk is the seat.
+    shellReload: {
+      start: RELOAD.start, perShell: RELOAD.perShell, end: RELOAD.end, emptyRack: RELOAD.emptyRack, interrupt: 0.3,
+      shellSound: 'mattock_shell_in', shellLead: SOUND_PEAK.shell,
+      rackCues: emptyRackCues(),
+    },
+    drawSound: 'weapon_draw_heavy',
+    // Owner, 2026-12-02: more shake. Kick 0.046 to 0.064, shake 0.06 to 0.095, FOV punch 4 to 5.6, and a low rumble
+    // (weapons/mattock.ts RUMBLE). All of it settles inside 0.4 s, well before the next shell (0.95 s, 0.7 greased).
+    recoil: 1.9, kick: 0.064, shake: 0.095, fovPunch: 5.6,
+    ads: { zoom: 0.32, time: 0.28 },
   },
   rocket: {
     ...BASE, id: 'rocket', name: 'ROCKET', slot: 3, mode: 'semi', round: 'rocket',
@@ -594,7 +640,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   awl: {
     ...BASE, id: 'awl', name: 'AWL', slot: 4, base: 'sabot', mode: 'semi',
     magSize: 5, reserve: 50, maxReserve: 100, reloadTime: 1.65, drawTime: 0.22,
-    interval: 0.65, damage: 180, severMult: 2, force: 28, headshotMult: 3, armour: 'medium',
+    interval: 0.65, damage: 180, severMult: 2, force: 36, headshotMult: 3, armour: 'medium',
     penetration: 0.8, muzzle: 'rifle', tracer: 'scout', casing: 'rifle',
     // Eight times the 90-degree hip view: tan(90 / 2) / tan(scopeFov / 2) = 8.
     scope: true, scopeFov: 2 * Math.atan(1 / 8) * 180 / Math.PI,
@@ -825,6 +871,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     sounds: [],
     reloadFoley: [[0.1, 'reload_cell'], [0.72, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
     recoil: 0.14, kick: 0, shake: 0.0015,
+    // Zooms like akimbo on right click: modest FOV narrow, no sight picture, gun stays at the hip.
+    ads: { zoom: 0.3, time: 0.15, hipZoom: true },
   },
   stakegun: {
     ...BASE, id: 'stakegun', name: 'STAKEGUN', slot: 0, mode: 'semi', round: 'stake',
@@ -1027,11 +1075,13 @@ export const TUNING = {
   },
   rocket: {
     speed: 40, radius: 8, selfDamage: 0.14, playerPush: 27,
+    /** Subtle recoil shove opposite the aim (`shoveBack`): gentler grounded than airborne; cancelled by `rocketBooster`. */
+    push: 2.2, groundPush: 0.72,
     /** Laser guidance: radians a second the nose turns toward the dot (a 17 m circle at `speed`, so it arcs), and the dot's reach. */
     laserTurn: 2.4, laserRange: 400,
   },
   /**
-   * The Rocket's thermobaric warhead (`rocketThermo`, hold R): less of a fireball and far more air. `damage` is its share
+   * The Rocket's thermobaric warhead (`rocketThermo`): less of a fireball and far more air. `damage` is its share
    * of the rocket's own at the centre, `radius` its reach (the rocket's is 8), `playerPush` the rocket jump it gives. How
    * its wall travels and throws is EXPLOSIONS.thermoRocket.wave.
    */
@@ -1072,12 +1122,9 @@ export const TUNING = {
     directMult: 1.15,
     breachDelay: 0.04,
   },
-  /** Recoilless booster (`rocketBooster`): rear thruster impulse applied via `player.push` on fire (works grounded and mid-air, zero self-damage). */
+  /** Recoilless booster (`rocketBooster`): counter-vents launch exhaust behind the shoulder, cancelling `TUNING.rocket.push` completely. */
   rocketBooster: {
-    impulse: 17.5,
-    airImpulse: 19.5,
-    minLift: 4.8,
-    maxUp: 16,
+    cancelsPush: true,
   },
   /** Tripwire rockets (`rocketTripwire`): sticks to surface, arms after `armTime` s, casts `beamLength` m thin laser tripwire, hard-capped at `maxActive` planted mines. */
   rocketTripwire: {
@@ -1240,7 +1287,7 @@ export const TUNING = {
      * core. `hitRadius` is the catch distance around a rail line (sustained beams add their own beam radius on top).
      */
     combo: {
-      radius: 16, damage: 1400, hitRadius: 1.1, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
+      radius: 16, damage: 1400, hitRadius: 2.2, scale: 2.8, shake: 0.75, playerPush: 20, selfDamage: 0.15,
     },
     /** A full beam's first flash is this many times its width, for a tenth of a second. */
     sheath: 3.5,
@@ -1546,6 +1593,18 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     ...BLAST, shake: 0.75, shakeRange: 90, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 35, playerPush: 20, impulse: 24,
     sounds: [{ id: 'lance_combo' }], flash: 0.48, fovPunch: 7.5,
   },
+  lanceComboSticky: {
+    ...BLAST, shake: 0.68, shakeRange: 85, edgeDamage: 0.48, selfDamage: 0.15, selfCap: 30, playerPush: 18, impulse: 22,
+    sounds: [{ id: 'lance_combo', pitch: 1.14 }, { id: 'lance_plasma', pitch: 1.45, volume: 0.8 }], flash: 0.42, fovPunch: 6.5,
+  },
+  lanceComboArc: {
+    ...BLAST, shake: 0.65, shakeRange: 85, edgeDamage: 0.45, selfDamage: 0.15, selfCap: 28, playerPush: 16, impulse: 20,
+    sounds: [{ id: 'lance_combo', pitch: 1.24 }, { id: 'lance_arc', pitch: 0.9 }], flash: 0.46, fovPunch: 6.5,
+  },
+  lanceComboImplosion: {
+    ...BLAST, shake: 0.85, shakeRange: 95, edgeDamage: 0.5, selfDamage: 0.15, selfCap: 35, playerPush: 24, impulse: 28,
+    sounds: [{ id: 'lance_combo', pitch: 0.78 }, { id: 'lance_implode_pop', pitch: 0.7 }], flash: 0.54, fovPunch: 8.5,
+  },
   enemy: { ...BLAST, selfDamage: 1, selfCap: 999, playerPush: 16, flash: 0.2 },
   barrel: {
     ...BLAST, shake: 0.09, shakeRange: 40, selfDamage: 0.6, selfCap: 80, playerPush: 22,
@@ -1574,7 +1633,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     },
   },
   // The Rocket's thermobaric round: a moderate fireball and a wall of air. Its bodies are struck and thrown as the wall
-  // reaches them (46 m/s: the 13 m of its radius in 0.28 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
+  // reaches them (92 m/s: the 13 m of its radius in 0.14 s), thrown at up to 17 m/s where a rocket's go at 10, and what lies
   // loose goes out to 1.45 radii. Heard as a sharp crack and a thump, short, with a second thump as the wall passes the player.
   thermoRocket: {
     ...BLAST, shake: 0.1, shakeRange: 44, edgeDamage: 0.45, selfDamage: TUNING.rocket.selfDamage, selfCap: 16,
@@ -1585,7 +1644,7 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
       { id: 'stomp_impact', volume: 0.9, pitch: 0.55 },
     ],
     wave: {
-      speed: 46, reach: 1.45, flat: 1.4, top: 1.7,
+      speed: 92, reach: 1.45, flat: 1.4, top: 1.7,
       arrive: [{ id: 'stomp_impact', volume: 0.8, pitch: 0.48 }, { id: 'launcher_thump', volume: 0.6, pitch: 0.55 }],
     },
   },

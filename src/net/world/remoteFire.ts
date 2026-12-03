@@ -268,7 +268,7 @@ export class RemoteFire implements WorldModule {
     const qvSpecial = quiverSpecial(spec.quiver);
     // A round whose end the others must be told: one that goes off, a stake (which stops in a body or flies on through it by
     // what it did to that body on this screen), any modded Quiver round, and the rocket's tandem, bunker, tripwire and airburst.
-    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky || spec.lanceMod === 'implosion' || qvSpecial
+    if (spec.explosion || spec.flak || spec.wp || spec.cluster || spec.kind === 'stake' || spec.sticky || (spec.kind === 'plasma' && spec.source === 'lance' && spec.lanceMod === 'implosion') || qvSpecial
       || spec.tripwire || spec.tandem || spec.bunker || (spec.airburstDist ?? 0) > 0) {
       tag = this.nextTag = this.nextTag % 0xffff + 1;
       event.i = tag;
@@ -286,8 +286,10 @@ export class RemoteFire implements WorldModule {
     if (spec.wp) event.wp = 1;
     if (spec.thermo) event.tb = 1;
     if (spec.cluster) event.cl = 1;
-    if (spec.lanceMod === 'arc') event.lm = LANCE_BALL_WIRE.arc;
-    else if (spec.lanceMod === 'implosion') event.lm = LANCE_BALL_WIRE.implosion;
+    if (spec.kind === 'plasma' && spec.source === 'lance') {
+      if (spec.lanceMod === 'arc') event.lm = LANCE_BALL_WIRE.arc;
+      else if (spec.lanceMod === 'implosion') event.lm = LANCE_BALL_WIRE.implosion;
+    }
     if (spec.tandem) event.td = 1;
     if (spec.bunker) event.bk = 1;
     if (spec.tripwire) event.tw = 1;
@@ -513,7 +515,7 @@ export class RemoteFire implements WorldModule {
     dir.normalize();
     const note = this.note;
     const flags = finite(event.f, 0, 255) ? event.f : 0;
-    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'overbeam' || event.k === 'ball' || event.k === 'giant' || event.k === 'hose' || event.k === 'swing'
+    note.kind = event.k === 'rail' || event.k === 'beam' || event.k === 'overbeam' || event.k === 'ball' || event.k === 'giant' || event.k === 'overgiant' || event.k === 'hose' || event.k === 'swing'
       || event.k === 'punt' || event.k === 'grab' ? event.k : 'gun';
     note.uid = finite(event.u, 1, 0x7fffffff) ? Math.floor(event.u) : 0;
     note.dist = finite(event.d, 0, 64) ? event.d : 0;
@@ -606,7 +608,9 @@ export class RemoteFire implements WorldModule {
     spec.wp = event.wp === 1;
     spec.thermo = event.tb === 1;
     spec.cluster = event.cl === 1;
-    spec.lanceMod = event.lm === LANCE_BALL_WIRE.arc ? 'arc' : event.lm === LANCE_BALL_WIRE.implosion ? 'implosion' : undefined;
+    spec.lanceMod = kind === 'plasma' && event.src === 'lance'
+      ? (event.lm === LANCE_BALL_WIRE.arc ? 'arc' : event.lm === LANCE_BALL_WIRE.implosion ? 'implosion' : undefined)
+      : undefined;
     spec.tandem = event.td === 1;
     spec.bunker = event.bk === 1;
     spec.tripwire = event.tw === 1;

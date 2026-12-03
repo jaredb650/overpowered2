@@ -436,8 +436,9 @@ the same script with `LED_TRACE=300` under `tools/shot.mjs` prints the numbers.
 
 The nearest enemies in view within 15 m are always on their physical body, led by their AI exactly as a body on its muscles
 after a hard stagger is (stage 4a, above). The animation runs under the body as its target and the body follows it at one
-strength, 0 to 1. At full strength it looks as its animation does, so a body is taken onto its muscles, and given back, only
-there, and the change cannot be seen. Everything further, out of view or past the count is animation as before. **Switch:
+strength, 0 to 1. At full strength it holds its animation closely (since the wobble fix, below: before it, a fresh body
+trailed and shook well off it), so a body is taken onto its muscles, and given back, only there, and the change cannot be
+seen. Everything further, out of view or past the count is animation as before. **Switch:
 `?alwayson=0`** (`DevFlags.alwaysOn`) is stage 4a: only a hard stagger puts a body on its muscles, and stairs hand it back.
 Use the same value on every screen in co-op.
 
@@ -516,7 +517,7 @@ On the Test Range (`tools/scripts/alwayson-seq.mjs`, frozen clock):
 |---|---|
 | `squad`: five Troopers walking at the player, an SMG round into one every 5 frames, 6 s | 0 switches, 0 falls, up to 5 on their bodies, least strength 0.51. With `?alwayson=0`: on their muscles only after a hard stagger (2.4 on average) |
 | `stairs`: a Trooper walks up the range's stairs and takes a rifle round half way up | on his body from the foot of the stairs to the top, 0 falls, strength 0.76 at the round and full again; feet on the steps (hips 0.9 m over his owner's floor throughout) |
-| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s) |
+| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s; with the slow burn of 2026-12-02 he burns about 31.5 s) |
 | `crowd`: 16 Husks bunched up rushing the player, 10 s, four seeds | 2 falls in all (each 'hips': the 0.6 m rule), against 10 with their legs meeting and 9 to 16 a run before the momentum and crouch rules |
 
 **Cost** (`tools/scripts/alwayson-cost.mjs`: the mode's own waves plus the mode's own kinds kept at 18 in front of the
@@ -542,9 +543,93 @@ Sheets (`tools/out/gore2/4b/`, before = `&alwayson=0`): `AO=<scene> node tools/s
 --script tools/scripts/alwayson-seq.mjs --dpr 2 --w 1440 --h 900 --frames 30 --every 64 --out <file>` (`AO_SKIP_MS`,
 `AO_COUNT`, `AO_LEGS=meet` in the script's header). The numbers: `AO_TRACE=<frames>` with `tools/shot.mjs`.
 
-Known: a running body taken jumps its swinging foot a little on the frame (above); bodies under constant SMG fire sag at
-the knees and hold their guns lower, as their strength is low (that is the dial, but looks heavy at 0.5); "switches" in a Husk
-crowd are leaps and climbs, given back at full strength.
+Known: bodies under constant SMG fire sag at the knees and hold their guns lower, as their strength is low (that is the
+dial, but looks heavy at 0.5); "switches" in a Husk crowd are leaps and climbs, given back at full strength. (A running body
+taken jumped its swinging foot on the frame: fixed by the wobble fix, below.)
+
+#### Held where the animation is: the wobble fix (2026-12-02)
+
+The owner, on the public build with 4b: every fresh enemy was "wobbly, always flaring, constantly flailing", "super stumbly"
+before anyone touched it. Measured (`tools/scripts/wobble-probe.mjs`: each bone of an enemy nobody has hurt against where its
+animation has it, every frame, frozen clock), a fresh body at full strength (1.00 the whole time: nothing was lowering the
+dial) was well off its animation, and shaking:
+
+- **The joint drive was far weaker than it read.** Each joint's spring is solved against the inertia of the part it turns
+  alone, but the limb hanging from that part soaks the push up, so a shoulder pulled with about a fourteenth of its stiffness.
+  The 15% of their weight arms still carried at full drive then bent a standing Trooper's rifle arm 20 to 30 degrees off its
+  target (his left hand 26 cm off), and the solver fought itself frame to frame: the upper arm chattered at 5 rad/s (15 at the
+  95th percentile) against an animation turning it at 1. That is the flailing.
+- **Damped toward stillness, not toward the animation's speed.** On a turn the hips trailed up to 42 degrees and the arms,
+  driven weakly, were flung out by the trunk turning under them (the "flared arms"), up to 0.85 m at the hand.
+- **The take-over jump.** Gore reads how fast a body is moving by stepping its animator 1/90 s ahead and back
+  (`measureAnimVelocity`), and the step back did not put the feet's stride back: a foot in mid-swing went on 11 ms, and on the
+  next frame its target skipped ahead (0.17 m in a frame at a run), which the body followed.
+- Not the cause: the dial (never under 1 on a fresh body), living bodies touching (none in the measured scenes), the feet on
+  the real floor (flat ground; stairs below), the 4a led layer itself (it is what steers the body, unchanged).
+
+**What changed** (`src/gore/muscles.ts`, `stand.ts`, `rag.ts`; `src/characters/animation/HumanoidAnimator.ts`). The body is still
+always physical: nothing is handed to the animation and taken back. At full strength it is held where the animation has it,
+and every loosening lowers that hold smoothly:
+
+- **Every part held in the world** (`MuscleState.holdParts`, each physics sub-step). Each part but the hips (the hold has them)
+  is pulled toward where the animation has it in the world, its centre of mass and its turn, at the speed the animation moves
+  it, each by its own mass and inertia: a spring at `StandTuning.holdRate` (30 rad/s) damped a little past critical (1.3),
+  a pin with no reaction like the hold and the feet. The targets come from one pose (`readAim`, down the chain from the hips,
+  a leg's parts on the floor under that foot), so they agree with the joints and the parts stop fighting each other through
+  them. What a hit or a blast gives the body is real and comes back over about a tenth of a second: the weight it carries.
+- **How firmly, from the strength** (`JointMuscle.firm`, `CollapseDrive.firm`): nothing at `firmFrom` (0.5) of the body's
+  strength and of each joint's drive, all of it at full, smoothly between. The joint drive does the rest (`1 - firm` of it),
+  and with it the tone and the ligaments; held in full, they are not worked out at all. The whole body's hold falls at most
+  at `firmFall` (5 a second: death lets it go over 0.2 s) and rises at `firmRise` (3); one part loosened by a round (its
+  slack, the hit's whiplash) lets go at once and comes back at `partRise` (2 a second), so the hit plays out on the real body
+  before it is held again. Wounds lower the joints' drive and so the hold; fire and a daze lower the strength. The held parts
+  carry none of their weight (the legs carry theirs for their feet's grip, but not a swinging one's).
+- **Damped toward the animation's speed**: the hold on the hips and each joint drive aim at how fast the animation turns them
+  (`CollapseDrive.hipsW`, `JointMuscle.poseW`), by `StandTuning.follow` (1) of the strength.
+- **The feet's pins** firm up to `footRateFirm` (45 rad/s, from `footRate` 30) as the shin is held, and on the frame a body is
+  taken each foot is aimed at the speed it already has, not a standing one.
+- **The animator's probe** (`update(dt, lod, true)`) now puts back everything it moved: every number, flag and vector on the
+  animator and two levels into its records (feet, hands, springs, postures). This also steadies every knockdown and death
+  read from a walking body.
+
+`?alwayson=0` still puts back stage 4a; the hold only acts on a body on its feet, led and alive (and eases out after death).
+No new switch.
+
+**Measured** (`wobble-probe.mjs`, 900 frames a scene, frozen clock; today = 9cb9f502; centimetres at the 95th percentile):
+
+| Scene (enemies, all fresh) | Hands today → now | Feet today → now | Planted foot sliding, cm/s | Falls |
+|---|---|---|---|---|
+| `course`: a Trooper, a Husk, a Gunner and a Brute walking, running away (a turn about), running round, strafing, standing | 81 / 53 → 5.1 / 4.3 | 18 / 17 → 7.1 / 7.0 | 39 → 26 | 0 → 0 |
+| `fight`: four Troopers and two Gunners, their AI on, fighting the player (cover, strafing, shooting) | 57 / 30 → 2.9 / 2.8 | 14 / 13 → 5.9 / 5.5 | 45 → 29 | 0 → 0 |
+| `stairs`: two Troopers up and down the range's stairs, walking and jogging | 67 / 47 → 4.3 / 4.2 | 22 / 22 → 13 / 15 | 102 → 88 | 0 → 0 |
+| `stalker`: two Stalkers (11 m/s) and two Riots on the course | 89 / 86 → 9.5 / 8.8 | 20 / 20 → 9.1 / 8.8 | 36 → 21 | 1 → 0 |
+
+The hips are now within 3 cm (6.5 for Stalkers), the head within 2.6 (5.5). A Trooper standing still: hands 0.3 to 0.4 cm off.
+**Shake** (the error's frame-to-frame second difference, 95th percentile): hands 0.3 to 0.9 cm, about the animation's own
+(0.3 to 1.1); before, 0.6 to 1.6. The feet move as the animation's do (2.6 to 2.9 cm against its 2.2 to 2.4); what is left at
+the feet is lag through a fast swing and a planted foot easing the last centimetres onto its mark, not a shake. **The 2 cm
+targets are not met for the feet** (5.5 to 15 cm at the 95th percentile) or for the hands at a sprint and on turns (3 to
+9.5 cm): that is the follow-through the body is allowed, and it is smooth.
+
+Taken with no hit, the most a bone's movement changes on the frame (`src/gore/alwayson.test.ts`): 0.004 / 0.017 / 0.019 /
+0.074 m at 0 / 1.5 / 3 / 4.5 m/s, under its own stride's (0.117 / 0.076 / 0.096 m); before, 0.004 / 0.070 / 0.042 / 0.138.
+The test now requires it under 0.9 of the stride at every pace.
+
+**Hits still answer.** The same seeded run with and without the shots (`WOB=hit1`, `WOB_NOHIT=1`): most a bone moved in the
+0.7 s after the hit, head / chest / hands, today, now, and with `?alwayson=0` (the animated flinch): a Gimlet round in the
+chest 11 / 11 / 38 / 13 cm, 10 / 10 / 59 / 10, 33 / 18 / 56 / 33; in the arm 17 / 15 / 24 / 44, 14 / 15 / 63 / 24, 19 / 10 / 63 /
+35; in the leg 50 / 20 / 37 / 48, 42 / 13 / 75 / 41, 35 / 19 / 74 / 36; the edge of a grenade 45 / 12 / 45 / 39, 41 / 13 / 69 / 39,
+36 / 7 / 70 / 35. A Trooper shot every 0.4 s until he dies sags, buckles, goes to his knees and over as one body.
+
+**Cost.** Two physics sub-steps a frame, eight parts held each. Node bench (8 bodies on their muscles, real Rapier, 600 frames,
+five runs each, alternated): 0.70 to 0.83 ms a frame before, 0.74 to 0.98 now (fastest runs +0.04 ms, middle +0.15). The
+Crucible cost run (`alwayson-cost.mjs`) beside other agents' jobs (load 14 to 17: the spread between runs is bigger than the
+difference): 8 bodies over Off, median +0.8 ms before and +0.5 now; at Chrome's 2x throttle +2.2 and +2.9. Call it the 4b
+figures (+0.6 ms here, +1.4 at 2x throttle) plus up to 0.2 ms here and 0.4 at the throttle, not measured on a quiet machine.
+
+Probe: `WOB=<course|squad|fight|stairs|stalker|hit1|die|still|hits> WOB_TRACE=<frames> node tools/shot.mjs --port <yours>
+--url "/?map=range" --wait 0 --script tools/scripts/wobble-probe.mjs --out <file>` (header for the rest). Sheets (git-ignored,
+`tools/out/gore2/wobble/`): `WOB=squad`, `hit1`, `die` with `node tools/sheet.mjs ... --script tools/scripts/wobble-probe.mjs`.
 
 ### The ragdoll budget
 
@@ -1334,6 +1419,113 @@ Test Range, stationary bodies and one ignition. Times are seconds from ignition 
 | Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
 | Brute | lives → lives | lives → 7.10 | 2.52 |
 
+### The slow burn and burn survivors (2026-12-02)
+
+The owner: on fire was about 100% fatal and fast (a flamethrower coat cooked a Trooper through in 1 s and killed him 1.5 s
+later), so nobody ever saw the burn-survivor behaviour. Now ordinary fire on a man burns for half a minute, a third of
+the men drop and roll it out, and those live on as burnt survivors out of the fight. Switch: `?slowburn=0`
+(`DevFlags.slowBurn`) is the rules above, unchanged. Files: `src/enemies/slowBurn.ts` (every number and the rule),
+`EnemyManager.ts` (`updateBurn`, `rollOut`, `burnThrough`, `mayRoll`, `burnPose`, the attack gate), `damage.ts` (the flame's
+share), `wounds/index.ts` (`burnSurvived`), `behaviours.ts` (`scorched`), `characters/animation/postures.ts` (`scorched`),
+`gore/fire.ts` (`through`, so the skin burns away at the slow pace on every screen).
+
+- **Who.** A man with a human voice (`burnHuman`: Trooper, Gunner, Brute, Rocketeer, Sniper, Riot, Warden, the haywire
+  clone; not zombies, machines or bosses) on ordinary fire: the Kiln's stream and its napalm coat, napalm strikes and
+  patches, burning ground, a burning neighbour, incendiary rounds. **Thermite** (`burnRate` over 1) and **white phosphorus**
+  stay fast (about 1.7 s and 3.5 s): thermite is "the surface of the sun", and white phosphorus is the same kind of burn
+  with its own clawing reaction timed to 3.5 s, and it cannot be rolled out. **Zombies keep the fast rules** (a Husk is
+  dead in under 4 s), so the flamethrower still clears a Crucible wave.
+- **The fire takes hold.** Once alight his clothes burn on by themselves (`burning` held up every frame) until it kills him
+  or he rolls it out. It burns him through in `SLOW_BURN_SECONDS` 30 s on a Trooper's build, longer on a bigger man
+  (`scale² × bulk`, at most 1.5 times), then he gives out over 1.5 s as before (the mortal stumble) and dies. Burn ticks
+  take `SLOW_BURN_HEALTH` 0.55 of his health over the whole burn (an Outpost soldier's wounds take 0.45 of that again), so
+  the clock decides. The skin blackens over 12 s (`SLOW_CHAR_SECONDS`, 3.5 s on the fast burns) and burns away over the
+  30 s (gore is told the time, `alight(..., through)`). He panics the whole time: runs about, flails (`panic`, `burning`
+  posture), screams, never shoots.
+- **The flame itself** lands at `FIRE_CONTACT` 0.065 of its damage on such a man: the stream sets him alight and the fire
+  on him does the slow work. Held on one Trooper the whole stream still kills in 4.0 s (a Brute 14.8 s). Only flames
+  (`FLAME_SOURCES`: `kiln`, `frame_flamer`, `world_fire`, `shack_fire`, `structure_fire`); other damage typed as fire (the
+  orbital laser, the Frame's and TIAMAT's beams, spitter acid, a white phosphorus cloud's bite) lands in full.
+- **Side effects to know.** A burning man frightens those who see him for as long as he burns (`FEAR.burning`, 9 a second,
+  outpost/morale.ts), so 30 s of it breaks squads far more than 4 s did; and a burning man who panics through his squad lights
+  them (`BURN_SPREAD_RADIUS` 2.4 m, as before), so one sweep of the stream over a group sets most of it alight. Waves with
+  burning men in them end later (30 to 45 s each, survivors up to 2 minutes) unless the player finishes them.
+
+Time from ignition to death, no roll, from the real status tick (`fire.test.ts`; coated or not, the same):
+
+| Enemy | Before (ordinary / coated) | Now |
+|---|---:|---:|
+| Trooper | 4.0 / 2.5 s | 31.5 s |
+| Sniper | | 32.7 s |
+| Rocketeer | | 35.2 s |
+| Gunner | 4.6 / 2.5 s | 38.5 s |
+| Warden | 4.9 / 2.5 s | 42.5 s |
+| Riot | 5.0 / 2.5 s | 42.6 s |
+| Brute | 7.1 / 2.5 s | 46.5 s |
+
+At 20 s a Trooper still has 66% of his health (the Brute 77%).
+
+**Stop, drop and roll.** When he catches, `ROLL_CHANCE` 0.35 decides whether he will roll (200 Troopers in the test: 25 to
+45%). One who will burns `ROLL_AFTER` 3 to 9 s first (running, flailing), and never while napalm is still on him (the 8 s
+coat; sticky fuel cannot be rolled out), then throws himself down (`model.drop(e, 0.6, chest, roll)`) and rolls 2.2 to 3.2 s
+(`ROLL_SECONDS`, the knockdown's `roll`: over and back every 0.6 s, "Physical reactions" above), and the fire is out
+`ROLL_SMOTHER` 1.4 s after he goes down. Lit again by a flame he may roll again; a burning comrade brushing past does not
+relight him. Before this, every Outpost soldier on ordinary fire rolled 1.5 to 3 s in (`WoundTuning.fireRoll`, kept for
+`?slowburn=0`), the fire went out 0.7 s later and he got up and fought on; napalm and the flamethrower could never be rolled.
+
+**The burn survivor** (`Enemy.burnSurvivor`, host):
+- What was already there and is used as it was: the burnt mark (`enemies/burnt.ts`: `burnt` set, so `burnMuted` shuts his
+  radio, callouts, barks and pain cries for good) and the burn voices (`audio/burnVoices.ts`: burnt and out of the fight he
+  sobs, `burn_sob`, with his `burnDown` words now and then). "Out of the fight" now includes `burnSurvivor`, so a survivor on
+  his feet sobs too. Nothing before stopped a burnt man fighting: the burnt mark was voice only.
+- New: he is out of the fight for good (no attack starts: the `thinkAttacks` gate; no last stand; a medic who gets him up
+  does not rearm him), with at most `SURVIVOR_HEALTH` 0.3 of his health, and nothing of the fire left to burn him.
+- An Outpost soldier (`wounds.burnSurvived`): `SURVIVOR_CRAWLS` 0.45 of them stay on the floor, rifle left where they fell,
+  and crawl as any floored man (`floor`, `crawlOn`); the rest get up without the rifle and shamble on a limp (`b.limp`, speed
+  at most `SHAMBLE_SPEED` 0.6). Any other man shambles.
+- Shambling (`behaviours.ts` `scorched`, score 5.2, in every human's and every soldier's list): a few metres at a time at
+  `SHAMBLE_PACE` 0.32 of his run, mostly away from the player, standing bent over in between, in the `scorched` posture
+  (stooped, head down, arms held in off the skin, hands up and shaking, no gun).
+- His burns take him `SURVIVOR_LIVES` 60 to 120 s after the roll (a `true` hit from `burn`, not a fire death, so his body
+  does not flare up), so a wave still ends. Until then he can be finished off. Enemies never despawn.
+
+**Co-op.** The host decides all of it. Burning crosses as before (the `BURNING` flag), so a guest sees the long burn as long
+as the host's; the roll is a knockdown and its `roll` seconds already cross (`net/world/moves.ts`); the crawl is `downed`; the
+shamble is the new posture `scorched`, appended to `POSTURES` (index 22), and a guest's copy in that posture is marked
+`burnSurvivor` and `burnt` (`EnemyManager.placeReplica`) so it sobs there too. A guest's skin burns away at the slow pace
+because gore is told the burn's length from the copy's own kind and build.
+
+Tests: `src/enemies/fire.test.ts` ("the slow burn": times to death, the flame's share, thermite, white phosphorus, the Husk,
+the roll and the survivor's half minute after it, sticky fuel, the share who roll, the Outpost survivor's crawl or shamble,
+a comrade not relighting him, only flames cut down, the switch; the old rules' tests kept under `?slowburn=0`). Co-op proofs:
+`coop-burn-posture.mjs` now also has a fourth man roll his fire out and checks he is `scorched` and a burnt survivor on the
+guest; `coop-burn-posture`, `coop-burn-audio` and `coop-gore-burn-torso` keep their men from rolling and hasten their
+burn-through (`burnCooked`), since a 31.5 s burn would outlast their waits. Pictures:
+`tools/scripts/burn-survivors.mjs` (`SF_CASE=burn|roll`, `SF_FATE=crawl|shamble`, on a real Endless Humans run).
+
+### A boss that dies burning (2026-12-02)
+
+The owner: "Burning a juggernaut and killing him glitches out he cant do his normal explode death when burned so it just
+locks into an eternal slowmo." A boss's death slow-mo starts in its controller's `onDeath` and ends only in its `finish`
+(the blast and the gibs), which runs from the enemies' dying list. The kill put the boss on that list at the very end of
+`DamageModel.kill`, after its voice and every `enemy:killed` listener: anything that threw in between (any listener, the
+Titan's own `onDeath`, which kills the whole field and every death in it) left him off the list, standing, never
+exploding, with the world at 0.4 speed for good. Fixed three ways (`5d17e583`):
+- `kill` puts a boss on the dying list before `onDeath` runs (`holdForDeath`, which no longer adds anyone twice).
+- `EnemyManager.updateDying` catches a death step or last act that throws: the death goes straight to its last act, the
+  rest of the list carries on, and the error is reported once. When the last dying boss has finished, `bossDeath` is let
+  go whatever its `finish` managed.
+- **The cap:** `core/time.ts` `SCALE_CAPS` lets `bossDeath` and the player's `hud-death` go by themselves after 9 s of
+  real time (the Titan's death runs about 7 s, the Juggernaut's 4.5 s); each new boss death counts from its own start.
+  Co-op's board already capped a boss's death at 9 s (`SLOW.bossDeath.cap`); Focus, SLOWMO and Time Warp keep their own
+  rules. Tests: `src/enemies/bossDeath.test.ts`.
+Not reproduced in the browser: 12 scripted runs of a burning Juggernaut (fire ticks, a gun, a rocket, a headshot, the Kiln's
+real hose with and without thermite, white phosphorus, an 8 s burn first, Test Range and Crucible) all exploded and gave the
+clock back. The fixes close the one path that gives exactly what the owner saw. Probes: `tools/scripts/jugg-burn-death.mjs`
+(Test Range; `JB_SHEET=1` as a `sheet.mjs` trigger, a label showing the world clock), `jugg-burn-crucible.mjs` (inside a
+Crucible run, every kill listener live), `jugg-burn-kiln.mjs` (the real Kiln hose, `JB_THERMITE=1`). Headgear pictures:
+`burnaway-look.mjs` cases `helmet` (real fire, `BA_TYPE`, `BA_FLAMES=0` to see the shapes) and `melt` (close on the head).
+
 ## White phosphorus (gore overhaul 2, stage 3c, 2026-12-02)
 
 **Switch: `?wpburn=0`** (`DevFlags.phosphorus`) is white phosphorus as it was on a body: napalm's flames, rule and panic.
@@ -1437,14 +1629,38 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   their own (`setBurnSpeck`), whatever the rest of the body is doing: 1.6 times the speck's size the moment it catches, 5.5
   times 2.6 s later (`speckHole`, at most 14 cm), down to the bone and never through (`SPECK_DEEPEST` 0.86), ragged.
 - **The face.** When a man first catches, `EnemyManager.burnLook` sets his burnt face from his id
-  (`setBurntFace(burntFaceFor(uid))`): half the skull with bared teeth, half the mask melted into the face, the same on every
-  screen. His headgear (a Trooper's helmet with its goggles is one prop on the head) goes soft as the fire opens the top of
-  his head: from 0.04 of burn-open there to 0.32 (`meltOf`, read at the brow, `fireOpenOver`) it sinks 2.2 cm, slumps
-  forward 0.14 rad and spreads (wider 5%, lower 12%: `meltHeadgear`), charred with the rest of his kit; once it has gone
-  soft and he is dead it drops off (`shedHeadgear`) and falls to the floor, where it lies until the body is given back
-  (16 at most falling, `BurnAwayField`). With the skull face the face's own gear in the skin (goggles, respirator) burns
-  away with the balaclava above the neck (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays,
-  melted into the face. Only burns do this.
+  (`setBurntFace(burntFaceFor(uid))`): three in four the skull with bared teeth, one in four the mask melted into the face
+  (it was half and half; 2026-12-02 the owner wanted the skulls seen), the same on every screen. With the skull face the
+  face's own gear in the skin (goggles, respirator, a Burner's diver helmet) burns away with the balaclava above the neck
+  (`op2FirePlate`), so the charred skull and teeth show; with the mask face it stays, melted into the face.
+- **Headgear melts off** (`src/gore/headgearMelt.ts`, `HeadgearTuning`; 2026-12-02, the owner: "we arent melting helmets
+  to reveal the skulls we made"). Any prop worn on the head bone melts: the Trooper's, Gunner's, Rocketeer's and Riot
+  helmets and an Endless Humans plate helmet. What drives it is the burn-open at his brow (`fireOpenOver`, 10 cm over
+  the head bone), which every screen already has.
+  - From 0.04 at the brow it is charred black at once (his kit's charred material) and blisters.
+  - It goes soft on a pooled copy of its own mesh (`MeltPiece`, 16 at most, melting or lying): the crown sinks 34% of
+    its height, lumpy; the lower shell spreads 16% (measured by where most of it is: an aerial does not set the scale, it wilts over); it slumps forward 16% of its height over the face; the rim runs down
+    in 7 drips up to 60% of its height long, thinner at the tips, placed from his uid. Normals are rebuilt with the
+    seams welded (molten, it has no hard edges). On top, the prop itself sinks 2.2 cm, tips 0.14 rad forward and
+    squashes (`meltHeadgear`).
+  - Its melt `m` follows the brow from 0.04 (nothing) to 0.45 (`through`: his face has burnt through, all of it), never
+    goes back, and moves at most 0.85 a second times his fire's rate, so a sudden flash still shows a melt and
+    thermite (`burnRate` 6) runs it six times as fast. A corpse 85% through its burning lets go of headgear at least
+    half melted, whatever its brow says.
+  - At 1 it sloughs off, alive or dead: the prop on his head is hidden (shown again at reset) and the piece drops in
+    its charred material from where it hung, off forward or aside (the direction from his uid), falls to the floor,
+    does not bounce, and runs flatter for 1.6 s where it lands (to `heap` 1.4). A boxy Gunner bucket keeps much of its box
+    shape on the floor. It lies there until its piece is the
+    oldest of 16 and needed again; a body baked into the far batch or given back does not take it away.
+  - Timing, Test Range, a Trooper: napalm (direct coating) has it off about 2.3 s after he caught, as he dies; an
+    ordinary fire about 1 s after his death (5.4 s after he caught), as his corpse burns on.
+  - Cost: a redraw is 1,699 vertices on the CPU (the Trooper's 2,400-triangle helmet), done only when the melt has moved
+    1.2% and at most 6 pieces a frame; nothing is allocated after a piece first fits a helmet shape. The melting copy is
+    batched with the other props (one batch per piece).
+  - Co-op: nothing new crosses. The brow comes from the burn every screen already draws; the drips and the fall from
+    the uid; the rate is the `burnRate` guests already get (a guest's own seconds alight now count at that rate too).
+  - Body armour plates are left on: they are steel, they do not melt, and a burnt-through trunk shows its ribs and
+    charred muscle round and under them already (the plate stays, sooted).
 - **The mid-burn phase** (`material.ts`, `BURN_SURFACE`). Ahead of the char's edge the skin used to scald a glossy salmon
   red (0.24 red), so a man burning for a second or two went pink all over. Now skin sears dark red going brown (0.115 to
   0.05 red), mottled, with pale blisters that keep a wet shine, and darker the nearer the char; cloth scorches brown and
@@ -1480,7 +1696,7 @@ face shows, the mask melted into it or a burnt skull with bared teeth; disturbin
   one floor scorch on the Test Range and reports the map.
 - **Weak spots.** The ribs from behind read as a cage of separate bars with dark between them, a little clean at a
   distance. Under the weapon light the soot and the char on the floor read grey-brown, not black (the light is many times
-  the night). The helmet's melt is the prop moved, squashed and tilted, not a deformed mesh. A limb cut off a burning body
+  the night). A limb cut off a burning body
   keeps the burn-open it had and opens no further.
 
 ## Fire on bodies (`fire.ts`, the gore update's F1, 2026-11-19)
@@ -1680,6 +1896,18 @@ own bites, a corpse, a cut arm, a burning Husk with its brain on, ten at once; f
 `FIRE_TUNE='{"shimmers":0}'` changes `FireTuning` for one run.
 
 ## Forces
+
+**The Mattock's distance fling and blunt loads (2026-12-02, `docs/proposals/mattock.md`).** The Mattock is the first pellet gun
+with spin. Each pellet's push goes by its own distance (`weapons/mattock.ts` `flingForce`: 42 N·s times 15 up close, falling
+smoothly to 1x at 22 m), and a `ragdollTorque` of 3.8 times the same fall-off lands once a body a pull, on the first
+pellet to reach a body that 35% of the pull's 13 pellets reach (5) (`MattockFire.aim`). The momentum the shot bleeds from the
+player adds up to +0.8 spin; above the Hyper Mag's 2.4, `throwShare` (`rag.ts`) lets the spin lift the top throw speed past
+`maxBlastSpeed` (share 1 at 2.2 to 2.4, then +0.5 a unit to 1.4: 12 m/s); the Hyper Mag at 2.4 is unchanged. Measured: a Trooper
+thrown 11.0 m at 2 m, 11.4 at 5 m, 4.4 at 10 m, 1.1 at 15 m, not at all at 25 m (round 4; it was 5.9, 8.3, 3.3, 1.0, 0; pump 2.7 m
+at 2 m); `throwShare` runs to 2 above 2.4 (3.8 gives 1.7, 13.5 m/s). The rubber bullets
+and the flash shell are **blunt** (`isBlunt`): `Gore.wound` returns at once (no wound, bore, bone, surface bleed or blood), a
+corpse hit draws no blood, wound or opening, `wearScaleOf` is 0, the outpost wound model places no zone, and a killing head hit
+keeps the head (as a club's). The rubber round knocks a man flat (`enemies.knockdown`, 9 m/s up close to 3.5 at range) and dazes him.
 
 Measured throws per weapon are in `docs/notes/lab.md`. A body is 85 kg, and gravity is 19, twice the real thing, which is the fact everything below comes back to.
 

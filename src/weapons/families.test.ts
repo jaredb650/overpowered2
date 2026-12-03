@@ -11,7 +11,7 @@ const all = new Set<WeaponId>(WEAPON_ORDER);
 describe('family table', () => {
   it('groups by number key, base first', () => {
     expect(familyOfSlot(1)).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
-    expect(familyOfSlot(2)).toEqual(['shotgun', 'thresher', 'deuce', 'billhook']);
+    expect(familyOfSlot(2)).toEqual(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']);
     expect(familyOfSlot(3)).toEqual(['rocket', 'quiver', 'mgl', 'satchel', 'howitzer']);
     // The Sabot is first on key 4: the explosive autocannon is its upgrade.
     expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'autocannon']);
@@ -35,7 +35,7 @@ describe('family table', () => {
     }
     expect(membersOf('smg')).toEqual(['gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
     expect(membersOf('judge')).toEqual(['rivet', 'ultramag', 'autoraffica']);
-    expect(membersOf('shotgun')).toEqual(['thresher', 'deuce', 'billhook']);
+    expect(membersOf('shotgun')).toEqual(['thresher', 'deuce', 'billhook', 'mattock']);
     expect(membersOf('rocket')).toEqual(['quiver', 'mgl', 'satchel', 'howitzer']);
     expect(membersOf('lance')).toEqual(['autoclave']);
     expect(membersOf('stakegun')).toEqual(['gaff']);

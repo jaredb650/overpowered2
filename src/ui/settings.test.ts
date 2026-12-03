@@ -309,3 +309,42 @@ describe('vehicle enemy vision setting', () => {
 
 
 
+
+describe('the Cavitation slider', () => {
+  it('defaults to 1, keeps a saved value, and clamps hand-edited ones to 1..10', async () => {
+    const { CAVITATION_RANGE } = await import('./settings');
+    expect(CAVITATION_RANGE).toEqual([1, 10]);
+    expect(DEFAULTS.cavitation).toBe(1);
+    store({ cavitation: 3.4 });
+    expect(loadSettings().cavitation).toBe(3.4);
+    store({ cavitation: 99 });
+    expect(loadSettings().cavitation).toBe(10);
+    store({ cavitation: 0 });
+    expect(loadSettings().cavitation).toBe(1);
+  });
+
+  it('saves, and applies live to CavitationTuning.strength unless the address sets it', async () => {
+    const { applySettings, saveSettings } = await import('./settings');
+    const { CavitationTuning } = await import('../gore/cavitation');
+    const { DevFlags } = await import('../core/devflags');
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem });
+    const ctx = { player: {}, weapons: {}, camera: {}, audio: {} } as never;
+    const was = CavitationTuning.strength;
+    try {
+      const s = { ...DEFAULTS, cavitation: 3.4 };
+      saveSettings(s);
+      expect(JSON.parse(setItem.mock.calls[0]![1] as string).cavitation).toBe(3.4);
+      applySettings(ctx, s);
+      expect(CavitationTuning.strength).toBe(3.4);
+      applySettings(ctx, { ...s, cavitation: 7.5 });
+      expect(CavitationTuning.strength).toBe(7.5);
+      (DevFlags as { cavitationInUrl: boolean }).cavitationInUrl = true;
+      applySettings(ctx, s);
+      expect(CavitationTuning.strength).toBe(DevFlags.cavitation);
+    } finally {
+      (DevFlags as { cavitationInUrl: boolean }).cavitationInUrl = false;
+      CavitationTuning.strength = was;
+    }
+  });
+});

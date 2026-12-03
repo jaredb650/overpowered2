@@ -120,6 +120,10 @@ const WEAPON_PATHS: Record<WeaponId, string> = {
   billhook:
     'M1 12H5V22H1Z M5 12H26V15H5Z M5 20H18V23H5Z M26 9H54V19H26Z M54 8H93V12H54Z M54 13H88V17H54Z ' +
     'M56 17H80V20H56Z M28 19H37L33 30H24Z',
+  // Mattock: a fat short barrel over a nearly-as-fat tube, a deep grooved forend, a tall slab receiver and a skeleton stock.
+  mattock:
+    'M1 9H4V23H1Z M4 9H22V12H4Z M4 20H20V23H4Z M10 12H13V20H10Z M22 7H50V21H22Z M50 7H90V14H50Z M90 6H94V15H90Z ' +
+    'M50 15H84V20H50Z M58 13H76V23H58Z M26 21H35L31 31H22Z',
   // Bellows (id `autoclave`): a stocked body, a pleated bellows boot, a flared horn mouth with a ring standing off it, the cell below.
   autoclave:
     'M4 10H12V22H4Z M12 8H52V21H12Z M54 9H56V20H54Z M58 8H60V21H58Z M62 9H64V20H62Z M66 8H68V21H66Z ' +
