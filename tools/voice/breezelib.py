@@ -66,6 +66,7 @@ def words(t):
     """The words a take is compared on: lower case, punctuation gone, numbers and the radio's habits spelled one way."""
     t = t.lower().replace('’', "'").replace('-', ' ')
     t = re.sub(r"[^a-z0-9' ]+", ' ', t)
+    t = re.sub(r'(\d)([a-z])', r'\1 \2', t)  # "40B" is "40 B", as a script writes "40-B"
     out = []
     for w in t.split():
         w = w.strip("'")

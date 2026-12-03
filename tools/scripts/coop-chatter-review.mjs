@@ -49,7 +49,21 @@ export default async function (host, { sleep, outDir }) {
       disarm();
       window.__crvDisarm = setInterval(disarm, 500);
     });
-    const guestHeard = async (line, from = 0) => (await guest.evaluate(() => window.__crv.lines)).filter(l => l.t >= from - 1 && key(l) === key(line));
+    // The guest's clock is not the host's (each counts from its own start): a host time is moved onto the guest's by the gap now.
+    const guestFrom = async from => {
+      const [h, g] = await Promise.all([host.evaluate(() => window.__op2.ctx.time.elapsed), guest.evaluate(() => window.__op2.ctx.time.elapsed)]);
+      return from + (g - h);
+    };
+    const guestHeardNow = async (line, from = 0) => {
+      const at = await guestFrom(from);
+      return (await guest.evaluate(() => window.__crv.lines)).filter(l => l.t >= at - 1.5 && key(l) === key(line));
+    };
+    // A line reaches the guest with the next world message: look for up to 3 s, then once more after half a second for a double.
+    const guestHeard = async (line, from = 0) => {
+      for (let i = 0; i < 6 && (await guestHeardNow(line, from)).length === 0; i++) await sleep(500);
+      await sleep(500);
+      return guestHeardNow(line, from);
+    };
 
     // --- "Where is he?" about the guest ------------------------------------------------------------------------------------
     progress('where is he: the guest east of the asker, the host west');
@@ -61,15 +75,24 @@ export default async function (host, { sleep, outDir }) {
         const able = q => q.members.filter(m => m.fighting && m.e.alive && o.comms.canSay('whereIsHe', m));
         const squads = o.squads.filter(q => able(q).length > 0);
         if (squads.length < 2) return null;
-        const q = squads[i % squads.length];
-        const asker = able(q)[0];
+        // Any squad's able man with walkable ground well east and west of him (the spawn decides where the squads are: on a small
+        // map 45 m either side of one man can be off the map, so nearer distances and every man are tried).
         const V = ctx.player.position.constructor;
         const east = new V();
         const west = new V();
-        if (!ctx.world.nav.nearest(asker.e.position.clone().add(new V(45, 0, 0)), 12, east)) return null;
-        if (!ctx.world.nav.nearest(asker.e.position.clone().add(new V(-45, 0, 0)), 12, west)) return null;
-        ctx.player.teleport(west, 0);
-        return { squad: q.name, east: [east.x, east.y + 0.1, east.z], at: [asker.e.position.x, asker.e.position.z] };
+        for (let k = 0; k < squads.length; k++) {
+          const q = squads[(i + k) % squads.length];
+          for (const asker of able(q)) {
+            for (const d of [45, 35, 25]) {
+              if (!ctx.world.nav.nearest(asker.e.position.clone().add(new V(d, 0, 0)), 8, east)) continue;
+              if (!ctx.world.nav.nearest(asker.e.position.clone().add(new V(-d, 0, 0)), 8, west)) continue;
+              if (east.x - asker.e.position.x < 15 || asker.e.position.x - west.x < 15) continue;
+              ctx.player.teleport(west, 0);
+              return { squad: q.name, east: [east.x, east.y + 0.1, east.z], at: [asker.e.position.x, asker.e.position.z], d };
+            }
+          }
+        }
+        return null;
       }, i);
       if (!plan) {
         await sleep(1000);
@@ -176,7 +199,11 @@ export default async function (host, { sleep, outDir }) {
     }
     out.slam = slam;
     check(!!slam, 'The host\'s men noticed the guest\'s slam (the side knows it)', { slam });
-    if (slam?.line) check((await guestHeard(slam.line, slam.line.t)).length === 1, `The guest heard "${slam.line.text}" too`);
+    if (slam?.line) {
+      const heard = await guestHeard(slam.line, slam.line.t);
+      const near = heard.length === 1 ? null : (await guest.evaluate(() => window.__crv.lines)).filter(l => Math.abs(l.t - slam.line.t) < 4);
+      check(heard.length === 1, `The guest heard "${slam.line.text}" too`, { line: slam.line, guestAround: near });
+    }
 
     // --- a prisoner talks while his squad is mid-line ----------------------------------------------------------------------
     progress('a prisoner gives them up');
