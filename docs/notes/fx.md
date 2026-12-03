@@ -19,7 +19,7 @@ the world (`Renderer.backdrop`), and these layers live in the world scene and re
 
 That is 25,200, inside the 30k budget. Each ring evicts oldest-out by overwriting. Idle rings hide their mesh, so an idle frame costs a few comparisons and zero draw calls. All layers together are at most 20 draw calls.
 
-Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers and beams), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
+Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers, bolts and beams), `vapor` (the torn air behind a fast round, 96 records), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
 
 The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm stream, a camera-facing ribbon rebuilt on the CPU through the glob chain (Catmull-Rom, 3 points a glob, 222 at most) each frame it is in the air. One draw call while napalm is in flight, none otherwise; a drawn hose holds through pause and hit-stop. A narrow white-hot rope at the nozzle widening to 0.64 m, torn and red as it ages, its texture riding on the glob serial so the liquid is seen to move. `recipes/napalm.ts` wraps it in the smoke ring's torn fire (none in the first 2 m, so the screen in front of the gun stays clear), peels black smoke off it and drops burning streaks from it; a patch is fire sprites over its area, a glow, black smoke, on a wall drops running off it, and a pooled light now and then. Past 12 patches each one burns thinner, so a floor of them costs what twelve do.
 
@@ -204,10 +204,11 @@ Camera shake and hit-stop are not done here. Callers own those. Explosions do fi
 | `recipes/blood.ts` `SPRAY_HEAVY`, `sprayMark`, `SPRAY_RADIAL`, `DRIP_HALF`, `DRIP_STAIN` | Where a spray turns from mist to splash, its biggest mark, a blast's fans; a drip's width and spot |
 | `render/Decals.ts` `RUN_FROM`, `RUN_SURE`, `RUN_WALL`, the run branch of `FRAG_MAIN` | Which wall stains run and how many; how a run grows, thins and beads. Pool growth is the line above it |
 | `recipes/explosions.ts` `RECIPES` | Counts, reach, shock, smoke, light per kind. `plasmaBurst` is the Lance's (`docs/notes/weapons.md`, "The Lance"): a white-blue star, a short plasma fireball at half the radius, a shock sphere, a floor ring and a scorch, 20 chips and 12 sparks, 53 particles in all against a shell's 115, because a full beam sets one off at every body it struck, a few hundredths of a second apart. `/?sandbox=fx&effect=plasmaBurst` |
-| `recipes/impacts.ts` `SURFACES` | Per-surface chips, dust, sparks, pop |
+| `recipes/impacts.ts` `SURFACES`, the `*_DUST` rows, `PER_FRAME_*`, `CROWD_*` | Per-surface dust (tones, knots, size, speed, lift, haze), chips, grit, sparks, pop; the per-frame and same-spot budgets. See "Fast rounds and bullet impacts" |
+| `recipes/supersonic.ts` `SUPERSONIC`, `layers/vapor.ts` | The fast rifle round (`scout`, `scoutLong`): bolt speed, length, width; nose; wake linger, width, wander, alpha, heat; refraction |
 | `recipes/muzzle.ts` `MUZZLES`, `TRACERS` | Star shape, size, life, light. Tracer width, speed, length. `carbine`, `pistol` and `sabot` are the Harrow, Rivet and Sabot's own (`docs/notes/weapons.md`), and `quiver` one tube of the Quiver lighting, smaller than the rocket's and over in 40 ms so four in 0.3 s read as four (the Thresher uses `shotgun`): the sabot and `snipe` tracers run at 12 km/s, so a 240 m shot crosses in about a frame and reads as instant, and the pieces of it either side of a wall are on screen together. `rotary` is the 20 mm rotary cannon's (the Trommel on key 8): a fat orange ball with three tongues, 0.32 m where the old `minigun` star is 0.17, and no bigger, because at 25 a second it is on screen most of the time beside the crosshair. `hmg` is the Piledriver's: a four-point cross with long side jets off the brake |
 | `recipes/heatSlug.ts`, `layers/shimmer.ts` | The Hyper Mag Rebarrel's Heat Slug (`heatSlug`, `heatSlugComp`, `heatGhost`, `HEAT_SLUG`). A short white-hot orange-rimmed slug (`lines`, 6 m at 700 m/s, 1.4 cm wide — a third the length of `heavy` and twice as fast) with a tiny 1.3 m ember glow for the shooter's eye and a slight tracer riding with it (`HEAT_SLUG.streak`, added after the owner's playtest: warm 0xffb060 at rim gain 1.4, core 2.5, 0.8 cm wide, 12 m tail at the slug's 700 m/s, 0.9 px floor; against `heavy`'s gain 3, core 6, 3.2 cm, 18 m at 340 m/s, 1.5 px, so a quarter the width, about half the brightness, and a 30 m shot's streak lives 0.06 s to heavy's 0.14 s; one extra record in the `lines` ring, cap 512, per piece of the shot; starts on the muzzle line with the compensator; none with the suppressor), followed by a wavy heat-refraction wake tube (0.095 m half-width, 0.36 s linger fading muzzle-forward), faint pressure-ring hoops every 2.5 m (up to 12 a shot, 0.24 m, 0.18 s), and a quick 0.36 m impact shimmer thump (0.13 s) that never hides the target or gore. `heatSlugComp` opens the wake as a V from the compensator's top vents (`HYPER_FLASH.jet`) closing into one line at 2.8 m; `heatGhost` (with the suppressor) drops the slug glow and the streak and leaves only the air wake. Co-op watchers rerun the shot through `Combat.fireRay`, so they draw the same streak. Uses `ShimmerLayer.wake` (`SHIMMER_KIND` 2–4, fixed `WAKE_CAP` 256 ring, capped at `SHOT_RECORDS` 16 per shot), sharing the shimmer material and frame grab without competing with explosion shimmer slots. Tests: `src/fx/recipes/heatSlug.test.ts` |
-| `recipes/sabot.ts` | The Sabot's wake, on the `sabot` tracer, and the enemy Sniper's, on `snipe` (his laser's crimson, rose vapor; his muzzle flash is `snipe` too). A little dart, so a fine trail, all laid in the frame it fires: a white needle muzzle to impact (`lines`, 1.6 cm, 0.16 s) in a 3 cm glow (0.25 s); a hair-thin vapor thread (`lines`, 1.2 cm, no pixel floor) that narrows away over 0.9 s; and a sparse string of tiny lit wisps (7 to 14 cm, spaced 0.6 m plus 5 cm per meter from the eye, at most 40 a segment) that hang 0.6 to 1.2 s and barely spread; a small air puff (a 22 cm `waves` ring and two wisps) where each segment stops. `wakeMuzzle`, from `muzzleFlash`: one small crisp shock ring (30 cm, 0.12 s; from the player's own gun 22 cm, 2 m out, so it stays off the sight). Within 15 m of the eye the wisps are smaller and clear in about 0.4 s. `VaporBudget` caps live wisps at 240 across all wakes (a five-dart dump is about 200). No new layers: on a frame where smoke, lines and waves are already alive it costs no draw calls; on an idle frame it wakes three. `wake-sabot` and `wake-snipe` in the gallery; `tools/scripts/sabot-trail.mjs` shoots it in the live range |
+| `recipes/sabot.ts` | The Sabot's wake, on the `sabot` tracer, and the enemy Sniper's, on `snipe` (the Awl's `scout` and the long barrels' `scoutLong` used it too until 2026-12-02; they are `supersonic.ts` now) (his laser's crimson, rose vapor; his muzzle flash is `snipe` too). A little dart, so a fine trail, all laid in the frame it fires: a white needle muzzle to impact (`lines`, 1.6 cm, 0.16 s) in a 3 cm glow (0.25 s); a hair-thin vapor thread (`lines`, 1.2 cm, no pixel floor) that narrows away over 0.9 s; and a sparse string of tiny lit wisps (7 to 14 cm, spaced 0.6 m plus 5 cm per meter from the eye, at most 40 a segment) that hang 0.6 to 1.2 s and barely spread; a small air puff (a 22 cm `waves` ring and two wisps) where each segment stops. `wakeMuzzle`, from `muzzleFlash`: one small crisp shock ring (30 cm, 0.12 s; from the player's own gun 22 cm, 2 m out, so it stays off the sight). Within 15 m of the eye the wisps are smaller and clear in about 0.4 s. `VaporBudget` caps live wisps at 240 across all wakes (a five-dart dump is about 200). No new layers: on a frame where smoke, lines and waves are already alive it costs no draw calls; on an idle frame it wakes three. `wake-sabot` and `wake-snipe` in the gallery; `tools/scripts/sabot-trail.mjs` shoots it in the live range |
 | `recipes/fire.ts` | Fire on a body, a piece at a time: `flameLick` (torn fire, yellow only in a strong fire, 10% throw soot off the top), `smokeWisp` (narrow and tall, so a thread and not a cloud), `fireGlow`, `fireSpit`. Counts and pacing are gore's (`FireTuning`) |
 | `recipes/phosphorus.ts` | White phosphorus on a body (gore overhaul 2, stage 3c): `phosSpeck` (an additive white heart at 9x, at least 5 cm, and half the time a blue-white halo; smoke ring, `Glow`), `phosSpit` (white streaks, 0.25 to 0.7 s, 11 m/s² down, bounce 0.45; streak ring), `phosSmoke` (dense white billows, alpha 0.42 to 0.62, growing 4 to 6.5 times, buoyant; smoke ring, `Lit`). No new layers. Counts, pacing and caps are gore's (`PhosTuning`, docs/notes/gore.md "White phosphorus") |
 | `recipes/cannon.ts` | The burst of a small cannon round: `CORE` (the white disc, 7.5 cm), the lobes' sizes and lives, sparks, dust, and how often it lights the room (`LIGHT_EVERY`) or leaves a scorch (`SCORCH_EVERY`) |
@@ -396,3 +397,66 @@ mark is not seen. `src/render/craterAtlas.ts` is written by the script. Contact 
 **Proof:** `tools/scripts/craters-proof.mjs` (scenes `rocket`, `wall`, `metal`, `shell`, `bomb`, `field`, `perf`); tests in
 `src/render/craters.test.ts` (tier mapping, widths, glow, sets, atlas layout, cap per quality, fade order, skip and steal,
 refresh, limit change, the buffer writes and no allocation).
+
+
+## Fast rounds and bullet impacts (2026-12-02)
+
+The owner did not like the "perfect line" tracers of the long barrels, and found bullet dust cartoony next to the 105.
+
+**The fast rifle round (`recipes/supersonic.ts`).** `scout` (the Awl's ball) and `scoutLong` (every long barrel: `gimletLong`,
+`shearLong`, `awlBarrel`) were the Sabot's wake made thinner: a needle, a sheath and a vapour thread, three ruled lines laid muzzle
+to impact in one frame and held up to 0.9 s, plus a dotted string of smoke wisps. They are now:
+
+| Piece | `scoutLong` | `scout` |
+|---|---|---|
+| Bolt (`LineLayer.bolt`): light in a rounded head, falling off down the tail as y² (0.35 + 0.65 y), new brightness every 60 Hz step (0.7 to 1.25) | 1200 m/s, 14 m, 1.2 cm, warm white 0xfff0d8 gain 2.6, core 7 | 950 m/s, 10 m, 0.9 cm, gain 1.8, core 4 |
+| Nose: the same bolt, short and wide, riding on the tip | 0.9 m, 3 cm, core 9 | 0.7 m, 2 cm, core 5 |
+| Torn wake (`VaporLayer`, one record) | each point hangs 0.55 s, 1.6 cm fresh, wanders 11 cm, alpha 0.45 | 0.38 s, 1.1 cm, 7 cm, alpha 0.3 |
+| Refraction (`ShimmerLayer.tube`, the Heat Slug's) | 5 cm, 0.3 s, strength 0.6 | none |
+
+A 50 m shot is crossed in 2.5 frames (3.2 for `scout`); the bolt starts with no pre-roll so frame one shows it part way out.
+The wake is a strip of 40 pieces uncovered behind the bolt; each point of it is as old as the time since the bolt passed. For
+the first ~0.03 s a point gives off warm light (`heat`, added with no cover: the hot streak chasing the head); then it is cold
+grey vapour (0xd6e0ea) that grows about threefold in width, drifts off the line in two slow waves and rises 9 cm a second,
+torn into pieces by two scales of noise against a threshold that rises with age, and gone muzzle-first. It tapers over its first
+3 m and last 0.8 m, is straight within 6 m of the gun (seen end on from the sight a wander is a corkscrew round the crosshair),
+and is gone within a metre of the eye. A shot that goes on past a wall is one shot: its later pieces start when the bolt gets
+there. Records a shot: two `lines`, one `vapor`, one shimmer tube for the long barrel. Through `fx.tracer`, so every co-op
+screen draws it (`coop-fx-matrix.mjs` case `gimlet-long`). Tests: `recipes/supersonic.test.ts`, `weapons/awl.test.ts`.
+
+**Bullet impacts (`recipes/impacts.ts`).** The old hit was two round grey puffs (hard edge 0.14) and a dome of 8 to 14 chips
+10 cm across with a six-point star. It is now the 105's `fountain` at a bullet's size: the same three tones of the surface's
+colour (stone greys; the 105's earth browns on dirt), wisps of varied size (0.6 to 1.35 times, the bigger the thinner), soft
+frayed edges (0.42 to 0.65), staggered births and the same lit smoke. A round of `impactScale` 1:
+
+| Piece | Concrete | Dirt | Metal |
+|---|---|---|---|
+| Puff of the hit: one dense pale knot open on frame one, gone in 0.22 to 0.32 s | yes | yes | yes, pale grey |
+| Jet: knots thrown out along the normal at 7 m/s (dirt 8), braked hard (drag 7), 0.42 m (dirt 0.5) final size, 0.65 to 1.15 s, born 10 ms apart | 5 | 6, falls back | 1 |
+| Crown: thinner puffs rolling out along the face, 1.5 times the size, 1.1 to 1.5 times the life | 2 | 3 | 0 |
+| Haze: one faint veil (alpha 0.085) 2.8 times the size, 1.8 to 2.4 s, drifting up | 1 | 1 | 0 |
+| Grit: tiny fast gems in a tight cone (5 to 13 m/s, 0.8 to 1.8 cm) | 8 | 10 | 0 |
+| Chips of the surface: 1.8 to 4.5 cm on lower arcs, bounce | 4 shards | 6 clods (1.4 times bigger) | 2 plates |
+| Sparks | 3 short dull ones | 0 | 16: 60 % white-hot fast (19 m/s, 0.18 s), the rest amber, slower, falling (0.55 s) |
+| Pop | 0.1 m four-point glint, 30 ms | none | 0.16 m |
+
+Glass gets two faint pale knots and its shards; grate sparks only; armour sparks and the pale wisp; energy and lava as before.
+`impactScale` scales it: knots `round(n x (0.55 + 0.45 s))`, crown `0.6 + 0.4 s`, sizes and speeds `sqrt(s)`, grit `s^0.8`,
+chips `s^0.7`; capped at 9 knots, 5 crown, 18 grit, 10 chips. So a pistol (0.6) is 4 small knots, a rifle (1.15) 5, the Sabot
+(2.2) 8 at 1.5 times the size.
+
+Budgets (`impactPlan`, pure and tested): the fifth impact in one frame and on (a shotgun's pellets, a door gun) is half the knots,
+no crown, no haze, half the chips; the thirteenth and on is chips and sparks only. Each impact also counts the others within
+0.9 m in the last 0.6 s (`CROWD_*`, 24 fixed slots): with any there is no new haze, with three or more no crown, and all its dust
+is thinned by 1 / (1 + 0.3 n), so a magazine into one spot keeps a living puff there and never a wall. 30 rounds at 13 a second
+into one spot hold under 110 smoke sprites (of 2,000). Blood (`flesh`) is untouched. Tests: `recipes/impacts.test.ts`.
+
+**Proof.** Gallery entries in `/?sandbox=fx`: `wake-scout`, `wake-scoutLong` (side on), `fp-scout`, `fp-scoutLong` (from the eye,
+use `dist=3&yaw=180`), `gimletLong-stream`, `scales-<surface>` (pistol, rifle and .50 side by side), `auto-<surface>` (two
+seconds of full auto into one spot), `howitzer`. `tools/scripts/fx-impacts-live.mjs` fires the Gimlet with its long barrel down
+the live range, first person, and times a full-auto magazine. Cost, `__fx.bench` at 1440x900 dpr 2 on the dev machine, old build
+then new: two seconds of full auto into concrete, fx update 0.69 / 0.23 ms a frame, peak 174 / 215 particles; into dirt 0.08 /
+0.05 ms, 194 / 282; a second of the Gimlet long barrel 0.07 / 0.07 ms, 214 / 8 particles (the old wake's wisps were particles,
+the new one is one record a shot). Frame time 16.7 ms in every case (vsync-bound); the live range's full-auto magazine 16.6 ms
+average, 16.8 worst, either build.
+
