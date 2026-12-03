@@ -25,7 +25,8 @@ import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoI
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { markKitImpact } from '../gore/surface';
-import { isSmallArm, wearScaleOf } from '../gore/wounds';
+import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
+import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { isBlunt } from '../weapons/mattock';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
@@ -375,8 +376,16 @@ export function plateShatterChance(d: Pick<DamageInfo, 'amount' | 'type' | 'sour
   if (overkill > 0) p += clamp(overkill / Math.max(plateMaxHp, 1), 0, 1) * 0.25;
   return clamp(p, DEFAULT_SHATTER_CHANCE, 1);
 }
-/** Blood a hit of `amount` leaves to bleed on: a dart's share (flechette or shredder needle, AMMO.flechette), none for any other round. */
-export const dartBleed = (load: AmmoLoad | undefined, amount: number): number => (isDart(load) ? amount * AMMO.flechette.bleed : 0);
+/**
+ * Blood a hit of `amount` leaves to bleed on: a shredder's share (gore/wounds.ts `SHREDS`: the Tacker, more with its needles),
+ * else a dart's (flechette, AMMO.flechette), none for any other round.
+ */
+export function bleedShare(d: Pick<DamageInfo, 'load' | 'source'>): number {
+  const shred = shredOf(d.source);
+  if (shred) return d.load === 'needle' ? shred.needleBleed : shred.bleed;
+  return isDart(d.load) ? AMMO.flechette.bleed : 0;
+}
+export const dartBleed = (d: Pick<DamageInfo, 'load' | 'source'>, amount: number): number => amount * bleedShare(d);
 /** What of a flechette pool bleeds out over `dt`: 1 / AMMO.flechette.bleedSeconds of it a second, never under 1 hp a second, so it ends. */
 export const drainDarts = (pool: number, dt: number): number => Math.min(pool, Math.max(pool / AMMO.flechette.bleedSeconds, 1) * dt);
 /** Whether a round that reached flesh sets the man alight, for a roll in 0..1: API or Dragon's breath. */
@@ -855,7 +864,7 @@ export class DamageModel {
     if (facts) {
       e.health -= amount;
       // A dart's hole bleeds on (EnemyManager drains it); an incendiary round sometimes lights him. Not a boss or a machine.
-      if (!e.isBoss && !e.def.machine) e.darts += dartBleed(d.load, amount);
+      if (!e.isBoss && !e.def.machine) e.darts += dartBleed(d, amount);
       if (e.health > 0 && !e.def.fireproof && ignites(d.load, Math.random())) {
         this.ignite(e, d.load === 'dragon' ? AMMO.dragon.burn : AMMO.api.burn);
       }
@@ -1851,16 +1860,20 @@ export class DamageModel {
     char.hitFlash(armoured ? 0.35 : clamp(0.55 + frac * 2, 0.55, 1));
     if (!armoured && d.type !== 'fire' && d.type !== 'shock' && !e.def.machine) {
       const hasMap = (char.bloodMapLayer ?? 0) > 0;
-      const add = hasMap
+      const add = (hasMap
         ? (d.type === 'explosive' ? 0.32 : d.type === 'pellet' ? 0.1 : isSmallArm(d) ? 0 : 0.05 * frac)
-        : (0.04 + frac * 0.45);
+        : (0.04 + frac * 0.45)) + (shredOf(d.source)?.wet ?? 0);
       if (add > 0) {
         e.blood = Math.min(1, e.blood + add);
         char.setBloodiness(e.blood);
       }
     }
 
-    const pushForce = d.force || DEFAULT_FORCE[d.type];
+    let pushForce = d.force || DEFAULT_FORCE[d.type];
+    // The firehose (weapons/hose.ts): a hosing gun's push builds on a body it keeps hitting, and its hits rock harder.
+    const hose = armoured ? undefined : hoseOf(d.source);
+    const hoseLevel = hose ? HOSE.hit(e.char, hose, this.w.now) : 0;
+    if (hose) pushForce *= 1 + (e.downed ? hose.body : hose.react) * hoseLevel;
     e.pressure = Math.min(1, e.pressure + 0.22 + frac);
     if (d.source === BELLOWS.source && (isPunt(d) || isSeize(d))) {
       if (e.pinned) dropOff(e);
@@ -1909,9 +1922,13 @@ export class DamageModel {
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     const hx = hLen > 1e-4 ? d.dir.x / hLen : 0;
     const hz = hLen > 1e-4 ? d.dir.z / hLen : 0;
-    e.push.x += hx * shove;
-    e.push.z += hz * shove;
-    unmoved(e, this.w.now, hx * shove, hz * shove);
+    // The round's own shove, by its own force, and the hose's on top of it, which only builds while the spray keeps landing.
+    const base = hose ? clamp((d.force / e.def.hp) * SHOVE_GAIN, 0, SHOVE_MAX) : shove;
+    const extra = hose && e.rising <= 0 && !e.isBoss ? hoseShove(hose, hoseLevel, e.def.hp, e.push.x * hx + e.push.z * hz) : 0;
+    const total = e.rising > 0 ? 0 : base + extra;
+    e.push.x += hx * total;
+    e.push.z += hz * total;
+    unmoved(e, this.w.now, hx * total, hz * total);
 
     if (e.pinned) dropOff(e);
 

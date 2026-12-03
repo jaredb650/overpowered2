@@ -47,6 +47,11 @@ const REVOLVER: Bite = { entry: 0.0145, exit: 0.055, limbExit: 0.05, depth: 0.09
 const STAKE: Bite = { entry: 0.022, exit: 0.04, limbExit: 0.04, depth: 0.1, ragged: 0.7, breaks: 1 };
 const CANNON: Bite = { entry: 0.045, exit: 0.115, limbExit: 0.09, depth: 0.13, ragged: 1, breaks: 3 };
 const LANCE: Bite = { entry: 0.03, exit: 0.07, limbExit: 0.06, depth: 0.1, ragged: 0.8, breaks: 2 };
+/**
+ * A shredder's round (`SHREDS`): a hole a touch past a 9 mm's, torn at the edges, shallow, staying in. Being over the small-arm
+ * line (`isSmallArm`) it scuffs the skin round every hole, wets the body and bleeds like the bigger rounds.
+ */
+const SHRED: Bite = { entry: 0.0138, exit: 0, limbExit: 0.02, depth: 0.045, ragged: 0.95, breaks: 0.35 };
 
 const BITES: Record<string, Bite> = {
   // `buzzsaw` is the 20 mm rotary cannon now (the Trommel): two thirds of the autocannon's bite. `?slot8=old` is the old gun and its old hole.
@@ -56,7 +61,7 @@ const BITES: Record<string, Bite> = {
   harrow: REVOLVER, rivet: SMALL, sabot: LANCE,
   gimlet: RIFLE, shear: RIFLE, flail: RIFLE,
   autoraffica: { ...SMALL, ragged: 0.45, breaks: 0.45 },
-  tacker: SMALL,
+  tacker: SHRED,
   metalstorm: { entry: 0.0135, exit: 0.028, limbExit: 0.024, depth: 0.065, ragged: 0.6, breaks: 0.7 },
   awl: { entry: 0.032, exit: 0.068, limbExit: 0.048, depth: 0.14, ragged: 0.85, breaks: 0.9 },
   howitzer: { entry: 0.065, exit: 0.15, limbExit: 0.12, depth: 0.16, ragged: 1, breaks: 4 },
@@ -97,6 +102,19 @@ const _exitStart = new THREE.Vector3();
 const _cav = { height: 0, radius: 0 };
 
 const _hit: WoundHit = { kind: WoundKind.hole, bone: 0, point: _p, dir: _dir, radius: 0.02, depth: 0.05, ragged: 0 };
+
+/**
+ * Guns that shred rather than punch (owner, 2026-12-03: "a swarm of angry bees"): no single round does much, but every one
+ * tears the skin, throws blood and leaves the body bleeding, so a spray piles wounds up across it. By the damage's source.
+ * - `puff`: the least a hit's blood puff and spray weigh (`hitWeight`, 0..1); an 18-damage round alone weighs 0.14.
+ * - `wet`: bloodiness a hit adds to the body, on top of its own (both the gore's and the enemy's count).
+ * - `bleed`: share of what a round did that it leaves to bleed out (enemies/damage.ts `bleedShare`); the needle load more.
+ */
+export interface Shred { puff: number; wet: number; bleed: number; needleBleed: number }
+export const SHREDS: Readonly<Record<string, Shred>> = {
+  tacker: { puff: 0.36, wet: 0.035, bleed: 0.22, needleBleed: 0.45 },
+};
+export const shredOf = (source: string): Shred | undefined => (Object.hasOwn(SHREDS, source) ? SHREDS[source] : undefined);
 
 /** True for small-caliber bullets (9mm pistol, SMG, autoraffica, flechette darts) that punch clean holes rather than flaying skin. */
 export function isSmallArm(d: Pick<DamageInfo, 'type' | 'source'>): boolean {
@@ -148,7 +166,7 @@ export function wearScaleOf(d: Pick<DamageInfo, 'type' | 'source'> & { load?: Da
  */
 export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'bone'>, openedHeavy: boolean): 1 | 2 | 3 {
   if (d.bone === B.neck) return 3;
-  if (d.type === 'slash' || d.type === 'explosive' || isDart(d.load) || openedHeavy) return 2;
+  if (d.type === 'slash' || d.type === 'explosive' || isDart(d.load) || shredOf(d.source) || openedHeavy) return 2;
   if (d.type === 'bullet') {
     const bite = BITES[d.source] ?? SMALL;
     if (bite.entry >= 0.02 || bite.exit >= 0.04) return 2;

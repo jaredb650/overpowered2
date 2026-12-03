@@ -205,7 +205,7 @@ describe('Tacker shredder needles', () => {
     expect(moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerAkimbo', 'tackerStock'])).spread).toBe(0);
     expect(needle.load).toBe('needle');
     expect(isDart(needle.load)).toBe(true);
-    expect(dartBleed(needle.load, 10)).toBeGreaterThan(0);
+    expect(dartBleed({ load: needle.load, source: 'tacker' }, 10)).toBeGreaterThan(dartBleed({ load: undefined, source: 'tacker' }, 10));
     expect(needle.damage).toBeLessThan(base.damage);
     expect(needle.tracer).toBe('needle');
     expect(needle.falloff!.from).toBeGreaterThan(base.falloff!.from);

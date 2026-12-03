@@ -1301,8 +1301,36 @@ Futuristic full-auto cyberpunk machine pistol, id `tacker`, key 6 (`base: "judge
   - `tackerLight` (`LIGHT_GUNS`, 150 cr, w0): side-rail weapon light.
   - `tackerMagwell` (`MAGWELL_GUNS`, 350 cr, w4): flared magwell.
   - `tackerAp` / `tackerHp` / `tackerPlusP` (`AMMO_GUNS`, 400 / 400 / 350 cr, w4 / w2 / w0): AP, HP, and +P rounds.
-  - `tackerNeedle` ("Shredder needles", `ammo` slot so it takes off AP / HP / +P, 550 cr, w6, so round 3 in Endless Humans): `load: 'needle'` (`AMMO.needle`). **+500 rpm**, 1,250 to 1,750 (`needleInterval`, in `adjust`, so it lands on whatever interval the gun has by then; akimbo fires the two guns in turn at twice it, 3,500 a minute). Each needle is 0.72 of ball (12.96 damage), `impactScale 0.5`, falloff 30 to 60 m, floor 0.4 (base 18 to 42 m, 0.38). Every needle is a dart (`isDart` in core/contracts.ts, shared with the shotguns' flechettes): it adds 25% of what it did to the body's bleed pool (`dartBleed`, drained over about 2.5 s), opens its own dripping wound, throws a smaller blood puff and leaves a steel needle standing in the wall. Plates: no AP rule; a plate stops it as it stops the Tacker's ball (light round) and wears by half of the lighter needle. No spread. Tracer `needle` (fx/recipes/muzzle.ts: white-hot steel, 0.0055 m wide, 1,900 m/s, 30 m long; the pistol tracer is warm, 0.011 wide, 480 m/s, 6 m). Report: the gun's own layers 6% higher with `bodkin_shot` at 0.42, pitch 1.35 under it; behind the suppressor `bullet_flyby` at 0.5, pitch 1.6 instead. HUD reads "NEEDLE".
+  - `tackerNeedle` ("Shredder needles", `ammo` slot so it takes off AP / HP / +P, 550 cr, w6, so round 3 in Endless Humans): `load: 'needle'` (`AMMO.needle`). **+500 rpm**, 1,250 to 1,750 (`needleInterval`, in `adjust`, so it lands on whatever interval the gun has by then; akimbo fires the two guns in turn at twice it, 3,500 a minute). Each needle is 0.72 of ball (12.96 damage), `impactScale 1`, falloff 30 to 60 m, floor 0.4 (base 18 to 42 m, 0.38). Every needle is a dart (`isDart` in core/contracts.ts, shared with the shotguns' flechettes): it adds 45% of what it did to the body's bleed pool (`bleedShare`, the Tacker's `SHREDS.needleBleed`; drained over about 2.5 s), opens its own dripping wound, throws a smaller blood puff and leaves a steel needle standing in the wall. Plates: no AP rule; a plate stops it as it stops the Tacker's ball (light round) and wears by half of the lighter needle. No spread. Tracer `needle` (fx/recipes/muzzle.ts: white-hot steel, 0.0055 m wide, 1,900 m/s, 30 m long; the pistol tracer is warm, 0.011 wide, 480 m/s, 6 m). Report: the gun's own layers 6% higher with `bodkin_shot` at 0.42, pitch 1.35 under it; behind the suppressor `bullet_flyby` at 0.5, pitch 1.6 instead. HUD reads "NEEDLE".
     - DPS (direct, a bare body; needle / base Tacker / SMG): 5 m 378 / 375 / 333; 35 m 340 / 210 / 333; 50 m 227 / 142 / 278; 60 m 151 / 142 / 241; 80 m and on 151 / 142 / 167. The bleed adds a quarter on top, after the hits. Live range, 0.55 s burst into a brute at 5 m: needles 17 hits, 260 to 70 HP, 15 wounds, bleed pool 40 HP that took it to 52 HP over the next 1.5 s; ball 12 hits, 260 to 58 HP, no bleed.
+- **Shreds and hoses (owner's playtest, 2026-12-03: "no decals or blood, virtually no pushback; a swarm of angry bees"):** every
+  ammo, one gun or two.
+  - *Why it looked like nothing:* no hit was ever dropped (every round reached `gore.wound`, the blood puff and the wall). But the
+    gun was filed as a 9 mm "small arm" (`tacker: SMALL` in gore/wounds.ts `BITES`), which gives a 1.25 cm pinhole with no skin
+    wear on the torso, adds **no** bloodiness to the body per hit and bleeds hard only under 35% health; its blood puff and spray are
+    weighed by damage on a log scale from 12 to 240 (`hitWeight`), so an 18-damage round is a bare mist (0.14; the SMG's 0.25, a
+    needle ~0); its wall marks were scaled down (`impactScale 0.85`), and a gun with no spread and little climb puts a whole burst in
+    one 10 cm spot, so seventeen holes stacked into one pale smear; the living shove (`force / hp x 1.35`, 0.09 m/s a round on a
+    trooper) decays by e every 0.14 s, so twenty small shoves a second never added up (0.27 m/s). In Endless Humans the chest plate
+    and helmet also stop the first ~5 rounds with sparks only (a light round, unchanged).
+  - *Skin and blood:* its own bite `SHRED` (entry 1.38 cm, ragged 0.95, shallow, stays in): over the small-arm line, so every round
+    scuffs the skin round its hole (`wearScaleOf` trunk 0.18, head 0.35, limbs 0.65) and oozes as tier 2. `SHREDS.tacker` (gore/wounds.ts):
+    a puff and spray floor of 0.36 (`hitPuff`), 0.035 bloodiness a round on both counts (gore's and the enemy's), and a bleed share of
+    0.22 of every round (0.45 with the needles; flechettes 0.25) into the same pool the flechettes use (`bleedShare` in enemies/damage.ts,
+    drained by `drainDarts`). `impactScale 1.5` (needles 1).
+  - *Firehose* (weapons/hose.ts): `HOSE` keeps a level 0..1 for each body (keyed by its `CharacterInstance`, 32 fixed slots, no
+    allocation): +0.2 a hit, falling by e every 0.25 s, so a steady spray fills it in about 0.35 s (sooner with the needles or akimbo)
+    and a pause of 0.3 s takes it under a third. On the living a hit adds `0.42 x level` m/s along the shot on a 70 hp man (scaled by
+    70 / hp, at least 0.35), and never takes the hose's push past 1.6 m/s (times the same scale); the reaction is chosen on 1 + 3 x level
+    times the round's force (stumbles and staggers). A man who is down, and a corpse (gore `damageCorpse` `corpseForce`), takes 1 + 3.2 x
+    level times the round's push, under the ragdoll's own shove cap. Not through a plate that stopped the round; not on a boss.
+    Measured (live range, 1 s spray at 6 m): steady backward push on a trooper 0.27 to 1.51 m/s, a brute 0.07 to 0.5 m/s (the SMG
+    0.87 and 0.23); a trooper killed early in a 1.5 s spray was pushed on from 7.0 to 9.9 m. Co-op: the host's push reaches guests in
+    the snapshots; corpses are each screen's own (every screen re-runs the round into them).
+  - *TTK* (live range, seeded, bot on the spine, foe held in place, median of 3; after = before inside 20 m, where it kills before the
+    bleed matters): trooper 5 m Tacker 0.14 s / SMG 0.16 to 0.24 / Judge 0 (one shot); 15 m 0.05 / 0.16 / 0; 30 m 0.29 to 0.34 / 0.24 /
+    0.43. Brute 5 m 1.10 / 1.28 / 1.73; 15 m 1.10 / 1.28 / 1.73; 30 m 2.6 / 1.3 / 1.7. Inside 20 m the Tacker already kills 10 to 15%
+    faster than the SMG, so its numbers are unchanged.
   - `tackerShield` (`SHIELD_GUNS`, 1200 cr, w6): off-hand ballistic riot shield (excludes akimbo).
   - `tackerAkimbo` (`AKIMBO_GUNS`, 1500 cr, w8): dual-wield machine pistols via `leftOf` (excludes shield).
   - `tackerStock` ("Extending stock", `stock` slot, 650 cr, w6; excludes nothing): unlocks the Tacker's factory-fitted collapsed twin-rail stock (`kick * 0.6`, `recoil * 0.68`, `climb * 0.6`, `drawTime + 0.04`, `breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 }`). Base gun carries the collapsed stock and is held one-handed (off hand out of view); with `tackerStock` the stock extends 21.8 cm on every gun: with the off hand free it is a two-handed rifle hold with the support hand on the handguard, with `tackerAkimbo` or `tackerShield` each gun stays one-handed with its stock extended.

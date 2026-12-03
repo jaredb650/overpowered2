@@ -59,6 +59,7 @@ import {
 } from './stumps';
 import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
+import { HOSE, hoseOf } from '../weapons/hose';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -273,6 +274,14 @@ export const GibThrow: {
 const thrownOut = (): boolean => GibThrow.on && DevFlags.gibThrow;
 
 const forceOf = (d: DamageInfo): number => (d.force > 0 ? d.force : DEFAULT_FORCE[d.type]);
+/**
+ * A round's push on a body on the floor: a hosing gun's (weapons/hose.ts) grows with how long it has kept hitting that body,
+ * the same meter the living were shoved by, so a man hosed while he dies is pushed on along the floor.
+ */
+function corpseForce(char: object | null, d: DamageInfo, now: number): number {
+  const hose = char ? hoseOf(d.source) : undefined;
+  return hose ? forceOf(d) * (1 + hose.body * HOSE.hit(char!, hose, now)) : forceOf(d);
+}
 /**
  * A body's share of a jolt or a blast's spin, from its mass: 1 for anything man-sized, up to 1.3 for a small one, and on a
  * Juggernaut 0.30 of a jolt and 0.20 of a blast's spin.
@@ -4075,7 +4084,7 @@ export class Gore implements GoreSystem {
         target.rag!.goLimp();
         drive = null;
       }
-      const force = forceOf(damage);
+      const force = corpseForce(char, damage, this.ctx.time.elapsed);
       const dv = (force * DevFlags.force) / target.info.mass;
       if (drive?.balancer && target.rag) {
         // Dying on feet under DynamicBalancer: deliver 100% of impulse (45% local r x J + 55% whole-body momentum, no lift),

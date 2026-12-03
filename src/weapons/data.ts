@@ -806,7 +806,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   tacker: {
     ...BASE, id: 'tacker', name: 'TACKER', slot: 6, base: 'judge', mode: 'auto',
     magSize: 30, reserve: 180, maxReserve: 360, reloadTime: 1.0, drawTime: 0.12,
-    interval: 0.048, damage: 18, canSever: false, force: 4.5, headshotMult: 2.75, impactScale: 0.85,
+    interval: 0.048, damage: 18, canSever: false, force: 4.5, headshotMult: 2.75, impactScale: 1.5,
     falloff: { from: 18, to: 42, floor: 0.38 },
     muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
     sounds: [{ id: 'smg_shot', pitch: 1.28, pitchJitter: 0.04, volume: 0.92 }],

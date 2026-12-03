@@ -445,6 +445,10 @@ Glass gets two faint pale knots and its shards; grate sparks only; armour sparks
 chips `s^0.7`; capped at 9 knots, 5 crown, 18 grit, 10 chips. So a pistol (0.6) is 4 small knots, a rifle (1.15) 5, the Sabot
 (2.2) 8 at 1.5 times the size.
 
+A hole laid where others struck in the last 0.6 s (`crowd`) lies up to `CHEW_STEP` (1.2 cm) times the crowd, at most 7, off the strike
+point along the face (`CHEW_*`): a burst from a gun with no spread leaves a ragged cluster of holes, not seventeen stacked into one
+pale smear. The round itself struck where it struck; only its mark moves.
+
 Budgets (`impactPlan`, pure and tested): the fifth impact in one frame and on (a shotgun's pellets, a door gun) is half the knots,
 no crown, no haze, half the chips; the thirteenth and on is chips and sparks only. Each impact also counts the others within
 0.9 m in the last 0.6 s (`CROWD_*`, 24 fixed slots): with any there is no new haze, with three or more no crown, and all its dust

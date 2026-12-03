@@ -1230,6 +1230,7 @@ Breaking: each hit on a limb adds `damage x breaks` to `char.stress` for that jo
 | Knob | File | What it does |
 |---|---|---|
 | `WoundTuning`, `BITES` | `wounds.ts` | Gore level, what breaks a limb, pellet range and merging, each weapon's wound. A new weapon id needs a row or it bites like the SMG: the Harrow has the Judge's, the Rivet the SMG's, the Sabot the Lance's |
+| `SHREDS`, `shredOf` | `wounds.ts` | Guns that shred rather than punch (the Tacker): its own `SHRED` bite over the small-arm line (skin wear round every hole, tier 2 ooze), a blood puff and spray floor (`blood.ts` `hitPuff`), bloodiness a round, and a bleed share (`enemies/damage.ts` `bleedShare`). docs/notes/weapons.md, the Tacker. |
 | `GoreTuning` | `index.ts` | Caps, what the ragdoll budget may freeze and when, settle speed and time, sink, heartbeat, hit-stop, a headshot's twitch, whole-body share and lift of a hit, limb share of force, gib launch, corpse limb health, crawl time |
 | `MuscleTuning` | `muscles.ts` | Everything in the muscle layer: ligaments, the knee's stop, resting pose, impact spin, collapse timing and how much of the trunk it holds up, twitching, jolts and how they and a blast's spin come down with mass |
 | `FlinchSprings`, `flinchSize` | `HumanoidAnimator.ts`, `damage.ts` | The living flinch: the springs it rides on, and its size from the share of health a hit took |

@@ -31,6 +31,8 @@ const ONLY = (process.env.COOP_CASES ?? '').split(',').filter(Boolean);
  */
 const CASES = {
   pistol: { gun: 'rivet', kind: 'trooper', range: 7, hold: 60, settle: 900, health: 4000, pools: 1e6, bullets: true },
+  // The Tacker's spray (weapons/hose.ts, gore/wounds.ts SHREDS): a wound and a puff every round on every screen, and the push.
+  tackerSpray: { gun: 'tacker', kind: 'trooper', range: 6, aim: 'abdomen', hold: 600, settle: 1500, health: 4000, pools: 1e6, bullets: true },
   rifle: { gun: 'harrow', kind: 'trooper', range: 7, hold: 60, settle: 900, health: 4000, pools: 1e6, bullets: true },
   shotgunPointBlank: { gun: 'shotgun', kind: 'trooper', range: 2.2, hold: 60, settle: 1500, bullets: true, dies: true },
   explosive: { gun: 'rocket', kind: 'husk', range: 11, hold: 60, settle: 2200, dies: true },

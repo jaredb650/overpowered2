@@ -171,6 +171,10 @@ function crowdAt(x: number, y: number, z: number, now: number): number {
   return n;
 }
 
+/** A hole's offset per impact already at that spot (`crowd`), metres, and the most it counts. */
+export const CHEW_STEP = 0.012;
+export const CHEW_CROWD = 7;
+const _chew = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
@@ -188,7 +192,8 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   const x = position.x + normal.x * 0.02;
   const y = position.y + normal.y * 0.02;
   const z = position.z + normal.z * 0.02;
-  const p = impactPlan(surface, scale, frame.count++, crowdAt(x, y, z, now), plan);
+  const crowd = crowdAt(x, y, z, now);
+  const p = impactPlan(surface, scale, frame.count++, crowd, plan);
   const floor = core.floorAt(x, y, z);
   tangents(normal, _t, _b);
   const nx = normal.x, ny = normal.y, nz = normal.z;
@@ -279,5 +284,16 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
   // The crack where it struck: small and quick, two frames, four points, so it is a glint and not a cartoon star.
   if (f.pop) core.flashes.star(x, y, z, f.pop, (surface === 'concrete' ? 0.1 : 0.16) * k, core.now, 0.03, 4, 0.3, 0.7, 0.5, 8);
-  if (f.decal) core.ctx.render.decals.add(f.decal, position, normal, f.decalSize * Math.sqrt(scale), rand(0, 6.2832));
+  if (f.decal) {
+    // Rounds that keep landing on one spot chew it out: each new hole there lies a little off the last, up to `CHEW_MAX` out,
+    // so a burst from a gun with no spread leaves a ragged cluster instead of seventeen holes stacked into one. The round
+    // itself struck where it struck; only its mark moves.
+    const chew = Math.min(crowd, CHEW_CROWD) * CHEW_STEP;
+    let at = position;
+    if (chew > 0) {
+      const a = rand(0, 6.2832), r = chew * Math.sqrt(Math.random());
+      at = _chew.copy(position).addScaledVector(_t, Math.cos(a) * r).addScaledVector(_b, Math.sin(a) * r);
+    }
+    core.ctx.render.decals.add(f.decal, at, normal, f.decalSize * Math.sqrt(scale), rand(0, 6.2832));
+  }
 }

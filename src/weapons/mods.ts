@@ -422,7 +422,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   tackerNeedle: {
     id: 'tackerNeedle', weapon: 'tacker', name: 'Shredder needles', slot: 'ammo',
     patch: {
-      load: 'needle', tracer: 'needle', damage: WEAPONS.tacker.damage * AMMO.needle.flesh, impactScale: 0.5,
+      load: 'needle', tracer: 'needle', damage: WEAPONS.tacker.damage * AMMO.needle.flesh, impactScale: 1,
       falloff: AMMO.needle.falloff,
     },
     adjust: d => ({

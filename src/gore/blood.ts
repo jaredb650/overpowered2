@@ -13,7 +13,7 @@ import { CG, isDart, type BloodPuffKind, type CharacterInstance, type Ctx, type 
 import { DevFlags } from '../core/devflags';
 import { clamp, TAU, randomInCone } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
-import { isSmallArm } from './wounds';
+import { isSmallArm, shredOf } from './wounds';
 
 export const BloodTuning = {
   /** Raycasts per frame across droplets, queued splats and smears. */
@@ -73,6 +73,12 @@ export const BloodTuning = {
  */
 export function puffOf(d: Pick<DamageInfo, 'amount' | 'type' | 'force'>): number {
   return d.type === 'bullet' || d.type === 'pellet' ? hitWeight(d.amount, d.type, d.force) : -1;
+}
+
+/** A hit's blood puff weight: `puffOf`, raised to a shredder's floor (wounds.ts `SHREDS`) for its rounds. */
+export function hitPuff(d: Pick<DamageInfo, 'amount' | 'type' | 'force' | 'source'>): number {
+  const shred = d.type === 'bullet' ? shredOf(d.source) : undefined;
+  return shred ? Math.max(puffOf(d), shred.puff) : puffOf(d);
 }
 
 /**
@@ -596,16 +602,18 @@ export class BloodField {
     const again = d.type === 'pellet' && this.sprayChar === char && now - this.sprayAt < 0.05;
     const s = clamp(severity, 0, 1);
     const hasMap = (char.bloodMapLayer ?? 0) > 0;
-    const wetAdd = hasMap
+    // A shredder (wounds.ts `SHREDS`) wets the body by a fixed share a round, so a spray soaks it.
+    const shred = shredOf(d.source);
+    const wetAdd = (hasMap
       ? (again ? 0 : d.type === 'explosive' ? 0.3 : d.type === 'pellet' ? 0.08 : isSmallArm(d) ? 0 : s * 0.08)
-      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42);
+      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0);
     if (wetAdd > 0) {
       const wet = Math.min(1, (this.wet.get(char) ?? 0) + wetAdd);
       this.wet.set(char, wet);
       char.setBloodiness(wet);
     }
     // The impact puff + spritz, on the frame of the hit: scaled & shaped by round class, headshots, and shotgun spreads.
-    const puff = puffOf(d);
+    const puff = hitPuff(d);
     if (puff >= 0) {
       const t = BloodTuning;
       const head = d.region === 'head' || bone === HumanoidBone.head;
@@ -627,6 +635,7 @@ export class BloodField {
       this.sprayAt = now;
     }
     const spray = again ? null : sprayOf(d);
+    if (spray && shred && !spray.radial) spray.weight = Math.max(spray.weight, shred.puff);
     if (spray && this.sprays < BloodTuning.spraysPerFrame) {
       this.sprays++;
       this.ctx.fx.bloodSpray?.(point, d.dir, spray.weight, spray.radial);

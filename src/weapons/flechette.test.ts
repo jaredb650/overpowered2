@@ -87,10 +87,10 @@ describe('flechettes (AMMO.flechette)', () => {
   });
 
   it('leave a share of every dart to bleed on, and it drains away over a few seconds', () => {
-    expect(dartBleed('flechette', 10)).toBeCloseTo(10 * AMMO.flechette.bleed, 6);
-    for (const load of [undefined, 'ap', 'hp', 'plusP', 'api'] as const) expect(dartBleed(load, 10)).toBe(0);
+    expect(dartBleed({ load: 'flechette', source: 'shotgun' }, 10)).toBeCloseTo(10 * AMMO.flechette.bleed, 6);
+    for (const load of [undefined, 'ap', 'hp', 'plusP', 'api'] as const) expect(dartBleed({ load, source: 'shotgun' }, 10)).toBe(0);
     // A pump blast's worth on a bare man.
-    const start = dartBleed('flechette', 21 * WEAPONS.shotgun.damage * AMMO.flechette.flesh);
+    const start = dartBleed({ load: 'flechette', source: 'shotgun' }, 21 * WEAPONS.shotgun.damage * AMMO.flechette.flesh);
     let pool = start;
     let bled = 0;
     let at2s = 0;

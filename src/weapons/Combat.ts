@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
 import { isBlunt } from './mattock';
+import { shredOf } from '../gore/wounds';
 import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
@@ -489,7 +490,7 @@ export class Combat implements CombatSystem {
         c.hud.hitMarker(killed ? 'kill' : armour ?? 'head');
         this.feel.stop(killed ? HIT_STOP.headshotKill : HIT_STOP.headshot);
       } else {
-        if (!kit) c.fx.bloodHit(point, dir, isDart(d.load) ? 0.35 : 1);
+        if (!kit) c.fx.bloodHit(point, dir, isDart(d.load) && !shredOf(d.source) ? 0.35 : 1);
         // The material of the hit, played strictly 3D from the body itself.
         if (enemy.machine) {
           this.play('machine_hit', point, 1, 0.06);
@@ -548,7 +549,7 @@ export class Combat implements CombatSystem {
       c.fx.flameLick?.(point, 0.24, 1);
     }
     if (result.headshot) return;
-    c.fx.bloodHit(point, d.dir, isDart(d.load) ? 0.35 : 1);
+    c.fx.bloodHit(point, d.dir, isDart(d.load) && !shredOf(d.source) ? 0.35 : 1);
     if (enemy.machine) {
       this.play('machine_hit', point, 1, 0.06);
     } else {
