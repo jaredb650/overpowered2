@@ -991,7 +991,7 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, stillHead = false): void {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return;
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
@@ -1013,6 +1013,14 @@ export class Character implements CharacterInstance {
     const d = this.data;
     d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = 0;
     d[o + 4] = n.x; d[o + 5] = n.y; d[o + 6] = n.z; d[o + 7] = radius;
+    d[o + 8] = Math.max(girth, radius);
+    // The head keeps still: the swell fades out over 12 cm (on a 1.85 m body) round the base of the neck, in bind space.
+    const still = stillHead && this.a.def.rig === 'humanoid';
+    d[o + 9] = still ? this.a.bindPositions[H.neck]!.y : 0;
+    d[o + 10] = still ? CavitationTuning.headFade * 0.5 * (this.rig.height / 1.85) : 0;
+    d[o + 11] = 0;
+    // Only the wounded program draws a swell: a body with no wound yet goes on it while the pulse lives (`marked`).
+    this.showWounds();
   }
 
   /**
@@ -1147,9 +1155,9 @@ export class Character implements CharacterInstance {
     return did;
   }
 
-  /** Whether anything on this body needs the wounded program: a wound, worn skin, skin burnt through, or an opening. */
+  /** Whether anything on this body needs the wounded program: a wound, worn skin, skin burnt through, an opening, or a swell. */
   private get marked(): boolean {
-    return this.book.count > 0 || this.worn.most > 0 || this.burnThrough > 0 || this.opens.any;
+    return this.book.count > 0 || this.worn.most > 0 || this.burnThrough > 0 || this.opens.any || this.cavLive > 0;
   }
 
   /** Whether there is a hole in its skin to draw the inside through: a wound that cut, or an opening. */

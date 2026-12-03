@@ -9,7 +9,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, SurfaceImpact, WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
-import { CavitationTuning, cavityOf, cavitySize } from './cavitation';
+import { CavitationTuning, cavityGirth, cavityOf, cavitySize } from './cavitation';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
@@ -158,6 +158,13 @@ const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
   rig.bones.length > B.footR && rig.bones[B.upperArmL]?.name === 'upperArmL' && rig.bones[B.footR]?.name === 'footR';
 const isShotgunSource = (source: string): boolean => source === 'shotgun' || source === 'deuce' || source === 'thresher';
 
+/** The widest hit capsule on `bone` (metres, the rig's own size), 0 if it has none: how thick the part struck is. */
+function capRadius(info: RigInfo, bone: number): number {
+  let r = 0;
+  for (let c = 0; c < info.capCount; c++) if (info.capBone[c] === bone) r = Math.max(r, info.caps[c * CAP_STRIDE + 6]!);
+  return r;
+}
+
 /** The hinge that goes when a hit lands on this bone, or the ball joint above a long bone. */
 function jointFor(bone: number): number {
   if (bone === B.handL) return B.foreArmL;
@@ -264,7 +271,9 @@ export class WoundPlanner {
     // The temporary cavity: flesh only, and not on the Gore setting that leaves bodies whole.
     if (cavity > 0 && !machine && WoundTuning.level > 0 && CavitationTuning.strength > 0 && on.cavitate) {
       cavitySize(cavity, size, _cav);
-      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size);
+      // The head keeps still on a body shot: a helmet is a rigid prop the skin would push through.
+      const stillHead = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck;
+      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), stillHead);
     }
     const exit = limb ? bite.limbExit : bite.exit;
     if (exit <= 0) return;

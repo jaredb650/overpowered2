@@ -126,70 +126,93 @@ without (run-to-run noise). Pictures: `tools/scripts/armour-marks.mjs` (cases `t
 
 ## Temporary cavitation
 
-A fast rifle round swells the skin round where it went in for a moment, as the temporary cavity does in ballistic gel, then
-lets it fall back with a small wobble. **Kept subtle on purpose** (owner, 2026-12-02): a swell seen up close or
-in slow motion, never a balloon. First tuned at 2.5 mm; the owner asked for 4x on 2026-12-02 and then a much wider, real-sized cavity. Prototype, branch `cavitation`.
+A fast rifle round swells the body round its path for a moment, as the temporary cavity does in ballistic gel, then lets
+it fall back with a small wobble. The owner tunes it with the Cavitation slider (1x to 10x): **1x small but seen in slow
+motion, 5x the outline plainly widening round the hit, 10x a yoga ball for the Awl** (owner, 2026-12-02). Branch
+`cavitation`.
 
-- **What moves.** The skin is pushed out along its own normal in a bell round the round's path (bind space, so it follows
-  the body as it moves and works on a ragdoll): full at the entry, half as much on the far side where the round comes out,
-  nothing past 0.3 m along the path. Plate in the skin (metal, `aMat.g` over 0.5) does not swell. The swell's slope is
-  added to the wound tilt, so the light shows it. The backing (the far wall inside a hole) swells with the skin, so the
-  hole's rim does not lift off it.
-- **Size.** Height 1 cm for a plain rifle round (`CAVITY` 1), 2 cm for the Awl (1.6): `0.01 * k^1.5`. Width (the bell's 1/e
-  radius) `0.05 * k^1.5`, at least 1.5 cm: 5 cm for a rifle (visible swell about 12 cm across, a grapefruit), 10 cm for the
-  Awl (25 to 30 cm across, a watermelon), 1.5 cm for SMGs and pistols. Owner's reasoning (2026-12-02): real rifle temporary
-  cavities are grapefruit to watermelon sized. On a limb or the neck the whole limb balloons for a moment, wanted. All on a
-  1.85 m body, scaled by its size. History: first 2.5 mm by 3 cm, then 4x height, then this width.
-- **Reach.** The path is 0.3 m long and the shader cuts the bell at 3 radii, so even the Awl's swell sits inside it. Swelling is
-  along each vertex's own normal, so the far side of a thin part moves outward, away from the near side, never through it.
+- **What moves.** Two parts, both in bind space (they follow the body as it moves and work on a ragdoll):
+  - **The balloon** (the part you see): everything round the round's path is pushed straight away from the path, so the
+    part struck widens and its outline grows on both sides, seen from the shooter's own eye along the path too. It is one
+    smooth field in space, `off * k * exp(-r^2 / girth^2)` (`off` the vertex's offset from the path), not along the
+    normals, so skin, baked cloth and baked plate move as one sheet and nothing tears or spikes. It pushes most at
+    girth / sqrt(2) from the path, by `balloon` x the swell's height, and fades out by two girths.
+  - **The bump**: the skin round the entry stands out along its normal (toward the shooter), half the height, at most
+    0.6 of its width so it never makes a spike; its slope tilts the normal (at most about 30 degrees) so the light shows it.
+  - **Girth**: 2.2 x the radius of the struck bone's hit capsule (`cavityGirth`, `capRadius` in `gore/wounds.ts`), or the
+    bump's width if wider: about 31 to 35 cm on a trunk, 11 cm on an arm. **Fold cap**: the balloon's push is held under
+    0.75 girth, past which the skin would fold over itself where the push falls off (a test walks it out to the cut).
+  - **The head keeps still on a body shot**: the swell fades out over 12 cm round the base of the neck (bind space, a
+    fade in space; third texel's y and z). A helmet is a rigid prop the skin would push through; held instead by the head
+    and neck bones' skin weights, the tops of the shoulders stood up in two thin fins beside the neck at 10x. A head or
+    neck shot balloons the head.
+  - Along the path: full at the entry, half at 0.3 m in (the far side), nothing past the reach (0.3 m on a 1.85 m body).
+  - Separate kit (helmets, guns, armour plates fitted as their own meshes on the Brute and the Juggernaut) stays rigid; a
+    hit on a fitted plate or helmet makes no swell at all (`bullet()` returns before it). Clothes, vests and webbing are
+    baked into the skin mesh and swell with it.
+- **Size.** Height `0.022 * k^1.5 * strength^0.82` on a 1.85 m body (the slider on a gentle curve, so 1x is seen and
+  10x is extreme without 5x already being most of it): a plain rifle round (`CAVITY` 1, the Harrow) 2.2 cm at 1x, 8 cm at
+  5x, 15 cm at 10x; the Awl (1.6) 4.5 cm, 17 cm, 30 cm. The edge of a trunk hit square on moves out on each side by about
+  0.8 of the height (the fold cap holds it near 22 cm): the Awl 3.7 cm at 1x, 14 cm at 5x, 22 cm at 10x; the Harrow 1.8,
+  7 and 12 cm (`cavitation.test.ts`, "the outline"). Width (the bump's 1/e radius) `0.05 * k^1.5`, at least 1.5 cm.
+  History: 2.5 mm, then 1 cm along the normal only (the owner saw nothing in play even at 10x, then "quite subtle" on a
+  husk from one angle), then this (2026-12-02).
 - **Time** (world clock, so slow motion stretches it): up to the peak in 40 ms, then a damped spring let go at rest
   from full stretch (time constant 120 ms, period 420 ms): flat at the peak, over half height for about 100 ms (six frames
-  at 60 fps, 65 ms of it after the muzzle flash), a dip of about a sixth below rest at 250 ms, a rebound of 1 to 2 %, gone
-  by 500 ms. `cavityEnvelope(t)`. Slower than a real cavity on purpose: tuned first at 25 ms up, 30 ms to fall and gone by
-  200 ms, it was over half height only from 7 to 36 ms after the hit (under two frames), under the muzzle flash, the hit
-  marker and the blood burst, and the owner saw nothing in play even at `?cavitation=5` (2026-12-02).
+  at 60 fps), a dip of about a sixth below rest at 250 ms, a rebound of 1 to 2 %, gone by 500 ms. `cavityEnvelope(t)`.
 - **Which rounds** (`CAVITY` in `src/gore/cavitation.ts`, one table): Harrow 1, Shear 0.9, Flail 0.85, Gimlet 0.8, Bodkin
   0.35; Awl 1.6, Sabot 1.3; Piledriver 1.3, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica 0.15.
   Anything else none: shotgun pellets, melee, blasts, fire, stakes, cannon shells, the Lance. Only `type: 'bullet'`.
-- **When.** Only a bullet on skin (not a fitted plate or helmet: `bullet()` returns before it), not on machines, not on the
-  Gore setting that leaves bodies whole, only on a near body (not at `FAR_LOD`, and the far program never runs it).
-- **The one number.** `CavitationTuning.strength` multiplies every swell's height (1 as tuned). `?cavitation=0` turns it
-  off (and builds the skin without the shader code); `?cavitation=2` doubles it, up to 10, to judge the look.
-- **The Cavitation slider (temporary).** Settings, Gore tab, under Mess: "Cavitation", 1.0× to 10.0× in 0.1 steps, saved
-  with the other settings (`cavitation`, default 1), applied live to `CavitationTuning.strength` by `applySettings`
-  (`src/ui/settings.ts`), no reload. A `?cavitation=<n>` in the address wins for that session (`DevFlags.cavitationInUrl`),
-  so `?cavitation=0` still turns it off. It exists only so the owner can find the right default by playing; once chosen the
-  default is locked in `CavitationTuning` and the slider may be removed (2026-12-02).
+- **When.** A bullet on skin (not a fitted plate or helmet), not on machines, not on the Gore setting that leaves bodies
+  whole, only on a near body (not at `FAR_LOD`, 60 m and over; the far program never runs it). Every contract and every
+  enemy with a flesh body: soldiers and husks alike, spawned by a wave or by the lab's spawn panel (`gore.wound` runs for
+  every hit in `enemies/damage.ts`; the `wounds: 'anatomy'` rule is the separate hit-zone system and does not gate it).
+- **The Cavitation slider.** Settings, Gore tab, under Mess: 1.0x to 10.0x in 0.1 steps, saved with the other settings
+  (`cavitation`, default 1), applied live to `CavitationTuning.strength` by `applySettings` (`src/ui/settings.ts`), no
+  reload. A `?cavitation=<n>` in the address wins for that session (`DevFlags.cavitationInUrl`); `?cavitation=0` turns it
+  off and builds the skin without the shader code.
 - **Co-op.** Nothing new on the wire: it starts in `WoundPlanner.bullet`, which every screen runs for every hit from the hit
   event (type, weapon and skin spot are already sent, `net/world/hitWire.ts`). Not proven in a co-op browser run.
 
-**How.** A body keeps 3 pulses (the oldest is recycled) in 6 spare texels after the bone matrices (`EXTRA_CAV`, past
-`EXTRA_TEXELS` on purpose, so a severed limb's copy or a corpse snapshot never carries one frozen): bind point and the
-height now, path (as long as its reach) and width. `Character.cavitate` fills a slot; `stepCavity`, run from the
-skeleton's once-a-frame `update` (three calls it before any pass draws) while a pulse lives, writes each height from the
-envelope and marks the bones dirty, so the texels go up with this frame's bones: one upload a frame, as before, and no
-longer a frame late (it ran from `onBeforeRender`, after that frame's upload, so every frame showed the height of the one
-before). `op2Cavity` (`CAVITY_VERTEX` in `characters/anatomy/glsl.ts`) runs in the wounded program's vertex stage only
-(`#ifdef OP2_WOUNDS`), skin and backing: a bullet always wounds first, so a real hit always has it, but a pulse put on an
-unwounded body by hand (a probe) draws nothing.
+**How.** A body keeps 3 pulses (the oldest is recycled) in 9 spare texels after the bone matrices (`EXTRA_CAV`, past
+`EXTRA_TEXELS` on purpose, so a severed limb's copy or a corpse snapshot never carries one frozen), three each: bind point
+and the height now; path (as long as its reach) and width; girth and where the head's fade sits. `Character.cavitate` fills
+a slot and puts a body with no wound yet on the wounded program while the pulse lives (`marked` counts a live pulse;
+before, a pulse on an unwounded body drew nothing). `stepCavity`, run from the skeleton's once-a-frame `update` while a
+pulse lives, writes each height from the envelope and marks the bones dirty: one upload a frame. `op2Cavity`
+(`CAVITY_VERTEX` in `characters/anatomy/glsl.ts`) runs in the wounded program's vertex stage (skin and backing) and is
+mirrored by `cavityPush` in `gore/cavitation.ts`, which the tests run; keep the two the same.
 
-**Seeing it** (checked 2026-12-02). The push works as built: a pulse held at 10 cm moves the chest's outline by several
-cm side-on, at 30 cm it balloons the trunk. In play it is hard to see because of where it is, not because it is missing:
-it rises right under the crosshair, the hit marker and the blood burst, and a head-on shot pushes the skin towards the eye,
-so only the shading moves, not the outline. It reads best side-on or three-quarter, on a limb, or in slow motion. Probes:
-`__gore.shoot(weapon, bone)` in `?sandbox=gore&scenario=cavity&slow=0.25`; in the Test Range a held clock after a shot.
+**Why it was not seen in play** (found 2026-12-02 with `tools/scripts/cavitation-live.mjs` in Badlands and Endless Humans,
+enemies from the lab's spawn panel, slider at 10x). The pulse was reaching the skin every time (strength 10, 20 cm for the
+Awl, the wounded program on, the right texels). What hid it: (1) it pushed only along the skin's normal, which round the
+entry points at the shooter, so from first person the outline did not move, only the shading; (2) the impact blood burst
+covers the chest for the swell's whole life at the default blood puff size, and on a kill the burst covers the whole body;
+(3) a soldier holds his rifle across his chest, so a chest shot often lands on his forearm, where only the arm swells.
+(1) is fixed (the balloon). (2) and (3) are as the game is: the swell reads best with the blood puff sliders down, in slow
+motion, or on a limb or a side-on body. Also: the shadow pass draws bodies without any vertex push (`MoonShadows`, one
+override material), so a big swell can catch the old body's shadow on itself for its half second.
 
-**Cost** (gore sandbox, 30 wounded bodies in view, RTX 4090, frame time with the GPU synced): idle 7.4 to 7.9 ms with
-or without it; every body re-shot every 8 frames (all pulses live, far beyond a real fight) 7.5 to 7.9 ms on, 7.6 off: no
-measurable difference. Again after the timing change (all 30 swelling, 400 frames, two runs, the step timed alone):
-1.00 to 1.02 ms on, 0.98 ms off. A body with no pulse pays three texel reads a vertex, on the wounded program only.
+**Probe.** `node tools/shot.mjs --port <yours> --url "/?contract=badlands&autostart=1" --script
+tools/scripts/cavitation-live.mjs --dpr 2 --w 1440 --h 900 --wait 500 --timeout 360 --out <dir>/x.png` with
+`CAV_MODE=sheet` (frames from the player's camera at set world times after the hit, and the peak with the swell taken
+away), `CAV_STRENGTH` (the slider, saved before load), `CAV_ENEMY`, `CAV_GUN`, `CAV_PUFF` (every blood puff slider),
+`CAV_PLACE=stay`, `CAV_DIST`, `CAV_TURN`, `CAV_AIM`, `CAV_KILL=1`; `CAV_MODE=cost` times a crowd. The header lists them.
 
-**Files.** `src/gore/cavitation.ts` (tuning, table, envelope; test `cavitation.test.ts`), `src/gore/wounds.ts` (`bullet`),
-`src/characters/Character.ts` (`cavitate`, `stepCavity`), `src/characters/anatomy/glsl.ts` (`EXTRA_CAV`, `CAVITY_VERTEX`),
+**Cost** (`CAV_MODE=cost`: Badlands, 30 husks in view, all wounded, 2880x1800, RTX 4090, the scene drawn straight with
+the GPU waited on after each frame, 900 to 1200 frames a side in alternating rounds, three runs, 2026-12-03). Every body
+with all three pulses live at once (90 swelling, far beyond a real fight): median 1.2 to 1.3 ms a frame, against 1.1 to
+1.2 ms with none (the clock's step is 0.1 ms). A body with no live pulse pays one texel read per slot per vertex, on the
+wounded program only, as before. The CPU side is unchanged (one slot write a hit, three height writes a frame a body).
+
+**Files.** `src/gore/cavitation.ts` (tuning, table, envelope, `cavityGirth`, `cavityPush`; test `cavitation.test.ts`),
+`src/gore/wounds.ts` (`bullet`, `capRadius`), `src/characters/Character.ts` (`cavitate`, `stepCavity`, `marked`; test
+`cavitate.test.ts`), `src/characters/anatomy/glsl.ts` (`EXTRA_CAV`, `CAV_TEXELS`, `CAVITY_VERTEX`),
 `src/characters/material.ts` and `anatomy/backing.ts` (the push), `src/core/devflags.ts` (`cavitation`),
-`src/sandbox/gore.ts` (`scenario=cavity`, `slow=<x>`, `__gore.shoot(weapon, bone)`).
+`src/ui/settings.ts` (the slider), `src/sandbox/gore.ts` (`scenario=cavity`, `slow=<x>`, `__gore.shoot(weapon, bone)`),
+`tools/scripts/cavitation-live.mjs` (real play).
 
-**Not done.** Severed limbs do not swell (they have no `cavitate`). No lab slider (the URL number does it).
+**Not done.** Severed limbs do not swell (they have no `cavitate`). The shadow pass does not swell. Not seen in co-op.
 
 ## Public API
 

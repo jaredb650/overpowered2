@@ -1,0 +1,102 @@
+/**
+ * Temporary cavitation on a real `Character` (gore/cavitation.ts; docs/notes/wounds.md, "Temporary cavitation"): the
+ * swell is drawn only by the wounded skin program, so a body with no wound yet must go on it while a pulse lives, and
+ * each pulse's three texels must say where, how big, how wide the balloon and where the head keeps still.
+ */
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { archetypeById, rigFor } from './archetypes';
+import { Character, SeveredPart, type ArchetypeData } from './Character';
+import { CAV_TEXELS, EXTRA_CAV } from './anatomy/glsl';
+import { HumanoidBone as B, type RigDef } from './rig';
+import { CavitationTuning } from '../gore/cavitation';
+
+/** The least an archetype needs to stand a real Character up in Node, with its plain and wounded programs told apart. */
+function archetype(): ArchetypeData {
+  const def = archetypeById('husk');
+  const rig: RigDef = rigFor(def);
+  const count = rig.bones.length;
+  const bindPositions: THREE.Vector3[] = [];
+  for (let i = 0; i < count; i++) {
+    const b = rig.bones[i]!;
+    const p = new THREE.Vector3(b.offset[0], b.offset[1], b.offset[2]);
+    if (b.parent >= 0) p.add(bindPositions[b.parent]!);
+    bindPositions.push(p);
+  }
+  const children: number[][] = Array.from({ length: count }, () => []);
+  for (let i = 0; i < count; i++) if (rig.bones[i]!.parent >= 0) children[rig.bones[i]!.parent]!.push(i);
+  const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+  const verts = geo.attributes.position!.count;
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(verts * 4), 4));
+  const weights = new Float32Array(verts * 4);
+  for (let i = 0; i < verts; i++) weights[i * 4] = 1;
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  const plain = new THREE.MeshBasicMaterial({ name: 'plain' });
+  const wounded = new THREE.MeshBasicMaterial({ name: 'wounded' });
+  let data!: ArchetypeData;
+  data = {
+    id: 'husk', def, rig,
+    model: {
+      meta: { skeleton: rig.bones.map(b => ({ name: b.name, parent: b.parent })), rigBoneCount: count },
+      lods: [geo, geo, geo], far: null, capByBone: new Map(), chains: new Map(),
+    } as unknown as ArchetypeData['model'],
+    material: plain,
+    woundMaterial: wounded,
+    woundDiscardMaterial: wounded,
+    farMaterial: plain,
+    interior: null,
+    interiorMaterial: null,
+    backingMaterial: null,
+    time: { elapsed: 0 },
+    boneCount: count,
+    bindInverses: bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)),
+    bindPositions,
+    children,
+    acquireLimb: () => new SeveredPart(data),
+  };
+  return data;
+}
+
+describe('temporary cavitation on a body', () => {
+  it('puts a body with no wound on the wounded program while the pulse lives (only it draws the swell)', () => {
+    const a = archetype();
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    expect(c.mesh.material).toBe(a.material);
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, true);
+    expect(c.mesh.material).toBe(a.woundMaterial);
+    // Still on it at another level of detail while the pulse lives.
+    c.setLod(1, true);
+    expect(c.mesh.material).toBe(a.woundMaterial);
+    // Past its life the slot frees, and the next change of detail puts the plain program back.
+    (a.time as { elapsed: number }).elapsed = CavitationTuning.life + 0.01;
+    c.skeleton.update();
+    c.setLod(0, true);
+    expect(c.mesh.material).toBe(a.material);
+  });
+
+  it('writes the girth and the bone that keeps still in the third texel, and the height on the world clock', () => {
+    const a = archetype();
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3, 0.35, true);
+    const d = c.skeleton.boneMatrices!;
+    const o = (c as unknown as { extras: number }).extras + EXTRA_CAV * 4;
+    expect(CAV_TEXELS).toBe(3);
+    expect(d[o + 7]).toBeCloseTo(0.1, 6); // width
+    expect(d[o + 8]).toBeCloseTo(0.35, 6); // girth
+    // The head keeps still: the fade sits at the base of the neck, 12 cm wide on a 1.85 m body.
+    expect(d[o + 9]).toBeCloseTo(a.bindPositions[B.neck]!.y, 5);
+    expect(d[o + 10]).toBeCloseTo(CavitationTuning.headFade * 0.5 * (a.rig.height / 1.85), 6);
+    expect(Math.hypot(d[o + 4]!, d[o + 5]!, d[o + 6]!)).toBeCloseTo(0.3, 5); // the path, as long as it reaches
+    (a.time as { elapsed: number }).elapsed = CavitationTuning.rise;
+    c.skeleton.update();
+    expect(d[o + 3]).toBeCloseTo(0.2, 4); // at its peak
+    // No girth given: the bump's width, and the head moves too.
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), new THREE.Vector3(0, 0, -1), undefined, 0.2, 0.1, 0.3);
+    const o2 = o + CAV_TEXELS * 4;
+    expect(d[o2 + 8]).toBeCloseTo(0.1, 6);
+    expect(d[o2 + 9]).toBe(0);
+    expect(d[o2 + 10]).toBe(0);
+  });
+});

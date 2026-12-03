@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAVITY, CavitationTuning, cavityEnvelope, cavityOf, cavitySize } from './cavitation';
+import { CAVITY, CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize } from './cavitation';
 import { BONE_TEXTURE_SIZE, CAV_PULSES, CAV_TEXELS, CAVITY_VERTEX, EXTRA_ALL, EXTRA_CAV, EXTRA_TEXELS } from '../characters/anatomy/glsl';
 
 describe('temporary cavitation: the envelope', () => {
@@ -77,29 +77,106 @@ describe('temporary cavitation: which rounds, how big', () => {
     for (const type of ['melee', 'slash', 'explosive', 'fire', 'crush', 'shock', 'true']) expect(cavityOf(type, 'awl')).toBe(0);
   });
 
-  it('is about a centimetre high and grapefruit wide for a rifle, watermelon wide for the Awl, small for pistols', () => {
+  it('is 2 cm high and grapefruit wide for a rifle, 4.5 cm and watermelon wide for the Awl, small for pistols, at 1x', () => {
     const out = { height: 0, radius: 0 };
     const strength = CavitationTuning.strength;
     CavitationTuning.strength = 1;
     cavitySize(1, 1, out);
-    expect(out.height).toBeCloseTo(0.01, 6);
+    expect(out.height).toBeCloseTo(0.022, 6);
     expect(out.radius).toBeCloseTo(0.05, 6); // 1/e radius; the visible swell is about 12 cm across
     cavitySize(cavityOf('bullet', 'awl'), 1, out);
-    expect(out.height).toBeGreaterThan(0.018);
-    expect(out.height).toBeLessThan(0.022);
+    expect(out.height).toBeGreaterThan(0.04);
+    expect(out.height).toBeLessThan(0.05);
     expect(out.radius).toBeGreaterThan(0.095); // 0.10: about 25 to 30 cm across
     expect(out.radius).toBeLessThan(0.11);
     cavitySize(cavityOf('bullet', 'smg'), 1, out);
     expect(out.radius).toBeGreaterThanOrEqual(CavitationTuning.minRadius);
     expect(out.radius).toBeLessThan(0.02);
-    // The one number: it scales the height, never the width.
-    CavitationTuning.strength = 2;
-    cavitySize(1, 1, out);
-    expect(out.height).toBeCloseTo(0.02, 6);
-    expect(out.radius).toBeCloseTo(0.05, 6);
-    CavitationTuning.strength = 0;
-    expect(cavitySize(1.6, 1, out).height).toBe(0);
     CavitationTuning.strength = strength;
+  });
+
+  it('follows the slider on a curve: 5x about 3.7 times 1x, 10x about 6.6 times; the width never changes; 0 is off', () => {
+    const out = { height: 0, radius: 0 };
+    const strength = CavitationTuning.strength;
+    const at = (s: number): number => { CavitationTuning.strength = s; return cavitySize(1.6, 1, out).height; };
+    const one = at(1);
+    expect(at(5) / one).toBeGreaterThan(3.4);
+    expect(at(5) / one).toBeLessThan(4);
+    expect(at(10) / one).toBeGreaterThan(6.2);
+    expect(at(10) / one).toBeLessThan(7);
+    expect(at(10)).toBeGreaterThan(0.28); // the Awl at 10x: 30 cm
+    for (let s = 1; s < 10; s += 0.5) expect(at(s + 0.5)).toBeGreaterThan(at(s));
+    CavitationTuning.strength = 7;
+    expect(cavitySize(1, 1, out).radius).toBeCloseTo(0.05, 6);
+    expect(at(0)).toBe(0);
+    CavitationTuning.strength = strength;
+  });
+
+  it('balloons a part as thick as its hit capsule, never narrower than the bump', () => {
+    expect(cavityGirth(0.1, 0.16)).toBeCloseTo(CavitationTuning.girth * 0.16, 6);
+    expect(cavityGirth(0.1, 0.03)).toBe(0.1);
+    expect(cavityGirth(0.05, 0)).toBe(0.05);
+  });
+});
+
+/**
+ * The owner saw nothing in play even at 10x (2026-12-02): the swell pushed the skin only along its normal, so round the
+ * entry it came straight at the shooter and the outline did not move. Now the part struck balloons away from the path.
+ * A trunk struck square on, seen along the path: its edge is 24 cm to the side of the path, its skin facing sideways.
+ */
+describe('temporary cavitation: the outline, from the shooter', () => {
+  const T = CavitationTuning;
+  const chestGirth = cavityGirth(0.1, 0.16); // the Awl's width, a 1.85 m chest's capsule
+  const path = [0, 0, -T.reach] as const; // into the body along -z, from a shooter on +z
+  const entry = [0, 1.3, 0.12] as const;
+  const awl = (strength: number): number => {
+    const was = T.strength;
+    T.strength = strength;
+    const h = cavitySize(1.6, 1, { height: 0, radius: 0 }).height;
+    T.strength = was;
+    return h;
+  };
+  const side = (height: number): number => cavityPush([0.24, 1.3, 0.02], [1, 0, 0], entry, path, 0.1, chestGirth, height)[0];
+
+  it('moves the edge of the trunk out sideways: small at 1x, plain at 5x, a yoga ball at 10x', () => {
+    expect(side(awl(1))).toBeGreaterThan(0.03);
+    expect(side(awl(1))).toBeLessThan(0.05);
+    expect(side(awl(5))).toBeGreaterThan(0.12);
+    expect(side(awl(10))).toBeGreaterThan(0.2);
+    expect(side(awl(10))).toBeGreaterThan(side(awl(5)) * 1.4);
+    // The other side goes the other way: the trunk widens on both.
+    expect(cavityPush([-0.24, 1.3, 0.02], [-1, 0, 0], entry, path, 0.1, chestGirth, awl(10))[0]).toBeLessThan(-0.17);
+  });
+
+  it('only stands out a little toward the shooter at the entry (the bump), so it never makes a spike', () => {
+    const m = cavityPush(entry, [0, 0, 1], entry, path, 0.1, chestGirth, awl(10));
+    expect(m[2]).toBeGreaterThan(0);
+    expect(m[2]).toBeLessThanOrEqual(T.bumpCap * 0.1 + 1e-9);
+  });
+
+  it('never folds the skin over itself: further from the path always stays further, out to the girth cut', () => {
+    for (const girth of [cavityGirth(0.1, 0.05), chestGirth]) {
+      let last = -Infinity;
+      for (let r = 0.001; r < girth * 2.2; r += 0.002) {
+        const moved = r + cavityPush([r, 1.3, 0.02], [1, 0, 0], entry, path, 0.1, girth, awl(10))[0];
+        expect(moved).toBeGreaterThan(last);
+        last = moved;
+      }
+    }
+  });
+
+  it('keeps the head still on a body shot: a smooth fade round the base of the neck, nothing above it', () => {
+    const neck = 1.5, fade = T.headFade / 2;
+    const at = (y: number): number => cavityPush([0.24, y, 0.02], [1, 0, 0], [0, y, 0.12], path, 0.1, chestGirth, awl(10), neck, fade)[0];
+    expect(Math.abs(at(neck + fade + 0.01))).toBeLessThan(1e-9);
+    expect(at(neck - fade - 0.01)).toBeGreaterThan(0.2);
+    // Smooth through the fade: no step a centimetre wide moves the skin more than a fifth of the push.
+    for (let y = neck - fade; y < neck + fade; y += 0.01) expect(Math.abs(at(y) - at(y + 0.01))).toBeLessThan(0.2 * at(neck - fade - 0.01));
+  });
+
+  it('is nothing past the reach of the path, and nothing with no height', () => {
+    expect(cavityPush([0.1, 1.3, -0.5], [1, 0, 0], entry, path, 0.1, chestGirth, awl(10))).toEqual([0, 0, 0]);
+    expect(cavityPush([0.24, 1.3, 0.02], [1, 0, 0], entry, path, 0.1, chestGirth, 0)).toEqual([0, 0, 0]);
   });
 });
 
@@ -110,9 +187,12 @@ describe('temporary cavitation: texels and shader', () => {
     expect(46 * 4 + EXTRA_ALL).toBeLessThanOrEqual(BONE_TEXTURE_SIZE * BONE_TEXTURE_SIZE);
   });
 
-  it('reads its slots, skips an empty one, and leaves plate alone', () => {
+  it('reads its slots, skips an empty one, balloons away from the path, and moves plate with the skin', () => {
     expect(CAVITY_VERTEX).toContain(`#define OP2_CAV ${EXTRA_CAV}`);
     expect(CAVITY_VERTEX).toContain('if (t0.w == 0.0) continue;');
-    expect(CAVITY_VERTEX).toContain('step(0.5, plate)');
+    expect(CAVITY_VERTEX).toContain('push += off * (amp');
+    expect(CAVITY_VERTEX).toContain('smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)');
+    expect(CAVITY_VERTEX).not.toContain('step(0.5, plate)');
+    expect(CAV_TEXELS).toBe(3);
   });
 });

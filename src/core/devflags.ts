@@ -188,9 +188,9 @@ export const DevFlags = {
   })(),
   /**
    * Temporary cavitation (gore/cavitation.ts; docs/notes/wounds.md "Temporary cavitation"): a fast rifle round swells the
-   * skin round its hole for a moment and lets it fall back with a small wobble. A multiplier on its strength: `?cavitation=0`
-   * turns it off, `?cavitation=2` doubles it to judge the look, up to 10. 1 by default. When it is in the address it wins over
-   * the Settings slider for that session (`cavitationInUrl`).
+   * skin round its hole for a moment and lets it fall back with a small wobble. The Cavitation slider's value
+   * (`CavitationTuning.strength`, the height going as its 0.82 power): `?cavitation=0` turns it off, up to 10. 1 by default.
+   * When it is in the address it wins over the Settings slider for that session (`cavitationInUrl`).
    */
   cavitation: (() => {
     const raw = query?.get('cavitation');

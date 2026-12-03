@@ -417,9 +417,11 @@ export interface CharacterInstance {
   wound(hit: WoundHit): void;
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
-   * along the round's path `dir` (world), and falls back within a fifth of a second of world time. Cosmetic only.
+   * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's
+   * width if not given), the head keeping still if `stillHead` (a body shot on a humanoid), and it falls back within half a second of world
+   * time. Cosmetic only.
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, stillHead?: boolean): void;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
   isFractured(boneIndex: number): boolean;

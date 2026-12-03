@@ -7,7 +7,7 @@ import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
-import { CavitationTuning } from '../../gore/cavitation';
+import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
 /** Extra texels after the bone matrices. */
 export const EXTRA_PARAMS = 0;
@@ -52,15 +52,18 @@ export const BURN_POINT_LOCAL = 0.5;
 export const BURN_POINT_GAP = 0.28;
 export const EXTRA_TEXELS = EXTRA_BURN + 1 + BURN_POINTS;
 /**
- * Temporary cavitation (gore/cavitation.ts): `CAV_PULSES` swells at once, two texels each. The first: the hit's bind-space
+ * Temporary cavitation (gore/cavitation.ts): `CAV_PULSES` swells at once, three texels each. The first: the hit's bind-space
  * point in xyz, and in w the swell's height now in metres (0: the slot is empty). The second: the round's path into the
- * body in bind space, as long as the swell reaches along it, and in w the swell's width in metres. They lie after
- * `EXTRA_TEXELS` on purpose: a pulse lives a fifth of a second, so a severed limb's copy and a corpse's snapshot (which
+ * body in bind space, as long as the swell reaches along it, and in w the swell's width in metres. The third: in x its
+ * girth, the 1/e radius round the path out to which the part struck balloons sideways (`cavityGirth`); in y the height
+ * (bind space) round which it fades out so the head keeps still on a body shot (a helmet is rigid), in z half that fade,
+ * 0 for none. They lie after
+ * `EXTRA_TEXELS` on purpose: a pulse lives half a second, so a severed limb's copy and a corpse's snapshot (which
  * copy `EXTRA_TEXELS`) never carry one along frozen.
  */
 export const EXTRA_CAV = EXTRA_TEXELS;
 export const CAV_PULSES = 3;
-export const CAV_TEXELS = 2;
+export const CAV_TEXELS = 3;
 /** Every extra texel a body uses, the swells included. */
 export const EXTRA_ALL = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
 
@@ -584,31 +587,54 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
 
 /**
  * Temporary cavitation, for the vertex stage of the skin and its backing (gore/cavitation.ts). Needs `WOUND_COMMON`. Gives
- * the bind-space push for a vertex at `p` with normal `nrm`: out along the normal, a bell round the round's path, the far
- * side swelling less and nothing past the path's reach. Adds the swell's slope to `tilt` (bind space, as the wound loop's
- * tilt), so the light shows it. Plate (`plate` over 0.5) does not swell. A body with no pulse pays three texel reads.
+ * the bind-space push for a vertex at `p` with normal `nrm`: a bump along the normal round the entry, and everything round
+ * the round's path pushed away from it out to its girth (the balloon), the far side swelling less and nothing past the
+ * path's reach. Adds the bump's slope to `tilt` (bind space, as the wound loop's tilt, held to `maxTilt`), so the light
+ * shows it. Plate baked into the skin moves with it, so nothing tears (`plate` is kept in the signature, unused). A body
+ * with no pulse pays one texel read per slot.
  */
 export const CAVITY_VERTEX = /* glsl */ `
 #define OP2_CAV ${EXTRA_CAV}
+// Two parts. The bump: the skin round where the round went in stands out along its normal (toward the shooter), and its
+// slope catches the light. The balloon: everything round the round's path is pushed straight away from the path, as the
+// cavity pushes the flesh away on every side, so the part struck widens and its outline grows on both sides, seen from
+// the shooter's own eye too. The balloon is one smooth field in space (no normals in it), so skin, cloth and baked plate
+// move as one sheet and nothing tears; its peak is held under the girth so the skin never folds over itself. On a body
+// shot it fades out round the base of the neck (third texel's y and z, a smooth fade in space so the shoulders do not
+// stand up in fins beside it): the head keeps still, as a helmet on it does. Plate moves.
+// Mirrored in TypeScript by cavityPush (gore/cavitation.ts), which the tests run.
 vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   vec3 push = vec3(0.0);
   for (int i = 0; i < ${CAV_PULSES}; i++) {
     vec4 t0 = op2Extra(OP2_CAV + i * ${CAV_TEXELS});
     if (t0.w == 0.0) continue;
     vec4 t1 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 1);
+    vec4 t2 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 2);
+    float girth = max(t2.x, t1.w);
     float reach = max(length(t1.xyz), 1e-4);
     vec3 axis = t1.xyz / reach;
     vec3 d = p - t0.xyz;
     float along = dot(d, axis);
     vec3 off = d - axis * along;
+    float rr = dot(off, off);
     float w2 = t1.w * t1.w;
-    float r2 = dot(off, off) / w2;
-    if (r2 > 9.0 || along > reach) continue;
-    float path = smoothstep(-t1.w, 0.0, along) * (1.0 - smoothstep(reach * 0.75, reach, along))
-      * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
-    float h = t0.w * exp(-r2) * path * (1.0 - step(0.5, plate));
+    float g2 = girth * girth;
+    float r2 = rr / w2;
+    float s2 = rr / g2;
+    if ((r2 > 9.0 && s2 > ${CavitationTuning.girthCut.toFixed(3)}) || along > reach) continue;
+    float deep = (1.0 - smoothstep(reach * 0.75, reach, along)) * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
+    // On a body shot the head keeps still (y: the height in bind space it fades out round, z: half the fade; 0 for none).
+    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y) : 1.0;
+    // The bump, along the normal, kept low enough for its width that it never makes a spike.
+    float h = moves * clamp(t0.w * ${CavitationTuning.bump.toFixed(3)}, -${CavitationTuning.bumpCap.toFixed(3)} * t1.w, ${CavitationTuning.bumpCap.toFixed(3)} * t1.w)
+      * smoothstep(-t1.w, 0.0, along) * deep * exp(-r2);
     push += nrm * h;
-    tilt += off * (2.0 * h / w2);
+    vec3 slope = off * (2.0 * h / w2);
+    tilt += slope * min(1.0, ${CavitationTuning.maxTilt.toFixed(3)} / max(length(slope), 1e-5));
+    // The balloon: off * k * exp(-s2) peaks at girth / sqrt(2) from the path, where it moves the skin by amp.
+    float amp = clamp(t0.w * ${CavitationTuning.balloon.toFixed(3)}, -${CavitationTuning.foldCap.toFixed(3)} * girth, ${CavitationTuning.foldCap.toFixed(3)} * girth)
+      * smoothstep(-girth, 0.0, along) * deep;
+    push += off * (amp / (${BALLOON_PEAK.toFixed(5)} * girth) * exp(-s2) * (1.0 - smoothstep(${(CavitationTuning.girthCut * 0.5).toFixed(3)}, ${CavitationTuning.girthCut.toFixed(3)}, s2)) * moves);
   }
   return push;
 }
