@@ -697,8 +697,8 @@ export class Gore implements GoreSystem {
     }, char => this.owned.get(char)?.rag ?? null);
   }
 
-  alight(char: CharacterInstance, fireproof?: boolean, kind?: Parameters<FireField['feed']>[2], cooked?: number, seed?: number, rate?: number): void {
-    this.fire.feed(char, fireproof, kind, cooked, seed, rate);
+  alight(char: CharacterInstance, fireproof?: boolean, kind?: Parameters<FireField['feed']>[2], cooked?: number, seed?: number, rate?: number, through?: number): void {
+    this.fire.feed(char, fireproof, kind, cooked, seed, rate, through);
   }
 
   burnOn(char: CharacterInstance, fireproof?: boolean): void {

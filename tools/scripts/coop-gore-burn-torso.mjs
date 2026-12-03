@@ -79,6 +79,12 @@ export default async function (host, { sleep, outDir }) {
     }, coated);
     const stillArmoured = await host.waitForFunction(uid => {
       const e = window.__op2.ctx.enemies.alive.find(e => e.uid === uid);
+      // The slow burn (enemies/slowBurn.ts) would take a Brute 46.5 s: once the host has him alight, he does not roll and
+      // is nearly burnt through, so the rest of the rule (armour untouched, the guest's kill) shows in seconds.
+      if (e && e.burning > 0 && e.burnCollapseAt === 0 && e.burnCooked < 0.98) {
+        e.burnRollAt = Infinity;
+        e.burnCooked = 0.98;
+      }
       return e?.burnCollapseAt > 0 ? e.armor : null;
     }, coated, { timeout: 15000 });
     check(await stillArmoured.jsonValue() > 160, 'A guest’s direct coating dooms a Brute through intact armour');

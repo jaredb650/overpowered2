@@ -10,7 +10,8 @@ import * as THREE from 'three';
 
 export type PostureName =
   | 'stand' | 'crouch' | 'cover' | 'peek' | 'leanLeft' | 'leanRight' | 'handsUp' | 'kneel' | 'cower' | 'flee' | 'drag' | 'revive' | 'downed'
-  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning' | 'seared' | 'searedKneel';
+  | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning' | 'seared' | 'searedKneel'
+  | 'scorched';
 
 interface Shape {
   /** Hips lowered. */
@@ -89,6 +90,9 @@ const SHAPES: Record<PostureName, Shape> = {
   // clawing, bent further, before he goes down.
   seared: { ...FLAT, drop: 0.04, bend: 0.38, head: 0.38, roll: 0.06, hands: 1, x: -0.1, y: -0.3, z: 0.26, flare: 0.55, pump: 0.6, tremble: 2.2, droop: 1.4, claw: 1 },
   searedKneel: { ...FLAT, drop: 0.25, shift: 0.02, bend: 0.62, head: 0.45, kneel: 1, hands: 1, x: -0.1, y: -0.24, z: 0.28, flare: 0.5, pump: 0.8, tremble: 2.8, droop: 1.5, claw: 1 },
+  // Rolled his fire out and lived (enemies/slowBurn.ts): stooped over his burns, knees soft, head down, the arms held in
+  // off the raw skin with the hands up and open before his chest, shaking. No gun in them.
+  scorched: { ...FLAT, drop: 0.07, shift: 0.01, bend: 0.42, roll: 0.05, head: 0.32, hands: 1, x: -0.06, y: -0.12, z: 0.26, flare: 0.5, pump: 0.05, tremble: 1.6, droop: 1.4 },
 };
 
 const KEYS = Object.keys(FLAT) as (keyof Shape)[];

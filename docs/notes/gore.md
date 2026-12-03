@@ -517,7 +517,7 @@ On the Test Range (`tools/scripts/alwayson-seq.mjs`, frozen clock):
 |---|---|
 | `squad`: five Troopers walking at the player, an SMG round into one every 5 frames, 6 s | 0 switches, 0 falls, up to 5 on their bodies, least strength 0.51. With `?alwayson=0`: on their muscles only after a hard stagger (2.4 on average) |
 | `stairs`: a Trooper walks up the range's stairs and takes a rifle round half way up | on his body from the foot of the stairs to the top, 0 falls, strength 0.76 at the round and full again; feet on the steps (hips 0.9 m over his owner's floor throughout) |
-| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s) |
+| `burn`: a Trooper set alight | on his body, resting 0.62, shaking and lurching, until the fire killed him (5 s; with the slow burn of 2026-12-02 he burns about 31.5 s) |
 | `crowd`: 16 Husks bunched up rushing the player, 10 s, four seeds | 2 falls in all (each 'hips': the 0.6 m rule), against 10 with their legs meeting and 9 to 16 a run before the momentum and crouch rules |
 
 **Cost** (`tools/scripts/alwayson-cost.mjs`: the mode's own waves plus the mode's own kinds kept at 18 in front of the
@@ -1418,6 +1418,90 @@ Test Range, stationary bodies and one ignition. Times are seconds from ignition 
 | Riot | lives → 4.95 | 4.68 → 4.95 | 2.52 |
 | Warden | lives → 4.93 | 5.18 → 4.93 | 2.52 |
 | Brute | lives → lives | lives → 7.10 | 2.52 |
+
+### The slow burn and burn survivors (2026-12-02)
+
+The owner: on fire was about 100% fatal and fast (a flamethrower coat cooked a Trooper through in 1 s and killed him 1.5 s
+later), so nobody ever saw the burn-survivor behaviour. Now ordinary fire on a man burns for half a minute, a third of
+the men drop and roll it out, and those live on as burnt survivors out of the fight. Switch: `?slowburn=0`
+(`DevFlags.slowBurn`) is the rules above, unchanged. Files: `src/enemies/slowBurn.ts` (every number and the rule),
+`EnemyManager.ts` (`updateBurn`, `rollOut`, `burnThrough`, `mayRoll`, `burnPose`, the attack gate), `damage.ts` (the flame's
+share), `wounds/index.ts` (`burnSurvived`), `behaviours.ts` (`scorched`), `characters/animation/postures.ts` (`scorched`),
+`gore/fire.ts` (`through`, so the skin burns away at the slow pace on every screen).
+
+- **Who.** A man with a human voice (`burnHuman`: Trooper, Gunner, Brute, Rocketeer, Sniper, Riot, Warden, the haywire
+  clone; not zombies, machines or bosses) on ordinary fire: the Kiln's stream and its napalm coat, napalm strikes and
+  patches, burning ground, a burning neighbour, incendiary rounds. **Thermite** (`burnRate` over 1) and **white phosphorus**
+  stay fast (about 1.7 s and 3.5 s): thermite is "the surface of the sun", and white phosphorus is the same kind of burn
+  with its own clawing reaction timed to 3.5 s, and it cannot be rolled out. **Zombies keep the fast rules** (a Husk is
+  dead in under 4 s), so the flamethrower still clears a Crucible wave.
+- **The fire takes hold.** Once alight his clothes burn on by themselves (`burning` held up every frame) until it kills him
+  or he rolls it out. It burns him through in `SLOW_BURN_SECONDS` 30 s on a Trooper's build, longer on a bigger man
+  (`scale² × bulk`, at most 1.5 times), then he gives out over 1.5 s as before (the mortal stumble) and dies. Burn ticks
+  take `SLOW_BURN_HEALTH` 0.55 of his health over the whole burn (an Outpost soldier's wounds take 0.45 of that again), so
+  the clock decides. The skin blackens over 12 s (`SLOW_CHAR_SECONDS`, 3.5 s on the fast burns) and burns away over the
+  30 s (gore is told the time, `alight(..., through)`). He panics the whole time: runs about, flails (`panic`, `burning`
+  posture), screams, never shoots.
+- **The flame itself** lands at `FIRE_CONTACT` 0.065 of its damage on such a man: the stream sets him alight and the fire
+  on him does the slow work. Held on one Trooper the whole stream still kills in 4.0 s (a Brute 14.8 s). Only flames
+  (`FLAME_SOURCES`: `kiln`, `frame_flamer`, `world_fire`, `shack_fire`, `structure_fire`); other damage typed as fire (the
+  orbital laser, the Frame's and TIAMAT's beams, spitter acid, a white phosphorus cloud's bite) lands in full.
+- **Side effects to know.** A burning man frightens those who see him for as long as he burns (`FEAR.burning`, 9 a second,
+  outpost/morale.ts), so 30 s of it breaks squads far more than 4 s did; and a burning man who panics through his squad lights
+  them (`BURN_SPREAD_RADIUS` 2.4 m, as before), so one sweep of the stream over a group sets most of it alight. Waves with
+  burning men in them end later (30 to 45 s each, survivors up to 2 minutes) unless the player finishes them.
+
+Time from ignition to death, no roll, from the real status tick (`fire.test.ts`; coated or not, the same):
+
+| Enemy | Before (ordinary / coated) | Now |
+|---|---:|---:|
+| Trooper | 4.0 / 2.5 s | 31.5 s |
+| Sniper | | 32.7 s |
+| Rocketeer | | 35.2 s |
+| Gunner | 4.6 / 2.5 s | 38.5 s |
+| Warden | 4.9 / 2.5 s | 42.5 s |
+| Riot | 5.0 / 2.5 s | 42.6 s |
+| Brute | 7.1 / 2.5 s | 46.5 s |
+
+At 20 s a Trooper still has 66% of his health (the Brute 77%).
+
+**Stop, drop and roll.** When he catches, `ROLL_CHANCE` 0.35 decides whether he will roll (200 Troopers in the test: 25 to
+45%). One who will burns `ROLL_AFTER` 3 to 9 s first (running, flailing), and never while napalm is still on him (the 8 s
+coat; sticky fuel cannot be rolled out), then throws himself down (`model.drop(e, 0.6, chest, roll)`) and rolls 2.2 to 3.2 s
+(`ROLL_SECONDS`, the knockdown's `roll`: over and back every 0.6 s, "Physical reactions" above), and the fire is out
+`ROLL_SMOTHER` 1.4 s after he goes down. Lit again by a flame he may roll again; a burning comrade brushing past does not
+relight him. Before this, every Outpost soldier on ordinary fire rolled 1.5 to 3 s in (`WoundTuning.fireRoll`, kept for
+`?slowburn=0`), the fire went out 0.7 s later and he got up and fought on; napalm and the flamethrower could never be rolled.
+
+**The burn survivor** (`Enemy.burnSurvivor`, host):
+- What was already there and is used as it was: the burnt mark (`enemies/burnt.ts`: `burnt` set, so `burnMuted` shuts his
+  radio, callouts, barks and pain cries for good) and the burn voices (`audio/burnVoices.ts`: burnt and out of the fight he
+  sobs, `burn_sob`, with his `burnDown` words now and then). "Out of the fight" now includes `burnSurvivor`, so a survivor on
+  his feet sobs too. Nothing before stopped a burnt man fighting: the burnt mark was voice only.
+- New: he is out of the fight for good (no attack starts: the `thinkAttacks` gate; no last stand; a medic who gets him up
+  does not rearm him), with at most `SURVIVOR_HEALTH` 0.3 of his health, and nothing of the fire left to burn him.
+- An Outpost soldier (`wounds.burnSurvived`): `SURVIVOR_CRAWLS` 0.45 of them stay on the floor, rifle left where they fell,
+  and crawl as any floored man (`floor`, `crawlOn`); the rest get up without the rifle and shamble on a limp (`b.limp`, speed
+  at most `SHAMBLE_SPEED` 0.6). Any other man shambles.
+- Shambling (`behaviours.ts` `scorched`, score 5.2, in every human's and every soldier's list): a few metres at a time at
+  `SHAMBLE_PACE` 0.32 of his run, mostly away from the player, standing bent over in between, in the `scorched` posture
+  (stooped, head down, arms held in off the skin, hands up and shaking, no gun).
+- His burns take him `SURVIVOR_LIVES` 60 to 120 s after the roll (a `true` hit from `burn`, not a fire death, so his body
+  does not flare up), so a wave still ends. Until then he can be finished off. Enemies never despawn.
+
+**Co-op.** The host decides all of it. Burning crosses as before (the `BURNING` flag), so a guest sees the long burn as long
+as the host's; the roll is a knockdown and its `roll` seconds already cross (`net/world/moves.ts`); the crawl is `downed`; the
+shamble is the new posture `scorched`, appended to `POSTURES` (index 22), and a guest's copy in that posture is marked
+`burnSurvivor` and `burnt` (`EnemyManager.placeReplica`) so it sobs there too. A guest's skin burns away at the slow pace
+because gore is told the burn's length from the copy's own kind and build.
+
+Tests: `src/enemies/fire.test.ts` ("the slow burn": times to death, the flame's share, thermite, white phosphorus, the Husk,
+the roll and the survivor's half minute after it, sticky fuel, the share who roll, the Outpost survivor's crawl or shamble,
+a comrade not relighting him, only flames cut down, the switch; the old rules' tests kept under `?slowburn=0`). Co-op proofs:
+`coop-burn-posture.mjs` now also has a fourth man roll his fire out and checks he is `scorched` and a burnt survivor on the
+guest; `coop-burn-posture`, `coop-burn-audio` and `coop-gore-burn-torso` keep their men from rolling and hasten their
+burn-through (`burnCooked`), since a 31.5 s burn would outlast their waits. Pictures:
+`tools/scripts/burn-survivors.mjs` (`SF_CASE=burn|roll`, `SF_FATE=crawl|shamble`, on a real Endless Humans run).
 
 ### A boss that dies burning (2026-12-02)
 

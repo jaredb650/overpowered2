@@ -121,10 +121,15 @@ export function curlPlan(dose: number, out: { amount: number; seconds: number } 
  * (`cooked`, the host's and single player's `burnCooked`), else its seconds alight against the rules' times for what it
  * burned with (`sticky`: napalm, a flamethrower, white phosphorus). Killed outright by fire, never alight: `unfed`.
  */
-export function doseOf(cooked: number, aliveSeconds: number, sticky: boolean): number {
+export function doseOf(cooked: number, aliveSeconds: number, sticky: boolean, through = 0): number {
   const b = FireTuning.boxer;
   if (cooked <= 0 && aliveSeconds <= 0) return b.unfed;
-  return clamp(Math.max(cooked, aliveSeconds / b.through[sticky ? 0 : 1]));
+  return clamp(Math.max(cooked, aliveSeconds / throughOf(through, sticky)));
+}
+
+/** Seconds alight that burn a body through: what its owner said (a slow burn, enemies/slowBurn.ts), else the rules' by kind. */
+export function throughOf(through: number, sticky: boolean): number {
+  return through > 0 ? through : FireTuning.boxer.through[sticky ? 0 : 1];
 }
 
 /** Rigs that are built, not grown: they do not draw up in the heat. */
@@ -236,6 +241,8 @@ class Fire {
   /** Its uid (where its melting helmet's drips hang) and its fire's rate (thermite's), as the living body last said. */
   seed = 0;
   rate = 1;
+  /** Seconds alight that burn it through, as the living body last said (a slow burn), or 0 for the rules' time by kind. */
+  through = 0;
   /** A flesh humanoid: the only kind that draws up. */
   flesh = false;
   /** Each joint's pose, relative to its parent, when its curl began (four floats a bone): the curl starts from there. */
@@ -358,7 +365,7 @@ export class FireField {
     const alive = f.phase === Phase.Alive && !f.dead;
     // Its own seconds alight run at its fire's rate, as the host's `burnCooked` does: a guest's copy under thermite keeps up.
     const secs = Math.max(0, f.fedAt - f.since) * f.rate;
-    const through = FireTuning.boxer.through[f.kind !== 'fire' ? 0 : 1];
+    const through = throughOf(f.through, f.kind !== 'fire');
     const dose = alive ? clamp(Math.max(f.cooked, secs / through)) : 1;
     const k = f.phase === Phase.Corpse ? (now - f.since) / f.lasts : 1;
     this.awayField.step(f.away, skin, alive, dose, alive ? Math.max(0, secs - through) : 0, k, f.dead, dt, f.rate, f.seed);
@@ -504,8 +511,10 @@ export class FireField {
    * dies; leave it out and its own seconds alight stand for it. `seed` (the enemy's uid) places a white phosphorus burn's
    * specks, so every screen puts them in the same places (phosphorus.ts); without one they fall anywhere. It also hangs its
    * melting helmet's drips (headgearMelt.ts). `rate` is its fire's speed (thermite's `burnRate`; 1 ordinary fire).
+   * `through` is the seconds alight that burn it through when the owner's rules say (a man's slow burn,
+   * enemies/slowBurn.ts); leave it out for the rules' time by what it burns with.
    */
-  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number, seed?: number, rate?: number): void {
+  feed(char: CharacterInstance, fireproof = false, kind?: BurnKind, cooked?: number, seed?: number, rate?: number, through?: number): void {
     if (!DevFlags.fire) return;
     let f = this.by.get(char) ?? null;
     if (!f) {
@@ -531,6 +540,7 @@ export class FireField {
     if (kind) f.kind = kind;
     if (seed !== undefined) f.seed = seed;
     if (rate !== undefined) f.rate = Math.max(1, rate);
+    f.through = through ?? 0;
     if (kind === 'wp') {
       if (!f.phos) this.phosphorus(f, seed);
     } else if (kind) f.phos = false;
@@ -777,6 +787,7 @@ export class FireField {
     f.curl = 0;
     f.curling = false;
     f.cooked = 0;
+    f.through = 0;
     f.curlAt = 0;
     f.curlAmount = 0;
     f.curlU = 0;
@@ -838,14 +849,14 @@ export class FireField {
     // The boxer's curl is set by how cooked it died. A body only: a limb or a piece has no joints left to draw up.
     if (f.body && !f.curlPlanned) {
       const alight = f.phase === Phase.Alive && !f.dead ? Math.max(0, f.fedAt - f.since) : 0;
-      curlPlan(doseOf(f.cooked, alight, f.kind !== 'fire'), _plan);
+      curlPlan(doseOf(f.cooked, alight, f.kind !== 'fire', f.through), _plan);
       f.curlPlanned = f.flesh && !f.fireproof;
       f.curlAmount = _plan.amount;
       f.curlSeconds = _plan.seconds;
       f.curlU = 0;
     }
     // Its skin burns on away to where a body this cooked ends (stage 3a).
-    if (f.body && !f.away.corpse) f.away.toCorpse(doseOf(f.cooked, f.phase === Phase.Alive && !f.dead ? Math.max(0, f.fedAt - f.since) : 0, f.kind !== 'fire'));
+    if (f.body && !f.away.corpse) f.away.toCorpse(doseOf(f.cooked, f.phase === Phase.Alive && !f.dead ? Math.max(0, f.fedAt - f.since) : 0, f.kind !== 'fire', f.through));
     f.phase = Phase.Corpse;
     f.dead = true;
     f.since = now;

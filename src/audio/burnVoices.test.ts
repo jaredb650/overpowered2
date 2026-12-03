@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import type { AudioSystem, LoopHandle, LoopOptions } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
-import { lookup } from './catalog';
+import { BURN_LEVEL, BURN_OVER_CHATTER, CHATTER_LEVEL, lookup } from './catalog';
+import { attenuation } from './voices';
+import { shoutFalloff } from '../ui/hud/voices';
+import { trimFor } from './synth/render';
 import { BURN_VOICE_CAP, BurnVoices, DOWN_WORDS_GAP, FIRE_WORDS_GAP, GUEST_LAST_WORDS_WAIT, pickBurnTake, takesOf } from './burnVoices';
 import { burnSpeech, burnVoiceGate } from '../enemies/burnt';
 import { DevFlags } from '../core/devflags';
@@ -313,5 +316,38 @@ describe('burn voices: a burnt man\'s words', () => {
     expect(r.voices.spoken.burnLast).toBe(1);
     DevFlags.burnAudio = false;
     expect(burnVoiceGate.admit!(man(1, { burning: 9 }), 'burnFire', 2)).toBe(false);
+  });
+});
+
+describe('burn voice level (2026-12-02: screams over the men\'s talk)', () => {
+  const db = (a: number, b: number) => 20 * Math.log10(a / b);
+  /** What the engine plays a take at, by the bank's loudness measure: its volume and trim times the take's own loudness. */
+  const played = (id: string, loud: number) => lookup(id)!.volume * trimFor(loud) * loud;
+
+  it('lands each take where the catalogue says, the screams about 4 dB over a soldier\'s line', () => {
+    expect(played('burn_scream', 0.2713)).toBeCloseTo(BURN_LEVEL.burn_scream, 5);
+    expect(played('burn_death', 0.2653)).toBeCloseTo(BURN_LEVEL.burn_death, 5);
+    expect(db(BURN_LEVEL.burn_scream, CHATTER_LEVEL)).toBeCloseTo(BURN_OVER_CHATTER, 0);
+    // Was 0.22: 3.3 dB under his talk at arm's length.
+    expect(db(0.22, CHATTER_LEVEL)).toBeLessThan(-3);
+  });
+
+  it('is louder than his talk at every distance out to 25 m, and never quieter than 1 dB under it to 40 m', () => {
+    const { near, far } = lookup('burn_scream')!;
+    for (let d = 1; d <= 40; d++) {
+      const scream = BURN_LEVEL.burn_scream * attenuation(d, near, far);
+      const moan = BURN_LEVEL.burn_moan * attenuation(d, near, far);
+      const talk = CHATTER_LEVEL * shoutFalloff(d);
+      if (d <= 25) {
+        expect(db(scream, talk)).toBeGreaterThan(2.9);
+        expect(db(moan, talk)).toBeGreaterThan(2);
+      } else expect(db(scream, talk)).toBeGreaterThan(-1);
+    }
+    // At 10 m it was 7.7 dB under (full only to 6 m, at 0.22).
+    expect(db(0.22 * attenuation(10, 6, 75), CHATTER_LEVEL * shoutFalloff(10))).toBeLessThan(-7);
+  });
+
+  it('a burn survivor sobs about as loud as a soldier talks, close up', () => {
+    expect(Math.abs(db(BURN_LEVEL.burn_sob, CHATTER_LEVEL))).toBeLessThan(1);
   });
 });
