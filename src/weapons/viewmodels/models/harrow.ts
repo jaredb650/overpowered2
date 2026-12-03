@@ -127,8 +127,8 @@ const SD_DARK: Finish = { color: 0x0e0f11, rough: 0.74, metal: 0.04, wear: 0 };
 // The polymer stock (`harrowPoly`): matte black moulding with a slight sheen, on a dark-grey metal adapter block.
 const POLY_STOCK: Finish = { color: 0x18191c, rough: 0.5, metal: 0.04, wear: 0 };
 const POLY_ADAPTER: Finish = { color: 0x41464d, rough: 0.46, metal: 0.72, wear: 0.05 };
-// The integrated sight (`harrowIsight`): matte black polymer housing, a blue-tinted objective, a dark red window.
-const IS_HOUSING: Finish = { color: 0x1b1c1f, rough: 0.58, metal: 0.04, wear: 0 };
+// The integrated sight (`harrowIsight`): housing in the receiver's NITRIDE steel, cradle, side panels and scope tube in the darker
+// COMP_NITRIDE (owner's call, 2026-12-03: steel like the rest of the gun, not black), a blue-tinted objective, a dark red window.
 const IS_LENS_BLUE: Finish = { color: 0x1f4a78, rough: 0.1, metal: 0.55, wear: 0 };
 const IS_LENS_RED: Finish = { color: 0x40100a, rough: 0.12, metal: 0.35, wear: 0 };
 
@@ -814,7 +814,7 @@ function polymerStock(m: Mesher): void {
  * The integrated sight (`harrowIsight`, part `isight`): a compact 3x scope housed at the carry handle's back, seen through a
  * round hole in the handle's front post (owner's references `harrow-stock-sight/ref/sight-ref-*.png`). The handle is the plain
  * arch with its front post cut and a slanted boss with the hole put in the cut (its bore runs straight along the line of sight);
- * at the back a chunky black polymer housing stands over the receiver, the handle's top bar running forward out of its front
+ * at the back a chunky steel housing (NITRIDE, its cradle, panels and tube in the darker COMP_NITRIDE) stands over the receiver, the handle's top bar running forward out of its front
  * face. Its front face holds the blue-tinted objective on the line of sight and, on the chamfer above, a small round window with a
  * red-orange glint; behind the housing a short cradled scope tube ends in a ribbed cap, a small rubber eyecup and the eyepiece
  * glass. Fitted, the plain arch (`handleArch`), the optic rail (`handleRail`) and the whole rear sight (`rearSight`) are hidden.
@@ -840,19 +840,20 @@ function integratedSight(m: Mesher): void {
     m.front(rect(-0.0124, -0.0145, 0.0124, 0.0115, 0.0018), depth, { bevel: 0.0011, holes: [circle(0, 0, IS_HOLE_R, 32)] });
   }));
 
-  // The housing: a chunky black block over the receiver's rear, a chamfer across its top front, rounded all over.
+  // The housing: a chunky steel block over the receiver's rear, a chamfer across its top front, rounded all over.
   const zF = IS_FRONT;
   const zB = 0.086;
   const yB = REC_DECK_Y - 0.001;
   const yT = 0.1235;
   const yC = 0.111;
-  m.use(IS_HOUSING);
+  m.use(NITRIDE);
   m.side(poly([[zF, yB, 0.002], [zF, yC, 0.003], [zF + 0.0125, yT, 0.004], [zB, yT, 0.004], [zB, yB, 0.002]], 0.002), 0.042, { bevel: 0.0032, smooth: 40 });
-  // The cradle behind it, the scope tube lying in it.
+  // The cradle behind it in the darker steel, the scope tube lying in it.
+  m.use(COMP_NITRIDE);
   m.side(poly([[zB - 0.004, yB, 0], [zB - 0.004, IS_Y + 0.0035, 0], [0.1065, IS_Y + 0.0035, 0.003], [0.1065, yB, 0.002]], 0.002), 0.040, { bevel: 0.0026, smooth: 40 });
   // A raised moulded panel and screws on each flank, a small vent hole on top.
   m.mirror(() => {
-    m.use(IS_HOUSING);
+    m.use(COMP_NITRIDE);
     m.at([0.0212, 0.1005, (zF + zB) / 2 + 0.002], null, () => m.box(0.0016, 0.0150, 0.036, 0.0006, 0.002));
     screwX(m, 0.0209, 0.0835, zF + 0.010, 1, 0.0021, F.steelDark);
     screwX(m, 0.0209, 0.0835, zB - 0.012, 1, 0.0021, F.steelDark);
@@ -869,7 +870,7 @@ function integratedSight(m: Mesher): void {
       const z = 0.1165 - i * 0.0026;
       ribs.push([0.0188, z], [0.0188, z - 0.0016], [0.0179, z - 0.0019], [0.0179, z - 0.0023], [0.0188, z - 0.0026]);
     }
-    m.use(IS_HOUSING);
+    m.use(COMP_NITRIDE);
     m.lathe([[bore, 0.1165], ...ribs, [0.0174, 0.1035], [0.0174, zB - 0.006], [bore, zB - 0.006], [bore, 0.1165]], 40);
     // Two raised flats along its top.
     for (const s of [-1, 1]) {
