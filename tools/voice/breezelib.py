@@ -69,7 +69,7 @@ def words(t):
     out = []
     for w in t.split():
         w = w.strip("'")
-        if w: out.append(NUMBER.get(w, w))
+        if w: out.extend(NUMBER.get(w, w).split())  # "21" is two words, "twenty one", as the script writes it
     return out
 
 
@@ -79,6 +79,8 @@ _TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eigh
 # digits as words (0 to 99, "hundred" for 100), and the spellings that vary between a script and a transcript
 NUMBER = {str(i): (_ONES[i] if i < 20 else _TENS[i // 10] + ('' if i % 10 == 0 else ' ' + _ONES[i % 10])) for i in range(100)}
 NUMBER.update({'100': 'one hundred', 'okay': 'ok', 'alright': 'all right'})
+# whole hundreds to 9900, as a script says them: "1800" is "eighteen hundred" (a time), "200" "two hundred"
+NUMBER.update({str(h * 100): NUMBER[str(h)] + ' hundred' for h in range(2, 100)})
 
 
 def wer(ref, hyp):
