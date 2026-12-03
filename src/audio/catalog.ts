@@ -717,6 +717,12 @@ const gunShots: SoundDef[] = [
   shot('harrow_mag_out', 'guns/harrow_mag_out.mp3', 'foley', 0.125, 0.225),
   shot('harrow_mag_in', 'guns/harrow_mag_in.mp3', 'foley', 0.125, 0.21),
   shot('harrow_rack_bolt', 'guns/harrow_rack_bolt.mp3', 'foley', 0.125, 0.251),
+  // Harrow 2.0's own reload (the owner's, 2026-12-03); the three above stay on the Shear.
+  shot('harrow2_bolt_open', 'guns/harrow2_bolt_open.mp3', 'foley', 0.125, 0.248),
+  shot('harrow2_bolt_lock', 'guns/harrow2_bolt_lock.mp3', 'foley', 0.125, 0.175),
+  shot('harrow2_mag_out', 'guns/harrow2_mag_out.mp3', 'foley', 0.125, 0.242),
+  shot('harrow2_mag_in', 'guns/harrow2_mag_in.mp3', 'foley', 0.125, 0.209),
+  shot('harrow2_bolt_slap', 'guns/harrow2_bolt_slap.mp3', 'foley', 0.13, 0.228),
   shot('awl_mag_out', 'guns/awl_mag_out.mp3', 'foley', 0.125, 0.237),
   shot('awl_mag_in', 'guns/awl_mag_in.mp3', 'foley', 0.125, 0.195),
   shot('awl_bolt_open', 'guns/awl_bolt_open.mp3', 'foley', 0.125, 0.288),
@@ -738,6 +744,10 @@ const gunShots: SoundDef[] = [
   shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.19, 0.17, { send: 0.08 }),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
+  // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under
+  // it (the Ultramag's can, the widest gap of the other guns, is 3.9 dB), with less room.
+  shot('harrow2_shot', 'guns/harrow2_shot.mp3', 'gun', 0.33, 0.327, { send: 0.2 }),
+  shot('harrow2_suppressed_shot', 'guns/harrow2_suppressed_shot.mp3', 'gun', 0.195, 0.373, { send: 0.08 }),
   // The Gimlet (the owner's, 2026-11-15): punchy carbine report; through its can ~3.7 dB under bare, with less room.
   shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.206, { send: 0.2 }),
   shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.21, 0.118, { send: 0.08 }),

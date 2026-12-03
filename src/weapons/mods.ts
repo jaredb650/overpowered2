@@ -262,7 +262,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
           kick: d.kick * 1.45,
           shake: d.shake * 1.85,
           fovPunch: d.fovPunch * 2.2,
-          sounds: [{ id: 'harrow_shot', pitch: 1.09, volume: 1.15, pitchJitter: 0.035 }],
+          sounds: [{ id: 'harrow2_shot', pitch: 1.09, volume: 1.15, pitchJitter: 0.035 }],
         }),
   },
   harrowLong: {
@@ -277,7 +277,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   harrowCan: {
     id: 'harrowCan', weapon: 'harrow', name: 'Suppressor', slot: 'muzzle',
-    patch: { muzzle: 'suppressed', sounds: [{ id: 'awl50_suppressed_shot', pitch: 0.92, volume: 0.85, pitchJitter: 0.03 }] },
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'harrow2_suppressed_shot', pitchJitter: 0.03 }] },
   },
   harrowBrake: { id: 'harrowBrake', weapon: 'harrow', name: 'Muzzle brake', slot: 'muzzle', patch: {}, adjust: d => ({ interval: d.interval / 1.05 }) },
   harrowMag: { id: 'harrowMag', weapon: 'harrow', name: 'Extended magazine', slot: 'mag', patch: { magSize: 40 } },

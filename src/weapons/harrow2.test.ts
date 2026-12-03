@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ModId } from '../core/gameplay';
+import { lookup } from '../audio/catalog';
 import { MOD_WARES } from '../contracts/shop/data';
 import { slotViewAngle } from '../ui/screens/catalogue';
 import { REMOTE_MODS } from './watch';
@@ -81,10 +82,9 @@ describe('Harrow 2.0 stats, mods, and wiring', () => {
     expect(long.armour).toBe('heavy');
     expect(long.penetration).toBeGreaterThan(base.penetration);
 
-    // Suppressor: quiet suppressed flash + awl50_suppressed_shot at pitch 0.92.
+    // Suppressor: quiet suppressed flash + the Harrow's own suppressed shot.
     expect(can.muzzle).toBe('suppressed');
-    expect(can.sounds[0].id).toBe('awl50_suppressed_shot');
-    expect(can.sounds[0].pitch).toBeCloseTo(0.92, 4);
+    expect(can.sounds[0].id).toBe('harrow2_suppressed_shot');
 
     // Folding stock: faster draw and ADS in exchange for slightly livelier kick/recoil, same damage/RPM.
     expect(stock.drawTime).toBeLessThan(base.drawTime);
@@ -321,5 +321,25 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(short.rz).toBe(0);
     expect(sd.z).toBe(base.z);
     expect(sd.rx).toBe(base.rx);
+  });
+  it("plays the owner's Harrow 2.0 shot, suppressed shot and five reload sounds, the can well under the bare shot", () => {
+    // Loudest-50 ms loudness of each file (src/audio/analyze.ts), as measured when they were levelled.
+    const heard = (id: string, loud: number): number => lookup(id)!.volume * loud;
+    const bare = heard('harrow2_shot', 0.327);
+    const can = heard('harrow2_suppressed_shot', 0.373);
+    // Other guns' cans sit 2.4 to 3.9 dB under their bare shots; the Harrow's sits further under.
+    expect(20 * Math.log10(can / bare)).toBeLessThan(-3.9);
+    for (const id of ['harrow2_shot', 'harrow2_suppressed_shot', 'harrow2_bolt_open', 'harrow2_bolt_lock', 'harrow2_mag_out', 'harrow2_mag_in', 'harrow2_bolt_slap']) {
+      expect(lookup(id)?.file, id).toBe(`guns/${id}.mp3`);
+    }
+    expect(WEAPONS.harrow.sounds[0]!.id).toBe('harrow2_shot');
+    expect(moddedDef('harrow', new Set<ModId>(['harrowShort'])).sounds[0]!.id).toBe('harrow2_shot');
+    expect(moddedDef('harrow', new Set<ModId>(['harrowCan'])).sounds[0]!.id).toBe('harrow2_suppressed_shot');
+    expect(moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowCan'])).sounds[0]!.id).toBe('harrow2_suppressed_shot');
+    expect(WEAPONS.harrow.reloadFoley.map(([, id]) => id))
+      .toEqual(['harrow2_bolt_open', 'harrow2_bolt_lock', 'harrow2_mag_out', 'harrow2_mag_in', 'harrow2_bolt_slap']);
+    expect(WEAPONS.harrow.tacticalReload!.foley.map(([, id]) => id)).toEqual(['harrow2_mag_out', 'harrow2_mag_in']);
+    // The Shear keeps the first Harrow's reload sounds.
+    expect(WEAPONS.shear.reloadFoley.map(([, id]) => id)).toEqual(['harrow_mag_out', 'harrow_mag_in', 'harrow_rack_bolt']);
   });
 });

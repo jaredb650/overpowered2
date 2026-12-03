@@ -416,9 +416,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 20, headshotMult: 2, armour: 'medium',
     penetration: 0.5,
     muzzle: 'carbine', tracer: 'carbine', casing: 'rifle',
-    sounds: [{ id: 'harrow_shot', pitchJitter: 0.03 }],
-    reloadFoley: [[0.25, 'harrow_mag_out'], [0.64, 'harrow_mag_in'], [0.81, 'harrow_rack_bolt']],
-    tacticalReload: { scale: 0.78, foley: [[0.08, 'harrow_mag_out'], [0.6, 'harrow_mag_in']] },
+    sounds: [{ id: 'harrow2_shot', pitchJitter: 0.03 }],
+    // Each cue puts the sound's loudest part on its motion in the clip (viewmodels/models/harrow.ts): from empty (1.35 s) the
+    // handle hits the back at 0.14 and the notch at 0.18, the mag starts out at 0.25 and seats at 0.638, the slap lands at 0.818.
+    reloadFoley: [[0.066, 'harrow2_bolt_open'], [0.136, 'harrow2_bolt_lock'], [0.224, 'harrow2_mag_out'], [0.586, 'harrow2_mag_in'], [0.774, 'harrow2_bolt_slap']],
+    // Tactical (1.053 s): the mag starts out at 0.08 and seats at 0.595.
+    tacticalReload: { scale: 0.78, foley: [[0.047, 'harrow2_mag_out'], [0.529, 'harrow2_mag_in']] },
     recoil: 1, kick: 0.0058, shake: 0.01, fovPunch: 0.5, impactScale: 1.25,
     ads: { zoom: 0.4, time: 0.2 },
     // Hold R: full auto or one round a pull.

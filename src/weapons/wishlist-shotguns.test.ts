@@ -565,23 +565,26 @@ describe('Shell-by-shell exact-count shotgun reload', () => {
     r.weapons.give('harrow');
     r.weapons.switchTo('harrow');
     r.run(0.4);
-    // Tactical reload: mag out + mag in only, no bolt rack.
+    // Tactical reload: mag out + mag in only, no handle.
     r.tap('fire');
     r.run(0.15);
     r.record.sounds.length = 0;
     r.tap('reload');
     r.run(1.2);
-    expect(r.record.sounds).toContain('harrow_mag_out');
-    expect(r.record.sounds).toContain('harrow_mag_in');
-    expect(r.record.sounds).not.toContain('harrow_rack_bolt');
-    // Empty reload: plays harrow_rack_bolt.
+    expect(r.record.sounds).toContain('harrow2_mag_out');
+    expect(r.record.sounds).toContain('harrow2_mag_in');
+    expect(r.record.sounds).not.toContain('harrow2_bolt_open');
+    expect(r.record.sounds).not.toContain('harrow2_bolt_slap');
+    // Empty reload: handle back, into the notch, mag swap, slap.
     r.weapons.ammo('harrow').mag = 0;
     r.record.sounds.length = 0;
     r.tap('reload');
     r.run(1.6);
-    expect(r.record.sounds).toContain('harrow_mag_out');
-    expect(r.record.sounds).toContain('harrow_mag_in');
-    expect(r.record.sounds).toContain('harrow_rack_bolt');
+    expect(r.record.sounds).toContain('harrow2_mag_out');
+    expect(r.record.sounds).toContain('harrow2_mag_in');
+    expect(r.record.sounds).toContain('harrow2_bolt_open');
+    expect(r.record.sounds).toContain('harrow2_bolt_lock');
+    expect(r.record.sounds).toContain('harrow2_bolt_slap');
   });
 
   it('plays deuce_open, deuce_shell_in, and deuce_close during a Deuce break-action reload', async () => {
