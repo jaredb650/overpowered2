@@ -131,6 +131,11 @@ it fall back with a small wobble. The owner tunes it with the Cavitation slider 
 motion, 5x the outline plainly widening round the hit, 10x a yoga ball for the Awl** (owner, 2026-12-02). Branch
 `cavitation`.
 
+- **Owner's direction (2026-12-03).** Loved: the swell makes bodies read as skin and meat, not a texture peeled off a
+  skeleton, and rifle hits now feel like bullets landing where they should (the long-barrel Gimlet most of all). **Top
+  priority for every swell, body and head: the sideways growth of the outline must be seen from the front, the shooter's
+  own view.** Helmets need no swelling work: a head-bursting shot destroys the helmet on the hit frame (`throwHelmet`), so
+  the bare head swells.
 - **What moves.** Two parts, both in bind space (they follow the body as it moves and work on a ragdoll):
   - **The balloon** (the part you see): everything round the round's path is pushed straight away from the path, so the
     part struck widens and its outline grows on both sides, seen from the shooter's own eye along the path too. It is one
@@ -221,7 +226,8 @@ into the usual pieces, blood and stump at the swell's peak.
   melee), a round stopped by a fitted plate on the head (the Brute's; it stays on and rigid), a machine, a far body (the
   pulse is not placed at `FAR_LOD`), and a body without `cavitate`. A head shot that does not burst it ('hole', or the
   'partial' head an Awl gives half the time on a husk or trooper) gets the ordinary swell.
-- **Helmets.** Thrown off on the hit frame, before the beat, as before: the head swells bare and never through one.
+- **Helmets.** Thrown off on the hit frame, before the beat, as before: the head swells bare and never through one. The
+  owner confirmed this is the wanted behaviour (2026-12-03): no helmet swelling.
 - **Co-op.** Nothing new on the wire. A guest plays the death from the host's kill (`killShown` → the same `headshot` with
   the host's outcome) and runs the same beat on its own clock. A snapshot that says the head is off before the guest's beat
   ends asks `sever`, which waits (`headGoing`); the head is off when the burst comes. Reasoned from the code, not run in a
