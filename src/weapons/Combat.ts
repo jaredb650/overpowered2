@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
 import { isBlunt } from './mattock';
-import { CG, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
+import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
@@ -459,7 +459,7 @@ export class Combat implements CombatSystem {
       // Armour that broke or let the round through has its own marker; the 2D armour sound comes from audio's enemy:hit.
       const armour = result.armour === 'broken' ? 'armorBroken' : result.armour === 'through' ? 'armorThrough' : null;
       // A dart through a plate flashes white off it; an incendiary round spits fire where it goes in.
-      if (d.load === 'flechette' && armour) c.fx.sparks(point, normal, 2, 0xf2f8ff);
+      if (isDart(d.load) && armour) c.fx.sparks(point, normal, 2, 0xf2f8ff);
       else if (d.load === 'api') c.fx.sparks(point, normal, 3, 0xff5a1e);
       else if (d.load === 'dragon') {
         c.fx.sparks(point, normal, 6, 0xff9228);
@@ -489,7 +489,7 @@ export class Combat implements CombatSystem {
         c.hud.hitMarker(killed ? 'kill' : armour ?? 'head');
         this.feel.stop(killed ? HIT_STOP.headshotKill : HIT_STOP.headshot);
       } else {
-        if (!kit) c.fx.bloodHit(point, dir, d.load === 'flechette' ? 0.35 : 1);
+        if (!kit) c.fx.bloodHit(point, dir, isDart(d.load) ? 0.35 : 1);
         // The material of the hit, played strictly 3D from the body itself.
         if (enemy.machine) {
           this.play('machine_hit', point, 1, 0.06);
@@ -541,14 +541,14 @@ export class Combat implements CombatSystem {
       }
       return;
     }
-    if (d.load === 'flechette' && result.armour) c.fx.sparks(point, normal, 2, 0xf2f8ff);
+    if (isDart(d.load) && result.armour) c.fx.sparks(point, normal, 2, 0xf2f8ff);
     else if (d.load === 'api') c.fx.sparks(point, normal, 3, 0xff5a1e);
     else if (d.load === 'dragon') {
       c.fx.sparks(point, normal, 6, 0xff9228);
       c.fx.flameLick?.(point, 0.24, 1);
     }
     if (result.headshot) return;
-    c.fx.bloodHit(point, d.dir, d.load === 'flechette' ? 0.35 : 1);
+    c.fx.bloodHit(point, d.dir, isDart(d.load) ? 0.35 : 1);
     if (enemy.machine) {
       this.play('machine_hit', point, 1, 0.06);
     } else {
@@ -807,7 +807,7 @@ export class Combat implements CombatSystem {
       st.end.copy(wall.point);
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
       this.impact(wall.point, wall.normal, wall.surface, scale);
-      if (spec.load === 'flechette') this.needles.stick(wall.point, st.dir);
+      if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
         if (!watching) c.world.objects?.fire?.addHeat(wall.point, 0.9, 0.35, spec.source);

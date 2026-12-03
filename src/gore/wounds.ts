@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { HumanoidBone as B } from '../characters/rig';
-import type { CharacterInstance, Ctx, DamageInfo, SurfaceImpact, WoundHit } from '../core/contracts';
+import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
 import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_SWELLS, pelletWeight, type CavityHold, type PelletHit, type PelletSwell } from './cavitation';
@@ -148,7 +148,7 @@ export function wearScaleOf(d: Pick<DamageInfo, 'type' | 'source'> & { load?: Da
  */
 export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'bone'>, openedHeavy: boolean): 1 | 2 | 3 {
   if (d.bone === B.neck) return 3;
-  if (d.type === 'slash' || d.type === 'explosive' || d.load === 'flechette' || openedHeavy) return 2;
+  if (d.type === 'slash' || d.type === 'explosive' || isDart(d.load) || openedHeavy) return 2;
   if (d.type === 'bullet') {
     const bite = BITES[d.source] ?? SMALL;
     if (bite.entry >= 0.02 || bite.exit >= 0.04) return 2;

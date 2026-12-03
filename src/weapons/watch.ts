@@ -133,6 +133,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   judgeAp: { look: 'round', sees: AP }, judgeHp: { look: 'round', sees: AP }, judgePlusP: { look: 'round', sees: AP },
   autorafficaAp: { look: 'round', sees: AP }, autorafficaHp: { look: 'round', sees: AP }, autorafficaPlusP: { look: 'round', sees: AP },
   tackerAp: { look: 'round', sees: AP }, tackerHp: { look: 'round', sees: AP }, tackerPlusP: { look: 'round', sees: AP },
+  tackerNeedle: { look: 'round', sees: 'the hair-thin white needle tracer at 1,750 a minute, the sharper report, steel needles left standing in the wall' },
   flailAp: { look: 'round', sees: AP }, flailHp: { look: 'round', sees: AP }, flailPlusP: { look: 'round', sees: AP },
   harrowApi: { look: 'round', sees: 'the red API tracer and orange sparks where it lands' },
   flailApi: { look: 'round', sees: 'the red API tracer and orange sparks where it lands' },

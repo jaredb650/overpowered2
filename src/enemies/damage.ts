@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
-import { DEFAULT_FORCE, HEAD_VOLLEY, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome } from '../core/contracts';
+import { DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
@@ -375,8 +375,8 @@ export function plateShatterChance(d: Pick<DamageInfo, 'amount' | 'type' | 'sour
   if (overkill > 0) p += clamp(overkill / Math.max(plateMaxHp, 1), 0, 1) * 0.25;
   return clamp(p, DEFAULT_SHATTER_CHANCE, 1);
 }
-/** Blood a hit of `amount` leaves to bleed on: a flechette's share (AMMO.flechette), none for any other round. */
-export const dartBleed = (load: AmmoLoad | undefined, amount: number): number => (load === 'flechette' ? amount * AMMO.flechette.bleed : 0);
+/** Blood a hit of `amount` leaves to bleed on: a dart's share (flechette or shredder needle, AMMO.flechette), none for any other round. */
+export const dartBleed = (load: AmmoLoad | undefined, amount: number): number => (isDart(load) ? amount * AMMO.flechette.bleed : 0);
 /** What of a flechette pool bleeds out over `dt`: 1 / AMMO.flechette.bleedSeconds of it a second, never under 1 hp a second, so it ends. */
 export const drainDarts = (pool: number, dt: number): number => Math.min(pool, Math.max(pool / AMMO.flechette.bleedSeconds, 1) * dt);
 /** Whether a round that reached flesh sets the man alight, for a roll in 0..1: API or Dragon's breath. */

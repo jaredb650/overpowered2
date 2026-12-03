@@ -33,6 +33,10 @@ export const AMMO = {
   // buckshot on a bare man. A plate lets `plate` of a dart through and is worn by the whole dart. A dart in flesh bleeds on
   // `bleed` of what it did, drained over about `bleedSeconds` (EnemyManager.updateStatus), and opens its own dripping wound.
   flechette: { pellets: 3.5, flesh: 0.25, plate: 0.9, bleed: 0.25, bleedSeconds: 2.5 },
+  // Shredder needles, the Tacker's (mods.ts `tackerNeedle`): `flesh` of a ball round each, `rpm` more rounds a minute, and every
+  // needle a dart (core/contracts.ts `isDart`: the flechette's bleed and wounds). No plate bonus: a plate stops them as it
+  // stops the gun's ball, and the lighter needle wears it less.
+  needle: { flesh: 0.72, rpm: 500, falloff: { from: 30, to: 60, floor: 0.4 } },
   // API, armour-piercing incendiary: AP's round, and one that reaches flesh sets the man alight `ignite` of the time, `burn` s.
   api: { ignite: 0.12, burn: 4 },
   // Dragon's breath: incendiary magnesium shotgun shell; nearly every pellet reaching flesh sets the man alight for `burn` s.

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
-import { CG, type BloodPuffKind, type CharacterInstance, type Ctx, type DamageInfo, type DecalKind, type RayHit } from '../core/contracts';
+import { CG, isDart, type BloodPuffKind, type CharacterInstance, type Ctx, type DamageInfo, type DecalKind, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, TAU, randomInCone } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
@@ -620,7 +620,7 @@ export class BloodField {
       }
     }
     // A flechette's darts are each their own small hole, dripping on its own: one spray for the blast, a wound a dart.
-    const dart = d.load === 'flechette';
+    const dart = isDart(d.load);
     if (again && !dart) return;
     if (!again) {
       this.sprayChar = char;

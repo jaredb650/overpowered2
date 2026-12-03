@@ -7,9 +7,12 @@ import { FINAL_WAVE } from '../enemies/commander/adaptations';
 import { isWeaponSuppressed } from '../enemies/outpost/acoustics';
 import { modCheat } from '../lab/mods';
 import { ADS_ZOOM } from './adsZoom';
+import { isDart } from '../core/contracts';
+import { LIGHT_WEAR, armourHit, classOf, dartBleed } from '../enemies/damage';
+import { rangeFalloff } from './Combat';
 import { WEAPONS } from './data';
 import { familyOf } from './families';
-import { AKIMBO_GUNS, AMMO_GUNS, LIGHT_GUNS, MAGWELL_GUNS, MODS, MOD_ORDER, SHIELD_GUNS, moddedDef } from './mods';
+import { AKIMBO_GUNS, AMMO_GUNS, LIGHT_GUNS, MAGWELL_GUNS, MODS, MOD_ORDER, SHIELD_GUNS, moddedDef, modsClash } from './mods';
 import { makeRange } from './testkit';
 import { REMOTE_FX, REMOTE_MODS } from './watch';
 import { Kit } from './viewmodels/kit/kit';
@@ -19,7 +22,7 @@ import { dressModel, restingModel } from './viewmodels/rest';
 
 const TACKER_MODS: readonly ModId[] = [
   'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerLight',
-  'tackerMagwell', 'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerStock', 'tackerShield', 'tackerAkimbo',
+  'tackerMagwell', 'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerStock', 'tackerShield', 'tackerAkimbo',
 ];
 
 function buildAllDefs() {
@@ -166,6 +169,67 @@ describe('Tacker mods and stock stacking', () => {
   });
 });
 
+describe('Tacker shredder needles', () => {
+  const base = WEAPONS.tacker;
+  const needle = moddedDef('tacker', new Set(['tackerNeedle']));
+  const dps = (d: typeof base, at: number) => (d.damage * (d.falloff ? rangeFalloff(d.falloff, at) : 1)) / d.interval;
+
+  it('fires 500 more rounds a minute (1,250 to 1,750) and stacks with akimbo, compensator, stock and suppressor', () => {
+    expect(60 / needle.interval).toBeCloseTo(1750, 6);
+    for (const extra of [['tackerComp'], ['tackerStock'], ['tackerCan'], ['tackerMag', 'tackerMagwell'], ['tackerShield']] as ModId[][]) {
+      expect(60 / moddedDef('tacker', new Set<ModId>(['tackerNeedle', ...extra])).interval, extra.join()).toBeCloseTo(1750, 6);
+    }
+    // Akimbo keeps the row's interval and fires the two guns in turn at twice it (Weapons.ts `interval / ak`): 3,500 a minute.
+    const ak = moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerAkimbo']));
+    expect(ak.akimbo).toBe(true);
+    expect((60 / ak.interval) * 2).toBeCloseTo(3500, 6);
+    expect(ak.magSize).toBe(60);
+    expect(moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerComp'])).kick).toBeCloseTo(base.kick * 0.65, 6);
+  });
+
+  it('takes the ammo slot: fitting it takes off AP, HP and +P, and they take it off', async () => {
+    expect(MODS.tackerNeedle.slot).toBe('ammo');
+    for (const other of ['tackerAp', 'tackerHp', 'tackerPlusP'] as ModId[]) expect(modsClash('tackerNeedle', other), other).toBe(true);
+    for (const other of ['tackerStock', 'tackerAkimbo', 'tackerCan', 'tackerMag'] as ModId[]) expect(modsClash('tackerNeedle', other), other).toBe(false);
+    const r = await makeRange();
+    r.reset();
+    r.weapons.give('tacker');
+    modCheat(r.weapons, 'tackerHp', 'fit');
+    modCheat(r.weapons, 'tackerNeedle', 'fit');
+    expect(r.weapons.fitted.has('tackerNeedle')).toBe(true);
+    expect(r.weapons.fitted.has('tackerHp')).toBe(false);
+  });
+
+  it('is a lighter dart that bleeds, with no spread, a flatter falloff, its own tracer and a sharper report', () => {
+    expect(needle.spread).toBe(0);
+    expect(moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerAkimbo', 'tackerStock'])).spread).toBe(0);
+    expect(needle.load).toBe('needle');
+    expect(isDart(needle.load)).toBe(true);
+    expect(dartBleed(needle.load, 10)).toBeGreaterThan(0);
+    expect(needle.damage).toBeLessThan(base.damage);
+    expect(needle.tracer).toBe('needle');
+    expect(needle.falloff!.from).toBeGreaterThan(base.falloff!.from);
+    expect(needle.falloff!.floor).toBeGreaterThan(base.falloff!.floor);
+    // Not a straight 40% buff: direct damage up close within a few percent of ball; ahead past the base falloff.
+    expect(dps(needle, 5) / dps(base, 5)).toBeGreaterThan(0.95);
+    expect(dps(needle, 5) / dps(base, 5)).toBeLessThan(1.05);
+    expect(dps(needle, 35)).toBeGreaterThan(dps(base, 35));
+    expect(needle.sounds.map(l => l.id)).toEqual(['smg_shot', 'bodkin_shot']);
+    expect(needle.sounds[0]!.pitch!).toBeGreaterThan(base.sounds[0]!.pitch!);
+    const quiet = moddedDef('tacker', new Set<ModId>(['tackerNeedle', 'tackerCan']));
+    expect(quiet.sounds.map(l => l.id)).toEqual(['smg_suppressed_shot', 'bullet_flyby']);
+  });
+
+  it('is stopped by a plate like the gun\'s ball, and wears it less', () => {
+    const cls = classOf('tacker', needle.damage);
+    const ball = armourHit(cls, 50, base.damage, base.damage, 1, undefined);
+    const hit = armourHit(cls, 50, needle.damage, needle.damage, 1, needle.load);
+    expect(hit.through).toBe(0);
+    expect(hit.wear).toBeCloseTo(needle.damage * LIGHT_WEAR, 6);
+    expect(hit.wear).toBeLessThan(ball.wear);
+  });
+});
+
 describe('Tacker shop unlocks and co-op watch rows', () => {
   it('unlocks the gun and every mod before round 10 in Endless Humans (outpost)', () => {
     const outpostGuns = weaponWares('outpost');
@@ -232,7 +296,7 @@ describe('Tacker viewmodel holds and shop studio dressing', () => {
     const partMods: readonly [ModId, string][] = [
       ['tackerMag', 'magExt'], ['tackerCan', 'can'], ['tackerComp', 'comp'], ['tackerDot', 'dot'],
       ['tackerLam', 'lam'], ['tackerLight', 'light'], ['tackerMagwell', 'magwell'],
-      ['tackerAp', 'ammoAp'], ['tackerHp', 'ammoHp'], ['tackerPlusP', 'ammoPlusP'],
+      ['tackerAp', 'ammoAp'], ['tackerHp', 'ammoHp'], ['tackerPlusP', 'ammoPlusP'], ['tackerNeedle', 'ammoNeedle'],
       ['tackerShield', 'shield'],
     ];
     for (const [id, partName] of partMods) {

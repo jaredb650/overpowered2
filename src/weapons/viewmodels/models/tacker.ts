@@ -614,6 +614,11 @@ function barrelAndMuzzles(m: Mesher): void {
 // ---------------------------------------------------------------------------------------------
 // Grip-Fed Magazine (inserted strictly inside contoured grip: near-flush 30-rd, long 45-rd)
 // ---------------------------------------------------------------------------------------------
+/** One shredder needle along Z, point forward (-Z): radius, z. */
+const NEEDLE_PROFILE: readonly (readonly [number, number])[] = [
+  [0, 0.0120], [0.0015, 0.0120], [0.0015, 0.0104], [0.0009, 0.0094], [0.0009, -0.0100], [0, -0.0150],
+];
+
 function magazine(m: Mesher): void {
   // Pivot centred at grip top; NEGATIVE X-rotation (`-GRIP_RAKE`) aligns -Y strictly down-and-back along grip centerline.
   m.part('mag', [0, GRIP_TOP_Y, GRIP_TOP_Z], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
@@ -668,6 +673,25 @@ function magazine(m: Mesher): void {
     ammoBand('ammoAp', AMMO_AP);
     ammoBand('ammoHp', AMMO_HP);
     ammoBand('ammoPlusP', AMMO_PLUSP);
+
+    // Shredder needles (`tackerNeedle`): a deep polished-steel needle cassette collar under the grip exit, its flank windows
+    // showing a stack of three bright steel darts (points forward) against the black carrier. Reads with both magazines.
+    m.part('ammoNeedle', [0, 0, 0], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
+      m.at([0, -0.1070, 0.000], null, () => {
+        m.use(SILVER);
+        m.front(rect(-0.0144, -0.0092, 0.0144, 0.0092, 0.0018, 4), 0.0450, { bevel: 0.0010 });
+        m.mirror(() => {
+          m.use(F.black);
+          m.at([0.0142, 0, 0.000], null, () => m.box(0.0012, 0.0128, 0.0360, 0.0005));
+          m.use(SILVER);
+          for (let i = 0; i < 3; i++) {
+            m.at([0.0150, 0.0040 - i * 0.0040, (i - 1) * 0.0030], null, () => m.lathe(NEEDLE_PROFILE, 8));
+          }
+        });
+        m.use(STEEL_DARK);
+        m.at([0, -0.0096, 0.000], null, () => m.box(0.0236, 0.0014, 0.0400, 0.0004));
+      });
+    }));
   }));
 }
 
@@ -1025,6 +1049,7 @@ export function tackerDef(kit: Kit): ViewDef {
       tackerAp: { part: 'ammoAp' },
       tackerHp: { part: 'ammoHp' },
       tackerPlusP: { part: 'ammoPlusP' },
+      tackerNeedle: { part: 'ammoNeedle' },
     },
     dress: dressTacker,
     animate: clip,

@@ -449,6 +449,7 @@ export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDe
   else if (p.load === 'ap') parts.push('Punches through armour plates');
   else if (p.load === 'hp') parts.push('Heavy flesh damage; stopped by armour plates');
   else if (p.load === 'flechette') parts.push('Armour-piercing steel darts that cause bleeding');
+  else if (p.load === 'needle') parts.push('High-velocity steel needles that cause bleeding; stopped by armour plates');
   if (p.breath) parts.push('Holds focus zoom 60% longer and cools down 30% faster');
   if (p.select) {
     const modes = p.select.modes.join(' / ');

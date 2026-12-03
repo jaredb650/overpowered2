@@ -108,7 +108,12 @@ export interface DamageInfo {
  * `rubber` is the Mattock's rubber bullet (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
  * shell: no damage, a burst where it lands that dazes every man near it.
  */
-export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash';
+export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash' | 'needle';
+/**
+ * A dart: the shotguns' flechettes and the Tacker's shredder needles (`needle`). Each one that reaches flesh opens its own small
+ * dripping wound and adds to the body's bleed pool (enemies/damage.ts `dartBleed`), a smaller blood puff, and a needle in the wall.
+ */
+export const isDart = (load: AmmoLoad | null | undefined): boolean => load === 'flechette' || load === 'needle';
 
 export interface RayHit {
   point: THREE.Vector3;
@@ -748,7 +753,7 @@ export interface CorpseHit {
 // ---------------------------------------------------------------------------------------------
 
 export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake';
-export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
+export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';

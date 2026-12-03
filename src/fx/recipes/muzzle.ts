@@ -437,6 +437,8 @@ const TRACERS: Record<LineTracerKind, TracerFx> = {
   api: { color: hot(0xff0c0c, 2), width: 0.024, speed: 760, length: 22, core: 3, minPx: 1.5 },
   dragon: { color: hot(0xff7818, 4.4), width: 0.036, speed: 220, length: 10, core: 6.5, minPx: 1.8 },
   raufoss: { color: hot(0xffc860, 4.2), width: 0.05, speed: 400, length: 26, core: 9, minPx: 2 },
+  // The Tacker's shredder needles: a hair-thin white-hot steel streak, four times the pistol tracer's speed and five its length.
+  needle: { color: hot(0xf2f6ff, 3.8), width: 0.0055, speed: 1900, length: 30, core: 8, minPx: 0.8 },
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {

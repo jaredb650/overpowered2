@@ -851,6 +851,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 350, wave: 0,
     lore: 'Overpressure loads for the Tacker. Twenty percent hotter per round in a receiver already running as fast as the spring can follow.',
   },
+  tackerNeedle: {
+    price: 550, wave: 6,
+    lore: 'Shredder needles for the Tacker: lighter darts, five hundred more a minute, and a small hole for each one. Plate shrugs them off; everything under it files a complaint about the bleeding.',
+  },
   tackerAkimbo: {
     price: 1500, wave: 8,
     lore: 'A second Tacker for the left hand. Sixty rounds on tap, ninety with the long sticks, and both stocks folded neatly out of your teeth.',

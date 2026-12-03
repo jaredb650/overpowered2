@@ -68,6 +68,9 @@ const ACOG = { zoom: 0.69, time: 0.24 } as const;
 const DOT = { zoom: 0.4, time: 0.2 } as const;
 const HOLO = { zoom: 0.42, time: 0.19 } as const;
 
+/** Shredder needles' rate: `AMMO.needle.rpm` more rounds a minute on whatever interval the gun has by then. */
+export const needleInterval = (interval: number): number => 60 / (60 / interval + AMMO.needle.rpm);
+
 /** The guns that take AP, HP and +P rounds: the SMG, the rifles and the four pistols. */
 export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'judge', 'awl', 'flail'];
 
@@ -412,6 +415,26 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     }),
   },
   tackerAp: rounds('tacker', 'ap'), tackerHp: rounds('tacker', 'hp'), tackerPlusP: rounds('tacker', 'plusP'),
+  // Shredder needles (AMMO.needle): an ammo-slot round, so it takes off AP, HP and +P. Lighter darts at 500 more rounds a minute
+  // (1,250 to 1,750), each a dart that bleeds and opens its own wound (core/contracts.ts `isDart`), a flatter falloff, the thin
+  // fast 'needle' tracer, and a sharper report: the gun's own a touch higher with the flechette rifle's crack under it (or, behind
+  // a suppressor, the dart's hiss). The rate is worked out last (`adjust`), as rounds a minute, so akimbo's turn-taking doubles it.
+  tackerNeedle: {
+    id: 'tackerNeedle', weapon: 'tacker', name: 'Shredder needles', slot: 'ammo',
+    patch: {
+      load: 'needle', tracer: 'needle', damage: WEAPONS.tacker.damage * AMMO.needle.flesh, impactScale: 0.5,
+      falloff: AMMO.needle.falloff,
+    },
+    adjust: d => ({
+      interval: needleInterval(d.interval),
+      sounds: [
+        ...d.sounds.map(l => ({ ...l, pitch: (l.pitch ?? 1) * 1.06 })),
+        d.muzzle === 'suppressed'
+          ? { id: 'bullet_flyby', volume: 0.5, pitch: 1.6, pitchJitter: 0.08 }
+          : { id: 'bodkin_shot', volume: 0.42, pitch: 1.35, pitchJitter: 0.05 },
+      ],
+    }),
+  },
   piledriverBox: { id: 'piledriverBox', weapon: 'piledriver', name: 'Extended box', slot: 'mag', patch: { magSize: 100 } },
   smgAp: rounds('smg', 'ap'), smgHp: rounds('smg', 'hp'),
   gimletAp: rounds('gimlet', 'ap'), gimletHp: rounds('gimlet', 'hp'),
@@ -920,7 +943,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'sabotBrake', 'trommel12', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
-  'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',
+  'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',

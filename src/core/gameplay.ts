@@ -101,7 +101,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'judgeLong' | 'judgeComp' | 'rivetComp' | 'rivetCan' | 'rivetDot' | 'rivetLam'
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield' | 'tackerShield'
   // Tacker machine pistol mods: 45-rd mag, custom suppressor, compensator, reflex sight, laser module, retracting stock, ammo.
-  | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP'
+  | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP' | 'tackerNeedle'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,

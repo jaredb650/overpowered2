@@ -20,7 +20,7 @@ import { skinImpactWorld } from '../../gore/surface';
 import { ENEMY_IDS, REGIONS } from './wire';
 
 const TYPES: readonly DamageType[] = ['bullet', 'pellet', 'explosive', 'melee', 'slash', 'fire', 'shock', 'crush', 'true'];
-const LOADS: readonly (AmmoLoad | undefined)[] = [undefined, 'ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash'];
+const LOADS: readonly (AmmoLoad | undefined)[] = [undefined, 'ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash', 'needle'];
 const TORSOS: readonly DamageInfo['torso'][] = [undefined, 'crack', 'waist', 'blowout'];
 const STOPS: readonly HitStop[] = ['none', 'plate', 'shield', 'ward', 'entrance'];
 const ARMOURS: readonly (ArmourOutcome | undefined)[] = [undefined, 'stopped', 'through', 'broken'];

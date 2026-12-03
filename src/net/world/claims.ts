@@ -74,7 +74,7 @@ const _local = new THREE.Vector3();
 const _claimLocal = new THREE.Vector3();
 
 const DAMAGE_TYPES: readonly DamageInfo['type'][] = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
-const LOADS: readonly NonNullable<DamageInfo['load']>[] = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash'];
+const LOADS: readonly NonNullable<DamageInfo['load']>[] = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash', 'needle'];
 const ARMOURS: readonly NonNullable<DamageInfo['armour']>[] = ['light', 'medium', 'heavy'];
 const within = (n: unknown, least: number, most: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= least && n <= most;
 

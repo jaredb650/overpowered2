@@ -152,8 +152,8 @@ describe('locks', () => {
     expect(modOffers(view({})).filter(o => MODS[o.act.id as ModId].slot === 'ammo').length)
       // ...the Rocket's five special warheads (WP, thermobaric, tandem, bunker buster, tripwire), which share the launcher's ammo
       // slot, the Quiver's four warheads and the Kiln's two fuels.
-      // ...and the Mattock's slug, rubber round, flash shell and dragon's breath.
-      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 5 + 4 + 2 + 4);
+      // ...and the Mattock's slug, rubber round, flash shell and dragon's breath, and the Tacker's shredder needles.
+      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 5 + 4 + 2 + 4 + 1);
     const rows = weaponOffers(view({ cleared: 0, credits: 0 }));
     expect(rows.find(o => o.act.id === 'smg')!.why).toBe('Issued');
     expect(rows.find(o => o.act.id === 'piledriver')!.why).toBe(`Released after wave ${WEAPON_WARES.piledriver!.wave}`);
