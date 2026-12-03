@@ -1,19 +1,20 @@
 /**
  * The Tacker: a compact futuristic cyberpunk machine pistol on key 6 (original silhouette, zero real logos).
- * Combines a flat chamfered brushed-silver upper receiver with a thin recessed glowing cyan accent line,
- * brushed-silver rear armor cheek wrap, front black top rail strip, short black slotted front handguard,
- * a low rounded slab-sided brushed-silver loop carry handle with an elongated oval window and a dark steel
- * T-shaped charging handle tucked cleanly underneath it (pulled straight back on empty reloads, skipped on
- * tactical reloads), and a matte-black polymer lower with a recessed cyan round counter and grip-fed magazine.
+ * Raw metal-and-polymer aesthetic: flat brushed/polished silver upper receiver with stepped rear cheek armor,
+ * facet-chamfered silver nose block with short exposed threaded barrel, sleek loop carry handle joined with
+ * smooth fillets and a dark curved hook charging handle tucked cleanly inside its window (pulled straight back
+ * on empty reloads, skipped on tactical reloads), matte-black polymer lower with 2x2 slotted handguard,
+ * generously radiused trigger guard, and an organically lofted contoured pistol grip housing a grip-fed
+ * magazine. Zero cyan/blue accents, zero emissives on the bare gun, and zero digital round counter.
  *
  * Arrives stockless with its compact front grip folded flush forward under the slotted handguard.
  * Three stock holds (`tackerStock`, driven in both `clip` and `dress` so first-person and shop studio agree):
  *   1. Stock + other hand free: the skeletal brushed-silver twin-rail stock extends rearward, the compact front
  *      vertical grip swings down vertical for the support hand (`foregripL`), and the gun shoulders two-handed.
- *   2. Stock + Akimbo: both right and left guns keep the stock attached and retracted along the receiver flanks
- *      (clearly visible, zero camera poke), front grip folded up, held one-handed in standard akimbo stance.
- *   3. Stock + Riot Shield: right gun stays one-handed with stock attached and retracted, front grip folded up,
- *      while the off-arm carries the shield.
+ *   2. Stock + Akimbo: both right and left guns keep the stock attached and retracted flush along the receiver
+ *      flanks (zero camera poke), front grip folded up, held one-handed with both hands clearly visible.
+ *   3. Stock + Riot Shield: right gun stays one-handed with stock attached and retracted flush, front grip
+ *      folded up, while the off-arm carries the shield.
  */
 import * as THREE from 'three';
 import type { ModId } from '../../../core/gameplay';
@@ -21,12 +22,12 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher, type V3 } from '../kit/mesher';
-import { circle, poly, rect, slot, type V2 } from '../kit/shapes';
-import { hexX, knurl, rail, screwX, serrations } from '../kit/details';
+import { curve, poly, rect, slot, type V2 } from '../kit/shapes';
+import { hexX, knurl, rail, screwX } from '../kit/details';
 import { bump, hold, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
 import type { Anim, ModLook, ViewDef } from '../def';
 import { HANDS } from '../poses';
-import { drawCount, pullTrigger } from './common';
+import { pullTrigger } from './common';
 import { TORCH, weaponLight } from './light';
 import { OPTIC_GLOWS, openReflex } from './optics';
 import { animateRiotShield, attachRiotShieldHand, buildRiotShield } from './shield';
@@ -35,50 +36,57 @@ import { animateRiotShield, attachRiotShieldHand, buildRiotShield } from './shie
 // Dimensions (metres; origin at upper-rear trigger/grip junction, muzzle toward -Z, up +Y)
 // ---------------------------------------------------------------------------------------------
 const BORE = 0.044;
-const REC_REAR = 0.102;
-const REC_NOSE = -0.154;
+const REC_REAR = 0.104;
+const REC_NOSE = -0.152;
 const REC_FRONT = -0.174;
-const REC_HW = 0.018;
-const LOWER_TOP = 0.024;
+const REC_HW = 0.0175;
+const LOWER_TOP = 0.025;
 const UPPER_TOP = 0.062;
 
-const CARRY_TOP = 0.097;
-const SIGHT_Y = 0.1032;
-const FRONT_SIGHT_Z = -0.094;
+// Carry handle sweeps gently upward toward the rear (matching hero-bare-left.jpg silhouette).
+const CARRY_FRONT_Y = 0.105;
+const CARRY_REAR_Y = 0.114;
+const SIGHT_Y = 0.1155;
+const FRONT_SIGHT_Z = -0.088;
 const REAR_SIGHT_Z = 0.046;
 
-const MUZZLE_BARREL = -0.200;
+const MUZZLE_BARREL = -0.205;
 const COMP_END = -0.236;
 const CAN_END = -0.326;
 
-const CHARGE_TRAVEL = 0.062;
+const CHARGE_TRAVEL = 0.056;
 const BOLT_TRAVEL = 0.036;
-const STOCK_EXTEND = 0.165;
+const STOCK_EXTEND = 0.155;
 const FOREGRIP_FOLD_RAD = Math.PI * 0.49;
-const GRIP_RAKE = 0.21;
 
-const LAM_POS: V3 = [0.0228, 0.011, -0.110];
+// Grip rake: negative X-rotation tilts -Y (grip/mag bottom) toward +Z (rearward), ~16 deg ergonomic sweep.
+const GRIP_RAKE = 0.28;
+const GRIP_TOP_Y = -0.004;
+const GRIP_TOP_Z = 0.041;
+
+const LAM_POS: V3 = [0.0222, 0.011, -0.108];
 const LAM_EMIT_LOCAL: V3 = [0.0028, 0.0, -0.028];
 
 // ---------------------------------------------------------------------------------------------
-// Finishes (matte black polymer + shiny brushed silver steel + Ultramag-style nitride & titanium)
+// Finishes (raw gun: brushed silver metal, matte black polymer, dark machined steel small parts)
 // ---------------------------------------------------------------------------------------------
-const SILVER: Finish = { color: 0xc8ced6, rough: 0.24, metal: 1.0, wear: 0.06, kind: Kind.satin };
-const NITRIDE: Finish = { color: 0x737b85, rough: 0.30, metal: 0.90, wear: 0.16, kind: Kind.brushed };
-const TITANIUM: Finish = { color: 0x353a42, rough: 0.32, metal: 0.92, wear: 0.22, kind: Kind.brushed };
-const POLYMER: Finish = { color: 0x1a1c20, rough: 0.56, metal: 0.04, wear: 0.26 };
-const GRIP_STIPPLE: Finish = { color: 0x1f2228, rough: 0.82, metal: 0.02, wear: 0.14, kind: Kind.stipple };
+const SILVER: Finish = { color: 0xc2c8d1, rough: 0.30, metal: 1.0, wear: 0.05, kind: Kind.satin };
+const STEEL_MID: Finish = { color: 0x6a727d, rough: 0.34, metal: 0.90, wear: 0.14, kind: Kind.brushed };
+const STEEL_DARK: Finish = { color: 0x2b3038, rough: 0.34, metal: 0.90, wear: 0.20, kind: Kind.brushed };
+const POLYMER: Finish = { color: 0x16181c, rough: 0.54, metal: 0.04, wear: 0.22 };
+const GRIP_STIPPLE: Finish = { color: 0x262b34, rough: 0.74, metal: 0.03, wear: 0.12, kind: Kind.stipple };
 
-const AMMO_AP: Finish = { color: 0x4ca8d8, rough: 0.26, metal: 0.92, wear: 0.1 };
-const AMMO_HP: Finish = { color: 0xc8452c, rough: 0.30, metal: 0.85, wear: 0.12 };
-const AMMO_PLUSP: Finish = { color: 0xd4ad48, rough: 0.22, metal: 0.96, wear: 0.08 };
+// Subtle anodized collars for bought ammo-load mods only (hidden on the bare gun).
+const AMMO_AP: Finish = { color: 0x4b93bf, rough: 0.28, metal: 0.92, wear: 0.10 };
+const AMMO_HP: Finish = { color: 0xc2462d, rough: 0.30, metal: 0.85, wear: 0.12 };
+const AMMO_PLUSP: Finish = { color: 0xcfaa46, rough: 0.24, metal: 0.96, wear: 0.08 };
 
 /** Helper: true when the retracting stock should extend rearward and the front grip swing down. */
 function stockExtended(mods: ReadonlySet<ModId> | null | undefined): boolean {
   return mods?.has('tackerStock') === true && !mods.has('tackerAkimbo') && !mods.has('tackerShield');
 }
 
-/** Builds a clean closed 2D ribbon polygon of half-width `hw` along an open polyline (for continuous recessed traces). */
+/** Builds a closed 2D ribbon polygon of half-width `hw` along an open polyline (for machined panel seams). */
 function ribbon(pts: readonly V2[], hw: number): V2[] {
   const n = pts.length;
   const normals: V2[] = [];
@@ -114,463 +122,524 @@ function ribbon(pts: readonly V2[], hw: number): V2[] {
   return [...left, ...right.reverse()];
 }
 
+/** Builds a rounded ergonomic stadium ring in XZ at height `y`, outward normals when lofted top-to-bottom. */
+function gripRing(y: number, zFront: number, zBack: number, halfW: number, n = 20): V3[] {
+  const cz = (zFront + zBack) * 0.5;
+  const rz = Math.max(0.004, (zBack - zFront) * 0.5);
+  const ring: V3[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.76);
+    const sz = Math.sign(sa) * Math.pow(Math.abs(sa), 0.88);
+    ring.push([sx * halfW, y, cz + sz * rz]);
+  }
+  return ring;
+}
+
 // ---------------------------------------------------------------------------------------------
-// Matte-Black Polymer Lower, Short Slotted Front Handguard, Digital Counter & Pistol Grip
+// Matte-Black Polymer Lower, 2x2 Slotted Handguard, Radiused Trigger Guard & Contoured Grip
 // ---------------------------------------------------------------------------------------------
 function lowerFrame(m: Mesher): void {
-  // Main matte-black polymer lower chassis: sleek and clean ahead of the trigger guard (no forward magwell).
+  // 1. Main sculpted matte-black polymer lower chassis (z = -0.056 to +0.098).
   m.use(POLYMER);
-  const lowerCore = poly([
-    [REC_REAR - 0.002, LOWER_TOP + 0.002],
-    [REC_REAR - 0.002, 0.004, 0.0025],
-    [0.082, 0.002, 0.0025],
-    [0.068, -0.005, 0.0025],
-    [0.016, -0.005, 0.002],
-    [-0.056, -0.005, 0.002],
-    [-0.062, -0.008, 0.002],
-    [REC_NOSE, -0.008, 0.0025],
-    [REC_NOSE, LOWER_TOP + 0.002],
-  ], 0.0014);
-  m.side(lowerCore, REC_HW * 1.90, { bevel: 0.0014 });
+  const lowerProfile = poly([
+    [-0.056, 0.026, 0.0015],
+    [0.098, 0.026, 0.0015],
+    [0.098, 0.013, 0.0030],
+    [0.082, 0.006, 0.0055],
+    [0.068, -0.003, 0.0065],
+    [0.010, -0.003, 0.0035],
+    [-0.048, -0.001, 0.0025],
+    [-0.056, 0.004, 0.0020],
+  ], 0.0015, 4);
+  m.side(lowerProfile, 0.0315, { bevel: 0.0018, smooth: 50 });
 
-  // Short matte-black slotted lower handguard wrapping under the forward receiver (z = -0.155 to -0.056).
+  // Clean recessed dark mechanical panel accents on the mid-frame above the trigger guard (NO digital counter).
+  m.mirror(() => {
+    m.use(STEEL_DARK);
+    m.at([0.0160, 0.0135, -0.046], [0, Math.PI / 2, 0], () => m.cyl(0.0034, 0.0022, 16, 0.0005));
+    m.use(F.black);
+    m.at([0.0168, 0.0135, -0.046], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.0014, 12, 0));
+
+    m.use(F.black);
+    m.at([0.0156, 0.0055, -0.025], null, () => m.side(slot(-0.010, 0, 0.009, 0, 0.0022, 6), 0.0014, { bevel: 0.0003 }));
+    m.use(STEEL_DARK);
+    m.at([0.0162, 0.0055, -0.025], null, () => m.box(0.0016, 0.0030, 0.015, 0.0004));
+    screwX(m, 0.0158, -0.0095, 0.011, 1, 0.0020, STEEL_DARK);
+  });
+
+  // 2. Short matte-black slotted lower handguard wrapping under the forward silver receiver (z = -0.151 to -0.054).
   m.use(POLYMER);
   const hgSec = poly([
-    [-REC_HW - 0.0012, LOWER_TOP + 0.001],
-    [REC_HW + 0.0012, LOWER_TOP + 0.001],
-    [REC_HW + 0.0012, -0.004, 0.002],
-    [REC_HW - 0.0038, -0.010, 0.002],
-    [-REC_HW + 0.0038, -0.010, 0.002],
-    [-REC_HW - 0.0012, -0.004, 0.002],
-  ], 0.001);
-  m.at([0, 0, -0.1055], null, () => m.front(hgSec, 0.099, { bevel: 0.0013 }));
+    [-REC_HW - 0.0004, 0.0255],
+    [REC_HW + 0.0004, 0.0255],
+    [REC_HW + 0.0004, 0.000, 0.0028],
+    [REC_HW - 0.0050, -0.0115, 0.0022],
+    [-REC_HW + 0.0050, -0.0115, 0.0022],
+    [-REC_HW - 0.0004, 0.000, 0.0028],
+  ], 0.0014, 4);
+  m.at([0, 0, -0.1025], null, () => m.front(hgSec, 0.097, { bevel: 0.0018, smooth: 45 }));
 
-  // Two stacked pairs of horizontal recessed ventilation slots on both flanks of the short black handguard.
+  m.use(F.black);
+  m.at([0, 0.0085, -0.104], null, () => m.box((REC_HW + 0.0002) * 2, 0.024, 0.082, 0.0004));
+
+  // Beveled polymer flank plates with 2x2 real rounded-oblong ventilation cutouts (`slot()` holes).
+  const hgPlate = poly([
+    [-0.148, -0.0055, 0.0025],
+    [-0.058, -0.0055, 0.0025],
+    [-0.056, 0.0230, 0.0020],
+    [-0.148, 0.0230, 0.0020],
+  ], 0.0018, 4);
+  const ventHoles: V2[][] = [
+    slot(-0.139, 0.0145, -0.111, 0.0145, 0.0029, 7),
+    slot(-0.097, 0.0145, -0.069, 0.0145, 0.0029, 7),
+    slot(-0.139, 0.0030, -0.111, 0.0030, 0.0029, 7),
+    slot(-0.097, 0.0030, -0.069, 0.0030, 0.0029, 7),
+  ];
   m.mirror(() => {
-    for (const sy of [0.0145, 0.0045]) {
-      for (const sz of [-0.132, -0.088]) {
-        m.use(TITANIUM);
-        m.at([REC_HW + 0.0005, sy, sz], [0, Math.PI / 2, 0], () => {
-          m.prism(slot(-0.015, 0, 0.015, 0, 0.0023), 0.0024, { bevel: 0.0005 });
-        });
-        m.use(F.black);
-        m.at([REC_HW + 0.0010, sy, sz], [0, Math.PI / 2, 0], () => {
-          m.prism(slot(-0.0138, 0, 0.0138, 0, 0.0015), 0.0018, { bevel: 0 });
-        });
-      }
-    }
-    // Lower handguard mounting fastener just behind the slots.
-    hexX(m, REC_HW + 0.0002, 0.016, -0.058, 1, 0.0022, TITANIUM);
-  });
-
-  // Short matte-black under-rail beneath the slotted handguard (between muzzle nose and trigger guard).
-  m.at([0, -0.010, -0.106], [0, 0, Math.PI], () => rail(m, -0.044, 0.044, 0.014, POLYMER));
-
-  // Recessed cyan digital round counter on the left matte-black lower frame right above the trigger guard.
-  m.at([-REC_HW + 0.0002, 0.0145, -0.025], [0, -Math.PI / 2, 0], () => {
-    m.use(TITANIUM);
-    m.prism(rect(-0.0135, -0.0066, 0.0135, 0.0066, 0.0012), 0.0022, {
-      bevel: 0.0004,
-      holes: [rect(-0.0112, -0.0048, 0.0112, 0.0048, 0.0005)],
+    m.use(POLYMER);
+    m.at([REC_HW + 0.0008, 0, 0], null, () => {
+      m.side(hgPlate, 0.0028, { bevel: 0.0008, smooth: 55, holes: ventHoles });
     });
-    m.use(F.black);
-    m.at([0, 0, -0.0005], null, () => m.prism(rect(-0.0114, -0.0050, 0.0114, 0.0050, 0.0004), 0.001, { bevel: 0 }));
-    m.at([0, 0, 0.0002], null, () => m.screen('ammo', 0.0218, 0.0094));
   });
 
-  // Compact rounded-rectangular polymer trigger guard.
+  // Compact segmented black under-rail along the bottom of the slotted handguard.
+  m.at([0, -0.0115, -0.103], [Math.PI, 0, 0], () => rail(m, -0.041, 0.041, 0.016, POLYMER));
+
+  // 3. Generously radiused U-shaped polymer trigger guard (real rounded profile, NOT a square frame).
   m.use(POLYMER);
   const guardOuter = poly([
-    [0.014, -0.004], [0.014, -0.032, 0.0045], [0.004, -0.039, 0.0045],
-    [-0.044, -0.039, 0.0045], [-0.054, -0.026, 0.0045], [-0.054, -0.004],
-  ], 0.0013);
-  const guardHole = poly([
-    [0.008, -0.007], [0.008, -0.029, 0.003], [0.001, -0.0335, 0.003],
-    [-0.040, -0.0335, 0.003], [-0.047, -0.023, 0.003], [-0.047, -0.007],
-  ], 0.001);
-  m.side(guardOuter, 0.0155, { bevel: 0.0011, holes: [guardHole] });
+    [-0.049, 0.003, 0.002],
+    [-0.046, -0.0285, 0.0090],
+    [0.012, -0.0285, 0.0090],
+    [0.020, -0.004, 0.0050],
+    [0.015, 0.003, 0.002],
+  ], 0.002, 5);
+  const guardInner = poly([
+    [-0.039, -0.001, 0.0030],
+    [-0.038, -0.0220, 0.0068],
+    [0.0045, -0.0220, 0.0068],
+    [0.010, -0.001, 0.0035],
+  ], 0.002, 5);
+  m.side(guardOuter, 0.0155, { bevel: 0.0018, smooth: 55, holes: [guardInner] });
 
-  // Ergonomic matte-black pistol grip (magazine inserts strictly inside this grip).
-  m.at([0, -0.004, 0.048], [GRIP_RAKE, 0, 0], () => {
-    m.use(POLYMER);
-    const gripBody = poly([
-      [-0.022, 0.006], [0.027, 0.006],
-      [0.031, -0.018, 0.004], [0.027, -0.062, 0.006], [0.024, -0.109, 0.003],
-      [-0.021, -0.109, 0.003], [-0.024, -0.066, 0.005], [-0.020, -0.020, 0.005],
-    ], 0.0016);
-    m.side(gripBody, 0.0308, { bevel: 0.0028 });
-
-    // Subtle contoured lower grip heel collar framing the magazine mouth.
-    m.at([0, -0.108, 0.001], null, () => m.front(rect(-0.0168, -0.0042, 0.0168, 0.0042, 0.002), 0.049, { bevel: 0.001 }));
-    m.use(F.black);
-    m.at([0, -0.1105, 0.001], null, () => m.box(0.023, 0.004, 0.039, 0.0005));
-
-    // Recessed micro-grid stippled grip side panels on both flanks.
-    m.use(GRIP_STIPPLE);
-    m.mirror(() => m.at([0.0156, -0.056, 0.002], null, () => {
-      const panel = poly([
-        [-0.0155, 0.040], [0.0165, 0.038], [0.0185, -0.006, 0.003],
-        [0.0155, -0.041, 0.003], [-0.0155, -0.041, 0.003], [-0.0175, -0.008, 0.003],
-      ], 0.0012);
-      m.side(panel, 0.0020, { bevel: 0.0006 });
-    }));
-    // Front & backstrap subtle tactile ridges.
-    for (let i = 0; i < 6; i++) {
-      m.at([0, -0.030 - i * 0.0115, -0.0222], null, () => m.box(0.018, 0.0035, 0.002, 0.0006));
-      m.at([0, -0.026 - i * 0.012, 0.0268 - i * 0.0004], null, () => m.box(0.018, 0.004, 0.002, 0.0006));
-    }
-
-    // Ambidextrous dark-titanium paddle magazine release right behind the trigger guard.
-    m.use(TITANIUM);
-    m.mirror(() => m.at([0.0164, -0.010, -0.016], null, () => m.box(0.0034, 0.010, 0.010, 0.0008)));
-  });
-
-  // Curved dark-titanium trigger pivoting inside the guard.
-  m.part('trigger', [0, -0.007, -0.016], () => {
-    m.use(TITANIUM);
+  // Slim curved dark-steel trigger blade pivoting inside the radiused guard.
+  m.part('trigger', [0, -0.003, -0.013], () => {
+    m.use(STEEL_DARK);
     const blade = poly([
-      [-0.0025, 0], [0.003, 0], [0.0035, -0.011, 0.002],
-      [-0.001, -0.022, 0.002], [-0.005, -0.020, 0.0015], [-0.002, -0.011, 0.002],
-    ], 0.0006);
-    m.side(blade, 0.0046, { bevel: 0.0006 });
+      [-0.0032, 0.003],
+      [0.0022, 0.003],
+      [0.0038, -0.006, 0.0035],
+      [0.0005, -0.0165, 0.0022],
+      [-0.0032, -0.0160, 0.0018],
+      [-0.0008, -0.006, 0.0030],
+    ], 0.0008, 4);
+    m.side(blade, 0.0050, { bevel: 0.0006, smooth: 50 });
   });
 
-  // Receiver cross-pins & subtle selector switch on the matte-black lower.
+  // 4. Real organically lofted, contoured matte-black pistol grip matching hero-bare-left.jpg (~16 deg rake).
+  // Concave rear beavertail curving cleanly into frame, front finger curve/undercut, palm swell,
+  // slight taper toward bottom, raised contoured stippled panels on both sides. Magazine sits inside it.
+  m.use(POLYMER);
+  const tanRake = Math.tan(GRIP_RAKE);
+  const cz = (y: number) => GRIP_TOP_Z + (GRIP_TOP_Y - y) * tanRake;
+  // Each slice: [y, frontOffsetFromCenter, backOffsetFromCenter, halfWidth]
+  const gripSlices: readonly (readonly [number, number, number, number])[] = [
+    [ 0.014, -0.030,  0.052, 0.0158], // top receiver blend
+    [ 0.005, -0.028,  0.043, 0.0156], // upper beavertail flare
+    [-0.004, -0.025,  0.030, 0.0150], // concave rear beavertail & front undercut
+    [-0.014, -0.023,  0.023, 0.0152], // thumb-web tang waist
+    [-0.025, -0.024,  0.025, 0.0160], // upper finger curve & palm swell start
+    [-0.038, -0.023,  0.027, 0.0165], // ergonomic palm swell
+    [-0.053, -0.023,  0.027, 0.0164],
+    [-0.068, -0.023,  0.026, 0.0160],
+    [-0.083, -0.022,  0.025, 0.0155], // subtle taper toward base
+    [-0.097, -0.022,  0.024, 0.0151],
+    [-0.109, -0.023,  0.025, 0.0154], // contoured heel rim flare
+    [-0.114, -0.022,  0.024, 0.0148], // bottom chamfer lip
+  ];
+  const rings = gripSlices.map(([y, df, db, hw]) => gripRing(y, cz(y) + df, cz(y) + db, hw, 20));
+  m.loft(rings, { capStart: true, capEnd: true });
+
+  // Raised contoured micro-stippled side grip panels with molded polymer framing border on BOTH flanks.
+  const gripPanelRim = poly([
+    [cz(-0.019) - 0.018, -0.019, 0.0055],
+    [cz(-0.017) + 0.018, -0.017, 0.0065],
+    [cz(-0.097) + 0.017, -0.097, 0.0055],
+    [cz(-0.102) - 0.016, -0.102, 0.0055],
+  ], 0.0048, 5);
+  const gripPanelPad = poly([
+    [cz(-0.023) - 0.0145, -0.023, 0.0045],
+    [cz(-0.021) + 0.0145, -0.021, 0.0055],
+    [cz(-0.094) + 0.0135, -0.094, 0.0045],
+    [cz(-0.098) - 0.0125, -0.098, 0.0045],
+  ], 0.0040, 5);
   m.mirror(() => {
-    screwX(m, REC_HW - 0.0004, 0.013, 0.012, 1, 0.0024, TITANIUM);
-    screwX(m, REC_HW - 0.0004, 0.015, -0.048, 1, 0.0022, TITANIUM);
+    m.use(POLYMER);
+    m.at([0.0148, 0, 0], null, () => m.side(gripPanelRim, 0.0026, { bevel: 0.0009, smooth: 55 }));
+    m.use(GRIP_STIPPLE);
+    m.at([0.0159, 0, 0], null, () => m.side(gripPanelPad, 0.0020, { bevel: 0.0006, smooth: 55 }));
+  });
+
+  // Ambidextrous dark-steel magazine release button nestled right at the grip/trigger-guard web.
+  m.mirror(() => {
+    m.use(STEEL_DARK);
+    m.at([0.0158, -0.014, 0.018], null, () => m.side(slot(-0.0035, 0, 0.0035, 0, 0.0028, 6), 0.0024, { bevel: 0.0006 }));
   });
 }
 
 // ---------------------------------------------------------------------------------------------
-// Brushed-Silver Flat Upper Receiver, Cyan Inset Line, Rear Wrap Armor & Chamfered Nose
+// Brushed-Silver Stepped Upper Receiver, Rear Cheek Armor, Panel Seams & Chamfered Nose Block
 // ---------------------------------------------------------------------------------------------
 function upperReceiver(m: Mesher): void {
-  // 1. Main flat brushed-silver chamfered upper receiver body (z = -0.154 to +0.102).
-  // Octagonal cross-section matching the orthographic front/rear blueprint.
-  const upperSec = poly([
+  // 1. Main flat brushed-silver chamfered upper receiver body (z = -0.152 to +0.104).
+  m.use(SILVER);
+  const bodySec = poly([
     [-REC_HW, LOWER_TOP],
     [REC_HW, LOWER_TOP],
-    [REC_HW, 0.052, 0.0018],
-    [REC_HW - 0.0056, UPPER_TOP, 0.0016],
-    [-REC_HW + 0.0056, UPPER_TOP, 0.0016],
-    [-REC_HW, 0.052, 0.0018],
-  ], 0.001);
-  m.use(SILVER);
+    [REC_HW, 0.0525, 0.0020],
+    [REC_HW - 0.0060, UPPER_TOP, 0.0018],
+    [-REC_HW + 0.0060, UPPER_TOP, 0.0018],
+    [-REC_HW, 0.0525, 0.0020],
+  ], 0.0010, 4);
   m.at([0, 0, (REC_REAR + REC_NOSE) / 2], null, () => {
-    m.front(upperSec, REC_REAR - REC_NOSE, { bevel: 0.0013 });
+    m.front(bodySec, REC_REAR - REC_NOSE, { bevel: 0.0016, smooth: 42 });
   });
 
-  // Subtle dark-nitride lower bevel trim strip separating silver upper and black lower.
-  m.use(NITRIDE);
+  // Clean recessed dark machined panel seam along the forward receiver flanks (NO blue/cyan glow!).
+  const seamPts: V2[] = [
+    [0.018, 0.0305],
+    [-0.126, 0.0305],
+    [-0.136, 0.0265],
+    [-0.148, 0.0445],
+    [-0.148, 0.0525],
+  ];
+  const seamGroove = ribbon(seamPts, 0.0013);
   m.mirror(() => {
-    m.at([REC_HW - 0.0004, LOWER_TOP + 0.0012, -0.065], null, () => m.box(0.0018, 0.0032, 0.174, 0.0004));
+    m.use(F.black);
+    m.at([REC_HW + 0.0001, 0, 0], null, () => m.side(seamGroove, 0.0012, { bevel: 0.0002 }));
+    m.use(STEEL_DARK);
+    m.at([REC_HW - 0.0002, LOWER_TOP + 0.0005, -0.068], null, () => m.box(0.0014, 0.0020, 0.168, 0.0003));
   });
 
-  // 2. Signature rear brushed-silver wrap armor cheek plates (z = +0.020 to +0.102) with 45-deg forward step,
-  // recessed dark hex socket bolts, and mid-height latch slot (matching v3 concepts).
-  const cheekSide = poly([
-    [REC_REAR, 0.0535, 0.0015],
-    [0.032, 0.0535, 0.0018],
-    [0.020, 0.038, 0.002],
-    [0.020, 0.024, 0.0015],
-    [0.044, 0.024, 0.002],
-    [0.058, 0.015, 0.002],
-    [0.088, 0.015, 0.002],
-    [REC_REAR, 0.007, 0.0018],
-  ], 0.001);
+  // 2. Raised rear brushed-silver stepped cheek armor wrap (z = +0.012 to +0.104).
+  const cheekOuter = poly([
+    [0.013, 0.025, 0.0022],
+    [0.021, 0.056, 0.0028],
+    [REC_REAR, 0.056, 0.0016],
+    [REC_REAR, 0.014, 0.0020],
+    [0.088, 0.014, 0.0018],
+    [0.075, 0.026, 0.0022],
+    [0.033, 0.026, 0.0020],
+    [0.024, 0.019, 0.0018],
+    [0.014, 0.019, 0.0018],
+  ], 0.0012, 4);
   m.mirror(() => {
     m.use(SILVER);
-    m.at([REC_HW + 0.0006, 0, 0], null, () => m.side(cheekSide, 0.0034, { bevel: 0.0008 }));
-    // Two crisp recessed dark hex socket screws at top-rear and bottom-rear of the cheek wrap.
-    hexX(m, REC_HW + 0.0024, 0.045, 0.091, 1, 0.0028, TITANIUM);
-    hexX(m, REC_HW + 0.0024, 0.014, 0.091, 1, 0.0028, TITANIUM);
-    // Small dark rectangular latch slot mid-cheek.
+    m.at([REC_HW + 0.0012, 0, 0], null, () => m.side(cheekOuter, 0.0038, { bevel: 0.0012, smooth: 42 }));
+    m.use(STEEL_DARK);
+    m.at([REC_HW + 0.0027, 0.0385, 0.060], null, () => m.box(0.0009, 0.0012, 0.086, 0.0002));
     m.use(F.black);
-    m.at([REC_HW + 0.0022, 0.042, 0.056], null, () => m.box(0.0012, 0.0032, 0.010, 0.0004));
+    m.at([REC_HW + 0.0029, 0.0385, 0.040], null, () => m.side(slot(-0.0045, 0, 0.0045, 0, 0.0020, 5), 0.0012, { bevel: 0.0003 }));
+    m.at([REC_HW + 0.0029, 0.0385, 0.072], null, () => m.side(slot(-0.0038, 0, 0.0038, 0, 0.0019, 5), 0.0012, { bevel: 0.0003 }));
+    hexX(m, REC_HW + 0.0031, 0.0505, 0.094, 1, 0.0030, STEEL_DARK);
+    hexX(m, REC_HW + 0.0031, 0.0215, 0.094, 1, 0.0030, STEEL_DARK);
   });
 
-  // 3. Signature thin recessed glowing cyan inset line along BOTH flanks of the brushed-silver upper:
-  // continuous stepped polyline from the cheek step (z = +0.020) forward to -0.128, crisp drop-and-turn
-  // up the front nose chamfer (-0.148) to y = 0.053.
-  const tracePts: V2[] = [
-    [0.020, 0.0315],
-    [-0.128, 0.0315],
-    [-0.134, 0.0270],
-    [-0.148, 0.0485],
-    [-0.148, 0.0535],
-  ];
-  const traceGroove = ribbon(tracePts, 0.0016);
-  const traceCore = ribbon(tracePts, 0.00075);
-  m.mirror(() => {
-    m.use(F.black);
-    m.at([REC_HW + 0.0002, 0, 0], null, () => m.side(traceGroove, 0.0016, { bevel: 0.0002 }));
-    m.glow('led', () => m.at([REC_HW + 0.0007, 0, 0], null, () => m.side(traceCore, 0.0012, { bevel: 0 })));
-  });
-
-  // 4. Right-side beveled ejection port cutout & reciprocating dark-nitride bolt carrier.
-  m.use(TITANIUM);
-  m.at([REC_HW + 0.0002, 0.049, -0.028], null, () => m.box(0.0018, 0.0135, 0.046, 0.0007));
+  // 3. Right-side beveled ejection port cutout & reciprocating dark-steel bolt carrier.
+  m.use(STEEL_DARK);
+  m.at([REC_HW + 0.0002, 0.047, -0.028], null, () => m.box(0.0018, 0.0135, 0.046, 0.0007));
   m.use(F.black);
-  m.at([REC_HW + 0.0006, 0.049, -0.028], null, () => m.box(0.0016, 0.0105, 0.041, 0.0003));
-  m.part('bolt', [REC_HW - 0.0010, 0.049, -0.028], () => {
-    m.use(NITRIDE);
+  m.at([REC_HW + 0.0006, 0.047, -0.028], null, () => m.box(0.0016, 0.0105, 0.041, 0.0003));
+  m.part('bolt', [REC_HW - 0.0010, 0.047, -0.028], () => {
+    m.use(STEEL_MID);
     m.box(0.0038, 0.0096, 0.039, 0.0005);
-    m.use(TITANIUM);
+    m.use(STEEL_DARK);
     m.at([0.0018, 0.001, -0.012], null, () => m.box(0.0012, 0.0038, 0.013, 0.0003));
   });
 
-  // 5. Angular chamfered brushed-silver front nose collar block (z = -0.174 to -0.153) + subtle angled chin lug.
+  // 4. Chunky facet-chamfered brushed-silver front nose collar block (z = -0.174 to -0.152) + angled chin lug.
   m.use(SILVER);
   const noseSec = poly([
-    [-REC_HW - 0.0006, 0.008],
-    [REC_HW + 0.0006, 0.008],
-    [REC_HW + 0.0006, 0.050, 0.0018],
-    [REC_HW - 0.0062, UPPER_TOP - 0.001, 0.0015],
-    [-REC_HW + 0.0062, UPPER_TOP - 0.001, 0.0015],
-    [-REC_HW - 0.0006, 0.050, 0.0018],
-  ], 0.001);
-  m.at([0, 0, -0.1635], null, () => m.front(noseSec, 0.021, { bevel: 0.0016 }));
-  // Tapered front nose cap bevel around the bore.
-  m.use(NITRIDE);
-  m.at([0, BORE, REC_FRONT + 0.001], null, () => {
+    [-REC_HW - 0.0008, 0.007],
+    [REC_HW + 0.0008, 0.007],
+    [REC_HW + 0.0008, 0.049, 0.0022],
+    [REC_HW - 0.0068, UPPER_TOP - 0.001, 0.0018],
+    [-REC_HW + 0.0068, UPPER_TOP - 0.001, 0.0018],
+    [-REC_HW - 0.0008, 0.049, 0.0022],
+  ], 0.0012, 4);
+  m.at([0, 0, -0.163], null, () => m.front(noseSec, 0.022, { bevel: 0.0020, smooth: 42 }));
+  m.use(F.black);
+  m.at([0, 0.035, REC_NOSE - 0.0002], null, () => m.box((REC_HW + 0.0005) * 2, 0.044, 0.0012, 0.0002));
+  m.use(STEEL_DARK);
+  m.at([0, BORE, REC_FRONT + 0.0008], null, () => {
     m.front(poly([
       [-0.013, -0.014], [0.013, -0.014], [0.014, 0.004], [0.008, 0.013],
       [-0.008, 0.013], [-0.014, 0.004],
-    ], 0.0012), 0.004, { bevel: 0.001 });
+    ], 0.0016, 4), 0.0035, { bevel: 0.0009 });
   });
-  // Subtle brushed-silver angled lower muzzle chin lug just ahead of the black handguard.
   m.use(SILVER);
   m.side(poly([
-    [-0.153, 0.009], [-0.172, 0.009], [-0.172, -0.010, 0.0015],
-    [-0.164, -0.015, 0.0015], [-0.153, -0.008],
-  ], 0.001), 0.022, { bevel: 0.0012 });
+    [-0.151, 0.009], [-0.173, 0.009], [-0.173, -0.008, 0.0018],
+    [-0.165, -0.0155, 0.0018], [-0.158, -0.0155, 0.0015], [-0.151, -0.007],
+  ], 0.0012, 4), 0.0235, { bevel: 0.0016, smooth: 42 });
 
-  // 6. Short matte-black front picatinny top rail strip ahead of the carry handle (z = -0.152 to -0.114).
-  m.at([0, UPPER_TOP, -0.133], null, () => rail(m, -0.019, 0.019, 0.016, TITANIUM));
+  // 5. Short black front picatinny top rail strip nestled ahead of the carry handle (z = -0.150 to -0.112).
+  m.at([0, UPPER_TOP, -0.131], null, () => rail(m, -0.019, 0.019, 0.0165, STEEL_DARK));
 }
 
 // ---------------------------------------------------------------------------------------------
-// Low Rounded Slab-Sided Brushed-Silver Loop Carry Handle & Tucked T-Shaped Charging Handle
+// Sculpted Brushed-Silver Loop Carry Handle & Dark Curved HOOK Charging Handle (ZERO T-shape!)
 // ---------------------------------------------------------------------------------------------
 function carryHandleAndCharger(m: Mesher): void {
-  // Low, rounded, slab-sided brushed-silver loop carry handle with long oval cutout window.
-  // Gentle upward rake toward rear matching the v3 concept silhouette.
+  // 1. One thick chamfered brushed-silver slab carry handle matching hero-bare-left.jpg proportions:
+  // tall sweeping arch with large rounded outer corners, smooth concave fillets at front & rear feet,
+  // gently upward-raking top bridge, and large smooth rounded window cutout.
+  const frontFillet = curve([
+    [-0.116, UPPER_TOP - 0.001],
+    [-0.106, UPPER_TOP + 0.003],
+    [-0.100, 0.074],
+    [-0.098, 0.091],
+  ], 6);
+  const rearFillet = curve([
+    [0.068, 0.091],
+    [0.076, 0.073],
+    [0.086, UPPER_TOP + 0.004],
+    [0.098, UPPER_TOP + 0.004],
+  ], 6);
   const archOuter = poly([
-    [-0.114, UPPER_TOP - 0.001],
-    [-0.102, 0.072, 0.002],
-    [-0.092, CARRY_TOP, 0.007],
-    [0.048, CARRY_TOP + 0.0015, 0.007],
-    [0.062, 0.072, 0.0025],
-    [0.074, UPPER_TOP - 0.001],
-  ], 0.0015);
+    ...frontFillet.map(([z, y]): readonly [number, number, number] => [z, y, 0.0014]),
+    [-0.096, CARRY_FRONT_Y, 0.012],
+    [0.060, CARRY_REAR_Y, 0.013],
+    ...rearFillet.map(([z, y]): readonly [number, number, number] => [z, y, 0.0014]),
+    [0.098, UPPER_TOP - 0.001, 0.0008],
+  ], 0.0014, 5);
+
   const archWindow = poly([
-    [-0.084, 0.066, 0.005],
-    [-0.078, 0.0865, 0.0065],
-    [0.036, 0.088, 0.0065],
-    [0.044, 0.066, 0.005],
-  ], 0.0015);
+    [-0.079, 0.0680, 0.0080],
+    [-0.078, 0.0930, 0.0090],
+    [0.043, 0.1005, 0.0090],
+    [0.051, 0.0690, 0.0080],
+  ], 0.0080, 6);
+
   m.use(SILVER);
-  m.side(archOuter, 0.0162, { bevel: 0.0015, holes: [archWindow] });
+  m.side(archOuter, 0.0185, { bevel: 0.0022, smooth: 55, holes: [archWindow] });
 
-  // Recessed machined screws on front & rear carry handle feet + subtle inner window bevel trim.
+  // Small recessed dark socket screws near front & rear carry handle feet.
   m.mirror(() => {
-    screwX(m, 0.0082, UPPER_TOP + 0.0045, -0.100, 1, 0.0018, TITANIUM);
-    screwX(m, 0.0082, UPPER_TOP + 0.0045, 0.056, 1, 0.0018, TITANIUM);
+    hexX(m, 0.0094, 0.0690, -0.090, 1, 0.0018, STEEL_DARK);
+    hexX(m, 0.0094, 0.0745, 0.063, 1, 0.0018, STEEL_DARK);
   });
 
-  // Dark recessed top rail / charging slot milled along the upper deck inside the carry handle tunnel.
-  m.use(TITANIUM);
-  m.at([0, UPPER_TOP + 0.0010, -0.022], null, () => m.box(0.012, 0.0028, 0.136, 0.0005));
+  // Dark milled charging track along the top deck inside the carry-handle window.
+  m.use(STEEL_DARK);
+  m.at([0, UPPER_TOP + 0.0010, -0.015], null, () => m.box(0.0125, 0.0028, 0.136, 0.0005));
   m.use(F.black);
-  m.at([0, UPPER_TOP + 0.0022, -0.022], null, () => m.box(0.0064, 0.0016, 0.124, 0.0002));
+  m.at([0, UPPER_TOP + 0.0022, -0.015], null, () => m.box(0.0064, 0.0016, 0.126, 0.0002));
 
-  // Recessed central sighting trough along the top bridge of the carry handle.
-  m.use(TITANIUM);
-  m.at([0, CARRY_TOP + 0.0006, -0.022], null, () => m.box(0.0066, 0.0018, 0.138, 0.0003));
-
-  // Low-profile integrated open iron sights on top of the carry handle (hidden when `tackerDot` is fitted).
-  m.part('irons', [0, 0, 0], () => {
-    m.use(TITANIUM);
-    m.mirror(() => m.at([0.0054, CARRY_TOP + 0.0038, FRONT_SIGHT_Z], null, () => {
-      m.side(poly([[-0.005, -0.004], [0.006, -0.004], [0.003, 0.0052, 0.0014], [-0.004, 0.0052, 0.0014]], 0.0006), 0.0022, { bevel: 0.0004 });
-    }));
-    m.at([0, CARRY_TOP + 0.0028, FRONT_SIGHT_Z], null, () => m.box(0.0020, 0.0062, 0.0024, 0.0003));
-    m.glow('sight', () => m.at([0, SIGHT_Y, FRONT_SIGHT_Z + 0.0012], null, () => m.box(0.0017, 0.0018, 0.0012, 0.0002)));
-
-    m.use(TITANIUM);
-    m.mirror(() => m.at([0.0050, CARRY_TOP + 0.0044, REAR_SIGHT_Z], null, () => {
-      m.side(poly([[-0.005, -0.0042], [0.005, -0.0042], [0.0038, 0.0048, 0.0012], [-0.0038, 0.0048, 0.0012]], 0.0006), 0.0030, { bevel: 0.0004 });
-    }));
-    m.glow('rear', () => m.mirror(() => m.at([0.0048, SIGHT_Y, REAR_SIGHT_Z + 0.0040], null, () => m.box(0.0014, 0.0016, 0.0008, 0.0002))));
+  // Matte dark anti-glare sighting trough along top bridge & rear slope (prevents ADS specular glare!).
+  const bridgeTilt = Math.atan2(CARRY_REAR_Y - CARRY_FRONT_Y, 0.060 - (-0.096));
+  m.use(STEEL_DARK);
+  m.at([0, (CARRY_FRONT_Y + CARRY_REAR_Y) * 0.5 + 0.0002, -0.018], [-bridgeTilt, 0, 0], () => {
+    m.box(0.0092, 0.0014, 0.138, 0.0003);
+  });
+  // Flush matte anti-glare inlay along the carry handle's rear slope (invisible in side profile; eliminates ADS sky bloom).
+  const rearSlopeTilt = Math.atan2(0.016, 0.041);
+  m.use(POLYMER);
+  m.at([0, 0.0925, 0.0686], [-rearSlopeTilt, 0, 0], () => {
+    m.box(0.0148, 0.036, 0.0014, 0.0003);
   });
 
-  // T-shaped charging handle tucked cleanly underneath the loop carry handle window.
-  // Slides straight back along the milled top track during empty reloads.
-  m.part('charge', [0, 0.0725, -0.052], () => {
-    // Dark guide sled riding in the top channel.
-    m.use(NITRIDE);
-    m.at([0, -0.0055, 0.004], null, () => m.box(0.0092, 0.0052, 0.032, 0.0007));
-    // Curved arched finger-hook stem rising cleanly inside the oval carry handle window.
-    m.use(TITANIUM);
-    const hook = poly([
-      [-0.004, -0.004], [0.011, -0.004], [0.013, 0.008, 0.003],
-      [0.005, 0.013, 0.0025], [-0.001, 0.011, 0.002], [0.005, 0.007, 0.002],
-      [0.002, 0.002], [-0.005, 0.002],
-    ], 0.0008);
-    m.side(hook, 0.0068, { bevel: 0.0006 });
-    // Ambidextrous serrated dark-titanium T-bar wings straddling both sides of the loop window.
-    m.mirror(() => m.at([0.0098, 0.0020, 0.000], null, () => {
-      m.use(TITANIUM);
-      m.box(0.0118, 0.0058, 0.0155, 0.001);
-      m.at([0.002, -0.0045, 0.0], null, () => m.box(0.0058, 0.0115, 0.0072, 0.0008));
-      // Tactile serrations on the vertical paddle face.
-      m.at([0.0052, -0.0035, 0.0], null, () => serrations(m, 4, 0.0024, 0.0008, 0.0012, 0.0062, NITRIDE));
+  // Sleek ultra-low-profile raw machined iron sights tucked flush along the top trough (ZERO emissive glow,
+  // preserving the smooth carry-handle silhouette of hero-bare-left.jpg; hidden when `tackerDot` is fitted).
+  m.part('irons', [0, 0, 0], () => {
+    m.use(STEEL_DARK);
+    m.at([0, CARRY_FRONT_Y + 0.0060, FRONT_SIGHT_Z], null, () => {
+      m.side(poly([[-0.006, -0.003], [0.005, -0.003], [0.0022, 0.0042, 0.0010], [-0.0022, 0.0042, 0.0010]], 0.0006), 0.0020, { bevel: 0.0003 });
+    });
+    m.use(SILVER);
+    m.at([0, SIGHT_Y - 0.0004, FRONT_SIGHT_Z + 0.0012], null, () => m.box(0.0015, 0.0016, 0.0010, 0.0002));
+
+    m.use(STEEL_DARK);
+    m.mirror(() => m.at([0.0044, CARRY_REAR_Y + 0.0008, REAR_SIGHT_Z], null, () => {
+      m.side(poly([[-0.005, -0.0025], [0.005, -0.0025], [0.0030, 0.0026, 0.0008], [-0.0030, 0.0026, 0.0008]], 0.0006), 0.0024, { bevel: 0.0003 });
     }));
+  });
+
+  // 2. Dark curved HOOK-shaped charging lever tucked inside the carry-handle window (matching hero-bare-left.jpg).
+  // NOTHING T-shaped! Tall, bold crescent hook reaching cleanly up toward the window ceiling; pulled straight back on empty reload.
+  m.part('charge', [0, 0.066, -0.036], () => {
+    m.use(STEEL_DARK);
+    m.at([0, -0.0018, 0.002], null, () => m.box(0.0080, 0.0048, 0.034, 0.0007));
+
+    const hookBack = curve([
+      [0.012, 0.000],
+      [0.0145, 0.009],
+      [0.0115, 0.020],
+      [0.0025, 0.0285],
+      [-0.0085, 0.0305],
+    ], 6);
+    const hookInner = curve([
+      [-0.0085, 0.0272],
+      [0.000, 0.0235],
+      [0.0062, 0.0155],
+      [0.0072, 0.0065],
+      [0.0028, 0.000],
+    ], 6);
+    const hookOutline = poly([
+      ...hookBack.map(([z, y]): readonly [number, number, number] => [z, y, 0.0010]),
+      ...hookInner.map(([z, y]): readonly [number, number, number] => [z, y, 0.0010]),
+    ], 0.0008, 4);
+    m.side(hookOutline, 0.0080, { bevel: 0.0011, smooth: 60 });
+
+    m.use(STEEL_MID);
+    m.at([0, 0.0028, 0.0072], null, () => m.box(0.0092, 0.0040, 0.013, 0.0007));
   });
 }
 
 // ---------------------------------------------------------------------------------------------
-// Short Exposed Threaded Barrel, Custom Chamfered Suppressor, and Compensator
+// Short Exposed Dark Threaded Barrel, Custom Chamfered Suppressor, and Compensator
 // ---------------------------------------------------------------------------------------------
 function barrelAndMuzzles(m: Mesher): void {
-  // Inner dark steel barrel seat flush inside the chamfered nose collar.
   m.use(F.barrel);
-  m.at([0, BORE, REC_FRONT], null, () => m.cyl(0.0076, 0.012, 20, 0.0005));
+  m.at([0, BORE, REC_FRONT], null, () => m.cyl(0.0080, 0.012, 20, 0.0005));
   m.use(F.black);
   m.at([0, BORE, REC_FRONT - 0.004], null, () => m.cyl(0.0048, 0.006, 16, 0));
 
-  // Default short exposed dark-gunmetal threaded barrel tip (hidden when suppressor or compensator is fitted).
+  // Default short exposed dark-steel threaded barrel tip protruding from the chamfered silver nose
+  // (stepped shoulder + crisp machined thread ridges matching hero-bare-left.jpg).
   m.part('muzzleThread', [0, BORE, REC_FRONT], () => {
-    m.use(TITANIUM);
+    m.use(STEEL_DARK);
     m.lathe([
-      [0.0080, 0.002, 0.0004], [0.0080, -0.008, 0.0004],
-      [0.0072, -0.009, 0.0003], [0.0072, -0.025, 0.0005],
-      [0.0052, -0.025, 0.0004], [0.0046, -0.018, 0],
-    ], 22);
-    // Fine concentric machined muzzle thread rings.
-    m.use(NITRIDE);
-    for (let i = 0; i < 5; i++) {
-      m.at([0, 0, -0.0115 - i * 0.0026], null, () => m.cyl(0.0076, 0.0012, 18, 0.0002));
+      [0.0088, 0.002, 0.0004],
+      [0.0088, -0.011, 0.0006],
+      [0.0076, -0.012, 0.0003],
+      [0.0076, -0.031, 0.0006],
+      [0.0054, -0.031, 0.0004],
+      [0.0048, -0.022, 0],
+    ], 24);
+    m.use(STEEL_MID);
+    for (let i = 0; i < 7; i++) {
+      m.at([0, 0, -0.0135 - i * 0.0024], null, () => m.cyl(0.0080, 0.0011, 20, 0.0002));
     }
     m.use(F.black);
-    m.at([0, 0, -0.0245], null, () => m.cyl(0.0048, 0.005, 16, 0));
+    m.at([0, 0, -0.0305], null, () => m.cyl(0.0048, 0.005, 16, 0));
   });
 
-  // Custom-modelled angular chamfered suppressor (`tackerCan`, matching v3 kitted concept):
-  // Dark-titanium thread collar -> vented brushed-silver rear block with 3 deep dark cooling slots ->
-  // chamfered octagonal/rectangular brushed-silver & nitride monolith housing -> tapered muzzle crown.
+  // Custom-modelled angular chamfered suppressor (`tackerCan`).
   m.part('can', [0, BORE, REC_FRONT], () => {
-    const octSec = (hw: number, hh: number, c: number) => poly([
-      [-hw + c, hh], [hw - c, hh], [hw, hh - c],
-      [hw, -hh + c], [hw - c, -hh], [-hw + c, -hh],
-      [-hw, -hh + c], [-hw, hh - c],
-    ], 0.0008);
+    m.use(STEEL_DARK);
+    m.at([0, 0, -0.008], null, () => m.cyl(0.0105, 0.016, 20, 0.0008));
 
-    // 1. Dark-titanium cylindrical thread mount collar bridging nose to suppressor body (0 to -0.016).
-    m.use(TITANIUM);
-    m.at([0, 0, -0.008], null, () => m.cyl(0.0112, 0.018, 20, 0.0008));
-
-    // 2. Stepped rear vent collar (-0.016 to -0.056) with three deep horizontal dark baffle vent slots.
-    m.use(NITRIDE);
-    m.at([0, 0, -0.036], null, () => m.front(octSec(0.0156, 0.0182, 0.0042), 0.040, { bevel: 0.0011 }));
-    m.use(F.black);
-    for (let i = 0; i < 3; i++) {
-      const vz = -0.024 - i * 0.0095;
-      m.mirror(() => m.at([0.0154, 0, vz], null, () => m.box(0.0024, 0.025, 0.0044, 0.0004)));
-      m.at([0, 0.0180, vz], null, () => m.box(0.020, 0.0022, 0.0044, 0.0004));
-      m.at([0, -0.0180, vz], null, () => m.box(0.020, 0.0022, 0.0044, 0.0004));
-    }
-
-    // 3. Forward chamfered brushed-silver & nitride octagonal monolith body (-0.056 to -0.144).
     m.use(SILVER);
-    m.at([0, 0, -0.100], null, () => m.front(octSec(0.0164, 0.0192, 0.0048), 0.088, { bevel: 0.0014 }));
-    // Subtle dark-nitride lower bevel contrast panel & machined side relief flute.
-    m.use(NITRIDE);
+    const canRearSec = poly([
+      [-0.0145, -0.0135], [0.0145, -0.0135], [0.0165, -0.008, 0.0014],
+      [0.0165, 0.009, 0.0014], [0.0125, 0.0145, 0.0014], [-0.0125, 0.0145, 0.0014],
+      [-0.0165, 0.009, 0.0014], [-0.0165, -0.008, 0.0014],
+    ], 0.001, 4);
+    m.at([0, 0, -0.032], null, () => m.front(canRearSec, 0.032, { bevel: 0.0014 }));
     m.mirror(() => {
-      m.at([0.0162, 0, -0.102], null, () => m.box(0.0016, 0.012, 0.064, 0.0005));
+      for (let i = 0; i < 3; i++) {
+        m.use(F.black);
+        m.at([0.0164, 0.0005, -0.022 - i * 0.0095], null, () => m.box(0.0022, 0.0115, 0.0042, 0.0003));
+      }
     });
-    m.at([0, -0.0155, -0.100], null, () => m.box(0.021, 0.0072, 0.082, 0.0008));
 
-    // 4. Tapered chamfered front endcap (-0.144 to -0.152) with recessed bore.
-    m.use(TITANIUM);
-    m.at([0, 0, -0.148], null, () => m.front(octSec(0.0138, 0.0162, 0.0042), 0.009, { bevel: 0.0016 }));
+    m.use(STEEL_DARK);
+    const canMainSec = poly([
+      [-0.0135, -0.0130], [0.0135, -0.0130], [0.0160, -0.007, 0.0014],
+      [0.0160, 0.008, 0.0014], [0.0115, 0.0138, 0.0014], [-0.0115, 0.0138, 0.0014],
+      [-0.0160, 0.008, 0.0014], [-0.0160, -0.007, 0.0014],
+    ], 0.001, 4);
+    m.at([0, 0, -0.096], null, () => m.front(canMainSec, 0.096, { bevel: 0.0014 }));
+
+    m.use(SILVER);
+    m.at([0, 0.0124, -0.096], null, () => m.box(0.021, 0.0038, 0.090, 0.0009));
+    m.mirror(() => m.at([0.0158, 0.0005, -0.096], null, () => m.box(0.0024, 0.011, 0.088, 0.0007)));
+
+    m.use(STEEL_MID);
+    m.at([0, 0, -0.1475], null, () => m.cyl(0.0115, 0.009, 20, 0.0014));
     m.use(F.black);
-    m.at([0, 0, -0.1518], null, () => m.cyl(0.0062, 0.004, 16, 0));
+    m.at([0, 0, -0.1518], null, () => m.cyl(0.0052, 0.004, 16, 0));
   });
 
-  // Twin-chamber angular brushed-silver & titanium compensator (`tackerComp`, hides `muzzleThread`).
+  // Twin-chamber angular brushed-silver & dark-steel compensator (`tackerComp`).
   m.part('comp', [0, BORE, REC_FRONT], () => {
-    const compSec = poly([
-      [-0.0150, -0.016], [0.0150, -0.016],
-      [0.0150, 0.010, 0.0016], [0.0100, 0.016, 0.0016],
-      [-0.0100, 0.016, 0.0016], [-0.0150, 0.010, 0.0016],
-    ], 0.001);
+    m.use(STEEL_DARK);
+    m.at([0, 0, -0.005], null, () => m.cyl(0.0095, 0.010, 18, 0.0006));
     m.use(SILVER);
-    m.at([0, 0, -0.030], null, () => m.front(compSec, 0.060, { bevel: 0.0012 }));
-    // Dark titanium clamping collar & deep top upward gas vents.
-    m.use(TITANIUM);
-    m.at([0, 0, -0.006], null, () => m.front(compSec, 0.013, { bevel: 0.0008 }));
-    m.use(F.black);
-    for (const pz of [-0.022, -0.044]) {
-      m.at([0, 0.0156, pz], null, () => m.box(0.014, 0.0032, 0.011, 0.0004));
-      m.mirror(() => m.at([0.0148, 0.001, pz], null, () => m.box(0.0024, 0.012, 0.010, 0.0004)));
+    const compSec = poly([
+      [-0.0152, -0.014], [0.0152, -0.014], [0.0152, 0.010, 0.0018],
+      [0.0102, 0.0145, 0.0015], [-0.0102, 0.0145, 0.0015], [-0.0152, 0.010, 0.0018],
+    ], 0.001, 4);
+    m.at([0, 0, -0.036], null, () => m.front(compSec, 0.052, { bevel: 0.0016 }));
+    for (let i = 0; i < 2; i++) {
+      const z = -0.024 - i * 0.018;
+      m.use(F.black);
+      m.at([0, 0.0140, z], null, () => m.box(0.0135, 0.0028, 0.0085, 0.0003));
+      m.mirror(() => m.at([0.0152, 0.0005, z], null, () => m.box(0.0022, 0.0115, 0.0085, 0.0003)));
     }
-    m.at([0, 0, -0.0598], null, () => m.cyl(0.0065, 0.005, 16, 0));
+    m.use(STEEL_DARK);
+    m.at([0, 0, -0.0605], null, () => m.cyl(0.0085, 0.004, 18, 0.0006));
+    m.use(F.black);
+    m.at([0, 0, -0.0622], null, () => m.cyl(0.0055, 0.003, 16, 0));
   });
 }
 
 // ---------------------------------------------------------------------------------------------
-// Grip-Fed Magazine (30-rd standard, 45-rd extended, and AP / HP / +P load collars)
+// Grip-Fed Magazine (inserted strictly inside contoured grip: near-flush 30-rd, long 45-rd)
 // ---------------------------------------------------------------------------------------------
 function magazine(m: Mesher): void {
-  // Moves along the pistol grip rake axis during reload so the magazine pulls cleanly out of the grip!
-  m.part('mag', [0, -0.004, 0.048], () => m.at([0, 0, 0], [GRIP_RAKE, 0, 0], () => {
-    // Upper magazine tower seated inside the pistol grip (visible as the mag slides out during reload).
-    m.use(TITANIUM);
-    m.at([0, -0.062, 0.001], null, () => m.box(0.0202, 0.112, 0.0355, 0.0012));
+  // Pivot centred at grip top; NEGATIVE X-rotation (`-GRIP_RAKE`) aligns -Y strictly down-and-back along grip centerline.
+  m.part('mag', [0, GRIP_TOP_Y, GRIP_TOP_Z], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
+    // Internal dark-steel magazine shaft enclosed 100% INSIDE the lofted contoured grip (never pokes through flanks).
+    m.use(STEEL_DARK);
+    m.at([0, -0.060, 0.000], null, () => m.box(0.0176, 0.104, 0.0310, 0.0012));
 
-    // Standard 30-round magazine heel & beveled black baseplate extending slightly below the grip.
-    // Note: `m.part()` resets local transform, so reapply `[GRIP_RAKE, 0, 0]` inside each magazine child part.
-    m.part('magStd', [0, 0, 0], () => m.at([0, 0, 0], [GRIP_RAKE, 0, 0], () => {
+    // Standard 30-round magazine (`magStd`): ONLY its crisp beveled matte-black baseplate extends slightly
+    // (~10 mm) below the contoured grip heel, matching hero-bare-left.jpg.
+    // Note: `m.part()` resets local transform, so reapply `[-GRIP_RAKE, 0, 0]` inside each magazine child part.
+    m.part('magStd', [0, 0, 0], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
       m.use(POLYMER);
-      m.at([0, -0.119, 0.001], null, () => m.box(0.0216, 0.018, 0.0375, 0.0014));
-      m.at([0, -0.129, 0.0015], null, () => {
-        m.front(rect(-0.0132, -0.0046, 0.0132, 0.0046, 0.0018), 0.0435, { bevel: 0.0012 });
+      m.at([0, -0.115, 0.000], null, () => m.box(0.0205, 0.008, 0.0355, 0.0012));
+      // Compact chamfered black floorplate lip with subtle side thumb-pull ledges.
+      m.at([0, -0.122, 0.0005], null, () => {
+        m.front(rect(-0.0128, -0.0042, 0.0128, 0.0042, 0.0018, 4), 0.0415, { bevel: 0.0014 });
       });
-      m.use(NITRIDE);
-      m.mirror(() => m.at([0.0128, -0.129, 0.0015], null, () => m.box(0.0014, 0.0028, 0.028, 0.0003)));
+      m.use(STEEL_DARK);
+      m.mirror(() => m.at([0.0126, -0.122, 0.0005], null, () => m.box(0.0012, 0.0022, 0.026, 0.0003)));
     }));
 
-    // Extended 45-round magazine (`tackerMag`, hides `magStd`): protrudes cleanly along the grip rake.
-    m.part('magExt', [0, 0, 0], () => m.at([0, 0, 0], [GRIP_RAKE, 0, 0], () => {
+    // Extended 45-round magazine (`tackerMag`, hides `magStd`): clearly longer protrusion along the exact grip rake.
+    m.part('magExt', [0, 0, 0], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
       m.use(POLYMER);
-      m.at([0, -0.160, 0.001], null, () => m.box(0.0216, 0.100, 0.0375, 0.0015));
-      // Extended angled polymer bumper pad at the bottom.
-      m.at([0, -0.212, 0.002], null, () => {
-        m.front(rect(-0.0144, -0.0068, 0.0144, 0.0068, 0.0022), 0.046, { bevel: 0.0015 });
+      m.at([0, -0.148, 0.000], null, () => m.box(0.0206, 0.076, 0.0355, 0.0016));
+      m.at([0, -0.188, 0.0010], null, () => {
+        m.front(rect(-0.0140, -0.0062, 0.0140, 0.0062, 0.0022, 4), 0.0445, { bevel: 0.0016 });
       });
-      // Witness ports & brushed-silver reinforcement collar near grip exit.
       m.mirror(() => {
-        m.use(TITANIUM);
-        m.at([0.0110, -0.162, 0.001], null, () => m.box(0.0014, 0.056, 0.010, 0.0004));
+        m.use(STEEL_DARK);
+        m.at([0.0105, -0.152, 0.000], null, () => m.box(0.0014, 0.048, 0.009, 0.0004));
         m.use(F.brass);
-        for (let i = 0; i < 6; i++) {
-          m.at([0.0106, -0.140 - i * 0.0085, 0.001], null, () => m.cyl(0.0023, 0.0055, 10, 0.0002));
+        for (let i = 0; i < 5; i++) {
+          m.at([0.0101, -0.134 - i * 0.0085, 0.000], null, () => m.cyl(0.0021, 0.0052, 10, 0.0002));
         }
         m.use(SILVER);
-        m.at([0.0112, -0.128, 0.001], null, () => m.box(0.0018, 0.0075, 0.036, 0.0004));
+        m.at([0.0107, -0.121, 0.000], null, () => m.box(0.0018, 0.0065, 0.034, 0.0004));
       });
     }));
 
-    // Colour-coded anodized ammo-load collar just below the grip exit (visible on 30-rd and 45-rd mags,
-    // and clear of the flared magwell, so AP / HP / +P all read clearly on viewmodel & shop studio).
+    // Colour-coded anodized ammo-load collar just below the grip exit (hidden on bare gun; visible for AP / HP / +P).
     const ammoBand = (name: string, fin: Finish) => {
-      m.part(name, [0, -0.122, 0.001], () => m.at([0, 0, 0], [GRIP_RAKE, 0, 0], () => {
-        m.use(fin);
-        m.front(rect(-0.0124, -0.0046, 0.0124, 0.0046, 0.0014), 0.0388, { bevel: 0.0007 });
-        m.use(F.black);
-        m.mirror(() => m.at([0.0124, 0, 0], null, () => m.box(0.0008, 0.0020, 0.028, 0.0002)));
+      m.part(name, [0, 0, 0], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
+        m.at([0, -0.116, 0.000], null, () => {
+          m.use(fin);
+          m.front(rect(-0.0120, -0.0038, 0.0120, 0.0038, 0.0014, 4), 0.0372, { bevel: 0.0007 });
+          m.use(F.black);
+          m.mirror(() => m.at([0.0120, 0, 0], null, () => m.box(0.0008, 0.0018, 0.026, 0.0002)));
+        });
       }));
     };
     ammoBand('ammoAp', AMMO_AP);
@@ -583,135 +652,146 @@ function magazine(m: Mesher): void {
 // Compact Fold-Down Front Grip (folded flush forward under handguard by default; swings down with stock alone)
 // ---------------------------------------------------------------------------------------------
 function foldDownForegrip(m: Mesher): void {
-  // Hinged at rear of slotted handguard [0, -0.010, -0.086].
-  // Authored vertical (rotation.x = 0 = deployed down under mid-handguard, z = -0.094, y = -0.016..-0.078).
-  // Folded forward (`rotation.x = +FOREGRIP_FOLD_RAD`): tucks snugly along z = -0.086..-0.152 inside the handguard span!
   m.part('foregrip', [0, -0.010, -0.086], () => {
-    // Compact dark-titanium rail clamp & hinge knuckle.
-    m.use(TITANIUM);
-    m.at([0, -0.002, -0.004], [0, 0, Math.PI / 2], () => m.cyl(0.0064, 0.020, 16, 0.0007));
-    m.mirror(() => screwX(m, 0.0102, -0.002, -0.004, 1, 0.0020, SILVER));
+    m.use(STEEL_DARK);
+    m.at([0, -0.002, -0.004], [0, 0, Math.PI / 2], () => m.cyl(0.0062, 0.019, 16, 0.0007));
+    m.mirror(() => screwX(m, 0.0098, -0.002, -0.004, 1, 0.0018, SILVER));
 
-    // Compact matte-black ergonomic vertical foregrip stem (extends downward 7.2 cm from pivot).
     m.use(POLYMER);
     const stem = poly([
       [-0.016, -0.005], [0.004, -0.005],
-      [0.005, -0.024, 0.002], [0.004, -0.066, 0.0025],
-      [0.000, -0.072, 0.002], [-0.014, -0.072, 0.002],
-      [-0.017, -0.064, 0.002], [-0.017, -0.020, 0.002],
-    ], 0.0012);
-    m.side(stem, 0.0205, { bevel: 0.0020 });
+      [0.005, -0.024, 0.0025], [0.004, -0.066, 0.0030],
+      [0.000, -0.072, 0.0025], [-0.014, -0.072, 0.0025],
+      [-0.017, -0.064, 0.0025], [-0.017, -0.020, 0.0025],
+    ], 0.0014, 4);
+    m.side(stem, 0.020, { bevel: 0.0022, smooth: 50 });
 
-    // Micro-stippled side grip panels & front finger ridges.
     m.use(GRIP_STIPPLE);
-    m.mirror(() => m.at([0.0104, -0.042, -0.006], null, () => m.box(0.0016, 0.042, 0.013, 0.0005)));
-    m.use(TITANIUM);
+    m.mirror(() => m.at([0.0101, -0.042, -0.006], null, () => m.box(0.0016, 0.042, 0.012, 0.0005)));
+    m.use(STEEL_DARK);
     for (let i = 0; i < 3; i++) {
-      m.at([0, -0.026 - i * 0.0115, -0.0172], null, () => m.box(0.015, 0.0028, 0.0022, 0.0005));
+      m.at([0, -0.026 - i * 0.0115, -0.0170], null, () => m.box(0.0145, 0.0028, 0.0022, 0.0005));
     }
-    // Chamfered brushed-silver heel cap.
     m.use(SILVER);
-    m.at([0, -0.071, -0.007], null, () => m.box(0.0165, 0.0034, 0.015, 0.0006));
+    m.at([0, -0.071, -0.007], null, () => m.box(0.0160, 0.0032, 0.0145, 0.0006));
   });
 }
 
 // ---------------------------------------------------------------------------------------------
-// Base Rear Endcap & Skeletal Brushed-Silver Twin-Rail Retracting Stock (matching v3 kitted concept)
+// Sculpted Rear Endcap (what the player sees most at hip!) & Low-Profile Retracting Twin-Rail Stock
 // ---------------------------------------------------------------------------------------------
 function rearEndcapAndStock(m: Mesher): void {
-  // Base stockless flat rear receiver endcap (hidden when `tackerStock` is fitted).
-  // Matches the orthographic rear blueprint: chamfered silver frame around recessed textured polymer plate.
+  // 1. Base stockless rear receiver endcap (hidden when `tackerStock` is fitted).
   m.part('endcap', [0, 0, REC_REAR], () => {
     m.use(SILVER);
     const capOuter = poly([
-      [-REC_HW + 0.0004, 0.006], [REC_HW - 0.0004, 0.006],
-      [REC_HW - 0.0004, 0.052, 0.002], [REC_HW - 0.0056, UPPER_TOP - 0.001, 0.002],
-      [-REC_HW + 0.0056, UPPER_TOP - 0.001, 0.002], [-REC_HW + 0.0004, 0.052, 0.002],
-    ], 0.001);
-    m.at([0, 0, 0.0045], null, () => m.front(capOuter, 0.009, { bevel: 0.0012 }));
-    m.use(GRIP_STIPPLE);
-    const capInlay = poly([
-      [-REC_HW + 0.0048, 0.011], [REC_HW - 0.0048, 0.011],
-      [REC_HW - 0.0048, 0.049, 0.0016], [REC_HW - 0.0085, UPPER_TOP - 0.005, 0.0016],
-      [-REC_HW + 0.0085, UPPER_TOP - 0.005, 0.0016], [-REC_HW + 0.0048, 0.049, 0.0016],
-    ], 0.0008);
-    m.at([0, 0, 0.0096], null, () => m.front(capInlay, 0.0024, { bevel: 0.0006 }));
+      [-REC_HW - 0.0012, 0.013, 0.0018],
+      [REC_HW + 0.0012, 0.013, 0.0018],
+      [REC_HW + 0.0012, 0.0525, 0.0024],
+      [REC_HW - 0.0056, UPPER_TOP - 0.0005, 0.0022],
+      [-REC_HW + 0.0056, UPPER_TOP - 0.0005, 0.0022],
+      [-REC_HW - 0.0012, 0.0525, 0.0024],
+    ], 0.0012, 4);
+    m.at([0, 0, 0.0040], null, () => m.front(capOuter, 0.0080, { bevel: 0.0016, smooth: 42 }));
+
+    m.use(F.black);
+    m.at([0, 0.0385, 0.0080], null, () => m.box((REC_HW + 0.0004) * 2, 0.0016, 0.0012, 0.0002));
+
+    m.use(STEEL_DARK);
+    const upperBack = poly([
+      [-REC_HW + 0.0042, 0.0405, 0.0012],
+      [REC_HW - 0.0042, 0.0405, 0.0012],
+      [REC_HW - 0.0042, 0.0505, 0.0016],
+      [REC_HW - 0.0080, UPPER_TOP - 0.0048, 0.0016],
+      [-REC_HW + 0.0080, UPPER_TOP - 0.0048, 0.0016],
+      [-REC_HW + 0.0042, 0.0505, 0.0016],
+    ], 0.0010, 4);
+    m.at([0, 0, 0.0084], null, () => m.front(upperBack, 0.0022, { bevel: 0.0006 }));
+    m.use(SILVER);
+    m.at([0, 0.0475, 0.0096], null, () => m.box(0.0110, 0.0082, 0.0014, 0.0004));
+    m.use(F.black);
+    m.at([0, 0.0475, 0.0102], null, () => m.box(0.0042, 0.0036, 0.0008, 0.0002));
+
+    m.use(STEEL_DARK);
+    const lowerBack = poly([
+      [-REC_HW + 0.0038, 0.0175, 0.0016],
+      [REC_HW - 0.0038, 0.0175, 0.0016],
+      [REC_HW - 0.0038, 0.0365, 0.0012],
+      [-REC_HW + 0.0038, 0.0365, 0.0012],
+    ], 0.0012, 4);
+    m.at([0, 0, 0.0082], null, () => m.front(lowerBack, 0.0020, { bevel: 0.0006 }));
+    m.use(STEEL_MID);
+    m.at([0, 0.0270, 0.0094], null, () => m.cyl(0.0062, 0.0024, 18, 0.0006));
+    m.use(F.black);
+    m.at([0, 0.0270, 0.0106], null, () => m.cyl(0.0026, 0.0012, 6, 0));
+
+    m.mirror(() => {
+      m.use(STEEL_DARK);
+      m.at([REC_HW - 0.0042, 0.0162, 0.0082], null, () => m.cyl(0.0018, 0.0014, 12, 0.0003));
+      m.use(F.black);
+      m.at([REC_HW - 0.0042, 0.0162, 0.0089], null, () => m.cyl(0.0009, 0.0008, 6, 0));
+    });
   });
 
-  // Skeletal brushed-silver twin-rail retracting stock (`tackerStock`, hides `endcap`).
-  // `stockMount` stays bolted to the rear receiver; `stockSlide` translates +STOCK_EXTEND along +Z when
-  // extended (other hand free), and sits at z = 0 (collapsed snugly behind the receiver) in akimbo / shield.
+  // 2. Retracting twin-rail brushed-silver skeletal stock (`tackerStock`, hides `endcap`).
   m.part('stock', [0, 0, 0], () => {
-    // 1. Fixed rear receiver collar & twin brushed-silver guide sleeves.
     m.part('stockMount', [0, 0, REC_REAR], () => {
       m.use(SILVER);
       const collar = poly([
-        [-REC_HW - 0.001, 0.007], [REC_HW + 0.001, 0.007],
-        [REC_HW + 0.001, 0.052, 0.002], [REC_HW - 0.0048, UPPER_TOP - 0.001, 0.002],
-        [-REC_HW + 0.0048, UPPER_TOP - 0.001, 0.002], [-REC_HW - 0.001, 0.052, 0.002],
-      ], 0.001);
-      m.at([0, 0, 0.008], null, () => m.front(collar, 0.016, { bevel: 0.0012 }));
-      // Central cylindrical recoil buffer boss protruding cleanly from rear collar.
-      m.use(NITRIDE);
-      m.at([0, 0.036, 0.017], null, () => m.cyl(0.0115, 0.010, 20, 0.001));
-      m.use(F.black);
-      m.at([0, 0.036, 0.0222], null, () => m.cyl(0.0082, 0.002, 16, 0));
-      // Twin side rail guide blocks & knurled spring-lock latch buttons.
+        [-REC_HW - 0.0010, 0.013, 0.0018],
+        [REC_HW + 0.0010, 0.013, 0.0018],
+        [REC_HW + 0.0010, 0.0525, 0.0022],
+        [REC_HW - 0.0054, UPPER_TOP - 0.0008, 0.0020],
+        [-REC_HW + 0.0054, UPPER_TOP - 0.0008, 0.0020],
+        [-REC_HW - 0.0010, 0.0525, 0.0022],
+      ], 0.0012, 4);
+      m.at([0, 0, 0.0045], null, () => m.front(collar, 0.009, { bevel: 0.0014 }));
+      m.use(STEEL_DARK);
+      m.at([0, 0.036, 0.0095], null, () => m.cyl(0.0085, 0.004, 18, 0.0008));
       m.mirror(() => {
-        m.use(TITANIUM);
-        m.at([REC_HW + 0.0038, 0.036, 0.009], null, () => m.box(0.0076, 0.018, 0.020, 0.001));
-        m.at([REC_HW + 0.0078, 0.022, 0.009], [0, 0, Math.PI / 2], () => knurl(m, 0.0038, 0.0036, SILVER, 14, 0.0004));
+        m.use(STEEL_DARK);
+        m.at([REC_HW + 0.0038, 0.036, 0.0045], null, () => m.box(0.0064, 0.0145, 0.015, 0.0010));
+        m.at([REC_HW + 0.0072, 0.025, 0.0045], [0, 0, Math.PI / 2], () => knurl(m, 0.0030, 0.0028, SILVER, 12, 0.0003));
       });
     });
 
-    // 2. Sliding twin-rail assembly + angled skeletal brushed-silver buttstock (z = 0 retracted, +STOCK_EXTEND extended).
     m.part('stockSlide', [0, 0, 0], () => {
-      // Twin parallel brushed-silver flat machined rails with recessed central lightening channels.
-      // Length 0.195 m (z = -0.055 to +0.140 retracted; +0.110 to +0.305 extended, staying anchored in stockMount).
       m.mirror(() => {
-        m.at([REC_HW + 0.0038, 0.036, 0.0425], null, () => {
+        m.at([REC_HW + 0.0038, 0.036, 0.028], null, () => {
           m.use(SILVER);
-          m.box(0.0046, 0.0104, 0.195, 0.0009);
-          // Recessed dark-titanium central lightening groove milled down the outer face of each rail.
-          m.use(TITANIUM);
-          m.at([0.0020, 0, 0.004], null, () => m.box(0.0014, 0.0042, 0.168, 0.0003));
+          m.box(0.0042, 0.0094, 0.168, 0.0009);
+          m.use(STEEL_DARK);
+          m.at([0.0018, 0, 0.002], null, () => m.box(0.0012, 0.0038, 0.148, 0.0003));
         });
       });
 
-      // Angled skeletal brushed-silver buttstock head joining the twin rails at the rear (z = REC_REAR + 0.024).
-      m.at([0, 0, REC_REAR + 0.024], null, () => {
-        // Upper brushed-silver cheek bridge beam joining both rails.
+      m.at([0, 0, REC_REAR + 0.010], null, () => {
         m.use(SILVER);
-        m.at([0, 0.036, 0.008], null, () => m.box((REC_HW + 0.0056) * 2, 0.0165, 0.022, 0.0014));
+        m.at([0, 0.036, 0.004], null, () => m.box((REC_HW + 0.0052) * 2, 0.0135, 0.011, 0.0014));
         m.mirror(() => {
-          // Row of fine machined dark cooling/grip slots along the upper cheek beam flanks.
-          m.use(TITANIUM);
-          for (let i = 0; i < 6; i++) {
-            m.at([REC_HW + 0.0056, 0.036, -0.001 + i * 0.0036], null, () => m.box(0.0012, 0.0092, 0.0018, 0.0002));
+          m.use(STEEL_DARK);
+          for (let i = 0; i < 3; i++) {
+            m.at([REC_HW + 0.0052, 0.036, 0.001 + i * 0.0032], null, () => m.box(0.0010, 0.0076, 0.0016, 0.0002));
           }
         });
-        // Compact matte-black top cheek-rail strip on top of the stock bridge.
-        m.at([0, 0.0448, 0.006], null, () => rail(m, -0.010, 0.012, 0.013, TITANIUM));
 
-        // Swept skeletal brushed-silver butt-leg with triangular cutout strut (exact v3 kitted silhouette!).
         m.use(SILVER);
         const legOuter = poly([
-          [-0.006, 0.044, 0.002], [0.022, 0.044, 0.002],
-          [0.034, -0.048, 0.003], [0.020, -0.052, 0.003],
-          [0.012, -0.008, 0.0025], [-0.008, 0.022, 0.002],
-        ], 0.0012);
+          [-0.002, 0.042, 0.002], [0.010, 0.042, 0.002],
+          [0.014, -0.040, 0.003], [0.004, -0.044, 0.003],
+          [-0.001, -0.006, 0.0025], [-0.004, 0.026, 0.002],
+        ], 0.0012, 4);
         const legCutout = poly([
-          [0.002, 0.026, 0.0015], [0.016, 0.026, 0.0015],
-          [0.020, -0.010, 0.0015], [0.011, 0.004, 0.0015],
-        ], 0.001);
-        m.side(legOuter, 0.024, { bevel: 0.0016, holes: [legCutout] });
+          [0.001, 0.024, 0.0015], [0.008, 0.024, 0.0015],
+          [0.009, -0.012, 0.0015], [0.004, 0.002, 0.0015],
+        ], 0.001, 4);
+        m.side(legOuter, 0.022, { bevel: 0.0016, smooth: 45, holes: [legCutout] });
 
-        // Slim ribbed black rubber buttpad lining the swept rear shoulder edge.
         m.use(F.rubber);
-        m.at([0, -0.003, 0.0295], [-0.13, 0, 0], () => {
-          m.box(0.0235, 0.094, 0.0058, 0.0014);
-          for (let i = 0; i < 7; i++) {
-            m.at([0, 0.037 - i * 0.0124, 0.0028], null, () => m.box(0.0215, 0.0040, 0.0022, 0.0005));
+        m.at([0, -0.001, 0.0128], [-0.06, 0, 0], () => {
+          m.box(0.0225, 0.084, 0.0048, 0.0014);
+          for (let i = 0; i < 6; i++) {
+            m.at([0, 0.031 - i * 0.0124, 0.0022], null, () => m.box(0.0205, 0.0038, 0.0018, 0.0004));
           }
         });
       });
@@ -720,58 +800,53 @@ function rearEndcapAndStock(m: Mesher): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Flared Magwell, Side-Rail Laser Module, Micro Reflex Sight, and Weapon Light
+// Flared Magwell & Side-Rail Laser Module
 // ---------------------------------------------------------------------------------------------
 function magwell(m: Mesher): void {
-  m.part('magwell', [0, -0.004, 0.048], () => m.at([0, 0, 0], [GRIP_RAKE, 0, 0], () => {
-    m.at([0, -0.108, 0.001], null, () => {
-      // Dark-titanium clamping band hugging the grip base.
-      m.use(TITANIUM);
-      m.mirror(() => m.at([0.0168, 0.0045, 0], null, () => m.side(poly([
-        [-0.026, -0.003], [0.027, -0.003], [0.025, 0.006, 0.0015], [-0.024, 0.006, 0.0015],
-      ], 0.001), 0.0036, { bevel: 0.0007 })));
+  m.part('magwell', [0, GRIP_TOP_Y, GRIP_TOP_Z], () => m.at([0, 0, 0], [-GRIP_RAKE, 0, 0], () => {
+    m.at([0, -0.109, 0.000], null, () => {
+      m.use(STEEL_DARK);
+      m.mirror(() => m.at([0.0158, 0.0042, 0], null, () => m.side(poly([
+        [-0.024, -0.003], [0.025, -0.003], [0.023, 0.006, 0.0015], [-0.022, 0.006, 0.0015],
+      ], 0.001), 0.0032, { bevel: 0.0007 })));
 
-      // Four sloped brushed-silver flared funnel walls framing a real hollow throat.
       m.use(SILVER);
       m.mirror(() => m.at([0, 0, 0], null, () => {
         const wing = poly([
-          [0.014, 0.0025], [0.0178, 0.0025, 0.001], [0.0220, -0.007, 0.0018],
-          [0.0206, -0.010, 0.0012], [0.0146, -0.010, 0.001], [0.0134, -0.003, 0.001],
+          [0.0135, 0.0022], [0.0172, 0.0022, 0.001], [0.0212, -0.0068, 0.0018],
+          [0.0198, -0.0095, 0.0012], [0.0140, -0.0095, 0.001], [0.0128, -0.003, 0.001],
         ], 0.0008);
-        m.front(wing, 0.053, { bevel: 0.001 });
+        m.front(wing, 0.049, { bevel: 0.001 });
       }));
       const frontLip = poly([
-        [-0.025, 0.0025], [-0.0215, 0.0025], [-0.0225, -0.0035], [-0.0255, -0.010, 0.0012],
-        [-0.0305, -0.009, 0.0016], [-0.0275, -0.002, 0.0012],
+        [-0.021, 0.0022], [-0.0245, 0.0022, 0.001], [-0.0285, -0.007, 0.0018],
+        [-0.0255, -0.0095, 0.0012], [-0.022, -0.0032],
       ], 0.0008);
-      m.side(frontLip, 0.043, { bevel: 0.001 });
+      m.side(frontLip, 0.041, { bevel: 0.001 });
       const rearLip = poly([
-        [0.022, 0.0025], [0.0255, 0.0025], [0.0285, -0.0025, 0.0012], [0.0315, -0.009, 0.0016],
-        [0.0265, -0.010, 0.0012], [0.023, -0.0035],
+        [0.021, 0.0022], [0.0245, 0.0022, 0.001], [0.0285, -0.007, 0.0018],
+        [0.0255, -0.0095, 0.0012], [0.022, -0.0032],
       ], 0.0008);
-      m.side(rearLip, 0.043, { bevel: 0.001 });
-      m.mirror(() => hexX(m, 0.0188, 0.002, 0, 1, 0.002, TITANIUM));
+      m.side(rearLip, 0.041, { bevel: 0.001 });
+      m.mirror(() => hexX(m, 0.0178, 0.002, 0, 1, 0.0018, STEEL_DARK));
     });
   }));
 }
 
 function laserModule(m: Mesher): void {
-  // Compact angular dark-titanium & silver side-rail laser module on the right flank of the black slotted handguard.
   m.part('lam', LAM_POS, () => {
-    m.use(TITANIUM);
+    m.use(STEEL_DARK);
     m.at([-0.0035, 0, 0], null, () => m.box(0.006, 0.012, 0.036, 0.0008));
     const sec = poly([
       [-0.006, -0.0075], [0.0065, -0.0075], [0.0095, -0.004, 0.0012],
       [0.0095, 0.0045, 0.0012], [0.0065, 0.008, 0.0012], [-0.006, 0.008],
-    ], 0.0009);
+    ], 0.0009, 4);
     m.at([0.0025, 0, 0], null, () => m.front(sec, 0.048, { bevel: 0.0011 }));
-    // Brushed-silver side cover plate & rear tactile mode button.
     m.use(SILVER);
     m.at([0.0112, 0.0005, 0], null, () => m.box(0.002, 0.010, 0.032, 0.0006));
     m.use(POLYMER);
     m.at([0.003, 0, 0.025], null, () => m.cyl(0.0038, 0.0035, 12, 0.0006));
-    // Forward recessed emitter bezel with red glass lens.
-    m.use(NITRIDE);
+    m.use(STEEL_MID);
     m.at([0.0028, 0, -0.0255], null, () => m.cyl(0.0052, 0.006, 16, 0.0006));
     m.use(F.black);
     m.at([0.0028, 0, -0.0282], null, () => m.cyl(0.0034, 0.002, 14, 0));
@@ -794,13 +869,13 @@ function buildTacker(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mo
   magwell(m);
   laserModule(m);
 
-  // Micro open reflex sight mounted cleanly atop the low brushed-silver carry handle (hides `irons`).
-  const dotLook = openReflex(m, [0, CARRY_TOP + 0.0045, -0.006], {
+  // Micro open reflex sight mounted cleanly atop the brushed-silver carry handle (hides `irons`).
+  const dotLook = openReflex(m, [0, CARRY_REAR_Y + 0.0010, -0.008], {
     name: 'dot',
     relief: 0.25,
     scale: 0.78,
     riser: 0.0035,
-    finish: TITANIUM,
+    finish: STEEL_DARK,
     accent: SILVER,
   });
 
@@ -810,35 +885,32 @@ function buildTacker(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mo
   // Shared ballistic riot shield on the off-arm (`tackerShield`).
   const shieldLook = buildRiotShield(m);
 
+  // Zero glows or screens on the bare gun: only bought optical/lamp mods (`tackerDot`, `tackerLam`, `tackerLight`).
   const model = new Model(m, kit.mats, {
     glows: {
-      sight: [0xffa83c, 4.6],
-      rear: [0xdff4ff, 3.0],
-      led: [0x5cd8ff, 3.6],
       lamLed: [0xff3328, 4.2],
       ...OPTIC_GLOWS,
       torch: TORCH,
     },
-    screens: { ammo: [128, 56] },
   });
 
   // Muzzle, ejection & laser sockets.
   model.socket('muzzle', [0, BORE, MUZZLE_BARREL]);
   model.socket('muzzleComp', [0, BORE, COMP_END]);
   model.socket('muzzleCan', [0, BORE, CAN_END]);
-  model.socket('eject', [REC_HW + 0.006, 0.049, -0.028]);
+  model.socket('eject', [REC_HW + 0.006, 0.047, -0.028]);
   model.socket('laser', [LAM_POS[0] + LAM_EMIT_LOCAL[0], LAM_POS[1] + LAM_EMIT_LOCAL[1], LAM_POS[2] + LAM_EMIT_LOCAL[2]]);
 
-  // Firing hand wrapping the raked pistol grip cleanly.
-  model.hand('gripR', [0.0175, -0.062, 0.059], [0, -0.97, 0.22], [-0.28, -0.22, -0.93]);
+  // Firing hand wrapping the contoured raked pistol grip cleanly.
+  model.hand('gripR', [0.0170, -0.056, 0.056], [0, -0.96, 0.27], [-0.28, -0.25, -0.92]);
   // Default off-hand pistol support (thumbs-forward wrap, matching slot-6 pistols & `hands.test.ts`).
-  model.pistolSupport('gripL', [-0.0275, -0.064, 0.055]);
+  model.pistolSupport('gripL', [-0.0265, -0.058, 0.053]);
   // Two-handed stocked support hand gripping the deployed fold-down vertical foregrip.
   model.foregrip('foregripL', [-0.014, -0.048, -0.006], 'foregrip');
-  // Magazine hand socket on the moving `mag` part (tracking GRIP_RAKE).
-  model.hand('magHold', [-0.013, -0.102, 0.021], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
-  // Under-carry-handle charging-handle grip socket (parented to `charge` so the hand pulls it straight back).
-  model.hand('chargeHold', [-0.018, 0.002, 0.002], [0, 0.72, -0.69], [0.92, -0.12, -0.37], 'charge');
+  // Magazine hand socket on the moving `mag` part (aligned to the rearward GRIP_RAKE).
+  model.hand('magHold', [-0.013, -0.096, 0.027], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
+  // Under-carry-handle hook charging-handle grip socket (parented directly to `charge` hook lever).
+  model.hand('chargeHold', [-0.015, 0.017, 0.006], [0, 0.72, -0.69], [0.92, -0.12, -0.37], 'charge');
   attachRiotShieldHand(model);
 
   return { model, dotLook, shieldLook };
@@ -861,7 +933,7 @@ function dressTacker(root: THREE.Object3D, mods: ReadonlySet<ModId> | null | und
 }
 
 // ---------------------------------------------------------------------------------------------
-// Animation Clip (zero roll/twist; empty reload pulls under-handle charger; 3 stock holds)
+// Animation Clip (zero roll/twist; empty reload pulls under-handle hook charger; 3 stock holds)
 // ---------------------------------------------------------------------------------------------
 function clip(a: Anim): void {
   const P = a.parts;
@@ -872,13 +944,6 @@ function clip(a: Anim): void {
   const twoHandedStock = hasStock && !hasAkimbo && !hasShield;
 
   pullTrigger(a, 0.036, 0.34);
-
-  // Dim iron sight glows when the micro reflex sight is fitted.
-  const irons = mods?.has('tackerDot') ? 0 : 1;
-  a.glow('sight', irons);
-  a.glow('rear', irons);
-  // Subtle pulse on the thin cold-cyan upper receiver inset line; dims when magazine is empty.
-  a.glow('led', a.mag > 0 ? 0.90 + 0.10 * Math.sin(a.time * 6) : 0.25);
 
   const t = a.sinceFire;
   const p = a.reload;
@@ -903,8 +968,8 @@ function clip(a: Anim): void {
   if (twoHandedStock) {
     const shoulder = 1 - a.aim;
     a.gunP.x -= shoulder * 0.006;
-    a.gunP.y += shoulder * 0.007;
-    a.gunP.z += shoulder * 0.036;
+    a.gunP.y += shoulder * 0.004;
+    a.gunP.z += shoulder * 0.034;
     a.gunR.y += shoulder * 0.020;
     a.left.base = 'foregripL';
     if (p < 0) a.left.shape(HANDS.foregrip, 1);
@@ -923,27 +988,27 @@ function clip(a: Anim): void {
     const h = a.left;
     h.fingerRate = 44;
     if (fromEmpty) {
-      // Empty reload: drop/swap grip mag, then reach up under the carry handle to pull the T-shaped charging handle.
+      // Empty reload: drop/swap grip mag along GRIP_RAKE, then reach inside carry handle to pull hook charger straight back.
       // Foley: out 0.05, in 0.48, charging handle rack 0.76.
       const out = seg(p, 0.05, 0.19);
       const inn = seg(p, 0.34, 0.48);
       const away = inQuad(out) * (1 - outCubic(inn));
-      mag.position.y -= away * 0.30;
-      mag.position.z += away * 0.064;
+      mag.position.y -= away * 0.29;
+      mag.position.z += away * 0.084;
       if (p > 0.21 && p < 0.32) mag.visible = false;
       const seat = p >= 0.48 ? thud(seg(p, 0.48, 0.59)) : 0;
 
-      // Under-carry-handle charging handle pull straight back & release (coupled with bolt).
+      // Under-carry-handle hook charging lever pull straight back & release (coupled with bolt).
       const rack = bump(p, 0.70, 0.87);
       P.charge!.position.z += rack * CHARGE_TRAVEL;
       P.bolt!.position.z += rack * BOLT_TRAVEL;
 
-      // Pitch up gently (zero roll/twist) so the grip magwell and under-carry-handle charger read unmistakably.
+      // Pitch up gently (zero roll/twist) so the grip magwell and under-carry-handle hook read unmistakably.
       const present = hold(p, 0.0, 0.12, 0.84, 0.96);
       const rackKick = bump(p, 0.72, 0.86);
       a.gunR.x += present * 0.20 + seat * 0.06 - rackKick * 0.05;
       a.gunP.x -= present * 0.032;
-      a.gunP.y += present * 0.055 + seat * 0.010;
+      a.gunP.y += present * 0.052 + seat * 0.010;
       a.gunP.z += present * 0.055 + rackKick * 0.015;
 
       h.to('pouchL', inOut(seg(p, 0.04, 0.18)));
@@ -954,20 +1019,20 @@ function clip(a: Anim): void {
       h.shape(HANDS.pinch, hold(p, 0.62, 0.70, 0.84, 0.90));
       if (twoHandedStock) h.shape(HANDS.foregrip, inOut(seg(p, 0.88, 0.98)));
     } else {
-      // Tactical reload (round left in chamber): swap magazine cleanly and skip the charging handle.
+      // Tactical reload (round left in chamber): swap magazine cleanly along GRIP_RAKE and skip the charging handle.
       // Foley: out 0.06, in 0.60.
       const out = seg(p, 0.06, 0.22);
       const inn = seg(p, 0.42, 0.60);
       const away = inQuad(out) * (1 - outCubic(inn));
-      mag.position.y -= away * 0.30;
-      mag.position.z += away * 0.064;
+      mag.position.y -= away * 0.29;
+      mag.position.z += away * 0.084;
       if (p > 0.24 && p < 0.39) mag.visible = false;
       const seat = p >= 0.60 ? thud(seg(p, 0.60, 0.74)) : 0;
 
       const present = hold(p, 0.0, 0.14, 0.76, 0.96);
       a.gunR.x += present * 0.22 + seat * 0.06;
       a.gunP.x -= present * 0.028;
-      a.gunP.y += present * 0.055 + seat * 0.010;
+      a.gunP.y += present * 0.052 + seat * 0.010;
       a.gunP.z += present * 0.050;
 
       h.to('pouchL', inOut(seg(p, 0.04, 0.20)));
@@ -986,9 +1051,9 @@ export function tackerDef(kit: Kit): ViewDef {
   return {
     id: 'tacker',
     model,
-    pos: [0.132, -0.142, -0.415],
+    pos: [0.130, -0.124, -0.402],
     rot: [0.02, 0.06, 0],
-    // ADS: glowing amber front post centred cleanly inside the rear notched ears atop the loop carry handle.
+    // ADS: low-profile raw front blade centred cleanly inside the rear notched ears atop the loop carry handle.
     sight: [0, SIGHT_Y, FRONT_SIGHT_Z],
     rear: [0, SIGHT_Y, REAR_SIGHT_Z],
     relief: 0.28,
@@ -1013,6 +1078,5 @@ export function tackerDef(kit: Kit): ViewDef {
     },
     dress: dressTacker,
     animate: clip,
-    readout: a => drawCount(a, 'ammo', 2, 5, '#5cd8ff'),
   };
 }
