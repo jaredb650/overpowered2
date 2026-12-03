@@ -9,6 +9,8 @@
  *              collapse: dropped, collapsing, collapsing on the move. twitch: still on the left, twitching on the right
  *              weight: dropped, headshot, SMG collapse, Judge, in profile. Add weight=0 for the bodies before the weight pass
  *              knock: knocked over alive and back up: a body check, a head hit that knocks it cold, a blast at 3 m
+ *              cavity: one body close up for the rifle round's temporary cavity (gore/cavitation.ts); __gore.shoot(weapon)
+ *              fires a precise round from the camera's side. slow=<x> runs the world x times slower (0.25: a quarter speed).
  *   arch       archetype to spawn, default husk. dummy=1 uses the capsule TestDummy instead.
  *   cam        x,y,z,tx,ty,tz camera override.
  *   q          render quality preset.
@@ -300,6 +302,13 @@ const scenarios: Record<string, Scenario> = {
     frame(s, f) {
       // A whole one in the air, put in place with nothing to throw it: the frame after, it is still whole. Then it drops.
       if (f === 2) s.gore.chunks.burstRibs(v(0, 1.25, 0), new THREE.Quaternion(), 1, v(0, 0, 1), ['ribsUL', 'ribsLL', 'ribsUR', 'ribsLR', 'sternum', 'spine'], 0, 0);
+    },
+  },
+  cavity: {
+    // Close on the chest, from a little to the side, so the light rakes across the swell.
+    camera: [0.42, 1.38, 0.62, 0.02, 1.3, 0],
+    setup(s) {
+      s.place(0, 0);
     },
   },
   idle: {
@@ -769,7 +778,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   render.camera.position.set(cam[0], cam[1], cam[2]);
   render.camera.lookAt(cam[3], cam[4], cam[5]);
 
-  const frameSeconds = scenario.dt ?? 1 / 60;
+  const frameSeconds = (scenario.dt ?? 1 / 60) * Math.max(0.01, Math.min(1, Number(params.get('slow') ?? 1) || 1));
   const tick = (draw = true): void => {
     ctx.time.tick(frameSeconds);
     scenario.frame?.(stage, stage.frame++);
@@ -848,6 +857,20 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     },
     step: (n: number) => {
       for (let i = 0; i < n; i++) tick();
+    },
+    /** A precise round of `source` from beside the camera into the first body's `bone` (the chest by default), as in the game. */
+    shoot: (source = 'harrow', boneOrName: number | keyof typeof B = B.chest, amount = 20): boolean => {
+      const c = stage.row[0];
+      if (!c) return false;
+      const bone = typeof boneOrName === 'string' ? B[boneOrName] : boneOrName;
+      c.root.updateMatrixWorld(true);
+      const from = render.camera.position.clone().add(v(-0.05, -0.04, 0.3));
+      const at = new THREE.Vector3().setFromMatrixPosition(c.bones[bone]!.matrixWorld).add(v(0, 0.02, 0));
+      const dir = at.sub(from).normalize();
+      const hit = gore.raycastCharacter(c, from, dir, 20, true);
+      if (!hit) return false;
+      gore.wound(c, { ...stage.damage(hit, dir, amount), source, surface: hit.surface }, 0.3);
+      return true;
     },
     sheet,
   };

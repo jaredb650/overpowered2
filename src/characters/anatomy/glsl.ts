@@ -7,6 +7,7 @@ import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
+import { CavitationTuning } from '../../gore/cavitation';
 
 /** Extra texels after the bone matrices. */
 export const EXTRA_PARAMS = 0;
@@ -50,6 +51,18 @@ export const BURN_POINT_LOCAL = 0.5;
 /** Metres a new plain burn point must be from where the fire caught and from the others, or it is the same place. */
 export const BURN_POINT_GAP = 0.28;
 export const EXTRA_TEXELS = EXTRA_BURN + 1 + BURN_POINTS;
+/**
+ * Temporary cavitation (gore/cavitation.ts): `CAV_PULSES` swells at once, two texels each. The first: the hit's bind-space
+ * point in xyz, and in w the swell's height now in metres (0: the slot is empty). The second: the round's path into the
+ * body in bind space, as long as the swell reaches along it, and in w the swell's width in metres. They lie after
+ * `EXTRA_TEXELS` on purpose: a pulse lives a fifth of a second, so a severed limb's copy and a corpse's snapshot (which
+ * copy `EXTRA_TEXELS`) never carry one along frozen.
+ */
+export const EXTRA_CAV = EXTRA_TEXELS;
+export const CAV_PULSES = 3;
+export const CAV_TEXELS = 2;
+/** Every extra texel a body uses, the swells included. */
+export const EXTRA_ALL = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -564,6 +577,38 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
       // What is left inside the edge (tongues, flaps) hangs.
       push.y -= 0.012 * smoothstep(-0.008, 0.02, inside) * give * (1.0 - far);
     }
+  }
+  return push;
+}
+`;
+
+/**
+ * Temporary cavitation, for the vertex stage of the skin and its backing (gore/cavitation.ts). Needs `WOUND_COMMON`. Gives
+ * the bind-space push for a vertex at `p` with normal `nrm`: out along the normal, a bell round the round's path, the far
+ * side swelling less and nothing past the path's reach. Adds the swell's slope to `tilt` (bind space, as the wound loop's
+ * tilt), so the light shows it. Plate (`plate` over 0.5) does not swell. A body with no pulse pays three texel reads.
+ */
+export const CAVITY_VERTEX = /* glsl */ `
+#define OP2_CAV ${EXTRA_CAV}
+vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
+  vec3 push = vec3(0.0);
+  for (int i = 0; i < ${CAV_PULSES}; i++) {
+    vec4 t0 = op2Extra(OP2_CAV + i * ${CAV_TEXELS});
+    if (t0.w == 0.0) continue;
+    vec4 t1 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 1);
+    float reach = max(length(t1.xyz), 1e-4);
+    vec3 axis = t1.xyz / reach;
+    vec3 d = p - t0.xyz;
+    float along = dot(d, axis);
+    vec3 off = d - axis * along;
+    float w2 = t1.w * t1.w;
+    float r2 = dot(off, off) / w2;
+    if (r2 > 9.0 || along > reach) continue;
+    float path = smoothstep(-t1.w, 0.0, along) * (1.0 - smoothstep(reach * 0.75, reach, along))
+      * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
+    float h = t0.w * exp(-r2) * path * (1.0 - step(0.5, plate));
+    push += nrm * h;
+    tilt += off * (2.0 * h / w2);
   }
   return push;
 }

@@ -186,6 +186,16 @@ export const DevFlags = {
     const n = Number(query?.get('insides') ?? NaN);
     return Number.isFinite(n) ? Math.max(0, Math.min(48, Math.round(n))) : 6;
   })(),
+  /**
+   * Temporary cavitation (gore/cavitation.ts; docs/notes/wounds.md "Temporary cavitation"): a fast rifle round swells the
+   * skin round its hole for a moment and lets it fall back with a small wobble. A multiplier on its strength: `?cavitation=0`
+   * turns it off, `?cavitation=2` doubles it to judge the look. 1 by default.
+   */
+  cavitation: (() => {
+    const raw = query?.get('cavitation');
+    const n = raw === null || raw === undefined ? 1 : Number(raw);
+    return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 1;
+  })(),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };

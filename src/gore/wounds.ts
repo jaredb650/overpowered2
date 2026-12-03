@@ -9,6 +9,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, SurfaceImpact, WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
+import { CavitationTuning, cavityOf, cavitySize } from './cavitation';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
@@ -80,6 +81,7 @@ const _from = new THREE.Vector3();
 const _jitter = new THREE.Vector3();
 const _skip = new Uint8Array(MAX_BONES);
 const _exitStart = new THREE.Vector3();
+const _cav = { height: 0, radius: 0 };
 
 const _hit: WoundHit = { kind: WoundKind.hole, bone: 0, point: _p, dir: _dir, radius: 0.02, depth: 0.05, ragged: 0 };
 
@@ -144,6 +146,7 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
 /** What can take a wound: a body, or a limb that has left one. */
 interface Flesh {
   wound(hit: WoundHit): void;
+  cavitate?: CharacterInstance['cavitate'];
   readonly bones: readonly THREE.Object3D[];
   readonly mesh?: THREE.SkinnedMesh;
   readonly lastWoundPromoted?: boolean;
@@ -253,11 +256,16 @@ export class WoundPlanner {
     return out.set(0, 0, -1);
   }
 
-  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact): void {
+  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact, cavity = 0): void {
     const limb = isArmBone(bone) || isLegBone(bone);
     const smallCap = bite.entry <= 0.013 && bite.exit <= 0.018 ? 0.052 * size : undefined;
     if (surface && surface.part !== -1) return;
     this.cut(on, bite.entry >= 0.03 ? WoundKind.crater : WoundKind.hole, bone, point, dir, bite.entry * size, bite.depth, Math.max(0.35, bite.ragged * 0.6), 0, smallCap, surface);
+    // The temporary cavity: flesh only, and not on the Gore setting that leaves bodies whole.
+    if (cavity > 0 && !machine && WoundTuning.level > 0 && CavitationTuning.strength > 0 && on.cavitate) {
+      cavitySize(cavity, size, _cav);
+      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size);
+    }
     const exit = limb ? bite.limbExit : bite.exit;
     if (exit <= 0) return;
     let exitSurface: SurfaceImpact | undefined;
@@ -421,7 +429,7 @@ export class WoundPlanner {
       if (!machine) this.strain(char, info, bone, d.amount * load, size);
     } else {
       const bite = BITES[d.source] ?? SMALL;
-      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface);
+      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, cavityOf(d.type, d.source));
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }
   }

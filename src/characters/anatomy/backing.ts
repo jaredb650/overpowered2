@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
-import { BURN_SHRINK_VERTEX, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
+import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
 
 /** The far wall shrinks with the skin of a burnt body (material.ts, the charred look), or it would stand out round it. */
 const SHRINKS = DevFlags.burnLook;
@@ -20,6 +20,8 @@ const SHRINKS = DevFlags.burnLook;
  * inside of a body and not as flat black (gore overhaul 2, stage 1; `?underskin=0` for the old).
  */
 const OPENS = DevFlags.underSkin;
+/** The far wall swells with the skin round a rifle round (gore/cavitation.ts), or the hole's rim would lift off it. */
+const CAVITY = DevFlags.cavitation > 0;
 
 const VERT_PARS = /* glsl */ `
 varying vec3 vBind;
@@ -33,7 +35,8 @@ const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
-${SHRINKS || OPENS ? 'attribute vec4 aMat;' : ''}
+${SHRINKS || OPENS || CAVITY ? 'attribute vec4 aMat;' : ''}
+${CAVITY ? CAVITY_VERTEX : ''}
 ${SHRINKS ? BURN_SHRINK_VERTEX : ''}
 ${OPENS ? `${OPEN_COMMON}\n${OPEN_PINCH_VERTEX}` : ''}
 `;
@@ -44,6 +47,7 @@ vRegion = op2Region();
 vec3 op2Push = vec3(0.0), op2Tilt = vec3(0.0);
 float op2Near = -1.0;
 ${WOUND_VERTEX_LOOP}
+${CAVITY ? 'op2Push += op2Cavity(position, normal, aMat.g, op2Tilt);' : ''}
 vWoundNear = op2Near;
 transformed += op2Push;
 ${SHRINKS ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}

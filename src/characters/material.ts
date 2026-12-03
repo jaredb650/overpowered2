@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
-import { BURN_SHRINK_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
+import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
 export { FIRE_REACH };
 
@@ -26,6 +26,8 @@ const CHAR_LOOK = DevFlags.burnLook;
 const OPENS = DevFlags.underSkin;
 /** Burnt away (gore overhaul 2, stage 3a; `?burnaway=0` for stage 3b's burn, DevFlags.burnAway): read once, as the page loads. */
 const BURN_AWAY = DevFlags.burnAway;
+/** Temporary cavitation (gore/cavitation.ts; `?cavitation=0` builds the skin without it): read once, as the page loads. */
+const CAVITY = DevFlags.cavitation > 0;
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -64,6 +66,7 @@ ${WEAR_VERTEX}
 ${CHAR_LOOK ? BURN_SHRINK_VERTEX : ''}
 ${WOUND_REGION}
 ${OPENS ? `${OPEN_COMMON}\n${OPEN_PINCH_VERTEX}` : ''}
+${CAVITY ? CAVITY_VERTEX : ''}
 #endif
 `;
 
@@ -73,6 +76,10 @@ const VERT_MAIN = /* glsl */ `
   vec3 op2Push = vec3(0.0), op2Tilt = vec3(0.0);
   float op2Near = -1.0;
   ${WOUND_VERTEX_LOOP}
+  ${CAVITY ? `#ifndef OP2_FAR
+  // A rifle round's swell (gore/cavitation.ts): near bodies only.
+  op2Push += op2Cavity(position, normal, aMat.g, op2Tilt);
+  #endif` : ''}
   vWoundNear = op2Near;
   vWoundTilt = op2Tilt;
   transformed += op2Push;

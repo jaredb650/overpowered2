@@ -413,6 +413,11 @@ export interface CharacterInstance {
   addWound(boneIndex: number, worldPoint: THREE.Vector3, radius: number): void;
   /** Damages the body itself. Near wounds merge into one bigger wound. Survives into ragdolls, corpses and limbs. */
   wound(hit: WoundHit): void;
+  /**
+   * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
+   * along the round's path `dir` (world), and falls back within a fifth of a second of world time. Cosmetic only.
+   */
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
   isFractured(boneIndex: number): boolean;

@@ -1,9 +1,10 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
-import type { CharacterInstance, SeveredLimb, TorsoTrauma, WoundHit } from '../core/contracts';
+import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
+import { CavitationTuning, cavityEnvelope } from '../gore/cavitation';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
@@ -126,7 +127,7 @@ function makeBones(a: ArchetypeData): THREE.Bone[] {
 function makeSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): { skeleton: THREE.Skeleton; extras: number } {
   const skeleton = new THREE.Skeleton(bones, inverses);
   const size = BONE_TEXTURE_SIZE;
-  if (bones.length * 4 + EXTRA_TEXELS > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
+  if (bones.length * 4 + EXTRA_ALL > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
   const data = new Float32Array(size * size * 4);
   data.set(skeleton.boneMatrices!);
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
@@ -785,6 +786,10 @@ export class Character implements CharacterInstance {
   readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
   /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
   private fullInside = true;
+  /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
+  private readonly cavAt = new Float64Array(CAV_PULSES);
+  private readonly cavHeight = new Float32Array(CAV_PULSES);
+  private cavLive = 0;
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -856,6 +861,7 @@ export class Character implements CharacterInstance {
     };
     // The fade runs where the draw happens, so it needs no per-frame update from whoever owns the body now.
     this.mesh.onBeforeRender = () => {
+      if (this.cavLive > 0) this.stepCavity();
       if (this.flash <= 0) return;
       const left = this.flash - (this.a.time.elapsed - this.flashAt) * FLASH_DECAY;
       const next = left > 0 ? left : 0;
@@ -981,6 +987,51 @@ export class Character implements CharacterInstance {
 
   get lastWoundPromoted(): boolean {
     return this.book.lastPromoted;
+  }
+
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number): void {
+    const bone = this.bones[boneIndex];
+    if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return;
+    // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
+    bone.updateWorldMatrix(true, false);
+    m.copy(bone.matrixWorld).invert();
+    if (DevFlags.preciseHits && surface?.part === -1) v.copy(surface.point);
+    else v.copy(point).applyMatrix4(m).add(this.a.bindPositions[boneIndex]!);
+    n.copy(dir).transformDirection(m).multiplyScalar(reach);
+    // A free slot, or the oldest.
+    let slot = 0;
+    for (let i = 0; i < CAV_PULSES; i++) {
+      if (this.cavHeight[i]! <= 0) { slot = i; break; }
+      if (this.cavAt[i]! < this.cavAt[slot]!) slot = i;
+    }
+    if (this.cavHeight[slot]! <= 0) this.cavLive++;
+    this.cavAt[slot] = this.a.time.elapsed;
+    this.cavHeight[slot] = height;
+    const o = this.extras + (EXTRA_CAV + slot * CAV_TEXELS) * 4;
+    const d = this.data;
+    d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = 0;
+    d[o + 4] = n.x; d[o + 5] = n.y; d[o + 6] = n.z; d[o + 7] = radius;
+  }
+
+  /** Each live swell's height now, on the world clock, while the body is drawn. A slot past its life is freed. */
+  private stepCavity(): void {
+    const now = this.a.time.elapsed;
+    const d = this.data;
+    for (let i = 0; i < CAV_PULSES; i++) {
+      const h = this.cavHeight[i]!;
+      if (h <= 0) continue;
+      const t = now - this.cavAt[i]!;
+      const o = this.extras + (EXTRA_CAV + i * CAV_TEXELS) * 4 + 3;
+      if (t >= CavitationTuning.life) {
+        this.cavHeight[i] = 0;
+        this.cavLive--;
+        d[o] = 0;
+      } else {
+        d[o] = h * cavityEnvelope(t);
+      }
+    }
+    // Uploaded with the next frame's bones, as the hit flash is: one upload a frame, never two.
+    this.skeletonDirty = true;
   }
 
   /**
@@ -1844,7 +1895,9 @@ export class Character implements CharacterInstance {
     this.mesh.castShadow = true;
     if (this.inside) this.showInside(FAR_LOD);
     this.a.bloodPool?.release(this);
-    this.data.fill(0, this.extras, this.extras + EXTRA_TEXELS * 4);
+    this.data.fill(0, this.extras, this.extras + EXTRA_ALL * 4);
+    this.cavHeight.fill(0);
+    this.cavLive = 0;
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
     this.restoreHeadgear();
