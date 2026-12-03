@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ModId } from '../core/gameplay';
+import { MOD_WARES } from '../contracts/shop/data';
+import { slotViewAngle } from '../ui/screens/catalogue';
+import { REMOTE_MODS } from './watch';
+import { WEAPONS } from './data';
+import { MODS, moddedDef } from './mods';
+import { Anim, type ViewDef } from './viewmodels/def';
+import { Kit } from './viewmodels/kit/kit';
+import type { VmMaterials } from './viewmodels/kit/materials';
+import { harrowDef } from './viewmodels/models/harrow';
+import { dressModel } from './viewmodels/rest';
+
+let def: ViewDef;
+
+function makeStubKit(): Kit {
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }),
+    }),
+  });
+  const material = new THREE.MeshStandardMaterial();
+  return new Kit({
+    hard: material,
+    glass: material,
+    decal: material,
+    decalRegions: new Proxy({}, { get: () => [0, 0, 1, 1] }),
+    glow(color: number, intensity: number) {
+      const glow = new THREE.MeshBasicMaterial({ color });
+      glow.color.multiplyScalar(intensity);
+      glow.userData.base = glow.color.clone();
+      return glow;
+    },
+  } as unknown as VmMaterials);
+}
+
+beforeAll(() => {
+  def = harrowDef(makeStubKit());
+});
+
+describe('Harrow 2.0 stats, mods, and wiring', () => {
+  it('keeps base Harrow stats and reload times unchanged', () => {
+    const h = WEAPONS.harrow;
+    expect(h.damage).toBe(60);
+    expect(h.magSize).toBe(24);
+    expect(h.interval).toBeCloseTo(60 / 600, 6);
+    expect(h.reloadTime).toBeCloseTo(1.35, 6);
+    expect(h.tacticalReload!.scale).toBeCloseTo(0.78, 6);
+    expect(h.reloadTime * h.tacticalReload!.scale).toBeCloseTo(1.053, 6);
+    expect(h.muzzle).toBe('carbine');
+  });
+
+  it('registers all four new mods in MODS, shop catalogue, SLOT_ANGLES, and REMOTE_MODS', () => {
+    const ids: ModId[] = ['harrowLong', 'harrowCan', 'harrowStock', 'harrowBolt'];
+    for (const id of ids) {
+      expect(MODS[id]).toBeDefined();
+      expect(MODS[id].weapon).toBe('harrow');
+      expect(MOD_WARES[id]).toBeDefined();
+      expect(REMOTE_MODS[id]).toBeDefined();
+    }
+    expect(slotViewAngle('stock')).toBeDefined();
+    expect(MODS.harrowLong.slot).toBe('barrel');
+    expect(MODS.harrowCan.slot).toBe('muzzle');
+    expect(MODS.harrowStock.slot).toBe('stock');
+    expect(MODS.harrowBolt.slot).toBe('trigger');
+  });
+
+  it('computes Harrow 2.0 mod stats and fire-rate stacks cleanly', () => {
+    const base = moddedDef('harrow', new Set());
+    const long = moddedDef('harrow', new Set<ModId>(['harrowLong']));
+    const can = moddedDef('harrow', new Set<ModId>(['harrowCan']));
+    const stock = moddedDef('harrow', new Set<ModId>(['harrowStock']));
+    const bolt = moddedDef('harrow', new Set<ModId>(['harrowBolt']));
+    const fastStack = moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowBrake', 'harrowBolt']));
+
+    // Long barrel: heavier hit, heavy armour class, 570 rpm, Awl penetration bonus.
+    expect(long.damage).toBeCloseTo(72, 3);
+    expect(60 / long.interval).toBeCloseTo(570, 1);
+    expect(long.armour).toBe('heavy');
+    expect(long.penetration).toBeGreaterThan(base.penetration);
+
+    // Suppressor: quiet suppressed flash + awl50_suppressed_shot at pitch 0.92.
+    expect(can.muzzle).toBe('suppressed');
+    expect(can.sounds[0].id).toBe('awl50_suppressed_shot');
+    expect(can.sounds[0].pitch).toBeCloseTo(0.92, 4);
+
+    // Folding stock: faster draw and ADS in exchange for slightly livelier kick/recoil, same damage/RPM.
+    expect(stock.drawTime).toBeLessThan(base.drawTime);
+    expect(stock.ads!.time).toBeLessThan(base.ads!.time);
+    expect(stock.kick).toBeGreaterThan(base.kick);
+    expect(stock.recoil).toBeGreaterThan(base.recoil);
+    expect(stock.damage).toBe(base.damage);
+    expect(stock.interval).toBe(base.interval);
+
+    // Tuned bolt: +15% RPM solo (690 rpm) and stacks cleanly with short + brake (~833 rpm).
+    expect(60 / bolt.interval).toBeCloseTo(690, 1);
+    expect(60 / fastStack.interval).toBeCloseTo(600 * 1.15 * 1.05 * 1.15, 1);
+  });
+
+  it('gives unsuppressed short barrel concussive FX without adding spread, and switches to suppressed on MP5SD', () => {
+    const base = moddedDef('harrow', new Set());
+    const short = moddedDef('harrow', new Set<ModId>(['harrowShort']));
+    const sd = moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowCan']));
+
+    expect(short.muzzle).toBe('carbineShort');
+    expect(short.fovPunch).toBeGreaterThan(base.fovPunch);
+    expect(short.shake).toBeGreaterThan(base.shake);
+    expect(short.spread).toBe(base.spread);
+
+    // Short + Suppressor (MP5SD): suppressed muzzle flash & audio, tamed recoil/punch.
+    expect(sd.muzzle).toBe('suppressed');
+    expect(sd.fovPunch).toBe(base.fovPunch);
+    expect(sd.shake).toBe(base.shake);
+  });
+});
+
+describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
+  it('builds finite geometry with all Spine v2 parts and sockets', () => {
+    let meshCount = 0;
+    def.model.root.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      meshCount++;
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count * 3; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    });
+    expect(meshCount).toBeGreaterThan(10);
+    for (const part of [
+      'barrelStd', 'barrelShort', 'shortNavy', 'shortSd', 'barrelLong',
+      'muzzleStd', 'brake', 'can', 'canRegular',
+      'stockStd', 'stockFold',
+      'magStd', 'magExt', 'magwell',
+      'boltStd', 'boltTuned', 'boltHardware', 'chargeStd', 'chargeTuned',
+    ]) {
+      expect(def.model.parts[part], `missing part ${part}`).toBeDefined();
+    }
+    for (const sock of ['muzzle', 'muzzleShort', 'muzzleLong', 'muzzleBrake', 'muzzleCan', 'gripR', 'gripL', 'magHold', 'chargeHold', 'chargeSlapReady', 'chargeSlapHit']) {
+      expect(def.model.sockets[sock], `missing socket ${sock}`).toBeDefined();
+    }
+  });
+
+  it('dresses every major Harrow 2.0 combo cleanly, including MP5SD and long+can', () => {
+    const isVis = (root: THREE.Object3D, name: string): boolean => {
+      const obj = root.getObjectByName(name);
+      if (!obj) return false;
+      for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
+        if (!p.visible) return false;
+      }
+      return true;
+    };
+
+    const clone = def.model.root.clone();
+
+    // Base
+    dressModel(clone, def, new Set());
+    expect(isVis(clone, 'barrelStd')).toBe(true);
+    expect(isVis(clone, 'muzzleStd')).toBe(true);
+    expect(isVis(clone, 'stockStd')).toBe(true);
+    expect(isVis(clone, 'boltStd')).toBe(true);
+    expect(isVis(clone, 'barrelShort')).toBe(false);
+    expect(isVis(clone, 'barrelLong')).toBe(false);
+    expect(isVis(clone, 'can')).toBe(false);
+
+    // Short barrel alone (MP5 Navy)
+    dressModel(clone, def, new Set<ModId>(['harrowShort']));
+    expect(isVis(clone, 'barrelShort')).toBe(true);
+    expect(isVis(clone, 'shortNavy')).toBe(true);
+    expect(isVis(clone, 'shortSd')).toBe(false);
+    expect(isVis(clone, 'barrelStd')).toBe(false);
+
+    // Short barrel + Suppressor (MP5SD!)
+    dressModel(clone, def, new Set<ModId>(['harrowShort', 'harrowCan']));
+    expect(isVis(clone, 'barrelShort')).toBe(true);
+    expect(isVis(clone, 'shortSd')).toBe(true);
+    expect(isVis(clone, 'shortNavy')).toBe(false);
+    expect(isVis(clone, 'canRegular')).toBe(false);
+    expect(isVis(clone, 'muzzleStd')).toBe(false);
+
+    // Long barrel + Suppressor + Folding Stock + Tuned Bolt
+    dressModel(clone, def, new Set<ModId>(['harrowLong', 'harrowCan', 'harrowStock', 'harrowBolt']));
+    expect(isVis(clone, 'barrelLong')).toBe(true);
+    expect(isVis(clone, 'canRegular')).toBe(true);
+    expect(isVis(clone, 'stockFold')).toBe(true);
+    expect(isVis(clone, 'stockStd')).toBe(false);
+    expect(isVis(clone, 'boltTuned')).toBe(true);
+    expect(isVis(clone, 'chargeTuned')).toBe(true);
+    expect(isVis(clone, 'boltHardware')).toBe(true);
+    expect(isVis(clone, 'boltStd')).toBe(false);
+    expect(isVis(clone, 'chargeStd')).toBe(false);
+  });
+
+  it('orders carry-handle optics before barrels in def.mods and dims front tritium under optics', () => {
+    const keys = Object.keys(def.mods ?? {});
+    for (const optic of ['reddot', 'harrowHolo', 'harrowAcog']) {
+      expect(keys.indexOf(optic)).toBeLessThan(keys.indexOf('harrowShort'));
+      expect(keys.indexOf(optic)).toBeLessThan(keys.indexOf('harrowLong'));
+    }
+
+    const glowFor = (mods: ModId[]): number => {
+      const a = new Anim();
+      a.parts = def.model.parts;
+      a.model = def.model;
+      a.mods = new Set(mods);
+      a.mag = a.magSize = 24;
+      def.model.resetParts();
+      let seen = -1;
+      a.glow = (name: string, v: number) => { if (name === 'sight') seen = v; };
+      def.animate(a);
+      return seen;
+    };
+    expect(glowFor([])).toBe(1);
+    expect(glowFor(['harrowShort'])).toBe(1);
+    expect(glowFor(['harrowLong'])).toBe(1);
+    expect(glowFor(['reddot'])).toBe(0);
+    expect(glowFor(['harrowHolo'])).toBe(0);
+    expect(glowFor(['harrowAcog'])).toBe(0);
+  });
+
+  it('runs MP5 HK-slap empty reload and clean tactical reload with strict zero roll and yaw', () => {
+    let maxLockPivot = 0;
+    let maxChargeBack = 0;
+    let maxMagDrop = 0;
+
+    for (let i = 0; i <= 100; i++) {
+      const p = i / 100;
+      const a = new Anim();
+      a.parts = def.model.parts;
+      a.model = def.model;
+      a.mods = new Set();
+      a.mag = 0;
+      a.magSize = 24;
+      a.reload = p;
+      a.reloadFromEmpty = true;
+      def.model.resetParts();
+      def.animate(a);
+
+      expect(a.gunR.z).toBe(0);
+      expect(a.gunR.y).toBe(0);
+      maxLockPivot = Math.max(maxLockPivot, Math.abs(def.model.parts.chargePivot.rotation.z));
+      maxChargeBack = Math.max(maxChargeBack, def.model.parts.charge.position.z);
+      maxMagDrop = Math.max(maxMagDrop, -def.model.parts.mag.position.y);
+    }
+    expect(maxLockPivot).toBeGreaterThan(0.5);
+    expect(maxChargeBack).toBeGreaterThan(0.05);
+    expect(maxMagDrop).toBeGreaterThan(0.25);
+
+    // Tactical reload: mag swaps, charging handle stays untouched, zero roll/yaw.
+    let tacMaxPivot = 0;
+    let tacMaxMagDrop = 0;
+    for (let i = 0; i <= 100; i++) {
+      const p = i / 100;
+      const a = new Anim();
+      a.parts = def.model.parts;
+      a.model = def.model;
+      a.mods = new Set();
+      a.mag = 12;
+      a.magSize = 24;
+      a.reload = p;
+      a.reloadFromEmpty = false;
+      def.model.resetParts();
+      def.animate(a);
+
+      expect(a.gunR.z).toBe(0);
+      expect(a.gunR.y).toBe(0);
+      tacMaxPivot = Math.max(tacMaxPivot, Math.abs(def.model.parts.chargePivot.rotation.z));
+      tacMaxMagDrop = Math.max(tacMaxMagDrop, -def.model.parts.mag.position.y);
+    }
+    expect(tacMaxPivot).toBe(0);
+    expect(tacMaxMagDrop).toBeGreaterThan(0.25);
+  });
+
+  it('adds concussive unsuppressed short-barrel recoil jolt with zero roll, and suppresses it with harrowCan', () => {
+    const sample = (mods: ModId[]) => {
+      const a = new Anim();
+      a.parts = def.model.parts;
+      a.model = def.model;
+      a.mods = new Set(mods);
+      a.mag = a.magSize = 24;
+      a.sinceFire = 0.01;
+      def.model.resetParts();
+      def.animate(a);
+      return { z: a.gunP.z, rx: a.gunR.x, ry: a.gunR.y, rz: a.gunR.z };
+    };
+    const base = sample([]);
+    const short = sample(['harrowShort']);
+    const sd = sample(['harrowShort', 'harrowCan']);
+
+    expect(short.z).toBeGreaterThan(base.z + 0.01);
+    expect(short.rx).toBeGreaterThan(base.rx + 0.01);
+    expect(short.ry).toBe(0);
+    expect(short.rz).toBe(0);
+    expect(sd.z).toBe(base.z);
+    expect(sd.rx).toBe(base.rx);
+  });
+});
