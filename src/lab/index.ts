@@ -330,6 +330,7 @@ export class Lab {
     if (open === this.opened) return;
     this.opened = open;
     this.panel.el.classList.toggle('open', open);
+    this.panel.hideTip();
     const { input } = this.ctx;
     if (open) {
       this.armed = true;

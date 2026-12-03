@@ -215,3 +215,13 @@ implants and slots too (`Defense.wavesUnlocked`, read by `implants()` in `src/co
 `contracts.wallet`, which is the Defense or the Crucible shop; a new Defense run clears it); Defense's other rules are untouched.
 Co-op: the shop and its locks are
 local to each player's own game (the cheat button works the same for a guest as for the host).
+
+## Hover box (cheat panel)
+
+Resting the mouse on any panel control (button, checkbox, slider) for 250 ms shows one shared box (`src/lab/tip.ts`, `LabTip`) with
+the control's full label, never cut off, and a plain-words line saying what it does. It follows the cursor, flips at screen edges,
+and hides on leave, click, scroll and when the panel closes (`LabPanel.hideTip()`). `button(parent, label, onClick, tip?)` takes the
+description; without one it looks up `FIXED_TIPS` by label (`src/lab/tips.ts`). Guns, mods, implants, brain chips, perks, call-ins
+and enemies build theirs from the game's own data (shop catalogue lines, `does`/`lore`, effect taglines), so a new entry gets a tip
+with no extra work. A control with no line still shows its full label. Fit/Remove and Mk buttons carry a `data-label` naming their row.
+Tests: `src/lab/tip.test.ts` (text, placement, every written line). Look-check script: `tools/scripts/cheat-tips.mjs`.
