@@ -164,6 +164,49 @@ describe('Harrow integrated sight', () => {
     expect(levels(1)).toBe(0);
   });
 
+  it('hides every barrel\'s front sight post and hood under it, keeps them for the other sights', () => {
+    const posts = { harrowShort: 'frontSightShort', harrowSd: 'frontSightSd', harrowLong: 'frontSightLong' } as const;
+    const clone = def.model.root.clone();
+    const vis = (n: string) => clone.getObjectByName(n)!.visible;
+    for (const barrel of [null, 'harrowShort', 'harrowSd', 'harrowLong'] as const) {
+      const post = barrel ? posts[barrel] : 'frontSightStd';
+      const base = barrel ? [barrel] : [];
+      dressModel(clone, def, new Set<ModId>([...base, 'harrowIsight']));
+      expect(vis(post)).toBe(false);
+      // Its clamp block stays with the barrel.
+      expect(vis(barrel ? ({ harrowShort: 'barrelShort', harrowSd: 'barrelSd', harrowLong: 'barrelLong' } as const)[barrel] : 'barrelStd')).toBe(true);
+      for (const other of [null, 'harrowAcog', 'reddot', 'harrowHolo'] as const) {
+        dressModel(clone, def, new Set<ModId>(other ? [...base, other] : base));
+        expect(vis(post)).toBe(true);
+      }
+    }
+  });
+
+  it('lets only the barrels glow with heat, never the cocking tube above them', () => {
+    def.model.root.updateMatrixWorld(true);
+    const p = new THREE.Vector3();
+    for (const barrel of ['barrelStd', 'barrelShort', 'barrelSd', 'barrelLong']) {
+      let hot = 0;
+      let tube = 0;
+      def.model.root.getObjectByName(barrel)!.traverse(o => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const pos = mesh.geometry.getAttribute('position');
+        const surf = mesh.geometry.getAttribute('aSurf');
+        if (!surf) return;
+        for (let i = 0; i < pos.count; i++) {
+          if (surf.getW(i) <= 0) continue;
+          hot++;
+          p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          // The cocking tube's axis runs at y 0.0725, radius 0.0108, back to the receiver (z -0.145).
+          if (Math.abs(p.y - 0.0725) < 0.006 && Math.abs(p.x) < 0.012 && p.z > -0.36) tube++;
+        }
+      });
+      expect(hot, barrel).toBeGreaterThan(0);
+      expect(tube, barrel).toBe(0);
+    }
+  });
+
   it('puts the front sight tritium out under it', () => {
     const a = new Anim();
     a.parts = def.model.parts;

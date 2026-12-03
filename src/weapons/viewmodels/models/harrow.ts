@@ -108,6 +108,9 @@ const LONG_CHARGE_SHIFT = -0.075;
 const NITRIDE: Finish = { color: 0x737b85, rough: 0.32, metal: 0.9, wear: 0.18, kind: Kind.brushed };
 const COMP_NITRIDE: Finish = { ...NITRIDE, color: 0x5d646d, rough: 0.36, wear: 0.08 };
 const BARREL_STEEL: Finish = { ...NITRIDE, color: 0x565d66, rough: 0.34, metal: 0.92, wear: 0.08, heat: 1 };
+// The forward cocking tube: the barrel's steel without the heat tag. On a roller-delayed gun no hot gas runs through it, so it
+// never glows with the barrel under sustained fire.
+const TUBE_STEEL: Finish = { ...BARREL_STEEL, heat: 0 };
 const WELD: Finish = { color: 0x8c95a0, rough: 0.44, metal: 0.88, wear: 0.04, kind: Kind.brushed };
 const STEEL_BRIGHT: Finish = { color: 0xa4acb6, rough: 0.25, metal: 0.96, wear: 0.04, kind: Kind.brushed };
 // Satin-bright, not mirror: at rough 0.11 it only reflected the dark surroundings and looked black in the port.
@@ -138,8 +141,12 @@ function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void
   m.tube(pts, t => r * (0.80 + 0.25 * Math.sin(t * pulses * Math.PI * 2)), { seg: 5, samples: pulses * 2 });
 }
 
-/** Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). */
-function frontSightAssembly(m: Mesher, z: number, withBarrelCollar = true): void {
+/**
+ * Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). The pedestal, hood, post
+ * and tritium dot are their own part (`sightPart`, one per barrel) so the integrated sight (`harrowIsight`) can hide them: they
+ * stand in its line of sight. The clamp block, web and tube sleeve stay, as the barrel's gas-block-looking collar.
+ */
+function frontSightAssembly(m: Mesher, z: number, sightPart: string, withBarrelCollar = true): void {
   m.at([0, 0, z], null, () => {
     // Heavy steel gas/clamp block uniting the barrel and the forward cocking tube.
     m.use(COMP_NITRIDE);
@@ -167,48 +174,53 @@ function frontSightAssembly(m: Mesher, z: number, withBarrelCollar = true): void
       hexX(m, 0.0086, (BORE + TUBE_Y) * 0.5 - 0.003, -0.0055, 1, 0.0022, STEEL_BRIGHT);
     });
 
-    // Stout sculpted front sight pedestal: tapered in BOTH side-view and front-view via `Solid`, rising tightly from the tube.
-    const pedBotY = TUBE_Y + 0.0095;
-    const pedTopY = SIGHT_Y - 0.0098;
-    const ringBot: V3[] = [
-      [-0.0082, pedBotY, -0.0115], [0.0082, pedBotY, -0.0115],
-      [0.0082, pedBotY, 0.0115], [-0.0082, pedBotY, 0.0115],
-    ];
-    const ringTop: V3[] = [
-      [-0.0056, pedTopY, -0.0076], [0.0056, pedTopY, -0.0076],
-      [0.0056, pedTopY, 0.0076], [-0.0056, pedTopY, 0.0076],
-    ];
-    // Build pedestal as faceted tapered tower (CCW seen from +Y for vertical band).
-    const s = new Solid();
-    s.face([ringBot[0]!, ringBot[1]!, ringTop[1]!, ringTop[0]!], [0, 0, -1]);
-    s.face([ringBot[1]!, ringBot[2]!, ringTop[2]!, ringTop[1]!], [1, 0, 0]);
-    s.face([ringBot[2]!, ringBot[3]!, ringTop[3]!, ringTop[2]!], [0, 0, 1]);
-    s.face([ringBot[3]!, ringBot[0]!, ringTop[0]!, ringTop[3]!], [-1, 0, 0]);
-    s.face([ringBot[0]!, ringBot[3]!, ringBot[2]!, ringBot[1]!], [0, -1, 0]);
-    s.face([ringTop[0]!, ringTop[1]!, ringTop[2]!, ringTop[3]!], [0, 1, 0]);
-    s.build(m, NITRIDE, 0.0010);
+    m.part(sightPart, [0, 0, 0], () => frontSightPost(m));
+  });
+}
 
-    // Subtle side lightening relief step on the sight tower flanks.
+/** The front sight's pedestal, hood, post and tritium dot (local to the sight's z). */
+function frontSightPost(m: Mesher): void {
+  // Stout sculpted front sight pedestal: tapered in BOTH side-view and front-view via `Solid`, rising tightly from the tube.
+  const pedBotY = TUBE_Y + 0.0095;
+  const pedTopY = SIGHT_Y - 0.0098;
+  const ringBot: V3[] = [
+    [-0.0082, pedBotY, -0.0115], [0.0082, pedBotY, -0.0115],
+    [0.0082, pedBotY, 0.0115], [-0.0082, pedBotY, 0.0115],
+  ];
+  const ringTop: V3[] = [
+    [-0.0056, pedTopY, -0.0076], [0.0056, pedTopY, -0.0076],
+    [0.0056, pedTopY, 0.0076], [-0.0056, pedTopY, 0.0076],
+  ];
+  // Build pedestal as faceted tapered tower (CCW seen from +Y for vertical band).
+  const s = new Solid();
+  s.face([ringBot[0]!, ringBot[1]!, ringTop[1]!, ringTop[0]!], [0, 0, -1]);
+  s.face([ringBot[1]!, ringBot[2]!, ringTop[2]!, ringTop[1]!], [1, 0, 0]);
+  s.face([ringBot[2]!, ringBot[3]!, ringTop[3]!, ringTop[2]!], [0, 0, 1]);
+  s.face([ringBot[3]!, ringBot[0]!, ringTop[0]!, ringTop[3]!], [-1, 0, 0]);
+  s.face([ringBot[0]!, ringBot[3]!, ringBot[2]!, ringBot[1]!], [0, -1, 0]);
+  s.face([ringTop[0]!, ringTop[1]!, ringTop[2]!, ringTop[3]!], [0, 1, 0]);
+  s.build(m, NITRIDE, 0.0010);
+
+  // Subtle side lightening relief step on the sight tower flanks.
+  m.use(COMP_NITRIDE);
+  m.mirror(() => {
+    m.at([0.0068, (pedBotY + pedTopY) * 0.5, 0], null, () => m.side(poly([
+      [0.0052, -0.008], [0.0038, 0.008], [-0.0038, 0.008], [-0.0052, -0.008],
+    ], 0.0008), 0.0012, { bevel: 0.0004 }));
+  });
+
+  // Circular hooded sight ring centered on SIGHT_Y.
+  m.at([0, SIGHT_Y, 0], null, () => {
+    m.use(NITRIDE);
+    m.pipe(0.0114, 0.0092, 0.0145, 28);
+    // Slight flanged collar at rear & front rims of the hood to catch light cleanly.
     m.use(COMP_NITRIDE);
-    m.mirror(() => {
-      m.at([0.0068, (pedBotY + pedTopY) * 0.5, 0], null, () => m.side(poly([
-        [0.0052, -0.008], [0.0038, 0.008], [-0.0038, 0.008], [-0.0052, -0.008],
-      ], 0.0008), 0.0012, { bevel: 0.0004 }));
-    });
-
-    // Circular hooded sight ring centered on SIGHT_Y.
-    m.at([0, SIGHT_Y, 0], null, () => {
-      m.use(NITRIDE);
-      m.pipe(0.0114, 0.0092, 0.0145, 28);
-      // Slight flanged collar at rear & front rims of the hood to catch light cleanly.
-      m.use(COMP_NITRIDE);
-      m.at([0, 0, 0.0066], null, () => m.pipe(0.0119, 0.0092, 0.0022, 28));
-      // Tapered vertical front sight post, tip right on SIGHT_Y (y = 0 local).
-      m.use(COMP_NITRIDE);
-      m.front(poly([[-0.0016, -0.0098], [0.0016, -0.0098], [0.0009, -0.0003], [-0.0009, -0.0003]], 0.0003), 0.0034, { bevel: 0.0003 });
-      // Tritium dot on the post's face (turns off under any carry-handle optic in `clip`).
-      m.glow('sight', () => m.at([0, -0.0012, 0.0018], null, () => m.cyl(0.00088, 0.0005, 10, 0)));
-    });
+    m.at([0, 0, 0.0066], null, () => m.pipe(0.0119, 0.0092, 0.0022, 28));
+    // Tapered vertical front sight post, tip right on SIGHT_Y (y = 0 local).
+    m.use(COMP_NITRIDE);
+    m.front(poly([[-0.0016, -0.0098], [0.0016, -0.0098], [0.0009, -0.0003], [-0.0009, -0.0003]], 0.0003), 0.0034, { bevel: 0.0003 });
+    // Tritium dot on the post's face (turns off under any carry-handle optic in `clip`).
+    m.glow('sight', () => m.at([0, -0.0012, 0.0018], null, () => m.cyl(0.00088, 0.0005, 10, 0)));
   });
 }
 
@@ -217,7 +229,7 @@ function cockingTube(m: Mesher, zFront: number, notchZ: number): void {
   const zRear = REC_FRONT - 0.002;
   const len = zRear - zFront;
   const zMid = (zFront + zRear) * 0.5;
-  m.use(BARREL_STEEL);
+  m.use(TUBE_STEEL);
   m.at([0, TUBE_Y, zMid], null, () => m.cyl(0.0108, len, 22));
 
   // Left-side longitudinal cocking channel: deep dark track framed by crisp chamfered steel rails.
@@ -1087,7 +1099,7 @@ function barrels(m: Mesher): void {
 
     // Forward G3 cocking tube + hooded ring front sight + stepped turned heavy barrel.
     cockingTube(m, FRONT_SIGHT_STD, CHARGE_REST_Z + CHARGE_TRAVEL);
-    frontSightAssembly(m, FRONT_SIGHT_STD);
+    frontSightAssembly(m, FRONT_SIGHT_STD, 'frontSightStd');
 
     // Turned multi-step barrel profile from front sight block (-0.436) to muzzle thread shoulder (TIP_AT = -0.562).
     m.use(BARREL_STEEL);
@@ -1123,7 +1135,7 @@ function barrels(m: Mesher): void {
       m.at([0, BORE, -0.382], null, () => m.cyl(0.0130, 0.028, 20));
 
       cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
-      frontSightAssembly(m, FRONT_SIGHT_SHORT);
+      frontSightAssembly(m, FRONT_SIGHT_SHORT, 'frontSightShort');
 
       // Chunky heavy stepped short barrel stub from gas block (-0.398) to muzzle shoulder (TIP_SHORT = -0.454).
       m.use(BARREL_STEEL);
@@ -1158,7 +1170,7 @@ function barrels(m: Mesher): void {
     m.at([0, 0.042, -0.366], null, () => m.pipe(0.0256, 0.0196, 0.014, 24));
 
     cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
-    frontSightAssembly(m, FRONT_SIGHT_SHORT, false);
+    frontSightAssembly(m, FRONT_SIGHT_SHORT, 'frontSightSd', false);
     // Heavy front sight bridge collar hugging the fat integral suppressor cleanly.
     m.use(COMP_NITRIDE);
     m.at([0, BORE, FRONT_SIGHT_SHORT], null, () => m.pipe(0.0226, 0.0195, 0.022, 24));
@@ -1233,7 +1245,7 @@ function barrels(m: Mesher): void {
     ], 0.002), 0.015, { bevel: 0.0014 }));
 
     cockingTube(m, FRONT_SIGHT_LONG, longNotchZ);
-    frontSightAssembly(m, FRONT_SIGHT_LONG);
+    frontSightAssembly(m, FRONT_SIGHT_LONG, 'frontSightLong');
 
     // Turned stepped precision long barrel + 6 flutes.
     m.use(BARREL_STEEL);
@@ -1566,10 +1578,13 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       harrowHolo: holo,
       harrowAcog: scope,
       // The integrated sight: it brings its own handle (the post with the hole) and stands where the rear sight stood, so the
-      // plain arch, the rail and the rear sight go. Aimed, its eyepiece frames the camera's 3x picture as the ACOG's does; the
-      // reticle disc sits on its plane inside the eyepiece.
+      // plain arch, the rail and the rear sight go, and so does every barrel's front sight post and hood (they stood in its line
+      // of sight; their clamp block stays). Aimed, its eyepiece frames the camera's 3x picture as the ACOG's does; the reticle
+      // disc sits on its plane inside the eyepiece.
       harrowIsight: {
-        part: 'isight', hides: ['handleArch', 'handleRail', 'rearSight'], rear: null,
+        part: 'isight',
+        hides: ['handleArch', 'handleRail', 'rearSight', 'frontSightStd', 'frontSightShort', 'frontSightSd', 'frontSightLong'],
+        rear: null,
         sight: [0, IS_Y, IS_RETICLE_Z], relief: IS_RELIEF + IS_EYE_END - IS_RETICLE_Z,
         eye: { socket: 'isightEye', radius: IS_EYE_R },
       },
