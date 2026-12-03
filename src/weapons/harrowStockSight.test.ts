@@ -19,6 +19,8 @@ import { HOLDOVER_ROWS, drawHoldoverReticle, holdoverReach } from './viewmodels/
 import { dressModel } from './viewmodels/rest';
 
 let def: ViewDef;
+/** The Kit's glass, kept apart from the hard surfaces so a sight-line test can see through it. */
+const glassMat = new THREE.MeshStandardMaterial();
 
 beforeAll(() => {
   vi.stubGlobal('document', {
@@ -26,7 +28,7 @@ beforeAll(() => {
   });
   const material = new THREE.MeshStandardMaterial();
   def = harrowDef(new Kit({
-    hard: material, glass: material, decal: material,
+    hard: material, glass: glassMat, decal: material,
     decalRegions: new Proxy({}, { get: () => [0, 0, 1, 1] }),
     glow(color: number) { const g = new THREE.MeshBasicMaterial({ color }); g.userData.base = g.color.clone(); return g; },
   } as unknown as VmMaterials));
@@ -87,11 +89,13 @@ describe('Harrow integrated sight', () => {
     expect(vis('isight')).toBe(true);
     expect(vis('handleRail')).toBe(false);
     expect(vis('rearSight')).toBe(false);
+    expect(vis('handleArch')).toBe(false);
     expect(vis('barrelLong')).toBe(true);
     dressModel(clone, def, new Set<ModId>(['harrowAcog']));
     expect(vis('isight')).toBe(false);
     expect(vis('handleRail')).toBe(true);
     expect(vis('rearSight')).toBe(true);
+    expect(vis('handleArch')).toBe(true);
 
     const look = def.mods!.harrowIsight!;
     expect(look.rear).toBeNull();
@@ -103,13 +107,61 @@ describe('Harrow integrated sight', () => {
     const z = (s: string) => new THREE.Vector3().setFromMatrixPosition(def.model.sockets[s]!.matrixWorld).z;
     const eye = (l: typeof look) => l.sight![2] + l.relief!;
     expect(look.eye!.radius / (eye(look) - z('isightEye'))).toBeCloseTo(acog.eye!.radius / (eye(acog) - z('acogEye')), 2);
-    // The glass sits at or behind the rear sight tower's end (z 0.108), so no part of it stands in the picture.
+    // The glass sits behind where the rear sight tower ended (z 0.108): the housing stands there now, and the picture is clear.
     expect(z('isightEye')).toBeGreaterThanOrEqual(0.108);
     // Its look comes before the barrels', so its sight wins over their iron-sight points.
     const keys = Object.keys(def.mods!);
     expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowShort'));
     expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowLong'));
     expect(keys.indexOf('harrowIsight')).toBeLessThan(keys.indexOf('harrowSd'));
+  });
+
+  it('looks forward through the window and the round hole in the handle\'s front post, clear past the objective', () => {
+    const clone = def.model.root.clone();
+    dressModel(clone, def, new Set<ModId>(['harrowIsight']));
+    expect(clone.getObjectByName('handleArch')!.visible).toBe(false);
+    clone.updateMatrixWorld(true);
+    const meshes: THREE.Object3D[] = [];
+    clone.traverseVisible(o => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.material !== glassMat && !(mesh.material instanceof THREE.MeshBasicMaterial)) meshes.push(mesh);
+    });
+    const look = def.mods!.harrowIsight!;
+    const y = look.sight![1];
+    const ray = new THREE.Raycaster();
+    // The axis and a ring 4 mm out from it, from just ahead of the housing's front face to well past the post.
+    const offs: [number, number][] = [[0, 0]];
+    for (let i = 0; i < 8; i++) offs.push([Math.cos((i / 8) * Math.PI * 2) * 0.004, Math.sin((i / 8) * Math.PI * 2) * 0.004]);
+    for (const [dx, dy] of offs) {
+      ray.set(new THREE.Vector3(dx, y + dy, 0.031), new THREE.Vector3(0, 0, -1));
+      ray.far = 0.2;
+      expect(ray.intersectObjects(meshes, false).map(h => h.point.z.toFixed(3))).toEqual([]);
+    }
+    // And the plain handle's post, fitted without it, is solid there.
+    const plain = def.model.root.clone();
+    dressModel(plain, def, new Set<ModId>());
+    plain.updateMatrixWorld(true);
+    ray.set(new THREE.Vector3(0, y, 0.031), new THREE.Vector3(0, 0, -1));
+    ray.far = 0.2;
+    expect(ray.intersectObject(plain.getObjectByName('handleArch')!, true).length).toBeGreaterThan(0);
+  });
+
+  it('darkens its glint window once the sight is up (glows are not masked inside the eyepiece\'s circle)', () => {
+    const levels = (aim: number) => {
+      const a = new Anim();
+      a.parts = def.model.parts;
+      a.model = def.model;
+      a.mods = new Set<ModId>(['harrowIsight']);
+      a.mag = a.magSize = 24;
+      a.aim = aim;
+      def.model.resetParts();
+      let seen = -1;
+      a.glow = (name: string, v: number) => { if (name === 'isightGlint') seen = v; };
+      def.animate(a);
+      return seen;
+    };
+    expect(levels(0)).toBe(1);
+    expect(levels(1)).toBe(0);
   });
 
   it('puts the front sight tritium out under it', () => {

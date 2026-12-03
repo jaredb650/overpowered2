@@ -291,7 +291,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   harrowIsight: {
     price: 800, wave: 4,
-    lore: 'A three-power sight machined into the Harrow\'s carry handle and sealed at both ends. It cannot be knocked off zero, unscrewed or left on a bench, which the Office counts as three improvements on the contractor.',
+    lore: 'A three-power sight built into the back of the Harrow\'s carry handle, looking out through a hole drilled in the front post. It cannot be knocked off zero, unscrewed or left on a bench, which the Office counts as three improvements on the contractor.',
   },
   // Extended magazines and the Gimlet's short barrel (weapons/mods.ts): a mag slot and a barrel slot, beside the optic and the round.
   // The SMG's three cheap ones (weapons/mods.ts): the starter is kitted out in the first breaks. Mag and tape stack.

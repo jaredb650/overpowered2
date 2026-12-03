@@ -137,7 +137,9 @@ export class Mesher {
   }
 
   private syncMatrix(): void {
-    this.nm.setFromMatrix4(this.m);
+    // The inverse transpose, so normals stay true under a shear (`sheared`); the same as the matrix itself for rotations, mirrors
+    // and uniform scales once normalised.
+    this.nm.getNormalMatrix(this.m);
     this.flip = this.m.determinant() < 0;
   }
 
@@ -175,6 +177,19 @@ export class Mesher {
   scaled(s: number, fn: () => void): void {
     const saved = this.m.clone();
     this.m.multiply(_mat.makeScale(s, s, s));
+    this.syncMatrix();
+    fn();
+    this.m.copy(saved);
+    this.syncMatrix();
+  }
+
+  /**
+   * Shears around the current origin: Z moves by `zPerY` times Y, X and Y stay. A prism extruded along Z inside it leans like a
+   * slanted post while its bore still runs straight along Z (the Harrow's see-through handle post).
+   */
+  sheared(zPerY: number, fn: () => void): void {
+    const saved = this.m.clone();
+    this.m.multiply(_mat.set(1, 0, 0, 0, 0, 1, 0, 0, 0, zPerY, 1, 0, 0, 0, 0, 1));
     this.syncMatrix();
     fn();
     this.m.copy(saved);

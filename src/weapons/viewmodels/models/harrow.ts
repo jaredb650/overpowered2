@@ -18,7 +18,7 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher, type V3 } from '../kit/mesher';
-import { curve, ngon, poly, rect, slot, type V2 } from '../kit/shapes';
+import { circle, curve, ngon, poly, rect, slot, type V2 } from '../kit/shapes';
 import { Solid } from '../kit/solid';
 import { hexX, knurl, rail, rivet, screwX, serrations } from '../kit/details';
 import { hold, inOut, inQuad, outCubic, outQuart, seg, thud } from '../curves';
@@ -69,18 +69,31 @@ const MUZZLE_SHORT = TIP_SHORT - PRONG_LEN;
 const MUZZLE_LONG = TIP_LONG - PRONG_LEN;
 
 const OPTIC_AT: V3 = [0, 0.1155, -0.022];
-// The integrated sight (`harrowIsight`): its axis over the handle, the eyepiece's rubber rear face, glass and clear radius, the
-// reticle's plane just ahead of the glass, and the eye relief behind the rubber. The glass sits behind the rear sight tower
-// (which ends at z 0.108), so no part of the tower stands inside the picture. The clear circle subtends the ACOG's angle
-// (radius over the eye's distance to the glass = 0.25), so it frames the same share of the screen.
-const IS_Y = 0.1315;
-const IS_EYE_END = 0.120;
-const IS_EYE_BACK = 0.108;
-const IS_EYE_R = 0.0175;
-const IS_RETICLE_Z = 0.100;
+// The integrated sight (`harrowIsight`): a compact 3x scope in a housing at the handle's back, looking forward through a round hole
+// in the handle's front post. Its axis (`IS_Y`) runs at the height of the handle's window, so the line of sight crosses the open
+// window and the post's hole. The eyepiece's rubber rear face, glass and clear radius, the reticle's plane just ahead of the glass,
+// and the eye relief behind the rubber. The clear circle subtends the ACOG's angle (radius over the eye's distance to the glass =
+// 0.25), so it frames the same share of the screen.
+const IS_Y = 0.096;
+const IS_EYE_END = 0.1245;
+const IS_EYE_BACK = 0.1170;
+const IS_EYE_R = 0.0135;
+const IS_RETICLE_Z = 0.1125;
+/** The housing's front face, and the radius of the objective and of the hole in the handle's front post. */
+const IS_FRONT = 0.034;
+const IS_HOLE_R = 0.0062;
 const IS_RELIEF = IS_EYE_R / 0.25 - (IS_EYE_END - IS_EYE_BACK);
 /** The reticle disc's radius: the clear circle carried back to the reticle's plane, so its edge meets the eyepiece's. */
 const IS_RETICLE_R = (IS_EYE_R * (IS_RELIEF + IS_EYE_END - IS_RETICLE_Z)) / (IS_RELIEF + IS_EYE_END - IS_EYE_BACK);
+// The carry handle's arch (side view, z/y) and the lean of its front post (z gained per y up), shared by the plain handle and the
+// integrated sight's handle with the hole in its post.
+const ARCH_FRONT_LO: V2 = [-0.130, REC_DECK_Y + 0.002];
+const ARCH_FRONT_HI: V2 = [-0.112, 0.1145];
+const WIN_FRONT_LO: V2 = [-0.105, 0.0835];
+const WIN_FRONT_HI: V2 = [-0.095, 0.1045];
+/** The post's outer and window faces at height `y`. */
+const postOuterZ = (y: number): number => ARCH_FRONT_LO[0] + ((y - ARCH_FRONT_LO[1]) * (ARCH_FRONT_HI[0] - ARCH_FRONT_LO[0])) / (ARCH_FRONT_HI[1] - ARCH_FRONT_LO[1]);
+const postInnerZ = (y: number): number => WIN_FRONT_LO[0] + ((y - WIN_FRONT_LO[1]) * (WIN_FRONT_HI[0] - WIN_FRONT_LO[0])) / (WIN_FRONT_HI[1] - WIN_FRONT_LO[1]);
 const MAG_Z = -0.086;
 
 const CHARGE_REST_Z = -0.290;
@@ -114,6 +127,10 @@ const SD_DARK: Finish = { color: 0x0e0f11, rough: 0.74, metal: 0.04, wear: 0 };
 // The polymer stock (`harrowPoly`): matte black moulding with a slight sheen, on a dark-grey metal adapter block.
 const POLY_STOCK: Finish = { color: 0x18191c, rough: 0.5, metal: 0.04, wear: 0 };
 const POLY_ADAPTER: Finish = { color: 0x41464d, rough: 0.46, metal: 0.72, wear: 0.05 };
+// The integrated sight (`harrowIsight`): matte black polymer housing, a blue-tinted objective, a dark red window.
+const IS_HOUSING: Finish = { color: 0x1b1c1f, rough: 0.58, metal: 0.04, wear: 0 };
+const IS_LENS_BLUE: Finish = { color: 0x1f4a78, rough: 0.1, metal: 0.55, wear: 0 };
+const IS_LENS_RED: Finish = { color: 0x40100a, rough: 0.12, metal: 0.35, wear: 0 };
 
 /** Stitched TIG/MIG weld bead along a 3D path, giving the stamped receiver its industrial Spine v2 seams. */
 function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void {
@@ -473,15 +490,18 @@ function carryHandle(m: Mesher): void {
   });
 
   // Slimmed, sleek one-window carry handle arch: angled front strut, top bridge (`y = 0.1145`), angled rear strut.
-  const arch = poly([
-    [-0.130, REC_DECK_Y + 0.002], [-0.112, 0.1145, 0.004], [0.064, 0.1145, 0.003],
-    [0.064, 0.094], [0.058, REC_DECK_Y + 0.002],
-  ], 0.0018);
-  const windowHole = poly([
-    [-0.105, 0.0835, 0.003], [-0.095, 0.1045, 0.003], [0.042, 0.1045, 0.003], [0.049, 0.0835, 0.003],
-  ], 0.002);
-  m.use(NITRIDE);
-  m.side(arch, 0.023, { bevel: 0.0013, holes: [windowHole] });
+  // Its own part (`handleArch`): the integrated sight (`harrowIsight`) brings the same arch with a hole through its front post.
+  m.part('handleArch', [0, 0, 0], () => {
+    const arch = poly([
+      ARCH_FRONT_LO, [ARCH_FRONT_HI[0], ARCH_FRONT_HI[1], 0.004], [0.064, 0.1145, 0.003],
+      [0.064, 0.094], [0.058, REC_DECK_Y + 0.002],
+    ], 0.0018);
+    const windowHole = poly([
+      [WIN_FRONT_LO[0], WIN_FRONT_LO[1], 0.003], [WIN_FRONT_HI[0], WIN_FRONT_HI[1], 0.003], [0.042, 0.1045, 0.003], [0.049, 0.0835, 0.003],
+    ], 0.002);
+    m.use(NITRIDE);
+    m.side(arch, 0.023, { bevel: 0.0013, holes: [windowHole] });
+  });
 
   // Milled U-channel optic trench along the carry-handle top: twin stepped raised rail lips framing the dark channel floor (`y = 0.1132`).
   // Its own part (`handleRail`): the integrated sight (`harrowIsight`) is the handle's top instead.
@@ -502,76 +522,77 @@ function carryHandle(m: Mesher): void {
     }
   });
 
-  // Sculpted trapezoidal rear sight tower (`z = +0.056..+0.108`), solid-backed with clean side & rear window for the
-  // horizontal double-knurled elevation drum (`spine-v2-rear.png` & `spine-v2-handle-closeup.png`) — ZERO open hollow pole in ADS!
-  const y0 = REC_DECK_Y + 0.002;
-  const yWin0 = 0.094;
-  const yWin1 = 0.1075;
-  const yDeck = 0.1145;
-
-  // Lower solid tapered base block below the elevation drum window (`y0..yWin0`).
-  const baseLo: V3[] = [
-    [-0.0148, y0, 0.056], [0.0148, y0, 0.056], [0.0148, y0, 0.108], [-0.0148, y0, 0.108],
-  ];
-  const baseHi: V3[] = [
-    [-0.0132, yWin0, 0.060], [0.0132, yWin0, 0.060], [0.0132, yWin0, 0.103], [-0.0132, yWin0, 0.103],
-  ];
-  const sBase = new Solid();
-  sBase.face([baseLo[0]!, baseLo[1]!, baseHi[1]!, baseHi[0]!], [0, 0, -1]);
-  sBase.face([baseLo[1]!, baseLo[2]!, baseHi[2]!, baseHi[1]!], [1, 0, 0]);
-  sBase.face([baseLo[2]!, baseLo[3]!, baseHi[3]!, baseHi[2]!], [0, 0, 1]);
-  sBase.face([baseLo[3]!, baseLo[0]!, baseHi[0]!, baseHi[3]!], [-1, 0, 0]);
-  sBase.face([baseLo[0]!, baseLo[3]!, baseLo[2]!, baseLo[1]!], [0, -1, 0]);
-  sBase.face([baseHi[0]!, baseHi[1]!, baseHi[2]!, baseHi[3]!], [0, 1, 0]);
-  sBase.build(m, NITRIDE, 0.0010);
-
-  // Front & rear tapered pillars flanking the elevation drum window (`yWin0..yDeck`), leaving a crisp horizontal window
-  // on both sides AND a narrow centered horizontal drum-sighting slot on the back face!
-  const buildPillar = (zF0: number, zR0: number, zF1: number, zR1: number) => {
-    const pLo: V3[] = [[-0.0132, yWin0, zF0], [0.0132, yWin0, zF0], [0.0132, yWin0, zR0], [-0.0132, yWin0, zR0]];
-    const pHi: V3[] = [[-0.0114, yDeck, zF1], [0.0114, yDeck, zF1], [0.0114, yDeck, zR1], [-0.0114, yDeck, zR1]];
-    const s = new Solid();
-    s.face([pLo[0]!, pLo[1]!, pHi[1]!, pHi[0]!], [0, 0, -1]);
-    s.face([pLo[1]!, pLo[2]!, pHi[2]!, pHi[1]!], [1, 0, 0]);
-    s.face([pLo[2]!, pLo[3]!, pHi[3]!, pHi[2]!], [0, 0, 1]);
-    s.face([pLo[3]!, pLo[0]!, pHi[0]!, pHi[3]!], [-1, 0, 0]);
-    s.face([pLo[0]!, pLo[3]!, pLo[2]!, pLo[1]!], [0, -1, 0]);
-    s.face([pHi[0]!, pHi[1]!, pHi[2]!, pHi[3]!], [0, 1, 0]);
-    s.build(m, NITRIDE, 0.0009);
-  };
-  // Front pillar (joins smoothly to carry handle rear arch).
-  buildPillar(0.060, 0.072, 0.062, 0.073);
-  // Solid rear corner buttresses flanking the rear drum slot (so back view is armored & clean!).
-  m.mirror(() => {
-    const cLo: V3[] = [[0.0068, yWin0, 0.092], [0.0132, yWin0, 0.092], [0.0132, yWin0, 0.103], [0.0068, yWin0, 0.103]];
-    const cHi: V3[] = [[0.0060, yDeck, 0.091], [0.0114, yDeck, 0.091], [0.0114, yDeck, 0.099], [0.0060, yDeck, 0.099]];
-    const s = new Solid();
-    s.face([cLo[0]!, cLo[1]!, cHi[1]!, cHi[0]!], [0, 0, -1]);
-    s.face([cLo[1]!, cLo[2]!, cHi[2]!, cHi[1]!], [1, 0, 0]);
-    s.face([cLo[2]!, cLo[3]!, cHi[3]!, cHi[2]!], [0, 0, 1]);
-    s.face([cLo[3]!, cLo[0]!, cHi[0]!, cHi[3]!], [-1, 0, 0]);
-    s.face([cLo[0]!, cLo[3]!, cLo[2]!, cLo[1]!], [0, -1, 0]);
-    s.face([cHi[0]!, cHi[1]!, cHi[2]!, cHi[3]!], [0, 1, 0]);
-    s.build(m, NITRIDE, 0.0007);
-  });
-
-  // Solid upper bridge deck separating the elevation drum window from the rear peep sight (`yWin1..yDeck`).
-  m.use(COMP_NITRIDE);
-  m.at([0, (yWin1 + yDeck) * 0.5, 0.083], null, () => m.box(0.0226, yDeck - yWin1 + 0.001, 0.032, 0.0008));
-
-  // Double-tier horizontal knurled elevation wheel tucked inside the cutout window (`spine-v2-handle-closeup.png`).
-  m.at([0, (yWin0 + yWin1) * 0.5 + 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
-    knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
-  });
-  m.at([0, (yWin0 + yWin1) * 0.5 - 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
-    knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
-  });
-  m.use(STEEL_BRIGHT);
-  m.at([0, (yWin0 + yWin1) * 0.5, 0.083], [Math.PI / 2, 0, 0], () => m.cyl(0.0102, 0.0014, 18, 0.0003));
-
-  // Contoured protective rear sight ears (`yDeck..0.1315`) framing the circular peep aperture. The ears, drums and peep are their
-  // own part (`rearSight`): the integrated sight's eyepiece sits where they stand.
+  // The whole rear sight is its own part (`rearSight`): the tower, its drums, the ears and the peep. The integrated sight's housing
+  // stands where it stands.
   m.part('rearSight', [0, 0, 0], () => {
+    // Sculpted trapezoidal rear sight tower (`z = +0.056..+0.108`), solid-backed with clean side & rear window for the
+    // horizontal double-knurled elevation drum (`spine-v2-rear.png` & `spine-v2-handle-closeup.png`) — ZERO open hollow pole in ADS!
+    const y0 = REC_DECK_Y + 0.002;
+    const yWin0 = 0.094;
+    const yWin1 = 0.1075;
+    const yDeck = 0.1145;
+
+    // Lower solid tapered base block below the elevation drum window (`y0..yWin0`).
+    const baseLo: V3[] = [
+      [-0.0148, y0, 0.056], [0.0148, y0, 0.056], [0.0148, y0, 0.108], [-0.0148, y0, 0.108],
+    ];
+    const baseHi: V3[] = [
+      [-0.0132, yWin0, 0.060], [0.0132, yWin0, 0.060], [0.0132, yWin0, 0.103], [-0.0132, yWin0, 0.103],
+    ];
+    const sBase = new Solid();
+    sBase.face([baseLo[0]!, baseLo[1]!, baseHi[1]!, baseHi[0]!], [0, 0, -1]);
+    sBase.face([baseLo[1]!, baseLo[2]!, baseHi[2]!, baseHi[1]!], [1, 0, 0]);
+    sBase.face([baseLo[2]!, baseLo[3]!, baseHi[3]!, baseHi[2]!], [0, 0, 1]);
+    sBase.face([baseLo[3]!, baseLo[0]!, baseHi[0]!, baseHi[3]!], [-1, 0, 0]);
+    sBase.face([baseLo[0]!, baseLo[3]!, baseLo[2]!, baseLo[1]!], [0, -1, 0]);
+    sBase.face([baseHi[0]!, baseHi[1]!, baseHi[2]!, baseHi[3]!], [0, 1, 0]);
+    sBase.build(m, NITRIDE, 0.0010);
+
+    // Front & rear tapered pillars flanking the elevation drum window (`yWin0..yDeck`), leaving a crisp horizontal window
+    // on both sides AND a narrow centered horizontal drum-sighting slot on the back face!
+    const buildPillar = (zF0: number, zR0: number, zF1: number, zR1: number) => {
+      const pLo: V3[] = [[-0.0132, yWin0, zF0], [0.0132, yWin0, zF0], [0.0132, yWin0, zR0], [-0.0132, yWin0, zR0]];
+      const pHi: V3[] = [[-0.0114, yDeck, zF1], [0.0114, yDeck, zF1], [0.0114, yDeck, zR1], [-0.0114, yDeck, zR1]];
+      const s = new Solid();
+      s.face([pLo[0]!, pLo[1]!, pHi[1]!, pHi[0]!], [0, 0, -1]);
+      s.face([pLo[1]!, pLo[2]!, pHi[2]!, pHi[1]!], [1, 0, 0]);
+      s.face([pLo[2]!, pLo[3]!, pHi[3]!, pHi[2]!], [0, 0, 1]);
+      s.face([pLo[3]!, pLo[0]!, pHi[0]!, pHi[3]!], [-1, 0, 0]);
+      s.face([pLo[0]!, pLo[3]!, pLo[2]!, pLo[1]!], [0, -1, 0]);
+      s.face([pHi[0]!, pHi[1]!, pHi[2]!, pHi[3]!], [0, 1, 0]);
+      s.build(m, NITRIDE, 0.0009);
+    };
+    // Front pillar (joins smoothly to carry handle rear arch).
+    buildPillar(0.060, 0.072, 0.062, 0.073);
+    // Solid rear corner buttresses flanking the rear drum slot (so back view is armored & clean!).
+    m.mirror(() => {
+      const cLo: V3[] = [[0.0068, yWin0, 0.092], [0.0132, yWin0, 0.092], [0.0132, yWin0, 0.103], [0.0068, yWin0, 0.103]];
+      const cHi: V3[] = [[0.0060, yDeck, 0.091], [0.0114, yDeck, 0.091], [0.0114, yDeck, 0.099], [0.0060, yDeck, 0.099]];
+      const s = new Solid();
+      s.face([cLo[0]!, cLo[1]!, cHi[1]!, cHi[0]!], [0, 0, -1]);
+      s.face([cLo[1]!, cLo[2]!, cHi[2]!, cHi[1]!], [1, 0, 0]);
+      s.face([cLo[2]!, cLo[3]!, cHi[3]!, cHi[2]!], [0, 0, 1]);
+      s.face([cLo[3]!, cLo[0]!, cHi[0]!, cHi[3]!], [-1, 0, 0]);
+      s.face([cLo[0]!, cLo[3]!, cLo[2]!, cLo[1]!], [0, -1, 0]);
+      s.face([cHi[0]!, cHi[1]!, cHi[2]!, cHi[3]!], [0, 1, 0]);
+      s.build(m, NITRIDE, 0.0007);
+    });
+
+    // Solid upper bridge deck separating the elevation drum window from the rear peep sight (`yWin1..yDeck`).
+    m.use(COMP_NITRIDE);
+    m.at([0, (yWin1 + yDeck) * 0.5, 0.083], null, () => m.box(0.0226, yDeck - yWin1 + 0.001, 0.032, 0.0008));
+
+    // Double-tier horizontal knurled elevation wheel tucked inside the cutout window (`spine-v2-handle-closeup.png`).
+    m.at([0, (yWin0 + yWin1) * 0.5 + 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
+      knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+    });
+    m.at([0, (yWin0 + yWin1) * 0.5 - 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
+      knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+    });
+    m.use(STEEL_BRIGHT);
+    m.at([0, (yWin0 + yWin1) * 0.5, 0.083], [Math.PI / 2, 0, 0], () => m.cyl(0.0102, 0.0014, 18, 0.0003));
+
+    // Contoured protective rear sight ears (`yDeck..0.1315`) framing the circular peep aperture.
     const earSide = poly([
       [0.066, yDeck - 0.001], [0.070, 0.1312, 0.0024], [0.095, 0.1312, 0.0024], [0.099, yDeck - 0.001],
     ], 0.0012);
@@ -790,74 +811,105 @@ function polymerStock(m: Mesher): void {
 }
 
 /**
- * The integrated sight (`harrowIsight`, part `isight`): the carry handle's top made a sealed 3x sight housing. A flat-sided fat
- * tube runs the length of the handle, grown out of it by a tapered skirt, with a flared objective shroud and lens at the front and
- * a shrouded eyepiece with a rubber cup at the back, over the rear sight tower. The handle's optic rail and its rear sight's
- * ears and peep are hidden while it is fitted: it is the sight. The reticle (`reticle.ts`) and the eyepiece's dark rim are
- * added after the Model is made (`isightLens`). Aimed, the gun behind the eyepiece's circle is masked (VmUniforms.uScope).
+ * The integrated sight (`harrowIsight`, part `isight`): a compact 3x scope housed at the carry handle's back, seen through a
+ * round hole in the handle's front post (owner's references `harrow-stock-sight/ref/sight-ref-*.png`). The handle is the plain
+ * arch with its front post cut and a slanted boss with the hole put in the cut (its bore runs straight along the line of sight);
+ * at the back a chunky black polymer housing stands over the receiver, the handle's top bar running forward out of its front
+ * face. Its front face holds the blue-tinted objective on the line of sight and, on the chamfer above, a small round window with a
+ * red-orange glint; behind the housing a short cradled scope tube ends in a ribbed cap, a small rubber eyecup and the eyepiece
+ * glass. Fitted, the plain arch (`handleArch`), the optic rail (`handleRail`) and the whole rear sight (`rearSight`) are hidden.
+ * The reticle (`reticle.ts`) and the eyepiece's dark rim are added after the Model is made (`isightLens`). Aimed, the gun behind
+ * the eyepiece's circle is masked (VmUniforms.uScope).
  */
 function integratedSight(m: Mesher): void {
-  // The skirt: the handle's sides flaring up and out into the tube, the length of the handle's top.
+  // The handle: the plain arch, its front post cut between `cutLo` and `cutHi` around the line of sight.
+  const cutLo = IS_Y - 0.0105;
+  const cutHi = IS_Y + 0.0065;
   m.use(NITRIDE);
-  m.at([0, 0, -0.026], null, () => m.front(poly([
-    [-0.0112, 0.1105], [0.0112, 0.1105], [0.0168, 0.1235, 0.002], [-0.0168, 0.1235, 0.002],
-  ], 0.0008), 0.176, { bevel: 0.0012 }));
-  // The housing: a flat-sided tube, rounded at its corners, with a raised anti-glare rib on top.
-  const front = -0.126;
-  const rear = 0.096;
-  m.use(COMP_NITRIDE);
-  m.at([0, IS_Y, (front + rear) / 2], null, () => m.front(rect(-0.0182, -0.0178, 0.0182, 0.0178, 0.0085), rear - front, { bevel: 0.0016 }));
-  m.use(NITRIDE);
-  m.at([0, IS_Y + 0.0186, -0.024], null, () => m.box(0.0112, 0.0026, 0.166, 0.0008));
-  m.use(F.black);
-  for (let i = 0; i < 18; i++) m.at([0, IS_Y + 0.0201, -0.102 + i * 0.0092], null, () => m.box(0.0098, 0.0004, 0.0016, 0));
-  // Seam bands where the shrouds meet the housing, and a recessed panel line down each flank.
-  m.mirror(() => m.at([0.0183, IS_Y - 0.004, -0.022], null, () => m.box(0.0010, 0.0046, 0.150, 0.0002)));
+  m.side(poly([
+    ARCH_FRONT_LO, [0.058, REC_DECK_Y + 0.002], [0.064, 0.094], [0.064, 0.1145, 0.003], [ARCH_FRONT_HI[0], ARCH_FRONT_HI[1], 0.004],
+    [postOuterZ(cutHi), cutHi, 0], [postInnerZ(cutHi), cutHi, 0], [WIN_FRONT_HI[0], WIN_FRONT_HI[1], 0],
+    [0.042, 0.1045, 0.003], [0.049, 0.0835, 0.003], [WIN_FRONT_LO[0], WIN_FRONT_LO[1], 0],
+    [postInnerZ(cutLo), cutLo, 0], [postOuterZ(cutLo), cutLo, 0],
+  ], 0.0018), 0.023, { bevel: 0.0013 });
+  // The boss in the cut: a little proud of the post all round, leaning with it, the hole with a chamfered rim through it.
+  const lean = (ARCH_FRONT_HI[0] - ARCH_FRONT_LO[0]) / (ARCH_FRONT_HI[1] - ARCH_FRONT_LO[1]);
+  const zPost = (postOuterZ(IS_Y) + postInnerZ(IS_Y)) / 2;
+  const depth = postInnerZ(IS_Y) - postOuterZ(IS_Y) + 0.002;
+  m.at([0, IS_Y, zPost], null, () => m.sheared(lean, () => {
+    m.front(rect(-0.0124, -0.0145, 0.0124, 0.0115, 0.0018), depth, { bevel: 0.0011, holes: [circle(0, 0, IS_HOLE_R, 32)] });
+  }));
 
-  // A sealed adjustment turret on the right: a low boss under a flat knurled cap.
-  m.at([0, IS_Y, -0.012], null, () => {
-    m.use(F.anodized);
-    m.at([0.0196, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0088, 0.006, 24, 0.0008));
-    m.at([0.0236, 0, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0080, 0.0034, F.anodized, 24, 0.0004));
-    m.use(F.steelDark);
-    m.at([0.0257, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0036, 0.0008, 16, 0.0002));
+  // The housing: a chunky black block over the receiver's rear, a chamfer across its top front, rounded all over.
+  const zF = IS_FRONT;
+  const zB = 0.086;
+  const yB = REC_DECK_Y - 0.001;
+  const yT = 0.1235;
+  const yC = 0.111;
+  m.use(IS_HOUSING);
+  m.side(poly([[zF, yB, 0.002], [zF, yC, 0.003], [zF + 0.0125, yT, 0.004], [zB, yT, 0.004], [zB, yB, 0.002]], 0.002), 0.042, { bevel: 0.0032, smooth: 40 });
+  // The cradle behind it, the scope tube lying in it.
+  m.side(poly([[zB - 0.004, yB, 0], [zB - 0.004, IS_Y + 0.0035, 0], [0.1065, IS_Y + 0.0035, 0.003], [0.1065, yB, 0.002]], 0.002), 0.040, { bevel: 0.0026, smooth: 40 });
+  // A raised moulded panel and screws on each flank, a small vent hole on top.
+  m.mirror(() => {
+    m.use(IS_HOUSING);
+    m.at([0.0212, 0.1005, (zF + zB) / 2 + 0.002], null, () => m.box(0.0016, 0.0150, 0.036, 0.0006, 0.002));
+    screwX(m, 0.0209, 0.0835, zF + 0.010, 1, 0.0021, F.steelDark);
+    screwX(m, 0.0209, 0.0835, zB - 0.012, 1, 0.0021, F.steelDark);
+    screwX(m, 0.0199, 0.0835, 0.098, 1, 0.0019, F.steelDark);
   });
-  // Nitrogen purge screws on the left, and a pair of housing screws a side.
-  hexX(m, -0.0186, IS_Y + 0.004, -0.088, -1, 0.0028, STEEL_BRIGHT);
-  hexX(m, -0.0186, IS_Y + 0.004, 0.050, -1, 0.0028, STEEL_BRIGHT);
-  for (const z of [-0.060, 0.028]) {
-    screwX(m, 0.0186, IS_Y - 0.009, z, 1, 0.0022, F.steelDark);
-    screwX(m, -0.0186, IS_Y - 0.009, z, -1, 0.0022, F.steelDark);
-  }
+  m.use(F.black);
+  m.at([0.007, yT + 0.0002, 0.072], [Math.PI / 2, 0, 0], () => m.cyl(0.0013, 0.001, 12, 0));
 
-  // The objective: a flared black shroud past the handle's front strut, the lens set back under it.
+  // The scope tube: its body in the cradle, a ribbed cap at the back, bored to the eyepiece.
   m.at([0, IS_Y, 0], null, () => {
-    m.use(F.anodized);
-    m.lathe([
-      [0, front + 0.004], [0.0205, front + 0.004], [0.0205, front - 0.002], [0.0236, front - 0.010], [0.0236, front - 0.026],
-      [0.0206, front - 0.026], [0.0206, front - 0.017], [0, front - 0.017],
-    ], 40);
+    const bore = IS_EYE_R + 0.0005;
+    const ribs: [number, number][] = [];
+    for (let i = 0; i < 5; i++) {
+      const z = 0.1165 - i * 0.0026;
+      ribs.push([0.0188, z], [0.0188, z - 0.0016], [0.0179, z - 0.0019], [0.0179, z - 0.0023], [0.0188, z - 0.0026]);
+    }
+    m.use(IS_HOUSING);
+    m.lathe([[bore, 0.1165], ...ribs, [0.0174, 0.1035], [0.0174, zB - 0.006], [bore, zB - 0.006], [bore, 0.1165]], 40);
+    // Two raised flats along its top.
+    for (const s of [-1, 1]) {
+      m.at([0, 0, 0.0955], [0, 0, s * 0.55], () => m.at([0, 0.0172, 0], null, () => m.box(0.0042, 0.0022, 0.016, 0.0007)));
+    }
+    // Dark inside, so the housing is not what shows through the glass at the hip.
     m.use(F.black);
-    m.at([0, 0, front - 0.0165], null, () => m.pipe(0.0206, 0.0168, 0.0016, 36));
-    m.glass(() => m.at([0, 0, front - 0.0176], null, () => m.cyl(0.0168, 0.0006, 36, 0)));
-
-    // The eyepiece: a shroud stepped out of the housing over the rear sight tower, the rubber cup, the glass.
-    m.use(F.anodized);
-    m.lathe([
-      [IS_EYE_R, IS_EYE_END - 0.006], [0.0212, IS_EYE_END - 0.006], [0.0212, rear - 0.004], [0.0188, rear - 0.008],
-      [IS_EYE_R, rear - 0.008], [IS_EYE_R, IS_EYE_END - 0.006],
-    ], 40);
-    // Dark inside, so the housing's steel end is not what shows through the glass at the hip.
-    m.use(F.black);
-    m.at([0, 0, rear + 0.0008], null, () => m.cyl(IS_EYE_R, 0.0006, 36, 0));
+    m.at([0, 0, 0.100], null, () => m.cyl(bore, 0.0006, 36, 0));
+    // The small rubber eyecup and the eyepiece glass inside it.
     m.use(F.rubber);
     m.lathe([
-      [IS_EYE_R + 0.0003, IS_EYE_END], [0.0219, IS_EYE_END - 0.0012], [0.0219, IS_EYE_END - 0.0068],
-      [IS_EYE_R + 0.0003, IS_EYE_END - 0.0068], [IS_EYE_R + 0.0003, IS_EYE_END],
+      [IS_EYE_R + 0.0004, IS_EYE_END], [0.0166, IS_EYE_END - 0.0010], [0.0170, IS_EYE_END - 0.0060], [0.0170, 0.1160],
+      [IS_EYE_R + 0.0004, 0.1160], [IS_EYE_R + 0.0004, IS_EYE_END],
     ], 40);
     m.use(F.black);
-    m.at([0, 0, IS_EYE_END - 0.0075], null, () => m.pipe(0.0216, 0.0205, 0.0012, 36));
+    m.at([0, 0, IS_EYE_BACK + 0.0004], null, () => m.pipe(IS_EYE_R + 0.0005, IS_EYE_R - 0.0004, 0.0012, 36));
     m.glass(() => m.at([0, 0, IS_EYE_BACK], null, () => m.cyl(IS_EYE_R, 0.0006, 36, 0)));
+
+    // The objective in the housing's front face, on the line of sight: a black bezel, the blue-tinted lens set back in it.
+    m.use(F.black);
+    m.at([0, 0, zF - 0.0008], null, () => m.pipe(IS_HOLE_R + 0.0022, IS_HOLE_R, 0.0034, 36));
+    m.use(IS_LENS_BLUE);
+    m.at([0, 0, zF + 0.0004], null, () => m.cyl(IS_HOLE_R, 0.0008, 32, 0));
+    m.glass(() => m.at([0, 0, zF - 0.0006], null, () => m.cyl(IS_HOLE_R, 0.0005, 32, 0)));
+  });
+
+  // The small round window on the chamfer above: a raised ring, dark red glass and a thin red-orange glint along its top.
+  const nz = -(yT - yC);
+  const ny = 0.0125;
+  m.at([0, (yC + yT) / 2 + 0.0004, zF + 0.0062 - 0.0004], [Math.atan2(-ny, nz), 0, 0], () => {
+    m.use(F.black);
+    m.at([0, 0, 0.0004], null, () => m.pipe(0.0058, 0.0043, 0.0018, 32));
+    m.use(IS_LENS_RED);
+    m.cyl(0.0043, 0.0012, 32, 0);
+    m.glow('isightGlint', () => {
+      m.at([0, 0, 0.0007], null, () => m.lathe([
+        [0.0039, 0.0002], [0.0042, 0.0002], [0.0042, -0.0002], [0.0039, -0.0002], [0.0039, 0.0002],
+      ], 14, { a0: Math.PI * 0.18, a1: Math.PI * 0.62 }));
+    });
+    m.glass(() => m.at([0, 0, 0.0008], null, () => m.cyl(0.0043, 0.0004, 32, 0)));
   });
 }
 
@@ -1461,9 +1513,9 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // Multi-pass AO so mutually exclusive barrels, muzzles, stocks, mags, bolts, and optics never cast dark shadows onto each other.
   bakeModAo(m.tree, [
     {
-      on: ['stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleRail', 'rearSight'],
+      on: ['stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleArch', 'handleRail', 'rearSight'],
       shade: [
-        [''], ['stockStd'], ['barrelStd'], ['muzzleStd'], ['magStd', 'follower'], ['handleRail'], ['rearSight'],
+        [''], ['stockStd'], ['barrelStd'], ['muzzleStd'], ['magStd', 'follower'], ['handleArch'], ['handleRail'], ['rearSight'],
         ['boltStd'], ['chargeStd'], ['trigger'],
         ['brake'], ['canRegular'], ['magExt'], ['magwell'], ['stockFold'], ['stockPoly'], ['isight'],
         ['boltTuned', 'boltHardware'], ['chargeTuned'],
@@ -1471,18 +1523,18 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       ],
     },
     {
-      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleRail', 'rearSight'],
+      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
       shade: [['barrelShort'], ['barrelSd']],
     },
     {
-      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleRail', 'rearSight'],
+      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
       shade: [['barrelLong']],
     },
   ]);
 
   const model = new Model(m, kit.mats, {
     ao: false,
-    glows: { sight: [0x7dff5a, 6], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
+    glows: { sight: [0x7dff5a, 6], isightGlint: [0xff5a1e, 2.2], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
   });
   acogShade(model);
   isightLens(model);
@@ -1512,10 +1564,11 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       reddot: dot,
       harrowHolo: holo,
       harrowAcog: scope,
-      // The integrated sight: the handle's top is the sight, so the rail and the rear peep go. Aimed, its eyepiece frames the
-      // camera's 3x picture as the ACOG's does; the reticle disc sits on its plane inside the eyepiece.
+      // The integrated sight: it brings its own handle (the post with the hole) and stands where the rear sight stood, so the
+      // plain arch, the rail and the rear sight go. Aimed, its eyepiece frames the camera's 3x picture as the ACOG's does; the
+      // reticle disc sits on its plane inside the eyepiece.
       harrowIsight: {
-        part: 'isight', hides: ['handleRail', 'rearSight'], rear: null,
+        part: 'isight', hides: ['handleArch', 'handleRail', 'rearSight'], rear: null,
         sight: [0, IS_Y, IS_RETICLE_Z], relief: IS_RELIEF + IS_EYE_END - IS_RETICLE_Z,
         eye: { socket: 'isightEye', radius: IS_EYE_R },
       },
@@ -1590,6 +1643,9 @@ function clip(a: Anim): void {
   // Under any carry-handle optic the front tritium dot goes dark so the reticle picture stays completely clean.
   const hasOptic = Boolean(a.mods?.has('reddot') || a.mods?.has('harrowHolo') || a.mods?.has('harrowAcog') || a.mods?.has('harrowIsight'));
   a.glow('sight', hasOptic ? 0 : 1);
+  // The integrated sight's glint window sits inside the eyepiece's circle seen from the eye; glows are not masked there
+  // (VmUniforms.uScope), so it goes dark as the sight comes up and never shows through the 3x picture.
+  a.glow('isightGlint', a.aim > 0.6 ? 0 : 1);
 
   // Unsuppressed short barrel (`harrowShort` without `harrowCan`; the SD barrel is suppressed and never jolts): extra concussive blast jolt straight back & up (no roll/yaw).
   if (a.mods?.has('harrowShort') && !a.mods?.has('harrowCan') && a.sinceFire < 0.095) {
