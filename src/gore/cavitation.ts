@@ -14,9 +14,15 @@ export const CavitationTuning = {
   /** The one number to tune: a multiplier on every swell. 1 as tuned, 0 off (`?cavitation=<n>` sets it at load). */
   strength: DevFlags.cavitation,
   /** Metres the skin stands out at its peak for a plain rifle round (`CAVITY` 1), on a 1.85 m body. */
-  height: 0.0025,
-  /** Metres: the swell's width (the 1/e radius of its bell) for a plain rifle round. Heavier rounds are a little wider. */
-  radius: 0.03,
+  height: 0.01,
+  /**
+   * Metres: the swell's width (the 1/e radius of its bell) for a plain rifle round (`CAVITY` 1); it grows as `k^1.5`, so the
+   * Awl (1.6) is 0.10 m. Real rifle cavities are grapefruit to watermelon sized (owner, 2026-12-02): the visible swell is
+   * about 12 cm across for a rifle, 25 to 30 cm for the Awl.
+   */
+  radius: 0.05,
+  /** Smallest 1/e radius (metres) any round gets, so pistol and SMG rounds stay a few cm wide, not nothing. */
+  minRadius: 0.015,
   /** Seconds of world time from the hit to the peak. */
   rise: 0.025,
   /** Seconds over which the collapse and wobble die away (time constant). */
@@ -66,8 +72,9 @@ export function cavityOf(type: string, source: string): number {
 /** A swell's peak height and width in metres, for a round of `k` on a body of `size` (its height over 1.85 m, to the 0.7). */
 export function cavitySize(k: number, size: number, out: { height: number; radius: number }): { height: number; radius: number } {
   const t = CavitationTuning;
-  out.height = t.height * k * t.strength * size;
-  out.radius = t.radius * (0.75 + 0.25 * k) * size;
+  const k15 = k * Math.sqrt(k);
+  out.height = t.height * k15 * t.strength * size;
+  out.radius = Math.max(t.minRadius, t.radius * k15) * size;
   return out;
 }
 

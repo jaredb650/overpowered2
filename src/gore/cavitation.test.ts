@@ -65,21 +65,26 @@ describe('temporary cavitation: which rounds, how big', () => {
     for (const type of ['melee', 'slash', 'explosive', 'fire', 'crush', 'shock', 'true']) expect(cavityOf(type, 'awl')).toBe(0);
   });
 
-  it('stays very subtle: a few millimetres high, a few centimetres wide', () => {
+  it('is about a centimetre high and grapefruit wide for a rifle, watermelon wide for the Awl, small for pistols', () => {
     const out = { height: 0, radius: 0 };
     const strength = CavitationTuning.strength;
     CavitationTuning.strength = 1;
     cavitySize(1, 1, out);
-    expect(out.height).toBeCloseTo(0.0025, 6);
-    expect(out.radius).toBeCloseTo(0.03, 6);
+    expect(out.height).toBeCloseTo(0.01, 6);
+    expect(out.radius).toBeCloseTo(0.05, 6); // 1/e radius; the visible swell is about 12 cm across
     cavitySize(cavityOf('bullet', 'awl'), 1, out);
-    expect(out.height).toBeLessThan(0.005);
-    expect(out.radius).toBeLessThan(0.04);
+    expect(out.height).toBeGreaterThan(0.018);
+    expect(out.height).toBeLessThan(0.022);
+    expect(out.radius).toBeGreaterThan(0.095); // 0.10: about 25 to 30 cm across
+    expect(out.radius).toBeLessThan(0.11);
+    cavitySize(cavityOf('bullet', 'smg'), 1, out);
+    expect(out.radius).toBeGreaterThanOrEqual(CavitationTuning.minRadius);
+    expect(out.radius).toBeLessThan(0.02);
     // The one number: it scales the height, never the width.
     CavitationTuning.strength = 2;
     cavitySize(1, 1, out);
-    expect(out.height).toBeCloseTo(0.005, 6);
-    expect(out.radius).toBeCloseTo(0.03, 6);
+    expect(out.height).toBeCloseTo(0.02, 6);
+    expect(out.radius).toBeCloseTo(0.05, 6);
     CavitationTuning.strength = 0;
     expect(cavitySize(1.6, 1, out).height).toBe(0);
     CavitationTuning.strength = strength;

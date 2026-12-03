@@ -127,16 +127,21 @@ without (run-to-run noise). Pictures: `tools/scripts/armour-marks.mjs` (cases `t
 ## Temporary cavitation
 
 A fast rifle round swells the skin round where it went in for a moment, as the temporary cavity does in ballistic gel, then
-lets it fall back with a small wobble. **Kept very subtle on purpose** (owner, 2026-12-02): a slight swell seen up close or
-in slow motion, never a balloon. Prototype, branch `cavitation`.
+lets it fall back with a small wobble. **Kept subtle on purpose** (owner, 2026-12-02): a swell seen up close or
+in slow motion, never a balloon. First tuned at 2.5 mm; the owner asked for 4x on 2026-12-02 and then a much wider, real-sized cavity. Prototype, branch `cavitation`.
 
 - **What moves.** The skin is pushed out along its own normal in a bell round the round's path (bind space, so it follows
   the body as it moves and works on a ragdoll): full at the entry, half as much on the far side where the round comes out,
   nothing past 0.3 m along the path. Plate in the skin (metal, `aMat.g` over 0.5) does not swell. The swell's slope is
   added to the wound tilt, so the light shows it. The backing (the far wall inside a hole) swells with the skin, so the
   hole's rim does not lift off it.
-- **Size.** Peak 2.5 mm high and 3 cm wide (the bell's 1/e radius) for a plain rifle round (`CAVITY` 1), on a 1.85 m body;
-  height scales with the round, width as `0.75 + 0.25 k`. The Awl (1.6): 4 mm, 3.5 cm.
+- **Size.** Height 1 cm for a plain rifle round (`CAVITY` 1), 2 cm for the Awl (1.6): `0.01 * k^1.5`. Width (the bell's 1/e
+  radius) `0.05 * k^1.5`, at least 1.5 cm: 5 cm for a rifle (visible swell about 12 cm across, a grapefruit), 10 cm for the
+  Awl (25 to 30 cm across, a watermelon), 1.5 cm for SMGs and pistols. Owner's reasoning (2026-12-02): real rifle temporary
+  cavities are grapefruit to watermelon sized. On a limb or the neck the whole limb balloons for a moment, wanted. All on a
+  1.85 m body, scaled by its size. History: first 2.5 mm by 3 cm, then 4x height, then this width.
+- **Reach.** The path is 0.3 m long and the shader cuts the bell at 3 radii, so even the Awl's swell sits inside it. Swelling is
+  along each vertex's own normal, so the far side of a thin part moves outward, away from the near side, never through it.
 - **Time** (world clock, so slow motion stretches it): up to the peak in 25 ms, then a damped fall
   (time constant 30 ms, wobble period 90 ms) that dips about a fifth below rest and comes back up a few per cent, faded to
   nothing by 200 ms. `cavityEnvelope(t)`.
