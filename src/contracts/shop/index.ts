@@ -47,8 +47,8 @@ export class CrucibleShop {
   credits = 0;
   /** Credits earned this run, for the tests. */
   earned = 0;
-  /** Cheat: every weapon in the shop is unlocked regardless of waves cleared. */
-  weaponsUnlocked = false;
+  /** Cheat: every wave lock in the shop (weapons, mods, implants, brain chips, slots, upgrades) is lifted. */
+  wavesUnlocked = false;
   /** A wave has just been cleared: the break that follows is lengthened to `SUPPLY_BREAK` once it has begun. */
   private stretch = false;
 
@@ -72,7 +72,7 @@ export class CrucibleShop {
   reset(): void {
     this.credits = this.earned = 0;
     this.stretch = false;
-    this.weaponsUnlocked = false;
+    this.wavesUnlocked = false;
   }
 
   update(): void {
@@ -95,9 +95,9 @@ export class CrucibleShop {
     this.earned += amount;
   }
 
-  /** Cheat: unlocks (or re-locks) every weapon in the shop regardless of wave cleared. */
-  setWeaponsUnlocked(on: boolean): void {
-    this.weaponsUnlocked = on;
+  /** Cheat: lifts (or restores) every wave lock in the shop. */
+  setWavesUnlocked(on: boolean): void {
+    this.wavesUnlocked = on;
   }
 
   get inBreak(): boolean {
@@ -114,7 +114,7 @@ export class CrucibleShop {
       implants: this.loadout.owned, implantsFitted: this.loadout.fitted,
       slots: this.loadout.streakSlots, hardwareSlots: this.loadout.hardwareSlots, implantTiers: this.loadout.tiers,
       chips: this.chips.owned, chipsFitted: this.chips.fitted, chipSlots: this.chips.slots, full: this.full(),
-      weaponsUnlocked: this.weaponsUnlocked,
+      wavesUnlocked: this.wavesUnlocked,
     };
   }
 

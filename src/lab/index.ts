@@ -101,7 +101,7 @@ export class Lab {
       refillReserves: () => ctx.weapons.addAmmo(1),
       maxGrenades: () => ctx.weapons.addGrenades(TUNING.grenade.max),
       addCredits: n => this.addCredits(n),
-      unlockShopWeapons: () => this.unlockShopWeapons(),
+      unlockShopWaves: () => this.unlockShopWaves(),
       gallery: () => this.gallery(),
       heavy: id => this.heavy(id),
       doorGun: () => ctx.progression.boardCallIn('doorGunner'),
@@ -161,8 +161,8 @@ export class Lab {
       this.changed();
       ctx.player.modifiers.invulnerable = false;
       ctx.weapons.modifiers.bottomlessMag = false;
-      if (ctx.contracts?.shop?.weaponsUnlocked) {
-        ctx.contracts.shop.setWeaponsUnlocked(false);
+      if (ctx.contracts?.shop?.wavesUnlocked) {
+        ctx.contracts.shop.setWavesUnlocked(false);
         this.panel.syncShop(false);
         ctx.events.emit('shop:refresh', {});
       }
@@ -202,12 +202,12 @@ export class Lab {
     this.ctx.events?.emit('shop:refresh', {});
   }
 
-  /** Unlocks every weapon in the shop regardless of waves cleared and refreshes any open shop menu. */
-  unlockShopWeapons(): void {
+  /** Lifts every wave lock in the shop and refreshes any open shop menu. */
+  unlockShopWaves(): void {
     const shop = this.ctx.contracts?.shop;
     if (!shop) return;
-    shop.setWeaponsUnlocked(true);
-    this.panel?.syncShop(shop.weaponsUnlocked);
+    shop.setWavesUnlocked(true);
+    this.panel?.syncShop(shop.wavesUnlocked);
     this.ctx.events?.emit('shop:refresh', {});
   }
 
@@ -415,7 +415,7 @@ export class Lab {
     this.panel.syncMods(this.modHands.mods, this.modHands.fitted);
     this.panel.syncImplants(this.loadout.owned, this.loadout.fitted);
     this.panel.syncChips(this.chips.owned, this.chips.fitted, this.chips.slots);
-    this.panel.syncShop(this.ctx.contracts?.shop?.weaponsUnlocked ?? false);
+    this.panel.syncShop(this.ctx.contracts?.shop?.wavesUnlocked ?? false);
     const { enemies, time } = this.ctx;
     const stats = this.game.stats();
     const world = this.paused ? 'paused' : `${time.slowmo.toFixed(2)}x`;

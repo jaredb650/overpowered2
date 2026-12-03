@@ -204,3 +204,11 @@ node tools/shot.mjs --url "/?autostart=1" --script tools/scripts/batch-fight.mjs
 - **Riot and Burner are not solid** at `mass` 0.35 and 0.2. Move `SOLID_MASS` or their rows if they should be.
 - **The 20 fps figures for contact are worked out, not measured.** Only 30 and 60 fps were run.
 - **Living knockback changed shape.** `SHOVE_GAIN` keeps the SMG and rockets where they were by the arithmetic, and a pellet at range pushes about 1.6 times harder. It has not been tried in a wave.
+
+**Shop wave locks.** The `Unlock shop wave locks` button (Procurement section; was `Unlock all weapons in shop`) lifts every
+wave/round lock the Crucible and Endless Humans shop shows: weapons, weapon mods, Streak and Hardware implants, Streak Mk II/III
+upgrades, brain chips, and the Streak, Hardware and brain chip slots. It sets `CrucibleShop.wavesUnlocked` (`setWavesUnlocked`),
+which `lockOf` in `src/contracts/shop/rules.ts` and the slot strip in `src/ui/screens/procurement.ts` read; a new run puts the locks
+back (`reset`). Only the wave check goes: prices still cost credits, a mod still needs its gun, same-slot mods exclude each other,
+and slots still open in order. Tested in `src/contracts/shop/shop.test.ts` ("cheat actions"). Co-op: the shop and its locks are
+local to each player's own game (the cheat button works the same for a guest as for the host).

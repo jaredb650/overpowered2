@@ -15,7 +15,7 @@ import { DEFAULT_BINDINGS } from '../../input/bindings';
 import { BOSS_PAY, MOD_WARES, SHOP_CONTRACTS, SUPPLY_ARMOR, SUPPLY_BREAK, SUPPLY_WARES, WEAPON_WARES } from './data';
 import { MOVE } from '../../player/tuning';
 import { CrucibleShop } from '.';
-import { implantOffers, issued, listedWeapons, modOffers, supplyOffers, weaponOffers, type ShopView } from './rules';
+import { chipOffers, hardwareOffers, implantOffers, issued, listedWeapons, modOffers, supplyOffers, weaponOffers, type ShopView } from './rules';
 import { IMPLANTS, Loadout } from '../../progression/implants';
 
 let r: Range;
@@ -322,17 +322,35 @@ describe('implants', () => {
 });
 
 describe('cheat actions', () => {
+  it('lifts every wave lock (mod, implant, brain chip, upgrade, slots) with the cheat on, and is off by default', () => {
+    const base = view({ cleared: 0, implants: new Set(['bloodthirst']), implantsFitted: new Set(['bloodthirst']) });
+    const all = (v: ShopView) => [...modOffers(v), ...implantOffers(v), ...chipOffers(v), ...hardwareOffers(v)];
+    expect(shop.wavesUnlocked).toBe(false);
+    expect(base.wavesUnlocked).toBeUndefined();
+    const before = all(base);
+    for (const k of ['mod', 'implant', 'chip', 'upgrade', 'slot', 'chipSlot'] as const) {
+      expect(before.some(o => o.act.kind === k && o.locked), k).toBe(true);
+    }
+    const after = all({ ...base, wavesUnlocked: true });
+    expect(after.filter(o => o.locked)).toEqual([]);
+    // Prices and the slot order still hold.
+    expect(after.find(o => o.act.kind === 'chipSlot' && o.act.id === 4)!.why).toBe('Open slot 3 first');
+    expect(modOffers({ ...base, wavesUnlocked: true, credits: 0 }).find(o => o.why === 'Needs its gun') ?? null).not.toBeNull();
+    expect(after.every(o => !o.why?.startsWith('Released after wave'))).toBe(true);
+    expect(before.some(o => o.why?.startsWith('Released after wave'))).toBe(true);
+  });
+
   it('unlocks every weapon in the shop regardless of wave cleared, resets on a new run, and still charges credits', () => {
     breakAfter(0, 5000);
     expect(shop.buy({ kind: 'weapon', id: 'lance' })).toBe(`Released after wave ${WEAPON_WARES.lance!.wave}`);
-    shop.setWeaponsUnlocked(true);
+    shop.setWavesUnlocked(true);
     expect(shop.weaponOffers().every(o => !o.locked)).toBe(true);
     expect(shop.buy({ kind: 'weapon', id: 'lance' })).toBeNull();
     expect(r.weapons.owned.has('lance')).toBe(true);
     expect(shop.credits).toBe(5000 - WEAPON_WARES.lance!.price);
     // Reset puts wave locks back.
     shop.reset();
-    expect(shop.weaponsUnlocked).toBe(false);
+    expect(shop.wavesUnlocked).toBe(false);
     expect(shop.weaponOffers().find(o => o.act.id === 'piledriver')!.locked).toBe(true);
   });
 
@@ -347,8 +365,8 @@ describe('cheat actions', () => {
     lab.addCredits(1000);
     expect(shop.credits).toBe(1000);
     expect(refreshes).toBe(1);
-    lab.unlockShopWeapons();
-    expect(shop.weaponsUnlocked).toBe(true);
+    lab.unlockShopWaves();
+    expect(shop.wavesUnlocked).toBe(true);
     expect(refreshes).toBe(2);
     expect(shop.weaponOffers().every(o => !o.locked)).toBe(true);
   });
