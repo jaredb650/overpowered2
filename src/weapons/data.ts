@@ -379,7 +379,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // A reload 15% quicker than its first 1.2 s (owner, 2026-11-16); the clip and its foley are fractions of it, so they keep up.
     magSize: 30, reserve: 210, maxReserve: 420, reloadTime: 1.02, drawTime: 0.2,
     // 800 rounds a minute, the SMG's.
-    interval: 0.075, damage: 40, severMult: 1.4, force: 10,
+    interval: 0.075, damage: 40, severMult: 1.4, force: 13,
     falloff: { from: 60, to: 140, floor: 0.75 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'gimlet_shot', pitchJitter: 0.03 }],
@@ -396,7 +396,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   harrow: {
     ...BASE, id: 'harrow', name: 'HARROW', slot: 1, base: 'smg', mode: 'auto',
     magSize: 24, reserve: 144, maxReserve: 288, reloadTime: 1.35, drawTime: 0.22,
-    interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 14, headshotMult: 2, armour: 'medium',
+    interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 18, headshotMult: 2, armour: 'medium',
     penetration: 0.5,
     muzzle: 'carbine', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'harrow_shot', pitchJitter: 0.03 }],
@@ -413,7 +413,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   shear: {
     ...BASE, id: 'shear', name: 'SHEAR', slot: 1, base: 'smg', mode: 'auto',
     magSize: 30, reserve: 180, maxReserve: 360, reloadTime: 1.15, drawTime: 0.2,
-    interval: 0.1, damage: 44, severMult: 1.5, canSever: true, force: 11, headshotMult: 2, armour: 'medium',
+    interval: 0.1, damage: 44, severMult: 1.5, canSever: true, force: 14, headshotMult: 2, armour: 'medium',
     penetration: 0.25,
     falloff: { from: 75, to: 160, floor: 0.8 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
@@ -431,7 +431,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   bodkin: {
     ...BASE, id: 'bodkin', name: 'BODKIN', slot: 1, base: 'smg', mode: 'auto',
     magSize: 24, reserve: 144, maxReserve: 288, reloadTime: 1.2, drawTime: 0.2,
-    interval: 0.05, damage: 38, severMult: 0, canSever: false, force: 3, headshotMult: 2,
+    interval: 0.05, damage: 38, severMult: 0, canSever: false, force: 4, headshotMult: 2,
     penetration: 1.6, bodyCost: 0.35, armorPiercing: true, load: 'flechette',
     muzzle: 'carbine', tracer: 'flechette', casing: 'rifle',
     sounds: [{ id: 'bodkin_shot', pitchJitter: 0.03 }],
@@ -446,7 +446,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   flail: {
     ...BASE, id: 'flail', name: 'FLAIL', slot: 1, base: 'smg', mode: 'auto',
     magSize: 100, reserve: 300, maxReserve: 600, reloadTime: 2.8, drawTime: 0.34,
-    interval: 0.075, damage: 36, severMult: 1.4, force: 11, penetration: 0.2,
+    interval: 0.075, damage: 36, severMult: 1.4, force: 14, penetration: 0.2,
     falloff: { from: 50, to: 120, floor: 0.7 },
     muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'flail_shot', pitchJitter: 0.03 }],
@@ -640,7 +640,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   awl: {
     ...BASE, id: 'awl', name: 'AWL', slot: 4, base: 'sabot', mode: 'semi',
     magSize: 5, reserve: 50, maxReserve: 100, reloadTime: 1.65, drawTime: 0.22,
-    interval: 0.65, damage: 180, severMult: 2, force: 28, headshotMult: 3, armour: 'medium',
+    interval: 0.65, damage: 180, severMult: 2, force: 36, headshotMult: 3, armour: 'medium',
     penetration: 0.8, muzzle: 'rifle', tracer: 'scout', casing: 'rifle',
     // Eight times the 90-degree hip view: tan(90 / 2) / tan(scopeFov / 2) = 8.
     scope: true, scopeFov: 2 * Math.atan(1 / 8) * 180 / Math.PI,
