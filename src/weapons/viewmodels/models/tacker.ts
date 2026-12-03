@@ -9,13 +9,14 @@
  *
  * Arrives stockless with its compact front grip folded flush forward under the slotted handguard.
  * Built-in collapsed twin-rail stock + Extending stock mod (`tackerStock`, driven in both `clip` and `dress`):
- *   0. Base gun (no stock mod): the compact collapsed stock sits flush on the rear of the receiver (zero
- *      downward overhang or camera poke), front grip folded up, held in the standard pistol stance.
- *   1. Stock mod + other hand free: the twin brushed-steel rails telescope 22 cm rearward and the skeletal
- *      buttpad telescopes down to shoulder height, the front vertical grip swings down for the support hand
- *      (`foregripL`), and the gun shifts into a shouldered two-handed rifle-type stance.
- *   2. Akimbo or Riot Shield (with or without Stock mod): stock stays collapsed flush on every gun (including
- *      the left akimbo twin), front grip folded up, held one hand per gun.
+ *   0. Base gun (no stock mod): the twin-rail skeletal stock is always fitted and collapsed cleanly behind
+ *      the receiver (standing ribbed dark rubber buttplate, clear of the grip hand and thumb), front grip
+ *      folded up, held in the standard pistol stance.
+ *   1. Stock mod + other hand free: the twin brushed-steel rails slide 21.8 cm rearward to the shoulder,
+ *      the front vertical grip swings down for the support hand (`foregripL`), and the gun shifts into a
+ *      shouldered two-handed rifle-type stance.
+ *   2. Akimbo or Riot Shield (with or without Stock mod): stock stays collapsed behind the receiver on every
+ *      gun (including the left akimbo twin), clear of the hands, front grip folded up, one hand per gun.
  */
 import * as THREE from 'three';
 import type { ModId } from '../../../core/gameplay';
@@ -58,8 +59,6 @@ const CAN_END = -0.326;
 const CHARGE_TRAVEL = 0.056;
 const BOLT_TRAVEL = 0.036;
 const STOCK_EXTEND = 0.218;
-const STOCK_MID_DROP = -0.032;
-const STOCK_TOE_DROP = -0.060;
 const FOREGRIP_FOLD_RAD = Math.PI * 0.49;
 
 // Grip rake: negative X-rotation tilts -Y (grip/mag bottom) toward +Z (rearward), ~19.5 deg sweep matching concept.
@@ -702,161 +701,73 @@ function foldDownForegrip(m: Mesher): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Permanent Sculpted Rear Receiver Face & Always-Fitted Dual-Axis Telescoping Twin-Rail Stock
+// Permanent Rear Stock Mount & Always-Fitted Retracting Twin-Rail Stock (Round-2 buttplate)
 // ---------------------------------------------------------------------------------------------
 function rearEndcapAndStock(m: Mesher): void {
-  // 1. Permanent sculpted rear receiver endcap & integrated rail guide channels (always visible).
-  m.at([0, 0, REC_REAR], null, () => {
-    m.use(SILVER);
-    const capOuter = poly([
-      [-REC_HW - 0.0010, 0.0135, 0.0018],
-      [REC_HW + 0.0010, 0.0135, 0.0018],
-      [REC_HW + 0.0010, 0.0525, 0.0024],
-      [REC_HW - 0.0056, UPPER_TOP - 0.0005, 0.0022],
-      [-REC_HW + 0.0056, UPPER_TOP - 0.0005, 0.0022],
-      [-REC_HW - 0.0010, 0.0525, 0.0024],
-    ], 0.0012, 4);
-    m.at([0, 0, 0.0038], null, () => m.front(capOuter, 0.0076, { bevel: 0.0015, smooth: 42 }));
-
-    m.use(F.black);
-    m.at([0, 0.0385, 0.0076], null, () => m.box((REC_HW + 0.0004) * 2, 0.0016, 0.0012, 0.0002));
-
-    m.use(STEEL_DARK);
-    const upperBack = poly([
-      [-REC_HW + 0.0042, 0.0405, 0.0012],
-      [REC_HW - 0.0042, 0.0405, 0.0012],
-      [REC_HW - 0.0042, 0.0505, 0.0016],
-      [REC_HW - 0.0080, UPPER_TOP - 0.0048, 0.0016],
-      [-REC_HW + 0.0080, UPPER_TOP - 0.0048, 0.0016],
-      [-REC_HW + 0.0042, 0.0505, 0.0016],
-    ], 0.0010, 4);
-    m.at([0, 0, 0.0078], null, () => m.front(upperBack, 0.0020, { bevel: 0.0005 }));
-    m.use(SILVER);
-    m.at([0, 0.0475, 0.0088], null, () => m.box(0.0110, 0.0076, 0.0012, 0.0004));
-
-    m.use(STEEL_DARK);
-    const lowerBack = poly([
-      [-REC_HW + 0.0038, 0.0175, 0.0016],
-      [REC_HW - 0.0038, 0.0175, 0.0016],
-      [REC_HW - 0.0038, 0.0365, 0.0012],
-      [-REC_HW + 0.0038, 0.0365, 0.0012],
-    ], 0.0012, 4);
-    m.at([0, 0, 0.0078], null, () => m.front(lowerBack, 0.0018, { bevel: 0.0005 }));
-    m.use(STEEL_MID);
-    m.at([0, 0.0270, 0.0088], null, () => m.cyl(0.0058, 0.0022, 18, 0.0005));
-    m.use(F.black);
-    m.at([0, 0.0270, 0.0098], null, () => m.cyl(0.0024, 0.0010, 6, 0));
-
-    // Integrated low-profile machined rail guide collars & release catch flush on the rear flanks.
-    m.mirror(() => {
-      m.use(STEEL_DARK);
-      m.at([REC_HW + 0.0044, 0.0365, -0.003], null, () => m.box(0.0056, 0.0118, 0.018, 0.0009));
-      m.at([REC_HW + 0.0070, 0.0268, 0.001], [0, 0, Math.PI / 2], () => knurl(m, 0.0025, 0.0024, SILVER, 12, 0.0003));
-    });
-  });
-
-  // 2. Always-fitted telescoping twin-rail stock (`stock` is ALWAYS visible — collapsed by default,
-  // extended 21.8 cm rearward + dual-stage drop buttpad when `tackerStock` is fitted with off hand free).
-  // Collapsed height stays strictly within y = +0.015..+0.056 (ZERO downward overhang or camera poke!).
+  // Always-fitted twin-rail brushed-steel skeletal stock: collapsed cleanly behind the receiver on every gun
+  // (base gun, akimbo both guns, shield, shop studio), sliding 21.8 cm rearward when `tackerStock` extends.
   m.part('stock', [0, 0, 0], () => {
-    m.part('stockSlide', [0, 0, 0], () => {
-      // Twin brushed-steel telescoping rails riding cleanly along the receiver's mid-beltline groove (y = 0.0365).
-      // Spans z = -0.124 to +0.112 collapsed; z = +0.094 to +0.330 extended (still seated inside rear guides!).
+    m.part('stockMount', [0, 0, REC_REAR], () => {
+      m.use(SILVER);
+      const collar = poly([
+        [-REC_HW - 0.0010, 0.013, 0.0018],
+        [REC_HW + 0.0010, 0.013, 0.0018],
+        [REC_HW + 0.0010, 0.0525, 0.0022],
+        [REC_HW - 0.0054, UPPER_TOP - 0.0008, 0.0020],
+        [-REC_HW + 0.0054, UPPER_TOP - 0.0008, 0.0020],
+        [-REC_HW - 0.0010, 0.0525, 0.0022],
+      ], 0.0012, 4);
+      m.at([0, 0, 0.0045], null, () => m.front(collar, 0.009, { bevel: 0.0014 }));
+      m.use(STEEL_DARK);
+      m.at([0, 0.036, 0.0095], null, () => m.cyl(0.0085, 0.004, 18, 0.0008));
       m.mirror(() => {
-        m.at([REC_HW + 0.0046, 0.0365, -0.006], null, () => {
+        m.use(STEEL_DARK);
+        m.at([REC_HW + 0.0038, 0.036, 0.0045], null, () => m.box(0.0064, 0.0145, 0.015, 0.0010));
+        m.at([REC_HW + 0.0072, 0.025, 0.0045], [0, 0, Math.PI / 2], () => knurl(m, 0.0030, 0.0028, SILVER, 12, 0.0003));
+      });
+    });
+
+    m.part('stockSlide', [0, 0, 0], () => {
+      // Twin brushed-steel rails riding along the receiver sides (`z = -0.116..+0.116` collapsed;
+      // `z = +0.102..+0.334` extended so the front ends remain seated inside the rear guide blocks).
+      m.mirror(() => {
+        m.at([REC_HW + 0.0038, 0.036, 0.000], null, () => {
           m.use(SILVER);
-          m.box(0.0038, 0.0078, 0.236, 0.0008);
+          m.box(0.0042, 0.0094, 0.232, 0.0009);
           m.use(STEEL_DARK);
-          m.at([0.0016, 0, 0.004], null, () => m.box(0.0011, 0.0030, 0.210, 0.0002));
-          // Precision machined rail stop notches along the outer face.
-          for (let i = 0; i < 4; i++) {
-            m.at([0.0018, 0, -0.070 + i * 0.044], null, () => m.box(0.0010, 0.0056, 0.0032, 0.0002));
-          }
+          m.at([0.0018, 0, 0.002], null, () => m.box(0.0012, 0.0038, 0.208, 0.0003));
         });
       });
 
-      // Tidy compact upper buttcap sitting flush against the rear of the receiver (y = +0.0155..+0.0555).
-      m.at([0, 0, REC_REAR + 0.0085], null, () => {
-        // Horizontal brushed-steel yoke tying both rails together cleanly.
+      // Signature Round-2 rear yoke + skeletal vertical leg + 6-rib dark rubber butt plate standing behind receiver.
+      m.at([0, 0, REC_REAR + 0.010], null, () => {
         m.use(SILVER);
-        m.at([0, 0.0365, 0.0025], null, () => m.box((REC_HW + 0.0062) * 2, 0.0112, 0.0095, 0.0013));
+        m.at([0, 0.036, 0.004], null, () => m.box((REC_HW + 0.0052) * 2, 0.0135, 0.011, 0.0014));
         m.mirror(() => {
           m.use(STEEL_DARK);
           for (let i = 0; i < 3; i++) {
-            m.at([REC_HW + 0.0062, 0.0365, -0.0005 + i * 0.0028], null, () => m.box(0.0009, 0.0064, 0.0014, 0.0002));
+            m.at([REC_HW + 0.0052, 0.036, 0.001 + i * 0.0032], null, () => m.box(0.0010, 0.0076, 0.0016, 0.0002));
           }
         });
 
-        // Contoured upper buttplate frame (strictly receiver height: y = +0.016..+0.055, zero downward overhang).
         m.use(SILVER);
-        const capBack = poly([
-          [-0.0135, 0.0165, 0.0022],
-          [ 0.0135, 0.0165, 0.0022],
-          [ 0.0145, 0.0485, 0.0024],
-          [ 0.0095, 0.0555, 0.0020],
-          [-0.0095, 0.0555, 0.0020],
-          [-0.0145, 0.0485, 0.0024],
+        const legOuter = poly([
+          [-0.002, 0.042, 0.002], [0.010, 0.042, 0.002],
+          [0.014, -0.040, 0.003], [0.004, -0.044, 0.003],
+          [-0.001, -0.006, 0.0025], [-0.004, 0.026, 0.002],
         ], 0.0012, 4);
-        m.at([0, 0, 0.0050], null, () => m.front(capBack, 0.0082, { bevel: 0.0014, smooth: 45 }));
+        const legCutout = poly([
+          [0.001, 0.024, 0.0015], [0.008, 0.024, 0.0015],
+          [0.009, -0.012, 0.0015], [0.004, 0.002, 0.0015],
+        ], 0.001, 4);
+        m.side(legOuter, 0.022, { bevel: 0.0016, smooth: 45, holes: [legCutout] });
 
-        // Flush sculpted upper rubber pad with horizontal grip ribs (gives crisp rear texture in hip view).
         m.use(F.rubber);
-        m.at([0, 0.0360, 0.0102], null, () => {
-          m.box(0.0235, 0.0355, 0.0038, 0.0011);
-          for (let i = 0; i < 3; i++) {
-            m.at([0, 0.0105 - i * 0.0105, 0.0018], null, () => m.box(0.0210, 0.0032, 0.0014, 0.0003));
+        m.at([0, -0.001, 0.0128], [-0.06, 0, 0], () => {
+          m.box(0.0225, 0.084, 0.0048, 0.0014);
+          for (let i = 0; i < 6; i++) {
+            m.at([0, 0.031 - i * 0.0124, 0.0022], null, () => m.box(0.0205, 0.0038, 0.0018, 0.0004));
           }
-        });
-        // Small brushed-steel sling slot inset in center of upper cap.
-        m.use(STEEL_DARK);
-        m.at([0, 0.0360, 0.0075], null, () => m.box(0.0065, 0.015, 0.0030, 0.0004));
-      });
-
-      // Stage 1 telescoping lower strut & mid buttpad (nested flush inside y = +0.017..+0.053 collapsed;
-      // drops -32 mm when extended to bridge seamlessly into Stage 2 with zero gap).
-      m.part('stockMid', [0, 0, 0], () => {
-        m.at([0, 0, REC_REAR + 0.0135], null, () => {
-          m.use(SILVER_CHEEK);
-          const midFrame = poly([
-            [-0.0035, 0.052, 0.0015], [0.0055, 0.052, 0.0015],
-            [ 0.0072, 0.018, 0.0018], [-0.0025, 0.018, 0.0018],
-          ], 0.0010, 4);
-          const midHole = poly([
-            [-0.0008, 0.043, 0.0012], [0.0034, 0.043, 0.0012],
-            [ 0.0040, 0.025, 0.0012], [-0.0002, 0.025, 0.0012],
-          ], 0.0008, 4);
-          m.side(midFrame, 0.0205, { bevel: 0.0010, smooth: 45, holes: [midHole] });
-          m.use(F.rubber);
-          m.at([0, 0.035, 0.0056], null, () => {
-            m.box(0.0205, 0.0335, 0.0034, 0.0009);
-            for (let i = 0; i < 3; i++) {
-              m.at([0, 0.010 - i * 0.010, 0.0016], null, () => m.box(0.0185, 0.0030, 0.0013, 0.0003));
-            }
-          });
-        });
-      });
-
-      // Stage 2 telescoping lower shoulder toe (nested flush inside y = +0.018..+0.051 collapsed;
-      // drops -60 mm when extended to complete a full 100 mm tall skeletal rifle buttstock!).
-      m.part('stockToe', [0, 0, 0], () => {
-        m.at([0, 0, REC_REAR + 0.0140], null, () => {
-          m.use(SILVER);
-          const toeFrame = poly([
-            [-0.0030, 0.050, 0.0014], [0.0052, 0.050, 0.0014],
-            [ 0.0078, 0.018, 0.0020], [-0.0015, 0.018, 0.0020],
-          ], 0.0010, 4);
-          const toeHole = poly([
-            [-0.0005, 0.041, 0.0010], [0.0032, 0.041, 0.0010],
-            [ 0.0042, 0.024, 0.0010], [0.0004, 0.024, 0.0010],
-          ], 0.0008, 4);
-          m.side(toeFrame, 0.0175, { bevel: 0.0010, smooth: 45, holes: [toeHole] });
-          m.use(F.rubber);
-          m.at([0, 0.034, 0.0052], null, () => {
-            m.box(0.0182, 0.0325, 0.0034, 0.0009);
-            for (let i = 0; i < 3; i++) {
-              m.at([0, 0.010 - i * 0.010, 0.0015], null, () => m.box(0.0162, 0.0028, 0.0012, 0.0003));
-            }
-          });
         });
       });
     });
@@ -965,8 +876,9 @@ function buildTacker(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mo
   model.socket('eject', [REC_HW + 0.006, 0.047, -0.028]);
   model.socket('laser', [LAM_POS[0] + LAM_EMIT_LOCAL[0], LAM_POS[1] + LAM_EMIT_LOCAL[1], LAM_POS[2] + LAM_EMIT_LOCAL[2]]);
 
-  // Firing hand wrapping the chunkier contoured raked pistol grip cleanly.
-  model.hand('gripR', [0.0195, -0.050, 0.060], [0, -0.94, 0.33], [-0.28, -0.25, -0.92]);
+  // Firing hand: the shared pistol-grip wrap (fingers round the front strap, index on the trigger, thumb along the
+  // left side), its side axis tilted to this grip's 19.5 deg rake; 28 mm clear of the collapsed butt plate.
+  model.hand('gripR', [0.0205, -0.052, 0.060], [0, -0.943, 0.333], [-0.3, -0.25, -0.92]);
   // Default off-hand pistol support (thumbs-forward wrap, matching slot-6 pistols & `hands.test.ts`).
   model.pistolSupport('gripL', [-0.0290, -0.052, 0.057]);
   // Two-handed stocked support hand gripping the deployed fold-down vertical foregrip.
@@ -989,16 +901,6 @@ function dressTacker(root: THREE.Object3D, mods: ReadonlySet<ModId> | null | und
   if (slide) {
     const restZ = (slide.userData.restZ ??= slide.position.z) as number;
     slide.position.z = restZ + (extended ? STOCK_EXTEND : 0);
-  }
-  const mid = root.getObjectByName('stockMid');
-  if (mid) {
-    const restY = (mid.userData.restY ??= mid.position.y) as number;
-    mid.position.y = restY + (extended ? STOCK_MID_DROP : 0);
-  }
-  const toe = root.getObjectByName('stockToe');
-  if (toe) {
-    const restY = (toe.userData.restY ??= toe.position.y) as number;
-    toe.position.y = restY + (extended ? STOCK_TOE_DROP : 0);
   }
   const fg = root.getObjectByName('foregrip');
   if (fg) {

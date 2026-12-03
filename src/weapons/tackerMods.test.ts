@@ -203,33 +203,29 @@ describe('Tacker viewmodel holds and shop studio dressing', () => {
 
     const { root } = restingModel('tacker', def);
 
-    // Bare gun: collapsed stock is always fitted and visible at rest z = 0 (toe stowed), foregrip folded up.
+    // Bare gun: collapsed stock is always fitted and visible at rest z = 0, foregrip folded up.
     dressModel(root, def, new Set());
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Stock alone: stock visibly extends rearward > 20 cm, drop buttpad descends, foregrip swings down vertical.
+    // Stock alone: stock visibly extends rearward > 20 cm, foregrip swings down vertical.
     dressModel(root, def, new Set(['tackerStock']));
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeGreaterThan(0.2);
-    expect(root.getObjectByName('stockToe')!.position.y).toBeLessThan(-0.04);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeCloseTo(0, 6);
 
-    // Stock + Akimbo: stock stays visible and collapsed to rest z = 0 (toe stowed), foregrip folded up.
+    // Stock + Akimbo: stock stays visible and collapsed to rest z = 0, foregrip folded up.
     dressModel(root, def, new Set(['tackerStock', 'tackerAkimbo']));
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
-    // Stock + Shield: stock stays visible and collapsed to rest z = 0 (toe stowed), foregrip folded up, shield visible.
+    // Stock + Shield: stock stays visible and collapsed to rest z = 0, foregrip folded up, shield visible.
     dressModel(root, def, new Set(['tackerStock', 'tackerShield']));
     expect(root.getObjectByName('stock')!.visible).toBe(true);
     expect(root.getObjectByName('shield')!.visible).toBe(true);
     expect(root.getObjectByName('stockSlide')!.position.z).toBeCloseTo(0, 6);
-    expect(root.getObjectByName('stockToe')!.position.y).toBeCloseTo(0, 6);
     expect(root.getObjectByName('foregrip')!.rotation.x).toBeGreaterThan(1.2);
 
     // Left akimbo gun twin also wears the collapsed stock cleanly (with or without tackerStock fitted).
