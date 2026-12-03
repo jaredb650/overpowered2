@@ -9,7 +9,7 @@ import { KEY_GROUPS } from '../data';
 import { Label, Meter, div, h, span } from '../dom';
 import type { Hud } from '../Hud';
 import {
-  AIM_SENSITIVITY_RANGE, BLOOD_PUFF_LABELS, CHATTER_LEVELS, DEFAULTS, FOV_RANGE, GORE_LEVELS, MESS_NAMES, QUALITY_LEVELS, SENSITIVITY_CURVE, SENSITIVITY_RANGE, applyQuality, applySettings,
+  AIM_SENSITIVITY_RANGE, CAVITATION_RANGE, BLOOD_PUFF_LABELS, CHATTER_LEVELS, DEFAULTS, FOV_RANGE, GORE_LEVELS, MESS_NAMES, QUALITY_LEVELS, SENSITIVITY_CURVE, SENSITIVITY_RANGE, applyQuality, applySettings,
   saveSettings, sliderToValue, valueToSlider,
   type Settings,
 } from '../settings';
@@ -242,6 +242,7 @@ export class SettingsScreen implements Screen {
     const bodies = new Stepper('Physical bodies', PHYSICAL_BODY_LABELS, () => s.bodies, v => { s.bodies = v; }, tick);
     const gore = new Stepper('Gore', GORE_LEVELS, () => s.gore, v => { s.gore = v; }, tick);
     const mess = new Stepper('Mess', MESS_NAMES, () => s.mess, v => { s.mess = v; }, tick);
+    const cavitation = new Slider('Cavitation', ...CAVITATION_RANGE, 0.1, () => s.cavitation, v => { s.cavitation = Math.round(v * 10) / 10; }, v => `${v.toFixed(1)}×`, tick);
     const puffAll = new Stepper('All blood puffs', BLOOD_PUFF_LABELS, () => s.bloodPuffScale, v => { s.bloodPuffScale = v; }, tick);
     const puffBullet = new Stepper('Regular bullets', BLOOD_PUFF_LABELS, () => s.bloodPuffBullet, v => { s.bloodPuffBullet = v; }, tick);
     const puffShotgun = new Stepper('Shotgun blasts', BLOOD_PUFF_LABELS, () => s.bloodPuffShotgun, v => { s.bloodPuffShotgun = v; }, tick);
@@ -266,7 +267,7 @@ export class SettingsScreen implements Screen {
     const reports = new Stepper('Anonymous error reports', ['Off', 'On'], () => reporter.enabled() ? 1 : 0, v => reporter.setEnabled(v === 1), () => {});
     this.cheatRow = new CheatRow(text => this.note.set(text), id => this.ctx.audio.play?.(id));
     const general = [sensitivity, fov, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, hitText, chatter];
-    const goreRows = [gore, mess, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
+    const goreRows = [gore, mess, cavitation, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
     const hudRows = [hudAll, hudCrosshair, hudVitals, hudWeapons, hudMinimap, hudScore, hudFeeds, hudMarkers, vehicleVision];
     this.refreshers = [...general, ...goreRows, ...hudRows, reports].map(r => () => r.refresh());
     const keys = this.keyRows();
@@ -285,7 +286,8 @@ export class SettingsScreen implements Screen {
       },
       {
         el: div('gd-panel', div('set-list',
-          span('gd-h', 'Gore & mess'), gore.el, mess.el,
+          span('gd-h', 'Gore & mess'), gore.el, mess.el, cavitation.el,
+          h('p', 'nt-p', 'Cavitation: how far a rifle round briefly swells the body. Temporary. Like most things.'),
           span('gd-h', 'Blood puff sizes'), puffAll.el, puffBullet.el, puffShotgun.el, puffHeadshot.el, puffHeadburst.el, puffLimb.el, puffBlowout.el, puffGib.el,
         )),
         rows: goreRows,

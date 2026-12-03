@@ -189,13 +189,16 @@ export const DevFlags = {
   /**
    * Temporary cavitation (gore/cavitation.ts; docs/notes/wounds.md "Temporary cavitation"): a fast rifle round swells the
    * skin round its hole for a moment and lets it fall back with a small wobble. A multiplier on its strength: `?cavitation=0`
-   * turns it off, `?cavitation=2` doubles it to judge the look. 1 by default.
+   * turns it off, `?cavitation=2` doubles it to judge the look, up to 10. 1 by default. When it is in the address it wins over
+   * the Settings slider for that session (`cavitationInUrl`).
    */
   cavitation: (() => {
     const raw = query?.get('cavitation');
     const n = raw === null || raw === undefined ? 1 : Number(raw);
-    return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 1;
+    return Number.isFinite(n) ? Math.max(0, Math.min(10, n)) : 1;
   })(),
+  /** `?cavitation=` is in the address: the Settings slider does not override it this session. */
+  cavitationInUrl: query?.get('cavitation') != null && Number.isFinite(Number(query.get('cavitation'))),
   /** Off (`?bloodmap=0`): dried blood on a floor is not kept in the floor tiles, and goes when its decal is overwritten. */
   bloodMap: on('bloodmap'),
 };

@@ -154,7 +154,12 @@ in slow motion, never a balloon. First tuned at 2.5 mm; the owner asked for 4x o
 - **When.** Only a bullet on skin (not a fitted plate or helmet: `bullet()` returns before it), not on machines, not on the
   Gore setting that leaves bodies whole, only on a near body (not at `FAR_LOD`, and the far program never runs it).
 - **The one number.** `CavitationTuning.strength` multiplies every swell's height (1 as tuned). `?cavitation=0` turns it
-  off (and builds the skin without the shader code); `?cavitation=2` doubles it, up to 5, to judge the look.
+  off (and builds the skin without the shader code); `?cavitation=2` doubles it, up to 10, to judge the look.
+- **The Cavitation slider (temporary).** Settings, Gore tab, under Mess: "Cavitation", 1.0× to 10.0× in 0.1 steps, saved
+  with the other settings (`cavitation`, default 1), applied live to `CavitationTuning.strength` by `applySettings`
+  (`src/ui/settings.ts`), no reload. A `?cavitation=<n>` in the address wins for that session (`DevFlags.cavitationInUrl`),
+  so `?cavitation=0` still turns it off. It exists only so the owner can find the right default by playing; once chosen the
+  default is locked in `CavitationTuning` and the slider may be removed (2026-12-02).
 - **Co-op.** Nothing new on the wire: it starts in `WoundPlanner.bullet`, which every screen runs for every hit from the hit
   event (type, weapon and skin spot are already sent, `net/world/hitWire.ts`). Not proven in a co-op browser run.
 
