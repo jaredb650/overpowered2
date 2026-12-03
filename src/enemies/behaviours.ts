@@ -3,13 +3,14 @@
  * Scores sit on one rough scale: 0.3 default travel, 1 normal fighting, 2 reactions, 5+ maimed overrides.
  */
 import * as THREE from 'three';
-import { clamp, rand, TAU, wrapAngle } from '../core/math';
+import { chance, clamp, rand, TAU, wrapAngle } from '../core/math';
 import type { EnemyInstance } from '../core/gameplay';
 import type { Behaviour } from './brain';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
 import { shout } from './attacks';
 import { canWalk, leapTo } from './movement';
+import { SHAMBLE_PACE } from './slowBurn';
 
 /** Past this the Ghost powerup hides the player. */
 export const GHOST_RANGE = 15;
@@ -373,6 +374,43 @@ export function panic(): Behaviour {
       _p.set(e.position.x + Math.sin(a) * 6, e.position.y, e.position.z + Math.cos(a) * 6);
       if (w.ctx.world.nav.nearest(_p, 4, _p)) e.moveTarget.copy(_p);
       e.char.anim.play('stagger', 1.5);
+    },
+  };
+}
+
+/**
+ * A man who rolled his fire out and lived (enemies/slowBurn.ts): the fight has gone out of him for good. He shambles a few
+ * metres at a time at `SHAMBLE_PACE`, away from whoever did it more often than not, and stands bent over his burns in
+ * between (the `scorched` posture is the enemy manager's, `burnPose`). He starts no attack (EnemyManager gates them on
+ * `burnSurvivor`). Lit again, he panics again; on the floor, the crawl has him.
+ */
+export function scorched(): Behaviour {
+  return {
+    name: 'scorched',
+    score: (e) => (e.burnSurvivor && e.burning <= 0 && e.maim.legs > 0 ? 5.2 : 0),
+    enter(e, w) {
+      e.mode = 'hold';
+      e.face = 'move';
+      e.pace = SHAMBLE_PACE;
+      e.timerA = w.now + rand(0.8, 2);
+    },
+    think(e, w) {
+      e.pace = SHAMBLE_PACE;
+      if (w.now < e.timerA) return;
+      if (e.mode === 'point' && chance(0.35)) {
+        e.mode = 'hold';
+        e.timerA = w.now + rand(2, 4.5);
+        return;
+      }
+      e.timerA = w.now + rand(3, 6);
+      const away = Math.atan2(e.position.x - w.player.position.x, e.position.z - w.player.position.z);
+      const a = away + rand(-1.4, 1.4);
+      const r = rand(3, 7);
+      _p.set(e.position.x + Math.sin(a) * r, e.position.y, e.position.z + Math.cos(a) * r);
+      if (w.ctx.world.nav.nearest(_p, 4, _p)) {
+        e.moveTarget.copy(_p);
+        e.mode = 'point';
+      }
     },
   };
 }

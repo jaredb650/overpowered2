@@ -77,6 +77,15 @@ export class Enemy implements EnemyInstance {
    */
   searedAt = 0;
   searedLurch = 0;
+  /**
+   * The slow burn (enemies/slowBurn.ts), on the host: the world time he throws himself down to roll it out (0 not decided
+   * for this fire yet, Infinity he will not), and the world time the roll has the fire out (0: not rolling).
+   */
+  burnRollAt = 0;
+  burnRolling = 0;
+  /** He rolled the fire out and lived: burnt for good, out of the fight for good, until his burns take him (`burnSurvivorUntil`). */
+  burnSurvivor = false;
+  burnSurvivorUntil = 0;
   bolted = 0;
 
   /** Multipliers from the wave this enemy spawned in. */
@@ -314,6 +323,8 @@ export class Enemy implements EnemyInstance {
     this.burnt = false;
     this.burnHeld = 0;
     this.searedAt = this.searedLurch = 0;
+    this.burnRollAt = this.burnRolling = this.burnSurvivorUntil = 0;
+    this.burnSurvivor = false;
     this.damageMul = this.speedMul = 1;
     this.dist = this.pathDist = 999;
     this.hasLos = this.inView = false;

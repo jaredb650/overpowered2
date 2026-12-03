@@ -138,6 +138,13 @@ export const DevFlags = {
    */
   alwaysOn: on('alwayson'),
   fireRules: on('fireRules'),
+  /**
+   * The slow burn (enemies/slowBurn.ts, docs/notes/gore.md "The slow burn"): a man on ordinary fire burns for about 30 s
+   * before it kills him, the flame itself barely hurts him, a third of them drop and roll it out and live on as burnt,
+   * crawling or shambling survivors out of the fight. Off (`?slowburn=0`) is the fire rules as they were: 2.5 s to burn a
+   * Trooper through, 1 s for a direct flame, and every man who could roll did.
+   */
+  slowBurn: on('slowburn'),
   torsoRules: on('torsoRules'),
   limbRules: on('limbRules'),
   preciseHits: on('preciseHits'),

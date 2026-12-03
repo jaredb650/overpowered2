@@ -120,7 +120,7 @@ interface Slot {
 }
 
 /** What the rules need of a man that EnemyInstance does not promise: the game's Enemy has them all. */
-type Body = EnemyInstance & { downed?: boolean; burnCollapseAt?: number };
+type Body = EnemyInstance & { downed?: boolean; burnCollapseAt?: number; burnSurvivor?: boolean };
 
 export class BurnVoices {
   private readonly slots: Slot[] = Array.from({ length: BURN_VOICE_CAP }, () => ({
@@ -198,7 +198,8 @@ export class BurnVoices {
   }
 
   private outOfFight(e: Body): boolean {
-    return e.downed === true || (e.burnCollapseAt ?? 0) > 0 || this.hurt.has(e.uid);
+    // A man who rolled his fire out (enemies/slowBurn.ts) is out of it for good, on his feet or not.
+    return e.downed === true || (e.burnCollapseAt ?? 0) > 0 || e.burnSurvivor === true || this.hurt.has(e.uid);
   }
 
   /** What a man should sound like now, by the rules. */

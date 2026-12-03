@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { chance, dampAngle, rand } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
-import { bolted, panic } from '../behaviours';
+import { bolted, panic, scorched } from '../behaviours';
 import { finishAttack, type Behaviour } from '../brain';
 import { posted } from '../commander/behaviours';
 import type { Enemy } from '../Enemy';
@@ -519,4 +519,4 @@ const aid: Behaviour = {
  * Burning is the only maimed rule a soldier keeps from the swarm. Crawling is the wounds' business, and always away. Headbutts and
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
-export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];
+export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), bolted(), downed, cuffed, held, surrender, flee, aid, scramble, selfAid, posted, move, hold];

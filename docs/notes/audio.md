@@ -1120,12 +1120,23 @@ are mono with a 60 ms fade at the end. The takes of one id are levelled alike (l
 | `napalm_burning_loop` | `napalm_burning_1` | 3.9 s | 0.191, 0.051 | 0.065 | 5 / 60 m | Burning ground that is mostly napalm, and napalm-coated men |
 | `fire_burning_loop` | `fire_burning_3` | 3.1 s | 0.134, 0.032 | 0.06 | 5 / 55 m | Ordinary burning ground, burning shacks and stalls, burning building nodes, men alight from ordinary fire |
 | `flesh_burning_loop` (2 takes, the first listed twice) | `burning_flesh_3`, `_4` | 2.6, 2.5 s | 0.102, 0.058 | 0.035 | 3 / 30 m | Every body alight or smouldering, living or dead, and burning limbs |
-| `burn_scream` (3) | `screaming_on_fire_1`-`3` | 6.4 to 6.8 s | 0.271 | 0.22 | 6 / 75 m | A man on fire |
-| `burn_moan` (4) | `sad_screams_moaning_1`-`4` | 2.8 s | 0.279 | 0.2 | 6 / 75 m | A man on fire |
-| `burn_death` (3) | `screaming_gurgling_dying_2`-`4` | 4.4 to 4.8 s | 0.265 | 0.24 | 6 / 75 m | On fire, rarer; every take once he has burnt through and is going down; his death while screaming or sobbing |
-| `burn_sob` (8) | `sobbing_dying_1`, `1b`, `2`, `3`, `3b`, `4`, `gurgling_dying_1`, `3` | 3.7 to 4.8 s | 0.252 | 0.14 | 4 / 45 m | Burnt, fire out, and out of the fight |
+| `burn_scream` (3) | `screaming_on_fire_1`-`3` | 6.4 to 6.8 s | 0.271 | 0.5 (was 0.22) | 20 / 90 m (was 6 / 75) | A man on fire |
+| `burn_moan` (4) | `sad_screams_moaning_1`-`4` | 2.8 s | 0.279 | 0.455 (was 0.2) | 20 / 90 m | A man on fire |
+| `burn_death` (3) | `screaming_gurgling_dying_2`-`4` | 4.4 to 4.8 s | 0.265 | 0.545 (was 0.24) | 20 / 90 m | On fire, rarer; every take once he has burnt through and is going down; his death while screaming or sobbing |
+| `burn_sob` (8) | `sobbing_dying_1`, `1b`, `2`, `3`, `3b`, `4`, `gurgling_dying_1`, `3` | 3.7 to 4.8 s | 0.252 | 0.3 (was 0.14) | 10 / 60 m (was 4 / 45) | Burnt, fire out, and out of the fight (a burn survivor, docs/notes/gore.md "The slow burn") |
 
 "Level" is where the id lands by the measure named (the loudest 50 ms for voices, `vox_dying_human` being 0.22; sustained for loops).
+
+**Screams over the men's talk (2026-12-02).** The owner: burning screams were quieter than the soldiers' normal radio and
+voice chatter. Measured by the same loudest-50 ms meter (`analyze.ts loudness`, through ffmpeg): 135 of the garrison's
+chatter takes have a median of 0.238 (0.208 to 0.289 tenth to ninetieth), and the chatter voices lift them by `VOICE_GAIN`
+1.35 (ui/hud/voices.ts) onto the same master and sfx levels, so a soldier's spoken line lands at 0.321 (`CHATTER_LEVEL` in
+catalog.ts). His line is full out to 14 m and falls only to 0.42 at 65 m (`shoutFalloff`); a scream at 0.22 that faded
+from 6 m was 3.3 dB under it at arm's length, 7.7 dB under at 10 m and 13.5 dB under at 20 m. Now the screams sit at 0.5
+(`BURN_LEVEL`, +7.1 dB; moan 0.455, dying 0.545, in the same order as before) and are full out to 20 m and heard to 90:
+3.8 dB over his talk close up (`BURN_OVER_CHATTER`), 3 to 4.5 dB over it out to 25 m, level with it at about 40 m. Sobs went
+from 0.14 to 0.3 (10 to 60 m), about as loud as his talk close up, so a burn survivor is heard. No file was changed. Checks:
+`src/audio/burnVoices.test.ts` ("burn voice level").
 Volumes are worked out from these in `catalog.ts` (`burnLoop`, `burnVoice`), including the bank's `trimFor` cap of 2.5 for the
 quiet loops. Loops sit on `loop3d` at priority 4, voices on `voice` at priority 5 in a family of their own (`burnVoice`, 4).
 

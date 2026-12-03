@@ -42,6 +42,7 @@ import type { Enemy } from './Enemy';
 import { DEFAULT_SHATTER_CHANCE, type Plate } from './armor';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
+import { FIRE_CONTACT, FLAME_SOURCES, slowBurns } from './slowBurn';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
 const SHOVE_GAIN = 1.35;
@@ -780,6 +781,8 @@ export class DamageModel {
     let amount = d.amount * (area ? 1 : region === 'head' ? headMul : REGION_DAMAGE[region]);
     const kneeling = body !== null && wounds!.kneeling(e);
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
+    // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
+    if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
     res.headshot = region === 'head' && !area && (d.source === 'stomp' || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
       amount = told.amount;
