@@ -863,7 +863,7 @@ export class ProcurementScreen implements Screen {
     const shop = this.shop!;
     const l = shop.loadout;
     const rack = shop.chips;
-    const cleared = shop.view().cleared;
+    const { cleared, wavesUnlocked } = shop.view();
 
     if (this.page === 'chips') {
       this.slotStrip.replaceChildren(...Array.from({ length: CHIP_SLOTS }, (_, i) => {
@@ -871,7 +871,7 @@ export class ProcurementScreen implements Screen {
         const open = i < rack.slots;
         const w = CHIP_SLOT_WARES[i]!;
         const wave = lockWave(ACTIVE.def.id, w.wave);
-        const text = open ? (id ? CHIPS[id].name : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const text = open ? (id ? CHIPS[id].name : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(w.price);
         const box = div('pc-slot', span('pc-slot-n', `Brain chip ${i + 1}`), span('pc-slot-v', text));
         box.classList.toggle('open', open);
         box.classList.toggle('worn', !!id);
@@ -888,7 +888,7 @@ export class ProcurementScreen implements Screen {
         const id = fitted[i];
         const open = i < openCount;
         const wave = lockWave(ACTIVE.def.id, w.wave);
-        const text = open ? (id ? implantName(id) : 'Empty') : wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const text = open ? (id ? implantName(id) : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(w.price);
         const box = div('pc-slot', span('pc-slot-n', `${prefix} ${i + 1}`), span('pc-slot-v', text));
         box.classList.toggle('open', open);
         box.classList.toggle('worn', !!id);

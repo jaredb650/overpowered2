@@ -14,7 +14,7 @@ export const LATE_MS = 2000;
 /** Events kept per sender: a held trigger for that long, not a flood. */
 export const LATE_KEPT = 96;
 
-interface Held { until: number; what: string; run: (remote: RemotePlayer, now: number) => void }
+interface Held { until: number; what: string; run: (remote: RemotePlayer, now: number) => void; fallback?: () => void }
 
 export class Late implements WorldModule {
   /** For the dev log and the proofs: events kept for a body, run once it came, and given up on (`dropped` should stay 0). */
@@ -25,9 +25,9 @@ export class Late implements WorldModule {
 
   /**
    * Runs `run` with the sender's body: now if it is in the world, else when it arrives, behind whatever of theirs is
-   * already waiting. `what` names the event for the log.
+   * already waiting. A fallback can still apply a fact that needs no body once it reaches the front of the queue.
    */
-  with(from: string, now: number, what: string, run: (remote: RemotePlayer, now: number) => void): void {
+  with(from: string, now: number, what: string, run: (remote: RemotePlayer, now: number) => void, fallback?: () => void): void {
     const queue = this.queues.get(from);
     const remote = this.w.sender(from, now);
     if (remote) {
@@ -38,7 +38,7 @@ export class Late implements WorldModule {
     const list = queue ?? [];
     if (!queue) this.queues.set(from, list);
     if (list.length >= LATE_KEPT) this.drop(from, list.splice(0, 1));
-    list.push({ until: now + LATE_MS, what, run });
+    list.push({ until: now + LATE_MS, what, run, fallback });
     this.books.held++;
   }
 
@@ -51,10 +51,17 @@ export class Late implements WorldModule {
   }
 
   private drop(from: string, gone: Held[]): void {
-    if (gone.length === 0) return;
-    this.books.dropped += gone.length;
+    let dropped = 0;
+    for (const held of gone) {
+      if (held.fallback) {
+        this.books.run++;
+        try { held.fallback(); } catch (error) { console.warn('[coop] A kept fact could not be applied', held.what, error); }
+      } else dropped++;
+    }
+    if (dropped === 0) return;
+    this.books.dropped += dropped;
     const name = this.w.session.lobby.players.find(p => p.id === from)?.name ?? from;
-    console.warn(`[coop] Dropped ${gone.length} event(s) from ${name} (${gone[0]!.what}): their body never came into the world; ${this.books.dropped} dropped so far`);
+    console.warn(`[coop] Dropped ${dropped} event(s) from ${name} (${gone[0]!.what}): their body never came into the world; ${this.books.dropped} dropped so far`);
   }
 
   update(now: number): void {

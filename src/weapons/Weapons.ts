@@ -19,7 +19,7 @@ import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from 
 import { AdsZoom } from './adsZoom';
 import { ISSUED, MODS, MOD_ORDER, moddedDef } from './mods';
 import { streamOf } from './kilnMods';
-import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
+import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
@@ -1351,7 +1351,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private beginDraw(id: WeaponId): void {
-    const def = WEAPONS[id];
+    const def = this.slots[id].def;
     this.drawLeft = def.drawTime;
     if (def.mode === 'melee') this.sword.equip(id);
     this.ctx.viewmodel.equip(id, def.drawTime);
@@ -1394,24 +1394,10 @@ export class Weapons implements WeaponSystem, Guard {
     const fromEmpty = a.mag === 0;
     this.reloadFromEmpty = fromEmpty;
     this.reloadInterrupting = false;
+    const shells = sr ? Math.min(a.magSize - a.mag, a.reserve) : 0;
     if (sr) {
-      const shells = Math.min(a.magSize - a.mag, a.reserve);
-      const tail = fromEmpty ? sr.emptyRack : sr.end;
-      const raw = sr.start + shells * sr.perShell + tail;
-      const startFrac = sr.start / raw;
-      const stepFrac = sr.perShell / raw;
-      const shellSound = sr.shellSound ?? 'reload_shell_in';
-      const cues: ReloadCue[] = [];
-      // A shell's sound starts `shellLead` s before it seats, so its loudest moment lands on the seat (the Mattock's).
-      const lead = (sr.shellLead ?? 0) / raw;
-      for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
-      if (fromEmpty) {
-        const rackBase = sr.start + shells * sr.perShell;
-        for (const [frac, sound] of sr.rackCues) {
-          cues.push([(rackBase + sr.emptyRack * frac) / raw, sound]);
-        }
-      }
-      this.reloadTotal = this.reloadLeft = raw / boost;
+      const { duration, startFrac, stepFrac, shellSound, cues } = shellReloadPlan(sr, shells, fromEmpty);
+      this.reloadTotal = this.reloadLeft = duration / boost;
       this.reloadFoley = cues;
       this.reloadPerShell = true;
       this.reloadShellSound = shellSound;
@@ -1426,7 +1412,9 @@ export class Weapons implements WeaponSystem, Guard {
       this.reloadShellsLeft = 0;
       this.ctx.viewmodel.reload(this.reloadTotal, { fromEmpty });
     }
-    this.ctx.events.emit('weapon:reload', { weapon: this.current, phase: 'start' });
+    this.ctx.events.emit('weapon:reload', {
+      weapon: this.current, phase: 'start', duration: this.reloadTotal, fromEmpty, shells, launcher: this.isLauncherSlot(s),
+    });
     return true;
   }
 

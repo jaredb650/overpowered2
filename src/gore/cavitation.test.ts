@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize, PELLET_CAVITY } from './cavitation';
+import { CAVITY, CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize, headBurstSwell, headRingRadius, PELLET_CAVITY, PELLET_MAX, SHOTGUNS, shotgunWeight } from './cavitation';
+import { DevFlags } from '../core/devflags';
 import { BONE_TEXTURE_SIZE, CAV_PULSES, CAV_TEXELS, CAVITY_VERTEX, EXTRA_ALL, EXTRA_CAV, EXTRA_TEXELS } from '../characters/anatomy/glsl';
 
 describe('temporary cavitation: the envelope', () => {
@@ -61,9 +62,11 @@ describe('temporary cavitation: which rounds, how big', () => {
   it('rifles and snipers swell the skin, the Awl most of the player\'s small arms; heavier calibres more', () => {
     for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'sabot', 'awl', 'piledriver']) expect(cavityOf('bullet', id)).toBeGreaterThanOrEqual(0.8);
     const awl = cavityOf('bullet', 'awl');
-    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'bodkin', 'sabot', 'piledriver', 'metalstorm', 'ultramag', 'judge', 'smg', 'rivet', 'autoraffica', 'mattock', 'billhook']) {
+    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'bodkin', 'sabot', 'piledriver', 'metalstorm', 'ultramag', 'judge', 'smg', 'rivet', 'autoraffica', 'billhook']) {
       expect(cavityOf('bullet', id)).toBeLessThan(awl);
     }
+    // The Mattock's slug, with the shotguns' boost (owner, 2026-12-03), outdoes it.
+    expect(cavityOf('bullet', 'mattock')).toBeGreaterThan(awl);
     // 20 and 30 mm rounds outdo it.
     expect(cavityOf('bullet', 'buzzsaw')).toBeGreaterThan(awl);
     expect(cavityOf('bullet', 'frame_vulcan30_ap')).toBeGreaterThan(awl);
@@ -224,5 +227,85 @@ describe('temporary cavitation: texels and shader', () => {
     expect(CAVITY_VERTEX).toContain('smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)');
     expect(CAVITY_VERTEX).not.toContain('step(0.5, plate)');
     expect(CAV_TEXELS).toBe(3);
+  });
+});
+
+describe('temporary cavitation: the owner\'s 2026-12-03 playtest', () => {
+  const T = CavitationTuning;
+
+  it('is 10x by default', () => {
+    expect(DevFlags.cavitation).toBe(10);
+    expect(T.strength).toBe(10);
+  });
+
+  it('runs a head swelling to burst a quarter slower: the burst waits 50 ms (was 40), at its slowed peak', () => {
+    expect(T.headSlow).toBe(1.25);
+    expect(T.headBeat).toBeCloseTo(T.rise * T.headSlow, 9);
+    expect(T.headBeat).toBeCloseTo(0.05, 9);
+    // The body's swell is as it was.
+    expect(T.rise).toBe(0.04);
+    expect(T.life).toBe(0.5);
+  });
+
+  it('tears a ring that opens at once, races out early, and is full size at the burst', () => {
+    const r = 0.1;
+    expect(headRingRadius(-0.01, r)).toBeCloseTo(r * T.ringFrom, 9);
+    expect(headRingRadius(0, r)).toBeCloseTo(r * T.ringFrom, 9);
+    expect(headRingRadius(T.headBeat, r)).toBeCloseTo(r * T.ringTo, 9);
+    expect(headRingRadius(1, r)).toBeCloseTo(r * T.ringTo, 9);
+    // Half of its growth in the first 30 % of the beat, and it never shrinks.
+    const half = r * (T.ringFrom + T.ringTo) / 2;
+    expect(headRingRadius(T.headBeat * 0.3, r)).toBeGreaterThan(half);
+    let last = 0;
+    for (let t = 0; t <= T.headBeat * 1.2; t += 0.001) {
+      const now = headRingRadius(t, r);
+      expect(now).toBeGreaterThanOrEqual(last);
+      last = now;
+    }
+    // A hole on the shooter's side: smaller than the head at the start, most of its face at the burst.
+    expect(T.ringFrom).toBeLessThan(0.5);
+    expect(T.ringTo).toBeGreaterThan(0.6);
+    expect(T.ringTo).toBeLessThan(1);
+    // Scales with the head.
+    expect(headRingRadius(0.02, 0.2)).toBeCloseTo(headRingRadius(0.02, 0.1) * 2, 9);
+  });
+
+  it('swells the Awl\'s headshot at 10x within the fold cap', () => {
+    const out = { height: 0, width: 0, girth: 0, reach: 0 };
+    const s = headBurstSwell(cavityOf('bullet', 'awl'), 1, 0.1, out)!;
+    expect(s).not.toBeNull();
+    expect(s.height).toBeLessThanOrEqual(T.foldCap * s.girth + 1e-9);
+  });
+
+  it('makes every shotgun\'s swell (pellets and slugs) half again as big, and nothing else\'s', () => {
+    const size = { height: 0, radius: 0 };
+    const w = shotgunWeight();
+    expect(w).toBeCloseTo(1.5 ** (2 / 3), 9);
+    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook', 'mattock', 'ally_shotgun', 'frame_shotgun']) {
+      expect(SHOTGUNS.has(id)).toBe(true);
+      expect(cavityOf('pellet', id)).toBeCloseTo(PELLET_CAVITY[id]! * w, 9);
+      // Size goes as weight^1.5: half again as high and as wide.
+      const was = cavitySize(PELLET_CAVITY[id]! * 6, 1, size).height;
+      expect(cavitySize(cavityOf('pellet', id) * 6, 1, size).height / was).toBeCloseTo(1.5, 6);
+    }
+    for (const id of ['mattock', 'billhook']) expect(cavityOf('bullet', id)).toBeCloseTo(CAVITY[id]! * w, 9);
+    // Rifles and fragments as they were.
+    for (const id of ['awl', 'harrow', 'sabot']) expect(cavityOf('bullet', id)).toBe(CAVITY[id]);
+    for (const id of ['sabot', 'autocannon', 'rocket', 'quiver_flechette']) expect(cavityOf('pellet', id)).toBe(PELLET_CAVITY[id]);
+    // The biggest blast goes up with them.
+    expect(PELLET_MAX).toBeCloseTo(2 * w, 9);
+  });
+
+  it('keeps the biggest shotgun swell inside the fold cap: the skin never turns inside out', () => {
+    const size = { height: 0, radius: 0 };
+    cavitySize(PELLET_MAX, 1, size);
+    const girth = cavityGirth(size.radius, 0.17);
+    const out: [number, number, number] = [0, 0, 0];
+    let most = 0;
+    for (let x = 0; x <= girth * 2.2; x += girth / 40) {
+      cavityPush([x, 0, 0], [0, 0, 1], [0, 0, 0], [0, 0, -T.reach], size.radius, girth, size.height, 0, 0, out);
+      most = Math.max(most, Math.hypot(out[0], out[1]));
+    }
+    expect(most).toBeLessThanOrEqual(T.foldCap * girth + 1e-9);
   });
 });

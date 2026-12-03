@@ -86,6 +86,11 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffe0a0, 2.4), size: 0.3, points: 4, inner: 0.14, petals: 3, petalLength: 0.85, life: FLASH,
     light: 0xffd090, lightPower: 6, lightRadius: 10, wisp: 0.08, sparks: 3,
   },
+  // Harrow short barrel unsuppressed: extra concussive 7.62 fireball with side flash jets and a tight blast ring.
+  carbineShort: {
+    color: hot(0xffbc58, 2.9), size: 0.56, points: 6, inner: 0.18, petals: 4, petalLength: 1.35, life: FLASH * 1.45,
+    light: 0xffb860, lightPower: 14, lightRadius: 15, wisp: 0.18, sparks: 12,
+  },
   // Rivet: a small tight pop, gone in a frame.
   pistol: {
     color: hot(0xfff0b0, 2.2), size: 0.15, points: 6, inner: 0.3, petals: 1, petalLength: 0.32, life: FLASH * 0.8,
@@ -170,6 +175,8 @@ export const HYPER_FLASH = {
  * mattock.ts `brake`), `length` long and `width` wide, thrown a little forward and up. Metres before the view-model scale.
  */
 export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, length: 0.62, width: 0.1, life: 0.06 } as const;
+/** Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues + brief shock ring at the stub muzzle. */
+export const CARBINE_SHORT_FLASH = { length: 0.42, width: 0.085, life: 0.052, ring: 0.135, ringLife: 0.065 } as const;
 
 /**
  * The rest of the Mattock's blast, per kind: a second, whiter star a frame later (`second`, its size against the first), a
@@ -283,6 +290,24 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
         );
       }
     }
+  }
+
+  if (kind === 'carbineShort') {
+    const j = CARBINE_SHORT_FLASH;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
+    const sl = Math.hypot(nx, nz);
+    const sx = sl > 1e-4 ? -nz / sl : 1;
+    const sz = sl > 1e-4 ? nx / sl : 0;
+    for (let side = -1; side <= 1; side += 2) {
+      const ox = sx * side, oz = sz * side;
+      layer.petal(
+        px + ox * 0.02 * scale, py, pz + oz * 0.02 * scale, ox + nx * 0.35, ny * 0.35 + 0.06, oz + nz * 0.35,
+        f.color, j.length * scale * rand(0.88, 1.16), j.width * scale, birth, j.life, 0.85, 0.5, 5,
+      );
+    }
+    const rings = inView && core.muzzleRingsView ? core.muzzleRingsView : core.muzzleRings;
+    rings.add(px + nx * 0.035 * scale, py + ny * 0.035 * scale, pz + nz * 0.035 * scale, nx, ny, nz, HYPER_RING_OUTER, 0.85, birth, j.ringLife, j.ring * scale, 0.3, 1, 0.3);
   }
 
   if (kind === 'mattockBrake') {

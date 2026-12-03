@@ -1,311 +1,1231 @@
 /**
- * The Harrow: a battle rifle, and the SMG's older brother on slot 1. Parkerized steel and walnut where the SMG is
- * polymer and anodizing, so the two are told apart by colour before shape: a long slotted handguard, a gas block with
- * a hooded front post, a steel box magazine that rocks in, and a brake with real ports. Origin at the top of the grip.
+ * The Harrow 2.0 ("Spine v2"): a heavy battle rifle built around a welded, stamped brushed-steel receiver (Ultramag-style
+ * nitride steel with contrasting darker steel hardware and subtle TIG weld seams), a slimmed one-window riveted sheet-steel
+ * carry handle with an open optic channel on top and a sculpted rear aperture sight with elevation & windage drums at its tail,
+ * a G3-style forward cocking tube with a framed left slot and curved folding charging handle, a stout hooded circular front
+ * sight, a Galil-style slab-sided walnut handguard, a steel-framed walnut stock, a ribbed walnut pistol grip, a straight
+ * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
+ *
+ * Non-wood handguards (long slotted barrel, sculpted wide MP5 Navy short barrel with flared front lip, finger ridges and ribbed
+ * underside, and MP5SD integral suppressed short barrel) are moulded in the Awl's light sage green polymer (0x5a604e). Reloading
+ * from empty runs the full MP5/G3 lock-back + mag swap + HK slap sequence on the left-side charging handle without rolling or
+ * twisting the rifle.
+ *
+ * Origin at the top of the pistol grip, -Z forward.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
-import type { Mesher } from '../kit/mesher';
-import { circle, curve, poly, rect, slotRow } from '../kit/shapes';
-import { knurl, screwX, serrations } from '../kit/details';
-import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
-import { fill, pullTrigger } from './common';
+import { Kind, type Finish, type Mesher, type V3 } from '../kit/mesher';
+import { curve, ngon, poly, slot, type V2 } from '../kit/shapes';
+import { Solid } from '../kit/solid';
+import { hexX, knurl, rail, rivet, screwX, serrations } from '../kit/details';
+import { hold, inOut, inQuad, outCubic, outQuart, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
-import { OPTIC_GLOWS, acog, acogShade, holoSight, redDot } from './optics';
 import { HANDS } from '../poses';
+import { fill, pullTrigger } from './common';
+import { acog, acogShade, holoSight, OPTIC_GLOWS, redDot } from './optics';
 import { TORCH, weaponLight } from './light';
 import { LASER_GLOW, RIFLE_LAM_RANGE, lamSocket, weaponLam } from './laser';
+import { bakeModAo } from './modAo';
 
+// Key axes and attachment datums.
 const BORE = 0.046;
-const GUARD_REAR = -0.165;
-const GUARD_FRONT = -0.4;
-const TIP_AT = -0.556;
-const MUZZLE = -0.628;
-/** The shop's short barrel (`harrowShort`): cut back tight ahead of the gas block (-0.428), pulling the muzzle device 10 cm back. */
-const TIP_SHORT = -0.456;
+const TUBE_Y = 0.0725;
+const REC_DECK_Y = 0.0755;
+const SIGHT_Y = 0.1245;
+const REAR_SIGHT_Z = 0.088;
+const EYE_TO_REAR = 0.105;
+
+const REC_FRONT = -0.145;
+const REC_REAR = 0.130;
+const PORT_FRONT = -0.098;
+const PORT_REAR = -0.018;
+
+const FRONT_SIGHT_STD = -0.436;
+const FRONT_SIGHT_SHORT = -0.398;
+const FRONT_SIGHT_LONG = -0.576;
+
+const RELIEF_STD = REAR_SIGHT_Z - FRONT_SIGHT_STD + EYE_TO_REAR;
+const RELIEF_SHORT = REAR_SIGHT_Z - FRONT_SIGHT_SHORT + EYE_TO_REAR;
+const RELIEF_LONG = REAR_SIGHT_Z - FRONT_SIGHT_LONG + EYE_TO_REAR;
+
+const TIP_AT = -0.562;
+const TIP_SHORT = -0.454;
+const TIP_LONG = -0.734;
 const SHORT_SHIFT = TIP_SHORT - TIP_AT;
-const MUZZLE_S = MUZZLE + SHORT_SHIFT;
-/** Length of the shop's heavy slotted muzzle brake (`harrowBrake`) ahead of the barrel shoulder. */
-const BRAKE_LEN = 0.084;
+const LONG_SHIFT = TIP_LONG - TIP_AT;
 
-function receiver(m: Mesher): void {
-  m.use(F.parkerized);
-  // One stamped box, tall at the back where the bolt carrier lives.
-  m.side(poly([[0.152, 0.014], [0.158, 0.056, 0.008], [0.142, 0.073, 0.006], [GUARD_REAR, 0.073, 0.002], [GUARD_REAR, 0.014]], 0.002), 0.037, { bevel: 0.0018 });
-  // Ribbed dust cover: pressed steel, a shade lighter.
-  m.use(F.steelDark);
-  m.at([0, 0.0755, -0.012], null, () => m.top(rect(-0.0155, -0.14, 0.0155, 0.14, 0.004), 0.006, { bevel: 0.0014 }));
-  for (let i = 0; i < 9; i++) m.at([0, 0.0792, -0.13 + i * 0.03], null, () => m.box(0.027, 0.0016, 0.008, 0.0005));
-  // Ejection port on the right, with the carrier showing in it.
+const PRONG_LEN = 0.062;
+const BRAKE_LEN = 0.076;
+const CAN_LEN = 0.190;
+const MUZZLE = TIP_AT - PRONG_LEN;
+const MUZZLE_SHORT = TIP_SHORT - PRONG_LEN;
+const MUZZLE_LONG = TIP_LONG - PRONG_LEN;
+
+const OPTIC_AT: V3 = [0, 0.1155, -0.022];
+const MAG_Z = -0.086;
+
+const CHARGE_REST_Z = -0.290;
+const CHARGE_TRAVEL = 0.078;
+const BOLT_TRAVEL = 0.062;
+const SHORT_CHARGE_SHIFT = 0.030;
+const LONG_CHARGE_SHIFT = -0.075;
+
+// Finishes: shiny brushed Ultramag-style nitride steel (`NITRIDE`), contrasting darker brushed steel (`COMP_NITRIDE` /
+// `BARREL_STEEL`) for hardware, lower receiver and barrels, subtle TIG weld steel (`WELD`), walnut furniture, and Awl sage green
+// polymer (zero edge wear so polymer never picks up bare-metal edge chips).
+const NITRIDE: Finish = { color: 0x737b85, rough: 0.32, metal: 0.9, wear: 0.18, kind: Kind.brushed };
+const COMP_NITRIDE: Finish = { ...NITRIDE, color: 0x5d646d, rough: 0.36, wear: 0.08 };
+const BARREL_STEEL: Finish = { ...NITRIDE, color: 0x565d66, rough: 0.34, metal: 0.92, wear: 0.08, heat: 1 };
+const WELD: Finish = { color: 0x8c95a0, rough: 0.44, metal: 0.88, wear: 0.04, kind: Kind.brushed };
+const STEEL_BRIGHT: Finish = { color: 0xa4acb6, rough: 0.25, metal: 0.96, wear: 0.04, kind: Kind.brushed };
+// Satin-bright, not mirror: at rough 0.11 it only reflected the dark surroundings and looked black in the port.
+const CHROME_BOLT: Finish = { color: 0xe2e6ec, rough: 0.2, metal: 1, wear: 0.04, kind: Kind.brushed };
+
+// The shared walnut colours, with wear cut from 0.15 so the wood never shows bright white chips.
+const WALNUT: Finish = { ...F.walnut, wear: 0.04 };
+const WALNUT_DARK: Finish = { ...F.walnutDark, wear: 0.04 };
+
+const SAGE: Finish = { color: 0x5a604e, rough: 0.66, metal: 0.03, wear: 0 };
+const SAGE_GRIP: Finish = { color: 0x5a604e, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
+const SAGE_DARK: Finish = { color: 0x454a3c, rough: 0.72, metal: 0.04, wear: 0 };
+
+/** Stitched TIG/MIG weld bead along a 3D path, giving the stamped receiver its industrial Spine v2 seams. */
+function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void {
+  m.use(WELD);
+  m.tube(pts, t => r * (0.80 + 0.25 * Math.sin(t * pulses * Math.PI * 2)), { seg: 5, samples: pulses * 2 });
+}
+
+/** Hooded circular ring front sight on a stout, tapered front sight block, centered on (0, SIGHT_Y, z). */
+function frontSightAssembly(m: Mesher, z: number, withBarrelCollar = true): void {
+  m.at([0, 0, z], null, () => {
+    // Heavy steel gas/clamp block uniting the barrel and the forward cocking tube.
+    m.use(COMP_NITRIDE);
+    if (withBarrelCollar) {
+      m.at([0, BORE, 0], null, () => m.cyl(0.0148, 0.024, 20));
+      // Lower bayonet/sling boss beneath the barrel collar with cross-pin lug.
+      m.at([0, BORE - 0.0155, -0.001], null, () => m.side(poly([
+        [0.010, 0.005], [0.009, -0.005], [-0.009, -0.005], [-0.010, 0.005],
+      ], 0.0012), 0.012, { bevel: 0.001 }));
+    }
+    // Chamfered web between barrel collar and cocking tube sleeve.
+    m.at([0, (BORE + TUBE_Y) * 0.5, 0], null, () => m.front(poly([
+      [-0.0085, -(TUBE_Y - BORE) * 0.5 - 0.002], [0.0085, -(TUBE_Y - BORE) * 0.5 - 0.002],
+      [0.0075, (TUBE_Y - BORE) * 0.5 + 0.002], [-0.0075, (TUBE_Y - BORE) * 0.5 + 0.002],
+    ], 0.0012), 0.022, { bevel: 0.001 }));
+    // Cocking tube front sleeve + forward stepped end-cap plug (`spine-v2-hero.png`).
+    m.use(NITRIDE);
+    m.at([0, TUBE_Y, 0], null, () => m.cyl(0.0136, 0.024, 20));
+    m.use(COMP_NITRIDE);
+    m.at([0, TUBE_Y, -0.0145], null, () => m.lathe([
+      [0, -0.0055, 0], [0.0096, -0.0055], [0.0108, -0.0038], [0.0108, 0.0045], [0, 0.0045, 0],
+    ], 18));
+    m.mirror(() => {
+      hexX(m, 0.0086, (BORE + TUBE_Y) * 0.5 - 0.003, 0.0045, 1, 0.0022, STEEL_BRIGHT);
+      hexX(m, 0.0086, (BORE + TUBE_Y) * 0.5 - 0.003, -0.0055, 1, 0.0022, STEEL_BRIGHT);
+    });
+
+    // Stout sculpted front sight pedestal: tapered in BOTH side-view and front-view via `Solid`, rising tightly from the tube.
+    const pedBotY = TUBE_Y + 0.0095;
+    const pedTopY = SIGHT_Y - 0.0098;
+    const ringBot: V3[] = [
+      [-0.0082, pedBotY, -0.0115], [0.0082, pedBotY, -0.0115],
+      [0.0082, pedBotY, 0.0115], [-0.0082, pedBotY, 0.0115],
+    ];
+    const ringTop: V3[] = [
+      [-0.0056, pedTopY, -0.0076], [0.0056, pedTopY, -0.0076],
+      [0.0056, pedTopY, 0.0076], [-0.0056, pedTopY, 0.0076],
+    ];
+    // Build pedestal as faceted tapered tower (CCW seen from +Y for vertical band).
+    const s = new Solid();
+    s.face([ringBot[0]!, ringBot[1]!, ringTop[1]!, ringTop[0]!], [0, 0, -1]);
+    s.face([ringBot[1]!, ringBot[2]!, ringTop[2]!, ringTop[1]!], [1, 0, 0]);
+    s.face([ringBot[2]!, ringBot[3]!, ringTop[3]!, ringTop[2]!], [0, 0, 1]);
+    s.face([ringBot[3]!, ringBot[0]!, ringTop[0]!, ringTop[3]!], [-1, 0, 0]);
+    s.face([ringBot[0]!, ringBot[3]!, ringBot[2]!, ringBot[1]!], [0, -1, 0]);
+    s.face([ringTop[0]!, ringTop[1]!, ringTop[2]!, ringTop[3]!], [0, 1, 0]);
+    s.build(m, NITRIDE, 0.0010);
+
+    // Subtle side lightening relief step on the sight tower flanks.
+    m.use(COMP_NITRIDE);
+    m.mirror(() => {
+      m.at([0.0068, (pedBotY + pedTopY) * 0.5, 0], null, () => m.side(poly([
+        [0.0052, -0.008], [0.0038, 0.008], [-0.0038, 0.008], [-0.0052, -0.008],
+      ], 0.0008), 0.0012, { bevel: 0.0004 }));
+    });
+
+    // Circular hooded sight ring centered on SIGHT_Y.
+    m.at([0, SIGHT_Y, 0], null, () => {
+      m.use(NITRIDE);
+      m.pipe(0.0114, 0.0092, 0.0145, 28);
+      // Slight flanged collar at rear & front rims of the hood to catch light cleanly.
+      m.use(COMP_NITRIDE);
+      m.at([0, 0, 0.0066], null, () => m.pipe(0.0119, 0.0092, 0.0022, 28));
+      // Tapered vertical front sight post, tip right on SIGHT_Y (y = 0 local).
+      m.use(COMP_NITRIDE);
+      m.front(poly([[-0.0016, -0.0098], [0.0016, -0.0098], [0.0009, -0.0003], [-0.0009, -0.0003]], 0.0003), 0.0034, { bevel: 0.0003 });
+      // Tritium dot on the post's face (turns off under any carry-handle optic in `clip`).
+      m.glow('sight', () => m.at([0, -0.0012, 0.0018], null, () => m.cyl(0.00088, 0.0005, 10, 0)));
+    });
+  });
+}
+
+/** G3-style forward cocking tube with a framed left-side slot, visible inner shuttle, and upward L-shaped HK locking notch. */
+function cockingTube(m: Mesher, zFront: number, notchZ: number): void {
+  const zRear = REC_FRONT - 0.002;
+  const len = zRear - zFront;
+  const zMid = (zFront + zRear) * 0.5;
+  m.use(BARREL_STEEL);
+  m.at([0, TUBE_Y, zMid], null, () => m.cyl(0.0108, len, 22));
+
+  // Left-side longitudinal cocking channel: deep dark track framed by crisp chamfered steel rails.
+  const slotFront = zFront + 0.022;
+  const slotRear = notchZ + 0.008;
+  const slotLen = Math.max(0.06, slotRear - slotFront);
+  const slotMid = (slotFront + slotRear) * 0.5;
   m.use(F.black);
-  m.at([0.0183, 0.052, -0.03], null, () => m.box(0.0012, 0.017, 0.07, 0));
-  // Rivets and pins along the flank.
-  m.mirror(() => {
-    screwX(m, 0.0188, 0.026, 0.12, 1, 0.0024);
-    screwX(m, 0.0188, 0.026, -0.14, 1, 0.0024);
-    screwX(m, 0.0188, 0.062, 0.1, 1, 0.002);
-  });
-  m.at([-0.0187, 0.034, 0.05], [0, -Math.PI / 2, 0], () => m.decal('harrow', 0.07, 0.014, 0xb9bec4));
-  m.at([-0.0187, 0.0225, -0.06], [0, -Math.PI / 2, 0], () => m.decal('cal68', 0.046, 0.0072, 0x9aa0a6));
-  m.at([-0.0187, 0.064, -0.09], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.044, 0.005, 0x8f949a));
-
-  // Rear sight: an aperture on a windage block.
-  m.use(F.blued);
-  m.at([0, 0.0835, 0.118], null, () => {
-    m.box(0.026, 0.01, 0.02, 0.0012);
-    m.mirror(() => m.at([0.011, 0.01, 0], null, () => m.box(0.003, 0.016, 0.014, 0.0008)));
-    m.at([0, 0.0105, 0], null, () => m.pipe(0.0068, 0.0032, 0.004, 16));
-    m.at([0.0155, 0.001, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0052, 0.004, F.steelDark, 12, 0.0004));
-  });
-
-  // Fire control housing and magwell.
-  m.use(F.parkerized);
-  m.side(poly([[0.1, 0.0145], [0.102, 0.002, 0.004], [0.084, -0.008, 0.004], [-0.04, -0.008, 0.003], [-0.046, 0.0145]], 0.002), 0.033, { bevel: 0.0016 });
-  m.side(poly([[-0.04, 0.0145], [-0.136, 0.0145], [-0.138, -0.012, 0.003], [-0.13, -0.03, 0.003], [-0.05, -0.03, 0.003], [-0.044, -0.012, 0.002]], 0.002), 0.035, { bevel: 0.0016 });
-  // Paddle mag release behind the well.
-  m.use(F.steelDark);
-  m.at([0, -0.02, -0.036], [0.35, 0, 0], () => m.box(0.012, 0.024, 0.004, 0.0008));
-  m.part('selector', [-0.0172, 0.0062, 0.064], () => {
-    m.use(F.steelDark);
-    m.at([0, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0055, 0.003, 12));
-    m.at([-0.0016, 0.0, -0.01], null, () => m.box(0.0026, 0.0046, 0.02, 0.0008));
-  });
-  m.at([-0.0172, 0.0015, 0.064], [0, -Math.PI / 2, 0], () => m.decal('fire', 0.024, 0.0045, 0xd8d8d8));
-  // Trigger guard: bent strap.
-  m.use(F.steelDark);
-  const guardOut = poly([[-0.04, -0.0065], [-0.044, -0.03, 0.006], [-0.026, -0.043, 0.008], [0.03, -0.043, 0.008], [0.052, -0.012, 0.004], [0.052, -0.006]], 0.002);
-  const guardIn = poly([[-0.036, -0.0085], [-0.039, -0.029, 0.005], [-0.024, -0.0395, 0.005], [0.027, -0.0395, 0.005], [0.047, -0.0115, 0.003], [0.047, -0.0085]], 0.002);
-  m.side(guardOut, 0.013, { bevel: 0.0009, holes: [guardIn] });
-}
-
-function furniture(m: Mesher): void {
-  // Pistol grip: oiled walnut with a steel cap.
-  const front = curve([[0.02, 0.002], [0.021, -0.022], [0.027, -0.04], [0.03, -0.058], [0.037, -0.078], [0.044, -0.098], [0.047, -0.114]], 4);
-  const back = curve([[0.103, -0.114], [0.097, -0.08], [0.088, -0.046], [0.083, -0.02], [0.076, 0.002]], 4);
-  m.use(F.walnut);
-  m.side([...front, [0.048, -0.12], [0.101, -0.12], ...back], 0.031, { bevel: 0.0045, smooth: 50 });
-  m.use({ ...F.walnutDark, kind: 2 });
-  m.mirror(() => m.at([0.0152, 0, 0], null, () => m.side(poly([[0.04, -0.016], [0.072, -0.016], [0.088, -0.104], [0.056, -0.104]], 0.005), 0.0022, { bevel: 0.0009 })));
-  m.use(F.steelDark);
-  m.at([0, -0.1225, 0.075], null, () => m.box(0.031, 0.005, 0.056, 0.0013, 0.003));
-
-  // Handguard: two walnut cheeks with cooling slots you can see the barrel through.
-  const cheek = poly([[GUARD_REAR, 0.02], [GUARD_REAR, 0.07, 0.004], [GUARD_FRONT, 0.064, 0.006], [GUARD_FRONT, 0.03, 0.01], [GUARD_REAR - 0.06, 0.016, 0.02]], 0.003);
-  m.use(F.walnut);
-  m.mirror(() => m.at([0.0165, 0, 0], null, () => m.side(cheek, 0.012, {
-    bevel: 0.0042, smooth: 50, holes: slotRow(GUARD_REAR - 0.045, 0.052, GUARD_FRONT + 0.035, 0.05, 5, 0.026, 0.0075, 0),
-  })));
-  // Belly between the cheeks, and the steel ferrules that clamp them.
-  m.use(F.walnutDark);
-  m.at([0, 0.024, (GUARD_REAR + GUARD_FRONT) / 2 - 0.012], null, () => m.box(0.03, 0.012, GUARD_REAR - GUARD_FRONT - 0.04, 0.004, 0.005));
-  m.use(F.steelDark);
-  for (const z of [GUARD_REAR - 0.004, GUARD_FRONT + 0.004]) {
-    m.at([0, 0.044, z], null, () => m.front(poly([[-0.0235, -0.027], [0.0235, -0.027], [0.0235, 0.022, 0.008], [0.012, 0.029], [-0.012, 0.029], [-0.0235, 0.022, 0.008]], 0.004), 0.009, { bevel: 0.0012 }));
+  m.at([-0.0100, TUBE_Y, slotMid], null, () => m.box(0.0032, 0.0046, slotLen, 0.0003));
+  // Subtle internal machined steel guide rod/shuttle peeking inside the slot.
+  m.use(STEEL_BRIGHT);
+  m.at([-0.0088, TUBE_Y, slotMid], null, () => m.cyl(0.0016, slotLen - 0.010, 8, 0));
+  // Crisp chamfered upper & lower slot rail lips framing the cut on the left flank.
+  m.use(NITRIDE);
+  for (const dy of [-0.0032, 0.0032]) {
+    m.at([-0.0106, TUBE_Y + dy, slotMid], null, () => m.box(0.0016, 0.0018, slotLen + 0.004, 0.0004));
   }
-  // Heat shield under the top slot line.
-  m.use(F.steel);
-  m.at([0, 0.0685, (GUARD_REAR + GUARD_FRONT) / 2], null, () => m.top(rect(-0.0095, -0.105, 0.0095, 0.105, 0.003), 0.003, {
-    bevel: 0.0008, holes: slotRow(0, -0.085, 0, 0.085, 7, 0.011, 0.0045, 0),
-  }));
-
-  // Stock: mostly behind the eye, but its comb is what the cheek of the screen sees on a reload.
-  m.use(F.walnutDark);
-  m.side(poly([[0.15, 0.068], [0.15, 0.022], [0.21, 0.0, 0.012], [0.4, -0.052, 0.008], [0.412, 0.046, 0.012], [0.3, 0.068, 0.03]], 0.004), 0.036, { bevel: 0.008, smooth: 50 });
-  m.use(F.rubber);
-  m.at([0, -0.003, 0.418], null, () => m.box(0.036, 0.104, 0.014, 0.004, 0.006));
+  // Upward L-shaped HK locking notch cut at `notchZ`, matching where `chargePivot` flicks up.
+  m.use(F.black);
+  m.at([-0.0090, TUBE_Y + 0.0056, notchZ], [0, 0, -0.62], () => m.box(0.0034, 0.0102, 0.0066, 0.0003));
+  // Crisp chamfered steel collar framing the HK lock notch.
+  m.use(NITRIDE);
+  m.at([-0.0096, TUBE_Y + 0.0062, notchZ + 0.0052], [0, 0, -0.56], () => m.box(0.0022, 0.0084, 0.0024, 0.0004));
+  m.at([-0.0096, TUBE_Y + 0.0062, notchZ - 0.0052], [0, 0, -0.56], () => m.box(0.0020, 0.0064, 0.0020, 0.0004));
 }
 
-function barrel(m: Mesher): void {
-  // Breech through gas block and front sight tower: shared by both the standard and cut-down short barrel.
-  m.at([0, BORE, 0], null, () => {
-    m.use(F.barrel);
-    m.lathe([[0.0118, -0.15, 0], [0.0118, -0.41], [0.0102, -0.415], [0.0102, -0.442, 0]], 20);
-    // Gas tube rides above, into the block.
-    m.use(F.steel);
-    m.at([0, 0.0185, -0.3], null, () => m.cyl(0.0048, 0.25, 10));
-    // Gas block and the front sight tower on it.
-    m.use(F.steelDark);
-    m.at([0, 0.006, -0.428], null, () => m.box(0.03, 0.04, 0.026, 0.002));
-    m.at([0, 0.036, -0.428], null, () => {
-      m.side(poly([[0.012, -0.012], [0.007, 0.012, 0.002], [-0.007, 0.012, 0.002], [-0.012, -0.012]], 0.001), 0.006, { bevel: 0.0008 });
-      // Hood ears either side of the post.
-      m.mirror(() => m.at([0.0085, 0.006, 0], null, () => m.box(0.0022, 0.02, 0.012, 0.0008)));
-    });
-    m.glow('sight', () => m.at([0, 0.052, -0.4215], null, () => m.box(0.0016, 0.006, 0.0006, 0)));
+/**
+ * Stamped nitride-steel upper and lower receiver: stepped side panels, real right-side ejection port cutout,
+ * faceted tapered rear receiver shoulder, TIG weld seams, raked magwell with recessed panels, mag release,
+ * bolt catch, rotary selector with position stops, and sculpted trigger guard.
+ */
+function receiver(m: Mesher): void {
+  // Stepped stamped upper receiver cross-section: vertical lower skirt (x = ±0.0206), outward stamped horizontal shoulder rib
+  // (x = ±0.0224 at y = 0.043..0.056), 45-deg sloped upper bevel up to the narrow top deck (x = ±0.0138, y = REC_DECK_Y).
+  const upperProf = poly([
+    [-0.0206, 0.023], [0.0206, 0.023], [0.0206, 0.041, 0.0014],
+    [0.0224, 0.0435, 0.0014], [0.0224, 0.0555, 0.0020],
+    [0.0138, REC_DECK_Y, 0.0020], [-0.0138, REC_DECK_Y, 0.0020],
+    [-0.0224, 0.0555, 0.0020], [-0.0224, 0.0435, 0.0014], [-0.0206, 0.041, 0.0014],
+  ], 0.0012);
+
+  // Port-span cross-section: identical except the right wall steps deeply inward (x = +0.0095) between y = 0.0425 and 0.0595,
+  // forming a REAL recessed 3D ejection port pocket where the bolt carrier sits and cycles!
+  const upperPortProf = poly([
+    [-0.0206, 0.023], [0.0206, 0.023], [0.0206, 0.041, 0.0014],
+    [0.0224, 0.0425, 0.0008], [0.0095, 0.0435, 0.0008], [0.0095, 0.0595, 0.0008],
+    [0.0202, 0.0605, 0.0008], [0.0138, REC_DECK_Y, 0.0020], [-0.0138, REC_DECK_Y, 0.0020],
+    [-0.0224, 0.0555, 0.0020], [-0.0224, 0.0435, 0.0014], [-0.0206, 0.041, 0.0014],
+  ], 0.0008);
+
+  // Three contiguous extruded segments along Z: front of port, C-shaped port cutout, rear of port.
+  m.use(NITRIDE);
+  const frontLen = PORT_FRONT - REC_FRONT;
+  m.at([0, 0, (REC_FRONT + PORT_FRONT) * 0.5], null, () => m.front(upperProf, frontLen + 0.0016, { bevel: 0.0012 }));
+  const portLen = PORT_REAR - PORT_FRONT;
+  m.at([0, 0, (PORT_FRONT + PORT_REAR) * 0.5], null, () => m.front(upperPortProf, portLen, { bevel: 0.0010 }));
+  const rearLen = REC_REAR - PORT_REAR;
+  m.at([0, 0, (PORT_REAR + REC_REAR) * 0.5], null, () => m.front(upperProf, rearLen + 0.0016, { bevel: 0.0012 }));
+
+  // Darkened chamber back-wall & inner floor inside the real ejection port pocket.
+  m.use(F.black);
+  m.at([0.0102, 0.0515, (PORT_FRONT + PORT_REAR) * 0.5], null, () => m.box(0.0020, 0.0155, portLen - 0.002, 0.0003));
+  // Crisp chamfered outer lip trim above & below the port opening.
+  m.use(COMP_NITRIDE);
+  m.at([0.0212, 0.0608, (PORT_FRONT + PORT_REAR) * 0.5], null, () => m.box(0.0024, 0.0022, portLen + 0.006, 0.0005));
+  m.at([0.0222, 0.0422, (PORT_FRONT + PORT_REAR) * 0.5], null, () => m.box(0.0024, 0.0022, portLen + 0.006, 0.0005));
+  // Sculpted angled brass deflector wedge immediately behind the ejection port.
+  m.use(NITRIDE);
+  m.at([0.0226, 0.0515, PORT_REAR + 0.006], null, () => m.side(poly([
+    [0.0065, -0.0072], [0.0065, 0.0072], [-0.0045, 0.0052], [-0.0045, -0.0052],
+  ], 0.0012), 0.0052, { bevel: 0.0011 }));
+
+  // Left-side stamped stepped side panels & longitudinal press-crease (seen prominently in first person & `spine-v2-rear.png`).
+  const upperLen = REC_REAR - REC_FRONT;
+  const upperMid = (REC_FRONT + REC_REAR) * 0.5;
+  m.use(COMP_NITRIDE);
+  // Crisp horizontal stamped crease channel dividing the upper shoulder panel from the lower skirt.
+  m.at([-0.0216, 0.0408, upperMid + 0.002], null, () => m.box(0.0024, 0.0032, upperLen - 0.016, 0.0006));
+  // Raised chamfered stamped stiffening rib plate along the left upper flank.
+  m.use(NITRIDE);
+  m.at([-0.0226, 0.0496, upperMid + 0.002], null, () => m.side(poly([
+    [upperLen * 0.45, -0.0048], [upperLen * 0.45, 0.0048], [-upperLen * 0.45, 0.0048], [-upperLen * 0.45, -0.0048],
+  ], 0.0015), 0.0022, { bevel: 0.0008 }));
+  // Right-side matching stamped crease aft of the ejection port.
+  m.use(COMP_NITRIDE);
+  m.at([0.0216, 0.0408, (PORT_REAR + REC_REAR) * 0.5], null, () => m.box(0.0024, 0.0032, rearLen - 0.012, 0.0006));
+  // Subtle lower horizontal step ledge just above the upper/lower receiver weld line on both flanks.
+  m.mirror(() => {
+    m.at([0.0208, 0.0275, upperMid], null, () => m.box(0.0018, 0.0022, upperLen - 0.018, 0.0004));
   });
 
-  // Standard forward barrel section and bayonet lug; hidden when `harrowShort` is fitted.
-  m.part('barrelStd', [0, BORE, 0], () => {
-    m.use(F.barrel);
-    m.lathe([[0.0102, -0.44, 0], [0.0102, TIP_AT - 0.008, 0]], 20);
-    m.use(F.steelDark);
-    m.at([0, -0.014, -0.48], null, () => m.box(0.008, 0.007, 0.018, 0.0012));
+  // Heavy forged front trunnion collar & stepped handguard seating ring at REC_FRONT.
+  m.use(COMP_NITRIDE);
+  m.at([0, 0.045, REC_FRONT - 0.006], null, () => m.front(poly([
+    [-0.0224, -0.023], [0.0224, -0.023], [0.0224, 0.013], [0.0148, 0.032], [-0.0148, 0.032], [-0.0224, 0.013],
+  ], 0.002), 0.015, { bevel: 0.0014 }));
+  m.use(NITRIDE);
+  m.at([0, BORE, REC_FRONT - 0.014], null, () => m.cyl(0.0218, 0.011, 24));
+  // Small machined trunnion cross-rivets on both sides of the collar.
+  m.mirror(() => {
+    m.at([0.0226, 0.046, REC_FRONT - 0.006], [0, Math.PI / 2, 0], () => rivet(m, 0.0024, STEEL_BRIGHT));
   });
 
-  // Cut-down short carbine barrel collar (`harrowShort`): heavy stepped stub right ahead of the gas block.
-  m.part('barrelShort', [0, BORE, 0], () => {
-    m.use(F.barrel);
-    m.lathe([[0.0104, -0.44, 0], [0.0122, -0.443], [0.0122, TIP_SHORT + 0.003], [0.0106, TIP_SHORT - 0.006, 0]], 20);
-    m.use(F.steel);
-    m.at([0, 0, -0.446], null, () => m.cyl(0.0128, 0.004, 18));
+  // Faceted tapered rear receiver shoulder transitioning seamlessly into the stock neck (`spine-v2-rear.png`),
+  // built with `Solid` so every angled transition facet is razor-crisp and chamfered!
+  const zCap0 = REC_REAR - 0.003;
+  const zCap1 = REC_REAR + 0.014;
+  const zCap2 = REC_REAR + 0.034;
+  const capRing0: V3[] = [
+    [-0.0195, -0.003, zCap0], [0.0195, -0.003, zCap0],
+    [0.0206, 0.023, zCap0], [0.0222, 0.055, zCap0],
+    [0.0138, REC_DECK_Y, zCap0], [-0.0138, REC_DECK_Y, zCap0],
+    [-0.0222, 0.055, zCap0], [-0.0206, 0.023, zCap0],
+  ];
+  const capRing1: V3[] = [
+    [-0.0185, -0.003, zCap1], [0.0185, -0.003, zCap1],
+    [0.0195, 0.023, zCap1], [0.0204, 0.053, zCap1],
+    [0.0118, REC_DECK_Y - 0.0015, zCap1], [-0.0118, REC_DECK_Y - 0.0015, zCap1],
+    [-0.0204, 0.053, zCap1], [-0.0195, 0.023, zCap1],
+  ];
+  const capRing2: V3[] = [
+    [-0.0175, -0.002, zCap2], [0.0175, -0.002, zCap2],
+    [0.0180, 0.022, zCap2], [0.0180, 0.048, zCap2],
+    [0.0110, 0.062, zCap2], [-0.0110, 0.062, zCap2],
+    [-0.0180, 0.048, zCap2], [-0.0180, 0.022, zCap2],
+  ];
+  new Solid()
+    .band(capRing0, capRing1)
+    .band(capRing1, capRing2)
+    .face(capRing0, [0, 0, -1])
+    .face(capRing2, [0, 0, 1])
+    .build(m, NITRIDE, 0.0012);
+
+  // Sculpted cylindrical/chamfered rear buffer/sling boss right behind the carry handle tail (`spine-v2-rear.png`).
+  m.use(COMP_NITRIDE);
+  m.at([0, REC_DECK_Y + 0.0022, REC_REAR + 0.003], [Math.PI / 2, 0, 0], () => m.cyl(0.0072, 0.0082, 16, 0.001));
+  m.use(F.black);
+  m.at([0, REC_DECK_Y + 0.0064, REC_REAR + 0.003], [Math.PI / 2, 0, 0], () => m.cyl(0.0038, 0.001, 12, 0));
+
+  // Signature Spine v2 TIG weld seams along front trunnion, upper-to-lower junction (curving neatly down around the bolt catch),
+  // and rear receiver shoulder (`spine-v2-handle-closeup.png` & `spine-v2-rear.png`).
+  m.mirror(() => {
+    // Front trunnion vertical + 45-deg chamfer weld.
+    weldBead(m, [
+      [0.0210, 0.023, REC_FRONT + 0.003],
+      [0.0226, 0.044, REC_FRONT + 0.003],
+      [0.0226, 0.0555, REC_FRONT + 0.003],
+      [0.0144, REC_DECK_Y - 0.001, REC_FRONT + 0.003],
+    ], 0.00135, 11);
+    // Horizontal upper-to-lower weld running over the magwell and dropping around the bolt-catch boss.
+    weldBead(m, [
+      [0.0209, 0.0232, REC_FRONT + 0.005],
+      [0.0209, 0.0232, -0.050],
+      [0.0209, 0.0205, -0.036],
+      [0.0205, 0.005, -0.034],
+    ], 0.00125, 13);
+    // Rear receiver-to-shoulder vertical + 45-deg chamfer weld.
+    weldBead(m, [
+      [0.0198, -0.002, REC_REAR - 0.002],
+      [0.0210, 0.023, REC_REAR - 0.002],
+      [0.0224, 0.055, REC_REAR - 0.002],
+      [0.0142, REC_DECK_Y - 0.001, REC_REAR - 0.002],
+    ], 0.00135, 11);
   });
 
-  // Muzzle mount carrier at the barrel shoulder: `harrowShort` shifts it back by `SHORT_SHIFT`, carrying whichever muzzle device is on.
-  m.part('muzzleMount', [0, BORE, TIP_AT], () => {
-    const stdEnd = MUZZLE - TIP_AT;
-    // Original Harrow ported sleeve; hidden when `harrowBrake` is fitted.
-    m.part('muzzleStd', [0, 0, 0], () => {
-      m.use(F.barrelBlack);
-      m.lathe([[0.0102, 0, 0], [0.0168, -0.004], [0.0168, stdEnd + 0.006], [0.0145, stdEnd], [0.0062, stdEnd, 0]], 22);
-      m.use(F.black);
-      m.mirror(() => {
-        for (let i = 0; i < 3; i++) m.at([0.0166, 0, -0.018 - i * 0.016], null, () => m.box(0.0012, 0.013, 0.008, 0));
+  // Lower receiver housing & raked battle-rifle magazine well in contrasting darker brushed nitride.
+  m.use(COMP_NITRIDE);
+  m.side(poly([
+    [REC_REAR - 0.006, 0.025], [REC_REAR - 0.006, -0.005, 0.003], [0.022, -0.007, 0.002],
+    [-0.036, -0.007, 0.002], [-0.044, -0.041, 0.003], [-0.134, -0.035, 0.003],
+    [-0.140, 0.025, 0.002],
+  ], 0.0015), 0.038, { bevel: 0.0015 });
+
+  // Stamped magwell side panels with genuine recessed trapezoidal lightening pockets (`spine-v2-hero.png` & closeup).
+  const magPanelOuter = poly([
+    [0.039, -0.022], [0.039, 0.027], [-0.040, 0.027], [-0.036, -0.017],
+  ], 0.002);
+  const magPanelHole = poly([
+    [0.030, -0.015], [0.030, 0.019], [-0.031, 0.019], [-0.028, -0.011],
+  ], 0.0015);
+  m.use(NITRIDE);
+  m.mirror(() => {
+    m.at([0.0196, -0.014, -0.089], null, () => m.side(magPanelOuter, 0.0030, { bevel: 0.0008, holes: [magPanelHole] }));
+  });
+  // Front pivot-pin ear protruding neatly at the upper front corner of the magwell.
+  m.use(NITRIDE);
+  m.at([0, 0.014, -0.136], [0, Math.PI / 2, 0], () => m.cyl(0.0075, 0.040, 16, 0.0012));
+  // Flared beveled lower magwell mouth lip.
+  m.use(NITRIDE);
+  m.at([0, -0.040, MAG_Z], [-0.06, 0, 0], () => m.front(poly([
+    [-0.0215, -0.0035], [0.0215, -0.0035], [0.0205, 0.0035], [-0.0205, 0.0035],
+  ], 0.0012), 0.095, { bevel: 0.0012 }));
+
+  // Left-side receiver controls (`spine-v2-handle-closeup.png` & `spine-v2-rear.png`):
+  // 1. Sculpted vertical ribbed bolt-catch paddle seated inside a protective stamped fence/collar.
+  m.use(NITRIDE);
+  m.at([-0.0204, 0.010, -0.046], null, () => m.side(poly([
+    [0.0085, -0.011], [0.0085, 0.012], [-0.0085, 0.012], [-0.0085, -0.011],
+  ], 0.002), 0.0036, { bevel: 0.0009 }));
+  m.use(COMP_NITRIDE);
+  m.at([-0.0226, 0.013, -0.046], null, () => m.side(poly([
+    [0.0052, -0.011], [0.0052, 0.011], [-0.0052, 0.011], [-0.0052, -0.011],
+  ], 0.0016), 0.0034, { bevel: 0.0007 }));
+  m.at([-0.0246, 0.018, -0.046], null, () => serrations(m, 5, 0.0017, 0.0006, 0.0085, 0.0085, COMP_NITRIDE));
+
+  // 2. Horizontal magazine release bar & beveled press pad below the bolt catch, PLUS battle-rifle rear paddle release.
+  m.use(NITRIDE);
+  m.at([-0.0214, -0.0055, -0.048], null, () => m.side(poly([
+    [0.018, -0.0032], [0.018, 0.0032], [-0.018, 0.0032], [-0.018, -0.0032],
+  ], 0.0012), 0.0038, { bevel: 0.0008 }));
+  m.at([-0.0232, -0.0055, -0.036], null, () => m.box(0.0022, 0.0068, 0.011, 0.0006));
+  // Ambidextrous paddle mag release tucked right behind the magwell ahead of the trigger guard.
+  m.use(COMP_NITRIDE);
+  m.at([0, -0.024, -0.042], [0.16, 0, 0], () => m.side(poly([
+    [0.0045, 0.010], [0.0055, -0.011], [-0.0035, -0.012], [-0.0045, 0.010],
+  ], 0.0012), 0.015, { bevel: 0.001 }));
+
+  // 3. Rotary fire selector hub, tapered ribbed thumb lever, and 3 stamped position detent stops above the grip (`spine-v2-rear.png`).
+  m.use(COMP_NITRIDE);
+  m.at([-0.0202, 0.007, 0.036], [0, Math.PI / 2, 0], () => m.cyl(0.0068, 0.0042, 16, 0.0009));
+  m.use(NITRIDE);
+  m.at([-0.0226, 0.0062, 0.026], [0.18, 0, 0], () => m.side(poly([
+    [0.010, -0.0036], [0.010, 0.0036], [-0.011, 0.0024], [-0.011, -0.0024],
+  ], 0.001), 0.0044, { bevel: 0.0008 }));
+  m.at([-0.0249, 0.0056, 0.022], [0.18, 0, 0], () => m.box(0.0016, 0.0052, 0.009, 0.0004));
+  // Selector position stop pins (safe / semi / auto arc).
+  for (const [dy, dz] of [[0.0105, 0.036], [0.0082, 0.0265], [-0.0018, 0.025]] as const) {
+    m.at([-0.0202, 0.007 + dy, dz], [0, Math.PI / 2, 0], () => rivet(m, 0.0013, STEEL_BRIGHT));
+  }
+
+  // Receiver cross-pins & takedown hardware on both flanks.
+  m.mirror(() => {
+    hexX(m, 0.0205, 0.014, -0.136, 1, 0.0032, STEEL_BRIGHT);
+    hexX(m, 0.0200, 0.006, 0.112, 1, 0.0032, STEEL_BRIGHT);
+    screwX(m, 0.0196, 0.006, 0.006, 1, 0.0024, STEEL_BRIGHT);
+    screwX(m, 0.0196, 0.006, 0.068, 1, 0.0024, STEEL_BRIGHT);
+  });
+
+  // Swept, beveled steel trigger guard curving cleanly between magwell heel and pistol grip tang.
+  m.use(NITRIDE);
+  m.side(poly([
+    [-0.038, -0.006], [-0.036, -0.028, 0.007], [-0.022, -0.0355, 0.006], [0.017, -0.0345, 0.006],
+    [0.027, -0.022, 0.005], [0.025, -0.006], [0.020, -0.006], [0.020, -0.020, 0.0035],
+    [0.014, -0.0295, 0.004], [-0.020, -0.0305, 0.004], [-0.030, -0.025, 0.004], [-0.033, -0.006],
+  ], 0.0012), 0.012, { bevel: 0.0011 });
+}
+
+/**
+ * Slimmed Spine v2 one-window riveted sheet-steel carry handle, milled top optic channel, and sculpted trapezoidal
+ * rear aperture sight block with double-knurled elevation wheel and right-side knurled windage drum.
+ */
+function carryHandle(m: Mesher): void {
+  // Beveled lower mounting feet hugging the upper receiver deck & 45-deg bevels cleanly (`spine-v2-handle-closeup.png`).
+  const footProf = poly([
+    [-0.0168, REC_DECK_Y - 0.0032], [0.0168, REC_DECK_Y - 0.0032],
+    [0.0138, REC_DECK_Y + 0.0042], [-0.0138, REC_DECK_Y + 0.0042],
+  ], 0.0008);
+  m.use(NITRIDE);
+  m.at([0, 0, -0.014], null, () => m.front(footProf, 0.242, { bevel: 0.0010 }));
+
+  // Prominent rivet line along both carry-handle mounting feet (4 domed socket rivets per side, `spine-v2-handle-closeup.png`).
+  m.mirror(() => {
+    for (const z of [-0.118, -0.064, -0.010, 0.044]) {
+      m.at([0.0156, REC_DECK_Y - 0.0004, z], [0, Math.PI / 2, 0], () => {
+        rivet(m, 0.0031, STEEL_BRIGHT);
+        m.use(F.black);
+        m.at([0, 0, 0.0016], null, () => m.cyl(0.0011, 0.0006, 8, 0));
       });
-      for (let i = 0; i < 3; i++) m.at([0, 0.0166, -0.018 - i * 0.016], null, () => m.box(0.007, 0.0012, 0.006, 0));
-      m.lathe([[0.0062, stdEnd + 0.0005, 0], [0.0056, stdEnd + 0.03, 0], [0, stdEnd + 0.031, 0]], 14);
-    });
+    }
+  });
 
-    // Heavy machined 3-chamber slotted muzzle brake (`harrowBrake`): real open blast chambers, angled baffle bulkheads, top vents.
-    m.part('brake', [0, 0, 0], () => {
-      // Contrasting machined steel jam nut and crush washer at the thread shoulder.
-      m.use(F.steel);
-      m.lathe([[0.0102, 0.002, 0], [0.0138, 0.001], [0.0142, -0.004], [0.0142, -0.01], [0.0112, -0.012, 0]], 6);
+  // Slimmed, sleek one-window carry handle arch: angled front strut, top bridge (`y = 0.1145`), angled rear strut.
+  const arch = poly([
+    [-0.130, REC_DECK_Y + 0.002], [-0.112, 0.1145, 0.004], [0.064, 0.1145, 0.003],
+    [0.064, 0.094], [0.058, REC_DECK_Y + 0.002],
+  ], 0.0018);
+  const windowHole = poly([
+    [-0.105, 0.0835, 0.003], [-0.095, 0.1045, 0.003], [0.042, 0.1045, 0.003], [0.049, 0.0835, 0.003],
+  ], 0.002);
+  m.use(NITRIDE);
+  m.side(arch, 0.023, { bevel: 0.0013, holes: [windowHole] });
 
-      const oct = poly([
-        [-0.014, -0.014], [0.014, -0.014], [0.018, -0.009], [0.018, 0.009],
-        [0.014, 0.014], [-0.014, 0.014], [-0.018, 0.009], [-0.018, -0.009],
-      ], 0.0014);
-      const bore = circle(0, 0, 0.0068, 16);
+  // Milled U-channel optic trench along the carry-handle top: twin stepped raised rail lips framing the dark channel floor (`y = 0.1132`).
+  m.use(COMP_NITRIDE);
+  m.at([0, 0.1130, -0.024], null, () => m.box(0.0168, 0.0022, 0.168, 0.0004));
+  m.use(NITRIDE);
+  m.mirror(() => {
+    m.at([0.0102, 0.1154, -0.024], null, () => m.front(poly([
+      [-0.0018, -0.0022], [0.0018, -0.0022], [0.0016, 0.0020], [-0.0018, 0.0020],
+    ], 0.0005), 0.172, { bevel: 0.0006 }));
+  });
+  // Recessed dark cross-slot locking grooves inside the optic channel.
+  m.use(F.black);
+  for (let i = 0; i < 8; i++) {
+    const z = -0.084 + i * 0.017;
+    m.at([0, 0.1142, z], null, () => m.box(0.0158, 0.0007, 0.0032, 0.0001));
+  }
 
-      // Rear mounting bulkhead, two thick internal blast baffles, and forward crown bulkhead — leaving 3 open through-ports on each side.
-      m.use(F.barrelBlack);
-      m.at([0, 0, -0.014], null, () => m.front(oct, 0.009, { bevel: 0.001, holes: [bore] }));
-      m.at([0, 0, -0.036], null, () => m.front(oct, 0.006, { bevel: 0.0008, holes: [bore] }));
-      m.at([0, 0, -0.058], null, () => m.front(oct, 0.006, { bevel: 0.0008, holes: [bore] }));
-      m.at([0, 0, -0.077], null, () => m.front(oct, 0.007, { bevel: 0.001, holes: [bore] }));
+  // Sculpted trapezoidal rear sight tower (`z = +0.056..+0.108`), solid-backed with clean side & rear window for the
+  // horizontal double-knurled elevation drum (`spine-v2-rear.png` & `spine-v2-handle-closeup.png`) — ZERO open hollow pole in ADS!
+  const y0 = REC_DECK_Y + 0.002;
+  const yWin0 = 0.094;
+  const yWin1 = 0.1075;
+  const yDeck = 0.1145;
 
-      // Top and bottom armoured decks spanning the chambers; top deck carries 3 real compensator vent cut-outs.
-      m.use(F.parkerized);
-      const deck = poly([[-0.0145, -0.01], [0.0145, -0.01], [0.0145, -0.08], [-0.0145, -0.08]], 0.0016);
-      m.at([0, 0.0118, 0], null, () => m.top(deck, 0.0046, {
-        bevel: 0.0008,
-        holes: slotRow(0, -0.025, 0, -0.068, 3, 0.014, 0.0046, 0),
-      }));
-      m.at([0, -0.0118, 0], null, () => m.top(deck, 0.0046, { bevel: 0.0008 }));
+  // Lower solid tapered base block below the elevation drum window (`y0..yWin0`).
+  const baseLo: V3[] = [
+    [-0.0148, y0, 0.056], [0.0148, y0, 0.056], [0.0148, y0, 0.108], [-0.0148, y0, 0.108],
+  ];
+  const baseHi: V3[] = [
+    [-0.0132, yWin0, 0.060], [0.0132, yWin0, 0.060], [0.0132, yWin0, 0.103], [-0.0132, yWin0, 0.103],
+  ];
+  const sBase = new Solid();
+  sBase.face([baseLo[0]!, baseLo[1]!, baseHi[1]!, baseHi[0]!], [0, 0, -1]);
+  sBase.face([baseLo[1]!, baseLo[2]!, baseHi[2]!, baseHi[1]!], [1, 0, 0]);
+  sBase.face([baseLo[2]!, baseLo[3]!, baseHi[3]!, baseHi[2]!], [0, 0, 1]);
+  sBase.face([baseLo[3]!, baseLo[0]!, baseHi[0]!, baseHi[3]!], [-1, 0, 0]);
+  sBase.face([baseLo[0]!, baseLo[3]!, baseLo[2]!, baseLo[1]!], [0, -1, 0]);
+  sBase.face([baseHi[0]!, baseHi[1]!, baseHi[2]!, baseHi[3]!], [0, 1, 0]);
+  sBase.build(m, NITRIDE, 0.0010);
 
-      // Inner core barrel sleeve bridging the baffles with recessed dark bore throat.
-      m.use(F.steelDark);
-      m.at([0, 0, -0.045], null, () => m.pipe(0.0086, 0.0068, 0.066, 18));
-      // Four bevelled stand-off crown teeth at the muzzle face.
-      const tooth = poly([[-0.0032, -0.003], [0.0032, -0.003], [0.0022, 0.003], [-0.0022, 0.003]], 0.0006);
-      for (const [tx, ty] of [[-0.011, 0.0095], [0.011, 0.0095], [-0.011, -0.0095], [0.011, -0.0095]] as const) {
-        m.at([tx, ty, -BRAKE_LEN + 0.003], null, () => m.front(tooth, 0.006, { bevel: 0.0006 }));
-      }
-      m.use(F.black);
-      m.lathe([[0.0068, -0.079, 0], [0.0058, -0.045, 0], [0, -0.044, 0]], 14);
-    });
+  // Front & rear tapered pillars flanking the elevation drum window (`yWin0..yDeck`), leaving a crisp horizontal window
+  // on both sides AND a narrow centered horizontal drum-sighting slot on the back face!
+  const buildPillar = (zF0: number, zR0: number, zF1: number, zR1: number) => {
+    const pLo: V3[] = [[-0.0132, yWin0, zF0], [0.0132, yWin0, zF0], [0.0132, yWin0, zR0], [-0.0132, yWin0, zR0]];
+    const pHi: V3[] = [[-0.0114, yDeck, zF1], [0.0114, yDeck, zF1], [0.0114, yDeck, zR1], [-0.0114, yDeck, zR1]];
+    const s = new Solid();
+    s.face([pLo[0]!, pLo[1]!, pHi[1]!, pHi[0]!], [0, 0, -1]);
+    s.face([pLo[1]!, pLo[2]!, pHi[2]!, pHi[1]!], [1, 0, 0]);
+    s.face([pLo[2]!, pLo[3]!, pHi[3]!, pHi[2]!], [0, 0, 1]);
+    s.face([pLo[3]!, pLo[0]!, pHi[0]!, pHi[3]!], [-1, 0, 0]);
+    s.face([pLo[0]!, pLo[3]!, pLo[2]!, pLo[1]!], [0, -1, 0]);
+    s.face([pHi[0]!, pHi[1]!, pHi[2]!, pHi[3]!], [0, 1, 0]);
+    s.build(m, NITRIDE, 0.0009);
+  };
+  // Front pillar (joins smoothly to carry handle rear arch).
+  buildPillar(0.060, 0.072, 0.062, 0.073);
+  // Solid rear corner buttresses flanking the rear drum slot (so back view is armored & clean!).
+  m.mirror(() => {
+    const cLo: V3[] = [[0.0068, yWin0, 0.092], [0.0132, yWin0, 0.092], [0.0132, yWin0, 0.103], [0.0068, yWin0, 0.103]];
+    const cHi: V3[] = [[0.0060, yDeck, 0.091], [0.0114, yDeck, 0.091], [0.0114, yDeck, 0.099], [0.0060, yDeck, 0.099]];
+    const s = new Solid();
+    s.face([cLo[0]!, cLo[1]!, cHi[1]!, cHi[0]!], [0, 0, -1]);
+    s.face([cLo[1]!, cLo[2]!, cHi[2]!, cHi[1]!], [1, 0, 0]);
+    s.face([cLo[2]!, cLo[3]!, cHi[3]!, cHi[2]!], [0, 0, 1]);
+    s.face([cLo[3]!, cLo[0]!, cHi[0]!, cHi[3]!], [-1, 0, 0]);
+    s.face([cLo[0]!, cLo[3]!, cLo[2]!, cLo[1]!], [0, -1, 0]);
+    s.face([cHi[0]!, cHi[1]!, cHi[2]!, cHi[3]!], [0, 1, 0]);
+    s.build(m, NITRIDE, 0.0007);
+  });
+
+  // Solid upper bridge deck separating the elevation drum window from the rear peep sight (`yWin1..yDeck`).
+  m.use(COMP_NITRIDE);
+  m.at([0, (yWin1 + yDeck) * 0.5, 0.083], null, () => m.box(0.0226, yDeck - yWin1 + 0.001, 0.032, 0.0008));
+
+  // Double-tier horizontal knurled elevation wheel tucked inside the cutout window (`spine-v2-handle-closeup.png`).
+  m.at([0, (yWin0 + yWin1) * 0.5 + 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
+    knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+  });
+  m.at([0, (yWin0 + yWin1) * 0.5 - 0.0026, 0.083], [Math.PI / 2, 0, 0], () => {
+    knurl(m, 0.0108, 0.0046, COMP_NITRIDE, 22, 0.0005);
+  });
+  m.use(STEEL_BRIGHT);
+  m.at([0, (yWin0 + yWin1) * 0.5, 0.083], [Math.PI / 2, 0, 0], () => m.cyl(0.0102, 0.0014, 18, 0.0003));
+
+  // Contoured protective rear sight ears (`yDeck..0.1315`) framing the circular peep aperture.
+  const earSide = poly([
+    [0.066, yDeck - 0.001], [0.070, 0.1312, 0.0024], [0.095, 0.1312, 0.0024], [0.099, yDeck - 0.001],
+  ], 0.0012);
+  m.use(NITRIDE);
+  m.mirror(() => {
+    m.at([0.0096, 0, 0], null, () => m.side(earSide, 0.0042, { bevel: 0.0008 }));
+  });
+
+  // Slotted pivot cross-screw on the left ear (`spine-v2-handle-closeup.png`) & prominent knurled windage drum on the right ear (`spine-v2-rear.png`).
+  screwX(m, -0.0120, 0.1235, REAR_SIGHT_Z - 0.003, -1, 0.0035, STEEL_BRIGHT);
+  m.at([0.0152, 0.1235, REAR_SIGHT_Z - 0.003], [0, Math.PI / 2, 0], () => {
+    knurl(m, 0.0064, 0.0062, COMP_NITRIDE, 20, 0.0005);
+  });
+  m.use(STEEL_BRIGHT);
+  m.at([0.0185, 0.1235, REAR_SIGHT_Z - 0.003], [0, Math.PI / 2, 0], () => m.cyl(0.0030, 0.0010, 12, 0.0003));
+
+  // Circular rear peep aperture centered strictly on [0, SIGHT_Y = 0.1245, REAR_SIGHT_Z = 0.088].
+  m.at([0, SIGHT_Y, REAR_SIGHT_Z], null, () => {
+    m.use(COMP_NITRIDE);
+    m.pipe(0.0069, 0.0050, 0.0038, 24);
+    m.at([0, -0.0078, 0], null, () => m.box(0.0076, 0.0055, 0.0048, 0.0005));
+  });
+}
+
+/** Ribbed walnut pistol grip, plus swappable steel-framed walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
+function furniture(m: Mesher): void {
+  // Ribbed walnut pistol grip: ergonomic swept curve with crisp horizontal grip grooves and steel base cap.
+  m.use(WALNUT);
+  const gripProf = curve([
+    [0.027, -0.004], [0.065, -0.004], [0.069, -0.018], [0.079, -0.044],
+    [0.092, -0.078], [0.097, -0.098], [0.084, -0.110], [0.054, -0.106],
+    [0.046, -0.074], [0.036, -0.042], [0.028, -0.018],
+  ], 3);
+  m.side(gripProf, 0.0305, { bevel: 0.0048, smooth: 50 });
+
+  // Eleven crisp horizontal grip ribs wrapping the walnut pistol grip (`spine-v2-hero.png`).
+  m.use(WALNUT_DARK);
+  for (let i = 0; i < 11; i++) {
+    const t = i / 10;
+    const y = -0.026 - t * 0.070;
+    const z = 0.050 + t * 0.023 + Math.sin(t * Math.PI) * 0.0025;
+    m.at([0, y, z], [0.31, 0, 0], () => m.box(0.0322, 0.0024, 0.036, 0.0006));
+  }
+  // Steel grip tang & bottom pommel cap.
+  m.use(COMP_NITRIDE);
+  m.at([0, -0.108, 0.070], [0.12, 0, 0], () => m.box(0.026, 0.004, 0.032, 0.001));
+
+  // Default stock: Spine v2 steel-framed walnut stock (`stockStd`, hidden when `harrowStock` is fitted).
+  m.part('stockStd', [0, 0, 0], () => {
+    const outerFrame = poly([
+      [0.156, 0.062, 0.004], [0.386, 0.058, 0.005], [0.394, 0.048, 0.004],
+      [0.390, -0.078, 0.006], [0.376, -0.084, 0.005], [0.184, -0.002, 0.010],
+      [0.156, -0.002, 0.004],
+    ], 0.003);
+    const woodCutout = poly([
+      [0.174, 0.049, 0.004], [0.372, 0.046, 0.004], [0.370, -0.066, 0.005],
+      [0.188, 0.010, 0.006], [0.172, 0.018, 0.004],
+    ], 0.003);
+
+    // Stamped nitride steel perimeter frame wrapping around the recessed walnut core.
+    m.use(NITRIDE);
+    m.side(outerFrame, 0.0355, { bevel: 0.0030, holes: [woodCutout] });
+
+    // Inset sculpted walnut stock panels filling the steel frame cleanly.
+    m.use(WALNUT);
+    m.side(woodCutout, 0.0315, { bevel: 0.0036, smooth: 45 });
+
+    // Subtle collar where stock neck joins the faceted rear receiver shoulder.
+    m.use(COMP_NITRIDE);
+    m.at([0, 0.030, 0.162], null, () => m.box(0.0365, 0.064, 0.010, 0.0014));
+
+    // Ribbed steel/rubber buttplate at the rear of the stock.
+    m.use(F.rubber);
+    m.side(poly([
+      [0.386, 0.060], [0.402, 0.058, 0.003], [0.398, -0.082, 0.004], [0.384, -0.084],
+    ], 0.002), 0.0365, { bevel: 0.0024 });
+    m.use(COMP_NITRIDE);
+    for (let i = 0; i < 8; i++) {
+      m.at([0, 0.044 - i * 0.016, 0.402], null, () => m.box(0.030, 0.0034, 0.0024, 0.0005));
+    }
+
+    // Hanging rear steel sling swivel loop beneath the stock toe.
+    m.use(STEEL_BRIGHT);
+    m.at([0, -0.072, 0.340], null, () => m.box(0.010, 0.010, 0.016, 0.0012));
+    m.tube([
+      [-0.006, -0.076, 0.340], [-0.006, -0.092, 0.344], [0, -0.095, 0.344],
+      [0.006, -0.092, 0.344], [0.006, -0.076, 0.340],
+    ], 0.0020, { seg: 6 });
+  });
+
+  // Mod stock (`harrowStock`): Swedish AK5 folding steel skeleton stock (shown unfolded).
+  m.part('stockFold', [0, 0, 0], () => {
+    m.use(COMP_NITRIDE);
+    m.at([0, 0.029, 0.162], null, () => m.box(0.0385, 0.064, 0.026, 0.002));
+    // Vertical folding knuckle cylinder on the right side (AK5 folds to the right) + release latch button on the left.
+    m.use(NITRIDE);
+    m.at([0.021, 0.029, 0.170], [Math.PI / 2, 0, 0], () => m.cyl(0.0070, 0.064, 16));
+    m.use(STEEL_BRIGHT);
+    m.at([0.021, 0.029, 0.170], [Math.PI / 2, 0, 0], () => m.cyl(0.0034, 0.072, 12));
+    m.at([-0.0205, 0.026, 0.164], null, () => m.box(0.004, 0.020, 0.012, 0.001));
+
+    // Classic Swedish AK5 open triangular/trapezoidal steel skeleton struts.
+    m.use(NITRIDE);
+    m.tube([[0, 0.054, 0.172], [0, 0.052, 0.370]], 0.0100, { seg: 14 });
+    m.tube([[0, 0.004, 0.172], [0, -0.024, 0.255], [0, -0.068, 0.370]], 0.0086, { seg: 12 });
+    m.use(COMP_NITRIDE);
+    m.tube([[0, 0.050, 0.215], [0, -0.004, 0.195]], 0.0054, { seg: 10 });
+    // Rear vertical steel butt frame bar connecting upper and lower struts.
+    m.use(NITRIDE);
+    m.side(poly([
+      [0.362, 0.060], [0.378, 0.060, 0.003], [0.378, -0.076, 0.003], [0.362, -0.076],
+    ], 0.002), 0.026, { bevel: 0.0022 });
+
+    // Ribbed black rubber AK5 buttpad bolted to the steel skeleton rear bar.
+    m.use(F.rubber);
+    m.side(poly([
+      [0.376, 0.062], [0.394, 0.058, 0.004], [0.392, -0.078, 0.004], [0.376, -0.078],
+    ], 0.002), 0.032, { bevel: 0.0026 });
+    m.use(COMP_NITRIDE);
+    for (let i = 0; i < 7; i++) {
+      m.at([0, 0.042 - i * 0.018, 0.394], null, () => m.box(0.024, 0.0032, 0.0022, 0.0004));
+    }
+    m.use(STEEL_BRIGHT);
+    m.at([-0.012, 0.035, 0.360], null, () => m.box(0.006, 0.022, 0.008, 0.001));
   });
 }
 
 /**
- * The shop's flared magwell (`harrowMagwell`): a machined brushed-steel competition funnel bolted over the bottom of the
- * parkerized receiver's magwell, notched at the rear for the paddle release.
+ * Sculpted wide MP5 Navy "tropical" polymer handguard in Awl sage green:
+ * distinctly wider than tall (~60 mm wide × ~40 mm tall), recessed upper finger/thumb shelf,
+ * bold flared front hand-stop lip, ergonomic side finger ridges, and 11 transverse underside ribs.
  */
-function magwell(m: Mesher): void {
-  m.part('magwell', [0, -0.03, -0.09], () => {
-    const throat = rect(-0.0148, -0.038, 0.0148, 0.038, 0.0025);
-    // Upper collar hugging the parkerized magwell in contrasting brushed steel.
-    m.use(F.steel);
-    m.at([0, 0.0025, 0], null, () => m.top(rect(-0.0205, -0.044, 0.0205, 0.043, 0.003), 0.007, { bevel: 0.0012, holes: [throat] }));
-    // Mid bevelled flare step.
-    m.at([0, -0.004, -0.001], null, () => m.top(poly([
-      [-0.0235, 0.044], [0.0235, 0.044], [0.025, -0.044], [0.018, -0.05], [-0.018, -0.05], [-0.025, -0.044],
-    ], 0.003), 0.0065, { bevel: 0.0014, holes: [rect(-0.0168, -0.041, 0.0168, 0.039, 0.003)] }));
-    // Wide flared bottom funnel mouth.
-    m.at([0, -0.011, -0.002], null, () => m.top(poly([
-      [-0.027, 0.045], [0.027, 0.045], [0.0285, -0.045], [0.02, -0.054], [-0.02, -0.054], [-0.0285, -0.045],
-    ], 0.0035), 0.0075, { bevel: 0.0016, holes: [rect(-0.0195, -0.045, 0.0195, 0.04, 0.0035)] }));
-    // Dark steel clamping plates and hex retention screws on both flanks.
-    m.use(F.steelDark);
+function mp5NavyHandguard(m: Mesher): void {
+  // Parametric cross-section generator (20 CCW points in XY looking toward -Z) along Z from front lip (-0.364) to trunnion (-0.156).
+  // Built front-to-rear so `m.loft` produces outward normals on both the shell and end caps.
+  const zStations: readonly {
+    z: number;
+    wCheek: number;
+    wShelf: number;
+    yBot: number;
+    yCheek: number;
+    yShelf: number;
+    yTop: number;
+  }[] = [
+    // Flared front hand-stop lip (bold outward & downward flare so the hand cannot slip onto the hot stub barrel).
+    { z: -0.364, wCheek: 0.0320, wShelf: 0.0255, yBot: 0.0110, yCheek: 0.0285, yShelf: 0.0445, yTop: 0.0565 },
+    { z: -0.358, wCheek: 0.0338, wShelf: 0.0265, yBot: 0.0098, yCheek: 0.0285, yShelf: 0.0450, yTop: 0.0570 },
+    { z: -0.349, wCheek: 0.0324, wShelf: 0.0252, yBot: 0.0128, yCheek: 0.0295, yShelf: 0.0450, yTop: 0.0568 },
+    // Main wide tropical grip body (60 mm wide × 41 mm tall: 1.46× wider than tall!).
+    { z: -0.336, wCheek: 0.0296, wShelf: 0.0232, yBot: 0.0158, yCheek: 0.0305, yShelf: 0.0445, yTop: 0.0562 },
+    { z: -0.305, wCheek: 0.0304, wShelf: 0.0235, yBot: 0.0154, yCheek: 0.0302, yShelf: 0.0442, yTop: 0.0560 },
+    { z: -0.265, wCheek: 0.0308, wShelf: 0.0238, yBot: 0.0148, yCheek: 0.0298, yShelf: 0.0440, yTop: 0.0560 },
+    { z: -0.225, wCheek: 0.0302, wShelf: 0.0236, yBot: 0.0144, yCheek: 0.0295, yShelf: 0.0438, yTop: 0.0560 },
+    { z: -0.188, wCheek: 0.0284, wShelf: 0.0228, yBot: 0.0142, yCheek: 0.0292, yShelf: 0.0438, yTop: 0.0562 },
+    // Clean taper into the heavy steel rear trunnion collar.
+    { z: -0.164, wCheek: 0.0254, wShelf: 0.0215, yBot: 0.0142, yCheek: 0.0292, yShelf: 0.0442, yTop: 0.0565 },
+    { z: -0.156, wCheek: 0.0238, wShelf: 0.0205, yBot: 0.0146, yCheek: 0.0295, yShelf: 0.0445, yTop: 0.0565 },
+  ];
+
+  const rings: V3[][] = zStations.map(s => {
+    const { z, wCheek: w, wShelf: ws, yBot: yb, yCheek: yc, yShelf: ys, yTop: yt } = s;
+    const wTop = 0.0138;
+    // 20 CCW points: broad flat-crowned belly -> wide rounded palm cheeks -> crisp upper finger-rest ledge -> top under tube.
+    return [
+      [0, yb, z],
+      [w * 0.42, yb + 0.0010, z],
+      [w * 0.74, yb + 0.0040, z],
+      [w * 0.94, yb + 0.0092, z],
+      [w, yc, z],
+      [w * 0.98, yc + 0.0068, z],
+      [w * 0.89, ys - 0.0032, z],
+      [ws, ys, z],
+      [ws * 0.94, ys + 0.0052, z],
+      [wTop, yt, z],
+      [-wTop, yt, z],
+      [-ws * 0.94, ys + 0.0052, z],
+      [-ws, ys, z],
+      [-w * 0.89, ys - 0.0032, z],
+      [-w * 0.98, yc + 0.0068, z],
+      [-w, yc, z],
+      [-w * 0.94, yb + 0.0092, z],
+      [-w * 0.74, yb + 0.0040, z],
+      [-w * 0.42, yb + 0.0010, z],
+    ];
+  });
+
+  m.use(SAGE);
+  m.loft(rings, { capStart: true, capEnd: true });
+
+  // Crisp upper longitudinal recessed finger/thumb channel tucked directly under the upper lip on both flanks.
+  m.mirror(() => {
+    m.use(SAGE_DARK);
+    m.at([0.0242, 0.0456, -0.258], [0.008, 0, 0], () => m.side(poly([
+      [0.088, -0.0024], [0.088, 0.0024], [-0.088, 0.0024], [-0.088, -0.0024],
+    ], 0.0010), 0.0036, { bevel: 0.0008 }));
+
+    // Sculpted longitudinal finger-rest ridge lip right below the thumb groove (catches top light cleanly).
+    m.use(SAGE);
+    m.at([0.0282, 0.0410, -0.260], [0.008, 0, 0], () => m.side(poly([
+      [0.090, -0.0020], [0.090, 0.0020], [-0.090, 0.0020], [-0.090, -0.0020],
+    ], 0.0010), 0.0042, { bevel: 0.0010 }));
+
+    // Six sculpted ergonomic finger traction ridges along the wide palm cheeks.
+    for (let i = 0; i < 6; i++) {
+      const z = -0.194 - i * 0.0255;
+      m.use(SAGE_GRIP);
+      m.at([0.0304, 0.0302, z], [0.16, 0, -0.06], () => m.box(0.0034, 0.0155, 0.0105, 0.0012));
+      m.use(SAGE_DARK);
+      m.at([0.0298, 0.0302, z - 0.0125], [0.16, 0, -0.06], () => m.box(0.0024, 0.0140, 0.0042, 0.0006));
+    }
+
+    // Authentic MP5 front push-pin housing boss & cross-pin near the upper front corner.
+    m.use(SAGE_DARK);
+    m.at([0.0232, 0.0525, -0.346], [0, Math.PI / 2, 0], () => m.cyl(0.0052, 0.0055, 14, 0.0008));
+    m.use(COMP_NITRIDE);
+    m.at([0.0258, 0.0525, -0.346], [0, Math.PI / 2, 0], () => m.cyl(0.0028, 0.0024, 12, 0.0004));
+  });
+
+  // Eleven crisp transverse moulded polymer grip ribs wrapping across the wide underside belly!
+  for (let i = 0; i < 11; i++) {
+    const t = i / 10;
+    const z = -0.180 - t * 0.154;
+    const yb = 0.0142 + t * 0.0016;
+    const rw = 0.044 + Math.sin(t * Math.PI) * 0.005;
+    m.use(SAGE_GRIP);
+    m.at([0, yb, z], null, () => m.front(poly([
+      [-rw * 0.5, 0.0032], [-rw * 0.42, -0.0018], [rw * 0.42, -0.0018], [rw * 0.5, 0.0032],
+    ], 0.0010), 0.0076, { bevel: 0.0012 }));
+    if (i < 10) {
+      m.use(SAGE_DARK);
+      m.at([0, yb + 0.0012, z - 0.0077], null, () => m.box(rw * 0.88, 0.0020, 0.0038, 0.0004));
+    }
+  }
+
+  // Forward curved lip highlight rim accenting the flared front hand-stop chin.
+  m.use(SAGE_DARK);
+  m.at([0, 0.0155, -0.354], [0.22, 0, 0], () => m.box(0.054, 0.0032, 0.006, 0.0008));
+}
+
+/**
+ * Standard, short (MP5 Navy & MP5SD), and long (sage-green slotted shroud) barrel/handguard assemblies,
+ * plus the shared shifting muzzle mount holding the 3-prong flash hider, ported brake, and octagonal-collar suppressor.
+ */
+function barrels(m: Mesher): void {
+  // 1. Default barrel (`barrelStd`, hidden by `harrowShort` and `harrowLong`):
+  //    Galil-style flatter slab-sided walnut handguard + G3 cocking tube + hooded front sight + stepped heavy barrel.
+  m.part('barrelStd', [0, 0, 0], () => {
+    const galilProf = poly([
+      [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.021, 0.0025], [0.0222, 0.055, 0.0025],
+      [0.0148, 0.063, 0.0022], [-0.0148, 0.063, 0.0022], [-0.0222, 0.055, 0.0025], [-0.0222, 0.021, 0.0025],
+    ], 0.0018);
+    m.use(WALNUT);
+    m.at([0, 0, -0.278], null, () => m.front(galilProf, 0.246, { bevel: 0.0022 }));
+
+    // Subtle longitudinal finger relief groove carved into both flat walnut slab flanks.
+    m.use(WALNUT_DARK);
     m.mirror(() => {
-      m.at([0.0225, -0.0035, -0.002], null, () => m.side(poly([[0.032, 0.005], [-0.034, 0.005], [-0.038, -0.007], [0.03, -0.007]], 0.002), 0.0034, { bevel: 0.0008 }));
-      screwX(m, 0.0243, -0.001, 0.016, 1, 0.002);
-      screwX(m, 0.0243, -0.001, -0.02, 1, 0.002);
+      m.at([0.0218, 0.034, -0.278], null, () => m.box(0.0014, 0.008, 0.210, 0.0005));
+    });
+
+    // Three crisp dark elongated cooling vent slots along the upper side of the walnut handguard (`spine-v2-hero.png`).
+    m.use(F.black);
+    m.mirror(() => {
+      for (const z of [-0.245, -0.295, -0.345]) {
+        m.at([0.0214, 0.049, z], null, () => m.box(0.0028, 0.0070, 0.034, 0.0012));
+      }
+      // Flush steel accessory rail pad at z = -0.335 for clean weapon light / laser clamping.
+      m.use(COMP_NITRIDE);
+      m.at([0.0224, 0.038, -0.335], null, () => m.box(0.0024, 0.011, 0.038, 0.0005));
+      m.use(F.black);
+    });
+
+    // Heavy steel rear handguard ferrule collar and front retainer band (`spine-v2-hero.png`).
+    m.use(NITRIDE);
+    m.at([0, 0.038, -0.152], null, () => m.front(poly([
+      [-0.0232, -0.027], [0.0232, -0.027], [0.0232, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0232, 0.025],
+    ], 0.002), 0.014, { bevel: 0.0014 }));
+    m.at([0, 0.038, -0.402], null, () => m.front(poly([
+      [-0.0226, -0.027], [0.0226, -0.027], [0.0226, 0.025], [0.0146, 0.035], [-0.0146, 0.035], [-0.0226, 0.025],
+    ], 0.002), 0.014, { bevel: 0.0014 }));
+
+    // Forward G3 cocking tube + hooded ring front sight + stepped turned heavy barrel.
+    cockingTube(m, FRONT_SIGHT_STD, CHARGE_REST_Z + CHARGE_TRAVEL);
+    frontSightAssembly(m, FRONT_SIGHT_STD);
+
+    // Turned multi-step barrel profile from front sight block (-0.436) to muzzle thread shoulder (TIP_AT = -0.562).
+    m.use(BARREL_STEEL);
+    m.at([0, BORE, 0], null, () => m.lathe([
+      [0, -0.434, 0], [0.0118, -0.434], [0.0118, -0.456], [0.0102, -0.460],
+      [0.0102, -0.538], [0.0094, -0.541], [0.0094, -0.553], [0.0110, -0.555],
+      [0.0110, TIP_AT], [0, TIP_AT, 0],
+    ], 22));
+    m.use(COMP_NITRIDE);
+    m.at([0, BORE, TIP_AT + 0.003], null, () => m.cyl(0.0114, 0.006, 20));
+  });
+
+  // 2. Short barrel (`barrelShort`, `harrowShort`): contains BOTH `shortNavy` (sculpted MP5 Navy sage handguard)
+  //    AND `shortSd` (MP5SD slim ribbed sage handguard + fat integral suppressor, shown only when `harrowCan` is also fitted).
+  m.part('barrelShort', [0, 0, 0], () => {
+    const shortNotchZ = CHARGE_REST_Z + SHORT_CHARGE_SHIFT + CHARGE_TRAVEL;
+
+    // 2a. Sculpted MP5 Navy wide sage-green polymer handguard + chunky stepped short battle-rifle barrel (`shortNavy`).
+    m.part('shortNavy', [0, 0, 0], () => {
+      mp5NavyHandguard(m);
+
+      // Heavy steel trunnion collar & front retainer band around the chunky short barrel.
+      m.use(NITRIDE);
+      m.at([0, 0.038, -0.152], null, () => m.front(poly([
+        [-0.0245, -0.026], [0.0245, -0.026], [0.0245, 0.024], [0.0152, 0.037], [-0.0152, 0.037], [-0.0245, 0.024],
+      ], 0.0025), 0.014, { bevel: 0.0015 }));
+      m.use(COMP_NITRIDE);
+      m.at([0, 0.038, -0.372], null, () => m.front(poly([
+        [-0.0215, -0.022], [0.0215, -0.022], [0.0215, 0.020], [0.0142, 0.034], [-0.0142, 0.034], [-0.0215, 0.020],
+      ], 0.0022), 0.013, { bevel: 0.0014 }));
+      // Inner chunky barrel journal visible between handguard front and gas block.
+      m.use(BARREL_STEEL);
+      m.at([0, BORE, -0.382], null, () => m.cyl(0.0130, 0.028, 20));
+
+      cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
+      frontSightAssembly(m, FRONT_SIGHT_SHORT);
+
+      // Chunky heavy stepped short barrel stub from gas block (-0.398) to muzzle shoulder (TIP_SHORT = -0.454).
+      m.use(BARREL_STEEL);
+      m.at([0, BORE, 0], null, () => m.lathe([
+        [0, FRONT_SIGHT_SHORT + 0.002, 0], [0.0128, FRONT_SIGHT_SHORT + 0.002], [0.0128, -0.414],
+        [0.0112, -0.418], [0.0112, -0.445], [0.0124, -0.447], [0.0124, TIP_SHORT], [0, TIP_SHORT, 0],
+      ], 22));
+      m.use(COMP_NITRIDE);
+      m.at([0, BORE, TIP_SHORT + 0.003], null, () => m.cyl(0.0126, 0.006, 20));
+    });
+
+    // 2b. MP5SD look (`shortSd`, visible ONLY when both `harrowShort` + `harrowCan` are fitted):
+    //     Slim cylindrical ribbed sage-green SD shroud + fat integral-looking dark steel suppressor emerging out the front!
+    m.part('shortSd', [0, 0, 0], () => {
+      m.use(COMP_NITRIDE);
+      m.at([0, 0.044, -0.154], null, () => m.cyl(0.0268, 0.018, 24));
+      m.use(SAGE);
+      m.at([0, 0.041, -0.262], null, () => m.cyl(0.0248, 0.204, 24));
+      // Fourteen crisp circumferential MP5SD grip ribs in sage polymer + recessed dark grooves.
+      for (let i = 0; i < 14; i++) {
+        const z = -0.172 - i * 0.0138;
+        m.use(SAGE_GRIP);
+        m.at([0, 0.041, z], null, () => m.cyl(0.0268, 0.0076, 22, 0.0012));
+        m.use(SAGE_DARK);
+        m.at([0, 0.041, z - 0.0068], null, () => m.cyl(0.0242, 0.0036, 20, 0.0004));
+      }
+      // Front steel SD shroud bezel ring where the fat integral suppressor exits.
+      m.use(NITRIDE);
+      m.at([0, 0.042, -0.366], null, () => m.pipe(0.0256, 0.0196, 0.014, 24));
+
+      cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
+      frontSightAssembly(m, FRONT_SIGHT_SHORT, false);
+      // Heavy front sight bridge collar hugging the fat integral suppressor cleanly.
+      m.use(COMP_NITRIDE);
+      m.at([0, BORE, FRONT_SIGHT_SHORT], null, () => m.pipe(0.0226, 0.0195, 0.022, 24));
+
+      // Fat integral-looking dark-steel MP5SD suppressor running from inside the SD shroud (-0.358) to the mouth (-0.644).
+      const sdEnd = TIP_SHORT - CAN_LEN;
+      const sdStart = -0.358;
+      m.use(BARREL_STEEL);
+      m.at([0, BORE, (sdStart + sdEnd) * 0.5], null, () => m.cyl(0.0195, sdStart - sdEnd, 26));
+      m.use(COMP_NITRIDE);
+      for (const z of [-0.435, -0.520, -0.605]) {
+        m.at([0, BORE, z], null, () => m.cyl(0.0201, 0.0045, 26, 0.0008));
+      }
+      m.at([0, BORE, sdEnd + 0.004], null, () => m.pipe(0.0195, 0.0085, 0.009, 26));
+      m.use(F.black);
+      m.at([0, BORE, sdEnd + 0.003], null, () => m.cyl(0.0085, 0.006, 18, 0));
+    });
+  });
+
+  // 3. Long barrel (`barrelLong`, `harrowLong`, hides `barrelStd`):
+  //    Matches `spine-v2-blueprint.png` long barrel, rendered in Awl's light sage green polymer!
+  m.part('barrelLong', [0, 0, 0], () => {
+    const longNotchZ = CHARGE_REST_Z + LONG_CHARGE_SHIFT + CHARGE_TRAVEL;
+    m.use(F.black);
+    m.at([0, BORE + 0.004, -0.350], null, () => m.cyl(0.0155, 0.390, 16));
+
+    // Upper slotted sage-green polymer shroud (4 elongated horizontal vents + 4 angled front cooling gills per side).
+    const upperSide = poly([
+      [-0.154, 0.041], [-0.542, 0.041], [-0.542, 0.064], [-0.154, 0.064],
+    ], 0.0015);
+    const upperHoles: V2[][] = [
+      slot(-0.220, 0.054, -0.264, 0.054, 0.0038, 3),
+      slot(-0.280, 0.054, -0.324, 0.054, 0.0038, 3),
+      slot(-0.340, 0.054, -0.384, 0.054, 0.0038, 3),
+      slot(-0.400, 0.054, -0.436, 0.054, 0.0038, 3),
+      slot(-0.456, 0.046, -0.464, 0.059, 0.0032, 3),
+      slot(-0.474, 0.046, -0.482, 0.059, 0.0032, 3),
+      slot(-0.492, 0.046, -0.500, 0.059, 0.0032, 3),
+      slot(-0.510, 0.046, -0.518, 0.059, 0.0032, 3),
+    ];
+    m.use(SAGE);
+    m.mirror(() => {
+      m.at([0.0195, 0, 0], null, () => m.side(upperSide, 0.0055, { bevel: 0.001, holes: upperHoles }));
+    });
+    m.at([0, 0.0625, -0.348], null, () => m.box(0.036, 0.006, 0.388, 0.0014));
+
+    // Lower ribbed sage-green polymer forearm.
+    const lowerProf = poly([
+      [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.022, 0.0025], [0.0222, 0.042],
+      [-0.0222, 0.042], [-0.0222, 0.022, 0.0025],
+    ], 0.0016);
+    m.use(SAGE_DARK);
+    m.at([0, 0, -0.348], null, () => m.front(lowerProf, 0.388, { bevel: 0.002 }));
+
+    for (let i = 0; i < 16; i++) {
+      const z = -0.174 - i * 0.0228;
+      m.use(SAGE_GRIP);
+      m.at([0, 0.026, z], null, () => m.box(0.0458, 0.025, 0.0115, 0.0014));
+    }
+
+    // Short forward Picatinny under-rail + flush side accessory pads.
+    m.at([0, 0.0125, 0], [0, 0, Math.PI], () => rail(m, -0.388, -0.532, 0.021, COMP_NITRIDE));
+    m.mirror(() => {
+      m.use(COMP_NITRIDE);
+      m.at([0.0226, 0.038, -0.475], null, () => m.box(0.0024, 0.011, 0.044, 0.0005));
+    });
+
+    // Heavy steel rear trunnion ferrule and front retainer collar.
+    m.use(NITRIDE);
+    m.at([0, 0.038, -0.152], null, () => m.front(poly([
+      [-0.0235, -0.027], [0.0235, -0.027], [0.0235, 0.025], [0.0152, 0.037], [-0.0152, 0.037], [-0.0235, 0.025],
+    ], 0.002), 0.014, { bevel: 0.0014 }));
+    m.at([0, 0.038, -0.545], null, () => m.front(poly([
+      [-0.0230, -0.027], [0.0230, -0.027], [0.0230, 0.025], [0.0148, 0.035], [-0.0148, 0.035], [-0.0230, 0.025],
+    ], 0.002), 0.015, { bevel: 0.0014 }));
+
+    cockingTube(m, FRONT_SIGHT_LONG, longNotchZ);
+    frontSightAssembly(m, FRONT_SIGHT_LONG);
+
+    // Turned stepped precision long barrel + 6 flutes.
+    m.use(BARREL_STEEL);
+    m.at([0, BORE, 0], null, () => m.lathe([
+      [0, FRONT_SIGHT_LONG + 0.002, 0], [0.0118, FRONT_SIGHT_LONG + 0.002], [0.0118, -0.600],
+      [0.0104, -0.605], [0.0104, -0.718], [0.0114, -0.722], [0.0114, TIP_LONG], [0, TIP_LONG, 0],
+    ], 22));
+    m.use(COMP_NITRIDE);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      m.at([Math.cos(a) * 0.0099, BORE + Math.sin(a) * 0.0099, -0.662], null, () => {
+        m.cyl(0.0014, 0.098, 8, 0.0004);
+      });
+    }
+    m.at([0, BORE, TIP_LONG + 0.004], null, () => m.cyl(0.0116, 0.008, 20));
+  });
+
+  // 4. Shared shifting muzzle mount: moves back by SHORT_SHIFT on `harrowShort`, forward by LONG_SHIFT on `harrowLong`.
+  m.part('muzzleMount', [0, BORE, TIP_AT], () => {
+    m.part('muzzleLongShift', [0, 0, 0], () => {
+      // 4a. Default Vietnam-era M16A1 open three-prong flash hider (`muzzleStd`, hidden by `harrowBrake` and `harrowCan`).
+      m.part('muzzleStd', [0, 0, 0], () => {
+        m.use(COMP_NITRIDE);
+        m.at([0, 0, -0.008], null, () => m.front(ngon(0, 0, 0.0118, 6, Math.PI / 6), 0.016, { bevel: 0.001 }));
+        m.use(BARREL_STEEL);
+        m.at([0, 0, -0.018], null, () => m.cyl(0.0108, 0.010, 18));
+        m.use(F.black);
+        m.at([0, 0, -0.022], null, () => m.cyl(0.0072, 0.004, 14, 0));
+
+        m.use(BARREL_STEEL);
+        for (let i = 0; i < 3; i++) {
+          const ang = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+          m.at([0, 0, 0], [0, 0, ang], () => {
+            m.at([0.0086, 0, -0.041], null, () => m.side(poly([
+              [0.022, -0.0036], [-0.021, -0.0024], [-0.021, 0.0024], [0.022, 0.0036],
+            ], 0.0007), 0.0042, { bevel: 0.0006 }));
+          });
+        }
+      });
+
+      // 4b. Spine v2 boxy twin-chamber ported muzzle brake (`brake`, `harrowBrake`).
+      m.part('brake', [0, 0, 0], () => {
+        m.use(COMP_NITRIDE);
+        m.at([0, 0, -0.007], null, () => m.cyl(0.0116, 0.014, 18));
+        const bodyProf = poly([
+          [-0.0124, -0.0088], [-0.0088, -0.0122], [0.0088, -0.0122], [0.0124, -0.0088],
+          [0.0124, 0.0088], [0.0088, 0.0122], [-0.0088, 0.0122], [-0.0124, 0.0088],
+        ], 0.0012);
+        m.use(NITRIDE);
+        m.at([0, 0, -0.044], null, () => m.front(bodyProf, 0.064, { bevel: 0.0016 }));
+        m.use(F.black);
+        for (const z of [-0.030, -0.056]) {
+          m.at([0, 0, z], null, () => m.box(0.0258, 0.0142, 0.017, 0.0008));
+          m.at([0, 0.0124, z], [Math.PI / 2, 0, 0], () => m.cyl(0.0034, 0.0016, 12, 0));
+        }
+        m.use(COMP_NITRIDE);
+        m.at([0, 0, -0.043], null, () => m.box(0.0238, 0.018, 0.006, 0.0008));
+        m.use(F.black);
+        m.at([0, 0, -BRAKE_LEN + 0.0006], null, () => m.cyl(0.0072, 0.003, 16, 0));
+      });
+
+      // 4c. Heavy octagonal-collar suppressor (`can`, `harrowCan`). `canRegular` hides when `harrowShort` is fitted (MP5SD takes over).
+      m.part('can', [0, 0, 0], () => {
+        m.part('canRegular', [0, 0, 0], () => {
+          m.use(NITRIDE);
+          m.at([0, 0, -0.012], null, () => m.front(ngon(0, 0, 0.0188, 8, Math.PI / 8), 0.024, { bevel: 0.0014 }));
+          m.use(COMP_NITRIDE);
+          m.at([0, 0, -0.027], null, () => m.cyl(0.0156, 0.008, 24));
+          m.use(BARREL_STEEL);
+          m.at([0, 0, -0.109], null, () => m.cyl(0.0166, 0.160, 26));
+          m.use(COMP_NITRIDE);
+          for (const z of [-0.072, -0.122, -0.168]) {
+            m.at([0, 0, z], null, () => m.cyl(0.0170, 0.0032, 26, 0.0006));
+          }
+          m.at([0, 0, -CAN_LEN + 0.004], null, () => m.pipe(0.0164, 0.0078, 0.008, 26));
+          m.use(F.black);
+          m.at([0, 0, -CAN_LEN + 0.003], null, () => m.cyl(0.0078, 0.006, 18, 0));
+        });
+      });
     });
   });
 }
 
-/** Where an optic clamps: the top of the dust cover, over the port. */
-const OPTIC_AT = [0, 0.079, -0.03] as const;
-
-function magazine(m: Mesher): void {
-  // Part space: origin at the mouth of the well, feed lips up. It leans forward, so it rocks in.
-  // Both the standard 24-rounder (`magStd`) and the shop's 40-rounder (`magExt`) live inside `mag`, so the reload carries whichever is on.
-  m.part('mag', [0, -0.012, -0.09], () => {
-    m.at([0, 0, 0], [-0.1, 0, 0], () => {
-      m.part('magStd', [0, 0, 0], () => {
-        m.use(F.steelDark);
-        m.side(poly([[-0.036, 0.03], [0.036, 0.03], [0.036, -0.13, 0.004], [-0.036, -0.13, 0.004]], 0.002), 0.027, { bevel: 0.0014 });
-        // Pressed ribs: three stiffeners down each face.
-        m.use(F.parkerized);
-        m.mirror(() => {
-          for (const z of [-0.022, 0, 0.022]) m.at([0.0138, -0.056, z], null, () => m.box(0.0016, 0.128, 0.007, 0.0006));
-        });
-        // Floor plate with a lip to pull on.
-        m.use(F.steel);
-        m.at([0, -0.133, 0], null, () => m.box(0.031, 0.006, 0.08, 0.0014, 0.003));
-        m.at([0, -0.134, 0.042], null, () => m.box(0.02, 0.004, 0.008, 0.001));
-      });
-
-      // Extended 40-round curved battle-rifle magazine (`harrowMag`): straight inside the magwell, curving forward below it.
-      m.part('magExt', [0, 0, 0], () => {
-        m.use(F.steelDark);
-        const back = curve([[0.036, 0.03], [0.036, -0.038], [0.032, -0.105], [0.017, -0.172], [-0.006, -0.228]], 5);
-        const front = curve([[-0.078, -0.208], [-0.054, -0.155], [-0.04, -0.095], [-0.036, -0.038], [-0.036, 0.03]], 5);
-        m.side([...back, ...front], 0.027, { bevel: 0.0015, smooth: 40 });
-        // Curved pressed steel stiffener ribs on both faces.
-        m.use(F.parkerized);
-        m.mirror(() => {
-          const rib = (off: number) => {
-            const b = curve([[off + 0.004, -0.01], [off + 0.004, -0.042], [off, -0.105], [off - 0.015, -0.168], [off - 0.036, -0.214]], 4);
-            const f = curve([[off - 0.044, -0.212], [off - 0.023, -0.166], [off - 0.008, -0.105], [off - 0.004, -0.042], [off - 0.004, -0.01]], 4);
-            m.at([0.0138, 0, 0], null, () => m.side([...b, ...f], 0.0018, { bevel: 0.0005, smooth: 40 }));
-          };
-          rib(0.021);
-          rib(-0.021);
-        });
-        // Round-count witness holes on the left flank showing brass cartridges inside.
-        for (const [y, z] of [[-0.08, -0.001], [-0.115, -0.006], [-0.15, -0.015], [-0.185, -0.028]] as const) {
-          m.use(F.black);
-          m.at([-0.0136, y, z], [0, -Math.PI / 2, 0], () => m.cyl(0.0028, 0.0012, 10));
-          m.use(F.brass);
-          m.at([-0.0131, y, z], [0, -Math.PI / 2, 0], () => m.cyl(0.002, 0.001, 10));
-        }
-        // Canted heavy steel + rubber extended bumper floorplate matching the banana curve's exit angle.
-        m.at([0, -0.222, -0.043], [0.28, 0, 0], () => {
-          m.use(F.steel);
-          m.side(poly([[-0.042, 0.005], [0.043, 0.005], [0.046, -0.005, 0.002], [-0.044, -0.005, 0.002]], 0.0015), 0.032, { bevel: 0.0014 });
-          m.use(F.rubber);
-          m.at([0, -0.007, 0], null, () => m.side(poly([[-0.038, 0.003], [0.038, 0.003], [0.036, -0.004, 0.002], [-0.036, -0.004, 0.002]], 0.0015), 0.029, { bevel: 0.0012 }));
-          m.use(F.steelDark);
-          m.at([0, -0.002, 0.046], null, () => m.side(poly([[-0.004, 0.003], [0.005, 0.002], [0.005, -0.004], [-0.004, -0.004]], 0.001), 0.022, { bevel: 0.0008 }));
-        });
-      });
-
-      // Feed lips and the top round, shared by both magazines.
-      m.use(F.steel);
-      m.mirror(() => m.at([0.0108, 0.0305, 0], null, () => m.box(0.0024, 0.0065, 0.062, 0.0006)));
-      m.use(F.brass);
-      m.at([0, 0.0325, 0.006], null, () => m.cyl(0.0056, 0.042, 12));
-      m.at([0, 0.0325, -0.0195], null, () => m.lathe([[0.0056, 0.005, 0], [0.0036, -0.004], [0.0036, -0.012, 0]], 12, { chamfer: 0 }));
-      m.use(F.copper);
-      m.at([0, 0.0325, -0.031], null, () => m.lathe([[0.0036, 0.001, 0], [0.003, -0.006], [0.0012, -0.014], [0, -0.0155, 0]], 12, { chamfer: 0 }));
-      m.part('follower', [0, 0.026, 0], () => {
-        m.use(F.polymerGrey);
-        m.box(0.02, 0.004, 0.06, 0.0008);
+/** Flared competition magwell funnel (`harrowMagwell`). */
+function magwellMod(m: Mesher): void {
+  m.part('magwell', [0, -0.042, MAG_Z], () => {
+    m.use(COMP_NITRIDE);
+    m.at([0, 0, 0], [-0.06, 0, 0], () => {
+      m.side(poly([
+        [0.052, 0.008], [0.058, -0.014, 0.003], [-0.058, -0.014, 0.003], [-0.052, 0.008],
+      ], 0.0018), 0.052, { bevel: 0.002 });
+      m.use(F.black);
+      m.at([0, -0.012, 0], null, () => m.box(0.036, 0.004, 0.088, 0.0005));
+      m.mirror(() => {
+        hexX(m, 0.0268, 0.001, 0.028, 1, 0.0024, STEEL_BRIGHT);
+        hexX(m, 0.0268, 0.001, -0.028, 1, 0.0024, STEEL_BRIGHT);
       });
     });
+  });
+}
+
+/** Straight 24-round battle rifle box mag (`magStd`) and curved 40-round extended mag (`magExt`), both animated inside `mag`. */
+function magazine(m: Mesher): void {
+  m.part('mag', [0, -0.012, MAG_Z], () => {
+    // 24-round straight steel box magazine (`magStd`, hidden by `harrowMag`).
+    m.part('magStd', [0, 0, 0], () => {
+      m.use(COMP_NITRIDE);
+      m.side(poly([
+        [0.036, 0.034], [0.036, -0.118], [-0.036, -0.124], [-0.036, 0.034],
+      ], 0.002), 0.0275, { bevel: 0.0016 });
+      // Twin vertical stamped reinforcement ribs along both flanks (`spine-v2-hero.png`).
+      m.use(NITRIDE);
+      m.mirror(() => {
+        for (const z of [-0.014, 0.014]) {
+          m.at([0.0144, -0.048, z], null, () => m.box(0.0024, 0.132, 0.011, 0.0008));
+        }
+      });
+      // Flanged steel floorplate.
+      m.use(NITRIDE);
+      m.at([0, -0.123, 0], [-0.08, 0, 0], () => m.box(0.031, 0.007, 0.078, 0.0012));
+    });
+
+    // 40-round extended curved steel box magazine (`magExt`, `harrowMag`): ~55% longer with a smooth gentle forward curve.
+    m.part('magExt', [0, 0, 0], () => {
+      const backWall = curve([[0.036, 0.034], [0.036, -0.060], [0.028, -0.140], [0.008, -0.214]], 6);
+      const frontWall = curve([[-0.064, -0.222], [-0.044, -0.142], [-0.036, -0.060], [-0.036, 0.034]], 6);
+      m.use(COMP_NITRIDE);
+      m.side([...backWall, ...frontWall], 0.0275, { bevel: 0.0016, smooth: 30 });
+
+      m.use(NITRIDE);
+      m.mirror(() => {
+        for (const dz of [-0.014, 0.014]) {
+          m.tube([
+            [0.0142, 0.020, dz],
+            [0.0142, -0.062, dz],
+            [0.0142, -0.138, dz - 0.008],
+            [0.0142, -0.208, dz - 0.028],
+          ], 0.0026, { seg: 8 });
+        }
+        m.use(F.brass);
+        for (let i = 0; i < 4; i++) {
+          const t = i / 3;
+          m.at([0.0142, -0.065 - t * 0.120, 0.026 - t * t * 0.022], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.001, 8, 0));
+        }
+        m.use(NITRIDE);
+      });
+      m.use(NITRIDE);
+      m.at([0, -0.220, -0.028], [-0.26, 0, 0], () => m.box(0.0315, 0.0085, 0.079, 0.0014));
+    });
+
+    // Feed lips, visible top brass 7.62 cartridge, and animated follower inside the mag mouth.
+    m.use(F.black);
+    m.at([0, 0.034, 0], null, () => m.box(0.023, 0.004, 0.066, 0.0004));
+    m.use(F.brass);
+    m.at([0, 0.032, 0.002], null, () => m.cyl(0.0048, 0.048, 12));
+    m.use(F.copper);
+    m.at([0, 0.032, -0.029], null, () => m.lathe([[0.0038, 0.001, 0], [0.0032, -0.006], [0.0012, -0.015], [0, -0.0165, 0]], 12, { chamfer: 0 }));
+    m.part('follower', [0, 0.025, 0], () => {
+      m.use(F.polymerGrey);
+      m.box(0.020, 0.004, 0.060, 0.0008);
+    });
+  });
+}
+
+/** Cycling bolt carrier inside the real ejection port, curved left charging handle, tuned bolt hardware, and trigger. */
+function action(m: Mesher): void {
+  // Contoured bolt carrier seated inside the real right-side ejection port (`boltStd` vs gleaming fluted chrome `boltTuned`).
+  m.part('bolt', [0.0162, 0.0515, (PORT_FRONT + PORT_REAR) * 0.5], () => {
+    m.part('boltStd', [0, 0, 0], () => {
+      // Faceted machined steel carrier visible cleanly inside the recessed port cavity.
+      m.use(COMP_NITRIDE);
+      m.front(poly([
+        [-0.0048, -0.0074], [0.0042, -0.0074], [0.0054, -0.0046],
+        [0.0054, 0.0046], [0.0042, 0.0074], [-0.0048, 0.0074],
+      ], 0.0008), 0.074, { bevel: 0.0008 });
+      // Contrasting bright machined extractor slot & longitudinal carrier rib so the bolt reads clearly inside the port!
+      m.use(STEEL_BRIGHT);
+      m.at([0.0052, 0.0018, -0.014], null, () => m.box(0.0012, 0.0036, 0.032, 0.0003));
+      m.at([0.0050, -0.0012, 0.014], null, () => serrations(m, 5, 0.0054, 0.0008, 0.0095, 0.0013, F.black));
+    });
+
+    // Tuned bolt (`harrowBolt`): gleaming fluted stainless/chrome match carrier catching the light in the port.
+    m.part('boltTuned', [0, 0, 0], () => {
+      m.use(CHROME_BOLT);
+      m.front(poly([
+        [-0.0048, -0.0076], [0.0044, -0.0076], [0.0058, -0.0048],
+        [0.0058, 0.0048], [0.0044, 0.0076], [-0.0048, 0.0076],
+      ], 0.0008), 0.076, { bevel: 0.0009 });
+      // Two thin flutes only: wider dark strips covered the face and read as a black grille in the port.
+      m.use(F.steelDark);
+      for (const y of [-0.0036, 0.0036]) {
+        m.at([0.0057, y, 0.004], null, () => m.box(0.0008, 0.0008, 0.044, 0.0002));
+      }
+      m.use(STEEL_BRIGHT);
+      m.at([0.0055, 0.002, -0.026], null, () => m.box(0.0018, 0.005, 0.010, 0.0004));
+    });
+  });
+
+  // Extra tuned-bolt receiver hardware (`boltHardware`, `harrowBolt`): machined stainless brass deflector & match pins.
+  m.part('boltHardware', [0, 0, 0], () => {
+    m.use(CHROME_BOLT);
+    m.at([0.0235, 0.0515, PORT_REAR + 0.007], null, () => m.side(poly([
+      [0.0075, -0.0082], [0.0075, 0.0082], [-0.0055, 0.0062], [-0.0055, -0.0062],
+    ], 0.0012), 0.0065, { bevel: 0.0012 }));
+    m.mirror(() => {
+      hexX(m, 0.0210, 0.014, -0.136, 1, 0.0036, CHROME_BOLT);
+      hexX(m, 0.0205, 0.006, 0.112, 1, 0.0036, CHROME_BOLT);
+    });
+  });
+
+  // Forward left-side charging handle on `chargeTrack` -> `charge` (slides back) -> `chargePivot` (flicks UP into notch).
+  m.part('chargeTrack', [0, TUBE_Y, CHARGE_REST_Z], () => {
+    m.part('charge', [0, 0, 0], () => {
+      m.part('chargePivot', [0, 0, 0], () => {
+        // Default G3-style sculpted curved folding left charging handle (`chargeStd`, `spine-v2-rear.png`, hidden by `harrowBolt`).
+        m.part('chargeStd', [0, 0, 0], () => {
+          // Internal shuttle lug riding inside the cocking tube slot + hinge pivot knuckle.
+          m.use(COMP_NITRIDE);
+          m.at([-0.0108, 0, 0], null, () => m.box(0.0062, 0.0046, 0.016, 0.0006));
+          m.use(STEEL_BRIGHT);
+          m.at([-0.0135, 0, 0.002], [Math.PI / 2, 0, 0], () => m.cyl(0.0022, 0.0082, 10, 0.0003));
+          // Swept curved paddle arm in nitride steel (top-view contour matching `spine-v2-blueprint.png` & `spine-v2-rear.png`).
+          m.use(NITRIDE);
+          m.at([-0.012, 0.0008, 0.002], null, () => m.top(poly([
+            [0.0, -0.0042], [-0.006, -0.0042], [-0.014, 0.0005, 0.003],
+            [-0.020, 0.0065, 0.002], [-0.016, 0.0095, 0.002], [-0.007, 0.0045, 0.002], [0.0, 0.0042],
+          ], 0.001), 0.0064, { bevel: 0.0010 }));
+          // Grooved finger-grip tip pad at the outer end of the handle.
+          m.use(COMP_NITRIDE);
+          m.at([-0.029, 0.0008, 0.009], [0, 0.55, 0], () => m.box(0.0072, 0.0076, 0.0056, 0.0010));
+        });
+
+        // Tuned bolt oversized knurled stainless match charging handle (`chargeTuned`, `harrowBolt`).
+        m.part('chargeTuned', [0, 0, 0], () => {
+          m.use(STEEL_BRIGHT);
+          m.at([-0.0108, 0, 0], null, () => m.box(0.0065, 0.0054, 0.016, 0.0007));
+          m.use(CHROME_BOLT);
+          m.at([-0.021, 0.001, 0.002], [0, 0.22, 0], () => m.box(0.020, 0.0078, 0.011, 0.0014));
+          m.at([-0.032, 0.001, 0.004], [0, Math.PI / 2, 0], () => knurl(m, 0.0072, 0.012, CHROME_BOLT, 18, 0.0006));
+          m.use(COMP_NITRIDE);
+          m.at([-0.0382, 0.001, 0.004], [0, Math.PI / 2, 0], () => m.cyl(0.0066, 0.0015, 16, 0.0004));
+        });
+      });
+    });
+  });
+
+  // Sculpted curved stamped trigger.
+  m.part('trigger', [0, -0.007, -0.002], () => {
+    m.use(COMP_NITRIDE);
+    m.side(poly([
+      [-0.0035, 0.002], [0.0035, 0.002], [0.002, -0.009, 0.002],
+      [0.0038, -0.0225, 0.0015], [0.0005, -0.0235, 0.001], [-0.0035, -0.0095, 0.003],
+    ], 0.001), 0.0068, { bevel: 0.0007 });
   });
 }
 
@@ -313,152 +1233,227 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const m = kit.mesher();
   m.bevel = 0.0014;
   receiver(m);
+  carryHandle(m);
   furniture(m);
-  barrel(m);
-  magwell(m);
+  barrels(m);
+  magwellMod(m);
   magazine(m);
-  // The shop's optics (weapons/mods.ts), each a part hidden until fitted. The irons stay and sit low under either.
+  action(m);
+
+  // Optics mounted cleanly on top of the slimmed Spine v2 carry handle channel.
   const dot = redDot(m, OPTIC_AT);
   const holo = holoSight(m, OPTIC_AT);
   const scope = acog(m, OPTIC_AT);
 
-  // Carrier in the port, and the handle it throws back and forth on the left.
-  m.part('bolt', [0.0178, 0.052, -0.03], () => {
-    m.use(F.steel);
-    m.box(0.004, 0.0145, 0.066, 0.0008);
-    m.use(F.steelDark);
-    m.at([0.0016, 0, 0.012], null, () => serrations(m, 5, 0.006, 0.0008, 0.011, 0.0012, F.steelDark));
-  });
-  m.part('charge', [-0.0198, 0.055, 0.02], () => {
-    m.use(F.steelDark);
-    m.at([0.002, 0, 0], null, () => m.box(0.004, 0.006, 0.016, 0.0008));
-    m.at([-0.008, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0042, 0.016, 10));
-    m.at([-0.017, 0, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0066, 0.008, F.steel, 14, 0.0005));
-  });
-  m.part('trigger', [0, -0.0075, -0.002], () => {
-    m.use(F.steelDark);
-    m.side(poly([[-0.0035, 0.002], [0.0035, 0.002], [0.002, -0.009, 0.002], [0.0038, -0.0225, 0.0015], [0.0005, -0.0235, 0.001], [-0.0035, -0.0095, 0.003]], 0.001), 0.0068, { bevel: 0.0007 });
-  });
+  // Side-mounted weapon light (left) and laser aiming module (right), clamping cleanly onto every handguard.
+  weaponLight(m, [-0.0365, 0.038, -0.335], -Math.PI / 2);
+  weaponLam(m, [0.0365, 0.038, -0.335], Math.PI / 2);
 
-  // The shop's weapon light and laser sight (weapons/mods.ts), hidden until fitted. Opposite flanks at the handguard's front.
-  weaponLight(m, [-0.037, 0.044, -0.3595], -Math.PI / 2);
-  weaponLam(m, [0.037, 0.044, -0.3595], Math.PI / 2);
-  const model = new Model(m, kit.mats, { glows: { sight: [0x7dff5a, 6], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS } });
+  // Multi-pass AO so mutually exclusive barrels, muzzles, stocks, mags, bolts, and optics never cast dark shadows onto each other.
+  bakeModAo(m.tree, [
+    {
+      on: ['stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower'],
+      shade: [
+        [''], ['stockStd'], ['barrelStd'], ['muzzleStd'], ['magStd', 'follower'],
+        ['boltStd'], ['chargeStd'], ['trigger'],
+        ['brake'], ['canRegular'], ['magExt'], ['magwell'], ['stockFold'],
+        ['boltTuned', 'boltHardware'], ['chargeTuned'],
+        ['reddot'], ['holo'], ['acog', 'acogFront'], ['light'], ['lam'],
+      ],
+    },
+    {
+      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger'],
+      shade: [['shortNavy'], ['shortSd']],
+    },
+    {
+      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger'],
+      shade: [['barrelLong']],
+    },
+  ]);
+
+  const model = new Model(m, kit.mats, {
+    ao: false,
+    glows: { sight: [0x7dff5a, 6], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
+  });
   acogShade(model);
   lamSocket(model);
+
+  // Muzzle sockets (base, short, long, plus parented brake & can sockets that shift automatically with short/long barrels).
   model.socket('muzzle', [0, BORE, MUZZLE - 0.004]);
-  model.socket('muzzleShort', [0, BORE, MUZZLE_S - 0.004]);
-  // Parented to `brake` inside `muzzleMount`, so it automatically shifts back when both `harrowBrake` and `harrowShort` are fitted.
+  model.socket('muzzleShort', [0, BORE, MUZZLE_SHORT - 0.004]);
+  model.socket('muzzleLong', [0, BORE, MUZZLE_LONG - 0.004]);
   model.socket('muzzleBrake', [0, 0, -BRAKE_LEN - 0.004], [0, 0, 0], 'brake');
-  model.socket('eject', [0.021, 0.054, -0.03]);
-  model.hand('gripR', [0.018, -0.054, 0.072], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
-  model.support('gripL', [-0.001, 0.013, -0.3]);
-  model.hand('magHold', [-0.02, -0.07, -0.004], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
-  model.hand('chargeHold', [-0.022, 0.0, 0.004], [-0.5, -0.2, -0.8], [0.8, -0.3, -0.5], 'charge');
+  model.socket('muzzleCan', [0, 0, -CAN_LEN - 0.004], [0, 0, 0], 'can');
+  model.socket('eject', [0.024, 0.052, (PORT_FRONT + PORT_REAR) * 0.5]);
+
+  // Hand sockets: right firing grip, left handguard support (shared flush height across all 4 handguards), mag swap, and HK slap sockets.
+  model.hand('gripR', [0.017, -0.054, 0.068], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
+  model.support('gripL', [0, 0.012, -0.275]);
+  model.hand('magHold', [-0.020, -0.072, -0.004], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
+  model.grasp('chargeHold', [-0.029, 0.002, 0.006], [0.85, -0.32, -0.38], [0.32, 0.24, -0.91], 'chargePivot');
+  model.grasp('chargeSlapReady', [-0.050, 0.082, CHARGE_TRAVEL + 0.008], [0.42, -0.90, -0.10], [0.42, 0.12, -0.90], 'chargeTrack');
+  model.grasp('chargeSlapHit', [-0.032, 0.018, CHARGE_TRAVEL + 0.004], [0.45, -0.88, -0.10], [0.45, 0.14, -0.88], 'chargeTrack');
+
   return {
     model,
     mods: {
+      // Optics FIRST so any fitted optic overrides the barrel iron-sight overrides below.
       reddot: dot,
       harrowHolo: holo,
       harrowAcog: scope,
       harrowLight: { part: 'light' },
       harrowLam: { part: 'lam', laser: 'lam', laserRange: RIFLE_LAM_RANGE },
-      // Brake before short barrel so when both are fitted, the flash leaves the shifted brake's mouth (`muzzleBrake`).
+      // Muzzle devices BEFORE barrels so `muzzleBrake` / `muzzleCan` win when stacked with short or long barrels.
       harrowBrake: { part: 'brake', hides: 'muzzleStd', muzzle: 'muzzleBrake' },
-      harrowShort: { part: 'barrelShort', hides: 'barrelStd', muzzle: 'muzzleShort', moves: { part: 'muzzleMount', z: SHORT_SHIFT } },
+      harrowCan: { part: 'can', also: 'shortSd', hides: ['muzzleStd', 'shortNavy'], muzzle: 'muzzleCan' },
+      harrowShort: {
+        part: 'barrelShort',
+        hides: ['barrelStd', 'canRegular'],
+        muzzle: 'muzzleShort',
+        moves: { part: 'muzzleMount', z: SHORT_SHIFT },
+        alsoMoves: [
+          { part: 'chargeTrack', z: SHORT_CHARGE_SHIFT },
+          { part: 'light', x: -0.006, z: 0.032 },
+          { part: 'lam', x: 0.006, z: 0.032 },
+        ],
+        sight: [0, SIGHT_Y, FRONT_SIGHT_SHORT],
+        rear: [0, SIGHT_Y, REAR_SIGHT_Z],
+        relief: RELIEF_SHORT,
+      },
+      harrowLong: {
+        part: 'barrelLong',
+        hides: 'barrelStd',
+        muzzle: 'muzzleLong',
+        moves: { part: 'muzzleLongShift', z: LONG_SHIFT },
+        alsoMoves: [
+          { part: 'chargeTrack', z: LONG_CHARGE_SHIFT },
+          { part: 'light', z: -0.14 },
+          { part: 'lam', z: -0.14 },
+        ],
+        sight: [0, SIGHT_Y, FRONT_SIGHT_LONG],
+        rear: [0, SIGHT_Y, REAR_SIGHT_Z],
+        relief: RELIEF_LONG,
+      },
       harrowMag: { part: 'magExt', hides: 'magStd' },
       harrowMagwell: { part: 'magwell' },
+      harrowStock: { part: 'stockFold', hides: 'stockStd' },
+      harrowBolt: { part: 'boltTuned', also: ['chargeTuned', 'boltHardware'], hides: ['boltStd', 'chargeStd'] },
     },
   };
 }
 
-/** How far the carrier and its handle run. */
-const BOLT_TRAVEL = 0.06;
-
 function clip(a: Anim): void {
   const P = a.parts;
-  // A slower, heavier cycle than the SMG's: the handle is still coming home when the muzzle has settled.
-  const cycle = 0.085;
+  // Cycling bolt carrier on firing (the forward G3 charging handle is non-reciprocating on real roller-delayed guns,
+  // while the bolt carrier cycles crisply inside the right ejection port).
+  const cycle = a.mods?.has('harrowBolt') ? 0.072 : 0.085;
   const c = a.sinceFire < cycle ? a.sinceFire / cycle : 1;
   const run = Math.sin(c * Math.PI) * BOLT_TRAVEL;
   P.bolt!.position.z += run;
-  P.charge!.position.z += run;
   pullTrigger(a, 0.08, 0.3);
   P.follower!.position.y -= fill(a) * 0.1;
-  // Under the ACOG the post would sit lit under the chevron: it goes dark.
-  a.glow('sight', a.mods?.has('harrowAcog') ? 0 : 1);
-  // The muzzle walks up and right over a burst, which the spring alone would not show.
-  a.gunR.z -= a.sinceFire < 0.2 ? bump(a.sinceFire, 0, 0.2) * 0.012 : 0;
 
+  // Under any carry-handle optic the front tritium dot goes dark so the reticle picture stays completely clean.
+  const hasOptic = Boolean(a.mods?.has('reddot') || a.mods?.has('harrowHolo') || a.mods?.has('harrowAcog'));
+  a.glow('sight', hasOptic ? 0 : 1);
+
+  // Unsuppressed short barrel (`harrowShort` without `harrowCan`): extra concussive blast jolt straight back & up (no roll/yaw).
+  if (a.mods?.has('harrowShort') && !a.mods?.has('harrowCan') && a.sinceFire < 0.095) {
+    const k = 1 - outQuart(a.sinceFire / 0.095);
+    a.gunP.z += k * 0.022;
+    a.gunP.y += k * 0.005;
+    a.gunR.x += k * 0.028;
+  }
+
+  // Draw: crisp lift from low ready, ZERO roll or twist.
   if (a.draw < 1) {
-    // Up from the low ready, and the off hand rides the handguard in from below.
     const k = 1 - outCubic(a.draw);
-    a.gunP.y -= k * 0.06;
-    a.gunR.x -= k * 0.5;
-    a.gunR.z -= k * 0.2;
+    a.gunP.y -= k * 0.065;
+    a.gunP.z += k * 0.02;
+    a.gunR.x -= k * 0.48;
   }
 
   const p = a.reload;
   if (p < 0) return;
   const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
   const mag = P.mag!;
+  const charge = P.charge!;
+  const chargePivot = P.chargePivot!;
   const h = a.left;
-  h.fingerRate = 38;
+  h.fingerRate = 40;
+
   if (fromEmpty) {
-    // Empty reload foley: out at 0.05, in at 0.50, bolt at 0.75.
-    const out = seg(p, 0.05, 0.22);
-    const inn = seg(p, 0.36, 0.52);
+    // Empty reload (1.35 s, foley: mag_out 0.25, mag_in 0.64, rack_bolt 0.81):
+    // 1. Pull forward charging handle back (0.05..0.14) and flick UP into the HK lock notch (0.13..0.18).
+    // 2. Swap steel box mag cleanly (out 0.25..0.38, pouch 0.38..0.48, fresh mag seats at 0.64).
+    // 3. Raise open left palm above locked handle (0.68..0.77) and HK SLAP DOWN (0.78..0.84) so the bolt slams home!
+    const pullBack = inOut(seg(p, 0.055, 0.145));
+    const flickUp = inOut(seg(p, 0.130, 0.180));
+    const slapDrop = inQuad(seg(p, 0.795, 0.825));
+    const slamHome = inQuad(seg(p, 0.810, 0.852));
+
+    const handleBack = pullBack * (1 - slamHome);
+    const handleUp = flickUp * (1 - slapDrop);
+
+    charge.position.z += handleBack * CHARGE_TRAVEL;
+    chargePivot.rotation.z -= handleUp * 0.72;
+    P.bolt!.position.z += handleBack * BOLT_TRAVEL;
+
+    const out = seg(p, 0.25, 0.38);
+    const inn = seg(p, 0.48, 0.64);
     const away = inQuad(out) * (1 - outCubic(inn));
-    // It rocks forward out of the catch before it drops, and comes back the same way.
-    mag.rotation.x -= Math.min(1, away * 3) * 0.34;
+    mag.rotation.x -= Math.min(1, away * 2.8) * 0.28;
     mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.05;
-    if (p > 0.24 && p < 0.35) mag.visible = false;
-    const seat = p >= 0.515 ? thud(seg(p, 0.515, 0.64)) : 0;
-    const rack = bump(p, 0.72, 0.91);
-    P.charge!.position.z += rack * BOLT_TRAVEL;
-    P.bolt!.position.z += rack * BOLT_TRAVEL;
+    mag.position.z -= away * 0.045;
+    if (p > 0.39 && p < 0.47) mag.visible = false;
 
-    const present = hold(p, 0.0, 0.14, 0.88, 1);
-    a.gunR.z -= present * 0.4 + seat * 0.04;
-    a.gunR.x += present * 0.16 + seat * 0.06 - rack * 0.07;
-    a.gunR.y += present * 0.05;
-    a.gunP.x -= present * 0.04;
-    a.gunP.y += present * 0.035 + seat * 0.014;
-    a.gunP.z += present * 0.06 + rack * 0.02;
+    const seat = p >= 0.635 ? thud(seg(p, 0.635, 0.74)) : 0;
+    const slapJolt = p >= 0.815 ? thud(seg(p, 0.815, 0.93)) : 0;
+    const lockPull = inOut(seg(p, 0.055, 0.145)) * (1 - inOut(seg(p, 0.145, 0.22)));
 
-    h.to('magHold', inOut(seg(p, 0.0, 0.07)));
-    h.to('pouchL', inOut(seg(p, 0.2, 0.3)));
-    h.to('magHold', inOut(seg(p, 0.35, 0.46)));
-    h.to('chargeHold', inOut(seg(p, 0.62, 0.72)));
-    h.to('gripL', inOut(seg(p, 0.9, 1)));
-    h.shape(HANDS.cup, hold(p, 0.01, 0.07, 0.56, 0.62));
-    h.shape(HANDS.pinch, hold(p, 0.66, 0.72, 0.88, 0.94));
+    // Steady muzzle-up presentation: ZERO roll (`gunR.z === 0`) and ZERO yaw (`gunR.y === 0`).
+    const present = hold(p, 0.0, 0.10, 0.89, 1.0);
+    a.gunR.x += present * 0.13 + seat * 0.036 - slapJolt * 0.046 - lockPull * 0.022;
+    a.gunP.x -= present * 0.022;
+    a.gunP.y += present * 0.024 + seat * 0.012 - slapJolt * 0.014;
+    a.gunP.z += present * 0.042 + lockPull * 0.012 - slapJolt * 0.015;
+
+    h.to('chargeHold', inOut(seg(p, 0.0, 0.055)));
+    h.to('magHold', inOut(seg(p, 0.185, 0.25)));
+    h.to('pouchL', inOut(seg(p, 0.35, 0.44)));
+    h.to('magHold', inOut(seg(p, 0.46, 0.55)));
+    h.to('chargeSlapReady', inOut(seg(p, 0.67, 0.765)));
+    h.to('chargeSlapHit', inQuad(seg(p, 0.77, 0.815)));
+    h.to('gripL', inOut(seg(p, 0.855, 0.98)));
+
+    h.shape(HANDS.pinch, hold(p, 0.02, 0.06, 0.17, 0.21));
+    h.shape(HANDS.cup, hold(p, 0.21, 0.26, 0.65, 0.70));
+    h.shape(HANDS.open, hold(p, 0.69, 0.75, 0.835, 0.89));
   } else {
-    // Tactical reload (round already chambered): rock magazine out and in only, skip bolt rack.
-    // Foley: out at 0.06, in at 0.62.
-    const out = seg(p, 0.06, 0.26);
-    const inn = seg(p, 0.44, 0.63);
+    // Tactical reload (1.053 s, round chambered; foley: mag_out 0.08, mag_in 0.60):
+    // Clean, brisk magazine swap with zero gun roll or twist.
+    const out = seg(p, 0.08, 0.27);
+    const inn = seg(p, 0.43, 0.60);
     const away = inQuad(out) * (1 - outCubic(inn));
-    mag.rotation.x -= Math.min(1, away * 3) * 0.34;
+    mag.rotation.x -= Math.min(1, away * 2.8) * 0.28;
     mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.05;
-    if (p > 0.28 && p < 0.42) mag.visible = false;
-    const seat = p >= 0.625 ? thud(seg(p, 0.625, 0.76)) : 0;
+    mag.position.z -= away * 0.045;
+    if (p > 0.29 && p < 0.41) mag.visible = false;
 
-    const present = hold(p, 0.0, 0.14, 0.8, 1);
-    a.gunR.z -= present * 0.38 + seat * 0.04;
-    a.gunR.x += present * 0.14 + seat * 0.06;
-    a.gunR.y += present * 0.04;
-    a.gunP.x -= present * 0.036;
-    a.gunP.y += present * 0.032 + seat * 0.014;
-    a.gunP.z += present * 0.05;
+    const seat = p >= 0.595 ? thud(seg(p, 0.595, 0.74)) : 0;
+
+    // Steady muzzle-up presentation: ZERO roll (`gunR.z === 0`) and ZERO yaw (`gunR.y === 0`).
+    const present = hold(p, 0.0, 0.12, 0.80, 1.0);
+    a.gunR.x += present * 0.12 + seat * 0.038;
+    a.gunP.x -= present * 0.020;
+    a.gunP.y += present * 0.022 + seat * 0.012;
+    a.gunP.z += present * 0.040;
 
     h.to('magHold', inOut(seg(p, 0.0, 0.08)));
     h.to('pouchL', inOut(seg(p, 0.24, 0.36)));
-    h.to('magHold', inOut(seg(p, 0.42, 0.54)));
-    h.to('gripL', inOut(seg(p, 0.72, 0.96)));
-    h.shape(HANDS.cup, hold(p, 0.02, 0.08, 0.68, 0.76));
+    h.to('magHold', inOut(seg(p, 0.41, 0.52)));
+    h.to('gripL', inOut(seg(p, 0.70, 0.96)));
+    h.shape(HANDS.cup, hold(p, 0.02, 0.08, 0.66, 0.74));
   }
 }
 
@@ -467,16 +1462,17 @@ export function harrowDef(kit: Kit): ViewDef {
   return {
     id: 'harrow',
     model,
-    pos: [0.14, -0.136, -0.43],
-    rot: [0.022, 0.08, 0],
-    // ADS: the hooded post's tip through the rear aperture.
-    sight: [0, 0.101, -0.4215], rear: [0, 0.094, 0.118], relief: 0.64,
-    // Back into the shoulder with a slight tip, not a muzzle flip (owner, 2026-11-13).
-    recoil: { back: 0.042, lift: 0.003, pitch: 0.016, yaw: 0.008, roll: 0.014, omega: 40, zeta: 0.56 },
+    pos: [0.14, -0.148, -0.43],
+    rot: [0.02, 0.075, 0],
+    // Iron-sight ADS: hooded circular front sight post tip through the rear peep aperture at the back of the carry handle.
+    sight: [0, SIGHT_Y, FRONT_SIGHT_STD],
+    rear: [0, SIGHT_Y, REAR_SIGHT_Z],
+    relief: RELIEF_STD,
+    // Straight back into the shoulder with a crisp pitch, zero yaw and zero roll.
+    recoil: { back: 0.044, lift: 0.004, pitch: 0.018, yaw: 0, roll: 0, omega: 40, zeta: 0.56 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.016,
-    // A fitted optic brings its own sight picture: the red dot's dot, the ACOG's chevron.
     mods,
     animate: clip,
   };

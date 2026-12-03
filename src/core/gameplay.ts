@@ -89,7 +89,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
   | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
-  | 'gimletLong' | 'harrowShort' | 'harrowBrake' | 'harrowMag' | 'flailHeavy' | 'flailStock'
+  | 'gimletLong' | 'harrowShort' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
@@ -297,6 +297,8 @@ export interface WeaponSystem extends GameSystem {
   readonly paint?: PaintView;
   /** Weapon mods fitted now (src/weapons/mods.ts), for the viewmodels. Unset on a weapon system that has none. */
   readonly fitted?: ReadonlySet<ModId>;
+  /** Changes when the fitted kit is edited. */
+  readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
@@ -1210,7 +1212,9 @@ declare module './contracts' {
      */
     'weapon:loop': { weapon: WeaponId; kind: 'beam' | 'giant' | 'hose' | 'spin' | 'whine'; on: boolean; at: THREE.Vector3; normal: THREE.Vector3 | null };
     'weapon:switched': { from: WeaponId; to: WeaponId };
-    'weapon:reload': { weapon: WeaponId; phase: 'start' | 'end' };
+    'weapon:reload':
+      | { weapon: WeaponId; phase: 'start'; duration: number; fromEmpty: boolean; shells: number; launcher: boolean }
+      | { weapon: WeaponId; phase: 'end' };
     'weapon:empty': { weapon: WeaponId };
     'weapon:unlocked': { weapon: WeaponId };
 

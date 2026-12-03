@@ -319,6 +319,23 @@ const HEAVY_KILL_STOP = 0.05;
  */
 export const BREAK = { lever: 0.075, open: 0.39, insert: 0.24, close: 0.63 } as const;
 
+/** The unboosted duration and normalized cues for the shells the shooter can load. */
+export function shellReloadPlan(sr: NonNullable<WeaponDef['shellReload']>, shells: number, fromEmpty: boolean) {
+  const rackBase = sr.start + shells * sr.perShell;
+  const duration = rackBase + (fromEmpty ? sr.emptyRack : sr.end);
+  const startFrac = sr.start / duration;
+  const stepFrac = sr.perShell / duration;
+  const shellSound = sr.shellSound ?? 'reload_shell_in';
+  const cues: ReloadCue[] = [];
+  // A shell's sound starts early so its loudest moment lands when the shell seats.
+  const lead = (sr.shellLead ?? 0) / duration;
+  for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
+  if (fromEmpty) {
+    for (const [frac, sound] of sr.rackCues) cues.push([(rackBase + sr.emptyRack * frac) / duration, sound]);
+  }
+  return { duration, startFrac, stepFrac, shellSound, cues };
+}
+
 /** The reload of a break-open gun loaded in `inserts` goes: 1.5 s for the plain Deuce's two shells. */
 export function breakLoad(inserts: number): Pick<WeaponDef, 'reloadTime' | 'reloadFoley'> {
   const t = BREAK.open + BREAK.insert * inserts + BREAK.close;
@@ -399,9 +416,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.1, damage: 60, severMult: 1.8, canSever: true, force: 20, headshotMult: 2, armour: 'medium',
     penetration: 0.5,
     muzzle: 'carbine', tracer: 'carbine', casing: 'rifle',
-    sounds: [{ id: 'harrow_shot', pitchJitter: 0.03 }],
-    reloadFoley: [[0.05, 'harrow_mag_out'], [0.5, 'harrow_mag_in'], [0.75, 'harrow_rack_bolt']],
-    tacticalReload: { scale: 0.78, foley: [[0.06, 'harrow_mag_out'], [0.62, 'harrow_mag_in']] },
+    sounds: [{ id: 'harrow2_shot', pitchJitter: 0.03 }],
+    // Each cue puts the sound's loudest part on its motion in the clip (viewmodels/models/harrow.ts): from empty (1.35 s) the
+    // handle hits the back at 0.14 and the notch at 0.18, the mag starts out at 0.25 and seats at 0.638, the slap lands at 0.818.
+    reloadFoley: [[0.066, 'harrow2_bolt_open'], [0.136, 'harrow2_bolt_lock'], [0.224, 'harrow2_mag_out'], [0.586, 'harrow2_mag_in'], [0.774, 'harrow2_bolt_slap']],
+    // Tactical (1.053 s): the mag starts out at 0.08 and seats at 0.595.
+    tacticalReload: { scale: 0.78, foley: [[0.047, 'harrow2_mag_out'], [0.529, 'harrow2_mag_in']] },
     recoil: 1, kick: 0.0058, shake: 0.01, fovPunch: 0.5, impactScale: 1.25,
     ads: { zoom: 0.4, time: 0.2 },
     // Hold R: full auto or one round a pull.

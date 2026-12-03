@@ -69,7 +69,7 @@ export class RemotePlayer implements Shooter {
   readonly velocity = new THREE.Vector3();
   /** Their weapons, as this screen shows them. */
   readonly watcher: Watcher;
-  private readonly doing: Doing = { reload: false, stim: false, laser: false, charge: false, ball: false, shield: false };
+  private readonly doing: Doing = { stim: false, laser: false, charge: false, ball: false, shield: false };
   /** True while this teammate currently has their riot shield actively raised. */
   get shieldActive(): boolean { return this.doing.shield === true; }
   private removeTag: () => void;
@@ -213,7 +213,6 @@ export class RemotePlayer implements Shooter {
     this.eye.y += down ? 0.4 : p.move === 'slide' ? MOVE.eyeSlide : p.move === 'crouch' ? MOVE.eyeCrouch : MOVE.eyeStand;
     this.velocity.fromArray(p.velocity);
     const flags = p.flags ?? 0, d = this.doing;
-    d.reload = (flags & DOING.reload) !== 0;
     d.stim = (flags & DOING.stim) !== 0;
     d.laser = (flags & DOING.laser) !== 0;
     d.charge = (flags & DOING.charge) !== 0;

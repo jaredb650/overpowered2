@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FireNote, ModId, ProjectileSpec, WeaponId } from '../core/gameplay';
 import { TUNING, WEAPONS, WEAPON_ORDER } from './data';
-import { MODS, MOD_ORDER } from './mods';
+import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_FX, REMOTE_MODS, WATCHED, Watcher, plainNote, type Shooter } from './watch';
 
@@ -528,21 +528,49 @@ describe('a friend\'s shots, drawn here', () => {
     expect(notes.at(-1)!.note.kind).toBe('swing');
   });
 
-  it('what their pose says they are doing: a reload\'s cues, a stim, the laser a wired rocket steers for, the weapon light', () => {
+  it.each([
+    { weapon: 'harrow', mods: [], fromEmpty: true, boost: 1 },
+    { weapon: 'harrow', mods: [], fromEmpty: false, boost: 1 },
+    { weapon: 'harrow', mods: ['harrowMagwell'], fromEmpty: false, boost: 1.25 },
+    { weapon: 'gimlet', mods: [], fromEmpty: true, boost: 1 },
+    { weapon: 'gimlet', mods: ['gimletMagwell'], fromEmpty: false, boost: 1 },
+  ] as const)('replays $weapon reload cues at the shooter’s times (empty: $fromEmpty, rate: $boost)', ({ weapon, mods, fromEmpty, boost }) => {
+    for (const mod of mods) { r.weapons.grantMod(mod); r.weapons.fitMod(mod); }
+    draw(weapon);
+    const ammo = r.weapons.ammo();
+    ammo.mag = fromEmpty ? 0 : Math.floor(ammo.magSize / 2);
+    r.weapons.modifiers.fireRate = boost;
+    const def = moddedDef(weapon, new Set(mods));
+    const tactical = !fromEmpty ? def.tacticalReload : undefined;
+    const duration = def.reloadTime * (tactical?.scale ?? 1) / boost;
+    const cues = tactical?.foley ?? def.reloadFoley;
+    const watcher = new Watcher(r.ctx, friend());
+    watcher.hold(weapon, mods);
+    const calls: { id: string; delay: number | undefined }[] = [];
+    vi.spyOn(r.ctx.audio, 'play').mockImplementation((id, opts) => { calls.push({ id, delay: opts?.delay }); return null; });
+    const off = r.ctx.events.on('weapon:reload', e => {
+      if (e.phase !== 'start') return;
+      expect(e.fromEmpty).toBe(fromEmpty);
+      expect(e.duration).toBeCloseTo(duration);
+      watcher.reload(e.weapon, e.duration, e.fromEmpty, e.shells, e.launcher);
+    });
+    r.tap('reload');
+    off();
+    expect(r.weapons.reloading).toBe(true);
+    expect(calls.map(c => c.id)).toEqual(cues.map(c => c[1]));
+    for (let i = 0; i < cues.length; i++) expect(calls[i]!.delay).toBeCloseTo(cues[i]![0] * duration, 6);
+  });
+
+  it('what their pose says they are doing: a stim, the laser a wired rocket steers for, the weapon light', () => {
     r.wall(-30, 1);
     const calls = count(r);
     const body = friend();
     const watcher = new Watcher(r.ctx, body);
     const torch = new THREE.SpotLight(0xffffff, 0);
     watcher.torch = torch;
-    const idle = { reload: false, stim: false, laser: false, charge: false, ball: false };
-    watcher.hold('smg', []);
-    watcher.doing({ ...idle, reload: true }, 1 / 60);
-    watcher.doing({ ...idle, reload: true }, 1 / 60);
-    expect(body.gestures).toEqual(['reload']);
-    expect(r.record.sounds).toEqual(WEAPONS.smg.reloadFoley.map(c => c[1]));
+    const idle = { stim: false, laser: false, charge: false, ball: false };
     watcher.doing({ ...idle, stim: true }, 1 / 60);
-    expect(body.gestures).toEqual(['reload', 'stim']);
+    expect(body.gestures).toEqual(['stim']);
     expect(r.record.sounds).toContain('stim_click');
     expect(watcher.lit).toBe(false);
     // The light is the gun's mod: on while it is in hand, down their aim.

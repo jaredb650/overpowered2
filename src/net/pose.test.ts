@@ -5,7 +5,7 @@ const pose = (seq = 1, x = 0): Pose => ({ seq, position: [x, 1, 2], velocity: [3
 describe('pose wire format', () => {
   it('round trips all locomotion states, fields, slots and uint32 wrap', () => {
     for (const move of MOVES) for (let slot = 0; slot < 4; slot++) {
-      // The doing bits ride along: a reload, a stim, the laser, a charge and its mode (DOING).
+      // The doing bits ride along: a stim, the laser, a charge and its mode (DOING).
       const p = { ...pose(0xffffffff), move, flags: (slot * 7 + 1) & 31 };
       const bytes = encodePose(p, slot);
       expect(bytes.byteLength).toBe(47);

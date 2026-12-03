@@ -422,7 +422,12 @@ export interface CharacterInstance {
    * width if not given), `hold` keeping the head still (a body shot) or the body below the neck (a head swell), and it falls back within half a second of world
    * time. Cosmetic only. False if no pulse was placed (a far body, a hidden bone, nothing to swell).
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold): boolean;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number): boolean;
+  /**
+   * A head swelling to burst tears open where the round went in (gore/cavitation.ts `headRingRadius`): a hole in the skin
+   * at `point` (world) whose ragged, bloody rim grows until the burst. `headRadius` is the head's hit radius. Cosmetic.
+   */
+  tearHead?(bone: number, point: THREE.Vector3, headRadius: number): boolean;
   /** Snaps the limb at this bone's joint. It stays broken in animation, and as a ragdoll. False if already broken. */
   fracture(boneIndex: number, style: 'hyper' | 'limp', skew?: number): boolean;
   isFractured(boneIndex: number): boolean;
@@ -742,7 +747,7 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */

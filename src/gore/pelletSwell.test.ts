@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { HumanoidBone as H, humanoidRig } from '../characters/rig';
 import type { Ctx, DamageInfo } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
-import { CAVITY, CavitationTuning, mergePellets, PELLET_CAVITY, PELLET_MAX, PELLET_SWELLS, pelletWeight, type PelletHit, type PelletSwell } from './cavitation';
+import { CAVITY, CavitationTuning, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_MAX, PELLET_SWELLS, pelletWeight, type PelletHit, type PelletSwell } from './cavitation';
 import { TestDummy } from './testDummy';
 import { WoundPlanner } from './wounds';
 
@@ -33,24 +33,31 @@ describe('merging a blast\'s pellets', () => {
     expect(o[0]!.dz).toBeCloseTo(-1, 6);
   });
 
-  it('a point-blank pump blast is about a rifle round; the Mattock\'s and a Deuce\'s two barrels among the strongest, held at the cap', () => {
+  it('a point-blank pump blast is half again a rifle round\'s swell; the Mattock\'s and a Deuce\'s two barrels among the strongest, held at the cap', () => {
     const o = out();
-    const pump = ring(6, 0, 1.3, 0.1, pelletWeight(PELLET_CAVITY.shotgun!, 0));
+    const size = { height: 0, radius: 0 };
+    const pump = ring(6, 0, 1.3, 0.1, pelletWeight(cavityOf('pellet', 'shotgun'), 0));
     mergePellets(pump, pump.length, 0.3, o);
-    expect(o[0]!.k).toBeGreaterThan(0.9 * CAVITY.harrow!);
-    expect(o[0]!.k).toBeLessThan(1.3 * CAVITY.harrow!);
-    const mattock = ring(13, 0, 1.3, 0.1, pelletWeight(PELLET_CAVITY.mattock!, 0));
+    // Before the shotguns' boost (owner, 2026-12-03) its weight was 1.2, about a rifle round's: now its swell is 1.5 times that.
+    const was = cavitySize(1.2, 1, size).height;
+    expect(cavitySize(o[0]!.k, 1, size).height / was).toBeCloseTo(1.5, 6);
+    expect(o[0]!.k).toBeGreaterThan(1.4 * CAVITY.harrow!);
+    const mattock = ring(13, 0, 1.3, 0.1, pelletWeight(cavityOf('pellet', 'mattock'), 0));
     mergePellets(mattock, mattock.length, 0.3, o);
-    expect(o[0]!.k).toBeGreaterThan(1.5);
-    const deuce = ring(16, 0, 1.3, 0.12, pelletWeight(PELLET_CAVITY.deuce!, 0));
+    expect(o[0]!.k).toBeGreaterThan(2);
+    const deuce = ring(16, 0, 1.3, 0.12, pelletWeight(cavityOf('pellet', 'deuce'), 0));
     mergePellets(deuce, deuce.length, 0.3, o);
     expect(o[0]!.k).toBe(PELLET_MAX);
   });
 
-  it('at range each pellet is worth a quarter, and fewer land: a small swell', () => {
+  it('at range each pellet is worth a quarter, falling evenly with range, and fewer land: a small swell', () => {
     expect(pelletWeight(1, 0)).toBe(1);
     expect(pelletWeight(1, 1)).toBeCloseTo(0.25, 6);
     expect(pelletWeight(1, 0.25)).toBeLessThan(pelletWeight(1, 0.1));
+    // Linear (owner, 2026-12-03): a quarter of the way out it keeps 81 %, halfway 63 % (it was 63 % and 47 %).
+    expect(pelletWeight(1, 0.25)).toBeCloseTo(0.8125, 6);
+    expect(pelletWeight(1, 0.5)).toBeCloseTo(0.625, 6);
+    expect(pelletWeight(1, 0.5) - pelletWeight(1, 0.25)).toBeCloseTo(pelletWeight(1, 0.75) - pelletWeight(1, 0.5), 6);
     const o = out();
     const stray = [hit(0.1, 1.2, 0.12, pelletWeight(PELLET_CAVITY.shotgun!, 1)), hit(-0.15, 1.0, 0.12, pelletWeight(PELLET_CAVITY.shotgun!, 1))];
     const n = mergePellets(stray, stray.length, 0.3, o);

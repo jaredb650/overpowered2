@@ -10,7 +10,8 @@
  *              weight: dropped, headshot, SMG collapse, Judge, in profile. Add weight=0 for the bodies before the weight pass
  *              knock: knocked over alive and back up: a body check, a head hit that knocks it cold, a blast at 3 m
  *              cavity: one body close up for the rifle round's temporary cavity (gore/cavitation.ts); __gore.shoot(weapon)
- *              fires a precise round from the camera's side. slow=<x> runs the world x times slower (0.25: a quarter speed).
+ *              fires a precise round from the camera's side, __gore.headshot(weapon) bursts the head from the camera's eye,
+ *              __gore.blast(weapon, pellets) one shotgun blast into the chest. slow=<x> runs the world x times slower (0.25: a quarter speed).
  *   arch       archetype to spawn, default husk. dummy=1 uses the capsule TestDummy instead.
  *   cam        x,y,z,tx,ty,tz camera override.
  *   q          render quality preset.
@@ -870,6 +871,47 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
       const hit = gore.raycastCharacter(c, from, dir, 20, true);
       if (!hit) return false;
       gore.wound(c, { ...stage.damage(hit, dir, amount), source, surface: hit.surface }, 0.3);
+      return true;
+    },
+    /**
+     * One blast of `pellets` pellets of `source` from the camera's own eye into the first body round `bone`, spread
+     * `spread` metres, as a shotgun's lands: each a pellet wound, swelling as one blast (gore/cavitation.ts `mergePellets`).
+     */
+    blast: (source = 'shotgun', pellets = 6, boneOrName: number | keyof typeof B = B.chest, spread = 0.07): number => {
+      const c = stage.row[0];
+      if (!c) return 0;
+      const bone = typeof boneOrName === 'string' ? B[boneOrName] : boneOrName;
+      c.root.updateMatrixWorld(true);
+      const from = render.camera.position.clone();
+      let landed = 0;
+      for (let i = 0; i < pellets; i++) {
+        const a = (i / pellets) * Math.PI * 2, r = spread * (i % 2 ? 1 : 0.5);
+        const at = new THREE.Vector3().setFromMatrixPosition(c.bones[bone]!.matrixWorld).add(v(Math.cos(a) * r, Math.sin(a) * r, 0));
+        const dir = at.sub(from).normalize();
+        const hit = gore.raycastCharacter(c, from, dir, 20, true);
+        if (!hit) continue;
+        gore.wound(c, { ...stage.damage(hit, dir, 8, 'pellet'), source, from, surface: hit.surface }, 0.1);
+        landed++;
+      }
+      return landed;
+    },
+    /**
+     * A round of `source` from the camera's own eye that bursts the first body's head, as a killing headshot in the game
+     * does (gore's `headshot`, 'burst'): the head swells and tears open first, whatever burst it. `type` is the damage
+     * type ('melee', 'explosive'...); `blast` [x, y, z] is the hit's direction in place of the eye's (a blast from the side).
+     */
+    headshot: (source = 'awl', amount = 200, type: DamageInfo['type'] = 'bullet', blast?: [number, number, number]): boolean => {
+      const c = stage.row[0];
+      if (!c) return false;
+      c.root.updateMatrixWorld(true);
+      const from = render.camera.position.clone();
+      const at = new THREE.Vector3().setFromMatrixPosition(c.bones[B.head]!.matrixWorld).add(v(0, 0.04, 0));
+      const dir = at.sub(from).normalize();
+      const hit = gore.raycastCharacter(c, from, dir, 20, true);
+      if (!hit) return false;
+      const d = { ...stage.damage(hit, dir, amount, type), source, from, surface: hit.surface };
+      if (blast) d.dir = v(...blast).normalize();
+      gore.headshot(c, d, undefined, 'burst');
       return true;
     },
     sheet,

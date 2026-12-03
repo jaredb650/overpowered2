@@ -355,6 +355,24 @@ the catalog.
 
 **Ultramag reload foley** (2026-12-01, the owner's five recordings, four WAV inside `.mp3` names and one `.wav`; each averaged to mono at 44.1 kHz, the lead-in cut to the first sound (0 to 11.5 ms), cosine-faded at the end, peaks to -1 dB, 160 kbit/s in `sfx/guns/`), all on the `foley` mix with the reload foley above: `ultramag_mag_release` (magazine release button, 0.246 s, loudness 0.254, level 0.125), `ultramag_mag_out` (magazine pulled, 0.409 s, 0.207, 0.125), `ultramag_mag_insert` (magazine going in, 0.215 s, 0.181, 0.125), `ultramag_mag_in` (magazine clicking home, 0.250 s, 0.225, 0.125) and `ultramag_slide_drop` (slide dropping off the slide stop, 0.212 s, 0.435, 0.13, like the other bolt releases). They replace the synth `reload_mag_out` / `reload_mag_in` / `reload_bolt` on the Ultramag (`WEAPONS.ultramag.reloadFoley` in `src/weapons/data.ts`), timed to its clip (`viewmodels/models/ultramag.ts`): from empty (1.3 s) release 0.02, out 0.05 (the mag starts down at 0.05), insert 0.34, click-in 0.45 (its loud part, 50 to 90 ms in, lands on the seat at 0.505), slide drop 0.80 (its click on the slide stop, its slam as the slide runs home by 0.91). A tactical reload (round chambered, scale 0.78) plays release 0.025, out 0.06, insert 0.43, click-in 0.57 (seat at 0.64) and no slide drop. Akimbo and the riot shield play the same cues over their own reload time; other players hear the full list through the Watcher like every gun's reload foley. Test: `src/weapons/ultramagReload.test.ts`.
 
+**Harrow 2.0's sounds** (2026-12-03, the owner's seven files, 44.1 kHz stereo MP3; each averaged to mono, the lead-in cut to 1 ms before
+the first sound (50 to 77 ms), a cosine fade at the end, peaks to -1.2 dB, 160 kbit/s in `sfx/guns/`). `harrow2_shot` (`harrow2Shot.mp3`,
+1.46 s, loudness 0.327, -19.7 LUFS) replaces `harrow_shot` on the Harrow at the old one's 0.33 on the `gun` ladder (`send` 0.2); the short
+barrel's concussive shot is the same id at pitch 1.09, volume 1.15. `harrow2_suppressed_shot` (`harrow2SuppressedShot.mp3`, 0.97 s, loudness
+0.373, -18.2 LUFS: the owner's file was clipped hotter than the bare one, +0.8 against +0.4 dBFS) replaces the borrowed `awl50_suppressed_shot`
+on the suppressor (`harrowCan`, with or without the short barrel) at 0.195 (`send` 0.08): 4.6 dB under the bare shot on the loudest-50 ms
+meter and 4.2 LU integrated (-23.8 against -19.6 LUFS as played; peaks -6.9 and -1.4 dBFS before the mix). The other cans sit 2.4 dB (pump)
+to 3.9 dB (Ultramag) under their bare shots on the same ladder (SMG 3.4, Gimlet 3.7, Awl 3.6, .50 Awl 3.2). The reload, all on `foley`:
+`harrow2_bolt_open` (cocking handle pulled back, 0.18 s, loudness 0.248, 0.125), `harrow2_bolt_lock` (flicked up into the notch, 0.27 s,
+0.175, 0.125), `harrow2_mag_out` (0.57 s, 0.242, 0.125), `harrow2_mag_in` (0.34 s, 0.209, 0.125) and `harrow2_bolt_slap` (handle slapped
+down, bolt home, 0.55 s, 0.228, 0.13 like the bolt releases). Cues (`WEAPONS.harrow` in `weapons/data.ts`, fractions of the reload) put each
+file's loudest part on its motion in `viewmodels/models/harrow.ts`: from empty (1.35 s) open 0.066 (its slam 100 ms in lands as the handle
+hits the back at 0.14), lock 0.136 (60 ms in, into the notch at 0.18), mag out 0.224 (its release click 35 ms in on the mag starting down
+at 0.25), mag in 0.586 (70 ms in, on the seat at 0.638), slap 0.774 (60 ms in, on the slap at 0.818). Tactical (scale 0.78, 1.053 s):
+mag out 0.047 (click on 0.08), mag in 0.529 (seat at 0.595). Other players hear the same cues scaled to the shooter's reload
+(`watch.ts`). `harrow_shot`, `harrow_mag_out`, `harrow_mag_in` and `harrow_rack_bolt` stay in the catalog; the Shear still reloads with the
+last three. Test: `src/weapons/harrow2.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's

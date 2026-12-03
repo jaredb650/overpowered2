@@ -519,6 +519,7 @@ const SLOT_ANGLES: Readonly<Record<string, GunPose>> = {
   trigger: { yaw: -0.34, pitch: 0.14 },
   grip: { yaw: -0.34, pitch: 0.14 },
   hammer: { yaw: -0.34, pitch: 0.14 },
+  stock: { yaw: -0.34, pitch: 0.14 },
   ammo: { yaw: -0.12, pitch: 0.18 },
   ball: { yaw: -0.12, pitch: 0.18 },
   motor: { yaw: 0.30, pitch: 0.22 },

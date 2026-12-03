@@ -1,7 +1,7 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
-import { CavitationTuning, cavityEnvelope, type CavityHold } from '../gore/cavitation';
+import { CavitationTuning, cavityEnvelope, headRingRadius, type CavityHold } from '../gore/cavitation';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
@@ -789,7 +789,16 @@ export class Character implements CharacterInstance {
   /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
   private readonly cavAt = new Float64Array(CAV_PULSES);
   private readonly cavHeight = new Float32Array(CAV_PULSES);
+  /** Each pulse slot's slowness: 1 for a body's swell, `CavitationTuning.headSlow` for a head swelling to burst. */
+  private readonly cavSlow = new Float32Array(CAV_PULSES).fill(1);
   private cavLive = 0;
+  /**
+   * The torn ring on a head swelling to burst (`tearHead`): the opening it grows, on the world clock from `ringAt`, while
+   * `ringHead` (the head's hit radius) is over 0.
+   */
+  private readonly ringSpec = newOpenSpec();
+  private ringAt = 0;
+  private ringHead = 0;
 
   constructor(readonly a: ArchetypeData) {
     this.archetype = a.id;
@@ -879,7 +888,7 @@ export class Character implements CharacterInstance {
     skel.update = () => {
       // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
       // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
-      if (this.cavLive > 0) this.stepCavity();
+      if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
       const sum = poseSum(bones);
       if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
       this.skeletonDirty = false;
@@ -991,7 +1000,7 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none'): boolean {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
@@ -1007,13 +1016,14 @@ export class Character implements CharacterInstance {
     for (let i = 0; i < CAV_PULSES; i++) {
       const h = this.cavHeight[i]!;
       if (h <= 0) { slot = i; break; }
-      const t = now - this.cavAt[i]!;
+      const t = (now - this.cavAt[i]!) / this.cavSlow[i]!;
       const strength = t < CavitationTuning.rise ? h : h * Math.abs(cavityEnvelope(t));
       if (strength < weakest) { weakest = strength; slot = i; }
     }
     if (this.cavHeight[slot]! <= 0) this.cavLive++;
     this.cavAt[slot] = this.a.time.elapsed;
     this.cavHeight[slot] = height;
+    this.cavSlow[slot] = Math.max(1e-3, slow);
     const o = this.extras + (EXTRA_CAV + slot * CAV_TEXELS) * 4;
     const d = this.data;
     d[o] = v.x; d[o + 1] = v.y; d[o + 2] = v.z; d[o + 3] = 0;
@@ -1032,16 +1042,45 @@ export class Character implements CharacterInstance {
   }
 
   /**
+   * Opens the torn ring on a head swelling to burst (gore/index.ts `swellHead`; gore/cavitation.ts `headRingRadius`): a
+   * patch of skin torn away round `worldPoint` (where the round went in, on the shooter's side) whose ragged, bloody rim
+   * grows from the hit to the burst, drawn by the skin's own opening (anatomy/open.ts) with the meat showing through it.
+   * `headRadius` is the head's hit radius. False if this body cannot open (a machine, `?underskin=0`). Each screen does
+   * its own from the same hit: nothing is sent.
+   */
+  tearHead(boneIndex: number, worldPoint: THREE.Vector3, headRadius: number): boolean {
+    if (headRadius <= 0 || this.lod >= FAR_LOD) return false;
+    if (!this.openPatch(boneIndex, worldPoint, headRingRadius(0, headRadius), CavitationTuning.ringDepth)) return false;
+    // `openSpec` holds what was just placed (bind space): grown in place each frame, it joins the same patch.
+    Object.assign(this.ringSpec, openSpec);
+    this.ringAt = this.a.time.elapsed;
+    this.ringHead = headRadius;
+    return true;
+  }
+
+  /** The torn ring's radius now: its patch grows to it, and once at full size it stops being stepped. */
+  private stepRing(now: number): void {
+    const t = now - this.ringAt;
+    const r = headRingRadius(t, this.ringHead);
+    if (r > this.ringSpec.radius + 1e-4) {
+      this.ringSpec.radius = r;
+      this.opens.add(this.ringSpec);
+    }
+    if (t >= CavitationTuning.headBeat) this.ringHead = 0;
+  }
+
+  /**
    * Each live swell's height now, on the world clock, from the skeleton's once-a-frame update (so only while the body is
    * drawn). A slot past its life is freed.
    */
   private stepCavity(): void {
     const now = this.a.time.elapsed;
     const d = this.data;
+    if (this.ringHead > 0) this.stepRing(now);
     for (let i = 0; i < CAV_PULSES; i++) {
       const h = this.cavHeight[i]!;
       if (h <= 0) continue;
-      const t = now - this.cavAt[i]!;
+      const t = (now - this.cavAt[i]!) / this.cavSlow[i]!;
       const o = this.extras + (EXTRA_CAV + i * CAV_TEXELS) * 4 + 3;
       if (t >= CavitationTuning.life) {
         this.cavHeight[i] = 0;
@@ -1918,7 +1957,9 @@ export class Character implements CharacterInstance {
     this.a.bloodPool?.release(this);
     this.data.fill(0, this.extras, this.extras + EXTRA_ALL * 4);
     this.cavHeight.fill(0);
+    this.cavSlow.fill(1);
     this.cavLive = 0;
+    this.ringHead = 0;
     this.data[this.extras + EXTRA_INFO * 4 + 1] = Math.random() * 64;
     this.kitCharred = false;
     this.restoreHeadgear();

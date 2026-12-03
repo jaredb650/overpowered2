@@ -68,6 +68,12 @@ revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sound
 `ultramag_mag_release.mp3`, `ultramag_mag_out.mp3`, `ultramag_mag_insert.mp3`, `ultramag_mag_in.mp3` and `ultramag_slide_drop.mp3` (the Ultramag's
 reload: magazine release button, magazine out, magazine going in, magazine clicking home, slide drop; 2026-12-01) in
 `public/audio/sfx/guns` are the owner's own recordings too, trimmed, mixed down to mono, normalised and encoded to 44.1 kHz MP3.
+`harrow2_shot.mp3`, `harrow2_suppressed_shot.mp3`, `harrow2_bolt_open.mp3`, `harrow2_bolt_lock.mp3`, `harrow2_mag_out.mp3`,
+`harrow2_mag_in.mp3` and `harrow2_bolt_slap.mp3` (Harrow 2.0: its shot, its shot through the suppressor, and its reload: cocking handle
+pulled back, flicked up into the notch, magazine out, magazine in, handle slapped down; 2026-12-03, the owner's `harrow2Shot.mp3`,
+`harrow2SuppressedShot.mp3`, `harrow2OpenBolt.mp3`, `harrow2CockingNotchLockOpen.mp3`, `harrow2RemoveMag.mp3`, `harrow2InsertMag.mp3`,
+`harrow2HKSlap.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono, normalised and encoded to
+44.1 kHz MP3.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,

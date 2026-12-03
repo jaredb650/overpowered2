@@ -576,6 +576,22 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 500, wave: 3,
     lore: 'A slotted muzzle brake for the Harrow, venting sideways so the rifle recovers five percent sooner. Stacks with the short barrel; please keep colleagues out of the side lanes.',
   },
+  harrowLong: {
+    price: 950, wave: 5,
+    lore: 'An elongated marksman barrel and sage-green slotted shroud for the Harrow. Cycles a hair slower, hits twenty percent harder, punches deeper through walls, and with AP or API fitted treats body armour as a rounding error.',
+  },
+  harrowCan: {
+    price: 600, wave: 4,
+    lore: 'A heavy blued suppressor with an octagonal collar for the Harrow, or an integral shroud over the short barrel. Keeps a battle rifle discreet enough that the next room only hears the bodies drop.',
+  },
+  harrowStock: {
+    price: 400, wave: 3,
+    lore: 'A lightweight steel folding stock in place of the walnut furniture. Comes up out of the holster and onto the eye faster; the shoulder absorbs the difference in opinion.',
+  },
+  harrowBolt: {
+    price: 900, wave: 6,
+    lore: 'A lightened, polished bolt carrier and tuned buffer for the Harrow, raising its cyclic rate fifteen percent. Stacks with the short barrel and the muzzle brake; Procurement advises billing ammunition by the pallet.',
+  },
   harrowMag: {
     price: 450, wave: 3,
     lore: 'Forty rounds in a long curved Harrow magazine where there were twenty-four. Sixteen more opinions on whatever cover the target chose.',

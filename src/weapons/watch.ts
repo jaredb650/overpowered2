@@ -20,7 +20,7 @@ import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, Weap
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInCone } from '../core/math';
 import type { Combat } from './Combat';
-import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, type SoundLayer, type WeaponDef } from './data';
+import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
 import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
@@ -218,7 +218,12 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   ultramagTrigger: { look: 'rate', sees: 'the faster rate only' },
   ultramagHyper: { look: 'round', sees: 'the thunderous Hyper Mag report, a small fire ring off the muzzle, the cannon casing, and the Heat Slug with its wavy heat-haze wake and faint pressure rings' },
   gimletShort: { look: 'rate', sees: 'the faster rate only' },
-  harrowShort: { look: 'rate', sees: 'the faster rate only' }, harrowBrake: { look: 'rate', sees: 'the faster rate only' },
+  harrowShort: { look: 'report', sees: 'the faster rate and, without a suppressor, the larger concussive muzzle blast with side flash' },
+  harrowLong: { look: 'round', sees: 'the longer bright scout tracer through more cover at a slightly slower cadence' },
+  harrowCan: { look: 'report', sees: 'the deep suppressed report and the small dim flash' },
+  harrowStock: { look: 'none', sees: 'faster draw and aim for the shooter: nothing a watcher sees' },
+  harrowBolt: { look: 'rate', sees: 'the faster tuned-bolt cyclic rate, stacking with the short barrel and brake' },
+  harrowBrake: { look: 'rate', sees: 'the faster rate only' },
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },
   mglTrigger: { look: 'rate', sees: 'the faster rate only' },
   awlBolt: { look: 'rate', sees: 'the faster bolt only' },
@@ -301,10 +306,9 @@ export interface Shooter extends LanceHolder {
 
 /**
  * What a friend is doing with their gun besides firing it, as their pose says 20 times a second (net/pose.ts `flags`):
- * reloading, injecting a stim, the rocket's laser sight up, a Lance charge under way and in which mode.
+ * injecting a stim, the rocket's laser sight up, a Lance charge under way and in which mode.
  */
 export interface Doing {
-  reload: boolean;
   stim: boolean;
   laser: boolean;
   charge: boolean;
@@ -371,7 +375,7 @@ export class Watcher {
   private bellows: Bellows | null = null;
   private harpoon: Harpoon | null = null;
   /** What their pose last said they were doing, to tell a start from more of the same. */
-  private readonly was: Doing = { reload: false, stim: false, laser: false, charge: false, ball: false };
+  private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
   torch: THREE.SpotLight | null = null;
   /** A hand-cycled gun's shell, still in the chamber: seconds until the pump throws it, and its kind. */
@@ -736,22 +740,28 @@ export class Watcher {
   // What their pose says they are doing
   // -------------------------------------------------------------------------------------------
 
+  /** A reload from the shooter, using the fitted row and the actual duration of their animation. */
+  reload(weapon: WeaponId, duration: number, fromEmpty: boolean, shells: number, launcher: boolean): void {
+    const row = this.rowOf(weapon);
+    const def = launcher ? (weapon === 'bodkin' ? OICW_LAUNCHER : LAUNCHER) : row;
+    const tactical = !fromEmpty ? def.tacticalReload : undefined;
+    const cues = def.shellReload && shells > 0
+      ? shellReloadPlan(def.shellReload, Math.min(shells, def.magSize), fromEmpty).cues
+      : tactical?.foley ?? def.reloadFoley;
+    WATCHED.reloads++;
+    this.shooter.muzzle(this.muzzleAt);
+    this.shooter.gesture('reload');
+    for (const [at, id] of cues) this.say(id, REPORT, 1, at * duration);
+  }
+
   /**
-   * Their pose's word on what they are doing with the gun, every frame: a reload or a stim that has just begun is a gesture
-   * and its sound; the rocket's laser is drawn while it is up (and their wired rockets steer for its dot); a Lance charge
-   * pulls its slivers and arcs into their muzzle.
+   * A stim that has just begun is a gesture and its sound; the rocket's laser is drawn while it is up (and their wired
+   * rockets steer for its dot); a Lance charge pulls its slivers and arcs into their muzzle.
    */
   doing(now: Doing, dt: number): void {
     const { fx, physics, enemies } = this.ctx;
     const s = this.shooter;
     const was = this.was;
-    if (now.reload && !was.reload) {
-      WATCHED.reloads++;
-      s.muzzle(this.muzzleAt);
-      s.gesture('reload');
-      // The gun's own reload cues, heard from them at the times its reload plays them.
-      for (const [at, id] of this.def.reloadFoley) this.say(id, REPORT, 1, Math.max(0.001, at));
-    }
     if (now.stim && !was.stim) {
       WATCHED.stims++;
       s.muzzle(this.muzzleAt);
@@ -795,7 +805,6 @@ export class Watcher {
       this.hum?.stop(0.06);
       this.hum = null;
     }
-    was.reload = now.reload;
     was.stim = now.stim;
     was.laser = now.laser;
     was.charge = now.charge;
@@ -849,7 +858,7 @@ export class Watcher {
     this.bladeHum?.stop(0.15);
     this.bladeHum = null;
     const was = this.was;
-    was.reload = was.stim = was.laser = was.charge = was.ball = false;
+    was.stim = was.laser = was.charge = was.ball = false;
   }
 
   /** True while their weapon light is lit, their Kiln pours, and their laser is up: for tests and the proofs. */
