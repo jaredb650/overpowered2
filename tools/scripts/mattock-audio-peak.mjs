@@ -4,6 +4,7 @@
 //   node tools/shot.mjs --port 5281 --url "/?sandbox=audio&mode=idle" --script tools/scripts/mattock-audio-peak.mjs --wait 500 \
 //     --timeout 200 --out tools/out/mattock/audio-peak.png
 const IDS = (process.env.AP_IDS ?? 'pump_shotgun_shot,auto_shotgun_shot,dbshotgun_shot,billhook_shot,pump_shotgun_suppressed_shot,ultramag_hyper_shot,mattock_shot').split(',');
+// An id may be a stack of layers, `a@vol@pitch+b@vol@pitch`, as a row's `sounds` play (the Mattock's brake).
 // AP_VOL=1.5 plays each that much louder, to see what more level buys through the limiter.
 const VOL = Number(process.env.AP_VOL ?? 1);
 
@@ -34,7 +35,11 @@ export default async function audioPeak(page, h) {
       let rms = 0;
       // And over 400 ms (short-term loudness, what the ear integrates): mean square of the polls in any 400 ms span.
       const polls = [];
-      engine.play(sound, { volume: vol });
+      // A stack is several layers at once, `id@volume@pitch` joined by '+' (the brake's report: the shot and its crack).
+      for (const layer of sound.split('+')) {
+        const [lid, lv, lp] = layer.split('@');
+        engine.play(lid, { volume: vol * Number(lv ?? 1), pitch: Number(lp ?? 1) });
+      }
       const end = performance.now() + 1500;
       while (performance.now() < end) {
         reduction = Math.min(reduction, mixer.filters.gainReduction);

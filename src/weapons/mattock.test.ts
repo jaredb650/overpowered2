@@ -226,14 +226,17 @@ describe('the shake', () => {
     expect(fit('mattockLong', 'mattockBrake').muzzle).toBe('mattockBrake');
   });
 
-  it('is the loudest shotgun on the ladder, clearly: 3 dB over the pump, Deuce and Billhook', () => {
-    // As heard: the catalog's volume times the file's measured loudness (analyze.ts `loudness`), as `shot()` levels guns.
+  it('sits level with the pump on the ladder, never under it (owner: "almost too loud" at 0.72; the crunch carries it)', () => {
+    // The catalog's volume times the file's measured loudness (analyze.ts `loudness`), as `shot()` levels guns. Through the real
+    // mixer (tools/scripts/mattock-audio-peak.mjs, 400 ms after the limiter) 0.42 is -7.5 dB against the pump's -7.7 to -7.9.
     const level = (id: string, loud: number) => lookup(id)!.volume * loud;
-    const mattock = level('mattock_shot', 0.4755);
-    for (const [id, loud] of [['pump_shotgun_shot', 0.3], ['auto_shotgun_shot', 0.259], ['dbshotgun_shot', 0.342], ['billhook_shot', 0.376]] as const) {
-      expect(20 * Math.log10(mattock / level(id, loud)), id).toBeGreaterThanOrEqual(2.9);
-    }
-    expect(mattock).toBeGreaterThan(level('ultramag_hyper_shot', 0.3695));
+    const db = 20 * Math.log10(level('mattock_shot', 0.4755) / level('pump_shotgun_shot', 0.3));
+    expect(db).toBeGreaterThanOrEqual(0);
+    expect(db).toBeLessThan(1);
+    // The brake's crack scales with it.
+    const crack = fit('mattockBrake').sounds[1]!;
+    expect(crack.id).toBe('billhook_shot');
+    expect(crack.volume).toBeCloseTo(0.26, 6);
   });
 });
 

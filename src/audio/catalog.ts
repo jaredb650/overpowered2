@@ -769,10 +769,11 @@ const gunShots: SoundDef[] = [
   // The Billhook SPAS-12 (owner, 2026-11-23): heavy semi-auto 12-gauge boom right beside the pump shotgun.
   shot('billhook_shot', 'guns/billhook_shot.mp3', 'gun', 0.41, 0.376, { send: 0.2 }),
   // The Mattock (owner, 2026-12-02; docs/proposals/mattock.md): the owner's KS-23 recordings. The shot (`ks23ImprovedShot.wav`)
-  // is the loudest gun on the ladder by the owner's word: 0.58 heard, 3 dB over the pump, Deuce and Billhook (0.41) and 2 dB
-  // over the Hyper Mag (0.46); it ducks the music harder. The rack strokes sit a fifth over the pump's as heard (its `pump_rack_*` play at 0.24, SAMPLE_TRIM included, on
-  // files of 0.337 and 0.326: 0.081 and 0.078 heard), and the shell a step over the pump's shell (0.115). `loud` is each file's measured loudness (analyze.ts `loudness`).
-  shot('mattock_shot', 'guns/mattock_shot.mp3', 'gunHeavy', 0.72, 0.4755, { send: 0.3, duck: [0.3, 0.45] }),
+  // is saturated a little so its body is as dense as the pump's; at 0.42 it is heard level with the pump through the mixer
+  // (owner: 0.72 was "almost too loud"; the crunch carries it). It ducks the music harder. The rack strokes sit a fifth over
+  // the pump's as heard (its `pump_rack_*` play at 0.24, SAMPLE_TRIM included, on files of 0.337 and 0.326: 0.081 and 0.078
+  // heard), and the shell a step over the pump's shell (0.115). `loud` is each file's measured loudness (analyze.ts `loudness`).
+  shot('mattock_shot', 'guns/mattock_shot.mp3', 'gunHeavy', 0.42, 0.4755, { send: 0.3, duck: [0.3, 0.45] }),
   shot('mattock_rack_back', 'guns/mattock_rack_back.mp3', 'foley', 0.097, 0.2428),
   shot('mattock_rack_forward', 'guns/mattock_rack_forward.mp3', 'foley', 0.094, 0.2486),
   shot('mattock_shell_in', 'guns/mattock_shell_in.mp3', 'foley', 0.125, 0.1768, { pitchJitter: 0.04 }),

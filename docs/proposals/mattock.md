@@ -179,3 +179,9 @@ and dazes through the host).
   25 m **0** (0). A Brute at 3 m now dies and is thrown 7.8 m (it lived, thrown 5.8). Distance grows with the square of speed,
   so +35 to 40% speed is the +37 to 87% here.
 - **Not changed:** the PvP pickup row (still 8 pellets there), slugs and rubber bullets (one round), the cone, any other shotgun.
+
+**Round 5 (owner, 2026-12-02: "almost too loud, but it's good"; the crunch is what made it strong).** The saturated file stays; only
+its level comes down, 0.72 to **0.42** on the ladder, and the brake's crack layer with it (`billhook_shot` 0.45 to **0.26**). Heard
+through the real mixer (400 ms after the limiter): the Mattock **-7.5 dB**, the pump -7.7 to -7.9, the Mattock with the brake
+-8.0 (level with the pump within the measure's 0.2 dB run-to-run spread), the Hyper Mag -8.6. The other shotguns and the limiter are
+untouched.

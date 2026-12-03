@@ -458,9 +458,9 @@ peak at -0.3 dB (0 clipped), 160 kbit/s, measured loudness 0.376, on the `gun` m
 section 5 and 7): `mattock_shot` (round 4, the owner's `ks23ImprovedShot.wav`: a real 44.1 kHz stereo WAV, 1.51 s, peaking at 0 dB;
 averaged to mono, 4 ms lead-in cut, faded 1.146 to 1.416 s over its hard cut at 1.43 s, then a tanh soft-clip with 8 dB of drive
 and back to a -1.3 dB peak so its noise-like body (crest 7.6 dB) is as dense as the pump's (4.1 dB) and is not ducked by the master
-limiter; measured loudness 0.476, on the `gunHeavy` mix at 0.72, the loudest gun on the ladder by the owner's word, `send` 0.3,
-`duck` 0.3/0.45; heard over 400 ms through the real mixer at -6.4 dB against the pump's -7.8, the Hyper Mag's -8.7 and the
-Billhook's -10.2, `tools/scripts/mattock-audio-peak.mjs`), `mattock_rack_back` (`ks23OpenBreech.wav`: the forend hauled back, 0.334 s, loudest
+limiter; measured loudness 0.476, on the `gunHeavy` mix at 0.42 (it was 0.72, "almost too loud": the crunch carries it), `send` 0.3,
+`duck` 0.3/0.45; heard over 400 ms through the real mixer at -7.5 dB against the pump's -7.7 to -7.9 and the Hyper Mag's -8.6,
+with the brake's crack layer (0.26) -8.0, `tools/scripts/mattock-audio-peak.mjs`), `mattock_rack_back` (`ks23OpenBreech.wav`: the forend hauled back, 0.334 s, loudest
 76 ms in, loudness 0.243, `foley` at 0.097, a fifth over the pump's rack as heard), `mattock_rack_forward` (`ks23CloseBreech.mp3`,
 a WAV inside: the forend slammed home, 12 ms lead-in cut, cut to 0.45 s from 0.87 with a fade from 0.30 s, loudest 81 ms in,
 loudness 0.249, `foley` at 0.094) and `mattock_shell_in` (`ks23InsertShell.wav`: a shell thumbed into the tube, 30 ms lead-in cut,

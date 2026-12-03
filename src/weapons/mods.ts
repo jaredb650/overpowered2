@@ -604,7 +604,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({
       kick: d.kick * MATTOCK_BRAKE.kick, shake: d.shake * MATTOCK_BRAKE.shake, fovPunch: d.fovPunch * MATTOCK_BRAKE.fovPunch,
       recoil: d.recoil * MATTOCK_BRAKE.recoil,
-      sounds: [...d.sounds, { id: 'billhook_shot', volume: 0.45, pitch: 1.25, pitchJitter: 0.04 }],
+      // The crack scaled with the shot (owner, 2026-12-02: the shot down to 0.42): heard level with the pump through the mixer.
+      sounds: [...d.sounds, { id: 'billhook_shot', volume: 0.26, pitch: 1.25, pitchJitter: 0.04 }],
     }),
   },
   // The pump at MATTOCK_GREASE: 0.95 s to 0.7 s between shots, the rack sounds and the forend with it. Still one shot a pull.
