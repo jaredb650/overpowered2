@@ -210,5 +210,8 @@ wave/round lock the Crucible and Endless Humans shop shows: weapons, weapon mods
 upgrades, brain chips, and the Streak, Hardware and brain chip slots. It sets `CrucibleShop.wavesUnlocked` (`setWavesUnlocked`),
 which `lockOf` in `src/contracts/shop/rules.ts` and the slot strip in `src/ui/screens/procurement.ts` read; a new run puts the locks
 back (`reset`). Only the wave check goes: prices still cost credits, a mod still needs its gun, same-slot mods exclude each other,
-and slots still open in order. Tested in `src/contracts/shop/shop.test.ts` ("cheat actions"). Co-op: the shop and its locks are
+and slots still open in order. Tested in `src/contracts/shop/shop.test.ts` ("cheat actions"). Outpost Defense: the button reaches the Infirmary's
+implants and slots too (`Defense.wavesUnlocked`, read by `implants()` in `src/contracts/defense/economy.ts`; the Lab goes through
+`contracts.wallet`, which is the Defense or the Crucible shop; a new Defense run clears it); Defense's other rules are untouched.
+Co-op: the shop and its locks are
 local to each player's own game (the cheat button works the same for a guest as for the host).

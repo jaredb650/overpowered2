@@ -28,7 +28,7 @@ declare module '../../core/gameplay' {
     /** The Crucible's shop. Null on any other page. */
     readonly shop?: CrucibleShop | null;
     /** Where credits go on this page (a prisoner's bounty among them): Outpost Defense's or the Crucible's, null without any. */
-    readonly wallet?: { earn(amount: number): void } | null;
+    readonly wallet?: { earn(amount: number): void; wavesUnlocked: boolean; setWavesUnlocked(on: boolean): void } | null;
   }
 }
 

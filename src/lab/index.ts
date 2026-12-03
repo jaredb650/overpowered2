@@ -161,8 +161,8 @@ export class Lab {
       this.changed();
       ctx.player.modifiers.invulnerable = false;
       ctx.weapons.modifiers.bottomlessMag = false;
-      if (ctx.contracts?.shop?.wavesUnlocked) {
-        ctx.contracts.shop.setWavesUnlocked(false);
+      if (ctx.contracts?.wallet?.wavesUnlocked) {
+        ctx.contracts.wallet.setWavesUnlocked(false);
         this.panel.syncShop(false);
         ctx.events.emit('shop:refresh', {});
       }
@@ -202,9 +202,9 @@ export class Lab {
     this.ctx.events?.emit('shop:refresh', {});
   }
 
-  /** Lifts every wave lock in the shop and refreshes any open shop menu. */
+  /** Lifts every wave lock in the shop (the Defense Infirmary too) and refreshes any open shop menu. */
   unlockShopWaves(): void {
-    const shop = this.ctx.contracts?.shop;
+    const shop = this.ctx.contracts?.wallet;
     if (!shop) return;
     shop.setWavesUnlocked(true);
     this.panel?.syncShop(shop.wavesUnlocked);
@@ -415,7 +415,7 @@ export class Lab {
     this.panel.syncMods(this.modHands.mods, this.modHands.fitted);
     this.panel.syncImplants(this.loadout.owned, this.loadout.fitted);
     this.panel.syncChips(this.chips.owned, this.chips.fitted, this.chips.slots);
-    this.panel.syncShop(this.ctx.contracts?.shop?.wavesUnlocked ?? false);
+    this.panel.syncShop(this.ctx.contracts?.wallet?.wavesUnlocked ?? false);
     const { enemies, time } = this.ctx;
     const stats = this.game.stats();
     const world = this.paused ? 'paused' : `${time.slowmo.toFixed(2)}x`;

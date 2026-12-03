@@ -202,6 +202,8 @@ const BEACON_GLOW = new THREE.MeshBasicMaterial({ color: new THREE.Color(CARRIER
 
 export class Defense {
   credits = 0;
+  /** Cheat (Lab): the Infirmary's implants ignore their wave locks. A new run puts them back. */
+  wavesUnlocked = false;
   /** Credits earned this run, for the report and the tests. */
   earned = 0;
   readonly shops: Record<ShopId, ShopState> = { barracks: new ShopState('barracks'), armoury: new ShopState('armoury'), infirmary: new ShopState('infirmary') };
@@ -343,6 +345,7 @@ export class Defense {
 
   reset(): void {
     this.credits = this.earned = 0;
+    this.wavesUnlocked = false;
     for (const id of SHOP_ORDER) this.shops[id].restore();
     this.paint();
     this.needLoadout = true;
@@ -588,6 +591,11 @@ export class Defense {
 
   // --- Credits and the loadout -----------------------------------------------------------------
 
+  /** Cheat: lifts (or restores) the wave locks on the Infirmary's implants and slots. */
+  setWavesUnlocked(on: boolean): void {
+    this.wavesUnlocked = on;
+  }
+
   earn(amount: number): void {
     this.credits += amount;
     this.earned += amount;
@@ -654,7 +662,7 @@ export class Defense {
       implants: this.loadout && {
         owned: this.loadout.owned, fitted: this.loadout.fitted, slots: this.loadout.streakSlots,
         hardwareSlots: this.loadout.hardwareSlots, tiers: this.loadout.tiers,
-        cleared: this.inBreak ? this.waves.wave : this.waves.wave - 1,
+        cleared: this.inBreak ? this.waves.wave : this.waves.wave - 1, wavesUnlocked: this.wavesUnlocked,
       },
     };
   }
