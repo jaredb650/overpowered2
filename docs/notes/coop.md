@@ -1223,7 +1223,8 @@ rest), draws them and passes them on with the sender's slot.
 | `fire` | Every pull, swing, Lance shot; a held Kiln every 120 ms; the Bellows' shockwave and throw, and its carry every 120 ms | `weapon`, `origin` (mm), `dir` (1e-4), and only when needed: `k` kind (`rail`, `beam`, `ball`, `giant`, `hose`, `swing`, `punt`, `grab`), `u` and `d` for a `grab` (the living enemy carried, and how far out), `f` flags (left hand, second load, barrel; or heavy, energy for a swing), `n` rounds, `c` cone and `s` seed for a scatter, `snd` and `p` for a swing | 80 to 110 |
 | `round` | A gun's round or a thrown grenade leaves (`Combat.spawnProjectile`) | `k` kind, `src`, `o`, `v`, and when set: gravity, life, fuse, trail, size, tint, explodes, wired, flak, the target's uid, the missile's five flight numbers, a helix salvo's six | 90 to 190 |
 | `loop` | The beam ends, the giant ball goes off (`at`, `n`), the Kiln stops, or the sender's own explosive round `i` went off at `at` (`k: 'proj'`) | `k` | 30 to 70 |
-| `held` | The gun in hand or its fitted mods change (looked at every 0.4 s); the host repeats everyone's to a guest who arrives later | `weapon`, `mods` | 40 to 90 |
+| `held` | At a weapon switch, on a periodic kit check, and before firing or reloading if the fitted kit changed. It shares the shot's ordered lane. The host repeats everyone's to a guest who arrives later | `weapon`, `mods` | 40 to 90 |
+| `reload` | When a reload starts. The watcher plays the gesture and uses the fitted gun's cues, timed as fractions of the actual duration | `weapon`, `d` (seconds), `e` (1 for empty, 0 for tactical), optional `n` (shell count) or `l` (attached launcher) | ~50 |
 | `mfx` | A swing draws in the air: a slash, a ring, dash streaks, a cleave's slam, a sound heard from the swinger | world-space vectors and two numbers | 60 to 110 |
 
 **Pellets come from a seed.** In co-op a scatter gun draws its spread from `SeededRandom` (`src/core/math.ts`) seeded per pull, and
@@ -1268,11 +1269,10 @@ pose (eye and aim, already 20 a second on the unreliable lane) aims them, and a 
 after its one second, the stream 0.45 s after the last `fire` that says it is still on. So a lost or late event can never leave one
 stuck on.
 
-**What a player is doing between shots rides in the pose** as one byte (`Pose.flags`, `DOING` in `src/net/pose.ts`, format version
-2, 41-byte header): reloading, injecting a stim, the rocket's laser sight up, a Lance charge under way and its mode. States, not
-events, so a lost pose costs nothing. The watcher turns a rising bit into a gesture and its sounds (a reload plays the gun's own
-`reloadFoley` cues from the friend), draws the laser while its bit is up and steers that friend's wired rockets for its dot, and
-pulls a charge's slivers into their muzzle with the hum.
+**Between shots**, a reload has its own ordered message with the shooter's duration and empty or tactical variant. The
+watcher schedules each cue at its fraction of that duration. Stims, the rocket's laser sight and a Lance charge and its mode
+ride in the pose (`Pose.flags`, `DOING` in `src/net/pose.ts`). The watcher plays the stim gesture and sounds, draws the laser
+and steers that friend's wired rockets for its dot, and pulls a charge's slivers into their muzzle with the hum.
 
 **The Lance** for a watcher is the same `Lance` class with a `LanceHolder` (the friend's eye, aim and muzzle): `replay('rail' |
 'beam' | 'ball' | 'giant')`, `stop()`, `land(at, normal)`. Everything of the one who pulled the trigger is behind `self`: the cell,
@@ -1347,7 +1347,9 @@ exploding bolt; a thrown grenade; a reload; a stim. Added by fix-hits (2026-11-1
 checks, none failed): the knife, crowbar, shovel and baton; the Judge's fan, the Autoraffica's smart aim and Gun Kata (every
 locked round arrives and ends where the shooter's ended); the Quiver's painted salvo; a stake that stops in a living body (as
 many stand in the wall on a watcher's screen as on the shooter's); the rotary cannon's spin-up and run-down; a perk's tracer.
-Rounds into a corpse: `watch.test.ts`, and in the browser `tools/scripts/coop-fixtail-small.mjs` (a body on the floor of every screen; one player puts an SMG burst through the spot where it lies on the *watcher's* screen, and the watcher's own `damageCorpse` is counted: 17 rounds into it with a guest shooting and the host watching, 17 with the host shooting and a guest watching, none before the trigger).
+Harrow switch cases fire before the periodic kit check and verify the first suppressed and short-barrel shots on both
+watchers. The reload cases check the SMG's tactical cues and both Harrow variants, including a slap 1.0935 s into the empty
+reload. Rounds into a corpse: `watch.test.ts`, and in the browser `tools/scripts/coop-fixtail-small.mjs` (a body on the floor of every screen; one player puts an SMG burst through the spot where it lies on the *watcher's* screen, and the watcher's own `damageCorpse` is counted: 17 rounds into it with a guest shooting and the host watching, 17 with the host shooting and a guest watching, none before the trigger).
 
 Run on 2026-11-18 (loopback transport, three pages; the machine was overloaded by other lanes' runs, so the pages made 1 to 12
 frames a second: these runs prove what is drawn and where, not how smooth it is). Clean network: 90 of the 92 case-rounds passed

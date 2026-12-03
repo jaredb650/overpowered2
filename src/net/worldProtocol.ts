@@ -25,7 +25,7 @@ import type { GunEvent } from './world/guns';
 import type { HitEvent } from './world/hits';
 import type { PodEvent } from './world/pods';
 import type { PropEvent } from './world/props';
-import type { FireEvent, KataEvent, KitEvent, LoopEvent, MeleeFxEvent, ProjEvent } from './world/remoteFire';
+import type { FireEvent, KataEvent, KitEvent, LoopEvent, MeleeFxEvent, ProjEvent, ReloadEvent } from './world/remoteFire';
 import type { ImplantEvent } from './world/implants';
 import type { SonarEvent } from './world/sonar';
 import type { AwardEvent } from './world/credit';
@@ -86,6 +86,7 @@ export type WorldEvent =
   | LoopEvent       // world/remoteFire.ts: loop
   | ProjEvent       // world/remoteFire.ts: round
   | KitEvent        // world/remoteFire.ts: held
+  | ReloadEvent     // world/remoteFire.ts: reload
   | MeleeFxEvent    // world/remoteFire.ts: mfx
   | KataEvent       // world/remoteFire.ts: kata
   | HurtEvent       // world/targeting.ts: hurt, shove, ghost

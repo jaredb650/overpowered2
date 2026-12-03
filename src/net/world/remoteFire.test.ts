@@ -13,34 +13,41 @@ import type { WorldEvent } from '../worldProtocol';
 import type { WorldContext } from './context';
 import { PERK_TRACERS, RemoteFire, originSlack, type FireEvent, type LoopEvent, type ProjEvent } from './remoteFire';
 import { Router } from './router';
+import { Late } from './late';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const note = (over: Partial<FireNote> = {}): FireNote => ({ kind: 'gun', left: false, barrel: 0, rays: 1, cone: 0, seed: 0, alt: false, aimed: false, to: v(0, 0, 0), ...over });
 
-function side(hosting: boolean, slot: number) {
+function side(hosting: boolean, slot: number, withLate = false) {
   const listeners = new Map<string, ((payload: unknown) => void)[]>();
   const sent: WorldEvent[] = [];
   const relayed: WorldEvent[] = [];
-  const watcher = { held: false, hold: vi.fn(function (this: { held: boolean }) { this.held = true; }), fire: vi.fn(), loop: vi.fn(), launch: vi.fn(), meleeFx: vi.fn(), landed: vi.fn(), stuck: vi.fn() };
+  const watcher = { held: false, hold: vi.fn(function (this: { held: boolean }) { this.held = true; }), fire: vi.fn(), reload: vi.fn(), loop: vi.fn(), launch: vi.fn(), meleeFx: vi.fn(), landed: vi.fn(), stuck: vi.fn() };
   const root = new THREE.Group();
   const remote = { player: { slot: hosting ? 1 : 0 }, char: { root }, watcher };
-  const weapons = { current: 'smg', fitted: new Set<string>(), akimbo: false, reloading: false, charge: 0 };
+  const weapons = { current: 'smg', fitted: new Set<string>(), fittedVersion: 0, akimbo: false, charge: 0 };
   const enemy = { uid: 7, alive: true };
   const ctx = { player: { alive: true }, weapons, time: { realDt: 1 }, enemies: { alive: [enemy] } } as unknown as Ctx;
   const validator = { acceptFire: vi.fn(() => true), kata: vi.fn() };
+  let hasPose = !withLate;
   const w = {
     ctx, hosting, ready: true, router: new Router(), validator,
     session: { lobby: { me: { slot }, you: hosting ? 'host' : 'guest', players: [{ id: 'guest', slot: 1 }, { id: 'host', slot: 0, host: true }] }, remotes: new Map([[hosting ? 'guest' : 'host', remote]]) },
     listen: (type: string, handler: (payload: unknown) => void) => { listeners.set(type, [...(listeners.get(type) ?? []), handler]); },
     send: (event: WorldEvent) => { sent.push(JSON.parse(JSON.stringify(event)) as WorldEvent); },
     relay: (event: WorldEvent) => { relayed.push(event); },
-    sender: () => remote,
+    sender: () => hasPose ? remote : null,
     life: () => ({ down: false }),
   } as unknown as WorldContext;
-  const fire = new RemoteFire(w);
+  const late = withLate ? new Late(w) : undefined;
+  const fire = new RemoteFire(w, late);
+  fire.update();
+  sent.length = 0;
+  const arrive = (now = 1050) => { hasPose = true; late?.update(now); };
+  const expire = (now: number) => late?.update(now);
   const emit = <K extends keyof GameEvents>(type: K, payload: GameEvents[K]): void => { for (const h of listeners.get(type) ?? []) h(payload); };
-  const hear = (event: WorldEvent, from = hosting ? 'guest' : 'host'): void => w.router.dispatch(event, from, hosting, 1000);
-  return { fire, emit, hear, sent, relayed, watcher, remote, root, weapons, validator, enemy };
+  const hear = (event: WorldEvent, from = hosting ? 'guest' : 'host', now = 1000): void => w.router.dispatch(event, from, hosting, now);
+  return { fire, emit, hear, sent, relayed, watcher, remote, root, weapons, validator, enemy, arrive, expire };
 }
 
 describe('a shot on the wire', () => {
@@ -315,12 +322,14 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.weapons.current = 'smg';
     host.weapons.fitted.add('suppressor').add('gimletCan');
+    host.weapons.fittedVersion++;
     host.fire.update();
     host.fire.update();
     expect(host.sent).toEqual([{ t: 'held', weapon: 'smg', mods: ['suppressor'], slot: 0 }]);
     guest.hear(host.sent[0]!);
     expect(guest.watcher.hold).toHaveBeenCalledWith('smg', ['suppressor']);
     host.weapons.fitted.delete('suppressor');
+    host.weapons.fittedVersion++;
     host.fire.update();
     expect(host.sent[1]).toEqual({ t: 'held', weapon: 'smg', mods: [], slot: 0 });
     // A friend whose body is built later takes the kit they sent before it.
@@ -334,12 +343,67 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect(late.watcher.hold).toHaveBeenCalledWith('lance', []);
   });
 
+  it('keeps a guest kit ahead of the first shot through the host relay even before their first pose', () => {
+    const guest = side(false, 1), host = side(true, 0, true), other = side(false, 2);
+    other.remote.player.slot = 1;
+    const shoot = () => guest.emit('weapon:fired', {
+      weapon: 'harrow', origin: v(0, 1.6, 0), dir: v(0, 0, -1), note: note(),
+    });
+    guest.weapons.fitted.add('harrowCan');
+    guest.weapons.fittedVersion++;
+    guest.weapons.current = 'harrow';
+    guest.emit('weapon:switched', { from: 'smg', to: 'harrow' });
+    shoot();
+    guest.weapons.fitted.delete('harrowCan');
+    guest.weapons.fitted.add('harrowShort');
+    guest.weapons.fittedVersion++;
+    shoot();
+    expect(guest.sent.map(e => e.t)).toEqual(['held', 'fire', 'held', 'fire']);
+    for (const event of guest.sent) host.hear(event);
+    expect(host.relayed).toHaveLength(0);
+    host.arrive();
+    expect(host.relayed.map(e => e.t)).toEqual(['held', 'fire', 'held', 'fire']);
+    for (const event of host.relayed) other.hear(event);
+    for (const watch of [host.watcher, other.watcher]) {
+      expect(watch.hold.mock.calls).toEqual([['harrow', ['harrowCan']], ['harrow', ['harrowShort']]]);
+      expect(watch.hold.mock.invocationCallOrder[0]).toBeLessThan(watch.fire.mock.invocationCallOrder[0]!);
+      expect(watch.fire.mock.invocationCallOrder[0]).toBeLessThan(watch.hold.mock.invocationCallOrder[1]!);
+      expect(watch.hold.mock.invocationCallOrder[1]).toBeLessThan(watch.fire.mock.invocationCallOrder[1]!);
+    }
+  });
+
+  it('keeps a kit when the first pose takes longer than the wait for a shot', () => {
+    const host = side(true, 0, true);
+    host.hear({ t: 'held', weapon: 'harrow', mods: ['harrowCan'] });
+    host.expire(3100);
+    expect(host.relayed).toEqual([{ t: 'held', weapon: 'harrow', mods: ['harrowCan'], slot: 1 }]);
+    host.arrive(3200);
+    host.hear({ t: 'fire', weapon: 'harrow', origin: [0, 1.6, 0], dir: [0, 0, -1] }, 'guest', 3210);
+    expect(host.watcher.hold).toHaveBeenCalledWith('harrow', ['harrowCan']);
+    expect(host.watcher.hold.mock.invocationCallOrder[0]).toBeLessThan(host.watcher.fire.mock.invocationCallOrder[0]!);
+  });
+
+  it('sends a reload start with its variant and duration and the host validates and relays it', () => {
+    const guest = side(false, 1), host = side(true, 0);
+    guest.weapons.current = 'harrow';
+    guest.emit('weapon:reload', { weapon: 'harrow', phase: 'start', duration: 1.053, fromEmpty: false, shells: 0, launcher: false });
+    guest.emit('weapon:reload', { weapon: 'harrow', phase: 'end' });
+    expect(guest.sent.map(e => e.t)).toEqual(['held', 'reload']);
+    const event = guest.sent[1]!;
+    expect(event).toEqual({ t: 'reload', weapon: 'harrow', d: 1.053, e: 0 });
+    for (const sent of guest.sent) host.hear(sent);
+    expect(host.relayed[1]).toEqual({ ...event, slot: 1 });
+    expect(host.watcher.reload).toHaveBeenCalledWith('harrow', 1.053, false, 0, false);
+    if (event.t !== 'reload') throw new Error('Expected reload event');
+    host.hear({ ...event, d: 999 });
+    host.hear({ ...event, l: 1 });
+    host.hear({ ...event, n: 1.5 });
+    expect(host.watcher.reload).toHaveBeenCalledOnce();
+  });
+
   it('what the player is doing rides in the pose as bits', () => {
     const host = side(true, 0);
     expect(host.fire.doing()).toBe(0);
-    host.weapons.reloading = true;
-    expect(host.fire.doing() & DOING.reload).toBe(DOING.reload);
-    host.weapons.reloading = false;
     host.emit('stim:inject', {});
     expect(host.fire.doing() & DOING.stim).toBe(DOING.stim);
     host.weapons.current = 'lance';

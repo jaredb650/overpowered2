@@ -377,7 +377,7 @@ describe('Wishlist Lane F — Co-op teammate shield blocking geometry', () => {
 
 describe('Wishlist Lane F — HUD telemetry & co-op DOING bit integration', () => {
   it('assigns a dedicated non-overlapping DOING.shield wire bit', () => {
-    const others = DOING.reload | DOING.stim | DOING.laser | DOING.charge | DOING.ball;
+    const others = DOING.stim | DOING.laser | DOING.charge | DOING.ball;
     expect(DOING.shield).toBeGreaterThan(0);
     expect(DOING.shield & others).toBe(0);
   });

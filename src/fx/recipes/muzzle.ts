@@ -299,7 +299,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     const sl = Math.hypot(nx, nz);
     const sx = sl > 1e-4 ? -nz / sl : 1;
     const sz = sl > 1e-4 ? nx / sl : 0;
-    for (const side of [-1, 1]) {
+    for (let side = -1; side <= 1; side += 2) {
       const ox = sx * side, oz = sz * side;
       layer.petal(
         px + ox * 0.02 * scale, py, pz + oz * 0.02 * scale, ox + nx * 0.35, ny * 0.35 + 0.06, oz + nz * 0.35,

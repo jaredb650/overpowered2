@@ -295,6 +295,8 @@ export interface WeaponSystem extends GameSystem {
   readonly paint?: PaintView;
   /** Weapon mods fitted now (src/weapons/mods.ts), for the viewmodels. Unset on a weapon system that has none. */
   readonly fitted?: ReadonlySet<ModId>;
+  /** Changes when the fitted kit is edited. */
+  readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
@@ -1208,7 +1210,9 @@ declare module './contracts' {
      */
     'weapon:loop': { weapon: WeaponId; kind: 'beam' | 'giant' | 'hose' | 'spin' | 'whine'; on: boolean; at: THREE.Vector3; normal: THREE.Vector3 | null };
     'weapon:switched': { from: WeaponId; to: WeaponId };
-    'weapon:reload': { weapon: WeaponId; phase: 'start' | 'end' };
+    'weapon:reload':
+      | { weapon: WeaponId; phase: 'start'; duration: number; fromEmpty: boolean; shells: number; launcher: boolean }
+      | { weapon: WeaponId; phase: 'end' };
     'weapon:empty': { weapon: WeaponId };
     'weapon:unlocked': { weapon: WeaponId };
 

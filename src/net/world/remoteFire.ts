@@ -1,5 +1,5 @@
 /**
- * A player's weapons on the other screens. Everything a gun does goes out as one of four small events, and is drawn there by
+ * A player's weapons on the other screens. A gun's actions go out as small events and are drawn there by
  * the shooter's own FX code from the friend's body (weapons/watch.ts, the remote FX table):
  *
  * - `fire`: one pull. The weapon, the eye and the way the round went, and (when it is not one plain round) its kind, which
@@ -12,9 +12,9 @@
  *   crosses 20 times a second.
  * - `held`: the gun in hand and the mods fitted to it, sent when either changes, so a suppressed shot sounds suppressed there.
  * - `mfx`: something a melee swing drew in the air (a slash, a ring, dash streaks, a slam), drawn there in the same place.
+ * - `reload`: a reload starts, with the variant and duration the shooter is playing.
  *
- * What a player is doing with the gun between shots (a reload, a stim, the rocket's laser up, a Lance charge) rides in their
- * pose as bits (`doing`, pose.ts DOING), not as events.
+ * A stim, the rocket's laser up and a Lance charge ride in the player's pose as bits (`doing`, pose.ts DOING).
  *
  * A guest's go to the host, who checks them, draws them and passes them to the other guests with the sender's slot stamped.
  * Nothing drawn from these hurts anything. Gun Kata's notice is here too: it opens the host's fire-rate check for the burst.
@@ -88,8 +88,12 @@ export type ProjEvent = {
   td?: 1; bk?: 1; tw?: 1;
   ab?: number; tg?: number; tk?: 1; q?: number[]; hx?: number[]; qv?: number[];
 };
-/** The gun a player holds and the mods fitted to it, in MOD_ORDER. `on`: bit 1 the rocket's laser sight is up. */
+/** The gun a player holds and the mods fitted to it. */
 export type KitEvent = { t: 'held'; weapon: string; mods: string[]; slot?: number };
+/** Reload start: duration in seconds, empty (1) or tactical (0), and shell count or attached launcher when used. */
+export type ReloadEvent = { t: 'reload'; weapon: WeaponId; d: number; e: 0 | 1; n?: number; l?: 1; slot?: number };
+type SideEvent = LoopEvent | ProjEvent | MeleeFxEvent | ReloadEvent;
+type WeaponEvent = FireEvent | KitEvent | SideEvent;
 /** Guest to host: my Gun Kata brain chip went. Its burst outruns the gun's rate for `KATA.window` s (authority.ts `kata`). */
 export type KataEvent = { t: 'kata' };
 
@@ -100,7 +104,7 @@ const TRAILS: readonly ProjectileTrail[] = ['none', 'smoke', 'big', 'hellfire', 
  * launches and landings together ran it out, and copies went untold where they ended). `end` is a round's landing: one for
  * each launch and more, so the word that ends a copy is the last thing ever dropped.
  */
-const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60 } as const;
+const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60, reload: 10 } as const;
 /** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), by number on the wire. Add at the end only. */
 export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk'];
 /**
@@ -118,20 +122,21 @@ const unit = (n: number): number => Math.round(n * 10000) / 10000;
 const point = (v: THREE.Vector3): Vec => [mm(v.x), mm(v.y), mm(v.z)];
 const finite = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
 /** Allocation-free byte estimate for the FX stats counter (replaces hot-path JSON.stringify on every shot). */
-function wireEstimate(event: FireEvent | LoopEvent | ProjEvent | KitEvent | MeleeFxEvent): number {
+function wireEstimate(event: WeaponEvent): number {
   switch (event.t) {
     case 'fire': return 76 + (event.k ? 12 : 0) + (event.n ? 8 : 0) + (event.snd ? 16 : 0);
     case 'round': return 96 + (event.q ? 36 : 0) + (event.tk ? 6 : 0) + (event.hx ? 24 : 0) + (event.qv ? 32 : 0);
     case 'loop': return 44 + (event.at ? 24 : 0) + (event.n ? 24 : 0) + (event.vk ? 6 : 0);
     case 'mfx': return 92;
+    case 'reload': return 52;
     case 'held': return 28 + (event.mods?.length ?? 0) * 4;
   }
 }
 
 export class RemoteFire implements WorldModule {
   /** Events sent and drawn, by kind, since the world began: for the proofs and the bandwidth numbers. */
-  readonly sent = { fire: 0, round: 0, loop: 0, held: 0, mfx: 0, bytes: 0 };
-  readonly drawn = { fire: 0, round: 0, loop: 0, held: 0, mfx: 0 };
+  readonly sent = { fire: 0, round: 0, loop: 0, held: 0, mfx: 0, reload: 0, bytes: 0 };
+  readonly drawn = { fire: 0, round: 0, loop: 0, held: 0, mfx: 0, reload: 0 };
 
   private readonly rng = new SeededRandom();
   private readonly dir = new THREE.Vector3();
@@ -152,21 +157,31 @@ export class RemoteFire implements WorldModule {
   private readonly quiverRound: QuiverRound = { warhead: 0, motor: 0, mirv: 0, charge: 0, sam: false, micro: false, child: false, helix: 0, salvo: 0, salvoId: 0, share: 1 };
   private hoseAt = -Infinity;
   private nextTag = 0;
-  /** The kit last sent, as one string, and when it is next looked at. */
-  private kitSent = '';
+  /** Cache the current kit so checking it on every shot only compares the weapon and fitted version. */
+  private kitSent: KitEvent | null = null;
+  private kitVersion: number | undefined;
   private kitIn = 0;
   /** Host: each player's latest kit, by lobby id, for a guest who arrives later. */
   private readonly kits = new Map<string, KitEvent>();
   /** Each friend's latest kit by slot, kept for a body that is built after the word came. */
   private readonly held = new Map<number, KitEvent>();
   /** Host: side events each guest has sent this second, by kind (`PER_SECOND`). */
-  private readonly side = new Map<string, { second: number; round: number; end: number; loop: number; mfx: number }>();
+  private readonly side = new Map<string, { second: number } & Record<keyof typeof PER_SECOND, number>>();
   /** Host: side events left out because a guest sent more of a kind than `PER_SECOND` allows. */
   dropped = 0;
 
   /** `late` (host): keeps a guest's event for a moment when it arrives before that guest's body does. */
   constructor(private readonly w: WorldContext, private readonly late?: Late) {
+    w.listen('weapon:switched', () => this.sendKit());
     w.listen('weapon:fired', event => this.shoot(event.weapon, event.origin, event.dir, event.note ?? null));
+    w.listen('weapon:reload', event => {
+      if (event.phase !== 'start' || !w.ready || !w.ctx.player.alive) return;
+      this.sendKit();
+      this.send({
+        t: 'reload', weapon: event.weapon, d: unit(event.duration), e: event.fromEmpty ? 1 : 0,
+        ...(event.shells ? { n: event.shells } : {}), ...(event.launcher ? { l: 1 } : {}),
+      });
+    });
     w.listen('weapon:loop', event => {
       if (event.kind === 'whine') this.send(event.on ? { t: 'loop', k: 'whine', on: 1 } : { t: 'loop', k: 'whine' });
       else if (!event.on) this.send({ t: 'loop', k: event.kind, ...(event.kind === 'giant' ? { at: point(event.at), ...(event.normal ? { n: point(event.normal) } : {}) } : {}) });
@@ -187,12 +202,16 @@ export class RemoteFire implements WorldModule {
     w.router.guest('round', value => this.drawProjectile(value));
     w.router.host('mfx', (value, from, now) => this.sideIn(value, from, now));
     w.router.guest('mfx', value => this.drawMelee(value));
-    w.router.host('held', (value, from) => this.kitIn_(value, from));
+    w.router.host('reload', (value, from, now) => {
+      if (validReload(value)) this.sideIn(value, from, now);
+    });
+    w.router.guest('reload', value => this.drawReload(value));
+    w.router.host('held', (value, from, now) => this.kitIn_(value, from, now));
     w.router.guest('held', value => this.drawKit(value));
     w.router.host('kata', (_value, from, now) => { w.validator.kata(from, now); });
   }
 
-  private send(event: FireEvent | LoopEvent | ProjEvent | KitEvent | MeleeFxEvent, to?: string): void {
+  private send(event: WeaponEvent, to?: string): void {
     if (!this.w.ready) return;
     const slot = this.w.session.lobby.me?.slot;
     const out = this.w.hosting && event.slot === undefined ? { ...event, slot } : event;
@@ -252,6 +271,8 @@ export class RemoteFire implements WorldModule {
       const tracer = perk ? PERK_TRACERS.indexOf(perk) + 1 : 0;
       if (tracer > 0) event.tc = tracer;
     }
+    // Kit and shot share the ordered action lane, including the host's relay to the other guests.
+    this.sendKit();
     this.send(event);
   }
 
@@ -334,9 +355,8 @@ export class RemoteFire implements WorldModule {
     if (uid > 0) this.send(vehicle ? { t: 'loop', k: 'spot', e: uid, vk: 1 } : { t: 'loop', k: 'spot', e: uid });
   }
 
-  /** Every frame: what the local player holds is told to the others when it changes. */
   /** Guest: the gun in hand is told again (the host shows the others whatever it last heard). */
-  resay(): void { this.kitSent = ''; this.kitIn = 0; }
+  resay(): void { this.kitSent = null; this.kitIn = 0; }
 
   /** Host: a connection that is gone takes the gun it was last told to hold, and its budget, with it. */
   forgetPeer(id: string): void { this.kits.delete(id); this.side.delete(id); }
@@ -346,21 +366,22 @@ export class RemoteFire implements WorldModule {
     this.kitIn -= ctx.time.realDt;
     if (this.kitIn > 0) return;
     this.kitIn = KIT_EVERY;
-    for (const remote of this.w.session.remotes.values()) {
-      // `watcher?.`: other modules' tests stand a bare body in for a friend.
-      const watcher = remote.watcher as RemotePlayer['watcher'] | undefined;
-      const kit = !watcher || watcher.held ? undefined : this.held.get(remote.player.slot);
-      if (kit) watcher!.hold(kit.weapon, kit.mods);
-    }
-    const weapon = ctx.weapons.current;
-    const fitted = ctx.weapons.fitted;
+    for (const remote of this.w.session.remotes.values()) this.applyKit(remote);
+    this.sendKit();
+  }
+
+  private sendKit(): void {
+    if (!this.w.ready) return;
+    const { current: weapon, fitted, fittedVersion } = this.w.ctx.weapons;
+    const last = this.kitSent;
+    if (last?.weapon === weapon && this.kitVersion === fittedVersion) return;
+    this.kitVersion = fittedVersion;
     const mods: string[] = [];
     if (fitted) for (const id of fitted) if (MODS[id].weapon === weapon) mods.push(id);
     mods.sort();
-    const key = `${weapon}|${mods.join(',')}`;
-    if (key === this.kitSent) return;
-    this.kitSent = key;
+    if (last?.weapon === weapon && last.mods.length === mods.length && mods.every((id, i) => last.mods[i] === id)) return;
     const event: KitEvent = { t: 'held', weapon, mods };
+    this.kitSent = event;
     if (this.w.hosting) this.kits.set(this.w.session.lobby.you ?? 'host', { ...event, slot: this.w.session.lobby.me?.slot });
     this.send(event);
   }
@@ -389,19 +410,19 @@ export class RemoteFire implements WorldModule {
     this.w.relay(event, from);
   }
 
-  /** Host: a guest's projectile, loop end or swing effect, checked (their body is here, it is near it, not a flood), drawn and passed on. */
-  private sideIn(value: LoopEvent | ProjEvent | MeleeFxEvent, from: string, now: number): void {
+  /** Host: check, draw and relay a guest's projectile, loop end, swing effect or reload. */
+  private sideIn(value: SideEvent, from: string, now: number): void {
     if (this.late) this.late.with(from, now, value?.t ?? 'side', (remote, at) => this.sideNow(value, from, at, remote));
     else { const remote = this.w.sender(from, now); if (remote) this.sideNow(value, from, now, remote); }
   }
 
-  private sideNow(value: LoopEvent | ProjEvent | MeleeFxEvent, from: string, now: number, remote: RemotePlayer): void {
+  private sideNow(value: SideEvent, from: string, now: number, remote: RemotePlayer): void {
     if (this.w.life(from).down) return;
     const second = Math.floor(now / 1000);
     let side = this.side.get(from);
-    if (!side) this.side.set(from, side = { second, round: 0, end: 0, loop: 0, mfx: 0 });
-    if (side.second !== second) { side.second = second; side.round = side.end = side.loop = side.mfx = 0; }
-    const kind = value.t === 'round' ? 'round' : value.t === 'mfx' ? 'mfx' : value.k === 'proj' || value.k === 'pop' ? 'end' : 'loop';
+    if (!side) this.side.set(from, side = { second, round: 0, end: 0, loop: 0, mfx: 0, reload: 0 });
+    if (side.second !== second) { side.second = second; side.round = side.end = side.loop = side.mfx = side.reload = 0; }
+    const kind = value.t === 'loop' && (value.k === 'proj' || value.k === 'pop') ? 'end' : value.t;
     if (++side[kind] > PER_SECOND[kind]) { this.dropped++; return; }
     if (value.t === 'round' && (!validVec(value.o) || this.far(remote, value.o, from))) return;
     // A swing's effects are round the swinger: a flying slash's rings may be a long way off, never across the map.
@@ -418,6 +439,7 @@ export class RemoteFire implements WorldModule {
     const event = { ...value, slot: remote.player.slot };
     if (event.t === 'round') this.drawProjectile(event);
     else if (event.t === 'mfx') this.drawMelee(event);
+    else if (event.t === 'reload') this.drawReload(event);
     else this.drawLoop(event);
     this.w.relay(event, from);
   }
@@ -473,13 +495,19 @@ export class RemoteFire implements WorldModule {
     this.send({ t: 'loop', k: 'pop', slot, i: event.i }, resolved ? undefined : from);
   }
 
-  private kitIn_(value: KitEvent, from: string): void {
+  private kitIn_(value: KitEvent, from: string, now: number): void {
     const player = this.w.session.lobby.players.find(p => p.id === from);
     if (!player || !this.validKit(value)) return;
     const event: KitEvent = { t: 'held', weapon: value.weapon, mods: value.mods.slice(0, 16), slot: player.slot };
     this.kits.set(from, event);
-    this.drawKit(event);
-    this.w.relay(event, from);
+    // Keep held and fire in the same queue when the guest's first pose has not arrived yet.
+    // A kit still goes through if the pose takes too long, so the next shot can use it.
+    const apply = () => {
+      this.drawKit(event);
+      this.w.relay(event, from);
+    };
+    if (this.late) this.late.with(from, now, 'held', apply, apply);
+    else apply();
   }
 
   private validKit(value: KitEvent): boolean {
@@ -509,6 +537,7 @@ export class RemoteFire implements WorldModule {
     if (!validVec(event.origin) || !validVec(event.dir) || !Object.hasOwn(WEAPONS, event.weapon)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
+    this.applyKit(remote);
     this.drawn.fire++;
     const dir = this.dir.set(event.dir[0], event.dir[1], event.dir[2]);
     if (dir.lengthSq() < 1e-6) return;
@@ -538,6 +567,15 @@ export class RemoteFire implements WorldModule {
       note.barrel = 0;
     }
     remote.watcher.fire(event.weapon as WeaponId, this.origin.set(event.origin[0], event.origin[1], event.origin[2]), dir, note);
+  }
+
+  private drawReload(event: ReloadEvent): void {
+    if (!validReload(event)) return;
+    const remote = this.remote(event.slot);
+    if (!remote) return;
+    this.applyKit(remote);
+    this.drawn.reload++;
+    remote.watcher.reload(event.weapon, event.d, event.e === 1, event.n ?? 0, event.l === 1);
   }
 
   private drawLoop(event: LoopEvent): void {
@@ -672,12 +710,19 @@ export class RemoteFire implements WorldModule {
     const { ctx } = this.w;
     const w = ctx.weapons;
     let flags = 0;
-    if (w.reloading) flags |= DOING.reload;
     if (performance.now() < this.stimUntil) flags |= DOING.stim;
     if (ROCKET_LASER.sight && WEAPONS[w.current].laser === true) flags |= DOING.laser;
     if (w.current === 'lance' && w.charge > 0) flags |= DOING.charge | (LANCE_LOOK.ball ? DOING.ball : 0);
     if (w.shield?.active) flags |= DOING.shield;
     return flags;
+  }
+
+  private applyKit(remote: RemotePlayer): void {
+    // Other modules' tests can stand a bare body in for a friend.
+    const watcher = remote.watcher;
+    if (!watcher || watcher.held) return;
+    const kit = this.held.get(remote.player.slot);
+    if (kit) watcher.hold(kit.weapon, kit.mods);
   }
 
   private drawKit(event: KitEvent): void {
@@ -688,5 +733,12 @@ export class RemoteFire implements WorldModule {
   }
 }
 
+function validReload(event: ReloadEvent): boolean {
+  return typeof event.weapon === 'string' && Object.hasOwn(WEAPONS, event.weapon) && finite(event.d, 0.01, 10)
+    && (event.e === 0 || event.e === 1)
+    && (event.n === undefined || (finite(event.n, 1, 16) && Number.isInteger(event.n)))
+    && (event.l === undefined || (event.l === 1 && (event.weapon === 'gimlet' || event.weapon === 'bodkin')));
+}
+
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const REMOTE_FIRE_WIRE: import('../pressure').WireClasses<FireEvent | MeleeFxEvent | LoopEvent | ProjEvent | KitEvent | KataEvent> = { fire: 'cosmetic', mfx: 'cosmetic', loop: 'fact', round: 'cosmetic', held: 'fact', kata: 'fact' };
+export const REMOTE_FIRE_WIRE: import('../pressure').WireClasses<WeaponEvent | KataEvent> = { fire: 'cosmetic', mfx: 'cosmetic', loop: 'fact', round: 'cosmetic', held: 'fact', reload: 'cosmetic', kata: 'fact' };

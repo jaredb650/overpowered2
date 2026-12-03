@@ -27,10 +27,10 @@ const TAG = NET ? 'bad' : 'clean';
 const record = () => {
   const { ctx } = window.__op2;
   if (window.__fx) { window.__fx.reset(); return; }
-  const log = { fx: {}, sounds: {}, loops: {}, decals: {}, lights: 0, points: {}, flat: [], flashes: {}, tracers: {} };
+  const log = { fx: {}, sounds: {}, soundDelays: {}, loops: {}, decals: {}, lights: 0, points: {}, flat: [], flashes: {}, tracers: {} };
   const R = window.__fx = {
     log,
-    reset() { log.fx = {}; log.sounds = {}; log.loops = {}; log.decals = {}; log.lights = 0; log.points = {}; log.flat = []; log.flashes = {}; log.tracers = {}; },
+    reset() { log.fx = {}; log.sounds = {}; log.soundDelays = {}; log.loops = {}; log.decals = {}; log.lights = 0; log.points = {}; log.flat = []; log.flashes = {}; log.tracers = {}; },
   };
   const at = (name, v) => { if (v && typeof v.x === 'number') (log.points[name] ??= []).push([+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)]); };
   const fx = ctx.fx;
@@ -76,6 +76,7 @@ const record = () => {
   const audio = ctx.audio, play = audio.play, loop = audio.startLoop;
   audio.play = (id, options) => {
     log.sounds[id] = (log.sounds[id] ?? 0) + 1;
+    if (options?.delay !== undefined) (log.soundDelays[id] ??= []).push(options.delay);
     // A sound with no place is in the listener's head: a watcher must hear none of a friend's gun that way.
     if (!options?.position) log.flat.push(id);
     return play.call(audio, id, options);
@@ -113,21 +114,23 @@ const place = ([at, look]) => {
 };
 
 /** The gun in hand with these mods and no others of its own, magazines full, ready to fire. `set`: the case's own switches. */
-const arm = ([weapon, mods, set]) => {
+const arm = ([weapon, mods, set, startWith]) => {
   const { ctx, game } = window.__op2; const w = ctx.weapons;
   if (game.state !== 'playing') game.setState('playing');
   ctx.combat.projectiles.clearStickies?.();
   for (const action of ['fire', 'aim', 'reload', 'grenade', 'stim']) ctx.input.simulate(action, false);
-  w.give(weapon); w.switchTo(weapon);
+  w.give(weapon);
+  if (startWith) w.give(startWith);
+  w.switchTo(startWith ?? weapon);
   for (const id of [...w.fitted]) w.fitMod(id, false);
   for (const id of mods) { w.grantMod(id); w.fitMod(id, true); }
   w.refillMagazines();
-  w.modifiers.bottomlessMag = !set.mag;
+  w.modifiers.bottomlessMag = set.mag === undefined;
   w.altLoaded.clear();
   if (set.alt) w.altLoaded.add(weapon);
   if (weapon === 'lance' && (w.lance.mode === 'ball') !== !!set.ball) w.lance.toggle();
   if (set.grenades) w.addGrenades(4);
-  if (set.mag) w.slots[weapon].ammo.mag = set.mag;
+  if (set.mag !== undefined) w.slots[weapon].ammo.mag = set.mag;
   if (set.hurt) ctx.player.health = 40;
   window.__case = set;
 };
@@ -136,7 +139,30 @@ const arm = ([weapon, mods, set]) => {
 const ready = ([weapon, set]) => {
   const { ctx } = window.__op2; const w = ctx.weapons;
   if (set.launcher && !w.glUp) w.raiseLauncher(true);
-  return { current: w.current, drawn: w.drawLeft <= 0, sounds: w.slots[weapon].def.sounds.map(s => s.id), akimbo: w.akimbo };
+  const def = w.slots[weapon].def;
+  const tactical = set.mag > 0 ? def.tacticalReload : undefined;
+  const reloadDuration = def.reloadTime * (tactical?.scale ?? 1);
+  return {
+    current: w.current, drawn: w.drawLeft <= 0, sounds: def.sounds.map(s => s.id), akimbo: w.akimbo,
+    reloadCues: (tactical?.foley ?? def.reloadFoley).map(([at, id]) => [id, at * reloadDuration]),
+    emptyReloadCues: def.reloadFoley.map(c => c[1]),
+  };
+};
+
+// Put the switch just after a periodic kit check. Hold fire through the real draw and release on the first shot.
+const switchAndFire = weapon => {
+  const { ctx } = window.__op2;
+  const shots = ctx.coop.world.shots;
+  shots.kitIn = 0.4;
+  const off = ctx.events.on('weapon:fired', event => {
+    if (event.weapon !== weapon) return;
+    window.__fx.kitInAtShot = shots.kitIn;
+    ctx.input.simulate('fire', false);
+    off();
+  });
+  window.__fx.kitInAtShot = null;
+  ctx.weapons.switchTo(weapon);
+  ctx.input.simulate('fire', true);
 };
 
 const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
@@ -192,6 +218,22 @@ const gun = (extra = {}) => function (s, w, ok, info) {
   if (extra.casing !== false) alike(s, w, ok, { same: ['shellCasing'] });
   extra.more?.(s, w, ok, info);
 };
+const firstShot = (flash, report) => gun({
+  more(s, w, ok, info) {
+    ok(s.sent.fire === 1 && info.kitInAtShot > 0, 'exactly one shot fired before the next periodic kit check', info.kitInAtShot);
+    ok(n(w.log.flashes, flash) === 1 && sum(w.log.flashes) === 1, 'first shot has the fitted muzzle flash', w.log.flashes);
+    if (report) ok(n(w.log.sounds, report) === 1, 'first shot has the suppressed report', w.log.sounds);
+  },
+});
+
+function reload(s, w, ok, info) {
+  ok(w.watched.reloads === 1 && w.drawn.reload === 1, 'their reload is one gesture on the watcher', w.watched);
+  const delays = info.reloadCues.every(([id, at]) => w.log.soundDelays[id]?.some(d => Math.abs(d - at) < 0.001));
+  ok(delays, 'the gun’s own reload cues are scheduled at its reload times', { want: info.reloadCues, heard: w.log.soundDelays });
+  const extra = info.emptyReloadCues.filter(id => !info.reloadCues.some(cue => cue[0] === id));
+  ok(extra.every(id => n(w.log.sounds, id) === 0), 'no empty-reload sound leaks into a tactical reload', { extra, heard: w.log.sounds });
+}
+
 /** A gun whose round flies: the flash and report, and a copy of each projectile that ends where the shooter's blew up. */
 const launcher = (extra = {}) => function (s, w, ok, info) {
   ok(w.drawn.round === s.sent.round && s.sent.round > 0, `every projectile arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
@@ -335,9 +377,13 @@ const CASES = [
   { id: 'harrow-short', weapon: 'harrow', mods: ['harrowShort'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.flashes.carbineShort ?? 0) >= 1, 'concussive short-barrel flash on watcher', w.log.flashes); } }) },
   { id: 'harrow-long', weapon: 'harrow', mods: ['harrowLong'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.tracers.scoutLong ?? 0) >= 1, 'long-barrel tracer on watcher', w.log.tracers); } }) },
   { id: 'harrow-can', weapon: 'harrow', mods: ['harrowCan'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['awl50_suppressed_shot'], more(s, w, ok) { ok((w.log.flashes.suppressed ?? 0) >= 1, 'suppressed flash on watcher', w.log.flashes); } }) },
+  { id: 'harrow-switch-can', weapon: 'harrow', mods: ['harrowCan'], startWith: 'smg', fire: { afterSwitch: true }, settle: 700,
+    expect: firstShot('suppressed', 'awl50_suppressed_shot') },
+  { id: 'harrow-switch-short', weapon: 'harrow', mods: ['harrowShort'], startWith: 'smg', fire: { afterSwitch: true }, settle: 700,
+    expect: firstShot('carbineShort') },
   { id: 'harrow-bolt', weapon: 'harrow', mods: ['harrowBolt'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'shear', weapon: 'shear', fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
-  { id: 'bodkin-oicw', weapon: 'bodkin', mods: ['bodkinOicw'], set: { launcher: true }, fire: { pump: 700, ms: 1800 }, settle: 2400, shotAt: 1000, expect: launcher({ sounds: ['launcher_thump'] }) },
+  { id: 'bodkin-oicw', weapon: 'bodkin', mods: ['bodkinOicw'], set: { launcher: true }, fire: { pump: 700, ms: 1800 }, settle: 2400, shotAt: 1000, expect: launcher({ sounds: ['bodkin_oicw_shot'] }) },
   { id: 'flail', weapon: 'flail', fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun() },
   { id: 'shotgun', weapon: 'shotgun', fire: { pump: 650, ms: 1500 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'shotgun-flechette', weapon: 'shotgun', mods: ['shotgunFlechette'], fire: { pump: 650, ms: 1500 }, settle: 900, shotAt: 120,
@@ -652,11 +698,9 @@ const CASES = [
     expect: gun({ more(s, w, ok) {
       ok(w.watched.perkTracers >= s.sent.fire && s.sent.fire > 0, `every round is drawn in the perk's colour (${s.sent.fire} shots, ${w.watched.perkTracers} coloured)`, w.watched);
     } }) },
-  { id: 'reload', weapon: 'smg', set: { mag: 5 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 300,
-    expect(s, w, ok, info) {
-      ok(w.watched.reloads >= 1, 'their reload is a gesture on the watcher', w.watched);
-      ok(info.reloadCues.every(id => n(w.log.sounds, id) >= 1), 'with the gun\'s own reload cues, from them', { want: info.reloadCues, heard: w.log.sounds });
-    } },
+  { id: 'reload', weapon: 'smg', set: { mag: 5 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 300, expect: reload },
+  { id: 'reload-harrow-empty', weapon: 'harrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 350, expect: reload },
+  { id: 'reload-harrow-tactical', weapon: 'harrow', set: { mag: 12 }, action: 'reload', fire: { tap: 80 }, settle: 1400, shotAt: 300, expect: reload },
   { id: 'stim', weapon: 'smg', set: { hurt: true }, action: 'stim', fire: { tap: 80 }, settle: 1500, shotAt: 300,
     expect(s, w, ok) {
       ok(w.watched.stims >= 1 && n(w.log.sounds, 'stim_click') >= 1, 'their stim is a gesture and a click on the watcher', { watched: w.watched, sounds: w.log.sounds });
@@ -750,10 +794,10 @@ export default async function (host, { sleep, outDir }) {
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
         }
-        await shooter.evaluate(arm, [c.weapon, c.mods ?? [], set]);
+        await shooter.evaluate(arm, [c.weapon, c.mods ?? [], set, c.startWith]);
         await stand();
         // The gun is up, the watchers know what it is, and the last case's effects are gone.
-        await until(shooter, weapon => { const w = window.__op2.ctx.weapons; return w.current === weapon && w.drawLeft <= 0 && !w.reloading; }, c.weapon);
+        await until(shooter, weapon => { const w = window.__op2.ctx.weapons; return w.current === weapon && w.drawLeft <= 0 && !w.reloading; }, c.startWith ?? c.weapon);
         // Bodies in the lane: the shooter looks at the chest of the nearest, as this screen has it.
         if (c.dummies) await shooter.evaluate(() => {
           const { ctx } = window.__op2;
@@ -764,13 +808,13 @@ export default async function (host, { sleep, outDir }) {
           ctx.player.yaw = Math.atan2(-d.x, -d.z); ctx.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
         });
         const info = await shooter.evaluate(ready, [c.weapon, set]);
-        info.reloadCues = await shooter.evaluate(weapon => window.__op2.ctx.weapons.slots[weapon].def.reloadFoley.map(cue => cue[1]), c.weapon);
-        const mods = c.mods ?? [];
+        const mods = c.startWith ? [] : c.mods ?? [];
         for (const page of [beside, far]) {
-          await until(page, ([weapon, mods, slot]) => {
+          const synced = await until(page, ([weapon, mods, slot]) => {
             const r = [...window.__op2.ctx.coop.remotes.values()].find(r => r.player.slot === slot);
             return r && r.watcher.holding === weapon && mods.every(m => r.watcher.has(m));
-          }, [c.weapon, mods, await shooter.evaluate(() => window.__op2.ctx.coop.lobby.me.slot)], 8000);
+          }, [c.startWith ?? c.weapon, mods, await shooter.evaluate(() => window.__op2.ctx.coop.lobby.me.slot)], 8000);
+          if (c.startWith && !synced) throw new Error(`Watcher did not see ${c.startWith} before the switch`);
         }
         if (set.launcher) await until(shooter, () => window.__op2.ctx.weapons.drawLeft <= 0);
         // The case's own switch on the shooter: the Autoraffica's smart aim on, or a perk that colours its rounds.
@@ -793,7 +837,13 @@ export default async function (host, { sleep, outDir }) {
           out.screenshots.push(a, b, d);
         };
         const started = Date.now();
-        if (fire.combo) {
+        if (fire.afterSwitch) {
+          await shooter.evaluate(switchAndFire, c.weapon);
+          info.kitInAtShot = await until(shooter, () => {
+            const kitIn = window.__fx.kitInAtShot;
+            return kitIn === null ? null : { kitIn };
+          }, undefined, 3000).then(found => found?.kitIn);
+        } else if (fire.combo) {
           // Spawn a live player plasma ball straight down the shooter's aim 10 m ahead (same path as a ball shot) and shoot it midair!
           const mode = fire.combo;
           if (mode === 'overcharge') {
@@ -825,7 +875,9 @@ export default async function (host, { sleep, outDir }) {
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else await shooter.evaluate(hold, [action, true]);
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
-        if (fire.combo) {
+        if (fire.afterSwitch) {
+          await pair();
+        } else if (fire.combo) {
           // Handled above.
         } else if (fire.chargeTo) {
           // A charge under way, not let go: the watchers see it gather for a moment, then it is cancelled.
@@ -891,10 +943,10 @@ export default async function (host, { sleep, outDir }) {
           const flat = w.log.flat.filter(id => !/^(ui_|music|hit_|kill_|headshot|loop:amb|amb_|step|foot|land|wind|heartbeat|loop:wind|loop:music|time_warp_|perk_)/.test(id));
           ok(flat.length === 0, 'no sound of the friend\'s weapon is unplaced', flat);
           ok(sum(w.sent) - w.sent.bytes - w.sent.held === 0, 'the watcher sent nothing of its own', w.sent);
-          result.watchers[name] = { drawn: w.drawn, watched: w.watched, fx: w.log.fx, decals: w.log.decals, sounds: w.log.sounds, loops: w.log.loops, lights: w.log.lights };
+          result.watchers[name] = { drawn: w.drawn, watched: w.watched, fx: w.log.fx, decals: w.log.decals, sounds: w.log.sounds, soundDelays: w.log.soundDelays, flashes: w.log.flashes, loops: w.log.loops, lights: w.log.lights };
         }
         out.cases[key][c.id] = result;
-        out.bytes[`${key}/${c.id}`] = { bytes: s.sent.bytes, events: s.sent.fire + s.sent.round + s.sent.loop + s.sent.mfx, ms: Date.now() - started };
+        out.bytes[`${key}/${c.id}`] = { bytes: s.sent.bytes, events: s.sent.fire + s.sent.round + s.sent.loop + s.sent.mfx + s.sent.reload, ms: Date.now() - started };
         progress(`  ${result.failed.length ? `FAILED ${result.failed.length}: ${result.failed.map(f => f.line.split(': ').slice(1).join(': ')).join(' | ')}` : 'ok'} (${s.sent.bytes} bytes sent)`);
         save();
       }

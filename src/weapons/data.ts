@@ -319,6 +319,23 @@ const HEAVY_KILL_STOP = 0.05;
  */
 export const BREAK = { lever: 0.075, open: 0.39, insert: 0.24, close: 0.63 } as const;
 
+/** The unboosted duration and normalized cues for the shells the shooter can load. */
+export function shellReloadPlan(sr: NonNullable<WeaponDef['shellReload']>, shells: number, fromEmpty: boolean) {
+  const rackBase = sr.start + shells * sr.perShell;
+  const duration = rackBase + (fromEmpty ? sr.emptyRack : sr.end);
+  const startFrac = sr.start / duration;
+  const stepFrac = sr.perShell / duration;
+  const shellSound = sr.shellSound ?? 'reload_shell_in';
+  const cues: ReloadCue[] = [];
+  // A shell's sound starts early so its loudest moment lands when the shell seats.
+  const lead = (sr.shellLead ?? 0) / duration;
+  for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
+  if (fromEmpty) {
+    for (const [frac, sound] of sr.rackCues) cues.push([(rackBase + sr.emptyRack * frac) / duration, sound]);
+  }
+  return { duration, startFrac, stepFrac, shellSound, cues };
+}
+
 /** The reload of a break-open gun loaded in `inserts` goes: 1.5 s for the plain Deuce's two shells. */
 export function breakLoad(inserts: number): Pick<WeaponDef, 'reloadTime' | 'reloadFoley'> {
   const t = BREAK.open + BREAK.insert * inserts + BREAK.close;

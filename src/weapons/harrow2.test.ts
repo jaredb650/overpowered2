@@ -6,6 +6,7 @@ import { slotViewAngle } from '../ui/screens/catalogue';
 import { REMOTE_MODS } from './watch';
 import { WEAPONS } from './data';
 import { MODS, moddedDef } from './mods';
+import { makeRange } from './testkit';
 import { Anim, type ViewDef } from './viewmodels/def';
 import { Kit } from './viewmodels/kit/kit';
 import type { VmMaterials } from './viewmodels/kit/materials';
@@ -96,6 +97,32 @@ describe('Harrow 2.0 stats, mods, and wiring', () => {
     // Tuned bolt: +15% RPM solo (690 rpm) and stacks cleanly with short + brake (~833 rpm).
     expect(60 / bolt.interval).toBeCloseTo(690, 1);
     expect(60 / fastStack.interval).toBeCloseTo(600 * 1.15 * 1.05 * 1.15, 1);
+  });
+
+  it.each([
+    { weapon: 'harrow', stock: true, drawTime: 0.1804 },
+    { weapon: 'harrow', stock: false, drawTime: 0.22 },
+    { weapon: 'thresher', stock: false, drawTime: WEAPONS.thresher.drawTime },
+  ] as const)('uses a $drawTime s draw to switch to $weapon (folding stock: $stock)', async ({ weapon, stock, drawTime }) => {
+    const r = await makeRange();
+    if (stock) {
+      r.weapons.grantMod('harrowStock');
+      r.weapons.fitMod('harrowStock');
+    }
+    r.weapons.give(weapon);
+    const equip = vi.spyOn(r.ctx.viewmodel, 'equip');
+    const fired = vi.fn();
+    r.ctx.events.on('weapon:fired', fired);
+    r.weapons.switchTo(weapon);
+    expect(r.weapons.current).toBe(weapon);
+    expect(equip).toHaveBeenCalledOnce();
+    expect(equip.mock.calls[0]![1]).toBeCloseTo(drawTime, 6);
+    r.input.simulate('fire', true);
+    const frames = Math.ceil(drawTime * 1000);
+    r.run((frames - 1) / 1000, 1000);
+    expect(fired).not.toHaveBeenCalled();
+    r.run(0.002, 1000);
+    expect(fired).toHaveBeenCalledOnce();
   });
 
   it('gives unsuppressed short barrel concussive FX without adding spread, and switches to suppressed on MP5SD', () => {

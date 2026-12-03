@@ -90,7 +90,7 @@ describe('every player, for the enemy side', () => {
     guest.ctx.events.emit('player:slam', { impact: 1, position: at, radius: 5 });
     guest.ctx.events.emit('pickup:collected', { kind: 'ammo', position: at } as never);
     guest.ctx.events.emit('sonar:ping', { origin: at });
-    guest.ctx.events.emit('weapon:reload', { weapon: 'smg', phase: 'start' });
+    guest.ctx.events.emit('weapon:reload', { weapon: 'smg', phase: 'start', duration: 1.2, fromEmpty: false, shells: 0, launcher: false });
     guest.ctx.events.emit('weapon:reload', { weapon: 'smg', phase: 'end' });
     guest.ctx.events.emit('player:damaged', { amount: 30, type: 'bullet' });
     guest.ctx.events.emit('player:damaged', { amount: 15, type: 'bullet' });
