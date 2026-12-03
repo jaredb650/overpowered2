@@ -81,6 +81,22 @@ Mods: `flailDot` (red dot, 400) and `flailAcog` (ACOG, 700) share the sight slot
 +P rounds as every `AMMO_GUNS` gun (600, 600, 550), and API (`API_GUNS`, 800, wave 7): its AP round traced red,
 igniting about one man in eight (AMMO.api). Tests: `src/weapons/flail.test.ts`, `viewmodels/models/flail.test.ts`.
 
+**Feel (owner, 2026-12-03: "a bullet emitter with no recoil", worst with the Lightened bolt).** Each round now hits about as
+hard as a Harrow round: viewmodel `recoil` 1.15 (was 0.85), camera `kick` 0.0055 rad (was 0.003), `shake` 0.012 (was 0.008),
+`fovPunch` 0.6° (was 0.3°). The viewmodel spring (`viewmodels/models/flail.ts`) shoves straight back and lifts the muzzle:
+back 0.052 (was 0.034), lift 0.004 (0.002), pitch 0.022 (0.009), yaw 0.004 (0.007), **roll 0** (was 0.01: the gun never
+twists), omega 36 (40). On top, a held trigger builds a **rumble** (`rumble` on the row, `src/weapons/rumble.ts`): a level that
+each round raises by 0.0625 and that loses 1.25 of itself a second, and that scales each round's shake by 1 + 1.5 × level, its
+kick by 1 + 0.3 × level and its FOV punch by 1 + 0.5 × level. It is needed because the camera keeps the largest shake, not the
+sum (`CameraRig.addTrauma`), so before it a held gun shook as hard on round 100 as on round 1. The level settles where rounds
+in balance time out, so a faster gun settles higher: 0.70 at 800 a minute (shake about 2× the row's), 1.0 with the Lightened
+bolt at 1200 (2.5×, the Trommel's 0.03 a round), 0.77 with the Heavy barrel (880). Three seconds off the trigger and the next
+round is a first round again. Aimed, all of it is cut by `TUNING.ads.recoil` as every gun's is. None of it moves the aim:
+the kick springs back, the climb is the row's own (unchanged), and there is no spread. Measured on the Test Range
+(`tools/scripts/flail-feel-probe.mjs`, 1.5 s held, frozen clock): mean camera pitch off the aim over the last half second
+0.08° before, 0.18° after; with the bolt 0.13° before, 0.36° after (peak 0.32° → 0.86°). There is no screen-shake setting in
+the game to scale it by. Motion sheets: `tools/scripts/flail-feel.mjs`.
+
 ## The Awl scout
 
 Key 4's family order is Sabot, Awl, Autocannon. The scout is independently earned, not bundled with the Sabot.

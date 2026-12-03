@@ -46,6 +46,7 @@ import { RiotShield, type RiotShieldState } from './shield';
 import { HELIX_END, QUIVER_MODS, helixShare, quiverRound, quiverSpecial, quiverTubes, type QuiverRound } from './quiverMods';
 import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
+import { rumbleDecay, rumbleShot } from './rumble';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
 
 interface Slot {
@@ -150,6 +151,8 @@ export class Weapons implements WeaponSystem, Guard {
   private chargeFull = false;
   private spin = 0;
   private spinning = false;
+  /** A held gun's rumble level, 0 to 1, for a row with `rumble` (rumble.ts): rounds build it, time lets it fall. */
+  private rumble = 0;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
   private readonly handling = new Handling();
   /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
@@ -1046,6 +1049,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.chargeFull = false;
     this.spin = 0;
     this.spinning = false;
+    this.rumble = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -1124,6 +1128,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (!this.smart.on) this.smart.drop();
     this.sword.tick(dt);
     this.kicker.tick(dt);
+    const rumbleSpec = this.slots[this.current].def.rumble;
+    this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
     if (c.player.alive !== false && !this.holstered && this.occupied <= 0
       && (this.current === 'mgl' || this.current === 'satchel')
@@ -1330,6 +1336,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.chargeFull = false;
     this.spin = 0;
     this.spinning = false;
+    this.rumble = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -2352,6 +2359,10 @@ export class Weapons implements WeaponSystem, Guard {
     // Aimed, the gun is in the shoulder: less kick, climb and shake. The flash and the sound are the same gun.
     const steady = lerp(1, TUNING.ads.recoil, this.aim);
     const strength = shot * steady;
+    // A held gun that builds a rumble: this round's shake, kick and punch grow with it (rumble.ts).
+    const rs = def.rumble;
+    if (rs) this.rumble = rumbleShot(this.rumble, rs);
+    const level = rs ? this.rumble : 0;
     const { player } = c;
     const fwd = player.forward;
     const at = this.muzzle(left, barrel);
@@ -2374,10 +2385,11 @@ export class Weapons implements WeaponSystem, Guard {
     c.viewmodel.fire(def.recoil * strength, left);
     if (def.kick > 0) {
       const side = left ? -1 : 1;
-      c.camera.kick(def.kick * strength, (Math.random() - 0.5) * def.kick * 0.6 * side * steady, 0);
+      const kick = def.kick * (rs ? 1 + rs.kick * level : 1);
+      c.camera.kick(kick * strength, (Math.random() - 0.5) * def.kick * 0.6 * side * steady, 0);
     }
-    this.combat.feel.shake(def.shake * strength);
-    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength, 0.12);
+    this.combat.feel.shake(def.shake * strength * (rs ? 1 + rs.shake * level : 1));
+    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength * (rs ? 1 + rs.fov * level : 1), 0.12);
     // A hand-cycled gun's shell stays in the chamber until the pump comes back (updateCycle).
     if (def.casing && !def.cycleFoley) this.eject(def);
 

@@ -887,8 +887,10 @@ export function flailDef(kit: Kit): ViewDef {
     rot: [0.024, 0.078, 0],
     // ADS with no optic: the post through the cover's aperture, level. An optic on the cover brings its own (`mods`).
     sight: [0, IRONS, POST], rear: [0, IRONS, COVER_FRONT + COVER_LEN - 0.03], relief: 0.88,
-    // A heavier, slower spring than the carbines': each round shoves rather than snaps.
-    recoil: { back: 0.034, lift: 0.002, pitch: 0.009, yaw: 0.007, roll: 0.01, omega: 40, zeta: 0.55 },
+    // A heavier, slower spring than the carbines': each round shoves rather than snaps. Straight back into the shoulder and the
+    // muzzle up, then home (owner, 2026-12-03: it felt like it had no recoil). No roll: the gun never twists in the hands.
+    // Was back 0.034, lift 0.002, pitch 0.009, yaw 0.007, roll 0.01, omega 40.
+    recoil: { back: 0.052, lift: 0.004, pitch: 0.022, yaw: 0.004, roll: 0, omega: 36, zeta: 0.55 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.008,
