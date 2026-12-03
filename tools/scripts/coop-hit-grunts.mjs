@@ -65,7 +65,9 @@ export default async function (host, { sleep, outDir }) {
         const off = ctx.events.on('comms:line', l => { if (l.enemy) window.__hgSaid = l.enemy.uid; });
         for (const s of o.soldiers.filter(x => x.e.alive)) {
           for (const kind of ['cutoff', 'contact']) {
-            o.comms.say(kind, s);
+            // Forced, as a prisoner's tell is: the round's own talk keeps every kind and the line gap busy (the lines-a-minute cap
+            // holds line by line since the chatter review), and the proof needs one man mid-line, not the picker's leave.
+            o.comms.say(kind, s, null, { force: true });
             if (window.__hgSaid === s.e.uid) { if (typeof off === 'function') off(); return { uid: s.e.uid, kind }; }
           }
         }
