@@ -43,7 +43,7 @@ import {
 } from '../../pvp/loadout';
 import type { PvpBrainChipId, PvpImplantId, PvpLoadout, PvpStarterWeaponId, PvpStreakId, PvpStreakTier } from '../../pvp/types';
 import { WEAPONS } from '../../weapons/data';
-import { MODS, moddedDef } from '../../weapons/mods';
+import { MODS, moddedDef, modsClash } from '../../weapons/mods';
 import { div, h, span, type Kid } from '../dom';
 import { weaponIcon } from '../icons';
 import '../css/pvp.css';
@@ -132,7 +132,7 @@ export function toggleLoadoutMod(l: PvpLoadout, slot: PvpGunSlot, mod: ModId): M
   if (!Object.hasOwn(MODS, mod) || MODS[mod].weapon !== gun) return { loadout: l, fitted: mods.includes(mod), replaced: null };
   if (mods.includes(mod)) return { loadout: withGun(l, slot, gun, mods.filter(m => m !== mod)), fitted: false, replaced: null };
   const replaced = modConflict(mods, mod);
-  return { loadout: withGun(l, slot, gun, [...mods.filter(m => m !== replaced), mod]), fitted: true, replaced };
+  return { loadout: withGun(l, slot, gun, [...mods.filter(m => !modsClash(m, mod)), mod]), fitted: true, replaced };
 }
 
 /** Every mod that fits the gun, on: what is already chosen stays, and each empty slot takes its first mod. */

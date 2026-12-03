@@ -360,9 +360,9 @@ the first sound (50 to 77 ms), a cosine fade at the end, peaks to -1.2 dB, 160 k
 1.46 s, loudness 0.327, -19.7 LUFS) replaces `harrow_shot` on the Harrow at the old one's 0.33 on the `gun` ladder (`send` 0.2); the short
 barrel's concussive shot is the same id at pitch 1.09, volume 1.15. `harrow2_suppressed_shot` (`harrow2SuppressedShot.mp3`, 0.97 s, loudness
 0.373, -18.2 LUFS: the owner's file was clipped hotter than the bare one, +0.8 against +0.4 dBFS) replaces the borrowed `awl50_suppressed_shot`
-on the suppressor (`harrowCan`, with or without the short barrel) at 0.195 (`send` 0.08): 4.6 dB under the bare shot on the loudest-50 ms
-meter and 4.2 LU integrated (-23.8 against -19.6 LUFS as played; peaks -6.9 and -1.4 dBFS before the mix). The other cans sit 2.4 dB (pump)
-to 3.9 dB (Ultramag) under their bare shots on the same ladder (SMG 3.4, Gimlet 3.7, Awl 3.6, .50 Awl 3.2). The reload, all on `foley`:
+on the suppressor (`harrowCan`, on any barrel) and the SD barrel (`harrowSd`) at 0.245 (`send` 0.08; 0.195 until 2026-12-03, when the owner
+found it too quiet and it went up 2.0 dB): 2.6 dB under the bare shot on the loudest-50 ms meter and 2.2 LU integrated (-21.8 against -19.6
+LUFS as played; peaks -4.9 and -1.4 dBFS before the mix). The other cans sit 2.4 dB (pump) to 3.9 dB (Ultramag) under their bare shots on the same ladder (SMG 3.4, Gimlet 3.7, Awl 3.6, .50 Awl 3.2). The reload, all on `foley`:
 `harrow2_bolt_open` (cocking handle pulled back, 0.18 s, loudness 0.248, 0.125), `harrow2_bolt_lock` (flicked up into the notch, 0.27 s,
 0.175, 0.125), `harrow2_mag_out` (0.57 s, 0.242, 0.125), `harrow2_mag_in` (0.34 s, 0.209, 0.125) and `harrow2_bolt_slap` (handle slapped
 down, bolt home, 0.55 s, 0.228, 0.13 like the bolt releases). Cues (`WEAPONS.harrow` in `weapons/data.ts`, fractions of the reload) put each

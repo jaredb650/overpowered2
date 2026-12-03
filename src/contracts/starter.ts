@@ -1,6 +1,6 @@
 /** Key-1 deployment choice. No world or UI dependencies; URL overrides the saved preference. */
 import type { ModId, WeaponId } from '../core/gameplay';
-import { ISSUED, MODS, MOD_ORDER } from '../weapons/mods';
+import { ISSUED, MODS, MOD_ORDER, modsClash } from '../weapons/mods';
 import type { ContractId } from './data';
 
 export const STARTERS = ['smg', 'gimlet', 'harrow'] as const;
@@ -63,7 +63,7 @@ export function defaultStarterMods(gun: StarterGun): ModId[] {
   return ISSUED.filter(id => MODS[id].weapon === gun);
 }
 
-/** Keeps only valid mods belonging to `gun`, enforcing same-slot exclusion (later wins) in canonical `MOD_ORDER`. */
+/** Keeps only valid mods belonging to `gun`, enforcing slot exclusion (`modsClash`, later wins) in canonical `MOD_ORDER`. */
 export function sanitizeStarterMods(gun: StarterGun, raw: unknown): ModId[] {
   if (!Array.isArray(raw)) return [];
   const kept: ModId[] = [];
@@ -72,10 +72,9 @@ export function sanitizeStarterMods(gun: StarterGun, raw: unknown): ModId[] {
     const id = item as ModId;
     const def = MODS[id];
     if (def.weapon !== gun) continue;
-    if (def.slot) {
-      for (let i = kept.length - 1; i >= 0; i--) {
-        if (MODS[kept[i]!].slot === def.slot) kept.splice(i, 1);
-      }
+    // Same slot, or a slot it shuts (the Harrow's SD barrel and a muzzle device): the later one wins.
+    for (let i = kept.length - 1; i >= 0; i--) {
+      if (modsClash(kept[i]!, id)) kept.splice(i, 1);
     }
     if (!kept.includes(id)) kept.push(id);
   }
@@ -112,7 +111,7 @@ export function saveStarterMods(gun: StarterGun, mods: readonly ModId[]): void {
 
 /**
  * Toggles `mod` on `gun` starting from `current`.
- * Fitting a mod whose `slot` is set replaces any other mod in that same slot; mods without a slot toggle freely.
+ * Fitting a mod replaces any mod it clashes with (`modsClash`: the same slot, or one it shuts); mods without a slot toggle freely.
  */
 export function toggleStarterMod(current: readonly ModId[], gun: StarterGun, mod: ModId): ModId[] {
   const next = sanitizeStarterMods(gun, current);
@@ -122,8 +121,7 @@ export function toggleStarterMod(current: readonly ModId[], gun: StarterGun, mod
     next.splice(idx, 1);
     return next;
   }
-  const slot = MODS[mod].slot;
-  const filtered = slot ? next.filter(id => MODS[id].slot !== slot) : next;
+  const filtered = next.filter(id => !modsClash(id, mod));
   const set = new Set<ModId>([...filtered, mod]);
   return MOD_ORDER.filter(id => set.has(id));
 }

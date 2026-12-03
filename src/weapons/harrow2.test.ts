@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ModId } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { MOD_WARES } from '../contracts/shop/data';
-import { slotViewAngle } from '../ui/screens/catalogue';
+import { MOD_WARES, lockWave } from '../contracts/shop/data';
+import { sanitizeStarterMods } from '../contracts/starter';
+import { validateWeaponMods } from '../pvp/loadout';
+import { clashNote, previewMods, replacedMods, slotViewAngle } from '../ui/screens/catalogue';
 import { REMOTE_MODS } from './watch';
 import { WEAPONS } from './data';
-import { MODS, moddedDef } from './mods';
+import { MODS, moddedDef, modsClash } from './mods';
 import { makeRange } from './testkit';
 import { Anim, type ViewDef } from './viewmodels/def';
 import { Kit } from './viewmodels/kit/kit';
@@ -125,7 +127,7 @@ describe('Harrow 2.0 stats, mods, and wiring', () => {
     expect(fired).toHaveBeenCalledOnce();
   });
 
-  it('gives unsuppressed short barrel concussive FX without adding spread, and switches to suppressed on MP5SD', () => {
+  it('gives unsuppressed short barrel concussive FX without adding spread, and the suppressor tames it on the short barrel', () => {
     const base = moddedDef('harrow', new Set());
     const short = moddedDef('harrow', new Set<ModId>(['harrowShort']));
     const sd = moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowCan']));
@@ -135,7 +137,7 @@ describe('Harrow 2.0 stats, mods, and wiring', () => {
     expect(short.shake).toBeGreaterThan(base.shake);
     expect(short.spread).toBe(base.spread);
 
-    // Short + Suppressor (MP5SD): suppressed muzzle flash & audio, tamed recoil/punch.
+    // Short + Suppressor: suppressed muzzle flash & audio, tamed recoil/punch.
     expect(sd.muzzle).toBe('suppressed');
     expect(sd.fovPunch).toBe(base.fovPunch);
     expect(sd.shake).toBe(base.shake);
@@ -156,7 +158,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     });
     expect(meshCount).toBeGreaterThan(10);
     for (const part of [
-      'barrelStd', 'barrelShort', 'shortNavy', 'shortSd', 'barrelLong',
+      'barrelStd', 'barrelShort', 'shortNavy', 'barrelSd', 'barrelLong',
       'muzzleStd', 'brake', 'can', 'canRegular',
       'stockStd', 'stockFold',
       'magStd', 'magExt', 'magwell',
@@ -164,7 +166,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     ]) {
       expect(def.model.parts[part], `missing part ${part}`).toBeDefined();
     }
-    for (const sock of ['muzzle', 'muzzleShort', 'muzzleLong', 'muzzleBrake', 'muzzleCan', 'gripR', 'gripL', 'magHold', 'chargeHold', 'chargeSlapReady', 'chargeSlapHit']) {
+    for (const sock of ['muzzle', 'muzzleShort', 'muzzleLong', 'muzzleBrake', 'muzzleCan', 'muzzleSd', 'gripR', 'gripL', 'magHold', 'chargeHold', 'chargeSlapReady', 'chargeSlapHit']) {
       expect(def.model.sockets[sock], `missing socket ${sock}`).toBeDefined();
     }
   });
@@ -198,13 +200,20 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(isVis(clone, 'shortSd')).toBe(false);
     expect(isVis(clone, 'barrelStd')).toBe(false);
 
-    // Short barrel + Suppressor (MP5SD!)
+    // Short barrel + Suppressor: the short Navy forend stays, the regular can on its muzzle.
     dressModel(clone, def, new Set<ModId>(['harrowShort', 'harrowCan']));
     expect(isVis(clone, 'barrelShort')).toBe(true);
-    expect(isVis(clone, 'shortSd')).toBe(true);
-    expect(isVis(clone, 'shortNavy')).toBe(false);
-    expect(isVis(clone, 'canRegular')).toBe(false);
+    expect(isVis(clone, 'shortNavy')).toBe(true);
+    expect(isVis(clone, 'barrelSd')).toBe(false);
+    expect(isVis(clone, 'canRegular')).toBe(true);
     expect(isVis(clone, 'muzzleStd')).toBe(false);
+
+    // SD barrel: its own black shroud and integral can, no muzzle mount at all.
+    dressModel(clone, def, new Set<ModId>(['harrowSd']));
+    expect(isVis(clone, 'barrelSd')).toBe(true);
+    expect(isVis(clone, 'barrelShort')).toBe(false);
+    expect(isVis(clone, 'barrelStd')).toBe(false);
+    expect(isVis(clone, 'muzzleMount')).toBe(false);
 
     // Long barrel + Suppressor + Folding Stock + Tuned Bolt
     dressModel(clone, def, new Set<ModId>(['harrowLong', 'harrowCan', 'harrowStock', 'harrowBolt']));
@@ -314,6 +323,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     const base = sample([]);
     const short = sample(['harrowShort']);
     const sd = sample(['harrowShort', 'harrowCan']);
+    const sdBarrel = sample(['harrowSd']);
 
     expect(short.z).toBeGreaterThan(base.z + 0.01);
     expect(short.rx).toBeGreaterThan(base.rx + 0.01);
@@ -321,14 +331,17 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(short.rz).toBe(0);
     expect(sd.z).toBe(base.z);
     expect(sd.rx).toBe(base.rx);
+    expect(sdBarrel.z).toBe(base.z);
+    expect(sdBarrel.rx).toBe(base.rx);
   });
-  it("plays the owner's Harrow 2.0 shot, suppressed shot and five reload sounds, the can well under the bare shot", () => {
+  it("plays the owner's Harrow 2.0 shot, suppressed shot and five reload sounds, the can clearly under the bare shot", () => {
     // Loudest-50 ms loudness of each file (src/audio/analyze.ts), as measured when they were levelled.
     const heard = (id: string, loud: number): number => lookup(id)!.volume * loud;
     const bare = heard('harrow2_shot', 0.327);
     const can = heard('harrow2_suppressed_shot', 0.373);
-    // Other guns' cans sit 2.4 to 3.9 dB under their bare shots; the Harrow's sits further under.
-    expect(20 * Math.log10(can / bare)).toBeLessThan(-3.9);
+    // 2.6 dB under (4.6 until the owner asked for it 2 dB louder): still clearly quieter, as other guns' cans (2.4 to 3.9 dB).
+    expect(20 * Math.log10(can / bare)).toBeCloseTo(-2.6, 1);
+    expect(20 * Math.log10(can / bare)).toBeLessThan(-2.4);
     for (const id of ['harrow2_shot', 'harrow2_suppressed_shot', 'harrow2_bolt_open', 'harrow2_bolt_lock', 'harrow2_mag_out', 'harrow2_mag_in', 'harrow2_bolt_slap']) {
       expect(lookup(id)?.file, id).toBe(`guns/${id}.mp3`);
     }
@@ -336,10 +349,97 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(moddedDef('harrow', new Set<ModId>(['harrowShort'])).sounds[0]!.id).toBe('harrow2_shot');
     expect(moddedDef('harrow', new Set<ModId>(['harrowCan'])).sounds[0]!.id).toBe('harrow2_suppressed_shot');
     expect(moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowCan'])).sounds[0]!.id).toBe('harrow2_suppressed_shot');
+    expect(moddedDef('harrow', new Set<ModId>(['harrowSd'])).sounds[0]!.id).toBe('harrow2_suppressed_shot');
     expect(WEAPONS.harrow.reloadFoley.map(([, id]) => id))
       .toEqual(['harrow2_bolt_open', 'harrow2_bolt_lock', 'harrow2_mag_out', 'harrow2_mag_in', 'harrow2_bolt_slap']);
     expect(WEAPONS.harrow.tacticalReload!.foley.map(([, id]) => id)).toEqual(['harrow2_mag_out', 'harrow2_mag_in']);
     // The Shear keeps the first Harrow's reload sounds.
     expect(WEAPONS.shear.reloadFoley.map(([, id]) => id)).toEqual(['harrow_mag_out', 'harrow_mag_in', 'harrow_rack_bolt']);
+  });
+});
+
+describe('Harrow SD barrel (integral suppressor, shuts the muzzle slot)', () => {
+  const rest: ModId[][] = [[], ['harrowBolt'], ['harrowStock'], ['harrowMag'], ['harrowAp'], ['harrowHp'], ['harrowPlusP'], ['harrowApi'],
+    ['harrowAcog'], ['harrowBolt', 'harrowStock', 'harrowMag', 'harrowAp', 'harrowHolo']];
+
+  it.each(rest)('fires exactly as short barrel + suppressor with %j', (...others) => {
+    const sd = moddedDef('harrow', new Set<ModId>(['harrowSd', ...others]));
+    const pair = moddedDef('harrow', new Set<ModId>(['harrowShort', 'harrowCan', ...others]));
+    expect(sd).toEqual(pair);
+    expect(60 / sd.interval).toBeCloseTo(60 / WEAPONS.harrow.interval * (others.includes('harrowBolt') ? 1.15 * 1.15 : 1.15), 6);
+    expect(sd.muzzle).toBe('suppressed');
+  });
+
+  it('is a barrel-slot mod with a shop row (about 1100, unlocked before round 10 of Endless Humans) and a co-op row', () => {
+    expect(MODS.harrowSd.slot).toBe('barrel');
+    expect(MODS.harrowSd.excludes).toEqual(['muzzle']);
+    expect(MOD_WARES.harrowSd.price).toBe(1100);
+    expect(lockWave('outpost', MOD_WARES.harrowSd.wave)).toBeLessThanOrEqual(9);
+    expect(REMOTE_MODS.harrowSd.look).toBe('report');
+  });
+
+  it('clashes with both barrels and both muzzle devices, and with nothing else', () => {
+    for (const m of ['harrowShort', 'harrowLong', 'harrowCan', 'harrowBrake'] as const) {
+      expect(modsClash('harrowSd', m)).toBe(true);
+      expect(modsClash(m, 'harrowSd')).toBe(true);
+    }
+    for (const m of ['harrowBolt', 'harrowStock', 'harrowMag', 'harrowAp', 'harrowAcog', 'harrowLight', 'harrowLam', 'awlCan'] as const) {
+      expect(modsClash('harrowSd', m)).toBe(false);
+    }
+    // The short barrel and the can still go together.
+    expect(modsClash('harrowShort', 'harrowCan')).toBe(false);
+  });
+
+  it('takes off the barrel and the muzzle device when fitted, and comes off when a muzzle device is fitted', async () => {
+    const r = await makeRange();
+    const w = r.weapons;
+    for (const m of ['harrowShort', 'harrowCan', 'harrowBolt', 'harrowSd', 'harrowBrake'] as const) w.grantMod(m);
+    w.fitMod('harrowShort');
+    w.fitMod('harrowCan');
+    w.fitMod('harrowBolt');
+    expect(w.fitMod('harrowSd')).toBe(true);
+    expect([...w.fitted].filter(m => MODS[m].weapon === 'harrow').sort()).toEqual(['harrowBolt', 'harrowSd']);
+    expect(w.fitMod('harrowBrake')).toBe(true);
+    expect(w.fitted.has('harrowSd')).toBe(false);
+    expect(w.fitted.has('harrowBolt')).toBe(true);
+  });
+
+  it("shows the shop what comes off, with the Office's reason", () => {
+    const fitted = new Set<ModId>(['harrowShort', 'harrowCan', 'harrowBolt']);
+    expect(replacedMods(fitted, 'harrowSd')).toEqual(['harrowCan', 'harrowShort']);
+    expect([...previewMods(fitted, 'harrowSd')].sort()).toEqual(['harrowBolt', 'harrowSd']);
+    expect(clashNote('harrowSd', ['harrowCan', 'harrowShort'])).toMatch(/SD barrel is its own suppressor.*suppressor to/);
+    expect(replacedMods(new Set<ModId>(['harrowSd']), 'harrowBrake')).toEqual(['harrowSd']);
+    expect(clashNote('harrowBrake', ['harrowSd'])).toMatch(/no muzzle to attach a muzzle brake/);
+    // A plain barrel swap needs no note.
+    expect(clashNote('harrowLong', ['harrowShort'])).toBeNull();
+  });
+
+  it('resolves saved lists that hold both: SD wins in the def and the look, later wins in starter lists, first in PvP', () => {
+    const both = new Set<ModId>(['harrowSd', 'harrowCan', 'harrowBolt']);
+    expect(moddedDef('harrow', both)).toEqual(moddedDef('harrow', new Set<ModId>(['harrowSd', 'harrowBolt'])));
+    const brake = new Set<ModId>(['harrowSd', 'harrowBrake']);
+    expect(moddedDef('harrow', brake).interval).toBeCloseTo(moddedDef('harrow', new Set<ModId>(['harrowSd'])).interval, 9);
+    expect(sanitizeStarterMods('harrow', ['harrowCan', 'harrowSd'])).toEqual(['harrowSd']);
+    expect(sanitizeStarterMods('harrow', ['harrowSd', 'harrowCan'])).toEqual(['harrowCan']);
+    const pvp = validateWeaponMods('harrow', ['harrowSd', 'harrowBrake']);
+    expect(pvp.mods).toEqual(['harrowSd']);
+    expect(pvp.issues[0]).toMatch(/cannot be fitted together/);
+
+    const clone = def.model.root.clone();
+    dressModel(clone, def, both);
+    expect(clone.getObjectByName('barrelSd')!.visible).toBe(true);
+    expect(clone.getObjectByName('muzzleMount')!.visible).toBe(false);
+    // Its muzzle comes before the devices' in the look order, so the flash leaves the SD can, not a hidden one.
+    const keys = Object.keys(def.mods ?? {});
+    expect(keys.indexOf('harrowSd')).toBeLessThan(keys.indexOf('harrowCan'));
+    expect(keys.indexOf('harrowSd')).toBeLessThan(keys.indexOf('harrowBrake'));
+  });
+
+  it('puts the SD muzzle at its shorter can, 30% shorter past the shroud than the first MP5SD can', () => {
+    def.model.root.updateMatrixWorld(true);
+    const z = (name: string) => new THREE.Vector3().setFromMatrixPosition(def.model.sockets[name]!.matrixWorld).z;
+    // The first SD can ran 0.271 m past the shroud's bezel (-0.373) to -0.644; this one runs 0.19 m.
+    expect(-0.373 - (z('muzzleSd') + 0.004)).toBeCloseTo(0.19, 3);
   });
 });

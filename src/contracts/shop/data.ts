@@ -567,6 +567,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 850, wave: 4,
     lore: 'A cut-down barrel for the Harrow that brings the cycle up fifteen percent. Still goes through walls; it now does so before the wall has finished introducing itself.',
   },
+  // Endless Humans: lockWave(6) = round 3.
+  harrowSd: {
+    price: 1100, wave: 6,
+    lore: 'A short barrel for the Harrow with the suppressor built in, under a black ribbed shroud. Cycles as quickly as the short barrel and reports as quietly as the can. Nothing fits on the front: the Office has reviewed the muzzle and found it surplus to requirements.',
+  },
   harrowBrake: {
     price: 500, wave: 3,
     lore: 'A slotted muzzle brake for the Harrow, venting sideways so the rifle recovers five percent sooner. Stacks with the short barrel; please keep colleagues out of the side lanes.',
@@ -577,7 +582,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   harrowCan: {
     price: 600, wave: 4,
-    lore: 'A heavy blued suppressor with an octagonal collar for the Harrow, or an integral shroud over the short barrel. Keeps a battle rifle discreet enough that the next room only hears the bodies drop.',
+    lore: 'A heavy blued suppressor with an octagonal collar for the Harrow. Threads onto any of its barrels, the short one included. Keeps a battle rifle discreet enough that the next room only hears the bodies drop.',
   },
   harrowStock: {
     price: 400, wave: 3,

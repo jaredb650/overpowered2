@@ -66,4 +66,17 @@ describe('mod cheat rows', () => {
     expect(w.fitted.has('harrowBrake')).toBe(true);
     expect(w.fitted.has('harrowCan')).toBe(false);
   });
+
+  it('fits the Harrow SD barrel from the lab, taking the short barrel and the brake off, and a can takes it back off', () => {
+    const w = r.weapons;
+    modCheat(w, 'harrowShort', 'fit');
+    modCheat(w, 'harrowBrake', 'fit');
+    modCheat(w, 'harrowSd', 'fit');
+    expect(w.fitted.has('harrowSd')).toBe(true);
+    expect(w.fitted.has('harrowShort')).toBe(false);
+    expect(w.fitted.has('harrowBrake')).toBe(false);
+    modCheat(w, 'harrowCan', 'fit');
+    expect(w.fitted.has('harrowCan')).toBe(true);
+    expect(w.fitted.has('harrowSd')).toBe(false);
+  });
 });

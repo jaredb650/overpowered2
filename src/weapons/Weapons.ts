@@ -17,7 +17,7 @@ import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, smoothstep, wra
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
 import { AdsZoom } from './adsZoom';
-import { ISSUED, MODS, MOD_ORDER, moddedDef } from './mods';
+import { ISSUED, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
 import { streamOf } from './kilnMods';
 import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
@@ -742,9 +742,9 @@ export class Weapons implements WeaponSystem, Guard {
   fitMod(id: ModId, on = true): boolean {
     const weapon = MODS[id].weapon;
     if (on && this.mods.has(id)) {
-      // One optic and one kind of round to a gun: fitting one takes the other of its slot off.
-      const slot = MODS[id].slot;
-      if (slot) for (const m of MOD_ORDER) if (m !== id && MODS[m].weapon === weapon && MODS[m].slot === slot) this.fitted.delete(m);
+      // One optic and one kind of round to a gun: fitting one takes the other of its slot off, and anything it shuts out (the
+      // Harrow's SD barrel and a muzzle device: `modsClash`).
+      for (const m of MOD_ORDER) if (modsClash(id, m)) this.fitted.delete(m);
       this.fitted.add(id);
     } else this.fitted.delete(id);
     this.fittedVersion++;

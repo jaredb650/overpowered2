@@ -42,7 +42,8 @@ import {
   railCounts,
   railGuns,
   previewMods,
-  replacedMod,
+  clashNote,
+  replacedMods,
   slotTitle,
   weaponKind,
   type SlotColumn,
@@ -82,6 +83,8 @@ const TIER_ROMAN: Readonly<Record<StreakTier, string>> = { 1: 'Mk I', 2: 'Mk II'
 const LOCK_ICON = '<svg class="pc-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2h1.5v8h-9V6Zm1.6 0h2.8V4a1.4 1.4 0 0 0-2.8 0Z"/></svg>';
 
 const credits = (n: number): string => n.toLocaleString('en-US');
+/** Mod names joined for the shop's "replacing" lines: "A", "A and B". */
+const names = (ids: readonly ModId[]): string => ids.map(m => MODS[m].name).join(' and ');
 
 /** A resupply row's tag and its colour: the pickups' own. */
 const SUPPLY_TAG: Readonly<Record<SupplyId, [string, string]>> = {
@@ -731,31 +734,34 @@ export class ProcurementScreen implements Screen {
   }
 
   /** Updates `.leaving` dashed outline across tiles whenever hover changes. */
-  private markLeaving(replaces: ModId | null): void {
+  private markLeaving(replaces: readonly ModId[]): void {
     for (const t of this.tileEntries) {
-      const leaving = replaces !== null && t.offer.act.kind === 'mod' && t.offer.act.id === replaces;
+      const leaving = t.offer.act.kind === 'mod' && replaces.includes(t.offer.act.id);
       this.paintTile(t.el, t.foot, t.offer, leaving);
     }
   }
 
   /** Renders the build chips under the floating gun on the Mods page. */
-  private renderBuildChips(gun: WeaponId, current: ReadonlySet<ModId>, hoverMod: ModId | null, replaces: ModId | null, hoverFitted: boolean): void {
+  private renderBuildChips(gun: WeaponId, current: ReadonlySet<ModId>, hoverMod: ModId | null, replaces: readonly ModId[], hoverFitted: boolean): void {
     const chips: HTMLElement[] = [];
     const preview = hoverMod ? previewMods(current, hoverMod) : current;
 
     if (hoverMod && !hoverFitted) {
-      if (replaces) chips.push(span('pc-chip out', MODS[replaces].name));
+      for (const r of replaces) chips.push(span('pc-chip out', MODS[r].name));
       chips.push(span('pc-chip new', `+ ${MODS[hoverMod].name}`));
     }
     for (const m of MOD_ORDER) {
       if (!current.has(m)) continue;
-      if (!hoverFitted && m === replaces) continue;
+      if (!hoverFitted && replaces.includes(m)) continue;
       chips.push(span('pc-chip fit', MODS[m].name));
     }
     for (const col of this.slotCols) {
       if (col.slot === null) continue;
       const occupied = [...preview].some(m => MODS[m]?.weapon === gun && MODS[m]?.slot === col.slot);
-      if (!occupied) chips.push(span('pc-chip', `${col.title}: stock`));
+      // A slot another mod shuts (the SD barrel's muzzle) has nothing on it, not the stock part.
+      const shut = occupied ? undefined : [...preview].find(m => MODS[m]?.weapon === gun && MODS[m]?.excludes?.includes(col.slot!));
+      if (shut) chips.push(span('pc-chip', `${col.title}: none (${MODS[shut].name})`));
+      else if (!occupied) chips.push(span('pc-chip', `${col.title}: stock`));
     }
     this.cat.chips.replaceChildren(...chips);
     this.syncStageArea();
@@ -766,7 +772,7 @@ export class ProcurementScreen implements Screen {
     this.focusAct = { kind: 'weapon', id: gun };
     this.focused = null;
     this.sellArmed = null;
-    this.markLeaving(null);
+    this.markLeaving([]);
     this.studio(true);
     const current = fittedForGun(gun, this.ctx.weapons.fitted ?? new Set());
     this.stage.focusSlot(null);
@@ -776,7 +782,7 @@ export class ProcurementScreen implements Screen {
 
     this.cat.gunName.set(INFO[gun].name);
     this.cat.gunSub.set(`${weaponKind(gun)} · key ${DEFS[gun].slot} · fitted build now`);
-    this.renderBuildChips(gun, current, null, null, false);
+    this.renderBuildChips(gun, current, null, [], false);
 
     this.cat.cardName.set(INFO[gun].name);
     this.cat.cardRole.set(sum.total > 0
@@ -805,7 +811,8 @@ export class ProcurementScreen implements Screen {
     this.studio(true);
 
     const current = fittedForGun(gun, this.ctx.weapons.fitted ?? new Set());
-    const replaces = replacedMod(current, mod);
+    const replaces = replacedMods(current, mod);
+    const replacing = names(replaces);
     const preview = previewMods(current, mod);
     this.markLeaving(replaces);
     this.stage.show(gun, preview);
@@ -819,8 +826,12 @@ export class ProcurementScreen implements Screen {
     const col = this.slotCols.find(c => c.slot === (def.slot ?? null));
     const slotLabel = col ? col.title : slotTitle(def.slot);
     let roleText = def.slot ? `${slotLabel} · one per gun.` : 'Always on · stacks with every other mod.';
-    if (replaces) {
-      roleText += ` Replaces ${MODS[replaces].name}, which stays bought: fitting it back is free.`;
+    if (replaces.length) {
+      roleText += replaces.length > 1
+        ? ` Replaces ${replacing}, which stay bought: fitting them back is free.`
+        : ` Replaces ${replacing}, which stays bought: fitting it back is free.`;
+      const clash = clashNote(mod, replaces);
+      if (clash) roleText += ` ${clash}`;
     } else if (o.fitted) {
       roleText += ' Fitted now. Taking it off keeps it bought: fitting it back is free.';
     } else if (o.owned) {
@@ -845,9 +856,9 @@ export class ProcurementScreen implements Screen {
     } else if (o.fitted) {
       actionText = 'Enter: Take off';
     } else if (o.owned) {
-      actionText = replaces ? `Enter: Fit, replacing ${MODS[replaces].name}` : 'Enter: Fit';
+      actionText = replaces.length ? `Enter: Fit, replacing ${replacing}` : 'Enter: Fit';
     } else {
-      actionText = replaces ? `Enter: Buy and fit, replacing ${MODS[replaces].name}` : 'Enter: Buy and fit';
+      actionText = replaces.length ? `Enter: Buy and fit, replacing ${replacing}` : 'Enter: Buy and fit';
     }
     this.cat.cardPrice.set(priceText);
     this.cat.cardState.set(actionText);
@@ -1333,8 +1344,8 @@ export class ProcurementScreen implements Screen {
     let note: string | undefined;
     if (act.kind === 'mod') {
       const current = fittedForGun(MODS[act.id].weapon, this.ctx.weapons.fitted ?? new Set());
-      const rep = replacedMod(current, act.id);
-      if (rep) note = `Replaces ${MODS[rep].name} (stays bought; fitting it back is free).`;
+      const rep = replacedMods(current, act.id);
+      if (rep.length) note = `Replaces ${names(rep)} (${rep.length > 1 ? 'they stay' : 'stays'} bought; fitting back is free).${clashNote(act.id, rep) ? ` ${clashNote(act.id, rep)}` : ''}`;
     }
     this.ctx.audio.play?.('ui_click');
     this.confirm.ask({ what, price: `${credits(o.ware.price)} credits`, note, yes: () => this.buy(o) });

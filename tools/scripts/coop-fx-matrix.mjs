@@ -377,6 +377,12 @@ const CASES = [
   { id: 'harrow-short', weapon: 'harrow', mods: ['harrowShort'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.flashes.carbineShort ?? 0) >= 1, 'concussive short-barrel flash on watcher', w.log.flashes); } }) },
   { id: 'harrow-long', weapon: 'harrow', mods: ['harrowLong'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ more(s, w, ok) { ok((w.log.tracers.scoutLong ?? 0) >= 1, 'long-barrel tracer on watcher', w.log.tracers); } }) },
   { id: 'harrow-can', weapon: 'harrow', mods: ['harrowCan'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['harrow2_suppressed_shot'], more(s, w, ok) { ok((w.log.flashes.suppressed ?? 0) >= 1, 'suppressed flash on watcher', w.log.flashes); } }) },
+  // Short barrel + suppressor: the suppressed shot and flash, from the can on the short barrel's muzzle.
+  { id: 'harrow-short-can', weapon: 'harrow', mods: ['harrowShort', 'harrowCan'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['harrow2_suppressed_shot'], more(s, w, ok) { ok((w.log.flashes.suppressed ?? 0) >= 1 && !(w.log.flashes.carbineShort ?? 0), 'suppressed flash on watcher, no short-barrel blast', w.log.flashes); } }) },
+  // The SD barrel: suppressed by itself, at the short barrel's rate.
+  { id: 'harrow-sd', weapon: 'harrow', mods: ['harrowSd'], fire: { hold: 700 }, settle: 700, shotAt: 400, expect: gun({ sounds: ['harrow2_suppressed_shot'], more(s, w, ok) { ok((w.log.flashes.suppressed ?? 0) >= 1 && !(w.log.flashes.carbineShort ?? 0), 'suppressed flash on watcher, no short-barrel blast', w.log.flashes); } }) },
+  { id: 'harrow-switch-sd', weapon: 'harrow', mods: ['harrowSd'], startWith: 'smg', fire: { afterSwitch: true }, settle: 700,
+    expect: firstShot('suppressed', 'harrow2_suppressed_shot') },
   { id: 'harrow-switch-can', weapon: 'harrow', mods: ['harrowCan'], startWith: 'smg', fire: { afterSwitch: true }, settle: 700,
     expect: firstShot('suppressed', 'harrow2_suppressed_shot') },
   { id: 'harrow-switch-short', weapon: 'harrow', mods: ['harrowShort'], startWith: 'smg', fire: { afterSwitch: true }, settle: 700,

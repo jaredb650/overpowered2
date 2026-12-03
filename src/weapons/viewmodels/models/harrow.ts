@@ -7,7 +7,7 @@
  * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
  *
  * Non-wood handguards (long slotted barrel, sculpted wide MP5 Navy short barrel with flared front lip, finger ridges and ribbed
- * underside, and MP5SD integral suppressed short barrel) are moulded in the Awl's light sage green polymer (0x5a604e). Reloading
+ * underside) are moulded in the Awl's light sage green polymer (0x5a604e); the SD barrel's ribbed shroud is black. Reloading
  * from empty runs the full MP5/G3 lock-back + mag swap + HK slap sequence on the left-side charging handle without rolling or
  * twisting the rifle.
  *
@@ -59,6 +59,9 @@ const LONG_SHIFT = TIP_LONG - TIP_AT;
 const PRONG_LEN = 0.062;
 const BRAKE_LEN = 0.076;
 const CAN_LEN = 0.190;
+/** The SD barrel's integral can: from inside its shroud to its mouth, 0.205 m (the first MP5SD can ran to -0.644, 0.286 m). */
+const SD_START = -0.358;
+const SD_END = -0.563;
 const MUZZLE = TIP_AT - PRONG_LEN;
 const MUZZLE_SHORT = TIP_SHORT - PRONG_LEN;
 const MUZZLE_LONG = TIP_LONG - PRONG_LEN;
@@ -90,6 +93,10 @@ const WALNUT_DARK: Finish = { ...F.walnutDark, wear: 0.04 };
 const SAGE: Finish = { color: 0x5a604e, rough: 0.66, metal: 0.03, wear: 0 };
 const SAGE_GRIP: Finish = { color: 0x5a604e, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
 const SAGE_DARK: Finish = { color: 0x454a3c, rough: 0.72, metal: 0.04, wear: 0 };
+// The SD barrel's black polymer shroud (the owner's call: black, not the sage of the other handguards).
+const SD_POLY: Finish = { color: 0x1f2124, rough: 0.6, metal: 0.04, wear: 0 };
+const SD_GRIP: Finish = { ...SD_POLY, rough: 0.82, metal: 0.02, kind: Kind.stipple };
+const SD_DARK: Finish = { color: 0x0e0f11, rough: 0.74, metal: 0.04, wear: 0 };
 
 /** Stitched TIG/MIG weld bead along a 3D path, giving the stamped receiver its industrial Spine v2 seams. */
 function weldBead(m: Mesher, pts: readonly V3[], r = 0.00145, pulses = 12): void {
@@ -783,7 +790,7 @@ function mp5NavyHandguard(m: Mesher): void {
 }
 
 /**
- * Standard, short (MP5 Navy & MP5SD), and long (sage-green slotted shroud) barrel/handguard assemblies,
+ * Standard, short (MP5 Navy), SD (black ribbed shroud, integral can) and long (sage-green slotted shroud) barrel/handguard assemblies,
  * plus the shared shifting muzzle mount holding the 3-prong flash hider, ported brake, and octagonal-collar suppressor.
  */
 function barrels(m: Mesher): void {
@@ -839,8 +846,8 @@ function barrels(m: Mesher): void {
     m.at([0, BORE, TIP_AT + 0.003], null, () => m.cyl(0.0114, 0.006, 20));
   });
 
-  // 2. Short barrel (`barrelShort`, `harrowShort`): contains BOTH `shortNavy` (sculpted MP5 Navy sage handguard)
-  //    AND `shortSd` (MP5SD slim ribbed sage handguard + fat integral suppressor, shown only when `harrowCan` is also fitted).
+  // 2. Short barrel (`barrelShort`, `harrowShort`): the sculpted MP5 Navy sage handguard (`shortNavy`). With the suppressor the
+  //    regular can threads onto its muzzle (the muzzle mount moves back by SHORT_SHIFT).
   m.part('barrelShort', [0, 0, 0], () => {
     const shortNotchZ = CHARGE_REST_Z + SHORT_CHARGE_SHIFT + CHARGE_TRAVEL;
 
@@ -873,45 +880,45 @@ function barrels(m: Mesher): void {
       m.use(COMP_NITRIDE);
       m.at([0, BORE, TIP_SHORT + 0.003], null, () => m.cyl(0.0126, 0.006, 20));
     });
+  });
 
-    // 2b. MP5SD look (`shortSd`, visible ONLY when both `harrowShort` + `harrowCan` are fitted):
-    //     Slim cylindrical ribbed sage-green SD shroud + fat integral-looking dark steel suppressor emerging out the front!
-    m.part('shortSd', [0, 0, 0], () => {
-      m.use(COMP_NITRIDE);
-      m.at([0, 0.044, -0.154], null, () => m.cyl(0.0268, 0.018, 24));
-      m.use(SAGE);
-      m.at([0, 0.041, -0.262], null, () => m.cyl(0.0248, 0.204, 24));
-      // Fourteen crisp circumferential MP5SD grip ribs in sage polymer + recessed dark grooves.
-      for (let i = 0; i < 14; i++) {
-        const z = -0.172 - i * 0.0138;
-        m.use(SAGE_GRIP);
-        m.at([0, 0.041, z], null, () => m.cyl(0.0268, 0.0076, 22, 0.0012));
-        m.use(SAGE_DARK);
-        m.at([0, 0.041, z - 0.0068], null, () => m.cyl(0.0242, 0.0036, 20, 0.0004));
-      }
-      // Front steel SD shroud bezel ring where the fat integral suppressor exits.
-      m.use(NITRIDE);
-      m.at([0, 0.042, -0.366], null, () => m.pipe(0.0256, 0.0196, 0.014, 24));
+  // 2b. SD barrel (`barrelSd`, `harrowSd`, its own barrel-slot mod): slim cylindrical ribbed BLACK polymer shroud and a fat integral
+  //     dark-steel suppressor out of the front, 30% shorter than the first MP5SD can (0.271 m to 0.190 m past the shroud's bezel).
+  //     It shuts the muzzle slot (`ModDef.excludes`), so no flash hider, brake or can ever sits on it: `harrowSd` hides `muzzleMount`.
+  m.part('barrelSd', [0, 0, 0], () => {
+    const shortNotchZ = CHARGE_REST_Z + SHORT_CHARGE_SHIFT + CHARGE_TRAVEL;
+    m.use(COMP_NITRIDE);
+    m.at([0, 0.044, -0.154], null, () => m.cyl(0.0268, 0.018, 24));
+    m.use(SD_POLY);
+    m.at([0, 0.041, -0.262], null, () => m.cyl(0.0248, 0.204, 24));
+    // Fourteen crisp circumferential grip ribs in black polymer + recessed darker grooves.
+    for (let i = 0; i < 14; i++) {
+      const z = -0.172 - i * 0.0138;
+      m.use(SD_GRIP);
+      m.at([0, 0.041, z], null, () => m.cyl(0.0268, 0.0076, 22, 0.0012));
+      m.use(SD_DARK);
+      m.at([0, 0.041, z - 0.0068], null, () => m.cyl(0.0242, 0.0036, 20, 0.0004));
+    }
+    // Front steel shroud bezel ring where the fat integral suppressor exits.
+    m.use(NITRIDE);
+    m.at([0, 0.042, -0.366], null, () => m.pipe(0.0256, 0.0196, 0.014, 24));
 
-      cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
-      frontSightAssembly(m, FRONT_SIGHT_SHORT, false);
-      // Heavy front sight bridge collar hugging the fat integral suppressor cleanly.
-      m.use(COMP_NITRIDE);
-      m.at([0, BORE, FRONT_SIGHT_SHORT], null, () => m.pipe(0.0226, 0.0195, 0.022, 24));
+    cockingTube(m, FRONT_SIGHT_SHORT, shortNotchZ);
+    frontSightAssembly(m, FRONT_SIGHT_SHORT, false);
+    // Heavy front sight bridge collar hugging the fat integral suppressor cleanly.
+    m.use(COMP_NITRIDE);
+    m.at([0, BORE, FRONT_SIGHT_SHORT], null, () => m.pipe(0.0226, 0.0195, 0.022, 24));
 
-      // Fat integral-looking dark-steel MP5SD suppressor running from inside the SD shroud (-0.358) to the mouth (-0.644).
-      const sdEnd = TIP_SHORT - CAN_LEN;
-      const sdStart = -0.358;
-      m.use(BARREL_STEEL);
-      m.at([0, BORE, (sdStart + sdEnd) * 0.5], null, () => m.cyl(0.0195, sdStart - sdEnd, 26));
-      m.use(COMP_NITRIDE);
-      for (const z of [-0.435, -0.520, -0.605]) {
-        m.at([0, BORE, z], null, () => m.cyl(0.0201, 0.0045, 26, 0.0008));
-      }
-      m.at([0, BORE, sdEnd + 0.004], null, () => m.pipe(0.0195, 0.0085, 0.009, 26));
-      m.use(F.black);
-      m.at([0, BORE, sdEnd + 0.003], null, () => m.cyl(0.0085, 0.006, 18, 0));
-    });
+    // Fat integral dark-steel suppressor from inside the shroud (SD_START) to the mouth (SD_END).
+    m.use(BARREL_STEEL);
+    m.at([0, BORE, (SD_START + SD_END) * 0.5], null, () => m.cyl(0.0195, SD_START - SD_END, 26));
+    m.use(COMP_NITRIDE);
+    for (const z of [-0.420, -0.468, -0.516]) {
+      m.at([0, BORE, z], null, () => m.cyl(0.0201, 0.0045, 26, 0.0008));
+    }
+    m.at([0, BORE, SD_END + 0.004], null, () => m.pipe(0.0195, 0.0085, 0.009, 26));
+    m.use(F.black);
+    m.at([0, BORE, SD_END + 0.003], null, () => m.cyl(0.0085, 0.006, 18, 0));
   });
 
   // 3. Long barrel (`barrelLong`, `harrowLong`, hides `barrelStd`):
@@ -1034,7 +1041,7 @@ function barrels(m: Mesher): void {
         m.at([0, 0, -BRAKE_LEN + 0.0006], null, () => m.cyl(0.0072, 0.003, 16, 0));
       });
 
-      // 4c. Heavy octagonal-collar suppressor (`can`, `harrowCan`). `canRegular` hides when `harrowShort` is fitted (MP5SD takes over).
+      // 4c. Heavy octagonal-collar suppressor (`can`, `harrowCan`), on whichever barrel is fitted (the mount moves with it).
       m.part('can', [0, 0, 0], () => {
         m.part('canRegular', [0, 0, 0], () => {
           m.use(NITRIDE);
@@ -1263,7 +1270,7 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
     },
     {
       on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger'],
-      shade: [['shortNavy'], ['shortSd']],
+      shade: [['barrelShort'], ['barrelSd']],
     },
     {
       on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger'],
@@ -1284,6 +1291,7 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   model.socket('muzzleLong', [0, BORE, MUZZLE_LONG - 0.004]);
   model.socket('muzzleBrake', [0, 0, -BRAKE_LEN - 0.004], [0, 0, 0], 'brake');
   model.socket('muzzleCan', [0, 0, -CAN_LEN - 0.004], [0, 0, 0], 'can');
+  model.socket('muzzleSd', [0, BORE, SD_END - 0.004]);
   model.socket('eject', [0.024, 0.052, (PORT_FRONT + PORT_REAR) * 0.5]);
 
   // Hand sockets: right firing grip, left handguard support (shared flush height across all 4 handguards), mag swap, and HK slap sockets.
@@ -1303,12 +1311,27 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       harrowAcog: scope,
       harrowLight: { part: 'light' },
       harrowLam: { part: 'lam', laser: 'lam', laserRange: RIFLE_LAM_RANGE },
+      // The SD barrel FIRST: it takes the whole muzzle mount away (nothing fits its front), so its own muzzle wins even over a
+      // muzzle device a stale list still holds. It aims as the short barrel.
+      harrowSd: {
+        part: 'barrelSd',
+        hides: ['barrelStd', 'muzzleMount'],
+        muzzle: 'muzzleSd',
+        alsoMoves: [
+          { part: 'chargeTrack', z: SHORT_CHARGE_SHIFT },
+          { part: 'light', x: -0.006, z: 0.032 },
+          { part: 'lam', x: 0.006, z: 0.032 },
+        ],
+        sight: [0, SIGHT_Y, FRONT_SIGHT_SHORT],
+        rear: [0, SIGHT_Y, REAR_SIGHT_Z],
+        relief: RELIEF_SHORT,
+      },
       // Muzzle devices BEFORE barrels so `muzzleBrake` / `muzzleCan` win when stacked with short or long barrels.
       harrowBrake: { part: 'brake', hides: 'muzzleStd', muzzle: 'muzzleBrake' },
-      harrowCan: { part: 'can', also: 'shortSd', hides: ['muzzleStd', 'shortNavy'], muzzle: 'muzzleCan' },
+      harrowCan: { part: 'can', hides: 'muzzleStd', muzzle: 'muzzleCan' },
       harrowShort: {
         part: 'barrelShort',
-        hides: ['barrelStd', 'canRegular'],
+        hides: 'barrelStd',
         muzzle: 'muzzleShort',
         moves: { part: 'muzzleMount', z: SHORT_SHIFT },
         alsoMoves: [
@@ -1357,7 +1380,7 @@ function clip(a: Anim): void {
   const hasOptic = Boolean(a.mods?.has('reddot') || a.mods?.has('harrowHolo') || a.mods?.has('harrowAcog'));
   a.glow('sight', hasOptic ? 0 : 1);
 
-  // Unsuppressed short barrel (`harrowShort` without `harrowCan`): extra concussive blast jolt straight back & up (no roll/yaw).
+  // Unsuppressed short barrel (`harrowShort` without `harrowCan`; the SD barrel is suppressed and never jolts): extra concussive blast jolt straight back & up (no roll/yaw).
   if (a.mods?.has('harrowShort') && !a.mods?.has('harrowCan') && a.sinceFire < 0.095) {
     const k = 1 - outQuart(a.sinceFire / 0.095);
     a.gunP.z += k * 0.022;

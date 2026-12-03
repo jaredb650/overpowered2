@@ -5,7 +5,7 @@
 import type { ModId, WeaponId } from '../../core/gameplay';
 import type { ShopOffer } from '../../contracts/shop/rules';
 import { WEAPONS as DEFS, WEAPON_ORDER, type WeaponDef } from '../../weapons/data';
-import { MODS, MOD_ORDER, type ModDef } from '../../weapons/mods';
+import { MODS, MOD_ORDER, modsClash, type ModDef } from '../../weapons/mods';
 import { standing } from './order';
 
 /** Canonical display order for known mod slots. Unknown future slots sort alphabetically after these; Always on is last. */
@@ -38,35 +38,45 @@ const SLOT_TITLES: Readonly<Record<string, string>> = {
 const cmp = (a: string, b: string): number => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
 
 /**
- * The gun's fitted mods with `mod` swapped in (matching `Weapons.fitMod`: same-slot mods exclude each other; different slots
- * and no-slot mods stack; another gun's mods are ignored). A hovered mod that is already fitted gives the gun's build as it is.
+ * The gun's fitted mods with `mod` swapped in (matching `Weapons.fitMod`: mods that clash take each other off, `modsClash`:
+ * the same slot, or a slot one shuts, as the Harrow's SD barrel shuts the muzzle; other mods stack; another gun's are ignored).
+ * A hovered mod that is already fitted gives the gun's build as it is.
  */
 export function previewMods(fittedOnGun: ReadonlySet<ModId>, mod: ModId): Set<ModId> {
-  const def = MODS[mod];
-  const weapon = def.weapon;
+  const weapon = MODS[mod].weapon;
   const out = new Set<ModId>();
   for (const m of fittedOnGun) {
     if (MODS[m]?.weapon !== weapon) continue;
     out.add(m);
   }
   if (out.has(mod)) return out;
-  if (def.slot) {
-    for (const m of out) {
-      if (MODS[m]?.slot === def.slot) out.delete(m);
-    }
-  }
+  for (const m of out) if (modsClash(m, mod)) out.delete(m);
   out.add(mod);
   return out;
 }
 
-/** The currently fitted mod on the same gun that fitting `mod` would take off, or null if none (or if `mod` is already fitted). */
+/** Every fitted mod on the same gun that fitting `mod` would take off (none if `mod` is already fitted), in `MOD_ORDER`. */
+export function replacedMods(fittedOnGun: ReadonlySet<ModId>, mod: ModId): ModId[] {
+  if (fittedOnGun.has(mod)) return [];
+  return MOD_ORDER.filter(m => fittedOnGun.has(m) && modsClash(m, mod));
+}
+
+/** The first fitted mod that fitting `mod` would take off, or null if none (or if `mod` is already fitted). */
 export function replacedMod(fittedOnGun: ReadonlySet<ModId>, mod: ModId): ModId | null {
-  const def = MODS[mod];
-  if (!def.slot || fittedOnGun.has(mod)) return null;
-  for (const m of fittedOnGun) {
-    if (m !== mod && MODS[m]?.weapon === def.weapon && MODS[m]?.slot === def.slot) return m;
-  }
-  return null;
+  return replacedMods(fittedOnGun, mod)[0] ?? null;
+}
+
+/**
+ * The shop's word when fitting `mod` takes off a mod of another slot (the SD barrel and a muzzle device), or null when every
+ * mod it replaces shares its slot.
+ */
+export function clashNote(mod: ModId, replaced: readonly ModId[]): string | null {
+  const other = replaced.find(m => MODS[m].slot !== MODS[mod].slot);
+  if (!other) return null;
+  const shut = MODS[mod].excludes?.includes(MODS[other].slot!) ? mod : other;
+  const device = shut === mod ? other : mod;
+  return `The ${MODS[shut].name} is its own suppressor and leaves no muzzle to attach a ${MODS[device].name.toLowerCase()} to. `
+    + 'Procurement does not fit accessories to accessories.';
 }
 
 /** Fitted mods belonging only to `gun`. */

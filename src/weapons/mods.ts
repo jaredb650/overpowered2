@@ -24,6 +24,11 @@ export interface ModDef {
   slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'forend';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
+  /**
+   * Other slots this mod shuts on its gun (the Harrow's SD barrel is its own suppressor, so it takes no muzzle device): fitting it
+   * takes off whatever sits there, and fitting a mod there takes it off, as two mods of one slot do. See `modsClash`.
+   */
+  excludes?: readonly NonNullable<ModDef['slot']>[];
 }
 
 const smg = WEAPONS.smg;
@@ -249,7 +254,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowAcog: { id: 'harrowAcog', weapon: 'harrow', name: 'ACOG', patch: { ads: ACOG }, slot: 'sight' },
   // Harrow 2.0 mods: short barrel (+15% rate, 600→690 rpm; unsuppressed adds concussive visual/audio blast only, no aim change),
   // long marksman barrel (600→570 rpm, 60→72 dmg scaling ammo mods, +0.4 m penetration, heavy armour class, AP/API pierce plates),
-  // suppressor (deep suppressed shot, integral MP5SD look on short barrel), muzzle brake (+5% rate), 40-round curved magazine,
+  // suppressor (deep suppressed shot; on the short barrel it sits on the short barrel's muzzle), SD barrel (the short barrel's rate
+  // with its own integral suppressor: exactly short barrel + suppressor, and no muzzle device fits it), muzzle brake (+5% rate), 40-round curved magazine,
   // AK5-style folding stock (quicker draw/ADS for a touch more visual kick), and tuned bolt (+15% rate, stacking to ~833 rpm).
   harrowShort: {
     id: 'harrowShort', weapon: 'harrow', name: 'Short barrel', slot: 'barrel',
@@ -264,6 +270,13 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
           fovPunch: d.fovPunch * 2.2,
           sounds: [{ id: 'harrow2_shot', pitch: 1.09, volume: 1.15, pitchJitter: 0.035 }],
         }),
+  },
+  // The SD barrel: what short barrel + suppressor give, in one part (690 rpm, the suppressed shot and flash, recoil x1.12), and it
+  // shuts the muzzle slot. `harrow2.test.ts` holds it equal to that pair with every other Harrow mod.
+  harrowSd: {
+    id: 'harrowSd', weapon: 'harrow', name: 'SD barrel', slot: 'barrel', excludes: ['muzzle'],
+    patch: { interval: WEAPONS.harrow.interval / 1.15, muzzle: 'suppressed', sounds: [{ id: 'harrow2_suppressed_shot', pitchJitter: 0.03 }] },
+    adjust: d => ({ recoil: d.recoil * 1.12 }),
   },
   harrowLong: {
     id: 'harrowLong', weapon: 'harrow', name: 'Long barrel', slot: 'barrel',
@@ -866,7 +879,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
@@ -897,18 +910,45 @@ export const MOD_ORDER: readonly ModId[] = [
   ...API_GUNS.map(apiOf),
 ];
 
+/** The mods that shut another slot (`ModDef.excludes`). */
+const EXCLUDERS: readonly ModId[] = MOD_ORDER.filter(m => MODS[m].excludes?.length);
+
 /** Held and fitted at the start of every run: the Gimlet's ACOG and suppressor, the SMG's light. The shop takes them off and puts them back. */
 export const ISSUED: readonly ModId[] = ['gimletAcog', 'gimletCan', 'smgLight'];
+
+/**
+ * Whether two mods cannot be fitted together: the same gun and the same slot, or one shuts the other's slot (`excludes`).
+ * Every place that fits or previews a mod takes off what clashes with it (`Weapons.fitMod`, the shop's preview, starter and
+ * PvP loadouts).
+ */
+export function modsClash(a: ModId, b: ModId): boolean {
+  if (a === b) return false;
+  const x = MODS[a], y = MODS[b];
+  if (!x || !y || x.weapon !== y.weapon) return false;
+  if (x.slot && x.slot === y.slot) return true;
+  return Boolean((y.slot && x.excludes?.includes(y.slot)) || (x.slot && y.excludes?.includes(x.slot)));
+}
+
+/**
+ * A mod that a fitted mod's `excludes` shuts out, so it counts for nothing: a list saved by an older build (or a peer's) that
+ * holds the SD barrel and a muzzle device fires and looks as the SD barrel alone. No allocation when nothing is shut out.
+ */
+export function modShutOut(m: ModId, fitted: ReadonlySet<ModId>): boolean {
+  const slot = MODS[m]?.slot;
+  if (!slot) return false;
+  for (const n of EXCLUDERS) if (n !== m && fitted.has(n) && MODS[n].weapon === MODS[m].weapon && MODS[n].excludes!.includes(slot)) return true;
+  return false;
+}
 
 /** `id`'s row with every fitted mod of its own patched over it, or the row itself when none is. */
 export function moddedDef(id: WeaponId, fitted: ReadonlySet<ModId>): WeaponDef {
   let def = WEAPONS[id];
-  for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id) {
+  for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id && !modShutOut(m, fitted)) {
     const patch = MODS[m].patch;
     // +P multiplies the fitted gun's damage, including the SMG suppressor's boost in its separate slot.
     const damage = patch.load === 'plusP' ? def.damage * AMMO.plusP.flesh : patch.damage ?? def.damage;
     def = { ...def, ...patch, damage };
   }
-  for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id && MODS[m].adjust) def = { ...def, ...MODS[m].adjust!(def) };
+  for (const m of MOD_ORDER) if (fitted.has(m) && MODS[m].weapon === id && MODS[m].adjust && !modShutOut(m, fitted)) def = { ...def, ...MODS[m].adjust!(def) };
   return def;
 }

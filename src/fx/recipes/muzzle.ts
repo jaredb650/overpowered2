@@ -86,10 +86,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffe0a0, 2.4), size: 0.3, points: 4, inner: 0.14, petals: 3, petalLength: 0.85, life: FLASH,
     light: 0xffd090, lightPower: 6, lightRadius: 10, wisp: 0.08, sparks: 3,
   },
-  // Harrow short barrel unsuppressed: extra concussive 7.62 fireball with side flash jets and a tight blast ring.
+  // Harrow short barrel unsuppressed: a concussive 7.62 blast that keeps the target in sight. The blast goes out to the flanks
+  // (the side jets, `CARBINE_SHORT_FLASH`) and into the light; what sits on the sight line is small: a 0.26 m star (0.56 before
+  // 2026-12-03), two 0.6 m tongues (four of 1.35), a thin wisp (0.07, was 0.18) and a shorter life (1.2 frames' FLASH, was 1.45).
   carbineShort: {
-    color: hot(0xffbc58, 2.9), size: 0.56, points: 6, inner: 0.18, petals: 4, petalLength: 1.35, life: FLASH * 1.45,
-    light: 0xffb860, lightPower: 14, lightRadius: 15, wisp: 0.18, sparks: 12,
+    color: hot(0xffbc58, 2.5), size: 0.26, points: 6, inner: 0.18, petals: 2, petalLength: 0.6, life: FLASH * 1.2,
+    light: 0xffb860, lightPower: 14, lightRadius: 15, wisp: 0.07, sparks: 10,
   },
   // Rivet: a small tight pop, gone in a frame.
   pistol: {
@@ -175,8 +177,11 @@ export const HYPER_FLASH = {
  * mattock.ts `brake`), `length` long and `width` wide, thrown a little forward and up. Metres before the view-model scale.
  */
 export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, length: 0.62, width: 0.1, life: 0.06 } as const;
-/** Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues + brief shock ring at the stub muzzle. */
-export const CARBINE_SHORT_FLASH = { length: 0.42, width: 0.085, life: 0.052, ring: 0.135, ringLife: 0.065 } as const;
+/**
+ * Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues out to the flanks (0.46 m, was 0.42: the punch moved
+ * off the sight line and into them) + a brief hollow shock ring at the stub muzzle (0.12 m, was 0.135).
+ */
+export const CARBINE_SHORT_FLASH = { length: 0.46, width: 0.085, life: 0.052, ring: 0.12, ringLife: 0.065 } as const;
 
 /**
  * The rest of the Mattock's blast, per kind: a second, whiter star a frame later (`second`, its size against the first), a

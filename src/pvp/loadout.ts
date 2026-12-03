@@ -19,7 +19,7 @@ import type { ModId, WeaponId } from '../core/gameplay';
 import { ALL_SINGLE_SLOTS, defaultLoadout as defaultFrame, normalizeLoadout as normalizeFrame, type FrameLoadout } from '../frame/loadout';
 import { IMPLANTS, type ImplantClass } from '../progression/implants';
 import { WEAPONS } from '../weapons/data';
-import { MODS } from '../weapons/mods';
+import { MODS, modsClash } from '../weapons/mods';
 import { PVP_BRAIN_CHIPS, PVP_STREAKS, isPvpImplant } from './balance';
 import type {
   PvpBrainChipId, PvpImplantId, PvpLoadout, PvpPistolId, PvpRifleId, PvpShotgunId, PvpStarterWeaponId, PvpStreakId, PvpStreakTier,
@@ -101,7 +101,6 @@ export function validateWeaponMods(weaponId: unknown, modIds: unknown): ModCheck
   if (!Array.isArray(modIds)) return { mods, issues: [`${WEAPONS[weaponId].name}: the mod list was not a list.`] };
   const gun = WEAPONS[weaponId].name;
   const seen = new Set<ModId>();
-  const slots = new Map<string, ModId>();
   if (modIds.length > MOD_SCAN_LIMIT) issues.push(`${gun}: only the first ${MOD_SCAN_LIMIT} entries of the mod list were read.`);
   for (const raw of modIds.slice(0, MOD_SCAN_LIMIT) as unknown[]) {
     if (!isMod(raw)) {
@@ -117,23 +116,22 @@ export function validateWeaponMods(weaponId: unknown, modIds: unknown): ModCheck
       issues.push(`${gun}: ${mod.name} (${raw}) was listed twice.`);
       continue;
     }
-    const holder = mod.slot ? slots.get(mod.slot) : undefined;
+    const holder = mods.find(m => modsClash(m, raw));
     if (holder) {
-      issues.push(`${gun}: ${mod.name} (${raw}) and ${MODS[holder].name} (${holder}) share the ${mod.slot} slot. ${MODS[holder].name} stays.`);
+      issues.push(MODS[holder].slot === mod.slot
+        ? `${gun}: ${mod.name} (${raw}) and ${MODS[holder].name} (${holder}) share the ${mod.slot} slot. ${MODS[holder].name} stays.`
+        : `${gun}: ${mod.name} (${raw}) and ${MODS[holder].name} (${holder}) cannot be fitted together. ${MODS[holder].name} stays.`);
       continue;
     }
-    if (mod.slot) slots.set(mod.slot, raw);
     seen.add(raw);
     mods.push(raw);
   }
   return { mods, issues };
 }
 
-/** The first mod named that already sits in the slot `mod` wants on this list, or null. For a picker's "replaces" line. */
+/** The first mod named that clashes with `mod` on this list (its slot, or one it shuts: `modsClash`), or null. For a picker's "replaces" line. */
 export function modConflict(fitted: readonly ModId[], mod: ModId): ModId | null {
-  const slot = MODS[mod].slot;
-  if (!slot) return null;
-  return fitted.find(m => m !== mod && MODS[m].weapon === MODS[mod].weapon && MODS[m].slot === slot) ?? null;
+  return fitted.find(m => modsClash(m, mod)) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------
