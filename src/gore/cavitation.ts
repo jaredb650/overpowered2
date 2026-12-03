@@ -76,11 +76,28 @@ export const CavitationTuning = {
   /** Most the bump tilts the skin's normal for the light (the length added to a unit normal, 0.6 is about 30 degrees). */
   maxTilt: 0.6,
   /**
-   * A head a cavitating round bursts (gore/index.ts `burstHead`): it stays on for this many seconds of world time (slow
-   * motion stretches it), ballooning, and bursts at the swell's peak (`rise`). Everything else of the kill (score, hit
-   * marker, sounds) is on the hit frame; only the burst waits. With the 25 ms hit-stop that is about 65 ms at full speed.
+   * How much slower a head swelling to burst runs than a body's swell: its whole timeline (the rise to the peak, the
+   * fall, its life) and the wait until it bursts are stretched by this (owner's playtest, 2026-12-03: "it happens too
+   * fast, maybe slow it down like 25%"). A body's swell keeps `rise` and `life`.
    */
-  headBeat: 0.04,
+  headSlow: 1.25,
+  /**
+   * A head a cavitating round bursts (gore/index.ts `burstHead`): it stays on for this many seconds of world time (slow
+   * motion stretches it), ballooning, and bursts at the swell's peak (`rise` times `headSlow`, 50 ms). Everything else of
+   * the kill (score, hit marker, sounds) is on the hit frame; only the burst waits. With the 25 ms hit-stop that is about
+   * 75 ms at full speed. It was 40 ms.
+   */
+  headBeat: 0.05,
+  /**
+   * The torn ring on a head swelling to burst (`headRingRadius`, `Character.tearHead`): a hole opens in the skin where the
+   * round went in, on the shooter's side, and its torn, bloody rim races outward as the head swells, so the burst reads as
+   * the skin giving way. Its radius in head hit radii: this much on the hit frame (a big exit-sized hole at once)...
+   */
+  ringFrom: 0.25,
+  /** ...and this much at the burst, easing out (fast at first): about three quarters of the face. */
+  ringTo: 0.75,
+  /** How far it opens (`OpenDepth`): the skin goes and the meat under it shows, wet and red. */
+  ringDepth: 1,
   /** The head's balloon push as a share of the round's swell height: the Awl at 1x grows the head about 1.45 times. */
   headSwell: 1.1,
   /** The head's balloon girth, in head hit radii: 2 swells the whole skull nearly evenly. */
@@ -95,6 +112,12 @@ export const CavitationTuning = {
   pelletReach: 0.3,
   /** A blast's swell is this many times as wide as its pellets' spread round their middle, if that is wider than its own. */
   pelletSpread: 1.2,
+  /**
+   * Shotguns' swells (every pellet gun's blast and the slugs, `SHOTGUNS`) are this many times as big, high and wide, as
+   * the rest of the table gives (owner, 2026-12-03: they gib more often than they swell, so a swell they do make must be
+   * seen). The cavity weight goes up by this to the 2/3 (size goes as weight^1.5). The fold cap still holds the push.
+   */
+  shotgunBoost: 1.5,
   /** Metres along the round's path, into the body, over which skin swells: the far side of a limb or a trunk too. */
   reach: 0.3,
   /** How much of the entry's swell the far side (exit) gets. */
@@ -114,7 +137,7 @@ export const CAVITY: Readonly<Record<string, number>> = {
   flail: 0.85,
   gimlet: 0.8,
   bodkin: 0.35,
-  // Snipers on key 4: the Awl's is the biggest swell in the game.
+  // Snipers on key 4: the Awl's is the biggest swell of any rifle round (a Mattock slug, with the shotguns' boost, is bigger).
   awl: 1.6,
   sabot: 1.3,
   // Key 8's machine guns.
@@ -195,18 +218,28 @@ export const LOAD_CAVITY: Readonly<Record<string, number>> = {
   flash: 0,
 };
 
+/** The shotguns (`CavitationTuning.shotgunBoost`): their pellets, and the slugs of those that fire one as a round. */
+export const SHOTGUNS: ReadonlySet<string> = new Set(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock', 'ally_shotgun', 'frame_shotgun']);
+
+/** What a shotgun's cavity weight is multiplied by: size goes as weight^1.5, so this makes it `shotgunBoost` times as big. */
+export function shotgunWeight(): number {
+  return CavitationTuning.shotgunBoost ** (2 / 3);
+}
+
 /** How hard this hit swells the skin, 0 for none: bullets and pellets that pierce skin fast. `strength` is not in it. */
 export function cavityOf(type: string, source: string, load?: string): number {
-  const k = type === 'bullet' ? CAVITY[source] ?? 0 : type === 'pellet' ? PELLET_CAVITY[source] ?? 0 : 0;
+  let k = type === 'bullet' ? CAVITY[source] ?? 0 : type === 'pellet' ? PELLET_CAVITY[source] ?? 0 : 0;
+  if (k > 0 && SHOTGUNS.has(source)) k *= shotgunWeight();
   return k > 0 && load !== undefined ? k * (LOAD_CAVITY[load] ?? 1) : k;
 }
 
 /**
  * One pellet's share of a blast's swell from its range (0 point blank, 1 at the far end of the pellet rules, as
- * `WoundPlanner.pellet` measures it): full up close, a quarter at range.
+ * `WoundPlanner.pellet` measures it): full up close, a quarter at range, falling evenly in between (owner, 2026-12-03:
+ * it fell as the square root, so half of it was gone a quarter of the way out).
  */
 export function pelletWeight(k: number, range: number): number {
-  return k * (1 - 0.75 * Math.sqrt(Math.min(1, Math.max(0, range))));
+  return k * (1 - 0.75 * Math.min(1, Math.max(0, range)));
 }
 
 /** One pellet that landed, in world space: where, which way, its weight (`pelletWeight`) and the bone it struck. */
@@ -233,8 +266,11 @@ export interface PelletSwell {
   top: number;
 }
 
-/** Most a blast's swell may be: a point-blank Mattock or a Deuce's two barrels is among the biggest, a little over the Awl. */
-export const PELLET_MAX = 2;
+/**
+ * Most a blast's swell may be: a point-blank Mattock or a Deuce's two barrels is among the biggest, over the Awl. It was 2
+ * before the shotguns' boost and goes up with it, so the biggest blast grows by `shotgunBoost` too.
+ */
+export const PELLET_MAX = 2 * CavitationTuning.shotgunBoost ** (2 / 3);
 /** At most this many swells a blast puts on one body. */
 export const PELLET_SWELLS = 2;
 
@@ -367,6 +403,18 @@ export function headBurstSwell(k: number, size: number, headRadius: number, out:
 }
 
 const _size = { height: 0, radius: 0 };
+
+/**
+ * The torn ring's radius in metres (bind space) `t` seconds of world time after the round that bursts a head went in, on
+ * a head of hit radius `headRadius`: `ringFrom` head radii at once, easing out to `ringTo` by the burst (`headBeat`), and
+ * held there. Fast at first: half of its growth is in the first 30 % of the beat.
+ */
+export function headRingRadius(t: number, headRadius: number): number {
+  const c = CavitationTuning;
+  const u = Math.min(1, Math.max(0, t / c.headBeat));
+  const e = 1 - (1 - u) * (1 - u);
+  return headRadius * (c.ringFrom + (c.ringTo - c.ringFrom) * e);
+}
 
 /** The balloon's girth in metres (see `CavitationTuning.girth`): `capRadius` is the struck bone's hit capsule radius, 0 for none. */
 export function cavityGirth(radius: number, capRadius: number): number {

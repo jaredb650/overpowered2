@@ -108,7 +108,10 @@ export interface Settings {
    * 4b), an index into `PHYSICAL_BODY_COUNTS`. Each costs about 0.13 ms of a frame on a desktop, 0.2 to 0.25 on an M1 laptop.
    */
   bodies: number;
-  /** Temporary slider (owner to find the default): multiplier on the skin swell of a rifle round, 1 to 10 (`CAVITATION_RANGE`). */
+  /**
+   * Multiplier on the skin swell of a fast round, 1 to 10 (`CAVITATION_RANGE`). 10 by default (owner, 2026-12-03: "anything
+   * below 10x is not noticeable"); a value saved under an older build is kept as it is.
+   */
   cavitation: number;
 }
 
@@ -119,7 +122,7 @@ export const DEFAULTS: Readonly<Settings> = {
   bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
   holdToHop: false, aimHold: false, aimSensitivity: TUNING.ads.sensitivity, hitText: 0, chatter: CHATTER_BUBBLES, voices: 1,
   suppression: true, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
-  vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 1,
+  vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 10,
 };
 
 /** Raised from 4 to 10 for low-DPI mice. Values saved under the old cap (0.1 to 4) are inside the new range and load unchanged. */

@@ -311,10 +311,17 @@ describe('vehicle enemy vision setting', () => {
 
 
 describe('the Cavitation slider', () => {
-  it('defaults to 1, keeps a saved value, and clamps hand-edited ones to 1..10', async () => {
+  it('defaults to 10 (owner, 2026-12-03), keeps a saved value, and clamps hand-edited ones to 1..10', async () => {
     const { CAVITATION_RANGE } = await import('./settings');
+    const { DevFlags } = await import('../core/devflags');
     expect(CAVITATION_RANGE).toEqual([1, 10]);
-    expect(DEFAULTS.cavitation).toBe(1);
+    expect(DEFAULTS.cavitation).toBe(10);
+    // A fresh profile, and one saved before the slider existed, get 10; so does the code's own default.
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+    expect(loadSettings().cavitation).toBe(10);
+    store({ fov: 95 });
+    expect(loadSettings().cavitation).toBe(10);
+    expect(DevFlags.cavitation).toBe(10);
     store({ cavitation: 3.4 });
     expect(loadSettings().cavitation).toBe(3.4);
     store({ cavitation: 99 });

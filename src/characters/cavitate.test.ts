@@ -126,3 +126,65 @@ describe('temporary cavitation on a body', () => {
     expect(d[o2 + 10]).toBe(0);
   });
 });
+
+describe('a head swelling to burst (owner, 2026-12-03)', () => {
+  it('runs a quarter slower than a body swell: its peak at 50 ms, its life 625 ms; a body swell keeps 40 and 500', () => {
+    const T = CavitationTuning;
+    expect(T.headSlow).toBe(1.25);
+    const a = archetype();
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    const time = a.time as { elapsed: number };
+    const at = new THREE.Vector3(0, 1.7, 0.1), into = new THREE.Vector3(0, 0, -1);
+    c.cavitate(B.head, at, into, undefined, 0.1, 0.05, 0.25, 0.2, 'body', T.headSlow);
+    c.cavitate(B.chest, new THREE.Vector3(0, 1.3, 0.15), into, undefined, 0.1, 0.05, 0.3, 0.2, 'head');
+    const d = c.skeleton.boneMatrices!;
+    const o = (c as unknown as { extras: number }).extras + EXTRA_CAV * 4 + 3;
+    const head = () => d[o]!, body = () => d[o + CAV_TEXELS * 4]!;
+    time.elapsed = T.rise;
+    c.skeleton.update();
+    expect(body()).toBeCloseTo(0.1, 5);
+    expect(head()).toBeLessThan(0.1 * 0.97);
+    time.elapsed = T.rise * T.headSlow;
+    c.skeleton.update();
+    expect(head()).toBeCloseTo(0.1, 5);
+    // The body's is gone at 500 ms; the head's lives on to 625.
+    time.elapsed = T.life + 0.001;
+    c.skeleton.update();
+    expect(body()).toBe(0);
+    const live = (c as unknown as { cavLive: number });
+    expect(live.cavLive).toBe(1);
+    time.elapsed = T.life * T.headSlow + 0.001;
+    c.skeleton.update();
+    expect(live.cavLive).toBe(0);
+    expect(head()).toBe(0);
+  });
+
+  it('tears a ring open where the round went in, growing to its full size by the burst, and then stops', () => {
+    const T = CavitationTuning;
+    const a = archetype();
+    // An opening needs an inner body to show; the stand-in skin does for one here.
+    (a as { interior: THREE.BufferGeometry | null }).interior = a.model.lods[0]!;
+    (a as { interiorMaterial: THREE.Material | null }).interiorMaterial = new THREE.MeshBasicMaterial();
+    (a as { backingMaterial: THREE.Material | null }).backingMaterial = new THREE.MeshBasicMaterial();
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    const time = a.time as { elapsed: number };
+    const r = 0.1;
+    expect(c.tearHead(B.head, new THREE.Vector3(0, a.bindPositions[B.head]!.y, 0.1), r)).toBe(true);
+    expect(c.openings).toBe(1);
+    const opens = (c as unknown as { opens: { radius(i: number): number } }).opens;
+    expect(opens.radius(0)).toBeCloseTo(r * T.ringFrom, 6);
+    c.cavitate(B.head, new THREE.Vector3(0, 1.7, 0.1), new THREE.Vector3(0, 0, -1), undefined, 0.1, 0.05, 0.25, 0.2, 'body', T.headSlow);
+    time.elapsed = T.headBeat * 0.3;
+    c.skeleton.update();
+    const early = opens.radius(0);
+    expect(early).toBeGreaterThan(r * (T.ringFrom + (T.ringTo - T.ringFrom) * 0.5));
+    time.elapsed = T.headBeat;
+    c.skeleton.update();
+    expect(opens.radius(0)).toBeCloseTo(r * T.ringTo, 6);
+    // One opening grown in place, not a new one a frame; done growing, it is not stepped again.
+    expect(c.openings).toBe(1);
+    expect((c as unknown as { ringHead: number }).ringHead).toBe(0);
+  });
+});
