@@ -3003,8 +3003,8 @@ export class Gore implements GoreSystem {
   /**
    * The Fallout burst: the head comes apart into the pieces it is made of, sized to it, and the neck is left a stump.
    * Works on a body gore already has, which loses the head's part of its ragdoll as a cut limb would. A round that
-   * cavitates (gore/cavitation.ts) first balloons the head for `CavitationTuning.headBeat` of world time and the burst
-   * comes at the swell's peak (`burstHeadNow` from `update`); the burst's sounds are on the hit frame either way.
+   * cavitates (gore/cavitation.ts) first balloons the head for `CavitationTuning.headBeat` of world time, its skin torn
+   * open on the shooter's side (`tearHead`), and the burst comes at the swell's peak (`burstHeadNow` from `update`); the burst's sounds are on the hit frame either way.
    */
   private burstHead(char: CharacterInstance, neck: number, damage: DamageInfo): void {
     if (this.headGoing(char)) return;
@@ -3048,7 +3048,9 @@ export class Gore implements GoreSystem {
     // In through the near side of the skull along the round's line, so the balloon is round the head's middle.
     const dir = _v2.copy(damage.dir).normalize();
     _v3.copy(at).addScaledVector(dir, -r);
-    if (!char.cavitate(headBone, _v3, dir, undefined, swell.height, swell.width, swell.reach, swell.girth, 'body')) return false;
+    if (!char.cavitate(headBone, _v3, dir, undefined, swell.height, swell.width, swell.reach, swell.girth, 'body', CavitationTuning.headSlow)) return false;
+    // The skin tears open on the side the round came in, its rim racing out as the head swells (the owner, 2026-12-03).
+    char.tearHead?.(headBone, _v3, r);
     this.headsGoing.push({ char, neck, at: this.ctx.time.elapsed + CavitationTuning.headBeat, dir: dir.clone() });
     return true;
   }

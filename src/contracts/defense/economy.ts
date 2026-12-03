@@ -81,6 +81,8 @@ export interface ShopView {
     hardwareSlots?: number;
     tiers?: ReadonlyMap<ImplantId, StreakTier>;
     cleared: number;
+    /** Cheat: every wave lock lifted. */
+    wavesUnlocked?: boolean;
   };
 }
 
@@ -253,7 +255,7 @@ function implants(v: ShopView): Offer[] {
   const rows = implantOffers({
     credits: v.credits, inBreak: v.inBreak, cleared: i.cleared, owned: v.owned, mods: new Set(), fitted: new Set(),
     implants: i.owned, implantsFitted: i.fitted, slots: i.slots, hardwareSlots: i.hardwareSlots, implantTiers: i.tiers,
-    chips: new Set(), chipsFitted: [], chipSlots: 2,
+    chips: new Set(), chipsFitted: [], chipSlots: 2, wavesUnlocked: i.wavesUnlocked,
   });
   return rows.map((o): Offer => {
     const a = o.act;

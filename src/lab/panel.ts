@@ -109,8 +109,8 @@ export interface PanelActions {
   maxGrenades(): void;
   /** Adds credits to the active shop/defense wallet for testing purchases. */
   addCredits(amount: number): void;
-  /** Unlocks all weapons in the shop regardless of wave cleared. */
-  unlockShopWeapons(): void;
+  /** Lifts every wave lock in the shop (weapons, mods, implants, brain chips, slots, upgrades). */
+  unlockShopWaves(): void;
   /** A weapon mod: hand it over, or fit it (granting it first) or take it off. */
   mod(id: ModId, act: ModCheat): void;
   /** An implant: hand it over, or fit it (granting it, opening every slot, and replacing its class) or take it off. */
@@ -157,7 +157,7 @@ export class LabPanel {
   private readonly implantButtons = new Map<ImplantId, { grant: HTMLButtonElement; fit: HTMLButtonElement; mk?: HTMLButtonElement }>();
   private readonly chipButtons = new Map<ChipId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
   private chipSlotButton: HTMLButtonElement | null = null;
-  private shopWeaponsButton: HTMLButtonElement | null = null;
+  private shopWavesButton: HTMLButtonElement | null = null;
 
   /** `vehicles`: this map runs them. The Crucible does not, and a row of buttons that do nothing is a trap. */
   constructor(private readonly s: LabSettings, private readonly on: PanelActions, private readonly vehicles = true) {
@@ -283,7 +283,7 @@ export class LabPanel {
     this.button(kit, '+1000 credits', () => this.on.addCredits(1000));
     this.el.append(kit);
     const shop = el('div', 'lab-row');
-    this.shopWeaponsButton = this.button(shop, 'Unlock all weapons in shop', () => this.on.unlockShopWeapons());
+    this.shopWavesButton = this.button(shop, 'Unlock shop wave locks', () => this.on.unlockShopWaves());
     this.el.append(shop);
     this.check(this.el, 'God mode', 'god');
     // Every weapon by name, in key order: a family's members sit side by side.
@@ -534,9 +534,9 @@ export class LabPanel {
     }
   }
 
-  /** Lit while every weapon is unlocked in the shop regardless of wave cleared. */
-  syncShop(weaponsUnlocked: boolean): void {
-    this.shopWeaponsButton?.classList.toggle('on', weaponsUnlocked);
+  /** Lit while every shop wave lock is lifted. */
+  syncShop(wavesUnlocked: boolean): void {
+    this.shopWavesButton?.classList.toggle('on', wavesUnlocked);
   }
 
   setStatus(text: string): void {

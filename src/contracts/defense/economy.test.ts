@@ -305,4 +305,14 @@ describe('implants at the Infirmary', () => {
     expect(find(list, { kind: 'implant', id: 'bloodthirst' }).price).toBe(0);
     expect(offers('infirmary', view()).some(o => o.section === 'Streak Implants' || o.section === 'Hardware')).toBe(false);
   });
+
+  it('lifts those wave locks with the cheat on, and keeps prices and slot order', () => {
+    const on = offers('infirmary', view(kit({ cleared: 0, wavesUnlocked: true })));
+    const off = offers('infirmary', view(kit({ cleared: 0 })));
+    expect(find(off, { kind: 'implant', id: 'berserk' }).why).toBe('Released after wave 6');
+    expect(find(on, { kind: 'implant', id: 'berserk' }).why).toBeNull();
+    expect(on.filter(o => o.why?.startsWith('Released after wave'))).toEqual([]);
+    expect(find(on, { kind: 'slot', id: 4, family: 'streak' }).why).toBe('Open slot 3 first');
+    expect(find(on, { kind: 'implant', id: 'hellfire' }).price).toBe(1600);
+  });
 });

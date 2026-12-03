@@ -108,7 +108,10 @@ export interface Settings {
    * 4b), an index into `PHYSICAL_BODY_COUNTS`. Each costs about 0.13 ms of a frame on a desktop, 0.2 to 0.25 on an M1 laptop.
    */
   bodies: number;
-  /** Temporary slider (owner to find the default): multiplier on the skin swell of a rifle round, 1 to 10 (`CAVITATION_RANGE`). */
+  /**
+   * Multiplier on the skin swell of a fast round, 1 to 10 (`CAVITATION_RANGE`). 10 by default (owner, 2026-12-03: "anything
+   * below 10x is not noticeable"); a value saved under an older build is kept as it is.
+   */
   cavitation: number;
 }
 
@@ -119,7 +122,7 @@ export const DEFAULTS: Readonly<Settings> = {
   bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
   holdToHop: false, aimHold: false, aimSensitivity: TUNING.ads.sensitivity, hitText: 0, chatter: CHATTER_BUBBLES, voices: 1,
   suppression: true, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
-  vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 1,
+  vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 10,
 };
 
 /** Raised from 4 to 10 for low-DPI mice. Values saved under the old cap (0.1 to 4) are inside the new range and load unchanged. */
@@ -131,6 +134,8 @@ export const valueToSlider = (v: number, min: number, max: number, curve = 1): n
 export const FOV_RANGE = [70, 120] as const;
 export const AIM_SENSITIVITY_RANGE = [0.3, 1.5] as const;
 export const CAVITATION_RANGE = [1, 10] as const;
+/** The Cavitation slider is hidden and the strength locked at 10x for everyone (owner, 2026-12-03). Set false to bring the slider back (and unhide its row in settingsScreen.ts). */
+export const CAVITATION_LOCKED = true;
 
 const clampPuffIdx = (v: number): number => clamp(Math.round(v), 0, BLOOD_PUFF_SCALES.length - 1);
 
@@ -157,7 +162,7 @@ function sanitize(s: Settings): void {
   s.chatter = clamp(Math.round(s.chatter), 0, CHATTER_LEVELS.length - 1);
   s.voices = clamp(s.voices);
   s.bodies = clamp(Math.round(s.bodies), 0, PHYSICAL_BODY_COUNTS.length - 1);
-  s.cavitation = clamp(Math.round(s.cavitation * 10) / 10, ...CAVITATION_RANGE);
+  s.cavitation = CAVITATION_LOCKED ? 10 : clamp(Math.round(s.cavitation * 10) / 10, ...CAVITATION_RANGE);
 }
 
 export function loadSettings(): Settings {
@@ -360,7 +365,7 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   if (!s.suppression) ctx.render?.post?.setSuppression?.(0);
   VehicleVision.enabled = s.vehicleVision;
   // A `?cavitation=` in the address (0 turns it off) wins over the slider for the session.
-  CavitationTuning.strength = DevFlags.cavitationInUrl ? DevFlags.cavitation : clamp(s.cavitation, ...CAVITATION_RANGE);
+  CavitationTuning.strength = DevFlags.cavitationInUrl ? DevFlags.cavitation : CAVITATION_LOCKED ? 10 : clamp(s.cavitation, ...CAVITATION_RANGE);
   AlwaysOnTuning.count = PHYSICAL_BODY_COUNTS[s.bodies] ?? AlwaysOnTuning.count;
   (ctx.hud as { applyHudSettings?(settings: Settings): void } | undefined)?.applyHudSettings?.(s);
 }

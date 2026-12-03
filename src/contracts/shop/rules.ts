@@ -50,8 +50,8 @@ export interface ShopView {
   chipSlots: number;
   /** The resupplies that would do nothing now: every reserve, the health or the armour already full. */
   full?: ReadonlySet<SupplyId>;
-  /** Cheat: every weapon in the shop is unlocked regardless of waves cleared. */
-  weaponsUnlocked?: boolean;
+  /** Cheat: every wave lock in the shop (weapons, mods, implants, brain chips, slots, upgrades) is lifted. */
+  wavesUnlocked?: boolean;
 }
 
 export interface ShopOffer {
@@ -79,7 +79,7 @@ export interface ShopOffer {
 
 const between = (v: ShopView): string | null => (v.inBreak ? null : 'Between waves only');
 const afford = (price: number, v: ShopView): string | null => (price > v.credits ? `Need ${price - v.credits} more` : null);
-const lockOf = (w: Ware, v: ShopView): boolean => w.wave > v.cleared;
+const lockOf = (w: Ware, v: ShopView): boolean => !v.wavesUnlocked && w.wave > v.cleared;
 const lockLine = (w: Ware): string => `Released after wave ${w.wave}`;
 
 /** Issued with every run, never sold: listed so the catalogue is the whole arsenal. */
@@ -95,7 +95,7 @@ export function weaponOffers(v: ShopView, wares = WEAPON_WARES): ShopOffer[] {
   return listedWeapons().map(id => {
     const ware = wares[id]!;
     const owned = v.owned.has(id);
-    const locked = !v.weaponsUnlocked && lockOf(ware, v);
+    const locked = lockOf(ware, v);
     const why = owned ? (issued(ware) ? 'Issued' : 'Owned') : locked ? lockLine(ware) : between(v) ?? afford(ware.price, v);
     const sale = owned ? { refund: refundFor(id, v, wares), sell: sellWhy(id, v, wares) } : {};
     return { act: { kind: 'weapon', id }, ware, owned, fitted: false, locked, why, ...sale };
