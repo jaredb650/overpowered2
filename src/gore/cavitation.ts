@@ -91,6 +91,10 @@ export const CavitationTuning = {
   headMin: 0.01,
   /** Metres the head's swell fades in over round the base of the neck (on a 1.85 m body), so the shoulders stay. */
   neckFade: 0.08,
+  /** Metres (on a 1.85 m body): pellets of one blast landing nearer than this to a swell's middle join it. */
+  pelletReach: 0.3,
+  /** A blast's swell is this many times as wide as its pellets' spread round their middle, if that is wider than its own. */
+  pelletSpread: 1.2,
   /** Metres along the round's path, into the body, over which skin swells: the far side of a limb or a trunk too. */
   reach: 0.3,
   /** How much of the entry's swell the far side (exit) gets. */
@@ -98,9 +102,10 @@ export const CavitationTuning = {
 };
 
 /**
- * How hard each round swells the skin, by weapon id (`DamageInfo.source`): 1 is a plain rifle round. Rifles and the
- * sniper rifles, the Awl biggest; pistol and SMG rounds a trace; anything not listed none at all (shotgun pellets, melee,
- * blasts, fire, stakes, cannon shells, the Lance).
+ * How hard each round swells the skin, by weapon id (`DamageInfo.source`, `type: 'bullet'`): 1 is a plain rifle round.
+ * The rule (owner, 2026-12-03): anything that pierces skin at supersonic or near-supersonic speed. Rifles and the sniper
+ * rifles, the Awl biggest; pistol and SMG rounds a trace; shotgun slugs one heavy round; pellets in `PELLET_CAVITY`.
+ * Anything not listed none at all: melee, blasts, fire, slow projectiles (stakes, the harpoon), the Lance's beam.
  */
 export const CAVITY: Readonly<Record<string, number>> = {
   // Rifles on key 1.
@@ -115,19 +120,208 @@ export const CAVITY: Readonly<Record<string, number>> = {
   // Key 8's machine guns.
   piledriver: 1.3,
   metalstorm: 0.6,
+  // Shotgun slugs (`type: 'bullet'` only on a slug load: pellets are `PELLET_CAVITY`): one heavy, slow, wide round.
+  mattock: 1.5,
+  billhook: 1.2,
   // Pistol and SMG rounds: barely there.
   ultramag: 0.4,
   judge: 0.35,
   smg: 0.2,
   rivet: 0.2,
   autoraffica: 0.15,
+  // The Trommel's 20 mm on key 8 (its burst's fragments strike with no bone and swell nothing).
+  buzzsaw: 1.8,
+  // Allies' guns (allies/data.ts; their shotgun's pellets are each a round, in `PELLET_CAVITY`).
+  ally_rifle: 1,
+  ally_carbine: 0.8,
+  ally_mg: 1.1,
+  ally_sniper: 1.4,
+  ally_pistol: 0.3,
+  ally_recruit: 0.8,
+  // Mounted and called-in guns that fire plain rounds (no shell that bursts).
+  door_gun: 1.8,
+  emplacement: 1.3,
+  jackal_hmg: 1.3,
+  jackal_auto_turret: 1,
+  fob_defense: 1,
+  sentry: 0.8,
+  deadeye_pierce: 1.6,
+  // A scrambled man's gun turned on his own side (contracts/scramble.ts).
+  scramble_pistol: 0.4,
+  scramble_berserk: 0.8,
+  // The Distraint Frame's kinetic guns.
+  frame_rotary: 1,
+  frame_shoulder_gatling_ap: 1.2,
+  frame_pointdef: 1.3,
+  frame_vulcan30_ap: 2,
+  frame_rail: 2,
 };
 
-/** How hard this hit swells the skin, 0 for none. Only bullets do; `CavitationTuning.strength` is not in it. */
-export function cavityOf(type: string, source: string): number {
-  if (type !== 'bullet') return 0;
-  return CAVITY[source] ?? 0;
+/**
+ * How hard one pellet (`type: 'pellet'`) swells the skin at point blank, by weapon id: the pellets of one blast that land on one
+ * body are added together (`mergePellets`), so a blast's whole load is about a rifle round's (pump 6 x 0.2, Thresher
+ * 4 x 0.26, Deuce 8 x 0.15 a barrel, Billhook 6 x 0.19) and the Mattock's 13 a heavy round's (13 x 0.13). The weight falls
+ * with range (`pelletWeight`). Slugs are one round, in `CAVITY`. Fragments (the Raufoss's, flak) are small.
+ */
+export const PELLET_CAVITY: Readonly<Record<string, number>> = {
+  shotgun: 0.2,
+  thresher: 0.26,
+  deuce: 0.15,
+  billhook: 0.19,
+  mattock: 0.13,
+  // An ally's shotgun (each pellet arrives as its own round) and the Frame's.
+  ally_shotgun: 0.15,
+  frame_shotgun: 0.25,
+  // Fragments and darts: supersonic, small, many (the Raufoss's, flak, a rocket's airburst, the Quiver's flechettes).
+  sabot: 0.08,
+  autocannon: 0.06,
+  rocket: 0.06,
+  quiver_flechette: 0.08,
+  frame_vulcan30_flak: 0.06,
+};
+
+/** What an ammo load does to the swell: hollow points open up, +P is faster, AP and flechettes go through with less. */
+export const LOAD_CAVITY: Readonly<Record<string, number>> = {
+  hp: 1.2,
+  plusP: 1.1,
+  ap: 0.9,
+  api: 0.95,
+  // A shotgun flechette load: 3.5 darts for every pellet, each a thin dart.
+  flechette: 0.3,
+  // Dragon's breath: burning magnesium, slower and lighter than lead.
+  dragon: 0.5,
+  // Blunt and none: they never reach here (no wound), but say so.
+  rubber: 0,
+  flash: 0,
+};
+
+/** How hard this hit swells the skin, 0 for none: bullets and pellets that pierce skin fast. `strength` is not in it. */
+export function cavityOf(type: string, source: string, load?: string): number {
+  const k = type === 'bullet' ? CAVITY[source] ?? 0 : type === 'pellet' ? PELLET_CAVITY[source] ?? 0 : 0;
+  return k > 0 && load !== undefined ? k * (LOAD_CAVITY[load] ?? 1) : k;
 }
+
+/**
+ * One pellet's share of a blast's swell from its range (0 point blank, 1 at the far end of the pellet rules, as
+ * `WoundPlanner.pellet` measures it): full up close, a quarter at range.
+ */
+export function pelletWeight(k: number, range: number): number {
+  return k * (1 - 0.75 * Math.sqrt(Math.min(1, Math.max(0, range))));
+}
+
+/** One pellet that landed, in world space: where, which way, its weight (`pelletWeight`) and the bone it struck. */
+export interface PelletHit {
+  x: number; y: number; z: number;
+  dx: number; dy: number; dz: number;
+  w: number;
+  bone: number;
+}
+
+/** A blast's swell on one body: the weighted middle of its pellets, their mean way in, the weight, how widely spread. */
+export interface PelletSwell {
+  x: number; y: number; z: number;
+  dx: number; dy: number; dz: number;
+  /** The summed weight, as a round's cavity (`CAVITY` units), at most `PELLET_MAX`. */
+  k: number;
+  /** Metres: the weighted spread of its pellets round the middle (root mean square). */
+  spread: number;
+  /** The bone of its heaviest pellet. */
+  bone: number;
+  /** How many pellets it holds. */
+  n: number;
+  /** The heaviest pellet's weight, to pick the bone. */
+  top: number;
+}
+
+/** Most a blast's swell may be: a point-blank Mattock or a Deuce's two barrels is among the biggest, a little over the Awl. */
+export const PELLET_MAX = 2;
+/** At most this many swells a blast puts on one body. */
+export const PELLET_SWELLS = 2;
+
+/**
+ * Merges the pellets of one blast on one body into at most `PELLET_SWELLS` swells (`out`, which must hold that many),
+ * so they neither fill a body's few pulse slots with crumbs nor push the big one out. Heaviest first, a pellet joins the
+ * swell whose middle is within `reach` metres, or starts one; past two, a swell's weight goes to the nearer of the two
+ * heaviest (where it landed does not move them), and a second swell under a quarter of the first's weight joins the first
+ * the same way. Returns how many.
+ */
+export function mergePellets(hits: readonly PelletHit[], count: number, reach: number, out: PelletSwell[]): number {
+  order.length = 0;
+  for (let i = 0; i < count; i++) if (hits[i]!.w > 0) order.push(i);
+  order.sort((a, b) => hits[b]!.w - hits[a]!.w);
+  let n = 0;
+  for (const i of order) {
+    const h = hits[i]!;
+    let best = -1, bestD = reach * reach;
+    for (let c = 0; c < n; c++) {
+      const s = work[c]!;
+      const dx = h.x - s.x / s.k, dy = h.y - s.y / s.k, dz = h.z - s.z / s.k;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d <= bestD) { bestD = d; best = c; }
+    }
+    if (best < 0 && n < work.length) {
+      best = n++;
+      const s = work[best]!;
+      s.x = s.y = s.z = s.dx = s.dy = s.dz = s.k = s.spread = s.n = s.top = 0;
+      s.bone = h.bone;
+    } else if (best < 0) {
+      // More separate clusters than the work space: the nearest takes it.
+      best = nearest(work, n, h.x, h.y, h.z, -1);
+    }
+    const s = work[best]!;
+    s.x += h.x * h.w; s.y += h.y * h.w; s.z += h.z * h.w;
+    s.dx += h.dx * h.w; s.dy += h.dy * h.w; s.dz += h.dz * h.w;
+    // Sum of weighted squared offsets from the origin; turned into a spread round the middle below.
+    s.spread += (h.x * h.x + h.y * h.y + h.z * h.z) * h.w;
+    s.k += h.w;
+    s.n++;
+    if (h.w > s.top) { s.top = h.w; s.bone = h.bone; }
+  }
+  // Heaviest first; the rest fold their weight into the nearer of the two heaviest.
+  for (let a = 1; a < n; a++) for (let b = a; b > 0 && work[b]!.k > work[b - 1]!.k; b--) [work[b], work[b - 1]] = [work[b - 1]!, work[b]!];
+  let kept = Math.min(n, PELLET_SWELLS);
+  if (kept === 2 && work[1]!.k < work[0]!.k * 0.25) kept = 1;
+  for (let c = kept; c < n; c++) {
+    const s = work[c]!;
+    const into = work[nearest(work, kept, s.x / s.k, s.y / s.k, s.z / s.k, -1)]!;
+    // Its weight, at the heavier one's middle: the bulge stays where most of the blast landed.
+    const scale = s.k / into.k;
+    into.x += into.x * scale; into.y += into.y * scale; into.z += into.z * scale;
+    into.dx += s.dx; into.dy += s.dy; into.dz += s.dz;
+    into.spread += into.spread * scale;
+    into.k += s.k;
+    into.n += s.n;
+  }
+  for (let c = 0; c < kept; c++) {
+    const s = work[c]!;
+    const o = out[c]!;
+    o.x = s.x / s.k; o.y = s.y / s.k; o.z = s.z / s.k;
+    const dl = Math.hypot(s.dx, s.dy, s.dz) || 1;
+    o.dx = s.dx / dl; o.dy = s.dy / dl; o.dz = s.dz / dl;
+    o.spread = Math.sqrt(Math.max(0, s.spread / s.k - (o.x * o.x + o.y * o.y + o.z * o.z)));
+    o.k = Math.min(PELLET_MAX, s.k);
+    o.bone = s.bone;
+    o.n = s.n;
+    o.top = s.top;
+  }
+  return kept;
+}
+
+function nearest(list: readonly PelletSwell[], n: number, x: number, y: number, z: number, skip: number): number {
+  let best = 0, bestD = Infinity;
+  for (let c = 0; c < n; c++) {
+    if (c === skip) continue;
+    const s = list[c]!;
+    const dx = x - s.x / s.k, dy = y - s.y / s.k, dz = z - s.z / s.k;
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
+
+const order: number[] = [];
+/** Work space: a blast's clusters before they are folded to two. Sixteen covers a Deuce's two barrels on one body. */
+const work: PelletSwell[] = Array.from({ length: 16 }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, k: 0, spread: 0, bone: 0, n: 0, top: 0 }));
 
 /** A swell's peak height and width in metres, for a round of `k` on a body of `size` (its height over 1.85 m, to the 0.7). */
 export function cavitySize(k: number, size: number, out: { height: number; radius: number }): { height: number; radius: number } {

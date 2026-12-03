@@ -1000,11 +1000,16 @@ export class Character implements CharacterInstance {
     if (DevFlags.preciseHits && surface?.part === -1) v.copy(surface.point);
     else v.copy(point).applyMatrix4(m).add(this.a.bindPositions[boneIndex]!);
     n.copy(dir).transformDirection(m).multiplyScalar(reach);
-    // A free slot, or the oldest.
-    let slot = 0;
+    // A free slot, or the weakest now: a big blast's swell is not pushed out by a stray pellet after it. One still rising
+    // counts at its peak, so two swells placed on one frame keep each other.
+    let slot = 0, weakest = Infinity;
+    const now = this.a.time.elapsed;
     for (let i = 0; i < CAV_PULSES; i++) {
-      if (this.cavHeight[i]! <= 0) { slot = i; break; }
-      if (this.cavAt[i]! < this.cavAt[slot]!) slot = i;
+      const h = this.cavHeight[i]!;
+      if (h <= 0) { slot = i; break; }
+      const t = now - this.cavAt[i]!;
+      const strength = t < CavitationTuning.rise ? h : h * Math.abs(cavityEnvelope(t));
+      if (strength < weakest) { weakest = strength; slot = i; }
     }
     if (this.cavHeight[slot]! <= 0) this.cavLive++;
     this.cavAt[slot] = this.a.time.elapsed;

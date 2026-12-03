@@ -165,10 +165,33 @@ motion, 5x the outline plainly widening round the hit, 10x a yoga ball for the A
 - **Time** (world clock, so slow motion stretches it): up to the peak in 40 ms, then a damped spring let go at rest
   from full stretch (time constant 120 ms, period 420 ms): flat at the peak, over half height for about 100 ms (six frames
   at 60 fps), a dip of about a sixth below rest at 250 ms, a rebound of 1 to 2 %, gone by 500 ms. `cavityEnvelope(t)`.
-- **Which rounds** (`CAVITY` in `src/gore/cavitation.ts`, one table): Harrow 1, Shear 0.9, Flail 0.85, Gimlet 0.8, Bodkin
-  0.35; Awl 1.6, Sabot 1.3; Piledriver 1.3, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica 0.15.
-  Anything else none: shotgun pellets, melee, blasts, fire, stakes, cannon shells, the Lance. Only `type: 'bullet'`.
-- **When.** A bullet on skin (not a fitted plate or helmet), not on machines, not on the Gore setting that leaves bodies
+- **Which rounds.** The rule (owner, 2026-12-03): **anything that pierces skin at supersonic or near-supersonic speed**.
+  Two tables in `src/gore/cavitation.ts`, by weapon id (`DamageInfo.source`); anything not listed has none.
+  - `CAVITY`, one round (`type: 'bullet'`), 1 a plain rifle round: Harrow 1, Shear 0.9, Flail 0.85, Gimlet 0.8, Bodkin
+    0.35; Awl 1.6, Sabot 1.3; Piledriver 1.3, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica
+    0.15; **shotgun slugs** Mattock 1.5, Billhook 1.2; the Trommel's 20 mm (`buzzsaw`) 1.8. Allies: rifle 1, carbine 0.8,
+    MG 1.1, sniper 1.4, pistol 0.3, a recruit 0.8. Mounted and called-in plain rounds: door gun 1.8, emplacement HMG 1.3,
+    Jackal HMG 1.3, Jackal turret 1, FOB defence 1, sentry 0.8, Deadeye 1.6; a scrambled man's pistol 0.4 and rifle 0.8.
+    The Distraint Frame: rotary 1, shoulder gatling AP 1.2, point defence 1.3, Vulcan 30 mm AP 2, rail 2.
+  - `PELLET_CAVITY`, one pellet (`type: 'pellet'`, or an ally's shotgun whose pellets come one round each) at point
+    blank, merged a blast at a time (below): pump 0.2 (x6), Thresher 0.26 (x4), Deuce 0.15 (x8 a barrel), Billhook 0.19
+    (x6), Mattock 0.13 (x13), an ally's shotgun 0.15 (x8), the Frame's 0.25. Fragments and darts, small: the Raufoss's 0.08,
+    autocannon flak 0.06, a rocket's airburst 0.06, the Quiver's flechettes 0.08, the Vulcan's flak 0.06.
+  - Loads (`LOAD_CAVITY`): hollow point x1.2, +P x1.1, AP x0.9, API x0.95, shotgun flechettes x0.3 (3.5 darts a pellet),
+    dragon's breath x0.5, rubber and flash nothing (they make no wound at all).
+  - None: melee and kicks, blasts and the direct hit of a shell that bursts (autocannon, rockets, MGL, howitzer, satchel,
+    the Warthog's and choppers' cannons, the Vulcan's HE, TIAMAT's 30 mm), fire (the Kiln), the Lance's beam, slow
+    projectiles (the stake gun, the Gaff's harpoon), the Bellows.
+- **Shotguns: a blast at a time.** Every pellet that pierces a body is kept, in its bone's own frame
+  (`WoundPlanner.pelletCavity`), weighted by range (`pelletWeight`: full at point blank, a quarter at the far end of the
+  pellet rules, 10 m). Once a frame gore turns each body's pellets into **at most two swells** (`mergePellets`): heaviest
+  first, a pellet joins a swell whose middle is within 30 cm, or starts one; past two, and any second swell under a quarter
+  of the first, the weight goes to the nearer heavy one without moving it. Each swell is as heavy as its pellets summed
+  (at most 2, a little over the Awl: a point-blank Mattock or a Deuce's two barrels), at their weighted middle, along
+  their mean line, at least 1.2x as wide as they spread. A point-blank pump blast is about a rifle round, the Mattock's a
+  heavy one; a couple of stray pellets at range a small swell. A pulse slot is reused by the weakest swell now, not the
+  oldest (a swell still rising counts at its peak), so a stray pellet never pushes out the big swell before it.
+- **When.** A round or pellet on skin (not a fitted plate or helmet), not on machines, not on the Gore setting that leaves bodies
   whole, only on a near body (not at `FAR_LOD`, 60 m and over; the far program never runs it). Every contract and every
   enemy with a flesh body: soldiers and husks alike, spawned by a wave or by the lab's spawn panel (`gore.wound` runs for
   every hit in `enemies/damage.ts`; the `wounds: 'anatomy'` rule is the separate hit-zone system and does not gate it).
@@ -222,8 +245,8 @@ into the usual pieces, blood and stump at the swell's peak.
   `severedCount` counts a head going (`enemies/damage.ts`, `net/world/hits.ts`), so the dismember style still scores.
   The body's ragdoll is asked for the headless twitch by name. A body whose head is already off when the beat ends, or
   whose instance went to someone else, does not burst.
-- **When not.** At once, as before: the slider off (`?cavitation=0`), a round not in `CAVITY` (shotguns, blasts, stomps,
-  melee), a round stopped by a fitted plate on the head (the Brute's; it stays on and rigid), a machine, a far body (the
+- **When not.** At once, as before: the slider off (`?cavitation=0`), a round not in `CAVITY` (blasts, stomps, melee), shotgun
+  pellets (a pellet bursts a head as one of a volley, and one pellet's swell is a crumb; a slug, one round, does swell it), a round stopped by a fitted plate on the head (the Brute's; it stays on and rigid), a machine, a far body (the
   pulse is not placed at `FAR_LOD`), and a body without `cavitate`. A head shot that does not burst it ('hole', or the
   'partial' head an Awl gives half the time on a husk or trooper) gets the ordinary swell.
 - **Helmets.** Thrown off on the hit frame, before the beat, as before: the head swells bare and never through one. The
@@ -255,7 +278,8 @@ wounded program only, as before. The CPU side is unchanged (one slot write a hit
 `src/characters/material.ts` and `anatomy/backing.ts` (the push), `src/core/devflags.ts` (`cavitation`),
 `src/ui/settings.ts` (the slider), `src/sandbox/gore.ts` (`scenario=cavity`, `slow=<x>`, `__gore.shoot(weapon, bone)`),
 `tools/scripts/cavitation-live.mjs` (real play), `tools/scripts/cavitation-headburst.mjs` (a head bursting),
-`src/gore/index.ts` (`burstHead`, `swellHead`, `burstHeadNow`, `headGoing`; test `headBurstSwell.test.ts`).
+`src/gore/index.ts` (`burstHead`, `swellHead`, `burstHeadNow`, `headGoing`; test `headBurstSwell.test.ts`), the pellet
+merge (`mergePellets`, `WoundPlanner.pelletCavity` and `flushPellets`; test `src/gore/pelletSwell.test.ts`).
 
 **Not done.** Severed limbs do not swell (they have no `cavitate`). The shadow pass does not swell. Not seen in co-op.
 

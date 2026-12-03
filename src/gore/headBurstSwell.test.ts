@@ -166,7 +166,7 @@ describe('a head a cavitating round bursts', () => {
     expect(a.severed.has('head')).toBe(true);
     CavitationTuning.strength = 1;
     const b = body(2);
-    gore.headshot(b, awl(b, 'shotgun'), undefined, 'burst');
+    gore.headshot(b, { ...awl(b, 'shotgun'), type: 'pellet' }, undefined, 'burst');
     expect(bursts).toHaveLength(2);
     const plain = new TestDummy(humanoidRig('human'));
     plain.root.position.set(4, 0, 0);

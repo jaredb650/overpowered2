@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAVITY, CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize } from './cavitation';
+import { CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize, PELLET_CAVITY } from './cavitation';
 import { BONE_TEXTURE_SIZE, CAV_PULSES, CAV_TEXELS, CAVITY_VERTEX, EXTRA_ALL, EXTRA_CAV, EXTRA_TEXELS } from '../characters/anatomy/glsl';
 
 describe('temporary cavitation: the envelope', () => {
@@ -58,23 +58,53 @@ describe('temporary cavitation: the envelope', () => {
 });
 
 describe('temporary cavitation: which rounds, how big', () => {
-  it('rifles and snipers swell the skin, the Awl most of all', () => {
+  it('rifles and snipers swell the skin, the Awl most of the player\'s small arms; heavier calibres more', () => {
     for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'sabot', 'awl', 'piledriver']) expect(cavityOf('bullet', id)).toBeGreaterThanOrEqual(0.8);
     const awl = cavityOf('bullet', 'awl');
-    for (const [id, k] of Object.entries(CAVITY)) if (id !== 'awl') expect(k).toBeLessThan(awl);
+    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'bodkin', 'sabot', 'piledriver', 'metalstorm', 'ultramag', 'judge', 'smg', 'rivet', 'autoraffica', 'mattock', 'billhook']) {
+      expect(cavityOf('bullet', id)).toBeLessThan(awl);
+    }
+    // 20 and 30 mm rounds outdo it.
+    expect(cavityOf('bullet', 'buzzsaw')).toBeGreaterThan(awl);
+    expect(cavityOf('bullet', 'frame_vulcan30_ap')).toBeGreaterThan(awl);
   });
 
   it('pistol and SMG rounds a trace at most', () => {
     for (const id of ['smg', 'rivet', 'judge', 'ultramag', 'autoraffica']) expect(cavityOf('bullet', id)).toBeLessThanOrEqual(0.4);
   });
 
-  it('pellets, shotguns, melee, blasts, fire, stakes, cannon and the Lance none', () => {
-    expect(cavityOf('pellet', 'harrow')).toBe(0);
-    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook', 'mattock', 'sword', 'knife', 'crowbar', 'shovel', 'baton',
-      'rocket', 'mgl', 'satchel', 'howitzer', 'autocannon', 'buzzsaw', 'stakegun', 'gaff', 'lance', 'kiln']) {
+  it('every shotgun\'s pellets swell (merged a blast at a time), slugs as one heavy round', () => {
+    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']) {
+      expect(cavityOf('pellet', id)).toBeGreaterThan(0);
+      expect(PELLET_CAVITY[id]).toBeLessThan(0.3);
+    }
+    // A blast's whole load at point blank is about a rifle round's; the Mattock's a heavy one.
+    const blast = (id: string, pellets: number) => PELLET_CAVITY[id]! * pellets;
+    for (const [id, n] of [['shotgun', 6], ['thresher', 4], ['billhook', 6]] as const) {
+      expect(blast(id, n)).toBeGreaterThan(0.9);
+      expect(blast(id, n)).toBeLessThan(1.3);
+    }
+    expect(blast('deuce', 8)).toBeGreaterThan(1.1);
+    expect(blast('mattock', 13)).toBeGreaterThan(1.5);
+    expect(cavityOf('bullet', 'mattock')).toBeGreaterThanOrEqual(1.4);
+    expect(cavityOf('bullet', 'billhook')).toBeGreaterThanOrEqual(1.1);
+    // Loads: flechettes are many thin darts, dragon's breath light; rubber and flash nothing.
+    expect(cavityOf('pellet', 'shotgun', 'flechette')).toBeLessThan(cavityOf('pellet', 'shotgun'));
+    expect(cavityOf('pellet', 'mattock', 'rubber')).toBe(0);
+    expect(cavityOf('bullet', 'harrow', 'hp')).toBeGreaterThan(cavityOf('bullet', 'harrow'));
+    expect(cavityOf('bullet', 'harrow', 'ap')).toBeLessThan(cavityOf('bullet', 'harrow'));
+  });
+
+  it('slow projectiles, melee, blasts, fire, the Lance and bursting shells none', () => {
+    for (const id of ['stakegun', 'gaff', 'lance', 'kiln', 'sword', 'knife', 'crowbar', 'shovel', 'baton', 'rocket', 'mgl', 'satchel',
+      'howitzer', 'autocannon', 'quiver', 'autoclave', 'warthog', 'chopper_cannon', 'frame_vulcan30_he', 'ally_tiamat_vulcan30']) {
       expect(cavityOf('bullet', id)).toBe(0);
     }
-    for (const type of ['melee', 'slash', 'explosive', 'fire', 'crush', 'shock', 'true']) expect(cavityOf(type, 'awl')).toBe(0);
+    for (const id of ['stakegun', 'gaff', 'lance']) expect(cavityOf('pellet', id)).toBe(0);
+    for (const type of ['melee', 'slash', 'explosive', 'fire', 'crush', 'shock', 'true']) {
+      expect(cavityOf(type, 'awl')).toBe(0);
+      expect(cavityOf(type, 'shotgun')).toBe(0);
+    }
   });
 
   it('is 2 cm high and grapefruit wide for a rifle, 4.5 cm and watermelon wide for the Awl, small for pistols, at 1x', () => {

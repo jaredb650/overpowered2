@@ -9,7 +9,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, SurfaceImpact, WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
-import { CavitationTuning, cavityGirth, cavityOf, cavitySize } from './cavitation';
+import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_SWELLS, pelletWeight, type CavityHold, type PelletHit, type PelletSwell } from './cavitation';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
@@ -70,6 +70,18 @@ const BITES: Record<string, Bite> = {
   gaff: { entry: 0.036, exit: 0.072, limbExit: 0.068, depth: 0.14, ragged: 0.9, breaks: 2.4 },
 };
 
+/** The pellets one frame's blasts put on one body (`WoundPlanner.pelletCavity`), each in its bone's own frame. */
+interface Blast {
+  on: Flesh | null;
+  info: RigInfo | null;
+  size: number;
+  count: number;
+  hits: PelletHit[];
+}
+const newPelletHit = (): PelletHit => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, w: 0, bone: 0 });
+const _world: PelletHit[] = Array.from({ length: 32 }, newPelletHit);
+const _swells: PelletSwell[] = Array.from({ length: PELLET_SWELLS }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, k: 0, spread: 0, bone: 0, n: 0, top: 0 }));
+const _m = new THREE.Matrix4();
 const _dir = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
@@ -436,12 +448,101 @@ export class WoundPlanner {
     } else if (d.type === 'pellet' || isShotgunSource(d.source)) {
       const load = this.pellet(char, bone, point, d.dir, size, d.from, d.surface);
       if (!machine) this.strain(char, info, bone, d.amount * load, size);
+      if (!machine) this.pelletCavity(char, info, d, bone, point, size);
     } else {
       const bite = BITES[d.source] ?? SMALL;
-      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, cavityOf(d.type, d.source));
+      // A pellet gun whose pellets arrive one round each (an ally's shotgun): its swell is the blast's, merged.
+      const pelletRound = d.type === 'bullet' && CAVITY[d.source] === undefined && PELLET_CAVITY[d.source] !== undefined;
+      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load));
+      if (pelletRound && !machine) this.pelletCavity(char, info, d, bone, point, size);
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }
   }
+
+  /**
+   * A pellet that pierced the skin, kept for its blast's swell (gore/cavitation.ts `mergePellets`): the pellets one blast
+   * puts on one body land in one frame, and `flushPellets` turns them into one or two swells sized by how many landed and
+   * how close, where they landed. Kept in the struck bone's own frame, so a body that moves before the flush keeps them.
+   */
+  private pelletCavity(on: Flesh, info: RigInfo, d: DamageInfo, bone: number, point: THREE.Vector3, size: number): void {
+    if (!on.cavitate || WoundTuning.level <= 0 || CavitationTuning.strength <= 0) return;
+    if (d.surface && d.surface.part !== -1) return;
+    const k = cavityOf('pellet', d.source, d.load);
+    if (k <= 0) return;
+    const t = WoundTuning;
+    const range = clamp((point.distanceTo(d.from ?? this.ctx.player.eye) - t.pelletNear) / (t.pelletFar - t.pelletNear), 0, 1);
+    let blast: Blast | undefined;
+    for (let i = 0; i < this.blastCount; i++) if (this.blasts[i]!.on === on) { blast = this.blasts[i]; break; }
+    if (!blast) {
+      if (this.blastCount >= this.blasts.length) return;
+      blast = this.blasts[this.blastCount++]!;
+      blast.on = on;
+      blast.info = info;
+      blast.size = size;
+      blast.count = 0;
+    }
+    if (blast.count >= blast.hits.length) return;
+    const h = blast.hits[blast.count++]!;
+    const m = _m.copy(on.bones[bone]!.matrixWorld).invert();
+    _p.copy(point).applyMatrix4(m);
+    _dir.copy(d.dir).transformDirection(m);
+    h.x = _p.x; h.y = _p.y; h.z = _p.z;
+    h.dx = _dir.x; h.dy = _dir.y; h.dz = _dir.z;
+    h.w = pelletWeight(k, range);
+    h.bone = bone;
+  }
+
+  /** The pellets kept since the last call, as their blasts' swells (`pelletCavity`). Gore runs it once a frame. */
+  flushPellets(): void {
+    for (let b = 0; b < this.blastCount; b++) {
+      const blast = this.blasts[b]!;
+      const on = blast.on!;
+      for (let i = 0; i < blast.count; i++) {
+        const h = blast.hits[i]!;
+        const w = _world[i]!;
+        const bone = on.bones[h.bone]!;
+        bone.updateWorldMatrix(true, false);
+        _p.set(h.x, h.y, h.z).applyMatrix4(bone.matrixWorld);
+        _dir.set(h.dx, h.dy, h.dz).transformDirection(bone.matrixWorld);
+        w.x = _p.x; w.y = _p.y; w.z = _p.z;
+        w.dx = _dir.x; w.dy = _dir.y; w.dz = _dir.z;
+        w.w = h.w;
+        w.bone = h.bone;
+      }
+      const n = mergePellets(_world, blast.count, CavitationTuning.pelletReach * blast.size, _swells);
+      for (let i = 0; i < n; i++) {
+        const s = _swells[i]!;
+        cavitySize(s.k, blast.size, _cav);
+        // As wide as the pellets landed, at least as a round of its weight.
+        const width = Math.max(_cav.radius, s.spread * CavitationTuning.pelletSpread);
+        const hold: CavityHold = isHumanoidRig(blast.info!.rig) && s.bone !== B.head && s.bone !== B.neck ? 'head' : 'none';
+        // As thick as the widest part its pellets struck: a blast across the chest and neck balloons the chest.
+        let thick = capRadius(blast.info!, s.bone);
+        const reach2 = (CavitationTuning.pelletReach * blast.size) ** 2;
+        for (let j = 0; j < blast.count; j++) {
+          const w = _world[j]!;
+          if ((w.x - s.x) ** 2 + (w.y - s.y) ** 2 + (w.z - s.z) ** 2 <= reach2) thick = Math.max(thick, capRadius(blast.info!, w.bone));
+        }
+        on.cavitate!(s.bone, _p.set(s.x, s.y, s.z), _dir.set(s.dx, s.dy, s.dz), undefined, _cav.height, width,
+          CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold);
+      }
+      blast.on = null;
+      blast.info = null;
+    }
+    this.blastCount = 0;
+  }
+
+  /** Pellets kept for a swell are dropped (gore's `clear`). */
+  clearPellets(): void {
+    for (let b = 0; b < this.blastCount; b++) { this.blasts[b]!.on = null; this.blasts[b]!.info = null; }
+    this.blastCount = 0;
+  }
+
+  /** Bodies a frame's blasts may swell, each with room for a Deuce's two barrels of pellets. */
+  private readonly blasts: Blast[] = Array.from({ length: 8 }, () => ({
+    on: null, info: null, size: 1, count: 0, hits: Array.from({ length: 32 }, newPelletHit),
+  }));
+  private blastCount = 0;
 
   /** A hit on a loose limb: holes, but nothing left to break. */
   onLimb(limb: Flesh, info: RigInfo, d: DamageInfo, bone: number, point: THREE.Vector3, machine = false): void {

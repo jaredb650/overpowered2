@@ -75,6 +75,32 @@ describe('temporary cavitation on a body', () => {
     expect(c.mesh.material).toBe(a.material);
   });
 
+  it('keeps a big swell when smaller ones come after it: the weakest slot is the one reused', () => {
+    const a = archetype();
+    const c = new Character(a);
+    c.root.updateMatrixWorld(true);
+    const time = a.time as { elapsed: number };
+    const at = new THREE.Vector3(0, 1.3, 0.15), into = new THREE.Vector3(0, 0, -1);
+    const heights = (c as unknown as { cavHeight: Float32Array }).cavHeight;
+    c.cavitate(B.chest, at, into, undefined, 0.2, 0.1, 0.3);
+    time.elapsed = 0.05;
+    for (let i = 0; i < 4; i++) {
+      c.cavitate(B.chest, at, into, undefined, 0.01, 0.05, 0.3);
+      time.elapsed += 0.01;
+    }
+    expect(Math.max(...heights)).toBeCloseTo(0.2, 6);
+    // Two placed on one frame keep each other: a swell still rising counts at its peak.
+    const b = new Character(archetype());
+    b.root.updateMatrixWorld(true);
+    b.cavitate(B.chest, at, into, undefined, 0.2, 0.1, 0.3);
+    b.cavitate(B.spine, at, into, undefined, 0.1, 0.1, 0.3);
+    b.cavitate(B.chest, at, into, undefined, 0.05, 0.1, 0.3);
+    b.cavitate(B.chest, at, into, undefined, 0.02, 0.1, 0.3);
+    const bh = [...(b as unknown as { cavHeight: Float32Array }).cavHeight].sort((x, y) => y - x);
+    expect(bh[0]).toBeCloseTo(0.2, 6);
+    expect(bh[1]).toBeCloseTo(0.1, 6);
+  });
+
   it('writes the girth and the bone that keeps still in the third texel, and the height on the world clock', () => {
     const a = archetype();
     const c = new Character(a);

@@ -9,6 +9,7 @@
 // from facing the player (0.9). CAV_AIM: the bone aimed at, or center (his chest point). CAV_PLACE: x,y,z for the player,
 // or stay (where the map put him; use it off the range). CAV_KILL=1: his health is set so the round kills. CAV_SLOW: world
 // time scale while it plays (0.15). CAV_PUFF=<0..7>: every blood puff slider saved at that step (0 is 25%).
+// CAV_TOUGH=1: his health is set so nothing kills him (a blast that would tear him apart leaves him whole).
 // CAV_MODE: diag (default) logs what reaches the skin; shots takes before, peak and peak-without-swell; sheet takes frames
 // from the player's own camera at CAV_SHEET world times after the hit (and the peak without the swell); cost times 30
 // bodies drawn with and without live pulses (CAV_FRAMES). CAV_MANUAL=<metres>: shots with a pulse put on by hand.
@@ -224,8 +225,10 @@ export default async function cavitationLive(page, h) {
     k.hookGore();
     await k.wait(1.2);
     if (o.kill) k.e.health = 1;
+    // A target that does not die, so a blast that would tear him apart leaves him whole to see its swell on.
+    if (o.tough) k.e.health = k.e.maxHealth = 1e6;
     return { strength: window.__cavStrength(), aim: k.aim(o.aimAt), state: k.state() };
-  }, { gun, kill, aimAt });
+  }, { gun, kill, aimAt, tough: process.env.CAV_TOUGH === '1' });
   if (mode === 'shots') return shots(page, h, run, out);
   if (mode === 'sheet') return sheet(page, h, run, out);
   if (mode === 'cost') return cost(page, h, run, out);

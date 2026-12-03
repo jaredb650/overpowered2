@@ -3038,10 +3038,12 @@ export class Gore implements GoreSystem {
     // Not under a fitted plate, which stays on and rigid. A worn helmet is thrown off on the hit frame (enemies/damage.ts
     // `throwHelmet`, before the kill reaches here), so the head swells bare.
     if (damage.surface && damage.surface.part >= 0) return false;
+    // A pellet bursts a head as one of a volley; one pellet's swell is a crumb (a slug, one round, does swell it).
+    if (damage.type === 'pellet') return false;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
     const r = char.rig.bones[headBone]!.hit?.radius ?? 0.1;
-    const swell = headBurstSwell(cavityOf(damage.type, damage.source), (char.rig.height / 1.85) ** 0.7, r, this.headSwellOut);
+    const swell = headBurstSwell(cavityOf(damage.type, damage.source, damage.load), (char.rig.height / 1.85) ** 0.7, r, this.headSwellOut);
     if (!swell) return false;
     // In through the near side of the skull along the round's line, so the balloon is round the head's middle.
     const dir = _v2.copy(damage.dir).normalize();
@@ -4510,6 +4512,8 @@ export class Gore implements GoreSystem {
     const now = time.elapsed;
     this.blood.resetBudget();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
+    // Last frame's shotgun blasts, a body at a time, as one or two swells each.
+    this.wounds.flushPellets();
     tickFlesh(now);
     this.dryTheDead(now);
     this.impacts.frame();
@@ -4886,6 +4890,7 @@ export class Gore implements GoreSystem {
   clear(): void {
     this.activeSlides.length = 0;
     this.headsGoing.length = 0;
+    this.wounds.clearPellets();
     for (const b of this.bodies) {
       const ground = b.rag?.muscle?.reflex?.groundY ?? 0;
       b.rag?.destroy();
