@@ -67,6 +67,11 @@ export const HARROW_STOCK = { draw: 0.82, ads: 0.85, kick: 1.18, recoil: 1.12 } 
 const ACOG = { zoom: 0.69, time: 0.24 } as const;
 const DOT = { zoom: 0.4, time: 0.2 } as const;
 const HOLO = { zoom: 0.42, time: 0.19 } as const;
+/**
+ * The Harrow's integrated sight: three times the hip view's magnification (90 to 36.9 degrees: tan 45 / 3 = tan 18.4), between
+ * the holo's 2x and the ACOG's 4x, and up a shade quicker than the ACOG (0.22 s to its 0.24): it sits lower, in the handle.
+ */
+export const HARROW_ISIGHT = { zoom: 0.59, time: 0.22 } as const;
 
 /** Shredder needles' rate: `AMMO.needle.rpm` more rounds a minute on whatever interval the gun has by then. */
 export const needleInterval = (interval: number): number => 60 / (60 / interval + AMMO.needle.rpm);
@@ -255,6 +260,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowHolo: { id: 'harrowHolo', weapon: 'harrow', name: 'Holo sight', patch: { ads: HOLO }, slot: 'sight' },
   // The ACOG (viewmodels/models/optics.ts), the Gimlet's own, for the Harrow: the view narrows to it.
   harrowAcog: { id: 'harrowAcog', weapon: 'harrow', name: 'ACOG', patch: { ads: ACOG }, slot: 'sight' },
+  // A 3x sight built into the carry handle (viewmodels/models/harrow.ts `integratedSight`): takes the optic slot, so it and the
+  // red dot, holo and ACOG exclude each other.
+  harrowIsight: { id: 'harrowIsight', weapon: 'harrow', name: 'Integrated sight', patch: { ads: HARROW_ISIGHT }, slot: 'sight' },
   // Harrow 2.0 mods: short barrel (+15% rate, 600→690 rpm; unsuppressed adds concussive visual/audio blast only, no aim change),
   // long marksman barrel (600→570 rpm, 60→72 dmg scaling ammo mods, +0.4 m penetration, heavy armour class, AP/API pierce plates),
   // suppressor (deep suppressed shot; on the short barrel it sits on the short barrel's muzzle), SD barrel (the short barrel's rate
@@ -306,6 +314,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * HARROW_STOCK.ads } } : {}),
     }),
   },
+  // A black polymer fixed stock: the look only, handling as the walnut stock it replaces. Same slot as the folding stock.
+  harrowPoly: { id: 'harrowPoly', weapon: 'harrow', name: 'Polymer stock', slot: 'stock', patch: {} },
   harrowBolt: {
     id: 'harrowBolt', weapon: 'harrow', name: 'Tuned bolt', slot: 'trigger', patch: {},
     adjust: d => ({ interval: d.interval / 1.15 }),
@@ -935,7 +945,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',

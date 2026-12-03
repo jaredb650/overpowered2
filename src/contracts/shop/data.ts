@@ -289,6 +289,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 700, wave: 2,
     lore: 'Four-power magnification for the Harrow. The target appears four times larger, and in the Council\'s experience so does the paperwork.',
   },
+  harrowIsight: {
+    price: 800, wave: 4,
+    lore: 'A three-power sight built into the back of the Harrow\'s carry handle, looking out through a hole drilled in the front post. It cannot be knocked off zero, unscrewed or left on a bench, which the Office counts as three improvements on the contractor.',
+  },
   // Extended magazines and the Gimlet's short barrel (weapons/mods.ts): a mag slot and a barrel slot, beside the optic and the round.
   // The SMG's three cheap ones (weapons/mods.ts): the starter is kitted out in the first breaks. Mag and tape stack.
   smgMag: {
@@ -588,6 +592,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   harrowCan: {
     price: 600, wave: 4,
     lore: 'A heavy blued suppressor with an octagonal collar for the Harrow. Threads onto any of its barrels, the short one included. Keeps a battle rifle discreet enough that the next room only hears the bodies drop.',
+  },
+  harrowPoly: {
+    price: 350, wave: 2,
+    lore: 'A black polymer fixed stock with a rubber butt pad, in place of the walnut. It handles exactly as the walnut did. The Council\'s forestry division thanks you for your restraint.',
   },
   harrowStock: {
     price: 400, wave: 3,

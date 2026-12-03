@@ -168,9 +168,9 @@ noticeable ... 10x cavitation is our default").
   at 60 fps), a dip of about a sixth below rest at 250 ms, a rebound of 1 to 2 %, gone by 500 ms. `cavityEnvelope(t)`.
 - **Which rounds.** The rule (owner, 2026-12-03): **anything that pierces skin at supersonic or near-supersonic speed**.
   Two tables in `src/gore/cavitation.ts`, by weapon id (`DamageInfo.source`); anything not listed has none.
-  - `CAVITY`, one round (`type: 'bullet'`), 1 a plain rifle round: Harrow 1, Shear 0.9, Flail 0.85, Gimlet 0.8, Bodkin
-    0.35; Awl 1.6, Sabot 1.3; Piledriver 1.3, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica
-    0.15; **shotgun slugs** Mattock 1.5, Billhook 1.2 (before the shotguns' boost, below); the Trommel's 20 mm (`buzzsaw`) 1.8. Allies: rifle 1, carbine 0.8,
+  - `CAVITY`, one round (`type: 'bullet'`), 1 a plain rifle round: Harrow 1, Shear 0.85, Flail 0.9, Gimlet 0.8, Bodkin
+    0.35; Awl 1.6, Sabot 1.3; Piledriver 1.8, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica
+    0.15; **shotgun slugs** Mattock 1.5, Billhook 1.2 (before the shotguns' boost, below); the Trommel's 7.62 mm (`buzzsaw`) 1.3. Allies: rifle 1, carbine 0.8,
     MG 1.1, sniper 1.4, pistol 0.3, a recruit 0.8. Mounted and called-in plain rounds: door gun 1.8, emplacement HMG 1.3,
     Jackal HMG 1.3, Jackal turret 1, FOB defence 1, sentry 0.8, Deadeye 1.6; a scrambled man's pistol 0.4 and rifle 0.8.
     The Distraint Frame: rotary 1, shoulder gatling AP 1.2, point defence 1.3, Vulcan 30 mm AP 2, rail 2.

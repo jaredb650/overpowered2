@@ -54,7 +54,7 @@ const LANCE: Bite = { entry: 0.03, exit: 0.07, limbExit: 0.06, depth: 0.1, ragge
 const SHRED: Bite = { entry: 0.0138, exit: 0, limbExit: 0.02, depth: 0.045, ragged: 0.95, breaks: 0.35 };
 
 const BITES: Record<string, Bite> = {
-  // `buzzsaw` is the 20 mm rotary cannon now (the Trommel): two thirds of the autocannon's bite. `?slot8=old` is the old gun and its old hole.
+  // `buzzsaw` is the 7.62 mm rotary cannon now (the Trommel): two thirds of the autocannon's bite. `?slot8=old` is the old gun and its old hole.
   smg: SMALL, buzzsaw: SLOT8_OLD ? { ...SMALL, ragged: 0.75 } : { ...CANNON, entry: 0.03, exit: 0.085, limbExit: 0.07, depth: 0.11, breaks: 2 },
   judge: REVOLVER, stakegun: STAKE, autocannon: CANNON, lance: LANCE,
   // Family members (src/weapons/families.ts). The Harrow's rifle round tears like the Judge's; the Sabot's dart goes through like the Lance.

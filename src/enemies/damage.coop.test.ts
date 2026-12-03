@@ -764,7 +764,7 @@ describe('a guest is on the host\'s wave and counts what is left as the host doe
     expect(w.manager.remaining).toBe(0);
   });
 
-  it('triggers head bursts on 2+ shotgun pellets, 20mm Trommel, and Gimlet, while a single stray pellet leaves a hole', () => {
+  it('triggers head bursts on 2+ shotgun pellets, 7.62 mm Trommel, and Gimlet, while a single stray pellet leaves a hole', () => {
     const stray = world();
     const a = stray.spawn('trooper'); a.health = 1;
     stray.gore.headPellets.mockReturnValue(1);

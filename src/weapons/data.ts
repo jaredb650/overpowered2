@@ -12,6 +12,7 @@ import type { SmartSpec } from './smartaim';
 import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
+import type { RumbleSpec } from './rumble';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
@@ -246,6 +247,11 @@ export interface WeaponDef {
    */
   climb?: { readonly pitch: number; readonly yaw: number };
   /**
+   * A held trigger that shakes harder the longer it is held: each round's shake, kick and FOV punch grow with a level that the
+   * rounds build and time lets fall (src/weapons/rumble.ts). A faster rate settles higher. Unset: every round feels the same.
+   */
+  rumble?: RumbleSpec;
+  /**
    * Each round goes off where it lands: a flash, a crack and fragments inside `radius`. Not an explosion, and nothing like
    * the autocannon's: see src/weapons/burst.ts. `?burst=0` takes it out.
    */
@@ -477,8 +483,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // Cover up, old box off, new box on, belt on the tray, cover down, the handle: viewmodels/models/flail.ts times its clip by these.
     reloadFoley: [[0.07, 'revolver_open'], [0.17, 'reload_mag_out'], [0.49, 'reload_mag_in'], [0.6, 'reload_shell_in'], [0.69, 'revolver_close'], [0.84, 'reload_bolt']],
     drawSound: 'weapon_draw_heavy',
-    recoil: 0.85, kick: 0.003, shake: 0.008, fovPunch: 0.3, impactScale: 1.1,
+    // A heavy gun in the hands (owner, 2026-12-03: "a bullet emitter with no recoil"). Each round shoves and kicks about as hard
+    // as a Harrow round (was recoil 0.85, kick 0.003, shake 0.008, fovPunch 0.3), and a held burst builds a rumble
+    // (`rumble`, rumble.ts) to about three times the first round's shake: settled at 800 a minute about 2x the row's shake,
+    // with the Lightened bolt (1200) the full 2.5x, the Trommel's 0.03. The aim is not moved by any of it: kick springs back,
+    // the climb is the row's own, and no round leaves the crosshair (no spread).
+    recoil: 1.15, kick: 0.0055, shake: 0.012, fovPunch: 0.6, impactScale: 1.1,
     climb: { pitch: 0.0018, yaw: 0.0014 },
+    rumble: { perShot: 0.0625, decay: 1.25, shake: 1.5, kick: 0.3, fov: 0.5 },
     ads: { zoom: 0.3, time: 0.3 },
   },
   shotgun: {
@@ -842,7 +854,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadFoley: [], drawSound: 'weapon_draw_heavy',
     recoil: 1.5, kick: 0.045, shake: 0.2, fovPunch: 5,
   },
-  // The 20 mm rotary cannon. Big rounds, twenty-five a second once the barrels are turning, each one going off where it
+  // The 7.62 mm rotary cannon. Big rounds, twenty-five a second once the barrels are turning, each one going off where it
   // lands (`burst`: a flash, a crack and fragments inside half a metre, never a blast). It goes through nothing. `force` 34
   // is over the 30 a body can die on its feet under, so what it kills is knocked down. Spin-up, the climb of its rate and
   // the slowdown while spun are TUNING.buzzsaw; `slow` is while it fires. The id is the old name's: saves, caches and the

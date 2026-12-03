@@ -274,7 +274,7 @@ export const weapons = [
     s.at(0.015, () => zap(s, 0.35, 0.45, 130));
   }),
 
-  // Trommel, the 20 mm rotary cannon on key 8. The ids are the old minigun's, and the helicopter's door gun plays them too.
+  // Trommel, the 7.62 mm rotary cannon on key 8. The ids are the old minigun's, and the helicopter's door gun plays them too.
   // A heavy electric drive bringing a cluster of barrels round, and a barrage of 25 a second: slow enough that every round
   // is a blow, fast enough that they run into one roar. Weapons turns `minigun_spin_loop` with the barrels and
   // `minigun_fire_loop` with the rate, so both are written at full speed. Nothing here is a sawtooth held on a note:

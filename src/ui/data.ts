@@ -176,7 +176,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   buzzsaw: {
     name: def.buzzsaw.name.charAt(0) + def.buzzsaw.name.slice(1).toLowerCase(), key: '8',
     role: def.buzzsaw.burst
-      ? `20 mm rotary cannon. Spins up to ${Math.round(1 / def.buzzsaw.interval)} rounds a second, ${def.buzzsaw.damage} damage each, and every round bursts where it lands`
+      ? `7.62 mm rotary cannon. Spins up to ${Math.round(1 / def.buzzsaw.interval)} rounds a second, ${def.buzzsaw.damage} damage each, and every round bursts where it lands`
       : `Minigun, spins up to ${Math.round(1 / def.buzzsaw.interval)} rounds a second`,
     note: def.buzzsaw.burst
       ? 'Right click spins it up early. You walk while it fires. Takes limbs off, and goes through nothing: for walls, press 8 again.'

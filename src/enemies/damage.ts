@@ -1430,7 +1430,7 @@ export class DamageModel {
     return d.armour ?? classOf(d.source, d.amount);
   }
 
-  /** A round that triggers a head burst (partial or full): `HEAD_BURSTERS`, 20mm Trommel, multi-pellet head blasts, or the Judge up close. */
+  /** A round that triggers a head burst (partial or full): `HEAD_BURSTERS`, 7.62 mm Trommel, multi-pellet head blasts, or the Judge up close. */
   private heavyHead(e: Enemy, d: DamageInfo): boolean {
     if (d.type === 'pellet') return this.headVolley >= HEAD_VOLLEY || (this.headVolley >= 2 && d.amount * this.headVolley >= HEAD_BURST_DAMAGE);
     if (d.source === 'buzzsaw' && !SLOT8_OLD) return true;

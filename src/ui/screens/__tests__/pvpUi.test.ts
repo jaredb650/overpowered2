@@ -505,7 +505,7 @@ describe('PvpLoadoutScreen', () => {
     expect(root.one('[data-mod="harrowAcog"]').classList.contains('pvp-swap-out')).toBe(true);
     expect(on(root.one('[data-mod="harrowAcog"]'))).toBe(false);
     expect(root.one('.pvp-foot-note').textContent).toBe('HARROW, sight slot: Holo sight fitted in place of ACOG. They share the slot.');
-    expect(root.one('[data-group="sight"] .pvp-modgroup-r').textContent).toBe('One of 3');
+    expect(root.one('[data-group="sight"] .pvp-modgroup-r').textContent).toBe('One of 4');
 
     // A mod with no slot does not swap, and the swap's marks clear.
     root.one('[data-mod="harrowLight"]').click();

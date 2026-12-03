@@ -1,7 +1,7 @@
 /**
- * The Trommel: a 20 mm rotary cannon carried at the hip, and what key 8 holds since the Buzzsaw's rework (its id is still
+ * The Trommel: a 7.62 mm rotary cannon carried at the hip, and what key 8 holds since the Buzzsaw's rework (its id is still
  * `buzzsaw`). Six barrels as thick as a wrist in a cluster twice the width of the old one, clamped by a heavy muzzle ring
- * where the saw disc was, turning in a deep slab-sided housing with a drive motor in its flank. A steel can of 20 mm on
+ * where the saw disc was, turning in a deep slab-sided housing with a drive motor in its flank. A steel can of 7.62 mm on
  * the left feeds it through a chute of fat links. Nothing on it is toothed and nothing on it is red.
  *
  * It shakes: `clip` hammers the whole gun about while rounds are leaving, on top of the recoil spring, and the can and

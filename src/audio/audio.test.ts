@@ -265,7 +265,7 @@ describe('body hits', () => {
   const def = (id: string): SoundDef => lookup(id)!;
 
   it('weighs a round by what it is: SMG, the rotary cannon, pellets, Judge, then the heaviest', () => {
-    // `buzzsaw` is the 20 mm rotary cannon since its rework: a round heavier than the SMG's, where the old one was the lightest.
+    // `buzzsaw` is the 7.62 mm rotary cannon since its rework: a round heavier than the SMG's, where the old one was the lightest.
     const buzzsaw = weightOf('buzzsaw');
     const smg = weightOf('smg');
     const pellets = weightOf('shotgun');

@@ -8,6 +8,7 @@ import { WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import { AMMO_GUNS, API_GUNS, MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Range } from './testkit';
+import { rumbleSteady } from './rumble';
 
 const FLAIL_MODS: readonly ModId[] = ['flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailBolt', 'flailAp', 'flailHp', 'flailPlusP', 'flailApi'];
 
@@ -150,5 +151,73 @@ describe('the Flail in the shops', () => {
     // The Crucible keeps the catalogue's locks: the gun mid-run, the large box later.
     expect(weaponWares('crucible').flail!.wave).toBe(7);
     expect(modWares('crucible').flailBox.wave).toBeGreaterThan(weaponWares('crucible').flail!.wave);
+  });
+});
+
+describe('the Flail in the hands (owner, 2026-12-03: "a bullet emitter with no recoil")', () => {
+  /** Holds the trigger `seconds` and gives back every shake (as trauma), camera kick (pitch) and FOV punch, in order. */
+  function burst(seconds: number): { trauma: number[]; kick: number[]; fov: number[] } {
+    const out = { trauma: [] as number[], kick: [] as number[], fov: [] as number[] };
+    const cam = r.ctx.camera as unknown as Record<string, unknown>;
+    cam.addTrauma = (t: number) => out.trauma.push(t);
+    cam.kick = (pitch: number) => out.kick.push(pitch);
+    cam.fovPunch = (deg: number) => out.fov.push(deg);
+    r.input.simulate('fire', true);
+    r.run(seconds);
+    r.input.simulate('fire', false);
+    r.run(1 / 60);
+    return out;
+  }
+  const last = (a: number[]): number => a[a.length - 1]!;
+
+  it('kicks, shoves and punches each round about as hard as a Harrow round, and still has no spread', () => {
+    const f = WEAPONS.flail;
+    expect(f).toMatchObject({ recoil: 1.15, kick: 0.0055, shake: 0.012, fovPunch: 0.6, spread: 0 });
+    // Before 2026-12-03 it was recoil 0.85, kick 0.003, shake 0.008, fovPunch 0.3: under the Gimlet's kick.
+    expect(f.kick).toBeGreaterThan(WEAPONS.gimlet.kick);
+    expect(f.kick).toBeGreaterThan(0.9 * WEAPONS.harrow.kick);
+    expect(f.shake).toBeGreaterThan(WEAPONS.harrow.shake);
+    expect(moddedDef('flail', new Set(['flailBolt'])).spread).toBe(0);
+    expect(moddedDef('flail', new Set(['flailBolt'])).rumble).toEqual(f.rumble);
+  });
+
+  it('builds a rumble over a held burst that settles higher with the Lightened bolt than at 800 a minute', () => {
+    const spec = WEAPONS.flail.rumble!;
+    const base = rumbleSteady(spec, WEAPONS.flail.interval);
+    const bolt = rumbleSteady(spec, moddedDef('flail', new Set(['flailBolt'])).interval);
+    expect(base).toBeCloseTo(0.7, 1);
+    expect(bolt).toBe(1);
+    // Settled shake against the row's: about 2x at 800, 2.5x at 1200, the Trommel's 0.03 a round.
+    expect(WEAPONS.flail.shake * (1 + spec.shake * base)).toBeGreaterThan(0.022);
+    expect(WEAPONS.flail.shake * (1 + spec.shake * bolt)).toBeCloseTo(WEAPONS.buzzsaw.shake, 3);
+  });
+
+  it('shakes harder the longer the trigger is held, and settles once it is let go', () => {
+    draw();
+    const first = burst(1.5);
+    expect(first.trauma.length).toBeGreaterThan(15);
+    // The shake a round gives grows over the burst: the camera takes the largest, so without it every round is the first.
+    expect(last(first.trauma)).toBeGreaterThan(first.trauma[0]! * 1.3);
+    expect(last(first.kick)).toBeGreaterThan(first.kick[0]!);
+    expect(last(first.fov)).toBeGreaterThan(first.fov[0]!);
+    // Every round kicks at least the row's kick: a held gun never fades to nothing.
+    for (const k of first.kick) expect(k).toBeGreaterThanOrEqual(WEAPONS.flail.kick - 1e-9);
+    // Three seconds off the trigger and the next round is a first round again.
+    r.run(3);
+    const again = burst(1 / 60);
+    expect(again.trauma[0]).toBeCloseTo(first.trauma[0]!, 2);
+  });
+
+  it('rumbles harder with the Lightened bolt than without, at the same per-round kick', () => {
+    draw();
+    const base = burst(1.5);
+    r.run(3);
+    fit('flailBolt');
+    r.run(0.5);
+    const bolt = burst(1.5);
+    expect(bolt.trauma.length).toBeGreaterThan(base.trauma.length * 1.4);
+    expect(bolt.trauma[0]).toBeCloseTo(base.trauma[0]!, 2);
+    expect(last(bolt.trauma)).toBeGreaterThan(last(base.trauma) * 1.05);
+    expect(last(bolt.kick)).toBeGreaterThan(last(base.kick));
   });
 });

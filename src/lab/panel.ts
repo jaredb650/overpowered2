@@ -16,6 +16,8 @@ import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
 import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
 import type { AiMode, LabSettings } from './settings';
+import { LabTip, TIP_CSS } from './tip';
+import { CHIP_FIT_TIP, COMBO_TIP, FIT_TIP, IMPLANT_FIT_TIP, MK_TIP, PHYSICAL_TIP, SPEED_TIP, callInTip, chipTip, vehicleTip, enemyTip, fixedTip, implantTip, missionBeatTip, modTip, perkTip, weaponTip } from './tips';
 
 /** Body animation for moves, its camera part, first-person legs, and vaulting cover with no key. */
 export type MoveSwitch = 'anim' | 'camera' | 'legs' | 'autoVault';
@@ -76,7 +78,7 @@ const CSS = `
 .lab-aim:empty { visibility: hidden; }
 .lab-hint { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); padding: 6px 12px; background: rgba(7, 10, 14, 0.74);
   color: var(--ink, #eef4f7); font: 12px/1.4 var(--mono, ui-monospace, Menlo, monospace); pointer-events: none; z-index: 8000; }
-`;
+${TIP_CSS}`;
 
 export interface PanelActions {
   changed(): void;
@@ -158,6 +160,7 @@ export class LabPanel {
   private readonly chipButtons = new Map<ChipId, { grant: HTMLButtonElement; fit: HTMLButtonElement }>();
   private chipSlotButton: HTMLButtonElement | null = null;
   private shopWavesButton: HTMLButtonElement | null = null;
+  private tip: LabTip | null = null;
 
   /** `vehicles`: this map runs them. The Crucible does not, and a row of buttons that do nothing is a trap. */
   constructor(private readonly s: LabSettings, private readonly on: PanelActions, private readonly vehicles = true) {
@@ -177,12 +180,16 @@ export class LabPanel {
     // The game listens on window. What happens on the panel stays on the panel, or a click would also fire the gun.
     for (const type of ['mousedown', 'wheel', 'keydown'] as const) this.el.addEventListener(type, e => e.stopPropagation());
     document.body.appendChild(this.el);
+    this.tip = new LabTip(this.el);
     this.syncSpawn();
   }
 
-  private button(parent: HTMLElement, label: string, onClick: () => void): HTMLButtonElement {
+  /** `tip`: what the button does, for the hover box. Without one, a fixed control's written line is looked up by its label. */
+  private button(parent: HTMLElement, label: string, onClick: () => void, tip?: string): HTMLButtonElement {
     const b = el('button', '', label);
     b.type = 'button';
+    const text = tip ?? fixedTip(label);
+    if (text) b.dataset.tip = text;
     b.addEventListener('click', onClick);
     parent.appendChild(b);
     return b;
@@ -190,6 +197,9 @@ export class LabPanel {
 
   private check(parent: HTMLElement, label: string, key: 'god' | 'arsenal' | 'reserves' | 'overlay' | 'gibbing' | 'explosiveDeaths' | 'progression' | 'muscles' | 'messPush' | 'messRest' | 'messFar' | 'gibThrow' | 'vmBlood' | 'fire' | 'wear' | 'dryFlesh' | 'oneStep' | 'bigBlood' | 'hitBlood' | 'bloodMap' | ReactSwitch): void {
     const row = el('label', 'lab-check');
+    row.dataset.label = label;
+    const tip = fixedTip(label);
+    if (tip) row.dataset.tip = tip;
     const box = el('input');
     box.type = 'checkbox';
     box.checked = this.s[key];
@@ -203,6 +213,9 @@ export class LabPanel {
 
   private slider(parent: HTMLElement, label: string, input: HTMLInputElement, value: HTMLElement, min: number, max: number, step: number): void {
     const row = el('label', 'lab-slider');
+    row.dataset.label = label;
+    const tip = fixedTip(label);
+    if (tip) row.dataset.tip = tip;
     input.type = 'range';
     input.min = String(min);
     input.max = String(max);
@@ -219,7 +232,7 @@ export class LabPanel {
         this.s.spawn = id;
         this.syncSpawn();
         this.on.changed();
-      }));
+      }, enemyTip(ENEMIES[id].name)));
     }
     const modes = el('div', 'lab-row');
     for (const [mode, label] of AI_MODES) {
@@ -236,6 +249,7 @@ export class LabPanel {
     const countLabel = el('span');
     const sync = () => {
       rowButton.textContent = `Spawn row of ${this.s.row}`;
+      rowButton.dataset.tip = fixedTip(rowButton.textContent);
       countLabel.textContent = String(this.s.row);
       count.value = String(this.s.row);
     };
@@ -254,11 +268,11 @@ export class LabPanel {
     }
     const driveRow1 = el('div', 'lab-row');
     for (const id of ['jackal', 'quad', 'moto', 'viper', 'aegis'] as const) {
-      this.button(driveRow1, id.toUpperCase(), () => this.on.driveable(id));
+      this.button(driveRow1, id.toUpperCase(), () => this.on.driveable(id), vehicleTip(id));
     }
     const driveRow2 = el('div', 'lab-row');
     for (const id of ['bastion', 'kestrel', 'valkyrie', 'harrier', 'warthog'] as const) {
-      this.button(driveRow2, id.toUpperCase(), () => this.on.driveable(id));
+      this.button(driveRow2, id.toUpperCase(), () => this.on.driveable(id), vehicleTip(id));
     }
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
@@ -289,7 +303,7 @@ export class LabPanel {
     // Every weapon by name, in key order: a family's members sit side by side.
     this.el.append(el('h2', '', 'DRAW A WEAPON'));
     const guns = el('div', 'lab-grid');
-    for (const id of WEAPON_LIST()) this.button(guns, `${WEAPONS[id].slot} ${WEAPONS[id].name}`, () => this.on.weapon(id));
+    for (const id of WEAPON_LIST()) this.button(guns, `${WEAPONS[id].slot} ${WEAPONS[id].name}`, () => this.on.weapon(id), weaponTip(id));
     this.el.append(guns);
     const swarm = el('div', 'lab-row');
     this.button(swarm, 'Quiver: draw it, five targets ahead to paint', () => this.on.swarm());
@@ -312,9 +326,9 @@ export class LabPanel {
     this.el.append(el('h2', '', 'WEAPON MODS'));
     for (const id of MOD_LIST) {
       const row = el('div', 'lab-row');
-      const grant = this.button(row, `${WEAPONS[MODS[id].weapon].name}: ${MODS[id].name}`, () => this.on.mod(id, 'grant'));
-      const fit = this.button(row, 'Fit', () => this.on.mod(id, 'fit'));
-      grant.title = 'Grant it, unfitted';
+      const grant = this.button(row, `${WEAPONS[MODS[id].weapon].name}: ${MODS[id].name}`, () => this.on.mod(id, 'grant'), modTip(id));
+      const fit = this.button(row, 'Fit', () => this.on.mod(id, 'fit'), FIT_TIP);
+      fit.dataset.label = `${WEAPONS[MODS[id].weapon].name}: ${MODS[id].name}, fit or remove`;
       this.modButtons.set(id, { grant, fit });
       this.el.append(row);
     }
@@ -329,6 +343,8 @@ export class LabPanel {
     this.el.append(el('h2', '', 'MOVEMENT'));
     for (const [key, label] of MOVE_SWITCHES) {
       const row = el('label', 'lab-check');
+      row.dataset.label = label;
+      row.dataset.tip = fixedTip(label);
       const box = el('input');
       box.type = 'checkbox';
       box.checked = this.on.move(key);
@@ -346,16 +362,16 @@ export class LabPanel {
   private grantSection(): void {
     this.el.append(el('h2', '', 'CALL-INS TO INVENTORY'));
     const calls = el('div', 'lab-grid wide');
-    for (const id of CALLIN_LIST) this.button(calls, CALLINS[id].name, () => this.on.grantCallIn(id));
+    for (const id of CALLIN_LIST) this.button(calls, CALLINS[id].name, () => this.on.grantCallIn(id), callInTip(CALLINS[id].name, CALLINS[id].combo, CALLINS[id].key));
     // A row an implant, split by v2 family: Streak Implants (with Mk+ upgrade) and Hardware / Off-Label.
     this.el.append(calls, el('h2', '', 'STREAK IMPLANTS'));
     for (const id of STREAK_LIST) {
       const row = el('div', 'lab-row');
-      const grant = this.button(row, implantLabel(id), () => this.on.implant(id, 'grant'));
-      const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'));
-      const mk = this.button(row, 'Mk I', () => this.on.implant(id, 'upgrade'));
-      grant.title = 'Grant it, unfitted';
-      mk.title = 'Upgrade tier (Mk I → II → III)';
+      const grant = this.button(row, implantLabel(id), () => this.on.implant(id, 'grant'), implantTip(id, false));
+      const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'), IMPLANT_FIT_TIP);
+      const mk = this.button(row, 'Mk I', () => this.on.implant(id, 'upgrade'), MK_TIP);
+      fit.dataset.label = `${implantLabel(id)}, fit or remove`;
+      mk.dataset.label = `${implantLabel(id)}, upgrade step`;
       this.implantButtons.set(id, { grant, fit, mk });
       this.el.append(row);
     }
@@ -363,18 +379,18 @@ export class LabPanel {
     for (const id of HARDWARE_LIST) {
       const row = el('div', 'lab-row');
       const prefix = IMPLANTS[id].offLabel ? '[OFF] ' : '';
-      const grant = this.button(row, `${prefix}${implantLabel(id)}`, () => this.on.implant(id, 'grant'));
-      const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'));
-      grant.title = 'Grant it, unfitted';
+      const grant = this.button(row, `${prefix}${implantLabel(id)}`, () => this.on.implant(id, 'grant'), implantTip(id, !!IMPLANTS[id].offLabel));
+      const fit = this.button(row, 'Fit', () => this.on.implant(id, 'fit'), IMPLANT_FIT_TIP);
+      fit.dataset.label = `${implantLabel(id)}, fit or remove`;
       this.implantButtons.set(id, { grant, fit });
       this.el.append(row);
     }
     this.el.append(el('h2', '', 'BRAIN CHIPS (T)'));
     for (const id of CHIP_LIST) {
       const row = el('div', 'lab-row');
-      const grant = this.button(row, CHIPS[id].name, () => this.on.chip(id, 'grant'));
-      const fit = this.button(row, 'Fit', () => this.on.chip(id, 'fit'));
-      grant.title = 'Grant it, unfitted';
+      const grant = this.button(row, CHIPS[id].name, () => this.on.chip(id, 'grant'), chipTip(id));
+      const fit = this.button(row, 'Fit', () => this.on.chip(id, 'fit'), CHIP_FIT_TIP);
+      fit.dataset.label = `${CHIPS[id].name}, fit or remove`;
       this.chipButtons.set(id, { grant, fit });
       this.el.append(row);
     }
@@ -382,26 +398,27 @@ export class LabPanel {
     this.chipSlotButton = this.button(slotRow, `Open chip slot (2/${CHIP_SLOTS})`, () => this.on.chip('slot', 'fit'));
     this.el.append(slotRow, el('h2', '', 'PERKS'));
     const perks = el('div', 'lab-grid wide');
-    for (const id of PERK_LIST) this.button(perks, EFFECTS[id].label, () => this.on.grant(id));
+    for (const id of PERK_LIST) this.button(perks, EFFECTS[id].label, () => this.on.grant(id), perkTip(id));
     this.el.append(perks, el('h2', '', 'POWERUPS'));
     const powerups = el('div', 'lab-grid wide');
-    for (const id of POWERUP_LIST) this.button(powerups, EFFECTS[id].label, () => this.on.grant(id));
+    for (const id of POWERUP_LIST) this.button(powerups, EFFECTS[id].label, () => this.on.grant(id), perkTip(id));
     this.el.append(powerups, el('h2', '', 'COMBO'));
     const combo = el('div', 'lab-row');
-    for (const value of COMBOS) this.button(combo, String(value), () => this.on.setCombo(value));
-    this.button(combo, 'Clear', () => this.on.setCombo(0));
+    for (const value of COMBOS) this.button(combo, String(value), () => this.on.setCombo(value), COMBO_TIP);
+    this.button(combo, 'Clear', () => this.on.setCombo(0), 'Sets your kill combo back to zero.');
     this.el.append(combo);
   }
 
   private timeSection(): void {
     this.el.append(el('h2', '', 'TIME'));
     const speeds = el('div', 'lab-row');
-    for (const speed of SPEEDS) this.speedButtons.push(this.button(speeds, `${speed}x`, () => this.on.setSpeed(speed)));
+    for (const speed of SPEEDS) this.speedButtons.push(this.button(speeds, `${speed}x`, () => this.on.setSpeed(speed), SPEED_TIP));
     const box = el('div');
     this.slider(box, 'World speed', this.speedSlider, this.speedLabel, 0.05, 1, 0.01);
     this.speedSlider.addEventListener('input', () => this.on.setSpeed(Number(this.speedSlider.value)));
     const stepping = el('div', 'lab-row');
     this.pauseButton.type = 'button';
+    this.pauseButton.dataset.tip = fixedTip('Pause');
     this.pauseButton.addEventListener('click', () => this.on.togglePause());
     stepping.appendChild(this.pauseButton);
     this.button(stepping, 'Step 1', () => this.on.step(1));
@@ -443,7 +460,7 @@ export class LabPanel {
     physical.append(el('span', '', 'Physical bodies'));
     const counts = new Map<number, HTMLButtonElement>();
     const mark = () => { for (const [n, b] of counts) b.classList.toggle('on', n === AlwaysOnTuning.count); };
-    for (const n of PHYSICAL_BODY_COUNTS) counts.set(n, this.button(physical, n === 0 ? 'Off' : String(n), () => { AlwaysOnTuning.count = n; mark(); }));
+    for (const n of PHYSICAL_BODY_COUNTS) counts.set(n, this.button(physical, n === 0 ? 'Off' : String(n), () => { AlwaysOnTuning.count = n; mark(); }, PHYSICAL_TIP));
     mark();
     this.el.append(physical);
     const force = el('input');
@@ -476,7 +493,7 @@ export class LabPanel {
       if (!mission) continue;
       this.el.append(el('h2', '', `MISSION: ${mission.title.toUpperCase()}, FROM A BEAT`));
       const beats = el('div', 'lab-grid wide');
-      mission.beats.forEach((b, i) => this.button(beats, `${i + 1} ${b.title}`, () => this.on.jump(c.id, b.id)));
+      mission.beats.forEach((b, i) => this.button(beats, `${i + 1} ${b.title}`, () => this.on.jump(c.id, b.id), missionBeatTip(mission.title, b.title)));
       this.el.append(beats);
     }
   }
@@ -537,6 +554,11 @@ export class LabPanel {
   /** Lit while every shop wave lock is lifted. */
   syncShop(wavesUnlocked: boolean): void {
     this.shopWavesButton?.classList.toggle('on', wavesUnlocked);
+  }
+
+  /** The panel closed with the mouse on a control: no leave event comes, so the hover box goes here. */
+  hideTip(): void {
+    this.tip?.hide();
   }
 
   setStatus(text: string): void {
