@@ -9,7 +9,7 @@ import { HumanoidBone as H, humanoidRig } from '../characters/rig';
 import type { AudioSystem, Ctx, DamageInfo, PlayOptions } from '../core/contracts';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
-import { CavitationTuning, headBurstSwell } from './cavitation';
+import { CAVITY, CavitationTuning, cavityOf, headBurstCavity, headBurstSwell } from './cavitation';
 import { createGoreSystem, type Gore } from './index';
 import { TestDummy } from './testDummy';
 
@@ -158,22 +158,19 @@ describe('a head a cavitating round bursts', () => {
     expect(bursts).toHaveLength(1);
   });
 
-  it('bursts at once with the slider off, for a round that does not cavitate, and for a body that cannot swell', () => {
+  it('bursts at once with the slider off, and for a body that cannot swell', () => {
     CavitationTuning.strength = 0;
     const a = body();
     gore.headshot(a, awl(a), undefined, 'burst');
     expect(bursts).toHaveLength(1);
     expect(a.severed.has('head')).toBe(true);
     CavitationTuning.strength = 1;
-    const b = body(2);
-    gore.headshot(b, { ...awl(b, 'shotgun'), type: 'pellet' }, undefined, 'burst');
-    expect(bursts).toHaveLength(2);
     const plain = new TestDummy(humanoidRig('human'));
     plain.root.position.set(4, 0, 0);
     scene.add(plain.root);
     plain.root.updateMatrixWorld(true);
     gore.headshot(plain, awl(plain), undefined, 'burst');
-    expect(bursts).toHaveLength(3);
+    expect(bursts).toHaveLength(2);
   });
 
   it('bursts at once when the round was stopped by a fitted plate on the head (it stays on and does not swell)', () => {
@@ -193,6 +190,124 @@ describe('a head a cavitating round bursts', () => {
     const before = bursts.length;
     run(CavitationTuning.headBeat + 0.1);
     expect(bursts.length).toBe(before);
+  });
+});
+
+/** A head burst by `type`/`source` with no cavity of its own; `dir` as the hit gives it. */
+const hit = (c: TestDummy, type: DamageInfo['type'], source: string, dir = new THREE.Vector3(0, 0, -1)): DamageInfo => ({
+  amount: 200, type, point: c.root.position.clone().setY(1.2), dir, force: 40, source, bone: H.head, region: 'head',
+});
+
+describe('every head burst swells, whatever burst it (owner, 2026-12-03)', () => {
+  const cases: [string, DamageInfo['type'], string][] = [
+    ['a stake', 'bullet', 'stake'],
+    ['the gaff', 'bullet', 'gaff'],
+    ['a shotgun volley', 'pellet', 'shotgun'],
+    ['a machete', 'melee', 'machete'],
+    ['a kick', 'melee', 'kick'],
+    ['a frag grenade', 'explosive', 'frag'],
+    ['an airstrike', 'explosive', 'airstrike'],
+    ['a stomp', 'crush', 'stomp'],
+    ['fire', 'fire', 'molotov'],
+  ];
+  for (const [name, type, source] of cases) {
+    it(`${name}: the head balloons as the Awl's does, torn open, then bursts once`, () => {
+      CavitationTuning.strength = 10;
+      const c = body();
+      const torn: THREE.Vector3[] = [];
+      (c as unknown as { tearHead: (b: number, p: THREE.Vector3) => boolean }).tearHead = (_b, p) => { torn.push(p.clone()); return true; };
+      gore.headshot(c, hit(c, type, source), undefined, 'burst');
+      expect(gore.headGoing?.(c)).toBe(true);
+      expect(c.severed.has('head')).toBe(false);
+      expect(bursts).toHaveLength(0);
+      expect(c.pulses).toHaveLength(1);
+      expect(c.pulses[0]!.height).toBeCloseTo(headBurstSwell(CavitationTuning.headBurstK, 1, 0.11, { height: 0, width: 0, girth: 0, reach: 0 })!.height, 2);
+      expect(torn).toHaveLength(1);
+      run(CavitationTuning.headBeat + 0.1);
+      expect(bursts).toHaveLength(1);
+      expect(c.severed.has('head')).toBe(true);
+      expect(gore.headGoing?.(c)).toBe(false);
+    });
+  }
+
+  it('a round with its own cavity keeps its own size; one without gets the Awl\'s', () => {
+    expect(headBurstCavity('bullet', 'awl')).toBe(CAVITY.awl);
+    expect(headBurstCavity('bullet', 'harrow')).toBe(CAVITY.harrow);
+    expect(headBurstCavity('bullet', 'stake')).toBe(CAVITY.awl);
+    expect(headBurstCavity('melee', 'machete')).toBe(CAVITY.awl);
+    expect(headBurstCavity('explosive', 'frag')).toBe(CavitationTuning.headBurstK);
+    expect(CavitationTuning.headBurstK).toBe(CAVITY.awl);
+    // Bodies keep to fast rounds that pierce skin.
+    expect(cavityOf('bullet', 'stake')).toBe(0);
+    expect(cavityOf('melee', 'machete')).toBe(0);
+  });
+
+  it('a blast tears the head on the blast\'s side; a hit with no direction uses where it came from, else the view', () => {
+    CavitationTuning.strength = 10;
+    const at = (c: Swelling, d: DamageInfo): THREE.Vector3 => {
+      let p = new THREE.Vector3();
+      (c as unknown as { tearHead: (b: number, q: THREE.Vector3) => boolean }).tearHead = (_b, q) => { p = q.clone(); return true; };
+      gore.headshot(c, d, undefined, 'burst');
+      return p;
+    };
+    // A blast to the body's +x: the hole is on the +x side of the head.
+    const a = body();
+    const p = at(a, hit(a, 'explosive', 'frag', new THREE.Vector3(-1, 0.3, 0).normalize()));
+    expect(p.x).toBeGreaterThan(a.root.position.x + 0.05);
+    // No direction, from behind (-z): the hole is on the -z side.
+    const b = body(3);
+    const db = hit(b, 'explosive', 'frag', new THREE.Vector3());
+    db.from = new THREE.Vector3(3, 1.7, -5);
+    expect(at(b, db).z).toBeLessThan(-0.05);
+    // No direction and no source: the view's forward (the camera looks down -z from +z: the hole is on +z).
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.set(6, 1.7, 5);
+    cam.lookAt(6, 1.7, 0);
+    cam.updateMatrixWorld(true);
+    const render = ctx.render as unknown as { camera?: THREE.Camera };
+    render.camera = cam;
+    const c = body(6);
+    expect(at(c, hit(c, 'melee', 'machete', new THREE.Vector3(NaN, 0, 0))).z).toBeGreaterThan(0.05);
+    delete render.camera;
+  });
+
+  it('a body sliced mid-swell bursts its head first, once; one given back meanwhile never bursts', () => {
+    CavitationTuning.strength = 10;
+    const c = body();
+    gore.headshot(c, hit(c, 'melee', 'machete'), undefined, 'burst');
+    expect(gore.headGoing?.(c)).toBe(true);
+    gore.slice(c, c.root.position.clone().setY(1), new THREE.Vector3(0, 1, 0), hit(c, 'slash', 'katana'));
+    expect(bursts).toHaveLength(1);
+    expect(gore.headGoing?.(c)).toBe(false);
+    run(CavitationTuning.headBeat + 0.1);
+    expect(bursts).toHaveLength(1);
+    const d = body(2);
+    gore.headshot(d, hit(d, 'explosive', 'frag'), undefined, 'burst');
+    gore.releaseChar(d);
+    run(CavitationTuning.headBeat + 0.1);
+    expect(bursts).toHaveLength(1);
+  });
+
+  it('a pellet volley that bursts a corpse\'s head swells it too', () => {
+    CavitationTuning.strength = 10;
+    const c = body();
+    gore.headshot(c, hit(c, 'bullet', 'smg'), undefined, 'hole');
+    const head = c.bones[H.head]!.getWorldPosition(new THREE.Vector3());
+    const from = head.clone().add(new THREE.Vector3(0, 0, 3));
+    const into = new THREE.Vector3(0, 0, -1);
+    // The volley rolls a partial head against a full burst: this test wants the burst.
+    const random = Math.random;
+    Math.random = () => 0.99;
+    for (let i = 0; i < 8 && !gore.headGoing?.(c) && !c.severed.has('head'); i++) {
+      const h = gore.raycastCorpses(from, into, 6);
+      if (!h || h.region !== 'head') continue;
+      gore.damageCorpse(h, { ...hit(c, 'pellet', 'shotgun'), amount: 12, point: h.point.clone() });
+    }
+    Math.random = random;
+    expect(gore.headGoing?.(c)).toBe(true);
+    expect(bursts).toHaveLength(0);
+    run(CavitationTuning.headBeat + 0.1);
+    expect(bursts).toHaveLength(1);
   });
 });
 

@@ -9,6 +9,8 @@
 // HEAD_SLOW: world time scale from just before the shot (1, full speed; 0.1 a tenth). HEAD_PUFF: every blood puff slider's
 // step (0 is 25%; unset leaves them). HEAD_TURN: radians he is turned from facing the player (0.3). HEAD_HITTEXT: the
 // hit text setting (2 is off, so the score over his head does not hide it; unset leaves it).
+// HEAD_HOW: fire (the gun, default), stomp (a head stomp through the combat system's strike, as the game's stomp kills),
+// blast (gore's headshot as a blast's 'head' outcome calls it, the blast about 1.5 m off, between him and the player, the hit's direction from it).
 const env = process.env;
 const enemy = env.HEAD_ENEMY ?? 'husk';
 const gun = env.HEAD_GUN ?? 'awl';
@@ -18,6 +20,7 @@ const slow = Number(env.HEAD_SLOW ?? 1);
 const turn = Number(env.HEAD_TURN ?? 0.3);
 const puff = env.HEAD_PUFF;
 const hitText = env.HEAD_HITTEXT;
+const how = env.HEAD_HOW ?? 'fire';
 
 export async function before(page) {
   await page.addInitScript(([value, puffAt, text]) => {
@@ -79,6 +82,26 @@ export default async function headburst(page, h) {
     return { head: t.toArray().map(n => +n.toFixed(2)) };
   }, { slow });
   await h.sleep(200);
+  if (how !== 'fire') {
+    await page.evaluate(o => {
+      const { ctx } = window.__op2;
+      const e = window.__head;
+      const V = ctx.player.position.constructor;
+      const i = e.char.rig.bones.findIndex(b => b.name === 'head');
+      const head = e.char.bones[i].getWorldPosition(new V());
+      if (o.how === 'stomp') {
+        const opt = ctx.combat.strikeOptions('melee', 'stomp');
+        ctx.combat.strike(e, head, new V(0, 1, 0), new V(0, -1, 0), i, 'head', 500, opt);
+      } else {
+        // Between him and the player, off to the right: the blast's centre, and the hit's way from it to his head.
+        const f = ctx.player.forward;
+        const at = head.clone().add(new V(-f.z - f.x, -0.3, f.x - f.z).multiplyScalar(1.1));
+        const dir = head.clone().sub(at).normalize();
+        ctx.gore.headshot(e.char, { amount: 300, type: 'explosive', source: 'frag', point: head.clone(), dir, force: 30, region: 'head', bone: i });
+      }
+    }, { how });
+    return aim;
+  }
   // The trigger is pulled and held (a bolt gun fires once): the sheet's first frame is the next one, the shot's.
   await page.evaluate(() => window.__op2.ctx.input.simulate('fire', true));
   return aim;

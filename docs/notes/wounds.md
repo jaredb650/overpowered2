@@ -253,7 +253,7 @@ into the usual pieces, blood and stump at the swell's peak.
   and a reach of 2.5 radii, through the whole head. Its push is 1.1x the round's swell height, held by the fold cap
   (0.75 girth). The body below the neck keeps still: the swell fades in over 8 cm round the base of the neck. A head about
   20 cm wide grows to about: the Awl 1.4x at 1x, 2.4x at 5x and 10x (held by the fold cap); the Harrow 1.2x, 1.8x, 2.4x.
-  A swell pushing under 1 cm (pistols, SMGs) is not worth the wait: that head bursts at once.
+  A swell pushing under 1 cm is not worth the wait: that head bursts at once (pistols and SMGs at a low slider; at the locked 10x every round clears it).
 - **The torn ring** (owner, 2026-12-03: "a bloodied variant with a see-through hole facing the direction of the incoming
   bullet ... like a ring of torn skin expanding really fast"). On the hit frame the head's skin tears open where the round
   went in, on the shooter's side (`Character.tearHead`, from `swellHead`), and the hole's ragged, blood-soaked rim races
@@ -277,9 +277,22 @@ into the usual pieces, blood and stump at the swell's peak.
   `severedCount` counts a head going (`enemies/damage.ts`, `net/world/hits.ts`), so the dismember style still scores.
   The body's ragdoll is asked for the headless twitch by name. A body whose head is already off when the beat ends, or
   whose instance went to someone else, does not burst.
-- **When not.** At once, as before: the slider off (`?cavitation=0`), a round not in `CAVITY` (blasts, stomps, melee), shotgun
-  pellets (a pellet bursts a head as one of a volley, and one pellet's swell is a crumb; a slug, one round, does swell it), a round stopped by a fitted plate on the head (the Brute's; it stays on and rigid), a machine, a far body (the
-  pulse is not placed at `FAR_LOD`), and a body without `cavitate`. A head shot that does not burst it ('hole', or the
+- **Every head burst swells** (owner, 2026-12-03: "set the headshot cavitation to happen on every bursting headshot").
+  Whatever bursts the head (any gun, slow ones too such as the stake gun and the Gaff, a shotgun's pellet volley, a stomp,
+  a blast's 'head' outcome, call-ins, allies, the Frame, fire, a corpse's head worn through), it goes through gore's
+  `headshot` → `burstHead` → `swellHead`, so it balloons with the torn ring first. Its size: the round's own cavity
+  (`CAVITY` with its load) if it has one, else `CavitationTuning.headBurstK` (1.6, the Awl's), from `headBurstCavity`.
+  Bodies keep the old rule: only fast rounds that pierce skin swell a body (`cavityOf` unchanged). The ring faces the
+  hit's own direction (a blast's runs from its centre to the body); a hit with none uses where it came from (`from`),
+  else the view's forward (`headBurstDir`). Co-op guests get it from the same `headshot` call on the host's kill.
+  A body sliced mid-swell bursts its head first (`burstHeadEarly`), once. Tests: `src/gore/headBurstSwell.test.ts`
+  ("every head burst swells"): stake, Gaff, pellet volley, machete, kick, frag, airstrike, stomp, fire, a corpse volley,
+  the ring's direction for a blast and with no direction, slicing and giving the body back mid-swell. Sheets:
+  `tools/scripts/cavitation-headburst.mjs` with `HEAD_GUN=stakegun`, `HEAD_HOW=stomp` or `HEAD_HOW=blast`.
+- **When not.** At once, as before: the slider off (`?cavitation=0`), a round stopped by a fitted plate on the head (the
+  Brute's; it stays on and rigid), a machine, a far body (the pulse is not placed at `FAR_LOD`), a body without
+  `cavitate`, and past 16 heads swelling at once. A club's blunt kill and a katana's cut never burst a head (the club
+  leaves it on, the blade takes it off whole), so they do not swell it. A head shot that does not burst it ('hole', or the
   'partial' head an Awl gives half the time on a husk or trooper) gets the ordinary swell.
 - **Helmets.** Thrown off on the hit frame, before the beat, as before: the head swells bare and never through one. The
   owner confirmed this is the wanted behaviour (2026-12-03): no helmet swelling.
@@ -287,7 +300,7 @@ into the usual pieces, blood and stump at the swell's peak.
   the host's outcome) and runs the same beat on its own clock. A snapshot that says the head is off before the guest's beat
   ends asks `sever`, which waits (`headGoing`); the head is off when the burst comes. Reasoned from the code, not run in a
   co-op browser proof.
-- **Seeing it.** At full speed the muzzle flash, the "+175 HEADSHOT" text and the blood puff sit over the head for most
+- **Seeing it (rounds).** At full speed the muzzle flash, the "+175 HEADSHOT" text and the blood puff sit over the head for most
   of the beat: the swollen head shows for a frame or two and it reads as one hit. In slow motion it is plain.
   `tools/scripts/cavitation-headburst.mjs` (a `tools/sheet.mjs` trigger on the frozen clock: `HEAD_ENEMY`, `HEAD_SLOW`,
   `HEAD_STRENGTH`, `HEAD_PUFF`, `HEAD_HITTEXT=2` for no hit text). Tests: `src/gore/headBurstSwell.test.ts`.

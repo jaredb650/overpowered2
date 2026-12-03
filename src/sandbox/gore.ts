@@ -897,9 +897,10 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     },
     /**
      * A round of `source` from the camera's own eye that bursts the first body's head, as a killing headshot in the game
-     * does (gore's `headshot`, 'burst'): a cavitating one swells the head and tears it open first.
+     * does (gore's `headshot`, 'burst'): the head swells and tears open first, whatever burst it. `type` is the damage
+     * type ('melee', 'explosive'...); `blast` [x, y, z] is the hit's direction in place of the eye's (a blast from the side).
      */
-    headshot: (source = 'awl', amount = 200): boolean => {
+    headshot: (source = 'awl', amount = 200, type: DamageInfo['type'] = 'bullet', blast?: [number, number, number]): boolean => {
       const c = stage.row[0];
       if (!c) return false;
       c.root.updateMatrixWorld(true);
@@ -908,7 +909,9 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
       const dir = at.sub(from).normalize();
       const hit = gore.raycastCharacter(c, from, dir, 20, true);
       if (!hit) return false;
-      gore.headshot(c, { ...stage.damage(hit, dir, amount), source, from, surface: hit.surface }, undefined, 'burst');
+      const d = { ...stage.damage(hit, dir, amount, type), source, from, surface: hit.surface };
+      if (blast) d.dir = v(...blast).normalize();
+      gore.headshot(c, d, undefined, 'burst');
       return true;
     },
     sheet,

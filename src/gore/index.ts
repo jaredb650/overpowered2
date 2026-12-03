@@ -44,7 +44,7 @@ import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeA
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
-import { CavitationTuning, cavityOf, headBurstSwell, type HeadSwell } from './cavitation';
+import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
 import { OpenDepth } from '../characters/anatomy/open';
 import { mulberry32 } from '../core/math';
@@ -3030,29 +3030,46 @@ export class Gore implements GoreSystem {
   }
 
   /**
-   * Starts a head's cavity swell ahead of its burst, if the round cavitates and the head can show it (a near flesh body
-   * that takes pulses). False: burst it now.
+   * Starts a head's cavity swell ahead of its burst, whatever burst it (a round, a pellet volley, melee, a blast, a stomp),
+   * if the head can show it (a near flesh body that takes pulses, no fitted plate struck). False: burst it now.
    */
   private swellHead(char: CharacterInstance, neck: number, damage: DamageInfo, at: THREE.Vector3): boolean {
     if (!char.cavitate || isMachine(char) || this.headsGoing.length >= MAX_HEADS_GOING) return false;
     // Not under a fitted plate, which stays on and rigid. A worn helmet is thrown off on the hit frame (enemies/damage.ts
     // `throwHelmet`, before the kill reaches here), so the head swells bare.
     if (damage.surface && damage.surface.part >= 0) return false;
-    // A pellet bursts a head as one of a volley; one pellet's swell is a crumb (a slug, one round, does swell it).
-    if (damage.type === 'pellet') return false;
     const info = rigInfo(char.rig);
     const headBone = info.children[neck]![0] ?? neck;
     const r = char.rig.bones[headBone]!.hit?.radius ?? 0.1;
-    const swell = headBurstSwell(cavityOf(damage.type, damage.source, damage.load), (char.rig.height / 1.85) ** 0.7, r, this.headSwellOut);
+    const swell = headBurstSwell(headBurstCavity(damage.type, damage.source, damage.load), (char.rig.height / 1.85) ** 0.7, r, this.headSwellOut);
     if (!swell) return false;
-    // In through the near side of the skull along the round's line, so the balloon is round the head's middle.
-    const dir = _v2.copy(damage.dir).normalize();
+    // In through the near side of the skull along the hit's line, so the balloon is round the head's middle.
+    const dir = this.headBurstDir(damage, at, _v2);
     _v3.copy(at).addScaledVector(dir, -r);
     if (!char.cavitate(headBone, _v3, dir, undefined, swell.height, swell.width, swell.reach, swell.girth, 'body', CavitationTuning.headSlow)) return false;
-    // The skin tears open on the side the round came in, its rim racing out as the head swells (the owner, 2026-12-03).
+    // The skin tears open on the side the hit came from, its rim racing out as the head swells (the owner, 2026-12-03).
     char.tearHead?.(headBone, _v3, r);
     this.headsGoing.push({ char, neck, at: this.ctx.time.elapsed + CavitationTuning.headBeat, dir: dir.clone() });
     return true;
+  }
+
+  /**
+   * Which way a head burst's hit went through the head (`swellHead`): the hit's own direction (a blast's is from its
+   * centre to the body); with none, from where it came (`from`) to the head; else the local view's forward.
+   */
+  private headBurstDir(damage: DamageInfo, head: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const d = damage.dir;
+    if (d && Number.isFinite(d.x + d.y + d.z) && d.lengthSq() > 1e-6) return out.copy(d).normalize();
+    if (damage.from) {
+      out.subVectors(head, damage.from);
+      if (out.lengthSq() > 1e-6) return out.normalize();
+    }
+    const cam = this.ctx.render?.camera;
+    if (cam) {
+      cam.getWorldDirection(out);
+      if (out.lengthSq() > 1e-6) return out;
+    }
+    return out.set(0, 0, -1);
   }
 
   /** Heads whose beat is over burst; one whose body went away meanwhile (gibbed, cleared, given back) is dropped. */
@@ -3065,6 +3082,16 @@ export class Gore implements GoreSystem {
       if (body && reclaimed(body)) continue;
       if (!h.char.root.parent || h.char.severed.has('head')) continue;
       this.burstHeadNow(h.char, h.neck, h.dir);
+    }
+  }
+
+  /** Bursts a head swelling to burst at once (its body is about to be cut up): the burst still comes, only early. */
+  private burstHeadEarly(char: CharacterInstance): void {
+    for (let i = this.headsGoing.length - 1; i >= 0; i--) {
+      const h = this.headsGoing[i]!;
+      if (h.char !== char) continue;
+      this.headsGoing.splice(i, 1);
+      if (!char.severed.has('head')) this.burstHeadNow(char, h.neck, h.dir);
     }
   }
 
@@ -3972,6 +3999,8 @@ export class Gore implements GoreSystem {
     // A body with char on it is cut into halves as burnt, and one cut while it burns is two burning halves: the fire
     // was on the skin, and the skin is on both of them.
     const burn = damage.vaporize ? 0 : this.burnOf(char);
+    // A head swelling to burst bursts now, before the body it is on is cut up and given back.
+    this.burstHeadEarly(char);
     const halves = this.sliced.cut(char, point, normal, damage, burn, machine);
     if (burn > 0 && !machine) for (const half of halves) this.fire.pieceOf(char, half, 0.6);
     this.fire.forget(char);

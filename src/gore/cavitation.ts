@@ -98,6 +98,12 @@ export const CavitationTuning = {
   ringTo: 0.75,
   /** How far it opens (`OpenDepth`): the skin goes and the meat under it shows, wet and red. */
   ringDepth: 1,
+  /**
+   * The cavity weight (`CAVITY` units) a head burst swells with when what burst it has none of its own: melee, a blast, a
+   * call-in, fire, a stake or harpoon, a shotgun's pellets (their volley bursts the head as one), anything not in `CAVITY`.
+   * The Awl's, so it reads (owner, 2026-12-03: "set the headshot cavitation to happen on every bursting headshot").
+   */
+  headBurstK: 1.6,
   /** The head's balloon push as a share of the round's swell height: the Awl at 1x grows the head about 1.45 times. */
   headSwell: 1.1,
   /** The head's balloon girth, in head hit radii: 2 swells the whole skull nearly evenly. */
@@ -231,6 +237,15 @@ export function cavityOf(type: string, source: string, load?: string): number {
   let k = type === 'bullet' ? CAVITY[source] ?? 0 : type === 'pellet' ? PELLET_CAVITY[source] ?? 0 : 0;
   if (k > 0 && SHOTGUNS.has(source)) k *= shotgunWeight();
   return k > 0 && load !== undefined ? k * (LOAD_CAVITY[load] ?? 1) : k;
+}
+
+/**
+ * The cavity weight a head burst swells with (`headBurstSwell`): a round's own (`CAVITY`, with its load) when it has one,
+ * else `CavitationTuning.headBurstK`. Every head burst swells; only bodies keep to fast rounds that pierce skin.
+ */
+export function headBurstCavity(type: string, source: string, load?: string): number {
+  const k = type === 'bullet' ? cavityOf(type, source, load) : 0;
+  return k > 0 ? k : CavitationTuning.headBurstK;
 }
 
 /**
