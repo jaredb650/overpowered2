@@ -50,4 +50,20 @@ describe('mod cheat rows', () => {
     modCheat(w, 'autorafficaMag', 'fit');
     expect(w.ammo('autoraffica').magSize).toBe(21);
   });
+
+  it('fits and swaps Harrow 2.0 mods cleanly (barrels, muzzle, stock, tuned bolt)', () => {
+    const w = r.weapons;
+    modCheat(w, 'harrowLong', 'fit');
+    expect(w.fitted.has('harrowLong')).toBe(true);
+    modCheat(w, 'harrowShort', 'fit');
+    expect(w.fitted.has('harrowShort')).toBe(true);
+    expect(w.fitted.has('harrowLong')).toBe(false);
+    modCheat(w, 'harrowCan', 'fit');
+    modCheat(w, 'harrowStock', 'fit');
+    modCheat(w, 'harrowBolt', 'fit');
+    for (const id of ['harrowBolt', 'harrowCan', 'harrowShort', 'harrowStock'] as const) expect(w.fitted.has(id)).toBe(true);
+    modCheat(w, 'harrowBrake', 'fit');
+    expect(w.fitted.has('harrowBrake')).toBe(true);
+    expect(w.fitted.has('harrowCan')).toBe(false);
+  });
 });

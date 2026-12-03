@@ -56,6 +56,8 @@ export const MATTOCK_BRAKE = { kick: 0.5, shake: 0.5, fovPunch: 0.6, recoil: 0.7
 export const MATTOCK_STOCK = { kick: 0.72, recoil: 0.8, draw: 0.05 } as const;
 export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
 export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
+/** The Harrow's AK5-style folding stock: lighter handling (faster draw & ADS) for a modest bump in visual kick/recoil. */
+export const HARROW_STOCK = { draw: 0.82, ads: 0.85, kick: 1.18, recoil: 1.12 } as const;
 /** An ACOG's view: four times the hip view's magnification (90 to 28 degrees), twice the red dot's. See docs/notes/weapons.md. */
 const ACOG = { zoom: 0.69, time: 0.24 } as const;
 const DOT = { zoom: 0.4, time: 0.2 } as const;
@@ -245,10 +247,53 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowHolo: { id: 'harrowHolo', weapon: 'harrow', name: 'Holo sight', patch: { ads: HOLO }, slot: 'sight' },
   // The ACOG (viewmodels/models/optics.ts), the Gimlet's own, for the Harrow: the view narrows to it.
   harrowAcog: { id: 'harrowAcog', weapon: 'harrow', name: 'ACOG', patch: { ads: ACOG }, slot: 'sight' },
-  // Harrow wishlist: short barrel (+15% rate, 600→690 rpm), muzzle brake (+5%, stacks to ~725 rpm), 40-round magazine.
-  harrowShort: { id: 'harrowShort', weapon: 'harrow', name: 'Short barrel', slot: 'barrel', patch: { interval: WEAPONS.harrow.interval / 1.15 } },
+  // Harrow 2.0 mods: short barrel (+15% rate, 600→690 rpm; unsuppressed adds concussive visual/audio blast only, no aim change),
+  // long marksman barrel (600→570 rpm, 60→72 dmg scaling ammo mods, +0.4 m penetration, heavy armour class, AP/API pierce plates),
+  // suppressor (deep suppressed shot, integral MP5SD look on short barrel), muzzle brake (+5% rate), 40-round curved magazine,
+  // AK5-style folding stock (quicker draw/ADS for a touch more visual kick), and tuned bolt (+15% rate, stacking to ~833 rpm).
+  harrowShort: {
+    id: 'harrowShort', weapon: 'harrow', name: 'Short barrel', slot: 'barrel',
+    patch: { interval: WEAPONS.harrow.interval / 1.15 },
+    adjust: d => (d.muzzle === 'suppressed'
+      ? { recoil: d.recoil * 1.12 }
+      : {
+          muzzle: 'carbineShort',
+          recoil: d.recoil * 1.48,
+          kick: d.kick * 1.45,
+          shake: d.shake * 1.85,
+          fovPunch: d.fovPunch * 2.2,
+          sounds: [{ id: 'harrow_shot', pitch: 1.09, volume: 1.15, pitchJitter: 0.035 }],
+        }),
+  },
+  harrowLong: {
+    id: 'harrowLong', weapon: 'harrow', name: 'Long barrel', slot: 'barrel',
+    patch: { interval: 60 / 570, armour: 'heavy', tracer: 'scoutLong' },
+    adjust: d => ({
+      damage: d.damage * (72 / WEAPONS.harrow.damage),
+      penetration: d.load === 'hp' ? 0 : d.penetration + AWL_BARREL.penetration,
+      ...(d.load === 'ap' || d.load === 'api' ? { armorPiercing: true } : {}),
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}),
+    }),
+  },
+  harrowCan: {
+    id: 'harrowCan', weapon: 'harrow', name: 'Suppressor', slot: 'muzzle',
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'awl50_suppressed_shot', pitch: 0.92, volume: 0.85, pitchJitter: 0.03 }] },
+  },
   harrowBrake: { id: 'harrowBrake', weapon: 'harrow', name: 'Muzzle brake', slot: 'muzzle', patch: {}, adjust: d => ({ interval: d.interval / 1.05 }) },
   harrowMag: { id: 'harrowMag', weapon: 'harrow', name: 'Extended magazine', slot: 'mag', patch: { magSize: 40 } },
+  harrowStock: {
+    id: 'harrowStock', weapon: 'harrow', name: 'Folding stock', slot: 'stock', patch: {},
+    adjust: d => ({
+      drawTime: d.drawTime * HARROW_STOCK.draw,
+      kick: d.kick * HARROW_STOCK.kick,
+      recoil: d.recoil * HARROW_STOCK.recoil,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * HARROW_STOCK.ads } } : {}),
+    }),
+  },
+  harrowBolt: {
+    id: 'harrowBolt', weapon: 'harrow', name: 'Tuned bolt', slot: 'trigger', patch: {},
+    adjust: d => ({ interval: d.interval / 1.15 }),
+  },
   // Every dart is a Raufoss round (raufoss.ts), as the Piledriver's held R loads. The Sabot's right click stays its scope.
   raufoss: { id: 'raufoss', weapon: 'sabot', name: 'Raufoss rounds', patch: { raufoss: true } },
   // A T-shaped brake on the dart's barrel: less kick to wait out, so the next dart is a quarter sooner (0.45 to 0.36 s).
@@ -821,7 +866,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowShort', 'harrowBrake', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',

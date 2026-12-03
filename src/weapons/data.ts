@@ -400,8 +400,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     penetration: 0.5,
     muzzle: 'carbine', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'harrow_shot', pitchJitter: 0.03 }],
-    reloadFoley: [[0.05, 'harrow_mag_out'], [0.5, 'harrow_mag_in'], [0.75, 'harrow_rack_bolt']],
-    tacticalReload: { scale: 0.78, foley: [[0.06, 'harrow_mag_out'], [0.62, 'harrow_mag_in']] },
+    reloadFoley: [[0.25, 'harrow_mag_out'], [0.64, 'harrow_mag_in'], [0.81, 'harrow_rack_bolt']],
+    tacticalReload: { scale: 0.78, foley: [[0.08, 'harrow_mag_out'], [0.6, 'harrow_mag_in']] },
     recoil: 1, kick: 0.0058, shake: 0.01, fovPunch: 0.5, impactScale: 1.25,
     ads: { zoom: 0.4, time: 0.2 },
     // Hold R: full auto or one round a pull.
