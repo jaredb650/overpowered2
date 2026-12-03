@@ -813,7 +813,7 @@ const gunShots: SoundDef[] = [
   shot('stakegun_string', 'guns/stakegun_string.mp3', 'foley', 0.054, 0.072),
   shot('stake_beep', 'guns/stake_beep.mp3', 'enemyFx', 0.08, 0.373, { priority: 7, maxVoices: 4, perFrame: 2, near: 6, far: 60, pitchJitter: 0 }),
   // The Flail LMG (owner, 2026-11-27, flailShot.mp3): punchy 800 RPM light machine gun report.
-  shot('flail_shot', 'guns/flail_shot.mp3', 'gun', 0.235, 0.4, { send: 0.22 }),
+  shot('flail_shot', 'guns/flail_shot.mp3', 'gun', 0.34, 0.4, { send: 0.22 }),
   // Thermal brain chip visor toggle (owner, 2026-11-27, thermalActivate.mp3): crisp electronic optic hum/engage on the reward mix.
   shot('thermal_activate', 'thermal_activate.mp3', 'reward', 0.22, 0.1682, { maxVoices: 2, pitchJitter: 0.02 }),
   // Sparta kick & head stomp (owner, 2026-11-27/29): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.
