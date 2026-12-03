@@ -1505,6 +1505,7 @@ export class MuscleState {
 
   /** The chain has left the world. */
   stop(): void {
+    this.unhold();
     this.collapse = null;
     this.reflex = null;
     this.twitch = 0;
@@ -1929,6 +1930,7 @@ export class MuscleState {
       // legs once the body is down; never for the hips or the chest.
       if (!part.parent || m.role === 'spine' || m.role === 'leg') part.body.setGravityScale(g, false);
     }
+    this.unhold();
     this.collapse = null;
     this.balance.lost = lost;
     this.balance.at = drive.time / drive.duration;
@@ -2619,6 +2621,15 @@ export class MuscleState {
     part.body.applyImpulseAtPoint(_vec, _a, true);
   }
 
+  /**
+   * The hold on the animation (stage 4b, `JointMuscle.firm`) goes with the drive that set it. Only a running drive eases it
+   * (`sampleStrengths`), so every way a drive ends lets go of it here: a joint left `firm` 1 skips its ligaments, tone and
+   * drive for good (`step`), and a corpse with none folds its legs up through its trunk (the owner's "abstract pile").
+   */
+  private unhold(): void {
+    for (const part of this.rag.parts) if (part.muscle) part.muscle.firm = 0;
+  }
+
   private endCollapse(): void {
     const parts = this.rag.parts;
     const g = this.rag.gravity;
@@ -2631,6 +2642,7 @@ export class MuscleState {
       }
       part.body.setGravityScale(g, true);
     }
+    this.unhold();
     this.collapse = null;
     // Already at full tone: it must not dip and rise again as the drive lets go.
     this.limp = MuscleTuning.toneRise;

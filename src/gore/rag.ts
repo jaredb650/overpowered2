@@ -143,6 +143,12 @@ export const RagTuning = {
   /** Hit capsules are generous for gunplay. Colliders are slimmer so limbs rest on the mesh surface. */
   colliderScale: 0.88,
   /**
+   * A body's own parts meet each other (a chest cannot turn down through its thighs, an arm lies on the trunk), but not
+   * across a joint, and not two parts already this close (m) when the chain is built or a living body falls: those would
+   * be thrown apart at once. See `Rag.ignoreTouching`.
+   */
+  selfMargin: 0.01,
+  /**
    * Bones with a `collider` rest on that, not on their hit capsule: a foot on a ball at the heel, so a dead shin cannot
    * stand up by itself on its sole. Off with `?weight=0`.
    */
@@ -266,6 +272,59 @@ const _inv = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 const _vec = { x: 0, y: 0, z: 0 };
 const _zero = { x: 0, y: 0, z: 0 };
+const _yAxis = { x: 0, y: 1, z: 0 };
+/** Scratch for `Rag.ignoreTouching`: each collider of a chain as a segment and a radius, and each part's run of them. */
+const MAX_SEGS = 64;
+const _segA = Array.from({ length: MAX_SEGS }, () => new THREE.Vector3());
+const _segB = Array.from({ length: MAX_SEGS }, () => new THREE.Vector3());
+const _segR = new Float32Array(MAX_SEGS);
+const _segFrom = new Int32Array(MAX_BONES);
+const _segTo = new Int32Array(MAX_BONES);
+const _sd1 = new THREE.Vector3();
+const _sd2 = new THREE.Vector3();
+const _sdr = new THREE.Vector3();
+
+/** One number for a pair of bones, either way round. */
+export function pairKey(a: number, b: number): number {
+  return a < b ? a * 1024 + b : b * 1024 + a;
+}
+
+/** Squared distance between segments p1-q1 and p2-q2 (Ericson, Real-Time Collision Detection 5.1.9). */
+export function segmentDistSq(p1: THREE.Vector3, q1: THREE.Vector3, p2: THREE.Vector3, q2: THREE.Vector3): number {
+  const d1 = _sd1.copy(q1).sub(p1);
+  const d2 = _sd2.copy(q2).sub(p2);
+  const r = _sdr.copy(p1).sub(p2);
+  const a = d1.dot(d1);
+  const e = d2.dot(d2);
+  const f = d2.dot(r);
+  let s = 0;
+  let t = 0;
+  if (a <= 1e-10 && e <= 1e-10) return r.dot(r);
+  if (a <= 1e-10) {
+    t = clamp(f / e);
+  } else {
+    const c = d1.dot(r);
+    if (e <= 1e-10) {
+      s = clamp(-c / a);
+    } else {
+      const b = d1.dot(d2);
+      const denom = a * e - b * b;
+      s = denom > 1e-10 ? clamp((b * f - c * e) / denom) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = clamp(-c / a);
+      } else if (t > 1) {
+        t = 1;
+        s = clamp((b - c) / a);
+      }
+    }
+  }
+  const x = p1.x + d1.x * s - (p2.x + d2.x * t);
+  const y = p1.y + d1.y * s - (p2.y + d2.y * t);
+  const z = p1.z + d1.z * s - (p2.z + d2.z * t);
+  return x * x + y * y + z * z;
+}
 const _id = { x: 0, y: 0, z: 0, w: 1 };
 
 function readPose(src: RagSource, count: number, chainMask: Uint8Array | null): void {
@@ -346,7 +405,12 @@ export function fillVelocity(count: number, velocity: THREE.Vector3 | null | und
   }
 }
 
-let nextSolverSlot = 0;
+/**
+ * Every ragdoll part solves contacts with every other, its own body's included (`Rag.ignoreTouching` takes out the pairs
+ * that must not). Until the owner's "abstract pile" report (2026-12-02) each body had a solver bit its own parts left out,
+ * so a body's parts passed through each other and only its ligaments kept its shape.
+ */
+const SOLVER_GROUPS = groups(0xffff, 0xffff);
 
 export class Rag {
   private static nextUid = 1;
@@ -573,8 +637,7 @@ export class Rag {
     const density = (info.mass * (build.massScale ?? 1)) / Math.max(wholeVolume(info), 1e-6);
     const totalMass = Math.max(volume * density, 0.5);
 
-    const solverBit = 1 << (nextSolverSlot++ & 15);
-    const solverGroups = groups(solverBit, 0xffff & ~solverBit);
+    const solverGroups = SOLVER_GROUPS;
     const collisionGroups = groups(build.membership, build.collidesWith);
 
     for (const part of this.parts) {
@@ -728,6 +791,8 @@ export class Rag {
       }
     }
 
+    this.ignored.clear();
+    this.ignoreTouching();
     this.muscle?.bind();
     for (const part of this.parts) if (part.parent && source.isFractured?.(part.bone)) this.breakJoint(part.bone);
     this.poseFresh = false;
@@ -1048,6 +1113,84 @@ export class Rag {
     this.droveSleeping = false;
   }
 
+  /** The pairs of parts (`pairKey` of their bones) that do not meet each other though not joined: `ignoreTouching`. */
+  readonly ignored = new Set<number>();
+
+  /**
+   * A body's own parts meet each other except across a joint (each joint has its contacts off) and where `passes` says.
+   * Two parts not joined but already touching now (within `RagTuning.selfMargin`: an arm held across the chest, the thighs at the crotch)
+   * would be thrown apart on the next step, so each such pair gets a joint that holds nothing (no axis locked) with its
+   * contacts off, and they pass through each other for the life of the chain. Run when the chain is built and when a
+   * living body leaves the living groups (`living`), in which its parts never met and may have come to overlap.
+   */
+  private ignoreTouching(): void {
+    const parts = this.parts;
+    const n = parts.length;
+    if (n < 3) return;
+    let segs = 0;
+    for (let i = 0; i < n; i++) {
+      const body = parts[i]!.body;
+      _segFrom[i] = segs;
+      const bt = body.translation();
+      const br = body.rotation();
+      _q.set(br.x, br.y, br.z, br.w);
+      for (let c = 0, m = body.numColliders(); c < m && segs < MAX_SEGS; c++) {
+        const col = body.collider(c);
+        const type = col.shapeType();
+        if (type !== this.physics.R.ShapeType.Capsule && type !== this.physics.R.ShapeType.Ball) continue;
+        const lt = col.translationWrtParent();
+        const lr = col.rotationWrtParent();
+        if (!lt || !lr) continue;
+        const half = type === this.physics.R.ShapeType.Capsule ? col.halfHeight() : 0;
+        _q2.set(lr.x, lr.y, lr.z, lr.w).premultiply(_q);
+        _a.set(lt.x, lt.y, lt.z).applyQuaternion(_q).add(_b.set(bt.x, bt.y, bt.z));
+        _c.set(0, half, 0).applyQuaternion(_q2);
+        _segA[segs]!.copy(_a).add(_c);
+        _segB[segs]!.copy(_a).sub(_c);
+        _segR[segs] = col.radius();
+        segs++;
+      }
+      _segTo[i] = segs;
+    }
+    const { R, world } = this.physics;
+    const margin = RagTuning.selfMargin;
+    for (let i = 0; i < n; i++) {
+      const a = parts[i]!;
+      for (let j = i + 1; j < n; j++) {
+        const b = parts[j]!;
+        if (a.parent === b || b.parent === a) continue;
+        const key = pairKey(a.bone, b.bone);
+        if (this.ignored.has(key)) continue;
+        let touching = this.passes(a, b);
+        for (let s = _segFrom[i]!; s < _segTo[i]! && !touching; s++) {
+          for (let t = _segFrom[j]!; t < _segTo[j]! && !touching; t++) {
+            const reach = _segR[s]! + _segR[t]! + margin;
+            if (segmentDistSq(_segA[s]!, _segB[s]!, _segA[t]!, _segB[t]!) < reach * reach) touching = true;
+          }
+        }
+        if (!touching) continue;
+        this.ignored.add(key);
+        const free = world.createImpulseJoint(R.JointData.generic(_zero, _zero, _yAxis, 0 as RAPIER.JointAxesMask), a.body, b.body, false);
+        free.setContactsEnabled(false);
+      }
+    }
+  }
+
+  /**
+   * Two parts that pass through each other whatever their pose. Across two joints (the hips and a shin: a dead body
+   * folding at the knees slumps over its heels, and does not sit up on them) and an arm against the trunk or head (a
+   * hand goes to a wound, to the face, over the head). What stays is what keeps a body's shape: the chest and head
+   * against the legs, a leg against the other, an arm against the legs and the other arm.
+   */
+  private passes(a: RagPart, b: RagPart): boolean {
+    if (a.parent?.parent === b || b.parent?.parent === a) return true;
+    const bones = this.source.rig.bones;
+    const ra = bones[a.bone]!.joint?.role;
+    const rb = bones[b.bone]!.joint?.role;
+    const trunk = (r: string | undefined) => r === undefined || r === 'spine' || r === 'head';
+    return (ra === 'arm' && trunk(rb)) || (rb === 'arm' && trunk(ra));
+  }
+
   /** In the living groups (`living`). */
   livingLegs = false;
 
@@ -1066,6 +1209,8 @@ export class Rag {
       const body = part.body;
       for (let i = 0, n = body.numColliders(); i < n; i++) body.collider(i).setCollisionGroups(set);
     }
+    // Its parts meet each other again from here: any the animation brought into each other while it stood stay apart.
+    if (!on && this.active) this.ignoreTouching();
   }
 
   /** Moves the whole chain as one mass, shared out by weight. Nothing here turns it, however hard the push. */

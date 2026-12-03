@@ -631,6 +631,55 @@ Probe: `WOB=<course|squad|fight|stairs|stalker|hit1|die|still|hits> WOB_TRACE=<f
 --url "/?map=range" --wait 0 --script tools/scripts/wobble-probe.mjs --out <file>` (header for the rest). Sheets (git-ignored,
 `tools/out/gore2/wobble/`): `WOB=squad`, `hit1`, `die` with `node tools/sheet.mjs ... --script tools/scripts/wobble-probe.mjs`.
 
+#### Ragdolls keep their shape: the hold lets go, and a body meets itself (2026-12-02)
+
+The owner, on the public build in the Badlands with cheat-panel troops and zombies: "the bodies now seemed to have no
+collision with themselves so they'd just collapse into an abstract pile"; then, in slow motion, torsos turning down into
+their own bodies in staggers and knockdowns as well ("totally ridiculous movement").
+
+**The cause (`79efbb16`, the wobble fix above).** Held on its feet, each joint is `JointMuscle.firm` 1, and
+`MuscleState.step` skips a joint held in full: no ligament, no tone, no drive (the hold has it). Only a running drive ever
+eased `firm` back down (`sampleStrengths`), and three ways a drive ends never touched it: `fallOver` (knocked off its feet,
+a stagger it loses, `endStand`, `loseFooting` when it dies off its feet or with no room left to die standing), `endCollapse`
+(`giveUp`: a burst head, `goLimp`) and `stop`. Those bodies kept `firm` 1 on every joint for good: no ligaments, and the
+Reflex's own drive scaled to nothing, so a knocked-down man and a headshot corpse were chains of capsules with free joints.
+On the Test Range (`tools/scripts/ragpile.mjs`, 8 always-on bodies): every one knocked flat (`EnemyManager.knockdown`) and
+every one killed by a headshot lay with 9 or 10 of its 10 joints held and no drive running; of 10 shot in the chest in 0.33
+s, the 2 past the 8 that may die standing did. In the Node harness the settled corpse was 5.2 and 6.5 rad past its limits
+summed over its joints, a thigh 2.4 to 2.75 rad up through the trunk. `MuscleState.unhold` now sets every `firm` to 0 in
+all three: 0 of 10 held, on every path.
+
+**A body meets itself.** Until now it never did: each body had a solver bit its own parts left out (since the first
+ragdoll, 2026-11-06), so only the ligaments kept a chest out of the thighs. Every ragdoll part now solves contacts with every
+other (`SOLVER_GROUPS`), its own body's included, except:
+- across a joint (each joint has its contacts off, as before);
+- `Rag.passes`: across two joints (hips and shin: a dead body folding at the knees slumps over its heels, it does not sit
+  up on them, which `weight.test.ts` holds) and an arm against the hips, chest or head (a hand goes to a wound, to the face:
+  `strength.test.ts`, `knockdown.test.ts`). 13 pairs on a whole Trooper;
+- `Rag.ignoreTouching`: two parts already within `RagTuning.selfMargin` (1 cm) of each other when the chain is built, or when
+  a living body leaves the living groups (`Rag.living(false)`: on its feet its parts never meet, and the animation may have
+  put an arm into the chest), which would be thrown apart on the next step. None on a standing Trooper.
+A pair that passes gets an impulse joint that locks no axis (`JointData.generic` with mask 0) with its contacts off: Rapier's
+only per-pair switch without a physics hook. What stays: the chest and head against the legs, a leg against the other, an
+arm against the legs and the other arm. A living body on its feet on its muscles (4b) still meets nothing living, its own
+parts included (`LIVING_UPPER` and `LIVING_LEG` name neither), so a crowd and a held body's own arms do not trip it; off
+its feet it is back in the ragdoll groups and meets itself and every other ragdoll.
+
+Measured: a dead chest spun at 20 rad/s with its joint broken (no limit, nothing but contacts can stop it) went 0.04 to
+0.16 m into a thigh before, under 0.02 now (`alwayson.test.ts`, "a ragdoll meets itself"). Knocked down alive, that spin
+cannot tell before from after (0 to 0.034 m both: its muscles fight it), so the test also checks it is back in the ragdoll
+groups. A dead
+Trooper rests in 85 to 171 frames, 91 to 178 before. Bodies dropped on each other give 0.05 to 0.065 m for a moment, as
+before. Three tests moved with it, each said where it is: the diagonal get-up's fastest frame (0.14 to 0.16 m: the hand lies
+beside a leg now, not in it), a strand of gut on a corpse (300 to 450 frames to stop: the body lies a little taller) and
+what counts as a lump lying on a heap (over 0.12 to over 0.13 m: a lump on a forearm flat on the floor). Not measured: the
+cost of the extra contacts in a big fight in the browser.
+
+Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knockdown.png` (four always-on men knocked flat,
+48 ms a frame) and `before-death.png` / `after-death.png` (four killed by headshots). Probe: `RP_TRACE=1 RP_HOW=<kill|knock>
+RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
+tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
+
 ### The ragdoll budget
 
 `GoreTuning.maxRagdolls` (14) chains simulate at once; past it the budget freezes one. It used to freeze the oldest plain
@@ -1970,7 +2019,9 @@ Measured throws per weapon are in `docs/notes/lab.md`. A body is 85 kg, and grav
 - Cone and twist limits are velocity-level corrections in `preStep`. They can only remove closing speed, so they cannot
   explode at any stiffness. They fade in over 0.25 s because a running stride starts past them.
 - `Rag.jointGap()` and `stats().jointGap` report joint error, for checks.
-- Self-collision inside one body is off through solver groups. Bodies do collide with each other, so piles work.
+- A body's own parts collide (2026-12-02), except across a joint, the pairs `Rag.passes` names, and pairs already touching
+  when the chain is built (`Rag.ignoreTouching`). Bodies collide with each other, so piles work. See "Ragdolls keep their
+  shape" above.
 - Blood in the air is FX. `BloodField` flies invisible droplets alongside it and turns landings into decals, from one ray budget.
 
 ## Muscles
@@ -2847,7 +2898,8 @@ The mess (2026-11-19):
 - **The tempo dial's 'only the floor ends a fall' test hangs on its draw.** Its blast from under a falling body lands with
   the hips over 0.6 m in 7 to 9 tries of 40, before stage 3 as well (`tools/out/fx/airblast.test.ts`, scratch), so it
   passes or fails by what ran before it in the file. 'a body thrown or shot again starts its time over' runs last for that.
-- **No self-collision within a body.** An arm can rest inside its own torso. Left off for budget. I did not try turning it on.
+- **An arm still passes through its own trunk and head** (`Rag.passes`), so a hand can reach a wound or the face. The rest
+  of a body meets itself (2026-12-02).
 - **Velocity at death is close, not exact.** Position is continuous, but in a run cycle a bone can change speed in the first
   frame. Feet stopping on the floor is correct. One knee moved 12 cm in that frame, against 2 cm the frame before, in one of
   four samples. I did not find the cause.

@@ -13,8 +13,10 @@ import { HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import type { Ctx } from '../core/contracts';
+import { groups } from '../physics/Physics';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
-import type { Rag } from './rag';
+import { splitSwing, swingReach, swingTwist } from './muscles';
+import { BodyFilter, pairKey, segmentDistSq, type Rag } from './rag';
 import { StandTuning } from './stand';
 import { TestDummy } from './testDummy';
 
@@ -305,6 +307,228 @@ describe('a crowd', () => {
     const standing = os.filter(o => gore.downed(o.c)?.led).length;
     log('crowd: on their feet', standing, 'of', os.length, 'body-frames off their feet', fell);
     expect(standing).toBe(os.length);
+    gore.clear();
+  });
+});
+
+/**
+ * How far past its limits the body's worst joint is, in radians: a knee or elbow past its hinge, a shoulder, hip or neck
+ * swung past its reach; with `sum`, the total over every joint. A corpse whose ligaments are gone folds its limbs through its
+ * trunk and lies as a shapeless heap.
+ */
+function pastLimits(rag: Rag, sum = false): number {
+  let worst = 0;
+  let total = 0;
+  const q = new THREE.Quaternion();
+  const pq = new THREE.Quaternion();
+  for (const c of rag.parts) {
+    const p = c.parent;
+    const m = c.muscle;
+    if (!p || !m || m.broken || c.fixed) continue;
+    const a = c.body.rotation();
+    const b = p.body.rotation();
+    pq.set(b.x, b.y, b.z, b.w);
+    q.set(a.x, a.y, a.z, a.w).premultiply(pq.conjugate());
+    if (c.hinge) {
+      const h = m.hingeAxis;
+      let angle = 2 * Math.atan2(q.x * h.x + q.y * h.y + q.z * h.z, q.w);
+      if (angle > Math.PI) angle -= Math.PI * 2;
+      else if (angle < -Math.PI) angle += Math.PI * 2;
+      const e = Math.max(m.lo - angle, angle - m.hi);
+      if (e > 0) total += e;
+      worst = Math.max(worst, e);
+    } else {
+      splitSwing(q, c.axis);
+      const e = swingTwist.hasSwing ? swingTwist.angle - swingReach(c, swingTwist.x, swingTwist.z) : 0;
+      if (e > 0) total += e;
+      worst = Math.max(worst, e);
+    }
+  }
+  return sum ? total : worst;
+}
+
+const DEAD_GROUPS = groups(BodyFilter.membership, BodyFilter.collidesWith);
+
+describe('dead, it keeps its shape (the owner\'s "abstract pile")', () => {
+  // Held on its feet at full strength every joint is `firm` 1, and a joint held in full skips its ligaments (the hold has
+  // it). Every way off its feet must let that go, or the corpse lies with no joint limits at all.
+  const ways: [string, (o: Owner) => void][] = [
+    ['knocked off its feet by a hit, then killed on the floor', o => {
+      expect(gore.knockdown(o.c, { impulses: [{ bone: B.chest, point: at(o.c, B.chest), impulse: v(0, 0, -1).multiplyScalar(90) }] })).toBe(true);
+      expect(gore.downed(o.c)?.led).toBe(false);
+      for (let f = 0; f < 20; f++) frame(o);
+      gore.collapse(o.c);
+    }],
+    ['killed on its feet with no room left to die standing', o => {
+      const t = GoreTuning as unknown as Record<string, number>;
+      const room = [t.maxCollapses, t.maxCollapsesBefore];
+      t.maxCollapses = t.maxCollapsesBefore = 0;
+      gore.collapse(o.c);
+      [t.maxCollapses, t.maxCollapsesBefore] = room;
+    }],
+    ['killed outright by a ragdoll death (a burst head)', o => gore.ragdoll(o.c, { limp: true })],
+    ['killed on its feet, dying there', o => gore.collapse(o.c)],
+  ];
+  for (const [name, kill] of ways) {
+    it(name, () => {
+      gore.clear();
+      const o = spawn(-40, 30, 1.5);
+      expect(take(o)).toBe(true);
+      for (let f = 0; f < 60; f++) frame(o);
+      const rag = ragOf(o.c);
+      expect(rag.parts.some(p => (p.muscle?.firm ?? 0) >= 1)).toBe(true);
+      kill(o);
+      let worst = 0;
+      let held = 0;
+      let simulated = 0;
+      let last = 0;
+      let living = 0;
+      for (let f = 0; f < 60 * 4 && rag.active; f++) {
+        // Dead: nothing animates it any more (`frame` would, and a corpse's moved skeleton reads as reclaimed).
+        ctx.time.tick(1 / 60);
+        physics.step(ctx.time.dt);
+        gore.update();
+        if (!rag.active) break;
+        simulated++;
+        // A joint marked held while nothing holds it (no drive running) has no ligament: the hold skips them.
+        if (!rag.muscle?.collapse) for (const p of rag.parts) held = Math.max(held, p.parent ? p.muscle?.firm ?? 0 : 0);
+        worst = Math.max(worst, pastLimits(rag));
+        last = pastLimits(rag, true);
+        // Off its feet it is a body among bodies again: none of its colliders is left in the living groups.
+        if (!rag.livingLegs) for (const p of rag.parts) for (let i = 0; i < p.body.numColliders(); i++) if (p.body.collider(i).collisionGroups() !== DEAD_GROUPS) living++;
+      }
+      expect(simulated).toBeGreaterThan(60);
+      log('dead:', name, 'still held', held.toFixed(2), 'worst joint past its limit', worst.toFixed(2), 'rad; lying, all joints', last.toFixed(2), 'rad past');
+      // Held, its joints had no ligaments: lying still, its joints were 5.2 and 6.5 rad past their limits in all (knocked
+      // over, and dropped with no room to die standing), a thigh folded 2.4 to 2.75 rad up through the trunk. This measure
+      // is coarse (a body never held lies 0.6 to 4 rad past), so the test holds the cause: nothing left held.
+      expect(held).toBe(0);
+      expect(rag.livingLegs).toBe(false);
+      expect(living).toBe(0);
+      gore.clear();
+    });
+  }
+});
+
+/** How deep two parts of a chain are inside each other, in metres (0 when apart): their colliders as segments and radii. */
+function overlap(a: Rag['parts'][number], b: Rag['parts'][number]): number {
+  const segs = (p: Rag['parts'][number]) => {
+    const out: { a: THREE.Vector3; b: THREE.Vector3; r: number }[] = [];
+    const bt = p.body.translation();
+    const br = p.body.rotation();
+    const bq = new THREE.Quaternion(br.x, br.y, br.z, br.w);
+    for (let i = 0; i < p.body.numColliders(); i++) {
+      const c = p.body.collider(i);
+      const lt = c.translationWrtParent()!;
+      const lr = c.rotationWrtParent()!;
+      const q = new THREE.Quaternion(lr.x, lr.y, lr.z, lr.w).premultiply(bq);
+      const mid = new THREE.Vector3(lt.x, lt.y, lt.z).applyQuaternion(bq).add(new THREE.Vector3(bt.x, bt.y, bt.z));
+      const half = c.shapeType() === physics.R.ShapeType.Capsule ? c.halfHeight() : 0;
+      const d = new THREE.Vector3(0, half, 0).applyQuaternion(q);
+      out.push({ a: mid.clone().add(d), b: mid.clone().sub(d), r: c.radius() });
+    }
+    return out;
+  };
+  let deep = 0;
+  for (const x of segs(a)) for (const y of segs(b)) deep = Math.max(deep, x.r + y.r - Math.sqrt(segmentDistSq(x.a, x.b, y.a, y.b)));
+  return deep;
+}
+
+describe('a ragdoll meets itself (the owner: "torsos spin into their own bodies")', () => {
+  // With its chest's joint broken (no limit, no ligament), the chest is spun hard over toward the legs: only the body's own
+  // parts meeting can stop it. Dead, and knocked down alive (stage 4a/4b and every knockdown run on the same chain).
+  const ways: [string, (o: Owner) => void][] = [
+    ['dead, in the air', o => {
+      o.c.root.position.y = 2.5;
+      o.c.root.updateMatrixWorld(true);
+      gore.ragdoll(o.c, { limp: true });
+    }],
+    ['knocked down, alive', o => {
+      expect(take(o)).toBe(true);
+      for (let f = 0; f < 30; f++) frame(o);
+      expect(gore.knockdown(o.c, { impulses: [{ bone: B.chest, point: at(o.c, B.chest), impulse: v(0, 0, -1).multiplyScalar(90) }] })).toBe(true);
+      expect(gore.downed(o.c)?.led).toBe(false);
+    }],
+  ];
+  for (const [name, start] of ways) {
+    it(`${name}: a chest spun over with its joint broken stops on the legs`, () => {
+      // Each way about the hips' side-to-side axis, from a fresh body: one way is forward, into the thighs.
+      let deepest = 0;
+      for (const sign of [1, -1]) {
+        gore.clear();
+        const o = spawn(-60, 60, 0);
+        start(o);
+        const rag = ragOf(o.c);
+        // Living, it only goes through the knockdown's own frames: the owner animates nothing on it.
+        const living = !!gore.downed(o.c);
+        if (living) {
+          // Off its feet, it is out of the living groups (which never meet each other) on the first frame.
+          frame(o);
+          expect(rag.livingLegs).toBe(false);
+          for (const p of rag.parts) for (let i = 0; i < p.body.numColliders(); i++) expect(p.body.collider(i).collisionGroups()).toBe(DEAD_GROUPS);
+        }
+        rag.breakJoint(B.chest);
+        const chest = rag.partFor(B.chest);
+        const hips = rag.partFor(B.hips);
+        const legs = rag.parts.filter(p => rag.source.rig.bones[p.bone]!.joint?.role === 'leg');
+        expect(legs.length).toBe(4);
+        expect(rag.ignored.has(pairKey(chest.bone, legs[0]!.bone))).toBe(false);
+        for (let f = 0; f < 90 && rag.active; f++) {
+          if (f < 30) {
+            // 20 rad/s, every frame for half a second.
+            const r = hips.body.rotation();
+            const axis = new THREE.Vector3(sign, 0, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+            chest.body.setAngvel({ x: axis.x * 20, y: axis.y * 20, z: axis.z * 20 }, true);
+          }
+          if (living) frame(o);
+          else {
+            ctx.time.tick(1 / 60);
+            physics.step(ctx.time.dt);
+            gore.update();
+          }
+          if (!rag.active) break;
+          for (const l of legs) deepest = Math.max(deepest, overlap(chest, l));
+        }
+      }
+      log('meets itself:', name, 'chest deepest in a leg', deepest.toFixed(3), 'm');
+      // A contact gives a little under a hard spin (up to 0.032 m); passing through, a dead chest went 0.04 to 0.16 m into a
+      // thigh. Knocked down alive the spin cannot tell the two apart (its muscles fight it): the groups check above does.
+      expect(deepest).toBeLessThan(0.05);
+      gore.clear();
+    });
+  }
+
+  it('a body dropped on another lands on it, not in it, and a standing body passes only the pairs that always pass', () => {
+    gore.clear();
+    // Both lying on their backs along z, one 0.45 m over the other.
+    const lower = spawn(-80, 60, 0);
+    const upper = spawn(-80, 60, 0);
+    for (const [o, y] of [[lower, 0.16], [upper, 0.62]] as const) {
+      o.c.root.rotation.set(-Math.PI / 2, 0, 0);
+      o.c.root.position.set(-80, y, 59.1);
+      o.c.root.updateMatrixWorld(true);
+    }
+    gore.ragdoll(lower.c, { limp: true });
+    gore.ragdoll(upper.c, { limp: true });
+    // Standing, not one pair of a body's parts touches beyond those that always pass (`Rag.passes`).
+    const fresh = spawn(-84, 60, 0);
+    gore.ragdoll(fresh.c, { limp: true });
+    const passing = ragOf(fresh.c).ignored.size;
+    const ra = ragOf(lower.c);
+    const rb = ragOf(upper.c);
+    let deepest = 0;
+    for (let f = 0; f < 60 * 3 && ra.active && rb.active; f++) {
+      ctx.time.tick(1 / 60);
+      physics.step(ctx.time.dt);
+      gore.update();
+      if (ra.active && rb.active) for (const x of ra.parts) for (const y of rb.parts) deepest = Math.max(deepest, overlap(x, y));
+    }
+    log('stacked: deepest one body in the other', deepest.toFixed(3), 'm; pairs passing on a standing body', passing);
+    // Landing, the two give 0.05 to 0.065 m into each other for a moment (as before); passing through would be the
+    // width of a body.
+    expect(deepest).toBeLessThan(0.1);
+    // Per side: hips-head, hips-shin x2, and each arm (upper and fore) against the hips, chest (fore only) and head.
+    expect(passing).toBeLessThanOrEqual(13);
     gore.clear();
   });
 });

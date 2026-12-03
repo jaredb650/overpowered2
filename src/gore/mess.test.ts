@@ -675,7 +675,9 @@ describe('what lies on the dead (pieces, trunk pieces and guts on a heap)', () =
     // The floor is at 0 and a lump this size lies about 4 cm up on it. One body is round and most of what lands on it
     // rolls off; a heap holds some of it up.
     expect(high).toBeGreaterThan(0.2);
-    const up = pieces().filter(c => c.p.y > 0.12);
+    // Over 0.13 m it lies on a body. 0.12 until a body's own parts met each other (2026-12-02): a limb now lies on the floor
+    // beside the trunk and not inside it, and a lump on a forearm lies 0.123 m up with the floor in its ray's reach.
+    const up = pieces().filter(c => c.p.y > 0.13);
     expect(up.length).toBeGreaterThanOrEqual(3);
     for (const piece of up) expect(piece.perched).toBe(true);
     for (const piece of pieces().filter(c => c.p.y < 0.07)) expect(piece.perched).toBe(false);
@@ -706,7 +708,9 @@ describe('what lies on the dead (pieces, trunk pieces and guts on a heap)', () =
   it('a strand of gut thrown onto a body at rest lies draped over it, and drops when the body goes', () => {
     const { at } = corpse(0, 72);
     gore.ropes.spill(v(at.x, at.y + 0.8, at.z), v(0.4, 0, 0), 1, 7);
-    run(300);
+    // 300 until a body's own parts met each other (2026-12-02): its limbs no longer sink into its trunk, so it lies a
+    // little taller and lumpier, and a strand over it took up to about 305 frames to stop.
+    run(450);
     const [strand] = strands();
     expect(strand!.restAt).toBeGreaterThanOrEqual(0);
     // Some of it is up on the body: over a bare floor the whole strand lies under 6 cm.

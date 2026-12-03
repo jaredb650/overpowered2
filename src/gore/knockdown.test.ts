@@ -154,7 +154,10 @@ describe('knockdown', () => {
       expect(at(c, B.head).y).toBeGreaterThan(1.4);
       expect(Math.hypot(at(c, B.hips).x - c.root.position.x, at(c, B.hips).z - c.root.position.z)).toBeLessThan(0.15);
       expect(c.root.position.y).toBeCloseTo(0, 3);
-      expect(r.pop).toBeLessThan(0.14);
+      // The fastest a bone moves in a frame over the first half second up: the get-up's blend, not the hand-off (0.015 m).
+      // 0.14 until a body's own parts met each other (2026-12-02): lying, a hand now rests beside a leg and not inside it,
+      // and on the diagonal fall the blend carries it 0.135 to 0.15 m in a frame about 10 frames up (0.09 to 0.105 before).
+      expect(r.pop).toBeLessThan(0.16);
       expect(r.floor).toBeGreaterThan(-0.05);
       expect(gore.stats().ragdolls).toBe(0);
     });
