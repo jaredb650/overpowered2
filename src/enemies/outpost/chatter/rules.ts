@@ -257,9 +257,15 @@ export class ChatterMemory {
   }
 }
 
-/** The row's words with its slots filled. A slot with nothing to fill it reads as a plain word. */
+/**
+ * The row's words with its slots filled. A slot with nothing to fill it reads as a plain word. A value that starts a sentence
+ * starts with a capital ("{count}. Keep your head down." is "Six. Keep your head down.").
+ */
 export function lineText(row: number, slots: Readonly<Record<string, string>> = {}): string {
-  return RULES[row]!.text.replace(/\{(\w+)\}/g, (_, k: string) => slots[k] ?? (k === 'dead' ? 'him' : ''));
+  return RULES[row]!.text.replace(/\{(\w+)\}/g, (_, k: string, at: number, whole: string) => {
+    const v = slots[k] ?? (k === 'dead' ? 'him' : '');
+    return v && (at === 0 || /[.!?]\s+$/.test(whole.slice(0, at))) ? v[0]!.toUpperCase() + v.slice(1) : v;
+  });
 }
 
 /** What was said before a cut at `at` characters, with the dash, and on the radio the static after it. */

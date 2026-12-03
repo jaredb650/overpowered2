@@ -23,7 +23,7 @@ import { OutpostSquad } from '../squad';
 import { RULES } from './lines';
 import { BURN_CONCEPTS } from '../../burnt';
 import { NAME_LIST, NAME_POOLS, NameRoll, callName, poolOf, speakerTag } from './names';
-import { ChatterMemory, SPEAK_RATE, TIER_OF, rowsFor, score, type ChatterFacts, type Tier } from './rules';
+import { ChatterMemory, SPEAK_RATE, TIER_OF, lineText, rowsFor, score, type ChatterFacts, type Tier } from './rules';
 import { conceptOpen } from './condition';
 import { PERSONALITY_OF_SUFFIX, personalityOf } from './personality';
 import { readFileSync } from 'node:fs';
@@ -846,6 +846,13 @@ describe('one voice per man, for life', () => {
     }
     expect(checked).toBeGreaterThan(1000);
     for (const r of RULES) if (r.values) for (const k in r.values) expect(r.text.includes(`{${k}}`), r.id).toBe(true);
+  });
+
+  it('starts a sentence with a capital when a blank opens it, and leaves a blank inside one as it is', () => {
+    const at = (id: string) => RULES.findIndex(r => r.id === id);
+    expect(lineText(at('ch.garrison.waveBriefAnswer.lostFew.vet.1'), { count: 'six' })).toBe('Six. Keep your head down.');
+    expect(lineText(at('ch.garrison.waveBriefAsk.lostFew.1'), { count: 'eleven' })).toBe('Eleven? Against one man?');
+    expect(lineText(at('ch.garrison.waveBrief.lostFew.1'), { squad: 'Bravo', count: 'six' })).toBe('Bravo in. Last wave lost six.');
   });
 
   it('ships a personality row\'s clips only in its own voice', () => {

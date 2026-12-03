@@ -223,7 +223,7 @@ describe('the other conversations', () => {
     far.run(4);
     const ans = far.heard.find(l => l.kind === 'hereHeIs')!;
     expect(RULES[ans.row!]!.radio).toBe(true);
-    expect(ans.text).toMatch(/north/);
+    expect(ans.text).toMatch(/north/i);
   });
 
   it('"Reloading!" three times in a minute brings "Again?" in place of the usual "Covering!"', () => {
