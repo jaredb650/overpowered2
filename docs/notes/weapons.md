@@ -112,15 +112,17 @@ are in Procurement and the cheat panel. AP/HP use their shared coloured tracers;
 of the crown cap. +0.4 m penetration (0.8 to 1.2 ball, 1.6 AP; HP stays 0); plates met as a `heavy` round, so half of a ball
 round gets past instead of none (the class rides on the shot, `DamageInfo.armour`, since `classOf` only knows the unmodded row);
 with AP it is `armorPiercing`, the Sabot dart's rule: the plate it hits is torn off and the round lands in full, never blocked,
-so it goes through four men in line, armoured or not. Its tracer is `scoutLong` (2600 m/s, 70 m streak) with a stronger, longer
-wake (`WAKE_PROFILES.scoutLong`: width 0.42, life 1, opacity 0.9, particles 0.7), shown over AP's streak. It stacks with the
+so it goes through four men in line, armoured or not. Its tracer is `scoutLong`, the long barrels' fast round
+(`fx/recipes/supersonic.ts`: a 1200 m/s bolt and a torn wake hanging 0.55 s; docs/notes/fx.md, "Fast rounds and bullet impacts"),
+shown over AP's streak. It stacks with the
 can, which goes forward over the brake (`moves`), and with the ACOG. `awlBolt` (700, wave 4; Endless Humans 2), the greased bolt:
 `cycleTime`, `interval` and every `cycleFoley` cue times `GREASE` 0.75 (0.65 to 0.49 s, 92 to 123 a minute); the bolt's pose runs
 on the same clock, the scope comes back as it locks, and an amber film shows in the flutes. The cycle cues are read from the
 fitted row (Weapons.updateCycle), not WEAPONS.
 
-The ball round reuses `fx/recipes/sabot.ts` through `WAKE_PROFILES.scout`: 0.28 of the wake width, 0.65 lifetime, 0.5 opacity,
-0.4 vapor-particle budget, no terminal shock ring or air puff. The Sabot and enemy Sniper retain their existing profiles.
+The ball round is `scout` (`fx/recipes/supersonic.ts`, since 2026-12-02): a 950 m/s bolt and a thinner wake that hangs 0.38 s,
+no refraction. It used to be the Sabot's wake made thinner (three ruled lines muzzle to impact); the Sabot and enemy Sniper keep
+that one (`fx/recipes/sabot.ts`).
 
 ## Quiver helix salvo
 

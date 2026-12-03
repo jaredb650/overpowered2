@@ -125,7 +125,67 @@ function buildGallery(): Record<string, Effect> {
     };
   }
 
-  const emitters: EmitterPreset[] = ['rocketTrail', 'smokeTrail', 'fireTrail', 'sparkTrail', 'shellTrail', 'hellfireTrail', 'airstrikeTrail', 'bloodTrail'];
+  // The fast rifle rounds: the Awl's ('scout') and every long barrel's ('scoutLong': Gimlet, Shear, Awl). One shot side on, and a
+  // second of the Gimlet's long barrel at 760 a minute walked a little across the far wall.
+  for (const k of ['scout', 'scoutLong'] as const) {
+    g[`wake-${k}`] = {
+      fire: s => {
+        const from = v(-14, 1.5, s.target.z);
+        const to = v(22, 1.2, s.target.z - 3);
+        s.fx.muzzleFlash(from, to.clone().sub(from).normalize(), 'rifle');
+        s.fx.tracer(from, to, k);
+      },
+    };
+  }
+  // From the shooter's eye: out of a muzzle just under and right of the camera, down the room past the low wall to the far one.
+  for (const k of ['scout', 'scoutLong'] as const) {
+    g[`fp-${k}`] = {
+      fire: s => {
+        // Straight ahead to the far wall (use dist=3&yaw=180: 47 m of open floor), and the round's impact there.
+        const c = s.cam.position;
+        const f = s.cam.getWorldDirection(new THREE.Vector3());
+        const t = (Math.sign(f.z) * 43.45 - c.z) / f.z;
+        const from = v(c.x + 0.22, c.y - 0.2, c.z + Math.sign(f.z) * 0.7);
+        const to = c.clone().addScaledVector(f, t).add(v(1.5, 0.4, 0));
+        s.fx.muzzleFlash(from, to.clone().sub(from).normalize(), 'rifle');
+        s.fx.tracer(from, to, k);
+        s.fx.impact(to, v(0, 0, -Math.sign(f.z)), 'concrete', 1.1);
+      },
+    };
+  }
+  g['gimletLong-stream'] = {
+    fire() {},
+    tick(s, frame) {
+      // 760 a minute is one every 4.7 frames.
+      if (frame > 60 || Math.floor(frame * 12.67 / 60) === Math.floor((frame - 1) * 12.67 / 60)) return;
+      const from = v(-14, 1.5, s.target.z + 1);
+      const to = v(22, 1.2 + Math.sin(frame) * 0.2, s.target.z - 4 + Math.cos(frame * 1.3) * 0.3);
+      s.fx.muzzleFlash(from, to.clone().sub(from).normalize(), 'rifle');
+      s.fx.tracer(from, to, 'scoutLong');
+    },
+  };
+  // Rounds into the wall: one pistol, one rifle and one .50-class side by side (impactScale 0.6, 1.15, 2.2), and a full-auto
+  // rifle magazine into one spot (13 a second for two seconds), which must not turn into a smoke wall.
+  for (const k of ['concrete', 'metal', 'dirt'] as const) {
+    g[`scales-${k}`] = {
+      fire: s => {
+        s.fx.impact(v(-1.6, 1.6, -3.98), v(0, 0, 1), k, 0.6);
+        s.fx.impact(v(0, 1.6, -3.98), v(0, 0, 1), k, 1.15);
+        s.fx.impact(v(1.8, 1.6, -3.98), v(0, 0, 1), k, 2.2);
+      },
+    };
+    g[`auto-${k}`] = {
+      fire() {},
+      tick(s, frame) {
+        if (frame > 120 || Math.floor(frame * 13 / 60) === Math.floor((frame - 1) * 13 / 60)) return;
+        s.fx.impact(v(Math.sin(frame * 2.1) * 0.25, 1.6 + Math.cos(frame * 1.7) * 0.2, -3.98), v(0, 0, 1), k, 1.15);
+      },
+    };
+  }
+  // The 105 the owner holds up as the bar.
+  g.howitzer = { fire: s => s.fx.explosion(s.target.clone().setY(0.6), { radius: 13.5, kind: 'howitzer' as ExplosionKind }) };
+
+  const emitters: EmitterPreset[] =['rocketTrail', 'smokeTrail', 'fireTrail', 'sparkTrail', 'shellTrail', 'hellfireTrail', 'airstrikeTrail', 'bloodTrail'];
   for (const k of emitters) {
     g[k] = {
       fire(s) {

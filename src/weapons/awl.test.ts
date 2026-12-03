@@ -5,7 +5,7 @@ import { MOD_WARES, WEAPON_WARES, modWares } from '../contracts/shop/data';
 import { armourHit } from '../enemies/damage';
 import { AMMO, TUNING, WEAPONS } from './data';
 import { AMMO_GUNS, AWL_BARREL, GREASE, MODS, MOD_ORDER, moddedDef } from './mods';
-import { WAKE_PROFILES } from '../fx/recipes/sabot';
+import { SUPERSONIC } from '../fx/recipes/supersonic';
 import { boltPose } from './viewmodels/models/awl';
 import { makeRange, type Range } from './testkit';
 
@@ -106,16 +106,17 @@ describe('the Awl scout', () => {
     expect(range.weapons.reloading).toBe(true);
   });
 
-  it('delivers triple damage to an unarmoured head and uses a thinner, shorter Sabot wake', () => {
+  it('delivers triple damage to an unarmoured head and draws a fast bolt with a short torn wake', () => {
     const target = range.enemies.add(0, -15);
     range.player.eye.y = 1.6;
     range.tap('fire');
     expect(target.hits[0]!.headshotMult).toBe(3);
     expect(target.maxHealth - target.health).toBe(540);
     expect(range.record.tracers.some(trace => trace.kind === 'scout')).toBe(true);
-    expect(WAKE_PROFILES.scout.width).toBeLessThan(WAKE_PROFILES.sabot.width / 3);
-    expect(WAKE_PROFILES.scout.life).toBeLessThan(WAKE_PROFILES.sabot.life);
-    expect(WAKE_PROFILES.scout.shock).toBe(0);
+    // A 50 m shot crosses in about three frames, and its air is gone inside half a second.
+    expect(50 / SUPERSONIC.scout.bolt.speed).toBeLessThan(3.5 / 60);
+    expect(SUPERSONIC.scout.vapor.linger).toBeLessThan(0.5);
+    expect(SUPERSONIC.scout.shimmer).toBeNull();
   });
 
   it('scopes at its own FOV, holds the bolt closed while scoped for follow-through, and swaps to the shared ACOG and back', () => {
@@ -277,8 +278,9 @@ describe('the Awl\'s extended barrel and greased bolt', () => {
     expect(can.muzzle).toBe('suppressed');
     expect(can.tracer).toBe('scoutLong');
     expect(can.ads).toEqual({ zoom: 0.69, time: 0.24 });
-    expect(WAKE_PROFILES.scoutLong.life).toBeGreaterThan(WAKE_PROFILES.scout.life);
-    expect(WAKE_PROFILES.scoutLong.opacity).toBeGreaterThan(WAKE_PROFILES.scout.opacity);
+    expect(SUPERSONIC.scoutLong.bolt.speed).toBeGreaterThan(SUPERSONIC.scout.bolt.speed);
+    expect(SUPERSONIC.scoutLong.vapor.linger).toBeGreaterThan(SUPERSONIC.scout.vapor.linger);
+    expect(SUPERSONIC.scoutLong.vapor.alpha).toBeGreaterThan(SUPERSONIC.scout.vapor.alpha);
   });
 
   it('with AP, one round tears through two armoured men in line and lands in full on both; AP alone does not pierce', () => {

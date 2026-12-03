@@ -8,6 +8,7 @@ import { hot, type Rgb } from '../layers/shared';
 import { SMOKE, SPARK } from '../palette';
 import type { HeatSlugKind } from './heatSlug';
 import { wake, wakeMuzzle } from './sabot';
+import { isSupersonic, supersonic } from './supersonic';
 
 interface MuzzleFx {
   color: Rgb;
@@ -392,8 +393,8 @@ const TRACERS: Record<LineTracerKind, TracerFx> = {
   pistol: { color: hot(0xffd070, 3), width: 0.011, speed: 480, length: 6, core: 6, minPx: 1 },
   // 12 km/s: a 240 m shot crosses in 20 ms, a frame or so, so the dart reads as instant and every segment past each wall lands together.
   sabot: { color: hot(0x9fd0ff, 3.4), width: 0.05, speed: 12000, length: 120, core: 9, minPx: 2 },
+  // The Awl's and every long barrel's are drawn by recipes/supersonic.ts (a bolt and torn air); these rows are not used.
   scout: { color: hot(0xd6e1eb, 1.5), width: 0.006, speed: 900, length: 24, core: 3, minPx: 0.6 },
-  // The Awl's extended barrel: near three times as fast and long, a hotter core, a held line in its wake (sabot.ts).
   scoutLong: { color: hot(0xe6f1ff, 2.4), width: 0.008, speed: 2600, length: 70, core: 5, minPx: 0.9 },
   snipe: { color: hot(0xff1040, 3.4), width: 0.035, speed: 12000, length: 120, core: 6, minPx: 2 },
   // The ammo mods' (mods.ts): AP a cold blue-white streak, quick and thin; HP a short dull red.
@@ -409,7 +410,11 @@ const TRACERS: Record<LineTracerKind, TracerFx> = {
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
+  if (isSupersonic(kind)) {
+    supersonic(core, from, to, kind);
+    return;
+  }
   const f = TRACERS[kind];
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
-  if (kind === 'sabot' || kind === 'snipe' || kind === 'scout' || kind === 'scoutLong') wake(core, from, to, kind);
+  if (kind === 'sabot' || kind === 'snipe') wake(core, from, to, kind);
 }
