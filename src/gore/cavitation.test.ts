@@ -12,13 +12,25 @@ describe('temporary cavitation: the envelope', () => {
     expect(cavityEnvelope(1)).toBe(0);
   });
 
-  it('peaks at 1 after a fast rise of about 25 ms, and never goes higher', () => {
-    expect(T.rise).toBeCloseTo(0.025, 5);
+  it('peaks at 1 after a fast rise of about 40 ms, and never goes higher', () => {
+    expect(T.rise).toBeCloseTo(0.04, 5);
     expect(cavityEnvelope(T.rise)).toBeCloseTo(1, 6);
     expect(cavityEnvelope(T.rise * 0.5)).toBeGreaterThan(0.5);
     let most = 0;
     for (let t = 0; t < T.life; t += 0.0005) most = Math.max(most, cavityEnvelope(t));
     expect(most).toBeLessThanOrEqual(1 + 1e-9);
+  });
+
+  it('outlasts the muzzle flash: over half height for about 100 ms, and still most of the way up 100 ms after the hit', () => {
+    let above = 0, afterFlash = 0;
+    for (let t = 0; t < T.life; t += 0.0001) {
+      if (cavityEnvelope(t) <= 0.5) continue;
+      above += 0.0001;
+      if (t > 0.05) afterFlash += 0.0001;
+    }
+    expect(above).toBeGreaterThan(0.095);
+    expect(afterFlash).toBeGreaterThan(0.06);
+    expect(cavityEnvelope(0.1)).toBeGreaterThan(0.6);
   });
 
   it('is continuous through the peak', () => {
@@ -39,9 +51,9 @@ describe('temporary cavitation: the envelope', () => {
     expect(rebound).toBeLessThan(0.1);
   });
 
-  it('has as good as died away by 150 ms and is gone by 200 ms', () => {
-    for (let t = 0.15; t < 0.25; t += 0.001) expect(Math.abs(cavityEnvelope(t))).toBeLessThan(0.03);
-    expect(T.life).toBeLessThanOrEqual(0.2);
+  it('has as good as died away by 375 ms and is gone by 500 ms', () => {
+    for (let t = 0.375; t < 0.6; t += 0.001) expect(Math.abs(cavityEnvelope(t))).toBeLessThan(0.03);
+    expect(T.life).toBeLessThanOrEqual(0.5);
   });
 });
 

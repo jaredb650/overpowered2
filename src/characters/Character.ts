@@ -861,7 +861,6 @@ export class Character implements CharacterInstance {
     };
     // The fade runs where the draw happens, so it needs no per-frame update from whoever owns the body now.
     this.mesh.onBeforeRender = () => {
-      if (this.cavLive > 0) this.stepCavity();
       if (this.flash <= 0) return;
       const left = this.flash - (this.a.time.elapsed - this.flashAt) * FLASH_DECAY;
       const next = left > 0 ? left : 0;
@@ -878,6 +877,9 @@ export class Character implements CharacterInstance {
     const skel = this.skeleton;
     const bones = this.allBones;
     skel.update = () => {
+      // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
+      // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
+      if (this.cavLive > 0) this.stepCavity();
       const sum = poseSum(bones);
       if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
       this.skeletonDirty = false;
@@ -1013,7 +1015,10 @@ export class Character implements CharacterInstance {
     d[o + 4] = n.x; d[o + 5] = n.y; d[o + 6] = n.z; d[o + 7] = radius;
   }
 
-  /** Each live swell's height now, on the world clock, while the body is drawn. A slot past its life is freed. */
+  /**
+   * Each live swell's height now, on the world clock, from the skeleton's once-a-frame update (so only while the body is
+   * drawn). A slot past its life is freed.
+   */
   private stepCavity(): void {
     const now = this.a.time.elapsed;
     const d = this.data;
@@ -1030,7 +1035,7 @@ export class Character implements CharacterInstance {
         d[o] = h * cavityEnvelope(t);
       }
     }
-    // Uploaded with the next frame's bones, as the hit flash is: one upload a frame, never two.
+    // Goes up with this frame's bones: one upload a frame, never two.
     this.skeletonDirty = true;
   }
 

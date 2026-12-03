@@ -23,14 +23,18 @@ export const CavitationTuning = {
   radius: 0.05,
   /** Smallest 1/e radius (metres) any round gets, so pistol and SMG rounds stay a few cm wide, not nothing. */
   minRadius: 0.015,
-  /** Seconds of world time from the hit to the peak. */
-  rise: 0.025,
+  /**
+   * Seconds of world time from the hit to the peak. The whole swell is slower than a real one (a few ms in gel) on purpose:
+   * at 25 ms to the peak and 30 ms to fall it was over before the muzzle flash, the hit marker and the blood burst cleared,
+   * and nobody saw it in play even at 5x (owner's playtest, 2026-12-02).
+   */
+  rise: 0.04,
   /** Seconds over which the collapse and wobble die away (time constant). */
-  decay: 0.03,
+  decay: 0.12,
   /** Seconds a wobble takes: the skin falls back past rest once, then rises a little once more. */
-  period: 0.09,
+  period: 0.42,
   /** Seconds of world time after which the pulse is gone and its slot free. */
-  life: 0.2,
+  life: 0.5,
   /** Metres along the round's path, into the body, over which skin swells: the far side of a limb or a trunk too. */
   reach: 0.3,
   /** How much of the entry's swell the far side (exit) gets. */
@@ -80,7 +84,9 @@ export function cavitySize(k: number, size: number, out: { height: number; radiu
 
 /**
  * The swell's height over time, as a share of its peak: 0 before the hit, up to 1 at `rise` (easing into the peak), then
- * a damped fall that dips a little below rest (about a fifth) and comes back up a little, and 0 from `life` on.
+ * a damped fall that dips a little below rest (about a sixth, at about 250 ms) and comes back up a little, and 0 from `life` on. The fall is
+ * a damped spring let go at rest from full stretch (the cavity stands still at its widest), so it leaves the peak flat and
+ * holds it: over half height for about 100 ms (six frames at 60 fps), most of it after the muzzle flash is gone.
  */
 export function cavityEnvelope(t: number): number {
   const c = CavitationTuning;
@@ -92,5 +98,6 @@ export function cavityEnvelope(t: number): number {
   const u = t - c.rise;
   const fadeFrom = c.life * 0.75;
   const fade = t > fadeFrom ? 1 - (t - fadeFrom) / (c.life - fadeFrom) : 1;
-  return Math.exp(-u / c.decay) * Math.cos((2 * Math.PI * u) / c.period) * fade;
+  const w = (2 * Math.PI) / c.period;
+  return Math.exp(-u / c.decay) * (Math.cos(w * u) + Math.sin(w * u) / (w * c.decay)) * fade;
 }

@@ -142,9 +142,12 @@ in slow motion, never a balloon. First tuned at 2.5 mm; the owner asked for 4x o
   1.85 m body, scaled by its size. History: first 2.5 mm by 3 cm, then 4x height, then this width.
 - **Reach.** The path is 0.3 m long and the shader cuts the bell at 3 radii, so even the Awl's swell sits inside it. Swelling is
   along each vertex's own normal, so the far side of a thin part moves outward, away from the near side, never through it.
-- **Time** (world clock, so slow motion stretches it): up to the peak in 25 ms, then a damped fall
-  (time constant 30 ms, wobble period 90 ms) that dips about a fifth below rest and comes back up a few per cent, faded to
-  nothing by 200 ms. `cavityEnvelope(t)`.
+- **Time** (world clock, so slow motion stretches it): up to the peak in 40 ms, then a damped spring let go at rest
+  from full stretch (time constant 120 ms, period 420 ms): flat at the peak, over half height for about 100 ms (six frames
+  at 60 fps, 65 ms of it after the muzzle flash), a dip of about a sixth below rest at 250 ms, a rebound of 1 to 2 %, gone
+  by 500 ms. `cavityEnvelope(t)`. Slower than a real cavity on purpose: tuned first at 25 ms up, 30 ms to fall and gone by
+  200 ms, it was over half height only from 7 to 36 ms after the hit (under two frames), under the muzzle flash, the hit
+  marker and the blood burst, and the owner saw nothing in play even at `?cavitation=5` (2026-12-02).
 - **Which rounds** (`CAVITY` in `src/gore/cavitation.ts`, one table): Harrow 1, Shear 0.9, Flail 0.85, Gimlet 0.8, Bodkin
   0.35; Awl 1.6, Sabot 1.3; Piledriver 1.3, Iron Storm 0.6; Ultramag 0.4, Judge 0.35, SMG and Rivet 0.2, Autoraffica 0.15.
   Anything else none: shotgun pellets, melee, blasts, fire, stakes, cannon shells, the Lance. Only `type: 'bullet'`.
@@ -157,14 +160,24 @@ in slow motion, never a balloon. First tuned at 2.5 mm; the owner asked for 4x o
 
 **How.** A body keeps 3 pulses (the oldest is recycled) in 6 spare texels after the bone matrices (`EXTRA_CAV`, past
 `EXTRA_TEXELS` on purpose, so a severed limb's copy or a corpse snapshot never carries one frozen): bind point and the
-height now, path (as long as its reach) and width. `Character.cavitate` fills a slot; `stepCavity`, run from the mesh's
-`onBeforeRender` while a pulse lives, writes each height from the envelope and marks the bones dirty, so the texels go up
-with the next frame's bones (one frame late; uploading in the same draw cost about 3 ms with 30 bodies swelling at once).
-`op2Cavity` (`CAVITY_VERTEX` in `characters/anatomy/glsl.ts`) runs in the wounded program's vertex stage, skin and backing.
+height now, path (as long as its reach) and width. `Character.cavitate` fills a slot; `stepCavity`, run from the
+skeleton's once-a-frame `update` (three calls it before any pass draws) while a pulse lives, writes each height from the
+envelope and marks the bones dirty, so the texels go up with this frame's bones: one upload a frame, as before, and no
+longer a frame late (it ran from `onBeforeRender`, after that frame's upload, so every frame showed the height of the one
+before). `op2Cavity` (`CAVITY_VERTEX` in `characters/anatomy/glsl.ts`) runs in the wounded program's vertex stage only
+(`#ifdef OP2_WOUNDS`), skin and backing: a bullet always wounds first, so a real hit always has it, but a pulse put on an
+unwounded body by hand (a probe) draws nothing.
+
+**Seeing it** (checked 2026-12-02). The push works as built: a pulse held at 10 cm moves the chest's outline by several
+cm side-on, at 30 cm it balloons the trunk. In play it is hard to see because of where it is, not because it is missing:
+it rises right under the crosshair, the hit marker and the blood burst, and a head-on shot pushes the skin towards the eye,
+so only the shading moves, not the outline. It reads best side-on or three-quarter, on a limb, or in slow motion. Probes:
+`__gore.shoot(weapon, bone)` in `?sandbox=gore&scenario=cavity&slow=0.25`; in the Test Range a held clock after a shot.
 
 **Cost** (gore sandbox, 30 wounded bodies in view, RTX 4090, frame time with the GPU synced): idle 7.4 to 7.9 ms with
 or without it; every body re-shot every 8 frames (all pulses live, far beyond a real fight) 7.5 to 7.9 ms on, 7.6 off: no
-measurable difference. A body with no pulse pays three texel reads a vertex, on the wounded program only.
+measurable difference. Again after the timing change (all 30 swelling, 400 frames, two runs, the step timed alone):
+1.00 to 1.02 ms on, 0.98 ms off. A body with no pulse pays three texel reads a vertex, on the wounded program only.
 
 **Files.** `src/gore/cavitation.ts` (tuning, table, envelope; test `cavitation.test.ts`), `src/gore/wounds.ts` (`bullet`),
 `src/characters/Character.ts` (`cavitate`, `stepCavity`), `src/characters/anatomy/glsl.ts` (`EXTRA_CAV`, `CAVITY_VERTEX`),
