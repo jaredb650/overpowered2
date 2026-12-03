@@ -139,15 +139,15 @@ export const CavitationTuning = {
 export const CAVITY: Readonly<Record<string, number>> = {
   // Rifles on key 1.
   harrow: 1,
-  shear: 0.9,
-  flail: 0.85,
+  shear: 0.85,
+  flail: 0.9,
   gimlet: 0.8,
   bodkin: 0.35,
   // Snipers on key 4: the Awl's is the biggest swell of any rifle round (a Mattock slug, with the shotguns' boost, is bigger).
   awl: 1.6,
   sabot: 1.3,
   // Key 8's machine guns.
-  piledriver: 1.3,
+  piledriver: 1.8,
   metalstorm: 0.6,
   // Shotgun slugs (`type: 'bullet'` only on a slug load: pellets are `PELLET_CAVITY`): one heavy, slow, wide round.
   mattock: 1.5,
@@ -159,8 +159,8 @@ export const CAVITY: Readonly<Record<string, number>> = {
   rivet: 0.2,
   autoraffica: 0.15,
   tacker: 0.16,
-  // The Trommel's 20 mm on key 8 (its burst's fragments strike with no bone and swell nothing).
-  buzzsaw: 1.8,
+  // The Trommel's 7.62 mm on key 8 (its burst's fragments strike with no bone and swell nothing).
+  buzzsaw: 1.3,
   // Allies' guns (allies/data.ts; their shotgun's pellets are each a round, in `PELLET_CAVITY`).
   ally_rifle: 1,
   ally_carbine: 0.8,

@@ -60,15 +60,15 @@ describe('temporary cavitation: the envelope', () => {
 
 describe('temporary cavitation: which rounds, how big', () => {
   it('rifles and snipers swell the skin, the Awl most of the player\'s small arms; heavier calibres more', () => {
-    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'sabot', 'awl', 'piledriver']) expect(cavityOf('bullet', id)).toBeGreaterThanOrEqual(0.8);
+    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'sabot', 'awl', 'piledriver', 'buzzsaw']) expect(cavityOf('bullet', id)).toBeGreaterThanOrEqual(0.8);
     const awl = cavityOf('bullet', 'awl');
-    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'bodkin', 'sabot', 'piledriver', 'metalstorm', 'ultramag', 'judge', 'smg', 'rivet', 'autoraffica', 'billhook']) {
+    for (const id of ['harrow', 'shear', 'flail', 'gimlet', 'bodkin', 'sabot', 'buzzsaw', 'metalstorm', 'ultramag', 'judge', 'smg', 'rivet', 'autoraffica', 'billhook']) {
       expect(cavityOf('bullet', id)).toBeLessThan(awl);
     }
     // The Mattock's slug, with the shotguns' boost (owner, 2026-12-03), outdoes it.
     expect(cavityOf('bullet', 'mattock')).toBeGreaterThan(awl);
-    // 20 and 30 mm rounds outdo it.
-    expect(cavityOf('bullet', 'buzzsaw')).toBeGreaterThan(awl);
+    // The Piledriver's heavy round (owner, 2026-12-03) and the Frame's 30 mm outdo it; the 7.62 mm Trommel does not.
+    expect(cavityOf('bullet', 'piledriver')).toBeGreaterThan(awl);
     expect(cavityOf('bullet', 'frame_vulcan30_ap')).toBeGreaterThan(awl);
   });
 

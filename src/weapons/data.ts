@@ -838,7 +838,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadFoley: [], drawSound: 'weapon_draw_heavy',
     recoil: 1.5, kick: 0.045, shake: 0.2, fovPunch: 5,
   },
-  // The 20 mm rotary cannon. Big rounds, twenty-five a second once the barrels are turning, each one going off where it
+  // The 7.62 mm rotary cannon. Big rounds, twenty-five a second once the barrels are turning, each one going off where it
   // lands (`burst`: a flash, a crack and fragments inside half a metre, never a blast). It goes through nothing. `force` 34
   // is over the 30 a body can die on its feet under, so what it kills is knocked down. Spin-up, the climb of its rate and
   // the slowdown while spun are TUNING.buzzsaw; `slow` is while it fires. The id is the old name's: saves, caches and the

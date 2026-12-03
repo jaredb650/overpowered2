@@ -1207,7 +1207,7 @@ against 6 to 8, first gib of a run 42 to 72 ms against 43 to 50 (after the polis
 | Hit | Leaves |
 |---|---|
 | SMG (and the Buzzsaw, with `?slot8=old`) | 1.25 cm hole. Stays in a trunk. Through a limb, a small exit |
-| Trommel, the 20 mm rotary cannon (source `buzzsaw`) | 3 cm crater, 8.5 cm exit, 11 cm deep: two thirds of the autocannon's. Works a limb toward breaking at 2 a point of damage, so one round breaks a joint. Its burst's fragments carry no bone and leave no mark |
+| Trommel, the 7.62 mm rotary cannon (source `buzzsaw`) | 3 cm crater, 8.5 cm exit, 11 cm deep: two thirds of the autocannon's. Works a limb toward breaking at 2 a point of damage, so one round breaks a joint. Its burst's fragments carry no bone and leave no mark |
 | Piledriver | 1.8 cm hole and a torn 7.5 cm exit. Breaks at 2.2 a point |
 | Judge | 1.45 cm hole, and a torn 5.5 cm exit on the far side of the capsule, as the ray leaves it |
 | Stakegun, Lance | Bigger of the same |

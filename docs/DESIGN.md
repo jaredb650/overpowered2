@@ -116,7 +116,7 @@ Five keys are loaded from the start: SMG, Shotgun, Rocket launcher, Sabot and Sw
 | 5 | **Sword** (katana) | Original three-swing chain, RMB area sweep, heavy finisher. Cuts only what its blade reaches: 2.8 to 3 m to the front of a body, nothing behind cover or behind the player. A swing while running at someone within 7 m dashes to them | Real slice kills along the swing plane. Blocks bullets on RMB hold |
 | 6 | **Judge** (revolver) | 6 shots, 120 dmg, slow | A headshot ricochets to the nearest enemy's head |
 | 7 | **Lance** (railgun) | Tap for a plasma ball: 60 dmg and a small splash, four a second. Hold to charge through three stages and release a beam, 1000 dmg at full | A full beam pierces everyone in line, two walls and armour, severs what it touches, and sets a plasma burst off at every body it passed, one after another down the line |
-| 8 | **Trommel** (20 mm rotary cannon; the Buzzsaw reworked, id `buzzsaw`) | Spin-up, then 25 rps of 32 dmg | Every round bursts where it lands, the size of a grapefruit. Heavy shake. The player walks while it fires. Takes limbs. Goes through nothing |
+| 8 | **Trommel** (7.62 mm rotary cannon; the Buzzsaw reworked, id `buzzsaw`) | Spin-up, then 25 rps of 32 dmg | Every round bursts where it lands, the size of a grapefruit. Heavy shake. The player walks while it fires. Takes limbs. Goes through nothing |
 | 9 | **Kiln** (flamethrower) | Short-range stream | Burning enemies panic, spread fire, char black |
 | 0 | **Stakegun** | Rebar stakes | Pins enemies and severed limbs to walls. Ragdolls hang from the stake |
 
