@@ -59,6 +59,8 @@ const CERAMIC: Finish = { color: 0x8e9399, rough: 0.72, metal: 0.05, wear: 0.55 
 /** The pouch's cloth: coyote nylon, and the darker webbing strapped round it. */
 const CLOTH: Finish = { color: 0x6b5f45, rough: 0.9, metal: 0, wear: 0, kind: F.fabric.kind };
 const STRAP: Finish = { color: 0x3f3a2c, rough: 0.86, metal: 0, wear: 0, kind: F.fabric.kind };
+/** The Heavy barrel's tube: the kit's brushed steel, with the barrel's heat tag. */
+const HEAVY_BARREL: Finish = { ...F.steel, heat: 1 };
 /** The cyber accent: blued graphite on the side plates. */
 const PLATE: Finish = { color: 0x22262c, rough: 0.4, metal: 0.55, wear: 0.7 };
 
@@ -440,7 +442,9 @@ function heavyFront(m: Mesher): void {
 
     // --- 4. Massive heavy fluted barrel + cooling radiator discs + M60 under-barrel gas cylinder ---
     m.at([0, BORE, 0], null, () => {
-      m.use(F.barrel);
+      // Bright brushed steel, so the tube shows through the shroud's windows (owner, 2026-12-03: dark, it got lost). Was F.barrel.
+      // It keeps the barrel's heat tag, so it still glows on a long burst.
+      m.use(HEAVY_BARREL);
       m.lathe([
         [0.0168, R + 0.004, 0], [0.0168, R - 0.024], [0.0152, R - 0.032],
         [0.0152, N - 0.006], [0.0142, N - 0.014], [0.0142, -0.632, 0],

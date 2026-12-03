@@ -32,7 +32,9 @@ optics, so they ride up on a reload), a `box` part holding `boxStd` (the 100's c
 taller": 10.4 cm wide, 12 cm deep under the gun and 12.4 cm long, against the pouch's 5.6 by 11.6 by 10 cm and its own old 7 by
 15.6 by 13.6 cm, most of the extra width out to the left under the belt so its right face stays where it was; sizes in
 `HARD_BOX`/`POUCH`, the reload takes it by its own outer face with hand socket `boxHoldExt`), the `belt` (three rounds on the tray, six down the left flank), and a
-lit round count down the box face (`countStd`/`countExt`, scaled by the count left). Ceramic heat shield with an amber line in each
+lit round count down the box face (`countStd`/`countExt`, scaled by the count left). The Heavy barrel (`flailHeavy`, part `frontHeavy`
+hiding `frontStd`) is a squared slotted shroud over a fluted barrel with six steel fin collars; the barrel tube is the kit's brushed
+steel with the barrel heat tag (`HEAVY_BARREL`, was the dark `F.barrel`, 2026-12-03) so it shows through the shroud's windows. Ceramic heat shield with an amber line in each
 vent (brightens with heat), cyan inset lines on receiver, cover and handguard. The off hand uses the shared handguard frame
 (`gripL`); the reload walks it `coverHold`, `boxHold` (`boxHoldExt` on the 200), `pouchL`, `boxHold`, `beltHold`, `coverHold`, `chargeHold`. 29,500
 triangles with every look built in (cap 31,000 in its test). The decal atlas was full: its stencil is a 176x26 strip in the last
