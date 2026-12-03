@@ -1286,3 +1286,16 @@ Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is
 
 Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.mjs` (each shotgun through the real mixer), `tools/scripts/mattock-live.mjs` (throws, bleed, rubber, flash on the range),
 `tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots).
+
+## Harrow 2.0 (2026-12-03)
+
+Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/models/harrow.ts`), four new mods, concussive unsuppressed short-barrel firing feel, and MP5-style HK-slap reload timing. Base Harrow stats and all existing mods are unchanged (60 dmg, 600 rpm, 24 rd, 1.35 s empty / 1.053 s tactical reload).
+
+- **New mods (`mods.ts`, `contracts/shop/data.ts`, `weapons/watch.ts`):**
+  - *Long barrel* (`harrowLong`, `barrel` slot, 950 cr, wave 5): 72 dmg (+20%, scaling ammo mods), 570 rpm, `armour: 'heavy'`, `tracer: 'scoutLong'`, Awl-style penetration bump (`+0.4 m` via `AWL_BARREL.penetration` unless HP; AP/API gain `armorPiercing: true`), `+0.03 s` ADS time.
+  - *Suppressor* (`harrowCan`, `muzzle` slot, 600 cr, wave 4): `muzzle: 'suppressed'`, reuses `awl50_suppressed_shot` at pitch 0.92 / volume 0.85 (no new audio asset needed). Paired with `harrowShort`, switches the gun into an MP5SD look and suppresses the short-barrel blast.
+  - *Folding stock* (`harrowStock`, `stock` slot, 400 cr, wave 3): Swedish AK5 unfolded steel skeleton stock — faster draw (`×0.82`) and ADS (`×0.85`) in exchange for slightly livelier kick (`×1.18`) and visual recoil (`×1.12`); `SLOT_ANGLES.stock` added in `catalogue.ts`.
+  - *Tuned bolt* (`harrowBolt`, `trigger` slot, 900 cr, wave 6): +15% fire rate (690 rpm solo; 793.5 rpm with `harrowShort`; stacks with `harrowShort` + `harrowBrake` to ~833 rpm).
+- **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`, larger multi-spike blast + louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`.
+- **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
+- **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and four new co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`) in `tools/scripts/coop-fx-matrix.mjs`.

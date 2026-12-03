@@ -423,7 +423,7 @@ Triangles and draw calls per weapon, as shipped. Only the held weapon draws.
 | Autocannon | 16.0k | 13 | | Stakegun | 20.3k | 12 |
 | Sword | 6.0k | 1 | | Grenade | 4.9k | 3 |
 | Judge | 13.4k | 10 | | Walkie, designator | 3.5k, 3.2k | 4, 5 |
-| Harrow | 9.6k | 9 | | Rivet | 5.2k | 7 |
+| Harrow | 70.0k (all mods; ~20k dressed) | 44 (11 dressed) | | Rivet | 5.2k | 7 |
 | Sabot | 26.1k | 14 | | Thresher | 9.4k | 11 |
 | Quiver | 11.4k | 18 | | Piledriver | 14.9k | 11 |
 
@@ -568,3 +568,21 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
 - **Heat:** `heatPerShot` 0.05 (times the 1.8 recoil: about the pump's 0.09 a shot). 0.14 turned the whole barrel red in one shot.
 - **Sandbox:** `?sandbox=viewmodels&view=inspect` now dresses the model as it rests (its clip at rest, only `&mods=a,b` fitted;
   `&raw=1` shows every part at once as before), so a stray mod part or a hand's shell no longer shows on a bare gun.
+
+## Harrow 2.0 (`models/harrow.ts`, 2026-12-03)
+
+Complete Spine v2 rebuild of the Harrow battle rifle. Replaces the earlier 9.6k placeholder with polished deep blued steel (`BLUED`: `0x202736`, rough 0.17, metal 0.96, wear 0.16), walnut furniture, and Awl's light sage green polymer (`0x5a604e`, rough 0.66 / stipple 0.82) on every non-wood handguard.
+
+- **Silhouette & receiver:** Welded stamped receiver with stepped side ribs, one-window riveted sheet-steel carry handle with top optic channel and rear peep aperture + windage drum, hooded ring front sight with tritium bead, left-side forward G3 cocking tube and non-reciprocating charging handle, curved ribbed walnut pistol grip, steel-framed walnut stock (`stockStd`), flat slab-sided Galil-style walnut handguard (`barrelStd`), straight 24-round ribbed box mag (`magStd`), and Vietnam M16A1 open three-prong flash hider (`muzzleStd`).
+- **Carry-handle optics:** `reddot`, `harrowHolo`, and `harrowAcog` mount directly in the carry handle's top channel (`OPTIC_AT`) and are listed before barrels in `def.mods` so optic ADS height overrides barrel iron sights; front sight tritium glow turns off whenever any optic is fitted.
+- **Mod builds (first person + shop studio via `dressModel`):**
+  - *Short barrel* (`harrowShort`): sculpted MP5 Navy wide sage-green polymer handguard (`shortNavy`) with upward belly taper, upper finger groove, flared hand-stop chin, front pin boss, chunky barrel, and heavy trunnion.
+  - *MP5SD combo* (`harrowShort` + `harrowCan`): swaps `shortNavy` and `canRegular` out for `shortSd` — a slim 14-rib cylindrical sage-green shroud with a fat integral-looking blued suppressor emerging out the front.
+  - *Long barrel* (`harrowLong`, `barrelLong`): sage-green slotted upper shroud (4 horizontal slots + 4 slanted front gills), ribbed lower handguard, bottom rail, long cocking tube, and shifted light/laser mounts (`z -0.14`).
+  - *Suppressor* (`harrowCan`, `canRegular`): blued-steel suppressor with octagonal mounting collar (`muzzleCan`, shifting automatically with `barrelLong`).
+  - *Muzzle brake* (`harrowBrake`, `brake`): Spine v2 ported tank-style brake (`muzzleBrake`).
+  - *Extended mag* (`harrowMag`, `magExt`): longer gently curved 40-round ribbed steel mag with brass witness dots.
+  - *Folding stock* (`harrowStock`, `stockFold`): unfolded Swedish AK5 tubular steel skeleton stock with folding hinge knuckle and ribbed buttpad.
+  - *Tuned bolt* (`harrowBolt`): gleaming fluted chrome bolt carrier (`boltTuned`) visible in the right ejection port, oversized knurled stainless left charging handle (`chargeTuned`), and stainless deflector/takedown hardware (`boltHardware`).
+- **Animations (`clip`):** Zero gun roll (`gunR.z === 0`) and zero yaw (`gunR.y === 0`) throughout draw, firing, and both reloads. Empty reload (1.35 s) runs the full MP5/G3 sequence: pinch & pull forward charging handle back, flick up into the HK lock notch (`chargePivot`), swap magazine, raise open left palm above the handle (`chargeSlapReady`), and HK slap straight down (`chargeSlapHit`) to slam the bolt home. Tactical reload (1.053 s) runs a clean brisk mag swap. Unsuppressed `harrowShort` adds a punchy straight-back/pitch concussive jolt without roll.
+- **Proof captures:** `tools/out/harrow2/` (30 dpr-2 1440×900 FP/ADS/studio/inspect stills + 4 motion sheets: `sheet-reload-empty.png`, `sheet-reload-tac.png`, `sheet-fire-base.png`, `sheet-fire-short.png`, plus `coop-fx/`).
