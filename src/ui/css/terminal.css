@@ -1,0 +1,118 @@
+/* The Sandbox's terminal menu (src/proving/menu.ts). The world runs on behind it, so the backdrop stays light. */
+.pt-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(4, 8, 12, 0.42), rgba(2, 4, 7, 0.72));
+  font-family: var(--mono);
+  color: var(--ink);
+  --pt-accent: var(--cold);
+}
+.pt-wrap.open { display: flex; }
+.pt-panel {
+  width: min(74rem, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(9, 13, 19, 0.96);
+  border: 1px solid rgba(157, 176, 189, 0.24);
+  border-top: 3px solid var(--pt-accent);
+  box-shadow: 0 1.4rem 4rem rgba(0, 0, 0, 0.7);
+}
+.pt-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.3rem 0.75rem;
+  background: rgba(15, 21, 30, 0.95);
+  border-bottom: 1px solid rgba(157, 176, 189, 0.18);
+}
+.pt-form { display: block; font-size: 0.72rem; letter-spacing: 0.14em; color: var(--steel); text-transform: uppercase; }
+.pt-title { display: block; margin-top: 0.2rem; font: 2.1rem/1.05 var(--display); letter-spacing: 0.04em; color: #fff; text-transform: uppercase; }
+.pt-title .pt-no { color: var(--pt-accent); margin-right: 0.6rem; }
+.pt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.6rem 1.3rem 0;
+  border-bottom: 1px solid rgba(157, 176, 189, 0.16);
+}
+.pt-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--steel);
+  padding: 0.55rem 1.05rem;
+  font: 700 0.82rem/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.pt-tab:hover { color: #fff; }
+.pt-tab.active { background: color-mix(in srgb, var(--pt-accent) 16%, transparent); border-color: color-mix(in srgb, var(--pt-accent) 55%, transparent); color: #fff; }
+.pt-body { padding: 1rem 1.3rem 1.1rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.55rem; min-height: 12rem; }
+.pt-lede { margin: 0 0 0.35rem; color: var(--steel); font-size: 0.86rem; line-height: 1.45; max-width: 46rem; }
+.pt-pending {
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed rgba(255, 180, 0, 0.5);
+  background: rgba(255, 180, 0, 0.08);
+  color: var(--amber);
+  font-size: 0.86rem;
+}
+.pt-group { margin: 0.5rem 0 0.1rem; font-size: 0.72rem; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase; }
+.pt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.55rem 0.75rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(157, 176, 189, 0.12);
+  border-left: 3px solid var(--row-accent, rgba(157, 176, 189, 0.3));
+}
+.pt-row:hover { background: rgba(255, 255, 255, 0.055); }
+.pt-row.here { border-left-color: var(--pt-accent); }
+.pt-name { display: block; font-weight: 800; font-size: 0.95rem; letter-spacing: 0.05em; color: #fff; }
+.pt-detail { display: block; margin-top: 0.15rem; font-size: 0.76rem; color: var(--steel); }
+.pt-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; }
+.pt-btn {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--pt-accent) 12%, transparent);
+  color: #fff;
+  padding: 0.45rem 0.85rem;
+  font: 700 0.76rem/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pt-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--pt-accent) 30%, transparent); }
+.pt-btn:disabled { opacity: 0.38; cursor: default; }
+.pt-btn.ghost { border-color: rgba(157, 176, 189, 0.32); background: transparent; color: var(--steel); }
+.pt-btn.big { padding: 0.8rem 1.4rem; font-size: 0.95rem; }
+.pt-btn.on { background: var(--pt-accent); border-color: var(--pt-accent); color: #061015; }
+.pt-btn.warn { border-color: rgba(255, 90, 20, 0.6); background: rgba(255, 90, 20, 0.12); }
+.pt-tag { padding: 0.15rem 0.45rem; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; border: 1px solid rgba(61, 255, 122, 0.5); color: var(--friend); text-transform: uppercase; }
+.pt-tag.off { border-color: rgba(157, 176, 189, 0.3); color: var(--dim); }
+.pt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 1.3rem;
+  border-top: 1px solid rgba(157, 176, 189, 0.16);
+  background: rgba(15, 21, 30, 0.95);
+  font-size: 0.78rem;
+}
+.pt-note { color: var(--steel); min-height: 1em; }
+.pt-note.ok { color: var(--friend); }
+.pt-note.warn { color: var(--amber); }
+.pt-keys { color: var(--dim); white-space: nowrap; }
+/* The teleport fade: black over everything but the menus, on real time. */
+.pt-fade { position: fixed; inset: 0; z-index: 94; background: #000; opacity: 0; pointer-events: none; }

@@ -17,7 +17,7 @@ import type { WeaponId } from '../../core/gameplay';
 import { lerp, pick, rand, smoothstep, TAU } from '../../core/math';
 import { GroundProbe, GroundRing } from '../callins/ground';
 import { aboveFloor } from '../callins/shared';
-import { SHOP_ANYTIME } from '../../contracts/shop/data';
+import { SHOP_ANYTIME, SHOP_FREE } from '../../contracts/shop/data';
 import { CACHE_ORDER, DROP_POD as D, PICKUP, PICKUP_LOOK } from '../data';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
 import type { PodEvent } from '../../net/world/pods';
@@ -179,6 +179,8 @@ export class DropPods {
   /** Every second wave clear sends one. A supply pod comes every break. In co-op the host's is everyone's. */
   onWaveClear(wave: number): void {
     if (this.guest) return;
+    // The Sandbox sells from terminal 1 at the hub (src/proving), free: no supply pod drops there.
+    if (this.supply && SHOP_FREE) return;
     if (this.supply || wave % D.everyWaves === 0) this.call();
   }
 

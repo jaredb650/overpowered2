@@ -75,6 +75,8 @@ class Progression implements ProgressionSystem {
   private frost!: FrostNova;
   private pickupsManager!: Pickups;
   private pods!: DropPods;
+  /** The Sandbox's terminals (src/proving), loaded on `proving_ground` only. */
+  private proving: { update(): void } | null = null;
   private stimKit!: Stims;
   private hardwareRuntime!: HardwareRuntime;
   private streaksV2!: StreaksV2Runtime;
@@ -132,6 +134,10 @@ class Progression implements ProgressionSystem {
     this.pickupsManager = new Pickups(ctx, materials, this.stimKit);
     // Where the Crucible sells its guns, the pods bring its shop every break instead (contracts/shop).
     this.pods = new DropPods(ctx, materials, SHOP_ON);
+    // The Sandbox's terminals: its own chunk, fetched on that map alone. Updated last in the frame (`update`), after the modifiers.
+    if (ACTIVE.def.id === 'proving_ground' && typeof document !== 'undefined') {
+      void import('../proving').then(m => { this.proving = m.createProvingTerminals(ctx); });
+    }
     this.pickupsManager.onGrant(id => this.perks.grant(id));
     this.perks.listen({
       onEffectStart: id => this.effectStarted(id),
@@ -579,6 +585,7 @@ class Progression implements ProgressionSystem {
     // In co-op every player has their own pickups, caches and supply pod: what one picks up is theirs alone.
     this.pickupsManager.update(real, this.perks.isActive('magnet'));
     this.pods.update(real);
+    this.proving?.update();
 
     if (this.perks.isActive('regen')) {
       this.regenTick -= real;

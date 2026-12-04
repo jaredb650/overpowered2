@@ -2,7 +2,7 @@
 
 **Map id / Contract id:** `proving_ground` (player-facing name: **"The Sandbox"**)
 **Atmosphere:** Night Galactic Council proving ground (`PROVING_ATMOSPHERE = 'night'`, `PROVING_FOG_DENSITY = 0.0019`)
-**Mode:** Open, unranked survival contract (`SURVIVAL_MAPS`, solo-only for now, `SHOP_ANYTIME`, enemy cap `72`, enemy vehicles on, waves idle until driven by Wave Control).
+**Mode:** Open, unranked survival contract (`SURVIVAL_MAPS`, solo-only for now, `SHOP_ANYTIME` and `SHOP_FREE`, enemy cap `72`, enemy vehicles on, waves idle until driven by Wave Control). Every control is on in-world terminals (phase 2, below); the cheat panel stays a developer tool.
 
 ---
 
@@ -53,14 +53,87 @@ The approved layout drawing uses north-west ground origin `(0, 0)` with `+x` eas
 
 All symbols re-exported from `src/world/map/proving/index.ts`:
 
-- **10 Unwired Terminal Kiosks:** `PROVING_TERMINALS` / `PROVING_TERMINAL_LIST` (`gear_frame`, `air_support`, `wave_control`, `settings`, `range`, `motor_pool`, `hangar`, `helipad`, `bombing_range`, `parkour`) — each `{ id, index, title, area, color, at, yaw }`.
-- **7 Unwired Teleport Pads:** `PROVING_TELEPORT_PADS` / `PROVING_TELEPORT_PAD_LIST` (`hub`, `shooting_range`, `motor_pool`, `airfield`, `helipad`, `observation_bunker`, `parkour`).
+- **10 Terminal Kiosks (wired in phase 2, see Terminals):** `PROVING_TERMINALS` / `PROVING_TERMINAL_LIST` (`gear_frame`, `air_support`, `wave_control`, `settings`, `range`, `motor_pool`, `hangar`, `helipad`, `bombing_range`, `parkour`) — each `{ id, index, title, area, color, at, yaw }`.
+- **7 Teleport Pads (wired in phase 2):** `PROVING_TELEPORT_PADS` / `PROVING_TELEPORT_PAD_LIST` (`hub`, `shooting_range`, `motor_pool`, `airfield`, `helipad`, `observation_bunker`, `parkour`).
 - **8 Survival Gates (Wave Spawns):** `PROVING_SURVIVAL_GATES` — exported as `spec.spawns` (`kind: 'ground'`) and `spec.gates` at N`(300,0)/(800,0)`, W`(0,250)/(0,900)`, E`(1100,250)/(1100,1000)`, S`(220,1180)/(760,1180)` (inset 6 m inside ground perimeter for nav safety).
 - **Wave Control Runtime Hook:** `ProvingGroundWaves` (`src/enemies/provingWaves.ts`) — `ctx.waves` on `proving_ground` exposes `startWaves(rules?)`, `stopWaves(clearAlive?)`, `setRules(rules)`, and listens to `ctx.events.emit('proving:waves_control', ...)`.
 - **8 Driving Course Enemy-Vehicle Spawns:** `PROVING_ENEMY_VEHICLE_SPAWNS`.
 - **Range Readout Screen & Rails / Pads:** `SHOOTING_RANGE_SPEC.screen`, `.lanes`, `.distances`, `.targetRails`, `.emplacementPads`.
 - **Bombing Range Lots & Defence Pads:** `BOMBING_RANGE_SPEC.mockTownLot`, `.convoyCurve`, `.airDefensePads`.
 - **Aircraft Spots:** `AIRFIELD_SPEC.jetSpots`, `AIRFIELD_SPEC.runway.takeoffSpawn`, `HELIPAD_SPEC.pads`.
+
+---
+
+## Terminals (phase 2)
+
+All in `src/proving/` (not `src/sandbox/`, which holds the `?sandbox=` test pages). Progression loads it with a dynamic import on
+`proving_ground` only (`progression/index.ts`) and calls `update()` last in its frame, so no other mode carries or runs any of it.
+Solo only. Nothing needs `?dev=1` or the cheat password.
+
+| File | What |
+| --- | --- |
+| `registry.ts` | The page registry: `registerTerminalPage`, `pagesFor`, `hasOwnPages`, `PENDING_LINE` |
+| `controller.ts` | `ProvingTerminals`: prompts, E, pads, the teleport fade, the switches held each frame; `window.__proving` |
+| `menu.ts` | `TerminalMenu`, the DOM panel (`ui/css/terminal.css`), and `button` / `row` helpers for pages |
+| `pages.ts` | The phase 2 pages (importing it registers them) |
+| `sandbox.ts` | `SandboxActions`: everything the pages do, through the game's own paths |
+| `teleport.ts` | `teleportTarget`, `padAt`, `PAD_RADIUS` 1.5 m, `ARRIVAL_OFFSET` 1.0 m, fade 0.12 s out + 0.15 s in |
+| `spots.ts` | Vehicle spawn spots per bay, `pickSpot`, `TERMINAL_VEHICLE_CAP` 12 |
+
+**Using one.** Within 2.6 m of a kiosk's centre (`KIOSK_REACH`) and looking at it (cosine 0.35, `KIOSK_FACING`) the prompt
+`[E] Use terminal · <TITLE>` hangs over it in the kiosk's colour (`hud.follow`, as the supply pod's). E opens the menu. **The run does not
+pause**: the menu emits `proving:modal`, the HUD lets the mouse go without pausing (`Hud.setTerminalModal`) and takes it back on close as
+Resume does; while it is open a window capture listener keeps every key from the game's input and the full-screen panel swallows every
+click and wheel turn. Esc or E closes it. It also closes on death, on any change of game state and on a new run.
+
+**Adding a page** (a later job):
+
+```ts
+import { registerTerminalPage } from '../proving/registry';   // or from '../proving'
+import { button, row } from '../proving/menu';
+registerTerminalPage<SandboxActions>({
+  terminal: 'range',          // a ProvingTerminalId, or '*' for every kiosk
+  id: 'targets',              // unique on that kiosk; registering the same id again replaces it
+  title: 'Targets',           // the tab
+  order: 0,                   // tabs low to high (Teleport is 100), then registration order
+  render(host, api) {         // fills the emptied body; called on every tab change and api.refresh()
+    host.append(row('Dummy at 100 m', 'Stands still', [button('Place', () => { /* ... */ api.note('Placed.', 'ok'); })]));
+  },
+});
+```
+
+`api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
+`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
+`PENDING_LINE` over its Teleport page: today Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10).
+
+**Pages built.**
+
+- **Teleport** (every kiosk, last tab): the 7 pads by label, the kiosk's own area pad marked "You are here". Stepping onto a pad (within
+  1.5 m of its centre, 1.6 m in height) opens the same list; it opens on the step onto the pad, not while standing on it. A teleport fades
+  to black on `realDt` (0.27 s in all), puts the player 1.0 m off the target pad's centre toward its nearest kiosk, facing that way (away
+  from the pad), velocity zeroed, feet on the deck by a ray. **In a seat (a vehicle, the Frame, a gun) it is refused** with
+  `Transit refused: dismount first.`; nothing is dismounted.
+- **#1 Shop:** "Open Procurement" closes the terminal and opens Procurement (`shop:open`) over the paused run, every row released
+  (`SHOP_ANYTIME`) and free (`SHOP_FREE`, `docs/notes/contracts.md`). No supply pod drops in The Sandbox.
+- **#2 Air Support:** every call-in in `CALLIN_ORDER` (airstrike, Warthog, door gunner, AA sentry, attack chopper, orbital lance, AC-130,
+  Distraint Frame, Black Sun, nuke), one Grant each and Grant all, through `progression.grantCallIn`. Held ones show "Held".
+- **#4 Settings:** invulnerability and infinite ammunition (bottomless magazines, grenades kept at 3 or more), held every frame after
+  progression writes the modifiers, as the cheat panel's are; refill (health, armour to 200, reserves, grenades); clear all enemies
+  (`killAll('lab')` twice, so a vehicle's crew that bails out goes too); clear vehicles and wrecks (every empty player vehicle,
+  `VehicleSystem.reset()` for enemy vehicles and wrecks); clear bodies (the lab's `clearBodies`). The switches last for the page.
+- **#6 Motor Pool, #7 Hangar, #8 Helipad:** every `DRIVE_VEHICLES` entry of the kiosk's kind (ground, hover and bikes; jets; rotorcraft),
+  "Spawn and board" and "Spawn". Ground vehicles go to the garage's 5 bays (facing out west), then 3 spots on the oval's east straight;
+  jets to the runway takeoff spot (`AIRFIELD_SPEC.runway.takeoffSpawn`, facing east), then 60 m and 120 m further along the runway, then
+  the 3 apron spots; helicopters to the 4 pads. A spot with a vehicle within 7 / 20 / 13 m is skipped; with all taken, the first is stepped
+  sideways. At most 12 terminal vehicles stand (`DriveableManager.spawnCapped`): the 13th removes the oldest one nobody is in.
+- **#6 Motor Pool, Opposition:** an enemy technical, troop truck or tank at a random `PROVING_ENEMY_VEHICLE_SPAWNS` spot, AI off (parked,
+  empty) or on (crewed, drives to another spot); troopers, gunners, rocketeers or brutes, 4 at a time within 11 m of random spots, AI off /
+  walking / on (the lab's `LabSpawner`, `groundAt` and `place`, loaded on first use); "Clear opposition".
+
+**HUD.** The wave box (and its countdown) is hidden while `ProvingGroundWaves.active` is false (`Tally.showWaves`).
+
+**Tests:** `src/proving/registry.test.ts`, `teleport.test.ts` (all 7 targets within 1.5 m, on the pad, facing off it), `spots.test.ts`
+(bays, takeoff spot, spot picking, the cap of 12), `contracts/shop/shop.test.ts` ("the free shop").
 
 ---
 
