@@ -10,7 +10,7 @@ import { killPayIn, lockWave, wavePayIn } from '../../contracts/shop/data';
 import { chipOffers, implantOffers, modOffers, supplyOffers, weaponOffers, type ShopView } from '../../contracts/shop/rules';
 import { STARTING_WEAPONS } from '../../weapons/data';
 import {
-  acceptedPages, acceptOvertime, clockedOutPages, clockOut, diedPages, handoverPages, isOvertimeRound, offersOvertime, OVERTIME_TEXT,
+  acceptedPages, acceptOvertime, clockedOutPages, clockOut, deathEnding, diedPages, handoverPages, isOvertimeRound, offersOvertime, OVERTIME_TEXT,
   overtimeBanner, overtimeEndedBand, overtimeEndedLine, overtimeRate, THEATRE, type OvertimeLoop,
 } from './overtime';
 
@@ -155,5 +155,19 @@ describe('the banner and the end', () => {
   it('ends a death in round 12 as OVERTIME ENDED, round 12, contract fulfilled', () => {
     expect(overtimeEndedBand(12)).toEqual({ title: 'OVERTIME ENDED', sub: 'round 12 · contract fulfilled' });
     expect(overtimeEndedLine(12)).toBe('Contract fulfilled · Overtime ended, round 12');
+  });
+
+  it('keeps the win for any death after his, and names an Overtime death\'s round (11 in the break after accepting)', () => {
+    // Before his death: an ordinary death, as ever.
+    expect(deathEnding(false, false, 'outpost', 7)).toEqual({ contractDone: false, overtimeRound: 0 });
+    // After it, the form not yet answered: the win is kept, no Overtime.
+    expect(deathEnding(true, false, 'outpost', FINAL_WAVE)).toEqual({ contractDone: true, overtimeRound: 0 });
+    // Accepted, dead in the 60 s break: Overtime ended in round 11.
+    expect(deathEnding(true, true, 'outpost', FINAL_WAVE)).toEqual({ contractDone: true, overtimeRound: 11 });
+    expect(deathEnding(true, true, 'outpost', 12)).toEqual({ contractDone: true, overtimeRound: 12 });
+    // A dev jump straight into Overtime.
+    expect(deathEnding(false, false, 'outpost', 20)).toEqual({ contractDone: true, overtimeRound: 20 });
+    // Never anywhere else.
+    expect(deathEnding(false, false, 'crucible', 25)).toEqual({ contractDone: false, overtimeRound: 0 });
   });
 });

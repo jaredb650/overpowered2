@@ -7,7 +7,9 @@
  * Plain canvas shapes at 96 pixels, so nothing is loaded and nothing costs anything while nobody is speaking.
  */
 import type { Tone } from '../../enemies/commander/adaptations';
-import type { Speaker } from '../../enemies/commander/lines';
+import type { WhitcombeMood } from '../../enemies/outpost/overtime/plan';
+import { drawWhitcombe } from './whitcombe';
+import type { BoxSpeaker } from './pick';
 import { drawSeraphimPortrait } from '../../campaign/sump/seraphim/portrait';
 
 const SIZE = 96;
@@ -31,8 +33,10 @@ export class Portrait {
   private readonly g: CanvasRenderingContext2D;
   private clock = 0;
   private frame = 0;
-  private speaker: Speaker = 'commander';
+  private speaker: BoxSpeaker = 'commander';
   private tone: Tone = 'smug';
+  /** General Whitcombe's state of mind, from the Overtime round. Only his face reads it. */
+  private mood: WhitcombeMood = 'assessing';
 
   constructor(className: string) {
     this.el = document.createElement('canvas');
@@ -41,9 +45,10 @@ export class Portrait {
     this.g = this.el.getContext('2d', { alpha: false })!;
   }
 
-  set(speaker: Speaker, tone: Tone): void {
+  set(speaker: BoxSpeaker, tone: Tone, mood: WhitcombeMood = 'assessing'): void {
     this.speaker = speaker;
     this.tone = tone;
+    this.mood = mood;
     this.draw(false);
   }
 
@@ -67,7 +72,8 @@ export class Portrait {
       g.translate(-SIZE / 2, -FACE_Y);
       this.commander(talking);
       g.restore();
-    } else if (this.speaker === 'council') this.seal(talking);
+    } else if (this.speaker === 'theatre') drawWhitcombe(g, this.mood, this.frame, talking);
+    else if (this.speaker === 'council') this.seal(talking);
     else if (this.speaker === 'harbourmaster') this.horn(talking);
     else if (this.speaker === 'governor') this.governor(talking);
     else if (this.speaker === 'quist') this.quist(talking);

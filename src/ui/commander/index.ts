@@ -17,6 +17,7 @@ import { TONE_OF, type Tone } from '../../enemies/commander/adaptations';
 import type { Briefing, StatusFlag } from '../../enemies/commander/events';
 import { FINAL_COUNCIL, FIRST, isDefenseLine, LAST_WORDS, lineById, PLAYER_DOWN } from '../../enemies/commander/lines';
 import { Flag, Label, div, h, span } from '../dom';
+import { FIRST_OT_ROUND, overtimeRound, type WhitcombeMood } from '../../enemies/outpost/overtime/plan';
 import type { Settings } from '../settings';
 import './commander.css';
 import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
@@ -121,6 +122,8 @@ export class CommanderHud {
   onOffer: (() => void) | null = null;
   /** Overtime has been accepted (or a dev jump started in it): a death is its end, not the Commander's to gloat over. */
   private overtime = false;
+  /** General Whitcombe's mood for this round: his face and his box read it. */
+  private mood: WhitcombeMood = 'assessing';
   private readonly rate: Label;
   private readonly rateChip: Flag;
 
@@ -174,6 +177,7 @@ export class CommanderHud {
     events.on('wave:start', e => {
       const on = isOvertimeRound(ACTIVE.def.id, e.wave);
       if (on) this.overtime = true;
+      this.mood = on ? overtimeRound(Math.max(FIRST_OT_ROUND, e.wave)).mood : 'assessing';
       this.rate.set(overtimeRate(ACTIVE.def.id, e.wave) >= 2 ? 'DOUBLE TIME ×2' : 'OVERTIME ×1.5');
       this.rateChip.set(on);
     });
@@ -197,6 +201,7 @@ export class CommanderHud {
     this.afterLast = null;
     this.person = false;
     this.overtime = false;
+    this.mood = 'assessing';
     for (const flag of this.chips.values()) flag.set(false);
     this.rateChip.set(false);
     const label = this.ctx.input.labelFor?.('interact');
@@ -269,8 +274,9 @@ export class CommanderHud {
     this.box.className = `cmd-box on ${page.speaker} ${page.tone}${this.bark ? ' bark' : ''}`;
     this.name.set(NAMES[page.speaker]);
     this.tag.set(TAGS[page.speaker]);
-    // Theatre Command has no face yet (the look piece draws one): the plain signal stands in.
-    this.face.set(page.speaker === 'theatre' ? 'radio' : page.speaker, page.tone);
+    // Whitcombe's face follows the round's mood; he gets it from the wave plan, not from the page.
+    if (page.speaker === 'theatre') this.box.classList.add(this.mood);
+    this.face.set(page.speaker, page.tone, this.mood);
     this.voice.say(page.parts.map(p => p.clip));
     this.pips.replaceChildren(...this.pages.map((_, i) => div(i <= index ? 'cmd-pip on' : 'cmd-pip')));
   }

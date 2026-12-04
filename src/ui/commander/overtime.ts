@@ -11,8 +11,8 @@
  * "Theatre" or "the General"; his name is only on the name plate (`THEATRE`), so a rename is one word here.
  */
 import type { ContractId } from '../../contracts/data';
-import { ACCEPT_BREAK_SECONDS, isBossRound, type OvertimeWaves } from '../../enemies/outpost/overtime/plan';
-import { DOUBLE_TIME_ROUND } from '../../progression/overtime';
+import { ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, isBossRound, type OvertimeWaves } from '../../enemies/outpost/overtime/plan';
+import { DOUBLE_TIME_ROUND, isOvertimeRound as otRound } from '../../progression/overtime';
 import type { Ctx } from '../../core/contracts';
 import type { WavePhase } from '../../core/gameplay';
 import type { BoxSpeaker, Page, Spoken } from './pick';
@@ -119,6 +119,16 @@ export function overtimeBanner(round: number, hostile: number): { title: string;
 export const overtimeEndedBand = (round: number): { title: string; sub: string } => ({ title: 'OVERTIME ENDED', sub: `round ${round} · contract fulfilled` });
 /** The end screen's line under "Run over". */
 export const overtimeEndedLine = (round: number): string => `Contract fulfilled · Overtime ended, round ${round}`;
+
+/**
+ * How a death ends an Endless Humans run alone. `won`: the Commander is dead. `accepted`: Overtime was accepted (or a dev jump
+ * began in it). A death after his, before or after the form, keeps the win. A death in Overtime names its round, and the 60 s
+ * break after accepting is already Overtime: a death there ended round 11, not round 10. `overtimeRound` is 0 outside Overtime.
+ */
+export function deathEnding(won: boolean, accepted: boolean, contract: ContractId, wave: number): { contractDone: boolean; overtimeRound: number } {
+  const overtime = accepted || otRound(contract, wave);
+  return { contractDone: won || overtime, overtimeRound: overtime ? Math.max(wave, FIRST_OT_ROUND) : 0 };
+}
 
 /** What the choice needs of the wave loop. The break's length is written as the shop and the cheats write it. */
 export type OvertimeLoop = { readonly phase: WavePhase; nextWaveIn: number } & Partial<OvertimeWaves>;

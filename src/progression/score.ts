@@ -144,7 +144,8 @@ export class ScoreKeeper {
     const { audio, hud } = this.ctx;
     if (multi.label) {
       audio.play('multikill', { pitch: 1 + Math.min(multiCount, 8) * 0.06 });
-      hud.feed(`${multi.label} +${multi.bonus}`, STYLE_COLOR);
+      // At the Overtime rate, as it is paid (1 outside Overtime, so the line reads as it always has).
+      hud.feed(`${multi.label} +${Math.round(multi.bonus * this.rate)}`, STYLE_COLOR);
       this.float(e.enemy, hitText(multi.label), STYLE_COLOR);
       if (multiCount >= 5) hud.banner(multi.label, `${multiCount} KILLS`, STYLE_COLOR);
     }
