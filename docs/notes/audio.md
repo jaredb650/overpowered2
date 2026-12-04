@@ -1511,17 +1511,17 @@ every one to its exact length. All in `public/audio/sfx/guns/`.
 |---|---|---|---|---|---|
 | `trommel_shot` | dry shot, one round | half-cosine fade from 90 to 130 ms after the onset, cut at 130 ms (the owner's short-tail choice: "ripping cloth") | 0.130 s | -1.35 dB / 0.312 | `gun`, 0.26 on the ladder, `send` 0.2, 9 voices oldest out, 8 a frame, no catalog jitter |
 | `trommel_shot_last` | wet shot, the last round and its tail | 60 ms fade at the end | 2.09 s | -1.40 dB / 0.312 | `gun`, the dry round's gain (0.26 / 0.3121), `send` 0.12, 2 voices |
-| `minigun_spinup` | spin-up | as made: full pitch at about 0.85 to 0.9 s | 0.965 s | -2.28 dB / 0.243 | `loop2d`, `SPIN_GAIN` 0.311 |
-| `minigun_spin_loop` | spin loop | its last 60 ms crossfaded (equal power) into its head, so the seam is clean whatever the trim | 1.899 s | -1.50 dB / 0.247 | `loop2d`, 0.311, a loop |
-| `minigun_spindown` | spin-down | 40 ms fade at the end (it ends on a step) | 1.462 s | -2.31 dB / 0.234 | `loop2d`, 0.311 |
+| `minigun_spinup` | spin-up | as made: full pitch at about 0.85 to 0.9 s | 0.965 s | -2.28 dB / 0.243 | `loop2d`, `SPIN_GAIN` 0.439 |
+| `minigun_spin_loop` | spin loop | its last 60 ms crossfaded (equal power) into its head, so the seam is clean whatever the trim | 1.899 s | -1.50 dB / 0.247 | `loop2d`, 0.439, a loop |
+| `minigun_spindown` | spin-down | 40 ms fade at the end (it ends on a step) | 1.462 s | -2.31 dB / 0.234 | `loop2d`, 0.439 |
 
 **Levels.** The shots are at full level in their files and set by their own measured loudness, like every gun. One dry round is 0.26
 on the ladder, the Tacker's place: a barrage measures 0.39 at 25 rounds a second (3.6 dB over one round, offline with the jitter; 5.1 dB
 at 40 a second, 8.3 at 66), level with the Piledriver's single shot (0.39), over the Flail's (0.34) and the old synth barrage (0.345),
 and 6.4 dB over reload foley (0.125) for a single round, 10 dB for the barrage. The wet round plays at the dry one's gain, as recorded
 (both files took the same normalising gain). The three spin files were normalised together (one gain, the loop's peak to -1 dB), so
-they keep their recorded balance, and play on one gain, `SPIN_GAIN` in `catalog.ts` (0.311): the spin-up's peak 10 dB under one
-dry round's, as the game decodes them at 48 kHz (peaks 0.755 and 0.893: 0.744 played, so 0.235), as in the approved demo (the owner:
+they keep their recorded balance, and play on one gain, `SPIN_GAIN` in `catalog.ts` (0.439): the spin-up's peak 7 dB under one
+dry round's, as the game decodes them at 48 kHz (peaks 0.755 and 0.893: 0.744 played, so 0.332). It was 10 dB under (0.311) until 2026-12-04, when the owner asked for "a touch louder" (+3 dB, all rotary guns). First set as in the approved demo (the owner:
 the spin was "way louder than the shots"). Every rotary gun plays them at its own pitch and volume as before; against the synth they
 replace, the spin is about 4.5 dB quieter (spin-up 0.076 against 0.126 played loudness, loop 0.077 against 0.15).
 

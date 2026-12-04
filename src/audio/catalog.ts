@@ -706,8 +706,8 @@ function shot(id: string, file: string, mix: MixClass, level: number, loud: numb
 const TROMMEL = { level: 0.26, loud: 0.312, peak: 0.893 } as const;
 /** The spin-up's peak, decoded the same way. */
 const SPIN_UP_PEAK = 0.755;
-/** One gain for the three spin files: the spin-up's peak 10 dB under one dry round's (0.744 played, so 0.235): 0.311. */
-export const SPIN_GAIN = ((TROMMEL.level / TROMMEL.loud) * TROMMEL.peak * 10 ** (-10 / 20)) / SPIN_UP_PEAK;
+/** One gain for the three spin files: the spin-up's peak 7 dB under one dry round's (0.744 played, so 0.332): 0.439. */
+export const SPIN_GAIN = ((TROMMEL.level / TROMMEL.loud) * TROMMEL.peak * 10 ** (-7 / 20)) / SPIN_UP_PEAK;
 
 function spin(id: string, loop: boolean): SoundDef {
   return { ...MIX.loop2d, volume: SPIN_GAIN, id, kind: 'sample', loop, file: `guns/${id}.mp3`, fallback: `${id}_synth` };
@@ -856,7 +856,7 @@ const gunShots: SoundDef[] = [
   { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
   { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
   // Every rotary gun's spin (audio/minigun.ts), the owner's recordings, mono and on one gain so they keep their recorded
-  // balance: the spin-up's peak plays 10 dB under one dry round's (the owner: the spin was "way louder than the shots").
+  // balance: the spin-up's peak plays 7 dB under one dry round's (the owner: the spin was "way louder than the shots").
   // The loop is cut from its onset and crossfaded into itself over 60 ms; the run-down fades over its last 40 ms.
   spin('minigun_spinup', false),
   spin('minigun_spin_loop', true),
