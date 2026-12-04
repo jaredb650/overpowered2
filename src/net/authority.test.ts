@@ -465,6 +465,27 @@ describe('the Furrow\'s bayonet: a blade on a gun, checked as a blade', () => {
     expect(flood.some(v => !v.ok && v.why === 'rate')).toBe(true);
   });
 
+  it('a man who is down is checked against his body on the host and a ragdoll\'s allowance, never "anywhere"', () => {
+    const validator = new ClaimValidator();
+    // `near` is 0 for a downed man (claims.ts): a gun's allowance, which the blade does not use.
+    const far: Vec = [0, 0.3, -20];
+    const down = (at: Vec) => scene({ target: at, size: 1.85, downed: true, near: () => 0 });
+    expect(validator.check('guest', blow(1, 'floor', [0, 0.3, -2.5]), 1000, down(far))).toEqual({ ok: false, why: 'range' });
+    // At the stab's reach on the guest's screen, his ragdoll there lying 2 m from the host's: passes.
+    expect(validator.check('guest', blow(2, 'floor', [0, 0.3, -2.5]), 2000, down([0, 0.3, -4.5])).ok).toBe(true);
+    // The point must be on the host's body (with the allowance), not anywhere.
+    expect(validator.check('guest', blow(3, 'floor', [0, 0.3, -12]), 3000, down([0, 0.3, -4.5]))).toEqual({ ok: false, why: 'point' });
+  });
+
+  it('no head multiplier rides on a blade\'s capped amount', () => {
+    const validator = new ClaimValidator();
+    const value = blow(1, 'floor', [0, 0.3, -2.5], 1e6);
+    value.damage.headshotMult = 2;
+    expect(validator.check('guest', value, 1000, here([0, 0.3, -2.5])).ok).toBe(true);
+    expect(value.damage.amount).toBe(BLADE.floor.damage * 6);
+    expect(value.damage.headshotMult).toBe(1);
+  });
+
   it('keeps the rifle\'s own rounds on the gun\'s rules', () => {
     const validator = new ClaimValidator();
     const round = claim(1); round.weapon = 'furrow'; round.damage.source = 'furrow'; round.damage.amount = 260;

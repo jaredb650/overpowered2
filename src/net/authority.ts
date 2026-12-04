@@ -176,6 +176,12 @@ export const BLADE: Readonly<Record<BladeKind, { reach: number; damage: number; 
  * all three with room; the man's own speed over the round trip is added on top (as the point test does for guns).
  */
 export const BLADE_SLACK = 1;
+/**
+ * Metres more for a man who is down: a body on the floor is each screen's own ragdoll (gore), and the guest's lies where it fell
+ * on the guest's screen, up to a couple of metres from the host's. The blade is checked against the host's body and this, never
+ * against "anywhere he has been", which for a body on the floor is nothing at all.
+ */
+export const BLADE_RAGDOLL = 2.5;
 /** Blows of one kind let through at once, and how much faster than the blow's own pace they may come on the shooter's clock. */
 const BLADE_BURST = 3, BLADE_PACE = 1.5;
 
@@ -248,6 +254,8 @@ export interface ClaimScene {
   ping?: number;
   /** The shooter is down or dead: only what was already in flight or stands by itself still counts. */
   down?: boolean;
+  /** The enemy is down on the host (a ragdoll on the floor, which lies where it fell on each screen). */
+  downed?: boolean;
   /** Nothing of the world between the two points (the last metre before `to` is not looked at). */
   visible: (from: Vec, to: Vec) => boolean;
 }
@@ -418,9 +426,10 @@ export class ClaimValidator {
     const lag = (scene.speed ?? 0) * (0.35 + ping / 1000);
     // From his middle to where a blade meets him: half his height at most (a Titan's chest is far from its surface).
     const body = (scene.size ?? 2) * 0.5;
-    const from = Math.min(distance(claim.origin, scene.target), scene.near?.(claim.origin) ?? Infinity);
-    if (from - body > b.reach + BLADE_SLACK + lag) return this.no('range');
-    if (distance(damage.point, scene.target) > body + BLADE_SLACK + lag && (scene.near?.(damage.point) ?? Infinity) > body + BLADE_SLACK + lag) return this.no('point');
+    // Measured to the host's own body only: `near` (where he has been) is a gun's allowance, and is 0 for a man who is down.
+    const slack = BLADE_SLACK + lag + (scene.downed ? BLADE_RAGDOLL : 0);
+    if (distance(claim.origin, scene.target) - body > b.reach + slack) return this.no('range');
+    if (distance(damage.point, scene.target) > body + slack) return this.no('point');
     const key = `blade#${claim.shot}`;
     if (peer.shots.has(key)) return this.no('hits');
     const at = this.clock(peer, claim.at, now);
@@ -433,6 +442,8 @@ export class ClaimValidator {
       damage.amount = cap;
       this.clamped++;
     }
+    // A head is a body to the blade (the downward stab's 1,000 is its own amount): no head multiplier rides on the capped amount.
+    damage.headshotMult = 1;
     if (b.pierces) damage.pierces = damage.armorPiercing = true;
     else {
       delete damage.pierces;

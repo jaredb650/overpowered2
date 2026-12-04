@@ -552,14 +552,15 @@ describe('the code check\'s cases (pass 3)', () => {
     const callout = vi.fn();
     const real = r.enemies.applyDamage.bind(r.enemies);
     try {
-      for (const [health, sure] of [[200, true], [450, false]] as const) {
+      // `soon`: the guest's own prediction says killSoon (as a live guest's damage model does): still only a guess.
+      for (const [health, sure, soon] of [[200, true, false], [450, false, false], [450, false, true]] as const) {
         setup();
         ctx.hud.callout = callout;
         callout.mockClear();
         const man = manAt(1.2, health);
         // On a guest the blow is a claim: the host's word on his death comes later (here: never).
         ctx.coop = { world: { notMine: () => false }, hosting: false };
-        r.enemies.applyDamage = (_e, d) => ({ dealt: d.amount, killed: false, headshot: false, severed: [], blocked: false });
+        r.enemies.applyDamage = (_e, d) => ({ dealt: d.amount, killed: false, killSoon: soon, headshot: false, severed: [], blocked: false });
         hold(BAYONET.armAt);
         expect(bay().last.killed, `health ${health}`).toBe(true);
         expect(callout.mock.calls.some(c => c[0] === 'RUN THROUGH'), `health ${health}`).toBe(sure);
@@ -590,6 +591,27 @@ describe('the code check\'s cases (pass 3)', () => {
     expect(bay().ownsHands).toBe(true); // still the charge's lockout, but nothing on the blade
     r.run(0.4, FPS);
     expect(bay().ownsHands).toBe(false);
+  });
+
+  it('a body already on the blade stays there when the enemy object is reused for a new man', () => {
+    setup();
+    const gore = r.ctx.gore;
+    const held = new THREE.Vector3(0, 1.2, -1.5);
+    // Gore holds the corpse (the test kit's gore holds nothing): the carry reads where its chest is.
+    r.ctx.gore = new Proxy(gore, { get: (t, k) => (k === 'carry' ? () => held : Reflect.get(t, k)) });
+    try {
+      const man = manAt(1.2, 100);
+      hold(BAYONET.armAt);
+      r.run(DT, FPS);
+      expect(bay().last.carry).toBe('carried');
+      // The pool hands the enemy object to a new man while his corpse rides the blade.
+      (man as { uid: number }).uid = 999;
+      man.alive = true;
+      r.run(DT, FPS);
+      expect(bay().last.carry).toBe('carried');
+    } finally {
+      r.ctx.gore = gore;
+    }
   });
 
   it('an air lunge locked on a man above never climbs past 15 degrees', () => {

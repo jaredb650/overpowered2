@@ -1375,12 +1375,14 @@ claim, source `furrow`, type `slash`, and **the host checks it as a blade, not a
 `bladeKind`, `BLADE`): the blow's kind is read from what only it sends (a head is the downward stab, a pierce the lunge, else
 the stab); the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
 the downward stab the stomp's 4.2 m) plus half his height, `BLADE_SLACK` 1 m (a snapshot's lag, a lunge frame of eye travel)
-and his own speed over the round trip; one man a swing (one shot id); each kind no faster than it can be made (1.5 times its
+and his own speed over the round trip, measured to the host's body only (a man who is down gets 2.5 m more for his ragdoll,
+which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one man a swing (one shot id); each kind no faster than it can be made (1.5 times its
 pace, three at once); and its damage (capped at the kind's damage times the perks' cap, 6) and pierce (set, or taken off) are
-the kind's, whatever the claim said. So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
+the kind's, whatever the claim said; no head multiplier rides on it (`headshotMult` 1: a head is a body to the blade). So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
 Carrying and pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); others see the body thrown
-by the hit. **A guest's guess of the kill:** a guest is told a man's death by the host, and guesses one itself only for a heart
-or head hit, so for the 600 blade it guesses from its copy of his health (dead if the blow is at least his health). The guess
+by the hit. **A guest's guess of the kill:** a guest is told a man's death by the host, and only the host's kill confirms one: the
+guest's own prediction (`killSoon`) is a guess like any other. For the 600 blade it also guesses from its copy of his health
+(dead if the blow is at least his health). Once the corpse is in hand it stays there even if the enemy object is reused. The guess
 keeps the charge riding on, as alone. `RUN THROUGH` is said at once only when the guess is near-certain (his health at most half
 the blow) or the kill is told; otherwise when the host's kill arrives. If the kill has not arrived 0.25 s after the blow, the
 guess is dropped: the carry lets go, the charge (if still running) stops on him as on a survivor, and it no longer counts as a

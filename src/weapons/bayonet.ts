@@ -604,8 +604,10 @@ export class Bayonet {
     // 600 blade through the chest it guesses from what it knows of his health, so the charge rides on as it does alone. The
     // carry waits for the host's kill (CARRY_WAIT); if it does not come, the guess is dropped (`loseCarry`). RUN THROUGH is
     // said at once only when the kill is told or near-certain (his health under SURE_SHARE of the blow), else when it arrives.
-    const told = toldKill(res);
-    const guess = !told && isGuest(c) && !res.blocked && !e.isBoss && e.health - dmg <= 0;
+    // On a guest nothing at the blow is the host's word: its own prediction (`killSoon`) is a guess like the rest.
+    const guest = isGuest(c);
+    const told = !guest && toldKill(res);
+    const guess = guest && !res.blocked && !e.isBoss && (toldKill(res) || e.health - dmg <= 0);
     const killed = told || guess;
     const sure = told || (guess && e.health <= dmg * SURE_SHARE);
     const last = this.last;
@@ -727,7 +729,8 @@ export class Bayonet {
     const e = this.carryEnemy;
     // Its body is gore's once the kill is in: on a guest that is the host's word, a moment after the blow. The enemy is the one
     // struck only while his number and body are those of the blow (an enemy object is reused for a new man).
-    if (e && (e.uid !== this.carryUid || e.char !== this.carryBody)) {
+    // Checked only until the body is in hand: after that the enemy object may be a new man's, and the corpse is ours regardless.
+    if (!this.carryChar && e && (e.uid !== this.carryUid || e.char !== this.carryBody)) {
       this.loseCarry();
       return;
     }
