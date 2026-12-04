@@ -38,6 +38,16 @@ import { VOICE_COUNT } from './chatter/voices';
 
 export type SquadMode = 'advance' | 'engage' | 'stack' | 'fallback' | 'regroup' | 'rush' | 'flush' | 'cutoff' | 'ambush';
 
+/**
+ * Most men one squad takes in when it absorbs survivors. The doctrine's six; Overtime raises it to the round's biggest squad
+ * (overtime/loop.ts), so a section of ten is not refused its own men.
+ */
+let squadCap = MAX_SQUAD;
+export function setSquadCap(n: number): void {
+  squadCap = Math.max(MAX_SQUAD, Math.floor(n));
+}
+export const currentSquadCap = (): number => squadCap;
+
 /** What one drill did on this tick. */
 const GOING = 0;
 const DONE = 1;
@@ -1531,7 +1541,7 @@ export class OutpostSquad implements Squad {
 
   /** Spreads a survivor into a squad with room, so nobody fights on alone when there is someone left to fight beside. */
   absorb(s: Soldier): boolean {
-    if (this.directed || s.squad.directed || this.members.length >= MAX_SQUAD || this.fighters() === 0) return false;
+    if (this.directed || s.squad.directed || this.members.length >= squadCap || this.fighters() === 0) return false;
     this.join(s);
     return true;
   }
