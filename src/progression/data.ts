@@ -552,7 +552,7 @@ export const DROP_POD = {
  * has had its run; the Autoraffica ninth (wave 18), its smart aim late enough to be a reward.
  */
 export const CACHE_ORDER: readonly WeaponId[] = (['judge', 'autocannon', 'deuce', 'lance', 'buzzsaw', 'kiln', 'ultramag', 'stakegun', 'autoraffica', 'rivet', 'piledriver', 'metalstorm', 'awl', 'flail'] as WeaponId[])
-  .concat(['gimlet', 'harrow', 'shear', 'bodkin', 'smg', 'thresher', 'billhook', 'rocket', 'sabot', 'quiver', 'mgl', 'satchel', 'howitzer', 'autoclave', 'gaff', 'mattock', 'tacker', 'furrow'])
+  .concat(['gimlet', 'harrow', 'shear', 'bodkin', 'smg', 'thresher', 'billhook', 'rocket', 'sabot', 'quiver', 'mgl', 'satchel', 'howitzer', 'autoclave', 'gaff', 'mattock', 'tacker', 'auger', 'sprig', 'furrow'])
   .filter(inPlay);
 
 export const PICKUP_LOOK: Readonly<Record<PickupKind, { label: string; color: string }>> = {
@@ -620,6 +620,8 @@ export const STYLE = {
   closeCall: { label: 'CLOSE CALL', bonus: 100 },
   geneva: { label: 'GENEVA SUGGESTION', bonus: 400 },
   gift: { label: 'GIFT', bonus: 250 },
+  /** A kill by hand in an execution (enemies/outpost/executions): on top of the kill itself. */
+  executed: { label: 'EXECUTED', bonus: 150 },
 } as const;
 
 export const STYLE_COLOR = '#ffd400';

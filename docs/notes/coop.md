@@ -1202,6 +1202,27 @@ screen, from the friend's body**, with two switches that make it harmless:
 The damage is always the shooter's own game's, as claims the host checks. The blood, the wound and the kill reach other screens by
 `hitfx`, `sever` and `kill`. Nothing a watcher draws can hurt, burn, break or move anything that matters.
 
+**The AUGER's fragments and crack** (`docs/proposals/auger.md` section 4, `src/weapons/augerFire.ts`). Nothing new on the wire but
+the seed: a shot of the AUGER draws `note.seed` in co-op and sends it in the `fire` event's existing `s` field (the only gun with
+one round, no cone and a seed; `world/remoteFire.ts`). Every screen re-runs the round in `Combat.fireRay`, which notes a cone at
+each body and wall the round leaves and throws them after the ray (`Spall.flush`), the fragments' directions drawn in order from
+that seed, so the cones are the same everywhere. Under `watching` they strike nobody; the fragments' damage is the shooter's game's,
+as `pellet` claims of source `auger` that count against the round's `shot` (30 at most, under the 256 a shot). The crack beside the
+path (`augerWave`: men within 1.2 m stagger 0.6 s, never knocked flat) is the host's: its own rounds, and a guest's through the
+host's watcher (`WATCHED.augerWaves`). A braced bipod fires at 0.5 s; `authority.ts` `limitsOf` takes `brace.interval` into the
+gun's fastest. Known drift, accepted: the cones match only while both screens note the same exits in the same order; a body that
+stands elsewhere on one screen shifts them. It is cosmetic. `WATCHED.spall` counts cones drawn for a friend's round. Matrix
+cases: `auger`, `auger-tungsten`, `auger-scab`, `auger-bipod`.
+
+**The SPRIG's Auto Sear** (`docs/proposals/sprig.md`, section 4). A full-auto round is drawn by the shooter inside its cone (seeded in
+co-op, as a shotgun's). On the wire a one-round shot with a cone goes as its drawn direction alone, so a SPRIG round also carries
+the existing optional `c` (its cone) with no `s`: a watcher reads one round with a cone and seed 0 as already drawn (`Watcher.rounds`
+does not draw it again) and, because the shooter's kit has `sprigSear` and the round had a cone, flashes `sprigAuto` and plays
+`sprig_shot_auto` (the can's flash and report win). A semi round has no cone and looks like any pistol's. No new field. The host's
+rate check takes `sear.interval` (`limitsOf`: 0.025 akimbo) and never tests the shooter's aim, so a round the cone threw off the
+crosshair into a man passes (`authority.test.ts` documents it). Proof: `coop-fx-matrix.mjs` cases `sprig`, `sprig-sear`,
+`sprig-sear-can`, host and guest firing.
+
 **A blast whose wall of air travels** (the Rocket's thermobaric round `rocketThermo`, the planes' fuel-air bomb; `src/weapons/pressure.ts`,
 `docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave over the
 quarter second the wall takes and the host checks each as any blast claim (range and rate, nothing about when). The `boom` carries

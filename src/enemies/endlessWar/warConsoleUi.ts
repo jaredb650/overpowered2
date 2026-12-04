@@ -197,7 +197,6 @@ export class WarCommandUi {
     if (this.isOpen || typeof document === 'undefined') return;
     ensureStyles();
     this.isOpen = true;
-    this.ctx.input?.releaseLock?.();
     this.ctx.events?.emit?.('badlands:modal', { open: true });
 
     const backdrop = document.createElement('div');
@@ -213,15 +212,19 @@ export class WarCommandUi {
       if (e.code === 'Escape' || e.code === 'KeyO') {
         e.preventDefault();
         e.stopPropagation();
-        this.close();
+        e.stopImmediatePropagation?.();
+        if (!e.repeat) this.close();
         return;
       }
       const match = WAR_BOOSTS.find(b => `Digit${b.hotkey}` === e.code);
       if (match) {
         e.preventDefault();
         e.stopPropagation();
-        if (this.cb.onOrder(match.id)) this.close();
-        else this.render();
+        e.stopImmediatePropagation?.();
+        if (!e.repeat) {
+          if (this.cb.onOrder(match.id)) this.close();
+          else this.render();
+        }
       }
     };
     window.addEventListener('keydown', this.keyListener, true);
@@ -297,7 +300,7 @@ export class WarCommandUi {
     this.root?.remove();
     this.root = null;
     this.ctx.events?.emit?.('badlands:modal', { open: false });
-    this.ctx.input?.requestLock?.();
+    this.ctx.input?.endFrame?.();
     this.cb.onClose?.();
   }
 

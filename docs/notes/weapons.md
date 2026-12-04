@@ -1475,6 +1475,54 @@ Futuristic full-auto cyberpunk machine pistol, id `tacker`, key 6 (`base: "judge
 - **Sounds:** reuses existing catalog ids only (no new audio files): `smg_shot` (pitch 1.28), `smg_suppressed_shot` (pitch 1.24), `reload_mag_out`, `reload_mag_in`, `gimlet_rack_bolt`.
 - **Co-op & tests:** `tacker` and `tacker-suppressed` cases in `tools/scripts/coop-fx-matrix.mjs`; unit tests in `src/weapons/tackerMods.test.ts`.
 
+## The SPRIG and its Auto Sear (2026-12-04)
+
+A faithful copy of a plain polymer service pistol (the Glock 17; never named in player text), id `sprig`, key 6 after the Tacker
+(`base: 'judge'`). Plan and every measurement: `docs/proposals/sprig.md`. The model and its clips are `viewmodels/models/sprig.ts`
+(the model builder's; `docs/notes/viewmodels.md`).
+
+- **Row** (`WEAPONS.sprig`): semi, 17 rounds (102 reserve, 204 max), `interval` 0.1, damage 34 (head x3), falloff 28 to 60 m
+  (floor 0.5), reload 1.15 s (0.9 s with a round in), draw 0.14 s, `spread` 0, no `climb`, no `rumble`. Recoil 1, kick 0.007,
+  shake 0.007, FOV punch 0.35. A Trooper (70) takes three body rounds or one to the head. Shop 700, Crucible wave 3 (Endless Humans 2).
+  Sounds: the owner's own (`sprig_*`, `docs/notes/audio.md`, "The SPRIG's sounds"); the reload foley cued so each recording's moment
+  lands on the clip's.
+- **Mods** (13): `sprigMag` (33 rounds, reload 1.25 s), `sprigCan` (`sprig_suppressed_shot`), `sprigComp` (kick x0.65; with the
+  sear its climb x0.65 and the cone's growth a round x0.8, cap unchanged), `sprigDot` (no slot), `sprigLam` (sights 30% sooner),
+  AP / HP / +P (`AMMO_GUNS`), `sprigLight`, `sprigAkimbo` (34 / 66 rounds), `sprigShield`, `sprigMagwell`, and `sprigSear`. None
+  but the sear changes the rate.
+- **The Auto Sear** (`sprigSear`, `trigger` slot, 1,600, Crucible wave 8, Endless Humans 4): patches `mode: 'auto'`,
+  `select: { hold: 0.3, modes: ['auto', 'semi'] }` and `sear: SPRIG.sear` (`src/weapons/sprig.ts`). The row's own numbers stay the
+  semi gun's; `Weapons.ts` reads every full-auto change from `def.sear` when `searAuto(def)` (sear fitted, selector on auto):
+  - rate `sear.interval` 0.05 (1,200 a minute; 2,400 akimbo) in `interval()`;
+  - **the cone**: `bloom`, one half-angle for both akimbo guns. Round n leaves inside `searConeOf(bloom)` (`core/math.ts`
+    `randomInConeExact`: off-axis angle `cone * sqrt(u)` and a roll, so no round ever leaves the circle; drawn from `note.seed` in
+    solo and co-op, and `remoteFire.ts` and the `Watcher` draw it the same way; the shotguns keep `randomInSpread`), then `bloomShot` adds `perShot` (0.058/12): 0.006 rad at rest, 0.064 at full on the 13th round (0.6 s in). After 0.1 s
+    without a round it closes at 0.25 rad/s, at rest 0.33 s after the last. Aimed x0.75 (akimbo's zoom does not count), in the air
+    x1.25. `max` was 0.06 in the plan; the range (`tools/scripts/sprig-live.mjs`, scene `hits`) put it at 0.064 so a standing
+    Trooper takes 85% of rounds at 5 m, 45% at 10 m and 19% at 20 m. **Balance the cone (`max`), never the damage.**
+  - feel x `sear.feel` (recoil 1.6, kick 1.4, shake 1.3, FOV 1.5) and `sear.rumble` (perShot 0.12, decay 3, shake 0.8, kick 0.4,
+    fov 0.6): the camera's peak offset a round 2.8 to 2.9 times the Tacker's held down. Real climb 0.0045 up and 0.003 to a side a
+    round (0.145 to 0.149 rad over 33).
+  - flash `sprigAuto` (`fx/recipes/muzzle.ts`: the Rivet's pop at 0.22 with three 0.6 petals, six sparks, light 9 / 10 m, wisp 0.04)
+    at the hip; aimed (aim at least 0.5) the Rivet's `pistol` pop, so twenty a second never blind the sights; behind the can the
+    `suppressed` flash.
+  - report `sprig_shot_auto` (the shot's first 0.18 s) at volume 0.8, pitch jitter 0.06; with the can `sprig_suppressed_shot` at the
+    same.
+  - **hold R** 0.3 s switches; the notice under the crosshair is `AUTO: UNAUTHORISED` / `SEMI: AS ISSUED`. A tap reloads on release;
+    a hold during a reload does nothing, even one begun before the auto reload started (dropped for the sear only; other `select`
+    guns unchanged). Every draw starts in full auto with its cone at rest (`searRedraw`, called from `beginDraw` so a switch and
+    the unholster after a call-in both count, and on the frame the player comes back alive), with the notice if it had been on
+    semi. Nobody else's selector is touched.
+  - getters `searCone` (the cone the next round uses, 0 unless full auto) and `searLevel` (0 to 1; the viewmodel's `Anim.frenzy`).
+- **The circle** (`ui/hud/crosshair.ts`, `searRingPx`): a thin amber ring (1.5 px, 70%, a dark rim, no ticks) sized from the
+  camera's real FOV each frame, outside the reticle so it stays up aimed. At 1440x900, hip: 2.7 px at rest, 28.8 at full; aimed
+  3.5 and 37.6. Every round lands inside it (500 of 500 on the range).
+- **PvP**: semi only (`PVP_WEAPON_STATS.sprig`: 24 damage, 600 rpm, x2.5 head, 17 rounds). The sear is never offered
+  (`PVP_BANNED_MODS` in `pvp/loadout.ts`: `modsFor` leaves it out and `validateWeaponMods` drops it).
+- Tests: `sprig.test.ts` (the row, the cone's maths, semi dead on, full auto's rate, cone, flash, sound, climb, selector, draw reset,
+  ADS / air, akimbo, the seed, and the guard that no other gun or single-mod def has `sear` or a cone), `sprigMods.test.ts`,
+  `sprigReload.test.ts`, `ui/hud/searRing.test.ts`, `net/authority.test.ts`, `weapons/watch.test.ts`, `net/world/remoteFire.test.ts`.
+
 ## Harrow 2.0 (2026-12-03)
 
 Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/models/harrow.ts`), four new mods, concussive unsuppressed short-barrel firing feel, and MP5-style HK-slap reload timing. Base Harrow stats and all existing mods are unchanged (60 dmg, 600 rpm, 24 rd, 1.35 s empty / 1.053 s tactical reload).
@@ -1617,3 +1665,42 @@ player's speed along the charge (they do not run on into him); a Brute takes 600
 `furrow-stab` and `furrow-charge` pass host and guest firing, and the guest-charge proof passes. `src/weapons/bayonet.test.ts` holds the rest.
 **Not yet:** the real model (piece 2) and its stab, lunge and downward stab clips; until it lands the stand-in does not move.
 
+## The AUGER: the 20 mm anti-tank rifle (2026-12-04)
+
+The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Awl (`sabot`, `awl`, `auger`, `autocannon`),
+`base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
+Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
+
+- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, iron sights (`ads`
+  zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
+  (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles.
+  Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
+  (fat pale amber), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
+- **Fragments** (`ShotSpec.spall`, `Spall` in augerFire.ts, owned by `Combat`): at every body the round passes (from 0.35 m past
+  where it went in, 8 in 0.30 rad to 5 m) and every wall it goes through (from 5 cm past the far face, 10 in 0.55 rad to 6 m), a
+  cone of `pellet` rays of source `auger`, 30 at the mouth falling to 15 at the end of their range, force 20, head x1.5, tracer
+  `augerSpall` (thin dull orange with a faint 0.18 s path). Noted during the ray, thrown by `Combat.fireRay` after it, one ray-stack
+  slot down so the round's own result stands. A fragment stops in the first thing it meets, passes corpses, never strikes the body
+  its cone came out of (a one-entry `StruckList`), never throws a cone. Caps: 3 cones a round, 60 fragment rays a frame for
+  everyone (past it a cone is drawn but not traced, its directions still drawn so a seed stays in step). Directions from
+  `ShotSpec.spallSeed` (co-op) or `Math.random`. Each exit draws hot-metal sparks (and blood out of a body). No blast, no fire.
+- **The crack** (`augerWave`): living men (not bosses, not machines) within 1.2 m level of the path, not struck by it, stagger
+  0.6 s. Never knocked flat, no damage. The shooter alone or the host.
+- **The body**: a struck limb always comes off whole (a `damage.ts` rule for the AUGER's round only: where the joint rules would
+  strip a limb hit mid-bone, it is cut at the struck segment); exit wound `BITES.auger` (0.03 in, 0.13 out), swell `CAVITY.auger`
+  1.9, armour crater, no bore (the Tungsten core bores 5 cm). A kill by the round is thrown whole down the shot,
+  `augerThrow(force) = clamp(force x 0.038, 6, 16)` m/s, lift 0.2 (0.038 not the plan's 0.04: the round's own push adds about
+  1 m/s). Fragments never throw.
+- **The world**: where the world stops the round, `fx.augerImpact` (the slug's burst at 1.6 with 22 steel sparks, a pale ring and a
+  0.12 s light; its own caps, so it never thins a Mattock slug's), the surface's sound at pitch 0.75, `cannon_burst` (0.6, 0.6) and
+  a shake to 10 m (`Combat.augerStop`). A wall it passes gets the ordinary entry impact at `impactScale` 2.6 and `exitWall`.
+  Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
+- **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
+  (`augerPush`); the barrel's clank home 0.3 s after each shot. Sounds: `docs/notes/audio.md`.
+- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
+  Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
+  x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
+  reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot
+  tracer, 5 cm bore); Scab rounds `augerScab` (through nothing; a wall up to 0.6 m that stops it bursts off its far face: 20 of 36
+  in 0.6 rad to 8 m; no body cone; force 380, a gib in four); Geared crank `augerCrank` (2.0 s from empty, one stroke).
+- **Co-op**: `docs/notes/coop.md`, "Weapons on other screens".

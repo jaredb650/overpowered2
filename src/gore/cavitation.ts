@@ -148,6 +148,8 @@ export const CAVITY: Readonly<Record<string, number>> = {
   // The Furrow's heavier round: a body shot that kills where the Awl wants the head.
   furrow: 1.9,
   sabot: 1.3,
+  // The AUGER's 20 mm shot: bigger than the Awl's, under the Mattock slug's 2.6 (docs/proposals/auger.md 2.3).
+  auger: 1.9,
   // Key 8's machine guns.
   piledriver: 1.8,
   metalstorm: 0.6,
@@ -161,6 +163,7 @@ export const CAVITY: Readonly<Record<string, number>> = {
   judge: 0.35,
   smg: 0.2,
   rivet: 0.2,
+  sprig: 0.2,
   autoraffica: 0.15,
   tacker: 0.16,
   // The Trommel's 7.62 mm on key 8 (its burst's fragments strike with no bone and swell nothing).

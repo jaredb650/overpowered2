@@ -147,6 +147,12 @@ const RETICLES: Record<WeaponId, Reticle> = {
     arms: ['', poly('10,-1.5 40,-1.5 40,1.5 10,1.5'), turned(tick(10, 1.5, 10), 180), poly('-10,-1.5 -40,-1.5 -40,1.5 -10,1.5')],
     gap: 0, kick: 8, speedGap: 2,
   },
+  // The Auger: the Sabot's brackets squared off with a short post under the dot for the drop of a heavy round.
+  auger: {
+    core: `${DOT}${poly('-8,-8 -3,-8 -3,-6.2 -6.2,-6.2 -6.2,6.2 -3,6.2 -3,8 -8,8')}${poly('8,-8 3,-8 3,-6.2 6.2,-6.2 6.2,6.2 3,6.2 3,8 8,8')}`,
+    arms: ['', poly('12,-1.6 36,-1.6 36,1.6 12,1.6'), poly('-1.2,12 1.2,12 1.2,22 -1.2,22'), poly('-12,-1.6 -36,-1.6 -36,1.6 -12,1.6')],
+    gap: 0, kick: 9, speedGap: 2,
+  },
   // The autocannon's frame with the box opened into a pair of brackets: nothing to blast, only a line to thread.
   awl: { core: DOT, arms: four(tick(7, 1)), gap: 5, kick: 4, speedGap: 2 },
   // The heavy bolt gun at the hip: a dot in four long, thick ticks set wide, thrown wider by its harder kick.
@@ -170,6 +176,7 @@ const RETICLES: Record<WeaponId, Reticle> = {
   // Small and open: a dot in a ring of four short ticks.
   rivet: { core: DOT, arms: four(tick(4, 1.25, 2)), gap: 5, kick: 3.6, speedGap: 2 },
   // Compact rapid-fire ticks around a tight dot: crisp for a 1,250 rpm bullet hose.
+  sprig: { core: DOT, arms: four(tick(4, 1.25, 2)), gap: 5, kick: 3.6, speedGap: 2 },
   tacker: { core: DOT, arms: four(tick(3.5, 1.25, 1.8)), gap: 4.5, kick: 2.8, speedGap: 2 },
   // The heavy pistol: four thick short bars around a dot, thrown wide by every round.
   ultramag: { core: DOT, arms: four(tick(6, 1.9, 3)), gap: 6, kick: 10, speedGap: 2 },
@@ -347,6 +354,38 @@ const TWIN_REST = 16;
 const SMART_RING = '<svg class="xh-smart-svg" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><circle r="49"/>' +
   '<path d="M0 -49V-42 M49 0H42 M0 49V42 M-49 0H-42"/></svg>';
 
+/** The SPRIG's Auto Sear: full auto's cone as a plain thin amber circle, a dark rim under it, no ticks (weapons/sprig.ts). */
+const SEAR_RING = '<svg class="xh-sear-svg" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><circle r="49"/></svg>';
+
+/**
+ * The radius in px of a circle drawn on the screen's centre that holds every direction within `cone` radians of the view's
+ * axis, for a camera of vertical FOV `fovDeg` on a screen `halfH` px from centre to top: what the sear's circle is sized by.
+ */
+export function searRingPx(cone: number, fovDeg: number, halfH: number): number {
+  return (Math.tan(cone) / Math.tan((fovDeg * Math.PI) / 360)) * halfH;
+}
+
+/**
+ * The sear circle's CSS lengths, made once each and kept, so a frame that resizes the circle makes no string. Indexed by the
+ * length in tenths of a px (the old `toFixed(1)`'s step): the diameter for width and height, the radius for left and top.
+ */
+const SEAR_DIAM: string[] = [];
+const SEAR_OFF: string[] = [];
+/** Tenths of a px past which the circle grows no more: 4,000 px across, far past any screen. */
+const SEAR_STEPS = 40000;
+
+/** `${(2r).toFixed(1)}px`, from the table: the sear circle's width and height for a radius of `r` px. */
+export function searDiamCss(r: number): string {
+  const k = Math.min(SEAR_STEPS, Math.max(0, Math.round(r * 20)));
+  return SEAR_DIAM[k] ??= `${(k / 10).toFixed(1)}px`;
+}
+
+/** `${(-r).toFixed(1)}px`, from the table: the sear circle's left and top for a radius of `r` px, centring it. */
+export function searOffCss(r: number): string {
+  const k = Math.min(SEAR_STEPS / 2, Math.max(0, Math.round(r * 10)));
+  return SEAR_OFF[k] ??= `${(-k / 10).toFixed(1)}px`;
+}
+
 export class Crosshair {
   readonly el: HTMLElement;
   private armsHost: HTMLElement;
@@ -417,6 +456,10 @@ export class Crosshair {
   private snapQ = '';
   /** The Autoraffica akimbo's left gun: its own crosshair in the circle, a bracket a little left of the middle, swung onto its lock. */
   private twin!: HTMLElement;
+  /** The SPRIG's Auto Sear: its cone on the screen, outside the reticle so it stays up while the reticle hides aimed. */
+  private searRing!: HTMLElement;
+  private searShown!: Shown;
+  private searR = -1;
   private twinShown!: Shown;
   private twinLocked!: Flag;
   private twinX = 0;
@@ -523,6 +566,9 @@ export class Crosshair {
     this.el.append(this.twin);
     this.twinShown = new Shown(this.twin);
     this.twinLocked = new Flag(this.twin, 'lock');
+    this.searRing = div('xh-sear', markup(SEAR_RING));
+    this.el.prepend(this.searRing);
+    this.searShown = new Shown(this.searRing);
     this.measure();
   }
 
@@ -616,6 +662,7 @@ export class Crosshair {
     const keepReticle = smartOn || WEAPONS[s.weapon].ads?.hipZoom === true;
     this.hide.set(hidden || (s.aim > 0.5 && !keepReticle));
     this.updateSmart(smartOn ? smart! : null, dt);
+    this.updateSear(hidden ? 0 : (this.ctx.weapons as { searCone?: number } | undefined)?.searCone ?? 0);
     const twin = (this.ctx.weapons as { smartAimLeft?: SmartAimView } | undefined)?.smartAimLeft;
     this.updateTwin(smartOn && twin?.on === true ? twin : null, dt);
     this.aimCheck(dt);
@@ -789,6 +836,23 @@ export class Crosshair {
       this.snapQ = q;
       this.reticle.style.transform = q;
     }
+  }
+
+  /**
+   * The Auto Sear's circle: the cone the next round will use, at the camera's real FOV each frame (hip, aimed or zoomed), so
+   * every round lands inside it. 0 hides it.
+   */
+  private updateSear(cone: number): void {
+    const camera = this.ctx.render.camera;
+    const on = cone > 0 && camera instanceof THREE.PerspectiveCamera;
+    this.searShown.set(on);
+    if (!on) return;
+    const r = searRingPx(cone, camera.fov, this.halfH);
+    if (Math.abs(r - this.searR) < 0.25) return;
+    this.searR = r;
+    const st = this.searRing.style;
+    st.width = st.height = searDiamCss(r);
+    st.left = st.top = searOffCss(r);
   }
 
   /** The left gun's crosshair: hidden at rest, shown only while actively marking or firing locks and snapped onto its head. */

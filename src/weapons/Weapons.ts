@@ -13,7 +13,9 @@ import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
-import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
+import type { MeleeHold } from '../core/gameplay';
+import { holdStep, ringFill } from '../enemies/outpost/executions/hold';
+import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInConeExact, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
 import { AdsZoom } from './adsZoom';
@@ -22,8 +24,10 @@ import { streamOf } from './kilnMods';
 import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
-import { Handling, holdSpeed } from './handling';
+import { Handling, holdSpeed, inMove } from './handling';
 import { MattockFire } from './mattockFire';
+import { augerPush, augerWave } from './augerFire';
+import { AUGER, braceStep, standsStill } from './auger';
 import { backblast, fillShot } from './shot';
 import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -50,7 +54,10 @@ import { HELIX_END, QUIVER_MODS, helixShare, quiverRound, quiverSpecial, quiverT
 import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
+import { SPRIG, bloomDecay, bloomShot, searConeOf, searLevelOf } from './sprig';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
+/** The AUGER's clank home: one options object for every shot. */
+const AUGER_CLANK = { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch };
 
 interface Slot {
   def: WeaponDef;
@@ -110,11 +117,6 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly kicker: Kick;
   /** The Furrow's bayonet (bayonet.ts): with `furrowBayonet` fitted, F on that gun is its stab and its charge, never the kick. */
   private readonly bayonet: Bayonet;
-  /**
-   * Executions' gate (branch exec-a-core, not merged; spec section 3 there): a target in focus offers the F press. Nothing on
-   * this branch sets it, so it is always null in the game; the bayonet's tests fake it to prove the order of `meleePress`.
-   */
-  meleeHold: { offer(): boolean; begin(): void } | null = null;
   /** Slot 7's gun: tap for a plasma ball, hold for a beam. `?lance=old` leaves it idle and `updateCharge` fires instead. */
   readonly lance: Lance;
   /** Guns dropped on the ground for anyone to take (dropped.ts). */
@@ -128,6 +130,25 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly recall = (slot: number): WeaponId | undefined => this.slotLast.get(slot);
   private drawLeft = 0;
   private holstered = false;
+  /** Executions' hold on the melee key (enemies/outpost/executions): set by that system. Null: F kicks on the press. */
+  meleeHold: MeleeHold | null = null;
+  /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
+  private meleeHeldT = -1;
+  get meleeHeld(): number {
+    return this.meleeHeldT;
+  }
+  /** A grenade is cooking in the hand (executions read it: no execution is offered then). */
+  get grenadeCooking(): boolean {
+    return this.cooking;
+  }
+  /**
+   * The weapon takes no input: an F hold on an execution target is under way, or a scene is running (`meleeHold.locked`).
+   * Fire, reload, switch, grenades, the sticky charges' detonation and aiming down the sights all wait. Normal input comes
+   * back at the scene's release.
+   */
+  private inputLocked(): boolean {
+    return this.meleeHeldT >= 0 || this.meleeHold?.locked?.() === true;
+  }
 
   private reloadLeft = 0;
   private reloadTotal = 0;
@@ -166,10 +187,20 @@ export class Weapons implements WeaponSystem, Guard {
   private rattled = false;
   /** A held gun's rumble level, 0 to 1, for a row with `rumble` (rumble.ts): rounds build it, time lets it fall. */
   private rumble = 0;
+  /**
+   * The SPRIG's Auto Sear in full auto (sprig.ts): the cone's half-angle now, radians, and the seconds since its last round. One
+   * bloom for both akimbo guns. Reset on a draw and by `stopEverything` (death, pause, holster).
+   */
+  private bloom: number = SPRIG.sear.cone.start;
+  private bloomSince = 0;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
   private readonly handling = new Handling();
   /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
   private mattockFire: MattockFire | null = null;
+  /** The men the AUGER's crack looks through (augerFire.ts `augerWave`). */
+  private readonly augerFound: EnemyInstance[] = [];
+  /** The bipod's brace on the gun in hand, 0 to 1 (`WeaponDef.brace`, auger.ts `braceStep`); braced at 1. The model's legs follow it. */
+  private braceLevel = 0;
   private streamOn = false;
   private loop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
@@ -255,6 +286,8 @@ export class Weapons implements WeaponSystem, Guard {
   private msBarrel = 0;
   /** Seconds R has been held on a `select`, `smart`, `altAmmo` or `rateSelect` gun, or -1: a shorter press reloads on release. */
   private rHeld = -1;
+  /** Whether the player was alive last frame: a respawn is the frame it turns true. */
+  private wasAlive = true;
   /** The Autoraffica's smart aim (hold R): switched on, kept across a switch, off at a reset; paint-then-snap state. See smartaim.ts. */
   private smartOn = false;
   private readonly smart = new SmartAim();
@@ -477,6 +510,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.pendingSwitch = null;
     this.holstered = false;
     this.occupied = 0;
+    this.meleeHeldT = -1;
     this.sword.reset();
     this.kicker.reset();
     this.bayonet.reset();
@@ -590,6 +624,41 @@ export class Weapons implements WeaponSystem, Guard {
   /** Two guns in hand: the akimbo mod, or Berserk's SMGs. */
   get akimbo(): boolean {
     return this.akimboOn;
+  }
+
+  /** The cone the next round from the gun in hand will use, radians: 0 unless the SPRIG's Auto Sear is in full auto. */
+  get searCone(): number {
+    const def = this.slots[this.current].def;
+    return this.searAuto(def) ? this.searConeFor(def) : 0;
+  }
+
+  /** How open full auto's cone is, 0 at rest to 1 at full; 0 unless the Auto Sear is in full auto. The viewmodel's frenzy. */
+  get searLevel(): number {
+    const def = this.slots[this.current].def;
+    return this.searAuto(def) ? searLevelOf(this.bloom, def.sear!.cone) : 0;
+  }
+
+  /**
+   * The Auto Sear: every draw of the SPRIG starts in full auto with its cone at rest (owner's order), whatever draws it: a
+   * switch, the unholster after a call-in, a respawn. Says so if it had been on semi. Only its own selector is cleared.
+   */
+  private searRedraw(id: WeaponId): void {
+    const sear = this.slots[id].def.sear;
+    if (!sear) return;
+    const was = this.selector.get(id);
+    this.selector.delete(id);
+    this.bloom = sear.cone.start;
+    this.bloomSince = 0;
+    if (was !== undefined && was !== 'auto') this.ctx.hud.callout?.(sear.labels.auto);
+  }
+
+  /** The SPRIG with its Auto Sear, on full auto: the one gun whose rounds scatter (sprig.ts). */
+  private searAuto(def: WeaponDef): boolean {
+    return def.sear !== undefined && this.selectOf(def) === 'auto';
+  }
+
+  private searConeFor(def: WeaponDef): number {
+    return searConeOf(this.bloom, def.sear!.cone, this.aim, this.ctx.player.grounded === false, def.akimbo === true);
   }
 
   /** Akimbo fires the two guns in turn, so a trigger's rate is twice one gun's. */
@@ -1090,12 +1159,15 @@ export class Weapons implements WeaponSystem, Guard {
     this.sword.cancel();
     this.kicker.cancel();
     this.bayonet.cancel();
+    this.meleeHeldT = -1;
     this.cooking = false;
     this.chargeLevel = 0;
     this.chargeFull = false;
     this.spin = 0;
     this.spinning = false;
     this.rumble = 0;
+    this.bloom = SPRIG.sear.cone.start;
+    this.bloomSince = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -1175,10 +1247,15 @@ export class Weapons implements WeaponSystem, Guard {
     this.sword.tick(dt);
     this.kicker.tick(dt);
     this.bayonet.tick(dt);
-    const rumbleSpec = this.slots[this.current].def.rumble;
+    const heldDef = this.slots[this.current].def;
+    const rumbleSpec = this.searAuto(heldDef) ? heldDef.sear!.rumble : heldDef.rumble;
     this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
+    if (heldDef.sear) {
+      this.bloom = bloomDecay(this.bloom, heldDef.sear.cone, this.bloomSince, dt);
+      this.bloomSince += dt;
+    }
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
-    if (c.player.alive !== false && !this.holstered && this.occupied <= 0
+    if (c.player.alive !== false && !this.holstered && this.occupied <= 0 && !this.inputLocked()
       && (this.current === 'mgl' || this.current === 'satchel')
       && c.input.pressed('aim') && this.combat.projectiles.stickyCount(this.current) > 0) {
       this.detonateStickies(this.current);
@@ -1197,8 +1274,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'satchel') {
       c.viewmodel.setCharge(this.combat.projectiles.stickyCount('satchel') > 0 ? 1 : 0);
     }
+    this.updateBrace(dt);
     this.updateAim(dt);
-    if (c.player.alive === false) return;
+    // Back from the dead (a co-op respawn brings the body back with no draw): the gun in hand counts as drawn again.
+    const alive = c.player.alive !== false;
+    if (alive && !this.wasAlive) this.searRedraw(this.current);
+    this.wasAlive = alive;
+    if (!alive) return;
 
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
@@ -1211,6 +1293,16 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.holstered) return;
     if (this.occupied > 0) {
       this.occupied -= dt;
+      return;
+    }
+    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the scene's release, the
+    // weapon takes no input at all: no switch, grenade, fire or reload (detonation and ADS are gated above). A draw goes on.
+    if (this.meleeHeldT >= 0) {
+      this.stepMeleeHold(dt);
+      return;
+    }
+    if (this.meleeHold?.locked?.() === true) {
+      if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
       return;
     }
     this.readSwitch();
@@ -1394,6 +1486,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.rumble = 0;
+    this.bloom = SPRIG.sear.cone.start;
+    this.bloomSince = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -1416,6 +1510,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private beginDraw(id: WeaponId): void {
     const def = this.slots[id].def;
+    this.searRedraw(id);
     this.drawLeft = def.drawTime;
     if (def.mode === 'melee') this.sword.equip(id);
     this.ctx.viewmodel.equip(id, def.drawTime);
@@ -1449,7 +1544,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.endContinuous();
     this.chargeLevel = 0;
     this.chargeFull = false;
-    this.ctx.viewmodel.setCharge(0);
+    // A bipod stays down through a reload while the shooter stands still: the model's legs keep the brace's level.
+    this.ctx.viewmodel.setCharge(s.def.brace ? this.braceLevel : 0);
     this.clearScope(true);
     const boost = clamp(this.modifiers.fireRate, 1, MAX_RELOAD_BOOST);
     this.reloadCue = 0;
@@ -1514,6 +1610,9 @@ export class Weapons implements WeaponSystem, Guard {
     let tap = false;
     if (hold !== undefined) {
       if (input.pressed('reload') && !this.reloading) this.rHeld = 0;
+      // The Auto Sear: a hold the reload caught (begun as the last round left, the auto reload after it) is dropped, so the
+      // selector never steps mid-reload. Other guns keep their hold through it.
+      if (this.rHeld >= 0 && this.reloading && def.sear) this.rHeld = -1;
       if (this.rHeld >= 0) {
         if (!input.isDown('reload')) {
           this.rHeld = -1;
@@ -1621,7 +1720,38 @@ export class Weapons implements WeaponSystem, Guard {
   // -------------------------------------------------------------------------------------------
 
   private interval(def: WeaponDef): number {
-    return Math.max(def.cycleTime ?? 0, def.interval / Math.max(this.modifiers.fireRate, 0.01));
+    // The Auto Sear's full auto and a braced bipod each have their own rate.
+    const base = def.sear !== undefined && this.selectOf(def) === 'auto'
+      ? def.sear.interval
+      : this.braced(def) ? def.brace!.interval : def.interval;
+    return Math.max(def.cycleTime ?? 0, base / Math.max(this.modifiers.fireRate, 0.01));
+  }
+
+  /** Whether `def` is the gun in hand with its bipod braced (`WeaponDef.brace`). */
+  private braced(def: WeaponDef): boolean {
+    return def.brace !== undefined && this.braceLevel >= 1 && this.slots[this.current].def === def;
+  }
+
+  /**
+   * The bipod's brace (the AUGER's `augerBipod`): standing still on the ground for `settle` s swings the legs down and braces
+   * the gun; any move lifts them at once. The level goes to the model as its charge (the legs' swing).
+   */
+  private updateBrace(dt: number): void {
+    const c = this.ctx;
+    const brace = this.slots[this.current].def.brace;
+    if (!brace) {
+      if (this.braceLevel !== 0) {
+        this.braceLevel = 0;
+        c.viewmodel.setCharge(0);
+      }
+      return;
+    }
+    const p = c.player;
+    const still = !this.holstered && standsStill(p.grounded, inMove(p), Math.hypot(p.velocity.x, p.velocity.z), brace.speed);
+    // Sent every frame, not only on a change: whatever else set the charge this frame (a reload, a draw), the legs the model
+    // shows are the brace the shots go by.
+    this.braceLevel = braceStep(this.braceLevel, dt, still, brace.settle);
+    c.viewmodel.setCharge(this.braceLevel);
   }
 
   /**
@@ -1669,7 +1799,9 @@ export class Weapons implements WeaponSystem, Guard {
     this.burstLeft = 0;
     this.resetHyper();
     this.ctx.audio.play('fire_select', { pitch: SELECT_PITCH[next] });
-    this.ctx.hud.callout?.(next === 'auto' && def.hyperBurst ? 'HYPER' : next.toUpperCase());
+    const sear = def.sear;
+    this.ctx.hud.callout?.(sear ? (next === 'auto' ? sear.labels.auto : sear.labels.semi)
+      : next === 'auto' && def.hyperBurst ? 'HYPER' : next.toUpperCase());
   }
 
   /** Brings the launcher to bear, or back to the rifle: a moment's handling (`slot.def.drawTime`), never during a reload. */
@@ -2433,6 +2565,26 @@ export class Weapons implements WeaponSystem, Guard {
       .applyQuaternion(this.flashTurn).applyMatrix4(cam.matrixWorld);
   }
 
+  /**
+   * The Auto Sear's report: the row's layers at the sear's volume and pitch jitter, the first one swapped for its full-auto cut
+   * (`sear.sound.id`) unless the suppressor's report is fitted. Perk layers as any shot.
+   */
+  private searSound(def: WeaponDef, sear: NonNullable<WeaponDef['sear']>): void {
+    const p = this.playOptions;
+    const layers = def.sounds;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]!;
+      p.volume = (l.volume ?? 1) * sear.sound.volume;
+      p.pitch = l.pitch ?? 1;
+      p.pitchJitter = sear.sound.pitchJitter;
+      this.ctx.audio.play(i === 0 && sear.sound.id && def.muzzle !== 'suppressed' ? sear.sound.id : l.id, p);
+    }
+    p.volume = p.pitch = 1;
+    p.pitchJitter = 0;
+    const extra = this.modifiers.shotLayers;
+    for (let i = 0; i < extra.length; i++) this.ctx.audio.play(extra[i]!);
+  }
+
   private layerSounds(layers: readonly SoundLayer[]): void {
     const p = this.playOptions;
     for (let i = 0; i < layers.length; i++) {
@@ -2454,19 +2606,26 @@ export class Weapons implements WeaponSystem, Guard {
     const c = this.ctx;
     // Aimed, the gun is in the shoulder: less kick, climb and shake. The flash and the sound are the same gun.
     const steady = lerp(1, TUNING.ads.recoil, this.aim);
+    // The Auto Sear's full auto (sprig.ts): harder recoil, kick, shake and punch, its own rumble, flash and report.
+    const sear = kind === 'gun' && this.searAuto(def) ? def.sear! : undefined;
+    // The bipod braced: the gun is on its legs, so less kick, shake and punch (auger.ts `AUGER_BRACE`).
+    const brace = this.braced(def) ? def.brace! : null;
     const strength = shot * steady;
     // A held gun that builds a rumble: this round's shake, kick and punch grow with it (rumble.ts).
-    const rs = def.rumble;
+    const rs = sear ? sear.rumble : def.rumble;
     if (rs) this.rumble = rumbleShot(this.rumble, rs);
     const level = rs ? this.rumble : 0;
     const { player } = c;
     const fwd = player.forward;
     const at = this.muzzle(left, barrel);
     if (def.id !== 'satchel') {
-      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), def.muzzle);
+      // Aimed, the muzzle is a hand from the eye: full auto's big star there would blind the sights, so it is the row's own.
+      const flash = sear && def.muzzle !== 'suppressed' && this.aim < 0.5 ? sear.muzzle : def.muzzle;
+      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), flash);
       if (def.load === 'dragon') c.fx.dragonBreath?.(at, dir ?? fwd);
     }
-    this.layerSounds(def.sounds);
+    if (sear) this.searSound(def, sear);
+    else this.layerSounds(def.sounds);
     if (def.cycleFoley) {
       if (this.shouldHoldBolt(def)) {
         // Stay scoped/aimed so the shooter can follow through; rack the bolt once they unscope.
@@ -2478,14 +2637,18 @@ export class Weapons implements WeaponSystem, Guard {
         c.viewmodel.cycle?.();
       }
     }
-    c.viewmodel.fire(def.recoil * strength, left);
+    c.viewmodel.fire(def.recoil * strength * (sear ? sear.feel.recoil : 1), left);
     if (def.kick > 0) {
       const side = left ? -1 : 1;
-      const kick = def.kick * (rs ? 1 + rs.kick * level : 1);
-      c.camera.kick(kick * strength, (Math.random() - 0.5) * def.kick * 0.6 * side * steady, 0);
+      const rowKick = def.kick * (sear ? sear.feel.kick : 1);
+      const kick = rowKick * (rs ? 1 + rs.kick * level : 1);
+      const braceKick = brace ? brace.kick : 1;
+      c.camera.kick(kick * strength * braceKick, (Math.random() - 0.5) * rowKick * 0.6 * side * steady * braceKick, 0);
     }
-    this.combat.feel.shake(def.shake * strength * (rs ? 1 + rs.shake * level : 1));
-    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength * (rs ? 1 + rs.fov * level : 1), 0.12);
+    this.combat.feel.shake(def.shake * (sear ? sear.feel.shake : 1) * strength * (rs ? 1 + rs.shake * level : 1) * (brace ? brace.shake : 1));
+    if (def.fovPunch > 0) {
+      c.camera.fovPunch(def.fovPunch * (sear ? sear.feel.fovPunch : 1) * strength * (rs ? 1 + rs.fov * level : 1) * (brace ? brace.fovPunch : 1), 0.12);
+    }
     // A hand-cycled gun's shell stays in the chamber until the pump comes back (updateCycle).
     if (def.casing && !def.cycleFoley) this.eject(def);
 
@@ -2585,11 +2748,16 @@ export class Weapons implements WeaponSystem, Guard {
     this.consume(s, barrels, grapple);
     const scatter = def.pellets > 1;
     const pellets = Math.round(def.pellets * barrels * (scatter ? this.modifiers.pellets : 1));
-    const cone = def.spread > 0 ? this.coneOf(def) : 0;
+    // The Auto Sear's full auto is the one bullet gun with a cone (sprig.ts); it grows by a round after this one leaves.
+    const searOn = this.searAuto(def);
+    const cone = def.spread > 0 ? this.coneOf(def) : searOn ? this.searConeFor(def) : 0;
     const note = this.note;
     const lock = def.round ? null : this.smartLock(left);
-    // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent.
+    // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent. The
+    // Auto Sear's round is drawn from its seed in solo and co-op alike (remoteFire.ts draws it again from that seed).
     let random = Math.random;
+    // The AUGER's fragments: drawn from a seed the others are sent, so every screen throws the same cones (solo: Math.random).
+    let spallSeed = 0;
     if (!def.round) {
       note.rays = pellets;
       note.cone = cone;
@@ -2597,14 +2765,23 @@ export class Weapons implements WeaponSystem, Guard {
       if (lock) {
         note.aimed = true;
         this.combat.headOf(lock, note.to);
-      } else if (cone > 0 && this.ctx.coop) {
+      } else if (cone > 0 && (this.ctx.coop || searOn)) {
         note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
         random = this.spreadRng.seed(note.seed);
+      }
+      if (def.spall && this.ctx.coop) {
+        if (note.seed === 0) note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
+        spallSeed = note.seed;
       }
     } else note.alt = grapple || this.altLoaded.has(def.id);
     this.shotFeedback(def, left, two ? 1 + (two.kick - 1) * (barrels - 1) : 1, barrel);
     if (def.slow !== undefined) this.handling.shot();
     if (def.climb && CLIMB_ON && !noClimb) this.climb(def.climb, lerp(1, TUNING.ads.climb, this.aim));
+    if (searOn) {
+      if (CLIMB_ON) this.climb(def.sear!.climb, lerp(1, TUNING.ads.climb, this.aim));
+      this.bloom = bloomShot(this.bloom, def.sear!.cone);
+      this.bloomSince = 0;
+    }
     // By what the row says leaves the barrel, never by which gun it is: a family member picks its own.
     switch (def.round) {
       case 'rocket': this.shootRocket(def); return;
@@ -2616,12 +2793,19 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
+    shot.spallSeed = spallSeed;
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);
     // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
     if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
+    // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), and its barrel clanks home a moment
+    // after the shot.
+    if (def.spall) {
+      augerPush(c.player, this.braced(def));
+      c.audio.play(AUGER.clank.id, AUGER_CLANK);
+    }
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
@@ -2640,7 +2824,10 @@ export class Weapons implements WeaponSystem, Guard {
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
-      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
+      // The Auto Sear's round never leaves its circle on the crosshair: an exact draw inside the cone, not the shotguns' one.
+      const dir = i < planned ? mattock!.dir(i)
+        : cone > 0 ? (searOn ? randomInConeExact(fwd, cone, this.dir, random) : randomInSpread(fwd, cone, def.ellipse, this.dir, random))
+          : fwd;
       if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
@@ -2649,6 +2836,8 @@ export class Weapons implements WeaponSystem, Guard {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
         if (planned > 0) mattock!.after(i, res, def);
+        // The AUGER's crack beside its path is the host's (a guest's round is waved by the host's watcher, watch.ts).
+        if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
     }
   }
@@ -3611,7 +3800,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The row as fitted: an optic changes the zoom.
     const def = this.slots[this.current].def;
     const p = c.player;
-    const busy = this.holstered || this.occupied > 0 || p.alive === false;
+    const busy = this.holstered || this.occupied > 0 || p.alive === false || this.inputLocked();
     const moving = p.dashing === true || p.sliding === true;
     // Riot shield (owner Q6): held down at rest, raised while holding right click behind the narrow armoured viewing slit.
     if (def.shield) {
@@ -3778,10 +3967,12 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** The ONE place F is decided. Order: executions, bayonet, kick. */
   private meleePress(): void {
-    // 1. EXECUTIONS (branch exec-a-core, not merged): a target in focus owns this press.
-    //    if (this.meleeHold?.offer()) { <start the 0.45 s execution hold>; return; }
-    //    Until then the press is simply theirs when they offer (never, on this branch: nothing sets `meleeHold`).
-    if (this.meleeHold?.offer()) return;
+    // 1. An execution target in focus: the press starts a hold instead (executions/hold.ts).
+    if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
+      this.meleeHeldT = 0;
+      this.meleeHold.press?.();
+      return;
+    }
     // 2. The bayonet, when the gun in hand has it fitted.
     if (this.bayonet.fitted) { this.bayonet.press(); return; }
     // 3. Everything else: today's kick.
@@ -3808,6 +3999,27 @@ export class Weapons implements WeaponSystem, Guard {
       this.chargeFull = false;
       this.ctx.viewmodel.setCharge(0);
     }
+  }
+
+  /** One frame of a hold of the melee key on an execution target: a tap stabs/kicks on release, a full hold executes. */
+  private stepMeleeHold(dt: number): void {
+    const { input, hud } = this.ctx;
+    const down = input.isDown('melee');
+    if (down) this.meleeHeldT += dt;
+    // A grenade in the hand ends the hold: it is no time to start one.
+    const outcome = holdStep(this.meleeHeldT, down, !this.cooking && (this.meleeHold?.offer() ?? false));
+    if (outcome === 'hold') {
+      const fill = ringFill(this.meleeHeldT);
+      if (fill > 0) hud.hold?.(fill);
+      return;
+    }
+    this.meleeHeldT = -1;
+    if (outcome === 'execute') {
+      // The ring full on the frame it completes, then the scene.
+      hud.hold?.(1);
+      this.meleeHold?.begin();
+    }
+    else if (outcome === 'kick' && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) this.quickMelee();
   }
 
   private startKick(): void {

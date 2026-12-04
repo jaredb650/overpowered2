@@ -344,3 +344,210 @@ describe('rebinding', () => {
   });
 });
 
+describe('firefox pointer lock and escape ordering', () => {
+  it('caches unadjustedMovement unsupported after NotSupportedError and falls back to plain requestPointerLock', async () => {
+    const { createInput } = await import('./index');
+    const calls: unknown[][] = [];
+    const canvas = new FakeElement() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, {
+      requestPointerLock: (...args: unknown[]) => {
+        calls.push(args);
+        if (args.length > 0) {
+          const err = Object.assign(new Error('The browser failed to lock the pointer.'), { name: 'NotSupportedError' });
+          return Promise.reject(err);
+        }
+        pointer.element = canvas;
+        return Promise.resolve();
+      },
+    });
+    const input = createInput(canvas);
+
+    input.requestLock();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual([[{ unadjustedMovement: true }], []]);
+    expect(input.locked).toBe(true);
+    expect(input.lockFailures).toBe(0);
+
+    // Subsequent lock requests skip the unsupported options bag and run synchronously.
+    input.releaseLock();
+    document.dispatchEvent(new Event('pointerlockchange'));
+    calls.length = 0;
+    input.requestLock();
+    expect(calls).toEqual([[]]);
+    expect(input.locked).toBe(true);
+    input.dispose();
+  });
+
+  it('recovers from synchronous throw and non-Promise pointerlockerror on unadjustedMovement', async () => {
+    const { createInput } = await import('./index');
+    // 1. Synchronous throw on options bag
+    const syncCalls: unknown[][] = [];
+    const syncCanvas = new FakeElement() as unknown as HTMLCanvasElement;
+    Object.assign(syncCanvas, {
+      requestPointerLock: (...args: unknown[]) => {
+        syncCalls.push(args);
+        if (args.length > 0) throw new TypeError('unsupported options');
+        pointer.element = syncCanvas;
+        return undefined;
+      },
+    });
+    const syncInput = createInput(syncCanvas);
+    syncInput.requestLock();
+    expect(syncCalls).toEqual([[{ unadjustedMovement: true }], []]);
+    expect(syncInput.locked).toBe(true);
+    syncInput.dispose();
+
+    // 2. Non-Promise browser (Firefox < 152 / older Safari) firing pointerlockerror
+    pointer.element = null;
+    const legacyCalls: unknown[][] = [];
+    const legacyCanvas = new FakeElement() as unknown as HTMLCanvasElement;
+    Object.assign(legacyCanvas, {
+      requestPointerLock: (...args: unknown[]) => {
+        legacyCalls.push(args);
+        if (args.length === 0) pointer.element = legacyCanvas;
+        return undefined;
+      },
+    });
+    const legacyInput = createInput(legacyCanvas);
+    legacyInput.requestLock();
+    expect(legacyCalls).toEqual([[{ unadjustedMovement: true }]]);
+    document.dispatchEvent(new Event('pointerlockerror'));
+    expect(legacyCalls).toEqual([[{ unadjustedMovement: true }], []]);
+    expect(legacyInput.locked).toBe(true);
+    legacyInput.dispose();
+  });
+
+  it('reports SecurityError/NotAllowedError via lockFailures without retrying plain lock', async () => {
+    const { createInput } = await import('./index');
+    const calls: unknown[][] = [];
+    const canvas = new FakeElement() as unknown as HTMLCanvasElement;
+    Object.assign(canvas, {
+      requestPointerLock: (...args: unknown[]) => {
+        calls.push(args);
+        const err = Object.assign(new Error('User gesture required'), { name: 'SecurityError' });
+        return Promise.reject(err);
+      },
+    });
+    const input = createInput(canvas);
+    input.requestLock();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual([[{ unadjustedMovement: true }]]);
+    expect(input.lockFailures).toBe(1);
+    input.dispose();
+  });
+
+  it('keeps skipNextMove armed across (0, 0) events and filters post-lock warp spikes', async () => {
+    const { input } = await make();
+    input.requestLock();
+    document.dispatchEvent(new Event('pointerlockchange'));
+    // Zero-delta event must not consume the warp guard
+    mouseMove(0, 0);
+    // Actual warp spike is dropped by skipNextMove
+    mouseMove(0, 43);
+    // Double-warp spike within 80ms of lock (> 500px) is also dropped
+    mouseMove(650, -20);
+    // Real mouse look passes through cleanly
+    mouseMove(12, -5);
+    mouseMove(8, 3);
+    expect(input.consumeLook()).toEqual({ x: 20, y: -2 });
+    input.dispose();
+  });
+
+  it('prevents default on mousedown and auxclick while pointer-locked', async () => {
+    const { input } = await make();
+    input.requestLock();
+    document.dispatchEvent(new Event('pointerlockchange'));
+
+    const down = new Event('mousedown', { cancelable: true }) as Event & { button: number };
+    down.button = 1; // middle-click ping
+    window.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(input.pressed('ping')).toBe(true);
+
+    const aux = new Event('auxclick', { cancelable: true }) as Event & { button: number };
+    aux.button = 3; // side button back
+    window.dispatchEvent(aux);
+    expect(aux.defaultPrevented).toBe(true);
+    input.dispose();
+  });
+
+  it('does not treat non-text inputs (like color pickers) as text fields', async () => {
+    const { input } = await make();
+    const colorInput = new FakeElement() as unknown as HTMLInputElement;
+    Object.assign(colorInput, { tagName: 'INPUT', type: 'color', isContentEditable: false });
+    const textInput = new FakeElement() as unknown as HTMLInputElement;
+    Object.assign(textInput, { tagName: 'INPUT', type: 'text', isContentEditable: false });
+
+    const onText = new Event('keydown') as Event & { code: string; repeat: boolean };
+    onText.code = 'Escape';
+    onText.repeat = false;
+    Object.defineProperty(onText, 'target', { value: textInput });
+    window.dispatchEvent(onText);
+    expect(input.pressed('pause')).toBe(false);
+
+    const onColor = new Event('keydown') as Event & { code: string; repeat: boolean };
+    onColor.code = 'Escape';
+    onColor.repeat = false;
+    Object.defineProperty(onColor, 'target', { value: colorInput });
+    window.dispatchEvent(onColor);
+    expect(input.pressed('pause')).toBe(true);
+    input.dispose();
+  });
+
+  it('Firefox Ordering A: keydown(Escape) before pointerlockchange keeps relockFree false', async () => {
+    const { input } = await make();
+    input.requestLock();
+    document.dispatchEvent(new Event('pointerlockchange'));
+    expect(input.locked).toBe(true);
+
+    // Firefox fires keydown('Escape') while still pointer-locked -> Hud.pause() calls releaseLock()
+    key('keydown', 'Escape');
+    expect(input.pressed('pause')).toBe(true);
+    input.releaseLock();
+    input.endFrame();
+
+    // pointerlockchange arrives ~27ms later
+    document.dispatchEvent(new Event('pointerlockchange'));
+    expect(input.locked).toBe(false);
+    expect(input.relockFree).toBe(false);
+    expect(input.pressed('pause')).toBe(false);
+    input.dispose();
+  });
+
+  it('Firefox Ordering B: swallows a trailing keydown(Escape) right after pointerlockchange, but lets the next Escape through', async () => {
+    const { input } = await make();
+    let menuSawEsc = 0;
+    const menuListener = (e: Event) => {
+      if ((e as KeyboardEvent).code === 'Escape') menuSawEsc++;
+    };
+    window.addEventListener('keydown', menuListener);
+
+    input.requestLock();
+    document.dispatchEvent(new Event('pointerlockchange'));
+    // pointerlockchange fires first (before keydown)
+    pointer.element = null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+    expect(input.pressed('pause')).toBe(true);
+    input.endFrame();
+
+    // Trailing keydown('Escape') from the same physical keypress must be swallowed before reaching menu listeners
+    const trailing = new Event('keydown', { cancelable: true }) as Event & { code: string; repeat: boolean };
+    trailing.code = 'Escape';
+    trailing.repeat = false;
+    window.dispatchEvent(trailing);
+    expect(trailing.defaultPrevented).toBe(true);
+    expect(menuSawEsc).toBe(0);
+
+    // The player's next intentional Escape reaches the menu cleanly
+    key('keyup', 'Escape');
+    key('keydown', 'Escape');
+    expect(menuSawEsc).toBe(1);
+
+    window.removeEventListener('keydown', menuListener);
+    input.dispose();
+  });
+});
+
+

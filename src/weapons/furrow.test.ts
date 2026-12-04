@@ -51,7 +51,7 @@ describe('the Furrow row', () => {
   });
 
   it('is on key 4 after the Awl, and its own cache, shop row and Outpost Defense row', () => {
-    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'furrow', 'autocannon']);
+    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'furrow', 'auger', 'autocannon']);
     expect(CACHE_ORDER.filter(id => id === 'furrow')).toHaveLength(1);
     expect(CACHE_ORDER[CACHE_ORDER.length - 1]).toBe('furrow');
     expect(WEAPON_WARES.furrow).toMatchObject({ price: 1100, wave: 3 });

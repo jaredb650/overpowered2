@@ -46,6 +46,7 @@ const HEAVY_SUPPRESSED: ReadonlySet<WeaponId> = new Set<WeaponId>([
   'billhook',
   'gaff',
   'mattock',
+  'auger',
 ]);
 
 /** Suppressor mod IDs keyed by weapon, for resolving suppression from `ctx.weapons.fitted`. */
@@ -56,6 +57,7 @@ const SUPPRESSOR_MOD_BY_WEAPON: Partial<Record<WeaponId, ModId>> = {
   ultramag: 'ultramagCan',
   rivet: 'rivetCan',
   tacker: 'tackerCan',
+  sprig: 'sprigCan',
   shotgun: 'shotgunCan',
 };
 

@@ -11,9 +11,10 @@ import * as THREE from 'three';
 export type PostureName =
   | 'stand' | 'crouch' | 'cover' | 'peek' | 'leanLeft' | 'leanRight' | 'handsUp' | 'kneel' | 'cower' | 'flee' | 'drag' | 'revive' | 'downed'
   | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning' | 'seared' | 'searedKneel'
-  | 'scorched' | 'selfShot';
+  | 'scorched' | 'selfShot' | 'scripted';
 
-interface Shape {
+/** The numbers of a posture: what `Postures.script` takes, so a scripted scene (enemies/outpost/executions) carries its own. */
+export interface PostureShape {
   /** Hips lowered. */
   drop: number;
   /** Hips moved forward, and to the left. */
@@ -39,6 +40,8 @@ interface Shape {
   tremble: number;
   /** 1 leaves the right hand out of `hands`. */
   leftOnly: number;
+  /** 1 leaves the left hand out of `hands`: an arm held straight out by someone else (an execution's arm rip). */
+  rightOnly: number;
   /** Radians the gun's muzzle hangs down from the aim: he has stopped holding it on anything. */
   droop: number;
   /**
@@ -47,10 +50,11 @@ interface Shape {
    */
   claw: number;
 }
+type Shape = PostureShape;
 
 const FLAT: Shape = {
   drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0, droop: 0,
-  claw: 0,
+  claw: 0, rightOnly: 0,
 };
 
 const SHAPES: Record<PostureName, Shape> = {
@@ -96,7 +100,14 @@ const SHAPES: Record<PostureName, Shape> = {
   // A cornered man's end (enemies/outpost/flight.ts `self`): knees soft and shoulders in, the left hand a shaking fist before his
   // belly. The right hand, the pistol in it and his head are the animator's, from the timeline in selfShot.ts.
   selfShot: { ...FLAT, drop: 0.04, bend: 0.16, hands: 1, x: -0.02, y: -0.36, z: 0.3, flare: 0.25, tremble: 1.5, leftOnly: 1 },
+  // Whatever a script last asked for (`Postures.script`): this row is only its name's place in the table.
+  scripted: { ...FLAT },
 };
+
+/** A posture's numbers, for a script that lays its own over one (an execution's victim on his knees starts from `kneel`). */
+export const postureShape = (name: PostureName): Readonly<PostureShape> => SHAPES[name];
+/** Every number a shape has, for code that copies or blends them. */
+export const POSTURE_KEYS: readonly (keyof PostureShape)[] = Object.keys(FLAT) as (keyof PostureShape)[];
 
 const KEYS = Object.keys(FLAT) as (keyof Shape)[];
 /** How close to flat counts as flat. */
@@ -122,6 +133,11 @@ export class Postures {
   private target: Shape = FLAT;
   private readonly now: Shape = { ...FLAT };
   private clock = 0;
+  /** How fast the numbers ease to the target: 9 for every posture in the table; a script's jolt asks for more. */
+  private rate = EASE;
+  /** A scripted shape's own copy, and whether it lies on the floor (`prone`). */
+  private readonly scripted: Shape = { ...FLAT };
+  private scriptProne = false;
   /** Seconds since the posture last changed. */
   private since = 0;
   /** False for anyone just standing, which on the swarm's contract is everyone, so they pay nothing for any of this. */
@@ -129,7 +145,7 @@ export class Postures {
 
   /** Crawl's prone plan fits a man lying on the floor, so `downed` asks for it rather than repeating it. */
   get prone(): boolean {
-    return this.name === 'downed';
+    return this.name === 'downed' || (this.name === 'scripted' && this.scriptProne);
   }
 
   get drop(): number {
@@ -169,12 +185,28 @@ export class Postures {
     if (name !== this.name) this.since = 0;
     this.name = name;
     this.target = SHAPES[name];
+    this.rate = EASE;
+    this.active = true;
+  }
+
+  /**
+   * A shape from a script, eased to at `rate` (9 as every posture; 22 for a jolt). `prone`: he lies on the floor in it. The
+   * numbers are copied, so the caller may reuse its object. Any `set` afterwards ends it.
+   */
+  script(shape: Readonly<PostureShape>, rate = EASE, prone = false): void {
+    Object.assign(this.scripted, shape);
+    if (this.name !== 'scripted') this.since = 0;
+    this.name = 'scripted';
+    this.target = this.scripted;
+    this.rate = rate;
+    this.scriptProne = prone;
     this.active = true;
   }
 
   reset(): void {
     this.since = 0;
     this.name = 'stand';
+    this.rate = EASE;
     this.target = FLAT;
     this.active = false;
     Object.assign(this.now, FLAT);
@@ -184,7 +216,7 @@ export class Postures {
     if (!this.active) return;
     this.clock += dt;
     this.since += dt;
-    const k = 1 - Math.exp(-EASE * dt);
+    const k = 1 - Math.exp(-this.rate * dt);
     const { now, target } = this;
     let left = 0;
     for (let i = 0; i < KEYS.length; i++) {
@@ -216,7 +248,7 @@ export class Postures {
   /** Moves a wrist target, in body space. */
   hand(side: 1 | -1, arm: number, chest: THREE.Quaternion, shoulder: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3): void {
     const n = this.now;
-    if (n.hands < 0.01 || (side < 0 && n.leftOnly > 0.5)) return;
+    if (n.hands < 0.01 || (side < 0 && n.leftOnly > 0.5) || (side > 0 && n.rightOnly > 0.5)) return;
     const shake = Math.sin(this.clock * TREMBLE_RATE + side) * TREMBLE_SIZE * n.tremble;
     const pump = Math.abs(Math.sin(this.clock * PUMP_RATE + (n.claw > 0.01 ? side * 1.3 : 0))) * PUMP_SIZE * n.pump;
     let x = n.x, y = n.y, z = n.z;

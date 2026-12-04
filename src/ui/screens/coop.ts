@@ -83,7 +83,11 @@ function textInput(max: number, type = 'text'): HTMLInputElement {
   input.autocomplete = 'off';
   // Esc leaves the field rather than the page.
   input.addEventListener('keydown', e => {
-    if (e.key === 'Escape') input.blur();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      input.blur();
+    }
   });
   return input;
 }

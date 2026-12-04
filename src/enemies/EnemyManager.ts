@@ -299,6 +299,9 @@ export class EnemyManager implements EnemySystem {
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
     // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
     if (ACTIVE.def.id === 'crucible') return this.preloadTallow();
+    // The Sandbox's Wave Control can send them on any wave it is asked for: they load in the background from the run's start,
+    // and boot does not wait (src/proving/waves; the terminal and every Start ask again, and the library loads each model once).
+    if (ACTIVE.def.id === 'proving_ground') void this.preloadTallow();
   }
 
   /** Loads the Tallow zombies' models (rules.ts TALLOW_IDS). Until one is in, or if it fails, that type wears its stand-in. */
@@ -599,7 +602,8 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < this.alive.length; i++) list.push(this.alive[i]!);
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
-      if (e.alive) this.updateEnemy(e, dt);
+      // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
+      if (e.alive) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;

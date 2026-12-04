@@ -288,7 +288,9 @@ export class WorldLayer {
     const use = ++m.use;
     if (!m.live) this.activeMarkers++;
     const interactKey = this.ctx.input?.labelFor?.('interact') || 'E';
-    const alwaysWorld = isAlwaysVisibleMarker(label, target, tag, interactKey);
+    // The melee key's prompts too: an execution's `Hold [F] to execute` (enemies/outpost/executions).
+    const alwaysWorld = isAlwaysVisibleMarker(label, target, tag, interactKey)
+      || isInteractivePrompt(label, target, this.ctx.input?.labelFor?.('melee') || 'F');
     m.pos.copy(position);
     m.target = target;
     m.color = color ?? '#39e0ff';

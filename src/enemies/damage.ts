@@ -28,6 +28,7 @@ import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
+import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
 import { ENEMIES, REGION_DAMAGE } from './data';
@@ -1245,9 +1246,12 @@ export class DamageModel {
     if (left > 0 || !this.facts) return;
     const char = e.char;
     const bone = d.bone;
-    const cut = joints && bone !== undefined && char.rig.bones[bone]?.region === region && char.strippedLimbs
+    let cut = joints && bone !== undefined && char.rig.bones[bone]?.region === region && char.strippedLimbs
       ? limbCut(char, bone, d, hit, wholePool(e, region), this.w.ctx.time.frame ?? this.w.ctx.time.elapsed)
       : region;
+    // The AUGER's round takes off the part it strikes whole, wherever on the bone it lands: never only strips it
+    // (docs/proposals/auger.md 2.3). Its fragments ('pellet') keep the joint rules.
+    if (cut === 'strip' && isAugerHit(d)) cut = region;
     if (cut === 'strip') {
       if (this.w.ctx.gore.stripLimb?.(char, d)) this.w.ctx.events.emit('enemy:stripped', { enemy: e, damage: d });
     } else if (cut) {
@@ -1724,6 +1728,16 @@ export class DamageModel {
           _v.normalize();
           _v.y = SLUG.throwLift;
           ctx.gore.fling?.(e.char, _v.normalize().multiplyScalar(speed * SLUG.throwMass));
+        }
+      }
+      // The AUGER's round throws what it kills whole down the shot, the same at any range (weapons/auger.ts `augerThrow`): read
+      // off the hit's force, which is on the co-op wire, so every screen throws the same. Its fragments are pellets: no throw.
+      if (isAugerHit(d) && !e.def.machine && !e.isBoss) {
+        _v.set(d.dir.x, 0, d.dir.z);
+        if (_v.lengthSq() > 1e-6) {
+          _v.normalize();
+          _v.y = AUGER.throwLift;
+          ctx.gore.fling?.(e.char, _v.normalize().multiplyScalar(augerThrow(d.force) * AUGER.throwMass));
         }
       }
     }

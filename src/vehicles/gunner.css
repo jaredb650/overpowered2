@@ -109,11 +109,34 @@
 .hud.seated .xh-prompt, .hud.seated .xh-charge { display: none; }
 
 /* A gun on the ground. The body is out in the open, so health stays up (above), and nothing here is a sensor's. */
-.gn.tone-mount .gn-corner, .gn.tone-mount .gn-tags, .gn.tone-mount .gn-time, .gn.tone-mount .gn-read { display: none; }
+.gn.tone-mount .gn-corner, .gn.tone-mount:not([data-mount="aa"]) .gn-tags, .gn.tone-mount .gn-time, .gn.tone-mount .gn-read { display: none; }
+.gn.tone-mount[data-mount="aa"] .gn-tag, .gn.tone-mount[data-mount="aa"] .gn-body { display: none; }
 .gn.tone-mount .gn-spin { top: calc(50% + 5rem); }
 .gn.tone-mount .gn-spin::before, .gn.tone-frame .gn-spin::before { content: 'HEAT'; position: absolute; left: 0; right: 0; bottom: 0.7rem; text-align: center; font-size: 0.95rem; color: var(--gn-dim); }
 .gn.tone-mount.hot .gn-spin::before, .gn.tone-frame.hot .gn-spin::before { content: 'OVERHEAT'; color: var(--blood); }
 .gn.tone-mount.hot .gn-sfill, .gn.tone-frame.hot .gn-sfill { background: var(--blood); }
+
+/* Extended emplacements (mortar range strip, AA green lead ring, GL belt-fed mount). */
+.gn.tone-mount[data-mount="aa"] { --gn: #6ef29e; --gn-dim: rgba(110, 242, 158, 0.62); }
+.gn.tone-mount[data-mount="aa"] .gn-reticle { width: 20rem; height: 20rem; margin: -10rem 0 0 -10rem; }
+.gn.tone-mount[data-mount="aa"] .gn-spin { top: calc(50% + 10.6rem); }
+.gn.tone-mount[data-mount="mortar"] { --gn: #a5e6ff; --gn-dim: rgba(165, 230, 255, 0.65); }
+.gn.tone-mount[data-mount="mortar"] .gn-reticle { width: 20rem; height: 20rem; margin: -10rem 0 0 -10rem; }
+.gn-mortar {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 8.4rem);
+  transform: translateX(-50%);
+  align-items: baseline;
+  gap: 0.7rem;
+  padding: 0.45rem 1.25rem;
+  background: rgba(6, 16, 24, 0.62);
+  border: 0.12rem solid rgba(165, 230, 255, 0.45);
+}
+.gn-mortar-key { font-size: 0.95rem; color: var(--gn-dim); letter-spacing: 0.1em; }
+.gn-mortar-val { font: 2.2rem/1 var(--display); color: #a5e6ff; min-width: 5.4rem; text-align: right; }
+.gn-mortar-sep { color: var(--gn-dim); opacity: 0.6; }
 
 /* The Distraint Frame. The canopy is the frame round the screen, so no corners; a row for each clock, the legs on a strip. */
 .gn.tone-frame { --gn: #ffe4de; --gn-dim: rgba(255, 228, 222, 0.6); }

@@ -18,7 +18,16 @@ export * from './bindings';
 const WHEEL_NOTCH_PIXELS = 100;
 /** Chrome occasionally reports a jump of thousands of pixels when the pointer warps. No hand moves that fast. */
 const MAX_LOOK_PER_EVENT = 1500;
+/** Tighter single-event spike cap right after pointer lock engages, catching double-warps on Firefox/X11/Wayland. */
+const POST_LOCK_WARP_MS = 80;
+const POST_LOCK_MAX_LOOK = 500;
+/** Window for pairing Firefox's keydown('Escape') and pointerlockchange from the same physical Escape press. */
+const ESC_UNLOCK_PAIR_MS = 300;
+/** Short guard against a trailing keydown('Escape') arriving right after pointerlockchange on Firefox. */
+const TRAILING_ESC_GUARD_MS = 120;
 const KEYBOARD_LOCK_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Tab', 'ControlLeft', 'AltLeft', 'Escape'];
+/** Input types that do not accept typed text (e.g. Frame paint color pickers) and must never block Escape or bindings. */
+const NON_TEXT_INPUT_TYPES = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
 
 interface KeyboardLock {
   lock(codes?: string[]): Promise<void>;
@@ -27,7 +36,13 @@ interface KeyboardLock {
 
 function isTextField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+  if (target.isContentEditable) return true;
+  if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  if (target.tagName === 'INPUT') {
+    const type = ((target as HTMLInputElement).type || 'text').toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
 }
 
 let unloadingOnPurpose = false;
@@ -65,22 +80,39 @@ export class Input implements InputSystem {
   private lockIntended = false;
   /** The page let the lock go itself (a shop, the pause key with Escape kept by the keyboard lock), not the player's Esc. */
   private pageReleased = false;
+  /** False once `{ unadjustedMovement: true }` fails as unsupported (Linux Firefox, Firefox < 152, Safari). */
+  private unadjustedSupported = true;
+  private pendingUnadjusted = false;
+  private attemptHasPromise = false;
+  private lockAttemptId = 0;
+  private _lockFailures = 0;
   private skipNextMove = false;
+  private lockedAt = -Infinity;
+  /** Timestamp of a keydown('Escape') received while pointer-locked (Firefox Ordering A: keydown before pointerlockchange). */
+  private escUnlockAt = -Infinity;
+  /** Timestamp of a player/browser lock loss with no prior keydown('Escape') (guards Firefox Ordering B trailing Esc). */
+  private lastPlayerUnlockAt = -Infinity;
   private capture: ((code: string | null) => void) | null = null;
   private listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.rebuildCodeMap();
+    this.listen(window, 'keydown', e => this.onKeyDownCapture(e as KeyboardEvent), { capture: true });
     this.listen(window, 'keydown', e => this.onKeyDown(e as KeyboardEvent));
     this.listen(window, 'keyup', e => this.onKeyUp(e as KeyboardEvent));
     this.listen(document, 'mousemove', e => this.onMouseMove(e as MouseEvent));
     this.listen(window, 'mousedown', e => this.onMouseDown(e as MouseEvent));
     this.listen(window, 'mouseup', e => this.onMouseUp(e as MouseEvent));
+    this.listen(window, 'auxclick', e => { if (this.locked) e.preventDefault(); });
     this.listen(window, 'wheel', e => this.onWheel(e as WheelEvent), { passive: false });
     this.listen(window, 'contextmenu', e => e.preventDefault());
-    this.listen(window, 'blur', () => this.clearPhysical());
+    this.listen(window, 'blur', () => {
+      this.lastPlayerUnlockAt = -Infinity;
+      this.clearPhysical();
+    });
     this.listen(document, 'visibilitychange', () => { if (document.hidden) this.clearPhysical(); });
     this.listen(document, 'pointerlockchange', () => this.onLockChange());
+    this.listen(document, 'pointerlockerror', () => this.onLockError());
     // Ctrl is the slide key and Ctrl+W closes a tab on Windows and Linux. A page cannot cancel that shortcut,
     // but it can ask before leaving, which saves the run. Skip the prompt during intentional in-game map transitions.
     this.listen(window, 'beforeunload', e => { if (this.locked && !unloadingOnPurpose) e.preventDefault(); });
@@ -96,6 +128,11 @@ export class Input implements InputSystem {
    */
   get relockFree(): boolean {
     return !this.locked && (this.pageReleased || !!document.fullscreenElement);
+  }
+
+  /** Increments whenever a pointer lock request is refused by the browser (after any unadjustedMovement fallback). */
+  get lockFailures(): number {
+    return this._lockFailures;
   }
 
   isDown(action: Action): boolean {
@@ -127,19 +164,55 @@ export class Input implements InputSystem {
 
   requestLock(): void {
     this.lockIntended = true;
+    if (this.locked) return;
     this.skipNextMove = true;
-    const canvas = this.canvas;
-    // Raw motion skips OS acceleration. It is not available everywhere, and Safari returns no promise at all.
-    const attempt = canvas.requestPointerLock({ unadjustedMovement: true }) as Promise<void> | undefined;
-    attempt?.catch(() => {
-      const fallback = canvas.requestPointerLock() as Promise<void> | undefined;
-      fallback?.catch(() => { this.lockIntended = false; });
-    });
+    const id = ++this.lockAttemptId;
+    if (this.unadjustedSupported) {
+      this.pendingUnadjusted = true;
+      this.attemptHasPromise = false;
+      try {
+        // Raw motion skips OS acceleration. Unsupported on Linux Firefox / Firefox < 152 / older Safari;
+        // cache failure once so every subsequent lock runs synchronously inside the user gesture.
+        const attempt = this.canvas.requestPointerLock({ unadjustedMovement: true }) as Promise<void> | undefined;
+        if (attempt && typeof attempt.catch === 'function') {
+          this.attemptHasPromise = true;
+          attempt.then(
+            () => {
+              if (id === this.lockAttemptId) {
+                this.pendingUnadjusted = false;
+                this.attemptHasPromise = false;
+              }
+            },
+            err => {
+              if (id !== this.lockAttemptId) return;
+              this.pendingUnadjusted = false;
+              this.attemptHasPromise = false;
+              const name = (err as { name?: string } | null)?.name ?? '';
+              if (name === 'NotSupportedError' || name === 'TypeError' || name === 'NotImplementedError') {
+                this.unadjustedSupported = false;
+                if (this.lockIntended && !this.locked) this.requestPlainLock(id);
+                return;
+              }
+              this.onLockRejected(id);
+            },
+          );
+        }
+      } catch {
+        this.unadjustedSupported = false;
+        this.pendingUnadjusted = false;
+        this.requestPlainLock(id);
+      }
+    } else {
+      this.requestPlainLock(id);
+    }
     if (document.fullscreenElement) this.keyboard()?.lock(KEYBOARD_LOCK_CODES).catch(() => undefined);
   }
 
   releaseLock(): void {
     this.lockIntended = false;
+    this.pendingUnadjusted = false;
+    this.attemptHasPromise = false;
+    this.lockAttemptId++;
     // In the page's own fullscreen Escape stays with the page, so a second Esc can resume the run instead of leaving fullscreen.
     if (!document.fullscreenElement) this.keyboard()?.unlock();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -225,6 +298,48 @@ export class Input implements InputSystem {
     this.listeners.push([target, type, fn, options]);
   }
 
+  private requestPlainLock(id: number): void {
+    this.pendingUnadjusted = false;
+    this.attemptHasPromise = false;
+    try {
+      const fallback = this.canvas.requestPointerLock() as Promise<void> | undefined;
+      if (fallback && typeof fallback.catch === 'function') {
+        this.attemptHasPromise = true;
+        fallback.then(
+          () => {
+            if (id === this.lockAttemptId) this.attemptHasPromise = false;
+          },
+          () => {
+            if (id !== this.lockAttemptId) return;
+            this.attemptHasPromise = false;
+            this.onLockRejected(id);
+          },
+        );
+      }
+    } catch {
+      this.onLockRejected(id);
+    }
+  }
+
+  private onLockRejected(id: number): void {
+    if (id !== this.lockAttemptId || !this.lockIntended || this.locked) return;
+    this.lockIntended = false;
+    this._lockFailures++;
+  }
+
+  private onLockError(): void {
+    // When requestPointerLock returned a Promise, its rejection handler owns fallback vs failure with the exact error name.
+    if (this.attemptHasPromise) return;
+    const id = this.lockAttemptId;
+    if (this.pendingUnadjusted) {
+      this.unadjustedSupported = false;
+      this.pendingUnadjusted = false;
+      if (this.lockIntended && !this.locked) this.requestPlainLock(id);
+      return;
+    }
+    this.onLockRejected(id);
+  }
+
   private keyboard(): KeyboardLock | undefined {
     return (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
   }
@@ -293,6 +408,15 @@ export class Input implements InputSystem {
     if (this.codeActions.has(e.code) && (this.locked || !(e.ctrlKey || e.metaKey))) e.preventDefault();
   }
 
+  private onKeyDownCapture(e: KeyboardEvent): void {
+    if (e.code !== 'Escape' || this.locked) return;
+    if (performance.now() - this.lastPlayerUnlockAt < TRAILING_ESC_GUARD_MS) {
+      this.lastPlayerUnlockAt = -Infinity;
+      e.preventDefault();
+      e.stopImmediatePropagation?.();
+    }
+  }
+
   private onKeyDown(e: KeyboardEvent): void {
     if (e.repeat) {
       this.blockDefault(e);
@@ -303,11 +427,14 @@ export class Input implements InputSystem {
       e.preventDefault();
       return;
     }
+    // Firefox delivers keydown('Escape') before pointerlockchange when Esc exits pointer lock.
+    if (e.code === 'Escape' && this.locked) this.escUnlockAt = performance.now();
     this.blockDefault(e);
     this.codeDown(e.code);
   }
 
   private onKeyUp(e: KeyboardEvent): void {
+    if (e.code === 'Escape') this.lastPlayerUnlockAt = -Infinity;
     this.codeUp(e.code);
     // macOS sends no keyup for anything released while Cmd is down, which would leave those keys stuck.
     if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.clearPhysical();
@@ -316,19 +443,30 @@ export class Input implements InputSystem {
   private onMouseMove(e: MouseEvent): void {
     // Harness scripts dispatch untrusted events without pointer lock. Real motion only counts while locked.
     if (e.isTrusted && !this.locked) return;
+    const dx = e.movementX;
+    const dy = e.movementY;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     if (this.skipNextMove) {
+      // Firefox sometimes sends a (0, 0) mousemove right before the warp jump; keep the guard armed until motion arrives.
+      if (dx === 0 && dy === 0) return;
       this.skipNextMove = false;
       return;
     }
-    if (Math.abs(e.movementX) > MAX_LOOK_PER_EVENT || Math.abs(e.movementY) > MAX_LOOK_PER_EVENT) return;
-    this.lookX += e.movementX;
-    this.lookY += e.movementY;
+    const maxDelta = performance.now() - this.lockedAt < POST_LOCK_WARP_MS ? POST_LOCK_MAX_LOOK : MAX_LOOK_PER_EVENT;
+    if (Math.abs(dx) > maxDelta || Math.abs(dy) > maxDelta) return;
+    this.lookX += dx;
+    this.lookY += dy;
   }
 
   private onMouseDown(e: MouseEvent): void {
     if (isTextField(e.target)) return;
+    // Prevent Firefox middle-click autoscroll (Mouse1 = ping) and side-button Back/Forward while locked.
+    if (this.locked) e.preventDefault();
     const code = `Mouse${e.button}`;
-    if (this.takeCapture(code)) return;
+    if (this.takeCapture(code)) {
+      e.preventDefault();
+      return;
+    }
     this.codeDown(code);
   }
 
@@ -352,18 +490,31 @@ export class Input implements InputSystem {
   private onLockChange(): void {
     if (this.locked) {
       this.pageReleased = false;
+      this.pendingUnadjusted = false;
+      this.attemptHasPromise = false;
+      this.skipNextMove = true;
+      this.lockedAt = performance.now();
+      this.lastPlayerUnlockAt = -Infinity;
       return;
     }
-    // releaseLock clears the intent before it lets go: anything else ending a lock that was wanted is the player, or the browser.
-    this.pageReleased = !this.lockIntended;
+    const now = performance.now();
+    const recentEscUnlock = now - this.escUnlockAt < ESC_UNLOCK_PAIR_MS;
+    // releaseLock clears lockIntended before letting go, EXCEPT on Firefox where keydown('Escape') can reach Hud.pause()
+    // before pointerlockchange arrives. recentEscUnlock ensures that Escape unlock still counts as player-ended.
+    const playerEnded = this.lockIntended || recentEscUnlock;
+    this.pageReleased = !playerEnded;
     this.clearPhysical();
     // Chrome swallows the Esc keydown that ends pointer lock, so losing the lock has to act as the pause key.
     if (this.lockIntended) {
       this.lockIntended = false;
-      const i = this.actionIndex.get('pause')!;
-      this.pressedNow[i] = 1;
-      this.releasedNow[i] = 1;
+      if (!recentEscUnlock) {
+        this.lastPlayerUnlockAt = now;
+        const i = this.actionIndex.get('pause')!;
+        this.pressedNow[i] = 1;
+        this.releasedNow[i] = 1;
+      }
     }
+    if (recentEscUnlock) this.escUnlockAt = -Infinity;
     if (!(this.pageReleased && document.fullscreenElement)) this.keyboard()?.unlock();
   }
 }

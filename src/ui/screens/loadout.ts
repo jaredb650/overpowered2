@@ -105,7 +105,7 @@ export class LoadoutScreen implements Screen {
       this.ctx.audio.play?.('ui_error');
       return;
     }
-    this.hud.resume();
+    this.hud.resume(true);
   }
 
   open(nav: Nav): void {

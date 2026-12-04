@@ -37,7 +37,7 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -94,7 +94,7 @@ const read = () => {
   const remotes = [...ctx.coop.remotes.values()].map(r => ({ slot: r.player.slot, beaming: r.watcher.beaming, giant: r.watcher.giantAt?.toArray().map(n => +n.toFixed(2)) ?? null,
     holding: r.watcher.holding, held: r.watcher.held, lit: r.watcher.lit, pouring: r.watcher.pouring,
     carrying: r.watcher.carrying, carriedUid: r.watcher.carriedUid, drawing: r.watcher.drawing }));
-  return { globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
+  return { hosting: !!ctx.coop.hosting, globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
     projectiles: ctx.combat.projectiles.active.filter(p => p.cosmetic).length, own: ctx.combat.projectiles.active.filter(p => !p.cosmetic).length,
     enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning })) };
 };
@@ -214,10 +214,21 @@ const alike = (s, w, ok, { same = [], ends = [], sounds = [], decals = [], tol =
 /** A hitscan gun: every round, flash and casing, the report, and where each round ended. */
 const gun = (extra = {}) => function (s, w, ok, info) {
   ok(w.drawn.fire === s.sent.fire && s.sent.fire > 0, `every shot arrived (${s.sent.fire} sent, ${w.drawn.fire} drawn)`, { sent: s.sent, drawn: w.drawn });
-  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', 'impact', ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
+  // `noImpact`: a round that stops in the lane's bodies and never meets a wall (the AUGER's Scab rounds) draws no wall impact.
+  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', ...(extra.noImpact ? [] : ['impact']), ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
   if (extra.casing !== false) alike(s, w, ok, { same: ['shellCasing'] });
   extra.more?.(s, w, ok, info);
 };
+/** The AUGER: a gun's checks, the fragment cones drawn on the watcher (none for the Scab, which stops in the first body), the host's crack. */
+const augerCase = (cones = true) => gun({
+  noImpact: !cones,
+  more(s, w, ok) {
+    if (cones) ok(w.watched.spall >= 1, 'a fragment cone is drawn on the watcher', w.watched);
+    else ok(w.watched.spall === 0, 'the Scab round stops in the body: no cone', w.watched);
+    if (w.hosting) ok(w.watched.augerWaves >= s.sent.fire, 'the host waves a guest\'s round', w.watched);
+    else ok(w.watched.augerWaves === 0, 'a guest gives no crack of its own', w.watched);
+  },
+});
 const firstShot = (flash, report) => gun({
   more(s, w, ok, info) {
     ok(s.sent.fire === 1 && info.kitInAtShot > 0, 'exactly one shot fired before the next periodic kit check', info.kitInAtShot);
@@ -417,6 +428,14 @@ const CASES = [
   { id: 'mattock-pound', weapon: 'mattock', mods: ['mattockPound'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-pound-build', weapon: 'mattock', mods: ['mattockLong', 'mattockPound', 'mattockFlechette'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-grease', weapon: 'mattock', mods: ['mattockGrease'], fire: { pump: 850, ms: 1800 }, settle: 1000, shotAt: 120, expect: gun({ casing: false }) },
+  // The AUGER (docs/proposals/auger.md section 4): one round a 0.7 s through two bodies in the lane, a cone of fragments out of
+  // each body it leaves (drawn on every screen from the shooter's seed), and the crack beside its path given by the host (so
+  // only a host watching a guest's round counts it). Its loads: the Tungsten core further through, the Scab rounds stopping.
+  { id: 'auger', weapon: 'auger', dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase() },
+  { id: 'auger-tungsten', weapon: 'auger', mods: ['augerTungsten'], dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase() },
+  { id: 'auger-scab', weapon: 'auger', mods: ['augerScab'], dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase(false) },
+  // Bipod: the shooter stands still, so the faster braced rate; what is drawn is the plain round's.
+  { id: 'auger-bipod', weapon: 'auger', mods: ['augerBipod'], fire: { pump: 600, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun() },
   { id: 'thresher', weapon: 'thresher', fire: { hold: 800 }, settle: 800, shotAt: 400, expect: gun() },
   { id: 'deuce', weapon: 'deuce', set: { mag: 2 }, fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'deuce-both', weapon: 'deuce', set: { mag: 2 }, action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false, same: [] }) },
@@ -620,6 +639,22 @@ const CASES = [
     expect: gun({ sounds: ['tacker_shot', 'bodkin_shot'], same: ['needle'], more(s, w, ok) {
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
+    } }) },
+  // The SPRIG (docs/proposals/sprig.md, section 4): semi, a pull each, straight down the aim with the pistol pop; with the Auto Sear
+  // full auto at 1,200 a minute, every round scattered in the shooter's cone from the seed on the note, its big star and short report.
+  { id: 'sprig', weapon: 'sprig', fire: { pump: 150, ms: 1200 }, settle: 700, shotAt: 150, expect: gun({ sounds: ['sprig_shot'], more(s, w, ok) {
+    ok(n(w.log.flashes, 'pistol') === s.sent.fire && !w.log.flashes.sprigAuto, 'every semi round has the pistol pop on the watcher', w.log.flashes);
+  } }) },
+  { id: 'sprig-sear', weapon: 'sprig', mods: ['sprigSear'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_shot_auto'], more(s, w, ok) {
+      ok(s.sent.fire >= 12, 'full auto: twelve or more rounds in 0.65 s', s.sent);
+      ok(n(w.log.flashes, 'sprigAuto') === s.sent.fire, 'every round has the big star on the watcher', w.log.flashes);
+      const ends = new Set((w.log.points.tracer ?? []).map(p => p.join(',')));
+      ok(ends.size >= Math.min(s.sent.fire, 6), 'the watcher\'s tracers fan out: they do not run down one line', { distinct: ends.size, rounds: s.sent.fire });
+    } }) },
+  { id: 'sprig-sear-can', weapon: 'sprig', mods: ['sprigSear', 'sprigCan'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_suppressed_shot'], more(s, w, ok) {
+      ok(n(w.log.flashes, 'suppressed') === s.sent.fire && !w.log.flashes.sprigAuto, 'through the can, full auto keeps the small suppressed flash', w.log.flashes);
     } }) },
   // The Trommel is heard a round at a time on every screen (weapons/trommelSound.ts): one dry round each, the wet one last.
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,

@@ -82,6 +82,10 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
 - **Bullet weapons have no spread** (owner's design; bullets go where the crosshair is). Never add spread or use it as a balance lever.
 - **Shotguns are the exception: they keep pellet spread** (pump, Thresher, Deuce, any pellet gun). Never zero, flatten or "fix"
   shotgun spread, and never touch a shotgun spread value unless asked. The Thresher's slightly tightened spread stays.
+- **One more exception, by the owner's order (2026-12-04): the SPRIG with its Auto Sear mod, in full auto only.** Its
+  rounds land inside a circle drawn on the crosshair that opens as it fires (`src/weapons/sprig.ts`). Semi mode and the
+  SPRIG without the sear are dead accurate. It is a deliberate meme upgrade: never remove the cone, never tighten it to
+  nothing, and never copy it to another gun or mod.
 - **Endless Humans is not endless: it ends at round 10** (`FINAL_WAVE = 10`, `src/enemies/commander/adaptations.ts`). Every unlock
   there must land by the break after wave 9: `lockWave()` in `src/contracts/shop/data.ts` maps a ware's wave to
   `min(FINAL_WAVE - 1, ceil(wave / 2))` for contract `outpost`. Crucible ("Crucible mode" in UI) is truly endless with slower unlocks.

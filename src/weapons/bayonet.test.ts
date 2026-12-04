@@ -152,13 +152,11 @@ describe('the hook: F on the Furrow with the bayonet', () => {
     const at = src.indexOf('private meleePress(): void {');
     expect(at).toBeGreaterThan(0);
     const body = src.slice(at, src.indexOf('\n  }\n', at));
-    const exec = body.indexOf('// 1. EXECUTIONS (branch exec-a-core, not merged): a target in focus owns this press.');
-    const comment = body.indexOf('//    if (this.meleeHold?.offer()) { <start the 0.45 s execution hold>; return; }');
+    const exec = body.indexOf('if (this.meleeHold && !this.cooking && this.meleeHold.offer())');
     const blade = body.indexOf('if (this.bayonet.fitted) { this.bayonet.press(); return; }');
     const kick = body.indexOf('this.startKick();');
     expect(exec).toBeGreaterThan(0);
-    expect(comment).toBeGreaterThan(exec);
-    expect(blade).toBeGreaterThan(comment);
+    expect(blade).toBeGreaterThan(exec);
     expect(kick).toBeGreaterThan(blade);
     expect(src).toContain('quickMelee(): void {\n    if (this.bayonet.fitted) this.bayonet.stabNow(); else this.startKick();\n  }');
   });

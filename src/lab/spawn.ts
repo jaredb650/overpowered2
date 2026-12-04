@@ -12,6 +12,14 @@ import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
 import type { AiMode } from './settings';
+import type { EmplacementKind } from '../vehicles/emplacement';
+
+let queuedEmplacementKind: EmplacementKind = 'mg';
+
+/** Sets which emplacement kind the next `LabSpawner.emplacement()` call places (resets to `'mg'` after use). */
+export function setNextEmplacementKind(kind: EmplacementKind): void {
+  queuedEmplacementKind = kind;
+}
 
 const REACH = 40;
 /** Where a spawn goes when the crosshair is on open sky. */
@@ -272,17 +280,23 @@ export class LabSpawner {
     tiamat.deploy(_at.clone(), yaw);
   }
 
-  /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
-  emplacement(): void {
+  /** An emplacement on the floor under the crosshair, facing away from the player. Pressed again on an MG, it goes up a level. */
+  emplacement(kind?: EmplacementKind): void {
+    const chosen = kind ?? queuedEmplacementKind;
+    queuedEmplacementKind = 'mg';
     const { player, progression } = this.ctx;
     const guns = (progression as unknown as { callInsManager: CallInManager }).callInsManager.emplacements;
     this.aimPoint(1.2, _at);
-    const near = guns.all.find(e => e.spec.pos.distanceTo(_at) < 1.5);
-    if (near) {
-      near.upgrade(near.levelNumber % 3 + 1);
+    if (chosen === 'mg') {
+      const near = guns.all.find(e => e.kind === 'mg' && e.spec.pos.distanceTo(_at) < 1.5);
+      if (near) {
+        near.upgrade(near.levelNumber % 3 + 1);
+        return;
+      }
+      guns.place({ kind: 'mg', pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z), arc: 1 });
       return;
     }
-    guns.place({ pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z), arc: 1 });
+    guns.place({ kind: chosen, pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z) });
   }
 
   /** A wall segment across the crosshair, its face to the player. Blasts wear it like any on the map. */

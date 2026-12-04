@@ -11,7 +11,9 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
+import type { SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
+import type { ExecHands } from '../weapons/viewmodels/execution';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
@@ -29,7 +31,7 @@ export type WeaponId =
   | 'piledriver' | 'metalstorm'
   // The double-barrel on key 2 and the heavy pistol on key 6 (docs/proposals/weapons-update.md section 8), and the machine
   // pistol with the smart aim beside it (section 14).
-  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker'
+  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker' | 'sprig'
   // The carbine on key 1, between the SMG and the Harrow (docs/proposals/weapons-update.md section 11).
   | 'gimlet' | 'awl'
   // The light machine gun on key 1, after the Harrow: a belt-fed box of 100.
@@ -49,7 +51,10 @@ export type WeaponId =
   | 'mattock'
   // The second bolt-action rifle on key 4, after the Awl: iron sights, five rounds from a strip, a bayonet mod
   // (docs/proposals/furrow-rifle.md).
-  | 'furrow';
+  | 'furrow'
+  // The 20 mm anti-tank rifle on key 4 after the Furrow (docs/proposals/auger.md): a solid shot that throws a cone of fragments
+  // out of every body and wall it leaves.
+  | 'auger';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -105,6 +110,10 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield' | 'tackerShield'
   // Tacker machine pistol mods: 45-rd mag, custom suppressor, compensator, reflex sight, laser module, retracting stock, ammo.
   | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP' | 'tackerNeedle'
+  // SPRIG service pistol mods (docs/proposals/sprig.md): rounds, 33-rd mag, suppressor, compensator, reflex, laser module, the
+  // Auto Sear (full auto in a cone, hold R for semi); the light, akimbo, shield and magwell come from the shared lists.
+  | 'sprigAp' | 'sprigHp' | 'sprigPlusP' | 'sprigMag' | 'sprigCan' | 'sprigComp' | 'sprigDot' | 'sprigLam' | 'sprigSear'
+  | 'sprigLight' | 'sprigAkimbo' | 'sprigShield' | 'sprigMagwell'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
@@ -129,7 +138,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
   | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
   // The Furrow's mods (docs/proposals/furrow-rifle.md section 3): bayonet, trench scope, cut-down, long barrel, rounds.
-  | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP';
+  | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP'
+  // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
+  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank';
 
 export type Team = 'player' | 'enemy';
 
@@ -258,7 +269,28 @@ export interface LoadoutOptions {
   exclusiveMods?: boolean;
 }
 
+/**
+ * A hold of the melee key that is not a kick (enemies/outpost/executions): set by the executions system at init. With no
+ * target in focus `offer` is false and F kicks on the press as always.
+ */
+export interface MeleeHold {
+  /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
+  offer(): boolean;
+  /** The hold completed: take over. */
+  begin(): void;
+  /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
+  press?(): void;
+  /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
+  locked?(): boolean;
+}
+
 export interface WeaponSystem extends GameSystem {
+  /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
+  meleeHold?: MeleeHold | null;
+  /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
+  readonly meleeHeld?: number;
+  /** A grenade is cooking in the hand. Unset on a stand-in weapon system. */
+  readonly grenadeCooking?: boolean;
   /** 0..1 Lance charge or Buzzsaw spin, for the HUD. */
   readonly charge: number;
   /** 0..1 how open the crosshair should sit. */
@@ -306,6 +338,12 @@ export interface WeaponSystem extends GameSystem {
   readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
+  /**
+   * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
+   * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
+   */
+  readonly searCone?: number;
+  readonly searLevel?: number;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
   readonly oicw?: OicwView;
   /** The Rocket Launcher's airburst fuze (rocketAirburst) hold-to-dial range state, for the HUD and optic. */
@@ -473,6 +511,10 @@ export interface ViewmodelRig extends GameSystem {
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
   /** Writes the ejection port in world space. */
   ejectPort(out: THREE.Vector3): THREE.Vector3;
+  /** Executions' two-hand layer (viewmodels/execution.ts). Unset on a stand-in rig, which then plays no scene. */
+  readonly execHands?: ExecHands;
+  /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
+  toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
 }
 
 export interface ShotSpec {
@@ -483,8 +525,15 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
-  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /**
+   * A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts). Noted during the ray and
+   * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
+   */
+  spall?: SpallSpec;
+  /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
+  spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;
@@ -1262,5 +1311,14 @@ declare module './contracts' {
     'stim:inject': Record<string, never>;
     /** The Gun Kata brain chip went (contracts/chips.ts): co-op tells the host to expect a burst (net/world.ts). */
     'chip:kata': Record<string, never>;
+
+    /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
+    'execution:start': { enemy: EnemyInstance; kind: string };
+    /** The scene's one kill: what the reward gave. */
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number };
+    /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
+    'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
+    /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */
+    'execution:abort': { reason: string };
   }
 }
