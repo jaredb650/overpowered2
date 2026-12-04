@@ -357,6 +357,8 @@ export class CoopWorld {
   projectileShot(id: number): void { this.enemyFire.shot(id); }
   /** Guest: the local player sent the copy of enemy grenade `id` back (thrown, kicked, batted): the host lets the real one go. */
   projectileReturned(id: number, how: GrenadeReturn): void { this.enemyFire.returned(id, how); }
+  /** Guest: the local player's returned flash `id` (the host gave it them) went off at `at`: the host bangs it for every screen. */
+  flashReturned(id: number, at: THREE.Vector3): void { this.enemyFire.flashReturned(id, at); }
   /** Host: an enemy's muzzle flash, or a sound at a place, that is not part of an attack guests play themselves. */
   enemyFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void { this.enemyFire.flash(position, dir, kind); }
   enemySound(id: string, position: THREE.Vector3, volume?: number, pitch?: number): void { this.enemyFire.sound(id, position, volume, pitch); }

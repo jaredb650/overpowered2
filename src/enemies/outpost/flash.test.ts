@@ -3,8 +3,9 @@
  * "looking away should reduce the effects of the flash").
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { BACK_TURNED, BLIND_MIN_SECONDS, BLIND_RANGE, BLIND_SECONDS, DAZE_SECONDS, flashSeconds, flashStrength, soldierDaze } from './suppression';
+import { describe, expect, it, vi } from 'vitest';
+import type { AiWorld } from '../aiWorld';
+import { BACK_TURNED, BLIND_MIN_SECONDS, BLIND_RANGE, BLIND_SECONDS, FLASH_FLOOR, Suppression, flashSeconds, flashStrength, soldierDaze } from './suppression';
 import { GLARE_SHUTTERS } from '../../progression/hardware';
 
 describe('flashStrength', () => {
@@ -48,22 +49,81 @@ describe('flashStrength', () => {
   });
 });
 
-describe('soldierDaze: a flash thrown back at his squad does to them what theirs does to the player', () => {
+describe('soldierDaze: the same rules as the player\'s eyes (a flash thrown back at his squad does to them what theirs does to him)', () => {
   const open = (): boolean => true;
   const walled = (): boolean => false;
   const man = (x: number, z: number, yaw: number) => ({ e: { position: new THREE.Vector3(x, 0, z), yaw } });
-  // A soldier faces +z at yaw 0 (enemies/attacks.ts).
+  // A soldier faces +z at yaw 0 (enemies/attacks.ts); his eyes are 1.6 m up.
   const bang = new THREE.Vector3(0, 1.6, 3);
 
-  it('dazes a man facing it for up to DAZE_SECONDS', () => {
-    const s = soldierDaze(man(0, 0, 0), bang, open);
-    expect(s).toBeGreaterThan(DAZE_SECONDS * 0.9);
-    expect(s).toBeLessThanOrEqual(DAZE_SECONDS);
+  it('a man facing it is dazed for the player\'s seconds at the player\'s strength', () => {
+    expect(soldierDaze(man(0, 0, 0), bang, open)).toBeCloseTo(flashSeconds(flashStrength(3, 1)), 5);
+    expect(soldierDaze(man(0, 0, 0), bang, open)).toBeGreaterThan(5);
   });
 
-  it('a man with his back to it is not dazed, nor one behind a wall, nor one out of range', () => {
-    expect(soldierDaze(man(0, 0, Math.PI), bang, open)).toBe(0);
+  it('a man with his back to a bang close by gets a short daze, as the player gets a brief haze', () => {
+    const daze = soldierDaze(man(0, 0, Math.PI), bang, open);
+    expect(daze).toBeGreaterThan(0);
+    expect(daze).toBeLessThan(1);
+    expect(daze).toBeCloseTo(flashSeconds(flashStrength(3, -1)), 5);
+  });
+
+  it('the same floor as the player: where the player only hears it, so does he', () => {
+    // 11.7 m dead ahead is just over the floor; 12.4 m is under it.
+    for (const d of [8, 11.5, 12.4]) {
+      const player = flashStrength(d, 1) >= FLASH_FLOOR;
+      expect(soldierDaze(man(0, 3 - d, 0), bang, open) > 0, `at ${d} m`).toBe(player);
+    }
+  });
+
+  it('a wall or range stops it', () => {
     expect(soldierDaze(man(0, 0, 0), bang, walled)).toBe(0);
     expect(soldierDaze(man(0, -20, 0), bang, open)).toBe(0);
+  });
+});
+
+describe('Suppression.flash: what the player sees', () => {
+  function eyes(scale?: { strength: number; seconds: number }) {
+    const flash = vi.fn();
+    const player = { flashStrengthScale: scale?.strength, flashSecondsScale: scale?.seconds };
+    const ctx = {
+      player,
+      render: { post: { flash, chromatic: vi.fn(), setSuppression: vi.fn() } },
+      camera: { addTrauma: vi.fn(), kick: vi.fn() },
+      audio: { duck: vi.fn(), play: vi.fn() },
+      hud: { dazzle: vi.fn() },
+    };
+    const w = {
+      ctx, now: 0,
+      player: { decoy: false, eye: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) },
+      director: { clearLine: () => true },
+    };
+    return { sup: new Suppression(w as unknown as AiWorld), flash };
+  }
+
+  it('the white is 11 times the square of the strength: full in the face a white-out, behind a faint haze', () => {
+    for (const [at, facing] of [[new THREE.Vector3(0, 1.6, -3), 1], [new THREE.Vector3(0, 1.6, 3), -1]] as const) {
+      const { sup, flash } = eyes();
+      expect(sup.flash(at)).toBe(true);
+      const s = flashStrength(3, facing);
+      expect(sup.last.strength).toBeCloseTo(s, 5);
+      expect(flash.mock.calls[0]![1]).toBeCloseTo(11 * s * s, 5);
+      expect(flash.mock.calls[0]![2]).toBeCloseTo(flashSeconds(s), 5);
+    }
+  });
+
+  it('Glare Shutters on the player scale strength and seconds', () => {
+    const { sup, flash } = eyes(GLARE_SHUTTERS);
+    sup.flash(new THREE.Vector3(0, 1.6, -3));
+    const s = flashStrength(3, 1) * GLARE_SHUTTERS.strength;
+    expect(sup.last.strength).toBeCloseTo(s, 5);
+    expect(sup.last.seconds).toBeCloseTo(flashSeconds(s) * GLARE_SHUTTERS.seconds, 5);
+    expect(flash.mock.calls[0]![1]).toBeCloseTo(11 * s * s, 5);
+  });
+
+  it('a bang under the floor is only heard', () => {
+    const { sup, flash } = eyes();
+    expect(sup.flash(new THREE.Vector3(0, 1.6, -12.6))).toBe(false);
+    expect(flash).not.toHaveBeenCalled();
   });
 });

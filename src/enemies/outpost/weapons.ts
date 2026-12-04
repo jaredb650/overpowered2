@@ -453,6 +453,7 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
   w.ctx.combat.spawnProjectile({
     origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none',
+    thrower: e.uid,
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });

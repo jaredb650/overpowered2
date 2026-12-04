@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { GrenadeReturn } from '../core/gameplay';
+import { isGuest } from '../core/coop';
 
 export interface IncomingGrenade {
   /** World position of the live grenade. */
@@ -103,8 +104,10 @@ export function isFlashSource(source: string): boolean {
 
 /**
  * Tells the game a live enemy grenade was sent back (`grenade:returned`): thrown, kicked, batted with a blade or shot down.
- * Called where it happens alone and on the co-op host (a guest's return reaches the host as `projret` or `projhit`).
+ * Host-only: alone and on the co-op host. A guest's return reaches the host as `projret` or `projhit`; on a guest this does
+ * nothing.
  */
-export function announceReturn(ctx: Pick<Ctx, 'events'>, how: GrenadeReturn, thrower: number, flash: boolean, at: THREE.Vector3): void {
+export function announceReturn(ctx: Pick<Ctx, 'events' | 'coop'>, how: GrenadeReturn, thrower: number, flash: boolean, at: THREE.Vector3): void {
+  if (isGuest(ctx)) return;
   ctx.events.emit('grenade:returned', { how, thrower: thrower > 0 ? thrower : null, kind: flash ? 'flash' : 'frag', pos: at.clone() });
 }

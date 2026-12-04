@@ -51,6 +51,13 @@ export type EnemyFireEvent =
   | { t: 'projhit'; id: number }
   /** Guest: the player sent the copy of enemy grenade `id` back (`how`): the host's real one goes quietly, and is told as returned. */
   | { t: 'projret'; id: number; how: GrenadeReturn }
+  /**
+   * Host to that guest: whether their return of `id` is theirs (`ok` 1: the host's was still live and nobody's, and it is gone
+   * now) or not (0: it went off first, or another player sent it back first). Not theirs, their grenade goes quietly.
+   */
+  | { t: 'projok'; id: number; ok: 0 | 1 }
+  /** Guest: their returned flash `id` (granted) went off at `at`: the host bangs it once, for every screen. */
+  | { t: 'gbang'; id: number; at: Vec }
   /** Host: a flash (`mz`, along `dir`) and/or a sound (`snd`) at `at`, from something that is not an enemy's attack. */
   | { t: 'efx'; at: Vec; dir?: Vec; mz?: string; snd?: string; vol?: number; pitch?: number };
 
@@ -76,7 +83,9 @@ export interface CopyCombat {
 
 export class EnemyFire {
   /** Guest: what has been drawn, for the browser proofs. */
-  readonly seen = { projectiles: 0, rays: 0, flashes: 0, sounds: 0, gone: 0 };
+  readonly seen = { projectiles: 0, rays: 0, flashes: 0, sounds: 0, gone: 0, guestBangs: 0 };
+  /** Host: enemy grenades a guest sent back and was given, by number, until their flash is told (`gbang`). */
+  private readonly granted = new Map<number, string>();
   private depth = 0;
   private shots: WireShot[] | null = null;
   private readonly gathered: WireShot[] = [];
@@ -111,8 +120,22 @@ export class EnemyFire {
       (w.ctx.combat as unknown as { detonateProjectile?(id: number): void }).detonateProjectile?.(value.id);
     });
     w.router.host('projret', (value, from) => {
-      if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how) || w.life(from).down) return;
-      (w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): void }).returnProjectile?.(value.id, value.how);
+      if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how)) return;
+      const ok = !w.life(from).down
+        && (w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): boolean }).returnProjectile?.(value.id, value.how) === true;
+      if (ok) this.grant(value.id, from);
+      this.w.send({ t: 'projok', id: value.id, ok: ok ? 1 : 0 }, from);
+    });
+    w.router.guest('projok', value => {
+      if (!finite(value.id, 1, 0xffffffff)) return;
+      (w.ctx.combat as unknown as { returnVerdict?(id: number, ok: boolean): void }).returnVerdict?.(value.id, value.ok === 1);
+    });
+    w.router.host('gbang', (value, from) => {
+      // Only a flash the host gave this guest, and only once: one grenade, one bang.
+      if (!finite(value.id, 1, 0xffffffff) || !validVec(value.at) || this.granted.get(value.id) !== from) return;
+      this.granted.delete(value.id);
+      this.seen.guestBangs++;
+      w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: 0, returned: true });
     });
     w.router.guest('efx', value => this.fxIn(value));
   }
@@ -236,6 +259,17 @@ export class EnemyFire {
     if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'projret', id, how });
   }
 
+  /** Guest: the local player's returned flash `id`, which the host gave them, went off at `at`. */
+  flashReturned(id: number, at: THREE.Vector3): void {
+    if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'gbang', id, at: pack(at) });
+  }
+
+  /** Host: grenade `id` is guest `from`'s now (`projret` honoured); kept until its flash is told (`gbang`), the newest 32. */
+  private grant(id: number, from: string): void {
+    this.granted.set(id, from);
+    if (this.granted.size > 32) this.granted.delete(this.granted.keys().next().value!);
+  }
+
   /** Host: a muzzle flash that is not part of an attack the guests play themselves. */
   flash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void {
     if (!this.w.hosting || !this.w.ready || this.depth > 0 || !this.spend('efx')) return;
@@ -348,4 +382,4 @@ export class EnemyFire {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', projret: 'fact', efx: 'cosmetic' };
+export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', projret: 'fact', projok: 'fact', gbang: 'fact', efx: 'cosmetic' };

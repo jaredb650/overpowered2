@@ -42,6 +42,8 @@ const MISSILE_SMOKE_STEP = 4.2;
 const PLAYER_RADIUS = 0.45;
 const WHIZZ_RADIUS = 3;
 const GRENADE_RADIUS = 0.11;
+/** Seconds a co-op guest's returned grenade waits for the host's word before it is given up (`returnVerdict`). */
+const RETURN_WAIT = 4;
 /** A shot passing this close to a live grenade or rocket hits it. Generous, because it is a trick shot. */
 const SHOOTABLE_RADIUS = 0.42;
 /** Rockets go off this close to a body, so a skimming hit still reads as a hit. */
@@ -210,6 +212,14 @@ export interface Projectile {
   thrownBack: boolean;
   /** An enemy's grenade: the uid of the man who threw it (ProjectileSpec.thrower), 0 for none. */
   thrower: number;
+  /**
+   * Co-op guest: the host's number for the enemy grenade this one was sent back from (0 for none), and whether the host has
+   * still to say it is this player's (`projok`). Until it does, it flies but cannot go off: one grenade, one blast.
+   */
+  returnedNet: number;
+  awaiting: boolean;
+  /** Seconds left to wait for the host's word; past it the grenade goes quietly. */
+  awaitLeft: number;
   /** Programmed airburst distance in metres (OICW 20 mm smart grenade or Rocket Airburst fuze), 0 when impact-only. */
   airburstDist: number;
   /** Cumulative distance travelled along flight path in metres (used by programmed airburst). */
@@ -252,7 +262,7 @@ function createProjectile(): Projectile {
     budget: makeBudget(), baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
-    initialFuse: 0, thrownBack: false, thrower: 0, airburstDist: 0, traveled: 0,
+    initialFuse: 0, thrownBack: false, thrower: 0, returnedNet: 0, awaiting: false, awaitLeft: 0, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
     tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
@@ -398,6 +408,9 @@ export class Projectiles {
     p.initialFuse = p.fuse;
     p.thrownBack = false;
     p.thrower = spec.thrower ?? 0;
+    p.returnedNet = 0;
+    p.awaiting = false;
+    p.awaitLeft = 0;
     p.homing = spec.homing ?? 0;
     p.trail = spec.trail ?? DEFAULT_TRAIL[kind];
     p.ringClock = p.smokeClock = 0;
@@ -1845,7 +1858,17 @@ export class Projectiles {
   private stepGrenade(p: Projectile, dt: number): void {
     const c = this.ctx;
     p.fuse -= dt;
-    if (p.fuse <= 0) {
+    if (p.awaiting) {
+      // Co-op guest: sent back, and the host has not yet said it is ours. It flies on, held, until it does (`returnVerdict`);
+      // the host's own may have gone off first, and then this one never does.
+      p.life = Math.max(p.life, 1);
+      p.awaitLeft -= dt;
+      if (p.awaitLeft <= 0) {
+        p.live = false;
+        return;
+      }
+      if (p.fuse < 0) p.fuse = 0;
+    } else if (p.fuse <= 0) {
       this.explode(p, undefined);
       p.live = false;
       return;
@@ -1860,7 +1883,7 @@ export class Projectiles {
       const dir = this.dir.copy(p.velocity).divideScalar(speed);
       const len = speed * left;
       const reach = len + GRENADE_RADIUS;
-      if (p.team === 'player') {
+      if (p.team === 'player' && !p.awaiting) {
         const hit = c.enemies.raycast(p.position, dir, len);
         if (hit) {
           // A frag to the face goes off there and then: bouncing off a target feels like a bug.
@@ -2074,12 +2097,18 @@ export class Projectiles {
     if (normal) at.addScaledVector(normal, 0.15);
     // A flashbang's light goes off here and now, wherever it got to: kicked, thrown back, batted or shot down (owner, 2026-12-04:
     // the bang used to be booked at the throw's aim point, so a returned flash still went off at the player's feet).
+    // Host-only: on a co-op guest the only flash that goes off here is one this player sent back, and the host was asked to
+    // bang it for every screen (`flashReturned`, granted only for a return the host said was this player's).
     if (isFlashSource(p.source)) {
-      const bang = this.bang;
-      bang.position.copy(at);
-      bang.by = p.thrower;
-      bang.returned = p.thrownBack;
-      this.ctx.events.emit('flashbang:bang', bang);
+      if (isGuest(this.ctx)) {
+        if (p.returnedNet) this.ctx.coop?.world?.flashReturned(p.returnedNet, at);
+      } else {
+        const bang = this.bang;
+        bang.position.copy(at);
+        bang.by = p.thrower;
+        bang.returned = p.thrownBack;
+        this.ctx.events.emit('flashbang:bang', bang);
+      }
     }
 
     if (p.thermobaric || p.blastKind === 'thermobaric') {
@@ -2322,8 +2351,17 @@ export class Projectiles {
       if (copy >= 0) this.retire(copy);
       return;
     }
-    // An enemy's grenade shot out of the air (here, or a guest's shot the host was asked to honour: `projhit`).
-    if (p.kind === 'grenade' && p.team === 'enemy') announceReturn(this.ctx, 'shot', p.thrower, isFlashSource(p.source), p.position);
+    // A guest's own returned grenade the host has not yet given them: shot, it goes off when the host says so, if it does.
+    if (p.awaiting) {
+      p.fuse = 0;
+      return;
+    }
+    // An enemy's grenade shot out of the air (here, or a guest's shot the host was asked to honour: `projhit`). The player
+    // set it off, so it is a returned one: a flash shot down is no friendly fire (`flashbang:bang` `returned`).
+    if (p.kind === 'grenade' && p.team === 'enemy') {
+      announceReturn(this.ctx, 'shot', p.thrower, isFlashSource(p.source), p.position);
+      p.thrownBack = true;
+    }
     p.team = 'player';
     this.explode(p, undefined);
     p.live = false;
@@ -2337,9 +2375,24 @@ export class Projectiles {
    */
   returnedByGuest(netId: number, how: GrenadeReturn): boolean {
     const p = this.byNetId(netId);
-    if (!p || p.cosmetic || p.kind !== 'grenade' || p.team !== 'enemy') return false;
+    // Gone already (it went off, a shot set it off), or sent back first by another player: not theirs.
+    if (!p || !p.live || p.cosmetic || p.kind !== 'grenade' || p.team !== 'enemy') return false;
     announceReturn(this.ctx, how, p.thrower, isFlashSource(p.source), p.position);
     return this.consumeProjectile(p);
+  }
+
+  /**
+   * Co-op guest: the host's word on this player's return of its grenade `netId` (`projok`). Theirs: it may go off (at once, if
+   * its fuse ran out while it waited). Not theirs (the host's went off first, or another player sent it back first): it goes
+   * quietly, so the one grenade makes the one blast it already made.
+   */
+  returnVerdict(netId: number, ok: boolean): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || !p.awaiting || p.returnedNet !== netId) continue;
+      p.awaiting = false;
+      if (!ok) p.live = false;
+    }
   }
 
   /** Removes a live projectile from flight without detonating it (e.g. TIAMAT catching or blocking an incoming rocket). */
@@ -2651,7 +2704,11 @@ export class Projectiles {
   private convertToPlayerGrenade(p: Projectile, damageMult: number, how: GrenadeReturn): boolean {
     const flash = p.source === 'flashbang';
     if (p.cosmetic && p.netId) {
+      // A co-op guest's copy: the host is asked, and until it answers this one cannot go off (`returnVerdict`).
       this.ctx.coop?.world?.projectileReturned(p.netId, how);
+      p.returnedNet = p.netId;
+      p.awaiting = true;
+      p.awaitLeft = RETURN_WAIT;
       p.netId = 0;
     } else if (p.team === 'enemy') {
       announceReturn(this.ctx, how, p.thrower, flash, p.position);

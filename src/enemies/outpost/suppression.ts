@@ -45,9 +45,6 @@ const BLIND_INTENSITY = 11;
 export const FLASH_FLOOR = 0.03;
 /** Share of the blinding that having your back to it still costs: a brief white-out at most. */
 export const BACK_TURNED = 0.1;
-/** Seconds a soldier stays dazed by a bang at full strength (`injuries.concussedUntil`), and the faintest that dazes at all. */
-export const DAZE_SECONDS = 3;
-export const DAZE_FLOOR = 0.12;
 /** A standing soldier's eyes above his feet, metres. */
 const SOLDIER_EYE = 1.6;
 
@@ -69,8 +66,10 @@ export function flashSeconds(strength: number): number {
 }
 
 /**
- * Seconds a soldier is dazed by a bang at `at` (0 for none), by the player's rules: his head, where he faces (`yaw`), and a wall
- * between (`clearLine`). Thrown back at his squad, a flash does to them what theirs does to the player.
+ * Seconds a soldier is dazed by a bang at `at` (`injuries.concussedUntil`; 0 for none), by exactly the player's rules: the same
+ * strength curve from his head and where he faces (`yaw`), a wall between (`clearLine`), the same floor (`FLASH_FLOOR`) and the
+ * same seconds (`flashSeconds`). His back to a bang close by is a short daze, as the player's is a brief haze. Thrown back at
+ * his squad, a flash does to them what theirs does to the player.
  */
 export function soldierDaze(s: { e: { position: THREE.Vector3; yaw: number } }, at: THREE.Vector3, clearLine: (a: THREE.Vector3, b: THREE.Vector3) => boolean): number {
   _head.copy(s.e.position);
@@ -80,8 +79,8 @@ export function soldierDaze(s: { e: { position: THREE.Vector3; yaw: number } }, 
   _to.subVectors(at, _head);
   const facing = d > 1e-3 ? (Math.sin(s.e.yaw) * _to.x + Math.cos(s.e.yaw) * _to.z) / d : 1;
   const strength = flashStrength(d, facing);
-  if (strength < DAZE_FLOOR || !clearLine(at, _head)) return 0;
-  return DAZE_SECONDS * strength;
+  if (strength < FLASH_FLOOR || !clearLine(at, _head)) return 0;
+  return flashSeconds(strength);
 }
 
 /** What the player wears against a bang: Glare Shutters set these (progression/hardware.ts). 1 is bare eyes. */

@@ -213,8 +213,8 @@ export class Warnings implements WorldModule {
         this.seen.bangs++;
         ctx.audio.play('grenade_explode', { position: timed.position, pitch: 1.6, volume: 0.8 });
         ctx.render.lights.flash(timed.position, 0xffffff, 18, 12, 0.25);
-        this.b.copy(timed.position).y += 0.6;
-        if (this.w.manager.outpost?.suppression.flash(this.b)) this.onBlinded();
+        // Judged at the host's own blast point, as the host judges its own eyes (OutpostSystem.bang): no lift here.
+        if (this.w.manager.outpost?.suppression.flash(timed.position)) this.onBlinded();
       }
     }
   }
