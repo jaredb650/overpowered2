@@ -93,6 +93,8 @@ export interface PanelActions {
   tiamat(): void;
   /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
   optic(): void;
+  /** Spawns an Overtime Flame Trooper at the crosshair. */
+  flameTrooper(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -282,6 +284,7 @@ export class LabPanel {
     }
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
+    this.button(allyRow, 'Flame Trooper', () => this.on.flameTrooper());
     this.button(allyRow, 'Spawn Optic', () => this.on.optic());
     this.button(allyRow, 'Linked Pair', () => this.on.linkedPair());
     this.el.append(driveRow1, driveRow2, allyRow);

@@ -7,6 +7,7 @@ import type { Behaviour } from '../enemies/brain';
 import { ENEMIES } from '../enemies/data';
 import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
+import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTrooper';
 import { VEHICLES } from '../enemies/vehicles';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
@@ -110,6 +111,14 @@ export class LabSpawner {
       if (this.place(id, _p, ai)) placed++;
     }
     return placed;
+  }
+
+  /** Spawns an Overtime Flame Trooper at the crosshair (built on a `trooper` body). */
+  flameTrooper(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    return equipFlameTrooper(e, this.ctx, ai);
   }
 
   /**
