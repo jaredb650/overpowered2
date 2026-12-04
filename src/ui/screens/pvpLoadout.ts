@@ -740,9 +740,11 @@ export class PvpLoadoutScreen {
     const used = (): void => {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation?.();
     };
     if (e.code === 'Escape') {
       used();
+      if (e.repeat) return;
       return this.close();
     }
     if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;

@@ -1047,6 +1047,8 @@ export interface InputSystem extends GameSystem {
   readonly locked: boolean;
   /** The lock can be asked back without a click or a key (input/index.ts). Absent: assume it cannot. */
   readonly relockFree?: boolean;
+  /** Increments whenever a pointer lock request is refused by the browser (after any unadjustedMovement fallback). */
+  readonly lockFailures?: number;
   /** Bots and tests drive the game through these. They bypass pointer lock. */
   simulate(action: Action, down: boolean): void;
   simulateLook(dx: number, dy: number): void;

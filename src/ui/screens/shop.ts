@@ -78,7 +78,7 @@ export class ShopScreen implements Screen {
     const wallet = span('rl-state-k');
     const phase = span('rl-state-v');
     const note = span('set-note');
-    this.close = menuButton('Close', () => this.leave());
+    this.close = menuButton('Close', () => this.leave(true));
     this.close.el.classList.add('mi-small');
     this.body = div('gd-panel sp-panel');
     this.el = div('scr scr-sheet scr-shop',
@@ -93,7 +93,7 @@ export class ShopScreen implements Screen {
     this.note = new Label(note);
     // E is the counter's key, so it shuts the menu too.
     addEventListener('keydown', e => {
-      if (this.hud.screens.name === 'shop' && e.code === 'KeyE' && !e.repeat) this.leave();
+      if (this.hud.screens.name === 'shop' && e.code === 'KeyE' && !e.repeat) this.leave(true);
     });
     this.ctx.events.on('shop:refresh', () => {
       if (this.hud.screens.name !== 'shop') return;
@@ -156,8 +156,8 @@ export class ShopScreen implements Screen {
     this.refresh(this.nav?.index ?? 0);
   }
 
-  private leave(): void {
-    if (!this.hud.resume()) this.note.set('The browser wants a key or a click: press Enter on Close.');
+  private leave(fromGesture = false): void {
+    if (!this.hud.resume(fromGesture)) this.note.set('The browser wants a key or a click: press Enter on Close.');
   }
 
   closed(): void {
@@ -170,7 +170,7 @@ export class ShopScreen implements Screen {
     this.title.set(def.name);
     this.blurb.set(def.blurb);
     this.note.set('');
-    nav.back = () => this.leave();
+    nav.back = () => this.leave(false);
     nav.left = nav.right = null;
     this.refresh(0);
   }
