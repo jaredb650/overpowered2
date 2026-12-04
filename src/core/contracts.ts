@@ -101,6 +101,8 @@ export interface DamageInfo {
   from?: THREE.Vector3;
   /** Co-op: a guest's own number for this hit, 1..65535, wrapping. The host's answer carries it back (net/world/hits.ts). */
   claim?: number;
+  /** True when the round penetrated wall or cover geometry before striking the target. */
+  throughWall?: boolean;
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */

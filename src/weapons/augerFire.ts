@@ -125,6 +125,7 @@ export class Spall {
       this.used += allowed;
       s.damage = spec.damage;
       s.maxDistance = spec.range;
+      s.throughWall = cone.kind === 'wall';
       this.falloff.to = spec.range;
       this.origin.copy(cone.point);
       for (let i = 0; i < spec.count; i++) {

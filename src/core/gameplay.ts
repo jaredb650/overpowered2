@@ -558,6 +558,8 @@ export interface ShotSpec {
    * is a real explosion, and which takes its place while both are set.
    */
   burst?: BurstSpec;
+  /** True when this ray already emerged from the far side of a wall (e.g. wall-exit spall fragments). */
+  throughWall?: boolean;
   /** Damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
 }

@@ -138,6 +138,8 @@ export interface StrikeOptions {
   armour: 'light' | 'medium' | 'heavy' | undefined;
   /** Damage override on bosses (e.g. Autocannon longer barrel, Bodkin tungsten darts). */
   bossDamage: number | undefined;
+  /** True when the round penetrated wall or cover geometry before striking this body. */
+  throughWall: boolean;
 }
 
 interface QueuedBlast {
@@ -207,7 +209,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -328,6 +330,7 @@ export class Combat implements CombatSystem {
     d.from = undefined;
     d.claim = undefined;
     d.ragdollTorque = undefined;
+    d.throughWall = undefined;
     return d;
   }
 
@@ -397,6 +400,7 @@ export class Combat implements CombatSystem {
     o.load = undefined;
     o.armour = undefined;
     o.bossDamage = undefined;
+    o.throughWall = false;
     return o;
   }
 
@@ -429,6 +433,7 @@ export class Combat implements CombatSystem {
     d.vaporize = o.vaporize || undefined;
     d.load = o.load;
     d.armour = o.armour;
+    d.throughWall = o.throughWall || undefined;
     if (o.charge && enemy.armor > 0) {
       d.amount *= o.charge.direct;
       d.pierces = true;
@@ -680,6 +685,7 @@ export class Combat implements CombatSystem {
     // with a real blast of its own (Hellfire Rounds) has that instead.
     const burst = BURST_ON && !spec.blastRadius ? spec.burst : undefined;
     let burstFirst = burst !== undefined;
+    let throughWall = spec.throughWall === true;
 
     for (let segment = 0; segment < MAX_SEGMENTS; segment++) {
       const wall = c.physics.raycast(st.origin, st.dir, left, CG.World);
@@ -743,6 +749,7 @@ export class Combat implements CombatSystem {
         o.load = spec.load;
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
+        o.throughWall = throughWall;
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
@@ -845,6 +852,7 @@ export class Combat implements CombatSystem {
       // A vehicle is not cover to shoot through: its parts take the round and that is the end of it. The per-wall rule
       // is older than that and keeps what it did.
       if (budget.left > 0 && (!vehicle || perWall(budget)) && passWall(c.physics, budget, wall, st.dir, st.exit, st.exitNormal)) {
+        throughWall = true;
         const thickness = st.exit.distanceTo(wall.point);
         if (spec.struck) spec.struck.walls++;
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
