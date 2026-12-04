@@ -10,13 +10,13 @@ const facts = (o: Partial<PickFacts> = {}): PickFacts => ({
 
 describe('which execution (spec section 4)', () => {
   it('a body is offered only when some scene lists it: the floor placeholders list none', () => {
-    const all = (['pistol', 'knife', 'grenade', 'arm', 'floorPistol', 'floorKnife'] as const).map(placeholder);
+    const all = (['pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife'] as const).map(placeholder);
     expect(bodyOffered(all, 'stand')).toBe(true);
     expect(bodyOffered(all, 'kneel')).toBe(true);
     expect(bodyOffered(all, 'floor')).toBe(false);
   });
   it('placeholders weigh 0 once any real scene is allowed', () => {
-    const list = [placeholder('knife'), real('pistol'), placeholder('arm')];
+    const list = [placeholder('knife'), real('pistol'), placeholder('headRip')];
     for (let i = 0; i < 50; i++) expect(pickScene(list, facts(), [], null, i / 50)!.id).toBe('pistol');
   });
   it('a scene\'s own condition rules it out (head whole for the pistol)', () => {
@@ -31,7 +31,7 @@ describe('which execution (spec section 4)', () => {
     expect(pistol / n).toBeCloseTo(0.75, 2);
   });
   it('never the same one three times running, over 1,000 seeded picks', () => {
-    const list = [real('pistol'), real('knife'), real('grenade'), real('arm')];
+    const list = [real('pistol'), real('knife'), real('grenade'), real('headRip')];
     const recent: ExecId[] = [];
     const seq: ExecId[] = [];
     for (let i = 0; i < 1000; i++) {
@@ -43,8 +43,8 @@ describe('which execution (spec section 4)', () => {
     for (let i = 2; i < seq.length; i++) expect(seq[i] === seq[i - 1] && seq[i] === seq[i - 2]).toBe(false);
   });
   it('the lab can force a kind, when it is allowed', () => {
-    const list = [real('pistol'), placeholder('arm')];
-    expect(pickScene(list, facts(), [], 'arm')!.id).toBe('arm');
+    const list = [real('pistol'), placeholder('headRip')];
+    expect(pickScene(list, facts(), [], 'headRip')!.id).toBe('headRip');
     expect(pickScene(list, facts(), [], 'knife')!.id).toBe('pistol');
   });
 });

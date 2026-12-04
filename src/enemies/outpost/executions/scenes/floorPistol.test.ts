@@ -100,23 +100,23 @@ describe('the floorPistol scene: its numbers', () => {
     expect(floorPistol.allowed!({ ...f, headWhole: false })).toBe(false);
   });
 
-  it('never allows or picks arm or grenade for a man on the floor (E6)', () => {
+  it('never allows or picks headRip or grenade for a man on the floor (E6)', () => {
     for (const weapon of ['ultramag', 'crowbar', 'rocket'] as const) {
       const f: PickFacts = { body: 'floor', state: 'floor', headWhole: true, armR: true, armL: true, lane: true, weapon, type: 'trooper' };
       const allowedList = allowedScenes(SCENES, f);
       const allowed = allowedList.map(s => s.id);
       expect(allowed).toContain('floorPistol');
       expect(allowed).toContain('floorKnife');
-      expect(allowed).not.toContain('arm');
+      expect(allowed).not.toContain('headRip');
       expect(allowed).not.toContain('grenade');
-      expect(pickScene(allowedList, f, [], 'arm')?.id).not.toBe('arm');
+      expect(pickScene(allowedList, f, [], 'headRip')?.id).not.toBe('headRip');
       expect(pickScene(allowedList, f, [], 'grenade')?.id).not.toBe('grenade');
       const recent: ('floorPistol' | 'floorKnife')[] = [];
       for (let i = 0; i < 200; i++) {
         const picked = pickScene(allowedList, f, recent);
         expect(picked).not.toBeNull();
         expect(picked!.id === 'floorPistol' || picked!.id === 'floorKnife').toBe(true);
-        expect(picked!.id).not.toBe('arm');
+        expect(picked!.id).not.toBe('headRip');
         expect(picked!.id).not.toBe('grenade');
         recent.push(picked!.id as 'floorPistol' | 'floorKnife');
         if (recent.length > 2) recent.shift();

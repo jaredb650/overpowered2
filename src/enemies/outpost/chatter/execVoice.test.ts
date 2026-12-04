@@ -2,7 +2,7 @@
  * Stage D execution voices (docs/proposals/executions-build.md, section 8.4):
  * victim cut-off lines by state, witness reactions within 14 m / 0.4-1.2 s / 20 s gap replacing manDown & deathSeen,
  * surrendered men keeping prisonerSeen without firing execWitness, kill cut emitting comms:cut within one frame,
- * and deathFlags mapping execute_grenade -> kicked / execute_arm -> blunt.
+ * and deathFlags mapping execute_grenade -> kicked / execute_headRip -> beheaded.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -137,14 +137,14 @@ describe('Stage D victim lines & D6 kill cut', () => {
 });
 
 describe('Stage D witness rules & deathFlags', () => {
-  it('maps execute_grenade as kicked and execute_arm as blunt in deathFlags', () => {
+  it('maps execute_grenade as kicked and execute_headRip as beheaded in deathFlags', () => {
     const g = {} as DeathFacts;
     expect(deathFlags(execKill('execute_grenade', {}), false, g)).toBe(true);
     expect(g.kicked).toBe(true);
 
-    const a = {} as DeathFacts;
-    expect(deathFlags(execKill('execute_arm', {}), false, a)).toBe(true);
-    expect(a.blunt).toBe(true);
+    const h = {} as DeathFacts;
+    expect(deathFlags(execKill('execute_headRip', {}), false, h)).toBe(true);
+    expect(h.beheaded).toBe(true);
   });
 
   it('fires one execWitness line 0.4-1.2 s after kill within 14 m and replaces manDown/deathSeen', () => {
@@ -222,7 +222,7 @@ describe('Stage D witness rules & deathFlags', () => {
     const v3 = f.men[3]!;
     v3.e.position.set(4, 0, 0);
     v3.e.alive = false;
-    expect(witnessLine(f.o, v3, 'arm')).toBe(true);
+    expect(witnessLine(f.o, v3, 'headRip')).toBe(true);
     f.run(2, f.w.now);
     expect(f.heard.filter(l => l.kind === EXEC_WITNESS)).toHaveLength(2);
   });

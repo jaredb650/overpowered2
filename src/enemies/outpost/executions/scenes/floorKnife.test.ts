@@ -115,7 +115,7 @@ describe('the floorKnife scene: its numbers', () => {
     expect(floorKnife.framing.floor?.drop).toBeCloseTo(DROP, 6);
   });
 
-  it('is still allowed on a headless floored man (and arm/grenade are never allowed) (E6)', () => {
+  it('is still allowed on a headless floored man (and headRip/grenade are never allowed) (E6)', () => {
     const f: PickFacts = { body: 'floor', state: 'floor', headWhole: false, armR: true, armL: true, lane: true, weapon: 'smg', type: 'trooper' };
     const allowed = allowedScenes(SCENES, f).map(s => s.id);
     expect(allowed).toEqual(['floorKnife']);
