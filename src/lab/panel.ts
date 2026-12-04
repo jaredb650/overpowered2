@@ -99,6 +99,8 @@ export interface PanelActions {
   moraleOfficer(): void;
   /** Places an Overtime two-man Weapons Team (Gunner + Loader) at the crosshair. */
   weaponsTeam(): void;
+  /** Spawns an Overtime Air Liaison observer at the crosshair. */
+  airLiaison(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -290,6 +292,7 @@ export class LabPanel {
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
     this.button(allyRow, 'Flame Trooper', () => this.on.flameTrooper());
     this.button(allyRow, 'Morale Officer', () => this.on.moraleOfficer());
+    this.button(allyRow, 'Air Liaison', () => this.on.airLiaison());
     this.button(allyRow, 'Spawn Optic', () => this.on.optic());
     this.button(allyRow, 'Linked Pair', () => this.on.linkedPair());
     this.button(allyRow, 'Spawn Weapons Team', () => this.on.weaponsTeam());
