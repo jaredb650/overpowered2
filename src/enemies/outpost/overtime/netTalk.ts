@@ -93,7 +93,11 @@ const ANSWER: Readonly<Partial<Record<OtConcept, OtConcept>>> = {
 interface Job {
   at: number;
   run: () => number;
+  /** A scripted answer refused (his squad was talking) is asked again a second later, this many more times. */
+  tries: number;
 }
+/** How many more times a scripted answer is asked for when a man cannot say it yet. */
+const ANSWER_TRIES = 4;
 
 export class OvertimeNet {
   private now = 0;
@@ -172,7 +176,7 @@ export class OvertimeNet {
       const j = this.jobs[i]!;
       if (this.now < j.at) continue;
       this.jobs.splice(i--, 1);
-      j.run();
+      if (j.run() < 0 && j.tries > 0) this.jobs.push({ at: this.now + 1, run: j.run, tries: j.tries - 1 });
     }
     if (this.now >= this.netAt) {
       this.netAt = Infinity;
@@ -220,9 +224,9 @@ export class OvertimeNet {
         this.later(a.seconds + 0.2, () => {
           const two = this.second?.troop === troop ? this.second.id : null;
           return two === null ? -1 : (this.voice.trooper('otAuthReply2', { id: two }, { [troop]: true })?.seconds ?? -1);
-        });
+        }, ANSWER_TRIES);
         return a.seconds;
-      });
+      }, ANSWER_TRIES);
       return;
     }
     this.troops.delete(id);
@@ -275,7 +279,7 @@ export class OvertimeNet {
       const a = this.voice.trooper('otNetAnswer', { any: true }, flag);
       if (a && n === 5) this.later(a.seconds + STEP, () => this.general('otNetClose', flag));
       return a ? a.seconds : -1;
-    });
+    }, ANSWER_TRIES);
   }
 
   private general(concept: OtConcept, flags: Record<string, boolean>, slots?: Record<string, string>): number {
@@ -293,7 +297,7 @@ export class OvertimeNet {
     if (answer && follow) {
       const where = this.voice.body(said.speaker);
       const next: Who = where ? { near: where, radius: DEAD_RADIUS, not: said.speaker } : { any: true, not: said.speaker };
-      this.later(said.seconds + STEP, () => this.voice.trooper(answer, next, { [follow]: true })?.seconds ?? -1);
+      this.later(said.seconds + STEP, () => this.voice.trooper(answer, next, { [follow]: true })?.seconds ?? -1, ANSWER_TRIES);
     }
     return said.seconds;
   }
@@ -304,8 +308,8 @@ export class OvertimeNet {
     return at ? { near: at, radius: NEAR_RADIUS } : { any: true };
   }
 
-  private later(seconds: number, run: () => number): void {
-    this.jobs.push({ at: this.now + seconds, run });
+  private later(seconds: number, run: () => number, tries = 0): void {
+    this.jobs.push({ at: this.now + seconds, run, tries });
   }
 
   private gap([lo, hi]: readonly [number, number]): number {

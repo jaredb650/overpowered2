@@ -34,7 +34,8 @@ export class OutpostNetVoice implements NetVoice {
     if (isGuest(this.ctx)) return null;
     const s = this.find(who, concept, flags);
     if (!s) return null;
-    const until = this.o.comms.say(concept as CommsKind, s, null, { flags: { ...flags }, ...(slots ? { slots } : {}) });
+    // Now or not at all: a refused line is not queued behind his squad's talk (the net retries its answers itself, netTalk.ts).
+    const until = this.o.comms.say(concept as CommsKind, s, null, { flags: { ...flags }, noQueue: true, ...(slots ? { slots } : {}) });
     if (until < 0) return null;
     const row = RULES[this.o.comms.lastRow] as OtRow | undefined;
     return { speaker: s.e.uid, criteria: row?.criteria ?? {}, follow: row?.follow, seconds: until - this.o.w.now };

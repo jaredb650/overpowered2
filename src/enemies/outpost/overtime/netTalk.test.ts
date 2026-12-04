@@ -80,6 +80,18 @@ describe('the Overtime net', () => {
     expect(heard.length).toBe(0);
   });
 
+  it('asks a troop\'s answer again a second later when its man cannot speak yet (his squad is talking), never more than four times', () => {
+    const { events, heard, run, net } = setup();
+    const voice = (net as unknown as { voice: NetVoice }).voice;
+    const trooper = voice.trooper.bind(voice);
+    let refusals = 2;
+    voice.trooper = (c, w, f, s) => (c === 'otAuthReply' && refusals-- > 0 ? null : trooper(c, w, f, s));
+    events.emit('overtime:troop', { troop: 'optic', id: 1, state: 'arrived' });
+    run(20);
+    expect(heard.map(h => h.concept)).toEqual(['otAuthOrder', 'otAuthReply']);
+    expect(refusals).toBe(-1);
+  });
+
   it('says his order to a squad with its callsign, and the squad answers when it moves', () => {
     const { net, heard } = setup();
     for (const drill of ['flank', 'frag', 'flash', 'cutOff', 'rush', 'baseOfFire'] as const) expect(net.order('Bravo', drill)).toBeGreaterThan(0);
