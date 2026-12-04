@@ -556,7 +556,7 @@ or more steady men (not broken, not lying silent) is within 40 m of the player.
   opening -> ack 60 %; gun down -> hold; medic 60 %, gut and artery 50 %, I'm hit 35 %, panic 50 %, fear 35 % -> hold ("Stay down!
   Just stay down!"), from the leader if he is near; man down 70 % -> deathSeenReply ("Eyes up. Eyes on the fight.", the Veteran
   first, his own row where he has one). Every answer is an existing pool, voiced in all four voices.
-- **Who answers**: within `ANSWER_RANGE` 28 m of the caller (it was any distance): the leader for a steadying answer, else his buddy,
+- **Who answers**: within `ANSWER_RANGE` 28 m of the caller (it was any distance; 40 m since 2026-12-04): the leader for a steadying answer, else his buddy,
   else the nearest, a preferred personality 8 m nearer; nobody of his squad near, a man of another squad beside him.
 - **The answer gets the turn** (`Comms.holdFloor`): while a call's answer (2.5 s, `ANSWER_WAIT`) or a conversation's next line (up to
   `FLOOR_AHEAD` 3 s ahead, plus 0.6 s) is due, the squad's other ordinary lines wait behind it (queued, said after it if still fresh,
@@ -639,7 +639,7 @@ pushed off by a weightier one (55, mostly the wounded man killed before his resc
 speaker cannot say his line (`cannotSay`, 53). The armour sections of The Outpost have few infantry and its ambushes lie silent on
 purpose.
 
-**Exchanges that would need new lines** (proposals; nothing generated): a squadmate's check after "I'm hit!" or "Plate held!"
+**Exchanges that would need new lines** (proposals then; all six written, voiced and wired on 2026-12-04: "Talking to each other 2" below): a squadmate's check after "I'm hit!" or "Plate held!"
 that is not about a helmet ("You good?" -> "Still in it."; the helmet check's rows name the helmet); two scared men answering each
 other in a rout ("Run!" -> "Wait for me!"), since a broken man may give no order; a steadying word a man who is not leading can
 say to a panicking one ("Easy. Breathe. Stay with me."); "Contact!" answered by a man who sees him too ("Got him." / "Eyes on.");
@@ -653,6 +653,176 @@ cannot; nobody beyond `ANSWER_RANGE`, a man of another
 squad beside him does; contact -> where -> the answer from the asker's view; Command's fix acknowledged in another voice), and
 `conversations.test.ts` (the rescue's cover, always when the wounded man cannot answer). `review.test.ts`, `quiet.test.ts` and
 `chatter.test.ts` pass unchanged.
+
+## Talking to each other 2 (2026-12-04)
+
+The owner, on the first fix: "Why don't we generate those missing lines? We have Breeze TTS." So the exchanges a real squad has and
+the game had no lines for were written, voiced in the four voices and wired. And in the probe's transcript a rescuer and the wounded
+man spoke in one voice, which sounds like one man talking to himself: an answer is now never in the voice of the line it answers.
+
+**The rows** (`lines.json` rows 2567 to 2806, 240 rows, 23 new concepts; written by `tools/voice/talk2-rows.py`, which appends and
+refuses to run twice). Every concept has at least three shared rows in every tier and rows of its own for each personality (95 of
+the 240), so one exchange sounds different by who is in it. Tiers keep their words (a steady man never calls the player "it"; a scared
+man never says "tango"). The only blank is `{squad}` (the radioman's callsign: 8 clips a voice); no name, place or clock.
+
+| Concept | Rows | Says it | Class (condition.ts) | Example |
+|---|---|---|---|---|
+| `checkIn` | 16 | a squadmate after "I'm hit!", "Plate held!" (`plate` rows), "It went through!" | callout | "Where'd that round go?" |
+| `checkInReply` | 23 | the man who was hit (`hurt`, `plate` variants) | recover | "Through and through. I can work." |
+| `pressure` | 15 | a squadmate after "Medic!", a gut wound (`gut`), an artery, a lost limb (`limb`) | aid | "Don't push them back in. Just hold." |
+| `pressureReply` | 10 | the bleeding man (a dying man too) | pain | "Why is blood so warm?" |
+| `steady` | 17 | the man beside a panicking or frightened one (not the leader's order) | talk | "Breathe out, then squeeze. Like the range." |
+| `steadyReply` | 8 | the frightened man (broken too) | panic | "Okay. Okay. Just don't leave." |
+| `waitUp` | 8 | another frightened or running man, to a runner | panic | "Wait. Is this a withdrawal or a rout?" |
+| `keepUp` | 7 | the runner | panic | "Then keep up!" |
+| `getBack` | 9 | a steady man (the leader first), to a runner | order | "Running's how you die. Back." |
+| `refuseBack` | 5 | the runner | panic | "Not for this pay!" |
+| `eyesOn` | 12 | a man who sees him too, after "Contact!" | callout | "Visual confirmed." |
+| `dyingReply` | 11 | the man beside a dying man | grief | "I've got you. I'm here." |
+| `dyingLast` | 9 | the dying man, after it | pain (dying) | "I want to go home." |
+| `fixAck` | 8 | the radioman or leader nearest the player, on the net, after Command's fix | callout | "Bravo copies. Moving." |
+| `backUp` | 10 | the man who reloaded, after "Covering." | hands | "Weapon serviceable. Firing." |
+| `spareMag` | 10 | a squadmate after "I'm out!" | hands | "One magazine. Sign for that later." |
+| `magThanks` | 10 | the dry man | talk | "Good throw." |
+| `lostReply` | 11 | a squadmate after "Lost visual." (the Veteran first) | callout | "He comes back. They always come back." |
+| `playerHitReply` | 10 | a squadmate after "Tagged him!" or "He's hurt!" | callout | "Hit noted. Continue." |
+| `welcomeBack` | 8 | a squadmate after "Okay, I'm back." | talk | "Noted. Resume your sector." |
+| `dazedReply` | 8 | a squadmate after a dazed line | aid | "Rung bell. You'll live. Up." |
+| `surrenderSeen` | 8 | a squadmate when a man gives up | talk | "Wait, can we do that?" |
+| `griefAck` | 7 | the man who called "Man down!", after "Eyes up." | grief | "How are you so calm?" |
+
+Speech limits hold as for every row (stage 1): a joke (every Wiseguy row but five said straight: "Ask me after.", "Hands on the hole.
+That's the whole plan.", "Breathe. Bad day. Not your last.", "Hey. No jokes now. I'm here.", "Tell them I was funny.") only while
+Fine; nothing cocky while hurt or dazed; a frightened man's answers are open to a broken man; a dying man's last words only after
+the man beside him answered him.
+
+**The wiring** (`comms.ts`):
+- `CHAIN` holds one answer or a list (`Answers`, `answersOf`). One roll against the list's summed chances picks one, and when nobody
+  can give it (no frightened man near for "Wait for me!") the next is tried, so the call is answered as often as the sum says. New
+  fields: `then` / `thenChance` (the third turn: the man who called replies to the answer, rolled when the answer is chosen, said
+  only once the answer was said, and not when he has spoken since), `flags` (facts for both: `plate`, `gut`, `limb`), `sees` (only
+  a man who sees the player), `scared` (only a frightened man: panicked, broken or running, and a running man still counts).
+- The calls and answers, with chances (`ANSWER_RANGE` and the rest below): reloading -> covering 1 -> backUp 0.35; dry -> spareMag 0.35 -> magThanks 0.6, else covering
+  0.55; flanking -> covering 0.4; hold -> obey 0.4; contact -> eyesOn 0.45 (when "Where?" did not take it); lost -> lostReply 0.45;
+  playerHit -> playerHitReply 0.45, wounded 0.35; medic -> pressure 0.35 -> pressureReply 0.5, else hold 0.25 (leader); hit -> checkIn
+  0.35 -> checkInReply 0.85, else hold 0.12; plateHeld -> checkIn 0.35 (plate) -> checkInReply 0.85; pierced -> checkIn 0.45 ->
+  checkInReply; gut -> pressure 0.4 (gut) -> pressureReply 0.5, else hold 0.15; artery -> pressure 0.45 -> 0.5, else hold 0.1;
+  limbLost -> pressure 0.45 (limb) -> 0.4; downed -> hold 0.35 (leader); dying -> dyingReply 0.6 -> dyingLast 0.5; panic ->
+  waitUp 0.25 (scared) -> keepUp 0.5, else steady 0.3 -> steadyReply 0.6, else hold 0.15 (leader); flee -> waitUp 0.4 (scared) ->
+  keepUp 0.5, else getBack 0.3 (leader) -> refuseBack 0.5; fear -> steady 0.3 -> steadyReply 0.5, else hold 0.1; dazed -> dazedReply
+  0.4; cleared -> welcomeBack 0.45; surrender -> surrenderSeen 0.4; manDown -> deathSeenReply 0.7 -> griefAck 0.35. The rest as before.
+- Command's fix is acknowledged on the radio with the callsign (`fixAck`, `{squad}` = his own squad) instead of the shouted "Copy",
+  by the radioman or leader nearest the player at any distance (`FIX_ANSWER_RANGE`; 55 m answered 3 fixes in 47).
+- `ANSWER_RANGE` 28 -> 40 m (a shout carries; the voices are heard to 65 m): "nobody near to answer" was the commonest reason an
+  answer was not said. "Help me!" (`scream`) -> pressure 0.3 or the leader's hold 0.2; "the leader's down" -> deathSeenReply 0.5.
+- The leader's order that brings a pushback ("Can somebody else go first?") is not also answered "Copy." (one man said both).
+- "Contact!" with "Where?" opened (`Conversations.spotted` now returns true) takes the answer; with everyone near seeing him, a man
+  who sees him says "Eyes on."
+- **A full air** (`BUSY_LINES` 30 in `BUSY_SECONDS` 30 across the map): no new answer is started, without taking a roll. An answer
+  skips the line gap, so in a frantic fight answers would stack on top of the barks; a real fight is this full for about 2 % of its
+  lines (10 in 10 s, the first setting, was 12 % and cut about a hundred answers in eight runs). `witness.test.ts`'s 10-minute stress fight (55 lines a minute at most) passes unchanged with it.
+
+**Never the same voice:**
+- A fixed answer (`answerer`, and the man found when the one chosen cannot) is never in the caller's voice; Command's fix never in
+  Command's (t2), as before; another squad's operator (`listener(o, squad, notVoice)`, NET_CHAIN's "Copy", "Anyone see him?") never in
+  the caller's.
+- Every conversation step (`Conversations.advance`) checks `Convo.prevVoice`, the voice of the line it answers (the last line said in
+  it, or the call that opened it: "Reloading!", the helmet line, "Contact!", the leader's order, revenge): in that voice, another man
+  who can say it answers (a step that may be recast), or the step is left out (`skip ... sameVoice`; an essential one ends the
+  conversation). A man may go on after his own line only after a pause (the sound-off's silence before a dead name).
+- Casting picks other voices to begin with: `mate()` never a man in the voice of the man he answers nor of the third (`not`);
+  `bystander()` for the own-goal and the friendly frag; "Where?" an asker whose answer comes in another voice; "Anyone see him?" a
+  listener in another voice; the sound-off's men each in a voice of their own, none the leader's.
+- **Voices in a squad** (`squad.ts join`): a fresh squad of four already had four voices. A new man joining a squad that had lost
+  men could repeat a voice still in it; he now takes the first voice from the dealt one that nobody in the squad has. A fifth man
+  still shares one, and a man who already has a voice keeps it for life (a merge can put two of one voice together: the rules above
+  keep them from answering each other).
+
+**Before and after** (`tools/scripts/chatter-talk.mjs`, the same seeds per side and mode, each run about 6.5 min, the same seeds;
+`tools/scripts/chatter-talk-table.mjs` redoes the analysis from each run's saved lines, so both sides are counted alike; "before" is
+branch `chatter-talk` c2456763):
+
+Three tuning passes, the same two seeds each (Endless Humans waves 1 to 5; The Outpost's fights from `softskins`). Pass 1: the
+answers as written, `ANSWER_RANGE` 28 m, the full-air brake at 10 lines in 10 s (it cut about a hundred answers in eight runs).
+Pass 2: the brake at 30 in 30 s. Pass 3 (kept): answers carry 40 m, Command's fix answered at any distance, screams and "the
+leader's down" answered, no "Copy" with a pushback.
+
+The Outpost:
+
+| per run: range (mean) | before | pass 1 | pass 2 | pass 3 (kept) |
+|---|---|---|---|---|
+| heard lines in a two-voice exchange, % | 36.2-37.2 (36.7) | 23.1-23.8 (23.5) | 28-28.8 (28.4) | 27.5-32.4 (30) |
+| exchanges a minute | 3.5-4.1 (3.8) | 1.8-3.1 (2.4) | 2.3-3.2 (2.8) | 3-4.1 (3.5) |
+| exchanges a minute of fighting | 9.7-10.5 (10.1) | 6.7-7.4 (7) | 5.1-7.4 (6.2) | 6.9-10.2 (8.5) |
+| seconds of fighting per exchange | 5.7-6.2 (6) | 8.1-9 (8.6) | 8.2-11.9 (10.1) | 5.9-8.7 (7.3) |
+| longest fighting stretch with no exchange, s | 13-28 (20.5) | 18-36 (27) | 21-23 (22) | 9-41 (25) |
+| three-turn exchanges a run | 0-1 (0.5) | 0-2 (1) | 2-4 (3) | 0-3 (1.5) |
+| answers heard in the voice of their call | 1-2 (1.5) | 0-0 (0) | 0-3 (1.5) | 0-0 (0) |
+| lines heard a minute | 19.6-21.8 (20.7) | 15.2-27.8 (21.5) | 19.4-23.2 (21.3) | 21.8-26.9 (24.4) |
+| heard lines that are old one-off barks, % | 58.5-62.8 (60.6) | 59.3-65.3 (62.3) | 57.6-59.5 (58.5) | 57.5-64.5 (61) |
+| fixed answers said a run | 20-23 (21.5) | 10-15 (12.5) | 12-20 (16) | 14-20 (17) |
+
+Endless Humans:
+
+| per run: range (mean) | before | pass 1 | pass 2 | pass 3 (kept) |
+|---|---|---|---|---|
+| heard lines in a two-voice exchange, % | 26.5-38.3 (32.4) | 30.9-39.9 (35.4) | 30.2-35.6 (32.9) | 34.3-44 (39.2) |
+| exchanges a minute | 2.7-4.4 (3.5) | 2.9-4.8 (3.9) | 3.6-4.1 (3.9) | 3.4-5.6 (4.5) |
+| exchanges a minute of fighting | 6.6-9 (7.8) | 5.4-10.7 (8.1) | 9-9.2 (9.1) | 11.7-11.8 (11.7) |
+| seconds of fighting per exchange | 6.7-9.1 (7.9) | 5.6-11.1 (8.4) | 6.5-6.6 (6.6) | 5.1-5.1 (5.1) |
+| longest fighting stretch with no exchange, s | 21-24 (22.5) | 14-19 (16.5) | 15-18 (16.5) | 13-17 (15) |
+| three-turn exchanges a run | 1-4 (2.5) | 4-7 (5.5) | 3-5 (4) | 2-6 (4) |
+| answers heard in the voice of their call | 2-4 (3) | 0-0 (0) | 0-2 (1) | 0-1 (0.5) |
+| lines heard a minute | 21-25.3 (23.2) | 20.7-26.9 (23.8) | 24.3-26.5 (25.4) | 20.5-28 (24.3) |
+| heard lines that are old one-off barks, % | 55.7-60.6 (58.1) | 52.2-53.7 (53) | 63.8-63.9 (63.8) | 54.9-59 (56.9) |
+| fixed answers said a run | 13-16 (14.5) | 9-16 (12.5) | 15-16 (15.5) | 12-24 (18) |
+
+Fights are not repeatable, so a run differs from the next by a lot: the before side's two other seeds (3 and 4) measured 7.5 % and
+27 % in exchanges on The Outpost (its seeds 1 and 2 happened to be the high ones), and four runs of pass 2 gave 32 to 39 % in Endless
+Humans. The lines a minute did not go down: answers are said on top of the barks, about 1 to 3 a minute more. The "same voice" that
+is left in pass 3 is the probe's grouping, not an answer: one man's call tied to another man's answer of the same voice (two "Man
+down!" calls at once). What still keeps answers away, as counted in the runs: nobody near the caller who is in the fight, in another
+voice and able to say it (a broken squad, a lone survivor, a squad spread out: "hold nobody" 55, "deathSeenReply nobody" 20 in four
+runs of pass 2); the chosen man saying something of his own first (`spokeSince`); the rescue's lines pushed off when the wounded man
+is killed first (`pushedOff`, 51). The calls the bot never brings (lost visual, tagged him, dry, through the plate) could not be
+measured.
+
+One minute of Endless Humans, pass 3 (seed 1, `<-` an answer):
+
+```
+4:55.5  t5 wiseguy  #49        20.4 m   [bark] I am hit.
+4:56.9  t5 wiseguy  #49        21.3 m   [bark] Medic! Man down at my position!
+4:59.8  t3 stickler #47        31.1 m   [chain] Keep pressure. Don't look down.  <- answers 0.11s after
+5:03.4  t2 veteran  #50        33.9 m   [bark] We lost the lead. Hold your positions.
+5:06.7  t3 stickler #47        31.6 m   [chain] Note the time. Keep your sector.  <- answers 0.1s after
+5:08.5  t3 stickler #52        34 m     [bark] Hit low. Still breathing.
+5:11.0  t2 veteran  #51        32.7 m   [chain] Don't push them back in. Just hold.  <- answers 0.1s after
+5:13.9  t5 wiseguy  #59        7.9 m    [bark] Gut shot. Gut shot.
+5:22.9  t2 veteran  #62        27.1 m   [bark] One down. Close the gap.
+5:25.3  t5 wiseguy  #61        10.6 m   [chain] Breathe. Don't look. Just breathe.
+5:28.4  t2 veteran  #62        14.4 m   [chain] Yeah. Later.  <- answers 0.12s after
+5:29.8  t2 veteran  #51        3.9 m    [bark] Run! Just run!
+5:34.4  t4 rookie   #53        9.5 m    [chain] Deep breath. Short bursts.  <- answers 2.79s after
+5:40.0  t2 veteran  #62        23.2 m   [convo rescueGo] Going for him. Cover me.
+5:41.6  t3 stickler #52        12.3 m   [bark] Gravel! No, no, Gravel!
+5:42.5  t2 veteran  #62        11.9 m   [convo patientDied] Gravel? ...Gravel. Okay. Okay.
+```
+
+Tests: `chatter/talk2.test.ts` (every answer and third turn has three shared rows in every tier; rows appended, none inserted; no
+line repeats, none over ten words, every one directed, the only blank `{squad}`; jokes only while Fine, nothing cocky hurt or dazed;
+the exchanges: hit -> check -> answer, the plate's own, a rout's two voices, get back -> refused, a panic steadied by the man beside
+him, eyes on, a dying man answered and his last words, pressure, a reload covered and back up; no third turn when the caller spoke
+since; a full air leaves a call unanswered; an only man in the caller's voice does not answer, another voice does before a nearer
+same one; a rescuer and wounded man in one voice: the reply left out, the escort still answers; a man joining a thinned squad gets a
+free voice; a fresh squad of four has four voices). Changed for the new answers: `talk.test.ts` (CHAIN entries are lists; the man
+down's third turn; the leader's "Hold" is now the third choice for a panic, so its test pins the roll at 0.6; Command's fix is
+`fixAck`), `condition.test.ts` (16 tries instead of 8 for the hurt man's plate lines: plateHeld's answer takes a roll from the seeded
+sequence), `review.test.ts` (nine Wiseguy rows said straight, was four). Co-op: `tools/scripts/coop-chatter-talk2.mjs` (in
+`coop-all.mjs`, `--only chatter`): the host's men answer and the guest hears every new-row line, same row, words, man, order and
+clip, and no answer in its call's voice.
+
+Listening file: `tools/out/chatter-talk-2/sampler/` on the dev machine (`sampler.mp3`, 3:16, 22 exchanges in 64 real clips, with
+`index.md`; `tools/voice/talk2-sampler.py` makes it). Nobody has listened to it yet.
 
 ## Not built here
 
