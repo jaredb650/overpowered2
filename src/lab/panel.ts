@@ -89,6 +89,8 @@ export interface PanelActions {
   driveable(id: import('../vehicles/drive').DriveVehicleId): void;
   /** Deploys (or redeploys) the autonomous TIAMAT boss ally at the crosshair on any map. */
   tiamat(): void;
+  /** Spawns an Overtime Flame Trooper at the crosshair. */
+  flameTrooper(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -278,6 +280,7 @@ export class LabPanel {
     }
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
+    this.button(allyRow, 'Flame Trooper', () => this.on.flameTrooper());
     this.el.append(driveRow1, driveRow2, allyRow);
     const clear = el('div', 'lab-row');
     this.button(clear, 'Mounted gun', () => this.on.emplacement());
