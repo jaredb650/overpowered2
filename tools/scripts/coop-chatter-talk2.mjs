@@ -73,7 +73,8 @@ export default async function (host, { sleep, outDir }) {
         const random = Math.random;
         Math.random = () => (kind === 'fix' ? 0.3 : 0.1);
         try {
-          o.comms.say(kind, s);
+          // Said now (`force`), past the line gap and the squad's turn: the call is the proof's, its answer the game's.
+          o.comms.say(kind, s, null, { force: true });
         } finally {
           Math.random = random;
         }
@@ -102,7 +103,13 @@ export default async function (host, { sleep, outDir }) {
     check(said.some(l => l.kind === 'fixAck'), 'Command\'s fix is acknowledged on the net with a callsign', { said });
     check(missing.length === 0, 'The guest gets every new-row line, the same row and words from the same man', { missing });
     check(JSON.stringify(order) === JSON.stringify(guestOrder), 'In the same order', { order, guestOrder });
-    check(heard.every(l => l.clip), 'Every new-row line on the guest has its clip', { noClip: heard.filter(l => !l.clip) });
+    // The clip each line plays (the host's lookup, `voices.ts clipFor`), and the guest's own clip list has it.
+    const clips = said.map(l => l.clip);
+    const guestHas = await guest.evaluate(async list => {
+      const { VOICED } = await import('/src/enemies/outpost/chatter/voices.ts');
+      return list.map(c => !!c && VOICED.clips.has(c));
+    }, clips);
+    check(guestHas.every(Boolean), 'Every new-row line has its clip, on the guest\'s clip list too', { clips, guestHas });
     check(same.length === 0, 'No answer in the voice of the line before it', { same });
     check(out.errors.length === 0, 'No page exceptions', out.errors);
     return out;
