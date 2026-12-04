@@ -3,6 +3,7 @@
  * hover, drop, tank pad and approach to `MARK_RULES`. Used by killhouse-marks.test.ts and office-marks.test.ts, one map a file
  * because the map is chosen by `location.search` at import time.
  */
+import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CG, type Ctx } from '../../core/contracts';
@@ -28,6 +29,7 @@ export async function buildMarkWorld(map: string): Promise<MarkWorld> {
   (game.ctx as Ctx).world = world;
   await world.build();
   (physics as unknown as { flushQueries(): void }).flushQueries();
+  if ((await import('../nav')).LINK_WALK !== LINK_WALK) throw new Error('nav.ts renumbered its link kinds');
   return { world, physics };
 }
 
@@ -65,25 +67,40 @@ export function ring(x: number, z: number, r: number, n = 8): [number, number][]
   return out;
 }
 
-/** Points over a whole disc: the centre and rings every 0.5 m out to `r`, about one point every 0.5 m round each. */
-export function disc(x: number, z: number, r: number): [number, number][] {
+/** Points over a whole disc: the centre and rings every `step` out to `r` (the rim always), about `step` apart round each. */
+export function disc(x: number, z: number, r: number, step = 0.5): [number, number][] {
   const out: [number, number][] = [[x, z]];
-  for (let rr = 0.5; rr < r + 1e-6; rr += 0.5) out.push(...ring(x, z, rr, Math.max(8, Math.ceil((2 * Math.PI * rr) / 0.5))).slice(1));
-  if (out.length && Math.abs((r / 0.5) % 1) > 1e-6) out.push(...ring(x, z, r, Math.ceil((2 * Math.PI * r) / 0.5)).slice(1));
+  for (let rr = step; rr < r - 1e-6; rr += step) out.push(...ring(x, z, rr, Math.max(8, Math.ceil((2 * Math.PI * rr) / step))).slice(1));
+  out.push(...ring(x, z, r, Math.max(8, Math.ceil((2 * Math.PI * r) / step))).slice(1));
   return out;
 }
 
-/** World points across a pad's footprint, every 0.5 m, edges included. Local +Z is the pad's length (a camera's yaw). */
+/** World points across a pad's footprint, every `step`, edges included. Local +Z is the pad's length (a camera's yaw). */
 export function padGrid(p: { x: number; z: number; yaw: number }, w: number, l: number, step = 0.5): [number, number][] {
   const out: [number, number][] = [];
   const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
   for (let a = -w / 2; a <= w / 2 + 1e-6; a += step) {
-    for (let b = -l / 2; b <= l / 2 + 1e-6; b += step) {
-      // Yaw turns local (a, b) the way the camera turns: forward (0, -1) becomes (-sin, -cos).
-      out.push([p.x + a * c + b * s, p.z - a * s + b * c]);
-    }
+    for (let b = -l / 2; b <= l / 2 + 1e-6; b += step) out.push([p.x + a * c + b * s, p.z - a * s + b * c]);
   }
   return out;
+}
+
+/** Physics' collision word, (membership << 16) | filter. Not imported: Physics loads the dev flags, which read the stubbed URL. */
+const groups = (membership: number, filter: number): number => ((membership & 0xffff) << 16) | (filter & 0xffff);
+/** nav.ts's LINK_WALK; buildMarkWorld checks it still is. */
+const LINK_WALK = 0;
+/** The query word for `mask`, as Physics builds it: with `Air` in it the invisible containment is not met. */
+const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : 0xffff, mask);
+/** Solids start this far above a mark's floor, so the floor itself is never "in the way". A 0.25 m block still reaches it. */
+const LIFT = 0.2;
+
+/** The nav's own arrays, read for the walking-route check (fields are private in TypeScript only). */
+interface NavArrays {
+  nodeCount: number;
+  px: Float32Array; py: Float32Array; pz: Float32Array;
+  blocked: Uint8Array;
+  linkStart: Int32Array; linkTo: Int32Array; linkKind: Uint8Array;
+  locate(p: THREE.Vector3, ring?: number): number;
 }
 
 export class MarkChecks {
@@ -91,10 +108,23 @@ export class MarkChecks {
 
   private get nav() { return this.w.world.navGraph; }
 
-  /** Sky above (x, y, z) clear to the ceiling. */
+  /**
+   * The first solid overlapping a vertical cylinder of radius `r` from `y0` up to the ceiling (or a box, with `box`), or null.
+   * One exact shape test against every collider, so nothing of any size inside it is missed between samples.
+   */
+  solidIn(x: number, z: number, y0: number, r: number, mask: number = CG.World, box?: { w: number; l: number; yaw: number; top: number }): RAPIER.Collider | null {
+    const top = box ? y0 + box.top : this.marks.ceiling;
+    const half = (top - y0) / 2;
+    const shape = box ? new RAPIER.Cuboid(box.w / 2, half, box.l / 2) : new RAPIER.Cylinder(half, r);
+    const yaw = box?.yaw ?? 0;
+    const rot = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+    const world = (this.w.physics as unknown as { world: RAPIER.World }).world;
+    return world.intersectionWithShape({ x, y: y0 + half, z }, rot, shape, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, queryGroups(mask));
+  }
+
+  /** Sky above (x, y, z) clear to the ceiling, as a thin column. */
   skyOpen(x: number, y: number, z: number, mask: number = CG.World): boolean {
-    const from = y + 0.2;
-    return this.w.physics.raycast(V(x, from, z), UP, this.marks.ceiling - from, mask) === null;
+    return this.solidIn(x, z, y + LIFT, 0.05, mask) === null;
   }
 
   /** The floor's height under (x, z), searching down from `y + 1`, or null with none within 2 m. */
@@ -112,10 +142,77 @@ export class MarkChecks {
     return out;
   }
 
-  route(from: THREE.Vector3, to: THREE.Vector3): number {
-    this.nav.setTarget(to);
-    this.nav.settle();
-    return this.nav.pathDistance(from);
+  private get arrays(): NavArrays { return this.nav as unknown as NavArrays; }
+
+  /** The nav node at a point, or -1. */
+  nodeAt(p: THREE.Vector3): number { return this.arrays.locate(V(p.x, p.y + 0.1, p.z), 1); }
+
+  /**
+   * Metres of the shortest walk from node `a` to node `b`: walk links only (no drops, jumps or jump pads), never through a
+   * blocked node, worked out fresh each call (the flow field's cached distances play no part). Infinity when there is none.
+   * `cut(from, to)` refuses single links, for the test that proves a cut-off mark is reported.
+   */
+  walkRoute(a: number, b: number, cut?: (from: number, to: number) => boolean): number {
+    const n = this.arrays;
+    if (a < 0 || b < 0) return Infinity;
+    const dist = new Float64Array(n.nodeCount).fill(Infinity);
+    const heap: number[] = []; // pairs flattened: [d, node, d, node, ...] kept as a binary heap on d
+    const push = (d: number, v: number) => {
+      heap.push(d, v);
+      let i = heap.length / 2 - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p * 2]! <= heap[i * 2]!) break;
+        [heap[p * 2], heap[i * 2]] = [heap[i * 2]!, heap[p * 2]!];
+        [heap[p * 2 + 1], heap[i * 2 + 1]] = [heap[i * 2 + 1]!, heap[p * 2 + 1]!];
+        i = p;
+      }
+    };
+    const pop = (): [number, number] => {
+      const top: [number, number] = [heap[0]!, heap[1]!];
+      const lv = heap.pop()!, ld = heap.pop()!;
+      if (heap.length) {
+        heap[0] = ld; heap[1] = lv;
+        let i = 0;
+        const m = heap.length / 2;
+        for (;;) {
+          const l = i * 2 + 1, r = l + 1;
+          let s = i;
+          if (l < m && heap[l * 2]! < heap[s * 2]!) s = l;
+          if (r < m && heap[r * 2]! < heap[s * 2]!) s = r;
+          if (s === i) break;
+          [heap[s * 2], heap[i * 2]] = [heap[i * 2]!, heap[s * 2]!];
+          [heap[s * 2 + 1], heap[i * 2 + 1]] = [heap[i * 2 + 1]!, heap[s * 2 + 1]!];
+          i = s;
+        }
+      }
+      return top;
+    };
+    dist[a] = 0;
+    push(0, a);
+    while (heap.length) {
+      const [d, u] = pop();
+      if (d > dist[u]!) continue;
+      if (u === b) return d;
+      for (let l = n.linkStart[u]!; l < n.linkStart[u + 1]!; l++) {
+        if (n.linkKind[l] !== LINK_WALK) continue;
+        const v = n.linkTo[l]!;
+        if (n.blocked[v]) continue;
+        if (cut?.(u, v)) continue;
+        const nd = d + Math.hypot(n.px[v]! - n.px[u]!, n.py[v]! - n.py[u]!, n.pz[v]! - n.pz[u]!);
+        if (nd < dist[v]!) { dist[v] = nd; push(nd, v); }
+      }
+    }
+    return Infinity;
+  }
+
+  /** Nodes within `r` metres of a point on its floor: a mark's patch of nav, for the cut test. */
+  nodesNear(m: MarkPoint, r: number): Set<number> {
+    const n = this.arrays, out = new Set<number>();
+    for (let i = 0; i < n.nodeCount; i++) {
+      if (Math.abs(n.py[i]! - m.y) < 0.6 && Math.hypot(n.px[i]! - m.x, n.pz[i]! - m.z) <= r) out.add(i);
+    }
+    return out;
   }
 
   /** Least distance across the ground from any player start. */
@@ -123,24 +220,37 @@ export class MarkChecks {
     return Math.min(...this.w.world.playerSpawns.map(s => Math.hypot(s.position.x - m.x, s.position.z - m.z)));
   }
 
-  /** What is wrong with the sky over a mark; empty when nothing is. */
+  private where(c: RAPIER.Collider): string {
+    const t = c.translation();
+    return `${t.x.toFixed(1)},${t.y.toFixed(1)},${t.z.toFixed(1)}`;
+  }
+
+  /**
+   * What is wrong with the sky over a mark; empty when nothing is. The mark's whole circle (a pad's whole footprint) is one
+   * solid shape from just above its floor to the ceiling, and a hover point's 6 m rotor disc another from rotor height up.
+   */
   skyFaults(m: Mark): string[] {
     const bad: string[] = [];
-    const pts = m.kind === 'pad' ? padGrid(m as unknown as { x: number; z: number; yaw: number }, MARK_RULES.padBox.w, MARK_RULES.padBox.l) : disc(m.x, m.z, m.reach);
-    for (const [x, z] of pts) if (!this.skyOpen(x, m.y, z)) bad.push(`${m.kind} ${m.id}: roofed at ${x.toFixed(1)},${z.toFixed(1)}`);
+    const y0 = m.y + LIFT;
+    const p = m as unknown as { yaw: number };
+    const hit = m.kind === 'pad'
+      ? this.solidIn(m.x, m.z, y0, 0, CG.World, { w: MARK_RULES.padBox.w, l: MARK_RULES.padBox.l, yaw: p.yaw, top: this.marks.ceiling - y0 })
+      : this.solidIn(m.x, m.z, y0, m.reach);
+    if (hit) bad.push(`${m.kind} ${m.id}: something over it, the collider at ${this.where(hit)}`);
     if (m.kind === 'hover') {
       const h = (this.marks.hover.find(h => h.id === m.id))!.hover;
       if (h < HOVER_MIN) bad.push(`hover ${m.id}: ${h} m is lower than ${HOVER_MIN}`);
       if (m.y + h > this.marks.ceiling - HOVER_HEADROOM) bad.push(`hover ${m.id}: ${m.y + h} m leaves no headroom under ${this.marks.ceiling}`);
-      for (const [x, z] of ring(m.x, m.z, ROTOR)) if (!this.skyOpen(x, m.y + h - 2.2, z, SKY_MASK)) bad.push(`hover ${m.id}: rotor clips at ${x.toFixed(1)},${z.toFixed(1)}`);
+      const rotor = this.solidIn(m.x, m.z, m.y + h - 2.2, ROTOR, SKY_MASK);
+      if (rotor) bad.push(`hover ${m.id}: the rotor disc meets the collider at ${this.where(rotor)}`);
     }
     return bad;
   }
 
-  /** What is wrong with the ground under a mark: where men land, there must be floor at the mark's height. */
+  /** What is wrong with the ground under a mark: where men land, there must be floor at the mark's height, every 0.25 m. */
   floorFaults(m: Mark): string[] {
     const bad: string[] = [];
-    const pts = m.kind === 'pad' ? padGrid(m as unknown as { x: number; z: number; yaw: number }, MARK_RULES.padBox.w, MARK_RULES.padBox.l, 1) : disc(m.x, m.z, m.reach);
+    const pts = m.kind === 'pad' ? padGrid(m as unknown as { x: number; z: number; yaw: number }, MARK_RULES.padBox.w, MARK_RULES.padBox.l, 0.25) : disc(m.x, m.z, m.reach, 0.25);
     for (const [x, z] of pts) {
       const f = this.floorUnder(x, m.y, z);
       if (f === null || Math.abs(f - m.y) > 0.15) bad.push(`${m.kind} ${m.id}: floor at ${x.toFixed(1)},${z.toFixed(1)} is ${f === null ? 'missing' : f.toFixed(2)}, not ${m.y}`);
@@ -148,21 +258,11 @@ export class MarkChecks {
     return bad;
   }
 
-  /** A pad's 6 x 11 x 4 m box: nothing inside it. Rays up from the floor every 0.5 m, then along it at three heights. */
+  /** A pad's 6 x 11 x 4 m box: one exact shape test, so nothing inside it is missed. */
   padBoxFaults(p: OvertimeMarks['pads'][number]): string[] {
     const { w, l, h } = MARK_RULES.padBox;
-    const bad: string[] = [];
-    for (const [x, z] of padGrid(p, w, l)) {
-      if (this.w.physics.raycast(V(x, p.y + 0.05, z), UP, h, CG.World)) bad.push(`pad ${p.id}: something at ${x.toFixed(1)},${z.toFixed(1)} under ${h} m`);
-    }
-    const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
-    for (let a = -w / 2; a <= w / 2 + 1e-6; a += 0.5) {
-      for (const y of [0.3, h / 2, h - 0.1]) {
-        const ox = p.x + a * c - (l / 2) * s, oz = p.z - a * s - (l / 2) * c;
-        if (this.w.physics.raycast(V(ox, p.y + y, oz), V(s, 0, c), l, CG.World)) bad.push(`pad ${p.id}: something along the box at ${a}, ${y} m`);
-      }
-    }
-    return bad;
+    const hit = this.solidIn(p.x, p.z, p.y + LIFT, 0, CG.World, { w, l, yaw: p.yaw, top: h - LIFT });
+    return hit ? [`pad ${p.id}: the collider at ${this.where(hit)} is inside its box`] : [];
   }
 
   /** An approach's line through `through` at its altitude, across the map: clear of everything, containment aside. */
@@ -212,6 +312,18 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
       for (const p of marks.pads) expect(p.label.length, p.id).toBeGreaterThan(0);
     });
 
+    it('counts only distinct places: no two marks of one kind within 2 m of each other', () => {
+      const bad: string[] = [];
+      for (const [kind, list] of [['hover', marks.hover], ['drop', marks.drop], ['pad', marks.pads], ['Frame pad', marks.mechPads]] as const) {
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+          const a = list[i]!, b = list[j]!;
+          const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+          if (d < 2) bad.push(`${kind} ${a.id} and ${b.id} are ${d.toFixed(2)} m apart`);
+        }
+      }
+      expect(bad).toEqual([]);
+    });
+
     it('has open sky to the ceiling over every mark, its rope spread, drop circle, pad, Frame circle and rotor', () => {
       expect(allMarks(marks).flatMap(m => checks.skyFaults(m))).toEqual([]);
     });
@@ -222,16 +334,18 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
       expect(bad).toEqual([]);
     });
 
-    it('gives every mark a walking route to the rest of the map and back, so nobody is stranded', () => {
-      const hub = w.world.def.navHub;
+    it('gives every mark a walking route to the rest of the map and back (walk links only, worked out fresh), so nobody is stranded', () => {
+      const hub = checks.nodeAt(w.world.def.navHub);
+      expect(hub).toBeGreaterThanOrEqual(0);
       const far = 400;
       const bad: string[] = [];
       for (const m of allMarks(marks)) {
         const at = checks.navNear(m);
-        if (!at) { bad.push(`${m.kind} ${m.id}: off the nav`); continue; }
-        const out = checks.route(at, hub), back = checks.route(hub, at);
+        const node = at ? checks.nodeAt(at) : -1;
+        if (node < 0) { bad.push(`${m.kind} ${m.id}: off the nav`); continue; }
+        const out = checks.walkRoute(node, hub), back = checks.walkRoute(hub, node);
         if (!(out < far)) bad.push(`${m.kind} ${m.id}: cannot walk to the hub (${out})`);
-        if (!(back < far)) bad.push(`${m.kind} ${m.id}: the hub cannot walk to it (${back})`);
+        if (!(back < far)) bad.push(`${m.kind} ${m.id}: cannot be walked to from the hub (${back})`);
       }
       expect(bad).toEqual([]);
     });
@@ -272,6 +386,51 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
         if (f === null || Math.abs(f - m.y) > 0.15) bad.push(`${m.kind} ${m.id}: y ${m.y} but floor ${f}`);
       }
       expect(bad).toEqual([]);
+    });
+
+    it('proves the clearance checks: a 0.3 m block in a pad\'s box, a Frame circle, a drop circle, a rope spread, a rotor disc or high in the sky fails', () => {
+      const phys = w.physics as unknown as { world: RAPIER.World; flushQueries(): void };
+      const pad = marks.pads[0]!, mech = marks.mechPads[0]!, drop = marks.drop[0]!, hov = marks.hover[0]!;
+      const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
+      // Off any sample grid: odd fractions of a metre and odd angles. `round(m, r, ang, dy)` is r out from a mark at ang, dy up.
+      const round = (m: MarkPoint, r: number, ang: number, dy: number): readonly [number, number, number] =>
+        [m.x + Math.cos(ang) * r, m.y + dy, m.z + Math.sin(ang) * r];
+      const cases: { name: string; p: readonly [number, number, number]; faults: () => string[] }[] = [
+        { name: 'pad box', p: [pad.x + 1.37 * c + 2.61 * s, pad.y + 0.15, pad.z - 1.37 * s + 2.61 * c], faults: () => checks.padBoxFaults(pad) },
+        { name: 'pad sky', p: [pad.x - 2.13 * c - 4.07 * s, pad.y + 12.3, pad.z + 2.13 * s - 4.07 * c], faults: () => checks.skyFaults({ ...pad, kind: 'pad', reach: 0 }) },
+        { name: 'Frame circle', p: round(mech, mech.radius - 0.2, 0.41, 0.15), faults: () => checks.skyFaults({ ...mech, kind: 'mech', reach: mech.radius }) },
+        { name: 'Frame sky', p: round(mech, 1.37, 5.3, 15.7), faults: () => checks.skyFaults({ ...mech, kind: 'mech', reach: mech.radius }) },
+        { name: 'drop circle', p: round(drop, drop.radius * 0.9, 2.2, 0.15), faults: () => checks.skyFaults({ ...drop, kind: 'drop', reach: drop.radius }) },
+        { name: 'rope spread', p: round(hov, 1.53, 0.66, 0.15), faults: () => checks.skyFaults({ ...hov, kind: 'hover', reach: ROPE_SPREAD }) },
+        { name: 'rotor disc', p: round(hov, ROTOR - 0.4, 1.1, hov.hover - 1), faults: () => checks.skyFaults({ ...hov, kind: 'hover', reach: ROPE_SPREAD }) },
+      ];
+      const missed: string[] = [];
+      for (const k of cases) {
+        const [x, y, z] = k.p;
+        expect(k.faults(), `${k.name} is clean before the block`).toEqual([]);
+        const block = w.physics.addStaticBox(V(x, y, z), V(0.15, 0.15, 0.15), null, 'concrete');
+        phys.flushQueries();
+        if (k.faults().length === 0) missed.push(`${k.name}: a 0.3 m block at ${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)} was not seen`);
+        phys.world.removeCollider(block, false);
+        phys.flushQueries();
+        expect(k.faults(), `${k.name} is clean again`).toEqual([]);
+      }
+      expect(missed).toEqual([]);
+    });
+
+    it('proves the route check: a mark whose walk links in and out are cut is reported stranded', () => {
+      const hub = checks.nodeAt(w.world.def.navHub);
+      for (const m of [marks.mechPads[0]!, marks.drop[0]!]) {
+        const node = checks.nodeAt(checks.navNear(m)!);
+        expect(checks.walkRoute(node, hub)).toBeLessThan(400);
+        expect(checks.walkRoute(hub, node)).toBeLessThan(400);
+        const patch = checks.nodesNear(m, ('radius' in m ? m.radius : 3) + 1);
+        expect(patch.has(node)).toBe(true);
+        const cutIn = (u: number, v: number) => !patch.has(u) && patch.has(v);
+        const cutOut = (u: number, v: number) => patch.has(u) && !patch.has(v);
+        expect(checks.walkRoute(hub, node, cutIn), `${m.id}: cut its way in`).toBe(Infinity);
+        expect(checks.walkRoute(node, hub, cutOut), `${m.id}: cut its way out`).toBe(Infinity);
+      }
     });
 
     extra?.(() => ({ w, marks, checks }));

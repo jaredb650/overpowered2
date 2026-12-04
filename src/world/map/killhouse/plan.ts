@@ -249,9 +249,9 @@ const KH_DROP: DropMark[] = [
   { id: 'room1', level: 'ground', x: -23.5, y: 0, z: -19.5, radius: 2.5 },
   { id: 'room3', level: 'ground', x: 18.5, y: 0, z: -23, radius: 2.2 },
   { id: 'room5', level: 'ground', x: 18.5, y: 0, z: 23, radius: 2.2 },
-  { id: 'room7', level: 'ground', x: -23.5, y: 0, z: 19, radius: 2.5 },
+  { id: 'room7', level: 'ground', x: -23, y: 0, z: 19, radius: 2.2 },
   { id: 'room2', level: 'ground', x: -10, y: 0, z: -21, radius: 3.5 },
-  { id: 'room6', level: 'ground', x: 10.5, y: 0, z: 22.5, radius: 3 },
+  { id: 'room6', level: 'ground', x: 10.5, y: 0, z: 22.6, radius: 2.5 },
   ...[1, 3].map((i): DropMark => {
     const [x, z] = yardAt(i, 6.5);
     return { id: `yard-${SIDE[i]}`, level: 'ground', x, y: 0, z, radius: 3 };

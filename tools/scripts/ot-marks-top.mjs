@@ -60,6 +60,34 @@ export default async function (page, { sleep, shot }) {
       g.fillStyle = col; g.fillText(t, x, y);
     };
     const m = info.marks;
+    // Mark labels are queued and placed last, each in the first spot round its mark that stays on screen and clear of the
+    // legend and of every label already placed.
+    const queue = [];
+    const tag = (t, ax, ay, r, col) => queue.push({ t, ax, ay, r, col });
+    const lx = 16, ly = 16, lw = 300, lh = 168 + 18 * m.approaches.length;
+    const taken = [{ x0: lx, y0: ly, x1: lx + lw, y1: ly + lh }];
+    const overlap = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    const placeAll = () => {
+      g.font = '600 12px ui-monospace,monospace';
+      for (const q of queue) {
+        const w = g.measureText(q.t).width, H = 14;
+        let best = null, bestCost = Infinity;
+        for (const gap of [4, 18, 34, 52]) {
+          for (const [dx, dy] of [[1, 0], [1, -1], [1, 1], [-1, 0], [-1, -1], [-1, 1], [0, 1], [0, -1]]) {
+            const x = dx > 0 ? q.ax + q.r + gap : dx < 0 ? q.ax - q.r - gap - w : q.ax - w / 2;
+            const yb = dy > 0 ? q.ay + q.r + gap + H - 3 : dy < 0 ? q.ay - q.r - gap : q.ay + 4;
+            const box = { x0: x - 2, y0: yb - H + 1, x1: x + w + 2, y1: yb + 4 };
+            const off = box.x0 < 2 || box.y0 < 2 || box.x1 > innerWidth - 2 || box.y1 > innerHeight - 2;
+            const cost = (off ? 1e6 : 0) + taken.reduce((c, t) => c + overlap(box, t), 0) + gap;
+            if (cost < bestCost) { bestCost = cost; best = { x, yb, box }; }
+            if (!off && cost === gap) break;
+          }
+          if (bestCost === gap) break;
+        }
+        taken.push(best.box);
+        label(q.t, best.x, best.yb, q.col);
+      }
+    };
     // Player starts and the 15 m ring.
     for (const [x, y, z] of info.starts) {
       const [sx, sy] = P(x, y, z), k = mpp(x, y, z);
@@ -67,7 +95,7 @@ export default async function (page, { sleep, shot }) {
       g.beginPath(); g.arc(sx, sy, 15 * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
       g.fillStyle = '#fff'; g.beginPath(); g.arc(sx, sy, 4, 0, Math.PI * 2); g.fill();
     }
-    label('START (15 m ring)', P(...info.starts[0])[0] + 8, P(...info.starts[0])[1] - 8, '#fff');
+    tag('START (15 m ring)', P(...info.starts[0])[0], P(...info.starts[0])[1], 6, '#fff');
     for (const p of m.pads) {
       const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
       const at = (a, b) => P(p.x + a * c - b * s, p.y, p.z - a * s - b * c);
@@ -77,19 +105,19 @@ export default async function (page, { sleep, shot }) {
       const [ax, ay] = at(0, 0), [bx, by] = at(0, 7.5);
       g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
       g.beginPath(); g.arc(bx, by, 3.5, 0, Math.PI * 2); g.fillStyle = '#ff4a4a'; g.fill();
-      label(`PAD ${p.id} (${p.label})`, pts[1][0] + 6, pts[1][1], '#ff8080');
+      tag(`PAD ${p.id} (${p.label})`, ax, ay, 5.5 * mpp(p.x, p.y, p.z), '#ff8080');
     }
     for (const f of m.mechPads) {
       const [sx, sy] = P(f.x, f.y, f.z), k = mpp(f.x, f.y, f.z);
       g.strokeStyle = '#ff50e0'; g.lineWidth = 2; g.setLineDash([10, 5]);
       g.beginPath(); g.arc(sx, sy, f.radius * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-      label(`F ${f.id}`, sx - f.radius * k, sy + f.radius * k + 13, '#ff9cf0');
+      tag(`F ${f.id}`, sx, sy, f.radius * k, '#ff9cf0');
     }
     for (const d of m.drop) {
       const [sx, sy] = P(d.x, d.y, d.z), k = mpp(d.x, d.y, d.z);
       g.fillStyle = 'rgba(255,160,40,0.3)'; g.strokeStyle = '#ffa028'; g.lineWidth = 2.5;
       g.beginPath(); g.arc(sx, sy, d.radius * k, 0, Math.PI * 2); g.fill(); g.stroke();
-      label(`D ${d.id}${d.level === 'ground' ? '' : ' [' + d.level + ']'}`, sx + d.radius * k + 4, sy + 4, '#ffc070');
+      tag(`D ${d.id}${d.level === 'ground' ? '' : ' [' + d.level + ']'}`, sx, sy, d.radius * k, '#ffc070');
     }
     for (const hv of m.hover) {
       const [sx, sy] = P(hv.x, hv.y, hv.z), k = mpp(hv.x, hv.y, hv.z);
@@ -97,10 +125,9 @@ export default async function (page, { sleep, shot }) {
       g.beginPath(); g.arc(sx, sy, 2 * k, 0, Math.PI * 2); g.stroke();
       g.setLineDash([3, 4]); g.beginPath(); g.arc(sx, sy, 6 * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
       g.beginPath(); g.moveTo(sx - 5, sy); g.lineTo(sx + 5, sy); g.moveTo(sx, sy - 5); g.lineTo(sx, sy + 5); g.stroke();
-      label(`H ${hv.id} +${hv.hover}m${hv.level === 'ground' ? '' : ' [' + hv.level + ']'}`, sx + 6 * k + 4, sy - 4, '#80f0ff');
+      tag(`H ${hv.id} +${hv.hover}m${hv.level === 'ground' ? '' : ' [' + hv.level + ']'}`, sx, sy, 2 * k, '#80f0ff');
     }
     // Legend with the approach headings.
-    const lx = 16, ly = 16, lw = 300, lh = 168 + 18 * m.approaches.length;
     g.fillStyle = 'rgba(8,12,20,0.82)'; g.fillRect(lx, ly, lw, lh);
     label(`${m.map.toUpperCase()} - Overtime marks (north up, ceiling ${m.ceiling} m)`, lx + 10, ly + 20, '#fff');
     label(`cyan: hover x${m.hover.length} (rope 2 m, rotor 6 m dashed)`, lx + 10, ly + 42, '#80f0ff');
@@ -118,6 +145,7 @@ export default async function (page, { sleep, shot }) {
       g.beginPath(); g.moveTo(ox - dx * 30, oy - dz * 30); g.lineTo(ox + dx * 30, oy + dz * 30); g.stroke();
       g.beginPath(); g.arc(ox + dx * 30, oy + dz * 30, 3.5, 0, Math.PI * 2); g.fillStyle = '#a8ff70'; g.fill();
     });
+    placeAll();
   }, info);
   await sleep(300);
   await shot('marks');
