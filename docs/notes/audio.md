@@ -539,6 +539,46 @@ clipper, loudest 50 ms RMS heard): `awl50` -6.5 dB, `awl50` + `awlCan` -8.8 dB (
 plain Awl -11.8 dB, `awlCan` -13.7 dB, the bolt cues alone -21.4 to -22.3 dB, a whole reload's loudest 50 ms -19.9 to -20.5 dB.
 The bare .50 lifts the limiter (+2.9 dBFS into it; the heard peak is -0.8).
 
+**High end and "a touch louder" (2026-12-03, owner: "are you EQing my sounds? the Awl has less high end than I designed").**
+Nothing EQs a player's own shot. It plays on a 2D voice (no position, so no distance low-pass), into `sfxIn`, then the shared
+low-health low-pass (wide open at 20 kHz unless health is low), the room reverb send, the master limiter (threshold -4 dB, ratio 20,
+1 ms attack) and the soft clipper. Measured in the browser (band energy of one shot, each tap against its own 0–1 kHz band, dry
+voices against what is heard), the whole chain moves no band above 1 kHz by more than 1.2 dB, for all four Awl shots; the room
+return is darker but sits 5–15 dB under the dry shot. What the chain does do is level: the limiter took 7.4–8 dB off the bare .50
+at 0.47 (2.9 dB off the plain Awl, 4.1 dB off the suppressed .50), so its crack is held down with everything else for that moment.
+Our render did cost top end: band energy against the owner's two originals (each band relative to 0–1 kHz, same cut and fades)
+
+| File | 1–4k | 4–8k | 8–12k | 12–16k | 16–18k | 18–22k |
+|---|---|---|---|---|---|---|
+| bare .50, mono 160 kbit/s (as shipped) | -0.1 | -0.1 | -0.3 | -0.3 | -1.4 | -1.4 |
+| suppressed .50, mono 160 kbit/s (as shipped) | -1.8 | -2.4 | -3.0 | -2.1 | -2.1 | -1.4 |
+| either, stereo 320 kbit/s (now) | 0.0 | 0.0 | 0.0 | 0.1 | 0.2 | 0.3 |
+
+The suppressed take is wide (left/right correlation 0.86 against 0.99 for the bare one), so the mono mix cancelled 2–3 dB of its
+highs. Both .50 files are now stereo 44.1 kHz 320 kbit/s MP3s (a 2D voice plays stereo as it is; other players hear them through a
+3D voice, which folds them to mono as it does every sound), same 48 ms lead-in cut, 1 ms fade-in, 2.0–2.6 s fade-out, 2.64 s, -1.4 dB
+so each channel peaks at -1.1 / -1.0 dBFS with nothing clipped. Measured loudness (loudest channel): bare 0.314, suppressed 0.271.
+Levels: `awl50_shot` 0.56 on `gunHeavy` (effective 0.448 on the meter, +1.5 dB on the 0.376 before), `awl50_suppressed_shot` 0.6 on
+`gun`. The suppressed level was set by ear-side measurement, not the meter: in stereo its highs no longer cancel, and the meter's
+presence lift reads 0.271 against 0.209 for the mono file of about the same body, so 0.48 (the meter's +1.5 dB) played it about
+0.5 dB quieter than before. Browser probe, one analyser per output channel, three shots each, live build (80bfdac4) against this:
+
+| Fit | Into the limiter, loudest 50 ms / 400 ms | Heard (after limiter and clipper), 50 ms / 400 ms |
+|---|---|---|
+| `awl50` | -3.5 / -5.5 dB, peak +5.3 -> -2.2 / -4.2 dB, peak +6.8 | -6.2 / -8.0 -> -6.1 / -7.9 dB |
+| `awl50` + `awlCan` | -7.8 / -11.2 dB, peak +1.6 -> -5.9 / -9.3 dB, peak +3.7 | -8.8 / -11.3 -> -9.1 / -10.9 dB |
+| plain Awl (unchanged) | -11.4 / -16.7 dB | -11.9 / -15.8 dB |
+| `awlCan` (unchanged) | -15.4 / -22.1 dB | -13.9 / -20.3 dB |
+| Awl bolt open / close alone | | -22.2 / -21.4 dB (50 ms) |
+
+So the bare .50 is at the ceiling: the master limiter (threshold -4 dB, ratio 20) already took 7.4–8 dB off it and now takes
+8.6–8.8 dB, and the +1.3 dB into it comes out as +0.1 dB. The suppressed one is the same: +1.9 dB in, -0.3 / +0.4 dB out. Making
+either one sound louder needs more headroom in the master limiter (every sound) or a denser file (compressing or EQing the
+owner's recording, the owner's call); level alone cannot do it.
+The plain Awl's `awl_shot.mp3` (2026-11-16) has a brick-wall cut at about 16.5 kHz from that day's 160 kbit/s mono encode (16–17 kHz
+-34 dB, 17–18 kHz -93 dB of the whole); `awl_suppressed_shot.mp3` cuts at about 18.5 kHz. The owner's originals (`scoutShot.mp3`,
+`scoutSuppressedShot.mp3`) are not on this machine, so those two are unchanged until they are supplied again.
+
 **The Autoraffica's shot** (2026-11-16, the owner's `newAutoRafficaShot.mp3`, weapons-update plan section 14; the older
 `autoRafficaShotSuppressed.mp3` is not used). `autoraffica_shot` is every round of the machine pistol, which is always suppressed. It
 was a 1 s stereo WAV at 40 kHz inside an `.mp3` name with no lead-in to cut (a click from the first sample, the report at 45 to

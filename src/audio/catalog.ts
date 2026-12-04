@@ -776,12 +776,14 @@ const gunShots: SoundDef[] = [
   // the room; through its can ~3.6 dB under.
   shot('awl_shot', 'guns/awl_shot.mp3', 'gun', 0.38, 0.24, { send: 0.26 }),
   shot('awl_suppressed_shot', 'guns/awl_suppressed_shot.mp3', 'gun', 0.25, 0.461, { send: 0.08 }),
-  // The .50 Cal Awl bare (the owner's, re-recorded 2026-12-03): anti-materiel .50 BMG report, the loudest small arm: 0.47 on the
-  // gunHeavy ladder, over the Ultramag's hyper shot (0.46) and the Sabot (0.44), under the howitzer (0.48). Loudness 0.299 measured.
-  shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.47, 0.299, { send: 0.36, duck: [0.22, 0.35] }),
-  // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump, 0.40 on the gun mix,
-  // 3.6 dB under the bare .50 as played and 4 dB over awl_suppressed_shot. Loudness 0.209 measured.
-  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.40, 0.209, { send: 0.1 }),
+  // The .50 Cal Awl bare (the owner's, re-recorded 2026-12-03): anti-materiel .50 BMG report, the loudest small arm: 0.56 on the
+  // gunHeavy ladder (owner: "a touch louder"; it already drives the master limiter 8-9 dB, so the heard gain is small), over the Ultramag hyper shot (0.46) and the Sabot (0.44). Both .50 files are kept in
+  // stereo at 320 kbit/s so the owner's top end survives (the mono mix cost the suppressed one 2-3 dB over 8 kHz). Loudness 0.314.
+  shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.56, 0.314, { send: 0.36, duck: [0.22, 0.35] }),
+  // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump. Loudness 0.271 measured
+  // (stereo; its uncancelled highs lift the meter, so 0.6 is what puts it 1.9 dB over the old mono file into the limiter, 3 dB
+  // under the bare .50 as heard).
+  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.6, 0.271, { send: 0.1 }),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
