@@ -18,11 +18,19 @@ const MODS = (process.env.WALL_MODS ?? '').split(',').filter(Boolean);
 // WALL_CAM=side watches from above and behind the shooter's right shoulder through a 40 degree lens: the beam down the lane.
 const X = Number(process.env.WALL_X ?? 0);
 const KIND = process.env.WALL_KIND ?? 'husk';
+// WALL_MODPATCH='{"mattockFlechette":{"tracer":"flechette"}}' patches mods' rows in the page before they are fitted.
+const MODPATCH = process.env.WALL_MODPATCH ? JSON.parse(process.env.WALL_MODPATCH) : null;
 
 export default async function crowdTrigger(page, h) {
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
+  }
+  if (MODPATCH) {
+    await page.evaluate(async MODPATCH => {
+      const { MODS } = await import('/src/weapons/mods.ts');
+      for (const [id, p] of Object.entries(MODPATCH)) Object.assign(MODS[id].patch, p);
+    }, MODPATCH);
   }
   await page.evaluate(({ D, COLS, ROWS, GUN, GAP, ROW_GAP, MODS, X, KIND }) => {
     const lab = window.__lab;

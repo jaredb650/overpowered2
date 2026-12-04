@@ -48,7 +48,8 @@ describe('flechettes (AMMO.flechette)', () => {
       expect(def.spread, gun).toBe(row.spread);
       expect(def.spread, gun).toBeGreaterThan(0);
       expect(def.load, gun).toBe('flechette');
-      expect(def.tracer, gun).toBe('flechette');
+      // The Mattock's 140 darts have their own finer needle (fx/recipes/muzzle.ts `mattockDart`); the rest share the one.
+      expect(def.tracer, gun).toBe(gun === 'mattock' ? 'mattockDart' : 'flechette');
       expect(MODS[flechetteOf(gun)].slot, gun).toBe('ammo');
       // A hiss over the gun's own report, which stays first (the Deuce's second barrel plays sounds[0]).
       expect(def.sounds[0], gun).toEqual(row.sounds[0]);

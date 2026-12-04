@@ -25,6 +25,7 @@ import { MattockFire } from './mattockFire';
 import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_POUND, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef, modShutOut, modsClash } from './mods';
 import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
+import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
 
 const row = WEAPONS.mattock;
 const fit = (...mods: ModId[]) => moddedDef('mattock', new Set(mods));
@@ -460,6 +461,31 @@ describe('the Mattock\'s mods', () => {
     // And a teammate's screen takes a shot that big (it took no more than 256 rounds before).
     expect(MAX_RAYS).toBeGreaterThanOrEqual(420);
     expect(spinNeeds(140)).toBe(14);
+  });
+
+  // Pellet tracers (owner, 2026-12-04: to see where each pellet of a blast goes): every load its own Mattock-only look, a quick
+  // streak and a faint path that outlasts the 60 to 80 ms flash; the other shotguns keep the shared kinds.
+  it('gives every load its own tracer, a streak and a faint path, and leaves the other shotguns\' alone', () => {
+    const looks: [ModId[], string][] = [
+      [[], 'mattockBuck'], [['mattockFlechette'], 'mattockDart'], [['mattockSlug'], 'mattockSlug'],
+      [['mattockRubber'], 'mattockRubber'], [['mattockFlash'], 'mattockFlash'], [['mattockDragon'], 'dragon'],
+    ];
+    for (const [mods, kind] of looks) expect(fit(...mods).tracer, mods.join() || 'buckshot').toBe(kind);
+    for (const kind of ['mattockBuck', 'mattockDart', 'mattockSlug', 'mattockRubber', 'mattockFlash'] as const) {
+      const streak = TRACERS[kind], path = MATTOCK_TRAILS[kind]!;
+      // Subtle: no wider than a rifle tracer (the carbine's 0.02) but the slug's, and the path fainter and thinner than its streak.
+      if (kind !== 'mattockSlug') expect(streak.width, kind).toBeLessThanOrEqual(TRACERS.carbine.width);
+      expect(path.width, kind).toBeLessThan(streak.width);
+      // Still there when the flash has gone.
+      expect(path.life, kind).toBeGreaterThanOrEqual(0.15);
+    }
+    // The darts finer and quicker than buckshot; the slug heavier.
+    expect(TRACERS.mattockDart.width).toBeLessThan(TRACERS.mattockBuck.width);
+    expect(TRACERS.mattockDart.speed).toBeGreaterThan(TRACERS.mattockBuck.speed);
+    expect(TRACERS.mattockSlug.width).toBeGreaterThan(TRACERS.mattockBuck.width * 2);
+    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook'] as const) expect(WEAPONS[id].tracer, id).toBe('bullet');
+    expect(MATTOCK_TRAILS.bullet).toBeUndefined();
+    expect(MATTOCK_TRAILS.flechette).toBeUndefined();
   });
 
   // The Pound of Flesh (owner, 2026-12-04: the duckbill's opposite, "a pound of flesh" into one man).

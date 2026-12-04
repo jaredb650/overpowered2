@@ -458,7 +458,7 @@ interface TracerFx {
 /** The Heat Slug's three are not a line with a tail: recipes/heatSlug.ts draws them. */
 export type LineTracerKind = Exclude<TracerKind, HeatSlugKind>;
 
-const TRACERS: Record<LineTracerKind, TracerFx> = {
+export const TRACERS: Record<LineTracerKind, TracerFx> = {
   bullet: { color: hot(0xffc040, 3), width: 0.013, speed: 520, length: 11, core: 6, minPx: 1.1 },
   heavy: { color: hot(0xffa030, 3), width: 0.032, speed: 340, length: 18, core: 6, minPx: 1.5 },
   hellfire: { color: hot(0xff5a10, 3), width: 0.036, speed: 340, length: 12, core: 4.5, minPx: 1.6 },
@@ -487,6 +487,32 @@ const TRACERS: Record<LineTracerKind, TracerFx> = {
   raufoss: { color: hot(0xffc860, 4.2), width: 0.05, speed: 400, length: 26, core: 9, minPx: 2 },
   // The Tacker's shredder needles: a hair-thin white-hot steel streak, four times the pistol tracer's speed and five its length.
   needle: { color: hot(0xf2f6ff, 3.8), width: 0.0055, speed: 1900, length: 30, core: 8, minPx: 0.8 },
+  // The Mattock's, one a load, so the player sees where each pellet of a blast goes (owner, 2026-12-04: subtle, a rifle
+  // tracer's weight). Each is a quick streak and a faint path (`MATTOCK_TRAILS`). The shared `bullet` and `flechette` stay as
+  // the pump, Thresher, Deuce and Billhook have them. Buckshot: thin, quick warm streaks.
+  mattockBuck: { color: hot(0xffbf70, 1.9), width: 0.011, speed: 440, length: 6, core: 3.5, minPx: 0.8 },
+  // Flechettes: finer, faster, cold needles.
+  mattockDart: { color: hot(0xe8f0ff, 2.1), width: 0.006, speed: 640, length: 9, core: 5, minPx: 0.7 },
+  // The slug: one heavier, hotter streak of its own.
+  mattockSlug: { color: hot(0xffa848, 3), width: 0.03, speed: 380, length: 12, core: 5, minPx: 1.5 },
+  // The rubber round: a short, slow, dull grey puck.
+  mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
+  // The flash shell: a short white streak, ahead of its burst.
+  mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.018, speed: 380, length: 9, core: 6, minPx: 1.2 },
+};
+
+/**
+ * The Mattock's pellet paths: a faint line from the muzzle to where each pellet landed, drawn at once and narrowing away over
+ * `life` s (LineLayer `beam`), under its streak. Its pellets are rays that land the frame they are fired, under a flash that
+ * fills the middle of the screen for 60 to 80 ms (`mattock` above): a streak racing out is over before the flash clears, the
+ * path is still there, a fan of lines to every hit. One line a pellet from the shared ring, nothing made a shot.
+ */
+export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width: number; life: number; core: number; minPx: number }>> = {
+  mattockBuck: { color: hot(0xffc890, 0.45), width: 0.006, life: 0.2, core: 2, minPx: 0.6 },
+  mattockDart: { color: hot(0xdde8ff, 0.42), width: 0.0035, life: 0.18, core: 2, minPx: 0.5 },
+  mattockSlug: { color: hot(0xffb060, 0.9), width: 0.014, life: 0.3, core: 2.5, minPx: 1 },
+  mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.01, life: 0.18, core: 1.5, minPx: 0.6 },
+  mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.009, life: 0.2, core: 2, minPx: 0.6 },
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
@@ -496,5 +522,7 @@ export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kin
   }
   const f = TRACERS[kind];
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
+  const trail = MATTOCK_TRAILS[kind];
+  if (trail) core.lines.beam(from, to, trail.color, trail.width, core.birth, trail.life, trail.core, trail.minPx);
   if (kind === 'sabot' || kind === 'snipe') wake(core, from, to, kind);
 }

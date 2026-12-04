@@ -1342,6 +1342,17 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   dart count. A cap on instant blood collars a body a frame was tried and dropped (darts spread over many bodies, so it
   rarely fired). Kills on the packed crowd: 7.2 to 7.7 at 6 m, 8.2 to 9 at 10 m, as buckshot. Co-op matrix `mattock-flechette`:
   420 of 420 darts within 0.8 m of the shooter's on both watchers.
+- **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
+  kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
+  `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm
+  streak), `mattockRubber` (short dull grey), `mattockFlash` (short white); dragon's breath keeps the shared `dragon`, which
+  reads. Each also lays a faint path from the muzzle to the hit that narrows away over 0.18 to 0.3 s (`MATTOCK_TRAILS`, the
+  line layer's `beam`). The pellets land the frame they are fired, under a flash that fills the screen's middle for 60 to
+  80 ms, so a racing streak alone (or the shared `flechette`) was gone before the flash cleared, even slowed to 230 m/s; the
+  path is what reads, a fan of lines to every hit. The line ring went 512 to 1,024 (`fx/core.ts`: 140 darts draw 280 lines),
+  allocated once. Cost on the packed crowd, run alone: buckshot slowest frame 44.6 / 39.2 ms at 6 / 10 m (before 44.7 /
+  39.3), darts 61.6 / 48 (60.7 / 49.4), slug 24.3 / 23.3 (23.2 / 21.6). Other screens draw them from the shooter's modded row;
+  the co-op matrix's Mattock cases pass (488 checks).
 - **Pound of Flesh choke** (`mattockPound`, 2026-12-04, owner: the duckbill's opposite, "a pound of flesh"): a muzzle device
   (excludes the brake and the duckbill), stacking with a barrel and a load. `MATTOCK_POUND`: the cone x0.12 (0.0168 rad; 0.012
   behind the long barrel, its `adjust` runs after the barrels' in `MOD_ORDER`), the falloff's start and end x1.5 and its floor

@@ -595,7 +595,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     fling: true, bleed: true,
     // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
     // Impact 0.7 a pellet: 40 of them are a wall of hits across a crowd, and the bodies still read through the puffs.
-    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 0.7,
+    muzzle: 'mattock', tracer: 'mattockBuck', casing: 'cannon', impactScale: 0.7,
     sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
     // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
     // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.

@@ -728,7 +728,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mattockSlug', weapon: 'mattock', name: 'Slugs', slot: 'ammo',
     patch: {
       pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0.5, severMult: 3.2, force: 40, gib: 0.1,
-      tracer: 'heavy', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
+      tracer: 'mattockSlug', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
     },
   },
   // Blunt: no blood, no cut, nothing severed (`load: 'rubber'`, weapons/mattock.ts RUBBER). It knocks a man flat and leaves him
@@ -737,14 +737,14 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mattockRubber', weapon: 'mattock', name: 'Rubber bullets', slot: 'ammo',
     patch: {
       pellets: 1, spread: 0, damage: 10, load: 'rubber', canSever: false, severMult: 0, force: 30, headshotMult: 2,
-      tracer: 'bullet', impactScale: 0.5, falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.14, volume: 0.8, pitchJitter: 0.03 }],
+      tracer: 'mattockRubber', impactScale: 0.5, falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.14, volume: 0.8, pitchJitter: 0.03 }],
     },
   },
   // No damage: it bursts where it lands, a white flash and a crack, and every man within FLASH.radius stands concussed.
   mattockFlash: {
     id: 'mattockFlash', weapon: 'mattock', name: 'Flash shell', slot: 'ammo',
     patch: {
-      pellets: 1, spread: 0, damage: 1, load: 'flash', canSever: false, severMult: 0, force: 5, tracer: 'bullet', impactScale: 0.3,
+      pellets: 1, spread: 0, damage: 1, load: 'flash', canSever: false, severMult: 0, force: 5, tracer: 'mattockFlash', impactScale: 0.3,
       falloff: undefined, sounds: [{ id: 'mattock_shot', pitch: 1.08, volume: 0.85, pitchJitter: 0.03 }],
     },
   },
@@ -894,7 +894,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
   // The Mattock's darts by the shared rule (owner, 2026-12-04: "to the extreme"; it was pinned at 44 of 27): 140 darts of 8.5,
   // 1,190 a blast (0.875 of its buckshot's 1,360), under the same cap on one body (mattock.ts PULL_CAP).
-  mattockFlechette: flechette('mattock'),
+  // Its own finer, faster needle of a tracer (fx/recipes/muzzle.ts `mattockDart`): 140 of the shared one glare.
+  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, tracer: 'mattockDart' } },
   thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.
