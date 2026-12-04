@@ -198,7 +198,8 @@ export class Quiet {
       if (this.chatted.has(q) || this.talk.busy(q) || !this.calm(o, q, now)) continue;
       if (Math.random() > SMALL_TALK_CHANCE) continue;
       // Overtime: half the quiet moments are about him (overtime/netTalk.ts flags), when there is something to say.
-      if (Math.random() < OT_ASIDE && this.overtimeAside(o, q, now)) return;
+      // (No roll is taken outside Overtime, so the rest of the game's quiet moments are exactly as they were.)
+      if (o.overtimeNet?.flags().overtime && Math.random() < OT_ASIDE && this.overtimeAside(o, q, now)) return;
       if (this.start(q, now)) return;
     }
   }
