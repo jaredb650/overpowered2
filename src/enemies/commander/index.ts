@@ -121,6 +121,11 @@ export class Commander {
   private readonly flags = new Map<StatusFlag, boolean>();
   private watchAt = 0;
   private wave = 0;
+  /**
+   * Overtime (enemies/outpost/overtime/retire.ts): he is gone and Theatre Command runs the humans. No wave of his, no briefing, no
+   * radio orders, and he is never armed again; what his men learned stays in `have` and `tricks`, the rest is `forget`-ed.
+   */
+  overtime = false;
   private mapReady = false;
   private forcedDone = false;
   private nameAt = 0;
@@ -235,6 +240,7 @@ export class Commander {
     this.lockAt = -1;
     this.lockFor = null;
     this.forcedDone = false;
+    this.overtime = false;
     this.lastRoom = '';
   }
 
@@ -304,7 +310,7 @@ export class Commander {
 
   /** Called with the wave open, once the banner is up. */
   onWaveStart(): void {
-    if (this.disabled) return;
+    if (this.disabled || this.overtime) return;
     const { o } = this;
     if (this.has('mortars') || this.hasTrick('sacrifice') || this.hasTrick('dangerClose')) this.mortars.chooseSite();
     const phases: Phase[] = ['contact', 'adaptation', 'desperation', 'lastStand'];
@@ -344,6 +350,12 @@ export class Commander {
     const briefing: Briefing = { wave, next, phase: phaseOf(next), report, adaptation, tricks, fielded: this.fielded, seconds };
     this.w.ctx.events.emit('commander:briefing', briefing);
     return seconds;
+  }
+
+  /** Overtime: an answer or trick he personally ran goes with him (plan.ts `AFTER_ROUND_10`). `fielded` keeps the history. */
+  forget(id: AdaptationId | TrickId): void {
+    this.have.delete(id as AdaptationId);
+    this.tricks.delete(id as TrickId);
   }
 
   /** Puts an answer into play, for good. */
@@ -670,7 +682,7 @@ export class Commander {
     this.traps.update();
     this.barricades.update(dt);
     this.person.update();
-    this.orders.update(now);
+    if (!this.overtime) this.orders.update(now);
     if (this.lockAt >= 0 && now >= this.lockAt) this.fireManpads();
   }
 

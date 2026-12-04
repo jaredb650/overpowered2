@@ -496,6 +496,7 @@ export class Outpost {
 
   reset(): void {
     this.fixedGrade = null;
+    this.gradeRoll = null;
     this.stealthMode = false;
     this.lightQuery = null;
     this.patrolByTag.clear();
@@ -551,6 +552,9 @@ export class Outpost {
     this.level = wave;
   }
 
+  /** Overtime: squads are trained by the round's own shares (overtime/plan.ts `ranks`), not the threat level's table. */
+  gradeRoll: (() => Rank) | null = null;
+
   /** A mission's opening is fought by green troops, whatever the threat level would roll. */
   setGrade(grade: Rank | null): void {
     this.fixedGrade = grade;
@@ -575,7 +579,7 @@ export class Outpost {
     const name = CALLSIGNS[this.squadSerial % CALLSIGNS.length]!;
     const squad = new OutpostSquad(++this.squadSerial, name, this);
     squad.size = size;
-    squad.grade = this.fixedGrade ?? rollGrade(this.level);
+    squad.grade = this.fixedGrade ?? this.gradeRoll?.() ?? rollGrade(this.level);
     squad.thinkAt = this.w.now + 1.5;
     this.squads.push(squad);
     this.forming = squad;
