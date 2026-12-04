@@ -399,3 +399,13 @@ the silent lead-in cut under a 2 ms fade-in, cut 80 ms after the tail falls 40 d
 | `ragdoll_bone_break_5.mp3` | bones_crackling (1) | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `ragdoll_bone_break_6.mp3` | bonecracking_punch_through_clothes (2) | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `ragdoll_bone_break_7.mp3` | bonecracking_punch_through_clothes (4) | Supplied by the owner | Not recorded; publishing approved by the owner |
+
+## Owner's Furrow rifle shot
+
+Supplied by the owner on 2026-12-04 (`furrow_shot`, `public/audio/sfx/guns/furrow_shot.mp3`). 44.1 kHz 16-bit stereo WAV
+(`furrowShot.wav`); right channel taken to mono (preserves highs without stereo-sum cancellation), trimmed at 2.35 s with a
+0.25 s tail fade-out, 160 kbit/s MP3.
+
+| File | Owner's recording | Source | Licence |
+|---|---|---|---|
+| `furrow_shot.mp3` | `furrowShot.wav` | Supplied by the owner | Not recorded; publishing approved by the owner |

@@ -805,6 +805,9 @@ const gunShots: SoundDef[] = [
   // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump. Mono 160 kbit/s from its
   // right channel (a mid mix cancels 2-3 dB of its highs). Loudness 0.275; 0.6 plays it as before, 2-3 dB under the bare .50.
   shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.6, 0.275, { send: 0.1 }),
+  // The Furrow (the owner's `furrowShot.wav`, 2026-12-04): heavy full-power bolt-action crack with dry outdoor slapback.
+  // Mono 160 kbit/s from its right channel (preserves highs without stereo-sum cancellation), trimmed at 2.35 s, loudness 0.277.
+  shot('furrow_shot', 'guns/furrow_shot.mp3', 'gun', 0.42, 0.277, { send: 0.28 }),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
@@ -1061,10 +1064,9 @@ const stacks: SoundDef[] = [
   // hits. `machine_clang` is `metal_clang`'s sound under a hit's voices, so doors and shutters keep theirs.
   stack('machine_hit', [{ id: 'machine_clang', duration: 0.22 }]),
   stack('perk_berserk', [{ id: 'perk_berserk1' }, { id: 'perk_berserk2' }, { id: 'perk_berserk3' }]),
-  // The Furrow (docs/proposals/furrow-rifle.md section 7): stand-ins from catalog samples until the owner's recordings come.
-  // The shot is the Awl's pitched down and a little louder (a deeper, older crack); the strip is seated with the Awl's
-  // magazine click pitched up, five rounds are thumbed down in three quick shell clicks, and the empty strip pings off.
-  stack('furrow_shot', [{ id: 'awl_shot', pitch: 0.85, volume: 1.15 }]),
+  // The Furrow's reload foley (docs/proposals/furrow-rifle.md section 7): stand-ins from catalog samples until the owner's
+  // recordings come (`furrow_shot` is now the owner's own recording above). The strip is seated with the Awl's magazine click
+  // pitched up, five rounds are thumbed down in three quick shell clicks, and the empty strip pings off.
   stack('furrow_clip_seat', [{ id: 'awl_mag_in', pitch: 1.3, volume: 0.9 }]),
   stack('furrow_clip_strip', [
     { id: 'reload_shell_in', pitch: 1.2, duration: 0.12, volume: 0.7 },
