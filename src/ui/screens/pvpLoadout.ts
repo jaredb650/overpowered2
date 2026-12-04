@@ -100,6 +100,7 @@ const GUN_ROLE: Readonly<Record<PvpStarterWeaponId, string>> = {
   ultramag: 'Hand cannon. Two, if one is the head.',
   autoraffica: 'Machine pistol. Smart aim locks bodies only.',
   tacker: 'Full-auto machine pistol. Bullet hose up close.',
+  sprig: 'Service pistol. Seventeen rounds, as fast as you can pull.',
 };
 
 export const gunOf = (l: PvpLoadout, slot: PvpGunSlot): PvpStarterWeaponId => l[slot];

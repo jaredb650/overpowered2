@@ -15,7 +15,7 @@ describe('family table', () => {
     expect(familyOfSlot(3)).toEqual(['rocket', 'quiver', 'mgl', 'satchel', 'howitzer']);
     // The Sabot is first on key 4: the explosive autocannon is its upgrade.
     expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'autocannon']);
-    expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker']);
+    expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(familyOfSlot(7)).toEqual(['lance', 'autoclave']);
     expect(familyOfSlot(0)).toEqual(['stakegun', 'gaff']);
     // Key 5: the katana alone. The four swung beside it are switched off (`?melee=four` brings them back).
@@ -34,7 +34,7 @@ describe('family table', () => {
       if (base) expect(WEAPONS[base].slot, id).toBe(WEAPONS[id].slot);
     }
     expect(membersOf('smg')).toEqual(['gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
-    expect(membersOf('judge')).toEqual(['rivet', 'ultramag', 'autoraffica', 'tacker']);
+    expect(membersOf('judge')).toEqual(['rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(membersOf('shotgun')).toEqual(['thresher', 'deuce', 'billhook', 'mattock']);
     expect(membersOf('rocket')).toEqual(['quiver', 'mgl', 'satchel', 'howitzer']);
     expect(membersOf('lance')).toEqual(['autoclave']);

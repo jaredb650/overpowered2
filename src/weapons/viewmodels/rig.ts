@@ -810,6 +810,7 @@ export class Rig implements ViewmodelRig {
     a.mods = this.ctx.weapons.fitted ?? null;
     this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
+    a.frenzy = this.ctx.weapons.searLevel ?? 0;
     a.aim = this.aimW;
     this.readSmart(a, dt);
     def.animate(a);

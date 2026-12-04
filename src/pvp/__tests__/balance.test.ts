@@ -17,7 +17,7 @@ import type { PvpPickupWeaponId, PvpWeaponStatId } from '../types';
 
 const RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'] as const;
 const SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const;
-const PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker'] as const;
+const PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig'] as const;
 const STARTERS = [...RIFLES, ...SHOTGUNS, ...PISTOLS];
 const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock'];
 const TIER_2 = ['rocket', 'quiver', 'piledriver', 'buzzsaw', 'autoclave'];

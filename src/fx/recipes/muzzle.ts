@@ -98,6 +98,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xfff0b0, 2.2), size: 0.15, points: 6, inner: 0.3, petals: 1, petalLength: 0.32, life: FLASH * 0.8,
     light: 0xffd890, lightPower: 3, lightRadius: 6, wisp: 0.04, sparks: 0,
   },
+  // The SPRIG's Auto Sear in full auto (weapons/sprig.ts): the Rivet's pop made absurd, twenty times a second, a different
+  // star each round (the recipe's own random turn). Through the suppressor it stays the small `suppressed` flash.
+  sprigAuto: {
+    color: hot(0xfff0b0, 2.2), size: 0.34, points: 6, inner: 0.3, petals: 3, petalLength: 0.9, life: FLASH * 1.1,
+    light: 0xffd890, lightPower: 9, lightRadius: 10, wisp: 0.12, sparks: 6,
+  },
   // Quiver: one tube's ignition. Smaller than the ROCKET's and over in a blink, so four in 0.3 s read as four, not one smear.
   quiver: {
     color: hot(0xff7a20, 2), size: 0.34, points: 6, inner: 0.3, petals: 2, petalLength: 0.8, life: 0.04,

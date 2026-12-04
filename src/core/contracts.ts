@@ -754,7 +754,7 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'sprigAuto';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
   // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell.
   | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash';

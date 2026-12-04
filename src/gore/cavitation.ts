@@ -159,6 +159,7 @@ export const CAVITY: Readonly<Record<string, number>> = {
   judge: 0.35,
   smg: 0.2,
   rivet: 0.2,
+  sprig: 0.2,
   autoraffica: 0.15,
   tacker: 0.16,
   // The Trommel's 7.62 mm on key 8 (its burst's fragments strike with no bone and swell nothing).

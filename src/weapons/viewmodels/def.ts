@@ -239,6 +239,8 @@ export class Anim {
   mods: ReadonlySet<ModId> | null = null;
   /** The gun's second barrel is in use: the Gimlet's launcher is up. */
   alt = false;
+  /** The SPRIG's Auto Sear: 0 to 1 as full auto's cone opens (weapons.searLevel), for the full-auto spasm. 0 on every other gun. */
+  frenzy = 0;
   /** 0 to 1 as the sights come up to the eye, so a clip can hold still what would spoil the sight picture. */
   aim = 0;
   /**

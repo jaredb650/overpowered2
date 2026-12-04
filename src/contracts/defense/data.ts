@@ -99,6 +99,7 @@ export const WEAPON_PRICES: Partial<Record<WeaponId, WeaponPrice>> = {
   buzzsaw: { price: 2600, loadout: 'primary', ammo: 'specialty', box: 260 },
   metalstorm: { price: 2800, loadout: 'primary', ammo: 'specialty', box: 320 },
   rivet: { price: 400, loadout: 'secondary', ammo: 'basic', box: 50 },
+  sprig: { price: 700, loadout: 'secondary', ammo: 'basic', box: 51 },
   tacker: { price: 950, loadout: 'secondary', ammo: 'basic', box: 65 },
   judge: { price: 650, loadout: 'secondary', ammo: 'basic', box: 60 },
   // The machine pistol with the smart aim: the dearest secondary.

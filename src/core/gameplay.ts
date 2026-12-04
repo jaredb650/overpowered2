@@ -29,7 +29,7 @@ export type WeaponId =
   | 'piledriver' | 'metalstorm'
   // The double-barrel on key 2 and the heavy pistol on key 6 (docs/proposals/weapons-update.md section 8), and the machine
   // pistol with the smart aim beside it (section 14).
-  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker'
+  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker' | 'sprig'
   // The carbine on key 1, between the SMG and the Harrow (docs/proposals/weapons-update.md section 11).
   | 'gimlet' | 'awl'
   // The light machine gun on key 1, after the Harrow: a belt-fed box of 100.
@@ -102,6 +102,10 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield' | 'tackerShield'
   // Tacker machine pistol mods: 45-rd mag, custom suppressor, compensator, reflex sight, laser module, retracting stock, ammo.
   | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP' | 'tackerNeedle'
+  // SPRIG service pistol mods (docs/proposals/sprig.md): rounds, 33-rd mag, suppressor, compensator, reflex, laser module, the
+  // Auto Sear (full auto in a cone, hold R for semi); the light, akimbo, shield and magwell come from the shared lists.
+  | 'sprigAp' | 'sprigHp' | 'sprigPlusP' | 'sprigMag' | 'sprigCan' | 'sprigComp' | 'sprigDot' | 'sprigLam' | 'sprigSear'
+  | 'sprigLight' | 'sprigAkimbo' | 'sprigShield' | 'sprigMagwell'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
@@ -301,6 +305,12 @@ export interface WeaponSystem extends GameSystem {
   readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
+  /**
+   * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
+   * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
+   */
+  readonly searCone?: number;
+  readonly searLevel?: number;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
   readonly oicw?: OicwView;
   /** The Rocket Launcher's airburst fuze (rocketAirburst) hold-to-dial range state, for the HUD and optic. */

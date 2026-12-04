@@ -130,7 +130,7 @@ export const STRUCTURAL_MATERIAL_PROPS: Readonly<Record<StructuralMaterial, Mate
 
 const SMALL_ARMS = new Set<string>([
   'smg', 'gimlet', 'harrow', 'bodkin', 'flail',
-  'rivet', 'judge', 'autoraffica', 'tacker', 'stakegun', 'gaff',
+  'rivet', 'judge', 'autoraffica', 'tacker', 'sprig', 'stakegun', 'gaff',
   'rifle', 'pistol', 'bullet', 'enemy_rifle', 'enemy_smg', 'enemy_pistol',
   'jackal_mg', 'quad_mg', 'moto_mg',
 ]);

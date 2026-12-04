@@ -161,6 +161,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Machine pistol. Three rounds of ${def.autoraffica.damage} a pull, ${def.autoraffica.magSize} in the magazine`,
     note: 'Press 6 again to step to it. Hold R to switch between burst and smart fire. In smart mode, hold left click to paint up to six heads in the cone and snap an automatic burst through each; letting go at any point cancels. Tap R reloads. Right click aims.',
   },
+  sprig: {
+    name: 'SPRIG', key: '6',
+    role: `Service pistol. ${def.sprig.damage} damage, ${def.sprig.magSize} rounds, as fast as the finger`,
+    note: 'Press 6 again to step to it. Dead accurate. The Auto Sear makes it full auto at 1,200 a minute inside a circle that opens as it fires; hold R to switch back to semi.',
+  },
   tacker: {
     name: 'Tacker', key: '6',
     role: `Machine pistol. ${def.tacker.damage} damage, ${def.tacker.magSize} rounds at 1,250 rpm full auto`,

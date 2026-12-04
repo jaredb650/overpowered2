@@ -14,6 +14,7 @@ import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
 import type { RumbleSpec } from './rumble';
+import type { SearSpec } from './sprig';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
@@ -257,6 +258,11 @@ export interface WeaponDef {
    * rounds build and time lets fall (src/weapons/rumble.ts). A faster rate settles higher. Unset: every round feels the same.
    */
   rumble?: RumbleSpec;
+  /**
+   * The SPRIG's Auto Sear (mods.ts `sprigSear`, src/weapons/sprig.ts): full auto's rate, feel, climb, rumble, flash, sound and
+   * the cone. Only that mod sets it; the row itself stays the semi gun, so semi with the sear is the gun as issued.
+   */
+  sear?: SearSpec;
   /**
    * Each round goes off where it lands: a flash, a crack and fragments inside `radius`. Not an explosion, and nothing like
    * the autocannon's: see src/weapons/burst.ts. `?burst=0` takes it out.
@@ -860,6 +866,24 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: 0.85, kick: 0.0052, shake: 0.005, fovPunch: 0.22,
     climb: { pitch: 0.0034, yaw: 0.0014 },
     ads: { zoom: 0.34, time: 0.15 },
+  },
+  // A faithful copy of a plain polymer service pistol: 17 rounds, a pull each, dead accurate, a reload you can watch. The Auto
+  // Sear mod (sprigSear) makes it full auto at 1,200 a minute inside a cone: src/weapons/sprig.ts, docs/proposals/sprig.md.
+  sprig: {
+    ...BASE, id: 'sprig', name: 'SPRIG', slot: 6, base: 'judge', mode: 'semi',
+    magSize: 17, reserve: 102, maxReserve: 204, reloadTime: 1.15, drawTime: 0.14,
+    interval: 0.1, damage: 34, canSever: false, force: 6, headshotMult: 3,
+    falloff: { from: 28, to: 60, floor: 0.5 },
+    muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
+    sounds: [{ id: 'pistol_shot', pitch: 1.07, pitchJitter: 0.03 }],
+    reloadFoley: [[0.03, 'ultramag_mag_release'], [0.07, 'ultramag_mag_out'], [0.40, 'ultramag_mag_insert'],
+      [0.50, 'ultramag_mag_in'], [0.80, 'ultramag_slide_drop']],
+    tacticalReload: {
+      scale: 0.78,
+      foley: [[0.035, 'ultramag_mag_release'], [0.08, 'ultramag_mag_out'], [0.50, 'ultramag_mag_insert'], [0.63, 'ultramag_mag_in']],
+    },
+    recoil: 1, kick: 0.007, shake: 0.007, fovPunch: 0.35,
+    ads: { zoom: 0.34, time: 0.14 },
   },
   // Hold R toggles beam and ball (tap R reloads). A tap is a rail shot or a plasma ball, a full charge a sustained beam or
   // a giant ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.

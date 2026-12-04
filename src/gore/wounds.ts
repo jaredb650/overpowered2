@@ -58,7 +58,7 @@ const BITES: Record<string, Bite> = {
   smg: SMALL, buzzsaw: SLOT8_OLD ? { ...SMALL, ragged: 0.75 } : { ...CANNON, entry: 0.03, exit: 0.085, limbExit: 0.07, depth: 0.11, breaks: 2 },
   judge: REVOLVER, stakegun: STAKE, autocannon: CANNON, lance: LANCE,
   // Family members (src/weapons/families.ts). The Harrow's rifle round tears like the Judge's; the Sabot's dart goes through like the Lance.
-  harrow: REVOLVER, rivet: SMALL, sabot: LANCE,
+  harrow: REVOLVER, rivet: SMALL, sprig: SMALL, sabot: LANCE,
   gimlet: RIFLE, shear: RIFLE, flail: RIFLE,
   autoraffica: { ...SMALL, ragged: 0.45, breaks: 0.45 },
   tacker: SHRED,
