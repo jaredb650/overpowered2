@@ -62,6 +62,8 @@ export interface TownPiece {
   readonly d?: number;
   readonly h?: number;
   readonly color?: number;
+  /** Houses only: the render or timber tint (cold: the world is blue, warm is the player's). */
+  readonly tint?: readonly [number, number, number];
 }
 
 /** Where one garrison soldier stands. `node`: the piece of the building under the feet (a roof, a deck, a floor), or null on the ground. */
@@ -153,6 +155,15 @@ const DISTRICTS: readonly { readonly front: readonly TownKind[]; readonly back: 
   { front: ['barracks', 'shed', 'container', 'shed'], back: ['cannery', 'container', 'shed', 'watchtower'] },
 ];
 
+/** Cold renders for the brick houses and weathered timber for the wooden ones (their builder's own tints read orange at night). */
+const HOUSE_RENDER: readonly (readonly [number, number, number])[] = [[0.44, 0.47, 0.52], [0.50, 0.51, 0.53], [0.40, 0.44, 0.47], [0.47, 0.46, 0.45]];
+const HOUSE_TIMBER: readonly (readonly [number, number, number])[] = [[0.36, 0.38, 0.41], [0.33, 0.36, 0.36], [0.40, 0.39, 0.38]];
+
+function tintOf(piece: TownPiece, list: readonly (readonly [number, number, number])[]): [number, number, number] {
+  const t = piece.tint ?? list[0]!;
+  return [t[0], t[1], t[2]];
+}
+
 /** Faded paints for the shanty houses: cold, dusty, never warm enough to read as the player's. */
 const SHANTY_PAINTS: readonly number[] = [0x7f8a94, 0x8c8577, 0x6f7f86, 0x94907f, 0x7a7c84, 0x86796c, 0x6c7a72];
 
@@ -165,8 +176,8 @@ export function clusterFor(piece: TownPiece, tag: string): StructuralClusterSpec
   const id = `${tag}.c`;
   let spec: StructuralClusterSpec;
   switch (piece.kind) {
-    case 'houseBrick': spec = buildWarHouseCluster(id, x, z, yaw, { style: 'brick', label: 'MOCK HOUSE' }); break;
-    case 'houseWood': spec = buildWarHouseCluster(id, x, z, yaw, { style: 'wood', label: 'MOCK HOUSE' }); break;
+    case 'houseBrick': spec = buildWarHouseCluster(id, x, z, yaw, { style: 'brick', tint: tintOf(piece, HOUSE_RENDER), label: 'MOCK HOUSE' }); break;
+    case 'houseWood': spec = buildWarHouseCluster(id, x, z, yaw, { style: 'wood', tint: tintOf(piece, HOUSE_TIMBER), label: 'MOCK HOUSE' }); break;
     case 'office': spec = buildWarOfficeCluster(id, x, z, yaw, 2, { label: 'MOCK OFFICE' }); break;
     case 'market': spec = buildMarketHallCluster(at, { yaw, label: 'MOCK MARKET HALL' }); break;
     case 'shack': spec = buildTimberShackCluster(id, x, z, yaw); break;
@@ -287,7 +298,8 @@ export function planTown(lot: Rect, seed = TOWN_SEED): TownPlan {
           const front = row.edge - row.face * row.setback;
           const z = row.face === 1 ? cz + front - box.z1 : cz + front + box.z1;
           const color = shanty ? SHANTY_PAINTS[Math.floor(rand() * SHANTY_PAINTS.length)] : kind === 'container' ? CONTAINER_PAINTS[Math.floor(rand() * CONTAINER_PAINTS.length)] : undefined;
-          pieces.push({ index: pieces.length, kind, x, z, yaw, w, d, h, color });
+          const tint = kind === 'houseBrick' ? HOUSE_RENDER[Math.floor(rand() * HOUSE_RENDER.length)] : kind === 'houseWood' ? HOUSE_TIMBER[Math.floor(rand() * HOUSE_TIMBER.length)] : undefined;
+          pieces.push({ index: pieces.length, kind, x, z, yaw, w, d, h, color, tint });
           cursor += width + PIECE_GAP + (row.back ? 6 + rand() * 14 : 2 + rand() * 7);
           k = (k + tries + 1) % palette.length;
           placed = true;
