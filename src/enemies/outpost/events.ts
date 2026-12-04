@@ -74,7 +74,19 @@ export type CommsKind =
   | 'otHandover' | 'otHandoverHush' | 'otAuthOrder' | 'otAuthReply' | 'otAuthReply2' | 'otBrief' | 'otBriefAsk' | 'otBriefAnswer'
   | 'otBriefMore' | 'otNetAsk' | 'otNetReply' | 'otNetCall' | 'otNetAnswer' | 'otNetClose' | 'otOrder' | 'otOrderAck' | 'otFear'
   | 'otFearAnswer' | 'otSending' | 'otSendingAnswer' | 'otTroopRumour' | 'otTroopRumourAnswer' | 'otTroopNear' | 'otTroopNearAnswer'
-  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask';
+  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask'
+  // Overtime 2D (Tactics on the net): platoon orders, squad acks, leader succession, and 4-voice habit calls.
+  | 'otPlatoonOrder' | 'otPlatoonAck' | 'otPlatoonLeaderDown' | 'otPlatoonSergeantUp' | 'otHabitCall'
+  // Overtime 3W–7W (Batch 1 troops, bosses, strikes, machine rounds, tank drop, and Theatre net exchanges).
+  | 'otFlamerOwn' | 'otFlamerSquad' | 'otMoraleReg' | 'otMoraleSquad' | 'otOpticCall' | 'otOpticSquad'
+  | 'otLinkedCall' | 'otLinkedSquad' | 'otGunTeamCall' | 'otGunTeamSquad' | 'otItem9Squad' | 'otTroopNet'
+  | 'otFrameBoss' | 'otFrameSquad' | 'otProvostBoss' | 'otProvostSquad' | 'otBossNet'
+  | 'otLiaisonCall' | 'otStrikeWarn' | 'otStrikeNet'
+  | 'otMachineCall' | 'otMachineNet'
+  | 'otTankDropCall' | 'otTankDropNet';
+
+/** Speaker bubble presentation style (matches overtime/plan.ts BubbleStyle, plus explicit megaphone/quiet aliases). */
+export type CommsBubbleStyle = 'plain' | 'brackets' | 'capitals' | 'floating' | 'stockLabel' | 'rank';
 
 export interface CommsLine {
   kind: CommsKind;
@@ -103,6 +115,8 @@ export interface CommsLine {
   radio?: boolean;
   /** True for friendly Dogfight wingmen and allied aircrews so the HUD styles them in var(--friend) while preserving semantic kind. */
   ally?: boolean;
+  /** Optional speaker bubble style override (Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets). */
+  bubble?: CommsBubbleStyle;
 }
 
 declare module '../../core/contracts' {

@@ -30,23 +30,29 @@ const STAGED = JSON.parse(readFileSync('tools/voice/overtime-rows.json', 'utf8')
 describe('the Overtime rows in the table', () => {
   it('are appended after chatter-fire\'s last row, all together, exactly as staged, each with a direction', () => {
     expect(RULES[FIRST - 1]!.id).toBe('ch.garrison.waveBriefAnswer.plainVet.1');
-    expect(RULES.slice(FIRST).map(r => r.id)).toEqual(STAGED.map(r => r.id));
+    expect(RULES.slice(FIRST, FIRST + STAGED.length).map(r => r.id)).toEqual(STAGED.map(r => r.id));
     expect(RULES.slice(0, FIRST).some(r => r.id.startsWith('ch.garrison.ot'))).toBe(false);
     for (const r of RULES.slice(FIRST)) expect(r.direction, r.id).toBeTruthy();
   });
 
   it('class every concept, so a man says only what his body allows', () => {
+    const stage1dConcepts = new Set(RULES.slice(FIRST, FIRST + STAGED.length).map(r => r.concept));
+    expect(stage1dConcepts.size).toBe(30);
     const concepts = new Set(RULES.slice(FIRST).map(r => r.concept));
-    expect(concepts.size).toBe(30);
+    expect(concepts.size).toBeGreaterThanOrEqual(59);
     for (const c of concepts) expect(classOf(c), c).not.toBe('talk');
     expect(classOf('otTroopDown')).toBe('grief');
     expect(classOf('otFear')).toBe('fear');
     expect(classOf('otOrderAck')).toBe('order');
+    expect(classOf('otPlatoonOrder')).toBe('order');
+    expect(classOf('otHabitCall')).toBe('callout');
   });
 
   it('give the General\'s rows his voice only, and every trooper row a personality or all four', () => {
+    const stage1dGeneral = RULES.slice(FIRST, FIRST + STAGED.length).filter(r => r.voice === 'gwhit');
+    expect(stage1dGeneral.length).toBe(21);
     const general = RULES.slice(FIRST).filter(r => r.voice === 'gwhit');
-    expect(general.length).toBe(21);
+    expect(general.length).toBeGreaterThanOrEqual(21);
     for (const r of general) expect([r.personality, r.radio], r.id).toEqual([null, true]);
   });
 });

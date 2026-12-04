@@ -650,6 +650,72 @@
 .bb-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bb.scream .bb-t { color: var(--amber); text-transform: uppercase; }
 .bb.radio .bb-box::before { content: 'RADIO'; display: block; margin-bottom: 0.05rem; color: var(--c); font-size: 0.6rem; font-weight: 800; letter-spacing: 0.12em; }
+/* Overtime speaker bubble styles (proposal 2.12d): Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets. */
+.bb.stock-label .bb-box {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  border: 0.0625rem dashed rgba(210, 220, 228, 0.55);
+  border-left: 0.25rem solid #b8c4cc;
+  background: rgba(16, 20, 24, 0.94);
+}
+.bb.stock-label .bb-box::before {
+  content: 'STORES // ITEM 9';
+  display: block;
+  margin-bottom: 0.1rem;
+  padding-bottom: 0.08rem;
+  border-bottom: 0.0625rem solid rgba(184, 196, 204, 0.28);
+  color: #b8c4cc;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.bb.rank .bb-box {
+  border-left: 0.25rem double var(--c);
+  box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.08);
+}
+.bb.rank .bb-box::before {
+  content: '▲▲ PLATOON';
+  display: block;
+  margin-bottom: 0.08rem;
+  color: var(--c);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+.bb.megaphone .bb-box {
+  border-left: 0.25rem solid var(--amber);
+  border-top: 0.0625rem solid rgba(255, 190, 60, 0.45);
+  border-bottom: 0.0625rem solid rgba(255, 190, 60, 0.45);
+}
+.bb.megaphone .bb-box::before {
+  content: 'MEGAPHONE';
+  display: block;
+  margin-bottom: 0.06rem;
+  color: var(--amber);
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+.bb.megaphone .bb-t {
+  color: var(--amber);
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.bb.quiet .bb-box {
+  border-left: 0.125rem dotted var(--c);
+  background: rgba(12, 16, 20, 0.78);
+  opacity: 0.88;
+}
+.bb.quiet .bb-t {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+.bb.floating .bb-box::after { display: none; }
 .bb-warn {
   position: absolute;
   left: 50%;

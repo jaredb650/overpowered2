@@ -70,7 +70,7 @@ export class Item9Talk {
   private talking: { id: number; from: number; until: number; text: string } | null = null;
   private readonly line: CommsLine = {
     kind: 'order', text: '', squad: 'Item 9', speaker: 'Item 9', enemy: null, position: new THREE.Vector3(), row: -1, name: -1, dead: -1,
-    slots: null, why: '', voice: VOICE_INDEX.i9, clip: null, radio: false, ally: false,
+    slots: null, why: '', voice: VOICE_INDEX.i9, clip: null, radio: false, ally: false, bubble: 'stockLabel',
   };
   private readonly offs: (() => void)[] = [];
 
@@ -237,6 +237,7 @@ export class Item9Talk {
     line.squad = general ? 'Theatre' : 'Item 9';
     line.radio = net || !body;
     line.enemy = body;
+    line.bubble = general ? undefined : 'stockLabel';
     line.why = `overtime ${l.id}`;
     if (body) line.position.copy(body.position);
     else line.position.copy(this.ctx.player.position);

@@ -12,7 +12,8 @@ import type { EnemyInstance } from '../../core/gameplay';
 import { HumanoidBone as B } from '../../characters/rig';
 import { RULES } from '../../enemies/outpost/chatter/lines';
 import { SPEAK_RATE, URGENT, airtime, cutText } from '../../enemies/outpost/chatter/rules';
-import type { CommsLine } from '../../enemies/outpost/events';
+import { VOICE_INDEX } from '../../enemies/outpost/chatter/voices';
+import type { CommsBubbleStyle, CommsLine } from '../../enemies/outpost/events';
 import { div, span } from '../dom';
 
 export { airtime };
@@ -25,6 +26,22 @@ const LIFT = 0.35;
 /** How long a cut-off line hangs where he was. */
 const CUT_HOLD = 1.3;
 const WARN_SECONDS = 1.6;
+
+/** Resolves the speaker bubble style for a line (explicit override first, then Overtime speaker inference; plain for Rounds 1–10). */
+export function bubbleStyleOf(line: CommsLine): CommsBubbleStyle {
+  if (line.bubble) return line.bubble;
+  if (line.voice === VOICE_INDEX.i9 || line.squad === 'Item 9' || line.speaker === 'Item 9') return 'stockLabel';
+  if (
+    line.kind === 'otPlatoonOrder' ||
+    line.kind === 'otPlatoonSergeantUp' ||
+    line.squad === 'Platoon' ||
+    (line.speaker !== null && /^Platoon (Leader|Sergeant)/.test(line.speaker))
+  ) return 'rank';
+  if (line.kind === 'otMoraleReg' || line.squad === 'Morale Officer' || line.speaker === 'Morale Officer') return 'capitals';
+  const trimmed = line.text.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('[') && trimmed.endsWith(']')) return 'brackets';
+  return 'plain';
+}
 
 interface Bubble {
   el: HTMLElement;
@@ -142,29 +159,42 @@ export class Bubbles {
     if (!b) for (const x of this.pool) if (!b || x.bornAt < b.bornAt) b = x;
     const bubble = b!;
     const row = line.row !== undefined && line.row >= 0 ? RULES[line.row] : undefined;
+    const style = bubbleStyleOf(line);
+    const isStockLabel = style === 'stockLabel';
+    const isRank = style === 'rank';
+    const isMegaphone = style === 'capitals';
+    const isQuiet = style === 'brackets';
+    const isFloating = style === 'floating';
+    const displayText = isQuiet && !/^\[.*\]$/.test(line.text.trim()) ? `[${line.text}]` : line.text;
     if (!bubble.enemy) this.activeCount++;
     bubble.enemy = enemy;
     bubble.urgent = URGENT.has(line.kind);
-    bubble.full = line.text;
+    bubble.full = displayText;
     bubble.typed = 0;
     bubble.age = 0;
-    bubble.life = airtime(line.text);
+    bubble.life = airtime(displayText);
     bubble.bornAt = this.clock;
     bubble.pinned = false;
     bubble.rayAt = 0;
     bubble.qx = bubble.qy = bubble.qs = NaN;
-    const radio = row?.radio === true;
+    const radio = row?.radio === true || line.radio === true;
+    const hasHeader = radio || isStockLabel || isRank || isMegaphone;
     bubble.el.classList.toggle('scream', row?.channel === 'scream');
-    bubble.el.classList.toggle('radio', radio);
+    bubble.el.classList.toggle('radio', radio && !isStockLabel && !isRank && !isMegaphone);
+    bubble.el.classList.toggle('stock-label', isStockLabel);
+    bubble.el.classList.toggle('rank', isRank);
+    bubble.el.classList.toggle('megaphone', isMegaphone);
+    bubble.el.classList.toggle('quiet', isQuiet);
+    bubble.el.classList.toggle('floating', isFloating);
     bubble.el.style.setProperty('--c', color);
     bubble.el.style.visibility = '';
     // Size from character count and wrapping so the box stays fixed as words appear without forcing synchronous layout.
-    const len = line.text.length;
+    const len = displayText.length;
     const chars = Math.min(24, Math.max(4, len));
     const lines = len > 24 ? Math.ceil(len / 24) : 1;
     const rem = this.rem;
     bubble.w = Math.max(48, Math.round((chars * 0.49 + 1.1) * rem));
-    bubble.h = Math.max(24, Math.round((lines * 1.02 + 0.48 + (radio ? 0.75 : 0)) * rem));
+    bubble.h = Math.max(24, Math.round((lines * 1.02 + 0.48 + (hasHeader ? 0.75 : 0)) * rem));
     bubble.box.style.width = `${bubble.w}px`;
     bubble.box.style.minHeight = `${bubble.h}px`;
     bubble.text.textContent = '';
@@ -302,6 +332,13 @@ export class Bubbles {
     b.shown = false;
     b.pinned = false;
     b.qx = b.qy = b.qs = NaN;
+    b.el.classList.toggle('scream', false);
+    b.el.classList.toggle('radio', false);
+    b.el.classList.toggle('stock-label', false);
+    b.el.classList.toggle('rank', false);
+    b.el.classList.toggle('megaphone', false);
+    b.el.classList.toggle('quiet', false);
+    b.el.classList.toggle('floating', false);
     b.el.style.visibility = 'hidden';
   }
 
