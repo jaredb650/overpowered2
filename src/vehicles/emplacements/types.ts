@@ -8,7 +8,7 @@ import type { GunnerSeat } from '../seat';
 export type EmplacementKind = 'mg' | 'mortar' | 'aa' | 'gl';
 
 /** Hand pose name mapped to `HANDS` in `src/weapons/viewmodels/poses.ts`. */
-export type EmplacementHandPose = 'foregrip' | 'grip' | 'support' | 'pinch' | 'ball' | 'open' | 'radio' | 'relaxed';
+export type EmplacementHandPose = 'foregrip' | 'grip' | 'support' | 'cup' | 'pinch' | 'ball' | 'open' | 'radio' | 'relaxed';
 
 /** Per-emplacement extra HUD state read by `GunnerHud` when `tone === 'mount'`. Zero allocation per frame. */
 export interface MountHudState {

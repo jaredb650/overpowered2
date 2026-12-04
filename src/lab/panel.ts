@@ -16,6 +16,7 @@ import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
 import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
 import type { AiMode, LabSettings } from './settings';
+import { setNextEmplacementKind } from './spawn';
 import { LabTip, TIP_CSS } from './tip';
 import { CHIP_FIT_TIP, COMBO_TIP, FIT_TIP, IMPLANT_FIT_TIP, MK_TIP, PHYSICAL_TIP, SPEED_TIP, callInTip, chipTip, vehicleTip, enemyTip, fixedTip, implantTip, missionBeatTip, modTip, perkTip, weaponTip } from './tips';
 
@@ -279,13 +280,29 @@ export class LabPanel {
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
     this.el.append(driveRow1, driveRow2, allyRow);
+    const empRow = el('div', 'lab-row');
+    this.button(empRow, 'Mounted gun', () => {
+      setNextEmplacementKind('mg');
+      this.on.emplacement();
+    });
+    this.button(empRow, 'Mortar', () => {
+      setNextEmplacementKind('mortar');
+      this.on.emplacement();
+    }, 'Place an 81 mm mortar (40–350 m ballistic arc, landing ring, 8 m blast). Press E to man.');
+    this.button(empRow, 'AA gun', () => {
+      setNextEmplacementKind('aa');
+      this.on.emplacement();
+    }, 'Place a twin 30 mm anti-aircraft cannon (6 rps, proximity airburst, lead markers). Press E to man.');
+    this.button(empRow, 'GL mount', () => {
+      setNextEmplacementKind('gl');
+      this.on.emplacement();
+    }, 'Place a belt-fed 40 mm automatic grenade launcher (5 rps, 48-rd belt, 4 s can swap). Press E to man.');
     const clear = el('div', 'lab-row');
-    this.button(clear, 'Mounted gun', () => this.on.emplacement());
     this.button(clear, 'Wall segment', () => this.on.wall());
     this.button(clear, 'Kill all', () => this.on.killAll());
     this.button(clear, 'Break nerve', () => this.on.breakNerve());
     this.button(clear, 'Clear bodies', () => this.on.clearBodies());
-    this.el.append(grid, modes, go, size, clear);
+    this.el.append(grid, modes, go, size, empRow, clear);
   }
 
   private playerSection(): void {

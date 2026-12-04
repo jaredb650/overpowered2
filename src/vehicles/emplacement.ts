@@ -26,15 +26,24 @@ import { EXPLOSIONS } from '../weapons/data';
 import { Gun, M134, type GunSpec } from './guns';
 import { GunnerSeat, type SeatPlan, type SeatRig } from './seat';
 import { spindownOffset } from '../audio/minigun';
+import { EmplacementArms } from './emplacements/arms';
+import { EmplacementOrdnance, MortarLandingRing } from './emplacements/ballistics';
+import { EmplacementController, EXTENDED_META, type ExtendedEmplacementKind, type SharedEmplacementRig } from './emplacements/controller';
+import { getEmplacementKit } from './emplacements/kit';
+import type { EmplacementKind } from './emplacements/types';
+
+export type { EmplacementKind } from './emplacements/types';
 
 export interface EmplacementSpec {
-  /** The foot of the tripod. */
+  /** Which emplacement to place: `'mg'` (default mounted gun), `'mortar'`, `'aa'`, or `'gl'`. */
+  kind?: EmplacementKind;
+  /** The foot of the tripod or baseplate. */
   pos: THREE.Vector3;
   /** Which way it faces, as a camera's yaw: 0 looks down -Z. */
   yaw: number;
-  /** Radians it swings either side of `yaw`. */
-  arc: number;
-  /** 1 to 3, on MOUNT_LEVELS. Defaults to 1. */
+  /** Radians it swings either side of `yaw`. Defaults to 1 for `'mg'`, wider for mortar/AA/GL. */
+  arc?: number;
+  /** 1 to 3, on MOUNT_LEVELS (used by `'mg'`). Defaults to 1. */
   level?: number;
 }
 
@@ -283,6 +292,10 @@ export const gunSource = (occupant: 'player' | Occupant | null): string => (occu
 export const HOSTILE_GUN = { source: 'enemy_emplacement', damage: 6, spread: 4 } as const;
 
 export class Emplacement {
+  /** Which emplacement this is: `'mg'` (default mounted gun), `'mortar'`, `'aa'`, or `'gl'`. */
+  readonly kind: EmplacementKind;
+  /** Extended emplacement controller (mortar / AA / GL); null for the classic mounted gun (`'mg'`). */
+  readonly controller: EmplacementController | null = null;
   /** Who is on the gun: 'player' through the seat, an AI by `occupy`, or nobody. */
   occupant: 'player' | Occupant | null = null;
   /** The man on it is the enemy's. */
@@ -300,10 +313,11 @@ export class Emplacement {
   /** Over the gun, for the prompt. */
   readonly top = new THREE.Vector3();
   readonly root = new THREE.Group();
-  private readonly baseGroup: THREE.Group;
-  private readonly wreckGroup: THREE.Group;
+  private readonly arc: number;
+  private readonly baseGroup: THREE.Group | null = null;
+  private readonly wreckGroup: THREE.Group | null = null;
   private readonly guns = new Map<GunSpec, Gun>();
-  private gun: Gun;
+  private gun: Gun | null = null;
   private readonly shieldPivot = new THREE.Group();
   private readonly shieldCollider: RAPIER.Collider;
   private readonly bodyCollider: RAPIER.Collider;
@@ -335,49 +349,107 @@ export class Emplacement {
   private hadSupport = false;
   private supportCheckIn = 0;
 
-  constructor(private readonly ctx: Ctx, private readonly materials: ModelMaterials, readonly spec: EmplacementSpec) {
+  readonly spec: EmplacementSpec & { readonly arc: number };
+
+  constructor(
+    private readonly ctx: Ctx,
+    private readonly materials: ModelMaterials,
+    spec: EmplacementSpec,
+    shared?: SharedEmplacementRig,
+  ) {
     const { pos, yaw } = spec;
+    this.kind = spec.kind ?? 'mg';
+    const resolvedArc = spec.arc ?? (this.kind === 'mg' ? 1 : EXTENDED_META[this.kind as ExtendedEmplacementKind].defaultArc);
+    this.spec = { ...spec, kind: this.kind, arc: resolvedArc };
+    this.arc = resolvedArc;
     this.yaw = yaw;
-    this.pivot.set(pos.x, pos.y + PIVOT, pos.z);
-    this.standAt.set(pos.x + Math.sin(yaw) * STAND_BACK, pos.y, pos.z + Math.cos(yaw) * STAND_BACK);
-    this.top.set(pos.x, pos.y + PIVOT + 0.6, pos.z);
     this.frame.setFromAxisAngle(UP, yaw + Math.PI);
-    this.root.name = 'emplacement';
-
-    const legs = new ModelBuilder();
-    tripod(legs);
-    this.baseGroup = materials.group(legs, materials.solid);
-    this.baseGroup.position.copy(pos);
-    this.baseGroup.rotation.y = yaw;
-
-    const wreck = new ModelBuilder();
-    charredWreck(wreck);
-    this.wreckGroup = materials.group(wreck, materials.solid);
-    this.wreckGroup.position.copy(pos);
-    this.wreckGroup.rotation.y = yaw;
-    this.wreckGroup.visible = false;
-
-    this.shieldPivot.position.copy(this.pivot);
-    this.root.add(this.baseGroup, this.wreckGroup, this.shieldPivot);
-    ctx.render.scene.add(this.root);
-
-    this.shieldCollider = ctx.physics.addStaticBox(this.pivot, _v.set(0.5, 0.3, SHIELD_THICK / 2), null, 'metal');
-    // Tripod & receiver body hitbox: y in [pos.y + 0.10, pos.y + 1.26], strictly above support raycast origin and below gunner eye.
-    this.bodyCollider = ctx.physics.addStaticBox(
-      _v.set(pos.x, pos.y + 0.68, pos.z),
-      new THREE.Vector3(0.44, 0.58, 0.44),
-      null,
-      'metal',
-    );
-    this.placeBodyCollider();
-
+    this.root.name = this.kind === 'mg' ? 'emplacement' : `emplacement_${this.kind}`;
     this.level = MOUNT_LEVELS[0]!;
-    this.maxHp = this.level.maxHp;
-    this.hp = this.maxHp;
-    this.heat = new Heat(this.level);
-    this.gun = this.gunFor(this.level);
     this.shotSpec = { damage: 0, source: 'emplacement', team: 'player', maxDistance: 300, tracerFrom: _muzzle };
-    this.upgrade(spec.level ?? 1);
+
+    if (this.kind === 'mg') {
+      this.pivot.set(pos.x, pos.y + PIVOT, pos.z);
+      this.standAt.set(pos.x + Math.sin(yaw) * STAND_BACK, pos.y, pos.z + Math.cos(yaw) * STAND_BACK);
+      this.top.set(pos.x, pos.y + PIVOT + 0.6, pos.z);
+
+      const legs = new ModelBuilder();
+      tripod(legs);
+      this.baseGroup = materials.group(legs, materials.solid);
+      this.baseGroup.position.copy(pos);
+      this.baseGroup.rotation.y = yaw;
+
+      const wreck = new ModelBuilder();
+      charredWreck(wreck);
+      this.wreckGroup = materials.group(wreck, materials.solid);
+      this.wreckGroup.position.copy(pos);
+      this.wreckGroup.rotation.y = yaw;
+      this.wreckGroup.visible = false;
+
+      this.shieldPivot.position.copy(this.pivot);
+      this.root.add(this.baseGroup, this.wreckGroup, this.shieldPivot);
+      ctx.render.scene.add(this.root);
+
+      this.shieldCollider = ctx.physics.addStaticBox(this.pivot, _v.set(0.5, 0.3, SHIELD_THICK / 2), null, 'metal');
+      // Tripod & receiver body hitbox: y in [pos.y + 0.10, pos.y + 1.26], strictly above support raycast origin and below gunner eye.
+      this.bodyCollider = ctx.physics.addStaticBox(
+        _v.set(pos.x, pos.y + 0.68, pos.z),
+        new THREE.Vector3(0.44, 0.58, 0.44),
+        null,
+        'metal',
+      );
+      this.placeBodyCollider();
+
+      this.maxHp = this.level.maxHp;
+      this.hp = this.maxHp;
+      this.heat = new Heat(this.level);
+      this.gun = this.gunFor(this.level);
+      this.upgrade(spec.level ?? 1);
+    } else {
+      const extKind = this.kind as ExtendedEmplacementKind;
+      const meta = EXTENDED_META[extKind];
+      this.pivot.set(pos.x, pos.y + meta.pivotY, pos.z);
+      this.standAt.set(pos.x + Math.sin(yaw) * meta.standBack, pos.y, pos.z + Math.cos(yaw) * meta.standBack);
+      this.top.set(pos.x, pos.y + meta.pivotY + 0.7, pos.z);
+      this.pitch = extKind === 'mortar' ? -0.24 : 0;
+
+      ctx.render.scene.add(this.root);
+
+      // Extended mounts use bodyCollider for hits & park shieldCollider underground.
+      this.shieldCollider = ctx.physics.addStaticBox(_v.set(0, -1000, 0), new THREE.Vector3(0.1, 0.1, 0.1), null, 'metal');
+      const half = extKind === 'aa'
+        ? new THREE.Vector3(0.64, 0.72, 0.64)
+        : extKind === 'gl'
+          ? new THREE.Vector3(0.50, 0.54, 0.50)
+          : new THREE.Vector3(0.42, 0.56, 0.42);
+      this.bodyCollider = ctx.physics.addStaticBox(
+        _v.set(pos.x, pos.y + half.y + 0.06, pos.z),
+        half,
+        null,
+        'metal',
+      );
+      this.placeBodyCollider();
+
+      this.maxHp = meta.maxHp;
+      this.hp = meta.maxHp;
+      this.heat = new Heat(meta.heat);
+      let rig = shared;
+      if (!rig) {
+        const kit = getEmplacementKit(ctx);
+        rig = {
+          kit,
+          ordnance: new EmplacementOrdnance(ctx),
+          arms: new EmplacementArms(kit, ctx.render.scene),
+          landingRing: new MortarLandingRing(ctx.render.scene),
+        };
+      }
+      this.controller = new EmplacementController(ctx, rig, extKind, pos, yaw);
+    }
+  }
+
+  /** Prompt verb shown when the player stands near this emplacement. */
+  get promptLabel(): string {
+    return this.controller ? this.controller.meta.prompt : 'MAN GUN';
   }
 
   /** Collider handles owned by this emplacement (`shield`, `body`) for hitscan & ordnance routing. */
@@ -402,7 +474,7 @@ export class Emplacement {
 
   /** Onto rung `level` of MOUNT_LEVELS, clamped to the ladder. Heat carries over as a share. */
   upgrade(level: number): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.kind !== 'mg') return;
     const next = MOUNT_LEVELS[clamp(Math.round(level), 1, MOUNT_LEVELS.length) - 1]!;
     const hpRatio = this.maxHp > 0 ? clamp(this.hp / this.maxHp) : 1;
     this.silence();
@@ -414,7 +486,7 @@ export class Emplacement {
       this.rig?.hud.open(this.seat);
     }
     const gun = this.gunFor(next);
-    if (gun !== this.gun) this.gun.hide();
+    if (this.gun && gun !== this.gun) this.gun.hide();
     this.gun = gun;
     gun.snap(this.yaw, this.pitch);
     gun.point(this.pivot, this.yaw, this.pitch, 0);
@@ -469,6 +541,7 @@ export class Emplacement {
     // Eject/vacate whoever is on the gun.
     const prevOccupant = this.occupant;
     const wasHostile = this.hostile;
+    if (this.controller) this.controller.onLeave(this.seat);
     if (this.seat) {
       this.seat.leave(true);
       this.seat = null;
@@ -499,10 +572,14 @@ export class Emplacement {
     }
 
     // Hide intact mount visuals & park colliders so nothing blocks movement or shots.
-    this.baseGroup.visible = false;
-    this.shieldPivot.visible = false;
-    this.gun.hide();
-    this.wreckGroup.visible = true;
+    if (this.controller) {
+      this.controller.setDestroyed(true);
+    } else {
+      if (this.baseGroup) this.baseGroup.visible = false;
+      this.shieldPivot.visible = false;
+      this.gun?.hide();
+      if (this.wreckGroup) this.wreckGroup.visible = true;
+    }
     this.wreckSmokeLeft = 18;
     this.wreckSmokeIn = 0.08;
     this.parkColliders();
@@ -520,11 +597,12 @@ export class Emplacement {
     if (player.position.distanceTo(this.pivot) <= 25) {
       camera.addTrauma(0.38);
     }
-    hud.feed('EMPLACED HMG DESTROYED', '#ff8c38');
+    const feedLabel = this.controller ? this.controller.meta.feedLabel : 'EMPLACED HMG';
+    hud.feed(`${feedLabel} DESTROYED`, '#ff8c38');
     this.spawnScrap();
 
     events.emit('world:liquidated', {
-      label: 'EMPLACED HMG',
+      label: feedLabel,
       value: 12000,
       kind: 'emplacement',
       position: this.spec.pos.clone(),
@@ -698,20 +776,28 @@ export class Emplacement {
   /** The player takes the gun. The owner holsters the player's own weapon. */
   man(rig: SeatRig): void {
     if (this.destroyed) return;
-    const seat = new GunnerSeat(this.ctx, rig, seatPlan(this.level, this.spec.arc));
+    const plan = this.controller ? this.controller.seatPlan(this.arc) : seatPlan(this.level, this.arc);
+    const seat = new GunnerSeat(this.ctx, rig, plan);
     seat.fixed(this.standAt);
     seat.noWayOut = false;
     this.seat = seat;
     this.rig = rig;
     this.occupant = 'player';
+    this.controller?.onMan(seat);
     seat.board();
-    _to.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(30).add(this.pivot);
+    if (this.controller && this.kind === 'mortar') {
+      const p = this.controller.mortarPitchForRange();
+      _to.set(-Math.sin(this.yaw), Math.tan(p), -Math.cos(this.yaw)).multiplyScalar(30).add(this.pivot);
+    } else {
+      _to.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(30).add(this.pivot);
+    }
     seat.sit(_to, this.pivot);
     this.ctx.audio.play('weapon_draw_heavy');
   }
 
   /** Off the gun, whoever is on it, quietly, and restores destroyed mounts intact. For a new run / checkpoint. */
   clear(): void {
+    this.controller?.onLeave(this.seat);
     this.seat?.leave(true);
     this.seat = null;
     this.occupant = null;
@@ -730,15 +816,21 @@ export class Emplacement {
     this.hadSupport = false;
     this.supportCheckIn = 0;
     this.wreckSmokeLeft = 0;
-    this.baseGroup.visible = true;
-    this.shieldPivot.visible = true;
-    this.wreckGroup.visible = false;
     this.yaw = this.spec.yaw;
-    this.pitch = STOWED_PITCH;
-    this.gun.snap(this.yaw, this.pitch);
-    this.gun.point(this.pivot, this.yaw, this.pitch, 0);
-    this.placeBodyCollider();
-    this.placeShield();
+    if (this.controller) {
+      this.pitch = this.kind === 'mortar' ? -0.24 : 0;
+      this.controller.reset(this.spec.yaw);
+      this.placeBodyCollider();
+    } else {
+      if (this.baseGroup) this.baseGroup.visible = true;
+      this.shieldPivot.visible = true;
+      if (this.wreckGroup) this.wreckGroup.visible = false;
+      this.pitch = STOWED_PITCH;
+      this.gun?.snap(this.yaw, this.pitch);
+      this.gun?.point(this.pivot, this.yaw, this.pitch, 0);
+      this.placeBodyCollider();
+      this.placeShield();
+    }
   }
 
   update(dt: number): void {
@@ -771,12 +863,14 @@ export class Emplacement {
     let target: THREE.Vector3 | null = null;
     if (seat && seat.stage === 'left') {
       // Death, a new run or the key: the seat is already empty, and this only notices.
+      this.controller?.onLeave(seat);
       this.seat = null;
       this.occupant = null;
       this.silence();
     } else if (seat) {
       seat.update(dt, this.frame, this.pivot);
       if (input.pressed('interact')) {
+        this.controller?.onLeave(seat);
         seat.leave();
       } else {
         this.yaw = seat.yaw;
@@ -790,7 +884,18 @@ export class Emplacement {
       firing = this.held;
       target = this.aimPoint;
     }
-    this.gun.point(this.pivot, this.yaw, this.pitch, dt);
+
+    if (this.controller) {
+      this.shooting = this.controller.update(dt, this.yaw, this.pitch, firing, target, this.seat, this.heat);
+      if (this.seat) {
+        this.seat.heat = this.heat.value;
+        this.seat.overheated = this.heat.overheated;
+        this.seat.spin = 0;
+      }
+      return;
+    }
+
+    this.gun!.point(this.pivot, this.yaw, this.pitch, dt);
     this.placeShield();
     this.shooting = firing && !this.heat.overheated;
     this.fire(dt, firing, target);
@@ -804,8 +909,8 @@ export class Emplacement {
   /** An AI's aim: toward the point at a gunner's pace, held inside the arc. */
   private steer(dt: number, point: THREE.Vector3): void {
     _to.subVectors(point, this.pivot);
-    const { yaw, arc } = this.spec;
-    const want = yaw + clamp(wrapAngle(Math.atan2(-_to.x, -_to.z) - yaw), -arc, arc);
+    const { yaw } = this.spec;
+    const want = yaw + clamp(wrapAngle(Math.atan2(-_to.x, -_to.z) - yaw), -this.arc, this.arc);
     const step = 2.5 * dt;
     this.yaw += clamp(wrapAngle(want - this.yaw), -step, step);
     this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), -0.15, 0.45) - this.pitch, -step, step);
@@ -813,7 +918,8 @@ export class Emplacement {
 
   private placeBodyCollider(): void {
     _q.setFromAxisAngle(UP, this.spec.yaw);
-    _v.set(this.spec.pos.x, this.spec.pos.y + 0.68, this.spec.pos.z);
+    const yOff = this.kind === 'aa' ? 0.78 : this.kind === 'gl' ? 0.60 : this.kind === 'mortar' ? 0.62 : 0.68;
+    _v.set(this.spec.pos.x, this.spec.pos.y + yOff, this.spec.pos.z);
     this.bodyCollider.setTranslation(_v);
     this.bodyCollider.setRotation(_q);
   }
@@ -840,7 +946,7 @@ export class Emplacement {
     this.voice.position = this.seat ? undefined : this.pivot;
     if (L.spinUp > 0) {
       this.spin = clamp(this.spin + (want ? dt / L.spinUp : -dt / L.spinDown));
-      this.gun.turn(this.spin * BARREL_RATE * dt);
+      this.gun!.turn(this.spin * BARREL_RATE * dt);
       this.spinSound(want);
     } else {
       this.spin = want ? 1 : 0;
@@ -869,7 +975,8 @@ export class Emplacement {
   private round(target: THREE.Vector3 | null): void {
     const { camera, combat, fx, audio } = this.ctx;
     const L = this.level;
-    const { gun, shotSpec } = this;
+    const gun = this.gun!;
+    const { shotSpec } = this;
     gun.muzzle(_muzzle);
     gun.bore(_bore);
     if (target) _to.subVectors(target, _muzzle).normalize();
@@ -948,6 +1055,7 @@ export class Emplacements implements ExtraTarget {
   readonly all: Emplacement[] = [];
   private readonly byHandle = new Map<number, { emplacement: Emplacement; part: 'shield' | 'body' }>();
   private registeredOn: VehicleSystem | null = null;
+  private shared: SharedEmplacementRig | null = null;
   private prompted: Emplacement | null = null;
   private unprompt: (() => void) | null = null;
 
@@ -965,6 +1073,24 @@ export class Emplacements implements ExtraTarget {
     });
   }
 
+  /** Pooled ordnance manager (mortar shells, AA flak shells, 40 mm grenades), created lazily when an extended mount is placed. */
+  get ordnance(): EmplacementOrdnance | null {
+    return this.shared?.ordnance ?? null;
+  }
+
+  private ensureShared(): SharedEmplacementRig {
+    if (!this.shared) {
+      const kit = getEmplacementKit(this.ctx);
+      this.shared = {
+        kit,
+        ordnance: new EmplacementOrdnance(this.ctx),
+        arms: new EmplacementArms(kit, this.ctx.render.scene),
+        landingRing: new MortarLandingRing(this.ctx.render.scene),
+      };
+    }
+    return this.shared;
+  }
+
   private ensureRegistered(): void {
     const vs = (this.ctx.enemies as { vehicles?: VehicleSystem | null } | undefined)?.vehicles ?? null;
     if (!vs || vs === this.registeredOn) return;
@@ -975,7 +1101,8 @@ export class Emplacements implements ExtraTarget {
 
   place(spec: EmplacementSpec): Emplacement {
     this.ensureRegistered();
-    const e = new Emplacement(this.ctx, this.materials, spec);
+    const shared = (spec.kind ?? 'mg') !== 'mg' ? this.ensureShared() : undefined;
+    const e = new Emplacement(this.ctx, this.materials, spec, shared);
     this.all.push(e);
     const [shieldH, bodyH] = e.colliderHandles();
     this.byHandle.set(shieldH, { emplacement: e, part: 'shield' });
@@ -1050,6 +1177,7 @@ export class Emplacements implements ExtraTarget {
     // Read before the guns run, so the press that steps off one cannot also step onto it.
     const seated = this.rig.occupied;
     for (const e of this.all) e.update(dt);
+    this.shared?.ordnance.update(dt);
     // E is shared: an ally the player is looking at, in reach, has it over a gun that is merely near (src/allies/orders.ts).
     const ally = Number.isFinite(this.ctx.allies?.focusDistance ?? Infinity);
     const near = free && !seated && !ally && player.alive && !player.parked ? this.nearest() : null;
@@ -1082,11 +1210,14 @@ export class Emplacements implements ExtraTarget {
     this.prompted = e;
     if (!e) return;
     const key = this.ctx.input.labelFor?.('interact') ?? 'E';
-    this.unprompt = this.ctx.hud.follow(e.top, `${key} MAN GUN`, '#ffc14a');
+    this.unprompt = this.ctx.hud.follow(e.top, `${key} ${e.promptLabel}`, '#ffc14a');
   }
 
   clear(): void {
     this.prompt(null);
     for (const e of this.all) e.clear();
+    this.shared?.ordnance.clear();
+    this.shared?.landingRing.hide();
+    this.shared?.arms.hide();
   }
 }

@@ -63,6 +63,8 @@ export class EmplacementArms {
     if (typeof document !== 'undefined') {
       this.armR = new Arm(kit, 1);
       this.armL = new Arm(kit, -1);
+      this.armR.mesh.frustumCulled = false;
+      this.armL.mesh.frustumCulled = false;
       this.paintWristScreen();
       this.root.add(this.armR.mesh, this.armL.mesh);
     }

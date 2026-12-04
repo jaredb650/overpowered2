@@ -57,7 +57,7 @@ export function getEmplacementKit(ctx: Ctx): Kit {
   if (cached) return cached;
 
   let kit: Kit;
-  if (typeof document !== 'undefined' && ctx.render?.materials?.patch) {
+  if (typeof document !== 'undefined' && typeof ctx.render?.materials?.patch === 'function') {
     const vm = new VmMaterials(ctx.render.materials);
     // Use `clean` as `hard` so emplacement meshes don't run viewmodel blood sampling, while keeping arms intact.
     const worldMats = {
