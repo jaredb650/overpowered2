@@ -33,6 +33,13 @@ vi.mock('../../attacks', async original => ({ ...(await original<object>()), say
 
 const TIERS: readonly Tier[] = ['high', 'medium', 'low', 'desperate'];
 const CONCEPTS = [...new Set(RULES.map(r => r.concept))];
+/**
+ * Endless Humans Overtime's rows (tools/voice/overtime-rows.py): the approved script's words for named moments (a troop's death, the
+ * General on the net), each said by its trigger with its facts (overtime/netTalk.ts), not a pool every man draws from. Their "it" is
+ * a gun, a lane, the eye or Item 9, never the player, as a burnt man's "Put it out!" is the fire.
+ */
+const OVERTIME = (r: { id: string }): boolean => r.id.startsWith('ch.garrison.ot');
+const OT_CONCEPTS = new Set(RULES.filter(OVERTIME).map(r => r.concept));
 /** What each tier may not call the player, and how it may not talk. */
 const FORBID: Record<Tier, RegExp> = {
   high: /\b(it|its|that thing|monster|freak|piece of shit|fuck\w*|shit|hell|bloody|christ|damn|god)\b/i,
@@ -57,12 +64,12 @@ describe('the rule table', () => {
 
   it('holds each tier to what it calls the player and how it talks', () => {
     // A burnt man's words (`burnt: true`) are screamed whatever his nerve: "Put it out!" is about the fire, not the player.
-    for (const r of RULES) if (!r.criteria.burnt) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
+    for (const r of RULES) if (!r.criteria.burnt && !OVERTIME(r)) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
   });
 
   it('has something for every man to say, whatever his tier', () => {
     // Only a burnt man says the burn concepts, and only through Comms.burnLine (enemies/burnt.ts).
-    for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c))) {
+    for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c) && !OT_CONCEPTS.has(c))) {
       // A concept only a captive (or only a dazed man...) says is checked in the first condition that says it (chatter/condition.ts).
       const cond = (['fine', 'captive', 'dazed', 'down', 'hurt'] as const).find(c => conceptOpen(concept, c))!;
       // A concept said only in each personality's own words (`selfEnd`): three for every personality, in every tier it is said in.
@@ -108,7 +115,9 @@ describe('the rule table', () => {
     const random = mulberry32(3);
     for (let t = 0; t < 4000; t += 0.5) {
       const tier = TIERS[Math.floor(random() * TIERS.length)]!;
-      const row = m.pick(CONCEPTS[Math.floor(random() * CONCEPTS.length)]!, facts(tier), t, random);
+      const concept = CONCEPTS[Math.floor(random() * CONCEPTS.length)]!;
+      if (OT_CONCEPTS.has(concept)) continue;
+      const row = m.pick(concept, facts(tier), t, random);
       if (row >= 0) expect(RULES[row]!.text).not.toMatch(FORBID[tier]);
     }
   });

@@ -34,6 +34,8 @@ import { ALLOW, BIT, conditionOf, type SpeakerCondition } from './condition';
 import type { Convo } from './conversations';
 import { FACTION } from './names';
 import { RULES } from './lines';
+import { FIRST_OT_ROUND } from '../overtime/plan';
+import { hasRow } from '../overtime/netVoice';
 
 /** Seconds a briefing waits for the wave's first squad to have men inside, before it is dropped. */
 const BRIEF_WAIT = 20;
@@ -126,6 +128,8 @@ export class Arrivals {
   private readonly angleUses = new Map<string, number>();
   /** The angle of each briefing this match, for the probe and the tests. */
   readonly angles: string[] = [];
+  /** Overtime: troops whose rumour has been said in a briefing this run. */
+  private readonly rumoured = new Set<string>();
   /** The Office remark waiting for its opener, and its room: the room and the gap are spent once the opener is said. */
   private officeTalk: Convo | null = null;
   private officeSerial = 0;
@@ -167,6 +171,7 @@ export class Arrivals {
     this.history.length = 0;
     this.angleUses.clear();
     this.angles.length = 0;
+    this.rumoured.clear();
     this.officeTalk = null;
     this.stats.briefings = this.stats.finals = this.stats.office = 0;
   }
@@ -286,6 +291,9 @@ export class Arrivals {
   /** The report, a question, an answer, and one more thing when there is one. True when it opened (or never will). */
   brief(o: Outpost, q: OutpostSquad): boolean {
     const wave = this.briefWave;
+    // Overtime (overtime/netTalk.ts flags): round 11 has its own briefing, the handover heard from below.
+    const ot = o.overtimeNet?.flags() ?? null;
+    if (ot?.overtime && wave === FIRST_OT_ROUND) return this.overtimeBrief(o, q, wave);
     const a = (q.radioman?.fighting ? q.radioman : null) ?? (q.leader?.fighting ? q.leader : null) ?? q.members.find(m => m.fighting) ?? null;
     if (!a || !this.talk.can(a, 'waveBrief')) return false;
     const final = Arrivals.isFinal(wave);
@@ -318,6 +326,12 @@ export class Arrivals {
     const label = angle ?? 'plain';
     this.angleUses.set(label, (this.angleUses.get(label) ?? 0) + 1);
     this.angles.push(label);
+    // Overtime from round 12: the one more thing is a troop's rumour, or "they keep sending us".
+    if (ot?.overtime && this.overtimeMore(o, q, c, a, ot)) {
+      this.stats.briefings++;
+      this.talk.advance(c, this.w.now);
+      return true;
+    }
     const more = this.moreFact(o);
     if (more) {
       const extra: Record<string, boolean> = { [more]: true };
@@ -336,6 +350,85 @@ export class Arrivals {
     this.stats.briefings++;
     if (final) this.stats.finals++;
     this.talk.advance(c, this.w.now);
+    return true;
+  }
+
+  /**
+   * Round 11 in Overtime: one of the script's four takes, by who opens it (the Veteran has two, the Stickler and the Wiseguy one
+   * each), the Rookie's question, the opener's own answer, and one more thing. One a run: a later round never has it again.
+   */
+  private overtimeBrief(o: Outpost, q: OutpostSquad, wave: number): boolean {
+    const takes = (s: Soldier): number[] => {
+      const p = personalityOf(s.voice);
+      return p === 'veteran' ? [1, 4] : p === 'stickler' ? [2] : p === 'wiseguy' ? [3] : [];
+    };
+    const fit = (m: Soldier): boolean => m.fighting && takes(m).length > 0 && this.talk.can(m, 'otBrief');
+    const a = (q.radioman && fit(q.radioman) ? q.radioman : null) ?? (q.leader && fit(q.leader) ? q.leader : null) ?? q.members.find(fit) ?? null;
+    if (!a) return false;
+    const pick = takes(a);
+    const take = pick[Math.floor(Math.random() * pick.length)]!;
+    const flags: Record<string, boolean> = { overtime: true, [`otTake${take}`]: true };
+    // The Rookie asks: one in the squad, else one on the net.
+    const rookie = (m: Soldier): boolean => m !== a && m.fighting && personalityOf(m.voice) === 'rookie' && this.talk.can(m, 'otBriefAsk');
+    const b = q.members.find(rookie) ?? o.soldiers.find(rookie) ?? null;
+    const c = this.talk.open('brief', a, b, 'radio');
+    if (!c) return false;
+    c.c = a;
+    c.apt = () => this.wave === wave && !this.contact(q, this.w.now);
+    c.step('a', 'otBrief', { essential: true, flags: () => flags, patience: OPENER_PATIENCE, turn: true });
+    if (b) {
+      c.step('b', 'otBriefAsk', { flags: () => flags, patience: 6 });
+      c.step('c', 'otBriefAnswer', { flags: () => flags, patience: 6 });
+    }
+    const more = { overtime: true };
+    // He has just answered his own report's question: the one more thing after a breath (the same voice may go on only after a pause).
+    c.step('a', 'otBriefMore', { flags: () => more, patience: 6, fresh: true, pause: 0.6 });
+    this.angles.push('overtime');
+    this.stats.briefings++;
+    this.talk.advance(c, this.w.now);
+    return true;
+  }
+
+  /**
+   * Overtime's one more thing (rounds 12 on): a troop in this round that has had no rumour yet; else from round 13, half the time,
+   * "they keep sending us". A question gets its own answer from a man whose personality has it (the row's `follow`).
+   */
+  private overtimeMore(o: Outpost, q: OutpostSquad, c: Convo, a: Soldier, ot: Readonly<Record<string, boolean>>): boolean {
+    let concept: CommsKind | null = null;
+    let flags: Record<string, boolean> = {};
+    for (const t of ['moraleOfficer', 'optic', 'airLiaison', 'flameTrooper', 'weaponsTeam', 'linkedPair', 'item9']) {
+      if (!ot[t] || this.rumoured.has(t)) continue;
+      concept = 'otTroopRumour';
+      flags = { [t]: true, rumour: true };
+      this.rumoured.add(t);
+      break;
+    }
+    if (!concept && ot.overtimeLate && Math.random() < 0.5) {
+      concept = 'otSending';
+      flags = { overtimeLate: true };
+    }
+    if (!concept) return false;
+    const said = concept;
+    const answer: CommsKind = said === 'otTroopRumour' ? 'otTroopRumourAnswer' : 'otSendingAnswer';
+    // "They keep sending us" is said aloud to the men beside him, not on the net; a rumour goes on the net with the briefing.
+    const channel = said === 'otSending' ? 'shout' : 'radio';
+    c.step('a', said, { flags: () => flags, patience: 6, fresh: true, channel, pick: () => (hasRow(said, flags, a) ? said : null) });
+    let follow: Record<string, boolean> = {};
+    c.step('c', answer, {
+      flags: () => follow,
+      patience: 6,
+      channel,
+      pick: cv => {
+        const row = RULES[o.comms.lastRow];
+        if (!row?.follow || row.concept !== said) return null;
+        follow = { [row.follow]: true };
+        const by = (m: Soldier): boolean => m !== cv.a && m !== cv.b && m.fighting && hasRow(answer, follow, m);
+        const who = q.members.find(by) ?? o.soldiers.find(by) ?? null;
+        if (!who) return null;
+        cv.c = who;
+        return answer;
+      },
+    });
     return true;
   }
 

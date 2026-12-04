@@ -280,6 +280,7 @@ def plan(args, pers):
         if only and not any(row['id'].startswith(o) for o in only): continue
         if row.get('voiced') is False: continue  # text only (slots.json, lines.json)
         if not args.air and row['id'].startswith('ch.garrison.air'): continue  # air radio rows are the pilots' (airRadio.ts)
+        if row.get('voice'): continue  # said by someone who is not a trooper, in that voice only (Overtime's General: overtime-lines.py --rows)
         want = row.get('personality')
         want = [want] if isinstance(want, str) else (want or [])
         for suffix in suffixes:

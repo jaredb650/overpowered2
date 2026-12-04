@@ -36,10 +36,13 @@ import { classOf, conditionOf } from './condition';
 import { rowsFor } from './rules';
 import { FACTION } from './names';
 import { RULES } from './lines';
+import { hasRow } from '../overtime/netVoice';
 
 /** Seconds between small talks across the map, and the chance an eligible squad starts one at a scan (every `SCAN` s). */
 export const SMALL_TALK_GAP = 150;
 const SMALL_TALK_CHANCE = 0.12;
+/** Overtime: the share of quiet moments spent on the General or on being sent again, when there is something to say. */
+const OT_ASIDE = 0.5;
 const SCAN = 2;
 /** Seconds with nothing seen, shot, hit or killed before anyone chats. */
 export const QUIET_FOR = 20;
@@ -194,6 +197,8 @@ export class Quiet {
     for (const q of o.squads) {
       if (this.chatted.has(q) || this.talk.busy(q) || !this.calm(o, q, now)) continue;
       if (Math.random() > SMALL_TALK_CHANCE) continue;
+      // Overtime: half the quiet moments are about him (overtime/netTalk.ts flags), when there is something to say.
+      if (Math.random() < OT_ASIDE && this.overtimeAside(o, q, now)) return;
       if (this.start(q, now)) return;
     }
   }
@@ -245,6 +250,47 @@ export class Quiet {
     this.chatSerial = c.serial;
     this.chatted.add(q);
     this.used.add(script.fact);
+    this.nextTalkAt = now + SMALL_TALK_GAP;
+    this.stats.smallTalks++;
+    this.talk.advance(c, now);
+    return true;
+  }
+
+  /**
+   * Overtime: a quiet word about the General (`otFear`, once he has been on the net this round) or about being sent again
+   * (`otSending`, from round 13), and its answer when it is a question (the row's `follow`), from a man whose personality has it.
+   */
+  private overtimeAside(o: Outpost, q: OutpostSquad, now: number): boolean {
+    const ot = o.overtimeNet?.flags();
+    if (!ot?.overtime) return false;
+    const options: [CommsKind, CommsKind, Record<string, boolean>][] = [];
+    if (ot.theatreHeard) options.push(['otFear', 'otFearAnswer', { theatreHeard: true }]);
+    if (ot.overtimeLate) options.push(['otSending', 'otSendingAnswer', { overtimeLate: true }]);
+    if (options.length === 0) return false;
+    const [said, answer, flags] = options[Math.floor(Math.random() * options.length)]!;
+    const a = q.members.find(m => this.fine(m) && hasRow(said, flags, m)) ?? null;
+    if (!a) return false;
+    const c = this.talk.open('smallTalk', a, null);
+    if (!c) return false;
+    c.quiet = true;
+    c.step('a', said, { essential: true, flags: () => flags, patience: 2, fresh: true });
+    let follow: Record<string, boolean> = {};
+    c.step('b', answer, {
+      flags: () => follow,
+      patience: 2,
+      pick: cv => {
+        const row = RULES[o.comms.lastRow];
+        if (!row?.follow || row.concept !== said) return null;
+        follow = { [row.follow]: true };
+        const who = q.members.find(m => m !== cv.a && this.fine(m) && hasRow(answer, follow, m)) ?? null;
+        if (!who) return null;
+        cv.b = who;
+        return answer;
+      },
+    });
+    this.chat = c;
+    this.chatSerial = c.serial;
+    this.chatted.add(q);
     this.nextTalkAt = now + SMALL_TALK_GAP;
     this.stats.smallTalks++;
     this.talk.advance(c, now);

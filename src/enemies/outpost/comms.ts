@@ -775,6 +775,11 @@ export class Comms {
   }
 
   /** Nothing said, and why (`refusal`, for a probe). */
+  /** The rule-table row of the last line said (Overtime's net reads its `follow`). */
+  get lastRow(): number {
+    return this.line.row ?? -1;
+  }
+
   private refuse(why: string): number {
     this.refusal = why;
     return -1;

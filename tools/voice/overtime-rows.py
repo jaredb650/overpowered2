@@ -35,6 +35,19 @@ HUSHED_RADIO = 'quiet, shaken, speaking low into his radio'
 rows = []
 
 
+VOICE = {'V': 'gravelly veteran, dry and steady', 'S': 'precise and clipped, by the book', 'R': 'young and nervous',
+         'W': 'flat, dry, sarcastic', None: 'a steady soldier'}
+MOOD = {'hushed': 'quiet and low', 'afraid': 'uneasy, asking', 'urgent': 'urgent, under fire', 'panic': 'panicked, shouting',
+        'calm': '', 'grief': 'shaken'}
+
+
+def default_direction(who, emotion, radio, joke):
+    """Every row gets a delivery note (the chatter notes' rule): the personality's voice, the mood, and the radio."""
+    base = 'flat, dry, quietly serious' if who == 'W' and joke is False else VOICE[who]
+    parts = [base] + ([MOOD[emotion]] if MOOD.get(emotion) else []) + (['into his radio'] if radio else [])
+    return ', '.join(parts)
+
+
 def row(concept, who, text, *, crit=None, tiers=None, priority='idle', cooldown=60, radio=False, emotion='calm', channel='shout',
         direction=None, interruptible=True, once=None, joke=None, values=None, tag=None, follow=None):
     """One row. `who` is a personality letter, None for shared, or 'G' for the General."""
@@ -43,7 +56,7 @@ def row(concept, who, text, *, crit=None, tiers=None, priority='idle', cooldown=
     n = 1 + sum(1 for r in rows if r['concept'] == concept and r['_tag'] == t)
     r = {
         'id': f'ch.garrison.{concept}.{t}.{n}', 'faction': 'garrison', 'concept': concept, 'criteria': dict(crit or {}), 'unit': None,
-        'personality': None if general else P[who], 'morale_tier': list(tiers or ALL_TIERS), 'text': text, 'priority': priority,
+        'personality': None if general else P[who], 'morale_tier': ['high'] if general else list(tiers or ALL_TIERS), 'text': text, 'priority': priority,
         'cooldown': cooldown, 'radio': radio or general, 'interruptible': interruptible, 'emotion': emotion,
         'channel': 'radio' if (radio or general) else channel, 'direction': direction or (GENERAL if general else None), '_tag': t,
     }
@@ -52,7 +65,7 @@ def row(concept, who, text, *, crit=None, tiers=None, priority='idle', cooldown=
     if follow: r['follow'] = follow
     if joke is not None: r['joke'] = joke
     if values: r['values'] = values
-    if r['direction'] is None: del r['direction']
+    if r['direction'] is None: r['direction'] = default_direction(who, r['emotion'], r['radio'], joke)
     rows.append(r)
 
 
@@ -257,7 +270,8 @@ for troop, moments in TROOPS.items():
             who, text = line[0], line[1]
             answer = line[2] if len(line) > 2 and isinstance(line[2], tuple) else None
             how = line[2] if len(line) > 2 and isinstance(line[2], str) else None
-            crit = {troop: True, moment: True}
+            # `dead` is a fact Comms sets itself (a line naming a dead man): the troop's death is `troopDead`.
+            crit = {troop: True, ('troopDead' if moment == 'dead' else moment): True}
             if answer: seq += 1
             panicky = moment in ('dead', 'oneDead') and troop == 'moraleOfficer'
             row(concept, who, text, crit=crit, tiers=BROKEN if panicky else tiers, radio=radio, cooldown=120, joke=False if who == 'W' and moment in ('dead', 'burst', 'bothDead') else None,

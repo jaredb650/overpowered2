@@ -69,7 +69,12 @@ export type CommsKind =
   // Talking to each other 2 (2026-12-04): the answers a fight is made of (comms.ts CHAIN).
   | 'checkIn' | 'checkInReply' | 'pressure' | 'pressureReply' | 'steady' | 'steadyReply' | 'waitUp' | 'keepUp' | 'getBack' | 'refuseBack'
   | 'eyesOn' | 'dyingReply' | 'dyingLast' | 'fixAck' | 'backUp' | 'spareMag' | 'magThanks' | 'lostReply' | 'playerHitReply'
-  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck';
+  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck'
+  // Endless Humans Overtime (overtime/netTalk.ts): the troopers' rows and General Whitcombe's own on the net (`voice: gwhit`).
+  | 'otHandover' | 'otHandoverHush' | 'otAuthOrder' | 'otAuthReply' | 'otAuthReply2' | 'otBrief' | 'otBriefAsk' | 'otBriefAnswer'
+  | 'otBriefMore' | 'otNetAsk' | 'otNetReply' | 'otNetCall' | 'otNetAnswer' | 'otNetClose' | 'otOrder' | 'otOrderAck' | 'otFear'
+  | 'otFearAnswer' | 'otSending' | 'otSendingAnswer' | 'otTroopRumour' | 'otTroopRumourAnswer' | 'otTroopNear' | 'otTroopNearAnswer'
+  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask';
 
 export interface CommsLine {
   kind: CommsKind;

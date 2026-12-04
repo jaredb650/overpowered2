@@ -54,7 +54,7 @@ export interface NetVoice {
   roll(): number;
 }
 
-interface Bus {
+export interface NetBus {
   on<K extends keyof NetEvents>(type: K, fn: (e: NetEvents[K]) => void): () => void;
 }
 interface NetEvents {
@@ -112,7 +112,7 @@ export class OvertimeNet {
   private take = 0;
   private readonly offs: (() => void)[] = [];
 
-  constructor(events: Bus | null, private readonly voice: NetVoice, private readonly offering: () => boolean = () => true) {
+  constructor(events: NetBus | null, private readonly voice: NetVoice, private readonly offering: () => boolean = () => true) {
     if (!events) return;
     this.offs.push(
       events.on('commander:fulfilled', () => { if (this.offering()) this.later(HANDOVER_NET_AFTER, () => this.handover()); }),
@@ -231,7 +231,7 @@ export class OvertimeNet {
     if (troop === 'linkedPair') return;
     const at = this.voice.body(id);
     const who: Who = at ? { near: at, radius: DEAD_RADIUS, not: id } : { any: true, not: id };
-    if (state === 'dead') this.trooperSay('otTroopDown', who, { [troop]: true, dead: true });
+    if (state === 'dead') this.trooperSay('otTroopDown', who, { [troop]: true, troopDead: true });
     else this.trooperSay('otTroopTaken', who, { [troop]: true, captured: true });
   }
 

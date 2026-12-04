@@ -72,6 +72,9 @@ import { ARMOUR } from '../wounds/armour';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { isGuest } from '../../core/coop';
+import { MISSION_ID } from '../../campaign/select';
+import { OvertimeNet, type NetBus } from './overtime/netTalk';
+import { OutpostNetVoice } from './overtime/netVoice';
 
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
@@ -180,6 +183,8 @@ export class Outpost {
   readonly wounds: WoundSystem;
   /** The mind behind them. See src/enemies/commander. */
   readonly commander: Commander;
+  /** Endless Humans Overtime's trooper rows and General Whitcombe on the net (overtime/netTalk.ts). */
+  readonly overtimeNet: OvertimeNet;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -285,6 +290,9 @@ export class Outpost {
     this.waves = new OutpostWaves(w.ctx, this, manager);
     this.wounds = new WoundSystem(w, this, manager);
     this.commander = new Commander(w, this, manager);
+    this.overtimeNet = new OvertimeNet(w.ctx.events as unknown as NetBus, new OutpostNetVoice(w.ctx, this), () => ACTIVE.def.id === 'outpost' && !MISSION_ID);
+    // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
+    w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
     this.suppression = new Suppression(w);
     this.stealth.onLockdown = reason => this.onStealthLockdown(reason);
@@ -512,6 +520,7 @@ export class Outpost {
   }
 
   reset(): void {
+    this.overtimeNet.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -743,6 +752,7 @@ export class Outpost {
     const now = w.now;
     this.flushLeaving();
     this.comms.update();
+    if (!this.guest()) this.overtimeNet.update(dt);
     this.vehicles.update();
     this.dread.update(dt);
     // Co-op host: every player has their own motion and their own stillness, and each man looks for the one he is after.

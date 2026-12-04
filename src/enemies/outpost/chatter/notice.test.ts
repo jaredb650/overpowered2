@@ -269,6 +269,8 @@ describe('every noticing and witness step has a line', () => {
     }
     // A step's speaker ('a' : 'b') is not a concept.
     for (const role of ['a', 'b', 'c']) used.delete(role);
+    // Overtime's steps always carry their facts (a take, a troop): their lines are proven in overtime/wiring.test.ts.
+    for (const k of [...used]) if (k.startsWith('ot')) used.delete(k);
     expect(used.size).toBeGreaterThan(25);
     for (const k of used) expect(STEP_REACH[k as CommsKind], `${k} has no STEP_REACH entry`).toBeTruthy();
   });

@@ -79,6 +79,10 @@ export interface ChatterRule {
   values?: Readonly<Record<string, readonly string[]>>;
   /** False: never voiced, the line is text only (a prisoner's tell with squad, count and place has tens of thousands of forms). */
   voiced?: boolean;
+  /** Said by someone other than a trooper, in that voice only (`gwhit`: General Whitcombe on the net, overtime/netVoice.ts). */
+  voice?: string;
+  /** The flag this row's answer needs (Overtime's openers, overtime/netTalk.ts): the answer is its own, asked for with it. */
+  follow?: string;
   /**
    * Never said any more. lines.json is append-only (co-op sends row indexes), so a line the owner no longer wants is retired in
    * place: the flamethrower's jokes (2026-12-04: "They should not be excited to get incinerated to death").

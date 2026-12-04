@@ -304,7 +304,9 @@ describe('8. jokes are for men who are Fine', () => {
     const straight = RULES.filter(r => r.personality === 'wiseguy' && r.joke === false).map(r => r.text);
     // And 22 from the flamethrower, the sword's turn, grief by method, grenades and etiquette (2026-12-04): a wiseguy facing fire
     // or watching a man burn is not joking ("They should not be excited to get incinerated to death").
-    expect(straight).toHaveLength(34);
+    // And 14 from Overtime's script (tools/voice/overtime-rows.py): under the General, at a death, or about the next round, he is not
+    // joking ("...Right. No more jokes on the net. I mean it.").
+    expect(straight).toHaveLength(48);
   });
 
   it('"Sorry. Mostly sorry." and "Does the turret take requests?" are not said hurt; the plain answers still are', () => {

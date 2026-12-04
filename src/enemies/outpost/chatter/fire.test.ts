@@ -26,7 +26,9 @@ afterEach(() => {
 const rowOf = (l: { row?: number }) => RULES[l.row!]!;
 /** The first row these rows were appended at (talk 2 ended at 2818). */
 const FIRST = 2819;
-const NEW = RULES.slice(FIRST);
+/** Up to the Overtime rows appended after these (tools/voice/overtime-rows.py), which keep the approved script's own lengths. */
+const LAST = RULES.findIndex(r => r.id.startsWith('ch.garrison.ot'));
+const NEW = RULES.slice(FIRST, LAST < 0 ? undefined : LAST);
 const words = (t: string) => (t.match(/[A-Za-z0-9']+/g) ?? []).length;
 
 describe('the rows', () => {

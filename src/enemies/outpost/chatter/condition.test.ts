@@ -73,7 +73,9 @@ describe('could he say that? (the condition gate)', () => {
   });
 
   it('gives every new row a delivery note, and the conversation and condition lines stay short', () => {
-    const fresh = RULES.slice(RULES.findIndex(r => r.concept === 'helmetHeld'));
+    // Up to the Overtime rows, which keep the approved script's own lengths (tools/voice/overtime-rows.py).
+    const ot = RULES.findIndex(r => r.id.startsWith('ch.garrison.ot'));
+    const fresh = RULES.slice(RULES.findIndex(r => r.concept === 'helmetHeld'), ot < 0 ? undefined : ot);
     expect(fresh.length).toBeGreaterThan(80);
     for (const r of fresh) {
       expect(r.direction, r.id).toBeTruthy();
