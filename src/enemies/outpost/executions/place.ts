@@ -9,13 +9,16 @@
  * prompt never offers what it cannot do.
  */
 import * as THREE from 'three';
-import { CG } from '../../../core/contracts';
+import { CG, type RayHit } from '../../../core/contracts';
 
+/** The physics queries placing needs. Rays write into one result (`raycastInto`), so a check every frame makes nothing. */
 export interface PlaceWorld {
   overlapCapsule(center: THREE.Vector3, radius: number, halfHeight: number, mask?: number): boolean;
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask?: number): { distance: number; point: THREE.Vector3 } | null;
+  raycastInto(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number, out: RayHit): boolean;
   sweepCapsule(from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask?: number): { fraction: number } | null;
 }
+/** The one ray result placing writes into. */
+const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
 /** The player's capsule (player/tuning.ts MOVE.radius, standHeight), and the victim's. */
 export const PLAYER_RADIUS = 0.45;
@@ -55,8 +58,7 @@ const _down = new THREE.Vector3(0, -1, 0);
 /** The floor height under `x, z`, from a ray down from `fromY + 1` m; NaN if none within 2 m. */
 function floorAt(world: PlaceWorld, x: number, fromY: number, z: number): number {
   _o.set(x, fromY + 1, z);
-  const hit = world.raycast(_o, _down, 2.2, MASK);
-  return hit ? hit.point.y : NaN;
+  return world.raycastInto(_o, _down, 2.2, MASK, _hit) ? _hit.point.y : NaN;
 }
 
 /** A capsule of `radius`, `height` standing with its feet at `feet` overlaps the world. */
@@ -73,7 +75,7 @@ function clear(world: PlaceWorld, a: THREE.Vector3, b: THREE.Vector3): boolean {
   const len = _d.length();
   if (len < 1e-4) return true;
   _d.divideScalar(len);
-  return world.raycast(a, _d, len, MASK) === null;
+  return !world.raycastInto(a, _d, len, MASK, _hit);
 }
 
 const _from = new THREE.Vector3();

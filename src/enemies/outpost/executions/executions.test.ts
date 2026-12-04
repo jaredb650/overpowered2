@@ -65,6 +65,15 @@ function standInPlayer(ctx: { events: Ctx['events'] }) {
 /** A flat floor at y 0 and nothing else. */
 const physics = {
   raycast: (o: THREE.Vector3, d: THREE.Vector3) => (d.y < -0.5 ? { distance: o.y, point: new THREE.Vector3(o.x, 0, o.z), normal: new THREE.Vector3(0, 1, 0) } : null),
+  raycastInto: (o: THREE.Vector3, d: THREE.Vector3, max: number, _mask: number, out: { distance: number; point: THREE.Vector3 }) => {
+    // The floor at y 0, and only within the ray's length.
+    if (d.y >= 0) return false;
+    const t = o.y / -d.y;
+    if (t > max) return false;
+    out.distance = t;
+    out.point.set(o.x + d.x * t, 0, o.z + d.z * t);
+    return true;
+  },
   overlapCapsule: () => false,
   sweepCapsule: () => null,
   radialListeners: new Set(), bandListeners: new Set(), preStep: new Set(),
@@ -551,21 +560,45 @@ describe('the fix round: takeovers, one hold one man, tails, isolation (stage A 
     expect(dreadOf(true) - dreadOf(false)).toBeCloseTo(5, 6);
   });
 
-  it('no hit-stop and no new time scale while the scene runs; both allowed again after it', () => {
+  it('the kill brings no hit-stop and no slow motion; an unrelated request in the same scene still works', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    // What a perk granted by the kill would do (progression on `enemy:killed`): a freeze-frame and a slow motion.
+    g.ctx.events.on('enemy:killed', () => {
+      g.ctx.time.hitStop(0.05);
+      g.ctx.time.pushScale('slowmo', 0.25);
+    });
+    g.x.startOn(s, 'pistol');
+    g.run(0.3);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.ctx.time.scaleLock).toBe(false);
+    g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBe(1);
+    // Something else in the game asking during the scene (another fight's hit-stop) is not lost.
+    const h = game();
+    const t = h.man();
+    t.injuries.condition = 'mortal';
+    h.x.startOn(t, 'pistol');
+    h.run(0.1);
+    h.ctx.time.hitStop(0.05);
+    h.ctx.time.tick(1 / 60);
+    expect(h.ctx.time.scale).toBeLessThan(1);
+  });
+
+  it('the player dying mid-scene ends it at once, and the death beat\'s slow motion still takes', () => {
     const g = game();
     const s = g.man();
     s.injuries.condition = 'mortal';
     g.x.startOn(s, 'pistol');
-    expect(g.ctx.time.scaleLock).toBe(true);
-    g.ctx.time.hitStop(0.05);
-    g.ctx.time.pushScale('slowmo', 0.25);
-    g.ctx.time.tick(1 / 60);
-    expect(g.ctx.time.scale).toBe(1);
-    g.run(0.5);
-    expect(g.ctx.time.scaleLock).toBe(false);
-    g.ctx.time.hitStop(0.05);
-    g.ctx.time.tick(1 / 60);
-    expect(g.ctx.time.scale).toBeLessThan(1);
+    g.run(0.1);
+    g.ctx.events.emit('player:died', { source: 'test' });
+    expect(g.x.active).toBe(false);
+    expect(g.player.parked).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    g.ctx.time.pushScale('hud-death', 0.3, 0.01, 0.2);
+    for (let i = 0; i < 10; i++) g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBeLessThan(0.9);
   });
 
   it('a tail runs on its own man, its blast death is counted and rewarded once, and it is cleaned up', () => {
@@ -610,5 +643,155 @@ describe('the fix round: takeovers, one hold one man, tails, isolation (stage A 
     expect(ended).toEqual([true]);
     expect(t.executing).toBeNull();
     expect(h.events['enemy:killed']).toBe(0);
+  });
+});
+
+describe('the fix round 2: tails retired once, the blast held off the clock, one kill from a hook', () => {
+  const sounds = { has: isSound } as unknown as ReadonlySet<string>;
+  /** A fused scene: no kill of its own; at 1.0 s in its tail, its blast (the real `api.explode` path) kills him. */
+  const fused = (ends: string[], blast = true): ExecScene => ({
+    ...placeholder('grenade'), placeholder: false, kill: null, killAt: 1.0, tail: 1.0, length: 0.45, drawAt: 0.3,
+    hooks: {
+      frame: (api, t) => { if (blast && t >= 1.0 && api.enemy.alive) api.explode(api.point('sternum', new THREE.Vector3()), 7, 190); },
+      end: (api, aborted) => ends.push(`${(api.enemy as Enemy).uid} ${aborted}`),
+    },
+  });
+  /** Combat's blast as it behaves: its own freeze-frame (Combat.ts), and the man at its centre killed by it. */
+  const blastOf = (g: ReturnType<typeof game>) => {
+    (g.ctx as { combat: unknown }).combat = {
+      explode: (_at: THREE.Vector3, spec: { source: string }) => {
+        g.ctx.time.hitStop(0.052);
+        for (const m of g.o.soldiers) {
+          if (m.executing !== 'grenade' || !m.e.alive) continue;
+          g.o.killOutright(m.e as Enemy, { amount: 999, type: 'explosive', point: m.e.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 50, source: spec.source, region: 'chest' });
+        }
+      },
+    };
+  };
+
+  it('two fused scenes at once: each man dies once, each tail ends once, none is left behind', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends)];
+    expect(checkScene(g.x.scenes[0]!, sounds)).toEqual([]);
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    // The first fuse burns; a second man, a second scene.
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    expect(g.x.startOn(b, 'grenade')).toBe(true);
+    g.run(2.0);
+    expect(a.e.alive).toBe(false);
+    expect(b.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(2);
+    expect(g.events['execution:kill']).toBe(2);
+    expect(ends.sort()).toEqual([`${a.e.uid} false`, `${b.e.uid} false`].sort());
+    expect(a.executing).toBeNull();
+    expect(b.executing).toBeNull();
+    // The blast's freeze-frame was the execution's: held off the clock.
+    g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBe(1);
+  });
+
+  it('a reset with a scene and a fuse both live: both let go once, no kill, nobody stranded', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends)];
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    g.x.startOn(b, 'grenade');
+    g.run(0.1);
+    g.ctx.events.emit('run:start', {});
+    expect(g.events['enemy:killed']).toBe(0);
+    expect(ends.sort()).toEqual([`${a.e.uid} true`, `${b.e.uid} true`].sort());
+    for (const m of [a, b]) {
+      expect(m.executing).toBeNull();
+      expect(m.e.pinned).toBe(false);
+      expect(m.e.scriptedNpc).toBe(false);
+    }
+    g.ctx.events.emit('run:start', {});
+    expect(ends.length).toBe(2);
+  });
+
+  it('an abort with a scene and a fuse both live: each man killed once, each run ended once', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends, false)];
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    g.x.startOn(b, 'grenade');
+    g.run(0.1);
+    g.ctx.events.emit('shop:open', {});
+    expect(g.events['enemy:killed']).toBe(2);
+    expect(g.events['execution:kill']).toBe(2);
+    expect(ends.length).toBe(2);
+    expect(g.player.parked).toBe(false);
+  });
+
+  it('a hook-driven scene that never kills: the system kills once at its end (the floor under the contract check)', () => {
+    const g = game();
+    const scene: ExecScene = { ...placeholder('knife'), placeholder: false, kill: null, killAt: 0.3, hooks: { frame: () => {} } };
+    g.x.scenes = [scene];
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'knife');
+    g.run(0.8);
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('a hook kill due at the very end gets its frame and is the one kill', () => {
+    const g = game();
+    const hookKills: number[] = [];
+    const scene: ExecScene = {
+      ...placeholder('knife'), placeholder: false, kill: null, killAt: 0.45,
+      hooks: { frame: (api, t) => { if (t >= 0.45 && api.enemy.alive) { hookKills.push(t); api.killNow({ type: 'slash', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 }); } } },
+    };
+    g.x.scenes = [scene];
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'knife');
+    g.run(0.8);
+    expect(hookKills.length).toBe(1);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('no offer and no prompt while a grenade cooks, or once his stand spot is blocked', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.hold.offer()).toBe(true);
+    (g.weapons as { grenadeCooking?: boolean }).grenadeCooking = true;
+    g.frame();
+    expect(g.x.hold.offer()).toBe(false);
+    expect(g.x.focused).toBeNull();
+    (g.weapons as { grenadeCooking?: boolean }).grenadeCooking = false;
+    g.run(0.2);
+    expect(g.x.focused).toBe(s);
+    (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => true;
+    try {
+      g.frame();
+      expect(g.x.hold.offer()).toBe(false);
+      expect(g.x.focused).toBeNull();
+      expect(g.x.startOn(s, 'pistol')).toBe(false);
+    } finally {
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => false;
+    }
   });
 });

@@ -265,7 +265,7 @@ export interface MeleeHold {
   begin(): void;
   /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
   press?(): void;
-  /** True while the weapon must take no input: a scene running and its grace after (fire, reload, switch, grenades). */
+  /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
   locked?(): boolean;
 }
 
@@ -274,6 +274,8 @@ export interface WeaponSystem extends GameSystem {
   meleeHold?: MeleeHold | null;
   /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
   readonly meleeHeld?: number;
+  /** A grenade is cooking in the hand. Unset on a stand-in weapon system. */
+  readonly grenadeCooking?: boolean;
   /** 0..1 Lance charge or Buzzsaw spin, for the HUD. */
   readonly charge: number;
   /** 0..1 how open the crosshair should sit. */

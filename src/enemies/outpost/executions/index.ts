@@ -14,7 +14,7 @@
  * Single player only: no co-op world, no PvP match, and nothing sent. No slow motion and no hit-stop. Clocks: `ctx.time`.
  */
 import * as THREE from 'three';
-import { CG, type CharacterInstance, type CorpseHit, type DamageInfo } from '../../../core/contracts';
+import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type RayHit } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyInstance, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
@@ -149,6 +149,8 @@ interface Run {
   api: Api;
   /** The reward was given (at the kill, or earlier by the scene: `api.reward`). */
   rewarded: boolean;
+  /** Let go for good (its end hook run, its man his own again): once, whatever ends it. */
+  retired: boolean;
 }
 
 const _a = new THREE.Vector3();
@@ -164,6 +166,10 @@ const _fing = new THREE.Vector3();
 const _pa = new THREE.Vector3();
 const _pb = new THREE.Vector3();
 const _span: Span = { a: -1, b: -1, u: 0 };
+/** The one ray result the checks write into. */
+const _ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+/** Fuses that may burn at once; past it the oldest goes off early. */
+const MAX_TAILS = 4;
 const _cam = new THREE.Vector3();
 const _shape: PostureShape = { ...postureShape('stand') };
 const _placement: Placement = { spot: new THREE.Vector3(), victim: new THREE.Vector3(), yaw: 0 };
@@ -189,8 +195,11 @@ export class Executions {
   private hasLane = false;
   private lookAt = 0;
   private run: Run | null = null;
-  /** A scene's tail after the player is free (the grenade's fuse): hooks still run. */
-  private tail: Run | null = null;
+  /**
+   * Scenes in their tail after the player is free (the grenade's fuse): hooks still run. More than one at once when a new
+   * execution starts while an earlier fuse burns; each is retired once (`retire`).
+   */
+  private readonly tails: Run[] = [];
   private readonly recent: ExecId[] = [];
   private unprompt: (() => void) | null = null;
   private prompted = '';
@@ -234,7 +243,9 @@ export class Executions {
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
-      on('player:damaged', e => { if (this.run || this.tail || this.w.ctx.time.playerElapsed < this.graceUntil) this.metrics.playerDamage += e.amount; }),
+      on('player:damaged', e => { if (this.run || this.tails.length > 0 || this.w.ctx.time.playerElapsed < this.graceUntil) this.metrics.playerDamage += e.amount; }),
+      // A player dead (whatever got through) ends a scene at once: nothing of it may outlive him.
+      on('player:died', () => this.abort('death')),
       on('execution:abort', e => this.abort(e.reason)),
       on('game:state', e => { if (e.to === 'gameover' || e.to === 'menu') this.abort('state'); }),
       // A shop or a loadout screen takes the player (a supply pod's E at a wave break, Outpost Defense's terminals).
@@ -268,12 +279,8 @@ export class Executions {
 
   reset(): void {
     if (this.run) this.finish(this.run, true, false);
-    const tail = this.tail;
-    if (tail) {
-      this.tail = null;
-      tail.scene.hooks?.end?.(tail.api, true);
-      this.release(tail);
-    }
+    // Every burning tail too, with no kill: a reset drops everything.
+    for (let i = this.tails.length - 1; i >= 0; i--) this.retire(this.tails[i]!, true);
     this.run = null;
     this.focus = null;
     this.focusState = null;
@@ -281,7 +288,6 @@ export class Executions {
     this.holdState = null;
     this.recent.length = 0;
     this.graceUntil = -1;
-    this.w.ctx.time.scaleLock = false;
     this.clearPrompt();
   }
 
@@ -331,7 +337,8 @@ export class Executions {
     f.alive = p.alive;
     f.state = p.state;
     f.parked = p.parked;
-    f.blocked = !this.allowed();
+    // A grenade cooking in the hand: no execution is offered or started (the hand is not free).
+    f.blocked = !this.allowed() || this.w.ctx.weapons.grenadeCooking === true;
     return playerMay(f);
   }
   private readonly pfacts: PlayerFacts = { alive: true, state: 'ground', parked: false, blocked: false };
@@ -352,8 +359,8 @@ export class Executions {
       const dist = _a.length();
       const cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
       ok = inReach(state, e.position.x - p.position.x, e.position.y - p.position.y, e.position.z - p.position.z, cos)
-        && !(dist > 1e-3 && ctx.physics.raycast(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World));
-      if (ok && full) ok = this.place(s, state);
+        && !(dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World, _ray));
+      if (ok && full) ok = this.place(s, state, false);
     }
     this.checkedFrame = frame;
     this.checkedFor = s;
@@ -402,7 +409,7 @@ export class Executions {
   }
 
   /** A spot for the player at the framing every allowed scene asks for on his body (the nearest one), and the kick lane. */
-  private place(s: Soldier, state: ExecState): boolean {
+  private place(s: Soldier, state: ExecState, lane = true): boolean {
     const body = BODY_OF[state];
     let dist = Infinity;
     for (const sc of this.scenes) {
@@ -413,6 +420,8 @@ export class Executions {
     if (!Number.isFinite(dist)) return false;
     const { ctx } = this.w;
     if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot)) return false;
+    // The kick lane (a sweep) only where a scene is about to be picked: the look and the start, not every frame's check.
+    if (!lane) return true;
     const friends = this.friends;
     friends.length = 0;
     for (const o of this.o.soldiers) if (o !== s && o.fighting && o.e.alive) friends.push(o.e.center);
@@ -429,9 +438,9 @@ export class Executions {
     if (this.run) return false;
     // A hold is for the man it started on, checked whole every frame: reach, the cone, sight of him, a place to stand.
     if (this.holding) return this.check(this.holdOn!, this.holdState!, true);
-    // Before a hold: the man in focus (a full check every 0.1 s by the look), still in reach and in sight now.
+    // Before a hold: the man in focus, checked whole this frame (the same answer the prompt is shown on).
     if (!this.focus || !this.focusState) return false;
-    return this.check(this.focus, this.focusState, false);
+    return this.check(this.focus, this.focusState, true);
   }
 
   /** The press that starts a hold: it is for the man in focus now. */
@@ -440,9 +449,9 @@ export class Executions {
     this.holdState = this.focusState;
   }
 
-  /** The weapon takes no input: a scene is running, or its grace after it is not over. */
+  /** The weapon takes no input while a scene runs. Normal input comes back at release; the grace after is damage only. */
   private locked(): boolean {
-    return this.run !== null || this.w.ctx.time.playerElapsed < this.graceUntil;
+    return this.run !== null;
   }
 
   /** The F part of a prompt, or null. Prisoners join it onto theirs. */
@@ -491,9 +500,7 @@ export class Executions {
   update(): void {
     const { ctx, now } = this.w;
     const dt = ctx.time.playerDt;
-    // No hit-stop and no new time scale while a scene runs (time.ts `scaleLock`), set by `start` and let go by `finish`.
-    if (!this.run && ctx.time.scaleLock) ctx.time.scaleLock = false;
-    if (this.tail) this.stepTail(this.tail, dt);
+    for (let i = this.tails.length - 1; i >= 0; i--) this.stepTail(this.tails[i]!, dt);
     const run = this.run;
     if (run) {
       this.step(run, dt);
@@ -515,8 +522,9 @@ export class Executions {
         this.lookAt = now + LOOK_EVERY;
         this.look();
       }
-      // Between looks: turned away, out of reach or out of sight drops him at once, prompt and all.
-      if (this.focus && this.focusState && !this.check(this.focus, this.focusState, false)) {
+      // Between looks: turned away, out of reach, out of sight, no place to stand or a grenade cooking drops him at once,
+      // prompt and all.
+      if (this.focus && this.focusState && !this.check(this.focus, this.focusState, true)) {
         this.focus = null;
         this.focusState = null;
       }
@@ -531,6 +539,8 @@ export class Executions {
     this.holdOn = null;
     this.holdState = null;
     if (!s || !state || this.run || !this.check(s, state, true)) return false;
+    // The spot again, with the grenade's kick lane, for the pick.
+    if (!this.place(s, state, true)) return false;
     const body = BODY_OF[state];
     const facts = this.pickFacts(s, state);
     const scene = pickScene(allowedScenes(this.scenes, facts, this.allowedBuf), facts, this.recent, force);
@@ -590,12 +600,11 @@ export class Executions {
       carried: p.position.clone(), killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1,
-      wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false,
+      wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
     };
     run.api = new Api(this, run);
     this.run = run;
     this.last = run;
-    ctx.time.scaleLock = true;
     // The metrics of this scene.
     Object.assign(this.metrics, blankMetrics(), { id: scene.id, body, length: scene.length, killAt: scene.killAt });
     for (const r of this.roll) r.on = false;
@@ -691,7 +700,16 @@ export class Executions {
       run.drawn = true;
       ctx.weapons.setHolstered(false);
     }
-    if (t >= sc.length) this.finish(run, false, true);
+    if (t >= sc.length) {
+      if (!run.killed && !sc.kill && run.e.alive) {
+        // A hook-driven kill due at the very end gets its frame: the late callback would not run once the scene is over.
+        sc.hooks?.frame?.(run.api, t, dt);
+        // Still alive with no fuse to die in: the scene never dealt its kill. The system deals one, so no execution ever
+        // leaves a live man behind (the contract check refuses such scenes; this is the floor under it).
+        if (!run.killed && run.e.alive && !(sc.tail && sc.tail > 0)) this.kill(run, DEFAULT_KILL);
+      }
+      this.finish(run, false, true);
+    }
   }
 
   /** The tail after the player is free (the grenade's fuse): only the scene's hooks run, and his root is his own (ragdoll). */
@@ -704,9 +722,7 @@ export class Executions {
     if (run.t >= run.scene.length + (run.scene.tail ?? 0)) {
       // Never left alive: the tail ends with the one kill if the scene's own has not happened.
       if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
-      this.tail = null;
-      run.scene.hooks?.end?.(run.api, false);
-      this.release(run);
+      this.retire(run, false);
     }
   }
 
@@ -788,7 +804,9 @@ export class Executions {
     // The reward before the damage model's listeners, so the kill feed's line is the right one. The death itself is
     // counted by `settle`, from `enemy:killed`, as any other death of his is.
     if (!run.rewarded) this.give(run);
-    this.o.killOutright(e, d);
+    // Whatever the kill sets off in the same breath (a perk it grants, a blast's freeze-frame) brings no hit-stop and no slow
+    // motion: the clock is held only while it is dealt (`held`), so nothing else in the game loses its own.
+    this.held(() => this.o.killOutright(e, d));
     if (spec.fling && ctx.gore.fling && run.char) {
       const mass = rigInfo(run.char.rig).mass;
       bodyDir(e.yaw, spec.fling.dir, _a).setY(0);
@@ -799,9 +817,25 @@ export class Executions {
     }
   }
 
+  /**
+   * Runs `deal` with the clock held (time.ts `scaleLock`): no freeze-frame and no new time scale is taken from anything it
+   * sets off. Scoped to the call, so an unrelated request (the death beat, another fight's hit-stop) is never lost.
+   */
+  held(deal: () => void): void {
+    const time = this.w.ctx.time;
+    const was = time.scaleLock;
+    time.scaleLock = true;
+    try {
+      deal();
+    } finally {
+      time.scaleLock = was;
+    }
+  }
+
   /** A death of a man a scene (or a tail) holds, by whatever killed him: counted, rewarded and announced once. */
   private onKilled(enemy: EnemyInstance): void {
-    const run = this.run?.e === enemy ? this.run : this.tail?.e === enemy ? this.tail : null;
+    let run = this.run?.e === enemy ? this.run : null;
+    if (!run) for (const t of this.tails) if (t.e === enemy) run = t;
     if (run && !run.killed) this.settle(run);
   }
 
@@ -862,15 +896,29 @@ export class Executions {
     this.restoreFov(run);
     if (ctx.player.parked) ctx.player.unpark(grace ? GRACE : 0);
     this.graceUntil = ctx.time.playerElapsed + (grace ? GRACE : 0);
-    ctx.time.scaleLock = false;
     if (this.run === run) this.run = null;
     if (!aborted && run.scene.tail && run.scene.tail > 0 && !run.killed) {
-      this.tail = run;
+      // A full list of fuses: the oldest goes off now (its kill, then retired), so none is ever dropped with a man in it.
+      if (this.tails.length >= MAX_TAILS) {
+        const old = this.tails[0]!;
+        if (!old.killed && old.e.alive) this.kill(old, old.scene.kill ?? DEFAULT_KILL);
+        this.retire(old, true);
+      }
+      this.tails.push(run);
     } else {
-      run.scene.hooks?.end?.(run.api, aborted);
-      this.release(run);
+      this.retire(run, aborted);
     }
     ctx.events.emit('execution:end', { enemy: run.e, kind: run.scene.id, aborted });
+  }
+
+  /** A run is over for good: off the tail list, its end hook run, its man his own again. Once, whatever calls it. */
+  private retire(run: Run, aborted: boolean): void {
+    if (run.retired) return;
+    run.retired = true;
+    const i = this.tails.indexOf(run);
+    if (i >= 0) this.tails.splice(i, 1);
+    run.scene.hooks?.end?.(run.api, aborted);
+    this.release(run);
   }
 
   /** He is no longer the scene's: alive (the tail's man, or a reset), his own body again. */
@@ -890,14 +938,16 @@ export class Executions {
    * right), and the player is free with no grace. The camera is left where the script wants it.
    */
   abort(_reason: string): void {
-    const run = this.run ?? this.tail;
-    if (!run) return;
-    if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
-    if (this.run === run) this.finish(run, true, false);
-    if (this.tail === run) {
-      this.tail = null;
-      run.scene.hooks?.end?.(run.api, true);
-      this.release(run);
+    // The scene, and every fuse still burning: each man killed now if he is not dead, each run retired once.
+    const run = this.run;
+    if (run) {
+      if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
+      this.finish(run, true, false);
+    }
+    for (let i = this.tails.length - 1; i >= 0; i--) {
+      const t = this.tails[i]!;
+      if (!t.killed && t.e.alive) this.kill(t, t.scene.kill ?? DEFAULT_KILL);
+      this.retire(t, true);
     }
   }
 
@@ -1154,7 +1204,7 @@ export class Executions {
 
   /** The last scene run (for `readMetrics`). */
   get lastRun(): Run | null {
-    return this.run ?? this.tail ?? this.last;
+    return this.run ?? this.tails[this.tails.length - 1] ?? this.last;
   }
 
   // For the Api.
@@ -1237,9 +1287,10 @@ class Api implements SceneApi {
     const run = this.r;
     // His death in it, if it kills him, is counted, rewarded and announced as any (`Executions.settle`, from `enemy:killed`).
     if (!run.rewarded && run.e.alive) this.x.give(run);
-    this.x.w.ctx.combat.explode(at, {
+    // Its freeze-frame and anything its kills set off are the execution's: held off the clock.
+    this.x.held(() => this.x.w.ctx.combat.explode(at, {
       radius, damage, kind: 'grenade', source: `execute_${run.scene.id}`, team: 'player', selfDamage: 0, playerPush: 0,
-    });
+    }));
   }
   sever(region: GoreRegion): void {
     const run = this.r;

@@ -129,6 +129,18 @@ export class Weapons implements WeaponSystem, Guard {
   get meleeHeld(): number {
     return this.meleeHeldT;
   }
+  /** A grenade is cooking in the hand (executions read it: no execution is offered then). */
+  get grenadeCooking(): boolean {
+    return this.cooking;
+  }
+  /**
+   * The weapon takes no input: an F hold on an execution target is under way, or a scene is running (`meleeHold.locked`).
+   * Fire, reload, switch, grenades, the sticky charges' detonation and aiming down the sights all wait. Normal input comes
+   * back at the scene's release.
+   */
+  private inputLocked(): boolean {
+    return this.meleeHeldT >= 0 || this.meleeHold?.locked?.() === true;
+  }
 
   private reloadLeft = 0;
   private reloadTotal = 0;
@@ -1171,7 +1183,7 @@ export class Weapons implements WeaponSystem, Guard {
     const rumbleSpec = this.slots[this.current].def.rumble;
     this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
-    if (c.player.alive !== false && !this.holstered && this.occupied <= 0
+    if (c.player.alive !== false && !this.holstered && this.occupied <= 0 && !this.inputLocked()
       && (this.current === 'mgl' || this.current === 'satchel')
       && c.input.pressed('aim') && this.combat.projectiles.stickyCount(this.current) > 0) {
       this.detonateStickies(this.current);
@@ -1206,8 +1218,8 @@ export class Weapons implements WeaponSystem, Guard {
       this.occupied -= dt;
       return;
     }
-    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the end of the scene's
-    // grace, the weapon takes no input at all: no switch, grenade, fire or reload. A draw under way goes on.
+    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the scene's release, the
+    // weapon takes no input at all: no switch, grenade, fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHeldT >= 0) {
       this.stepMeleeHold(dt);
       return;
@@ -3603,7 +3615,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The row as fitted: an optic changes the zoom.
     const def = this.slots[this.current].def;
     const p = c.player;
-    const busy = this.holstered || this.occupied > 0 || p.alive === false;
+    const busy = this.holstered || this.occupied > 0 || p.alive === false || this.inputLocked();
     const moving = p.dashing === true || p.sliding === true;
     // Riot shield (owner Q6): held down at rest, raised while holding right click behind the narrow armoured viewing slit.
     if (def.shield) {

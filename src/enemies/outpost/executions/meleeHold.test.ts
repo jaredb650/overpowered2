@@ -178,3 +178,80 @@ describe('F with the real executions gate (A10)', () => {
     expect(r.weapons.grenades).toBe(before);
   });
 });
+
+/** A scene running (`meleeHold.locked`): the weapon takes no input at all; at release it is the weapon it always was. */
+describe('weapon input during a scene and at its release (A15, decision 2026-12-04)', () => {
+  let locked = true;
+  function scene(weapon: 'satchel' | 'smg') {
+    r.reset();
+    r.player.position.set(0, 0, 0);
+    r.player.eye.set(0, 1.6, 0);
+    r.player.forward.set(0, 0, -1);
+    r.player.grounded = true;
+    r.weapons.give(weapon);
+    r.weapons.switchTo(weapon);
+    r.run(1.2);
+    const kicks: KickMove[] = [];
+    r.ctx.viewmodel.kick = vi.fn((move: KickMove) => { kicks.push(move); });
+    locked = true;
+    r.weapons.meleeHold = { offer: () => false, begin: vi.fn(), locked: () => locked };
+    return { kicks };
+  }
+
+  afterEach(() => {
+    r.weapons.meleeHold = null;
+  });
+
+  it('a planted charge is not set off by RMB while a scene runs, and is after it', () => {
+    scene('satchel');
+    const stickies = vi.spyOn(r.combat.projectiles, 'stickyCount').mockReturnValue(1);
+    const detonate = vi.spyOn(r.weapons as unknown as { detonateStickies(id: string): void }, 'detonateStickies').mockImplementation(() => {});
+    r.input.simulate('aim', true);
+    r.run(1 / 60);
+    r.input.simulate('aim', false);
+    r.run(1 / 60);
+    expect(detonate).not.toHaveBeenCalled();
+    locked = false;
+    r.input.simulate('aim', true);
+    r.run(1 / 60);
+    r.input.simulate('aim', false);
+    expect(detonate).toHaveBeenCalledTimes(1);
+    stickies.mockRestore();
+    detonate.mockRestore();
+  });
+
+  it('no aiming down the sights while a scene runs', () => {
+    scene('smg');
+    r.input.simulate('aim', true);
+    r.run(0.4);
+    expect(r.weapons.aim ?? 0).toBe(0);
+    // Free again: a fresh press aims as always.
+    locked = false;
+    r.input.simulate('aim', false);
+    r.run(1 / 60);
+    r.input.simulate('aim', true);
+    r.run(0.4);
+    expect(r.weapons.aim ?? 0).toBeGreaterThan(0.5);
+    r.input.simulate('aim', false);
+  });
+
+  it('at release (the damage grace still running) F kicks on the press and the gun fires', () => {
+    const t = scene('smg');
+    r.input.simulate('melee', true);
+    r.run(1 / 60);
+    r.input.simulate('melee', false);
+    expect(t.kicks).toEqual([]);
+    locked = false;
+    r.run(0.6);
+    r.input.simulate('melee', true);
+    r.run(1 / 60);
+    r.input.simulate('melee', false);
+    expect(t.kicks).toEqual(['kick']);
+    r.run(0.8);
+    const mag = r.weapons.ammo().mag;
+    r.input.simulate('fire', true);
+    r.run(0.2);
+    r.input.simulate('fire', false);
+    expect(r.weapons.ammo().mag).toBeLessThan(mag);
+  });
+});

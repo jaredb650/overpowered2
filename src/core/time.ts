@@ -62,8 +62,9 @@ export class GameTime {
   /** Co-op only: set, every pushScale, popScale and hitStop goes to it and not to this clock. */
   gate: TimeGate | null = null;
   /**
-   * While set, no freeze-frame and no new time scale is taken, whatever asks (a perk's grant, a kill's hit-stop): an execution
-   * by hand has none (enemies/outpost/executions). Requests already running carry on and end as they would.
+   * While set, no freeze-frame and no new time scale is taken. Set only for the length of one call by its owner (an execution
+   * dealing its kill or its blast, enemies/outpost/executions `held`), so what that call sets off (a perk it grants, a blast's
+   * hit-stop) brings none, and nothing else in the game loses a request. Requests already running carry on.
    */
   scaleLock = false;
   /** Co-op host only: long frames are cut into steps (`split`), each up to HOST_STEP long. */

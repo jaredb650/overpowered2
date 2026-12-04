@@ -10,13 +10,13 @@ function world(boxes: THREE.Box3[] = [], floor = (_x: number, _z: number) => 0):
       for (let y = -half; y <= half; y += 0.1) if (inside(new THREE.Vector3(c.x, c.y + y, c.z), r)) return true;
       return false;
     },
-    raycast(o, d, max) {
+    raycastInto(o, d, max, _mask, out) {
       for (let t = 0; t <= max; t += 0.02) {
         const p = o.clone().addScaledVector(d, t);
-        if (inside(p, 0.001)) return { distance: t, point: p };
-        if (d.y < -0.5 && p.y <= floor(p.x, p.z)) return { distance: t, point: new THREE.Vector3(p.x, floor(p.x, p.z), p.z) };
+        if (inside(p, 0.001)) { out.distance = t; out.point.copy(p); return true; }
+        if (d.y < -0.5 && p.y <= floor(p.x, p.z)) { out.distance = t; out.point.set(p.x, floor(p.x, p.z), p.z); return true; }
       }
-      return null;
+      return false;
     },
     sweepCapsule(from, r, _half, motion) {
       const len = motion.length();

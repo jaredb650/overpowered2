@@ -50,11 +50,14 @@ Arm's melee grab is skipped while a target is offered or a hold runs; its intera
 another. Every frame of the hold he is checked whole (`Executions.check(s, state, true)`): the player free, he still in that state
 and offered, in reach and in the cone, his chest in clear sight, and a place to stand found again. If any fails, the offer goes,
 the hold ends with no kick, and the prompt goes with it. Between holds the man in focus gets the same check without the stand spot
-every frame (the full look with the spot runs every 0.1 s), so turning away or stepping out of reach drops him at once. One answer
-a frame, cached. The prompt marker is placed again whenever the man changes, even with the same text.
+every frame, the stand spot included (the full look over every man runs every 0.1 s), so turning away, stepping out of reach or
+a blocked spot drops him at once. One answer a frame, cached; the rays write into one reused result (`raycastInto`), so the
+check makes nothing. The grenade's kick lane (a sweep) is worked out only by the look and at the start. The prompt marker is placed again whenever the man changes, even with the same text.
 
-**The weapon takes no input** from that press to the end of the scene's 0.5 s grace (`meleeHold.locked()`): no switch, grenade,
-cook, fire or reload. A draw under way goes on. (Before, a grenade press in the draw window threw one while parked.)
+**The weapon takes no input** from that press to the scene's release (`meleeHold.locked()`): no switch, grenade, cook, fire,
+reload, sticky or satchel detonation (RMB), or aiming down the sights. A draw under way goes on. Normal input comes back at
+release; the 0.5 s after it is damage grace only (decision 2026-12-04). A grenade cooking in the hand: no target is offered, no
+prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
 
 ### Who, and from where
 
@@ -141,9 +144,11 @@ abort): `settle`, from `enemy:killed`, cuts his voice, gives the reward if not y
 `execution:kill { health, armour }` (which pays the style row). `api.reward()` gives the reward early, once (the grenade's, at the
 kick).
 
-**No hit-stop and no slow motion from anything** while a scene runs: `start` sets `ctx.time.scaleLock` (core/time.ts), under which
-`hitStop` and `pushScale` take nothing; `finish` and `reset` clear it. Requests already running end as they would. (Before, a
-fitted Hellfire granted by the scene's kill froze the world 0.05 s.)
+**No hit-stop and no slow motion from the execution.** The clock is held (`Executions.held`, core/time.ts `scaleLock`) only for
+the length of the call that deals the scene's kill (`kill`) or its blast (`api.explode`): whatever those set off in the same
+breath (a perk the kill grants, a blast's own freeze-frame) takes no hit-stop and no time scale. Scoped to the call, so nothing
+else in the game loses a request: another fight's hit-stop during a scene, the death beat. (Before: a fitted Hellfire granted by
+the kill froze the world 0.05 s, the grenade's blast in the tail 0.052 s; and a first, global lock cost the death beat.)
 
 Through `Outpost.onKilled`, unchanged in shape: a surrendered man still counts (`captives.executed` +1, `enemy:executed` once),
 anyone else does not; every fighting man in his squad or within 14 m loses `FEAR.execution + FEAR.brutal` = 27 (times his rank's
@@ -155,13 +160,21 @@ fear) for any execution; `killDread` adds +5 for `executed`. Progression: style 
 `execution:abort { reason }` (emitted by `CutscenePlayer.play` and `CampaignHost.deploy` before they take the player, when the
 player is parked, as a scene always has them), a shop or a loadout screen opening (`shop:open`: a supply pod's E at a wave break;
 `defense:open`: Outpost Defense's terminals), a teleport or anything else moving the parked player more than 0.25 m from where the
-scene put them, or the game state going to the menu or game over: the kill happens now if it has not, the gun comes back, the
-player is free with no grace, once. A wave's end alone (`wave:clear`, a banner) takes nothing. `run:start` (a reset) drops the
+scene put them, the player dying (`player:died`, whatever got through), or the game state going to the menu or game over: the
+kill happens now if it has not, the gun comes back, the player is free with no grace, once. The same for every fuse still
+burning: each man killed if he is not dead, each run retired once. A wave's end alone (`wave:clear`, a banner) takes nothing. `run:start` (a reset) drops the
 scene, and a running tail, with no kill (a tail's `hooks.end` runs with `aborted`). Pause stops it with the clock. Brain chips,
 stims, call-ins and grenades cannot start while the player is parked (chips: the guard added in `contracts/chips.ts`).
 
-**Tails** (a scene's `tail`, the grenade's fuse): each run has its own hook context (`Api`), so a tail's hooks act on its own man
-even while a newer scene runs; its `hooks.end` runs when the tail ends (or is reset away); its man is let go after.
+**Tails** (a scene's `tail`, the grenade's fuse) are a list: a new execution may start while an earlier fuse burns, up to 4 at
+once (past that the oldest goes off early). Each run has its own hook context (`Api`), so a tail's hooks act on its own man
+even while a newer scene runs. Every run is retired exactly once (`retire`: off the list, `hooks.end`, its man let go),
+whatever ends it: its fuse running out, an abort, a reset.
+
+**One kill, always.** A scene with its own `kill` deals it at `killAt`. A hook-driven scene (`kill: null`) gets one last
+`hooks.frame` call at `length` (a kill due at the very end is not missed), and if he is still alive with no tail to die in, the
+system deals the default kill there, so no execution ever leaves a live man behind; with a tail, the same at the tail's end. The
+contract check refuses hook-driven scenes that cannot reach a kill; this is the floor under it.
 
 **The victim, isolated:** no brain (`scriptedNpc`, mode `hold`), no wound clock (`wounds/index.ts`), out of the fight
 (`fighting` false, so no morale tick), no refuse check (`prisoners.ts`), and no outcome roll: `chatter/outcomes.ts tickOutcomes`
@@ -183,7 +196,8 @@ times the scene's own `weight`, times the weapon in hand (pistols x3 for `pistol
 ### Changes to the contract of build plan 4.2
 
 No type of 4.2 was renamed or removed. Added: `ExecScene.contact?` (`{ t, at, off?, prop?, socket? }`, for `metrics().muzzleGap`);
-`SceneApi.reward?()`; `PickFacts` and `ExecState` are defined in `scene.ts`; `MeleeHold.press?()` and `locked?()`. Different from
+`SceneApi.reward?()`; `PickFacts` and `ExecState` are defined in `scene.ts`; `MeleeHold.press?()` and `locked?()`;
+`WeaponSystem.grenadeCooking?`. Nothing a scene file uses changed in the second fix round. Different from
 the spec's 6.2:
 `ViewmodelRig` has `execHands` (the `ExecHands` object) and `toView`, not `execute?(clip, victim)`. `GoreSystem.holdPart` takes a
 world point, not a matrix: `holdPart(hit, at | null, velocity?)`.
