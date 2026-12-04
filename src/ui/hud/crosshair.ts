@@ -357,6 +357,27 @@ export function searRingPx(cone: number, fovDeg: number, halfH: number): number 
   return (Math.tan(cone) / Math.tan((fovDeg * Math.PI) / 360)) * halfH;
 }
 
+/**
+ * The sear circle's CSS lengths, made once each and kept, so a frame that resizes the circle makes no string. Indexed by the
+ * length in tenths of a px (the old `toFixed(1)`'s step): the diameter for width and height, the radius for left and top.
+ */
+const SEAR_DIAM: string[] = [];
+const SEAR_OFF: string[] = [];
+/** Tenths of a px past which the circle grows no more: 4,000 px across, far past any screen. */
+const SEAR_STEPS = 40000;
+
+/** `${(2r).toFixed(1)}px`, from the table: the sear circle's width and height for a radius of `r` px. */
+export function searDiamCss(r: number): string {
+  const k = Math.min(SEAR_STEPS, Math.max(0, Math.round(r * 20)));
+  return SEAR_DIAM[k] ??= `${(k / 10).toFixed(1)}px`;
+}
+
+/** `${(-r).toFixed(1)}px`, from the table: the sear circle's left and top for a radius of `r` px, centring it. */
+export function searOffCss(r: number): string {
+  const k = Math.min(SEAR_STEPS / 2, Math.max(0, Math.round(r * 10)));
+  return SEAR_OFF[k] ??= `${(-k / 10).toFixed(1)}px`;
+}
+
 export class Crosshair {
   readonly el: HTMLElement;
   private armsHost: HTMLElement;
@@ -822,8 +843,8 @@ export class Crosshair {
     if (Math.abs(r - this.searR) < 0.25) return;
     this.searR = r;
     const st = this.searRing.style;
-    st.width = st.height = `${(r * 2).toFixed(1)}px`;
-    st.left = st.top = `${(-r).toFixed(1)}px`;
+    st.width = st.height = searDiamCss(r);
+    st.left = st.top = searOffCss(r);
   }
 
   /** The left gun's crosshair: hidden at rest, shown only while actively marking or firing locks and snapped onto its head. */

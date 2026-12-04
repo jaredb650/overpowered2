@@ -9,6 +9,7 @@ import type { ModId, WeaponId } from '../core/gameplay';
 import { TUNING, WEAPONS, WEAPON_ORDER } from './data';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { SPRIG, bloomDecay, bloomShot, searConeOf, searLevelOf } from './sprig';
+import { SeededRandom, randomInConeExact } from '../core/math';
 import { makeRange, type Range } from './testkit';
 
 const G = WEAPONS.sprig;
@@ -290,11 +291,120 @@ describe('the Auto Sear', () => {
     expect(notes.every(n => n.seed > 0)).toBe(true);
     const fwd = r.player.forward;
     for (let i = 0; i < rays.length; i++) {
-      // Re-drawn the way the watcher does: the same call, the same seed, the same cone.
-      const rng = new (await import('../core/math')).SeededRandom().seed(notes[i]!.seed);
-      const again = (await import('../core/math')).randomInSpread(fwd, notes[i]!.cone, undefined, new THREE.Vector3(), rng);
+      // Re-drawn the way the co-op sender does (remoteFire.ts): the same call, the same seed, the same cone.
+      const rng = new SeededRandom().seed(notes[i]!.seed);
+      const again = randomInConeExact(fwd, notes[i]!.cone, new THREE.Vector3(), rng);
       expect(again.angleTo(rays[i]!.dir), `round ${i}`).toBeLessThan(1e-9);
     }
+  });
+});
+
+describe('the Auto Sear: review fixes', () => {
+  beforeEach(() => setup(['sprigSear']));
+
+  it('draws every round from its seed in solo too, inside its cone exactly', () => {
+    r.weapons.modifiers.bottomlessMag = true;
+    hold(2);
+    expect(rays.length).toBeGreaterThan(30);
+    expect(notes.every(n => n.seed > 0)).toBe(true);
+    const fwd = r.player.forward;
+    for (let i = 0; i < rays.length; i++) {
+      const again = randomInConeExact(fwd, notes[i]!.cone, new THREE.Vector3(), new SeededRandom().seed(notes[i]!.seed));
+      expect(again.angleTo(rays[i]!.dir), `round ${i}`).toBeLessThan(1e-9);
+      expect(angle(rays[i]!.dir), `round ${i}`).toBeLessThanOrEqual(notes[i]!.cone);
+    }
+  });
+
+  it('a held R that the auto reload catches does nothing: no switch mid-reload, and none after', () => {
+    r.weapons.ammo('sprig').mag = 1;
+    r.input.simulate('fire', true);
+    r.input.simulate('reload', true);
+    r.run(1 / 240, 240);
+    r.input.simulate('fire', false);
+    expect(rays.length).toBe(1);
+    r.run(S.hold + 0.2, 240);
+    expect(r.weapons.reloading).toBe(true);
+    r.input.simulate('reload', false);
+    r.run(1.5, 240);
+    expect(r.weapons.reloading).toBe(false);
+    expect(callouts).toEqual([]);
+    expect(r.weapons.ammo('sprig').mag).toBe(17);
+    expect(r.weapons.searCone).toBeGreaterThan(0);
+  });
+
+  it('the unholster after a call-in draws it in full auto, with its notice; the Harrow keeps its own', () => {
+    r.weapons.give('harrow');
+    r.weapons.switchTo('harrow');
+    r.run(0.6);
+    holdR(WEAPONS.harrow.select!.hold + 0.05);
+    const harrowMode = callouts.at(-1);
+    r.weapons.switchTo('sprig');
+    r.run(0.5);
+    holdR(S.hold + 0.05);
+    expect(r.weapons.searCone).toBe(0);
+    callouts.length = 0;
+    r.weapons.setHolstered(true);
+    r.run(0.5);
+    r.weapons.setHolstered(false);
+    r.run(0.5);
+    expect(callouts).toEqual([S.labels.auto]);
+    expect(r.weapons.searCone).toBeCloseTo(C.start, 9);
+    // The Harrow, holstered and drawn the same way, keeps the mode it was left on.
+    r.weapons.switchTo('harrow');
+    r.run(0.6);
+    r.weapons.setHolstered(true);
+    r.run(0.5);
+    r.weapons.setHolstered(false);
+    r.run(0.6);
+    callouts.length = 0;
+    holdR(WEAPONS.harrow.select!.hold + 0.05);
+    expect(callouts.at(-1)).not.toBe(harrowMode);
+  });
+
+  it('a respawn brings it back in full auto with its cone at rest', () => {
+    r.weapons.modifiers.bottomlessMag = true;
+    hold(0.7);
+    expect(r.weapons.searCone).toBeCloseTo(C.max, 6);
+    // Dead on full bloom (no death event: a co-op respawn only brings the body back), then up again.
+    r.player.alive = false;
+    r.run(1 / 240, 240);
+    r.player.alive = true;
+    r.run(1 / 240, 240);
+    expect(r.weapons.searCone).toBeCloseTo(C.start, 9);
+    holdR(S.hold + 0.05);
+    expect(r.weapons.searCone).toBe(0);
+    callouts.length = 0;
+    r.player.alive = false;
+    r.run(2, 240);
+    r.player.alive = true;
+    r.run(1 / 240, 240);
+    expect(callouts).toEqual([S.labels.auto]);
+    expect(r.weapons.searCone).toBeCloseTo(C.start, 9);
+  });
+});
+
+describe('the exact cone draw', () => {
+  it('never leaves its cone, lands evenly over it, and works straight up and down', () => {
+    const rng = new SeededRandom().seed(12345);
+    const out = new THREE.Vector3();
+    const dirs = [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0.3, 0.8, -0.5).normalize()];
+    for (const d of dirs) {
+      let inner = 0;
+      const n = 20000;
+      for (let i = 0; i < n; i++) {
+        randomInConeExact(d, C.max, out, () => rng());
+        expect(Math.abs(out.length() - 1)).toBeLessThan(1e-12);
+        const a = out.angleTo(d);
+        if (a > C.max) throw new Error(`left the cone: ${a} > ${C.max}`);
+        if (a < C.max / Math.SQRT2) inner++;
+      }
+      // Even over the disc: half the area lies inside 1/sqrt(2) of the radius.
+      expect(inner / n).toBeGreaterThan(0.48);
+      expect(inner / n).toBeLessThan(0.52);
+    }
+    // At the very edge of the random draw it is still inside.
+    randomInConeExact(dirs[0]!, C.max, out, () => 1 - 2 ** -53);
+    expect(out.angleTo(dirs[0]!)).toBeLessThanOrEqual(C.max);
   });
 });
 

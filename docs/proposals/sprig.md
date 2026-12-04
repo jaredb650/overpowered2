@@ -143,9 +143,9 @@ One number, `bloom`, a half-angle in radians kept by `Weapons` for the gun in ha
   1.25. Crouch and slide: nothing. Akimbo: **one bloom, one circle**; each round from either gun grows it (so it is full in
   0.3 s), and the akimbo zoom does not tighten it.
 - Compensator: `perShot` times 0.8 (15 rounds to full instead of 12). The cap is not moved.
-- Direction: `randomInSpread(fwd, cone, undefined, this.dir, random)`, the call the shotguns use. Solo, `random` is
-  `Math.random` (seeded per test by `tools/test-setup.ts`, so tests repeat). In co-op the existing branch draws
-  `note.seed` and uses `spreadRng`, because `cone > 0`.
+- Direction (built, after review): `randomInConeExact(fwd, cone, this.dir, random)` (`core/math.ts`): off-axis angle
+  `cone * sqrt(u)` and a roll about the aim, so no round can leave the circle (the shotguns' `randomInSpread` could stray a hair
+  past it). `random` is `spreadRng` seeded from `note.seed`, in solo and co-op alike.
 - `SPRIG` pure functions, each tested: `bloomShot(b, c)`, `bloomDecay(b, c, sinceShot, dt)`,
   `searConeOf(b, c, aim, airborne, akimbo)`, `searLevelOf(b, c)` = `(b - start) / (max - start)`.
 - Semi mode, and the gun without the sear: `cone` is 0 and the round goes down `player.forward` untouched.
@@ -287,7 +287,7 @@ alone (the rotary cannon's rule), which told watchers nothing of full auto; a SP
 | Thing | Who decides | How the others see it |
 |---|---|---|
 | A semi round | shooter's ray; watchers re-run it (`Watcher.rounds`) | `note.cone` 0: straight down the aim, as any pistol |
-| A full-auto round | shooter draws it in the cone from `note.seed` | `note.cone` and `note.seed` are already sent; the watcher draws the same direction (`randomInSpread`, same seed) |
+| A full-auto round | shooter draws it in the cone from `note.seed` | `note.cone` and `note.seed` are already sent; the watcher draws the same direction (`randomInConeExact`, same seed) |
 | Full auto's flash and report | each screen | the watcher knows it is full auto because the note's `cone > 0` on a def with `sear` (the cone never rests at 0): it uses `sear.muzzle` and `sear.sound` |
 | Damage | solo and host: `strike`; a guest sends hit claims | host's hit events, as any gun |
 | The selector, the bloom, the circle | the shooter alone | not shown to others; they see the rate and the scatter |

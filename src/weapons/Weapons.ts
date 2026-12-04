@@ -13,7 +13,7 @@ import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
-import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
+import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInConeExact, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
 import { AdsZoom } from './adsZoom';
@@ -254,6 +254,8 @@ export class Weapons implements WeaponSystem, Guard {
   private msBarrel = 0;
   /** Seconds R has been held on a `select`, `smart`, `altAmmo` or `rateSelect` gun, or -1: a shorter press reloads on release. */
   private rHeld = -1;
+  /** Whether the player was alive last frame: a respawn is the frame it turns true. */
+  private wasAlive = true;
   /** The Autoraffica's smart aim (hold R): switched on, kept across a switch, off at a reset; paint-then-snap state. See smartaim.ts. */
   private smartOn = false;
   private readonly smart = new SmartAim();
@@ -593,6 +595,20 @@ export class Weapons implements WeaponSystem, Guard {
   get searLevel(): number {
     const def = this.slots[this.current].def;
     return this.searAuto(def) ? searLevelOf(this.bloom, def.sear!.cone) : 0;
+  }
+
+  /**
+   * The Auto Sear: every draw of the SPRIG starts in full auto with its cone at rest (owner's order), whatever draws it: a
+   * switch, the unholster after a call-in, a respawn. Says so if it had been on semi. Only its own selector is cleared.
+   */
+  private searRedraw(id: WeaponId): void {
+    const sear = this.slots[id].def.sear;
+    if (!sear) return;
+    const was = this.selector.get(id);
+    this.selector.delete(id);
+    this.bloom = sear.cone.start;
+    this.bloomSince = 0;
+    if (was !== undefined && was !== 'auto') this.ctx.hud.callout?.(sear.labels.auto);
   }
 
   /** The SPRIG with its Auto Sear, on full auto: the one gun whose rounds scatter (sprig.ts). */
@@ -1215,7 +1231,11 @@ export class Weapons implements WeaponSystem, Guard {
       c.viewmodel.setCharge(this.combat.projectiles.stickyCount('satchel') > 0 ? 1 : 0);
     }
     this.updateAim(dt);
-    if (c.player.alive === false) return;
+    // Back from the dead (a co-op respawn brings the body back with no draw): the gun in hand counts as drawn again.
+    const alive = c.player.alive !== false;
+    if (alive && !this.wasAlive) this.searRedraw(this.current);
+    this.wasAlive = alive;
+    if (!alive) return;
 
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
@@ -1418,13 +1438,6 @@ export class Weapons implements WeaponSystem, Guard {
     this.lastWeapon = from;
     if (WEAPONS[from].mode !== 'melee') this.lastGun = from;
     this.ctx.viewmodel.setCharge(0);
-    // The Auto Sear: every draw starts in full auto, and says so if it had been on semi. Only its own selector is cleared.
-    const sear = this.slots[id].def.sear;
-    if (sear) {
-      const was = this.selector.get(id);
-      this.selector.delete(id);
-      if (was !== undefined && was !== 'auto') this.ctx.hud.callout?.(sear.labels.auto);
-    }
     this.beginDraw(id);
     this.ctx.events.emit('weapon:switched', { from, to: id });
     if (this.ammoEmpty(id)) this.autoReload = TUNING.autoReloadDelay;
@@ -1432,6 +1445,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private beginDraw(id: WeaponId): void {
     const def = this.slots[id].def;
+    this.searRedraw(id);
     this.drawLeft = def.drawTime;
     if (def.mode === 'melee') this.sword.equip(id);
     this.ctx.viewmodel.equip(id, def.drawTime);
@@ -1528,6 +1542,9 @@ export class Weapons implements WeaponSystem, Guard {
     let tap = false;
     if (hold !== undefined) {
       if (input.pressed('reload') && !this.reloading) this.rHeld = 0;
+      // The Auto Sear: a hold the reload caught (begun as the last round left, the auto reload after it) is dropped, so the
+      // selector never steps mid-reload. Other guns keep their hold through it.
+      if (this.rHeld >= 0 && this.reloading && def.sear) this.rHeld = -1;
       if (this.rHeld >= 0) {
         if (!input.isDown('reload')) {
           this.rHeld = -1;
@@ -2631,7 +2648,8 @@ export class Weapons implements WeaponSystem, Guard {
     const cone = def.spread > 0 ? this.coneOf(def) : searOn ? this.searConeFor(def) : 0;
     const note = this.note;
     const lock = def.round ? null : this.smartLock(left);
-    // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent.
+    // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent. The
+    // Auto Sear's round is drawn from its seed in solo and co-op alike (remoteFire.ts draws it again from that seed).
     let random = Math.random;
     if (!def.round) {
       note.rays = pellets;
@@ -2640,7 +2658,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (lock) {
         note.aimed = true;
         this.combat.headOf(lock, note.to);
-      } else if (cone > 0 && this.ctx.coop) {
+      } else if (cone > 0 && (this.ctx.coop || searOn)) {
         note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
         random = this.spreadRng.seed(note.seed);
       }
@@ -2688,7 +2706,10 @@ export class Weapons implements WeaponSystem, Guard {
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
-      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
+      // The Auto Sear's round never leaves its circle on the crosshair: an exact draw inside the cone, not the shotguns' one.
+      const dir = i < planned ? mattock!.dir(i)
+        : cone > 0 ? (searOn ? randomInConeExact(fwd, cone, this.dir, random) : randomInSpread(fwd, cone, def.ellipse, this.dir, random))
+          : fwd;
       if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).

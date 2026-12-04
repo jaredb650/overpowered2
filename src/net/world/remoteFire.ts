@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import type { ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
 import type { TracerKind } from '../../core/contracts';
-import { SeededRandom, randomInCone } from '../../core/math';
+import { SeededRandom, randomInCone, randomInConeExact } from '../../core/math';
 import { TUNING, WEAPONS } from '../../weapons/data';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
@@ -257,7 +257,10 @@ export class RemoteFire implements WorldModule {
       if (note.aimed) way = this.dir.subVectors(note.to, origin).normalize();
       else if (note.rays === 1 && note.cone > 0 && note.seed !== 0) {
         // One round off the aim (a rotary cannon's wobble): its own direction says it all, in no more bytes.
-        way = randomInCone(dir, note.cone, this.dir, this.rng.seed(note.seed));
+        // The SPRIG's full-auto round is drawn the way Weapons.ts drew it: exactly inside its cone.
+        way = weapon === 'sprig'
+          ? randomInConeExact(dir, note.cone, this.dir, this.rng.seed(note.seed))
+          : randomInCone(dir, note.cone, this.dir, this.rng.seed(note.seed));
         // The SPRIG's Auto Sear: the cone too (no seed: the direction is already drawn), so the others know the round was full
         // auto's and show its flash and report (watch.ts). Only this gun has a cone on a single round it says so for.
         if (weapon === 'sprig') event.c = unit(note.cone);

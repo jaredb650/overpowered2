@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { SeededRandom, randomInSpread } from '../core/math';
+import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
@@ -523,7 +523,10 @@ export class Watcher {
         // The pattern's shape is the shooter's row's (the duckbill's flat fan), from the mods their kit sent.
         // One round with a cone and no seed came off the wire already drawn (the SPRIG's full auto): it goes where it was told.
         const drawn = note.rays === 1 && note.seed === 0;
-        const d = note.cone > 0 && !drawn ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
+        // A seeded Auto Sear round is drawn as the shooter drew it: exactly inside its cone (Weapons.ts, core/math.ts).
+        const d = note.cone > 0 && !drawn
+          ? (def.sear ? randomInConeExact(dir, note.cone, this.dir, random) : randomInSpread(dir, note.cone, def.ellipse, this.dir, random))
+          : dir;
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;

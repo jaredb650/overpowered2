@@ -1494,8 +1494,9 @@ A faithful copy of a plain polymer service pistol (the Glock 17; never named in 
   `select: { hold: 0.3, modes: ['auto', 'semi'] }` and `sear: SPRIG.sear` (`src/weapons/sprig.ts`). The row's own numbers stay the
   semi gun's; `Weapons.ts` reads every full-auto change from `def.sear` when `searAuto(def)` (sear fitted, selector on auto):
   - rate `sear.interval` 0.05 (1,200 a minute; 2,400 akimbo) in `interval()`;
-  - **the cone**: `bloom`, one half-angle for both akimbo guns. Round n leaves inside `searConeOf(bloom)` (`randomInSpread`, seeded in
-    co-op), then `bloomShot` adds `perShot` (0.058/12): 0.006 rad at rest, 0.064 at full on the 13th round (0.6 s in). After 0.1 s
+  - **the cone**: `bloom`, one half-angle for both akimbo guns. Round n leaves inside `searConeOf(bloom)` (`core/math.ts`
+    `randomInConeExact`: off-axis angle `cone * sqrt(u)` and a roll, so no round ever leaves the circle; drawn from `note.seed` in
+    solo and co-op, and `remoteFire.ts` and the `Watcher` draw it the same way; the shotguns keep `randomInSpread`), then `bloomShot` adds `perShot` (0.058/12): 0.006 rad at rest, 0.064 at full on the 13th round (0.6 s in). After 0.1 s
     without a round it closes at 0.25 rad/s, at rest 0.33 s after the last. Aimed x0.75 (akimbo's zoom does not count), in the air
     x1.25. `max` was 0.06 in the plan; the range (`tools/scripts/sprig-live.mjs`, scene `hits`) put it at 0.064 so a standing
     Trooper takes 85% of rounds at 5 m, 45% at 10 m and 19% at 20 m. **Balance the cone (`max`), never the damage.**
@@ -1508,8 +1509,10 @@ A faithful copy of a plain polymer service pistol (the Glock 17; never named in 
   - report `sprig_shot_auto` (the shot's first 0.18 s) at volume 0.8, pitch jitter 0.06; with the can `sprig_suppressed_shot` at the
     same.
   - **hold R** 0.3 s switches; the notice under the crosshair is `AUTO: UNAUTHORISED` / `SEMI: AS ISSUED`. A tap reloads on release;
-    a hold during a reload does nothing. Every draw starts in full auto (its own selector is cleared in `switchTo`, nobody else's),
-    with the notice if it had been on semi.
+    a hold during a reload does nothing, even one begun before the auto reload started (dropped for the sear only; other `select`
+    guns unchanged). Every draw starts in full auto with its cone at rest (`searRedraw`, called from `beginDraw` so a switch and
+    the unholster after a call-in both count, and on the frame the player comes back alive), with the notice if it had been on
+    semi. Nobody else's selector is touched.
   - getters `searCone` (the cone the next round uses, 0 unless full auto) and `searLevel` (0 to 1; the viewmodel's `Anim.frenzy`).
 - **The circle** (`ui/hud/crosshair.ts`, `searRingPx`): a thin amber ring (1.5 px, 70%, a dark rim, no ticks) sized from the
   camera's real FOV each frame, outside the reticle so it stays up aimed. At 1440x900, hip: 2.7 px at rest, 28.8 at full; aimed
