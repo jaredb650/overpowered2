@@ -17,6 +17,7 @@ import { registerTerminalPage, type TerminalApi } from './registry';
 import type { SandboxActions } from './sandbox';
 import { padAt } from './teleport';
 import { vehiclesFor, type VehicleBay } from './spots';
+import './waves/page';
 
 type Api = TerminalApi<SandboxActions>;
 
