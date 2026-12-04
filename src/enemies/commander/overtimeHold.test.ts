@@ -44,13 +44,6 @@ function world() {
     self.phase = 'spawning';
     self.running = false;
   });
-  // The wave piece's `enterOvertime` (enemies/outpost/overtime/loop.ts) retires the Commander's things and needs all of him; what
-  // it does to the break is this: 60 s, and `overtime:entered`.
-  vi.spyOn(OutpostWaves.prototype, 'enterOvertime').mockImplementation(function (this: OutpostWaves) {
-    (this as unknown as { phase: string; nextWaveIn: number }).phase = 'intermission';
-    (this as unknown as { nextWaveIn: number }).nextWaveIn = 60;
-    events.emit('overtime:entered', { retired: [] });
-  });
   const person = new Person({ w: { ctx, now: 0 }, o } as unknown as Commander);
   person.dead = true;
   const run = (seconds: number) => {

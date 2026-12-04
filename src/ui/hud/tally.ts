@@ -3,7 +3,9 @@
  * a whole digit. A wheel caught between two digits is a real odometer's look, but at this size, and with the low
  * wheels always mid-turn while points pour in, it read as corrupted text. Motion comes from the digits changing.
  */
+import { ACTIVE } from '../../contracts/select';
 import { damp } from '../../core/math';
+import { isOvertimeRound } from '../../progression/overtime';
 import { Flag, Label, Num, Shown, div, span } from '../dom';
 import type { HudState } from '../state';
 
@@ -77,6 +79,7 @@ export class Tally {
   readonly el: HTMLElement;
   private odo = new Odometer();
   private wave: Num;
+  private waveTag: Label;
   private left: Num;
   private leftTag: Label;
   private high: Label;
@@ -87,19 +90,21 @@ export class Tally {
 
   constructor() {
     const wave = span('tl-wave-n');
+    const waveTag = span('tl-wave-t', 'wave');
     const left = span('tl-left-n');
     const tag = span('tl-left-t');
     const high = span('tl-high');
     const leftRow = div('tl-left', left, tag);
     this.el = div('tally',
       div('tl-top',
-        div('tl-wave', span('tl-wave-t', 'wave'), wave),
+        div('tl-wave', waveTag, wave),
         leftRow,
       ),
       this.odo.el,
       high,
     );
     this.wave = new Num(wave);
+    this.waveTag = new Label(waveTag);
     this.left = new Num(left);
     this.leftTag = new Label(tag);
     this.high = new Label(high);
@@ -112,7 +117,10 @@ export class Tally {
   update(s: HudState, dt: number): void {
     const between = s.phase === 'intermission';
     // Between waves the plate turns cold and shows what is coming, which also means no run ever reads wave 0.
-    this.wave.set(between ? s.wave + 1 : s.wave);
+    const number = between ? s.wave + 1 : s.wave;
+    this.wave.set(number);
+    // Endless Humans' Overtime counts rounds, as its banner does, from round 11 on. Rounds 1 to 10 stay waves.
+    this.waveTag.set(isOvertimeRound(ACTIVE.def.id, number) ? 'round' : 'wave');
     this.intermission.set(between);
     if (between) {
       const secs = Math.ceil(s.nextWaveIn);
