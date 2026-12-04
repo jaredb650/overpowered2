@@ -27,6 +27,8 @@ export type ExecPropId = 'pistol' | 'knife' | 'grenade';
 interface Prop {
   readonly model: Model;
   readonly gripInv: THREE.Matrix4;
+  /** Its mod parts (suppressor, magwell, light...): kept hidden, a prop is always the bare gun. */
+  readonly modParts: readonly THREE.Object3D[];
   hand: ExecSide;
   shown: boolean;
 }
@@ -55,20 +57,23 @@ const _s = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 const _sh = new THREE.Vector3();
 
-/** Every mod part of a gun hidden: a prop is the bare gun. */
-function bare(def: ViewDef): void {
+/** Every mod part of a gun (its own part and any it shows with it), hidden; returned so they can be hidden again. */
+function bare(def: ViewDef): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
   const mods = def.mods;
-  if (!mods) return;
+  if (!mods) return out;
   for (const id in mods) {
     const look = mods[id as keyof typeof mods]!;
     const part = def.model.parts[look.part];
-    if (part) part.visible = false;
+    if (part) out.push(part);
     const also = look.also === undefined ? [] : typeof look.also === 'string' ? [look.also] : look.also;
     for (const name of also) {
       const p = def.model.parts[name];
-      if (p) p.visible = false;
+      if (p) out.push(p);
     }
   }
+  for (const p of out) p.visible = false;
+  return out;
 }
 
 function gripInverse(model: Model, socket: string): THREE.Matrix4 {
@@ -125,14 +130,12 @@ export class ExecHands {
   ) {
     this.root.name = 'executionProps';
     const pistol = ultramagDef(kit);
-    bare(pistol);
     const knife = knifeDef(kit);
-    bare(knife);
     const grenade = buildGrenade(kit);
     this.props = {
-      pistol: { model: pistol.model, gripInv: gripInverse(pistol.model, 'gripR'), hand: 'R', shown: false },
-      knife: { model: knife.model, gripInv: gripInverse(knife.model, 'gripR'), hand: 'R', shown: false },
-      grenade: { model: grenade, gripInv: gripInverse(grenade, 'hold'), hand: 'R', shown: false },
+      pistol: { model: pistol.model, gripInv: gripInverse(pistol.model, 'gripR'), modParts: bare(pistol), hand: 'R', shown: false },
+      knife: { model: knife.model, gripInv: gripInverse(knife.model, 'gripR'), modParts: bare(knife), hand: 'R', shown: false },
+      grenade: { model: grenade, gripInv: gripInverse(grenade, 'hold'), modParts: [], hand: 'R', shown: false },
     };
     this.propList = [this.props.pistol, this.props.knife, this.props.grenade];
     for (const p of this.propList) {
@@ -177,7 +180,9 @@ export class ExecHands {
     for (const p of this.propList) {
       p.shown = false;
       p.model.root.visible = false;
+      // Back to rest for a scene's own moves (slide, hammer), which also shows every part: the mod parts go again.
       p.model.resetParts();
+      for (const m of p.modParts) m.visible = false;
     }
     if (!on) {
       this.armR.mesh.visible = false;
