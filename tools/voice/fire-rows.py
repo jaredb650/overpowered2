@@ -386,7 +386,7 @@ ASK = {
     'avenge': [('For them. Copy.', None), ("Pay him back how? He's one man.", None), ("Avenge them? We can't even see him.", R), ('Copy. For them. For all of them.', V)],
     'streak': [('Every wave? Every single one?', None), ("So we're next on the list.", None), ('Is anyone keeping count? Anyone?', R)],
     'tally': [('How many is that today?', None), ('Does anyone have the number?', None), ('Request the running total. For the record.', ST)],
-    'again': [('Why us? Why one at a time?', None), ('And who comes after us?', None), ('Great. A queue. To die.', W, J)],
+    'again': [('Why us? Why one at a time?', None), ('And who comes after us?', None), ('Great. Taking turns to die.', W, J)],
     'late': [('How many of us are left?', None), ('Is anyone behind us?', None), ('Can we wait for daylight? Please?', R)],
     'clean': [('Nobody? He let them go?', None), ('Then why are we going?', None), ('Lucky them. Who is lucky now?', W, J)],
     'final': [('Last ones? Then we make this count.', None)],
