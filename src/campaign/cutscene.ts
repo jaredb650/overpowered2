@@ -76,6 +76,8 @@ export class CutscenePlayer {
       }
     }
     this.total = from;
+    // An execution under way (it always parks the player) ends first, its kill counted (enemies/outpost/executions).
+    if (player.parked) this.ctx.events?.emit('execution:abort', { reason: 'cutscene' });
     player.park(player.position);
     weapons.setHolstered(true);
     this.setViewVisible(false);

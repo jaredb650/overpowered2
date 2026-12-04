@@ -1,0 +1,405 @@
+# Executions (as built)
+
+Hold F on a broken or helpless Outpost soldier: the gun goes down and the player kills him by hand in a short first-person
+scene. Plan and contract: `docs/proposals/executions-build.md`; spec: `docs/proposals/executions.md`. This note is what stage A
+(the core) really built, with its numbers. Each later stage adds its own section at the end.
+
+Single player only. No slow motion, no hit-stop. Head stomps and kicks are unchanged (`Kick.ts` is not edited).
+
+## Stage A: the core
+
+### Files
+
+| File | What |
+|---|---|
+| `src/enemies/outpost/executions/index.ts` | `Executions`, owned by `Outpost` beside `Prisoners` and updated right after it. Focus, prompt, hold, the scene's run, the kill, the reward, aborts, `metrics()` |
+| `executions/hold.ts` | Tap and hold timing (pure): `holdStep`, `ringFill` |
+| `executions/targets.ts` | Who is a target and from where (pure): `execState`, `inReach`, `playerMay`, `BODY_OF`, `NEVER` |
+| `executions/place.ts` | The stand spot (and sliding him toward open space) and the grenade's kick lane, on a small `PlaceWorld` |
+| `executions/pick.ts` | Which scene: weights, the weapon in hand, no three running, placeholders weigh 0 |
+| `executions/reward.ts` | 10 + 10 sure, 40 split by need (pure) |
+| `executions/scene.ts` | The contract types (build plan 4.2), eases, key spans, the table of points on him, limits (`REACH`, framing ranges), `checkScene` |
+| `executions/registry.ts`, `placeholder.ts`, `scenes/*.ts` | The six scene files; each starts as `export default placeholder('<id>')` |
+| `executions/voice.ts` | Today's voiced lines (stage D replaces its insides) |
+| `src/weapons/viewmodels/execution.ts` | The two-hand layer (`ExecHands`) and the three props |
+| `src/sandbox/executions.ts`, `tools/scripts/exec-sheet.mjs`, `exec-still.mjs`, `exec-measure.mjs`, `executions-live.mjs` | The test page and the picture and proof scripts |
+
+Hooks in shared files (small): `Weapons.ts` (the hold on F), `core/gameplay.ts` (`MeleeHold`, `ViewmodelRig.execHands`/`toView`,
+events), `core/contracts.ts` (`SeverResult.limb`, `GoreSystem.holdPart`), `core/devflags.ts` (`executions`, `?executions=0`),
+`viewmodels/rig.ts` (builds `ExecHands`, skips its own arm solve while a scene owns the arms, `toView`, exports the shoulder
+points), `EnemyManager.ts` (the victim steps on `playerDt`), `outpost/index.ts` (owns the system; witnesses; Dread),
+`soldier.ts` (`executing`; `fighting` is false while set), `prisoners.ts` (refuse check and capture focus skip him; the joined
+prompt), `morale.ts` (`KillBrutality.executed`, +5), `wounds/index.ts` (one guard: his wound clock waits), `postures.ts` and
+`HumanoidAnimator.ts` (a scripted shape, `rightOnly`, an ease rate per shape), `gore/index.ts` (`holdPart`, `SeverResult.limb`),
+`progression/data.ts` (style row `EXECUTED` +150), `progression/index.ts` (the style row on `execution:kill`; `execute_` trips
+Adrenaline), `progression/hardware.ts` (Hydraulic Arm), `lab/panel.ts` (one row), `campaign/cutscene.ts` and `campaign/host.ts`
+(emit `execution:abort`), `ui/hud/worldlayer.ts` (the melee key's prompts count as interact prompts, so the F prompt stays in the
+world). Approved extras: `contracts/chips.ts` (no brain chip starts while the player is parked) and `net/world/credit.ts`
+(`execute_` is a player-made source). From the fix round: `core/time.ts` (`scaleLock`: no hit-stop or new time scale while a
+scene runs) and `enemies/outpost/chatter/outcomes.ts` (no outcome roll for a man being executed).
+
+### The key
+
+`Weapons.frame`: with no target the kick starts on the press, the same frame as before. With one (`meleeHold.offer()`), the press
+starts a hold (`hold.ts`): released under 0.20 s it kicks on the release; released 0.20 to 0.45 s nothing happens; held to 0.45 s
+`meleeHold.begin()` starts the scene. The ring is `(held - 0.12) / 0.33` through `hud.hold`, nothing under 0.12 s, and full (1) on
+the frame the hold completes. A cooked grenade in the hand: no hold is offered, and a grenade cooking ends a hold. The Hydraulic
+Arm's melee grab is skipped while a target is offered or a hold runs; its interact grab is untouched.
+
+**One hold, one man.** The press calls `meleeHold.press()`: the hold is for the man in focus at that moment and never moves to
+another. Every frame of the hold he is checked whole (`Executions.check(s, state, true)`): the player free, he still in that state
+and offered, in reach and in the cone, his chest in clear sight, and a place to stand found again. If any fails, the offer goes,
+the hold ends with no kick, and the prompt goes with it. Between holds the man in focus gets the same check without the stand spot
+every frame, the stand spot included (the full look over every man runs every 0.1 s), so turning away, stepping out of reach or
+a blocked spot drops him at once. One answer a frame, cached; the rays write into one reused result (`raycastInto`), so the
+check makes nothing. The grenade's kick lane (a sweep) is worked out only by the look and at the start. The prompt marker is placed again whenever the man changes, even with the same text.
+
+**The weapon takes no input** from that press to the scene's release (`meleeHold.locked()`): no switch, grenade, cook, fire,
+reload, sticky or satchel detonation (RMB), or aiming down the sights. A draw under way goes on. Normal input comes back at
+release; the 0.5 s after it is damage grace only (decision 2026-12-04). A grenade cooking in the hand: no target is offered, no
+prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
+
+### Who, and from where
+
+`targets.ts`, checked in this order: surrendered on his knees (kneel), cowering (kneel), floored or crawling prone (floor: offered
+only once a scene lists `floor`, so not before stage E), mortally wounded on his feet (stand), panicked or broken with no attack
+under way (stand). Never: dead, a boss, a machine, a mission NPC (`scriptedNpc`), pinned, carried, burning, a Voice Box recruit,
+headless, held down by gore after a knockdown (`gore.downed` and not `led`), cuffed, collared, released, already being executed,
+a fake surrenderer with the pin out, a riot man (shield or not), a Brute.
+
+Reach: 2.4 m flat feet to feet (panicked: 1.6 m), at most 0.6 m of height, his chest inside a cone of cos 0.6 round the look, and a
+clear ray from the eye to his chest. The player: alive, `state === 'ground'` (not crouched, sliding, dashing, in the air, on a
+wall, mantling or vaulting), not parked, no co-op world, no PvP match, `DevFlags.executions` on. The look runs every 0.1 s and
+picks the best lined-up man (`cos * 4 - distance`).
+
+A place to stand (`place.ts`): the framing distance of the nearest framing any scene lists for his body, on the player's side
+first, then 35, 70 and 110 degrees either way. Good when the player's capsule (0.45 m, 1.8 m) fits against the world, the floor is
+within one step (0.35 m) of his, and a waist-high ray from the player to the spot is clear. Else he is slid 0.2 or 0.4 m toward
+open space (8 directions, his own capsule checked) and the spot is looked for again. No spot: no target, no prompt. The kick
+lane: a 0.3 m capsule swept 6 m from his chest, toward the middle of up to three nearest fighting friends within 25 m when that is
+within 75 degrees of straight away from the player, else straight away; no lane, `PickFacts.lane` false.
+
+### The prompt
+
+`Hold [F] to execute` in `#ff6a3a` (`hud.follow` at his centre). On a kneeling prisoner `Prisoners.prompt` joins it onto its own
+line: `Tap [E] to question · Hold [E] to capture · Hold [F] to execute`, in the prisoner prompt's colour, and no second label.
+
+### A scene's run
+
+On begin (`start`): his bones are noted (metrics), gore gives him back if he is on his muscles (`giveBack`), his attack ends,
+`scriptedNpc`, `carried` and `pinned` are set, mode `hold`, velocity, push, reel and stagger zeroed, a `damageFilter` that lets
+only `execute_` sources through, `Soldier.executing = <id>` (a fumbling or waiting fake surrender ends). His animator blends out of
+whatever pose is on his bones over 0.15 s (`anim.blendFrom`), which also covers the hand-back from gore: the start jump went from
+14 cm to 2.1 cm with it. The player is parked (untouchable), the gun holstered, both arms handed to `ExecHands`;
+`execution:start`.
+
+Each frame, on `playerDt`, before the men are animated (`Executions.update` from `Outpost.update`):
+
+- The glide: over 0.2 s (smoothstep) the parked body is carried from where it was to the spot; yaw and pitch turn to aim at the
+  framing's point on him (while he lives: once he is killed the look no longer follows him, see "The look after the kill"); `player.forward` is written (a parked `Player.update` does not); `player.eye.y` is lowered by the
+  framing's `drop` plus the camera keys' `drop` (after `carry`, which resets the eye).
+- His root: slid to his spot and turned to face the player over the same 0.2 s, then the victim keys' `pull`, `lift` and `yaw`
+  (linear between keys, eased in from nothing to the first key), held still for `ROOT_STILL` (0.1 s) before the kill.
+- His posture: his body's base shape (stand: flat; kneel and cower: the `kneel` row; floor: `downed`) with the key in force laid
+  over it, through `HumanoidAnimator.scriptPosture` at the key's `rate` (default 9).
+- Props and cues whose time falls in this frame; the kill at `killAt`.
+- From `drawAt` the gun is drawn; at `length` the player is unparked with 0.5 s of grace, the arms go back to the gun,
+  `execution:end`. A scene with a `tail` keeps its `hooks.frame` running after that (the grenade's fuse); if the tail ends with
+  him alive, the default kill is given so he always dies once.
+
+Late, in render `beforeDraw` (after he is posed and the scene's matrices are current):
+
+- One field of view: the world camera eases from its own to the scene's `fov` (default 70) over the glide and back over 0.2 s from
+  `drawAt`; the arms' camera equals the world's from 0.18 s (the gun is down) to `drawAt`, then goes back to its own (58). Measured
+  `fovRatio` 1.000 from 0.2 s to `drawAt`.
+- Each hand's target from its keys: a `view` spot, or an `on` point on him found again now and turned into view space by
+  `rig.toView` (the inverse of `toWorld`, exact at any pair of FOVs); palm and finger directions in his body axes (yaw only) for
+  `on` keys. Positions lerp, directions lerp and normalise, finger curls lerp, by the later key's ease.
+- `hooks.frame`, then `ExecHands.solve()`, then the metrics.
+
+### The look after the kill
+
+Until the kill the look aims at the framing's point on him every frame, so it follows a yank or a head forced back. From the
+kill on he is a body that falls, and the look does not follow it to the floor (it did, and every scene ended with the player
+staring at their feet for half a second). `step()` keeps the aim as it was on the frame of the kill for `LOOK_HOLD` (0.15 s: the
+shot, his head), then eases the pitch level by the end of the scene; the turn stays as it was. Camera keys are still added on
+top, so a scene's own dip or kick goes on working, and a scene should bring its keys back to 0 by its end. A scene that hands
+him to physics alive (the grenade's kick) is not killed yet, so there the look still follows him.
+
+### The two-hand layer (`viewmodels/execution.ts`)
+
+`ExecHands` owns both arms while `owns` is set (`Rig.solveArms` returns at once). A target is a palm centre plus the way the palm
+faces and the fingers point, turned into the wrist frame exactly as `Model.grasp` authors a hand socket (`wristFrame`). The arms
+are solved with full wrist relief, as the rig gives a hand on a grip. Props: a second Ultramag (`gripR`), a second Shiv (`gripR`)
+and a second frag (`hold`), built at load with every mod part hidden; a shown prop is hung rigid from its hand at its own grip
+socket every frame. `endR`/`endL` are where each sleeve's cut upper end went (`Arm.solve` slides the shoulder toward a far hand).
+
+### Reach
+
+`REACH` = 0.69 m, palm to eye: the furthest a hand in the lower half of the screen can be before a sleeve's cut end comes on screen,
+measured over the whole lower half at the widest scene field of view, 80 degrees, at 16:10 and 16:9 (`execution.test.ts`: 0.76 m
+to the palm less 6.7 cm palm to wrist; 0.77 at 70 degrees, 0.85 at 60). `checkScene` holds every keyed screen spot above the
+bottom of the screen to it; `metrics().armEndSeen` checks every frame live.
+
+### The kill and after
+
+`Executions.kill`: the reward is given and fed (`EXECUTED  +h HEALTH  +a ARMOUR`) unless the scene already gave it, then
+`Outpost.killOutright` with source `execute_<id>`, the scene's type, region, point and direction, damage his health + armour +
+`over`, `gib` if asked. Then the scene's `fling` (metres a second along his body axes, plus `up`) times his mass
+(`rigInfo(char.rig).mass`) goes to `gore.fling` as newton-seconds.
+
+**Every death of a scene's man is counted once**, whatever dealt it (the scene's kill, `api.killNow`, a tail's `api.explode`, an
+abort): `settle`, from `enemy:killed`, cuts his voice, gives the reward if not yet given, runs `hooks.killed` and emits
+`execution:kill { health, armour }` (which pays the style row). `api.reward()` gives the reward early, once (the grenade's, at the
+kick).
+
+**No hit-stop and no slow motion from the execution.** The clock is held (`Executions.held`, core/time.ts `scaleLock`) only for
+the length of the call that deals the scene's kill (`kill`) or its blast (`api.explode`): whatever those set off in the same
+breath (a perk the kill grants, a blast's own freeze-frame) takes no hit-stop and no time scale. Scoped to the call, so nothing
+else in the game loses a request: another fight's hit-stop during a scene, the death beat. (Before: a fitted Hellfire granted by
+the kill froze the world 0.05 s, the grenade's blast in the tail 0.052 s; and a first, global lock cost the death beat.)
+
+Through `Outpost.onKilled`, unchanged in shape: a surrendered man still counts (`captives.executed` +1, `enemy:executed` once),
+anyone else does not; every fighting man in his squad or within 14 m loses `FEAR.execution + FEAR.brutal` = 27 (times his rank's
+fear) for any execution; `killDread` adds +5 for `executed`. Progression: style row `EXECUTED` +150 on `execution:kill`, and
+`execute_` sources trip Adrenaline like a kick.
+
+### Interruptions
+
+`execution:abort { reason }` (emitted by `CutscenePlayer.play` and `CampaignHost.deploy` before they take the player, when the
+player is parked, as a scene always has them), a shop or a loadout screen opening (`shop:open`: a supply pod's E at a wave break;
+`defense:open`: Outpost Defense's terminals), a teleport or anything else moving the parked player more than 0.25 m from where the
+scene put them, the player dying (`player:died`, whatever got through), or the game state going to the menu or game over: the
+kill happens now if it has not, the gun comes back, the player is free with no grace, once. The same for every fuse still
+burning: each man killed if he is not dead, each run retired once. A wave's end alone (`wave:clear`, a banner) takes nothing. `run:start` (a reset) drops the
+scene, and a running tail, with no kill (a tail's `hooks.end` runs with `aborted`). Pause stops it with the clock. Brain chips,
+stims, call-ins and grenades cannot start while the player is parked (chips: the guard added in `contracts/chips.ts`).
+
+**Tails** (a scene's `tail`, the grenade's fuse) are a list: a new execution may start while an earlier fuse burns, up to 4 at
+once (past that the oldest goes off early). Each run has its own hook context (`Api`), so a tail's hooks act on its own man
+even while a newer scene runs. Every run is retired exactly once (`retire`: off the list, `hooks.end`, its man let go),
+whatever ends it: its fuse running out, an abort, a reset.
+
+**One kill, always.** A scene with its own `kill` deals it at `killAt`. A hook-driven scene (`kill: null`) gets one last
+`hooks.frame` call at `length` (a kill due at the very end is not missed), and if he is still alive with no tail to die in, the
+system deals the default kill there, so no execution ever leaves a live man behind; with a tail, the same at the tail's end. The
+contract check refuses hook-driven scenes that cannot reach a kill; this is the floor under it.
+
+**The victim, isolated:** no brain (`scriptedNpc`, mode `hold`), no wound clock (`wounds/index.ts`), out of the fight
+(`fighting` false, so no morale tick), no refuse check (`prisoners.ts`), and no outcome roll: `chatter/outcomes.ts tickOutcomes`
+skips him (before, a surrendered man could be rolled a fake surrender mid-scene). On a man gore has on his feet on his muscles,
+`giveBack` hands him back where his body stood, and the scene starts from there (his AI's place could be several cm off). His gun
+goes to the floor at the start (`Outpost.dropWeapon`): it swept across the player's view before.
+
+### Reward
+
+`reward.ts`, max health 100, armour counted as enough at 100: 25/100 -> +50/+10; 100/0 -> +0/+50; 50/50 -> +30/+30; 80/20 ->
++18/+42; 100/150 -> +0/+10. Health never past max; armour to its cap. No ammo.
+
+### Picking
+
+`pick.ts`: a body is offered only when some scene lists it. When any real scene is allowed for a man, placeholders weigh 0. Base 1,
+times the scene's own `weight`, times the weapon in hand (pistols x3 for `pistol`, `knife`/`sword` x3 for `knife`, clubs x2 for
+`arm`, launchers x2 for `grenade`), each of the last two picks x0.15, never three running. The lab row forces a kind.
+
+### Changes to the contract of build plan 4.2
+
+No type of 4.2 was renamed or removed. Added: `ExecScene.contact?` (`{ t, at, off?, prop?, socket? }`, for `metrics().muzzleGap`);
+`SceneApi.reward?()`; `PickFacts` and `ExecState` are defined in `scene.ts`; `MeleeHold.press?()` and `locked?()`;
+`WeaponSystem.grenadeCooking?`. Nothing a scene file uses changed in the second fix round. Different from
+the spec's 6.2:
+`ViewmodelRig` has `execHands` (the `ExecHands` object) and `toView`, not `execute?(clip, victim)`. `GoreSystem.holdPart` takes a
+world point, not a matrix: `holdPart(hit, at | null, velocity?)`.
+
+**For stage C3 (the arm):** `holdPart` drives the held bone to the point with a velocity on the next physics step, so the limb
+shows one frame behind the point it is given. Called from `hooks.frame` (late), lead the point by the hand's speed times a frame.
+
+### The scene contract check (`checkScene`)
+
+As before (order, length, `drawAt`, framing ranges, catalog sounds, hands off by `drawAt`, `REACH`), and: a scene with `kill: null`
+must have a `frame` or `cue` hook that can deal the kill (`killed` deals none), a `killAt` inside the scene and its tail, and with
+only a `cue` hook a `call` cue to run it; a scene with its own kill must kill before the player is free; the pistol only ever in
+the right hand.
+
+### The test page and the scripts
+
+`/?sandbox=executions` (build plan section 5): Endless Humans' rules on the Test Range's floor. The player at (0, 0, 6) facing -Z
+(a panicked man is offered only at arm's length, so for `state=panic` at 1.5 m), the victim at (0, 0, 4) facing the player. His
+brain stays off until `play()` or `wake()` (the prompt's still: a man in a script is no target), with his feet held (`dummy`);
+kneel and cower are forced on his knees with his gun dropped (`Outpost.dropWeapon`); `ready` after 150 frames with the player on
+the ground. `play()` calls `Executions.startOn`, the same checks as a completed hold (reach, cone, sight, stand spot). Options:
+
+- `hud=1` shows the HUD. It is hidden by default because its text fades in on real time, which the frozen clock does not stop, so
+  two runs of a fixed view would differ in it. `wake()` shows it (the prompt stills).
+- `warm=0` skips the warm-up. By default a man is killed in view well before the scene and lies small in the background, right
+  of the victim: a page's first kill compiles gore's shaders in real time while the frozen clock steps frames at once, and a
+  picture then caught, in some runs, a dark smeared frame at the kill or a quarter second after (the look check's black frame at
+  0.48 s). With the warm-up, 0 of 6 runs; without it, 4 of 6 kneeling and 3 of 6 cowering. It was never the scene.
+- `phys=1`: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him.
+
+`metrics()` adds `frameMs`, `idleMs` (the 60 frames before the scene's first) and `worstMs` from the game's own per-frame CPU
+time, kept in a ring made once; under the frozen clock that timer is frozen too, so `exec-measure.mjs` takes them from a second,
+real-clock run in a fresh browser context.
+
+`metrics()`: `length`, `killAt`, `standError` (m, at 0.2 s), `framingError` (degrees), `contactErrL/R` (worst cm between a palm
+and its `on` anchor while keyed on him), `wristL/R` (worst bend, the larger of extension and deviation, as `hands-grips.mjs`),
+`camNearest`, `beginJump` and `handoffJump` (cm, head, chest, hips, both hands, both feet), `speedAfter` (m/s, 5 frames after the
+kill), `landed`, `fovRatio`, `armEndSeen`, `frameMs`, `idleMs`, `worstMs`, `playerDamage` (to 0.5 s after the end), `gunRoll`
+(degrees of twist about the barrel, added up frame to frame; rising and tipping up do not count), `muzzleGap` (cm, at the scene's
+`contact`), `victimThroughWall`, `playerThroughWall`, `kills`, and `beginJumpBone`, `wasPhysical` for diagnosis.
+
+### The placeholder, measured (Trooper, `exec=pistol` before stage B; after the stage A fix round)
+
+The placeholder: the left hand takes his collar (5 cm in front of the collar point and 9 cm up, so the glove sits on the collar
+under his chin with the forearm in front of his plate), the right fist punches his sternum at the kill, so both arms are drawn
+and solved with the gun down. Standing framing 0.6 m, aimed at his chin: his whole face in frame at the contact.
+
+| | stand | kneel |
+|---|---|---|
+| glide error at 0.2 s | 0.000 m, 0.0 deg | 0.000 m, 0.0 deg |
+| contact error (left palm on the collar) | 0.0 cm | 0.0 cm |
+| worst wrist bend, left / right (any frame) | 21.8 / 26.9 deg | 20.8 / 26.9 deg |
+| `fovRatio` 0.2 s to `drawAt` | 1.000 | 1.000 |
+| sleeve end on screen | never | never |
+| start jump (brain off) | 2.6 cm | 0.4 cm |
+| start jump off his physics body (`phys=1`, `wasPhysical`) | 0.5 cm | 0.7 cm |
+| handoff jump / worst speed after, throw 1.5 m/s | 3.0 cm / 2.11 m/s | 3.5 cm / 2.27 m/s (limit 2.27) |
+| nearest part of him to the camera | 0.51 m | 0.50 m |
+| he lands from where he stood | 0.45 m | 0.48 m |
+
+The start jump off a physics body was 8.5 cm (the code check's led-body probe): gore handed him back where his body stood and the
+scene then put him where his AI had him. The scene now starts from where his body stood.
+
+Frame times: not measured in the fix round (load average 17 on the machine; the rule is to measure only under 6).
+
+`tools/diff.mjs` on two runs of the same V1 command, with the HUD hidden (the sandbox default): 0 % different.
+Single-player parity (`tools/solo-parity.mjs` against the commit before this work): every
+scenario the same frame for frame, except `office` and `capture`, which differ only by the new F prompt appearing over a man
+who is a target (the comparison stops at the first difference).
+
+The live proof (`executions-live.mjs`, Kill House, the real F key held 0.6 s): `execution:start` -> `enemy:executed` (once) ->
+`execution:kill` -> `execution:end`, no kick during the hold, the reward, and with no target the kick on the same frame as the
+press.
+
+## Stage B: the pistol (`scenes/pistol.ts`)
+
+The first real scene and the pattern for the others: the left hand shuts on his collar and yanks him in, the right brings the
+Ultramag up from low right to under his jaw, the shot goes up through his skull, he drops where he stood or knelt. One file,
+`scenes/pistol.ts`, and its test `scenes/pistol.test.ts`. Damage source `execute_pistol`. Offered when his head is on
+(`allowed: headWhole`); bodies `stand` and `kneel` (so cowering and panicked men too).
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way | hands up beside his head, head back 0.15 rad, shaking | |
+| 0.20 | left hand shut on his collar (`HANDS.foregrip`) | head back 0.3 rad | `gear_rustle` |
+| 0.20 to 0.30 | | yanked 0.12 m toward the player | |
+| 0.30 to 0.55 | the Ultramag rises from low right, held over on its side, tipping up | at 0.48 his chin is forced up: head back 0.5 rad | `weapon_draw` at 0.30; the camera rises 0.14 m and dips 0.37 rad from 0.20 to 0.50 |
+| 0.55 | the muzzle 2.2 cm under his jaw; the finger takes up the trigger | | `vox_pain` (pitch 1.15, volume 0.7) |
+| 0.70 | **the shot and the kill**: trigger pulled, slide back, flash, light, a case to the right | bullet, head, his health + 60 | `ultramag_shot`, kick -0.05 rad, shake 0.3 |
+| 0.70 to 0.85 | the gun kicks 13 degrees toward its own sights and 3.5 cm back and settles; the left hand stays on his collar as he falls | ragdoll | the look holds to 0.85 |
+| 0.85 | the left hand opens and comes off him | | |
+| 0.92 to 1.08 | both hands down and out of the picture | | the look eases level by 1.25 (the core), the camera's rise and dip back to 0 by 1.20 |
+| 1.10 | the player's own gun starts back up | | |
+| 1.25 | the player is free (0.5 s of grace) | | |
+
+Length 1.25 s, field of view 80. Framing: standing 0.62 m feet to feet, aimed at his chin, no drop; kneeling 0.55 m, aimed at the
+middle of his head, the eye 0.36 m lower (the player leans in over him; at the full 0.40 a kneeling Sniper's head came 1 mm
+inside the 0.30 m the camera keeps from him).
+
+### How it is made (what the next scenes copy)
+
+- **The left hand is keyed on him** (`on: 'collar'`, 8.5 cm to his right, 7 cm up, 5 cm in front of the plate, so the gun has
+  the middle). The core finds the point again every frame, so the hand stays shut on the collar through the yank and, after the
+  kill, follows his body down for 0.15 s before it lets go.
+- **The gun hand is keyed on the screen** (`view` keys) and finished by the frame hook. A prop rides its hand rigidly, so the
+  hand that puts a muzzle on a point is found from the gun: `gunKey(t, at, pitch, { muzzle })` works out the palm and the hand's
+  two directions from the Ultramag's own grip socket and muzzle (`GRIP`, `MUZZLE`; the test holds them to the real model). A
+  knife's tip or a grenade in a vest is the same sum with that prop's sockets.
+- **The frame hook makes the contact exact** (`hooks.frame`, no allocation). From the contact to 0.1 s after the kill it owns the
+  right hand (`held(t)`, eased in over the rise and given back to the keys over 0.14 s): it turns the gun so the barrel is 55
+  degrees up in the world, straight away from the lens (`ELEV`, less the camera's own pitch, so it is the same for a man on his
+  feet and one on his knees), then moves the wrist so the muzzle is `GAP` (2.2 cm) short of the point under his jaw (`JAW`: 4 cm
+  under and 3 cm behind the `chin` point, in his head's axes) along the barrel. So the muzzle is right on a trembling head, a tall
+  man, a short one and one a step up; the keys only say how the gun is held and roughly where. After the kill the hook keeps the
+  last correction and adds the kick.
+- **The gun is held over on its side, and never rolls.** Held upright under his jaw the player looks down onto the top of the
+  slide and the hand is behind the gun: it read as a thin stick. So the gun is turned 70 degrees about its own barrel, its top
+  to the player's left and its grip to the right (`SIDE`), the same in every key from the first frame to the last: the slide's
+  flank, the grip and the back of the hand with the fingers round it face the lens. Nothing turns about the barrel on the way:
+  every key and the hook's own turn are that one gun pitched about one line across the screen (`pose(pitch)`, with a fixed
+  0.12 rad lean so the hand sits right of the muzzle), and the kick is about the gun's own side-to-side axis. Keys are under
+  25 degrees apart, because the core blends key directions in a straight line and a wide blend would lean the gun on the way.
+  Measured `gunRoll` 0.6 to 0.8 degrees (limit 3).
+- **The moving parts are the hook's**: slide (6.7 cm back by 0.04 s, hang, home by 0.245 s: the gun's own fire cycle), hammer,
+  counterweight, trigger. The flash (`fx.muzzleFlash`, kind `revolver`, the Ultramag's own), a 0.07 s light and a pistol case are
+  drawn by the `shot` call cue at the kill time, at his jaw where the muzzle is.
+- **The camera.** He is 0.40 m from the lens and the Ultramag is 0.37 m from palm to muzzle. With the eye level with his chin,
+  the hand on the grip is 52 degrees under the chin and off the bottom of the screen. So from 0.20 to 0.50 s the camera rises
+  0.14 m over him (a camera key's `drop` of -0.14) and dips 0.37 rad: his chin sits in the upper middle of the screen and the
+  hand on the grip in the lower part. Both are back to 0 by 1.20 s, as the core eases the look level after the kill ("The look
+  after the kill" above), so the scene ends looking straight ahead.
+- **His arms.** His hands go up beside his head (in arm lengths from each shoulder: 0.12 out, 0.42 up, 0.04 forward, `flare` 0).
+  A posture gives a hand's place and one number for the elbow, `flare` (out to the side). The elbow goes where the animator's
+  own hint (back, a little out and down) points across the line from shoulder to hand: a hand in front of the shoulder leaves
+  only the "out" of it, and `flare` adds more, so the first version (0.27 out, 0.24 up, 0.15 forward, flare 0.9) had the upper
+  arms straight out sideways with the fists at the ends, a scarecrow. A hand over the shoulder puts the elbow back behind it.
+  Hands held up before the chest with the elbows down cannot be had from posture numbers; that needs an elbow-down number in
+  `postures.ts`. The hands are fists: the baked hand has no fingers to open.
+- **One track for two bodies.** The same keys serve a man on his feet and one on his knees; only the framing differs. Anything
+  that must differ by body has to come from the framing or from the hook (`api.body`); the gun's angle comes from the hook.
+
+### Different from the spec's table (6.5)
+
+- Force 25 newton-seconds, not 90. The body's speed after the kill is limited to 2 m/s (finish line S11); a kneeling body already
+  moves 1.1 to 1.5 m/s from 25.
+- The camera rises and dips (above): the spec has no camera move for this scene.
+- `vox_pain` is at the contact (0.55 s), after his voiced line, not during the rise.
+- The muzzle point is 4 cm under and 3 cm behind the chin point, not "head bone 11 cm down, 5 cm forward" (that is below the
+  neck on this rig).
+
+### Measured (the fixed views, `metrics()`; Trooper unless named; after the fix round)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| muzzle to the point under his jaw at 0.56 s (`muzzleGap`) | 2.2 cm | 2.2 cm | 2.2 cm | 2.2 cm |
+| barrel off his chin-to-crown line, 0.55 to 0.70 s (probe) | 14.9 to 16.1 deg | 6.8 to 7.2 deg | | |
+| left palm off its collar anchor (`contactErrL`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| worst wrist bend, left / right | 18.8 / 22.6 deg | 18.8 / 22.6 deg | 18.8 / 22.6 deg | 18.8 / 22.6 deg |
+| twist of the gun about its barrel (`gunRoll`) | 0.64 deg | 0.79 deg | 0.79 deg | 0.64 deg |
+| glide error at 0.2 s | 0.000 m, 0.04 deg | 0.000 m, 0.04 deg | same | same |
+| nearest part of him to the camera | 0.41 m | 0.38 m | 0.38 m | 0.41 m |
+| start jump | 2.6 cm | 0.2 cm | 0.2 cm | 2.6 cm |
+| handoff jump | 1.0 cm | 2.1 cm | 2.1 cm | 1.0 cm |
+| worst bone speed in the 5 frames after the kill | 1.94 m/s | 1.45 m/s | 1.45 m/s | 1.94 m/s |
+| he lands from where he stood or knelt | 0.24 m | 0.22 m | 0.22 m | 0.25 m |
+| `fovRatio`, sleeve end on screen, player damage, through a wall | 1.000, never, 0, no | same | same | same |
+
+The right wrist's 22.6 degrees is the hand waiting low out of shot in the first frames; under his jaw it is less.
+
+The sizes, the stair and the wall were measured before the fix round (the gun upright): muzzle 2.2 cm on every one, the
+camera never nearer than 0.31 m (a kneeling Sniper), neither body in a wall, no type taken off the list. After the fix round,
+re-measured: a standing Warden (muzzle 2.2 cm, camera 0.45 m, `gunRoll` 0.49) and a kneeling Sniper (2.2 cm, 0.31 m, 0.58).
+
+Known, and not the scene's to fix:
+
+- **On a Warden the right wrist bends 28.4 degrees standing and 29.0 kneeling while the gun is held under his jaw** (the rule
+  is 25 at a held key, 40 on any frame). With the gun upright it was 16.5; held on its side the palm sits beside the barrel
+  and the forearm meets it at more of an angle on a tall man. Turning the gun less (60 degrees) did not help (28.2). More lean
+  would, but a Warden's barrel is already 18.6 degrees off his chin-to-crown line (limit 20).
+- **`speedAfter` reads 5 to 7.5 m/s in some runs.** It is the head bone alone, for one frame, 4 or 5 frames after the kill,
+  when the burst head is taken away (the bone jumps about 10 cm; nothing is drawn there). Every other watched bone stays
+  under 2 m/s in the 5 frames after the kill. In the runs where that frame falls outside the 5 it reads 1.45 to 1.94.
+- **The long red line in the air after the kill is gore's arterial spurt**, not a call of the scene: `SpurtField`
+  (`src/gore/spurt.ts`, a chain of blood globs drawn as one rope, up to 5.2 m/s) started by `Gore.startStump()` in
+  `src/gore/index.ts` for the neck stump when the damage model bursts his head. Any head taken off gets it. From 0.4 m,
+  looking along it, the rope reads as a straight red rod.
+- A kneeling Warden lands 0.74 m from where he knelt (a Trooper 0.22). Kneeling on the stair the handoff jump is 4.3 cm.
+- Frame times were last taken with the machine loaded (load average 13 to 21, where the rule is under 6), before the fix
+  round: standing 8.0 ms in the scene against 6.2 idle, worst frame 33 ms; kneeling 5.1 against 4.2, worst 15 ms. The scene's
+  frames include the head burst's own effects. The hooks allocate nothing. Measure again on a quiet machine.
+- The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
+  the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
+  from the side.

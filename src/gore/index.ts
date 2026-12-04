@@ -1516,6 +1516,29 @@ export class Gore implements GoreSystem {
     return _tugAt;
   }
 
+  /** `holdPart`'s target and release speed for this call: read by its one pull function, so a hold allocates nothing. */
+  private readonly holdAt = new THREE.Vector3();
+  private readonly holdV = new THREE.Vector3();
+  private holdOn = false;
+  private readonly holdPull = (p: THREE.Vector3, v: THREE.Vector3): void => {
+    if (!this.holdOn) {
+      v.copy(this.holdV);
+      return;
+    }
+    const dt = Math.max(1e-3, this.ctx.time.dt);
+    // Straight there on the next step, no faster than a thrown arm: the joints bring the rest of the piece along.
+    v.subVectors(this.holdAt, p).divideScalar(dt).clampLength(0, 40);
+  };
+
+  holdPart(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean {
+    this.holdOn = at !== null;
+    if (at) this.holdAt.copy(at);
+    if (velocity) this.holdV.copy(velocity);
+    else this.holdV.set(0, 0, 0);
+    // The whole piece takes the held bone's change of speed (share 1), and while held it floats.
+    return this.carry(hit, this.holdPull, 1, at ? 1 : 0) !== null;
+  }
+
   /**
    * Throws a whole chain as one: every part is put at the speed `impulse` (newton-seconds) gives the body's mass, at most
    * `GoreTuning.flingMax` m/s, with `keep` of what it was already doing. Unlike a round's push (`Rag.shove`, a few m/s at
@@ -2492,7 +2515,9 @@ export class Gore implements GoreSystem {
     this.woundEffects(char, bone, stump, damage, dry);
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
-    return torso ? { regions, stump, torso } : { regions, stump };
+    // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
+    const handle: CorpseHit = { distance: 0, point: stump.clone(), normal: new THREE.Vector3(0, 1, 0), handle: limb, bone, region };
+    return torso ? { regions, stump, torso, limb: handle } : { regions, stump, limb: handle };
   }
 
   /**

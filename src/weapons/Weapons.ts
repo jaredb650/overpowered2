@@ -13,6 +13,8 @@ import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
+import type { MeleeHold } from '../core/gameplay';
+import { holdStep, ringFill } from '../enemies/outpost/executions/hold';
 import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
@@ -124,6 +126,25 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly recall = (slot: number): WeaponId | undefined => this.slotLast.get(slot);
   private drawLeft = 0;
   private holstered = false;
+  /** Executions' hold on the melee key (enemies/outpost/executions): set by that system. Null: F kicks on the press. */
+  meleeHold: MeleeHold | null = null;
+  /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
+  private meleeHeldT = -1;
+  get meleeHeld(): number {
+    return this.meleeHeldT;
+  }
+  /** A grenade is cooking in the hand (executions read it: no execution is offered then). */
+  get grenadeCooking(): boolean {
+    return this.cooking;
+  }
+  /**
+   * The weapon takes no input: an F hold on an execution target is under way, or a scene is running (`meleeHold.locked`).
+   * Fire, reload, switch, grenades, the sticky charges' detonation and aiming down the sights all wait. Normal input comes
+   * back at the scene's release.
+   */
+  private inputLocked(): boolean {
+    return this.meleeHeldT >= 0 || this.meleeHold?.locked?.() === true;
+  }
 
   private reloadLeft = 0;
   private reloadTotal = 0;
@@ -470,6 +491,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.pendingSwitch = null;
     this.holstered = false;
     this.occupied = 0;
+    this.meleeHeldT = -1;
     this.sword.reset();
     this.kicker.reset();
     this.lance.reset();
@@ -1081,6 +1103,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.cancelReload();
     this.sword.cancel();
     this.kicker.cancel();
+    this.meleeHeldT = -1;
     this.cooking = false;
     this.chargeLevel = 0;
     this.chargeFull = false;
@@ -1168,7 +1191,7 @@ export class Weapons implements WeaponSystem, Guard {
     const rumbleSpec = this.slots[this.current].def.rumble;
     this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
-    if (c.player.alive !== false && !this.holstered && this.occupied <= 0
+    if (c.player.alive !== false && !this.holstered && this.occupied <= 0 && !this.inputLocked()
       && (this.current === 'mgl' || this.current === 'satchel')
       && c.input.pressed('aim') && this.combat.projectiles.stickyCount(this.current) > 0) {
       this.detonateStickies(this.current);
@@ -1204,6 +1227,16 @@ export class Weapons implements WeaponSystem, Guard {
       this.occupied -= dt;
       return;
     }
+    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the scene's release, the
+    // weapon takes no input at all: no switch, grenade, fire or reload (detonation and ADS are gated above). A draw goes on.
+    if (this.meleeHeldT >= 0) {
+      this.stepMeleeHold(dt);
+      return;
+    }
+    if (this.meleeHold?.locked?.() === true) {
+      if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
+      return;
+    }
     this.readSwitch();
     this.updateGrenade(dt);
     this.updateZoom();
@@ -1222,6 +1255,12 @@ export class Weapons implements WeaponSystem, Guard {
     }
 
     if (c.input.pressed('melee') && this.kicker.canStart && !this.sword.committed) {
+      // An execution target in focus: the press starts a hold instead (executions/hold.ts). None: the kick, now, as always.
+      if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
+        this.meleeHeldT = 0;
+        this.meleeHold.press?.();
+        return;
+      }
       this.startKick();
       return;
     }
@@ -3632,7 +3671,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The row as fitted: an optic changes the zoom.
     const def = this.slots[this.current].def;
     const p = c.player;
-    const busy = this.holstered || this.occupied > 0 || p.alive === false;
+    const busy = this.holstered || this.occupied > 0 || p.alive === false || this.inputLocked();
     const moving = p.dashing === true || p.sliding === true;
     // Riot shield (owner Q6): held down at rest, raised while holding right click behind the narrow armoured viewing slit.
     if (def.shield) {
@@ -3795,6 +3834,27 @@ export class Weapons implements WeaponSystem, Guard {
   // -------------------------------------------------------------------------------------------
   // Kick / Head stomp
   // -------------------------------------------------------------------------------------------
+
+  /** One frame of a hold of the melee key on an execution target: a tap kicks on the release, a full hold executes. */
+  private stepMeleeHold(dt: number): void {
+    const { input, hud } = this.ctx;
+    const down = input.isDown('melee');
+    if (down) this.meleeHeldT += dt;
+    // A grenade in the hand ends the hold: it is no time to start one.
+    const outcome = holdStep(this.meleeHeldT, down, !this.cooking && (this.meleeHold?.offer() ?? false));
+    if (outcome === 'hold') {
+      const fill = ringFill(this.meleeHeldT);
+      if (fill > 0) hud.hold?.(fill);
+      return;
+    }
+    this.meleeHeldT = -1;
+    if (outcome === 'execute') {
+      // The ring full on the frame it completes, then the scene.
+      hud.hold?.(1);
+      this.meleeHold?.begin();
+    }
+    else if (outcome === 'kick' && this.kicker.canStart && !this.sword.committed) this.startKick();
+  }
 
   private startKick(): void {
     this.flushBoltPending();

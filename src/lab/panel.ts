@@ -1,4 +1,7 @@
 /** The dev panel: plain DOM on top of the game, in the HUD's colours. It holds no state of its own. */
+import { DevFlags } from '../core/devflags';
+import { EXEC_LAB } from '../enemies/outpost/executions';
+import { EXEC_IDS, type ExecId } from '../enemies/outpost/executions/scene';
 import { MISSIONS } from '../campaign/missions';
 import type { VehicleKind } from '../campaign/types';
 import { CONTRACTS, type ContractId } from '../contracts/data';
@@ -196,6 +199,25 @@ export class LabPanel {
     b.addEventListener('click', onClick);
     parent.appendChild(b);
     return b;
+  }
+
+  /** Executions (enemies/outpost/executions): off, picked as in play, or every one forced to one kind. */
+  private executionsRow(parent: HTMLElement): void {
+    const row = el('label', 'lab-check');
+    row.dataset.label = 'Executions';
+    const pick = el('select');
+    for (const [value, text] of [['on', 'on'], ['off', 'off'], ...EXEC_IDS.map(id => [id, id] as const)] as const) {
+      const o = el('option', '', text);
+      o.value = value;
+      pick.appendChild(o);
+    }
+    pick.value = !DevFlags.executions ? 'off' : EXEC_LAB.force ?? 'on';
+    pick.addEventListener('change', () => {
+      DevFlags.executions = pick.value !== 'off';
+      EXEC_LAB.force = pick.value === 'on' || pick.value === 'off' ? null : (pick.value as ExecId);
+    });
+    row.append('Executions ', pick);
+    parent.appendChild(row);
   }
 
   private check(parent: HTMLElement, label: string, key: 'god' | 'arsenal' | 'reserves' | 'overlay' | 'gibbing' | 'explosiveDeaths' | 'progression' | 'muscles' | 'messPush' | 'messRest' | 'messFar' | 'gibThrow' | 'vmBlood' | 'fire' | 'wear' | 'dryFlesh' | 'oneStep' | 'bigBlood' | 'hitBlood' | 'bloodMap' | ReactSwitch): void {
@@ -448,6 +470,7 @@ export class LabPanel {
 
   private bodySection(): void {
     this.el.append(el('h2', '', 'BODIES'));
+    this.executionsRow(this.el);
     this.check(this.el, 'Gibbing', 'gibbing');
     this.check(this.el, 'Explosive deaths', 'explosiveDeaths');
     this.check(this.el, 'Combos and perks', 'progression');

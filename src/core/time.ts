@@ -61,6 +61,12 @@ export class GameTime {
   paused = false;
   /** Co-op only: set, every pushScale, popScale and hitStop goes to it and not to this clock. */
   gate: TimeGate | null = null;
+  /**
+   * While set, no freeze-frame and no new time scale is taken. Set only for the length of one call by its owner (an execution
+   * dealing its kill or its blast, enemies/outpost/executions `held`), so what that call sets off (a perk it grants, a blast's
+   * hit-stop) brings none, and nothing else in the game loses a request. Requests already running carry on.
+   */
+  scaleLock = false;
   /** Co-op host only: long frames are cut into steps (`split`), each up to HOST_STEP long. */
   hostSteps = false;
   private lastSteps = 1;
@@ -72,13 +78,14 @@ export class GameTime {
   /** Freeze-frame. Stacks by taking the longer duration and the stronger scale. */
   hitStop(seconds: number, scale = 0.04): void {
     // Co-op: a freeze-frame would stop the world on every screen, and the player's own hands with it.
-    if (seconds <= 0 || this.gate) return;
+    if (seconds <= 0 || this.gate || this.scaleLock) return;
     this.hitStopLeft = Math.max(this.hitStopLeft, seconds);
     this.hitStopScale = Math.min(this.hitStopLeft > 0 ? this.hitStopScale : 1, scale);
   }
 
   /** Requests a world time scale under a named key. The strongest active request wins. */
   pushScale(id: string, scale: number, fadeIn = 0.12, fadeOut = 0.25): void {
+    if (this.scaleLock) return;
     if (this.gate) return this.gate.push(id, scale, fadeIn, fadeOut);
     this.share(id, scale, fadeIn, fadeOut);
   }

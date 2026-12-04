@@ -57,6 +57,7 @@ import './events';
 import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
 import { hear, Intel, sense, SENSE_INTERVAL, type PerceptionOptions } from './perception';
 import { Prisoners } from './prisoners';
+import { Executions } from './executions';
 import { atLeastRegular, promoted, RANKS, rollGrade, type Rank } from './rank';
 import { RouteFinder, type NavGrid } from './routes';
 import { discharge, enlist, Soldier, soldierOf, type Urgency } from './soldier';
@@ -179,6 +180,8 @@ export class Outpost {
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
   readonly captives: Prisoners;
+  /** Hold F on a broken or helpless man: a first-person kill by hand (executions/). */
+  readonly executions: Executions;
   /**
    * Co-op host: every player, and what the guests tell of themselves (crowd.ts; set by net/world/crowd.ts). Null alone, in
    * free roam and on a guest, where "the player" is the one player.
@@ -269,6 +272,7 @@ export class Outpost {
     this.wounds = new WoundSystem(w, this, manager);
     this.commander = new Commander(w, this, manager);
     this.captives = new Prisoners(w, this);
+    this.executions = new Executions(w, this);
     this.suppression = new Suppression(w);
     this.stealth.onLockdown = reason => this.onStealthLockdown(reason);
     // Squad chatter 2, stage 5 (chatter/quiet.ts): "Did you hear that?", the search running out, a body found.
@@ -368,6 +372,7 @@ export class Outpost {
     this.wounds.init();
     if (!this.commanderDisabled) this.commander.init();
     this.captives.init();
+    this.executions.init();
     const { events } = ctx;
     events.on('enemy:killed', k => this.onKilled(k));
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
@@ -537,6 +542,7 @@ export class Outpost {
     this.wounds.reset();
     this.commander.reset();
     this.captives.reset();
+    this.executions.reset();
     this.suppression.reset();
     this.ownMind.reset();
     this.minds.clear();
@@ -747,6 +753,7 @@ export class Outpost {
     this.peakHostile = Math.max(this.hostile, this.peakHostile - dt / 12);
     this.suppression.update(dt);
     this.captives.update(dt);
+    this.executions.update();
     this.routesLeft = ROUTES_PER_FRAME;
 
     for (let i = 0; i < this.soldiers.length; i++) {
@@ -1588,7 +1595,8 @@ export class Outpost {
     const severed = k.severedCount;
     // Burnt: he died on fire or of it. His body goes on burning where it fell, and frightening those who can see it.
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
-    dread.onKill({ gibbed: k.gibbed, sliced: k.sliced, headshot: k.headshot, severed, burned }, w.now);
+    const executed = s.executing !== null;
+    dread.onKill({ gibbed: k.gibbed, sliced: k.sliced, headshot: k.headshot, severed, burned, executed }, w.now);
     const brutal = k.gibbed || k.sliced || k.headshot || severed > 0;
     if (burned && !k.gibbed) {
       const pyre = this.pyres[this.pyreAt]!;
@@ -1597,7 +1605,8 @@ export class Outpost {
       pyre.until = w.now + PYRE_SECONDS;
       pyre.squad = s.squad;
     }
-    const fear = s.surrendered ? FEAR.execution : FEAR.allyDown + (brutal ? FEAR.brutal : 0) + (burned ? FEAR.burnedAlive : 0);
+    // Any execution by hand frightens as a prisoner shot does, and as an ugly one: 27 (owner, build plan A8).
+    const fear = executed ? FEAR.execution + FEAR.brutal : s.surrendered ? FEAR.execution : FEAR.allyDown + (brutal ? FEAR.brutal : 0) + (burned ? FEAR.burnedAlive : 0);
     const r2 = WITNESS_RANGE * WITNESS_RANGE;
     for (const o of this.soldiers) {
       if (o.fighting && (o.squad === s.squad || o.e.position.distanceToSquared(k.enemy.position) < r2)) {

@@ -620,6 +620,8 @@ export const STYLE = {
   closeCall: { label: 'CLOSE CALL', bonus: 100 },
   geneva: { label: 'GENEVA SUGGESTION', bonus: 400 },
   gift: { label: 'GIFT', bonus: 250 },
+  /** A kill by hand in an execution (enemies/outpost/executions): on top of the kill itself. */
+  executed: { label: 'EXECUTED', bonus: 150 },
 } as const;
 
 export const STYLE_COLOR = '#ffd400';

@@ -575,6 +575,8 @@ export interface SeverResult {
   stump: THREE.Vector3;
   /** Set by a cut through the spine: the top half, dragging itself along the floor. */
   torso?: TorsoHalf;
+  /** The loose piece this cut made, as a corpse hit (for `GoreSystem.holdPart`): an execution's torn-off arm. */
+  limb?: CorpseHit;
 }
 
 /** The top half of a character cut at the waist. Gore drives it. It claws at the player unless told otherwise. */
@@ -688,6 +690,12 @@ export interface GoreSystem extends GameSystem {
    * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
    */
   fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
+  /**
+   * Holds a loose piece (a corpse hit, e.g. `SeverResult.limb`) by its bone at the world point `at` this frame: the bone is
+   * driven there and the rest of the piece comes with it, gravity off. `at` null lets go, every part at `velocity` (m/s).
+   * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
+   */
+  holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
   /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
