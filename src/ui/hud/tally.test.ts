@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { CONTRACTS } from '../../contracts/data';
 import { ACTIVE } from '../../contracts/select';
 import type { HudState } from '../state';
-import { Tally } from './tally';
+import { plate, Tally } from './tally';
 
 class FakeElement {
   className = '';
@@ -22,20 +22,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const label = (contract: 'outpost' | 'crucible', wave: number, phase: 'spawning' | 'intermission'): string => {
+/** The plate as drawn: its word and its number. */
+const face = (contract: 'outpost' | 'crucible', wave: number, phase: 'spawning' | 'intermission', overtime: boolean): string => {
   vi.stubGlobal('document', { createElement: () => new FakeElement() });
   (ACTIVE as { def: typeof real }).def = CONTRACTS.find(c => c.id === contract)!;
   const tally = new Tally();
-  tally.update({ wave, phase, nextWaveIn: 30, remaining: 20, score: 0, highScore: 0, customRules: false } as unknown as HudState, 0.016);
-  return (tally as unknown as { waveTag: { el: HTMLElement } }).waveTag.el.textContent ?? '';
+  tally.update({ wave, phase, nextWaveIn: 30, remaining: 20, score: 0, highScore: 0, customRules: false } as unknown as HudState, 0.016, overtime);
+  const t = tally as unknown as { waveTag: { el: HTMLElement }; wave: { el: HTMLElement } };
+  return `${t.waveTag.el.textContent} ${t.wave.el.textContent}`;
 };
 
-it('says round from round 11 in Endless Humans, and wave everywhere before and elsewhere', () => {
-  expect(label('outpost', 10, 'spawning')).toBe('wave');
-  expect(label('outpost', 11, 'spawning')).toBe('round');
-  expect(label('outpost', 25, 'spawning')).toBe('round');
-  // In a break the plate shows the round to come: after round 10, that is 11.
-  expect(label('outpost', 9, 'intermission')).toBe('wave');
-  expect(label('outpost', 10, 'intermission')).toBe('round');
-  expect(label('crucible', 15, 'spawning')).toBe('wave');
+it('says round from round 11 once Overtime is accepted, and wave everywhere before and elsewhere', () => {
+  expect(face('outpost', 9, 'spawning', false)).toBe('wave 9');
+  expect(face('outpost', 9, 'intermission', false)).toBe('wave 10');
+  expect(face('outpost', 10, 'spawning', false)).toBe('wave 10');
+  expect(face('outpost', 11, 'spawning', true)).toBe('round 11');
+  expect(face('outpost', 25, 'spawning', true)).toBe('round 25');
+  expect(face('outpost', 11, 'intermission', true)).toBe('round 12');
+  expect(face('crucible', 15, 'spawning', false)).toBe('wave 15');
+  expect(face('crucible', 15, 'intermission', true)).toBe('wave 16');
+});
+
+it('keeps wave 10 through the handover and the form: the plate never gives away the answer', () => {
+  // The break after round 10, not yet answered (he may clock out).
+  expect(face('outpost', 10, 'intermission', false)).toBe('wave 10');
+  // Accepted: the round to come.
+  expect(face('outpost', 10, 'intermission', true)).toBe('round 11');
+  expect(plate('outpost', 10, true, false)).toEqual({ n: 10, word: 'wave' });
+  expect(plate('outpost', 10, true, true)).toEqual({ n: 11, word: 'round' });
 });

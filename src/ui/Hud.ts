@@ -842,7 +842,7 @@ export class Hud implements HudSystem {
     this.vitals.update(s, dt);
     this.arms.update(s, dt);
     this.tach.update(s, dt);
-    this.tally.update(s, dt);
+    this.tally.update(s, dt, this.overtime);
     this.combo.update(s, dt);
     this.perks.update(s, dt);
     this.callIns.update(s, dt);
