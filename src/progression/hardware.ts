@@ -21,6 +21,7 @@ import type { ImplantId, MakerId } from './implants';
 import { activeMakerSets } from './synergies';
 import { aboveFloor } from './callins/shared';
 import type { Stims } from './stims';
+import { bladeNotShot } from '../weapons/bayonet';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|roundhouse|tornado|backKick|wallKick)/;
@@ -207,7 +208,7 @@ export class HardwareRuntime {
     events.on('player:landed', e => this.onLanded(e.impact));
     events.on('player:slam', e => this.onSlam(e.impact, e.position));
     events.on('player:dashed', () => { this.dashHit.clear(); });
-    events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir));
+    events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir, bladeNotShot(e)));
     events.on('player:damaged', e => this.onPlayerDamaged(e.amount));
     events.on('enemy:hit', e => this.onEnemyHit(e.enemy, e.damage));
     events.on('enemy:severed', e => this.onEnemySevered(e.enemy));
@@ -463,7 +464,8 @@ export class HardwareRuntime {
 
   // --- Recoil Thrusters & Cloak Weave fire break -----------------------------------------------
 
-  private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3): void {
+  /** `blade`: a bayonet's stab or charge, which breaks the cloak as any swing does but is no shot to recoil from. */
+  private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3, blade = false): void {
     if (this.fitted.has('cloakWeave')) {
       this.cloakBreakT = 1.5;
       this.stillT = 0;
@@ -474,7 +476,7 @@ export class HardwareRuntime {
     const p = this.ctx.player as ExtendedPlayer;
     if (!p.alive || p.parked || p.grounded) return;
     const def = WEAPONS[weapon];
-    if (!def || MELEE_SRC.test(weapon)) return;
+    if (!def || blade || MELEE_SRC.test(weapon)) return;
     const pellets = def.pellets ?? 1;
     const impulse = clamp((def.damage * pellets) / 28, 2.5, 11.5);
     // Apply backwards recoil impulse directly along -dir

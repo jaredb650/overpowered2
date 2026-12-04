@@ -33,6 +33,7 @@ import { isMelee } from './melee/data';
 import { TrommelRounds } from './trommelSound';
 import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
+import { Bayonet } from './bayonet';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
 import { ROCKET_LASER } from './laser';
@@ -107,6 +108,13 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly sword: Melee;
   /** First-person Sparta kick and crawling-enemy head stomp (F / melee key). */
   private readonly kicker: Kick;
+  /** The Furrow's bayonet (bayonet.ts): with `furrowBayonet` fitted, F on that gun is its stab and its charge, never the kick. */
+  private readonly bayonet: Bayonet;
+  /**
+   * Executions' gate (branch exec-a-core, not merged; spec section 3 there): a target in focus offers the F press. Nothing on
+   * this branch sets it, so it is always null in the game; the bayonet's tests fake it to prove the order of `meleePress`.
+   */
+  meleeHold: { offer(): boolean; begin(): void } | null = null;
   /** Slot 7's gun: tap for a plasma ball, hold for a beam. `?lance=old` leaves it idle and `updateCharge` fires instead. */
   readonly lance: Lance;
   /** Guns dropped on the ground for anyone to take (dropped.ts). */
@@ -349,6 +357,12 @@ export class Weapons implements WeaponSystem, Guard {
     this.slots = slots;
     this.sword = new Melee(ctx, this.combat, this.modifiers);
     this.kicker = new Kick(ctx, this.combat, this.modifiers);
+    this.bayonet = new Bayonet(ctx, this.combat, this.modifiers, {
+      fitted: () => this.current === 'furrow' && this.fitted.has('furrowBayonet'),
+      longBarrel: () => this.fitted.has('furrowLong'),
+      clearHands: () => this.clearForBayonet(),
+      muzzle: () => this.muzzle(false),
+    });
     this.bellows = new Bellows(ctx);
     this.harpoon = new Harpoon(ctx);
     // The Lance's trigger, its beams and its bursts are lance.ts. This is all it needs of the arsenal.
@@ -464,6 +478,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.occupied = 0;
     this.sword.reset();
     this.kicker.reset();
+    this.bayonet.reset();
     this.lance.reset();
     this.bellows.reset();
     this.harpoon.reset();
@@ -937,7 +952,7 @@ export class Weapons implements WeaponSystem, Guard {
   /** The drop key's part: the gun in hand, unless the hands are busy with it (a reload, a draw, a swing, a grenade, a Gun Kata). */
   dropHeld(): GunKit | null {
     const busy = this.reloading || this.drawLeft > 0 || this.holstered || this.occupied > 0 || this.cooking || this.glUp || this.pendingSwitch !== null
-      || this.sword.committed || this.kicker.active || this.salvoLeft > 0 || this.kataQueue.length > 0;
+      || this.sword.committed || this.kicker.active || this.bayonet.busy || this.salvoLeft > 0 || this.kataQueue.length > 0;
     return busy ? null : this.part(this.current);
   }
 
@@ -1073,6 +1088,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.cancelReload();
     this.sword.cancel();
     this.kicker.cancel();
+    this.bayonet.cancel();
     this.cooking = false;
     this.chargeLevel = 0;
     this.chargeFull = false;
@@ -1157,6 +1173,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (!this.smart.on) this.smart.drop();
     this.sword.tick(dt);
     this.kicker.tick(dt);
+    this.bayonet.tick(dt);
     const rumbleSpec = this.slots[this.current].def.rumble;
     this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
@@ -1206,14 +1223,23 @@ export class Weapons implements WeaponSystem, Guard {
       this.endContinuous();
       return;
     }
+    // The bayonet's hold, stab, charge or lockout: the gun fires, aims and reloads nothing meanwhile. A seat ends it.
+    if (this.bayonet.busy) {
+      if (c.player.parked === true) this.bayonet.cancel();
+      else {
+        this.bayonet.update(dt);
+        this.endContinuous();
+        return;
+      }
+    }
 
     if (this.drawLeft > 0) {
       this.drawLeft -= dt;
       if (this.drawLeft > 0) return;
     }
 
-    if (c.input.pressed('melee') && this.kicker.canStart && !this.sword.committed) {
-      this.startKick();
+    if (c.input.pressed('melee') && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
+      this.meleePress();
       return;
     }
 
@@ -1361,6 +1387,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.cancelReload();
     this.sword.cancel();
     this.kicker.cancel();
+    this.bayonet.cancel();
     this.chargeLevel = 0;
     this.chargeFull = false;
     this.spin = 0;
@@ -3584,7 +3611,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (def.shield) {
       const wantRaise = !this.aimSuppress && c.input.isDown('aim');
       const shieldBusy = busy || moving || this.reloading || this.drawLeft > 0
-        || this.kicker.active;
+        || this.kicker.active || this.bayonet.busy;
       const st = this.riotShield.update(dt, true, wantRaise, shieldBusy);
       this.aimOn = false;
       this.aimT = 0;
@@ -3607,7 +3634,7 @@ export class Weapons implements WeaponSystem, Guard {
     const wants = !this.aimSuppress && (this.aimHold ? c.input.isDown('aim') : this.aimOn);
     // The Gimlet's M203 has no ads and is fired from the shoulder; the Bodkin's 20 mm OICW aims through its TA/FCS optic.
     const blocked = busy || moving || !aimDef.ads || this.reloading || this.drawLeft > 0
-      || this.kicker.active || (!!aimDef.cycleTime && this.held.cooldown > 0);
+      || this.kicker.active || this.bayonet.busy || (!!aimDef.cycleTime && this.held.cooldown > 0);
     const up = wants && !blocked;
     if (this.boltPending === def.id && !def.scope && !up) this.beginDeferredCycle(def);
     this.aimT = clamp(this.aimT + (up ? dt : -dt) / (aimDef.ads?.time ?? 0.2));
@@ -3742,6 +3769,40 @@ export class Weapons implements WeaponSystem, Guard {
   // Kick / Head stomp
   // -------------------------------------------------------------------------------------------
 
+  /** The ONE place F is decided. Order: executions, bayonet, kick. */
+  private meleePress(): void {
+    // 1. EXECUTIONS (branch exec-a-core, not merged): a target in focus owns this press.
+    //    if (this.meleeHold?.offer()) { <start the 0.45 s execution hold>; return; }
+    //    Until then the press is simply theirs when they offer (never, on this branch: nothing sets `meleeHold`).
+    if (this.meleeHold?.offer()) return;
+    // 2. The bayonet, when the gun in hand has it fitted.
+    if (this.bayonet.fitted) { this.bayonet.press(); return; }
+    // 3. Everything else: today's kick.
+    this.startKick();
+  }
+
+  /** What a tap does, for any code that has decided "this was a tap": the stab with the bayonet fitted, else the kick. */
+  quickMelee(): void {
+    if (this.bayonet.fitted) this.bayonet.stabNow(); else this.startKick();
+  }
+
+  /** What a bayonet press does to the gun, as `startKick` does before a kick: the pending bolt paid for, reload, scope and charge dropped. */
+  private clearForBayonet(): void {
+    this.flushBoltPending();
+    this.kataQueue.length = 0;
+    this.stopPaint();
+    this.endContinuous();
+    this.cancelReload();
+    this.clearScope(false);
+    this.sword.cancel();
+    this.aimOn = false;
+    if (this.chargeLevel > 0 || this.chargeFull) {
+      this.chargeLevel = 0;
+      this.chargeFull = false;
+      this.ctx.viewmodel.setCharge(0);
+    }
+  }
+
   private startKick(): void {
     this.flushBoltPending();
     this.kataQueue.length = 0;
@@ -3767,6 +3828,8 @@ export class Weapons implements WeaponSystem, Guard {
     const t = TUNING.grenade;
     if (!this.cooking) {
       if (input.pressed('grenade')) {
+        // A grenade ends a bayonet hold with nothing (bayonet.ts).
+        if (this.bayonet.holding) this.bayonet.cancel();
         // Priority 1: snatch & hurl back any live enemy grenade within arm's reach (works even at 0 grenades!).
         const caught = this.combat.throwBackGrenade?.(player.eye, player.forward, player.velocity, this.modifiers.damage);
         if (caught) {

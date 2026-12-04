@@ -2,6 +2,7 @@
 import type { Ctx } from '../core/contracts';
 import type { PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { WEAPONS } from './data';
+import { bladeHit, bladeNotShot } from '../weapons/bayonet';
 
 export class RunReport {
   score = 0;
@@ -33,10 +34,11 @@ export class RunReport {
 
   constructor(private readonly ctx: Ctx) {
     const on = ctx.events;
-    on.on('weapon:fired', () => { this.shots++; });
+    // A bayonet's stab or charge is no round fired, and its hit no round landed (weapons/bayonet.ts).
+    on.on('weapon:fired', f => { if (!bladeNotShot(f)) this.shots++; });
     on.on('enemy:hit', e => {
       // Accuracy is shots that landed. Six pellets are one shot, and a call-in was never a shot at all.
-      if (!WEAPONS[e.damage.source as WeaponId] || this.hitFrame === this.ctx.time.frame || ctx.coop?.world?.notMine()) return;
+      if (!WEAPONS[e.damage.source as WeaponId] || bladeHit(e.damage.source, e.damage.type) || this.hitFrame === this.ctx.time.frame || ctx.coop?.world?.notMine()) return;
       this.hitFrame = this.ctx.time.frame;
       this.hits++;
     });

@@ -49,6 +49,7 @@ import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS,
 import { report } from '../core/report';
 import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
+import { bladeNotShot } from '../weapons/bayonet';
 
 /** A death's own step or last act that threw: reported once a kind, as the frame guard does, and the death carries on. */
 const deathFailures = new Set<string>();
@@ -291,7 +292,8 @@ export class EnemyManager implements EnemySystem {
 
   init(ctx: Ctx): Promise<void> | void {
     this.telegraphs.init();
-    ctx.events.on('weapon:fired', e => this.onShot(e.origin, e.dir, e.weapon));
+    // A bayonet's stab or charge is not a round past anyone's head (weapons/bayonet.ts).
+    ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.onShot(e.origin, e.dir, e.weapon); });
     this.outpost?.init();
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on

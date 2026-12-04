@@ -24,6 +24,7 @@ import {
 } from './implants';
 import { activeMakerSets, hasSynergy } from './synergies';
 import type { PerkRunner } from './perks';
+import { bladeNotShot } from '../weapons/bayonet';
 
 const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp)/;
 const VERNIER_CHIPS: readonly ChipId[] = ['tag', 'focus'];
@@ -720,7 +721,7 @@ export class StreaksV2Runtime {
     }
   }
 
-  private onWeaponFired(e: { weapon: string }): void {
+  private onWeaponFired(e: Parameters<typeof bladeNotShot>[0]): void {
     const player = this.ctx.player;
     // Frenzy forward lunge boost on melee swing!
     if (this.perks.isActive('frenzy') && SWORD.test(e.weapon)) {
@@ -731,7 +732,7 @@ export class StreaksV2Runtime {
 
     // The armed Deadeye round leaves the gun now. This event comes BEFORE the ray, so the effect ends here but the shot is
     // remembered: its first hit (onHit) pierces. The weapon spends `nextShotMult` itself when it fills the shot.
-    if (this.perks.isActive('deadeye') && !SWORD.test(e.weapon)) {
+    if (this.perks.isActive('deadeye') && !SWORD.test(e.weapon) && !bladeNotShot(e)) {
       this.deadeyeShotAt = this.ctx.time.realElapsed;
       this.perks.stop('deadeye');
       (this.ctx.weapons.modifiers as unknown as { deadeyeArmed?: boolean }).deadeyeArmed = false;

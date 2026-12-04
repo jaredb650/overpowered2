@@ -13,6 +13,7 @@ import { NOTE_KINDS, type CrowdLink, type CrowdPlayer, type JamState, type Note,
 import type { WorldContext, WorldModule } from './context';
 import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
+import { bladeNotShot } from '../../weapons/bayonet';
 
 export type CrowdEvent =
   /** Guest to host: something I did (outpost/crowd.ts `Note`). */
@@ -77,6 +78,8 @@ export class Crowd implements WorldModule {
       return;
     }
     w.listen('weapon:fired', f => {
+      // A bayonet's stab or charge is not a shot for the villain's count (weapons/bayonet.ts).
+      if (bladeNotShot(f)) return;
       this.shots++;
       if (!f.suppressed) this.loud++;
       this.shotWith = f.weapon;

@@ -69,6 +69,7 @@ import { WoundSystem } from '../wounds';
 import { ARMOUR } from '../wounds/armour';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
+import { bladeNotShot } from '../../weapons/bayonet';
 import { isGuest } from '../../core/coop';
 
 export { soldierOf } from './soldier';
@@ -375,7 +376,8 @@ export class Outpost {
     events.on('perk:start', p => this.spike(p.id));
     events.on('callin:used', c => this.spike(c.id));
     events.on('callin:teammate', c => this.spike(c.id));
-    events.on('weapon:fired', f => this.onFired(f.weapon, f.origin, (f as { suppressed?: boolean }).suppressed));
+    // A bayonet's stab or charge is not a shot: it wakes no camp (weapons/bayonet.ts).
+    events.on('weapon:fired', f => { if (!bladeNotShot(f)) this.onFired(f.weapon, f.origin, (f as { suppressed?: boolean }).suppressed); });
     (events as unknown as DynamicEventBus).on('weapon:impact', ev => {
       if (!this.stealthMode) return;
       const at = ev.position ?? ev.point;

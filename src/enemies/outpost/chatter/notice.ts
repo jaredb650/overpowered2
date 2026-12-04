@@ -41,6 +41,7 @@ import { DOING } from '../../../net/pose';
 import { CAST, type Personality } from './personality';
 import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
+import { bladeNotShot } from '../../../weapons/bayonet';
 import { BLADE_SOURCES, KICK_SOURCES, KIT_SUBJECTS, NICK, countWord, kitOf, subjectOfSource, type Subject } from './kit';
 
 /** Metres within which a man notices what the player carries. */
@@ -175,7 +176,7 @@ export class Noticing {
 
   constructor(private readonly talk: Conversations, private readonly w: AiWorld) {
     const ev = w.ctx.events;
-    ev.on('weapon:fired', f => this.fired(f.weapon, f.suppressed === true, f.origin));
+    ev.on('weapon:fired', f => { if (!bladeNotShot(f)) this.fired(f.weapon, f.suppressed === true, f.origin); });
     // A heavy gun spinning up (Weapons.ts sends the spin-up as `whine`, from where the shooter stands).
     ev.on('weapon:loop', l => {
       if (l.on && (l.kind === 'whine' || l.kind === 'spin')) this.heardSound(HEARD_SPIN[l.weapon] ?? null, l.at);
