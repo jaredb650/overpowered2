@@ -930,6 +930,25 @@ every round. Now:
   one said longest ago). So a mode that goes past round ten never runs dry.
 - `Arrivals.angles` lists the angle of each briefing (the probe reads it).
 
+**The briefing in the browser** (`tools/scripts/chatter-briefs.mjs`: ten rounds of Endless Humans, the men kept from seeing the
+player so every wave's first squad briefs, each wave killed off after its briefing). The first run briefed 8 and 9 waves of 10: the
+opening report waited for a busy radio net at a wave's start and gave up after 6 s; with 12 s (`OPENER_PATIENCE`), every wave:
+
+| Wave | Kill House | The Office |
+|---|---|---|
+| 1 | Alpha at the wire. One hostile, per Command. | Morning shift at the lobby. One visitor. |
+| 2 | Charlie inbound. Eight didn't come back. | Next shift's in. Last shift lost eight. |
+| 3 | Inbound. For the last wave. Every one. | New shift in. This one's for last shift. |
+| 4 | Inbound. Nobody from last wave reports. | Shift change. Last shift's desks are empty. |
+| 5 | In. Losses again. Every single wave. | Next shift. Losses every shift so far. |
+| 6 | At the wire. The list keeps growing. | Shift change. Empty desks outnumber us now. |
+| 7 | At the wire. Command sends more. Us. | Shift change. Still the one visitor. |
+| 8 | Inbound. Not many of us left. | Late shift in. Lights are low. |
+| 9 | In. Last wave's gone. All of them. | Next shift's in. Nobody from last shift. |
+| 10 | Echo in. Final wave. There's no one else. | Final shift. Nobody's covering after us. |
+
+No opening report, question or answer was said twice in either match.
+
 Tests: `chatter/fire.test.ts` (rows appended, directed, short, no repeats, the only blank `{squad}`; every new concept in every
 personality; one fire joke, Fine only, retired rows never picked; the fresh picker; ten briefings all different on the Kill House
 and on the Office with six or more angles, thirty past round ten all different; a man catching fire; "Kill him now!" in four turns;
