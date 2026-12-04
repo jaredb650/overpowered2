@@ -494,9 +494,9 @@ export class Weapons implements WeaponSystem, Guard {
   // Public state
   // -------------------------------------------------------------------------------------------
 
-  /** The gun in hand is fed straight from reserve (the Kiln's backpack tank): no reloading, empties when reserve is 0. */
+  /** The gun in hand is fed straight from reserve (backpack tank / ammo backpack): no reloading, empties when reserve is 0. */
   get packFed(): boolean {
-    return !!this.held.def.kiln?.tank;
+    return !!this.held.def.packFed;
   }
 
   get reloading(): boolean {
@@ -756,7 +756,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.fitted.add(id);
     } else this.fitted.delete(id);
     this.fittedVersion++;
-    const wasTank = !!this.slots[weapon].def.kiln?.tank;
+    const wasTank = !!this.slots[weapon].def.packFed;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
     if (weapon === 'bodkin') {
@@ -777,15 +777,15 @@ export class Weapons implements WeaponSystem, Guard {
         a.mag = a.magSize;
       }
     }
-    const isTank = !!nextDef.kiln?.tank;
+    const isTank = !!nextDef.packFed;
     if (!wasTank && isTank) {
-      // Fitting the backpack tank folds the gun's tank into one direct-fed reserve pool and cancels any active reload.
+      // Fitting a pack-fed mod folds the magazine into one direct-fed reserve pool and cancels any active reload.
       a.maxReserve = nextDef.maxReserve;
       a.reserve = Math.min(a.maxReserve, a.reserve + a.mag);
       a.mag = 0;
       if (weapon === this.current && this.reloading) this.endReload(false);
     } else if (wasTank && !isTank) {
-      // Unfitting the backpack tank pours a fresh gun tank back out of the reserve pool.
+      // Unfitting a pack-fed mod pours a fresh magazine back out of the reserve pool.
       const load = Math.min(a.magSize, a.reserve);
       a.mag = load;
       a.maxReserve = nextDef.maxReserve;
@@ -801,6 +801,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
     if (weapon === this.current) {
+      if (!nextDef.ads) this.aimOn = false;
       this.clearScope(false);
       this.resetHyper();
     }
@@ -842,7 +843,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.own(id);
     const s = this.slots[id];
-    s.ammo.mag = s.def.magSize;
+    s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
     s.ammo.reserve = s.def.reserve;
     this.ctx.events.emit('weapon:unlocked', { weapon: id });
     // A weapon that lands on a key already in use (the autocannon beside the Sabot) says how to reach it.
@@ -881,7 +882,7 @@ export class Weapons implements WeaponSystem, Guard {
       for (const id of weapons) {
         const s = this.slots[id];
         s.ammo.magSize = s.def.magSize;
-        s.ammo.mag = s.def.kiln?.tank ? 0 : s.def.magSize;
+        s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
         s.ammo.reserve = s.def.reserve;
         s.ammo.maxReserve = s.def.maxReserve;
       }
@@ -938,7 +939,7 @@ export class Weapons implements WeaponSystem, Guard {
     for (const m of kit.fitted) this.fitMod(m, true);
     const a = this.slots[id].ammo;
     if (fresh) {
-      if (this.slots[id].def.kiln?.tank) {
+      if (this.slots[id].def.packFed) {
         a.mag = 0;
         a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag);
       } else {
@@ -985,7 +986,7 @@ export class Weapons implements WeaponSystem, Guard {
   refillMagazines(): void {
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
-      if (s.def.kiln?.tank) {
+      if (s.def.packFed) {
         s.ammo.mag = 0;
         s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.def.magSize);
       } else {
@@ -1372,7 +1373,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private ammoEmpty(id: WeaponId): boolean {
-    if (this.slots[id].def.kiln?.tank) return false;
+    if (this.slots[id].def.packFed) return false;
     const a = this.slots[id].ammo;
     return a.magSize > 0 && a.mag === 0;
   }
@@ -1387,7 +1388,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (s.def.mode === 'melee' || this.reloading || a.mag >= a.magSize || a.reserve <= 0) return false;
     if (s.def.cycleTime && s.cooldown > 0) return false;
     if (this.modifiers.bottomlessMag) return false;
-    if (s.def.kiln?.tank) return false;
+    if (s.def.packFed) return false;
     // A salvo in the air finishes before the tubes are opened.
     if (this.salvoLeft > 0 || this.fan.phase === 'fire') return false;
     if (this.boltPending === s.def.id) this.boltPending = null;
@@ -1681,7 +1682,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
+    if (s.def.packFed) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1712,9 +1713,9 @@ export class Weapons implements WeaponSystem, Guard {
   private consume(s: Slot, rounds = 1, holdReload = false): void {
     // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
-    // Fed from the pack (the Kiln's backpack tank): depletes reserve directly with no reloading; runs dry at 0.
-    if (s.def.kiln?.tank) {
-      // A refill that wrote the gun's own tank (a rack, the tutorial's refill) pours it into the pack, which is all the hose reads.
+    // Fed from the pack (backpack tank / ammo backpack): depletes reserve directly with no reloading; runs dry at 0.
+    if (s.def.packFed) {
+      // A refill that wrote the gun's own magazine (a rack, the tutorial's refill) pours it into the pack, which is all the feed reads.
       if (s.ammo.mag > 0) {
         s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.ammo.mag);
         s.ammo.mag = 0;
@@ -2103,7 +2104,8 @@ export class Weapons implements WeaponSystem, Guard {
 
   private spinDown(dt: number): void {
     if (this.spin <= 0) return;
-    this.spin = Math.max(0, this.spin - dt / TUNING.buzzsaw.spinDown);
+    const spinDown = this.slots[this.current].def.spin?.spinDown ?? TUNING.buzzsaw.spinDown;
+    this.spin = Math.max(0, this.spin - dt / spinDown);
     this.ctx.viewmodel.setCharge(this.spin);
     if (this.spinning) {
       this.spinning = false;
@@ -2127,7 +2129,7 @@ export class Weapons implements WeaponSystem, Guard {
   private updateSpin(s: Slot, dt: number, held: boolean): void {
     const { audio, input, viewmodel } = this.ctx;
     const t = TUNING.buzzsaw;
-    const wants = held || input.isDown('aim');
+    const wants = held || input.isDown('aim') || (!!s.def.ads && this.aimHeld);
     if (!wants || (!this.canShoot(s) && !held)) {
       this.spinDown(dt);
       return;
@@ -2142,7 +2144,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.events.emit('weapon:loop', WHINE);
     }
     this.setLoop('minigun_spin_loop');
-    this.spin = Math.min(1, this.spin + dt / t.spinUp);
+    this.spin = Math.min(1, this.spin + dt / (s.def.spin?.spinUp ?? t.spinUp));
     viewmodel.setCharge(this.spin);
     // The drive is heard coming up with the barrels: the loop is written at full speed and turned with them.
     this.loop?.setPitch(lerp(SPIN_PITCH, 1, this.spin) * (s.def.loopPitch ?? 1), 0.04);
@@ -2907,10 +2909,10 @@ export class Weapons implements WeaponSystem, Guard {
    * fires (`slow` in the row). The rules, and what a dash, a slide and the other moves keep, are handling.ts.
    */
   private applyHandling(dt: number): void {
-    const def = WEAPONS[this.current];
+    const def = this.slots[this.current].def;
     const cap = this.handling.cap(dt, def, def.mode === 'spin' ? this.spin : 0);
     // Aimed or holding the riot shield up, the player walks. The same clamp, so dashes/slides/wall-runs are never cut.
-    holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim), this.riotShield.moveSpeedMult), dt, this.handling);
+    holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim) * (def.carrySpeed ?? 1), this.riotShield.moveSpeedMult), dt, this.handling);
     // The Mattock's moment of slowed forward movement after a shot on the ground (mattockFire.ts `hold`).
     this.mattockFire?.hold(dt, this.ctx.player);
     this.mattockFire?.tickRumble(dt);

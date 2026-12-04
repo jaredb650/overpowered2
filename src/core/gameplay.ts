@@ -53,8 +53,8 @@ export type WeaponId =
  * Gimlet's ACOG, red dot, suppressor and under-barrel launcher, and AP and HP rounds for the SMG, the rifles and the pistols.
  */
 export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'reddot' | 'raufoss' | 'harrowAcog' | 'gimletAcog' | 'gimletDot' | 'gimletCan' | 'gimletGl'
-  // The heavy guns' mods: the Trommel's 12 mm rechamber and the Sabot's muzzle brake.
-  | 'trommel12' | 'sabotBrake'
+  // The heavy guns' mods: the Trommel's 12 mm rechamber, ammo backpack, overdrive motor and spiderweb sight, and the Sabot's muzzle brake.
+  | 'trommel12' | 'trommelPack' | 'trommelMotor' | 'trommelSight' | 'sabotBrake'
   // The Ultramag's suppressor, reflex sight, laser module, extended magazine, compensator, lightened slide, hair trigger and Hyper Mag rebarrel.
   | 'ultramagCan' | 'ultramagDot' | 'ultramagLam' | 'ultramagMag' | 'ultramagComp' | 'ultramagSlide' | 'ultramagTrigger' | 'ultramagHyper'
   // The Deuce's quad barrels and speed loader, the pump's choke, the Judge's extended hammer and comfort grip.

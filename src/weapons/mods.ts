@@ -338,6 +338,32 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       bodyCost: hmg.bodyCost, gib: hmg.gib, killStop: hmg.killStop, impactScale: hmg.impactScale, burst: undefined, loopPitch: 0.8,
     },
   },
+  // Belt-fed directly from a rotary drum on the player's back: magazine folded into one reserve pool, no reloading, and
+  // an 8% carry-speed penalty while the Trommel is in hand, stacked on spin and firing slowdowns.
+  trommelPack: {
+    id: 'trommelPack', weapon: 'buzzsaw', name: 'Ammo backpack', slot: 'mag',
+    patch: {
+      packFed: true,
+      carrySpeed: 0.92,
+      reserve: WEAPONS.buzzsaw.reserve + WEAPONS.buzzsaw.magSize,
+      maxReserve: WEAPONS.buzzsaw.maxReserve + WEAPONS.buzzsaw.magSize,
+    },
+  },
+  // Overwound drive motor: 25 -> 32 rounds/s and 0.7 -> 0.45 s spin-up, for this gun only.
+  trommelMotor: {
+    id: 'trommelMotor', weapon: 'buzzsaw', name: 'Overdrive motor', slot: 'motor',
+    patch: {
+      interval: 1 / 32,
+      spin: { spinUp: 0.45 },
+    },
+  },
+  // Anti-aircraft cartwheel ring sight: gives the Trommel iron-sight ADS on right click while still spinning the barrels up.
+  trommelSight: {
+    id: 'trommelSight', weapon: 'buzzsaw', name: 'Spiderweb sight', slot: 'sight',
+    patch: {
+      ads: { zoom: 0.3, time: 0.28 },
+    },
+  },
   // Every shell a proximity-fused air burst that throws a cone of shrapnel down its line (flak.ts), in place of the 5 m instakill.
   // The autocannon's one round, so no slot, as the Sabot's Raufoss.
   autocannonFlak: { id: 'autocannonFlak', weapon: 'autocannon', name: 'Flak shells', patch: { flak: true } },
@@ -909,6 +935,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   kilnGel: kilnMod('kilnGel', 'Gel thickener', 'ammo', { fuel: 'gel' }),
   kilnThermite: kilnMod('kilnThermite', 'Thermite additive', 'ammo', { fuel: 'thermite' }, { damage: WEAPONS.kiln.damage * KILN_MODS.thermite.damage }),
   kilnTank: kilnMod('kilnTank', 'Backpack tank', 'mag', { tank: true }, {
+    packFed: true,
     reserve: WEAPONS.kiln.reserve + WEAPONS.kiln.magSize,
     maxReserve: WEAPONS.kiln.maxReserve + WEAPONS.kiln.magSize,
   }),
@@ -964,7 +991,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
   'autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag',
-  'sabotBrake', 'trommel12', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
+  'sabotBrake', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',

@@ -269,6 +269,12 @@ export interface WeaponDef {
    * How it comes on and what it leaves alone is src/weapons/handling.ts. `?slow=0` takes it out.
    */
   slow?: number;
+  /** Ground speed multiplier whenever this gun is in hand (e.g. Trommel's ammo backpack), stacked on spin/firing/ADS caps. */
+  carrySpeed?: number;
+  /** Feeds straight from the reserve pool with no magazine and no reloading (the Kiln's backpack tank, the Trommel's ammo backpack). */
+  packFed?: boolean;
+  /** Per-gun barrel spin-up / spin-down times in seconds (overrides `TUNING.buzzsaw` for a modded rotary cannon). */
+  spin?: { readonly spinUp?: number; readonly spinDown?: number };
   /** Multiplies impact effects and decals on the world. */
   impactScale?: number;
   /** Push on ragdolls and severed parts, in newton-seconds per hit. 0 takes the default for bullets. A body is about 85 kg. */

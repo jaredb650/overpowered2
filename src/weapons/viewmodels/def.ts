@@ -125,6 +125,10 @@ export interface ModLook {
   inner?: string;
   /** A magnified optic's eyepiece: a socket at the middle of its back glass and its clear radius. See VmUniforms.uScope. */
   eye?: { readonly socket: string; readonly radius: number };
+  /** Multiplies `ViewDef.spinMax` and its spin-up ramp rate while fitted (the Trommel's overdrive motor). */
+  spinScale?: number;
+  /** Part(s) shown only on resting/studio clones (shop turntable, inspect) when fitted, always hidden in first-person view. */
+  studioOnly?: string | readonly string[];
 }
 
 const MAX_STEPS = 10;
