@@ -10,6 +10,8 @@ import type { AiWorld } from '../../aiWorld';
 import type { Outpost } from '../index';
 import { Soldier } from '../soldier';
 import { Executions } from './index';
+import { placeholder } from './placeholder';
+import { EXEC_IDS } from './scene';
 import { makeRange, type Range } from '../../../weapons/testkit';
 
 let r: Range;
@@ -118,6 +120,8 @@ describe('F with the real executions gate (A10)', () => {
     const o = { soldiers: [s], comms: { silence() {}, say() {} }, killOutright: vi.fn(), dropWeapon: vi.fn() };
     const x = new Executions({ ctx: r.ctx, now: 0 } as unknown as AiWorld, o as unknown as Outpost);
     x.init();
+    // The stage A placeholders, whatever the scene files hold now (the gate is the core's, not a scene's).
+    x.scenes = EXEC_IDS.map(id => placeholder(id));
     const begin = vi.fn();
     x.hold.begin = begin;
     const frame = () => {

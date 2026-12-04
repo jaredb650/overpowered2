@@ -5,10 +5,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isSound } from './index';
+import { placeholder } from './placeholder';
 import { SCENES } from './registry';
 import { EXEC_IDS, checkScene, type ExecScene } from './scene';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
+/**
+ * The bad scenes below are built from a fixture of their own (the placeholder), never from a scene file: those are the scene
+ * builders' and change under them (a real pistol scene has other times and cues).
+ */
+const fixture = (): ExecScene => placeholder('pistol');
 
 describe('the execution registry', () => {
   it('holds all six scene files, one each', () => {
@@ -21,7 +27,7 @@ describe('the execution registry', () => {
   }
   it('the check finds what is wrong', () => {
     const bad: ExecScene = {
-      ...SCENES[0]!, length: 2, drawAt: 2.1, fov: 90,
+      ...fixture(), length: 2, drawAt: 2.1, fov: 90,
       cues: [{ t: 0.3, sound: 'no_such_sound' }, { t: 0.1, shake: 0.2 }],
       framing: { stand: { dist: 0.9, aim: 'collar', drop: 0 } }, bodies: ['stand', 'kneel'],
     };
@@ -35,7 +41,7 @@ describe('the execution registry', () => {
     expect(problems).toMatch(/no_such_sound/);
   });
   it('rejects a hook-driven scene that cannot reach its kill, and accepts one that can', () => {
-    const base: ExecScene = { ...SCENES[0]!, placeholder: false, kill: null, tail: 1, killAt: 1.2 };
+    const base: ExecScene = { ...fixture(), placeholder: false, kill: null, tail: 1, killAt: 1.2 };
     // No hook at all: nothing can deal the kill (`killed` runs after one and deals none).
     expect(checkScene({ ...base, hooks: { killed: () => {} } }, sounds).join('\n')).toMatch(/no frame or cue hook can deal it/);
     // A kill time past the scene and its tail.
@@ -45,10 +51,10 @@ describe('the execution registry', () => {
     // A frame hook inside the tail: fine.
     expect(checkScene({ ...base, hooks: { frame: () => {} } }, sounds)).toEqual([]);
     // Its own kill after the player is free: wrong.
-    expect(checkScene({ ...SCENES[0]!, killAt: 0.5 }, sounds).join('\n')).toMatch(/after the player is free/);
+    expect(checkScene({ ...fixture(), killAt: 0.5 }, sounds).join('\n')).toMatch(/after the player is free/);
   });
   it('the pistol is the right hand\'s, always', () => {
-    const left: ExecScene = { ...SCENES[0]!, props: [{ t: 0, prop: 'pistol', hand: 'L', show: true }] };
+    const left: ExecScene = { ...fixture(), props: [{ t: 0, prop: 'pistol', hand: 'L', show: true }] };
     expect(checkScene(left, sounds).join('\n')).toMatch(/pistol in the left hand/);
   });
 });

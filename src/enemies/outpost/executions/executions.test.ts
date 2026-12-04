@@ -21,7 +21,7 @@ import { holdStep } from './hold';
 import { CutscenePlayer } from '../../../campaign/cutscene';
 import type { CampaignHud } from '../../../campaign/hud';
 import { tickOutcomes } from '../chatter/outcomes';
-import { checkScene, type ExecScene } from './scene';
+import { EXEC_IDS, checkScene, type ExecScene } from './scene';
 import { isSound } from './index';
 import { placeholder } from './placeholder';
 
@@ -125,6 +125,9 @@ function game() {
   const o = manager.outpost as Outpost;
   o.init();
   const x = o.executions as Executions;
+  // The stage A placeholders, whatever the scene files hold now: these tests are about the core, not a scene's numbers
+  // (a scene builder's real scene has its own length and kill time). A test that needs a scene of its own sets its own.
+  x.scenes = EXEC_IDS.map(id => placeholder(id));
   const w = (manager as unknown as { w: { now: number } }).w;
   const at = new THREE.Vector3(0, 0, 4);
   const man = (id: EnemyId = 'trooper', where = at): Soldier => {
