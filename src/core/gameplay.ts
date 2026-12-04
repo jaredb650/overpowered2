@@ -312,6 +312,13 @@ export interface WeaponSystem extends GameSystem {
   switchTo(id: WeaponId): void;
   /** Hides the gun and blocks firing, for call-in targeting. */
   setHolstered(holstered: boolean): void;
+  /** Active single-slot restriction (e.g. slot 6 pistols while driving a Quad/Moto in 1P), or null when unrestricted. */
+  readonly allowedSlot?: number | null;
+  /**
+   * Restricts weapon selection to a single slot (switching into it if owned) or clears the restriction with `null`.
+   * Returns false if the player owns no weapon in the requested slot.
+   */
+  setAllowedSlot?(slot: number | null): boolean;
   /**
    * The off hand is busy for `seconds` (a stim injection): no fire, aim, reload, melee, grenade or switch, and any of
    * those under way stops. The gun stays out. Optional so stand-in weapon systems need not carry it.
