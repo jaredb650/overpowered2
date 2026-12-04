@@ -780,8 +780,10 @@ const gunShots: SoundDef[] = [
   // The file is levelled to the old take's -22.3 LUFS; 0.314 is the old take's loudness, kept so it plays exactly as loud integrated
   // (the new take is squashed and long, so its loudest-50 ms reads only 0.135: dividing by that would play it ~7 dB hotter).
   shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.45, 0.314, { send: 0.36, duck: [0.22, 0.35] }),
-  // The .50 Cal Awl through its can (the owner's, 2026-11-23): deep suppressed .50 BMG thump, fuller than awl_suppressed_shot, under bare awl50_shot.
-  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.31, 0.18, { send: 0.1 }),
+  // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump, fuller than awl_suppressed_shot.
+  // File at the old take's -24.3 LUFS (loudness 0.18). Level 0.18, down from 0.31: at 0.31 the new take played louder than bare
+  // awl50_shot on its loudest 400 ms; at 0.18 it is 2.6 LU under that (the old gap), 5.1 LU under integrated.
+  shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.18, 0.18, { send: 0.1 }),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.

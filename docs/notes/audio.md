@@ -469,10 +469,10 @@ to -1 dB, 160 kbit/s. `awl_shot` is on the `gun` mix at 0.21 on the ladder (loud
 0.165 and under the Sabot's 0.246, with more of the room (`send` 0.26); `awl_suppressed_shot` at 0.155 (loudness 0.461), about
 2.6 dB under, as the Gimlet's can is, with `send` 0.08. On 2026-11-23 the suppressed .50 Cal Awl (`awl50` + `awlCan`) moved to
 `awl50silence.mp3` (`guns/awl50_suppressed_shot.mp3`, 40 kHz stereo WAV mixed to mono 44.1 kHz 160 kbps MP3, 138 ms lead-in cut,
-faded out 1.05–1.312 s, measured loudness 0.18), on the `gun` mix at 0.21 (`send` 0.1) — fuller than `awl_suppressed_shot` while
+faded out 1.05–1.312 s, measured loudness 0.18), on the `gun` mix (0.21 then, 0.31 later, 0.18 since the 2026-12-03 take below; `send` 0.1) — fuller than `awl_suppressed_shot` while
 clearly quieter than unsuppressed `awl50_shot`. On 2026-11-23 unsuppressed `awl50_shot` also moved to the owner's own recording
 (`50_cal_shot__3_.mp3`, `guns/awl50_shot.mp3`, 40 kHz stereo WAV mixed to mono 44.1 kHz 160 kbps MP3, faded out 1.55–1.88 s,
-measured loudness 0.314), on `gunHeavy` at 0.28 (`send` 0.36, `duck` [0.22, 0.35]).
+measured loudness 0.314), on `gunHeavy` at 0.45 (`send` 0.36, `duck` [0.22, 0.35]).
 On 2026-12-03 `awl50_shot` moved to the owner's re-recorded shot (`awl50NewShot.mp3`, a real 320 kbit/s 44.1 kHz stereo MP3 of
 4.02 s, clipped at +0.2 dBFS, -11.1 LUFS): averaged to mono at 44.1 kHz, 48 ms of lead-in cut (the first sound is at 50 ms) with a 1 ms
 fade-in, faded out 2.0–2.6 s (the tail is near -33 dB there), 160 kbit/s, 2.64 s long. Levelled by -11.2 dB to the old take's
@@ -480,6 +480,14 @@ integrated loudness: -22.3 LUFS before and after (peak -2.1 dBFS old, -8.4 dBFS 
 equal LUFS its loudest 400 ms reads about 2.3 LU under the old one's (-17.7 against -15.4 LUFS momentary) and its loudest 50 ms
 (`loudness` in `analyze.ts`) 0.135 against 0.314. The catalog keeps 0.45 on the ladder over the old file's 0.314 on purpose, so the
 shot plays at exactly the old integrated level; dividing by 0.135 would play it about 7 dB hotter. Not yet heard in game.
+On 2026-12-03 `awl50_suppressed_shot` also moved to the owner's re-recorded take (`awl50SuppressedNewShot.mp3`, a real 320 kbit/s
+44.1 kHz stereo MP3 of 4.02 s, clipped at +0.4 dBFS, -17.8 LUFS), processed the same way: averaged to mono at 44.1 kHz, 48 ms of
+lead-in cut (first sound at 50 ms) with a 1 ms fade-in, faded out 2.0–2.6 s, 160 kbit/s, 2.64 s long. Levelled by -5.6 dB to the old
+take's -24.3 LUFS (peak -2.0 dBFS old, -2.9 dBFS new; loudest 50 ms 0.180 both; loudest 400 ms -17.7 LUFS momentary against the old
+take's -19.6). At the old level 0.31 it would have played louder than the new bare shot on the punch meters (loudest 400 ms 2.1 LU
+over it), so its ladder level drops from 0.31 to 0.18 (`gun` mix, `send` 0.1 kept). As played it now sits under bare `awl50_shot`
+by 2.6 LU on the loudest 400 ms (-17.7 against -15.1 LUFS, the old pair's gap), 5.1 LU integrated (-24.3 against -19.2) and 0.6 dB
+on the loudest 50 ms (0.18 against 0.193; the bare take is squashed, so that meter reads it low). Not yet heard in game.
 
 **The Autoraffica's shot** (2026-11-16, the owner's `newAutoRafficaShot.mp3`, weapons-update plan section 14; the older
 `autoRafficaShotSuppressed.mp3` is not used). `autoraffica_shot` is every round of the machine pistol, which is always suppressed. It
