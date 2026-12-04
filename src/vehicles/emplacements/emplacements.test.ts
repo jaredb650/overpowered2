@@ -266,6 +266,11 @@ describe('Extended Player-Usable Emplacements (Mortar, AA Gun, GL Mount)', () =>
       const horizErr = Math.hypot(impact.at.x - expectedTarget.x, impact.at.z - expectedTarget.z);
       expect(horizErr).toBeLessThan(3.0);
       expect(impact.spec.radius).toBe(MORTAR_BLAST_RADIUS);
+      // Measured flight from launch to impact matches the predicted time and stays inside 4-9 s.
+      const flown = env.emplacements.ordnance!.lastMortarImpactTof;
+      expect(flown).toBeGreaterThanOrEqual(4.0);
+      expect(flown).toBeLessThanOrEqual(9.0);
+      expect(Math.abs(flown - tof)).toBeLessThan(0.05);
       // Verify lethal damage to standard soldiers (70–90 HP) inside 5 m radius.
       const falloffAt5m = 1 - (5 / impact.spec.radius) * (1 - EXPLOSIONS[impact.spec.kind].edgeDamage);
       expect(impact.spec.damage * falloffAt5m).toBeGreaterThanOrEqual(90);
@@ -375,6 +380,14 @@ describe('Extended Player-Usable Emplacements (Mortar, AA Gun, GL Mount)', () =>
     expect(env.explosions.length).toBe(1);
     expect(env.explosions[0]!.at.distanceTo(chopper.position)).toBeLessThanOrEqual(AA_PROX_RADIUS + 0.5);
 
+    // 3b. A shell passing 7 m beside the chopper (outside the 6 m fuze) does not burst on it.
+    env.explosions.length = 0;
+    const wideDir = new THREE.Vector3(7.0, 22 - 1.25, -75).normalize();
+    env.emplacements.ordnance!.spawnAa(new THREE.Vector3(0, 1.25, 0), wideDir);
+    for (let i = 0; i < 30; i++) env.emplacements.ordnance!.update(0.02);
+    expect(env.explosions.filter(e => e.spec.source === 'emplacement_aa' && e.at.distanceTo(chopper.position) < 10).length).toBe(0);
+    env.emplacements.ordnance!.clear();
+
     // 4. Max range self-destruct at 800 m when firing into open sky.
     env.fxExplosions.length = 0;
     env.emplacements.ordnance!.spawnAa(new THREE.Vector3(0, 1.25, 0), new THREE.Vector3(0, 0.8, 0.6).normalize());
@@ -424,8 +437,10 @@ describe('Extended Player-Usable Emplacements (Mortar, AA Gun, GL Mount)', () =>
     for (let i = 0; i < 75; i++) env.emplacements.update(0.02, false); // 1.5 s
     expect(ctrl.rig.parts.feedCover!.rotation.x).toBeGreaterThan(0.5);
 
-    // Finish 4 s reload (~2.6 s remaining) -> belt back to 48 and cover closed.
-    for (let i = 0; i < 135; i++) env.emplacements.update(0.02, false);
+    // The swap takes the full 4 s: still reloading at 3.9 s, done by 4.04 s.
+    for (let i = 0; i < 120; i++) env.emplacements.update(0.02, false); // 3.9 s in all
+    expect(ctrl.glReloading).toBe(true);
+    for (let i = 0; i < 7; i++) env.emplacements.update(0.02, false); // 4.04 s
     expect(ctrl.glReloading).toBe(false);
     expect(ctrl.glAmmo).toBe(GL_BELT_SIZE);
     expect(ctrl.rig.parts.feedCover!.rotation.x).toBeCloseTo(0, 3);

@@ -154,3 +154,85 @@ whose gunner is on another screen: it moves, fires and sounds here, and its roun
 
 - The gun cannot be destroyed or knocked out, and enemies do not single out a manned gun.
 - While seated, enemy grenade flashes and lens blood are skipped, because they read `player.parked`.
+
+# Mortar, AA gun and grenade-launcher mount
+
+Three more kinds of emplacement beside the mounted gun, for the player to man. Solo only for now (see Co-op below).
+
+## Files
+
+- `src/vehicles/emplacement.ts`: `EmplacementSpec.kind` is `'mg'` (the default, the mounted gun above, unchanged), `'mortar'`,
+  `'aa'` or `'gl'`. A non-`mg` kind gets an `EmplacementController` in `Emplacement.controller`; the `mg` code path is as before.
+- `src/vehicles/emplacements/controller.ts`: per-kind seat plan, firing, reload, recoil, HUD state and hands (`EXTENDED_META`
+  has each kind's label, prompt, HP, pivot height and default arc).
+- `src/vehicles/emplacements/ballistics.ts`: all the numbers below, the mortar solution, the terrain-following landing ring
+  (`MortarLandingRing`), AA lead and proximity fuze, and `EmplacementOrdnance`, the pooled shells (16 mortar, 64 AA, 32 GL).
+- `src/vehicles/emplacements/{mortarModel,aaModel,glModel,kit}.ts`: the models; `arms.ts`: the player's own arms gripping
+  the controls (one shared pair); `types.ts`: kinds and the HUD bridge (`MountHudState`).
+- `src/vehicles/hud.ts`, `gunner.css`: the gunner overlay shows the mortar's range and flight time, AA lead markers, heat for
+  the AA gun only, and ammo/reload for the mortar and GL.
+- Tests: `src/vehicles/emplacements/emplacements.test.ts`. Studio page: `/?sandbox=emplacements`.
+
+## Placing one
+
+- **Code:** `CallInManager.emplacements.place({ kind: 'mortar' | 'aa' | 'gl', pos, yaw, arc? })`. `arc` defaults to pi (all
+  round) for the mortar and AA gun and 1.35 rad for the GL. `level` and `upgrade()` apply to `mg` only.
+- **The lab** (Spawn section): one row of four buttons, `Mounted gun`, `Mortar`, `AA gun`, `GL mount`. Each puts that kind on
+  the floor under the crosshair, facing away from the player (`setNextEmplacementKind` in `src/lab/spawn.ts`). `Mounted gun`
+  pressed on an existing gun still raises its level.
+- **The player** presses E as at the mounted gun; the prompt says `MAN MORTAR`, `MAN AA GUN` or `MAN GRENADE LAUNCHER`.
+
+## The numbers
+
+| | Mortar (81 mm) | AA gun (twin 30 mm) | GL mount (40 mm, belt) |
+|---|---|---|---|
+| Fire | one shell per 2.5 s; 0.34 s from trigger to launch (shell dropped into the tube) | 6 rounds/s, barrels alternate, tracer each round | 5 rounds/s |
+| Aim | mouse left/right turns; mouse up/down sets range 40 to 350 m | free aim, pitch -0.22 to 1.32 rad | pitch -0.26 to 0.62 rad |
+| Flight | 4.2 s at 40 m to 8.6 s at 350 m (`mortarFlightTime`), lands on the ring | 240 m/s, 2 m/s2 drop | 75 m/s, 18 m/s2 drop (real arc) |
+| Blast | 8 m, 138 damage (`rocket`) | near aircraft: 6 m fuze, 9.5 m burst, 110 damage (`shell`); ground/obstacle 2.6 m, 68; at 800 m a harmless burst | 3.5 m, 145 (`grenade`) |
+| Supply | none | heat: 36 rounds (6 s) to overheat, 3 s to vent | 48-round belt, 4 s can swap (R, or automatic when empty) |
+| HP | 220 | 360 | 260 |
+
+- **Mortar ring:** an amber 8 m ring and a cyan 5 m ring draped on the ground where the shell will land, plus a faint arc, shown
+  only while manned. The landing point is sampled straight down from 140 m above, so it sits on roofs and slopes.
+- **AA lead markers:** one per enemy aircraft (choppers, transports, door gunners, drones; at most 6), where to aim for a 240 m/s
+  round. The fuze bursts when a round passes within 6 m of an aircraft's centre.
+- **Damage to them:** enemies shoot and blast them through the same path as the mounted gun (`Emplacements` is
+  an `ExtraTarget`: `shot` and blast radii, into `Emplacement.damage`); at 0 HP they become a charred wreck, throw the gunner off and post `EMPLACED MORTAR / AA GUN / GL
+  DESTROYED`. `clear()` restores them for a new run.
+- **Recoil** moves the mount's parts (tube, barrels, receiver) and adds camera trauma only; nothing rolls or twists the camera.
+- **Sounds** are existing catalog ids, no new ones: `launcher_thump`, `reload_shell_in` (mortar), `autocannon_blast`,
+  `steam_burst` (AA), `mgl_shot`, `reload_bolt`, `reload_mag_out`, `reload_mag_in` (GL).
+
+## Measured in the game (Test Range, 2026-12-04)
+
+Through the real game loop with an AI occupant (`occupy`/`aimAt`/`trigger`):
+
+- Mortar: 50 m, lands 0.00 m from the ring after 4.33 s (predicted 4.34); 60 m on the diagonal, 0.00 m after 4.48 s. The room
+  is 64 x 52 m, so 150 and 300 m are covered by the unit test only (terrain-following, within 3 m, flight 4 to 9 s).
+- AA vs a real attack helicopter (620 HP) at about 45 m: the fatal hit lands 2.83 s after the first shot (34 rounds at 5.95/s,
+  30 airbursts); heat 0.94, no overheat. A helicopter at 0 HP crash-dives at 1 HP and is destroyed when it reaches the ground
+  (`EnemyChopper.take`), 5.55 s here; time to kill means the fatal hit. With 165 damage the fatal hit came at about 1.9 s.
+- GL: 48 rounds in 9.4 s (5.0/s), can swap 4.02 s, every blast 3.5 m.
+- All three in view add 18 draw calls. No console errors.
+
+## Co-op (not done: solo only)
+
+Nothing about these three is sent over the network yet. What it would need:
+
+- **One gunner per mount:** the same claim as the mounted gun (`docs/notes/coop.md`, "Mounted guns: one gun, one gunner"),
+  with `kind` in the place message so a guest builds the same model.
+- **Pose:** yaw, pitch and the mortar's range for a remote gunner (`Emplacement.remote`), so the turret moves on every screen.
+  The landing ring stays on the gunner's screen.
+- **Shells:** `EmplacementOrdnance` runs only on the screen that fired. The host should own the shells and their explosions
+  (they go through `combat.explode`, which is already host-authoritative); a guest gunner sends a fire request, and other
+  screens draw the shells from a `FireNote` kind per mount (`src/weapons/watch.ts`) and hear the shot sounds.
+- **State:** HP/wreck, AA heat and GL belt/reload in the world snapshot.
+
+## Not done
+
+- A hostile occupant (`occupy(who, true)`) on these kinds still fires player-team ordnance; nothing places one for the enemy yet.
+- Allies can man them (`src/allies/index.ts`), but the mortar's range only follows the player's mouse, and their rounds count
+  as the player's (`emplacement_mortar`, `emplacement_aa`, `emplacement_gl`), not `ally_`.
+- `VehicleSystem.listTargets` allocates a vector per aircraft and is called up to twice a frame while the AA gun is manned or
+  its rounds are in the air.

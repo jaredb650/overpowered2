@@ -30,9 +30,14 @@ export const AA_SHELL_SPEED = 240;
 export const AA_GRAVITY = 2.0;
 export const AA_PROX_RADIUS = 6.0;
 export const AA_MAX_RANGE = 800;
-/** Airburst near enemy aircraft: ~40 HP/hit on CHOPPER (620 HP -> ~16 hits at 6 rps = ~3.0 s TTK). */
+/**
+ * Airburst near enemy aircraft. Measured on the Test Range (2026-12-04): 165 put the attack helicopter (620 HP) into its
+ * fatal dive about 1.9 s after the first shot, about 56 HP a burst after armour and falloff. 110 gives about 37 HP a
+ * burst: the 17th round, about 2.9 s, is the fatal one. A helicopter at 0 HP crash-dives at 1 HP and is destroyed when it
+ * reaches the ground (`EnemyChopper.take`), so time to kill counts to the fatal hit, not the wreck landing.
+ */
 export const AA_AIRBURST_RADIUS = 9.5;
-export const AA_AIRBURST_DAMAGE = 165;
+export const AA_AIRBURST_DAMAGE = 110;
 /** Ground / direct obstacle impact: smaller crisp burst. */
 export const AA_GROUND_RADIUS = 2.6;
 export const AA_GROUND_DAMAGE = 68;
