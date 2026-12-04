@@ -1061,6 +1061,17 @@ const stacks: SoundDef[] = [
   // hits. `machine_clang` is `metal_clang`'s sound under a hit's voices, so doors and shutters keep theirs.
   stack('machine_hit', [{ id: 'machine_clang', duration: 0.22 }]),
   stack('perk_berserk', [{ id: 'perk_berserk1' }, { id: 'perk_berserk2' }, { id: 'perk_berserk3' }]),
+  // The Furrow (docs/proposals/furrow-rifle.md section 7): stand-ins from catalog samples until the owner's recordings come.
+  // The shot is the Awl's pitched down and a little louder (a deeper, older crack); the strip is seated with the Awl's
+  // magazine click pitched up, five rounds are thumbed down in three quick shell clicks, and the empty strip pings off.
+  stack('furrow_shot', [{ id: 'awl_shot', pitch: 0.85, volume: 1.15 }]),
+  stack('furrow_clip_seat', [{ id: 'awl_mag_in', pitch: 1.3, volume: 0.9 }]),
+  stack('furrow_clip_strip', [
+    { id: 'reload_shell_in', pitch: 1.2, duration: 0.12, volume: 0.7 },
+    { id: 'reload_shell_in', pitch: 1.25, delay: 0.07, duration: 0.12, volume: 0.65 },
+    { id: 'reload_shell_in', pitch: 1.3, delay: 0.14, duration: 0.14, volume: 0.6 },
+  ]),
+  stack('furrow_clip_ping', [{ id: 'metal_clang', pitch: 1.9, duration: 0.22, volume: 0.45 }]),
 ];
 
 function distance(id: string, close: string, far: string, from: number, to: number, mix: MixClass = 'blast'): SoundDef {

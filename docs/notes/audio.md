@@ -96,6 +96,10 @@ One call, all layers start on the same audio frame.
 | `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
+| `furrow_shot` | Stand-in. `awl_shot` at pitch 0.85, volume 1.15. The Furrow's shot: the Awl's crack, deeper and older. No new file: a mono sample already in the catalog |
+| `furrow_clip_seat` | Stand-in. `awl_mag_in` at 1.3, volume 0.9. The strip seated in the Furrow's clip guide (0.39 of the strip reload) |
+| `furrow_clip_strip` | Stand-in. Three `reload_shell_in` at 1.2 / 1.25 / 1.3, 70 ms apart, each cut at 120–140 ms. Five rounds thumbed off the strip (0.5) |
+| `furrow_clip_ping` | Stand-in. `metal_clang` at 1.9, cut at 220 ms, under half volume. The empty strip thrown clear as the bolt shuts (0.8) |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
 

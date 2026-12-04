@@ -46,7 +46,10 @@ export type WeaponId =
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
   | 'shear'
   // The giga pump shotgun (KS-23 inspired) on key 2, after the Billhook: four fat shells, a slow pump, bodies thrown hard up close.
-  | 'mattock';
+  | 'mattock'
+  // The second bolt-action rifle on key 4, after the Awl: iron sights, five rounds from a strip, a bayonet mod
+  // (docs/proposals/furrow-rifle.md).
+  | 'furrow';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -124,7 +127,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
   | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
-  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
+  // The Furrow's mods (docs/proposals/furrow-rifle.md section 3): bayonet, trench scope, cut-down, long barrel, rounds.
+  | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP';
 
 export type Team = 'player' | 'enemy';
 

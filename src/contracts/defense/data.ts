@@ -93,6 +93,7 @@ export const WEAPON_PRICES: Partial<Record<WeaponId, WeaponPrice>> = {
   kiln: { price: 1200, loadout: 'primary', ammo: 'specialty', box: 200 },
   sabot: { price: 1400, loadout: 'primary', ammo: 'specialty', box: 300 },
   awl: { price: 950, loadout: 'primary', ammo: 'basic', box: 110 },
+  furrow: { price: 1100, loadout: 'primary', ammo: 'basic', box: 120 },
   // The light machine gun: a heavy primary, under the Piledriver; a box is half its most reserve.
   flail: { price: 1500, loadout: 'primary', ammo: 'basic', box: 150 },
   piledriver: { price: 1800, loadout: 'primary', ammo: 'specialty', box: 280 },

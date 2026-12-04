@@ -9,6 +9,11 @@ const svg = (viewBox: string, d: string) =>
 
 const WEAPON_PATHS: Record<WeaponId, string> = {
   awl: 'M2 13H26L31 9H62V15H90V18H59L52 20H38L31 27H24L26 19H10L2 24Z M43 3H68V8H43Z M46 8H49V10H46Z M62 8H65V10H62Z M41 20H50V28H41Z M52 18H73V21H52Z',
+  // Furrow: a long wooden service rifle, no box magazine: a stock with a slim wrist, wood to near the muzzle, a short bare
+  // barrel with its front post, the rear sight on top, a bolt handle turned down, a floorplate and the trigger guard.
+  furrow:
+    'M1 12L22 10L28 12V18L18 19L1 23Z M28 10H44V18H28Z M44 11H82V16H44Z M82 12H95V14.5H82Z M92 9.5H94V12H92Z ' +
+    'M46 8H52V11H46Z M38 18H41L43 22H40Z M31 18H38V20H31Z M27 18H31L30 22H26Z',
   smg:
     'M22 8H70V16H22Z M70 10H91V13H70Z M84 6H87V10H84Z M27 4H35V8H27Z ' +
     'M22 9H6L3 19H8L11 13H22Z M30 16H41L36 29H26Z M47 16H58L62 31H52Z',

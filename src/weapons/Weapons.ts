@@ -1426,8 +1426,10 @@ export class Weapons implements WeaponSystem, Guard {
     const boost = clamp(this.modifiers.fireRate, 1, MAX_RELOAD_BOOST);
     this.reloadCue = 0;
     this.autoReload = -1;
-    const sr = s.def.shellReload;
     const fromEmpty = a.mag === 0;
+    // A gun loaded from a strip when shot dry (the Furrow): empty with a full magazine in reserve runs the timed reload.
+    const strip = fromEmpty && s.def.shellReload?.clipWhenEmpty === true && a.reserve >= a.magSize;
+    const sr = strip ? undefined : s.def.shellReload;
     this.reloadFromEmpty = fromEmpty;
     this.reloadInterrupting = false;
     const shells = sr ? Math.min(a.magSize - a.mag, a.reserve) : 0;

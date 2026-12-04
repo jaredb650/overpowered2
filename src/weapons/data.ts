@@ -329,6 +329,15 @@ export interface WeaponDef {
     /** Seconds the shell sound starts before the shell seats (at 0.72 of its step), for a sound whose peak is not its start. */
     readonly shellLead?: number;
     readonly rackCues: readonly ReloadCue[];
+    /**
+     * With the magazine empty and a full magazine in reserve, skip the shells and run the row's own timed reload
+     * (`reloadTime`, `reloadFoley`): the Furrow's five-round strip. Weapons.startReload reads it.
+     */
+    readonly clipWhenEmpty?: boolean;
+    /** Sounds over the opening `start` (fractions of it): the action opened. */
+    readonly startCues?: readonly ReloadCue[];
+    /** Sounds over the closing `end` (fractions of it), played only when the reload did not begin empty. */
+    readonly endCues?: readonly ReloadCue[];
   };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
   cycleFoley?: readonly ReloadCue[];
@@ -364,9 +373,12 @@ export function shellReloadPlan(sr: NonNullable<WeaponDef['shellReload']>, shell
   const cues: ReloadCue[] = [];
   // A shell's sound starts early so its loudest moment lands when the shell seats.
   const lead = (sr.shellLead ?? 0) / duration;
+  if (sr.startCues) for (const [frac, sound] of sr.startCues) cues.push([(sr.start * frac) / duration, sound]);
   for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
   if (fromEmpty) {
     for (const [frac, sound] of sr.rackCues) cues.push([(rackBase + sr.emptyRack * frac) / duration, sound]);
+  } else if (sr.endCues) {
+    for (const [frac, sound] of sr.endCues) cues.push([(rackBase + sr.end * frac) / duration, sound]);
   }
   return { duration, startFrac, stepFrac, shellSound, cues };
 }
@@ -717,6 +729,28 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadFoley: [[0.06, 'awl_mag_out'], [0.5, 'awl_mag_in'], [0.66, 'awl_bolt_open'], [0.84, 'awl_bolt_close']],
     tacticalReload: { scale: 0.72, foley: [[0.08, 'awl_mag_out'], [0.65, 'awl_mag_in']] },
     recoil: 1, kick: 0.014, shake: 0.014, fovPunch: 1.1, impactScale: 1.3,
+  },
+  // The heavy bolt gun on key 4 after the Awl (docs/proposals/furrow-rifle.md section 2): an old wooden service rifle over
+  // iron sights. A body shot kills where the Awl wants the head; the round goes through three men in line and puts a man
+  // down. Five rounds from a strip when it is shot dry, single rounds through the open action otherwise.
+  furrow: {
+    ...BASE, id: 'furrow', name: 'FURROW', slot: 4, base: 'sabot', mode: 'semi',
+    magSize: 5, reserve: 40, maxReserve: 80, reloadTime: 1.9, drawTime: 0.30,
+    interval: 0.8, damage: 260, severMult: 2.6, force: 95, headshotMult: 2, armour: 'heavy',
+    penetration: 1.2, muzzle: 'rifle', tracer: 'scout', casing: 'rifle',
+    ads: { zoom: 0.3, time: 0.24 },
+    sounds: [{ id: 'furrow_shot', pitchJitter: 0.02 }],
+    cycleTime: 0.8, cycleEject: 1,
+    cycleFoley: [[0.085, 'awl_bolt_open'], [0.255, ''], [0.44, 'awl_bolt_close']],
+    // The strip, from empty: bolt open, strip seated, five thumbed down, bolt shut and the strip thrown clear.
+    reloadFoley: [[0.05, 'awl_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'awl_bolt_close'], [0.8, 'furrow_clip_ping']],
+    shellReload: {
+      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'reload_shell_in',
+      rackCues: [[0.45, 'awl_bolt_close']],
+      clipWhenEmpty: true, startCues: [[0.25, 'awl_bolt_open']], endCues: [[0.45, 'awl_bolt_close']],
+    },
+    drawSound: 'weapon_draw_heavy',
+    recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,
   },
   // The upgrade on key 4: a shoulder-fired 20 mm-class cannon fed by a clip of three shells from the top. Not owned with
   // the Sabot: a weapon cache brings it (CACHE_ORDER in progression), so it has no `base`. Reserve is in whole clips,

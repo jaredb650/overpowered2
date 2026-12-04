@@ -104,6 +104,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Bolt-action scout. ${def.awl.damage} damage, ${def.awl.magSize} rounds, triple damage to the head`,
     note: 'Key 4 beside the Sabot. Right click: 8x scout scope. Every shot needs the bolt closed before another. ACOG, suppressor, extended barrel, .50 Cal conversion and AP/HP in Procurement.',
   },
+  furrow: {
+    name: 'Furrow', key: '4',
+    role: `Bolt-action service rifle. ${def.furrow.damage} damage, ${def.furrow.magSize} rounds, a body shot kills`,
+    note: 'Key 4 after the Awl. Right click aims over the iron sights. Every shot needs the bolt worked. Shot dry, five go in from a strip; otherwise one round at a time. Bayonet, trench scope, cut-down, long barrel and AP/HP/+P in Procurement.',
+  },
   sabot: {
     name: 'Sabot', key: '4',
     role: `Anti-armour sniper rifle firing darts. ${def.sabot.damage} damage, no blast, through armour`,

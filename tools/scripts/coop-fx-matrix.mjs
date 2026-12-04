@@ -549,6 +549,9 @@ const CASES = [
       alike(s, w, ok, { same: ['burst', 'ring', 'embers'], ends: ['burst'], sounds: ['cannon_burst'], decals: ['scorch'], slack: 0.2 });
     } },
   { id: 'awl', weapon: 'awl', mods: ['awlBarrel'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
+  // The Furrow (docs/proposals/furrow-rifle.md section 5): a shot, the long barrel's wake, and both reloads.
+  { id: 'furrow', weapon: 'furrow', fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'furrow-long', weapon: 'furrow', mods: ['furrowLong'], fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'autocannon', weapon: 'autocannon', fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300, expect: launcher() },
   { id: 'autocannon-flak', weapon: 'autocannon', mods: ['autocannonFlak'], fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300,
     expect: launcher({ more(s, w, ok) {
@@ -735,6 +738,18 @@ const CASES = [
   { id: 'reload', weapon: 'smg', set: { mag: 5 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 300, expect: reload },
   { id: 'reload-harrow-empty', weapon: 'harrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 350, expect: reload },
   { id: 'reload-harrow-tactical', weapon: 'harrow', set: { mag: 12 }, action: 'reload', fire: { tap: 80 }, settle: 1400, shotAt: 300, expect: reload },
+  // Shot dry with a full strip in reserve: the row's own 1.9 s strip reload and its five cues.
+  { id: 'furrow-reload-strip', weapon: 'furrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 2400, shotAt: 400, expect: reload },
+  // Three in the magazine: two single rounds through the open action (weapons/data.ts shellReloadPlan), 1.52 s, opened and shut.
+  { id: 'furrow-reload-rounds', weapon: 'furrow', set: { mag: 3 }, action: 'reload', fire: { tap: 80 }, settle: 2000, shotAt: 400,
+    expect(s, w, ok) {
+      ok(w.watched.reloads === 1 && w.drawn.reload === 1, 'their reload is one gesture on the watcher', w.watched);
+      // 0.4 s open, 0.36 s a round, 0.4 s shut: the bolt opens at 0.1, the rounds seat at 0.4 + (i + 0.72) x 0.36, it shuts at 1.30.
+      const want = [['awl_bolt_open', 0.1], ['reload_shell_in', 0.6592], ['reload_shell_in', 1.0192], ['awl_bolt_close', 1.3]];
+      const heard = want.every(([id, at]) => w.log.soundDelays[id]?.some(d => Math.abs(d - at) < 0.002));
+      ok(heard, 'the single rounds, the bolt opened and the bolt shut are scheduled at the shooter\'s times', { want, heard: w.log.soundDelays });
+      ok(['furrow_clip_seat', 'furrow_clip_strip', 'furrow_clip_ping'].every(id => n(w.log.sounds, id) === 0), 'no strip sound leaks into a single-round reload', w.log.sounds);
+    } },
   { id: 'stim', weapon: 'smg', set: { hurt: true }, action: 'stim', fire: { tap: 80 }, settle: 1500, shotAt: 300,
     expect(s, w, ok) {
       ok(w.watched.stims >= 1 && n(w.log.sounds, 'stim_click') >= 1, 'their stim is a gesture and a click on the watcher', { watched: w.watched, sounds: w.log.sounds });

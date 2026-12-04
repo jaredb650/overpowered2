@@ -140,7 +140,7 @@ const SHOTGUNS = new Set<string>([
 ]);
 
 const HEAVY_MGS = new Set<string>([
-  'piledriver', 'awl', 'sabot', 'buzzsaw', 'metalstorm',
+  'piledriver', 'awl', 'furrow', 'sabot', 'buzzsaw', 'metalstorm',
   'minigun', 'hmg', '50cal', 'heavy_mg', 'lmg',
   'frame_rotary', 'frame_rotary_airburst', 'frame_flak',
   'jackal_hmg', 'jackal_auto_turret', 'valkyrie_m134', 'bastion_vulcan',

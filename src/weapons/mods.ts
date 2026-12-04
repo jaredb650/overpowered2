@@ -84,12 +84,25 @@ const HOLO = { zoom: 0.42, time: 0.19 } as const;
  * the holo's 2x and the ACOG's 4x, and up a shade quicker than the ACOG (0.22 s to its 0.24): it sits lower, in the handle.
  */
 export const HARROW_ISIGHT = { zoom: 0.59, time: 0.22 } as const;
+/**
+ * The Furrow's mods (docs/proposals/furrow-rifle.md section 3). `FURROW_SCOPE`: the trench scope's view, three-power as the
+ * Harrow's integrated sight (zoom 0.59), a touch slower to the eye than the irons (0.30 s to 0.24). `FURROW_SAWN`: the
+ * cut-down's draw, its share of the aim time (0.24 to 0.17 s), its falloff (full to 18 m, half from 45 m), the share of the
+ * penetration it keeps (1.2 to 0.6 m) and its louder, jumpier shot. `FURROW_LONG`: the long barrel's damage, its extra
+ * penetration (`AWL_BARREL`'s), and the seconds it adds to the draw and the aim.
+ */
+export const FURROW_SCOPE = { zoom: 0.59, time: 0.3 } as const;
+export const FURROW_SAWN = {
+  draw: 0.18, ads: 0.17 / 0.24, falloff: { from: 18, to: 45, floor: 0.5 }, penetration: 0.5,
+  kick: 1.6, shake: 1.7, fovPunch: 1.8,
+} as const;
+export const FURROW_LONG = { damage: 1.15, penetration: AWL_BARREL.penetration, draw: 0.04, ads: 0.04 } as const;
 
 /** Shredder needles' rate: `AMMO.needle.rpm` more rounds a minute on whatever interval the gun has by then. */
 export const needleInterval = (interval: number): number => 60 / (60 / interval + AMMO.needle.rpm);
 
 /** The guns that take AP, HP and +P rounds: the SMG, the rifles and the four pistols. */
-export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'judge', 'awl', 'flail'];
+export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'judge', 'awl', 'flail', 'furrow'];
 
 /** AP and HP specialise in plates and flesh; +P multiplies damage and keeps ball penetration and plate rules. */
 function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash'>): ModDef {
@@ -253,6 +266,31 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({
       penetration: d.penetration > 0 ? d.penetration + AWL_BARREL.penetration : 0,
       ...(d.load === 'ap' ? { armorPiercing: true } : {}),
+    }),
+  },
+  // The Furrow's (FURROW_* above). The bayonet changes nothing in the row: it gives the melee key to the blade
+  // (weapons/bayonetData.ts). The cut-down has no lug, so it shuts the muzzle slot and the bayonet with it.
+  furrowBayonet: { id: 'furrowBayonet', weapon: 'furrow', name: 'Bayonet', slot: 'muzzle', patch: {} },
+  furrowScope: { id: 'furrowScope', weapon: 'furrow', name: 'Trench scope', slot: 'sight', patch: { ads: FURROW_SCOPE } },
+  furrowAp: rounds('furrow', 'ap'), furrowHp: rounds('furrow', 'hp'), furrowPlusP: rounds('furrow', 'plusP'),
+  // After the sight and the rounds in MOD_ORDER, so it scales the aim the sight left and the penetration the rounds left.
+  furrowSawn: {
+    id: 'furrowSawn', weapon: 'furrow', name: 'Cut-down', slot: 'barrel', excludes: ['muzzle'],
+    patch: { drawTime: FURROW_SAWN.draw, falloff: FURROW_SAWN.falloff, muzzle: 'carbineShort' },
+    adjust: d => ({
+      penetration: d.penetration * FURROW_SAWN.penetration,
+      kick: d.kick * FURROW_SAWN.kick, shake: d.shake * FURROW_SAWN.shake, fovPunch: d.fovPunch * FURROW_SAWN.fovPunch,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * FURROW_SAWN.ads } } : {}),
+    }),
+  },
+  // With any rounds: x1.15 on what they left (AP 239, HP 448.5, +P 359). HP still stops in the first body.
+  furrowLong: {
+    id: 'furrowLong', weapon: 'furrow', name: 'Long barrel', slot: 'barrel', patch: { tracer: 'scoutLong' },
+    adjust: d => ({
+      damage: d.damage * FURROW_LONG.damage,
+      penetration: d.load === 'hp' ? 0 : d.penetration + FURROW_LONG.penetration,
+      drawTime: d.drawTime + FURROW_LONG.draw,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + FURROW_LONG.ads } } : {}),
     }),
   },
   awlBolt: {
@@ -1009,6 +1047,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
+  'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
   'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',

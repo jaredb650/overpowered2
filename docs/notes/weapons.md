@@ -111,7 +111,7 @@ the game to scale it by. Motion sheets: `tools/scripts/flail-feel.mjs`.
 
 ## The Awl scout
 
-Key 4's family order is Sabot, Awl, Autocannon. The scout is independently earned, not bundled with the Sabot.
+Key 4's family order is Sabot, Awl, Furrow, Autocannon (the Furrow since 2026-12-04, below). The scout is independently earned, not bundled with the Sabot.
 
 `awl`, key 4 immediately after the Sabot: a separately unlocked bolt-action scout, not an anti-materiel rifle. Five rounds,
 50 reserve (100 maximum), 180 damage, triple headshot damage (540), 0.8 m penetration, medium-class against plates rather
@@ -1490,3 +1490,63 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 - **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`: louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`. 2026-12-03 (the owner: the blast hid the target): the blast now goes to the flanks, not over the sight line. Star 0.56 m to 0.26, two forward tongues of 0.6 m where there were four of 1.35, glow 2.9 to 2.5, life 1.45 to 1.2 frames' flash, wisp 0.18 to 0.07, sparks 12 to 10; the flank jets grew 0.42 to 0.46 m, the hollow ring 0.135 to 0.12 m; the light (14, 15 m), the sound and the camera kick are unchanged. Before/after burst sheets (short barrel, and with the tuned bolt) were checked at dpr 2, 1440x900.
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
 - **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`, and since 2026-12-03 `harrow-short-can`, `harrow-sd`, `harrow-switch-sd`) in `tools/scripts/coop-fx-matrix.mjs`.
+
+## The Furrow: the heavy bolt rifle (2026-12-04)
+
+Plan: `docs/proposals/furrow-rifle.md`. The player sees the name in two strings only, `WEAPONS.furrow.name` (`FURROW`,
+`src/weapons/data.ts`) and `name` in `src/ui/data.ts`; the id stays `furrow` if it is renamed. Catalogue lines say "the rifle".
+
+**The gun** (`furrow` in `WEAPONS`, its row right after `awl`, so key 4 steps Sabot, Awl, Furrow, Autocannon). An old wooden
+service rifle over iron sights: 260 damage, x2 to the head (520), so a body shot kills a Trooper, Gunner, Riot or Burner at every
+wave up to 10 (the Burner is 247.8 there) where the Awl wants the head. 1.2 m penetration (three men in line), `armour: 'heavy'`
+(half gets past a plate; `src/enemies/armour.test.ts` knows it is the one AP/HP gun whose ball round is not stopped), push 95,
+sever 2.6. Bolt 0.8 s (75 a minute; cues 0.085 open, 0.255 case out, 0.44 shut: the Awl's times 1.23), draw 0.30 s, irons
+`ads` zoom 0.30 in 0.24 s, kick 0.024, shake 0.022, FOV punch 1.9, recoil 1.35, impact 1.5. Five rounds, 40 reserve (80 most).
+**No spread, no falloff** on the plain gun. The bolt-hold while aimed works for it unchanged (`shouldHoldBolt` keys on
+`cycleTime` plus `ads`). `CAVITY.furrow` 1.9, `BITES.furrow` entry 0.034, exit 0.085, limbExit 0.06, depth 0.15, ragged 0.9,
+breaks 1.1. Destruction: with the Awl in the heavy-gun set (`src/world/destructionMaterials.ts`).
+
+**The reload, two ways, picked by the game.** Empty with a full magazine (5) or more in reserve: **the strip**, the row's own
+1.9 s `reloadTime` and `reloadFoley` (bolt open 0.05, `furrow_clip_seat` 0.39, `furrow_clip_strip` 0.5, bolt shut 0.79,
+`furrow_clip_ping` 0.8). Anything else: **single rounds** through `shellReload` (0.4 s open, 0.36 s a round, 0.4 s shut, 0.3 s
+`interrupt` when fire cuts it short): one round 1.16 s, two 1.52, three 1.88, four 2.24. Three optional `shellReload` fields
+make it (`src/weapons/data.ts`): `clipWhenEmpty` (read in `Weapons.startReload`: empty, with `reserve >= magSize`, it skips
+the shells and runs the timed reload; the `weapon:reload` event then says `shells: 0`, so a watcher plays `reloadFoley` too),
+`startCues` (fractions of `start`: the bolt opened at 0.1 s) and `endCues` (fractions of `end`, only when the reload did not
+begin empty: the bolt shut 0.18 s into the last 0.4 s; from empty `rackCues` shut it). `shellReloadPlan` adds both cue lists;
+`src/weapons/watch.ts` reads the same plan. No other gun sets them, and `src/weapons/furrow.test.ts` holds every other
+shell-loaded gun's plan (Billhook, Mattock, the pump, Thresher) equal to the old function for every shell count, empty and not.
+A single-round reload cut short by fire plays no bolt-shut sound (the interrupt clears the cues, as it does on every shotgun).
+
+**Mods** (`src/weapons/mods.ts`, constants `FURROW_SCOPE`, `FURROW_SAWN`, `FURROW_LONG`; MOD_ORDER sight, rounds, barrels, bayonet):
+
+| Mod | Slot | Shop (wave; Endless Humans) | What it does |
+|---|---|---|---|
+| `furrowBayonet` Bayonet | `muzzle` | 600 (3; 2) | Nothing in the row: it gives F to the blade on this gun (`src/weapons/bayonetData.ts` `BAYONET` holds every number; the logic is piece 3, `bayonet.ts`, not built yet) |
+| `furrowScope` Trench scope | `sight` | 650 (4; 2) | `ads` zoom 0.59 (3x), 0.30 s. Not a full-screen scope (`scope` stays unset) |
+| `furrowSawn` Cut-down | `barrel` | 700 (5; 3) | Draw 0.18 s, aim time x0.17/0.24 (0.17 s on irons), falloff full to 18 m and half from 45 m, penetration x0.5 (0.6 m), kick x1.6, shake x1.7, FOV punch x1.8, `carbineShort` flash. `excludes: ['muzzle']`: no bayonet |
+| `furrowLong` Long barrel | `barrel` | 950 (6; 3) | Damage x1.15 on whatever the rounds left (299; AP 239.2, HP 448.5, +P 358.8), penetration +0.4 m (`AWL_BARREL`; HP stays 0), `scoutLong` wake, draw and aim +0.04 s. The bayonet's +0.16 m reach is `BAYONET.longReach` |
+| `furrowAp` / `furrowHp` / `furrowPlusP` | `ammo` | 450 / 450 / 400 (3; 2) | The shared `rounds()`: AP 208 and 1.6 m, HP 390 and 0 m, +P 312 with ball rules. `furrow` is in `AMMO_GUNS` |
+
+No suppressor, light or laser (`LIGHT_GUNS`, `LAM_GUNS` untouched). The Furrow's +P is the one +P not at wave 0: it waits for the
+rifle (wave 3), like every Furrow mod; `src/weapons/plusP.test.ts` says so.
+
+**Where it is.** Procurement 1,100 credits, wave 3 (Endless Humans: after wave 2). Its own weapon cache, last in `CACHE_ORDER`.
+Outpost Defense: 1,100, primary, basic ammo, 120 a box. Not in PvP (no loadout or pickup row; `src/pvp/__tests__/balance.test.ts`
+lists it in `NOT_IN_PVP`); only the append-only wire tables carry it (`WIRE_WEAPONS`, `WORDS`). Lab: the weapon and the seven
+mods appear by themselves from `WEAPON_ORDER` and `MOD_ORDER`. HUD: its own hip crosshair (`RETICLES.furrow`, a dot in four long
+thick ticks) and icon (`src/ui/icons.ts`).
+
+**Sounds** (stand-ins until the owner's recordings, `docs/notes/audio.md`, "Layered ids"): `furrow_shot` (`awl_shot` at 0.85),
+`furrow_clip_seat`, `furrow_clip_strip`, `furrow_clip_ping`; the bolt is the Awl's `awl_bolt_open` / `awl_bolt_close`.
+
+**Model.** `src/weapons/viewmodels/models/furrow.ts` is a stand-in: the Awl's model under the Furrow's id, no mod parts (so it
+shows the Awl's scope). Piece 2 builds the real rifle.
+
+**Co-op.** `REMOTE_FX.furrow` rounds; `REMOTE_MODS` rows for all seven. Third person it is drawn as the long rifle
+(`net/remote.ts propFor`: `sniperRifle`). Matrix cases `furrow`, `furrow-long`, `furrow-reload-strip`, `furrow-reload-rounds`
+in `tools/scripts/coop-fx-matrix.mjs`.
+
+**Tests.** `src/weapons/furrow.test.ts`: the row, the mods' numbers and clashes, the shop lines and locks, `BAYONET`, both
+reloads in a range (sounds and ammo), the Billhook/Mattock plan guard, and a body shot and the bolt's 0.8 s.
+

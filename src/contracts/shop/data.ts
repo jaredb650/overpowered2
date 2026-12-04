@@ -206,6 +206,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 950, wave: 2,
     lore: 'Five rounds and a bolt you operate yourself. The Council has identified the missing automation as a saving.',
   },
+  furrow: {
+    price: 1100, wave: 3,
+    lore: 'A service rifle from a war the Council no longer holds the paperwork for. Five rounds, a bolt and a wooden stock. Reissued on the grounds that it was already paid for.',
+  },
   sabot: {
     price: 1800, wave: 6,
     lore: 'Darts through armour, through walls and through whatever the walls were for. Supplied with the Council\'s condolences to the walls.',
@@ -289,6 +293,26 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 700, wave: 4,
     lore: 'The same bolt, greased. It runs a quarter sooner, which the Council has costed as a quarter more Awl for the price of a tin.',
   },
+  // The Furrow's (docs/proposals/furrow-rifle.md section 3). None before the rifle (wave 3).
+  furrowBayonet: {
+    price: 600, wave: 3,
+    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap [F] to stab. Hold [F] and let go to deliver it at a run.',
+  },
+  furrowScope: {
+    price: 650, wave: 4,
+    lore: 'A long tube, two lenses and a post. Three-power. Mounted to one side so the rifle still loads from the top, as its designers, now deceased, intended.',
+  },
+  furrowSawn: {
+    price: 700, wave: 5,
+    lore: 'The same rifle with most of it removed by hand. Quicker out, quicker up, louder about it, and shorter of breath past eighteen metres. The offcuts have been reclassified as kindling.',
+  },
+  furrowLong: {
+    price: 950, wave: 6,
+    lore: 'More barrel than the stock was built for. The round leaves faster and keeps its appointments further down the queue.',
+  },
+  furrowAp: { price: 450, wave: 3, lore: 'Hardened cores. Less for the man, more for whatever he is standing behind.' },
+  furrowHp: { price: 450, wave: 3, lore: 'Soft noses. Everything stays with the first recipient.' },
+  furrowPlusP: { price: 400, wave: 3, lore: 'The same cartridge, overfilled. The rifle is older than the regulation against this.' },
   suppressor: {
     price: 900, wave: 0,
     lore: 'Quieter, faster and a tenth more lethal: the Council\'s working definition of good manners. Complaints about the noise will not be received.',

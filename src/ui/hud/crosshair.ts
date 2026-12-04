@@ -149,6 +149,8 @@ const RETICLES: Record<WeaponId, Reticle> = {
   },
   // The autocannon's frame with the box opened into a pair of brackets: nothing to blast, only a line to thread.
   awl: { core: DOT, arms: four(tick(7, 1)), gap: 5, kick: 4, speedGap: 2 },
+  // The heavy bolt gun at the hip: a dot in four long, thick ticks set wide, thrown wider by its harder kick.
+  furrow: { core: DOT, arms: four(tick(8, 1.4)), gap: 6, kick: 6, speedGap: 2 },
   sabot: {
     core: `${DOT}${poly('-7,-7 -3,-7 -3,-5.4 -5.4,-5.4 -5.4,5.4 -3,5.4 -3,7 -7,7')}${poly('7,-7 3,-7 3,-5.4 5.4,-5.4 5.4,5.4 3,5.4 3,7 7,7')}`,
     arms: [tick(26, 0.9, 12), poly('12,-1.5 40,-1.5 40,1.5 12,1.5'), turned(tick(26, 0.9, 12), 180), poly('-12,-1.5 -40,-1.5 -40,1.5 -12,1.5')],

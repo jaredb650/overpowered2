@@ -145,6 +145,8 @@ export const CAVITY: Readonly<Record<string, number>> = {
   bodkin: 0.35,
   // Snipers on key 4: the Awl's is the biggest swell of any rifle round (a Mattock slug, with the shotguns' boost, is bigger).
   awl: 1.6,
+  // The Furrow's heavier round: a body shot that kills where the Awl wants the head.
+  furrow: 1.9,
   sabot: 1.3,
   // Key 8's machine guns.
   piledriver: 1.8,
