@@ -9,6 +9,7 @@ import { EnemyManager } from './EnemyManager';
 import { BadlandsWaves } from './badlands/waves';
 import { DogfightWaves } from './dogfight/waves';
 import { EndlessWarWaves } from './endlessWar/waves';
+import { ProvingGroundWaves } from './provingWaves';
 import { RooftopWaves } from './rooftop/waves';
 import { Waves } from './waves';
 
@@ -27,5 +28,6 @@ export function createWaves(ctx: Ctx): WaveSystem {
   if (ACTIVE.def.id === 'badlands' && outpost) return new BadlandsWaves(ctx, outpost, manager);
   if (ACTIVE.def.id === 'endless_war' && outpost) return new EndlessWarWaves(ctx, outpost, manager);
   if (ACTIVE.def.id === 'dogfight' && outpost) return new DogfightWaves(ctx, outpost, manager);
+  if (ACTIVE.def.id === 'proving_ground') return new ProvingGroundWaves();
   return ACTIVE.def.waves === 'squads' && outpost ? outpost.waves : new Waves();
 }

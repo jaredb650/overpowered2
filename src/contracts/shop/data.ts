@@ -23,7 +23,7 @@ const query = typeof location === 'undefined' ? null : new URLSearchParams(locat
  * The endless survival games that sell their guns from a supply pod: the Crucible and Endless Humans. Outpost Defense
  * (`defense`) has its own shops, and the Campaign and Foreclosure are missions.
  */
-export const SHOP_CONTRACTS: readonly ContractId[] = ['crucible', 'outpost', 'rooftop', 'badlands', 'endless_war'];
+export const SHOP_CONTRACTS: readonly ContractId[] = ['crucible', 'outpost', 'rooftop', 'badlands', 'endless_war', 'proving_ground'];
 
 /**
  * This page sells its guns: one of `SHOP_CONTRACTS`' own games, not a mission, the range or a sandbox. `?shop=0` brings the
@@ -33,8 +33,9 @@ export const SHOP_ON: boolean =
   query !== null && ((SHOP_CONTRACTS.includes(ACTIVE.def.id) && MISSION_ID === null) || ACTIVE.def.training === true) && !ON_RANGE
   && !query.has('sandbox') && query.get('shop') !== '0';
 
-/** Retraining's shop and Endless War's FOB Procurement Pod: open whenever the pod is down, with every row released, because there are no wave downtimes. */
-export const SHOP_ANYTIME: boolean = ACTIVE.def.training === true || ACTIVE.def.id === 'endless_war';
+/** Retraining's shop, Endless War's FOB Procurement Pod, and The Sandbox: open anytime with every row released. */
+export const SHOP_ANYTIME: boolean =
+  ACTIVE.def.training === true || ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'proving_ground';
 
 /**
  * Seconds of a break with the shop on, at least: the supply pod takes about 6 s to land and open (progression's DROP_POD), and then

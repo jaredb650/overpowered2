@@ -8,6 +8,7 @@
 import type { ChipBadge } from '../contracts/chips';
 import { familyOfSlot } from '../weapons/families';
 import { rulesCustom } from '../contracts/crucible';
+import { ACTIVE } from '../contracts/select';
 import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import type { Ctx } from '../core/contracts';
@@ -164,7 +165,7 @@ export class HudState {
     this.score = num(g.score, 0);
     this.kills = num(g.kills, 0);
     this.highScore = num(g.highScore, 0);
-    this.customRules = rulesCustom();
+    this.customRules = rulesCustom() || !ACTIVE.ranked;
     this.combo = num(g.combo, 0);
     this.comboTimer = num(g.comboTimer, 0);
     this.multiplier = num(g.multiplier, 1);

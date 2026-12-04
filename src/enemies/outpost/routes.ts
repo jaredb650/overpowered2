@@ -35,6 +35,7 @@ export interface NavGrid {
   readonly minZ: number;
   readonly nx: number;
   readonly nz: number;
+  readonly cell?: number;
   readonly colStart: Int32Array;
   /** Nodes a wall, gate or shack stands on since the sample (NavGraph.setBlocked). Not floor while above zero. */
   readonly blocked?: Uint8Array;
@@ -123,6 +124,8 @@ export class RouteFinder {
     const start = new Int32Array(n + 1);
     const to: number[] = [];
     const cost: number[] = [];
+    const cell = nav.cell ?? 1;
+    const slopeStep = SLOPE_STEP * cell;
     const walkable = (a: number, cx: number, cz: number, dx: number, dz: number): number => {
       if (cx < 0 || cz < 0 || cx >= nav.nx || cz >= nav.nz) return -1;
       const c = cz * nav.nx + cx;
@@ -135,9 +138,9 @@ export class RouteFinder {
         // A slope is climbed up its fall line. Across it, a stair's side is a ledge no walker can step: the rise must be one
         // either end's slope explains (or a plain step), not just within the slope's limit. A diagonal passes through a corner
         // of two other cells, one of which may be that ledge, so it takes a plain step only.
-        const fits = d <= STEP || (dx * dz === 0 && (Math.abs(rise - nav.slopeX[a]! * dx - nav.slopeZ[a]! * dz) <= STEP ||
-          Math.abs(rise - nav.slopeX[i]! * dx - nav.slopeZ[i]! * dz) <= STEP));
-        if (fits && d <= (steep || this.sloped(i) ? SLOPE_STEP : STEP) && d < bestD) {
+        const fits = d <= STEP || (dx * dz === 0 && (Math.abs(rise - nav.slopeX[a]! * dx * cell - nav.slopeZ[a]! * dz * cell) <= STEP ||
+          Math.abs(rise - nav.slopeX[i]! * dx * cell - nav.slopeZ[i]! * dz * cell) <= STEP));
+        if (fits && d <= (steep || this.sloped(i) ? slopeStep : STEP) && d < bestD) {
           bestD = d;
           best = i;
         }
@@ -148,14 +151,14 @@ export class RouteFinder {
     const side = [0, 0, 0, 0];
     for (let a = 0; a < n; a++) {
       start[a] = to.length;
-      const cx = Math.floor(nav.px[a]! - nav.minX), cz = Math.floor(nav.pz[a]! - nav.minZ);
+      const cx = Math.floor((nav.px[a]! - nav.minX) / cell), cz = Math.floor((nav.pz[a]! - nav.minZ) / cell);
       for (let d = 0; d < 4; d++) side[d] = walkable(a, cx + DX[d]!, cz + DZ[d]!, DX[d]!, DZ[d]!);
       for (let d = 0; d < 8; d++) {
         // Diagonals only through open corners, as in nav.ts, so no step clips a wall end.
         const b = d < 4 ? side[d]! : side[d - 4]! >= 0 && side[(d - 3) & 3]! >= 0 ? walkable(a, cx + DX[d]!, cz + DZ[d]!, DX[d]!, DZ[d]!) : -1;
         if (b < 0) continue;
         to.push(b);
-        cost.push((d < 4 ? 1 : Math.SQRT2) + (3 - nav.clearance[b]!) * WALL_COST);
+        cost.push(((d < 4 ? 1 : Math.SQRT2) + (3 - nav.clearance[b]!) * WALL_COST) * cell);
       }
     }
     start[n] = to.length;
@@ -176,8 +179,9 @@ export class RouteFinder {
   setClosed(x: number, z: number, dx: number, dz: number, width: number, shut: boolean): void {
     const nav = this.nav;
     if (!nav) return;
-    const reach = Math.ceil(width / 2) + 1;
-    const cx = Math.floor(x - nav.minX), cz = Math.floor(z - nav.minZ);
+    const cell = nav.cell ?? 1;
+    const reach = Math.ceil((width / 2) / cell) + 1;
+    const cx = Math.floor((x - nav.minX) / cell), cz = Math.floor((z - nav.minZ) / cell);
     for (let az = cz - reach; az <= cz + reach; az++) {
       for (let ax = cx - reach; ax <= cx + reach; ax++) {
         if (ax < 0 || az < 0 || ax >= nav.nx || az >= nav.nz) continue;
@@ -185,7 +189,7 @@ export class RouteFinder {
         for (let i = nav.colStart[c]!; i < nav.colStart[c + 1]!; i++) {
           const along = Math.abs((nav.px[i]! - x) * dx + (nav.pz[i]! - z) * dz);
           const across = Math.abs((nav.px[i]! - x) * dz - (nav.pz[i]! - z) * dx);
-          if (along < 1 && across <= width / 2 + 0.5 && nav.py[i]! < 2) this.closed[i] = shut ? 1 : 0;
+          if (along < Math.max(1, cell) && across <= width / 2 + 0.5 && nav.py[i]! < 2) this.closed[i] = shut ? 1 : 0;
         }
       }
     }
@@ -338,11 +342,13 @@ export class RouteFinder {
   /** The floor's height under a point on a cut: the node within a slope's step of `y`, on its own plane. NaN for none, or shut. */
   private floorAt(x: number, y: number, z: number): number {
     const nav = this.nav!;
-    const cx = Math.floor(x - nav.minX), cz = Math.floor(z - nav.minZ);
+    const cell = nav.cell ?? 1;
+    const cx = Math.floor((x - nav.minX) / cell), cz = Math.floor((z - nav.minZ) / cell);
     if (cx < 0 || cz < 0 || cx >= nav.nx || cz >= nav.nz) return NaN;
     const c = cz * nav.nx + cx;
+    const slopeStep = SLOPE_STEP * cell;
     for (let i = nav.colStart[c]!, end = nav.colStart[c + 1]!; i < end; i++) {
-      if (Math.abs(nav.py[i]! - y) >= SLOPE_STEP) continue;
+      if (Math.abs(nav.py[i]! - y) >= slopeStep) continue;
       if (this.closed[i] !== 0 || nav.blocked?.[i]) return NaN;
       return nav.py[i]! + nav.slopeX[i]! * (x - nav.px[i]!) + nav.slopeZ[i]! * (z - nav.pz[i]!);
     }
@@ -351,11 +357,13 @@ export class RouteFinder {
 
   private overFloor(x: number, y: number, z: number): boolean {
     const nav = this.nav!;
-    const cx = Math.floor(x - nav.minX), cz = Math.floor(z - nav.minZ);
+    const cell = nav.cell ?? 1;
+    const cx = Math.floor((x - nav.minX) / cell), cz = Math.floor((z - nav.minZ) / cell);
     if (cx < 0 || cz < 0 || cx >= nav.nx || cz >= nav.nz) return false;
     const c = cz * nav.nx + cx;
+    const slopeStep = SLOPE_STEP * cell;
     for (let i = nav.colStart[c]!, end = nav.colStart[c + 1]!; i < end; i++) {
-      if (Math.abs(nav.py[i]! - y) < SLOPE_STEP) return this.closed[i] === 0 && !nav.blocked?.[i];
+      if (Math.abs(nav.py[i]! - y) < slopeStep) return this.closed[i] === 0 && !nav.blocked?.[i];
     }
     return false;
   }
