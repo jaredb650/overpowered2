@@ -199,19 +199,4 @@ function clearButton(api: Api): HTMLButtonElement {
   }, 'warn big');
 }
 
-/**
- * The readout must count from the first shot, before anyone visits the kiosk: as soon as the terminals are up (index.ts sets
- * `window.__proving` right after this module is loaded) the range is made. Tried after the import settles, then every 0.2 s.
- */
-function attach(tries: number): void {
-  const p = (window as unknown as { __proving?: { sandbox?: SandboxActions } }).__proving;
-  if (p?.sandbox) {
-    rangeFor(ctxOf(p.sandbox));
-    return;
-  }
-  if (tries > 0) setTimeout(() => attach(tries - 1), 200);
-}
-
-if (typeof window !== 'undefined' && typeof document !== 'undefined') setTimeout(() => attach(150), 0);
-
 export const RANGE_PAGES = ['range_targets', 'range_squads', 'range_emplacements', 'range_readout'] as const;

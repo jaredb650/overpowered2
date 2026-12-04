@@ -111,7 +111,7 @@ registerTerminalPage<SandboxActions>({
 
 `api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
 `note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
-`PENDING_LINE` over its Teleport page: today Wave Control (#3), Bombing Range (#9) and Parkour (#10).
+`PENDING_LINE` over its Teleport page: today Bombing Range (#9) and Parkour (#10).
 
 **Pages built.**
 
@@ -175,9 +175,10 @@ In Proof A, the SMG's first hit on a 100 m dummy dealt 7.5 limb damage. The read
 eye-to-impact distance. The kill took 7 shots and 1.92 s from the first hit. The booth monitor and wall were checked from lanes 1
 and 3. The run logged zero browser errors.
 
-Proof C measured 239 frames each from booth 3 at 1440×900 and DPR 2, with the same view before and after placing 24 dummies,
-6 rail targets, an 8-man squad at 300 m, 3 guns and 2 forts. Mean frame time stayed at 16.67 ms, P95 went from 16.7 to
-16.8 ms, and mean CPU time went from 4.06 to 5.22 ms. Draw calls went from 128 to 221 and triangles from 105,009 to 273,933.
+Before the Wave Control integration, Proof C measured 239 frames each from booth 3 at 1440×900 and DPR 2, with the same view
+before and after placing 24 dummies, 6 rail targets, an 8-man squad at 300 m, 3 guns and 2 forts. Mean frame time stayed at
+16.67 ms, P95 went from 16.7 to 16.8 ms, and mean CPU time went from 4.06 to 5.22 ms. Draw calls went from 128 to 221 and
+triangles from 105,009 to 273,933.
 All six sleds matched their 2.5 or 6 m/s setting, and all riders stayed aligned over 658 samples per sled. The squad with AI off
 stayed in formation for 32.9 s. The lane 2 gun registered hits on the readout. The mortar pit and flak tower fired twice each
 while live and zero times while holding fire. Clear range removed all 36 surviving targets and soldiers, including the rider
