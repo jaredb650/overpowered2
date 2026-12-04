@@ -20,6 +20,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.maxDistance = undefined;
   s.tracer = m.tracer ?? def.tracer;
   s.pierce = def.pierce ?? 0;
+  s.pierceKeep = def.pierceKeep;
   s.force = def.force;
   s.ragdollTorque = def.ragdollTorque;
   s.severMult = m.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;

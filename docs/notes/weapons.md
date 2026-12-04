@@ -1342,18 +1342,27 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   dart count. A cap on instant blood collars a body a frame was tried and dropped (darts spread over many bodies, so it
   rarely fired). Kills on the packed crowd: 7.2 to 7.7 at 6 m, 8.2 to 9 at 10 m, as buckshot. Co-op matrix `mattock-flechette`:
   420 of 420 darts within 0.8 m of the shooter's on both watchers.
-- **Slug gameplay** (2026-12-04, owner; the slug's world impact is a separate recipe being built on branch `slug-impact`):
-  `mattock.ts` `SLUG`. It skewers 3 bodies at full damage and stops in the 4th (`WeaponDef.pierce`, new, read by
-  `shot.ts` into `ShotSpec.pierce`) and never goes through cover (`penetration` 0.5 to 0). Round every body it skewers
-  (`MattockFire.slugWake`, from the ray's `struck` list) a pressure wave dazes the living within 1.6 m for 0.6 s, and a man in
-  its line within 2.5 m behind, 0.7 m either side (`inBowlingLane`), is knocked flat down it at 3.5 m/s: a little bowling
-  ball. The shooter is pushed back 1.4 m/s, level (`MattockFire.push`; every other load is a bleed, never a shove). A hole
-  you can see through (`gore/openings.ts` `BORE.slug` 0.034, 6.8 cm), read off the hit so every screen draws it; it
-  already cavitated as the biggest round (`CAVITY.mattock` 1.5 with the shotgun boost). The wave does no damage of its own:
-  daze and knockdown go through `afflict` and `knockdown`, as the rubber and flash loads do in co-op. Probe
-  `tools/scripts/mattock-slug.mjs`: a file of five Troopers 1.2 m apart at 10 m, four killed, the fifth knocked flat and
-  dazed, a man 1 m beside the second dazed 0.5 s, the shooter pushed 1.42 m/s; `SLUG_WALL=1`, a man behind the wall at 20 m
-  untouched.
+- **Slug gameplay** (2026-12-04, owner: "a giant cannonball"; its world impact is a separate recipe on branch `slug-impact`):
+  `mattock.ts` `SLUG`. **Skewer:** through 4 men at full wound and into the 5th, keeping 0.88 of its damage past each
+  (520, 458, 403, 354, 312; `WeaponDef.pierce` / `pierceKeep`, new, into `ShotSpec` and `Combat.playerRay`). **Never
+  through cover** (`penetration` 0.5 to 0; `penetration.test.ts` has a 10 cm wall stop it). **Wound:** its own bite in
+  `gore/wounds.ts` (`BITES.mattock`: 4 cm crater in, 10 cm out; it had the small default with no exit), a 10 cm hole you can
+  see through on every skewered body (`gore/openings.ts` `BORE.slug` 0.05, the biggest bore), and the biggest swell
+  (`gore/cavitation.ts` `CAVITY.mattock` 1.5 to 2, 2.6 with the shotguns' boost against the Awl's 1.6), all read off each hit
+  so every screen draws them. **Wave** (`mattockFire.ts` `slugWave`, along the path from the muzzle to where it stopped): the
+  living within 1.1 m of its line knocked flat away from it, within 1.9 m staggered (0.7 s daze), no damage; a man in its line
+  within 2.5 m past where it stopped is bowled over down it. Bosses are left out. Run alone or on the host only (a guest's
+  knockdown does nothing): the host's watcher waves a guest's slug (`watch.ts`, `WATCHED.slugWaves`), and the knockdowns
+  reach every screen as the host's. **Throw:** a slug kill throws the body whole (`Gore.fling`, `slugThrow`: 16 m/s up
+  close, falling with the distance fling to half at range), in the death path so every screen plays it; force 40 to 75 a
+  hit. **Push back:** 1.4 m/s against the aim, level, on the ground and in no move only (`MattockFire.push`). Measured
+  (`tools/scripts/mattock-slug.mjs`, one run each): a file of six Troopers 0.9 m apart at 10 m and at 20 m, five killed, the
+  sixth knocked flat, both men 0.8 m beside the file knocked flat, the man 1.2 m past the file bowled over; the shooter moved
+  2.3 cm (1.1 at 20 m) in the second after; a man behind a wall untouched. Throw (`mattock-solo-throw.mjs`, `SOLO_MODS`, 5
+  each): at 3 m 12.6 m (buckshot 10.1 mean, 12.8 a throw that lands), at 8 m 7.7 (buckshot 5.9), at 15 m about 1 (0.9). The
+  packed 28-husk crowd (`mattock-crowd.mjs`, which now counts the living knocked flat): 2 killed and 4 knocked flat a slug at
+  6 and 10 m (the rows stand staggered, so its line meets two); the trigger pull 4 to 6 ms, the slowest frame 22.5 to 27 ms
+  (buckshot 45). Co-op matrix `mattock-slug` passes. Two tuning passes: throw 10 m/s (5.7 m at 3 m), then 16.
 - **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
   kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
   `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm

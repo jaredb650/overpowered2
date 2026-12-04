@@ -5,6 +5,10 @@
 const D = Number(process.env.SOLO_D ?? 3);
 const REPS = Number(process.env.SOLO_REPS ?? 5);
 const PATCH = process.env.SOLO_PATCH ? JSON.parse(process.env.SOLO_PATCH) : null;
+// SOLO_MODS=mattockSlug fits mods first.
+const MODS = (process.env.SOLO_MODS ?? '').split(',').filter(Boolean);
+// SOLO_MODPATCH='{"mattockSlug":{"pierce":0}}' patches mods' rows in the page first.
+const MODPATCH = process.env.SOLO_MODPATCH ? JSON.parse(process.env.SOLO_MODPATCH) : null;
 
 export default async function soloThrow(page, h) {
   for (let i = 0; i < 240; i++) {
@@ -16,9 +20,15 @@ export default async function soloThrow(page, h) {
     const { WEAPONS } = await import('/src/weapons/data.ts');
     Object.assign(WEAPONS.mattock, PATCH);
   }, PATCH);
+  if (MODPATCH) {
+    await page.evaluate(async MODPATCH => {
+      const { MODS } = await import('/src/weapons/mods.ts');
+      for (const [id, p] of Object.entries(MODPATCH)) Object.assign(MODS[id].patch, p);
+    }, MODPATCH);
+  }
   const out = [];
   for (let r = 0; r < REPS; r++) {
-    await page.evaluate(D => {
+    await page.evaluate(({ D, MODS }) => {
       const lab = window.__lab;
       const { ctx } = window.__op2;
       const V = ctx.player.position.constructor;
@@ -31,12 +41,13 @@ export default async function soloThrow(page, h) {
       w.give('mattock');
       w.switchTo('mattock');
       for (const id of [...w.fitted]) if (id.startsWith('mattock')) w.fitMod(id, false);
-      w.addAmmo(1);
+      for (const id of MODS) { w.grantMod(id); w.fitMod(id, true); }
+      w.refillMagazines();
       window.__man = lab.spawner.place('trooper', new V(0, 0, -D), 'off');
       window.__aim = () => { P.teleport(new V(0, 0.1, 0), 0); P.velocity.set(0, 0, 0); P.yaw = 0; P.pitch = Math.atan2(1.25 - P.eye.y, D); };
       window.__aim();
-    }, D);
-    await h.sleep(700);
+    }, { D, MODS });
+    await h.sleep(1100);
     await page.evaluate(() => { window.__aim(); window.__op2.ctx.input.simulate('fire', true); });
     await h.sleep(40);
     await page.evaluate(() => window.__op2.ctx.input.simulate('fire', false));

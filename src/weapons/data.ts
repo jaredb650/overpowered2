@@ -293,6 +293,8 @@ export interface WeaponDef {
   pullCap?: number;
   /** Bodies the round passes through at full damage before the next stops it (ShotSpec `pierce`). Never a wall. */
   pierce?: number;
+  /** Share of its damage the round keeps past each body it pierces (ShotSpec `pierceKeep`). */
+  pierceKeep?: number;
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**

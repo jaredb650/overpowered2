@@ -25,8 +25,8 @@ export const BORE = {
   hyper: 0.03,
   /** The Ultra Mag: 5 cm. */
   ultramag: 0.025,
-  /** The Mattock's slug: a 23 mm lead round, a hole 6.8 cm across you can see through (owner, 2026-12-04). */
-  slug: 0.034,
+  /** The Mattock's slug: a 23 mm lead cannonball, a hole 10 cm across you can see through, the biggest (owner, 2026-12-04). */
+  slug: 0.05,
   /**
    * Armour-piercing ammo in any gun: 3.4 cm. Daylight through a limb; on a chest it reads as a dark tunnel. (2.4 cm was
    * closed up by the torn skin's tongues, which reach a third of a hole's radius in.)

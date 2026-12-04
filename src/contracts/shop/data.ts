@@ -944,7 +944,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The Mattock's (docs/proposals/mattock.md). Every lock lands by wave 5 in Endless Humans (`lockWave`), after the gun's 4.
   mattockSlug: {
     price: 900, wave: 8,
-    lore: 'A solid steel slug for the Mattock, sold for opening doors. The Office notes that the arena has no doors, and that the slug has opened everything else instead, including the man behind it.',
+    lore: 'A 23 mm lead slug for the Mattock, a cannonball in all but paperwork. It passes through the man in front and the four queuing behind him, and stops at the first wall, which the Office has been assured will hold. Personnel are reminded to form single file only when instructed.',
   },
   mattockRubber: {
     price: 500, wave: 8,

@@ -18,7 +18,7 @@ import { TUNING, WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import {
   BLEED, EMPTY_RACK, FLASH, FLING, PUMP, RELOAD, RUBBER, SOUND_PEAK, bleedBonus, emptyRackCues, flingAt, flingForce, flingTorque,
-  BOSS_PULL_CAP, PULL_CAP, SLUG, groundCapAt, inBowlingLane, isBlunt, pelletShare, pullCapOf, pumpCues, rumbleAt, spinNeeds, RUMBLE,
+  BOSS_PULL_CAP, PULL_CAP, SLUG, groundCapAt, inBowlingLane, isSlugHit, pathDistance, slugThrow, isBlunt, pelletShare, pullCapOf, pumpCues, rumbleAt, spinNeeds, RUMBLE,
 } from './mattock';
 import { MAX_RAYS } from '../net/world/remoteFire';
 import { MattockFire } from './mattockFire';
@@ -27,6 +27,7 @@ import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
 import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
 import { BORE, boreOf } from '../gore/openings';
+import { CAVITY, cavityOf } from '../gore/cavitation';
 
 const row = WEAPONS.mattock;
 const fit = (...mods: ModId[]) => moddedDef('mattock', new Set(mods));
@@ -402,31 +403,54 @@ describe('the Mattock\'s mods', () => {
     expect(MODS.mattockRubber.name).toBe('Rubber bullets');
   });
 
-  // The slug (owner, 2026-12-04): skewers men, never cover; a pressure wave, a little bowling, a push back, a hole you can see
-  // through (tools/scripts/mattock-slug.mjs: four of a file of five killed, the fifth knocked flat, a man beside dazed, the
-  // shooter pushed 1.4 m/s; a man behind a wall untouched).
-  it('slugs: one round, no spread, 520, heavy, skewering three men and stopping in the fourth, never through cover', () => {
+  // The slug (owner, 2026-12-04: "a giant cannonball"; tools/scripts/mattock-slug.mjs: five of a file of six killed at 10 and
+  // 20 m, the sixth and the man past him bowled over, the men 0.8 m beside the file knocked flat, the shooter moved 2 cm, a man
+  // behind a wall untouched).
+  it('slugs: one round, no spread, 520, heavy, skewering five men (12% less at each), never through cover', () => {
     const d = fit('mattockSlug');
     expect(d.pellets).toBe(1);
     expect(d.spread).toBe(0);
     expect(d.damage).toBe(520);
     expect(d.armour).toBe('heavy');
-    expect(SLUG).toEqual({ pierce: 3, pressure: 1.6, daze: 0.6, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4 });
-    expect(d.pierce).toBe(SLUG.pierce);
+    expect(d.pierce).toBe(4);
+    expect(d.pierceKeep).toBe(0.88);
+    // Enough left for the fifth man: 520 x 0.88^4 = 312, past a Trooper's 70 and a husk's 50.
+    expect(d.damage * d.pierceKeep! ** d.pierce!).toBeGreaterThan(300);
+    expect(d.force).toBeGreaterThan(row.force);
     expect(d.penetration).toBe(0);
     expect(d.slug).toBe(true);
     // No other load or gun takes the slug's rules.
     for (const id of MATTOCK_MODS) if (id !== 'mattockSlug') expect(MODS[id].patch.slug, id).toBeUndefined();
     expect(row.slug).toBeUndefined();
     expect(row.pierce).toBeUndefined();
-    // The bowling lane: in line behind the body, within 2.5 m, 0.7 m either side; never in front or past it.
+    // The wave: no further than about 2 m off its line; the push back felt, not travelled.
+    expect(SLUG.flat).toBeLessThan(SLUG.wave);
+    expect(SLUG.wave).toBeLessThanOrEqual(2);
+    expect(SLUG.push).toBeLessThanOrEqual(1.5);
+    // The path's distance: square off its middle, and past either end it measures to the end.
+    expect(pathDistance(1, -5, 0, 0, 0, -10)).toEqual({ d: 1, t: 0.5 });
+    expect(pathDistance(0, -12, 0, 0, 0, -10).t).toBe(1);
+    // A kill's throw: full up close, falling with range, never under half.
+    expect(slugThrow(2)).toBe(SLUG.throw);
+    expect(slugThrow(30)).toBeCloseTo(SLUG.throw * SLUG.throwFloor, 6);
+    expect(slugThrow(10)).toBeLessThan(SLUG.throw);
+    expect(isSlugHit({ type: 'bullet', source: 'mattock' })).toBe(true);
+    expect(isSlugHit({ type: 'pellet', source: 'mattock' })).toBe(false);
+    expect(isSlugHit({ type: 'bullet', source: 'mattock', load: 'rubber' })).toBe(false);
+    expect(isSlugHit({ type: 'bullet', source: 'billhook' })).toBe(false);
+    // The bowling lane: in line past where it stopped, within 2.5 m, 0.7 m either side; never in front or past it.
     expect(inBowlingLane(0, -10, 0, -11.2, 0, -1)).toBe(true);
     expect(inBowlingLane(0, -10, 0.6, -12, 0, -1)).toBe(true);
     expect(inBowlingLane(0, -10, 1, -11.2, 0, -1)).toBe(false);
     expect(inBowlingLane(0, -10, 0, -13, 0, -1)).toBe(false);
     expect(inBowlingLane(0, -10, 0, -9, 0, -1)).toBe(false);
     // A hole you can see through, on every screen (it is read off the hit): the slug's, not the pellets' or a blunt load's.
-    expect(BORE.slug).toBe(0.034);
+    // 10 cm, the biggest bore in the game (the Sabot's dart and the Lance's rail are 7.6 and 8).
+    expect(BORE.slug).toBe(0.05);
+    for (const [k, v] of Object.entries(BORE)) if (k !== 'slug') expect(BORE.slug, k).toBeGreaterThan(v);
+    // The biggest swell: the slug's weight with the shotguns' boost past the Awl's.
+    expect(cavityOf('bullet', 'mattock')).toBeGreaterThan(cavityOf('bullet', 'awl') * 1.5);
+    for (const src of Object.keys(CAVITY)) expect(cavityOf('bullet', 'mattock'), src).toBeGreaterThanOrEqual(cavityOf('bullet', src));
     expect(boreOf({ type: 'bullet', source: 'mattock', load: undefined, force: 40, vaporize: false })).toBe(BORE.slug);
     expect(boreOf({ type: 'pellet', source: 'mattock', load: undefined, force: 42, vaporize: false })).toBe(0);
     expect(boreOf({ type: 'bullet', source: 'mattock', load: 'rubber', force: 30, vaporize: false })).toBe(0);

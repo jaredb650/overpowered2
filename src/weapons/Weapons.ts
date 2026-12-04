@@ -2600,7 +2600,7 @@ export class Weapons implements WeaponSystem, Guard {
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
-        if (planned > 0) mattock!.after(i, res, def, undefined, shot);
+        if (planned > 0) mattock!.after(i, res, def);
       }
     }
   }

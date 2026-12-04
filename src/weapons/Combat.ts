@@ -758,6 +758,7 @@ export class Combat implements CombatSystem {
         if (spec.shock && !res.blocked) this.arc(h.point, h.enemy, dealt * SHOCK.damage, spec);
         if (pierce > 0) {
           pierce--;
+          if (spec.pierceKeep !== undefined) damage *= spec.pierceKeep;
           continue;
         }
         // Read now: a burst below strikes other bodies, and the results come from a ring.

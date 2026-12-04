@@ -478,6 +478,8 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
+  /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
+  pierceKeep?: number;
   force?: number;
   /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
   ragdollTorque?: number;

@@ -107,16 +107,38 @@ export function rumbleAt(t: number, scale: number): number {
 }
 
 /**
- * The slug (owner, 2026-12-04): one 23 mm lead round. It skewers `pierce` bodies at full damage and stops in the next, and
- * never goes through cover (its wall budget is 0). Round every body it skewers a pressure wave dazes the living within
- * `pressure` m for `daze` s, and a man standing in its line within `bowl` m behind that body, `lane` m either side of it,
- * is knocked flat `bowlSpeed` m/s down the line: a little bowling ball. The shooter is shoved `push` m/s back along the aim,
- * level (every other load is a bleed, never a shove). Its hole is one you can see through (gore/openings.ts `BORE.slug`),
- * and it cavitates as the biggest round in the game does (gore/cavitation.ts `CAVITY.mattock`).
+ * The slug (owner, 2026-12-04: "a giant cannonball"): one 23 mm lead round.
+ * - Skewers `pierce` bodies and stops in the next (five men), keeping `keep` of its damage past each (520, 458, 403, 354,
+ *   312): every one of them takes the whole wound, a hole you can see through (gore/openings.ts `BORE.slug`) and the biggest
+ *   swell in the game (gore/cavitation.ts `CAVITY.mattock`). Never through cover: its wall budget is 0.
+ * - Its wave (`slugWave`): the living it passes within `flat` m of are knocked flat away from its line, within `wave` m they
+ *   stagger (`daze` s); no damage. A man in its line within `bowl` m past where it stopped, `lane` m either side, is knocked
+ *   flat down the line at `bowlSpeed` m/s: the body it threw bowls him over.
+ * - The shooter, on the ground and in no move, is shoved `push` m/s back along the aim, level: felt, not travelled; never in
+ *   the air, so it is no jump.
  */
-export const SLUG = { pierce: 3, pressure: 1.6, daze: 0.6, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4 } as const;
+export const SLUG = {
+  pierce: 4, keep: 0.88, flat: 1.1, wave: 1.9, skewered: 0.45, daze: 0.7, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4,
+  /** A kill's throw (`slugThrow`): m/s up close, its share at range, the lift, and the body's weight it is reckoned at. */
+  throw: 16, throwFloor: 0.5, throwLift: 0.3, throwMass: 80,
+} as const;
 
-/** Whether a man at `to` stands in the slug's line `dir` (unit) behind `from`, within `SLUG.bowl` and `SLUG.lane`. */
+/** Whether a hit is the Mattock slug's (its pellets are 'pellet'; the rubber and flash rounds have their load). */
+export function isSlugHit(d: { type: string; source: string; load?: AmmoLoad }): boolean {
+  return d.type === 'bullet' && d.source === 'mattock' && d.load === undefined;
+}
+
+/**
+ * The throw a slug kill gets, as the body's speed (m/s, before its weight): `SLUG.throw` up close, falling with the distance
+ * fling (`flingAt`) to `SLUG.throwFloor` of it at range. A round's own push tops out at a few m/s on a body it kills
+ * outright (buckshot's throw comes from the spin its first pellets put on the living man), so the kill throws the body
+ * whole (Gore.fling), down the shot and a little up.
+ */
+export function slugThrow(distance: number): number {
+  return SLUG.throw * Math.max(SLUG.throwFloor, flingAt(distance));
+}
+
+/** Whether a man at `to` stands in the slug's line `dir` past `from`, within `SLUG.bowl` and `SLUG.lane`. */
 export function inBowlingLane(fx: number, fz: number, tx: number, tz: number, dx: number, dz: number): boolean {
   const l = Math.hypot(dx, dz) || 1;
   const ux = dx / l, uz = dz / l;
@@ -124,6 +146,17 @@ export function inBowlingLane(fx: number, fz: number, tx: number, tz: number, dx
   const along = rx * ux + rz * uz;
   if (along <= 0 || along > SLUG.bowl) return false;
   return Math.abs(rx * uz - rz * ux) <= SLUG.lane;
+}
+
+/**
+ * Level distance from (`px`, `pz`) to the slug's path from (`ax`, `az`) to (`bx`, `bz`), and how far along it (0 to 1): what
+ * the wave reads.
+ */
+export function pathDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): { d: number; t: number } {
+  const vx = bx - ax, vz = bz - az;
+  const l2 = vx * vx + vz * vz;
+  const t = l2 > 1e-9 ? Math.min(1, Math.max(0, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0;
+  return { d: Math.hypot(px - (ax + vx * t), pz - (az + vz * t)), t };
 }
 
 /** The momentum bleed. */
