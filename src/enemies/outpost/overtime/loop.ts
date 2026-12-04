@@ -338,11 +338,14 @@ export class OvertimeLoop {
     this.dispatch(a, 'gate');
   }
 
-  /** Men the field can take now: under the round's "at once" and under the 48 bodies, counting everyone already on the way. */
+  /**
+   * Men the field can take now: under the round's "at once" and under the 48 bodies, counting everyone already on the way.
+   * Prisoners count against "at once" too: one left alone may go back for his gun (prisoners.ts `rearm`) and fight again.
+   */
   private roomFor(): number {
     const r = this.round!;
     const coming = this.inboundNotQueued();
-    const fighting = this.o.hostile + coming;
+    const fighting = this.o.hostile + this.o.prisoners + coming;
     const bodies = this.manager.alive.length + coming;
     return Math.max(0, Math.min(r.atOnce - fighting, OT_MAX_ALIVE - bodies));
   }

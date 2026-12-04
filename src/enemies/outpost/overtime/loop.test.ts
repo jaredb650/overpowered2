@@ -201,7 +201,7 @@ describe('troop slots', () => {
   });
 });
 
-describe('the marks (temporary copy until 1C merges)', () => {
+describe('the marks (1C\'s, read from the map plans)', () => {
   it('has the finish line\'s counts on both maps, each mark under the ceiling', () => {
     for (const map of ['killhouse', 'office'] as const) {
       const m = marksFor(map)!;

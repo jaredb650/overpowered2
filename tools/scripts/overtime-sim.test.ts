@@ -194,7 +194,7 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
       squads: arrivals.length, ways: shares, wantShares: r.shares,
       bigSquads: big.length, bigDrilled: big.filter(c => c.drilled).length,
       item9: s.item9Rolled, nanMen: nanMen.size, nanPlayer,
-      left: clearedAt >= 0 ? [] : manager.alive.map((e: any) => ({ id: e.id, pinned: e.pinned, hp: Math.round(e.health), at: e.position.toArray().map((v: number) => +v.toFixed(1)), sur: soldierOf(e)?.surrendered, fate: soldierOf(e)?.fate, mode: e.mode })),
+      left: clearedAt >= 0 ? [] : manager.alive.map((e: any) => ({ id: e.id, pinned: e.pinned, hp: Math.round(e.health), at: e.position.toArray().map((v: number) => +v.toFixed(1)), sur: soldierOf(e)?.surrendered, fate: soldierOf(e)?.fate, mode: e.mode, air: e.airborne, downed: e.downed, carried: e.carried, beh: e.behaviour?.name, task: soldierOf(e)?.task, stage: soldierOf(e)?.stage, dying: e.dying, health: e.health, ground: e.groundY, vs: e.verticalSpeed })),
       phase: waves.phase, allIn: ot.allIn, hostile: outpost.hostile, prisoners: outpost.prisoners, queued: manager.queued,
     };
   }
@@ -240,7 +240,7 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
 
 it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim (probe)', async () => {
   const rounds = (process.env.OT_ROUNDS ?? '11,14,20,26,30').split(',').map(Number);
-  await simulate(rounds, Number(process.env.OT_SEED ?? 7), process.env.OT_MAP ?? 'killhouse', process.env.OT_SCENARIO ?? 'rounds', Number(process.env.OT_ROUND_CAP ?? 420));
+  await simulate(rounds, Number(process.env.OT_SEED ?? 7), process.env.OT_MAP ?? 'killhouse', process.env.OT_SCENARIO ?? 'rounds', Number(process.env.OT_ROUND_CAP ?? 900));
 });
 
 // Always on: one forced round on the real Kill House, held to piece 1B's finish line (a few seconds).
