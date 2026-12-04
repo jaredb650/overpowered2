@@ -832,6 +832,10 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
+  // The AUGER, the 20 mm anti-tank rifle (the owner's recording, 2026-12-04): a deep blast with a long rolling tail. Mono 160 kbit/s
+  // from its right channel (a mid mix loses 1.5 dB over 2 kHz), trimmed to the blast, faded out by 3.2 s, peak -0.9 dBFS.
+  // Loudness 0.2486 (analyze.ts, the loudest 50 ms). Between the Sabot and the Howitzer on the ladder.
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.2486, { send: 0.34, duck: [0.28, 0.4] }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
