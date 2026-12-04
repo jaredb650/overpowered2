@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import type { EnemyId } from '../../core/gameplay';
-import { clamp, rand } from '../../core/math';
+import { clamp, mulberry32, rand } from '../../core/math';
 import { ModelMaterials } from '../../progression/modelkit';
 import { warthogModel } from '../../progression/callins/warthog';
 import type { Enemy } from '../Enemy';
@@ -22,7 +22,7 @@ import type { EnemyManager } from '../EnemyManager';
 import type { Outpost } from '../outpost';
 import type { OutpostSquad } from '../outpost/squad';
 
-const JET_SPEED = 86;
+export const PARATROOPER_JET_SPEED = 86;
 const JET_ALT_OFFSET = 46;
 const JET_ENTRY_DIST = 175;
 const JET_EXIT_DIST = 175;
@@ -50,6 +50,8 @@ interface JetDrop {
   squad: OutpostSquad | null;
   dropIn: number;
   dropIndex: number;
+  flight: number;
+  seed: number;
 }
 
 interface ActiveParatrooper {
@@ -59,6 +61,9 @@ interface ActiveParatrooper {
   landing: THREE.Vector3;
   phase: number;
   age: number;
+  flight: number;
+  index: number;
+  uid: number;
 }
 
 interface FallingCanopy {
@@ -99,7 +104,7 @@ function ensureCanopyAssets(): {
   return { domeGeo: sharedDomeGeo, domeMat: sharedDomeMat, lineGeo: sharedLineGeo, lineMat: sharedLineMat };
 }
 
-function buildCanopyMesh(): THREE.Group {
+export function buildCanopyMesh(): THREE.Group {
   const { domeGeo, domeMat, lineGeo, lineMat } = ensureCanopyAssets();
   const group = new THREE.Group();
 
@@ -131,6 +136,9 @@ function buildCanopyMesh(): THREE.Group {
 
   return group;
 }
+
+/** A different deterministic stream for each harness in a co-op Overtime drop. */
+export const paratrooperCanopyPhase = (seed: number, index: number): number => mulberry32(seed ^ Math.imul(index + 1, 0x9e3779b9))() * Math.PI * 2;
 
 /** The drop plane is built fresh for each drop (warthogModel), so its geometry goes with it. */
 function freeJet(jet: THREE.Group): void {
@@ -195,6 +203,10 @@ export class ParatrooperSystem {
     jet.lookAt(_look);
     render.scene.add(jet);
 
+    const net = this.ctx.coop?.world?.overtimeAir;
+    const seed = net?.active ? Math.floor(Math.random() * 2 ** 32) : 0;
+    const flight = net?.active ? net.launch(_pos, _look.copy(origin).addScaledVector(dir, JET_EXIT_DIST), seed, squadIds.length) : 0;
+    if (flight) jet.name = 'overtime-drop-plane';
     const squad = this.outpost.muster(squadIds.length, _target.set(zone.x, zone.y, zone.z));
     this.drops.push({
       jet,
@@ -206,6 +218,8 @@ export class ParatrooperSystem {
       squad,
       dropIn: 0,
       dropIndex: 0,
+      flight,
+      seed,
     });
     this.dropsLaunched++;
 
@@ -222,7 +236,7 @@ export class ParatrooperSystem {
   private updateDrops(dt: number): void {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i]!;
-      d.along += JET_SPEED * dt;
+      d.along += PARATROOPER_JET_SPEED * dt;
       d.jet.position.copy(d.origin).addScaledVector(d.dir, d.along);
 
       if (d.along >= DROP_START_ALONG && d.remaining.length > 0) {
@@ -248,7 +262,8 @@ export class ParatrooperSystem {
     this.manager.queued = Math.max(0, this.manager.queued - 1);
 
     const idx = d.dropIndex++;
-    const angle = idx * 2.399963 + rand(-0.25, 0.25);
+    const phase = d.flight ? paratrooperCanopyPhase(d.seed, idx) : null;
+    const angle = idx * 2.399963 + (phase === null ? rand(-0.25, 0.25) : phase / (Math.PI * 4) - 0.25);
     const radius = Math.min(d.zone.radius * 0.85, 1.4 + idx * 0.9);
     const landing = new THREE.Vector3(
       d.zone.x + Math.cos(angle) * radius,
@@ -279,6 +294,7 @@ export class ParatrooperSystem {
 
     const canopy = buildCanopyMesh();
     canopy.position.copy(start);
+    if (d.flight) canopy.userData.soldier = enemy.uid;
     this.ctx.render.scene.add(canopy);
 
     this.chutes.push({
@@ -286,9 +302,13 @@ export class ParatrooperSystem {
       canopy,
       start,
       landing,
-      phase: rand(0, Math.PI * 2),
+      phase: phase ?? rand(0, Math.PI * 2),
       age: 0,
+      flight: d.flight,
+      index: idx,
+      uid: enemy.uid,
     });
+    if (d.flight) this.ctx.coop?.world?.overtimeAir.canopy(d.flight, idx, enemy.uid, 'open');
   }
 
   private updateChutes(dt: number): void {
@@ -297,9 +317,10 @@ export class ParatrooperSystem {
       const e = c.enemy;
       c.age += dt;
 
-      if (!e.alive) {
+      if (!e.alive || (c.flight !== 0 && e.uid !== c.uid)) {
         // Shot down mid-air: unpin ragdoll and collapse/detach the canopy.
-        e.pinned = false;
+        if (!c.flight || e.uid === c.uid) e.pinned = false;
+        if (c.flight) this.ctx.coop?.world?.overtimeAir.canopy(c.flight, c.index, c.uid, 'shot');
         this.shotMidAirCount++;
         this.detachCanopy(c.canopy, CANOPY_COLLAPSE_AIR, rand(-1.8, 1.8), -2.6, rand(-1.8, 1.8));
         this.chutes.splice(i, 1);
@@ -329,6 +350,7 @@ export class ParatrooperSystem {
         e.verticalSpeed = 0;
         e.char.anim.play('land', 1.2);
         this.landedCount++;
+        if (c.flight) this.ctx.coop?.world?.overtimeAir.canopy(c.flight, c.index, c.uid, 'collapsed');
         this.detachCanopy(c.canopy, CANOPY_COLLAPSE_LAND, rand(-0.6, 0.6), -1.1, rand(-0.6, 0.6));
         this.chutes.splice(i, 1);
       }
@@ -336,6 +358,7 @@ export class ParatrooperSystem {
   }
 
   private detachCanopy(canopy: THREE.Group, duration: number, vx: number, vy: number, vz: number): void {
+    delete canopy.userData.soldier;
     this.collapsed.push({
       canopy,
       vel: new THREE.Vector3(vx, vy, vz),

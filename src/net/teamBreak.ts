@@ -11,6 +11,7 @@
  */
 import type { Ctx } from '../core/contracts';
 import { FINAL_WAVE } from '../enemies/commander/adaptations';
+import { FIRST_OT_ROUND, isBossRound, overtimeRound } from '../enemies/outpost/overtime/plan';
 import { isBossWave } from '../enemies/waves';
 import type { CoopSession } from './index';
 import type { WorldEvent } from './worldProtocol';
@@ -28,7 +29,7 @@ export function teamBreakSeconds(mode: string, next: number, rules?: Parameters<
   const boss = mode === 'crucible'
     ? isBossWave(next, rules)
     : mode === 'outpost'
-      ? next >= FINAL_WAVE
+      ? next <= FIRST_OT_ROUND ? next >= FINAL_WAVE : isBossRound(next) || overtimeRound(next).miniBoss !== null
       : mode === 'rooftop' || mode === 'badlands'
         ? next >= 5 && next % 5 === 0
         : false;
@@ -49,7 +50,7 @@ export class TeamBreak {
 
   /** `voters`: host only, the slots of the living players in the match, whose votes count. */
   constructor(private readonly ctx: Ctx, private readonly session: CoopSession, private readonly send: (event: WorldEvent, to?: string) => void,
-    private readonly voters: () => number[]) {}
+    private readonly voters: () => number[], private readonly blocked: () => boolean = () => false) {}
 
   private get waves(): { phase: string; wave: number; nextWaveIn: number; rules?: Parameters<typeof isBossWave>[1] } {
     return this.ctx.waves as unknown as { phase: string; wave: number; nextWaveIn: number };
@@ -90,7 +91,7 @@ export class TeamBreak {
 
   /** Host: a player's vote (their lobby id). Counted once, only in a break, only from someone alive in the match. */
   vote(id: string): void {
-    if (!this.session.hosting || !this.on || this.cut) return;
+    if (!this.session.hosting || !this.on || this.cut || this.blocked()) return;
     const slot = this.session.lobby.players.find(p => p.id === id)?.slot;
     if (slot === undefined || this.votes.has(id) || !this.voters().includes(slot)) return;
     this.votes.add(id);
@@ -154,7 +155,7 @@ export class TeamBreak {
    * shortens the break, and here is that player's vote). The host's is counted at once; a guest's goes to the host.
    */
   readyUp(): void {
-    if (!this.on || this.cut || this.waves.phase !== 'intermission') return;
+    if (!this.on || this.cut || this.blocked() || this.waves.phase !== 'intermission') return;
     if (this.session.hosting) this.vote(this.session.lobby.you);
     else this.send({ t: 'ready' });
   }

@@ -12,12 +12,29 @@ import { div, h, span } from '../dom';
 import type { Hud } from '../Hud';
 import type { Nav, NavItem } from './nav';
 import { menuButton } from './parts';
+import type { Screen } from './Screens';
 import '../commander/overtime.css';
 
 /** The form's furniture: the stamp across its head and the line over the answers. Words of the layout, not of the script. */
 const STAMP = 'Objection lodged';
 const ANSWER_LABEL = 'Contractor\'s answer (one only)';
-import type { Screen } from './Screens';
+
+/**
+ * The notice itself, shared by the solo screen and the co-op form (net/coopHud.ts). A guest's copy has no answers (the host
+ * answers for the team), so it has no answer line either; co-op adds its countdown under the small print.
+ */
+export function overtimeNotice(answers: readonly HTMLElement[], clock?: HTMLElement): HTMLElement {
+  const f = OVERTIME_TEXT.form;
+  const notice = div('nt ot-form',
+    div('ot-top', span('nt-office', COUNCIL_OFFICE), span('nt-ref', f.ref)),
+    div('nt-head ot-head', span('nt-title', f.title), div('ot-stamp', STAMP)),
+    h('ol', 'ot-clauses', ...f.body.map(line => h('li', 'nt-p', line))),
+  );
+  if (answers.length) notice.append(div('ot-label', ANSWER_LABEL), div('mm-list ot-answers', ...answers));
+  notice.append(div('nt-foot ot-foot', f.foot));
+  if (clock) notice.append(clock);
+  return notice;
+}
 
 export class OvertimeForm implements Screen {
   readonly el: HTMLElement;
@@ -29,16 +46,7 @@ export class OvertimeForm implements Screen {
       menuButton(f.accept, () => this.hud.answerOvertime(true)),
       menuButton(f.clockOut, () => this.hud.answerOvertime(false)),
     ];
-    this.el = div('scr scr-overtime',
-      div('nt ot-form',
-        div('ot-top', span('nt-office', COUNCIL_OFFICE), span('nt-ref', f.ref)),
-        div('nt-head ot-head', span('nt-title', f.title), div('ot-stamp', STAMP)),
-        h('ol', 'ot-clauses', ...f.body.map(line => h('li', 'nt-p', line))),
-        div('ot-label', ANSWER_LABEL),
-        div('mm-list ot-answers', ...this.items.map(i => i.el)),
-        div('nt-foot ot-foot', f.foot),
-      ),
-    );
+    this.el = div('scr scr-overtime', overtimeNotice(this.items.map(i => i.el)));
   }
 
   open(nav: Nav): void {

@@ -53,6 +53,8 @@ import { crucibleRules, refreshRules } from '../contracts/crucible';
 import { ACTIVE } from '../contracts/select';
 import { CommanderHud } from './commander';
 import { acceptOvertime, clockOut, isOvertimeRound, deathEnding, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
+import type { Page } from './commander/pick';
+import type { TheatreBreak } from './commander/theatre';
 import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
@@ -727,6 +729,14 @@ export class Hud implements HudSystem {
   /** Co-op's own HUD (net/coopHud.ts) goes in with the rest, and hides with it. */
   mount(el: HTMLElement): void {
     this.hud.append(el);
+  }
+
+  commanderPages(pages: Page[], done?: () => void): void {
+    this.commander?.say(pages, done);
+  }
+
+  commanderTheatre(b: TheatreBreak): void {
+    this.commander?.theatre(b);
   }
 
   /**

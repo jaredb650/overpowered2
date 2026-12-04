@@ -3,7 +3,8 @@
 //
 //   TEAM_CASE=wipe      the Crucible: everyone down, the board, the host's Start again, a second wipe, a guest's own
 //                       Back to lobby, the host's Back to lobby (everyone).
-//   TEAM_CASE=humans    Endless Humans: jump to wave 10 with the dev hooks, a guest kills the Commander, CONTRACT FULFILLED.
+//   TEAM_CASE=humans    Endless Humans: jump to wave 10 with the dev hooks, a guest kills the Commander, the host clocks out
+//                       on the Overtime form, CONTRACT FULFILLED.
 //   TEAM_CASE=mission   Mission 1: the mission is won (`campaign:complete` on the host), MISSION COMPLETE.
 //                       Before it: the pause menu (a guest has no checkpoint item; the host's End match asks first).
 //   TEAM_PLAYERS=2|3|4, TEAM_NET=bad (lag 120, jitter 40, 5% loss), COOP_NET=rtc for real WebRTC: see coop-team-kit.mjs.
@@ -141,7 +142,12 @@ export default async function (host, { sleep, outDir }) {
       }
       const dead = await host.evaluate(uid => !window.__op2.ctx.enemies.alive.some(e => e.uid === uid), boss);
       check(dead, 'The guest\'s claims kill the Commander on the host');
-      progress('the Commander is dead: his last words, then the board');
+      // Round 10's Commander dead: his last words, Whitcombe's handover and the Council's Overtime form (about 50 s), then the
+      // host answers. Clocking out is the old ending; a silent form clocks out too after 30 s (coop-overtime.mjs, timeout).
+      progress('the Commander is dead: his last words, the handover, the Overtime form, Clock out, then the board');
+      await Promise.all(pages.map(page => page.locator('.cq-ot-form').waitFor({ state: 'visible', timeout: 90000 })));
+      check(await pages[pages.length - 1].getByRole('button', { name: 'Clock out' }).count() === 0, 'Only the host answers the Overtime form');
+      await host.getByRole('button', { name: 'Clock out' }).click();
       await boardEverywhere('CONTRACT FULFILLED', 'fulfilled');
       const kills1 = await killer.evaluate(() => window.__op2.ctx.progression.kills);
       check(kills1 === kills0 + 1, 'The kill of the Commander is the guest\'s own', { kills0, kills1 });

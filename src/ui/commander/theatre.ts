@@ -62,14 +62,19 @@ export class TheatreDesk {
   private auth: TroopId[] = [];
   private readonly queue: Page[] = [];
   private readonly offs: (() => void)[] = [];
+  /**
+   * True on a co-op guest. Its desk draws nothing of its own (the host's Overtime events are replayed on a guest, and its own
+   * draw would differ from the host's): it shows only what the host's desk drew, through `play`.
+   */
+  follower: () => boolean = () => false;
 
   constructor(private readonly events: Ctx['events'] | null, private readonly deps: DeskDeps = GAME) {
     if (!events) return;
     this.offs.push(
-      events.on('overtime:entered', () => this.breakStarts(FIRST_OT_ROUND, true)),
-      events.on('overtime:cleared', e => this.breakStarts(e.round + 1, false)),
-      events.on('overtime:commit', e => { if (e.what.kind === 'troop') this.commit(e.what.troop); }),
-      events.on('overtime:troop', e => { if (e.state === 'arrived') this.arrived(e.troop); }),
+      events.on('overtime:entered', () => { if (!this.follower()) this.breakStarts(FIRST_OT_ROUND, true); }),
+      events.on('overtime:cleared', e => { if (!this.follower()) this.breakStarts(e.round + 1, false); }),
+      events.on('overtime:commit', e => { if (e.what.kind === 'troop' && !this.follower()) this.commit(e.what.troop); }),
+      events.on('overtime:troop', e => { if (e.state === 'arrived' && !this.follower()) this.arrived(e.troop); }),
       events.on('wave:start', () => this.flush()),
     );
   }

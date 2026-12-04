@@ -174,6 +174,11 @@ export class FastRopeHeli extends Vehicle {
     sayAir(sys.ctx, 'airInbound', this.speaker, { insert: true });
   }
 
+  /** Overtime guests draw the live ropes on their existing transport copy. */
+  get ropeWire(): readonly [extension: number, floor: number] {
+    return [Math.round(this.ropeExtend * 100), Math.round(this.lz.y * 100)];
+  }
+
   get phase(): TransportPhase {
     return this._phase;
   }

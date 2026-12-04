@@ -23,7 +23,7 @@ import './commander.css';
 import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
 import { readingSeconds, Script, spoken, TYPE_RATE, type BoxSpeaker, type Page } from './pick';
 import { Portrait } from './portrait';
-import { TheatreDesk } from './theatre';
+import { TheatreDesk, type TheatreBreak } from './theatre';
 import { Voice } from './voice';
 
 /** Seconds a line over the open channel stays up. */
@@ -154,6 +154,7 @@ export class CommanderHud {
     this.skipKey = new Label(key);
     this.stamp = new Label(stamp);
     this.desk = new TheatreDesk(ctx.events);
+    this.desk.follower = () => !!ctx.coop?.world && !ctx.coop.hosting;
     const chipRow = div('cmd-chips');
     for (const [flag, label] of CHIPS) {
       const chip = div(`cmd-chip ${flag}`, label);
@@ -252,9 +253,14 @@ export class CommanderHud {
     this.open(MISSION_ID ? [words] : offer ? [words, receipt, ...handoverPages()] : [words, receipt]);
   }
 
-  /** Pages with nothing waiting on them: the Overtime answers and its end. */
-  say(pages: Page[]): void {
-    this.afterLast = null;
+  /** Co-op guest: what the host's Theatre Command desk drew at a break (net/team.ts `ottheatre`). */
+  theatre(b: TheatreBreak): void {
+    this.desk.play(b);
+  }
+
+  /** Overtime pages outside the round briefing. */
+  say(pages: Page[], afterLast: (() => void) | null = null): void {
+    this.afterLast = afterLast;
     this.open(pages);
     // Not a briefing: reading past these must not cut the 60 s break short (`commander:skipped`).
     this.aside = true;
