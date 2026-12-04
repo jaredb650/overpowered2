@@ -36,6 +36,7 @@ import type { CrowdPlayer, JamState, Note } from '../outpost/crowd';
 import type { Soldier } from '../outpost/soldier';
 import { soldierOf } from '../outpost/soldier';
 import type { Door } from '../outpost/squad';
+import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
 import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type Phase, type TrickId } from './adaptations';
 import { Barricades } from './barricades';
 import { Books } from './books';
@@ -59,8 +60,8 @@ import { unitOf, Units } from './units';
 const WATCH_EVERY = 0.25;
 /** Seconds the box may hold the next wave for, at the most. */
 const BRIEFING_SECONDS = 14;
-/** Long enough for his last words and the Council's receipt, and never reached. */
-const RUN_OVER = 60;
+/** After his death: long enough for his last words, the receipt and the Overtime handover, and the break an accepted Overtime starts with. */
+const RUN_OVER = ACCEPT_BREAK_SECONDS;
 /** Skipped, this is what is left of the break. */
 const AFTER_SKIP = 3;
 /** Men over the wave's strength a Commander may field. Past this, ordinary squads stay home. */
@@ -319,8 +320,9 @@ export class Commander {
    */
   intermission(wave: number, base: number, inFight = false): number {
     if (this.disabled) return base;
-    // Nothing comes after the last wave. The box is already saying goodbye.
-    if (this.person.dead) return RUN_OVER;
+    // Nothing of his comes after the last wave. The box is saying goodbye, then offering Overtime (ui/commander/overtime.ts), and
+    // the break it runs in is the 60 s an accepted Overtime starts with. Overtime's own breaks are the ordinary ones.
+    if (this.person.dead) return wave <= FINAL_WAVE ? RUN_OVER : base;
     // Co-op: every player's round is closed, and a player who has left takes their habits along.
     const crowd = this.o.crowd?.players();
     if (crowd) this.books.keep(new Set(crowd.map(p => p.id)));

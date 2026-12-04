@@ -15,11 +15,12 @@ import type { Ctx } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { TONE_OF, type Tone } from '../../enemies/commander/adaptations';
 import type { Briefing, StatusFlag } from '../../enemies/commander/events';
-import { FINAL_COUNCIL, FIRST, isDefenseLine, LAST_WORDS, lineById, PLAYER_DOWN, type Speaker } from '../../enemies/commander/lines';
+import { FINAL_COUNCIL, FIRST, isDefenseLine, LAST_WORDS, lineById, PLAYER_DOWN } from '../../enemies/commander/lines';
 import { Flag, Label, div, h, span } from '../dom';
 import type { Settings } from '../settings';
 import './commander.css';
-import { readingSeconds, Script, spoken, TYPE_RATE, type Page } from './pick';
+import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
+import { readingSeconds, Script, spoken, TYPE_RATE, type BoxSpeaker, type Page } from './pick';
 import { Portrait } from './portrait';
 import { Voice } from './voice';
 
@@ -31,8 +32,9 @@ const FIRST_WORDS_AT = 3.5;
 const RADIO_SETTLE = 0.5;
 
 const BOSS_NAME = 'The Commander';
-const NAMES: Record<Speaker, string> = {
+const NAMES: Record<BoxSpeaker, string> = {
   commander: 'The Commander',
+  theatre: THEATRE.name,
   council: 'The Council',
   intercept: 'Intercepted transmission',
   radio: 'Radio',
@@ -52,8 +54,9 @@ const NAMES: Record<Speaker, string> = {
   angel: 'SERAPHIM',
   clone_haywire: 'Unit #7712-Δ',
 };
-const TAGS: Record<Speaker, string> = {
+const TAGS: Record<BoxSpeaker, string> = {
   commander: 'Outpost command / open channel',
+  theatre: THEATRE.tag,
   council: 'Office of Societal Compliance',
   intercept: 'Outpost command to all units',
   radio: '',
@@ -110,8 +113,16 @@ export class CommanderHud {
   private settle = 0;
   private firstIn = -1;
   private afterLast: (() => void) | null = null;
+  /** The pages up are `say`'s, not a briefing. */
+  private aside = false;
   /** Called when the last page of the last box has been read. */
   onFulfilled: (() => void) | null = null;
+  /** Called in place of `onFulfilled` when the handover has been read and Overtime is to be offered (overtime.ts). */
+  onOffer: (() => void) | null = null;
+  /** Overtime has been accepted (or a dev jump started in it): a death is its end, not the Commander's to gloat over. */
+  private overtime = false;
+  private readonly rate: Label;
+  private readonly rateChip: Flag;
 
   constructor(private readonly ctx: Ctx, settings: Settings) {
     this.voice = new Voice(ctx, settings);
@@ -137,6 +148,11 @@ export class CommanderHud {
       chipRow.append(chip);
       this.chips.set(flag, new Flag(chip, 'on'));
     }
+    // Time and a half, then double time, for as long as Overtime runs (section 2.8).
+    const rate = div('cmd-chip overtime');
+    chipRow.append(rate);
+    this.rate = new Label(rate);
+    this.rateChip = new Flag(rate, 'on');
     this.el = div('cmd', this.box, chipRow);
     const { events } = ctx;
     events.on('commander:briefing', b => this.onBriefing(b));
@@ -145,9 +161,21 @@ export class CommanderHud {
     events.on('commander:fulfilled', () => this.onFulfil());
     events.on('commander:quiet', () => this.close());
     events.on('commander:person', e => { this.person = e.arrived; });
-    // A mission has its own words for a death, said as the player comes back.
+    // A mission has its own words for a death, said as the player comes back. In Overtime the Council and Theatre say it.
     events.on('player:died', () => {
-      if (!MISSION_ID) this.onBark(PLAYER_DOWN[0]!.id);
+      if (!MISSION_ID && !this.overtime) this.onBark(PLAYER_DOWN[0]!.id);
+    });
+    events.on('overtime:choice', e => {
+      if (e.accepted) this.overtime = true;
+      this.say(e.accepted ? acceptedPages() : clockedOutPages());
+    });
+    events.on('overtime:entered', () => { this.overtime = true; });
+    events.on('overtime:ended', e => { if (e.how === 'died') this.say(diedPages()); });
+    events.on('wave:start', e => {
+      const on = isOvertimeRound(ACTIVE.def.id, e.wave);
+      if (on) this.overtime = true;
+      this.rate.set(overtimeRate(ACTIVE.def.id, e.wave) >= 2 ? 'DOUBLE TIME ×2' : 'OVERTIME ×1.5');
+      this.rateChip.set(on);
     });
   }
 
@@ -168,7 +196,9 @@ export class CommanderHud {
     this.firstIn = MISSION_ID ? -1 : FIRST_WORDS_AT;
     this.afterLast = null;
     this.person = false;
+    this.overtime = false;
     for (const flag of this.chips.values()) flag.set(false);
+    this.rateChip.set(false);
     const label = this.ctx.input.labelFor?.('interact');
     this.skipKey.set(typeof label === 'string' ? label : 'E');
   }
@@ -193,17 +223,31 @@ export class CommanderHud {
     this.show(0);
   }
 
-  /** The Commander is dead. His last words, the Council's receipt, and the run is over. A mission reads out a receipt of its own. */
+  /**
+   * The Commander is dead. His last words, the Council's receipt, and the run is over. A mission reads out a receipt of its own.
+   * In Endless Humans, alone, Theatre Command then takes over and the Council's form offers Overtime (overtime.ts).
+   */
   private onFulfil(): void {
     const tone = TONE_OF.lastStand;
     const last = LAST_WORDS[Math.floor(Math.random() * LAST_WORDS.length)]!;
     const words: Page = { speaker: 'commander', tone, parts: [spoken(last, {}, null)] };
-    this.afterLast = () => this.onFulfilled?.();
-    this.open(MISSION_ID ? [words] : [words, { speaker: 'council', tone, parts: FINAL_COUNCIL.map(l => spoken(l, {}, null)) }]);
+    const offer = this.onOffer !== null && offersOvertime(ACTIVE.def.id, MISSION_ID, !!this.ctx.coop?.world);
+    this.afterLast = offer ? () => this.onOffer?.() : () => this.onFulfilled?.();
+    const receipt: Page = { speaker: 'council', tone, parts: FINAL_COUNCIL.map(l => spoken(l, {}, null)) };
+    this.open(MISSION_ID ? [words] : offer ? [words, receipt, ...handoverPages()] : [words, receipt]);
+  }
+
+  /** Pages with nothing waiting on them: the Overtime answers and its end. */
+  say(pages: Page[]): void {
+    this.afterLast = null;
+    this.open(pages);
+    // Not a briefing: reading past these must not cut the 60 s break short (`commander:skipped`).
+    this.aside = true;
   }
 
   private open(pages: Page[]): void {
     this.bark = false;
+    this.aside = false;
     this.pages = pages;
     if (pages.length === 0) return;
     this.show(0);
@@ -225,7 +269,8 @@ export class CommanderHud {
     this.box.className = `cmd-box on ${page.speaker} ${page.tone}${this.bark ? ' bark' : ''}`;
     this.name.set(NAMES[page.speaker]);
     this.tag.set(TAGS[page.speaker]);
-    this.face.set(page.speaker, page.tone);
+    // Theatre Command has no face yet (the look piece draws one): the plain signal stands in.
+    this.face.set(page.speaker === 'theatre' ? 'radio' : page.speaker, page.tone);
     this.voice.say(page.parts.map(p => p.clip));
     this.pips.replaceChildren(...this.pages.map((_, i) => div(i <= index ? 'cmd-pip on' : 'cmd-pip')));
   }
@@ -245,6 +290,7 @@ export class CommanderHud {
     this.pages = [];
     this.bark = false;
     this.held = false;
+    this.aside = false;
     this.voice.stop();
     // Read to the end or cut short. A mission waits on this to keep its own lines off his.
     if (box) this.ctx.events.emit('commander:done', {});
@@ -255,7 +301,7 @@ export class CommanderHud {
       this.show(this.page + 1);
       return;
     }
-    const wasBriefing = !this.bark;
+    const wasBriefing = !this.bark && !this.aside;
     this.close();
     if (skipped && wasBriefing && !this.afterLast) this.ctx.events.emit('commander:skipped', {});
     if (this.afterLast) {
