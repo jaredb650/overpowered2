@@ -403,3 +403,16 @@ Known, and not the scene's to fix:
 - The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
   the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
   from the side.
+
+## Stage D: Voices (2026-12-04)
+
+Execution victim and witness chatter wired and voiced (`src/enemies/outpost/executions/voice.ts`, `src/enemies/outpost/chatter/`, `src/enemies/outpost/comms.ts`, `public/audio/chatter/`, `tools/voice/exec-victim.py`).
+
+### What was built
+
+- **Victim lines (`execVictim`, 6 shared rows × 4 voices = 24 clips):** short panicked cut-off last words/expletives keyed by state (`execKneel` for `surrendered`/`cower`/`floor`, `execDying` for `mortal`, `execPanic` for `panic`). Generated in full with local Breeze TTS 2, checked pre-chop with `faster-whisper large-v3` (0 word errors), then chopped mid-word with a 10 ms fade-out and 0 ms tail (`0.28–0.84 s`, all `<= 1.0 s`).
+- **Witness lines (`execWitness`, 6 shared rows × 4 voices + 4 personality rows = 28 clips):** 2–5 word gut reactions (`0.96–2.15 s`, all `<= 2.5 s`, 0 post-encode STT word errors). One witness within 14 m speaks 0.4–1.2 s after a non-surrendered execution, at most once every 20 s (`EXEC_WITNESS_GAP`), replacing `manDown`/`deathSeen`. Surrendered executions keep the existing `prisonerSeen` conversation and do not fire `execWitness`.
+- **Fallback death flags (`chatter/kit.ts`):** `execute_grenade` -> `kicked`, `execute_arm` -> `blunt`.
+- **Kill cut (`comms.ts`, `executions/voice.ts`):** `cut()` silences the victim on the kill frame; `Comms.cut()` emits `comms:cut` for `execVictim` throughout `now < talk.until` even after short text finished typing, so `Hud.voices.cut()` stops audio within one frame.
+- **In-game proof (`tools/clip.mjs`):** `/?sandbox=executions&exec=pistol&state=kneel` recorded at 60 fps (`tools/out/review/executions-d-voice/victim-cut.mp4`): `comms:line` (`execVictim`, `"No, don't—"`, `ch.garrison.execVictim.kneel.2.t3`) fired +32 ms after `play()`; `comms:cut` fired at the exact same millisecond (`0 ms`, same frame) as `execution:kill`.
+- **Follow-up outside Stage D allowed files:** `NEED: src/enemies/outpost/events.ts` — add `'execVictim' | 'execWitness'` to `CommsKind` (currently exported as `CommsKind` constants from `chatter/lines.ts`).

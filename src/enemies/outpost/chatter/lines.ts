@@ -13,6 +13,10 @@ import type { CommsKind } from '../events';
 import type { ChatterRule } from './rules';
 import data from './lines.json';
 
+/** Execution comms concepts (stage D; typed against CommsKind while events.ts stays untouched). */
+export const EXEC_VICTIM = 'execVictim' as CommsKind;
+export const EXEC_WITNESS = 'execWitness' as CommsKind;
+
 export const RULES: readonly ChatterRule[] = data as unknown as ChatterRule[];
 
 /**
