@@ -58,7 +58,9 @@ export const SPRIG = {
     climb: { pitch: 0.0045, yaw: 0.003 },
     rumble: { perShot: 0.12, decay: 3, shake: 1.2, kick: 0.5, fov: 0.6 },
     muzzle: 'sprigAuto',
-    sound: { volume: 0.8, pitchJitter: 0.06 },
+    // The owner's shot cut to its first 0.18 s (sprig_shot_auto): four voices at 20 a second never pile four bodies up. As heard,
+    // 33 rounds sit within 1 dB of the Tacker held down with the limiter nearly idle (docs/notes/audio.md).
+    sound: { volume: 0.8, pitchJitter: 0.06, id: 'sprig_shot_auto' },
     labels: { auto: 'AUTO: UNAUTHORISED', semi: 'SEMI: AS ISSUED' },
   },
   /** The compensator's share of each round's growth of the cone (15 rounds to full instead of 12); the cap does not move. */

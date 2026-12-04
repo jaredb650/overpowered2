@@ -57,11 +57,9 @@ sprig: {
   interval: 0.1, damage: 34, canSever: false, force: 6, headshotMult: 3,
   falloff: { from: 28, to: 60, floor: 0.5 },
   muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
-  sounds: [{ id: 'pistol_shot', pitch: 1.07, pitchJitter: 0.03 }],
-  reloadFoley: [[0.03, 'ultramag_mag_release'], [0.07, 'ultramag_mag_out'], [0.40, 'ultramag_mag_insert'],
-                [0.50, 'ultramag_mag_in'], [0.80, 'ultramag_slide_drop']],
-  tacticalReload: { scale: 0.78, foley: [[0.035, 'ultramag_mag_release'], [0.08, 'ultramag_mag_out'],
-                [0.50, 'ultramag_mag_insert'], [0.63, 'ultramag_mag_in']] },
+  sounds: [{ id: 'sprig_shot', pitchJitter: 0.03 }],                   // the owner's recordings: 2.6
+  reloadFoley: [[0.017, 'sprig_mag_out'], [0.3635, 'sprig_mag_in'], [0.3826, 'sprig_mag_insert'], [0.667, 'sprig_slide_rack']],
+  tacticalReload: { scale: 0.78, foley: [[0.0183, 'sprig_mag_out'], [0.455, 'sprig_mag_in'], [0.4777, 'sprig_mag_insert']] },
   recoil: 1, kick: 0.007, shake: 0.007, fovPunch: 0.35,
   ads: { zoom: 0.34, time: 0.14 },
 },
@@ -72,7 +70,7 @@ sprig: {
   with the sear fitted is exactly the gun as issued, and a compensator's `adjust` reaches both modes by itself.
 - `WeaponDef` gets one new optional field, `sear?: SearSpec` (type exported from `sprig.ts`). Only `sprigSear` sets it.
 - No `climb`, no `rumble` on the row: semi has neither.
-- Sounds are existing catalog ids only (2.6). No catalog change, so no audio report re-render.
+- Sounds: the owner's own recordings, new catalog ids (2.6; owner's override of 2026-12-04, after this plan was written).
 
 ### 2.2 The Auto Sear (`sprigSear`, slot `trigger`)
 
@@ -86,7 +84,7 @@ export const SPRIG = {
     feel: { recoil: 1.6, kick: 1.8, shake: 2.4, fovPunch: 1.5 },        // times the row's, in full auto only
     climb: { pitch: 0.0045, yaw: 0.003 },                                // real climb, full auto only
     rumble: { perShot: 0.12, decay: 3, shake: 1.2, kick: 0.5, fov: 0.6 },// full auto only (rumble.ts)
-    muzzle: 'sprigAuto', sound: { volume: 0.8, pitchJitter: 0.06 },
+    muzzle: 'sprigAuto', sound: { volume: 0.8, pitchJitter: 0.06, id: 'sprig_shot_auto' },
     labels: { auto: 'AUTO: UNAUTHORISED', semi: 'SEMI: AS ISSUED' },
   },
 } as const;
@@ -182,19 +180,45 @@ there. Export the sizing as a pure function `searRingPx(cone, fovDeg, halfH)` an
   it: `window.__vm.fakeWeapons.searLevel = 0.8`.
 - The viewmodel's wander is for show. Rounds leave the eye inside the cone whatever the hands do.
 
-### 2.6 Sounds: existing ids, and twenty a second without mush
+### 2.6 Sounds: the owner's recordings (owner's override, 2026-12-04; built, `SOUNDS` commit)
 
-- Semi: `pistol_shot` at pitch 1.07 (a shade tighter than the Rivet's), jitter 0.03.
-- Full auto: the same sample at volume 0.8 (about 2 dB down: "a gun that fires fast sits a little under one that fires
-  once", `catalog.ts`) and **pitch jitter 0.06**, so twenty overlapping copies a second are never the same copy twice and
-  do not comb. Akimbo doubles the rate: no further change.
-- Check it as heard, with the Mattock notes' method (`tools/scripts/mattock-audio-peak.mjs`, through the real mixer): the
-  33-round dump's peak within 1 dB of the Tacker held down, and no pumping from the limiter. **Fallback if it combs or
-  clips:** full auto plays `tacker_shot` at pitch 0.9 instead (a sample already levelled for 1,250 a minute). Say which was
-  used.
-- Suppressor: `rivet_suppressed_shot` (the Autoraffica's sample, made for 1,200 a minute).
-- Reload: the Ultramag's five recordings (release, out, insert, in, slide drop) at the fractions in the row. Selector:
-  `fire_select`. Draw: `weapon_draw`. Dry: `weapon_dry`.
+The owner's five recordings replace every borrowed sound. Processing, levels and the as-heard check: `docs/notes/audio.md`, "The
+SPRIG's sounds". New ids, all in `public/audio/sfx/guns/`, mono 160 kbit/s:
+
+| Id | What | Level (mix) |
+|---|---|---|
+| `sprig_shot` | the shot, 1.10 s | 0.2 (`gun`) |
+| `sprig_shot_auto` | the same recording cut to its first 0.18 s: **full auto plays this** (`sear.sound.id`), at volume 0.8, pitch jitter 0.06 | 0.15 (`gun`) |
+| `sprig_suppressed_shot` | through the suppressor, both modes | 0.14 (`gun`) |
+| `sprig_mag_out` | release click and the magazine leaving | 0.125 (`foley`) |
+| `sprig_mag_insert` | the click as the magazine meets the well | same gain as `sprig_mag_in` |
+| `sprig_mag_in` | the slide in and the seat | 0.125 (`foley`) |
+| `sprig_slide_rack` | the left hand racking the slide | 0.13 (`foley`) |
+
+- **Full auto, as heard** (through the real mixer, `tools/scripts/sprig-audio-stream.mjs`): 33 rounds at 0.05 s read -9.9 dB over the
+  loudest 400 ms against the Tacker held down at -10.4, the limiter taking 0.4 dB on average (the Tacker 4.5). The whole 1.1 s shot
+  drove the limiter 1.3 dB harder at the same heard level (four 200 ms bodies at once), so full auto ships the short cut.
+- Selector: `fire_select`. Draw: `weapon_draw`. Dry: `weapon_dry`. No release-button sound of its own: the mag-out starts with it.
+
+**Where each sound's own moment is, measured in the shipped file (ms from its start), and the reload fractions (B times the clip
+from these):**
+
+| Moment on the clip | Fraction of 1.15 s (from empty) | Fraction of 0.897 s (tactical) | In its file | Cue |
+|---|---|---|---|---|
+| thumb presses the release | **0.03** | **0.035** | `sprig_mag_out` click at 15 ms | 0.017 / 0.0183 |
+| magazine drops clear | 0.07 to 0.22 | 0.08 on | `sprig_mag_out` leaving 81 ms, loudest scrape 172 ms (0.165 / 0.21) | |
+| new magazine meets the well | **0.40** | **0.50** | `sprig_mag_insert` click at 20 ms | 0.3826 / 0.4777 |
+| magazine seats (the thud) | **0.50** | **0.63** | `sprig_mag_in` seat at 157 ms | 0.3635 / 0.455 |
+| left hand closes on the serrations | **0.69** | | `sprig_slide_rack` grab at 27 ms | 0.667 |
+| pull starts | **0.74** | | `sprig_slide_rack` 84 ms | |
+| slide at the rear stop | **0.764** | | 111 ms | |
+| let go | **0.765** | | 113 ms | |
+| slide running forward | 0.776 to 0.80 | | 127 to 154 ms | |
+| **slide slams home** | **0.80** (loudest 0.813) | | 154 ms (loudest 168 ms) | |
+
+The recording's pull-to-slam is 70 ms and the clip's 0.74 to 0.80 is 69 ms: both land with no change to section 6's moments, except
+that **the slide is home at 0.80, not running home from 0.80**: section 6 below is changed to match (the run home is 0.776 to 0.80;
+0.80 to 0.86 is the nod and the barrel levelling). The test is `src/weapons/sprigReload.test.ts`.
 
 ## 3. Mods (thirteen) and shop rows
 
@@ -205,11 +229,11 @@ variant, which is `alsoOn.office` of the same contract) gets `min(9, ceil(wave /
 |---|---|---|---|---|---|
 | **SPRIG** (the gun) | `sprig` | | | 700 | 3 / 2 |
 | Extended magazine | `sprigMag` | mag | 33 rounds; reload 1.15 to 1.25 s | 400 | 3 / 2 |
-| Suppressor | `sprigCan` | muzzle | `muzzle: 'suppressed'`, `rivet_suppressed_shot` | 550 | 3 / 2 |
+| Suppressor | `sprigCan` | muzzle | `muzzle: 'suppressed'`, `sprig_suppressed_shot` | 550 | 3 / 2 |
 | Compensator | `sprigComp` | muzzle | kick x0.65; with the sear: climb x0.65, cone `perShot` x0.8 (`adjust`) | 500 | 4 / 2 |
 | Reflex sight | `sprigDot` | none | the dot is the sight (`patch: {}`, the Rivet's pattern; stays on with akimbo for the look) | 400 | 3 / 2 |
 | Laser module | `sprigLam` | none | beam; sights up 30% sooner (`adjust`, the Tacker's). No rate change | 450 | 4 / 2 |
-| AP / HP / +P rounds | `sprigAp` `sprigHp` `sprigPlusP` | ammo | `rounds('sprig', ...)`; add `'sprig'` to `AMMO_GUNS` | 300 / 300 / 250 | 4 / 2, 3 / 2, 3 / 2 |
+| AP / HP / +P rounds | `sprigAp` `sprigHp` `sprigPlusP` | ammo | `rounds('sprig', ...)`; add `'sprig'` to `AMMO_GUNS` | 300 / 300 / 250 | 4 / 2, 3 / 2, 0 / 0 (every +P row is wave 0: `plusP.test.ts`) |
 | Weapon light | `sprigLight` | none | add to `LIGHT_GUNS` | 150 | 0 |
 | Akimbo | `sprigAkimbo` | sight | add to `AKIMBO_GUNS`: 34 (66) rounds, twice the rate, twice the reload | 1200 | 7 / 4 |
 | Riot shield | `sprigShield` | sight | add to `SHIELD_GUNS` | 1200 | 6 / 3 |
@@ -281,7 +305,7 @@ Host-authoritative, as everywhere. **Nothing new goes on the wire.**
   `{ id: 'sprig', weapon: 'sprig', fire: { pump: 150, ms: 1200 }, settle: 700, shotAt: 150, expect: gun() }`,
   `{ id: 'sprig-sear', weapon: 'sprig', mods: ['sprigSear'], fire: { hold: 650 }, settle: 700, shotAt: 350, expect: gun({
   more(s, w, ok) { /* the watcher drew as many rays as the shooter fired, with cones over 0, and its flashes are
-  sprigAuto */ } }) }`, and `sprig-sear-can` (`sounds: ['rivet_suppressed_shot']`). Look at each screenshot pair: the
+  sprigAuto */ } }) }`, and `sprig-sear-can` (`sounds: ['sprig_suppressed_shot']`). Look at each screenshot pair: the
   watcher's tracers must fan, not run down one line. Then `node tools/scripts/coop-all.mjs --port 5301`.
 - **PvP.** A semi pistol only: `sprig: gun({ damage: 24, rpm: 600, headshotMult: 2.5, ...fall(28, 60, 0.5), magSize: 17,
   reserveAmmo: 68 })` in `src/pvp/balance.ts`; add to `PvpPistolId`, `PVP_PISTOLS`, the loadout screen's line ("Service
@@ -440,8 +464,9 @@ shoves and slides only. The Rivet's reload rolls the gun over; do not copy that.
   0.07 to 0.22 the magazine drops clear and falls out of view; 0.22 to 0.40 the left hand brings a full one up from below
   (rounds visible at its lips); 0.40 to 0.50 it slides in and seats with a small upward thud of the whole gun at 0.50; 0.56
   to 0.74 the left hand goes over the top of the slide to `slideRackHold`, pinches the serrations; 0.74 to 0.80 pulls the
-  slide the last 5 mm back and lets go; **0.80 to 0.86 the slide runs home** (sound at 0.80), barrel levels, the gun nods
-  down 0.03 rad; by 1.0 both hands are back in the firing grip.
+  slide the last 5 mm back to the stop (at it by 0.764) and lets go at 0.765; **the slide runs home 0.776 to 0.80 and slams home
+  at 0.80** (the sound's slam lands there, loudest 0.813: section 2.6), then 0.80 to 0.86 the barrel levels and the gun nods down
+  0.03 rad; by 1.0 both hands are back in the firing grip. (The left hand closes on the serrations at 0.69: the recording's grab.)
 - *Reload with a round in* (0.9 s): the magazine swap only, stretched: release 0.035, out 0.08, in 0.50, seated 0.63, hands
   home by 0.95. The slide does not move.
 - *Draw* (0.14 s): up from low right and punched out straight, muzzle last, a small settle. No twirl.
@@ -513,8 +538,8 @@ node tools/sheet.mjs --port 5302 --url "/?sandbox=viewmodels&engine=1&weapon=spr
 7. Slide strip: at least 90% of travel by 12 ms, closed by 42 ms. Locked back on empty with the barrel showing.
 8. Burst video: the slide visibly moves on every round; the gun and hands thrash; **no roll**; reads worse-behaved than the
    Tacker.
-9. Both reloads: steps in order, magazine seen leaving and arriving, slide released by the left hand, no roll, sounds'
-   fractions matched (magazine seats at 0.50, slide home from 0.80).
+9. Both reloads: steps in order, magazine seen leaving and arriving, slide racked by the left hand (no slide release), no roll,
+   sounds' fractions matched (section 2.6: magazine seats at 0.50, slide slams home at 0.80).
 10. The sear's block is obvious from behind and in the studio. The 33-round magazine stands well out of the grip.
 11. Every mod's part shows when fitted, in first person and in the studio; suppressor and compensator move the flash.
 12. The studio shows the whole gun unclipped. Triangle and draw caps met. The icon is this gun's silhouette.
@@ -607,7 +632,7 @@ Running notes as you go in `tools/out/sprig/PROGRESS.md`. The stuck rule is the 
 - Put a logo, a maker's name, a model number, a proof mark or any text on the model. No glow lines on it.
 - Put the real pistol's name in any text a player reads (shop, HUD, loadout) or in an id. Code comments and this file may
   say what it copies.
-- Add audio files or catalog ids. No voice generation.
+- Add audio beyond the owner's seven SPRIG files of 2.6. No voice generation.
 - Reorder `pack.ts`, `pvpWire.ts` or any wire table: append only. Add nothing to the `FireNote`.
 - Use `performance.now()`, `setTimeout` or `Math.random` inside the clip; gameplay clocks are `ctx.time` (`playerDt` for the
   gun). Allocate nothing per shot (no array literals, closures or `new` in `shootGun`, the bloom update or the clip).
@@ -631,8 +656,8 @@ Running notes as you go in `tools/out/sprig/PROGRESS.md`. The stuck rule is the 
   full size. If the owner finds it too much, akimbo's bloom gets `max` 0.075; no other change.
 - *The reference pack may be thin or late.* Section 6's numbers are enough to block the gun; B's second pass is where the
   photos correct it. Slide travel and the 33-round magazine's length are from memory: B checks both and reports.
-- *Reusing the Ultramag's reload recordings.* If the owner hears the Ultramag in it, swap to `reload_mag_out`,
-  `reload_mag_in`, `reload_bolt` at the same fractions: one line in the row.
+- *The owner's shot is dense* (200 ms of body). Levelled as heard, not on the meter alone (2.6); if it still reads too loud or too
+  quiet in play, move `sprig_shot`'s level in `catalog.ts`, nothing else.
 
 ## 9. Build order
 

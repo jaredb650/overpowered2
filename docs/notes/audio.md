@@ -436,6 +436,56 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 `reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
 `src/weapons/tackerReload.test.ts`.
 
+**The SPRIG's sounds** (2026-12-04, the owner's `glockShot.mp3`, `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and
+`glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md). All 44.1 kHz stereo 320 kbit/s MP3s (left
+and right 0.96 to 0.99 alike), silent for their first 49 to 67 ms. Each averaged to mono, the lead-in cut to 1 ms before the first
+sound, peaks to -1.2 dBFS, a cosine fade at the end, 160 kbit/s mono in `sfx/guns/`:
+- `sprig_shot`: 1.10 s (the recording's 1.54 s cut where its tail is 50 dB down), a 150 ms fade, +3.9 dB. Unlike our other shots
+  it is dense: about 200 ms of body within 3 to 6 dB of its peak (the Tacker's falls 10 dB in 10 ms). Meter 0.3722.
+- `sprig_shot_auto`: the same recording at the same gain, cut to its first 0.18 s (the body, faded from 120 ms). Full auto with the
+  Auto Sear plays it (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3722.
+- `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
+- `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
+  (81 ms) and its loudest scrape (172 ms). Meter 0.1065.
+- `sprig_mag_insert` and `sprig_mag_in`: the mag-in recording is a click, 22 ms of digital silence, then the slide in and the seat;
+  cut in two at the gap at one gain (+23.0 dB): `sprig_mag_insert` the click (0.041 s, loudest 20 ms in: the magazine meeting the
+  well), `sprig_mag_in` the slide and the seat (0.173 s from 114 ms of the file, a 1 ms fade-in; the seat 157 ms in, where the
+  recording ends, so only a 4 ms fade). Meters 0.1342 and 0.1644.
+- `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
+  rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
+
+Levels. First on the meter at the places of what they replace: the shot at the Rivet's 0.27, the can at the pistol cans' 0.19, the
+reload at the Ultramag foley's 0.125 (the rack at its slide drop's 0.13). Then as heard, through the real mixer
+(`tools/scripts/sprig-audio-stream.mjs`, the loudest 400 ms and 46 ms out of the limiter, and what the limiter took): at 0.27 one
+SPRIG shot was as loud as an Ultramag shot and full auto 2.6 dB over the Tacker held down, because of the dense body: the
+loudest-50 ms meter undercounts a sound that stays loud for 200 ms. So the shot went down to 0.2 (one shot -13.2 dB heard over
+400 ms against the Ultramag's -11.0), the can to 0.14 (one round -16.1 against the Rivet can's -15.8), full auto's cut to 0.15
+(times the sear's 0.8). As heard (dB, loudest 400 ms / the limiter's mean reduction while it ran):
+
+| Stream | Heard | Limiter |
+|---|---|---|
+| Tacker held, 30 at 0.048 s | -10.4 | -4.5 |
+| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -9.9 | -0.4 |
+| the same with the whole shot (`sprig_shot`), at 0.27 | -8.1 | -5.6 |
+| akimbo with the sear, 66 at 0.025 s | -9.3 | -1.9 |
+| Tacker with its can held | -10.6 | -2.4 |
+| SPRIG with the sear and the can, 33 | -9.3 | -0.7 |
+| SPRIG semi, 17 pulled at 0.1 s | -8.3 | -2.1 |
+
+The whole 1.1 s shot at 20 a second keeps four bodies sounding at once (the `gun` mix's four voices, oldest out) and drove the
+limiter a dead 1 to 1.3 dB harder than the Tacker; the 0.18 s cut does not, and sounds the same level, so **full auto ships
+`sprig_shot_auto`** (no borrowed sample). The 46 ms level swings 0.7 to 1.0 dB in the steady part (the Tacker's 0.24 to 0.5): the
+0.06 pitch jitter, which keeps twenty copies a second from combing. The suppressed stream stays 1.3 dB over the Tacker's can: left so.
+The reload as heard sits where the Ultramag's did (loudest 46 ms: mag out -20.2 against -18.7, the rack -18.4 against the slide
+drop's -18.3, the seat -18.3 against -18.8).
+
+Cues on the reload (`WEAPONS.sprig.reloadFoley`, fractions of 1.15 s, each placing its own moment on the clip's): `sprig_mag_out`
+0.017 (the release click on the thumb's press at 0.03), `sprig_mag_in` 0.3635 (the seat at 0.50), `sprig_mag_insert` 0.3826 (the click
+as the magazine meets the well at 0.40), `sprig_slide_rack` 0.667 (the pull at 0.74, the slam home at 0.80). The rack's pull to slam is
+70 ms in the recording and 69 ms on the clip, so both land. Tactical (`tacticalReload`, 0.78 of the time): out 0.0183 (release
+0.035), in 0.455 (seat 0.63), insert 0.4777 (meets the well 0.50), no rack. No release-button sound of its own: the mag-out
+recording starts with the click. Test: `src/weapons/sprigReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's

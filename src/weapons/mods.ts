@@ -472,7 +472,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   sprigCan: {
     id: 'sprigCan', weapon: 'sprig', name: 'Suppressor', slot: 'muzzle',
-    patch: { muzzle: 'suppressed', sounds: [{ id: 'rivet_suppressed_shot' }] },
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'sprig_suppressed_shot', pitchJitter: 0.03 }] },
   },
   sprigComp: {
     id: 'sprigComp', weapon: 'sprig', name: 'Compensator', slot: 'muzzle', patch: {},

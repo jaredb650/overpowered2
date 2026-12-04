@@ -875,12 +875,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.1, damage: 34, canSever: false, force: 6, headshotMult: 3,
     falloff: { from: 28, to: 60, floor: 0.5 },
     muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
-    sounds: [{ id: 'pistol_shot', pitch: 1.07, pitchJitter: 0.03 }],
-    reloadFoley: [[0.03, 'ultramag_mag_release'], [0.07, 'ultramag_mag_out'], [0.40, 'ultramag_mag_insert'],
-      [0.50, 'ultramag_mag_in'], [0.80, 'ultramag_slide_drop']],
+    sounds: [{ id: 'sprig_shot', pitchJitter: 0.03 }],
+    // The owner's recordings (audio/catalog.ts), each cued so its own moment lands on the clip's (docs/proposals/sprig.md 2.6):
+    // the mag-out's release click (15 ms in) on the thumb's press at 0.03; the insert's click (20 ms in) as the magazine meets
+    // the well at 0.40; the mag-in's seat (157 ms in) at 0.50; the rack's pull (84 ms in) at 0.74 and its slam home (154 ms in)
+    // at 0.80. Tactical (0.78 of the time): release 0.035, meets the well 0.50, seats 0.63, no rack.
+    reloadFoley: [[0.017, 'sprig_mag_out'], [0.3635, 'sprig_mag_in'], [0.3826, 'sprig_mag_insert'], [0.667, 'sprig_slide_rack']],
     tacticalReload: {
       scale: 0.78,
-      foley: [[0.035, 'ultramag_mag_release'], [0.08, 'ultramag_mag_out'], [0.50, 'ultramag_mag_insert'], [0.63, 'ultramag_mag_in']],
+      foley: [[0.0183, 'sprig_mag_out'], [0.455, 'sprig_mag_in'], [0.4777, 'sprig_mag_insert']],
     },
     recoil: 1, kick: 0.007, shake: 0.007, fovPunch: 0.35,
     ads: { zoom: 0.34, time: 0.14 },
