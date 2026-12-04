@@ -1,9 +1,11 @@
 /**
  * Key 4's two guns. They share nothing on the outside any more (owner, 2026-11-14):
  *
- * - The autocannon is a shoulder-fired 20 mm-class cannon: a slab of a receiver, a clip of three big rounds standing in
- *   the top of it like a Bofors gun's, a sight off on the left flank, and a long-recoil barrel that slams back into the
- *   receiver through a coil spring and a buffer on every shot.
+ * - The autocannon is a shoulder-fired 20 mm-class cannon-rifle, 1.8 m of old heavy iron: a long riveted slab of a receiver
+ *   running straight back into a flat skeleton stock, a clip of three big rounds standing in the top of it like a Bofors
+ *   gun's, a telescopic sight on a bracket off the left flank, a stepped and banded barrel jacket, and a fat long-recoil
+ *   barrel under a flat slotted box of a brake that slams back into the jacket through a coil spring and a buffer on
+ *   every shot.
  * - The Sabot is a slim anti-armour sniper rifle: a narrow receiver, a long fluted barrel out of a free-float handguard,
  *   a long scope, and its fin-stabilised darts stacked in an open side magazine on the left.
  *
@@ -14,8 +16,8 @@ import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, slot, slotRow, type V2 } from '../kit/shapes';
-import { coil, hexX, knurl, rail, rivet, screwX } from '../kit/details';
-import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
+import { coil, hexBolt, hexX, knurl, rail, rivet, screwX, screwY } from '../kit/details';
+import { bump, hold, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { drawCount, pullTrigger } from './common';
@@ -71,10 +73,10 @@ function flakShell(m: Mesher): void {
 }
 
 /** Pistol grip, trigger guard and the housing they hang from. Both guns, so the right hand sits the same on each. */
-function lower(m: Mesher): void {
+function lower(m: Mesher, grip: Finish = F.polymerStipple): void {
   m.use(F.parkerized);
   m.side(poly([[0.11, 0.006], [0.106, -0.012, 0.006], [0.088, -0.018, 0.006], [-0.05, -0.018, 0.006], [-0.056, 0.006]], 0.003), 0.052, { bevel: 0.002 });
-  m.use(F.polymerStipple);
+  m.use(grip);
   const front = curve([[0.02, -0.016], [0.021, -0.04], [0.028, -0.062], [0.036, -0.084], [0.044, -0.116]], 4);
   const back = curve([[0.1, -0.116], [0.096, -0.082], [0.088, -0.048], [0.082, -0.016]], 4);
   m.side([...front, [0.046, -0.122], [0.098, -0.122], ...back], 0.033, { bevel: 0.0036, smooth: 50 });
@@ -109,7 +111,6 @@ const C_BORE = 0.09;
 const C_TOP = 0.168;
 const C_FRONT = -0.3;
 const C_HALF = 0.07;
-const C_NOSE = C_BORE + 0.034;
 /** The clip: rounds sit along Z, stacked upright, the bottom one half down in the well. */
 const CLIP_Z = -0.07;
 const CLIP_SCALE = 1.18;
@@ -117,32 +118,70 @@ const C_PITCH = 0.04;
 const CLIP_ROUNDS = ['r0', 'r1', 'r2'] as const;
 /** The same clip loaded with flak (the `autocannonFlak` mod's look): a set of its own, shown in the plain set's place. */
 const FLAK_ROUNDS = ['f0', 'f1', 'f2'] as const;
-/** How far the barrel runs back into the receiver on a shot, and the spring it runs back through. */
-const SLAM = 0.15;
-const SPRING = 0.16;
+/**
+ * Stations along the barrel, measured forward (-Z) from the receiver's face, which is the `barrel` part's origin: the
+ * trunnion block, the stepped jacket's mouth, the spring out of it to the barrel's collar, the yoke the barrel slides
+ * through, and the joint where the standard brake or the long barrel goes on.
+ */
+const J_TRUNNION = -0.04;
+const J_FRONT = -0.17;
+const SPRING = 0.26;
+const COLLAR = 0.03;
+const Z_YOKE = -0.49;
+const Z_SPLIT = -0.82;
+/** How far the barrel runs back on a shot: the spring is squashed to 3 cm and the brake's collar stops at the yoke. */
+const SLAM = 0.23;
+/** The barrel: 7.6 cm across at the collar, 7.2 at the joint. */
+const R_BARREL = 0.038;
+const R_JOINT = 0.036;
+/** The sight's axis off the left flank, the middle of its length, and its eyepiece. */
+const SIGHT_X = -0.124;
+const SIGHT_Y = 0.17;
+const SIGHT_Z = 0.03;
+const SIGHT_EYE = 0.195;
+
+/** The jacket's sleeves: the barrel's steel, but it is the barrel inside that takes the heat of a shot. */
+const JACKET: Finish = { ...F.barrel, heat: 0 };
+
+/** A dome rivet on a flank facing +X or -X. */
+function rivetX(m: Mesher, x: number, y: number, z: number, sign: 1 | -1, r = 0.0034, finish: Finish = F.steelDark): void {
+  m.at([x, y, z], [0, (sign * Math.PI) / 2, 0], () => rivet(m, r, finish));
+}
 
 function cannonReceiver(m: Mesher): void {
+  // A long slab-sided box, square at the nose so the trunnion block seats on its whole face.
   m.use(F.parkerized);
-  // The nose steps down ahead of the clip so the eye sees the spring and the barrel's run from the receiver face.
-  m.side(poly([[0.23, 0.0], [0.236, 0.14, 0.01], [0.205, C_TOP, 0.012], [-0.208, C_TOP, 0.008], [-0.236, C_NOSE, 0.008], [C_FRONT, C_NOSE, 0.006], [C_FRONT, 0.012, 0.008], [-0.26, -0.004, 0.008]], 0.003), C_HALF * 2, { bevel: 0.0036 });
+  m.side(poly([[0.226, -0.004], [0.232, 0.146, 0.008], [0.212, C_TOP, 0.01], [-0.288, C_TOP, 0.008], [C_FRONT, 0.156, 0.006], [C_FRONT, 0.012, 0.006], [-0.284, -0.004, 0.006]], 0.003), C_HALF * 2, { bevel: 0.0036 });
 
-  // Stepped side armour, a slab of plate a side so the flank has depth.
-  const armour = poly([[0.2, 0.02], [0.206, 0.13, 0.006], [0.182, 0.154, 0.008], [-0.2, 0.154, 0.006], [-0.226, C_NOSE - 0.01, 0.006], [-0.288, C_NOSE - 0.01, 0.006], [-0.288, 0.026, 0.006], [-0.25, 0.012, 0.006]], 0.0025);
+  // A slab of plate riveted down each flank. The right one is cut for the ejection port, the left for the charging handle's run.
+  const armour = poly([[0.205, 0.012], [0.21, 0.14, 0.006], [0.196, 0.154, 0.006], [-0.262, 0.154, 0.005], [-0.286, 0.13, 0.005], [-0.286, 0.022, 0.005], [-0.27, 0.008, 0.005]], 0.0025);
+  const vents = slotRow(-0.255, 0.108, -0.2, 0.108, 3, 0.05, 0.011, Math.PI / 2);
   m.use(F.anodized);
-  m.mirror(() => m.at([C_HALF + 0.002, 0, 0], null, () => m.side(armour, 0.005, {
-    bevel: 0.0012,
-    holes: [...slotRow(-0.25, 0.042, -0.15, 0.042, 5, 0.05, 0.01, Math.PI / 2), slot(0.17, 0.12, 0.02, 0.12, 0.006, 3)],
-  })));
+  m.at([C_HALF + 0.002, 0, 0], null, () => m.side(armour, 0.006, { bevel: 0.0014, holes: [rect(-0.06, 0.078, 0.07, 0.128, 0.006), ...vents] }));
+  m.at([-C_HALF - 0.002, 0, 0], null, () => m.side(armour, 0.006, { bevel: 0.0014, holes: [slot(-0.178, 0.07, -0.018, 0.07, 0.0085, 4), ...vents] }));
   m.use(F.black);
-  m.mirror(() => m.at([C_HALF + 0.0005, 0.042, -0.2], null, () => m.box(0.0012, 0.055, 0.112, 0)));
+  m.at([C_HALF + 0.0005, 0.103, 0.005], null, () => m.box(0.0012, 0.054, 0.134, 0));
+  m.at([-C_HALF - 0.0005, 0.07, -0.098], null, () => m.box(0.0012, 0.02, 0.18, 0));
+  m.mirror(() => m.at([C_HALF + 0.0005, 0.108, -0.2275], null, () => m.box(0.0012, 0.056, 0.072, 0)));
+  // The bolt's flank in the port.
+  m.use(F.steel);
+  m.at([C_HALF - 0.001, 0.103, 0.03], null, () => m.box(0.004, 0.04, 0.066, 0.001));
+  for (const s of [1, -1] as const) {
+    const x = s * (C_HALF + 0.005);
+    for (let i = 0; i < 12; i++) rivetX(m, x, 0.146, -0.25 + i * 0.04, s);
+    for (let i = 0; i < 12; i++) rivetX(m, x, 0.02, -0.25 + i * 0.04, s);
+    for (const y of [0.051, 0.083, 0.115]) rivetX(m, x, y, 0.198, s);
+    for (const y of [0.05, 0.078]) rivetX(m, x, y, -0.276, s);
+  }
+  // A strap of heavier plate along the belly line, bolted through.
+  m.use(F.steelDark);
+  m.mirror(() => m.at([C_HALF + 0.006, 0.042, -0.05], null, () => m.side(poly([[-0.2, -0.009], [0.21, -0.009], [0.218, 0], [0.21, 0.009], [-0.2, 0.009], [-0.208, 0]], 0.002), 0.004, { bevel: 0.0012 })));
   m.mirror(() => {
-    for (const [y, z] of [[0.138, 0.19], [0.104, -0.27], [0.026, 0.19], [0.03, -0.27], [0.026, 0.0], [0.138, -0.04], [0.138, 0.08]] as const) {
-      hexX(m, C_HALF + 0.0045, y, z, 1, 0.005);
-    }
+    for (const z of [-0.24, -0.1, 0.04, 0.15]) hexX(m, C_HALF + 0.008, 0.042, z, 1, 0.0046);
   });
-  m.at([-C_HALF - 0.0046, 0.062, 0.13], [0, -Math.PI / 2, 0], () => m.decal('cal30', 0.088, 0.0135, 0xc4c8cc));
-  m.at([-C_HALF - 0.0046, 0.036, 0.11], [0, -Math.PI / 2, 0], () => m.decal('crucible', 0.12, 0.0155, 0x9aa0a6));
-  m.at([-C_HALF - 0.0046, 0.088, 0.15], [0, -Math.PI / 2, 0], () => m.decal('hazard', 0.1, 0.013, 0xc9a227));
+  m.at([-C_HALF - 0.0054, 0.074, 0.13], [0, -Math.PI / 2, 0], () => m.decal('cal30', 0.088, 0.0135, 0xc4c8cc));
+  m.at([-C_HALF - 0.0054, 0.06, 0.11], [0, -Math.PI / 2, 0], () => m.decal('crucible', 0.12, 0.0155, 0x9aa0a6));
+  m.at([-C_HALF - 0.0054, 0.09, 0.15], [0, -Math.PI / 2, 0], () => m.decal('hazard', 0.1, 0.013, 0xc9a227));
 
   // The well the clip stands in: a dark mouth in the top plate with a lip either side.
   m.use(F.black);
@@ -158,253 +197,353 @@ function cannonReceiver(m: Mesher): void {
   m.use(F.anodizedGrey);
   m.at([0, C_TOP + 0.003, 0.17], null, () => m.top(rect(-0.05, -0.045, 0.05, 0.045, 0.006), 0.006, { bevel: 0.0016 }));
   readout(m, [0.022, C_TOP + 0.0065, 0.17]);
-
-  lower(m);
-
-  // Butt: a rubber pad on a buffer block, the thing that goes into the shoulder.
+  // A top cover ahead of the well, screwed down, so the roof is not one bare sheet.
   m.use(F.anodized);
-  m.at([0, 0.07, 0.25], null, () => m.front(poly([[-0.055, -0.07], [0.055, -0.07], [0.062, -0.055], [0.062, 0.06], [0.05, 0.075], [-0.05, 0.075], [-0.062, 0.06], [-0.062, -0.055]], 0.004), 0.04, { bevel: 0.0024 }));
-  m.use(F.rubber);
-  m.at([0, 0.07, 0.285], null, () => m.front(rect(-0.054, -0.07, 0.054, 0.07, 0.016), 0.034, { bevel: 0.005 }));
+  m.at([0, C_TOP + 0.002, -0.25], null, () => m.top(poly([[-0.056, -0.034], [0.056, -0.034], [0.056, 0.02], [0.04, 0.034], [-0.04, 0.034], [-0.056, 0.02]], 0.004), 0.005, { bevel: 0.0014 }));
+  m.mirror(() => {
+    screwY(m, 0.046, C_TOP + 0.0045, -0.274, 0.0032);
+    screwY(m, 0.046, C_TOP + 0.0045, -0.24, 0.0032);
+  });
 
-  // Fore grip on the receiver's belly.
+  lower(m, F.walnut);
+  // Escutcheons and screws through the wooden grip.
+  m.mirror(() => {
+    for (const [y, z] of [[-0.05, 0.058], [-0.096, 0.072]] as const) {
+      m.use(F.steelDark);
+      m.at([0.0166, y, z], [0, Math.PI / 2, 0], () => m.cyl(0.0052, 0.0012, 14, 0.0003));
+      screwX(m, 0.0172, y, z, 1, 0.0028, F.steel);
+    }
+  });
+
+  cannonStock(m);
+
+  // Fore grip on the receiver's belly, on the block the buffer runs back into.
   m.use(F.parkerized);
-  m.at([0, -0.01, -0.24], null, () => m.box(0.05, 0.016, 0.1, 0.0022, 0.004));
-  m.use(F.polymerStipple);
+  m.at([0, -0.011, -0.24], null, () => m.box(0.058, 0.018, 0.118, 0.0024, 0.004));
+  m.use(F.steelDark);
+  m.at([0, -0.024, -0.24], null, () => m.box(0.042, 0.01, 0.064, 0.002, 0.004));
+  m.use(F.walnut);
   m.at([0, -0.03, -0.24], null, () => {
     const f = curve([[-0.022, 0], [-0.026, -0.03], [-0.027, -0.06], [-0.022, -0.104]], 4);
     const b = curve([[0.026, -0.104], [0.028, -0.06], [0.026, -0.03], [0.022, 0]], 4);
     m.side([...f, ...b], 0.036, { bevel: 0.0036, smooth: 50 });
   });
-  m.use(F.anodized);
+  m.use(F.steelDark);
   m.at([0, -0.137, -0.24], null, () => m.box(0.038, 0.006, 0.054, 0.0014, 0.003));
 
-  // The cradle the barrel runs in: a buffer cylinder under it and a bearing ring at its front.
-  const zr = C_FRONT;
-  m.use(F.parkerized);
-  m.at([0, C_BORE - 0.072, zr - 0.115], null, () => m.box(0.064, 0.022, 0.23, 0.003, 0.006));
-  m.use(F.steelDark);
-  m.at([0, C_BORE - 0.05, zr], null, () => m.lathe([[0.024, 0.0, 0], [0.024, -0.03], [0.02, -0.036], [0.0105, -0.036, 0]], 22));
-  m.use(F.anodized);
-  m.at([0, C_BORE, zr - 0.24], null, () => m.front(poly([[-0.05, -0.088], [0.05, -0.088], [0.05, 0.02, 0.012], [0.03, 0.045, 0.016], [-0.03, 0.045, 0.016], [-0.05, 0.02, 0.012]], 0.004), 0.028, { bevel: 0.0024, holes: [circle(0, 0, 0.034, 26)] }));
-  m.use(F.chrome);
-  m.at([0, C_BORE, zr - 0.24], null, () => m.lathe([[0.034, 0.015, 0], [0.0352, 0.0145], [0.0352, -0.0145], [0.034, -0.015, 0]], 26));
-  m.mirror(() => m.at([0.05, C_BORE - 0.03, zr - 0.24], [0, Math.PI / 2, 0], () => rivet(m, 0.004)));
+  cannonJacket(m);
+  cannonCradle(m);
 }
 
-/** The barrel's own part: everything on it rides back into the receiver on a shot. */
-function cannonBarrel(m: Mesher): void {
-  m.part('barrel', [0, C_BORE, C_FRONT], () => {
-    const zSplit = -0.42;
-    const zEnd = -0.66;
-    m.use(F.barrel);
-    m.lathe([[0.032, 0.12, 0], [0.032, -0.2], [0.0305, -0.22], [0.0298, zSplit, 0]], 28);
-    // Collar the spring bears on, with a lug down to the buffer rod.
-    m.use(F.steelDark);
-    m.at([0, 0, -SPRING - 0.01], null, () => {
-      m.lathe([[0.0305, 0.012, 0], [0.046, 0.012], [0.048, 0.008], [0.048, -0.008], [0.046, -0.012], [0.0305, -0.012, 0]], 28, { chamfer: 0.001 });
-      m.at([0, -0.04, 0], null, () => m.box(0.03, 0.036, 0.022, 0.002, 0.004));
-    });
-    m.use(F.chrome);
-    m.at([0, -0.05, -0.095], null, () => m.cyl(0.0095, 0.15, 16));
-
-    // Standard barrel nose and 3-baffle brake. Its own part so `autocannonBarrel` hides it cleanly.
-    m.part('stdBrake', [0, 0, 0], () => {
-      m.use(F.barrel);
-      m.lathe([[0.0298, zSplit, 0], [0.029, zEnd, 0]], 28);
-      m.use(F.barrelBlack);
-      m.lathe([[0.029, zEnd + 0.02, 0], [0.037, zEnd + 0.014], [0.037, zEnd - 0.016], [0.029, zEnd - 0.02, 0]], 26);
-      const baffle = (w: number, h: number, depth: number) => {
-        m.front(poly([[-w, -h * 0.55], [w, -h * 0.55], [w + 0.007, 0], [w, h * 0.55], [-w, h * 0.55], [-w - 0.007, 0]], 0.003), depth, { bevel: 0.0022, holes: [circle(0, 0, 0.026, 24)] });
-      };
-      for (let i = 0; i < 3; i++) m.at([0, 0, zEnd - 0.05 - i * 0.05], null, () => baffle(0.056 - i * 0.003, 0.066, 0.018));
-      m.use(F.parkerized);
-      for (const y of [-0.035, 0.035]) m.at([0, y, zEnd - 0.1], null, () => m.box(0.056, 0.013, 0.17, 0.002, 0.004));
-      m.mirror(() => {
-        for (let i = 0; i < 3; i++) m.at([0.02, 0.0418, zEnd - 0.05 - i * 0.05], [-Math.PI / 2, 0, 0], () => rivet(m, 0.003));
-      });
-      m.use(F.black);
-      m.at([0, 0, zEnd - 0.1], null, () => m.lathe([[0.026, 0.09, 0], [0.026, -0.09, 0]], 20));
-      m.use(F.barrelBlack);
-      m.lathe([[0.032, zEnd - 0.18, 0], [0.036, zEnd - 0.184], [0.036, zEnd - 0.2], [0.032, zEnd - 0.204], [0.026, zEnd - 0.204, 0]], 26);
-    });
-
-    cannonLongBarrel(m, zSplit);
+/** A flat angular skeleton stock straight off the back of the receiver, its top in line with the receiver's. */
+function cannonStock(m: Mesher): void {
+  // The receiver's back plate.
+  m.use(F.anodized);
+  m.at([0, 0.075, 0.243], null, () => m.front(poly([[-0.058, -0.079], [0.058, -0.079], [0.066, -0.064], [0.066, 0.07], [0.054, 0.088], [-0.054, 0.088], [-0.066, 0.07], [-0.066, -0.064]], 0.004), 0.03, { bevel: 0.0026 }));
+  m.mirror(() => {
+    for (const y of [0.03, 0.12]) m.at([0.05, y, 0.2585], null, () => hexBolt(m, 0.0052));
   });
-  // The spring between the receiver and the collar. Its own part, so the clip can squash it as the barrel comes back.
-  m.part('spring', [0, C_BORE, C_FRONT], () => m.at([0, 0, -SPRING / 2], null, () => coil(m, 0.039, 0.0036, SPRING, 9, F.steel)));
+  m.use(F.parkerized);
+  m.side(poly([[0.25, 0.15], [0.5, 0.15, 0.008], [0.522, 0.128, 0.008], [0.522, -0.07, 0.01], [0.486, -0.082, 0.01], [0.4, 0.0, 0.014], [0.25, 0.012]], 0.004), 0.034, {
+    bevel: 0.003,
+    holes: [
+      poly([[0.276, 0.122], [0.394, 0.122, 0.008], [0.394, 0.04, 0.008], [0.276, 0.04]], 0.006),
+      poly([[0.42, 0.122], [0.498, 0.122, 0.008], [0.498, -0.044, 0.008], [0.476, -0.05, 0.008], [0.42, 0.008, 0.008]], 0.006),
+    ],
+  });
+  // A flange along its top for the cheek, with a pad, and one down the web between the windows.
+  m.use(F.steelDark);
+  m.at([0, 0.151, 0.38], null, () => m.box(0.05, 0.012, 0.25, 0.003, 0.005));
+  m.at([0, 0.066, 0.407], null, () => m.box(0.044, 0.15, 0.012, 0.003, 0.004));
+  m.use(F.leatherGrey);
+  m.at([0, 0.161, 0.365], null, () => m.box(0.044, 0.012, 0.15, 0.004, 0.006));
+  m.mirror(() => {
+    for (const [y, z] of [[0.136, 0.262], [0.026, 0.262], [0.136, 0.508], [-0.064, 0.504]] as const) rivetX(m, 0.017, y, z, 1, 0.0036);
+  });
+  // Butt plate and the pad that goes into the shoulder.
+  m.use(F.steelDark);
+  m.at([0, 0.03, 0.528], null, () => m.front(poly([[-0.03, -0.116], [0.03, -0.116], [0.037, -0.1], [0.037, 0.116], [0.03, 0.13], [-0.03, 0.13], [-0.037, 0.116], [-0.037, -0.1]], 0.004), 0.012, { bevel: 0.002 }));
+  m.use(F.rubber);
+  m.at([0, 0.03, 0.549], null, () => m.front(rect(-0.035, -0.114, 0.035, 0.128, 0.014), 0.03, { bevel: 0.006 }));
 }
 
 /**
- * The `autocannonBarrel` mod: a lengthened heavy 20 mm cannon barrel extension with a quick-change locking collar,
- * finned radiator jacket, deep 8-flute barrel run, harmonic stabilizer sleeve, and a beefy 4-baffle muzzle brake.
- * Rides inside `barrel` so the whole assembly recoils cleanly through the cradle (starts ahead of recoil clearance).
+ * The barrel jacket on the receiver's face: an octagonal trunnion block, then turned collars of different diameters stepping
+ * down to the mouth the spring and the barrel run into. It is fixed; the barrel slides in it.
  */
-function cannonLongBarrel(m: Mesher, zSplit: number): void {
-  const zLong = -0.9;
-  m.part('longBarrel', [0, 0, 0], () => {
-    // Core tube from the split joint through the cooling radiator jacket.
-    m.use(F.barrel);
-    m.lathe([[0.0298, zSplit + 0.004, 0], [0.0338, zSplit - 0.004], [0.0338, -0.606, 0]], 28, { chamfer: 0.0008 });
+function cannonJacket(m: Mesher): void {
+  m.at([0, C_BORE, C_FRONT], null, () => {
+    m.use(F.parkerized);
+    m.at([0, 0, J_TRUNNION / 2], null, () => m.front(ngon(0, 0, 0.0745, 8, Math.PI / 8), -J_TRUNNION, { bevel: 0.003 }));
+    m.mirror(() => hexX(m, 0.0688, 0, J_TRUNNION / 2, 1, 0.0058));
+    m.at([0, 0.0688, J_TRUNNION / 2], [-Math.PI / 2, 0, 0], () => hexBolt(m, 0.0058));
+    // Base collar, 13.6 cm across.
+    m.use(F.steelDark);
+    m.lathe([[0.05, J_TRUNNION, 0], [0.068, J_TRUNNION], [0.068, -0.058], [0.064, -0.062], [0.05, -0.062, 0]], 32, { chamfer: 0.0016 });
+    m.use(JACKET);
+    m.lathe([[0.05, -0.062, 0], [0.062, -0.062], [0.062, -0.082], [0.05, -0.082, 0]], 32, { chamfer: 0.0012 });
+    // A knurled band the jacket is turned off by.
+    m.use(F.steel);
+    m.lathe([[0.05, -0.082, 0], [0.0636, -0.082], [0.0636, -0.112], [0.05, -0.112, 0]], 32, { chamfer: 0.0006 });
+    m.at([0, 0, -0.097], null, () => knurl(m, 0.065, 0.0296, F.steel, 30, 0.0012));
+    m.use(JACKET);
+    m.lathe([[0.05, -0.112, 0], [0.058, -0.112], [0.058, -0.128], [0.05, -0.128, 0]], 32, { chamfer: 0.0012 });
+    m.use(F.copper);
+    m.lathe([[0.05, -0.128, 0], [0.061, -0.128], [0.061, -0.135], [0.05, -0.135, 0]], 32, { chamfer: 0.0008 });
+    // The mouth: a sleeve with a lip, open to the spring.
+    m.use(F.steelDark);
+    m.lathe([[0.05, -0.135, 0], [0.0545, -0.135], [0.0545, -0.156], [0.058, -0.158], [0.058, J_FRONT], [0.051, J_FRONT], [0.051, J_FRONT + 0.012, 0]], 32, { chamfer: 0.001 });
+    m.use(F.black);
+    m.at([0, 0, J_FRONT + 0.012], null, () => m.cyl(0.051, 0.001, 28, 0));
+  });
+}
 
-    // Chrome witness ring and octagonal quick-change locking collar at the breech-extension seam.
+/**
+ * The cradle under the barrel: two slotted rails off the receiver with a tray between them, the buffer cylinder at their
+ * back, the yoke the barrel slides through at their front, and a bipod folded back along them.
+ */
+function cannonCradle(m: Mesher): void {
+  m.at([0, 0, C_FRONT], null, () => {
+    const railProf = poly([[0.0, -0.016], [0.0, 0.028], [-0.45, 0.028, 0.004], [-0.474, 0.05, 0.004], [-0.506, 0.05, 0.004], [-0.506, -0.016, 0.004]], 0.003);
+    m.use(F.parkerized);
+    m.mirror(() => m.at([0.054, 0, 0], null, () => m.side(railProf, 0.011, { bevel: 0.002, holes: slotRow(-0.07, 0.006, -0.41, 0.006, 6, 0.04, 0.015, 0) })));
+    m.use(F.anodized);
+    m.at([0, -0.014, -0.255], null, () => m.top(rect(-0.052, -0.25, 0.052, 0.25, 0.004), 0.005, { bevel: 0.0014, holes: slotRow(0, -0.2, 0, 0.14, 5, 0.05, 0.036, Math.PI / 2) }));
+    m.mirror(() => {
+      for (let i = 0; i < 7; i++) rivetX(m, 0.0595, -0.008, -0.035 - i * 0.064, 1, 0.003);
+    });
+    // Buffer: the cylinder the barrel's rod runs back into, with a gland at its mouth.
+    m.at([0, C_BORE - 0.088, 0], null, () => {
+      m.use(F.steelDark);
+      m.lathe([[0.0165, 0.01, 0], [0.0165, -0.184], [0.0195, -0.186], [0.0195, -0.2], [0.0095, -0.2, 0]], 22, { chamfer: 0.001 });
+      m.use(F.steel);
+      m.lathe([[0.0165, -0.03, 0], [0.018, -0.031], [0.018, -0.039], [0.0165, -0.04, 0]], 22, { chamfer: 0.0004 });
+    });
+    // Yoke: the bearing the barrel slides through, capped and bolted.
+    m.use(F.anodized);
+    m.at([0, C_BORE, Z_YOKE], null, () => m.front(poly([[-0.062, -0.106], [0.062, -0.106], [0.062, 0.018, 0.01], [0.036, 0.057, 0.012], [-0.036, 0.057, 0.012], [-0.062, 0.018, 0.01]], 0.004), 0.03, { bevel: 0.0026, holes: [circle(0, 0, 0.0405, 30)] }));
     m.use(F.chrome);
-    m.lathe([[0.0336, zSplit - 0.002, 0], [0.0358, zSplit - 0.004], [0.0358, zSplit - 0.009], [0.0336, zSplit - 0.011, 0]], 28, { chamfer: 0.0004 });
+    m.at([0, C_BORE, Z_YOKE], null, () => m.lathe([[0.0385, 0.016, 0], [0.0425, 0.016], [0.0425, -0.016], [0.0385, -0.016, 0]], 30, { chamfer: 0.0006 }));
+    m.mirror(() => {
+      m.at([0.05, C_BORE - 0.04, Z_YOKE - 0.015], [0, Math.PI, 0], () => hexBolt(m, 0.0048));
+      m.at([0.05, C_BORE - 0.085, Z_YOKE - 0.015], [0, Math.PI, 0], () => hexBolt(m, 0.0048));
+      m.at([0.05, C_BORE - 0.04, Z_YOKE + 0.015], null, () => hexBolt(m, 0.0048));
+    });
+    // Bipod: a hinge block under the tray behind the yoke, the legs folded back under the rails.
+    const zHinge = Z_YOKE + 0.03;
     m.use(F.steelDark);
-    m.at([0, 0, -0.443], null, () => m.front(ngon(0, 0, 0.0455, 8, Math.PI / 8), 0.028, { bevel: 0.0024, holes: [circle(0, 0, 0.032, 24)] }));
+    m.at([0, -0.027, zHinge], null, () => m.box(0.096, 0.02, 0.04, 0.003, 0.005));
+    m.mirror(() => m.at([0.038, -0.036, zHinge], null, () => {
+      m.use(F.steel);
+      m.at([0, 0, 0], [0, Math.PI / 2, 0], () => m.cyl(0.006, 0.026, 12));
+      m.use(F.parkerized);
+      m.lathe([[0, 0.19, 0], [0.0095, 0.19], [0.0095, 0.008], [0.006, 0.0, 0]], 16, { chamfer: 0.0008 });
+      m.use(F.steelDark);
+      m.lathe([[0.0065, 0.21, 0], [0.011, 0.208], [0.0118, 0.203], [0.0118, 0.192], [0.0095, 0.186, 0]], 16, { chamfer: 0.0008 });
+      m.use(F.steel);
+      m.lathe([[0.0065, 0.318, 0], [0.0065, 0.2, 0]], 14);
+      // A spade foot.
+      m.use(F.steelDark);
+      m.lathe([[0, 0.336, 0], [0.014, 0.336], [0.016, 0.33], [0.016, 0.322], [0.0065, 0.314, 0]], 16, { chamfer: 0.0008 });
+    }));
+  });
+}
+
+/** Port to port along a brake. */
+const BRAKE_PITCH = 0.034;
+
+/**
+ * The flat muzzle brake: a slotted brick, wider than tall, with a row of rectangular ports through it from side to side and
+ * a plate riveted over its top and bottom. `z0` is the barrel's end it clamps to; returns the muzzle's Z.
+ */
+function boxBrake(m: Mesher, z0: number, ports: number): number {
+  const pitch = BRAKE_PITCH;
+  const half = 0.038;
+  const width = 0.18;
+  const cut = 0.013;
+  const zb0 = z0 - 0.024;
+  const zb1 = zb0 - 0.056 - (ports - 1) * pitch;
+  // The collar it clamps on by, and a jam ring.
+  m.use(F.barrelBlack);
+  m.lathe([[R_JOINT, z0 + 0.004, 0], [0.046, z0], [0.046, z0 - 0.02], [0.04, z0 - 0.026], [R_JOINT, z0 - 0.026, 0]], 28, { chamfer: 0.0012 });
+  m.use(F.steel);
+  m.lathe([[0.046, z0 - 0.006, 0], [0.0476, z0 - 0.007], [0.0476, z0 - 0.013], [0.046, z0 - 0.014, 0]], 28, { chamfer: 0.0004 });
+  // The brick, its corners cut off, the ports through it.
+  const holes: V2[][] = [];
+  for (let i = 0; i < ports; i++) {
+    const zc = zb0 - 0.028 - i * pitch;
+    holes.push(rect(zc - 0.0095, -0.023, zc + 0.0095, 0.023, 0.003));
+  }
+  m.use(F.barrelBlack);
+  m.side(poly([[zb0, -half + cut], [zb0, half - cut], [zb0 - cut, half], [zb1 + cut, half], [zb1, half - cut], [zb1, -half + cut], [zb1 + cut, -half], [zb0 - cut, -half]], 0.002), width, { bevel: 0.0035, holes });
+  // Cover plates, corners clipped, riveted over every baffle.
+  const hw = width / 2 - 0.012;
+  const zp0 = zb0 - cut - 0.002;
+  const zp1 = zb1 + cut + 0.002;
+  const plate = poly([[-hw + 0.014, zp0], [hw - 0.014, zp0], [hw, zp0 - 0.014], [hw, zp1 + 0.014], [hw - 0.014, zp1], [-hw + 0.014, zp1], [-hw, zp1 + 0.014], [-hw, zp0 - 0.014]], 0.003);
+  m.use(F.parkerized);
+  for (const s of [1, -1]) m.at([0, s * (half + 0.003), 0], null, () => m.top(plate, 0.008, { bevel: 0.002 }));
+  m.mirror(() => {
+    for (let i = 0; i <= ports; i++) {
+      const zr = zb0 - 0.028 + pitch / 2 - i * pitch;
+      if (zr > zp0 - 0.006 || zr < zp1 + 0.006) continue;
+      m.at([hw - 0.016, half + 0.007, zr], [-Math.PI / 2, 0, 0], () => rivet(m, 0.0036, F.steel));
+      m.at([hw - 0.016, -half - 0.007, zr], [Math.PI / 2, 0, 0], () => rivet(m, 0.0036, F.steel));
+    }
+  });
+  // A stiffening rib down the middle of each plate.
+  m.use(F.steelDark);
+  for (const s of [1, -1]) {
+    m.at([0, s * (half + 0.0085), (zp0 + zp1) / 2], null, () => m.box(0.024, 0.005, zp0 - zp1 - 0.03, 0.0016, 0.003));
+  }
+  // The bore's sleeve through the chambers, dark behind the ports, and a short crown out of the front face.
+  m.use(F.black);
+  m.at([0, 0, (zb0 + zb1) / 2], null, () => m.lathe([[0.027, (zb0 - zb1) / 2 - 0.002, 0], [0.027, -(zb0 - zb1) / 2 + 0.002, 0]], 20));
+  m.use(F.barrelBlack);
+  m.lathe([[0.03, zb1 + 0.002, 0], [0.039, zb1 - 0.002], [0.039, zb1 - 0.016], [0.035, zb1 - 0.021], [0.027, zb1 - 0.021, 0]], 28, { chamfer: 0.0012 });
+  m.use(F.black);
+  m.lathe([[0.0268, zb1 - 0.0208, 0], [0.0262, zb1 + 0.018, 0], [0, zb1 + 0.04, 0]], 20);
+  return zb1 - 0.021;
+}
+
+/** Where `boxBrake` puts the muzzle for a barrel that ends at `z0`. */
+const brakeMuzzle = (z0: number, ports: number) => z0 - 0.024 - 0.056 - (ports - 1) * BRAKE_PITCH - 0.021;
+/** The standard five-port brake. */
+const STD_PORTS = 5;
+/** The long barrel's joint to its seven-port brake. */
+const LONG_PORTS = 7;
+const Z_LONG = -1.03;
+
+/** The barrel's own part: everything on it rides back into the jacket on a shot. */
+function cannonBarrel(m: Mesher): void {
+  const zCollar = J_FRONT - SPRING - COLLAR / 2;
+  m.part('barrel', [0, C_BORE, C_FRONT], () => {
+    m.use(F.barrel);
+    m.lathe([[R_BARREL, 0.12, 0], [R_BARREL, zCollar - 0.03], [R_JOINT, Z_SPLIT, 0]], 30);
+    // Collar the spring bears on, with a lug down to the buffer rod, and a jam nut ahead of it.
+    m.use(F.steelDark);
+    m.at([0, 0, zCollar], null, () => {
+      m.lathe([[R_BARREL, COLLAR / 2, 0], [0.054, COLLAR / 2], [0.058, COLLAR / 2 - 0.004], [0.058, -COLLAR / 2 + 0.006], [0.05, -COLLAR / 2], [R_BARREL, -COLLAR / 2, 0]], 30, { chamfer: 0.001 });
+      m.at([0, -0.075, 0], null, () => m.box(0.032, 0.052, 0.024, 0.002, 0.004));
+    });
+    m.use(F.steel);
+    m.at([0, 0, zCollar - COLLAR / 2 - 0.007], null, () => m.front(ngon(0, 0, 0.049, 6), 0.012, { bevel: 0.0016, holes: [circle(0, 0, R_BARREL - 0.0004, 26)] }));
+    m.use(F.chrome);
+    m.at([0, -0.088, zCollar + 0.1225], null, () => m.cyl(0.008, 0.245, 16));
+    // A paint band on the barrel's run, flush, so the eye can read how far it has come back.
+    m.use(F.white);
+    m.lathe([[0.0368, -0.66, 0], [0.0372, -0.6605], [0.03715, -0.6695], [0.0367, -0.67, 0]], 30, { chamfer: 0 });
+
+    // The standard brake. Its own part so `autocannonBarrel` hides it cleanly.
+    m.part('stdBrake', [0, 0, 0], () => {
+      boxBrake(m, Z_SPLIT, STD_PORTS);
+    });
+
+    cannonLongBarrel(m);
+  });
+  // The spring between the jacket's mouth and the collar. Its own part, pivoted at the mouth, so the clip can squash it as
+  // the barrel comes back.
+  m.part('spring', [0, C_BORE, C_FRONT + J_FRONT], () => m.at([0, 0, -SPRING / 2 + 0.006], null, () => coil(m, 0.0462, 0.0042, SPRING + 0.012, 11, F.steel)));
+}
+
+/**
+ * The `autocannonBarrel` mod: a heavy barrel extension on an octagonal quick-change collar at the joint, deep flutes down
+ * its run, a clamped sleeve at its middle, and a longer seven-port flat brake. It rides inside `barrel`, and its joint is
+ * ahead of the yoke by the whole of the barrel's travel, so it recoils clean of the cradle.
+ */
+function cannonLongBarrel(m: Mesher): void {
+  m.part('longBarrel', [0, 0, 0], () => {
+    // Chrome witness ring and the octagonal locking collar at the joint.
+    m.use(F.chrome);
+    m.lathe([[R_JOINT, Z_SPLIT + 0.004, 0], [0.039, Z_SPLIT + 0.002], [0.039, Z_SPLIT - 0.003], [R_JOINT, Z_SPLIT - 0.005, 0]], 28, { chamfer: 0.0004 });
+    m.use(F.steelDark);
+    m.at([0, 0, Z_SPLIT - 0.02], null, () => m.front(ngon(0, 0, 0.052, 8, Math.PI / 8), 0.03, { bevel: 0.0026, holes: [circle(0, 0, 0.035, 24)] }));
     for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      m.at([0, 0, -0.443], [0, 0, a], () => hexX(m, 0.042, 0, 0, 1, 0.0036, F.steel));
+      m.at([0, 0, Z_SPLIT - 0.02], [0, 0, a], () => hexX(m, 0.048, 0, 0, 1, 0.004, F.steel));
     }
     m.use(F.parkerized);
-    m.lathe([[0.0338, -0.456, 0], [0.042, -0.458], [0.042, -0.474], [0.0365, -0.481], [0.0338, -0.481, 0]], 28, { chamfer: 0.001 });
-    m.at([0, 0, -0.466], null, () => knurl(m, 0.0426, 0.013, F.steel, 28, 0.0009));
+    m.lathe([[R_JOINT, Z_SPLIT - 0.035, 0], [0.046, Z_SPLIT - 0.037], [0.046, Z_SPLIT - 0.052], [0.04, Z_SPLIT - 0.06], [R_JOINT, Z_SPLIT - 0.06, 0]], 28, { chamfer: 0.001 });
+    m.at([0, 0, Z_SPLIT - 0.0445], null, () => knurl(m, 0.0466, 0.013, F.steel, 28, 0.0009));
 
-    // Finned radial cooling jacket (6 heavy chamfered cooling ribs tied by contoured upper/lower parkerized spines).
-    m.use(F.barrelBlack);
-    for (let i = 0; i < 6; i++) {
-      const zf = -0.491 - i * 0.0185;
-      const rf = i === 5 ? 0.042 : 0.044;
-      m.lathe([
-        [0.0336, zf + 0.0052, 0], [rf, zf + 0.0042], [rf, zf - 0.0042], [0.0336, zf - 0.0052, 0],
-      ], 28, { chamfer: 0.0011 });
-    }
-    const spineProf = poly([[-0.009, 0.033], [0.009, 0.033], [0.0062, 0.0462], [-0.0062, 0.0462]], 0.0018);
-    m.use(F.parkerized);
-    m.at([0, 0, -0.538], null, () => m.front(spineProf, 0.114, { bevel: 0.0018 }));
-    m.at([0, 0, -0.538], [0, 0, Math.PI], () => m.front(spineProf, 0.114, { bevel: 0.0018 }));
-    // Forward radiator transition cone into the fluted barrel section.
-    m.use(F.steelDark);
-    m.lathe([[0.0336, -0.594, 0], [0.0398, -0.596], [0.0398, -0.606], [0.0348, -0.614], [0.0338, -0.614, 0]], 28, { chamfer: 0.001 });
-
-    // Heavy 8-flute 20 mm cannon barrel run with smooth machined runout ends.
-    const zFlute0 = -0.608;
-    const zFlute1 = zLong + 0.012;
+    // The run: eight deep flutes with machined runouts.
+    const zFlute0 = Z_SPLIT - 0.058;
+    const zFlute1 = Z_LONG + 0.002;
     const flutes = 8;
     m.use(F.barrel);
     m.surface(flutes * 8, 28, (u, v, out) => {
       const a = u * Math.PI * 2;
-      const runout = Math.min(1, v / 0.07, (1 - v) / 0.07);
+      const runout = Math.min(1, v / 0.1, (1 - v) / 0.1);
       const cut = Math.max(0, (Math.cos(a * flutes) - 0.12) / 0.88);
-      const baseR = 0.0346 - v * 0.0028;
-      const r = baseR - 0.0044 * Math.sqrt(cut) * runout;
+      const r = 0.0375 - v * 0.0015 - 0.0052 * Math.sqrt(cut) * runout;
       out.set(Math.cos(a) * r, Math.sin(a) * r, zFlute0 + v * (zFlute1 - zFlute0));
     }, {
       wrapU: true,
       flip: true,
       edge: (u, v) => {
-        const runout = Math.min(1, v / 0.07, (1 - v) / 0.07);
+        const runout = Math.min(1, v / 0.1, (1 - v) / 0.1);
         const crest = Math.max(0, -Math.cos(u * Math.PI * 2 * flutes));
         return crest > 0.7 ? 0.55 * runout : 0;
       },
     });
 
-    // Mid-barrel harmonic stabilizer sleeve with brushed steel retaining rings and top gas-block rib.
-    const zMid = -0.748;
+    // A clamped sleeve at the middle of the run, steel rings either side.
+    const zMid = (zFlute0 + zFlute1) / 2;
     m.use(F.parkerized);
-    m.at([0, 0, zMid], null, () => m.front(ngon(0, 0, 0.04, 8, Math.PI / 8), 0.036, { bevel: 0.0022, holes: [circle(0, 0, 0.03, 24)] }));
+    m.at([0, 0, zMid], null, () => m.front(ngon(0, 0, 0.0445, 8, Math.PI / 8), 0.034, { bevel: 0.0022, holes: [circle(0, 0, 0.033, 24)] }));
     m.use(F.steel);
-    for (const dz of [0.021, -0.021]) {
-      m.at([0, 0, zMid + dz], null, () => m.lathe([[0.031, 0.0045, 0], [0.038, 0.0038], [0.038, -0.0038], [0.031, -0.0045, 0]], 26, { chamfer: 0.0007 }));
+    for (const dz of [0.02, -0.02]) {
+      m.at([0, 0, zMid + dz], null, () => m.lathe([[0.033, 0.0045, 0], [0.042, 0.0038], [0.042, -0.0038], [0.033, -0.0045, 0]], 26, { chamfer: 0.0007 }));
     }
-    m.mirror(() => hexX(m, 0.037, 0, zMid, 1, 0.0036));
-    m.use(F.steelDark);
-    m.side(poly([
-      [zMid + 0.017, 0.034], [zMid + 0.012, 0.0465, 0.003], [zMid - 0.013, 0.0465, 0.003], [zMid - 0.018, 0.034],
-    ], 0.002), 0.022, { bevel: 0.0018 });
+    m.mirror(() => hexX(m, 0.041, 0, zMid, 1, 0.0038));
 
-    // Heavy 4-baffle multi-chamber artillery muzzle brake.
-    m.use(F.barrelBlack);
-    m.lathe([[0.0316, zLong + 0.022, 0], [0.0405, zLong + 0.015], [0.0405, zLong - 0.022], [0.032, zLong - 0.026, 0]], 28, { chamfer: 0.0012 });
-    m.use(F.steel);
-    m.lathe([[0.0405, zLong + 0.011, 0], [0.042, zLong + 0.01], [0.042, zLong + 0.004], [0.0405, zLong + 0.003, 0]], 28, { chamfer: 0.0004 });
-    m.use(F.steelDark);
-    m.at([0, 0, zLong - 0.008], null, () => m.front(ngon(0, 0, 0.0445, 8, Math.PI / 8), 0.018, { bevel: 0.002, holes: [circle(0, 0, 0.031, 24)] }));
-    m.mirror(() => hexX(m, 0.0412, 0, zLong - 0.008, 1, 0.0034));
-
-    const longBaffle = (w: number, h: number, depth: number) => {
-      m.front(poly([
-        [-w, -h * 0.54], [w, -h * 0.54], [w + 0.01, -h * 0.14], [w + 0.01, h * 0.14],
-        [w, h * 0.54], [-w, h * 0.54], [-w - 0.01, h * 0.14], [-w - 0.01, -h * 0.14],
-      ], 0.0036), depth, { bevel: 0.0024, holes: [circle(0, 0, 0.026, 24)] });
-    };
-    m.use(F.barrelBlack);
-    for (let i = 0; i < 4; i++) {
-      m.at([0, 0, zLong - 0.048 - i * 0.05], null, () => longBaffle(0.064 - i * 0.0025, 0.072, 0.02));
-    }
-
-    // Contoured top and bottom tie-straps (bevelled profiles, no box primitives) pinning all 4 baffles.
-    const topStrap = poly([
-      [zLong - 0.022, 0.0315], [zLong - 0.032, 0.0455, 0.004], [zLong - 0.214, 0.0455, 0.004], [zLong - 0.224, 0.0315],
-    ], 0.0025);
-    const botStrap = poly([
-      [zLong - 0.022, -0.0315], [zLong - 0.224, -0.0315], [zLong - 0.214, -0.0455, 0.004], [zLong - 0.032, -0.0455, 0.004],
-    ], 0.0025);
-    m.use(F.parkerized);
-    m.side(topStrap, 0.062, { bevel: 0.0024 });
-    m.side(botStrap, 0.062, { bevel: 0.0024 });
-
-    // Raised bevelled center stiffener ribs along top and bottom straps + steel rivets over every baffle.
-    const topRib = poly([
-      [zLong - 0.036, 0.044], [zLong - 0.044, 0.0505, 0.003], [zLong - 0.202, 0.0505, 0.003], [zLong - 0.21, 0.044],
-    ], 0.002);
-    const botRib = poly([
-      [zLong - 0.036, -0.044], [zLong - 0.21, -0.044], [zLong - 0.202, -0.0505, 0.003], [zLong - 0.044, -0.0505, 0.003],
-    ], 0.002);
-    m.use(F.steelDark);
-    m.side(topRib, 0.022, { bevel: 0.0016 });
-    m.side(botRib, 0.022, { bevel: 0.0016 });
-    m.mirror(() => {
-      for (let i = 0; i < 4; i++) {
-        const zb = zLong - 0.048 - i * 0.05;
-        m.at([0.022, 0.0458, zb], [-Math.PI / 2, 0, 0], () => rivet(m, 0.0032, F.steel));
-        m.at([0.022, -0.0458, zb], [Math.PI / 2, 0, 0], () => rivet(m, 0.0032, F.steel));
-      }
-    });
-
-    // Dark inner bore sleeve through the chambers + heavy stepped muzzle crown with brushed steel accent band.
-    m.use(F.black);
-    m.at([0, 0, zLong - 0.128], null, () => m.lathe([[0.026, 0.112, 0], [0.026, -0.118, 0]], 22));
-    m.use(F.barrelBlack);
-    m.lathe([
-      [0.032, zLong - 0.214, 0], [0.04, zLong - 0.22], [0.04, zLong - 0.244],
-      [0.035, zLong - 0.254], [0.026, zLong - 0.254, 0],
-    ], 28, { chamfer: 0.0012 });
-    m.use(F.steel);
-    m.lathe([[0.04, zLong - 0.225, 0], [0.0414, zLong - 0.226], [0.0414, zLong - 0.236], [0.04, zLong - 0.237, 0]], 28, { chamfer: 0.0004 });
-    m.use(F.black);
-    m.lathe([[0.0258, zLong - 0.2538, 0], [0.0252, zLong - 0.215, 0], [0, zLong - 0.19, 0]], 20);
+    boxBrake(m, Z_LONG, LONG_PORTS);
   });
 }
 
 /**
- * A heavy, short ranging sight on a bracket off the left flank, the eye's side of a gun carried on the right, so the clip
- * and the barrel's run stay in view. It was on the right flank until 2026-11-16 (owner).
+ * A telescopic sight on a bracket off the left flank, the eye's side of a gun carried on the right, so the clip and the
+ * barrel's run stay in view: a plate bolted to the flank and two arms out and up to the rings. It was on the right flank
+ * until 2026-11-16 (owner), and a short ranging tube on a block until 2026-12-03.
  */
 function cannonSight(m: Mesher): void {
-  m.use(F.anodized);
-  m.at([-(C_HALF + 0.017), 0.13, 0.06], null, () => m.box(0.034, 0.04, 0.09, 0.003, 0.006));
-  m.at([-0.12, 0.156, 0.04], null, () => {
+  // The plate on the flank.
+  m.use(F.steelDark);
+  m.at([-(C_HALF + 0.008), 0.118, SIGHT_Z], null, () => m.side(poly([[-0.1, -0.022], [0.1, -0.022], [0.112, -0.01], [0.112, 0.022], [-0.112, 0.022], [-0.112, -0.01]], 0.004), 0.008, { bevel: 0.0018 }));
+  for (const dz of [-0.096, -0.03, 0.03, 0.096]) hexX(m, -(C_HALF + 0.012), 0.108, SIGHT_Z + dz, -1, 0.0046, F.steel);
+  // The arms, each ending in the ring it clamps the tube with.
+  const arm = poly([[-0.079, 0.1], [-0.096, 0.1, 0.004], [-0.152, 0.152, 0.006], [-0.152, 0.186, 0.006], [-0.14, 0.2, 0.004], [-0.108, 0.2, 0.004], [-0.096, 0.186, 0.004], [-0.079, 0.14, 0.003]], 0.003);
+  for (const dz of [-0.06, 0.06]) {
     m.use(F.anodized);
-    for (const z of [-0.035, 0.05]) m.at([0, 0, z], null, () => m.lathe([[0.031, 0.012, 0], [0.036, 0.012], [0.036, -0.012], [0.031, -0.012, 0]], 26));
-    m.use(F.polymer);
-    m.lathe([[0.024, 0.13, 0], [0.03, 0.124], [0.031, 0.096], [0.0285, 0.08], [0.0285, -0.06], [0.04, -0.08], [0.041, -0.11], [0.034, -0.112, 0]], 30, { chamfer: 0.0016, smooth: 24 });
-    // A square sunshade on the objective.
-    m.use(F.anodized);
-    m.at([0, 0, -0.13], null, () => m.front(rect(-0.046, -0.046, 0.046, 0.046, 0.008), 0.04, { bevel: 0.002, holes: [rect(-0.04, -0.04, 0.04, 0.04, 0.006)] }));
-    m.use(F.rubber);
-    m.lathe([[0.03, 0.17, 0], [0.032, 0.17], [0.033, 0.15], [0.03, 0.128], [0.024, 0.128, 0]], 24);
+    m.at([0, 0, SIGHT_Z + dz], null, () => m.front(arm, 0.022, { bevel: 0.002, holes: [circle(SIGHT_X, SIGHT_Y, 0.0194, 26)] }));
+    screwY(m, -0.142, 0.2, SIGHT_Z + dz, 0.003, F.steel);
+    screwY(m, -0.106, 0.2, SIGHT_Z + dz, 0.003, F.steel);
+    // The split line of the ring's cap.
     m.use(F.black);
-    m.at([0, 0, 0.13], null, () => m.cyl(0.0232, 0.001, 22, 0));
-    m.glass(() => m.at([0, 0, -0.111], null, () => m.cyl(0.0335, 0.0006, 24, 0)));
+    m.at([-0.1525, SIGHT_Y, SIGHT_Z + dz], null, () => m.box(0.0008, 0.0016, 0.0224, 0));
+  }
+  m.at([SIGHT_X, SIGHT_Y, SIGHT_Z], null, () => {
+    // Eyepiece, a 38 mm tube, and the objective's bell with its hood.
+    m.use(F.anodized);
+    m.lathe([[0.02, 0.15, 0], [0.0262, 0.146], [0.0262, 0.102], [0.0236, 0.094], [0.0236, 0.084], [0.0192, 0.076], [0.0192, -0.086], [0.03, -0.116], [0.031, -0.186], [0.029, -0.19], [0.0282, -0.19, 0]], 30, { chamfer: 0.0012, smooth: 24 });
+    m.at([0, 0, 0.123], null, () => knurl(m, 0.0274, 0.016, F.steelDark, 30, 0.0008));
+    m.use(F.rubber);
+    m.lathe([[0.0245, 0.166, 0], [0.027, 0.166], [0.0278, 0.152], [0.0262, 0.14], [0.02, 0.14, 0]], 24);
+    m.use(F.black);
+    m.at([0, 0, 0.15], null, () => m.cyl(0.02, 0.001, 22, 0));
+    m.at([0, 0, -0.184], null, () => m.cyl(0.0284, 0.001, 24, 0));
+    m.glass(() => m.at([0, 0, -0.185], null, () => m.cyl(0.0282, 0.0006, 24, 0)));
     // Its reticle in miniature: three thick posts and a chevron.
-    m.glow('scope', () => m.at([0, 0, 0.1305], null, () => {
-      m.prism(rect(-0.018, -0.0011, -0.006, 0.0011, 0), 0.0002, { bevel: 0 });
-      m.prism(rect(0.006, -0.0011, 0.018, 0.0011, 0), 0.0002, { bevel: 0 });
-      m.prism(rect(-0.0011, -0.018, 0.0011, -0.006, 0), 0.0002, { bevel: 0 });
-      for (const s of [-1, 1]) m.at([s * 0.0026, -0.0026, 0], [0, 0, s * 0.8], () => m.prism(rect(-0.0036, -0.0006, 0.0036, 0.0006, 0), 0.0002, { bevel: 0 }));
+    m.glow('scope', () => m.at([0, 0, 0.1505], null, () => {
+      m.prism(rect(-0.0155, -0.001, -0.005, 0.001, 0), 0.0002, { bevel: 0 });
+      m.prism(rect(0.005, -0.001, 0.0155, 0.001, 0), 0.0002, { bevel: 0 });
+      m.prism(rect(-0.001, -0.0155, 0.001, -0.005, 0), 0.0002, { bevel: 0 });
+      for (const s of [-1, 1]) m.at([s * 0.0023, -0.0023, 0], [0, 0, s * 0.8], () => m.prism(rect(-0.0032, -0.00055, 0.0032, 0.00055, 0), 0.0002, { bevel: 0 }));
     }));
-    // A single big elevation drum: the gun lobs, so range is what gets set.
-    m.at([0.0, 0.034, 0.0], [Math.PI / 2, 0, 0], () => { knurl(m, 0.016, 0.014, F.steelDark, 28, 0.0008); m.use(F.red); m.at([0, 0, -0.008], null, () => m.cyl(0.0165, 0.002, 22)); });
+    // The saddle and its drums: elevation on top (the gun lobs, so range is what gets set), windage outboard.
+    m.use(F.anodized);
+    m.box(0.043, 0.043, 0.036, 0.004, 0.009);
+    m.at([0, 0.03, 0], [Math.PI / 2, 0, 0], () => { knurl(m, 0.0145, 0.014, F.steelDark, 26, 0.0008); m.use(F.red); m.at([0, 0, -0.008], null, () => m.cyl(0.015, 0.002, 22)); });
+    m.at([-0.03, 0, 0], [0, Math.PI / 2, 0], () => { knurl(m, 0.012, 0.012, F.steelDark, 24, 0.0007); m.use(F.steel); m.at([0, 0, -0.007], null, () => m.cyl(0.0125, 0.002, 20)); });
   });
 }
 
@@ -452,8 +591,8 @@ function buildCannon(kit: Kit): Model {
     glows: { scope: [0xff3a22, 2.4] },
     screens: { ammo: [176, 88] },
   });
-  model.socket('muzzle', [0, C_BORE, C_FRONT - 0.87]);
-  model.socket('muzzleLong', [0, C_BORE, C_FRONT - 1.164]);
+  model.socket('muzzle', [0, C_BORE, C_FRONT + brakeMuzzle(Z_SPLIT, STD_PORTS)]);
+  model.socket('muzzleLong', [0, C_BORE, C_FRONT + brakeMuzzle(Z_LONG, LONG_PORTS)]);
   model.socket('eject', [C_HALF, 0.1, 0.0]);
   model.hand('gripR', [0.018, -0.056, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.foregrip('gripL', [-0.02, -0.088, -0.24]);
@@ -463,14 +602,31 @@ function buildCannon(kit: Kit): Model {
   return model;
 }
 
-/** Long recoil: the barrel is back in the receiver on the frame of the shot, held there, and the spring runs it home by 0.32 s. */
+/**
+ * Where the barrel is in its long recoil, 0 home to 1 right back, `t` seconds after the shot. It is driven back in 0.02 s,
+ * rebounds 7 % off the buffer, hangs there to 0.09 s, and the spring runs it home ever faster to hit battery at 0.25 s,
+ * where it overshoots 4 % forward and settles by 0.3 s, the gun's refire time.
+ */
+export function cannonSlam(t: number): number {
+  if (t < 0) return 0;
+  if (t < 0.02) return outQuad(t / 0.02);
+  if (t < 0.09) return 1 - 0.07 * bump(t, 0.02, 0.09);
+  if (t < 0.25) return 1 - inQuad(seg(t, 0.09, 0.25));
+  if (t < 0.3) return -0.04 * bump(t, 0.25, 0.3);
+  return 0;
+}
+
+/** Long recoil: the barrel is back in the jacket within a frame of the shot, hangs on the buffer, and the spring slams it home. */
 function cannonAnim(a: Anim): void {
   const P = a.parts;
   pullTrigger(a, 0.08);
   const t = a.sinceFire;
-  const kick = t < 0.012 ? t / 0.012 : t < 0.06 ? 1 : 1 - inOut(seg(t, 0.06, 0.32));
+  const kick = cannonSlam(t);
   P.barrel!.position.z += kick * SLAM;
   P.spring!.scale.z *= (SPRING - kick * SLAM) / SPRING;
+  // The gun takes the barrel's two stops: back onto the buffer, and forward into battery.
+  a.gunP.z += bump(t, 0.02, 0.09) * 0.012 - bump(t, 0.25, 0.3) * 0.008;
+  a.gunR.x -= bump(t, 0.25, 0.3) * 0.006;
   P.charge!.position.z += (t < 0.14 ? bump(t, 0, 0.14) : 0) * 0.05;
   a.glow('scope', 1);
 
@@ -500,6 +656,7 @@ function cannonAnim(a: Anim): void {
     const rack = hold(p, 0.72, 0.8, 0.82, 0.88);
     P.charge!.position.z += rack * 0.12;
     P.barrel!.position.z += rack * 0.03;
+    P.spring!.scale.z *= (SPRING - rack * 0.03) / SPRING;
 
     // The top of the gun is rolled toward the eye, so the clip is seen going in.
     const present = hold(p, 0.0, 0.12, 0.86, 1);
@@ -825,7 +982,7 @@ export function autocannonDef(kit: Kit): ViewDef {
     pos: [0.25, -0.31, -0.47],
     rot: [0.012, 0.05, 0],
     // The sight's eyepiece, so the scope comes up through it.
-    scopeEye: [-0.12, 0.156, 0.21],
+    scopeEye: [SIGHT_X, SIGHT_Y, SIGHT_EYE],
     // Back into the shoulder with a slight tip, not a muzzle flip (owner, 2026-11-13); harder still on 2026-11-15.
     recoil: { back: 0.21, lift: 0.016, pitch: 0.06, yaw: 0.022, roll: 0.07, omega: 24, zeta: 0.48 },
     right: { socket: 'gripR', pose: HANDS.grip },
