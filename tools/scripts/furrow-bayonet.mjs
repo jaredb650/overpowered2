@@ -12,6 +12,13 @@
 // FB_DO: `stab` (M7, a Trooper 1 m off the blade, a tap), `charge` (M8, a 6 m run-up then the lunge at a Trooper 6 m off,
 // carried and thrown off), `pin` (M9, the same with a wall 1 m behind him), `miss` (M10, the lunge into open ground: the free
 // distance), `brute` (the charge into a Brute: 600 taken, not carried). FB_LONG=1 fits the long barrel too.
+//
+// FB_DO=guest is the co-op proof (two pages, loopback, Endless Humans): a **guest's** charge kills a Trooper on the host, and
+// takes a plated Warden's health down on the host by what the host's own charge takes off the same Warden (within 5 %):
+//     FB_DO=guest node tools/shot.mjs --port <yours> --script tools/scripts/furrow-bayonet.mjs --wait 500 --timeout 400 \
+//       --out tools/out/furrow/bayonet/coop-guest.png
+
+import { ahead, calm, dummy, live, startParty } from './coop-kit.mjs';
 
 const DO = process.env.FB_DO ?? 'charge';
 const PROBE = process.env.FB_PROBE === '1';
@@ -75,8 +82,16 @@ export async function setup(page, h) {
       w.update = () => {
         update();
         const fb = window.__fb;
-        if (!fb || !fb.recording || fb.samples.length > 900) return;
+        if (!fb || !fb.recording) return;
         const b = w.bayonet;
+        // The run-up's W comes up once the charge's lockout is over, so the run does not carry the player into the far wall.
+        // At a wall (the pin) it comes up as the lunge ends: a player who has nailed a man to a wall stops there.
+        if (b.state === 'lunge') fb.lunged = true;
+        else if (fb.lunged && (b.state === 'idle' || fb.wallZ !== null) && !fb.stopped) {
+          fb.stopped = true;
+          ctx.input.simulate('forward', false);
+        }
+        if (fb.samples.length > 900) return;
         const m = fb.man;
         const muzzle = w.muzzle(false);
         let chest = null;
@@ -103,6 +118,7 @@ export async function setup(page, h) {
 const sim = (page, action, down) => page.evaluate(([a, d]) => window.__op2.ctx.input.simulate(a, d), [action, down]);
 
 export default async function furrowBayonet(page, h) {
+  if (DO === 'guest') return guestCharge(page, h);
   const placed = await setup(page, h);
   await h.sleep(900);
   await page.evaluate(t => { window.__fb.recording = true; window.__fbTrace = t; }, process.env.FB_TRACE === '1');
@@ -199,4 +215,107 @@ function measure() {
   }
   if (window.__fbTrace) out.trace = s.filter(x => x.state === 'lunge' || x.state === 'recover').slice(0, 24).map(x => [x.state[0], +x.t.toFixed(3), +x.dt.toFixed(4), x.left, +Math.hypot(x.vel[0], x.vel[2]).toFixed(2), +(x.pos[2]).toFixed(3), +x.lockAt[2].toFixed(3)]);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Co-op: a guest's charge, as the host has it
+// ---------------------------------------------------------------------------------------------
+
+/** The Furrow with its bayonet in hand on a page. */
+const arm = page => page.evaluate(() => {
+  const w = window.__op2.ctx.weapons;
+  w.give('furrow');
+  w.grantMod('furrowBayonet');
+  w.fitMod('furrowBayonet', true);
+  w.switchTo('furrow');
+  window.__op2.ctx.player.modifiers.invulnerable = true;
+});
+
+/** Stands a page's player `metres` short of the enemy `uid` (as that page has him), facing him, still. */
+const faceFrom = (page, uid, metres) => page.evaluate(([uid, metres]) => {
+  const { ctx, game } = window.__op2;
+  const e = ctx.enemies.alive.find(x => x.uid === uid);
+  if (!e) return false;
+  const V = ctx.player.position.constructor;
+  const at = new V(e.position.x, e.position.y + 0.05, e.position.z + metres);
+  ctx.player.teleport(at, 0);
+  ctx.player.velocity.set(0, 0, 0);
+  const d = e.center.clone().sub(ctx.player.eye);
+  ctx.player.yaw = Math.atan2(-d.x, -d.z);
+  ctx.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  if (game.state !== 'playing') game.setState('playing');
+  return true;
+}, [uid, metres]);
+
+/** A charge on a page: F held 0.55 s and let go. */
+async function charge(page, sleep) {
+  await page.evaluate(() => window.__op2.ctx.input.simulate('melee', true));
+  await sleep(550);
+  await page.evaluate(() => window.__op2.ctx.input.simulate('melee', false));
+  await sleep(1300);
+}
+
+async function guestCharge(host, h) {
+  const out = { errors: [], checks: [], failed: [], screenshots: [] };
+  const ok = (cond, line, detail) => { if (cond) out.checks.push(line); else out.failed.push({ line, detail }); };
+  const party = await startParty(host, { mode: 'outpost', players: 2, out, sleep: h.sleep, progress: m => console.log(`[furrow-guest] ${m}`) });
+  const guest = party.guest;
+  await live(party, { enemies: 1 });
+  await calm(host);
+  await h.sleep(400);
+  for (const page of party.pages) await arm(page);
+  const spot = await ahead(host, 16);
+  // The host hears every kill and every hit, with what made it.
+  await host.evaluate(() => {
+    const { ctx } = window.__op2;
+    window.__fbHost = { kills: [], hits: [] };
+    ctx.events.on('enemy:killed', e => window.__fbHost.kills.push({ uid: e.enemy.uid, source: e.damage.source, type: e.damage.type }));
+    ctx.events.on('enemy:hit', e => window.__fbHost.hits.push({ uid: e.enemy.uid, source: e.damage.source, type: e.damage.type, amount: e.damage.amount,
+      dealt: e.result?.dealt ?? null, armour: e.result?.armour ?? null, killed: !!e.result?.killed, pierces: !!e.damage.pierces, mine: !ctx.coop.world.notMine() }));
+  });
+  const seen = (page, uid) => page.waitForFunction(uid => window.__op2.ctx.enemies.alive.some(e => e.uid === uid), uid, { timeout: 20000 }).then(() => true, () => false);
+
+  // 1. A guest's charge kills a Trooper on the host.
+  const trooper = await dummy(host, spot.at, 'trooper');
+  ok(await seen(guest, trooper), 'the guest has the Trooper', trooper);
+  // Out of the host's way: the host stands well off to the side.
+  await host.evaluate(at => { const { ctx } = window.__op2; const V = ctx.player.position.constructor; ctx.player.teleport(new V(at[0] + 8, at[1] + 0.05, at[2] + 4), 0); }, spot.at);
+  await faceFrom(guest, trooper, 6.4);
+  await h.sleep(400);
+  await charge(guest, h.sleep);
+  const t = await host.evaluate(uid => ({ alive: window.__op2.ctx.enemies.alive.some(e => e.uid === uid), kills: window.__fbHost.kills.filter(k => k.uid === uid) }), trooper);
+  const g = await guest.evaluate(() => { const b = window.__op2.ctx.weapons.bayonet.last; return { ended: b.ended, hit: b.hit, killed: b.killed, damage: b.damage, carry: b.carry }; });
+  out.trooper = { host: t, guest: g };
+  ok(!t.alive && t.kills.length === 1 && t.kills[0].source === 'furrow' && t.kills[0].type === 'slash', 'a guest\'s charge kills a Trooper on the host, as the rifle\'s blade', t);
+
+  // 2. A plated Warden. The wound model, not his health, decides a death, so a 600 blade kills him whatever his health is
+  //    made: the two charges go into two fresh Wardens on the same spot, and what each did is read off the host's own hit.
+  const wardenHit = async (who, page) => {
+    const uid = await dummy(host, spot.at, 'warden');
+    ok(await seen(guest, uid), `the guest has the Warden (${who})`, uid);
+    const before = await host.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid); return { health: e.health, armor: e.armor }; }, uid);
+    // The other player well out of the way.
+    const other = page === guest ? host : guest;
+    await other.evaluate(at => { const { ctx } = window.__op2; const V = ctx.player.position.constructor; ctx.player.teleport(new V(at[0] + 9, at[1] + 0.05, at[2] + 5), 0); }, spot.at);
+    await faceFrom(page, uid, 6.4);
+    await h.sleep(400);
+    await charge(page, h.sleep);
+    const after = await host.evaluate(uid => {
+      const e = window.__op2.ctx.enemies.all?.find?.(x => x.uid === uid) ?? window.__op2.ctx.enemies.alive.find(x => x.uid === uid);
+      const hits = window.__fbHost.hits.filter(x => x.uid === uid);
+      return { alive: window.__op2.ctx.enemies.alive.some(x => x.uid === uid), health: e ? e.health : null, armor: e ? e.armor : null, hits };
+    }, uid);
+    const lost = before.health - Math.max(0, after.health ?? 0);
+    return { uid, before, after, lost, amount: after.hits.reduce((t, x) => t + x.amount, 0), dealt: after.hits.reduce((t, x) => t + (x.dealt ?? 0), 0) };
+  };
+  const byGuest = await wardenHit('guest', guest);
+  const byHost = await wardenHit('host', host);
+  out.warden = { byGuest, byHost };
+  ok(byGuest.after.hits.length === 1 && byHost.after.hits.length === 1, 'one blow each, on the host', out.warden);
+  ok(byGuest.after.hits[0]?.mine === false && byHost.after.hits[0]?.mine === true, 'the first is the guest\'s claim, the second the host\'s own', out.warden);
+  const near = (a, b) => b > 0 && Math.abs(a - b) / b <= 0.05;
+  ok(near(byGuest.amount, byHost.amount) && near(byGuest.lost, byHost.lost) && near(byGuest.dealt, byHost.dealt)
+    && byGuest.after.hits[0]?.armour === byHost.after.hits[0]?.armour && byGuest.after.alive === byHost.after.alive,
+  `a guest's charge does to a plated Warden on the host what the host's own does (${byGuest.amount} and ${byHost.amount} in, ${byGuest.dealt} and ${byHost.dealt} dealt, ${byGuest.lost} and ${byHost.lost} health, armour ${byGuest.after.hits[0]?.armour} and ${byHost.after.hits[0]?.armour})`, out.warden);
+  return { ok: out.failed.length === 0, checks: out.checks, failed: out.failed, trooper: out.trooper, warden: out.warden, errors: out.errors };
 }

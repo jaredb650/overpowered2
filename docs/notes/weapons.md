@@ -1524,7 +1524,7 @@ with every shell-loaded gun: other players hear the shells planned at the start,
 
 | Mod | Slot | Shop (wave; Endless Humans) | What it does |
 |---|---|---|---|
-| `furrowBayonet` Bayonet | `muzzle` | 600 (3; 2) | Nothing in the row: it gives F to the blade on this gun (`src/weapons/bayonetData.ts` `BAYONET` holds every number; the logic is piece 3, `bayonet.ts`, not built yet) |
+| `furrowBayonet` Bayonet | `muzzle` | 600 (3; 2) | Nothing in the row: it gives F to the blade on this gun (`src/weapons/bayonetData.ts` `BAYONET` holds every number; the logic is `src/weapons/bayonet.ts`, "The bayonet" below) |
 | `furrowScope` Trench scope | `sight` | 650 (4; 2) | `ads` zoom 0.59 (3x), 0.30 s. Not a full-screen scope (`scope` stays unset) |
 | `furrowSawn` Cut-down | `barrel` | 700 (5; 3) | Draw 0.18 s, aim time x0.17/0.24 (0.17 s on irons), falloff full to 18 m and half from 45 m, penetration x0.5 (0.6 m), kick x1.6, shake x1.7, FOV punch x1.8, `carbineShort` flash. `excludes: ['muzzle']`: no bayonet |
 | `furrowLong` Long barrel | `barrel` | 950 (6; 3) | Damage x1.15 on whatever the rounds left (299; AP 239.2, HP 448.5, +P 358.8), penetration +0.4 m (`AWL_BARREL`; HP stays 0), `scoutLong` wake, draw and aim +0.04 s. The bayonet's +0.16 m reach is `BAYONET.longReach` |
@@ -1546,9 +1546,63 @@ thick ticks) and icon (`src/ui/icons.ts`).
 shows the Awl's scope). Piece 2 builds the real rifle.
 
 **Co-op.** `REMOTE_FX.furrow` rounds; `REMOTE_MODS` rows for all seven. Third person it is drawn as the long rifle
-(`net/remote.ts propFor`: `sniperRifle`). Matrix cases `furrow`, `furrow-long`, `furrow-reload-strip`, `furrow-reload-rounds`
-in `tools/scripts/coop-fx-matrix.mjs`.
+(`net/remote.ts propFor`: `sniperRifle`). Matrix cases `furrow`, `furrow-long`, `furrow-reload-strip`, `furrow-reload-rounds`,
+`furrow-stab` and `furrow-charge` in `tools/scripts/coop-fx-matrix.mjs`; the bayonet's side is in `docs/notes/coop.md`
+("Weapons on other screens", the Furrow's bayonet).
 
 **Tests.** `src/weapons/furrow.test.ts`: the row, the mods' numbers and clashes, the shop lines and locks, `BAYONET`, both
 reloads in a range (sounds and ammo), the Billhook/Mattock plan guard, and a body shot and the bolt's 0.8 s.
+
+### The bayonet (`src/weapons/bayonet.ts`, 2026-12-04)
+
+With `furrowBayonet` fitted and the Furrow in hand, **F is always the bayonet**: no kick of any kind on this gun (owner's
+default, plan section 13). Every number is `BAYONET` in `bayonetData.ts`; the class is `Bayonet`, owned by `Weapons`.
+
+**The one hook.** `Weapons.meleePress()` is the only place F is decided: executions (the commented step 1, for branch
+`exec-a-core`; on this branch `meleeHold` is a field nothing sets, so it never offers), then the bayonet when
+`bayonet.fitted` (Furrow in hand with the mod), then `startKick()` exactly as before. `Weapons.quickMelee()` is "a tap was
+decided elsewhere": the stab with the bayonet, else the kick (executions' tap branch calls it). `Kick.ts` is not touched;
+on every other gun, and on the Furrow without the mod, F is today's kick (a spy test says so). `bayonet.cancel()` runs in
+`switchTo` and `stopEverything` (death, holster, pause to a menu, stims and anything that calls `occupy`), on a grenade press
+during a hold, and when the player is parked.
+
+**Tap (release before 0.35 s): the stab.** The press starts a hold; let go and the blade lands `stab.impactAt` (0.06 s)
+later. The one man nearest along the blade in a thrust cone (`swingTouches` with `thrust`, cone 0.30 rad, 2.1 m from the eye
+to his surface, +0.16 m with `furrowLong`), in sight: 150, push 120, type `slash`, source `furrow`, `severMult` 0, a head
+counted as the chest. 0.34 s and 0.08 s before the next. A man on the floor (the stomp's test, `Kick.findStompTarget`'s
+rules copied into `findFloored`) gets the downward stab instead: 1,000 to the head, as the stomp. A live grenade in
+`KICK.grenadeReach` is batted (`combat.batGrenade`). Nothing struck but a wall: sparks, `sword_hit2`, a `slash` decal.
+
+**Hold (0.35 s or more): the charge.** The rifle draws back with `viewmodel.setCharge(0..1)`, the ring fills from 0.12 s
+(`hud.hold`), and at 0.35 s `fire_select` and a 3-degree FOV punch say it is armed. No firing, aiming or reloading meanwhile
+(the frame returns while the bayonet is `busy`). Let go: `swing('heavy', 0.42)`, `katana_stab` and `blade_dash`, the dash
+streaks, and the lunge: 24 m/s for 0.22 s written to the player's velocity **every frame** (level on the ground; in the air
+along the look, at most 15 degrees up; one air lunge an airtime, back on landing or a wall run). A man within 7 m inside the
+lock cone (dot 0.9 with the look, in sight, on his feet) is steered at, at up to 28 m/s, and the lunge ends 1.2 m from his
+front (his middle plus 0.85 of his row's radius, as the katana counts a body). The blade is live from the first frame to
+0.06 s after: the first body met (2.3 m, cone 0.35) takes 600 through plates and a carried shield (`pierces`). Hit-stop 0.09
+(nothing in co-op), shake 0.5. Then the player keeps run speed (12.5 m/s along the charge). A dash pressed in the lunge ends
+it; a jump ends it at run speed. Afterwards F and the trigger wait 0.20 s after a hit, 0.30 s after a miss (in the player's
+own time: a hit-stop adds to it on the clock). A survivor (or a body over 0.6 m of radius, a boss or a machine) stops the
+lunge dead and is not carried.
+
+**Run through.** A man-sized body the charge kills rides the blade for 0.35 s (`gore.carry` on its chest, held 0.55 m past
+the muzzle by a spring, gravity taken off): callout `RUN THROUGH`, a jet of blood out of his back. On a guest the body is the
+host's word a moment later: the carry waits up to 0.25 s for it, then gives up. Then: a wall within 1.2 m ahead of his chest
+pins him (`gore.pin` by the chest, found by `raycastCorpses` as the Gaff finds its bodies; callout `PINNED`), early once he
+has ridden 0.26 s and is 0.45 m from it; otherwise he is thrown off forward and down at about 6 m/s (`gore.fling`, sized for
+the Trooper's ragdoll mass, 94 kg).
+
+**A stab is not a shot.** Each stab and lunge emits `weapon:fired` (weapon `furrow`, a `swing` note) so co-op draws it and a
+guest's claim has its shot. `bladeNotShot(f)` (a swing note from a non-melee weapon) keeps it from counting as a gunshot in:
+the Outpost's noise (`onFired`), the chatter's `notice` and `quiet`, the villain's tracker and devices, `EnemyManager`'s
+near-miss pressure, the Recoil Thrusters implant (the Cloak Weave still breaks, as for any swing), the Deadeye round, the run
+report's shots (and `bladeHit` its hits), the co-op crowd count, and PvP (which has no blade for a gun, so a stab sends
+nothing there).
+
+**Measured in the range** (`tools/scripts/furrow-bayonet.mjs`, `FB_PROBE=1`, the game's own player): free lunge 5.38 m;
+at a Trooper 6 m off it ends 1.14 m from his front, 600 dealt, 12.5 m/s 0.1 s later; lockouts 0.20 s (hit) and 0.30 s
+(miss); a Trooper rides the blade 0.36 s and is thrown about 1.9 m on; with a wall 1 m behind him he is pinned and his chest
+stays within 0.21 m of the wall for 2 s; a Brute takes 600 and is not carried. `src/weapons/bayonet.test.ts` holds the rest.
+**Not yet:** the real model (piece 2) and its stab, lunge and downward stab clips; until it lands the stand-in does not move.
 

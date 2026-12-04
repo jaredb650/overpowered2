@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { HumanoidBone } from '../characters/rig';
 import { CG, type CharacterInstance, type CorpseHit, type Ctx } from '../core/contracts';
+import { isGuest } from '../core/coop';
 import { toldKill, type DamageResult, type EnemyInstance, type FireNote, type WeaponModifiers } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import { extraDamage } from '../progression/implants';
@@ -565,7 +566,10 @@ export class Bayonet {
     this.hit = true;
     const dmg = L.damage * this.meleeMult();
     const res = this.blow(e, this.best, dmg, L.force, true);
-    const killed = toldKill(res);
+    // A guest's word on a man's death is the host's, and a guest guesses one only for a blow to the heart or the head: for a
+    // 600 blade through the chest it guesses from what it knows of his health, so the charge rides on as it does alone. The
+    // carry then waits for the host's kill (CARRY_WAIT) and lets go if it does not come.
+    const killed = toldKill(res) || (isGuest(c) && !res.blocked && !e.isBoss && e.health - dmg <= 0);
     const last = this.last;
     last.hit = true;
     last.killed = killed;
@@ -717,6 +721,13 @@ export class Bayonet {
     h.region = 'chest';
     this.pinAnchor.copy(wallAt).addScaledVector(wallNormal, PIN_OFF);
     gore.pin(h, this.pinAnchor);
+    // The blade is in the wall with him: the player stops there, and does not run on into the body they have just nailed up.
+    const v = c.player.velocity;
+    const along = v.x * this.carryDir.x + v.z * this.carryDir.z;
+    if (along > 0) {
+      v.x -= this.carryDir.x * along;
+      v.z -= this.carryDir.z * along;
+    }
     c.audio.play('stake_hit_flesh', { position: wallAt, pitch: 0.85 });
     c.audio.play('sword_hit2', { position: wallAt, volume: 0.8, pitchJitter: 0.06 });
     c.fx.sparks(wallAt, wallNormal, 8, 0xfff2cc);

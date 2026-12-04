@@ -1367,6 +1367,19 @@ begun 350 ms in), which is what lag does; those checks now allow for it, but tha
 the one miss a fixed spark count that a 2 fps page could not reach (now relative to the shooter's). Not run: four players,
 real WebRTC (`COOP_NET=rtc`), and any mode but the Crucible.
 
+**The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Nothing new on the wire. Each stab and each charge is a
+`weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` `katana_stab`,
+`heavy` for the charge and the downward stab): the watcher plays the swing on the friend's body and its sound from them. The
+charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is an
+ordinary hit claim, source `furrow`, type `slash`: the host classes it as that gun's, the swing's `weapon:fired` is its shot, and
+the claim carries `pierces`/`armorPiercing`, so a guest's charge goes through a plate on the host as it does alone. Carrying and
+pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); on a guest the carry waits up to 0.25 s
+for the host's kill, and others see the body thrown by the hit. Hit-stop does nothing in co-op, as everywhere. The stab is no
+shot to anyone counting shots (`bladeNotShot`), including `crowd.ts`'s count for the villain. **Known limits:** the wind-up
+pose is not shown on the friend's body, and the bayonet is not on the third-person rifle prop. Proofs: matrix cases
+`furrow-stab` and `furrow-charge`, and `FB_DO=guest tools/scripts/furrow-bayonet.mjs` (two pages, loopback, Endless Humans: a
+guest's charge kills a Trooper on the host and takes off a plated Warden on the host what the host's own charge takes off).
+
 ## The shared world: pods, dropped guns, things that break (overhaul lane "world-a", 2026-11-18)
 
 Owner decision 4: everything is shared. One supply pod, guns on the ground that anyone can take, and one set of barrels, windows

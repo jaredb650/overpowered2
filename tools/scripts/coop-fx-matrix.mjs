@@ -552,6 +552,22 @@ const CASES = [
   // The Furrow (docs/proposals/furrow-rifle.md section 5): a shot, the long barrel's wake, and both reloads.
   { id: 'furrow', weapon: 'furrow', fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'furrow-long', weapon: 'furrow', mods: ['furrowLong'], fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  // Its bayonet (weapons/bayonet.ts): a tap of the melee key is the stab, held and let go it is the charge. Each is a swing on
+  // their body with its sound; the charge also sends the dash's streaks and its sound (melee:fx), as the katana's dash does.
+  { id: 'furrow-stab', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { tap: 80 }, settle: 900, shotAt: 160,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the stab arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(n(w.log.sounds, 'katana_stab') >= 1, 'the stab is heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
+  { id: 'furrow-charge', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { hold: 650 }, settle: 1400, shotAt: 250,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the charge arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(s.sent.mfx >= 2 && w.drawn.mfx === s.sent.mfx, `its streaks and dash sound arrived (${s.sent.mfx} sent, ${w.drawn.mfx} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(n(w.log.fx, 'dashStreaks') >= 1, 'at least one row of dash streaks', w.log.fx);
+      ok(n(w.log.sounds, 'katana_stab') >= 1 && n(w.log.sounds, 'blade_dash') >= 1, 'the thrust and the dash are heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
   { id: 'autocannon', weapon: 'autocannon', fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300, expect: launcher() },
   { id: 'autocannon-flak', weapon: 'autocannon', mods: ['autocannonFlak'], fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300,
     expect: launcher({ more(s, w, ok) {
