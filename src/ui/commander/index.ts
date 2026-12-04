@@ -237,9 +237,9 @@ export class CommanderHud {
     this.open(MISSION_ID ? [words] : offer ? [words, receipt, ...handoverPages()] : [words, receipt]);
   }
 
-  /** Pages with nothing waiting on them: the Overtime answers and its end. */
-  say(pages: Page[]): void {
-    this.afterLast = null;
+  /** Overtime pages outside the round briefing. */
+  say(pages: Page[], afterLast: (() => void) | null = null): void {
+    this.afterLast = afterLast;
     this.open(pages);
     // Not a briefing: reading past these must not cut the 60 s break short (`commander:skipped`).
     this.aside = true;

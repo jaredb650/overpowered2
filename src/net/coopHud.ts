@@ -5,15 +5,18 @@
  * HUD; the end board sits over everything (Hud.teamBoard), because the HUD hides once the mouse is let go.
  */
 import type { Ctx } from '../core/contracts';
+import { handoverPages, OVERTIME_TEXT } from '../ui/commander/overtime';
 import { div, h, span } from '../ui/dom';
 import { ENEMY_NAMES } from '../ui/data';
+import type { Hud } from '../ui/Hud';
+import { overtimeNotice } from '../ui/screens/overtime';
+import { menuButton } from '../ui/screens/parts';
 import { CHAT_MAX } from './lobby';
 import type { CoopSession } from './index';
 import type { Ending, Team } from './team';
 import { CUT_TO } from './teamBreak';
 import type { Card } from './worldProtocol';
 import type { KillNews } from './world/credit';
-import { OT_WHITCOMBE } from './world/overtime';
 
 type Row = { card: Card; name: string; color: string; me: boolean };
 
@@ -233,11 +236,11 @@ export class CoopHud {
   }
 
   overtime(team: Team, phase: 'handover' | 'offer' | 'closed', left: number): void {
+    const hud = this.ctx.hud as Ctx['hud'] & Partial<Pick<Hud, 'commanderPages' | 'teamBoard' | 'resume'>>;
     if (phase === 'handover') {
-      this.overtimeCommand();
+      hud.commanderPages?.(handoverPages(), this.session.hosting ? () => team.offerOvertime() : undefined);
       return;
     }
-    const hud = this.ctx.hud as Ctx['hud'] & { teamBoard?(el: HTMLElement): void; resume?(): boolean };
     if (phase === 'closed') {
       const wasOpen = this.overtimeForm !== null;
       this.overtimeForm?.remove();
@@ -247,22 +250,17 @@ export class CoopHud {
     }
     this.closeChat();
     this.overtimeUntil = performance.now() + left;
-    const form = div('cq-end cq-ot-form',
-      div('cq-title', 'Notice of Extension · Form 7742-C/OT'),
-      div('cq-sub', 'Contract fulfilled. Overtime is available at time and a half. Once accepted, it ends only on death.'),
-    );
-    if (this.session.hosting) {
-      const controls = div('cq-btns');
-      for (const [label, answer] of [['Accept overtime', 'accept'], ['Clock out', 'clockOut']] as const) {
-        const button = h('button', 'mi mi-small cq-btn', span('mi-t', label));
-        button.type = 'button';
-        button.addEventListener('click', () => team.answerOvertime(answer));
-        controls.append(button);
-      }
-      form.append(controls);
+    const f = OVERTIME_TEXT.form;
+    const answers = this.session.hosting
+      ? [menuButton(f.accept, () => team.answerOvertime('accept')),
+        menuButton(f.clockOut, () => team.answerOvertime('clockOut'))]
+      : [];
+    for (const { el, activate } of answers) {
+      el.tabIndex = 0;
+      el.addEventListener('click', () => activate?.());
     }
     this.overtimeClock = div('cq-foot');
-    form.append(this.overtimeClock);
+    const form = div('cq-end cq-ot-form', overtimeNotice(answers.map(answer => answer.el), this.overtimeClock));
     this.overtimeForm = div('cq-over', form);
     this.overtimeForm.setAttribute('role', 'dialog');
     this.overtimeForm.setAttribute('aria-label', 'Notice of Extension');
@@ -271,7 +269,7 @@ export class CoopHud {
   }
 
   overtimeCommand(): void {
-    this.ctx.hud.banner(OT_WHITCOMBE, 'Theatre Command');
+    (this.ctx.hud as Ctx['hud'] & Partial<Pick<Hud, 'commanderPages'>>).commanderPages?.(handoverPages().slice(0, 1));
   }
 
   private table(rows: Row[], title: string): HTMLElement {

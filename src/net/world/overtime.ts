@@ -10,7 +10,7 @@ import { COOP_FORM_TIMEOUT_SECONDS, FIRST_OT_ROUND, HANDOVER_SECONDS, RETIRED, t
 
 export const OT_FORM_MS = COOP_FORM_TIMEOUT_SECONDS * 1000;
 /** Reading the host's pages is the normal trigger. This is the backstop for a hidden or stalled HUD. */
-export const OT_HANDOVER_MS = (HANDOVER_SECONDS + 4) * 1000;
+export const OT_HANDOVER_MS = (HANDOVER_SECONDS + 10) * 1000;
 export const OT_WHITCOMBE = 'General Whitcombe';
 export const OT_TIMEOUT = 'No answer was received. Silence has been filed as a resignation.';
 

@@ -1,20 +1,19 @@
 // Stage 1 Overtime proofs. Runs through coop-all.mjs on two real game pages.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inMatch, kit, lateGuest, live, resetNet, startParty } from './coop-kit.mjs';
+import { inMatch, kit, lateGuest, live, resetNet, startParty, teleport } from './coop-kit.mjs';
 
 const CASE = process.env.COOP_OT_CASE ?? 'choice';
 
 const wait = (page, fn, arg = null, timeout = 30000) => page.waitForFunction(fn, arg, { timeout, polling: 80 });
 const round = (page, n) => wait(page, n => window.__op2.ctx.waves.wave === n, n);
 
-async function jump(host, n, enter) {
-  await host.evaluate(([n, enter]) => {
+async function jump(host, n) {
+  await host.evaluate(n => {
     const { ctx } = window.__op2;
     for (const enemy of [...ctx.enemies.alive]) ctx.enemies.withdraw(enemy);
     ctx.enemies.queued = 0;
-    if (enter) {
-      ctx.waves.enterOvertime();
+    if (n >= 11) {
       let seed = 7;
       ctx.waves.overtimeLoop.roll = () => {
         seed = (seed + 0x6d2b79f5) >>> 0;
@@ -25,35 +24,72 @@ async function jump(host, n, enter) {
       };
     }
     ctx.waves.jumpTo(n);
-  }, [n, enter]);
+  }, n);
 }
 
-async function seeOffer(party) {
+async function seeOffer(party, check, out) {
   const { host, pages } = party;
-  await jump(host, 10, false);
+  await host.evaluate(() => {
+    const { ctx } = window.__op2;
+    window.__otHandover = { names: [] };
+    const handover = window.__otHandover;
+    const box = document.querySelector('.cmd-box');
+    new MutationObserver(() => {
+      if (box.classList.contains('on')) handover.names.push(box.querySelector('.cmd-name').textContent);
+    }).observe(box, { attributes: true, attributeFilter: ['class'] });
+    ctx.events.on('commander:fulfilled', () => { handover.fulfilled = performance.now(); });
+    ctx.events.on('commander:done', () => { handover.closed = performance.now(); });
+    ctx.events.on('overtime:offered', () => { handover.offered = performance.now(); });
+    ctx.events.on('overtime:choice', () => { handover.answered = performance.now(); });
+  });
+  await jump(host, 10);
   await round(host, 10);
   await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.summon());
   await wait(host, () => window.__op2.ctx.enemies.outpost.commander.person.body?.alive === true);
   await host.evaluate(() => {
     const { ctx } = window.__op2;
-    const target = ctx.enemies.outpost.commander.person.body;
     ctx.waves.cursor = ctx.waves.queue.length;
     ctx.waves.seat = 0;
     ctx.enemies.queued = 0;
+    const target = ctx.enemies.outpost.commander.person.body;
     for (const enemy of [...ctx.enemies.alive]) if (enemy !== target) ctx.enemies.withdraw(enemy);
-    target.armor = 0;
-    if (target.plates) target.plates.length = 0;
-    target.health = 5;
-    const point = target.center.clone();
-    const dir = point.clone().set(0, 0, 1);
-    ctx.enemies.applyDamage(target, { amount: 9999, point, dir, source: 'smg', type: 'bullet', force: 0, region: 'chest' });
   });
+  const until = Date.now() + 20000;
+  out.commanderHits = 0;
+  while (Date.now() < until && !(await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.dead))) {
+    await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      const target = ctx.enemies.outpost.commander.person.body;
+      if (!target?.alive) return;
+      target.armor = 0;
+      if (target.plates) target.plates.length = 0;
+      target.health = Math.min(target.health, 5);
+      const point = target.center.clone();
+      const dir = point.clone().set(0, 0, 1);
+      ctx.enemies.applyDamage(target, { amount: 9999, point, dir, source: 'smg', type: 'bullet', force: 0, region: 'chest' });
+    });
+    out.commanderHits++;
+    await party.sleep(250);
+  }
+  check(await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.dead), 'The round-10 Commander died', out.commanderHits);
   await Promise.all(pages.map(page => page.locator('.cq-ot-form').waitFor({ state: 'visible', timeout: 60000 })));
+  out.handover = await host.evaluate(() => window.__otHandover);
+  const { names, fulfilled, closed, offered } = out.handover;
+  check(names.some(name => name.includes('Whitcombe')) && fulfilled < closed && offered - closed >= 0 && offered - closed < 1000,
+    'The shared Whitcombe handover played and its last page opened the form', out.handover);
+  const forms = await Promise.all(pages.map(page => page.locator('.cq-ot-form .nt-ref').textContent()));
+  check(forms.every(ref => ref === 'Form 7742-C/OT'), 'Every page sees the shared Notice of Extension', forms);
+}
+
+async function accept(party) {
+  await party.host.getByRole('button', { name: 'Accept overtime' }).click();
+  await Promise.all(party.pages.map(page => wait(page, () => window.__op2.ctx.coop.world.team.overtimeChoice?.answer === 'accept')));
+  await wait(party.host, () => window.__op2.ctx.waves.overtimeLoop.entered);
 }
 
 async function choice(party, check, out) {
   const { host, guest, pages } = party;
-  await seeOffer(party);
+  await seeOffer(party, check, out);
   check(await guest.getByRole('button', { name: 'Accept overtime' }).count() === 0, 'The guest sees the form and the host has the answer buttons');
   const before = await host.evaluate(() => window.__op2.ctx.time.elapsed);
   await party.sleep(350);
@@ -65,8 +101,7 @@ async function choice(party, check, out) {
       if (e.wave >= 11) window.__otStarts.push({ now: ctx.waves.wave, start: ctx.coop.world.team.overtimeRound?.waveStart });
     });
   })));
-  await host.getByRole('button', { name: 'Accept overtime' }).click();
-  await Promise.all(pages.map(page => wait(page, () => window.__op2.ctx.coop.world.team.overtimeChoice?.answer === 'accept')));
+  await accept(party);
   out.break = await host.evaluate(() => window.__op2.ctx.waves.nextWaveIn);
   check(out.break > 58 && out.break <= 60, 'Accept starts the 60 second break', out.break);
   await host.evaluate(() => { window.__op2.ctx.waves.nextWaveIn = 0.1; });
@@ -118,8 +153,10 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 async function air(party, check, out) {
   const { host, guest, sleep } = party;
+  await seeOffer(party, check, out);
+  await accept(party);
   await resetNet(host);
-  await jump(host, 15, true);
+  await jump(host, 15);
   await Promise.all([round(host, 15), round(guest, 15)]);
   const start = Date.now();
   out.samples = [];
@@ -169,7 +206,9 @@ async function air(party, check, out) {
 }
 
 async function late(party, check, out) {
-  await jump(party.host, 12, true);
+  await seeOffer(party, check, out);
+  await accept(party);
+  await jump(party.host, 12);
   await round(party.host, 12);
   const newcomer = await lateGuest(party, 'OVERTIME-LATE');
   await inMatch([newcomer], 'outpost');
@@ -186,14 +225,85 @@ async function late(party, check, out) {
     'A new guest sees round 12, Whitcombe’s name and the score rate', out.late);
 }
 
+async function timeout(party, check, out) {
+  await seeOffer(party, check, out);
+  await Promise.all(party.pages.map(page => wait(page, () => window.__op2.ctx.coop.world.team.ending === 'fulfilled', null, 45000)));
+  out.timeout = await party.host.evaluate(() => {
+    const { ctx } = window.__op2;
+    const { team } = ctx.coop.world;
+    return { ms: window.__otHandover.answered - window.__otHandover.offered, answer: team.overtimeChoice.answer, joined: !!team.overtimeJoin };
+  });
+  out.endings = await Promise.all(party.pages.map(page => page.locator('.cq-over .cq-big').textContent()));
+  check(out.timeout.ms >= 30000 && out.timeout.ms < 32000 && out.timeout.answer === 'clockOut' && !out.timeout.joined
+    && out.endings.every(title => title === 'CONTRACT FULFILLED'), 'The unanswered real form clocks out the whole team after 30 seconds', out.timeout);
+}
+
+async function fallbacks(party, check, out) {
+  const { host, pages, sleep } = party;
+  check(pages.length === 4, 'The fallback proof uses four live players', pages.length);
+  await seeOffer(party, check, out);
+  await accept(party);
+  const stations = await host.evaluate(() => {
+    const { ctx } = window.__op2;
+    const loop = ctx.waves.overtimeLoop;
+    window.__otClearance = { attempts: 0, blocked: 0, fallbacks: 0 };
+    const dispatch = loop.dispatch;
+    const point = ctx.player.position.clone();
+    loop.dispatch = function (arrival, way) {
+      const marks = way === 'rope' ? this.marks.hover : way === 'parachute' ? this.marks.drop : [];
+      const blocked = marks.length > 0 && marks.every(m => this.o.playerDistance(point.set(m.x, m.y, m.z)) < 15);
+      const count = this.stats.fallbacks;
+      if (marks.length) window.__otClearance.attempts++;
+      if (blocked) window.__otClearance.blocked++;
+      dispatch.call(this, arrival, way);
+      if (blocked) window.__otClearance.fallbacks += this.stats.fallbacks - count;
+    };
+    return ['n', 'e', 's', 'w'].map(side => {
+      const [a, b] = loop.marks.hover.filter(mark => mark.id.startsWith(`yard-${side}`));
+      return [(a.x + b.x) / 2, a.y + 0.25, (a.z + b.z) / 2];
+    });
+  });
+  await Promise.all(pages.map((page, i) => teleport(page, stations[i])));
+  await wait(host, () => {
+    const { ctx } = window.__op2;
+    const loop = ctx.waves.overtimeLoop;
+    const point = ctx.player.position.clone();
+    return loop.marks.hover.every(m => loop.o.playerDistance(point.set(m.x, m.y, m.z)) < 15);
+  });
+  await jump(host, 15);
+  await round(host, 15);
+  const end = Date.now() + 90000;
+  while (Date.now() < end) {
+    if (await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      if (ctx.waves.phase === 'intermission') return true;
+      for (const enemy of [...ctx.enemies.alive]) {
+        if (enemy.pinned) continue;
+        const point = enemy.center.clone();
+        ctx.enemies.applyDamage(enemy, { amount: 9999, point, dir: point.clone().set(0, 0, 1), source: 'smg', type: 'true', force: 0, region: 'chest' });
+      }
+      return false;
+    })) break;
+    await sleep(500);
+  }
+  out.fallbacks = await host.evaluate(() => {
+    const { waves, coop } = window.__op2.ctx;
+    return { round: waves.wave, phase: waves.phase, players: coop.lobby.players.length,
+      stats: waves.overtimeLoop.stats, clearance: window.__otClearance };
+  });
+  check(out.fallbacks.round === 15 && out.fallbacks.phase === 'intermission' && out.fallbacks.players === 4
+    && out.fallbacks.clearance.fallbacks > 0 && out.fallbacks.clearance.fallbacks === out.fallbacks.clearance.blocked,
+  'Every arrival with all its marks covered fell back to the gate in a complete four-player round', out.fallbacks);
+}
+
 export default async function (host, { outDir, sleep }) {
   const out = { case: CASE, checks: [], errors: [], screenshots: [] };
   const { check, progress } = kit(outDir, 'coop-overtime', out, sleep);
   let party;
   try {
-    party = await startParty(host, { mode: 'outpost', progress, sleep, out });
+    party = await startParty(host, { mode: 'outpost', players: CASE === 'fallbacks' ? 4 : 2, progress, sleep, out });
     await live(party);
-    await { choice, air, late }[CASE](party, check, out);
+    await { choice, air, late, timeout, fallbacks }[CASE](party, check, out);
     check(out.errors.length === 0, 'The pages had no script errors', out.errors);
   } catch (error) {
     out.failure = error.message;

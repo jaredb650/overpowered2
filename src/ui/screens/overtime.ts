@@ -12,6 +12,19 @@ import type { Nav, NavItem } from './nav';
 import { menuButton } from './parts';
 import type { Screen } from './Screens';
 
+export function overtimeNotice(answers: readonly HTMLElement[], clock?: HTMLElement): HTMLElement {
+  const f = OVERTIME_TEXT.form;
+  const notice = div('nt ot-form',
+    span('nt-office', COUNCIL_OFFICE),
+    div('nt-head', span('nt-title', f.title), span('nt-ref', f.ref)),
+    ...f.body.map(line => h('p', 'nt-p', line)),
+  );
+  if (answers.length) notice.append(div('mm-list ot-answers', ...answers));
+  notice.append(div('nt-foot', f.foot));
+  if (clock) notice.append(clock);
+  return notice;
+}
+
 export class OvertimeForm implements Screen {
   readonly el: HTMLElement;
   private readonly items: NavItem[];
@@ -22,15 +35,7 @@ export class OvertimeForm implements Screen {
       menuButton(f.accept, () => this.hud.answerOvertime(true)),
       menuButton(f.clockOut, () => this.hud.answerOvertime(false)),
     ];
-    this.el = div('scr scr-overtime',
-      div('nt ot-form',
-        span('nt-office', COUNCIL_OFFICE),
-        div('nt-head', span('nt-title', f.title), span('nt-ref', f.ref)),
-        ...f.body.map(line => h('p', 'nt-p', line)),
-        div('mm-list ot-answers', ...this.items.map(i => i.el)),
-        div('nt-foot', f.foot),
-      ),
-    );
+    this.el = div('scr scr-overtime', overtimeNotice(this.items.map(i => i.el)));
   }
 
   open(nav: Nav): void {
