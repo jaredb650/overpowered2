@@ -26,7 +26,7 @@ beforeAll(() => {
   def = augerDef(new Kit(mats));
 });
 
-interface Pose { sinceFire?: number; reload?: number; mag?: number; charge?: number; draw?: number; mods?: ModId[]; }
+interface Pose { sinceFire?: number; reload?: number; mag?: number; reserve?: number; charge?: number; draw?: number; aim?: number; mods?: ModId[]; }
 
 function pose(o: Pose = {}): Anim {
   const a = new Anim();
@@ -36,6 +36,8 @@ function pose(o: Pose = {}): Anim {
   a.reload = o.reload ?? -1;
   a.mag = o.mag ?? 10;
   a.magSize = 10;
+  a.reserve = o.reserve ?? 30;
+  a.aim = o.aim ?? 0;
   a.charge = o.charge ?? 0;
   a.draw = o.draw ?? 1;
   a.mods = new Set(o.mods ?? []);
@@ -186,6 +188,57 @@ describe('the AUGER\'s size and layout', () => {
     expect(eye.y).toBeLessThan(sight[1]);
     expect(eye.z).toBeGreaterThan(rear[2]);
     expect(def.mods!.augerScope!.sight![0]).toBe(sight[0]);
+  });
+
+  it('marks a special load with a thin band of its colour on the magazine\'s top lip, and nothing else on the magazine', () => {
+    const P = def.model.parts;
+    for (const [mod, band, other] of [['augerTungsten', 'bandTungsten', 'bandScab'], ['augerScab', 'bandScab', 'bandTungsten']] as const) {
+      expect(P[band]!.parent).toBe(P.mag);
+      expect([def.mods![mod]!.also ?? []].flat()).toContain(band);
+      pose({ mods: [mod] });
+      expect(P[band]!.visible).toBe(true);
+      expect(P[other]!.visible).toBe(false);
+      // Thin, along the outer end's top edge: under 1 cm wide and deep, on the part of the magazine that is outside the gun.
+      const b = box(band);
+      const mag = box('mag');
+      expect(b.max.x - b.min.x).toBeLessThan(0.035);
+      expect(b.max.y - b.min.y).toBeLessThan(0.009);
+      expect(b.max.x).toBeLessThan(-0.17);
+      expect(b.max.y).toBeGreaterThan(mag.max.y - 0.004);
+    }
+    pose();
+    expect(P.bandTungsten!.visible || P.bandScab!.visible).toBe(false);
+    // Every other part a special load shows is a bullet on a round.
+    for (const look of [def.mods!.augerTungsten!, def.mods!.augerScab!]) {
+      for (const name of [look.part, ...[look.also ?? []].flat()]) {
+        if (name.startsWith('band')) continue;
+        expect(P[name]!.parent === P.r0 || P[name]!.parent === P.r1, name).toBe(true);
+      }
+    }
+  });
+
+  it('does not draw the eyepiece cone once aimed through the open sights, and does with the telescope fitted', () => {
+    const P = def.model.parts;
+    expect(P.eyepiece).toBeDefined();
+    expect(pose().parts.eyepiece!.visible).toBe(true);
+    expect(pose({ aim: 0.5 }).parts.eyepiece!.visible).toBe(true);
+    expect(pose({ aim: 0.9 }).parts.eyepiece!.visible).toBe(false);
+    expect(pose({ aim: 1 }).parts.eyepiece!.visible).toBe(false);
+    expect(pose({ aim: 1, mods: ['augerScope'] }).parts.eyepiece!.visible).toBe(true);
+    // It is the cone behind the sight's body, under the open sights' line.
+    pose();
+    const cone = box('eyepiece');
+    expect(cone.max.y).toBeLessThan(def.sight![1]);
+    expect(cone.min.z).toBeGreaterThan(def.rear![2] - 0.01);
+  });
+
+  it('rakes the grip back about 15 degrees, the right hand with it', () => {
+    pose();
+    const hand = def.model.sockets.gripR!;
+    const down = new THREE.Vector3(1, 0, 0).applyQuaternion(hand.quaternion);
+    // The right hand's pinky side runs down the grip: raked back 15 degrees from straight down.
+    expect(Math.atan2(down.z, -down.y) * 180 / Math.PI).toBeGreaterThan(13);
+    expect(Math.atan2(down.z, -down.y) * 180 / Math.PI).toBeLessThan(17);
   });
 
   it('folds the ring leaf forward when the telescope is fitted, and stands it again without', () => {
@@ -368,12 +421,15 @@ describe('the AUGER\'s reload', () => {
     const plain = pose({ mag: 2 }).parts;
     expect(plain.tipStd!.visible && plain.tipStd1!.visible).toBe(true);
     expect(plain.tipTungsten!.visible || plain.tipTungsten1!.visible || plain.tipScab!.visible || plain.tipScab1!.visible).toBe(false);
-    // The special loads colour the rounds only: nothing of theirs is on the magazine's body.
-    expect(P.bandTungsten).toBeUndefined();
-    expect(P.bandScab).toBeUndefined();
-    for (const look of [def.mods!.augerTungsten!, def.mods!.augerScab!]) {
-      for (const name of [look.part, ...[look.also ?? []].flat()]) expect(P[name]!.parent === P.r0 || P[name]!.parent === P.r1, name).toBe(true);
-    }
+    // A fresh magazine holds what the reserve can fill: one round shows when one is all there is, none when there is none.
+    const mid = (AUGER_RELOAD.empty.clear + AUGER_RELOAD.empty.seated) / 2;
+    expect(seen({ reload: mid, mag: 0, reserve: 30 })).toEqual([true, true]);
+    expect(seen({ reload: mid, mag: 0, reserve: 2 })).toEqual([true, true]);
+    expect(seen({ reload: mid, mag: 0, reserve: 1 })).toEqual([true, false]);
+    expect(seen({ reload: mid, mag: 0, reserve: 0 })).toEqual([false, false]);
+    const tac = (AUGER_RELOAD.mag.clear + AUGER_RELOAD.mag.seated) / 2;
+    expect(seen({ reload: tac, mag: 1, reserve: 0 })).toEqual([true, false]);
+    expect(seen({ reload: tac, mag: 1, reserve: 1 })).toEqual([true, true]);
   });
 
   it('works the crank three times on the three clicks, the bolt coming back a third each stroke, and lets it go on the slap', () => {

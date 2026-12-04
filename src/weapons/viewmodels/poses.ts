@@ -46,6 +46,10 @@ export const HANDS = {
   tap: pose({
     thumb: [0.1, -0.1, 0.15, 0.1], index: [0.08, 0.14, 0.1, 0.05], middle: [0.1, 0.16, 0.12, -0.02], ring: [1.15, 1.4, 0.9, 0], pinky: [1.2, 1.4, 0.9, -0.02],
   }),
+  /** Closed round a knob the size of a door knob, from above: the AUGER's cocking crank. */
+  crank: pose({
+    thumb: [0.95, 0.55, 0.45, 0.3], index: [0.95, 1.15, 0.7, 0.07], middle: [1.02, 1.22, 0.75, 0.02], ring: [1.06, 1.24, 0.76, -0.04], pinky: [1.1, 1.24, 0.78, -0.09],
+  }),
   /** Around a sphere the size of a fist. */
   ball: pose({
     thumb: [0.95, 0.5, 0.35, 0.3], index: [0.7, 0.85, 0.5, 0.1], middle: [0.75, 0.9, 0.55, 0.02], ring: [0.8, 0.92, 0.55, -0.05], pinky: [0.85, 0.95, 0.58, -0.1],

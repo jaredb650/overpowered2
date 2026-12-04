@@ -88,8 +88,10 @@ const SPLAY = 0.5;
 /** The bolt's run in the right-hand window, and the barrel's on a shot. */
 const BOLT_RUN = 0.12;
 const BARREL_KICK = 0.06;
+/** How far up the aim the eyepiece cone stops being drawn: where the rig hides a magnified sight's tube (`INNER_AT` in rig.ts). */
+const EYEPIECE_AT = 0.85;
 /** How far up and back a stroke swings the crank, radians. */
-const STROKE = 1.75;
+const STROKE = 1.4;
 
 export const AUGER_SIZE = {
   muzzle: Z_MUZZLE + Z0, butt: Z_BUTT + Z0, length: Z_BUTT - Z_MUZZLE, bare: BARREL_RUN, brake: BRAKE, bipod: BIPOD_Z + Z0, barrelKick: BARREL_KICK, boltRun: BOLT_RUN,
@@ -97,24 +99,28 @@ export const AUGER_SIZE = {
 
 // --- Finishes: blued steel, a brighter worn steel, and the composition and rubber ---------------------
 
-/** The body: blued black steel, cold, with the plum cast old bluing takes. */
-const BLUE: Finish = { color: 0x45404a, rough: 0.4, metal: 0.55, wear: 0.55, kind: Kind.satin };
-/** The polished flats on it. */
-const BLUE_BRIGHT: Finish = { color: 0x625c6a, rough: 0.28, metal: 0.7, wear: 0.3, kind: Kind.satin };
+/** The body: old blued steel, near black and neutral, so the game's cold light lands it at dark steel and not at violet. Little edge wear. */
+const BLUE: Finish = { color: 0x4b4b4f, rough: 0.5, metal: 0.34, wear: 0.1, kind: Kind.satin };
+/** The polished flats on it, where the bluing has gone to a brown-plum patina; and the worn grey steel along the top edges. */
+const BLUE_BRIGHT: Finish = { color: 0x57504f, rough: 0.32, metal: 0.45, wear: 0.12, kind: Kind.satin };
+const EDGE_STEEL: Finish = { color: 0x66686c, rough: 0.52, metal: 0.5, wear: 0.3, kind: Kind.satin };
 /** Brighter worn steel: the barrel's run, the collars, the cocking piece, the crank. */
-const BARREL: Finish = { color: 0x4a4d57, rough: 0.34, metal: 0.75, wear: 0.45, heat: 1, kind: Kind.brushed };
-const WORN: Finish = { color: 0x6a6e77, rough: 0.36, metal: 0.85, wear: 0.3, kind: Kind.brushed };
-const WORN_DARK: Finish = { color: 0x484b54, rough: 0.4, metal: 0.7, wear: 0.4 };
-const KNURL: Finish = { color: 0x3c3e44, rough: 0.66, metal: 0.5, wear: 0.5 };
+/** The barrel is the glossiest thing on the gun, a step brighter than the body; a bright ring behind the brake. */
+const BARREL: Finish = { color: 0x5c6068, rough: 0.2, metal: 0.62, wear: 0.2, heat: 1, kind: Kind.satin };
+const RING: Finish = { color: 0xa9adb4, rough: 0.28, metal: 0.85, wear: 0.1, kind: Kind.brushed };
+const WORN: Finish = { color: 0x74777c, rough: 0.36, metal: 0.85, wear: 0.25, kind: Kind.brushed };
+const WORN_DARK: Finish = { color: 0x58595d, rough: 0.44, metal: 0.55, wear: 0.25 };
+const KNURL: Finish = { color: 0x717378, rough: 0.78, metal: 0.3, wear: 0.2 };
 /** The magazine's dull grey phosphate. */
-const PARK: Finish = { color: 0x484a4c, rough: 0.64, metal: 0.45, wear: 0.6 };
-const PARK_DARK: Finish = { color: 0x35373a, rough: 0.66, metal: 0.45, wear: 0.6 };
-/** The grip's red-brown composition, the black knobs, the pad's rubber, the feet. */
-const GRIP: Finish = { color: 0x4d2517, rough: 0.52, metal: 0, wear: 0.08 };
-const GRIP_DARK: Finish = { color: 0x2c140b, rough: 0.6, metal: 0, wear: 0.05 };
+const PARK: Finish = { color: 0x55575a, rough: 0.66, metal: 0.4, wear: 0.3 };
+const PARK_DARK: Finish = { color: 0x3d3f42, rough: 0.68, metal: 0.4, wear: 0.3 };
+/** The grip's walnut-brown composition, the black knobs, the pad's rubber, the feet, the sight's aged brass. */
+const GRIP: Finish = { color: 0x40291a, rough: 0.56, metal: 0, wear: 0.05 };
+const GRIP_DARK: Finish = { color: 0x24160d, rough: 0.64, metal: 0, wear: 0.03 };
+const AGED_BRASS: Finish = { color: 0x6b5730, rough: 0.52, metal: 0.85, wear: 0.05 };
 const KNOB: Finish = { color: 0x17181b, rough: 0.42, metal: 0.05, wear: 0.2 };
 const PAINT: Finish = { color: 0x1a1b1e, rough: 0.5, metal: 0.25, wear: 0.95 };
-const FOOT: Finish = { color: 0x53565a, rough: 0.56, metal: 0.85, wear: 0.4 };
+const FOOT: Finish = { color: 0x5c5e61, rough: 0.58, metal: 0.7, wear: 0.3 };
 const LENS: Finish = { color: 0x0b1322, rough: 0.07, metal: 0.9, wear: 0 };
 const BULLET: Finish = { color: 0x25272b, rough: 0.46, metal: 0.6, wear: 0.2 };
 const TUNGSTEN: Finish = { color: 0xb9c0c8, rough: 0.22, metal: 1, wear: 0.05 };
@@ -158,8 +164,8 @@ function receiver(m: Mesher): void {
   // The recess is closed at both ends.
   m.at([HALF - 0.0016, 0.0475, Z_REAR - 0.0215], null, () => m.box(0.0034, 0.0705, 0.043, 0.0006));
   m.at([HALF - 0.0016, 0.0475, Z_HINGE + 0.0055], null, () => m.box(0.0034, 0.0705, 0.011, 0.0006));
-  // The polished flat along each top chamfer.
-  m.use(BLUE_BRIGHT);
+  // Along each top chamfer the bluing is worn through to grey steel.
+  m.use(EDGE_STEEL);
   for (const s of [-1, 1] as const) {
     m.at([s * (HALF - 0.007), TOP - 0.007, 0.115], [0, 0, -s * Math.PI / 4], () => m.box(0.0165, 0.0012, 0.5, 0.0004));
   }
@@ -170,8 +176,6 @@ function receiver(m: Mesher): void {
   const fhFront = Z_FRONT + 0.014;
   m.at([0, 0, (Z_HINGE + fhFront) / 2], null, () => m.front(oct, Z_HINGE - fhFront, { bevel: 0.0015 }));
   m.side(poly([[Z_HINGE + 0.004, FH_TOP - 0.008], [Z_HINGE + 0.004, TOP - 0.004, 0.003], [Z_HINGE - 0.01, TOP - 0.004, 0.004], [Z_HINGE - 0.056, FH_TOP + 0.004, 0.004], [Z_HINGE - 0.056, FH_TOP - 0.008]], 0.002, 2), 0.04, { bevel: 0.002 });
-  m.use(BLUE_BRIGHT);
-  m.mirror(() => m.at([HALF + 0.0006, 0.036, -0.268], null, () => m.side(rect(-0.078, -0.019, 0.078, 0.019, 0.004), 0.0016, { bevel: 0.0008 })));
   // Its rounded cap, where the sleeve goes in.
   m.use(BLUE);
   m.at([0, BORE, 0], null, () => m.lathe([[0.03, fhFront + 0.003, 0], [0.041, fhFront + 0.003], [0.041, Z_FRONT + 0.005], [0.036, Z_FRONT - 0.003], [0.03, Z_FRONT - 0.003, 0]], 32, { chamfer: 0.0014 }));
@@ -197,10 +201,6 @@ function receiver(m: Mesher): void {
   // The riveted strip along the belly: thirty on the right, the back half on the left where the magazine well leaves room.
   for (let i = 0; i < 30; i++) rivetX(m, HALF, 0.0066, -0.136 + i * 0.01725, 1);
   for (let i = 0; i < 13; i++) rivetX(m, -HALF, 0.0066, 0.157 + i * 0.01725, -1);
-  // A long plain panel on the left flank behind the sight, as the right has its recess.
-  m.use(BLUE_BRIGHT);
-  m.at([-HALF - 0.0005, 0.062, 0.262], null, () => m.side(rect(-0.1, -0.022, 0.1, 0.022, 0.003), 0.0016, { bevel: 0.0008 }));
-
   rightFlank(m);
   wellBlock(m);
   lowerFrame(m);
@@ -283,11 +283,15 @@ function sightBody(m: Mesher): void {
     for (const z of [SCOPE_Z0 - 0.012, TUBE_Z + 0.012]) m.lathe([[0.0183, z + 0.004, 0], [0.0203, z + 0.004], [0.0203, z - 0.004], [0.0183, z - 0.004, 0]], 28, { chamfer: 0.0006 });
     m.use(LENS);
     m.at([0, 0, TUBE_Z + 0.0088], null, () => m.cyl(0.016, 0.0006, 24, 0));
-    // The eyepiece: a black-painted cone that narrows to the eye, a ring at its root.
-    m.use(PAINT);
-    m.lathe([[0, CONE_Z - 0.006, 0], [0.006, CONE_Z - 0.006], [0.0072, CONE_Z], [0.0096, CONE_Z], [0.0186, SCOPE_Z1 + 0.017], [0.0196, SCOPE_Z1 + 0.014], [0.0196, SCOPE_Z1 - 0.002], [0.012, SCOPE_Z1 - 0.002, 0]], 28, { chamfer: 0.0008 });
-    m.use(LENS);
-    m.at([0, 0, CONE_Z - 0.0058], null, () => m.cyl(0.0058, 0.0005, 16, 0));
+    // The eyepiece: a black-painted cone that narrows to the eye, a ring at its root. A part of its own: aimed through the
+    // open sights it is 4 cm under the eye line and a hand's width from the eye, where an eye on the target sees a blur and
+    // the game would draw a black dome over the bottom of the screen, so the clip hides it once the gun is up (`animate`).
+    m.part('eyepiece', [0, 0, 0], () => {
+      m.use(PAINT);
+      m.lathe([[0, CONE_Z - 0.006, 0], [0.006, CONE_Z - 0.006], [0.0072, CONE_Z], [0.0096, CONE_Z], [0.0186, SCOPE_Z1 + 0.017], [0.0196, SCOPE_Z1 + 0.014], [0.0196, SCOPE_Z1 - 0.002], [0.012, SCOPE_Z1 - 0.002, 0]], 28, { chamfer: 0.0008 });
+      m.use(LENS);
+      m.at([0, 0, CONE_Z - 0.0058], null, () => m.cyl(0.0058, 0.0005, 16, 0));
+    });
   });
   // The hinge bar the flip-up ring stands on, on the tube's top.
   m.use(WORN_DARK);
@@ -311,9 +315,9 @@ function sightBody(m: Mesher): void {
   m.at([SX + 0.004, TOP + 0.011, 0.01], AX_RIGHT, () => {
     m.use(PAINT);
     m.cyl(0.0078, 0.03, 16);
-    m.at([0, 0, 0.0185], null, () => knurl(m, 0.0086, 0.007, F.brass, 20, 0.0006));
-    m.use(F.brass);
-    m.at([0, 0, 0.0228], null, () => m.cyl(0.0074, 0.0016, 16));
+    m.at([0, 0, 0.0175], null, () => knurl(m, 0.0064, 0.005, AGED_BRASS, 16, 0.0005));
+    m.use(AGED_BRASS);
+    m.at([0, 0, 0.0206], null, () => m.cyl(0.0054, 0.0012, 14));
   });
   m.use(WORN_DARK);
   m.at([SX, TOP + 0.005, 0.01], null, () => m.box(0.012, 0.01, 0.012, 0.0012));
@@ -330,8 +334,8 @@ function sightBody(m: Mesher): void {
 
   // A brass oiler cap on its chain, on the shelf between the sight and the box.
   m.at([MAG_X + 0.011, 0.084, -0.075], AX_UP, () => {
-    knurl(m, 0.0062, 0.005, F.brass, 16, 0.0005);
-    m.use(F.brass);
+    knurl(m, 0.0062, 0.005, AGED_BRASS, 16, 0.0005);
+    m.use(AGED_BRASS);
     m.at([0, 0, 0.0033], null, () => m.cyl(0.0056, 0.0016, 14));
   });
 }
@@ -365,9 +369,9 @@ function lowerFrame(m: Mesher): void {
 /** The guard, a thin stamped loop from the trigger plate back to the grip, and the trigger. Drawn at the model's origin, as the grip is. */
 function guard(m: Mesher): void {
   m.use(BLUE);
-  m.side(poly([[-0.034, -0.002], [-0.036, -0.034, 0.006], [-0.028, -0.055, 0.009], [-0.008, -0.063, 0.009], [0.014, -0.06, 0.008], [0.028, -0.042, 0.004], [0.028, -0.002]], 0.002, 2), 0.015, {
+  m.side(poly([[-0.034, -0.002], [-0.036, -0.034, 0.006], [-0.028, -0.055, 0.009], [-0.008, -0.063, 0.009], [0.015, -0.06, 0.008], [0.034, -0.042, 0.004], [0.03, -0.002]], 0.002, 2), 0.015, {
     bevel: 0.0012,
-    holes: [poly([[-0.029, -0.004], [-0.031, -0.033, 0.005], [-0.025, -0.051, 0.007], [-0.008, -0.0595, 0.007], [0.0125, -0.057, 0.007], [0.0245, -0.041, 0.003], [0.0245, -0.004]], 0.002, 2)],
+    holes: [poly([[-0.029, -0.004], [-0.031, -0.033, 0.005], [-0.025, -0.051, 0.007], [-0.008, -0.0595, 0.007], [0.0135, -0.057, 0.007], [0.0305, -0.041, 0.003], [0.0265, -0.004]], 0.002, 2)],
   });
   m.part('trigger', [0, -0.005, -0.004], () => {
     m.use(WORN_DARK);
@@ -375,14 +379,22 @@ function guard(m: Mesher): void {
   });
 }
 
-/** Where the grip's front and back edges are at height `y` (0 at the receiver's underside): raked back, narrower at the foot. */
-const gripFront = (y: number) => 0.022 - y * 0.17;
-const gripBack = (y: number) => 0.086 - y * 0.03;
+/**
+ * The grip's foot, below the receiver's underside: on the levelled right-side photograph the grip is 0.8 of the rear box's
+ * height (about 10 cm).
+ */
+const GRIP_FOOT = -0.104;
+/**
+ * Where the grip's front and back edges are at height `y` (0 at the receiver's underside): raked back 15 degrees in front and a
+ * little less behind, so it narrows downward, with a slight flare at the heel.
+ */
+const gripFront = (y: number) => 0.022 - y * 0.268;
+const gripBack = (y: number) => 0.086 - y * 0.185 + 0.006 * inOut(seg(-y, -GRIP_FOOT * 0.78, -GRIP_FOOT));
 
-/** The pistol grip: red-brown composition, grooved all round, sixteen grooves down its length. */
+/** The pistol grip: walnut-brown composition, grooved all round, sixteen grooves down its length. */
 function grip(m: Mesher): void {
   const top = 0.0015;
-  const foot = -0.097;
+  const foot = GRIP_FOOT;
   const n = 32;
   const h = (top - foot) / n;
   for (let i = 0; i < n; i++) {
@@ -397,7 +409,7 @@ function grip(m: Mesher): void {
   m.use(GRIP);
   m.at([0, foot - 0.0012, 0], null, () => m.top(rect(-0.0152, gripFront(foot) + 0.001, 0.0152, gripBack(foot) - 0.001, 0.0066, 2), 0.003, { bevel: 0.0012 }));
   m.use(WORN_DARK);
-  m.mirror(() => screwX(m, 0.0162, -0.05, 0.061, 1, 0.003, WORN_DARK));
+  m.mirror(() => screwX(m, 0.0162, -0.054, 0.067, 1, 0.003, WORN_DARK));
 }
 
 /** The pad's outline in (z, y): a beak hooked back and up over the shoulder, hollow down its back. */
@@ -547,8 +559,8 @@ function barrel(m: Mesher): void {
     m.at([0, 0, -BARREL_RUN], null, () => {
       m.use(BLUE);
       m.lathe([[R_TIP, 0.002, 0], [0.0178, 0], [0.0178, -0.026], [0.0158, -0.029], [0.0228, -0.052], [0.0228, -0.057], [R_BRAKE, -CONE], [0.012, -CONE, 0]], 22, { chamfer: 0.0008 });
-      m.use(WORN);
-      m.mirror(() => m.at([0.0176, 0, -0.013], null, () => m.box(0.0014, 0.014, 0.013, 0.0005)));
+      m.use(RING);
+      m.lathe([[0.0176, -0.003, 0], [0.0186, -0.004], [0.0186, -0.022], [0.0176, -0.023, 0]], 22, { chamfer: 0.0005 });
       m.at([0, 0, -CONE], null, () => brake(m));
     });
   });
@@ -636,6 +648,18 @@ function magazine(m: Mesher): void {
       m.part('tipTungsten1', [0, 0, 0], () => bulletTungsten(m));
       m.part('tipScab1', [0, 0, 0], () => bulletScab(m));
     });
+    // The rounds are inside the gun while the magazine is, so a special load also shows as a thin band of its colour along
+    // the top lip of the magazine's outer end (an ammunition cue, as a loader would paint one; not a marking): over the edge,
+    // so it reads from above in the hands and from the flank in the shop.
+    for (const [name, finish] of [['bandTungsten', BAND_BLUE], ['bandScab', BAND_YELLOW]] as const) {
+      m.part(name, [-0.139, hy, -0.0095], () => {
+        m.use(finish);
+        m.at([0, 0, 0], [0, -0.1015, 0], () => {
+          m.at([0.006, 0.0006, 0], null, () => m.box(0.007, 0.001, MAG_LEN - 0.05, 0.0002));
+          m.at([-0.0024, -0.004, 0], null, () => m.box(0.001, 0.007, MAG_LEN - 0.05, 0.0002));
+        });
+      });
+    }
   });
 }
 
@@ -866,12 +890,13 @@ function build(kit: Kit): Model {
   model.socket('eject', [HALF + 0.004, BORE + 0.002, -0.03 + Z0]);
   eyepieceShade(model, 'scope', [0, 0, EYE_GLASS], EYE_R);
   // Right hand on the grip, as on the other key 4 guns; left under the front housing, palm up.
-  model.hand('gripR', [0.0172, -0.043, 0.062], [0, -0.978, 0.21], [-0.3, -0.25, -0.92]);
+  model.hand('gripR', [0.0172, -0.043, 0.066], [0, -0.966, 0.259], [-0.3, -0.25, -0.92]);
   model.support('gripL', [-0.001, FH_BOT + 0.004, -0.402 + Z0]);
   // Under the magazine's outer half from the left: palm up, fingers in toward the gun.
   model.hand('magHold', [-0.092, -MAG_THICK / 2 - 0.002, 0.012], [-0.1, 0.1, -0.98], [0.9, 0.1, -0.2], 'mag');
-  // Over the crank's knob from the right: palm in on its cap, fingers forward.
-  model.hand('crankHold', [0.008, 0, 0], [0, -1, 0], [0, 0.3, -0.95], 'crankGrip');
+  // Over the crank's knob from above and outboard, as a hand takes a door knob: palm down and in on its rim, fingers forward
+  // round it, so the wrist is over the knob and the fist on it shows above the receiver.
+  model.hand('crankHold', [0.002, 0.014, 0.004], [0.8, -0.6, 0], [-0.1, -0.1, -0.99], 'crankGrip');
   return model;
 }
 
@@ -960,6 +985,9 @@ function animate(a: Anim): void {
   P.legL!.rotation.z -= spread;
   P.legR!.rotation.z += spread;
 
+  // Up at the eye on the open sights the eyepiece cone is not drawn (see `sightBody`); with the telescope fitted the eyecup is on it.
+  P.eyepiece!.visible = a.aim < EYEPIECE_AT || a.mods?.has('augerScope') === true;
+
   // The geared crank's knob is further out along its longer arm.
   if (geared) { P.crankGrip!.position.z -= ARM_GEARED - ARM; P.crankGrip!.position.x += 0.016; }
 
@@ -972,7 +1000,8 @@ function animate(a: Anim): void {
   }
 
   const p = a.reload;
-  // How many rounds the magazine in view has: the gun's count, or a full one's once the fresh magazine is the one in view.
+  // How many rounds the magazine in view has: the gun's count, or the fresh magazine's once that is the one in view (a full
+  // one, or what the reserve can fill).
   let rounds = a.mag;
   if (p >= 0) {
     const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
@@ -987,12 +1016,14 @@ function animate(a: Anim): void {
     const seat = p >= R.seated ? thud(seg(p, R.seated, R.seated + 0.07)) : 0;
     P.mag!.position.x -= (fresh ? slideIn : slideOut) * 0.2 - seat * 0.004;
     P.mag!.position.y -= (fresh ? rise : drop) * 0.34;
-    if (fresh) rounds = a.magSize;
+    if (fresh) rounds = Math.min(a.magSize, a.mag + a.reserve);
 
     // The crank: each stroke swings the knob up and back over the hub and down again, and draws the bolt a share of its run.
     let turn = 0;
     let drawn = 0;
-    for (const [s0, s1] of R.strokes) {
+    for (let i = 0; i < R.strokes.length; i++) {
+      const s0 = R.strokes[i]![0];
+      const s1 = R.strokes[i]![1];
       turn += strokeAt(p, s0, s1);
       drawn += inOut(seg(p, s0, s0 + (s1 - s0) * 0.58));
     }
@@ -1009,9 +1040,9 @@ function animate(a: Anim): void {
     const present = hold(p, 0, R.out, R.settle, 1);
     const cranking = R.strokes.length > 0 ? hold(p, R.seated + 0.01, R.strokes[0]![0], R.release[1], 1) : 0;
     a.gunR.x += present * 0.12 - seat * 0.012 - home * 0.01;
-    a.gunP.x += present * 0.026 - cranking * 0.17;
+    a.gunP.x += present * 0.026 - cranking * 0.15;
     a.gunP.y += present * 0.012 + cranking * 0.05 - seat * 0.004;
-    a.gunP.z += present * 0.02 - cranking * 0.2 + home * 0.006;
+    a.gunP.z += present * 0.02 - cranking * 0.16 + home * 0.006;
     a.gunP.y -= turn * 0.006;
 
     // Hands: the left takes the magazine out and brings the new one in, then goes back under the gun; the right leaves
@@ -1027,7 +1058,7 @@ function animate(a: Anim): void {
       const first = R.strokes[0]![0];
       r.to('crankHold', inOut(seg(p, R.seated + 0.02, first - 0.01)));
       r.to('gripR', inOut(seg(p, R.release[0] + 0.03, 1)));
-      r.shape(HANDS.ball, hold(p, R.seated + 0.04, first - 0.01, R.release[0] + 0.02, R.release[0] + 0.06));
+      r.shape(HANDS.crank, hold(p, R.seated + 0.03, first - 0.015, R.release[0] + 0.02, R.release[0] + 0.06));
     }
   }
   P.barrel!.position.z += barrelZ;
@@ -1068,8 +1099,8 @@ export function augerDef(kit: Kit): ViewDef {
         relief: EYE_RELIEF + EYE_BACK - (EYE_GLASS - 0.001),
       },
       augerBipod: { part: 'spades', also: 'spadesR' },
-      augerTungsten: { part: 'tipTungsten', also: 'tipTungsten1', hides: ['tipStd', 'tipStd1'] },
-      augerScab: { part: 'tipScab', also: 'tipScab1', hides: ['tipStd', 'tipStd1'] },
+      augerTungsten: { part: 'tipTungsten', also: ['tipTungsten1', 'bandTungsten'], hides: ['tipStd', 'tipStd1'] },
+      augerScab: { part: 'tipScab', also: ['tipScab1', 'bandScab'], hides: ['tipStd', 'tipStd1'] },
       augerCrank: { part: 'crankGeared', hides: 'crankStd' },
     },
   };
