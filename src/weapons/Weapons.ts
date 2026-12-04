@@ -2498,7 +2498,8 @@ export class Weapons implements WeaponSystem, Guard {
     const fwd = player.forward;
     const at = this.muzzle(left, barrel);
     if (def.id !== 'satchel') {
-      const flash = sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle;
+      // Aimed, the muzzle is a hand from the eye: full auto's big star there would blind the sights, so it is the row's own.
+      const flash = sear && def.muzzle !== 'suppressed' && this.aim < 0.5 ? sear.muzzle : def.muzzle;
       c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), flash);
       if (def.load === 'dragon') c.fx.dragonBreath?.(at, dir ?? fwd);
     }

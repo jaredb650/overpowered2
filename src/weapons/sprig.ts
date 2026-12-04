@@ -53,10 +53,15 @@ export const SPRIG = {
   sear: {
     interval: 0.05,                                   // 1,200 a minute
     hold: 0.3,                                        // hold R, the Gimlet's and the Harrow's
-    cone: { start: 0.006, perShot: 0.0045, max: 0.06, delay: 0.1, decay: 0.22, ads: 0.75, air: 1.25 },
-    feel: { recoil: 1.6, kick: 1.8, shake: 2.4, fovPunch: 1.5 },
+    // Full on the 13th round (0.6 s in) and back to rest 0.33 s after the last. `max` was 0.06 in the plan; measured on the range
+    // a standing man took 52 to 56% at 10 m and 24% at 20 m (bands 40-55, 12-22), so it went out to 0.064 (tools/scripts/
+    // sprig-live.mjs, scene hits). Balance it here, never with damage.
+    cone: { start: 0.006, perShot: 0.058 / 12, max: 0.064, delay: 0.1, decay: 0.25, ads: 0.75, air: 1.25 },
+    // The camera at full rumble: 2 to 3 times the Tacker's peak offset a round (the plan's 2.4 and 1.2 for the shake made it 5
+    // times, measured: tools/scripts/sprig-live.mjs, scene feel). The gun and hands thrash on the viewmodel, not here.
+    feel: { recoil: 1.6, kick: 1.4, shake: 1.3, fovPunch: 1.5 },
     climb: { pitch: 0.0045, yaw: 0.003 },
-    rumble: { perShot: 0.12, decay: 3, shake: 1.2, kick: 0.5, fov: 0.6 },
+    rumble: { perShot: 0.12, decay: 3, shake: 0.8, kick: 0.4, fov: 0.6 },
     muzzle: 'sprigAuto',
     // The owner's shot cut to its first 0.18 s (sprig_shot_auto): four voices at 20 a second never pile four bodies up. As heard,
     // 33 rounds sit within 1 dB of the Tacker held down with the limiter nearly idle (docs/notes/audio.md).

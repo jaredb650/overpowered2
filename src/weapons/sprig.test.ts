@@ -29,7 +29,10 @@ async function setup(mods: ModId[] = []): Promise<void> {
   rays = [];
   notes = [];
   (r.ctx.hud as { callout?: (t: string) => void }).callout = t => callouts.push(t);
-  (r.ctx.fx as unknown as { muzzleFlash: (p: unknown, d: unknown, kind: string) => void }).muzzleFlash = (_p, _d, kind) => flashes.push(kind);
+  // The kit's fx is a proxy that drops what is set on it: wrap it in one that hands out the spy.
+  const fx = r.ctx.fx;
+  const spy = (_p: unknown, _d: unknown, kind: string) => { flashes.push(kind); };
+  r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'muzzleFlash' ? spy : Reflect.get(t, k)) });
   const fire = r.combat.fireRay.bind(r.combat);
   r.combat.fireRay = (o, d, spec) => {
     rays.push({ dir: d.clone(), at: r.ctx.time.elapsed, cone: r.weapons.searCone });
@@ -127,6 +130,7 @@ describe('the SPRIG without the sear', () => {
     for (const ray of rays) expect(angle(ray.dir)).toBeLessThan(1e-6);
     for (let i = 1; i < rays.length; i++) expect(rays[i]!.at - rays[i - 1]!.at).toBeGreaterThan(0.1 - 1e-6);
     expect(notes.every(n => n.cone === 0)).toBe(true);
+    expect(flashes.length).toBe(200);
     expect(flashes.every(f => f === 'pistol')).toBe(true);
     expect(r.weapons.searCone).toBe(0);
     expect(r.weapons.searLevel).toBe(0);
@@ -161,6 +165,7 @@ describe('the Auto Sear', () => {
     // They do scatter: past the 13th round, most land well off the centre.
     const wide = rays.slice(13).filter(ray => angle(ray.dir) > C.max * 0.3).length;
     expect(wide / (rays.length - 13)).toBeGreaterThan(0.7);
+    expect(flashes.length).toBe(rays.length);
     expect(flashes.every(f => f === 'sprigAuto')).toBe(true);
     expect(r.record.sounds.filter(s => s === 'sprig_shot_auto').length).toBe(rays.length);
     expect(r.record.sounds).not.toContain('sprig_shot');
@@ -209,6 +214,7 @@ describe('the Auto Sear', () => {
     expect(rays.length).toBe(21);
     for (const ray of rays) expect(angle(ray.dir)).toBeLessThan(1e-6);
     for (let i = 2; i < rays.length; i++) expect(rays[i]!.at - rays[i - 1]!.at).toBeGreaterThan(0.1 - 1e-6);
+    expect(flashes.length).toBe(21);
     expect(flashes.every(f => f === 'pistol')).toBe(true);
     expect(r.record.sounds).toContain('sprig_shot');
     expect(r.record.sounds).not.toContain('sprig_shot_auto');
@@ -266,6 +272,13 @@ describe('the Auto Sear', () => {
     r.run(0.6, 240);
     expect(r.weapons.aim).toBeCloseTo(1, 3);
     expect(r.weapons.searCone / C.max).toBeCloseTo(1 + (C.ads - 1) * r.weapons.aim, 6);
+    // Aimed, the muzzle is a hand from the eye: full auto flashes the Rivet's small pop there, not its big star.
+    flashes.length = 0;
+    const before = rays.length;
+    r.run(0.2, 240);
+    expect(rays.length - before, `mag ${r.weapons.ammo('sprig').mag} reloading ${r.weapons.reloading}`).toBeGreaterThan(2);
+    expect(flashes.length).toBeGreaterThan(2);
+    expect(flashes.every(f => f === 'pistol')).toBe(true);
     r.input.simulate('fire', false);
     r.input.simulate('aim', false);
   });
