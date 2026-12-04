@@ -14,6 +14,7 @@ import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
+import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
 import type { AiMode } from './settings';
 
 const REACH = 40;
@@ -119,6 +120,14 @@ export class LabSpawner {
     const e = this.place('trooper', pos, ai);
     if (!e) return null;
     return equipFlameTrooper(e, this.ctx, ai);
+  }
+
+  /** Spawns an Overtime Air Liaison observer at the crosshair (built on a `trooper` body). */
+  airLiaison(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    return equipAirLiaison(e, this.ctx, ai);
   }
 
   /**

@@ -30,6 +30,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Flame Trooper': 'Overtime troop (round 13+): walks in behind a shield man and hoses rooms out to 10 m; hit his back tanks from behind to burst them (6 m fire blast).',
   'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
   'Linked Pair': 'Spawns two matching troopers linked on one nerve circuit at the crosshair: hit one to stagger both, kill both within 3 s for Clean Disconnect.',
+  'Air Liaison': 'Overtime observer (round 12+): carries a radio pack, 2 m whip aerial with red pennant, and laser designator; kill him to make incoming strikes scatter wide and cancel every third.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',

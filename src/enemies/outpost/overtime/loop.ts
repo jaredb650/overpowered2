@@ -34,9 +34,12 @@ import {
   ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, OT_MAX_ALIVE, overtimeRound, statWave, type DropMark, type HoverMark,
   type OvertimeMarks, type OvertimeRound, type Point, type RetiredId, type Way,
 } from './plan';
+import { DEV_TOOLS } from '../../../core/devflags';
 import { retireCommander } from './retire';
 import { SkySlots } from './sky';
+import { OvertimeStrikes } from './strikes';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
+import { resetAirLiaisons } from './troops/airLiaison';
 import './troops/flameTrooper';
 import './troops/linkedPair';
 
@@ -151,6 +154,8 @@ export class OvertimeLoop {
   readonly hooks: OvertimeHooks[] = [];
   /** What is up in the sky, from every piece (sky.ts). Later stages register their aircraft here. */
   readonly sky = new SkySlots();
+  /** Stage 5A: enemy sky strikes on the player (shelling, strafe, rocket, bombs) and Air Liaison linkage. */
+  readonly strikes: OvertimeStrikes;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -176,6 +181,10 @@ export class OvertimeLoop {
   constructor(private readonly ctx: Ctx, private readonly o: Outpost, private readonly manager: EnemyManager) {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
+    this.strikes = new OvertimeStrikes(ctx, o, manager, this.sky, this.marks);
+    if (DEV_TOOLS && typeof window !== 'undefined') {
+      (window as unknown as { __otStrikes?: OvertimeStrikes }).__otStrikes = this.strikes;
+    }
     ctx.events.on('enemy:spawned', e => this.onSpawned(e.enemy as Enemy));
   }
 
@@ -191,6 +200,8 @@ export class OvertimeLoop {
     this.markUsedAt.clear();
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
+    this.strikes.reset();
+    resetAirLiaisons();
     this.sky.reset();
     this.ledger.reset();
     this.o.gradeRoll = null;
@@ -253,6 +264,7 @@ export class OvertimeLoop {
     this.clock = 0.4;
     this.waited = this.stuck = 0;
     manager.queued = wave.men;
+    this.strikes.begin(r);
     ctx.events.emit('overtime:round', { round: n, miniBoss: r.miniBoss?.kind ?? null, boss: r.boss?.kind ?? null });
     for (const h of this.hooks) h.round?.(r, wave);
     if (r.boss) for (const h of this.hooks) h.boss?.(r);
@@ -285,6 +297,7 @@ export class OvertimeLoop {
     this.paratroopers.update(dt);
     this.bindMusters();
     this.pruneAir();
+    this.strikes.update(dt, spawning && this.round !== null);
     if (spawning && this.round) {
       this.feed(dt);
       const s = this.stats;
@@ -300,6 +313,7 @@ export class OvertimeLoop {
   cleared(n: number): void {
     const r = this.round;
     if (!r) return;
+    this.strikes.clearActive();
     this.o.commander.books.closeRound(n);
     this.ctx.events.emit('overtime:cleared', { round: n, special: r.miniBoss !== null || r.boss !== null, score: r.clearScore, credits: r.clearCredits });
     for (const h of this.hooks) h.cleared?.(r);

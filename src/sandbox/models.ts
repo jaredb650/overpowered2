@@ -18,6 +18,7 @@ import type { Character } from '../characters/Character';
 import type { AnimAction, BakedLight, LocomotionInput } from '../core/contracts';
 import type { GoreRegion } from '../characters/rig';
 import { dressFlameTrooperChar } from '../enemies/outpost/overtime/troops/flameTrooper';
+import { dressAirLiaisonChar } from '../enemies/outpost/overtime/troops/airLiaison';
 
 const ACTIONS: readonly string[] = ['attackMelee', 'attackHeavy', 'shoot', 'throw', 'leap', 'land', 'roar', 'stagger', 'block', 'deathStumble'];
 
@@ -92,6 +93,10 @@ export default async function models(params: URLSearchParams): Promise<void> {
     await lib.load(loadList);
     focus = place(single, compare ? -0.58 : 0, 0);
     if (troop === 'flameTrooper') dressFlameTrooperChar(focus, ctx);
+    else if (troop === 'airLiaison') {
+      const beamLen = params.get('beam') === '0' ? 0 : Number(params.get('beam') ?? 12);
+      dressAirLiaisonChar(focus, ctx, { previewBeamLength: beamLen });
+    }
     if (compare) place(compare, 0.58, 0);
     const cuts = (params.get('cut') ?? '').split(',').filter(Boolean) as GoreRegion[];
     if (cuts.length) {
@@ -145,6 +150,12 @@ export default async function models(params: URLSearchParams): Promise<void> {
     above: h => [h * 1.45, h * 1.65, h * 1.75, 0, h * 0.56, 0, 28],
     gear: h => [-h * 0.72, h * 0.84, h * 0.92, -0.05, h * 0.72, 0.14, 30],
     pair: h => [0, h * 0.58, h * 2.85, 0, h * 0.54, 0, 30],
+    tallFront: h => [0, h * 1.05, h * 4.4, 0, h * 1.0, 0, 30],
+    tallThree: h => [h * 2.2, h * 1.15, h * 3.7, 0, h * 1.0, 0, 30],
+    tallSide: h => [h * 4.2, h * 1.05, 0, 0, h * 1.0, 0, 30],
+    tallBack: h => [-h * 1.5, h * 1.15, -h * 4.0, 0, h * 1.0, 0, 30],
+    tallPair: h => [0, h * 1.05, h * 4.8, 0, h * 1.0, 0, 30],
+    designator: h => [-h * 0.55, h * 0.92, h * 0.78, -0.05, h * 0.86, 0.12, 28],
     close: h => [h * 0.42, h * 0.84, h * 0.72, 0, h * 0.76, 0, 30],
     face: h => [h * 0.14, h * 0.93, h * 0.42, 0, h * 0.92, 0, 28],
     feet: h => [h * 0.5, h * 0.2, h * 0.8, 0, h * 0.14, 0, 28],

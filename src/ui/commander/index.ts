@@ -17,7 +17,7 @@ import { TONE_OF, type Tone } from '../../enemies/commander/adaptations';
 import type { Briefing, StatusFlag } from '../../enemies/commander/events';
 import { FINAL_COUNCIL, FIRST, isDefenseLine, LAST_WORDS, lineById, PLAYER_DOWN } from '../../enemies/commander/lines';
 import { Flag, Label, div, h, span } from '../dom';
-import { FIRST_OT_ROUND, overtimeRound, type WhitcombeMood } from '../../enemies/outpost/overtime/plan';
+import { FIRST_OT_ROUND, overtimeRound, type StrikeKind, type StrikeOrder, type WhitcombeMood } from '../../enemies/outpost/overtime/plan';
 import type { Settings } from '../settings';
 import './commander.css';
 import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
@@ -127,6 +127,10 @@ export class CommanderHud {
   private mood: WhitcombeMood = 'assessing';
   private readonly rate: Label;
   private readonly rateChip: Flag;
+  /** Overtime incoming strike HUD warning chip (`overtime:strike` / `overtime:strikeCancelled`). */
+  private readonly strikeLabel: Label;
+  private readonly strikeChip: Flag;
+  private readonly activeStrikes = new Map<number, { kind: StrikeKind; until: number }>();
   /** Theatre Command's authorisations and between-round lines, waiting for a free box (theatre.ts). */
   private readonly desk: TheatreDesk;
   /** The stamp printed under an authorisation, never spoken. */
@@ -160,6 +164,10 @@ export class CommanderHud {
       chipRow.append(chip);
       this.chips.set(flag, new Flag(chip, 'on'));
     }
+    const strikeEl = div('cmd-chip strike');
+    chipRow.append(strikeEl);
+    this.strikeLabel = new Label(strikeEl);
+    this.strikeChip = new Flag(strikeEl, 'on');
     // Time and a half, then double time, for as long as Overtime runs (section 2.8).
     const rate = div('cmd-chip overtime');
     chipRow.append(rate);
@@ -183,6 +191,11 @@ export class CommanderHud {
     });
     events.on('overtime:entered', () => { this.overtime = true; });
     events.on('overtime:ended', e => { if (e.how === 'died') this.say(diedPages()); });
+    events.on('overtime:strike', s => this.onStrike(s));
+    events.on('overtime:strikeCancelled', e => {
+      this.activeStrikes.delete(e.id);
+      this.syncStrikeChip(this.ctx.time.elapsed);
+    });
     events.on('wave:start', e => {
       const on = isOvertimeRound(ACTIVE.def.id, e.wave);
       if (on) this.overtime = true;
@@ -213,9 +226,39 @@ export class CommanderHud {
     this.mood = 'assessing';
     this.desk.reset();
     for (const flag of this.chips.values()) flag.set(false);
+    this.activeStrikes.clear();
+    this.strikeChip.set(false);
     this.rateChip.set(false);
     const label = this.ctx.input.labelFor?.('interact');
     this.skipKey.set(typeof label === 'string' ? label : 'E');
+  }
+
+  private onStrike(order: StrikeOrder): void {
+    const tail = order.kind === 'shelling' ? 2.2 : order.kind === 'bombs' ? 1.8 : 1.5;
+    this.activeStrikes.set(order.id, { kind: order.kind, until: order.hitsAt + tail });
+    this.syncStrikeChip(this.ctx.time.elapsed);
+  }
+
+  private syncStrikeChip(now: number): void {
+    let latest: { kind: StrikeKind; until: number } | null = null;
+    for (const [id, entry] of this.activeStrikes) {
+      if (now >= entry.until) {
+        this.activeStrikes.delete(id);
+        continue;
+      }
+      latest = entry;
+    }
+    if (!latest) {
+      this.strikeChip.set(false);
+      return;
+    }
+    const text =
+      latest.kind === 'shelling' ? 'SHELLING INBOUND'
+      : latest.kind === 'strafe' ? 'STRAFE INBOUND'
+      : latest.kind === 'rocket' ? 'ROCKET RUN INBOUND'
+      : 'BOMBS INBOUND';
+    this.strikeLabel.set(text);
+    this.strikeChip.set(true);
   }
 
   private onBriefing(b: Briefing): void {
@@ -330,6 +373,7 @@ export class CommanderHud {
 
   update(dt: number): void {
     this.voice.update(dt);
+    if (this.activeStrikes.size > 0) this.syncStrikeChip(this.ctx.time.elapsed);
     if (this.firstIn > 0) {
       this.firstIn -= dt;
       if (this.firstIn <= 0) this.onBark(FIRST[Math.floor(Math.random() * FIRST.length)]!.id);

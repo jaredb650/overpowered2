@@ -151,3 +151,5 @@
 .cmd-chip.jammed { --c: var(--cold); }
 .cmd-chip.uplink { --c: var(--amber); }
 .cmd-chip.aaLock { --c: var(--hot); animation: op-blink 0.18s steps(1) infinite; }
+.cmd-chip.strike { --c: #ff2a1a; color: #fff; text-shadow: 0 0.08rem 0 #000; animation: op-blink 0.24s steps(1) infinite; }
+.cmd-chip.overtime { --c: #d9e2e8; }
