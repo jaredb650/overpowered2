@@ -187,7 +187,7 @@ export class ProcurementScreen implements Screen {
     const wallet = span('pc-cr-n');
     const phase = span('pc-phase');
     const note = span('pc-note');
-    this.close = menuButton('Back to the fight', () => this.leave());
+    this.close = menuButton('Back to the fight', () => this.leave(true));
     this.close.el.classList.add('mi-small');
     this.list = div('pc-list');
 
@@ -287,7 +287,7 @@ export class ProcurementScreen implements Screen {
         return;
       }
       // E opened it at the pod, so it shuts it too.
-      if (e.code === 'KeyE') this.leave();
+      if (e.code === 'KeyE') this.leave(true);
       if (e.code === 'KeyX' || e.code === 'Delete') this.sellFocused();
     });
     this.ctx.events.on('shop:refresh', () => {
@@ -1372,10 +1372,8 @@ export class ProcurementScreen implements Screen {
     this.refresh(Math.max(0, this.offers.indexOf(o)), act, standing(o.why));
   }
 
-  private leave(): void {
-    this.studio(false);
-    if (!this.hud.resume()) {
-      this.studio(true);
+  private leave(fromGesture = false): void {
+    if (!this.hud.resume(fromGesture)) {
       this.note.set('The browser wants a key or a click: press Enter on Back to the fight.');
     }
   }

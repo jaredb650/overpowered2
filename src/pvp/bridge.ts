@@ -56,6 +56,10 @@ declare module '../core/contracts' {
     /** ARBITRATION (PVP). Set once a page asks for PVP; `active` while a match is on. Unset on every other page. */
     pvp?: PvpBridge;
   }
+  interface GameEvents {
+    /** In-match PvP loadout overlay opened/closed, so Hud releases/resumes pointer lock without opening the Pause menu behind it. */
+    'pvp:modal': { open: boolean; resume?: boolean };
+  }
 }
 
 /** What the bridge asks of `Game` (core/Game.ts). */
@@ -597,7 +601,7 @@ export class PvpBridge {
     ctx.player.maxHealth = PVP_PLAYER_MAX_HP;
     ctx.player.health = PVP_PLAYER_MAX_HP;
     ctx.weapons.setHolstered(false);
-    this.closeLoadout();
+    this.closeLoadout(true);
     this.settleFor = 0.5;
   }
 
@@ -897,7 +901,7 @@ export class PvpBridge {
     const screen = new PvpLoadoutScreen(host);
     this.overlay = screen;
     this.overlayHost = host;
-    this.ctx.input.releaseLock();
+    this.ctx.events.emit('pvp:modal', { open: true });
     screen.show({
       inMatch: true,
       preset: session.preset,
@@ -918,8 +922,8 @@ export class PvpBridge {
     screen.destroy();
     this.overlayHost?.remove();
     this.overlayHost = null;
-    // The click or the key that closed it is the gesture the browser wants before it gives the mouse back.
-    if (relock && this.game.state === 'playing') this.ctx.input.requestLock();
+    this.ctx.events.emit('pvp:modal', { open: false, resume: relock });
+    this.ctx.input.endFrame?.();
   }
 
   /** The server browser. From a match it is a way out: the match is left first. */

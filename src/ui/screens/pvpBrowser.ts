@@ -819,6 +819,8 @@ export class PvpBrowserScreen {
     if (e.code === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation?.();
+      if (e.repeat) return;
       return this.back();
     }
     // The game must not act on keys pressed over this page.
