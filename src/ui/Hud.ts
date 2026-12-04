@@ -52,7 +52,7 @@ import { MISSION_ID } from '../campaign/select';
 import { crucibleRules, refreshRules } from '../contracts/crucible';
 import { ACTIVE } from '../contracts/select';
 import { CommanderHud } from './commander';
-import { acceptOvertime, clockOut, isOvertimeRound, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
+import { acceptOvertime, clockOut, isOvertimeRound, deathEnding, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
 import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
@@ -502,10 +502,10 @@ export class Hud implements HudSystem {
     this.ctx.time.pushScale('hud-death', 0.3, 0.08, 0.2);
     // Endless Humans: once the Commander is dead the contract is fulfilled, and a death after it (in Overtime, or before the
     // form was answered) still keeps the win and the score.
-    const round = this.ctx.waves.wave;
-    const overtime = this.overtime || isOvertimeRound(ACTIVE.def.id, round);
-    if (this.won || overtime) this.contractDone = true;
-    if (overtime) {
+    const end = deathEnding(this.won, this.overtime, ACTIVE.def.id, this.ctx.waves.wave);
+    if (end.contractDone) this.contractDone = true;
+    if (end.overtimeRound > 0) {
+      const round = end.overtimeRound;
       this.overtimeEnd = round;
       const band = overtimeEndedBand(round);
       this.bannerLanes.showBand('dead', band.title, band.sub);

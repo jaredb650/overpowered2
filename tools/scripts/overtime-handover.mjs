@@ -41,6 +41,17 @@ export default async function overtime(page, h) {
     window.__states = [];
     ctx.events.on('game:state', e => window.__states.push([Math.round(performance.now()), e.from, e.to, String(new Error().stack).split('\n').slice(2, 8).join(' | ')]));
     const at = () => Math.round(performance.now());
+    // Who is on the alive list as round 11 starts, and a second later: the corner's "left" must match the banner's men.
+    const census = () => {
+      const m = ctx.enemies;
+      const o = ctx.enemies.outpost;
+      return {
+        alive: m.alive.map(e => `${e.id}#${e.uid}${e.isBoss ? ' boss' : ''}${e.alive ? '' : ' dead'}`),
+        queued: m.queued, prisoners: o?.prisoners ?? 0, remaining: m.remaining, hostile: o?.hostile,
+      };
+    };
+    window.__census = census;
+    ctx.events.on('wave:start', e => { if (e.wave === 11) window.__at11 = { total: e.total, ...census() }; });
     // Each page of the box as it comes up: who, and its first words.
     window.__pages = [];
     const box = document.querySelector('.cmd-box');
@@ -187,8 +198,13 @@ export default async function overtime(page, h) {
     band: document.querySelector('.band .band-t, .band-title, .band b')?.textContent ?? document.querySelector('.band')?.textContent ?? '',
     chip: document.querySelector('.cmd-chip.overtime.on')?.textContent ?? '',
     fits: window.__fits(),
+    sub: document.querySelector('.band .band-s')?.textContent ?? '',
+    corner: document.querySelector('.tl-left')?.textContent ?? '',
+    atStart: window.__at11 ?? null,
+    now: window.__census(),
   }));
   await shot('round11');
+  if (process.env.OT_PROBE === '1') return out;
 
   // Round 12, and the contractor dies in it.
   await page.evaluate(() => {
