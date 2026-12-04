@@ -4,6 +4,7 @@
  * that sends and handles it. `WorldEvent` is the union of those: a module with a new event adds its type here, one line.
  */
 import type { MissionEvent } from './mission';
+import { OVERTIME_AIR_WIRE, type OvertimeAirEvent } from './world/overtime';
 import type { TeamEvent } from './team';
 import type { AirliftEvent } from './world/airlift';
 import type { AlliesEvent } from './world/allies';
@@ -118,6 +119,7 @@ export type WorldEvent =
   | VillainPropsEvent // world/villainProps.ts: dev, devshot, snared, shutter, smoke
   | AlliesEvent     // world/allies.ts: allies, ashot, aorder, arefund
   | CrowdEvent      // world/crowd.ts: note, jam
+  | OvertimeAirEvent // world/overtime.ts: otair
   | TeamEvent       // team.ts: life, card, team, revive, up, wave, over, restore, kit, ready, vote, sync, mark
   | MissionEvent    // mission.ts: mission, gather
   | TiamatEvent     // world/tiamat.ts: tlife, tfx, tloop, tcue, tsay, ttalk, tshot
@@ -160,6 +162,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...VILLAIN_WIRE,
   ...WARNINGS_WIRE,
   ...TEAM_WIRE,
+  ...OVERTIME_AIR_WIRE,
   ...MISSION_WIRE,
   ...CROWD_WIRE,
   ...TIAMAT_WIRE,

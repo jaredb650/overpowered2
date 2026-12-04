@@ -31,6 +31,8 @@ import { MISSION_ID } from '../campaign/select';
 import { adoptRules, crucibleRules } from '../contracts/crucible';
 import { DEFAULT_RULES, diffRules, sanitizeRules, type CrucibleRules } from '../enemies/rules';
 import { isTitanWave } from '../enemies/waves';
+import { ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, overtimeRound, type Commitment, type FormAnswer, type NetChoice, type NetJoin, type NetRound, type OvertimeWaves } from '../enemies/outpost/overtime/plan';
+import { cleanChoice, cleanJoin, cleanRound, finite, isOvertimeRound, OT_FORM_MS, OT_HANDOVER_MS, OT_TIMEOUT, OT_WHITCOMBE } from './world/overtime';
 import { COLORS } from './remote';
 import type { CoopSession } from './index';
 import { applyKit, cleanKit, readKit, type Kit } from './kit';
@@ -43,8 +45,8 @@ import { TeamBreak } from './teamBreak';
 
 export type LifeState = 'up' | 'down' | 'dead';
 /** How a run ended: everyone down, the contract fulfilled (the Commander dead) or a mission won. (A lost host is the session's own board.) */
-export type Ending = 'wipe' | 'fulfilled' | 'mission';
-const ENDINGS: readonly Ending[] = ['wipe', 'fulfilled', 'mission'];
+export type Ending = 'wipe' | 'fulfilled' | 'mission' | 'overtime';
+const ENDINGS: readonly Ending[] = ['wipe', 'fulfilled', 'mission', 'overtime'];
 /** What one player shows the others: the teammates strip and the Tab board. Clamped on arrival (`cleanCard`). */
 export interface Card {
   slot: number; state: LifeState; bleed: number; life: number; hp: number; max: number; armor: number;
@@ -73,7 +75,7 @@ export type TeamEvent =
    * `titan`: the boss of a boss wave, by the host's rules (a guest's own saved rules may differ). `phase`, `next`: the waves'
    * phase and clock as the event went out, which a guest sets before it replays the event (`followPhase`).
    */
-  | { t: 'wave'; kind: 'start' | 'clear'; wave: number; total: number; boss: boolean; bonus: number; titan?: boolean; phase?: string; next?: number }
+  | { t: 'wave'; kind: 'start' | 'clear'; wave: number; total: number; boss: boolean; bonus: number; titan?: boolean; phase?: string; next?: number; overtime?: NetRound }
   /** Host: the run is over for everyone; the cards are the final board. `how` says which ending (absent: a wipe). */
   | { t: 'over'; wave: number; cards: Card[]; won?: boolean; how?: Ending }
   /**
@@ -93,12 +95,17 @@ export type TeamEvent =
    * banner (or is sent the wave's own event it missed), so only the clock and the vote are put right. `rules`: the host's
    * Crucible rules where they differ from the standard game (`diffRules`), which are the run's rules on every screen.
    */
-  | { t: 'sync'; wave: number; phase: WavePhase; left: number; rest: boolean; custom: boolean; rules?: Record<string, unknown>; ready: number[]; need: number; back?: boolean }
+  | { t: 'sync'; wave: number; phase: WavePhase; left: number; rest: boolean; custom: boolean; rules?: Record<string, unknown>; ready: number[]; need: number; back?: boolean; overtime?: NetJoin }
+  /** Only the host can open or answer the form. A late guest hears the current phase, with seconds remaining. */
+  | { t: 'otform'; phase: 'handover' | 'offer'; left: number }
+  | { t: 'otchoice'; choice: NetChoice; expired?: boolean }
+  | { t: 'otenter'; join: NetJoin }
+  | { t: 'otcommit'; round: number; index: number }
   /** A ping: a marker in the world, for everyone. A guest's goes to the host, who stamps the slot and passes it on. */
   | { t: 'mark'; at: Vec; slot?: number };
 /** The events `receive` takes on each side, for the world's router. */
 const HOST_EVENTS = ['life', 'card', 'revive', 'kit', 'ready'] as const;
-const GUEST_EVENTS = ['team', 'up', 'wave', 'over', 'restore', 'vote', 'sync'] as const;
+const GUEST_EVENTS = ['team', 'up', 'wave', 'over', 'restore', 'vote', 'sync', 'otform', 'otchoice', 'otenter', 'otcommit'] as const;
 
 /** Down to dead. The allies bleed for longer; a friend should be reached in a wave, not after it. */
 export const BLEED_MS = 30_000;
@@ -246,6 +253,15 @@ export class Team {
   private kitBack = false;
   private lastNow = 0;
   private fulfilledAt = 0;
+  private overtimeEarned = false;
+  private overtimeStage: 'handover' | 'offer' | 'answered' | null = null;
+  private overtimeUntil = 0;
+  overtimeChoice: NetChoice | null = null;
+  overtimeRound: NetRound | null = null;
+  overtimeJoin: NetJoin | null = null;
+  onOvertimeForm: (phase: 'handover' | 'offer' | 'closed', left: number) => void = () => {};
+  onOvertimeCommand: () => void = () => {};
+  private readonly overtimeNotices = new Set<number>();
   private toldCheats = false;
   private toldRules = false;
   /** Guest: the rules the host said the run is on (`sync`). null until it has. */
@@ -273,7 +289,7 @@ export class Team {
 
   constructor(private readonly ctx: Ctx, private readonly session: CoopSession, private readonly send: (event: WorldEvent, to?: string) => void) {
     this.settled = session.hosting;
-    this.rest = new TeamBreak(ctx, session, send, () => this.voters());
+    this.rest = new TeamBreak(ctx, session, send, () => this.voters(), () => this.overtimePending());
     this.marks = new Marks(ctx, session, send);
     // A guest plays the host's rules, never its own saved ones: the standard game from the first frame (before the run
     // starts and reads them), then whatever the host's `sync` says.
@@ -287,7 +303,14 @@ export class Team {
     if (session.hosting) {
       this.off.push(ctx.events.on('wave:start', e => {
         this.titanWave = e.boss && isTitanWave(e.wave, (ctx.waves as { rules?: Parameters<typeof isTitanWave>[1] }).rules);
-        this.tellWave({ t: 'wave', kind: 'start', wave: e.wave, total: e.total, boss: e.boss, bonus: 0, titan: this.titanWave, ...this.wavePhase() });
+        const overtime: NetRound | undefined = this.overtimeJoin && e.wave >= FIRST_OT_ROUND
+          ? { round: e.wave, overtime: true, waveStart: Math.round(ctx.time.elapsed * 1000) / 1000 } : undefined;
+        if (overtime && this.overtimeJoin) {
+          this.overtimeRound = overtime;
+          this.overtimeJoin.round = overtime.round;
+        }
+        this.tellWave({ t: 'wave', kind: 'start', wave: e.wave, total: e.total, boss: e.boss, bonus: 0, titan: this.titanWave,
+          ...this.wavePhase(), ...(overtime ? { overtime } : {}) });
         this.rest.ended();
         // The second pass: anyone who fell in the break itself.
         this.respawnFallen();
@@ -299,11 +322,95 @@ export class Team {
         this.rest.began(e.wave);
         this.tellWave({ t: 'wave', kind: 'clear', wave: e.wave, total: 0, boss: false, bonus: e.bonus, ...this.wavePhase() });
       }));
+      this.off.push(ctx.events.on('overtime:entered', e => {
+        if (this.session.match.mode !== 'outpost') return;
+        this.overtimeJoin = { round: Math.max(FIRST_OT_ROUND - 1, ctx.waves.wave), command: 'Whitcombe', retired: e.retired };
+        this.send({ t: 'otenter', join: { ...this.overtimeJoin } });
+      }));
+      this.off.push(ctx.events.on('overtime:commit', e => {
+        if (!this.overtimeJoin) return;
+        const index = this.overtimeCommitIndex(e.round, e.what);
+        if (index >= 0) this.send({ t: 'otcommit', round: e.round, index });
+      }));
       // A mission won is the end of the run for everyone, with the board.
       this.off.push(ctx.events.on('campaign:complete', () => this.finish('mission')));
       // Endless Humans: the Commander is dead. The HUD calls `finish` once his last words are read; this is the backstop.
-      this.off.push(ctx.events.on('commander:fulfilled', () => { if (!MISSION_ID) this.fulfilledAt = performance.now() + FULFILLED_WAIT_MS; }));
+      this.off.push(ctx.events.on('commander:fulfilled', () => {
+        if (MISSION_ID) return;
+        this.fulfilledAt = performance.now() + FULFILLED_WAIT_MS;
+        this.overtimeEarned = this.session.match.mode === 'outpost' && ctx.waves.wave === FIRST_OT_ROUND - 1 && !!this.overtimeWaves.enterOvertime;
+      }));
     }
+  }
+
+  private overtimePending(): boolean {
+    return this.overtimeStage === 'handover' || this.overtimeStage === 'offer';
+  }
+
+  private get overtimeWaves(): Partial<OvertimeWaves> & { nextWaveIn: number } {
+    return this.ctx.waves as Partial<OvertimeWaves> & { nextWaveIn: number };
+  }
+
+  private overtimeCommitIndex(round: number, what: Commitment): number {
+    if (!isOvertimeRound(round)) return -1;
+    const key = JSON.stringify(what);
+    return overtimeRound(round).commit.findIndex(entry => JSON.stringify(entry) === key);
+  }
+
+  private takeOvertimeJoin(join: NetJoin): boolean {
+    const first = this.overtimeJoin === null;
+    this.overtimeJoin = join;
+    if (this.overtimePending()) this.onOvertimeForm('closed', 0);
+    this.overtimeStage = 'answered';
+    if (first) this.ctx.events.emit('overtime:entered', { retired: join.retired });
+    return first;
+  }
+
+  /** The original fulfillment callback comes after the Commander's last words and the Council's receipt. */
+  private beginHandover(now: number): boolean {
+    if (!this.overtimeEarned || this.overtimeStage === 'answered' || this.overtimeJoin) return false;
+    if (this.overtimeStage === null) this.showOvertime('handover', OT_HANDOVER_MS, now);
+    return true;
+  }
+
+  /** Host: the handover finished playing, or its backstop elapsed. */
+  offerOvertime(now = performance.now()): void {
+    if (!this.session.hosting || this.overtimeStage !== 'handover') return;
+    this.showOvertime('offer', OT_FORM_MS, now);
+    this.ctx.events.emit('overtime:offered', {});
+  }
+
+  private showOvertime(phase: 'handover' | 'offer', left: number, now: number): void {
+    this.overtimeStage = phase;
+    this.overtimeUntil = now + left;
+    this.send({ t: 'otform', phase, left });
+    this.onOvertimeForm(phase, left);
+  }
+
+  /** Host's answer, once. A call arriving at the deadline counts as a timeout. */
+  answerOvertime(answer: FormAnswer, now = performance.now()): void {
+    if (!this.session.hosting || this.overtimeStage !== 'offer' || this.final) return;
+    if (answer !== 'accept' && answer !== 'clockOut') return;
+    const expired = now >= this.overtimeUntil;
+    const choice: NetChoice = { answer: expired ? 'clockOut' : answer, by: this.session.lobby.you };
+    this.send({ t: 'otchoice', choice, ...(expired ? { expired: true } : {}) });
+    this.takeOvertimeChoice(choice, expired);
+    if (choice.answer === 'accept') {
+      this.overtimeWaves.enterOvertime?.();
+      this.overtimeWaves.nextWaveIn = ACCEPT_BREAK_SECONDS;
+    } else this.finish('fulfilled');
+  }
+
+  private takeOvertimeChoice(choice: NetChoice, expired: boolean): void {
+    if (this.overtimeStage === 'answered') return;
+    this.overtimeStage = 'answered';
+    this.overtimeChoice = choice;
+    this.overtimeUntil = 0;
+    this.onOvertimeForm('closed', 0);
+    const host = this.session.lobby.players.find(p => p.id === choice.by);
+    const who = host?.name ?? 'The host';
+    this.ctx.hud.feed(expired ? OT_TIMEOUT : choice.answer === 'accept' ? `${who} accepted overtime` : `${who} clocked out`, GOOD);
+    this.ctx.events.emit('overtime:choice', { answer: choice.answer, by: choice.by });
   }
 
   private get me(): number { return this.session.lobby.me?.slot ?? 0; }
@@ -609,6 +716,13 @@ export class Team {
         if (!Number.isInteger(value.wave) || value.wave < 0 || value.wave > 100000) return true;
         this.followPhase(value.kind, value.phase, value.next, value.wave);
         if (value.kind === 'start') {
+          const round = this.session.match.mode === 'outpost' ? cleanRound(value.overtime) : null;
+          if (round && round.round === value.wave && (!this.overtimeRound || this.overtimeRound.round < round.round)) {
+            this.overtimeRound = round;
+            if (this.overtimeJoin) this.overtimeJoin.round = round.round;
+            const r = overtimeRound(round.round);
+            this.ctx.events.emit('overtime:round', { round: round.round, miniBoss: r.miniBoss?.kind ?? null, boss: r.boss?.kind ?? null });
+          }
           this.titanWave = value.titan === true;
           this.rest.ended();
           this.ctx.events.emit('wave:start', { wave: value.wave, total: int(value.total, 1000), boss: value.boss === true });
@@ -620,6 +734,37 @@ export class Team {
       case 'over': {
         const cards = Array.isArray(value.cards) ? value.cards.map(cleanCard).filter((c): c is Card => !!c) : [];
         this.over(cards, int(value.wave, 1e5), ENDINGS.includes(value.how as Ending) ? value.how! : value.won === true ? 'mission' : 'wipe');
+        return true;
+      }
+      case 'otform':
+        if (this.session.match.mode === 'outpost' && !this.overtimeJoin && !this.final && this.overtimeStage !== 'answered'
+          && (value.phase === 'offer' || (value.phase === 'handover' && this.overtimeStage === null)) && finite(value.left, OT_FORM_MS)) {
+          const first = this.overtimeStage !== value.phase;
+          this.overtimeStage = value.phase;
+          if (first) {
+            this.onOvertimeForm(value.phase, value.left);
+            if (value.phase === 'offer') this.ctx.events.emit('overtime:offered', {});
+          }
+        }
+        return true;
+      case 'otchoice': {
+        const choice = this.session.match.mode === 'outpost' ? cleanChoice(value.choice) : null;
+        if (choice && lobby.players.some(player => player.host && player.id === choice.by) && !this.final) this.takeOvertimeChoice(choice, value.expired === true);
+        return true;
+      }
+      case 'otenter': {
+        const join = this.session.match.mode === 'outpost' ? cleanJoin(value.join) : null;
+        if (join && !this.final && !this.overtimeJoin) this.takeOvertimeJoin(join);
+        return true;
+      }
+      case 'otcommit': {
+        if (!this.overtimeJoin || !isOvertimeRound(value.round) || !Number.isInteger(value.index) || value.index < 0) return true;
+        const what = overtimeRound(value.round).commit[value.index];
+        const key = value.round * 32 + value.index;
+        if (!what || this.overtimeNotices.has(key)) return true;
+        if (this.overtimeNotices.size >= 64) this.overtimeNotices.clear();
+        this.overtimeNotices.add(key);
+        this.ctx.events.emit('overtime:commit', { round: value.round, what });
         return true;
       }
       case 'restore': this.restored(value); return true;
@@ -687,8 +832,12 @@ export class Team {
     const back = same && !fresh;
     if (back && missed && !this.final) this.send({ ...missed, ...this.wavePhase() }, id);
     const rules = this.hostRules();
+    if (!this.final && (this.overtimeStage === 'handover' || this.overtimeStage === 'offer')) {
+      this.send({ t: 'otform', phase: this.overtimeStage, left: Math.max(0, Math.ceil(this.overtimeUntil - performance.now())) }, id);
+    }
     this.send({ t: 'sync', wave: this.ctx.waves.wave, phase: this.ctx.waves.phase, left: Math.max(0, Math.ceil(this.ctx.waves.nextWaveIn)),
-      rest: this.rest.on, custom: this.customRules || rules !== null, ...(rules ? { rules } : {}), ...this.rest.tally(), ...(back ? { back: true } : {}) }, id);
+      rest: this.rest.on, custom: this.customRules || rules !== null, ...(rules ? { rules } : {}), ...this.rest.tally(), ...(back ? { back: true } : {}),
+      ...(this.overtimeJoin ? { overtime: { ...this.overtimeJoin, round: this.ctx.waves.wave } } : {}) }, id);
     // The run ended while they loaded (or while their line was down): they get the board, not a finished world.
     if (this.final) this.send({ t: 'over', wave: this.overWave, cards: this.final, won: this.ending !== 'wipe', how: this.ending ?? 'wipe' }, id);
     this.onArrived(id);
@@ -781,6 +930,22 @@ export class Team {
     this.customRules = custom;
     this.takeRules(custom, value.rules);
     if (this.mission || wave < 1) return;
+    const overtime = this.session.match.mode === 'outpost' ? cleanJoin(value.overtime) : null;
+    if (overtime && overtime.round === wave) {
+      const first = this.takeOvertimeJoin(overtime);
+      const waves = this.ctx.waves as { wave: number; phase: WavePhase; nextWaveIn: number };
+      waves.wave = wave;
+      waves.phase = value.phase;
+      waves.nextWaveIn = int(value.left, 255);
+      if (first) {
+        ctx.hud.feed(OT_WHITCOMBE, GOOD);
+        this.onOvertimeCommand();
+      }
+      if (wave >= FIRST_OT_ROUND && !back) {
+        const current = overtimeRound(wave);
+        ctx.events.emit('wave:start', { wave, total: current.men, boss: current.boss !== null });
+      }
+    }
     if (value.rest === true) {
       // A break this page already knows of keeps its own state (the vote's feed lines are not said again).
       if (!back || !this.rest.on) this.rest.began(wave);
@@ -789,7 +954,7 @@ export class Team {
       if (!back) ctx.hud.banner(`WAVE ${wave} CLEAR`, `wave ${wave + 1} in ${int(value.left, 255)} s · find the supply pod`);
     } else if (back) {
       if (this.rest.on) this.rest.ended();
-    } else ctx.hud.banner(`WAVE ${wave}`, 'in progress · you joined late');
+    } else if (!overtime) ctx.hud.banner(`WAVE ${wave}`, 'in progress · you joined late');
   }
 
   /**
@@ -943,7 +1108,19 @@ export class Team {
       for (const id of this.arrived) if (!this.left.has(id)) this.left.set(id, this.seatKey(id));
       // Kept after they go (a bounty may still be owed to that id, `payee`), but never without bound.
       if (this.left.size > 64) for (const id of [...this.left.keys()]) if (!lobby.players.some(p => p.id === id)) { this.left.delete(id); if (this.left.size <= 32) break; }
-      if (this.fulfilledAt && now >= this.fulfilledAt) return this.finish('fulfilled');
+      if (this.fulfilledAt && now >= this.fulfilledAt) {
+        this.fulfilledAt = 0;
+        this.finish('fulfilled');
+        if (this.final) return;
+      }
+      if (this.overtimePending() && this.ctx.waves.phase === 'intermission') {
+        this.overtimeWaves.nextWaveIn = Math.max(1, this.overtimeWaves.nextWaveIn);
+      }
+      if (this.overtimeStage === 'handover' && now >= this.overtimeUntil) this.offerOvertime(now);
+      if (this.overtimeStage === 'offer' && now >= this.overtimeUntil) {
+        this.answerOvertime('clockOut', now);
+        return;
+      }
       // Before the barrier lifts (players still loading, nobody past "Click to deploy") there is no run to lose.
       if ((this.session as { holding?: boolean }).holding === true) { this.markers(); return; }
       // The last one standing may only have lost their link: the run is not over until they have had time to come back.
@@ -1087,6 +1264,13 @@ export class Team {
   finish(how: Ending): void {
     if (!this.session.hosting || this.final) return;
     this.fulfilledAt = 0;
+    if (how === 'fulfilled' && this.beginHandover(performance.now())) return;
+    if (how === 'wipe') how = this.overtimeJoin ? 'overtime' : this.overtimeEarned ? 'fulfilled' : 'wipe';
+    if (this.overtimePending()) {
+      this.overtimeStage = 'answered';
+      this.onOvertimeForm('closed', 0);
+      how = 'fulfilled';
+    }
     this.broadcastCards();
     const cards = [...this.cards.values()];
     this.send({ t: 'over', wave: this.ctx.waves.wave, cards, won: how !== 'wipe', how });
@@ -1098,6 +1282,11 @@ export class Team {
     this.final = cards.sort((a, b) => b.score - a.score);
     this.ending = ending;
     this.overWave = wave;
+    if (this.overtimePending()) {
+      this.overtimeStage = 'answered';
+      this.onOvertimeForm('closed', 0);
+    }
+    if (ending === 'overtime') this.ctx.events.emit('overtime:ended', { round: wave, how: 'died' });
     this.stopWatching();
     this.setPrompt('');
     this.onOver(this.final, wave, ending);
@@ -1137,4 +1326,4 @@ export class Team {
 export const slotColor = (slot: number): string => `#${(COLORS[slot] ?? COLORS[0]!).toString(16).padStart(6, '0')}`;
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const TEAM_WIRE: import('./pressure').WireClasses<TeamEvent> = { life: 'fact', card: 'latest', team: 'latest', revive: 'fact', up: 'fact', wave: 'fact', over: 'fact', restore: 'fact', kit: 'fact', ready: 'fact', vote: 'fact', sync: 'fact', mark: 'fact' };
+export const TEAM_WIRE: import('./pressure').WireClasses<TeamEvent> = { life: 'fact', card: 'latest', team: 'latest', revive: 'fact', up: 'fact', wave: 'fact', over: 'fact', restore: 'fact', kit: 'fact', ready: 'fact', vote: 'fact', sync: 'fact', mark: 'fact', otform: 'fact', otchoice: 'fact', otenter: 'fact', otcommit: 'fact' };

@@ -191,6 +191,11 @@ export class CoopSession implements GameSystem {
     }
     if (this.world) this.world.team.onOver = (cards, wave, ending) => this.hud?.showEnd(this.world!.team.roster().filter(r => cards.some(c => c.slot === r.card.slot))
       .map(r => ({ ...r, card: cards.find(c => c.slot === r.card.slot)! })), wave, performance.now(), ending);
+    if (this.world) {
+      const { team } = this.world;
+      team.onOvertimeForm = (phase, left) => this.hud?.overtime(team, phase, left);
+      team.onOvertimeCommand = () => this.hud?.overtimeCommand();
+    }
     this.changed();
     if (this.closed) return;
     // The host's world is up before its own word lifts the barrier (`deployed` can start the waves on the spot). A guest

@@ -9,10 +9,11 @@ import { div, h, span } from '../ui/dom';
 import { ENEMY_NAMES } from '../ui/data';
 import { CHAT_MAX } from './lobby';
 import type { CoopSession } from './index';
-import type { Ending } from './team';
+import type { Ending, Team } from './team';
 import { CUT_TO } from './teamBreak';
 import type { Card } from './worldProtocol';
 import type { KillNews } from './world/credit';
+import { OT_WHITCOMBE } from './world/overtime';
 
 type Row = { card: Card; name: string; color: string; me: boolean };
 
@@ -31,6 +32,7 @@ const stateText = (card: Card, between = false): string => card.state === 'down'
 export function endCopy(ending: Ending, wave: number): { big: string; sub: string; won: boolean } {
   switch (ending) {
     case 'fulfilled': return { big: 'CONTRACT FULFILLED', won: true, sub: 'The Commander is deceased. The Council thanks you all for your service. Payment is under review.' };
+    case 'overtime': return { big: `OVERTIME ENDED, ROUND ${wave}`, won: true, sub: 'Contract fulfilled. Hours worked will be paid to the estate.' };
     case 'mission': return { big: 'MISSION COMPLETE', won: true, sub: 'The Council thanks you all for your service.' };
     default: return { big: 'TEAM WIPED', won: false, sub: wave > 0 ? `The run ended on wave ${wave}. The Council notes the outcome and regrets nothing.` : 'The squad was lost. The Council notes the outcome and regrets nothing.' };
   }
@@ -47,6 +49,9 @@ export class CoopHud {
   private readonly end = div('cq-end');
   private readonly over = div('cq-over', this.end);
   private readonly chat: HTMLInputElement;
+  private overtimeForm: HTMLElement | null = null;
+  private overtimeClock: HTMLElement | null = null;
+  private overtimeUntil = 0;
   private readonly lines: KillLine[] = [];
   private nextPaint = 0;
   private lastFrame = 0;
@@ -84,6 +89,10 @@ export class CoopHud {
     window.addEventListener('keydown', key);
     this.off.push(() => window.removeEventListener('keydown', key));
     this.off.push(ctx.events.on('coop:kill', kill => this.killed(kill)));
+    this.off.push(ctx.events.on('overtime:commit', e => {
+      if (e.what.kind !== 'way' || e.what.way === 'gate') return;
+      this.ctx.hud.feed(`Whitcombe · round ${e.round} · ${e.what.way === 'rope' ? 'rope transports' : 'paratroopers'}`, '#6ec8ff');
+    }));
     this.chat.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Enter') {
@@ -98,6 +107,7 @@ export class CoopHud {
     const target = e.target as HTMLElement | null;
     if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
     if (this.endAt) return this.endKey(e);
+    if (this.overtimeForm) return;
     if (e.key !== 'Enter') return;
     const game = (window as unknown as { __op2?: { game?: { state: string } } }).__op2?.game;
     if (game && game.state !== 'playing') return;
@@ -187,6 +197,10 @@ export class CoopHud {
     this.nextPaint = now + 250;
     const team = this.session.world?.team;
     const rest = team?.rest;
+    if (this.overtimeClock) {
+      const left = Math.max(0, Math.ceil((this.overtimeUntil - now) / 1000));
+      this.overtimeClock.textContent = this.session.hosting ? `Clock out in ${left} s without an answer.` : `Waiting for the host · ${left} s`;
+    }
     const between = rest?.on === true && this.ctx.waves.phase === 'intermission';
     this.strip.replaceChildren(...rows.filter(r => !r.me).map(r => div(`cq-mate ${r.card.state}`,
       div('cq-mate-head', span('cq-name', r.name), span('cq-state', stateText(r.card, between)),
@@ -216,6 +230,48 @@ export class CoopHud {
       );
     }
     if (held) this.board.replaceChildren(this.table(rows, 'TEAM · TAB'));
+  }
+
+  overtime(team: Team, phase: 'handover' | 'offer' | 'closed', left: number): void {
+    if (phase === 'handover') {
+      this.overtimeCommand();
+      return;
+    }
+    const hud = this.ctx.hud as Ctx['hud'] & { teamBoard?(el: HTMLElement): void; resume?(): boolean };
+    if (phase === 'closed') {
+      const wasOpen = this.overtimeForm !== null;
+      this.overtimeForm?.remove();
+      this.overtimeForm = this.overtimeClock = null;
+      if (wasOpen && team.overtimeChoice?.answer === 'accept') hud.resume?.();
+      return;
+    }
+    this.closeChat();
+    this.overtimeUntil = performance.now() + left;
+    const form = div('cq-end cq-ot-form',
+      div('cq-title', 'Notice of Extension · Form 7742-C/OT'),
+      div('cq-sub', 'Contract fulfilled. Overtime is available at time and a half. Once accepted, it ends only on death.'),
+    );
+    if (this.session.hosting) {
+      const controls = div('cq-btns');
+      for (const [label, answer] of [['Accept overtime', 'accept'], ['Clock out', 'clockOut']] as const) {
+        const button = h('button', 'mi mi-small cq-btn', span('mi-t', label));
+        button.type = 'button';
+        button.addEventListener('click', () => team.answerOvertime(answer));
+        controls.append(button);
+      }
+      form.append(controls);
+    }
+    this.overtimeClock = div('cq-foot');
+    form.append(this.overtimeClock);
+    this.overtimeForm = div('cq-over', form);
+    this.overtimeForm.setAttribute('role', 'dialog');
+    this.overtimeForm.setAttribute('aria-label', 'Notice of Extension');
+    if (hud.teamBoard) hud.teamBoard(this.overtimeForm);
+    else this.el.append(this.overtimeForm);
+  }
+
+  overtimeCommand(): void {
+    this.ctx.hud.banner(OT_WHITCOMBE, 'Theatre Command');
   }
 
   private table(rows: Row[], title: string): HTMLElement {
@@ -275,5 +331,6 @@ export class CoopHud {
     for (const off of this.off) off();
     this.el.remove();
     this.over.remove();
+    this.overtimeForm?.remove();
   }
 }

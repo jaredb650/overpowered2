@@ -22,6 +22,7 @@ import type { NetRoom } from './room';
 import { BLEED_MS, KIT_MS } from './team';
 import { BOSS_BREAK, CUT_TO, TEAM_BREAK, teamBreakSeconds } from './teamBreak';
 import { CoopWorld } from './world';
+import { OT_FORM_MS } from './world/overtime';
 import { LINGER_MS } from './world/credit';
 import type { WorldEvent } from './worldProtocol';
 import { eventOf, batchOf } from './world/pack';
@@ -256,8 +257,91 @@ describe('endings: every run ends on the team board', () => {
     expect(endCopy('wipe', 7)).toMatchObject({ big: 'TEAM WIPED', won: false });
     expect(endCopy('wipe', 7).sub).toContain('wave 7');
     expect(endCopy('wipe', 0).sub).not.toContain('wave 0');
+    expect(endCopy('overtime', 21)).toMatchObject({ big: 'OVERTIME ENDED, ROUND 21', won: true });
     expect(endCopy('fulfilled', 10)).toMatchObject({ big: 'CONTRACT FULFILLED', won: true });
     expect(endCopy('mission', 0)).toMatchObject({ big: 'MISSION COMPLETE', won: true });
+  });
+});
+
+describe('the host’s round-10 offer', () => {
+  function offer() {
+    const game = party(1, 'outpost');
+    const { host } = game;
+    host.waves.wave = 10;
+    host.waves.phase = 'intermission';
+    Object.assign(host.ctx.time, { elapsed: 90 });
+    const enter = vi.fn(() => host.ctx.events.emit('overtime:entered', { retired: ['mines', 'playDead'] }));
+    Object.assign(host.waves, { enterOvertime: enter });
+    game.tick();
+    host.ctx.events.emit('commander:fulfilled', {});
+    host.world.team.finish('fulfilled');
+    host.world.team.offerOvertime();
+    game.relay.flush();
+    return { ...game, enter };
+  }
+
+  it('only accepts the host’s answer once and relays the round with its wave start', () => {
+    const game = offer();
+    const { host, enter, relay } = game;
+    const guest = game.guests[0]!;
+    const seen = vi.fn();
+    guest.ctx.events.on('overtime:choice', seen);
+    guest.world.team.answerOvertime('clockOut');
+    host.world.team.answerOvertime('accept');
+    host.world.team.answerOvertime('clockOut');
+    relay.flush();
+
+    expect(enter).toHaveBeenCalledTimes(1);
+    expect(relay.events('otchoice')).toHaveLength(1);
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ answer: 'accept', by: host.lobby.you });
+    expect(guest.world.team.overtimeJoin?.retired).toEqual(['mines', 'playDead']);
+    expect(host.waves.nextWaveIn).toBe(60);
+    expect(host.world.team.ending).toBeNull();
+
+    host.waves.wave = 11;
+    host.waves.phase = 'spawning';
+    Object.assign(host.ctx.time, { elapsed: 150.25 });
+    const start = vi.fn();
+    guest.ctx.events.on('wave:start', start);
+    host.ctx.events.emit('wave:start', { wave: 11, total: 30, boss: false });
+    relay.flush();
+    expect(start).toHaveBeenCalledExactlyOnceWith({ wave: 11, total: 30, boss: false });
+    expect(guest.world.team.overtimeRound).toEqual({ overtime: true, round: 11, waveStart: 150.25 });
+    expect(guest.waves.wave).toBe(11);
+
+    host.world.team.finish('wipe');
+    relay.flush();
+    expect(guest.world.team.ending).toBe('overtime');
+    game.dispose();
+  });
+
+  it('keeps the win when nobody answers in 30 seconds', () => {
+    const game = offer();
+    const { host, enter } = game;
+    const guest = game.guests[0]!;
+    game.tick(OT_FORM_MS - 1);
+    expect(guest.world.team.ending).toBeNull();
+    game.tick(1);
+    expect(guest.world.team.overtimeChoice).toEqual({ answer: 'clockOut', by: host.lobby.you });
+    expect(guest.world.team.ending).toBe('fulfilled');
+    expect(enter).not.toHaveBeenCalled();
+    game.dispose();
+  });
+
+  it('catches a new page up to round 12, Whitcombe and the retired answers', () => {
+    const game = offer();
+    const { host } = game;
+    host.world.team.answerOvertime('accept');
+    host.waves.wave = 12;
+    host.waves.phase = 'clearing';
+    host.ctx.events.emit('wave:start', { wave: 12, total: 34, boss: false });
+    game.relay.flush();
+    const late = game.rejoin(0, 'late');
+    game.tick();
+    expect(late.waves.wave).toBe(12);
+    expect(late.world.team.overtimeJoin).toEqual({ command: 'Whitcombe', retired: ['mines', 'playDead'], round: 12 });
+    expect(feeds(late)).toContain('General Whitcombe');
+    game.dispose();
   });
 });
 

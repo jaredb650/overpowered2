@@ -49,6 +49,7 @@ import { Targeting } from './world/targeting';
 import { Vehicles } from './world/vehicles';
 import { Villain } from './world/villain';
 import { Warnings } from './world/warnings';
+import { OvertimeAir } from './world/overtime';
 import { TiamatNet } from './world/tiamat';
 
 export class CoopWorld {
@@ -64,6 +65,7 @@ export class CoopWorld {
   readonly enemyFire: EnemyFire;
   /** The Commander's words on guests, for the browser proofs. */
   readonly villain: Villain;
+  readonly overtimeAir: OvertimeAir;
   private readonly w: WorldContext;
   private readonly enemies: Replicas;
   private readonly targeting: Targeting;
@@ -119,6 +121,7 @@ export class CoopWorld {
     this.late = new Late(w);
     this.targeting = new Targeting(w);
     this.enemies = new Replicas(w, this.targeting);
+    this.overtimeAir = new OvertimeAir(w, this.enemies);
     // Before Claims, which lets a guest's rounds hurt them; after Replicas, whose clock their copies are drawn by.
     this.vehicles = new Vehicles(w, this.enemies);
     this.driveables = new Driveables(w, this.vehicles);
@@ -158,7 +161,7 @@ export class CoopWorld {
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, w.later, this.time, moves, identity, implants, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, w.later, this.time, moves, identity, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -337,6 +340,7 @@ export class CoopWorld {
     const now = performance.now();
     this.vehicles.animate(now);
     this.enemies.animate(now);
+    this.overtimeAir.animate(this.ctx.time.dt);
     // After the copies are posed, so a muzzle is where its gun is.
     this.attacks.animate(this.ctx.time.dt);
   }

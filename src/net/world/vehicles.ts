@@ -27,8 +27,10 @@ import { pintleOf, WIRE, type GroundVehicle } from '../../enemies/vehicles/groun
 import type { VehicleSystem } from '../../enemies/vehicles';
 import { MAIN_ROTOR, PINTLE_GUN, TAIL_ROTOR, TRUNNION, type GroundModel } from '../../enemies/vehicles/models';
 import { CHOPPER_ENGINE, GROUND_ENGINES } from '../../enemies/vehicles/sounds';
+import type { FastRopeHeli } from '../../enemies/vehicles/transport';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { Wreck, type Flung } from '../../enemies/vehicles/wreck';
+import { metrics } from '../metrics';
 import type { WorldContext, WorldModule } from './context';
 import { ListParts, SIDE, sendList } from './sideList';
 import { HostClock, MotionBuffer, motionSample } from './motion';
@@ -109,12 +111,47 @@ interface UtilityHeli {
   frame: Airframe<UtilityMount>;
   motion: MotionBuffer;
   crashing: boolean;
+  ropes: [THREE.Mesh, THREE.Mesh] | null;
+  ropeFloor: number;
   engine: EngineSound | null;
   fire: EmitterHandle | null;
   smokeIn: number;
 }
 
 const AIR_UTILITY: readonly string[] = ['transport', 'doorGunner'];
+
+// Overtime's guest copies hang world-vertical ropes from the transport's door, as FastRopeHeli does on the host.
+let ropeGeometry: THREE.CylinderGeometry | null = null;
+let ropeMaterial: THREE.MeshStandardMaterial | null = null;
+const ropeAnchor = new THREE.Vector3();
+const ropeOffset = new THREE.Vector3();
+
+function makeTransportRopes(scene: THREE.Scene): [THREE.Mesh, THREE.Mesh] {
+  ropeGeometry ??= new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true).translate(0, 0.5, 0);
+  ropeMaterial ??= new THREE.MeshStandardMaterial({ color: '#1b1a16', roughness: 0.95 });
+  const ropes: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(ropeGeometry, ropeMaterial), new THREE.Mesh(ropeGeometry, ropeMaterial)];
+  for (const rope of ropes) {
+    rope.name = 'transport-rope';
+    rope.visible = false;
+    scene.add(rope);
+  }
+  return ropes;
+}
+
+function poseTransportRopes(air: UtilityHeli, extension: number): void {
+  if (!air.ropes) return;
+  if (extension > 0.02) air.frame.mount('door', ropeAnchor);
+  for (let i = 0; i < air.ropes.length; i++) {
+    const rope = air.ropes[i]!;
+    rope.visible = extension > 0.02;
+    if (!rope.visible) continue;
+    ropeOffset.set(0, 0, i === 0 ? 0.55 : -0.55).applyQuaternion(air.frame.root.quaternion);
+    rope.position.copy(ropeAnchor).add(ropeOffset);
+    const length = Math.max(0.5, Math.abs(rope.position.y - air.ropeFloor)) * extension;
+    rope.position.y -= length;
+    rope.scale.y = length;
+  }
+}
 
 export class Vehicles implements WorldModule {
   /** Host: an id for each vehicle; guest: the drawn copies. */
@@ -243,7 +280,7 @@ export class Vehicles implements WorldModule {
     const list = active.slice(0, 16).map(v => {
       let id = this.ids.get(v);
       if (id === undefined) this.ids.set(v, id = ++this.serial);
-      const g = v as unknown as Partial<GroundVehicle> & Partial<EnemyChopper> & { phase?: string };
+      const g = v as unknown as Partial<GroundVehicle> & Partial<EnemyChopper> & { phase?: string; ropeWire?: FastRopeHeli['ropeWire'] };
       if (g.modelRoot) this.roots.set(g.modelRoot, { id, kind: v.def.kind });
       let x: number[] | undefined;
       if (g.wire) {
@@ -251,6 +288,11 @@ export class Vehicles implements WorldModule {
       } else if (AIR_UTILITY.includes(v.def.kind)) {
         const crashing = g.phase === 'crashing' || v.health <= 0;
         x = [crashing ? 1 : 0];
+        const ropes = this.w.session.match.mode === 'outpost' && this.w.team.overtimeJoin ? g.ropeWire : undefined;
+        if (ropes) {
+          x.push(...ropes);
+          metrics.sample('overtime.ropeBytes', JSON.stringify(ropes).length - 1);
+        }
       }
       return { id, kind: v.def.kind, p: v.position.toArray() as Vec, q: v.quaternion.toArray() as [number, number, number, number],
         turret: (v as unknown as { turretYaw?: number }).turretYaw ?? 0, ...(x ? { x } : {}) };
@@ -329,6 +371,8 @@ export class Vehicles implements WorldModule {
         frame,
         motion: new MotionBuffer(),
         crashing: false,
+        ropes: null,
+        ropeFloor: 0,
         engine: null,
         fire: null,
         smokeIn: 0,
@@ -337,12 +381,20 @@ export class Vehicles implements WorldModule {
       this.airPuppets.set(v.id, air);
     }
     air.crashing = Array.isArray(v.x) && (v.x[0] ?? 0) !== 0;
-    air.motion.place(t, v.p[0], v.p[1], v.p[2], 0, v.q[0], v.q[1], v.q[2], v.q[3]);
+    const extension = v.x?.[1], floor = v.x?.[2];
+    const hasRopes = air.kind === 'transport' && typeof extension === 'number' && Number.isInteger(extension) && extension >= 0 && extension <= 100
+      && typeof floor === 'number' && Number.isInteger(floor) && Math.abs(floor) <= 100_000;
+    if (hasRopes) {
+      air.ropes ??= makeTransportRopes(scene);
+      air.ropeFloor = floor * 0.01;
+    }
+    air.motion.place(t, v.p[0], v.p[1], v.p[2], air.crashing || !hasRopes ? 0 : extension * 0.01, v.q[0], v.q[1], v.q[2], v.q[3]);
   }
 
   private retireUtility(air: UtilityHeli): void {
     air.frame.hide();
     air.frame.root.removeFromParent();
+    for (const rope of air.ropes ?? []) rope.removeFromParent();
     air.engine?.stop(0.35);
     air.fire?.stop();
   }
@@ -358,6 +410,7 @@ export class Vehicles implements WorldModule {
     root.quaternion.normalize();
     air.frame.update(seconds * (air.crashing ? 0.5 : 1));
     root.updateMatrixWorld();
+    poseTransportRopes(air, air.crashing ? 0 : s.yaw);
     if (air.crashing) {
       const { fx } = this.w.ctx;
       air.fire ??= fx?.attachEmitter?.(root, 'fireTrail', _at.set(0, 1.3, -1.6), 12) ?? null;

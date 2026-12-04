@@ -15,6 +15,7 @@
  * own events, moves.ts everything else (the record's coarse animation bits are carried but no longer played). A killed uid is remembered (`dead`, bounded) so a late chunk never
  * brings it back, and something meant for an enemy not yet seen can wait for it (`whenSeen`).
  */
+import { statWave } from '../../enemies/outpost/overtime/plan';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { DamageInfo } from '../../core/contracts';
@@ -218,12 +219,17 @@ export class Replicas implements WorldModule {
       this.newestTime = t;
       this.receivedSeq = unwrap(h.tick, this.receivedSeq ?? h.tick, 16);
       const waves = this.w.ctx.waves as { wave: number; phase?: unknown; nextWaveIn?: number };
-      waves.wave = h.wave; waves.phase = WAVE_PHASES[h.phase]; waves.nextWaveIn = h.nextWaveIn;
+      // A reliable Overtime start and an older unreliable snapshot can cross; keep the host's newer round and score rate.
+      const overtime = this.w.team?.overtimeJoin;
+      if (!overtime || h.wave >= overtime.round) {
+        waves.wave = h.wave; waves.phase = WAVE_PHASES[h.phase]; waves.nextWaveIn = h.nextWaveIn;
+      }
       // The wave a copy is built for is the host's: this page's own manager never left wave 1, so every copy was made with
       // wave 1's numbers (what it hits for, its helmet by the Crucible's rules) whatever wave the host was on. Not in a
       // mission, where the host's enemies are scaled by a threat level that is not a wave.
       const manager = this.w.manager as Partial<Pick<typeof this.w.manager, 'level' | 'setWave'>>;
-      if (h.wave >= 1 && !this.inMission && manager.setWave && manager.level !== h.wave) manager.setWave(h.wave);
+      const level = overtime ? statWave(h.wave) : h.wave;
+      if (level >= 1 && !this.inMission && manager.setWave && manager.level !== level) manager.setWave(level);
     }
     if (h.kind === 1) this.rosterIn(t, now);
     else for (let e = this.reader.next(); e; e = this.reader.next()) this.stateIn(e, t, h.tickMs);
