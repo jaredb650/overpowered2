@@ -204,6 +204,10 @@ class Progression implements ProgressionSystem {
   /** Co-op's line to the call-ins: this player's told to the others, theirs flown here (callins/link.ts, net/world/callins.ts). */
   get callinLink(): CallinLink { return this.callInsManager; }
   get targeting(): CallInId | null { return this.callInsManager.aiming; }
+  /** A call-in being aimed or a seat key being held is let go with nothing called (a Sandbox terminal opened, src/proving). */
+  cancelPendingCallIn(): void { this.callInsManager.cancelPending(); }
+  /** Berserk or Second Heart wants the player invulnerable (perks.ts `grantsInvulnerability`). */
+  get effectInvulnerable(): boolean { return this.perks.grantsInvulnerability; }
   /** True while the aim would put the player inside the blast. */
   get dangerClose(): boolean { return this.callInsManager.targeting.dangerClose; }
   /** Everything worth a dot on the minimap. Rebuilt per read; the HUD reads a few times a second. */

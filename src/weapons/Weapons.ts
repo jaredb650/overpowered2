@@ -1021,6 +1021,19 @@ export class Weapons implements WeaponSystem, Guard {
     }
   }
 
+  /**
+   * The Sandbox's terminals (src/proving) open over a live run and take every key: nothing in the hands may go off because a
+   * button was let go. A cooked grenade gets its pin back and returns to the belt, a charge is dropped, nothing is fired or thrown.
+   */
+  standDown(): void {
+    if (this.cooking) {
+      this.cooking = false;
+      this.grenades = Math.min(TUNING.grenade.max, this.grenades + 1);
+    }
+    this.lance.cancel();
+    this.stopEverything();
+  }
+
   occupy(seconds: number): void {
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
     this.stopEverything();

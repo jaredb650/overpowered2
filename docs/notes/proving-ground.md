@@ -2,7 +2,7 @@
 
 **Map id / Contract id:** `proving_ground` (player-facing name: **"The Sandbox"**)
 **Atmosphere:** Night Galactic Council proving ground (`PROVING_ATMOSPHERE = 'night'`, `PROVING_FOG_DENSITY = 0.0019`)
-**Mode:** Open, unranked survival contract (`SURVIVAL_MAPS`, solo-only for now, `SHOP_ANYTIME` and `SHOP_FREE`, enemy cap `72`, enemy vehicles on, waves idle until driven by Wave Control). Every control is on in-world terminals (phase 2, below); the cheat panel stays a developer tool.
+**Mode:** Open, unranked survival contract, on its own map only (`OWN_MAP_ONLY` in `contracts/select.ts`: `?contract=proving_ground&map=<other>` ignores the map, so the free shop, terminals and teleports never reach another map) (`SURVIVAL_MAPS`, solo-only for now, `SHOP_ANYTIME` and `SHOP_FREE`, enemy cap `72`, enemy vehicles on, waves idle until driven by Wave Control). Every control is on in-world terminals (phase 2, below); the cheat panel stays a developer tool.
 
 ---
 
@@ -86,6 +86,13 @@ pause**: the menu emits `proving:modal`, the HUD lets the mouse go without pausi
 Resume does; while it is open a window capture listener keeps every key from the game's input and the full-screen panel swallows every
 click and wheel turn. Esc or E closes it. It also closes on death, on any change of game state and on a new run.
 
+**Nothing goes off when it opens.** Taking the keys reads as every button let go, so first (`ProvingTerminals.takeControls`): a call-in
+being aimed or a seat key being held is cancelled with the call-in still held (`progression.cancelPendingCallIn`, callins/manager.ts
+`cancelPending`); the gun stands down (`Weapons.standDown`): a cooked grenade gets its pin back and returns to the belt, a charge or a
+Lance shot is dropped, and whatever else the game stops on death and pause stops (a reload in progress starts over). A call already
+made (a jammed uplink's wait, a strike in flight) goes on. With cheats on, closing the lab panel (F1) while a terminal or a teleport is
+up leaves the mouse with the terminal (`lab/index.ts`).
+
 **Adding a page** (a later job):
 
 ```ts
@@ -111,13 +118,18 @@ registerTerminalPage<SandboxActions>({
 - **Teleport** (every kiosk, last tab): the 7 pads by label, the kiosk's own area pad marked "You are here". Stepping onto a pad (within
   1.5 m of its centre, 1.6 m in height) opens the same list; it opens on the step onto the pad, not while standing on it. A teleport fades
   to black on `realDt` (0.27 s in all), puts the player 1.0 m off the target pad's centre toward its nearest kiosk, facing that way (away
-  from the pad), velocity zeroed, feet on the deck by a ray. **In a seat (a vehicle, the Frame, a gun) it is refused** with
+  from the pad), velocity zeroed, feet on the deck by a ray. **The controls stay with the teleport until it is over:** the menu closes
+  without handing the mouse back, every key and click is kept from the game through the fade (so nothing can be boarded on the way), and
+  the mouse goes back only after the move. A pause at black lands the player at once and takes the black away (never over the pause
+  screen); a quit, a run's end or a death drops the teleport and the black. The fade writes its opacity only when its step (1/50)
+  changes, from strings made once; kiosk prompt anchors and texts and each pad's arrival are made once too. **In a seat (a vehicle, the Frame, a gun) it is refused** with
   `Transit refused: dismount first.`; nothing is dismounted.
 - **#1 Shop:** "Open Procurement" closes the terminal and opens Procurement (`shop:open`) over the paused run, every row released
   (`SHOP_ANYTIME`) and free (`SHOP_FREE`, `docs/notes/contracts.md`). No supply pod drops in The Sandbox.
 - **#2 Air Support:** every call-in in `CALLIN_ORDER` (airstrike, Warthog, door gunner, AA sentry, attack chopper, orbital lance, AC-130,
   Distraint Frame, Black Sun, nuke), one Grant each and Grant all, through `progression.grantCallIn`. Held ones show "Held".
-- **#4 Settings:** invulnerability and infinite ammunition (bottomless magazines, grenades kept at 3 or more), held every frame after
+- **#4 Settings:** invulnerability (turned off, it gives the flag back to Berserk or Second Heart if either holds it,
+  `PerkRunner.grantsInvulnerability`) and infinite ammunition (bottomless magazines, grenades kept at 3 or more), held every frame after
   progression writes the modifiers, as the cheat panel's are; refill (health, armour to 200, reserves, grenades); clear all enemies
   (`killAll('lab')` twice, so a vehicle's crew that bails out goes too); clear vehicles and wrecks (every empty player vehicle,
   `VehicleSystem.reset()` for enemy vehicles and wrecks); clear bodies (the lab's `clearBodies`). The switches last for the page.
@@ -126,14 +138,18 @@ registerTerminalPage<SandboxActions>({
   jets to the runway takeoff spot (`AIRFIELD_SPEC.runway.takeoffSpawn`, facing east), then 60 m and 120 m further along the runway, then
   the 3 apron spots; helicopters to the 4 pads. A spot with a vehicle within 7 / 20 / 13 m is skipped; with all taken, the first is stepped
   sideways. At most 12 terminal vehicles stand (`DriveableManager.spawnCapped`): the 13th removes the oldest one nobody is in.
-- **#6 Motor Pool, Opposition:** an enemy technical, troop truck or tank at a random `PROVING_ENEMY_VEHICLE_SPAWNS` spot, AI off (parked,
-  empty) or on (crewed, drives to another spot); troopers, gunners, rocketeers or brutes, 4 at a time within 11 m of random spots, AI off /
+- **#6 Motor Pool, Opposition:** an enemy technical, troop truck or tank at a random free `PROVING_ENEMY_VEHICLE_SPAWNS` spot (no
+  vehicle, wreck or player vehicle within 10 m, `pickFreeSpot`), AI off (parked, empty) or on (crewed, drives to another spot); refused at
+  the enemy director's limit of 8 live enemy vehicles (`MAX_LIVE`, `OPPOSITION_VEHICLE_CAP`) or with every spot taken; troopers, gunners, rocketeers or brutes, 4 at a time within 11 m of random spots, AI off /
   walking / on (the lab's `LabSpawner`, `groundAt` and `place`, loaded on first use); "Clear opposition".
 
 **HUD.** The wave box (and its countdown) is hidden while `ProvingGroundWaves.active` is false (`Tally.showWaves`).
 
 **Tests:** `src/proving/registry.test.ts`, `teleport.test.ts` (all 7 targets within 1.5 m, on the pad, facing off it), `spots.test.ts`
-(bays, takeoff spot, spot picking, the cap of 12), `contracts/shop/shop.test.ts` ("the free shop").
+(bays, takeoff spot, spot picking, the cap of 12, free Opposition spots), `controller.test.ts` (opening settles the hands before the
+keys go; a teleport keeps the keys until the move, clears on pause and quit, never moves a seated player; fade writes), `sandbox.test.ts`
+(god mode keeps Berserk, the Opposition cap and spots, a cooked grenade put back), `contracts/shop/shop.test.ts` ("the free shop"),
+`contracts/contracts.test.ts` (The Sandbox plays on its own map only).
 
 ---
 

@@ -9,6 +9,7 @@ import type { Ctx } from '../core/contracts';
 import type { CallInId, EnemyId } from '../core/gameplay';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { GroundVehicleKind } from '../enemies/vehicles';
+import { MAX_LIVE } from '../enemies/vehicles/data';
 import type { AiMode } from '../lab/settings';
 import type { LabSpawner } from '../lab/spawn';
 import { MOVE } from '../player/tuning';
@@ -18,7 +19,7 @@ import type { DriveableManager } from '../vehicles/drive/manager';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import { TUNING } from '../weapons/data';
 import { PROVING_ENEMY_VEHICLE_SPAWNS } from '../world/map/proving/plan';
-import { BAY_CLEARANCE, BAY_SPOTS, bayFor, pickSpot, TERMINAL_VEHICLE_CAP } from './spots';
+import { BAY_CLEARANCE, BAY_SPOTS, bayFor, ENEMY_SPOT_CLEARANCE, pickFreeSpot, pickSpot, TERMINAL_VEHICLE_CAP } from './spots';
 import type { ProvingTeleportId } from '../world/map/proving/plan';
 
 /** Grenades held at least this many while infinite ammo is on (the lab's floor). */
@@ -30,8 +31,13 @@ const SOLDIER_SCATTER = 9;
 interface ProgressionReach {
   readonly driveables: DriveableManager;
   readonly callIns: ReadonlySet<CallInId>;
+  /** Berserk or Second Heart wants the player invulnerable (progression/index.ts). */
+  readonly effectInvulnerable?: boolean;
   grantCallIn(id: CallInId): void;
 }
+
+/** Enemy vehicles alive at once from the Opposition page, at most: the enemy director's own limit. */
+export const OPPOSITION_VEHICLE_CAP = MAX_LIVE;
 
 const _p = new THREE.Vector3();
 const _stop = new THREE.Vector3();
@@ -102,9 +108,13 @@ export class SandboxActions {
 
   // --- Player switches -----------------------------------------------------------------------------
 
+  /**
+   * Off gives the flag back to whoever else holds it (Berserk, Second Heart: perks.ts only writes it when its own wish changes),
+   * so turning god mode off never strips an effect's protection.
+   */
   setGod(on: boolean): void {
     this.god = on;
-    this.ctx.player.modifiers.invulnerable = on;
+    this.ctx.player.modifiers.invulnerable = on || this.progression.effectInvulnerable === true;
   }
 
   setInfiniteAmmo(on: boolean): void {
@@ -195,11 +205,25 @@ export class SandboxActions {
     return this.spawnerLoading;
   }
 
-  /** An enemy `kind` at a random driving-course spot. AI off: parked and empty. On: crewed, it drives to another spot. */
-  async spawnEnemyVehicle(kind: GroundVehicleKind, ai: AiMode): Promise<void> {
+  /**
+   * An enemy `kind` at a random free driving-course spot. AI off: parked and empty. On: crewed, it drives to another spot. Refused
+   * (with the line for the status bar) at the enemy director's limit (`MAX_LIVE`, 8 live enemy vehicles) or with every spot
+   * taken; null when placed.
+   */
+  async spawnEnemyVehicle(kind: GroundVehicleKind, ai: AiMode): Promise<string | null> {
     const spawner = await this.labSpawner();
+    const vehicles = this.enemies.vehicles;
+    if (!vehicles) return 'Opposition motor pool offline.';
+    if (vehicles.live.length >= OPPOSITION_VEHICLE_CAP) {
+      return `Requisition refused: ${OPPOSITION_VEHICLE_CAP} hostile vehicles is the site limit. Destroy or clear some first.`;
+    }
     const spots = PROVING_ENEMY_VEHICLE_SPAWNS;
-    const from = Math.floor(Math.random() * spots.length);
+    const taken: { x: number; z: number }[] = [];
+    for (const v of vehicles.live) taken.push({ x: v.position.x, z: v.position.z });
+    for (const w of vehicles.wrecks) taken.push({ x: w.root.position.x, z: w.root.position.z });
+    for (const v of this.progression.driveables?.vehicles ?? []) taken.push({ x: v.position.x, z: v.position.z });
+    const from = pickFreeSpot(spots, ENEMY_SPOT_CLEARANCE, taken, Math.random());
+    if (from < 0) return 'Requisition refused: every course spot is occupied. Clear the course first.';
     const to = (from + 1 + Math.floor(Math.random() * (spots.length - 1))) % spots.length;
     const a = spots[from]!.at;
     const b = spots[to]!.at;
@@ -208,6 +232,7 @@ export class SandboxActions {
     if (typeof gy === 'number' && Number.isFinite(gy)) _p.y = gy;
     _stop.set(b[0], b[1], b[2]);
     spawner.groundAt(kind, _p, ai, _stop);
+    return null;
   }
 
   /** `count` of `id` scattered round random driving-course spots, with the lab's AI modes (off, walking, on). Returns how many stood. */

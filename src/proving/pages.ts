@@ -238,7 +238,7 @@ registerTerminalPage<SandboxActions>({
     host.append(group('Enemy vehicles, at a random course spot'));
     for (const [kind, name, line] of ENEMY_VEHICLES) {
       const go = (ai: AiMode) => () => {
-        void sandbox.spawnEnemyVehicle(kind, ai).then(() => api.note(`${name} placed, ${ai === 'on' ? 'crewed and driving' : 'parked and empty'}.`, 'ok'));
+        void sandbox.spawnEnemyVehicle(kind, ai).then(why => api.note(why ?? `${name} placed, ${ai === 'on' ? 'crewed and driving' : 'parked and empty'}.`, why ? 'warn' : 'ok'));
       };
       host.append(row(name, line, [button('AI off', go('off'), 'ghost'), button('AI on', go('on'))]));
     }

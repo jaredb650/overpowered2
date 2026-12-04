@@ -75,3 +75,32 @@ export function pickSpot(spots: readonly Spot[], clearance: number, taken: reado
   }
   return first;
 }
+
+/** Metres from an enemy-vehicle spot's centre that must be clear of any vehicle before the Opposition page uses it. */
+export const ENEMY_SPOT_CLEARANCE = 10;
+
+/**
+ * The Opposition page's spot for an enemy vehicle: a random one of `spots` with nothing in `taken` within `clearance`, or -1
+ * when every spot is taken (the page then refuses rather than stack two on one spot). `roll` is a number in [0, 1).
+ */
+export function pickFreeSpot(
+  spots: readonly { readonly at: readonly [number, number, number] | readonly number[] }[],
+  clearance: number,
+  taken: readonly { readonly x: number; readonly z: number }[],
+  roll: number,
+): number {
+  let free = 0;
+  for (let i = 0; i < spots.length; i++) if (clear(spots[i]!.at, clearance, taken)) free++;
+  if (free === 0) return -1;
+  let k = Math.min(free - 1, Math.floor(roll * free));
+  for (let i = 0; i < spots.length; i++) {
+    if (!clear(spots[i]!.at, clearance, taken)) continue;
+    if (k-- === 0) return i;
+  }
+  return -1;
+}
+
+function clear(at: readonly number[], clearance: number, taken: readonly { readonly x: number; readonly z: number }[]): boolean {
+  for (const t of taken) if (Math.hypot(t.x - at[0]!, t.z - at[2]!) < clearance) return false;
+  return true;
+}

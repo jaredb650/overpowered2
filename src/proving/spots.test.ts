@@ -6,7 +6,7 @@ import { DRIVE_VEHICLES } from '../vehicles/drive/data';
 import { DriveableManager } from '../vehicles/drive/manager';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import { AIRFIELD_SPEC, HELIPAD_SPEC } from '../world/map/proving/plan';
-import { BAY_CLEARANCE, BAY_SPOTS, bayFor, pickSpot, TERMINAL_VEHICLE_CAP, vehiclesFor } from './spots';
+import { BAY_CLEARANCE, BAY_SPOTS, bayFor, pickFreeSpot, pickSpot, TERMINAL_VEHICLE_CAP, vehiclesFor } from './spots';
 
 describe('vehicle spawn spots', () => {
   it('sends every player vehicle to exactly one terminal: ground to the Motor Pool, jets to the Hangar, rotorcraft to the Helipad', () => {
@@ -79,5 +79,23 @@ describe('terminal vehicle cap', () => {
     expect(m.cappedCount).toBe(0);
     m.spawnCapped('quad', at, 0, 3);
     expect(m.cappedCount).toBe(1);
+  });
+});
+
+describe('pickFreeSpot (Opposition vehicles)', () => {
+  const spots = [{ at: [0, 0, 0] }, { at: [50, 0, 0] }, { at: [100, 0, 0] }] as const;
+
+  it('picks among the free spots only, by the roll', () => {
+    const taken = [{ x: 51, z: 0 }];
+    expect(pickFreeSpot(spots, 10, taken, 0)).toBe(0);
+    expect(pickFreeSpot(spots, 10, taken, 0.99)).toBe(2);
+  });
+
+  it('is -1 with every spot taken', () => {
+    expect(pickFreeSpot(spots, 10, [{ x: 0, z: 3 }, { x: 48, z: 0 }, { x: 100, z: -9 }], 0.5)).toBe(-1);
+  });
+
+  it('treats a vehicle at the clearance as clear', () => {
+    expect(pickFreeSpot(spots.slice(0, 1), 10, [{ x: 10, z: 0 }], 0)).toBe(0);
   });
 });

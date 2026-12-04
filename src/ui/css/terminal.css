@@ -116,3 +116,5 @@
 .pt-keys { color: var(--dim); white-space: nowrap; }
 /* The teleport fade: black over everything but the menus, on real time. */
 .pt-fade { position: fixed; inset: 0; z-index: 94; background: #000; opacity: 0; pointer-events: none; }
+/* A teleport under way: the black takes the mouse, so a click cannot reach the game before the player lands. */
+.pt-fade.on { pointer-events: auto; }
