@@ -15,6 +15,14 @@ import { FINAL_WAVE } from './adaptations';
 import type { Commander } from './index';
 import { Person } from './person';
 
+// The real `enterOvertime` (piece 1B) retires the Commander's things before it raises `overtime:entered`. This test's outpost is a
+// stub with no Commander, and retiring is proved in 1B's own tests, so only that step is stubbed: the rest of the real path runs.
+vi.mock('../outpost/overtime/retire', async importOriginal => {
+  const real = await importOriginal<typeof import('../outpost/overtime/retire')>();
+  const { RETIRED } = await import('../outpost/overtime/plan');
+  return { ...real, retireCommander: () => RETIRED };
+});
+
 const DT = 1 / 60;
 
 function world() {
