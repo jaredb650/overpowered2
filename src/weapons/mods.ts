@@ -494,7 +494,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   sprigAp: rounds('sprig', 'ap'), sprigHp: rounds('sprig', 'hp'), sprigPlusP: rounds('sprig', 'plusP'),
   // The Auto Sear: full auto at 1,200 a minute in a cone that opens as it fires (sprig.ts). Hold R for semi, the gun as issued.
-  sprigSear: { id: 'sprigSear', weapon: 'sprig', name: 'Auto Sear', slot: 'trigger', patch: {} },
+  sprigSear: {
+    id: 'sprigSear', weapon: 'sprig', name: 'Auto Sear', slot: 'trigger',
+    patch: { mode: 'auto', select: { hold: SPRIG.sear.hold, modes: ['auto', 'semi'] }, sear: SPRIG.sear },
+  },
   // Shredder needles (AMMO.needle): an ammo-slot round, so it takes off AP, HP and +P. Lighter darts at 500 more rounds a minute
   // (1,250 to 1,750), each a dart that bleeds and opens its own wound (core/contracts.ts `isDart`), a flatter falloff, the thin
   // fast 'needle' tracer, and a sharper report: the gun's own a touch higher with the flechette rifle's crack under it (or, behind

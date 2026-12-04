@@ -346,6 +346,17 @@ const TWIN_REST = 16;
 const SMART_RING = '<svg class="xh-smart-svg" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><circle r="49"/>' +
   '<path d="M0 -49V-42 M49 0H42 M0 49V42 M-49 0H-42"/></svg>';
 
+/** The SPRIG's Auto Sear: full auto's cone as a plain thin amber circle, a dark rim under it, no ticks (weapons/sprig.ts). */
+const SEAR_RING = '<svg class="xh-sear-svg" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><circle r="49"/></svg>';
+
+/**
+ * The radius in px of a circle drawn on the screen's centre that holds every direction within `cone` radians of the view's
+ * axis, for a camera of vertical FOV `fovDeg` on a screen `halfH` px from centre to top: what the sear's circle is sized by.
+ */
+export function searRingPx(cone: number, fovDeg: number, halfH: number): number {
+  return (Math.tan(cone) / Math.tan((fovDeg * Math.PI) / 360)) * halfH;
+}
+
 export class Crosshair {
   readonly el: HTMLElement;
   private armsHost: HTMLElement;
@@ -416,6 +427,10 @@ export class Crosshair {
   private snapQ = '';
   /** The Autoraffica akimbo's left gun: its own crosshair in the circle, a bracket a little left of the middle, swung onto its lock. */
   private twin!: HTMLElement;
+  /** The SPRIG's Auto Sear: its cone on the screen, outside the reticle so it stays up while the reticle hides aimed. */
+  private searRing!: HTMLElement;
+  private searShown!: Shown;
+  private searR = -1;
   private twinShown!: Shown;
   private twinLocked!: Flag;
   private twinX = 0;
@@ -522,6 +537,9 @@ export class Crosshair {
     this.el.append(this.twin);
     this.twinShown = new Shown(this.twin);
     this.twinLocked = new Flag(this.twin, 'lock');
+    this.searRing = div('xh-sear', markup(SEAR_RING));
+    this.el.prepend(this.searRing);
+    this.searShown = new Shown(this.searRing);
     this.measure();
   }
 
@@ -615,6 +633,7 @@ export class Crosshair {
     const keepReticle = smartOn || WEAPONS[s.weapon].ads?.hipZoom === true;
     this.hide.set(hidden || (s.aim > 0.5 && !keepReticle));
     this.updateSmart(smartOn ? smart! : null, dt);
+    this.updateSear(hidden ? 0 : (this.ctx.weapons as { searCone?: number } | undefined)?.searCone ?? 0);
     const twin = (this.ctx.weapons as { smartAimLeft?: SmartAimView } | undefined)?.smartAimLeft;
     this.updateTwin(smartOn && twin?.on === true ? twin : null, dt);
     this.aimCheck(dt);
@@ -788,6 +807,23 @@ export class Crosshair {
       this.snapQ = q;
       this.reticle.style.transform = q;
     }
+  }
+
+  /**
+   * The Auto Sear's circle: the cone the next round will use, at the camera's real FOV each frame (hip, aimed or zoomed), so
+   * every round lands inside it. 0 hides it.
+   */
+  private updateSear(cone: number): void {
+    const camera = this.ctx.render.camera;
+    const on = cone > 0 && camera instanceof THREE.PerspectiveCamera;
+    this.searShown.set(on);
+    if (!on) return;
+    const r = searRingPx(cone, camera.fov, this.halfH);
+    if (Math.abs(r - this.searR) < 0.25) return;
+    this.searR = r;
+    const st = this.searRing.style;
+    st.width = st.height = `${(r * 2).toFixed(1)}px`;
+    st.left = st.top = `${(-r).toFixed(1)}px`;
   }
 
   /** The left gun's crosshair: hidden at rest, shown only while actively marking or firing locks and snapped onto its head. */

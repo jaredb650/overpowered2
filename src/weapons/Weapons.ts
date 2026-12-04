@@ -49,6 +49,7 @@ import { HELIX_END, QUIVER_MODS, helixShare, quiverRound, quiverSpecial, quiverT
 import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
+import { SPRIG, bloomDecay, bloomShot, searConeOf, searLevelOf } from './sprig';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
 
 interface Slot {
@@ -158,6 +159,12 @@ export class Weapons implements WeaponSystem, Guard {
   private rattled = false;
   /** A held gun's rumble level, 0 to 1, for a row with `rumble` (rumble.ts): rounds build it, time lets it fall. */
   private rumble = 0;
+  /**
+   * The SPRIG's Auto Sear in full auto (sprig.ts): the cone's half-angle now, radians, and the seconds since its last round. One
+   * bloom for both akimbo guns. Reset on a draw and by `stopEverything` (death, pause, holster).
+   */
+  private bloom: number = SPRIG.sear.cone.start;
+  private bloomSince = 0;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
   private readonly handling = new Handling();
   /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
@@ -574,6 +581,27 @@ export class Weapons implements WeaponSystem, Guard {
   /** Two guns in hand: the akimbo mod, or Berserk's SMGs. */
   get akimbo(): boolean {
     return this.akimboOn;
+  }
+
+  /** The cone the next round from the gun in hand will use, radians: 0 unless the SPRIG's Auto Sear is in full auto. */
+  get searCone(): number {
+    const def = this.slots[this.current].def;
+    return this.searAuto(def) ? this.searConeFor(def) : 0;
+  }
+
+  /** How open full auto's cone is, 0 at rest to 1 at full; 0 unless the Auto Sear is in full auto. The viewmodel's frenzy. */
+  get searLevel(): number {
+    const def = this.slots[this.current].def;
+    return this.searAuto(def) ? searLevelOf(this.bloom, def.sear!.cone) : 0;
+  }
+
+  /** The SPRIG with its Auto Sear, on full auto: the one gun whose rounds scatter (sprig.ts). */
+  private searAuto(def: WeaponDef): boolean {
+    return def.sear !== undefined && this.selectOf(def) === 'auto';
+  }
+
+  private searConeFor(def: WeaponDef): number {
+    return searConeOf(this.bloom, def.sear!.cone, this.aim, this.ctx.player.grounded === false, def.akimbo === true);
   }
 
   /** Akimbo fires the two guns in turn, so a trigger's rate is twice one gun's. */
@@ -1079,6 +1107,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.rumble = 0;
+    this.bloom = SPRIG.sear.cone.start;
+    this.bloomSince = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -1157,8 +1187,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (!this.smart.on) this.smart.drop();
     this.sword.tick(dt);
     this.kicker.tick(dt);
-    const rumbleSpec = this.slots[this.current].def.rumble;
+    const heldDef = this.slots[this.current].def;
+    const rumbleSpec = this.searAuto(heldDef) ? heldDef.sear!.rumble : heldDef.rumble;
     this.rumble = rumbleSpec ? rumbleDecay(this.rumble, rumbleSpec, dt) : 0;
+    if (heldDef.sear) {
+      this.bloom = bloomDecay(this.bloom, heldDef.sear.cone, this.bloomSince, dt);
+      this.bloomSince += dt;
+    }
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
     if (c.player.alive !== false && !this.holstered && this.occupied <= 0
       && (this.current === 'mgl' || this.current === 'satchel')
@@ -1366,6 +1401,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.spin = 0;
     this.spinning = false;
     this.rumble = 0;
+    this.bloom = SPRIG.sear.cone.start;
+    this.bloomSince = 0;
     this.handling.reset();
     this.mattockFire?.reset();
     this.pressBuffer = 0;
@@ -1381,6 +1418,13 @@ export class Weapons implements WeaponSystem, Guard {
     this.lastWeapon = from;
     if (WEAPONS[from].mode !== 'melee') this.lastGun = from;
     this.ctx.viewmodel.setCharge(0);
+    // The Auto Sear: every draw starts in full auto, and says so if it had been on semi. Only its own selector is cleared.
+    const sear = this.slots[id].def.sear;
+    if (sear) {
+      const was = this.selector.get(id);
+      this.selector.delete(id);
+      if (was !== undefined && was !== 'auto') this.ctx.hud.callout?.(sear.labels.auto);
+    }
     this.beginDraw(id);
     this.ctx.events.emit('weapon:switched', { from, to: id });
     if (this.ammoEmpty(id)) this.autoReload = TUNING.autoReloadDelay;
@@ -1591,7 +1635,9 @@ export class Weapons implements WeaponSystem, Guard {
   // -------------------------------------------------------------------------------------------
 
   private interval(def: WeaponDef): number {
-    return Math.max(def.cycleTime ?? 0, def.interval / Math.max(this.modifiers.fireRate, 0.01));
+    // The Auto Sear's full auto has its own rate; semi with the sear is the row's.
+    const base = def.sear !== undefined && this.selectOf(def) === 'auto' ? def.sear.interval : def.interval;
+    return Math.max(def.cycleTime ?? 0, base / Math.max(this.modifiers.fireRate, 0.01));
   }
 
   /**
@@ -1639,7 +1685,9 @@ export class Weapons implements WeaponSystem, Guard {
     this.burstLeft = 0;
     this.resetHyper();
     this.ctx.audio.play('fire_select', { pitch: SELECT_PITCH[next] });
-    this.ctx.hud.callout?.(next === 'auto' && def.hyperBurst ? 'HYPER' : next.toUpperCase());
+    const sear = def.sear;
+    this.ctx.hud.callout?.(sear ? (next === 'auto' ? sear.labels.auto : sear.labels.semi)
+      : next === 'auto' && def.hyperBurst ? 'HYPER' : next.toUpperCase());
   }
 
   /** Brings the launcher to bear, or back to the rifle: a moment's handling (`slot.def.drawTime`), never during a reload. */
@@ -2398,6 +2446,26 @@ export class Weapons implements WeaponSystem, Guard {
       .applyQuaternion(this.flashTurn).applyMatrix4(cam.matrixWorld);
   }
 
+  /**
+   * The Auto Sear's report: the row's layers at the sear's volume and pitch jitter, the first one swapped for its full-auto cut
+   * (`sear.sound.id`) unless the suppressor's report is fitted. Perk layers as any shot.
+   */
+  private searSound(def: WeaponDef, sear: NonNullable<WeaponDef['sear']>): void {
+    const p = this.playOptions;
+    const layers = def.sounds;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]!;
+      p.volume = (l.volume ?? 1) * sear.sound.volume;
+      p.pitch = l.pitch ?? 1;
+      p.pitchJitter = sear.sound.pitchJitter;
+      this.ctx.audio.play(i === 0 && sear.sound.id && def.muzzle !== 'suppressed' ? sear.sound.id : l.id, p);
+    }
+    p.volume = p.pitch = 1;
+    p.pitchJitter = 0;
+    const extra = this.modifiers.shotLayers;
+    for (let i = 0; i < extra.length; i++) this.ctx.audio.play(extra[i]!);
+  }
+
   private layerSounds(layers: readonly SoundLayer[]): void {
     const p = this.playOptions;
     for (let i = 0; i < layers.length; i++) {
@@ -2419,19 +2487,23 @@ export class Weapons implements WeaponSystem, Guard {
     const c = this.ctx;
     // Aimed, the gun is in the shoulder: less kick, climb and shake. The flash and the sound are the same gun.
     const steady = lerp(1, TUNING.ads.recoil, this.aim);
+    // The Auto Sear's full auto (sprig.ts): harder recoil, kick, shake and punch, its own rumble, flash and report.
+    const sear = kind === 'gun' && this.searAuto(def) ? def.sear! : undefined;
     const strength = shot * steady;
     // A held gun that builds a rumble: this round's shake, kick and punch grow with it (rumble.ts).
-    const rs = def.rumble;
+    const rs = sear ? sear.rumble : def.rumble;
     if (rs) this.rumble = rumbleShot(this.rumble, rs);
     const level = rs ? this.rumble : 0;
     const { player } = c;
     const fwd = player.forward;
     const at = this.muzzle(left, barrel);
     if (def.id !== 'satchel') {
-      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), def.muzzle);
+      const flash = sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle;
+      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), flash);
       if (def.load === 'dragon') c.fx.dragonBreath?.(at, dir ?? fwd);
     }
-    this.layerSounds(def.sounds);
+    if (sear) this.searSound(def, sear);
+    else this.layerSounds(def.sounds);
     if (def.cycleFoley) {
       if (this.shouldHoldBolt(def)) {
         // Stay scoped/aimed so the shooter can follow through; rack the bolt once they unscope.
@@ -2443,14 +2515,17 @@ export class Weapons implements WeaponSystem, Guard {
         c.viewmodel.cycle?.();
       }
     }
-    c.viewmodel.fire(def.recoil * strength, left);
+    c.viewmodel.fire(def.recoil * strength * (sear ? sear.feel.recoil : 1), left);
     if (def.kick > 0) {
       const side = left ? -1 : 1;
-      const kick = def.kick * (rs ? 1 + rs.kick * level : 1);
-      c.camera.kick(kick * strength, (Math.random() - 0.5) * def.kick * 0.6 * side * steady, 0);
+      const rowKick = def.kick * (sear ? sear.feel.kick : 1);
+      const kick = rowKick * (rs ? 1 + rs.kick * level : 1);
+      c.camera.kick(kick * strength, (Math.random() - 0.5) * rowKick * 0.6 * side * steady, 0);
     }
-    this.combat.feel.shake(def.shake * strength * (rs ? 1 + rs.shake * level : 1));
-    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength * (rs ? 1 + rs.fov * level : 1), 0.12);
+    this.combat.feel.shake(def.shake * (sear ? sear.feel.shake : 1) * strength * (rs ? 1 + rs.shake * level : 1));
+    if (def.fovPunch > 0) {
+      c.camera.fovPunch(def.fovPunch * (sear ? sear.feel.fovPunch : 1) * strength * (rs ? 1 + rs.fov * level : 1), 0.12);
+    }
     // A hand-cycled gun's shell stays in the chamber until the pump comes back (updateCycle).
     if (def.casing && !def.cycleFoley) this.eject(def);
 
@@ -2550,7 +2625,9 @@ export class Weapons implements WeaponSystem, Guard {
     this.consume(s, barrels, grapple);
     const scatter = def.pellets > 1;
     const pellets = Math.round(def.pellets * barrels * (scatter ? this.modifiers.pellets : 1));
-    const cone = def.spread > 0 ? this.coneOf(def) : 0;
+    // The Auto Sear's full auto is the one bullet gun with a cone (sprig.ts); it grows by a round after this one leaves.
+    const searOn = this.searAuto(def);
+    const cone = def.spread > 0 ? this.coneOf(def) : searOn ? this.searConeFor(def) : 0;
     const note = this.note;
     const lock = def.round ? null : this.smartLock(left);
     // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent.
@@ -2570,6 +2647,11 @@ export class Weapons implements WeaponSystem, Guard {
     this.shotFeedback(def, left, two ? 1 + (two.kick - 1) * (barrels - 1) : 1, barrel);
     if (def.slow !== undefined) this.handling.shot();
     if (def.climb && CLIMB_ON && !noClimb) this.climb(def.climb, lerp(1, TUNING.ads.climb, this.aim));
+    if (searOn) {
+      if (CLIMB_ON) this.climb(def.sear!.climb, lerp(1, TUNING.ads.climb, this.aim));
+      this.bloom = bloomShot(this.bloom, def.sear!.cone);
+      this.bloomSince = 0;
+    }
     // By what the row says leaves the barrel, never by which gun it is: a family member picks its own.
     switch (def.round) {
       case 'rocket': this.shootRocket(def); return;
