@@ -152,6 +152,29 @@ describe('the AUGER mods on the range', () => {
     for (const dt of walk) expect(dt).toBeCloseTo(0.7, 1);
   });
 
+  it('Bipod: the legs the model shows and the brace the shots go by agree, through a reload too', () => {
+    const charges: number[] = [];
+    (r.ctx.viewmodel as unknown as { setCharge: (v: number) => void }).setCharge = v => { charges.push(v); };
+    equip('augerBipod');
+    r.run(0.4);
+    expect(charges.at(-1)).toBe(1);
+    // Fire a shot, then reload standing still: the legs stay down all through it, and the brace with them.
+    r.tap('fire');
+    r.run(0.6);
+    charges.length = 0;
+    r.tap('reload');
+    expect(r.weapons.reloading).toBe(true);
+    r.run(2);
+    expect(r.weapons.reloading).toBe(false);
+    expect(charges.length).toBeGreaterThan(30);
+    expect(charges.every(v => v === 1)).toBe(true);
+    for (const dt of pump(1.6)) expect(dt).toBeCloseTo(0.5, 1);
+    // Moving lifts both at once.
+    r.player.velocity.set(2, 0, 0);
+    r.run(1 / 60);
+    expect(charges.at(-1)).toBe(0);
+  });
+
   it('Geared crank: a reload from empty takes 2.0 s', () => {
     equip('augerCrank');
     r.weapons.ammo('auger').mag = 0;

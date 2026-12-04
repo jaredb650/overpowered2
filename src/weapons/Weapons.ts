@@ -1417,7 +1417,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.endContinuous();
     this.chargeLevel = 0;
     this.chargeFull = false;
-    this.ctx.viewmodel.setCharge(0);
+    // A bipod stays down through a reload while the shooter stands still: the model's legs keep the brace's level.
+    this.ctx.viewmodel.setCharge(s.def.brace ? this.braceLevel : 0);
     this.clearScope(true);
     const boost = clamp(this.modifiers.fireRate, 1, MAX_RELOAD_BOOST);
     this.reloadCue = 0;
@@ -1612,9 +1613,10 @@ export class Weapons implements WeaponSystem, Guard {
     }
     const p = c.player;
     const still = !this.holstered && standsStill(p.grounded, inMove(p), Math.hypot(p.velocity.x, p.velocity.z), brace.speed);
-    const level = braceStep(this.braceLevel, dt, still, brace.settle);
-    if (level !== this.braceLevel) c.viewmodel.setCharge(level);
-    this.braceLevel = level;
+    // Sent every frame, not only on a change: whatever else set the charge this frame (a reload, a draw), the legs the model
+    // shows are the brace the shots go by.
+    this.braceLevel = braceStep(this.braceLevel, dt, still, brace.settle);
+    c.viewmodel.setCharge(this.braceLevel);
   }
 
   /**
