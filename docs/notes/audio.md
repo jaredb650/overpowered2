@@ -403,6 +403,19 @@ at 30 fps the akimbo needles land two rounds in a frame, and two would start two
 0.86); one drops the second and the stream stays at 0.38. Other players hear both through the Watcher, which builds the shooter's gun
 from its fitted mods (`watch.ts`; `tools/scripts/coop-fx-matrix.mjs` cases `tacker`, `tacker-suppressed`, `tacker-needle`).
 
+**The Tacker's shots, replaced** (2026-12-04, the owner's `tackerShotNew.mp3` and `tackerSuppressedNew.mp3`). Both 1.04 s 44.1 kHz
+stereo 320 kbit/s MP3s (left and right 0.99 alike), about 10 dB quieter than the first takes (peaks -11.0 and -13.2 dBFS, -32.0 and
+-31.3 LUFS), silent for the first 50 ms. Rendered the first takes' way: averaged to mono, the lead-in cut to 1 ms before the first
+sound (49.3 and 49.7 ms cut), a 60 ms cosine fade at the end, +9.9 and +12.8 dB to a -1.2 dBFS peak, 160 kbit/s mono, 0.99 s each.
+The audio report measures them at 0.228 (bare, -25.5 LUFS in the file) and 0.238 (suppressed, -22.8 LUFS) on the loudest-50 ms
+meter, against the old files' 0.248 and 0.227, so the rows' loudness went from 0.2481 to 0.2276 and from 0.2267 to 0.2384 with the
+ladder levels (0.26, 0.19) left alone: one round lands exactly where it did, still 2.7 dB under bare through the can, and 6.3 dB and
+3.6 dB over the Tacker's reload foley (`reload_mag_out`/`_in` 0.126, `gimlet_rack_bolt` 0.125 as played). Mixed offline the engine's
+way (1,250 rpm, four voices, 4 ms retrigger fade) as played: the bare stream reads -9.1 LUFS against -9.0 before (loudest 50 ms 0.31
+against 0.34), the suppressed stream -10.8 against -11.7 (0.24 against 0.26), with stream peaks 0.15 and 1.35 dB lower. A lone round
+let ring to the end reads lower integrated (bare -24.4 against -21.6 LUFS, suppressed -24.8 against -22.8): the new takes' tails die
+away faster; the crack itself is matched. Not yet heard in game.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
