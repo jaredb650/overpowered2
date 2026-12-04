@@ -32,6 +32,7 @@ import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { resetAirRadio } from './outpost/chatter/airRadio';
+import { clearStandaloneOptics, updateOpticGlows } from './outpost/overtime/troops/optic';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
@@ -314,6 +315,7 @@ export class EnemyManager implements EnemySystem {
     }
     this.alive.length = 0;
     this.grid.dirty = true;
+    clearStandaloneOptics();
     for (const e of this.dying) {
       e.char.release();
       this.pool.release(e);
@@ -571,6 +573,7 @@ export class EnemyManager implements EnemySystem {
     director.beginFrame();
     director.updateSight(this.alive);
     this.outpost?.update(dt);
+    updateOpticGlows(this.ctx);
     // Ahead of the men, so a gunner stands on this frame's truck and not last frame's.
     this.vehicles?.update(dt);
     this.thinks = 0;

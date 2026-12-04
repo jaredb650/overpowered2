@@ -11,6 +11,8 @@ import { VEHICLES } from '../enemies/vehicles';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
+import { soldierOf } from '../enemies/outpost/soldier';
+import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
 import type { AiMode } from './settings';
 
 const REACH = 40;
@@ -270,6 +272,21 @@ export class LabSpawner {
     this.aimPoint(1.8, _at);
     const yaw = Math.atan2(player.position.x - _at.x, player.position.z - _at.z);
     tiamat.deploy(_at.clone(), yaw);
+  }
+
+  /** Places an Overtime Optic spotter at the crosshair (or `at`), dressed and enlisted when Outpost is active. */
+  optic(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    const outpost = this.enemies.outpost;
+    const s = outpost ? soldierOf(e) : null;
+    if (outpost && s) {
+      outpost.optic.enlist(s);
+    } else {
+      dressOptic(e, this.ctx);
+    }
+    return e;
   }
 
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */

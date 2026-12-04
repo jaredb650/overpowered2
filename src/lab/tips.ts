@@ -27,6 +27,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'TANK': 'Places a tank at the crosshair.',
   'CHOPPER': 'Places a helicopter at the crosshair.',
   'Spawn TIAMAT': 'Drops TIAMAT, the robot ally boss that fights on its own, at the crosshair. Press again to redeploy it.',
+  'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',
