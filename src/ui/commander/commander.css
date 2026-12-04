@@ -108,6 +108,19 @@
 .cmd-box.clone_haywire .cmd-text { color: #dce8cf; font-weight: 500; }
 .cmd-box.clone_haywire.cracked .cmd-name { animation: cmd-twitch 1.5s steps(1) infinite; }
 
+/*
+ * Theatre Command: General Whitcombe, from Overtime on. The Commander's box is loud and comes apart; this one is a clean steel
+ * plate with an engraved name and it never twitches. His mood moves the accent only, from cold steel to the room's red.
+ */
+.cmd-box.theatre { --accent: #9fc3d8; background: #0d141a; box-shadow: 0 0 0 0.09rem #000, inset 0 0.09rem 0 rgba(159, 195, 216, 0.18), 0.32rem 0.32rem 0 #000; }
+.cmd-box.theatre .cmd-name { color: #0b1116; background: linear-gradient(#d9e2e8, #a7b6c0); padding: 0.14rem 0.6rem 0.04rem; letter-spacing: 0.08em; }
+.cmd-box.theatre .cmd-tag { color: #8ea6b6; letter-spacing: 0.16em; }
+.cmd-box.theatre .cmd-text { color: #e4edf2; font-weight: 400; letter-spacing: 0.01em; }
+.cmd-box.theatre.engaged { --accent: #7fb8de; }
+.cmd-box.theatre.committed { --accent: #e0b04a; }
+.cmd-box.theatre.total { --accent: #d2473c; background: #140d10; }
+.cmd-box.theatre.total .cmd-name { background: linear-gradient(#eadcdc, #b9a3a3); }
+
 /* What the box does as the Commander comes apart. */
 .cmd-box.commander.rattled .cmd-text { color: #f5e6c8; }
 .cmd-box.commander.cracked { --accent: var(--blood); }
