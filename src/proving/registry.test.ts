@@ -13,16 +13,18 @@ describe('terminal registry', () => {
     expect(pagesFor(null).map(p => p.id)).toEqual(['teleport']);
   });
 
-  it('lists the built kiosk pages and leaves three kiosks pending', () => {
+  it('lists the built kiosk pages and leaves two kiosks pending', () => {
     expect(pagesFor('shop').map(p => p.id)).toEqual(['shop', 'teleport']);
     expect(pagesFor('air_support').map(p => p.id)).toEqual(['air_support', 'teleport']);
     expect(hasOwnPages('wave_control')).toBe(true);
     expect(pagesFor('wave_control').map(p => p.id)).toEqual(['waves', 'custom', 'teleport']);
     expect(pagesFor('settings').map(p => p.id)).toEqual(['settings', 'teleport']);
+    expect(hasOwnPages('range')).toBe(true);
+    expect(pagesFor('range').map(p => p.id)).toEqual(['range_targets', 'range_squads', 'range_emplacements', 'range_readout', 'teleport']);
     expect(pagesFor('motor_pool').map(p => p.id)).toEqual(['vehicles', 'opposition', 'teleport']);
     expect(pagesFor('hangar').map(p => p.id)).toEqual(['vehicles', 'teleport']);
     expect(pagesFor('helipad').map(p => p.id)).toEqual(['vehicles', 'teleport']);
-    for (const id of ['range', 'bombing_range', 'parkour'] as const) {
+    for (const id of ['bombing_range', 'parkour'] as const) {
       expect(hasOwnPages(id)).toBe(false);
       expect(pagesFor(id).map(p => p.id)).toEqual(['teleport']);
     }
@@ -30,19 +32,19 @@ describe('terminal registry', () => {
 
   it('adds a page with one object, in order, and takes it out again', () => {
     const render = () => {};
-    const offB = registerTerminalPage({ terminal: 'range', id: 'b', title: 'B', order: 5, render });
-    const offA = registerTerminalPage({ terminal: 'range', id: 'a', title: 'A', render });
-    expect(hasOwnPages('range')).toBe(true);
-    expect(pagesFor('range').map(p => p.id)).toEqual(['a', 'b', 'teleport']);
+    const offB = registerTerminalPage({ terminal: 'parkour', id: 'b', title: 'B', order: 5, render });
+    const offA = registerTerminalPage({ terminal: 'parkour', id: 'a', title: 'A', render });
+    expect(hasOwnPages('parkour')).toBe(true);
+    expect(pagesFor('parkour').map(p => p.id)).toEqual(['a', 'b', 'teleport']);
     // Same kiosk and id: replaced, not doubled.
-    const offA2 = registerTerminalPage({ terminal: 'range', id: 'a', title: 'A2', render });
-    expect(pagesFor('range').filter(p => p.id === 'a').map(p => p.title)).toEqual(['A2']);
+    const offA2 = registerTerminalPage({ terminal: 'parkour', id: 'a', title: 'A2', render });
+    expect(pagesFor('parkour').filter(p => p.id === 'a').map(p => p.title)).toEqual(['A2']);
     offA2();
     offA();
     offB();
-    expect(hasOwnPages('range')).toBe(false);
-    expect(pagesFor('range').map(p => p.id)).toEqual(['teleport']);
-    // Another kiosk never sees it.
+    expect(hasOwnPages('parkour')).toBe(false);
     expect(pagesFor('parkour').map(p => p.id)).toEqual(['teleport']);
+    // Another kiosk never sees it.
+    expect(pagesFor('bombing_range').map(p => p.id)).toEqual(['teleport']);
   });
 });
