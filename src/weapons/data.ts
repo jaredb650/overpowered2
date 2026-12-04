@@ -291,6 +291,10 @@ export interface WeaponDef {
    * (the wall's 520); the Pound of Flesh choke lifts it (mods.ts `MATTOCK_POUND`), a boss still capped at `BOSS_PULL_CAP`.
    */
   pullCap?: number;
+  /** Bodies the round passes through at full damage before the next stops it (ShotSpec `pierce`). Never a wall. */
+  pierce?: number;
+  /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
+  slug?: boolean;
   /**
    * The momentum bleed (the Mattock's, weapons/mattock.ts BLEED): the shot never shoves the player; it holds forward speed down a
    * moment on the ground and takes some of the speed along the aim in the air, and what it took goes into the fling.

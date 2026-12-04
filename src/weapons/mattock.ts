@@ -106,6 +106,26 @@ export function rumbleAt(t: number, scale: number): number {
   return RUMBLE.amp * scale * left * left * Math.sin(2 * Math.PI * RUMBLE.hz * t);
 }
 
+/**
+ * The slug (owner, 2026-12-04): one 23 mm lead round. It skewers `pierce` bodies at full damage and stops in the next, and
+ * never goes through cover (its wall budget is 0). Round every body it skewers a pressure wave dazes the living within
+ * `pressure` m for `daze` s, and a man standing in its line within `bowl` m behind that body, `lane` m either side of it,
+ * is knocked flat `bowlSpeed` m/s down the line: a little bowling ball. The shooter is shoved `push` m/s back along the aim,
+ * level (every other load is a bleed, never a shove). Its hole is one you can see through (gore/openings.ts `BORE.slug`),
+ * and it cavitates as the biggest round in the game does (gore/cavitation.ts `CAVITY.mattock`).
+ */
+export const SLUG = { pierce: 3, pressure: 1.6, daze: 0.6, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4 } as const;
+
+/** Whether a man at `to` stands in the slug's line `dir` (unit) behind `from`, within `SLUG.bowl` and `SLUG.lane`. */
+export function inBowlingLane(fx: number, fz: number, tx: number, tz: number, dx: number, dz: number): boolean {
+  const l = Math.hypot(dx, dz) || 1;
+  const ux = dx / l, uz = dz / l;
+  const rx = tx - fx, rz = tz - fz;
+  const along = rx * ux + rz * uz;
+  if (along <= 0 || along > SLUG.bowl) return false;
+  return Math.abs(rx * uz - rz * ux) <= SLUG.lane;
+}
+
 /** The momentum bleed. */
 export const BLEED = {
   /** On the ground: forward speed (along the aim, level) is cut to this share of run speed at the shot... */

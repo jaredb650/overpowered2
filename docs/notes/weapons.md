@@ -1342,6 +1342,18 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   dart count. A cap on instant blood collars a body a frame was tried and dropped (darts spread over many bodies, so it
   rarely fired). Kills on the packed crowd: 7.2 to 7.7 at 6 m, 8.2 to 9 at 10 m, as buckshot. Co-op matrix `mattock-flechette`:
   420 of 420 darts within 0.8 m of the shooter's on both watchers.
+- **Slug gameplay** (2026-12-04, owner; the slug's world impact is a separate recipe being built on branch `slug-impact`):
+  `mattock.ts` `SLUG`. It skewers 3 bodies at full damage and stops in the 4th (`WeaponDef.pierce`, new, read by
+  `shot.ts` into `ShotSpec.pierce`) and never goes through cover (`penetration` 0.5 to 0). Round every body it skewers
+  (`MattockFire.slugWake`, from the ray's `struck` list) a pressure wave dazes the living within 1.6 m for 0.6 s, and a man in
+  its line within 2.5 m behind, 0.7 m either side (`inBowlingLane`), is knocked flat down it at 3.5 m/s: a little bowling
+  ball. The shooter is pushed back 1.4 m/s, level (`MattockFire.push`; every other load is a bleed, never a shove). A hole
+  you can see through (`gore/openings.ts` `BORE.slug` 0.034, 6.8 cm), read off the hit so every screen draws it; it
+  already cavitated as the biggest round (`CAVITY.mattock` 1.5 with the shotgun boost). The wave does no damage of its own:
+  daze and knockdown go through `afflict` and `knockdown`, as the rubber and flash loads do in co-op. Probe
+  `tools/scripts/mattock-slug.mjs`: a file of five Troopers 1.2 m apart at 10 m, four killed, the fifth knocked flat and
+  dazed, a man 1 m beside the second dazed 0.5 s, the shooter pushed 1.42 m/s; `SLUG_WALL=1`, a man behind the wall at 20 m
+  untouched.
 - **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
   kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
   `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm

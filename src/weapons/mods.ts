@@ -11,7 +11,7 @@ import { AMMO, TUNING, WEAPONS, breakLoad, type WeaponDef } from './data';
 import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
-import { pumpCues } from './mattock';
+import { SLUG, pumpCues } from './mattock';
 
 export interface ModDef {
   id: ModId;
@@ -727,7 +727,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockSlug: {
     id: 'mattockSlug', weapon: 'mattock', name: 'Slugs', slot: 'ammo',
     patch: {
-      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0.5, severMult: 3.2, force: 40, gib: 0.1,
+      // It skewers men and stops in the next, and never goes through cover (mattock.ts SLUG): the pressure wave, the bowling
+      // and the push back go by `slug`.
+      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0, pierce: SLUG.pierce, slug: true, severMult: 3.2, force: 40, gib: 0.1,
       tracer: 'mattockSlug', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
     },
   },

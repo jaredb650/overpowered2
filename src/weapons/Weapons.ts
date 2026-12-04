@@ -2571,6 +2571,8 @@ export class Weapons implements WeaponSystem, Guard {
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);
+    // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
+    if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
@@ -2598,7 +2600,7 @@ export class Weapons implements WeaponSystem, Guard {
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
-        if (planned > 0) mattock!.after(i, res, def);
+        if (planned > 0) mattock!.after(i, res, def, undefined, shot);
       }
     }
   }
