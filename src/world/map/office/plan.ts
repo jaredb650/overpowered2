@@ -5,6 +5,7 @@
  * Walls are centred on whole metres. Nav cells are 1 m with centres on the half metre, so a wall blocks the cells on both of its
  * sides and no drop link (two cells out, no wall test) can reach through one.
  */
+import type { MarkPoint, OvertimeMarks } from '../../../enemies/outpost/overtime/plan';
 import type { Mat } from '../../kit/geo';
 
 export type Rgb = readonly [number, number, number];
@@ -230,3 +231,66 @@ export const PICKUPS_OUT: readonly (readonly [number, number, number])[] = [
 export const PICKUPS_IN: readonly (readonly [number, number, number])[] = [
   [0, 0, 10], [-21, 0, 4], [-21, 0, -12], [21, 0, 0], [11.5, LV.f2, 8], [25, LV.f2, -13], [-21, LV.f2, 3], [47, LV.f2, 0], [46, 0, -6],
 ];
+
+/**
+ * Where the captured Frame (6.2 m tall) stands and lands: a clear circle 7 m across under open sky. It cannot come inside, so it
+ * stands off on the plaza, the street, the yard and the alley, and jets up onto the building's roof and the car park roof.
+ */
+export const OFFICE_MECH_PADS: readonly MarkPoint[] = [
+  { id: 'plaza-w', level: 'ground', x: -26, y: LV.g, z: 32 },
+  { id: 'plaza-e', level: 'ground', x: 36, y: LV.g, z: 32 },
+  { id: 'street-w', level: 'ground', x: -22, y: LV.g, z: 52 },
+  { id: 'street-e', level: 'ground', x: 38, y: LV.g, z: 51 },
+  { id: 'yard', level: 'ground', x: -50, y: LV.g, z: 2 },
+  { id: 'alley-w', level: 'ground', x: 0, y: LV.g, z: -30 },
+  { id: 'alley-e', level: 'ground', x: 40, y: LV.g, z: -30 },
+  { id: 'roof-w', level: 'roof', x: -18, y: LV.roof, z: 12 },
+  { id: 'roof-e', level: 'roof', x: 22, y: LV.roof, z: -3 },
+  { id: 'park-roof-n', level: 'carPark', x: 63, y: LV.roof, z: -4 },
+  { id: 'park-roof-s', level: 'carPark', x: 60, y: LV.roof, z: 12 },
+  { id: 'park-roof-w', level: 'carPark', x: 45.5, y: LV.roof, z: 8 },
+];
+
+/**
+ * Overtime marks (Endless Humans past round 10): read by the wave loop, strikes and mini-bosses; nobody hard-codes a position.
+ * Three levels, as the plan asks: the ground round the building, its roof, and the car park roof. Every one is 15 m or more
+ * across the ground from the lobby start. office-marks.test.ts holds them to MARK_RULES against the built map and its nav.
+ */
+export const OFFICE_MARKS: OvertimeMarks = {
+  map: 'office',
+  ceiling: SKY,
+  // 14 m up over the ground (the parapet is 9.8), 10 m over a roof.
+  hover: [
+    { id: 'plaza-w', level: 'ground', x: -30, y: LV.g, z: 34, hover: 14 },
+    { id: 'plaza-e', level: 'ground', x: 36, y: LV.g, z: 32, hover: 14 },
+    { id: 'street', level: 'ground', x: -22, y: LV.g, z: 52, hover: 14 },
+    { id: 'yard', level: 'ground', x: -50, y: LV.g, z: 2, hover: 14 },
+    { id: 'alley', level: 'ground', x: 0, y: LV.g, z: -30, hover: 14 },
+    { id: 'roof-w', level: 'roof', x: -18, y: LV.roof, z: 12, hover: 10 },
+    { id: 'roof-e', level: 'roof', x: 22, y: LV.roof, z: 13, hover: 10 },
+    { id: 'park-roof', level: 'carPark', x: 60, y: LV.roof, z: 12, hover: 10 },
+  ],
+  drop: [
+    { id: 'plaza', level: 'ground', x: -12, y: LV.g, z: 32, radius: 4 },
+    { id: 'street-e', level: 'ground', x: 38, y: LV.g, z: 51, radius: 3.5 },
+    { id: 'yard', level: 'ground', x: -58, y: LV.g, z: 14, radius: 4 },
+    { id: 'alley-e', level: 'ground', x: 40, y: LV.g, z: -30, radius: 4 },
+    { id: 'lane', level: 'ground', x: 34, y: LV.g, z: 6, radius: 3 },
+    { id: 'roof', level: 'roof', x: 22, y: LV.roof, z: -3, radius: 2.5 },
+    { id: 'park-roof', level: 'carPark', x: 46, y: LV.roof, z: 8, radius: 2.5 },
+  ],
+  pads: [
+    // The gag: the only flat open space a tank fits. East of the ramp hole, gun to the building across the 12 m gap.
+    { id: 'park-roof', level: 'carPark', x: 62.5, y: LV.roof, z: -4.5, yaw: Math.PI / 2, label: 'CAR PARK, LEVEL 2' },
+    // The second tank: the plaza, east of the fountain, facing the lobby.
+    { id: 'plaza', level: 'ground', x: 17, y: LV.g, z: 34, yaw: 0, label: 'PLAZA' },
+  ],
+  // Along the site's long axis both ways and across it both ways, at 30 m: over the 12 m lift room, under the 34 m sky. The
+  // tower (60 m, over the roof's west half) is the one thing taller: a line through the site's middle misses it.
+  approaches: [
+    { id: 'from-e', yaw: Math.PI / 2, altitude: 30 },
+    { id: 'from-w', yaw: -Math.PI / 2, altitude: 30 },
+    { id: 'from-s', yaw: 0, altitude: 30 },
+    { id: 'from-n', yaw: Math.PI, altitude: 30 },
+  ],
+};
