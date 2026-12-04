@@ -5,6 +5,7 @@
  * man who takes a lot of killing is that fight. What he adds is his own trade. He calls shells on himself, and he never stops talking.
  */
 import * as THREE from 'three';
+import { MISSION_ID } from '../../campaign/select';
 import { ACTIVE } from '../../contracts/select';
 import { pick } from '../../core/math';
 import type { Behaviour } from '../brain';
@@ -12,6 +13,7 @@ import { JUGGERNAUT_ATTACKS, JUGGERNAUT_BEHAVIOURS, type Juggernaut } from '../b
 import { ENEMIES } from '../data';
 import type { Enemy } from '../Enemy';
 import type { Commander } from './index';
+import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
 import { IN_PERSON } from './lines';
 
 /** Seconds into the last wave. The men go first, which is the kind of commander he is. */
@@ -53,8 +55,19 @@ export class Person {
   private stagedAt: THREE.Vector3 | null = null;
   private fallTo: THREE.Vector3 | null = null;
   private fallAt = 0;
+  /**
+   * Overtime was accepted (ui/commander/overtime.ts), or a dev jump began in it. Until then, after his death, the break after his
+   * round is held: round 11 may only ever start as Overtime, never the old way, built by him, while the handover is read, the
+   * form is up, after a clock-out, or in co-op's no-answer clock-out. This is the host's world, so it holds on every screen.
+   */
+  private overtime = false;
 
-  constructor(private readonly c: Commander) {}
+  constructor(private readonly c: Commander) {
+    // A test's stand-in Commander may have no world to listen to; the game's always has.
+    const events = c.w?.ctx?.events;
+    events?.on('overtime:choice', e => { if (e.answer === 'accept') this.overtime = true; });
+    events?.on('overtime:entered', () => { this.overtime = true; });
+  }
 
   reset(): void {
     this.body = null;
@@ -64,6 +77,7 @@ export class Person {
     this.shellAt = 0;
     this.stagedAt = null;
     this.fallTo = null;
+    this.overtime = false;
   }
 
   /** Called as the last wave starts. Outpost Defense and Rooftop have no Commander final wave, so he never comes down there. */
@@ -105,6 +119,7 @@ export class Person {
     const { c } = this;
     const { w } = c;
     const now = w.now;
+    if (this.dead) this.holdBreak();
     // He does not wait for the last man to die. He has that much pride left.
     if (this.dueAt >= 0 && (now >= this.dueAt || (c.o.waves.phase === 'clearing' && c.o.hostile <= HOLD_OUT))) this.arrive();
     const e = this.body;
@@ -135,6 +150,13 @@ export class Person {
       if (clear && c.mortars.call(w.player.position, 'mortar', SHELLS, !staged)) c.bark(pick(IN_PERSON.slice(1)).id);
       c.focus(null);
     }
+  }
+
+  /** After his death, the break never runs out until Overtime is accepted (see `overtime`). A mission ends on its own. */
+  private holdBreak(): void {
+    const waves = this.c.o.waves;
+    if (this.overtime || MISSION_ID !== null || waves.phase !== 'intermission') return;
+    if (waves.nextWaveIn < ACCEPT_BREAK_SECONDS) waves.nextWaveIn = ACCEPT_BREAK_SECONDS;
   }
 
   private arrive(): void {

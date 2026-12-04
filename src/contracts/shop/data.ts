@@ -12,6 +12,8 @@ import { ON_RANGE } from '../../core/devflags';
 import type { ModId, WeaponId } from '../../core/gameplay';
 import type { ContractId } from '../data';
 import { FINAL_WAVE } from '../../enemies/commander/adaptations';
+import { OT_KILL_CREDITS } from '../../enemies/outpost/overtime/plan';
+import { isOvertimeRound } from '../../progression/overtime';
 import { ACTIVE } from '../select';
 import { killPay, wavePay } from '../defense/data';
 import { survivalLoadout } from '../loadouts';
@@ -54,12 +56,19 @@ export const BOSS_PAY = 300;
  */
 export const ENDLESS_PAY = { kill: 20, headshot: 10, wave: 160 } as const;
 
-/** Credits for one kill in `contract`. */
-export const killPayIn = (contract: ContractId, headshot: boolean): number =>
-  contract === 'outpost' || contract === 'rooftop' || contract === 'endless_war' ? ENDLESS_PAY.kill + (headshot ? ENDLESS_PAY.headshot : 0) : killPay(headshot);
-/** Credits for clearing `wave` in `contract`. */
+/**
+ * Credits for one kill in `contract`, in `wave`. Endless Humans' Overtime (past `FINAL_WAVE`) pays a kill `OT_KILL_CREDITS`
+ * (section 2.8 of docs/proposals/endless-humans-overtime.md); the headshot's extra is unchanged.
+ */
+export const killPayIn = (contract: ContractId, headshot: boolean, wave = 0): number =>
+  contract === 'outpost' || contract === 'rooftop' || contract === 'endless_war'
+    ? (isOvertimeRound(contract, wave) ? OT_KILL_CREDITS : ENDLESS_PAY.kill) + (headshot ? ENDLESS_PAY.headshot : 0)
+    : killPay(headshot);
+/** Credits for clearing `wave` in `contract`. Endless Humans' round pay stops growing at round 10's 1,600 (Overtime is flat). */
 export const wavePayIn = (contract: ContractId, wave: number): number =>
-  contract === 'outpost' || contract === 'rooftop' || contract === 'endless_war' ? ENDLESS_PAY.wave * wave : wavePay(wave);
+  contract === 'outpost' || contract === 'rooftop' || contract === 'endless_war'
+    ? ENDLESS_PAY.wave * (contract === 'outpost' ? Math.min(wave, FINAL_WAVE) : wave)
+    : wavePay(wave);
 
 /**
  * The wave a ware's catalogue lock lands on in `contract`. The Crucible is endless and keeps the catalogue's locks. Endless Humans

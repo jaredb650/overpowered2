@@ -427,3 +427,11 @@
 .fl-key-k { padding: 0.1rem 0.42rem; background: rgba(157, 176, 189, 0.15); border: 0.0625rem solid rgba(157, 176, 189, 0.32);
   color: var(--ink); font-weight: 700; letter-spacing: 0.04em; }
 .fl-key-v { color: var(--steel); }
+
+/* Endless Humans Overtime: the Council's Notice of Extension over the paused run (screens/overtime.ts). Plain on purpose, in the
+   mission notice's own type and colours; the look piece restyles it. */
+.scr-overtime { display: flex; align-items: center; justify-content: center; padding: 2rem; background: rgba(6, 10, 15, 0.55); }
+.ot-form { width: min(46rem, 100%); }
+.ot-answers { flex-direction: row; flex-wrap: wrap; gap: 0.6rem 1rem; margin: 1rem 0 0.9rem; }
+.ot-answers .mi { font-size: 2.6rem; padding: 0 1.4rem; text-shadow: var(--edge); }
+.ot-answers .mi.focus { text-shadow: none; }
