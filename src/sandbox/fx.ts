@@ -182,6 +182,16 @@ function buildGallery(): Record<string, Effect> {
       },
     };
   }
+  // The Mattock slug stopped by a wall and by the floor, beside the heaviest bullet impact (.50 class, 2.2) and a frag.
+  for (const k of ['concrete', 'dirt', 'metal', 'glass'] as const) {
+    g[`slug-${k}`] = { fire: s => s.fx.slugImpact(s.target.clone().setY(0.02), UP, k) };
+    g[`slugwall-${k}`] = { fire: s => s.fx.slugImpact(v(0, 1.6, -3.98), v(0, 0, 1), k) };
+    g[`heavy-${k}`] = { fire: s => s.fx.impact(s.target.clone().setY(0.02), UP, k, 2.2) };
+    g[`heavywall-${k}`] = { fire: s => s.fx.impact(v(0, 1.6, -3.98), v(0, 0, 1), k, 2.2) };
+    g[`buck-${k}`] = { fire: s => { for (let i = 0; i < 9; i++) s.fx.impact(s.target.clone().add(v(Math.sin(i * 2.4) * 0.5, 0.02, Math.cos(i * 2.4) * 0.5)), UP, k, 0.7); } };
+    g[`buckwall-${k}`] = { fire: s => { for (let i = 0; i < 9; i++) s.fx.impact(v(Math.sin(i * 2.4) * 0.5, 1.6 + Math.cos(i * 2.4) * 0.4, -3.98), v(0, 0, 1), k, 0.7); } };
+  }
+  g['grenade-floor'] = { fire: s => s.fx.explosion(s.target.clone().setY(0.3), { radius: 6, kind: 'grenade' }) };
   // The 105 the owner holds up as the bar.
   g.howitzer = { fire: s => s.fx.explosion(s.target.clone().setY(0.6), { radius: 13.5, kind: 'howitzer' as ExplosionKind }) };
 

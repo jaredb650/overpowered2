@@ -789,6 +789,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Wireframe shock ring, the original's signature accent. */

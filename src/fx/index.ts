@@ -20,6 +20,7 @@ import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion } from './recipes/explosions';
 import { impact } from './recipes/impacts';
+import { slugImpact } from './recipes/slugImpact';
 import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
@@ -100,6 +101,10 @@ class Fx implements FxSystem {
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
     impact(this.core, position, normal, surface, scale);
+  }
+
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
+    slugImpact(this.core, position, normal, surface, scale);
   }
 
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: CasingKind): void {
