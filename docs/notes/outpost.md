@@ -198,11 +198,13 @@ game's own waves on a frozen clock and logs every cornered man's facts) gives n:
 | hunter bot, seed 3 (`SELF_CHASE=1`: walks at runners, holds fire on them) | 9 (died in 10) | 182 | 69 | 15 | 10 | 1.46 / 1.15 | 2 |
 | hunter bot, seed 4 | 10 | 196 | 86 | 22 | 8 | 1.27 / 1.05 | 1 |
 | hunter bot, seeds 1 and 2 (six rounds) | 6 | 89, 86 | 33, 30 | 17, 8 | 9, 2 | 1.39 / 1.11, 0.47 / 0.27 | not counted |
-| plain bot (shoots whatever is nearest, runners too), seed 1 | 6 | 95 | 34 | 0 (7 out of time, 26 to 56 m off) | 0 | 0 | 0 |
+| plain bot (shoots whatever is nearest, runners too), seed 2 | 10 | 194 | 117 | 16 | 9 | 1.33 / 1.11 | 2 |
+| plain bot, seed 1 (six rounds) | 6 | 95 | 34 | 0 (7 out of time, 26 to 56 m off) | 0 | 0 | 0 |
 
-So a player who chases runners down sees about one a run (1.05 to 1.15 with no prisoners shot, about 1.3 to 1.5 for one who shoots
-them), and a second in about one run in five to eight. A player who shoots every runner before he is caught corners nobody and sees
-none: it is a cornered man's act. The bot shoots prisoners (3 to 4 a run), as a careless player does.
+Over a whole run both bots cornered 8 to 10 men who could, so about one a run is expected (1.05 to 1.15 with no prisoners shot,
+1.3 to 1.5 as the bots played, shooting 2 to 4 prisoners), and a second in about one run in five to eight. Early rounds give few:
+the plain bot shot every runner in its first six rounds and cornered nobody; from round 3 on the later, bigger rounds bring men into
+reach. It is a cornered man's act: a player who never lets a runner get close sees fewer.
 
 **What he does** (`selfFrame`, every frame, on the posture `selfShot`; the timeline is `characters/animation/selfShot.ts`):
 
