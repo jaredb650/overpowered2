@@ -192,7 +192,7 @@ game tells the player. One game tab per browser (`claimTab`).
 
 **Cheats:** open with the password `imalittlecheater` (`src/core/cheats.ts`; case, spaces and apostrophes ignored).
 
-**Adding a weapon mod / weapon / brain chip / implant** — every one needs all of:
+**Adding a weapon mod / weapon / brain chip / implant** — for a full new weapon (spec, multi-agent split, viewmodel + motion sheets, co-op parity, autonomous ElevenLabs + Earshot SFX, and live `clip.mjs` check), follow `.claude/skills/build-weapon/SKILL.md`. Every one needs all of:
 1. A shop row in `src/contracts/shop/data.ts` (price, wave lock, a deadpan catalogue line in the existing voice). Check the lock
    via `lockWave`: it must unlock **before round 10 in Endless Humans** (incl. the Office variant). Crucible may be slower.
 2. A cheat-panel (lab) row (`src/lab/mods.ts`, `src/lab/implants.ts`, or the matching panel list).
