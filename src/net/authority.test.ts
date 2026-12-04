@@ -163,6 +163,31 @@ describe('friends-only hit sanity checks', () => {
     expect(limitsOf('metalstorm')!.fastest).toBeCloseTo(Math.max(0.004, 60 / maxRpm));
     expect(limitsOf('metalstorm')!.pellets).toBeGreaterThanOrEqual(maxVolley);
   });
+  it('takes the AUGER: 30 fragment claims on one shot, a braced bipod\'s 0.5 s, its round through walls, and refuses a flood', () => {
+    const auger = limitsOf('auger')!;
+    expect(auger.fastest).toBeCloseTo(0.5);
+    expect(auger.pierces).toBe(true);
+    expect(auger.damage).toBe(WEAPONS.auger.damage);
+    const hit = (shot: number, at: number, type: 'bullet' | 'pellet' = 'bullet'): HitClaim => {
+      const c = claim(shot, at);
+      c.weapon = 'auger';
+      c.damage.source = 'auger';
+      c.damage.type = type;
+      c.damage.amount = type === 'pellet' ? 30 : 450;
+      return c;
+    };
+    const validator = new ClaimValidator();
+    // One shot: its round on three men and every fragment of three cones, behind a wall.
+    for (let i = 0; i < 3; i++) expect(validator.check('guest', hit(1, 100), 120, wall).ok).toBe(true);
+    for (let i = 0; i < 30; i++) expect(validator.check('guest', hit(1, 100, 'pellet'), 120, wall).ok).toBe(true);
+    // Braced: a shot every 0.5 s for a minute, all in.
+    for (let shot = 2; shot <= 120; shot++) expect(validator.check('guest', hit(shot, 100 + shot * 500), 200 + shot * 500, scene()).ok).toBe(true);
+    // A shot every 10 ms for ten seconds: the bucket runs dry.
+    const flood = new ClaimValidator();
+    let accepted = 0;
+    for (let shot = 1; shot <= 1000; shot++) if (flood.check('guest', hit(shot, shot * 10), shot * 10, scene()).ok) accepted++;
+    expect(accepted).toBeLessThan(500);
+  });
   it('takes the Bellows\' two hits as a gun\'s: its shockwave, and its draw, which is cut to the gun\'s cap and never a kill', () => {
     const validator = new ClaimValidator();
     const punt: HitClaim = {

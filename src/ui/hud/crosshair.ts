@@ -147,6 +147,12 @@ const RETICLES: Record<WeaponId, Reticle> = {
     arms: ['', poly('10,-1.5 40,-1.5 40,1.5 10,1.5'), turned(tick(10, 1.5, 10), 180), poly('-10,-1.5 -40,-1.5 -40,1.5 -10,1.5')],
     gap: 0, kick: 8, speedGap: 2,
   },
+  // The Auger: the Sabot's brackets squared off with a short post under the dot for the drop of a heavy round.
+  auger: {
+    core: `${DOT}${poly('-8,-8 -3,-8 -3,-6.2 -6.2,-6.2 -6.2,6.2 -3,6.2 -3,8 -8,8')}${poly('8,-8 3,-8 3,-6.2 6.2,-6.2 6.2,6.2 3,6.2 3,8 8,8')}`,
+    arms: ['', poly('12,-1.6 36,-1.6 36,1.6 12,1.6'), poly('-1.2,12 1.2,12 1.2,22 -1.2,22'), poly('-12,-1.6 -36,-1.6 -36,1.6 -12,1.6')],
+    gap: 0, kick: 9, speedGap: 2,
+  },
   // The autocannon's frame with the box opened into a pair of brackets: nothing to blast, only a line to thread.
   awl: { core: DOT, arms: four(tick(7, 1)), gap: 5, kick: 4, speedGap: 2 },
   sabot: {

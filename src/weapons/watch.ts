@@ -31,6 +31,7 @@ import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
+import { AUGER_WATCHED, augerWave } from './augerFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
@@ -75,6 +76,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   howitzer: { kind: 'projectile', sees: 'the 105 mm shell tearing through the air with supersonic vapor rings, rear venturi backblast, and a massive finisher detonation' },
   sabot: { kind: 'rounds', sees: 'the dart and its vapour wake, through walls and bodies with exit marks; Raufoss bursts and pellets when fitted' },
   awl: { kind: 'rounds', sees: 'the round and its wake, through cover' },
+  auger: { kind: 'rounds', sees: 'the fat amber tracer through up to two bodies or 1.2 m of cover, the side-blast flash, the heavy impact where it stops, and a cone of fragment tracers out of every body and wall it leaves; the cannon case; men beside its line stagger (the host\'s)' },
   autocannon: { kind: 'projectile', sees: 'the shell in flight with its rings; a flak shell bursts in the air with its ring, sparks and fragment tracers' },
   sword: { kind: 'melee', sees: 'the swing on their body and the slash at their blade; the energy blade glows and zaps' },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -304,6 +306,11 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockDot: { look: 'none', sees: SIGHT },
   mattockLight: { look: 'light', sees: LIGHT },
   mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
+  augerScope: { look: 'none', sees: SIGHT },
+  augerBipod: { look: 'rate', sees: 'the faster rate while they stand still' },
+  augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit' },
+  augerScab: { look: 'round', sees: 'the round stopping on cover and the wide fragment spray off the far face' },
+  augerCrank: { look: 'none', sees: 'a geared crank: the reload gesture is shorter' },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -360,6 +367,9 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, slugWaves: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
+  /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
+  get spall(): number { return AUGER_WATCHED.spall; },
+  augerWaves: 0,
   raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
@@ -504,6 +514,8 @@ export class Watcher {
     const combat = this.combat;
     const shot = fillShot(this.shot, def, def.damage, PLAIN, this.muzzleAt);
     shot.gib = false;
+    // The AUGER's fragment cones, from the shooter's seed (Combat.fireRay throws them; drawn here, they strike nobody).
+    shot.spallSeed = note.seed;
     // A perk's tracer is the shooter's to say (their perks are not known here): Hellfire, Bloodthirst, Berserk.
     if (note.tracer) { shot.tracer = note.tracer; WATCHED.perkTracers++; }
     // A scatter of barrels together (the Deuce): each barrel past the first is heard an echo late, as the shooter hears it.
@@ -541,6 +553,11 @@ export class Watcher {
           if (def.slug && this.ctx.coop?.hosting) {
             WATCHED.slugWaves++;
             slugWave(this.ctx, origin, res.end, d, this.found);
+          }
+          // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
+          if (def.spall && this.ctx.coop?.hosting) {
+            WATCHED.augerWaves++;
+            augerWave(this.ctx, origin, res.end, this.found);
           }
         }
         WATCHED.rays++;

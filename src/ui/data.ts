@@ -104,6 +104,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Bolt-action scout. ${def.awl.damage} damage, ${def.awl.magSize} rounds, triple damage to the head`,
     note: 'Key 4 beside the Sabot. Right click: 8x scout scope. Every shot needs the bolt closed before another. ACOG, suppressor, extended barrel, .50 Cal conversion and AP/HP in Procurement.',
   },
+  auger: {
+    name: 'Auger', key: '4',
+    role: `20 mm anti-tank rifle. ${def.auger.damage} damage, ${def.auger.magSize} rounds, through two bodies or ${def.auger.penetration} m of cover`,
+    note: 'Key 4 beside the Sabot and the Awl. Every body and wall the round leaves throws a cone of fragments into whoever is behind it: shoot the cover, not the man. Telescope, bipod, tungsten core, scab rounds and a geared crank in Procurement.',
+  },
   sabot: {
     name: 'Sabot', key: '4',
     role: `Anti-armour sniper rifle firing darts. ${def.sabot.damage} damage, no blast, through armour`,

@@ -14,7 +14,7 @@ describe('family table', () => {
     expect(familyOfSlot(2)).toEqual(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']);
     expect(familyOfSlot(3)).toEqual(['rocket', 'quiver', 'mgl', 'satchel', 'howitzer']);
     // The Sabot is first on key 4: the explosive autocannon is its upgrade.
-    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'autocannon']);
+    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'auger', 'autocannon']);
     expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(familyOfSlot(7)).toEqual(['lance', 'autoclave']);
     expect(familyOfSlot(0)).toEqual(['stakegun', 'gaff']);
@@ -40,7 +40,7 @@ describe('family table', () => {
     expect(membersOf('lance')).toEqual(['autoclave']);
     expect(membersOf('stakegun')).toEqual(['gaff']);
     // The autocannon is earned on its own, from a weapon cache: owning the Sabot does not bring it.
-    expect(membersOf('sabot')).toEqual(['awl']);
+    expect(membersOf('sabot')).toEqual(['awl', 'auger']);
     expect(WEAPONS.autocannon.base).toBeUndefined();
     expect(membersOf('sword')).toEqual([]);
   });
@@ -65,7 +65,8 @@ describe('family table', () => {
     expect(pressSlot(2, 'shotgun', all, undefined)).toBe('thresher');
     expect(pressSlot(2, 'deuce', all, undefined)).toBe('billhook');
     expect(pressSlot(4, 'sabot', all, undefined)).toBe('awl');
-    expect(pressSlot(4, 'awl', all, undefined)).toBe('autocannon');
+    expect(pressSlot(4, 'awl', all, undefined)).toBe('auger');
+    expect(pressSlot(4, 'auger', all, undefined)).toBe('autocannon');
     expect(pressSlot(4, 'autocannon', all, undefined)).toBe('sabot');
     expect(pressSlot(7, 'lance', all, undefined)).toBe('autoclave');
     expect(pressSlot(0, 'stakegun', all, undefined)).toBe('gaff');

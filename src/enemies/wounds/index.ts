@@ -592,6 +592,7 @@ export class WoundSystem {
     for (let i = list.length - 1; i >= 0; i--) {
       const s = list[i];
       if (!s || s.injuries.whole) continue;
+      if (s.executing) continue; // an execution's man: his wounds wait for the scene (enemies/outpost/executions)
       this.tick(s, s.injuries, now);
     }
   }

@@ -210,6 +210,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 950, wave: 2,
     lore: 'Five rounds and a bolt you operate yourself. The Council has identified the missing automation as a saving.',
   },
+  auger: {
+    price: 2600, wave: 8,
+    lore: 'An anti-tank rifle from a war the Council did not attend. It weighs as much as a clerk and files fewer complaints. Whatever the round passes through is forwarded, in pieces, to whoever is standing behind it.',
+  },
   sabot: {
     price: 1800, wave: 6,
     lore: 'Darts through armour, through walls and through whatever the walls were for. Supplied with the Council\'s condolences to the walls.',
@@ -1080,6 +1084,27 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   mattockLam: {
     price: 450, wave: 8,
     lore: 'A rail laser sight for the Mattock, projecting a steady red point and bringing the gun to the eye thirty percent faster. The point is mostly a courtesy at this calibre.',
+  },
+  // The AUGER's (docs/proposals/auger.md section 3). Every lock lands by wave 6 in Endless Humans (`lockWave`), the gun's at 4.
+  augerScope: {
+    price: 700, wave: 8,
+    lore: 'The original telescope, on its original bracket, slightly to the left of where you would like it. Four times closer to a decision you have already made.',
+  },
+  augerBipod: {
+    price: 900, wave: 9,
+    lore: 'The legs were always there. This form authorises you to put them down. Stand still and the rifle stops arguing.',
+  },
+  augerTungsten: {
+    price: 1600, wave: 10,
+    lore: 'A harder core for the same round. It goes further into the problem and makes less of a scene on the way out. The Sabot\'s legal team has been notified.',
+  },
+  augerScab: {
+    price: 1800, wave: 11,
+    lore: 'A soft nose that flattens on arrival. The round stays on your side of the wall. The wall does not. Occupants are advised that cover is now a delivery method.',
+  },
+  augerCrank: {
+    price: 600, wave: 9,
+    lore: 'A longer handle and a kinder ratio. One turn where the manufacturer asked for three. The manufacturer was not consulted, on the grounds that he is a museum.',
   },
   bodkinAcog: {
     price: 700, wave: 8,

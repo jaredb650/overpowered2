@@ -75,6 +75,17 @@ describe('a shot on the wire', () => {
     expect(guest.watcher.fire.mock.calls[0]![3]).toMatchObject({ rays: 6, cone: 0.05, seed: 123456789 });
   });
 
+  it('an AUGER round sends the seed its fragment cones are drawn from, and no cone', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('weapon:fired', { weapon: 'auger', origin: v(0, 1.62, 0), dir: v(0, 0, -1), note: note({ seed: 4242 }) });
+    const event = host.sent[0] as FireEvent;
+    expect(event.s).toBe(4242);
+    expect(event.c).toBeUndefined();
+    expect(event.n).toBeUndefined();
+    guest.hear(event);
+    expect(guest.watcher.fire.mock.calls[0]![3]).toMatchObject({ rays: 1, cone: 0, seed: 4242 });
+  });
+
   it('one round off the aim goes as its own direction; a locked shot goes at the head it locked', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.emit('weapon:fired', { weapon: 'buzzsaw', origin: v(0, 1.62, 0), dir: v(0, 0, -1), note: note({ cone: 0.02, seed: 99 }) });

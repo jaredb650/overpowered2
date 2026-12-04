@@ -31,7 +31,7 @@ export const AKIMBO_TAG = '-ak';
 /** Weapon id to prop. Anything new and unlisted is drawn as the SMG. */
 export function propFor(weapon: string): keyof typeof LOOKS {
   if (/^(shotgun|thresher|deuce|bodkin|billhook|mattock)/.test(weapon)) return 'shotgun';
-  if (/^(rocket|quiver|mgl|sabot|howitzer|satchel)/.test(weapon)) return 'launcher';
+  if (/^(rocket|quiver|mgl|sabot|auger|howitzer|satchel)/.test(weapon)) return 'launcher';
   if (/^(autocannon|piledriver|buzzsaw|metalstorm)/.test(weapon)) return 'minigun';
   if (/^(judge|ultramag|tacker|sprig|awl|pistol|revolver)/.test(weapon)) return 'pistol';
   if (/^(lance|stakegun|rivet|gaff)/.test(weapon)) return 'sniperRifle';

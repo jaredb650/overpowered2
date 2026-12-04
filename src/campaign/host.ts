@@ -680,6 +680,8 @@ export class GameHost implements MissionHost {
   deploy(at: Mark | null, loadout: Loadout): void {
     const { player, weapons } = this.ctx;
     if (at) {
+      // An execution under way (it always parks the player) ends first, its kill counted (enemies/outpost/executions).
+      if (player.parked) this.ctx.events.emit('execution:abort', { reason: 'deploy' });
       player.teleport(_v.set(...at.at), at.yaw);
       // Back at a checkpoint with the guns already on it: the first second is the player's, so a death cannot start another.
       player.park(_v);

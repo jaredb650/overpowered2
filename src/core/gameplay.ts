@@ -11,7 +11,9 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
+import type { SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
+import type { ExecHands } from '../weapons/viewmodels/execution';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
@@ -46,7 +48,10 @@ export type WeaponId =
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
   | 'shear'
   // The giga pump shotgun (KS-23 inspired) on key 2, after the Billhook: four fat shells, a slow pump, bodies thrown hard up close.
-  | 'mattock';
+  | 'mattock'
+  // The 20 mm anti-tank rifle on key 4 after the Awl (docs/proposals/auger.md): a solid shot that throws a cone of fragments
+  // out of every body and wall it leaves.
+  | 'auger';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -128,7 +133,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
   | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
-  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
+  // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
+  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank';
 
 export type Team = 'player' | 'enemy';
 
@@ -257,7 +264,28 @@ export interface LoadoutOptions {
   exclusiveMods?: boolean;
 }
 
+/**
+ * A hold of the melee key that is not a kick (enemies/outpost/executions): set by the executions system at init. With no
+ * target in focus `offer` is false and F kicks on the press as always.
+ */
+export interface MeleeHold {
+  /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
+  offer(): boolean;
+  /** The hold completed: take over. */
+  begin(): void;
+  /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
+  press?(): void;
+  /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
+  locked?(): boolean;
+}
+
 export interface WeaponSystem extends GameSystem {
+  /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
+  meleeHold?: MeleeHold | null;
+  /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
+  readonly meleeHeld?: number;
+  /** A grenade is cooking in the hand. Unset on a stand-in weapon system. */
+  readonly grenadeCooking?: boolean;
   /** 0..1 Lance charge or Buzzsaw spin, for the HUD. */
   readonly charge: number;
   /** 0..1 how open the crosshair should sit. */
@@ -478,6 +506,10 @@ export interface ViewmodelRig extends GameSystem {
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
   /** Writes the ejection port in world space. */
   ejectPort(out: THREE.Vector3): THREE.Vector3;
+  /** Executions' two-hand layer (viewmodels/execution.ts). Unset on a stand-in rig, which then plays no scene. */
+  readonly execHands?: ExecHands;
+  /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
+  toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
 }
 
 export interface ShotSpec {
@@ -488,8 +520,15 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
-  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /**
+   * A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts). Noted during the ray and
+   * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
+   */
+  spall?: SpallSpec;
+  /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
+  spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;
@@ -1267,5 +1306,14 @@ declare module './contracts' {
     'stim:inject': Record<string, never>;
     /** The Gun Kata brain chip went (contracts/chips.ts): co-op tells the host to expect a burst (net/world.ts). */
     'chip:kata': Record<string, never>;
+
+    /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
+    'execution:start': { enemy: EnemyInstance; kind: string };
+    /** The scene's one kill: what the reward gave. */
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number };
+    /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
+    'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
+    /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */
+    'execution:abort': { reason: string };
   }
 }

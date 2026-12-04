@@ -135,6 +135,11 @@ const WEAPON_PATHS: Record<WeaponId, string> = {
   mattock:
     'M1 9H4V23H1Z M4 9H22V12H4Z M4 20H20V23H4Z M10 12H13V20H10Z M22 7H50V21H22Z M50 7H90V14H50Z M90 6H94V15H90Z ' +
     'M50 15H84V20H50Z M58 13H76V23H58Z M26 21H35L31 31H22Z',
+  // Auger: a very long bare barrel to a flared brake, two stacked tubes, the magazine jutting down at the side, a monopod and a
+  // sloped pad under the rear block.
+  auger:
+    'M1 9H6L10 6H30V20H22V27H19V20H10L6 23H1Z M30 8H58V18H30Z M32 5H56V8H32Z M58 11H88V14H58Z M88 9H95V16H88Z ' +
+    'M38 18H52V29H38Z M28 18H34L31 28H25Z M58 14H62L72 22H70L60 16Z',
   // Bellows (id `autoclave`): a stocked body, a pleated bellows boot, a flared horn mouth with a ring standing off it, the cell below.
   autoclave:
     'M4 10H12V22H4Z M12 8H52V21H12Z M54 9H56V20H54Z M58 8H60V21H58Z M62 9H64V20H62Z M66 8H68V21H66Z ' +

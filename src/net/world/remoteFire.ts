@@ -267,6 +267,9 @@ export class RemoteFire implements WorldModule {
       } else if (note.rays > 1 && note.cone > 0) {
         event.c = unit(note.cone);
         event.s = note.seed;
+      } else if (note.seed !== 0) {
+        // A round with no cone that still draws from a seed: the AUGER's fragments (weapons/augerFire.ts), the same on every screen.
+        event.s = note.seed;
       }
       if (note.rays !== 1 && note.kind === 'gun') event.n = note.rays;
       if (note.kind === 'grab') {
