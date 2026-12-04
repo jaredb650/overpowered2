@@ -12,6 +12,7 @@ import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
 import { SLUG, pumpCues } from './mattock';
+import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
 
 export interface ModDef {
   id: ModId;
@@ -818,15 +819,21 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   mattockDot: { id: 'mattockDot', weapon: 'mattock', name: 'Reflex sight', slot: 'sight', patch: { ads: DOT } },
   mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
-  // The AUGER's (docs/proposals/auger.md section 3). Skeleton rows: the brace, the fragment counts and the scab probe come with
-  // the rules that read them.
+  // The AUGER's (docs/proposals/auger.md section 3; the numbers are weapons/auger.ts). One sight, one fore-end, one kind of
+  // round, one loader.
   augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: { zoom: 0.69, time: 0.34 } } },
-  augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: {} },
+  // Stand still 0.25 s and the legs come down: 0.5 s between shots, half the kick and shake, no shove (Weapons.ts `updateBrace`).
+  augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: { brace: AUGER_BRACE } },
   augerTungsten: {
     id: 'augerTungsten', weapon: 'auger', name: 'Tungsten core', slot: 'ammo',
-    patch: { penetration: 2.4, bodyCost: 0.4, bossDamage: 800, damage: 400, force: 200, tracer: 'sabot' },
+    // Toward the Sabot: twice the wall, six bodies, half the fragments, a clean 5 cm bore (gore/openings.ts, told by force).
+    patch: { penetration: 2.4, bodyCost: 0.4, bossDamage: 800, damage: 400, force: 200, tracer: 'sabot', spall: AUGER_TUNGSTEN_SPALL },
   },
-  augerScab: { id: 'augerScab', weapon: 'auger', name: 'Scab rounds', slot: 'ammo', patch: { penetration: 0, force: 380, gib: 0.25 } },
+  // Toward the blunt end: through nothing, but the far face of a wall up to 0.6 m that stops it bursts off in a wide spray.
+  augerScab: {
+    id: 'augerScab', weapon: 'auger', name: 'Scab rounds', slot: 'ammo',
+    patch: { penetration: 0, force: 380, gib: 0.25, spall: AUGER_SCAB_SPALL },
+  },
   augerCrank: {
     id: 'augerCrank', weapon: 'auger', name: 'Geared crank', slot: 'loader', patch: {},
     adjust: d => ({

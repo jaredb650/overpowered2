@@ -72,6 +72,7 @@ export default async function augerLive(page, h) {
       const r = shoot.apply(this, a);
       A.pulls.push(performance.now() - t);
       A.lastShove = P.velocity.clone().sub(v0);
+      A.lastMove = `${P.grounded ? 'g' : 'a'}${P.dashing ? 'D' : ''}${P.sliding ? 'S' : ''}`;
       return r;
     };
     const vehicles = ctx.enemies.vehicles;
@@ -213,6 +214,7 @@ export default async function augerLive(page, h) {
       }
       const at = (k) => runs.map(m => m[k]);
       return out({
+        each08: [...at(3), ...at(4)].map(m => `${m.dazed}${m.alive ? '' : 'x'}`).join(' '),
         dazed08: mean([...at(3), ...at(4)].map(m => m.dazed)), dazed16: mean([...at(5), ...at(6)].map(m => m.dazed)),
         hurt08: mean([...at(3), ...at(4)].map(m => m.bullet.length + m.pellet.length)),
         knockdowns: runs.reduce((a, m) => a + m.filter(x => x.down).length, 0),
@@ -350,7 +352,6 @@ export default async function augerLive(page, h) {
           const z0 = await page.evaluate(async (how) => {
             const { ctx } = window.__op2;
             const P = ctx.player;
-            window.__aim();
             if (how === 'run') ctx.input.simulate('forward', true);
             if (how === 'air') { P.teleport(P.position.clone().setY(4), 0); P.velocity.set(0, 0, 0); }
             return P.position.x;
@@ -375,10 +376,10 @@ export default async function augerLive(page, h) {
             const back = -(s.x * f.x + s.z * f.z) / level;
             const backAim = -(s.x * f.x + s.y * f.y + s.z * f.z);
             // How far back down the lane (-X) it moved.
-            return { back: +back.toFixed(2), backAim: +backAim.toFixed(2), moved: +(z0 - ctx.player.position.x).toFixed(2) };
+            return { back: +back.toFixed(2), backAim: +backAim.toFixed(2), moved: +(z0 - ctx.player.position.x).toFixed(2), move: window.__A.lastMove };
           }, { z0 }));
         }
-        res[how] = { back: mean(runs.map(x => x.back)), backAim: mean(runs.map(x => x.backAim)), moved: mean(runs.map(x => x.moved)) };
+        res[how] = { back: mean(runs.map(x => x.back)), each: runs.map(x => `${x.back}${x.move}`).join(' '), backAim: mean(runs.map(x => x.backAim)), moved: mean(runs.map(x => x.moved)) };
       }
       return out(res);
     },
@@ -404,13 +405,15 @@ export default async function augerLive(page, h) {
         const w = ctx.weapons;
         const s = w.ammo('auger');
         s.mag = left;
-        const t0 = ctx.time.elapsed;
         ctx.input.simulate('reload', true);
-        let started = false;
+        let t0 = -1, frames = 0, sum = 0, last = ctx.time.elapsed;
         const f = () => {
           ctx.input.simulate('reload', false);
-          if (w.reloading) started = true;
-          if (started && !w.reloading) return done(+(ctx.time.elapsed - t0).toFixed(3));
+          const now = ctx.time.elapsed;
+          frames++; sum += now - last; last = now;
+          // From the frame the reload is first seen to the first frame it is over: within one frame of its length.
+          if (w.reloading && t0 < 0) t0 = now;
+          if (t0 >= 0 && !w.reloading) return done({ seconds: +(now - t0).toFixed(3), frameMs: +((sum / frames) * 1000).toFixed(1) });
           requestAnimationFrame(f);
         };
         requestAnimationFrame(f);
@@ -419,7 +422,8 @@ export default async function augerLive(page, h) {
       await h.sleep(400);
       const withOne = await reloadTime(1);
       const intervals = pump.slice(1).map((t, i) => t - pump[i]);
-      return out({ shots: pump.length, tenIn: +(pump[pump.length - 1] - pump[0]).toFixed(3), interval: mean(intervals), fromEmpty, withOne });
+      const frameMs = await page.evaluate(() => { const f = window.__A.frames.slice(-120); return +(f.reduce((a, b) => a + b, 0) / f.length).toFixed(1); });
+      return out({ shots: pump.length, tenIn: +(pump[pump.length - 1] - pump[0]).toFixed(3), interval: mean(intervals), frameMs, fromEmpty, withOne });
     },
     // A Juggernaut (AI off) shot until dead with the AUGER and with the Sabot; a parked humvee hit once.
     async boss() {
@@ -471,14 +475,15 @@ export default async function augerLive(page, h) {
         await fire(1100);
         const res = await page.evaluate(() => {
           const A = window.__A;
-          return { killed: window.__men.filter(e => !e.alive).length, pull: A.pulls.pop() ?? 0, worst: Math.max(0, ...A.frames.slice(1)), frags: A.frags };
+          const hitBy = window.__men.filter(e => A.hits.get(e)?.pellet.length).length;
+          return { killed: window.__men.filter(e => !e.alive).length, wounded: window.__men.filter(e => e.alive && e.health < e.maxHealth).length, hitBy, pull: A.pulls.pop() ?? 0, worst: Math.max(0, ...A.frames.slice(1)), frags: A.frags };
         });
         if (r === 0) continue;
         runs.push(res);
         if (r === 1) await h.shot('crowd');
       }
       const median = a => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0;
-      return out({ killed: mean(runs.map(x => x.killed)), each: runs.map(x => x.killed).join(' '), pullMs: +median(runs.map(x => x.pull)).toFixed(2), pullMaxMs: +Math.max(...runs.map(x => x.pull)).toFixed(2), worstFrameMs: +median(runs.map(x => x.worst)).toFixed(1), worstFrameMaxMs: +Math.max(...runs.map(x => x.worst)).toFixed(1), frags: mean(runs.map(x => x.frags)) });
+      return out({ killed: mean(runs.map(x => x.killed)), each: runs.map(x => x.killed).join(' '), wounded: mean(runs.map(x => x.wounded)), fragHitMen: mean(runs.map(x => x.hitBy)), pullMs: +median(runs.map(x => x.pull)).toFixed(2), pullMaxMs: +Math.max(...runs.map(x => x.pull)).toFixed(2), worstFrameMs: +median(runs.map(x => x.worst)).toFixed(1), worstFrameMaxMs: +Math.max(...runs.map(x => x.worst)).toFixed(1), frags: mean(runs.map(x => x.frags)) });
     },
     // Tungsten: a file of 9 (via `file`) and walls of 2.3 and 2.5 m (test boxes) with a man behind.
     async tungsten() {

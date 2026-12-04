@@ -56,7 +56,9 @@ export interface BraceSpec {
 
 const SPALL: SpallSpec = {
   body: { count: 8, cone: 0.30, range: 5, damage: 30 },
-  wall: { count: 10, cone: 0.45, range: 6, damage: 30 },
+  // 0.55 rad (plan 0.45): on the range, men 1 m apart sheltering 1.5 m behind 1 m of concrete sit at the edge of the cone; at 0.45
+  // the two beside the line were never reached, at 0.55 they are about half the time. More fragments would break the 30-a-round cap.
+  wall: { count: 10, cone: 0.55, range: 6, damage: 30 },
   edge: 0.5,
   force: 20, headshotMult: 1.5,
   cones: 3,
