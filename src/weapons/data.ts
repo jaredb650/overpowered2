@@ -879,8 +879,10 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     falloff: { from: 18, to: 42, floor: 0.38 },
     muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
     sounds: [{ id: 'tacker_shot' }],
-    reloadFoley: [[0.05, 'reload_mag_out'], [0.48, 'reload_mag_in'], [0.76, 'gimlet_rack_bolt']],
-    tacticalReload: { scale: 0.78, foley: [[0.06, 'reload_mag_out'], [0.6, 'reload_mag_in']] },
+    // The owner's mag sounds, on the clip (viewmodels/models/tacker.ts): out as the mag starts down; the slide-in's first knock
+    // (52 ms in) as the mag enters the grip (0.34, tactical 0.42); the seat clunk (5 ms in) on the seat (0.48, tactical 0.60).
+    reloadFoley: [[0.05, 'tacker_mag_out'], [0.288, 'tacker_mag_insert'], [0.475, 'tacker_mag_in'], [0.76, 'gimlet_rack_bolt']],
+    tacticalReload: { scale: 0.78, foley: [[0.06, 'tacker_mag_out'], [0.353, 'tacker_mag_insert'], [0.594, 'tacker_mag_in']] },
     recoil: 0.85, kick: 0.0052, shake: 0.005, fovPunch: 0.22,
     climb: { pitch: 0.0034, yaw: 0.0014 },
     ads: { zoom: 0.34, time: 0.15 },

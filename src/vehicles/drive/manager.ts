@@ -115,6 +115,8 @@ const _pos = new THREE.Vector3();
 
 export class DriveableManager {
   readonly vehicles: DriveableVehicle[] = [];
+  /** Vehicles The Sandbox's terminals spawned (src/proving), oldest first: `spawnCapped` keeps their number down. */
+  private readonly capped: DriveableVehicle[] = [];
   private hijackHoldId = -1;
   private hijackHoldElapsed = 0;
   private reboardCooldown = 0;
@@ -394,6 +396,33 @@ export class DriveableManager {
     }
   }
 
+  /**
+   * The Sandbox's terminals (src/proving/sandbox.ts): spawns `id` at `position` facing `yaw` and, with `board`, puts the player in
+   * it when they are free to get in. At most `cap` of these stand at once: past it the oldest one nobody is in is removed first.
+   */
+  spawnCapped(id: DriveVehicleId, position: THREE.Vector3, yaw: number, cap: number, board = false): DriveableVehicle {
+    for (let i = this.capped.length - 1; i >= 0; i--) if (!this.vehicles.includes(this.capped[i]!)) this.capped.splice(i, 1);
+    while (this.capped.length >= cap) {
+      const i = this.capped.findIndex(v => !v.occupied);
+      if (i < 0) break;
+      const old = this.capped.splice(i, 1)[0]!;
+      const idx = this.vehicles.indexOf(old);
+      if (idx >= 0) this.vehicles.splice(idx, 1);
+      old.dispose();
+    }
+    const v = this.spawn(id, position, yaw, { poolSlot: null });
+    this.capped.push(v);
+    if (board && !this.seats.occupied && this.ctx.player.alive) v.board(0);
+    return v;
+  }
+
+  /** How many of `spawnCapped`'s vehicles still stand. */
+  get cappedCount(): number {
+    let n = 0;
+    for (const v of this.capped) if (this.vehicles.includes(v)) n++;
+    return n;
+  }
+
   /** Spawns a driveable vehicle at `position` facing `yaw`. Enforces cap by retiring oldest unoccupied non-pool vehicle. */
   spawn(
     id: DriveVehicleId,
@@ -623,6 +652,7 @@ export class DriveableManager {
     this.clearPrompt();
     for (const v of this.vehicles) v.dispose();
     this.vehicles.length = 0;
+    this.capped.length = 0;
     this.hijackHoldId = -1;
     this.hijackHoldElapsed = 0;
     this.reboardCooldown = 0;

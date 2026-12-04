@@ -338,7 +338,8 @@ export class Lab {
       input.releaseLock();
     } else {
       (document.activeElement as HTMLElement | null)?.blur();
-      if (this.game.state === 'playing') input.requestLock();
+      // A Sandbox terminal (src/proving) up under the panel keeps the mouse: it takes the lock back itself when it closes.
+      if (this.game.state === 'playing' && !provingTerminalUp()) input.requestLock();
     }
   }
 
@@ -452,4 +453,9 @@ export function createLab(ctx: Ctx, game: Game): Lab {
   const lab = new Lab(ctx, game);
   (window as unknown as { __lab: Lab }).__lab = lab;
   return lab;
+}
+
+/** A Sandbox terminal's menu or teleport fade is on screen (src/proving/menu.ts, controller.ts): it has the mouse. */
+function provingTerminalUp(): boolean {
+  return typeof document !== 'undefined' && document.querySelector('[data-proving-terminal].open, .pt-fade.on') !== null;
 }

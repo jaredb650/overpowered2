@@ -12,7 +12,7 @@ import { CONTRACTS } from '../data';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { BOUNTY, ECONOMY, killPay, wavePay } from '../defense/data';
 import { DEFAULT_BINDINGS } from '../../input/bindings';
-import { BOSS_PAY, MOD_WARES, SHOP_CONTRACTS, SUPPLY_ARMOR, SUPPLY_BREAK, SUPPLY_WARES, WEAPON_WARES } from './data';
+import { BOSS_PAY, MOD_WARES, priceOf, SHOP_CONTRACTS, SHOP_FREE, shopFreeFor, SUPPLY_ARMOR, SUPPLY_BREAK, SUPPLY_WARES, WEAPON_WARES } from './data';
 import { MOVE } from '../../player/tuning';
 import { CrucibleShop } from '.';
 import { chipOffers, hardwareOffers, implantOffers, issued, listedWeapons, modOffers, supplyOffers, weaponOffers, type ShopView } from './rules';
@@ -268,6 +268,46 @@ describe('resupply', () => {
     const rows = supplyOffers(view({ full: new Set(['heal']) }));
     expect(rows.map(o => o.why)).toEqual([null, 'Full', null]);
     for (const o of rows) expect(o.ware.lore.length).toBeGreaterThan(40);
+  });
+});
+
+describe('the free shop (The Sandbox)', () => {
+  it('is free on proving_ground only; every other contract charges', () => {
+    expect(shopFreeFor('proving_ground')).toBe(true);
+    for (const c of CONTRACTS) if (c.id !== 'proving_ground') expect(shopFreeFor(c.id)).toBe(false);
+    // This test page is the Crucible's.
+    expect(SHOP_FREE).toBe(false);
+    expect(priceOf(WEAPON_WARES.deuce!)).toBe(WEAPON_WARES.deuce!.price);
+    expect(priceOf(WEAPON_WARES.deuce!, true)).toBe(0);
+  });
+
+  it('with 0 credits buys three different things, keeps them, and charges nothing; the price data is untouched', () => {
+    const free = new CrucibleShop(r.ctx, undefined, true);
+    free.init();
+    breakAfter(6, 0);
+    free.credits = 0;
+    const deuce = WEAPON_WARES.deuce!.price;
+    expect(free.buy({ kind: 'weapon', id: 'deuce' })).toBeNull();
+    expect(free.buy({ kind: 'mod', id: 'suppressor' })).toBeNull();
+    expect(free.buy({ kind: 'implant', id: 'hellfire' })).toBeNull();
+    expect(free.credits).toBe(0);
+    expect(r.weapons.owned.has('deuce')).toBe(true);
+    expect(r.weapons.mods.has('suppressor')).toBe(true);
+    expect(free.loadout.owned.has('hellfire')).toBe(true);
+    expect(WEAPON_WARES.deuce!.price).toBe(deuce);
+    // Every row reads as affordable, and selling pays nothing back (no credits from a free gun).
+    const v = free.view();
+    expect(v.free).toBe(true);
+    expect(weaponOffers(v).filter(o => o.why?.startsWith('Need'))).toEqual([]);
+    expect(weaponOffers(v).find(o => o.act.id === 'deuce')!.refund).toBe(0);
+  });
+
+  it('charges as before when not free', () => {
+    breakAfter(6, 0);
+    expect(shop.buy({ kind: 'weapon', id: 'deuce' })).toBe(`Need ${WEAPON_WARES.deuce!.price} more`);
+    breakAfter(6, 5000);
+    expect(shop.buy({ kind: 'weapon', id: 'deuce' })).toBeNull();
+    expect(shop.credits).toBe(5000 - WEAPON_WARES.deuce!.price);
   });
 });
 
