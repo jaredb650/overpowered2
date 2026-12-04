@@ -26,7 +26,7 @@ as if the form had been accepted (any `cmdwave` of 11 or more with `ot=1`).
 first through the same gate. Rope: Rooftop's `FastRopeHeli` flies in 125 m along an approach mark, hovers over a hover mark and
 ropes them down. Parachute: Rooftop's `ParatrooperSystem` crosses a drop mark. Marks are picked 15 m or more from every player,
 rested 14 s after use. At most 2 transports and 2 drop planes at once. Squads go out 3.2 s apart (times Dread's hesitation) when
-`fighting + still aboard or walking + the squad <= at once` and `bodies + those <= 48`. A squad whose way is busy waits while a
+`fighting + prisoners (a prisoner can re-arm) + still aboard or walking + the squad <= at once` and `bodies + those <= 48`. A squad whose way is busy waits while a
 later one goes; after 8 s of room and no way free it walks in by gate (`stats.fallbacks`).
 
 **Nobody from thin air.** Every soldier spawned in Overtime is bound to his arrival (`enemy:spawned`: by squad for gate and
