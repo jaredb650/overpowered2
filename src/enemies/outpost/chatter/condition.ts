@@ -29,7 +29,7 @@
 import type { CommsKind } from '../events';
 import type { Soldier } from '../soldier';
 import { burnMuted } from '../../burnt';
-import { RULES } from './lines';
+import { EXEC_VICTIM, EXEC_WITNESS, RULES } from './lines';
 import type { ChatterRule } from './rules';
 
 export type SpeakerCondition = 'fine' | 'dazed' | 'hurt' | 'armless' | 'down' | 'dying' | 'burnt' | 'mute' | 'broken' | 'captive';
@@ -47,7 +47,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer'],
   /** Blind fear: a dazed man can still run, beg and give up. */
   panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', EXEC_WITNESS],
   hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
@@ -70,7 +70,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie'],
   captive: ['captiveTell', 'captiveLie', 'captiveNone', 'cuffed', 'lifted', 'recruitJoin', 'recruitSorry'],
-  act: ['lastStand', 'fakeOut', 'holdout', 'selfEnd'],
+  act: ['lastStand', 'fakeOut', 'holdout', 'selfEnd', EXEC_VICTIM],
   banter: ['taunt', 'revenge'],
   /** Coming back to it after a rung bell, and answering a friend's check. */
   recover: ['cleared', 'youGoodReply', 'thanks', 'checkInReply'],
@@ -114,6 +114,8 @@ const ACT: Readonly<Partial<Record<CommsKind, number>>> = {
   holdout: B.fine | B.hurt | B.armless | B.broken,
   // The pistol is at his head: whatever state he is in, these are his words.
   selfEnd: B.fine | B.hurt | B.armless | B.broken | B.dazed | B.down | B.dying,
+  // Grabbed for an execution: whatever living state he is in (kneeling captive, broken/panicked, dying/floored), these are his cut-off words.
+  [EXEC_VICTIM]: B.fine | B.hurt | B.armless | B.broken | B.dazed | B.down | B.dying | B.captive,
 };
 /** A dying man's few words. */
 const DYING: ReadonlySet<CommsKind> = new Set<CommsKind>(['dying', 'scream', 'hit', 'beg', 'medic', 'downed', 'artery', 'gut', 'limbLost', 'lastStand', 'rescueReply', 'dragYelp', 'dontLie', 'rescueBait', 'rescuerKilled', 'pressureReply', 'dyingLast']);
