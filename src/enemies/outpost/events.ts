@@ -59,7 +59,11 @@ export type CommsKind =
   | 'smallTalk' | 'smallTalkReply' | 'smallTalkMore' | 'smallTalkEnd' | 'smallTalkCut'
   | 'heardThat' | 'heardReply' | 'checkIt' | 'allClear' | 'bodyFound'
   | 'waveBrief' | 'waveBriefAsk' | 'waveBriefAnswer' | 'waveBriefMore'
-  | 'officeSpot' | 'officeReply';
+  | 'officeSpot' | 'officeReply'
+  // Talking to each other 2 (2026-12-04): the answers a fight is made of (comms.ts CHAIN).
+  | 'checkIn' | 'checkInReply' | 'pressure' | 'pressureReply' | 'steady' | 'steadyReply' | 'waitUp' | 'keepUp' | 'getBack' | 'refuseBack'
+  | 'eyesOn' | 'dyingReply' | 'dyingLast' | 'fixAck' | 'backUp' | 'spareMag' | 'magThanks' | 'lostReply' | 'playerHitReply'
+  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck';
 
 export interface CommsLine {
   kind: CommsKind;

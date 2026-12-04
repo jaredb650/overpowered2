@@ -279,7 +279,19 @@ export class OutpostSquad implements Squad {
     // like several men.
     if (s.voice < 0) {
       const b = s.buddy;
-      s.voice = b && b.buddy === s && b.voice >= 0 ? (b.voice + 1) % VOICE_COUNT : (this.id + this.members.length - 1) % VOICE_COUNT;
+      const first = b && b.buddy === s && b.voice >= 0 ? (b.voice + 1) % VOICE_COUNT : (this.id + this.members.length - 1) % VOICE_COUNT;
+      // The first voice from there that nobody in the squad has yet (2026-12-04): a man joining a squad that has lost men would
+      // otherwise repeat a voice still in it, and two men of one voice answering each other sound like one man. A fresh squad
+      // deals exactly as before; only a fifth man shares a voice. A man who already has one keeps it for life (a merge).
+      let v = first;
+      for (let k = 0; k < VOICE_COUNT; k++) {
+        const c = (first + k) % VOICE_COUNT;
+        if (!this.members.some(m => m !== s && m.voice === c)) {
+          v = c;
+          break;
+        }
+      }
+      s.voice = v;
     }
     // The first rifleman who is not the leader carries the radio; the leader only until somebody else can.
     const r = this.radioman;

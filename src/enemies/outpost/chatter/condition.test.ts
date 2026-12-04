@@ -144,8 +144,9 @@ describe('helmet lines apart from plate lines', () => {
     hit('stopped', false);
     expect(heard.at(-1)!.kind).toBe('plateHeld');
     // The same on a wounded man: his own plate lines, never the cocky ones.
+    // 16 tries: plateHeld now has an answer (CHAIN: "You good?"), whose roll takes a number from the seeded sequence.
     let said = 0;
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 16; k++) {
       w.now = 200 + k * 60;
       s.injuries.limp = 1;
       const before = heard.length;

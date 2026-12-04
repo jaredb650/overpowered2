@@ -5,7 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutpostSquad } from '../squad';
-import { ANSWER_RANGE, CHAIN } from '../comms';
+import { ANSWER_RANGE, CHAIN, answersOf } from '../comms';
+import type { CommsKind } from '../events';
 import { RULES } from './lines';
 import { kinds, makeWorld, man } from './testKit';
 
@@ -22,10 +23,13 @@ function squad(n = 4, spacing = 3) {
 
 describe('the common calls are answered', () => {
   it('every answer is a pool of existing rows, voiced, and never the call itself', () => {
-    for (const [call, a] of Object.entries(CHAIN)) {
-      expect(a!.kind).not.toBe(call);
-      expect(RULES.some(r => r.concept === a!.kind && r.faction === 'garrison')).toBe(true);
-      expect(a!.chance).toBeGreaterThan(0);
+    for (const call of Object.keys(CHAIN) as CommsKind[]) {
+      for (const a of answersOf(call)) {
+        expect(a.kind).not.toBe(call);
+        expect(RULES.some(r => r.concept === a.kind && r.faction === 'garrison')).toBe(true);
+        if (a.then) expect(RULES.some(r => r.concept === a.then && r.faction === 'garrison')).toBe(true);
+        expect(a.chance).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -39,7 +43,7 @@ describe('the common calls are answered', () => {
     t.heard.length = 0;
     expect(t.comms.say('reloading', t.men[0]!)).toBeGreaterThan(0);
     t.run(4, t.w.now);
-    expect(kinds(t.heard)).toEqual(['reloading', 'covering']);
+    expect(kinds(t.heard).slice(0, 2)).toEqual(['reloading', 'covering']);
     expect(t.heard[1]!.enemy).not.toBe(t.men[0]!.e);
     expect(t.heard[1]!.voice).not.toBe(t.heard[0]!.voice);
   });
@@ -50,14 +54,17 @@ describe('the common calls are answered', () => {
     const vet = t.men.find(m => m.voice === 0)!;
     const dead = t.men.find(m => m !== vet && m !== t.men[0])!;
     expect(t.comms.say('manDown', t.men[0]!, dead)).toBeGreaterThan(0);
-    t.run(5, t.w.now);
-    expect(kinds(t.heard)).toEqual(['manDown', 'deathSeenReply']);
+    t.run(9, t.w.now);
+    // ...and the man who called it acknowledges ("Yeah. Okay."): the third turn, in his own voice again.
+    expect(kinds(t.heard)).toEqual(['manDown', 'deathSeenReply', 'griefAck']);
     expect(t.heard[1]!.enemy).not.toBe(t.men[0]!.e);
     expect(t.heard[1]!.voice).not.toBe(t.heard[0]!.voice);
+    expect(t.heard[2]!.enemy).toBe(t.men[0]!.e);
   });
 
   it('a panicking man is told to hold by his leader', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    // Past the frightened man's "Wait for me!" and the steadying word (CHAIN.panic), on the leader's "Hold!".
+    vi.spyOn(Math, 'random').mockReturnValue(0.6);
     const t = squad();
     const lead = t.alpha.leader!;
     const scared = t.men.find(m => m !== lead)!;
@@ -124,7 +131,7 @@ describe('the man chosen cannot answer', () => {
     t.w.now += 0.05;
     for (const m of t.men) if (m !== caller && m !== free) m.spokeAt = t.w.now;
     t.run(6, t.w.now);
-    expect(kinds(t.heard)).toEqual(['manDown', 'deathSeenReply']);
+    expect(kinds(t.heard).slice(0, 2)).toEqual(['manDown', 'deathSeenReply']);
     expect(t.heard[1]!.enemy).toBe(free.e);
   });
 });
@@ -142,7 +149,7 @@ describe('within earshot', () => {
     t.heard.length = 0;
     expect(t.comms.say('reloading', t.men[0]!)).toBeGreaterThan(0);
     t.run(4, t.w.now);
-    expect(kinds(t.heard)).toEqual(['reloading', 'covering']);
+    expect(kinds(t.heard).slice(0, 2)).toEqual(['reloading', 'covering']);
     expect(t.heard[1]!.enemy).toBe(near.e);
   });
 });
@@ -167,15 +174,18 @@ describe('"Contact!" -> "Where?" -> the answer', () => {
 });
 
 describe('Command\'s fix', () => {
-  it('is acknowledged by the leader nearest the player, never in Command\'s own voice', () => {
+  it('is acknowledged on the net by the leader nearest the player with his callsign, never in Command\'s own voice', () => {
     const t = squad(3);
     t.w.player.position.set(0, 0, 10);
     const lead = t.alpha.leader!;
     if (lead.voice === 0) lead.voice = 1;
     expect(t.comms.say('fix', null)).toBeGreaterThan(0);
     t.run(6, t.w.now);
-    expect(kinds(t.heard)).toEqual(['fix', 'obey']);
+    expect(kinds(t.heard)).toEqual(['fix', 'fixAck']);
     expect(t.heard[1]!.enemy).toBe(lead.e);
     expect(t.heard[1]!.voice).not.toBe(0);
+    expect(RULES[t.heard[1]!.row!]!.radio).toBe(true);
+    // A shared row names his squad ("Alpha copies. Moving."); his personality's own row does not.
+    if (RULES[t.heard[1]!.row!]!.personality === null) expect(t.heard[1]!.text).toContain('Alpha');
   });
 });

@@ -42,18 +42,18 @@ const B = BIT;
 
 /** What each kind of line is, for the table. A concept missing here is talk: said by a man in a fit state to talk. */
 const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
-  pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew'],
+  pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew', 'pressureReply', 'dyingLast'],
   /** Taking in how bad it is: not for a man whose head is still ringing. */
   fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer'],
   /** Blind fear: a dazed man can still run, beg and give up. */
-  panic: ['panic', 'flee', 'surrender', 'refused'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut'],
-  hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry'],
+  panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck'],
+  hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
   /** The flashbang's call: one-armed too (there is no one-handed variant of it). */
   throwFlash: ['flash'],
-  order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder'],
+  order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder', 'getBack'],
   callout: [
     'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
     'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
@@ -62,16 +62,18 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'coopCount', 'coopCountReply', 'coopSame', 'callinSeen', 'callinRadio', 'callinRadioReply', 'prisonerSeen', 'momentSeen', 'stuckOnYou', 'stuckWhat',
     // Stage 5: the stealth ladder, a body found, the wave briefing, the Office's rooms.
     'heardThat', 'heardReply', 'checkIt', 'allClear', 'bodyFound', 'waveBrief', 'waveBriefAsk', 'waveBriefAnswer', 'waveBriefMore', 'officeSpot',
+    // Talking to each other 2: the answers to a call (comms.ts CHAIN).
+    'checkIn', 'eyesOn', 'fixAck', 'lostReply', 'playerHitReply',
   ],
   warn: ['ordnance', 'rescueBait', 'hazardWarn'],
   /** The rescuer's own words, and what a man said to his rescuer. */
-  aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo'],
+  aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie'],
   captive: ['captiveTell', 'captiveLie', 'captiveNone', 'cuffed', 'lifted', 'recruitJoin', 'recruitSorry'],
   act: ['lastStand', 'fakeOut', 'holdout'],
   banter: ['taunt', 'revenge'],
   /** Coming back to it after a rung bell, and answering a friend's check. */
-  recover: ['cleared', 'youGoodReply', 'thanks'],
+  recover: ['cleared', 'youGoodReply', 'thanks', 'checkInReply'],
   /**
    * Remarks on what the player gets up to (squad chatter 2, parts C and D): the bewildered questions and the deadpan answers.
    * Only a man who is Fine makes them: never the hurt, the maimed or the dying.
@@ -112,7 +114,7 @@ const ACT: Readonly<Partial<Record<CommsKind, number>>> = {
   holdout: B.fine | B.hurt | B.armless | B.broken,
 };
 /** A dying man's few words. */
-const DYING: ReadonlySet<CommsKind> = new Set<CommsKind>(['dying', 'scream', 'hit', 'beg', 'medic', 'downed', 'artery', 'gut', 'limbLost', 'lastStand', 'rescueReply', 'dragYelp', 'dontLie', 'rescueBait', 'rescuerKilled']);
+const DYING: ReadonlySet<CommsKind> = new Set<CommsKind>(['dying', 'scream', 'hit', 'beg', 'medic', 'downed', 'artery', 'gut', 'limbLost', 'lastStand', 'rescueReply', 'dragYelp', 'dontLie', 'rescueBait', 'rescuerKilled', 'pressureReply', 'dyingLast']);
 /** What a prisoner may still say. */
 const CAPTIVE: ReadonlySet<CommsKind> = new Set<CommsKind>(['surrender', 'beg', 'refused', 'fakeOut', 'panic', 'scream', 'hit', 'dying']);
 

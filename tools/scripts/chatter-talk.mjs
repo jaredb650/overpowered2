@@ -44,14 +44,19 @@ export async function before(page) {
   await page.addInitScript(`Math.random = (${mulberry32})(${seed});`);
 }
 
-/** Which earlier line (index below `end`) a fixed answer of `kind` said at `t` by squad `squad` answers, or -1. */
+/**
+ * Which earlier line (index below `end`) a fixed answer of `kind` said at `t` by squad `squad` answers, or -1. A CHAIN entry is one
+ * answer or a list of them; an answer's `then` is the caller's reply to that answer (the third turn).
+ */
 export function link(lines, end, t, kind, squad, CHAIN, NET_CHAIN) {
+  const alts = k => { const a = CHAIN[k]; return !a ? [] : Array.isArray(a) ? a : typeof a === 'object' ? [a] : [{ kind: a }]; };
+  const thenOf = k => Object.values(CHAIN).some(v => (Array.isArray(v) ? v : [v]).some(a => a && a.kind === k && a.then === kind));
   let best = -1, bestScore = Infinity;
   for (let i = end - 1; i >= 0; i--) {
     const l = lines[i];
     if (l.t < t - 8) break;
-    const a = CHAIN[l.kind];
-    const brings = (typeof a === 'object' && a ? a.kind : a) === kind || NET_CHAIN[l.kind] === kind || (l.kind === 'fix' && kind === 'obey');
+    const brings = alts(l.kind).some(a => a.kind === kind) || NET_CHAIN[l.kind] === kind || (l.kind === 'fix' && (kind === 'obey' || kind === 'fixAck'))
+      || (l.sys === 'chain' && thenOf(l.kind));
     if (!brings) continue;
     const score = Math.abs(t - (l.t + l.air + 0.1)) + (l.squad === squad || l.squad === 'Command' ? 0 : 3);
     if (score < bestScore) { bestScore = score; best = i; }
@@ -310,6 +315,17 @@ export function analyse(data) {
   });
   const groups = new Map();
   lines.forEach((l, i) => { if (group[i] >= 0) (groups.get(group[i]) ?? groups.set(group[i], []).get(group[i])).push(i); });
+  // An answer in the voice of the line it answers (the line before it in its group): one voice talking to itself.
+  const sameVoice = [];
+  {
+    const last = new Map();
+    lines.forEach((l, i) => {
+      if (group[i] < 0) return;
+      const p = last.get(group[i]);
+      if (p !== undefined && l.voice && lines[p].voice === l.voice) sameVoice.push({ t: l.t, heard: l.played && lines[p].played, call: lines[p].text, answer: l.text, voice: l.voice, sameMan: lines[p].uid === l.uid, what: l.convo ?? `${lines[p].kind}>${l.kind}` });
+      last.set(group[i], i);
+    });
+  }
   // A real exchange: at least two of its lines heard, by two men in two different voices.
   const exchanges = [];
   for (const [id, idx] of groups) {
@@ -358,6 +374,10 @@ export function analyse(data) {
     longestNoExchange: gaps(exchanges), longestNoNearExchange: gaps(exchanges.filter(x => x.near)),
     engagedSeconds: engaged.length, exchangesPerEngagedMinute: +(exEngaged / Math.max(1 / 60, engaged.length / 60)).toFixed(2),
     longestEngagedNoExchange: { seconds: worst, endingAt: worstEnd },
+    engagedSecondsPerExchange: +(engaged.length / Math.max(1, exEngaged)).toFixed(1),
+    sameVoiceAnswersHeard: sameVoice.filter(x => x.heard).length, sameVoiceAnswersSaid: sameVoice.length,
+    sameVoiceExamples: sameVoice.slice(0, 6),
+    threeTurnExchanges: exchanges.filter(x => x.lines.length >= 3).length,
     exchangesByWhat: count(exchanges, x => x.what),
     heardBySystem: count(heard, l => l.sys), saidBySystem: count(lines, l => l.sys),
     heardRadio: heard.filter(l => l.radio).length, heardShout: heard.filter(l => !l.radio).length,
