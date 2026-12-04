@@ -271,3 +271,106 @@ who is a target (the comparison stops at the first difference).
 The live proof (`executions-live.mjs`, Kill House, the real F key held 0.6 s): `execution:start` -> `enemy:executed` (once) ->
 `execution:kill` -> `execution:end`, no kick during the hold, the reward, and with no target the kick on the same frame as the
 press.
+
+## Stage B: the pistol (`scenes/pistol.ts`)
+
+The first real scene and the pattern for the others: the left hand shuts on his collar and yanks him in, the right brings the
+Ultramag up from low right to under his jaw, the shot goes up through his skull, he drops where he stood or knelt. One file,
+`scenes/pistol.ts`, and its test `scenes/pistol.test.ts`. Damage source `execute_pistol`. Offered when his head is on
+(`allowed: headWhole`); bodies `stand` and `kneel` (so cowering and panicked men too).
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way | hands up beside his shoulders, head back 0.15 rad, shaking | |
+| 0.20 | left hand shut on his collar (`HANDS.foregrip`) | head back 0.3 rad | `gear_rustle` |
+| 0.20 to 0.30 | | yanked 0.12 m toward the player | |
+| 0.30 to 0.55 | the Ultramag rises from low right, tipping up | at 0.48 his chin is forced up: head back 0.5 rad | `weapon_draw` at 0.30; the camera rises 0.14 m and dips 0.37 rad from 0.20 to 0.50 |
+| 0.55 | the muzzle 2.2 cm under his jaw; the finger takes up the trigger | | `vox_pain` (pitch 1.15, volume 0.7) |
+| 0.70 | **the shot and the kill**: trigger pulled, slide back, flash, light, a case to the right | bullet, head, his health + 60 | `ultramag_shot`, kick -0.05 rad, shake 0.3 |
+| 0.70 to 0.85 | the gun kicks 13 degrees up and 3.5 cm back and settles; the left hand stays on his collar as he falls | ragdoll | |
+| 0.85 | the left hand opens and comes off him | | |
+| 0.92 to 1.08 | both hands down and out of the picture | | the look is lifted 0.5 rad by 1.25 |
+| 1.10 | the player's own gun starts back up | | |
+| 1.25 | the player is free (0.5 s of grace) | | |
+
+Length 1.25 s, field of view 80. Framing: standing 0.62 m feet to feet, aimed at his chin, no drop; kneeling 0.55 m, aimed at the
+middle of his head, the eye 0.36 m lower (the player leans in over him; at the full 0.40 a kneeling Sniper's head came 1 mm
+inside the 0.30 m the camera keeps from him).
+
+### How it is made (what the next scenes copy)
+
+- **The left hand is keyed on him** (`on: 'collar'`, 8.5 cm to his right, 7 cm up, 5 cm in front of the plate, so the gun has
+  the middle). The core finds the point again every frame, so the hand stays shut on the collar through the yank and, after the
+  kill, follows his body down for 0.15 s before it lets go.
+- **The gun hand is keyed on the screen** (`view` keys) and finished by the frame hook. A prop rides its hand rigidly, so the
+  hand that puts a muzzle on a point is found from the gun: `gunKey(t, at, pitch, { muzzle })` works out the palm and the hand's
+  two directions from the Ultramag's own grip socket and muzzle (`GRIP`, `MUZZLE`; the test holds them to the real model). A
+  knife's tip or a grenade in a vest is the same sum with that prop's sockets.
+- **The frame hook makes the contact exact** (`hooks.frame`, no allocation). From the contact to 0.1 s after the kill it owns the
+  right hand (`held(t)`, eased in over the rise and given back to the keys over 0.14 s): it turns the gun so the barrel is 55
+  degrees up in the world, straight away from the lens (`ELEV`, less the camera's own pitch, so it is the same for a man on his
+  feet and one on his knees), then moves the wrist so the muzzle is `GAP` (2.2 cm) short of the point under his jaw (`JAW`: 4 cm
+  under and 3 cm behind the `chin` point, in his head's axes) along the barrel. So the muzzle is right on a trembling head, a tall
+  man, a short one and one a step up; the keys only say how the gun is held and roughly where. After the kill the hook keeps the
+  last correction and adds the kick.
+- **No roll, by construction.** Every key and the hook's own turn are one gun pitched about its own side-to-side axis
+  (`pose(pitch)`, with a fixed 0.12 rad lean on the screen so the hand sits right of the muzzle). Keys are under 25 degrees
+  apart, because the core blends key directions in a straight line and a wide blend would lean the gun on the way. Measured
+  `gunRoll` 0.05 to 0.08 degrees.
+- **The moving parts are the hook's**: slide (6.7 cm back by 0.04 s, hang, home by 0.245 s: the gun's own fire cycle), hammer,
+  counterweight, trigger. The flash (`fx.muzzleFlash`, kind `revolver`, the Ultramag's own), a 0.07 s light and a pistol case are
+  drawn by the `shot` call cue at the kill time, at his jaw where the muzzle is.
+- **The camera.** He is 0.40 m from the lens and the Ultramag is 0.37 m from palm to muzzle. With the eye level with his chin,
+  the hand on the grip is 52 degrees under the chin and off the bottom of the screen. So from 0.20 to 0.50 s the camera rises
+  0.14 m over him (a camera key's `drop` of -0.14) and dips 0.37 rad: his chin sits in the upper middle of the screen and the
+  hand on the grip in the lower part. After the kill the core keeps aiming at his chin, which follows the body to the floor; the
+  last camera key lifts the look 0.5 rad, so the scene ends about 26 degrees down (standing) or 16 (kneeling) instead of 60.
+- **One track for two bodies.** The same keys serve a man on his feet and one on his knees; only the framing differs. Anything
+  that must differ by body has to come from the framing or from the hook (`api.body`); the gun's angle comes from the hook.
+
+### Different from the spec's table (6.5)
+
+- Force 25 newton-seconds, not 90. The body's speed after the kill is limited to 2 m/s (finish line S11); a kneeling body already
+  moves 1.1 to 1.5 m/s from 25.
+- The camera rises and dips (above): the spec has no camera move for this scene.
+- `vox_pain` is at the contact (0.55 s), after his voiced line, not during the rise.
+- The muzzle point is 4 cm under and 3 cm behind the chin point, not "head bone 11 cm down, 5 cm forward" (that is below the
+  neck on this rig).
+
+### Measured (the fixed views, `metrics()`; Trooper unless named)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| muzzle to the point under his jaw at 0.56 s (`muzzleGap`) | 2.2 cm | 2.2 cm | 2.2 cm | 2.2 cm |
+| barrel off his chin-to-crown line, 0.55 to 0.70 s (probe) | 14.9 to 16.1 deg | 7.9 to 8.6 deg | | |
+| left palm off its collar anchor (`contactErrL`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| worst wrist bend, left / right | 18.8 / 20.0 deg | 18.8 / 22.9 deg | 18.8 / 22.9 deg | 18.8 / 19.7 deg |
+| twist of the gun about its barrel (`gunRoll`) | 0.06 deg | 0.07 deg | 0.08 deg | 0.05 deg |
+| glide error at 0.2 s | 0.000 m, 0.04 deg | 0.000 m, 0.04 deg | same | same |
+| nearest part of him to the camera | 0.41 m | 0.38 m | 0.38 m | 0.41 m |
+| start jump | 2.6 cm | 0.2 cm | 0.2 cm | 2.6 cm |
+| handoff jump | 1.1 cm | 2.2 cm | 2.2 cm | 0.6 cm |
+| he lands from where he stood or knelt | 0.13 m | 0.24 m | 0.35 m | 0.47 m |
+| `fovRatio`, sleeve end on screen, player damage, through a wall | 1.000, never, 0, no | same | same | same |
+
+Sizes and the stair (stand / kneel): a Warden 2.2 / 2.2 cm at the muzzle, wrists at most 20.0 / 20.5 deg, camera 0.45 / 0.33 m,
+barrel 17.4 to 18.6 deg off the line standing; a Sniper 2.2 / 2.2 cm, wrists at most 18.8 / 18.9 deg, camera 0.37 / 0.31 m,
+barrel 14.0 to 15.2 deg kneeling; one 0.3 m step up 2.2 / 2.2 cm, wrists at most 20.2 / 23.2 deg, camera 0.41 / 0.38 m. No type
+is taken off the list. With a wall 0.6 m behind each of them neither body is ever in it.
+
+Known, and not the scene's to fix:
+
+- **`speedAfter` reads 5 to 7.5 m/s in about half the runs.** It is the head bone alone, for one frame, 4 or 5 frames after the
+  kill, when the burst head is taken away (the bone jumps about 10 cm; nothing is drawn there). Every other watched bone stays
+  under 1.6 m/s in the 5 frames after the kill (standing: hands 1.57; kneeling: chest 1.47). In the runs where that frame
+  falls outside the 5 it reads 1.53 to 1.86.
+- A kneeling Warden lands 0.74 m from where he knelt (a Trooper 0.24). Kneeling on the stair the handoff jump is 4.3 cm.
+- Frame times were taken with the machine loaded (load average 13 to 21, where the rule is under 6): standing 8.0 ms in the
+  scene against 6.2 idle, worst frame 33 ms; kneeling 5.1 against 4.2, worst 15 ms. The scene's frames include the head burst's
+  own effects. The hooks allocate nothing. Measure again on a quiet machine before reading anything into these.
+- The right hand is mostly behind the gun: with the barrel up toward his jaw the player looks onto the top of the slide, and
+  the grip, with the fingers round it, is on the far side. The thumb, the web of the hand and the wrist show. It is the gun's
+  own grip (`gripR`, `HANDS.grip`), as in play.
