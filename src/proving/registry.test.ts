@@ -13,14 +13,16 @@ describe('terminal registry', () => {
     expect(pagesFor(null).map(p => p.id)).toEqual(['teleport']);
   });
 
-  it('builds the phase 2 kiosks and leaves the other four pending', () => {
+  it('lists the built kiosk pages and leaves three kiosks pending', () => {
     expect(pagesFor('shop').map(p => p.id)).toEqual(['shop', 'teleport']);
     expect(pagesFor('air_support').map(p => p.id)).toEqual(['air_support', 'teleport']);
+    expect(hasOwnPages('wave_control')).toBe(true);
+    expect(pagesFor('wave_control').map(p => p.id)).toEqual(['waves', 'custom', 'teleport']);
     expect(pagesFor('settings').map(p => p.id)).toEqual(['settings', 'teleport']);
     expect(pagesFor('motor_pool').map(p => p.id)).toEqual(['vehicles', 'opposition', 'teleport']);
     expect(pagesFor('hangar').map(p => p.id)).toEqual(['vehicles', 'teleport']);
     expect(pagesFor('helipad').map(p => p.id)).toEqual(['vehicles', 'teleport']);
-    for (const id of ['wave_control', 'range', 'bombing_range', 'parkour'] as const) {
+    for (const id of ['range', 'bombing_range', 'parkour'] as const) {
       expect(hasOwnPages(id)).toBe(false);
       expect(pagesFor(id).map(p => p.id)).toEqual(['teleport']);
     }
