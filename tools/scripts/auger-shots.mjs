@@ -46,21 +46,22 @@ export default async function augerShots(page, helpers) {
   const step = seconds => page.evaluate(value => window.__vm.step(value), seconds);
   const files = {};
   const want = name => ONLY.length === 0 || ONLY.includes(name);
-  // A screenshot now and then catches the canvas between two frames and comes back as bare background: take it again.
-  const blank = file => {
-    const png = PNG.sync.read(readFileSync(file));
-    let other = 0;
-    for (let i = 0; i < png.data.length; i += 4 * 97) {
-      if (Math.abs(png.data[i] - png.data[0]) + Math.abs(png.data[i + 1] - png.data[1]) + Math.abs(png.data[i + 2] - png.data[2]) > 24) other++;
-    }
-    return other < png.data.length / (4 * 97) * 0.002;
-  };
+  // On the turntable page (the sandbox's own studio, which does not warm its shaders as the engine does) a frame now and then
+  // comes out with whole parts missing though the renderer reports every draw. There the still is read straight off the
+  // canvas, in the same task as a render made after compiling the scene's shaders and with the GPU finished.
+  let canvas = false;
   const shot = async name => {
-    for (let tries = 0; tries < 4; tries++) {
-      await helpers.sleep(tries ? 400 : 80);
-      files[name] = await helpers.shot(name);
-      if (!blank(files[name])) break;
-    }
+    await helpers.sleep(80);
+    files[name] = await helpers.shot(name);
+    if (!canvas) return;
+    const data = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => {
+      const r = window.__vm.rig.ctx.render;
+      r.renderer.compile(r.viewScene, r.viewCamera);
+      r.render();
+      r.renderer.getContext().finish();
+      done(document.getElementById('game').toDataURL('image/png'));
+    })));
+    writeFileSync(files[name], Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
   };
   await page.evaluate(mods => {
     const v = window.__vm;
@@ -200,12 +201,14 @@ export default async function augerShots(page, helpers) {
     const url = new URL(page.url());
     await page.goto(`${url.origin}/?sandbox=viewmodels&view=inspect&weapon=auger&mods=${MODS.join(',')}`);
     await page.waitForFunction(() => !!window.__vm, { timeout: 60000 });
+    canvas = true;
     await page.evaluate(() => {
       const r = window.__vm.rig.ctx.render;
       r.renderer.setPixelRatio(2);
       r.renderer.setSize(innerWidth, innerHeight, false);
       r.viewScene.background.set(0x8a9099);
     });
+    await helpers.sleep(1500);
     const turn = async (name, yaw, pitch, dist, fx, fy, fz, fov, down) => {
       await page.evaluate(([y, x, d, a, b, c, f, legs]) => {
         const v = window.__vm;

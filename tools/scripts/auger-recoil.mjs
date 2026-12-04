@@ -26,8 +26,8 @@ export default async function augerRecoil(page, helpers) {
       if (!from) {
         root.updateMatrixWorld(true);
         const s = view === 'left' ? -1 : 1;
-        from = root.localToWorld(root.position.clone().set(s * 1.5, 0.08, -0.35));
-        at = root.localToWorld(root.position.clone().set(0, 0.04, -0.35));
+        from = root.localToWorld(root.position.clone().set(s * 0.95, 0.1, -0.5));
+        at = root.localToWorld(root.position.clone().set(0, 0.04, -0.5));
       }
       cam.position.copy(from);
       cam.lookAt(at);

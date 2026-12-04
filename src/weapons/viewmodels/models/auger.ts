@@ -60,13 +60,13 @@ const Z_BUTT = 0.4643;
 const SX = -0.0775;
 const SCOPE_Y = 0.109;
 const SCOPE_Z0 = -0.15;
-const SCOPE_Z1 = 0.09;
+const SCOPE_Z1 = 0.098;
 const TUBE_Z = -0.2;
-const CONE_Z = 0.146;
+const CONE_Z = 0.155;
 /** The open sights on top of it: the line they share, the flip-up ring in front, the ring leaf behind. */
 const SIGHT_Y = 0.152;
 const FRONT_Z = -0.198;
-const LEAF_Z = 0.084;
+const LEAF_Z = 0.09;
 /** The magazine: where its box leaves the well block, its middle along the bore, its length, thickness and reach to the left. */
 const MAG_X = -0.056;
 const MAG_Y = 0.0215;
@@ -98,9 +98,9 @@ export const AUGER_SIZE = {
 // --- Finishes: blued steel, a brighter worn steel, and the composition and rubber ---------------------
 
 /** The body: blued black steel, cold, with the plum cast old bluing takes. */
-const BLUE: Finish = { color: 0x3d3940, rough: 0.4, metal: 0.55, wear: 0.5, kind: Kind.satin };
+const BLUE: Finish = { color: 0x45404a, rough: 0.4, metal: 0.55, wear: 0.55, kind: Kind.satin };
 /** The polished flats on it. */
-const BLUE_BRIGHT: Finish = { color: 0x57525e, rough: 0.28, metal: 0.7, wear: 0.3, kind: Kind.satin };
+const BLUE_BRIGHT: Finish = { color: 0x625c6a, rough: 0.28, metal: 0.7, wear: 0.3, kind: Kind.satin };
 /** Brighter worn steel: the barrel's run, the collars, the cocking piece, the crank. */
 const BARREL: Finish = { color: 0x4a4d57, rough: 0.34, metal: 0.75, wear: 0.45, heat: 1, kind: Kind.brushed };
 const WORN: Finish = { color: 0x6a6e77, rough: 0.36, metal: 0.85, wear: 0.3, kind: Kind.brushed };
@@ -135,7 +135,7 @@ const AX_DOWN = [Math.PI / 2, 0, 0] as const;
 const hang = (pts: readonly (readonly [number, number, number?])[]) => [...pts].reverse();
 
 /** A dome rivet on a flank facing +X or -X. */
-function rivetX(m: Mesher, x: number, y: number, z: number, sign: 1 | -1, r = 0.0026, finish: Finish = BLUE): void {
+function rivetX(m: Mesher, x: number, y: number, z: number, sign: 1 | -1, r = 0.0031, finish: Finish = WORN_DARK): void {
   m.at([x, y, z], [0, (sign * Math.PI) / 2, 0], () => {
     m.use(finish);
     m.lathe([[0, r * 0.6, 0], [r * 0.7, r * 0.45, 0], [r, 0, 0]], 6, { chamfer: 0 });
@@ -867,7 +867,7 @@ function build(kit: Kit): Model {
   eyepieceShade(model, 'scope', [0, 0, EYE_GLASS], EYE_R);
   // Right hand on the grip, as on the other key 4 guns; left under the front housing, palm up.
   model.hand('gripR', [0.0172, -0.043, 0.062], [0, -0.978, 0.21], [-0.3, -0.25, -0.92]);
-  model.support('gripL', [-0.001, FH_BOT + 0.002, -0.39 + Z0]);
+  model.support('gripL', [-0.001, FH_BOT + 0.004, -0.402 + Z0]);
   // Under the magazine's outer half from the left: palm up, fingers in toward the gun.
   model.hand('magHold', [-0.092, -MAG_THICK / 2 - 0.002, 0.012], [-0.1, 0.1, -0.98], [0.9, 0.1, -0.2], 'mag');
   // Over the crank's knob from the right: palm in on its cap, fingers forward.
@@ -1057,7 +1057,8 @@ export function augerDef(kit: Kit): ViewDef {
     recoil: { back: 0.2, lift: 0.02, pitch: 0.09, yaw: 0, roll: 0, omega: 24, zeta: 0.5 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
-    heatPerShot: 0.2,
+    // A shot barely warms it: the real barrel does not glow, and nothing on this gun is lit.
+    heatPerShot: 0.04,
     animate,
     dress,
     mods: {
