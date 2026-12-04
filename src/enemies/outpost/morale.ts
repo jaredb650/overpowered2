@@ -14,6 +14,8 @@ const DREAD_LIFT = 0.3;
 
 /** The morale at or under which this Dread breaks a man (`moraleState`). */
 export const brokenBar = (dread: number): number => BROKEN_AT + dread * DREAD_LIFT;
+/** The morale at or under which this Dread shakes a man (`moraleState`). */
+export const shakenBar = (dread: number): number => SHAKEN_AT + dread * DREAD_LIFT;
 
 export function moraleState(morale: number, dread: number): MoraleState {
   const lift = dread * DREAD_LIFT;
@@ -21,6 +23,26 @@ export function moraleState(morale: number, dread: number): MoraleState {
   if (morale <= PANICKED_AT + lift) return 'panicked';
   if (morale <= SHAKEN_AT + lift) return 'shaken';
   return 'steady';
+}
+
+/**
+ * Morale state when a living Morale Officer may be standing inside his 14 m aura. While protected, a man never enters
+ * `'broken'` (capped at `'panicked'`). When `officerNear` is false (rounds 1–10 or outside his aura), identical to `moraleState`.
+ */
+export function effectiveMoraleState(morale: number, dread: number, officerNear: boolean): MoraleState {
+  const state = moraleState(morale, dread);
+  return officerNear && state === 'broken' ? 'panicked' : state;
+}
+
+/** Extra shock taken by a man who was leaning on a Morale Officer when the officer dies or is captured. */
+export const OFFICER_COLLAPSE_SHOCK = 15;
+
+/**
+ * Morale immediately after the Morale Officer a man was leaning on falls or is captured: guarantees `shaken` or worse,
+ * and tips already-shaken or panicked men further down so held-back men fold at once.
+ */
+export function officerCollapseMorale(morale: number, dread: number): number {
+  return Math.min(morale - OFFICER_COLLAPSE_SHOCK, shakenBar(dread) - 1);
 }
 
 /** Morale lost, by cause. */

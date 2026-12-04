@@ -1,0 +1,23 @@
+# Overtime Stage 3B — Morale Officer (`moraleOfficer`)
+
+Stage 3B implements the Morale Officer (`TROOPS.moraleOfficer`) for Endless Humans: Overtime.
+
+## Files
+- `src/enemies/outpost/overtime/troops/moraleOfficer.ts` — troop registration (`registerTroop({ id: 'moraleOfficer' })`), `MoraleOfficerManager`, procedural officer kit (`dressMoraleOfficer`, `setMegaphoneRaise`), and WebAudio bandpass/nasal megaphone filter (`createMegaphoneFilter`, `playMegaphoneCue`).
+- `src/enemies/outpost/overtime/troops/moraleOfficer.test.ts` — 8 unit & behavior tests (50-trial anti-break proof, `<= 1 s` collapse on death & capture, 900-credit bounty, `<= 8 s` speech cadence over 60 s, round 1–10 regression guard, `officerUp` fact & lifecycle events, headless WebAudio filter check).
+- `src/enemies/outpost/morale.ts` — adds `shakenBar`, `effectiveMoraleState`, `OFFICER_COLLAPSE_SHOCK`, and `officerCollapseMorale`; base `moraleState` for rounds 1–10 is unchanged.
+- `src/enemies/outpost/soldier.ts`, `src/enemies/outpost/airlift.ts`, `src/enemies/outpost/prisoners.ts`, `src/enemies/outpost/index.ts`, `src/enemies/outpost/overtime/loop.ts` — minimal clean hooks for per-soldier capture bounty override (`captureBountyOf`), `moraleOfficers` manager lifecycle/aura/collapse wiring, and troop registration import.
+- `src/lab/spawn.ts`, `src/lab/panel.ts`, `src/lab/index.ts`, `src/lab/tips.ts` — adds the Test Range **Morale Officer** spawn button (`spawner.moraleOfficer()`).
+- `tools/voice/ot-3b-morale-lines.json` — 50-line dialogue bank across all 3 talk layers for the Stage 3W Net Writer (28 own regulation lines including 2 written to be cut off mid-regulation, 12 squad reactions, 5 exchanges with Whitcombe / platoon leader). `chatter/lines.json` is intentionally untouched.
+
+## Mechanics & Numbers (`TROOPS.moraleOfficer`)
+- **Schedule:** Seated by `OvertimeLoop` via `Troops` from round 11+ (never rounds 1–10; cap 1 alive, 2 from round 20).
+- **14 m anti-break aura (`AURA_RADIUS = 14`):** While an enlisted Morale Officer is alive and fighting, `effectiveMoraleState` floors every other soldier within 14 m at `shaken` (never `broken`) and `Prisoners.judge` suppresses surrender rolls for protected soldiers. Every soldier inside 14 m is tracked in the officer's `leaners` set.
+- **Collapse on death or capture (`SHAKEN_WITHIN = 1`):** The moment an officer dies, surrenders, or is captured, every surviving soldier in his `leaners` set (not covered by another active officer within 14 m) immediately drops to `shaken` or worse via `officerCollapseMorale` and is re-evaluated through `Outpost.tickMorale` (`<= 1 s`). Men whose morale had already fallen below `breakBar` fold at once.
+- **Capture bounty (`CAPTURE_BOUNTY = 900`):** Enlisting sets `s.bounty = 900`; `Airlift.snatch` pays `captureBountyOf(s)` (`s.bounty ?? BOUNTY[s.rank]`).
+- **Megaphone speeches (`SPEAKS_EVERY = 8`):** Reads bureaucratic regulations at his own side at least once every 8 s (first line at +2.0 s, subsequent gaps 5.6–7.4 s) through `comms.relay` with visible speech-bubble text and a WebAudio highpass (520 Hz) + bandpass (1380 Hz, Q 2.6) + asymmetric waveshaper bullhorn cue (cleanly guarded when `AudioContext` is absent). Taking heavy fire or dying mid-regulation cuts him off (`comms:cut`).
+- **Facts & events:** Sets `overtime:fact` `{ key: 'officerUp', value: true/false }` while alive, and emits `overtime:troop` (`arrived`, `dead`, `captured`).
+
+## Visual Silhouette & Verification
+- **Kit:** Clean pressed warm-khaki officer tunic (white shirt & tie V, brass buttons, chest pockets, ribbon bar, gold-trimmed epaulettes, Sam Browne leather cross-belt and waist belt with brass buckle), pressed khaki breeches and tall polished leather officer boots, wide flared peaked officer cap with lacquered black visor and brass cap badge, off-hand wooden clipboard with white regulation sheet / printed lines / red stamp / silver clip, one-handed matte-black officer sidearm, and a boxy square megaphone on a chest/shoulder strap that smoothly raises to his mouth while reading regulations. Pooled character stance, grip, and hidden armor plates are restored via `releaseHook`.
+- **Contact sheet (`tools/out/review/ot-3b/`):** Captured on port `5312` at DPR 2 across Test Range (`front`, `three-quarter-left`, `side`, `back`, `three-quarter-above`, `closeup`, `speaking`, `beside-trooper`) and Kill House north yard (`killhouse-9m`, `killhouse-25m`). Visual inspection confirmed zero console errors, zero chest/helmet armor clipping, clean cap seating, raised megaphone + speech bubble + Gen. Whitcombe `OT-11` authorisation card, and immediate silhouette separation against a plain trooper at both 9 m and 25 m in Kill House light.

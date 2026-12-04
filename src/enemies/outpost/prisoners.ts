@@ -172,6 +172,7 @@ export class Prisoners {
   judge(s: Soldier, now: number): void {
     const { o } = this;
     if (!s.fighting || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
+    if (o.moraleOfficers?.isProtected(s)) return;
     s.judgeAt = now + JUDGE_EVERY;
     if (now - s.hitAt < HIT_GRACE || this.signs(s) < s.rankDef.signs) return;
     if (chance(this.willingness(s))) o.collapse(s, 'surrender');

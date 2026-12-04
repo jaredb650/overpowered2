@@ -8,6 +8,7 @@ import { ENEMIES } from '../enemies/data';
 import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import { VEHICLES } from '../enemies/vehicles';
+import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
@@ -270,6 +271,22 @@ export class LabSpawner {
     this.aimPoint(1.8, _at);
     const yaw = Math.atan2(player.position.x - _at.x, player.position.z - _at.z);
     tiamat.deploy(_at.clone(), yaw);
+  }
+
+  /** Spawns an Overtime Morale Officer at the crosshair (dresses him on Test Range, and enlists his aura/speeches in Outpost). */
+  moraleOfficer(ai: AiMode): Enemy | null {
+    this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', _at, ai);
+    if (!e) return null;
+    const outpost = this.enemies.outpost;
+    if (outpost) {
+      const s = outpost.soldierOf(e);
+      if (s) outpost.moraleOfficers.enlist(s);
+      else dressMoraleOfficer(e, this.ctx);
+    } else {
+      dressMoraleOfficer(e, this.ctx);
+    }
+    return e;
   }
 
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
