@@ -13,6 +13,7 @@ import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
+import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
 import type { AiMode } from './settings';
 
 const REACH = 40;
@@ -287,6 +288,38 @@ export class LabSpawner {
       dressOptic(e, this.ctx);
     }
     return e;
+  }
+
+  /** Places an Overtime two-man Weapons Team (Gunner + Loader) at the crosshair (or `at`). */
+  weaponsTeam(ai: AiMode, at?: THREE.Vector3): [Enemy, Enemy] | null {
+    const { player, world } = this.ctx;
+    const base = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    _right.set(-player.forward.z, 0, player.forward.x);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    else _right.normalize();
+
+    const gPos = base.clone().addScaledVector(_right, -0.7);
+    const lPos = base.clone().addScaledVector(_right, 0.7);
+    const gGround = world.nav.groundHeight(gPos.x, gPos.y + 1.5, gPos.z);
+    if (!Number.isNaN(gGround)) gPos.y = gGround;
+    const lGround = world.nav.groundHeight(lPos.x, lPos.y + 1.5, lPos.z);
+    if (!Number.isNaN(lGround)) lPos.y = lGround;
+
+    const gunner = this.place('trooper', gPos, ai);
+    const loader = this.place('trooper', lPos, ai);
+    if (!gunner || !loader) return null;
+
+    const outpost = this.enemies.outpost;
+    const gs = outpost ? soldierOf(gunner) : null;
+    const ls = outpost ? soldierOf(loader) : null;
+    if (outpost && gs && ls && ai === 'on') {
+      outpost.weaponsTeam.enlist(gs);
+      outpost.weaponsTeam.enlist(ls);
+    } else {
+      dressWeaponsTeamMember(gunner, 'gunner', this.ctx, true);
+      dressWeaponsTeamMember(loader, 'loader', this.ctx, true);
+    }
+    return [gunner, loader];
   }
 
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */

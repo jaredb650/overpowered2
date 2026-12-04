@@ -28,6 +28,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'CHOPPER': 'Places a helicopter at the crosshair.',
   'Spawn TIAMAT': 'Drops TIAMAT, the robot ally boss that fights on its own, at the crosshair. Press again to redeploy it.',
   'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
+  'Spawn Weapons Team': 'Places an Overtime two-man Weapons Team at the crosshair: Gunner carrying a heavy .50 barrel/receiver across his shoulders and Loader with folded steel tripod, shield plate, and ammo boxes.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',

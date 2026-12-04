@@ -91,6 +91,8 @@ export interface PanelActions {
   tiamat(): void;
   /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
   optic(): void;
+  /** Places an Overtime two-man Weapons Team (Gunner + Loader) at the crosshair. */
+  weaponsTeam(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -281,6 +283,7 @@ export class LabPanel {
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
     this.button(allyRow, 'Spawn Optic', () => this.on.optic());
+    this.button(allyRow, 'Spawn Weapons Team', () => this.on.weaponsTeam());
     this.el.append(driveRow1, driveRow2, allyRow);
     const clear = el('div', 'lab-row');
     this.button(clear, 'Mounted gun', () => this.on.emplacement());
