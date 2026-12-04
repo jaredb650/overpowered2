@@ -1,9 +1,7 @@
 /**
- * When the Overtime trooper rows are said (the approved script, sections 1.3, 2's net replies and 4): the triggers, wired to the
- * Overtime events and chatter facts. The rows themselves are staged in `tools/voice/overtime-rows.json` and go on the end of
- * `chatter/lines.json` after the `chatter-fire` rows; until then nothing makes one of these, and the tests drive it through a stand-in
- * voice. After the merge an adapter over `Comms.say` (a trooper's row) and a Theatre speaker (`voice: gwhit`, the General's rows on
- * the net) is the only new wiring; the briefing and the quiet moments read `flags()`.
+ * When the Overtime net rows are said (the approved script, sections 1.3, 2's net replies, 4, plus Stage 2D tactics on the net
+ * and Stages 3W–7W troops, bosses, strikes, machine rounds, and tank drops): the triggers, wired to the Overtime events and
+ * chatter facts.
  *
  * - Handover (1.3): while Theatre's first page is up, one survivor on the net, maybe one "Quiet. He's listening."
  * - Authorisation replies (2): the first time a troop arrives, the General's order to it on the net, then its man answers (and the
@@ -12,16 +10,38 @@
  * - Orders (4c): `order(squad, drill)` from the orders driver says his order; `obeyed(id)` has the squad answer as it moves.
  * - Fear (4d) and "they keep sending us" (4e): `flags()` gives the briefing and quiet moments `theatreHeard` and `overtimeLate`.
  * - Troops (4f to 4l): near a living troop now and then, when one dies, is taken, bursts, sets up or loses its gun.
- * A row with a follow-up (its `follow`: `otAsk<n>`, `otSend<n>`, `otFearAsk`) is answered by another man, asked with that flag.
+ * - Stage 2D Tactics: `overtime:order` (platoon leader / sergeant orders + squad acks), `overtime:scheme` (4-voice habit calls),
+ *   and `overtime:fact` (`platoonLeaderDown` leader-down & sergeant-succession calls + habit facts).
+ * - Stages 4W–7W: `overtime:boss` (Captured Frame / W.O. Rook & Provost Marshal), `overtime:strike` / `overtime:strikeCancelled`
+ *   (Air Liaison & squad warnings), `overtime:machine` (Helicopter / Jets / Combined), `overtime:tankDrop` & `overtime:canopy`.
+ *
+ * Rounds 1–10 gating: `flags()` returns `{}` whenever `round < FIRST_OT_ROUND`, and non-handover Overtime scheduling never fires
+ * during Rounds 1–10.
  */
-import type { ChatterFact, TroopId } from './plan';
+import type { CommsBubbleStyle } from '../events';
+import {
+  FIRST_OT_ROUND,
+  type BossKind, type CanopyState, type ChatterFact, type DropOutcome, type FramePart,
+  type HabitRead, type MachineKind, type OrderBy, type ProvostSegment, type SchemeId,
+  type SquadTask, type StrikeOrder, type TankDropPhase, type TroopId,
+} from './plan';
 
 /** The concepts of the Overtime rows (added to `CommsKind` with the rows). */
 export type OtConcept =
+  // Stage 1D (30 concepts)
   | 'otHandover' | 'otHandoverHush' | 'otAuthOrder' | 'otAuthReply' | 'otAuthReply2' | 'otBrief' | 'otBriefAsk' | 'otBriefAnswer'
   | 'otBriefMore' | 'otNetAsk' | 'otNetReply' | 'otNetCall' | 'otNetAnswer' | 'otNetClose' | 'otOrder' | 'otOrderAck' | 'otFear'
   | 'otFearAnswer' | 'otSending' | 'otSendingAnswer' | 'otTroopRumour' | 'otTroopRumourAnswer' | 'otTroopNear' | 'otTroopNearAnswer'
-  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask';
+  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask'
+  // Stage 2D (5 concepts)
+  | 'otPlatoonOrder' | 'otPlatoonAck' | 'otPlatoonLeaderDown' | 'otPlatoonSergeantUp' | 'otHabitCall'
+  // Stages 3W–7W (24 concepts)
+  | 'otFlamerOwn' | 'otFlamerSquad' | 'otMoraleReg' | 'otMoraleSquad' | 'otOpticCall' | 'otOpticSquad'
+  | 'otLinkedCall' | 'otLinkedSquad' | 'otGunTeamCall' | 'otGunTeamSquad' | 'otItem9Squad' | 'otTroopNet'
+  | 'otFrameBoss' | 'otFrameSquad' | 'otProvostBoss' | 'otProvostSquad' | 'otBossNet'
+  | 'otLiaisonCall' | 'otStrikeWarn' | 'otStrikeNet'
+  | 'otMachineCall' | 'otMachineNet'
+  | 'otTankDropCall' | 'otTankDropNet';
 
 export type OrderDrill = 'flank' | 'frag' | 'flash' | 'cutOff' | 'rush' | 'baseOfFire';
 
@@ -43,11 +63,22 @@ export interface Said {
   seconds: number;
 }
 
+/** Options for emitting a named specialist, boss, crew, or platoon-leader radio line. */
+export interface SpecialVoiceOpts {
+  speaker?: string;
+  squad?: string;
+  slots?: Record<string, string>;
+  voice?: string;
+  bubble?: CommsBubbleStyle;
+}
+
 export interface NetVoice {
   /** A trooper says a row of this concept that fits `flags`, or nobody can (null). */
   trooper(concept: OtConcept, who: Who, flags: Record<string, boolean>, slots?: Record<string, string>): Said | null;
   /** The General says a row of his on the net. Seconds on the air, or -1. */
   theatre(concept: OtConcept, flags: Record<string, boolean>, slots?: Record<string, string>): number;
+  /** Optional named specialist / platoon leader / boss / air-crew / tank-commander radio line. Seconds on the air, or -1. */
+  special?(concept: OtConcept, flags: Record<string, boolean>, opts?: SpecialVoiceOpts): number;
   /** Where a man is, or null once gone. */
   body(id: number): Where | null;
   /** 0 to 1. */
@@ -63,6 +94,19 @@ interface NetEvents {
   'overtime:troop': { troop: TroopId; id: number; state: 'arrived' | 'dead' | 'captured' };
   'overtime:fact': { fact: ChatterFact; on: boolean };
   'overtime:disconnect': { id: number; clean: boolean };
+  'overtime:order': {
+    squad: string; task: SquadTask; scheme: SchemeId; place: string | null; target: string | null; by: OrderBy; movesAt: number;
+  };
+  'overtime:scheme': { scheme: SchemeId; target: string | null; habit: HabitRead | null; on: boolean };
+  'overtime:boss': {
+    kind: BossKind; ordinal: number; state: 'arrived' | 'part' | 'segment' | 'pilotOut' | 'dead' | 'captured';
+    part: FramePart | null; segment: ProvostSegment | null;
+  };
+  'overtime:strike': StrikeOrder;
+  'overtime:strikeCancelled': { id: number };
+  'overtime:machine': { kind: MachineKind; id: number; state: 'inbound' | 'engaged' | 'leaving' | 'gone' | 'downed' };
+  'overtime:tankDrop': { pad: string; phase: TankDropPhase; canopiesShot: number; outcome: DropOutcome | null };
+  'overtime:canopy': { owner: 'man' | 'pallet'; id: number; canopy: number; state: CanopyState };
 }
 
 /** Seconds from the Commander's death to Theatre's first page (his last words and the Council's receipt), then a moment. */
@@ -79,16 +123,28 @@ export const LATE_FROM = 13;
 const STEP = 0.5;
 /** Two men of one troop arriving this close together are one unit (a pair, a gun team). */
 const SAME_UNIT = 1.5;
+/** Minimum seconds between repeated calls of the same habit on the net. */
+const HABIT_COOLDOWN = 25;
 
 /** The fact a living troop sets, and what the near lines are about. */
 const NEAR_FACT: Readonly<Partial<Record<ChatterFact, TroopId>>> = {
   officerUp: 'moraleOfficer', eyeUp: 'optic', ourFlamer: 'flameTrooper', twinsUp: 'linkedPair', item9Out: 'item9', observerUp: 'airLiaison',
+};
+/** Maps Stage 2D habit ChatterFacts to their `otHabitCall` flag keys. */
+const HABIT_FACT_KEY: Readonly<Partial<Record<ChatterFact, string>>> = {
+  wallShooting: 'wallShooting',
+  swordRush: 'swordRush',
+  playerFlamer: 'flamethrower',
+  favouriteDoor: 'routes',
+  campSpot: 'campRoom',
 };
 const AUTHORISED: ReadonlySet<TroopId> = new Set<TroopId>(['moraleOfficer', 'optic', 'airLiaison', 'flameTrooper', 'weaponsTeam', 'linkedPair']);
 const ANSWER: Readonly<Partial<Record<OtConcept, OtConcept>>> = {
   otTroopRumour: 'otTroopRumourAnswer', otTroopNear: 'otTroopNearAnswer', otTroopDown: 'otTroopDownAnswer',
   otTroopTaken: 'otTroopTakenAnswer', otFear: 'otFearAnswer', otSending: 'otSendingAnswer', otBriefAsk: 'otBriefAnswer',
 };
+
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface Job {
   at: number;
@@ -113,6 +169,10 @@ export class OvertimeNet {
   private readonly facts = new Set<ChatterFact>();
   /** The last arrival of each troop, to find a unit's second man. */
   private readonly lastIn = new Map<TroopId, { id: number; at: number }>();
+  /** Per-habit debounce timestamp so `overtime:scheme` and `overtime:fact` never double-call the same habit. */
+  private readonly habitAt = new Map<string, number>();
+  /** Pallet canopies shot per drop id for 1/2/3 Tank Commander callouts. */
+  private readonly palletShot = new Map<number, number>();
   /** This run's round 11 briefing (1 to 4), drawn once. */
   private take = 0;
   private readonly offs: (() => void)[] = [];
@@ -125,6 +185,14 @@ export class OvertimeNet {
       events.on('overtime:troop', e => this.troop(e.troop, e.id, e.state)),
       events.on('overtime:fact', e => this.fact(e.fact, e.on)),
       events.on('overtime:disconnect', e => this.disconnect(e.id, e.clean)),
+      events.on('overtime:order', e => this.platoonOrder(e)),
+      events.on('overtime:scheme', e => this.schemeChanged(e)),
+      events.on('overtime:boss', e => this.bossEvent(e)),
+      events.on('overtime:strike', e => this.strikeOrdered(e)),
+      events.on('overtime:strikeCancelled', () => this.strikeCancelled()),
+      events.on('overtime:machine', e => this.machineEvent(e)),
+      events.on('overtime:tankDrop', e => this.tankDropEvent(e)),
+      events.on('overtime:canopy', e => this.canopyEvent(e)),
     );
   }
 
@@ -142,11 +210,18 @@ export class OvertimeNet {
     this.nearAt.clear();
     this.facts.clear();
     this.lastIn.clear();
+    this.habitAt.clear();
+    this.palletShot.clear();
+  }
+
+  /** True once Overtime (Round 11+) has started. Always false in Rounds 1–10. */
+  isActive(): boolean {
+    return this.round >= FIRST_OT_ROUND;
   }
 
   /** For the briefing and the quiet moments: Overtime, this run's round 11 take, the General heard this round, the later rounds. */
   flags(): Record<string, boolean> {
-    if (this.round === 0) return {};
+    if (this.round < FIRST_OT_ROUND) return {};
     if (this.take === 0) this.take = 1 + Math.min(3, Math.floor(this.voice.roll() * 4));
     const f: Record<string, boolean> = { overtime: true, [`otTake${this.take}`]: true };
     if (this.theatreHeard) f.theatreHeard = true;
@@ -193,8 +268,14 @@ export class OvertimeNet {
   }
 
   private roundStarts(round: number): void {
+    if (round < FIRST_OT_ROUND) {
+      this.round = 0;
+      this.netAt = Infinity;
+      return;
+    }
     this.round = round;
     this.theatreHeard = false;
+    this.palletShot.clear();
     this.netAt = this.voice.roll() < NET_CHANCE ? this.now + this.gap(NET_FROM) : Infinity;
   }
 
@@ -244,7 +325,13 @@ export class OvertimeNet {
 
   private fact(fact: ChatterFact, on: boolean): void {
     if (!on) {
-      this.facts.delete(fact);
+      const wasOn = this.facts.delete(fact);
+      // Stage 2D: once the 20s leaderless gap ends (`platoonLeaderDown` flips off), the Sergeant announces succession.
+      if (wasOn && fact === 'platoonLeaderDown') {
+        this.saySpecialOrTrooper('otPlatoonSergeantUp', { sergeantUp: true }, {
+          speaker: 'Platoon Sergeant', squad: 'Platoon', bubble: 'rank',
+        });
+      }
       return;
     }
     const fresh = !this.facts.has(fact);
@@ -252,7 +339,13 @@ export class OvertimeNet {
     if (!fresh) return;
     if (fact === 'gunUp') this.trooperSay('otTroopNear', this.nearTroop('weaponsTeam'), { weaponsTeam: true, gunUp: true });
     else if (fact === 'playerHasGun') this.trooperSay('otTroopTaken', { any: true }, { weaponsTeam: true, playerHasGun: true });
-    else {
+    else if (fact === 'platoonLeaderDown') {
+      if (this.trooperSay('otPlatoonLeaderDown', { any: true }, { platoonLeaderDown: true }) < 0) {
+        this.later(STEP, () => this.trooperSay('otPlatoonLeaderDown', { any: true }, { platoonLeaderDown: true }), ANSWER_TRIES);
+      }
+    } else if (HABIT_FACT_KEY[fact]) {
+      this.sayHabit(HABIT_FACT_KEY[fact]!);
+    } else {
       const troop = NEAR_FACT[fact];
       // The first near line waits its gap: they have only just arrived.
       if (troop && !this.nearAt.has(troop)) this.nearAt.set(troop, this.now + this.gap(NEAR_GAP) / 2);
@@ -263,6 +356,157 @@ export class OvertimeNet {
     const at = this.voice.body(id);
     const who: Who = at ? { near: at, radius: DEAD_RADIUS, not: id } : { any: true, not: id };
     this.trooperSay('otTroopDown', who, { linkedPair: true, [clean ? 'bothDead' : 'oneDead']: true });
+  }
+
+  /** Stage 2D: Platoon leader (or sergeant) order on the net, followed by a crisp squad acknowledgement. */
+  private platoonOrder(e: NetEvents['overtime:order']): void {
+    const flags: Record<string, boolean> = { [e.task]: true, [e.scheme]: true };
+    if (e.task === 'holdAngle') flags.holdAngles = true;
+    if (e.place) flags.hasPlace = true;
+    if (e.by === 'sergeant') flags.sergeant = true;
+    const slots: Record<string, string> = { squad: e.squad };
+    if (e.place) slots.place = e.place;
+    const secs = this.saySpecialOrTrooper('otPlatoonOrder', flags, {
+      speaker: e.by === 'sergeant' ? 'Platoon Sergeant' : 'Platoon Leader',
+      squad: 'Platoon',
+      slots,
+      bubble: 'rank',
+    });
+    if (secs > 0) {
+      const ackFlags: Record<string, boolean> = { [e.task]: true };
+      if (e.by === 'sergeant') ackFlags.sergeant = true;
+      this.later(secs + STEP, () => this.voice.trooper('otPlatoonAck', { any: true }, ackFlags, { squad: e.squad })?.seconds ?? -1, ANSWER_TRIES);
+    }
+  }
+
+  /** Stage 2D: Platoon adopts a scheme in response to a read player habit — a trooper calls the habit in their voice. */
+  private schemeChanged(e: NetEvents['overtime:scheme']): void {
+    if (!e.on || !e.habit) return;
+    this.sayHabit(e.habit);
+  }
+
+  private sayHabit(habit: string): number {
+    const last = this.habitAt.get(habit) ?? -Infinity;
+    if (this.now - last < HABIT_COOLDOWN) return -1;
+    const flags: Record<string, boolean> = { [habit]: true };
+    if (habit === 'camping') flags.campRoom = true;
+    else if (habit === 'campRoom') flags.camping = true;
+    else if (habit === 'sonar') flags.sonarShift = true;
+    else if (habit === 'sonarShift') flags.sonar = true;
+    const s = this.trooperSay('otHabitCall', { any: true }, flags);
+    if (s >= 0) {
+      this.habitAt.set(habit, this.now);
+      return s;
+    }
+    this.later(STEP, () => {
+      if (this.now - (this.habitAt.get(habit) ?? -Infinity) < HABIT_COOLDOWN) return 0;
+      const r = this.trooperSay('otHabitCall', { any: true }, flags);
+      if (r >= 0) this.habitAt.set(habit, this.now);
+      return r;
+    }, ANSWER_TRIES);
+    return -1;
+  }
+
+  /** Stage 4W: Captured Frame (W.O. Rook) and Provost Marshal boss net callouts & squad reactions. */
+  private bossEvent(e: NetEvents['overtime:boss']): void {
+    if (e.kind === 'capturedFrame') {
+      if (e.state === 'arrived') {
+        const flags: Record<string, boolean> = { capturedFrame: true, arrived: true };
+        if (e.ordinal >= 3) flags.twoFrames = true;
+        const s = this.saySpecialOrTrooper('otFrameBoss', flags, { speaker: 'W.O. Rook', squad: 'Frame' });
+        this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, near: true }), ANSWER_TRIES);
+      } else if (e.state === 'part') {
+        const flags: Record<string, boolean> = { capturedFrame: true, partBreak: true };
+        if (e.part) {
+          if (e.part === 'leftLeg' || e.part === 'rightLeg') flags.partLeg = true;
+          else flags[`part${cap(e.part)}`] = true;
+        }
+        this.saySpecialOrTrooper('otFrameBoss', flags, { speaker: 'W.O. Rook', squad: 'Frame' });
+      } else if (e.state === 'pilotOut') {
+        const s = this.saySpecialOrTrooper('otFrameBoss', { capturedFrame: true, pilotOut: true, hullZero: true }, { speaker: 'W.O. Rook', squad: 'Frame' });
+        this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, pilotOut: true }), ANSWER_TRIES);
+      } else if (e.state === 'dead' || e.state === 'captured') {
+        this.trooperSay('otFrameSquad', { any: true }, { capturedFrame: true, [e.state === 'dead' ? 'bossDead' : 'bossCaptured']: true });
+      }
+      return;
+    }
+    // Provost Marshal
+    if (e.state === 'arrived') {
+      const flags: Record<string, boolean> = { provost: true, arrived: true, [e.ordinal === 1 ? 'firstAppearance' : 'repeatAppearance']: true };
+      const s = this.saySpecialOrTrooper('otProvostBoss', flags, {
+        speaker: 'Provost Marshal', squad: 'Provost', slots: { killsWords: 'multiple', prisonersWords: 'several' },
+      });
+      this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otProvostSquad', { any: true }, { provost: true, detail: true }), ANSWER_TRIES);
+    } else if (e.state === 'segment' && e.segment) {
+      this.saySpecialOrTrooper('otProvostBoss', { provost: true, segmentChange: true, [`seg${cap(e.segment)}`]: true }, {
+        speaker: 'Provost Marshal', squad: 'Provost',
+      });
+    } else if (e.state === 'dead') {
+      this.trooperSay('otProvostSquad', { any: true }, { provost: true, bossDead: true });
+    }
+  }
+
+  /** Stage 5W: Air Liaison strike marks, squad warnings, and cancelled blind missions. */
+  private strikeOrdered(e: StrikeOrder): void {
+    const strikeFlag = `strike${cap(e.kind)}`;
+    const liaisonFlags: Record<string, boolean> = { airLiaison: true, [strikeFlag]: true, strikeMark: e.accurate, observerUp: e.accurate };
+    const s = this.saySpecialOrTrooper('otLiaisonCall', liaisonFlags, { speaker: 'Air Liaison', squad: 'Air Net' });
+    this.later(Math.max(STEP, s > 0 ? s + STEP : STEP), () => this.trooperSay('otStrikeWarn', { any: true }, { [strikeFlag]: true }), ANSWER_TRIES);
+  }
+
+  private strikeCancelled(): void {
+    this.saySpecialOrTrooper('otLiaisonCall', { airLiaison: true, observerUp: false }, { speaker: 'Air Liaison', squad: 'Air Net' });
+  }
+
+  /** Stage 6W: Attack Helicopter & Strike Jet machine round net callouts. */
+  private machineEvent(e: NetEvents['overtime:machine']): void {
+    if (e.kind === 'tank') return; // Handled by Stage 7W tankDropEvent / canopyEvent
+    const mFlag = e.kind === 'helicopter' ? 'machineHeli' : 'machineJet';
+    const sFlag = `state${cap(e.state)}`;
+    const flags: Record<string, boolean> = { [mFlag]: true, [sFlag]: true };
+    if (e.state === 'inbound' || e.state === 'downed') {
+      const g = this.general('otMachineCall', flags);
+      if (g >= 0) {
+        this.later(g + STEP, () => this.saySpecialOrTrooper('otMachineCall', flags, {
+          speaker: e.kind === 'helicopter' ? 'Gunship Crew' : 'Strike Flight',
+          squad: 'Air Net',
+          voice: e.kind === 'helicopter' ? 'tchief' : 'pvet',
+        }), ANSWER_TRIES);
+        return;
+      }
+    }
+    this.saySpecialOrTrooper('otMachineCall', flags, {
+      speaker: e.kind === 'helicopter' ? 'Gunship Crew' : 'Strike Flight',
+      squad: 'Air Net',
+      voice: e.kind === 'helicopter' ? 'tchief' : 'pvet',
+    });
+  }
+
+  /** Stage 7W: Tank Drop net exchanges, Tank Commander landing reports, and squad reactions. */
+  private tankDropEvent(e: NetEvents['overtime:tankDrop']): void {
+    if (e.phase === 'planeInbound') {
+      const g = this.general('otTankDropNet', { tankDrop: true, planeInbound: true, otEx7a_1_1: true, turn1: true });
+      this.later(Math.max(STEP, g > 0 ? g + STEP : STEP), () => this.trooperSay('otTankDropCall', { any: true }, { tankDrop: true, squadReaction: true, planeInbound: true }), ANSWER_TRIES);
+    } else if (e.phase === 'wrecked') {
+      const g = this.general('otTankDropNet', { tankDrop: true, outcomeWreck: true, otEx7a_4_1: true, turn1: true });
+      this.later(Math.max(STEP, g > 0 ? g + STEP : STEP), () => this.trooperSay('otTankDropCall', { any: true }, { tankDrop: true, squadReaction: true, wrecked: true }), ANSWER_TRIES);
+    } else if (e.phase === 'landed' || e.phase === 'fighting') {
+      const t = this.saySpecialOrTrooper('otTankDropNet', { tankDrop: true, otEx7a_2_1: true, turn1: true }, {
+        speaker: 'Tank Commander', squad: 'Armour', voice: 'tsgt',
+      });
+      if (t >= 0) {
+        this.later(t + STEP, () => this.general('otTankDropNet', { tankDrop: true, otEx7a_2_1: true, turn2: true, otEx7a_2_1_t2: true }), ANSWER_TRIES);
+      }
+    }
+  }
+
+  private canopyEvent(e: NetEvents['overtime:canopy']): void {
+    if (e.owner !== 'pallet' || e.state !== 'shot') return;
+    const count = Math.min(3, (this.palletShot.get(e.id) ?? 0) + 1);
+    this.palletShot.set(e.id, count);
+    this.saySpecialOrTrooper('otTankDropCall', { tankDrop: true, [`canopyShot${count}`]: true }, {
+      speaker: 'Tank Commander', squad: 'Armour', voice: 'tsgt',
+    });
   }
 
   /** One exchange with Theatre on the net: a squad asks, or he calls a squad. */
@@ -289,9 +533,19 @@ export class OvertimeNet {
     return s;
   }
 
+  /** Named specialist / crew / platoon-leader radio call, falling back to a trooper voice in test harnesses. */
+  private saySpecialOrTrooper(concept: OtConcept, flags: Record<string, boolean>, opts?: SpecialVoiceOpts): number {
+    if (this.voice.special) {
+      const s = this.voice.special(concept, flags, opts);
+      if (s >= 0) return s;
+    }
+    const said = this.voice.trooper(concept, { any: true }, flags, opts?.slots);
+    return said ? said.seconds : -1;
+  }
+
   /** A trooper's row, and its follow-up by another man when the row has one. */
-  private trooperSay(concept: OtConcept, who: Who, flags: Record<string, boolean>): number {
-    const said = this.voice.trooper(concept, who, flags);
+  private trooperSay(concept: OtConcept, who: Who, flags: Record<string, boolean>, slots?: Record<string, string>): number {
+    const said = this.voice.trooper(concept, who, flags, slots);
     if (!said) return -1;
     const answer = ANSWER[concept];
     const follow = said.follow;
