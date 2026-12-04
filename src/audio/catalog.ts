@@ -751,8 +751,8 @@ const gunShots: SoundDef[] = [
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
   // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under
   // it (the Ultramag's can, the widest gap of the other guns, is 3.9 dB), with less room.
-  shot('harrow2_shot', 'guns/harrow2_shot.mp3', 'gun', 0.33, 0.327, { send: 0.2 }),
-  shot('harrow2_suppressed_shot', 'guns/harrow2_suppressed_shot.mp3', 'gun', 0.245, 0.373, { send: 0.08 }),
+  shot('harrow2_shot', 'guns/harrow2_shot.mp3', 'gun', 0.33, 0.233, { send: 0.2 }),
+  shot('harrow2_suppressed_shot', 'guns/harrow2_suppressed_shot.mp3', 'gun', 0.245, 0.271, { send: 0.08 }),
   // The Gimlet (the owner's, 2026-11-15): punchy carbine report; through its can ~3.7 dB under bare, with less room.
   shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.164, { send: 0.2 }),
   shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.21, 0.204, { send: 0.08 }),

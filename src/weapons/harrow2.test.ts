@@ -335,10 +335,10 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(sdBarrel.rx).toBe(base.rx);
   });
   it("plays the owner's Harrow 2.0 shot, suppressed shot and five reload sounds, the can clearly under the bare shot", () => {
-    // Loudest-50 ms loudness of each file (src/audio/analyze.ts), as measured when they were levelled.
+    // Loudest-50 ms loudness of each file (src/audio/analyze.ts), as measured when they were levelled (the owner's beefier takes, 2026-12-03).
     const heard = (id: string, loud: number): number => lookup(id)!.volume * loud;
-    const bare = heard('harrow2_shot', 0.327);
-    const can = heard('harrow2_suppressed_shot', 0.373);
+    const bare = heard('harrow2_shot', 0.233);
+    const can = heard('harrow2_suppressed_shot', 0.271);
     // 2.6 dB under (4.6 until the owner asked for it 2 dB louder): still clearly quieter, as other guns' cans (2.4 to 3.9 dB).
     expect(20 * Math.log10(can / bare)).toBeCloseTo(-2.6, 1);
     expect(20 * Math.log10(can / bare)).toBeLessThan(-2.4);

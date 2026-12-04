@@ -74,7 +74,8 @@ reload: magazine release button, magazine out, magazine going in, magazine click
 pulled back, flicked up into the notch, magazine out, magazine in, handle slapped down; 2026-12-03, the owner's `harrow2Shot.mp3`,
 `harrow2SuppressedShot.mp3`, `harrow2OpenBolt.mp3`, `harrow2CockingNotchLockOpen.mp3`, `harrow2RemoveMag.mp3`, `harrow2InsertMag.mp3`,
 `harrow2HKSlap.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono, normalised and encoded to
-44.1 kHz MP3.
+44.1 kHz MP3. `harrow2_shot.mp3` and `harrow2_suppressed_shot.mp3` were replaced on 2026-12-03 by the owner's own `harrowBeefierShot.mp3` and
+`harrowBeefierSuppressed.mp3` (trimmed, mixed down to mono, normalised, faded out).
 `tacker_shot.mp3` and `tacker_suppressed_shot.mp3` (the Tacker's shot, bare and through its suppressor; 2026-12-03, the owner's
 `tackerShot.mp3` and `tackerSuppressed.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono,
 normalised and encoded to 44.1 kHz MP3.

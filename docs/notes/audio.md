@@ -374,6 +374,17 @@ mag out 0.047 (click on 0.08), mag in 0.529 (seat at 0.595). Other players hear 
 (`watch.ts`). `harrow_shot`, `harrow_mag_out`, `harrow_mag_in` and `harrow_rack_bolt` stay in the catalog; the Shear still reloads with the
 last three. Test: `src/weapons/harrow2.test.ts`.
 
+**Harrow 2.0's shots, replaced** (2026-12-03, the owner's `harrowBeefierShot.mp3` and `harrowBeefierSuppressed.mp3`, "slight changes to the
+harrow sound": 1.52 s and 1.02 s, 44.1 kHz stereo 320 kbit/s MP3, peaks -4.4 dBFS). Each averaged to mono, the lead-in cut to 1 ms before the
+first sound (52.9 and 50.4 ms of it), +3.3 dB to a -1.2 dBFS mono peak, a 0.2 s cosine fade at the end, 160 kbit/s mono in `sfx/guns/`
+(1.46 s and 0.97 s, -1.6 and -1.8 dBFS after encoding). The game's meter reads `harrow2_shot` at 0.233 (old file 0.327) and
+`harrow2_suppressed_shot` at 0.271 (old 0.373): the new takes are fuller and less spiky, so their loudest 50 ms is lower for the same peak.
+The catalog `loudness` is now each file's measurement with the ladder levels left at 0.33 and 0.245, so on the game's meter both play exactly
+where they did (the can still 2.6 dB under the bare shot, both far over the reload foley at 0.125). Because the body is fuller, the same
+level is louder on longer meters as played: bare -12.0 against -14.4 LUFS on the loudest 400 ms and -15.4 against -19.6 integrated,
+suppressed -15.6 against -17.9 and -19.6 against -21.9. The short barrel's concussive shot (same id at pitch 1.09, volume 1.15) changes with
+it. Not yet heard in game.
+
 **The Tacker's own shots** (2026-12-03, the owner's `tackerShot.mp3` and `tackerSuppressed.mp3`, 0.91 s 44.1 kHz stereo 320 kbit/s MP3;
 each averaged to mono, the lead-in cut to 1 ms before the first sound (51.9 and 50.8 ms of it), a 60 ms cosine fade at the end, peaks to
 -1.2 dBFS, 160 kbit/s mono in `sfx/guns/`, 0.863 s each). They replace the borrowed `smg_shot` at pitch 1.28 and `smg_suppressed_shot` at
