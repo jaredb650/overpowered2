@@ -818,6 +818,23 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   mattockDot: { id: 'mattockDot', weapon: 'mattock', name: 'Reflex sight', slot: 'sight', patch: { ads: DOT } },
   mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
+  // The AUGER's (docs/proposals/auger.md section 3). Skeleton rows: the brace, the fragment counts and the scab probe come with
+  // the rules that read them.
+  augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: { zoom: 0.69, time: 0.34 } } },
+  augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: {} },
+  augerTungsten: {
+    id: 'augerTungsten', weapon: 'auger', name: 'Tungsten core', slot: 'ammo',
+    patch: { penetration: 2.4, bodyCost: 0.4, bossDamage: 800, damage: 400, force: 200, tracer: 'sabot' },
+  },
+  augerScab: { id: 'augerScab', weapon: 'auger', name: 'Scab rounds', slot: 'ammo', patch: { penetration: 0, force: 380, gib: 0.25 } },
+  augerCrank: {
+    id: 'augerCrank', weapon: 'auger', name: 'Geared crank', slot: 'loader', patch: {},
+    adjust: d => ({
+      reloadTime: 2.0,
+      reloadFoley: [[0.18, 'harrow2_mag_out'], [0.66, 'harrow2_mag_in'], [0.8, 'fire_select'], [0.9, 'harrow2_bolt_slap']],
+      tacticalReload: { scale: 0.935, foley: d.tacticalReload!.foley },
+    }),
+  },
   // Bodkin mods: 4x optic, 36-round clear mag, 5-round burst or full-auto trigger pack, tungsten darts, 20mm OICW airburst launcher.
   bodkinAcog: { id: 'bodkinAcog', weapon: 'bodkin', name: '4x optic', slot: 'sight', patch: { ads: ACOG } },
   bodkinMag: { id: 'bodkinMag', weapon: 'bodkin', name: 'Extended magazine', slot: 'mag', patch: { magSize: 36 } },
@@ -1024,6 +1041,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'billhookDot', 'billhookTube', 'billhookSlug',
   'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill', 'mattockPound',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
+  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',

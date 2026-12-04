@@ -718,6 +718,24 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tacticalReload: { scale: 0.72, foley: [[0.08, 'awl_mag_out'], [0.65, 'awl_mag_in']] },
     recoil: 1, kick: 0.014, shake: 0.014, fovPunch: 1.1, impactScale: 1.3,
   },
+  // The 20 mm anti-tank rifle after the Awl (docs/proposals/auger.md): a heavy semi-automatic solid shot that passes two
+  // bodies or 1.2 m of concrete, takes off the part it strikes and throws the man whole. Bought in the shop; `base` only hands
+  // over to the Sabot when dry. No spread, ever: iron sights by default, the telescope is a mod.
+  auger: {
+    ...BASE, id: 'auger', name: 'AUGER', slot: 4, base: 'sabot', mode: 'semi',
+    magSize: 10, reserve: 30, maxReserve: 60, reloadTime: 2.6, drawTime: 0.4,
+    interval: 0.7, damage: 450, severMult: 8, force: 300, headshotMult: 2,
+    penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 650,
+    killStop: HEAVY_KILL_STOP, impactScale: 2.6,
+    muzzle: 'sabot', tracer: 'heavy', casing: 'cannon',
+    sounds: [{ id: 'awl50_shot', pitch: 0.8, pitchJitter: 0.02 }, { id: 'howitzer_shot', volume: 0.45, pitch: 1.25 }],
+    reloadFoley: [[0.14, 'harrow2_mag_out'], [0.52, 'harrow2_mag_in'], [0.66, 'fire_select'], [0.74, 'fire_select'],
+      [0.82, 'fire_select'], [0.9, 'harrow2_bolt_slap']],
+    tacticalReload: { scale: 0.72, foley: [[0.19, 'harrow2_mag_out'], [0.72, 'harrow2_mag_in']] },
+    drawSound: 'weapon_draw_heavy',
+    ads: { zoom: 0.36, time: 0.36 },
+    recoil: 1.5, kick: 0.055, shake: 0.07, fovPunch: 4.6,
+  },
   // The upgrade on key 4: a shoulder-fired 20 mm-class cannon fed by a clip of three shells from the top. Not owned with
   // the Sabot: a weapon cache brings it (CACHE_ORDER in progression), so it has no `base`. Reserve is in whole clips,
   // doubled after the owner's play (2026-11-15). Each shell shoves the player back along the shot: TUNING.autocannon.push.

@@ -75,6 +75,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   howitzer: { kind: 'projectile', sees: 'the 105 mm shell tearing through the air with supersonic vapor rings, rear venturi backblast, and a massive finisher detonation' },
   sabot: { kind: 'rounds', sees: 'the dart and its vapour wake, through walls and bodies with exit marks; Raufoss bursts and pellets when fitted' },
   awl: { kind: 'rounds', sees: 'the round and its wake, through cover' },
+  auger: { kind: 'rounds', sees: 'the fat amber tracer through up to two bodies or 1.2 m of cover, the side-blast flash, the heavy impact where it stops, and a cone of fragment tracers out of every body and wall it leaves; the cannon case; men beside its line stagger (the host\'s)' },
   autocannon: { kind: 'projectile', sees: 'the shell in flight with its rings; a flak shell bursts in the air with its ring, sparks and fragment tracers' },
   sword: { kind: 'melee', sees: 'the swing on their body and the slash at their blade; the energy blade glows and zaps' },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -296,6 +297,11 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockDot: { look: 'none', sees: SIGHT },
   mattockLight: { look: 'light', sees: LIGHT },
   mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
+  augerScope: { look: 'none', sees: SIGHT },
+  augerBipod: { look: 'rate', sees: 'the faster rate while they stand still' },
+  augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit' },
+  augerScab: { look: 'round', sees: 'the round stopping on cover and the wide fragment spray off the far face' },
+  augerCrank: { look: 'none', sees: 'a geared crank: the reload gesture is shorter' },
 };
 
 // ---------------------------------------------------------------------------------------------
