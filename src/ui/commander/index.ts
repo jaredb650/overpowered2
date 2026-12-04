@@ -23,6 +23,7 @@ import './commander.css';
 import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
 import { readingSeconds, Script, spoken, TYPE_RATE, type BoxSpeaker, type Page } from './pick';
 import { Portrait } from './portrait';
+import { TheatreDesk } from './theatre';
 import { Voice } from './voice';
 
 /** Seconds a line over the open channel stays up. */
@@ -126,6 +127,10 @@ export class CommanderHud {
   private mood: WhitcombeMood = 'assessing';
   private readonly rate: Label;
   private readonly rateChip: Flag;
+  /** Theatre Command's authorisations and between-round lines, waiting for a free box (theatre.ts). */
+  private readonly desk: TheatreDesk;
+  /** The stamp printed under an authorisation, never spoken. */
+  private readonly stamp: Label;
 
   constructor(private readonly ctx: Ctx, settings: Settings) {
     this.voice = new Voice(ctx, settings);
@@ -133,18 +138,22 @@ export class CommanderHud {
     const tag = span('cmd-tag');
     this.text = h('p', 'cmd-text');
     this.pips = div('cmd-pips');
+    const stamp = span('cmd-stamp');
     const key = h('b');
     this.box = div('cmd-box',
       this.face.el,
       div('cmd-body',
         div('cmd-head', name, tag),
         this.text,
+        stamp,
         div('cmd-foot', this.pips, span('cmd-skip', key, ' next')),
       ),
     );
     this.name = new Label(name);
     this.tag = new Label(tag);
     this.skipKey = new Label(key);
+    this.stamp = new Label(stamp);
+    this.desk = new TheatreDesk(ctx.events);
     const chipRow = div('cmd-chips');
     for (const [flag, label] of CHIPS) {
       const chip = div(`cmd-chip ${flag}`, label);
@@ -202,6 +211,7 @@ export class CommanderHud {
     this.person = false;
     this.overtime = false;
     this.mood = 'assessing';
+    this.desk.reset();
     for (const flag of this.chips.values()) flag.set(false);
     this.rateChip.set(false);
     const label = this.ctx.input.labelFor?.('interact');
@@ -274,6 +284,7 @@ export class CommanderHud {
     this.box.className = `cmd-box on ${page.speaker} ${page.tone}${this.bark ? ' bark' : ''}`;
     this.name.set(NAMES[page.speaker]);
     this.tag.set(TAGS[page.speaker]);
+    this.stamp.set(page.stamp ?? '');
     // Whitcombe's face follows the round's mood; he gets it from the wave plan, not from the page.
     if (page.speaker === 'theatre') this.box.classList.add(this.mood);
     this.face.set(page.speaker, page.tone, this.mood);
@@ -322,6 +333,11 @@ export class CommanderHud {
     if (this.firstIn > 0) {
       this.firstIn -= dt;
       if (this.firstIn <= 0) this.onBark(FIRST[Math.floor(Math.random() * FIRST.length)]!.id);
+    }
+    // Theatre Command's break pages wait for the box to be free, then go up as one read.
+    if (this.page < 0 && !this.radio && this.desk.waiting) {
+      const pages = this.desk.take();
+      if (pages) this.say(pages);
     }
     if (this.page < 0) return;
     if (this.radio) {

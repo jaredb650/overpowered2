@@ -43,13 +43,17 @@ describe('the handover', () => {
     expect(THEATRE).toEqual({ name: 'Gen. Whitcombe', tag: 'Theatre Command' });
   });
 
-  it('keeps every spoken line under 110 characters, unrecorded, and never names him in the lines', () => {
-    const all = [...handoverPages(), ...acceptedPages(), ...clockedOutPages(), ...diedPages()].flatMap(p => p.parts);
+  it('keeps every spoken line under 110 characters, Theatre\'s with its recording, the Council\'s as text, and never names him', () => {
+    const pages = [...handoverPages(), ...acceptedPages(), ...clockedOutPages(), ...diedPages()];
+    const all = pages.flatMap(p => p.parts);
     expect(all.length).toBe(12);
-    for (const part of all) {
-      expect(part.text.length, part.text).toBeLessThan(110);
-      expect(part.clip, part.id).toBeNull();
-      expect(part.text).not.toMatch(/Whitcombe/);
+    for (const p of pages) {
+      for (const part of p.parts) {
+        expect(part.text.length, part.text).toBeLessThan(110);
+        // The Council's Overtime lines wait for a Council recording session; Theatre's are recorded under their own ids.
+        expect(part.clip, part.id).toBe(p.speaker === 'theatre' ? part.id : null);
+        expect(part.text).not.toMatch(/Whitcombe/);
+      }
     }
     expect(new Set(all.map(p => p.id)).size).toBe(all.length);
   });
