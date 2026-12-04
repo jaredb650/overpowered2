@@ -13,7 +13,7 @@ describe('terminal registry', () => {
     expect(pagesFor(null).map(p => p.id)).toEqual(['teleport']);
   });
 
-  it('lists the built kiosk pages and leaves two kiosks pending', () => {
+  it('lists the built kiosk pages and leaves only Parkour pending', () => {
     expect(pagesFor('shop').map(p => p.id)).toEqual(['shop', 'teleport']);
     expect(pagesFor('air_support').map(p => p.id)).toEqual(['air_support', 'teleport']);
     expect(hasOwnPages('wave_control')).toBe(true);
@@ -24,10 +24,10 @@ describe('terminal registry', () => {
     expect(pagesFor('motor_pool').map(p => p.id)).toEqual(['vehicles', 'opposition', 'teleport']);
     expect(pagesFor('hangar').map(p => p.id)).toEqual(['vehicles', 'teleport']);
     expect(pagesFor('helipad').map(p => p.id)).toEqual(['vehicles', 'teleport']);
-    for (const id of ['bombing_range', 'parkour'] as const) {
-      expect(hasOwnPages(id)).toBe(false);
-      expect(pagesFor(id).map(p => p.id)).toEqual(['teleport']);
-    }
+    expect(pagesFor('bombing_range').map(p => p.id)).toEqual(['town', 'targets', 'defences', 'tally', 'teleport']);
+    const pending = PROVING_TERMINAL_LIST.filter(t => !hasOwnPages(t.id)).map(t => t.id);
+    expect(pending).toEqual(['parkour']);
+    expect(pagesFor('parkour').map(p => p.id)).toEqual(['teleport']);
   });
 
   it('adds a page with one object, in order, and takes it out again', () => {
@@ -45,6 +45,6 @@ describe('terminal registry', () => {
     expect(hasOwnPages('parkour')).toBe(false);
     expect(pagesFor('parkour').map(p => p.id)).toEqual(['teleport']);
     // Another kiosk never sees it.
-    expect(pagesFor('bombing_range').map(p => p.id)).toEqual(['teleport']);
+    expect(pagesFor('bombing_range').map(p => p.id)).toEqual(['town', 'targets', 'defences', 'tally', 'teleport']);
   });
 });
