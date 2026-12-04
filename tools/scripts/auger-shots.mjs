@@ -164,8 +164,10 @@ export default async function augerShots(page, helpers) {
     }, MODS);
     await shot('10-studio');
     if (process.env.AUGER_REF) {
-      await page.evaluate(() => window.__show('autocannon', []));
-      await shot('x-studio-autocannon');
+      for (const id of ['sabot', 'autocannon']) {
+        await page.evaluate(gun => window.__show(gun, []), id);
+        await shot(`x-studio-${id}`);
+      }
       await page.evaluate(mods => window.__show('auger', mods), MODS);
     }
     if (want('extra')) {
