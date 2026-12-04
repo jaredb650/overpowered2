@@ -32,6 +32,7 @@ import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { LinkedPairSystem, setActiveLinkedPairSystem } from './outpost/overtime/troops/linkedPair';
+import { Item9System, setActiveItem9System } from './outpost/overtime/troops/item9';
 import { resetAirRadio } from './outpost/chatter/airRadio';
 import { clearStandaloneOptics, updateOpticGlows } from './outpost/overtime/troops/optic';
 import { Spawner } from './spawner';
@@ -211,6 +212,8 @@ export class EnemyManager implements EnemySystem {
   readonly outpost: Outpost | null;
   /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
   readonly linkedPairs: LinkedPairSystem;
+  /** Overtime Item 9 cyborg controller (runs in Overtime and on the Test Range). */
+  readonly item9: Item9System;
   /** Their machines. Null with no outpost, mission or range, for the same reason. */
   readonly vehicles: VehicleSystem | null;
 
@@ -289,6 +292,8 @@ export class EnemyManager implements EnemySystem {
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
     this.linkedPairs = new LinkedPairSystem(ctx, this);
     setActiveLinkedPairSystem(this.linkedPairs);
+    this.item9 = new Item9System(ctx, this);
+    setActiveItem9System(this.item9);
     this.vehicles = vehiclesActive(this.outpost !== null) ? new VehicleSystem(this.w) : null;
     for (let i = 0; i < MAX_STRIKES; i++) {
       this.strikes.push({ at: 0, position: new THREE.Vector3(), radius: 0, damage: 0, source: '', live: false });
@@ -341,6 +346,7 @@ export class EnemyManager implements EnemySystem {
     this.spawner.reset();
     this.outpost?.reset();
     this.linkedPairs.reset();
+    this.item9.reset();
     resetAirRadio();
     this.vehicles?.reset();
     this.alwaysOn.reset();
@@ -581,6 +587,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.update(dt);
     updateOpticGlows(this.ctx);
     this.linkedPairs.update(dt);
+    this.item9.update(dt);
     // Ahead of the men, so a gunner stands on this frame's truck and not last frame's.
     this.vehicles?.update(dt);
     this.thinks = 0;

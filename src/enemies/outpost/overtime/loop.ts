@@ -43,6 +43,7 @@ import { resetAirLiaisons } from './troops/airLiaison';
 import './troops/flameTrooper';
 import './troops/linkedPair';
 import './troops/moraleOfficer';
+import './troops/item9';
 
 /** Seconds between men through a gate, and between squads going out (Dread stretches the second, as in rounds 1 to 10). */
 const MAN_GAP = 0.55;

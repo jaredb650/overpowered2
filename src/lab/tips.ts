@@ -33,6 +33,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Linked Pair': 'Spawns two matching troopers linked on one nerve circuit at the crosshair: hit one to stagger both, kill both within 3 s for Clean Disconnect.',
   'Spawn Weapons Team': 'Places an Overtime two-man Weapons Team at the crosshair: Gunner carrying a heavy .50 barrel/receiver across his shoulders and Loader with folded steel tripod, shield plate, and ammo boxes.',
   'Air Liaison': 'Overtime observer (round 12+): carries a radio pack, 2 m whip aerial with red pennant, and laser designator; kill him to make incoming strikes scatter wide and cancel every third.',
+  'Item 9': 'Spawns Item 9, the Overtime cyborg: five independent parts with body-mounted status lights, frontal pulse shield, arm cannon, 12 m leap, and armoured back core.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',
