@@ -714,12 +714,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockSawn: {
     id: 'mattockSawn', weapon: 'mattock', name: 'Sawn-off barrel', slot: 'barrel',
     patch: { falloff: { from: 8, to: 22, floor: 0.3 }, drawTime: 0.24, muzzle: 'mattockSawn' },
-    adjust: d => ({ spread: d.spread > 0 ? 0.085 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
+    adjust: d => ({ spread: d.spread > 0 ? 0.2 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
   },
   mattockLong: {
     id: 'mattockLong', weapon: 'mattock', name: 'Long barrel with choke', slot: 'barrel',
     patch: { falloff: { from: 22, to: 45, floor: 0.4 }, muzzle: 'mattockLong' },
-    adjust: d => ({ spread: d.spread > 0 ? 0.04 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
+    adjust: d => ({ spread: d.spread > 0 ? 0.1 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
   },
   mattockTube: { id: 'mattockTube', weapon: 'mattock', name: 'Extended tube', slot: 'mag', patch: { magSize: 6 } },
   // A ported brake: the gas goes out of the flanks, so half the kick and shake, and the flash leaves sideways out of the ports.
@@ -835,9 +835,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
   rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
-  // The Mattock's 13 pellets would make 46 darts by the shared rule: it keeps 28 darts, each 13 (364 a blast, 0.875 of its
-  // buckshot's 416, the rule's share).
-  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 28, damage: 13 } },
+  // The Mattock's 40 pellets would make 140 darts by the shared rule: it keeps 44 darts, each 27 (1,188 a blast, 0.87 of its
+  // buckshot's 1,360, the rule's share), under the same cap on one body (mattock.ts PULL_CAP).
+  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 44, damage: 27 } },
   thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.

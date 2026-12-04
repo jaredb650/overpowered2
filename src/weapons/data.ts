@@ -561,19 +561,24 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: 0.95, kick: 0.013, shake: 0.019, fovPunch: 1.4,
     ads: { zoom: 0.34, time: 0.2 },
   },
-  // The giga pump shotgun (KS-23 inspired), after the Billhook on key 2: four fat 23 mm shells, a slow heavy pump, one blast that
-  // does what two pump shots do, and bodies thrown and spun up close, falling off to a pump's push at range (`fling`,
-  // weapons/mattock.ts). Firing never shoves the player: it bleeds their momentum instead (`bleed`). docs/proposals/mattock.md.
+  // The giga pump shotgun (KS-23 inspired), after the Billhook on key 2: four fat 23 mm shells, a slow heavy pump, the
+  // crowd-clearer (a wall of shot that takes a third of a packed horde at once), and bodies thrown and spun up close, falling off
+  // to a pump's push at range (`fling`, weapons/mattock.ts). Firing never shoves the player: it bleeds their momentum instead
+  // (`bleed`). docs/proposals/mattock.md.
   mattock: {
     ...BASE, id: 'mattock', name: 'MATTOCK', slot: 2, base: 'shotgun', mode: 'semi',
     magSize: 4, reserve: 20, maxReserve: 40, reloadTime: 2.65, drawTime: 0.34,
-    // A wall of buckshot (owner, 2026-12-02): 13 pellets of 32, 416 a blast, in the same 0.06 cone; 42 a pellet of push (+40%).
-    interval: 0.95, damage: 32, pellets: 13, spread: 0.06, severMult: 3, force: 42,
+    // The crowd-clearer (owner, 2026-12-03: every shotgun already kills a man, so this one kills a crowd): 40 pellets of 34 in a
+    // 0.14 cone (the pump's 6 in 0.05, the Deuce's 8 in 0.075), 2.8 m across at 10 m, so a packed horde takes two or three a man
+    // and one blast drops 7 to 9 of 28 husks where 13 x 32 in 0.06 dropped 3 or 4. One body takes at most 520 of a pull
+    // (mattock.ts PULL_CAP): point blank on one man or a boss it is the slug's blow, not 1,360. Push stays 42 a pellet: a body
+    // is launched by the one pellet that kills him (16 halved the point-blank throw), and gore/rag.ts caps the throw's speed.
+    interval: 0.95, damage: 34, pellets: 40, spread: 0.14, severMult: 3, force: 42,
     falloff: { from: 14, to: 34, floor: 0.4 },
     fling: true, bleed: true,
     // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
-    // Impact 1.0 a pellet: 13 of them are a dense wall of hits that still leaves the man readable (1.4 hid him half a second).
-    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 1,
+    // Impact 0.7 a pellet: 40 of them are a wall of hits across a crowd, and the bodies still read through the puffs.
+    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 0.7,
     sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
     // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
     // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.

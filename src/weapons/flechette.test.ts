@@ -36,13 +36,13 @@ describe('flechettes (AMMO.flechette)', () => {
     expect(FLECHETTE_GUNS).toEqual(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']);
     // The Judge fires one slug, not shells of pellets.
     expect(WEAPONS.judge.pellets).toBe(1);
-    const counts = { shotgun: 21, thresher: 14, deuce: 28, billhook: 21, mattock: 28 };
+    const counts = { shotgun: 21, thresher: 14, deuce: 28, billhook: 21, mattock: 44 };
     for (const gun of FLECHETTE_GUNS) {
       const row = WEAPONS[gun];
       const def = moddedDef(gun, new Set([flechetteOf(gun)]));
       expect(def.pellets, gun).toBe(counts[gun]);
-      // The Mattock's 13-pellet wall would make 46 darts by the rule: it keeps 28, each worth the rule's share of its blast.
-      if (gun === 'mattock') expect(def.pellets * def.damage).toBeCloseTo(row.pellets * row.damage * AMMO.flechette.pellets * AMMO.flechette.flesh, 0);
+      // The Mattock's 40-pellet wall would make 140 darts by the rule: it keeps 44, each worth the rule's share of its blast.
+      if (gun === 'mattock') expect(def.pellets * def.damage / (row.pellets * row.damage)).toBeCloseTo(AMMO.flechette.pellets * AMMO.flechette.flesh, 2);
       else {
         expect(def.pellets / row.pellets, gun).toBeGreaterThanOrEqual(3);
         expect(def.damage, gun).toBeCloseTo(row.damage * AMMO.flechette.flesh, 6);
@@ -76,8 +76,11 @@ describe('flechettes (AMMO.flechette)', () => {
       // A man with four plates, each of a Brute's chest on a 300 hp body.
       const armouredBall = blast(row.pellets, row.damage, 4, 45);
       const armouredDarts = blast(def.pellets, def.damage, 4, 45, 'flechette');
-      expect(armouredBall / ball, gun).toBeLessThan(0.5);
       expect(armouredDarts / darts, gun).toBeGreaterThan(0.85);
+      // The Mattock's wall is 40 pellets: its buckshot wrecks four plates with eight of them and the rest go through, so on
+      // this gun the darts buy their bleed, not the plates (2026-12-03, the crowd-clearer).
+      if (gun === 'mattock') continue;
+      expect(armouredBall / ball, gun).toBeLessThan(0.5);
       expect(armouredDarts, gun).toBeGreaterThan(armouredBall * 2);
     }
     // One dart on a plate: most of it through, and the plate worn by all of it.

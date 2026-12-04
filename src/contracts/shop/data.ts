@@ -220,7 +220,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   mattock: {
     price: 2000, wave: 8,
-    lore: 'Built from anti-aircraft barrels the Council declined to accept, on the grounds that they were too large. Four shells, each the size of a disciplinary hearing. The pump is not a pause for reflection. It is a pause for recovery.',
+    lore: 'Built from anti-aircraft barrels the Council declined to accept, on the grounds that they were too large. Each shell is forty pellets wide and addresses a crowd the way a memo addresses a department: all at once, and nobody is spared on account of standing at the back. The pump is a pause for recovery.',
   },
   autoclave: {
     price: 3400, wave: 14,
@@ -946,7 +946,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   mattockFlechette: {
     price: 900, wave: 9,
-    lore: 'Twenty-eight steel darts to a Mattock shell. They go through plates, they go through the man, and they stay in whatever is behind him as a record of the visit.',
+    lore: 'Forty-four steel darts to a Mattock shell. They go through plates, they go through the man, and they stay in whatever is behind him as a record of the visit.',
   },
   mattockSawn: {
     price: 500, wave: 8,

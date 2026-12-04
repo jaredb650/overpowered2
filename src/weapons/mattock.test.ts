@@ -18,7 +18,7 @@ import { WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import {
   BLEED, EMPTY_RACK, FLASH, FLING, PUMP, RELOAD, RUBBER, SOUND_PEAK, bleedBonus, emptyRackCues, flingAt, flingForce, flingTorque,
-  groundCapAt, isBlunt, pumpCues, rumbleAt, spinNeeds, RUMBLE,
+  PULL_CAP, groundCapAt, isBlunt, pelletShare, pumpCues, rumbleAt, spinNeeds, RUMBLE,
 } from './mattock';
 import { MattockFire } from './mattockFire';
 import { MATTOCK_BRAKE, MATTOCK_GREASE, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef } from './mods';
@@ -29,14 +29,17 @@ const fit = (...mods: ModId[]) => moddedDef('mattock', new Set(mods));
 const MATTOCK_MODS = MOD_ORDER.filter(id => MODS[id].weapon === 'mattock');
 
 describe('the Mattock row', () => {
-  it('is the giga pump: four fat shells of 13 x 32 (a wall of buckshot), its own 0.06 cone, a 0.95 s pump, shell by shell', () => {
+  // The crowd-clearer (owner, 2026-12-03): was 13 x 32 in a 0.06 cone, which killed one man as every shotgun does and a packed
+  // horde three or four at a time. Now 40 x 34 in 0.14 (7 to 9 of 28 husks a blast, tools/scripts/mattock-crowd.mjs).
+  it('is the giga pump: four fat shells of 40 x 34 (a wall of shot for crowds), its own 0.14 cone, a 0.95 s pump, shell by shell', () => {
     expect(row.slot).toBe(2);
     expect(row.base).toBe('shotgun');
     expect(row.magSize).toBe(4);
-    expect(row.pellets).toBe(13);
-    expect(row.damage).toBe(32);
-    expect(row.pellets * row.damage).toBe(416);
-    expect(row.spread).toBe(0.06);
+    expect(row.pellets).toBe(40);
+    expect(row.damage).toBe(34);
+    expect(row.pellets * row.damage).toBe(1360);
+    expect(row.spread).toBe(0.14);
+    expect(row.force).toBe(42);
     expect(row.interval).toBe(0.95);
     expect(row.fling).toBe(true);
     expect(row.bleed).toBe(true);
@@ -46,6 +49,58 @@ describe('the Mattock row', () => {
     expect(WEAPONS.thresher.spread).toBe(0.056);
     expect(WEAPONS.deuce.spread).toBe(0.075);
     expect(WEAPONS.billhook.spread).toBe(0.05);
+  });
+
+  it('is the crowd-clearer: far more pellets than any other shotgun, in a far wider cone, a crowd across at 10 m', () => {
+    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook'] as const) {
+      const other = WEAPONS[id];
+      expect(row.pellets, id).toBeGreaterThanOrEqual(other.pellets * (other.altBoth ? other.magSize : 1) * 2.5);
+      expect(row.spread, id).toBeGreaterThan(other.spread * 1.8);
+    }
+    // Two husks need two pellets each: each pellet does more than half a Crucible husk's 50.
+    expect(row.damage * 2).toBeGreaterThanOrEqual(50);
+    // The cone (a half-angle) is over 2.5 m across at 10 m: three or four men shoulder to shoulder.
+    expect(2 * Math.tan(row.spread) * 10).toBeGreaterThan(2.5);
+  });
+
+  it('puts no more than the slug\'s blow into one body a pull, and all of it into a crowd\'s', () => {
+    expect(PULL_CAP).toBe(520);
+    expect(PULL_CAP).toBe(fit('mattockSlug').damage);
+    expect(pelletShare(4, row.damage)).toBe(1);
+    expect(pelletShare(15, row.damage)).toBe(1);
+    expect(pelletShare(40, row.damage) * 40 * row.damage).toBeCloseTo(PULL_CAP, 6);
+    // In a pull: one man who takes every pellet takes 520 in all; a crowd's men take 34 a pellet.
+    const one = body(1);
+    const all = world(Array(40).fill({ enemy: one, distance: 2 }));
+    expect(damages(all, 40, 34).reduce((a, b) => a + b, 0)).toBeCloseTo(PULL_CAP, 6);
+    const men = Array.from({ length: 10 }, (_, i) => body(10 + i));
+    const crowd = world(Array.from({ length: 40 }, (_, i) => ({ enemy: men[i % 10]!, distance: 6 })));
+    expect(damages(crowd, 40, 34).every(d => d === 34)).toBe(true);
+    // A perk's multiplier still multiplies: twice the damage, twice the cap.
+    expect(damages(world(Array(40).fill({ enemy: one, distance: 2 })), 40, 68).reduce((a, b) => a + b, 0)).toBeCloseTo(PULL_CAP * 2, 6);
+    // A pellet planned into no body keeps its whole damage.
+    expect(damages(world([null]), 40, 34)[0]).toBe(34);
+  });
+
+  it('sends at most 12 pellets of a pull into bodies it has already killed (the old 13 could); the rest pass their corpses by', () => {
+    const one = body(1) as { alive: boolean };
+    const fire = world(Array(40).fill({ enemy: one, distance: 2 }));
+    fire.plan(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), row.spread, Math.random, 40);
+    const shot = { damage: 34, source: 'mattock', team: 'player' } as ShotSpec;
+    const skipped: boolean[] = [];
+    for (let i = 0; i < 40; i++) {
+      // He dies to the third pellet.
+      if (i === 3) one.alive = false;
+      fire.aim(i, shot, row, false);
+      skipped.push(shot.skipCorpses === true);
+    }
+    expect(skipped.slice(0, 3 + 12).some(Boolean)).toBe(false);
+    expect(skipped.slice(3 + 12).every(Boolean)).toBe(true);
+    // The next pull starts over.
+    one.alive = false;
+    fire.plan(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), row.spread, Math.random, 40);
+    fire.aim(0, shot, row, false);
+    expect(shot.skipCorpses).toBeUndefined();
   });
 
   it('is last on key 2, after the Billhook', () => {
@@ -149,6 +204,18 @@ function world(hits: readonly ({ enemy: EnemyInstance; distance: number } | null
 }
 const body = (uid: number) => ({ uid, alive: true }) as unknown as EnemyInstance;
 
+/** What each pellet of a pull of `pellets` does, the shot starting at `damage` a pellet. */
+function damages(fire: MattockFire, pellets: number, damage: number): number[] {
+  fire.plan(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), row.spread, Math.random, pellets);
+  const shot = { damage, source: 'mattock', team: 'player' } as ShotSpec;
+  const out: number[] = [];
+  for (let i = 0; i < pellets; i++) {
+    fire.aim(i, shot, row, false);
+    out.push(shot.damage);
+  }
+  return out;
+}
+
 function torques(fire: MattockFire, pellets: number, def = row): (number | undefined)[] {
   const eye = new THREE.Vector3();
   const fwd = new THREE.Vector3(0, 0, -1);
@@ -165,28 +232,35 @@ function torques(fire: MattockFire, pellets: number, def = row): (number | undef
 describe('the fling, a pull at a time', () => {
   it('spins a body once a pull, however many pellets it takes', () => {
     const a = body(1);
-    const t = torques(world(Array(13).fill({ enemy: a, distance: 2 })), 13);
+    const t = torques(world(Array(40).fill({ enemy: a, distance: 2 })), 40);
     expect(t.filter(x => x !== undefined)).toHaveLength(1);
     expect(t[0]).toBeCloseTo(3.8, 6);
   });
 
-  it('never throws a man a few stray pellets reached, near or far: the threshold scales with the pellets', () => {
-    expect(spinNeeds(13)).toBe(5);
-    expect(spinNeeds(28)).toBe(10);
+  // The wall (owner, 2026-12-03): a crowd's men take three to six pellets each, and each of them is thrown; it was a third of
+  // the pull (5 of 13), which no man in a crowd reaches with 40 pellets in the wide cone.
+  it('never throws a man a stray pellet or two reached, near or far, but throws every man of a crowd the wall hits', () => {
+    expect(spinNeeds(40)).toBe(4);
+    expect(spinNeeds(44)).toBe(5);
+    expect(spinNeeds(13)).toBe(3);
     expect(spinNeeds(8)).toBe(3);
     expect(spinNeeds(1)).toBe(1);
     const a = body(1);
-    const far = torques(world([{ enemy: a, distance: 25 }, ...Array(12).fill(null)]), 13);
+    const far = torques(world([...Array(10).fill({ enemy: a, distance: 25 }), ...Array(30).fill(null)]), 40);
     expect(far.every(x => x === undefined)).toBe(true);
-    const four = torques(world([...Array(4).fill({ enemy: a, distance: 4 }), ...Array(9).fill(null)]), 13);
-    expect(four.every(x => x === undefined)).toBe(true);
-    const five = torques(world([...Array(5).fill({ enemy: a, distance: 4 }), ...Array(8).fill(null)]), 13);
-    expect(five.filter(x => x !== undefined)).toHaveLength(1);
+    const three = torques(world([...Array(3).fill({ enemy: a, distance: 4 }), ...Array(37).fill(null)]), 40);
+    expect(three.every(x => x === undefined)).toBe(true);
+    const four = torques(world([...Array(4).fill({ enemy: a, distance: 4 }), ...Array(36).fill(null)]), 40);
+    expect(four.filter(x => x !== undefined)).toHaveLength(1);
+    // Ten men of a crowd at 6 m, four pellets each: all ten thrown.
+    const men = Array.from({ length: 10 }, (_, i) => body(10 + i));
+    const crowd = torques(world(Array.from({ length: 40 }, (_, i) => ({ enemy: men[i % 10]!, distance: 6 }))), 40);
+    expect(crowd.filter(x => x !== undefined)).toHaveLength(10);
   });
 
   it('spins two bodies once each when the pattern splits between them', () => {
     const a = body(1), b = body(2);
-    const t = torques(world([...Array(7).fill({ enemy: a, distance: 3 }), ...Array(6).fill({ enemy: b, distance: 5 })]), 13);
+    const t = torques(world([...Array(21).fill({ enemy: a, distance: 3 }), ...Array(19).fill({ enemy: b, distance: 5 })]), 40);
     expect(t.filter(x => x !== undefined)).toHaveLength(2);
   });
 
@@ -360,19 +434,22 @@ describe('the Mattock\'s mods', () => {
     expect(fit('mattockDragon').load).toBe('dragon');
     const f = fit('mattockFlechette');
     expect(f.load).toBe('flechette');
-    expect(f.pellets).toBe(28);
-    expect(f.damage).toBe(13);
+    expect(f.pellets).toBe(44);
+    expect(f.damage).toBe(27);
     expect(f.spread).toBe(row.spread);
   });
 
+  // Both barrels moved with the wall (2026-12-03): the sawn-off was 0.085 and the choke 0.04 about the old 0.06.
   it('sawn-off: wider, shorter reach, faster out and up; long barrel: tighter, further, a touch slower up', () => {
     const s = fit('mattockSawn');
-    expect(s.spread).toBe(0.085);
+    expect(s.spread).toBe(0.2);
+    expect(s.spread).toBeGreaterThan(row.spread);
     expect(s.falloff).toEqual({ from: 8, to: 22, floor: 0.3 });
     expect(s.drawTime).toBe(0.24);
     expect(s.ads!.time).toBeCloseTo(0.2, 6);
     const l = fit('mattockLong');
-    expect(l.spread).toBe(0.04);
+    expect(l.spread).toBe(0.1);
+    expect(l.spread).toBeLessThan(row.spread);
     expect(l.falloff).toEqual({ from: 22, to: 45, floor: 0.4 });
     expect(l.ads!.time).toBeCloseTo(0.31, 6);
   });

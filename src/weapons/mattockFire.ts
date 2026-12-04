@@ -6,7 +6,9 @@
  * - `plan`: draws the pull's pellet directions in the order the co-op seed gives them, and traces each one first, so every
  *   pellet knows how far its body stands and how many of the pull's pellets that body takes.
  * - `aim`: sets one pellet's push and spin from that: push by distance on every pellet, spin once a body, only on a body
- *   enough pellets reach, falling to nothing at range.
+ *   enough pellets reach, falling to nothing at range; and its damage, cut so the pull puts no more than `PULL_CAP` into one
+ *   body (the wall's forty pellets clear a crowd, never 1,360 into one man); past `FRESH_CORPSE_PELLETS` into bodies the
+ *   pull has already killed, it passes their corpses by.
  * - `after`: what a rubber round or a flash shell does once its ray has landed.
  */
 import * as THREE from 'three';
@@ -16,10 +18,19 @@ import { lerp, randomInCone } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
-import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, rumbleAt, spinNeeds } from './mattock';
+import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, pelletShare, rumbleAt, spinNeeds } from './mattock';
 
-/** Pellets a pull is planned for: the flechette load's 28 with a perk's extra on top. Past it, pellets push as at range. */
+/**
+ * Pellets a pull is planned for: the flechette load's 44 with a perk's extra on top. Past it, pellets push as at range and
+ * take no share of `PULL_CAP`.
+ */
 const MAX = 64;
+/**
+ * The wall's budget: at most this many of a pull's pellets mark a body the same pull has just killed (Combat `hitCorpses`, a
+ * quarter of a crowd blast's cost: blood soak, wounds, pushes). The rest go on through him to whoever is behind. 12 is the
+ * most the old 13 pellets could put into a fresh corpse, so a man shot point blank is shredded and thrown as he was.
+ */
+const FRESH_CORPSE_PELLETS = 12;
 /** A point-blank kill bursts the body this often, a pellet (the Hyper Mag's `gib`). */
 const POINT_BLANK_GIB = 0.08;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -52,6 +63,10 @@ export class MattockFire {
   private readonly counts: number[] = [];
   private readonly spun: boolean[] = [];
   private planned = 0;
+  /** The pull's damage a pellet before the cap, read off the shot at its first pellet. */
+  private damage = 0;
+  /** Pellets of this pull sent into a body it has already killed (`FRESH_CORPSE_PELLETS`). */
+  private intoDead = 0;
   private readonly flat = new THREE.Vector3();
   private readonly found: EnemyInstance[] = [];
 
@@ -184,6 +199,7 @@ export class MattockFire {
       }
     }
     this.planned = n;
+    this.intoDead = 0;
     return n;
   }
 
@@ -191,8 +207,11 @@ export class MattockFire {
     return this.dirs[i]!;
   }
 
-  /** Pellet `i`'s push and spin, and its chance to burst a body it kills up close. */
+  /** Pellet `i`'s push, spin and damage, and its chance to burst a body it kills up close. */
   aim(i: number, shot: ShotSpec, def: WeaponDef, gib: boolean): void {
+    if (i === 0) this.damage = shot.damage;
+    shot.damage = this.damage;
+    shot.skipCorpses = undefined;
     if (i >= this.planned) {
       shot.force = def.force * this.bonusPush;
       shot.ragdollTorque = undefined;
@@ -203,10 +222,15 @@ export class MattockFire {
     shot.ragdollTorque = undefined;
     shot.gib = gib || (d < TUNING.shotgun.pointBlank && Math.random() < POINT_BLANK_GIB);
     const target = this.targets[i];
-    // A rubber round knocks a man flat itself (`after`); it never spins him.
-    if (!target || def.load === 'rubber' || def.load === 'flash') return;
+    if (!target) return;
+    // Killed by an earlier pellet of this pull: past the budget, this one passes his corpse by.
+    if (!target.alive && this.intoDead++ >= FRESH_CORPSE_PELLETS) shot.skipCorpses = true;
     const k = this.bodies.indexOf(target);
-    if (k < 0 || this.spun[k]) return;
+    if (k < 0) return;
+    // The cap goes by the row's own damage, so a perk's multiplier still multiplies what is left.
+    shot.damage = this.damage * pelletShare(this.counts[k]!, def.damage);
+    // A rubber round knocks a man flat itself (`after`); it never spins him.
+    if (def.load === 'rubber' || def.load === 'flash' || this.spun[k]) return;
     if (this.counts[k]! < spinNeeds(def.pellets)) return;
     const torque = flingTorque(d, this.bonusTorque);
     if (torque <= 0) return;

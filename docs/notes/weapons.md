@@ -1285,13 +1285,16 @@ Tests: `src/weapons/lance.test.ts`, `src/weapons/lanceMods.test.ts`.
 KS-23 inspired, id `mattock`, key 2 after the Billhook (`base: 'shotgun'`). The full record, with every number, measurement and
 the owner's decisions, is `docs/proposals/mattock.md`. In short:
 
-- **Row** (`WEAPONS.mattock`): 4 shells (20 reserve, 40 max), 13 pellets x 32 (416; round 4, was 8 x 42) in its own 0.06 cone (no other shotgun's spread was
-  touched), 0.95 s pump, falloff full to 14 m and 40% by 34 m, shell-by-shell reload (0.25 + 0.45 a shell + 0.2, or 0.6 to rack
+- **Row** (`WEAPONS.mattock`): 4 shells (20 reserve, 40 max), **the crowd-clearer** (2026-12-03): 40 pellets x 34 in its own 0.14
+  cone (was 13 x 32 in 0.06; no other shotgun's spread was touched), at most 520 of a pull on any one body (`PULL_CAP`), impact
+  0.7 a pellet. A blast drops 8 to 9 of a packed 28-husk crowd (the old 13 pellets 4, the pump 1.5); `docs/proposals/mattock.md`
+  section 8 has the measurements and the cost. 0.95 s pump, falloff full to 14 m and 40% by 34 m, shell-by-shell reload (0.25 + 0.45 a shell + 0.2, or 0.6 to rack
   from empty: 2.65 s empty to full), draw 0.34 s, aim zoom 0.32 in 0.28 s, sever 3.0, kick 0.064, shake 0.095, FOV punch 5.6 plus a 13 Hz rumble (`RUMBLE`),
   recoil 1.8, brass `cannon` casing, its own `mattock` muzzle flash. 2000 credits, catalogue wave 8 (Endless Humans 4).
 - **Distance fling** (`fling: true`; `src/weapons/mattock.ts` `FLING`, `src/weapons/mattockFire.ts`): every pellet traced first;
   push `42 x lerp(1, 15, f)`, `f` 1 to 3 m falling smoothly to 0 at 22 m; a spin of 3.8 x f (past the Hyper Mag's 2.4) once a body a pull, on a
-  body 35% of the pull's pellets reach (`spinNeeds`: 5 of 13), never under f 0.15. The shared point-blank probe keeps tripling sever under 6 m. Point-blank waist tear 20%
+  body 10% of the pull's pellets reach (`spinNeeds`: 4 of 40, so each man of a crowd is thrown), never under f 0.15. At most 12
+  pellets of a pull go into bodies it has just killed (`FRESH_CORPSE_PELLETS`); the rest pass on to the men behind. The shared point-blank probe keeps tripling sever under 6 m. Point-blank waist tear 20%
   (`BLAST.pointBlankWaistBy`), point-blank burst-body 8% a killing pellet.
 - **Momentum bleed** (`bleed: true`, `BLEED`): never a shove. Ground: forward speed over 45% of a run is taken, held under a cap
   easing back over 0.35 s (dash, slide, wall run, mantle, vault, slam untouched). Air: 30% of the speed along the aim. What was
@@ -1308,10 +1311,14 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   loudest moment lands on the forend's stop or the shell's seat (`pumpCues`, `emptyRackCues`, `shellReload.shellLead`, a new
   field: seconds a shell's sound starts before the shell seats).
 
-Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is in `docs/proposals/mattock.md` section 7.
+Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is in `docs/proposals/mattock.md` section 7; the
+crowd-clearer (40 pellets, the cap, the corpse budget, the flechette and barrel numbers) in section 8.
 
 Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.mjs` (each shotgun through the real mixer), `tools/scripts/mattock-live.mjs` (throws, bleed, rubber, flash on the range),
-`tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots).
+`tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots),
+`tools/scripts/mattock-crowd.mjs` (kills and cost of one blast into a packed crowd, any gun), `mattock-crowd-profile.mjs` (its CPU
+profile under `fireRay`), `mattock-crowd-trigger.mjs` (sheet trigger: the crowd from the eyes or from above),
+`mattock-solo-throw.mjs` (one man's throw, metres and peak speed).
 
 ## The Tacker: full-auto machine pistol (2026-12-03)
 
