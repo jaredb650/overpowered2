@@ -570,7 +570,11 @@ copy out of the air (`Projectiles.detonate`) sends `projhit` and the host blows 
 `boom`. A guest who sends a copy of an enemy grenade **back** (thrown, kicked, batted: `Projectiles.convertToPlayerGrenade`) sends
 `projret { id, how }`: the host lets its real one go without a blast (`Combat.returnProjectile`, its copies go with `projx`) and
 fires `grenade:returned` with the guest's `how`; the guest's own grenade flies on and goes off on the guest (2026-12-04: it used
-to send `projhit`, so the host blew the real grenade up at the guest's feet, and a returned flash blinded the guest there). A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
+to send `projhit`, so the host blew the real grenade up at the guest's feet, and a returned flash blinded the guest there). A
+flashbang's `proj` carries `fl: 1`, so a guest's copy is a flashbang too (`source` 'flashbang', where every copy was 'coop'): its HUD
+warning reads FLASHBANG, and sent back it becomes a returned flash, where it used to become a frag. Proof:
+`tools/scripts/coop-flash-eyes.mjs` (coop-all `flash-eyes`: 8 checks, the guest's eyes with and without Glare Shutters, a guest's
+throw-back). A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
 Commander's smoke) goes out alone as `proj`, 60 a second at most.
 
 **Dangers that test every player** (host: `CoopWorld.hostPlayers()`, the host's own first, then a stand-in per guest whose

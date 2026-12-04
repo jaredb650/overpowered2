@@ -84,7 +84,7 @@ function context() {
   const telegraphs = { zone: vi.fn(), glint: vi.fn(), acquireLaser: vi.fn(() => 3), aimLaser: vi.fn(), releaseLaser: vi.fn(), setLaserStrength: vi.fn() };
   const director = { release: vi.fn(), acquire: vi.fn(() => true), offscreenWindup: 1, clearLine: vi.fn(() => true) };
   const combat = { fireRay: vi.fn(), explode: vi.fn(), spawnProjectile: vi.fn(), enemyMuzzle: vi.fn(), spawnCopy: vi.fn((_spec: ProjectileSpec, _id: number) => {}),
-    dropProjectileCopy: vi.fn(), detonateProjectile: vi.fn() };
+    dropProjectileCopy: vi.fn(), detonateProjectile: vi.fn(), returnProjectile: vi.fn() };
   const ctx = { events, player, weapons: { current: 'smg', owned: [], ammo: () => ({ mag: 0, reserve: 0 }) }, waves: { wave: 1 }, physics: { raycast: vi.fn(() => null), radialImpulse: vi.fn() },
     world: { playerSpawns: [{ position: new THREE.Vector3(4, 0, 4), yaw: 0 }] }, hud: { feed: vi.fn(), follow: vi.fn(() => () => {}), callout: vi.fn(), banner: vi.fn() },
     time: { dt: 0.016, realDt: 0.016, frame: 0, elapsed: 0 }, progression: { kills: 0, score: 0, headshots: 0, resume: vi.fn(), isActive: vi.fn(() => false) },
@@ -329,6 +329,23 @@ describe('enemy projectiles and flashes outside an attack', () => {
     expect(game.host.combat.detonateProjectile).toHaveBeenCalledWith(id);
     // A guest never sends these itself.
     expect(game.gw.projectile(rocket)).toBe(0);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it('flies a flashbang\'s copy as a flashbang, and a guest sending it back asks the host to let the real one go (projret)', () => {
+    const game = pair();
+    const flash: ProjectileSpec = { origin: new THREE.Vector3(1, 2, 3), velocity: new THREE.Vector3(0, 0, 10), kind: 'grenade', team: 'enemy', damage: 0, source: 'flashbang',
+      fuse: 1.4, explosion: { radius: 0.5, damage: 0, kind: 'grenade' } };
+    // The copy's spec is reused, so it is read as each arrives.
+    const id = game.hw.projectile(flash);
+    game.relay.flush();
+    expect(game.guest.combat.spawnCopy.mock.calls[0]![0].source).toBe('flashbang');
+    game.hw.projectile({ ...flash, source: 'frag' });
+    game.relay.flush();
+    expect(game.guest.combat.spawnCopy.mock.calls[1]![0].source).toBe('coop');
+    game.gw.projectileReturned(id, 'kick'); game.relay.flush();
+    expect(game.host.combat.returnProjectile).toHaveBeenCalledWith(id, 'kick');
+    expect(game.host.combat.detonateProjectile).not.toHaveBeenCalled();
     game.hw.dispose(); game.gw.dispose();
   });
 

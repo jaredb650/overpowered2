@@ -34,7 +34,8 @@ const MUZZLES: readonly MuzzleKind[] = ['smg', 'rifle', 'shotgun', 'rocket', 'au
  * An enemy projectile as it left the barrel: origin, velocity, kind; `id` if it explodes (its end is told), tracer, gravity
  * (m/s², down), lifetime and fuse (s), trail, size, and `x` if it carries a blast.
  */
-export interface WireProjectile { o: Vec; v: Vec; k: WireKind; id?: number; tr?: string; g?: number; l?: number; fu?: number; tl?: string; sz?: number; x?: 1 }
+/** `fl`: a flashbang, so a guest's copy is one too (its warning, and what it becomes if the guest sends it back). */
+export interface WireProjectile { o: Vec; v: Vec; k: WireKind; id?: number; tr?: string; g?: number; l?: number; fu?: number; tl?: string; sz?: number; x?: 1; fl?: 1 }
 /** An enemy's instant shot: where it left and where it stopped, its tracer and the sound of a near miss. */
 export interface WireRay { o: Vec; e: Vec; tr?: string; wz?: string }
 export type WireShot = WireProjectile | WireRay;
@@ -213,6 +214,7 @@ export class EnemyFire {
     if (spec.trail) wire.tl = spec.trail;
     if (spec.size !== undefined && spec.size !== 1) wire.sz = round(spec.size);
     if (spec.explosion) wire.x = 1;
+    if (spec.source === 'flashbang') wire.fl = 1;
     if (this.shots) {
       if (this.shots.length < MAX_SHOTS) this.shots.push(wire);
     } else if (this.spend('proj')) this.w.send({ t: 'proj', p: wire });
@@ -308,6 +310,7 @@ export class EnemyFire {
     spec.trail = TRAILS.includes(wire.tl as ProjectileTrail) ? wire.tl as ProjectileTrail : undefined;
     spec.size = finite(wire.sz, 0.1, 10) ? wire.sz : undefined;
     spec.explosion = wire.x ? this.blast : undefined;
+    spec.source = wire.fl ? 'flashbang' : 'coop';
     // It leaves this screen's copy of the gun and slides onto the host's line, unless the two are too far apart to be one shot.
     spec.visualFrom = muzzle && muzzle.distanceToSquared(spec.origin) < 6 * 6 ? muzzle : undefined;
     this.lastDir.copy(spec.velocity).normalize();
