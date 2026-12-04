@@ -133,6 +133,7 @@ function prelude() {
 const r3 = x => +x.toFixed(3);
 
 async function ready(page, h) {
+  if (process.env.SPRIG_FRAMES_GUN) await page.evaluate(g => { window.__framesGun = g; }, process.env.SPRIG_FRAMES_GUN);
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
@@ -394,14 +395,16 @@ const SCENES = {
   async frames(page) {
     return page.evaluate(async () => {
       const sp = window.sp;
-      await sp.stage(0, ['sprigSear', 'sprigAkimbo', 'sprigMag']);
+      // SPRIG_FRAMES_GUN=tacker: the same dump with the Tacker akimbo, for a baseline on the same machine.
+      if (window.__framesGun === 'tacker') await sp.stage(0, ['tackerAkimbo', 'tackerMag'], 'tacker');
+      else await sp.stage(0, ['sprigSear', 'sprigAkimbo', 'sprigMag']);
       for (let i = 0; i < 12; i++) sp.place(9 + (i % 4) * 1.5, (Math.floor(i / 4) - 1) * 1.4);
       await sp.frames(60);
       sp.pin(sp.aimAt(10, 1.2), 0);
       const dts = [];
       let t = performance.now();
       sp.fire(true);
-      while (sp.rays.length < 66) { await sp.frame(); const n = performance.now(); dts.push(n - t); t = n; }
+      while (sp.rays.length < 66 && dts.length < 600) { await sp.frame(); const n = performance.now(); dts.push(n - t); t = n; }
       sp.fire(false);
       for (let i = 0; i < 90; i++) { await sp.frame(); const n = performance.now(); dts.push(n - t); t = n; }
       sp.unpin();

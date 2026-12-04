@@ -1,6 +1,8 @@
 # The SPRIG: the plain service pistol (Glock 17) and its Auto Sear
 
-Plan written on `origin/dev` `d11e4c5f`, branch `sprig` (2026-12-04). Nothing here is built yet. Two builders work from this
+Plan written on `origin/dev` `d11e4c5f`, branch `sprig` (2026-12-04). **Status (builder A, 2026-12-04): sections 1 to 5, 7, 8
+and 9 (A) steps 0 to 5 are built on `sprig`; where the build moved a number, the number below is the built one and says what it
+was. Measurements: section 7, "Measured". Section 6 is builder B's.** Two builders work from this
 file: **builder A** (gameplay, Claude Opus high) and **builder B** (model and animation, Claude Fable high, owner's OK given).
 Sol checks the code and watches; a separate Claude checks the look. Each number is a starting value; the finish lines
 (sections 6 and 7) say what must be measured before it is called done.
@@ -33,13 +35,14 @@ by another agent, may still be filling; read it there, never link it from notes)
 | Reload, empty / with a round in | 0.8 / 0.62 s | 1.0 / 0.78 s | 1.0 / 0.78 s | 1.3 / 1.01 s | **1.15 / 0.9 s** | same |
 | Draw | 0.1 s | 0.12 s | 0.16 s | 0.2 s | **0.14 s** | same |
 | Full damage to / floor at | 25 m / 55 m (0.5) | 18 / 42 (0.38) | 35 / 80 (0.5) | none | **28 / 60 (0.5)** | same, but see the cone |
-| Where rounds go | the crosshair | the crosshair | the crosshair | the crosshair | **the crosshair** | **inside a circle that opens to 3.4 degrees** |
+| Where rounds go | the crosshair | the crosshair | the crosshair | the crosshair | **the crosshair** | **inside a circle that opens to 3.7 degrees** |
 | Damage a second, every round landing | 286 | 375 | 333 | 417 | 340 (finger: about 240) | 680 for under a second |
 
 **How the sear stays a meme and not the best gun.** Every round landing it does 680 a second, twice the SMG. They do not all
 land: at full bloom about half hit a standing man at 10 m (an SMG that runs dry in 0.85 s) and about one in six at 20 m. The
 aim itself walks up as it fires. Three or four rounds at a time stay tight; that is the skill. **First lever if it outshines
-the Tacker in play: raise the cone's `max` from 0.06 to 0.075. Never damage first.**
+the Tacker in play: raise the cone's `max` (built at 0.064, from the plan's 0.06) toward 0.075. Never damage first.**
+(Measured: 85% at 5 m, 45% at 10 m, 19% at 20 m with `max` 0.064.)
 
 A Trooper has 70 health: three body rounds or one to the head, as the Rivet. HP or +P rounds make it two.
 
@@ -80,10 +83,10 @@ export const SPRIG = {
   sear: {
     interval: 0.05,                                   // 1,200 a minute
     hold: 0.3,                                        // hold R, the Gimlet's and the Harrow's
-    cone: { start: 0.006, perShot: 0.0045, max: 0.06, delay: 0.1, decay: 0.22, ads: 0.75, air: 1.25 },
-    feel: { recoil: 1.6, kick: 1.8, shake: 2.4, fovPunch: 1.5 },        // times the row's, in full auto only
+    cone: { start: 0.006, perShot: 0.058 / 12, max: 0.064, delay: 0.1, decay: 0.25, ads: 0.75, air: 1.25 }, // built (plan: 0.0045, 0.06, 0.22)
+    feel: { recoil: 1.6, kick: 1.4, shake: 1.3, fovPunch: 1.5 },        // built (plan: kick 1.8, shake 2.4); full auto only
     climb: { pitch: 0.0045, yaw: 0.003 },                                // real climb, full auto only
-    rumble: { perShot: 0.12, decay: 3, shake: 1.2, kick: 0.5, fov: 0.6 },// full auto only (rumble.ts)
+    rumble: { perShot: 0.12, decay: 3, shake: 0.8, kick: 0.4, fov: 0.6 },// built (plan: shake 1.2, kick 0.5); full auto only
     muzzle: 'sprigAuto', sound: { volume: 0.8, pitchJitter: 0.06, id: 'sprig_shot_auto' },
     labels: { auto: 'AUTO: UNAUTHORISED', semi: 'SEMI: AS ISSUED' },
   },
@@ -131,9 +134,10 @@ sprigSear: {
 One number, `bloom`, a half-angle in radians kept by `Weapons` for the gun in hand.
 
 - It rests at `start` **0.006 rad** (6 cm at 10 m: the first round is all but true).
-- A round is fired inside the current cone, then `bloom = min(max, bloom + perShot)`: +0.0045 a round, so the 13th round
-  (0.6 s in) is at `max` **0.06 rad** (3.4 degrees; a disc 1.2 m across at 10 m).
-- 0.1 s after the last round it shrinks at 0.22 rad/s: from full to rest in 0.25 s, so about a third of a second after
+- A round is fired inside the current cone, then `bloom = min(max, bloom + perShot)`: +0.00483 a round, so the 13th round
+  (0.6 s in) is at `max` **0.064 rad** (3.7 degrees; a disc 1.28 m across at 10 m). Built: the plan's 0.06 left a standing man
+  52 to 56% at 10 m and 24% at 20 m, over the bands; 0.064 measures 45% and 19%.
+- 0.1 s after the last round it shrinks at 0.25 rad/s (built; 0.22 measured 0.367 s to rest): from full to rest in 0.23 s, 0.33 s after
   letting go.
 - Aimed down sights: the cone is `ads` 0.75 of that (never the game's usual 0.35: it stays uncontrollable). In the air:
   1.25. Crouch and slide: nothing. Akimbo: **one bloom, one circle**; each round from either gun grows it (so it is full in
@@ -152,20 +156,21 @@ the camera's real FOV every frame, so it is right at the hip, aimed and zoomed, 
 (1.5 px), amber (the player's own doing is warm), 70% opaque, no ticks. Shown whenever `weapons.searCone > 0` and the
 crosshair is not hidden by a call-in's targeting; **it stays up while aiming down sights** although the reticle's arms hide
 there. Export the sizing as a pure function `searRingPx(cone, fovDeg, halfH)` and test it. Expected at 1440x900, hip FOV 90:
-3 px at rest, 27 px at full.
+3 px at rest, 27 px at full. Built at `max` 0.064: 2.7 px at rest, 28.8 at full; aimed 3.5 and 37.6 (measured on the page).
 
 ### 2.4 How full auto feels (A owns the camera and the flash; B owns the gun and the hands, 2.5)
 
-- **Camera, per round at full rumble:** kick 0.0126 rad (the Tacker's 0.0052), shake 0.007 x 2.4 = 0.017, rising with the
-  rumble to about 0.034, which is an Ultramag shot, twenty times a second; FOV punch 0.5 rising to 0.8. The rumble settles
-  at 0.86 of full at this rate (`rumbleSteady`). Aiming takes its usual share off (`TUNING.ads.recoil`).
+- **Camera, per round at full rumble:** as planned (kick x1.8, shake x2.4, rumble shake 1.2, kick 0.5) the camera's peak offset was
+  5 times the Tacker's held down, against section 7's 2 to 3. **Built:** kick x1.4, shake x1.3, rumble shake 0.8 and kick 0.4: kick
+  0.0098 rad rising to about 0.013, shake 0.0091 rising to about 0.0154; measured 2.8 to 2.9 times the Tacker's. FOV punch 0.5
+  rising to 0.8. Aiming takes its usual share off (`TUNING.ads.recoil`).
 - **Climb:** the aim itself walks up 0.0045 rad a round and 0.003 to a random side and does not come back: 4.4 degrees over
   17 rounds, 8.5 over 33, for the player to drag down.
 - **Muzzle flash** (`src/fx/recipes/muzzle.ts`, new `MuzzleKind` `'sprigAuto'` in `src/core/contracts.ts`): the Rivet's
-  `pistol` flash made absurd. Start from `pistol` and set size 0.34 (from 0.15), 3 petals, petal length 0.9, 6 sparks, light
-  power 9 and radius 10, wisp 0.12, life `FLASH * 1.1`. It must read as a different star every round (the recipe's own
-  random turn) and must not grey out the view: check a 33-round dump on a dark wall. Through the suppressor it stays the
-  small `suppressed` flash.
+  `pistol` flash made absurd. **Built** (two passes): size 0.22 (0.34 planned filled the whole aimed view), 3 petals of 0.6,
+  6 sparks, light power 9 and radius 10, wisp 0.04 (0.12, then 0.08, piled a grey cloud over the sights), life `FLASH * 1.1`.
+  **Aimed** (aim at least 0.5) full auto shows the Rivet's `pistol` pop instead: the muzzle is a hand from the eye. Through the
+  suppressor it stays the small `suppressed` flash. Stills: hip and aimed, frozen on a round and three frames after.
 - **Tracer:** `pistol`, or the ammo mod's. **Casing:** `pistol`, twenty a second, out of the right-hand port.
 
 ### 2.5 What the viewmodel is told (the contract between A and B)
@@ -275,7 +280,9 @@ model (B) and a line in `docs/notes/weapons.md`. **Lab rows:** the cheat panel l
 
 ## 4. Co-op contract
 
-Host-authoritative, as everywhere. **Nothing new goes on the wire.**
+Host-authoritative, as everywhere. **No new field on the wire.** Built: a one-round shot with a cone is sent as its drawn direction
+alone (the rotary cannon's rule), which told watchers nothing of full auto; a SPRIG round now also sends the existing optional `c`
+(its cone) with no `s`, and the Watcher draws one round with a cone and seed 0 where it was told (`remoteFire.ts`, `watch.ts`).
 
 | Thing | Who decides | How the others see it |
 |---|---|---|
@@ -568,6 +575,27 @@ The same error three times, or 20 minutes with no progress on one thing: write `
 | `feel` | sear, 33 rounds | camera's peak offset per round at full rumble 2 to 3 times the Tacker's; aim climbs 0.13 to 0.17 rad untouched |
 | `sound` | sear, 33 rounds, as heard | peak within 1 dB of the Tacker held; say which sample was used |
 | `frames` | akimbo sear dump at a crowd of 12 | slowest frame under 20 ms on this machine |
+
+**Measured (builder A, 2026-12-04; `tools/scripts/sprig-live.mjs` on the range, port 5321, the x 0 lane: x 37 is now a pit).**
+
+| Scene | Finish line | Measured |
+|---|---|---|
+| `semi` | every hole within 1 cm; never under 0.1 s | 200 of 200 at 0 cm on the wall at 20 m; closest two rounds 0.1165 s; no circle |
+| `rate` | 17 in 0.80 s, 33 in 1.60 s, akimbo 66 in 1.63 s | 0.817 s, 1.600 s, 1.633 s (60 fps frames) |
+| `cone` | none outside the circle; widest 0.55 to 0.60 m at 10 m | 0 of 500 outside; widest 0.637 m (the cap is 0.064 now: tan 0.064 x 10 = 0.641) |
+| `hits` | 80% plus / 40 to 55% / 12 to 22% at 5 / 10 / 20 m | 85 / 45 / 19% (400 rounds each, probed against a standing Trooper's hitboxes: a real round knocks him flat after about 10). At `max` 0.06: 87 to 89 / 52 to 56 / 23.5 to 24 |
+| `bloom` | at rest within 0.36 s; 3, 0.2 s, 3 never past 0.02 | 0.333 s; 0.0157 rad |
+| `adsair` | 0.75 and 1.25 of the hip | 0.75 and 1.25 |
+| `selector` | switch with notice; tap reloads; nothing mid-reload; back in auto | `SEMI: AS ISSUED`; reload; nothing; drawn back in auto with `AUTO: UNAUTHORISED` |
+| `nosear` | reload on the press, no notice, no circle | as said, 0 frames with the circle |
+| `ttk` | semi 3 rounds; sear within 0.25 s | 3 rounds; 0.10 s |
+| `feel` | 2 to 3 times the Tacker's; climb 0.13 to 0.17 rad | 2.8 to 2.9 (after the change in 2.4); 0.145 to 0.149 rad |
+| `sound` | within 1 dB of the Tacker held | -9.9 against -10.4 dB (loudest 400 ms, real mixer), full auto on `sprig_shot_auto` (2.6) |
+| `frames` | slowest under 20 ms | not met by either gun in headless Chromium here: SPRIG akimbo sear dump into 12 men slowest 34.7 / 39.6 ms, median 16.5; the Tacker akimbo, same scene and machine (`SPRIG_FRAMES_GUN=tacker`), 33.2 / 38.0, median 16.6. The SPRIG costs what the Tacker does |
+
+Co-op: the matrix cases `sprig`, `sprig-sear`, `sprig-sear-can` pass host and guest firing (with `tacker` and `trommel` around them,
+unchanged). `coop-all.mjs` not run (the owner's check-cost rule: tens of minutes; the matrix rows are a weapon's co-op proof).
+`solo-parity.mjs` dropped by the owner's decision (2026-12-04): weapon jobs skip it.
 
 **Tests** (Vitest, next to the code; `tackerMods.test.ts`, `akimbo.test.ts`, `autoraffica.test.ts` and
 `src/weapons/testkit.ts` are the patterns):

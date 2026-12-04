@@ -1202,6 +1202,15 @@ screen, from the friend's body**, with two switches that make it harmless:
 The damage is always the shooter's own game's, as claims the host checks. The blood, the wound and the kill reach other screens by
 `hitfx`, `sever` and `kill`. Nothing a watcher draws can hurt, burn, break or move anything that matters.
 
+**The SPRIG's Auto Sear** (`docs/proposals/sprig.md`, section 4). A full-auto round is drawn by the shooter inside its cone (seeded in
+co-op, as a shotgun's). On the wire a one-round shot with a cone goes as its drawn direction alone, so a SPRIG round also carries
+the existing optional `c` (its cone) with no `s`: a watcher reads one round with a cone and seed 0 as already drawn (`Watcher.rounds`
+does not draw it again) and, because the shooter's kit has `sprigSear` and the round had a cone, flashes `sprigAuto` and plays
+`sprig_shot_auto` (the can's flash and report win). A semi round has no cone and looks like any pistol's. No new field. The host's
+rate check takes `sear.interval` (`limitsOf`: 0.025 akimbo) and never tests the shooter's aim, so a round the cone threw off the
+crosshair into a man passes (`authority.test.ts` documents it). Proof: `coop-fx-matrix.mjs` cases `sprig`, `sprig-sear`,
+`sprig-sear-can`, host and guest firing.
+
 **A blast whose wall of air travels** (the Rocket's thermobaric round `rocketThermo`, the planes' fuel-air bomb; `src/weapons/pressure.ts`,
 `docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave over the
 quarter second the wall takes and the host checks each as any blast claim (range and rate, nothing about when). The `boom` carries
