@@ -77,8 +77,7 @@ function statusBlock(w: ProvingGroundWaves): HTMLElement {
   const box = div('pw-status', state.el, alive.el, coming.el, next.el);
   box.dataset.waveStatus = '';
   let k1 = NaN, k2 = NaN, k3 = NaN, k4 = NaN;
-  const tick = (): void => {
-    if (!box.isConnected) return;
+  const write = (): void => {
     const active = w.active;
     const between = active && w.phase === 'intermission';
     const s = !active ? -1 : between ? -(w.wave + 2) : w.wave;
@@ -93,9 +92,15 @@ function statusBlock(w: ProvingGroundWaves): HTMLElement {
     if (c !== k3) coming.val.textContent = String((k3 = c));
     const n = between ? Math.max(0, Math.ceil(w.nextWaveIn)) : -1;
     if (n !== k4) next.val.textContent = (k4 = n) < 0 ? '–' : `${n} s`;
+  };
+  // The box joins the page as soon as this returns, so from the next frame on it is in the page until it is redrawn or closed.
+  const tick = (): void => {
+    if (!box.isConnected) return;
+    write();
     requestAnimationFrame(tick);
   };
-  tick();
+  write();
+  requestAnimationFrame(tick);
   return box;
 }
 

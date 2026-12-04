@@ -153,6 +153,58 @@ keys go; a teleport keeps the keys until the move, clears on pause and quit, nev
 
 ---
 
+## Wave Control (#3, phase 3)
+
+Kiosk `wave_control` at the hub. Waves never start on their own on The Sandbox: this terminal starts, shapes and stops them.
+
+| File | What |
+| --- | --- |
+| `src/proving/waves/rules.ts` | The rules (`WaveControlRules`): preset, start wave, cap, families, break, gates; each preset's wave lists; `gateChoices`. No three.js |
+| `src/proving/waves/page.ts` | The two pages (Waves, Custom), registered from `pages.ts`; `waves.css` |
+| `src/enemies/provingWaves.ts` | `ProvingGroundWaves`: plays the rules through the base `Waves` loop; `ProvingGroundWaves.current` for the page |
+| `src/enemies/waves.ts` | Five protected hooks with the old behaviour as default: `composeFor`, `bossesOn`, `spawnSquad`, `holdsClear`, `announcesDebuts` |
+
+**Presets** (one Start button each, from the page's start wave):
+
+- **Crucible rules:** the Crucible's own list (`enemies/rules.ts` `ROSTER`, the 7 Tallow zombies included), Juggernauts and Titans on
+  the standard cadence. Same squads as the Crucible on the same random numbers.
+- **Endless Humans:** `composeOutpostWave` (contract `outpost`'s squads), waves 1 to 10; it stops after wave 10 (`HUMANS_LAST_WAVE`),
+  as the contract does. Cap 20, break 10 s. **The Sandbox runs the swarm AI** (`ai: 'swarm'`, no `Outpost`), so these soldiers fight
+  as the Crucible's troopers do, not with Endless Humans' squad, cover and Commander AI.
+- **Vehicle Assault:** per wave, technicals (`1 + floor(w/2)`), troop trucks (`1 + floor((w-1)/3)`, at most 3) and from wave 3 tanks
+  (`1 + floor((w-3)/3)`, at most 3), 8 at most (`MAX_LIVE`); one leaves a gate every 3.5 s for a point 35 m short of where the player
+  stood. A technical carries trooper, gunner, trooper; a truck six. Soldiers on foot behind them: half Endless Humans' strength for
+  the wave. The wave clears only when every one of its vehicles is gone.
+- **Boss Rush:** only the Crucible's bosses (`CRUCIBLE_BOSSES`): odd waves bring Juggernauts (`1 + floor((w-1)/4)`, at most 4), even
+  waves the Titan, alone. **Never the Sump's** (`BROKEN_BOSSES`: damaged_titan, misprint, remainder); no family holds them, and
+  `rules.test.ts` checks every preset over 60 waves.
+
+**Custom** (page 2): wave list, start wave (1 to 50; Endless Humans 1 to 10), enemy cap (8 to 72, step 4; the map's hard cap is 72),
+break (0 to 60 s, after boss waves too), gates (all 8, or the 4 farthest from the player in a straight line), and five families on
+or off: zombies, soldiers, drones, Tallow zombies, bosses (bosses only on the Crucible list; at least one other family stays on). While
+waves run, the cap, break, families and gates change the waves in play (`setRules`); the list and the start wave wait for Start.
+
+**Status and buttons:** wave, enemies alive (on foot plus the waves' vehicles), still to come, next wave in; kept current by a
+`requestAnimationFrame` loop that writes only on change and ends when the page is redrawn or closed. Start, Stop (enemies stay),
+Clear & stop (`killAll('lab')`, again if a crew bailed out).
+
+**Gates:** the map lists each of the 8 survival gates twice (a `ground` spawn and a `gate`); Wave Control keeps one per place, the
+`gate` (walk-out entrance). A squad picks a random allowed gate not used in the last 4 s; drones use the air spawns. From the hub the
+gates are 520 to 750 m away: a husk pack took **about 156 s** to come within 35 m of the player (measured, wave 1).
+
+**The break:** Procurement stretches every break to 25 s (`SUPPLY_BREAK`); on The Sandbox Wave Control's own break wins (clamped
+each frame of a break after the first wave).
+
+**Tallow models:** `EnemyManager.init` starts `preloadTallow()` in the background at run start on `proving_ground` (boot does not
+wait); the Wave Control pages and every Start ask again (the character library loads each model once). Measured: all loaded when the
+run is playing; worst frame within 1 s of the first Tallow spawn 16.8 ms.
+
+**Tests:** `src/proving/waves/rules.test.ts` (presets map to the right lists, cap, families, break, gates, no Sump boss),
+`src/proving/waves/provingWaves.test.ts` (start, stop, clear & stop, next wave after the break, cap at 72, far gates, Endless Humans
+ends at 10, vehicles hold the clear, Boss Rush, live rule changes, the shop's stretch, doubled gates).
+
+---
+
 ## Measured Performance & Memory
 
 ### Frame Cost & GPU Budget (`1440×900`, `dpr 2`, 60 frames at spawn)

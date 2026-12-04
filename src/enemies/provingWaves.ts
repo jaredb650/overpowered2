@@ -36,6 +36,8 @@ const VEHICLE_GAP = 3.5;
 const STOP_SHORT = 35;
 const PACK_SPREAD = 3.2;
 const MAX_GATES = 16;
+/** Two spawn points closer than this are one gate. */
+const GATE_SAME = 3;
 
 const _p = new THREE.Vector3();
 
@@ -162,6 +164,9 @@ export class ProvingGroundWaves extends Waves {
   override update(): void {
     super.update();
     if (!this.wavesArmed) return;
+    // The break is the one set here. Procurement stretches every break to its supply break (contracts/shop: 25 s) the frame after a
+    // clear; on The Sandbox, where the shop is open and free at any time, Wave Control's own break wins. The first countdown is left alone.
+    if (this.phase === 'intermission' && this.wave >= this.rules.startWave && this.nextWaveIn > this.rules.breakSeconds) this.nextWaveIn = this.rules.breakSeconds;
     if (this.column.length > 0) this.rollOut();
     // Endless Humans ends at round 10, here as there.
     if (this.phase === 'intermission' && this.wave >= lastWave(this.control.preset)) {
@@ -247,8 +252,15 @@ export class ProvingGroundWaves extends Waves {
   private pickGate(): SpawnPoint | null {
     const ctx = this.boundCtx!;
     if (this.gates.length === 0) {
+      // The map lists each survival gate twice, as a ground spawn and as a gate (a walk-out entrance): one per place, the gate kept.
       for (const s of ctx.world.spawnPoints ?? []) {
-        if (s.kind === 'air' || this.gates.length >= MAX_GATES) continue;
+        if (s.kind === 'air') continue;
+        const same = this.gateXZ.findIndex(g => Math.hypot(g.x - s.position.x, g.z - s.position.z) < GATE_SAME);
+        if (same >= 0) {
+          if (s.kind === 'gate') this.gates[same] = s;
+          continue;
+        }
+        if (this.gates.length >= MAX_GATES) continue;
         this.gates.push(s);
         this.gateXZ.push({ x: s.position.x, z: s.position.z });
       }

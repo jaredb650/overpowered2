@@ -258,3 +258,31 @@ describe('The Sandbox waves (Wave Control)', () => {
     expect(h.waves.active).toBe(false);
   });
 });
+
+describe('The Sandbox waves and the shop', () => {
+  it("keep Wave Control's break when Procurement stretches it after a clear", () => {
+    const h = harness();
+    h.waves.startWaves(cleanRules({ ...presetRules('crucible'), breakSeconds: 5 }));
+    for (let i = 0; i < 60 && h.waves.phase !== 'clearing'; i++) h.run(1);
+    h.kill();
+    h.run(0.2);
+    expect(h.waves.phase).toBe('intermission');
+    // The shop's supply break (contracts/shop/index.ts) the frame after the clear.
+    h.waves.nextWaveIn = 25;
+    h.run(0.1);
+    expect(h.waves.nextWaveIn).toBeLessThanOrEqual(5);
+  });
+
+  it('count each of the 8 gates once, though the map lists each twice', () => {
+    const h = harness();
+    const ctx = (h.waves as unknown as { boundCtx: { world: { spawnPoints: SpawnPoint[] } } }).boundCtx;
+    const doubled = h.gates.map(g => ({ ...g, kind: 'gate' as const }));
+    ctx.world.spawnPoints.push(...doubled);
+    h.waves.startWaves(cleanRules({ ...presetRules('crucible', 12), gates: 'far' }));
+    h.run(40);
+    const used = new Set(h.entered.map(p => `${Math.round(p.position.x)},${Math.round(p.position.z)}`));
+    expect(used.size).toBeLessThanOrEqual(4);
+    expect(h.entered.every(p => p.kind === 'gate')).toBe(true);
+    expect((h.waves as unknown as { gates: unknown[] }).gates.length).toBe(8);
+  });
+});
