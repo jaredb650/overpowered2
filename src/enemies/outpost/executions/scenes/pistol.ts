@@ -81,12 +81,25 @@ export const BARREL_IN_WRIST = new THREE.Vector3(0, 0, -1).applyQuaternion(gripQ
 
 /** Radians the gun leans to the left on the screen, the same in every key: the hand sits right of the muzzle. */
 const CANT = 0.12;
+/**
+ * Radians the gun is held over on its side, about its own barrel, the same in every key: its top to the player's left, its
+ * grip and the hand to the right. Held upright, the player looks down onto the top of the slide and the hand is behind the
+ * gun: a thin stick. On its side the slide's flank, the grip and the fingers round it face the lens. It is how the gun is
+ * held from the first frame to the last, so nothing rolls on the way.
+ */
+const SIDE = (70 * Math.PI) / 180;
 const _e = new THREE.Euler();
 const _r = new THREE.Quaternion();
 const _lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), CANT);
-/** The gun's turn in view space with its barrel `pitch` radians up from straight ahead. Only this angle ever changes. */
-function pose(pitch: number, out: THREE.Quaternion): THREE.Quaternion {
-  return out.copy(_lean).multiply(_r.setFromEuler(_e.set(pitch, 0, 0)));
+const _side = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), SIDE);
+/**
+ * The gun's turn in view space with its barrel `pitch` radians up from straight ahead, and `flip` radians of kick about the
+ * gun's own side-to-side axis (the muzzle toward its sights). Only these two angles ever change, and both turn the barrel
+ * without turning the gun about it.
+ */
+function pose(pitch: number, out: THREE.Quaternion, flip = 0): THREE.Quaternion {
+  out.copy(_lean).multiply(_r.setFromEuler(_e.set(pitch, 0, 0))).multiply(_side);
+  return flip === 0 ? out : out.multiply(_r.setFromEuler(_e.set(flip, 0, 0)));
 }
 
 const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
@@ -219,7 +232,7 @@ function frame(api: SceneApi, t: number): void {
     // The barrel `ELEV` up in the world, straight away from the lens: on the screen that is this much pitch, whatever the
     // camera's own. Only the pitch is the hook's, so the gun still never rolls.
     const look = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
-    pose(ELEV - Math.asin(Math.max(-1, Math.min(1, look))) + KICK * up, _aim).premultiply(viewCamera.quaternion).multiply(gripQ);
+    pose(ELEV - Math.asin(Math.max(-1, Math.min(1, look))), _aim, KICK * up).premultiply(viewCamera.quaternion).multiply(gripQ);
     h.quaternion.slerp(_aim, w);
     if (s < 0 && api.enemy.alive) {
       // The muzzle onto his jaw: `GAP` short of it along the barrel.
@@ -267,8 +280,15 @@ function cue(api: SceneApi, name: string): void {
 // The scene
 // ---------------------------------------------------------------------------------------------
 
-/** His hands up beside his shoulders, shaking: the same for a man on his feet and one on his knees. */
-const HANDS_UP = { hands: 1, x: 0.27, y: 0.24, z: 0.15, flare: 0.9 } as const;
+/**
+ * His hands up beside his head, shaking: the same for a man on his feet and one on his knees. In arm lengths from each
+ * shoulder: a little out, well up, hardly forward, and `flare` 0. The elbow goes where the animator's own elbow hint
+ * (back, a little out and down) points across the line from shoulder to hand. A hand in front of the shoulder leaves only
+ * the "out" of that hint, and `flare` adds more: the upper arms then stick straight out sideways with the fists at the
+ * ends, a scarecrow (the first version: x 0.27, y 0.24, z 0.15, flare 0.9). A hand over the shoulder puts the elbow back
+ * and down behind it. A posture has no number for "elbows down in front", so hands held up before the chest cannot be had.
+ */
+const HANDS_UP = { hands: 1, x: 0.12, y: 0.42, z: 0.04, flare: 0 } as const;
 /**
  * The camera as the gun comes up: the player rises over him by `LOOM` metres and the look dips by `DIP` radians under his
  * chin. With the eye level with his chin the hand on the grip is 52 degrees under it and off the bottom of the screen; from
@@ -276,8 +296,6 @@ const HANDS_UP = { hands: 1, x: 0.27, y: 0.24, z: 0.15, flare: 0.9 } as const;
  */
 const LOOM = 0.14;
 const DIP = -0.37;
-/** Radians the look is lifted by the end, against the core following his body to the floor. */
-const LIFT = 0.5;
 
 const scene: ExecScene = {
   id: 'pistol',
@@ -294,15 +312,13 @@ const scene: ExecScene = {
   },
   // A pistol under the chin needs a head.
   allowed: f => f.headWhole,
-  // The camera rises and dips as the gun comes up, so the hand on the grip is in the picture. After the kill the core
-  // keeps looking at his chin, which follows him down to the floor: the last key lifts the look again (`LIFT`), so the
-  // player is not handed back the game staring at their feet.
+  // The camera rises and dips as the gun comes up, so the hand on the grip is in the picture, and comes back as the core
+  // eases the look level after the kill (it stops following him once he is a body).
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
     { t: 0.5, pitch: DIP, drop: -LOOM },
-    { t: KILL, pitch: DIP, drop: -LOOM },
-    { t: KILL + 0.25, pitch: DIP * 0.5, drop: 0 },
-    { t: LENGTH, pitch: LIFT, drop: 0 },
+    { t: KILL + 0.15, pitch: DIP, drop: -LOOM },
+    { t: LENGTH - 0.05, pitch: 0, drop: 0 },
   ],
   left,
   right,

@@ -96,7 +96,7 @@ whatever pose is on his bones over 0.15 s (`anim.blendFrom`), which also covers 
 Each frame, on `playerDt`, before the men are animated (`Executions.update` from `Outpost.update`):
 
 - The glide: over 0.2 s (smoothstep) the parked body is carried from where it was to the spot; yaw and pitch turn to aim at the
-  framing's point on him; `player.forward` is written (a parked `Player.update` does not); `player.eye.y` is lowered by the
+  framing's point on him (while he lives: once he is killed the look no longer follows him, see "The look after the kill"); `player.forward` is written (a parked `Player.update` does not); `player.eye.y` is lowered by the
   framing's `drop` plus the camera keys' `drop` (after `carry`, which resets the eye).
 - His root: slid to his spot and turned to face the player over the same 0.2 s, then the victim keys' `pull`, `lift` and `yaw`
   (linear between keys, eased in from nothing to the first key), held still for `ROOT_STILL` (0.1 s) before the kill.
@@ -116,6 +116,15 @@ Late, in render `beforeDraw` (after he is posed and the scene's matrices are cur
   `rig.toView` (the inverse of `toWorld`, exact at any pair of FOVs); palm and finger directions in his body axes (yaw only) for
   `on` keys. Positions lerp, directions lerp and normalise, finger curls lerp, by the later key's ease.
 - `hooks.frame`, then `ExecHands.solve()`, then the metrics.
+
+### The look after the kill
+
+Until the kill the look aims at the framing's point on him every frame, so it follows a yank or a head forced back. From the
+kill on he is a body that falls, and the look does not follow it to the floor (it did, and every scene ended with the player
+staring at their feet for half a second). `step()` keeps the aim as it was on the frame of the kill for `LOOK_HOLD` (0.15 s: the
+shot, his head), then eases the pitch level by the end of the scene; the turn stays as it was. Camera keys are still added on
+top, so a scene's own dip or kick goes on working, and a scene should bring its keys back to 0 by its end. A scene that hands
+him to physics alive (the grenade's kick) is not killed yet, so there the look still follows him.
 
 ### The two-hand layer (`viewmodels/execution.ts`)
 
@@ -284,15 +293,15 @@ Ultramag up from low right to under his jaw, the shot goes up through his skull,
 | t (s) | Player | Him | Sound, camera |
 |---|---|---|---|
 | 0.05 | | | his line (`say: victim`) |
-| 0.10 | left hand on its way | hands up beside his shoulders, head back 0.15 rad, shaking | |
+| 0.10 | left hand on its way | hands up beside his head, head back 0.15 rad, shaking | |
 | 0.20 | left hand shut on his collar (`HANDS.foregrip`) | head back 0.3 rad | `gear_rustle` |
 | 0.20 to 0.30 | | yanked 0.12 m toward the player | |
-| 0.30 to 0.55 | the Ultramag rises from low right, tipping up | at 0.48 his chin is forced up: head back 0.5 rad | `weapon_draw` at 0.30; the camera rises 0.14 m and dips 0.37 rad from 0.20 to 0.50 |
+| 0.30 to 0.55 | the Ultramag rises from low right, held over on its side, tipping up | at 0.48 his chin is forced up: head back 0.5 rad | `weapon_draw` at 0.30; the camera rises 0.14 m and dips 0.37 rad from 0.20 to 0.50 |
 | 0.55 | the muzzle 2.2 cm under his jaw; the finger takes up the trigger | | `vox_pain` (pitch 1.15, volume 0.7) |
 | 0.70 | **the shot and the kill**: trigger pulled, slide back, flash, light, a case to the right | bullet, head, his health + 60 | `ultramag_shot`, kick -0.05 rad, shake 0.3 |
-| 0.70 to 0.85 | the gun kicks 13 degrees up and 3.5 cm back and settles; the left hand stays on his collar as he falls | ragdoll | |
+| 0.70 to 0.85 | the gun kicks 13 degrees toward its own sights and 3.5 cm back and settles; the left hand stays on his collar as he falls | ragdoll | the look holds to 0.85 |
 | 0.85 | the left hand opens and comes off him | | |
-| 0.92 to 1.08 | both hands down and out of the picture | | the look is lifted 0.5 rad by 1.25 |
+| 0.92 to 1.08 | both hands down and out of the picture | | the look eases level by 1.25 (the core), the camera's rise and dip back to 0 by 1.20 |
 | 1.10 | the player's own gun starts back up | | |
 | 1.25 | the player is free (0.5 s of grace) | | |
 
@@ -316,18 +325,29 @@ inside the 0.30 m the camera keeps from him).
   under and 3 cm behind the `chin` point, in his head's axes) along the barrel. So the muzzle is right on a trembling head, a tall
   man, a short one and one a step up; the keys only say how the gun is held and roughly where. After the kill the hook keeps the
   last correction and adds the kick.
-- **No roll, by construction.** Every key and the hook's own turn are one gun pitched about its own side-to-side axis
-  (`pose(pitch)`, with a fixed 0.12 rad lean on the screen so the hand sits right of the muzzle). Keys are under 25 degrees
-  apart, because the core blends key directions in a straight line and a wide blend would lean the gun on the way. Measured
-  `gunRoll` 0.05 to 0.08 degrees.
+- **The gun is held over on its side, and never rolls.** Held upright under his jaw the player looks down onto the top of the
+  slide and the hand is behind the gun: it read as a thin stick. So the gun is turned 70 degrees about its own barrel, its top
+  to the player's left and its grip to the right (`SIDE`), the same in every key from the first frame to the last: the slide's
+  flank, the grip and the back of the hand with the fingers round it face the lens. Nothing turns about the barrel on the way:
+  every key and the hook's own turn are that one gun pitched about one line across the screen (`pose(pitch)`, with a fixed
+  0.12 rad lean so the hand sits right of the muzzle), and the kick is about the gun's own side-to-side axis. Keys are under
+  25 degrees apart, because the core blends key directions in a straight line and a wide blend would lean the gun on the way.
+  Measured `gunRoll` 0.6 to 0.8 degrees (limit 3).
 - **The moving parts are the hook's**: slide (6.7 cm back by 0.04 s, hang, home by 0.245 s: the gun's own fire cycle), hammer,
   counterweight, trigger. The flash (`fx.muzzleFlash`, kind `revolver`, the Ultramag's own), a 0.07 s light and a pistol case are
   drawn by the `shot` call cue at the kill time, at his jaw where the muzzle is.
 - **The camera.** He is 0.40 m from the lens and the Ultramag is 0.37 m from palm to muzzle. With the eye level with his chin,
   the hand on the grip is 52 degrees under the chin and off the bottom of the screen. So from 0.20 to 0.50 s the camera rises
   0.14 m over him (a camera key's `drop` of -0.14) and dips 0.37 rad: his chin sits in the upper middle of the screen and the
-  hand on the grip in the lower part. After the kill the core keeps aiming at his chin, which follows the body to the floor; the
-  last camera key lifts the look 0.5 rad, so the scene ends about 26 degrees down (standing) or 16 (kneeling) instead of 60.
+  hand on the grip in the lower part. Both are back to 0 by 1.20 s, as the core eases the look level after the kill ("The look
+  after the kill" above), so the scene ends looking straight ahead.
+- **His arms.** His hands go up beside his head (in arm lengths from each shoulder: 0.12 out, 0.42 up, 0.04 forward, `flare` 0).
+  A posture gives a hand's place and one number for the elbow, `flare` (out to the side). The elbow goes where the animator's
+  own hint (back, a little out and down) points across the line from shoulder to hand: a hand in front of the shoulder leaves
+  only the "out" of it, and `flare` adds more, so the first version (0.27 out, 0.24 up, 0.15 forward, flare 0.9) had the upper
+  arms straight out sideways with the fists at the ends, a scarecrow. A hand over the shoulder puts the elbow back behind it.
+  Hands held up before the chest with the elbows down cannot be had from posture numbers; that needs an elbow-down number in
+  `postures.ts`. The hands are fists: the baked hand has no fingers to open.
 - **One track for two bodies.** The same keys serve a man on his feet and one on his knees; only the framing differs. Anything
   that must differ by body has to come from the framing or from the hook (`api.body`); the gun's angle comes from the hook.
 
@@ -340,37 +360,46 @@ inside the 0.30 m the camera keeps from him).
 - The muzzle point is 4 cm under and 3 cm behind the chin point, not "head bone 11 cm down, 5 cm forward" (that is below the
   neck on this rig).
 
-### Measured (the fixed views, `metrics()`; Trooper unless named)
+### Measured (the fixed views, `metrics()`; Trooper unless named; after the fix round)
 
 | | stand | kneel | cower | panic |
 |---|---|---|---|---|
 | muzzle to the point under his jaw at 0.56 s (`muzzleGap`) | 2.2 cm | 2.2 cm | 2.2 cm | 2.2 cm |
-| barrel off his chin-to-crown line, 0.55 to 0.70 s (probe) | 14.9 to 16.1 deg | 7.9 to 8.6 deg | | |
+| barrel off his chin-to-crown line, 0.55 to 0.70 s (probe) | 14.9 to 16.1 deg | 6.8 to 7.2 deg | | |
 | left palm off its collar anchor (`contactErrL`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
-| worst wrist bend, left / right | 18.8 / 20.0 deg | 18.8 / 22.9 deg | 18.8 / 22.9 deg | 18.8 / 19.7 deg |
-| twist of the gun about its barrel (`gunRoll`) | 0.06 deg | 0.07 deg | 0.08 deg | 0.05 deg |
+| worst wrist bend, left / right | 18.8 / 22.6 deg | 18.8 / 22.6 deg | 18.8 / 22.6 deg | 18.8 / 22.6 deg |
+| twist of the gun about its barrel (`gunRoll`) | 0.64 deg | 0.79 deg | 0.79 deg | 0.64 deg |
 | glide error at 0.2 s | 0.000 m, 0.04 deg | 0.000 m, 0.04 deg | same | same |
 | nearest part of him to the camera | 0.41 m | 0.38 m | 0.38 m | 0.41 m |
 | start jump | 2.6 cm | 0.2 cm | 0.2 cm | 2.6 cm |
-| handoff jump | 1.1 cm | 2.2 cm | 2.2 cm | 0.6 cm |
-| he lands from where he stood or knelt | 0.13 m | 0.24 m | 0.35 m | 0.47 m |
+| handoff jump | 1.0 cm | 2.1 cm | 2.1 cm | 1.0 cm |
+| worst bone speed in the 5 frames after the kill | 1.94 m/s | 1.45 m/s | 1.45 m/s | 1.94 m/s |
+| he lands from where he stood or knelt | 0.24 m | 0.22 m | 0.22 m | 0.25 m |
 | `fovRatio`, sleeve end on screen, player damage, through a wall | 1.000, never, 0, no | same | same | same |
 
-Sizes and the stair (stand / kneel): a Warden 2.2 / 2.2 cm at the muzzle, wrists at most 20.0 / 20.5 deg, camera 0.45 / 0.33 m,
-barrel 17.4 to 18.6 deg off the line standing; a Sniper 2.2 / 2.2 cm, wrists at most 18.8 / 18.9 deg, camera 0.37 / 0.31 m,
-barrel 14.0 to 15.2 deg kneeling; one 0.3 m step up 2.2 / 2.2 cm, wrists at most 20.2 / 23.2 deg, camera 0.41 / 0.38 m. No type
-is taken off the list. With a wall 0.6 m behind each of them neither body is ever in it.
+The right wrist's 22.6 degrees is the hand waiting low out of shot in the first frames; under his jaw it is less.
+
+The sizes, the stair and the wall were measured before the fix round (the gun upright): muzzle 2.2 cm on every one, the
+camera never nearer than 0.31 m (a kneeling Sniper), neither body in a wall, no type taken off the list. After the fix round,
+re-measured: a standing Warden (muzzle 2.2 cm, camera 0.45 m, `gunRoll` 0.49) and a kneeling Sniper (2.2 cm, 0.31 m, 0.58).
 
 Known, and not the scene's to fix:
 
-- **`speedAfter` reads 5 to 7.5 m/s in about half the runs.** It is the head bone alone, for one frame, 4 or 5 frames after the
-  kill, when the burst head is taken away (the bone jumps about 10 cm; nothing is drawn there). Every other watched bone stays
-  under 1.6 m/s in the 5 frames after the kill (standing: hands 1.57; kneeling: chest 1.47). In the runs where that frame
-  falls outside the 5 it reads 1.53 to 1.86.
-- A kneeling Warden lands 0.74 m from where he knelt (a Trooper 0.24). Kneeling on the stair the handoff jump is 4.3 cm.
-- Frame times were taken with the machine loaded (load average 13 to 21, where the rule is under 6): standing 8.0 ms in the
-  scene against 6.2 idle, worst frame 33 ms; kneeling 5.1 against 4.2, worst 15 ms. The scene's frames include the head burst's
-  own effects. The hooks allocate nothing. Measure again on a quiet machine before reading anything into these.
-- The right hand is mostly behind the gun: with the barrel up toward his jaw the player looks onto the top of the slide, and
-  the grip, with the fingers round it, is on the far side. The thumb, the web of the hand and the wrist show. It is the gun's
-  own grip (`gripR`, `HANDS.grip`), as in play.
+- **On a Warden the right wrist bends 28.4 degrees standing and 29.0 kneeling while the gun is held under his jaw** (the rule
+  is 25 at a held key, 40 on any frame). With the gun upright it was 16.5; held on its side the palm sits beside the barrel
+  and the forearm meets it at more of an angle on a tall man. Turning the gun less (60 degrees) did not help (28.2). More lean
+  would, but a Warden's barrel is already 18.6 degrees off his chin-to-crown line (limit 20).
+- **`speedAfter` reads 5 to 7.5 m/s in some runs.** It is the head bone alone, for one frame, 4 or 5 frames after the kill,
+  when the burst head is taken away (the bone jumps about 10 cm; nothing is drawn there). Every other watched bone stays
+  under 2 m/s in the 5 frames after the kill. In the runs where that frame falls outside the 5 it reads 1.45 to 1.94.
+- **The long red line in the air after the kill is gore's arterial spurt**, not a call of the scene: `SpurtField`
+  (`src/gore/spurt.ts`, a chain of blood globs drawn as one rope, up to 5.2 m/s) started by `Gore.startStump()` in
+  `src/gore/index.ts` for the neck stump when the damage model bursts his head. Any head taken off gets it. From 0.4 m,
+  looking along it, the rope reads as a straight red rod.
+- A kneeling Warden lands 0.74 m from where he knelt (a Trooper 0.22). Kneeling on the stair the handoff jump is 4.3 cm.
+- Frame times were last taken with the machine loaded (load average 13 to 21, where the rule is under 6), before the fix
+  round: standing 8.0 ms in the scene against 6.2 idle, worst frame 33 ms; kneeling 5.1 against 4.2, worst 15 ms. The scene's
+  frames include the head burst's own effects. The hooks allocate nothing. Measure again on a quiet machine.
+- The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
+  the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
+  from the side.

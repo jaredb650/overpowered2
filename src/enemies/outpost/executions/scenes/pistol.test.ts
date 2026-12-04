@@ -36,6 +36,16 @@ function wristOf(k: { at: HandKey['at']; palm: V3; fingers: V3 }): { p: THREE.Ve
   wristFrame(v((k.at as { view: V3 }).view), v(k.palm), v(k.fingers), p, q);
   return { p, q };
 }
+/** The grip socket's frame in the gun, as `Model.hand` builds it from the grip's numbers: the gun's turn is the wrist's less that. */
+const GRIP_Q = (() => {
+  const z = v(GRIP.fingers).negate().normalize();
+  const x = v(GRIP.side);
+  x.addScaledVector(z, -x.dot(z)).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
+})();
+/** The gun's own turn for a wrist's, and the way its top (its sights) faces. */
+const gunOf = (wrist: THREE.Quaternion): THREE.Quaternion => wrist.clone().multiply(GRIP_Q.clone().invert());
+const topOf = (wrist: THREE.Quaternion): THREE.Vector3 => new THREE.Vector3(0, 1, 0).applyQuaternion(gunOf(wrist));
 const muzzleOf = (w: { p: THREE.Vector3; q: THREE.Quaternion }): THREE.Vector3 => MUZZLE_IN_WRIST.clone().applyQuaternion(w.q).add(w.p);
 const barrelOf = (q: THREE.Quaternion): THREE.Vector3 => BARREL_IN_WRIST.clone().applyQuaternion(q);
 
@@ -180,22 +190,41 @@ describe('the pistol scene: the Ultramag in the hand', () => {
 describe('the pistol scene: the gun rises and tips up, it never rolls (B4, S6)', () => {
   const right = pistol.right;
 
-  it('every key is the same gun turned about its own side-to-side axis only', () => {
-    const side = new THREE.Vector3(1, 0, 0);
-    // The gun's own side axis seen from the wrist: the grip socket's frame, as `Model.hand` builds it from the grip's numbers.
-    const z = v(GRIP.fingers).negate().normalize();
-    const x = v(GRIP.side);
-    x.addScaledVector(z, -x.dot(z)).normalize();
-    const grip = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
-    const sideInWrist = new THREE.Vector3(1, 0, 0).applyQuaternion(grip.clone().invert());
-    const axis = (k: HandKey): THREE.Vector3 => sideInWrist.clone().applyQuaternion(wristOf(k).q);
-    const first = axis(right[0]!);
+  it('every key is the same gun turned about one line across the screen, and that line is across the barrel', () => {
+    const gun = (k: HandKey): THREE.Quaternion => gunOf(wristOf(k).q);
+    const first = gun(right[0]!);
+    let axis: THREE.Vector3 | null = null;
     for (const k of right) {
-      expect(axis(k).distanceTo(first)).toBeLessThan(1e-6);
       expect('view' in k.at).toBe(true);
+      const d = gun(k).multiply(first.clone().invert());
+      const angle = 2 * Math.acos(Math.min(1, Math.abs(d.w)));
+      if (angle < 1e-6) continue;
+      const a = new THREE.Vector3(d.x, d.y, d.z).normalize().multiplyScalar(Math.sign(d.w) || 1);
+      // The same line for every key (either way round it).
+      if (axis) expect(Math.abs(a.dot(axis))).toBeGreaterThan(1 - 1e-9);
+      axis ??= a;
+      // Across the barrel: a turn about it tips the barrel and never turns the gun about the barrel.
+      expect(Math.abs(barrelOf(wristOf(k).q).dot(a))).toBeLessThan(1e-6);
     }
-    // And that axis is nearly the screen's own left-to-right: the gun is upright, leaning a little.
-    expect(Math.abs(first.dot(side))).toBeGreaterThan(0.9);
+    // And that line is nearly the screen's own left-to-right: the gun rises and tips up.
+    expect(axis).not.toBeNull();
+    expect(Math.abs(axis!.dot(new THREE.Vector3(1, 0, 0)))).toBeGreaterThan(0.99);
+    expect(Math.abs(axis!.z)).toBeLessThan(1e-6);
+  });
+
+  it('the gun is held over on its side the whole way: its top to the player\'s left, the grip and the hand to the right', () => {
+    for (const k of right) {
+      const q = wristOf(k).q;
+      const top = topOf(q);
+      const barrel = barrelOf(q);
+      // Where its top would face held upright (the line the gun pitches about, crossed with the barrel): the top is 70
+      // degrees over from that in every key, to the left.
+      const upright = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.12).cross(barrel).normalize();
+      const over = deg(Math.acos(Math.max(-1, Math.min(1, top.dot(upright)))));
+      expect(over).toBeGreaterThan(69.5);
+      expect(over).toBeLessThan(70.5);
+      expect(top.x).toBeLessThan(0);
+    }
   });
 
   it('neighbouring keys are under 25 degrees apart, so the core\'s straight-line blend cannot lean the gun', () => {
@@ -329,7 +358,7 @@ describe('the pistol scene: the frame hook', () => {
     const p = f.R.position.clone(), q = f.R.quaternion.clone();
     pistol.hooks!.frame!(f.api, 0.1, 1 / 60);
     expect(f.R.position.distanceTo(p)).toBe(0);
-    expect(f.R.quaternion.angleTo(q)).toBe(0);
+    expect(f.R.quaternion.angleTo(q)).toBeLessThan(1e-6);
   });
 
   it('the shot: the slide runs back and comes home, the hammer with it, the trigger held, the muzzle kicks up', () => {
@@ -338,7 +367,7 @@ describe('the pistol scene: the frame hook', () => {
     const at = (t: number) => {
       f.key(t);
       pistol.hooks!.frame!(f.api, t, 1 / 60);
-      return { slide: f.parts.slide.position.z, hammer: f.parts.hammer.rotation.x, trigger: f.parts.trigger.rotation.x, up: deg(Math.asin(barrelOf(f.R.quaternion).transformDirection(f.camera.matrixWorld).y)) };
+      return { slide: f.parts.slide.position.z, hammer: f.parts.hammer.rotation.x, trigger: f.parts.trigger.rotation.x, barrel: barrelOf(f.R.quaternion), top: topOf(f.R.quaternion) };
     };
     const before = at(KILL - 0.05);
     expect(before.slide).toBe(0);
@@ -351,7 +380,10 @@ describe('the pistol scene: the frame hook', () => {
     const back = at(KILL + 0.05);
     expect(back.slide).toBeCloseTo(0.074 * 0.9, 4);
     expect(back.hammer).toBeGreaterThan(0.4);
-    expect(back.up).toBeGreaterThan(before.up + 5);
+    // The kick: the muzzle goes toward the gun's own sights (to the side on the screen, the gun being on its side), and the
+    // gun's top does not turn about the barrel.
+    expect(deg(back.barrel.angleTo(before.barrel))).toBeGreaterThan(5);
+    expect(back.barrel.clone().sub(before.barrel).dot(before.top)).toBeGreaterThan(0);
     const home = at(KILL + 0.3);
     expect(home.slide).toBeCloseTo(0, 6);
     expect(home.trigger).toBe(0);
@@ -559,6 +591,38 @@ describe('the pistol scene on the real Outpost', () => {
       expect(g.hands.owns).toBe(false);
     });
   }
+
+  it('after the kill the look stops following him: it holds where it was, then is level by release (the core, index.ts)', () => {
+    const g = game();
+    const s = g.man(false);
+    g.run(0.3);
+    expect(g.start(s)).toBe(true);
+    let killed = false;
+    let end = NaN;
+    g.ctx.events.on('enemy:killed', () => { killed = true; });
+    g.ctx.events.on('execution:end', () => { end = g.player.pitch; });
+    for (let i = 0; i < 120 && !killed; i++) g.frame();
+    expect(killed).toBe(true);
+    const yaw = g.player.yaw, pitch = g.player.pitch;
+    // The look was on him, below level (the camera over him, dipped).
+    expect(pitch).toBeLessThan(-0.3);
+    // His body goes to the floor and off to one side.
+    const root = s.e.char.root;
+    root.position.y -= 1.4;
+    root.position.x += 0.8;
+    root.updateMatrixWorld(true);
+    g.frame();
+    // Not followed: the same look as on the frame of the kill.
+    expect(g.player.yaw).toBeCloseTo(yaw, 6);
+    expect(g.player.pitch).toBeCloseTo(pitch, 6);
+    // Half way to release it is on its way up, and at release it is level, the turn as it was.
+    g.run(0.25);
+    expect(g.player.pitch).toBeGreaterThan(pitch + 0.1);
+    expect(g.player.pitch).toBeLessThan(0);
+    g.run(0.5);
+    expect(Math.abs(end)).toBeLessThan(1e-6);
+    expect(g.player.yaw).toBeCloseTo(yaw, 6);
+  });
 
   it('is the scene picked for a man with his head on, and not offered for one without (placeholders weigh nothing beside it)', () => {
     const g = game();

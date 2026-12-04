@@ -54,6 +54,11 @@ const GRACE = 0.5;
 const HOLSTERED = 0.18;
 /** The world camera eases back to its own field of view over this long from `drawAt`. */
 const FOV_BACK = 0.2;
+/**
+ * Seconds after the kill the look stays where it was (the shot, his head): from then to the scene's end it eases level, so
+ * the player is handed the game back looking ahead, not at the body at their feet.
+ */
+const LOOK_HOLD = 0.15;
 /** How far from where the scene put the player counts as someone else moving them (a teleport): the scene gives way. */
 const MOVED_AWAY = 0.25;
 /** Bones whose jumps the metrics watch: head, chest, hips, both hands, both feet. */
@@ -126,6 +131,9 @@ interface Run {
   vYaw: number;
   /** Where the scene last carried the player: anything else moving them ends the scene. */
   readonly carried: THREE.Vector3;
+  /** The look at the framing's point on him, as it last was while he lived: after the kill the look no longer follows him. */
+  aimYaw: number;
+  aimPitch: number;
   killed: boolean;
   drawn: boolean;
   freed: boolean;
@@ -597,7 +605,7 @@ export class Executions {
       from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
       vFrom: e.position.clone(), vAt: at.victim.clone(), vYaw0: e.yaw,
       vYaw: Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
-      carried: p.position.clone(), killed: false, drawn: false, freed: false, postureKey: -2,
+      carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
@@ -677,10 +685,19 @@ export class Executions {
     run.carried.copy(_a);
     const eye = p.eye as THREE.Vector3;
     eye.y -= (fr.drop + _cam.z) * k;
-    victimPoint(run.char, fr.aim, undefined, _b);
-    _b.sub(eye);
-    const aimYaw = Math.atan2(-_b.x, -_b.z);
-    const aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
+    let aimYaw: number, aimPitch: number;
+    if (run.killed) {
+      // He is a body now, and a body falls: the look does not follow it to the floor. It stays where it was at the kill
+      // for LOOK_HOLD, then eases level by the time the player is free. The turn stays as it was.
+      const from = Math.min(sc.killAt + LOOK_HOLD, sc.length - 1e-3);
+      aimYaw = run.aimYaw;
+      aimPitch = run.aimPitch * (1 - smoothstep(from, sc.length, t));
+    } else {
+      victimPoint(run.char, fr.aim, undefined, _b);
+      _b.sub(eye);
+      aimYaw = run.aimYaw = Math.atan2(-_b.x, -_b.z);
+      aimPitch = run.aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
+    }
     p.yaw = run.yaw0 + wrapAngle(aimYaw - run.yaw0) * k + _cam.x;
     p.pitch = run.pitch0 + (aimPitch - run.pitch0) * k + _cam.y;
     const cp = Math.cos(p.pitch);
