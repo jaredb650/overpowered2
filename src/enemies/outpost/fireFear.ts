@@ -5,10 +5,12 @@
  * the numbers can be read and tested on their own.
  *
  *   sight      a man who sees a player holding the Kiln loses morale every second, more inside the hose's reach, more again
- *              with thermite in the fuel. The sight alone takes him only as low as `floor` (panicked, not broken): what breaks
+ *              with thermite in the fuel. The sight alone takes him only as low as `fireFloor` (panicked, never broken, whatever
+ *              the Dread): what breaks
  *              him is what breaks anyone, men burning and men dying, and watching a man burn is worse with thermite.
- *   distance   a frightened man keeps `KEEP` metres from the hose: an order that would take him nearer stops at that line, and
- *              a man already inside it backs off.
+ *   distance   a frightened man keeps `KEEP` metres from the hose: an order his squad gives him in its own planning that would
+ *              take him nearer stops at that line, and a man inside it backs off. Never an order stealth, the Commander or a
+ *              mission gives (an alarm run, a post): those are carried out.
  *   breaking   his squad falls back sooner (`fallBackBar`), and facing the fire is one more of the signs that make a man give up,
  *              with a little more willingness (`gives`).
  *   resolve    leaders and the Veteran take only `GRIT` of the sight fear and turn it into "kill him now": the leader orders a
@@ -18,6 +20,7 @@
  */
 import * as THREE from 'three';
 import type { Personality } from './chatter/personality';
+import { brokenBar } from './morale';
 
 /** 0 no hose, 1 the Kiln, 2 the Kiln with thermite in the fuel. */
 export type FireLevel = 0 | 1 | 2;
@@ -59,12 +62,19 @@ export function fireSightFear(level: FireLevel, dist: number, determined: boolea
   return base * (level === 2 ? FIRE.thermite : 1) * (determined ? FIRE.grit : 1);
 }
 
-/** How low the sight alone may take him. */
-export const fireFloor = (level: FireLevel): number => (level === 2 ? FIRE.thermiteFloor : FIRE.floor);
+/** Morale kept above the bar that breaks him, so the sight alone never breaks a man. */
+export const ABOVE_BREAK = 1;
+
+/**
+ * How low the sight alone may take him: the level's floor, and never down to the morale at which this Dread breaks him
+ * (`morale.ts brokenBar`: Dread lifts every bar, so at full Dread a man breaks at 42, above both floors).
+ */
+export const fireFloor = (level: FireLevel, dread = 0): number =>
+  Math.max(level === 2 ? FIRE.thermiteFloor : FIRE.floor, brokenBar(dread) + ABOVE_BREAK);
 
 /** The sight fear actually taken this tick: never below the floor (a man already under it loses nothing more to the sight). */
-export function sightLoss(morale: number, perSecond: number, dt: number, level: FireLevel): number {
-  const room = morale - fireFloor(level);
+export function sightLoss(morale: number, perSecond: number, dt: number, level: FireLevel, dread = 0): number {
+  const room = morale - fireFloor(level, dread);
   return room <= 0 ? 0 : Math.min(room, perSecond * dt);
 }
 

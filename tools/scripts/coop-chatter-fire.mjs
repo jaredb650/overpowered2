@@ -41,15 +41,7 @@ export default async function (host, { sleep, outDir }) {
     }
     await host.evaluate(() => { window.__op2.ctx.waves.update = () => {}; });
     for (const page of party.pages) await page.evaluate(listen);
-    // The guest takes up the flamethrower with thermite in the fuel.
-    progress('guest flamethrower');
-    await guest.evaluate(() => {
-      const w = window.__op2.ctx.weapons;
-      w.setLoadout(['kiln'], 2);
-      w.grantMod('kilnThermite');
-      w.fitMod('kilnThermite', true);
-    });
-    // Both players beside the biggest squad; the guest in front of it.
+    // Both players at the biggest squad: the guest 6 m in front of it, the host 45 m off, so the men are after the guest.
     const at = await host.evaluate(() => {
       const { ctx } = window.__op2;
       const o = ctx.enemies.outpost;
@@ -58,24 +50,42 @@ export default async function (host, { sleep, outDir }) {
       if (!squad) return null;
       const m = squad.members.find(x => x.fighting) ?? squad.members[0];
       const stand = m.e.position.clone().add(new m.e.position.constructor(6, 0.1, 6));
-      ctx.player.teleport(stand.clone().add(new stand.constructor(-8, 0, -8)), 0);
+      ctx.player.teleport(stand.clone().add(new stand.constructor(-32, 0, -32)), 0);
       window.__cfsquad = squad;
       return stand.toArray();
     });
     check(at !== null, 'The host has a squad of two or more', { at });
     await guest.evaluate(p => { const { ctx } = window.__op2; ctx.player.teleport(new ctx.player.position.constructor(p[0], p[1], p[2]), 0); }, at);
-    await sleep(4000);
-    // The host's men see the guest's hose: in the player table, thermite, and on a man after the guest.
-    const seen = await host.evaluate(async () => {
+    // The host's own fear numbers, read and never set: the morale the sight of a hose has taken, and the men facing one.
+    const fear = () => host.evaluate(() => {
       const { ctx } = window.__op2;
       const o = ctx.enemies.outpost;
       const list = [];
       for (let i = 0; i < o.hoses.n; i++) list.push({ level: o.hoses.list[i].level, at: o.hoses.list[i].pos.toArray().map(v => +v.toFixed(1)) });
-      const facing = o.soldiers.filter(s => s.fighting && s.fireLevel === 2).length;
-      return { hoses: list, facing, host: ctx.weapons.current };
+      const men = o.soldiers.filter(s => s.fighting && s.e.alive);
+      return {
+        hoses: list, sight: +o.fireStats.sightMorale.toFixed(1), facing: men.filter(s => s.fireLevel === 2).length,
+        morale: +(men.reduce((a, s) => a + s.morale, 0) / Math.max(1, men.length)).toFixed(1), host: ctx.weapons.current,
+      };
     });
+    // Holding a rifle first: nothing.
+    await guest.evaluate(() => window.__op2.ctx.weapons.setLoadout(['harrow'], 2));
+    await sleep(4000);
+    out.before = await fear();
+    // The guest takes up the flamethrower with thermite in the fuel.
+    progress('guest flamethrower');
+    await guest.evaluate(() => {
+      const w = window.__op2.ctx.weapons;
+      w.setLoadout(['kiln'], 2);
+      w.grantMod('kilnThermite');
+      w.fitMod('kilnThermite', true);
+    });
+    await sleep(6000);
+    const seen = await fear();
     out.seen = seen;
+    check(out.before.hoses.length === 0 && out.before.facing === 0, 'With the guest holding a rifle, the host lists no hose and no man faces one', out.before);
     check(seen.hoses.length === 1 && seen.hoses[0].level === 2, 'The host sees one hose, the guest\'s, with thermite', seen);
+    check(seen.facing > 0 && seen.sight > out.before.sight, `The guest's flamethrower frightens the host's men: ${seen.facing} facing it, ${(seen.sight - out.before.sight).toFixed(1)} morale taken by the sight`, { before: out.before, after: seen });
     // The talk, rolls pinned: a man catches fire, "Kill him now!", a grenade kicked back.
     // Each one is retried while the squad is busy with something of its own (the game's own "Kill him now!", with the guest's
     // hose in front of it, holds the squad for several seconds): up to six tries, 3 s apart.
@@ -94,10 +104,8 @@ export default async function (host, { sleep, outDir }) {
           Math.random = () => 0.1;
           try {
             if (what === 'watch') return o.comms.talk.fire.watch(men[men.length - 1], true);
-            if (what === 'rush') {
-              for (const m of men) m.fireLevel = 2;
-              return o.comms.talk.fire.rush(squad, 2);
-            }
+            // Whoever is frightened is the game's own reading of the guest's hose (`fireLevel`), never set here.
+            if (what === 'rush') return o.comms.talk.fire.rush(squad, 2);
             const s = men[0];
             ctx.events.emit('grenade:returned', { how: 'kick', thrower: s.e.uid, kind: 'frag', pos: s.e.position.clone() });
             return o.comms.talk.returns.stats.said > 0;

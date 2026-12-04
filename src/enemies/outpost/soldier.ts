@@ -133,6 +133,8 @@ export class Soldier {
   /** When he may next back away from the hose, and next beg not to go near it. */
   fireBackAt = 0;
   fireBegAt = -99;
+  /** His current order came from his squad's own planning (not stealth, the Commander or a mission): fear may change it. */
+  squadOrder = false;
 
   grenades = 0;
   flashes = 0;
@@ -265,6 +267,7 @@ export class Soldier {
     this.fireLevel = 0;
     this.fireBackAt = 0;
     this.fireBegAt = -99;
+    this.squadOrder = false;
     this.grenades = this.flashes = 0;
     this.throwKind = null;
     this.throwCalled = false;

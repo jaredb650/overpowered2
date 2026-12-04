@@ -28,7 +28,8 @@ import { SHOUT_RANGE } from './conversations';
 import { CALLIN_FACT, countWord, type Subject } from './kit';
 import { CAST, personalityOf } from './personality';
 import { netListener } from './notice';
-import { rowsFor } from './rules';
+import { rowsFor, score, TIER_OF, type ChatterFacts } from './rules';
+import type { CommsKind } from '../events';
 import { ALLOW, BIT, conditionOf, type SpeakerCondition } from './condition';
 import type { Convo } from './conversations';
 import { FACTION } from './names';
@@ -308,9 +309,11 @@ export class Arrivals {
     // It waits for the radio net like any call; at a wave's start the net is busy, and 6 s lost a briefing in about one wave of
     // ten in the browser (tools/scripts/chatter-briefs.mjs), so it waits up to `OPENER_PATIENCE`.
     c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: OPENER_PATIENCE, turn: true, fresh: true });
+    // The question and the answer too, and here strictly: with no line left that this man has not said this match, the part
+    // is left out rather than said again (the opener's angle is chosen so it always has one, `freshOpener`).
     if (b) {
-      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6, fresh: true });
-      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6, fresh: true });
+      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6, fresh: true, pick: cv => (this.freshFor('waveBriefAsk', brief, cv.b) ? 'waveBriefAsk' : null) });
+      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6, fresh: true, pick: cv => (this.freshFor('waveBriefAnswer', brief, cv.c) ? 'waveBriefAnswer' : null) });
     }
     const label = angle ?? 'plain';
     this.angleUses.set(label, (this.angleUses.get(label) ?? 0) + 1);
@@ -321,10 +324,13 @@ export class Arrivals {
       // Said only when he has a row for it in his condition (the deadpan ones are a Fine man's), else left out.
       const by = a;
       const uid = a.e.uid;
+      // The one more thing as well: only a line for that fact nobody has said this match (Kiln kills every wave used to say
+      // "Flamethrower. Spread out." every wave).
       c.step('a', 'waveBriefMore', {
         flags: () => extra,
         patience: 6,
-        pick: () => (by.e.uid === uid && hasMore(more, conditionOf(by, this.w.now)) ? 'waveBriefMore' : null),
+        fresh: true,
+        pick: () => (by.e.uid === uid && hasMore(more, conditionOf(by, this.w.now)) && this.freshFor('waveBriefMore', extra, by, more) ? 'waveBriefMore' : null),
       });
     }
     this.stats.briefings++;
@@ -373,6 +379,24 @@ export class Arrivals {
       }
     }
     return best;
+  }
+
+  /**
+   * A line of `concept` nobody has said this match that this man may say with these facts (his tier, condition, personality, the
+   * radio), with `need` among its criteria when given. The briefing's parts are said only when one exists.
+   */
+  freshFor(concept: CommsKind, flags: Record<string, boolean>, s: Soldier | null, need?: string): boolean {
+    if (!s) return false;
+    const said = this.talk.comms.memory?.said;
+    const facts: ChatterFacts = {
+      faction: FACTION, tier: TIER_OF[s.state ?? 'steady'], role: s.role ?? null, flags, cond: conditionOf(s, this.w.now),
+      personality: personalityOf(s.voice), channel: 'radio',
+    };
+    for (const i of rowsFor(concept, FACTION)) {
+      if ((need && !RULES[i]!.criteria[need]) || (said && said[i]! > 0)) continue;
+      if (score(RULES[i]!, facts) >= 0) return true;
+    }
+    return false;
   }
 
   /** An opening line for this angle on this map that nobody has said this match and this man may say. */

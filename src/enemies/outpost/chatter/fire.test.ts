@@ -106,12 +106,17 @@ function wire() {
   return { ...world, arrive };
 }
 
-/** Plays `waves` waves: each squad arrives, is briefed, and loses a different share of its men. Returns the openers said. */
-function playWaves(waves: number): { openers: string[]; angles: string[] } {
+/**
+ * Plays `waves` waves: each squad arrives, is briefed, and loses a different share of its men (or the same, `same`), killed by
+ * `source`. Returns the openers said, every briefing line said, and the angles.
+ */
+function playWaves(waves: number, same = false, source = 'smg'): { openers: string[]; angles: string[]; all: string[]; rows: number[] } {
   const f = wire();
   const openers: string[] = [];
   const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'];
-  const losses = [5, 0, 6, 6, 2, 6, 6, 0, 4, 6];
+  const losses = same ? [5] : [5, 0, 6, 6, 2, 6, 6, 0, 4, 6];
+  // Kills by a weapon the side knows (the flamethrower), so every briefing has its "one more thing" about it.
+  if (source === 'kiln') f.comms.talk.notice.known.add('flamer');
   for (let w = 1; w <= waves; w++) {
     f.events.emit('wave:start', { wave: w, total: 6, boss: false });
     const { men } = f.arrive(names[(w - 1) % names.length]!);
@@ -122,13 +127,14 @@ function playWaves(waves: number): { openers: string[]; angles: string[] } {
     for (const m of men.slice(0, losses[(w - 1) % losses.length])) {
       m.e.alive = false;
       m.e.health = 0;
-      f.events.emit('enemy:killed', { enemy: m.e, damage: { source: 'smg' } } as never);
+      f.events.emit('enemy:killed', { enemy: m.e, damage: { source } } as never);
     }
     f.events.emit('wave:clear', { wave: w } as never);
     f.squads.length = 0;
     f.w.now += 60;
   }
-  return { openers, angles: [...f.comms.talk.arrivals.angles] };
+  const brief = f.heard.filter(l => l.kind.startsWith('waveBrief'));
+  return { openers, angles: [...f.comms.talk.arrivals.angles], all: brief.map(l => l.text), rows: brief.map(l => l.row!) };
 }
 
 describe('the wave briefing never repeats in a match', () => {
@@ -148,6 +154,17 @@ describe('the wave briefing never repeats in a match', () => {
     expect(openers).toHaveLength(10);
     expect(new Set(openers).size).toBe(10);
     for (const t of openers) expect(t.toLowerCase(), t).toMatch(/shift|lobby|reception|visitor|floor|badge|desk|building/);
+  });
+
+  it('the same history every wave, flamethrower kills every wave: no part of any briefing is said twice, on either map', () => {
+    for (const map of ['killhouse', 'office']) {
+      active.map = map;
+      const { openers, all, rows } = playWaves(10, true, 'kiln');
+      expect(openers, map).toHaveLength(10);
+      expect(new Set(rows).size, `${map}: ${all.join(' | ')}`).toBe(rows.length);
+      // The one more thing about the flamethrower is said, once.
+      expect(all.filter(t => /flamethrower|burns men alive/i.test(t)).length, map).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it('a mode past round ten never runs dry and does not repeat before it has to', () => {

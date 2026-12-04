@@ -237,6 +237,8 @@ export class Outpost {
   private mapReady = false;
   private routesLeft = 0;
   private moraleAt = 0;
+  /** True while a squad plans (`OutpostSquad.think`): its orders are the ones the flamethrower's line may stop. */
+  private squadPlanning = false;
   /** The players holding the flamethrower this morale tick (fireFear.ts). */
   readonly hoses = new Hoses();
   /**
@@ -808,7 +810,13 @@ export class Outpost {
       // A squad plans against the player it is fighting.
       const fought = this.quarryOf(q);
       if (crowd || fought) this.manager.focus(fought);
-      q.think();
+      // Orders given while the squad plans its own drills are the ones the fear of the flamethrower may stop (`order`).
+      this.squadPlanning = true;
+      try {
+        q.think();
+      } finally {
+        this.squadPlanning = false;
+      }
     }
     this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
@@ -973,8 +981,11 @@ export class Outpost {
     // Dazed by a blast, he does not know he was told anything.
     if (s.injuries.concussed(this.w.now)) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
-    // A frightened man facing the flamethrower will not go inside its reach (fireFear.ts): the order stops at the line.
-    if (s.fireLevel > 0 && !this.determined(s)) {
+    // A frightened man facing the flamethrower will not go inside its reach (fireFear.ts): his squad's own drill orders stop at
+    // the line. Never an objective: an alarm run or anything stealth drives, a Commander's post, a mission's order, a directed
+    // squad. Those are carried out, fear or not (a frightened guard still reaches the panel).
+    s.squadOrder = this.squadPlanning;
+    if (this.squadPlanning && !this.stealthMode && !s.squad.directed && s.fireLevel > 0 && !this.determined(s)) {
       const hose = this.hoses.nearest(dest, KEEP);
       if (hose && keepOut(hose.pos, dest, s.e.position, _keep)) {
         this.w.ctx.world.nav.nearest(_keep, 4, _keep);
@@ -1485,7 +1496,7 @@ export class Outpost {
     const determined = this.determined(s);
     if (sees) {
       const per = fireSightFear(hose.level, d, determined) * s.rankDef.fear;
-      const loss = sightLoss(s.morale, per, MORALE_TICK, hose.level);
+      const loss = sightLoss(s.morale, per, MORALE_TICK, hose.level, this.dread.value);
       if (loss > 0) {
         s.morale -= loss;
         s.scaredAt = now;
@@ -1494,10 +1505,14 @@ export class Outpost {
     }
     // Inside the reach, and not already on his way out of it: he backs off to the line, and may say why.
     const leaving = (s.hasOrder || s.task === 'move') && s.dest.distanceToSquared(hose.pos) >= KEEP * KEEP;
-    if (!determined && d < KEEP - 1.5 && now >= s.fireBackAt && !leaving) {
+    // Never over an objective: in stealth mode, in a directed squad, or while on an order his squad's planning did not give.
+    const onJob = this.stealthMode || s.squad.directed || ((s.hasOrder || s.task === 'move') && !s.squadOrder);
+    if (!determined && !onJob && d < KEEP - 1.5 && now >= s.fireBackAt && !leaving) {
       s.fireBackAt = now + BACK_EVERY;
       if (keepOut(hose.pos, e.position, e.position, _keep) && this.w.ctx.world.nav.nearest(_keep, 4, _keep)) {
         this.order(s, _keep, null, 2, 0);
+        // His own fear's order, not an objective: a later back-off may replace it.
+        s.squadOrder = true;
         this.fireStats.backedOff++;
         this.comms.talk?.fire.beg(s, hose.level);
       }
