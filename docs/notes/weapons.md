@@ -1602,7 +1602,9 @@ nothing there).
 
 **Measured in the range** (`tools/scripts/furrow-bayonet.mjs`, `FB_PROBE=1`, the game's own player): free lunge 5.38 m;
 at a Trooper 6 m off it ends 1.14 m from his front, 600 dealt, 12.5 m/s 0.1 s later; lockouts 0.20 s (hit) and 0.30 s
-(miss); a Trooper rides the blade 0.36 s and is thrown about 1.9 m on; with a wall 1 m behind him he is pinned and his chest
-stays within 0.21 m of the wall for 2 s; a Brute takes 600 and is not carried. `src/weapons/bayonet.test.ts` holds the rest.
+(miss); a Trooper rides the blade 0.36 s (0.28 s of it within 0.8 m of the muzzle) and is thrown 1.6 to 2.3 m on at about 6 to 7 m/s;
+with a wall 1 m behind him he rides 0.2 s, is pinned, his chest stays within 0.24 m of the wall for 2 s, and the pin stops the
+player's speed along the charge (they do not run on into him); a Brute takes 600 and is not carried. Co-op: matrix cases
+`furrow-stab` and `furrow-charge` pass host and guest firing, and the guest-charge proof passes. `src/weapons/bayonet.test.ts` holds the rest.
 **Not yet:** the real model (piece 2) and its stab, lunge and downward stab clips; until it lands the stand-in does not move.
 
