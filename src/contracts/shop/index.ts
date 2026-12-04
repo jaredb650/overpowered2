@@ -1,6 +1,6 @@
 /**
  * The Crucible's shop at run time (docs/proposals/weapons-update.md, section 10): the credits, the break's length, and buying.
- * `ctx.contracts.shop` on a page where it is on (`SHOP_ON`), null elsewhere. The rules are rules.ts, the prices and the pay data.ts. The only way in is the supply pod each break brings (progression/pickups/pods.ts): E at it
+ * `ctx.contracts.shop` on a page where it is on (`SHOP_ON`), null elsewhere. The rules are rules.ts, the prices and the pay data.ts. The way in is the supply pod each break brings (progression/pickups/pods.ts), or in The Sandbox terminal 1 (src/proving): E at it
  * emits `shop:open`, and the menu (ui/screens/procurement.ts) goes up over the paused run as Outpost Defense's shops do.
  */
 import type { Ctx } from '../../core/contracts';
@@ -8,7 +8,7 @@ import { DEV_TOOLS } from '../../core/devflags';
 import type { ModId, WeaponId, WeaponSystem } from '../../core/gameplay';
 import { paysFor } from '../defense/data';
 import { ACTIVE } from '../select';
-import { BOSS_PAY, killPayIn, SHOP_ANYTIME, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK, wavePayIn, type SupplyId } from './data';
+import { BOSS_PAY, killPayIn, priceOf, SHOP_ANYTIME, SHOP_FREE, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK, wavePayIn, type SupplyId } from './data';
 import { MOVE } from '../../player/tuning';
 import type { Loadout } from '../../progression/implants';
 import { ChipRack } from '../chips';
@@ -52,8 +52,8 @@ export class CrucibleShop {
   /** A wave has just been cleared: the break that follows is lengthened to `SUPPLY_BREAK` once it has begun. */
   private stretch = false;
 
-  /** `chips`: the run's brain chips (contracts/chips.ts), bought and fitted here. */
-  constructor(private readonly ctx: Ctx, readonly chips = new ChipRack()) {}
+  /** `chips`: the run's brain chips (contracts/chips.ts), bought and fitted here. `free`: the free shop (data.ts `SHOP_FREE`). */
+  constructor(private readonly ctx: Ctx, readonly chips = new ChipRack(), readonly free = SHOP_FREE) {}
 
   init(): void {
     const { events } = this.ctx;
@@ -114,7 +114,7 @@ export class CrucibleShop {
       implants: this.loadout.owned, implantsFitted: this.loadout.fitted,
       slots: this.loadout.streakSlots, hardwareSlots: this.loadout.hardwareSlots, implantTiers: this.loadout.tiers,
       chips: this.chips.owned, chipsFitted: this.chips.fitted, chipSlots: this.chips.slots, full: this.full(),
-      wavesUnlocked: this.wavesUnlocked,
+      wavesUnlocked: this.wavesUnlocked, free: this.free,
     };
   }
 
@@ -203,7 +203,7 @@ export class CrucibleShop {
       w.grantMod(act.id);
       w.fitMod(act.id, true);
     }
-    this.credits -= offer.ware.price;
+    this.credits -= priceOf(offer.ware, this.free);
     return null;
   }
 

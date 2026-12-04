@@ -218,6 +218,8 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   dazed: { kind: 'dazedReply', chance: 0.4 },
   cleared: { kind: 'welcomeBack', chance: 0.45 },
   surrender: { kind: 'surrenderSeen', chance: 0.4 },
+  // A frightened man begging not to go near the flamethrower: the leader forces it, and he goes (chatter/fire.ts).
+  fireBeg: { kind: 'fireForce', chance: 0.4, lead: true, then: 'fireGo', thenChance: 0.5, flags: { scared: true } },
   manDown: { kind: 'deathSeenReply', chance: 0.7, prefer: CAST.flat, personal: true, then: 'griefAck', thenChance: 0.35 },
 };
 
@@ -274,6 +276,8 @@ export interface SayWith {
    * screen as he talks). One delivery, by row, so every screen hears it; never queued, so never said twice.
    */
   force?: boolean;
+  /** Only a row not said this match while one is left (rules.ts `fresh`): the wave briefing. */
+  fresh?: boolean;
 }
 
 /**
@@ -624,6 +628,7 @@ export class Comms {
     facts.personality = s ? personalityOf(s.voice) : null;
     facts.channel = extra?.channel;
     facts.personal = extra?.personal ?? false;
+    facts.fresh = extra?.fresh ?? false;
     // His pair, if still on his feet in the squad: the crawling man calls him by name.
     // When recorded voice clips are active for garrison troops, only nicknames exist for {dead} and {buddy}; without a nickname, fall back to the plain voiced row.
     const voicesOn = ((w.ctx.hud as { settings?: { voices?: number } } | undefined)?.settings?.voices ?? 1) > 0;

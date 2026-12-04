@@ -62,6 +62,8 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
+`auger_shot.mp3` (the AUGER 20 mm anti-tank rifle's shot, 2026-12-04) in `public/audio/sfx/guns` is an owner-supplied recording,
+its right channel kept as mono, trimmed to the blast, faded out by 3.2 s, normalized to -0.9 dBFS and encoded to 44.1 kHz 160 kbit/s MP3.
 `awl50_shot.mp3` (the .50 Cal Awl conversion, `Awl50MoreHi.mp3`, 2026-12-03, replacing `awl50NewShot.mp3` of the same day and `50_cal_shot__3_.mp3` of 2026-11-23), `awl50_suppressed_shot.mp3` (the .50 Cal Awl conversion through its suppressor, `awl50SuppressedNewShot.mp3`, 2026-12-03, replacing `awl50silence.mp3` of 2026-11-23), `pump_shotgun_suppressed_shot.mp3` (the Breacher pump shotgun through its suppressor, `suppressorPump.mp3`, 2026-11-23), `billhook_shot.mp3` (the Billhook SPAS-12, `billhookShot.mp3`, 2026-11-23), `gaff_shot.mp3` (the Gaff harpoon cannon, `gaffShot.mp3`, 2026-11-23), `billhook_bolt_release.mp3` (`billHookBoltRelease.mp3`, 2026-11-23), `gimlet_bolt_release.mp3` (`gimletBoltRelease.mp3`, 2026-11-23), `deuce_open.mp3` (`deuceOpen.mp3`, 2026-11-23), `deuce_shell_in.mp3` (`deuceInsertShell.mp3`, 2026-11-23), `deuce_close.mp3` (`deuceClose.mp3`, 2026-11-23), and `mgl_shot.mp3` (the Milkor MGL 40 mm
 revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed and encoded to 44.1 kHz MP3.
 `autoraffica_shot.mp3` (the Autoraffica machine pistol, always suppressed) in `public/audio/sfx/guns` is the owner's own sound too
@@ -78,7 +80,11 @@ pulled back, flicked up into the notch, magazine out, magazine in, handle slappe
 `harrowBeefierSuppressed.mp3` (trimmed, mixed down to mono, normalised, faded out).
 `tacker_shot.mp3` and `tacker_suppressed_shot.mp3` (the Tacker's shot, bare and through its suppressor; 2026-12-03, the owner's
 `tackerShot.mp3` and `tackerSuppressed.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono,
-normalised and encoded to 44.1 kHz MP3.
+normalised and encoded to 44.1 kHz MP3. Both were replaced on 2026-12-04 by the owner's own `tackerShotNew.mp3` and
+`tackerSuppressedNew.mp3` (trimmed, mixed down to mono, normalised, faded out).
+`tacker_mag_out.mp3`, `tacker_mag_insert.mp3` and `tacker_mag_in.mp3` (the Tacker's magazine coming out, sliding in and seating;
+2026-12-04) in `public/audio/sfx/guns` are the owner's own `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`, trimmed, mixed down to
+mono, normalised and faded out; the insert is cut in two before its seat clunk.
 The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/guns` are the owner's own recordings too, the owner's minigun
 set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
 tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to

@@ -15,6 +15,8 @@ export type Subject =
   | 'sword' | 'energyBlade' | 'akimbo' | 'howitzer' | 'ironStorm' | 'mountedGun' | 'autocannon' | 'beltFed' | 'autoclave' | 'harpoon'
   | 'stakegun' | 'flamer' | 'beam' | 'homing' | 'sticky' | 'satchel' | 'shovel' | 'crowbar' | 'cosh' | 'knife' | 'smartPistol'
   | 'bigMag' | 'shield'
+  // Thermite in the flamethrower's fuel: said only after the flamethrower, as a correction (as the sword's glow is).
+  | 'thermite'
   // What the gear does.
   | 'parry' | 'suppressed' | 'grenadeKick'
   // Brain chips and hardware.
@@ -24,7 +26,7 @@ export type Subject =
 
 /** Seen in his hands (as opposed to raised by an event). */
 export const KIT_SUBJECTS: ReadonlySet<Subject> = new Set<Subject>([
-  'sword', 'energyBlade', 'akimbo', 'howitzer', 'ironStorm', 'mountedGun', 'autocannon', 'beltFed', 'autoclave', 'harpoon', 'stakegun',
+  'sword', 'energyBlade', 'thermite', 'akimbo', 'howitzer', 'ironStorm', 'mountedGun', 'autocannon', 'beltFed', 'autoclave', 'harpoon', 'stakegun',
   'flamer', 'beam', 'homing', 'sticky', 'satchel', 'shovel', 'crowbar', 'cosh', 'knife', 'smartPistol', 'bigMag', 'shield',
 ]);
 
@@ -49,6 +51,7 @@ export function kitOf(weapon: WeaponId, has: (mod: ModId) => boolean, akimbo: bo
   if (main) out[n++] = main;
   if (weapon === 'sword' && has('swordEnergy')) out[n++] = 'energyBlade';
   if (weapon === 'mgl' && has('mglSticky')) out[n++] = 'sticky';
+  if (weapon === 'kiln' && has('kilnThermite')) out[n++] = 'thermite';
   if ((weapon === 'flail' && has('flailBox')) || (weapon === 'piledriver' && has('piledriverBox'))) out[n++] = 'bigMag';
   return n;
 }
@@ -69,7 +72,7 @@ const BLUNT_SOURCES: ReadonlySet<string> = new Set(['shovel', 'crowbar', 'baton'
 /** The nickname fact for a subject: "Sword guy, left side!" (`nickSword` in lines.json). Only the gear a man is named by. */
 export const NICK: Partial<Record<Subject, string>> = {
   sword: 'nickSword', energyBlade: 'nickSword', howitzer: 'nickHowitzer', ironStorm: 'nickBarrels', mountedGun: 'nickBigGun',
-  flamer: 'nickFlamer', harpoon: 'nickHarpoon', shovel: 'nickShovel', akimbo: 'nickTwoGuns', beam: 'nickBeam', shield: 'nickShield',
+  flamer: 'nickFlamer', thermite: 'nickFlamer', harpoon: 'nickHarpoon', shovel: 'nickShovel', akimbo: 'nickTwoGuns', beam: 'nickBeam', shield: 'nickShield',
   knife: 'nickKnife', autoclave: 'nickDish', autocannon: 'nickCannon',
 };
 /** Every nickname fact, to clear before a line. */
@@ -86,14 +89,24 @@ export interface DeathFacts {
   kicked: boolean;
   stomped: boolean;
   blunt: boolean;
+  /** Cut in two (a sword's slice). */
+  halved: boolean;
+  /** Burned to death (a fire kill, or he died alight). */
+  burned: boolean;
+  /** Cut or stabbed with a blade, nothing coming off (a beheading or a halving is its own). */
+  bladed: boolean;
+  /** Set by the witness, not here: a second man of the squad cut down by the blade within seconds ("What is he, a ninja?"). */
+  ninja: boolean;
 }
-export const DEATH_FLAGS: readonly (keyof DeathFacts)[] = ['beheaded', 'blownApart', 'vaporised', 'boiled', 'harpooned', 'pinned', 'kicked', 'stomped', 'blunt'];
+export const DEATH_FLAGS: readonly (keyof DeathFacts)[] = [
+  'beheaded', 'blownApart', 'vaporised', 'boiled', 'harpooned', 'pinned', 'kicked', 'stomped', 'blunt', 'halved', 'burned', 'bladed', 'ninja',
+];
 
 /**
  * Fills `out` from the kill and returns whether any of it is worth a grief line of its own. A call-in's kill is the call-in's
  * (its own lines); a plain round is a plain "Man down". `headOff` is whether his head came off (enemy.char.severed).
  */
-export function deathFlags(k: Pick<KillEvent, 'gibbed' | 'damage'>, headOff: boolean, out: DeathFacts): boolean {
+export function deathFlags(k: Pick<KillEvent, 'gibbed' | 'damage'> & { sliced?: boolean; enemy?: { burning?: number } }, headOff: boolean, out: DeathFacts): boolean {
   const source = k.damage?.source ?? '';
   for (const f of DEATH_FLAGS) out[f] = false;
   if (ASSIST_SOURCES.test(source) || source.startsWith('ally_') || source.startsWith('frame')) return false;
@@ -105,7 +118,10 @@ export function deathFlags(k: Pick<KillEvent, 'gibbed' | 'damage'>, headOff: boo
   else if (source === 'stomp') out.stomped = true;
   else if (KICK_SOURCES.has(source)) out.kicked = true;
   else if (headOff) out.beheaded = true;
+  else if (k.sliced === true) out.halved = true;
   else if (k.gibbed) out.blownApart = true;
+  else if (k.damage?.type === 'fire' || (k.enemy?.burning ?? 0) > 0) out.burned = true;
+  else if (BLADE_SOURCES.has(source)) out.bladed = true;
   else if (BLUNT_SOURCES.has(source)) out.blunt = true;
   else return false;
   return true;

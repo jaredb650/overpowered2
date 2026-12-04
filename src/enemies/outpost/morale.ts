@@ -12,6 +12,9 @@ const BROKEN_AT = 12;
 /** How far full Dread lifts every bar. */
 const DREAD_LIFT = 0.3;
 
+/** The morale at or under which this Dread breaks a man (`moraleState`). */
+export const brokenBar = (dread: number): number => BROKEN_AT + dread * DREAD_LIFT;
+
 export function moraleState(morale: number, dread: number): MoraleState {
   const lift = dread * DREAD_LIFT;
   if (morale <= BROKEN_AT + lift) return 'broken';

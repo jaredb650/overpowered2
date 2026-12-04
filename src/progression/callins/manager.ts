@@ -727,6 +727,15 @@ export class CallInManager implements CallinLink {
     this.seats.eject();
   }
 
+  /**
+   * A Sandbox terminal opened (src/proving): a call-in being aimed or a seat key being held is let go with nothing called. The
+   * call-in stays held. One already called (a jammed uplink's wait, a strike in flight) goes on.
+   */
+  cancelPending(): void {
+    this.tapHold.cancel();
+    if (this.targeting.id) this.leaveTargeting('callin_cancel');
+  }
+
   /** The player died: nothing is left half-open, but strikes already called in still land. */
   onDeath(): void {
     this.badlandsTerminal?.close();

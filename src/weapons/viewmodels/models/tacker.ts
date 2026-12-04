@@ -966,7 +966,7 @@ function clip(a: Anim): void {
     if (!twoHandedStock) h.base = 'pouchL';
     if (fromEmpty) {
       // Empty reload: drop/swap grip mag along GRIP_RAKE, then reach inside carry handle to pull hook charger straight back.
-      // Foley: out 0.05, in 0.48, charging handle rack 0.76.
+      // Foley: out 0.05, insert 0.288, seat clunk 0.475, charging handle rack 0.76.
       const out = seg(p, 0.05, 0.19);
       const inn = seg(p, 0.34, 0.48);
       const away = inQuad(out) * (1 - outCubic(inn));
@@ -996,7 +996,7 @@ function clip(a: Anim): void {
       h.shape(HANDS.pinch, hold(p, 0.62, 0.70, 0.84, 0.90));
     } else {
       // Tactical reload (round left in chamber): swap magazine cleanly along GRIP_RAKE and skip the charging handle.
-      // Foley: out 0.06, in 0.60.
+      // Foley: out 0.06, insert 0.353, seat clunk 0.594.
       const out = seg(p, 0.06, 0.22);
       const inn = seg(p, 0.42, 0.60);
       const away = inQuad(out) * (1 - outCubic(inn));

@@ -651,3 +651,103 @@ Complete Spine v2 rebuild of the Harrow battle rifle. Replaces the earlier 9.6k 
   - *Tuned bolt* (`harrowBolt`): gleaming fluted chrome bolt carrier (`boltTuned`) visible in the right ejection port, oversized knurled stainless left charging handle (`chargeTuned`), and stainless deflector/takedown hardware (`boltHardware`).
 - **Animations (`clip`):** Zero gun roll (`gunR.z === 0`) and zero yaw (`gunR.y === 0`) throughout draw, firing, and both reloads. Empty reload (1.35 s) runs the full MP5/G3 sequence: pinch & pull forward charging handle back, flick up into the HK lock notch (`chargePivot`), swap magazine, raise open left palm above the handle (`chargeSlapReady`), and HK slap straight down (`chargeSlapHit`) to slam the bolt home. Tactical reload (1.053 s) runs a clean brisk mag swap. Unsuppressed `harrowShort` adds a punchy straight-back/pitch concussive jolt without roll (none with the can or the SD barrel).
 - **Proof captures:** `tools/out/harrow2/` (30 dpr-2 1440×900 FP/ADS/studio/inspect stills + 4 motion sheets: `sheet-reload-empty.png`, `sheet-reload-tac.png`, `sheet-fire-base.png`, `sheet-fire-short.png`, plus `coop-fx/`).
+
+## Auger viewmodel (`models/auger.ts`, 2026-12-04)
+
+The AUGER is a real gun copied from photographs, the 20 mm Solothurn S-18/1000 anti-tank rifle, under another name (owner:
+"model it to look exactly like the real rifle"). No markings, stamps or maker's name on it, and **no glow lines**: the real
+one has none, so this is the one gun that leaves the house style there on purpose. The only lit thing is the telescope's
+reticle, and that is unlit black. Plan and finish line: `docs/proposals/auger.md` section 6.
+
+- **Size.** 2.05 m from the brake's face to the butt pad's tip (0.93 of the real 2.2 m): muzzle at z -1.569, butt at +0.480.
+  The grip, guard and trigger are drawn at the model's origin with the grip's front 22 mm behind it, as on the other key 4
+  guns, so the right hand sits the same. Everything else is measured from the photographs' datum and drawn under one shift
+  (`Z0`, 16 mm): a point given to the rig (a socket, a sight) adds it. Change a station along the gun in datum numbers.
+- **Muzzle to butt** (datum z): a plain cylinder of a brake 11.5 cm long and 3.3 cm across with five round holes drilled clean
+  through it from flank to flank (one sees through them: the flanks are patches fitted round each hole, the top and bottom
+  turned arcs, each hole has its own wall; `brake()`), behind a collar flared forward to a 4.6 cm rim; 72.5 cm of bare barrel
+  (35 % of the gun), tapering from 4.2 cm to 2.9; the stepped mouth, a groove, a plain ring, the knurled collar, a flange and
+  a plain ring (-0.682 to -0.516); the sleeve with the bipod's clamp at -0.464 (0.54 of the length from the muzzle); an
+  octagonal front housing 8 cm tall (-0.389 to -0.150) with the latch lever on its top left; the rear box, 12.7 cm tall and
+  6.8 wide with a wide chamfer along each top edge, to +0.378, the bore 4.5 cm above its underside; a riveted strip along the
+  belly (30 on the right); the steel butt plate, the heel block with two lightening slots a side, and the black rubber pad,
+  a beak hooked back and up, hollow down its back.
+- **Right flank:** a long shallow recess with the ratchet's cover plate, the ejection window (-0.138 to +0.094) with its dust
+  cover standing open flat out from the top edge, the cocking piece in it (part `bolt`), and the crank: a round hub at
+  +0.308, a flat arm lying forward 11.9 cm, a black mushroom knob (part `crank`, bodies `crankStd` and `crankGeared`). A
+  knurled cup on the hinge pin at the box's top front corner.
+- **Left flank:** the well block standing 2.2 cm out and hanging 2.8 cm below the belly, the magazine catch and its spring
+  behind it, and the optical sight: a faceted body flush with the box's top over the magazine, the objective tube out of its
+  front with a flip-up ring on a hinge, a black-painted eyepiece cone behind (part `eyepiece`). Along its top the open
+  sights' furniture: a latch bar, the range drum, the elevation knob with a small aged-brass cap, the slide and scale, the
+  rack. **The eyepiece is hidden once the gun is aimed through the open sights** (the clip, from `a.aim` at 0.85, where the
+  rig hides a scope's tube): it sits 4 cm under the sight line a hand's width from the eye, and drawn it was a black dome
+  over the bottom of the screen. With the telescope fitted it stays (the eyecup is on it). Do not move the eye back
+  instead: at a longer `relief` the whole cone and the magazine come into the picture.
+- **Magazine** (part `mag`): a flat steel box out of the left flank, 23.5 cm along the bore, reaching 20 cm from the gun's
+  middle, ten pressed ribs across its top and underside, its outer end raked and its back edge slanted. Its inner end,
+  inside the gun until it is out, is open between two lips with two rounds showing (`r0`, `r1`: long belted brass cases).
+  Round `r0` is drawn while the magazine in view has one round, `r1` while it has two: the gun's count, or the fresh
+  magazine's once that is the one in view (`min(magSize, mag + reserve)`). Each round carries its own bullets (`tipStd`,
+  `tipTungsten`, `tipScab` on `r0`; the same names with a `1` on `r1`), so a hidden round takes its bullet with it. The
+  rounds are inside the gun while the magazine is, so a special load also shows as a thin band of its colour along the top
+  lip of the magazine's outer end, over the edge (parts `bandTungsten`, blue, and `bandScab`, yellow; main agent's ruling,
+  2026-12-04: an ammunition cue, not a marking). It reads from above in the hands and from the flank in the shop.
+- **Under it:** the trigger plate (a strip raked down from a pin under the front housing into a deep wedge), a thin stamped
+  guard, a walnut-brown composition grip grooved all round (sixteen grooves, raked back 15 degrees, 10.4 cm below the belly:
+  0.8 of the rear box's height, as the levelled right-side photograph measures; a slight flare at the heel), the monopod
+  (part `monopod`: a clevis, a screw post with a knurled sleeve, a dish foot 18.7 cm below the belly).
+- **Bipod** (part `bipod`, legs `legL` and `legR`, feet the size of a saucer on ball joints): at rest it is folded **forward**
+  under the collars with the legs together; `a.charge` (the brace, mod `augerBipod`) swings it down a quarter turn and
+  spreads the legs 0.5 rad. The spade feet are parts `spades` and `spadesR`, one under each dish. Forward, not back along
+  the body as the plan first had it: back, the legs would lie through the trigger plate and the left hand.
+- **Sights.** Open: the post in the flip-up ring (`frontPost`) seen through a thin ring leaf at the back of the rack
+  (`rearLeaf`), 28.8 cm apart on a level line 7.75 cm left of the bore and 2.5 cm over the box's top; `relief` 0.4. The
+  telescope (mod `augerScope`) is the sight body the gun always wears, fitted out: part `scope` adds a rubber eyecup over the
+  cone with the eye lens and a three-post reticle, and `scopeInner` a hood on the objective (hidden once aimed). The socket
+  `scopeEye` and the eyepiece's dark rim come from `eyepieceShade`. Fitted, `def.dress` folds the ring leaf forward, in the
+  hands and on a resting copy.
+- **Finishes** (redone 2026-12-04 after the look check: the first set read as flat violet in the game's cold light and as a
+  dark shape in the shop). The body is a neutral near-black steel (`BLUE`, 0x4b4b4f, low metalness so the studio's lights
+  land on it, the kit's `satin` kind so flat faces do not read as cast) with next to no edge wear (0.1: at more, every edge
+  drew a pale line like an outline). The polished plates carry a faint brown-plum patina (`BLUE_BRIGHT`); keep it faint, at
+  more they read as brown rectangles stuck on. Along each top chamfer the bluing is worn to grey steel (`EDGE_STEEL`, matte:
+  it is the surface most seen in first person and a bright one reads as chrome). The barrel is the glossiest part and a
+  step brighter than the body (`BARREL`); a bright ring behind the brake (`RING`); the knurled collar a light matte grey
+  (`KNURL`); small parts `WORN` and `WORN_DARK`; a dull grey phosphate on the magazine; walnut-brown composition; black
+  knobs and rubber. Brass on the rounds; aged brass (`AGED_BRASS`) on the oiler cap and the elevation knob's small cap. In
+  the shop's studio (side on, zoom 1.5) the band round the gun now averages 13.1 against the Sabot's 13.0 and the
+  Autocannon's 15.6, its brightest pixel 253 (it was 12.2 and 193).
+- **Hands.** Right on the grip (`gripR`), finger on the trigger. Left under the front housing just behind the sleeve
+  (`gripL`, the shared `model.support` frame), palm up, thumb up the left side: ahead of the magazine, which fills the left
+  flank at the grip, and between the trigger plate's tip and the bipod's lug. `magHold` is under the magazine's outer half;
+  `crankHold` is on `crankGrip`, the knob's own frame, which the clip turns back by the crank's angle so a hand on the knob
+  keeps its wrist while the arm swings; the hand takes the knob from above and outboard, as a door knob is taken, closed
+  round it (`HANDS.crank`, added for it).
+- **Shot** (0.7 s apart; `augerBarrel`, `augerBolt`, `augerHit`). Part `barrel` (the bare run, the flared collar and the
+  brake; the stepped collars stay, as a short-recoil barrel slides in its sleeve) runs 6 cm back into the collar's mouth
+  inside 0.02 s, holds to 0.08, is home by 0.26 and overshoots a touch to 0.32. The bolt runs 12 cm back and forward in the
+  window between 0.04 and 0.26 s. The gun is shoved 1.2 cm more into the shoulder with 0.012 rad of climb on top of the
+  rig's spring (back 0.2, lift 0.02, pitch 0.09, omega 24, zeta 0.5, **no roll and no yaw**), and takes the barrel's two
+  stops. Everything is home by 0.45 s. A shot barely heats the barrel (`heatPerShot` 0.04): it must not glow.
+- **Reload** (`AUGER_RELOAD`, fractions of the reload, matched to the row's sounds). *From empty, 2.6 s:* the muzzle tips up
+  0.12 rad and the gun comes a little right; the left hand takes the magazine straight out to the left and down out of view
+  (0.12 to 0.30, the sound at 0.14); a full one comes up the same way and in, seated at 0.54 with a knock (sound 0.52); the
+  left hand is back under the gun by 0.62 and the right goes to the knob; the gun is drawn 15 cm left across the body, 16 cm
+  forward and 5 cm up so the fist on the knob is in the picture; three strokes (0.64 to 0.70, 0.72 to 0.78, 0.80 to 0.86,
+  the clicks at 0.66, 0.74, 0.82), each swinging the knob 1.4 rad up and back over the hub and down again and drawing the
+  bolt a third of its run;
+  the bolt is let go at 0.88 and is home by 0.93 (the slap at 0.9); the right hand is back on the grip by 1.0. *With a round
+  chambered, 1.87 s:* the magazine only (out 0.17, in 0.74; sounds 0.19, 0.72), no crank, the right hand never leaves the
+  grip. *Geared crank (mod `augerCrank`), 2.0 s:* magazine out 0.16, in 0.68, one stroke 0.74 to 0.84 that draws the whole
+  bolt. Shoves and tips only: `gunR.y` and `gunR.z` stay 0 in all three.
+- **Draw** (0.4 s): up from low right, the muzzle last.
+- **Cost.** 45,152 triangles and 30 draws with every part built; 39,144 and 17 draws as issued; 42,716 and 24 with the
+  telescope, the spades, the tungsten rounds and the geared crank all fitted. The test caps them at 60,000 built, 40,000 and
+  22 draws as issued.
+- **Tests:** `models/auger.test.ts` (the names the gameplay code is promised, the size and layout, the budget, the shot, the
+  three reloads against the row's sounds, the rounds by the count, the eyepiece hidden when aimed, the ammunition bands).
+- **Proof scripts:** `tools/scripts/auger-shots.mjs` (the ten fixed views and their contact sheet, hand and part close-ups;
+  `AUGER_MODS` fits mods), `auger-recoil.mjs` and `auger-reload.mjs` (triggers for `tools/sheet.mjs`; `AUGER_RELOAD=empty|mag|geared`).
+  The turntable stills are read off the canvas after compiling the scene's shaders: on the sandbox's own studio page a
+  plain screenshot now and then shows a frame with whole parts missing.

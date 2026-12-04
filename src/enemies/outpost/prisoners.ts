@@ -10,6 +10,7 @@
  * again to let him go, hold E to cuff him, and the drone snatches him away (airlift.ts). The human shield (hold E to take him by the
  * collar and put him between you and his friends) is switched off by `HOSTAGES.on` for now.
  */
+import { fireGives } from './fireFear';
 import * as THREE from 'three';
 import type { PlayerDamage } from '../../core/contracts';
 import { chance, clamp } from '../../core/math';
@@ -144,7 +145,7 @@ export class Prisoners {
   // Giving up
   // -------------------------------------------------------------------------------------------
 
-  /** How many of the five signs he can see from where he stands. */
+  /** How many of the signs he can see (five, and the flamethrower) from where he stands. */
   signs(s: Soldier): number {
     const { o } = this;
     const e = s.e;
@@ -157,12 +158,14 @@ export class Prisoners {
     if (o.hostile <= o.peakHostile * LOST_SHARE) n++;
     if (s.weapon !== 'primary' || (s.mag <= 0 && s.reserve <= 0)) n++;
     if (e.health < e.maxHealth * BADLY_HURT || s.injuries.condition === 'mortal') n++;
+    // Facing the flamethrower is a sign of its own (fireFear.ts): nobody wants to burn for the Council.
+    if (s.fireLevel > 0) n++;
     return n;
   }
 
   /** The odds he takes it, once he has seen enough. */
   private willingness(s: Soldier): number {
-    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1));
+    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel));
   }
 
   /** A man takes stock. Runs on the morale tick. */
