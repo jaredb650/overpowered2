@@ -11,6 +11,7 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
+import type { SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
@@ -483,8 +484,15 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
-  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /**
+   * A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts). Noted during the ray and
+   * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
+   */
+  spall?: SpallSpec;
+  /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
+  spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;

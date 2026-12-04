@@ -70,8 +70,16 @@ export const AUGER = {
   wave: { radius: 1.2, daze: 0.6, struck: 0.45 },
   /** The shove on the shooter, m/s. */
   push: { ground: 2.2, air: 3.5 },
-  /** A kill's throw: m/s a unit of force, clamped to `throwMin`..`throwMax`, the lift, and the body's weight it is reckoned at. */
-  throwPerForce: 0.04, throwMin: 6, throwMax: 16, throwLift: 0.2, throwMass: 80,
+  /**
+   * A kill's throw: m/s a unit of force, clamped to `throwMin`..`throwMax`, the lift, and the body's weight it is reckoned at.
+   * 0.038 (plan 0.04): the round's own push adds about 1 m/s, and 0.04 measured 12.9 to 13.4 m/s peaks on the range against
+   * the 11 to 13 asked; 0.038 lands the plain round's at about 12.
+   */
+  throwPerForce: 0.038, throwMin: 6, throwMax: 16, throwLift: 0.2, throwMass: 80,
+  /** The shake where its round lands: `shake` at the impact falling (squared) to none `reach` m from the eye. */
+  impactShake: { shake: 0.03, reach: 10 },
+  /** The barrel's clank home after each shot (Weapons.ts): the sound, its pitch, and seconds after the shot. */
+  clank: { id: 'harrow2_bolt_lock', pitch: 0.7, delay: 0.3 },
   /** Where a body cone starts: this far past where the round went into him (PENETRATION.bodyDepth). A wall cone: past the face. */
   wallOut: 0.05,
 } as const;

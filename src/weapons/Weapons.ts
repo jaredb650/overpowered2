@@ -24,6 +24,8 @@ import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
 import { MattockFire } from './mattockFire';
+import { augerPush, augerWave } from './augerFire';
+import { AUGER } from './auger';
 import { backblast, fillShot } from './shot';
 import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -162,6 +164,8 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly handling = new Handling();
   /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
   private mattockFire: MattockFire | null = null;
+  /** The men the AUGER's crack looks through (augerFire.ts `augerWave`). */
+  private readonly augerFound: EnemyInstance[] = [];
   private streamOn = false;
   private loop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
@@ -2574,6 +2578,12 @@ export class Weapons implements WeaponSystem, Guard {
     // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
     if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
+    // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), and its barrel clanks home a moment
+    // after the shot.
+    if (def.spall) {
+      augerPush(c.player, false);
+      c.audio.play(AUGER.clank.id, { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch });
+    }
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
@@ -2601,6 +2611,8 @@ export class Weapons implements WeaponSystem, Guard {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
         if (planned > 0) mattock!.after(i, res, def);
+        // The AUGER's crack beside its path is the host's (a guest's round is waved by the host's watcher, watch.ts).
+        if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
     }
   }

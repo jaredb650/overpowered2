@@ -15,6 +15,7 @@ import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
 import type { RumbleSpec } from './rumble';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
+import { AUGER, type BraceSpec, type SpallSpec } from './auger';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -295,8 +296,15 @@ export interface WeaponDef {
   pierce?: number;
   /** Share of its damage the round keeps past each body it pierces (ShotSpec `pierceKeep`). */
   pierceKeep?: number;
-  /** The round's own world impact where the world stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where the world stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /** A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts `SpallSpec`). */
+  spall?: SpallSpec;
+  /**
+   * The bipod's brace (the AUGER's `augerBipod`, weapons/auger.ts `BraceSpec`): standing still `settle` s braces the gun, and
+   * braced it fires at `interval` with its kick, shake and FOV punch scaled and no shove. Moving unbraces it at once.
+   */
+  brace?: BraceSpec;
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**
@@ -726,8 +734,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 10, reserve: 30, maxReserve: 60, reloadTime: 2.6, drawTime: 0.4,
     interval: 0.7, damage: 450, severMult: 8, force: 300, headshotMult: 2,
     penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 650,
-    killStop: HEAVY_KILL_STOP, impactScale: 2.6,
-    muzzle: 'sabot', tracer: 'heavy', casing: 'cannon',
+    spall: AUGER.spall, impactFx: 'auger', killStop: HEAVY_KILL_STOP, impactScale: 2.6,
+    muzzle: 'auger', tracer: 'auger', casing: 'cannon',
     sounds: [{ id: 'awl50_shot', pitch: 0.8, pitchJitter: 0.02 }, { id: 'howitzer_shot', volume: 0.45, pitch: 1.25 }],
     reloadFoley: [[0.14, 'harrow2_mag_out'], [0.52, 'harrow2_mag_in'], [0.66, 'fire_select'], [0.74, 'fire_select'],
       [0.82, 'fire_select'], [0.9, 'harrow2_bolt_slap']],
