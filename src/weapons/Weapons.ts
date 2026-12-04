@@ -2583,6 +2583,8 @@ export class Weapons implements WeaponSystem, Guard {
     const lock = def.round ? null : this.smartLock(left);
     // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent.
     let random = Math.random;
+    // The AUGER's fragments: drawn from a seed the others are sent, so every screen throws the same cones (solo: Math.random).
+    let spallSeed = 0;
     if (!def.round) {
       note.rays = pellets;
       note.cone = cone;
@@ -2593,6 +2595,10 @@ export class Weapons implements WeaponSystem, Guard {
       } else if (cone > 0 && this.ctx.coop) {
         note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
         random = this.spreadRng.seed(note.seed);
+      }
+      if (def.spall && this.ctx.coop) {
+        if (note.seed === 0) note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
+        spallSeed = note.seed;
       }
     } else note.alt = grapple || this.altLoaded.has(def.id);
     this.shotFeedback(def, left, two ? 1 + (two.kick - 1) * (barrels - 1) : 1, barrel);
@@ -2609,6 +2615,7 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
+    shot.spallSeed = spallSeed;
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);

@@ -31,6 +31,7 @@ import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
+import { AUGER_WATCHED, augerWave } from './augerFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
@@ -358,6 +359,9 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, slugWaves: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
+  /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
+  get spall(): number { return AUGER_WATCHED.spall; },
+  augerWaves: 0,
   raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
@@ -500,6 +504,8 @@ export class Watcher {
     const combat = this.combat;
     const shot = fillShot(this.shot, def, def.damage, PLAIN, this.muzzleAt);
     shot.gib = false;
+    // The AUGER's fragment cones, from the shooter's seed (Combat.fireRay throws them; drawn here, they strike nobody).
+    shot.spallSeed = note.seed;
     // A perk's tracer is the shooter's to say (their perks are not known here): Hellfire, Bloodthirst, Berserk.
     if (note.tracer) { shot.tracer = note.tracer; WATCHED.perkTracers++; }
     // A scatter of barrels together (the Deuce): each barrel past the first is heard an echo late, as the shooter hears it.
@@ -532,6 +538,11 @@ export class Watcher {
           if (def.slug && this.ctx.coop?.hosting) {
             WATCHED.slugWaves++;
             slugWave(this.ctx, origin, res.end, d, this.found);
+          }
+          // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
+          if (def.spall && this.ctx.coop?.hosting) {
+            WATCHED.augerWaves++;
+            augerWave(this.ctx, origin, res.end, this.found);
           }
         }
         WATCHED.rays++;

@@ -164,6 +164,38 @@ describe('a friend\'s shots, drawn here', () => {
     expect(stick).toHaveBeenCalledTimes(darts);
   });
 
+  it('an AUGER round: the same fragment cones from the shooter\'s seed, nobody struck, and the host gives the crack', () => {
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    const man = r.enemies.add(0, -10) as Dummy;
+    draw('auger');
+    pull();
+    const shot = notes[0]!;
+    expect(shot.note.seed).not.toBe(0);
+    const frags = () => r.record.tracers.filter(t => t.kind === 'augerSpall').map(t => t.to.toArray().map(n => n.toFixed(3)).join(',')).sort();
+    const mine = frags();
+    expect(mine).toHaveLength(8);
+    const hitsBefore = man.hits.length;
+
+    r.record.tracers.length = 0;
+    const watcher = new Watcher(r.ctx, friend());
+    const cones = WATCHED.spall, waves = WATCHED.augerWaves;
+    watcher.fire('auger', shot.origin, shot.dir, shot.note);
+    expect(frags()).toEqual(mine);
+    expect(WATCHED.spall - cones).toBe(1);
+    expect(man.hits.length).toBe(hitsBefore);
+    // A guest's screen gives no crack.
+    expect(WATCHED.augerWaves).toBe(waves);
+
+    // The host's screen, watching a guest's round: the crack beside its path is given there.
+    (r.ctx as unknown as { coop?: unknown }).coop = { hosting: true };
+    const dazed: unknown[] = [];
+    r.enemies.afflict = ((e: unknown, kind: string) => { if (kind === 'daze') dazed.push(e); }) as typeof r.enemies.afflict;
+    const beside = r.enemies.add(0.8, -6);
+    watcher.fire('auger', shot.origin, shot.dir, shot.note);
+    expect(WATCHED.augerWaves).toBe(waves + 1);
+    expect(dazed).toContain(beside);
+  });
+
   it('a kit names a suppressor: the flash and the report are the suppressed ones', () => {
     const watcher = new Watcher(r.ctx, friend());
     const flash = vi.fn();
