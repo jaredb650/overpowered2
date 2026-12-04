@@ -133,6 +133,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _heard = new THREE.Vector3();
 const _keep = new THREE.Vector3();
+/** Seconds between a frightened man's moves back out of the hose's reach. */
+const BACK_EVERY = 1.5;
 
 interface PostureHost {
   disarm?(): void;
@@ -979,7 +981,7 @@ export class Outpost {
         dest = _keep;
         spot = null;
         this.fireStats.keptBack++;
-        if (urgency >= 2) this.comms.talk?.fire.beg(s, hose.level);
+        this.comms.talk?.fire.beg(s, hose.level);
       }
     }
     if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
@@ -1490,12 +1492,14 @@ export class Outpost {
         this.fireStats.sightMorale += loss;
       }
     }
-    // Inside the reach with nowhere he has been told to go: he backs off to the line.
-    if (!determined && d < KEEP - 1.5 && now >= s.fireBackAt && !s.hasOrder && s.task !== 'move') {
-      s.fireBackAt = now + 2.5;
+    // Inside the reach, and not already on his way out of it: he backs off to the line, and may say why.
+    const leaving = (s.hasOrder || s.task === 'move') && s.dest.distanceToSquared(hose.pos) >= KEEP * KEEP;
+    if (!determined && d < KEEP - 1.5 && now >= s.fireBackAt && !leaving) {
+      s.fireBackAt = now + BACK_EVERY;
       if (keepOut(hose.pos, e.position, e.position, _keep) && this.w.ctx.world.nav.nearest(_keep, 4, _keep)) {
         this.order(s, _keep, null, 2, 0);
         this.fireStats.backedOff++;
+        this.comms.talk?.fire.beg(s, hose.level);
       }
     }
   }

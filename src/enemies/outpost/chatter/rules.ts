@@ -125,8 +125,9 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'deathSeen', 'hazardWarn',
   // Stage 5: a friend killed mid-sentence, and a body found.
   'smallTalkCut', 'bodyFound',
-  // The flamethrower: a friend catching fire in front of him.
-  'fireWatch', 'grenadeBack',
+  // The flamethrower: a friend catching fire in front of him, a frightened man refusing to go near it (said at once, or it is
+  // never said in a fight: the probe found every one dropped at the line gap); a grenade coming back.
+  'fireWatch', 'fireBeg', 'grenadeBack',
 ]);
 
 /** Rows by `faction/concept`, in table order. */

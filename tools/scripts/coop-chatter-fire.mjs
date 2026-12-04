@@ -1,0 +1,136 @@
+// Co-op: the flamethrower, the sword's arc and grenades sent back (2026-12-04) with a guest. The guest holds the flamethrower with
+// thermite; the host's men must see that hose (outpost/fireFear.ts reads the guest's watcher: `held`, `kilnThermite`) and fear it:
+// a man after the guest gets `fireLevel` 2. The host then makes its men talk about it (a man catching fire, "Kill him now!", a
+// grenade sent back), rolls pinned; every line is an ordinary row (2819 on), so the guest must hear every one: same row, same words,
+// same man, same order, with its clip.
+//
+//   node tools/shot.mjs --port <yours> --url "/?coop=host" --script tools/scripts/coop-chatter-fire.mjs --wait 0 --timeout 400 --out tools/out/<you>/coop-chatter-fire.png
+//   (or through coop-all.mjs: --only chatter)
+import { writeFileSync } from 'node:fs';
+import { kit, live, startParty } from './coop-kit.mjs';
+
+const prefix = 'chatter-fire';
+/** Rows before this job: the new ones are appended after these. */
+const BASE_ROWS = 2819;
+
+async function listen() {
+  const { ctx } = window.__op2;
+  const { RULES } = await import('/src/enemies/outpost/chatter/lines.ts');
+  const log = { lines: [] };
+  ctx.events.on('comms:line', l => {
+    if (l.row === undefined || l.row < 0) return;
+    log.lines.push({ t: +ctx.time.elapsed.toFixed(2), uid: l.enemy?.uid ?? 0, kind: l.kind, row: l.row, id: RULES[l.row]?.id ?? null, text: l.text, voice: l.voice, clip: l.clip ?? null });
+  });
+  window.__cf = log;
+}
+
+export default async function (host, { sleep, outDir }) {
+  const out = { errors: [], checks: [], screenshots: [] };
+  const { check, progress } = kit(outDir, prefix, out, sleep);
+  let party;
+  try {
+    party = await startParty(host, { mode: 'outpost', players: 2, net: process.env.COOP_SIM ?? '', out, progress, sleep });
+    await live(party, { enemies: 4 });
+    const { guest } = party;
+    for (const page of party.pages) {
+      await page.evaluate(() => {
+        const { ctx } = window.__op2;
+        ctx.player.modifiers.invulnerable = true;
+        ctx.player.maxHealth = ctx.player.health = 1e6;
+      });
+    }
+    await host.evaluate(() => { window.__op2.ctx.waves.update = () => {}; });
+    for (const page of party.pages) await page.evaluate(listen);
+    // The guest takes up the flamethrower with thermite in the fuel.
+    progress('guest flamethrower');
+    await guest.evaluate(() => {
+      const w = window.__op2.ctx.weapons;
+      w.setLoadout(['kiln'], 2);
+      w.grantMod('kilnThermite');
+      w.fitMod('kilnThermite', true);
+    });
+    // Both players beside the biggest squad; the guest in front of it.
+    const at = await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      const o = ctx.enemies.outpost;
+      let squad = null;
+      for (const q of o.squads) if (q.members.filter(m => m.fighting && m.e.alive).length >= 2 && (!squad || q.members.length > squad.members.length)) squad = q;
+      if (!squad) return null;
+      const m = squad.members.find(x => x.fighting) ?? squad.members[0];
+      const stand = m.e.position.clone().add(new m.e.position.constructor(6, 0.1, 6));
+      ctx.player.teleport(stand.clone().add(new stand.constructor(-8, 0, -8)), 0);
+      window.__cfsquad = squad;
+      return stand.toArray();
+    });
+    check(at !== null, 'The host has a squad of two or more', { at });
+    await guest.evaluate(p => { const { ctx } = window.__op2; ctx.player.teleport(new ctx.player.position.constructor(p[0], p[1], p[2]), 0); }, at);
+    await sleep(4000);
+    // The host's men see the guest's hose: in the player table, thermite, and on a man after the guest.
+    const seen = await host.evaluate(async () => {
+      const { ctx } = window.__op2;
+      const o = ctx.enemies.outpost;
+      const list = [];
+      for (let i = 0; i < o.hoses.n; i++) list.push({ level: o.hoses.list[i].level, at: o.hoses.list[i].pos.toArray().map(v => +v.toFixed(1)) });
+      const facing = o.soldiers.filter(s => s.fighting && s.fireLevel === 2).length;
+      return { hoses: list, facing, host: ctx.weapons.current };
+    });
+    out.seen = seen;
+    check(seen.hoses.length === 1 && seen.hoses[0].level === 2, 'The host sees one hose, the guest\'s, with thermite', seen);
+    // The talk, rolls pinned: a man catches fire, "Kill him now!", a grenade kicked back.
+    for (const what of ['watch', 'rush', 'returned']) {
+      progress(what);
+      await host.evaluate(what => {
+        const { ctx } = window.__op2;
+        const o = ctx.enemies.outpost;
+        const squad = window.__cfsquad;
+        const men = squad.members.filter(m => m.fighting && m.e.alive);
+        const random = Math.random;
+        Math.random = () => 0.1;
+        try {
+          if (what === 'watch') o.comms.talk.fire.watch(men[men.length - 1], true);
+          if (what === 'rush') {
+            for (const m of men) m.fireLevel = 2;
+            o.comms.talk.fire.rush(squad, 2);
+          }
+          if (what === 'returned') {
+            const s = men[0];
+            ctx.events.emit('grenade:returned', { how: 'kick', thrower: s.e.uid, kind: 'frag', pos: s.e.position.clone() });
+          }
+        } finally {
+          Math.random = random;
+        }
+      }, what);
+      await sleep(what === 'rush' ? 12000 : 7000);
+    }
+    await sleep(2000);
+    const logs = { host: await host.evaluate(() => window.__cf), guest: await guest.evaluate(() => window.__cf) };
+    out.logs = logs;
+    const fresh = l => l.row >= BASE_ROWS;
+    const said = logs.host.lines.filter(fresh);
+    const heard = logs.guest.lines.filter(fresh);
+    const key = l => `${l.uid}|${l.id}|${l.text}`;
+    const guestKeys = heard.map(key);
+    const missing = said.filter(l => !guestKeys.includes(key(l)));
+    const order = said.map(key).filter(k => guestKeys.includes(k));
+    const guestOrder = guestKeys.filter(k => order.includes(k));
+    out.summary = { hostNew: said.length, guestNew: heard.length, missing: missing.length, texts: said.map(l => `${l.kind}: ${l.text}`) };
+    const kinds = new Set(said.map(l => l.kind));
+    check(kinds.has('fireWatch') && kinds.has('fireRush') && kinds.has('grenadeBack'), `The host's men talk about it (${out.summary.texts.join(' | ')})`, { said });
+    check(missing.length === 0, 'The guest gets every new-row line, the same row and words from the same man', { missing });
+    check(JSON.stringify(order) === JSON.stringify(guestOrder), 'In the same order', { order, guestOrder });
+    const clips = said.map(l => l.clip);
+    const guestHas = await guest.evaluate(async list => {
+      const { VOICED } = await import('/src/enemies/outpost/chatter/voices.ts');
+      return list.map(c => !!c && VOICED.clips.has(c));
+    }, clips);
+    check(guestHas.every(Boolean), 'Every new-row line has its clip, on the guest\'s clip list too', { clips, guestHas });
+    check(out.errors.length === 0, 'No page exceptions', out.errors);
+    return out;
+  } catch (error) {
+    out.failure = error.stack ?? String(error);
+    throw error;
+  } finally {
+    writeFileSync(`${outDir}/${prefix}-evidence.json`, JSON.stringify(out, null, 2));
+    for (const g of party?.guests ?? []) await g.close().catch(() => {});
+  }
+}
