@@ -11,9 +11,10 @@
 //   SPRIG_SET=burst    fits the Auto Sear and fires 17 rounds, one every 0.05 s, the sear's level rising as the game's does
 //   SPRIG_SET=burst33  the same with the 33-round magazine
 //   SPRIG_SET=akimbo   two guns with the sear, 34 rounds, the hands taking turns
-//   SPRIG_SET=shot     one shot            SPRIG_SET=lock   the last round: the slide locks open
+//   SPRIG_SET=shot     one shot            SPRIG_SET=shots  five, a pull every 0.4 s (for a video)
+//   SPRIG_SET=lock     the last three rounds of a magazine: the slide locks open on the third
 //   SPRIG_SET=reload   the reload from empty (1.15 s)     SPRIG_SET=swap   the reload with a round in (0.9 s)
-//   SPRIG_SET=draw     the draw (0.14 s)
+//   SPRIG_SET=draw     the draw (0.14 s), twice
 //   SPRIG_AIM=1 aims first; SPRIG_MODS=a,b fits those too; SPRIG_CAM=side looks at the gun from the left
 //   SPRIG_SET=burst node tools/sheet.mjs --port 5332 --url "/?sandbox=viewmodels&engine=1&weapon=sprig" \
 //     --script tools/scripts/sprig-motion.mjs --frames 90 --every 16 --pick 18 --w 1440 --h 900 \
@@ -57,8 +58,11 @@ function arm([mods, mag, size, aim, cam, light]) {
   };
 }
 
-/** In the page: fire `rounds`, one every `every` seconds of the game's clock, the sear's level kept as the game keeps it. */
-function burst([rounds, every, akimbo]) {
+/**
+ * In the page: fire `rounds`, one every `every` seconds of the game's clock. With `sear` each is a full-auto round (the rig's
+ * recoil times 1.6) and the sear's level is kept as the game keeps it; without, each is a pull of the trigger.
+ */
+function burst([rounds, every, akimbo, sear]) {
   const view = window.__vm;
   let clock = 0;
   let next = 0.1;
@@ -69,9 +73,9 @@ function burst([rounds, every, akimbo]) {
     clock += dt;
     while (fired < rounds && clock >= next) {
       view.ammo.mag = Math.max(0, view.ammo.mag - 1);
-      view.rig.fire(1.6, akimbo && fired % 2 === 1);
+      view.rig.fire(sear ? 1.6 : 1, akimbo && fired % 2 === 1);
       // The cone opens by a twelfth a round (src/weapons/sprig.ts: 0.0045 of 0.054).
-      level = Math.min(1, level + 1 / 12);
+      if (sear) level = Math.min(1, level + 1 / 12);
       fired++;
       last = clock;
       next += every;
@@ -159,7 +163,7 @@ export default async function sprigMotion(page, helpers) {
     const rounds = akimbo ? size * 2 : size;
     await page.evaluate(arm, [mods, rounds, rounds, AIM, CAM, LIGHT]);
     await helpers.sleep(600);
-    await page.evaluate(burst, [rounds, akimbo ? 0.025 : 0.05, akimbo]);
+    await page.evaluate(burst, [rounds, akimbo ? 0.025 : 0.05, akimbo, true]);
   } else if (SET === 'reload' || SET === 'swap') {
     const empty = SET === 'reload';
     await page.evaluate(arm, [MODS, empty ? 0 : 5, size, AIM, CAM, LIGHT]);
@@ -168,10 +172,20 @@ export default async function sprigMotion(page, helpers) {
   } else if (SET === 'draw') {
     await page.evaluate(arm, [MODS, size, size, AIM, CAM, LIGHT]);
     await helpers.sleep(600);
-    await page.evaluate(() => { const view = window.__vm; let wait = 0.1; let done = false; view.__each = dt => { wait -= dt; if (!done && wait <= 0) { done = true; view.rig.equip('sprig', 0.14); } }; });
+    await page.evaluate(() => {
+      const view = window.__vm;
+      let clock = 0;
+      let done = 0;
+      view.__each = dt => { clock += dt; if (done < 2 && clock >= 0.1 + done * 1.1) { done++; view.rig.equip('sprig', 0.14); } };
+    });
+  } else if (SET === 'shots' || SET === 'lock') {
+    // Pulls of the trigger 0.4 s apart: five from a full magazine, or the last three, the slide locking open on the third.
+    const rounds = SET === 'lock' ? 3 : 5;
+    await page.evaluate(arm, [MODS, SET === 'lock' ? 3 : size, size, AIM, CAM, LIGHT]);
+    await helpers.sleep(600);
+    await page.evaluate(burst, [rounds, 0.4, false, false]);
   } else {
-    // One shot, or the last round of the magazine.
-    await page.evaluate(arm, [MODS, SET === 'lock' ? 1 : size, size, AIM, CAM, LIGHT]);
+    await page.evaluate(arm, [MODS, size, size, AIM, CAM, LIGHT]);
     await helpers.sleep(600);
     await page.evaluate(() => { const view = window.__vm; let wait = 0.1; let done = false; view.__each = dt => { wait -= dt; if (!done && wait <= 0) { done = true; view.ammo.mag--; view.rig.fire(1); } }; });
   }
