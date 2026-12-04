@@ -1024,6 +1024,16 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
   // Hide baked character mesh & default gear; our steel cyborg chassis replaces the silhouette cleanly.
   if (char.mesh) char.mesh.visible = false;
   char.root.scale.set(ITEM9_SCALE.x, ITEM9_SCALE.y, ITEM9_SCALE.z);
+  const mc = char as CharacterInstance & { reset?: () => void; __item9ResetHooked?: boolean };
+  if (!mc.__item9ResetHooked && typeof mc.reset === 'function') {
+    mc.__item9ResetHooked = true;
+    const baseReset = mc.reset.bind(mc);
+    mc.reset = () => {
+      if (mc.mesh) mc.mesh.visible = true;
+      mc.root.scale.set(1, 1, 1);
+      baseReset();
+    };
+  }
 
   // -----------------------------------------------------------------------------------------------
   // 1. HIPS & SPINE: skeletal brushed-steel pelvis + central hydraulic column + exposed cables
@@ -1799,6 +1809,40 @@ export class Item9System {
   firstAlive(): LiveItem9 | undefined {
     for (const u of this.units.values()) if (u.state.alive && u.enemy.alive) return u;
     return undefined;
+  }
+
+  /** Co-op host snapshot of every live Item 9's 5-part light states, back shutters, shield, and charge. */
+  snapshot(): {
+    uid: number;
+    limbs: readonly [LimbState, LimbState, LimbState, LimbState, LimbState];
+    coreOpen: boolean;
+    shieldActive: boolean;
+    charging: boolean;
+  }[] {
+    const out: {
+      uid: number;
+      limbs: readonly [LimbState, LimbState, LimbState, LimbState, LimbState];
+      coreOpen: boolean;
+      shieldActive: boolean;
+      charging: boolean;
+    }[] = [];
+    for (const u of this.units.values()) {
+      if (!u.state.alive || !u.enemy.alive || u.enemy.uid !== u.uid) continue;
+      out.push({
+        uid: u.uid,
+        limbs: [
+          u.state.parts.leftArm.state,
+          u.state.parts.rightArm.state,
+          u.state.parts.legs.state,
+          u.state.parts.head.state,
+          u.state.parts.core.state,
+        ],
+        coreOpen: u.state.coreOpen,
+        shieldActive: u.state.shieldActive > 0,
+        charging: u.rig.chargeVisual > 0.15,
+      });
+    }
+    return out;
   }
 
   /** Spawns Item 9 at `at` (via Overtime arrival or Test Range). Never spawns a second while one lives in Overtime. */

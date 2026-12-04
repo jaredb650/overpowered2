@@ -38,6 +38,7 @@ import {
   type StrikeOrder,
 } from './plan';
 import type { SkySlots } from './sky';
+import { isGuest } from '../../../core/coop';
 import {
   findSpottingLiaison, markTargetWithLiaison, updateAirLiaisons,
 } from './troops/airLiaison';
@@ -349,6 +350,7 @@ export class StrafeJet implements ExtraTarget {
     readonly passAt: number,
     private readonly onShotDown: () => void,
     materials: ModelMaterials | null,
+    private readonly onRemoteHit?: (strikeId: number, amount: number, source: string) => void,
   ) {
     this.heading.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     this.velocity.copy(this.heading).multiplyScalar(STRAFE_JET_SPEED);
@@ -415,6 +417,13 @@ export class StrafeJet implements ExtraTarget {
   /** Direct damage entry point (used by ExtraTarget hits and tests). Returns true if this damage downed the jet. */
   damage(amount: number, source = 'weapon'): boolean {
     if (!this.alive || this.disposed || amount <= 0) return false;
+    // Guest: forward jet damage to the host authoritatively; host explodes & cancels for everyone.
+    if (this.onRemoteHit) {
+      this.ctx.hud?.hitMarker?.('body');
+      this.ctx.fx?.sparks?.(this.position, UP, 6, 0xffaa44);
+      this.onRemoteHit(this.strikeId, amount, source);
+      return false;
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.ctx.hud?.hitMarker?.(this.hp <= 0 ? 'kill' : 'body');
     if (this.hp > 0) {
@@ -431,6 +440,17 @@ export class StrafeJet implements ExtraTarget {
     this.onShotDown();
     this.dispose();
     return true;
+  }
+
+  /** Guest: play the explosion & kill feed when the host reports this jet was shot down. */
+  explodeRemote(): void {
+    if (!this.alive || this.disposed) return;
+    this.alive = false;
+    this.ctx.fx?.explosion?.(this.position, { radius: 10, scale: 1.4, kind: 'shell' });
+    this.ctx.fx?.sparks?.(this.position, UP, 18, 0xff9933);
+    this.ctx.audio?.play?.('hellfirerocket_explode', { position: this.position, volume: 0.85 });
+    this.ctx.hud?.feed?.('STRAFE JET DOWN — RUN CANCELLED', '#ffd166');
+    this.dispose();
   }
 
   // ---- ExtraTarget implementation ----
@@ -519,6 +539,8 @@ export class StrafeJet implements ExtraTarget {
 interface ActiveStrike {
   readonly order: StrikeOrder;
   readonly impacts: PlannedImpact[];
+  readonly remote: boolean;
+  readonly altitude: number;
   cancelled: boolean;
   heardPlayed: boolean;
   smokeNextAt: number;
@@ -673,8 +695,9 @@ export class OvertimeStrikes {
     this.stats.worstFrameMs = 0;
   }
 
-  /** Per-frame update (called from `OvertimeLoop.update`). */
+  /** Per-frame update (called from `OvertimeLoop.update`). Host/solo only — guests drive visuals via `tickRemote`. */
   update(dt: number, activeCombat: boolean): void {
+    if (isGuest(this.ctx)) return;
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const now = this.ctx.time?.elapsed ?? 0;
 
@@ -712,6 +735,86 @@ export class OvertimeStrikes {
     if (typeof performance !== 'undefined') {
       const elapsedMs = performance.now() - t0;
       if (elapsedMs > this.stats.worstFrameMs) this.stats.worstFrameMs = elapsedMs;
+    }
+  }
+
+  /** Co-op host: snapshot of currently active strikes (for guest catch-up and wire altitude lookup). */
+  activeOrders(): { order: StrikeOrder; altitude: number }[] {
+    const out: { order: StrikeOrder; altitude: number }[] = [];
+    for (const s of this.active) {
+      if (!s.cancelled) out.push({ order: s.order, altitude: s.altitude });
+    }
+    return out;
+  }
+
+  /** Co-op host: altitude of an active strike by id (or default ceiling - 4). */
+  altitudeOf(strikeId: number): number {
+    const found = this.active.find(s => s.order.id === strikeId);
+    return found ? found.altitude : Math.min(28, this.ceiling - 4);
+  }
+
+  /** Co-op host: apply authoritative damage from a guest shooting a StrafeJet. Returns true if downed. */
+  applyRemoteJetHit(strikeId: number, amount: number, source = 'coop_weapon'): boolean {
+    if (isGuest(this.ctx) || !Number.isFinite(amount) || amount <= 0) return false;
+    const entry = this.active.find(s => !s.cancelled && s.order.id === strikeId);
+    if (!entry?.jet || !entry.jet.alive) return false;
+    return entry.jet.damage(Math.min(250, amount), source);
+  }
+
+  /**
+   * Co-op guest: receive a host-decided strike order and draw the exact same ground marks, smoke, jet,
+   * whistles, cosmetic explosions, and HUD warning chip from `order.seed`. NEVER applies local damage!
+   */
+  receiveRemoteOrder(
+    order: StrikeOrder,
+    altitude: number,
+    onJetHit?: (strikeId: number, amount: number, source: string) => void,
+  ): void {
+    if (this.active.some(s => s.order.id === order.id)) return;
+    const ap: ApproachMark = { id: 'remote', yaw: order.yaw, altitude };
+    this.activateStrike(order, ap, true, onJetHit);
+    // Mark already-elapsed impacts landed on late catch-up so they don't detonate in a burst.
+    const now = this.ctx.time?.elapsed ?? 0;
+    const entry = this.active[this.active.length - 1];
+    if (entry && entry.order.id === order.id) {
+      for (const imp of entry.impacts) {
+        if (imp.atTime < now - 0.15) imp.landed = true;
+      }
+    }
+    this.stats.ordered++;
+    this.ctx.events.emit('overtime:strike', order);
+  }
+
+  /** Co-op guest: cancel an active remote strike immediately (e.g. strafe jet shot down on host). */
+  receiveRemoteCancel(id: number, jetDown = false): void {
+    const idx = this.active.findIndex(s => s.order.id === id);
+    if (idx >= 0) {
+      const s = this.active[idx]!;
+      s.cancelled = true;
+      for (const imp of s.impacts) imp.landed = true;
+      if (s.strip) s.strip.hide();
+      if (jetDown && s.jet && s.jet.alive) {
+        s.jet.explodeRemote();
+        s.jet = null;
+      }
+      this.finishStrike(s);
+      this.active.splice(idx, 1);
+      if (jetDown) this.stats.cancelledJetDown++;
+    }
+    this.ctx.events.emit('overtime:strikeCancelled', { id });
+  }
+
+  /** Co-op guest: per-frame cosmetic playback of active remote strikes (called from `CoopWorld.updateGuests`). */
+  tickRemote(dt: number): void {
+    if (this.active.length === 0) return;
+    const now = this.ctx.time?.elapsed ?? 0;
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const s = this.active[i]!;
+      const done = this.tickStrike(s, now, dt);
+      if (done) {
+        this.finishStrike(s);
+        this.active.splice(i, 1);
+      }
     }
   }
 
@@ -914,15 +1017,21 @@ export class OvertimeStrikes {
     else s.dispose();
   }
 
-  private activateStrike(order: StrikeOrder, ap: ApproachMark): void {
+  private activateStrike(
+    order: StrikeOrder,
+    ap: ApproachMark,
+    remote = false,
+    onJetHit?: (strikeId: number, amount: number, source: string) => void,
+  ): void {
     const def = STRIKES[order.kind];
     const impacts = generateStrikeImpacts(order);
     const lastImpactAt = impacts.length > 0 ? impacts[impacts.length - 1]!.atTime : order.hitsAt;
     const rings: GroundRing[] = [];
     let strip: GroundStrip | null = null;
     let jet: StrafeJet | null = null;
+    const altitude = Math.min(ap.altitude, this.ceiling - 4);
 
-    const skyAt = resolveSkyImpact(this.ctx.physics, order.at.x, order.at.y, order.at.z, this.ceiling, _vA);
+    const skyAt = resolveSkyImpact(this.ctx.physics, order.at.x, order.at.z, order.at.y, this.ceiling, _vA);
 
     if (order.kind === 'shelling') {
       // Red smoke + ground ring showing true 6 m footprint on the sky-exposed surface.
@@ -953,6 +1062,8 @@ export class OvertimeStrikes {
       const entry: ActiveStrike = {
         order,
         impacts,
+        remote,
+        altitude,
         cancelled: false,
         heardPlayed: false,
         smokeNextAt: Infinity,
@@ -967,15 +1078,16 @@ export class OvertimeStrikes {
         order.id,
         strikeCenter,
         order.yaw,
-        Math.min(ap.altitude, this.ceiling - 4),
+        altitude,
         passAt,
         () => this.cancelStrafeOnJetDown(entry),
         this.materials,
+        remote ? onJetHit : undefined,
       );
       entry.jet = jet;
       this.sky.add('jet', () => !entry.cancelled && jet!.alive && (this.ctx.time?.elapsed ?? 0) < entry.endAt);
       this.active.push(entry);
-      this.broadcastSquadWarning(order);
+      if (!remote) this.broadcastSquadWarning(order);
       return;
     } else if (order.kind === 'rocket') {
       // 12 m diameter (6 m radius) ground ring with inner scatter ring.
@@ -992,7 +1104,7 @@ export class OvertimeStrikes {
         const ring = this.acquireRing();
         if (ring) {
           ring.setColor(STRIKE_MARK_COLOR, 2.2);
-          resolveSkyImpact(this.ctx.physics, imp.x, imp.y, imp.z, this.ceiling, _vB);
+          resolveSkyImpact(this.ctx.physics, imp.x, imp.z, imp.y, this.ceiling, _vB);
           ring.show(_vB, imp.radius, 2.0);
           rings.push(ring);
         }
@@ -1003,6 +1115,8 @@ export class OvertimeStrikes {
     this.active.push({
       order,
       impacts,
+      remote,
+      altitude,
       cancelled: false,
       heardPlayed: false,
       smokeNextAt: order.kind === 'shelling' ? order.markAt + SMOKE_EVERY : Infinity,
@@ -1012,7 +1126,7 @@ export class OvertimeStrikes {
       endAt: lastImpactAt + 0.6,
     });
 
-    this.broadcastSquadWarning(order);
+    if (!remote) this.broadcastSquadWarning(order);
   }
 
   private cancelStrafeOnJetDown(s: ActiveStrike): void {
@@ -1042,7 +1156,7 @@ export class OvertimeStrikes {
 
   private spawnRedSmoke(at: Point): void {
     if (!this.ctx.fx?.smoke) return;
-    resolveSkyImpact(this.ctx.physics, at.x, at.y, at.z, this.ceiling, _vB);
+    resolveSkyImpact(this.ctx.physics, at.x, at.z, at.y, this.ceiling, _vB);
     const ang = this.roll() * TAU;
     const r = this.roll() * 0.65;
     _vB.set(_vB.x + Math.sin(ang) * r, _vB.y + 0.35 + this.roll() * 0.9, _vB.z + Math.cos(ang) * r);
@@ -1075,7 +1189,7 @@ export class OvertimeStrikes {
     // 3. Strafe jet flight + abort check ("no jet, no run").
     if (s.jet) {
       if (!s.jet.alive) {
-        this.cancelStrafeOnJetDown(s);
+        if (!s.remote) this.cancelStrafeOnJetDown(s);
         return true;
       }
       s.jet.update(now);
@@ -1171,8 +1285,10 @@ export class OvertimeStrikes {
       this.ctx.fx?.explosion?.(_vC, { radius: imp.radius, scale: fxScale, kind: blastKind });
     }
 
-    // 4. Roof-safe damage resolution against player(s) (solo & co-op) and exposed enemies!
-    this.applyRoofSafeDamage(_vC, imp.radius, imp.damage, `overtime_${kind}`);
+    // 4. Host-authoritative roof-safe damage ONLY: co-op guests NEVER self-apply strike damage!
+    if (!s.remote && !isGuest(this.ctx)) {
+      this.applyRoofSafeDamage(_vC, imp.radius, imp.damage, `overtime_${kind}`);
+    }
   }
 
   /**

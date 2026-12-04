@@ -451,6 +451,17 @@ export function clearStandaloneOptics(): void {
   standaloneOptics.length = 0;
 }
 
+/** Co-op host snapshot of standalone dressed Optics (including Test Range / direct dressOptic calls). */
+export function snapshotStandaloneOptics(): { uid: number; eyeGlow: boolean }[] {
+  const out: { uid: number; eyeGlow: boolean }[] = [];
+  for (let i = 0; i < standaloneOptics.length; i++) {
+    const rec = standaloneOptics[i]!;
+    if (rec.enemy.uid !== rec.uid || !rec.enemy.alive) continue;
+    out.push({ uid: rec.uid, eyeGlow: true });
+  }
+  return out;
+}
+
 // -------------------------------------------------------------------------------------------------
 // 1-Wall & Smoke Vision
 // -------------------------------------------------------------------------------------------------
@@ -1048,6 +1059,17 @@ export class OpticSystem {
       if (this.units[i]!.soldier === s && this.units[i]!.uid === s.e.uid) return true;
     }
     return false;
+  }
+
+  /** Co-op host snapshot of active Optic units and eye-glow state. */
+  snapshot(): { uid: number; eyeGlow: boolean }[] {
+    const out: { uid: number; eyeGlow: boolean }[] = [];
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i]!;
+      if (u.enemy.uid !== u.uid || !u.enemy.alive) continue;
+      out.push({ uid: u.uid, eyeGlow: true });
+    }
+    return out;
   }
 
   /** Enlists a soldier as Optic: strips helmet, equips visual kit & eye glow, sets `eyeUp`, starts feed. */

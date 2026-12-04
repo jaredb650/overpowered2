@@ -581,6 +581,16 @@ export class MoraleOfficerManager {
     return this.officers.has(s);
   }
 
+  /** Co-op host snapshot of living Morale Officers and whether their megaphone is currently raised. */
+  snapshot(now: number): { uid: number; raised: boolean }[] {
+    const out: { uid: number; raised: boolean }[] = [];
+    for (const rec of this.officers.values()) {
+      if (rec.finalized || !rec.soldier.e.alive || rec.soldier.e.uid !== rec.uid) continue;
+      out.push({ uid: rec.uid, raised: now < rec.speakingUntil });
+    }
+    return out;
+  }
+
   reset(): void {
     const wasUp = this.officerUp;
     this.officers.clear();

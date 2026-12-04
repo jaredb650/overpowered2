@@ -415,6 +415,19 @@ export function dressAirLiaisonChar(char: CharacterInstance | null | undefined, 
       char.bones[B.head]?.add(parts.designatorGroup);
     }
     dressedByChar.set(char, parts);
+    const mc = char as CharacterInstance & { reset?: () => void; __liaisonResetHooked?: boolean };
+    if (!mc.__liaisonResetHooked && typeof mc.reset === 'function') {
+      mc.__liaisonResetHooked = true;
+      const baseReset = mc.reset.bind(mc);
+      mc.reset = () => {
+        const prev = dressedByChar.get(char);
+        if (prev) {
+          disposeWorldBeam(prev);
+          dressedByChar.delete(char);
+        }
+        baseReset();
+      };
+    }
   }
 
   if (opts?.previewBeamLength && opts.previewBeamLength > 0) {
@@ -470,6 +483,24 @@ function disposeWorldBeam(parts: AirLiaisonParts | undefined): void {
   if (!parts) return;
   parts.beamGroup.visible = false;
   parts.beamGroup.removeFromParent();
+}
+
+/** Co-op guest helper: update an Air Liaison replica's red designator beam toward a target point (or hide it). */
+export function syncAirLiaisonBeam(
+  parts: AirLiaisonParts | null | undefined,
+  active: boolean,
+  target: { x: number; y: number; z: number } | null,
+  ctx?: Ctx,
+): void {
+  if (!parts) return;
+  if (!active || !target) {
+    hideBeam(parts);
+    return;
+  }
+  parts.emitterAnchor.updateWorldMatrix(true, false);
+  parts.emitterAnchor.getWorldPosition(_beamFrom);
+  _beamEnd.set(target.x, target.y, target.z);
+  aimWorldBeam(parts, _beamFrom, _beamEnd, ctx);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -757,6 +788,24 @@ export function markTargetWithLiaison(
     const line = LIAISON_CALLOUTS[calloutCursor++ % LIAISON_CALLOUTS.length]!;
     rec.outpost.comms.relay(line, rec.soldier, null, null, true);
   }
+}
+
+/** Co-op host snapshot of every living Air Liaison and their current red designator beam state. */
+export function snapshotAirLiaisons(): { uid: number; designating: boolean; target: { x: number; y: number; z: number } | null }[] {
+  const out: { uid: number; designating: boolean; target: { x: number; y: number; z: number } | null }[] = [];
+  for (const [uid, rec] of activeLiaisons) {
+    if (!rec.e.alive || rec.e.uid !== uid) continue;
+    const conscious = isLiaisonConscious(rec);
+    const active = conscious && rec.parts.beamGroup.visible;
+    let target: { x: number; y: number; z: number } | null = null;
+    if (active) {
+      rec.parts.beamDot.updateWorldMatrix(true, false);
+      rec.parts.beamDot.getWorldPosition(_beamEnd);
+      target = { x: _beamEnd.x, y: _beamEnd.y, z: _beamEnd.z };
+    }
+    out.push({ uid, designating: active, target });
+  }
+  return out;
 }
 
 /**
