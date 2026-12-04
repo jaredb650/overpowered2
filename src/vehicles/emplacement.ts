@@ -36,6 +36,8 @@ export interface EmplacementSpec {
   arc: number;
   /** 1 to 3, on MOUNT_LEVELS. Defaults to 1. */
   level?: number;
+  /** Maximum upward pitch in radians (defaults to 0.45; set higher to engage helicopters). */
+  pitchMax?: number;
 }
 
 export interface MountLevel {
@@ -201,10 +203,10 @@ const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
-function seatPlan(level: MountLevel, arc: number): SeatPlan {
+function seatPlan(level: MountLevel, arc: number, pitchMax = 0.45): SeatPlan {
   return {
     label: level.name, tone: 'mount', seconds: Infinity, fov: 72, zoomFov: 42, aimZooms: true,
-    arcCenter: 0, arcHalf: arc, pitchMin: -0.15, pitchMax: 0.45, lock: 0, roll: 0, eye: [0, 0.38, 0.75], reach: 300,
+    arcCenter: 0, arcHalf: arc, pitchMin: -0.15, pitchMax, lock: 0, roll: 0, eye: [0, 0.38, 0.75], reach: 300,
     grade: null, enemyColor: '#ff7a30', grace: 0, shake: 1, exposed: true,
   };
 }
@@ -698,7 +700,7 @@ export class Emplacement {
   /** The player takes the gun. The owner holsters the player's own weapon. */
   man(rig: SeatRig): void {
     if (this.destroyed) return;
-    const seat = new GunnerSeat(this.ctx, rig, seatPlan(this.level, this.spec.arc));
+    const seat = new GunnerSeat(this.ctx, rig, seatPlan(this.level, this.spec.arc, this.spec.pitchMax ?? 0.45));
     seat.fixed(this.standAt);
     seat.noWayOut = false;
     this.seat = seat;
@@ -739,6 +741,40 @@ export class Emplacement {
     this.gun.point(this.pivot, this.yaw, this.pitch, 0);
     this.placeBodyCollider();
     this.placeShield();
+  }
+
+  /** Permanently removes this emplacement's visuals, audio, and static colliders (for dynamically placed guns hitting a map cap or resetting). */
+  dispose(): void {
+    this.seat?.leave(true);
+    this.seat = null;
+    this.occupant = null;
+    this.hostile = false;
+    this.remote = false;
+    this.aimPoint = null;
+    this.held = false;
+    this.shooting = false;
+    this.destroyed = true;
+    this.silence();
+    this.clearScrap();
+    for (const gun of this.guns.values()) {
+      gun.hide();
+      gun.root.removeFromParent();
+      gun.root.traverse(o => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry?.dispose();
+      });
+    }
+    this.guns.clear();
+    this.root.removeFromParent();
+    this.root.traverse(o => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry?.dispose();
+    });
+    const world = this.ctx.physics.world as { removeCollider?: (c: RAPIER.Collider, wakeUp: boolean) => void } | undefined;
+    if (typeof world?.removeCollider === 'function') {
+      world.removeCollider(this.shieldCollider, false);
+      world.removeCollider(this.bodyCollider, false);
+    } else {
+      this.parkColliders();
+    }
   }
 
   update(dt: number): void {
@@ -804,11 +840,11 @@ export class Emplacement {
   /** An AI's aim: toward the point at a gunner's pace, held inside the arc. */
   private steer(dt: number, point: THREE.Vector3): void {
     _to.subVectors(point, this.pivot);
-    const { yaw, arc } = this.spec;
+    const { yaw, arc, pitchMax = 0.45 } = this.spec;
     const want = yaw + clamp(wrapAngle(Math.atan2(-_to.x, -_to.z) - yaw), -arc, arc);
     const step = 2.5 * dt;
     this.yaw += clamp(wrapAngle(want - this.yaw), -step, step);
-    this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), -0.15, 0.45) - this.pitch, -step, step);
+    this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), -0.15, pitchMax) - this.pitch, -step, step);
   }
 
   private placeBodyCollider(): void {
@@ -981,6 +1017,19 @@ export class Emplacements implements ExtraTarget {
     this.byHandle.set(shieldH, { emplacement: e, part: 'shield' });
     this.byHandle.set(bodyH, { emplacement: e, part: 'body' });
     return e;
+  }
+
+  /** Removes a placed emplacement from the map and frees its scene nodes and colliders. */
+  remove(e: Emplacement): boolean {
+    const idx = this.all.indexOf(e);
+    if (idx < 0) return false;
+    this.all.splice(idx, 1);
+    if (this.prompted === e) this.prompt(null);
+    const [shieldH, bodyH] = e.colliderHandles();
+    this.byHandle.delete(shieldH);
+    this.byHandle.delete(bodyH);
+    e.dispose();
+    return true;
   }
 
   // ---- ExtraTarget (gunfire, heavy ordnance, blast radii, Frame stomps/charges) -------------------------------

@@ -77,6 +77,7 @@ import { OvertimeNet, type NetBus } from './overtime/netTalk';
 import { OutpostNetVoice } from './overtime/netVoice';
 import { OpticSystem } from './overtime/troops/optic';
 import { MoraleOfficerManager } from './overtime/troops/moraleOfficer';
+import { WeaponsTeamSystem } from './overtime/troops/weaponsTeam';
 
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
@@ -191,6 +192,8 @@ export class Outpost {
   readonly optic: OpticSystem;
   /** Overtime Morale Officers: 14 m anti-break aura, collapse on fall, megaphone speeches (overtime/troops/moraleOfficer.ts). */
   readonly moraleOfficers: MoraleOfficerManager;
+  /** Endless Humans Overtime: two-man heavy weapons team (4 s setup, >= 25 m lane, max 3 guns, player capture). */
+  readonly weaponsTeam: WeaponsTeamSystem;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -299,6 +302,7 @@ export class Outpost {
     this.overtimeNet = new OvertimeNet(w.ctx.events as unknown as NetBus, new OutpostNetVoice(w.ctx, this), () => ACTIVE.def.id === 'outpost' && !MISSION_ID);
     this.optic = new OpticSystem(this);
     this.moraleOfficers = new MoraleOfficerManager(this);
+    this.weaponsTeam = new WeaponsTeamSystem(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
@@ -535,6 +539,7 @@ export class Outpost {
     this.overtimeNet.reset();
     this.optic.reset();
     this.moraleOfficers.reset();
+    this.weaponsTeam.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -827,6 +832,7 @@ export class Outpost {
 
     this.wounds.update();
     this.optic.update(dt);
+    this.weaponsTeam.update(dt);
     this.updateRadio(now);
     if (this.intel.at >= 0) {
       this.intel.refreshFan(now);
@@ -1002,6 +1008,7 @@ export class Outpost {
     s.wasLeader = s.squad.leader === s;
     s.squad.leave(s);
     this.optic.onDetach(s);
+    this.weaponsTeam.onDetach(s);
     if (!this.commanderDisabled) this.commander.onDetach(s);
     this.leaving.push(s);
   }
@@ -1803,6 +1810,7 @@ export class Outpost {
     const s = soldierOf(enemy);
     if (!s) return;
     this.optic.onHit(s, res.killed);
+    this.weaponsTeam.onHit(s, res.killed);
     if (res.killed) return;
     const { w } = this;
     const e = s.e;
