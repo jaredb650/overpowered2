@@ -39,6 +39,13 @@ export default async function slug(page, h) {
       // One standing in its line a metre past the last of the file: bowled over if the slug stops in the file.
       window.__men.push(lab.spawner.place('trooper', new V(X, 0, -(D + (N - 1) * GAP + 1.2)), 'off'));
     }
+    // Each man's swell pulses (`Character.cavitate`).
+    for (const e of window.__men) {
+      if (!e) continue;
+      e.__cav = 0;
+      const cav = e.char.cavitate?.bind(e.char);
+      if (cav) e.char.cavitate = (...a) => { e.__cav++; return cav(...a); };
+    }
     // Who was knocked down: every knockdown that took.
     window.__downs = new Set();
     if (!ctx.enemies.__wrappedKnock) {
@@ -67,7 +74,7 @@ export default async function slug(page, h) {
   const moved = await page.evaluate(z0 => window.__op2.ctx.player.position.z - z0, z0);
   await h.shot('slug');
   const men = await page.evaluate(() => window.__men.map((e, i) => ({
-    i, alive: e.alive, dazed: +(e.dazeSeconds ?? 0).toFixed(2), down: window.__downs.has(e), pos: e.position.toArray().map(x => +x.toFixed(1)),
+    i, alive: e.alive, dazed: +(e.dazeSeconds ?? 0).toFixed(2), down: window.__downs.has(e), cav: e.__cav ?? 0, pos: e.position.toArray().map(x => +x.toFixed(1)),
   })));
   const role = i => i < N ? `file${i}` : ['flat+0.8', 'flat-0.8', 'wave+1.5', 'wave-1.5', 'behind'][i - N] ?? `m${i}`;
   console.log('SLUG', JSON.stringify({ moved: +moved.toFixed(3), killed: men.filter(m => !m.alive).length, men: men.map(m => ({ ...m, role: role(m.i) })) }));

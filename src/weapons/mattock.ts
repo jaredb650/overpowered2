@@ -118,9 +118,9 @@ export function rumbleAt(t: number, scale: number): number {
  *   the air, so it is no jump.
  */
 export const SLUG = {
-  pierce: 4, keep: 0.88, flat: 1.1, wave: 1.9, skewered: 0.45, daze: 0.7, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4,
+  pierce: 4, keep: 0.88, flat: 1.6, wave: 2.2, skewered: 0.45, daze: 0.7, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4,
   /** A kill's throw (`slugThrow`): m/s up close, its share at range, the lift, and the body's weight it is reckoned at. */
-  throw: 16, throwFloor: 0.5, throwLift: 0.3, throwMass: 80,
+  throw: 19, throwFloor: 0.5, throwLift: 0.3, throwMass: 80,
 } as const;
 
 /** Whether a hit is the Mattock slug's (its pellets are 'pellet'; the rubber and flash rounds have their load). */

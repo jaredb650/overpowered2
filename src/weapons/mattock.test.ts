@@ -26,7 +26,7 @@ import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_POUND, MATTOCK
 import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
 import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
-import { BORE, boreOf } from '../gore/openings';
+import { BORE, CAVITY as CAVITY_STEPS, boreOf } from '../gore/openings';
 import { CAVITY, cavityOf } from '../gore/cavitation';
 
 const row = WEAPONS.mattock;
@@ -425,7 +425,8 @@ describe('the Mattock\'s mods', () => {
     expect(row.pierce).toBeUndefined();
     // The wave: no further than about 2 m off its line; the push back felt, not travelled.
     expect(SLUG.flat).toBeLessThan(SLUG.wave);
-    expect(SLUG.wave).toBeLessThanOrEqual(2);
+    expect(SLUG.flat).toBeGreaterThanOrEqual(1.6);
+    expect(SLUG.wave).toBeLessThanOrEqual(2.2);
     expect(SLUG.push).toBeLessThanOrEqual(1.5);
     // The path's distance: square off its middle, and past either end it measures to the end.
     expect(pathDistance(1, -5, 0, 0, 0, -10)).toEqual({ d: 1, t: 0.5 });
@@ -445,8 +446,10 @@ describe('the Mattock\'s mods', () => {
     expect(inBowlingLane(0, -10, 0, -13, 0, -1)).toBe(false);
     expect(inBowlingLane(0, -10, 0, -9, 0, -1)).toBe(false);
     // A hole you can see through, on every screen (it is read off the hit): the slug's, not the pellets' or a blunt load's.
-    // 10 cm, the biggest bore in the game (the Sabot's dart and the Lance's rail are 7.6 and 8).
-    expect(BORE.slug).toBe(0.05);
+    // 17 cm, the biggest bore in the game (the Sabot's dart and the Lance's rail are 7.6 and 8), inside the widest opening
+    // the trunk rules already cut.
+    expect(BORE.slug).toBe(0.085);
+    expect(BORE.slug).toBeLessThanOrEqual(CAVITY_STEPS.wider);
     for (const [k, v] of Object.entries(BORE)) if (k !== 'slug') expect(BORE.slug, k).toBeGreaterThan(v);
     // The biggest swell: the slug's weight with the shotguns' boost past the Awl's.
     expect(cavityOf('bullet', 'mattock')).toBeGreaterThan(cavityOf('bullet', 'awl') * 1.5);

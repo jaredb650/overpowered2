@@ -50,12 +50,14 @@ export default async function crowdTrigger(page, h) {
     for (const id of [...w.fitted]) if (id.startsWith(GUN)) w.fitMod(id, false);
     for (const id of MODS) { w.grantMod(id); w.fitMod(id, true); }
     w.addAmmo(1);
+    window.__first = null;
     const gap = GAP;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const x = X + (c - (COLS - 1) / 2) * gap + (r % 2 ? gap / 2 : 0);
         const e = lab.spawner.place(KIND, new V(x, 0, -(D + r * ROW_GAP)), 'off');
         if (e && TOUGH) { e.maxHealth = 100000; e.health = 100000; }
+        if (e && !window.__first) window.__first = e;
       }
     }
     window.__aim = () => {
@@ -77,7 +79,14 @@ export default async function crowdTrigger(page, h) {
       const midZ = -(D + ((ROWS - 1) * ROW_GAP) / 2);
       r.render = (...a) => {
         if (CAM === 'flank') { r.camera.position.set(X + 3, 1.5, midZ); r.camera.lookAt(X, 1.15, midZ); r.camera.fov = 75; }
-        else { r.camera.position.set(X + 0.75, 1.4, -D + 0.9); r.camera.lookAt(X, 1.25, -D); r.camera.fov = 50; }
+        else {
+          // Follows the first man's hips: knocked over or thrown, the camera stays on him.
+          const e = window.__first;
+          const v = e?.char?.bones?.[0] ? e.char.bones[0].getWorldPosition(r.camera.position.clone()) : null;
+          if (v) { r.camera.position.set(v.x + 0.85, v.y + 0.35, v.z + 0.55); r.camera.lookAt(v.x, v.y + 0.15, v.z); }
+          else { r.camera.position.set(X + 0.75, 1.4, -D + 0.9); r.camera.lookAt(X, 1.25, -D); }
+          r.camera.fov = 50;
+        }
         r.camera.updateProjectionMatrix();
         r.camera.updateMatrixWorld();
         if (ctx.viewmodel.root) ctx.viewmodel.root.visible = false;
