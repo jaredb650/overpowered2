@@ -11,6 +11,7 @@
  *
  * Quarter frames: everything below is authored on the north side, and `rot(i)` carries it clockwise.
  */
+import type { DropMark, HoverMark, MechPad, OvertimeMarks, TankPad } from '../../../enemies/outpost/overtime/plan';
 import type { Mat } from '../../kit/geo';
 
 export const KH = {
@@ -220,3 +221,74 @@ const gatePair = (i: number): GateDef[] => {
   return [{ x: nx, z: nz, yaw: Math.PI / 2 - turn, w: KH.gateW, bay: true }, { x: cx, z: cz, yaw: Math.PI / 4 - turn, w: KH.cornerGateW, bay: false }];
 };
 export const GATES: readonly GateDef[] = [0, 1, 2, 3].flatMap(gatePair);
+
+// -------------------------------------------------------------------------------------------------
+// Overtime marks (Endless Humans past round 10). Read by the wave loop, strikes and mini-bosses; nobody hard-codes a position.
+// killhouse-marks.test.ts holds every one to MARK_RULES against the built map and its nav.
+// -------------------------------------------------------------------------------------------------
+
+/** Middle of the yard ring, wall face to wall face. */
+const YARD_MID = (YARD_IN + YARD_OUT) / 2;
+const rd = (v: number): number => Math.round(v * 100) / 100;
+const yardAt = (i: number, u: number): [number, number] => rot(i, u, -YARD_MID).map(rd) as [number, number];
+const SIDE = ['n', 'e', 's', 'w'] as const;
+
+/**
+ * Every room is open to the sky, so a rope or a canopy can come down almost anywhere; the marks keep to the yard and the outer
+ * rooms, away from the court where the player starts. The yard's T-walls (u = 0 off the shell, u = +-13 off the perimeter)
+ * split each side into stretches; every yard mark sits in the middle of one. Transports hover 14 m up: clear of the 7.5 m
+ * perimeter and under the 33 m ceiling.
+ */
+const KH_HOVER: HoverMark[] = [0, 1, 2, 3].flatMap(i => [-6.5, 19].map((u, j): HoverMark => {
+  const [x, z] = yardAt(i, u);
+  return { id: `yard-${SIDE[i]}${j ? 'b' : 'a'}`, level: 'ground', x, y: 0, z, hover: 14 };
+}));
+
+/** The corner rooms' clearest floor (each is dressed differently), two halls, and the east and west yards, where no pad is. */
+const KH_DROP: DropMark[] = [
+  { id: 'room1', level: 'ground', x: -23.5, y: 0, z: -19.5, radius: 2.5 },
+  { id: 'room3', level: 'ground', x: 18.5, y: 0, z: -23, radius: 2.2 },
+  { id: 'room5', level: 'ground', x: 18.5, y: 0, z: 23, radius: 2.2 },
+  { id: 'room7', level: 'ground', x: -23, y: 0, z: 19, radius: 2.2 },
+  { id: 'room2', level: 'ground', x: -10, y: 0, z: -21, radius: 3.5 },
+  { id: 'room6', level: 'ground', x: 10.5, y: 0, z: 22.6, radius: 2.5 },
+  ...[1, 3].map((i): DropMark => {
+    const [x, z] = yardAt(i, 6.5);
+    return { id: `yard-${SIDE[i]}`, level: 'ground', x, y: 0, z, radius: 3 };
+  }),
+];
+
+/**
+ * "Deliveries are asked to use the gate." The north and south yards between the gate's T-wall (u = 0) and the next (u = 13):
+ * the only stretches 11 m long, with about half a metre to spare at each end, the long side along the yard.
+ */
+const KH_PADS: TankPad[] = [
+  { id: 'yard-n', level: 'ground', ...xz(yardAt(0, 6.5)), y: 0, yaw: Math.PI / 2, label: 'YARD, NORTH' },
+  { id: 'yard-s', level: 'ground', ...xz(yardAt(2, 6.5)), y: 0, yaw: -Math.PI / 2, label: 'YARD, SOUTH' },
+];
+function xz([x, z]: [number, number]): { x: number; z: number } { return { x, z }; }
+
+/**
+ * Where the captured Frame (6.2 m tall) stands and lands: a clear circle 7 m across under open sky. Every stretch of the yard
+ * between its T-walls holds one, so it walks the ring and shoots over the 4.2 m walls into the roofless rooms; two halls have
+ * the room as well. The court would suit it, but the player starts there, inside the 15 m rule.
+ */
+const KH_MECH: MechPad[] = [
+  ...[0, 1, 2, 3].flatMap(i => [-6.5, 6.5, 19].map((u, j): MechPad => {
+    const [x, z] = yardAt(i, u);
+    return { id: `yard-${SIDE[i]}${'abc'[j]}`, level: 'ground', x, y: 0, z, radius: 3.5 };
+  })),
+  { id: 'room2', level: 'ground', x: -10, y: 0, z: -21, radius: 3.5 },
+  { id: 'room8', level: 'ground', x: -21, y: 0, z: 9.5, radius: 3.5 },
+];
+
+export const KILLHOUSE_MARKS: OvertimeMarks = {
+  map: 'killhouse',
+  ceiling: 33,
+  hover: KH_HOVER,
+  drop: KH_DROP,
+  pads: KH_PADS,
+  mechPads: KH_MECH,
+  // The square map has no long axis: one heading along each, all at 28 m, over the 26 m containment and the 18 m tower.
+  approaches: [0, -Math.PI / 2, Math.PI, Math.PI / 2].map((yaw, i) => ({ id: `from-${SIDE[(i + 2) & 3]}`, yaw, altitude: 28 })),
+};
