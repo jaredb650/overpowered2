@@ -288,7 +288,7 @@ export class Vehicles implements WorldModule {
       } else if (AIR_UTILITY.includes(v.def.kind)) {
         const crashing = g.phase === 'crashing' || v.health <= 0;
         x = [crashing ? 1 : 0];
-        const ropes = this.w.session.match.mode === 'outpost' && this.w.team.overtimeJoin ? g.ropeWire : undefined;
+        const ropes = this.w.session.match?.mode === 'outpost' && this.w.team.overtimeJoin ? g.ropeWire : undefined;
         if (ropes) {
           x.push(...ropes);
           metrics.sample('overtime.ropeBytes', JSON.stringify(ropes).length - 1);
