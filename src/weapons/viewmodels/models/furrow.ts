@@ -1140,15 +1140,17 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // Hand sockets: right palm seated snugly on the slim wrist with index finger reaching the trigger;
   // left palm cradling the fore-end right under the finger grooves (clear of the lower band at -0.42).
   model.hand('gripR', [0.0165, -0.022, 0.044], [0.04, -0.94, 0.34], [-0.28, -0.10, -0.95]);
-  model.support('gripL', [0, -0.001, -0.275]);
+  model.support('gripL', [0, 0.0015, -0.275]);
   // Cut-down hand sockets: right palm on the cloth-taped stub grip, left palm under the sawn fore-end well behind the muzzle.
-  model.hand('gripRSawn', [0.0175, -0.025, 0.046], [0.04, -0.94, 0.34], [-0.28, -0.10, -0.95]);
+  model.hand('gripRSawn', [0.0185, -0.025, 0.046], [0.04, -0.94, 0.34], [-0.28, -0.10, -0.95]);
   model.support('gripLSawn', [0, -0.004, -0.220]);
   // Bolt knob socket (rides part `bolt`).
   model.hand('boltHold', [0.053, -0.021, 0.009], [0, -1, 0], [0, 0, -1], 'bolt');
   // Strip & single-round reload sockets (ride `strip`, `rounds`, `round`).
-  model.hand('stripHold', [-0.014, 0.056, -0.022], [-0.35, 0.15, -0.92], [0.9, -0.1, -0.35], 'strip');
-  model.hand('stripPush', [-0.014, 0.064, -0.018], [-0.2, -0.2, -0.95], [0.92, -0.32, -0.22], 'rounds');
+  // The strip is pinched at its top from above and to the left (palm toward it, fingers forward and down), so the five
+  // rounds show below the hand; the push rides `rounds` down the same 50 mm with the thumb on the top round.
+  model.grasp('stripHold', [-0.024, 0.086, 0.03], [0.7, -0.7, 0], [0.1, -0.35, -0.93], 'strip');
+  model.grasp('stripPush', [-0.02, 0.078, 0.026], [0.55, -0.83, 0], [0.12, -0.45, -0.88], 'rounds');
   model.hand('roundHold', [-0.016, 0.004, -0.004], [-0.3, 0.12, -0.94], [0.9, -0.12, -0.35], 'round');
 
   return {
@@ -1261,14 +1263,16 @@ function clip(a: Anim): void {
         const at = start + (i + 0.72) * step;
         if (p > at - fetch && p < at + pushOut) {
           const pushEnd = pushOut * 0.35;
-          P.round!.visible = p < at + pushEnd;
-          const u = inOut(seg(p, at - fetch, at));
+          // The hand reaches the belt first; the cartridge shows only once it is in the fingers.
+          const grab = at - fetch * 0.65;
+          P.round!.visible = p > grab && p < at + pushEnd;
+          const u = inOut(seg(p, grab, at));
           const sink = p > at ? inOut(seg(p, at, at + pushEnd)) : 0;
           P.round!.position.x += (1 - u) * -0.15;
           P.round!.position.y += (1 - u) * -0.20 + Math.sin(u * Math.PI) * 0.045 - sink * 0.036;
           P.round!.position.z += (1 - u) * 0.06;
           P.round!.rotation.x += (1 - u) * -0.5;
-          leftW = Math.max(leftW, hold(p, at - fetch, at - fetch + fetch * 0.35, at + pushEnd, at + pushOut));
+          leftW = Math.max(leftW, hold(p, at - fetch, grab, at + pushEnd, at + pushOut));
         }
         seatThud = Math.max(seatThud, p >= at ? thud(seg(p, at, at + step * 0.35)) : 0);
       }
@@ -1285,7 +1289,7 @@ function clip(a: Anim): void {
     } else {
       // Five-round strip reload from empty (1.9 s):
       // 0–0.16 right hand opens bolt, back on wrist by 0.18;
-      // 0.20–0.36 left hand fetches strip; 0.39 strip seats in clip guide;
+      // 0.20–0.27 left hand to the pouch and onto the strip, carried in by 0.39 where it seats in the clip guide;
       // 0.44–0.60 thumb pushes five rounds down 50 mm; 0.60–0.70 left hand back on fore-end;
       // 0.72–0.86 right hand shoves bolt shut (0.79) & locks; 0.80 empty strip knocked out & spins away, hidden by 0.90;
       // 0.86–1.00 right hand back on wrist.
@@ -1312,8 +1316,8 @@ function clip(a: Anim): void {
         P.strip!.visible = true;
         P.rounds!.visible = p < 0.62;
         if (p < 0.39) {
-          // Brought up from the left pouch cleanly into the clip guide, clearing the left-side scope by staying right/above.
-          const u = inOut(seg(p, 0.24, 0.39));
+          // Taken from the pouch (in the hand from 0.27) and carried up into the clip guide, staying right of the left-side scope.
+          const u = inOut(seg(p, 0.27, 0.39));
           P.strip!.position.x += (1 - u) * -0.14;
           P.strip!.position.y += (1 - u) * -0.20 + Math.sin(u * Math.PI) * 0.055;
           P.strip!.position.z += (1 - u) * 0.08;
@@ -1332,8 +1336,8 @@ function clip(a: Anim): void {
       }
 
       // Left hand sequence: strictly between 0.20 and 0.70 (while right hand is firmly on the wrist!).
-      const toPouch = inOut(seg(p, 0.20, 0.26));
-      const toStrip = inOut(seg(p, 0.26, 0.36));
+      const toPouch = inOut(seg(p, 0.20, 0.245));
+      const toStrip = inOut(seg(p, 0.245, 0.27));
       const toPush = inOut(seg(p, 0.39, 0.44));
       const backToFore = inOut(seg(p, 0.60, 0.70));
       a.left.fingerRate = 38;
@@ -1424,6 +1428,9 @@ export function furrowDef(kit: Kit): ViewDef {
     heatPerShot: 0.04,
     animate: clip,
     dress(root) {
+      // The rig dresses the live model every frame after the clip, which shows these parts while it loads: leave it alone.
+      // A shop or dropped copy (a clone) never loads, so it hides them.
+      if (root === model.root) return;
       for (const name of ['strip', 'rounds', 'round']) {
         const part = root.getObjectByName(name);
         if (part) part.visible = false;

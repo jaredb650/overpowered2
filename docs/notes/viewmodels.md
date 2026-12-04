@@ -651,3 +651,54 @@ Complete Spine v2 rebuild of the Harrow battle rifle. Replaces the earlier 9.6k 
   - *Tuned bolt* (`harrowBolt`): gleaming fluted chrome bolt carrier (`boltTuned`) visible in the right ejection port, oversized knurled stainless left charging handle (`chargeTuned`), and stainless deflector/takedown hardware (`boltHardware`).
 - **Animations (`clip`):** Zero gun roll (`gunR.z === 0`) and zero yaw (`gunR.y === 0`) throughout draw, firing, and both reloads. Empty reload (1.35 s) runs the full MP5/G3 sequence: pinch & pull forward charging handle back, flick up into the HK lock notch (`chargePivot`), swap magazine, raise open left palm above the handle (`chargeSlapReady`), and HK slap straight down (`chargeSlapHit`) to slam the bolt home. Tactical reload (1.053 s) runs a clean brisk mag swap. Unsuppressed `harrowShort` adds a punchy straight-back/pitch concussive jolt without roll (none with the can or the SD barrel).
 - **Proof captures:** `tools/out/harrow2/` (30 dpr-2 1440×900 FP/ADS/studio/inspect stills + 4 motion sheets: `sheet-reload-empty.png`, `sheet-reload-tac.png`, `sheet-fire-base.png`, `sheet-fire-short.png`, plus `coop-fx/`).
+
+## The Furrow (`models/furrow.ts`, 2026-12-04)
+
+A long infantry bolt rifle of the world-war era, our own design, key 4. Frame as the Awl's: origin at the top of the wrist where
+the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish line: `docs/proposals/furrow-rifle.md` (sections 6,
+9, 10).
+
+- **Form.** One-piece walnut stock lofted from cross-section rings (`stockRing`: oval at the wrist and butt, flat shoulders under
+  the action, a shallow finger groove each side from z −0.33 to −0.18), a walnut upper handguard arched over the barrel
+  (z −0.26 to −0.56), two blued bands (lower with its sling swivel at −0.42), a blued nose cap (−0.645 to −0.66) with a T-section
+  lug under it, a steel butt plate with a bright worn rim and a heel tang. Receiver: a turned front ring, open top between a
+  scalloped left wall and a lower right wall, the bolt riding through it, a rear bridge with a slotted clip guide (ears top at
+  y 0.0596, under the sight line), floor plate, trigger guard with its bow cut out. Lathe barrel stepped from Ø 28 to Ø 17 mm.
+  Rear sight at z −0.235: a folded leaf with a slot cut through it and plain range lines (no numerals), a slider, and a notch
+  block of two convex ears whose flat tops sit exactly on the sight line around a 3.2 mm U-notch (a concave notch outline's cap
+  fills the notch, as the Mattock found). Front post 2.4 mm at the tip under a round hood at z −0.755. Bright bolt, turned-down
+  handle, Ø 22 mm knob; the cocking piece is dark steel so it does not flare under the eye when aimed.
+- **Finishes.** Walnut `0x85522f` (rough 0.6, `Kind.wood` grain along the stock), darker walnut in the grooves, blued steel,
+  bright brushed steel, dark steel for screws and swivels; brass only on cartridges and the scope drum; pale raw wood and bare
+  steel on the cut-down's sawn ends; cloth tape on its stub grip. No glow: the scope reticle uses a black `stadia` material.
+- **Parts.** `foreStd`, `buttStd`, `barrelStd`, `barrelTip`, `bolt` (lifts 1.05 rad, runs 108 mm), `trigger`, `strip` with
+  `rounds` inside it, `round`; mods `bayonet` (`furrowBayonet`, blade −0.775 to −1.175), `longBarrel` (`furrowLong`, hides
+  `barrelTip`, moves the bayonet −0.16), `sawn` (`furrowSawn`, hides the standard fore-end, butt and barrels), `scope` with
+  `scopeFront` (`furrowScope`, 24 mm left of the bore and 52 above, so the strip still loads; built on `acog()`'s pattern).
+  Lengths from the visible bounds: 1,110 mm plain, 1,270 long, 471 cut-down, 1,505 with the bayonet, blade 400.
+- **Aim.** `sight` the post tip `[0, BORE + 0.022, −0.755]`, `rear` the notch `[0, BORE + 0.021, −0.235]`, `relief` 0.96 (eye
+  0.44 m behind the notch, as on rifles of the time: a small notch and a hooded post). Long `relief` 1.12, cut-down 0.55, the
+  scope its own `sight` and `relief`. Measured aimed: post 0.44 px, cut-down bead 0.44 px, scope post 0.81 px from the centre.
+- **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.275
+  (`HANDS.support`; the first build's own support pose stood the thumb straight up). Palm gaps along the palm normal: 2.6 mm
+  left, 0.8 right; cut-down (`gripLSawn`, `gripRSawn`) 2.4 and 0.2. `boltHold` on the knob (rides `bolt`, the Awl's frame);
+  `stripHold` pinches the strip's top from above and to the left so the rounds show under the hand, `stripPush` rides `rounds`;
+  `roundHold` is the Mattock's shell frame.
+- **Clip.** Position and pitch only: `gunR.y` and `gunR.z` stay 0 in every clip (tested). Bolt cycle on `boltPose` (lift
+  0.085–0.20, pull to 0.34, push 0.47–0.62, lock 0.66–0.76 s). Strip reload: bolt open by 0.14 and the hand back by 0.18; left
+  hand to the pouch 0.20–0.245 and on the strip by 0.27, carried in to seat at 0.39; rounds down 50 mm 0.44–0.60; bolt shut at
+  0.79, the empty strip knocked up and right and hidden by 0.90; the rifle comes 6 cm toward the middle and only 1.8 cm down so
+  the action stays on screen. Single rounds read `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in
+  the fingers. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab forward 22 cm peaking at `BAYONET.stab`'s
+  0.06 s; lunge forward 30 cm in 0.08 s, held, wrenched back 12 cm from the thrust (never behind rest) and home; downward stab
+  pitched 0.5 rad and driven 20 cm. Thrust forward, the stock's end comes into view under the right hand: that is the rifle
+  moving as it should.
+- **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
+  hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
+  copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.
+- **Cost.** 30,550 triangles built, 18 draws; drawn as issued 14,206 plain, 17,562 with the bayonet, 11,852 cut-down, 19,370
+  scoped, 23,518 long + scope + bayonet.
+- **Pictures.** `tools/scripts/furrow-vm.mjs` (stills S1–S23 and the contact sheet `sheet-model.png`, aimed offsets in its
+  result) on `/?sandbox=viewmodels&manual=1&engine=1&weapon=furrow`; `tools/scripts/furrow-sheets.mjs` (`FS_DO=m1..m6`,
+  `FS_MODS`) for `tools/sheet.mjs`. M1 calls `rig.cycle()` before `rig.fire()`, as `Weapons.ts` does for a bolt gun; M6 equips
+  another gun first and wants a short window (`--frames 40`), the draw being 0.30 s.

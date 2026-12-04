@@ -80,6 +80,8 @@ export default async function furrowSheets(page, helpers) {
         return origUpdate(...args);
       };
     } else if (mode === 'm6') {
+      // Off another gun so the rig runs the full bring-up. Film it with a short window (--frames 40): it is 0.30 s.
+      v.rig.equip('awl', 0.01);
       v.rig.equip('furrow', 0.30);
     } else {
       throw new Error(`unknown FS_DO=${mode}`);

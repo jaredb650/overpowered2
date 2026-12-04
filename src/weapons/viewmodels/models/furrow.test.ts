@@ -87,6 +87,8 @@ function stepAnim(setup: (a: Anim) => void): Anim {
   setup(anim);
   def.model.resetParts();
   def.animate(anim);
+  // As the rig does every frame: the def's own dressing runs on the live model after the clip.
+  def.dress?.(def.model.root, anim.mods);
   return anim;
 }
 
