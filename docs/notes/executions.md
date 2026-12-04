@@ -403,3 +403,101 @@ Known, and not the scene's to fix:
 - The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
   the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
   from the side.
+
+## Stage E: the floor (`scenes/floorPistol.ts` and `scenes/floorKnife.ts`)
+
+Two floor scenes for a man down on the floor (`bodies: ['floor']`, so `injuries.floored` and `isCrawlingProne` become targets
+while a man gore holds down after a knockdown remains excluded, E1): `scenes/floorPistol.ts` and `scenes/floorKnife.ts`, with
+tests `scenes/floorPistol.test.ts` and `scenes/floorKnife.test.ts`. Neither `arm` nor `grenade` lists `floor`, so neither is
+ever offered or picked for a man on the floor (E6). `Kick.ts` is untouched: a tap of F on a floored man still head-stomps on
+release while a full hold begins the floor execution (E2).
+
+### The real floor pose
+
+Both a floored soldier (`injuries.floored`, posture `downed`) and a crawling prone soldier (`isCrawlingProne`) run the `crawl`
+plan in `HumanoidAnimator.ts`: **face down (prone)** on the floor, propped slightly on both elbows/forearms with the upper back
+arched up ~40-45 degrees, head lifted forward (`+Z`), hips low near the ground, and legs stretched behind (`-Z`).
+
+Because he lies prone, both scenes turn his root sideways over the 0.2 s glide (`VictimKey.yaw`: `+1.88 rad` in `floorPistol`,
+`-1.75 rad` in `floorKnife`) so the player kneels **beside his chest/flank** rather than over his head or legs: his body lies
+parallel to any rear wall (`wall=1`), camera clearance stays above 0.60 m, and the player's hands never cross. Both scenes drop
+the eye over the 0.2 s glide (`drop`: 0.82 m in `floorPistol`, 0.80 m in `floorKnife`, E3: 0.60 to 0.90 m by 0.25 s) and bring
+the eye back to standing height (`cam.drop = -DROP`) by the end as the core eases the look back to level.
+
+### `floorPistol` (`scenes/floorPistol.ts`)
+
+Length 1.25 s, FOV 80, framing `{ dist: 0.60, aim: 'head', drop: 0.82 }`, `allowed: headWhole`. Damage source
+`execute_floorPistol`.
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.20 | dropped to a knee beside his right flank (`drop` 0.82 m) | turned sideways (`yaw` +1.88 rad), trembling | |
+| 0.22 | left hand flat on his upper back (`PALM_FLAT`, `on: 'back'`) | | `gear_rustle` |
+| 0.28 to 0.54 | right hand brings the Ultramag up from low right, held over on its side (`SIDE` 58 deg) | | `weapon_draw` at 0.28; camera dips -0.12 rad by 0.48 |
+| 0.54 | muzzle 3.0 cm off his right temple (`SKULL` `[-0.09, 0.02, -0.02]`), finger on trigger | | `vox_pain` |
+| 0.70 | **the shot and the kill**: trigger pulled, slide back, flash, light, pistol casing | bullet, head, `force: 25`, `over: 60` | `ultramag_shot`, kick -0.05 rad, shake 0.3 |
+| 0.70 to 0.85 | gun kicks 11 deg in its own barrel plane and 3.5 cm back; left hand holds his back smoothly | ragdoll, head burst | look holds to 0.85 |
+| 0.85 to 1.08 | left hand lifts off, both hands drop out of shot | | camera rises back (`drop: -0.82`) and levels by 1.22 |
+| 1.10 | player's own gun starts back up | | |
+| 1.25 | player free (0.5 s grace) | | |
+
+### `floorKnife` (`scenes/floorKnife.ts`)
+
+Length 1.30 s, FOV 80, framing `{ dist: 0.58, aim: 'back', drop: 0.80 }`. Damage source `execute_floorKnife`.
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.20 | dropped to a knee beside his left flank (`drop` 0.80 m) | turned sideways (`yaw` -1.75 rad), trembling | |
+| 0.22 | left hand flat on his upper back (`PALM_FLAT`, `on: 'back'`) | | `gear_rustle` |
+| 0.40 | right fist (`HANDS.hilt`) cocks the Shiv up over his shoulder blades | | `knife_swing`; camera lifts +0.06 rad |
+| 0.54 | **the stab and the kill**: Shiv plunges straight down between his shoulder blades (`STAB_OFF` `[0, 0.02, -0.04]`) | slash, chest, `force: 8`, `over: 50` | `knife_flesh`, `vox_choke`, blood & slash mark on `back`, kick -0.04 rad, shake 0.22 |
+| 0.54 to 0.78 | guard held 3.0 cm off his back as his body settles; blade clipped to the exact gap | ragdoll settles flat | look holds to 0.69 |
+| 0.78 to 0.96 | Shiv pulls straight back out to full blade length | | `flesh_slosh` + blood at 0.96 |
+| 0.96 to 1.13 | left hand lifts off, both hands drop out of shot | | camera rises back (`drop: -0.80`) and levels by 1.27 |
+| 1.15 | player's own gun starts back up | | |
+| 1.30 | player free (0.5 s grace) | | |
+
+### How they are made
+
+- **Same zero-roll plane method as `pistol.ts`:** Both scenes construct a fixed weapon plane (`pose(pitch, out)`) that varies
+  only pitch about one perpendicular axis, keeping barrel/blade twist (`gunRoll`) under 0.4 degrees.
+- **Dynamic blade clipping in `floorKnife` (K2):** `buildKnife` has no separate `blade` node, so `clipBlade` shortens the blade
+  vertices (`z < -0.0617` in knife space) and `muzzle` socket directly on the execution prop's `BufferGeometry` (original vertex
+  arrays cached once per `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`). The hook continues tracking
+  his `back` point after `KILL` as his ragdoll settles onto the floor so zero blade ever pokes through him.
+- **Post-kill left-hand orientation workaround:** On death, ragdoll zeroing clears `root.rotation.y` (`e.yaw -> 0` in
+  `EnemyManager.ts`), which twists `on: 'back'` body-space hand directions when `VictimKey.yaw != 0`. Both scenes snapshot the
+  left wrist orientation just before `KILL` and slerp it cleanly to the lift-off orientation after `KILL` (no snap).
+
+### Measured (fixed views, `metrics()`, Trooper, `state=floor`)
+
+| | `floorPistol` (`timing=true`) | `floorKnife` (`timing=true`) |
+|---|---|---|
+| length / killAt / kills | 1.25 s / 0.70 s / 1 | 1.30 s / 0.54 s / 1 |
+| glide error at 0.2 s | 0.000 m, 0.017 deg | 0.000 m, 0.016 deg |
+| left palm off its back anchor (`contactErrL`) | 0.00 cm | 0.00 cm |
+| worst wrist bend, left / right | 26.44 / 28.00 deg | 26.94 / 24.40 deg |
+| muzzle / clipped-tip gap at contact (`muzzleGap`) | 3.00 cm (at 0.55 s) | 0.00 cm (at 0.556 s) |
+| twist about barrel / blade (`gunRoll`) | 0.31 deg | 0.01 deg |
+| nearest part of him to the camera (`camNearest`) | 0.639 m | 0.616 m |
+| start jump / handoff jump | 3.89 cm / 2.35 cm | 2.21 cm / 2.41 cm |
+| worst bone speed in 5 frames after kill (`speedAfter`) | 2.27 m/s (head-burst ragdoll; 6.90 on `fling=0`) | 1.96 m/s |
+| he lands from where he lay (`landed`) | 0.31 m | 0.28 m |
+| `fovRatio`, sleeve end on screen, player damage | 1.000, never, 0 | 1.000, never, 0 |
+| frame time (`frameMs` / `idleMs` / `worstMs`) | 5.10 / 4.30 / 24.7 ms | 6.37 / 5.26 / 18.5 ms |
+
+Known, and outside the Stage E scene files (`NEED:` items for a core follow-up):
+
+- **`index.ts` `e.yaw` after death:** Caching the last alive `e.yaw` for post-kill `on`-body hand keys when `VictimKey.yaw != 0`
+  would remove the need for each floor scene's `hooks.frame` left-hand quaternion workaround.
+- **`index.ts` `victimThroughWall` floor false positive:** In `floorPistol` (`timing=true`, `wall=0`), the burst head bone settles
+  below `y = 0.08 m` and trips the `CG.World` floor collider (`victimThroughWall: true`), whereas the `fling=0` run reports `false`
+  and V7 (`wall=1`) side sheets and after-kill FP stills visually confirm neither body touches either wall.
+- **`exec-still.mjs` with `cam=side&wall=1`:** As in Stage B's `cam=side` note, `exec-still.mjs` returned `started: false` on
+  `cam=side&wall=1` (`V7-*-after-side.png`); `sheet.mjs` (`V7-*-side.png`) starts cleanly and covers the full run and settle.
+- **Headless WebGL frame times:** Both scenes allocate zero objects in `hooks.frame`; the `+0.79 ms` (`floorPistol`) and `+1.11 ms`
+  (`floorKnife`) average delta above `idleMs` under headless software WebGL reflects head-burst gore / stab blood FX and worst
+  frames stay under 25 ms (`24.7 ms` / `18.5 ms`).
+
