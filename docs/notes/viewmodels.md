@@ -791,7 +791,8 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   (`pistolSupport`) at `[-0.0295, -0.058, 0.058]`, a centimetre higher than the Rivet's so the support thumb lies along the frame
   over the trigger guard and under the slide stop; `magHold` on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
   slide's tail: first finger on the left grooves, thumb on the right, nothing over the top).
-- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). Never rolls; only yaws for the empty-reload rack staging and the full-auto spasm.
+- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). As issued, never rolls and only yaws for the empty-reload rack staging and full-auto spasm.
+  - *Auto Sear gangsta hold* (`sprigSear` without `sprigShield`): held one-handed (`a.left.base = null`) canted 45 degrees inward (`GANGSTA_ROLL = Math.PI / 4`, mirrored `-Math.PI / 4` on the akimbo left twin so both tilt inward symmetrically), lifted slightly in hipfire and sight-compensated in ADS so both the iron front dot and `sprigDot` stay centered on the eye line. Smoothly un-cants to level during reloads while the left hand rises from and returns to `pouchL`.
   - *Shot:* the slide is a function of `sinceFire`: full travel (0.052) by 10 ms, held to 14, home at 40. The barrel comes back
     4 mm and tips 2 degrees as the slide leaves it; the trigger and its blade press and reset; the muzzle flips 0.06 rad by 18 ms
     and is level by 0.14 s. Recoil spring `{ back 0.022, lift 0.008, pitch 0.11, yaw 0.012, roll 0, omega 40, zeta 0.55 }`.

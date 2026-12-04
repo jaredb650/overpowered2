@@ -343,4 +343,37 @@ describe('Sprig viewmodel', () => {
     expect(pose({ time: 0.14 }).gunR.x).toBe(0);
     expect(pose({ time: 0.2 }).gunP.z).toBe(0);
   });
+
+  it('holds the pistol one-handed at a 45-degree gangsta cant when the Auto Sear is fitted', () => {
+    const hip = pose({ mods: ['sprigSear'] });
+    expect(hip.gunR.z).toBeCloseTo(Math.PI / 4);
+    expect(hip.left.base).toBeNull();
+    // Aimed: keeps the 45-degree cant and compensates gunP so the sight stays centered on the eye line.
+    const aimed = pose({ mods: ['sprigSear'], aim: 1 });
+    expect(aimed.gunR.z).toBeCloseTo(Math.PI / 4);
+    expect(aimed.left.base).toBeNull();
+    expect(aimed.gunP.x).toBeGreaterThan(0.015);
+    expect(aimed.gunP.y).toBeGreaterThan(0.005);
+    // Akimbo twin tilts inward the opposite way (-45 deg) and keeps its own left grip.
+    const twin = pose({ mods: ['sprigSear'], twin: true });
+    expect(twin.gunR.z).toBeCloseTo(-Math.PI / 4);
+    expect(twin.left.base).toBe('gripL');
+    // Riot shield overrides the gangsta cant so the shield stays upright and left-hand gripped.
+    const shield = pose({ mods: ['sprigSear', 'sprigShield'] });
+    expect(shield.gunR.z).toBe(0);
+    expect(shield.left.base).toBe('shieldGripL');
+    // During reload: smoothly un-cants level and brings the left hand up from pouchL, returning it to pouchL at the end.
+    const midEmpty = pose({ mods: ['sprigSear'], mag: 0, reload: 0.5, fromEmpty: true });
+    expect(midEmpty.gunR.z).toBeCloseTo(0);
+    expect(midEmpty.left.base).toBe('pouchL');
+    const endEmpty = pose({ mods: ['sprigSear'], mag: 0, reload: 0.995, fromEmpty: true });
+    expect(endEmpty.gunR.z).toBeCloseTo(Math.PI / 4);
+    expect(endEmpty.left.names[endEmpty.left.steps - 1]).toBe('pouchL');
+    const midSwap = pose({ mods: ['sprigSear'], mag: 5, reload: 0.5 });
+    expect(midSwap.gunR.z).toBeCloseTo(0);
+    expect(midSwap.left.base).toBe('pouchL');
+    const endSwap = pose({ mods: ['sprigSear'], mag: 5, reload: 0.99 });
+    expect(endSwap.gunR.z).toBeCloseTo(Math.PI / 4);
+    expect(endSwap.left.names[endSwap.left.steps - 1]).toBe('pouchL');
+  });
 });

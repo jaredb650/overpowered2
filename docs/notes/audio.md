@@ -436,14 +436,16 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 `reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
 `src/weapons/tackerReload.test.ts`.
 
-**The SPRIG's sounds** (2026-12-04, the owner's `glockShot.mp3`, `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and
-`glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md). All 44.1 kHz stereo 320 kbit/s MP3s (left
-and right 0.96 to 0.99 alike), silent for their first 49 to 67 ms. Each averaged to mono, the lead-in cut to 1 ms before the first
-sound, peaks to -1.2 dBFS, a cosine fade at the end, 160 kbit/s mono in `sfx/guns/`:
-- `sprig_shot`: 1.10 s (the recording's 1.54 s cut where its tail is 50 dB down), a 150 ms fade, +3.9 dB. Unlike our other shots
-  it is dense: about 200 ms of body within 3 to 6 dB of its peak (the Tacker's falls 10 dB in 10 ms). Meter 0.3722.
-- `sprig_shot_auto`: the same recording at the same gain, cut to its first 0.18 s (the body, faded from 120 ms). Full auto with the
-  Auto Sear plays it (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3722.
+**The SPRIG's sounds** (2026-12-04, the owner's `glockShotNew.wav` replacing `glockShot.mp3`, plus `glockSuppressed.mp3`,
+`glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md).
+The shot is a 44.1 kHz 16-bit stereo WAV (1.36 s, 0 ms lead-in, peak 10.8 ms in); its left and right channels correlate 0.72 in the
+first 100 ms and summing to mono cancels treble (centroid drops from 2051 to 1499 Hz, air 0.165 to 0.110), so the left channel is
+taken mono per `docs/WEAPON.md` §6. The suppressed shot and reload clips are 44.1 kHz stereo 320 kbit/s MP3s (left and right 0.96
+to 0.99 alike, 49 to 67 ms lead-in), averaged to mono with lead-in cut to 1 ms. All encoded 160 kbit/s mono in `sfx/guns/`:
+- `sprig_shot`: left channel of `glockShotNew.wav`, +3.04 dB to -1 dBFS, 0.5 ms de-click fade-in, cosine fade 0.90 to 1.15 s (tail
+  below -61 dB by 1.1 s). Unlike the earlier dense recording, its envelope drops 15 dB by 120 ms. Meter 0.3233.
+- `sprig_shot_auto`: the same channel and gain, cut to 0.18 s (cosine fade 0.12 to 0.18 s). Full auto with the Auto Sear plays it
+  (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3233.
 - `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
 - `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
   (81 ms) and its loudest scrape (172 ms). Meter 0.1065.
@@ -454,23 +456,22 @@ sound, peaks to -1.2 dBFS, a cosine fade at the end, 160 kbit/s mono in `sfx/gun
 - `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
   rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
 
-Levels. First on the meter at the places of what they replace: the shot at the Rivet's 0.27, the can at the pistol cans' 0.19, the
-reload at the Ultramag foley's 0.125 (the rack at its slide drop's 0.13). Then as heard, through the real mixer
-(`tools/scripts/sprig-audio-stream.mjs`, the loudest 400 ms and 46 ms out of the limiter, and what the limiter took): at 0.27 one
-SPRIG shot was as loud as an Ultramag shot and full auto 2.6 dB over the Tacker held down, because of the dense body: the
-loudest-50 ms meter undercounts a sound that stays loud for 200 ms. So the shot went down to 0.2 (one shot -13.2 dB heard over
-400 ms against the Ultramag's -11.0), the can to 0.14 (one round -16.1 against the Rivet can's -15.8), full auto's cut to 0.15
-(times the sear's 0.8). As heard (dB, loudest 400 ms / the limiter's mean reduction while it ran):
+Levels. With the cleaner decay of `glockShotNew.wav`, both `sprig_shot` and `sprig_shot_auto` sit directly at the Rivet's ladder
+place (0.27), the can at 0.14 (one round -16.2 against the Rivet can's -15.7), and the reload at the Ultramag foley's 0.125 (rack
+0.13). Measured through the real mixer (`tools/scripts/sprig-audio-stream.mjs`, loudest 400 ms / 46 ms out of the limiter, and
+limiter mean reduction while running): one SPRIG shot sits at -18.5 dB over 400 ms / -10.3 dB over 46 ms (dead even with the
+Rivet's -18.2 / -12.1 and under the Ultramag's -11.0 / -7.4), and full auto sits 1.0 dB under the Tacker held down with almost no
+limiter pumping:
 
-| Stream | Heard | Limiter |
-|---|---|---|
-| Tacker held, 30 at 0.048 s | -10.4 | -4.5 |
-| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -9.9 | -0.4 |
-| the same with the whole shot (`sprig_shot`), at 0.27 | -8.1 | -5.6 |
-| akimbo with the sear, 66 at 0.025 s | -9.3 | -1.9 |
-| Tacker with its can held | -10.6 | -2.4 |
-| SPRIG with the sear and the can, 33 | -9.3 | -0.7 |
-| SPRIG semi, 17 pulled at 0.1 s | -8.3 | -2.1 |
+| Stream | Heard (400 ms) | Peak (46 ms) | Limiter |
+|---|---|---|---|
+| Tacker held, 30 at 0.048 s | -10.5 | -9.7 | -4.6 |
+| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -11.5 | -10.5 | -1.0 |
+| akimbo with the sear, 66 at 0.025 s | -9.7 | -8.7 | -2.3 |
+| Tacker with its can held | -10.6 | -9.7 | -2.3 |
+| SPRIG with the sear and the can, 33 | -9.0 | -7.4 | -0.9 |
+| SPRIG semi, 17 pulled at 0.1 s | -12.5 | -10.0 | -0.8 |
+| SPRIG one shot / Rivet one shot | -18.5 / -18.2 | -10.3 / -12.1 | -0.4 / -4.7 |
 
 The whole 1.1 s shot at 20 a second keeps four bodies sounding at once (the `gun` mix's four voices, oldest out) and drove the
 limiter a dead 1 to 1.3 dB harder than the Tacker; the 0.18 s cut does not, and sounds the same level, so **full auto ships

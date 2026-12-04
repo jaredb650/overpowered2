@@ -783,7 +783,7 @@ function present(a: Anim, swap: number, rack: number): void {
   a.gunP.z += rack * RACK.z;
 }
 
-function reloadEmpty(a: Anim, p: number): void {
+function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
   const P = a.parts;
   const h = a.left;
   h.fingerRate = 44;
@@ -824,7 +824,7 @@ function reloadEmpty(a: Anim, p: number): void {
   }
   P.feedRound!.visible = p >= e.seat;
 
-  h.to('pouchL', inOut(seg(p, 0.02, 0.16)));
+  if (!oneHanded) h.to('pouchL', inOut(seg(p, 0.02, 0.16)));
   h.to('magHold', inOut(seg(p, e.bring0 + 0.01, e.bring0 + 0.07)));
   // Off the magazine's floor, out to the left and back round the gun's heel, up behind the slide's tail: shut on it at `grab`.
   h.to('slideRackHold', inOut(seg(p, e.reach0, e.grab - 0.012)));
@@ -832,7 +832,7 @@ function reloadEmpty(a: Anim, p: number): void {
   // Let go at `release`: from there the hand is on the frame's twin of the hold, so the slide runs out from between its fingers.
   if (p >= e.release) h.to('slideRackLet', 1);
   const home = inOut(seg(p, 0.83, 0.995));
-  h.to('gripL', home);
+  h.to(oneHanded ? 'pouchL' : 'gripL', home);
   // The hand carries on back along the pull, falls away under the gun's heel and comes forward to the grip.
   const flung = outCubic(seg(p, e.release, e.release + 0.06)) * (1 - home);
   const fall = inOut(seg(p, e.home - 0.01, 0.88)) * (1 - home);
@@ -848,7 +848,7 @@ function reloadEmpty(a: Anim, p: number): void {
   if (p >= e.grab - 0.035 && p < e.home + 0.03) h.fingerRate = 90;
 }
 
-function reloadSwap(a: Anim, p: number): void {
+function reloadSwap(a: Anim, p: number, oneHanded: boolean): void {
   const P = a.parts;
   const h = a.left;
   h.fingerRate = 44;
@@ -865,13 +865,16 @@ function reloadSwap(a: Anim, p: number): void {
     const near = outCubic(seg(p, s.bring0, s.bring1));
     lowerMag(a, 0.034 * (1 - inQuad(seg(p, s.bring1, s.seat))) + 0.25 * (1 - near), (1 - near) * 0.22);
   }
-  h.to('pouchL', inOut(seg(p, 0.02, 0.18)));
+  if (!oneHanded) h.to('pouchL', inOut(seg(p, 0.02, 0.18)));
   h.to('magHold', inOut(seg(p, s.bring0 + 0.01, s.bring0 + 0.08)));
-  h.to('gripL', inOut(seg(p, s.seat + 0.07, 0.95)));
+  h.to(oneHanded ? 'pouchL' : 'gripL', inOut(seg(p, s.seat + 0.07, 0.95)));
   h.shape(HANDS.cup, hold(p, 0.22, 0.32, s.seat + 0.04, s.seat + 0.11));
 }
 
-function clip(a: Anim): void {
+/** Auto Sear gangsta cant: 45 degrees inward, held one-handed. */
+const GANGSTA_ROLL = Math.PI / 4;
+
+function clip(a: Anim, dotY: number): void {
   const P = a.parts;
   const v = SPRIG_VIEW;
   const t = a.sinceFire;
@@ -927,9 +930,31 @@ function clip(a: Anim): void {
     a.gunP.z -= bump(a.sinceDraw, 0, 0.1) * 0.006;
   }
 
+  // With the Auto Sear fitted (and no riot shield), hold the pistol one-handed at a 45-degree gangsta cant.
+  // Smoothly un-cants during reloads so the magazine swap and slingshot rack run level, and keeps the sight
+  // centered on the eye line when aiming down sights.
+  const gangsta = !!a.mods?.has('sprigSear') && !a.mods?.has('sprigShield');
+  if (gangsta) {
+    const twin = a.right.base === null;
+    const dir = twin ? -1 : 1;
+    const w = p < 0 ? 1 : 1 - (fromEmpty ? hold(p, 0, 0.1, 0.845, 0.995) : hold(p, 0, 0.12, 0.76, 0.95));
+    const rz = dir * GANGSTA_ROLL * w;
+    a.gunR.z += rz;
+    const hip = (1 - a.aim) * w;
+    a.gunP.x -= dir * 0.012 * hip;
+    a.gunP.y += 0.014 * hip;
+    a.gunP.z -= 0.015 * hip;
+    if (a.aim > 0) {
+      const sightY = a.mods?.has('sprigDot') ? dotY : DOT_Y;
+      a.gunP.x += sightY * Math.sin(rz) * a.aim;
+      a.gunP.y += sightY * (1 - Math.cos(rz)) * a.aim;
+    }
+    if (!twin) a.left.base = p >= 0 ? 'pouchL' : null;
+  }
+
   if (p >= 0) {
-    if (fromEmpty) reloadEmpty(a, p);
-    else reloadSwap(a, p);
+    if (fromEmpty) reloadEmpty(a, p, gangsta);
+    else reloadSwap(a, p, gangsta);
   }
   animateRiotShield(a, 'sprigShield');
 }
@@ -961,6 +986,6 @@ export function sprigDef(kit: Kit): ViewDef {
       sprigHp: { part: 'ammoHp' },
       sprigPlusP: { part: 'ammoPlusP' },
     },
-    animate: clip,
+    animate: a => clip(a, dotLook.sight![1]),
   };
 }
