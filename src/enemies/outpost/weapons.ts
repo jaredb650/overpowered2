@@ -167,6 +167,7 @@ function soldierGun(t: GunSpec): AttackDef {
       if (!s || s.mag <= 0) return;
       s.mag--;
       s.firedAt = w.now;
+      if (index === 0 && s.spot && s.squad.outpost.overtimeActive) s.burstsAtSpot++;
       muzzleOf(e, _muzzle);
       const o = s.squad.outpost;
       const nerve = nerveOf(s, w);
@@ -261,6 +262,7 @@ const shotgunBlast: AttackDef = {
     if (!s) return;
     s.mag--;
     s.firedAt = w.now;
+    if (s.spot && s.squad.outpost.overtimeActive) s.burstsAtSpot++;
     muzzleOf(e, _muzzle);
     if (atFoe(s)) {
       for (let i = 0; i < 8; i++) s.foe!.shotAt(_muzzle, 5.5 * e.damageMul, 2.5 * nerveOf(s, w), e.id);

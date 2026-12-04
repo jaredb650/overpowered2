@@ -124,6 +124,9 @@ export class Soldier {
   reloadUntil = 0;
   /** Last round he sent, which is how the squad knows it has fire on the threat. */
   firedAt = -99;
+  /** Overtime cover discipline: bursts fired from current spot (shift after TACTICS.burstsPerSpot) and time left cover. */
+  burstsAtSpot = 0;
+  outOfCoverSince = -1;
   /** Holding fire and keeping quiet until the squad springs. */
   silent = false;
   /** When he next gets a fresh place to run to in a rush. */
@@ -262,6 +265,8 @@ export class Soldier {
     this.mag = this.reserve = 0;
     this.reloadUntil = 0;
     this.firedAt = -99;
+    this.burstsAtSpot = 0;
+    this.outOfCoverSince = -1;
     this.silent = false;
     this.rushAt = 0;
     this.fireLevel = 0;

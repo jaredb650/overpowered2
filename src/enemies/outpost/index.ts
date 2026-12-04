@@ -75,7 +75,9 @@ import { isGuest } from '../../core/coop';
 import { MISSION_ID } from '../../campaign/select';
 import { OvertimeNet, type NetBus } from './overtime/netTalk';
 import { OutpostNetVoice } from './overtime/netVoice';
+import { FIRST_OT_ROUND } from './overtime/plan';
 import { OpticSystem } from './overtime/troops/optic';
+import { PlatoonController } from './platoon';
 
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
@@ -188,6 +190,8 @@ export class Outpost {
   readonly overtimeNet: OvertimeNet;
   /** Endless Humans Overtime: Optic cybernetic spotter (1-wall/smoke shared fix + live commentary). */
   readonly optic: OpticSystem;
+  /** Endless Humans Overtime: Platoon leader & tactical coordinator (active strictly in Overtime, round 11+). */
+  readonly platoon: PlatoonController;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -295,6 +299,7 @@ export class Outpost {
     this.commander = new Commander(w, this, manager);
     this.overtimeNet = new OvertimeNet(w.ctx.events as unknown as NetBus, new OutpostNetVoice(w.ctx, this), () => ACTIVE.def.id === 'outpost' && !MISSION_ID);
     this.optic = new OpticSystem(this);
+    this.platoon = new PlatoonController(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
@@ -303,6 +308,11 @@ export class Outpost {
     // Squad chatter 2, stage 5 (chatter/quiet.ts): "Did you hear that?", the search running out, a body found.
     this.stealth.onChatter = (a, prev, cause) => this.comms.talk.quiet.stealthChanged(this, a.enemyId, a.state, prev, cause, a.investigateTarget);
     this.stealth.onCorpseFound = (a, tag, fellAt) => this.comms.talk.quiet.bodyFound(this, a.enemyId, tag, fellAt);
+  }
+
+  /** True when Overtime platoon tactics are active (Overtime round 11+, never rounds 1-10 or stealth mode). */
+  get overtimeActive(): boolean {
+    return Boolean(this.waves?.overtime && this.waves.wave >= FIRST_OT_ROUND && !this.stealthMode);
   }
 
   /** True on contracts that run Outpost SWAT squads without The Commander (e.g. Rooftop Mode). */
@@ -401,10 +411,20 @@ export class Outpost {
     events.on('enemy:killed', k => this.onKilled(k));
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
     events.on('enemy:severed', s => this.onSevered(s.enemy));
-    events.on('perk:start', p => this.spike(p.id));
-    events.on('callin:used', c => this.spike(c.id));
+    events.on('perk:start', p => {
+      this.spike(p.id);
+      if (this.overtimeActive && p.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
+    });
+    events.on('callin:used', c => {
+      this.spike(c.id);
+      if (this.overtimeActive && c.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
+    });
     events.on('callin:teammate', c => this.spike(c.id));
     events.on('weapon:fired', f => this.onFired(f.weapon, f.origin, (f as { suppressed?: boolean }).suppressed));
+    (events as unknown as DynamicEventBus).on('sonar:ping', ev => {
+      if (!this.overtimeActive) return;
+      this.platoon.onSonarPing(ev.position ?? ev.point ?? this.w.player.position);
+    });
     (events as unknown as DynamicEventBus).on('weapon:impact', ev => {
       if (!this.stealthMode) return;
       const at = ev.position ?? ev.point;
@@ -518,6 +538,7 @@ export class Outpost {
     this.routes.build(nav);
     this.cover.build(nav);
     this.doors = (world as unknown as Planned).spec?.plan?.doors ?? [];
+    this.platoon.buildMap();
     const points = world.spawnPoints;
     const gates = points.filter(p => p.kind === 'gate');
     this.gates = (gates.length > 0 ? gates : points.filter(p => p.kind === 'ground')).map(p => p.position);
@@ -526,6 +547,7 @@ export class Outpost {
   reset(): void {
     this.overtimeNet.reset();
     this.optic.reset();
+    this.platoon.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -607,6 +629,7 @@ export class Outpost {
     if (!this.stealthMode || this.stealth.lockdown) this.fix(true);
     // Overtime: the Commander is gone. No wave of his starts (he is never armed again and lays nothing): overtime/retire.ts.
     if (!this.commanderDisabled && !this.waves.overtime) this.commander.onWaveStart();
+    if (this.overtimeActive) this.platoon.onRoundStart();
   }
 
   /** Opens a new squad at a gate of its own, out of the player's sight and a walk away. A mission names the spot with `at`. */
@@ -731,6 +754,7 @@ export class Outpost {
     this.wounds.onSpawn(s);
     if (!this.commanderDisabled) this.commander.onSpawn(s);
     if (this.stealthMode) this.registerStealthSoldier(s);
+    if (this.overtimeActive) this.platoon.onSoldierSpawned(s);
   }
 
   /** What he is. The leader stands a step above his squad, and nobody is handed a belt on his first day. */
@@ -810,6 +834,11 @@ export class Outpost {
         }
       }
       if (s.hasOrder && now >= s.orderAt && this.routesLeft > 0) this.depart(s);
+      if (this.overtimeActive && s.fighting) {
+        const atCover = s.spot !== null && s.e.position.distanceToSquared(s.spot.position) <= 4.4;
+        if (atCover) s.outOfCoverSince = -1;
+        else if (s.outOfCoverSince < 0) s.outOfCoverSince = now;
+      }
     }
     this.manager.focus(null);
 
@@ -824,6 +853,7 @@ export class Outpost {
         this.fix(false);
       }
     }
+    if (this.overtimeActive && !this.guest()) this.platoon.update();
     for (let i = 0; i < this.squads.length; i++) {
       const q = this.squads[i]!;
       if (now < q.thinkAt) continue;
@@ -991,6 +1021,7 @@ export class Outpost {
     s.wasLeader = s.squad.leader === s;
     s.squad.leave(s);
     this.optic.onDetach(s);
+    if (this.overtimeActive) this.platoon.onSoldierRemoved(s);
     if (!this.commanderDisabled) this.commander.onDetach(s);
     this.leaving.push(s);
   }
@@ -1018,6 +1049,7 @@ export class Outpost {
       }
     }
     if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
+    if (s.spot !== spot) s.burstsAtSpot = 0;
     s.spot = spot;
     if (spot) spot.claimedBy = s.e.uid;
     s.dest.copy(dest);
@@ -1063,6 +1095,48 @@ export class Outpost {
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Intel | null): boolean {
     if (!this.routes.find(s.e.position, to, s.route, avoid)) return false;
+    if (this.overtimeActive && s.fighting && s.squad.drill !== 'breach') {
+      const pRoom = this.platoon.graph.roomAt(this.w.player.position);
+      if (pRoom && pRoom.isIndoorRoom) {
+        const b = pRoom.bounds;
+        const p = s.e.position;
+        const alreadyIn =
+          p.x >= b.min.x - 0.15 &&
+          p.x <= b.max.x + 0.15 &&
+          p.z >= b.min.z - 0.15 &&
+          p.z <= b.max.z + 0.15 &&
+          p.y >= b.min.y - 0.5 &&
+          p.y <= b.max.y + 0.5;
+        if (!alreadyIn) {
+          const r = s.route;
+          for (let i = 0; i < r.count; i++) {
+            const rx = r.x[i]!;
+            const ry = r.y[i]!;
+            const rz = r.z[i]!;
+            if (
+              rx >= b.min.x - 0.55 &&
+              rx <= b.max.x + 0.55 &&
+              rz >= b.min.z - 0.55 &&
+              rz <= b.max.z + 0.55 &&
+              ry >= b.min.y - 0.5 &&
+              ry <= b.max.y + 0.5
+            ) {
+              if (i === 0) return false;
+              r.count = i;
+              if (s.spot) {
+                const lx = r.x[i - 1]!;
+                const lz = r.z[i - 1]!;
+                if (Math.hypot(lx - s.spot.position.x, lz - s.spot.position.z) > 2.0) {
+                  s.spot.claimedBy = 0;
+                  s.spot = null;
+                }
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
     s.route.next = 0;
     s.progressAt = this.w.now + 1.3;
     s.progressFrom.copy(s.e.position);
@@ -1315,6 +1389,7 @@ export class Outpost {
 
   /** A 20 round-a-second gun is one noise, not twenty. */
   private onFired(weapon: WeaponId, origin: THREE.Vector3, suppressedFlag?: boolean): void {
+    if (this.overtimeActive) this.platoon.onPlayerFired(weapon);
     if (this.w.now < this.shotHeardAt) return;
     this.shotHeardAt = this.w.now + NOISE_TICK;
     const suppressed = suppressedFlag !== undefined ? suppressedFlag : isWeaponSuppressed(weapon, this.w.ctx.weapons?.fitted);
@@ -1543,6 +1618,8 @@ export class Outpost {
 
   /** A squad's determined leader facing the hose orders the rush: "Kill him now!" Only the determined go all the way in. */
   private killHimNow(now: number): void {
+    // Overtime squads hold stand-off flanks against a flamethrower rather than rushing into its cone.
+    if (this.overtimeActive) return;
     for (const q of this.squads) {
       const lead = q.leader;
       if (!lead?.fighting || lead.fireLevel === 0 || q.directed || now < q.fireRushAt) continue;
@@ -1579,6 +1656,7 @@ export class Outpost {
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);
     s.squad.leave(s);
+    if (this.overtimeActive) this.platoon.onSoldierRemoved(s);
     if (s.spot) s.spot.claimedBy = 0;
     s.spot = null;
     s.hasOrder = false;
@@ -1734,6 +1812,7 @@ export class Outpost {
   private onKilled(k: KillEvent): void {
     const s = soldierOf(k.enemy);
     if (!s) return;
+    if (this.overtimeActive && !this.guest()) this.platoon.onEnemyDamage(s, k.damage);
     const { dread, w } = this;
     if (this.stealthMode && !k.damage.vaporize) {
       this.stealth.registerCorpse(k.enemy.position, snapDead(s));
@@ -1791,6 +1870,7 @@ export class Outpost {
     if (!s) return;
     this.optic.onHit(s, res.killed);
     if (res.killed) return;
+    if (this.overtimeActive) this.platoon.onEnemyDamage(s, d);
     const { w } = this;
     const e = s.e;
     s.alertUntil = w.now + 6;

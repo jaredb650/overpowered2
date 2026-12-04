@@ -24,8 +24,11 @@ export const KILLED = 1 << 12; // Never true. It is what wanting the fight won l
 export const SHIELDED = 1 << 13; // It is holding one of ours in front of it.
 export const AIRBORNE = 1 << 14; // The player is flying (jet, chopper, or high in the air).
 export const HEAVY_ARMOR = 1 << 15; // The player is inside heavy armor (tank, guntruck, or Distraint Frame).
+export const PLATOON_TASK = 1 << 16; // Overtime platoon leader issued a coordinated tactical drill.
 
-export type ActionId = 'search' | 'baseOfFire' | 'flank' | 'cutOff' | 'frag' | 'flash' | 'breach' | 'rush' | 'standOff' | 'setAmbush' | 'lieInWait' | 'retreat' | 'regroup';
+export type ActionId =
+  | 'search' | 'baseOfFire' | 'flank' | 'cutOff' | 'frag' | 'flash' | 'breach' | 'rush' | 'standOff' | 'setAmbush' | 'lieInWait' | 'retreat' | 'regroup'
+  | 'block' | 'bait' | 'flush' | 'holdAngle';
 export type GoalId = 'destroy' | 'survive' | 'recover' | 'waylay';
 
 export interface PlanAction {
@@ -53,8 +56,15 @@ export const ACTIONS: readonly PlanAction[] = [
   { id: 'lieInWait', needs: WAITING, forbids: 0, gives: KILLED, clears: 0, cost: 1 },
   { id: 'retreat', needs: 0, forbids: SAFE, gives: SAFE, clears: 0, cost: 1 },
   { id: 'regroup', needs: SAFE, forbids: FORMED, gives: FORMED, clears: 0, cost: 1 },
+  // Overtime platoon drills (section 2.4): gated by PLATOON_TASK so rounds 1-10 never select them.
+  { id: 'block', needs: LOCATED | PLATOON_TASK, forbids: AIRBORNE, gives: KILLED, clears: 0, cost: 2.2 },
+  { id: 'bait', needs: LOCATED | PLATOON_TASK, forbids: AIRBORNE | HEAVY_ARMOR, gives: KILLED, clears: 0, cost: 2.8 },
+  { id: 'flush', needs: LOCATED | HAS_FRAG | PLATOON_TASK, forbids: SHIELDED | AIRBORNE, gives: OPENING, clears: CAMPING, cost: 2.6 },
+  { id: 'holdAngle', needs: LOCATED | PLATOON_TASK, forbids: 0, gives: KILLED, clears: 0, cost: 2.4 },
 ];
 
+/** Number of base (rounds 1-10) actions, preserved for Round 1-10 PRNG invariance. */
+export const BASE_ACTION_COUNT = 13;
 export const ACTION_COUNT = ACTIONS.length;
 const INDEX = new Map<ActionId, number>(ACTIONS.map((a, i) => [a.id, i]));
 export const actionIndex = (id: ActionId): number => INDEX.get(id)!;
