@@ -12,7 +12,7 @@ import { posted } from '../commander/behaviours';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
 import type { SpotReading } from './cover';
-import { BREATH, CAUGHT_RANGE, CAUGHT_SECONDS, CHASED_RANGE, corner, CORNERED, FLEE_LIMIT, plotting, REPLAN_SECONDS, standOff } from './flight';
+import { BREATH, CAUGHT_RANGE, CAUGHT_SECONDS, CHASED_RANGE, corner, CORNERED, FLEE_LIMIT, plotting, REPLAN_SECONDS, selfFrame, standOff } from './flight';
 import { PEEK_WAIT_BY_STATE } from './morale';
 import { pose, soldierOf, SPRINT_SECONDS, type Soldier } from './soldier';
 
@@ -415,6 +415,7 @@ const flee: Behaviour = {
         e.mode = 'hold';
         e.face = 'player';
       }
+      if (s.corner === 'self') selfFrame(o, s, w.now);
       return;
     }
     if (s.restUntil > 0) {

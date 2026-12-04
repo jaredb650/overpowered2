@@ -1,5 +1,5 @@
 // Co-op: "talking to each other 2" (2026-12-04) on a guest's screen. The host decides every answer and third turn; they are
-// ordinary rows appended to lines.json (2567 on), so they reach the guest by the chatter path that carries every row, and the
+// ordinary rows appended to lines.json (2579 on), so they reach the guest by the chatter path that carries every row, and the
 // guest rebuilds the same words (and the callsign in "Bravo copies. Moving.") and finds the same clip. Endless Humans: the host's
 // men are made to call (a hit, a reload, a panic, a man dying, Command's fix) with the answers' rolls pinned; both screens log
 // every line; the guest must have every new-row line the host said, same row, same words, same man, same order, with a clip;
@@ -12,7 +12,7 @@ import { kit, live, startParty } from './coop-kit.mjs';
 
 const prefix = 'chatter-talk2';
 /** Rows before talking to each other 2: the new ones are appended after these. */
-const BASE_ROWS = 2567;
+const BASE_ROWS = 2579;
 
 async function listen() {
   const { ctx } = window.__op2;

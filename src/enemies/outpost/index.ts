@@ -240,6 +240,12 @@ export class Outpost {
   private nextFixAt = 0;
   /** Last time any soldier initiated or completed a fake-surrender grenade plot. */
   lastFakeAt = -Infinity;
+  /**
+   * This run's cornered men who could have put the pistol to their head and did not, since the last who did, and how many did
+   * (flight.ts `cornerWeights`: the odds climb with the first and fall with the second, so about one a run is seen).
+   */
+  selfMissed = 0;
+  selves = 0;
   private radioAt = -1;
   private radioSeen = false;
   private radioFrom: OutpostSquad | null = null;
@@ -524,6 +530,7 @@ export class Outpost {
     this.nextFixAt = 0;
     this.impactHeardAt = 0;
     this.lastFakeAt = -Infinity;
+    this.selfMissed = this.selves = 0;
     this.radioAt = -1;
     this.radioFrom = null;
     this.doctrine = defaultDoctrine();
@@ -1519,7 +1526,7 @@ export class Outpost {
     s.scaredAt = this.w.now;
   }
 
-  /** The last thing he does. */
+  /** A grenade with the pin out rolls free of his hand: the fake surrender's and the Commander's feigned surrender's. */
   dropLiveGrenade(s: Soldier): void {
     s.grenades--;
     this.comms.say('lastStand', s);
@@ -1583,7 +1590,6 @@ export class Outpost {
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
     dread.onKill({ gibbed: k.gibbed, sliced: k.sliced, headshot: k.headshot, severed, burned }, w.now);
     const brutal = k.gibbed || k.sliced || k.headshot || severed > 0;
-    this.wounds.onDeath(s);
     if (burned && !k.gibbed) {
       const pyre = this.pyres[this.pyreAt]!;
       this.pyreAt = (this.pyreAt + 1) % this.pyres.length;

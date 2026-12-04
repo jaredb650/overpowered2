@@ -84,6 +84,17 @@ export function dressModel(root: THREE.Object3D, def: ViewDef, mods: ReadonlySet
         }
       }
     }
+    if (look.studioOnly) {
+      if (typeof look.studioOnly === 'string') {
+        const extra = root.getObjectByName(look.studioOnly);
+        if (extra) extra.visible = on;
+      } else {
+        for (const name of look.studioOnly) {
+          const extra = root.getObjectByName(name);
+          if (extra) extra.visible = on;
+        }
+      }
+    }
     if (!on) continue;
     if (look.hides) {
       if (typeof look.hides === 'string') {
@@ -133,6 +144,7 @@ function drawRestScreen(def: ViewDef, mods: ReadonlySet<ModId>): void {
   const id = def.id as WeaponId;
   const row = Object.hasOwn(WEAPONS, id) ? moddedDef(id, mods) : null;
   a.mag = a.magSize = Math.max(1, row?.magSize ?? 1);
+  a.reserve = row?.reserve ?? 0;
   def.readout!(a);
   restDrawn++;
 }

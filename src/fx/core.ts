@@ -122,7 +122,8 @@ export class FxCore {
     this.trailRings = new RingLayer(scene, u, 16, 512, 'fx.trailRings');
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
     this.shock = new ShockLayer(scene, u);
-    this.lines = new LineLayer(scene, u);
+    // 1,024: a Mattock blast of 140 darts draws 280 (a streak and a path a dart, recipes/muzzle.ts `trail`).
+    this.lines = new LineLayer(scene, u, 1024);
     this.vapor = new VaporLayer(scene, u);
     this.arcs = new ArcLayer(scene, u);
     this.slashes = new SlashLayer(scene, u);

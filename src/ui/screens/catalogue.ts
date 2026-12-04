@@ -510,6 +510,9 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   lanceImplosion: 'Plasma balls pull nearby enemies inward before imploding.',
   judgeHammer: 'Charges fan-fire locks 30% faster (0.28 s per bar).',
   judgeGrip: 'Raises fan-fire capacity from 3 locks to all 6 chambers.',
+  trommelPack: 'Feeds directly from one combined reserve pool (up to 480) with no reloading; 8% slower movement while the Trommel is held.',
+  trommelMotor: 'Spins the barrels faster: 32 rounds/s (up from 25) and 0.45 s spin-up (down from 0.7 s).',
+  trommelSight: 'Wire-ring anti-aircraft sight that adds ADS to the Trommel; right click raises the sight and spins the barrels.',
 };
 
 /** Target turntable angles (`yaw` offset from side-on, `pitch` tilt toward viewer; roll is always 0) for each slot. */

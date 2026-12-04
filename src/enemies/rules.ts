@@ -10,17 +10,26 @@
 import type { EnemyId } from '../core/gameplay';
 
 /**
+ * The Sump's zombies from planet Tallow, mixed into the swarm (owner, 2026-12-04). Each shares its first wave with an older
+ * type or a boss wave, as every wave from 1 to 15 already brings something. The Sump's bosses (damaged_titan, misprint,
+ * remainder) and the Haywire Clone, a human, are never in the Crucible.
+ */
+const TALLOW_IDS_LIST = ['turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher'] as const;
+export const TALLOW_IDS: readonly SwarmId[] = TALLOW_IDS_LIST;
+
+/**
  * The swarm's types, in roster order. That order is the walk of the weighted roll. When several types come in on one wave,
  * the one the standard game brings latest leads it, roster order breaking a tie (waves.ts, debutsOn).
  */
 export const SWARM_IDS = [
   'husk', 'trooper', 'gunner', 'bomber', 'brute', 'stalker', 'rocketeer', 'skitter', 'leaper', 'riot', 'sniper', 'drone', 'burner', 'warden',
+  ...TALLOW_IDS_LIST,
 ] as const;
 export type SwarmId = (typeof SWARM_IDS)[number];
 
 export interface RosterEntry {
   id: SwarmId;
-  /** Wave this type first appears. One new type per wave, so each gets its moment. */
+  /** Wave this type first appears. One old type per wave, so each gets its moment; a Tallow type shares its wave (TALLOW_IDS). */
   from: number;
   weight: number;
   pack: readonly [number, number];
@@ -47,6 +56,14 @@ export const ROSTER: readonly RosterEntry[] = [
   { id: 'drone', from: 13, weight: 1.6, pack: [2, 3], cap: 6 },
   { id: 'burner', from: 14, weight: 1.4, pack: [1, 2], cap: 4, escort: 'husk', escorts: 3 },
   { id: 'warden', from: 15, weight: 0.9, pack: [1, 1], cap: 2, escort: 'riot', escorts: 2 },
+  // Tallow (docs/notes/enemies.md, "Tallow zombies in the Crucible"). Weakest first; each as rare as the old type it plays like.
+  { id: 'turned_bailiff', from: 3, weight: 1.3, pack: [2, 3], cap: 6 },
+  { id: 'hound', from: 5, weight: 1.4, pack: [2, 4], cap: 8 },
+  { id: 'spitter', from: 6, weight: 1.1, pack: [1, 2], cap: 4 },
+  { id: 'bloater', from: 8, weight: 0.8, pack: [1, 1], cap: 2, escort: 'husk', escorts: 2 },
+  { id: 'lurker', from: 10, weight: 1.2, pack: [1, 3], cap: 5 },
+  { id: 'howler', from: 12, weight: 0.7, pack: [1, 1], cap: 2, escort: 'husk', escorts: 3 },
+  { id: 'butcher', from: 14, weight: 0.8, pack: [1, 1], cap: 2 },
 ];
 
 export interface TypeRule {

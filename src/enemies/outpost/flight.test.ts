@@ -4,7 +4,8 @@ import { mulberry32 } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import { SOLDIER_BEHAVIOURS } from './behaviours';
-import { bestRuns, corner, cornerFacts, cornerWeights, FAKE_COOLDOWN, FLEE_LIMIT, pickReaction, REACTIONS, SELF_EXECUTIONS, SELF_MORALE, type CornerFacts, type FleeCandidate, type Reaction } from './flight';
+import { SELF_DRAW_AT, SELF_LINE_AT, SELF_SHOT_AT } from '../../characters/animation/selfShot';
+import { bestRuns, corner, cornerFacts, cornerWeights, FAKE_COOLDOWN, FLEE_LIMIT, pickReaction, REACTIONS, SELF_AFTER, SELF_CAP, SELF_SHARE, selfFrame, selfShare, type CornerFacts, type FleeCandidate, type Reaction } from './flight';
 import type { Outpost } from './index';
 import { enlist, Soldier } from './soldier';
 
@@ -12,7 +13,7 @@ const v = (x: number, z: number) => new THREE.Vector3(x, 0, z);
 
 const facts = (over: Partial<CornerFacts> = {}): CornerFacts => ({
   morale: 8, rank: 'regular', gives: 0.5, canSurrender: true, armed: true, grenade: true, pistol: true, wounded: 0, bravado: false,
-  executed: 0, freed: 0, timeout: false, ...over,
+  executed: 0, freed: 0, timeout: false, selfMissed: 0, selves: 0, ...over,
 });
 
 /** Share of each reaction over many rolls. */
@@ -52,16 +53,65 @@ describe('where a broken man runs', () => {
 });
 
 describe('cornered', () => {
-  it('only shoots himself with his nerve gone, a pistol, and a player known for shooting prisoners, and even then rarely', () => {
-    const ready = facts({ morale: SELF_MORALE, executed: SELF_EXECUTIONS });
-    expect(cornerWeights(ready).self).toBeGreaterThan(0);
-    expect(cornerWeights({ ...ready, executed: SELF_EXECUTIONS - 1 }).self).toBe(0);
-    expect(cornerWeights({ ...ready, morale: SELF_MORALE + 1 }).self).toBe(0);
-    expect(cornerWeights({ ...ready, pistol: false }).self).toBe(0);
-    const s = shares(ready);
-    expect(s.self).toBeGreaterThan(0.01);
-    expect(s.self).toBeLessThan(0.06);
-    expect(shares(facts()).self).toBe(0);
+  it('puts the pistol to his head as a share of the roll: a pistol in his right hand and a player on him, any rank, any nerve', () => {
+    const share = (f: CornerFacts) => {
+      const w = cornerWeights(f);
+      return w.self / REACTIONS.reduce((n, r) => n + w[r], 0);
+    };
+    expect(share(facts())).toBeCloseTo(SELF_SHARE, 6);
+    expect(share(facts({ morale: 40, rank: 'elite', canSurrender: false }))).toBeCloseTo(SELF_SHARE, 6);
+    expect(shares(facts()).self).toBeCloseTo(SELF_SHARE, 1);
+    expect(cornerWeights(facts({ pistol: false })).self).toBe(0);
+    // Out of time he is far off and nobody is watching: never then.
+    expect(cornerWeights(facts({ timeout: true })).self).toBe(0);
+  });
+
+  it('is likelier for a player who shoots prisoners and with every chance that passed, far less likely once one has done it', () => {
+    expect(selfShare(facts({ executed: 2 }))).toBeCloseTo(SELF_SHARE * 2);
+    expect(selfShare(facts({ executed: 40 }))).toBeCloseTo(SELF_SHARE * 3);
+    expect(selfShare(facts({ selfMissed: 3 }))).toBeCloseTo(SELF_SHARE * 2.2);
+    expect(selfShare(facts({ selves: 1 }))).toBeCloseTo(SELF_SHARE * SELF_AFTER);
+    // After one, the chances that pass no longer add up.
+    expect(selfShare(facts({ selves: 1, selfMissed: 6 }))).toBeCloseTo(SELF_SHARE * SELF_AFTER);
+    expect(selfShare(facts({ executed: 4, selfMissed: 40 }))).toBe(SELF_CAP);
+    // No execution is needed.
+    expect(selfShare(facts({ executed: 0 }))).toBeGreaterThan(0);
+  });
+
+  it('comes to about one a run for a player who corners men, and seldom two', () => {
+    // Exactly, over a run of n cornered men who each could: the chance of each number of selves so far, by passed chances.
+    const run = (n: number, executed = 0) => {
+      let at = new Map<string, number>([['0,0', 1]]);
+      for (let i = 0; i < n; i++) {
+        const next = new Map<string, number>();
+        for (const [key, p] of at) {
+          const [missed, selves] = key.split(',').map(Number) as [number, number];
+          const q = selfShare(facts({ executed, selfMissed: missed, selves }));
+          const add = (k: string, v: number) => next.set(k, (next.get(k) ?? 0) + v);
+          add(`0,${selves + 1}`, p * q);
+          add(`${missed + 1},${selves}`, p * (1 - q));
+        }
+        at = next;
+      }
+      let mean = 0, some = 0, two = 0;
+      for (const [key, p] of at) {
+        const selves = Number(key.split(',')[1]);
+        mean += selves * p;
+        if (selves >= 1) some += p;
+        if (selves >= 2) two += p;
+      }
+      return { mean, some, two };
+    };
+    // The bot that hunts runners gave 2 and 9 such men in six rounds (docs/notes/outpost.md): about 4 to 18 in a run of ten.
+    for (const n of [6, 7, 8, 9]) {
+      expect(run(n).mean).toBeGreaterThan(0.8);
+      expect(run(n).mean).toBeLessThan(1.25);
+    }
+    expect(run(8).some).toBeGreaterThan(0.9);
+    expect(run(18).mean).toBeLessThan(1.9);
+    expect(run(18).two).toBeLessThan(0.4);
+    // Shooting prisoners brings it sooner.
+    expect(run(4, 2).mean).toBeGreaterThan(run(4).mean * 1.4);
   });
 
   it('fakes a surrender rarely, and only with a grenade and a surrender to fake', () => {
@@ -185,5 +235,56 @@ describe('running', () => {
     expect(cornerFacts(t.o as unknown as Outpost, t.s, false).grenade).toBe(false);
     t.w.now = FAKE_COOLDOWN;
     expect(cornerFacts(t.o as unknown as Outpost, t.s, false).grenade).toBe(true);
+  });
+
+  it('a cornered man\'s end: the hand to the holster, the pistol in it, his own words said over anything, and the shot', () => {
+    const { s, e, o, w } = runner();
+    const killOutright = vi.fn();
+    const silence = vi.fn();
+    const wound = vi.fn();
+    Object.assign(o, { killOutright, selfMissed: 0, selves: 0 });
+    Object.assign(o.comms, { silence });
+    Object.assign(w.ctx, { gore: { wound }, fx: { muzzleFlash: vi.fn() } });
+    Object.assign(e.char, { root: new THREE.Object3D(), bones: [] });
+    const facts0 = cornerFacts(o as unknown as Outpost, s, false);
+    const wts = cornerWeights(facts0);
+    let before = 0, total = 0;
+    for (const x of REACTIONS) total += wts[x];
+    for (const x of REACTIONS) {
+      if (x === 'self') break;
+      before += wts[x];
+    }
+    expect(corner(o as unknown as Outpost, s, false, (before + wts.self / 2) / total)).toBe('self');
+    expect((o as unknown as Outpost).selves).toBe(1);
+    const posture = (e.char.anim as unknown as { setPosture: ReturnType<typeof vi.fn> }).setPosture;
+    const at = (t: number) => {
+      w.now = t;
+      selfFrame(o as unknown as Outpost, s, t);
+    };
+    at(0);
+    expect(posture).toHaveBeenLastCalledWith('selfShot');
+    expect(o.wounds.drawSidearm).not.toHaveBeenCalled();
+    at(SELF_DRAW_AT - 0.01);
+    expect(o.wounds.drawSidearm).not.toHaveBeenCalled();
+    at(SELF_DRAW_AT);
+    // In his hand at the holster, and his posture left alone.
+    expect(o.wounds.drawSidearm).toHaveBeenCalledWith(s, s.injuries, true);
+    at(SELF_LINE_AT);
+    expect(silence).toHaveBeenCalledWith(e);
+    expect(o.comms.say).toHaveBeenCalledWith('selfEnd', s, null, { force: true });
+    expect(o.comms.say).not.toHaveBeenCalledWith('dying', s);
+    at(SELF_SHOT_AT - 0.01);
+    expect(killOutright).not.toHaveBeenCalled();
+    at(SELF_SHOT_AT);
+    expect(killOutright).toHaveBeenCalledOnce();
+    const shot = killOutright.mock.calls[0]![1] as { region: string; amount: number; type: string; force: number };
+    // A head shot that leaves a hole, not a burst head (damage.ts HEAD_BURST_DAMAGE 40), and throws him.
+    expect(shot.region).toBe('head');
+    expect(shot.type).toBe('bullet');
+    expect(shot.amount).toBeLessThan(40);
+    expect(shot.force).toBeGreaterThanOrEqual(100);
+    expect(wound).toHaveBeenCalledOnce();
+    at(SELF_SHOT_AT + 1);
+    expect(killOutright).toHaveBeenCalledOnce();
   });
 });

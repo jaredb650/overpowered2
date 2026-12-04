@@ -140,7 +140,7 @@ export interface Answer {
  * give it (no frightened man near for "Wait for me!") the next is tried, so the call is answered as often as the sum says.
  *
  * "Talking to each other 2" (2026-12-04): the owner asked for the missing lines to be written and voiced. 23 new answers
- * (rows 2567 to 2795) and the third turns: a hit is checked on ("You good?" -> "Still in it."), a bleeding man is told to
+ * (rows 2579 to 2818) and the third turns: a hit is checked on ("You good?" -> "Still in it."), a bleeding man is told to
  * press on it and answers, a panicking man is steadied by whoever is beside him and answers, a rout has its own two voices
  * ("Run!" -> "Wait for me!" -> "Then keep up!"), a steady man tells a runner to get back ("No! I'm done!"), a dying man is
  * answered and says his last, "Contact!" is confirmed by a man who sees him too, a reload is covered and the man is back up,

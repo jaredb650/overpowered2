@@ -158,6 +158,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xff9800, 2.6), size: 0.42, points: 8, inner: 0.22, petals: 0, petalLength: 0, life: FLASH * 1.8,
     light: 0xffa040, lightPower: 21, lightRadius: 19, wisp: 0.26, sparks: 18,
   },
+  // Through the Pound of Flesh choke: a tight star and one long narrow jet down the line of the shot, a white-hot core inside it
+  // (`MATTOCK_POUND_FLASH`): the beam's fire.
+  mattockPound: {
+    color: hot(0xffa400, 2.6), size: 0.3, points: 8, inner: 0.2, petals: 1, petalLength: 2.9, life: FLASH * 1.8,
+    light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.24, sparks: 14,
+  },
   // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
   mattockBrake: {
     color: hot(0xff9800, 2.6), size: 0.3, points: 7, inner: 0.24, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
@@ -187,6 +193,8 @@ export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, le
  * level plane, the middle ones longest (`length` m, falling to `edge` of it at the ends), `width` wide. Metres before the
  * view-model scale. The pattern it throws is as flat (mods.ts `MATTOCK_DUCKBILL`).
  */
+/** The Pound of Flesh's white-hot core: a jet `length` m long and `width` wide inside the main one, for `life` s. Before scale. */
+export const MATTOCK_POUND_FLASH = { length: 1.9, width: 0.055, life: 0.055 } as const;
 export const MATTOCK_DUCKBILL_FLASH = { tongues: 7, fan: 0.62, length: 1.15, edge: 0.55, width: 0.11, life: 0.06 } as const;
 /**
  * Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues out to the flanks (0.46 m, was 0.42: the punch moved
@@ -205,6 +213,7 @@ export const MATTOCK_BLAST = {
   mattockLong: { second: 0.5, ring: 0.14, ringLife: 0.07, puffs: 4, throw: 11, lightLife: 0.09 },
   mattockBrake: { second: 0.45, ring: 0, ringLife: 0, puffs: 6, throw: 6, lightLife: 0.08 },
   mattockDuckbill: { second: 0.5, ring: 0, ringLife: 0, puffs: 5, throw: 8, lightLife: 0.09 },
+  mattockPound: { second: 0.42, ring: 0.09, ringLife: 0.06, puffs: 3, throw: 14, lightLife: 0.08 },
 } as const;
 type MattockKind = keyof typeof MATTOCK_BLAST;
 const MATTOCK_SECOND = hot(0xffe08a, 3.2);
@@ -350,6 +359,13 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     }
   }
 
+  if (kind === 'mattockPound') {
+    // The core of the jet: white-hot, thin, straight down the shot.
+    const j = MATTOCK_POUND_FLASH;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    layer.petal(px, py, pz, dx / dl, dy / dl, dz / dl, MATTOCK_SECOND, j.length * scale * rand(0.9, 1.1), j.width * scale, birth, j.life, 0.85, 0.5, 5);
+  }
+
   if (kind === 'mattockDuckbill') {
     // A flat fan of fire out of the slot, level across the shot: the sight line over it stays clear.
     const j = MATTOCK_DUCKBILL_FLASH;
@@ -442,7 +458,7 @@ interface TracerFx {
 /** The Heat Slug's three are not a line with a tail: recipes/heatSlug.ts draws them. */
 export type LineTracerKind = Exclude<TracerKind, HeatSlugKind>;
 
-const TRACERS: Record<LineTracerKind, TracerFx> = {
+export const TRACERS: Record<LineTracerKind, TracerFx> = {
   bullet: { color: hot(0xffc040, 3), width: 0.013, speed: 520, length: 11, core: 6, minPx: 1.1 },
   heavy: { color: hot(0xffa030, 3), width: 0.032, speed: 340, length: 18, core: 6, minPx: 1.5 },
   hellfire: { color: hot(0xff5a10, 3), width: 0.036, speed: 340, length: 12, core: 4.5, minPx: 1.6 },
@@ -471,6 +487,32 @@ const TRACERS: Record<LineTracerKind, TracerFx> = {
   raufoss: { color: hot(0xffc860, 4.2), width: 0.05, speed: 400, length: 26, core: 9, minPx: 2 },
   // The Tacker's shredder needles: a hair-thin white-hot steel streak, four times the pistol tracer's speed and five its length.
   needle: { color: hot(0xf2f6ff, 3.8), width: 0.0055, speed: 1900, length: 30, core: 8, minPx: 0.8 },
+  // The Mattock's, one a load, so the player sees where each pellet of a blast goes (owner, 2026-12-04: subtle, a rifle
+  // tracer's weight). Each is a quick streak and a faint path (`MATTOCK_TRAILS`). The shared `bullet` and `flechette` stay as
+  // the pump, Thresher, Deuce and Billhook have them. Buckshot: thin, quick warm streaks.
+  mattockBuck: { color: hot(0xffbf70, 1.9), width: 0.011, speed: 440, length: 6, core: 3.5, minPx: 0.8 },
+  // Flechettes: finer, faster, cold needles.
+  mattockDart: { color: hot(0xe8f0ff, 2.1), width: 0.006, speed: 640, length: 9, core: 5, minPx: 0.7 },
+  // The slug: one heavier, hotter streak of its own.
+  mattockSlug: { color: hot(0xffa848, 3), width: 0.03, speed: 380, length: 12, core: 5, minPx: 1.5 },
+  // The rubber round: a short, slow, dull grey puck.
+  mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
+  // The flash shell: a short white streak, ahead of its burst.
+  mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.018, speed: 380, length: 9, core: 6, minPx: 1.2 },
+};
+
+/**
+ * The Mattock's pellet paths: a faint line from the muzzle to where each pellet landed, drawn at once and narrowing away over
+ * `life` s (LineLayer `beam`), under its streak. Its pellets are rays that land the frame they are fired, under a flash that
+ * fills the middle of the screen for 60 to 80 ms (`mattock` above): a streak racing out is over before the flash clears, the
+ * path is still there, a fan of lines to every hit. One line a pellet from the shared ring, nothing made a shot.
+ */
+export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width: number; life: number; core: number; minPx: number }>> = {
+  mattockBuck: { color: hot(0xffc890, 0.45), width: 0.006, life: 0.2, core: 2, minPx: 0.6 },
+  mattockDart: { color: hot(0xdde8ff, 0.42), width: 0.0035, life: 0.18, core: 2, minPx: 0.5 },
+  mattockSlug: { color: hot(0xffb060, 0.9), width: 0.014, life: 0.3, core: 2.5, minPx: 1 },
+  mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.01, life: 0.18, core: 1.5, minPx: 0.6 },
+  mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.009, life: 0.2, core: 2, minPx: 0.6 },
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
@@ -480,5 +522,7 @@ export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kin
   }
   const f = TRACERS[kind];
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
+  const trail = MATTOCK_TRAILS[kind];
+  if (trail) core.lines.beam(from, to, trail.color, trail.width, core.birth, trail.life, trail.core, trail.minPx);
   if (kind === 'sabot' || kind === 'snipe') wake(core, from, to, kind);
 }

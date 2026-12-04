@@ -344,6 +344,19 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 3000, wave: 12,
     lore: 'The Trommel rebarrelled for heavy machine-gun rounds: three barrels, the Piledriver\'s round, the Trommel\'s appetite. Walls are now a formality.',
   },
+  // Endless Humans: lockWave(9) = 5, lockWave(11) = 6, lockWave(12) = 6 — all unlocked after the Trommel (4) and before wave 10.
+  trommelPack: {
+    price: 2200, wave: 12,
+    lore: 'A belt from the Trommel to a rotary drum on your back, in place of the gun\'s drum. Draws straight from the whole reserve with no reloading, at a modest cost to your pace while the gun is in hand. The Council notes that your spine is a contractor-supplied asset.',
+  },
+  trommelMotor: {
+    price: 1800, wave: 11,
+    lore: 'An overwound drive motor for the Trommel. The barrels come up to speed in under half a second and run at thirty-two rounds a second instead of twenty-five. The warranty expires at the first trigger pull.',
+  },
+  trommelSight: {
+    price: 900, wave: 9,
+    lore: 'A wire-ring anti-aircraft sight over the Trommel\'s barrels, with a rear peep to line it up. Right click brings the web to your eye and spins the cluster up at once. Intended for fast-moving aircraft; the Council has no objection to closer work.',
+  },
   raufoss: {
     price: 2400, wave: 10,
     lore: 'Every dart now bursts where it lands and sends what is left out of the far side. Cover has been reclassified as a suggestion.',
@@ -967,6 +980,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   mattockDuckbill: {
     price: 800, wave: 10,
     lore: 'A duckbill choke: the Mattock\'s muzzle, flattened by hydraulic press into a slot. The shot leaves in a line instead of a circle and is distributed across the crowd the way the Council distributes blame: evenly, sideways, and never upward.',
+  },
+  mattockPound: {
+    price: 900, wave: 10,
+    lore: 'The Pound of Flesh: a long full choke. Every pellet in the shell is delivered to one recipient, in full, in a single payment. Designed by the Office\'s Collections division for debts that cannot be split between members of the household.',
   },
   mattockGrease: {
     price: 700, wave: 10,

@@ -14,16 +14,19 @@ import { throwShare } from '../gore/rag';
 import { wearScaleOf } from '../gore/wounds';
 import { MOVE } from '../player/tuning';
 import { lookup } from '../audio/catalog';
-import { WEAPONS } from './data';
+import { TUNING, WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import {
   BLEED, EMPTY_RACK, FLASH, FLING, PUMP, RELOAD, RUBBER, SOUND_PEAK, bleedBonus, emptyRackCues, flingAt, flingForce, flingTorque,
-  PULL_CAP, groundCapAt, isBlunt, pelletShare, pumpCues, rumbleAt, spinNeeds, RUMBLE,
+  BOSS_PULL_CAP, PULL_CAP, SLUG, groundCapAt, inBowlingLane, isBlunt, pelletShare, pullCapOf, pumpCues, rumbleAt, spinNeeds, RUMBLE,
 } from './mattock';
+import { MAX_RAYS } from '../net/world/remoteFire';
 import { MattockFire } from './mattockFire';
-import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
+import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_POUND, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef, modShutOut, modsClash } from './mods';
 import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
+import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
+import { BORE, boreOf } from '../gore/openings';
 
 const row = WEAPONS.mattock;
 const fit = (...mods: ModId[]) => moddedDef('mattock', new Set(mods));
@@ -203,15 +206,15 @@ function world(hits: readonly ({ enemy: EnemyInstance; distance: number } | null
   } as unknown as Ctx;
   return new MattockFire(ctx);
 }
-const body = (uid: number) => ({ uid, alive: true }) as unknown as EnemyInstance;
+const body = (uid: number, isBoss = false) => ({ uid, alive: true, isBoss }) as unknown as EnemyInstance;
 
-/** What each pellet of a pull of `pellets` does, the shot starting at `damage` a pellet. */
-function damages(fire: MattockFire, pellets: number, damage: number): number[] {
-  fire.plan(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), row.spread, Math.random, pellets);
+/** What each pellet of a pull of `pellets` does, the shot starting at `damage` a pellet, with the row `def`. */
+function damages(fire: MattockFire, pellets: number, damage: number, def = row): number[] {
+  fire.plan(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), def.spread, Math.random, pellets);
   const shot = { damage, source: 'mattock', team: 'player' } as ShotSpec;
   const out: number[] = [];
   for (let i = 0; i < pellets; i++) {
-    fire.aim(i, shot, row, false);
+    fire.aim(i, shot, def, false);
     out.push(shot.damage);
   }
   return out;
@@ -368,7 +371,7 @@ describe('the Mattock\'s mods', () => {
   it('has every one in the shop, unlocked by the break after wave 5 in Endless Humans, with a REMOTE_MODS row', () => {
     expect(MATTOCK_MODS.sort()).toEqual([
       'mattockBrake', 'mattockDot', 'mattockDragon', 'mattockDuckbill', 'mattockFlash', 'mattockFlechette', 'mattockGrease', 'mattockLam', 'mattockLight',
-      'mattockLong', 'mattockRibbed', 'mattockRubber', 'mattockSawn', 'mattockSlick', 'mattockSlug', 'mattockTube', 'mattockWalnut',
+      'mattockLong', 'mattockPound', 'mattockRibbed', 'mattockRubber', 'mattockSawn', 'mattockSlick', 'mattockSlug', 'mattockTube', 'mattockWalnut',
     ]);
     for (const id of MATTOCK_MODS) {
       const ware = MOD_WARES[id];
@@ -389,6 +392,8 @@ describe('the Mattock\'s mods', () => {
     expect(slot('mattockWalnut')).toBe('stock');
     expect(slot('mattockTube')).toBe('mag');
     expect(slot('mattockBrake')).toBe('muzzle');
+    expect(slot('mattockDuckbill')).toBe('muzzle');
+    expect(slot('mattockPound')).toBe('muzzle');
     expect(slot('mattockGrease')).toBeUndefined();
   });
 
@@ -397,13 +402,34 @@ describe('the Mattock\'s mods', () => {
     expect(MODS.mattockRubber.name).toBe('Rubber bullets');
   });
 
-  it('slugs: one round, no spread, 520, heavy, through one body', () => {
+  // The slug (owner, 2026-12-04): skewers men, never cover; a pressure wave, a little bowling, a push back, a hole you can see
+  // through (tools/scripts/mattock-slug.mjs: four of a file of five killed, the fifth knocked flat, a man beside dazed, the
+  // shooter pushed 1.4 m/s; a man behind a wall untouched).
+  it('slugs: one round, no spread, 520, heavy, skewering three men and stopping in the fourth, never through cover', () => {
     const d = fit('mattockSlug');
     expect(d.pellets).toBe(1);
     expect(d.spread).toBe(0);
     expect(d.damage).toBe(520);
     expect(d.armour).toBe('heavy');
-    expect(d.penetration).toBe(0.5);
+    expect(SLUG).toEqual({ pierce: 3, pressure: 1.6, daze: 0.6, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4 });
+    expect(d.pierce).toBe(SLUG.pierce);
+    expect(d.penetration).toBe(0);
+    expect(d.slug).toBe(true);
+    // No other load or gun takes the slug's rules.
+    for (const id of MATTOCK_MODS) if (id !== 'mattockSlug') expect(MODS[id].patch.slug, id).toBeUndefined();
+    expect(row.slug).toBeUndefined();
+    expect(row.pierce).toBeUndefined();
+    // The bowling lane: in line behind the body, within 2.5 m, 0.7 m either side; never in front or past it.
+    expect(inBowlingLane(0, -10, 0, -11.2, 0, -1)).toBe(true);
+    expect(inBowlingLane(0, -10, 0.6, -12, 0, -1)).toBe(true);
+    expect(inBowlingLane(0, -10, 1, -11.2, 0, -1)).toBe(false);
+    expect(inBowlingLane(0, -10, 0, -13, 0, -1)).toBe(false);
+    expect(inBowlingLane(0, -10, 0, -9, 0, -1)).toBe(false);
+    // A hole you can see through, on every screen (it is read off the hit): the slug's, not the pellets' or a blunt load's.
+    expect(BORE.slug).toBe(0.034);
+    expect(boreOf({ type: 'bullet', source: 'mattock', load: undefined, force: 40, vaporize: false })).toBe(BORE.slug);
+    expect(boreOf({ type: 'pellet', source: 'mattock', load: undefined, force: 42, vaporize: false })).toBe(0);
+    expect(boreOf({ type: 'bullet', source: 'mattock', load: 'rubber', force: 30, vaporize: false })).toBe(0);
     // A barrel never gives a one-round load a cone.
     expect(fit('mattockSlug', 'mattockLong').spread).toBe(0);
     expect(fit('mattockSlug', 'mattockSawn').spread).toBe(0);
@@ -435,9 +461,100 @@ describe('the Mattock\'s mods', () => {
     expect(fit('mattockDragon').load).toBe('dragon');
     const f = fit('mattockFlechette');
     expect(f.load).toBe('flechette');
-    expect(f.pellets).toBe(44);
-    expect(f.damage).toBe(27);
     expect(f.spread).toBe(row.spread);
+  });
+
+  // To the extreme (owner, 2026-12-04): the shared rule's 3.5x the pellets at a quarter of the damage each, where it was pinned
+  // at 44 of 27. 140 darts cost a crowd blast about 15 ms more than buckshot (tools/scripts/mattock-crowd.mjs).
+  it('flechettes: 140 darts of 8.5, the shared rule, 1,190 a blast, under the same cap on one body', () => {
+    const f = fit('mattockFlechette');
+    expect(f.pellets).toBe(140);
+    expect(f.pellets).toBe(Math.round(row.pellets * 3.5));
+    expect(f.damage).toBe(8.5);
+    expect(f.damage).toBe(row.damage * 0.25);
+    expect(f.pellets * f.damage).toBe(1190);
+    expect(f.pullCap).toBeUndefined();
+    // One body that takes every dart takes the cap, as buckshot.
+    const one = body(1);
+    expect(damages(world(Array(140).fill({ enemy: one, distance: 4 })), 140, 8.5, f).reduce((a, b) => a + b, 0)).toBeCloseTo(PULL_CAP, 6);
+    // Every dart is planned, a pellet perk's triple too: none past the plan escapes the cap.
+    const many = damages(world(Array(420).fill({ enemy: body(2), distance: 4 })), 420, 8.5, f);
+    expect(many.reduce((a, b) => a + b, 0)).toBeCloseTo(PULL_CAP, 6);
+    // And a teammate's screen takes a shot that big (it took no more than 256 rounds before).
+    expect(MAX_RAYS).toBeGreaterThanOrEqual(420);
+    expect(spinNeeds(140)).toBe(14);
+  });
+
+  // Pellet tracers (owner, 2026-12-04: to see where each pellet of a blast goes): every load its own Mattock-only look, a quick
+  // streak and a faint path that outlasts the 60 to 80 ms flash; the other shotguns keep the shared kinds.
+  it('gives every load its own tracer, a streak and a faint path, and leaves the other shotguns\' alone', () => {
+    const looks: [ModId[], string][] = [
+      [[], 'mattockBuck'], [['mattockFlechette'], 'mattockDart'], [['mattockSlug'], 'mattockSlug'],
+      [['mattockRubber'], 'mattockRubber'], [['mattockFlash'], 'mattockFlash'], [['mattockDragon'], 'dragon'],
+    ];
+    for (const [mods, kind] of looks) expect(fit(...mods).tracer, mods.join() || 'buckshot').toBe(kind);
+    for (const kind of ['mattockBuck', 'mattockDart', 'mattockSlug', 'mattockRubber', 'mattockFlash'] as const) {
+      const streak = TRACERS[kind], path = MATTOCK_TRAILS[kind]!;
+      // Subtle: no wider than a rifle tracer (the carbine's 0.02) but the slug's, and the path fainter and thinner than its streak.
+      if (kind !== 'mattockSlug') expect(streak.width, kind).toBeLessThanOrEqual(TRACERS.carbine.width);
+      expect(path.width, kind).toBeLessThan(streak.width);
+      // Still there when the flash has gone.
+      expect(path.life, kind).toBeGreaterThanOrEqual(0.15);
+    }
+    // The darts finer and quicker than buckshot; the slug heavier.
+    expect(TRACERS.mattockDart.width).toBeLessThan(TRACERS.mattockBuck.width);
+    expect(TRACERS.mattockDart.speed).toBeGreaterThan(TRACERS.mattockBuck.speed);
+    expect(TRACERS.mattockSlug.width).toBeGreaterThan(TRACERS.mattockBuck.width * 2);
+    for (const id of ['shotgun', 'thresher', 'deuce', 'billhook'] as const) expect(WEAPONS[id].tracer, id).toBe('bullet');
+    expect(MATTOCK_TRAILS.bullet).toBeUndefined();
+    expect(MATTOCK_TRAILS.flechette).toBeUndefined();
+  });
+
+  // The Pound of Flesh (owner, 2026-12-04: the duckbill's opposite, "a pound of flesh" into one man).
+  it('Pound of Flesh choke: the cone squeezed to 0.12 of itself, the reach out 1.5x, in the muzzle slot', () => {
+    const p = fit('mattockPound');
+    expect(MATTOCK_POUND).toEqual({ spread: 0.12, reach: 1.5, floor: 0.55 });
+    expect(p.spread).toBeCloseTo(0.0168, 9);
+    expect(p.pellets).toBe(row.pellets);
+    expect(p.damage).toBe(row.damage);
+    expect(p.muzzle).toBe('mattockPound');
+    expect(p.falloff).toEqual({ from: 21, to: 51, floor: 0.55 });
+    expect(MODS.mattockPound.slot).toBe('muzzle');
+    expect(modsClash('mattockPound', 'mattockBrake')).toBe(true);
+    expect(modsClash('mattockPound', 'mattockDuckbill')).toBe(true);
+    // The owner's build: long barrel, the choke and flechettes, all three on at once, the multipliers stacking.
+    const set = new Set<ModId>(['mattockLong', 'mattockPound', 'mattockFlechette']);
+    for (const id of set) expect(modShutOut(id, set), id).toBe(false);
+    const b = fit('mattockLong', 'mattockPound', 'mattockFlechette');
+    expect(b.spread).toBeCloseTo(0.012, 9);
+    expect(b.spread).toBeLessThan(p.spread);
+    expect(b.pellets).toBe(140);
+    expect(b.falloff).toEqual({ from: 33, to: 67.5, floor: 0.55 });
+    expect(b.pullCap).toBe(Infinity);
+    // The beam is a man wide at 20 m: a disc 0.67 m across (0.48 behind the long barrel), where the round cone is 5.7 m.
+    expect(2 * Math.tan(p.spread) * 20).toBeLessThan(0.7);
+    expect(2 * Math.tan(b.spread) * 20).toBeLessThan(0.5);
+    // A one-round load keeps no spread under it.
+    expect(fit('mattockSlug', 'mattockPound').spread).toBe(0);
+    expect(REMOTE_MODS.mattockPound.look).toBe('pellets');
+  });
+
+  it('Pound of Flesh: the whole pull into one man, but a boss takes no more than an instakill does to him', () => {
+    expect(BOSS_PULL_CAP).toBe(900);
+    expect(BOSS_PULL_CAP).toBe(TUNING.autocannon.bossDamage);
+    expect(pullCapOf(undefined, false)).toBe(PULL_CAP);
+    expect(pullCapOf(undefined, true)).toBe(PULL_CAP);
+    expect(pullCapOf(Infinity, false)).toBe(Infinity);
+    expect(pullCapOf(Infinity, true)).toBe(BOSS_PULL_CAP);
+    const p = fit('mattockPound');
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    expect(sum(damages(world(Array(40).fill({ enemy: body(1), distance: 20 })), 40, 34, p))).toBe(1360);
+    expect(sum(damages(world(Array(40).fill({ enemy: body(2, true), distance: 20 })), 40, 34, p))).toBeCloseTo(BOSS_PULL_CAP, 6);
+    // Without it, a boss takes the round cone's 520 as before.
+    expect(sum(damages(world(Array(40).fill({ enemy: body(3, true), distance: 20 })), 40, 34))).toBeCloseTo(PULL_CAP, 6);
+    // Flechettes through it: 1,190 into one man.
+    const b = fit('mattockLong', 'mattockPound', 'mattockFlechette');
+    expect(sum(damages(world(Array(140).fill({ enemy: body(4), distance: 20 })), 140, 8.5, b))).toBeCloseTo(1190, 6);
   });
 
   // Both barrels moved with the wall (2026-12-03): the sawn-off was 0.085 and the choke 0.04 about the old 0.06.

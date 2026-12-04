@@ -412,6 +412,10 @@ const CASES = [
   { id: 'mattock-brake', weapon: 'mattock', mods: ['mattockBrake'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   // The duckbill: the flat fan of pellets (the row's ellipse, drawn from the same seed) must land where the shooter's did.
   { id: 'mattock-duckbill', weapon: 'mattock', mods: ['mattockDuckbill'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  // The Pound of Flesh: the beam's pellets, from the same seed in its tight cone, must land where the shooter's did; and the
+  // owner's build (long barrel, the choke, 140 darts) with them.
+  { id: 'mattock-pound', weapon: 'mattock', mods: ['mattockPound'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'mattock-pound-build', weapon: 'mattock', mods: ['mattockLong', 'mattockPound', 'mattockFlechette'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-grease', weapon: 'mattock', mods: ['mattockGrease'], fire: { pump: 850, ms: 1800 }, settle: 1000, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'thresher', weapon: 'thresher', fire: { hold: 800 }, settle: 800, shotAt: 400, expect: gun() },
   { id: 'deuce', weapon: 'deuce', set: { mag: 2 }, fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },
@@ -598,11 +602,22 @@ const CASES = [
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
     } }) },
+  // The Trommel is heard a round at a time on every screen (weapons/trommelSound.ts): one dry round each, the wet one last.
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
-    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['minigun_fire_loop', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
       ok(w.watched.whines >= 2, `the barrels are heard to spin up and to run down (${w.watched.whines} whines)`, w.watched);
     } }) },
-  { id: 'trommel-12mm', weapon: 'buzzsaw', mods: ['trommel12'], fire: { hold: 2200 }, settle: 900, shotAt: 1900, expect: gun({ sounds: ['minigun_fire_loop'], tol: 0.6 }) },
+  { id: 'trommel-12mm', weapon: 'buzzsaw', mods: ['trommel12'], fire: { hold: 2200 }, settle: 900, shotAt: 1900, expect: gun({ sounds: ['trommel_shot', 'trommel_shot_last'], tol: 0.6 }) },
+  { id: 'trommel-motor', weapon: 'buzzsaw', mods: ['trommelMotor'], fire: { hold: 1600 }, settle: 900, shotAt: 1300,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+      ok(w.watched.whines >= 2, `the overdrive motor is heard to spin up and run down (${w.watched.whines} whines)`, w.watched);
+      ok(s.sent.fire >= 28, `the overdrive motor reaches faster rate sooner (${s.sent.fire} rounds in 1.6 s)`, s.sent);
+    } }) },
+  { id: 'trommel-pack', weapon: 'buzzsaw', mods: ['trommelPack', 'trommelSight'], set: { mag: 10 }, fire: { hold: 2200 }, settle: 900, shotAt: 1900,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+      ok(s.sent.fire >= 20, `the backpack feeds straight through a small mag (${s.sent.fire} rounds)`, s.sent);
+      ok(w.watched.reloads === 0, 'the ammo backpack never reloads', w.watched);
+    } }) },
   { id: 'piledriver', weapon: 'piledriver', fire: { hold: 800 }, settle: 800, shotAt: 450, expect: gun() },
   { id: 'piledriver-raufoss', weapon: 'piledriver', set: { alt: true }, fire: { hold: 500 }, settle: 900, shotAt: 350,
     expect(s, w, ok) {

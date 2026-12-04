@@ -6,7 +6,7 @@
  * player — nearby non-spitter enemies (melting surrounding husks).
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type DamageInfo, type RayHit } from '../core/contracts';
+import { CG, type Ctx, type DamageInfo, type PlayerSystem, type RayHit } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 
@@ -39,6 +39,14 @@ interface PuddleSlot {
   innerMat: THREE.MeshBasicMaterial | null;
 }
 
+const NO_PLAYERS: readonly PlayerSystem[] = [];
+const _solo: PlayerSystem[] = [];
+/** The one player alone, without allocating. */
+const SOLO_SCRATCH = (player: PlayerSystem): readonly PlayerSystem[] => {
+  _solo[0] = player;
+  _solo.length = 1;
+  return _solo;
+};
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const _pt = new THREE.Vector3();
@@ -225,9 +233,12 @@ export class AcidPuddleSystem {
       if (p.tickIn > 0) continue;
       p.tickIn = ACID_PUDDLE.tickInterval;
 
-      // Damage player if standing on foot inside the green acid pool.
-      const player = ctx.player;
-      if (player && player.alive && !player.parked) {
+      // Damage every player standing on foot inside the green acid pool: in co-op the host's puddle tests them all (a friend's
+      // stand-in passes the damage on as `hurt`), and a guest's copy of the puddle is cosmetic.
+      const players = ctx.coop?.world?.hostPlayers() ?? (ctx.player ? SOLO_SCRATCH(ctx.player) : NO_PLAYERS);
+      for (let k = 0; k < players.length; k++) {
+        const player = players[k]!;
+        if (!player.alive || player.parked) continue;
         const dx = player.position.x - p.pos.x;
         const dz = player.position.z - p.pos.z;
         const dy = Math.abs(player.position.y - p.pos.y);

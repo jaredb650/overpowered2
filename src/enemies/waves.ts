@@ -218,9 +218,15 @@ export class Waves implements WaveSystem {
     ctx.audio.play(boss ? 'boss_alarm' : wave >= 10 ? 'wave_start_hard' : 'wave_start');
     ctx.world.objects.setReactorState(plan.includes('titan') ? 'critical' : boss ? 'unstable' : 'stable');
     ctx.events.emit('wave:start', { wave, total, boss });
-    // The type that leads this wave as its debut. A boss wave with no escort has no squad to name.
-    const debut = debutsOn(this.roster, wave)[0];
-    if (debut && this.queue[0]?.[0] === debut.id) ctx.hud.feed(`NEW THREAT: ${ENEMIES[debut.id].name.toUpperCase()}`, '#ff8a40');
+    // The types that come in on this wave, each with its debut squad at the front of the queue. A boss wave with no escort has
+    // no squad to name. The one leading is always named; one beside it too (a Tallow type sharing an older type's wave), but
+    // never the husk or the trooper, which are simply the game when the rules move another type onto wave 1.
+    const debuts = debutsOn(this.roster, wave);
+    for (let i = 0; i < debuts.length; i++) {
+      const d = debuts[i]!;
+      if (this.queue[i]?.[0] !== d.id) break;
+      if (i === 0 || DEFAULT_RULES.types[d.id].from > 1) ctx.hud.feed(`NEW THREAT: ${ENEMIES[d.id].name.toUpperCase()}`, '#ff8a40');
+    }
   }
 
   private feed(dt: number): void {

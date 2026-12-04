@@ -93,7 +93,7 @@ const NOISE_RANGE: readonly [number, number] = [22, 45];
 /** A bomber's blast hurts its friends. Only what the player did gets confirmed. */
 const ENEMY_SOURCES: ReadonlySet<string> = new Set<EnemyId>([
   'husk', 'trooper', 'gunner', 'brute', 'stalker', 'rocketeer', 'sniper', 'riot', 'leaper', 'bomber', 'burner', 'warden',
-  'skitter', 'drone', 'juggernaut', 'titan',
+  'skitter', 'drone', 'juggernaut', 'titan', 'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
 ]);
 /** Not the player's: the enemy's own, or an ally's (src/allies), whose hits and kills are never confirmed to the player. */
 const notPlayers = (source: string): boolean => ENEMY_SOURCES.has(source) || ALLY_SOURCE.test(source);

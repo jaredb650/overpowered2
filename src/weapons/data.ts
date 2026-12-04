@@ -269,6 +269,12 @@ export interface WeaponDef {
    * How it comes on and what it leaves alone is src/weapons/handling.ts. `?slow=0` takes it out.
    */
   slow?: number;
+  /** Ground speed multiplier whenever this gun is in hand (e.g. Trommel's ammo backpack), stacked on spin/firing/ADS caps. */
+  carrySpeed?: number;
+  /** Feeds straight from the reserve pool with no magazine and no reloading (the Kiln's backpack tank, the Trommel's ammo backpack). */
+  packFed?: boolean;
+  /** Per-gun barrel spin-up / spin-down times and drive-motor pitch multiplier (overrides `TUNING.buzzsaw` for a modded rotary). */
+  spin?: { readonly spinUp?: number; readonly spinDown?: number; readonly pitch?: number };
   /** Multiplies impact effects and decals on the world. */
   impactScale?: number;
   /** Push on ragdolls and severed parts, in newton-seconds per hit. 0 takes the default for bullets. A body is about 85 kg. */
@@ -280,6 +286,15 @@ export interface WeaponDef {
    * close and none at range, the spin once a body a pull and only on a body enough pellets reach. `ragdollTorque` is unused.
    */
   fling?: boolean;
+  /**
+   * The most one pull puts into one body, for a distance-fling gun (weapons/mattock.ts `pullCapOf`): left out, `PULL_CAP`
+   * (the wall's 520); the Pound of Flesh choke lifts it (mods.ts `MATTOCK_POUND`), a boss still capped at `BOSS_PULL_CAP`.
+   */
+  pullCap?: number;
+  /** Bodies the round passes through at full damage before the next stops it (ShotSpec `pierce`). Never a wall. */
+  pierce?: number;
+  /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
+  slug?: boolean;
   /**
    * The momentum bleed (the Mattock's, weapons/mattock.ts BLEED): the shot never shoves the player; it holds forward speed down a
    * moment on the ground and takes some of the speed along the aim in the air, and what it took goes into the fling.
@@ -584,7 +599,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     fling: true, bleed: true,
     // Its empty hull is brass and 7 cm long: the fx's big brass case ('cannon'), not the 12-gauge's red one.
     // Impact 0.7 a pellet: 40 of them are a wall of hits across a crowd, and the bodies still read through the puffs.
-    muzzle: 'mattock', tracer: 'bullet', casing: 'cannon', impactScale: 0.7,
+    muzzle: 'mattock', tracer: 'mattockBuck', casing: 'cannon', impactScale: 0.7,
     sounds: [{ id: 'mattock_shot', pitchJitter: 0.03 }],
     // On the viewmodel's forend (weapons/mattock.ts `PUMP`): back at 0.42 s after the shot, home at 0.62 s. Each sound is cued
     // so its loudest moment lands on the forend's stop (`SOUND_PEAK`). The greased pump scales the times about those peaks.

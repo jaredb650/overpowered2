@@ -298,10 +298,11 @@ describe('8. jokes are for men who are Fine', () => {
       if (r.personality === 'wiseguy' && r.joke !== false) expect(fineOnly(i), r.id).toBe(true);
       if (classOf(r.concept) === 'joke') expect(fineOnly(i), r.id).toBe(true);
     });
-    // Four from squad chatter 2, and five of his answers said straight (talking to each other 2, 2026-12-04): "Ask me after.",
-    // "Hands on the hole.", "Breathe. Bad day.", "No jokes now. I'm here." and his last words.
+    // Four from squad chatter 2, his three last words with the pistol at his head (`selfEnd`), and five of his answers said
+    // straight (talking to each other 2, 2026-12-04): "Ask me after.", "Hands on the hole.", "Breathe. Bad day.", "No jokes now.
+    // I'm here." and his last words.
     const straight = RULES.filter(r => r.personality === 'wiseguy' && r.joke === false).map(r => r.text);
-    expect(straight).toHaveLength(9);
+    expect(straight).toHaveLength(12);
   });
 
   it('"Sorry. Mostly sorry." and "Does the turret take requests?" are not said hurt; the plain answers still are', () => {

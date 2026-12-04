@@ -70,7 +70,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie'],
   captive: ['captiveTell', 'captiveLie', 'captiveNone', 'cuffed', 'lifted', 'recruitJoin', 'recruitSorry'],
-  act: ['lastStand', 'fakeOut', 'holdout'],
+  act: ['lastStand', 'fakeOut', 'holdout', 'selfEnd'],
   banter: ['taunt', 'revenge'],
   /** Coming back to it after a rung bell, and answering a friend's check. */
   recover: ['cleared', 'youGoodReply', 'thanks', 'checkInReply'],
@@ -112,6 +112,8 @@ const ACT: Readonly<Partial<Record<CommsKind, number>>> = {
   lastStand: B.fine | B.hurt | B.armless | B.down | B.dying,
   fakeOut: B.fine | B.captive,
   holdout: B.fine | B.hurt | B.armless | B.broken,
+  // The pistol is at his head: whatever state he is in, these are his words.
+  selfEnd: B.fine | B.hurt | B.armless | B.broken | B.dazed | B.down | B.dying,
 };
 /** A dying man's few words. */
 const DYING: ReadonlySet<CommsKind> = new Set<CommsKind>(['dying', 'scream', 'hit', 'beg', 'medic', 'downed', 'artery', 'gut', 'limbLost', 'lastStand', 'rescueReply', 'dragYelp', 'dontLie', 'rescueBait', 'rescuerKilled', 'pressureReply', 'dyingLast']);

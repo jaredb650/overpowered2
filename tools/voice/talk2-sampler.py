@@ -17,6 +17,9 @@ CLIPS = os.path.join(ROOT, 'public', 'audio', 'chatter')
 LINES = os.path.join(ROOT, 'src', 'enemies', 'outpost', 'chatter', 'lines.json')
 OUT = os.path.join(ROOT, 'tools', 'out', 'chatter-talk-2', 'sampler')
 SR = 24000
+NEW_CONCEPTS = {'checkIn', 'checkInReply', 'pressure', 'pressureReply', 'steady', 'steadyReply', 'waitUp', 'keepUp', 'getBack', 'refuseBack', 'eyesOn',
+                'dyingReply', 'dyingLast', 'fixAck', 'backUp', 'spareMag', 'magThanks', 'lostReply', 'playerHitReply', 'welcomeBack',
+                'dazedReply', 'surrenderSeen', 'griefAck'}
 PERS = {'t2': 'Veteran', 't3': 'Stickler', 't4': 'Rookie', 't5': 'Wiseguy'}
 
 # (title, [(voice, text, slot value or None), ...]): the text is a row's words exactly (a row with {squad} written as it is).
@@ -92,7 +95,7 @@ def main():
             else:
                 start = t
             track.append((start, x))
-            new = (r['id'] in {q['id'] for q in rows[2567:]})
+            new = r['id'].split('.')[2] in NEW_CONCEPTS
             index.append(f'- `{int(start // 60)}:{start % 60:05.2f}` {voice} {PERS[voice]}: "{words}"{"" if new else " (existing line)"}')
             end = start + len(x) / SR
             prev_end = (start, words, end)

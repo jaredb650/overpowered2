@@ -1,5 +1,5 @@
 /**
- * "Talking to each other 2" (2026-12-04): the exchanges a fight is made of, written and voiced (rows 2567 on), the third turns,
+ * "Talking to each other 2" (2026-12-04): the exchanges a fight is made of, written and voiced (rows 2579 on), the third turns,
  * and the rule that an answer is never in the voice of the line it answers. docs/notes/chatter.md, "Talking to each other 2".
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +27,8 @@ function noSameVoice(lines: CommsLine[]): void {
 }
 
 const TIERS = ['high', 'medium', 'low', 'desperate'] as const;
-const NEW_FROM = 2567;
+/** The first row of talking to each other 2 (after the cornered man's twelve `selfEnd` rows). */
+const NEW_FROM = RULES.findIndex(r => r.id === 'ch.garrison.checkIn.pro.1');
 
 describe('the new rows', () => {
   it('every answer and third turn has a shared row in every tier, and the new rows are appended, never inserted', () => {
@@ -41,8 +42,9 @@ describe('the new rows', () => {
       const shared = RULES.filter(r => r.concept === k && r.faction === 'garrison' && r.personality === null);
       for (const t of TIERS) expect(shared.some(r => r.morale_tier.includes(t)), `${k} ${t}`).toBe(true);
     }
-    // Rows 0 to 2566 are the ones co-op already sends by index: the new ones come after them, none before.
-    expect(RULES[NEW_FROM - 1]!.id).toBe('ch.garrison.taunt.bravado.vet.2');
+    // The rows before them are the ones co-op already sends by index: the new ones come after them, none before.
+    expect(NEW_FROM).toBe(2579);
+    expect(RULES[NEW_FROM - 1]!.id).toBe('ch.garrison.selfEnd.wise.3');
     expect(RULES.slice(NEW_FROM).length).toBeGreaterThanOrEqual(200);
     expect(new Set(RULES.map(r => r.id)).size).toBe(RULES.length);
   });

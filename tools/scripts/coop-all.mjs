@@ -153,6 +153,7 @@ export const PROOFS = [
   P('attacks-humans', 'enemy-attacks', 'coop-attacks-humans', { mode: 'outpost', count: 'COOP_PLAYERS', t: 1200 }),
   P('attacks-hazards', 'enemy-attacks', 'coop-attacks-hazards', { players: 3, count: 'COOP_PLAYERS', four: true, t: 800 }),
   P('attacks-shots', 'enemy-attacks', 'coop-attacks-shots', { sim: null, ...look, t: 500 }),
+  P('attacks-tallow', 'enemy-attacks', 'coop-tallow', { sim: null, ...look, t: 400 }),
 
   // enemy-motion (the smoothness matrix is coop-motion-matrix.mjs, a runner of its own)
   P('motion-moves', 'enemy-motion', 'coop-motion-moves', { sim: sim('MOVES_NET'), rtc: true, t: 500 }),

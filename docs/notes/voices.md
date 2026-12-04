@@ -495,7 +495,7 @@ only):** `ch.garrison.smallTalkCut.dead.1~Wall.t2` ("Wall? ...Wall!" heard as "W
 only by the owner's decision (about 154,000 clips). Nobody has listened to the clips of rows 1062 on yet: a two-minute sampler of
 the main scenes is `tools/out/chatter2/sampler/` on the dev machine (git-ignored).
 
-### Talking to each other 2: rows 2567 to 2806 (2026-12-04)
+### Talking to each other 2: rows 2579 to 2818 (2026-12-04)
 
 240 new answer rows (`docs/notes/chatter.md`, "Talking to each other 2"; written by `tools/voice/talk2-rows.py`): 145 shared, said in
 all four voices, and 95 personality rows, in their own voice only; the 4 shared `fixAck` rows with `{squad}` are rendered for the

@@ -94,7 +94,7 @@ The conversations:
 | rescuerKilled / patientDied | `Outpost.onDetach` → `talk.detached(s)` before the links are cleared, killed only (`health <= 0`) | the other one of the pair, about the dead man |
 | saviorDied / savedDied | the same, later in the match, from `saved` | the man he saved / the man who saved him |
 | helmetCheck | a `helmetHeld` line (50 %), a squadmate within 12 m | `youGood` → `youGoodReply` (dazed rows while still rung) → third `hesGood` (`wasDazed` rows) |
-| ownGoal | a frag kills its own thrower (`thrown` ledger, not a dropped last-stand grenade) | witness `ownGoalReport` → second witness `ownGoalObject` → `ownGoalInsist` |
+| ownGoal | a frag kills its own thrower (`thrown` ledger, not a dropped grenade: the fake surrender's or the Commander's) | witness `ownGoalReport` → second witness `ownGoalObject` → `ownGoalInsist` |
 | fragKilled | a frag kills a friend of the thrower | witness `fragKilled` → thrower `fragKilledReply` |
 | atFeet | a thrown frag lands within 2.5 m of a friend (60 %) | `watchThrow` → `thenMove` |
 | flashed | a friend's flash dazes his own men (`updateBangs`, 70 %) | the dazed man `whoThrew` → thrower `blameEnemy` |
@@ -660,7 +660,7 @@ The owner, on the first fix: "Why don't we generate those missing lines? We have
 the game had no lines for were written, voiced in the four voices and wired. And in the probe's transcript a rescuer and the wounded
 man spoke in one voice, which sounds like one man talking to himself: an answer is now never in the voice of the line it answers.
 
-**The rows** (`lines.json` rows 2567 to 2806, 240 rows, 23 new concepts; written by `tools/voice/talk2-rows.py`, which appends and
+**The rows** (`lines.json` rows 2579 to 2818, 240 rows (after the cornered man's twelve, 2567 to 2578), 23 new concepts; written by `tools/voice/talk2-rows.py`, which appends and
 refuses to run twice). Every concept has at least three shared rows in every tier and rows of its own for each personality (95 of
 the 240), so one exchange sounds different by who is in it. Tiers keep their words (a steady man never calls the player "it"; a scared
 man never says "tango"). The only blank is `{squad}` (the radioman's callsign: 8 clips a voice); no name, place or clock.
@@ -823,6 +823,30 @@ clip, and no answer in its call's voice.
 
 Listening file: `tools/out/chatter-talk-2/sampler/` on the dev machine (`sampler.mp3`, 3:16, 22 exchanges in 64 real clips, with
 `index.md`; `tools/voice/talk2-sampler.py` makes it). Nobody has listened to it yet.
+
+## A cornered man's last words (`selfEnd`, 2026-12-04)
+
+A cornered man who puts his pistol to his head (`outpost/flight.ts selfFrame`, `docs/notes/outpost.md` "Cornered") says one line of
+his own personality's as the gun comes clear of the holster (0.45 s in, `SELF_LINE_AT`), in place of the generic `dying` line he
+used to say. Concept `selfEnd`, class `act`, said in every condition but captive, mute and burnt (`condition.ts ACT`). Twelve rows,
+three a personality, appended to `lines.json` (rows 2567 to 2578): priority `critical`, `interruptible: false`, tiers low and
+desperate, the Wiseguy's `joke: false` (said straight). `selfFrame` first `silence`s whatever he was saying, then says it with
+`force: true`: at once, past the kind's gap and his squad's turn, never queued. Nothing of his squad cuts a critical,
+non-interruptible line, and in the voice pool a critical line is never given up for a lower one; a round that hits him still cuts
+him off, as any hit does.
+
+| Personality (voice) | Lines |
+|---|---|
+| Veteran (`t2`, `trooper1`) | "Last round's mine. Not yours." / "I'll handle my own discharge." / "My sidearm. My call." |
+| Stickler (`t3`, `trooper2`) | "Regulations. Never be taken alive." / "Per the manual. One round." / "This is correct procedure." |
+| Rookie (`t4`, `trooper3`) | "Just pull. Just pull the trigger..." / "You won't take me! I'll shoot!" / "Oh God. Oh God, the safety's off." |
+| Wiseguy (`t5`, `trooper4`) | "Keep your bullet. You're welcome." / "Nah. I brought my own gun." / "Tell the Council I resigned. Loudly." |
+
+Clips: `public/audio/chatter/ch.garrison.selfEnd.{vet,stick,rook,wise}.{1,2,3}.{t2,t3,t4,t5}.mp3`, one voice each, made locally with
+Breeze TTS 2 (`tools/voice/chatter-breeze.py --only ch.garrison.selfEnd`, owner's approval 2026-12-04), the same pipeline and
+format as every other chatter clip (-18 LUFS, mono 24 kHz 32 kbit/s), every take read back word for word by the speech-to-text
+check. 1.3 to 2.9 s long, 99 KB for the twelve: every one ends before the shot at 3.7 s (`selfShot.test.ts` checks the sizes).
+The first takes ran 3.3 to 5.4 s, so the directions were made quicker and three texts shorter before they were made again.
 
 ## Not built here
 

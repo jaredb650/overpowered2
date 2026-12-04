@@ -269,7 +269,7 @@ export class Rig implements ViewmodelRig {
   private moonClock = 0;
   private readonly moonLastEye = new THREE.Vector3(Infinity, Infinity, Infinity);
   private lookCacheVer = -1;
-  private readonly lookCache = new Map<ViewDef, { sight?: ModLook; muzzle?: ModLook; flip?: ModLook; laser?: ModLook; sightAt?: Tuple3 }>();
+  private readonly lookCache = new Map<ViewDef, { sight?: ModLook; muzzle?: ModLook; flip?: ModLook; laser?: ModLook; spinScale?: ModLook; sightAt?: Tuple3 }>();
   /**
    * The weapon light's beam (weapons/mods.ts LIGHT_GUNS): one spotlight made at boot and kept in the world, dark while no fitted
    * light is in hand. Adding or taking away a light recompiles every lit shader; a dark one costs a skipped branch (patch.ts).
@@ -304,6 +304,7 @@ export class Rig implements ViewmodelRig {
   private bloodClock = 0;
 
   private lastMag = -1;
+  private lastReserve = -1;
   private lastMagLeft = -1;
   private lastBucket = -1;
   /** The fit (`Weapons.fittedVersion`) and the studio's screen drawings (`restScreens`) the side screen was last drawn at. */
@@ -429,6 +430,7 @@ export class Rig implements ViewmodelRig {
     this.frost = 0;
     this.frostLeft = 0;
     this.lastMag = -1;
+    this.lastReserve = -1;
     this.lastBucket = -1;
     this.lastGrenades = -1;
     this.moonLastEye.set(Infinity, Infinity, Infinity);
@@ -476,6 +478,7 @@ export class Rig implements ViewmodelRig {
     this.recoilP.tune(def.recoil.omega, def.recoil.zeta);
     this.recoilR.tune(def.recoil.omega, def.recoil.zeta);
     this.lastMag = -1;
+    this.lastReserve = -1;
     this.lastMagLeft = -1;
     this.lastBucket = -1;
     if (seconds <= 0.03) {
@@ -804,8 +807,8 @@ export class Rig implements ViewmodelRig {
     def.model.resetParts();
     a.right.begin(def.right);
     a.left.begin(def.left);
-    this.readAmmo(def);
     a.mods = this.ctx.weapons.fitted ?? null;
+    this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
     a.aim = this.aimW;
     this.readSmart(a, dt);
@@ -1026,8 +1029,9 @@ export class Rig implements ViewmodelRig {
 
     const def = this.def;
     if (def?.spinMax) {
-      const target = a.charge * def.spinMax;
-      a.spinRate = damp(a.spinRate, target, target > a.spinRate ? 7 : 2.4, dt);
+      const scale = this.look(def, 'spinScale')?.spinScale ?? 1;
+      const target = a.charge * def.spinMax * scale;
+      a.spinRate = damp(a.spinRate, target, target > a.spinRate ? 7 * scale : 2.4, dt);
       a.spin += a.spinRate * dt;
     }
     this.scopeW = damp(this.scopeW, this.scoped ? 1 : 0, 18, dt);
@@ -1051,8 +1055,9 @@ export class Rig implements ViewmodelRig {
     // Drawn again on a new fit too, and after the shop's studio drew a dressed clone on the screen this gun shares with it.
     const fit = (this.ctx.weapons as { fittedVersion?: number }).fittedVersion ?? 0;
     const rest = restScreens();
-    if (a.mag !== this.lastMag || bucket !== this.lastBucket || fit !== this.lastFit || rest !== this.lastRest) {
+    if (a.mag !== this.lastMag || a.reserve !== this.lastReserve || bucket !== this.lastBucket || fit !== this.lastFit || rest !== this.lastRest) {
       this.lastMag = a.mag;
+      this.lastReserve = a.reserve;
       this.lastBucket = bucket;
       this.lastFit = fit;
       this.lastRest = rest;
@@ -1523,7 +1528,7 @@ export class Rig implements ViewmodelRig {
   }
 
   /** The look of the fitted mod on `def` that sets `key` (`weapons.fitted`): its optic's sight, its can's muzzle. */
-  private look(def: ViewDef, key: 'sight' | 'muzzle' | 'flip' | 'laser'): ModLook | undefined {
+  private look(def: ViewDef, key: 'sight' | 'muzzle' | 'flip' | 'laser' | 'spinScale'): ModLook | undefined {
     const mods = def.mods;
     const fitted = this.ctx.weapons.fitted;
     if (!mods || !fitted) return undefined;
@@ -1546,6 +1551,7 @@ export class Rig implements ViewmodelRig {
         if (entry.muzzle === undefined && m.muzzle !== undefined) entry.muzzle = m;
         if (entry.flip === undefined && m.flip !== undefined) entry.flip = m;
         if (entry.laser === undefined && m.laser !== undefined) entry.laser = m;
+        if (entry.spinScale === undefined && m.spinScale !== undefined) entry.spinScale = m;
       }
       this.lookCache.set(def, entry);
     }
@@ -1587,6 +1593,18 @@ export class Rig implements ViewmodelRig {
           for (const name of look.also) {
             const also = def.model.parts[name];
             if (also) also.visible = on;
+          }
+        }
+      }
+      // Parts meant only for the shop studio / resting clone (e.g. backpack drum) stay hidden in first-person view.
+      if (look.studioOnly) {
+        if (typeof look.studioOnly === 'string') {
+          const extra = def.model.parts[look.studioOnly];
+          if (extra) extra.visible = false;
+        } else {
+          for (const name of look.studioOnly) {
+            const extra = def.model.parts[name];
+            if (extra) extra.visible = false;
           }
         }
       }
