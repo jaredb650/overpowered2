@@ -466,7 +466,7 @@ stereo WAV that starts on the first sample (no lead-in to cut) and is already do
 to mono, +3.5 dB (mono peak -2.6 dB, as the old file's -2.5), a 0.15 s fade-out from 0.78 s over the last of the room noise, 160 kbit/s,
 0.929 s long. Its measured loudness is 0.164 against the old file's 0.206 (its two channels partly cancel in the mono sum), so the catalog
 row's loudness went from 0.206 to 0.164 with its ladder level left alone, so the played level is the same, and
-`gimlet_suppressed_shot` is unchanged here (loudness 0.118; changed in its own entry below). The Flail plays this same file at pitch 0.9, so it changes with it.
+`gimlet_suppressed_shot` is unchanged here (loudness 0.118; changed in its own entry below).
 
 **The Awl's shots** (2026-11-16, the owner's `scoutShot.mp3` and `scoutSuppressedShot.mp3`). `awl_shot` replaces the stand-in
 `harrow_shot` at pitch 0.88, `awl_suppressed_shot` (the `awlCan` mod) the stand-in `gimlet_suppressed_shot` at 0.8; both play at
