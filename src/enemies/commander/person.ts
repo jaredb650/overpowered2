@@ -63,9 +63,10 @@ export class Person {
   private overtime = false;
 
   constructor(private readonly c: Commander) {
-    const { events } = c.w.ctx;
-    events.on('overtime:choice', e => { if (e.answer === 'accept') this.overtime = true; });
-    events.on('overtime:entered', () => { this.overtime = true; });
+    // A test's stand-in Commander may have no world to listen to; the game's always has.
+    const events = c.w?.ctx?.events;
+    events?.on('overtime:choice', e => { if (e.answer === 'accept') this.overtime = true; });
+    events?.on('overtime:entered', () => { this.overtime = true; });
   }
 
   reset(): void {
