@@ -958,6 +958,18 @@ numbers, the floor, determined men, the hose's line, the player table). Changed:
 has its third turn, and the thrower owning up), `notice.test.ts` (the kill count runs 8 s a kill, room for the shovel's turn),
 `review.test.ts` (34 Wiseguy rows said straight, was 12).
 
+Co-op proof `tools/scripts/coop-chatter-fire.mjs` (`coop-all.mjs --only chatter-fire`): a guest holds the flamethrower with thermite;
+the host's player table shows one hose, the guest's, at level 2; a man catching fire, "Kill him now!" in four turns and a kicked
+grenade said by its thrower all reach the guest, same row, words, man and order, each with its clip. (The game itself ordered a
+rush at the guest's hose during the proof, so each scripted exchange waits for the squad to be free.)
+
+**Voices** (`docs/notes/voices.md`): the 379 rows in the four voices, 1,212 clips (shared rows in all four, personality rows in
+their own), the same generator and pipeline as talk 2 (`tools/voice/chatter-breeze.py --rows-from`, `--post-check`), one Breeze
+server: -18.2 to -17.8 LUFS, peaks at or under -1.0 dBFS, every take read back word for word. One line the check kept hearing as
+"cue" was reworded before it shipped ("Great. A queue. To die." is "Great. Taking turns to die."). `--check-plan` after: nothing
+new missing (the two old never-passed clips only). Listening file: `tools/out/chatter-fire/sampler/` on the dev machine
+(`sampler.mp3`, 3:01, 18 exchanges in 49 clips, with `index.md`; `tools/voice/fire-sampler.py` makes it). Nobody has listened yet.
+
 **Measured** (`tools/scripts/chatter-fire.mjs`: Endless Humans on the Kill House, the talk bot holding one gun for 5 minutes at 5 to
 10 m, seeds 1 and 2; the rifle is the Harrow at the same range). Three tuning passes: pass 1 as written (begging only on urgent
 orders: never said); pass 2 begging on every stopped order and on backing off, men backing out even mid-order (every one still
