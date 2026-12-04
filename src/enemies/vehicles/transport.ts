@@ -572,6 +572,11 @@ export class FastRopeHeli extends Vehicle {
     this.floodlight.visible = false;
     this.frame.hide();
     this.frame.root.removeFromParent();
+    // Each transport builds its model fresh (Airframe), so it goes with it; the floodlight cone is shared by all of them.
+    this.frame.root.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry !== sharedBeamGeo) m.geometry.dispose();
+    });
     for (const r of this.ropes) {
       r.visible = false;
       r.removeFromParent();
@@ -590,6 +595,11 @@ export class FastRopeHeli extends Vehicle {
     this.retired = true;
     this.teardownVisuals();
     for (const c of this.releaseColliders()) this.sys.ctx.physics.world.removeCollider(c, true);
+  }
+
+  /** The squad it mustered as it came to the hover (null until then): its men come down the ropes into it. */
+  get mustered(): OutpostSquad | null {
+    return this.squad;
   }
 
   wreckColliders(): RAPIER.Collider[] {

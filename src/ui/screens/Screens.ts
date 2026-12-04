@@ -18,6 +18,7 @@ import { RulesScreen } from './rules';
 import { SettingsScreen } from './settingsScreen';
 import { ShopScreen } from './shop';
 import { ProcurementScreen } from './procurement';
+import { OvertimeForm } from './overtime';
 import { LoadoutScreen } from './loadout';
 import type { ShopId } from '../../contracts/defense/data';
 import { SplashScreen } from './splash';
@@ -32,6 +33,8 @@ import { PvpBrowserWrap, PvpLoadoutWrap } from './pvpScreens';
 export type ScreenName =
   | 'loading' | 'splash' | 'menu' | 'pause' | 'gameover' | 'complete' | 'guide' | 'settings' | 'rules' | 'loadout' | 'shop' | 'procurement' | 'coop'
   | 'frame'
+  // Endless Humans: the Overtime form over the paused run, after the handover on round 10 (overtime.ts).
+  | 'overtime'
   // ARBITRATION (PVP): the server browser and the loadout form (pvpScreens.ts).
   | 'pvp' | 'pvpLoadout'
   | 'none';
@@ -77,6 +80,7 @@ export class Screens {
       loadout: new LoadoutScreen(ctx, hud),
       shop: this.shopScreen,
       procurement: new ProcurementScreen(ctx, hud),
+      overtime: new OvertimeForm(hud),
       coop: new CoopScreen(ctx, hud),
       frame: new FrameLoadoutScreen(ctx, hud),
       pvp: new PvpBrowserWrap(ctx, hud),

@@ -140,6 +140,15 @@ export function buildCanopyMesh(): THREE.Group {
 /** A different deterministic stream for each harness in a co-op Overtime drop. */
 export const paratrooperCanopyPhase = (seed: number, index: number): number => mulberry32(seed ^ Math.imul(index + 1, 0x9e3779b9))() * Math.PI * 2;
 
+/** The drop plane is built fresh for each drop (warthogModel), so its geometry goes with it. */
+function freeJet(jet: THREE.Group): void {
+  jet.removeFromParent();
+  jet.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) m.geometry.dispose();
+  });
+}
+
 const _pos = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _look = new THREE.Vector3();
@@ -241,7 +250,7 @@ export class ParatrooperSystem {
       if (d.along >= JET_EXIT_DIST) {
         // Safety net: if a very large dt jumped past exit before deploying all troops, release remaining cleanly.
         while (d.remaining.length > 0) this.deployParatrooper(d);
-        d.jet.removeFromParent();
+        freeJet(d.jet);
         this.drops.splice(i, 1);
       }
     }
@@ -380,7 +389,7 @@ export class ParatrooperSystem {
         this.manager.queued = Math.max(0, this.manager.queued - d.remaining.length);
         d.remaining.length = 0;
       }
-      d.jet.removeFromParent();
+      freeJet(d.jet);
     }
     this.drops.length = 0;
 

@@ -55,7 +55,8 @@ ctx.render.materials = { patch: (m: unknown) => m };
 ctx.render.decals = noop('decals');
 ctx.characters = { spawn: fakeCharacter };
 ctx.hud = noop('hud');
-ctx.progression = noop('progression');
+// The stand-in answers every property; `driveables`/`frame` would fake a player vehicle with no velocity and NaN the men.
+ctx.progression = new Proxy(noop('progression') as Record<string, unknown>, { get: (t, k) => (k === 'driveables' || k === 'frame' ? undefined : t[k as string]) });
 ctx.weapons = noop('weapons');
 ctx.campaign = noop('campaign');
 

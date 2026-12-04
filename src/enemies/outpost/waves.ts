@@ -8,6 +8,9 @@ import type { EnemyManager } from '../EnemyManager';
 import { Commander } from '../commander';
 import { composeOutpostWave, MAX_HOSTILE } from './doctrine';
 import type { Outpost } from './index';
+import { forcedOvertime } from './overtime/dev';
+import { OT_BREAK_S, OvertimeLoop } from './overtime/loop';
+import { FIRST_OT_ROUND } from './overtime/plan';
 
 const INTERMISSION = 8;
 const FIRST_WAVE_DELAY = 3;
@@ -27,8 +30,33 @@ export class OutpostWaves implements WaveSystem {
   private clock = 0;
   private running = false;
   private lastTick = 0;
+  /** Rounds 11 on (overtime/loop.ts). Built on first use, so a run that never reaches Overtime carries none of it. */
+  private ot: OvertimeLoop | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly o: Outpost, private readonly manager: EnemyManager) {}
+
+  /** True once Overtime has begun this run. */
+  get overtime(): boolean {
+    return this.ot?.entered ?? false;
+  }
+
+  /** The Overtime loop, for the pieces that hook into it (stage 2's squads, the bosses, co-op) and for tests. */
+  get overtimeLoop(): OvertimeLoop {
+    return (this.ot ??= new OvertimeLoop(this.ctx, this.o, this.manager));
+  }
+
+  /**
+   * 1A calls this once, when the player accepts Overtime on round 10's form. The Commander's things retire, and the break before
+   * round 11 begins (60 s, with the supply pod). Every round after this is Overtime's.
+   */
+  enterOvertime(): void {
+    const ot = this.overtimeLoop;
+    if (ot.entered) return;
+    this.running = true;
+    this.phase = 'intermission';
+    this.nextWaveIn = ot.enter();
+    this.wave = Math.max(this.wave, FIRST_OT_ROUND - 1);
+  }
 
   reset(): void {
     this.wave = 0;
@@ -38,6 +66,7 @@ export class OutpostWaves implements WaveSystem {
     this.cursor = this.seat = 0;
     this.running = false;
     this.manager.queued = 0;
+    this.ot?.reset();
   }
 
   start(): void {
@@ -45,7 +74,10 @@ export class OutpostWaves implements WaveSystem {
     this.running = true;
     this.nextWaveIn = FIRST_WAVE_DELAY;
     this.ctx.audio.music('easy');
-    if (Commander.forcedWave() > 1) this.jumpTo(Commander.forcedWave());
+    const forced = Commander.forcedWave();
+    // `?dev=1&cmdwave=20&ot=1`: straight into Overtime at that round, as if round 10's form had been accepted.
+    if (forced >= FIRST_OT_ROUND && forcedOvertime()) this.enterOvertime();
+    if (forced > 1) this.jumpTo(forced);
   }
 
   /** For tests: straight to a wave. */
@@ -59,6 +91,7 @@ export class OutpostWaves implements WaveSystem {
   update(): void {
     if (!this.running) return;
     const dt = this.ctx.time.dt;
+    this.ot?.update(dt, this.phase !== 'intermission');
     if (this.phase === 'intermission') {
       this.nextWaveIn -= dt;
       const whole = Math.ceil(this.nextWaveIn);
@@ -75,6 +108,10 @@ export class OutpostWaves implements WaveSystem {
 
   private begin(wave: number): void {
     const { ctx, manager } = this;
+    if (this.ot?.entered && wave >= FIRST_OT_ROUND) {
+      this.beginOvertime(wave);
+      return;
+    }
     this.wave = wave;
     manager.setWave(wave);
     this.queue = this.o.commander.compose(wave, composeOutpostWave(wave, Math.random));
@@ -90,7 +127,24 @@ export class OutpostWaves implements WaveSystem {
     this.o.onWaveStart();
   }
 
+  private beginOvertime(wave: number): void {
+    const { ctx } = this;
+    this.wave = wave;
+    this.queue = [];
+    this.cursor = this.seat = 0;
+    const total = this.ot!.begin(wave);
+    this.phase = 'spawning';
+    ctx.audio.music('hard');
+    ctx.audio.play('wave_start_hard');
+    ctx.events.emit('wave:start', { wave, total, boss: false });
+    this.o.onWaveStart();
+  }
+
   private feed(dt: number): void {
+    if (this.ot?.entered && this.ot.round) {
+      if (this.ot.allIn) this.phase = 'clearing';
+      return;
+    }
     if (this.cursor >= this.queue.length) {
       this.phase = 'clearing';
       return;
@@ -118,6 +172,16 @@ export class OutpostWaves implements WaveSystem {
 
   private checkClear(): void {
     const { ctx, manager } = this;
+    const ot = this.ot;
+    if (ot?.entered && ot.round && this.wave >= FIRST_OT_ROUND) {
+      if (!ot.clear) return;
+      ctx.audio.play('wave_clear');
+      this.phase = 'intermission';
+      ctx.events.emit('wave:clear', { wave: this.wave, bonus: ot.round.clearScore });
+      ot.cleared(this.wave);
+      this.nextWaveIn = OT_BREAK_S;
+      return;
+    }
     if (this.cursor < this.queue.length || manager.queued > 0 || this.o.hostile > 0 || this.o.commander.person.pending) return;
     const bonus = 500 + 150 * this.wave;
     ctx.audio.play('wave_clear');

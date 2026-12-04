@@ -52,6 +52,7 @@ import { MISSION_ID } from '../campaign/select';
 import { crucibleRules, refreshRules } from '../contracts/crucible';
 import { ACTIVE } from '../contracts/select';
 import { CommanderHud } from './commander';
+import { acceptOvertime, clockOut, isOvertimeRound, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
 import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
@@ -79,6 +80,8 @@ const REDUCED_MOTION = typeof matchMedia === 'function' ? matchMedia('(prefers-r
 const DEATH_BEAT = 1.5;
 /** Long enough to read the band. */
 const FULFILLED_BEAT = 2.6;
+/** Seconds the Overtime form ignores presses after it opens. */
+const FORM_HOLD = 0.6;
 const MISSION_BEAT = 0.5;
 /** Chrome refuses a lock for about 1.25 s after Esc, so a resume keeps asking for a little longer than that. */
 const LOCK_RETRY_FOR = 1.7;
@@ -142,6 +145,14 @@ export class Hud implements HudSystem {
   private pickupPoints: MinimapPoint[] = [];
   private deathClock = 0;
   private contractDone = false;
+  /** Endless Humans, alone: the Commander is dead, so the contract is fulfilled whatever comes after (ui/commander/overtime.ts). */
+  private won = false;
+  /** The Overtime form is up and unanswered. */
+  private offering = false;
+  /** The round an Overtime run ended on by the contractor's death, for the end screen. 0: it did not. */
+  private overtimeEnd = 0;
+  /** Overtime was accepted on this run, or a dev jump started the run in it. */
+  private overtime = false;
   private pauseGuard = 0;
   private lockClock = 0;
   private lockRetry = 0;
@@ -196,7 +207,10 @@ export class Hud implements HudSystem {
     this.defense = ACTIVE.def.economy ? new DefenseHud(ctx) : null;
     this.shop = SHOP_ON ? new ShopHud(ctx) : null;
     // A mission has an ending of its own to get through after he falls.
-    if (this.commander) this.commander.onFulfilled = () => { if (!MISSION_ID) this.fulfilled(); };
+    if (this.commander) {
+      this.commander.onFulfilled = () => { if (!MISSION_ID) this.fulfilled(); };
+      this.commander.onOffer = () => this.offerOvertime();
+    }
 
     // Top-center status tags: DEMO on deployed builds, CHEATS while cheats are on (core/cheats.ts).
     const cheatTag = div('hud-tag hud-cheats', 'CHEATS');
@@ -328,6 +342,8 @@ export class Hud implements HudSystem {
     });
     events.on('player:died', () => this.onDeath());
     events.on('campaign:complete', () => this.fulfilled());
+    events.on('commander:fulfilled', () => { if (!MISSION_ID && !this.ctx.coop?.world) this.won = true; });
+    events.on('overtime:entered', () => { this.overtime = true; });
     events.on('weapon:fired', () => this.crosshair.fired());
     events.on('weapon:unlocked', e => {
       this.arms.unlocked(e.weapon);
@@ -430,6 +446,8 @@ export class Hud implements HudSystem {
     if (this.ctx.campaign?.returning) this.report.killedBy = '';
     else this.report.begin(this.state.highScore, this.state.customRules);
     this.deathClock = 0;
+    this.won = this.offering = this.overtime = false;
+    this.overtimeEnd = 0;
     this.vitals.reset(this.state);
     this.tach.reset();
     this.tally.reset();
@@ -458,6 +476,11 @@ export class Hud implements HudSystem {
   }
 
   private onWaveStart(wave: number, total: number, boss: boolean): void {
+    if (isOvertimeRound(ACTIVE.def.id, wave)) {
+      const band = overtimeBanner(wave, total);
+      this.bannerLanes.showBand(boss || band.boss ? 'boss' : 'hard', band.title, band.sub);
+      return;
+    }
     const hard = wave >= 10;
     // Co-op: the wave is the host's, and so is the boss the host's rules send (a guest's own saved rules may differ).
     const team = this.ctx.coop?.world?.team;
@@ -477,7 +500,60 @@ export class Hud implements HudSystem {
     if (this.deathClock > 0) return;
     this.deathClock = DEATH_BEAT;
     this.ctx.time.pushScale('hud-death', 0.3, 0.08, 0.2);
+    // Endless Humans: once the Commander is dead the contract is fulfilled, and a death after it (in Overtime, or before the
+    // form was answered) still keeps the win and the score.
+    const round = this.ctx.waves.wave;
+    const overtime = this.overtime || isOvertimeRound(ACTIVE.def.id, round);
+    if (this.won || overtime) this.contractDone = true;
+    if (overtime) {
+      this.overtimeEnd = round;
+      const band = overtimeEndedBand(round);
+      this.bannerLanes.showBand('dead', band.title, band.sub);
+      this.ctx.events.emit('overtime:ended', { round, how: 'died' });
+      return;
+    }
     this.bannerLanes.showBand('dead', 'DEAD', this.report.killedBy ? `killed by ${this.killerName(this.report.killedBy)}` : '');
+  }
+
+  /**
+   * The handover has been read: the Council's form goes up over the run, which waits under it as under the shop. Alone only
+   * (overtime.ts `offersOvertime`); the co-op team keeps today's ending.
+   */
+  private offerOvertime(): void {
+    const game = this.game;
+    // A death in the last second of the handover is already on its way to the end screen, with the win on it.
+    if (this.deathClock > 0) return;
+    if (!game || (game.state !== 'playing' && game.state !== 'paused')) {
+      this.fulfilled();
+      return;
+    }
+    this.offering = true;
+    game.setState('paused');
+    this.lockAfter = null;
+    this.ctx.input.releaseLock?.();
+    this.scoreboard.setHeld(false);
+    this.screens.show('overtime');
+    // A player tapping E through the handover must not answer the form with the same finger.
+    this.screens.holdInput(FORM_HOLD);
+    this.ctx.events.emit('overtime:offered', {});
+  }
+
+  /** The form's answer. Accept: the 60 s break and then round 11. Clock out: the run ends as it did before Overtime. */
+  answerOvertime(accepted: boolean): void {
+    if (!this.offering) return;
+    this.offering = false;
+    const host = { events: this.ctx.events, waves: this.ctx.waves as unknown as OvertimeLoop };
+    if (accepted) {
+      this.overtime = true;
+      acceptOvertime(host, null);
+      if (!this.resume()) this.game?.setState('playing');
+      return;
+    }
+    clockOut(host, null);
+    // The ending runs live, as it always has: a short beat under the band, then the end screen.
+    this.screens.show('none');
+    this.game?.setState('playing');
+    this.fulfilled();
   }
 
   /** The Commander is dead and the Council has signed it off. The run ends the way a death does, with a better headline. */
@@ -713,7 +789,7 @@ export class Hud implements HudSystem {
     this.screens.holdInput(GAME_OVER_HOLD);
     if (this.contractDone) {
       const by = this.screens.el.querySelector('.go-by');
-      if (by) by.textContent = 'Contract fulfilled';
+      if (by) by.textContent = this.overtimeEnd > 0 ? overtimeEndedLine(this.overtimeEnd) : 'Contract fulfilled';
       this.contractDone = false;
     }
   }
