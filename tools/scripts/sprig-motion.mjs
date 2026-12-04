@@ -6,6 +6,9 @@
 //     --url "/?sandbox=viewmodels&manual=1&engine=1&weapon=sprig" --script tools/scripts/sprig-motion.mjs \
 //     --out tools/out/sprig-model/pass1/slide.png
 //   SPRIG_SET=slide-auto ...   the same strip in full auto (the slide never quite shuts), rounds 5 and 6 of a burst
+//   SPRIG_SET=rack ...         the empty reload's second half as stills at fixed fractions of it (the hand-off from the magazine,
+//                              the pinch, the pull, the slam, the way home). The top rows are the player's own view, the bottom
+//                              rows the same moments from close behind the gun's left. SPRIG_AT=0.5,0.6,... picks the fractions.
 //
 // With tools/sheet.mjs, as the trigger of a motion sheet and its video:
 //   SPRIG_SET=burst    fits the Auto Sear and fires 17 rounds, one every 0.05 s, the sear's level rising as the game's does
@@ -19,7 +22,8 @@
 //   SPRIG_SET=burst node tools/sheet.mjs --port 5332 --url "/?sandbox=viewmodels&engine=1&weapon=sprig" \
 //     --script tools/scripts/sprig-motion.mjs --frames 90 --every 16 --pick 18 --w 1440 --h 900 \
 //     --video tools/out/review/sprig/burst.mp4 --out tools/out/sprig-model/pass1/burst.png
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { crop, shrink, strip } from '../lib/image.mjs';
 
@@ -151,9 +155,67 @@ async function slideStrip(page, helpers, auto) {
   return { set: SET, numbers };
 }
 
+/** The rack strip: the empty reload stopped at each fraction in `RACK_AT`, in the player's view and from close by. */
+const RACK_AT = (process.env.SPRIG_AT ?? '0.5,0.56,0.6,0.64,0.68,0.72,0.75,0.764,0.776,0.788,0.8,0.815,0.84,0.88,0.93,1').split(',').map(Number);
+async function rackStrip(page, helpers) {
+  const seconds = 1.15;
+  const size = MODS.includes('sprigMag') ? 33 : 17;
+  await page.evaluate(arm, [MODS, 0, size, AIM, '', LIGHT || 3]);
+  await page.evaluate(() => { window.__vm.step(0.6); });
+  await page.evaluate(s => { window.__vm.rig.reload(s, { fromEmpty: true }); }, seconds);
+  // One exact step of the clock and the rig at a time, 4 ms: the fingers blend over time, so the clip is played, not jumped.
+  const advance = (to, s) => page.evaluate(([goal, len]) => {
+    const view = window.__vm;
+    const a = view.rig.a;
+    let guard = 0;
+    while (a.reload >= 0 && a.reload < goal - 1e-6 && guard++ < 2000) {
+      const left = (goal - a.reload) * len;
+      view.ctx.time.tick(Math.min(0.004, Math.max(left, 0.0002)));
+      view.rig.update();
+    }
+    return { p: +a.reload.toFixed(4), slide: +a.parts.slide.position.z.toFixed(4) };
+  }, [to, s]);
+  const read = file => { const png = PNG.sync.read(readFileSync(file)); return { width: png.width, height: png.height, data: new Uint8Array(png.data) }; };
+  const own = [];
+  const close = [];
+  const numbers = [];
+  for (const at of RACK_AT) {
+    numbers.push(await advance(Math.min(at, 0.9995), seconds));
+    await page.evaluate(() => {
+      const camera = window.__vm.ctx.render.viewCamera;
+      camera.position.set(0, 0, 0);
+      camera.rotation.set(0, 0, 0);
+      camera.updateMatrixWorld();
+    });
+    await helpers.sleep(90);
+    const whole = read(await helpers.shot(`rack-${at}`));
+    // The middle of the screen and down: where the gun is for the whole of the rack.
+    own.push(shrink(crop(whole, { x: Math.round(whole.width * 0.2), y: Math.round(whole.height * 0.18), w: Math.round(whole.width * 0.66), h: Math.round(whole.height * 0.82) }), 640));
+    await page.evaluate(() => {
+      // From behind the gun's left and above it, close: the hand on the grooves.
+      const view = window.__vm;
+      const camera = view.ctx.render.viewCamera;
+      const at = view.rig.allDefs.sprig.model.root.getWorldPosition(camera.position.clone());
+      camera.position.set(at.x - 0.2, at.y + 0.12, at.z + 0.17);
+      camera.lookAt(at.x, at.y + 0.02, at.z);
+      camera.updateMatrixWorld();
+    });
+    await helpers.sleep(90);
+    close.push(shrink(read(await helpers.shot(`rack-close-${at}`)), 640));
+  }
+  // Two sheets beside the stills, at their full size (the harness's own last picture is the first of them, shrunk to the page).
+  const sheet = tile(own, 4);
+  writeFileSync(join(helpers.outDir, 'rack-own.png'), sheet);
+  writeFileSync(join(helpers.outDir, 'rack-close.png'), tile(close, 4));
+  await page.setContent(`<body style="margin:0;background:#181a20"><img style="width:100vw;display:block" src="data:image/png;base64,${sheet.toString('base64')}"></body>`);
+  await helpers.sleep(400);
+  return { set: SET, at: RACK_AT, numbers };
+}
+
 export default async function sprigMotion(page, helpers) {
   await page.waitForFunction(() => !!window.__vm?.rig?.a, { timeout: 90000 });
   if (SET === 'slide' || SET === 'slide-auto') return slideStrip(page, helpers, SET === 'slide-auto');
+  if (SET === 'rack') return rackStrip(page, helpers);
 
   const big = MODS.includes('sprigMag') || SET === 'burst33';
   const size = big ? 33 : 17;
