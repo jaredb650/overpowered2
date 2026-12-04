@@ -439,7 +439,7 @@ bare SMG's 0.143, with less of it in the reverb (`send` 0.08 for the mix's 0.15)
 `gimlet_shot` is the carbine bare, `gimlet_suppressed_shot` through its can (the `gimletCan` mod, fitted as it is issued; the
 SMG's suppressor keeps `smg_suppressed_shot`). Both were 1 s stereo WAV at 40 kHz inside an `.mp3` name: mixed to mono at
 44.1 kHz, the lead-in cut (97 and 11 ms), faded out from 0.6 s and cut at 0.9 s, 160 kbit/s. `gimlet_shot` is on the `gun` mix
-at 0.155 on the ladder (loudness 0.206), between the SMG's 0.143 and the Harrow's 0.165; `gimlet_suppressed_shot` at 0.115
+at 0.155 on the ladder (loudness 0.206 for the first file; remeasured 2026-12-03 below), between the SMG's 0.143 and the Harrow's 0.165; `gimlet_suppressed_shot` at 0.115
 (loudness 0.118), about 2 dB under the bare SMG with `send` 0.08, as the suppressed SMG. `launcher_thump` is its under-barrel
 launcher's shot (the owner's `glShot.mp3`, a real 192 kbit/s stereo MP3): mixed to mono, the first 49 ms of lead-in cut, faded out
 from 0.5 s and cut at 0.7 s, peaks under -1 dB, 160 kbit/s. On the `gun` mix at 0.19 on the ladder (loudness 0.27), over the bare
@@ -460,6 +460,13 @@ measures its loudest 50 ms at 0.568 (the old `autocannon_blast` at 0.260, as its
 0.43 on the `gun` ladder (`send` 0.22): its loudest moment lands as loud as the old shot's. It is a long blast where the old one was a
 sharp crack, so integrated it is louder: -9.8 LUFS against -22.1 in the files, about 5.5 LU over the old shot as played. The report
 also finds it clipped (1,845 samples at full scale: the owner's file is clipped flat for its first 0.7 s) and an attack of 61 ms. The gun mix's four voices hold it at the 0.45 s refire.
+
+**The Gimlet's bare shot, replaced** (2026-12-03, the owner's `gimletNewShot.wav`, a bare unsuppressed recording). A 0.93 s 44.1 kHz
+stereo WAV that starts on the first sample (no lead-in to cut) and is already down at -45 dB by 0.7 s, so the tail is kept whole: mixed
+to mono, +3.5 dB (mono peak -2.6 dB, as the old file's -2.5), a 0.15 s fade-out from 0.78 s over the last of the room noise, 160 kbit/s,
+0.929 s long. Its measured loudness is 0.164 against the old file's 0.206 (its two channels partly cancel in the mono sum), so the catalog
+row's loudness went from 0.206 to 0.164 with its ladder level left alone, so the played level is the same, and
+`gimlet_suppressed_shot` is unchanged here (loudness 0.118; changed in its own entry below). The Flail plays this same file at pitch 0.9, so it changes with it.
 
 **The Awl's shots** (2026-11-16, the owner's `scoutShot.mp3` and `scoutSuppressedShot.mp3`). `awl_shot` replaces the stand-in
 `harrow_shot` at pitch 0.88, `awl_suppressed_shot` (the `awlCan` mod) the stand-in `gimlet_suppressed_shot` at 0.8; both play at

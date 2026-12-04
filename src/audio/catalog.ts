@@ -754,7 +754,7 @@ const gunShots: SoundDef[] = [
   shot('harrow2_shot', 'guns/harrow2_shot.mp3', 'gun', 0.33, 0.327, { send: 0.2 }),
   shot('harrow2_suppressed_shot', 'guns/harrow2_suppressed_shot.mp3', 'gun', 0.245, 0.373, { send: 0.08 }),
   // The Gimlet (the owner's, 2026-11-15): punchy carbine report; through its can ~3.7 dB under bare, with less room.
-  shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.206, { send: 0.2 }),
+  shot('gimlet_shot', 'guns/gimlet_shot.mp3', 'gun', 0.32, 0.164, { send: 0.2 }),
   shot('gimlet_suppressed_shot', 'guns/gimlet_suppressed_shot.mp3', 'gun', 0.21, 0.118, { send: 0.08 }),
   // The Shear AN-94 hyperburst rifle (owner, 2026-11-27, ShearShot.wav): sharp 1,800 RPM pulse crack between Gimlet and Harrow
   // (raised with every other gun shot from 0.16, 2026-12-02).
