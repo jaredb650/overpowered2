@@ -137,28 +137,49 @@ Browser proof `tools/scripts/overtime-lines.mjs` (Kill House, round 10, dpr 2, 1
 seconds", a synthetic Flame Trooper commitment's two clips with the OT-13 stamp and then a between-round line, each started and
 played to its end.
 
-### The trooper rows (staged, not yet in `lines.json`)
+### The trooper rows (`lines.json` rows 3198 to 3386)
 
-Section 4 of the script, with the troopers' net lines of sections 1.3 and 2: **189 rows** in `tools/voice/overtime-rows.json`,
-written by `tools/voice/overtime-rows.py` (`--append` adds them to the end of `chatter/lines.json` once, refusing if any id is
-already there, every existing row left byte for byte). They wait for `chatter-fire`'s rows (2819 to 3197) to be merged first, since
-co-op sends row indexes. Concepts `ot*` (to be added to `CommsKind` with them): the handover's survivors (`otHandover`,
-`otHandoverHush`), the authorisations' orders and answers (`otAuthOrder`, `otAuthReply`, `otAuthReply2`), round 11's briefing in four
-takes (`otBrief`, `otBriefAsk`, `otBriefAnswer`, `otBriefMore`), Theatre on the net in eight exchanges (`otNetAsk`/`otNetReply`,
-`otNetCall`/`otNetAnswer`/`otNetClose`), his six orders by drill (`otOrder`, `{squad}`) and the squad's `otOrderAck`, the different
-fear (`otFear`, `otFearAnswer`, criterion `theatreHeard`), "they keep sending us" (`otSending`, `otSendingAnswer`, `overtimeLate`), and
-each troop's rumour, near, down, taken and burst rows (`otTroop*`, criteria the troop and the moment). 153 are personality rows
-(V t2, S t3, R t4, W t5), 36 shared. The General's 21 carry `"voice": "gwhit"`: said by Theatre on the net, voiced only in his voice;
-they are voiced already (91 clips, `{squad}` once per callsign, `<id>[~<callsign>].gwhit.mp3`, radio band, -18 LUFS). An opener whose
-answer must be its own names the answer's flag in `follow`; only the answer requires it.
+Section 4 of the script, with the troopers' net lines of sections 1.3 and 2: **189 rows**, appended after `chatter-fire`'s last row
+(3197) by `tools/voice/overtime-rows.py --append` (once; every earlier row left as it was), the same rows as the staging file
+`tools/voice/overtime-rows.json`. Concepts `ot*` (in `CommsKind`; classes in `chatter/condition.ts`: briefing, net, authorisation
+replies, rumour and near lines are callouts, the handover's hush, the fear and "they keep sending us" are fear, deaths and the burst
+grief, "Yes, sir." an order): the handover's survivors (`otHandover`, `otHandoverHush`), the authorisations' orders and answers
+(`otAuthOrder`, `otAuthReply`, `otAuthReply2`), round 11's briefing in four takes (`otBrief`, `otBriefAsk`, `otBriefAnswer`,
+`otBriefMore`), Theatre on the net in eight exchanges (`otNetAsk`/`otNetReply`, `otNetCall`/`otNetAnswer`/`otNetClose`), his six orders
+by drill (`otOrder`, `{squad}`) and the squad's `otOrderAck`, the different fear (`otFear`, `otFearAnswer`, criterion `theatreHeard`),
+"they keep sending us" (`otSending`, `otSendingAnswer`, `overtimeLate`), and each troop's rumour, near, down (`troopDead`: `dead` is
+Comms' own fact), taken and burst rows (`otTroop*`). 153 are personality rows (V t2, S t3, R t4, W t5), 36 shared. Every row has a
+`direction`. Two new row fields (`rules.ts ChatterRule`): `voice` (the General's 21 carry `gwhit`: said by Theatre on the net, voiced
+only in his voice, skipped by `chatter-breeze.py`) and `follow` (an opener whose answer must be its own names the answer's flag; only
+the answer requires it). `fire.test.ts`'s checks on new rows stop where these begin: the script's lines keep their approved lengths.
 
-**The triggers** (`enemies/outpost/overtime/netTalk.ts`, `OvertimeNet`), wired to the events and facts and tested through a stand-in
-voice that picks from the staged rows (`netTalk.test.ts`): survivors on the net 11 s after the Commander's death; each authorised troop's
-order on the net the first time it arrives, answered by its man (and a team's second man); one Theatre exchange in 40 % of rounds, 30 to
-90 s in; `order(squad, drill)` and `obeyed(id)` for an orders driver; near lines every 35 to 60 s per living troop (its fact on), down,
-taken, the gun set up or taken, a pair's clean or broken disconnect, a flamer's tanks (`burst`); `flags()` for the briefing and quiet
-moments (`overtime`, the run's `otTake<n>`, `theatreHeard`, `overtimeLate` from round 13, the troops in the round). After the merge:
-the rows appended, the `ot*` concepts in `CommsKind` and their classes in `condition.ts`, an adapter over `Comms.say` and a Theatre
-speaker, `flags()` read by the briefing (`arrivals.ts`) and the quiet moments, the orders driver re-armed in Overtime with
-`OvertimeNet.order`, the chatter generator told to skip `voice: gwhit` rows, and the trooper voices made with
-`tools/voice/chatter-breeze.py`.
+**Wiring** (`Outpost.overtimeNet`, an `OvertimeNet` over `OutpostNetVoice`, `overtime/netVoice.ts`; host only):
+- *The voice*: a trooper's row through `Comms.say`, by the man asked for or the nearest who has a row for the moment in his own
+  personality and morale (`hasRow`); the General's rows picked by the same memory and sent as `comms:line` with voice `gwhit` and the
+  row index, so co-op guests get them like any row.
+- *Triggers* (`overtime/netTalk.ts`): survivors on the net 11 s after the Commander's death; each authorised troop's order on the net
+  the first time it arrives, answered by its man (and a team's second man); one Theatre exchange in 40 % of rounds, 30 to 90 s in; near
+  lines every 35 to 60 s per living troop (its fact on); down, taken, the gun set up or taken, a pair's clean or broken disconnect, a
+  flamer's tanks (`burst`, for the flamer's builder); a question answered by a man whose personality has its answer.
+- *The briefing* (`chatter/arrivals.ts`): round 11 in Overtime is one of the four takes, by who opens it (Veteran 1 or 4, Stickler 2,
+  Wiseguy 3), the Rookie's question (from the squad or the net), the opener's own answer and one more thing (angle `overtime`). From
+  round 12 the one more thing is the rumour of a troop in the round that has not had one, else from round 13, half the time, "they
+  keep sending us"; a question there is answered by a man who has the answer.
+- *Quiet moments* (`chatter/quiet.ts`): in Overtime half of them are a word about the General (once he has been on the net that round)
+  or about being sent again (from round 13), with its answer.
+- *Orders* (`commander/orders.ts`): on `overtime:entered` the radio orders are handed to Theatre (`RadioOrders.handOver`): the same
+  drills, chosen and timed as the Commander's (every 12 to 18 s, only once the squad has taken the drill, so the radio never lies),
+  said by the General on the net instead of in the box, and the squad's leader answers "Yes, sir." when it moves.
+
+**Tests**: `overtime/wiring.test.ts` (rows after chatter-fire's and exactly as staged, every concept classed, the General's rows his
+voice only; his order said by row index in his voice; a trooper's row through Comms by a man of the right personality and morale; a
+question answered by the right man; round 11's briefing in four turns from one take; the orders driver handed to Theatre). The older
+style checks on "new rows" (`condition.test.ts`, `talk2.test.ts`, `fire.test.ts`) stop where these rows begin, and the tier-word and
+every-tier checks in `chatter.test.ts` leave them out (their "it" is a gun, a lane, the eye or Item 9, never the player; each is said by
+its trigger with its facts, not drawn from a pool), as they leave the burn rows out; `review.test.ts` counts their 14 Wiseguy rows
+said straight. In Theatre's hands the orders raise no `commander:order`/`commander:obeyed` (those stay the Commander's, retired); the
+headless round 26 sim counted 7 of his orders given before that change.
+
+**Clips**: the 168 trooper rows in the four voices, 234 clips (`chatter-breeze.py --only ch.garrison.ot`), plus the General's 91
+(above). Every take read back by Whisper; `--recheck` over all 234: one mismatch ("Theatre, Golf" heard "Peter, golf"), re-made and
+passed. One clip took 12 tries on the level check ("peaky"). `--check-plan` after: only the two old never-passed clips missing, nothing new.

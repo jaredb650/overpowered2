@@ -105,6 +105,9 @@ export const PROOFS = [
   // Talking to each other 2: the new answers and third turns reach a guest, same row, words, man, order and clip; no answer in
   // its call's voice.
   P('chatter-talk2', 'gore', 'coop-chatter-talk2', { mode: 'outpost', players: 2, t: 400 }),
+  P('chatter-fire', 'gore', 'coop-chatter-fire', { mode: 'outpost', players: 2, t: 400 }),
+  // Endless Humans Overtime's rows (3198 on): the General's order in his own voice, a troop's arrival exchange, a near line, the fear.
+  P('chatter-overtime', 'gore', 'coop-chatter-overtime', { mode: 'outpost', players: 2, t: 400 }),
   P('chatter-review56', 'gore', 'coop-chatter-review56', { mode: 'outpost', map: 'office', env: { COOP_MAP: 'office' }, players: 2, t: 500 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),

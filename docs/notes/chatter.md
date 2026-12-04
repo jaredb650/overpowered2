@@ -848,6 +848,166 @@ format as every other chatter clip (-18 LUFS, mono 24 kHz 32 kbit/s), every take
 check. 1.3 to 2.9 s long, 99 KB for the twelve: every one ends before the shot at 3.7 s (`selfShot.test.ts` checks the sizes).
 The first takes ran 3.3 to 5.4 s, so the directions were made quicker and three texts shorter before they were made again.
 
+## Fire, briefings, the sword's arc, grenades (2026-12-04)
+
+The owner, playing: "Do they comment on you having a flamethrower? ... it seems pretty scary getting incinerated with thermite. So
+I think they should be like terrified of you ... They should not be excited to get incinerated to death." And: "Every round they're
+like 'last shift didn't clock in'. They say the same thing every time." Then: the sword should be a joke until it kills ("we have
+guns?"), a squad cut down by the blade should say so ("what is he, a fucking ninja?"), and grenades sent back and thrown too close
+should be talked about.
+
+**The rows** (`lines.json` rows 2819 to 3197, 379 rows, 120 of them personality rows; written by `tools/voice/fire-rows.py`, which
+appends and refuses to run twice). Every row is dealt only the tiers its words are allowed in (the tier words of `chatter.test.ts`:
+a steady man says neither "it" nor "God"), every new concept has three plain shared rows in every tier and a row of each
+personality's own. Four old rows were edited in place, none moved: the flamethrower's "Incendiaries need a permit." and "At least
+we're warm." are `retired: true` (`rules.ts score` never picks a retired row; "Love fire. Love that for us." stays as the one joke,
+the Wiseguy's, so a Fine man's only), and the sword's two dead-serious sightings ("Blade! He's carrying a sword!", "Net, be advised.
+Edged weapon.") now need `blooded`.
+
+| Concept | Rows | Who says it | Class |
+|---|---|---|---|
+| `notice`, `noticeAsk`, `noticeAnswer`, `radioNotice(Reply)`, `gearSwitch`, `gearBack` (`flamer`) | 33 | the first sighting of the hose, terror: "Flamethrower! He's got a flamethrower!" | as before |
+| the same (`thermite`) | 22 | a correction after the hose: "Correction! White flame! That's thermite!" -> "Can you put that out?" -> "Nothing puts thermite out." | as before |
+| `fireWatch` / `fireWatchReply` | 15 / 8 | a friend who sees a man catch fire / a second man | fear |
+| `fireBeg` | 9 | a frightened man stopped at the hose's line ("I'm not going near that! I'm not!") | panic |
+| `fireRush` / `fireRefuse` / `fireForce` / `fireGo` | 10 / 9 / 8 / 12 | the leader's "Kill him now!", a frightened man's refusal, the leader forcing it, the man going (`scared` or `grim` rows) | order / panic / order / fear |
+| `notice`... (`sword`, `blooded`) | 12 | the sword seen before it has killed: amused, `joke: true`; after: afraid | as before |
+| `meleeTurn` / `meleeTurnReply` | 17 / 7 | the men who laughed, after two kills with it: "Okay. The sword isn't funny anymore." (sword, glowing sword, shovel, crowbar, baton, knife) | fear |
+| `deathSeen`, `deathSeenReply` | 28 / 6 | grief by `burned`, `halved`, `bladed`, `ninja`, and two more `blownApart` | grief |
+| `grenadeBack` / `grenadeBackReply` | 22 / 9 | a grenade of theirs thrown back, kicked, sliced, shot ("He kicked my grenade!" when it was his) | warn / callout |
+| `throwSorry`, `throwAngry`, and `fragKilledReply`, `whoThrew`, `watchThrow` | 8, 10, 6, 2, 3 | grenade etiquette | talk / panic |
+| `waveBrief`, `waveBriefAsk`, `waveBriefAnswer`, `waveBriefMore` | 77, 28, 26, 1 | the briefings, by angle, both maps | callout |
+
+**Speaking of fire** (`chatter/fire.ts`; the fear itself is `outpost/fireFear.ts`, `docs/notes/outpost.md` "Fire"):
+- *A man catches fire* (`Outpost.caught`, each morale tick, the men newly alight): the nearest man within 14 m who is not burning
+  and not in his voice says `fireWatch` (URGENT, critical: at once), 55 % a second man answers; `thermite` rows when thermite is on
+  him. `WATCH_GAP` 6 s map-wide. Conversation `fireWatch`, weight 3, not cut by urgent lines.
+- *Begging*: an order stopped at the hose's line (urgency 2) is begged off 40 % of the time, `BEG_GAP` 14 s a man and 5 s map-wide.
+  CHAIN `fireBeg` -> `fireForce` (the leader, 0.4) -> `fireGo` with `scared` (0.5).
+- *"Kill him now!"*: when a squad's rush is ordered (`killHimNow`), the leader `fireRush` -> the first frightened man (not
+  determined, in another voice) `fireRefuse` -> the leader `fireForce` -> the same man `fireGo` (`scared`); with nobody frightened, a
+  man (the Veteran first) `fireGo` (`grim`). The rush's own "Rushing!" is left out (`fireOrderUntil`).
+- *Thermite* is a subject of its own (`kit.ts`: the Kiln with `kilnThermite`), said only after `flamer` (`notice.ts`, as the glowing
+  sword after the sword). Nickname: `nickFlamer`.
+- *No jokes about fire on the ground* while anyone holds the hose: `witness.ts` skips the napalm and fire `hazardJoke`.
+
+**The sword's arc** (`notice.ts`). A first sighting of absurd melee (`MELEE_ARC`: sword, glowing sword, shovel, crowbar, baton, knife)
+carries `blooded` when it has already killed (kills by subject, the glowing sword's are the sword's): then the fear rows. Before, the
+plain and amused rows ("Is that a sword? Does he know we have guns?", `joke: true`, Fine only), and the subject is remembered as one
+they laughed at. At its second kill (`TURN_KILLS`; not on a kill counted aloud, the count goes first) a man within 30 m of the body
+says `meleeTurn` and a friend answers, once a subject a match (conversation `meleeTurn`, weight 2). Fire was never a joke: its rows
+are terror from the start.
+
+**Grief by how he died** (`kit.ts deathFlags`, `witness.ts grief`): new `halved` (`KillEvent.sliced`), `burned` (fire damage, or he
+died alight), `bladed` (a blade source with nothing coming off); and `ninja`: a second blade death in one squad within `NINJA_SQUAD`
+8 s ("What is he, a fucking ninja?!"), in the squad, not only on the net after a run (notice.ts's `ninja`, unchanged). Shot through
+cover is not built: the kill event carries no sign that the round passed a wall.
+
+**Grenades sent back** (`chatter/returns.ts`). Listens to `grenade:returned { how: 'throw' | 'kick' | 'slice' | 'shot', thrower:
+enemy uid | null, kind: 'frag' | 'flash', pos }`, raised in solo and on the co-op host by the grenade code (`weapons/Projectiles.ts`,
+the `flash-eyes` job; a guest's return reaches the host first; `slice` is any melee swing, the Distraint Frame's punt is a `kick`).
+The kick's old `player:punt` is not listened to: it carries no thrower. The thrower says it (`mine`: "He kicked my grenade!") within
+45 m, else the nearest man within 30 m; 50 % a squadmate answers ("Can he do that? Is that allowed?"; "He cut a grenade. With a
+sword." only when the player nearest it holds the sword). The same how within 0.6 s and 4 m is said once; `RETURN_GAP` 5 s. A kick
+also counts as notice.ts's once-a-match `grenadeKick`, so it is not said twice. A returned flash does not start the "Whose flash was
+that?" exchange (the grenade code passes `returned` and the Outpost leaves it out). Tested with synthetic events.
+
+**Grenade etiquette** (`conversations.ts`). A flash at a friend's feet is now talked about as a frag was: `watchThrow` (`flash` rows,
+angrier) -> the thrower's `throwSorry` (always for a flash, 50 % for a frag, else `thenMove`) -> 60 % for a flash, 35 % for a frag,
+the friend's `throwAngry`. A friend's flash that dazes his own men: `whoThrew` -> 35 % `blameEnemy` (a Fine man's joke), else
+`throwSorry` -> 60 % `throwAngry`. A frag that kills a friend: `fragKilled` -> `fragKilledReply` (excuses and now apologies) -> 35 %
+`throwAngry`.
+
+**The briefing never repeats** (`arrivals.ts`, `rules.ts fresh`). The Office had one row per state, the most specific, so it won
+every round. Now:
+- *Angles*: wave 1 `first`, the final round `final`; any other wave picks one of `ANGLES` that holds, built from the match so far
+  (`Arrivals.facts`): `lostMany` (wiped, 12 or more), `lostFew`, `avenge` (4 or more lost), `streak` (the last 2 waves both lost
+  men), `tally` (20 or more dead this match), `again` (wave 3 on: "They keep sending us."), `late` (wave 7 on), `clean` (nobody
+  lost). Of those, the one used least this match that still has an opener nobody has said, for this speaker and this map
+  (`freshOpener`); ties in list order. Every angle has rows on both maps (the Office's in shift words).
+- *Fresh*: every part (the opener, the question, the answer and the one more thing) is said with `SayWith.fresh` (a step's
+  `fresh`): `ChatterMemory.pick` leaves out rows said this match while one that is not can be said, over specificity. The
+  question, the answer and the one more thing are said only when such a line exists for that man (`Arrivals.freshFor`; the one
+  more thing needs one about its own fact), else that part is left out: no part repeats in a match. The opener's angle is chosen
+  so it has one; when every opener has been said (far past round ten), the usual pick (the one said longest ago), so the briefing
+  never runs dry.
+- `Arrivals.angles` lists the angle of each briefing (the probe reads it).
+
+**The briefing in the browser** (`tools/scripts/chatter-briefs.mjs`: ten rounds of Endless Humans, the men kept from seeing the
+player so every wave's first squad briefs, each wave killed off after its briefing). The first run briefed 8 and 9 waves of 10: the
+opening report waited for a busy radio net at a wave's start and gave up after 6 s; with 12 s (`OPENER_PATIENCE`), every wave:
+
+| Wave | Kill House | The Office |
+|---|---|---|
+| 1 | Alpha at the wire. One hostile, per Command. | Morning shift at the lobby. One visitor. |
+| 2 | Charlie inbound. Eight didn't come back. | Next shift's in. Last shift lost eight. |
+| 3 | Inbound. For the last wave. Every one. | New shift in. This one's for last shift. |
+| 4 | Inbound. Nobody from last wave reports. | Shift change. Last shift's desks are empty. |
+| 5 | In. Losses again. Every single wave. | Next shift. Losses every shift so far. |
+| 6 | At the wire. The list keeps growing. | Shift change. Empty desks outnumber us now. |
+| 7 | At the wire. Command sends more. Us. | Shift change. Still the one visitor. |
+| 8 | Inbound. Not many of us left. | Late shift in. Lights are low. |
+| 9 | In. Last wave's gone. All of them. | Next shift's in. Nobody from last shift. |
+| 10 | Echo in. Final wave. There's no one else. | Final shift. Nobody's covering after us. |
+
+No opening report, question or answer was said twice in either match.
+
+Tests: `chatter/fire.test.ts` (rows appended, directed, short, no repeats, the only blank `{squad}`; every new concept in every
+personality; one fire joke, Fine only, retired rows never picked; the fresh picker; ten briefings all different on the Kill House
+and on the Office with six or more angles, thirty past round ten all different; a man catching fire; "Kill him now!" in four turns;
+begging answered and not repeated; thermite after the hose; the sword amused then afraid; burned, halved, bladed, ninja; a kicked
+grenade said once by its thrower; sliced and shot through the event; a flash at a friend's feet), `outpost/fireFear.test.ts` (the
+numbers, the floor, determined men, the hose's line, the player table). Changed: `conversations.test.ts` (the friendly flash now
+has its third turn, and the thrower owning up), `notice.test.ts` (the kill count runs 8 s a kill, room for the shovel's turn),
+`review.test.ts` (34 Wiseguy rows said straight, was 12).
+
+Integration test `outpost/fireFear.integration.test.ts`: the Outpost's real morale tick, `order`, the squad's fall-back bar and the
+surrender judge on a stand-in Outpost with a player holding the Kiln (no `fireLevel` set by hand): morale drops (more with thermite,
+less for the leader, none for a rifle); never broken by the sight at Dread 0, 60 or 100; the squad's order stopped at 14 m, the
+leader's not, a man inside backed out; an alarm run and stealth-mode orders carried out to the panel for a minute of fear; the
+fall-back bar and the surrender signs and willingness moved; "Kill him now!" once, then not again inside 22 s. With the fear tick
+disconnected five of its six tests fail. `chatter/fire.test.ts` also plays ten rounds with the same losses and flamethrower kills
+every wave on both maps: no briefing line twice (four repeated before `freshFor`).
+
+Co-op proof `tools/scripts/coop-chatter-fire.mjs` (`coop-all.mjs --only chatter-fire`): the guest holds a rifle (the host lists no
+hose, no man faces one), then the flamethrower with thermite: the host lists the guest's hose at level 2, its men face it and the
+sight takes their morale (read from the host, never set); the men's own begging and rushes follow, with a man catching fire,
+"Kill him now!" and a kicked grenade made to happen; every line reaches the guest, same row, words, man and order, with its clip.
+The game is live, so the guest is put back in front of the squad each few seconds and each scripted exchange waits for the squad
+to be free.
+
+**Voices** (`docs/notes/voices.md`): the 379 rows in the four voices, 1,212 clips (shared rows in all four, personality rows in
+their own), the same generator and pipeline as talk 2 (`tools/voice/chatter-breeze.py --rows-from`, `--post-check`), one Breeze
+server: -18.2 to -17.8 LUFS, peaks at or under -1.0 dBFS, every take read back word for word. One line the check kept hearing as
+"cue" was reworded before it shipped ("Great. A queue. To die." is "Great. Taking turns to die."). `--check-plan` after: nothing
+new missing (the two old never-passed clips only). Listening file: `tools/out/chatter-fire/sampler/` on the dev machine
+(`sampler.mp3`, 3:01, 18 exchanges in 49 clips, with `index.md`; `tools/voice/fire-sampler.py` makes it). Nobody has listened yet.
+
+**Measured** (`tools/scripts/chatter-fire.mjs`: Endless Humans on the Kill House, the talk bot holding one gun for 5 minutes at 5 to
+10 m, seeds 1 and 2; the rifle is the Harrow at the same range). Three tuning passes: pass 1 as written (begging only on urgent
+orders: never said); pass 2 begging on every stopped order and on backing off, men backing out even mid-order (every one still
+dropped at the line gap); pass 3, kept, `fireBeg` URGENT. Fights are not repeatable: read the two seeds as a range.
+
+| per 5 min run (seed 1 / seed 2) | rifle | flamethrower | flamethrower + thermite |
+|---|---|---|---|
+| men killed | 50 / 61 | 30 / 29 | 50 / 49 |
+| surrenders | 2 / 2 | 8 / 6 | 12 / 6 |
+| surrenders per 10 kills | 0.4 / 0.3 | 2.7 / 2.1 | 2.4 / 1.2 |
+| broke and ran | 25 / 30 | 21 / 20 | 26 / 26 |
+| squad fall-backs | 3 / 6 | 0 / 6 | 2 / 4 |
+| "Kill him now!" rushes ordered | 0 / 0 | 5 / 3 | 7 / 5 |
+| mean distance of men who see him, m | 12.1 / 12.4 | 11.3 / 13 | 13 / 15.8 |
+| share of those inside 14 m | 0.77 / 0.57 | 0.63 / 0.67 | 0.71 / 0.67 |
+| mean morale of fighting men | 91.6 / 86.3 | 90.7 / 78.6 | 88.6 / 86.5 |
+| morale taken by the sight of the hose | 0 / 0 | 129 / 62 | 233 / 188 |
+| orders stopped at the hose's line / men backed off | 0 / 0 | 50, 18 / 15, 9 | 101, 30 / 40, 24 |
+| fire lines heard (watch, beg, rush and answers, burned grief) | 0 / 0 | 5 / 9 | 16 / 6 |
+| lines heard a minute (all) | 14.2 / 14.3 | 18.2 / 16.8 | 21.7 / 18.8 |
+
+Men facing the hose give up five to seven times as often per kill as men facing a rifle; with thermite more men are reached and
+killed, so its rate per kill is no higher, but the sight costs them twice the morale. The distance kept is muddied by the bot, which
+walks at them to 5 m: about 1 to 3 m more with thermite. A determined leader orders the rush 3 to 7 times a run.
+
 ## Not built here
 
 Known limits: blood on a man is judged by

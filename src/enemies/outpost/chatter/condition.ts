@@ -44,16 +44,18 @@ const B = BIT;
 const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   pain: ['hit', 'scream', 'artery', 'gut', 'limbLost', 'downed', 'medic', 'plateGone', 'pierced', 'plateHeld', 'helmetHeld', 'helmetGone', 'dazed', 'beg', 'whoThrew', 'pressureReply', 'dyingLast'],
   /** Taking in how bad it is: not for a man whose head is still ringing. */
-  fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer'],
+  fear: ['fear', 'squadGone', 'callinAsk', 'callinAnswer', 'fireWatch', 'fireWatchReply', 'fireGo', 'meleeTurn', 'meleeTurnReply', 'otHandover', 'otHandoverHush', 'otFear', 'otFearAnswer', 'otSending', 'otSendingAnswer'],
   /** Blind fear: a dazed man can still run, beg and give up. */
-  panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply'],
-  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck'],
+  panic: ['panic', 'flee', 'surrender', 'refused', 'waitUp', 'keepUp', 'refuseBack', 'steadyReply', 'fireBeg', 'fireRefuse', 'throwAngry'],
+  grief: ['manDown', 'leaderDown', 'rescuerKilled', 'patientDied', 'saviorDied', 'savedDied', 'deathSeen', 'bodiesSeen', 'smallTalkCut', 'dyingReply', 'griefAck', 'otTroopDown', 'otTroopDownAnswer', 'otTroopBurst'],
   hands: ['reloading', 'covering', 'rocketOut', 'set', 'dry', 'backUp', 'spareMag'],
   /** The call for a grenade leaving his hand: whoever really throws one says so, dazed or shaken too (outpost/weapons.ts). */
   throw: ['frag'],
   /** The flashbang's call: one-armed too (there is no one-handed variant of it). */
   throwFlash: ['flash'],
-  order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder', 'getBack'],
+  order: ['takingCommand', 'regroup', 'fallback', 'flanking', 'moving', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'opening', 'spring', 'ambushSet', 'hold', 'stackOn', 'shieldPush', 'shieldUp', 'breakOut', 'merge', 'obey', 'order', 'soundOff', 'thatsAnOrder', 'getBack', 'fireRush', 'fireForce',
+    // Overtime: the squad's "Yes, sir.", and the General's own lines (never a soldier's: `voice: gwhit` rows, said by netVoice.ts).
+    'otOrderAck', 'otAuthOrder', 'otNetReply', 'otNetCall', 'otNetClose', 'otOrder'],
   callout: [
     'contact', 'contactReport', 'lost', 'noise', 'behindUs', 'clearShot', 'fix', 'status', 'wounded', 'playerHit', 'vehSpotted', 'vehAir', 'vehArmor', 'groundAirCall',
     'vehHijack', 'vehRoadkill', 'habit', 'hostage', 'shieldFlanked', 'shieldDown', 'copy', 'sayAgain', 'radioCheck', 'radioLost', 'radioGrab', 'squadWiped', 'ack', 'gunDown',
@@ -64,8 +66,12 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'heardThat', 'heardReply', 'checkIt', 'allClear', 'bodyFound', 'waveBrief', 'waveBriefAsk', 'waveBriefAnswer', 'waveBriefMore', 'officeSpot',
     // Talking to each other 2: the answers to a call (comms.ts CHAIN).
     'checkIn', 'eyesOn', 'fixAck', 'lostReply', 'playerHitReply',
+    'grenadeBackReply',
+    // Endless Humans Overtime (overtime/netTalk.ts): the briefing, the net, the troops.
+    'otBrief', 'otBriefAsk', 'otBriefAnswer', 'otBriefMore', 'otNetAsk', 'otNetAnswer', 'otAuthReply', 'otAuthReply2', 'otTroopRumour',
+    'otTroopRumourAnswer', 'otTroopNear', 'otTroopNearAnswer', 'otTroopTaken', 'otTroopTakenAnswer', 'otItem9Ask',
   ],
-  warn: ['ordnance', 'rescueBait', 'hazardWarn'],
+  warn: ['ordnance', 'rescueBait', 'hazardWarn', 'grenadeBack'],
   /** The rescuer's own words, and what a man said to his rescuer. */
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie'],

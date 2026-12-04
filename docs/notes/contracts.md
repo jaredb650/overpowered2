@@ -341,6 +341,13 @@ When the break ends the pod is gone, reached or not, so there is no shop in a wa
 (its countdown to 3 s), as in Outpost Defense. The HUD shows the credits under the wave plate and, in a break, `Shop: the supply pod, E
 at it · L: START NOW`. There is no pod in the 3 s before wave 1, when nothing has been earned.
 
+**The free shop (The Sandbox).** `SHOP_FREE` in `shop/data.ts` (`shopFreeFor(contract)`: `proving_ground` only) is the one switch:
+`priceOf(ware)` shows every price as 0 in Procurement, the afford check in `rules.ts` passes (`ShopView.free`), `CrucibleShop.buy`
+charges nothing, and a gun sold back pays nothing. The price data is never changed, and every other contract charges as before
+(`shop.test.ts`, "the free shop"). There the shop is terminal 1 at the hub (src/proving, `docs/notes/proving-ground.md`), not a supply
+pod: `DropPods.onWaveClear` calls none, the HUD hint reads `Shop: terminal 1 at the hub, E at it`, and with waves on standby
+Procurement's top line reads `Waves on standby. Everything here is free of charge.`
+
 **Credits.** In the Crucible, 10 a kill, 15 a headshot (Outpost Defense's), a boss 300 more; an ally's or a gift's kill pays nothing. A
 wave cleared pays 125 + 25 x wave. Endless Humans pays its own rate (`ENDLESS_PAY` in `shop/data.ts`): 20 a kill, 30 a headshot, 160 x
 wave for a wave cleared, so a run that ends at wave 10 goes from a field dressing after wave 1 to a gun of choice by the fifth break

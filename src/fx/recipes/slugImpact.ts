@@ -122,10 +122,27 @@ export const SLUG_CROWD_WINDOW = 0.8;
 export const SLUG_FALLBACK_SCALE = 2.2;
 
 const CROWD_SLOTS = 8;
-const recent = { x: new Float32Array(CROWD_SLOTS), y: new Float32Array(CROWD_SLOTS), z: new Float32Array(CROWD_SLOTS), t: new Float64Array(CROWD_SLOTS).fill(-1e9), next: 0 };
-const frame = { now: -1, count: 0 };
 
-function crowded(x: number, y: number, z: number, now: number): boolean {
+/**
+ * Whose caps a burst counts against: the hits this frame (`SLUG_PER_FRAME`) and the spots struck lately (`SLUG_CROWD_WINDOW`).
+ * The slug has its own; the AUGER's burst (augerImpact.ts) brings another, so neither thins the other's.
+ */
+export interface SlugBudget {
+  readonly recent: { readonly x: Float32Array; readonly y: Float32Array; readonly z: Float32Array; readonly t: Float64Array; next: number };
+  readonly frame: { now: number; count: number };
+}
+
+export function makeSlugBudget(): SlugBudget {
+  return {
+    recent: { x: new Float32Array(CROWD_SLOTS), y: new Float32Array(CROWD_SLOTS), z: new Float32Array(CROWD_SLOTS), t: new Float64Array(CROWD_SLOTS).fill(-1e9), next: 0 },
+    frame: { now: -1, count: 0 },
+  };
+}
+
+/** The Mattock slug's own. */
+const SLUG_BUDGET = makeSlugBudget();
+
+function crowded(recent: SlugBudget['recent'], x: number, y: number, z: number, now: number): boolean {
   let hit = false;
   const r2 = SLUG_CROWD_RADIUS * SLUG_CROWD_RADIUS;
   for (let i = 0; i < CROWD_SLOTS; i++) {
@@ -146,7 +163,10 @@ function crowded(x: number, y: number, z: number, now: number): boolean {
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
-export function slugImpact(core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1): void {
+export function slugImpact(
+  core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1, budget: SlugBudget = SLUG_BUDGET,
+): void {
+  const frame = budget.frame;
   if (surface === 'flesh') {
     bloodHit(core, point, normal, 2);
     return;
@@ -164,7 +184,7 @@ export function slugImpact(core: FxCore, point: THREE.Vector3, normal: THREE.Vec
   const k = Math.sqrt(clamp(scale, 0.5, 2));
   const nx = normal.x, ny = normal.y, nz = normal.z;
   const x = point.x + nx * 0.03, y = point.y + ny * 0.03, z = point.z + nz * 0.03;
-  const again = crowded(x, y, z, now);
+  const again = crowded(budget.recent, x, y, z, now);
   const floor = core.floorAt(x, y, z);
   tangents(normal, _t, _b);
   const b = core.birth;

@@ -265,6 +265,14 @@ export class PerkRunner {
     }
   }
 
+  /**
+   * The perks' and the hardware's own wish for invulnerability (Berserk, Second Heart), as last written. A switch that holds the
+   * flag on (The Sandbox's god mode, src/proving) puts this back when it lets go, rather than false.
+   */
+  get grantsInvulnerability(): boolean {
+    return this.wasInvulnerable;
+  }
+
   /** Damage multiplier at the player's current horizontal speed. */
   overdriveDamage(): number {
     const v = this.ctx.player.velocity;

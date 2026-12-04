@@ -128,6 +128,13 @@ export class Soldier {
   silent = false;
   /** When he next gets a fresh place to run to in a rush. */
   rushAt = 0;
+  /** The hose he faces this morale tick (fireFear.ts): 0 none, 1 the flamethrower, 2 with thermite. */
+  fireLevel: 0 | 1 | 2 = 0;
+  /** When he may next back away from the hose, and next beg not to go near it. */
+  fireBackAt = 0;
+  fireBegAt = -99;
+  /** His current order came from his squad's own planning (not stealth, the Commander or a mission): fear may change it. */
+  squadOrder = false;
 
   grenades = 0;
   flashes = 0;
@@ -257,6 +264,10 @@ export class Soldier {
     this.firedAt = -99;
     this.silent = false;
     this.rushAt = 0;
+    this.fireLevel = 0;
+    this.fireBackAt = 0;
+    this.fireBegAt = -99;
+    this.squadOrder = false;
     this.grenades = this.flashes = 0;
     this.throwKind = null;
     this.throwCalled = false;

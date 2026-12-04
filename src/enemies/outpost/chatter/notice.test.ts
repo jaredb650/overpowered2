@@ -148,7 +148,8 @@ describe('the match memory: switches, returns, counts and nicknames', () => {
       f.w.now += FUNNY_GAP + 1;
       victim.e.alive = false;
       f.events.emit('enemy:killed', { enemy: victim.e, damage: { source: 'shovel', type: 'melee' }, headshot: false, gibbed: false } as never);
-      f.run(4, f.w.now);
+      // Long enough for the second kill's "Nobody laughs at the shovel again." and its answer (the shovel's arc).
+      f.run(8, f.w.now);
     }
     const count = f.heard.find(l => l.kind === 'gearCount')!;
     expect(count).toBeTruthy();
@@ -268,6 +269,8 @@ describe('every noticing and witness step has a line', () => {
     }
     // A step's speaker ('a' : 'b') is not a concept.
     for (const role of ['a', 'b', 'c']) used.delete(role);
+    // Overtime's steps always carry their facts (a take, a troop): their lines are proven in overtime/wiring.test.ts.
+    for (const k of [...used]) if (k.startsWith('ot')) used.delete(k);
     expect(used.size).toBeGreaterThan(25);
     for (const k of used) expect(STEP_REACH[k as CommsKind], `${k} has no STEP_REACH entry`).toBeTruthy();
   });

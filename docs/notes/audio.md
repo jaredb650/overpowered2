@@ -403,6 +403,39 @@ at 30 fps the akimbo needles land two rounds in a frame, and two would start two
 0.86); one drops the second and the stream stays at 0.38. Other players hear both through the Watcher, which builds the shooter's gun
 from its fitted mods (`watch.ts`; `tools/scripts/coop-fx-matrix.mjs` cases `tacker`, `tacker-suppressed`, `tacker-needle`).
 
+**The Tacker's shots, replaced** (2026-12-04, the owner's `tackerShotNew.mp3` and `tackerSuppressedNew.mp3`). Both 1.04 s 44.1 kHz
+stereo 320 kbit/s MP3s (left and right 0.99 alike), about 10 dB quieter than the first takes (peaks -11.0 and -13.2 dBFS, -32.0 and
+-31.3 LUFS), silent for the first 50 ms. Rendered the first takes' way: averaged to mono, the lead-in cut to 1 ms before the first
+sound (49.3 and 49.7 ms cut), a 60 ms cosine fade at the end, +9.9 and +12.8 dB to a -1.2 dBFS peak, 160 kbit/s mono, 0.99 s each.
+The audio report measures them at 0.228 (bare, -25.5 LUFS in the file) and 0.238 (suppressed, -22.8 LUFS) on the loudest-50 ms
+meter, against the old files' 0.248 and 0.227, so the rows' loudness went from 0.2481 to 0.2276 and from 0.2267 to 0.2384 with the
+ladder levels (0.26, 0.19) left alone: one round lands exactly where it did, still 2.7 dB under bare through the can, and 6.3 dB and
+3.6 dB over the Tacker's reload foley (`reload_mag_out`/`_in` 0.126, `gimlet_rack_bolt` 0.125 as played). Mixed offline the engine's
+way (1,250 rpm, four voices, 4 ms retrigger fade) as played: the bare stream reads -9.1 LUFS against -9.0 before (loudest 50 ms 0.31
+against 0.34), the suppressed stream -10.8 against -11.7 (0.24 against 0.26), with stream peaks 0.15 and 1.35 dB lower. A lone round
+let ring to the end reads lower integrated (bare -24.4 against -21.6 LUFS, suppressed -24.8 against -22.8): the new takes' tails die
+away faster; the crack itself is matched. Not yet heard in game.
+
+**The Tacker's magazine** (2026-12-04, the owner's `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`). Both 44.1 kHz stereo 320 kbit/s
+MP3s (0.39 and 0.29 s, left and right 0.99 and 0.98 alike), silent for the first 52 and 54 ms, 13 dB apart as delivered: the remove
+quiet (peak -9.5 dBFS, loudest 50 ms 0.054 averaged to mono), the insert loud (peak -2.2 dBFS, 0.240). Each averaged to mono, the
+lead-in cut to 1 ms before the first sound, peaks to -1.2 dBFS (+8.4 and +1.1 dB), a cosine fade at the end (30 and 12 ms; the insert
+recording stops 10 ms after its clunk), 160 kbit/s mono in `sfx/guns/`. The insert is then cut in two at 190 ms, at the quiet gap
+before the clunk: `tacker_mag_insert` (the mag sliding into the grip, 0.190 s, a 5 ms fade-out; first knock 52 ms in) and
+`tacker_mag_in` (the seat clunk, 0.044 s, a 1 ms fade-in; the clunk 5 ms in), so each lands on its own moment of the clip at any
+reload speed (akimbo doubles it, the magwell and fire-rate boosts shorten it). They replace the synth `reload_mag_out` /
+`reload_mag_in` on the Tacker only (`WEAPONS.tacker.reloadFoley`); the charging handle stays `gimlet_rack_bolt`. On the `foley`
+mix, levelled to what they replace as played (the audio report: loudest 50 ms x the row's gain): `reload_mag_out` and
+`reload_mag_in` played at 0.126, so `tacker_mag_out` is level 0.126 at loudness 0.1355 and `tacker_mag_in` 0.126 at 0.2597; the
+slide-in keeps the gain it shares with the clunk in the recording (level 0.096 at 0.198). As delivered that is the quiet remove
+raised 7.4 dB and the loud insert lowered 5.6 dB. The shot (0.26) stays 6.3 dB over them, and they sit level with the charging
+handle (`gimlet_rack_bolt` 0.125 as played). Cues on the clip (`viewmodels/models/tacker.ts`, 1.0 s): from empty out 0.05 (the mag
+starts down at 0.05), insert 0.288 (its first knock as the mag enters the grip at 0.34), clunk 0.475 (on the seat at 0.48),
+charging handle 0.76; tactical (0.78 s) out 0.06, insert 0.353 (enters at 0.42), clunk 0.594 (seats at 0.60), no charging handle.
+Akimbo and the riot shield play the same cues over their own reload time; other players hear them through the Watcher, which plays
+`reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
+`src/weapons/tackerReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
@@ -677,6 +710,23 @@ every other gun shot (between the Gimlet's 0.32 and the Harrow's 0.33).
 an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -1.29 dB (0 clipped), 160 kbit/s, measured loudness
 0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (then 0.19) and under
 `mgl_shot` (then 0.22). Raised to 0.37 on 2026-12-02 with every other gun shot, still between them (0.35 and 0.38).
+
+**The AUGER's shot `auger_shot`** (2026-12-04, the owner's recording of the real gun, `guns/auger_shot.mp3`; it replaced the
+stand-in stack of `awl50_shot` at pitch 0.8 and `howitzer_shot` at 0.45, pitch 1.25). The source was a 4.18 s stereo 320 kbit/s
+MP3: a deep blast at 56 ms with a long rolling tail (still -40 dB under the blast at 2.7 s). Kept: the right channel alone (the
+channels correlate 0.97 and a mid mix loses about 1.5 dB over 2 kHz, so no stereo), trimmed to 2 ms before the blast (the first
+transient now 3.6 ms in), faded out over 2.8 to 3.2 s, peak -0.9 dBFS, mono 44.1 kHz 160 kbit/s, 65 KB. No action clank in it:
+past the blast there is only a weak 2 to 5 kHz bump inside its own decay about 0.18 s after the onset, so the barrel's clank home
+stays (`harrow2_bolt_lock` at pitch 0.7, 0.3 s after each shot, the shooter's own). Catalog: `gunHeavy`, level 0.46 over the
+file's own loudness 0.2486 (`analyze.ts`, loudest 50 ms; the same meter reads `awl50_shot` 0.3515 and `mattock_shot` 0.4769 against
+their catalog 0.351 and 0.4755), `send` 0.34, `duck` [0.28, 0.4], pitchJitter 0.02 on the row. Heard through the real mixer
+(`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms): AUGER -8.4 / -6.7 dB (the limiter takes 6.3 dB), Autocannon
+-5.7 / -3.7, Sabot -16.6 / -9.5, the old stack -7.2 / -6.2; its own foley `harrow2_bolt_lock` (pitch 0.7) -24.7 / -17.2,
+`harrow2_mag_out` -25.3 / -18.6, `harrow2_mag_in` -26.3 / -18.7, `fire_select` -26.8 / -19.8, `harrow2_bolt_slap` -27 / -18.6: the
+shot is 16 dB over anything else the gun does. More level buys little (1.2x: -8.1, 1.4x: -7.8, with 8 and 9.3 dB of limiting).
+Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
+`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
+`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the shot from the row (`Watcher` plays `def.sounds`).
 
 ## Sample packs
 

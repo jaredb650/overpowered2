@@ -523,3 +523,12 @@ has 23,875 clips.
 
 A listening file of the new exchanges as a player hears them: `tools/out/chatter-talk-2/sampler/` on the dev machine (`sampler.mp3`,
 `index.md`; `tools/voice/talk2-sampler.py`). Nobody has listened yet.
+
+### Fire, briefings, the sword's arc, grenades: rows 2819 to 3197 (2026-12-04)
+
+379 new rows (`docs/notes/chatter.md`, "Fire, briefings, the sword's arc, grenades"; written by `tools/voice/fire-rows.py`): 1,212
+clips in the four voices (t2 305, t3 301, t4 300, t5 296 by the ledger's takes), one Breeze server (`--streams 4 --post-check
+--rows-from`), -18.0 LUFS on average (-18.2 to -17.8), peaks at or under -1.0 dBFS. Four failed the first run: one false failure
+(the same words with a comma), two passed with `--retry-failed --tries 12`, and "Great. A queue. To die." (heard "cue" every take) was
+reworded to "Great. Taking turns to die." and made at once. The two `{squad}` rows of wave 1 are rendered for the eight callsigns.
+

@@ -18,6 +18,7 @@
  */
 import * as THREE from 'three';
 import type { KillEvent } from '../../core/gameplay';
+import { FIRE } from './fireFear';
 import { lerp, rand, wrapAngle } from '../../core/math';
 import type { Squad } from '../director';
 import type { CoverSpot, SpotQuery, SpotReading } from './cover';
@@ -257,6 +258,9 @@ export class OutpostSquad implements Squad {
   private sightedSince = 0;
   private firedOn = false;
   /** The drill the Commander wants, and for how long. */
+  /** When this squad's leader may next order "kill him now" at the flamethrower (fireFear.ts), and until when its rush is that. */
+  fireRushAt = 0;
+  private fireOrderUntil = 0;
   private ordered: ActionId | null = null;
   private orderedUntil = 0;
   private readonly flankAim = new THREE.Vector3();
@@ -651,7 +655,22 @@ export class OutpostSquad implements Squad {
     const dread = this.outpost.dread.value;
     const morale = this.meanMorale();
     const lost = this.strength - this.members.length;
-    return (lost * 2 >= this.strength && morale < 72) || morale < 45 + dread * 0.3;
+    // Facing the flamethrower, a squad gives ground sooner (fireFear.ts).
+    let fire = 0;
+    for (const m of this.members) if (m.fighting && m.fireLevel > 0) fire = FIRE.fallBack;
+    return (lost * 2 >= this.strength && morale < 72 + fire) || morale < 45 + fire + dread * 0.3;
+  }
+
+  /**
+   * "Kill him now!": the leader facing the flamethrower orders a rush (an opening, and the drill priced at nothing). False when the
+   * squad has no way to do it. Frightened men stop at the hose's line (`Outpost.order`); the determined go all the way.
+   */
+  fireRush(now: number): boolean {
+    if (this.goal !== 'destroy') return false;
+    this.opening(RUSH_SECONDS);
+    if (!this.obey('rush', RUSH_SECONDS)) return false;
+    this.fireOrderUntil = now + 3;
+    return true;
   }
 
   private buildPrices(now: number, facts: number, ordered: ActionId | null, orderedUntil: number): void {
@@ -1289,7 +1308,8 @@ export class OutpostSquad implements Squad {
     this.stepUntil = now + RUSH_SECONDS;
     this.movingTeam = 1;
     for (const m of this.members) m.rushAt = 0;
-    if (this.leader) o.comms.say('rushing', this.leader);
+    // A rush at the flamethrower has its own words (chatter/fire.ts), said when it was ordered.
+    if (this.leader && now > this.fireOrderUntil) o.comms.say('rushing', this.leader);
   }
 
   private stepRush(now: number): StepResult {

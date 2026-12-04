@@ -55,6 +55,8 @@ import { DroppedWeapons } from './dropped';
 import { bestRuns, type FleeCandidate } from './flight';
 import './events';
 import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
+import { burnWatchScale, FIRE, fireSightFear, Hoses, isDetermined, KEEP, keepOut, sightLoss } from './fireFear';
+import { personalityOf } from './chatter/personality';
 import { hear, Intel, sense, SENSE_INTERVAL, type PerceptionOptions } from './perception';
 import { Prisoners } from './prisoners';
 import { atLeastRegular, promoted, RANKS, rollGrade, type Rank } from './rank';
@@ -70,6 +72,9 @@ import { ARMOUR } from '../wounds/armour';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { isGuest } from '../../core/coop';
+import { MISSION_ID } from '../../campaign/select';
+import { OvertimeNet, type NetBus } from './overtime/netTalk';
+import { OutpostNetVoice } from './overtime/netVoice';
 
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
@@ -130,6 +135,9 @@ const CALLED_FOR = 7;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _heard = new THREE.Vector3();
+const _keep = new THREE.Vector3();
+/** Seconds between a frightened man's moves back out of the hose's reach. */
+const BACK_EVERY = 1.5;
 
 interface PostureHost {
   disarm?(): void;
@@ -175,6 +183,8 @@ export class Outpost {
   readonly wounds: WoundSystem;
   /** The mind behind them. See src/enemies/commander. */
   readonly commander: Commander;
+  /** Endless Humans Overtime's trooper rows and General Whitcombe on the net (overtime/netTalk.ts). */
+  readonly overtimeNet: OvertimeNet;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -232,6 +242,18 @@ export class Outpost {
   private mapReady = false;
   private routesLeft = 0;
   private moraleAt = 0;
+  /** True while a squad plans (`OutpostSquad.think`): its orders are the ones the flamethrower's line may stop. */
+  private squadPlanning = false;
+  /** The players holding the flamethrower this morale tick (fireFear.ts). */
+  readonly hoses = new Hoses();
+  /**
+   * What the fire did, for the probe (tools/scripts/chatter-fire.mjs): morale the sight of the hose took, orders stopped at the
+   * hose's line, men who backed away from it, "kill him now" rushes ordered, men who caught fire in view of a friend.
+   */
+  readonly fireStats = { sightMorale: 0, keptBack: 0, backedOff: 0, rushes: 0, caught: 0 };
+  /** Soldiers alight at the last morale tick, by uid: a new one is a man just caught. */
+  private readonly wasAlight = new Set<number>();
+  private readonly nowAlight = new Set<number>();
   private aidAt = 0;
   private crossfireAt = 0;
   private noiseAt = 0;
@@ -268,6 +290,9 @@ export class Outpost {
     this.waves = new OutpostWaves(w.ctx, this, manager);
     this.wounds = new WoundSystem(w, this, manager);
     this.commander = new Commander(w, this, manager);
+    this.overtimeNet = new OvertimeNet(w.ctx.events as unknown as NetBus, new OutpostNetVoice(w.ctx, this), () => ACTIVE.def.id === 'outpost' && !MISSION_ID);
+    // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
+    w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
     this.suppression = new Suppression(w);
     this.stealth.onLockdown = reason => this.onStealthLockdown(reason);
@@ -495,6 +520,7 @@ export class Outpost {
   }
 
   reset(): void {
+    this.overtimeNet.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -509,6 +535,9 @@ export class Outpost {
     }
     this.soldiers.length = 0;
     this.alight.length = 0;
+    this.hoses.clear();
+    this.wasAlight.clear();
+    this.fireStats.sightMorale = this.fireStats.keptBack = this.fireStats.backedOff = this.fireStats.rushes = this.fireStats.caught = 0;
     for (const p of this.pyres) {
       p.until = -1;
       p.squad = null;
@@ -723,6 +752,7 @@ export class Outpost {
     const now = w.now;
     this.flushLeaving();
     this.comms.update();
+    if (!this.guest()) this.overtimeNet.update(dt);
     this.vehicles.update();
     this.dread.update(dt);
     // Co-op host: every player has their own motion and their own stillness, and each man looks for the one he is after.
@@ -795,7 +825,13 @@ export class Outpost {
       // A squad plans against the player it is fighting.
       const fought = this.quarryOf(q);
       if (crowd || fought) this.manager.focus(fought);
-      q.think();
+      // Orders given while the squad plans its own drills are the ones the fear of the flamethrower may stop (`order`).
+      this.squadPlanning = true;
+      try {
+        q.think();
+      } finally {
+        this.squadPlanning = false;
+      }
     }
     this.manager.focus(null);
     if (now >= this.moraleAt) this.tickMorale(now);
@@ -960,6 +996,20 @@ export class Outpost {
     // Dazed by a blast, he does not know he was told anything.
     if (s.injuries.concussed(this.w.now)) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
+    // A frightened man facing the flamethrower will not go inside its reach (fireFear.ts): his squad's own drill orders stop at
+    // the line. Never an objective: an alarm run or anything stealth drives, a Commander's post, a mission's order, a directed
+    // squad. Those are carried out, fear or not (a frightened guard still reaches the panel).
+    s.squadOrder = this.squadPlanning;
+    if (this.squadPlanning && !this.stealthMode && !s.squad.directed && s.fireLevel > 0 && !this.determined(s)) {
+      const hose = this.hoses.nearest(dest, KEEP);
+      if (hose && keepOut(hose.pos, dest, s.e.position, _keep)) {
+        this.w.ctx.world.nav.nearest(_keep, 4, _keep);
+        dest = _keep;
+        spot = null;
+        this.fireStats.keptBack++;
+        this.comms.talk?.fire.beg(s, hose.level);
+      }
+    }
     if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
     s.spot = spot;
     if (spot) spot.claimedBy = s.e.uid;
@@ -1377,10 +1427,16 @@ export class Outpost {
     const r2 = WITNESS_RANGE * WITNESS_RANGE;
     const at = s.e.position;
     let alight = 0;
-    for (const o of this.alight) if (o !== s && (o.squad === s.squad || o.e.position.distanceToSquared(at) < r2)) alight++;
+    let thermite = false;
+    for (const o of this.alight) {
+      if (o === s || (o.squad !== s.squad && o.e.position.distanceToSquared(at) >= r2)) continue;
+      alight++;
+      // Thermite on him: white-hot, through the plate, nothing puts it out. Worse to watch (fireFear.ts).
+      if ((o.e.burnRate ?? 1) > 1) thermite = true;
+    }
     let pyres = 0;
     for (const p of this.pyres) if (p.until > now && (p.squad === s.squad || p.at.distanceToSquared(at) < r2)) pyres++;
-    return burnFear(alight, pyres);
+    return burnFear(alight, pyres) * burnWatchScale(thermite);
   }
 
   private tickMorale(now: number): void {
@@ -1389,6 +1445,8 @@ export class Outpost {
     const shared = this.crowd !== null;
     this.alight.length = 0;
     for (const s of this.soldiers) if (s.e.alive && s.e.burning > 0 && !s.e.def.fireproof) this.alight.push(s);
+    this.hoses.refresh(this.w.ctx as never, this.w.player.position);
+    this.caught(now);
     for (let i = 0; i < this.soldiers.length; i++) {
       const s = this.soldiers[i]!;
       if (!s.fighting) continue;
@@ -1396,6 +1454,7 @@ export class Outpost {
       if (shared) this.manager.focus(e.quarry);
       const fire = this.watchingBurn(s, now);
       if (fire > 0) this.scare(s, fire * MORALE_TICK);
+      this.faceHose(s, now);
       if (e.pressure > 0.25) s.morale -= FEAR.underFire * e.pressure * MORALE_TICK * s.rankDef.fear;
       const inFrame = this.w.player.mount === 'frame';
       if (inFrame && e.dist < 40 && e.hasLos) this.scare(s, FEAR.monsterClose * 1.45 * MORALE_TICK * (1 + dread / 40));
@@ -1419,8 +1478,91 @@ export class Outpost {
       else if (s.state === 'shaken' && was === 'steady') this.comms.say('fear', s);
     }
     if (shared) this.manager.focus(null);
+    if (this.hoses.n > 0) this.killHimNow(now);
     tickOutcomes(this, now);
     this.offers.tick(this, now);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The flamethrower (fireFear.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** Leaders and the Veteran: the fire makes them want him dead. */
+  determined(s: Soldier): boolean {
+    return isDetermined(personalityOf(s.voice), s.isLeader);
+  }
+
+  /**
+   * The hose he faces, if any: the player he is after holding the flamethrower within sight range. Seen, it frightens him (down to
+   * the floor); seen or known about, a frightened man backs out of its reach.
+   */
+  private faceHose(s: Soldier, now: number): void {
+    s.fireLevel = 0;
+    if (this.hoses.n === 0) return;
+    const e = s.e;
+    const hose = this.hoses.facing(e.quarry?.position ?? null);
+    if (!hose) return;
+    const d = e.position.distanceTo(hose.pos);
+    if (d > FIRE.sightRange) return;
+    // He has the player in sight (perception.ts `sees`), or his squad did a moment ago: he knows what is coming.
+    const sees = s.sees || e.hasLos;
+    if (!sees && now - s.squad.seenAt >= 3) return;
+    s.fireLevel = hose.level;
+    const determined = this.determined(s);
+    if (sees) {
+      const per = fireSightFear(hose.level, d, determined) * s.rankDef.fear;
+      const loss = sightLoss(s.morale, per, MORALE_TICK, hose.level, this.dread.value);
+      if (loss > 0) {
+        s.morale -= loss;
+        s.scaredAt = now;
+        this.fireStats.sightMorale += loss;
+      }
+    }
+    // Inside the reach, and not already on his way out of it: he backs off to the line, and may say why.
+    const leaving = (s.hasOrder || s.task === 'move') && s.dest.distanceToSquared(hose.pos) >= KEEP * KEEP;
+    // Never over an objective: in stealth mode, in a directed squad, or while on an order his squad's planning did not give.
+    const onJob = this.stealthMode || s.squad.directed || ((s.hasOrder || s.task === 'move') && !s.squadOrder);
+    if (!determined && !onJob && d < KEEP - 1.5 && now >= s.fireBackAt && !leaving) {
+      s.fireBackAt = now + BACK_EVERY;
+      if (keepOut(hose.pos, e.position, e.position, _keep) && this.w.ctx.world.nav.nearest(_keep, 4, _keep)) {
+        this.order(s, _keep, null, 2, 0);
+        // His own fear's order, not an objective: a later back-off may replace it.
+        s.squadOrder = true;
+        this.fireStats.backedOff++;
+        this.comms.talk?.fire.beg(s, hose.level);
+      }
+    }
+  }
+
+  /** A squad's determined leader facing the hose orders the rush: "Kill him now!" Only the determined go all the way in. */
+  private killHimNow(now: number): void {
+    for (const q of this.squads) {
+      const lead = q.leader;
+      if (!lead?.fighting || lead.fireLevel === 0 || q.directed || now < q.fireRushAt) continue;
+      const hose = this.hoses.facing(lead.e.quarry?.position ?? null);
+      if (!hose || lead.e.position.distanceTo(hose.pos) > FIRE.rushRange) continue;
+      if (Math.random() > FIRE.rushChance) continue;
+      q.fireRushAt = now + FIRE.rushGap;
+      if (!q.fireRush(now)) continue;
+      this.fireStats.rushes++;
+      this.w.ctx.events.emit('squad:fireRush', { squad: q.name, thermite: hose.level === 2 });
+      this.comms.talk?.fire.rush(q, hose.level);
+    }
+  }
+
+  /** Men who caught fire since the last tick: a friend who sees it says so ("He's burning! Get it off him!"). */
+  private caught(now: number): void {
+    const was = this.wasAlight;
+    const nowSet = this.nowAlight;
+    nowSet.clear();
+    for (const s of this.alight) {
+      nowSet.add(s.e.uid);
+      if (was.has(s.e.uid)) continue;
+      this.fireStats.caught++;
+      this.comms.talk?.fire.watch(s, (s.e.burnRate ?? 1) > 1, now);
+    }
+    was.clear();
+    for (const u of nowSet) was.add(u);
   }
 
   /** He is finished as a soldier: the gun goes down and he runs, or he gives up. */

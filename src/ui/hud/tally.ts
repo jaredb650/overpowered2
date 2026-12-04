@@ -102,6 +102,7 @@ export class Tally {
   private highShown = -1;
   private beat: Flag;
   private leftRow: Shown;
+  private waveBox: Shown;
   private intermission: Flag;
 
   constructor() {
@@ -111,9 +112,10 @@ export class Tally {
     const tag = span('tl-left-t');
     const high = span('tl-high');
     const leftRow = div('tl-left', left, tag);
+    const waveBox = div('tl-wave', waveTag, wave);
     this.el = div('tally',
       div('tl-top',
-        div('tl-wave', waveTag, wave),
+        waveBox,
         leftRow,
       ),
       this.odo.el,
@@ -125,9 +127,16 @@ export class Tally {
     this.leftTag = new Label(tag);
     this.high = new Label(high);
     this.leftRow = new Shown(leftRow, 'flex');
+    this.waveBox = new Shown(waveBox, 'flex');
     this.beat = new Flag(this.el, 'beat');
     this.intermission = new Flag(this.el, 'intermission');
     this.odo.snap(0);
+  }
+
+  /** The wave box and its countdown, off while there are no waves to count (The Sandbox before Wave Control starts them). */
+  showWaves(on: boolean): void {
+    this.waveBox.set(on);
+    if (!on) this.leftRow.set(false);
   }
 
   /** `overtime`: Endless Humans' Overtime has been accepted on this run (the HUD's own record of it). */
