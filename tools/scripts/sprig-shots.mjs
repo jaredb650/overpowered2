@@ -12,11 +12,12 @@ import { shrink, strip } from '../lib/image.mjs';
 
 const SHEET = process.env.SPRIG_SHEET ?? 'views';
 const RELOAD = 1.15;
-const EXPOSURE = Number(process.env.SPRIG_EXPOSURE ?? 3.2);
+// The viewmodel's two directional lights, turned up to this for the model-alone views and the hands close-up.
+const LIGHT = Number(process.env.SPRIG_LIGHT ?? 9);
 // The model alone: yaw, pitch, distance, and the point of the gun looked at. Closer than the plan's 0.42, to fill the frame.
 const MODEL_VIEWS = [
-  ['07-left', [90, 0, 0.3, 0, -0.035, -0.02]], ['08-right', [-90, 0, 0.3, 0, -0.035, -0.02]],
-  ['09-top', [90, 89, 0.3, 0, 0, -0.02]], ['10-front-34', [150, 12, 0.32, 0, -0.03, -0.03]],
+  ['07-left', [90, 0, 0.26, 0, -0.035, -0.02]], ['08-right', [-90, 0, 0.26, 0, -0.035, -0.02]],
+  ['09-top', [90, 89, 0.26, 0, 0, -0.02]], ['10-front-34', [150, 12, 0.3, 0, -0.03, -0.03]],
 ];
 const REAR_VIEW = ['11-rear-sear', [20, 15, 0.2, 0, 0.03, 0.06]];
 
@@ -66,17 +67,20 @@ export default async function sprigShots(page, helpers) {
     await step(0.6);
   };
   /**
-   * The model alone on the turntable, dressed with `mods`: one page load a view, the camera given in the address. (Moving the
-   * camera on one page with `__vm.aim` left most of the gun undrawn at some angles in this harness.)
+   * The model alone on the turntable, dressed with `mods`, in the game's renderer with the viewmodel's lights turned up (a black
+   * gun in a dark hall). One page load a view, the camera given in the address: the sandbox's own studio and its `__vm.aim` left
+   * parts of the gun undrawn at some angles.
    */
   const inspect = async (mods, views) => {
     for (const [name, [yaw, pitch, dist, fx, fy, fz]] of views) {
-      // The sandbox's own studio, not the dark hall: a black gun needs the light to be judged.
-      await page.goto(`${origin}/?sandbox=viewmodels&view=inspect&weapon=sprig&mods=${mods.join(',')}&yaw=${yaw}&pitch=${pitch}&dist=${dist}&fx=${fx}&fy=${fy}&fz=${fz}`);
+      await page.goto(`${origin}/?sandbox=viewmodels&engine=1&view=inspect&weapon=sprig&mods=${mods.join(',')}&yaw=${yaw}&pitch=${pitch}&dist=${dist}&fx=${fx}&fy=${fy}&fz=${fz}`);
       await ready();
-      // Open the exposure up so its form and its three finishes can be judged.
-      await page.evaluate(level => { const render = window.__vm.rig.ctx.render; if (render.renderer) render.renderer.toneMappingExposure = level; }, EXPOSURE);
-      await helpers.sleep(350);
+      await page.evaluate(level => {
+        const render = window.__vm.rig.ctx.render;
+        render.renderer.setPixelRatio(2);
+        render.viewScene.traverse(o => { if (o.isDirectionalLight) o.intensity = level; });
+      }, LIGHT);
+      await helpers.sleep(450);
       await shot(name);
     }
   };
@@ -94,6 +98,8 @@ export default async function sprigShots(page, helpers) {
       stage.show('sprig', new Set(list));
       stage.update(0);
       stage.camera.setViewOffset(innerWidth, innerHeight, 0, 0, innerWidth, innerHeight);
+      stage.camera.zoom = 2.4;
+      stage.camera.updateProjectionMatrix();
       stage.turntable.rotation.set(x, y, 0);
       view.ctx.render.render();
     }, [mods, yaw, pitch]);
@@ -111,7 +117,7 @@ export default async function sprigShots(page, helpers) {
     await page.evaluate(() => window.__vm.rig.setAim(1));
     await step(0.6);
     await shot('8-shield');
-    const side = [90, 0, 0.3, 0, -0.035, -0.02];
+    const side = [90, 0, 0.27, 0, -0.035, -0.02];
     const sets = [
       ['1-can', ['sprigCan'], [90, 0, 0.46, 0, -0.035, -0.1]], ['2-comp', ['sprigComp'], [90, 0, 0.33, 0, -0.035, -0.04]], ['3-dot', ['sprigDot'], side],
       ['4-lam-light', ['sprigLam', 'sprigLight'], side], ['5-magwell', ['sprigMagwell'], side],
@@ -136,11 +142,11 @@ export default async function sprigShots(page, helpers) {
     await shot('04-reload-030');
     // The hands, close, from the left and above.
     await fresh();
-    await page.evaluate(() => {
+    await page.evaluate(level => {
       const view = window.__vm;
       if (!view.__update) view.__update = view.rig.update.bind(view.rig);
-      view.rig.update = (...args) => { view.__update(...args); view.cam(0.02, -0.05, -0.12, 0.128, -0.15, -0.4); };
-    });
+      view.rig.update = (...args) => { view.__update(...args); view.ctx.render.viewScene.traverse(o => { if (o.isDirectionalLight) o.intensity = level; }); view.cam(0.02, -0.05, -0.12, 0.128, -0.15, -0.4); };
+    }, LIGHT);
     await step(0.02);
     await shot('05-hands');
     await page.evaluate(() => { const view = window.__vm; view.rig.update = view.__update; });

@@ -95,10 +95,14 @@ export const SPRIG_VIEW = {
   interval: 0.05,
 } as const;
 
-/** The reload from empty, as fractions of it. Sounds: release 0.03, out 0.07, insert 0.40, seated 0.50, the slide 0.80. */
+/**
+ * The reload from empty, as fractions of it, timed to the owner's recordings (docs/proposals/sprig.md, section 2.6): the release
+ * click at 0.03, the magazine meets the well at 0.40 and seats at 0.50, the left hand closes on the rear grooves at 0.69, pulls
+ * from 0.74, has the slide on its stop at 0.764 and lets go, and the slide runs forward from 0.776 and slams home at 0.80.
+ */
 const EMPTY = {
   press: 0.03, drop0: 0.07, drop1: 0.22, bring0: 0.22, bring1: 0.4, seat: 0.5,
-  reach0: 0.56, grab: 0.71, pull0: 0.74, release: 0.8, home: 0.86,
+  reach0: 0.55, grab: 0.69, pull0: 0.74, stop: 0.764, release: 0.765, run0: 0.776, home: 0.8,
 } as const;
 /** The reload with a round in the chamber: the magazine swap alone. Sounds: release 0.035, out 0.08, insert 0.50, seated 0.63. */
 const SWAP = { press: 0.035, drop0: 0.08, drop1: 0.26, bring0: 0.27, bring1: 0.5, seat: 0.63 } as const;
@@ -224,8 +228,8 @@ function slide(m: Mesher): ModLook {
       [-0.0091, SIGHT_TOP, 0.0005], [-0.0105, TOP + 0.003, 0.0006],
     ], 0), 0.01, { bevel: 0.0005 }));
     m.glow('sights', () => {
-      m.mirror(() => m.at([0.0031, TOP + 0.0024, NOTCH_Z + 0.0001], null, () => m.box(0.0009, 0.0036, 0.0003, 0)));
-      m.at([0, TOP + 0.00065, NOTCH_Z + 0.0001], null, () => m.box(0.0071, 0.0009, 0.0003, 0));
+      m.mirror(() => m.at([0.003, TOP + 0.0025, NOTCH_Z + 0.0001], null, () => m.box(0.0006, 0.0034, 0.0003, 0)));
+      m.at([0, TOP + 0.0008, NOTCH_Z + 0.0001], null, () => m.box(0.0066, 0.0006, 0.0003, 0));
     });
 
     // The rear cover plate, a flat polymer plate over the lower two thirds of the rear face. The Auto Sear takes its place.
@@ -409,7 +413,11 @@ function frame(m: Mesher): void {
   });
   for (let i = 0; i < 5; i++) m.at([0, TOP - (47 + i * 2.7) * K, REAR - 117.9 * K], null, () => m.box(0.0142, 0.0011, 0.0012, 0.0003));
 
-  // The moulded ledge under the slide stop, and a thin lip where the thumb rests begin, both sides.
+  // The lower rim of the thumb rests, a thin raised line each side over the grip.
+  m.mirror(() => m.at([FW + 0.0002, 0, 0], null, () => m.side(poly([
+    mm(-53, 60.2, 0.6), mm(-34, 58.6, 30), mm(-11, 60.4, 0.6), mm(-11, 62.3, 0.6), mm(-34, 60.5, 30), mm(-53, 62.1, 0.6),
+  ], 0), 0.0022, { bevel: 0.0007, capBack: false })));
+  // The moulded ledge under the slide stop.
   m.at([-FW - 0.0002, 0, 0], null, () => m.side(poly([mm(-66, 31.4, 1), mm(-43.4, 30.6, 1.4), mm(-42.8, 34.6, 1.6), mm(-66, 35.2, 1)], 0), 0.0026, { bevel: 0.0009 }));
 
   // Pins through the frame: the trigger pin, the locking block pin over it, and the trigger housing pin in the grip.
@@ -463,13 +471,13 @@ function controls(m: Mesher): void {
   m.part('trigger', pivot, () => m.at([0, -pivot[1], -pivot[2]], null, () => {
     m.use(POLYMER);
     m.side(poly([
-      mm(-80.6, 38, 1), mm(-70, 38, 1), mm(-70.1, 47.3, 4), mm(-74.6, 60, 2), mm(-75.4, 62.3, 1), mm(-79.1, 62.6, 1.2),
-      mm(-79.6, 52.3, 12), mm(-81.6, 43.2, 5),
-    ], 0), 0.0094, { bevel: 0.0013, smooth: 50 });
+      mm(-80.6, 38, 1), mm(-70, 38, 1), mm(-70.1, 47.3, 5), mm(-73.6, 56, 9), mm(-76.3, 62.2, 1.2), mm(-80.4, 63.1, 1.4),
+      mm(-79.2, 55.5, 12), mm(-79.8, 48.5, 12), mm(-81.6, 43.2, 5),
+    ], 0, 4), 0.0094, { bevel: 0.0013, smooth: 50 });
     const blade = [0, TOP - 46 * K, REAR - 81.4 * K] as const;
     m.part('triggerBlade', blade, () => m.at([0, -blade[1], -blade[2]], null, () => {
       m.use(CONTROL);
-      m.side(poly([mm(-83, 46.2, 0.5), mm(-81, 53, 8), mm(-80.6, 61.8, 0.6), mm(-78.8, 61.8, 0), mm(-79.2, 53, 0), mm(-80.6, 46.2, 0)], 0), 0.0028, { bevel: 0.0005 });
+      m.side(poly([mm(-83, 46.2, 0.5), mm(-80.8, 53.5, 8), mm(-81.6, 62, 0.6), mm(-79.6, 62, 0), mm(-78.9, 53.5, 0), mm(-80.6, 46.2, 0)], 0), 0.0028, { bevel: 0.0005 });
     }));
   }));
 }
@@ -633,8 +641,8 @@ export function sprigSlide(a: Anim): number {
     // A round in the chamber: the slide stays shut. Empty: locked open until the left hand pulls it the last of the way and lets go.
     if (!(a.reloadFromEmpty || a.mag <= 0)) return 0;
     if (p < EMPTY.pull0) return v.lock;
-    if (p < EMPTY.release) return v.lock + (v.travel - v.lock) * inOut(seg(p, EMPTY.pull0, EMPTY.release));
-    return v.travel * (1 - inQuad(seg(p, EMPTY.release, EMPTY.home)));
+    if (p < EMPTY.stop) return v.lock + (v.travel - v.lock) * inOut(seg(p, EMPTY.pull0, EMPTY.stop));
+    return v.travel * (1 - inQuad(seg(p, EMPTY.run0, EMPTY.home)));
   }
   const fired = a.shots > 0;
   if (a.mag <= 0) {
@@ -715,21 +723,33 @@ function lowerMag(a: Anim, s: number, lean: number): void {
   mag.rotation.x += lean;
 }
 
+/**
+ * Where the gun is held for a reload. For the magazine: up and in toward the middle with the muzzle high, so the well shows.
+ * For the rack: on to the middle, in close, and the muzzle tipped down, so the eye looks on to the top of the slide and its
+ * front runs clear of the hand that has the rear of it. `swap` and `rack` are how much of each, 0 to 1. Shoves and pitch only:
+ * no roll, no yaw.
+ */
+function present(a: Anim, swap: number, rack: number): void {
+  a.gunR.x += swap * 0.3 - rack * 0.5;
+  a.gunP.x -= swap * 0.072 + rack * 0.112;
+  a.gunP.y += swap * 0.1 - rack * 0.004;
+  a.gunP.z += rack * 0.06;
+}
+
 function reloadEmpty(a: Anim, p: number): void {
   const P = a.parts;
   const h = a.left;
   h.fingerRate = 44;
   const e = EMPTY;
-  // Muzzle up and the gun in toward the middle, so the well and the open slide read. No roll, no yaw.
-  const present = hold(p, 0, 0.1, 0.88, 0.99);
+  const over = inOut(seg(p, 0.52, 0.66));
+  present(a, inOut(seg(p, 0, 0.1)) * (1 - over), over * (1 - inOut(seg(p, 0.86, 0.99))));
   const seat = p >= e.seat ? thud(seg(p, e.seat, e.seat + 0.11)) : 0;
-  // The hand's pull rocks the gun back; the slide slamming home nods it down.
-  const tug = inOut(seg(p, e.pull0, e.release)) * (1 - outCubic(seg(p, e.release, e.release + 0.03)));
-  const slam = p >= e.home - 0.004 ? thud(seg(p, e.home - 0.004, e.home + 0.1)) : 0;
-  a.gunR.x += present * 0.25 + seat * 0.05 + tug * 0.025 - slam * 0.03;
-  a.gunP.x -= present * 0.04;
-  a.gunP.y += present * 0.06 + seat * 0.012 - slam * 0.004;
-  a.gunP.z += present * 0.02 + tug * 0.009 - slam * 0.007;
+  // The hand takes up the slide and its pull rocks the whole gun back; let go, the slide slams home and the gun nods down.
+  const tug = inOut(seg(p, e.grab + 0.01, e.stop)) * (1 - outCubic(seg(p, e.release, e.home)));
+  const slam = p >= e.home ? thud(seg(p, e.home, e.home + 0.1)) : 0;
+  a.gunR.x += seat * 0.05 + tug * 0.03 - slam * 0.03;
+  a.gunP.y += seat * 0.012 - slam * 0.004;
+  a.gunP.z += tug * 0.014 - slam * 0.008;
 
   // The right thumb presses the release; the empty magazine drops clear and falls out of view.
   P.magRelease!.position.x += bump(p, e.press - 0.012, e.press + 0.05) * 0.0013;
@@ -746,22 +766,22 @@ function reloadEmpty(a: Anim, p: number): void {
 
   h.to('pouchL', inOut(seg(p, 0.02, 0.16)));
   h.to('magHold', inOut(seg(p, e.bring0 + 0.01, e.bring0 + 0.07)));
-  // Round the back of the gun and over the top of the slide, on to the rear grooves.
-  const reach = inOut(seg(p, e.reach0, e.grab));
-  h.to('slideRackHold', reach);
-  const arc = bump(p, e.reach0, e.grab);
+  // Round the back of the gun and over the top of the slide, on to the rear grooves: closed on them at `grab`.
+  h.to('slideRackHold', inOut(seg(p, e.reach0, e.grab - 0.01)));
+  const arc = bump(p, e.reach0, e.grab - 0.01);
   const back = inOut(seg(p, 0.87, 0.99));
   h.to('gripL', back);
   // Let go: the slide runs away forward from under the hand, which carries on back and up before it returns to the grip.
-  const freed = outCubic(seg(p, e.release, e.home));
+  const freed = outCubic(seg(p, e.release, e.home + 0.04));
   const gone = SPRIG_VIEW.travel - sprigSlide(a);
   const off = p >= e.release ? 1 - back : 0;
-  h.nudge.x -= arc * 0.05 + freed * 0.012 * off;
-  h.nudge.y += arc * 0.035 + (freed * 0.022 - gone * 0.25) * off;
-  h.nudge.z += arc * 0.045 + (freed * 0.02 + gone * 0.97) * off;
+  h.nudge.x -= arc * 0.06 + freed * 0.07 * off;
+  h.nudge.y += arc * 0.012 - (freed * 0.03 + gone * 0.45) * off;
+  h.nudge.z += arc * 0.03 + (freed * 0.05 + gone * 0.88) * off;
   h.shape(HANDS.cup, hold(p, 0.2, 0.28, e.seat + 0.03, e.seat + 0.09));
-  h.shape(HANDS.foregrip, hold(p, e.grab - 0.07, e.grab, e.release, e.release + 0.03) * 0.75);
-  h.shape(HANDS.open, hold(p, e.release, e.release + 0.03, 0.88, 0.95) * 0.6);
+  h.shape(HANDS.relaxed, hold(p, e.seat + 0.05, e.seat + 0.1, e.grab - 0.06, e.grab));
+  h.shape(HANDS.foregrip, hold(p, e.grab - 0.06, e.grab, e.release, e.release + 0.02) * 0.8);
+  h.shape(HANDS.relaxed, hold(p, e.release, e.release + 0.03, 0.88, 0.95));
 }
 
 function reloadSwap(a: Anim, p: number): void {
@@ -769,12 +789,10 @@ function reloadSwap(a: Anim, p: number): void {
   const h = a.left;
   h.fingerRate = 44;
   const s = SWAP;
-  const present = hold(p, 0, 0.12, 0.76, 0.95);
+  present(a, hold(p, 0, 0.12, 0.76, 0.95), 0);
   const seat = p >= s.seat ? thud(seg(p, s.seat, s.seat + 0.13)) : 0;
-  a.gunR.x += present * 0.25 + seat * 0.05;
-  a.gunP.x -= present * 0.04;
-  a.gunP.y += present * 0.06 + seat * 0.012;
-  a.gunP.z += present * 0.02;
+  a.gunR.x += seat * 0.05;
+  a.gunP.y += seat * 0.012;
   P.magRelease!.position.x += bump(p, s.press - 0.014, s.press + 0.05) * 0.0013;
   if (p < s.drop1) {
     const fall = inQuad(seg(p, s.drop0, s.drop1));
@@ -813,7 +831,7 @@ function clip(a: Anim): void {
   const un = inOut(Math.min(1, back / 0.01));
   P.barrel!.position.z += un * 0.004;
   P.barrel!.rotation.x += un * 0.035;
-  const locked = p >= 0 ? fromEmpty && p < EMPTY.pull0 + 0.02 : a.mag <= 0 && (!fired || t >= v.hang);
+  const locked = p >= 0 ? fromEmpty && p < EMPTY.pull0 + 0.01 : a.mag <= 0 && (!fired || t >= v.hang);
   if (locked) P.slideStop!.position.y += 0.0018;
   P.feedRound!.visible = a.mag > 0;
   P.magRound!.visible = a.mag > 0 || p >= 0;

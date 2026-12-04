@@ -230,14 +230,20 @@ describe('Sprig viewmodel', () => {
     expect(seated.y - at(0.3).parts.mag!.position.y).toBeGreaterThan(0.05);
     expect(seated.y - at(0.45).parts.mag!.position.y).toBeGreaterThan(0.005);
     for (const p of [0.5, 0.6, 0.9]) expect(at(p).parts.mag!.position.distanceTo(seated), String(p)).toBeLessThan(1e-9);
-    // The hand pulls it the last of the way (0.74 to 0.80), lets go, and it is home by 0.86 (the slide sound starts at 0.80).
-    expect(at(0.8).parts.slide!.position.z).toBeCloseTo(v.travel);
-    expect(at(0.83).parts.slide!.position.z).toBeLessThan(v.travel);
-    expect(at(0.83).parts.slide!.position.z).toBeGreaterThan(0.005);
-    expect(at(0.86).parts.slide!.position.z).toBeCloseTo(0);
-    expect(at(0.95).parts.slide!.position.z).toBe(0);
+    // The hand pulls it the last of the way from 0.74, has it on its stop at 0.764 and lets go; it runs forward from 0.776 and
+    // is home at 0.80, where the recording's slam lands.
+    expect(at(0.75).parts.slide!.position.z).toBeGreaterThan(v.lock);
+    expect(at(0.764).parts.slide!.position.z).toBeCloseTo(v.travel);
+    expect(at(0.776).parts.slide!.position.z).toBeCloseTo(v.travel);
+    expect(at(0.79).parts.slide!.position.z).toBeLessThan(v.travel);
+    expect(at(0.79).parts.slide!.position.z).toBeGreaterThan(0.005);
+    expect(at(0.8).parts.slide!.position.z).toBeCloseTo(0);
+    expect(at(0.9).parts.slide!.position.z).toBe(0);
+    // The slam nods the gun down; the pull before it had rocked it back.
+    expect(at(0.8).gunR.x).toBeLessThan(at(0.799).gunR.x - 0.02);
+    expect(at(0.76).gunP.z).toBeGreaterThan(at(0.69).gunP.z + 0.008);
     // The left hand is sent to the slide's rear grooves for it, and back to the grip at the end.
-    const reach = at(0.73).left;
+    const reach = at(0.7).left;
     expect(reach.names.slice(0, reach.steps)).toContain('slideRackHold');
     const home = at(0.995).left;
     expect(home.names[home.steps - 1]).toBe('gripL');
