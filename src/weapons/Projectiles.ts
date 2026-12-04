@@ -139,6 +139,8 @@ export interface Projectile {
   lastHit: number;
   /** Penetration it has left. `full` 0 on everything that stops where it lands. */
   budget: Budget;
+  /** True once this projectile has penetrated at least one wall/cover collider. */
+  throughWall: boolean;
   /** Damage it left the barrel with: what it deals now is this times what its budget keeps. */
   baseDamage: number;
   armorPiercing: boolean;
@@ -247,7 +249,7 @@ function createProjectile(): Projectile {
     vehicleSticky: false, popPending: false,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
-    budget: makeBudget(), baseDamage: 0, armorPiercing: false,
+    budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
     blastScale: undefined, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
     initialFuse: 0, thrownBack: false, airburstDist: 0, traveled: 0,
@@ -407,6 +409,7 @@ export class Projectiles {
     p.pinned = false;
     p.lastHit = -1;
     loadBudget(p.budget, kind === 'grenade' ? 0 : spec.penetrate, spec.bodyCost);
+    p.throughWall = false;
     p.baseDamage = spec.damage;
     p.armorPiercing = spec.armorPiercing ?? false;
     p.target = spec.target ?? null;
@@ -523,6 +526,7 @@ export class Projectiles {
     p.stuckBone = null;
     p.hold.clear();
     p.sticky = false;
+    p.throughWall = false;
     p.lanceMod = null;
     p.arcClock = 0;
     p.noCombo = false;
@@ -1027,6 +1031,7 @@ export class Projectiles {
     // Tandem precursor just stripped the target's plates/shield: preserve the shaped-charge direct multiplier on the main warhead.
     const chargeMult = forceCharge && o.charge ? o.charge.direct : 1;
     o.bossDamage = p.bossDamage !== undefined ? p.bossDamage * chargeMult : undefined;
+    o.throughWall = p.throughWall;
     return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
   }
 
@@ -1485,6 +1490,7 @@ export class Projectiles {
       return true;
     }
     if (!passWall(c.physics, p.budget, wall, dir, this.exit, this.exitNormal)) return false;
+    p.throughWall = true;
     c.fx.impact(wall.point, wall.normal, wall.surface, 1);
     c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.8, pitchJitter: 0.08 });
     if (!p.cosmetic) c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
