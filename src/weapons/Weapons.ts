@@ -3289,8 +3289,8 @@ export class Weapons implements WeaponSystem, Guard {
     const dir = this.w.subVectors(at, eye);
     const dist = dir.length();
     dir.divideScalar(dist);
-    // A painted mark is a line of sight: a wall in the way hides the target, its own hull does not.
-    const wall = c.physics.raycast(eye, dir, dist, CG.World);
+    // A painted mark is a line of sight: a wall in the way hides the target, its own hull and invisible containment do not.
+    const wall = c.physics.raycast(eye, dir, dist, CG.World | CG.Air);
     if (wall && wall.distance < dist - (target.paintRadius ?? 0.6)) return;
     const k = this.inView.length;
     const slot = this.candidatePool[k] ?? (this.candidatePool[k] = { target, angle });

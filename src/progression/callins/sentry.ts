@@ -8,13 +8,18 @@
  */
 import * as THREE from 'three';
 import { CG, type EmitterHandle } from '../../core/contracts';
-import type { EnemyInstance, ShotSpec } from '../../core/gameplay';
+import type { EnemyInstance, ShotSpec, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, lerp, rand, smoothstep, TAU, wrapAngle } from '../../core/math';
 import { CALLINS, SENTRY as S } from '../data';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
 import type { AntiAir, Missile } from './antiAir';
 import { GroundRing } from './ground';
 import { aboveFloor, rngOf, type Strike, type StrikeKit, type StrikeOrder } from './shared';
+
+/** Extended engagement envelope for airborne aircraft (helicopters & strike jets); drones stay at `S.range`. */
+const AIR_RANGE = Math.max(S.range, 130);
+/** Hull clearance margin for aircraft LOS checks so an aircraft's own static box collider never occludes itself. */
+const AIR_LOS_MARGIN = 9;
 
 const COLOR = CALLINS.sentry.color;
 const STEEL = '#4a535d';
@@ -164,6 +169,10 @@ export class Sentry implements Strike {
   private unmark: (() => void) | null = null;
   private target: EnemyInstance | null = null;
   private missile: Missile | null = null;
+  /** Locked airborne vehicle id (helicopter, jet, etc.) from `enemies.vehicles.listTargets`. */
+  private airTargetId: number | null = null;
+  private readonly airAim = new THREE.Vector3();
+  private readonly radar: VehicleRadarTarget[] = [];
   /** Seconds the missile has been in the sight. */
   private held = 0;
   private scanIn = 0;
@@ -272,16 +281,20 @@ export class Sentry implements Strike {
     this.pivot.copy(p).setY(p.y + RAISED + TRUNNION);
   }
 
-  /** Find, turn, fire. Missiles first: one on the player's aircraft is worth more than a drone. */
+  /** Find, turn, fire. Missiles first, then enemy aircraft (helicopters & jets) and drones. Never ground units. */
   private engage(dt: number): void {
     this.scanIn -= dt;
     if (this.missile && !this.missile.body.parent) this.missile = null;
     if (this.target && (!this.target.alive || this.target.center.distanceTo(this.pivot) > S.range)) this.target = null;
+    if (this.airTargetId !== null && !this.refreshAirTarget()) this.airTargetId = null;
     if (this.scanIn <= 0) {
       this.scanIn = S.scanEvery;
       this.scan();
     }
-    const aim = this.missile?.body.position ?? this.target?.center ?? null;
+    const aim = this.missile?.body.position
+      ?? (this.airTargetId !== null ? this.airAim : null)
+      ?? this.target?.center
+      ?? null;
     if (!aim) {
       // Nothing up: it sweeps the sky slowly, barrels high.
       this.yawNow += 0.35 * dt;
@@ -304,6 +317,24 @@ export class Sentry implements Strike {
     }
   }
 
+  /** Refreshes the live position of the currently tracked airborne vehicle so hitscan AA rounds stay dead-on. */
+  private refreshAirTarget(): boolean {
+    if (this.airTargetId === null) return false;
+    const vehicles = this.kit.ctx.enemies.vehicles;
+    if (!vehicles || typeof vehicles.listTargets !== 'function') return false;
+    this.radar.length = 0;
+    vehicles.listTargets(this.radar);
+    for (let i = 0; i < this.radar.length; i++) {
+      const t = this.radar[i]!;
+      if (t.id !== this.airTargetId || !t.airborne) continue;
+      const d = t.position.distanceTo(this.pivot);
+      if (d > AIR_RANGE || !this.clear(t.position, d, AIR_LOS_MARGIN)) return false;
+      this.airAim.copy(t.position);
+      return true;
+    }
+    return false;
+  }
+
   private scan(): void {
     const { enemies } = this.kit.ctx;
     const missiles = this.sky.missiles;
@@ -319,6 +350,33 @@ export class Sentry implements Strike {
     if (missile !== this.missile) this.held = 0;
     this.missile = missile;
     if (missile) return;
+
+    // Airborne enemy aircraft (attack helicopters, strike jets, transports, door gunners): never ground vehicles.
+    const vehicles = enemies.vehicles;
+    if (vehicles && typeof vehicles.listTargets === 'function') {
+      this.radar.length = 0;
+      vehicles.listTargets(this.radar);
+      let bestAirDist = AIR_RANGE;
+      let picked: VehicleRadarTarget | null = null;
+      for (let i = 0; i < this.radar.length; i++) {
+        const t = this.radar[i]!;
+        if (!t.airborne) continue;
+        const d = t.position.distanceTo(this.pivot);
+        const eff = t.id === this.airTargetId ? d * 0.8 : d;
+        if (d < AIR_RANGE && eff < bestAirDist && this.clear(t.position, d, AIR_LOS_MARGIN)) {
+          bestAirDist = eff;
+          picked = t;
+        }
+      }
+      if (picked) {
+        this.airTargetId = picked.id;
+        this.airAim.copy(picked.position);
+        this.target = null;
+        return;
+      }
+    }
+    this.airTargetId = null;
+
     // Drones only: whatever walks is the player's.
     if (this.target && this.target.alive) best = this.target.center.distanceTo(this.pivot) * 0.8;
     for (const e of enemies.alive) {
@@ -332,10 +390,12 @@ export class Sentry implements Strike {
     if (this.target && !this.clear(this.target.center, this.target.center.distanceTo(this.pivot))) this.target = null;
   }
 
-  /** Nothing solid between the sight and `p`. */
-  private clear(p: THREE.Vector3, d: number): boolean {
+  /** Nothing solid between the sight and `p` (passing invisible containment, ignoring the target's own hull within `margin`). */
+  private clear(p: THREE.Vector3, d: number, margin = 0): boolean {
     _dir.subVectors(p, this.pivot).divideScalar(d || 1);
-    return !this.kit.ctx.physics.raycast(this.pivot, _dir, d, CG.World);
+    const hit = this.kit.ctx.physics.raycast(this.pivot, _dir, d, CG.World | CG.Air);
+    if (!hit) return true;
+    return margin > 0 && hit.distance >= d - margin;
   }
 
   private fire(aim: THREE.Vector3): void {
@@ -349,6 +409,7 @@ export class Sentry implements Strike {
     _dir.normalize();
     fx.muzzleFlash(_muzzle, _dir, 'autocannon');
     audio.play('autocannon_fire', { position: _muzzle, pitch: rand(1.28, 1.4), volume: 0.5 });
+    this.shot.maxDistance = this.airTargetId !== null ? AIR_RANGE + 15 : S.range + 10;
     combat.fireRay(_muzzle, _dir, this.shot);
     this.rig.barrels[this.right ? 1 : 0].position.z = -0.2 + KICK;
     const m = this.missile;
@@ -374,6 +435,7 @@ export class Sentry implements Strike {
     this.next('down');
     this.target = null;
     this.missile = null;
+    this.airTargetId = null;
     this.kit.ctx.audio.play('tank_turret_stop', { position: this.feet, pitch: 1.2 });
   }
 

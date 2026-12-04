@@ -686,10 +686,14 @@ export class Projectiles {
     if (!p.aerialCluster && p.cluster && this.clusterFuze(p, dir, speed, dt)) return;
     const airburstRemain = p.airburstDist > 0 ? p.airburstDist - p.traveled : Infinity;
     const checkLen = Math.min(len, Math.max(0, airburstRemain));
+    const projWorldMask =
+      p.quiver.active || p.homing > 0 || p.source === 'gunship_rocket' || p.source === 'overtime_jet_rocket'
+        ? CG.World | CG.Air
+        : CG.World;
     const wall = checkLen > 0
       ? (typeof c.physics.raycastInto === 'function'
-        ? (c.physics.raycastInto(p.position, dir, checkLen, CG.World, this.wallHit) ? this.wallHit : null)
-        : c.physics.raycast(p.position, dir, checkLen, CG.World))
+        ? (c.physics.raycastInto(p.position, dir, checkLen, projWorldMask, this.wallHit) ? this.wallHit : null)
+        : c.physics.raycast(p.position, dir, checkLen, projWorldMask))
       : null;
     const limit = wall ? wall.distance : checkLen;
     if (p.ghost) {

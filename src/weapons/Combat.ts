@@ -687,8 +687,9 @@ export class Combat implements CombatSystem {
     let burstFirst = burst !== undefined;
     let throughWall = spec.throughWall === true;
 
+    const worldMask = spec.source === 'sentry' ? CG.World | CG.Air : CG.World;
     for (let segment = 0; segment < MAX_SEGMENTS; segment++) {
-      const wall = c.physics.raycast(st.origin, st.dir, left, CG.World);
+      const wall = c.physics.raycast(st.origin, st.dir, left, worldMask);
       const limit = wall ? wall.distance : left;
       // Bodies this round could still go through: the free ones, plus what its budget buys.
       let through = pierce;

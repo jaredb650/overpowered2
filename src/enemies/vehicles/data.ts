@@ -414,6 +414,8 @@ export const SOFT_SOURCE_SCALE: Readonly<Record<string, number>> = {
 };
 /** Bullets that pierce a chopper's thin skin (tail, rotor, cockpit): Packmule door gun, and a mounted .50 emplacement (~7.5 s steady fire on tail). */
 export const SKIN_BULLETS: Readonly<Record<string, number>> = { door_gun: 0.22, emplacement: 0.048, ally_emplacement: 0.048 };
+/** The AA sentry's twin 20 mm on armoured aircraft (chopper); never touches armoured ground vehicles (tanks). */
+export const SENTRY_ON_AIR = 0.5;
 /**
  * The Sabot's dart is the one bullet that goes through armour, anywhere on it, but only for a share of its 600: about 17 to
  * kill a tank on the hull and 11 to bring a helicopter down, 4 for a track. Weak points that do more are a later stage.
