@@ -907,7 +907,7 @@ export function kitImpactNormal(
 }
 
 /** Rounds that leave a crater on armour: the big pistol rounds, the slug guns and the dart. */
-const CRATER = new Set(['ultramag', 'judge', 'sabot', 'awl', 'stakegun', 'gaff', 'piledriver', 'lance']);
+const CRATER = new Set(['ultramag', 'judge', 'sabot', 'awl', 'furrow', 'stakegun', 'gaff', 'piledriver', 'lance']);
 /** Soft pistol and SMG rounds: the lead flattens and splashes. */
 const LEAD = new Set(['smg', 'rivet', 'autoraffica', 'metalstorm', 'tacker']);
 /** A big round pushing this hard is the Hyper Mag's rebarrel (force 560 to the plain Ultra Mag's 120); force is on the co-op wire. */

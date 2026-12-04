@@ -296,7 +296,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The Furrow's (docs/proposals/furrow-rifle.md section 3). None before the rifle (wave 3).
   furrowBayonet: {
     price: 600, wave: 3,
-    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap [F] to stab. Hold [F] and let go to deliver it at a run.',
+    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap the melee key to stab. Hold it and let go to deliver the visit at a run.',
   },
   furrowScope: {
     price: 650, wave: 4,

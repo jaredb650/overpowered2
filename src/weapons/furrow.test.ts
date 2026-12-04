@@ -140,7 +140,7 @@ describe('the Furrow mods', () => {
 
   it('sell with the catalogue lines of section 3, at their prices and waves', () => {
     const want: Record<string, [number, number, string]> = {
-      furrowBayonet: [600, 3, 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap [F] to stab. Hold [F] and let go to deliver it at a run.'],
+      furrowBayonet: [600, 3, 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap the melee key to stab. Hold it and let go to deliver the visit at a run.'],
       furrowScope: [650, 4, 'A long tube, two lenses and a post. Three-power. Mounted to one side so the rifle still loads from the top, as its designers, now deceased, intended.'],
       furrowSawn: [700, 5, 'The same rifle with most of it removed by hand. Quicker out, quicker up, louder about it, and shorter of breath past eighteen metres. The offcuts have been reclassified as kindling.'],
       furrowLong: [950, 6, 'More barrel than the stock was built for. The round leaves faster and keeps its appointments further down the queue.'],

@@ -290,7 +290,7 @@ const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', 
 const HEAD_BURST_DAMAGE = 40;
 /** Rounds that always trigger a head burst (partial or full), regardless of falloff or AP scaling. */
 const HEAD_BURSTERS: ReadonlySet<string> = new Set([
-  'autocannon', 'sabot', 'awl', 'ultramag', 'stakegun', 'piledriver', 'lance', 'gaff', 'gimlet', 'flail', 'stomp',
+  'autocannon', 'sabot', 'awl', 'furrow', 'ultramag', 'stakegun', 'piledriver', 'lance', 'gaff', 'gimlet', 'flail', 'stomp',
 ]);
 const JUDGE_BURST_RANGE = 8;
 

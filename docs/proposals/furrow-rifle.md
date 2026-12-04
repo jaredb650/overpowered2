@@ -128,7 +128,8 @@ Same-slot mods exclude each other. Every lock is 18 or under, so in Endless Huma
 Catalogue lines (`MOD_CATALOGUE`), in the house voice:
 
 - Bayonet: *"Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap
-  [F] to stab. Hold [F] and let go to deliver it at a run."* (the key from `input.labelFor('melee')`, as other lines do)
+  the melee key to stab. Hold it and let go to deliver the visit at a run."* (shop lines are fixed text, so it names the key's
+  job, not a letter that a rebind would make wrong)
 - Trench scope: *"A long tube, two lenses and a post. Three-power. Mounted to one side so the rifle still loads from the top,
   as its designers, now deceased, intended."*
 - Cut-down: *"The same rifle with most of it removed by hand. Quicker out, quicker up, louder about it, and shorter of breath
