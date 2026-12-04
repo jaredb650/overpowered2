@@ -545,25 +545,29 @@ export class Conversations {
     const now = this.w.now;
     const funny = FUNNY.has(id);
     // The gap between funny ones is for the light ones; a death by his own grenade is said whenever it happens.
-    if (funny && ((WEIGHT[id] <= 1 && now < this.nextFunnyAt) || !this.budget(now, 3))) return null;
-    if (!funny && !this.budget(now, 2)) return null;
+    if (funny && WEIGHT[id] <= 1 && now < this.nextFunnyAt) return this.refused(id, 'funnyGap');
+    if (!this.budget(now, funny ? 3 : 2)) return this.refused(id, 'budget');
     const squad = a.squad;
     let slot: Convo | null = null;
     for (const c of this.pool) {
       // Its last line said and over: free, whether or not a frame has stepped it since.
-      if (c.live && c.at >= c.count && now >= c.nextAt) c.clear();
+      if (c.live && c.at >= c.count && now >= c.nextAt) {
+        this.comms.trace?.(c.said > 0 ? 'finish' : 'drop', c.id, c.said > 0 ? '' : 'nothingSaid', c.serial);
+        c.clear();
+      }
       if (!c.live || c.squad !== squad) continue;
       // One per squad: a weightier one pushes a lighter one off, and a rescue's next stage takes over from the one before it
       // (one advancing conversation for the pair); anything else waits its turn by not happening.
       if (WEIGHT[id] > WEIGHT[c.id] || follows(id, a, b, c)) {
+        this.comms.trace?.('drop', c.id, `pushedOff:${id}`, c.serial);
         c.clear();
         slot = c;
         break;
       }
-      return null;
+      return this.refused(id, `squadBusy:${c.id}`);
     }
     slot ??= this.pool.find(c => !c.live) ?? null;
-    if (!slot) return null;
+    if (!slot) return this.refused(id, 'poolFull');
     slot.clear();
     slot.live = true;
     slot.serial = ++this.serial;
@@ -581,7 +585,21 @@ export class Conversations {
     if (this.opened.length > 200) this.opened.splice(0, 100);
     this.opened.push({ id, at: now, light: funny && WEIGHT[id] <= 1 });
     this.stats.opened++;
+    this.comms.trace?.('open', id, '', slot.serial);
     return slot;
+  }
+
+  /** Not opened, and why (a probe's readout). */
+  private refused(id: ConvoId, why: string): null {
+    this.comms.trace?.('refused', id, why, 0);
+    return null;
+  }
+
+  /** A conversation ends unsaid or part said, and why (a probe's readout). */
+  private dropped(c: Convo, why: string): void {
+    this.stats.dropped++;
+    this.comms.trace?.('drop', c.id, why, c.serial);
+    c.clear();
   }
 
   /** Room for `need` more conversation lines in the last minute. */
@@ -622,14 +640,14 @@ export class Conversations {
     for (let guard = 0; guard < MAX_STEPS; guard++) {
       if (c.at >= c.count) {
         if (c.said > 0) this.stats.finished++;
+        this.comms.trace?.(c.said > 0 ? 'finish' : 'drop', c.id, c.said > 0 ? '' : 'nothingSaid', c.serial);
         c.clear();
         return;
       }
       const step = c.steps[c.at]!;
       // No longer worth saying (contact, an alarm, another wave, he left the room): it ends here.
       if (c.apt && !c.apt(c)) {
-        this.stats.dropped++;
-        c.clear();
+        this.dropped(c, 'notApt');
         return;
       }
       // Waiting for its moment ("...Amend that." once the howitzer has gone off): never longer than its own limit.
@@ -640,6 +658,7 @@ export class Conversations {
           return;
         }
         c.holdFrom = -1;
+        this.comms.trace?.('skip', c.id, 'waitForTimeout', c.serial);
         c.at++;
         continue;
       }
@@ -654,12 +673,13 @@ export class Conversations {
       if (!this.can(by, kind, c.quiet) || (channel === 'shout' && !this.inEarshot(c, by))) {
         const other = step.recast ? this.recast(c, by, kind) : null;
         if (!other) {
+          const why = !by ? 'speakerGone' : !this.can(by, kind, c.quiet) ? `cannotSay:${kind}` : `outOfEarshot:${kind}`;
           // The man it hangs on is gone or cannot speak: a conversation about him ends; a side line is just left out.
           if (step.by === 'a' && !step.recast && !step.who) {
-            this.stats.dropped++;
-            c.clear();
+            this.dropped(c, why);
             return;
           }
+          this.comms.trace?.('skip', c.id, why, c.serial);
           c.at++;
           continue;
         }
@@ -675,13 +695,13 @@ export class Conversations {
           c.nextAt = now + 0.5;
           return;
         }
-        this.stats.dropped++;
-        c.clear();
+        this.dropped(c, 'budget');
         return;
       }
       // "Where is he?": the answer is about the player the seer saw, read as the asker sees him (`aim`). Gone: left out.
       const aim = c.aimed && step.viewA;
       if (aim && !this.aim(c)) {
+        this.comms.trace?.('skip', c.id, 'targetGone', c.serial);
         c.at++;
         continue;
       }
@@ -698,6 +718,7 @@ export class Conversations {
         }
         const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
         this.speaking = true;
+        this.comms.trace?.('say', c.id, kind, c.serial);
         until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, !step.turn);
       } finally {
         this.speaking = false;
@@ -711,11 +732,12 @@ export class Conversations {
           return;
         }
         c.waitFrom = -1;
+        const why = `${this.comms.refusal || 'refused'}:${kind}`;
         if (step.essential && !c.resume) {
-          this.stats.dropped++;
-          c.clear();
+          this.dropped(c, why);
           return;
         }
+        this.comms.trace?.('skip', c.id, why, c.serial);
         if (c.resume) c.resume = false;
         else c.at++;
         continue;
@@ -737,6 +759,7 @@ export class Conversations {
       c.onLine?.(c);
       return;
     }
+    this.comms.trace?.('drop', c.id, 'guard', c.serial);
     c.clear();
   }
 
@@ -804,11 +827,13 @@ export class Conversations {
       if (!c.live || c.squad !== s.squad || URGENT_CONVO.has(c.id)) continue;
       if (c.id === 'smallTalk') {
         this.stats.cut++;
+        this.comms.trace?.('cut', c.id, line.kind, c.serial);
         c.clear();
         continue;
       }
       if (!critical) continue;
       this.stats.cut++;
+      this.comms.trace?.('cut', c.id, line.kind, c.serial);
       if (c.funny && c.at > 0 && c.at < c.count && !c.resume && Math.random() < RESUME) {
         c.resume = true;
         c.nextAt = this.w.now + airtime(line.text) + 1.2;

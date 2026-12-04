@@ -237,6 +237,13 @@ export class Comms {
   private gapLight = false;
   /** When each man (by uid) last said a kind with a `PER_MAN_GAP`. */
   private readonly manAt = new Map<number, number>();
+  /** Why the last `say` said nothing (a probe's readout, tools/scripts/chatter-talk.mjs): a word, never a new string. */
+  refusal = '';
+  /**
+   * A probe's ear (tools/scripts/chatter-talk.mjs): conversations opened, refused, finished, dropped, steps left out, and the
+   * fixed answers queued, said or dropped, each with why. Null in play: nothing is built for it.
+   */
+  trace: ((what: string, id: string, why: string, serial: number) => void) | null = null;
 
   constructor(private readonly w: AiWorld) {
     this.talk = new Conversations(this, w);
@@ -357,13 +364,21 @@ export class Comms {
     while (this.pending.length > 0 && this.pending[0]!.at <= now) {
       const p = this.pending.shift()!;
       const roster = this.w.enemies.outpost?.soldiers;
-      if (now - p.wanted > STALE || !p.s.e.alive || p.s.e.uid !== p.uid || (roster && !roster.includes(p.s))) continue;
-      this.say(p.kind, p.s, p.dead, p.with, p.wanted, p.reply);
+      if (now - p.wanted > STALE || !p.s.e.alive || p.s.e.uid !== p.uid || (roster && !roster.includes(p.s))) {
+        this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, now - p.wanted > STALE ? 'stale' : 'gone', 0);
+        continue;
+      }
+      this.trace?.(p.reply ? 'answer' : 'waited', p.kind, '', 0);
+      const said = this.say(p.kind, p.s, p.dead, p.with, p.wanted, p.reply);
+      if (said < 0) this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, this.refusal, 0);
     }
   }
 
   private queue(kind: CommsKind, s: Soldier, dead: DeadSnap | null, extra: SayWith | null, at: number, wanted = this.w.now, reply = false): void {
-    if (this.pending.some(p => p.s === s && p.kind === kind) || this.pending.length >= 12) return;
+    if (this.pending.some(p => p.s === s && p.kind === kind) || this.pending.length >= 12) {
+      this.trace?.(reply ? 'answerDrop' : 'waitDrop', kind, this.pending.length >= 12 ? 'queueFull' : 'queued', 0);
+      return;
+    }
     // The facts and blanks as they are now: a caller may reuse its object for the next line (Witness.flags) before this one's turn.
     const copy = extra ? { ...extra, flags: extra.flags ? { ...extra.flags } : undefined, slots: extra.slots ? { ...extra.slots } : undefined } : null;
     this.pending.push({ kind, s, uid: s.e.uid, dead, with: copy, at, wanted, reply });
@@ -376,29 +391,30 @@ export class Comms {
   say(kind: CommsKind, s: Soldier | null, dead: Soldier | DeadSnap | null = null, extra: SayWith | null = null, wanted: number | null = null, reply = false): number {
     const { w, line, facts } = this;
     const now = w.now;
-    if (this.deaf) return -1;
-    if (s && !s.e.alive) return -1;
+    this.refusal = '';
+    if (this.deaf) return this.refuse('deaf');
+    if (s && !s.e.alive) return this.refuse('dead');
     // A burnt man's words are his alone, said between his screams (`burnLine`), never in his squad's turn.
     if (BURN_LINES_HOOK.has(kind)) {
       if (s) this.burnLine(kind as BurnConcept, s.e);
-      return -1;
+      return this.refuse('burnt');
     }
     // Physical AI reactions (dodging frags/flashes/backblast, medics responding to downed/scream, squad holding on gunDown)
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
     // A hole in the lung or the throat takes the voice with it, and a man in an ambush is not going to give it away.
-    if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return -1;
+    if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return this.refuse('mute');
     // What his body lets him say (chatter/condition.ts). Mute and burnt are the two rules above and below, kept as they were:
     // a burnt man says none of his normal lines, only his own words through `burnLine`.
     const cond: SpeakerCondition = s ? conditionOf(s, now) : 'fine';
     const burnt = cond === 'burnt';
-    if (burnt && !BURN_LINES_HOOK.has(kind)) return -1;
-    if (s && !conceptOpen(kind, cond)) return -1;
-    if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return -1;
+    if (burnt && !BURN_LINES_HOOK.has(kind)) return this.refuse('burnt');
+    if (s && !conceptOpen(kind, cond)) return this.refuse('condition');
+    if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return this.refuse('radioSilence');
     const force = extra?.force === true;
-    if (now < (this.kindAt.get(kind) ?? 0) && !force) return -1;
+    if (now < (this.kindAt.get(kind) ?? 0) && !force) return this.refuse('kindGap');
     const manGap = PER_MAN_GAP[kind];
-    if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return -1;
+    if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return this.refuse('manGap');
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -435,7 +451,7 @@ export class Comms {
     const key = s?.squad ?? null;
     const talk = this.talks.get(key);
     const priority = priorityOf(kind, facts);
-    if (RADIO_KINDS.has(kind) && now < this.nextRadioAt && !reply && !RADIO_FOLLOWUP.has(kind)) return -1;
+    if (RADIO_KINDS.has(kind) && now < this.nextRadioAt && !reply && !RADIO_FOLLOWUP.has(kind)) return this.refuse('radioNet');
     let cut = false;
     if (talk && now < talk.until) {
       // His own pain cuts his own line; anything else of his waits until he has finished. Another man cuts in only with a higher call.
@@ -445,17 +461,17 @@ export class Comms {
       } else {
         if (talk.light && RANK[priority] >= RANK.tactical && talk.s !== s) this.stats.funnyBeatTactical++;
         if (s && !extra?.noQueue) this.queue(kind, s, deadSnap, extra, talk.until + 0.15, wanted ?? now, reply);
-        return -1;
+        return this.refuse('squadTurn');
       }
     }
     if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply && !force) {
       if (this.gapLight && RANK[priority] >= RANK.tactical) this.stats.funnyBeatTactical++;
-      return -1;
+      return this.refuse('lineGap');
     }
     this.kindAt.set(kind, now + (KIND_GAP[kind] ?? DEFAULT_KIND_GAP));
     // Every row on its cooldown is silence, which keeps the kind's gap like a line would.
     const row = this.memory.pick(kind, facts, now, Math.random, force);
-    if (row < 0) return -1;
+    if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
     const nameId = s ? (rule.radio && s.desig >= 0 ? s.desig : s.name) : -1;
     const deadId = canNameDead ? (voiced && deadSnap!.nick >= 0 ? deadSnap!.nick : callName(deadSnap!, rule.radio, buddies)) : -1;
@@ -468,7 +484,7 @@ export class Comms {
     const text = lineText(row, this.slots);
     if (!PAIN.has(kind) && kind !== 'ack' && !force) {
       const dedupeGap = rule.radio ? (kind === 'copy' ? SAME_COPY_TEXT_GAP : SAME_RADIO_TEXT_GAP) : SAME_SHOUT_TEXT_GAP;
-      if (this.textDuplicate(text, dedupeGap, now)) return -1;
+      if (this.textDuplicate(text, dedupeGap, now)) return this.refuse('sameText');
     }
     this.nextLineAt = now + LINE_GAP;
     this.gapLight = extra?.light === true;
@@ -514,10 +530,17 @@ export class Comms {
     const answer = CHAIN[kind];
     const by = s && answer && !taken ? this.answerer(s, answer) : null;
     if (by) this.queue(answer!, by, null, null, until + 0.1, until + 0.1, true);
+    else if (s && answer && !taken) this.trace?.('answerDrop', answer, 'nobody', 0);
     const net = NET_CHAIN[kind];
     const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad) : null;
     if (op && this.canSay(net!, op)) this.queue(net!, op, null, { slots: { squad: s!.squad.name, to: op.squad.name } }, until + 0.3, until + 0.3, true);
     return until;
+  }
+
+  /** Nothing said, and why (`refusal`, for a probe). */
+  private refuse(why: string): number {
+    this.refusal = why;
+    return -1;
   }
 
   /**
