@@ -58,6 +58,7 @@ interface Sled {
   run: RailRun;
   speed: number;
   t0: number;
+  /** The issued target stays owned by this sled even if it is knocked off the deck alive. */
   rider: Owned | null;
 }
 
@@ -163,7 +164,6 @@ export class RangeControl {
     for (const s of this.sleds) {
       s.group.position.set(s.run.x, 0, railZ(s.run, s.speed, now - s.t0));
       if (s.rider && !this.standing(s.rider)) s.rider = null;
-      else if (s.rider && !s.rider.e.pinned) s.rider = null;
     }
     this.forts.update(dt);
     this.screens?.update(now);
@@ -225,7 +225,7 @@ export class RangeControl {
     this.prune(this.dummies);
     this.prune(this.squad);
     let riders = 0;
-    for (const s of this.sleds) if (s.rider && this.standing(s.rider)) riders++;
+    for (const s of this.sleds) if (s.rider?.e.pinned && this.standing(s.rider)) riders++;
     let guns = 0;
     for (const g of this.guns) if (g) guns++;
     return { dummies: this.dummies.length, riders, sleds: this.sleds.length, squad: this.squad.length, guns, forts: this.forts.count };
@@ -402,10 +402,10 @@ export class RangeControl {
 
   /** Where each carriage is and whom it carries (proofs). */
   sledState(): { rail: number; z: number; z0: number; z1: number; speed: number; rider: boolean }[] {
-    return this.sleds.map(s => ({ rail: s.run.rail, z: s.group.position.z, z0: s.run.z0, z1: s.run.z1, speed: s.speed, rider: !!s.rider && this.standing(s.rider) }));
+    return this.sleds.map(s => ({ rail: s.run.rail, z: s.group.position.z, z0: s.run.z0, z1: s.run.z1, speed: s.speed, rider: !!s.rider?.e.pinned && this.standing(s.rider) }));
   }
 
-  /** The enemies this terminal placed and still standing (proofs). */
+  /** The enemies this terminal placed and still alive, including targets knocked off a sled (proofs). */
   placed(): Enemy[] {
     const out: Enemy[] = [];
     for (const d of this.dummies) if (this.standing(d)) out.push(d.e);

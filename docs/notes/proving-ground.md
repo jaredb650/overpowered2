@@ -111,7 +111,7 @@ registerTerminalPage<SandboxActions>({
 
 `api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
 `note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
-`PENDING_LINE` over its Teleport page: today Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10).
+`PENDING_LINE` over its Teleport page: today Wave Control (#3), Bombing Range (#9) and Parkour (#10).
 
 **Pages built.**
 
@@ -150,6 +150,38 @@ registerTerminalPage<SandboxActions>({
 keys go; a teleport keeps the keys until the move, clears on pause and quit, never moves a seated player; fade writes), `sandbox.test.ts`
 (god mode keeps Berserk, the Opposition cap and spots, a cooked grenade put back), `contracts/shop/shop.test.ts` ("the free shop"),
 `contracts/contracts.test.ts` (The Sandbox plays on its own map only).
+
+### Shooting Range terminal (kiosk #5)
+
+- **Readout.** The Range House wall and the monitors in booths 1, 3 and 5 show the last hit's damage, hit zone, armour result,
+  weapon and distance from the player's eye to the impact point. They also show 1 s and 5 s DPS and the last kill's time from
+  first hit and shots to kill. Sources without a shot count show hits to kill. Reset the readout on its own tab.
+- **Targets.** Place unarmoured, armoured or heavy dummies in any of the six lanes at the marked 10–400 m distances, up to 24
+  at once. Moving targets ride carriages on the 75 m and 250 m rails at 2.5 or 6 m/s and reverse inside the selected lane.
+  Each rail holds up to three carriages.
+- **Squads.** Place four to eight troopers, gunners, rocketeers or brutes at a marked distance in line, wedge or column.
+  They can stand still, pace across the lane or fight. The range holds up to 16 squad soldiers.
+- **Emplacements.** Mount a machine gun, mortar, AA gun or grenade launcher on the hex pads in lanes 2, 4 and 6. Press E to man
+  or leave a gun. The red pads at 150 m and 300 m each take a mortar pit or flak tower with a Live / Holding fire switch.
+  The mortar reaches the booths from either pad. The flak tower engages airborne targets.
+- **Clear range.** Withdraws the terminal's targets, including living targets knocked off their carriages, plus squads, carriages,
+  guns, forts and fortification rounds in flight. It also sweeps bodies, limbs, blood and debris across the site. The range clears
+  its placed enemies without scoring kills.
+
+The 22 tests in `src/proving/range/` cover lane and pad positions, formations, rail motion, placement caps, hit labels, rolling DPS,
+time and shots to kill, and cleanup of living targets knocked off a carriage.
+
+In Proof A, the SMG's first hit on a 100 m dummy dealt 7.5 limb damage. The readout showed 101.2 m for a measured 101.208 m
+eye-to-impact distance. The kill took 7 shots and 1.92 s from the first hit. The booth monitor and wall were checked from lanes 1
+and 3. The run logged zero browser errors.
+
+Proof C measured 239 frames each from booth 3 at 1440×900 and DPR 2, with the same view before and after placing 24 dummies,
+6 rail targets, an 8-man squad at 300 m, 3 guns and 2 forts. Mean frame time stayed at 16.67 ms, P95 went from 16.7 to
+16.8 ms, and mean CPU time went from 4.06 to 5.22 ms. Draw calls went from 128 to 221 and triangles from 105,009 to 273,933.
+All six sleds matched their 2.5 or 6 m/s setting, and all riders stayed aligned over 658 samples per sled. The squad with AI off
+stayed in formation for 32.9 s. The lane 2 gun registered hits on the readout. The mortar pit and flak tower fired twice each
+while live and zero times while holding fire. Clear range removed all 36 surviving targets and soldiers, including the rider
+knocked off its sled, and left zero sleds, guns or forts. The run logged zero browser errors.
 
 ---
 
