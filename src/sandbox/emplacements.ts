@@ -883,6 +883,10 @@ export default async function run(params: URLSearchParams): Promise<void> {
     if (!paused) {
       step(dt);
       renderer.render(scene, camera);
+      // Headless Chromium on Linux (ANGLE over EGL) can hand a screenshot a frame the GPU has not finished: the farthest
+      // draws (floor, then tripod and gun) go missing on random frames. Waiting for the GPU here keeps every capture whole;
+      // the game itself presents through the compositor and never showed it.
+      renderer.getContext().finish();
     }
     requestAnimationFrame(frame);
   }
