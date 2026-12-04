@@ -888,6 +888,9 @@ export default async function run(params: URLSearchParams): Promise<void> {
     step(0.016);
     renderer.render(scene, camera);
     renderer.getContext().finish();
+    // Draw the same frame again: a still taken straight after one frame has, rarely, missed its last draws (an arm).
+    renderer.render(scene, camera);
+    renderer.getContext().finish();
   }
 
   function measurePerf(): {
