@@ -136,8 +136,8 @@ describe('Sprig viewmodel', () => {
     // Overall, muzzle to the heel of the grip: 202 mm. Sights to the magazine's floor: 139 mm.
     within(box.max.z - box.min.z, 0.238);
     within(box.max.y - box.min.y, 0.164);
-    // The widest thing on it is the slide stop's side of the frame: 32 mm overall.
-    within(box.max.x - box.min.x, 0.038, 0.06);
+    // 32 mm overall, across the grip's panels.
+    within(box.max.x - box.min.x, 0.038);
     const slide = partBox('slide');
     within(slide.max.z - slide.min.z, 0.219);
     within(slide.max.x - slide.min.x, 0.03);

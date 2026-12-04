@@ -40,7 +40,7 @@ const RAIL = 0.02;
 /** Half widths: the slide, the frame over the trigger, the grip. */
 const HW = 0.015;
 const FW = 0.0158;
-const GW = 0.0177;
+const GW = 0.018;
 const BORE = 0.0318;
 const MUZZLE = FRONT - 0.0035;
 /** The chamfer along the slide's top edges, and how deep the grooves and the flank plates stand off the slide's core. */
@@ -603,8 +603,8 @@ function buildSprig(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mod
   model.socket('laser', LAM_EMIT, [0, 0, 0], 'lam');
   model.socket('eject', [HW + 0.005, TOP - 0.005, (PORT_F + PORT_R) / 2]);
   // High on the back strap under the beavertail, the side axis down the grip's rake.
-  model.hand('gripR', [0.0188, -0.064, 0.064], [0, -0.927, 0.375], [-0.3, -0.25, -0.92]);
-  model.pistolSupport('gripL', [-0.0292, -0.067, 0.061]);
+  model.hand('gripR', [0.0191, -0.064, 0.064], [0, -0.927, 0.375], [-0.3, -0.25, -0.92]);
+  model.pistolSupport('gripL', [-0.0295, -0.058, 0.058]);
   model.hand('magHold', [-0.014, -0.05, 0.02], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
   // Over the top of the slide at the rear grooves: palm down on the roof, fingers down the far flank, thumb on the near one.
   model.grasp('slideRackHold', [-0.003, TOP + 0.002, 0.057], [-0.17, -0.985, 0], [0.985, -0.17, 0], 'slide');
