@@ -32,6 +32,8 @@
 .cmd-name { font: 1.7rem/1 var(--display); color: var(--accent); text-transform: uppercase; letter-spacing: 0.02em; }
 .cmd-tag { font-size: 0.82rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
 .cmd-text { margin: 0; flex: 1 1 auto; font-size: 1.28rem; font-weight: 500; line-height: 1.34; color: var(--ink); white-space: pre-line; user-select: none; }
+.cmd-stamp { display: none; margin-top: 0.4rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent, var(--dim)); opacity: 0.85; user-select: none; }
+.cmd-stamp:not(:empty) { display: block; }
 .cmd-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; font-size: 0.82rem; color: var(--dim); }
 .cmd-pips { display: flex; gap: 0.3rem; }
 .cmd-pip { width: 1.3rem; height: 0.26rem; background: var(--dim); }

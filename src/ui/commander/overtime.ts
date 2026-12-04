@@ -6,8 +6,8 @@
  * accepted, death is the only way out. No DOM here, so the rules can be tested; the form is ui/screens/overtime.ts and the box
  * is ./index.ts.
  *
- * The words are the approved script's (docs/proposals/overtime-script.md, sections 1 and 6). They live in this one table until
- * the lines piece moves them into the lines table and the recordings; nothing else holds a copy. In the lines Whitcombe is
+ * The words are the approved script's (docs/proposals/overtime-script.md, sections 1 and 6). The spoken ones are in the lines
+ * table, `enemies/commander/overtimeLines.ts`, with their recordings; the form's printed words are here. In the lines Whitcombe is
  * "Theatre" or "the General"; his name is only on the name plate (`THEATRE`), so a rename is one word here.
  */
 import type { ContractId } from '../../contracts/data';
@@ -16,24 +16,21 @@ import { DOUBLE_TIME_ROUND, isOvertimeRound as otRound } from '../../progression
 import type { Ctx } from '../../core/contracts';
 import type { WavePhase } from '../../core/gameplay';
 import type { BoxSpeaker, Page, Spoken } from './pick';
+import { HANDOVER_LINES, OBJECTION_LINES, otLine, type OtLine } from '../../enemies/commander/overtimeLines';
 
 /** The box's name plate for Theatre Command. */
 export const THEATRE = { name: 'Gen. Whitcombe', tag: 'Theatre Command' } as const;
 
-/** Every word of the handover, the form and the three endings. Lines a player hears are under 110 characters. */
+/**
+ * Every word of the handover, the form and the three endings. The spoken lines live in the lines table
+ * (`enemies/commander/overtimeLines.ts`) with their recordings; the form's printed text lives here.
+ */
+const said = (id: string): string => otLine(id).text;
 export const OVERTIME_TEXT = {
   /** Section 1, step 2: Theatre Command, after the Commander's last words and the Council's two closing lines. */
-  handover: [
-    'This is Theatre Command. The Outpost\'s commander is dead. From now on, you deal with me.',
-    'I\'ve read his reports. Ten rounds of traps and gadgets. He was fighting you like a pest.',
-    'He asked me for helicopters eleven times. I refused, because he would have wasted them.',
-    'As of now, every unit in this theatre is assigned to you. They are already moving.',
-  ],
+  handover: HANDOVER_LINES.map(l => l.text),
   /** Section 1, step 4: the Council, unbothered. */
-  objection: [
-    'An objection to the fulfilment has been lodged by the human military. In force.',
-    'Objections are heard in the order received. Overtime is available.',
-  ],
+  objection: OBJECTION_LINES.map(l => l.text),
   /** Section 1, step 5. */
   form: {
     title: 'Notice of Extension',
@@ -48,52 +45,41 @@ export const OVERTIME_TEXT = {
     foot: 'Hours past fulfilment are paid at the Council\'s discretion. The Council has no discretion.',
   },
   /** Section 1, step 6: what follows each answer. */
-  accepted: {
-    council: 'Overtime accepted. Please do not leave the site. The site will be coming to you.',
-    theatre: 'Sixty seconds. Use them. I will.',
-  },
-  clockedOut: {
-    council: 'Timesheet accepted. The win is yours to keep. The site is not.',
-    theatre: 'Understood. The file stays open.',
-  },
+  accepted: { council: said('ot.council.answer.accepted'), theatre: said('ot.theatre.answer.accepted') },
+  clockedOut: { council: said('ot.council.answer.clockedOut'), theatre: said('ot.theatre.answer.clockedOut') },
   /** Co-op only: nobody answered in 30 s, so the team clocks out (the co-op piece raises it). */
-  noAnswer: 'No answer was received. Silence has been filed as a resignation.',
-  died: {
-    council: 'Overtime has ended. Hours worked will be paid to the estate.',
-    theatre: 'Confirm the kill. Stand the units down. Close the operation.',
-  },
+  noAnswer: said('ot.council.answer.noAnswer'),
+  died: { council: said('ot.council.answer.died'), theatre: said('ot.theatre.answer.died') },
 } as const;
 
 /** The level, unhurried voice. The box's tones are the Commander's; Whitcombe has one, and it is the calm one. */
 const TONE = 'smug';
 
-const page = (speaker: BoxSpeaker, key: string, texts: readonly string[]): Page => ({
+/** A page of lines from the table. A line with no recording (the Council's, for now) is timed by its reading length. */
+export const linesPage = (speaker: BoxSpeaker, lines: readonly OtLine[], stamp?: string): Page => ({
   speaker,
   tone: TONE,
-  // Text only until the recordings exist: a null clip times the page by its reading length.
-  parts: texts.map((text, i): Spoken => ({ id: `ot.${speaker}.${key}.${i + 1}`, text, clip: null })),
+  parts: lines.map((l): Spoken => ({ id: l.id, text: l.text, clip: l.voiced ? l.id : null })),
+  ...(stamp ? { stamp } : {}),
 });
+const page = (speaker: BoxSpeaker, ids: readonly string[]): Page => linesPage(speaker, ids.map(otLine));
 
 /** After the Council's closing lines: Theatre Command in two pages, then the Council's objection. About 20 s, skippable. */
 export function handoverPages(): Page[] {
-  const t = OVERTIME_TEXT.handover;
-  return [
-    page('theatre', 'handover.a', [t[0], t[1]]),
-    page('theatre', 'handover.b', [t[2], t[3]]),
-    page('council', 'objection', OVERTIME_TEXT.objection),
-  ];
+  const t = HANDOVER_LINES;
+  return [linesPage('theatre', [t[0]!, t[1]!]), linesPage('theatre', [t[2]!, t[3]!]), linesPage('council', OBJECTION_LINES)];
 }
 
 export function acceptedPages(): Page[] {
-  return [page('council', 'accepted', [OVERTIME_TEXT.accepted.council]), page('theatre', 'accepted', [OVERTIME_TEXT.accepted.theatre])];
+  return [page('council', ['ot.council.answer.accepted']), page('theatre', ['ot.theatre.answer.accepted'])];
 }
 
 export function clockedOutPages(): Page[] {
-  return [page('council', 'clockedOut', [OVERTIME_TEXT.clockedOut.council]), page('theatre', 'clockedOut', [OVERTIME_TEXT.clockedOut.theatre])];
+  return [page('council', ['ot.council.answer.clockedOut']), page('theatre', ['ot.theatre.answer.clockedOut'])];
 }
 
 export function diedPages(): Page[] {
-  return [page('council', 'died', [OVERTIME_TEXT.died.council]), page('theatre', 'died', [OVERTIME_TEXT.died.theatre])];
+  return [page('council', ['ot.council.answer.died']), page('theatre', ['ot.theatre.answer.died'])];
 }
 
 /**
