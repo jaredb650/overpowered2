@@ -463,11 +463,13 @@ export class EmplacementController {
       shellPart.visible = false;
     }
 
-    // Update landing ring while manned.
-    if (seat) {
+    // Update landing ring while manned or under sandbox inspection.
+    if (seat || this.inspectHands) {
       this.rig.root.updateMatrixWorld(true);
       this.rig.sockets.muzzle!.getWorldPosition(_muzzle);
       this.shared.landingRing.update(this.ctx, _muzzle, this.mortarTarget, this.mortarLaunchVel, this.mortarTofS);
+    }
+    if (seat) {
       this.hudWeapon.ammo = this.mortarCycleLeft <= 0 ? 1 : 0;
       this.hudWeapon.max = 1;
       this.hudWeapon.reload = this.mortarCycleLeft > 0 ? clamp(1 - this.mortarCycleLeft / MORTAR_CYCLE_SECONDS, 0, 1) : -1;

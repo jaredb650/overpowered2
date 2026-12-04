@@ -911,9 +911,11 @@ export class Emplacement {
     _to.subVectors(point, this.pivot);
     const { yaw } = this.spec;
     const want = yaw + clamp(wrapAngle(Math.atan2(-_to.x, -_to.z) - yaw), -this.arc, this.arc);
-    const step = 2.5 * dt;
+    const step = (this.kind === 'aa' ? 4.5 : 2.5) * dt;
     this.yaw += clamp(wrapAngle(want - this.yaw), -step, step);
-    this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), -0.15, 0.45) - this.pitch, -step, step);
+    const pMin = this.kind === 'aa' ? -0.22 : this.kind === 'gl' ? -0.26 : -0.15;
+    const pMax = this.kind === 'aa' ? 1.32 : this.kind === 'gl' ? 0.62 : 0.45;
+    this.pitch += clamp(clamp(Math.atan2(_to.y, Math.hypot(_to.x, _to.z)), pMin, pMax) - this.pitch, -step, step);
   }
 
   private placeBodyCollider(): void {

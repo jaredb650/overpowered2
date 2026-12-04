@@ -883,6 +883,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
     if (!paused) {
       step(dt);
       renderer.render(scene, camera);
+      renderer.getContext().finish();
     }
     requestAnimationFrame(frame);
   }

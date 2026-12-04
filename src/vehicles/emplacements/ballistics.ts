@@ -30,9 +30,9 @@ export const AA_SHELL_SPEED = 240;
 export const AA_GRAVITY = 2.0;
 export const AA_PROX_RADIUS = 6.0;
 export const AA_MAX_RANGE = 800;
-/** Airburst near enemy aircraft: 125 dmg * 0.35 shell splash ≈ 40 HP/hit on CHOPPER (620 HP -> ~16 hits = ~2.7 s). */
-export const AA_AIRBURST_RADIUS = 8.5;
-export const AA_AIRBURST_DAMAGE = 125;
+/** Airburst near enemy aircraft: ~40 HP/hit on CHOPPER (620 HP -> ~16 hits at 6 rps = ~3.0 s TTK). */
+export const AA_AIRBURST_RADIUS = 9.5;
+export const AA_AIRBURST_DAMAGE = 165;
 /** Ground / direct obstacle impact: smaller crisp burst. */
 export const AA_GROUND_RADIUS = 2.6;
 export const AA_GROUND_DAMAGE = 68;
