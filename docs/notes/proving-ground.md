@@ -110,8 +110,8 @@ registerTerminalPage<SandboxActions>({
 ```
 
 `api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
-`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
-`PENDING_LINE` over its Teleport page: today Bombing Range (#9) and Parkour (#10).
+`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. At Parkour (#10),
+`PENDING_LINE` appears over the Teleport page.
 
 **Pages built.**
 
@@ -235,6 +235,59 @@ run is playing; worst frame within 1 s of the first Tallow spawn 16.8 ms.
 **Tests:** `src/proving/waves/rules.test.ts` (presets map to the right lists, cap, families, break, gates, no Sump boss),
 `src/proving/waves/provingWaves.test.ts` (start, stop, clear & stop, next wave after the break, cap at 72, far gates, Endless Humans
 ends at 10, vehicles hold the clear, Boss Rush, live rule changes, the shop's stretch, doubled gates).
+
+---
+
+## Bombing Range terminal (kiosk #9)
+
+Mounted at the Observation Bunker (`bombing_range`). Imported from `src/proving/pages.ts`; the runtime (`BombingRange`, exposed on
+`window.__bombing` for proofs) is created lazily on first draw and chained onto `sandbox.hold()` so nothing allocates or ticks until the
+player uses the terminal.
+
+| File | Responsibility |
+| --- | --- |
+| `src/proving/bombing/town.ts` | Deterministic Mock Town plan (`planTown`, `TOWN_SEED = 7`), building specs (`clusterFor`) with cold night render/timber tints, garrison perches (`GARRISON_CAP = 32`), and bullseye/street target vehicle spots (`ringVehicles`). |
+| `src/proving/bombing/convoy.ts` | Arc-length parameterized quadratic Bezier road (`Road`) for `BOMBING_RANGE_SPEC.convoyCurve` and column planner (`planConvoy`, `CONVOY_MIN = 3`, `CONVOY_MAX = 8`, `CONVOY_SPACING = 18 m`, `CONVOY_SPEED = 7 m/s`). |
+| `src/proving/bombing/tally.ts` | Damage assessment counters (`Tally`: buildings, soldiers, vehicles, defences) and status-bar summary. |
+| `src/proving/bombing/range.ts` | `BombingRange` runtime: build/rebuild/remove Mock Town, garrison placement & floor-loss drop, parked target vehicles & convoy, `BaseDefenseSystem` pads, per-frame update and full reset on `run:start`. |
+| `src/proving/bombing/page.ts` | Registers four tabs on kiosk #9: **Mock Town**, **Targets**, **Air Defence**, and **Tally**. |
+| `src/world/destruction.ts` | Additive `DestructionManager.removeCluster(cluster)`: frees one cluster's meshes, colliders, tagged geometries, and rubble mounds at runtime without affecting any other map. |
+
+- **Mock Town:** **96 destructible buildings** arranged across 3 east–west streets and 4 north–south cross streets inside
+  `BOMBING_RANGE_SPEC.mockTownLot` (`282 × 176 m`, 4 m margin, 2 m min gap; west shanty, central town, east industrial; cold slate/timber
+  house tints matching the blue night palette). Added via `DestructionManager.addCluster` and torn down cleanly via `removeCluster` under
+  the existing destruction budgets (`MAX_DYNAMIC_BODIES = 96`, `MAX_RUBBLE_MOUNDS = 24`). Supports Build, Rebuild (restores intact town,
+  sweeps bodies/debris, re-posts active garrison), and Remove.
+- **Garrison:** Up to **32 soldiers** (`GARRISON_CAP = 32`, within the map's 72-enemy cap) placed on roofs, watchtower decks, upper
+  floors, doorways and streets in **AI off** (standing) or **AI on** (fighting) mode. Every 0.1 s `lookAtTown()` checks each soldier's
+  supporting structural node; if it breaks, the soldier is released to fall.
+- **Parked Targets & Convoy:** **11 parked target vehicles** (3 on each bullseye ring, 5 on Mock Town streets; empty `humvee`, `truck`,
+  `tank`) plus a **3–8 vehicle convoy** (capped together at `BOMBING_VEHICLE_CAP = 20`) on `BOMBING_RANGE_SPEC.convoyCurve` (`1,001 m`).
+  A parked convoy stands nose-to-tail mid-road; a moving convoy rolls west-to-east end-to-end at `7 m/s` (tank pace so the column holds
+  formation) and stops in column at the east end. All vehicles carry `bombing:<n>` tags so live units and wrecks clear independently.
+- **Air Defence:** Four corner pads (`sam` SAM battery 650 m, `flak` Flak tower 620 m, `mortar` Mortar pit 240 m, `radar` Radar dome
+  1,000 m) managed by a dedicated `BaseDefenseSystem` instance. **All live** engages player aircraft (and the mortar shells nearby ground
+  targets); **Hold fire** keeps `fireCooldown >= 1`, zeroes `lockProgress`, and updates with `HOLD` (`playerAirborne: false`, empty ground
+  targets) so sites stand as inert targets. Supports per-pad Rebuild, Full reset (all 4 up, holding fire), and Remove all.
+- **Damage Tally:** Counts collapsed town buildings, killed garrison soldiers, destroyed range vehicles (`health <= 0`), and downed air
+  defences since the last reset. Rebuilding, removing, or clearing via Settings (`source === 'lab'`) is never counted.
+- **Unit tests (30 new):** `src/proving/bombing/town.test.ts` (8), `convoy.test.ts` (7), `tally.test.ts` (2), `range.test.ts` (10, real
+  Rapier physics), and `src/world/destructionRemove.test.ts` (3).
+
+### Bombing Range Measured Numbers
+
+- **Frame perf** (150 m aerial over Mock Town, 5 s average): empty lot **16.67 ms** avg (`4.08 ms` CPU, `75` draw calls, `46,067` tris);
+  Mock Town (96 buildings + 32 garrison) **16.67 ms** avg (`5.33 ms` CPU, `134` draw calls, `266,301` tris); triple airstrike impact
+  **17.01 ms** avg (`50.0 ms` max, `7.78 ms` CPU, `339` draw calls, `488,724` tris).
+- **Airstrike & stability:** Triple airstrike tallied **11 buildings** and **5 soldiers** on pass 1 (**22 buildings / 11 soldiers**
+  cumulative after rebuild + pass 2). Self-collapse soak: **0** collapsed buildings across town-only, with-targets, and with-garrison.
+- **Rebuild ×2 & remove leak check:** Exact return on `colliders` (`2,391 → 2,391 → 2,391`; empty `276 → 276`), `bodies` (`1 → 1 → 1`),
+  `clusters` (`96 → 96`; `0` removed), `dynamic` (`0`), `rubble` (`0`), and `meshes` (`932 → 941 → 944`; empty `804 → 814`, within 2%).
+- **Moving convoy:** 6-vehicle convoy drove the full `1,001 m` curve from `s = 20..110 m` to `s = 890..980 m` (~130 s), tracking within
+  `≤ 0.2 m` lateral offset and halting cleanly in column.
+- **Air defences vs player Kestrel helicopter (`y = 88 m`):** Hold fire (12 s) → **0** shots, **0** SAMs, **0** RWR, **0** hits; Live
+  (20 s) → SAM **3** missiles, Flak **7** bursts, **672** RWR frames, **3** hits (**285** damage); returned to Hold fire (12 s) → **0**
+  additional shots, lock reset to `0`, **0** additional hits.
 
 ---
 
