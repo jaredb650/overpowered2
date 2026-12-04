@@ -743,16 +743,16 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     ads: { zoom: 0.3, time: 0.24 },
     sounds: [{ id: 'furrow_shot', pitchJitter: 0.02 }],
     cycleTime: 0.8, cycleEject: 1,
-    cycleFoley: [[0.085, 'awl_bolt_open'], [0.255, ''], [0.44, 'awl_bolt_close']],
+    cycleFoley: [[0.085, 'furrow_bolt_open'], [0.255, ''], [0.44, 'furrow_bolt_close']],
     // The strip, from empty: bolt open, strip seated, five thumbed down, bolt shut and the strip thrown clear.
-    reloadFoley: [[0.05, 'awl_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'awl_bolt_close'], [0.8, 'furrow_clip_ping']],
+    reloadFoley: [[0.05, 'furrow_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'furrow_bolt_close'], [0.8, 'furrow_clip_ping']],
     shellReload: {
-      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'reload_shell_in',
-      rackCues: [[0.45, 'awl_bolt_close']],
-      clipWhenEmpty: true, startCues: [[0.25, 'awl_bolt_open']], endCues: [[0.45, 'awl_bolt_close']],
-      interruptCues: [[0.4, 'awl_bolt_close']],
+      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'furrow_round_in',
+      rackCues: [[0.45, 'furrow_bolt_close']],
+      clipWhenEmpty: true, startCues: [[0.25, 'furrow_bolt_open']], endCues: [[0.45, 'furrow_bolt_close']],
+      interruptCues: [[0.4, 'furrow_bolt_close']],
     },
-    drawSound: 'weapon_draw_heavy',
+    drawSound: 'furrow_draw',
     recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,
   },
   // The upgrade on key 4: a shoulder-fired 20 mm-class cannon fed by a clip of three shells from the top. Not owned with

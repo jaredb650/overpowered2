@@ -29,18 +29,18 @@ describe('the Furrow row', () => {
       penetration: 1.2, muzzle: 'rifle', tracer: 'scout', casing: 'rifle',
       ads: { zoom: 0.3, time: 0.24 },
       sounds: [{ id: 'furrow_shot', pitchJitter: 0.02 }],
-      cycleTime: 0.8, cycleEject: 1, drawSound: 'weapon_draw_heavy',
+      cycleTime: 0.8, cycleEject: 1, drawSound: 'furrow_draw',
       recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,
     });
-    expect(F.cycleFoley).toEqual([[0.085, 'awl_bolt_open'], [0.255, ''], [0.44, 'awl_bolt_close']]);
+    expect(F.cycleFoley).toEqual([[0.085, 'furrow_bolt_open'], [0.255, ''], [0.44, 'furrow_bolt_close']]);
     expect(F.reloadFoley).toEqual([
-      [0.05, 'awl_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'awl_bolt_close'], [0.8, 'furrow_clip_ping'],
+      [0.05, 'furrow_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'furrow_bolt_close'], [0.8, 'furrow_clip_ping'],
     ]);
     expect(F.shellReload).toEqual({
-      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'reload_shell_in',
-      rackCues: [[0.45, 'awl_bolt_close']],
-      clipWhenEmpty: true, startCues: [[0.25, 'awl_bolt_open']], endCues: [[0.45, 'awl_bolt_close']],
-      interruptCues: [[0.4, 'awl_bolt_close']],
+      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'furrow_round_in',
+      rackCues: [[0.45, 'furrow_bolt_close']],
+      clipWhenEmpty: true, startCues: [[0.25, 'furrow_bolt_open']], endCues: [[0.45, 'furrow_bolt_close']],
+      interruptCues: [[0.4, 'furrow_bolt_close']],
     });
     // Bullets go where the crosshair is: no spread, no falloff on the plain gun, no scope of its own (irons).
     expect(F.spread).toBe(0);
@@ -116,7 +116,7 @@ describe('the Furrow mods', () => {
     expect(sawn.fovPunch).toBeCloseTo(F.fovPunch * 1.8, 6);
     expect(sawn.muzzle).toBe('carbineShort');
     expect(sawn.sounds[0]).toMatchObject({ id: 'furrow_shot', volume: 1.2, pitch: 1.07 });
-    expect(WEAPONS.furrow.shellReload!.interruptCues).toEqual([[0.4, 'awl_bolt_close']]);
+    expect(WEAPONS.furrow.shellReload!.interruptCues).toEqual([[0.4, 'furrow_bolt_close']]);
     expect(sawn.damage).toBe(260);
     expect(fit('furrowSawn', 'furrowHp').penetration).toBe(0);
   });
@@ -214,7 +214,7 @@ describe('the reload plans', () => {
       const plan = shellReloadPlan(F.shellReload!, n, false);
       expect(plan.duration, `${n}`).toBeCloseTo(want[n - 1]!, 6);
       const ids = plan.cues.map(([, id]) => id);
-      expect(ids, `${n}`).toEqual(['awl_bolt_open', ...Array(n).fill('reload_shell_in'), 'awl_bolt_close']);
+      expect(ids, `${n}`).toEqual(['furrow_bolt_open', ...Array(n).fill('furrow_round_in'), 'furrow_bolt_close']);
       // The bolt opens 0.1 s in and shuts 0.18 s into the last 0.4 s; the cues run in order.
       expect(plan.cues[0]![0] * plan.duration).toBeCloseTo(0.1, 6);
       expect(plan.cues[plan.cues.length - 1]![0] * plan.duration).toBeCloseTo(plan.duration - 0.4 + 0.18, 6);
@@ -251,8 +251,8 @@ describe('the Furrow in hand', () => {
     expect(range.weapons.reloading).toBe(false);
     expect(a.mag).toBe(5);
     expect(a.reserve).toBe(7);
-    const heard = range.record.sounds.filter(id => /^(awl_bolt|furrow_clip|reload_shell)/.test(id));
-    expect(heard).toEqual(['awl_bolt_open', 'furrow_clip_seat', 'furrow_clip_strip', 'awl_bolt_close', 'furrow_clip_ping']);
+    const heard = range.record.sounds.filter(id => /^furrow_(bolt|clip|round)/.test(id));
+    expect(heard).toEqual(['furrow_bolt_open', 'furrow_clip_seat', 'furrow_clip_strip', 'furrow_bolt_close', 'furrow_clip_ping']);
   });
 
   it('shot dry with fewer than five in reserve, loads single rounds and racks the bolt', () => {
@@ -282,8 +282,8 @@ describe('the Furrow in hand', () => {
     range.run(2);
     expect(a.mag).toBe(5);
     expect(a.reserve).toBe(17);
-    const heard = range.record.sounds.filter(id => /^(awl_bolt|furrow_clip|reload_shell)/.test(id));
-    expect(heard).toEqual(['awl_bolt_open', 'reload_shell_in', 'reload_shell_in', 'reload_shell_in', 'awl_bolt_close']);
+    const heard = range.record.sounds.filter(id => /^furrow_(bolt|clip|round)/.test(id));
+    expect(heard).toEqual(['furrow_bolt_open', 'furrow_round_in', 'furrow_round_in', 'furrow_round_in', 'furrow_bolt_close']);
   });
 
   it('fires 260 into a body, works its bolt in 0.8 s, and never fires again sooner', () => {

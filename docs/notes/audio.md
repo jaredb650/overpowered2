@@ -97,9 +97,15 @@ One call, all layers start on the same audio frame.
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
 | `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
-| `furrow_clip_seat` | Stand-in. `awl_mag_in` at 1.3, volume 0.9. The strip seated in the Furrow's clip guide (0.39 of the strip reload) |
-| `furrow_clip_strip` | Stand-in. Three `reload_shell_in` at 1.2 / 1.25 / 1.3, 70 ms apart, each cut at 120–140 ms. Five rounds thumbed off the strip (0.5) |
-| `furrow_clip_ping` | Stand-in. `metal_clang` at 1.9, cut at 220 ms, under half volume. The empty strip thrown clear as the bolt shuts (0.8) |
+| `furrow_bolt_open` | Sample `guns/furrow_bolt_open.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.345 s, loudness 0.222, level 0.13 on `foley`). Bolt unlock and pull back |
+| `furrow_bolt_close` | Sample `guns/furrow_bolt_close.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.323 s, loudness 0.2335, level 0.13 on `foley`). Bolt forward push and lock down |
+| `furrow_clip_seat` | Sample `guns/furrow_clip_seat.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.140 s, loudness 0.1827, level 0.125 on `foley`). Stripper clip seated in receiver guide (0.39 of strip reload) |
+| `furrow_clip_strip` | Sample `guns/furrow_clip_strip.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.439 s, loudness 0.2007, level 0.13 on `foley`). Five brass rounds thumbed down off the stripper clip (0.50) |
+| `furrow_clip_ping` | Sample `guns/furrow_clip_ping.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.292 s, loudness 0.1145, level 0.105 on `foley`). Empty stamped-steel stripper clip flicking free as the bolt shuts (0.80) |
+| `furrow_round_in` | Sample `guns/furrow_round_in.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.094 s, loudness 0.1582, level 0.12 on `foley`, `pitchJitter` 0.05). Single brass cartridge pressed into the open action |
+| `furrow_draw` | Sample `guns/furrow_draw.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.405 s, loudness 0.2148, level 0.125 on `foley`). Heavy walnut rifle raised and settled to the shoulder |
+| `furrow_bayonet_ready` | Sample `guns/furrow_bayonet_ready.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.127 s, loudness 0.1809, level 0.12 on `foley`). Rifle stock grip shift and bayonet charge-armed latch click |
+| `furrow_bayonet_stab` | Sample `guns/furrow_bayonet_stab.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.330 s, loudness 0.226, level 0.16 on `player`). Heavy steel bayonet thrust and lunge air cut |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
 

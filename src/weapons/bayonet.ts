@@ -365,7 +365,7 @@ export class Bayonet {
     if (this.holdT >= b.ringFrom) c.hud.hold?.(clamp((this.holdT - b.ringFrom) / (b.armAt - b.ringFrom)));
     if (!this.armed && this.holdT >= b.armAt - ARM_EPS) {
       this.armed = true;
-      c.audio.play('fire_select', { pitch: 0.82, volume: 0.85 });
+      c.audio.play('furrow_bayonet_ready', { pitchJitter: 0.03 });
       c.camera.fovPunch?.(3, 0.3);
     }
   }
@@ -406,9 +406,9 @@ export class Bayonet {
     this.landed = false;
     this.stabHit = false;
     c.viewmodel.swing('stab', s.seconds);
-    c.audio.play('katana_stab', { pitch: 0.88, pitchJitter: 0.05 });
+    c.audio.play('furrow_bayonet_stab', { pitch: 1, pitchJitter: 0.05 });
     c.camera.kick(-0.012, 0, -0.01);
-    this.emitFired('katana_stab', 0.88, false);
+    this.emitFired('furrow_bayonet_stab', 1, false);
   }
 
   private updateStab(dt: number): void {
@@ -452,9 +452,9 @@ export class Bayonet {
     this.landed = false;
     this.floorTarget = man;
     c.viewmodel.swing('cleave', f.seconds);
-    c.audio.play('katana_stab', { pitch: 0.78, pitchJitter: 0.04 });
+    c.audio.play('furrow_bayonet_stab', { pitch: 0.88, pitchJitter: 0.04 });
     c.camera.kick(0.04, 0, -0.02);
-    this.emitFired('katana_stab', 0.78, true);
+    this.emitFired('furrow_bayonet_stab', 0.88, true);
   }
 
   private updateFloor(dt: number): void {
@@ -540,12 +540,12 @@ export class Bayonet {
       last.carriedFor = 0;
     }
     c.viewmodel.swing('heavy', L.seconds + L.hitRecover);
-    c.audio.play('katana_stab', { pitch: 0.8, volume: 1.1, pitchJitter: 0.04 });
+    c.audio.play('furrow_bayonet_stab', { pitch: 0.92, volume: 1.15, pitchJitter: 0.04 });
     c.audio.play('blade_dash', { pitchJitter: 0.04 });
     this.show.sound('blade_dash');
     this.show.dashStreaks(p.eye, this.dir);
     c.camera.fovPunch?.(L.fov, 0.22);
-    this.emitFired('katana_stab', 0.8, true);
+    this.emitFired('furrow_bayonet_stab', 0.92, true);
     this.drive();
     // Live from the first frame: a man already on the point is struck now.
     this.lungeScan();

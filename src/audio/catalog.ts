@@ -805,9 +805,18 @@ const gunShots: SoundDef[] = [
   // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump. Mono 160 kbit/s from its
   // right channel (a mid mix cancels 2-3 dB of its highs). Loudness 0.275; 0.6 plays it as before, 2-3 dB under the bare .50.
   shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.6, 0.275, { send: 0.1 }),
-  // The Furrow (the owner's `furrowShot.wav`, 2026-12-04): heavy full-power bolt-action crack with dry outdoor slapback.
-  // Mono 160 kbit/s from its right channel (preserves highs without stereo-sum cancellation), trimmed at 2.35 s, loudness 0.277.
+  // The Furrow (2026-12-04): shot from the owner's `furrowShot.wav` (right channel -> mono 160 kbit/s, trimmed at 2.35 s,
+  // loudness 0.277), plus nine ElevenLabs Sound Generation handling/reload/bayonet foley samples vetted via Earshot.
   shot('furrow_shot', 'guns/furrow_shot.mp3', 'gun', 0.42, 0.277, { send: 0.28 }),
+  shot('furrow_bolt_open', 'guns/furrow_bolt_open.mp3', 'foley', 0.13, 0.222),
+  shot('furrow_bolt_close', 'guns/furrow_bolt_close.mp3', 'foley', 0.13, 0.2335),
+  shot('furrow_clip_seat', 'guns/furrow_clip_seat.mp3', 'foley', 0.125, 0.1827),
+  shot('furrow_clip_strip', 'guns/furrow_clip_strip.mp3', 'foley', 0.13, 0.2007),
+  shot('furrow_clip_ping', 'guns/furrow_clip_ping.mp3', 'foley', 0.105, 0.1145),
+  shot('furrow_round_in', 'guns/furrow_round_in.mp3', 'foley', 0.12, 0.1582, { pitchJitter: 0.05 }),
+  shot('furrow_draw', 'guns/furrow_draw.mp3', 'foley', 0.125, 0.2148),
+  shot('furrow_bayonet_ready', 'guns/furrow_bayonet_ready.mp3', 'foley', 0.12, 0.1809),
+  shot('furrow_bayonet_stab', 'guns/furrow_bayonet_stab.mp3', 'player', 0.16, 0.226),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
@@ -1064,16 +1073,6 @@ const stacks: SoundDef[] = [
   // hits. `machine_clang` is `metal_clang`'s sound under a hit's voices, so doors and shutters keep theirs.
   stack('machine_hit', [{ id: 'machine_clang', duration: 0.22 }]),
   stack('perk_berserk', [{ id: 'perk_berserk1' }, { id: 'perk_berserk2' }, { id: 'perk_berserk3' }]),
-  // The Furrow's reload foley (docs/proposals/furrow-rifle.md section 7): stand-ins from catalog samples until the owner's
-  // recordings come (`furrow_shot` is now the owner's own recording above). The strip is seated with the Awl's magazine click
-  // pitched up, five rounds are thumbed down in three quick shell clicks, and the empty strip pings off.
-  stack('furrow_clip_seat', [{ id: 'awl_mag_in', pitch: 1.3, volume: 0.9 }]),
-  stack('furrow_clip_strip', [
-    { id: 'reload_shell_in', pitch: 1.2, duration: 0.12, volume: 0.7 },
-    { id: 'reload_shell_in', pitch: 1.25, delay: 0.07, duration: 0.12, volume: 0.65 },
-    { id: 'reload_shell_in', pitch: 1.3, delay: 0.14, duration: 0.14, volume: 0.6 },
-  ]),
-  stack('furrow_clip_ping', [{ id: 'metal_clang', pitch: 1.9, duration: 0.22, volume: 0.45 }]),
 ];
 
 function distance(id: string, close: string, far: string, from: number, to: number, mix: MixClass = 'blast'): SoundDef {
