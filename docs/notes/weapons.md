@@ -1301,10 +1301,24 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
 - **Mods** (`MATTOCK_*` in `mods.ts`): Slugs, Rubber bullets (blunt: `load: 'rubber'`), Flash shell
   (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
-  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), greased pump (0.7 s), walnut stock (new `stock`
+  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`) or **duckbill choke** (below), greased pump (0.7 s), walnut stock (new `stock`
   slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for
   the two blunt loads: no blood or wall blood (`Combat.strike`, `remoteHit`), no wound, bore or bleed (`Gore.wound`, corpse hits,
   `wounds.read`, `wearScaleOf`), the head kept on a kill (`damage.ts`), a dull `hit_punch` and a dust puff instead.
+- **Duckbill choke** (`mattockDuckbill`, 2026-12-03, owner's request): the mouth pressed flat into a slot, so the pattern is an
+  ellipse, `MATTOCK_DUCKBILL` 1.8x the cone across and 0.35x up and down (0.252 by 0.049 rad half-angles on the 0.14 cone; 0.36 by
+  0.07 on the sawn-off). New generic field `WeaponDef.ellipse` (`{ x, y }`, multipliers on `spread`), drawn by
+  `core/math.ts` `randomInSpread` about the aim's level right and up (screen horizontal); left out it is exactly `randomInCone`,
+  same draws, so no other gun changes, and a flat draw takes as many numbers from the co-op seed as a round one. Used by
+  `Weapons.shootGun`, the salvo and fan paths, `MattockFire.plan` and the watcher (`watch.ts` reads the shooter's modded row,
+  so other screens draw the same flat fan; coop-fx-matrix case `mattock-duckbill`). Muzzle slot: the brake or the duckbill. The
+  crosshair's true-cone brackets open by the ellipse (`HudState.spreadX/Y` from `Weapons.spreadShape`). Flash `mattockDuckbill`:
+  a small star and seven tongues fanned flat across the shot (`MATTOCK_DUCKBILL_FLASH`). Shop 800 credits, catalogue wave 10
+  (Endless Humans 5). Measured (`tools/scripts/mattock-crowd.mjs`, `CROWD_MODS=mattockDuckbill`, 8 blasts): a loose line of
+  24 husks (12 across 1.3 m apart, 2 rows 1.2 m deep) at 8 m **4.9** kills a blast (round 3.3), at 10 m **6.0** (round 4.1);
+  the packed 28 at 6 m 11.2 and at 10 m 13.2 (round 8.0, 9.1); one Trooper at 3 m still killed 5/5 and thrown 12.5 m. Other
+  shapes tried on the line (8 m / 10 m): 1.6 x 0.5 4.4 / 5.0, 1.7 x 0.45 4.8 / 5.3, 2.0 x 0.4 5.1 / 6.1. What it gives up: the
+  brake's halved kick, and height (a leaper in the air or a man on a ledge is in a band 0.1 rad tall).
 - **Daze** (`enemies.afflict(e, 'daze', s)`, new): a soldier's own concussion (`injuries.concussedUntil`, no orders), the daze sway
   and a stagger of up to 1.6 s; bosses and machines ignore it; a co-op guest's goes to the host as a `daze` status claim (5 s cap).
 - **Sounds:** the owner's `mattock_shot`, `mattock_rack_back`, `mattock_rack_forward`, `mattock_shell_in`, each cued so its

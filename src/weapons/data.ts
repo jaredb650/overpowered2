@@ -7,6 +7,7 @@
  */
 import type { AmmoLoad, ExplosionKind, MuzzleKind, SurfaceKind, TracerKind } from '../core/contracts';
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
+import type { Ellipse } from '../core/math';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
 import type { KilnFit } from './kilnMods';
@@ -94,6 +95,11 @@ export interface WeaponDef {
   pellets: number;
   /** Half-angle of the cone, radians. */
   spread: number;
+  /**
+   * The cone stretched into an ellipse (core/math.ts `randomInSpread`): `x` times the half-angle across, `y` times up and down,
+   * about the aim's level right and up. Left out, the cone is round. The Mattock's duckbill choke (mods.ts `MATTOCK_DUCKBILL`).
+   */
+  ellipse?: Ellipse;
   /** Multiplier on limb damage. */
   severMult: number;
   /** Can its rounds take a limb off? False wears no limb at all, whatever `severMult` says. The Always Sever perk overrides it. */

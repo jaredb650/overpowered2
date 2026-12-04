@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { CG, type Ctx, type PlayerSystem } from '../core/contracts';
 import type { EnemyInstance, ShotResult, ShotSpec } from '../core/gameplay';
-import { lerp, randomInCone } from '../core/math';
+import { lerp, randomInSpread, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
@@ -159,16 +159,17 @@ export class MattockFire {
   }
 
   /**
-   * Draws `pellets` directions about `fwd` (in the order `random` gives them, as the co-op watchers draw them) and traces each:
+   * Draws `pellets` directions about `fwd` (in the order `random` gives them, as the co-op watchers draw them; in `ellipse`, the
+   * duckbill's, when one is fitted) and traces each:
    * the living body it meets first, if no wall is nearer, and how far; or how far to a corpse or the wall. Returns how many were
    * planned; `dir(i)` is each one's direction.
    */
-  plan(eye: THREE.Vector3, fwd: THREE.Vector3, cone: number, random: () => number, pellets: number): number {
+  plan(eye: THREE.Vector3, fwd: THREE.Vector3, cone: number, random: () => number, pellets: number, ellipse?: Ellipse): number {
     const c = this.ctx;
     const n = Math.min(pellets, MAX);
     this.bodies.length = this.counts.length = this.spun.length = 0;
     for (let i = 0; i < n; i++) {
-      const d = cone > 0 ? randomInCone(fwd, cone, this.dirs[i]!, random) : this.dirs[i]!.copy(fwd);
+      const d = cone > 0 ? randomInSpread(fwd, cone, ellipse, this.dirs[i]!, random) : this.dirs[i]!.copy(fwd);
       let target: EnemyInstance | null = null;
       let far: number = FLING.far + 10;
       const hit = c.enemies.raycast(eye, d, far);

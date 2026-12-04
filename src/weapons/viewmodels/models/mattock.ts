@@ -6,7 +6,7 @@
  * rod running straight back to a big crescent rubber pad.
  *
  * Its mods are parts: the walnut stock (a wooden stock with its own wrist) in the rod stock's and pistol grip's place, the
- * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake, the sawn-off and choked long barrels, the
+ * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake or the flat duckbill choke, the sawn-off and choked long barrels, the
  * extended tube, the reflex sight, light and laser. The shells are solid brass; the ones in the magazine show through the
  * receiver's windows and wear the fitted load's mark at the mouth (slug steel, rubber blue, dragon's breath red, flechette
  * white, flash yellow; buckshot plain). The shell in the hand on a reload is the same.
@@ -394,6 +394,78 @@ function brake(m: Mesher): void {
   });
 }
 
+/** A superellipse loop of `n` points at `z`, half-width `a`, half-height `b`: `p` 2 is an ellipse, higher squarer. */
+function superRing(z: number, a: number, b: number, p: number, n = 48): [number, number, number][] {
+  const pts: [number, number, number][] = [];
+  const e = 2 / p;
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    const c = Math.cos(t), s = Math.sin(t);
+    pts.push([a * Math.sign(c) * Math.abs(c) ** e, b * Math.sign(s) * Math.abs(s) ** e, z]);
+  }
+  return pts;
+}
+
+/** The same loop as a 2D outline, for an extruded plate. */
+function superOutline(a: number, b: number, p: number, n = 48): V2[] {
+  return superRing(0, a, b, p, n).map(([x, y]) => [x, y] as V2);
+}
+
+/**
+ * The duckbill's mouth: `DUCK.a` half as wide as it is long and `DUCK.b` half as tall, squared off to `DUCK.p`. The flare runs
+ * from the collar at `DUCK.z0` to the lip at `DUCK.z1` (part space, the barrel's crown at -0.012), round at the start.
+ */
+const DUCK = { r0: 0.0252, a: 0.042, b: 0.0108, p: 4, z0: -0.022, z1: -0.1 } as const;
+
+/**
+ * Duckbill choke (`mattockDuckbill`): a clamp collar over the crown with a lug under it and a cross bolt, and in front of it the
+ * nozzle, lofted from the round barrel out to a wide flat slot (the shot leaves as a flat fan: mods.ts `MATTOCK_DUCKBILL`),
+ * flaring across and pressed thin top to bottom, the slot framed by a bevelled bright steel lip and dark inside. The flash fans
+ * flat out of it (fx/recipes/muzzle.ts MATTOCK_DUCKBILL_FLASH). The long and sawn-off barrels move it with their crowns.
+ */
+function duckbill(m: Mesher): void {
+  m.part('duckbill', [0, BORE, MUZZLE + 0.012], () => {
+    const d = DUCK;
+    // Clamp collar over the barrel's end, chamfered both ends, with a lug under it and a hex bolt across the lug.
+    m.use(F.steelDark);
+    m.lathe([
+      [BARREL_R - 0.0004, 0.002, 0], [BARREL_R + 0.0036, 0.002], [d.r0 + 0.0012, -0.003], [d.r0 + 0.0012, -0.021], [d.r0 - 0.0006, d.z0 - 0.001, 0],
+    ], 32, { chamfer: 0.0008 });
+    m.at([0, -d.r0 - 0.003, -0.011], null, () => m.front(poly([[-0.009, -0.006, 0.002], [0.009, -0.006, 0.002], [0.011, 0.006], [-0.011, 0.006]], 0.001), 0.018, { bevel: 0.0015 }));
+    hexX(m, 0.0115, -d.r0 - 0.003, -0.011, 1, 0.0026, F.steel);
+    m.at([-0.0115, -d.r0 - 0.003, -0.011], [0, -Math.PI / 2, 0], () => m.cyl(0.0018, 0.003, 10, 0.0004));
+    // Two set screws on top, into the crown.
+    m.at([0, d.r0 + 0.0008, -0.006], [-Math.PI / 2, 0, 0], () => m.cyl(0.0024, 0.002, 10, 0.0005));
+    m.at([0, d.r0 + 0.0008, -0.016], [-Math.PI / 2, 0, 0], () => m.cyl(0.0024, 0.002, 10, 0.0005));
+    // The nozzle: round to the flat slot, flaring across faster than it thins, squaring off as it goes.
+    const STEPS = 14;
+    const outer: [number, number, number][][] = [];
+    const inner: [number, number, number][][] = [];
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS;
+      const z = d.z0 + (d.z1 - d.z0) * t;
+      const wide = 1 - (1 - t) ** 1.6;
+      const thin = t * t * (3 - 2 * t);
+      const a = d.r0 + (d.a - d.r0) * wide;
+      const b = d.r0 + (d.b - d.r0) * thin;
+      const p = 2 + (d.p - 2) * thin;
+      outer.push(superRing(z, a, b, p));
+      const ia = BORE_R + 0.0008 + (d.a - 0.0038 - BORE_R - 0.0008) * wide;
+      const ib = BORE_R + 0.0008 + (d.b - 0.0038 - BORE_R - 0.0008) * thin;
+      inner.push(superRing(z, ia, ib, p));
+    }
+    m.use(F.parkerized);
+    m.loft(outer);
+    m.use(F.black);
+    m.loft(inner, { flip: true, capStart: true });
+    // The lip: a bright bevelled frame round the slot.
+    m.use(F.steel);
+    m.at([0, 0, d.z1 - 0.0025], null, () => m.front(superOutline(d.a + 0.0016, d.b + 0.0016, d.p), 0.006, {
+      bevel: 0.0016, holes: [superOutline(d.a - 0.0038, d.b - 0.0038, d.p)],
+    }));
+  });
+}
+
 /**
  * The shells in the magazine as the left flank's two windows show them: brass, with the load's mark at the mouth. One set a
  * load; the ammo mods show theirs (`mods` below).
@@ -506,6 +578,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   sawn(m);
   longBarrel(m);
   brake(m);
+  duckbill(m);
   windowShells(m);
   pump(m);
 
@@ -552,6 +625,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   model.socket('muzzleLong', [0, BORE, MUZZLE_LONG - 0.002]);
   model.socket('muzzleSawn', [0, BORE, MUZZLE_SAWN - 0.002]);
   model.socket('muzzleBrake', [0, 0, -0.106], [0, 0, 0], 'brake');
+  model.socket('muzzleDuckbill', [0, 0, DUCK.z1 - 0.006], [0, 0, 0], 'duckbill');
   model.socket('eject', [0.031, BORE + 0.004, -0.09]);
   // On the pistol grip's part, so the walnut stock can move the hand onto its own wrist (`mods` below).
   model.hand('gripR', [0.022, -0.074, 0.092], [0, -0.96, 0.27], [-0.3, -0.25, -0.92], 'pistolGrip');
@@ -669,10 +743,13 @@ export function mattockDef(kit: Kit): ViewDef {
       mattockDot: dotLook,
       // The brake takes the place of whichever crown or choke is on the barrel fitted, and the long and sawn-off barrels move it.
       mattockBrake: { part: 'brake', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzleBrake' },
+      // The duckbill takes the brake's place (one muzzle device), over whichever crown or choke is on.
+      mattockDuckbill: { part: 'duckbill', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzleDuckbill' },
       mattockLong: {
         part: 'longBarrel', hides: 'baseBarrel', muzzle: 'muzzleLong',
         sight: [0, 0.0915, LONG_POST], rear: [0, 0.0915, 0.045], relief: 1.18,
         moves: { part: 'brake', z: MUZZLE_LONG - MUZZLE },
+        alsoMoves: [{ part: 'duckbill', z: MUZZLE_LONG - MUZZLE }],
       },
       mattockTube: { part: 'tubeExt', hides: 'tubeStd' },
       // After the tube, so a sawn-off hides the long tube too.
@@ -680,6 +757,7 @@ export function mattockDef(kit: Kit): ViewDef {
         part: 'sawn', hides: ['barrelFull', 'tubeExt'], muzzle: 'muzzleSawn',
         sight: [0, 0.0915, MUZZLE_SAWN + 0.04], rear: [0, 0.0915, 0.045], relief: 0.82,
         moves: { part: 'brake', z: MUZZLE_SAWN - MUZZLE },
+        alsoMoves: [{ part: 'duckbill', z: MUZZLE_SAWN - MUZZLE }],
       },
       mattockGrease: { part: 'greaseBars', also: 'greaseBolt' },
       // The wooden stock has its own wrist: the pistol grip comes off, and the firing hand moves onto the wrist.

@@ -621,15 +621,17 @@ export class Crosshair {
     this.bloom = damp(this.bloom, 0, 13, dt);
     const d = this.def;
     const cone = d.trueCone ? this.coneUnits(s) : 0;
-    const gap = d.gap + cone + this.bloom + (Math.min(s.speed, SPEED_FULL) / SPEED_FULL) * d.speedGap;
-    const q = Math.round(gap * 4);
+    const gap = d.gap + this.bloom + (Math.min(s.speed, SPEED_FULL) / SPEED_FULL) * d.speedGap;
+    // A flattened pattern (the duckbill choke) opens the brackets across more than up: the cone's share of the gap is stretched.
+    const gx = Math.round((gap + cone * s.spreadX) * 4);
+    const gy = Math.round((gap + cone * s.spreadY) * 4);
+    const q = gx * 4096 + gy;
     if (q !== this.gapQ) {
       this.gapQ = q;
       const dirs = d.diagonal ? DIAGS : DIRS;
-      const g = q / 4 / 16;
       for (let i = 0; i < 4; i++) {
         const [x, y] = dirs[i]!;
-        this.arms[i]!.style.transform = `translate3d(${x * g}rem,${y * g}rem,0)`;
+        this.arms[i]!.style.transform = `translate3d(${(x * gx) / 64}rem,${(y * gy) / 64}rem,0)`;
       }
     }
 

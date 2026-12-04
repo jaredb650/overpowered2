@@ -9,13 +9,19 @@
 //     --out tools/out/mattock-wall/crowd.png --timeout 400
 //
 // CROWD_PATCH='{"pellets":36,"spread":0.15,"damage":24}' patches the Mattock's row in the page first (a what-if, no rebuild).
-// CROWD_HP sets every husk's health (default: the row's 50; Crucible wave 10 is about 88).
+// CROWD_HP sets every husk's health (default: the row's 50; Crucible wave 10 is about 88). CROWD_GAP / CROWD_ROW_GAP space the
+// crowd out (a wide, loose line: CROWD_COLS=12 CROWD_ROWS=2 CROWD_GAP=1.3). CROWD_MODS fits mods first.
 const GUNS = (process.env.CROWD_GUNS ?? 'shotgun,mattock').split(',').filter(Boolean);
 const DISTS = (process.env.CROWD_D ?? '6,10').split(',').map(Number);
 const REPS = Number(process.env.CROWD_REPS ?? 6);
 const COLS = Number(process.env.CROWD_COLS ?? 7);
 const ROWS = Number(process.env.CROWD_ROWS ?? 4);
 const HP = process.env.CROWD_HP ? Number(process.env.CROWD_HP) : 0;
+// Shoulder to shoulder by default (0.86 m apart, rows 0.9 m behind each other); CROWD_GAP and CROWD_ROW_GAP spread them out.
+const GAP = Number(process.env.CROWD_GAP ?? 0.86);
+const ROW_GAP = Number(process.env.CROWD_ROW_GAP ?? 0.9);
+// Mods fitted to the gun before each blast (comma list), e.g. CROWD_MODS=mattockDuckbill.
+const MODS = (process.env.CROWD_MODS ?? '').split(',').filter(Boolean);
 const PATCH = process.env.CROWD_PATCH ? JSON.parse(process.env.CROWD_PATCH) : null;
 const SOLO = process.env.CROWD_SOLO !== '0';
 
@@ -57,7 +63,7 @@ export default async function crowd(page, h) {
     requestAnimationFrame(tick);
   }, PATCH);
 
-  const setup = (gun, D, solo) => page.evaluate(({ gun, D, COLS, ROWS, HP, solo }) => {
+  const setup = (gun, D, solo) => page.evaluate(({ gun, D, COLS, ROWS, HP, solo, GAP, ROW_GAP, MODS }) => {
     const lab = window.__lab;
     const { ctx } = window.__op2;
     const V = ctx.player.position.constructor;
@@ -69,17 +75,18 @@ export default async function crowd(page, h) {
     w.give(gun);
     w.switchTo(gun);
     for (const id of [...w.fitted]) if (id.startsWith(gun)) w.fitMod(id, false);
+    for (const id of MODS) { w.grantMod(id); w.fitMod(id, true); }
     w.addAmmo(1);
     window.__crowd = [];
     if (solo) {
       const e = lab.spawner.place('trooper', new V(0, 0, -D), 'off');
       if (e) window.__crowd.push(e);
     } else {
-      const gap = 0.86;
+      const gap = GAP;
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           const x = (c - (COLS - 1) / 2) * gap + (r % 2 ? gap / 2 : 0);
-          const e = lab.spawner.place('husk', new V(x, 0, -(D + r * 0.9)), 'off');
+          const e = lab.spawner.place('husk', new V(x, 0, -(D + r * ROW_GAP)), 'off');
           if (!e) continue;
           if (HP) { e.maxHealth = HP; e.health = HP; }
           window.__crowd.push(e);
@@ -94,7 +101,7 @@ export default async function crowd(page, h) {
     };
     window.__aim();
     return window.__crowd.length;
-  }, { gun, D, COLS, ROWS, HP, solo });
+  }, { gun, D, COLS, ROWS, HP, solo, GAP, ROW_GAP, MODS });
 
   const blast = async () => {
     await page.evaluate(() => { window.__aim(); window.__frames.length = 0; window.__rays.length = 0; });

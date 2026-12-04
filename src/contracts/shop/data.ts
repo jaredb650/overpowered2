@@ -964,6 +964,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 700, wave: 9,
     lore: 'A ported muzzle brake. The gas goes out of the sides instead of into your shoulder, which halves the kick and the shake. The people standing beside you are not covered.',
   },
+  mattockDuckbill: {
+    price: 800, wave: 10,
+    lore: 'A duckbill choke: the Mattock\'s muzzle, flattened by hydraulic press into a slot. The shot leaves in a line instead of a circle and is distributed across the crowd the way the Council distributes blame: evenly, sideways, and never upward.',
+  },
   mattockGrease: {
     price: 700, wave: 10,
     lore: 'The Mattock\'s action bars, polished and greased. The pump closes a quarter of a second sooner. It is still a pump: one pull, one shell, one form signed in triplicate.',

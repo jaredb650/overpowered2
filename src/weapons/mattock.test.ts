@@ -21,7 +21,8 @@ import {
   PULL_CAP, groundCapAt, isBlunt, pelletShare, pumpCues, rumbleAt, spinNeeds, RUMBLE,
 } from './mattock';
 import { MattockFire } from './mattockFire';
-import { MATTOCK_BRAKE, MATTOCK_GREASE, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef } from './mods';
+import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_RIBBED, MATTOCK_SLICK, MATTOCK_STOCK, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
+import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
 
 const row = WEAPONS.mattock;
@@ -366,7 +367,7 @@ describe('the momentum bleed', () => {
 describe('the Mattock\'s mods', () => {
   it('has every one in the shop, unlocked by the break after wave 5 in Endless Humans, with a REMOTE_MODS row', () => {
     expect(MATTOCK_MODS.sort()).toEqual([
-      'mattockBrake', 'mattockDot', 'mattockDragon', 'mattockFlash', 'mattockFlechette', 'mattockGrease', 'mattockLam', 'mattockLight',
+      'mattockBrake', 'mattockDot', 'mattockDragon', 'mattockDuckbill', 'mattockFlash', 'mattockFlechette', 'mattockGrease', 'mattockLam', 'mattockLight',
       'mattockLong', 'mattockRibbed', 'mattockRubber', 'mattockSawn', 'mattockSlick', 'mattockSlug', 'mattockTube', 'mattockWalnut',
     ]);
     for (const id of MATTOCK_MODS) {
@@ -452,6 +453,65 @@ describe('the Mattock\'s mods', () => {
     expect(l.spread).toBeLessThan(row.spread);
     expect(l.falloff).toEqual({ from: 22, to: 45, floor: 0.4 });
     expect(l.ads!.time).toBeCloseTo(0.31, 6);
+  });
+
+  // The duckbill choke (owner, 2026-12-03): a flat fan for a spread-out line of a crowd. On a loose line of 24 husks at 8 and
+  // 10 m (tools/scripts/mattock-crowd.mjs) it drops 4.5 and 6.4 a blast where the round cone drops 3.3 and 3.9.
+  it('duckbill choke: the cone 1.8 times as wide and 0.35 times as tall, in the muzzle slot against the brake', () => {
+    const d = fit('mattockDuckbill');
+    expect(MATTOCK_DUCKBILL).toEqual({ x: 1.8, y: 0.35 });
+    expect(d.ellipse).toEqual(MATTOCK_DUCKBILL);
+    expect(d.ellipse!.x).toBeGreaterThan(1);
+    expect(d.ellipse!.y).toBeLessThan(1);
+    expect(d.spread).toBe(row.spread);
+    expect(d.pellets).toBe(row.pellets);
+    expect(d.muzzle).toBe('mattockDuckbill');
+    expect(MODS.mattockDuckbill.slot).toBe('muzzle');
+    expect(MODS.mattockBrake.slot).toBe('muzzle');
+    expect(modsClash('mattockDuckbill', 'mattockBrake')).toBe(true);
+    // A one-round load keeps no spread, flat or round.
+    expect(fit('mattockSlug', 'mattockDuckbill').spread).toBe(0);
+    // It stacks with a barrel: the sawn-off's wider cone, flattened.
+    expect(fit('mattockSawn', 'mattockDuckbill').spread).toBe(0.2);
+    expect(fit('mattockSawn', 'mattockDuckbill').ellipse).toEqual(MATTOCK_DUCKBILL);
+    // No other gun's row and no other mod has an ellipse: every other cone stays round.
+    for (const id of Object.keys(WEAPONS) as (keyof typeof WEAPONS)[]) expect(WEAPONS[id].ellipse, id).toBeUndefined();
+    for (const id of MOD_ORDER) if (id !== 'mattockDuckbill') expect(MODS[id].patch.ellipse, id).toBeUndefined();
+    expect(REMOTE_MODS.mattockDuckbill.look).toBe('pellets');
+  });
+
+  it('draws the flat fan wider than tall about the aim, level whichever way it points; a round cone is randomInCone exactly', () => {
+    const rng = new SeededRandom();
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (const pitch of [0, 0.6, -0.4]) {
+      const fwd = new THREE.Vector3(0, Math.sin(pitch), -Math.cos(pitch));
+      const right = new THREE.Vector3(1, 0, 0);
+      const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+      let across = 0, tall = 0;
+      const random = rng.seed(7);
+      for (let i = 0; i < 4000; i++) {
+        randomInSpread(fwd, row.spread, MATTOCK_DUCKBILL, a, random);
+        across = Math.max(across, Math.abs(Math.atan2(a.dot(right), a.dot(fwd))));
+        tall = Math.max(tall, Math.abs(Math.atan2(a.dot(up), a.dot(fwd))));
+      }
+      expect(across).toBeCloseTo(row.spread * MATTOCK_DUCKBILL.x, 2);
+      expect(tall).toBeCloseTo(row.spread * MATTOCK_DUCKBILL.y, 2);
+      expect(across / tall).toBeGreaterThan(4.5);
+    }
+    // Round: the same numbers drawn, the same directions, as every other gun always had.
+    const r1 = new SeededRandom(), r2 = new SeededRandom();
+    const f1 = r1.seed(99), f2 = r2.seed(99);
+    const fwd = new THREE.Vector3(0.3, 0.1, -1).normalize();
+    for (let i = 0; i < 50; i++) {
+      randomInSpread(fwd, 0.05, undefined, a, f1);
+      randomInCone(fwd, 0.05, b, f2);
+      expect(a.distanceTo(b)).toBe(0);
+    }
+    // Flat: the same count of numbers from the seed, so a co-op watcher's next draw lines up.
+    const f3 = r1.seed(5), f4 = r2.seed(5);
+    randomInSpread(fwd, 0.14, MATTOCK_DUCKBILL, a, f3);
+    randomInCone(fwd, 0.14, b, f4);
+    expect(f3()).toBe(f4());
   });
 
   it('extended tube: six shells', () => {

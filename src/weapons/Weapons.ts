@@ -13,7 +13,7 @@ import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
-import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, smoothstep, wrapAngle } from '../core/math';
+import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
 import { AdsZoom } from './adsZoom';
@@ -535,6 +535,11 @@ export class Weapons implements WeaponSystem, Guard {
   get spread(): number {
     const def = WEAPONS[this.current];
     return clamp(this.coneOf(def) / 0.06);
+  }
+
+  /** The fitted gun's pattern stretch across and up (the duckbill's flat fan), or undefined for a round cone. */
+  get spreadShape(): Ellipse | undefined {
+    return this.slots[this.current]?.def.ellipse;
   }
 
   /** The gun's cone, tightened by aiming down its sights. */
@@ -2536,13 +2541,13 @@ export class Weapons implements WeaponSystem, Guard {
         shot.killStop = HIT_STOP.shotgunPointBlank;
       }
     }
-    const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets) : 0;
+    const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets, def.ellipse) : 0;
     const gib = shot.gib ?? false;
     let next = 1;
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
-      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      const dir = i < planned ? mattock!.dir(i) : cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
       if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
@@ -2605,7 +2610,7 @@ export class Weapons implements WeaponSystem, Guard {
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.modifiers.damage);
     for (let i = 0; i < count; i++) {
-      const dir = cone > 0 ? randomInCone(fwd, cone, this.dir, random) : fwd;
+      const dir = cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }
@@ -3482,7 +3487,7 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     if (lock) this.combat.fireAtHead(eye, lock.enemy, shot);
     else {
-      const dir = cone > 0 ? randomInCone(c.player.forward, cone, this.dir, random) : c.player.forward;
+      const dir = cone > 0 ? randomInSpread(c.player.forward, cone, def.ellipse, this.dir, random) : c.player.forward;
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }

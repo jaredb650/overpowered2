@@ -58,6 +58,11 @@ export const GREASE = 0.75;
  */
 export const MATTOCK_GREASE = 0.7 / 0.95;
 export const MATTOCK_BRAKE = { kick: 0.5, shake: 0.5, fovPunch: 0.6, recoil: 0.7 } as const;
+/**
+ * The duckbill choke's flat fan (owner, 2026-12-03): the pattern `x` times as wide across and `y` times as tall as the round
+ * cone (core/math.ts `randomInSpread`), in the muzzle slot, so it and the brake exclude each other.
+ */
+export const MATTOCK_DUCKBILL = { x: 1.8, y: 0.35 } as const;
 export const MATTOCK_STOCK = { kick: 0.72, recoil: 0.8, draw: 0.05 } as const;
 export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
 export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
@@ -732,6 +737,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       sounds: [...d.sounds, { id: 'billhook_shot', volume: 0.26, pitch: 1.25, pitchJitter: 0.04 }],
     }),
   },
+  // A duckbill choke: the mouth flattened to a wide slot, so the shot leaves as a flat fan across a crowd (MATTOCK_DUCKBILL), the
+  // flash a fan with it. In the muzzle slot: the brake or the duckbill. A one-round load keeps no spread under it.
+  mattockDuckbill: {
+    id: 'mattockDuckbill', weapon: 'mattock', name: 'Duckbill choke', slot: 'muzzle',
+    patch: { muzzle: 'mattockDuckbill', ellipse: MATTOCK_DUCKBILL },
+  },
   // The pump at MATTOCK_GREASE: 0.95 s to 0.7 s between shots, the rack sounds and the forend with it. Still one shot a pull.
   mattockGrease: {
     id: 'mattockGrease', weapon: 'mattock', name: 'Greased pump', patch: {},
@@ -960,7 +971,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
-  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake',
+  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',

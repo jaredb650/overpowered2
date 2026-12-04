@@ -10,13 +10,17 @@ const ROWS = Number(process.env.WALL_ROWS ?? 4);
 const GUN = process.env.WALL_GUN ?? 'mattock';
 const CAM = process.env.WALL_CAM ?? 'eye';
 const FIRE = process.env.WALL_FIRE !== '0';
+// Spacing (default shoulder to shoulder) and mods fitted first (comma list), e.g. WALL_GAP=1.3 WALL_MODS=mattockDuckbill.
+const GAP = Number(process.env.WALL_GAP ?? 0.86);
+const ROW_GAP = Number(process.env.WALL_ROW_GAP ?? 0.9);
+const MODS = (process.env.WALL_MODS ?? '').split(',').filter(Boolean);
 
 export default async function crowdTrigger(page, h) {
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
   }
-  await page.evaluate(({ D, COLS, ROWS, GUN }) => {
+  await page.evaluate(({ D, COLS, ROWS, GUN, GAP, ROW_GAP, MODS }) => {
     const lab = window.__lab;
     const { ctx } = window.__op2;
     const V = ctx.player.position.constructor;
@@ -29,12 +33,13 @@ export default async function crowdTrigger(page, h) {
     w.give(GUN);
     w.switchTo(GUN);
     for (const id of [...w.fitted]) if (id.startsWith(GUN)) w.fitMod(id, false);
+    for (const id of MODS) { w.grantMod(id); w.fitMod(id, true); }
     w.addAmmo(1);
-    const gap = 0.86;
+    const gap = GAP;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const x = (c - (COLS - 1) / 2) * gap + (r % 2 ? gap / 2 : 0);
-        lab.spawner.place('husk', new V(x, 0, -(D + r * 0.9)), 'off');
+        lab.spawner.place('husk', new V(x, 0, -(D + r * ROW_GAP)), 'off');
       }
     }
     window.__aim = () => {
@@ -44,7 +49,7 @@ export default async function crowdTrigger(page, h) {
       P.pitch = Math.atan2(1.2 - P.eye.y, D);
     };
     window.__aim();
-  }, { D, COLS, ROWS, GUN });
+  }, { D, COLS, ROWS, GUN, GAP, ROW_GAP, MODS });
   await h.sleep(900);
   await page.evaluate(() => window.__aim());
   await h.sleep(50);

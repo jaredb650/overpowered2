@@ -153,6 +153,11 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffa400, 2.5), size: 0.6, points: 9, inner: 0.2, petals: 2, petalLength: 2.6, life: FLASH * 1.9,
     light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.36, sparks: 20,
   },
+  // Through the duckbill choke: a flattened star and the fire spread across in a flat fan out of the slot (`MATTOCK_DUCKBILL_FLASH`).
+  mattockDuckbill: {
+    color: hot(0xff9800, 2.6), size: 0.42, points: 8, inner: 0.22, petals: 0, petalLength: 0, life: FLASH * 1.8,
+    light: 0xffa040, lightPower: 21, lightRadius: 19, wisp: 0.26, sparks: 18,
+  },
   // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
   mattockBrake: {
     color: hot(0xff9800, 2.6), size: 0.3, points: 7, inner: 0.24, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
@@ -178,6 +183,12 @@ export const HYPER_FLASH = {
  */
 export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, length: 0.62, width: 0.1, life: 0.06 } as const;
 /**
+ * The duckbill's fire: `tongues` flames out of its slot mouth, fanned evenly across `fan` radians each side of the shot in the
+ * level plane, the middle ones longest (`length` m, falling to `edge` of it at the ends), `width` wide. Metres before the
+ * view-model scale. The pattern it throws is as flat (mods.ts `MATTOCK_DUCKBILL`).
+ */
+export const MATTOCK_DUCKBILL_FLASH = { tongues: 7, fan: 0.62, length: 1.15, edge: 0.55, width: 0.11, life: 0.06 } as const;
+/**
  * Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues out to the flanks (0.46 m, was 0.42: the punch moved
  * off the sight line and into them) + a brief hollow shock ring at the stub muzzle (0.12 m, was 0.135).
  */
@@ -193,6 +204,7 @@ export const MATTOCK_BLAST = {
   mattockSawn: { second: 0.75, ring: 0.3, ringLife: 0.095, puffs: 6, throw: 7, lightLife: 0.1 },
   mattockLong: { second: 0.5, ring: 0.14, ringLife: 0.07, puffs: 4, throw: 11, lightLife: 0.09 },
   mattockBrake: { second: 0.45, ring: 0, ringLife: 0, puffs: 6, throw: 6, lightLife: 0.08 },
+  mattockDuckbill: { second: 0.5, ring: 0, ringLife: 0, puffs: 5, throw: 8, lightLife: 0.09 },
 } as const;
 type MattockKind = keyof typeof MATTOCK_BLAST;
 const MATTOCK_SECOND = hot(0xffe08a, 3.2);
@@ -335,6 +347,26 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
           f.color, j.length * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.85, 0.5, 5,
         );
       }
+    }
+  }
+
+  if (kind === 'mattockDuckbill') {
+    // A flat fan of fire out of the slot, level across the shot: the sight line over it stays clear.
+    const j = MATTOCK_DUCKBILL_FLASH;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
+    const sl = Math.hypot(nx, nz);
+    const sx = sl > 1e-4 ? -nz / sl : 1;
+    const sz = sl > 1e-4 ? nx / sl : 0;
+    for (let i = 0; i < j.tongues; i++) {
+      const u = (i / (j.tongues - 1)) * 2 - 1;
+      const a = u * j.fan;
+      const c = Math.cos(a), s = Math.sin(a);
+      const k = (1 - (1 - j.edge) * Math.abs(u)) * scale;
+      layer.petal(
+        px, py, pz, nx * c + sx * s, ny * c, nz * c + sz * s,
+        f.color, j.length * k * rand(0.85, 1.12), j.width * k, birth, j.life, 0.85, 0.5, 5,
+      );
     }
   }
 

@@ -577,16 +577,23 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
 - **Barrels** (2026-12-02): one builder (`barrelRun`: lathe, breech fins, its own crown part, front post) makes three lengths:
   plain `baseBarrel` to z -0.75 (0.56 m out of the receiver), `sawn` to -0.668 (0.48 m, the first build's length, with the
   standard tube and band), `longBarrel` to -1.07 (0.88 m) with a mid ring and a short `longChoke` sleeve at the tip. Muzzle
-  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake). The brake hides `crown`, `sawnCrown`, `longCrown`
+  sockets `muzzle`, `muzzleSawn`, `muzzleLong`, `muzzleBrake` (on the brake), `muzzleDuckbill` (on the duckbill). The brake hides `crown`, `sawnCrown`, `longCrown`
   and `longChoke`, and the sawn-off and long barrels move it by their muzzle's offset from the plain one. Each barrel's
   ModLook carries its own sight picture (post at its muzzle + 0.04; the long's at -0.985, behind the choke) and its own
   `relief` (the eye to the post: 0.9 plain, 0.82 sawn-off, 1.18 long), so the eye stays 0.147 m behind the notch on every barrel;
   with one `relief` for all three, the long barrel put the eye in front of the notch.
 - **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
   with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
-  sawn-off); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
+  sawn-off); `duckbill` likewise (muzzle `muzzleDuckbill`; the barrels move it through `alsoMoves`); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
   picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
   band's flanks.
+- **Duckbill choke** (`duckbill`, 2026-12-03; `DUCK`): a steel-dark clamp collar over the crown (chamfered lathe, two set screws
+  on top, a bevelled lug under it with a hex bolt across), then the nozzle, one `loft` of 15 superellipse rings (`superRing`)
+  from the round barrel (r 0.0252) out to a flat slot 0.084 m wide and 0.022 tall at z -0.1 (part space): it widens fast
+  (`1 - (1 - t)^1.6`) and thins late (smoothstep), squaring off from p 2 to 4. Parkerized outside, a black bore lofted inside it
+  (capped at the back), and a bright steel lip (an extruded superellipse frame, bevel 0.0016) round the mouth. The first try was
+  0.116 wide with two ribs along the flats: too wide for the gun, and the ribs read as loose rods; both went. Close-ups:
+  `tools/scripts/mattock-vm.mjs` (`close-mouth`; `MV_CLOSE=mattockDuckbill` adds two cropped shop-studio close-ups).
 - **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
   0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
   the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the

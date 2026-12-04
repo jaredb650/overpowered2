@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { SeededRandom, randomInCone } from '../core/math';
+import { SeededRandom, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
@@ -282,6 +282,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockLong: { look: 'pellets', sees: 'the tighter choked cone, from the same seed' },
   mattockTube: { look: 'none', sees: MAG },
   mattockBrake: { look: 'report', sees: 'the flash thrown sideways out of the brake\'s ports and a sharper crack on the report' },
+  mattockDuckbill: { look: 'pellets', sees: 'the flat fan of pellets, wide across and squeezed up and down (the row\'s ellipse, from the same seed), and the flash fanned flat' },
   mattockGrease: { look: 'rate', sees: 'the faster pump: the rack heard sooner' },
   mattockWalnut: { look: 'none', sees: 'less kick for the shooter: nothing a watcher sees' },
   mattockRibbed: { look: 'none', sees: 'less shake for the shooter: nothing a watcher sees' },
@@ -498,7 +499,8 @@ export class Watcher {
     combat.watching++;
     try {
       for (let i = 0; i < note.rays; i++) {
-        const d = note.cone > 0 ? randomInCone(dir, note.cone, this.dir, random) : dir;
+        // The pattern's shape is the shooter's row's (the duckbill's flat fan), from the mods their kit sent.
+        const d = note.cone > 0 ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
