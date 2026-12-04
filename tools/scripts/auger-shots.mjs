@@ -30,9 +30,11 @@ const CAMS = {
   crank: [[0.62, 0.16, 0.5], [0.04, 0.04, 0.2], 36],
   rear: [[-0.5, 0.3, 0.75], [0, 0.04, 0.1], 40],
   under: [[-0.5, -0.42, -0.1], [0, 0, -0.3], 40],
-  handR: [[0.36, -0.02, 0.2], [0.01, -0.04, 0.02], 36],
-  handL: [[-0.3, -0.24, -0.62], [0, 0, -0.39], 36],
-  handL2: [[0.34, -0.2, -0.16], [0, 0, -0.39], 36],
+  handR: [[0.34, 0.0, 0.22], [0.01, -0.04, 0.03], 30],
+  handR2: [[-0.3, -0.1, 0.16], [0.0, -0.04, 0.02], 30],
+  handL: [[-0.32, -0.16, -0.6], [0, 0, -0.37], 30],
+  handL2: [[0.36, -0.14, -0.2], [0, 0, -0.37], 30],
+  handL3: [[0.0, -0.4, -0.3], [0, 0, -0.37], 30],
   handTop: [[-0.12, 0.5, 0.1], [0, 0, -0.2], 40],
   sights: [[-0.36, 0.3, 0.42], [-0.07, 0.12, -0.02], 30],
   bipod: [[-0.75, -0.05, -1.05], [0, -0.06, -0.5], 36],
@@ -44,7 +46,22 @@ export default async function augerShots(page, helpers) {
   const step = seconds => page.evaluate(value => window.__vm.step(value), seconds);
   const files = {};
   const want = name => ONLY.length === 0 || ONLY.includes(name);
-  const shot = async name => { await helpers.sleep(80); files[name] = await helpers.shot(name); };
+  // A screenshot now and then catches the canvas between two frames and comes back as bare background: take it again.
+  const blank = file => {
+    const png = PNG.sync.read(readFileSync(file));
+    let other = 0;
+    for (let i = 0; i < png.data.length; i += 4 * 97) {
+      if (Math.abs(png.data[i] - png.data[0]) + Math.abs(png.data[i + 1] - png.data[1]) + Math.abs(png.data[i + 2] - png.data[2]) > 24) other++;
+    }
+    return other < png.data.length / (4 * 97) * 0.002;
+  };
+  const shot = async name => {
+    for (let tries = 0; tries < 4; tries++) {
+      await helpers.sleep(tries ? 400 : 80);
+      files[name] = await helpers.shot(name);
+      if (!blank(files[name])) break;
+    }
+  };
   await page.evaluate(mods => {
     const v = window.__vm;
     v.ctx.render.renderer.setPixelRatio(2);
@@ -77,8 +94,6 @@ export default async function augerShots(page, helpers) {
   // Outside cameras. `arms` keeps the hands in the picture; `charge` puts the bipod down.
   const outside = async (name, cam, { arms = false, charge = 0 } = {}) => {
     const [eye, target, fov, up] = CAMS[cam];
-    // The hall is dim: the close-ups are exposed up so a finger through steel would show.
-    await page.evaluate(() => { const r = window.__vm.ctx.render.renderer; window.__exposure ??= r.toneMappingExposure; r.toneMappingExposure = window.__exposure * 2.6; });
     await page.evaluate(([e, t, f, u, showArms, ch]) => {
       const v = window.__vm;
       const root = v.rig.allDefs.auger.model.root;
@@ -108,7 +123,6 @@ export default async function augerShots(page, helpers) {
       const v = window.__vm;
       if (!v.__update) return;
       v.rig.update = v.__update;
-      if (window.__exposure) v.ctx.render.renderer.toneMappingExposure = window.__exposure;
       const cam = v.ctx.render.viewCamera;
       cam.fov = v.__fov;
       cam.up.set(0, 1, 0);
@@ -120,11 +134,11 @@ export default async function augerShots(page, helpers) {
     });
     await step(0.3);
   };
-  if (want('extra')) {
-    await outside('x-hand-right', 'handR', { arms: true });
-    await outside('x-hand-left', 'handL', { arms: true });
-    await outside('x-hand-left2', 'handL2', { arms: true });
-    await outside('x-hand-top', 'handTop', { arms: true });
+  // The hands, close, from outside. The hall is dim: look at these brightened (a finger through steel must show).
+  if (want('extra') || want('hands')) {
+    for (const [name, cam] of [['x-hand-right', 'handR'], ['x-hand-right2', 'handR2'], ['x-hand-left', 'handL'], ['x-hand-left2', 'handL2'], ['x-hand-left3', 'handL3'], ['x-hand-top', 'handTop']]) {
+      await outside(name, cam, { arms: true });
+    }
   }
   await inside();
 

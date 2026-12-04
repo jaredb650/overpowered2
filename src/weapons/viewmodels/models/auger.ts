@@ -623,21 +623,19 @@ function magazine(m: Mesher): void {
     m.use(PARK_DARK);
     m.at([-0.139, 0, -0.0095], [0, -0.1015, 0], () => m.box(0.004, MAG_THICK + 0.004, MAG_LEN - 0.03, 0.001, 0.002));
 
+    // Each round carries its own bullet: the plain one, and the two special loads' in its place (mods `augerTungsten`, `augerScab`).
     m.part('r0', ROUND0, () => {
       roundCase(m);
-      m.part('tipStd', [0, 0, 0], () => { bulletStd(m); m.at([ROUND1[0] - ROUND0[0], ROUND1[1] - ROUND0[1], 0], null, () => bulletStd(m)); });
-      m.part('tipTungsten', [0, 0, 0], () => { bulletTungsten(m); m.at([ROUND1[0] - ROUND0[0], ROUND1[1] - ROUND0[1], 0], null, () => bulletTungsten(m)); });
-      m.part('tipScab', [0, 0, 0], () => { bulletScab(m); m.at([ROUND1[0] - ROUND0[0], ROUND1[1] - ROUND0[1], 0], null, () => bulletScab(m)); });
+      m.part('tipStd', [0, 0, 0], () => bulletStd(m));
+      m.part('tipTungsten', [0, 0, 0], () => bulletTungsten(m));
+      m.part('tipScab', [0, 0, 0], () => bulletScab(m));
     });
-    m.part('r1', ROUND1, () => roundCase(m));
-    // A paint band across the outer end for the two special loads, so the magazine in the gun says what is in it.
-    for (const [name, finish] of [['bandTungsten', BAND_BLUE], ['bandScab', BAND_YELLOW]] as const) {
-      m.part(name, [0, 0, 0], () => {
-        m.use(finish);
-        for (const s of [-1, 1]) m.at([-0.106, s * (hy + 0.0003), -hl + 0.0085], null, () => m.box(0.03, 0.0008, 0.011, 0.0002));
-        m.at([-0.106, 0, -hl - 0.0003], null, () => m.box(0.03, MAG_THICK - 0.008, 0.0008, 0.0002));
-      });
-    }
+    m.part('r1', ROUND1, () => {
+      roundCase(m);
+      m.part('tipStd1', [0, 0, 0], () => bulletStd(m));
+      m.part('tipTungsten1', [0, 0, 0], () => bulletTungsten(m));
+      m.part('tipScab1', [0, 0, 0], () => bulletScab(m));
+    });
   });
 }
 
@@ -974,7 +972,8 @@ function animate(a: Anim): void {
   }
 
   const p = a.reload;
-  let rounds = true;
+  // How many rounds the magazine in view has: the gun's count, or a full one's once the fresh magazine is the one in view.
+  let rounds = a.mag;
   if (p >= 0) {
     const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
     const R: AugerReload = !fromEmpty ? AUGER_RELOAD.mag : geared ? AUGER_RELOAD.geared : AUGER_RELOAD.empty;
@@ -988,7 +987,7 @@ function animate(a: Anim): void {
     const seat = p >= R.seated ? thud(seg(p, R.seated, R.seated + 0.07)) : 0;
     P.mag!.position.x -= (fresh ? slideIn : slideOut) * 0.2 - seat * 0.004;
     P.mag!.position.y -= (fresh ? rise : drop) * 0.34;
-    rounds = fresh || !fromEmpty;
+    if (fresh) rounds = a.magSize;
 
     // The crank: each stroke swings the knob up and back over the hub and down again, and draws the bolt a share of its run.
     let turn = 0;
@@ -1033,7 +1032,9 @@ function animate(a: Anim): void {
   }
   P.barrel!.position.z += barrelZ;
   P.bolt!.position.z += boltZ;
-  P.r0!.visible = P.r1!.visible = rounds;
+  // The rounds at the magazine's lips: the top one while there is one, the next while there are two.
+  P.r0!.visible = rounds >= 1;
+  P.r1!.visible = rounds >= 2;
 }
 
 /** With the telescope fitted the ring leaf lies forward on the rack, out of the way. In the hands and on a resting copy. */
@@ -1066,8 +1067,8 @@ export function augerDef(kit: Kit): ViewDef {
         relief: EYE_RELIEF + EYE_BACK - (EYE_GLASS - 0.001),
       },
       augerBipod: { part: 'spades', also: 'spadesR' },
-      augerTungsten: { part: 'tipTungsten', also: 'bandTungsten', hides: 'tipStd' },
-      augerScab: { part: 'tipScab', also: 'bandScab', hides: 'tipStd' },
+      augerTungsten: { part: 'tipTungsten', also: 'tipTungsten1', hides: ['tipStd', 'tipStd1'] },
+      augerScab: { part: 'tipScab', also: 'tipScab1', hides: ['tipStd', 'tipStd1'] },
       augerCrank: { part: 'crankGeared', hides: 'crankStd' },
     },
   };

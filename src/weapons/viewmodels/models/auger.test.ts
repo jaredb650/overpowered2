@@ -325,11 +325,55 @@ describe('the AUGER\'s reload', () => {
     expect(seated.y).toBeCloseTo(rest.y, 2);
     expect(pose({ reload: AUGER_RELOAD.empty.seated + 0.08, mag: 0 }).parts.mag!.position.x).toBeCloseTo(rest.x, 6);
     expect(Math.abs(AUGER_RELOAD.empty.seated - into!)).toBeLessThan(0.03);
-    // The empty one shows no rounds at its lips; the fresh one does.
-    expect(pose({ reload: 0.2, mag: 0 }).parts.r0!.visible).toBe(false);
-    expect(pose({ reload: 0.4, mag: 0 }).parts.r0!.visible).toBe(true);
-    expect(pose({ reload: 0.4, mag: 0 }).parts.r1!.visible).toBe(true);
-    expect(pose({ reload: 0.2, mag: 3 }).parts.r0!.visible).toBe(true);
+  });
+
+  it('shows the rounds at the magazine\'s lips by the count, each with its own bullet', () => {
+    const seen = (o: Pose) => { const P = pose(o).parts; return [P.r0!.visible, P.r1!.visible]; };
+    // In the gun: two while there are two, one with one left, none when it is empty.
+    expect(seen({ mag: 10 })).toEqual([true, true]);
+    expect(seen({ mag: 2 })).toEqual([true, true]);
+    expect(seen({ mag: 1 })).toEqual([true, false]);
+    expect(seen({ mag: 0 })).toEqual([false, false]);
+    // The magazine going out shows what it has left; the fresh one coming in is full.
+    for (const kind of ['empty', 'mag', 'geared'] as const) {
+      const mods: ModId[] = kind === 'geared' ? ['augerCrank'] : [];
+      const R = AUGER_RELOAD[kind];
+      const out = (R.out + R.clear) / 2;
+      const into = (R.clear + R.seated) / 2;
+      if (kind === 'mag') {
+        expect(seen({ reload: out, mag: 1, mods })).toEqual([true, false]);
+        expect(seen({ reload: out, mag: 4, mods })).toEqual([true, true]);
+        expect(seen({ reload: into, mag: 1, mods })).toEqual([true, true]);
+      } else {
+        expect(seen({ reload: out, mag: 0, mods })).toEqual([false, false]);
+        expect(seen({ reload: into, mag: 0, mods })).toEqual([true, true]);
+        expect(seen({ reload: 1, mag: 0, mods })).toEqual([true, true]);
+      }
+    }
+    // Each bullet hangs off its own round, so hiding a round takes its bullet with it, whatever the load.
+    const P = def.model.parts;
+    for (const tip of ['tipStd', 'tipTungsten', 'tipScab']) {
+      expect(P[tip]!.parent, tip).toBe(P.r0);
+      expect(P[`${tip}1`]!.parent, `${tip}1`).toBe(P.r1);
+    }
+    for (const [mod, tip] of [['augerTungsten', 'tipTungsten'], ['augerScab', 'tipScab']] as const) {
+      const one = pose({ mag: 1, mods: [mod] }).parts;
+      expect(one.r1!.visible).toBe(false);
+      expect(one[tip]!.visible).toBe(true);
+      expect(one.tipStd!.visible).toBe(false);
+      const two = pose({ mag: 2, mods: [mod] }).parts;
+      expect(two[`${tip}1`]!.visible).toBe(true);
+      expect(two.tipStd1!.visible).toBe(false);
+    }
+    const plain = pose({ mag: 2 }).parts;
+    expect(plain.tipStd!.visible && plain.tipStd1!.visible).toBe(true);
+    expect(plain.tipTungsten!.visible || plain.tipTungsten1!.visible || plain.tipScab!.visible || plain.tipScab1!.visible).toBe(false);
+    // The special loads colour the rounds only: nothing of theirs is on the magazine's body.
+    expect(P.bandTungsten).toBeUndefined();
+    expect(P.bandScab).toBeUndefined();
+    for (const look of [def.mods!.augerTungsten!, def.mods!.augerScab!]) {
+      for (const name of [look.part, ...[look.also ?? []].flat()]) expect(P[name]!.parent === P.r0 || P[name]!.parent === P.r1, name).toBe(true);
+    }
   });
 
   it('works the crank three times on the three clicks, the bolt coming back a third each stroke, and lets it go on the slap', () => {
