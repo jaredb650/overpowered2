@@ -19,7 +19,7 @@ import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from 
 import { AdsZoom } from './adsZoom';
 import { ISSUED, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
 import { streamOf } from './kilnMods';
-import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
+import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
@@ -30,6 +30,8 @@ import { Raufoss } from './raufoss';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
 import { isMelee } from './melee/data';
+import { TrommelRounds } from './trommelSound';
+import { spindownOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
@@ -72,13 +74,13 @@ const CLIMB_ON = typeof location === 'undefined' || new URLSearchParams(location
 const MAX_IN_VIEW = 32;
 /** The spin loop's pitch with the barrels barely turning, as a share of its pitch at full spin. */
 const SPIN_PITCH = 0.45;
-/** Seconds of `minigun_spindown` that are the run-down from full spin, before the cluster stops. See its recipe. */
-const SPIN_RUNDOWN = 1.1;
 /** The Judge's fanning: its key on the world clock's slow motion, and the share of a shot's kick each fanned round gives. */
 const FAN_SLOWMO = 'judgeFan';
 const FAN_KICK = 0.6;
 /** Seconds between two reports in `minigun_fire_loop`: a gun firing faster than that (`?slot8=old`) plays it faster. */
 const FIRE_LOOP_STEP = 0.04;
+/** The Trommel is heard a round at a time (weapons/trommelSound.ts); the old Buzzsaw (`?slot8=old`) keeps its barrage loop. */
+const TROMMEL_ROUNDS = !SLOT8_OLD;
 /** Reused: what the others' screens are told when the Kiln's stream stops (co-op). */
 const BARRAGE_OFF = { weapon: 'buzzsaw' as WeaponId, kind: 'spin' as const, on: false, at: new THREE.Vector3(), normal: null as THREE.Vector3 | null };
 /** Co-op: the rotary cannon's barrels begin to turn, or run down: the others hear its whine from the gun (weapons/watch.ts). */
@@ -151,6 +153,9 @@ export class Weapons implements WeaponSystem, Guard {
   private chargeFull = false;
   private spin = 0;
   private spinning = false;
+  /** The Trommel's rounds on the audio clock, and whether one left last frame (a burst that goes on). */
+  private readonly trommel = new TrommelRounds();
+  private rattled = false;
   /** A held gun's rumble level, 0 to 1, for a row with `rumble` (rumble.ts): rounds build it, time lets it fall. */
   private rumble = 0;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
@@ -2109,19 +2114,26 @@ export class Weapons implements WeaponSystem, Guard {
       this.spinning = false;
       this.ceaseFire();
       this.endContinuous();
-      // The run-down is written from full spin over SPIN_RUNDOWN seconds. A gun let go part way up starts it part way down.
-      this.ctx.audio.play('minigun_spindown', { volume: lerp(0.5, 1, this.spin), offset: (1 - this.spin) * SPIN_RUNDOWN });
+      // The run-down is recorded from full spin. A gun let go part way up starts it part way down.
+      this.ctx.audio.play('minigun_spindown', { volume: lerp(0.5, 1, this.spin), offset: spindownOffset(this.spin) });
       WHINE.weapon = this.current;
       WHINE.on = false;
       this.ctx.events.emit('weapon:loop', WHINE);
     }
   }
 
-  /** The barrage stops: the loop is cut and the last round rolls off, so a burst ends on a report and not on a fade. */
+  /**
+   * The barrage stops and the last round rolls off, so a burst ends on a report and not on a fade: the Trommel's wet round
+   * in the slot of the round that would have come next, or the old Buzzsaw's loop cut and `minigun_fire`.
+   */
   private ceaseFire(): void {
-    if (!this.fireLoop) return;
+    if (!this.barrage) return;
     this.setFireLoop(null);
-    this.ctx.audio.play('minigun_fire', { pitch: this.slots[this.current].def.loopPitch ?? 1 });
+    this.rattled = false;
+    const s = this.slots[this.current];
+    const pitch = s.def.loopPitch ?? 1;
+    if (TROMMEL_ROUNDS) this.trommel.last(this.ctx.audio, Math.min(s.cooldown, this.interval(s.def)), pitch);
+    else this.ctx.audio.play('minigun_fire', { pitch });
   }
 
   private updateSpin(s: Slot, dt: number, held: boolean): void {
@@ -2156,12 +2168,24 @@ export class Weapons implements WeaponSystem, Guard {
       this.dryFire();
       return;
     }
-    this.setFireLoop('minigun_fire_loop');
     const rate = lerp(t.minRate, 1, invLerp(t.fireAt, 1, this.spin));
+    const interval = this.interval(s.def) / rate;
+    if (TROMMEL_ROUNDS) {
+      // A round at a time, each where it was due in the frame (weapons/trommelSound.ts), at whatever rate the gun runs.
+      this.setFireLoop('');
+      this.trommel.frame(this.ctx.audio, dt, !this.rattled);
+      this.rattled = true;
+      while (s.cooldown <= 0 && this.canShoot(s)) {
+        this.trommel.round(this.ctx.audio, s.cooldown, s.def.loopPitch ?? 1);
+        this.shootGun(s, false);
+        s.cooldown += interval;
+      }
+      return;
+    }
+    this.setFireLoop('minigun_fire_loop');
     // The loop is cut to the full rate. Turned with the rate, the barrage is heard winding up into it, and a perk that
     // speeds the gun speeds its sound.
     this.fireLoop?.setPitch(clamp(((s.def.loopPitch ?? 1) * rate * this.modifiers.fireRate * FIRE_LOOP_STEP) / s.def.interval, 0.4, 2), 0.05);
-    const interval = this.interval(s.def) / rate;
     while (s.cooldown <= 0 && this.canShoot(s)) {
       this.shootGun(s, false);
       s.cooldown += interval;
@@ -2271,8 +2295,10 @@ export class Weapons implements WeaponSystem, Guard {
     this.loop = this.ctx.audio.startLoop?.(id) ?? null;
   }
 
+  /** The rotary cannon's barrage on (`id` its loop, '' for the Trommel's rounds, which have none) or off (null). */
   private setFireLoop(id: string | null): void {
     if (id === null) {
+      this.rattled = false;
       this.fireLoop?.stop(0.06);
       this.fireLoop = null;
       // Co-op: the others' copy of the barrage stops with it.
@@ -2284,7 +2310,7 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     this.barrage = true;
-    if (!this.fireLoop) this.fireLoop = this.ctx.audio.startLoop?.(id) ?? null;
+    if (id && !this.fireLoop) this.fireLoop = this.ctx.audio.startLoop?.(id) ?? null;
   }
   /** True while the rotary cannon's barrage is on. */
   private barrage = false;

@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import type { EmitterHandle, LoopHandle } from '../../core/contracts';
 import type { ShotSpec } from '../../core/gameplay';
 import { clamp, damp, rand, randomInCone, TAU } from '../../core/math';
+import { spindownOffset } from '../../audio/minigun';
 import type { UtilityMount } from '../../vehicles/utilityModel';
 import { FlightPath, type Flight, type FlightMark } from '../../vehicles/flight';
 import type { SeatRig } from '../../vehicles/seat';
@@ -54,9 +55,8 @@ const SHOT: ShotSpec = {
   // Both at once, on this gun alone: the burst of the rotary cannon and the heavy machine gun's way through walls.
   burst: G.burst ?? undefined, penetrate: G.penetrate, bodyCost: G.bodyCost,
 };
-/** The spin loop's pitch with the barrels barely turning, and the seconds of the run-down sound that are the run-down. */
+/** The spin loop's pitch with the barrels barely turning. */
 const SPIN_PITCH = 0.45;
-const SPIN_RUNDOWN = 1.1;
 
 export class DoorGunner extends GunnerStrike<UtilityMount> {
   private path: OrbitPath | FlightPath;
@@ -293,7 +293,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     this.spinLoop?.stop(0.2);
     this.spinLoop = null;
     // Written from full spin: a gun let go part way up starts it part way down.
-    this.kit.ctx.audio.play('minigun_spindown', { offset: (1 - this.seat.spin) * SPIN_RUNDOWN, position: this.heard });
+    this.kit.ctx.audio.play('minigun_spindown', { offset: spindownOffset(this.seat.spin), position: this.heard });
   }
 
   private ceaseFire(): void {

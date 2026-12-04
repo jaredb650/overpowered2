@@ -25,6 +25,7 @@ import { ModelBuilder, type ModelMaterials } from '../progression/modelkit';
 import { EXPLOSIONS } from '../weapons/data';
 import { Gun, M134, type GunSpec } from './guns';
 import { GunnerSeat, type SeatPlan, type SeatRig } from './seat';
+import { spindownOffset } from '../audio/minigun';
 
 export interface EmplacementSpec {
   /** The foot of the tripod. */
@@ -923,7 +924,7 @@ export class Emplacement {
       this.spinLoop.stop(0.2);
       this.spinLoop = null;
       // Written from full spin: a gun let go part way up starts it part way down.
-      audio.play('minigun_spindown', { position: this.voice.position, offset: (1 - this.spin) * this.level.spinDown });
+      audio.play('minigun_spindown', { position: this.voice.position, offset: spindownOffset(this.spin) });
     }
     this.spinLoop?.setPitch(SPIN_PITCH + (1 - SPIN_PITCH) * this.spin, 0.04);
   }
