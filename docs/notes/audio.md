@@ -501,6 +501,32 @@ take's -19.6). At the old level 0.31 it would have played louder than the new ba
 over it), so its ladder level drops from 0.31 to 0.18 (`gun` mix, `send` 0.1 kept). As played it now sits under bare `awl50_shot`
 by 2.6 LU on the loudest 400 ms (-17.7 against -15.1 LUFS, the old pair's gap), 5.1 LU integrated (-24.3 against -19.2) and 0.6 dB
 on the loudest 50 ms (0.18 against 0.193; the bare take is squashed, so that meter reads it low). Not yet heard in game.
+**Correction (2026-12-03, after the owner's playtest: both new .50 shots "super quiet", the bolt louder than them).** The two
+entries above were wrong. The game sets a shot's level by `level / loudness` against the loudest-50 ms meter (`loudness` in
+`analyze.ts`), not by LUFS: turning the files down 11.2 and 5.6 dB to the old takes' LUFS while keeping the old divisors (0.314, 0.18)
+played bare `awl50_shot` at 0.155 effective (mix volume x level / loudness x the file's own meter), 3.7 dB under the plain `awl_shot`
+(0.235), and the suppressed one at 0.111. Both are now rendered again from the owner's originals at full level: the same 48 ms
+lead-in cut, 1 ms fade-in and 2.0–2.6 s fade-out, mono 44.1 kHz 160 kbit/s, 2.64 s, the same -4.3 dB on both so the clipped tops
+come down to a -1.5 dBFS peak with no clipping (bare -15.4 LUFS, suppressed -23.0 LUFS in the file). Each catalog `loudness` is now
+the file's real measurement: `awl50_shot` 0.299 at 0.47 on the `gunHeavy` ladder (over the Ultramag hyper shot's 0.46 and the
+Sabot's 0.44, under the howitzer's 0.48), `awl50_suppressed_shot` 0.209 at 0.40 on the `gun` ladder. Effective level as played:
+
+| Sound | Mix (volume) | Level | Loudness (catalog) | File meter | Effective | vs bare .50 |
+|---|---|---|---|---|---|---|
+| `awl50_shot` | gunHeavy 0.8 | 0.47 | 0.299 | 0.299 | 0.376 | 0 dB |
+| `awl50_suppressed_shot` | gun 0.62 | 0.40 | 0.209 | 0.209 | 0.248 | -3.6 dB |
+| `sabot_shot` | gunHeavy 0.8 | 0.44 | 0.219 | 0.219 | 0.352 | -0.6 dB |
+| `ultramag_hyper_shot` | gunHeavy 0.8 | 0.46 | 0.3695 | 0.3695 | 0.368 | -0.2 dB |
+| `howitzer_shot` | gunHeavy 0.8 | 0.48 | 0.378 | 0.507 | 0.515 | +2.7 dB |
+| `awl_shot` | gun 0.62 | 0.38 | 0.24 | 0.239 | 0.235 | -4.1 dB |
+| `awl_suppressed_shot` | gun 0.62 | 0.25 | 0.461 | 0.459 | 0.154 | -7.7 dB |
+| `awl_bolt_open` / `_close`, `awl_mag_out` / `_in` | foley 0.42 | 0.125 | 0.288 / 0.263 / 0.237 / 0.195 | same | 0.052 | -17.1 dB |
+
+(The howitzer's file measures 0.507 against its catalog 0.378, so it plays 2.6 dB over its ladder place; left as it was.) In the
+browser (Crucible, own Vite, music and the ambience bed off, the real Awl fired three times per fit, a tap after the limiter and
+clipper, loudest 50 ms RMS heard): `awl50` -6.5 dB, `awl50` + `awlCan` -8.8 dB (-4.7 and -7.8 before the limiter: 3.1 dB apart),
+plain Awl -11.8 dB, `awlCan` -13.7 dB, the bolt cues alone -21.4 to -22.3 dB, a whole reload's loudest 50 ms -19.9 to -20.5 dB.
+The bare .50 lifts the limiter (+2.9 dBFS into it; the heard peak is -0.8).
 
 **The Autoraffica's shot** (2026-11-16, the owner's `newAutoRafficaShot.mp3`, weapons-update plan section 14; the older
 `autoRafficaShotSuppressed.mp3` is not used). `autoraffica_shot` is every round of the machine pistol, which is always suppressed. It
