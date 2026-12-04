@@ -113,6 +113,37 @@ export class LabSpawner {
   }
 
   /**
+   * Spawns a Linked Pair (Stage 3D): two matching troopers side-by-side at the crosshair (or `at`) linked via
+   * `EnemyManager.linkedPairs`, with their steel ear plates and synchronized pulsing neck light strips.
+   */
+  linkedPair(ai: AiMode, at?: THREE.Vector3): [Enemy, Enemy] | null {
+    const { player, world } = this.ctx;
+    const radius = ENEMIES.trooper.radius;
+    if (at) _at.copy(at);
+    else this.aimPoint(radius, _at);
+    _right.set(-player.forward.z, 0, player.forward.x);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    else _right.normalize();
+    const halfGap = 0.62;
+    const positions: THREE.Vector3[] = [];
+    for (const side of [-1, 1] as const) {
+      const p = _at.clone().addScaledVector(_right, side * halfGap);
+      const ground = world.nav.groundHeight(p.x, p.y + 1.5, p.z);
+      if (!Number.isNaN(ground)) p.y = ground;
+      positions.push(p);
+    }
+    const a = this.place('trooper', positions[0]!, ai);
+    const b = this.place('trooper', positions[1]!, ai);
+    if (!a || !b) {
+      if (a) this.enemies.withdraw(a);
+      if (b) this.enemies.withdraw(b);
+      return null;
+    }
+    this.enemies.linkedPairs.linkEnemies(a, b);
+    return [a, b];
+  }
+
+  /**
    * Targets for the Quiver: `count` of `id` in a loose arc ahead of the player, 20 to 28 m out and inside the paint cone,
    * so a hold paints them one after another without a sweep. Returns how many stood.
    */

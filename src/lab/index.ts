@@ -46,7 +46,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'vehicle', 'driveable', 'tiamat', 'optic', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'linkedPair', 'vehicle', 'driveable', 'tiamat', 'optic', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -79,6 +79,7 @@ export class Lab {
     const actions: PanelActions = {
       changed: () => this.changed(),
       spawn: n => this.spawn(n),
+      linkedPair: () => { this.linkedPair(); },
       vehicle: kind => this.spawner.vehicle(kind, this.settings.ai),
       driveable: id => this.spawner.driveable(id),
       tiamat: () => this.spawner.tiamat(),
@@ -346,6 +347,11 @@ export class Lab {
 
   spawn(count: number): number {
     return this.spawner.atCrosshair(this.settings.spawn, this.settings.ai, count);
+  }
+
+  /** Spawns two matching troopers linked on one nerve circuit at the crosshair (or at `at`). */
+  linkedPair(at?: THREE.Vector3) {
+    return this.spawner.linkedPair(this.settings.ai, at);
   }
 
   togglePause(): void {
