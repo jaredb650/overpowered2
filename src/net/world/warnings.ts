@@ -140,7 +140,10 @@ export class Warnings implements WorldModule {
     if (this.sending && this.spend()) this.w.send({ t: 'strike', at: pack(at), d: round(delay), ht: hostStamp() });
   }
 
-  /** Host: a flashbang was thrown at `at` and goes off in `fuse` seconds. Each player's own eyes decide how blind they go. */
+  /**
+   * Host: a flashbang goes off at `at` in `fuse` seconds (0: now, where the grenade itself went off; OutpostSystem.bang).
+   * Each player's own eyes decide how blind they go.
+   */
   bang(at: THREE.Vector3, fuse: number): void {
     if (this.sending) this.w.send({ t: 'bang', at: pack(at), d: round(fuse), ht: hostStamp() });
   }

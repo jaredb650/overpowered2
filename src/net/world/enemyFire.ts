@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import type { MuzzleKind, TracerKind } from '../../core/contracts';
-import type { ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
+import type { GrenadeReturn, ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
 import { CATALOG } from '../../audio/catalog';
 import { closestSegmentPoints } from '../../weapons/geometry';
 import { checkTeammateShieldHit } from '../../weapons/shield';
@@ -48,11 +48,14 @@ export type EnemyFireEvent =
   | { t: 'projx'; id: number }
   /** Guest to host: I shot the copy of enemy projectile `id` out of the air. */
   | { t: 'projhit'; id: number }
+  /** Guest: the player sent the copy of enemy grenade `id` back (`how`): the host's real one goes quietly, and is told as returned. */
+  | { t: 'projret'; id: number; how: GrenadeReturn }
   /** Host: a flash (`mz`, along `dir`) and/or a sound (`snd`) at `at`, from something that is not an enemy's attack. */
   | { t: 'efx'; at: Vec; dir?: Vec; mz?: string; snd?: string; vol?: number; pitch?: number };
 
 /** Loose events a second, each kind: enough for a truck's gun and a tank, never a flood. */
 const PER_SECOND = 60;
+const RETURNS: readonly GrenadeReturn[] = ['throw', 'kick', 'slice', 'shot'];
 /** Shots one `fire` of an attack may carry (a shotgun's pellets). */
 export const MAX_SHOTS = 16;
 const PLAYER_RADIUS = 0.45;
@@ -105,6 +108,10 @@ export class EnemyFire {
     w.router.host('projhit', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || w.life(from).down) return;
       (w.ctx.combat as unknown as { detonateProjectile?(id: number): void }).detonateProjectile?.(value.id);
+    });
+    w.router.host('projret', (value, from) => {
+      if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how) || w.life(from).down) return;
+      (w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): void }).returnProjectile?.(value.id, value.how);
     });
     w.router.guest('efx', value => this.fxIn(value));
   }
@@ -222,6 +229,11 @@ export class EnemyFire {
     if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'projhit', id });
   }
 
+  /** Guest: the local player sent the copy of enemy grenade `id` back. */
+  returned(id: number, how: GrenadeReturn): void {
+    if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'projret', id, how });
+  }
+
   /** Host: a muzzle flash that is not part of an attack the guests play themselves. */
   flash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void {
     if (!this.w.hosting || !this.w.ready || this.depth > 0 || !this.spend('efx')) return;
@@ -333,4 +345,4 @@ export class EnemyFire {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', efx: 'cosmetic' };
+export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', projret: 'fact', efx: 'cosmetic' };

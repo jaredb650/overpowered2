@@ -29,14 +29,69 @@ const DUCK = 0.6;
 /** How blurred the image is at full suppression, in the shader's own units. */
 const BLUR = 1;
 
-/** Metres a bang reaches, full-strength seconds of white, and seconds of ringing after. */
-const BLIND_RANGE = 13;
-const BLIND_SECONDS = 5.5;
+/**
+ * A flashbang (owner, 2026-12-04: "looking away should reduce the effects of the flash"). It is judged where and when it goes
+ * off (Projectiles.explode), by four things: a wall in the way stops it; distance, full inside `BLIND_NEAR` and gone at
+ * `BLIND_RANGE` on a smooth curve; which way the eyes point, from all of it dead ahead to a third side on and `BACK_TURNED`
+ * (a tenth) with it behind; and the Glare Shutters hardware (progression/hardware.ts) if fitted.
+ */
+export const BLIND_RANGE = 13;
+export const BLIND_NEAR = 2;
+/** Seconds of white at full strength, and at the faintest. */
+export const BLIND_SECONDS = 5.5;
+export const BLIND_MIN_SECONDS = 0.4;
 const BLIND_INTENSITY = 11;
-/** Share of the blinding that having your back to it still costs. */
-const BACK_TURNED = 0.42;
+/** Fainter than this and the eyes do not notice: the bang is only heard. */
+export const FLASH_FLOOR = 0.03;
+/** Share of the blinding that having your back to it still costs: a brief white-out at most. */
+export const BACK_TURNED = 0.1;
+/** Seconds a soldier stays dazed by a bang at full strength (`injuries.concussedUntil`), and the faintest that dazes at all. */
+export const DAZE_SECONDS = 3;
+export const DAZE_FLOOR = 0.12;
+/** A standing soldier's eyes above his feet, metres. */
+const SOLDIER_EYE = 1.6;
+
+/**
+ * How hard a bang hits a pair of eyes, 0..1. `distance` in metres from the eyes; `facing` the cosine of the angle between
+ * where the eyes look and the bang (1 dead ahead, 0 side on, -1 behind). Walls are the caller's.
+ */
+export function flashStrength(distance: number, facing: number): number {
+  if (!(distance < BLIND_RANGE)) return 0;
+  const x = clamp((distance - BLIND_NEAR) / (BLIND_RANGE - BLIND_NEAR));
+  const near = 1 - x * x * (3 - 2 * x);
+  const f = (clamp(facing, -1, 1) + 1) / 2;
+  return clamp(near * (BACK_TURNED + (1 - BACK_TURNED) * f * f));
+}
+
+/** Seconds of white for a bang of `strength`. */
+export function flashSeconds(strength: number): number {
+  return BLIND_MIN_SECONDS + (BLIND_SECONDS - BLIND_MIN_SECONDS) * clamp(strength);
+}
+
+/**
+ * Seconds a soldier is dazed by a bang at `at` (0 for none), by the player's rules: his head, where he faces (`yaw`), and a wall
+ * between (`clearLine`). Thrown back at his squad, a flash does to them what theirs does to the player.
+ */
+export function soldierDaze(s: { e: { position: THREE.Vector3; yaw: number } }, at: THREE.Vector3, clearLine: (a: THREE.Vector3, b: THREE.Vector3) => boolean): number {
+  _head.copy(s.e.position);
+  _head.y += SOLDIER_EYE;
+  const d = _head.distanceTo(at);
+  if (!(d < BLIND_RANGE)) return 0;
+  _to.subVectors(at, _head);
+  const facing = d > 1e-3 ? (Math.sin(s.e.yaw) * _to.x + Math.cos(s.e.yaw) * _to.z) / d : 1;
+  const strength = flashStrength(d, facing);
+  if (strength < DAZE_FLOOR || !clearLine(at, _head)) return 0;
+  return DAZE_SECONDS * strength;
+}
+
+/** What the player wears against a bang: Glare Shutters set these (progression/hardware.ts). 1 is bare eyes. */
+interface Eyes {
+  flashStrengthScale?: number;
+  flashSecondsScale?: number;
+}
 
 const _to = new THREE.Vector3();
+const _head = new THREE.Vector3();
 
 /** Toggled by player settings (ui/settings.ts). When false, incoming near-miss rounds produce no suppression blur, jolt or duck. */
 export const SuppressionSetting = { enabled: true };
@@ -52,6 +107,8 @@ export class Suppression {
   private pulseAt = 0;
   private blindUntil = 0;
   private blindSeconds = 1;
+  /** The last bang that reached the eyes, for anyone measuring (tools/scripts/flash-eyes.mjs). */
+  readonly last = { strength: 0, seconds: 0 };
 
   constructor(private readonly w: AiWorld) {}
 
@@ -89,28 +146,37 @@ export class Suppression {
     this.ctx.camera.kick(rand(-kick, kick), rand(-kick, kick), rand(-kick, kick) * 0.6);
   }
 
-  /** A bang went off at `at`. A wall in the way is the only thing that stops it. */
+  /** A bang went off at `at`, this frame: a wall, distance, where the eyes look and Glare Shutters decide how blind. */
   flash(at: THREE.Vector3): boolean {
     const { w } = this;
     const p = w.player;
     if (p.decoy) return false;
     const d = p.eye.distanceTo(at);
-    if (d > BLIND_RANGE || !w.director.clearLine(at, p.eye)) return false;
-    _to.subVectors(at, p.eye).normalize();
-    const facing = BACK_TURNED + (1 - BACK_TURNED) * Math.max(0, _to.dot(p.forward));
-    const strength = clamp((1 - (d / BLIND_RANGE) ** 2) * facing);
-    const seconds = BLIND_SECONDS * (0.45 + 0.55 * strength);
+    if (d >= BLIND_RANGE || !w.director.clearLine(at, p.eye)) return false;
+    _to.subVectors(at, p.eye);
+    const facing = d > 1e-3 ? _to.dot(p.forward) / d : 1;
+    const eyes = this.ctx.player as Ctx['player'] & Eyes;
+    const strength = flashStrength(d, facing) * (eyes.flashStrengthScale ?? 1);
+    if (strength < FLASH_FLOOR) return false;
+    const seconds = flashSeconds(strength) * (eyes.flashSecondsScale ?? 1);
+    this.last.strength = strength;
+    this.last.seconds = seconds;
     const { audio, camera, render } = this.ctx;
     // The curve in post is the square of what is left, so this stays white for over half of `seconds` and then comes back slowly.
-    render.post.flash(0xffffff, BLIND_INTENSITY * strength, seconds);
+    // The white is added on top of the picture and saturates past about 1, so it goes by the square of the strength: a bang
+    // full in the face (1) is 11 and white for seconds, one behind the player (0.1) is 0.11, a haze and not a white-out.
+    render.post.flash(0xffffff, BLIND_INTENSITY * strength * strength, seconds);
     render.post.chromatic(0.5 * strength, seconds);
     camera.addTrauma(0.35 * strength);
     camera.kick(rand(-0.05, 0.05) * strength, rand(-0.05, 0.05) * strength, rand(-0.08, 0.08) * strength);
-    audio.duck(0.9, seconds);
+    audio.duck(0.9 * clamp(strength * 1.6), seconds);
     audio.play('ear_ring', { volume: strength, duration: seconds, unaffectedByTime: true });
+    // A second, fainter bang does not cut a worse one short.
+    if (w.now + seconds > this.blindUntil) {
+      this.blindUntil = w.now + seconds;
+      this.blindSeconds = seconds;
+    }
     this.blind = Math.max(this.blind, strength);
-    this.blindUntil = w.now + seconds;
-    this.blindSeconds = seconds;
     if (SuppressionSetting.enabled) {
       this.level = Math.max(this.level, strength);
       this.quietAt = w.now + seconds * 0.6;

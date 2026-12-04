@@ -62,7 +62,7 @@ import { RouteFinder, type NavGrid } from './routes';
 import { discharge, enlist, Soldier, soldierOf, type Urgency } from './soldier';
 import { OutpostSquad, type Door } from './squad';
 import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, type StealthArc, type StealthHudSnapshot, type StealthState } from './stealth';
-import { Suppression } from './suppression';
+import { Suppression, soldierDaze } from './suppression';
 import { dropGrenade, soldierAttacks } from './weapons';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
@@ -98,8 +98,6 @@ const MAX_PRISONERS = 8;
 const REACHED_GATE = 2.2;
 /** Seconds before a man who gave up starts looking for a way out of it. */
 const SECOND_THOUGHTS = 4;
-/** Metres from the bang that a man in the room is blinded too. It is a real grenade, and it does not know whose side it is on. */
-const FLASH_FRIENDLY = 5;
 /** Seconds of a look at the player reloading or hurt that the whole side treats as a chance. */
 const RELOAD_OPENING = 3.5;
 const HURT_OPENING = 3;
@@ -130,6 +128,7 @@ const CALLED_FOR = 7;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _heard = new THREE.Vector3();
+const _bang = new THREE.Vector3();
 
 interface PostureHost {
   disarm?(): void;
@@ -252,6 +251,9 @@ export class Outpost {
   private readonly radioPosition = new THREE.Vector3();
   private readonly radioOrigin = new THREE.Vector3();
   private readonly fleePlacesBuf: THREE.Vector3[] = [];
+  /** Soldiers dazed by bangs, for anyone measuring (tools/scripts/flash-eyes.mjs). */
+  dazed = 0;
+  private readonly clearLine = (a: THREE.Vector3, b: THREE.Vector3): boolean => this.w.director.clearLine(a, b);
   private readonly bangs: Bang[] = [
     { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null },
   ];
@@ -398,6 +400,7 @@ export class Outpost {
     });
     events.on('weapon:reload', r => { if (r.phase === 'start') this.seizeOpening('opening', RELOAD_OPENING, undefined, this.own()); });
     events.on('player:damaged', () => this.onPlayerHurt());
+    events.on('flashbang:bang', b => this.bang(_bang.copy(b.position), this.soldiers.find(s => s.e.uid === b.by) ?? null, b.returned));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1753,6 +1756,10 @@ export class Outpost {
   // Flashbangs
   // -------------------------------------------------------------------------------------------
 
+  /**
+   * A bang booked `fuse` seconds ahead at `at`, not tied to any grenade: for scripts and probes. A thrown flashbang is not
+   * booked: its light goes off where the grenade itself does (`flashbang:bang` -> `bang`).
+   */
   flashbang(at: THREE.Vector3, fuse: number, by: Soldier | null = null): void {
     let b = null;
     for (let i = 0; i < this.bangs.length; i++) {
@@ -1766,31 +1773,47 @@ export class Outpost {
     b.at = this.w.now + fuse;
     b.by = by;
     b.position.copy(at);
-    // Co-op host: it goes off on every screen, and each player's own eyes decide how blind they go.
-    this.w.ctx.coop?.world?.warnings.bang(at, fuse);
   }
 
   private updateBangs(now: number): void {
-    const { ctx } = this.w;
     for (const b of this.bangs) {
       if (!b.live || now < b.at) continue;
       b.live = false;
-      ctx.audio.play('grenade_explode', { position: b.position, pitch: 1.6, volume: 0.8 });
-      ctx.render.lights.flash(b.position, 0xffffff, 18, 12, 0.25);
       _b.copy(b.position);
       _b.y += 0.6;
+      this.bang(_b, b.by, false);
+      b.by = null;
+    }
+  }
+
+  /**
+   * A flashbang went off at `at`, this frame, wherever it had got to (Projectiles.explode emits `flashbang:bang`): a soldier's
+   * own, or one a player kicked, threw back, batted or shot. Every pair of eyes is judged by the same rules (suppression.ts
+   * `flashStrength`: a wall, distance, which way they look): the player's here, each guest's on their own screen (`bang`
+   * with no delay), and the men's here, as a daze (`injuries.concussedUntil`). On a co-op guest it is that player's own
+   * returned flash: only their own eyes are judged here; the men are the host's.
+   */
+  bang(at: THREE.Vector3, by: Soldier | null, returned: boolean): void {
+    const { ctx } = this.w;
+    const now = this.w.now;
+    ctx.audio.play('grenade_explode', { position: at, pitch: 1.6, volume: 0.8 });
+    ctx.render.lights.flash(at, 0xffffff, 18, 12, 0.25);
+    if (!this.guest()) {
+      // Co-op host: it goes off on every screen now, and each player's own eyes decide how blind they go.
+      ctx.coop?.world?.warnings.bang(at, 0);
       let first: Soldier | null = null;
       for (const s of this.soldiers) {
-        if (s.fighting && s.e.position.distanceToSquared(_b) < FLASH_FRIENDLY * FLASH_FRIENDLY) {
-          s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, now + 1.5);
-          if (s !== b.by) first ??= s;
-        }
+        if (!s.fighting) continue;
+        const seconds = soldierDaze(s, at, this.clearLine);
+        if (seconds <= 0) continue;
+        s.injuries.concussedUntil = Math.max(s.injuries.concussedUntil, now + seconds);
+        this.dazed++;
+        if (s !== by) first ??= s;
       }
-      // His own men dazed by his own flash: "Who threw that?" -> "...The enemy did."
-      if (first) this.comms.talk.flashed(b.by, first);
-      b.by = null;
-      // Co-op: the opening is the blinded player's. The host's own eyes here; a guest says when it was theirs (`told`, 'blind').
-      if (this.suppression.flash(_b)) this.seizeOpening('opening', BLIND_OPENING, { blind: true }, this.own());
+      // His own men dazed by his own flash: "Who threw that?" -> "...The enemy did." Thrown back, it was the enemy's.
+      if (first && !returned) this.comms.talk.flashed(by, first);
     }
+    // Co-op: the opening is the blinded player's. The host's own eyes here; a guest says when it was theirs (`told`, 'blind').
+    if (this.suppression.flash(at) && !this.guest()) this.seizeOpening('opening', BLIND_OPENING, { blind: true }, this.own());
   }
 }

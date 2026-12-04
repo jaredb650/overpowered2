@@ -90,7 +90,7 @@ export type WorldEvent =
   | MeleeFxEvent    // world/remoteFire.ts: mfx
   | KataEvent       // world/remoteFire.ts: kata
   | HurtEvent       // world/targeting.ts: hurt, shove, ghost
-  | EnemyFireEvent  // world/enemyFire.ts: ray, proj, projx, projhit, efx
+  | EnemyFireEvent  // world/enemyFire.ts: ray, proj, projx, projhit, projret, efx
   | AttackEvent     // world/attacks.ts: atk, atkf, atke, say, bossfx
   | WarningEvent    // world/warnings.ts: zone, glint, laser, shock, strike, bang
   | VillainEvent    // world/villain.ts: cmd

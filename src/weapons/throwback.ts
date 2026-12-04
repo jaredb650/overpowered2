@@ -5,6 +5,8 @@
  * exercise every edge case deterministically without pulling in DOM or rendering.
  */
 import * as THREE from 'three';
+import type { Ctx } from '../core/contracts';
+import type { GrenadeReturn } from '../core/gameplay';
 
 export interface IncomingGrenade {
   /** World position of the live grenade. */
@@ -92,4 +94,17 @@ export function safeThrowbackFuse(currentFuse: number): number {
 
 export function isThrowbackSource(source: string): boolean {
   return source === THROWBACK.fragSource || source === THROWBACK.flashSource;
+}
+
+/** A flashbang, the enemy's own or one sent back: its light goes off where it explodes (`flashbang:bang`). */
+export function isFlashSource(source: string): boolean {
+  return source === 'flashbang' || source === THROWBACK.flashSource;
+}
+
+/**
+ * Tells the game a live enemy grenade was sent back (`grenade:returned`): thrown, kicked, batted with a blade or shot down.
+ * Called where it happens alone and on the co-op host (a guest's return reaches the host as `projret` or `projhit`).
+ */
+export function announceReturn(ctx: Pick<Ctx, 'events'>, how: GrenadeReturn, thrower: number, flash: boolean, at: THREE.Vector3): void {
+  ctx.events.emit('grenade:returned', { how, thrower: thrower > 0 ? thrower : null, kind: flash ? 'flash' : 'frag', pos: at.clone() });
 }

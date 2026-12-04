@@ -50,7 +50,7 @@ export type StreakImplantId =
 export type HardwareImplantId =
   | 'jumpJet' | 'blastBoots' | 'dermalPlating' | 'secondHeart' | 'magBoots'
   | 'longDash' | 'recoilThrusters' | 'hydraulicArm' | 'blastLining' | 'steadyHand'
-  | 'kineticPlating' | 'cloakWeave' | 'slideSpikes' | 'voiceBox' | 'fieldMedic'
+  | 'kineticPlating' | 'cloakWeave' | 'slideSpikes' | 'voiceBox' | 'fieldMedic' | 'glareShutters'
   // Off-Label high-risk hardware (no Maker affiliation)
   | 'glassJaw' | 'bleeder' | 'heavyFrame';
 
@@ -379,7 +379,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     lore: 'Turns coordinated fire into shared neural bandwidth. The Council counts this as a team-building exercise.',
   }),
 
-  // ── Hardware (Passive Always-On, 15) ───────────────────────────────────────
+  // ── Hardware (Passive Always-On, 16) ───────────────────────────────────────
   jumpJet: hardware({
     id: 'jumpJet', name: 'Jump Jet', label: 'JUMP JET', color: '#3dffc8',
     cls: 'move', region: 'back', maker: 'aetherlift',
@@ -449,6 +449,13 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     price: 850, wave: 1, part: 'Vernier gyro wrist-damper',
     does: 'Doubles ADS focus-zoom breath hold from 3.5 s to 7.0 s and cuts breath cooldown by 25%.',
     lore: 'Gyro-stabilised wrist dampers. Double the time to hold your breath; the Council does not bill for oxygen.',
+  }),
+  glareShutters: hardware({
+    id: 'glareShutters', name: 'Glare Shutters', label: 'GLARE SHUTTERS', color: '#bfefff',
+    cls: 'kill', region: 'head', maker: 'vernier',
+    price: 900, wave: 2, part: 'Vernier photochromic eyelids',
+    does: 'Flashbangs blind you 60% less and for half as long. Does nothing for the noise.',
+    lore: 'Photochromic eyelids that shut before you have formed an opinion about the light. Rated for flashbangs, arc welding and the annual review.',
   }),
   kineticPlating: hardware({
     id: 'kineticPlating', name: 'Kinetic Plating', label: 'KINETIC PLATING', color: '#ff6e40',
@@ -523,7 +530,7 @@ export const STREAK_ORDER: readonly StreakImplantId[] = [
 ];
 
 export const HARDWARE_ORDER: readonly HardwareImplantId[] = [
-  'steadyHand', 'magBoots', 'slideSpikes', 'recoilThrusters', 'dermalPlating',
+  'steadyHand', 'glareShutters', 'magBoots', 'slideSpikes', 'recoilThrusters', 'dermalPlating',
   'blastLining', 'fieldMedic', 'blastBoots', 'voiceBox', 'hydraulicArm',
   'longDash', 'cloakWeave', 'kineticPlating', 'jumpJet', 'secondHeart',
   'glassJaw', 'bleeder', 'heavyFrame',

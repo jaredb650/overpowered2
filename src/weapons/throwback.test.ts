@@ -316,3 +316,102 @@ describe('Grenade Throwback & Deflection', () => {
     expect(award).toHaveBeenCalledWith(THROWBACK.bonusScore, 'RETURN TO SENDER', expect.any(THREE.Vector3));
   });
 });
+
+/** Every `emit(name, payload)` the harness saw for `name`. */
+function emitted(ctx: Ctx, name: string): Record<string, unknown>[] {
+  return (ctx.events.emit as ReturnType<typeof vi.fn>).mock.calls.filter(c => c[0] === name).map(c => {
+    const p = c[1] as Record<string, unknown>;
+    // `flashbang:bang`'s payload is reused: copy what it said at the time.
+    return { ...p, position: (p.position as THREE.Vector3 | undefined)?.clone() };
+  });
+}
+
+function enemyGrenade(combat: Combat, source: 'flashbang' | 'frag', at: THREE.Vector3, fuse = 0.6, thrower = 42): void {
+  combat.spawnProjectile({ origin: at, velocity: new THREE.Vector3(), kind: 'grenade', team: 'enemy', damage: 0, source, fuse, thrower });
+}
+
+describe('A flashbang goes off where the grenade does (owner, 2026-12-04)', () => {
+  it('thrown back, its bang is far down the throw, and the return is told as `throw` with its thrower', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    enemyGrenade(combat, 'flashbang', new THREE.Vector3(0, 0.3, -1.5));
+    combat.throwBackGrenade(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 1);
+    const back = emitted(ctx, 'grenade:returned');
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ how: 'throw', thrower: 42, kind: 'flash' });
+    expect((back[0]!.pos as THREE.Vector3).z).toBeCloseTo(-1.5, 1);
+    for (let i = 0; i < 15; i++) combat.update();
+    const bangs = emitted(ctx, 'flashbang:bang');
+    expect(bangs).toHaveLength(1);
+    expect(bangs[0]).toMatchObject({ by: 42, returned: true });
+    // Not at the player's feet, where the soldier aimed: 12 m and more down the throw.
+    expect((bangs[0]!.position as THREE.Vector3).distanceTo(ctx.player.eye)).toBeGreaterThan(12);
+  });
+
+  it('left alone it goes off where it lies, unreturned', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    enemyGrenade(combat, 'flashbang', new THREE.Vector3(3, 0.3, -6), 0.2);
+    for (let i = 0; i < 5; i++) combat.update();
+    const bangs = emitted(ctx, 'flashbang:bang');
+    expect(bangs).toHaveLength(1);
+    expect(bangs[0]).toMatchObject({ by: 42, returned: false });
+    expect((bangs[0]!.position as THREE.Vector3).distanceTo(new THREE.Vector3(3, 0.3, -6))).toBeLessThan(0.5);
+    expect(emitted(ctx, 'grenade:returned')).toHaveLength(0);
+  });
+
+  it('a frag makes no bang', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    enemyGrenade(combat, 'frag', new THREE.Vector3(3, 0.3, -6), 0.2);
+    for (let i = 0; i < 5; i++) combat.update();
+    expect(emitted(ctx, 'flashbang:bang')).toHaveLength(0);
+  });
+});
+
+describe('`grenade:returned`: how each return is told (the chatter contract)', () => {
+  it('a kick says kick, a blade swing says slice, a Frame punt says kick', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    enemyGrenade(combat, 'frag', new THREE.Vector3(0, 1.5, -2));
+    expect(combat.batGrenade(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1), 3.4, undefined, undefined, 'kick')).not.toBeNull();
+    enemyGrenade(combat, 'flashbang', new THREE.Vector3(0, 1.5, -2), 0.6, 7);
+    expect(combat.batGrenade(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1))).not.toBeNull();
+    enemyGrenade(combat, 'frag', new THREE.Vector3(30, 0.5, 30), 0.6, 0);
+    expect(combat.puntEnemyGrenades(new THREE.Vector3(30, 0, 30), 6, new THREE.Vector3(29, 0, 29))).toBe(1);
+    const back = emitted(ctx, 'grenade:returned');
+    expect(back.map(b => [b.how, b.kind, b.thrower])).toEqual([['kick', 'frag', 42], ['slice', 'flash', 7], ['kick', 'frag', null]]);
+  });
+
+  it('shot out of the air says shot, and a flash shot down bangs where it was hit', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    enemyGrenade(combat, 'flashbang', new THREE.Vector3(0, 4, -20));
+    const projectiles = (combat as unknown as { projectiles: { live: { live: boolean }[]; detonate(p: unknown): void } }).projectiles;
+    projectiles.detonate(projectiles.live.find(p => p.live));
+    expect(emitted(ctx, 'grenade:returned')[0]).toMatchObject({ how: 'shot', kind: 'flash', thrower: 42 });
+    const bang = emitted(ctx, 'flashbang:bang')[0]!;
+    expect((bang.position as THREE.Vector3).distanceTo(new THREE.Vector3(0, 4, -20))).toBeLessThan(0.5);
+  });
+
+  it('co-op: a guest returning their copy tells the host, not its own game; the host lets the real one go and tells it', () => {
+    // Guest: the copy (cosmetic, numbered by the host) is sent back. The host hears `projret`; nothing local is announced.
+    const guest = makeThrowbackCtx();
+    const world = { projectileReturned: vi.fn(), projectileShot: vi.fn(), projectileGone: vi.fn(), landed: vi.fn(), launched: () => 0, projectile: () => 0, blast: vi.fn() };
+    enemyGrenade(guest.combat, 'flashbang', new THREE.Vector3(0, 0.3, -1.5));
+    const copy = (guest.combat as unknown as { projectiles: { live: { live: boolean; cosmetic: boolean; netId: number }[] } }).projectiles.live.find(p => p.live)!;
+    copy.cosmetic = true;
+    copy.netId = 9;
+    (guest.ctx as unknown as { coop: unknown }).coop = { world };
+    guest.combat.throwBackGrenade(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 1);
+    expect(world.projectileReturned).toHaveBeenCalledWith(9, 'throw');
+    expect(world.projectileShot).not.toHaveBeenCalled();
+    expect(emitted(guest.ctx, 'grenade:returned')).toHaveLength(0);
+
+    // Host: its real grenade, number 9, is let go without a blast, and the return is told with the guest's `how`.
+    const host = makeThrowbackCtx();
+    const hostWorld = { ...world, projectile: () => 9, projectileGone: vi.fn() };
+    (host.ctx as unknown as { coop: unknown }).coop = { world: hostWorld };
+    enemyGrenade(host.combat, 'flashbang', new THREE.Vector3(0, 0.3, -1.5));
+    host.combat.returnProjectile(9, 'kick');
+    expect(emitted(host.ctx, 'grenade:returned')[0]).toMatchObject({ how: 'kick', kind: 'flash', thrower: 42 });
+    expect(hostWorld.projectileGone).toHaveBeenCalledWith(9);
+    for (let i = 0; i < 10; i++) host.combat.update();
+    expect(emitted(host.ctx, 'flashbang:bang')).toHaveLength(0);
+  });
+});

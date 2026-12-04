@@ -1,7 +1,7 @@
 /**
  * Hardware & Off-Label passive implant runtime (Implants v2 — Phase 4).
  *
- * Houses all 18 always-on Hardware units (15 standard + 3 Off-Label: glassJaw, bleeder, heavyFrame).
+ * Houses all 19 always-on Hardware units (16 standard + 3 Off-Label: glassJaw, bleeder, heavyFrame).
  * Owned by `Progression` (`src/progression/index.ts`), synced whenever `loadout` changes, and stepped
  * once per frame with zero hot-path allocations.
  *
@@ -23,6 +23,12 @@ import { aboveFloor } from './callins/shared';
 import type { Stims } from './stims';
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Glare Shutters: what is left of a flashbang's white-out (enemies/outpost/suppression.ts reads these off the player). Strength
+ * times 0.4 and seconds times 0.5: a bang dead ahead at 3 m goes from 0.96 for 5.3 s to 0.38 for 1.2 s.
+ */
+export const GLARE_SHUTTERS = { strength: 0.4, seconds: 0.5 } as const;
 const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|roundhouse|tornado|backKick|wallKick)/;
 
 /** Passive multipliers contributed by fitted Hardware + Off-Label + Maker Sets, consumed by PerkRunner. */
@@ -125,6 +131,8 @@ type ExtendedPlayer = Ctx['player'] & {
   selfBlastDamageScale?: number;
   selfBlastPushScale?: number;
   reviveSpeedScale?: number;
+  flashStrengthScale?: number;
+  flashSecondsScale?: number;
   secondHeartHook?: (() => boolean) | null;
   crouched?: boolean;
   dashing?: boolean;
@@ -278,6 +286,11 @@ export class HardwareRuntime {
       weapons.adsZoom.holdScale = fitted.has('steadyHand') ? 2.0 : 1;
       weapons.adsZoom.cooldownScale = fitted.has('steadyHand') ? 0.75 : 1;
     }
+
+    // 6b. Glare Shutters (flashbangs 60% weaker and half as long; each player's own screen judges their own eyes)
+    const shutters = fitted.has('glareShutters');
+    p.flashStrengthScale = shutters ? GLARE_SHUTTERS.strength : 1;
+    p.flashSecondsScale = shutters ? GLARE_SHUTTERS.seconds : 1;
 
     // 7. Field Medic (co-op 3x revive speed + solo 0.5s stim & +20 armour)
     p.reviveSpeedScale = fitted.has('fieldMedic') ? 3 : 1;

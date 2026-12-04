@@ -628,6 +628,8 @@ export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 
 export interface ProjectileSpec {
   origin: THREE.Vector3;
   velocity: THREE.Vector3;
+  /** An enemy's thrown grenade: the uid of the man who threw it (`grenade:returned`, `flashbang:bang`). */
+  thrower?: number;
   kind: 'rocket' | 'shell' | 'grenade' | 'bullet' | 'plasma' | 'stake' | 'flame' | 'acid';
   team: Team;
   damage: number;
@@ -770,7 +772,7 @@ export interface CombatSystem extends GameSystem {
   /** Grabs the best live enemy grenade within reach and hurls it down `forward` as a player grenade. */
   throwBackGrenade?(eye: THREE.Vector3, forward: THREE.Vector3, playerVel: THREE.Vector3, damageMult?: number): ThrowbackResult | null;
   /** Bats a live grenade within a melee swing cone straight down `forward`; returns hit world point or null. */
-  batGrenade?(eye: THREE.Vector3, forward: THREE.Vector3, reach?: number, speed?: number, includeOwn?: boolean): THREE.Vector3 | null;
+  batGrenade?(eye: THREE.Vector3, forward: THREE.Vector3, reach?: number, speed?: number, includeOwn?: boolean, how?: GrenadeReturn): THREE.Vector3 | null;
   /** Punts all live enemy grenades within `radius` m of `center` away from `awayFrom` (Distraint Frame melee/stomp). */
   puntEnemyGrenades?(center: THREE.Vector3, radius: number, awayFrom: THREE.Vector3, speed?: number): number;
 }
@@ -1257,5 +1259,21 @@ declare module './contracts' {
     'stim:inject': Record<string, never>;
     /** The Gun Kata brain chip went (contracts/chips.ts): co-op tells the host to expect a burst (net/world.ts). */
     'chip:kata': Record<string, never>;
+    /**
+     * A flashbang went off at `position`, wherever it had got to (Projectiles.explode): an enemy's own, or one the player
+     * kicked, threw back, batted or shot. `by` is the enemy uid that threw it (0 unknown); `returned` once a player sent it back.
+     * The payload's vector is scratch: copy it. Never on a co-op guest's copy of the host's grenade (the host's word is `bang`).
+     */
+    'flashbang:bang': { position: THREE.Vector3; by: number; returned: boolean };
+    /**
+     * A player sent a live enemy grenade back (weapons/throwback.ts). Fired on the host (and alone), a guest's through the host.
+     * `how`: 'throw' grabbed and thrown ([G]), 'kick' a kick or the Distraint Frame's punt, 'slice' a sword or other melee
+     * swing batting it, 'shot' shot in mid-air (it goes off where it is). `thrower`: the enemy uid that threw it, or null.
+     * `kind`: 'frag' or 'flash'. `pos`: where it was when it was sent back (a fresh vector, safe to keep).
+     */
+    'grenade:returned': { how: GrenadeReturn; thrower: number | null; kind: 'frag' | 'flash'; pos: THREE.Vector3 };
   }
 }
+
+/** How a player sent an enemy grenade back (`grenade:returned`). */
+export type GrenadeReturn = 'throw' | 'kick' | 'slice' | 'shot';

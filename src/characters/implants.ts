@@ -476,10 +476,25 @@ function servoFore(b: Builder, f: Fore, a: string, variant: 'piston' | 'recoil' 
   }
 }
 
-/** Head optics & acoustic rigs: Vernier monocle, Compliance vocoder/horn, Nullform cowl, Off-Label neural arc. */
-function opticsHead(b: Builder, h: Head, a: string, variant: 'optics' | 'acoustic' | 'cowl' | 'offlabel'): void {
+/** Head optics & acoustic rigs: Vernier monocle, Glare Shutters, Compliance vocoder/horn, Nullform cowl, Off-Label neural arc. */
+function opticsHead(b: Builder, h: Head, a: string, variant: 'optics' | 'shutters' | 'acoustic' | 'cowl' | 'offlabel'): void {
   visorBand(b, h, Math.PI * 1.02, 0.016, 0x181a20);
-  if (variant === 'optics') {
+  if (variant === 'shutters') {
+    // Glare Shutters: a brow rail across the front, two smoked eyelid plates hung from it, raked to follow the face, each with
+    // one thin lit line along its top edge, and a shutter motor on each temple.
+    const front = h.z + h.r * 1.04 + 0.012;
+    b.ring('metal', h.r + 0.022, 0.0055, h.y + 0.032, DARK_STEEL, Math.PI * 0.62, [1, 1, 1.1]);
+    for (const k of [-1, 1]) {
+      const x = k * 0.037;
+      const rake = k * 0.3;
+      b.plate('plate', 0.05, 0.03, 0.008, 0x162029, [x, h.y + 0.006, front], [0.12, rake, 0]);
+      b.box('glow', 0.04, 0.0024, 0.002, a, [x, h.y + 0.019, front + 0.0045], [0.12, rake, 0]);
+      b.box('metal', 0.006, 0.012, 0.006, STEEL, [x, h.y + 0.026, front - 0.002], [0, rake, 0]);
+      b.plate('metal', 0.022, 0.036, 0.04, DARK_STEEL, [k * (h.r + 0.008), h.y + 0.012, h.z + 0.045]);
+      b.cyl('metal', 0.008, 0.008, 0.012, STEEL, [k * (h.r + 0.022), h.y + 0.012, h.z + 0.045], [0, 0, Math.PI / 2], 12);
+    }
+    b.box('metal', 0.016, 0.008, 0.008, STEEL, [0, h.y + 0.022, front - 0.003]);
+  } else if (variant === 'optics') {
     // Asymmetric precision rangefinder monocle over right eye + temple processor
     const r = h.r * 1.08 + 0.018;
     b.cyl('metal', 0.022, 0.02, 0.026, DARK_STEEL, [-0.036, h.y + 0.004, h.z + r], [Math.PI / 2, 0, 0], 16);
@@ -693,6 +708,7 @@ function buildBodyPart(id: PartId, kind: PartKind, body: Character): THREE.Group
     else if (id === 'voiceBox' || id === 'reputation' || id === 'interrogator') opticsHead(b, BODY.head, a, 'acoustic');
     else if (id === 'unseen') opticsHead(b, BODY.head, a, 'cowl');
     else if (id === 'glassJaw') opticsHead(b, BODY.head, a, 'offlabel');
+    else if (id === 'glareShutters') opticsHead(b, BODY.head, a, 'shutters');
     else opticsHead(b, BODY.head, a, 'optics');
   } else if (kind === 'shinL' || kind === 'shinR') {
     const shin = kind === 'shinL' ? H.shinL : H.shinR;

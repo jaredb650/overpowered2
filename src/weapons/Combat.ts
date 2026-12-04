@@ -10,7 +10,7 @@ import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, t
 import type {
   CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
-import { toldKill } from '../core/gameplay';
+import { toldKill, type GrenadeReturn } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import type { MuzzleKind } from '../core/contracts';
 import { clamp, rand } from '../core/math';
@@ -1307,6 +1307,11 @@ export class Combat implements CombatSystem {
     if (p && !p.cosmetic) this.projectiles.detonate(p);
   }
 
+  /** Co-op host: a guest sent enemy grenade `netId` back on their screen (net/world/enemyFire.ts `projret`). */
+  returnProjectile(netId: number, how: GrenadeReturn): void {
+    this.projectiles.returnedByGuest(netId, how);
+  }
+
   // -------------------------------------------------------------------------------------------
   // Explosions
   // -------------------------------------------------------------------------------------------
@@ -1648,8 +1653,9 @@ export class Combat implements CombatSystem {
     reach?: number,
     speed?: number,
     includeOwn?: boolean,
+    how?: GrenadeReturn,
   ): THREE.Vector3 | null {
-    return this.projectiles.batGrenade(eye, forward, reach, speed, includeOwn);
+    return this.projectiles.batGrenade(eye, forward, reach, speed, includeOwn, how);
   }
 
   puntEnemyGrenades(
