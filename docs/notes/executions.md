@@ -403,3 +403,104 @@ Known, and not the scene's to fix:
 - The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
   the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
   from the side.
+
+## Stage C1: the knife (`scenes/knife.ts`)
+
+The second real scene, built on the pistol's pattern: the left hand shuts on his collar and yanks him in, the right hand holds
+the Shiv low in a hammer grip (blade up out of the thumb side), winds up, thrusts up under his ribs (the blade clipped to the
+exact guard-to-chest gap so it reads as going in), jerks upward a second time, pulls the blade out, and the left hand opens flat
+to shove him back. One file, `scenes/knife.ts`, and its test `scenes/knife.test.ts`. Damage source `execute_knife`. Offered for
+any soldier on `stand` and `kneel` (covering cowering and panicked men too).
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way; Shiv rising low right | hands up beside his head, head back 0.10 rad, trembling | |
+| 0.20 | left hand shut on his collar (`HANDS.foregrip`); Shiv ready low right (`HANDS.hilt`) | head back 0.18 rad | `gear_rustle` |
+| 0.20 to 0.30 | right hand drops 6 cm to wind up | yanked 0.10 m toward the player | `knife_swing` at 0.30 |
+| 0.38 | **thrust up under the ribs**: guard closes to 5.5 cm from chest, blade shortened to match | up 3 cm on his toes, hands drop low toward ribs, head back 0.30 rad | `knife_flesh`, `vox_choke`, `blood` + `mark` (`slash`, 0.65), `fov` [-3, 0.25], `kick` [-0.03, 0]; camera pitches +0.05 rad |
+| 0.55 | **second upward jerk**: guard closes to 2.5 cm from chest | up another 4 cm (7 cm total), head back 0.35 rad, tremble 2.8 | `flesh_slosh`, `blood` + `mark` (`slash`, 1.0), `shake` 0.14 |
+| 0.85 to 0.95 | blade pulled out down and back, restored to full length by 0.95 | drops back to his feet and eases back to his spot (still for `ROOT_STILL` 0.10 s) | `flesh_slosh` and `blood` spurt at 0.95 |
+| 0.97 | left hand opens flat on his collar (`PALM_SHOVE`) | | |
+| 1.05 | **shove and kill**: opened left palm drives 15 cm straight forward | `slash` to `chest` (over 40, force 15), thrown 3.6 m/s away and 1.3 m/s up -> ragdoll | `shake` 0.18, `kick` [0.02, 0] |
+| 1.12 to 1.28 | both hands down and out of the picture | | camera pitch returns to 0 by 1.40 as the core levels the look |
+| 1.30 | the player's own gun starts back up | | |
+| 1.45 | the player is free (0.5 s of grace) | | |
+
+Length 1.45 s, field of view 80. Framing: standing 0.62 m feet to feet, aimed at his collar, no drop; kneeling 0.55 m, aimed at
+his collar, eye lowered 0.32 m (keeps a kneeling Sniper at 0.331 m, comfortably outside the 0.30 m clearance).
+
+### How it is made
+
+- **The left hand** is keyed on his collar (`on: 'collar'`, 8.5 cm to his right, 6 cm up, 5 cm in front of the plate, keeping
+  centre chest clear for the blade) from 0.20 to 0.97 s, opening from `HANDS.foregrip` to a flat palm (`PALM_SHOVE`) at 0.97 s.
+  `hooks.frame` records the opened palm's exact view-space position just before 0.97 s and drives it 15 cm straight forward
+  (`SHOVE_DIST = 0.15`, clamped within 0.66 m of the eye so the left sleeve end stays off screen) into the kill at 1.05 s before
+  handing back to the exit key.
+- **The Shiv hand** is keyed in view space (`view` keys) from the Shiv's `gripR` socket (`GRIP`, `GUARD_Z = -0.062`,
+  `TIP_Z = -0.238`, checked against the real model in `knife.test.ts`), held in `HANDS.hilt` for the whole scene. Every key and
+  the frame hook share one fixed thrust plane (`YAW_IN = 25°`, `CANT = -20°`) and one blade-flank roll (`SIDE = -65°`) and vary
+  only pitch about the blade's perpendicular axis (`pose(pitch)`), so twist about the blade (`gunRoll`) is essentially zero
+  (0.008 to 0.026 degrees, limit 3).
+- **Exact chest entry and blade clipping (`hooks.frame`, zero allocation).** From wind-up through pull-out (`held(t)`), the hook
+  aims the blade along `ELEV = 28°` up in the world (clamped to 22–58° in screen pitch so wrists stay under 22.5° on kneel and
+  all archetypes) straight through `sternum` + `[0, -0.025, 0.005]`, places the guard at `guardGap(t)` (26 cm wind-up -> 5.5 cm
+  thrust -> 2.5 cm second jerk -> 21 cm pull-out), and clips every blade vertex beyond the guard-to-chest distance (plus the
+  `muzzle` socket used for `metrics().muzzleGap`) so zero blade draws past his chest surface. `begin` and `end` restore the
+  original vertex Z positions cleanly.
+- **His posture.** Hands up beside his head (`HANDS_UP`, `flare: 0`, same as `pistol.ts`) on grab/wind-up, then dropping low
+  toward his ribs (`HANDS_IMPALED`, `y: -0.45`, `flare: 0`) on the thrust so elbows stay tucked back rather than flaring out.
+
+### Different from the spec's table (6.5)
+
+- `force: 15` newton-seconds (not 60) and `fling: { speed: 3.6, dir: [0, 0, -1], up: 1.3 }` (not 2.8 away, 0.6 up): with `fling=0`,
+  `force: 15` keeps the handoff jump under 3 cm (1.92 cm stand, 2.68 cm kneel) and post-kill speed under 2 m/s (1.81 m/s both);
+  with the throw on, `speed: 3.6, up: 1.3` lands both standing (1.75 m) and kneeling (1.02 m) Troopers inside K4's 1.0–2.5 m
+  range while keeping `speedAfter` (4.02 / 4.01 m/s) well below 1.5× throw speed (5.74 m/s, and also under 1.5 × 2.8 = 4.20 m/s).
+- Small camera pitch lift (`+0.05 rad`) from thrust through `KILL + 0.1`, returning to `0` by 1.40 s, keeps his face and helmet
+  inside the top of the frame while holding the sternum entry inside the middle half of the screen.
+- Entry point is `sternum` with chest-bone offset `[0, -0.025, 0.005]` instead of `sternum - 0.1, 0.25 m along his up-and-back`.
+- Extra impact feedback: `shake: 0.14` at the second jerk (0.55 s); `shake: 0.18` and `kick: [0.02, 0]` at the shove kill (1.05 s).
+
+### Measured (the fixed views, `metrics()`; Trooper unless named; Pass 3)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| clipped blade tip to sternum entry at 0.40 s (`muzzleGap`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| left palm off its collar anchor (`contactErrL`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| worst wrist bend, left / right | 17.2 / 21.7 deg | 17.2 / 21.9 deg | 17.2 / 21.9 deg | 17.2 / 21.7 deg |
+| twist of the Shiv about its blade (`gunRoll`) | 0.012 deg | 0.009 deg | 0.016 deg | 0.026 deg |
+| glide error at 0.2 s | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg |
+| nearest part of him to the camera (`camNearest`) | 0.426 m | 0.395 m | 0.392 m | 0.426 m |
+| start jump (`beginJump`) | 2.58 cm | 0.18 cm | 0.24 cm | 2.58 cm |
+| handoff jump / worst speed after, `fling=0` | 1.92 cm / 1.81 m/s | 2.68 cm / 1.81 m/s | | |
+| handoff jump / worst speed after, with throw | 6.59 cm / 4.02 m/s | 6.59 cm / 4.01 m/s | 6.59 cm / 4.02 m/s | 6.59 cm / 4.02 m/s |
+| he lands from where he stood or knelt (`landed`) | 1.75 m | 1.02 m | 1.03 m | 1.75 m |
+| `fovRatio`, sleeve end on screen, player damage, through a wall | 1.000, never, 0, no | same | same | same |
+
+Sizes, stair and wall (Pass 3, `metrics()`):
+
+| config | `contactErrL` | `wristL` / `wristR` | `camNearest` | `muzzleGap` | `gunRoll` | `landed` | through wall |
+|---|---|---|---|---|---|---|---|
+| Warden stand | 0.0 cm | 17.2 / 22.2 deg | 0.482 m | 0.0 cm | 0.013 deg | 1.72 m | no |
+| Warden kneel | 0.0 cm | 17.2 / 21.7 deg | 0.352 m | 0.0 cm | 0.026 deg | 1.10 m | no |
+| Sniper stand | 0.0 cm | 17.2 / 21.7 deg | 0.397 m | 0.0 cm | 0.010 deg | 1.61 m | no |
+| Sniper kneel | 0.0 cm | 17.2 / 21.7 deg | 0.331 m | 0.0 cm | 0.008 deg | 1.11 m | no |
+| Trooper stand, `stair=1` | 0.0 cm | 17.2 / 21.7 deg | 0.425 m | 0.0 cm | 0.009 deg | 1.62 m | no |
+| Trooper kneel, `stair=1` | 0.0 cm | 17.2 / 21.9 deg | 0.395 m | 0.0 cm | 0.026 deg | 0.50 m | no |
+| Trooper stand, `wall=1` | 0.0 cm | 17.2 / 21.7 deg | 0.425 m | 0.0 cm | 0.024 deg | 0.25 m | no |
+| Trooper kneel, `wall=1` | 0.0 cm | 17.2 / 21.9 deg | 0.395 m | 0.0 cm | 0.012 deg | 0.48 m | no |
+
+Every archetype passes S3, S4, S7, S9, S14, S15 with no type taken off the allowed list.
+
+Frame times (measured on a loaded machine, load average 19.03, where the rule is under 6): standing 5.231 ms in the scene against
+4.292 ms idle (+0.94 ms), worst frame 11.4 ms (limit 25 ms); kneeling 5.367 ms against 4.007 ms idle (+1.36 ms), worst frame
+15.6 ms. The scene's hooks allocate nothing per frame; re-measure on a quiet machine (< 6 load) for the strict +0.5 ms delta.
+
+### `NEED:` notes
+
+- `NEED: src/weapons/viewmodels/models/knife.ts`: expose a named `blade` part (`model.parts.blade`) on the Shiv model so `knife.ts` (and later `floorKnife.ts`) can shorten or clip the blade through `api.prop('knife').parts` instead of caching and clamping blade vertex Z coordinates directly on the merged mesh's `BufferAttribute`.
+- `NEED: src/enemies/outpost/executions/scenes/pistol.test.ts`: force `'pistol'` explicitly in the integration cases that currently call `startOn` without a scene id (assuming `pistol` is the only real scene registered); with `knife` also registered as a real scene, 3 cases in `pistol.test.ts` fail when `pick` selects `'knife'`.
+
