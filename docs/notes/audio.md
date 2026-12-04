@@ -416,6 +416,26 @@ against 0.34), the suppressed stream -10.8 against -11.7 (0.24 against 0.26), wi
 let ring to the end reads lower integrated (bare -24.4 against -21.6 LUFS, suppressed -24.8 against -22.8): the new takes' tails die
 away faster; the crack itself is matched. Not yet heard in game.
 
+**The Tacker's magazine** (2026-12-04, the owner's `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`). Both 44.1 kHz stereo 320 kbit/s
+MP3s (0.39 and 0.29 s, left and right 0.99 and 0.98 alike), silent for the first 52 and 54 ms, 13 dB apart as delivered: the remove
+quiet (peak -9.5 dBFS, loudest 50 ms 0.054 averaged to mono), the insert loud (peak -2.2 dBFS, 0.240). Each averaged to mono, the
+lead-in cut to 1 ms before the first sound, peaks to -1.2 dBFS (+8.4 and +1.1 dB), a cosine fade at the end (30 and 12 ms; the insert
+recording stops 10 ms after its clunk), 160 kbit/s mono in `sfx/guns/`. The insert is then cut in two at 190 ms, at the quiet gap
+before the clunk: `tacker_mag_insert` (the mag sliding into the grip, 0.190 s, a 5 ms fade-out; first knock 52 ms in) and
+`tacker_mag_in` (the seat clunk, 0.044 s, a 1 ms fade-in; the clunk 5 ms in), so each lands on its own moment of the clip at any
+reload speed (akimbo doubles it, the magwell and fire-rate boosts shorten it). They replace the synth `reload_mag_out` /
+`reload_mag_in` on the Tacker only (`WEAPONS.tacker.reloadFoley`); the charging handle stays `gimlet_rack_bolt`. On the `foley`
+mix, levelled to what they replace as played (the audio report: loudest 50 ms x the row's gain): `reload_mag_out` and
+`reload_mag_in` played at 0.126, so `tacker_mag_out` is level 0.126 at loudness 0.1355 and `tacker_mag_in` 0.126 at 0.2597; the
+slide-in keeps the gain it shares with the clunk in the recording (level 0.096 at 0.198). As delivered that is the quiet remove
+raised 7.4 dB and the loud insert lowered 5.6 dB. The shot (0.26) stays 6.3 dB over them, and they sit level with the charging
+handle (`gimlet_rack_bolt` 0.125 as played). Cues on the clip (`viewmodels/models/tacker.ts`, 1.0 s): from empty out 0.05 (the mag
+starts down at 0.05), insert 0.288 (its first knock as the mag enters the grip at 0.34), clunk 0.475 (on the seat at 0.48),
+charging handle 0.76; tactical (0.78 s) out 0.06, insert 0.353 (enters at 0.42), clunk 0.594 (seats at 0.60), no charging handle.
+Akimbo and the riot shield play the same cues over their own reload time; other players hear them through the Watcher, which plays
+`reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
+`src/weapons/tackerReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
