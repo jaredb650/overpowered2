@@ -107,6 +107,15 @@ export class EnemyChopper extends Vehicle {
   private readonly drift = new THREE.Vector3();
   private readonly fires: EmitterHandle[] = [];
   private readonly speaker: AirSpeaker;
+  /** Overtime fuel egress: leaves the map cleanly with no wreck or kill bonus. */
+  departing = false;
+  departed = false;
+  private readonly exitTarget = new THREE.Vector3();
+  private departElapsed = 0;
+  /** Optional Overtime hook: steers falling drift away from players & chokepoints. */
+  crashSteer: ((at: THREE.Vector3, drift: THREE.Vector3, dt: number) => void) | null = null;
+  /** Optional Overtime hook: resolves final crash point to guarantee safe distance from players & open walking routes. */
+  crashResolver: ((at: THREE.Vector3, out: THREE.Vector3) => void) | null = null;
 
   constructor(sys: VehicleSystem, private readonly rig: GunshipRig, private readonly skyline: Skyline, from: THREE.Vector3, marks: readonly THREE.Vector3[], tag: string | null) {
     super(sys, CHOPPER, tag);
@@ -137,6 +146,24 @@ export class EnemyChopper extends Vehicle {
     return this.rig.frame.root.position;
   }
 
+  get isStricken(): boolean {
+    return this.fate !== 'flying';
+  }
+
+  get hasTail(): boolean {
+    return this.rig.tail.visible;
+  }
+
+  /** Orders the gunship to break off and fly off-map on fuel, retiring cleanly with no wreck or kill score. */
+  orderDepart(exit: THREE.Vector3): void {
+    if (!this.alive || this.retired || this.fate !== 'flying' || this.departing) return;
+    this.departing = true;
+    this.departElapsed = 0;
+    this.exitTarget.copy(exit);
+    this.salvo = 0;
+    this.mount.idle(0, _pivot);
+  }
+
   /**
    * Co-op host: what a guest's copy is drawn from beyond where it flies (net/world/vehicles.ts), written into `out`: how fast the
    * rotors turn, the chin gun's world yaw and pitch, and `CHOPPER_WIRE` flags.
@@ -160,6 +187,31 @@ export class EnemyChopper extends Vehicle {
     this.placeColliders();
   }
 
+  private flyDepart(dt: number): void {
+    const { pilot } = this;
+    this.departElapsed += dt;
+    _dir.subVectors(this.exitTarget, pilot.position);
+    const dist = _dir.length();
+    if (dist < 10 || this.departElapsed >= 9) {
+      this.departed = true;
+      this.remove();
+      return;
+    }
+    _dir.divideScalar(dist);
+    const egressSpeed = 36;
+    pilot.velocity.lerp(_vel.copy(_dir).multiplyScalar(egressSpeed), clamp(dt * 3.5, 0, 1));
+    pilot.position.addScaledVector(pilot.velocity, dt);
+    _fwd.set(pilot.velocity.x, 0, pilot.velocity.z);
+    if (_fwd.lengthSq() > 0.25) {
+      _fwd.normalize();
+      pilot.forward.lerp(_fwd, clamp(dt * 4, 0, 1)).normalize();
+    }
+    pilot.roll = damp(pilot.roll, 0, 3, dt);
+    this.mount.idle(dt, _pivot);
+    this.stepFrame(dt);
+    this.engines.update(this.position, 1, dt);
+  }
+
   update(dt: number): void {
     const { sys } = this;
     if (!this.alive) return;
@@ -167,6 +219,10 @@ export class EnemyChopper extends Vehicle {
       this.fall(dt);
       if (!this.retired) this.stepFrame(dt);
       this.engines.update(this.position, this.rotorRate, dt);
+      return;
+    }
+    if (this.departing) {
+      this.flyDepart(dt);
       return;
     }
     this.look(dt);
@@ -364,6 +420,7 @@ export class EnemyChopper extends Vehicle {
     this.rotorRate = damp(this.rotorRate, this.fate === 'spinning' ? 0.7 : 0.2, 0.8, dt);
     this.drift.x = damp(this.drift.x, 0, 0.5, dt);
     this.drift.z = damp(this.drift.z, 0, 0.5, dt);
+    this.crashSteer?.(root.position, this.drift, dt);
     this.smokeIn -= dt;
     if (this.smokeIn <= 0) {
       this.smokeIn = SMOKE_EVERY;
@@ -380,6 +437,7 @@ export class EnemyChopper extends Vehicle {
     const ground = sys.groundUnder(_pos);
     if (_pos.y - BELLY > ground) return;
     _pos.y = ground + BELLY;
+    this.position.copy(_pos);
     this.destroy(this.source, _pos);
   }
 
@@ -409,13 +467,19 @@ export class EnemyChopper extends Vehicle {
   }
 
   private destroyMidAir(source: string, point: THREE.Vector3): void {
-    const { sys, rig } = this;
+    const { sys } = this;
     this.alive = false;
     this.retired = true;
     cutAir(sys.ctx, this.speaker);
     this.teardown();
     sys.airburst(this.position);
     sys.callout(point, 'MID-AIR DETONATION');
+    if (this.crashResolver) {
+      this.crashResolver(this.position, this.position);
+      const wreck = sys.wreckGunship(this, false);
+      sys.bury(this, wreck, source, this.position);
+      return;
+    }
     const wreck = sys.wreckGunship(this, false);
     sys.shatterAirborne(wreck, this.position, this.pilot.velocity);
     sys.bury(this, wreck, source, point);
@@ -426,10 +490,13 @@ export class EnemyChopper extends Vehicle {
     this.alive = false;
     this.retired = true;
     this.teardown();
+    if (this.crashResolver) {
+      this.crashResolver(this.position, this.position);
+    }
     const wreck = sys.wreckGunship(this, rig.tail.visible);
     // One of them gets out of what is left, sometimes.
     new Crew(sys, chance(SURVIVOR) ? CHOPPER.crew : [], null).spill(this.position, source);
-    sys.bury(this, wreck, source, point);
+    sys.bury(this, wreck, source, this.crashResolver ? this.position : point);
   }
 
   private teardown(): void {

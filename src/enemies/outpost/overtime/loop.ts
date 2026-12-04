@@ -30,9 +30,10 @@ import { setSquadCap } from '../squad';
 import type { OutpostSquad } from '../squad';
 import { composeOvertimeRound, type OtSquad, type OtWave, type Seat } from './compose';
 import { approachFrom, marksFor, pickMark } from './marks';
+import { OvertimeMachines } from './machines';
 import {
-  ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, OT_MAX_ALIVE, overtimeRound, statWave, type DropMark, type HoverMark,
-  type OvertimeMarks, type OvertimeRound, type Point, type RetiredId, type Way,
+  ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, MINI_BOSS_CLEAR_BONUS, OT_MAX_ALIVE, overtimeRound, statWave,
+  type DropMark, type HoverMark, type OvertimeMarks, type OvertimeRound, type Point, type RetiredId, type Way,
 } from './plan';
 import { retireCommander } from './retire';
 import { SkySlots } from './sky';
@@ -152,6 +153,8 @@ export class OvertimeLoop {
   readonly hooks: OvertimeHooks[] = [];
   /** What is up in the sky, from every piece (sky.ts). Later stages register their aircraft here. */
   readonly sky = new SkySlots();
+  /** Stage 6A: machine rounds (attack helicopters, strike jets, combined arms, and 7A's tank hook). */
+  readonly machines: OvertimeMachines;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -177,6 +180,8 @@ export class OvertimeLoop {
   constructor(private readonly ctx: Ctx, private readonly o: Outpost, private readonly manager: EnemyManager) {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
+    this.machines = new OvertimeMachines(ctx, o, manager, this.sky, () => this.marks);
+    this.addHooks(this.machines);
     ctx.events.on('enemy:spawned', e => this.onSpawned(e.enemy as Enemy));
   }
 
@@ -192,6 +197,7 @@ export class OvertimeLoop {
     this.markUsedAt.clear();
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
+    this.machines.reset();
     this.sky.reset();
     this.ledger.reset();
     this.o.gradeRoll = null;
@@ -281,6 +287,13 @@ export class OvertimeLoop {
     return true;
   }
 
+  /** Round clear score: withholds `MINI_BOSS_CLEAR_BONUS` when every aircraft on a machine round departed on fuel instead of being downed. */
+  get clearScore(): number {
+    const r = this.round;
+    if (!r) return 0;
+    return this.machines.allMachinesDeparted ? Math.max(0, r.clearScore - MINI_BOSS_CLEAR_BONUS) : r.clearScore;
+  }
+
   /** Every frame, in a round or a break. */
   update(dt: number, spawning: boolean): void {
     this.paratroopers.update(dt);
@@ -302,7 +315,7 @@ export class OvertimeLoop {
     const r = this.round;
     if (!r) return;
     this.o.commander.books.closeRound(n);
-    this.ctx.events.emit('overtime:cleared', { round: n, special: r.miniBoss !== null || r.boss !== null, score: r.clearScore, credits: r.clearCredits });
+    this.ctx.events.emit('overtime:cleared', { round: n, special: r.miniBoss !== null || r.boss !== null, score: this.clearScore, credits: r.clearCredits });
     for (const h of this.hooks) h.cleared?.(r);
     this.announce(n + 1);
   }

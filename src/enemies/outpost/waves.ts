@@ -177,7 +177,7 @@ export class OutpostWaves implements WaveSystem {
       if (!ot.clear) return;
       ctx.audio.play('wave_clear');
       this.phase = 'intermission';
-      ctx.events.emit('wave:clear', { wave: this.wave, bonus: ot.round.clearScore });
+      ctx.events.emit('wave:clear', { wave: this.wave, bonus: ot.clearScore });
       ot.cleared(this.wave);
       this.nextWaveIn = OT_BREAK_S;
       return;
