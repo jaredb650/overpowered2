@@ -14,6 +14,7 @@ import type { CharacterInstance, Ctx, DamageInfo } from '../../../../core/contra
 import type { EnemyId, EnemyInstance, ExplosionSpec, KillEvent } from '../../../../core/gameplay';
 import { rigInfo } from '../../../../gore/rigInfo';
 import { makeCtx } from '../../../../sandbox/harness';
+import { makeRange } from '../../../../weapons/testkit';
 import { wristFrame } from '../../../../weapons/viewmodels/execution';
 import { Kit } from '../../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../../weapons/viewmodels/kit/materials';
@@ -655,5 +656,79 @@ describe('the grenade scene on the real Outpost', () => {
     expect(b.executing).toBeNull();
     expect(a.e.char.bones[HB.chest]!.children.some(c => c.name === 'execStuckGrenade')).toBe(false);
     expect(b.e.char.bones[HB.chest]!.children.some(c => c.name === 'execStuckGrenade')).toBe(false);
+  });
+
+  it('detonates at last known chest spot (not on a reinforcement) if victim is gibbed and char is recycled before 2.05 s', () => {
+    const g = game();
+    const victim = g.man(false, new THREE.Vector3(0, 0, 4));
+    g.run(0.2);
+    expect(g.start(victim)).toBe(true);
+    // Run past player freedom (1.10 s) so grenade is stuck in chest and victim has been kicked.
+    g.run(1.25);
+    expect(victim.e.alive).toBe(true);
+    // Move victim's character to a distinct mid-air spot and step once so grenade.ts caches it.
+    victim.e.char.root.position.set(2, 1.5, -5);
+    victim.e.char.root.updateMatrixWorld(true);
+    g.run(1 / 30);
+
+    // Kill and gib the victim mid-air, releasing his CharacterInstance, then recycle that exact char to a far reinforcement.
+    const shot: DamageInfo = {
+      amount: 999, type: 'explosive', point: victim.e.center.clone(), dir: new THREE.Vector3(0, 0, -1),
+      force: 120, source: 'rocket', region: 'chest', gib: true,
+    };
+    (victim.e.char as unknown as { live: boolean }).live = false;
+    g.manager.applyDamage(victim.e as Enemy, shot);
+    expect(victim.e.alive).toBe(false);
+
+    // Reinforcement spawns far away reusing the exact same CharacterInstance.
+    const squad = g.o.muster(1, new THREE.Vector3(40, 0, -40));
+    const reinf = g.o.soldierOf(g.o.enlistInto(squad, 'trooper', new THREE.Vector3(40, 0, -40))!)!;
+    (reinf.e as { char: CharacterInstance }).char = victim.e.char;
+    (victim.e.char as unknown as { live: boolean }).live = true;
+    victim.e.char.root.position.set(40, 0, -40);
+    victim.e.char.root.updateMatrixWorld(true);
+
+    // Step past 2.05 s: blast must land at the victim's cached pre-gib spot (~(2, *, -5)), never on the reinforcement at (40, *, -40).
+    g.run(1.0);
+    expect(g.blasts.length).toBe(1);
+    const at = g.blasts[0]!.at;
+    expect(at.x).toBeCloseTo(2, 0);
+    expect(at.z).toBeCloseTo(-5, 0);
+    expect(at.distanceTo(new THREE.Vector3(40, 1, -40))).toBeGreaterThan(20);
+    expect(reinf.e.alive).toBe(true);
+    expect(victim.e.char.bones[HB.chest]!.children.some(c => c.name === 'execStuckGrenade')).toBe(false);
+  });
+
+  it('chained barrel world:explosion from execute_grenade deals zero player damage and zero push, while normal barrels still hurt', async () => {
+    const r = await makeRange();
+    const launches: THREE.Vector3[] = [];
+      r.player.launch = (v?: THREE.Vector3) => { if (v) launches.push(v.clone()); };
+      r.player.position.set(0, 0, 0);
+      r.player.eye.set(0, 1.6, 0);
+
+      // Barrel detonated by an execution grenade right next to the player.
+      r.ctx.events.emit('world:explosion', {
+        position: new THREE.Vector3(0, 0.8, -1.5),
+        radius: 6,
+        damage: 140,
+        kind: 'barrel',
+        source: 'execute_grenade',
+      });
+      r.run(0.05);
+      expect(r.player.damage.length).toBe(0);
+      expect(launches.length).toBe(0);
+
+      // Subsequent normal barrel explosion must still damage and push the player (worldBlast scratch reset cleanly).
+      r.ctx.events.emit('world:explosion', {
+        position: new THREE.Vector3(0, 0.8, -1.5),
+        radius: 6,
+        damage: 140,
+        kind: 'barrel',
+        source: 'smg',
+      });
+      r.run(0.05);
+      expect(r.player.damage.length).toBe(1);
+      expect(r.player.damage[0]!.amount).toBeGreaterThan(0);
+      expect(launches.length).toBe(1);
   });
 });

@@ -193,8 +193,10 @@ interface LimbPartLike {
   body: LimbBodyLike;
 }
 interface LooseLimbLike {
+  sinking?: number;
   piece?: { root?: THREE.Object3D; bones?: readonly THREE.Bone[] };
   rag?: {
+    active?: boolean;
     parts?: readonly LimbPartLike[];
     partFor?(bone: number): LimbPartLike | undefined;
     poseFresh?: boolean;
@@ -394,6 +396,11 @@ function looseOf(api: SceneApi): LooseLimbLike | null {
   return h && h.rag && h.piece ? h : null;
 }
 
+/** True only while the severed limb's Rapier ragdoll is live (not frozen/sinking after `wave:clear` sweep). */
+function looseLive(loose: LooseLimbLike | null): loose is LooseLimbLike {
+  return !!loose && loose.sinking === undefined && loose.rag?.active !== false;
+}
+
 /**
  * Computes the held severed arm pose so its wrist sits squarely inside the holding palm (0 cm error), rips seamlessly out
  * of his shoulder socket, cocks visibly over the right shoulder at RAISE, smashes the bloody shoulder end into his head
@@ -514,7 +521,7 @@ function holdSeveredArm(api: SceneApi, t: number, dt: number): void {
   // Keep linear/angular velocity zero while held so Rapier never imparts a phantom contact kick into his ragdoll on `fling=0`
   // (the throw velocity is applied cleanly on release at THROW).
   const loose = looseOf(api);
-  if (loose?.rag?.partFor && loose.piece?.bones) {
+  if (looseLive(loose) && loose.rag?.partFor && loose.piece?.bones) {
     const forePart = loose.rag.partFor(state.foreBone);
     const upperPart = loose.rag.partFor(state.upperBone);
     if (forePart) {
@@ -575,7 +582,7 @@ function releaseSeveredArm(api: SceneApi): void {
   _relVel.clampLength(2.2, 6.5);
 
   const loose = looseOf(api);
-  if (loose?.rag?.parts) {
+  if (looseLive(loose) && loose.rag?.parts) {
     _angVel.copy(_camUp).multiplyScalar(3.5 * sideSign).addScaledVector(_camFwd, 2.0 * sideSign);
     for (const part of loose.rag.parts) {
       part.body.setLinvel(_relVel, true);
@@ -637,7 +644,7 @@ function cue(api: SceneApi, name: string): void {
       // Hold by the forearm bone (wrist end), not the shoulder stump.
       api.limb.bone = state.foreBone;
       const loose = looseOf(api);
-      if (loose?.rag?.parts) {
+      if (looseLive(loose) && loose.rag?.parts) {
         // Calm the initial sever impulse so the limb does not launch away before `hooks.frame` catches it this frame.
         _tmpA.set(0, 0, 0);
         for (const part of loose.rag.parts) {

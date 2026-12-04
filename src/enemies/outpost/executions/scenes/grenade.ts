@@ -210,6 +210,10 @@ interface RunState {
   unfiltered: boolean;
   blasted: boolean;
   stuck: boolean;
+  charLost: boolean;
+  hadParent: boolean;
+  hasLastPos: boolean;
+  lastPos: THREE.Vector3;
   chestProp: THREE.Group | null;
 }
 
@@ -222,14 +226,56 @@ let propMats: { body: THREE.MeshStandardMaterial; steel: THREE.MeshStandardMater
 function acquireState(e: EnemyInstance): RunState {
   let st = runs.get(e);
   if (st) return st;
-  st = statePool.pop() ?? { kicked: false, unfiltered: false, blasted: false, stuck: false, chestProp: null };
+  st = statePool.pop() ?? {
+    kicked: false,
+    unfiltered: false,
+    blasted: false,
+    stuck: false,
+    charLost: false,
+    hadParent: false,
+    hasLastPos: false,
+    lastPos: new THREE.Vector3(),
+    chestProp: null,
+  };
   st.kicked = false;
   st.unfiltered = false;
   st.blasted = false;
   st.stuck = false;
+  st.charLost = false;
+  st.hadParent = false;
+  st.hasLastPos = false;
+  st.lastPos.set(0, 0, 0);
   st.chestProp = null;
   runs.set(e, st);
   return st;
+}
+
+/**
+ * False once `api.char` has been released (e.g. victim gibbed in mid-air before the 2.05 s blast) or recycled to a
+ * newly spawned reinforcement. Detaches the stuck chest prop immediately so a reinforcement never inherits it.
+ */
+function charStillHis(api: SceneApi, st: RunState): boolean {
+  if (st.charLost) return false;
+  const live = (api.char as { live?: boolean }).live;
+  if (live === false || (st.hadParent && !api.char.root.parent)) {
+    st.charLost = true;
+    detachChestGrenade(st);
+    return false;
+  }
+  if (!api.enemy.alive) {
+    const alive = api.ctx.enemies?.alive;
+    if (alive) {
+      for (let i = 0; i < alive.length; i++) {
+        const e = alive[i]!;
+        if (e !== api.enemy && e.alive && (e as { char?: unknown }).char === api.char) {
+          st.charLost = true;
+          detachChestGrenade(st);
+          return false;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 function makeChestGrenade(): THREE.Group {
@@ -303,6 +349,10 @@ function begin(api: SceneApi): void {
   st.unfiltered = false;
   st.blasted = false;
   st.stuck = false;
+  st.charLost = false;
+  st.hadParent = Boolean(api.char.root.parent);
+  api.point('sternum', st.lastPos);
+  st.hasLastPos = true;
   _fix.set(0, 0, 0);
   const parts = partsOf(api);
   rest.pinX = parts?.pin?.position.x ?? PIN_PIVOT[0];
@@ -351,7 +401,14 @@ function detonate(api: SceneApi, st: RunState): void {
   if (st.blasted) return;
   st.blasted = true;
   detachChestGrenade(st);
-  api.point('sternum', _at);
+  if (charStillHis(api, st)) {
+    api.point('sternum', _at);
+  } else if (st.hasLastPos) {
+    _at.copy(st.lastPos);
+  } else {
+    _at.copy(api.enemy.position);
+    _at.y += 1;
+  }
   // Real explosion through Combat, held off the clock by core `api.explode` (no hit-stop, selfDamage 0, playerPush 0).
   api.explode(_at, BLAST_RADIUS, BLAST_DAMAGE);
   // Guarantee he is killed and gibbed outright even on high-armour archetypes (e.g. Warden) or in stand-in tests.
@@ -404,15 +461,26 @@ function frame(api: SceneApi, t: number): void {
     (api.enemy as { damageFilter?: unknown }).damageFilter = null;
   }
 
-  // Hand off from the viewmodel frag to the stuck chest prop once jammed in his vest.
-  if (t >= STUFF + 0.03 && !st.stuck && !st.blasted) {
-    attachChestGrenade(api, st);
+  // Track his live chest position while his character is still his; if gibbed/recycled early, freeze at lastPos.
+  if (charStillHis(api, st)) {
+    api.point('sternum', st.lastPos);
+    st.hasLastPos = true;
+    // Hand off from the viewmodel frag to the stuck chest prop once jammed in his vest.
+    if (t >= STUFF + 0.03 && !st.stuck && !st.blasted) {
+      attachChestGrenade(api, st);
+    }
   }
 
   // Safety net in case a large step lands at/past BLAST without the cue firing first.
   if (t >= BLAST && !st.blasted) {
     detonate(api, st);
   }
+}
+
+function killed(api: SceneApi): void {
+  const st = runs.get(api.enemy);
+  if (!st || st.blasted) return;
+  charStillHis(api, st);
 }
 
 function cue(api: SceneApi, name: string): void {
@@ -503,7 +571,7 @@ const scene: ExecScene = {
   ],
   kill: null,
   contact: { t: STUFF + 0.01, at: 'sternum', off: VEST_HOLD_OFF, prop: 'grenade', socket: 'hold' },
-  hooks: { begin, frame, cue, end },
+  hooks: { begin, frame, cue, killed, end },
 };
 
 export default scene;

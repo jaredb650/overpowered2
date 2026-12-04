@@ -210,6 +210,8 @@ export class Executions {
    * execution starts while an earlier fuse burns; each is retired once (`retire`).
    */
   private readonly tails: Run[] = [];
+  /** Enemy uids that were the actual target of an execution in this run (distinguishing victim from grenade splash deaths). */
+  private readonly victimUids = new Set<number>();
   private readonly recent: ExecId[] = [];
   private unprompt: (() => void) | null = null;
   private prompted = '';
@@ -277,6 +279,23 @@ export class Executions {
     return this.run !== null;
   }
 
+  /** True when `enemy` is (or was in this run) the actual execution victim, not a splash casualty. */
+  isVictim(enemy: EnemyInstance): boolean {
+    if (this.run?.e === enemy) return true;
+    for (let i = 0; i < this.tails.length; i++) if (this.tails[i]!.e === enemy) return true;
+    return this.victimUids.has(enemy.uid);
+  }
+
+  /** True when a non-surrendered execution victim is still alive in the active scene or a burning tail. */
+  hasPendingExecWitness(): boolean {
+    if (this.run && !this.run.killed && !this.run.s.surrendered) return true;
+    for (let i = 0; i < this.tails.length; i++) {
+      const t = this.tails[i]!;
+      if (!t.killed && !t.s.surrendered) return true;
+    }
+    return false;
+  }
+
   /** The man a scene is playing on, if one is. */
   get victim(): Soldier | null {
     return this.run?.s ?? null;
@@ -291,6 +310,7 @@ export class Executions {
     if (this.run) this.finish(this.run, true, false);
     // Every burning tail too, with no kill: a reset drops everything.
     for (let i = this.tails.length - 1; i >= 0; i--) this.retire(this.tails[i]!, true);
+    this.victimUids.clear();
     this.run = null;
     this.focus = null;
     this.focusState = null;
@@ -599,6 +619,7 @@ export class Executions {
     e.reel.set(0, 0, 0);
     e.stagger = 0;
     e.damageFilter = d => d.source.startsWith('execute_');
+    this.victimUids.add(e.uid);
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.
     if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;

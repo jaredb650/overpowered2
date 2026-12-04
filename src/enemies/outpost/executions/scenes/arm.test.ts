@@ -525,6 +525,47 @@ describe('the arm scene on the real Outpost', () => {
     });
   }
 
+  it('does not touch freed Rapier bodies if Gore.sweep freezes/sinks the held arm before THROW', () => {
+    const m = fakeApi([]);
+    arm.hooks!.begin!(m.api);
+    let frozen = false;
+    const assertNotFrozen = () => {
+      if (frozen) throw new Error('wrote to freed Rapier body');
+    };
+    const dt = 1 / 60;
+    for (let t = 0; t <= LENGTH + 1e-4; t += dt) {
+      m.setKeys(t);
+      if (t >= RIP && t - dt < RIP) {
+        arm.hooks!.cue!(m.api, 'rip');
+        const loose = m.getLoose()!;
+        for (const p of loose.rag.parts) {
+          const origT = p.body.setTranslation;
+          const origR = p.body.setRotation;
+          const origL = p.body.setLinvel;
+          const origA = p.body.setAngvel;
+          p.body.setTranslation = v => { assertNotFrozen(); return origT(v); };
+          p.body.setRotation = q => { assertNotFrozen(); return origR(q); };
+          p.body.setLinvel = v => { assertNotFrozen(); return origL(v); };
+          p.body.setAngvel = v => { assertNotFrozen(); return origA(v); };
+        }
+        const origDrive = loose.rag.drive;
+        loose.rag.drive = () => { assertNotFrozen(); origDrive(); };
+      }
+      if (t >= KILL && t - dt < KILL) {
+        // Simulate wave:clear -> Gore.sweep -> sinkLimb -> Rag.freeze() while the arm is still held.
+        const loose = m.getLoose() as unknown as { sinking?: number; rag: { active?: boolean } };
+        frozen = true;
+        loose.rag.active = false;
+        loose.sinking = t;
+      }
+      if (t >= THROW && t - dt < THROW) arm.hooks!.cue!(m.api, 'throw');
+      arm.hooks!.frame!(m.api, t, dt);
+    }
+    arm.hooks!.end!(m.api, false);
+    expect(frozen).toBe(true);
+    expect(armMetrics.released).toBe(true);
+  });
+
   it('R1 mirrored on Outpost: when armL is already gone, rips armR and kills with mirrored throw', () => {
     const g = game();
     const s = g.man(false);

@@ -243,4 +243,58 @@ describe('Stage D witness rules & deathFlags', () => {
     expect(kinds(f.heard)).toContain('prisonerSeen');
     expect(kinds(f.heard)).not.toContain(EXEC_WITNESS);
   });
+
+  it('grenade splash casualties do not claim execWitness, steal its 20 s cooldown, or block the victim line in either kill order', () => {
+    for (const splashFirst of [true, false]) {
+      const f = field();
+      const victim = f.men[0]!;
+      const splashDead = f.men[1]!;
+      const watcher = f.men[2]!;
+      victim.e.position.set(0, 0, 0);
+      splashDead.e.position.set(1.5, 0, 0);
+      watcher.e.position.set(6, 0, 0);
+      // Outpost.executions knows only `victim` is the executed target and whether it is still pending.
+      (f.o as unknown as { executions: { isVictim: (e: unknown) => boolean; hasPendingExecWitness: () => boolean } }).executions = {
+        isVictim: e => e === victim.e,
+        hasPendingExecWitness: () => victim.e.alive && !victim.surrendered,
+      };
+
+      if (splashFirst) {
+        splashDead.e.alive = false;
+        f.comms.talk.witness.grief(execKill('execute_grenade', splashDead.e, { type: 'explosive' }), splashDead, watcher);
+        victim.e.alive = false;
+        expect(f.comms.talk.witness.grief(execKill('execute_grenade', victim.e, { type: 'explosive' }), victim, watcher)).toBe(true);
+      } else {
+        victim.e.alive = false;
+        expect(f.comms.talk.witness.grief(execKill('execute_grenade', victim.e, { type: 'explosive' }), victim, watcher)).toBe(true);
+        splashDead.e.alive = false;
+        f.comms.talk.witness.grief(execKill('execute_grenade', splashDead.e, { type: 'explosive' }), splashDead, watcher);
+      }
+      f.run(2);
+      expect(f.heard.filter(l => l.kind === EXEC_WITNESS)).toHaveLength(1);
+    }
+  });
+
+  it('grenade splash casualty does not fire execWitness when the executed victim was surrendered', () => {
+    const f = field();
+    const captive = f.men[0]!;
+    const splashDead = f.men[1]!;
+    const watcher = f.men[2]!;
+    captive.surrendered = true;
+    captive.e.position.set(0, 0, 0);
+    splashDead.e.position.set(1.5, 0, 0);
+    watcher.e.position.set(6, 0, 0);
+    (f.o as unknown as { executions: { isVictim: (e: unknown) => boolean; hasPendingExecWitness: () => boolean } }).executions = {
+      isVictim: e => e === captive.e,
+      hasPendingExecWitness: () => captive.e.alive && !captive.surrendered,
+    };
+
+    splashDead.e.alive = false;
+    captive.e.alive = false;
+    f.comms.talk.witness.grief(execKill('execute_grenade', splashDead.e, { type: 'explosive' }), splashDead, watcher);
+    f.comms.talk.witness.grief(execKill('execute_grenade', captive.e, { type: 'explosive' }), captive, watcher);
+    f.events.emit('execution:kill', { enemy: captive.e, kind: 'grenade', health: 10, armour: 10 } as never);
+    f.run(3);
+    expect(kinds(f.heard)).not.toContain(EXEC_WITNESS);
+  });
 });

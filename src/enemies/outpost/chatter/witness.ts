@@ -23,7 +23,7 @@ import type { AiWorld } from '../../aiWorld';
 import type { Outpost } from '../index';
 import { soldierOf, type Soldier } from '../soldier';
 import type { CommsKind } from '../events';
-import type { KillEvent } from '../../../core/gameplay';
+import type { EnemyInstance, KillEvent } from '../../../core/gameplay';
 import { isGuest } from '../../../core/coop';
 import { snapDead } from '../comms';
 import { PATIENCE, netListener } from './notice';
@@ -215,7 +215,15 @@ export class Witness {
     if (!o || !this.host || !dead) return false;
     const src = k.damage?.source ?? '';
     if (src.startsWith('execute_')) {
-      if (this.execClaimedUid === dead.e.uid || this.execution(dead, src.slice(8))) return true;
+      const execs = (o as { executions?: { isVictim?: (e: EnemyInstance) => boolean; hasPendingExecWitness?: () => boolean } }).executions;
+      if (!execs?.isVictim || execs.isVictim(dead.e)) {
+        if (this.execClaimedUid === dead.e.uid || this.execution(dead, src.slice(8))) return true;
+      } else if (
+        (this.now - this.execWitnessAt >= EXEC_WITNESS_GAP && execs.hasPendingExecWitness?.()) ||
+        (this.now - this.execWitnessAt >= 0 && this.now - this.execWitnessAt <= EXEC_WITNESS_DELAY_MAX)
+      ) {
+        return true;
+      }
     }
     const char = (dead.e as { char?: { severed?: { has?: (r: string) => boolean } } }).char;
     const headOff = char?.severed?.has?.('head') === true;
