@@ -407,7 +407,7 @@ Wounds stack: `Injuries.add` deepens a wound in the same place and adds a new on
 | Fire | `panic`, `rollAt` | Partly. Runs in circles, and after 1.5 to 3 s throws himself down, which puts it out. He writhes. There is no real roll |
 | Self-aid | `selfAid` in `behaviours.ts` | Done. 2.6 to 4.2 s kneeling, stops the worst wound. A hit interrupts it |
 | Buddy aid | `assignAid`, `aid`, `revive` | Done. Existing rescue. The clock stops under hands. A man who cannot stand gets 12 s more and stays down |
-| Last stand | `rollLastStand`, `dropGrenade` | Done. 45% of mortal or downed men. Sidearm from the floor, or a grenade that rolls free when he dies |
+| Last stand | `rollLastStand` | Done. 45% of mortal or downed men with a pistol and a hand for it: the sidearm from the floor. The grenade with the pin out that rolled free when he died (8%, 35 s apart) was taken out on 2026-12-04 (owner: no warning, felt random and overstimulating, in missions too); `WoundSystem.onDeath`, `lastGrenade` and `lastGrenadeCooldown` went with it. The fake surrender, the Commander's dead-man switch and his feigned surrender keep their grenades (`Outpost.dropLiveGrenade`, `weapons.ts dropGrenade`) |
 | Screams | `voice` | Done. Frighten anyone within 13 m |
 | Bait | `assignAid`, `sendEscort` | Done. A man who called in the last 7 s is heard at 42 m, and up to two more go with the rescuer |
 | Blood trails | `trail.ts` | Done. Drops, pools, and a continuous drag behind a crawler |

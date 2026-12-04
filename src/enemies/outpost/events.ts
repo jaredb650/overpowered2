@@ -27,6 +27,8 @@ export type CommsKind =
   | 'rocketOut' | 'gunDown' | 'hold'
   | 'contactReport' | 'copy' | 'status' | 'squadWiped' | 'sayAgain' | 'radioCheck' | 'radioLost' | 'radioGrab'
   | 'flee' | 'holdout' | 'fakeOut' | 'revenge' | 'taunt'
+  // A cornered man with his pistol at his own head (flight.ts `selfFrame`): his personality's own words, said over anything.
+  | 'selfEnd'
   | 'habit'
   | 'shieldUp' | 'stackOn' | 'shieldPush' | 'breakOut' | 'shieldFlanked' | 'shieldDown' | 'merge'
   // Combined-arms vehicle, ordnance, and air-ground pilot radio concepts.

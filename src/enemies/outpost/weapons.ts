@@ -403,8 +403,9 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
     explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
+  // No ground ring for a frag (owner, 2026-12-04): it outlived a grenade thrown back. The HUD grenade marker (ui/hud/grenadeWarn.ts)
+  // and the shouted call are the warning.
   if (flash) o.flashbang(_target, fuse, s);
-  else w.telegraphs.zone(_target, FRAG_RADIUS, fuse);
 }
 
 const grenade: AttackDef = {
@@ -455,7 +456,6 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });
-  w.telegraphs.zone(_muzzle, FRAG_RADIUS, LAST_FUSE);
 }
 
 /** Riot officers still bash. It is the one melee a soldier does on purpose, and it needs the shield. */

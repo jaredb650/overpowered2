@@ -65,6 +65,18 @@ describe('the rule table', () => {
     for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c))) {
       // A concept only a captive (or only a dazed man...) says is checked in the first condition that says it (chatter/condition.ts).
       const cond = (['fine', 'captive', 'dazed', 'down', 'hurt'] as const).find(c => conceptOpen(concept, c))!;
+      // A concept said only in each personality's own words (`selfEnd`): three for every personality, in every tier it is said in.
+      const own = rowsFor(concept, 'garrison');
+      if (own.every(i => RULES[i]!.personality !== null)) {
+        for (const p of ['veteran', 'stickler', 'rookie', 'wiseguy'] as const) {
+          for (const tier of new Set(own.flatMap(i => RULES[i]!.morale_tier))) {
+            const n = own.filter(i => RULES[i]!.personality === p && RULES[i]!.morale_tier.includes(tier)).length;
+            expect(n, `${concept} ${p} ${tier}`).toBeGreaterThanOrEqual(3);
+            expect(new ChatterMemory().pick(concept, { ...facts(tier), cond, personality: p }, 0, () => 0.99), `${concept} ${p} ${tier}`).toBeGreaterThanOrEqual(0);
+          }
+        }
+        continue;
+      }
       for (const tier of TIERS) {
         // A concept only one role says (the rocketeer's "Rocket out!") is checked as that role.
         const rows = rowsFor(concept, 'garrison');
@@ -629,6 +641,8 @@ describe('morale outcomes', () => {
     expect(spawnProjectile).not.toHaveBeenCalled();
     plotting(o, s, 6 + FUMBLE_SECONDS + 1);
     expect(spawnProjectile).toHaveBeenCalledOnce();
+    // No red ring on the ground for a grenade (owner, 2026-12-04): the shout and the HUD's grenade marker are the warning.
+    expect(o.w.telegraphs.zone).not.toHaveBeenCalled();
     // Rolled once: never again for him.
     tickOutcomes(o, 10);
     expect(s.fake).toBe(null);

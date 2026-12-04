@@ -14,6 +14,7 @@ import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
 import { Postures, type PostureName } from './postures';
+import { newSelfPose, selfPose, type SelfPose } from './selfShot';
 import { HitSpring, Spring3 } from './springs';
 import { Sway, type SwayPart } from './sway';
 import { STYLES, type MoveStyle } from './styles';
@@ -36,6 +37,11 @@ const vC = new THREE.Vector3();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const qEuler = (out: THREE.Quaternion, x: number, y: number, z: number) => out.setFromEuler(euler.set(x, y, z, 'YXZ'));
+/** The `selfShot` timeline's pose this frame (selfShot.ts). */
+const _self = newSelfPose();
+const _selfHead = new THREE.Vector3();
+const _selfAt = new THREE.Vector3();
+const _selfPole = new THREE.Vector3();
 
 /** The most a bone's turn off the animation, and the hips' place off it, may be changing at when a body is handed back on its feet (`resume`), rad/s and m/s. */
 const RESUME_SPIN = 12;
@@ -1538,6 +1544,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     let roll = this.leanSide * 0.6 + Math.cos(ph) * 0.03 * mv;
     let headPitch = this.posture.head;
     let headYaw = 0;
+    let headRoll = 0;
+    const selfT = this.posture.selfClock;
+    if (selfT >= 0) {
+      // A cornered man's end (selfShot.ts): eyes on the gun, then the head turned and tilted away from it, shaking.
+      const p = selfPose(selfT, _self);
+      const shiver = Math.sin(this.time * 19.3 + this.seed) * 0.02 * p.shake;
+      headPitch += p.nod * p.w + shiver;
+      headYaw += p.turn * p.w;
+      headRoll += p.tilt * p.w + shiver * 0.5;
+    }
     bend += this.posture.bend + this.hurtW * HurtShape.bend;
     roll += this.posture.roll;
     headPitch += this.hurtW * HurtShape.head;
@@ -1639,8 +1655,8 @@ export class HumanoidAnimator implements CharacterAnimation {
       euler.setFromQuaternion(this.chestQ, 'YXZ');
       const gaze = st.gazeLift;
       const counterX = -euler.x * gaze, counterY = -euler.y * 0.5, counterZ = -euler.z * 0.6;
-      qEuler(this.bones[H.neck]!.quaternion, counterX * 0.45 + hd.x * 0.4 + hh.x * 0.4, counterY * 0.4 + headYaw * 0.4 + hd.y * 0.4 + hh.y * 0.4, counterZ * 0.5 + hd.z * 0.4 + hh.z * 0.4);
-      qEuler(this.bones[H.head]!.quaternion, counterX * 0.55 + headPitch + hd.x * 0.7 + hh.x * 0.6, counterY * 0.6 + headYaw * 0.6 + hd.y * 0.7 + hh.y * 0.6, counterZ * 0.5 + hd.z * 0.7 + hh.z * 0.6);
+      qEuler(this.bones[H.neck]!.quaternion, counterX * 0.45 + hd.x * 0.4 + hh.x * 0.4, counterY * 0.4 + headYaw * 0.4 + hd.y * 0.4 + hh.y * 0.4, counterZ * 0.5 + headRoll * 0.4 + hd.z * 0.4 + hh.z * 0.4);
+      qEuler(this.bones[H.head]!.quaternion, counterX * 0.55 + headPitch + hd.x * 0.7 + hh.x * 0.6, counterY * 0.6 + headYaw * 0.6 + hd.y * 0.7 + hh.y * 0.6, counterZ * 0.5 + headRoll * 0.6 + hd.z * 0.7 + hh.z * 0.6);
     }
     this.poseArms(dt, lod);
   }
@@ -1655,6 +1671,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       const shoulder = vA;
       this.armTarget(h, dt, armed, shoulder);
       this.posture.hand(h.side, h.limb.l1 + h.limb.l2, this.chestQ, shoulder, h.target, h.pole);
+      if (h.side < 0) this.selfHand(h, armed);
       if (this.planBlend <= 0.5) this.protect(h, armed, shoulder);
       else this.clutch(h);
       const spring = h.side > 0 ? this.armLS : this.armRS;
@@ -1774,6 +1791,47 @@ export class HumanoidAnimator implements CharacterAnimation {
     // The muzzle follows the aim, with a little of the torso's stride sway left in so the gun feels held.
     qEuler(this.weaponQ, pitch + R.z * 0.4, this.aimYaw + (this.chestYaw() - this.aimYaw * 0.6) * 0.3 + weaponYawOff, 0);
     if (st === 'staff') qEuler(this.weaponQ, 0.05, this.chestYaw(), -0.05);
+    const selfT = this.posture.selfClock;
+    if (selfT >= 0) {
+      const p = selfPose(selfT, _self);
+      this.weaponPos.lerp(this.selfPoint(p, _selfAt), p.w);
+      // A shaking hand moves the gun and tips its nose; it never rolls it.
+      const j = p.shake * this.L / 1.85;
+      const tt = this.time;
+      this.weaponPos.x += (Math.sin(tt * 21.3) * 0.6 + Math.sin(tt * 13.1 + 1) * 0.4) * 0.005 * j;
+      this.weaponPos.y += (Math.sin(tt * 17.9 + 2) * 0.6 + Math.sin(tt * 11.3 + 4) * 0.4) * 0.005 * j;
+      this.weaponPos.z += Math.sin(tt * 15.1 + 3) * 0.003 * j;
+      qEuler(qD, p.pitch + Math.sin(tt * 17.7) * 0.025 * p.shake, p.yaw + Math.sin(tt * 12.9 + 5) * 0.015 * p.shake, 0);
+      this.weaponQ.slerp(qD, p.w);
+    }
+  }
+
+  /**
+   * Where the `selfShot` timeline puts the pistol's origin, in body space: from the chest, blended (`head`) to a point off his head
+   * bone where it was last frame, so the muzzle stays on his temple as the head moves.
+   */
+  private selfPoint(p: SelfPose, out: THREE.Vector3): THREE.Vector3 {
+    const s = this.L / 1.85;
+    out.set(p.cx * s, p.cy * s, p.cz * s).applyQuaternion(this.chestQ).add(this.chestPos);
+    const head = this.bones[H.head];
+    if (p.head <= 0.001 || !head || this.headGone) return out;
+    const at = _selfHead.setFromMatrixPosition(head.matrixWorld);
+    const yaw = this.root.rotation.y;
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    const dx = at.x - this.root.position.x, dz = at.z - this.root.position.z;
+    at.set(dx * c - dz * sn + p.hx * s, at.y - this.root.position.y + p.hy * s, dx * sn + dz * c + p.hz * s);
+    return out.lerp(at, p.head);
+  }
+
+  /** The right hand in the `selfShot` timeline: with the pistol it follows the gun; without one (a co-op guest's copy) it goes there itself. */
+  private selfHand(h: Hand, armed: boolean): void {
+    const selfT = this.posture.selfClock;
+    if (selfT < 0) return;
+    const p = selfPose(selfT, _self);
+    if (!armed) h.target.lerp(this.selfPoint(p, _selfAt), p.w);
+    // Elbow down and back at the holster, out to his side and up with the gun at his head.
+    _selfPole.set(-0.6, -0.7, -0.4).lerp(_selfAt.set(-1, 0.15, -0.05), p.head);
+    h.pole.lerp(_selfPole, p.w);
   }
 
   private chestYaw(): number {
