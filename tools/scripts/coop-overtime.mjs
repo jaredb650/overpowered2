@@ -225,8 +225,11 @@ async function late(party, check, out) {
     'A new guest sees round 12, Whitcombe’s name and the score rate', out.late);
 }
 
-async function timeout(party, check, out) {
+async function timeout(party, check, out, shot) {
   await seeOffer(party, check, out);
+  // The co-op form wears the solo notice's look (ui/screens/overtime.ts): one picture each, while it waits for an answer.
+  await shot(party.host, 'form-host', true);
+  await shot(party.guest, 'form-guest', true);
   await Promise.all(party.pages.map(page => wait(page, () => window.__op2.ctx.coop.world.team.ending === 'fulfilled', null, 45000)));
   out.timeout = await party.host.evaluate(() => {
     const { ctx } = window.__op2;
@@ -298,12 +301,12 @@ async function fallbacks(party, check, out) {
 
 export default async function (host, { outDir, sleep }) {
   const out = { case: CASE, checks: [], errors: [], screenshots: [] };
-  const { check, progress } = kit(outDir, 'coop-overtime', out, sleep);
+  const { check, progress, shot } = kit(outDir, 'coop-overtime', out, sleep);
   let party;
   try {
     party = await startParty(host, { mode: 'outpost', players: CASE === 'fallbacks' ? 4 : 2, progress, sleep, out });
     await live(party);
-    await { choice, air, late, timeout, fallbacks }[CASE](party, check, out);
+    await { choice, air, late, timeout, fallbacks }[CASE](party, check, out, shot);
     check(out.errors.length === 0, 'The pages had no script errors', out.errors);
   } catch (error) {
     out.failure = error.message;
