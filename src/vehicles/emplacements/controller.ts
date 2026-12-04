@@ -60,8 +60,8 @@ const _leadOut = new THREE.Vector3();
  * screen. Each is set so the barrel or tube and both hands sit in the lower third and the rest of the view is open.
  */
 export const MOUNT_VIEW: Readonly<Record<ExtendedEmplacementKind, { eye: readonly [number, number, number]; fov: number }>> = {
-  // Kneeling behind and left of the tube: the tube rises through the bottom of the view, hands on the wheel and clamp.
-  mortar: { eye: [-0.1, 0.58, 1.0], fov: 74 },
+  // Kneeling behind and left of the tube: the tube rises on the right of the aim point, hands on the wheel and clamp.
+  mortar: { eye: [-0.3, 0.45, 0.74], fov: 74 },
   // Seated: eye just over the low cradle so both barrels show, the ring sight round the aim, hands on the two grips.
   aa: { eye: [0, 0.25, 0.94], fov: 72 },
   // Crouched behind the spade grips, looking over the short rear sight down the barrel.
@@ -454,7 +454,8 @@ export class EmplacementController {
     }
 
     // Recoil spring along bore axis (-Y in elevation space, zero camera roll/twist).
-    this.mortarRecoil = damp(this.mortarRecoil, 0, 16, dt);
+    // Slow enough return that the kick reads on screen (about 0.15 s to settle).
+    this.mortarRecoil = damp(this.mortarRecoil, 0, 8, dt);
     if (this.rig.parts.recoil) {
       this.rig.parts.recoil.position.y = this.recoilRestY - this.mortarRecoil;
     }
@@ -544,7 +545,7 @@ export class EmplacementController {
     this.shared.ordnance.spawnMortar(_muzzle, this.mortarTarget, this.mortarLaunchVel, sol.tof);
 
     // Mount recoil along bore axis + deep thump + warm muzzle flash + smoke puff!
-    this.mortarRecoil = 0.09;
+    this.mortarRecoil = 0.11;
     fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg');
     fx.smoke?.(_muzzle, 0xc8d0d8, 1.35, 1.4);
     audio.play('launcher_thump', { position: seat ? undefined : _muzzle, pitch: 0.74, volume: 0.95 });
@@ -568,8 +569,8 @@ export class EmplacementController {
     this.applyPose(yaw, pitch);
 
     // Independent left/right barrel recoil recovery (mount recoil only, never camera roll/twist).
-    this.aaRecoilL = damp(this.aaRecoilL, 0, 22, dt);
-    this.aaRecoilR = damp(this.aaRecoilR, 0, 22, dt);
+    this.aaRecoilL = damp(this.aaRecoilL, 0, 12, dt);
+    this.aaRecoilR = damp(this.aaRecoilR, 0, 12, dt);
     if (this.rig.parts.barrelL) this.rig.parts.barrelL.position.z = this.barrelLRestZ + this.aaRecoilL;
     if (this.rig.parts.barrelR) this.rig.parts.barrelR.position.z = this.barrelRRestZ + this.aaRecoilR;
 
@@ -684,7 +685,7 @@ export class EmplacementController {
     this.applyPose(yaw, pitch);
 
     // Recoil recovery along barrel axis (+Z in elevation space, zero camera roll/twist).
-    this.glRecoil = damp(this.glRecoil, 0, 20, dt);
+    this.glRecoil = damp(this.glRecoil, 0, 12, dt);
     this.glBeltJitter = damp(this.glBeltJitter, 0, 18, dt);
     if (this.rig.parts.recoil) {
       this.rig.parts.recoil.position.z = this.recoilRestZ + this.glRecoil;

@@ -22,7 +22,6 @@ import {
   GL_BELT_SIZE,
   MORTAR_DROP_DELAY,
   MortarLandingRing,
-  sampleParabola,
   solveLeadPoint,
 } from '../vehicles/emplacements/ballistics';
 import { getEmplacementKit } from '../vehicles/emplacements/kit';
@@ -48,7 +47,8 @@ interface Tracer {
 }
 
 interface Flash {
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
+  mats: THREE.MeshBasicMaterial[];
   age: number;
   maxAge: number;
   active: boolean;
@@ -59,6 +59,9 @@ class StudioVfx {
   private readonly puffs: Puff[] = [];
   private readonly tracers: Tracer[] = [];
   private readonly flashes: Flash[] = [];
+  private readonly flashLight: THREE.PointLight;
+  private lightAge = 9;
+  private lightPeak = 0;
 
   constructor(scene: THREE.Scene) {
     const sphereGeo = new THREE.IcosahedronGeometry(0.5, 1);
@@ -77,13 +80,29 @@ class StudioVfx {
       this.puffs.push({ mesh, vel: new THREE.Vector3(), age: 0, maxAge: 1, startScale: 0.3, endScale: 2, active: false });
     }
 
-    const flashGeo = new THREE.IcosahedronGeometry(0.24, 1);
+    // Shaped muzzle flash: an open cone of flame widening away from the muzzle, four star petals round it and a hot core.
+    const coneGeo = new THREE.ConeGeometry(0.13, 0.62, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 0.31);
+    const petalGeo = new THREE.PlaneGeometry(0.06, 0.3).translate(0, 0.19, 0.02);
+    const coreGeo = new THREE.SphereGeometry(0.07, 10, 8).scale(1, 1, 1.6);
+    const flameMat = (c: number) =>
+      new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.flashLight = new THREE.PointLight(0xff9a48, 0, 28, 1.6);
+    scene.add(this.flashLight);
     for (let i = 0; i < 16; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 });
-      const mesh = new THREE.Mesh(flashGeo, mat);
-      mesh.visible = false;
-      scene.add(mesh);
-      this.flashes.push({ mesh, age: 0, maxAge: 0.08, active: false });
+      const g = new THREE.Group();
+      const cone = flameMat(0xff9c3c);
+      const petal = flameMat(0xffc46a);
+      const core = flameMat(0xfff0c8);
+      g.add(new THREE.Mesh(coneGeo, cone));
+      for (let k = 0; k < 4; k++) {
+        const pm = new THREE.Mesh(petalGeo, petal);
+        pm.rotation.z = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        g.add(pm);
+      }
+      g.add(new THREE.Mesh(coreGeo, core));
+      g.visible = false;
+      scene.add(g);
+      this.flashes.push({ mesh: g, mats: [cone, petal, core], age: 0, maxAge: 0.08, active: false });
     }
 
     for (let i = 0; i < 32; i++) {
@@ -125,13 +144,15 @@ class StudioVfx {
       f.active = true;
       f.age = 0;
       f.maxAge = 0.09;
-      f.mesh.position.copy(at).addScaledVector(dir, 0.18);
-      f.mesh.scale.set(1.1, 1.1, 1.9);
+      f.mesh.position.copy(at);
+      f.mesh.scale.setScalar(0.9 + Math.random() * 0.35);
       f.mesh.lookAt(at.x + dir.x, at.y + dir.y, at.z + dir.z);
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+      f.mesh.rotateZ(Math.random() * Math.PI);
+      for (const m of f.mats) m.opacity = 0.95;
       f.mesh.visible = true;
       break;
     }
+    this.flash(at, 18, 0.09);
     this.smoke(at, 0xd8e0e8, 0.65, 0.55);
   }
 
@@ -150,14 +171,48 @@ class StudioVfx {
     }
   }
 
+  /** Warm light burst at a muzzle or a blast. */
+  private flash(at: THREE.Vector3, peak: number, life: number): void {
+    this.flashLight.position.copy(at);
+    this.flashLight.position.y += 0.6;
+    this.lightPeak = peak;
+    this.lightAge = 0;
+    this.lightLife = life;
+  }
+  private lightLife = 0.1;
+
   explosion(at: THREE.Vector3, radius: number): void {
+    this.flash(at, 260 * Math.min(2, radius / 4), 0.4);
+    // Ground-hugging burst of hot fire balls round the centre, ahead of the core and the dust.
+    for (let n = 0; n < 5; n++) {
+      for (const p of this.puffs) {
+        if (p.active) continue;
+        p.active = true;
+        p.age = 0;
+        p.maxAge = 0.32 + Math.random() * 0.2;
+        p.startScale = radius * 0.22;
+        p.endScale = radius * (0.55 + Math.random() * 0.25);
+        const a = Math.random() * Math.PI * 2;
+        p.vel.set(Math.cos(a) * radius * 1.6, 1.2 + Math.random() * 2.4, Math.sin(a) * radius * 1.6);
+        p.mesh.position.copy(at);
+        p.mesh.position.y += 0.3;
+        p.mesh.scale.setScalar(p.startScale);
+        const m = p.mesh.material as THREE.MeshStandardMaterial;
+        m.color.setHex(0xffb24a);
+        m.emissive.setHex(0xff7a1e);
+        m.emissiveIntensity = 3.2;
+        m.opacity = 0.95;
+        p.mesh.visible = true;
+        break;
+      }
+    }
     // Bright fireball core + dark flak/dirt cloud.
     for (let k = 0; k < 2; k++) {
       for (const p of this.puffs) {
         if (p.active) continue;
         p.active = true;
         p.age = 0;
-        p.maxAge = k === 0 ? 0.45 : 1.15;
+        p.maxAge = k === 0 ? 0.6 : 1.6;
         p.startScale = radius * (k === 0 ? 0.35 : 0.45);
         p.endScale = radius * (k === 0 ? 1.15 : 1.45);
         p.vel.set(0, k === 0 ? 1.6 : 2.6, 0);
@@ -166,12 +221,13 @@ class StudioVfx {
         p.mesh.scale.setScalar(p.startScale);
         const m = p.mesh.material as THREE.MeshStandardMaterial;
         if (k === 0) {
-          m.color.setHex(0xff9c38);
+          m.color.setHex(0xffa040);
           m.emissive.setHex(0xff6a14);
-          m.emissiveIntensity = 2.4;
-          m.opacity = 0.92;
+          m.emissiveIntensity = 3.0;
+          m.opacity = 0.95;
         } else {
-          m.color.setHex(0x282c32);
+          // Brown-grey dirt and smoke column.
+          m.color.setHex(0x3e3730);
           m.emissive.setHex(0x000000);
           m.emissiveIntensity = 0;
           m.opacity = 0.78;
@@ -204,8 +260,12 @@ class StudioVfx {
         f.mesh.visible = false;
         continue;
       }
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - f.age / f.maxAge;
+      const u = f.age / f.maxAge;
+      for (const m of f.mats) m.opacity = (1 - u) * 0.95;
+      f.mesh.scale.multiplyScalar(1 + dt * 4);
     }
+    this.lightAge += dt;
+    this.flashLight.intensity = this.lightAge < this.lightLife ? this.lightPeak * (1 - this.lightAge / this.lightLife) : 0;
     for (const t of this.tracers) {
       if (!t.active) continue;
       t.age += dt;
@@ -220,6 +280,8 @@ class StudioVfx {
   clear(): void {
     for (const p of this.puffs) { p.active = false; p.mesh.visible = false; }
     for (const f of this.flashes) { f.active = false; f.mesh.visible = false; }
+    this.lightAge = 9;
+    this.flashLight.intensity = 0;
     for (const t of this.tracers) { t.active = false; t.line.visible = false; }
   }
 }
@@ -643,7 +705,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
       } else if (view === '1p' || view === 'hands') {
         mannedCamera(k, view === 'hands');
       } else if (view === 'action') {
-        camera.fov = 52; camera.position.set(2.2, 1.85, 2.1); camera.lookAt(0, 1.55, -2.2);
+        camera.fov = 56; camera.position.set(3.4, 1.5, 3.6); camera.lookAt(-0.5, 2.9, -6);
       }
     } else {
       // GL mount
@@ -739,18 +801,17 @@ export default async function run(params: URLSearchParams): Promise<void> {
       // Show glowing landing ring throughout!
       const muzzlePos = new THREE.Vector3();
       ctrl.rig.sockets.muzzle!.getWorldPosition(muzzlePos);
-      // Smoothly pan camera from behind tube (0..0.9 s) to tracking the shell arc onto the landing ring!
       if (mortarLaunchedAt >= 0) {
         const flightAge = actionTime - mortarLaunchedAt;
-        const p = Math.min(flightAge, mortarTrackTof);
-        const shellPos = sampleParabola(mortarTrackOrigin, mortarTrackVel, 15, p, new THREE.Vector3());
-        if (flightAge > 0.55) {
-          const blend = Math.min(1, (flightAge - 0.55) / 0.8);
-          const camX = THREE.MathUtils.lerp(1.85, 16, blend);
-          const camY = THREE.MathUtils.lerp(1.65, Math.max(7.5, shellPos.y * 0.55 + 4), blend);
-          const camZ = THREE.MathUtils.lerp(2.25, shellPos.z + 18, blend);
-          camera.position.set(camX, camY, camZ);
-          camera.lookAt(shellPos.x, Math.max(0.5, shellPos.y * 0.65), shellPos.z);
+        // Two fixed shots, one cut and no pan: the drop and launch from behind the mortar, then from beside the landing
+        // ring for the descent and the blast.
+        if (flightAge > 0.9) {
+          const tx = ctrl.mortarTarget.x;
+          const tz = ctrl.mortarTarget.z;
+          camera.fov = 55;
+          camera.position.set(tx + 17, 4.5, tz + 14);
+          camera.lookAt(tx, 7, tz);
+          camera.updateProjectionMatrix();
         }
         hudStatus.textContent = flightAge < mortarTrackTof
           ? `RANGE ${Math.round(ctrl.mortarRangeM)} M // FLIGHT ${flightAge.toFixed(1)} / ${mortarTrackTof.toFixed(1)} S`

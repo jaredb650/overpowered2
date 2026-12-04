@@ -164,14 +164,36 @@ Three more kinds of emplacement beside the mounted gun, for the player to man. S
 - `src/vehicles/emplacement.ts`: `EmplacementSpec.kind` is `'mg'` (the default, the mounted gun above, unchanged), `'mortar'`,
   `'aa'` or `'gl'`. A non-`mg` kind gets an `EmplacementController` in `Emplacement.controller`; the `mg` code path is as before.
 - `src/vehicles/emplacements/controller.ts`: per-kind seat plan, firing, reload, recoil, HUD state and hands (`EXTENDED_META`
-  has each kind's label, prompt, HP, pivot height and default arc).
+  has each kind's label, prompt, HP, pivot height and default arc; `MOUNT_VIEW` each manned camera's eye and field of view;
+  `eyeFor(yaw, pitch)` places that eye exactly as `GunnerSeat` does).
 - `src/vehicles/emplacements/ballistics.ts`: all the numbers below, the mortar solution, the terrain-following landing ring
   (`MortarLandingRing`), AA lead and proximity fuze, and `EmplacementOrdnance`, the pooled shells (16 mortar, 64 AA, 32 GL).
 - `src/vehicles/emplacements/{mortarModel,aaModel,glModel,kit}.ts`: the models; `arms.ts`: the player's own arms gripping
   the controls (one shared pair); `types.ts`: kinds and the HUD bridge (`MountHudState`).
 - `src/vehicles/hud.ts`, `gunner.css`: the gunner overlay shows the mortar's range and flight time, AA lead markers, heat for
   the AA gun only, and ammo/reload for the mortar and GL.
-- Tests: `src/vehicles/emplacements/emplacements.test.ts`. Studio page: `/?sandbox=emplacements`.
+- Tests: `src/vehicles/emplacements/emplacements.test.ts`. Studio page: `/?sandbox=emplacements` (`kind=mortar|aa|gl|all`,
+  `view=front34|side|rear34|top|1p|hands|action`; `1p` is the game's own manned camera, `hands` looks down at the grips from
+  the same eye; the arms show only in those two, as in the game, or anywhere with `hands=1`). The page waits for the GPU after
+  each frame (`gl.finish()`): without it, headless Chromium on Linux screenshots unfinished frames and the farthest parts
+  (floor, tripod, gun) go missing on random frames of a motion sheet. The game was never affected.
+
+## The manned view
+
+The eye orbits the gun's pivot along the aim (`SeatPlan.eye`: right, up, back), so the elevating gun and the hands on it hold
+still on screen while the player aims. Each is set so the barrel or tube and both hands sit in the lower third:
+
+| | Eye (right, up, back) | FOV | What the player sees |
+|---|---|---|---|
+| Mortar | -0.30, 0.45, 0.74 (pivot 1.05 m) | 74 | Tube rising on the right of the aim point, left hand on the wheel, right on the clamp. The view's pitch is the range, so the tube moves a little: muzzle 9 to 19 deg below the centre and 11 to 19 deg right of it, hands 26 to 34 deg below (the screen edge is 37). |
+| AA gun | 0, 0.25, 0.94 (pivot 1.18 m) | 72 | Both barrels over the low cradle, the open ring sight (10 cm, on the eye line) round the aim point, hands on the two grips at about 26 deg. |
+| GL mount | 0, 0.27, 1.0 (pivot 1.0 m) | 72 | Barrel and front sight past the flat feed cover just under the aim point, short ladder sight to its left, hands on the spade grips at about 28 deg. |
+
+**The arms** (`arms.ts`) are the weapon viewmodel's `Arm` meshes, placed the same way: the shoulders sit in camera space
+(0.4 m out, 0.95 m down, 0.12 m back), far under the view. The grips are further away than an arm reaches (0.57 m), so each
+arm is solved to a stand-in shoulder in reach on the line to the real one, then its upper bone is turned and stretched back to
+the real shoulder. The forearms come in from the bottom corners and the capped end of the sleeve is never on screen. Only the
+manned camera sees them: they hide when nobody is on the gun.
 
 ## Placing one
 
@@ -200,7 +222,12 @@ Three more kinds of emplacement beside the mounted gun, for the player to man. S
 - **Damage to them:** enemies shoot and blast them through the same path as the mounted gun (`Emplacements` is
   an `ExtraTarget`: `shot` and blast radii, into `Emplacement.damage`); at 0 HP they become a charred wreck, throw the gunner off and post `EMPLACED MORTAR / AA GUN / GL
   DESTROYED`. `clear()` restores them for a new run.
-- **Recoil** moves the mount's parts (tube, barrels, receiver) and adds camera trauma only; nothing rolls or twists the camera.
+- **Recoil** moves the mount's parts (tube 11 cm, barrels 14 cm, receiver 8.5 cm), settling in about 0.15 to 0.25 s so it reads
+  on screen, and adds camera trauma only; nothing rolls or twists the camera.
+- **Models:** the AA gun has trunnion cheeks with two cut-outs each, bent splash-shield wings with a sighting slot, spoked
+  elevation and traverse handwheels, a tubular seat frame under the gunner's eye, a low chamfered cradle with cut-out side
+  armour, two slanted box magazines and a handlebar with two ribbed grips. The GL has 24 cm ribbed spade grips in steel loops, a
+  backplate with cut-outs, the ammo can hung low on the left and a belt of linked rounds arching up out of it into the feedway.
 - **Sounds** are existing catalog ids, no new ones: `launcher_thump`, `reload_shell_in` (mortar), `autocannon_blast`,
   `steam_burst` (AA), `mgl_shot`, `reload_bolt`, `reload_mag_out`, `reload_mag_in` (GL).
 
@@ -234,5 +261,6 @@ Nothing about these three is sent over the network yet. What it would need:
 - A hostile occupant (`occupy(who, true)`) on these kinds still fires player-team ordnance; nothing places one for the enemy yet.
 - Allies can man them (`src/allies/index.ts`), but the mortar's range only follows the player's mouse, and their rounds count
   as the player's (`emplacement_mortar`, `emplacement_aa`, `emplacement_gl`), not `ally_`.
-- `VehicleSystem.listTargets` allocates a vector per aircraft and is called up to twice a frame while the AA gun is manned or
-  its rounds are in the air.
+- `VehicleSystem.listTargetsPooled` (used by the AA gun, up to twice a frame) allocates nothing for the system's own vehicles,
+  but extras (`ExtraTarget.radarTargets`: bosses, dogfight jets, defence targets) still push new objects of their own.
+  `listTargets` is unchanged for its other callers.
