@@ -1,8 +1,64 @@
 # The AUGER: the 20 mm anti-tank rifle (Solothurn S-18/1000)
 
-Plan written on `origin/dev` `8202badf`, branch `auger` (2026-12-04). Nothing here is built yet. Two builders work from this
-file: a **gameplay builder** and a **model builder**. Each number is a starting value; the finish lines (sections 6 and 7) say
-what must be measured before it is called done.
+Plan written on `origin/dev` `8202badf`, branch `auger` (2026-12-04). **The gameplay half is built** (section 0 says what, with
+the numbers measured on the range); the model is the model builder's (section 6). Where a number below changed in the build,
+section 0 says so and the text gives the built number.
+
+## 0. What was built (gameplay, 2026-12-04)
+
+Commits on `auger`: 1adc5ee1 skeleton; e927b887 rules (`auger.ts`); 9a80d45d body rules; f921e6a7 fragments, crack, shove,
+impact, muzzle, tracers; 9c41b0e5 review fixes (no allocation per shot, the stop burst only where the world stops the round, its
+own impact caps); 84767820 mods; 31bb0499 the bipod's legs and brace kept in step through a reload; 884cdfbf co-op. Notes:
+`docs/notes/weapons.md` ("The AUGER"), `coop.md` ("Weapons on other screens"), `audio.md`.
+
+**Changed from the plan, and why.**
+- **Throw** `throwPerForce` 0.04 to **0.038**: the round's own push adds about 1 m/s; 0.04 measured 12.9 to 13.4 m/s peaks.
+- **Wall cone** 0.45 to **0.55 rad** (10 fragments): at 0.45 the two men beside the line in the `wall` scene were never reached.
+- **Limbs**: the joint rules strip a limb hit mid-bone instead of cutting it, for every gun. `damage.ts` now cuts the struck
+  segment for the AUGER's round only (its fragments keep the joint rules).
+- **Seed on the wire**: the `fire` event sent a seed only for a cone of several rounds; one line in `net/world/remoteFire.ts`
+  sends it for a one-round shot with no cone that drew one (only the AUGER). No new field.
+- **`slugImpact`** takes a caps budget, so the AUGER's burst counts against its own and never thins a Mattock slug's.
+- **The stop burst** (burst, `cannon_burst`, shake) is drawn only where the world stops the round (`Combat.augerStop`); a wall it
+  passes gets the ordinary entry impact at 2.6.
+- **The bipod's level** goes to the model every frame a bipod gun is held, and stays through a reload while standing still.
+- **PvP**: the tier-1 pickup needed its name row in `server/sim/pickups.ts`. **Third-person prop**: the Sabot's (`launcher`).
+- **Range lane**: x 37 is outside the range room (a body thrown there falls through the world); `auger-live.mjs` uses the
+  room's floor along +X at z 15 from x -30, and the piercing gallery (`lab/range.ts`) for the wall scene.
+- **Host rate check**: a token bucket with 8x room, so one braced-rate shot 0.3 s after the last cannot be refused by design;
+  the test checks the fastest (0.5 s), a minute of braced shots, 30 fragment claims on one shot, and a flood refused.
+
+**Measured** (`tools/scripts/auger-live.mjs`, mean of 5 shots, 60 fps headless unless said):
+
+| Scene | Target | Measured |
+|---|---|---|
+| `file` | 3 struck, 450/366/281, men 4-5 fragments only | 3 every shot; 450 / 365.6 / 281.3; men 4-5 no round, 2 to 5 fragments each |
+| `crack` | 0.8 m dazed 0.6 s, 1.6 m untouched, 0 knockdowns | 0.6 s on all 10; 1.6 m 0; knockdowns 0 |
+| `spall` | 8 fired, 3-6 on the fan, 15-30 each, 6 m man untouched | 8; 3.2 to 3.8 (1 to 5 a shot); 23.9 to 25.2; untouched |
+| `wall` | passes 1 m; 2 of 3 hit; Sabot only the man in line; too thick nothing | passes every shot; 2 or 3 of 3 hurt on about half the shots at 0.55 rad (1.75 mean; the side men stand at the cone's edge); Sabot only the middle man; 1.6 m wall: nothing, no fragments |
+| `limb` | severed every time; head kills | thigh: whole leg every shot; forearm 4 of 5 (the miss was the probe's first aim); head 5 of 5 dead |
+| `armour` | plate gone, full damage, dies | Brute and Riot: 450 in full, plate/shield broken, 5 of 5 dead |
+| `throw` | 11-13 m/s, 5-9 m back, 10 and 40 m | 10 m: 11.5 m/s, 6.3 m; 40 m: 11.6 to 12.5 m/s typical (one 26 m/s outlier read), 6.3 m |
+| `shove` | 2.2 ground, 3.5 air, still < 0.5 m, none in a dash | 2.2; 3.5; 0.02 m; 0 in a dash (a rep whose dash had ended got 2.2) |
+| `rate` | 10 in 6.3 s; 2.6 s; 1.87 s | 6.40 s (0.71 a shot: a semi gun loses up to a frame a shot); 2.616 s; 1.883 s |
+| `boss` | 650 a hit | Juggernaut 650 a round (4 rounds, 2.1 s; the Sabot 5 darts, 1.8 s); humvee 650 |
+| `crowd` | 3-5 kills; pull < 6 ms; frame < 30 ms | 2.6 to 3.2 kills; pull 10.9 to 11.6 ms (7.8 with fragments off); worst frame 36 ms (46 with fragments off) on a machine at load 20 to 36: not judgeable here |
+| Tungsten | 7 of 9; 2.4 m; 4 fragments | 7 of 9 every shot; through 2.3 m, not 2.5; 4 out of a body (Vitest), 5 off a wall |
+| Scab | no pass; 20 off 0.5 m, none off 0.8 m; throw 14-16 | no pass; 20 / 0; 2 or 3 of 3 men hurt behind 0.5 m; 15.4 m/s (2 of 5 gibbed) |
+| Bipod | 0.5 s only while still | 0.50 still; 0.70 to 0.72 moving |
+| Crank | 2.0 s | 2.016 s |
+| Scope | 4x | 4.0x (irons 1.8x) |
+| Heard level | within 0.5 dB of the Autocannon | -7.3 dB against -5.6 to -5.9: the limiter takes 7.6 dB off `awl50_shot` alone, so volume buys 0.2 dB; left as planned |
+| In game | | Crucible, 21 rounds: 16 kills, 10 limbs off, no page errors |
+
+**Co-op**: `coop-fx-matrix.mjs` cases `auger`, `auger-tungsten`, `auger-scab`, `auger-bipod`, host and guest firing: all checks
+pass (the Scab case asks no wall impact: its round stops in the lane's bodies on every screen alike). Screenshot pairs looked at:
+the burst, blood, fragment streaks, side flash and cannon case on the watcher as on the shooter; the Tungsten's blue-white
+tracer. `coop-all.mjs` was not run: it takes tens of minutes, past a weapon's default proof (owner's rule, 2026-12-04).
+
+**Not done here**: step 8 (range videos after the model merge). The single-player parity check was dropped by the owner's
+decision (2026-12-04: "If it works in game, it works in game"); its one run showed every frame and event the same in every
+scenario, the end states differing only by the new shop rows, and the weapons scenario landing on the AUGER on key 4.
 
 The owner asked for the real Solothurn S-18/1000 in the game under another name, modelled exactly, sitting between the Sabot
 and the Autocannon, "a little bit of everything" from our big rifles, with a terminal effect of its own built out from the
@@ -95,7 +151,7 @@ auger: {
 export const AUGER = {
   spall: {
     body: { count: 8,  cone: 0.30, range: 5, damage: 30 },   // out of a man's back
-    wall: { count: 10, cone: 0.45, range: 6, damage: 30 },   // off the far face of cover
+    wall: { count: 10, cone: 0.55, range: 6, damage: 30 },   // off the far face of cover (built: 0.55, plan 0.45)
     edge: 0.5,          // a fragment at the end of its range does this share
     force: 20, headshotMult: 1.5,
     cones: 3,           // most cones one round throws
@@ -104,7 +160,8 @@ export const AUGER = {
   },
   wave: { radius: 1.2, daze: 0.6 },
   push: { ground: 2.2, air: 3.5 },
-  throwPerForce: 0.04, throwMin: 6, throwMax: 16, throwLift: 0.2, throwMass: 80,
+  throwPerForce: 0.038, throwMin: 6,   // built: 0.038 (plan 0.04)
+  throwMax: 16, throwLift: 0.2, throwMass: 80,
 } as const;
 ```
 

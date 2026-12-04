@@ -214,12 +214,14 @@ const alike = (s, w, ok, { same = [], ends = [], sounds = [], decals = [], tol =
 /** A hitscan gun: every round, flash and casing, the report, and where each round ended. */
 const gun = (extra = {}) => function (s, w, ok, info) {
   ok(w.drawn.fire === s.sent.fire && s.sent.fire > 0, `every shot arrived (${s.sent.fire} sent, ${w.drawn.fire} drawn)`, { sent: s.sent, drawn: w.drawn });
-  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', 'impact', ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
+  // `noImpact`: a round that stops in the lane's bodies and never meets a wall (the AUGER's Scab rounds) draws no wall impact.
+  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', ...(extra.noImpact ? [] : ['impact']), ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
   if (extra.casing !== false) alike(s, w, ok, { same: ['shellCasing'] });
   extra.more?.(s, w, ok, info);
 };
 /** The AUGER: a gun's checks, the fragment cones drawn on the watcher (none for the Scab, which stops in the first body), the host's crack. */
 const augerCase = (cones = true) => gun({
+  noImpact: !cones,
   more(s, w, ok) {
     if (cones) ok(w.watched.spall >= 1, 'a fragment cone is drawn on the watcher', w.watched);
     else ok(w.watched.spall === 0, 'the Scab round stops in the body: no cone', w.watched);

@@ -678,6 +678,15 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (then 0.19) and under
 `mgl_shot` (then 0.22). Raised to 0.37 on 2026-12-02 with every other gun shot, still between them (0.35 and 0.38).
 
+**The AUGER reuses ids, no files of its own** (2026-12-04, `docs/proposals/auger.md` 2.6). Shot: `awl50_shot` at pitch 0.8 layered
+with `howitzer_shot` at volume 0.45, pitch 1.25. Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, `AP_IDS` with
+`id@vol@pitch` stacks): -7.3 dB over 400 ms against the Autocannon's -5.6 to -5.9; the limiter already takes 7.6 dB off `awl50_shot`
+alone and 9 to 10.6 dB off the stack, so more volume buys 0.2 dB at most (1.2 / 0.54 gave -7.1, 1.4 / 0.63 -6.9) and more of the
+howitzer layer is quieter. The 0.5 dB match the plan asked for needs a recording with less peak; left as planned. The barrel's
+clank home 0.3 s after each shot: `harrow2_bolt_lock` at pitch 0.7 (`delay`). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three
+`fire_select` clicks for the crank (one with the geared crank), `harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world
+stops its round: the surface's impact sound at pitch 0.75 and `cannon_burst` at volume 0.6, pitch 0.6. No catalog change.
+
 ## Sample packs
 
 Real recordings from free libraries. Sources, authors and licences for every file are in `docs/CREDITS.md`. One id holds all its variants, and pitch

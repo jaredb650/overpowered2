@@ -1490,3 +1490,43 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 - **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`: louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`. 2026-12-03 (the owner: the blast hid the target): the blast now goes to the flanks, not over the sight line. Star 0.56 m to 0.26, two forward tongues of 0.6 m where there were four of 1.35, glow 2.9 to 2.5, life 1.45 to 1.2 frames' flash, wisp 0.18 to 0.07, sparks 12 to 10; the flank jets grew 0.42 to 0.46 m, the hollow ring 0.135 to 0.12 m; the light (14, 15 m), the sound and the camera kick are unchanged. Before/after burst sheets (short barrel, and with the tuned bolt) were checked at dpr 2, 1440x900.
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
 - **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`, and since 2026-12-03 `harrow-short-can`, `harrow-sd`, `harrow-switch-sd`) in `tools/scripts/coop-fx-matrix.mjs`.
+
+## The AUGER: the 20 mm anti-tank rifle (2026-12-04)
+
+The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Awl (`sabot`, `awl`, `auger`, `autocannon`),
+`base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
+Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
+
+- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, iron sights (`ads`
+  zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
+  (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles.
+  Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
+  (fat pale amber), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
+- **Fragments** (`ShotSpec.spall`, `Spall` in augerFire.ts, owned by `Combat`): at every body the round passes (from 0.35 m past
+  where it went in, 8 in 0.30 rad to 5 m) and every wall it goes through (from 5 cm past the far face, 10 in 0.55 rad to 6 m), a
+  cone of `pellet` rays of source `auger`, 30 at the mouth falling to 15 at the end of their range, force 20, head x1.5, tracer
+  `augerSpall` (thin dull orange with a faint 0.18 s path). Noted during the ray, thrown by `Combat.fireRay` after it, one ray-stack
+  slot down so the round's own result stands. A fragment stops in the first thing it meets, passes corpses, never strikes the body
+  its cone came out of (a one-entry `StruckList`), never throws a cone. Caps: 3 cones a round, 60 fragment rays a frame for
+  everyone (past it a cone is drawn but not traced, its directions still drawn so a seed stays in step). Directions from
+  `ShotSpec.spallSeed` (co-op) or `Math.random`. Each exit draws hot-metal sparks (and blood out of a body). No blast, no fire.
+- **The crack** (`augerWave`): living men (not bosses, not machines) within 1.2 m level of the path, not struck by it, stagger
+  0.6 s. Never knocked flat, no damage. The shooter alone or the host.
+- **The body**: a struck limb always comes off whole (a `damage.ts` rule for the AUGER's round only: where the joint rules would
+  strip a limb hit mid-bone, it is cut at the struck segment); exit wound `BITES.auger` (0.03 in, 0.13 out), swell `CAVITY.auger`
+  1.9, armour crater, no bore (the Tungsten core bores 5 cm). A kill by the round is thrown whole down the shot,
+  `augerThrow(force) = clamp(force x 0.038, 6, 16)` m/s, lift 0.2 (0.038 not the plan's 0.04: the round's own push adds about
+  1 m/s). Fragments never throw.
+- **The world**: where the world stops the round, `fx.augerImpact` (the slug's burst at 1.6 with 22 steel sparks, a pale ring and a
+  0.12 s light; its own caps, so it never thins a Mattock slug's), the surface's sound at pitch 0.75, `cannon_burst` (0.6, 0.6) and
+  a shake to 10 m (`Combat.augerStop`). A wall it passes gets the ordinary entry impact at `impactScale` 2.6 and `exitWall`.
+  Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
+- **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
+  (`augerPush`); the barrel's clank home 0.3 s after each shot. Sounds: `docs/notes/audio.md`.
+- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
+  Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
+  x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
+  reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot
+  tracer, 5 cm bore); Scab rounds `augerScab` (through nothing; a wall up to 0.6 m that stops it bursts off its far face: 20 of 36
+  in 0.6 rad to 8 m; no body cone; force 380, a gib in four); Geared crank `augerCrank` (2.0 s from empty, one stroke).
+- **Co-op**: `docs/notes/coop.md`, "Weapons on other screens".
