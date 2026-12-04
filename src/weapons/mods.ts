@@ -276,7 +276,11 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // After the sight and the rounds in MOD_ORDER, so it scales the aim the sight left and the penetration the rounds left.
   furrowSawn: {
     id: 'furrowSawn', weapon: 'furrow', name: 'Cut-down', slot: 'barrel', excludes: ['muzzle'],
-    patch: { drawTime: FURROW_SAWN.draw, falloff: FURROW_SAWN.falloff, muzzle: 'carbineShort' },
+    patch: {
+      drawTime: FURROW_SAWN.draw, falloff: FURROW_SAWN.falloff, muzzle: 'carbineShort',
+      // Louder about it: the same crack a touch higher and harder, as the Harrow's short barrel does.
+      sounds: [{ id: 'furrow_shot', pitch: 1.07, volume: 1.2, pitchJitter: 0.03 }],
+    },
     adjust: d => ({
       penetration: d.penetration * FURROW_SAWN.penetration,
       kick: d.kick * FURROW_SAWN.kick, shake: d.shake * FURROW_SAWN.shake, fovPunch: d.fovPunch * FURROW_SAWN.fovPunch,

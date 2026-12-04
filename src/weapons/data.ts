@@ -338,6 +338,8 @@ export interface WeaponDef {
     readonly startCues?: readonly ReloadCue[];
     /** Sounds over the closing `end` (fractions of it), played only when the reload did not begin empty. */
     readonly endCues?: readonly ReloadCue[];
+    /** Sounds over the `interrupt` delay (fractions of it) when fire cuts a reload short that did not begin empty. */
+    readonly interruptCues?: readonly ReloadCue[];
   };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
   cycleFoley?: readonly ReloadCue[];
@@ -748,6 +750,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'reload_shell_in',
       rackCues: [[0.45, 'awl_bolt_close']],
       clipWhenEmpty: true, startCues: [[0.25, 'awl_bolt_open']], endCues: [[0.45, 'awl_bolt_close']],
+      interruptCues: [[0.4, 'awl_bolt_close']],
     },
     drawSound: 'weapon_draw_heavy',
     recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,

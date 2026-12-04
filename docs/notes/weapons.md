@@ -1515,8 +1515,10 @@ the shells and runs the timed reload; the `weapon:reload` event then says `shell
 `startCues` (fractions of `start`: the bolt opened at 0.1 s) and `endCues` (fractions of `end`, only when the reload did not
 begin empty: the bolt shut 0.18 s into the last 0.4 s; from empty `rackCues` shut it). `shellReloadPlan` adds both cue lists;
 `src/weapons/watch.ts` reads the same plan. No other gun sets them, and `src/weapons/furrow.test.ts` holds every other
-shell-loaded gun's plan (Billhook, Mattock, the pump, Thresher) equal to the old function for every shell count, empty and not.
-A single-round reload cut short by fire plays no bolt-shut sound (the interrupt clears the cues, as it does on every shotgun).
+shell-loaded gun's plan (Billhook, Mattock, the pump) equal to the old function for every shell count, empty and not.
+A single-round reload cut short by fire shuts the bolt on the shooter's screen (`interruptCues`, the bolt shut 0.12 s into the
+0.3 s delay; the shotguns set none and stay silent there); one begun empty racks with `rackCues` as before. Known limit, shared
+with every shell-loaded gun: other players hear the shells planned at the start, not the ones a cut-short reload seated.
 
 **Mods** (`src/weapons/mods.ts`, constants `FURROW_SCOPE`, `FURROW_SAWN`, `FURROW_LONG`; MOD_ORDER sight, rounds, barrels, bayonet):
 
