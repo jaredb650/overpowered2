@@ -15,12 +15,12 @@
  * own events, moves.ts everything else (the record's coarse animation bits are carried but no longer played). A killed uid is remembered (`dead`, bounded) so a late chunk never
  * brings it back, and something meant for an enemy not yet seen can wait for it (`whenSeen`).
  */
-import { statWave } from '../../enemies/outpost/overtime/plan';
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { DamageInfo } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
 import type { ReplicaView } from '../../enemies/EnemyManager';
+import { statWave } from '../../enemies/outpost/overtime/plan';
 import { HELMET } from '../../enemies/wounds/armour';
 import { capturable } from './capture';
 import type { WorldContext, WorldModule } from './context';
@@ -228,7 +228,8 @@ export class Replicas implements WorldModule {
       // wave 1's numbers (what it hits for, its helmet by the Crucible's rules) whatever wave the host was on. Not in a
       // mission, where the host's enemies are scaled by a threat level that is not a wave.
       const manager = this.w.manager as Partial<Pick<typeof this.w.manager, 'level' | 'setWave'>>;
-      const level = overtime ? statWave(h.wave) : h.wave;
+      // Endless Humans caps body stats in Overtime even when a snapshot beats the reliable team update.
+      const level = this.w.session.match?.mode === 'outpost' ? statWave(h.wave) : h.wave;
       if (level >= 1 && !this.inMission && manager.setWave && manager.level !== level) manager.setWave(level);
     }
     if (h.kind === 1) this.rosterIn(t, now);
