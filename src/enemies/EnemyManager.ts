@@ -31,6 +31,7 @@ import { Enemy } from './Enemy';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
+import { LinkedPairSystem, setActiveLinkedPairSystem } from './outpost/overtime/troops/linkedPair';
 import { resetAirRadio } from './outpost/chatter/airRadio';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
@@ -207,6 +208,8 @@ export class EnemyManager implements EnemySystem {
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */
   readonly outpost: Outpost | null;
+  /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
+  readonly linkedPairs: LinkedPairSystem;
   /** Their machines. Null with no outpost, mission or range, for the same reason. */
   readonly vehicles: VehicleSystem | null;
 
@@ -283,6 +286,8 @@ export class EnemyManager implements EnemySystem {
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
+    this.linkedPairs = new LinkedPairSystem(ctx, this);
+    setActiveLinkedPairSystem(this.linkedPairs);
     this.vehicles = vehiclesActive(this.outpost !== null) ? new VehicleSystem(this.w) : null;
     for (let i = 0; i < MAX_STRIKES; i++) {
       this.strikes.push({ at: 0, position: new THREE.Vector3(), radius: 0, damage: 0, source: '', live: false });
@@ -333,6 +338,7 @@ export class EnemyManager implements EnemySystem {
     this.debris.clear();
     this.spawner.reset();
     this.outpost?.reset();
+    this.linkedPairs.reset();
     resetAirRadio();
     this.vehicles?.reset();
     this.alwaysOn.reset();
@@ -571,6 +577,7 @@ export class EnemyManager implements EnemySystem {
     director.beginFrame();
     director.updateSight(this.alive);
     this.outpost?.update(dt);
+    this.linkedPairs.update(dt);
     // Ahead of the men, so a gunner stands on this frame's truck and not last frame's.
     this.vehicles?.update(dt);
     this.thinks = 0;
