@@ -295,6 +295,8 @@ export interface WeaponDef {
   pierce?: number;
   /** Share of its damage the round keeps past each body it pierces (ShotSpec `pierceKeep`). */
   pierceKeep?: number;
+  /** The round's own world impact where the world stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
+  impactFx?: 'slug';
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**

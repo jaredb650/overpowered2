@@ -1370,6 +1370,11 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   distance 12.6 to 12.8; more lift changed nothing), so that buckshot figure was the obstacle's too. In the open lane (x 37)
   a slug kill lands 15.0 m out every time; buckshot's bodies there go off a ledge (36 to 67 m at 37 to 60 m/s), so it has no
   clean figure. The throw's speed is the clear difference: 20 m/s against buckshot's 15.
+- **Slug world impact** (2026-12-04): where a wall or the floor stops the slug, its own small artillery-style burst
+  (`fx/recipes/slugImpact.ts`, built on branch `slug-impact`, `docs/notes/fx.md`) with the surface's sound, in place of the
+  ordinary impact: `WeaponDef.impactFx: 'slug'` on the `mattockSlug` patch, copied into `ShotSpec.impactFx` (`shot.ts`),
+  read in `Combat.playerRay` where the round stops on a wall. The exit on a wall's far side keeps the ordinary impact (the slug
+  goes through none). Watchers re-run the same spec, so every screen draws it.
 - **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
   kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
   `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm

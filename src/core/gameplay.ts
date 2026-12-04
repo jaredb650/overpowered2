@@ -478,6 +478,8 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
+  impactFx?: 'slug';
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;

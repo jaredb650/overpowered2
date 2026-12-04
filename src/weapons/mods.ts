@@ -729,7 +729,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: {
       // A cannonball (mattock.ts SLUG): it skewers five men, losing 12% at each, and never goes through cover; the wave, the
       // bowling and the push back go by `slug`. Force 75 a hit (buckshot's killing pellet 42): the dead are thrown further.
-      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0, pierce: SLUG.pierce, pierceKeep: SLUG.keep, slug: true,
+      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0, pierce: SLUG.pierce, pierceKeep: SLUG.keep, slug: true, impactFx: 'slug',
       severMult: 3.2, force: 75, gib: 0.1,
       tracer: 'mattockSlug', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
     },

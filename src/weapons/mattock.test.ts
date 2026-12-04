@@ -419,6 +419,9 @@ describe('the Mattock\'s mods', () => {
     expect(d.force).toBeGreaterThan(row.force);
     expect(d.penetration).toBe(0);
     expect(d.slug).toBe(true);
+    // Its own world impact (fx/recipes/slugImpact.ts) where a wall or the floor stops it; no other load has one.
+    expect(d.impactFx).toBe('slug');
+    expect(row.impactFx).toBeUndefined();
     // No other load or gun takes the slug's rules.
     for (const id of MATTOCK_MODS) if (id !== 'mattockSlug') expect(MODS[id].patch.slug, id).toBeUndefined();
     expect(row.slug).toBeUndefined();
