@@ -20,19 +20,9 @@ import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
 import { knurl, screwX, screwY } from '../kit/details';
 import { hold, inOut, outCubic, seg, thud } from '../curves';
 import type { Anim, ModLook, ViewDef } from '../def';
-import { packPose } from '../arms';
 import { HANDS } from '../poses';
 import { pullTrigger } from './common';
 import { eyepieceShade } from './optics';
-
-/** Tailored support-hand pose: palm cradled under the fore-end, thumb tucked naturally along the left finger groove. */
-const FURROW_SUPPORT = packPose({
-  thumb: [0.35, 0.14, 0.18, 0.14],
-  index: [0.68, 0.95, 0.45, 0.28],
-  middle: [0.74, 1.02, 0.50, 0.20],
-  ring: [0.78, 1.06, 0.55, 0.12],
-  pinky: [0.82, 1.08, 0.58, 0.06],
-});
 
 /** Bore centre above the wrist origin, metres. */
 export const BORE = 0.042;
@@ -58,7 +48,7 @@ const SCOPE_RETICLE_Z = -0.03;
 const SCOPE_EYE_RELIEF = 0.058;
 
 /** Warm oiled service walnut: grain runs along Z (the stock), matte-satin with no plastic shine, readable in shadow and studio. */
-const WALNUT: Finish = { color: 0x7c4c2c, rough: 0.56, metal: 0, wear: 0.14, kind: Kind.wood };
+const WALNUT: Finish = { color: 0x85522f, rough: 0.6, metal: 0, wear: 0.14, kind: Kind.wood };
 /** Deeper walnut for finger grooves, barrel channel, under bands and bayonet grip scales. */
 const WALNUT_DARK: Finish = { color: 0x4b2c18, rough: 0.62, metal: 0, wear: 0.1, kind: Kind.wood };
 /** Pale, unvarnished raw wood on the cut-down's rough sawn ends. */
@@ -409,18 +399,18 @@ function receiver(m: Mesher): void {
   });
 
   // Slotted charger clip guide on top of the rear bridge (z -0.020 to +0.010): real vertical U-slot (15.4 mm wide) whose
-  // ears top out at y = 0.0578 (5.2 mm BELOW the iron sightline at BORE + 0.021 = 0.063) so ADS is never cluttered.
+  // ears top out at y = 0.0596 (3.4 mm below the iron sightline at BORE + 0.021 = 0.063, and lower on screen than the notch's floor) so ADS is never cluttered.
   const guideEar = poly([
     [-0.020, 0.0515, 0.001], [0.010, 0.0515, 0.001],
-    [0.010, 0.0576, 0.0014], [0.002, 0.0582, 0.0014],
-    [-0.014, 0.0580, 0.0014], [-0.020, 0.0562, 0.0012],
+    [0.010, 0.0590, 0.0014], [0.002, 0.0596, 0.0014],
+    [-0.014, 0.0594, 0.0014], [-0.020, 0.0572, 0.0012],
   ], 0.0009);
   m.mirror(() => {
     m.at([0.0096, 0, 0], null, () => m.side(guideEar, 0.0038, { bevel: 0.0007 }));
   });
   // Dark machined clip-guide rails inside the ears so the slot reads crisply from above (S5).
   m.use(F.black);
-  m.mirror(() => m.at([0.0079, 0.0548, -0.005], null, () => m.box(0.0008, 0.0058, 0.0046, 0.0002)));
+  m.mirror(() => m.at([0.0079, 0.0555, -0.005], null, () => m.box(0.0008, 0.0072, 0.0046, 0.0002)));
   // Rear receiver tang sloping gently onto the top of the wrist (z +0.010 to +0.044) with tang screw.
   m.use(BLUED);
   const tang = poly([
@@ -494,29 +484,46 @@ function rearBarrelAndSight(m: Mesher): void {
     [-0.258, BORE + 0.0155, 0.002],
   ], 0.001);
   m.mirror(() => m.at([0.0068, 0, 0], null, () => m.side(rampWall, 0.0032, { bevel: 0.0006 })));
-  // Folded-down leaf blade lying along the ramp from hinge (-0.258) back to notch (-0.235).
-  m.use(STEEL_DARK);
-  m.at([0, BORE + 0.0176, -0.246], [-0.04, 0, 0], () => m.box(0.0112, 0.0026, 0.026, 0.0005));
-  // Plain cut graduation lines across the leaf face (no numerals).
+  // Folded leaf lying on the ramp (hinge at z -0.258, free end at -0.231): a bevelled plate with a long slot cut through it
+  // for the range slider, plain cut lines across both rails (no numerals), a dark bed under the slot so the cut-out reads.
   m.use(F.black);
-  for (let i = 0; i < 4; i++) {
-    m.at([0, BORE + 0.0191, -0.254 + i * 0.0046], null, () => m.box(0.0084, 0.0005, 0.0007, 0));
-  }
-  // Sliding range cursor block on the leaf, with knurled side release buttons.
+  m.at([0, BORE + 0.0156, -0.2445], null, () => m.box(0.0078, 0.0008, 0.024, 0));
+  m.use(STEEL_DARK);
+  m.at([0, BORE + 0.0172, -0.2445], null, () => {
+    const leaf = poly([
+      [-0.0050, 0.0135, 0.0012], [0.0050, 0.0135, 0.0012],
+      [0.0050, -0.0105, 0.001], [0.0030, -0.0138, 0.0012],
+      [-0.0030, -0.0138, 0.0012], [-0.0050, -0.0105, 0.001],
+    ], 0.001);
+    const slot = poly([[-0.0016, 0.0105], [0.0016, 0.0105], [0.0016, -0.0090], [-0.0016, -0.0090]], 0.0008);
+    m.top(leaf, 0.0022, { bevel: 0.0005, holes: [slot] });
+    // Plain cut range lines across the rails either side of the slot.
+    m.use(F.black);
+    for (let i = 0; i < 5; i++) {
+      m.mirror(() => m.at([0.0033, 0.00115, 0.009 - i * 0.0042], null, () => m.box(0.0020, 0.0003, 0.0006, 0)));
+    }
+  });
+  // Range slider riding the leaf: a bevelled collar with a knurled release on each side.
   m.use(BLUED);
-  m.at([0, BORE + 0.0185, -0.244], null, () => m.box(0.0152, 0.0048, 0.0072, 0.0008));
-  m.mirror(() => m.at([0.0086, BORE + 0.0185, -0.244], [0, Math.PI / 2, 0], () => knurl(m, 0.0028, 0.0024, STEEL_DARK, 10, 0.0003)));
-  // Rear sight notch block at z = REAR_SIGHT_Z (-0.235): floor at BORE + 0.0195, twin bevelled ears rising to BORE + 0.0245
-  // with a clean 4.0 mm opening around the sightline at y = BORE + 0.021 so the hooded front post reads crisply in ADS.
+  m.at([0, BORE + 0.0178, -0.2505], null, () => {
+    m.front(poly([
+      [-0.0066, -0.0022, 0.0008], [0.0066, -0.0022, 0.0008], [0.0066, 0.0018, 0.0012], [-0.0066, 0.0018, 0.0012],
+    ], 0.0008), 0.0062, { bevel: 0.0006 });
+    m.mirror(() => m.at([0.0069, 0, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0022, 0.0016, STEEL_DARK, 10, 0.0003)));
+  });
+  // Notch block at REAR_SIGHT_Z (-0.235): a bevelled base bar and two ears whose flat tops sit exactly on the sight line
+  // (y = BORE + 0.021) either side of a 3.2 mm U-notch, so aimed the post's tip stands flush with the ears in the notch.
+  // Built as convex pieces: a concave notch outline's cap fills the notch (the Mattock's note).
   m.use(BLUED);
-  m.at([0, BORE + 0.0178, REAR_SIGHT_Z], null, () => m.box(0.0165, 0.0034, 0.006, 0.0006));
-  m.mirror(() => {
-    m.at([0.0051, BORE + 0.0194, REAR_SIGHT_Z], null, () => {
-      // Inner notch wall at x = ±0.0020 (4.0 mm clear notch width), ears rising 5.1 mm so the U-notch frames the post cleanly.
-      m.front(poly([
-        [-0.0031, 0], [0.0034, 0], [0.0034, 0.0036, 0.0006], [-0.0031, 0.0051, 0.0004],
-      ], 0.0003), 0.0056, { bevel: 0.0005 });
-    });
+  m.at([0, 0, REAR_SIGHT_Z], null, () => {
+    m.front(poly([
+      [-0.0088, BORE + 0.0150, 0.0006], [0.0088, BORE + 0.0150, 0.0006],
+      [0.0088, BORE + 0.0166, 0.0005], [-0.0088, BORE + 0.0166, 0.0005],
+    ], 0.0005), 0.0056, { bevel: 0.0004 });
+    m.mirror(() => m.front(poly([
+      [0.0016, BORE + 0.0160, 0.0003], [0.0088, BORE + 0.0160, 0.0005],
+      [0.0088, BORE + 0.0190, 0.0012], [0.0070, BORE + 0.0210, 0.0005], [0.0016, BORE + 0.0210, 0.0003],
+    ], 0.0004), 0.0050, { bevel: 0.0004 }));
   });
 }
 
@@ -537,8 +544,8 @@ function hoodedFrontSight(m: Mesher, z: number, barrelR: number): void {
     // Front sight post: crisp tapered blade rising from ramp (0.0135) to exact tip at y = 0.022 (BORE + 0.022).
     m.use(F.black);
     const post = poly([
-      [-0.0013, 0.0132, 0], [0.0013, 0.0132, 0],
-      [0.0008, 0.022, 0], [-0.0008, 0.022, 0],
+      [-0.0017, 0.0132, 0], [0.0017, 0.0132, 0],
+      [0.0012, 0.022, 0], [-0.0012, 0.022, 0],
     ], 0);
     m.at([0, 0, -0.0005], null, () => m.front(post, 0.006, { bevel: 0.0002 }));
     // Round protective sight hood centred around the post (open front and rear so the eye looks straight through).
@@ -620,8 +627,8 @@ function boltPart(m: Mesher): void {
     m.at([0.008, 0.004, 0.040], [0, 0, -0.35], () => m.side(poly([
       [-0.005, -0.0028, 0.001], [0.006, -0.0028, 0.001], [0.007, 0.0036, 0.0015], [-0.004, 0.0036, 0.0015],
     ], 0.0008), 0.008, { bevel: 0.0006 }));
-    // Cocking piece protruding cleanly at the rear of the shroud.
-    m.use(BRIGHT_STEEL);
+    // Cocking piece at the rear of the shroud: dark steel, so it does not flare right under the eye when aimed.
+    m.use(STEEL_DARK);
     m.lathe([
       [0, 0.056, 0], [0.0048, 0.056], [0.0062, 0.053], [0.0062, 0.048], [0.0050, 0.046, 0],
     ], 18, { chamfer: 0.0005 });
@@ -1140,7 +1147,7 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // Bolt knob socket (rides part `bolt`).
   model.hand('boltHold', [0.053, -0.021, 0.009], [0, -1, 0], [0, 0, -1], 'bolt');
   // Strip & single-round reload sockets (ride `strip`, `rounds`, `round`).
-  model.hand('stripHold', [-0.016, 0.044, -0.022], [-0.35, 0.15, -0.92], [0.9, -0.1, -0.35], 'strip');
+  model.hand('stripHold', [-0.014, 0.056, -0.022], [-0.35, 0.15, -0.92], [0.9, -0.1, -0.35], 'strip');
   model.hand('stripPush', [-0.014, 0.064, -0.018], [-0.2, -0.2, -0.95], [0.92, -0.32, -0.22], 'rounds');
   model.hand('roundHold', [-0.016, 0.004, -0.004], [-0.3, 0.12, -0.94], [0.9, -0.12, -0.35], 'round');
 
@@ -1265,8 +1272,9 @@ function clip(a: Anim): void {
         }
         seatThud = Math.max(seatThud, p >= at ? thud(seg(p, at, at + step * 0.35)) : 0);
       }
-      a.gunP.y -= present * 0.035 + seatThud * 0.005;
-      a.gunP.z += present * 0.035;
+      a.gunP.x -= present * 0.05;
+      a.gunP.y -= present * 0.015 + seatThud * 0.005;
+      a.gunP.z += present * 0.03;
       a.gunR.x -= present * 0.12 + seatThud * 0.015;
 
       if (leftW > 0) {
@@ -1293,9 +1301,11 @@ function clip(a: Anim): void {
       const present = hold(p, 0.10, 0.24, 0.72, 0.92);
       const seatBump = p >= 0.39 ? thud(seg(p, 0.39, 0.46)) : 0;
       const stripPush = inOut(seg(p, 0.44, 0.60));
-      a.gunP.y -= present * 0.048 + seatBump * 0.005 + stripPush * 0.008;
-      a.gunP.z += present * 0.042;
-      a.gunR.x -= present * 0.16 + seatBump * 0.015;
+      // Brought in toward the middle of the view and only a little lower, so the open action and the guide sit on screen.
+      a.gunP.x -= present * 0.06;
+      a.gunP.y -= present * 0.018 + seatBump * 0.005 + stripPush * 0.008;
+      a.gunP.z += present * 0.035;
+      a.gunR.x -= present * 0.14 + seatBump * 0.015;
 
       // Strip & five rounds motion.
       if (p >= 0.24 && p < 0.90) {
@@ -1372,12 +1382,15 @@ function clip(a: Anim): void {
       const dur = Math.max(a.swingSeconds, BAYONET.lunge.seconds + 0.1);
       const lungeIn = Math.min(0.25, 0.08 / dur);
       const lungeHoldEnd = Math.min(0.62, BAYONET.lunge.seconds / dur);
-      const wrenchPeak = Math.min(0.84, lungeHoldEnd + 0.18);
-      const fwd = inOut(seg(sp, 0, lungeIn)) * (1 - inOut(seg(sp, lungeHoldEnd, wrenchPeak)));
-      const wrench = inOut(seg(sp, lungeHoldEnd, wrenchPeak)) * (1 - inOut(seg(sp, wrenchPeak, 1.0)));
-      a.gunP.z += -fwd * 0.30 + wrench * 0.12;
-      a.gunP.y += fwd * 0.02 - wrench * 0.018;
-      a.gunR.x += fwd * 0.02 - wrench * 0.04;
+      const wrenchPeak = Math.min(0.8, lungeHoldEnd + 0.12);
+      // In fast, held through the lunge, then a hard wrench back 12 cm (the blade pulled out) and an easy return to rest.
+      const thrustIn = inOut(seg(sp, 0, lungeIn));
+      const wrench = outCubic(seg(sp, lungeHoldEnd, wrenchPeak));
+      const home = 1 - inOut(seg(sp, wrenchPeak, 1.0));
+      const reach = thrustIn * (0.30 - 0.12 * wrench) * home;
+      a.gunP.z -= reach;
+      a.gunP.y += thrustIn * 0.02 * home;
+      a.gunR.x += thrustIn * 0.02 * home - Math.sin(wrench * Math.PI) * 0.05;
     } else if (sw === 'cleave') {
       // Downward stab on a floored target: pitched down 0.5 rad and driven 20 cm along its pitched barrel length.
       const peak = BAYONET.floor.impactAt / BAYONET.floor.seconds;
@@ -1407,7 +1420,7 @@ export function furrowDef(kit: Kit): ViewDef {
     // Heavy service rifle kick straight back and up: no roll and no twist.
     recoil: { back: 0.068, lift: 0.015, pitch: 0.11, yaw: 0, roll: 0, omega: 27, zeta: 0.54 },
     right: { socket: 'gripR', pose: HANDS.grip },
-    left: { socket: 'gripL', pose: FURROW_SUPPORT },
+    left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.04,
     animate: clip,
     dress(root) {

@@ -244,6 +244,23 @@ describe('Furrow viewmodel', () => {
     });
     expect(noBayo.gunP.z).toBe(0);
     expect(noBayo.gunR.x).toBe(0);
+
+    // The lunge's wrench pulls the blade back 12 cm from the thrust (to 18 cm forward), never behind rest, so the stock
+    // never comes back through the camera.
+    let fwdMin = 0;
+    let backMax = 0;
+    for (let i = 0; i <= 100; i++) {
+      const a = stepAnim(anim => {
+        anim.mods = new Set<ModId>(['furrowBayonet']);
+        anim.swing = 'heavy';
+        anim.swingP = i / 100;
+        anim.swingSeconds = 0.42;
+      });
+      fwdMin = Math.min(fwdMin, a.gunP.z);
+      backMax = Math.max(backMax, a.gunP.z);
+    }
+    expect(fwdMin).toBeCloseTo(-0.30, 2);
+    expect(backMax).toBeLessThanOrEqual(0.0001);
   });
 
   it('never rolls or twists the rifle (gunR.y === 0, gunR.z === 0) and keeps at least one hand on the rifle in every clip', () => {

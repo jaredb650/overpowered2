@@ -33,6 +33,8 @@ export default async function furrowSheets(page, helpers) {
     const v = window.__vm;
     const t0 = v.ctx.time.elapsed;
     if (mode === 'm1') {
+      // As Weapons.ts does for a bolt gun fired from the hip: start the cycle, then the shot.
+      v.rig.cycle();
       v.rig.fire(1);
     } else if (mode === 'm2') {
       v.ammo.mag = 0;

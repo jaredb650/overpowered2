@@ -61,14 +61,17 @@ export default async function furrowVm(page, helpers) {
     return file;
   };
 
-  const close = async (id, label, eye, target, arms = false, saveAsTemp = false) => {
-    await page.evaluate(([e, t, keepArms]) => {
+  const close = async (id, label, eye, target, arms = false, saveAsTemp = false, up = null) => {
+    await page.evaluate(([e, t, keepArms, u]) => {
       const view = window.__vm;
       const root = view.rig.allDefs.furrow.model.root;
       root.updateMatrixWorld(true);
       const at = root.localToWorld(root.position.clone().set(...t));
       const from = root.localToWorld(root.position.clone().set(...e));
       const cam = view.ctx.render.viewCamera;
+      // An up direction in the gun's frame (for views straight down on it); the world's up otherwise.
+      if (u) cam.up.set(...u).transformDirection(root.matrixWorld);
+      else cam.up.set(0, 1, 0);
       if (!view.__update) view.__update = view.rig.update.bind(view.rig);
       view.rig.update = (...args) => {
         view.__update(...args);
@@ -77,7 +80,7 @@ export default async function furrowVm(page, helpers) {
         cam.lookAt(at);
         cam.updateMatrixWorld();
       };
-    }, [eye, target, arms]);
+    }, [eye, target, arms, up]);
     await step(0.02);
     return saveAsTemp ? captureTemp(id) : capture(id, label);
   };
@@ -86,6 +89,7 @@ export default async function furrowVm(page, helpers) {
     const view = window.__vm;
     if (view.__update) { view.rig.update = view.__update; view.__update = null; }
     const cam = view.ctx.render.viewCamera;
+    cam.up.set(0, 1, 0);
     cam.position.set(0, 0, 0);
     cam.rotation.set(0, 0, 0);
     cam.updateMatrixWorld();
@@ -119,11 +123,15 @@ export default async function furrowVm(page, helpers) {
         const { GunStage } = await import('/src/ui/backdrop/gunstage.ts');
         const stage = new GunStage({ ...view.ctx, viewmodel: view.rig });
         stage.active = true;
+        // The shop gives the gun an area right of its sidebar (64% of a 68%-wide area); here the area is the whole frame so
+        // the still shows the rifle large. The fit and the pivot are the shop's own (visible parts only).
+        stage.setArea({ x: 0.5, y: 0.5, w: 1, h: 1, spanW: 0.74, spanH: 0.7 });
         window.__stage = stage;
       }
       const stage = window.__stage;
       stage.show('furrow', new Set(list));
-      stage.update(0);
+      // Let the camera ease all the way to this build's fit (the shop eases it over a few frames).
+      for (let i = 0; i < 80; i++) stage.update(0.1);
       stage.camera.setViewOffset(innerWidth, innerHeight, 0, 0, innerWidth, innerHeight);
       stage.turntable.rotation.set(x, y, 0);
       view.ctx.render.render();
@@ -157,13 +165,13 @@ export default async function furrowVm(page, helpers) {
   // S4: Inspect right side (the bolt, handle, knob, receiver, trigger guard).
   await close('s04', 'S4 Right side / bolt', [0.34, 0.08, 0.05], [0.01, 0.025, -0.05]);
   // S5: From above, receiver close: clip guide, bolt, open top, rear sight.
-  await close('s05', 'S5 Top receiver close', [0.08, 0.30, 0.04], [0, 0.042, -0.11]);
+  await close('s05', 'S5 Top receiver close', [0.012, 0.25, -0.09], [0, 0.045, -0.095], false, false, [-1, 0, 0]);
   // S6: Three-quarter front: muzzle, hooded front sight, nose cap, bayonet lug.
-  await close('s06', 'S6 3/4 front / muzzle', [0.19, 0.11, -0.98], [0, 0.035, -0.69]);
+  await close('s06', 'S6 3/4 front / muzzle', [0.13, 0.08, -0.93], [0, 0.04, -0.71]);
   // S7: Close on right hand at wrist and trigger, arms shown.
-  await close('s07', 'S7 Right hand / wrist', [0.28, -0.02, 0.16], [0.01, -0.025, 0.03], true);
+  await close('s07', 'S7 Right hand / wrist', [0.24, -0.06, -0.17], [0.01, -0.02, 0.02], true);
   // S8: Close on left hand under fore-end, arms shown.
-  await close('s08', 'S8 Left hand / fore-end', [-0.32, -0.04, -0.24], [0, 0.01, -0.30], true);
+  await close('s08', 'S8 Left hand / fore-end', [-0.17, -0.19, -0.33], [0, -0.01, -0.28], true);
   await free();
 
   // --- Bayonet: S9, S10 --------------------------------------------------------------------------
@@ -197,8 +205,8 @@ export default async function furrowVm(page, helpers) {
 
   // S15: inspect left + both hands' close-ups composited in one frame.
   const s15Inspect = await close('s15-inspect', '', [-0.46, 0.04, -0.12], [0, 0.01, -0.12], false, true);
-  const s15HandL = await close('s15-handL', '', [-0.28, -0.02, -0.18], [0, 0.005, -0.24], true, true);
-  const s15HandR = await close('s15-handR', '', [0.26, -0.02, 0.16], [0.01, -0.025, 0.04], true, true);
+  const s15HandL = await close('s15-handL', '', [-0.22, -0.05, -0.42], [0, 0.0, -0.23], true, true);
+  const s15HandR = await close('s15-handR', '', [0.22, -0.06, -0.12], [0.01, -0.02, 0.03], true, true);
   await free();
 
   // Composite S15 (top: full left inspect of cut-down; bottom-left: left hand; bottom-right: right hand).
