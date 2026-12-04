@@ -58,6 +58,11 @@ export const GREASE = 0.75;
  */
 export const MATTOCK_GREASE = 0.7 / 0.95;
 export const MATTOCK_BRAKE = { kick: 0.5, shake: 0.5, fovPunch: 0.6, recoil: 0.7 } as const;
+/**
+ * The duckbill choke's flat fan (owner, 2026-12-03): the pattern `x` times as wide across and `y` times as tall as the round
+ * cone (core/math.ts `randomInSpread`), in the muzzle slot, so it and the brake exclude each other.
+ */
+export const MATTOCK_DUCKBILL = { x: 1.8, y: 0.35 } as const;
 export const MATTOCK_STOCK = { kick: 0.72, recoil: 0.8, draw: 0.05 } as const;
 export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
 export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
@@ -714,12 +719,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockSawn: {
     id: 'mattockSawn', weapon: 'mattock', name: 'Sawn-off barrel', slot: 'barrel',
     patch: { falloff: { from: 8, to: 22, floor: 0.3 }, drawTime: 0.24, muzzle: 'mattockSawn' },
-    adjust: d => ({ spread: d.spread > 0 ? 0.085 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
+    adjust: d => ({ spread: d.spread > 0 ? 0.2 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time - 0.08 } } : {}) }),
   },
   mattockLong: {
     id: 'mattockLong', weapon: 'mattock', name: 'Long barrel with choke', slot: 'barrel',
     patch: { falloff: { from: 22, to: 45, floor: 0.4 }, muzzle: 'mattockLong' },
-    adjust: d => ({ spread: d.spread > 0 ? 0.04 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
+    adjust: d => ({ spread: d.spread > 0 ? 0.1 : 0, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + 0.03 } } : {}) }),
   },
   mattockTube: { id: 'mattockTube', weapon: 'mattock', name: 'Extended tube', slot: 'mag', patch: { magSize: 6 } },
   // A ported brake: the gas goes out of the flanks, so half the kick and shake, and the flash leaves sideways out of the ports.
@@ -731,6 +736,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       // The crack scaled with the shot (owner, 2026-12-02: the shot down to 0.42): heard level with the pump through the mixer.
       sounds: [...d.sounds, { id: 'billhook_shot', volume: 0.26, pitch: 1.25, pitchJitter: 0.04 }],
     }),
+  },
+  // A duckbill choke: the mouth flattened to a wide slot, so the shot leaves as a flat fan across a crowd (MATTOCK_DUCKBILL), the
+  // flash a fan with it. In the muzzle slot: the brake or the duckbill. A one-round load keeps no spread under it.
+  mattockDuckbill: {
+    id: 'mattockDuckbill', weapon: 'mattock', name: 'Duckbill choke', slot: 'muzzle',
+    patch: { muzzle: 'mattockDuckbill', ellipse: MATTOCK_DUCKBILL },
   },
   // The pump at MATTOCK_GREASE: 0.95 s to 0.7 s between shots, the rack sounds and the forend with it. Still one shot a pull.
   mattockGrease: {
@@ -835,9 +846,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
   rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
-  // The Mattock's 13 pellets would make 46 darts by the shared rule: it keeps 28 darts, each 13 (364 a blast, 0.875 of its
-  // buckshot's 416, the rule's share).
-  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 28, damage: 13 } },
+  // The Mattock's 40 pellets would make 140 darts by the shared rule: it keeps 44 darts, each 27 (1,188 a blast, 0.87 of its
+  // buckshot's 1,360, the rule's share), under the same cap on one body (mattock.ts PULL_CAP).
+  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 44, damage: 27 } },
   thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.
@@ -960,7 +971,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
-  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake',
+  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',

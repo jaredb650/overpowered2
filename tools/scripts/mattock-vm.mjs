@@ -9,6 +9,7 @@ const SETS = (process.env.MV_SETS ?? [
   'sawn:mattockSawn', 'long:mattockLong', 'tube:mattockTube', 'brake:mattockBrake', 'grease:mattockGrease',
   'walnut:mattockWalnut', 'ribbed:mattockRibbed', 'slick:mattockSlick', 'dot:mattockDot', 'light:mattockLight+mattockLam',
   'long-brake:mattockLong+mattockBrake', 'sawn-brake:mattockSawn+mattockBrake+mattockLight+mattockLam',
+  'duck:mattockDuckbill', 'long-duck:mattockLong+mattockDuckbill', 'sawn-duck:mattockSawn+mattockDuckbill',
 ].join(',')).split(',').map(s => { const [name, list] = s.split(':'); return [name, list ? list.split('+') : []]; });
 
 export default async function mattockVm(page, helpers) {
@@ -78,6 +79,25 @@ export default async function mattockVm(page, helpers) {
     }, [id, mods, yaw, pitch]);
     await shot(name);
   };
+  // The studio with its view cropped to `crop` (fractions of the screen: x, y, w, h): a close-up of one part, as the shop draws it.
+  const studioClose = async (id, mods, name, yaw, pitch, crop) => {
+    await page.evaluate(async ([w, list, y, x, c]) => {
+      const view = window.__vm;
+      if (!window.__stage) {
+        const { GunStage } = await import('/src/ui/backdrop/gunstage.ts');
+        const stage = new GunStage({ ...view.ctx, viewmodel: view.rig });
+        stage.active = true;
+        window.__stage = stage;
+      }
+      const stage = window.__stage;
+      stage.show(w, new Set(list));
+      stage.update(0);
+      stage.camera.setViewOffset(innerWidth, innerHeight, c[0] * innerWidth, c[1] * innerHeight, c[2] * innerWidth, c[3] * innerHeight);
+      stage.turntable.rotation.set(x, y, 0);
+      view.ctx.render.render();
+    }, [id, mods, yaw, pitch, crop]);
+    await shot(name);
+  };
   const stopStage = () => page.evaluate(() => { if (window.__stage) { window.__stage.active = false; window.__stage = null; } });
 
   if (only.includes('base')) {
@@ -96,6 +116,8 @@ export default async function mattockVm(page, helpers) {
     await close('close-right', [0.5, 0.18, -0.05], [0, 0.03, -0.15]);
     await close('close-receiver', [0.26, 0.12, 0.05], [0.02, 0.03, -0.08]);
     await close('close-muzzle', [0.18, 0.12, -0.95], [0, 0.03, -0.62]);
+    // The muzzle from in front and a little up and to the side: a muzzle device's mouth (the duckbill's slot).
+    await close('close-mouth', [0.16, 0.16, -1.02], [0, 0.048, -0.8]);
     await close('close-under', [-0.15, -0.3, -0.12], [0, -0.02, -0.1]);
     await close('hands-left', [-0.45, -0.05, -0.2], [0, -0.02, -0.25], true);
     await close('hands-right', [0.4, -0.06, 0.2], [0.02, -0.06, 0.06], true);
@@ -134,6 +156,12 @@ export default async function mattockVm(page, helpers) {
     await studio('mattock', [], 'studio-side', -Math.PI / 2, 0);
     for (const [name, mods] of SETS) await studio('mattock', mods, `studio-${name}`, -Math.PI / 2 - 0.25, 0.12);
     await studio('shotgun', [], 'studio-pump-side', -Math.PI / 2, 0);
+    // MV_CLOSE=a+b: a cropped close-up of the muzzle end with these mods, turned toward the eye (the duckbill's slot).
+    if (process.env.MV_CLOSE) {
+      const mods = process.env.MV_CLOSE.split('+');
+      await studioClose('mattock', mods, 'studio-close', -Math.PI / 2 - 0.9, 0.35, [0.48, 0.4, 0.32, 0.32]);
+      await studioClose('mattock', mods, 'studio-close-side', -Math.PI / 2 - 0.15, 0.08, [0.575, 0.334, 0.26, 0.26]);
+    }
     await stopStage();
   }
   return page.evaluate(() => {

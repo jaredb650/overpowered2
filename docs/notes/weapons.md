@@ -1285,33 +1285,54 @@ Tests: `src/weapons/lance.test.ts`, `src/weapons/lanceMods.test.ts`.
 KS-23 inspired, id `mattock`, key 2 after the Billhook (`base: 'shotgun'`). The full record, with every number, measurement and
 the owner's decisions, is `docs/proposals/mattock.md`. In short:
 
-- **Row** (`WEAPONS.mattock`): 4 shells (20 reserve, 40 max), 13 pellets x 32 (416; round 4, was 8 x 42) in its own 0.06 cone (no other shotgun's spread was
-  touched), 0.95 s pump, falloff full to 14 m and 40% by 34 m, shell-by-shell reload (0.25 + 0.45 a shell + 0.2, or 0.6 to rack
+- **Row** (`WEAPONS.mattock`): 4 shells (20 reserve, 40 max), **the crowd-clearer** (2026-12-03): 40 pellets x 34 in its own 0.14
+  cone (was 13 x 32 in 0.06; no other shotgun's spread was touched), at most 520 of a pull on any one body (`PULL_CAP`), impact
+  0.7 a pellet. A blast drops 8 to 9 of a packed 28-husk crowd (the old 13 pellets 4, the pump 1.5); `docs/proposals/mattock.md`
+  section 8 has the measurements and the cost. 0.95 s pump, falloff full to 14 m and 40% by 34 m, shell-by-shell reload (0.25 + 0.45 a shell + 0.2, or 0.6 to rack
   from empty: 2.65 s empty to full), draw 0.34 s, aim zoom 0.32 in 0.28 s, sever 3.0, kick 0.064, shake 0.095, FOV punch 5.6 plus a 13 Hz rumble (`RUMBLE`),
   recoil 1.8, brass `cannon` casing, its own `mattock` muzzle flash. 2000 credits, catalogue wave 8 (Endless Humans 4).
 - **Distance fling** (`fling: true`; `src/weapons/mattock.ts` `FLING`, `src/weapons/mattockFire.ts`): every pellet traced first;
   push `42 x lerp(1, 15, f)`, `f` 1 to 3 m falling smoothly to 0 at 22 m; a spin of 3.8 x f (past the Hyper Mag's 2.4) once a body a pull, on a
-  body 35% of the pull's pellets reach (`spinNeeds`: 5 of 13), never under f 0.15. The shared point-blank probe keeps tripling sever under 6 m. Point-blank waist tear 20%
+  body 10% of the pull's pellets reach (`spinNeeds`: 4 of 40, so each man of a crowd is thrown), never under f 0.15. At most 12
+  pellets of a pull go into bodies it has just killed (`FRESH_CORPSE_PELLETS`); the rest pass on to the men behind. The shared point-blank probe keeps tripling sever under 6 m. Point-blank waist tear 20%
   (`BLAST.pointBlankWaistBy`), point-blank burst-body 8% a killing pellet.
 - **Momentum bleed** (`bleed: true`, `BLEED`): never a shove. Ground: forward speed over 45% of a run is taken, held under a cap
   easing back over 0.35 s (dash, slide, wall run, mantle, vault, slam untouched). Air: 30% of the speed along the aim. What was
   taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
 - **Mods** (`MATTOCK_*` in `mods.ts`): Slugs, Rubber bullets (blunt: `load: 'rubber'`), Flash shell
   (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
-  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), greased pump (0.7 s), walnut stock (new `stock`
+  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`) or **duckbill choke** (below), greased pump (0.7 s), walnut stock (new `stock`
   slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for
   the two blunt loads: no blood or wall blood (`Combat.strike`, `remoteHit`), no wound, bore or bleed (`Gore.wound`, corpse hits,
   `wounds.read`, `wearScaleOf`), the head kept on a kill (`damage.ts`), a dull `hit_punch` and a dust puff instead.
+- **Duckbill choke** (`mattockDuckbill`, 2026-12-03, owner's request): the mouth pressed flat into a slot, so the pattern is an
+  ellipse, `MATTOCK_DUCKBILL` 1.8x the cone across and 0.35x up and down (0.252 by 0.049 rad half-angles on the 0.14 cone; 0.36 by
+  0.07 on the sawn-off). New generic field `WeaponDef.ellipse` (`{ x, y }`, multipliers on `spread`), drawn by
+  `core/math.ts` `randomInSpread` about the aim's level right and up (screen horizontal); left out it is exactly `randomInCone`,
+  same draws, so no other gun changes, and a flat draw takes as many numbers from the co-op seed as a round one. Used by
+  `Weapons.shootGun`, the salvo and fan paths, `MattockFire.plan` and the watcher (`watch.ts` reads the shooter's modded row,
+  so other screens draw the same flat fan; coop-fx-matrix case `mattock-duckbill`). Muzzle slot: the brake or the duckbill. The
+  crosshair's true-cone brackets open by the ellipse (`HudState.spreadX/Y` from `Weapons.spreadShape`). Flash `mattockDuckbill`:
+  a small star and seven tongues fanned flat across the shot (`MATTOCK_DUCKBILL_FLASH`). Shop 800 credits, catalogue wave 10
+  (Endless Humans 5). Measured (`tools/scripts/mattock-crowd.mjs`, `CROWD_MODS=mattockDuckbill`, 8 blasts): a loose line of
+  24 husks (12 across 1.3 m apart, 2 rows 1.2 m deep) at 8 m **4.9** kills a blast (round 3.3), at 10 m **6.0** (round 4.1);
+  the packed 28 at 6 m 11.2 and at 10 m 13.2 (round 8.0, 9.1); one Trooper at 3 m still killed 5/5 and thrown 12.5 m. Other
+  shapes tried on the line (8 m / 10 m): 1.6 x 0.5 4.4 / 5.0, 1.7 x 0.45 4.8 / 5.3, 2.0 x 0.4 5.1 / 6.1. What it gives up: the
+  brake's halved kick, and height (a leaper in the air or a man on a ledge is in a band 0.1 rad tall).
 - **Daze** (`enemies.afflict(e, 'daze', s)`, new): a soldier's own concussion (`injuries.concussedUntil`, no orders), the daze sway
   and a stagger of up to 1.6 s; bosses and machines ignore it; a co-op guest's goes to the host as a `daze` status claim (5 s cap).
 - **Sounds:** the owner's `mattock_shot`, `mattock_rack_back`, `mattock_rack_forward`, `mattock_shell_in`, each cued so its
   loudest moment lands on the forend's stop or the shell's seat (`pumpCues`, `emptyRackCues`, `shellReload.shellLead`, a new
   field: seconds a shell's sound starts before the shell seats).
 
-Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is in `docs/proposals/mattock.md` section 7.
+Round 4 (louder shot, more shake, a bigger blast, 13 pellets, a harder fling) is in `docs/proposals/mattock.md` section 7; the
+crowd-clearer (40 pellets, the cap, the corpse budget, the flechette and barrel numbers) in section 8.
 
 Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.mjs` (each shotgun through the real mixer), `tools/scripts/mattock-live.mjs` (throws, bleed, rubber, flash on the range),
-`tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots).
+`tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots),
+`tools/scripts/mattock-crowd.mjs` (kills and cost of one blast into a packed crowd, any gun), `mattock-crowd-profile.mjs` (its CPU
+profile under `fireRay`), `mattock-crowd-trigger.mjs` (sheet trigger: the crowd from the eyes or from above),
+`mattock-solo-throw.mjs` (one man's throw, metres and peak speed).
 
 ## The Tacker: full-auto machine pistol (2026-12-03)
 

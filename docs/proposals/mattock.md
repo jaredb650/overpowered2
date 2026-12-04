@@ -185,3 +185,53 @@ its level comes down, 0.72 to **0.42** on the ladder, and the brake's crack laye
 through the real mixer (400 ms after the limiter): the Mattock **-7.5 dB**, the pump -7.7 to -7.9, the Mattock with the brake
 -8.0 (level with the pump within the measure's 0.2 dB run-to-run spread), the Hyper Mag -8.6. The other shotguns and the limiter are
 untouched.
+
+## 8. The crowd-clearer (owner, 2026-12-03)
+
+Every shotgun here already kills a man with one shell, so 13 x 32 in a 0.06 cone was only "the pump, flinging further". The
+owner's new identity: **the crowd-clearer**, a wall of shot that takes a big piece out of a bunched Crucible horde in one blast,
+and still the brutal close-range gun on one man. The owner authorised changing the Mattock's pellets and spread; no other
+shotgun's pellets or spread moved.
+
+- **Row:** **40 pellets x 34** (was 13 x 32) in a **0.14 rad** cone (was 0.06; `spread` is the half-angle, drawn by
+  `randomInCone`, denser toward the middle). The pattern is 2.8 m across at 10 m, 1.7 m at 6 m. Push stays **42** a pellet: a body
+  is launched by the one pellet that kills him, and 16 halved the point-blank throw (5.3 m against 11.7). Impact 0.7 a pellet
+  (was 1.0), so forty puffs do not hide the crowd.
+- **One body's cap** (`mattock.ts` `PULL_CAP` 520, the slug's; `MattockFire.aim`): the planned trace already knows how many of a
+  pull's pellets each body takes; a body taking more than 520 of the row's damage has each of those pellets cut to its share. A
+  crowd's men take three to six pellets (no cut); one man or a boss up close takes 520, not 1,360. A perk's multiplier still
+  multiplies what is left.
+- **Spin threshold** (`FLING.minShare` 0.35 to **0.1**: `spinNeeds(40)` = 4, flechettes 5): each man of the crowd the wall
+  reaches is thrown and spun, a stray pellet or two never.
+- **Fresh-corpse budget** (`mattockFire.ts` `FRESH_CORPSE_PELLETS` 12): at most 12 of a pull's pellets mark a body the same pull
+  just killed (blood soak, wounds, pushes: a quarter of a crowd blast's cost); the rest pass his corpse and go on to whoever
+  stands behind. 12 is the most the old 13 pellets could put into a fresh corpse. `fillShot` now clears `skipCorpses`.
+- **Mods:** flechettes **44 darts x 27** (1,188, 0.87 of the buckshot: the shared rule would make 140), under the same cap. On
+  this gun the darts buy their bleed, not plates: forty buckshot pellets wreck four plates with eight of them. Sawn-off **0.2**
+  (was 0.085), long barrel with choke **0.1** (was 0.04), both about the new cone. Dragon's breath fires 40 burning pellets:
+  each man of the crowd it reaches burns (one burn a body). Slug, rubber and flash are one round and unchanged.
+- **Not changed:** the PvP pickup row (still 8 pellets there, its own row), every other shotgun, cavitation (`PELLET_CAVITY` 0.13;
+  a blast's swell on one body is capped by `PELLET_MAX`).
+
+Measured on the Test Range (`tools/scripts/mattock-crowd.mjs`: 28 husks, 7 wide and 4 deep, shoulder to shoulder, AI off, one
+blast at the front row's chests; kills a blast, mean of 8, after a blast that is not counted):
+
+| | 6 m | 10 m |
+|---|---|---|
+| pump (6 x 26) | 1.5 | 1.3 |
+| Mattock before (13 x 32, 0.06) | 3.7 | 4.3 |
+| **Mattock now** | **8.0** | **9.1** |
+| Mattock before, husks at 88 hp (Crucible wave 10) | 2.0 | 2.5 |
+| Mattock now, husks at 88 hp | 5.5 | 5.5 |
+
+One Trooper (`tools/scripts/mattock-solo-throw.mjs`, 5 blasts, metres thrown / peak m/s): 3 m **12.9 / 21** (was 11.7 / 17.9),
+6 m 4.8 (was 6.0), 10 m 5.1 (was 5.1), killed 5/5 at 3 and 6 m, 4/5 at 10 m (was 5/5: a lone man at 10 m catches less of the
+wider cone). A crowd's dead at 8 m are thrown at about 9 m/s.
+
+Cost (this Linux machine, one blast into the crowd, median): the pull's own work **21 ms** (was 14; the pump's 8), the slowest
+frame in the second after it **about 40 ms** (was 32; the pump's 26). What is left is the gore of hitting and killing nine
+bodies at once (wounds, soak, severs, ragdolls), spread over many systems with no single hot spot (`tools/scripts/mattock-crowd-profile.mjs`).
+
+Co-op: the shooter's note carries the pellet count and the cone (`note.rays`, `note.cone`, the seed), so watchers draw the
+same 40 pellets in the same wider cone from the same seed. The host's per-shot hit limit is `max(256, pellets x 64)`, each
+claim is capped at the gun's largest round (the slug's 520), so a guest's wall passes.

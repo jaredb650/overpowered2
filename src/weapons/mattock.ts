@@ -2,6 +2,7 @@
  * The Mattock (docs/proposals/mattock.md): the giga pump shotgun's own rules, as numbers and pure functions, so tests read them
  * as the game does. No three.js scene and no import of the weapon table (data.ts imports this).
  *
+ * - The wall: forty pellets in a wide cone, for crowds, and no more than `PULL_CAP` of one pull on any one body.
  * - The distance fling: a body hit up close is thrown hard and spun (the Hyper Mag's `ragdollTorque` path), falling off
  *   smoothly to almost nothing at range. Spin lands once a body a pull, and only on a body enough pellets reach.
  * - The momentum bleed: the shot never shoves the player back. On the ground it holds forward speed down for a moment; in
@@ -33,10 +34,11 @@ export const FLING = {
   /** Push on a pellet is the row's `force` times this at full fling, falling with the fling to 1x at `far`. */
   push: 15,
   /**
-   * A body takes the spin only when this share of the pull's pellets reach it, and never fewer than `minPellets` (5 of the
-   * 13 of buckshot, 10 of 28 flechettes). A slug or rubber round (one pellet) always.
+   * A body takes the spin only when this share of the pull's pellets reach it, and never fewer than `minPellets` (4 of the
+   * 40 of buckshot, 5 of 44 flechettes). A slug or rubber round (one pellet) always. Low since the wall (owner, 2026-12-03):
+   * a crowd's bodies take three to six pellets each, and each one is thrown and spun; a lone stray pellet or two never is.
    */
-  minShare: 0.35,
+  minShare: 0.1,
   minPellets: 3,
   /** Under this much fling the pull spins nobody: a stray pellet at range never throws a man. */
   minFling: 0.15,
@@ -57,6 +59,19 @@ export function flingTorque(distance: number, bonus = 0): number {
   const f = flingAt(distance);
   if (f < FLING.minFling) return 0;
   return FLING.torque * f + bonus * f;
+}
+
+/**
+ * The wall's cap (owner, 2026-12-03: "the crowd-clearer"): one pull's pellets do at most `PULL_CAP` of the row's damage to
+ * any one body, the slug's 520, so 40 pellets of 34 clear a crowd two or three to a man without putting 1,360 into one man or
+ * a boss up close. Each pellet the pull sends into a body that takes more than its share is cut to `pelletShare` of itself.
+ */
+export const PULL_CAP = 520;
+
+/** The share of its damage each of `count` pellets of `damage` keeps on one body: 1 up to `PULL_CAP` together. */
+export function pelletShare(count: number, damage: number): number {
+  const total = count * damage;
+  return total <= PULL_CAP ? 1 : PULL_CAP / total;
 }
 
 /** Pellets a body needs of a pull of `pellets` before it takes the spin. */

@@ -410,6 +410,8 @@ const CASES = [
   { id: 'mattock-sawn', weapon: 'mattock', mods: ['mattockSawn'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-long', weapon: 'mattock', mods: ['mattockLong'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false, tol: 0.5 }) },
   { id: 'mattock-brake', weapon: 'mattock', mods: ['mattockBrake'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  // The duckbill: the flat fan of pellets (the row's ellipse, drawn from the same seed) must land where the shooter's did.
+  { id: 'mattock-duckbill', weapon: 'mattock', mods: ['mattockDuckbill'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-grease', weapon: 'mattock', mods: ['mattockGrease'], fire: { pump: 850, ms: 1800 }, settle: 1000, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'thresher', weapon: 'thresher', fire: { hold: 800 }, settle: 800, shotAt: 400, expect: gun() },
   { id: 'deuce', weapon: 'deuce', set: { mag: 2 }, fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },

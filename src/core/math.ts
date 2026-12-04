@@ -54,6 +54,36 @@ export function randomInCone(dir: THREE.Vector3, angle: number, out: THREE.Vecto
   return out.normalize();
 }
 
+/** A cone's stretch across and up (a gun row's `ellipse`): each a multiplier on its half-angle. */
+export interface Ellipse {
+  readonly x: number;
+  readonly y: number;
+}
+
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const UP_Y = new THREE.Vector3(0, 1, 0);
+
+/**
+ * A pellet's direction in a gun's pattern: `randomInCone` when `ellipse` is undefined (the same draws, so a round cone is as it
+ * always was), else the same draw stretched `ellipse.x` times across and `ellipse.y` times up and down, about the level right
+ * and the up of `dir` (screen horizontal and vertical for the eye that aims it). It takes as many numbers from `random` as
+ * `randomInCone`, so a co-op seed draws the same pattern on every screen.
+ */
+export function randomInSpread(dir: THREE.Vector3, angle: number, ellipse: Ellipse | undefined, out: THREE.Vector3, random: () => number = Math.random): THREE.Vector3 {
+  if (!ellipse) return randomInCone(dir, angle, out, random);
+  randomUnit(_v, random);
+  const r = Math.sqrt(random());
+  _right.crossVectors(dir, UP_Y);
+  if (_right.lengthSq() < 1e-8) _right.set(1, 0, 0);
+  _right.normalize();
+  _up.crossVectors(_right, dir).normalize();
+  const across = _v.dot(_right) * Math.tan(angle * ellipse.x) * r;
+  const upDown = _v.dot(_up) * Math.tan(angle * ellipse.y) * r;
+  out.copy(dir).addScaledVector(_right, across).addScaledVector(_up, upDown);
+  return out.normalize();
+}
+
 /**
  * Mulberry32 as one reusable object: `seed` it, then `next` is a `() => number` to hand to `randomInCone`. Nothing is
  * allocated a shot.

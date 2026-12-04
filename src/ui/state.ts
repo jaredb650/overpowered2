@@ -60,6 +60,9 @@ export class HudState {
   charge = 0;
   /** Cone half-angle in radians. Weapons publish a 0..1 openness, but the shotgun's reticle draws the true cone. */
   spread = 0;
+  /** The cone's stretch across and up (the Mattock's duckbill choke: wide and flat), 1 and 1 for a round one. */
+  spreadX = 1;
+  spreadY = 1;
   /** Which swing of the sword chain comes next, 0 when idle. */
   swordStep = 0;
   /** The second kind of round loaded in the gun in hand, by its name, or ''. */
@@ -144,6 +147,9 @@ export class HudState {
     this.grenades = num(w.grenades, 0);
     this.charge = num(w.charge, 0);
     this.spread = WEAPONS[this.weapon].spread;
+    const shape = w.spreadShape as { x?: unknown; y?: unknown } | undefined;
+    this.spreadX = num(shape?.x, 1);
+    this.spreadY = num(shape?.y, 1);
     this.swordStep = num(w.swordStep, 0);
     this.ammoMode = str<string>(w.ammoMode, '');
     const sh = (w.shield ?? null) as Record<string, unknown> | null;
