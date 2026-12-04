@@ -96,8 +96,9 @@ interface Job {
   /** A scripted answer refused (his squad was talking) is asked again a second later, this many more times. */
   tries: number;
 }
-/** How many more times a scripted answer is asked for when a man cannot say it yet. */
-const ANSWER_TRIES = 4;
+/** How often and how many more times a scripted answer is asked for when a man cannot say it yet (6 s total). */
+const ANSWER_RETRY = 0.25;
+const ANSWER_TRIES = 24;
 
 export class OvertimeNet {
   private now = 0;
@@ -176,7 +177,7 @@ export class OvertimeNet {
       const j = this.jobs[i]!;
       if (this.now < j.at) continue;
       this.jobs.splice(i--, 1);
-      if (j.run() < 0 && j.tries > 0) this.jobs.push({ at: this.now + 1, run: j.run, tries: j.tries - 1 });
+      if (j.run() < 0 && j.tries > 0) this.jobs.push({ at: this.now + ANSWER_RETRY, run: j.run, tries: j.tries - 1 });
     }
     if (this.now >= this.netAt) {
       this.netAt = Infinity;

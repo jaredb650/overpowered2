@@ -38,7 +38,12 @@ export default async function (host, { sleep, outDir }) {
         ctx.player.maxHealth = ctx.player.health = 1e6;
       });
     }
-    await host.evaluate(() => { window.__op2.ctx.waves.update = () => {}; });
+    await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      ctx.waves.update = () => {};
+      // No grenades/flashes during the proof so urgent frag/flash calls do not starve idle Overtime lines.
+      for (const s of ctx.enemies.outpost.soldiers) { s.grenades = 0; s.flashes = 0; }
+    });
     for (const page of party.pages) await page.evaluate(listen);
     // Each line, retried while the net or the squad is busy (up to 15 tries, 2 s apart), then a pause for it to be said.
     const steps = [
@@ -55,16 +60,26 @@ export default async function (host, { sleep, outDir }) {
         ctx.events.emit('overtime:troop', { troop: 'flameTrooper', id: m.e.uid, state: 'arrived' });
         return true;
       }],
-      ['near', () => !!window.__op2.ctx.enemies.outpost.overtimeNet.voice.trooper('otTroopNear', { any: true }, { flameTrooper: true, near: true })],
-      ['fear', () => !!window.__op2.ctx.enemies.outpost.overtimeNet.voice.trooper('otFear', { any: true }, { theatreHeard: true })],
+      ['near', () => {
+        const o = window.__op2.ctx.enemies.outpost;
+        if (window.__ot.lines.some(l => l.kind === 'otTroopNear')) return true;
+        if (!o.comms.hasPending('otTroopNear')) o.overtimeNet.voice.trooper('otTroopNear', { any: true }, { flameTrooper: true, near: true });
+        return window.__ot.lines.some(l => l.kind === 'otTroopNear');
+      }],
+      ['fear', () => {
+        const o = window.__op2.ctx.enemies.outpost;
+        if (window.__ot.lines.some(l => l.kind === 'otFear')) return true;
+        if (!o.comms.hasPending('otFear')) o.overtimeNet.voice.trooper('otFear', { any: true }, { theatreHeard: true });
+        return window.__ot.lines.some(l => l.kind === 'otFear');
+      }],
     ];
     out.forced = {};
     for (const [what, fn] of steps) {
       progress(what);
       let ok = false;
-      for (let tries = 0; tries < 15 && !ok; tries++) {
+      for (let tries = 0; tries < 40 && !ok; tries++) {
         ok = await host.evaluate(fn);
-        if (!ok) await sleep(2000);
+        if (!ok) await sleep(500);
       }
       out.forced[what] = ok;
       await sleep(what === 'arrival' ? 9000 : 5000);

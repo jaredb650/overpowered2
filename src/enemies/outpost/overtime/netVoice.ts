@@ -18,6 +18,13 @@ import type { NetVoice, OtConcept, Said, Where, Who } from './netTalk';
 /** The two fields the Overtime rows add to a row: who says it, and the flag its answer needs. */
 type OtRow = ChatterRule & { voice?: string; follow?: string };
 
+/** Scripted Overtime answers: bypass radio/floor/line gaps so they answer the General or a squadmate on cue. */
+const OT_REPLIES: ReadonlySet<OtConcept> = new Set([
+  'otHandoverHush', 'otAuthReply', 'otAuthReply2', 'otOrderAck', 'otNetAnswer',
+  'otFearAnswer', 'otSendingAnswer', 'otTroopRumourAnswer', 'otTroopNearAnswer',
+  'otTroopDownAnswer', 'otTroopTakenAnswer',
+]);
+
 export class OutpostNetVoice implements NetVoice {
   private readonly facts: ChatterFacts = { faction: FACTION, tier: 'high', role: null, flags: {}, channel: 'radio' };
   private readonly slots: Record<string, string> = {};
@@ -32,11 +39,19 @@ export class OutpostNetVoice implements NetVoice {
 
   trooper(concept: OtConcept, who: Who, flags: Record<string, boolean>, slots?: Record<string, string>): Said | null {
     if (isGuest(this.ctx)) return null;
+    const kind = concept as CommsKind;
+    const reply = OT_REPLIES.has(concept);
+    if (!reply && this.o.comms.hasPending(kind)) return null;
     const s = this.find(who, concept, flags);
     if (!s) return null;
-    // Now or not at all: a refused line is not queued behind his squad's talk (the net retries its answers itself, netTalk.ts).
-    const until = this.o.comms.say(concept as CommsKind, s, null, { flags: { ...flags }, noQueue: true, ...(slots ? { slots } : {}) });
-    if (until < 0) return null;
+    // Scripted replies bypass radio/floor/line gaps and retry via netTalk.ts (holding the squad floor if mid-sentence);
+    // single-shot Overtime calls queue behind a busy squad turn so they are not starved out in a heavy fight.
+    const until = this.o.comms.say(kind, s, null, { flags: { ...flags }, ...(reply ? { noQueue: true } : {}), ...(slots ? { slots } : {}) }, null, reply);
+    if (until < 0) {
+      if (reply && this.o.comms.refusal === 'squadTurn') this.o.comms.holdFloor(s.squad, this.o.w.now + 2.5);
+      return null;
+    }
+    if (reply) this.o.comms.releaseFloor(s.squad);
     const row = RULES[this.o.comms.lastRow] as OtRow | undefined;
     return { speaker: s.e.uid, criteria: row?.criteria ?? {}, follow: row?.follow, seconds: until - this.o.w.now };
   }

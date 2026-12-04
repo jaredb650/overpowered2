@@ -456,6 +456,11 @@ export class Comms {
     this.floor.delete(squad);
   }
 
+  /** Whether a line of this concept is already waiting in the squad queue. */
+  hasPending(kind: CommsKind): boolean {
+    return this.pending.some(p => p.kind === kind);
+  }
+
   /**
    * Whether this man could say a line of this concept now: alive, a voice, not keeping silent, and a row his condition allows
    * (chatter/condition.ts). Conversations ask before casting him; the fixed answers (`CHAIN`) pass over a man who cannot.
