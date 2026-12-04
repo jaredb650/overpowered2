@@ -166,9 +166,12 @@ Measured (`tools/scripts/flash-eyes.mjs`, a real soldier's throw 10 m off, landi
 | Thrown back (went off 12 m away) | 0.82 for 5.0 s | none | none |
 | Ran 13 m | none | none (it rolled to 10 m: 0.02) | none |
 
-The men are judged by the same curve from their heads and their facing (`soldierDaze`): dazed (`injuries.concussedUntil`) for
-up to 3 s (`DAZE_SECONDS`), not under 0.12 strength. A flash thrown back into a squad 10 m off dazed all three men for 3 to 4.6 s
-(the 95-damage concussive blast of a returned flash comes on top). His own men dazed by his own flash still give "Who threw
+The men are judged by exactly the player's rules from their heads (1.6 m up) and their facing (`soldierDaze`): the same strength
+curve, the same floor (`FLASH_FLOOR` 0.03) and the same seconds (`flashSeconds`), as a daze (`injuries.concussedUntil`): up to
+5.5 s full in the face, about 0.9 s with his back to a bang 3 m off (the player's brief haze), nothing where the player would only
+hear it. A flash thrown back into a squad 10 m off dazed all three men for 3 to 4.6 s in the first build (measured before this
+rule went from a 3 s, 0.12-floor scale to the player's; the 95-damage concussive blast of a returned flash comes on top).
+Every thrown or dropped enemy grenade carries its thrower (`ProjectileSpec.thrower`), the one a man drops as he falls or flees too. His own men dazed by his own flash still give "Who threw
 that?" (not when it was thrown back). Being blinded gives the squads an opening, as before.
 
 ## Fire

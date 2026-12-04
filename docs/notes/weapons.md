@@ -1497,13 +1497,17 @@ A live enemy grenade can be sent back four ways (`src/weapons/throwback.ts`, `Pr
 `throwBackGrenade`), kicked (`Kick.ts` -> `batGrenade(..., 'kick')`, 3.4 m reach, 38 m/s; the Distraint Frame's punt counts as a
 kick), batted by any melee swing (`Melee.ts` -> `batGrenade`, `'slice'`), or shot in mid-air (`Projectiles.detonate`: it goes off
 where it is). Each fires one **`grenade:returned`** `{ how: 'throw' | 'kick' | 'slice' | 'shot', thrower: <enemy uid> | null,
-kind: 'frag' | 'flash', pos }` (`announceReturn`; `pos` is a fresh vector), alone and on the co-op host only: a guest's return
-reaches the host as `projret` (throw, kick, slice) or `projhit` (shot), and the host fires it (`docs/notes/coop.md`,
-"Projectiles"). The thrower is the enemy's `ProjectileSpec.thrower` (set by `lob` in `outpost/weapons.ts`). Before this only the
+kind: 'frag' | 'flash', pos }` (`announceReturn`; `pos` is a fresh vector), alone and on the co-op host only (on a guest it does
+nothing): a guest's return reaches the host as `projret` (throw, kick, slice) or `projhit` (shot), and the host fires it
+(`docs/notes/coop.md`, "Projectiles"). The thrower is the enemy's `ProjectileSpec.thrower` (set by `lob` and `dropGrenade` in
+`outpost/weapons.ts`). Before this only the
 kick had an event, `player:punt { position }`, which still fires. The chatter job reads `grenade:returned`.
 
 A flashbang's light goes off where the grenade itself explodes: `Projectiles.explode` emits **`flashbang:bang`** `{ position, by,
-returned }` (payload reused: copy it) for `flashbang` and `throwback_flash`, and the Outpost judges every pair of eyes there
+returned }` (payload reused: copy it; host-only, a guest's goes through the host as `gbang`) for `flashbang` and `throwback_flash`;
+`returned` is true for a flash kicked, thrown, batted or shot down, and the Outpost judges every pair of eyes there
 (`docs/notes/outpost.md`, "Flashbang"). A kicked or thrown-back flash 12 m away no longer blinds the player who sent it.
-Tests: `src/weapons/throwback.test.ts`, `src/enemies/outpost/flash.test.ts`. Probe: `tools/scripts/flash-eyes.mjs`
+Tests: `src/weapons/throwback.test.ts` (where it goes off after a kick, a blade, a Frame punt and a cook-off; one bang each),
+`src/enemies/outpost/flash.test.ts`, `src/enemies/outpost/lob.test.ts` (no bang booked at the aim point; the thrower on throws
+and drops), `src/net/world/pack.test.ts` (new wire words appended). Probe: `tools/scripts/flash-eyes.mjs`
 (`FLASH_CASES`, `FLASH_SHUTTERS=1`, `FLASH_SHOTS=1`); the flash over time: `tools/scripts/flash-sheet.mjs` under `tools/sheet.mjs`.

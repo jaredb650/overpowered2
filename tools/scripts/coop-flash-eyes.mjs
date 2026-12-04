@@ -5,7 +5,7 @@
 //   node tools/shot.mjs --port <yours> --w 960 --h 540 --wait 500 --timeout 400 --script tools/scripts/coop-flash-eyes.mjs \
 //     --out tools/out/flash-eyes/coop.png
 import { writeFileSync } from 'node:fs';
-import { live, startParty } from './coop-kit.mjs';
+import { live, setNet, startParty } from './coop-kit.mjs';
 
 export default async function (host, { sleep, outDir }) {
   const out = { checks: [] };
@@ -63,8 +63,10 @@ export default async function (host, { sleep, outDir }) {
     const guestEye = await guest.evaluate(() => {
       const { ctx } = window.__op2;
       ctx.enemies.outpost.suppression.last.strength = 0;
+      // The grenade events are the host's: a guest never fires `flashbang:bang` itself.
       window.__ownBang = null;
       ctx.events.on('flashbang:bang', b => { window.__ownBang = +b.position.distanceTo(ctx.player.eye).toFixed(2); });
+      window.__seen0 = ctx.coop.world.warnings.seen.bangs;
       return ctx.player.eye.toArray();
     });
     await host.evaluate(eye => {
@@ -88,11 +90,60 @@ export default async function (host, { sleep, outDir }) {
     }));
     await sleep(2500);
     out.after = await host.evaluate(() => ({ returned: window.__returned, bangs: window.__bangs }));
-    out.guestEyes = await guest.evaluate(() => ({ ...window.__eyes(), bangFromEyes: window.__ownBang }));
+    out.guestEyes = await guest.evaluate(() => ({ ...window.__eyes(), localBang: window.__ownBang, hostBangsDrawn: window.__op2.ctx.coop.world.warnings.seen.bangs - window.__seen0 }));
+    const fromGuest = out.after.bangs.map(b => Math.hypot(b[0] - guestEye[0], b[1] - guestEye[1], b[2] - guestEye[2]));
+    out.after.bangFromGuest = fromGuest;
     check(out.caught?.flash === true, 'the guest caught the copy of the flashbang', out.caught);
     check(out.after.returned.length === 1 && out.after.returned[0].how === 'throw' && out.after.returned[0].kind === 'flash', 'the host tells grenade:returned (throw, flash) once', out.after);
-    check(out.after.bangs.length === 0, 'the host does not blow its real one up at the guest\'s feet', out.after);
-    check(out.guestEyes.bangFromEyes > 6, 'the guest\'s own returned flash goes off on the guest, down the throw, not at their feet', out.guestEyes);
+    check(out.after.bangs.length === 1 && fromGuest[0] > 6, 'one bang, banged by the host where the guest\'s throw went off, not at the guest\'s feet', out.after);
+    check(out.guestEyes.localBang === null && out.guestEyes.hostBangsDrawn === 1, 'the guest fires no bang of its own and is judged by the host\'s one', out.guestEyes);
+
+    // Late: the guest's link is slow (700 ms), the host's flash has a short fuse. The guest sends its copy back, but the host's
+    // goes off first: one bang (the host's, where its grenade was), the guest's return refused, its grenade gone without a bang.
+    await sleep(5000);
+    await setNet(guest, { lag: 700 });
+    await host.evaluate(() => { window.__returned.length = 0; window.__bangs.length = 0; window.__guestBangs0 = window.__op2.ctx.coop.world.enemyFire?.seen?.guestBangs ?? null; });
+    await guest.evaluate(() => {
+      const { ctx } = window.__op2;
+      window.__ownBang = null;
+      window.__seen0 = ctx.coop.world.warnings.seen.bangs;
+      window.__judged = 0;
+      const sup = ctx.enemies.outpost.suppression;
+      if (!sup.__wrapped) { const f = sup.flash.bind(sup); sup.flash = at => { window.__judged++; return f(at); }; sup.__wrapped = true; }
+    });
+    const eyeLate = await guest.evaluate(() => window.__op2.ctx.player.eye.toArray());
+    await host.evaluate(eye => {
+      const { ctx } = window.__op2;
+      const V = ctx.player.position.constructor;
+      ctx.combat.spawnProjectile({ origin: new V(eye[0] + 1.2, eye[1] - 0.6, eye[2]), velocity: new V(0, 0, 0), kind: 'grenade', team: 'enemy', damage: 0,
+        source: 'flashbang', gravity: -22, fuse: 0.35, lifetime: 1.4, trail: 'none', thrower: 0, explosion: { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } });
+    }, eyeLate);
+    out.lateCaught = await guest.evaluate(() => new Promise(done => {
+      const { ctx } = window.__op2;
+      const t0 = performance.now();
+      const tick = () => {
+        const p = ctx.player;
+        const r = ctx.combat.throwBackGrenade(p.eye, p.forward, p.velocity, 1);
+        if (r) { done({ flash: r.flash, ms: Math.round(performance.now() - t0) }); return; }
+        if (performance.now() - t0 > 4000) { done(null); return; }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }));
+    await sleep(6000);
+    await setNet(guest, {});
+    out.late = {
+      host: await host.evaluate(() => ({ returned: window.__returned.length, bangs: window.__bangs.length })),
+      guest: await guest.evaluate(() => {
+        const { ctx } = window.__op2;
+        const live = ctx.combat.projectiles?.live?.filter(p => p.live && p.kind === 'grenade').length ?? null;
+        return { hostBangsDrawn: ctx.coop.world.warnings.seen.bangs - window.__seen0, judged: window.__judged, ownBang: window.__ownBang, liveGrenades: live };
+      }),
+    };
+    check(out.lateCaught?.flash === true, 'late: the guest caught its copy before the host\'s went off on its screen', out.lateCaught);
+    check(out.late.host.bangs === 1 && out.late.host.returned === 0, 'late: the host banged its own once and refused the return', out.late);
+    check(out.late.guest.hostBangsDrawn === 1 && out.late.guest.judged === 1, 'late: the guest saw and was judged by one bang only', out.late);
+    check(out.late.guest.ownBang === null && out.late.guest.liveGrenades === 0, 'late: the guest\'s own returned grenade went quietly', out.late);
   } catch (e) {
     out.error = String(e?.stack ?? e);
   }

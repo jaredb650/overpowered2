@@ -567,14 +567,23 @@ each locked aim point) is sent as the outcome.
 the local player without hurting, and never explodes. It leaves the guest's own copy of the gun and slides onto the host's line
 (`visualFrom`). One that explodes carries a number: when the host's ends (`projx`) the copy goes too, and a guest who shoots the
 copy out of the air (`Projectiles.detonate`) sends `projhit` and the host blows the real one up. The blast is still the host's
-`boom`. A guest who sends a copy of an enemy grenade **back** (thrown, kicked, batted: `Projectiles.convertToPlayerGrenade`) sends
-`projret { id, how }`: the host lets its real one go without a blast (`Combat.returnProjectile`, its copies go with `projx`) and
-fires `grenade:returned` with the guest's `how`; the guest's own grenade flies on and goes off on the guest (2026-12-04: it used
-to send `projhit`, so the host blew the real grenade up at the guest's feet, and a returned flash blinded the guest there). A
+`boom`. **A guest sending an enemy grenade back** (thrown, kicked, batted: `Projectiles.convertToPlayerGrenade`; 2026-12-04, one
+grenade, one blast on every screen in every order):
+- The guest sends `projret { id, how }`. Its own grenade flies on from its hand, but is **held** (`awaiting`): it cannot go off,
+  even if its fuse runs out, until the host answers (`RETURN_WAIT` 4 s, then it goes quietly).
+- The host answers that guest alone with `projok { id, ok }`. Yes (1) if its real grenade was still live and still the enemy's:
+  it lets it go without a blast (`Combat.returnProjectile`, the copies go with `projx`), fires `grenade:returned` with the guest's
+  `how`, and grants the grenade to that guest. No (0) if its own already went off (a slow link) or another player sent it back
+  first: the guest's goes quietly (`returnVerdict`).
+- A guest never fires `flashbang:bang` or `grenade:returned` (both are host-only). A granted flash that goes off on the guest sends
+  `gbang { id, at }`; the host bangs it once, for every screen, only for a grenade it granted that guest.
+It used to send `projhit`, so the host blew its real grenade up at the guest's feet; with the guest's own copy also going off, a
+slow link could flash the guest twice. A
 flashbang's `proj` carries `fl: 1`, so a guest's copy is a flashbang too (`source` 'flashbang', where every copy was 'coop'): its HUD
 warning reads FLASHBANG, and sent back it becomes a returned flash, where it used to become a frag. Proof:
-`tools/scripts/coop-flash-eyes.mjs` (coop-all `flash-eyes`: 8 checks, the guest's eyes with and without Glare Shutters, a guest's
-throw-back). A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
+`tools/scripts/coop-flash-eyes.mjs` (coop-all `flash-eyes`: 12 checks, the guest's eyes with and without Glare Shutters, a guest's
+throw-back in time, and a late one over a 700 ms link that the host refuses). Orders tested in `src/weapons/throwback.test.ts`:
+in time, late, two guests, the host's player first, the fuse running out while waiting, no answer. A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
 Commander's smoke) goes out alone as `proj`, 60 a second at most.
 
 **Dangers that test every player** (host: `CoopWorld.hostPlayers()`, the host's own first, then a stand-in per guest whose
@@ -601,7 +610,8 @@ time and a guest draws it with the seconds it has left. `strike` is the shell th
 Commander's mortars), `shock` a ground shock's ring, dust, crack and sound (`shockFx`), `bang` a flashbang: it goes off on every
 screen and each player's own eyes decide how blind they go. Since 2026-12-04 the host sends `bang` with `d` 0 at the moment and
 place the grenade itself explodes (`OutpostSystem.bang`), not at the throw's aim point ahead of time; a guest's Glare Shutters are
-read off that guest's own player. A guest's own returned flash is judged on the guest only (the host's eyes and men are not). Stars and lasers inside an attack are that attack's own on every
+read off that guest's own player. The guest judges at the host's exact blast point (no lift; it used to add 0.6 m). A guest's own
+returned flash is banged by the host too (`gbang`), so every player's eyes and the host's men are judged by it. Stars and lasers inside an attack are that attack's own on every
 screen; outside one (a tank laying its gun, a mortar spotter, a fumbling fake surrender) they are sent, a laser's two ends at 10 Hz
 and glided between.
 
