@@ -105,6 +105,8 @@ export interface PanelActions {
   airLiaison(): void;
   /** Spawns Item 9, the Overtime cyborg (Stage 3F), at the crosshair. */
   item9(): void;
+  /** Spawns an Overtime Captured Frame boss (Warrant Officer Rook) at the crosshair. */
+  capturedFrame(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -302,7 +304,9 @@ export class LabPanel {
     this.button(allyRow, 'Linked Pair', () => this.on.linkedPair());
     this.button(allyRow, 'Spawn Weapons Team', () => this.on.weaponsTeam());
     this.button(allyRow, 'Item 9', () => this.on.item9());
-    this.el.append(driveRow1, driveRow2, allyRow);
+    const bossRow = el('div', 'lab-row');
+    this.button(bossRow, 'Captured Frame', () => this.on.capturedFrame());
+    this.el.append(driveRow1, driveRow2, allyRow, bossRow);
     const clear = el('div', 'lab-row');
     this.button(clear, 'Mounted gun', () => this.on.emplacement());
     this.button(clear, 'Wall segment', () => this.on.wall());

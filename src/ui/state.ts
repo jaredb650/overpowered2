@@ -24,6 +24,28 @@ const NO_EFFECTS: readonly ActiveEffect[] = [];
 const NO_PROGRESS: readonly StreakProgress[] = [];
 const NO_ENEMIES: readonly EnemyInstance[] = [];
 
+/** One breakable part pip on an Overtime boss HUD bar (e.g. Captured Frame's 6 parts). */
+export interface OvertimeBossPip {
+  id: string;
+  label: string;
+  health: number;
+  maxHealth: number;
+  broken: boolean;
+  /** Optional status tag (e.g. canopy crack stage 1/3, 2/3). */
+  stage?: string;
+}
+
+/** HUD snapshot for an Overtime boss (Captured Frame hull + 6 part pips, or compact W.O. Rook bar). */
+export interface OvertimeBossHud {
+  id: string;
+  name: string;
+  health: number;
+  maxHealth: number;
+  armor?: number;
+  compact?: boolean;
+  pips: readonly OvertimeBossPip[];
+}
+
 export class HudState {
   health = 100;
   maxHealth = 100;
@@ -94,6 +116,7 @@ export class HudState {
   nextWaveIn = 0;
   remaining = 0;
   enemies: readonly EnemyInstance[] = NO_ENEMIES;
+  overtimeBoss: OvertimeBossHud | null = null;
 
   stims = 0;
   stimsMax = 5;
@@ -188,6 +211,10 @@ export class HudState {
     const e = ctx.enemies as unknown as Record<string, unknown>;
     this.remaining = typeof waves.remaining === 'number' ? waves.remaining : num(e.remaining, 0);
     this.enemies = Array.isArray(e.alive) ? (e.alive as EnemyInstance[]) : NO_ENEMIES;
+    const otBoss = typeof e.overtimeBossHud === 'function' ? (e.overtimeBossHud as () => unknown)() : e.overtimeBossHud;
+    this.overtimeBoss = otBoss && typeof (otBoss as OvertimeBossHud).name === 'string' && Array.isArray((otBoss as OvertimeBossHud).pips)
+      ? (otBoss as OvertimeBossHud)
+      : null;
 
     const sonar = ctx.contracts?.sonar as unknown as Record<string, unknown> | undefined;
     this.sonarWait = num(sonar?.wait, 0);

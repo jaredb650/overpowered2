@@ -20,6 +20,7 @@ import { soldierOf } from '../enemies/outpost/soldier';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
 import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
 import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
+import { getStandaloneFrameController, type CapturedFrame } from '../enemies/outpost/overtime/bosses/capturedFrame';
 import type { AiMode } from './settings';
 
 const REACH = 40;
@@ -450,6 +451,16 @@ export class LabSpawner {
     e.face = 'lock';
     e.dummy = true;
     return e;
+  }
+
+  /** Spawns an Overtime Captured Frame boss (Warrant Officer Rook) at the crosshair (or `at`). */
+  capturedFrame(ai: AiMode, at?: THREE.Vector3, ordinal = 1): CapturedFrame {
+    const { player } = this.ctx;
+    const pos = at ? _at.copy(at) : this.aimPoint(3.5, _at);
+    // StandIn faces -Z at yaw 0: yaw pointing toward the player is atan2(pos.x - player.x, pos.z - player.z).
+    const yaw = Math.atan2(pos.x - player.position.x, pos.z - player.position.z);
+    const ctrl = getStandaloneFrameController(this.ctx, this.enemies);
+    return ctrl.spawnLab({ x: pos.x, y: pos.y, z: pos.z }, yaw, ordinal, ai === 'on');
   }
 
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
