@@ -189,7 +189,10 @@ async function installEar(linkSrc) {
 }
 
 /** In the page: the bot. `spots`: the Kill House's open spots to step to when stuck (Endless Humans only). */
-function startBot(spots0) {
+function startBot(opt) {
+  const spots0 = typeof opt === 'object' ? opt.spots : opt;
+  const NEAR = typeof opt === 'object' ? opt.near : 8;
+  const FAR = typeof opt === 'object' ? opt.far : 18;
   const { ctx } = window.__op2;
   const p = ctx.player;
   p.modifiers.invulnerable = true;
@@ -236,8 +239,8 @@ function startBot(spots0) {
       p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
     }
     hold('fire', !!seen);
-    // Close in to 10-18 m, back off inside 8 m, strafe all the while.
-    const want = near ? (nearD > 18 ? 'forward' : nearD < 8 ? 'back' : null) : null;
+    // Close in to FAR (18 m), back off inside NEAR (8 m), strafe all the while.
+    const want = near ? (nearD > FAR ? 'forward' : nearD < NEAR ? 'back' : null) : null;
     hold('forward', want === 'forward');
     hold('back', want === 'back');
     if ((strafeT -= dt) <= 0) { strafeT = 1.2 + Math.random() * 1.8; strafe = Math.random() < 0.5 ? 'left' : 'right'; }
@@ -424,7 +427,8 @@ export default async function talk(page, h) {
   }
   if (!ok) return { booted: false };
   await page.evaluate(installEar, link.toString());
-  if (MODE !== 'mission') await page.evaluate(startBot, MODE === 'endless');
+  // TALK_NEAR / TALK_FAR: the range the bot keeps (8 to 18 m; the flamethrower probe closes to its reach, chatter-fire.mjs).
+  if (MODE !== 'mission') await page.evaluate(startBot, { spots: MODE === 'endless', near: Number(process.env.TALK_NEAR ?? 8), far: Number(process.env.TALK_FAR ?? 18) });
   const until = Date.now() + seconds * 1000;
   let mission = null;
   // Beat mode: the mission's fights one after another. A section is left when nobody has been alive for 12 s or after 100 s.

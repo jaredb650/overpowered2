@@ -31,7 +31,9 @@ import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { RULES } from './lines';
 import { SPEAK_RATE } from './rules';
-import { CALLIN_FACT, DEATH_FLAGS, deathFlags, type DeathFacts } from './kit';
+import { BLADE_SOURCES, CALLIN_FACT, DEATH_FLAGS, deathFlags, type DeathFacts } from './kit';
+/** Seconds within which a second blade death in one squad makes the men ask what he is. */
+export const NINJA_SQUAD = 8;
 import { CAST } from './personality';
 
 /** Metres within which a man sees a friend die, and how far a call-in is seen from. */
@@ -63,7 +65,14 @@ const _eye = new THREE.Vector3();
 const _seen = new THREE.Vector3();
 
 export class Witness {
-  private readonly facts: DeathFacts = { beheaded: false, blownApart: false, vaporised: false, boiled: false, harpooned: false, pinned: false, kicked: false, stomped: false, blunt: false };
+  private readonly facts: DeathFacts = {
+    beheaded: false, blownApart: false, vaporised: false, boiled: false, harpooned: false, pinned: false, kicked: false, stomped: false, blunt: false,
+    halved: false, burned: false, bladed: false, ninja: false,
+  };
+  /** The last few blade deaths, by squad: a second one in a squad within `NINJA_SQUAD` s is "What is he, a ninja?". */
+  private readonly bladeSquad: unknown[] = new Array<unknown>(8).fill(null);
+  private readonly bladeAt = new Float64Array(8).fill(-Infinity);
+  private bladeHead = 0;
   private readonly flags: Record<string, boolean> = {};
   /** The last call-in and when: Outpost.spike leaves out its generic fear line for one that has its own. */
   private callinAt = -99;
@@ -125,6 +134,9 @@ export class Witness {
   }
 
   reset(): void {
+    this.bladeSquad.fill(null);
+    this.bladeAt.fill(-Infinity);
+    this.bladeHead = 0;
     this.callinAt = -99;
     this.callinId = '';
     this.nukeSaid = this.tiamatSeen = false;
@@ -165,6 +177,16 @@ export class Witness {
     if (!deathFlags(k, headOff, this.facts)) return false;
     let method = '';
     for (const f of DEATH_FLAGS) if (this.facts[f]) method = f;
+    // A squad cut down by the blade, one after another: said in the squad, not only on the net after a run (notice.ts 'ninja').
+    if (BLADE_SOURCES.has(k.damage?.source ?? '')) {
+      const now = this.now;
+      let again = false;
+      for (let i = 0; i < this.bladeAt.length; i++) if (this.bladeSquad[i] === dead.squad && now - this.bladeAt[i]! < NINJA_SQUAD) again = true;
+      this.bladeSquad[this.bladeHead] = dead.squad;
+      this.bladeAt[this.bladeHead] = now;
+      this.bladeHead = (this.bladeHead + 1) % this.bladeAt.length;
+      if (again) method = 'ninja';
+    }
     const at = dead.e.position;
     // The man the body flew past, and the man his blood landed on, say that instead.
     const p = (this.w.ctx.player as { position?: THREE.Vector3 } | undefined)?.position ?? this.w.player.position;
@@ -440,7 +462,9 @@ export class Witness {
     const until = this.talk.comms.say('hazardWarn', s, null, { flags, noQueue: hazard === 'stuckBomb' });
     if (until < 0) return false;
     this.warnedAt.set(hazard, now);
-    if (hazard !== 'stuckBomb' && Math.random() < HAZARD_JOKE) {
+    // Nobody jokes about fire on the ground while a man with a flamethrower is out there (fireFear.ts, owner 2026-12-04).
+    const hoseOut = (hazard === 'napalm' || hazard === 'fire') && (this.talk.o?.hoses?.n ?? 0) > 0;
+    if (hazard !== 'stuckBomb' && !hoseOut && Math.random() < HAZARD_JOKE) {
       const a = this.talk.mate(s, 'hazardJoke', SHOUT_RANGE, CAST.ask);
       if (a) this.joke(a, hazard, false, s, until);
     }

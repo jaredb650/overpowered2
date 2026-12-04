@@ -26,7 +26,7 @@ import { ROOMS, LV } from '../../../world/map/office/plan';
 import type { Conversations } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { CALLIN_FACT, countWord, type Subject } from './kit';
-import { CAST } from './personality';
+import { CAST, personalityOf } from './personality';
 import { netListener } from './notice';
 import { rowsFor } from './rules';
 import { ALLOW, BIT, conditionOf, type SpeakerCondition } from './condition';
@@ -41,6 +41,23 @@ const BRIEF_MEN = 2;
 const BRIEF_SOON = 6;
 /** Men lost last wave that count as many. */
 export const LOST_MANY = 12;
+/**
+ * What a later wave's briefing builds on (owner, 2026-12-04: "Every round they're like 'last shift didn't clock in' ... If they do
+ * repeat it they should say something different, like we're avenging the last wave"). Each is a fact of the moment with rows of
+ * its own; the briefing takes the one used least this match that still has a line nobody has said (`fresh`), so no briefing
+ * is said twice in a match and the picker never runs dry (when every line has been said, the one said longest ago).
+ *
+ *   lostMany   the last wave was wiped out                    lostFew   it lost men ({count})
+ *   avenge     it lost `AVENGE` or more: this one is for them  streak    the last `STREAK` waves all lost men ("third shift running")
+ *   tally      `TALLY` or more dead this match                 again     wave 3 on: "they keep sending us"
+ *   late       wave `LATE` on: dread                           clean     the last wave lost nobody
+ */
+export const ANGLES = ['lostMany', 'lostFew', 'avenge', 'streak', 'tally', 'again', 'late', 'clean'] as const;
+export type Angle = (typeof ANGLES)[number];
+export const AVENGE = 4;
+export const STREAK = 2;
+export const TALLY = 20;
+export const LATE = 7;
 /** Seconds between Office remarks, how often the player's room is looked up, and how far a man sees him in it. */
 const OFFICE_GAP = 45;
 const OFFICE_SCAN = 1.5;
@@ -101,6 +118,11 @@ export class Arrivals {
   private officeAt = -99;
   private officeScanAt = 0;
   private readonly roomsSaid = new Set<string>();
+  /** Men lost in each wave so far (the briefing's streak and tally), and how often each angle has opened a briefing. */
+  private readonly history: number[] = [];
+  private readonly angleUses = new Map<string, number>();
+  /** The angle of each briefing this match, for the probe and the tests. */
+  readonly angles: string[] = [];
   /** The Office remark waiting for its opener, and its room: the room and the gap are spent once the opener is said. */
   private officeTalk: Convo | null = null;
   private officeSerial = 0;
@@ -139,6 +161,9 @@ export class Arrivals {
     this.officeAt = -99;
     this.officeScanAt = 0;
     this.roomsSaid.clear();
+    this.history.length = 0;
+    this.angleUses.clear();
+    this.angles.length = 0;
     this.officeTalk = null;
     this.stats.briefings = this.stats.finals = this.stats.office = 0;
   }
@@ -201,6 +226,8 @@ export class Arrivals {
     if (!this.host) return;
     const o = this.talk.o;
     if (!this.kept) this.keep();
+    // What the wave before this one cost, for the streak and the tally (not before the first wave).
+    if (wave > 1) this.history.push(this.last.lost);
     this.kept = false;
     this.counting = true;
     this.wave = wave;
@@ -261,11 +288,8 @@ export class Arrivals {
     const final = Arrivals.isFinal(wave);
     const flags = this.flags;
     for (const f in flags) delete flags[f];
-    if (final) flags.final = true;
-    else if (wave <= 1) flags.first = true;
-    // "Nobody came back" only when nobody did: many dead and the rest of them neither taken nor still about.
-    else if (this.last.lost >= LOST_MANY && this.last.wiped) flags.lostMany = true;
-    else if (this.last.lost > 0) flags.lostFew = true;
+    const angle = final ? 'final' : wave <= 1 ? 'first' : this.angle(wave, a);
+    if (angle) flags[angle] = true;
     if (this.onOffice) flags.office = true;
     const brief: Record<string, boolean> = { ...flags };
     // A squadmate asks; with nobody else in yet, another squad's operator on the net.
@@ -278,11 +302,15 @@ export class Arrivals {
     // Each line only while this is still the wave it is about and the squad has no contact.
     c.apt = () => this.wave === wave && !this.contact(q, this.w.now);
     // The report is a call of its own on the net: it waits for the air like any (the answers follow it).
-    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: 6, turn: true });
+    // Never the same briefing twice in a match: only lines not said yet, while there are any (rules.ts `fresh`).
+    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: 6, turn: true, fresh: true });
     if (b) {
-      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6 });
-      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6 });
+      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6, fresh: true });
+      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6, fresh: true });
     }
+    const label = angle ?? 'plain';
+    this.angleUses.set(label, (this.angleUses.get(label) ?? 0) + 1);
+    this.angles.push(label);
     const more = this.moreFact(o);
     if (more) {
       const extra: Record<string, boolean> = { [more]: true };
@@ -299,6 +327,63 @@ export class Arrivals {
     if (final) this.stats.finals++;
     this.talk.advance(c, this.w.now);
     return true;
+  }
+
+  /** The facts a later wave's briefing may build on, from the match so far (`ANGLES`). */
+  facts(wave: number): Record<Angle, boolean> {
+    const h = this.history;
+    const lost = this.last.lost;
+    // "Nobody came back" only when nobody did: many dead and the rest of them neither taken nor still about.
+    const lostMany = lost >= LOST_MANY && this.last.wiped;
+    let streak = h.length >= STREAK;
+    for (let i = h.length - STREAK; streak && i < h.length; i++) if (h[i]! <= 0) streak = false;
+    let total = 0;
+    for (const n of h) total += n;
+    return {
+      lostMany,
+      lostFew: lost > 0 && !lostMany,
+      avenge: lost >= AVENGE,
+      streak,
+      tally: total >= TALLY,
+      again: wave >= 3,
+      late: wave >= LATE,
+      clean: lost === 0,
+    };
+  }
+
+  /**
+   * The angle of this wave's briefing: of the facts that hold, the one used least this match that still has an opening line
+   * nobody has said for this speaker on this map (the list's order breaks ties: what happened last wave first). None left: the
+   * plain briefing (null).
+   */
+  private angle(wave: number, by: Soldier): string | null {
+    const facts = this.facts(wave);
+    let best: string | null = null;
+    let uses = Infinity;
+    for (const angle of ANGLES) {
+      if (!facts[angle] || !this.freshOpener(angle, by)) continue;
+      const n = this.angleUses.get(angle) ?? 0;
+      if (n < uses) {
+        uses = n;
+        best = angle;
+      }
+    }
+    return best;
+  }
+
+  /** An opening line for this angle on this map that nobody has said this match and this man may say. */
+  private freshOpener(angle: string, by: Soldier): boolean {
+    const said = this.talk.comms.memory?.said;
+    const p = personalityOf(by.voice);
+    const cond = conditionOf(by, this.w.now);
+    for (const i of rowsFor('waveBrief', FACTION)) {
+      const r = RULES[i]!;
+      if (r.retired || !r.criteria[angle] || (r.criteria.office === true) !== this.onOffice) continue;
+      if (r.personality && r.personality !== p) continue;
+      if ((ALLOW[i]! & BIT[cond]) === 0 || (said && said[i]! > 0)) continue;
+      return true;
+    }
+    return false;
   }
 
   /**

@@ -38,6 +38,8 @@ import { Noticing } from './notice';
 import { Witness } from './witness';
 import { Quiet } from './quiet';
 import { Arrivals } from './arrivals';
+import { FireTalk } from './fire';
+import { Returns } from './returns';
 
 /** Metres within which men shout to each other; beyond it, the radio. */
 export const SHOUT_RANGE = 20;
@@ -181,6 +183,20 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   waveBriefMore: { conds: ABLE, channels: ['radio'] },
   officeSpot: { conds: ABLE, channels: ['shout'] },
   officeReply: { conds: FINE, channels: ['shout'] },
+  // The flamethrower (chatter/fire.ts).
+  fireWatch: { conds: [...ABLE, 'broken'], channels: ['shout'] },
+  fireWatchReply: { conds: [...ABLE, 'broken'], channels: ['shout'] },
+  fireRush: { conds: ['fine', 'hurt'], channels: ['shout'] },
+  fireRefuse: { conds: [...ABLE, 'broken'], channels: ['shout'] },
+  fireForce: { conds: ['fine', 'hurt'], channels: ['shout'] },
+  fireGo: { conds: ABLE, channels: ['shout'] },
+  // The sword's arc (notice.ts), grenades sent back (chatter/returns.ts), grenade etiquette (here).
+  meleeTurn: { conds: ABLE, channels: ['shout'] },
+  meleeTurnReply: { conds: ABLE, channels: ['shout'] },
+  grenadeBack: { conds: ABLE, channels: ['shout'] },
+  grenadeBackReply: { conds: ABLE, channels: ['shout'] },
+  throwSorry: { conds: ABLE, channels: ['shout'] },
+  throwAngry: { conds: [...ABLE, 'dazed'], channels: ['shout'] },
 };
 
 /** One line of a running conversation. `pick` chooses its concept when it comes due, or null to skip it. */
@@ -217,6 +233,8 @@ interface Step {
    * opening report). Answers (every other step) go straight after the line before them.
    */
   turn: boolean;
+  /** Only a row not said yet this match, while there is one (rules.ts `fresh`): the wave briefing never repeats itself. */
+  fresh: boolean;
 }
 
 export type ConvoId =
@@ -228,7 +246,11 @@ export type ConvoId =
   // Stage 4, witnessed moments (chatter/witness.ts).
   | 'death' | 'callin' | 'callinRadio' | 'hazardJoke' | 'stuck' | 'prisoner' | 'moment'
   // Stage 5, quiet moments (chatter/quiet.ts), arrivals and the Office (chatter/arrivals.ts).
-  | 'smallTalk' | 'ladder' | 'brief' | 'office';
+  | 'smallTalk' | 'ladder' | 'brief' | 'office'
+  // The flamethrower (chatter/fire.ts).
+  | 'fireWatch' | 'fireRush'
+  // The sword's arc (notice.ts) and grenades sent back (chatter/returns.ts).
+  | 'meleeTurn' | 'grenadeBack';
 
 /** Funny ones keep the 25 s gap. */
 const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>([
@@ -237,7 +259,7 @@ const FUNNY: ReadonlySet<ConvoId> = new Set<ConvoId>([
   'smallTalk', 'office',
 ]);
 /** Not cut by an urgent line: they are the urgent business. */
-const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled', 'death', 'stuck']);
+const URGENT_CONVO: ReadonlySet<ConvoId> = new Set<ConvoId>(['rescueGo', 'rescueDrag', 'rescueTreat', 'rescueUp', 'rescueStable', 'rescuerKilled', 'patientDied', 'fragKilled', 'death', 'stuck', 'fireWatch', 'fireRush', 'grenadeBack']);
 /**
  * One per squad: a weightier one pushes a lighter one off. A rescue or a death is weightier than talk; a death by his own frag
  * makes the at-the-feet joke before it moot.
@@ -251,6 +273,7 @@ const WEIGHT: Readonly<Record<ConvoId, number>> = {
   notice: 1, noticeRadio: 1, gearBack: 1, gearCount: 1, coopCount: 1, coopSame: 1, hazardJoke: 1,
   callin: 2, callinRadio: 2, prisoner: 2, moment: 2, stuck: 2, death: 3,
   smallTalk: 0, ladder: 1, office: 1, brief: 2,
+  fireWatch: 3, fireRush: 3, meleeTurn: 2, grenadeBack: 3,
 };
 
 /** A rescue's stages in order: a later stage of the same pair's rescue takes over from the one still being said. */
@@ -414,6 +437,7 @@ export class Convo {
     s.patience = opts.patience ?? 0;
     s.essential = opts.essential ?? false;
     s.turn = opts.turn ?? false;
+    s.fresh = opts.fresh ?? false;
   }
 
   role(r: Role): Soldier | null {
@@ -422,7 +446,7 @@ export class Convo {
 }
 
 function blankStep(): Step {
-  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, whoUid: -1, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false, turn: false };
+  return { kind: null, by: 'a', about: null, pick: null, flags: null, pause: 0, recast: false, viewA: false, who: null, whoUid: -1, dead: null, channel: null, waitFor: null, waitMax: 0, personal: false, patience: 0, essential: false, turn: false, fresh: false };
 }
 
 interface Thrown {
@@ -453,6 +477,13 @@ const SETTLE = 0.3;
 
 const _v = new THREE.Vector3();
 const NO_FLAGS: Record<string, boolean> = {};
+const FLASH: Record<string, boolean> = { flash: true };
+/** Grenade etiquette: a frag at a friend's feet is apologised for this often (a flash always), a flash at his feet or in his eyes
+ * makes him angry this often after, a frag less; a friend's flash is blamed on the enemy this often (by a man who is Fine). */
+const SORRY = 0.5;
+const ANGRY_FLASH = 0.6;
+const ANGRY = 0.35;
+const BLAME = 0.35;
 
 export class Conversations {
   private readonly pool: Convo[] = Array.from({ length: MAX_CONVOS }, () => new Convo());
@@ -491,6 +522,10 @@ export class Conversations {
   readonly quiet: Quiet;
   /** Stage 5: the wave briefing and the Office's rooms. */
   readonly arrivals: Arrivals;
+  /** The flamethrower: a friend catching fire, begging not to go near, "Kill him now!" (chatter/fire.ts). */
+  readonly fire: FireTalk;
+  /** A grenade of theirs sent back: thrown, kicked, sliced, shot (chatter/returns.ts). */
+  readonly returns: Returns;
   /** For the tuning readout: conversations opened, played to the end, cut by something urgent, or dropped (a step left out). */
   readonly stats = { opened: 0, finished: 0, cut: 0, dropped: 0 };
 
@@ -499,6 +534,8 @@ export class Conversations {
     this.witness = new Witness(this, w);
     this.quiet = new Quiet(this, w);
     this.arrivals = new Arrivals(this, w);
+    this.fire = new FireTalk(this, w);
+    this.returns = new Returns(this, w);
     const events = w.ctx.events;
     events.on('comms:line', line => this.heardLine(line));
     events.on('enemy:killed', k => {
@@ -539,6 +576,8 @@ export class Conversations {
     this.witness.reset();
     this.quiet.reset();
     this.arrivals.reset();
+    this.fire.reset();
+    this.returns.reset();
     this.stats.opened = this.stats.finished = this.stats.cut = this.stats.dropped = 0;
   }
 
@@ -768,7 +807,7 @@ export class Conversations {
           if (flags !== NO_FLAGS) Object.assign(f, flags);
           flags = f;
         }
-        const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
+        const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1, fresh: step.fresh };
         this.speaking = true;
         this.comms.trace?.('say', c.id, kind, c.serial);
         until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, !step.turn);
@@ -1182,8 +1221,9 @@ export class Conversations {
     t.flash = flash;
     t.deliberate = deliberate;
     const tag = t.tag;
-    if (flash || deliberate) return tag;
-    // A frag at a friend's feet: "Watch your throw!" -> "Then move!".
+    if (deliberate) return tag;
+    // A frag or a flash at a friend's feet: "Watch your throw!" -> "Then move!" or "Sorry! That was me!" -> sometimes he is
+    // still angry ("Do that again and I shoot you."). A flash is said angrier, and always apologised for (owner, 2026-12-04).
     const o = this.o;
     if (!o || Math.random() > 0.6) return tag;
     let friend: Soldier | null = null;
@@ -1201,8 +1241,11 @@ export class Conversations {
     const c = this.open('atFeet', friend, thrower);
     if (!c) return tag;
     c.nextAt = now + 0.9;
-    c.step('a', 'watchThrow', { about: 'b' });
-    c.step('b', 'thenMove', { about: 'a' });
+    const facts = flash ? FLASH : NO_FLAGS;
+    c.step('a', 'watchThrow', { about: 'b', flags: () => facts });
+    if (flash || Math.random() < SORRY) c.step('b', 'throwSorry', { about: 'a', personal: true, flags: () => facts });
+    else c.step('b', 'thenMove', { about: 'a' });
+    if (Math.random() < (flash ? ANGRY_FLASH : ANGRY)) c.step('a', 'throwAngry', { about: 'b', personal: true, flags: () => facts, pause: flash ? 1.2 : 0.4 });
     return tag;
   }
 
@@ -1262,7 +1305,9 @@ export class Conversations {
     c.dead = t.victim;
     c.nextAt = now + 0.5;
     c.step('a', 'fragKilled', { about: 'dead' });
-    c.step('b', 'fragKilledReply', { about: 'dead' });
+    // His answer is an excuse or an apology (fragKilledReply has both); sometimes the man who saw it is not done with him.
+    c.step('b', 'fragKilledReply', { about: 'dead', personal: true });
+    if (Math.random() < ANGRY) c.step('a', 'throwAngry', { about: 'b', personal: true });
   }
 
   /**
@@ -1296,7 +1341,10 @@ export class Conversations {
     dazed.spokeAt = this.w.now;
     c.nextAt = this.w.now + 0.3;
     c.step('a', 'whoThrew');
-    c.step('b', 'blameEnemy');
+    // The thrower owns up, or (a man who is Fine, now and then) blames the enemy; the dazed man is angry either way, often.
+    if (Math.random() < BLAME) c.step('b', 'blameEnemy');
+    else c.step('b', 'throwSorry', { personal: true, flags: () => FLASH });
+    if (Math.random() < ANGRY_FLASH) c.step('a', 'throwAngry', { personal: true, flags: () => FLASH });
   }
 
   /** A rocketeer fired with a friend in his back blast: the friend got clear, just. */

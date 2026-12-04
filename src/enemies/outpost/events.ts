@@ -57,6 +57,10 @@ export type CommsKind =
   | 'deathSeen' | 'deathSeenReply' | 'callinSeen' | 'callinAsk' | 'callinAnswer' | 'callinRadio' | 'callinRadioReply'
   | 'hazardWarn' | 'hazardJoke' | 'hazardReply' | 'bodiesSeen' | 'stuckOnYou' | 'stuckWhat' | 'stuckAfter'
   | 'prisonerSeen' | 'prisonerAsk' | 'prisonerAnswer' | 'momentSeen' | 'momentReply'
+  // The flamethrower (chatter/fire.ts, outpost/fireFear.ts): a friend catching fire, begging not to go near, "Kill him now!".
+  | 'fireWatch' | 'fireWatchReply' | 'fireBeg' | 'fireRush' | 'fireRefuse' | 'fireForce' | 'fireGo'
+  // The sword's arc (notice.ts), grenades sent back (chatter/returns.ts), grenade etiquette (conversations.ts).
+  | 'meleeTurn' | 'meleeTurnReply' | 'grenadeBack' | 'grenadeBackReply' | 'throwSorry' | 'throwAngry'
   // Squad chatter 2, stage 5: quiet moments (chatter/quiet.ts), wave arrivals and the Office (chatter/arrivals.ts).
   | 'smallTalk' | 'smallTalkReply' | 'smallTalkMore' | 'smallTalkEnd' | 'smallTalkCut'
   | 'heardThat' | 'heardReply' | 'checkIt' | 'allClear' | 'bodyFound'
@@ -121,6 +125,8 @@ declare module '../../core/contracts' {
     'dread:spike': { dread: number; cause: string };
     /** A squad finished a drill, well or badly. For the record of how a fight went, and for bots. */
     'squad:drill': { squad: string; drill: string; done: boolean; seconds: number };
+    /** A leader facing the flamethrower ordered the rush at it (fireFear.ts): "Kill him now!" */
+    'squad:fireRush': { squad: string; thermite: boolean };
     /** The player took a prisoner by the collar. */
     'prisoner:grabbed': { enemy: EnemyInstance };
     /**
