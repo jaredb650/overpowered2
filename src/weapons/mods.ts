@@ -862,7 +862,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       casing: 'cannon',
       muzzle: 'sabot',
       sounds: [{ id: 'awl50_shot', pitchJitter: 0.02 }],
-      force: 85,
+      // The Hyper Mag's throw and a touch more (owner, 2026-12-03): the spin (`ragdollTorque`) lifts the body's top throw
+      // speed past the Hyper Mag's 10 m/s to 10.5 (gore/rag.ts `throwShare`) and twists it a little harder.
+      force: 620,
+      ragdollTorque: 2.6,
       severMult: 3.5,
       gib: 0.05,
       killStop: 0.05,

@@ -334,6 +334,10 @@ describe('Awl .50 Cal conversion mod (awl50)', () => {
     // Base .50 Cal stats: +75% damage (180 -> 315), 4-round mag, cannon casing, heavy armour piercing, 1.15x cycle.
     const cal50 = moddedDef('awl', new Set<ModId>(['awl50']));
     expect(cal50.damage).toBe(315);
+    // The Hyper Mag's throw and spin (force 560, ragdollTorque 2.4) and a touch more; the kill's hit-stop unchanged.
+    expect(cal50.force).toBe(620);
+    expect(cal50.ragdollTorque).toBe(2.6);
+    expect(cal50.killStop).toBe(0.05);
     expect(cal50.magSize).toBe(4);
     expect(cal50.casing).toBe('cannon');
     expect(cal50.armour).toBe('heavy');

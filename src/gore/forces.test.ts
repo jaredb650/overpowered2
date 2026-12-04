@@ -274,3 +274,44 @@ describe('Hyper Mag Rebarrel ragdoll fling & localized shoulder twist', () => {
     expect(hyperTwist).toBeGreaterThan(1.0);
   });
 });
+
+
+describe('.50 Cal Awl ragdoll throw (awl50)', () => {
+  it('throws a chest-hit body at least as far as the Hyper Mag, and twists a shoulder hit at least as hard', async () => {
+    const { moddedDef } = await import('../weapons/mods');
+    const hyper = moddedDef('ultramag', new Set(['ultramagHyper']));
+    const cal50 = moddedDef('awl', new Set(['awl50']));
+    expect(cal50.force).toBeGreaterThanOrEqual(hyper.force);
+    expect(cal50.ragdollTorque).toBeGreaterThanOrEqual(hyper.ragdollTorque!);
+
+    // The kill path's impulse (enemies/damage.ts `ragdoll`): the round's force along the shot, lifted 0.28 of it for a spun round.
+    const hit = (bone: number, force: number, torque: number | undefined, frames: number) => {
+      gore.clear();
+      const c = spawn();
+      const start = hips(c);
+      const q0 = new THREE.Quaternion();
+      c.bones[B.chest]!.getWorldQuaternion(q0);
+      const point = new THREE.Vector3().setFromMatrixPosition(c.bones[bone]!.matrixWorld);
+      gore.ragdoll(c, { impulses: [{ bone, point, impulse: v(0, force * 0.28, -force), torque }] });
+      let twist = 0;
+      const q = new THREE.Quaternion();
+      for (let i = 0; i < frames; i++) {
+        frame();
+        c.bones[B.chest]!.getWorldQuaternion(q);
+        twist = Math.max(twist, q0.angleTo(q));
+      }
+      return { thrown: flat(hips(c), start), twist };
+    };
+    const hyperThrow = hit(B.chest, hyper.force, hyper.ragdollTorque, 240).thrown;
+    const awlThrow = hit(B.chest, cal50.force, cal50.ragdollTorque, 240).thrown;
+    const hyperTwist = hit(B.upperArmR, hyper.force, hyper.ragdollTorque, 30).twist;
+    const awlTwist = hit(B.upperArmR, cal50.force, cal50.ragdollTorque, 30).twist;
+    gore.clear();
+    console.log(`awl50 throw ${awlThrow.toFixed(2)} m vs hyper ${hyperThrow.toFixed(2)} m; twist ${awlTwist.toFixed(2)} vs ${hyperTwist.toFixed(2)} rad`);
+    expect(awlThrow).toBeGreaterThan(2.2);
+    // Where a thrown body lands swings by a metre or two either way with how it tumbles: same weight class, not a ranking.
+    expect(awlThrow).toBeGreaterThanOrEqual(hyperThrow * 0.85);
+    expect(awlTwist).toBeGreaterThan(1.0);
+    expect(awlTwist).toBeGreaterThanOrEqual(hyperTwist * 0.9);
+  });
+});

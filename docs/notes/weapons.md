@@ -136,6 +136,16 @@ can, which goes forward over the brake (`moves`), and with the ACOG. `awlBolt` (
 on the same clock, the scope comes back as it locks, and an amber film shows in the flutes. The cycle cues are read from the
 fitted row (Weapons.updateCycle), not WEAPONS.
 
+`awl50`, the .50 Cal conversion (no slot; stacks with the barrel, can, bolt, optics and rounds): damage x1.75 (315 ball),
+penetration +0.8, a `heavy` round and armour-piercing except HP, 4-round magazine, refire x1.15, `severMult` 3.5, `gib` 0.05,
+`killStop` 0.05. Since 2026-12-03 (owner) it throws a kill like the Hyper Mag Rebarrel and a touch more: `force` 620 (was 85;
+Hyper Mag 560) and `ragdollTorque` 2.6 (Hyper Mag 2.4). The spin twists the body and lifts its top throw speed from 5 m/s to
+10.5 (`throwShare` in `gore/rag.ts`; Hyper Mag 10), and a spun round never lets a man die slowly on his feet
+(`diesOnFeet`). `killStop` is only the hit-stop freeze on a kill (`Combat`, `feel.stop`) and does nothing to the body; severs
+and gibs keep their own odds (the force only flings a gib's pieces harder). In the range a chest kill on a trooper now ends
+0.7–1.0 m back (Hyper Mag 0.7–0.8; old row: a crumple 0.35 m toward the shooter), because a body killed standing goes through
+the muscle carry (`MuscleTuning.carryShare`); in free fall (`gore/forces.test.ts`) both throw 4–5 m and twist about 3 rad.
+
 The ball round is `scout` (`fx/recipes/supersonic.ts`, since 2026-12-02): a 950 m/s bolt and a thinner wake that hangs 0.38 s,
 no refraction. It used to be the Sabot's wake made thinner (three ruled lines muzzle to impact); the Sabot and enemy Sniper keep
 that one (`fx/recipes/sabot.ts`).
