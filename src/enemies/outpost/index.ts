@@ -1519,7 +1519,7 @@ export class Outpost {
     s.scaredAt = this.w.now;
   }
 
-  /** The last thing he does. */
+  /** A grenade with the pin out rolls free of his hand: the fake surrender's and the Commander's feigned surrender's. */
   dropLiveGrenade(s: Soldier): void {
     s.grenades--;
     this.comms.say('lastStand', s);
@@ -1583,7 +1583,6 @@ export class Outpost {
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
     dread.onKill({ gibbed: k.gibbed, sliced: k.sliced, headshot: k.headshot, severed, burned }, w.now);
     const brutal = k.gibbed || k.sliced || k.headshot || severed > 0;
-    this.wounds.onDeath(s);
     if (burned && !k.gibbed) {
       const pyre = this.pyres[this.pyreAt]!;
       this.pyreAt = (this.pyreAt + 1) % this.pyres.length;

@@ -629,6 +629,8 @@ describe('morale outcomes', () => {
     expect(spawnProjectile).not.toHaveBeenCalled();
     plotting(o, s, 6 + FUMBLE_SECONDS + 1);
     expect(spawnProjectile).toHaveBeenCalledOnce();
+    // No red ring on the ground for a grenade (owner, 2026-12-04): the shout and the HUD's grenade marker are the warning.
+    expect(o.w.telegraphs.zone).not.toHaveBeenCalled();
     // Rolled once: never again for him.
     tickOutcomes(o, 10);
     expect(s.fake).toBe(null);

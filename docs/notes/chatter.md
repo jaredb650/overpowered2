@@ -92,7 +92,7 @@ The conversations:
 | rescuerKilled / patientDied | `Outpost.onDetach` → `talk.detached(s)` before the links are cleared, killed only (`health <= 0`) | the other one of the pair, about the dead man |
 | saviorDied / savedDied | the same, later in the match, from `saved` | the man he saved / the man who saved him |
 | helmetCheck | a `helmetHeld` line (50 %), a squadmate within 12 m | `youGood` → `youGoodReply` (dazed rows while still rung) → third `hesGood` (`wasDazed` rows) |
-| ownGoal | a frag kills its own thrower (`thrown` ledger, not a dropped last-stand grenade) | witness `ownGoalReport` → second witness `ownGoalObject` → `ownGoalInsist` |
+| ownGoal | a frag kills its own thrower (`thrown` ledger, not a dropped grenade: the fake surrender's or the Commander's) | witness `ownGoalReport` → second witness `ownGoalObject` → `ownGoalInsist` |
 | fragKilled | a frag kills a friend of the thrower | witness `fragKilled` → thrower `fragKilledReply` |
 | atFeet | a thrown frag lands within 2.5 m of a friend (60 %) | `watchThrow` → `thenMove` |
 | flashed | a friend's flash dazes his own men (`updateBangs`, 70 %) | the dazed man `whoThrew` → thrower `blameEnemy` |
