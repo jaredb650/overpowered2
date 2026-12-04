@@ -32,6 +32,7 @@ import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst } from './mattockFire';
 import { RoundPacer } from './trommelSound';
+import { spinupOffset } from '../audio/minigun';
 
 // ---------------------------------------------------------------------------------------------
 // The table
@@ -572,13 +573,14 @@ export class Watcher {
   }
 
   /** A sound of theirs, from their muzzle: placed and faded by distance as any sound in the world. */
-  private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0): void {
+  private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
     o.volume = volume;
     o.pitch = pitch;
     o.pitchJitter = pitchJitter;
     o.delay = delay > 0 ? delay : undefined;
+    o.offset = offset > 0 ? offset : undefined;
     this.ctx.audio.play(id, o);
     WATCHED.sounds++;
   }
@@ -926,7 +928,9 @@ export class Watcher {
       // The rotary cannon's barrels: their spin-up as they begin to turn, their run-down as they stop, from the gun.
       WATCHED.whines++;
       this.shooter.muzzle(this.muzzleAt);
-      this.say(on ? 'minigun_spinup' : 'minigun_spindown', REPORT);
+      const spinPitch = this.def.spin?.pitch ?? 1;
+      const offset = on ? spinupOffset(this.def.spin?.spinUp ?? TUNING.buzzsaw.spinUp, TUNING.buzzsaw.spinUp, spinPitch) : 0;
+      this.say(on ? 'minigun_spinup' : 'minigun_spindown', REPORT, spinPitch, 0, 0, offset);
       return;
     }
     if (kind === 'hose') {

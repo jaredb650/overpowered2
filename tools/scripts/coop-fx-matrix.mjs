@@ -604,6 +604,16 @@ const CASES = [
       ok(w.watched.whines >= 2, `the barrels are heard to spin up and to run down (${w.watched.whines} whines)`, w.watched);
     } }) },
   { id: 'trommel-12mm', weapon: 'buzzsaw', mods: ['trommel12'], fire: { hold: 2200 }, settle: 900, shotAt: 1900, expect: gun({ sounds: ['trommel_shot', 'trommel_shot_last'], tol: 0.6 }) },
+  { id: 'trommel-motor', weapon: 'buzzsaw', mods: ['trommelMotor'], fire: { hold: 1600 }, settle: 900, shotAt: 1300,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+      ok(w.watched.whines >= 2, `the overdrive motor is heard to spin up and run down (${w.watched.whines} whines)`, w.watched);
+      ok(s.sent.fire >= 28, `the overdrive motor reaches faster rate sooner (${s.sent.fire} rounds in 1.6 s)`, s.sent);
+    } }) },
+  { id: 'trommel-pack', weapon: 'buzzsaw', mods: ['trommelPack', 'trommelSight'], set: { mag: 10 }, fire: { hold: 2200 }, settle: 900, shotAt: 1900,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+      ok(s.sent.fire >= 20, `the backpack feeds straight through a small mag (${s.sent.fire} rounds)`, s.sent);
+      ok(w.watched.reloads === 0, 'the ammo backpack never reloads', w.watched);
+    } }) },
   { id: 'piledriver', weapon: 'piledriver', fire: { hold: 800 }, settle: 800, shotAt: 450, expect: gun() },
   { id: 'piledriver-raufoss', weapon: 'piledriver', set: { alt: true }, fire: { hold: 500 }, settle: 900, shotAt: 350,
     expect(s, w, ok) {

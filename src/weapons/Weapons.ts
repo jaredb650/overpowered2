@@ -31,7 +31,7 @@ import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
 import { isMelee } from './melee/data';
 import { TrommelRounds } from './trommelSound';
-import { spindownOffset } from '../audio/minigun';
+import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
@@ -2109,15 +2109,21 @@ export class Weapons implements WeaponSystem, Guard {
 
   private spinDown(dt: number): void {
     if (this.spin <= 0) return;
-    const spinDown = this.slots[this.current].def.spin?.spinDown ?? TUNING.buzzsaw.spinDown;
+    const def = this.slots[this.current].def;
+    const spinDown = def.spin?.spinDown ?? TUNING.buzzsaw.spinDown;
     this.spin = Math.max(0, this.spin - dt / spinDown);
     this.ctx.viewmodel.setCharge(this.spin);
     if (this.spinning) {
       this.spinning = false;
       this.ceaseFire();
       this.endContinuous();
+      const spinPitch = def.spin?.pitch ?? 1;
       // The run-down is recorded from full spin. A gun let go part way up starts it part way down.
-      this.ctx.audio.play('minigun_spindown', { volume: lerp(0.5, 1, this.spin), offset: spindownOffset(this.spin) });
+      this.ctx.audio.play('minigun_spindown', {
+        volume: lerp(0.5, 1, this.spin),
+        offset: spindownOffset(this.spin),
+        ...(spinPitch !== 1 ? { pitch: spinPitch } : {}),
+      });
       WHINE.weapon = this.current;
       WHINE.on = false;
       this.ctx.events.emit('weapon:loop', WHINE);
@@ -2141,6 +2147,8 @@ export class Weapons implements WeaponSystem, Guard {
   private updateSpin(s: Slot, dt: number, held: boolean): void {
     const { audio, input, viewmodel } = this.ctx;
     const t = TUNING.buzzsaw;
+    const spinUp = s.def.spin?.spinUp ?? t.spinUp;
+    const spinPitch = s.def.spin?.pitch ?? 1;
     const wants = held || input.isDown('aim') || (!!s.def.ads && this.aimHeld);
     if (!wants || (!this.canShoot(s) && !held)) {
       this.spinDown(dt);
@@ -2148,7 +2156,9 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (!this.spinning) {
       this.spinning = true;
-      audio.play('minigun_spinup');
+      const offset = spinupOffset(spinUp, t.spinUp, spinPitch);
+      if (spinPitch !== 1 || offset > 0) audio.play('minigun_spinup', { pitch: spinPitch, offset });
+      else audio.play('minigun_spinup');
       WHINE.weapon = this.current;
       WHINE.on = true;
       // Heard from where the shooter stands (squad chatter: "Hear that spin? Heavy gun spinning up!").
@@ -2156,10 +2166,10 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.events.emit('weapon:loop', WHINE);
     }
     this.setLoop('minigun_spin_loop');
-    this.spin = Math.min(1, this.spin + dt / (s.def.spin?.spinUp ?? t.spinUp));
+    this.spin = Math.min(1, this.spin + dt / spinUp);
     viewmodel.setCharge(this.spin);
     // The drive is heard coming up with the barrels: the loop is written at full speed and turned with them.
-    this.loop?.setPitch(lerp(SPIN_PITCH, 1, this.spin) * (s.def.loopPitch ?? 1), 0.04);
+    this.loop?.setPitch(lerp(SPIN_PITCH, 1, this.spin) * (s.def.loopPitch ?? 1) * spinPitch, 0.04);
     this.loop?.setVolume(lerp(0.45, 1, this.spin), 0.04);
     if (!held || this.spin < t.fireAt) {
       this.ceaseFire();

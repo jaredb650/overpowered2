@@ -349,12 +349,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       maxReserve: WEAPONS.buzzsaw.maxReserve + WEAPONS.buzzsaw.magSize,
     },
   },
-  // Overwound drive motor: 25 -> 32 rounds/s and 0.7 -> 0.45 s spin-up, for this gun only.
+  // Overwound drive motor: 25 -> 32 rounds/s, 0.7 -> 0.45 s spin-up, and a higher drive pitch, for this gun only.
   trommelMotor: {
     id: 'trommelMotor', weapon: 'buzzsaw', name: 'Overdrive motor', slot: 'motor',
     patch: {
       interval: 1 / 32,
-      spin: { spinUp: 0.45 },
+      spin: { spinUp: 0.45, pitch: 1.22 },
     },
   },
   // Anti-aircraft cartwheel ring sight: gives the Trommel iron-sight ADS on right click while still spinning the barrels up.

@@ -21,3 +21,16 @@ export const SPINDOWN_LATEST = 1.1;
 export function spindownOffset(spin: number): number {
   return Math.min(SPINDOWN_LATEST, Math.max(0, 1 - spin) * SPINDOWN_RUNDOWN);
 }
+
+/** Seconds of `minigun_spinup` to full pitch (the file is 0.965 s long, full pitch at ~0.85 s). */
+export const SPINUP_RAMP = 0.85;
+
+/**
+ * Seconds into `minigun_spinup` to start it for a gun that spins up faster than the stock rotary (`baseSpinUp`) at `pitch`.
+ * Keeps the spin-up reaching full pitch at the same proportional moment as stock (0 when `spinUp >= baseSpinUp`).
+ */
+export function spinupOffset(spinUp: number, baseSpinUp: number, pitch = 1): number {
+  if (spinUp >= baseSpinUp || baseSpinUp <= 0) return 0;
+  return Math.max(0, SPINUP_RAMP * (1 - (spinUp / baseSpinUp) * pitch));
+}
+

@@ -273,8 +273,8 @@ export interface WeaponDef {
   carrySpeed?: number;
   /** Feeds straight from the reserve pool with no magazine and no reloading (the Kiln's backpack tank, the Trommel's ammo backpack). */
   packFed?: boolean;
-  /** Per-gun barrel spin-up / spin-down times in seconds (overrides `TUNING.buzzsaw` for a modded rotary cannon). */
-  spin?: { readonly spinUp?: number; readonly spinDown?: number };
+  /** Per-gun barrel spin-up / spin-down times and drive-motor pitch multiplier (overrides `TUNING.buzzsaw` for a modded rotary). */
+  spin?: { readonly spinUp?: number; readonly spinDown?: number; readonly pitch?: number };
   /** Multiplies impact effects and decals on the world. */
   impactScale?: number;
   /** Push on ragdolls and severed parts, in newton-seconds per hit. 0 takes the default for bullets. A body is about 85 kg. */

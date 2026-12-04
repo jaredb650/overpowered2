@@ -7,6 +7,7 @@ import type { ModId } from '../core/gameplay';
 import { MOVE } from '../player/tuning';
 import { makeCtx } from '../sandbox/harness';
 import { HudState } from '../ui/state';
+import { spinupOffset } from '../audio/minigun';
 import { ADS_ZOOM } from './adsZoom';
 import { TUNING, WEAPONS } from './data';
 import { Handling } from './handling';
@@ -70,10 +71,11 @@ describe('Trommel mods', () => {
 
       fit('trommelPack');
       const after = r.weapons.ammo('buzzsaw');
+      const packDef = moddedDef('buzzsaw', r.weapons.fitted);
       expect(after.mag).toBe(0);
       expect(after.reserve).toBe(totalBefore);
-      expect(r.weapons.slots.buzzsaw.def.packFed).toBe(true);
-      expect(r.weapons.slots.buzzsaw.def.maxReserve).toBe(WEAPONS.buzzsaw.maxReserve + WEAPONS.buzzsaw.magSize);
+      expect(packDef.packFed).toBe(true);
+      expect(packDef.maxReserve).toBe(WEAPONS.buzzsaw.maxReserve + WEAPONS.buzzsaw.magSize);
 
       // Unfitting restores a full magazine back out of the reserve with zero rounds lost.
       expect(r.weapons.fitMod('trommelPack', false)).toBe(false);
@@ -88,7 +90,7 @@ describe('Trommel mods', () => {
       let reloads = 0;
       let empties = 0;
       const offFire = r.ctx.events.on('weapon:fired', e => { if (e.weapon === 'buzzsaw') fired++; });
-      const offReload = r.ctx.events.on('weapon:reloadStart', () => { reloads++; });
+      const offReload = r.ctx.events.on('weapon:reload', () => { reloads++; });
       const offEmpty = r.ctx.events.on('weapon:empty', e => { if (e.weapon === 'buzzsaw') empties++; });
 
       // Manual reload key does nothing while belt-fed.
@@ -106,11 +108,12 @@ describe('Trommel mods', () => {
       expect(r.weapons.reloading).toBe(false);
       expect(r.weapons.ammo('buzzsaw').reserve).toBe(360 - fired);
 
-      // Drain remaining rounds down to 0 and confirm empty event fires when pulling trigger dry.
-      r.weapons.slots.buzzsaw.ammo.reserve = 3;
+      // Keep firing straight through the entire remaining pack down to 0 and confirm weapon:empty fires dry.
       r.input.simulate('fire', true);
-      r.run(1.2);
+      r.run(11.0);
       r.input.simulate('fire', false);
+      expect(fired).toBe(360);
+      expect(reloads).toBe(0);
       expect(r.weapons.ammo('buzzsaw').reserve).toBe(0);
       expect(empties).toBeGreaterThan(0);
 
@@ -239,6 +242,59 @@ describe('Trommel mods', () => {
       expect(motorShots).toBeGreaterThanOrEqual(30);
       expect(motorShots).toBeLessThanOrEqual(34);
     });
+
+    it('plays spin-up, spin-loop, and spin-down higher and offsets spin-up to fit 0.45 s without pitching rounds', () => {
+      expect(spinupOffset(0.7, 0.7, 1)).toBe(0);
+      const wantOffset = spinupOffset(0.45, 0.7, 1.22);
+      expect(wantOffset).toBeGreaterThan(0.15);
+      expect(wantOffset).toBeLessThan(0.25);
+
+      const plays: { id: string; pitch?: number; offset?: number }[] = [];
+      const loopPitches: number[] = [];
+      const origPlay = r.ctx.audio.play;
+      const origLoop = r.ctx.audio.startLoop;
+      r.ctx.audio.play = ((id: string, opts?: { pitch?: number; offset?: number }) => {
+        plays.push({ id, pitch: opts?.pitch, offset: opts?.offset });
+      }) as typeof r.ctx.audio.play;
+      r.ctx.audio.startLoop = ((id: string) => ({
+        alive: true,
+        setVolume() {},
+        setPitch(p: number) { if (id === 'minigun_spin_loop') loopPitches.push(p); },
+        setPosition() {},
+        stop() {},
+      })) as typeof r.ctx.audio.startLoop;
+
+      try {
+        fit('trommelMotor');
+        r.input.simulate('fire', true);
+        r.run(0.7);
+        r.input.simulate('fire', false);
+        r.run(0.3);
+
+        const spinup = plays.find(p => p.id === 'minigun_spinup');
+        expect(spinup).toBeDefined();
+        expect(spinup!.pitch).toBeCloseTo(1.22, 4);
+        expect(spinup!.offset).toBeCloseTo(wantOffset, 4);
+
+        const maxLoopPitch = Math.max(...loopPitches);
+        expect(maxLoopPitch).toBeCloseTo(1.22, 3);
+
+        const spindown = plays.find(p => p.id === 'minigun_spindown');
+        expect(spindown).toBeDefined();
+        expect(spindown!.pitch).toBeCloseTo(1.22, 4);
+
+        // Gunshots stay at base pitch (1 ± 3% jitter), not pitched up by the motor.
+        const shots = plays.filter(p => p.id === 'trommel_shot');
+        expect(shots.length).toBeGreaterThan(0);
+        for (const s of shots) {
+          expect(s.pitch ?? 1).toBeLessThan(1.06);
+          expect(s.pitch ?? 1).toBeGreaterThan(0.94);
+        }
+      } finally {
+        r.ctx.audio.play = origPlay;
+        r.ctx.audio.startLoop = origLoop;
+      }
+    });
   });
 
   describe('Spiderweb sight (trommelSight)', () => {
@@ -255,8 +311,9 @@ describe('Trommel mods', () => {
 
       // Fit spiderweb sight: spread unchanged, ADS enabled.
       fit('trommelSight');
-      expect(r.weapons.slots.buzzsaw.def.spread).toBe(WEAPONS.buzzsaw.spread);
-      expect(r.weapons.slots.buzzsaw.def.ads).toEqual({ zoom: 0.3, time: 0.28 });
+      const sightDef = moddedDef('buzzsaw', r.weapons.fitted);
+      expect(sightDef.spread).toBe(WEAPONS.buzzsaw.spread);
+      expect(sightDef.ads).toEqual({ zoom: 0.3, time: 0.28 });
 
       const setAim = vi.fn();
       r.ctx.camera.setAim = setAim;
@@ -300,7 +357,7 @@ describe('Trommel mods', () => {
       fit(...ALL_TROMMEL_MODS);
       for (const id of ALL_TROMMEL_MODS) expect(r.weapons.fitted.has(id)).toBe(true);
 
-      const d = r.weapons.slots.buzzsaw.def;
+      const d = moddedDef('buzzsaw', r.weapons.fitted);
       expect(d.damage).toBe(WEAPONS.piledriver.damage);
       expect(d.penetration).toBe(WEAPONS.piledriver.penetration);
       expect(d.packFed).toBe(true);

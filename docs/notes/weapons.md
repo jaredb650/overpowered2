@@ -2,6 +2,18 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
+
+Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so all three stack with each other and with `trommel12` (`src/core/gameplay.ts`, `src/weapons/data.ts`, `src/weapons/mods.ts`, `src/weapons/Weapons.ts`, `src/weapons/handling.ts`, `src/contracts/shop/data.ts`, `src/ui/screens/catalogue.ts`, `src/weapons/watch.ts`). `WEAPONS.buzzsaw.spread` (`0.012`) is untouched by all three.
+
+| Mod | Id / Slot | What it does | Shop (Crucible / Endless Humans `lockWave`) |
+|---|---|---|---|
+| **Ammo backpack** | `trommelPack` / `mag` | Generalises `kilnTank` into `WeaponDef.packFed`: folds the 120-round magazine into one reserve pool (240 → 360 starting reserve, 360 → 480 max reserve), feeds straight to 0 with no reloading (`HudState.packFed`). Adds `carrySpeed: 0.92` (**8% slower movement** only while the Trommel is in hand, stacked on spin `0.8 × 0.92`, firing `0.5 × 0.92`, and ADS `0.45 × 0.92` caps in `Handling.cap` / `Weapons.applyHandling`). | 2,200 cr · wave 12 / wave 6 |
+| **Overdrive motor** | `trommelMotor` / `motor` | Raises fire rate from **25 to 32 rounds/s** (`interval: 1 / 32 = 0.03125 s`) and cuts spin-up from **0.7 s to 0.45 s** via per-gun `WeaponDef.spin` (leaves global `TUNING.buzzsaw` untouched). Plays `minigun_spinup`, `minigun_spin_loop`, and `minigun_spindown` at `spin.pitch: 1.22` (on local and remote `Watcher` screens) with `spinupOffset(0.45, 0.7, 1.22)` (~0.183 s into the spin-up recording, `src/audio/minigun.ts`) so the spin-up finishes on beat while rounds keep their own `loopPitch`. | 1,800 cr · wave 11 / wave 6 |
+| **Spiderweb sight** | `trommelSight` / `sight` | Gives the Trommel iron-sight ADS (`ads: { zoom: 0.3, time: 0.28 }`). Right click raises the anti-aircraft ring sight **and** spins the barrels (`wants = held || input.isDown('aim') || (!!s.def.ads && this.aimHeld)` in `Weapons.updateSpin`, working in both hold and toggle ADS). No ADS sway; Shift focus zoom (`src/weapons/adsZoom.ts`) unchanged. | 900 cr · wave 9 / wave 5 |
+
+- **Tests & proofs:** `src/weapons/trommelMods.test.ts` (10 tests covering pack pool/no-reload/8% in-hand-only slowdown, 32 rps & 0.45 s spin-up + overdrive spin audio, spiderweb ADS hold/toggle/focus/spread, 4-mod stacking, shop `lockWave`, `MOD_ORDER`, `REMOTE_MODS`, viewmodel & studio parity) and `tools/scripts/coop-fx-matrix.mjs` (`trommel-motor`, `trommel-pack`).
+
 ## The Bellows: a shockwave and a draw (2026-12-02)
 
 The microwave gun (the Autoclave) is gone: the owner's word was that it "sucks", and that key 7's second gun should be a physics
