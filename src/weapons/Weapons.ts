@@ -1206,6 +1206,16 @@ export class Weapons implements WeaponSystem, Guard {
       this.occupied -= dt;
       return;
     }
+    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the end of the scene's
+    // grace, the weapon takes no input at all: no switch, grenade, fire or reload. A draw under way goes on.
+    if (this.meleeHeldT >= 0) {
+      this.stepMeleeHold(dt);
+      return;
+    }
+    if (this.meleeHold?.locked?.() === true) {
+      if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
+      return;
+    }
     this.readSwitch();
     this.updateGrenade(dt);
     this.updateZoom();
@@ -1223,14 +1233,11 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.drawLeft > 0) return;
     }
 
-    if (this.meleeHeldT >= 0) {
-      this.stepMeleeHold(dt);
-      return;
-    }
     if (c.input.pressed('melee') && this.kicker.canStart && !this.sword.committed) {
       // An execution target in focus: the press starts a hold instead (executions/hold.ts). None: the kick, now, as always.
       if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
         this.meleeHeldT = 0;
+        this.meleeHold.press?.();
         return;
       }
       this.startKick();
@@ -3765,14 +3772,19 @@ export class Weapons implements WeaponSystem, Guard {
     const { input, hud } = this.ctx;
     const down = input.isDown('melee');
     if (down) this.meleeHeldT += dt;
-    const outcome = holdStep(this.meleeHeldT, down, this.meleeHold?.offer() ?? false);
+    // A grenade in the hand ends the hold: it is no time to start one.
+    const outcome = holdStep(this.meleeHeldT, down, !this.cooking && (this.meleeHold?.offer() ?? false));
     if (outcome === 'hold') {
       const fill = ringFill(this.meleeHeldT);
       if (fill > 0) hud.hold?.(fill);
       return;
     }
     this.meleeHeldT = -1;
-    if (outcome === 'execute') this.meleeHold?.begin();
+    if (outcome === 'execute') {
+      // The ring full on the frame it completes, then the scene.
+      hud.hold?.(1);
+      this.meleeHold?.begin();
+    }
     else if (outcome === 'kick' && this.kicker.canStart && !this.sword.committed) this.startKick();
   }
 

@@ -35,15 +35,26 @@ prompt), `morale.ts` (`KillBrutality.executed`, +5), `wounds/index.ts` (one guar
 Adrenaline), `progression/hardware.ts` (Hydraulic Arm), `lab/panel.ts` (one row), `campaign/cutscene.ts` and `campaign/host.ts`
 (emit `execution:abort`), `ui/hud/worldlayer.ts` (the melee key's prompts count as interact prompts, so the F prompt stays in the
 world). Approved extras: `contracts/chips.ts` (no brain chip starts while the player is parked) and `net/world/credit.ts`
-(`execute_` is a player-made source).
+(`execute_` is a player-made source). From the fix round: `core/time.ts` (`scaleLock`: no hit-stop or new time scale while a
+scene runs) and `enemies/outpost/chatter/outcomes.ts` (no outcome roll for a man being executed).
 
 ### The key
 
 `Weapons.frame`: with no target the kick starts on the press, the same frame as before. With one (`meleeHold.offer()`), the press
 starts a hold (`hold.ts`): released under 0.20 s it kicks on the release; released 0.20 to 0.45 s nothing happens; held to 0.45 s
-`meleeHold.begin()` starts the scene. The ring is `(held - 0.12) / 0.33` through `hud.hold`, nothing under 0.12 s. A target that
-stops being one mid-hold ends the hold silently. A cooked grenade in the hand: no hold is offered. The Hydraulic Arm's melee grab
-is skipped while a target is offered or a hold runs; its interact grab is untouched.
+`meleeHold.begin()` starts the scene. The ring is `(held - 0.12) / 0.33` through `hud.hold`, nothing under 0.12 s, and full (1) on
+the frame the hold completes. A cooked grenade in the hand: no hold is offered, and a grenade cooking ends a hold. The Hydraulic
+Arm's melee grab is skipped while a target is offered or a hold runs; its interact grab is untouched.
+
+**One hold, one man.** The press calls `meleeHold.press()`: the hold is for the man in focus at that moment and never moves to
+another. Every frame of the hold he is checked whole (`Executions.check(s, state, true)`): the player free, he still in that state
+and offered, in reach and in the cone, his chest in clear sight, and a place to stand found again. If any fails, the offer goes,
+the hold ends with no kick, and the prompt goes with it. Between holds the man in focus gets the same check without the stand spot
+every frame (the full look with the spot runs every 0.1 s), so turning away or stepping out of reach drops him at once. One answer
+a frame, cached. The prompt marker is placed again whenever the man changes, even with the same text.
+
+**The weapon takes no input** from that press to the end of the scene's 0.5 s grace (`meleeHold.locked()`): no switch, grenade,
+cook, fire or reload. A draw under way goes on. (Before, a grenade press in the draw window threw one while parked.)
 
 ### Who, and from where
 
@@ -120,10 +131,19 @@ bottom of the screen to it; `metrics().armEndSeen` checks every frame live.
 
 ### The kill and after
 
-`Executions.kill`: his voice is cut (`voice.cut`), the reward is given and fed (`EXECUTED  +h HEALTH  +a ARMOUR`), then
+`Executions.kill`: the reward is given and fed (`EXECUTED  +h HEALTH  +a ARMOUR`) unless the scene already gave it, then
 `Outpost.killOutright` with source `execute_<id>`, the scene's type, region, point and direction, damage his health + armour +
-`over`, `gib` if asked, and no hit-stop. Then the scene's `fling` (metres a second along his body axes, plus `up`) times his mass
-(`rigInfo(char.rig).mass`) goes to `gore.fling` as newton-seconds. `execution:kill { health, armour }`.
+`over`, `gib` if asked. Then the scene's `fling` (metres a second along his body axes, plus `up`) times his mass
+(`rigInfo(char.rig).mass`) goes to `gore.fling` as newton-seconds.
+
+**Every death of a scene's man is counted once**, whatever dealt it (the scene's kill, `api.killNow`, a tail's `api.explode`, an
+abort): `settle`, from `enemy:killed`, cuts his voice, gives the reward if not yet given, runs `hooks.killed` and emits
+`execution:kill { health, armour }` (which pays the style row). `api.reward()` gives the reward early, once (the grenade's, at the
+kick).
+
+**No hit-stop and no slow motion from anything** while a scene runs: `start` sets `ctx.time.scaleLock` (core/time.ts), under which
+`hitStop` and `pushScale` take nothing; `finish` and `reset` clear it. Requests already running end as they would. (Before, a
+fitted Hellfire granted by the scene's kill froze the world 0.05 s.)
 
 Through `Outpost.onKilled`, unchanged in shape: a surrendered man still counts (`captives.executed` +1, `enemy:executed` once),
 anyone else does not; every fighting man in his squad or within 14 m loses `FEAR.execution + FEAR.brutal` = 27 (times his rank's
@@ -132,11 +152,22 @@ fear) for any execution; `killDread` adds +5 for `executed`. Progression: style 
 
 ### Interruptions
 
-`execution:abort { reason }` (emitted by `CutscenePlayer.play` and `CampaignHost.deploy` before they take the player, when the player is parked, as a scene always has them), a teleport
-or anything else moving the parked player more than 0.25 m from where the scene put them, or the game state going to the menu or
-game over: the kill happens now if it has not, the gun comes back, the player is free with no grace. `run:start` (a reset) drops
-the scene with no kill. Pause stops it with the clock. Brain chips, stims, call-ins and grenades cannot start while the player is
-parked (chips: the guard added in `contracts/chips.ts`).
+`execution:abort { reason }` (emitted by `CutscenePlayer.play` and `CampaignHost.deploy` before they take the player, when the
+player is parked, as a scene always has them), a shop or a loadout screen opening (`shop:open`: a supply pod's E at a wave break;
+`defense:open`: Outpost Defense's terminals), a teleport or anything else moving the parked player more than 0.25 m from where the
+scene put them, or the game state going to the menu or game over: the kill happens now if it has not, the gun comes back, the
+player is free with no grace, once. A wave's end alone (`wave:clear`, a banner) takes nothing. `run:start` (a reset) drops the
+scene, and a running tail, with no kill (a tail's `hooks.end` runs with `aborted`). Pause stops it with the clock. Brain chips,
+stims, call-ins and grenades cannot start while the player is parked (chips: the guard added in `contracts/chips.ts`).
+
+**Tails** (a scene's `tail`, the grenade's fuse): each run has its own hook context (`Api`), so a tail's hooks act on its own man
+even while a newer scene runs; its `hooks.end` runs when the tail ends (or is reset away); its man is let go after.
+
+**The victim, isolated:** no brain (`scriptedNpc`, mode `hold`), no wound clock (`wounds/index.ts`), out of the fight
+(`fighting` false, so no morale tick), no refuse check (`prisoners.ts`), and no outcome roll: `chatter/outcomes.ts tickOutcomes`
+skips him (before, a surrendered man could be rolled a fake surrender mid-scene). On a man gore has on his feet on his muscles,
+`giveBack` hands him back where his body stood, and the scene starts from there (his AI's place could be several cm off). His gun
+goes to the floor at the start (`Outpost.dropWeapon`): it swept across the player's view before.
 
 ### Reward
 
@@ -152,22 +183,40 @@ times the scene's own `weight`, times the weapon in hand (pistols x3 for `pistol
 ### Changes to the contract of build plan 4.2
 
 No type of 4.2 was renamed or removed. Added: `ExecScene.contact?` (`{ t, at, off?, prop?, socket? }`, for `metrics().muzzleGap`);
-`PickFacts` and `ExecState` are defined in `scene.ts`; `MeleeHold.fill?` (optional, unused). Different from the spec's 6.2:
+`SceneApi.reward?()`; `PickFacts` and `ExecState` are defined in `scene.ts`; `MeleeHold.press?()` and `locked?()`. Different from
+the spec's 6.2:
 `ViewmodelRig` has `execHands` (the `ExecHands` object) and `toView`, not `execute?(clip, victim)`. `GoreSystem.holdPart` takes a
 world point, not a matrix: `holdPart(hit, at | null, velocity?)`.
 
 **For stage C3 (the arm):** `holdPart` drives the held bone to the point with a velocity on the next physics step, so the limb
 shows one frame behind the point it is given. Called from `hooks.frame` (late), lead the point by the hand's speed times a frame.
 
+### The scene contract check (`checkScene`)
+
+As before (order, length, `drawAt`, framing ranges, catalog sounds, hands off by `drawAt`, `REACH`), and: a scene with `kill: null`
+must have a `frame` or `cue` hook that can deal the kill (`killed` deals none), a `killAt` inside the scene and its tail, and with
+only a `cue` hook a `call` cue to run it; a scene with its own kill must kill before the player is free; the pistol only ever in
+the right hand.
+
 ### The test page and the scripts
 
-`/?sandbox=executions` (build plan section 5): Endless Humans' rules on the Test Range's floor. The player at (0, 0, 6) facing -Z,
-the victim at (0, 0, 4) facing the player. His brain stays off until `play()` (so two runs of a picture are the same) or `wake()` (the
-prompt's still: a man in a script is no target), with his feet held (`dummy`); kneel and cower are forced on his knees with the
-gun dropped; `ready` after 150 frames with the player on the ground. `play()` calls
-`Executions.startOn`, the same path as a completed hold. `metrics()` adds `frameMs`, `idleMs` and `worstMs` from the game's own
-per-frame CPU time; under the frozen clock that timer is frozen too, so `exec-measure.mjs` takes them from a second, real-clock
-run in a fresh browser context.
+`/?sandbox=executions` (build plan section 5): Endless Humans' rules on the Test Range's floor. The player at (0, 0, 6) facing -Z
+(a panicked man is offered only at arm's length, so for `state=panic` at 1.5 m), the victim at (0, 0, 4) facing the player. His
+brain stays off until `play()` or `wake()` (the prompt's still: a man in a script is no target), with his feet held (`dummy`);
+kneel and cower are forced on his knees with his gun dropped (`Outpost.dropWeapon`); `ready` after 150 frames with the player on
+the ground. `play()` calls `Executions.startOn`, the same checks as a completed hold (reach, cone, sight, stand spot). Options:
+
+- `hud=1` shows the HUD. It is hidden by default because its text fades in on real time, which the frozen clock does not stop, so
+  two runs of a fixed view would differ in it. `wake()` shows it (the prompt stills).
+- `warm=0` skips the warm-up. By default a man is killed in view well before the scene and lies small in the background, right
+  of the victim: a page's first kill compiles gore's shaders in real time while the frozen clock steps frames at once, and a
+  picture then caught, in some runs, a dark smeared frame at the kill or a quarter second after (the look check's black frame at
+  0.48 s). With the warm-up, 0 of 6 runs; without it, 4 of 6 kneeling and 3 of 6 cowering. It was never the scene.
+- `phys=1`: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him.
+
+`metrics()` adds `frameMs`, `idleMs` (the 60 frames before the scene's first) and `worstMs` from the game's own per-frame CPU
+time, kept in a ring made once; under the frozen clock that timer is frozen too, so `exec-measure.mjs` takes them from a second,
+real-clock run in a fresh browser context.
 
 `metrics()`: `length`, `killAt`, `standError` (m, at 0.2 s), `framingError` (degrees), `contactErrL/R` (worst cm between a palm
 and its `on` anchor while keyed on him), `wristL/R` (worst bend, the larger of extension and deviation, as `hands-grips.mjs`),
@@ -176,28 +225,32 @@ kill), `landed`, `fovRatio`, `armEndSeen`, `frameMs`, `idleMs`, `worstMs`, `play
 (degrees of twist about the barrel, added up frame to frame; rising and tipping up do not count), `muzzleGap` (cm, at the scene's
 `contact`), `victimThroughWall`, `playerThroughWall`, `kills`, and `beginJumpBone`, `wasPhysical` for diagnosis.
 
-### The placeholder, measured (Trooper, `exec=pistol` before stage B)
+### The placeholder, measured (Trooper, `exec=pistol` before stage B; after the stage A fix round)
+
+The placeholder: the left hand takes his collar (5 cm in front of the collar point and 9 cm up, so the glove sits on the collar
+under his chin with the forearm in front of his plate), the right fist punches his sternum at the kill, so both arms are drawn
+and solved with the gun down. Standing framing 0.6 m, aimed at his chin: his whole face in frame at the contact.
 
 | | stand | kneel |
 |---|---|---|
 | glide error at 0.2 s | 0.000 m, 0.0 deg | 0.000 m, 0.0 deg |
 | contact error (left palm on the collar) | 0.0 cm | 0.0 cm |
-| worst wrist bend | 23.1 deg | 22.2 deg |
+| worst wrist bend, left / right (any frame) | 21.8 / 26.9 deg | 20.8 / 26.9 deg |
 | `fovRatio` 0.2 s to `drawAt` | 1.000 | 1.000 |
 | sleeve end on screen | never | never |
-| start jump (on the sandbox, brain off) | 0.3 cm | 0.4 cm |
-| start jump, taken off his physics body (`wasPhysical`) | 2.1 cm | 2.2 cm |
-| handoff jump / worst speed after, throw 1.5 m/s | 2.9 cm / 2.13 m/s | 3.3 cm / 2.26 m/s |
-| handoff jump / worst speed after, `fling=0` | 1.8 cm / 1.64 m/s | 2.6 cm / 1.74 m/s |
-| nearest part of him to the camera | 0.33 m | 0.50 m |
-| he lands from where he stood | 0.47 m | 0.56 m |
+| start jump (brain off) | 2.6 cm | 0.4 cm |
+| start jump off his physics body (`phys=1`, `wasPhysical`) | 0.5 cm | 0.7 cm |
+| handoff jump / worst speed after, throw 1.5 m/s | 3.0 cm / 2.11 m/s | 3.5 cm / 2.27 m/s (limit 2.27) |
+| nearest part of him to the camera | 0.51 m | 0.50 m |
+| he lands from where he stood | 0.45 m | 0.48 m |
 
-Frame times were measured with other agents' browsers busy on the machine (load average 16), and moved run to run: the scene's
-mean was 0.5 to 2 ms over the idle second before it, its worst frame 22 to 38 ms. They need a quiet machine before they mean anything.
+The start jump off a physics body was 8.5 cm (the code check's led-body probe): gore handed him back where his body stood and the
+scene then put him where his AI had him. The scene now starts from where his body stood.
 
-`tools/diff.mjs` on two runs of the same V1 command: 0.72 % of pixels differ, all of it HUD text fading in (DOM animations,
-which the frozen clock does not freeze) and the blood drops painted on the gun after the kill; the man, the hands and the room
-are the same pixel for pixel. Single-player parity (`tools/solo-parity.mjs` against the commit before this work): every
+Frame times: not measured in the fix round (load average 17 on the machine; the rule is to measure only under 6).
+
+`tools/diff.mjs` on two runs of the same V1 command, with the HUD hidden (the sandbox default): 0 % different.
+Single-player parity (`tools/solo-parity.mjs` against the commit before this work): every
 scenario the same frame for frame, except `office` and `capture`, which differ only by the new F prompt appearing over a man
 who is a target (the comparison stops at the first difference).
 

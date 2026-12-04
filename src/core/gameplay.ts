@@ -263,8 +263,10 @@ export interface MeleeHold {
   offer(): boolean;
   /** The hold completed: take over. */
   begin(): void;
-  /** 0..1 how far the hold has to go before it executes, given seconds held: the ring. Under the ring's start, nothing shows. */
-  fill?(held: number): number;
+  /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
+  press?(): void;
+  /** True while the weapon must take no input: a scene running and its grace after (fire, reload, switch, grenades). */
+  locked?(): boolean;
 }
 
 export interface WeaponSystem extends GameSystem {

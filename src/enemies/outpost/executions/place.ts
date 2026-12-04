@@ -30,6 +30,7 @@ export const SPOT_ANGLES: readonly number[] = [0, 35, -35, 70, -70, 110, -110].m
 /** How far he may be slid toward open space, and the tries along the way. */
 export const SLIDE = 0.4;
 const SLIDE_DIRS = 8;
+const SLIDE_STEPS: readonly number[] = [SLIDE * 0.5, SLIDE];
 /** The grenade's kick: a clear capsule this long from his chest, this wide, aimed at friends within this range and angle. */
 export const LANE_LENGTH = 6;
 export const LANE_RADIUS = 0.3;
@@ -89,7 +90,7 @@ export function findSpot(world: PlaceWorld, victim: THREE.Vector3, player: THREE
     return true;
   }
   // Slide him toward open space, his own capsule checked, and look again.
-  for (const step of [SLIDE * 0.5, SLIDE]) {
+  for (const step of SLIDE_STEPS) {
     for (let i = 0; i < SLIDE_DIRS; i++) {
       const a = (i / SLIDE_DIRS) * Math.PI * 2;
       _try.set(victim.x + Math.sin(a) * step, victim.y, victim.z + Math.cos(a) * step);

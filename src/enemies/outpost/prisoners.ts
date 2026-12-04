@@ -576,17 +576,31 @@ export class Prisoners {
       if (this.unprompt) this.clearPrompt();
       return;
     }
-    const key = `[${input.labelFor?.('interact') ?? 'E'}]`;
+    const label = input.labelFor?.('interact') ?? 'E';
+    // An execution's part on the same man, on the same line (enemies/outpost/executions).
+    const exec = s === this.mine ? null : this.o.executions?.promptPart(s) ?? null;
+    // Built again only when something in it changed, and placed again when the man did.
+    const p = this.promptKey;
+    if (this.unprompt && p.s === s && p.label === label && p.exec === exec && p.mine === (s === this.mine) && p.questioned === s.questioned
+      && p.hostages === HOSTAGES.on) return;
+    p.s = s;
+    p.label = label;
+    p.exec = exec;
+    p.mine = s === this.mine;
+    p.questioned = s.questioned;
+    p.hostages = HOSTAGES.on;
+    const key = `[${label}]`;
     const hold = `Hold ${key} to ${HOSTAGES.on ? 'grab' : 'capture'}`;
     let text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
-    // An execution's part on the same man, on the same line (enemies/outpost/executions).
-    const exec = s === this.mine ? null : this.o.executions?.promptPart(s);
     if (exec) text = `${text} · ${exec}`;
-    if (text === this.prompted) return;
     this.clearPrompt();
     this.prompted = text;
     this.unprompt = hud.follow(s.e.center, text, PROMPT_COLOR);
   }
+  /** What the prompt on show was built from. */
+  private readonly promptKey: { s: Soldier | null; label: string; exec: string | null; mine: boolean; questioned: boolean; hostages: boolean } = {
+    s: null, label: '', exec: null, mine: false, questioned: false, hostages: false,
+  };
 
   private nearest(): Soldier | null {
     const p = this.w.player;

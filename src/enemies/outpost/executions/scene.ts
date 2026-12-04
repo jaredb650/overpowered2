@@ -131,6 +131,8 @@ export interface SceneApi {
   readonly lane: THREE.Vector3 | null;                                  // the clear kick direction, if place.ts found one
   readonly limb: CorpseHit | null;                                      // the piece the scene's last `sever` made (arm)
   sever(region: GoreRegion): void; holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void;
+  /** Optional (stage A addition): give the reward now rather than at the kill (the grenade's, at the kick). Once a scene. */
+  reward?(): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -294,7 +296,17 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   if (!(s.length > 0 && s.length <= MAX_LENGTH + 1e-6)) out.push(`${s.id}: length ${s.length} not in (0, ${MAX_LENGTH}]`);
   if (!(s.drawAt < s.length)) out.push(`${s.id}: drawAt ${s.drawAt} not before length ${s.length}`);
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
-  if (!s.kill && !s.hooks?.killed && !s.tail) out.push(`${s.id}: no kill and no tail to kill in`);
+  // One kill the scene can reach: its own `kill` at `killAt`, or, with `kill: null`, a hook that can deal it (`frame` or
+  // `cue`, through `api.killNow` or `api.explode`) and a time in the scene or its tail to deal it in. `killed` runs after a
+  // kill and deals none.
+  if (!s.kill) {
+    const end = s.length + (s.tail ?? 0);
+    if (!s.hooks?.frame && !s.hooks?.cue) out.push(`${s.id}: kill is null and no frame or cue hook can deal it`);
+    if (!(s.killAt <= end)) out.push(`${s.id}: kill is null and killAt ${s.killAt} is past the scene and its tail (${end})`);
+    if (s.hooks?.cue && !s.hooks.frame && !s.cues.some(c => 'call' in c)) out.push(`${s.id}: kill is null, only a cue hook, and no call cue to run it`);
+  } else if (s.killAt > s.length) out.push(`${s.id}: killAt ${s.killAt} after the player is free (length ${s.length}) with its own kill`);
+  // The pistol is the right hand's, always (owner).
+  for (const k of s.props) if (k.prop === 'pistol' && k.hand !== 'R') out.push(`${s.id}: the pistol in the left hand at ${k.t}`);
   const fov = s.fov ?? SCENE_FOV;
   if (fov < FOV_RANGE[0] || fov > FOV_RANGE[1]) out.push(`${s.id}: fov ${fov} outside ${FOV_RANGE.join('..')}`);
   for (const b of s.bodies) {

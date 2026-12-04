@@ -39,7 +39,7 @@ import {
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KillSpec, type PickFacts, type PropId,
   type SceneApi, type Span, type V3, type VictimPoint,
 } from './scene';
-import { BODY_OF, execState, inReach, playerMay, type ManFacts } from './targets';
+import { BODY_OF, execState, inReach, playerMay, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
 
 /** The F part of a prompt, in the red-orange of the spec. */
@@ -145,6 +145,10 @@ interface Run {
   sinceKill: number;
   /** He was a prisoner when it started (the counts are the damage model's, through `Outpost.onKilled`). */
   wasPrisoner: boolean;
+  /** This scene's own hook context: a tail's hooks never reach a newer scene's man. */
+  api: Api;
+  /** The reward was given (at the kill, or earlier by the scene: `api.reward`). */
+  rewarded: boolean;
 }
 
 const _a = new THREE.Vector3();
@@ -200,18 +204,29 @@ export class Executions {
   private readonly roll = PROP_IDS_ALL.map(() => ({ q: new THREE.Quaternion(), sum: 0, on: false }));
   private readonly allowedBuf: ExecScene[] = [];
   private readonly friends: THREE.Vector3[] = [];
-  private readonly api: Api;
   private readonly unsub: (() => void)[] = [];
+  /** The man an F hold is for, from its press to its end: the hold never moves to another. */
+  private holdOn: Soldier | null = null;
+  private holdState: ExecState | null = null;
+  /** This frame's answer for the man in focus or held, so many asks in one frame cost one check. */
+  private checkedFrame = -1;
+  private checkedFor: Soldier | null = null;
+  private checkedFull = false;
+  private checkedOk = false;
+  /** The man the prompt marker is on now. */
+  private promptedFor: Soldier | null = null;
+  /** The last scene run, for `readMetrics`. */
+  private last: Run | null = null;
 
   /** For the hold on the melee key: set on `ctx.weapons.meleeHold` at init. */
   readonly hold = {
     offer: (): boolean => this.offer(),
     begin: (): void => void this.begin(),
+    press: (): void => this.press(),
+    locked: (): boolean => this.locked(),
   };
 
-  constructor(readonly w: AiWorld, readonly o: Outpost) {
-    this.api = new Api(this);
-  }
+  constructor(readonly w: AiWorld, readonly o: Outpost) {}
 
   init(): void {
     const { ctx } = this.w;
@@ -219,9 +234,14 @@ export class Executions {
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
-      on('player:damaged', e => { if (this.run || this.tail || this.w.ctx.time.elapsed < this.graceUntil) this.metrics.playerDamage += e.amount; }),
+      on('player:damaged', e => { if (this.run || this.tail || this.w.ctx.time.playerElapsed < this.graceUntil) this.metrics.playerDamage += e.amount; }),
       on('execution:abort', e => this.abort(e.reason)),
       on('game:state', e => { if (e.to === 'gameover' || e.to === 'menu') this.abort('state'); }),
+      // A shop or a loadout screen takes the player (a supply pod's E at a wave break, Outpost Defense's terminals).
+      on('shop:open', () => this.abort('shop')),
+      on('defense:open', () => this.abort('shop')),
+      // His death by anything (a scene's own kill, a tail's blast): counted once, rewarded once.
+      on('enemy:killed', k => this.onKilled(k.enemy)),
       on('run:start', () => this.reset()),
     );
   }
@@ -248,11 +268,20 @@ export class Executions {
 
   reset(): void {
     if (this.run) this.finish(this.run, true, false);
+    const tail = this.tail;
+    if (tail) {
+      this.tail = null;
+      tail.scene.hooks?.end?.(tail.api, true);
+      this.release(tail);
+    }
     this.run = null;
-    this.tail = null;
     this.focus = null;
     this.focusState = null;
+    this.holdOn = null;
+    this.holdState = null;
     this.recent.length = 0;
+    this.graceUntil = -1;
+    this.w.ctx.time.scaleLock = false;
     this.clearPrompt();
   }
 
@@ -298,7 +327,39 @@ export class Executions {
   /** The player may start one now (targets.ts `playerMay`). */
   private playerFree(): boolean {
     const p = this.w.ctx.player;
-    return playerMay({ alive: p.alive, state: p.state, parked: p.parked, blocked: !this.allowed() });
+    const f = this.pfacts;
+    f.alive = p.alive;
+    f.state = p.state;
+    f.parked = p.parked;
+    f.blocked = !this.allowed();
+    return playerMay(f);
+  }
+  private readonly pfacts: PlayerFacts = { alive: true, state: 'ground', parked: false, blocked: false };
+
+  /**
+   * Is `s` a target for the player in the state `state` right now: the player free, he still in that state and offered, in
+   * reach and in the cone, his chest in clear sight; and with `full` a place to stand found again too. One answer a frame.
+   */
+  check(s: Soldier, state: ExecState, full: boolean): boolean {
+    const frame = this.w.ctx.time.frame;
+    if (this.checkedFrame === frame && this.checkedFor === s && (this.checkedFull || !full)) return this.checkedOk;
+    let ok = this.playerFree() && execState(this.manFacts(s, this.facts)) === state && bodyOffered(this.scenes, BODY_OF[state]);
+    if (ok) {
+      const { ctx } = this.w;
+      const p = ctx.player;
+      const e = s.e;
+      _a.subVectors(e.center, p.eye);
+      const dist = _a.length();
+      const cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
+      ok = inReach(state, e.position.x - p.position.x, e.position.y - p.position.y, e.position.z - p.position.z, cos)
+        && !(dist > 1e-3 && ctx.physics.raycast(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World));
+      if (ok && full) ok = this.place(s, state);
+    }
+    this.checkedFrame = frame;
+    this.checkedFor = s;
+    this.checkedFull = full;
+    this.checkedOk = ok;
+    return ok;
   }
 
   private look(): void {
@@ -359,11 +420,29 @@ export class Executions {
     return true;
   }
 
+  /** A hold under way on the weapon system's side (from its press to its end). */
+  private get holding(): boolean {
+    return this.holdOn !== null && (this.w.ctx.weapons.meleeHeld ?? -1) >= 0;
+  }
+
   private offer(): boolean {
-    if (this.run || !this.focus || !this.focusState) return false;
-    // The look runs every 0.1 s; between looks the man must still be what he was and the player still free.
-    if (!this.playerFree()) return false;
-    return execState(this.manFacts(this.focus, this.facts)) === this.focusState;
+    if (this.run) return false;
+    // A hold is for the man it started on, checked whole every frame: reach, the cone, sight of him, a place to stand.
+    if (this.holding) return this.check(this.holdOn!, this.holdState!, true);
+    // Before a hold: the man in focus (a full check every 0.1 s by the look), still in reach and in sight now.
+    if (!this.focus || !this.focusState) return false;
+    return this.check(this.focus, this.focusState, false);
+  }
+
+  /** The press that starts a hold: it is for the man in focus now. */
+  private press(): void {
+    this.holdOn = this.focus;
+    this.holdState = this.focusState;
+  }
+
+  /** The weapon takes no input: a scene is running, or its grace after it is not over. */
+  private locked(): boolean {
+    return this.run !== null || this.w.ctx.time.playerElapsed < this.graceUntil;
   }
 
   /** The F part of a prompt, or null. Prisoners join it onto theirs. */
@@ -391,9 +470,10 @@ export class Executions {
       this.clearPrompt();
       return;
     }
-    if (text === this.prompted && this.unprompt) return;
+    if (text === this.prompted && this.promptedFor === s && this.unprompt) return;
     this.clearPrompt();
     this.prompted = text;
+    this.promptedFor = s;
     this.unprompt = this.w.ctx.hud.follow(s.e.center, text, PROMPT_COLOR);
   }
 
@@ -401,6 +481,7 @@ export class Executions {
     this.unprompt?.();
     this.unprompt = null;
     this.prompted = '';
+    this.promptedFor = null;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -410,6 +491,8 @@ export class Executions {
   update(): void {
     const { ctx, now } = this.w;
     const dt = ctx.time.playerDt;
+    // No hit-stop and no new time scale while a scene runs (time.ts `scaleLock`), set by `start` and let go by `finish`.
+    if (!this.run && ctx.time.scaleLock) ctx.time.scaleLock = false;
     if (this.tail) this.stepTail(this.tail, dt);
     const run = this.run;
     if (run) {
@@ -418,21 +501,36 @@ export class Executions {
     }
     if (!this.allowed()) {
       this.focus = null;
+      this.holdOn = null;
       this.clearPrompt();
       return;
     }
-    if (now >= this.lookAt) {
-      this.lookAt = now + LOOK_EVERY;
-      this.look();
+    if (this.holding) {
+      // The hold's own man, checked whole each frame; gone, the hold ends with no kick (the weapon reads `offer`).
+      this.focus = this.check(this.holdOn!, this.holdState!, true) ? this.holdOn : null;
+      this.focusState = this.focus ? this.holdState : null;
+    } else {
+      this.holdOn = null;
+      if (now >= this.lookAt) {
+        this.lookAt = now + LOOK_EVERY;
+        this.look();
+      }
+      // Between looks: turned away, out of reach or out of sight drops him at once, prompt and all.
+      if (this.focus && this.focusState && !this.check(this.focus, this.focusState, false)) {
+        this.focus = null;
+        this.focusState = null;
+      }
     }
     this.prompt();
   }
 
   /** Starts the scene on the focused man: the hold completed. */
   begin(force: ExecId | null = this.force ?? EXEC_LAB.force): boolean {
-    const s = this.focus;
-    const state = this.focusState;
-    if (!s || !state || this.run || !this.offer()) return false;
+    const s = this.holdOn ?? this.focus;
+    const state = this.holdOn ? this.holdState : this.focusState;
+    this.holdOn = null;
+    this.holdState = null;
+    if (!s || !state || this.run || !this.check(s, state, true)) return false;
     const body = BODY_OF[state];
     const facts = this.pickFacts(s, state);
     const scene = pickScene(allowedScenes(this.scenes, facts, this.allowedBuf), facts, this.recent, force);
@@ -466,8 +564,14 @@ export class Executions {
     this.trackBones(e.char);
     // Off his physics body first: from here he is animation until the kill.
     this.startPhysical = e.physical;
-    if (ctx.gore.downed?.(e.char)?.led) ctx.gore.giveBack?.(e.char);
+    if (ctx.gore.downed?.(e.char)?.led && ctx.gore.giveBack?.(e.char)) {
+      // Handed back where his body stood, not where his AI had him: the scene starts from what was drawn.
+      e.position.copy(e.char.root.position);
+      e.physical = false;
+    }
     if (e.attack) finishAttack(e, this.w, true);
+    // His gun goes to the floor: it is no use to him now, and it would sweep across the player's view.
+    if (s.weapon !== 'none') this.o.dropWeapon(s, false);
     e.scriptedNpc = e.carried = e.pinned = true;
     e.mode = 'hold';
     e.velocity.set(0, 0, 0);
@@ -486,10 +590,12 @@ export class Executions {
       carried: p.position.clone(), killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1,
-      wasPrisoner: s.surrendered,
+      wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false,
     };
+    run.api = new Api(this, run);
     this.run = run;
-    this.api.bind(run);
+    this.last = run;
+    ctx.time.scaleLock = true;
     // The metrics of this scene.
     Object.assign(this.metrics, blankMetrics(), { id: scene.id, body, length: scene.length, killAt: scene.killAt });
     for (const r of this.roll) r.on = false;
@@ -503,7 +609,7 @@ export class Executions {
     // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
     // on his bones over START_BLEND rather than snapping to the scene's (S10).
     e.char.anim.blendFrom?.(START_BLEND);
-    scene.hooks?.begin?.(this.api);
+    scene.hooks?.begin?.(run.api);
   }
 
   /** One frame of a scene, before the men are animated. */
@@ -593,12 +699,13 @@ export class Executions {
     run.prev = run.t;
     run.t += dt;
     this.fireCues(run);
-    run.scene.hooks?.frame?.(this.api, run.t, dt);
+    run.scene.hooks?.frame?.(run.api, run.t, dt);
     if (!run.killed && run.prev < run.scene.killAt && run.t >= run.scene.killAt && run.scene.kill) this.kill(run, run.scene.kill);
     if (run.t >= run.scene.length + (run.scene.tail ?? 0)) {
       // Never left alive: the tail ends with the one kill if the scene's own has not happened.
       if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
       this.tail = null;
+      run.scene.hooks?.end?.(run.api, false);
       this.release(run);
     }
   }
@@ -656,7 +763,7 @@ export class Executions {
     } else if ('say' in c) {
       if (c.say === 'victim') { if (run.e.alive) victimLine(this.o, run.s, run.state); }
       else witnessLine(this.o, run.s, run.scene.id);
-    } else run.scene.hooks?.cue?.(this.api, c.call);
+    } else run.scene.hooks?.cue?.(run.api, c.call);
   }
 
   private readonly dmg: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'execute_' };
@@ -671,22 +778,18 @@ export class Executions {
 
   /** The one kill, through the damage model, no hit-stop: score, morale, Dread, chatter and stats all see an ordinary death. */
   kill(run: Run, spec: KillSpec): void {
-    if (run.killed) return;
+    if (run.killed || !run.e.alive) return;
     const { ctx } = this.w;
     const e = run.e;
-    run.killed = true;
-    run.sinceKill = 0;
-    this.metrics.kills++;
-    if (!e.alive) return;
-    cut(this.o, run.s);
     victimPoint(run.char, spec.at, undefined, _c);
     bodyDir(e.yaw, spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     if (spec.gib) d.gib = true;
-    // The reward, at the kill: before the damage model's listeners, so the kill feed's line is the right one.
-    this.give(run);
+    // The reward before the damage model's listeners, so the kill feed's line is the right one. The death itself is
+    // counted by `settle`, from `enemy:killed`, as any other death of his is.
+    if (!run.rewarded) this.give(run);
     this.o.killOutright(e, d);
-    if (spec.fling && ctx.gore.fling) {
+    if (spec.fling && ctx.gore.fling && run.char) {
       const mass = rigInfo(run.char.rig).mass;
       bodyDir(e.yaw, spec.fling.dir, _a).setY(0);
       if (_a.lengthSq() > 1e-6) _a.normalize();
@@ -694,8 +797,22 @@ export class Executions {
       _a.y += spec.fling.up;
       if (this.flingOn) ctx.gore.fling(run.char, _a.multiplyScalar(mass));
     }
-    run.scene.hooks?.killed?.(this.api);
-    ctx.events.emit('execution:kill', { enemy: e, kind: run.scene.id, health: run.gaveHealth, armour: run.gaveArmour });
+  }
+
+  /** A death of a man a scene (or a tail) holds, by whatever killed him: counted, rewarded and announced once. */
+  private onKilled(enemy: EnemyInstance): void {
+    const run = this.run?.e === enemy ? this.run : this.tail?.e === enemy ? this.tail : null;
+    if (run && !run.killed) this.settle(run);
+  }
+
+  private settle(run: Run): void {
+    run.killed = true;
+    run.sinceKill = 0;
+    this.metrics.kills++;
+    cut(this.o, run.s);
+    if (!run.rewarded) this.give(run);
+    run.scene.hooks?.killed?.(run.api);
+    this.w.ctx.events.emit('execution:kill', { enemy: run.e, kind: run.scene.id, health: run.gaveHealth, armour: run.gaveArmour });
   }
 
   /** World time the untouchable grace after the last scene ends: hurt until then still counts against it (metrics). */
@@ -708,16 +825,21 @@ export class Executions {
   startOn(s: Soldier, kind: ExecId | null = null): boolean {
     if (this.run || !this.playerFree()) return false;
     const state = execState(this.manFacts(s, this.facts));
-    if (!state || !bodyOffered(this.scenes, BODY_OF[state]) || !this.place(s, state)) return false;
+    // The same checks as a hold: in reach, in the cone, in sight, a place to stand.
+    if (!state || !this.check(s, state, true)) return false;
     this.focus = s;
     this.focusState = state;
+    this.holdOn = null;
     return this.begin(kind ?? this.force ?? EXEC_LAB.force);
   }
 
   /** Lab and sandbox (`fling=0`): the kill's throw left out, to see the handoff alone. */
   flingOn = true;
 
-  private give(run: Run): void {
+  /** The reward, once a scene (at the kill, or when the scene says: `api.reward`, the grenade's kick). */
+  give(run: Run): void {
+    if (run.rewarded) return;
+    run.rewarded = true;
     const p = this.w.ctx.player;
     const r = reward(p.health, p.maxHealth, p.armor);
     if (r.health > 0) p.heal(r.health);
@@ -739,12 +861,13 @@ export class Executions {
     }
     this.restoreFov(run);
     if (ctx.player.parked) ctx.player.unpark(grace ? GRACE : 0);
-    this.graceUntil = ctx.time.elapsed + (grace ? GRACE : 0);
+    this.graceUntil = ctx.time.playerElapsed + (grace ? GRACE : 0);
+    ctx.time.scaleLock = false;
     if (this.run === run) this.run = null;
     if (!aborted && run.scene.tail && run.scene.tail > 0 && !run.killed) {
       this.tail = run;
     } else {
-      run.scene.hooks?.end?.(this.api, aborted);
+      run.scene.hooks?.end?.(run.api, aborted);
       this.release(run);
     }
     ctx.events.emit('execution:end', { enemy: run.e, kind: run.scene.id, aborted });
@@ -773,7 +896,7 @@ export class Executions {
     if (this.run === run) this.finish(run, true, false);
     if (this.tail === run) {
       this.tail = null;
-      run.scene.hooks?.end?.(this.api, true);
+      run.scene.hooks?.end?.(run.api, true);
       this.release(run);
     }
   }
@@ -806,7 +929,9 @@ export class Executions {
     // the same once the gun is down.
     const target = sc.fov ?? SCENE_FOV;
     const wIn = smoothstep(0, GLIDE, t);
-    const wOut = 1 - smoothstep(sc.drawAt, sc.drawAt + FOV_BACK, t);
+    // Back by the end of the scene, exactly: at release the camera's own takes over with nothing left to snap (a sudden
+    // change of view there smeared one frame black through the renderer's history).
+    const wOut = 1 - smoothstep(sc.drawAt, Math.min(sc.drawAt + FOV_BACK, sc.length), t);
     const wf = Math.min(wIn, wOut);
     const fov = cam.fov + (target - cam.fov) * wf;
     if (Math.abs(fov - cam.fov) > 1e-4) {
@@ -819,7 +944,7 @@ export class Executions {
       view.updateProjectionMatrix();
     }
     this.handTargets(run, hands);
-    sc.hooks?.frame?.(this.api, t, this.w.ctx.time.playerDt);
+    sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     hands.solve();
     this.measure(run, hands);
   };
@@ -1029,7 +1154,7 @@ export class Executions {
 
   /** The last scene run (for `readMetrics`). */
   get lastRun(): Run | null {
-    return this.run ?? this.tail ?? this.api.run;
+    return this.run ?? this.tail ?? this.last;
   }
 
   // For the Api.
@@ -1077,13 +1202,9 @@ const _hq = new THREE.Quaternion();
 
 /** What a scene's hooks reach: one object, rebound to each run, so nothing is made per frame. */
 class Api implements SceneApi {
-  run: Run | null = null;
-  constructor(private readonly x: Executions) {}
-  bind(run: Run): void {
-    this.run = run;
-  }
+  /** Each scene its own: a grenade's tail runs its hooks on its own man, whatever scene is running now. */
+  constructor(private readonly x: Executions, private readonly run: Run) {}
   private get r(): Run {
-    if (!this.run) throw new Error('execution api: no scene');
     return this.run;
   }
   get ctx() { return this.x.w.ctx; }
@@ -1109,16 +1230,16 @@ class Api implements SceneApi {
     const run = this.r;
     this.x.kill(run, spec ?? run.scene.kill ?? DEFAULT_KILL);
   }
+  reward(): void {
+    this.x.give(this.r);
+  }
   explode(at: THREE.Vector3, radius: number, damage: number): void {
     const run = this.r;
+    // His death in it, if it kills him, is counted, rewarded and announced as any (`Executions.settle`, from `enemy:killed`).
+    if (!run.rewarded && run.e.alive) this.x.give(run);
     this.x.w.ctx.combat.explode(at, {
       radius, damage, kind: 'grenade', source: `execute_${run.scene.id}`, team: 'player', selfDamage: 0, playerPush: 0,
     });
-    // The blast is the kill when he was in it; counted once (`kill` is idempotent).
-    if (!run.e.alive && !run.killed) {
-      run.killed = true;
-      this.x.metrics.kills++;
-    }
   }
   sever(region: GoreRegion): void {
     const run = this.r;

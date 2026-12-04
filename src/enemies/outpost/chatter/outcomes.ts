@@ -60,6 +60,8 @@ export function tickOutcomes(o: Outpost, now: number): void {
   let taunter: Soldier | null = null;
   const hurt = w.ctx.player.health < w.ctx.player.maxHealth * 0.5;
   for (const s of o.soldiers) {
+    // A man an execution is playing on rolls nothing (enemies/outpost/executions).
+    if (s.executing) continue;
     const e = s.e;
     if (s.surrendered && !s.fakeRolled && now - s.surrenderedAt > 2 && e.dist < FAKE_RANGE && e.hasLos) {
       s.fakeRolled = true;

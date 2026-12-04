@@ -10,6 +10,10 @@
  *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
  *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
  *   squad   four troopers 12 m behind him (the grenade's friends)          fling  0: the kill's throw left out
+ *   hud     1: the HUD shown (hidden by default, so two runs of a fixed view are the same: its text fades in real time)
+ *   warm    0: no man killed in the background before the scene (by default one is, so first-kill shaders are compiled)
+ *   phys    1: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him
+ *   (a panicked man is only offered at arm's length: the player stands 1.5 m from him, not 2.0)
  *
  * window.__exec: ready (true once he stands in his state), play(kind?, state?), metrics(), victim(), step(seconds) for scripts.
  * Frame times for `metrics()` come from the game's own per-frame CPU time (`game.stats().cpuMs`).
@@ -61,7 +65,15 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   const p = ctx.player;
   p.maxHealth = p.health = 1e6;
-  p.teleport(PLAYER_AT, 0);
+  const playerAt = state === 'panic' ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5) : PLAYER_AT;
+  const phys = params.get('phys') === '1';
+  // The HUD's text fades in on real time, which a frozen clock does not stop: hidden unless asked for (or woken, below).
+  const ui = document.getElementById('ui');
+  const showHud = (on: boolean): void => {
+    if (ui) ui.style.visibility = on ? '' : 'hidden';
+  };
+  showHud(params.get('hud') === '1');
+  p.teleport(playerAt, 0);
   p.yaw = 0;
   p.pitch = -0.12;
 
@@ -99,6 +111,14 @@ export default async function executions(params: URLSearchParams): Promise<void>
     }
   }
 
+  // A man killed in view well before the scene (off with `warm=0`), so what a page's first kill draws (gore, blood, the
+  // corpse) is compiled before it. Without it a frozen-clock picture caught, in some runs, a frame drawn while those shaders
+  // were still compiling (they compile on real time while the frozen clock steps frames at once): dark and smeared, at the
+  // kill or a quarter second after. His body lies small in the background, right of the victim.
+  const WARM_AT = new THREE.Vector3(5, 0, VICTIM_AT.z - 8);
+  const warm = params.get('warm') !== '0' ? o.enlistInto(o.muster(1, WARM_AT.clone()), 'trooper', WARM_AT.clone()) : null;
+  let warmed = false;
+
   /** Holds him where he was put, in his state, until `play`. */
   let holding = true;
   let awake = false;
@@ -106,7 +126,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (!holding || !e.alive) return;
     // His brain off while he waits, so two runs of a picture are the same; `wake()` turns it on (the prompt's still: a man
     // in a script is no target). `play()` turns it on too, as the scene starts. His place is held either way.
-    e.scriptedNpc = !awake;
+    e.scriptedNpc = !awake && !(phys && frames >= HOLD_FRAMES);
     // Stands where he was put (the Test Range's dummy rule): his brain runs, his feet do not walk in place.
     e.dummy = true;
     e.mode = 'hold';
@@ -114,11 +134,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.velocity.set(0, 0, 0);
     e.yaw = 0;
     e.attack = null;
-    // A prisoner or a cowering man is on his knees with his gun on the floor, as in the game once he has given up.
-    if (state === 'kneel' || state === 'cower') {
-      pose(e, POSTURE[state]);
-      (e.char.anim as unknown as { disarm?(): void }).disarm?.();
-    }
+    // A prisoner or a cowering man is on his knees, as in the game once he has given up.
+    if (state === 'kneel' || state === 'cower') pose(e, POSTURE[state]);
     // Friends hold still too, facing him, so every picture is the same.
     for (const f of friends) {
       f.e.scriptedNpc = true;
@@ -127,7 +144,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       f.e.attack = null;
     }
     if (!side && frames < HOLD_FRAMES) {
-      p.teleport(PLAYER_AT, 0);
+      p.teleport(playerAt, 0);
       p.yaw = 0;
       p.pitch = state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
     }
@@ -148,10 +165,13 @@ export default async function executions(params: URLSearchParams): Promise<void>
       own.leave(s);
       s.fate = 'surrender';
       o.onSurrender(s);
+      // Given up: his gun on the floor, as the morale code leaves it (`Outpost.collapse`).
+      o.dropWeapon(s, false);
     } else if (st === 'cower') {
       own.leave(s);
       s.fate = 'flee';
       s.corner = 'cower';
+      o.dropWeapon(s, false);
     } else if (st === 'panic') {
       s.morale = 20;
       s.state = 'panicked';
@@ -171,8 +191,12 @@ export default async function executions(params: URLSearchParams): Promise<void>
     ctx.render.viewScene.visible = false;
   }
 
-  // Frame times: the game's own CPU time per frame, the second before the scene and during it.
-  const times: { at: number; ms: number; scene: boolean }[] = [];
+  // Frame times: the game's own CPU time per frame, in a ring made once; the second before the scene is the idle baseline.
+  const RING = 1024;
+  const ms = new Float32Array(RING);
+  const inScene = new Uint8Array(RING);
+  let at = 0;
+  let firstScene = -1;
   let frames = 0;
   const api = {
     ready: false,
@@ -181,6 +205,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     /** His brain on (and the player let stand), for a still of the prompt before any scene. */
     wake(): void {
       awake = true;
+      showHud(true);
     },
     /** Starts the scene, exactly as a completed hold does. */
     play(k: ExecId = kind, st?: State): boolean {
@@ -196,14 +221,25 @@ export default async function executions(params: URLSearchParams): Promise<void>
     },
     metrics() {
       const m = x.readMetrics();
-      const idle = times.filter(t => !t.scene).slice(-60);
-      const inScene = times.filter(t => t.scene);
-      const mean = (a: typeof times) => (a.length ? a.reduce((n, t) => n + t.ms, 0) / a.length : NaN);
+      // The scene's frames, and the 60 frames (about a second) just before its first.
+      let sum = 0, n = 0, worst = 0, idleSum = 0, idleN = 0;
+      const from = Math.max(0, at - RING);
+      for (let i = from; i < at; i++) {
+        const k = i % RING;
+        if (inScene[k]) {
+          sum += ms[k]!;
+          n++;
+          worst = Math.max(worst, ms[k]!);
+        } else if (firstScene >= 0 && i < firstScene && i >= firstScene - 60) {
+          idleSum += ms[k]!;
+          idleN++;
+        }
+      }
       return {
         ...m,
-        frameMs: +mean(inScene).toFixed(3),
-        idleMs: +mean(idle).toFixed(3),
-        worstMs: inScene.length ? Math.max(...inScene.map(t => t.ms)) : NaN,
+        frameMs: n ? +(sum / n).toFixed(3) : NaN,
+        idleMs: idleN ? +(idleSum / idleN).toFixed(3) : NaN,
+        worstMs: n ? +worst.toFixed(2) : NaN,
         state, type, kind,
       };
     },
@@ -214,10 +250,18 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const tick = (): void => {
     frames++;
     hold();
-    if (holding && frames > SETTLE_FRAMES && (side || p.state === 'ground')) api.ready = true;
-    const ms = Number(game.stats().cpuMs);
-    times.push({ at: ctx.time.elapsed, ms, scene: x.active });
-    if (times.length > 600) times.shift();
+    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground.
+    if (warm && !warmed && frames > HOLD_FRAMES) {
+      warmed = true;
+      o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });
+    }
+    if (holding && frames > SETTLE_FRAMES && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    const k = at % RING;
+    // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
+    ms[k] = (game as unknown as { cpuMs: number }).cpuMs;
+    inScene[k] = x.active ? 1 : 0;
+    if (x.active && firstScene < 0) firstScene = at;
+    at++;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

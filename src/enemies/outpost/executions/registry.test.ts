@@ -34,4 +34,21 @@ describe('the execution registry', () => {
     expect(problems).toMatch(/body kneel has no framing/);
     expect(problems).toMatch(/no_such_sound/);
   });
+  it('rejects a hook-driven scene that cannot reach its kill, and accepts one that can', () => {
+    const base: ExecScene = { ...SCENES[0]!, placeholder: false, kill: null, tail: 1, killAt: 1.2 };
+    // No hook at all: nothing can deal the kill (`killed` runs after one and deals none).
+    expect(checkScene({ ...base, hooks: { killed: () => {} } }, sounds).join('\n')).toMatch(/no frame or cue hook can deal it/);
+    // A kill time past the scene and its tail.
+    expect(checkScene({ ...base, killAt: 3, hooks: { frame: () => {} } }, sounds).join('\n')).toMatch(/past the scene and its tail/);
+    // Only a cue hook, and no call cue to run it.
+    expect(checkScene({ ...base, hooks: { cue: () => {} } }, sounds).join('\n')).toMatch(/no call cue/);
+    // A frame hook inside the tail: fine.
+    expect(checkScene({ ...base, hooks: { frame: () => {} } }, sounds)).toEqual([]);
+    // Its own kill after the player is free: wrong.
+    expect(checkScene({ ...SCENES[0]!, killAt: 0.5 }, sounds).join('\n')).toMatch(/after the player is free/);
+  });
+  it('the pistol is the right hand\'s, always', () => {
+    const left: ExecScene = { ...SCENES[0]!, props: [{ t: 0, prop: 'pistol', hand: 'L', show: true }] };
+    expect(checkScene(left, sounds).join('\n')).toMatch(/pistol in the left hand/);
+  });
 });
