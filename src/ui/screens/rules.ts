@@ -9,7 +9,7 @@
 import { loadRules, resetRules, saveRules } from '../../contracts/crucible';
 import type { Ctx } from '../../core/contracts';
 import {
-  COUNT_LIMIT, DEFAULT_RULES, EVERY_LIMIT, RULE_LIMITS, SWARM_IDS, WAVE_LIMIT, bossesFor, cloneRules, firstEnemyWave, isCustom, rulesEqual,
+  COUNT_LIMIT, DEFAULT_RULES, EVERY_LIMIT, RULE_LIMITS, SWARM_IDS, TALLOW_IDS, WAVE_LIMIT, bossesFor, cloneRules, firstEnemyWave, isCustom, rulesEqual,
   type BossRule, type CrucibleRules, type Limit, type NumberRule,
 } from '../../enemies/rules';
 import { ENEMY_NAMES } from '../data';
@@ -196,7 +196,8 @@ export class RulesScreen implements Screen {
         div('set-list rl-col',
           span('gd-h', 'Enemies'),
           span('rl-col-note', 'The wave each type first comes in. Enter turns one off.'),
-          ...types.map(t => t.el),
+          // The Sump's zombies (enemies/rules.ts TALLOW_IDS) sit last in the roster, under their own heading.
+          ...types.flatMap((t, i) => (SWARM_IDS[i] === TALLOW_IDS[0] ? [span('gd-h', 'From Tallow'), t.el] : [t.el])),
         ),
       )),
     );

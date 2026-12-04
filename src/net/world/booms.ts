@@ -169,6 +169,9 @@ export class Booms {
     }
     // What a guest's blast does to the host's vehicles is a claim of its own (claims.ts `vhit`), not this drawing.
     ctx.fx.explosion(at, { radius: value.radius, kind, scale });
+    // An acid blast leaves its puddle here too, as Combat.explode does on the screen that made it. Only to look at: the host's
+    // puddle burns every player who stands in it (weapons/acid.ts).
+    if (kind === 'acid') projs?.acid?.spawn(at, { radius: Math.max(2.4, value.radius * 0.72), duration: 5.5, source: 'spitter', cosmetic: true });
     if (isLanceCombo) {
       const variant: LanceComboVariant = kind === 'lanceComboSticky' ? 'sticky' : kind === 'lanceComboArc' ? 'arc' : 'plain';
       lanceComboFx(ctx, at, value.radius, variant, overCombo);

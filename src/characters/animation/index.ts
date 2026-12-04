@@ -6,6 +6,8 @@ import type { GoreRegion, RigDef } from '../rig';
 import { DroneAnimator } from './DroneAnimator';
 import { HumanoidAnimator } from './HumanoidAnimator';
 import { SkitterAnimator } from './SkitterAnimator';
+// The Slag Hound's four legs (built for The Sump, unused until the Crucible brought the hound in, 2026-12-04).
+import { HoundAnimator } from '../../campaign/sump/enemies/houndAnimator';
 
 export interface AnimatedBody {
   bones: readonly THREE.Bone[];
@@ -26,6 +28,7 @@ export interface PooledAnimation extends CharacterAnimation {
 export function createAnimator(def: ArchetypeDef, c: AnimatedBody): PooledAnimation {
   if (def.rig === 'skitter') return new SkitterAnimator(c.bones, c.root, b => c.isHidden(b));
   if (def.rig === 'drone') return new DroneAnimator(c.bones, c.root, b => c.isHidden(b));
+  if (def.rig === 'hound') return new HoundAnimator(c.bones, c.root, b => c.isHidden(b));
   return new HumanoidAnimator(c.bones, c.rig, def, c.root, c.severed, b => c.isHidden(b));
 }
 
