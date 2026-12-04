@@ -21,7 +21,7 @@ import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from 
 import { AdsZoom } from './adsZoom';
 import { ISSUED, MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
 import { streamOf } from './kilnMods';
-import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
+import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed } from './handling';
@@ -32,6 +32,8 @@ import { Raufoss } from './raufoss';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
 import { isMelee } from './melee/data';
+import { TrommelRounds } from './trommelSound';
+import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
@@ -74,13 +76,13 @@ const CLIMB_ON = typeof location === 'undefined' || new URLSearchParams(location
 const MAX_IN_VIEW = 32;
 /** The spin loop's pitch with the barrels barely turning, as a share of its pitch at full spin. */
 const SPIN_PITCH = 0.45;
-/** Seconds of `minigun_spindown` that are the run-down from full spin, before the cluster stops. See its recipe. */
-const SPIN_RUNDOWN = 1.1;
 /** The Judge's fanning: its key on the world clock's slow motion, and the share of a shot's kick each fanned round gives. */
 const FAN_SLOWMO = 'judgeFan';
 const FAN_KICK = 0.6;
 /** Seconds between two reports in `minigun_fire_loop`: a gun firing faster than that (`?slot8=old`) plays it faster. */
 const FIRE_LOOP_STEP = 0.04;
+/** The Trommel is heard a round at a time (weapons/trommelSound.ts); the old Buzzsaw (`?slot8=old`) keeps its barrage loop. */
+const TROMMEL_ROUNDS = !SLOT8_OLD;
 /** Reused: what the others' screens are told when the Kiln's stream stops (co-op). */
 const BARRAGE_OFF = { weapon: 'buzzsaw' as WeaponId, kind: 'spin' as const, on: false, at: new THREE.Vector3(), normal: null as THREE.Vector3 | null };
 /** Co-op: the rotary cannon's barrels begin to turn, or run down: the others hear its whine from the gun (weapons/watch.ts). */
@@ -160,6 +162,9 @@ export class Weapons implements WeaponSystem, Guard {
   private chargeFull = false;
   private spin = 0;
   private spinning = false;
+  /** The Trommel's rounds on the audio clock, and whether one left last frame (a burst that goes on). */
+  private readonly trommel = new TrommelRounds();
+  private rattled = false;
   /** A held gun's rumble level, 0 to 1, for a row with `rumble` (rumble.ts): rounds build it, time lets it fall. */
   private rumble = 0;
   /** How much of a heavy gun's firing slowdown is on, and the cap it puts on the player's speed. See handling.ts. */
@@ -504,9 +509,9 @@ export class Weapons implements WeaponSystem, Guard {
   // Public state
   // -------------------------------------------------------------------------------------------
 
-  /** The gun in hand is fed straight from reserve (the Kiln's backpack tank): no reloading, empties when reserve is 0. */
+  /** The gun in hand is fed straight from reserve (backpack tank / ammo backpack): no reloading, empties when reserve is 0. */
   get packFed(): boolean {
-    return !!this.held.def.kiln?.tank;
+    return !!this.held.def.packFed;
   }
 
   get reloading(): boolean {
@@ -550,6 +555,11 @@ export class Weapons implements WeaponSystem, Guard {
   /** The fitted gun's pattern stretch across and up (the duckbill's flat fan), or undefined for a round cone. */
   get spreadShape(): Ellipse | undefined {
     return this.slots[this.current]?.def.ellipse;
+  }
+
+  /** The fitted gun's cone half-angle as its mods leave it (a barrel's, the Pound of Flesh choke's), radians. */
+  get spreadAngle(): number {
+    return this.slots[this.current]?.def.spread ?? 0;
   }
 
   /** The gun's cone, tightened by aiming down its sights. */
@@ -766,7 +776,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.fitted.add(id);
     } else this.fitted.delete(id);
     this.fittedVersion++;
-    const wasTank = !!this.slots[weapon].def.kiln?.tank;
+    const wasTank = !!this.slots[weapon].def.packFed;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
     if (weapon === 'bodkin') {
@@ -787,15 +797,15 @@ export class Weapons implements WeaponSystem, Guard {
         a.mag = a.magSize;
       }
     }
-    const isTank = !!nextDef.kiln?.tank;
+    const isTank = !!nextDef.packFed;
     if (!wasTank && isTank) {
-      // Fitting the backpack tank folds the gun's tank into one direct-fed reserve pool and cancels any active reload.
+      // Fitting a pack-fed mod folds the magazine into one direct-fed reserve pool and cancels any active reload.
       a.maxReserve = nextDef.maxReserve;
       a.reserve = Math.min(a.maxReserve, a.reserve + a.mag);
       a.mag = 0;
       if (weapon === this.current && this.reloading) this.endReload(false);
     } else if (wasTank && !isTank) {
-      // Unfitting the backpack tank pours a fresh gun tank back out of the reserve pool.
+      // Unfitting a pack-fed mod pours a fresh magazine back out of the reserve pool.
       const load = Math.min(a.magSize, a.reserve);
       a.mag = load;
       a.maxReserve = nextDef.maxReserve;
@@ -811,6 +821,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (!nextDef.altAmmo) this.altLoaded.delete(weapon);
     if (weapon === this.current) {
+      if (!nextDef.ads) this.aimOn = false;
       this.clearScope(false);
       this.resetHyper();
     }
@@ -852,7 +863,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.own(id);
     const s = this.slots[id];
-    s.ammo.mag = s.def.magSize;
+    s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
     s.ammo.reserve = s.def.reserve;
     this.ctx.events.emit('weapon:unlocked', { weapon: id });
     // A weapon that lands on a key already in use (the autocannon beside the Sabot) says how to reach it.
@@ -891,7 +902,7 @@ export class Weapons implements WeaponSystem, Guard {
       for (const id of weapons) {
         const s = this.slots[id];
         s.ammo.magSize = s.def.magSize;
-        s.ammo.mag = s.def.kiln?.tank ? 0 : s.def.magSize;
+        s.ammo.mag = s.def.packFed ? 0 : s.def.magSize;
         s.ammo.reserve = s.def.reserve;
         s.ammo.maxReserve = s.def.maxReserve;
       }
@@ -948,7 +959,7 @@ export class Weapons implements WeaponSystem, Guard {
     for (const m of kit.fitted) this.fitMod(m, true);
     const a = this.slots[id].ammo;
     if (fresh) {
-      if (this.slots[id].def.kiln?.tank) {
+      if (this.slots[id].def.packFed) {
         a.mag = 0;
         a.reserve = Math.min(a.maxReserve, kit.reserve + kit.mag);
       } else {
@@ -995,7 +1006,7 @@ export class Weapons implements WeaponSystem, Guard {
   refillMagazines(): void {
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
-      if (s.def.kiln?.tank) {
+      if (s.def.packFed) {
         s.ammo.mag = 0;
         s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.def.magSize);
       } else {
@@ -1018,6 +1029,19 @@ export class Weapons implements WeaponSystem, Guard {
     } else {
       this.beginDraw(this.current);
     }
+  }
+
+  /**
+   * The Sandbox's terminals (src/proving) open over a live run and take every key: nothing in the hands may go off because a
+   * button was let go. A cooked grenade gets its pin back and returns to the belt, a charge is dropped, nothing is fired or thrown.
+   */
+  standDown(): void {
+    if (this.cooking) {
+      this.cooking = false;
+      this.grenades = Math.min(TUNING.grenade.max, this.grenades + 1);
+    }
+    this.lance.cancel();
+    this.stopEverything();
   }
 
   occupy(seconds: number): void {
@@ -1392,7 +1416,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private ammoEmpty(id: WeaponId): boolean {
-    if (this.slots[id].def.kiln?.tank) return false;
+    if (this.slots[id].def.packFed) return false;
     const a = this.slots[id].ammo;
     return a.magSize > 0 && a.mag === 0;
   }
@@ -1407,7 +1431,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (s.def.mode === 'melee' || this.reloading || a.mag >= a.magSize || a.reserve <= 0) return false;
     if (s.def.cycleTime && s.cooldown > 0) return false;
     if (this.modifiers.bottomlessMag) return false;
-    if (s.def.kiln?.tank) return false;
+    if (s.def.packFed) return false;
     // A salvo in the air finishes before the tubes are opened.
     if (this.salvoLeft > 0 || this.fan.phase === 'fire') return false;
     if (this.boltPending === s.def.id) this.boltPending = null;
@@ -1701,7 +1725,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private canShoot(s: Slot): boolean {
-    if (s.def.kiln?.tank) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
+    if (s.def.packFed) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
     // The satchel pack never empties: what stops a toss is how many charges are out at once.
     if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
@@ -1732,9 +1756,9 @@ export class Weapons implements WeaponSystem, Guard {
   private consume(s: Slot, rounds = 1, holdReload = false): void {
     // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
-    // Fed from the pack (the Kiln's backpack tank): depletes reserve directly with no reloading; runs dry at 0.
-    if (s.def.kiln?.tank) {
-      // A refill that wrote the gun's own tank (a rack, the tutorial's refill) pours it into the pack, which is all the hose reads.
+    // Fed from the pack (backpack tank / ammo backpack): depletes reserve directly with no reloading; runs dry at 0.
+    if (s.def.packFed) {
+      // A refill that wrote the gun's own magazine (a rack, the tutorial's refill) pours it into the pack, which is all the feed reads.
       if (s.ammo.mag > 0) {
         s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + s.ammo.mag);
         s.ammo.mag = 0;
@@ -2123,38 +2147,56 @@ export class Weapons implements WeaponSystem, Guard {
 
   private spinDown(dt: number): void {
     if (this.spin <= 0) return;
-    this.spin = Math.max(0, this.spin - dt / TUNING.buzzsaw.spinDown);
+    const def = this.slots[this.current].def;
+    const spinDown = def.spin?.spinDown ?? TUNING.buzzsaw.spinDown;
+    this.spin = Math.max(0, this.spin - dt / spinDown);
     this.ctx.viewmodel.setCharge(this.spin);
     if (this.spinning) {
       this.spinning = false;
       this.ceaseFire();
       this.endContinuous();
-      // The run-down is written from full spin over SPIN_RUNDOWN seconds. A gun let go part way up starts it part way down.
-      this.ctx.audio.play('minigun_spindown', { volume: lerp(0.5, 1, this.spin), offset: (1 - this.spin) * SPIN_RUNDOWN });
+      const spinPitch = def.spin?.pitch ?? 1;
+      // The run-down is recorded from full spin. A gun let go part way up starts it part way down.
+      this.ctx.audio.play('minigun_spindown', {
+        volume: lerp(0.5, 1, this.spin),
+        offset: spindownOffset(this.spin),
+        ...(spinPitch !== 1 ? { pitch: spinPitch } : {}),
+      });
       WHINE.weapon = this.current;
       WHINE.on = false;
       this.ctx.events.emit('weapon:loop', WHINE);
     }
   }
 
-  /** The barrage stops: the loop is cut and the last round rolls off, so a burst ends on a report and not on a fade. */
+  /**
+   * The barrage stops and the last round rolls off, so a burst ends on a report and not on a fade: the Trommel's wet round
+   * in the slot of the round that would have come next, or the old Buzzsaw's loop cut and `minigun_fire`.
+   */
   private ceaseFire(): void {
-    if (!this.fireLoop) return;
+    if (!this.barrage) return;
     this.setFireLoop(null);
-    this.ctx.audio.play('minigun_fire', { pitch: this.slots[this.current].def.loopPitch ?? 1 });
+    this.rattled = false;
+    const s = this.slots[this.current];
+    const pitch = s.def.loopPitch ?? 1;
+    if (TROMMEL_ROUNDS) this.trommel.last(this.ctx.audio, Math.min(s.cooldown, this.interval(s.def)), pitch);
+    else this.ctx.audio.play('minigun_fire', { pitch });
   }
 
   private updateSpin(s: Slot, dt: number, held: boolean): void {
     const { audio, input, viewmodel } = this.ctx;
     const t = TUNING.buzzsaw;
-    const wants = held || input.isDown('aim');
+    const spinUp = s.def.spin?.spinUp ?? t.spinUp;
+    const spinPitch = s.def.spin?.pitch ?? 1;
+    const wants = held || input.isDown('aim') || (!!s.def.ads && this.aimHeld);
     if (!wants || (!this.canShoot(s) && !held)) {
       this.spinDown(dt);
       return;
     }
     if (!this.spinning) {
       this.spinning = true;
-      audio.play('minigun_spinup');
+      const offset = spinupOffset(spinUp, t.spinUp, spinPitch);
+      if (spinPitch !== 1 || offset > 0) audio.play('minigun_spinup', { pitch: spinPitch, offset });
+      else audio.play('minigun_spinup');
       WHINE.weapon = this.current;
       WHINE.on = true;
       // Heard from where the shooter stands (squad chatter: "Hear that spin? Heavy gun spinning up!").
@@ -2162,10 +2204,10 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.events.emit('weapon:loop', WHINE);
     }
     this.setLoop('minigun_spin_loop');
-    this.spin = Math.min(1, this.spin + dt / t.spinUp);
+    this.spin = Math.min(1, this.spin + dt / spinUp);
     viewmodel.setCharge(this.spin);
     // The drive is heard coming up with the barrels: the loop is written at full speed and turned with them.
-    this.loop?.setPitch(lerp(SPIN_PITCH, 1, this.spin) * (s.def.loopPitch ?? 1), 0.04);
+    this.loop?.setPitch(lerp(SPIN_PITCH, 1, this.spin) * (s.def.loopPitch ?? 1) * spinPitch, 0.04);
     this.loop?.setVolume(lerp(0.45, 1, this.spin), 0.04);
     if (!held || this.spin < t.fireAt) {
       this.ceaseFire();
@@ -2176,12 +2218,24 @@ export class Weapons implements WeaponSystem, Guard {
       this.dryFire();
       return;
     }
-    this.setFireLoop('minigun_fire_loop');
     const rate = lerp(t.minRate, 1, invLerp(t.fireAt, 1, this.spin));
+    const interval = this.interval(s.def) / rate;
+    if (TROMMEL_ROUNDS) {
+      // A round at a time, each where it was due in the frame (weapons/trommelSound.ts), at whatever rate the gun runs.
+      this.setFireLoop('');
+      this.trommel.frame(this.ctx.audio, dt, !this.rattled);
+      this.rattled = true;
+      while (s.cooldown <= 0 && this.canShoot(s)) {
+        this.trommel.round(this.ctx.audio, s.cooldown, s.def.loopPitch ?? 1);
+        this.shootGun(s, false);
+        s.cooldown += interval;
+      }
+      return;
+    }
+    this.setFireLoop('minigun_fire_loop');
     // The loop is cut to the full rate. Turned with the rate, the barrage is heard winding up into it, and a perk that
     // speeds the gun speeds its sound.
     this.fireLoop?.setPitch(clamp(((s.def.loopPitch ?? 1) * rate * this.modifiers.fireRate * FIRE_LOOP_STEP) / s.def.interval, 0.4, 2), 0.05);
-    const interval = this.interval(s.def) / rate;
     while (s.cooldown <= 0 && this.canShoot(s)) {
       this.shootGun(s, false);
       s.cooldown += interval;
@@ -2291,8 +2345,10 @@ export class Weapons implements WeaponSystem, Guard {
     this.loop = this.ctx.audio.startLoop?.(id) ?? null;
   }
 
+  /** The rotary cannon's barrage on (`id` its loop, '' for the Trommel's rounds, which have none) or off (null). */
   private setFireLoop(id: string | null): void {
     if (id === null) {
+      this.rattled = false;
       this.fireLoop?.stop(0.06);
       this.fireLoop = null;
       // Co-op: the others' copy of the barrage stops with it.
@@ -2304,7 +2360,7 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     this.barrage = true;
-    if (!this.fireLoop) this.fireLoop = this.ctx.audio.startLoop?.(id) ?? null;
+    if (id && !this.fireLoop) this.fireLoop = this.ctx.audio.startLoop?.(id) ?? null;
   }
   /** True while the rotary cannon's barrage is on. */
   private barrage = false;
@@ -2548,6 +2604,8 @@ export class Weapons implements WeaponSystem, Guard {
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);
+    // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
+    if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
@@ -2927,10 +2985,10 @@ export class Weapons implements WeaponSystem, Guard {
    * fires (`slow` in the row). The rules, and what a dash, a slide and the other moves keep, are handling.ts.
    */
   private applyHandling(dt: number): void {
-    const def = WEAPONS[this.current];
+    const def = this.slots[this.current].def;
     const cap = this.handling.cap(dt, def, def.mode === 'spin' ? this.spin : 0);
     // Aimed or holding the riot shield up, the player walks. The same clamp, so dashes/slides/wall-runs are never cut.
-    holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim), this.riotShield.moveSpeedMult), dt, this.handling);
+    holdSpeed(this.ctx.player, Math.min(cap, lerp(1, TUNING.ads.speed, this.aim) * (def.carrySpeed ?? 1), this.riotShield.moveSpeedMult), dt, this.handling);
     // The Mattock's moment of slowed forward movement after a shot on the ground (mattockFire.ts `hold`).
     this.mattockFire?.hold(dt, this.ctx.player);
     this.mattockFire?.tickRumble(dt);

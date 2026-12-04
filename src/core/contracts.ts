@@ -554,6 +554,8 @@ export interface CharacterLibrary extends GameSystem {
   spawn(archetype: string): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];
+  /** This model is loaded and can be spawned now: any of the cast, or an on-request model (`archetypes.ts`) once named to `load`. */
+  has?(archetype: string): boolean;
 }
 
 export interface CapsuleHit {
@@ -760,8 +762,10 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill';
-export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound';
+export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
+  // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell.
+  | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
@@ -793,6 +797,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
+  slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Wireframe shock ring, the original's signature accent. */
@@ -991,6 +997,11 @@ export interface AudioSystem extends GameSystem {
   unlock(): void;
   /** Starts a controllable looped sound. Unknown ids return a dead handle. */
   startLoop(id: string, options?: LoopOptions): LoopHandle;
+  /**
+   * Seconds on the audio clock (the context's `currentTime`), for a caller that places sounds on it with `delay`. It moves in
+   * render chunks, not with the frame. Absent or negative: no clock (tests, no context yet).
+   */
+  clock?(): number;
   /** Plays several sounds on the same audio frame. `options` apply to the whole stack. */
   layer(layers: readonly SoundLayer[], options?: PlayOptions): void;
   /** Dips the music by `amount` (0..1) for `seconds`. Big sounds already do this themselves. */

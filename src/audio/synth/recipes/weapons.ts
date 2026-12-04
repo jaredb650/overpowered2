@@ -275,11 +275,13 @@ export const weapons = [
   }),
 
   // Trommel, the 7.62 mm rotary cannon on key 8. The ids are the old minigun's, and the helicopter's door gun plays them too.
+  // Since 2026-12-04 the spin is the owner's recordings (`minigun_spinup` etc. in catalog.ts) and these three `_synth` ids are
+  // their fallback while the files load; the Trommel's own rounds are `trommel_shot` (weapons/trommelSound.ts).
   // A heavy electric drive bringing a cluster of barrels round, and a barrage of 25 a second: slow enough that every round
   // is a blow, fast enough that they run into one roar. Weapons turns `minigun_spin_loop` with the barrels and
   // `minigun_fire_loop` with the rate, so both are written at full speed. Nothing here is a sawtooth held on a note:
   // that was the saw.
-  r('minigun_spinup', { dur: 0.9, mix: 'loop2d', over: { volume: 0.42 }, expect: { trend: 1 } }, s => {
+  r('minigun_spinup_synth', { dur: 0.9, mix: 'loop2d', over: { volume: 0.42 }, expect: { trend: 1 } }, s => {
     // The drive takes up the load, then its growl, its whine and the air it moves all climb as the cluster comes round.
     // Measured, the first version of these four was nearly all under 130 Hz: a rumble a laptop cannot play. The weight
     // stays, and the hum an octave up, the whine, the air and the cams carry it to where it is heard.
@@ -292,7 +294,7 @@ export const weapons = [
     // The cams, far apart at first and closing up.
     s.grains(0.85, t => 8 + t * t * 90, 0.004, t => 0.4 + t * 0.6).bp([[0, 600], [0.8, 1300]], 1.4).drive(2).out(1.4);
   }),
-  r('minigun_spin_loop', { dur: 1, mix: 'loop2d', loop: true }, s => {
+  r('minigun_spin_loop_synth', { dur: 1, mix: 'loop2d', loop: true }, s => {
     // The drive's growl beating at the rate the barrels pass, a thrum an octave under it, and a faint gear whine.
     s.osc('square', 122).lp(700).am(s.lfo(25, 0.3)).out(0.3);
     s.osc('triangle', 244).drive(2.2).lp(1500).am(s.lfo(25, 0.25)).out(0.32);
@@ -334,9 +336,9 @@ export const weapons = [
     s.noise('pink').lp(1800).am(s.lfo(25, 0.5)).out(0.14);
     s.noise('brown').lp(150).gain(1.6).out(0.28);
   }),
-  r('minigun_spindown', { dur: 1.5, mix: 'loop2d', expect: { trend: -1 } }, s => {
-    // Written to the barrels' own run-down, 1.1 s from full, so Weapons can start it part way for a gun that was not at
-    // full spin. The cluster stops against its detent at the end.
+  r('minigun_spindown_synth', { dur: 1.5, mix: 'loop2d', expect: { trend: -1 } }, s => {
+    // Written to the barrels' own run-down, 1.1 s from full. Callers start the recording that replaced it part way in by
+    // audio/minigun.ts `spindownOffset`. The cluster stops against its detent at the end.
     const f: [number, number][] = [[0, 122], [1.1, 55], [1.3, 30]];
     s.osc('square', f, 1.4).lp([[0, 700], [1.2, 220]]).env([[0, 0.4], [1, 0.25], [1.3, 0.0001]]).out(0.45);
     s.osc('triangle', f.map(([t, v]) => [t, v * 2] as const), 1.4).drive(2.2).lp([[0, 1500], [1.2, 400]]).env([[0, 0.55], [1, 0.25], [1.3, 0.0001]]).out(0.6);

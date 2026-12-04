@@ -23,6 +23,7 @@ import { cooksThrough, PHOS_BURN_THROUGH_SECONDS, PHOS_COLLAPSE_SECONDS, PHOS_ST
 import { updateContact } from './contact';
 import { archetypeById } from '../characters/archetypes';
 import { ENEMIES, waveScale, type Footfall } from './data';
+import { TALLOW_IDS } from './rules';
 import { LIMB_SIZE, limbPoolSize } from './limbPools';
 import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
 import { Director } from './director';
@@ -288,11 +289,20 @@ export class EnemyManager implements EnemySystem {
     }
   }
 
-  init(ctx: Ctx): void {
+  init(ctx: Ctx): Promise<void> | void {
     this.telegraphs.init();
     ctx.events.on('weapon:fired', e => this.onShot(e.origin, e.dir, e.weapon));
     this.outpost?.init();
     this.vehicles?.init();
+    // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
+    // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
+    if (ACTIVE.def.id === 'crucible') return this.preloadTallow();
+  }
+
+  /** Loads the Tallow zombies' models (rules.ts TALLOW_IDS). Until one is in, or if it fails, that type wears its stand-in. */
+  preloadTallow(): Promise<void> {
+    const ids = TALLOW_IDS.map(id => ENEMIES[id].archetype ?? id);
+    return (this.ctx.characters.load?.(ids) ?? Promise.resolve()).catch(err => console.warn('[enemies] Tallow models did not load', err));
   }
 
   reset(): void {
@@ -362,14 +372,17 @@ export class EnemyManager implements EnemySystem {
   // -------------------------------------------------------------------------------------------
 
   spawn(id: EnemyId, position: THREE.Vector3): Enemy | null {
-    const cap = ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'sump' ? 72 : MAX_ALIVE;
+    const cap = ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'sump' || ACTIVE.def.id === 'proving_ground' ? 72 : MAX_ALIVE;
     if (this.alive.length >= cap) return null;
     const { ctx } = this;
     const def = ENEMIES[id];
     const e = this.pool.get();
     const wanted = def.archetype ?? id;
-    const loaded = ctx.characters.archetypes?.();
-    const archetypeId = !loaded || loaded.length === 0 || loaded.includes(wanted) ? wanted : (def.fallbackArchetype ?? 'husk');
+    // An on-request model (the Tallow zombies, say) is never in `archetypes()`, which lists the cast: ask the library whether
+    // it is in. One still loading wears its stand-in for now.
+    const loaded = ctx.characters.has ? null : ctx.characters.archetypes?.();
+    const ready = ctx.characters.has ? ctx.characters.has(wanted) : !loaded || loaded.length === 0 || loaded.includes(wanted);
+    const archetypeId = ready ? wanted : (def.fallbackArchetype ?? 'husk');
     const char = ctx.characters.spawn(archetypeId);
     e.uid = ++this.uid;
     e.id = id;

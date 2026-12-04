@@ -6,7 +6,7 @@
  * rod running straight back to a big crescent rubber pad.
  *
  * Its mods are parts: the walnut stock (a wooden stock with its own wrist) in the rod stock's and pistol grip's place, the
- * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake or the flat duckbill choke, the sawn-off and choked long barrels, the
+ * ribbed and slick forends, the greased pump's chrome bars, the slab muzzle brake, the flat duckbill choke or the slim Pound of Flesh choke, the sawn-off and choked long barrels, the
  * extended tube, the reflex sight, light and laser. The shells are solid brass; the ones in the magazine show through the
  * receiver's windows and wear the fitted load's mark at the mouth (slug steel, rubber blue, dragon's breath red, flechette
  * white, flash yellow; buckshot plain). The shell in the hand on a reload is the same.
@@ -18,7 +18,7 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
-import { circle, curve, poly, rect, type V2 } from '../kit/shapes';
+import { circle, curve, ngon, poly, rect, type V2 } from '../kit/shapes';
 import { hexX, knurl, rail, rivet, screwX } from '../kit/details';
 import { hold, inOut, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
@@ -467,6 +467,57 @@ function duckbill(m: Mesher): void {
 }
 
 /**
+ * The Pound of Flesh choke's lengths (part space, the barrel's crown at -0.012): the collar's radius `r0`, the hex's across
+ * flats `hex`, the taper from `rTaper` at `zTaper` to `rTip` at `zTip`, and the lip out to `zLip`.
+ */
+const POUND = { r0: 0.0248, hex: 0.0262, zHex: -0.03, rTaper: 0.0226, zTaper: -0.042, rTip: 0.0152, zTip: -0.152, zLip: -0.164 } as const;
+
+/**
+ * Pound of Flesh choke (`mattockPound`): a long, slim full choke screwed over the crown, round all the way where the duckbill is
+ * a flat slot and the brake a ported slab. A knurled collar, a hex for the wrench, then a long parkerized taper narrowing to
+ * two thirds of the barrel, three bright witness rings along it and a brass constriction band, and at the tip a bevelled
+ * bright steel lip around a bore narrowed inside (black). The flash leaves it as one long jet (fx/recipes/muzzle.ts
+ * MATTOCK_POUND_FLASH). The long and sawn-off barrels move it with their crowns.
+ */
+function poundChoke(m: Mesher): void {
+  m.part('pound', [0, BORE, MUZZLE + 0.012], () => {
+    const p = POUND;
+    // Collar over the crown: chamfered at both ends, knurled round its middle.
+    m.use(F.steelDark);
+    m.lathe([[BARREL_R - 0.0004, 0.002, 0], [p.r0, 0.0005], [p.r0, -0.02], [p.r0 - 0.0012, -0.022, 0]], 32, { chamfer: 0.0008 });
+    m.at([0, 0, -0.0095], null, () => knurl(m, p.r0 + 0.0004, 0.013, F.steelDark, 34, 0.0007));
+    // The wrench hex, its corners chamfered, standing proud of the collar.
+    m.use(F.steel);
+    m.at([0, 0, p.zHex + 0.004], null, () => m.front(ngon(0, 0, p.hex / Math.cos(Math.PI / 6), 6, Math.PI / 6), 0.014, {
+      bevel: 0.0016, holes: [circle(0, 0, BORE_R + 0.0006, 24)],
+    }));
+    // The taper: long and slim, from the hex to the tip.
+    m.use(F.parkerized);
+    m.lathe([
+      [p.r0 - 0.0006, p.zHex - 0.004, 0], [p.rTaper, p.zTaper], [(p.rTaper + p.rTip) / 2 + 0.0006, (p.zTaper + p.zTip) / 2],
+      [p.rTip, p.zTip],
+    ], 32, { chamfer: 0.0006 });
+    // Three bright witness rings along the taper, and a brass band where the constriction starts inside.
+    const rAt = (z: number) => p.rTaper + ((p.rTip - p.rTaper) * (z - p.zTaper)) / (p.zTip - p.zTaper);
+    m.use(F.steel);
+    for (const z of [-0.062, -0.084, -0.106]) {
+      m.at([0, 0, z], null, () => m.lathe([[rAt(z) - 0.0002, 0.0014, 0], [rAt(z) + 0.0007, 0.0008], [rAt(z) + 0.0007, -0.0008], [rAt(z) - 0.0002, -0.0014, 0]], 30));
+    }
+    m.use(F.brass);
+    m.at([0, 0, -0.13], null, () => m.lathe([[rAt(-0.13) - 0.0002, 0.003, 0], [rAt(-0.13) + 0.0006, 0.0022], [rAt(-0.13) + 0.0006, -0.0022], [rAt(-0.13) - 0.0002, -0.003, 0]], 30));
+    // The lip: a bright ring flaring a touch past the taper, bevelled into the bore.
+    m.use(F.steel);
+    m.lathe([
+      [p.rTip - 0.0006, p.zTip + 0.002, 0], [p.rTip + 0.0016, p.zTip - 0.001], [p.rTip + 0.0016, p.zLip + 0.003],
+      [p.rTip - 0.0004, p.zLip], [BORE_R * 0.72 + 0.0016, p.zLip], [BORE_R * 0.72, p.zLip + 0.002, 0],
+    ], 32, { chamfer: 0.0007 });
+    // The bore, narrowing inside: black, so the mouth reads deep.
+    m.use(F.black);
+    m.lathe([[BORE_R * 0.72, p.zLip + 0.002, 0], [BORE_R * 0.72, -0.12], [BORE_R + 0.0004, -0.03], [BORE_R + 0.0004, 0.0, 0]], 24);
+  });
+}
+
+/**
  * The shells in the magazine as the left flank's two windows show them: brass, with the load's mark at the mouth. One set a
  * load; the ammo mods show theirs (`mods` below).
  */
@@ -579,6 +630,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   longBarrel(m);
   brake(m);
   duckbill(m);
+  poundChoke(m);
   windowShells(m);
   pump(m);
 
@@ -626,6 +678,7 @@ function buildMattock(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['m
   model.socket('muzzleSawn', [0, BORE, MUZZLE_SAWN - 0.002]);
   model.socket('muzzleBrake', [0, 0, -0.106], [0, 0, 0], 'brake');
   model.socket('muzzleDuckbill', [0, 0, DUCK.z1 - 0.006], [0, 0, 0], 'duckbill');
+  model.socket('muzzlePound', [0, 0, POUND.zLip - 0.004], [0, 0, 0], 'pound');
   model.socket('eject', [0.031, BORE + 0.004, -0.09]);
   // On the pistol grip's part, so the walnut stock can move the hand onto its own wrist (`mods` below).
   model.hand('gripR', [0.022, -0.074, 0.092], [0, -0.96, 0.27], [-0.3, -0.25, -0.92], 'pistolGrip');
@@ -745,11 +798,13 @@ export function mattockDef(kit: Kit): ViewDef {
       mattockBrake: { part: 'brake', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzleBrake' },
       // The duckbill takes the brake's place (one muzzle device), over whichever crown or choke is on.
       mattockDuckbill: { part: 'duckbill', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzleDuckbill' },
+      // The Pound of Flesh likewise: a muzzle device, over whichever crown or choke is on.
+      mattockPound: { part: 'pound', hides: ['crown', 'sawnCrown', 'longCrown', 'longChoke'], muzzle: 'muzzlePound' },
       mattockLong: {
         part: 'longBarrel', hides: 'baseBarrel', muzzle: 'muzzleLong',
         sight: [0, 0.0915, LONG_POST], rear: [0, 0.0915, 0.045], relief: 1.18,
         moves: { part: 'brake', z: MUZZLE_LONG - MUZZLE },
-        alsoMoves: [{ part: 'duckbill', z: MUZZLE_LONG - MUZZLE }],
+        alsoMoves: [{ part: 'duckbill', z: MUZZLE_LONG - MUZZLE }, { part: 'pound', z: MUZZLE_LONG - MUZZLE }],
       },
       mattockTube: { part: 'tubeExt', hides: 'tubeStd' },
       // After the tube, so a sawn-off hides the long tube too.
@@ -757,7 +812,7 @@ export function mattockDef(kit: Kit): ViewDef {
         part: 'sawn', hides: ['barrelFull', 'tubeExt'], muzzle: 'muzzleSawn',
         sight: [0, 0.0915, MUZZLE_SAWN + 0.04], rear: [0, 0.0915, 0.045], relief: 0.82,
         moves: { part: 'brake', z: MUZZLE_SAWN - MUZZLE },
-        alsoMoves: [{ part: 'duckbill', z: MUZZLE_SAWN - MUZZLE }],
+        alsoMoves: [{ part: 'duckbill', z: MUZZLE_SAWN - MUZZLE }, { part: 'pound', z: MUZZLE_SAWN - MUZZLE }],
       },
       mattockGrease: { part: 'greaseBars', also: 'greaseBolt' },
       // The wooden stock has its own wrist: the pistol grip comes off, and the firing hand moves onto the wrist.

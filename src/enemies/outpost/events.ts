@@ -27,6 +27,8 @@ export type CommsKind =
   | 'rocketOut' | 'gunDown' | 'hold'
   | 'contactReport' | 'copy' | 'status' | 'squadWiped' | 'sayAgain' | 'radioCheck' | 'radioLost' | 'radioGrab'
   | 'flee' | 'holdout' | 'fakeOut' | 'revenge' | 'taunt'
+  // A cornered man with his pistol at his own head (flight.ts `selfFrame`): his personality's own words, said over anything.
+  | 'selfEnd'
   | 'habit'
   | 'shieldUp' | 'stackOn' | 'shieldPush' | 'breakOut' | 'shieldFlanked' | 'shieldDown' | 'merge'
   // Combined-arms vehicle, ordnance, and air-ground pilot radio concepts.
@@ -59,7 +61,11 @@ export type CommsKind =
   | 'smallTalk' | 'smallTalkReply' | 'smallTalkMore' | 'smallTalkEnd' | 'smallTalkCut'
   | 'heardThat' | 'heardReply' | 'checkIt' | 'allClear' | 'bodyFound'
   | 'waveBrief' | 'waveBriefAsk' | 'waveBriefAnswer' | 'waveBriefMore'
-  | 'officeSpot' | 'officeReply';
+  | 'officeSpot' | 'officeReply'
+  // Talking to each other 2 (2026-12-04): the answers a fight is made of (comms.ts CHAIN).
+  | 'checkIn' | 'checkInReply' | 'pressure' | 'pressureReply' | 'steady' | 'steadyReply' | 'waitUp' | 'keepUp' | 'getBack' | 'refuseBack'
+  | 'eyesOn' | 'dyingReply' | 'dyingLast' | 'fixAck' | 'backUp' | 'spareMag' | 'magThanks' | 'lostReply' | 'playerHitReply'
+  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck';
 
 export interface CommsLine {
   kind: CommsKind;

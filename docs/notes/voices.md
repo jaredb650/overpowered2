@@ -494,3 +494,32 @@ only):** `ch.garrison.smallTalkCut.dead.1~Wall.t2` ("Wall? ...Wall!" heard as "W
 `ch.garrison.waveBriefAnswer.lostFew.vet.1~ten.t2` (the opening "ten" swallowed). The ten prisoner rows with a `{place}` are text
 only by the owner's decision (about 154,000 clips). Nobody has listened to the clips of rows 1062 on yet: a two-minute sampler of
 the main scenes is `tools/out/chatter2/sampler/` on the dev machine (git-ignored).
+
+### Talking to each other 2: rows 2579 to 2818 (2026-12-04)
+
+240 new answer rows (`docs/notes/chatter.md`, "Talking to each other 2"; written by `tools/voice/talk2-rows.py`): 145 shared, said in
+all four voices, and 95 personality rows, in their own voice only; the 4 shared `fixAck` rows with `{squad}` are rendered for the
+eight callsigns (Alpha to Hotel). One run of the same generator, two Breeze servers of our own (ports 8301 and 8302, `--parallel 8`),
+`--streams 8 --post-check --only <the 23 new concepts>` with a work folder of its own (`tools/out/chatter-talk-2/gen/`). The
+speech-to-text check needs scipy (`breezelib.py`): `pip install --no-deps --target <dir> scipy` and `PYTHONPATH=<dir>`.
+
+| Voice | Clips | |
+|---|---|---|
+| `t2` Veteran | 197 | |
+| `t3` Stickler | 198 | |
+| `t4` Rookie | 199 | |
+| `t5` Wiseguy | 193 | |
+| All | 787 | 7.8 MB |
+
+89% passed on the first take, 9% on the second, the rest in up to 5. Levels on the written files: -18.0 LUFS on average (-18.4 to
+-17.5), peak at or under -1.0 dBFS. Ten clips failed in the first pass: four lines the check kept hearing as other words were
+reworded before anything shipped ("Owe you one." heard "Oh, you won." is now "I owe you a drink."; "Plate hold? You whole?" heard
+"You hold" is "Plate held? Anything get through?"; "Went in. Can stay in." is "Round went in. Round stays in."; "Here. That's a
+loan." heard "alone" is "Here. I want that back.") and made again with the two that were too peaky (`--retry-failed --tries 10`):
+**every new clip passed**. The two "Plate hold?" lines then became "Plate held?" (it read like a typo) and their five clips
+were made again, all on the first take. `--check-plan` after: 23,516 planned, 23,514 on disk; the two missing are the two old never-passed clips
+above (`smallTalkCut.dead.1~Wall.t2`, `waveBriefAnswer.lostFew.vet.1~ten.t2`); nothing on disk the game cannot ask for. The manifest
+has 23,875 clips.
+
+A listening file of the new exchanges as a player hears them: `tools/out/chatter-talk-2/sampler/` on the dev machine (`sampler.mp3`,
+`index.md`; `tools/voice/talk2-sampler.py`). Nobody has listened yet.

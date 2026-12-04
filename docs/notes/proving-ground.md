@@ -1,0 +1,183 @@
+# The Sandbox (`proving_ground`)
+
+**Map id / Contract id:** `proving_ground` (player-facing name: **"The Sandbox"**)
+**Atmosphere:** Night Galactic Council proving ground (`PROVING_ATMOSPHERE = 'night'`, `PROVING_FOG_DENSITY = 0.0019`)
+**Mode:** Open, unranked survival contract, on its own map only (`OWN_MAP_ONLY` in `contracts/select.ts`: `?contract=proving_ground&map=<other>` ignores the map, so the free shop, terminals and teleports never reach another map) (`SURVIVAL_MAPS`, solo-only for now, `SHOP_ANYTIME` and `SHOP_FREE`, enemy cap `72`, enemy vehicles on, waves idle until driven by Wave Control). Every control is on in-world terminals (phase 2, below); the cheat panel stays a developer tool.
+
+---
+
+## Coordinate Frame & Bounds
+
+The approved layout drawing uses north-west ground origin `(0, 0)` with `+x` east (`0..1100 m`) and `+y` south (`0..1180 m`). World space centres the ground at drawing `(550, 590) → world (0, 0)`:
+
+- `wx(dx) = dx - 550` (`x ∈ [-550, +550]`)
+- `wz(dy) = dy - 590` (`z ∈ [-590, +590]`)
+- **Playable airspace (`PROVING_BOUNDS`):** `[-800, -16, -840]` to `[+800, 320, +840]` (+250 m past the ground on every side, visual horizon skirt extending to ±960 m with outer mountain silhouettes).
+- **NavGraph bounds (`PROVING_NAV_BOUNDS`):** `[-550, -14, -590]` to `[+550, 60, +590]` at **`PROVING_NAV_CELL = 2` m**.
+- **LightVolume (`PROVING_LIGHT_BOUNDS`, `PROVING_LIGHT_CELL = 5.9`):** `1100 × 72 × 1180 m` → `187 × 13 × 200` cells (within `MAX_DIMS [200, 48, 200]`).
+- **Ground cutouts (`PROVING_GROUND_HOLES`):** Exact base-ground cutouts for the Driving Course recessed ditch (`x 124..192, y 810..854`) and 42 m radial bowl (`centre (270, 842), R = 42`), filled seamlessly by matched visual + Rapier trimesh heightfields (`heightfield()`).
+
+---
+
+## File Map
+
+| File | Responsibility |
+| --- | --- |
+| `src/world/map/proving/plan.ts` | Single source of truth for all coordinates, bounds, 8 zones, 10 terminals, 7 teleport pads, 8 survival gates, 8 driving enemy-vehicle spawns, 6 roads, 8 neon area signs, and per-area specs. |
+| `src/world/map/proving/parts.ts` | Reusable proving-ground primitives: `heightfield`, `curvedVehicleRamp`, `earthBerm`, `terminalKiosk`, `teleportPad`, `survivalGate`, `floodlightMast`, `carHulk`, `slalomCone`, `hexGunPad`, `concretePad`, `curvedRoad`, `groundRing`, `perimeterFenceRun`. |
+| `src/world/map/proving/north.ts` | Builders for **Bombing Range**, **Airfield**, **Helipad**, and **Observation Bunker**. |
+| `src/world/map/proving/south.ts` | Builders for **Hub Plaza**, **Driving Course**, **Parkour**, **Mid Berm**, and **Shooting Range**. |
+| `src/world/map/proving/index.ts` | Top-level stage list (`PROVING_STAGES`), `authorProvingGround()`, ground/horizon/roads/perimeter/signs placement, and `MapSpec` finalization (zones, spawns, gates, named views). |
+| `src/world/kit/neonSign.ts` | Reusable map-agnostic neon sign & kiosk-plate helper packed into one shared `'neon'` canvas atlas draw call per map (`resetNeonAtlas`, `placeNeonSign`, `placeKioskPlate`, `buildNeonMaterial`). |
+| `src/enemies/provingWaves.ts` | `ProvingGroundWaves` subclass of `Waves`: stays idle on `start()`, exposes `startWaves(rules)`, `stopWaves(clearAlive)`, `setRules(rules)`, and listens to `'proving:waves_control'`. |
+| `src/world/map/proving.test.ts` | Automated map, contract, wave-hook, LightVolume, solid-ground raycast, runway clearance, backstop, heightfield, and 64/64 gate→area NavGraph connectivity test suite. |
+
+---
+
+## Eight Disjoint Areas
+
+| Zone id | Drawing Rect `(x0..x1, y0..y1)` | Key Features & Exports |
+| --- | --- | --- |
+| `bombing_range` | `40..1060, 40..400` | Two target rings `(240,230)` & `(860,230)` radii `20/48/78 m`; flat empty `BOMBING_RANGE_SPEC.mockTownLot` (`414..696, 136..312`); curved convoy road `(50,380)→(550,350)→(1050,380)`; 4 empty air-defence pads (`SAM`, `FLAK`, `MORTAR`, `RADAR`); low earth blast berm along `y 404..416`. |
+| `airfield` | `72..588, 434..608` | `500 × 44 m` E–W runway (`x 80..580, y 470..514`) with threshold bars & edge lights; taxiway (`140..156, 514..530`); apron (`90..342, 528..586`); open-north hangar (`98..196, 534..580`); 3 jet spots `(232,557)`, `(272,557)`, `(312,557)`; `AIRFIELD_SPEC.runway.takeoffSpawn` / `takeoffYaw`. |
+| `helipad` | `622..820, 434..592` | 4 radius-22 m pads painted with `helipadMarks()` at `(668,496)`, `(774,496)`, `(668,560)`, `(774,560)` (`HELIPAD_SPEC.pads`). |
+| `observation_bunker` | `852..1060, 434..522` | Walkable reinforced concrete bunker (`868..996, 446..480`) with wide north viewing slit overlooking the Bombing Range and south entry doors. |
+| `hub` | `430..710, 615..810` | Central Galactic Council plaza; player spawn `(520,708)` facing north (`PROVING_PLAYER_SPAWN`); parked Nomad Quad bay `(544,708)` (`PROVING_QUAD_SPAWN`); 4-kiosk cantilevered canopy along `y = 750`. |
+| `driving_course` | `30..400, 615..1167` | Rounded-rectangle oval (`52..332, 696..1152`, `R = 96 m`, `w = 18 m`); S/M/L north-facing curved launch ramps; eastbound gap jump + recessed smooth-exit ditch (`-3.8 m`); 42 m smooth radial bowl (`-7.5 m`); 5 bevelled car hulks; 3-row rolling hills; skidpad lot `(200,1046)`; 12-pair slalom cones; 5-bay open-west Motor Pool garage (`345..393, 630..724`); 8 exported `PROVING_ENEMY_VEHICLE_SPAWNS`. |
+| `parkour` | `740..1075, 615..810` | Sized from `src/player/tuning.ts` (`MOVE`): Start gate `(778,714)`, 4-barrier Vault line `(838,714)`, 3-gate Slide tunnel `(898,714)`, Wall-Run gaps `(958,714)`, Climb tower `(1036,738)`, Bunny-Hop strip `(958,778)`, no-climb Jump-Jet tower `(898,778)`, Finish gate `(838,778)`. |
+| `shooting_range` | `430..1075, 840..1170` | Mid Berm (`430..1075, 818..830`, road gap `x 470..500`); Range House (`440..496, 900..1152`) with exported `44 × 6.4 m` blank readout screen (`SHOOTING_RANGE_SPEC.screen`); 6 lanes (`y 900..1150`) with booths on 1/3/5 and raised hex gun pads on 2/4/6; `10..400 m` distance lines & boards; 75 m & 250 m target rails; 2 emplacement pads (`150 m` & `300 m`); 18 m solid backstop berm (`x 990..1065`). |
+
+---
+
+## Exported Hooks for Later Phases
+
+All symbols re-exported from `src/world/map/proving/index.ts`:
+
+- **10 Terminal Kiosks (wired in phase 2, see Terminals):** `PROVING_TERMINALS` / `PROVING_TERMINAL_LIST` (`gear_frame`, `air_support`, `wave_control`, `settings`, `range`, `motor_pool`, `hangar`, `helipad`, `bombing_range`, `parkour`) — each `{ id, index, title, area, color, at, yaw }`.
+- **7 Teleport Pads (wired in phase 2):** `PROVING_TELEPORT_PADS` / `PROVING_TELEPORT_PAD_LIST` (`hub`, `shooting_range`, `motor_pool`, `airfield`, `helipad`, `observation_bunker`, `parkour`).
+- **8 Survival Gates (Wave Spawns):** `PROVING_SURVIVAL_GATES` — exported as `spec.spawns` (`kind: 'ground'`) and `spec.gates` at N`(300,0)/(800,0)`, W`(0,250)/(0,900)`, E`(1100,250)/(1100,1000)`, S`(220,1180)/(760,1180)` (inset 6 m inside ground perimeter for nav safety).
+- **Wave Control Runtime Hook:** `ProvingGroundWaves` (`src/enemies/provingWaves.ts`) — `ctx.waves` on `proving_ground` exposes `startWaves(rules?)`, `stopWaves(clearAlive?)`, `setRules(rules)`, and listens to `ctx.events.emit('proving:waves_control', ...)`.
+- **8 Driving Course Enemy-Vehicle Spawns:** `PROVING_ENEMY_VEHICLE_SPAWNS`.
+- **Range Readout Screen & Rails / Pads:** `SHOOTING_RANGE_SPEC.screen`, `.lanes`, `.distances`, `.targetRails`, `.emplacementPads`.
+- **Bombing Range Lots & Defence Pads:** `BOMBING_RANGE_SPEC.mockTownLot`, `.convoyCurve`, `.airDefensePads`.
+- **Aircraft Spots:** `AIRFIELD_SPEC.jetSpots`, `AIRFIELD_SPEC.runway.takeoffSpawn`, `HELIPAD_SPEC.pads`.
+
+---
+
+## Terminals (phase 2)
+
+All in `src/proving/` (not `src/sandbox/`, which holds the `?sandbox=` test pages). Progression loads it with a dynamic import on
+`proving_ground` only (`progression/index.ts`) and calls `update()` last in its frame, so no other mode carries or runs any of it.
+Solo only. Nothing needs `?dev=1` or the cheat password.
+
+| File | What |
+| --- | --- |
+| `registry.ts` | The page registry: `registerTerminalPage`, `pagesFor`, `hasOwnPages`, `PENDING_LINE` |
+| `controller.ts` | `ProvingTerminals`: prompts, E, pads, the teleport fade, the switches held each frame; `window.__proving` |
+| `menu.ts` | `TerminalMenu`, the DOM panel (`ui/css/terminal.css`), and `button` / `row` helpers for pages |
+| `pages.ts` | The phase 2 pages (importing it registers them) |
+| `sandbox.ts` | `SandboxActions`: everything the pages do, through the game's own paths |
+| `teleport.ts` | `teleportTarget`, `padAt`, `PAD_RADIUS` 1.5 m, `ARRIVAL_OFFSET` 1.0 m, fade 0.12 s out + 0.15 s in |
+| `spots.ts` | Vehicle spawn spots per bay, `pickSpot`, `TERMINAL_VEHICLE_CAP` 12 |
+
+**Using one.** Within 2.6 m of a kiosk's centre (`KIOSK_REACH`) and looking at it (cosine 0.35, `KIOSK_FACING`) the prompt
+`[E] Use terminal · <TITLE>` hangs over it in the kiosk's colour (`hud.follow`, as the supply pod's). E opens the menu. **The run does not
+pause**: the menu emits `proving:modal`, the HUD lets the mouse go without pausing (`Hud.setTerminalModal`) and takes it back on close as
+Resume does; while it is open a window capture listener keeps every key from the game's input and the full-screen panel swallows every
+click and wheel turn. Esc or E closes it. It also closes on death, on any change of game state and on a new run.
+
+**Nothing goes off when it opens.** Taking the keys reads as every button let go, so first (`ProvingTerminals.takeControls`): a call-in
+being aimed or a seat key being held is cancelled with the call-in still held (`progression.cancelPendingCallIn`, callins/manager.ts
+`cancelPending`); the gun stands down (`Weapons.standDown`): a cooked grenade gets its pin back and returns to the belt, a charge or a
+Lance shot is dropped, and whatever else the game stops on death and pause stops (a reload in progress starts over). A call already
+made (a jammed uplink's wait, a strike in flight) goes on. With cheats on, closing the lab panel (F1) while a terminal or a teleport is
+up leaves the mouse with the terminal (`lab/index.ts`).
+
+**Adding a page** (a later job):
+
+```ts
+import { registerTerminalPage } from '../proving/registry';   // or from '../proving'
+import { button, row } from '../proving/menu';
+registerTerminalPage<SandboxActions>({
+  terminal: 'range',          // a ProvingTerminalId, or '*' for every kiosk
+  id: 'targets',              // unique on that kiosk; registering the same id again replaces it
+  title: 'Targets',           // the tab
+  order: 0,                   // tabs low to high (Teleport is 100), then registration order
+  render(host, api) {         // fills the emptied body; called on every tab change and api.refresh()
+    host.append(row('Dummy at 100 m', 'Stands still', [button('Place', () => { /* ... */ api.note('Placed.', 'ok'); })]));
+  },
+});
+```
+
+`api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
+`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
+`PENDING_LINE` over its Teleport page: today Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10).
+
+**Pages built.**
+
+- **Teleport** (every kiosk, last tab): the 7 pads by label, the kiosk's own area pad marked "You are here". Stepping onto a pad (within
+  1.5 m of its centre, 1.6 m in height) opens the same list; it opens on the step onto the pad, not while standing on it. A teleport fades
+  to black on `realDt` (0.27 s in all), puts the player 1.0 m off the target pad's centre toward its nearest kiosk, facing that way (away
+  from the pad), velocity zeroed, feet on the deck by a ray. **The controls stay with the teleport until it is over:** the menu closes
+  without handing the mouse back, every key and click is kept from the game through the fade (so nothing can be boarded on the way), and
+  the mouse goes back only after the move. A pause at black lands the player at once and takes the black away (never over the pause
+  screen); a quit, a run's end or a death drops the teleport and the black. The fade writes its opacity only when its step (1/50)
+  changes, from strings made once; kiosk prompt anchors and texts and each pad's arrival are made once too. **In a seat (a vehicle, the Frame, a gun) it is refused** with
+  `Transit refused: dismount first.`; nothing is dismounted.
+- **#1 Shop:** "Open Procurement" closes the terminal and opens Procurement (`shop:open`) over the paused run, every row released
+  (`SHOP_ANYTIME`) and free (`SHOP_FREE`, `docs/notes/contracts.md`). No supply pod drops in The Sandbox.
+- **#2 Air Support:** every call-in in `CALLIN_ORDER` (airstrike, Warthog, door gunner, AA sentry, attack chopper, orbital lance, AC-130,
+  Distraint Frame, Black Sun, nuke), one Grant each and Grant all, through `progression.grantCallIn`. Held ones show "Held".
+- **#4 Settings:** invulnerability (turned off, it gives the flag back to Berserk or Second Heart if either holds it,
+  `PerkRunner.grantsInvulnerability`) and infinite ammunition (bottomless magazines, grenades kept at 3 or more), held every frame after
+  progression writes the modifiers, as the cheat panel's are; refill (health, armour to 200, reserves, grenades); clear all enemies
+  (`killAll('lab')` twice, so a vehicle's crew that bails out goes too); clear vehicles and wrecks (every empty player vehicle,
+  `VehicleSystem.reset()` for enemy vehicles and wrecks); clear bodies (the lab's `clearBodies`). The switches last for the page.
+- **#6 Motor Pool, #7 Hangar, #8 Helipad:** every `DRIVE_VEHICLES` entry of the kiosk's kind (ground, hover and bikes; jets; rotorcraft),
+  "Spawn and board" and "Spawn". Ground vehicles go to the garage's 5 bays (facing out west), then 3 spots on the oval's east straight;
+  jets to the runway takeoff spot (`AIRFIELD_SPEC.runway.takeoffSpawn`, facing east), then 60 m and 120 m further along the runway, then
+  the 3 apron spots; helicopters to the 4 pads. A spot with a vehicle within 7 / 20 / 13 m is skipped; with all taken, the first is stepped
+  sideways. At most 12 terminal vehicles stand (`DriveableManager.spawnCapped`): the 13th removes the oldest one nobody is in.
+- **#6 Motor Pool, Opposition:** an enemy technical, troop truck or tank at a random free `PROVING_ENEMY_VEHICLE_SPAWNS` spot (no
+  vehicle, wreck or player vehicle within 10 m, `pickFreeSpot`), AI off (parked, empty) or on (crewed, drives to another spot); refused at
+  the enemy director's limit of 8 live enemy vehicles (`MAX_LIVE`, `OPPOSITION_VEHICLE_CAP`) or with every spot taken; troopers, gunners, rocketeers or brutes, 4 at a time within 11 m of random spots, AI off /
+  walking / on (the lab's `LabSpawner`, `groundAt` and `place`, loaded on first use); "Clear opposition".
+
+**HUD.** The wave box (and its countdown) is hidden while `ProvingGroundWaves.active` is false (`Tally.showWaves`).
+
+**Tests:** `src/proving/registry.test.ts`, `teleport.test.ts` (all 7 targets within 1.5 m, on the pad, facing off it), `spots.test.ts`
+(bays, takeoff spot, spot picking, the cap of 12, free Opposition spots), `controller.test.ts` (opening settles the hands before the
+keys go; a teleport keeps the keys until the move, clears on pause and quit, never moves a seated player; fade writes), `sandbox.test.ts`
+(god mode keeps Berserk, the Opposition cap and spots, a cooked grenade put back), `contracts/shop/shop.test.ts` ("the free shop"),
+`contracts/contracts.test.ts` (The Sandbox plays on its own map only).
+
+---
+
+## Measured Performance & Memory
+
+### Frame Cost & GPU Budget (`1440×900`, `dpr 2`, 60 frames at spawn)
+
+| Metric | `proving_ground` ("The Sandbox") | `endless_war` (baseline) | Delta |
+| --- | ---: | ---: | ---: |
+| Avg frame time | **16.59 ms** | 16.65 ms | −0.06 ms |
+| Median / P95 frame time | **16.6 / 19.9 ms** | 16.6 / 22.1 ms | −2.2 ms P95 |
+| Draw calls | **139** | 586 | **4.2× fewer** |
+| Triangles | **146,699** | 552,430 | **3.8× fewer** |
+| Active geometries / textures | **250 / 86** | 475 / 222 | −47% / −61% |
+| Geometry GPU memory | **45.16 MB** | 47.35 MB | −2.19 MB |
+| Texture GPU memory | **26.12 MB** | 21.80 MB | +4.32 MB |
+| **Total GPU memory** | **71.28 MB** | **69.15 MB** | **+2.13 MB** |
+
+*(Halving the neon atlas cell resolution from `1024×320` to `512×160` cut texture VRAM by 44.9 MB — from 71.01 MB down to 26.12 MB — with signs remaining crisp from 165–172 m at night.)*
+
+### NavGraph 1 m vs 2 m Benchmark (`1100 × 1180 m` = 1.3M m²)
+
+Measured directly with `NavGraph.memoryBytes()` in `src/world/nav.ts`:
+
+| Cell Size | Nodes | Heap Memory | Build Time | Gate→Area Connectivity |
+| --- | ---: | ---: | ---: | --- |
+| `cell = 1` m | 1,279,996 | **293.41 MB** | 4,313 ms | — |
+| `cell = 2` m *(shipped)* | **321,584** | **73.54 MB** | **1,208–1,382 ms** | **64 / 64 (100%)** |
+| **Savings** | **4.0× fewer** | **−219.9 MB (4.0× less)** | **3.1× faster** | No regression |
+
+`NavGraph` was also switched from per-node JS link arrays (`Link[]`) to flat `Int32Array` + `Uint8Array` + `Float32Array` edge buffers so large-map nav graphs stay compact and GC-friendly.

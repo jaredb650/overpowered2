@@ -155,9 +155,6 @@ export default async function flee(page, h) {
       const s = o.soldierOf(e);
       s.grenades = Math.max(s.grenades, 1);
       if (r === 'taunt') e.health = e.maxHealth * 0.25;
-      if (r === 'self') {
-        o.captives.executed = 2;
-      }
       o.collapse(s, 'flee');
       s.morale = 0;
       return true;
@@ -190,8 +187,9 @@ export default async function flee(page, h) {
     } else if (r === 'self') {
       await h.sleep(500);
       await shot('self-draw');
-      await until(() => window.__o.soldierOf(window.__c)?.selfStage >= 2, 3000, 20);
-      await h.sleep(450);
+      // Drawn (stage 2) and speaking (3); the pistol is at his head from about 2 s (characters/animation/selfShot.ts).
+      await until(() => window.__o.soldierOf(window.__c)?.selfStage >= 3, 3000, 20);
+      await h.sleep(1900);
       await page.evaluate(() => window.__lookAt(window.__c, 1.3));
       await shot('self-temple');
       await until(() => !window.__c.alive, 4000, 20);

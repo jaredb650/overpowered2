@@ -58,6 +58,9 @@ import { SHOP_ON } from '../contracts/shop/data';
 import type { ShopId } from '../contracts/defense/data';
 import { heardRows, presentable, presented } from '../enemies/outpost/chatter/heard';
 
+/** The Sandbox (`proving_ground`): its terminals and its idle waves (src/proving, enemies/provingWaves.ts). */
+const PROVING = ACTIVE.def.id === 'proving_ground';
+
 /** What the HUD needs from core/Game.ts. Read lazily, because Game publishes itself after systems are built. */
 export interface GameHost {
   state: GameState;
@@ -350,6 +353,7 @@ export class Hud implements HudSystem {
     events.on('dogfight:modal', e => this.setDogfightModal(e.open));
     events.on('badlands:modal', e => this.setDogfightModal(e.open));
     events.on('badlands:customize_frame', e => this.openFrameFromTerminal(e.onDone));
+    events.on('proving:modal', e => this.setTerminalModal(e.open));
     events.on('comms:line', e => {
       const isAlly = e.kind === 'ally' || e.ally === true;
       // A once-ever gag this profile has heard is not shown or played again, whoever picked it (a co-op host who never heard it).
@@ -591,6 +595,23 @@ export class Hud implements HudSystem {
     }
   }
 
+  /**
+   * The Sandbox's terminals (src/proving): the mouse is let go for the menu and the run goes on under it (the world keeps moving;
+   * the terminal itself keeps the player's keys and clicks away from the game). Closing takes the mouse back, as Resume does.
+   */
+  private setTerminalModal(open: boolean): void {
+    const game = this.game;
+    if (!game || this.deathClock > 0 || game.state !== 'playing') return;
+    if (open) {
+      this.lockAfter = null;
+      this.lockHeld = false;
+      this.ctx.input.releaseLock?.();
+      this.scoreboard.setHeld(false);
+    } else {
+      this.requestLock('resume');
+    }
+  }
+
   private openFrameFromTerminal(onDone: () => void): void {
     const game = this.game;
     if (!game || this.deathClock > 0) return;
@@ -767,6 +788,8 @@ export class Hud implements HudSystem {
     this.arms.update(s, dt);
     this.tach.update(s, dt);
     this.tally.update(s, dt);
+    // The Sandbox: no wave box until Wave Control starts waves (enemies/provingWaves.ts).
+    if (PROVING) this.tally.showWaves((ctx.waves as { active?: boolean }).active === true);
     this.combo.update(s, dt);
     this.perks.update(s, dt);
     this.callIns.update(s, dt);

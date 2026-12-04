@@ -17,6 +17,7 @@ describe('the main menu tree', () => {
       ['Dogfight', ['dogfight']],
       ['Outpost', ['defense']],
       ['Office', ['crucible', 'outpost']],
+      ['The Sandbox', ['proving_ground']],
     ]);
   });
 

@@ -98,13 +98,18 @@ import {
   authorFrontline, FRONTLINE_ATMOSPHERE, FRONTLINE_BOUNDS, FRONTLINE_HUB, FRONTLINE_LEVELS,
   FRONTLINE_LIGHT_BOUNDS, FRONTLINE_LIGHT_CELL, FRONTLINE_NAV_BOUNDS, FRONTLINE_STAGES,
 } from './frontline';
+import {
+  authorProvingGround, PROVING_ATMOSPHERE, PROVING_BOUNDS, PROVING_FOG_DENSITY, PROVING_HUB,
+  PROVING_LIGHT_BOUNDS, PROVING_LIGHT_CELL, PROVING_MINIMAP_EXTENT, PROVING_NAV_BOUNDS,
+  PROVING_NAV_CELL, PROVING_STAGES,
+} from './proving';
 import { KH } from './killhouse/plan';
 import { LEVEL, RING } from './layout';
 import type { MapSpec } from './spec';
 import type { FireWindSpec, MapZone } from '../../core/contracts';
 import { ACTIVE } from '../../contracts/select';
 
-export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle'
+export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle' | 'proving_ground'
   // ARBITRATION (PVP).
   | 'sandglass' | 'abattoir' | 'spindle' | 'skyline_pvp' | 'faultline' | 'frontline';
 
@@ -128,6 +133,8 @@ export interface MapDef {
   readyLabel: string;
   /** Optional atmosphere preset ('night' default, 'dawn' for golden desert sunrise, 'overcast' for storm war front). */
   atmosphere?: 'night' | 'dawn' | 'overcast';
+  /** Optional exponential fog density override applied after setAtmosphere. */
+  fogDensity?: number;
   /** Optional atmospheric wind & dryness profile for systemic world fire. */
   wind?: FireWindSpec;
   zoneOverride?(position: THREE.Vector3, zones: readonly MapZone[]): MapZone | null;
@@ -623,7 +630,23 @@ const frontline: MapDef = {
   atmosphere: FRONTLINE_ATMOSPHERE,
 };
 
-const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind, sump_rim, sump_works, sump_deep, sump_kettle, sandglass, abattoir, spindle, skyline_pvp, faultline, frontline };
+const proving_ground: MapDef = {
+  id: 'proving_ground',
+  bounds: PROVING_BOUNDS,
+  navBounds: PROVING_NAV_BOUNDS,
+  lightBounds: PROVING_LIGHT_BOUNDS,
+  lightCell: PROVING_LIGHT_CELL,
+  minimapExtent: PROVING_MINIMAP_EXTENT,
+  navHub: PROVING_HUB,
+  nav: { mutual: true, cell: PROVING_NAV_CELL },
+  stages: PROVING_STAGES,
+  author: authorProvingGround,
+  readyLabel: 'Opening The Sandbox',
+  atmosphere: PROVING_ATMOSPHERE,
+  fogDensity: PROVING_FOG_DENSITY,
+};
+
+export const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort, holdfast, office, range, annex, rooftop, chancery, bank, desert, badlands, dogfight, airbase, strait, halcyon, endless_war, openmind, sump_rim, sump_works, sump_deep, sump_kettle, proving_ground, sandglass, abattoir, spindle, skyline_pvp, faultline, frontline };
 
 /** The map of the page's contract, or whatever `?map=` names. contracts/select.ts has the rules. */
 export function selectMap(): MapDef {

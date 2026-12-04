@@ -174,6 +174,68 @@ A man weighs five signs: squad half gone, nobody within 14 m, the side down to a
 | Tap E again | Let go. He walks out, and each man freed adds 6% to the next man's odds, up to 24%, never for elites |
 | Hold E (0.4 s) | Cuffed at once: hands behind his back, cuffs on, on his knees, and the drone snatches him (below). Questioned or not. The hold ring round the crosshair (`ui/hud/holdRing.ts`, revive's too) fills over the hold |
 
+## Cornered (`flight.ts`)
+
+A broken man runs from cover to cover and never leaves the map. Caught (a player within 5 m and in sight, or in sight within 12 m
+for 3.5 s, or nowhere left to run with one within 18 m) he picks one reaction from `cornerWeights`: surrender, fight, a fake
+surrender (the pin), cower, taunt, or `self`. Out of time (50 s running) he only gives up or fights, so a wave always ends.
+
+**`self`: the pistol to his own head** (reworked 2026-12-04; owner: "rare, but you should see it about once in a run").
+
+| | Before | Now |
+|---|---|---|
+| Gate | morale at most 4, a pistol in the left hand, and the player had shot at least 2 prisoners this run | a pistol in a right hand that can hold it (`pistol`: sidearm role, not spent, right arm and hand whole), not on a timeout |
+| Odds | weight 0.07 among the others (about 3 % once through the gate) | `selfShare`: 12 % of the roll (`SELF_SHARE`), whatever the others weigh |
+| Executions | required (2) | +50 % of the share for each prisoner shot this run, up to 4 (`SELF_PER_EXECUTION`, `SELF_EXECUTIONS_MAX`): at most 3x |
+| Over a run | (nobody had ever seen one) | until one man has done it, each man who could have and did not adds 40 % (`SELF_PER_MISS`, Outpost `selfMissed`); after, each one done multiplies it by 0.25 instead (`SELF_AFTER`, Outpost `selves`). Never over 60 % (`SELF_CAP`). Both counts reset with the run |
+
+**How many a run.** Exact arithmetic over n cornered men who could (`flight.test.ts`, no executions): n = 4: 0.60 (one or more 58 %),
+6: 0.88 (81 %), 8: 1.05 (94 %), 12: 1.21, 18: 1.36 (two or more 34 %). The gore-balance bot (`tools/scripts/self-rate.mjs`: it plays the
+game's own waves on a frozen clock and logs every cornered man's facts) gives n:
+
+| Run | Rounds | Men seen | Broke | Cornered (in sight) | Could (`pistol`) | Expected selves (as played / no executions) | Happened |
+|---|---|---|---|---|---|---|---|
+| hunter bot, seed 3 (`SELF_CHASE=1`: walks at runners, holds fire on them) | 9 (died in 10) | 182 | 69 | 15 | 10 | 1.46 / 1.15 | 2 |
+| hunter bot, seed 4 | 10 | 196 | 86 | 22 | 8 | 1.27 / 1.05 | 1 |
+| hunter bot, seeds 1 and 2 (six rounds) | 6 | 89, 86 | 33, 30 | 17, 8 | 9, 2 | 1.39 / 1.11, 0.47 / 0.27 | not counted |
+| plain bot (shoots whatever is nearest, runners too), seed 2 | 10 | 194 | 117 | 16 | 9 | 1.33 / 1.11 | 2 |
+| plain bot, seed 1 (six rounds) | 6 | 95 | 34 | 0 (7 out of time, 26 to 56 m off) | 0 | 0 | 0 |
+
+Over a whole run both bots cornered 8 to 10 men who could, so about one a run is expected (1.05 to 1.15 with no prisoners shot,
+1.3 to 1.5 as the bots played, shooting 2 to 4 prisoners), and a second in about one run in five to eight. Early rounds give few:
+the plain bot shot every runner in its first six rounds and cornered nobody; from round 3 on the later, bigger rounds bring men into
+reach. It is a cornered man's act: a player who never lets a runner get close sees fewer.
+
+**What he does** (`selfFrame`, every frame, on the posture `selfShot`; the timeline is `characters/animation/selfShot.ts`):
+
+| s | |
+|---|---|
+| 0 to 0.3 | posture `selfShot`: knees soft, shoulders in, the left hand a shaking fist before his belly; the right hand goes down to the holster on his right hip and his eyes follow it |
+| 0.3 | the pistol appears in his hand at the holster (`drawSidearm(s, b, true)`: right hand, posture left alone), `weapon_draw` |
+| 0.3 to 0.85 | drawn, muzzle down, up to in front of his chest |
+| 0.45 | his line: one of his personality's three `selfEnd` rows, said with `force` after `comms.silence` (`docs/notes/chatter.md`, "A cornered man's last words"). It replaced the generic `dying` line |
+| 0.85 to 1.5 | held there, muzzle down, head bowed over it (0.8 rad), shaking |
+| 1.5 to 2.05 | up to his right temple; the muzzle turns into his head (yaw to 1.5 rad), the head turns (0.38) and tilts (0.22) away |
+| 2.05 to 2.75 | pressed there, shaking hard |
+| 2.75 to 3.35 | he falters (the muzzle 5 cm off, his face coming back round), then jams it in again, head turned away 0.5 rad |
+| 3.7 | the shot (`shootSelf`) |
+
+The gun only turns about its up axis and tips its nose: it never rolls about the barrel. The pistol stays in the right hand: with no
+right hand he cannot take this reaction. The muzzle is placed off his head bone (last frame's), so it stays on his temple as the head
+moves. A shaking hand moves the gun up to 5 mm at 13 to 21 Hz and tips it 0.025 rad.
+
+**The shot** (`shootSelf`): `enemy_pistol` at his head, a muzzle flash and a glint at his right temple, then a 30-damage bullet
+(under `HEAD_BURST_DAMAGE` 40, so a hole and not a burst head) in at the right temple going left, force 140. The gore's `wound`
+puts the hole and the blood on him first (as any killing round does), then `killOutright` gives a head shot's death: the ragdoll
+with a head shot's twitch, thrown to his left. It used to be a burst head from a left-hand temple, with `health + 60` damage.
+
+**Co-op.** The posture `selfShot` is appended to `net/world/snapshot.ts POSTURES` (a guest reads the index), so a guest's copy plays
+the same timeline from when the snapshot arrives; with no pistol on a guest's copy (sidearms are not sent), the empty right hand goes
+to his head. The line goes as a row, the death as the host's kill. Not checked in a browser.
+
+Proof: `tools/scripts/self-end.mjs` forces it in Endless Humans in front of the player (stills at its beats; `SELF_SHEET=1` as a
+`tools/sheet.mjs` trigger; `SELF_ZOOM`, `SELF_CLEAN`, `SELF_DIST`). `tools/scripts/flee-live.mjs` `self` case waits for the new stages.
+
 The prompt over him is `Tap [E] to question · Hold [E] to capture`, then `Tap [E] to release · Hold [E] to capture` once he is
 questioned, with the player's own bind. A co-op guest's E only captures: `Hold [E] to capture`, a 0.6 s hold (`net/world.ts`).
 

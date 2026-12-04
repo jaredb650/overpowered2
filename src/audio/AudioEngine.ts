@@ -436,6 +436,8 @@ export class AudioEngine implements AudioSystem {
   startLoop(id: string, options: LoopOptions = NO_OPTIONS): LoopHandle {
     const sound = this.find(id);
     if (!sound) return DEAD_HANDLE;
+    // A sample loop that has not landed yet (the rotary guns' spin) is heard as its synth until it has.
+    if (!sound.buffers && sound.def.fallback) return this.startLoop(sound.def.fallback, options);
     const voice = this.startVoice(sound, options, NO_LAYER, 0);
     if (!voice) return DEAD_HANDLE;
     voice.useDoppler = options.doppler === true && voice.spatial;
@@ -837,6 +839,10 @@ export class AudioEngine implements AudioSystem {
   }
 
   get context(): AudioContext | null { return this.ac; }
+
+  clock(): number {
+    return this.ac?.currentTime ?? -1;
+  }
   /** Clean post-filter mixer input (uiIn -> master -> limiter -> clipper) for Commander and chatter voices. */
   get voiceBus(): AudioNode | null { return this.mixer?.uiIn ?? null; }
   /** True while a priority voice (Commander/Council/mission dialogue) is actively speaking so chatter voices duck underneath. */

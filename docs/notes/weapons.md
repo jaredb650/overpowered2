@@ -2,6 +2,18 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
+
+Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so all three stack with each other and with `trommel12` (`src/core/gameplay.ts`, `src/weapons/data.ts`, `src/weapons/mods.ts`, `src/weapons/Weapons.ts`, `src/weapons/handling.ts`, `src/contracts/shop/data.ts`, `src/ui/screens/catalogue.ts`, `src/weapons/watch.ts`). `WEAPONS.buzzsaw.spread` (`0.012`) is untouched by all three.
+
+| Mod | Id / Slot | What it does | Shop (Crucible / Endless Humans `lockWave`) |
+|---|---|---|---|
+| **Ammo backpack** | `trommelPack` / `mag` | Generalises `kilnTank` into `WeaponDef.packFed`: folds the 120-round magazine into one reserve pool (240 → 360 starting reserve, 360 → 480 max reserve), feeds straight to 0 with no reloading (`HudState.packFed`). Adds `carrySpeed: 0.92` (**8% slower movement** only while the Trommel is in hand, stacked on spin `0.8 × 0.92`, firing `0.5 × 0.92`, and ADS `0.45 × 0.92` caps in `Handling.cap` / `Weapons.applyHandling`). | 2,200 cr · wave 12 / wave 6 |
+| **Overdrive motor** | `trommelMotor` / `motor` | Raises fire rate from **25 to 32 rounds/s** (`interval: 1 / 32 = 0.03125 s`) and cuts spin-up from **0.7 s to 0.45 s** via per-gun `WeaponDef.spin` (leaves global `TUNING.buzzsaw` untouched). Plays `minigun_spinup`, `minigun_spin_loop`, and `minigun_spindown` at `spin.pitch: 1.22` (on local and remote `Watcher` screens) with `spinupOffset(0.45, 0.7, 1.22)` (~0.183 s into the spin-up recording, `src/audio/minigun.ts`) so the spin-up finishes on beat while rounds keep their own `loopPitch`. | 1,800 cr · wave 11 / wave 6 |
+| **Spiderweb sight** | `trommelSight` / `sight` | Gives the Trommel iron-sight ADS (`ads: { zoom: 0.3, time: 0.28 }`). Right click raises the anti-aircraft ring sight **and** spins the barrels (`wants = held || input.isDown('aim') || (!!s.def.ads && this.aimHeld)` in `Weapons.updateSpin`, working in both hold and toggle ADS). No ADS sway; Shift focus zoom (`src/weapons/adsZoom.ts`) unchanged. | 900 cr · wave 9 / wave 5 |
+
+- **Tests & proofs:** `src/weapons/trommelMods.test.ts` (10 tests covering pack pool/no-reload/8% in-hand-only slowdown, 32 rps & 0.45 s spin-up + overdrive spin audio, spiderweb ADS hold/toggle/focus/spread, 4-mod stacking, shop `lockWave`, `MOD_ORDER`, `REMOTE_MODS`, viewmodel & studio parity) and `tools/scripts/coop-fx-matrix.mjs` (`trommel-motor`, `trommel-pack`).
+
 ## The Bellows: a shockwave and a draw (2026-12-02)
 
 The microwave gun (the Autoclave) is gone: the owner's word was that it "sucks", and that key 7's second gun should be a physics
@@ -641,7 +653,8 @@ Pixels from the gun at 1280x720, median / max, from `RL_GROUP=view`. Old is the 
 **Key 8.** The owner's words: no buzzsaw thing, thicker barrels, bigger bullets and not a super fast assault rifle, very small explosions, a lot of shake, and it slows you; and beside it a heavy machine gun that is slower, hits far harder a round, gibs more and is the one that goes through walls.
 
 - *The Trommel* is the BUZZSAW reworked: a 7.62 mm rotary cannon. The saw was three things and all three are gone: the name, the sound (a 300 Hz sawtooth under a 50 Hz barrage, now a low drive and 25 blows a second; `docs/notes/audio.md`), and the look (thin barrels behind a red toothed disc, and a reticle that spun; `docs/notes/viewmodels.md`). 25 rounds a second for 50, 32 damage for 13, so 800 a second for 650. `force` 34 is over the 30 a body can die on its feet under and over the 15 that floors a body hit in the head, so what it kills is knocked down and a head hit that does not kill puts a man on the floor, where the Buzzsaw's 6 did neither: both come from the number in the row, through `src/enemies` as it stands. By the tables an arm is gone in one round on a Trooper in the swarm (83 against a pool of 35; `severMult` 2.6), and in two on the Outpost's men, whose limbs wear at 0.3. Big brass (`casing: 'cannon'`), a `heavy` tracer on every round, and the `rotary` flash. Belt of 120, 240 carried, 360 at most.
-- *Its spin.* `TUNING.buzzsaw`: 0.7 s to full, firing from 0.8 of that (0.56 s), the rate climbing from 0.45 of full over the rest, 1.1 s to run down. Right click spins it with no round leaving, as before. `Weapons` turns the spin loop's pitch and level with the barrels and the fire loop's pitch with the rate, plays the run-down from part way in for a gun let go part way up, and plays `minigun_fire`, the last round's report, when the barrage stops.
+- *Its spin.* `TUNING.buzzsaw`: 0.7 s to full, firing from 0.8 of that (0.56 s), the rate climbing from 0.45 of full over the rest, 1.1 s to run down. Right click spins it with no round leaving, as before. `Weapons` turns the spin loop's pitch and level with the barrels and plays the run-down from part way in for a gun let go part way up (`audio/minigun.ts` `spindownOffset`).
+- *Its sound* (2026-12-04, the owner's minigun recordings; `docs/notes/audio.md`, "The Trommel"). The spin is his spin-up, loop and run-down, shared by every rotary gun. The rounds are his alone: one dry shot (`trommel_shot`, cut to 130 ms) for every round fired, each placed on the audio clock where it was due in its frame, so the rhythm holds at any rate and frame rate (`weapons/trommelSound.ts`), with ± 3% pitch and ± 1.5 dB a round; the wet shot (`trommel_shot_last`) is the last round of a burst. No fire loop. Other players hear the same from the gun, spread back out to the rate the rounds arrive at. `?slot8=old` keeps the Buzzsaw's synth barrage.
 - *Its shake.* 0.03 a round in the first game's units, which at 25 a second holds the camera at 0.41 trauma: about 0.9 degrees of pitch and 1.1 of roll, re-rolled every 50 ms. The SMG's is 0.004. A kick of 0.0042 rad a round that settles at about a quarter of a degree of climb, a little FOV punch on each, and the viewmodel's own hammering on top (`viewmodels.md`). Shake is on the view only: rounds leave along the look.
 - *Raufoss rounds.* The Piledriver's hold R (`altAmmo: { label, hold: 0.3 }`, owner 2026-11-16: R held 0.3 s loads them and back, with the Stakegun's click and callout, and a tap still reloads, as on the Gimlet; right click is ADS again; `PILEDRIVER · RAUFOSS`). A round effect in `raufoss.ts`, `Raufoss.fire(origin, dir, shot, tuning)`, so another gun can fire it: the Crucible will sell it for the Sabot. The round goes through nothing: it strikes the first body or wall and stops, the body taking 1.25 times the round (112). There it bursts as the Trommel's round does (`burst.ts`, 1.3 m, fragments of 22 to anyone else near, its own sound `raufoss_detonation`), then throws four pellets of 0.4 of the round (36) in a 0.09 rad cone, out to 30 m: out of the far face of the wall it struck, if that is 1.2 m or less (`wallExit`; the ground and a bunker stop them), or out of the man's back and on, the ray passing over him. So it shreds a man behind cover it never saw and the man behind the one it hit. *On armour* (2026-11-15, plan section 12): when the round is taken by a man's plate, helmet or shield (the ray's `StruckList.armoured`: the strike came back blocked or with an `armour` outcome), and he lives, it bursts just behind it, inside him: the four pellets are struck into his body where the round hit (`Raufoss.inside`, `combat.strike` with `pierces`, so the plate does not stop them and goes with them), a point-blank blast of 144 from the Piledriver and 960 from the Sabot, and nothing comes out of his back. Before, the pellets left from his front and passed over him, so a plated man took only the direct hit and the burst went off on the far side of him. Killed by the round itself, he is passed over as before. `altammo.test.ts`.
 - *The Piledriver* is the row under it: `mode: 'auto'`, no spin. 90 damage every 0.12 s, pushing with 48 N·s. At `severMult` 5 a round is 450 on a corpse, over the 420 a dead waist lasts, so one round cuts a dead body in two and the next bursts a half; measured at 38, 48 and 85 N·s, what a round throws is the pieces it cut, as far at 38 as at 85, so 48 was chosen for the living: a Brute staggers on its second round, not on every one. It is a heavy round to everything that asks (60 or more): it carries on through a plate it breaks and knocks a body cold with a head hit it lives through. `kick` 0.016 and a real `climb`, a quarter of the Thresher's. 50 on the belt, 3 s to change it.
@@ -659,8 +672,8 @@ three mods on one gun. The viewmodel side is the gun's `ViewDef.mods` (`docs/not
 six, and the Piledriver's round at the Trommel's rate. The patch copies the Piledriver row's `damage` (90), `severMult`,
 `force`, `headshotMult`, `penetration` (2.4 m), `bodyCost`, `gib`, `killStop` and `impactScale`, and takes the cannon round's
 `burst` away; spin-up, rate (25 a second), cone, slow and magazine stay the Trommel's. Its barrage, drive and last report are
-heard at 0.8 of their pitch (`WeaponDef.loopPitch`, read by `Weapons.updateSpin` and `ceaseFire`), a stand-in for a heavier
-loop. The Crucible's 3,000 after wave 12. *The Sabot's muzzle brake* (`sabotBrake`): a T brake on the barrel, so the next dart
+heard at 0.8 of their pitch (`WeaponDef.loopPitch`, read by `Weapons.updateSpin` and `ceaseFire`; since 2026-12-04 every dry
+round and the wet last one, `weapons/trommelSound.ts`), a stand-in for a heavier loop. The Crucible's 3,000 after wave 12. *The Sabot's muzzle brake* (`sabotBrake`): a T brake on the barrel, so the next dart
 comes a quarter sooner, `interval` 0.45 to 0.36 s; nothing else about the dart changes, and it stacks with the Raufoss rounds
 (neither has a slot). The game has no recoil to tame, so the brake is paid in rate (owner). 900 after wave 4. Lab rows from
 `MOD_ORDER`; `src/weapons/heavymods.test.ts` holds both.
@@ -1301,7 +1314,7 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
 - **Mods** (`MATTOCK_*` in `mods.ts`): Slugs, Rubber bullets (blunt: `load: 'rubber'`), Flash shell
   (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
-  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`) or **duckbill choke** (below), greased pump (0.7 s), walnut stock (new `stock`
+  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), **duckbill choke** or **Pound of Flesh choke** (below), greased pump (0.7 s), walnut stock (new `stock`
   slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for
   the two blunt loads: no blood or wall blood (`Combat.strike`, `remoteHit`), no wound, bore or bleed (`Gore.wound`, corpse hits,
   `wounds.read`, `wearScaleOf`), the head kept on a kill (`damage.ts`), a dull `hit_punch` and a dust puff instead.
@@ -1319,6 +1332,82 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   the packed 28 at 6 m 11.2 and at 10 m 13.2 (round 8.0, 9.1); one Trooper at 3 m still killed 5/5 and thrown 12.5 m. Other
   shapes tried on the line (8 m / 10 m): 1.6 x 0.5 4.4 / 5.0, 1.7 x 0.45 4.8 / 5.3, 2.0 x 0.4 5.1 / 6.1. What it gives up: the
   brake's halved kick, and height (a leaper in the air or a man on a ledge is in a band 0.1 rad tall).
+- **Flechettes to the extreme** (2026-12-04, owner): `mattockFlechette` is the shared rule now, **140 darts of 8.5** (1,190 a
+  blast) where it was pinned at 44 of 27. The pull's planner (`mattockFire.ts` `MAX`) plans 448 (140 under a pellet perk's
+  triple), so no dart escapes the cap on one body; a teammate's screen takes up to `MAX_RAYS` 512 rounds a shot
+  (`net/world/remoteFire.ts`, was 256: 140 darts doubled by Bloodthirst would have shown nothing). Cost on the packed 28-husk
+  crowd (`tools/scripts/mattock-crowd.mjs`, run alone, median of 6): the trigger pull 37 to 41 ms at 6 m and 27 to 28 at 10 m
+  where buckshot is 22 to 23 and 18 to 22; the slowest frame 58 to 62 ms and 46 to 50 against 45 and 38 to 40. 100 darts saves
+  only about 3 ms: the cost goes with the bodies hit and killed (skin hit test, the enemy ray, wounds, ragdolls), not the
+  dart count. A cap on instant blood collars a body a frame was tried and dropped (darts spread over many bodies, so it
+  rarely fired). Kills on the packed crowd: 7.2 to 7.7 at 6 m, 8.2 to 9 at 10 m, as buckshot. Co-op matrix `mattock-flechette`:
+  420 of 420 darts within 0.8 m of the shooter's on both watchers.
+- **Slug gameplay** (2026-12-04, owner: "a giant cannonball"; its world impact is a separate recipe on branch `slug-impact`):
+  `mattock.ts` `SLUG`. **Skewer:** through 4 men at full wound and into the 5th, keeping 0.88 of its damage past each
+  (520, 458, 403, 354, 312; `WeaponDef.pierce` / `pierceKeep`, new, into `ShotSpec` and `Combat.playerRay`). **Never
+  through cover** (`penetration` 0.5 to 0; `penetration.test.ts` has a 10 cm wall stop it). **Wound:** its own bite in
+  `gore/wounds.ts` (`BITES.mattock`: 4 cm crater in, 10 cm out; it had the small default with no exit), a 17 cm hole you can
+  see through on every skewered body (`gore/openings.ts` `BORE.slug` 0.085, the biggest bore, under the 0.09 the trunk rules'
+  widest cavity already opens), and the biggest swell
+  (`gore/cavitation.ts` `CAVITY.mattock` 1.5 to 2, 2.6 with the shotguns' boost against the Awl's 1.6), all read off each hit
+  so every screen draws them. **Wave** (`mattockFire.ts` `slugWave`, along the path from the muzzle to where it stopped): the
+  living within 1.6 m of its line knocked flat away from it (a stagger where the knockdown does not take), within 2.2 m
+  staggered (0.7 s daze), no damage; a man in its line
+  within 2.5 m past where it stopped is bowled over down it. Bosses are left out. Run alone or on the host only (a guest's
+  knockdown does nothing): the host's watcher waves a guest's slug (`watch.ts`, `WATCHED.slugWaves`), and the knockdowns
+  reach every screen as the host's. **Throw:** a slug kill throws the body whole (`Gore.fling`, `slugThrow`: 19 m/s up
+  close, falling with the distance fling to half at range), in the death path so every screen plays it; force 40 to 75 a
+  hit. **Push back:** 1.4 m/s against the aim, level, on the ground and in no move only (`MattockFire.push`). Measured
+  (`tools/scripts/mattock-slug.mjs`, one run each): a file of six Troopers 0.9 m apart at 10 m and at 20 m, five killed, the
+  sixth knocked flat, both men 0.8 m beside the file knocked flat, the man 1.2 m past the file bowled over; the shooter moved
+  2.3 cm (1.1 at 20 m) in the second after; a man behind a wall untouched. Throw (`mattock-solo-throw.mjs`, `SOLO_MODS`, 5
+  each): at 3 m 12.6 m (buckshot 10.1 mean, 12.8 a throw that lands), at 8 m 7.7 (buckshot 5.9), at 15 m about 1 (0.9). The
+  packed 28-husk crowd (`mattock-crowd.mjs`, which now counts the living knocked flat): 2 killed and 4 knocked flat a slug at
+  6 and 10 m (the rows stand staggered, so its line meets two); the trigger pull 4 to 6 ms, the slowest frame 22.5 to 27 ms
+  (buckshot 45). Co-op matrix `mattock-slug` passes. Tuning: throw 10 m/s (5.7 m at 3 m), then 16, then 19. Every skewered body takes its own swell pulse (the probe counts
+  `Character.cavitate`: one each on all five). Throw, second look: the range's middle lane stops a thrown body at 12.8 to
+  12.9 m from 3 m out, buckshot's and the slug's alike, whatever the speed (the slug's peak went 16.8 to 19.9 m/s and its
+  distance 12.6 to 12.8; more lift changed nothing), so that buckshot figure was the obstacle's too. In the open lane (x 37)
+  a slug kill lands 15.0 m out every time; buckshot's bodies there go off a ledge (36 to 67 m at 37 to 60 m/s), so it has no
+  clean figure. The throw's speed is the clear difference: 20 m/s against buckshot's 15.
+- **Slug world impact** (2026-12-04): where a wall or the floor stops the slug, its own small artillery-style burst
+  (`fx/recipes/slugImpact.ts`, built on branch `slug-impact`, `docs/notes/fx.md`) with the surface's sound, in place of the
+  ordinary impact: `WeaponDef.impactFx: 'slug'` on the `mattockSlug` patch, copied into `ShotSpec.impactFx` (`shot.ts`),
+  read in `Combat.playerRay` where the round stops on a wall. The exit on a wall's far side keeps the ordinary impact (the slug
+  goes through none). Watchers re-run the same spec, so every screen draws it.
+- **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
+  kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
+  `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm
+  streak), `mattockRubber` (short dull grey), `mattockFlash` (short white); dragon's breath keeps the shared `dragon`, which
+  reads. Each also lays a faint path from the muzzle to the hit that narrows away over 0.18 to 0.3 s (`MATTOCK_TRAILS`, the
+  line layer's `beam`). The pellets land the frame they are fired, under a flash that fills the screen's middle for 60 to
+  80 ms, so a racing streak alone (or the shared `flechette`) was gone before the flash cleared, even slowed to 230 m/s; the
+  path is what reads, a fan of lines to every hit. The line ring went 512 to 1,024 (`fx/core.ts`: 140 darts draw 280 lines),
+  allocated once. Cost on the packed crowd, run alone: buckshot slowest frame 44.6 / 39.2 ms at 6 / 10 m (before 44.7 /
+  39.3), darts 61.6 / 48 (60.7 / 49.4), slug 24.3 / 23.3 (23.2 / 21.6). Other screens draw them from the shooter's modded row;
+  the co-op matrix's Mattock cases pass (488 checks).
+- **Pound of Flesh choke** (`mattockPound`, 2026-12-04, owner: the duckbill's opposite, "a pound of flesh"): a muzzle device
+  (excludes the brake and the duckbill), stacking with a barrel and a load. `MATTOCK_POUND`: the cone x0.12 (0.0168 rad; 0.012
+  behind the long barrel, its `adjust` runs after the barrels' in `MOD_ORDER`), the falloff's start and end x1.5 and its floor
+  at least 0.55 (plain 21 to 51 m, long 33 to 67.5 m), and `pullCap: Infinity`: no cap on a man. **Boss rule** (`mattock.ts`
+  `pullCapOf`, `BOSS_PULL_CAP`): a boss takes at most 900 of one pull, what an instakill does to a boss (`bossHit`, the
+  autocannon's `bossDamage`); without the choke every body keeps the 520 `PULL_CAP`. Crosshair: the true-cone brackets now read
+  the fitted gun's cone (`Weapons.spreadAngle`; they read the bare row before, so the barrels never moved them either) and close
+  right in. Flash `mattockPound`: a tight star, one long narrow jet and a white-hot core down the shot (`MATTOCK_POUND_FLASH`).
+  Shop 900 credits, catalogue wave 10 (Endless Humans 5). Measured (`tools/scripts/mattock-beam.mjs`, one body on the range's
+  open lane at x 37, AI off, damage summed at `applyDamage` on a 100,000-health copy, kills on the real one, 5 pulls):
+
+  | one Trooper (70) | 10 m | 20 m | 30 m |
+  |---|---|---|---|
+  | round cone | 170 a pull, 5/5 killed | 62, 0/5 | 43, 1/5 |
+  | Pound of Flesh | 1,340, 5/5 | 782, 5/5 | 560, 5/5 |
+  | long + Pound + flechettes | 1,190, 5/5 | 1,119, 5/5 | 275, 5/5 |
+
+  Juggernaut (2,600 at wave 1), 3 pulls each: round 666 / 376 / 114 a pull (4, 7, 23 pulls to kill); the choke 900 / 900 / 785
+  (3, 3, 4); the owner's build 900 at all three (3). The trade-off, packed crowd of 28: the choke 2.2 kills at 6 m and 3.8 at
+  10 m, the owner's build 2 and 2 (buckshot 7.5 and 8). Co-op matrix `mattock-pound` and `mattock-pound-build`: every pellet
+  and dart within 0.8 m of the shooter's on both watchers. Not explained yet: at 30 m 89 of the build's 140 darts land on
+  the Trooper but deliver 275 (8.5 each leaving the gun); at 20 m they deliver 1,119.
 - **Daze** (`enemies.afflict(e, 'daze', s)`, new): a soldier's own concussion (`injuries.concussedUntil`, no orders), the daze sway
   and a stagger of up to 1.6 s; bosses and machines ignore it; a co-op guest's goes to the host as a `daze` status claim (5 s cap).
 - **Sounds:** the owner's `mattock_shot`, `mattock_rack_back`, `mattock_rack_forward`, `mattock_shell_in`, each cued so its
@@ -1332,7 +1421,9 @@ Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.
 `tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots),
 `tools/scripts/mattock-crowd.mjs` (kills and cost of one blast into a packed crowd, any gun), `mattock-crowd-profile.mjs` (its CPU
 profile under `fireRay`), `mattock-crowd-trigger.mjs` (sheet trigger: the crowd from the eyes or from above),
-`mattock-solo-throw.mjs` (one man's throw, metres and peak speed).
+`mattock-solo-throw.mjs` (one man's throw, metres and peak speed), `mattock-beam.mjs` (one Trooper or the Juggernaut at 10, 20
+and 30 m: damage a pull and kills, per build). `mattock-crowd.mjs` takes `CROWD_MODPATCH` (a mod's row patched in the page);
+`mattock-crowd-trigger.mjs` takes `WALL_X`, `WALL_KIND` and `WALL_CAM=side` (one man down the open lane at x 37).
 
 ## The Tacker: full-auto machine pistol (2026-12-03)
 

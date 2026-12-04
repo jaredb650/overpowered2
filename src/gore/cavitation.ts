@@ -150,7 +150,9 @@ export const CAVITY: Readonly<Record<string, number>> = {
   piledriver: 1.8,
   metalstorm: 0.6,
   // Shotgun slugs (`type: 'bullet'` only on a slug load: pellets are `PELLET_CAVITY`): one heavy, slow, wide round.
-  mattock: 1.5,
+  // The Mattock's slug: the biggest swell in the game (owner, 2026-12-04: one giant cavity through a line of men), 2.6 with
+  // the shotguns' boost against the Awl's 1.6.
+  mattock: 2,
   billhook: 1.2,
   // Pistol and SMG rounds: barely there.
   ultramag: 0.4,

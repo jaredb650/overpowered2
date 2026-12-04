@@ -8,7 +8,8 @@
  *   fake        hands up, and when a player comes close to take him he fumbles at his vest (a rustle, a red glint) before the pin
  *   cower       crouched, arms over his head, shaking and begging. Not a prisoner: he can be shot, and he runs again once nobody is looking
  *   taunt       wounded, he stands his ground and tells the player to get it over with
- *   self        very rare: nerve gone and a player known for shooting prisoners. The pistol goes to his head
+ *   self        rare, about once a run: the pistol goes to his head (`selfFrame`). Likelier for a player known for shooting
+ *               prisoners, likelier with every chance that passed, and much less likely once one man has done it
  *
  * A man who has been running too long stops: he gives up or he fights, so a wave always ends.
  */
@@ -18,6 +19,7 @@ import type { DamageInfo } from '../../core/contracts';
 import type { Enemy } from '../Enemy';
 import type { Outpost } from './index';
 import type { Rank } from './rank';
+import { SELF_DRAW_AT, SELF_LINE_AT, SELF_SHOT_AT } from '../../characters/animation/selfShot';
 import { pose, type Soldier } from './soldier';
 import { dropGrenade, soldierAttacks } from './weapons';
 
@@ -51,18 +53,24 @@ export const FUMBLE_SECONDS = 0.9;
 const PIN_SECONDS = 1;
 /** Seconds across the whole fight between fake-surrender grenade plots. */
 export const FAKE_COOLDOWN = 45;
-/** Self: the pistol comes up, and stays at his head this long. */
-const DRAW_SECONDS = 0.7;
-const TEMPLE_SECONDS = 1.3;
-/** Self needs a man this far gone, and a player who has shot this many prisoners this run. */
-export const SELF_MORALE = 4;
-export const SELF_EXECUTIONS = 2;
+/**
+ * Self (owner, 2026-12-04: "rare, but you should see it about once in a run"). Not a weight of its own but a share of the roll:
+ * SELF_SHARE of it for a cornered man with a pistol in a hand that can hold it, seen by a player (never a man who simply ran out
+ * of time, far off). Each prisoner shot this run adds SELF_PER_EXECUTION of that share (to SELF_EXECUTIONS_MAX of them). Until
+ * one man has done it this run, each such man who did not adds SELF_PER_MISS; after, each man who did multiplies it by
+ * SELF_AFTER instead. Never over SELF_CAP. The arithmetic and the bot's counts are in docs/notes/outpost.md, "Cornered".
+ */
+export const SELF_SHARE = 0.12;
+export const SELF_PER_EXECUTION = 0.5;
+export const SELF_EXECUTIONS_MAX = 4;
+export const SELF_PER_MISS = 0.4;
+export const SELF_AFTER = 0.25;
+export const SELF_CAP = 0.6;
 
 /** Rank's share of each reaction. Veterans fight, conscripts cower. */
 const FIGHT: Record<Rank, number> = { conscript: 0.25, regular: 0.4, veteran: 0.65, elite: 0.9 };
 const COWER: Record<Rank, number> = { conscript: 0.6, regular: 0.45, veteran: 0.25, elite: 0.1 };
 const FAKE = 0.012;
-const SELF = 0.07;
 
 export interface CornerFacts {
   morale: number;
@@ -84,6 +92,18 @@ export interface CornerFacts {
   freed: number;
   /** He has run out of time: only giving up or fighting will do. */
   timeout: boolean;
+  /** This run: men who could have shot themselves and did not since the last who did, and men who did (Outpost `selfMissed`, `selves`). */
+  selfMissed: number;
+  selves: number;
+}
+
+/** The share of the roll that is `self` for these facts, 0 when it is not on the table. */
+export function selfShare(f: CornerFacts): number {
+  if (f.timeout || !f.pistol) return 0;
+  const told = 1 + Math.min(f.executed, SELF_EXECUTIONS_MAX) * SELF_PER_EXECUTION;
+  // Until one man has done it, each chance that passed makes the next likelier; after, each one done makes it rarer.
+  const climb = f.selves === 0 ? 1 + f.selfMissed * SELF_PER_MISS : SELF_AFTER ** f.selves;
+  return Math.min(SELF_CAP, SELF_SHARE * told * climb);
 }
 
 /** Relative odds of each reaction. Zero is not on the table. */
@@ -97,10 +117,17 @@ export function cornerWeights(f: CornerFacts): Record<Reaction, number> {
     fake: f.grenade && f.canSurrender && !f.timeout ? FAKE * dread : 0,
     cower: f.timeout ? 0 : COWER[f.rank] * (f.morale < 6 ? 1.3 : 1),
     taunt: !f.timeout && f.wounded >= 0.5 ? 0.6 * f.wounded : 0,
-    self: !f.timeout && f.pistol && f.morale <= SELF_MORALE && f.executed >= SELF_EXECUTIONS ? SELF : 0,
+    self: 0,
   };
   // Out of time with nothing to fight with and nowhere to kneel: he fights with whatever he finds (`fight` reclaims his gun).
   if (f.timeout && w.surrender === 0 && w.fight === 0) w.fight = 1;
+  // Self is a share of the whole roll, whatever the rest add up to: so many in a hundred cornered men, of any rank.
+  const share = selfShare(f);
+  if (share > 0) {
+    let rest = 0;
+    for (const r of REACTIONS) rest += w[r];
+    w.self = rest > 0 ? (rest * share) / (1 - share) : 1;
+  }
   return w;
 }
 
@@ -175,7 +202,8 @@ export function cornerFacts(o: Outpost, s: Soldier, timeout: boolean): CornerFac
   const e = s.e;
   const b = s.injuries;
   const gunNear = !!s.droppedAt && s.droppedAt.distanceTo(e.position) < 15;
-  const pistol = s.def.sidearm && !s.spentSidearm && !b.armL && !b.handL;
+  // The pistol goes to his head in his right hand (selfShot.ts).
+  const pistol = s.def.sidearm && !s.spentSidearm && !b.armR && !b.handR;
   return {
     morale: s.morale,
     rank: s.rank,
@@ -189,12 +217,20 @@ export function cornerFacts(o: Outpost, s: Soldier, timeout: boolean): CornerFac
     executed: o.captives.executed,
     freed: o.captives.freed,
     timeout,
+    selfMissed: o.selfMissed ?? 0,
+    selves: o.selves ?? 0,
   };
 }
 
 /** Caught. He picks one thing and does it. */
 export function corner(o: Outpost, s: Soldier, timeout: boolean, roll = Math.random()): Reaction {
-  const r = pickReaction(cornerWeights(cornerFacts(o, s, timeout)), roll);
+  const w = cornerWeights(cornerFacts(o, s, timeout));
+  const r = pickReaction(w, roll);
+  // The run's count: a chance that passed makes the next likelier; one taken makes the rest of the run's far less likely.
+  if (r === 'self') {
+    o.selves = (o.selves ?? 0) + 1;
+    o.selfMissed = 0;
+  } else if (w.self > 0) o.selfMissed = (o.selfMissed ?? 0) + 1;
   const e = s.e;
   const now = o.w.now;
   s.cornerAt = now;
@@ -284,7 +320,9 @@ export function plotting(o: Outpost, s: Soldier, now: number): void {
 }
 
 const _head = new THREE.Vector3();
-const _right = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _muzzle = new THREE.Vector3();
+const _back = new THREE.Vector3();
 const SHOT: DamageInfo = { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '', region: 'head' };
 
 /** Each frame of the cornered stand-offs that are not a surrender. False once he is running again. */
@@ -302,34 +340,65 @@ export function standOff(o: Outpost, s: Soldier, now: number): boolean {
     else if (seen) o.comms.say('taunt', s, null, { flags: { bravado: true }, personal: true });
     return true;
   }
-  if (s.corner !== 'self') return false;
-  const b = s.injuries;
+  // The end itself runs every frame (`selfFrame`), on the animator's clock: a think can come a third of a second late.
+  return s.corner === 'self';
+}
+
+/**
+ * Each frame of a cornered man's end. His posture's timeline (characters/animation/selfShot.ts) moves his hand, the pistol and his
+ * head; this puts the pistol in his hand as the hand reaches the holster, has him speak as it comes clear (one of his own
+ * personality's `selfEnd` lines, said at once and cutting whatever he was saying, so nothing cuts it), and fires at the end.
+ */
+export function selfFrame(o: Outpost, s: Soldier, now: number): void {
+  if (s.corner !== 'self' || !s.e.alive) return;
+  const e = s.e;
   const since = now - s.cornerAt;
   if (s.selfStage === 0) {
     s.selfStage = 1;
-    o.wounds.drawSidearm(s, b, true);
-    o.w.ctx.audio.play('weapon_draw', { position: e.center, volume: 0.8 });
-    o.comms.say('dying', s);
-  } else if (s.selfStage === 1 && since >= DRAW_SECONDS) {
+    pose(e, 'selfShot');
+  } else if (s.selfStage === 1 && since >= SELF_DRAW_AT) {
     s.selfStage = 2;
-    pose(e, 'temple');
-  } else if (s.selfStage === 2 && since >= DRAW_SECONDS + TEMPLE_SECONDS) {
+    o.wounds.drawSidearm(s, s.injuries, true);
+    o.w.ctx.audio.play('weapon_draw', { position: e.center, volume: 0.9 });
+  } else if (s.selfStage === 2 && since >= SELF_LINE_AT) {
     s.selfStage = 3;
+    o.comms.silence(e);
+    o.comms.say('selfEnd', s, null, { force: true });
+  } else if (s.selfStage === 3 && since >= SELF_SHOT_AT) {
+    s.selfStage = 4;
     shootSelf(o, e);
   }
-  return true;
 }
 
-/** Through the temple, left to right, with his own round: the gore and the death are the damage model's, as for any headshot. */
+/** A pistol round's worth: under `HEAD_BURST_DAMAGE` (enemies/damage.ts), so the head keeps its shape and takes a hole. */
+const SELF_ROUND = 30;
+/** Thrown off his feet by it, away from the gun: the ragdoll takes him, he does not fold where he stands. */
+const SELF_FORCE = 140;
+
+/**
+ * Through the right temple, right to left, with his own round. A head wound where it went in (the gore's `wound`, as any round
+ * that kills leaves its mark), the flash and the shot, then the damage model's death for a headshot: a hole, not a burst head,
+ * and the ragdoll with a head shot's twitch, thrown to his left.
+ */
 function shootSelf(o: Outpost, e: Enemy): void {
-  (e.char.bones[B.head] ?? e.char.root).getWorldPosition(_head);
-  _right.set(-Math.cos(e.yaw), 0, Math.sin(e.yaw));
-  SHOT.amount = e.health + 60;
-  SHOT.point.copy(_head).addScaledVector(_right, -0.08);
-  SHOT.dir.copy(_right);
-  SHOT.force = 90;
+  const head = e.char.bones[B.head] ?? e.char.root;
+  head.getWorldPosition(_head);
+  // His left, in the world: the way the round goes.
+  _left.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
+  SHOT.amount = SELF_ROUND;
+  SHOT.point.copy(_head).addScaledVector(_left, -0.08);
+  SHOT.point.y += 0.06;
+  SHOT.dir.copy(_left);
+  SHOT.dir.y = 0.08;
+  SHOT.dir.normalize();
+  SHOT.force = SELF_FORCE;
+  SHOT.bone = B.head;
   SHOT.source = e.id;
-  o.w.ctx.audio.play('enemy_pistol', { position: _head, volume: 1.1 });
-  o.w.telegraphs.glint(_head, 0xffd27a, 0.35, 0.08);
+  const ctx = o.w.ctx;
+  ctx.audio.play('enemy_pistol', { position: _head, volume: 1.2 });
+  _muzzle.copy(SHOT.point).addScaledVector(_left, -0.04);
+  ctx.fx.muzzleFlash(_muzzle, _back.copy(_left), 'enemy');
+  o.w.telegraphs.glint(_muzzle, 0xffd27a, 0.35, 0.08);
+  ctx.gore.wound(e.char, SHOT, 1);
   o.killOutright(e, SHOT);
 }

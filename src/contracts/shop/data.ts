@@ -23,7 +23,7 @@ const query = typeof location === 'undefined' ? null : new URLSearchParams(locat
  * The endless survival games that sell their guns from a supply pod: the Crucible and Endless Humans. Outpost Defense
  * (`defense`) has its own shops, and the Campaign and Foreclosure are missions.
  */
-export const SHOP_CONTRACTS: readonly ContractId[] = ['crucible', 'outpost', 'rooftop', 'badlands', 'endless_war'];
+export const SHOP_CONTRACTS: readonly ContractId[] = ['crucible', 'outpost', 'rooftop', 'badlands', 'endless_war', 'proving_ground'];
 
 /**
  * This page sells its guns: one of `SHOP_CONTRACTS`' own games, not a mission, the range or a sandbox. `?shop=0` brings the
@@ -33,8 +33,20 @@ export const SHOP_ON: boolean =
   query !== null && ((SHOP_CONTRACTS.includes(ACTIVE.def.id) && MISSION_ID === null) || ACTIVE.def.training === true) && !ON_RANGE
   && !query.has('sandbox') && query.get('shop') !== '0';
 
-/** Retraining's shop and Endless War's FOB Procurement Pod: open whenever the pod is down, with every row released, because there are no wave downtimes. */
-export const SHOP_ANYTIME: boolean = ACTIVE.def.training === true || ACTIVE.def.id === 'endless_war';
+/** Retraining's shop, Endless War's FOB Procurement Pod, and The Sandbox: open anytime with every row released. */
+export const SHOP_ANYTIME: boolean =
+  ACTIVE.def.training === true || ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'proving_ground';
+
+/**
+ * The free shop: every price reads 0 and nothing is charged (the price data itself is never changed). Only The Sandbox, where the
+ * shop is terminal 1 at the hub and no supply pod drops (docs/notes/proving-ground.md). One switch, read by the price display
+ * (`priceOf`), the afford check (rules.ts) and the deduction (index.ts).
+ */
+export const shopFreeFor = (contract: ContractId): boolean => contract === 'proving_ground';
+export const SHOP_FREE: boolean = shopFreeFor(ACTIVE.def.id);
+
+/** What a ware costs on this page: its price, or 0 in the free shop. */
+export const priceOf = (w: Ware, free = SHOP_FREE): number => (free ? 0 : w.price);
 
 /**
  * Seconds of a break with the shop on, at least: the supply pod takes about 6 s to land and open (progression's DROP_POD), and then
@@ -343,6 +355,19 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   trommel12: {
     price: 3000, wave: 12,
     lore: 'The Trommel rebarrelled for heavy machine-gun rounds: three barrels, the Piledriver\'s round, the Trommel\'s appetite. Walls are now a formality.',
+  },
+  // Endless Humans: lockWave(9) = 5, lockWave(11) = 6, lockWave(12) = 6 — all unlocked after the Trommel (4) and before wave 10.
+  trommelPack: {
+    price: 2200, wave: 12,
+    lore: 'A belt from the Trommel to a rotary drum on your back, in place of the gun\'s drum. Draws straight from the whole reserve with no reloading, at a modest cost to your pace while the gun is in hand. The Council notes that your spine is a contractor-supplied asset.',
+  },
+  trommelMotor: {
+    price: 1800, wave: 11,
+    lore: 'An overwound drive motor for the Trommel. The barrels come up to speed in under half a second and run at thirty-two rounds a second instead of twenty-five. The warranty expires at the first trigger pull.',
+  },
+  trommelSight: {
+    price: 900, wave: 9,
+    lore: 'A wire-ring anti-aircraft sight over the Trommel\'s barrels, with a rear peep to line it up. Right click brings the web to your eye and spins the cluster up at once. Intended for fast-moving aircraft; the Council has no objection to closer work.',
   },
   raufoss: {
     price: 2400, wave: 10,
@@ -930,7 +955,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The Mattock's (docs/proposals/mattock.md). Every lock lands by wave 5 in Endless Humans (`lockWave`), after the gun's 4.
   mattockSlug: {
     price: 900, wave: 8,
-    lore: 'A solid steel slug for the Mattock, sold for opening doors. The Office notes that the arena has no doors, and that the slug has opened everything else instead, including the man behind it.',
+    lore: 'A 23 mm lead slug for the Mattock, a cannonball in all but paperwork. It passes through the man in front and the four queuing behind him, and stops at the first wall, which the Office has been assured will hold. Personnel are reminded to form single file only when instructed.',
   },
   mattockRubber: {
     price: 500, wave: 8,
@@ -967,6 +992,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   mattockDuckbill: {
     price: 800, wave: 10,
     lore: 'A duckbill choke: the Mattock\'s muzzle, flattened by hydraulic press into a slot. The shot leaves in a line instead of a circle and is distributed across the crowd the way the Council distributes blame: evenly, sideways, and never upward.',
+  },
+  mattockPound: {
+    price: 900, wave: 10,
+    lore: 'The Pound of Flesh: a long full choke. Every pellet in the shell is delivered to one recipient, in full, in a single payment. Designed by the Office\'s Collections division for debts that cannot be split between members of the household.',
   },
   mattockGrease: {
     price: 700, wave: 10,

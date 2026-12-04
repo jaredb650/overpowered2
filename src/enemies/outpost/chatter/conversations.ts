@@ -43,10 +43,20 @@ import { Arrivals } from './arrivals';
 export const SHOUT_RANGE = 20;
 /** Seconds between funny conversations across the map. */
 export const FUNNY_GAP = 25;
-/** Conversation lines a minute, across the map. */
-export const PER_MINUTE = 12;
+/**
+ * Conversation lines a minute, across the map. 12 until 2026-12-03: in a real Endless Humans fight the rescues and their
+ * one-line griefs used it up and "Where is he?" was refused for it 11 to 19 times in six and a half minutes
+ * (tools/scripts/chatter-talk.mjs).
+ */
+export const PER_MINUTE = 20;
+/** Chance a "Contact!" with a squadmate in earshot who cannot see him brings "Where?" and the answer. */
+export const SPOTTED = 0.7;
 /** How long a step waits for its speaker's turn before it is skipped (a busy fight keeps squads talking). */
 const STEP_WAIT = 4;
+/** Why a step's line was not said that waiting will not change: it is left out at once rather than hold its squad's turn. */
+const HOPELESS: ReadonlySet<string> = new Set(['noRow', 'condition', 'sameText', 'mute', 'dead', 'burnt', 'deaf']);
+/** Seconds ahead a conversation's next line holds its squad's turn (`holdFloor`). */
+const FLOOR_AHEAD = 3;
 /** Conversations at once, and steps in one. */
 const MAX_CONVOS = 6;
 const MAX_STEPS = 8;
@@ -119,6 +129,8 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   reloadAgain: { conds: ABLE, channels: ['shout'] },
   reloadAgainReply: { conds: HANDS, channels: ['shout'] },
   revengeAnswer: { conds: ABLE, channels: ['shout'] },
+  // The rescue's cover, when the wounded man cannot answer (2026-12-03).
+  covering: { conds: HANDS, channels: ['shout'] },
   resume: { conds: FINE, channels: ['shout'] },
   // Stage 3: noticing (chatter/notice.ts). The questions and remarks are only for a man who is Fine.
   notice: { conds: ABLE, channels: ['shout'] },
@@ -299,6 +311,11 @@ export class Convo {
   lastUid = -1;
   lastFrom = 0;
   lastUntil = 0;
+  /**
+   * The voice of the line the next step answers: the last line said in it, or the call that set it off. No step is said in that
+   * voice (one voice answering itself sounds like one man talking to himself).
+   */
+  prevVoice = -1;
 
   get a(): Soldier | null {
     return this.ra && this.ra.e.uid === this.ua ? this.ra : null;
@@ -360,6 +377,7 @@ export class Convo {
     this.lastBy = null;
     this.lastUid = -1;
     this.lastFrom = this.lastUntil = 0;
+    this.prevVoice = -1;
     this.dead = null;
     this.squad = null;
     this.count = this.at = 0;
@@ -545,25 +563,29 @@ export class Conversations {
     const now = this.w.now;
     const funny = FUNNY.has(id);
     // The gap between funny ones is for the light ones; a death by his own grenade is said whenever it happens.
-    if (funny && ((WEIGHT[id] <= 1 && now < this.nextFunnyAt) || !this.budget(now, 3))) return null;
-    if (!funny && !this.budget(now, 2)) return null;
+    if (funny && WEIGHT[id] <= 1 && now < this.nextFunnyAt) return this.refused(id, 'funnyGap');
+    if (!this.budget(now, funny ? 3 : 2)) return this.refused(id, 'budget');
     const squad = a.squad;
     let slot: Convo | null = null;
     for (const c of this.pool) {
       // Its last line said and over: free, whether or not a frame has stepped it since.
-      if (c.live && c.at >= c.count && now >= c.nextAt) c.clear();
+      if (c.live && c.at >= c.count && now >= c.nextAt) {
+        this.comms.trace?.(c.said > 0 ? 'finish' : 'drop', c.id, c.said > 0 ? '' : 'nothingSaid', c.serial);
+        c.clear();
+      }
       if (!c.live || c.squad !== squad) continue;
       // One per squad: a weightier one pushes a lighter one off, and a rescue's next stage takes over from the one before it
       // (one advancing conversation for the pair); anything else waits its turn by not happening.
       if (WEIGHT[id] > WEIGHT[c.id] || follows(id, a, b, c)) {
+        this.comms.trace?.('drop', c.id, `pushedOff:${id}`, c.serial);
         c.clear();
         slot = c;
         break;
       }
-      return null;
+      return this.refused(id, `squadBusy:${c.id}`);
     }
     slot ??= this.pool.find(c => !c.live) ?? null;
-    if (!slot) return null;
+    if (!slot) return this.refused(id, 'poolFull');
     slot.clear();
     slot.live = true;
     slot.serial = ++this.serial;
@@ -581,7 +603,21 @@ export class Conversations {
     if (this.opened.length > 200) this.opened.splice(0, 100);
     this.opened.push({ id, at: now, light: funny && WEIGHT[id] <= 1 });
     this.stats.opened++;
+    this.comms.trace?.('open', id, '', slot.serial);
     return slot;
+  }
+
+  /** Not opened, and why (a probe's readout). */
+  private refused(id: ConvoId, why: string): null {
+    this.comms.trace?.('refused', id, why, 0);
+    return null;
+  }
+
+  /** A conversation ends unsaid or part said, and why (a probe's readout). */
+  private dropped(c: Convo, why: string): void {
+    this.stats.dropped++;
+    this.comms.trace?.('drop', c.id, why, c.serial);
+    c.clear();
   }
 
   /** Room for `need` more conversation lines in the last minute. */
@@ -614,7 +650,24 @@ export class Conversations {
     this.witness.update(o, now);
     this.quiet.update(o, now);
     this.arrivals.update(o, now);
-    for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
+    for (const c of this.pool) {
+      if (!c.live) continue;
+      if (now >= c.nextAt) this.advance(c, now);
+      this.holdFloor(c, now);
+    }
+  }
+
+  /**
+   * A conversation's next line is coming: its squad's ordinary calls wait for it (`Comms.holdFloor`), so a new one-off bark never
+   * takes the turn the answer was due. Not for a light one (a joke, small talk), a line waiting on something to happen, nor a
+   * briefing's report waiting for the air.
+   */
+  private holdFloor(c: Convo, now: number): void {
+    // A joke or small talk never holds up the work of the fight: a tactical call goes first, and ends small talk.
+    if (!c.live || !c.squad || c.at >= c.count || (c.funny && WEIGHT[c.id] <= 1) || c.quiet) return;
+    const step = c.steps[c.at]!;
+    if (step.waitFor || step.turn || c.nextAt - now > FLOOR_AHEAD) return;
+    this.comms.holdFloor(c.squad, Math.max(c.nextAt, now) + 0.6);
   }
 
   /** Says the conversation's next step, or ends it. */
@@ -622,14 +675,14 @@ export class Conversations {
     for (let guard = 0; guard < MAX_STEPS; guard++) {
       if (c.at >= c.count) {
         if (c.said > 0) this.stats.finished++;
+        this.comms.trace?.(c.said > 0 ? 'finish' : 'drop', c.id, c.said > 0 ? '' : 'nothingSaid', c.serial);
         c.clear();
         return;
       }
       const step = c.steps[c.at]!;
       // No longer worth saying (contact, an alarm, another wave, he left the room): it ends here.
       if (c.apt && !c.apt(c)) {
-        this.stats.dropped++;
-        c.clear();
+        this.dropped(c, 'notApt');
         return;
       }
       // Waiting for its moment ("...Amend that." once the howitzer has gone off): never longer than its own limit.
@@ -640,6 +693,7 @@ export class Conversations {
           return;
         }
         c.holdFrom = -1;
+        this.comms.trace?.('skip', c.id, 'waitForTimeout', c.serial);
         c.at++;
         continue;
       }
@@ -652,15 +706,33 @@ export class Conversations {
       let by = step.who ?? c.role(step.by);
       const channel = step.channel ?? c.channel;
       if (!this.can(by, kind, c.quiet) || (channel === 'shout' && !this.inEarshot(c, by))) {
-        const other = step.recast ? this.recast(c, by, kind) : null;
+        const other = step.recast ? this.recast(c, by, kind, c.prevVoice) : null;
         if (!other) {
+          const why = !by ? 'speakerGone' : !this.can(by, kind, c.quiet) ? `cannotSay:${kind}` : `outOfEarshot:${kind}`;
           // The man it hangs on is gone or cannot speak: a conversation about him ends; a side line is just left out.
           if (step.by === 'a' && !step.recast && !step.who) {
-            this.stats.dropped++;
-            c.clear();
+            this.dropped(c, why);
             return;
           }
+          this.comms.trace?.('skip', c.id, why, c.serial);
           c.at++;
+          continue;
+        }
+        by = other;
+      }
+      // Never in the voice of the line it answers (owner's playtest, 2026-12-03: a rescuer and the wounded man in one voice sounded
+      // like one man talking to himself). Another man who can say it answers instead, or the step is left out. A man may go on
+      // after his own line only after a pause (the sound-off's silence before a dead name).
+      if (c.prevVoice >= 0 && by!.voice === c.prevVoice && !(by === c.lastBy && step.pause > 0)) {
+        const other = step.recast ? this.recast(c, by, kind, c.prevVoice) : null;
+        if (!other) {
+          if (step.essential && !c.resume) {
+            this.dropped(c, `sameVoice:${kind}`);
+            return;
+          }
+          this.comms.trace?.('skip', c.id, `sameVoice:${kind}`, c.serial);
+          if (c.resume) c.resume = false;
+          else c.at++;
           continue;
         }
         by = other;
@@ -675,13 +747,13 @@ export class Conversations {
           c.nextAt = now + 0.5;
           return;
         }
-        this.stats.dropped++;
-        c.clear();
+        this.dropped(c, 'budget');
         return;
       }
       // "Where is he?": the answer is about the player the seer saw, read as the asker sees him (`aim`). Gone: left out.
       const aim = c.aimed && step.viewA;
       if (aim && !this.aim(c)) {
+        this.comms.trace?.('skip', c.id, 'targetGone', c.serial);
         c.at++;
         continue;
       }
@@ -698,24 +770,27 @@ export class Conversations {
         }
         const extra: SayWith = { flags, slots: c.slots, channel, noQueue: true, view: step.viewA ? c.a : null, personal: step.personal, quiet: c.quiet, light: c.funny && WEIGHT[c.id] <= 1 };
         this.speaking = true;
+        this.comms.trace?.('say', c.id, kind, c.serial);
         until = this.comms.say(kind, by!, aboutDead ?? aboutMan, extra, null, !step.turn);
       } finally {
         this.speaking = false;
         if (aim) this.o?.focus?.(null);
       }
       if (until < 0) {
-        // His squad's turn is taken, or the line is on its cooldown: wait a little, then leave it out.
+        // His squad's turn is taken, or the radio's: wait a little, then leave it out. Waiting will not bring a row off its
+        // cooldown in time, nor change what his body lets him say: that is left out at once.
         if (c.waitFrom < 0) c.waitFrom = now;
-        if (now - c.waitFrom < (step.patience || STEP_WAIT)) {
+        if (!HOPELESS.has(this.comms.refusal) && now - c.waitFrom < (step.patience || STEP_WAIT)) {
           c.nextAt = now + 0.3;
           return;
         }
         c.waitFrom = -1;
+        const why = `${this.comms.refusal || 'refused'}:${kind}`;
         if (step.essential && !c.resume) {
-          this.stats.dropped++;
-          c.clear();
+          this.dropped(c, why);
           return;
         }
+        this.comms.trace?.('skip', c.id, why, c.serial);
         if (c.resume) c.resume = false;
         else c.at++;
         continue;
@@ -726,6 +801,7 @@ export class Conversations {
       this.log.push({ id: c.id, kind, at: now });
       c.said++;
       c.lastBy = by!;
+      c.prevVoice = by!.voice;
       c.lastUid = by!.e.uid;
       c.lastFrom = now;
       c.lastUntil = until;
@@ -737,6 +813,7 @@ export class Conversations {
       c.onLine?.(c);
       return;
     }
+    this.comms.trace?.('drop', c.id, 'guard', c.serial);
     c.clear();
   }
 
@@ -773,14 +850,17 @@ export class Conversations {
     return !ref || !ref.e.alive || s.e.position.distanceTo(ref.e.position) <= c.reach;
   }
 
-  /** Another man of the squad, in earshot of `near`, who can say it. Never someone already in the cast as another role. */
-  private recast(c: Convo, gone: Soldier | null, kind: CommsKind): Soldier | null {
+  /**
+   * Another man of the squad, in earshot of `near`, who can say it. Never someone already in the cast as another role, nor a man
+   * in `notVoice` (the voice of the line he would answer).
+   */
+  private recast(c: Convo, gone: Soldier | null, kind: CommsKind, notVoice = -1): Soldier | null {
     const at = (gone?.e.alive ? gone : c.a)?.e.position ?? null;
     if (!at || !c.squad) return null;
     let best: Soldier | null = null;
     let near = SHOUT_RANGE * SHOUT_RANGE;
     for (const m of c.squad.members) {
-      if (m === gone || m === c.a || m === c.b || !m.fighting || !this.can(m, kind, c.quiet)) continue;
+      if (m === gone || m === c.a || m === c.b || !m.fighting || (notVoice >= 0 && m.voice === notVoice) || !this.can(m, kind, c.quiet)) continue;
       const d = m.e.position.distanceToSquared(at);
       if (d < near) {
         near = d;
@@ -804,11 +884,13 @@ export class Conversations {
       if (!c.live || c.squad !== s.squad || URGENT_CONVO.has(c.id)) continue;
       if (c.id === 'smallTalk') {
         this.stats.cut++;
+        this.comms.trace?.('cut', c.id, line.kind, c.serial);
         c.clear();
         continue;
       }
       if (!critical) continue;
       this.stats.cut++;
+      this.comms.trace?.('cut', c.id, line.kind, c.serial);
       if (c.funny && c.at > 0 && c.at < c.count && !c.resume && Math.random() < RESUME) {
         c.resume = true;
         c.nextAt = this.w.now + airtime(line.text) + 1.2;
@@ -838,6 +920,7 @@ export class Conversations {
         const c = b ? this.open('reloadAgain', s, b) : null;
         if (!c) return false;
         s.reloadCalls = 0;
+        c.prevVoice = s.voice;
         c.nextAt = until + 0.15;
         c.step('b', 'reloadAgain', { about: 'a' });
         c.step('a', 'reloadAgainReply');
@@ -848,6 +931,7 @@ export class Conversations {
         const b = this.mate(s, 'youGood', 12, CAST.ask);
         const c = b ? this.open('helmetCheck', b, s) : null;
         if (!c) return false;
+        c.prevVoice = s.voice;
         c.nextAt = until + 0.5;
         c.c = this.mate(s, 'hesGood', SHOUT_RANGE, CAST.undercut, b);
         c.step('a', 'youGood', { about: 'b' });
@@ -860,6 +944,7 @@ export class Conversations {
         const b = this.mate(s, 'revengeAnswer', SHOUT_RANGE, CAST.flat);
         const c = b ? this.open('revenge', s, b) : null;
         if (!c) return false;
+        c.prevVoice = s.voice;
         c.nextAt = until + 0.2;
         c.step('b', 'revengeAnswer', { about: 'a' });
         return false;
@@ -869,6 +954,9 @@ export class Conversations {
       case 'flushing':
       case 'cutoff':
         return this.pushback(s, until);
+      case 'contact':
+        // "Where?" takes the answer over; else a man who sees him too may answer "Eyes on." (CHAIN).
+        return this.spotted(s, until);
       case 'noise': {
         // "Heard something" from a squad that has never seen him: "Probably nothing." -> "Check the east side."
         const o = this.o;
@@ -880,6 +968,42 @@ export class Conversations {
     }
   }
 
+  /**
+   * "Contact!" -> a squadmate in earshot who cannot see him: "Where?" -> the man who saw him, from the asker's view: "Your 2
+   * o'clock!". The call and its answer, shouted, between two men of one squad.
+   */
+  private spotted(s: Soldier, until: number): boolean {
+    if (Math.random() > SPOTTED || !this.can(s, 'hereHeIs')) return false;
+    let asker: Soldier | null = null;
+    let best = Infinity;
+    for (const m of s.squad.members) {
+      if (m === s || !m.fighting || m.sees || m.voice === s.voice || !this.can(m, 'whereIsHe')) continue;
+      const d = Math.sqrt(m.e.position.distanceToSquared(s.e.position));
+      if (d > SHOUT_RANGE) continue;
+      const p = personalityOf(m.voice);
+      const score = d - (p === 'rookie' ? 8 : p === 'stickler' ? 4 : 0);
+      if (score < best) {
+        best = score;
+        asker = m;
+      }
+    }
+    if (!asker) return false;
+    const c = this.open('where', asker, s, 'shout');
+    if (!c) return false;
+    c.prevVoice = s.voice;
+    const now = this.w.now;
+    this.whereAt.set(s.squad, now);
+    c.target = (s.e as { quarry?: PlayerSystem | null }).quarry ?? null;
+    c.aimed = true;
+    c.slots.squad = s.squad.name;
+    c.slots.to = s.squad.name;
+    c.nextAt = until + 0.2;
+    c.step('a', 'whereIsHe');
+    // The spotter answers; hit or down by then, a squadmate in earshot answers for him (read from the asker's view all the same).
+    c.step('b', 'hereHeIs', { viewA: true, recast: true, flags: cv => this.bearing(cv) });
+    return true;
+  }
+
   /** The leader's order, and the man who does not like it. */
   private pushback(leader: Soldier, until: number): boolean {
     if (!leader.isLeader || Math.random() > 0.22) return false;
@@ -887,22 +1011,25 @@ export class Conversations {
     if (!a || (a.state !== 'steady' && a.state !== 'shaken')) return false;
     const c = this.open('pushback', a, leader);
     if (!c) return false;
+    c.prevVoice = leader.voice;
     c.nextAt = until + 0.3;
     c.step('a', 'pushback');
     c.step('b', 'thatsAnOrder', { recast: false });
     if (Math.random() < 0.55) c.step('a', 'fineGoing');
-    return false;
+    // The order's answer is the pushback: nobody also says "Copy." to it (a probe heard one man say both).
+    return true;
   }
 
   /**
    * The nearest squadmate of `s` within `range` who can say `kind`, preferring the personalities named (in order). `not` is
-   * left out. `quiet`: a man keeping silence counts (stealth mode's guards, for small talk and the ladder).
+   * left out. `quiet`: a man keeping silence counts (stealth mode's guards, for small talk and the ladder). Never a man in the
+   * voice of `s` or of `not`: he answers one of them, and one voice answering itself sounds like one man.
    */
   mate(s: Soldier, kind: CommsKind, range: number, prefer: readonly Personality[] = [], not: Soldier | null = null, quiet = false): Soldier | null {
     let best: Soldier | null = null;
     let bestScore = Infinity;
     for (const m of s.squad.members) {
-      if (m === s || m === not || !m.fighting || !this.can(m, kind, quiet)) continue;
+      if (m === s || m === not || !m.fighting || m.voice === s.voice || (not && m.voice === not.voice) || !this.can(m, kind, quiet)) continue;
       const d = m.e.position.distanceTo(s.e.position);
       if (d > range) continue;
       const p = personalityOf(m.voice);
@@ -940,6 +1067,11 @@ export class Conversations {
         c.step('a', 'rescue', { about: 'b' });
         c.step('b', null, { about: 'a', pick: cv => (this.bait(cv.b) ? 'rescueBait' : 'rescueReply') });
         if (escort) c.step('c', 'escortGo', { about: 'b' });
+        else {
+          // "Going for him. Cover me." -> a squadmate covers him: always when the wounded man could not answer, else now and then.
+          c.c = this.mate(rescuer, 'covering', SHOUT_RANGE, CAST.flat, patient);
+          if (c.c) c.step('c', null, { pick: cv => (cv.said < 2 || Math.random() < 0.4 ? 'covering' : null) });
+        }
         break;
       case 'drag':
         c.step('a', 'dragStart', { about: 'b' });
@@ -1111,7 +1243,7 @@ export class Conversations {
       if (t.deliberate) return;
       // The report is the Stickler's: "For the report: hostile ordnance."
       const a = this.bystander(o, t.ownAt, null, 'ownGoalReport', CAST.log);
-      const b = a ? this.bystander(o, t.ownAt, a, 'ownGoalObject') : null;
+      const b = a ? this.bystander(o, t.ownAt, a, 'ownGoalObject', [], a.voice) : null;
       const c = a && b ? this.open('ownGoal', a, b) : null;
       if (!c) return;
       c.dead = t.name;
@@ -1124,7 +1256,7 @@ export class Conversations {
     if (!t.victim) return;
     const thrower = t.thrower && t.thrower.e.alive && t.thrower.e.uid === t.uid ? t.thrower : null;
     if (!thrower || !thrower.fighting) return;
-    const a = this.bystander(o, t.victimAt, thrower, 'fragKilled');
+    const a = this.bystander(o, t.victimAt, thrower, 'fragKilled', [], thrower.voice);
     const c = a ? this.open('fragKilled', a, thrower) : null;
     if (!c) return;
     c.dead = t.victim;
@@ -1133,12 +1265,15 @@ export class Conversations {
     c.step('b', 'fragKilledReply', { about: 'dead' });
   }
 
-  /** The nearest fighting man within 30 m of where a body fell who can say `kind`, not `not`; a preferred personality counts as 8 m nearer. */
-  private bystander(o: Outpost, at: THREE.Vector3, not: Soldier | null, kind: CommsKind, prefer: readonly Personality[] = []): Soldier | null {
+  /**
+   * The nearest fighting man within 30 m of where a body fell who can say `kind`, not `not` nor in `notVoice` (the man he will talk
+   * to); a preferred personality counts as 8 m nearer.
+   */
+  private bystander(o: Outpost, at: THREE.Vector3, not: Soldier | null, kind: CommsKind, prefer: readonly Personality[] = [], notVoice = -1): Soldier | null {
     let best: Soldier | null = null;
     let near = 30;
     for (const m of o.soldiers) {
-      if (m === not || !m.fighting || !this.can(m, kind)) continue;
+      if (m === not || !m.fighting || (notVoice >= 0 && m.voice === notVoice) || !this.can(m, kind)) continue;
       const far = m.e.position.distanceTo(at);
       if (far > 30) continue;
       const p = prefer.length > 0 ? personalityOf(m.voice) : null;
@@ -1205,20 +1340,25 @@ export class Conversations {
 
   /** "Where is he?" -> the real direction and height, as the asker sees them, shouted near or on the radio far. */
   private where(q: OutpostSquad, seer: Soldier, now: number): boolean {
+    // The asker the personalities favour whose answer comes in another voice than his own.
     let asker: Soldier | null = null;
+    let answer: Soldier | null = null;
+    let near = false;
     let best = -1;
     for (const m of q.members) {
       if (!m.fighting || !this.can(m, 'whereIsHe')) continue;
       const p = personalityOf(m.voice);
       const score = (p === 'rookie' ? 3 : p === 'stickler' ? 2 : 1) + Math.random();
-      if (score > best) {
-        best = score;
-        asker = m;
-      }
+      if (score <= best) continue;
+      const close = seer.e.position.distanceTo(m.e.position) <= SHOUT_RANGE;
+      const by = close ? seer : seer.squad !== q ? (seer.squad.radioman?.fighting && seer.squad.radioman.sees ? seer.squad.radioman : seer) : seer;
+      if (by === m || by.voice === m.voice) continue;
+      best = score;
+      asker = m;
+      answer = by;
+      near = close;
     }
-    if (!asker) return false;
-    const near = seer.e.position.distanceTo(asker.e.position) <= SHOUT_RANGE;
-    const answer = near ? seer : seer.squad !== q ? (seer.squad.radioman?.fighting && seer.squad.radioman.sees ? seer.squad.radioman : seer) : seer;
+    if (!asker || !answer) return false;
     if (!this.can(answer, 'hereHeIs')) return false;
     const c = this.open('where', asker, answer, near ? 'shout' : 'radio');
     if (!c) return false;
@@ -1248,7 +1388,7 @@ export class Conversations {
   private lost(o: Outpost, q: OutpostSquad, now: number): boolean {
     const a = q.radioman?.fighting ? q.radioman : q.leader?.fighting ? q.leader : null;
     if (!a || !this.can(a, 'anyoneSee')) return false;
-    const b = listener(o, q);
+    const b = listener(o, q, a.voice);
     if (!b || !this.can(b, 'negative')) return false;
     const c = this.open('lost', a, b, 'radio');
     if (!c) return false;
@@ -1263,10 +1403,10 @@ export class Conversations {
       let third: Soldier | null = null;
       for (const r of o.squads) {
         const m = r.radioman;
-        if (!m || !m.fighting || m === a || m === b || !this.can(m, 'habitHint')) continue;
+        if (!m || !m.fighting || m === a || m === b || m.voice === b.voice || !this.can(m, 'habitHint')) continue;
         if (!third || personalityOf(m.voice) === 'veteran') third = m;
       }
-      c.c = third ?? a;
+      c.c = third ?? (a.voice !== b.voice ? a : null);
       c.step('c', 'habitHint', { flags: () => habits });
     }
     this.advance(c, now);
@@ -1276,7 +1416,9 @@ export class Conversations {
   /** The leader counts heads: each man answers, and where a dead man should answer, silence, then his name. */
   private soundOff(q: OutpostSquad, fallen: DeadSnap[], now: number): void {
     const lead = q.leader;
-    const survivors = q.members.filter(m => m !== lead && m.fighting);
+    // Each man who answers in a voice of his own, none the leader's: three men in one voice would sound like one man answering.
+    const voices = new Set<number>(lead ? [lead.voice] : []);
+    const survivors = q.members.filter(m => m !== lead && m.fighting && !voices.has(m.voice) && voices.add(m.voice) !== null);
     if (!lead || !lead.fighting || survivors.length === 0 || !this.can(lead, 'soundOff')) return;
     const c = this.open('soundOff', lead, survivors[0]!);
     if (!c) return;

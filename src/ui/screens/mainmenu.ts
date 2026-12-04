@@ -49,6 +49,7 @@ export const SURVIVAL_MAPS: readonly { name: string; map: MapId }[] = [
   { name: 'Dogfight', map: 'dogfight' },
   { name: 'Outpost', map: 'fort' },
   { name: 'Office', map: 'office' },
+  { name: 'The Sandbox', map: 'proving_ground' },
 ];
 
 /** The survival modes that play on a map: every contract there, or also there (`alsoOn`), that is not a mission. */

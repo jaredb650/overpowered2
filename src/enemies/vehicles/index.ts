@@ -19,6 +19,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Mark, VehicleKind, VehicleOrder } from '../../campaign/types';
 import { ON_RANGE } from '../../core/devflags';
 import { MISSION_ID } from '../../campaign/select';
+import { ACTIVE } from '../../contracts/select';
 import type { ExplosionKind, RayHit } from '../../core/contracts';
 import { CG, type Ctx, type PlayerSystem } from '../../core/contracts';
 import type { EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
@@ -116,7 +117,8 @@ declare module '../../core/contracts' {
 }
 
 /** True on a page that can have vehicles. On the swarm there are none, and none of this is built. */
-export const vehiclesActive = (outpost: boolean): boolean => outpost || ON_RANGE || !!MISSION_ID;
+export const vehiclesActive = (outpost: boolean): boolean =>
+  outpost || ON_RANGE || !!MISSION_ID || ACTIVE.def.id === 'proving_ground' || ACTIVE.map === 'proving_ground';
 
 /** Metres apart two vehicles need to be at a road entry before the next is let on. */
 const ENTRY_GAP = 14;

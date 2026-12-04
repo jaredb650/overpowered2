@@ -58,8 +58,10 @@ export class Handling {
     const firing = def.slow !== undefined && this.sinceShot <= t.hold;
     this.weight = clamp(this.weight + (firing ? t.rise : -t.fall) * dt);
     if (!SLOW_ON) return 1;
+    const carry = def.carrySpeed ?? 1;
     const spun = def.mode === 'spin' ? lerp(1, TUNING.buzzsaw.moveSpeed, clamp(spin)) : 1;
-    return def.slow === undefined ? spun : lerp(spun, Math.min(spun, def.slow), this.weight);
+    const base = def.slow === undefined ? spun : lerp(spun, Math.min(spun, def.slow), this.weight);
+    return base * carry;
   }
 }
 

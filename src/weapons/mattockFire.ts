@@ -18,13 +18,13 @@ import { lerp, randomInSpread, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
-import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, pelletShare, rumbleAt, spinNeeds } from './mattock';
+import { BLEED, FLASH, FLING, RUBBER, SLUG, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, inBowlingLane, pathDistance, pelletShare, pullCapOf, rumbleAt, spinNeeds } from './mattock';
 
 /**
- * Pellets a pull is planned for: the flechette load's 44 with a perk's extra on top. Past it, pellets push as at range and
- * take no share of `PULL_CAP`.
+ * Pellets a pull is planned for: the flechette load's 140 darts with a pellet perk's triple on top. Past it, pellets push as
+ * at range and take no share of `PULL_CAP`.
  */
-const MAX = 64;
+const MAX = 448;
 /**
  * The wall's budget: at most this many of a pull's pellets mark a body the same pull has just killed (Combat `hitCorpses`, a
  * quarter of a crowd blast's cost: blood soak, wounds, pushes). The rest go on through him to whoever is behind. 12 is the
@@ -69,6 +69,7 @@ export class MattockFire {
   private intoDead = 0;
   private readonly flat = new THREE.Vector3();
   private readonly found: EnemyInstance[] = [];
+
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -138,6 +139,16 @@ export class MattockFire {
     this.bonusTorque = b.torque;
     this.bonusPush = b.push;
     return taken;
+  }
+
+  /** The slug's push back: `SLUG.push` m/s against the aim, level. In a dash, wall run or mantle the move keeps its speed. */
+  push(p: Mover): void {
+    if (!p.grounded || inMove(p)) return;
+    const flat = this.flat.set(p.forward.x, 0, p.forward.z);
+    if (flat.lengthSq() < 1e-6) return;
+    flat.normalize();
+    p.velocity.x -= flat.x * SLUG.push;
+    p.velocity.z -= flat.z * SLUG.push;
   }
 
   /** Every frame: forward speed on the ground stays under the easing cap for `BLEED.groundHold` s after a shot. */
@@ -213,6 +224,7 @@ export class MattockFire {
     if (i === 0) this.damage = shot.damage;
     shot.damage = this.damage;
     shot.skipCorpses = undefined;
+
     if (i >= this.planned) {
       shot.force = def.force * this.bonusPush;
       shot.ragdollTorque = undefined;
@@ -228,8 +240,9 @@ export class MattockFire {
     if (!target.alive && this.intoDead++ >= FRESH_CORPSE_PELLETS) shot.skipCorpses = true;
     const k = this.bodies.indexOf(target);
     if (k < 0) return;
-    // The cap goes by the row's own damage, so a perk's multiplier still multiplies what is left.
-    shot.damage = this.damage * pelletShare(this.counts[k]!, def.damage);
+    // The cap goes by the row's own damage, so a perk's multiplier still multiplies what is left. The Pound of Flesh choke
+    // lifts it (`pullCap`), but not on a boss.
+    shot.damage = this.damage * pelletShare(this.counts[k]!, def.damage, pullCapOf(def.pullCap, target.isBoss));
     // A rubber round knocks a man flat itself (`after`); it never spins him.
     if (def.load === 'rubber' || def.load === 'flash' || this.spun[k]) return;
     if (this.counts[k]! < spinNeeds(def.pellets)) return;
@@ -239,9 +252,17 @@ export class MattockFire {
     shot.ragdollTorque = torque;
   }
 
-  /** After pellet `i`'s ray: a rubber round knocks its man flat and concusses him; a flash shell bursts where it stopped. */
+  /**
+   * After pellet `i`'s ray: a rubber round knocks its man flat and concusses him; a flash shell bursts where it stopped; a
+   * slug's pressure wave and bowling go off round every body it skewered.
+   */
   after(i: number, res: ShotResult, def: WeaponDef, normal?: THREE.Vector3): void {
     const c = this.ctx;
+    if (def.slug) {
+      // The wave is the host's to throw (a guest's copy cannot knock a man down): the host's watcher throws a guest's.
+      if (!c.coop?.world || c.coop.hosting) slugWave(c, c.player.eye, res.end, this.dirs[i] ?? c.player.forward, this.found);
+      return;
+    }
     if (def.load === 'rubber') {
       const target = i < this.planned ? this.targets[i] : null;
       if (!target || !res.hitEnemy || !target.alive) return;
@@ -262,4 +283,44 @@ export class MattockFire {
       }
     }
   }
+
+}
+
+const _flat = new THREE.Vector3();
+const _away = new THREE.Vector3();
+
+/**
+ * The slug's wave (`SLUG`) along its path from `from` to `to` (where it stopped), `dir` its direction: the living it passed
+ * close to are knocked flat away from its line or stagger, and the one standing in its line just past where it stopped is
+ * bowled over down it. No damage. Alone or the host only: a knockdown is the host's (EnemyManager `knockdown`), which every
+ * screen then shows; a guest's slug is waved by the host's watcher (weapons/watch.ts).
+ */
+export function slugWave(c: Ctx, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3, found: EnemyInstance[]): number {
+  _flat.set(dir.x, 0, dir.z);
+  if (_flat.lengthSq() < 1e-6) return 0;
+  _flat.normalize();
+  const mid = _away.addVectors(from, to).multiplyScalar(0.5);
+  const n = c.enemies.query(mid, from.distanceTo(to) * 0.5 + SLUG.wave + SLUG.bowl, found);
+  let felled = 0;
+  for (let j = 0; j < n; j++) {
+    const e = found[j]!;
+    if (!e.alive || e.isBoss) continue;
+    const p = e.position;
+    if (inBowlingLane(to.x, to.z, p.x, p.z, dir.x, dir.z)) {
+      if (c.enemies.knockdown?.(e, _flat, SLUG.bowlSpeed)) felled++;
+      continue;
+    }
+    const { d, t } = pathDistance(p.x, p.z, from.x, from.z, to.x, to.z);
+    // Skewered (or stood where it went in): the round itself dealt with him.
+    if (d < SLUG.skewered || t <= 0 || t >= 1) continue;
+    if (d <= SLUG.flat) {
+      // Away from the line, and a little along it.
+      const sx = p.x - (from.x + (to.x - from.x) * t), sz = p.z - (from.z + (to.z - from.z) * t);
+      const sl = Math.hypot(sx, sz) || 1;
+      const away = _away.set(sx / sl + _flat.x * 0.4, 0, sz / sl + _flat.z * 0.4).normalize();
+      if (c.enemies.knockdown?.(e, away, SLUG.bowlSpeed * 0.8)) felled++;
+      else c.enemies.afflict(e, 'daze', SLUG.daze);
+    } else if (d <= SLUG.wave) c.enemies.afflict(e, 'daze', SLUG.daze);
+  }
+  return felled;
 }

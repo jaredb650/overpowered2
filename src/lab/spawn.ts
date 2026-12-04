@@ -66,6 +66,8 @@ export class LabSpawner {
 
   constructor(private readonly ctx: Ctx) {
     this.enemies = ctx.enemies as unknown as EnemyManager;
+    // The list has the Tallow zombies, whose models only the Crucible loads at boot. Any other map gets them now.
+    void this.enemies.preloadTallow?.();
   }
 
   /** Writes where the crosshair lands on the floor, kept clear of walls and of the player, into `out`. */
@@ -234,10 +236,19 @@ export class LabSpawner {
       return;
     }
     _flat.subVectors(_at, player.position).setY(0).normalize();
+    this.groundAt(kind, _at, ai, _at.clone().addScaledVector(_flat, -DRIVE_IN));
+  }
+
+  /**
+   * A ground vehicle at `at`. Off (and patrol), it sits parked and empty to be shot at; on, it is crewed and drives to `stop`.
+   * The lab's `vehicle` and The Sandbox's Motor Pool terminal (src/proving) both come here.
+   */
+  groundAt(kind: 'humvee' | 'truck' | 'tank', at: THREE.Vector3, ai: AiMode, stop: THREE.Vector3): void {
+    const vehicles = this.enemies.vehicles;
+    if (!vehicles) return;
     const parked = ai !== 'on';
-    const stop = _at.clone().addScaledVector(_flat, -DRIVE_IN);
     vehicles.spawnGround(kind, {
-      x: _at.x, y: _at.y, z: _at.z, route: parked ? [] : [{ x: stop.x, z: stop.z, hold: 0 }], tag: null,
+      x: at.x, y: at.y, z: at.z, route: parked ? [] : [{ x: stop.x, z: stop.z, hold: 0 }], tag: null,
       crew: parked ? [] : ['trooper', 'gunner', 'trooper'], crewTag: null, holds: false, holdYaw: NaN, parked,
     });
   }

@@ -1,6 +1,8 @@
 /**
  * The Crucible's rules. The first block holds the standard rules to the game as it was: a frozen copy of the wave logic from
- * before the rules existed runs beside the new one on the same seeded Math.random, wave by wave and frame by frame.
+ * before the rules existed runs beside the new one on the same seeded Math.random, wave by wave and frame by frame. Since the
+ * Tallow zombies joined the standard roster (2026-12-04, tallow.test.ts), it is the standard rules with those seven off that
+ * are the old game, to the draw.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../core/contracts';
@@ -9,7 +11,7 @@ import { mulberry32, randInt } from '../core/math';
 import { ENEMIES } from './data';
 import {
   COUNT_LIMIT, DEFAULT_RULES, EVERY_LIMIT, ROSTER, RULE_LIMITS, SWARM_IDS, WAVE_LIMIT, bossesFor, cloneRules, diffRules, firstEnemyWave,
-  isCustom, juggernautCount, rosterFor, rulesEqual, sanitizeRules, snap, type CrucibleRules, type NumberRule,
+  TALLOW_IDS, isCustom, juggernautCount, rosterFor, rulesEqual, sanitizeRules, snap, type CrucibleRules, type NumberRule,
 } from './rules';
 import { MAX_ALIVE, Waves, composeWave, isBossWave, isJuggernautWave, isTitanWave } from './waves';
 
@@ -342,12 +344,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The standard rules as they were before the Tallow zombies: the old game. */
+const BEFORE_TALLOW = custom(r => { for (const id of TALLOW_IDS) r.types[id].on = false; });
+
 // --- The standard rules are the old game ---------------------------------------------------------------------------
 
 describe('the standard rules', () => {
   it('are the constants the game was built on', () => {
     expect(ROSTER.map(r => r.id)).toEqual([...SWARM_IDS]);
-    expect(ROSTER).toEqual(OLD_ROSTER);
+    expect(ROSTER.filter(r => !TALLOW_IDS.includes(r.id))).toEqual(OLD_ROSTER);
+    expect(rosterFor(BEFORE_TALLOW)).toEqual(OLD_ROSTER);
     for (const r of ROSTER) expect(DEFAULT_RULES.types[r.id]).toEqual({ on: true, from: r.from });
     expect(DEFAULT_RULES.juggernaut).toEqual({ on: true, first: 5, every: 10, count: 0 });
     expect(DEFAULT_RULES.titan).toEqual({ on: true, first: 10, every: 10 });
@@ -376,12 +382,12 @@ describe('the standard rules', () => {
         const oldDraws = before.draws();
         vi.restoreAllMocks();
         const after = seeded(seed * 1000 + wave);
-        const now = composeWave(wave);
+        const now = composeWave(wave, BEFORE_TALLOW);
         expect(now, `seed ${seed} wave ${wave}`).toEqual(old);
         expect(after.draws(), `draws, seed ${seed} wave ${wave}`).toBe(oldDraws);
         vi.restoreAllMocks();
         const again = seeded(seed * 1000 + wave);
-        expect(composeWave(wave, DEFAULT_RULES, rosterFor(DEFAULT_RULES))).toEqual(old);
+        expect(composeWave(wave, BEFORE_TALLOW, rosterFor(BEFORE_TALLOW))).toEqual(old);
         expect(again.draws()).toBe(oldDraws);
         vi.restoreAllMocks();
       }
@@ -411,7 +417,7 @@ describe('the standard rules', () => {
       const newH = harness();
       const now = newWaves(newH);
       const b = seeded(seed);
-      now.start();
+      now.start(BEFORE_TALLOW);
       play(newH, now, 60);
       expect(b.draws()).toBe(oldDraws);
       expect(firstDiff(oldH.log, newH.log)).toBeNull();
@@ -428,7 +434,7 @@ describe('the standard rules', () => {
       const offH = harness();
       const off = newWaves(offH);
       seeded(seed);
-      off.start(custom(r => { r.breakSeconds = 9; }));
+      off.start(custom(r => { for (const id of TALLOW_IDS) r.types[id].on = false; r.breakSeconds = 9; }));
       play(offH, off, 3);
       expect(firstDiff(oldH.log.slice(0, offH.log.length), offH.log)).not.toBeNull();
       vi.restoreAllMocks();

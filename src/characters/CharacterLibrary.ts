@@ -433,6 +433,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     return CAST.map(a => a.id);
   }
 
+  has(archetype: string): boolean {
+    return this.entries.has(archetype);
+  }
+
   sockets(archetype: string): Record<string, Socket> {
     return this.entries.get(archetype)?.model.meta.sockets ?? {};
   }

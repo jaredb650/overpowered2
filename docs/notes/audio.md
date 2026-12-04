@@ -403,6 +403,39 @@ at 30 fps the akimbo needles land two rounds in a frame, and two would start two
 0.86); one drops the second and the stream stays at 0.38. Other players hear both through the Watcher, which builds the shooter's gun
 from its fitted mods (`watch.ts`; `tools/scripts/coop-fx-matrix.mjs` cases `tacker`, `tacker-suppressed`, `tacker-needle`).
 
+**The Tacker's shots, replaced** (2026-12-04, the owner's `tackerShotNew.mp3` and `tackerSuppressedNew.mp3`). Both 1.04 s 44.1 kHz
+stereo 320 kbit/s MP3s (left and right 0.99 alike), about 10 dB quieter than the first takes (peaks -11.0 and -13.2 dBFS, -32.0 and
+-31.3 LUFS), silent for the first 50 ms. Rendered the first takes' way: averaged to mono, the lead-in cut to 1 ms before the first
+sound (49.3 and 49.7 ms cut), a 60 ms cosine fade at the end, +9.9 and +12.8 dB to a -1.2 dBFS peak, 160 kbit/s mono, 0.99 s each.
+The audio report measures them at 0.228 (bare, -25.5 LUFS in the file) and 0.238 (suppressed, -22.8 LUFS) on the loudest-50 ms
+meter, against the old files' 0.248 and 0.227, so the rows' loudness went from 0.2481 to 0.2276 and from 0.2267 to 0.2384 with the
+ladder levels (0.26, 0.19) left alone: one round lands exactly where it did, still 2.7 dB under bare through the can, and 6.3 dB and
+3.6 dB over the Tacker's reload foley (`reload_mag_out`/`_in` 0.126, `gimlet_rack_bolt` 0.125 as played). Mixed offline the engine's
+way (1,250 rpm, four voices, 4 ms retrigger fade) as played: the bare stream reads -9.1 LUFS against -9.0 before (loudest 50 ms 0.31
+against 0.34), the suppressed stream -10.8 against -11.7 (0.24 against 0.26), with stream peaks 0.15 and 1.35 dB lower. A lone round
+let ring to the end reads lower integrated (bare -24.4 against -21.6 LUFS, suppressed -24.8 against -22.8): the new takes' tails die
+away faster; the crack itself is matched. Not yet heard in game.
+
+**The Tacker's magazine** (2026-12-04, the owner's `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`). Both 44.1 kHz stereo 320 kbit/s
+MP3s (0.39 and 0.29 s, left and right 0.99 and 0.98 alike), silent for the first 52 and 54 ms, 13 dB apart as delivered: the remove
+quiet (peak -9.5 dBFS, loudest 50 ms 0.054 averaged to mono), the insert loud (peak -2.2 dBFS, 0.240). Each averaged to mono, the
+lead-in cut to 1 ms before the first sound, peaks to -1.2 dBFS (+8.4 and +1.1 dB), a cosine fade at the end (30 and 12 ms; the insert
+recording stops 10 ms after its clunk), 160 kbit/s mono in `sfx/guns/`. The insert is then cut in two at 190 ms, at the quiet gap
+before the clunk: `tacker_mag_insert` (the mag sliding into the grip, 0.190 s, a 5 ms fade-out; first knock 52 ms in) and
+`tacker_mag_in` (the seat clunk, 0.044 s, a 1 ms fade-in; the clunk 5 ms in), so each lands on its own moment of the clip at any
+reload speed (akimbo doubles it, the magwell and fire-rate boosts shorten it). They replace the synth `reload_mag_out` /
+`reload_mag_in` on the Tacker only (`WEAPONS.tacker.reloadFoley`); the charging handle stays `gimlet_rack_bolt`. On the `foley`
+mix, levelled to what they replace as played (the audio report: loudest 50 ms x the row's gain): `reload_mag_out` and
+`reload_mag_in` played at 0.126, so `tacker_mag_out` is level 0.126 at loudness 0.1355 and `tacker_mag_in` 0.126 at 0.2597; the
+slide-in keeps the gain it shares with the clunk in the recording (level 0.096 at 0.198). As delivered that is the quiet remove
+raised 7.4 dB and the loud insert lowered 5.6 dB. The shot (0.26) stays 6.3 dB over them, and they sit level with the charging
+handle (`gimlet_rack_bolt` 0.125 as played). Cues on the clip (`viewmodels/models/tacker.ts`, 1.0 s): from empty out 0.05 (the mag
+starts down at 0.05), insert 0.288 (its first knock as the mag enters the grip at 0.34), clunk 0.475 (on the seat at 0.48),
+charging handle 0.76; tactical (0.78 s) out 0.06, insert 0.353 (enters at 0.42), clunk 0.594 (seats at 0.60), no charging handle.
+Akimbo and the riot shield play the same cues over their own reload time; other players hear them through the Watcher, which plays
+`reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
+`src/weapons/tackerReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
@@ -724,7 +757,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Rocket:** `rocket_laser` (right click switching the laser sight: a small hard click, played at 1.15 on and 0.85 off, on the reward mix). A synthesized stand-in, to swap for a real one
 - **Quiver:** `quiver_tube` x3 (the layer under `quiver_fire`: a pop and a short tearing hiss), `quiver_load` x2 (a round into a tube, four a reload), and the seeker, all on the reward mix so they cut through a fight: `quiver_arm` (the trigger goes down), `quiver_lock` (one per mark, played at a pitch that rises 0.16 a mark), `quiver_full` (every mark laid), `quiver_cancel` (right click let go of the marks)
 - **Lance:** `lance_plasma` x3 (a tap: the plasma ball leaving, a falling chirp over a soft thump), `railgun_charge_loop` (the charge: started at 0.42 of its pitch and bent up to 1 with the charge itself, so it is the rising tone and then the hum held at full), `lance_stage` (one tick as the charge reaches each stage, played 0.26 higher each time, on the reward mix), `railgun_ready` (the last stage), `railgun_fire` (the beam; a weaker stage plays it higher and quieter), `lance_thunder` x2 (the clap over a full beam: a crack, then two seconds of rolling thunder), `railgun_beam` (fading beam hum, one-shot), `railgun_fizzle` (holding R to switch mode let a charge go), `plasma_burst` x3 (a ball landing, or one link of the chain a beam leaves at every body it struck: a snap, a low thump and a sizzle, 3D, six voices, two starts a frame), `lance_combo` x2 (beam hitting a plasma ball in flight: an electromagnetic collapse snap into a massive plasma nova detonation with rolling electrical crackle), `lance_vent` (Overcharge Capacitor thermal runaway vent hiss and lockout relay), `lance_arc` x3 (Arc Ball lightning zap into nearby enemies, 3D, six voices), `lance_implode_pull` (Implosion Ball rising gravity vacuum suction, 3D), `lance_implode_pop` (Implosion Ball collapse snap and outward plasma pop, 3D). `railgun_charge` (one-shot rise, 1.6 s) is the old gun's, heard only with `?lance=old`. Synthesized stand-ins for the beam and the giant ball, to swap for real ones: `lance_beam_loop` (the sustained beam: a searing roar, an energy whine and crackle, its level following the beam), `lance_giant_loop` (the giant ball in flight, 3D: a slow throb and a crackle), `lance_vaporize` x2 (a body vaporizing: a hiss swelling and climbing as it burns away, 3D, four voices), `lance_mode` (holding R to switch beam and ball: a clack and a two-note chirp, lower into ball mode); `lance_giant` and `lance_nova` are stacks, above. `railgun_fizzle` now plays when holding R lets a charge go on its way to the other mode
-- **Trommel (the 7.62 mm rotary cannon on key 8, id `buzzsaw`; the helicopter's door gun plays the same five):** `minigun_spinup` (the drive taking up the load, 0.9 s), `minigun_spin_loop` (barrels turning, written at full speed; `Weapons` turns its pitch from 0.45 to 1 and its level with the spin, so the rise is heard on the loop itself), `minigun_fire_loop` (25 rounds a second, each a crack, a report and a blow falling from 150 Hz to 55; its pitch follows the gun's rate, so it winds up into the roar), `minigun_spindown` (1.1 s of run-down from full spin and the cluster stopping; started part way in for a gun let go part way up), `minigun_fire` x3 (the last round and its roll-off, played as the barrage stops)
+- **Rotary guns (the door gun, the emplacements, the Frame's arms, TIAMAT, the Commander's suit, the rival Frame; and `?slot8=old`'s Buzzsaw):** `minigun_fire_loop` (25 rounds a second, each a crack, a report and a blow falling from 150 Hz to 55; its pitch follows the gun's rate, so it winds up into the roar), `minigun_fire` x3 (the last round and its roll-off, played as the barrage stops). The Trommel itself plays the owner's rounds since 2026-12-04 (`trommel_shot`, `trommel_shot_last`; see "The Trommel" below). The spin is the owner's recordings for every rotary gun now; these three are their synth fallback while the files load: `minigun_spinup_synth` (the drive taking up the load, 0.9 s), `minigun_spin_loop_synth` (barrels turning, written at full speed), `minigun_spindown_synth` (1.1 s of run-down from full spin and the cluster stopping)
 - **Cannon bursts:** `cannon_burst` x4 (a 20 mm round going off where it lands: a dry crack and a knock, 0.1 s, in 3D at the burst, up to 5 voices)
 - **Piledriver (the heavy machine gun on key 8):** `piledriver_fire` x3 (a crack over a 56 Hz blow that takes 0.2 s to go, the bolt running home after it), `piledriver_charge` (the charging handle hauled back and let go, in its reload)
 - **Kiln:** `flame_ignite`, `flame_hose_loop` (the napalm hose: a pressurised hiss, a low roar and the fuel sputtering; synthesized stand-in), `flame_splash` (a glob landing: a wet slap and a sizzle, 3D, 3 voices, at most one per 0.13 s; stand-in), `flame_stop`, `flame_burn_loop` (a burning body, 3D). `flame_loop`, the old puff stream's, is kept but no longer played
@@ -1262,7 +1295,7 @@ then the master's trial passes. Memory stays near 500 MB.
   A build made any other way from a clone asks for one of the songs at load, finds it missing, and plays only the game's own tracks.
 - **The renderer's reverb is one eight-line network with no modulation**, good for sends and not much else, and there is no time-stretch: a
   break slice played slower is also lower.
-- **Key 8's sounds were balanced by measurement and have not been heard.** The Trommel's four are the old minigun ids with new recipes, which the door gun plays too. The first version of the spin sounds measured a centroid of 104 to 127 Hz with up to 87% of its energy under 120 Hz, a rumble a laptop cannot play, and was rebuilt: the report now reads `minigun_spin_loop` 264 Hz with 20% sub, `minigun_spinup` rising from 136 to 497, `minigun_spindown` falling from 344 to 118, `minigun_fire_loop` 548 Hz with 45% sub against the SMG shot's 621, `piledriver_fire` 450 Hz with 67% sub and 0.65 s long, `cannon_burst` 1.1 to 1.25 kHz and 0.2 s. Whether that is deep and violent, and whether a loop turned from 0.45 to 1 reads as a spin-up, is for ears. The fire loop is cut at 25 rounds a second and turned to the gun's rate, so the door gun's 30 play it a fifth sharp and `?slot8=old` plays it an octave up.
+- **Key 8's sounds were balanced by measurement and have not been heard.** The Trommel's four are the old minigun ids with new recipes, which the door gun plays too. The first version of the spin sounds measured a centroid of 104 to 127 Hz with up to 87% of its energy under 120 Hz, a rumble a laptop cannot play, and was rebuilt: the report now reads `minigun_spin_loop` 264 Hz with 20% sub, `minigun_spinup` rising from 136 to 497, `minigun_spindown` falling from 344 to 118, `minigun_fire_loop` 548 Hz with 45% sub against the SMG shot's 621, `piledriver_fire` 450 Hz with 67% sub and 0.65 s long, `cannon_burst` 1.1 to 1.25 kHz and 0.2 s. Whether that is deep and violent, and whether a loop turned from 0.45 to 1 reads as a spin-up, is for ears. The fire loop is cut at 25 rounds a second and turned to the gun's rate, so the door gun's 30 play it a fifth sharp and `?slot8=old` plays it an octave up. (Since 2026-12-04 the spin is the owner's recordings and those three synth spins are `_synth` fallbacks; the Trommel plays his rounds, not the fire loop: "The Trommel" below.)
 - **The louder hits of 2026-11-16 were set by measurement, not heard**, on the report re-rendered that day. The owner should play a wave.
 - **The body hits were tuned by measurement, in Node, with no browser run.** The pitch and level choices need the owner's ears, the Buzzsaw's
   beat of 9 most of all. `tools/out/audio-report.json` predates them: it has no line for `machine_clang`, so the "covers every synthesized
@@ -1498,6 +1531,55 @@ same moment as a hit gets the shorter 0.35 s gap, so a man who has just grunted 
 grunt is driven by `enemy:pained`, which `react` emits on every screen for the host's hits, a guest's own guess and a hit shown from the host's
 findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
 not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
+
+## The Trommel (the owner's minigun recordings, 2026-12-04)
+
+The owner's five minigun files (44.1 kHz stereo 320 kbit/s MP3, about 51 ms of encoder padding at the head), cut as the offline demo
+he approved (timing, trims, fades, gains). `tools/audio/trommel_sounds.py` makes the shipped files from his. Each file is mixed to mono (L+R halved; the
+channels correlate 0.97 on the shots, 0.8 on the spin, which loses 1 to 2 dB above 4 kHz), cut at its onset (the first sample over 3%
+of the peak, 51 to 54 ms in), and encoded by ffmpeg's LAME at 160 kbit/s, which writes the gapless header: Chromium and ffmpeg decode
+every one to its exact length. All in `public/audio/sfx/guns/`.
+
+| Id | File | Cut | Length | Peak / loudness (decoded at 44.1 kHz; peaks at the game's 48 kHz in the text) | Played |
+|---|---|---|---|---|---|
+| `trommel_shot` | dry shot, one round | half-cosine fade from 90 to 130 ms after the onset, cut at 130 ms (the owner's short-tail choice: "ripping cloth") | 0.130 s | -1.35 dB / 0.312 | `gun`, 0.26 on the ladder, `send` 0.2, 9 voices oldest out, 8 a frame, no catalog jitter |
+| `trommel_shot_last` | wet shot, the last round and its tail | 60 ms fade at the end | 2.09 s | -1.40 dB / 0.312 | `gun`, the dry round's gain (0.26 / 0.3121), `send` 0.12, 2 voices |
+| `minigun_spinup` | spin-up | as made: full pitch at about 0.85 to 0.9 s | 0.965 s | -2.28 dB / 0.243 | `loop2d`, `SPIN_GAIN` 0.439 |
+| `minigun_spin_loop` | spin loop | its last 60 ms crossfaded (equal power) into its head, so the seam is clean whatever the trim | 1.899 s | -1.50 dB / 0.247 | `loop2d`, 0.439, a loop |
+| `minigun_spindown` | spin-down | 40 ms fade at the end (it ends on a step) | 1.462 s | -2.31 dB / 0.234 | `loop2d`, 0.439 |
+
+**Levels.** The shots are at full level in their files and set by their own measured loudness, like every gun. One dry round is 0.26
+on the ladder, the Tacker's place: a barrage measures 0.39 at 25 rounds a second (3.6 dB over one round, offline with the jitter; 5.1 dB
+at 40 a second, 8.3 at 66), level with the Piledriver's single shot (0.39), over the Flail's (0.34) and the old synth barrage (0.345),
+and 6.4 dB over reload foley (0.125) for a single round, 10 dB for the barrage. The wet round plays at the dry one's gain, as recorded
+(both files took the same normalising gain). The three spin files were normalised together (one gain, the loop's peak to -1 dB), so
+they keep their recorded balance, and play on one gain, `SPIN_GAIN` in `catalog.ts` (0.439): the spin-up's peak 7 dB under one
+dry round's, as the game decodes them at 48 kHz (peaks 0.755 and 0.893: 0.744 played, so 0.332). It was 10 dB under (0.311) until 2026-12-04, when the owner asked for "a touch louder" (+3 dB, all rotary guns). First set as in the approved demo (the owner:
+the spin was "way louder than the shots"). Every rotary gun plays them at its own pitch and volume as before; against the synth they
+replace, the spin is about 4.5 dB quieter (spin-up 0.076 against 0.126 played loudness, loop 0.077 against 0.15).
+
+**One round a round.** `weapons/trommelSound.ts`. Each round the Trommel fires plays `trommel_shot` at its true time: the gun runs one
+frame behind (`lag`, the longest recent frame, let go of 1% a frame), and a round due `d` seconds into the frame plays `lag - d` from
+now on the audio clock (`PlayOptions.delay`), so two or three rounds in one frame keep the gun's spacing. Each round's pitch is the
+row's `loopPitch` (0.8 with the 12 mm rechamber) times 1 ± 3%, its level ± 1.5 dB. On release (`ceaseFire`), on an empty belt or a
+reload, `trommel_shot_last` plays in the slot of the round that would have come next. Nothing plays a fire loop for it; the rate,
+spin-up and its mods are read from the gun as it runs (`interval`, `modifiers.fireRate`, `TUNING.buzzsaw`), so a mod that changes
+them needs nothing here. `?slot8=old` keeps the Buzzsaw's synth barrage. Co-op: a friend's rounds arrive in clumps; `RoundPacer`
+plays each from their muzzle at the rate they arrive at (the spacing of the last 0.5 s of arrivals, the row's interval until there are
+four), held about 60 ms ahead so a late packet still finds its slot, at the watcher's `REPORT` (0.65); their word that the barrage
+stopped, or a second without a round, plays the wet round after their last. Other rotary guns keep `minigun_fire_loop`.
+
+**The run-down.** `audio/minigun.ts`. Callers start `minigun_spindown` at `spindownOffset(spin)` = (1 - spin) x `SPINDOWN_RUNDOWN`,
+at most `SPINDOWN_LATEST`. The file's drive harmonic (371 Hz at full speed in the loop) is 347 Hz at its start, 252 at 0.5 s, half
+speed (185 Hz) at 0.92 s and 131 at 1.4 s, so `SPINDOWN_RUNDOWN` is 1.83 (a gun let go at half spin starts at the half-speed point),
+and the latest start is 1.1 s, where it turns at 0.43 of full, about the loop's floor (0.45). The Trommel, the door gun, the
+emplacements and the Frame's Rotary and Vulcan arms use it; the rival Frame and the Commander play it from the start, as before.
+`AudioEngine.startLoop` now falls back to a sample's `fallback` until the file lands, so the spin loop is the synth for the first
+moments of a page and never silent.
+
+**Tests.** `src/weapons/trommelSound.test.ts`: every round fired is one dry round, spaced exactly the gun's interval at 25 and 66 a
+second at 30, 60, 144 and 240 fps; the wet round in the next slot; pitch times `loopPitch`; the spin files and their fallbacks; the
+run-down offset; the pacer on clumped and steady arrivals. Browser: `tools/scripts/trommel-sounds.mjs`.
 
 ## TIAMAT custom sound effects
 

@@ -26,6 +26,11 @@ export const BORE = {
   /** The Ultra Mag: 5 cm. */
   ultramag: 0.025,
   /**
+   * The Mattock's slug: a 23 mm lead cannonball, a hole 17 cm across you can see right through the torso, the biggest bore
+   * (owner, 2026-12-04: 15 to 20 cm). Kept under the 0.09 a worsening trunk's widest cavity already opens (`CAVITY.wider`).
+   */
+  slug: 0.085,
+  /**
    * Armour-piercing ammo in any gun: 3.4 cm. Daylight through a limb; on a chest it reads as a dark tunnel. (2.4 cm was
    * closed up by the torn skin's tongues, which reach a third of a hole's radius in.)
    */
@@ -43,6 +48,8 @@ export function boreOf(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'force' 
     case 'sabot': return BORE.sabot;
     case 'lance': return BORE.lance;
     case 'ultramag': return d.force >= HYPER_FORCE ? BORE.hyper : d.load === 'ap' ? Math.max(BORE.ultramag, BORE.ap) : BORE.ultramag;
+    // A Mattock round is a slug (its pellets are 'pellet'), unless it is the rubber or flash load (and those wound nothing).
+    case 'mattock': return d.load === undefined ? BORE.slug : 0;
     default: return d.load === 'ap' ? BORE.ap : 0;
   }
 }

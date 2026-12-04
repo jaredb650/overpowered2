@@ -30,13 +30,14 @@ export function cardinal(dx: number, dz: number): string {
 }
 
 /** The operator of the nearest other squad still on the net, or null. */
-export function listener(o: Outpost, from: OutpostSquad): Soldier | null {
+export function listener(o: Outpost, from: OutpostSquad, notVoice = -1): Soldier | null {
   let best: Soldier | null = null;
   let near = Infinity;
   const at = from.radioman?.e.position ?? from.leader?.e.position ?? null;
   for (const q of o.squads) {
     const r = q.radioman;
-    if (q === from || !r || !r.fighting || !q.members.includes(r)) continue;
+    // `notVoice`: the caller's voice; an answer is never in it (two operators in one voice sound like one man).
+    if (q === from || !r || !r.fighting || !q.members.includes(r) || (notVoice >= 0 && r.voice === notVoice)) continue;
     const d = at ? r.e.position.distanceToSquared(at) : 0;
     if (d < near) {
       near = d;

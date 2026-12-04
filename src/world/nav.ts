@@ -52,6 +52,8 @@ export interface NavBuildOptions {
   mutual?: boolean;
   /** Heights flat floor may have. Tops of cover and walls are not floors on a map that lists its levels. */
   levels?: readonly number[];
+  /** Horizontal cell spacing in metres (default 1). Huge maps use 2 m to keep memory and build time inside budget. */
+  cell?: number;
 }
 
 const _dir = new THREE.Vector3();
@@ -61,6 +63,8 @@ export class NavGraph implements NavQuery {
   minZ = 0;
   nx = 0;
   nz = 0;
+  /** Horizontal cell spacing in metres (default 1). */
+  cell = CELL;
   /** CSR: nodes of a column, in ascending height. */
   colStart = new Int32Array(1);
   colNodes = new Int32Array(0);
@@ -122,6 +126,22 @@ export class NavGraph implements NavQuery {
 
   constructor(private readonly physics: PhysicsSystem) {}
 
+  /** Steady-state byte size of all typed arrays owned by this nav graph. */
+  memoryBytes(): number {
+    return (
+      this.colStart.byteLength + this.colNodes.byteLength +
+      this.px.byteLength + this.py.byteLength + this.pz.byteLength +
+      this.slopeX.byteLength + this.slopeZ.byteLength +
+      this.clearance.byteLength + this.blocked.byteLength + this.hazard.byteLength +
+      this.linkStart.byteLength + this.linkTo.byteLength + this.linkCost.byteLength + this.linkKind.byteLength +
+      this.inStart.byteLength + this.inFrom.byteLength + this.inCost.byteLength + this.inKind.byteLength +
+      this.dist.byteLength + this.next.byteLength + this.nextKind.byteLength +
+      this.tent.byteLength + this.tentNext.byteLength + this.tentKind.byteLength +
+      this.stamp.byteLength + this.doneStamp.byteLength +
+      this.heads.byteLength + this.entryNode.byteLength + this.entryNext.byteLength
+    );
+  }
+
   // ---- build -------------------------------------------------------------------------------------------------
 
   async build(
@@ -133,10 +153,12 @@ export class NavGraph implements NavQuery {
     const world = physics.world;
     const R = physics.R;
     const groups = ((0xffff << 16) | CG.World) >>> 0;
+    const cell = Math.max(1, options.cell ?? CELL);
+    this.cell = cell;
     this.minX = Math.floor(bounds.min.x);
     this.minZ = Math.floor(bounds.min.z);
-    this.nx = Math.ceil((bounds.max.x - this.minX) / CELL);
-    this.nz = Math.ceil((bounds.max.z - this.minZ) / CELL);
+    this.nx = Math.ceil((bounds.max.x - this.minX) / cell);
+    this.nz = Math.ceil((bounds.max.z - this.minZ) / cell);
     const nx = this.nx, nz = this.nz;
     const { mutual = false, levels } = options;
     this.levels = levels ?? null;
@@ -159,9 +181,9 @@ export class NavGraph implements NavQuery {
     };
 
     for (let iz = 0; iz < nz; iz++) {
-      const z = this.minZ + iz + 0.5;
+      const z = this.minZ + (iz + 0.5) * cell;
       for (let ix = 0; ix < nx; ix++) {
-        const x = this.minX + ix + 0.5;
+        const x = this.minX + (ix + 0.5) * cell;
         ray.origin.x = x; ray.origin.z = z; ray.origin.y = TOP_Y;
         hitY.length = 0; hitNx.length = 0; hitNy.length = 0; hitNz.length = 0;
         world.intersectionsWithRay(ray, TOP_Y - BOTTOM_Y, true, collect, undefined, groups);
@@ -211,10 +233,28 @@ export class NavGraph implements NavQuery {
     for (let i = 0; i < nx * nz; i++) colStart[i + 1]! += colStart[i]!;
     // Nodes are already sorted by column, so node ids are the CSR payload.
 
-    const linkA: number[] = [], linkB: number[] = [], linkC: number[] = [], linkK: number[] = [];
+    // Growable typed-array link buffers avoid hundreds of MB of V8 JS-array GC overhead on 1 km+ maps.
+    let capL = Math.max(1 << 16, n0 * 8);
+    let linkA = new Int32Array(capL);
+    let linkB = new Int32Array(capL);
+    let linkC = new Uint16Array(capL);
+    let linkK = new Uint8Array(capL);
+    let m0 = 0;
     const addLink = (a: number, b: number, cost: number, kind: number) => {
-      linkA.push(a); linkB.push(b); linkC.push(Math.min(BUCKETS - 2, Math.max(1, Math.round(cost)))); linkK.push(kind);
+      if (m0 === capL) {
+        capL *= 2;
+        const na = new Int32Array(capL); na.set(linkA); linkA = na;
+        const nb = new Int32Array(capL); nb.set(linkB); linkB = nb;
+        const nc = new Uint16Array(capL); nc.set(linkC); linkC = nc;
+        const nk = new Uint8Array(capL); nk.set(linkK); linkK = nk;
+      }
+      linkA[m0] = a;
+      linkB[m0] = b;
+      linkC[m0] = Math.min(BUCKETS - 2, Math.max(1, Math.round(cost)));
+      linkK[m0] = kind;
+      m0++;
     };
+    const slopeStep = SLOPE_STEP * cell;
     const hasWalk = (a: number, cx: number, cz: number): number => {
       if (cx < 0 || cz < 0 || cx >= nx || cz >= nz) return -1;
       const c = cz * nx + cx;
@@ -223,12 +263,14 @@ export class NavGraph implements NavQuery {
       let best = -1, bestD = 1e9;
       for (let i = colStart[c]!; i < colStart[c + 1]!; i++) {
         const d = Math.abs(py[i]! - y);
-        const lim = sloped || Math.abs(slx[i]!) + Math.abs(slz[i]!) > 0.05 ? SLOPE_STEP : STEP;
+        const lim = sloped || Math.abs(slx[i]!) + Math.abs(slz[i]!) > 0.05 ? slopeStep : STEP;
         if (d <= lim && d < bestD) { bestD = d; best = i; }
       }
       return best;
     };
 
+    const cardCost = Math.round(10 * cell);
+    const diagCost = Math.round(14 * cell);
     const DX = [1, 0, -1, 0, 1, -1, -1, 1], DZ = [0, 1, 0, -1, 1, 1, -1, -1];
     const nbr = new Int32Array(8);
     for (let a = 0; a < n0; a++) {
@@ -242,7 +284,7 @@ export class NavGraph implements NavQuery {
           const s0 = nbr[d - 4]!, s1 = nbr[(d - 3) & 3]!;
           b = s0 >= 0 && s1 >= 0 ? hasWalk(a, cx + DX[d]!, cz + DZ[d]!) : -1;
         }
-        if (b >= 0) addLink(a, b, d < 4 ? 10 : 14, LINK_WALK);
+        if (b >= 0) addLink(a, b, d < 4 ? cardCost : diagCost, LINK_WALK);
       }
       if ((a & 8191) === 0) await onProgress(0.6 + (a / n0) * 0.08);
     }
@@ -265,9 +307,9 @@ export class NavGraph implements NavQuery {
           if (drop > MAX_DROP) break;
           pos.x = px[b]!; pos.y = py[a]! + BODY_LIFT; pos.z = pz[b]!;
           if (world.intersectionWithShape(pos, rot, capsule, undefined, groups)) break;
-          addLink(a, b, 10 * reach + drop * 4, LINK_DROP);
+          addLink(a, b, 10 * reach * cell + drop * 4, LINK_DROP);
           // A short ledge can be vaulted back up.
-          if (drop <= 1.9) addLink(b, a, 10 * reach + drop * 14 + 10, LINK_JUMP);
+          if (drop <= 1.9) addLink(b, a, 10 * reach * cell + drop * 14 + 10, LINK_JUMP);
           break;
         }
       }
@@ -290,7 +332,6 @@ export class NavGraph implements NavQuery {
     }
 
     // Keep only nodes that can reach the hub, so any enemy on the graph has a route.
-    const m0 = linkA.length;
     const rStart = new Int32Array(n0 + 1);
     for (let i = 0; i < m0; i++) rStart[linkB[i]! + 1]!++;
     for (let i = 0; i < n0; i++) rStart[i + 1]! += rStart[i]!;
@@ -455,7 +496,8 @@ export class NavGraph implements NavQuery {
     if (p.x === this.lastLocX && p.y === this.lastLocY && p.z === this.lastLocZ && ring === this.lastLocR) {
       return this.lastLocNode;
     }
-    const ix = Math.floor(p.x - this.minX), iz = Math.floor(p.z - this.minZ);
+    const cell = this.cell;
+    const ix = Math.floor((p.x - this.minX) / cell), iz = Math.floor((p.z - this.minZ) / cell);
     let n = this.inColumn(ix, iz, p.y);
     let best: number;
     if (n >= 0 && Math.abs(this.py[n]! - p.y) < 3) {
@@ -469,11 +511,11 @@ export class NavGraph implements NavQuery {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
             n = this.inColumn(ix + dx, iz + dz, p.y);
             if (n < 0) continue;
-            const d = Math.abs(this.py[n]! - p.y) * 1.5 + r;
+            const d = Math.abs(this.py[n]! - p.y) * 1.5 + r * cell;
             if (d < bestD) { bestD = d; best = n; }
           }
         }
-        if (best >= 0 && bestD < r + 2) break;
+        if (best >= 0 && bestD < r * cell + 2) break;
       }
     }
     this.lastLocX = p.x;
@@ -489,8 +531,9 @@ export class NavGraph implements NavQuery {
    * the unit (ux, uz). The next flow pass is a full one, so nothing keeps following a pointer through the change.
    */
   setBlocked(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, on: boolean): void {
-    const reach = Math.ceil(Math.hypot(halfLength, halfDepth)) + 1;
-    const cx = Math.floor(x - this.minX), cz = Math.floor(z - this.minZ);
+    const cell = this.cell;
+    const reach = Math.ceil(Math.hypot(halfLength, halfDepth) / cell) + 1;
+    const cx = Math.floor((x - this.minX) / cell), cz = Math.floor((z - this.minZ) / cell);
     for (let iz = cz - reach; iz <= cz + reach; iz++) {
       for (let ix = cx - reach; ix <= cx + reach; ix++) {
         if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) continue;
@@ -520,9 +563,10 @@ export class NavGraph implements NavQuery {
    */
   setHazard(x: number, z: number, y: number, radius: number, delta: number): void {
     if (this.nodeCount === 0 || delta === 0) return;
-    const reach = Math.ceil(radius) + 1;
+    const cell = this.cell;
+    const reach = Math.ceil(radius / cell) + 1;
     const r2 = radius * radius;
-    const cx = Math.floor(x - this.minX), cz = Math.floor(z - this.minZ);
+    const cx = Math.floor((x - this.minX) / cell), cz = Math.floor((z - this.minZ) / cell);
     let changed = false;
     for (let iz = cz - reach; iz <= cz + reach; iz++) {
       for (let ix = cx - reach; ix <= cx + reach; ix++) {
@@ -707,7 +751,7 @@ export class NavGraph implements NavQuery {
   }
 
   nearest(position: THREE.Vector3, maxDist: number, out: THREE.Vector3): boolean {
-    const n = this.locate(position, Math.min(24, Math.ceil(maxDist)));
+    const n = this.locate(position, Math.min(24, Math.ceil(maxDist / this.cell)));
     if (n < 0) return false;
     const dx = this.px[n]! - position.x, dy = this.py[n]! - position.y, dz = this.pz[n]! - position.z;
     if (dx * dx + dy * dy + dz * dz > maxDist * maxDist) return false;
@@ -716,7 +760,7 @@ export class NavGraph implements NavQuery {
   }
 
   groundHeight(x: number, y: number, z: number): number {
-    const ix = Math.floor(x - this.minX), iz = Math.floor(z - this.minZ);
+    const ix = Math.floor((x - this.minX) / this.cell), iz = Math.floor((z - this.minZ) / this.cell);
     if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return NaN;
     const c = iz * this.nx + ix;
     let best = -1;

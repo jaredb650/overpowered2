@@ -8,14 +8,15 @@
 import * as THREE from 'three';
 import type { WorldMaterialName } from '../../core/contracts';
 import { finalizeSignUVs, signRect } from './signs';
+import { finalizeNeonUVs } from './neonSign';
 import { finalizeStencilUVs } from './stencil';
 
-export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood';
+export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood' | 'neon';
 
 export const MATERIALS: readonly Mat[] = [
   'concrete', 'concreteDark', 'asphalt', 'steel', 'steelDark', 'rust', 'grate', 'hazard', 'panel', 'tile',
   'dirt', 'glass', 'rubber', 'paintRed', 'paintYellow', 'paintWhite',
-  'emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'stencil', 'plywood',
+  'emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'stencil', 'plywood', 'neon',
   'plaster', 'carpet', 'emissiveDim', 'screen',
 ];
 
@@ -28,7 +29,7 @@ const MAP_MIN = -180;
 const MAP_SIZE = 360;
 
 export const MAT_INDEX = new Map<Mat, number>(MATERIALS.map((m, i) => [m, i]));
-const emissiveMats = new Set<Mat>(['emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'emissiveDim', 'screen']);
+const emissiveMats = new Set<Mat>(['emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'neon', 'emissiveDim', 'screen']);
 export const isEmissive = (m: Mat) => emissiveMats.has(m);
 
 export class Bucket {
@@ -138,6 +139,16 @@ export class Geo {
   /** Last bucket lookup, because primitives usually come in runs. */
   private lastKey = -1;
   private last: Bucket | null = null;
+  private chunkMin = MAP_MIN;
+  private chunkSize = MAP_SIZE;
+
+  /** Overrides the spatial chunking domain for maps larger than the default 360 m square. Call before writing geometry. */
+  setChunkBounds(min: number, size: number): void {
+    this.chunkMin = min;
+    this.chunkSize = size;
+    this.lastKey = -1;
+    this.last = null;
+  }
 
   clear(): void {
     this.buckets.clear();
@@ -193,8 +204,8 @@ export class Geo {
 
   private bucket(wx: number, wz: number): Bucket {
     const across = this.across;
-    let cx = ((wx - MAP_MIN) / MAP_SIZE * across) | 0;
-    let cz = ((wz - MAP_MIN) / MAP_SIZE * across) | 0;
+    let cx = ((wx - this.chunkMin) / this.chunkSize * across) | 0;
+    let cz = ((wz - this.chunkMin) / this.chunkSize * across) | 0;
     cx = cx < 0 ? 0 : cx >= across ? across - 1 : cx;
     cz = cz < 0 ? 0 : cz >= across ? across - 1 : cz;
     const chunk = cz * across + cx;
@@ -632,6 +643,7 @@ export class Geo {
       const g = new THREE.BufferGeometry();
       const uv = b.uv.slice(0, b.nv * 2);
       if (b.mat === 'signs') finalizeSignUVs(uv, b.nv);
+      else if (b.mat === 'neon') finalizeNeonUVs(uv, b.nv);
       else if (b.mat === 'stencil') finalizeStencilUVs(uv, b.nv);
       g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, b.nv * 3), 3));
       g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 3), 3));

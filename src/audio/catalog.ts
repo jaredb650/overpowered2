@@ -700,6 +700,20 @@ function shot(id: string, file: string, mix: MixClass, level: number, loud: numb
 }
 
 /**
+ * The Trommel's dry round: its place on the ladder, and its file's loudness (`analyze.ts` `loudness`) and peak as the game
+ * decodes it (48 kHz, the audio report).
+ */
+const TROMMEL = { level: 0.26, loud: 0.312, peak: 0.893 } as const;
+/** The spin-up's peak, decoded the same way. */
+const SPIN_UP_PEAK = 0.755;
+/** One gain for the three spin files: the spin-up's peak 7 dB under one dry round's (0.744 played, so 0.332): 0.439. */
+export const SPIN_GAIN = ((TROMMEL.level / TROMMEL.loud) * TROMMEL.peak * 10 ** (-7 / 20)) / SPIN_UP_PEAK;
+
+function spin(id: string, loop: boolean): SoundDef {
+  return { ...MIX.loop2d, volume: SPIN_GAIN, id, kind: 'sample', loop, file: `guns/${id}.mp3`, fallback: `${id}_synth` };
+}
+
+/**
  * The gun sound update (sfx/guns, the owner's own generated recordings), the Sabot and autocannon shots among them.
  * One ladder, about 6 dB from bottom to top: light guns at the old SMG's level (0.14), shotguns at the old shotgun's
  * (0.23), the heavy single shots on top. A gun that fires fast sits a little under one that fires once.
@@ -742,11 +756,19 @@ const gunShots: SoundDef[] = [
   shot('smg_shot', 'guns/smg_shot.mp3', 'gun', 0.28, 0.105),
   // The SMG with its suppressor (the owner's, 2026-11-15): ~3.4 dB under the bare SMG, and less of it in the room.
   shot('smg_suppressed_shot', 'guns/smg_suppressed_shot.mp3', 'gun', 0.19, 0.17, { send: 0.08 }),
-  // The Tacker's own (the owner's, 2026-12-03, tackerShot.mp3 / tackerSuppressed.mp3), played as recorded: on the ladder at what it
+  // The Tacker's own (the owner's, 2026-12-03, tackerShot.mp3 / tackerSuppressed.mp3; replaced 2026-12-04 by tackerShotNew.mp3 /
+  // tackerSuppressedNew.mp3, loudness remeasured so the played level is unchanged), played as recorded: on the ladder at what it
   // had as the SMG's shot at pitch 1.28 and volume 0.92 (0.26), and through its can at the SMG can's 0.19 (2.7 dB under). Four
   // voices and one start a frame like the SMG: at 1,250 rpm each shot rings 0.19 s before the next-but-three retriggers it.
-  shot('tacker_shot', 'guns/tacker_shot.mp3', 'gun', 0.26, 0.2481),
-  shot('tacker_suppressed_shot', 'guns/tacker_suppressed_shot.mp3', 'gun', 0.19, 0.2267, { send: 0.08 }),
+  shot('tacker_shot', 'guns/tacker_shot.mp3', 'gun', 0.26, 0.2276),
+  shot('tacker_suppressed_shot', 'guns/tacker_suppressed_shot.mp3', 'gun', 0.19, 0.2384, { send: 0.08 }),
+  // The Tacker's magazine (the owner's, 2026-12-04, tackerRemoveMag.mp3 / tackerInsertMag.mp3): played where the shared synth
+  // `reload_mag_out` / `reload_mag_in` they replace played (0.126 as heard), so 6.3 dB under the shot and level with its charging
+  // handle. The insert is cut in two at 190 ms, the slide into the grip and the seat clunk, so each lands on its own moment of the
+  // clip at any reload speed; the slide-in keeps the gain it shares with the clunk in the recording.
+  shot('tacker_mag_out', 'guns/tacker_mag_out.mp3', 'foley', 0.126, 0.1355),
+  shot('tacker_mag_insert', 'guns/tacker_mag_insert.mp3', 'foley', 0.126 * (0.198 / 0.2597), 0.198),
+  shot('tacker_mag_in', 'guns/tacker_mag_in.mp3', 'foley', 0.126, 0.2597),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
   // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under
@@ -833,6 +855,20 @@ const gunShots: SoundDef[] = [
   shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
+  // The Trommel (the owner's minigun recordings, 2026-12-04; weapons/trommelSound.ts). One dry round a round fired, at the
+  // gun's real rate, and the wet round with its tail as the last of a burst. Mono, 160 kbit/s, peaks at -1 dB; the dry round
+  // is faded out from 90 to 130 ms after its onset (half cosine) and cut there. 0.26 on the ladder, the Tacker's: a barrage
+  // measures 0.39 at 25 rounds a second (3.6 dB over one round), level with the Piledriver's single shot (0.39), over the
+  // Flail's (0.34) and the old barrage loop (0.345), and 6.4 dB over reload foley (0.125). The wet round plays at the dry
+  // one's gain, as recorded. Nine voices, oldest out: at 66 a second nine rounds ring at once. The jitter is the caller's.
+  { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
+  { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
+  // Every rotary gun's spin (audio/minigun.ts), the owner's recordings, mono and on one gain so they keep their recorded
+  // balance: the spin-up's peak plays 7 dB under one dry round's (the owner: the spin was "way louder than the shots").
+  // The loop is cut from its onset and crossfaded into itself over 60 ms; the run-down fades over its last 40 ms.
+  spin('minigun_spinup', false),
+  spin('minigun_spin_loop', true),
+  spin('minigun_spindown', false),
 ];
 
 /**

@@ -54,8 +54,8 @@ export type WeaponId =
  * Gimlet's ACOG, red dot, suppressor and under-barrel launcher, and AP and HP rounds for the SMG, the rifles and the pistols.
  */
 export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'reddot' | 'raufoss' | 'harrowAcog' | 'gimletAcog' | 'gimletDot' | 'gimletCan' | 'gimletGl'
-  // The heavy guns' mods: the Trommel's 12 mm rechamber and the Sabot's muzzle brake.
-  | 'trommel12' | 'sabotBrake'
+  // The heavy guns' mods: the Trommel's 12 mm rechamber, ammo backpack, overdrive motor and spiderweb sight, and the Sabot's muzzle brake.
+  | 'trommel12' | 'trommelPack' | 'trommelMotor' | 'trommelSight' | 'sabotBrake'
   // The Ultramag's suppressor, reflex sight, laser module, extended magazine, compensator, lightened slide, hair trigger and Hyper Mag rebarrel.
   | 'ultramagCan' | 'ultramagDot' | 'ultramagLam' | 'ultramagMag' | 'ultramagComp' | 'ultramagSlide' | 'ultramagTrigger' | 'ultramagHyper'
   // The Deuce's quad barrels and speed loader, the pump's choke, the Judge's extended hammer and comfort grip.
@@ -106,10 +106,10 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
-  // sawn-off and choked long barrels, extended tube, muzzle brake or duckbill choke, greased pump, walnut stock, ribbed and slick forends, and
+  // sawn-off and choked long barrels, extended tube, muzzle brake, duckbill or Pound of Flesh choke, greased pump, walnut stock, ribbed and slick forends, and
   // the shared light, laser sight and reflex sight.
   | 'mattockSlug' | 'mattockRubber' | 'mattockDragon' | 'mattockFlechette' | 'mattockFlash' | 'mattockSawn' | 'mattockLong'
-  | 'mattockTube' | 'mattockBrake' | 'mattockDuckbill' | 'mattockGrease' | 'mattockWalnut' | 'mattockRibbed' | 'mattockSlick'
+  | 'mattockTube' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'mattockGrease' | 'mattockWalnut' | 'mattockRibbed' | 'mattockSlick'
   | 'mattockLight' | 'mattockLam' | 'mattockDot'
   // Bodkin mods: 4x optic, extended mag, 5-round burst, full-auto conversion, tungsten darts, 20mm OICW airburst launcher.
   | 'bodkinAcog' | 'bodkinMag' | 'bodkinBurst5' | 'bodkinAuto' | 'bodkinTungsten' | 'bodkinOicw'
@@ -500,6 +500,10 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
+  impactFx?: 'slug';
+  /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
+  pierceKeep?: number;
   force?: number;
   /** Extra rotational twist & high-velocity ragdoll fling multiplier (Hyper Mag Rebarrel). */
   ragdollTorque?: number;

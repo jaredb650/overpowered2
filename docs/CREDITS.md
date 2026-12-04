@@ -78,7 +78,15 @@ pulled back, flicked up into the notch, magazine out, magazine in, handle slappe
 `harrowBeefierSuppressed.mp3` (trimmed, mixed down to mono, normalised, faded out).
 `tacker_shot.mp3` and `tacker_suppressed_shot.mp3` (the Tacker's shot, bare and through its suppressor; 2026-12-03, the owner's
 `tackerShot.mp3` and `tackerSuppressed.mp3`) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed, mixed down to mono,
-normalised and encoded to 44.1 kHz MP3.
+normalised and encoded to 44.1 kHz MP3. Both were replaced on 2026-12-04 by the owner's own `tackerShotNew.mp3` and
+`tackerSuppressedNew.mp3` (trimmed, mixed down to mono, normalised, faded out).
+`tacker_mag_out.mp3`, `tacker_mag_insert.mp3` and `tacker_mag_in.mp3` (the Tacker's magazine coming out, sliding in and seating;
+2026-12-04) in `public/audio/sfx/guns` are the owner's own `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`, trimmed, mixed down to
+mono, normalised and faded out; the insert is cut in two before its seat clunk.
+The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/guns` are the owner's own recordings too, the owner's minigun
+set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
+tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to
+mono, normalised and encoded to 44.1 kHz MP3 at 160 kbit/s.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,

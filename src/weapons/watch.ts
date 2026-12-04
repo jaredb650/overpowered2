@@ -16,11 +16,11 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
-import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
+import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
-import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
+import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
 import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
@@ -30,7 +30,9 @@ import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
-import { flashBurst } from './mattockFire';
+import { flashBurst, slugWave } from './mattockFire';
+import { RoundPacer } from './trommelSound';
+import { spinupOffset } from '../audio/minigun';
 
 // ---------------------------------------------------------------------------------------------
 // The table
@@ -155,6 +157,9 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   deuceLong: { look: 'pellets', sees: 'the tighter long-barrel pattern (the cone the shooter used is sent)' },
   deuceQuad: { look: 'pellets', sees: 'four barrels\' worth of pellets and echoes on a right click' },
   trommel12: { look: 'round', sees: 'the heavy round through walls in place of the 7.62 mm burst, the barrage a step lower' },
+  trommelPack: { look: 'none', sees: 'a belt to the pack in place of the drum: draws straight from reserve so they never pause to reload' },
+  trommelMotor: { look: 'rate', sees: 'the faster spin-up and thirty-two rounds a second' },
+  trommelSight: { look: 'none', sees: SIGHT },
   autocannonFlak: { look: 'shell', sees: 'the flak shell\'s air burst: ring, sparks, light and fragment tracers' },
   autocannonBarrel: { look: 'shell', sees: 'the faster 20 mm shell in flight' },
   rocketTube: { look: 'shell', sees: 'the faster rocket in flight' },
@@ -273,7 +278,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   shearMagwell: { look: 'none', sees: MAGWELL },
   shearLight: { look: 'light', sees: LIGHT },
   shearLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
-  mattockSlug: { look: 'round', sees: 'one heavy slug tracer and a big wall impact in place of the pellets' },
+  mattockSlug: { look: 'round', sees: 'one round through a file of men, a hole through each and the biggest swell, the men beside its line knocked flat (the host\'s knockdowns), the dead thrown down the line' },
   mattockRubber: { look: 'round', sees: 'one round, no blood where it lands, the report a little higher' },
   mattockFlash: { look: 'round', sees: 'one round and a white flash burst with a crack where it lands' },
   mattockDragon: { look: 'pellets', sees: 'a tongue of flame, wide shower of glowing sparks, orange tracers and scorches' },
@@ -283,6 +288,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockTube: { look: 'none', sees: MAG },
   mattockBrake: { look: 'report', sees: 'the flash thrown sideways out of the brake\'s ports and a sharper crack on the report' },
   mattockDuckbill: { look: 'pellets', sees: 'the flat fan of pellets, wide across and squeezed up and down (the row\'s ellipse, from the same seed), and the flash fanned flat' },
+  mattockPound: { look: 'pellets', sees: 'the beam: every pellet in a tight cone (the row\'s, from the same seed) into one man, and the long narrow jet of a flash' },
   mattockGrease: { look: 'rate', sees: 'the faster pump: the rack heard sooner' },
   mattockWalnut: { look: 'none', sees: 'less kick for the shooter: nothing a watcher sees' },
   mattockRibbed: { look: 'none', sees: 'less shake for the shooter: nothing a watcher sees' },
@@ -345,7 +351,7 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
-  shots: 0, rays: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
+  shots: 0, rays: 0, slugWaves: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
   raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
@@ -354,6 +360,8 @@ export class Watcher {
   private def: WeaponDef = WEAPONS.smg;
   private weapon: WeaponId = 'smg';
   private readonly mods = new Set<ModId>();
+  /** The bodies near a teammate's slug, for its wave (host only). */
+  private readonly found: EnemyInstance[] = [];
   private puppet: Lance | null = null;
   private raufoss: Raufoss | null = null;
   private readonly shot: ShotSpec = { damage: 0, source: '', team: 'player' };
@@ -367,6 +375,9 @@ export class Watcher {
   private barrage: LoopHandle | null = null;
   private barrageLeft = 0;
   private barragePitch = 1;
+  /** Their Trommel, heard a round at a time (weapons/trommelSound.ts): its rounds spread back out, and whether a burst is on. */
+  private readonly pacer = new RoundPacer();
+  private pacing = false;
   /** Their rocket's laser sight: on while it is up, and where its dot lies. A wired rocket of theirs steers for it. */
   readonly laser = { on: false, at: new THREE.Vector3() };
   /** True once they have said what they hold (`hold`). */
@@ -511,6 +522,11 @@ export class Watcher {
             flashBurst(this.ctx, res.end);
             WATCHED.flashBursts++;
           }
+          // A teammate's slug: its wave is the host's to throw (mattockFire.ts `slugWave`), which every screen then shows.
+          if (def.slug && this.ctx.coop?.hosting) {
+            WATCHED.slugWaves++;
+            slugWave(this.ctx, origin, res.end, d, this.found);
+          }
         }
         WATCHED.rays++;
       }
@@ -565,21 +581,32 @@ export class Watcher {
   }
 
   /** A sound of theirs, from their muzzle: placed and faded by distance as any sound in the world. */
-  private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0): void {
+  private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
     o.volume = volume;
     o.pitch = pitch;
     o.pitchJitter = pitchJitter;
     o.delay = delay > 0 ? delay : undefined;
+    o.offset = offset > 0 ? offset : undefined;
     this.ctx.audio.play(id, o);
     WATCHED.sounds++;
   }
 
-  /** The rotary cannon has no report a round: its barrage is a loop, heard from their gun while the rounds keep coming. */
+  /**
+   * The rotary cannon's rounds. The Trommel's are heard one by one from their gun, as they hear them, spread back out to the
+   * rate they arrive at; the old Buzzsaw's (`?slot8=old`) barrage is a loop, heard while the rounds keep coming.
+   */
   private rattle(def: WeaponDef): void {
     this.barragePitch = def.loopPitch ?? 1;
     this.barrageLeft = BARRAGE_GAP;
+    if (!SLOT8_OLD) {
+      this.pacing = true;
+      const t = this.ctx.time;
+      this.pacer.round(this.ctx.audio, t.frame, t.realDt, t.realElapsed, def.interval, this.barragePitch, REPORT, this.muzzleAt);
+      WATCHED.sounds++;
+      return;
+    }
     if (this.barrage) return;
     this.barrage = this.ctx.audio.startLoop?.('minigun_fire_loop', { position: this.muzzleAt, volume: REPORT, pitch: this.barragePitch }) ?? null;
   }
@@ -909,7 +936,9 @@ export class Watcher {
       // The rotary cannon's barrels: their spin-up as they begin to turn, their run-down as they stop, from the gun.
       WATCHED.whines++;
       this.shooter.muzzle(this.muzzleAt);
-      this.say(on ? 'minigun_spinup' : 'minigun_spindown', REPORT);
+      const spinPitch = this.def.spin?.pitch ?? 1;
+      const offset = on ? spinupOffset(this.def.spin?.spinUp ?? TUNING.buzzsaw.spinUp, TUNING.buzzsaw.spinUp, spinPitch) : 0;
+      this.say(on ? 'minigun_spinup' : 'minigun_spindown', REPORT, spinPitch, 0, 0, offset);
       return;
     }
     if (kind === 'hose') {
@@ -960,6 +989,13 @@ export class Watcher {
         this.barrage = null;
         this.say('minigun_fire', REPORT, this.barragePitch);
       }
+    }
+    if (this.pacing && (this.barrageLeft -= dt) <= 0) {
+      // Their burst is over (their word, or a second without a round): the wet last round, in the slot after the last.
+      this.pacing = false;
+      const t = this.ctx.time;
+      this.pacer.last(this.ctx.audio, t.frame, t.realDt, t.realElapsed, this.barragePitch, REPORT, this.shooter.muzzle(this.muzzleAt));
+      WATCHED.sounds++;
     }
   }
 

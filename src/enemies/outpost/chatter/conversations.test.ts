@@ -60,7 +60,23 @@ describe('the rescue, with every turn it can take', () => {
     w.player.position.copy(patient.e.position).add(new THREE.Vector3(5, 0, 0));
     comms.talk.rescue('go', rescuer, patient, null);
     run(8, 100);
-    expect(kinds(heard)).toEqual(['rescue', 'rescueBait']);
+    // With no escort a squadmate may cover him (now and then when the wounded man has answered).
+    expect(kinds(heard).slice(0, 2)).toEqual(['rescue', 'rescueBait']);
+    for (const l of heard.slice(2)) {
+      expect(l.kind).toBe('covering');
+      expect([rescuer.e, patient.e]).not.toContain(l.enemy);
+    }
+  });
+
+  it('a wounded man who cannot answer: a squadmate covers the rescuer instead, in another voice', () => {
+    const { heard, rescuer, patient, comms, run } = squadOf();
+    patient.injuries.mute = true;
+    expect(comms.talk.rescue('go', rescuer, patient, null)).toBe(true);
+    run(8);
+    expect(kinds(heard)).toEqual(['rescue', 'covering']);
+    expect(heard[1]!.enemy).not.toBe(rescuer.e);
+    expect(heard[1]!.enemy).not.toBe(patient.e);
+    expect(heard[1]!.voice).not.toBe(heard[0]!.voice);
   });
 
   it('drag, treatment, back on his feet (and remembered), or patched but unable to stand', () => {

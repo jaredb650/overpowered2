@@ -11,7 +11,7 @@ import type { MapId } from '../world/map/maps';
  * `outpost` is Endless Humans. The id is older than the campaign, and URLs and score tables are keyed on it. `defense` is
  * Outpost Defense, Endless Humans' tower defense (docs/proposals/outpost-defense.md).
  */
-export type ContractId = 'campaign' | 'foreclosure' | 'quiet_title' | 'bank_run' | 'desert_raid' | 'crossfire' | 'crossfire_strait' | 'crossfire_halcyon' | 'crossfire_return' | 'deprecation' | 'sump' | 'sump_works' | 'sump_deep' | 'sump_kettle' | 'crucible' | 'outpost' | 'rooftop' | 'badlands' | 'endless_war' | 'dogfight' | 'defense' | 'retraining';
+export type ContractId = 'campaign' | 'foreclosure' | 'quiet_title' | 'bank_run' | 'desert_raid' | 'crossfire' | 'crossfire_strait' | 'crossfire_halcyon' | 'crossfire_return' | 'deprecation' | 'sump' | 'sump_works' | 'sump_deep' | 'sump_kettle' | 'crucible' | 'outpost' | 'rooftop' | 'badlands' | 'endless_war' | 'dogfight' | 'defense' | 'proving_ground' | 'retraining';
 
 /** Who lives there. Section 15's faction rules hang off this: pain, fear, bleeding, gib thresholds. */
 export type FactionId = 'swarm' | 'humans';
@@ -83,6 +83,10 @@ export interface ContractDef {
   hidden?: boolean;
   /** Disables The Commander entirely (no briefings, barks, adaptations, or boss spawn) for truly endless human survival modes like Rooftop. */
   noCommander?: boolean;
+  /** Always unranked: never reads, announces, or writes high scores or progression unlocks. */
+  unranked?: boolean;
+  /** Solo only for now: unavailable in co-op lobby mode picker. */
+  soloOnly?: boolean;
   /** localStorage key of this contract's high score. */
   scoreKey: string;
   /**
@@ -710,6 +714,35 @@ export const CONTRACTS: readonly ContractDef[] = [
       ],
     },
     scoreKey: 'op2_highscore.defense',
+  },
+  {
+    id: 'proving_ground',
+    name: 'The Sandbox',
+    map: 'proving_ground',
+    faction: 'swarm',
+    waves: 'swarm',
+    ai: 'swarm',
+    wounds: 'limbs',
+    rewards: { backShot: 1 },
+    noCommander: true,
+    unranked: true,
+    soloOnly: true,
+    briefing: {
+      ref: 'Form 0000-P',
+      subject: 'The contractor, on open-floor proving ground access',
+      body: [
+        'Nothing here counts. The Galactic Council has leased 1.3 square kilometres of concrete, tarmac, berms, and empty airspace so you may discharge ordnance, invert vehicles, and test ankles without filing a casualty notice.',
+        'Eight testing sectors ring the central hub: Bombing Range, Airfield, Helipad, Observation Bunker, Driving Course, Parkour, and Shooting Range. A Nomad Quad is parked beside your drop mark.',
+        'No waves deploy unless requested. No high scores are recorded. No progression unlocks are granted. Enjoy the quiet while the perimeter gates remain shut.',
+      ],
+      terms: [
+        ['Site', 'Proving Ground 01 (1100 x 1180 m)'],
+        ['Access', 'Open, unranked, solo only for now'],
+        ['Waves', 'Standby (manual Wave Control)'],
+        ['Liability', 'Declined in advance'],
+      ],
+    },
+    scoreKey: 'op2_highscore.proving_ground',
   },
   {
     id: 'retraining',

@@ -29,7 +29,7 @@ import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance } from '../../core/gameplay';
 import { pickBurnRow } from './chatter/burnRows';
 import { CONDITION_FLAGS, conceptOpen, conditionOf, type SpeakerCondition } from './chatter/condition';
-import { personalityOf } from './chatter/personality';
+import { CAST, personalityOf, type Personality } from './chatter/personality';
 import { Conversations } from './chatter/conversations';
 import { heardRows } from './chatter/heard';
 
@@ -99,10 +99,149 @@ const burnSpeaker = (s: Soldier): BurnSpeaker => ({
 });
 /** A man's own pain cuts whatever he was saying. */
 const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying', 'limbLost', 'artery', 'gut', 'downed', 'plateGone']);
-/** Lines that bring an answer from another man in the squad, after the call has been said. */
 /** Radio calls that another squad's operator answers. */
 export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy' };
-export const CHAIN: Partial<Record<CommsKind, CommsKind>> = { frag: 'ack', flash: 'ack', reloading: 'covering', gunDown: 'hold', rocketOut: 'ack', merge: 'ack' };
+/**
+ * A call another man of the squad answers, after it has been said: the answer's concept, how often, and who answers first.
+ * `lead`: the squad's leader if he is in earshot (he steadies the man); `prefer`: these personalities first (CAST); else his
+ * buddy, else the nearest. Every answer is an existing row pool (the answers were voiced in all four voices).
+ *
+ * "Talk to each other" (2026-12-03): the owner heard new voices but no more interaction. A probe of what a player really hears
+ * (tools/scripts/chatter-talk.mjs) found that only 13 to 21 % of heard lines were part of an exchange and two thirds were one-off
+ * barks; the common calls of a fight now bring their answer: a reload or a dry gun is covered, an order is acknowledged, a man
+ * down is answered, a wounded man is told to stay down, a panicking man is told to hold (docs/notes/chatter.md, "Talking to each
+ * other").
+ */
+export interface Answer {
+  kind: CommsKind;
+  chance: number;
+  lead?: boolean;
+  prefer?: readonly Personality[];
+  /** His personality's own row wins where there is one. */
+  personal?: boolean;
+  /**
+   * The third turn: the man who called replies to the answer ("I'm hit!" -> "You good?" -> "Still in it."), `thenChance` of the
+   * time (default 1). Only when he can say it when the answer is chosen, and only after the answer was really said.
+   */
+  then?: CommsKind;
+  thenChance?: number;
+  /** Facts both the answer and the reply are said with ("Plate held!" asks the plate's own "You good?"). */
+  flags?: Readonly<Record<string, boolean>>;
+  /** Only a man who sees the player himself ("Contact!" -> "Eyes on."). */
+  sees?: boolean;
+  /**
+   * Only a frightened man (broken, panicking or running himself), and one who is running still counts ("Run!" -> "Wait for
+   * me!"). Without it the answerer is a man still in the fight.
+   */
+  scared?: boolean;
+}
+/**
+ * A call's answer, or its answers in order of preference: one roll against their summed chances picks one, and when nobody can
+ * give it (no frightened man near for "Wait for me!") the next is tried, so the call is answered as often as the sum says.
+ *
+ * "Talking to each other 2" (2026-12-04): the owner asked for the missing lines to be written and voiced. 23 new answers
+ * (rows 2579 to 2818) and the third turns: a hit is checked on ("You good?" -> "Still in it."), a bleeding man is told to
+ * press on it and answers, a panicking man is steadied by whoever is beside him and answers, a rout has its own two voices
+ * ("Run!" -> "Wait for me!" -> "Then keep up!"), a steady man tells a runner to get back ("No! I'm done!"), a dying man is
+ * answered and says his last, "Contact!" is confirmed by a man who sees him too, a reload is covered and the man is back up,
+ * a dry man is thrown a magazine, a lost contact, a hit on the player, a man back from a rung bell and a surrender are
+ * answered, and a man down is answered and acknowledged (docs/notes/chatter.md, "Talking to each other 2").
+ */
+export type Answers = Answer | readonly Answer[];
+export const CHAIN: Partial<Record<CommsKind, Answers>> = {
+  frag: { kind: 'ack', chance: 1 },
+  flash: { kind: 'ack', chance: 1 },
+  rocketOut: { kind: 'ack', chance: 1 },
+  merge: { kind: 'ack', chance: 1 },
+  reloading: { kind: 'covering', chance: 1, then: 'backUp', thenChance: 0.35 },
+  gunDown: { kind: 'hold', chance: 1 },
+  dry: [
+    { kind: 'spareMag', chance: 0.35, then: 'magThanks', thenChance: 0.6 },
+    { kind: 'covering', chance: 0.55 },
+  ],
+  pinning: { kind: 'covering', chance: 0.6 },
+  flanking: { kind: 'covering', chance: 0.4 },
+  opening: { kind: 'ack', chance: 0.6 },
+  moving: { kind: 'stackOn', chance: 0.6 },
+  rushing: { kind: 'obey', chance: 0.7 },
+  breach: { kind: 'obey', chance: 0.7 },
+  flushing: { kind: 'obey', chance: 0.6 },
+  cutoff: { kind: 'obey', chance: 0.7 },
+  regroup: { kind: 'obey', chance: 0.7 },
+  fallback: { kind: 'obey', chance: 0.6 },
+  takingCommand: { kind: 'obey', chance: 0.8 },
+  hold: { kind: 'obey', chance: 0.4 },
+  contact: { kind: 'eyesOn', chance: 0.45, sees: true },
+  lost: { kind: 'lostReply', chance: 0.45, prefer: CAST.flat },
+  playerHit: { kind: 'playerHitReply', chance: 0.45 },
+  wounded: { kind: 'playerHitReply', chance: 0.35 },
+  medic: [
+    { kind: 'pressure', chance: 0.35, then: 'pressureReply', thenChance: 0.5 },
+    { kind: 'hold', chance: 0.25, lead: true },
+  ],
+  hit: [
+    { kind: 'checkIn', chance: 0.35, then: 'checkInReply', thenChance: 0.85 },
+    { kind: 'hold', chance: 0.12, lead: true },
+  ],
+  plateHeld: { kind: 'checkIn', chance: 0.35, then: 'checkInReply', thenChance: 0.85, flags: { plate: true } },
+  pierced: { kind: 'checkIn', chance: 0.45, then: 'checkInReply', thenChance: 0.85 },
+  gut: [
+    { kind: 'pressure', chance: 0.4, then: 'pressureReply', thenChance: 0.5, flags: { gut: true } },
+    { kind: 'hold', chance: 0.15, lead: true },
+  ],
+  artery: [
+    { kind: 'pressure', chance: 0.45, then: 'pressureReply', thenChance: 0.5 },
+    { kind: 'hold', chance: 0.1, lead: true },
+  ],
+  limbLost: { kind: 'pressure', chance: 0.45, then: 'pressureReply', thenChance: 0.4, flags: { limb: true } },
+  downed: { kind: 'hold', chance: 0.35, lead: true },
+  dying: { kind: 'dyingReply', chance: 0.6, then: 'dyingLast', thenChance: 0.5 },
+  plateGone: { kind: 'covering', chance: 0.5 },
+  panic: [
+    { kind: 'waitUp', chance: 0.25, scared: true, then: 'keepUp', thenChance: 0.5 },
+    { kind: 'steady', chance: 0.3, then: 'steadyReply', thenChance: 0.6 },
+    { kind: 'hold', chance: 0.15, lead: true },
+  ],
+  flee: [
+    { kind: 'waitUp', chance: 0.4, scared: true, then: 'keepUp', thenChance: 0.5 },
+    { kind: 'getBack', chance: 0.3, lead: true, then: 'refuseBack', thenChance: 0.5 },
+  ],
+  fear: [
+    { kind: 'steady', chance: 0.3, then: 'steadyReply', thenChance: 0.5 },
+    { kind: 'hold', chance: 0.1, lead: true },
+  ],
+  scream: [
+    { kind: 'pressure', chance: 0.3, then: 'pressureReply', thenChance: 0.4 },
+    { kind: 'hold', chance: 0.2, lead: true },
+  ],
+  leaderDown: { kind: 'deathSeenReply', chance: 0.5, prefer: CAST.flat, personal: true },
+  dazed: { kind: 'dazedReply', chance: 0.4 },
+  cleared: { kind: 'welcomeBack', chance: 0.45 },
+  surrender: { kind: 'surrenderSeen', chance: 0.4 },
+  manDown: { kind: 'deathSeenReply', chance: 0.7, prefer: CAST.flat, personal: true, then: 'griefAck', thenChance: 0.35 },
+};
+
+/** A call's answers as a list (`CHAIN` holds one or several). */
+export const answersOf = (kind: CommsKind): readonly Answer[] => {
+  const a = CHAIN[kind];
+  return !a ? [] : Array.isArray(a) ? a : [a as Answer];
+};
+/** Metres an answer carries: the man answering is within this of the man who called. */
+export const ANSWER_RANGE = 40;
+/**
+ * Command's fix is acknowledged on the net by the radioman or leader nearest the player, within this: the radio is heard at any
+ * distance (55 m until 2026-12-04, which answered 3 fixes in 47).
+ */
+export const FIX_ANSWER_RANGE = Infinity;
+/** Seconds an answer may wait for its squad's turn before it is left out. */
+const ANSWER_WAIT = 2.5;
+/**
+ * The air is full: this many lines said in the last `BUSY_SECONDS` across the map, and no new answer is started (an answer skips
+ * the line gap, so in a frantic fight answers would stack on top of the barks). A real fight says 20 to 25 lines a minute and is
+ * this full for about 2 % of its lines (tools/scripts/chatter-talk.mjs); 10 in 10 s was 12 % and cut a hundred answers in 8 runs.
+ */
+const BUSY_LINES = 30;
+const BUSY_SECONDS = 30;
 /** A hit this big stops a sentence whatever hit it was: a share of his health, or a limb. */
 const BIG_HIT = 0.3;
 /** Metres of height that make "above us" or "under us", and the speeds that make "charging" and "too fast". */
@@ -200,6 +339,14 @@ interface Pending {
   at: number;
   wanted: number;
   reply: boolean;
+  /** When it was queued: an answer whose man has spoken since (he threw his own grenade) has moved on, and is not said. */
+  queued: number;
+  /** A fixed answer: the call it answers and who called, so another man can answer when the one chosen cannot. */
+  answer: Answer | null;
+  from: Soldier | null;
+  fromUid: number;
+  /** The caller's reply to this answer, once it is said (rolled when the answer was chosen); null for none. */
+  then: CommsKind | null;
 }
 
 export class Comms {
@@ -237,6 +384,21 @@ export class Comms {
   private gapLight = false;
   /** When each man (by uid) last said a kind with a `PER_MAN_GAP`. */
   private readonly manAt = new Map<number, number>();
+  /**
+   * Squads with an answer coming (a conversation's next line, a call's answer), until when: their men's ordinary calls wait
+   * behind it, so a reply is never crowded out by a new one-off bark of the same squad. A critical line still cuts in.
+   */
+  private readonly floor = new Map<OutpostSquad, number>();
+  /** Why the last `say` said nothing (a probe's readout, tools/scripts/chatter-talk.mjs): a word, never a new string. */
+  refusal = '';
+  /** When the last `BUSY_LINES` lines were said (a ring; the oldest at `airHead`). */
+  private readonly airAt = new Float64Array(BUSY_LINES).fill(-Infinity);
+  private airHead = 0;
+  /**
+   * A probe's ear (tools/scripts/chatter-talk.mjs): conversations opened, refused, finished, dropped, steps left out, and the
+   * fixed answers queued, said or dropped, each with why. Null in play: nothing is built for it.
+   */
+  trace: ((what: string, id: string, why: string, serial: number) => void) | null = null;
 
   constructor(private readonly w: AiWorld) {
     this.talk = new Conversations(this, w);
@@ -275,6 +437,19 @@ export class Comms {
     this.stats.lines = this.stats.funnyBeatTactical = 0;
     this.gapLight = false;
     this.manAt.clear();
+    this.floor.clear();
+    this.airAt.fill(-Infinity);
+    this.airHead = 0;
+  }
+
+  /** Holds this squad's turn for an answer due by `until` (`floor`). */
+  holdFloor(squad: OutpostSquad, until: number): void {
+    if ((this.floor.get(squad) ?? 0) < until) this.floor.set(squad, until);
+  }
+
+  /** The answer it was held for is said or given up: the squad's men may speak. */
+  releaseFloor(squad: OutpostSquad): void {
+    this.floor.delete(squad);
   }
 
   /**
@@ -357,16 +532,45 @@ export class Comms {
     while (this.pending.length > 0 && this.pending[0]!.at <= now) {
       const p = this.pending.shift()!;
       const roster = this.w.enemies.outpost?.soldiers;
-      if (now - p.wanted > STALE || !p.s.e.alive || p.s.e.uid !== p.uid || (roster && !roster.includes(p.s))) continue;
-      this.say(p.kind, p.s, p.dead, p.with, p.wanted, p.reply);
+      const gone = !p.s.e.alive || p.s.e.uid !== p.uid || (roster && !roster.includes(p.s));
+      // The man chosen to answer has gone, moved on (spoke since) or cannot say it now: another man beside the caller who has
+      // not spoken since answers instead.
+      if (p.answer && p.from && now - p.wanted <= STALE && (gone || p.s.spokeAt > p.queued || !this.canSay(p.kind, p.s))) {
+        const other = p.from.e.uid === p.fromUid && p.from.e.alive ? this.answerer(p.from, p.answer, p.queued, p.s) : null;
+        if (other) {
+          p.s = other;
+          p.uid = other.e.uid;
+        } else {
+          this.trace?.('answerDrop', p.kind, gone ? 'gone' : p.s.spokeAt > p.queued ? 'spokeSince' : 'cannotSay', 0);
+          continue;
+        }
+      } else if (now - p.wanted > STALE || gone) {
+        this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, now - p.wanted > STALE ? 'stale' : 'gone', 0);
+        continue;
+      } else if (p.reply && p.s.spokeAt > p.queued) {
+        this.trace?.('answerDrop', p.kind, 'spokeSince', 0);
+        continue;
+      }
+      this.trace?.(p.reply ? 'answer' : 'waited', p.kind, '', 0);
+      const said = this.say(p.kind, p.s, p.dead, p.with, p.wanted, p.reply);
+      // Turned away by his squad's turn or a held floor, it queued itself again: not dropped yet.
+      if (said < 0 && this.refusal !== 'squadTurn' && this.refusal !== 'floor') this.trace?.(p.reply ? 'answerDrop' : 'waitDrop', p.kind, this.refusal, 0);
+      // The answer said: the man who called replies to it, if this exchange has a third turn and he can.
+      if (said >= 0 && p.then && p.from && p.from.e.uid === p.fromUid && p.from.e.alive && p.from.voice !== p.s.voice && this.canSay(p.then, p.from)) {
+        this.queue(p.then, p.from, null, p.with, said + 0.1, said + 0.1, true);
+        this.holdFloor(p.from.squad, said + 0.1 + ANSWER_WAIT);
+      }
     }
   }
 
-  private queue(kind: CommsKind, s: Soldier, dead: DeadSnap | null, extra: SayWith | null, at: number, wanted = this.w.now, reply = false): void {
-    if (this.pending.some(p => p.s === s && p.kind === kind) || this.pending.length >= 12) return;
+  private queue(kind: CommsKind, s: Soldier, dead: DeadSnap | null, extra: SayWith | null, at: number, wanted = this.w.now, reply = false, answer: Answer | null = null, from: Soldier | null = null, then: CommsKind | null = null): void {
+    if (this.pending.some(p => p.s === s && p.kind === kind) || this.pending.length >= 12) {
+      this.trace?.(reply ? 'answerDrop' : 'waitDrop', kind, this.pending.length >= 12 ? 'queueFull' : 'queued', 0);
+      return;
+    }
     // The facts and blanks as they are now: a caller may reuse its object for the next line (Witness.flags) before this one's turn.
     const copy = extra ? { ...extra, flags: extra.flags ? { ...extra.flags } : undefined, slots: extra.slots ? { ...extra.slots } : undefined } : null;
-    this.pending.push({ kind, s, uid: s.e.uid, dead, with: copy, at, wanted, reply });
+    this.pending.push({ kind, s, uid: s.e.uid, dead, with: copy, at, wanted, reply, queued: this.w.now, answer, from, fromUid: from ? from.e.uid : -1, then });
   }
 
   /**
@@ -376,29 +580,32 @@ export class Comms {
   say(kind: CommsKind, s: Soldier | null, dead: Soldier | DeadSnap | null = null, extra: SayWith | null = null, wanted: number | null = null, reply = false): number {
     const { w, line, facts } = this;
     const now = w.now;
-    if (this.deaf) return -1;
-    if (s && !s.e.alive) return -1;
+    this.refusal = '';
+    if (this.deaf) return this.refuse('deaf');
+    if (s && !s.e.alive) return this.refuse('dead');
     // A burnt man's words are his alone, said between his screams (`burnLine`), never in his squad's turn.
     if (BURN_LINES_HOOK.has(kind)) {
       if (s) this.burnLine(kind as BurnConcept, s.e);
-      return -1;
+      return this.refuse('burnt');
     }
     // Physical AI reactions (dodging frags/flashes/backblast, medics responding to downed/scream, squad holding on gunDown)
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
     // A hole in the lung or the throat takes the voice with it, and a man in an ambush is not going to give it away.
-    if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return -1;
+    if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return this.refuse('mute');
     // What his body lets him say (chatter/condition.ts). Mute and burnt are the two rules above and below, kept as they were:
     // a burnt man says none of his normal lines, only his own words through `burnLine`.
     const cond: SpeakerCondition = s ? conditionOf(s, now) : 'fine';
     const burnt = cond === 'burnt';
-    if (burnt && !BURN_LINES_HOOK.has(kind)) return -1;
-    if (s && !conceptOpen(kind, cond)) return -1;
-    if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return -1;
+    if (burnt && !BURN_LINES_HOOK.has(kind)) return this.refuse('burnt');
+    if (s && !conceptOpen(kind, cond)) return this.refuse('condition');
+    if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return this.refuse('radioSilence');
     const force = extra?.force === true;
-    if (now < (this.kindAt.get(kind) ?? 0) && !force) return -1;
+    // An answer keeps to its call's pace, not the map-wide gap of its kind ("Covering!" for one squad's reload is not held up by
+    // another squad's); its rows' own cooldowns still hold.
+    if (now < (this.kindAt.get(kind) ?? 0) && !force && !reply) return this.refuse('kindGap');
     const manGap = PER_MAN_GAP[kind];
-    if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return -1;
+    if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return this.refuse('manGap');
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -435,7 +642,12 @@ export class Comms {
     const key = s?.squad ?? null;
     const talk = this.talks.get(key);
     const priority = priorityOf(kind, facts);
-    if (RADIO_KINDS.has(kind) && now < this.nextRadioAt && !reply && !RADIO_FOLLOWUP.has(kind)) return -1;
+    if (RADIO_KINDS.has(kind) && now < this.nextRadioAt && !reply && !RADIO_FOLLOWUP.has(kind)) return this.refuse('radioNet');
+    const held = s && key ? this.floor.get(key) ?? 0 : 0;
+    if (held > now && !reply && !force && RANK[priority] < RANK.critical && !URGENT.has(kind)) {
+      if (s && !extra?.noQueue) this.queue(kind, s, deadSnap, extra, held + 0.15, wanted ?? now, reply);
+      return this.refuse('floor');
+    }
     let cut = false;
     if (talk && now < talk.until) {
       // His own pain cuts his own line; anything else of his waits until he has finished. Another man cuts in only with a higher call.
@@ -445,17 +657,17 @@ export class Comms {
       } else {
         if (talk.light && RANK[priority] >= RANK.tactical && talk.s !== s) this.stats.funnyBeatTactical++;
         if (s && !extra?.noQueue) this.queue(kind, s, deadSnap, extra, talk.until + 0.15, wanted ?? now, reply);
-        return -1;
+        return this.refuse('squadTurn');
       }
     }
     if (now < this.nextLineAt && !URGENT.has(kind) && !cut && !reply && !force) {
       if (this.gapLight && RANK[priority] >= RANK.tactical) this.stats.funnyBeatTactical++;
-      return -1;
+      return this.refuse('lineGap');
     }
     this.kindAt.set(kind, now + (KIND_GAP[kind] ?? DEFAULT_KIND_GAP));
     // Every row on its cooldown is silence, which keeps the kind's gap like a line would.
     const row = this.memory.pick(kind, facts, now, Math.random, force);
-    if (row < 0) return -1;
+    if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
     const nameId = s ? (rule.radio && s.desig >= 0 ? s.desig : s.name) : -1;
     const deadId = canNameDead ? (voiced && deadSnap!.nick >= 0 ? deadSnap!.nick : callName(deadSnap!, rule.radio, buddies)) : -1;
@@ -468,12 +680,14 @@ export class Comms {
     const text = lineText(row, this.slots);
     if (!PAIN.has(kind) && kind !== 'ack' && !force) {
       const dedupeGap = rule.radio ? (kind === 'copy' ? SAME_COPY_TEXT_GAP : SAME_RADIO_TEXT_GAP) : SAME_SHOUT_TEXT_GAP;
-      if (this.textDuplicate(text, dedupeGap, now)) return -1;
+      if (this.textDuplicate(text, dedupeGap, now)) return this.refuse('sameText');
     }
     this.nextLineAt = now + LINE_GAP;
     this.gapLight = extra?.light === true;
     if (s && manGap !== undefined) this.manAt.set(s.e.uid, now);
     this.stats.lines++;
+    this.airAt[this.airHead] = now;
+    this.airHead = (this.airHead + 1) % BUSY_LINES;
     line.kind = kind;
     line.row = row;
     line.name = nameId;
@@ -507,17 +721,58 @@ export class Comms {
     // His recorded voice says it, when it can; the synth grunt only stands in where there is no take.
     if (s && kind !== 'dying' && !resolvedClip) shout(s.e, w, rule.channel === 'scream' ? 'vox_scream' : s.e.def.voice.attack, 0.45);
     if (s) s.spokeAt = now;
+    // A fixed answer said: its squad's turn is no longer held for it.
+    if (s && reply && wanted !== null && this.floor.has(s.squad)) this.releaseFloor(s.squad);
     // Said now in place of a copy waiting its turn (a grenade's call at the release): the copy is not said after it.
     if (force && s) for (let i = this.pending.length - 1; i >= 0; i--) if (this.pending[i]!.s === s && this.pending[i]!.kind === kind) this.pending.splice(i, 1);
     // A conversation may take the answer over ("Reloading!" -> "Again?"), or start from what was just said (chatter/conversations.ts).
     const taken = s ? this.talk.said(kind, s, until) : false;
-    const answer = CHAIN[kind];
-    const by = s && answer && !taken ? this.answerer(s, answer) : null;
-    if (by) this.queue(answer!, by, null, null, until + 0.1, until + 0.1, true);
+    if (s && !taken && !reply) this.answerCall(kind, s, until);
+    // Command's fix, acknowledged by the radioman or leader nearest the player (in another voice than Command's).
+    if (!s && kind === 'fix') this.answerFix(until);
     const net = NET_CHAIN[kind];
-    const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad) : null;
+    // Another squad's operator, never in the caller's own voice.
+    const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad, s.voice) : null;
     if (op && this.canSay(net!, op)) this.queue(net!, op, null, { slots: { squad: s!.squad.name, to: op.squad.name } }, until + 0.3, until + 0.3, true);
     return until;
+  }
+
+  /**
+   * A call was said: its answer (`CHAIN`), if the roll says so and somebody can give it. One roll against the answers' summed
+   * chances; an answer nobody can give falls to the next in the list. The third turn is rolled now and said after the answer.
+   */
+  private answerCall(kind: CommsKind, s: Soldier, until: number): void {
+    const list = answersOf(kind);
+    if (list.length === 0) return;
+    // The air is full: the call goes unanswered (no roll taken, so a quiet fight's numbers are the same).
+    if (this.w.now - this.airAt[this.airHead]! < BUSY_SECONDS) {
+      this.trace?.('answerDrop', list[0]!.kind, 'busyAir', 0);
+      return;
+    }
+    const roll = Math.random();
+    let acc = 0;
+    let missed: Answer | null = null;
+    for (const answer of list) {
+      acc += answer.chance;
+      if (roll >= acc && acc < 1) continue;
+      const by = this.answerer(s, answer);
+      if (!by) {
+        missed = answer;
+        continue;
+      }
+      const then = answer.then && this.canSay(answer.then, s) && Math.random() < (answer.thenChance ?? 1) ? answer.then : null;
+      const extra: SayWith | null = answer.flags || answer.personal ? { flags: answer.flags ? { ...answer.flags } : undefined, personal: answer.personal } : null;
+      this.queue(answer.kind, by, null, extra, until + 0.1, until + 0.1, true, answer, s, then);
+      this.holdFloor(s.squad, until + 0.1 + ANSWER_WAIT);
+      return;
+    }
+    if (missed) this.trace?.('answerDrop', missed.kind, 'nobody', 0);
+  }
+
+  /** Nothing said, and why (`refusal`, for a probe). */
+  private refuse(why: string): number {
+    this.refusal = why;
+    return -1;
   }
 
   /**
@@ -621,23 +876,78 @@ export class Comms {
   }
 
   /**
-   * Who answers a man: his buddy if he can, otherwise the nearest of his squad still fighting. A man whose condition will not
-   * let him say the answer (dazed, no arms for "Covering") is passed over: the answer falls to someone who can.
+   * Who answers a man, within `ANSWER_RANGE` of him (a shouted answer heard as one): the leader first for an answer that
+   * steadies him, else his buddy, else the nearest of his squad still fighting; a preferred personality counts as 8 m nearer. A
+   * man whose condition will not let him say the answer (dazed, no arms for "Covering") is passed over: the answer falls to
+   * someone who can.
    */
-  private answerer(s: Soldier, kind: CommsKind): Soldier | null {
-    const b = s.buddy;
-    if (b && b !== s && b.squad === s.squad && b.fighting && s.squad.members.includes(b) && this.canSay(kind, b)) return b;
+  private answerer(s: Soldier, answer: Answer, quietSince = Infinity, not: Soldier | null = null): Soldier | null {
+    const kind = answer.kind;
+    const range2 = ANSWER_RANGE * ANSWER_RANGE;
+    const now = this.w.now;
+    // A man picked again when the first could not answer must not have spoken since the call (`quietSince`). Never a man in the
+    // caller's own voice: one voice answering itself sounds like a man talking to himself (owner's playtest, 2026-12-03).
+    const fresh = (m: Soldier): boolean => m !== s && m !== not && m.spokeAt <= quietSince && m.voice !== s.voice;
+    // "Wait for me!" is a frightened man's, and a running man still says it; every other answer is a man still in the fight.
+    const there = (m: Soldier): boolean => answer.scared
+      ? m.e.alive && !m.downed && (m.state === 'panicked' || m.state === 'broken' || m.fate === 'flee' || conditionOf(m, now) === 'broken')
+      : m.fighting && (!answer.sees || m.sees);
+    const able = (m: Soldier | null | undefined): m is Soldier =>
+      !!m && fresh(m) && m.squad === s.squad && there(m) && s.squad.members.includes(m) && m.e.position.distanceToSquared(s.e.position) <= range2 && this.canSay(kind, m);
+    if (answer.lead && able(s.squad.leader)) return s.squad.leader;
+    if (!answer.prefer && able(s.buddy)) return s.buddy;
+    const prefer = answer.prefer ?? null;
     let best: Soldier | null = null;
     let near = Infinity;
     for (const m of s.squad.members) {
-      if (m === s || !m.fighting || !this.canSay(kind, m)) continue;
-      const d = m.e.position.distanceToSquared(s.e.position);
+      if (!able(m)) continue;
+      const rank = prefer ? prefer.indexOf(personalityOf(m.voice) as Personality) : -1;
+      const d = Math.sqrt(m.e.position.distanceToSquared(s.e.position)) - (rank >= 0 ? (8 * (prefer!.length - rank)) / prefer!.length : 0);
+      if (d < near) {
+        near = d;
+        best = m;
+      }
+    }
+    if (best) return best;
+    // Nobody of his own squad near: a man of another squad beside him answers (late in a wave the squads are thinned and mixed).
+    const roster = this.w.enemies.outpost?.soldiers;
+    if (!Array.isArray(roster)) return null;
+    for (const m of roster) {
+      if (!fresh(m) || m.squad === s.squad || !there(m) || !m.e.alive || m.e.position.distanceToSquared(s.e.position) > range2 || !this.canSay(kind, m)) continue;
+      const rank = prefer ? prefer.indexOf(personalityOf(m.voice) as Personality) : -1;
+      const d = Math.sqrt(m.e.position.distanceToSquared(s.e.position)) - (rank >= 0 ? (8 * (prefer!.length - rank)) / prefer!.length : 0);
       if (d < near) {
         near = d;
         best = m;
       }
     }
     return best;
+  }
+
+  /**
+   * "Command: thermal fix." -> "Alpha copies. Moving." on the net, from a squad's radioman or leader nearest the player who can say
+   * it, in another voice than Command's.
+   */
+  private answerFix(until: number): void {
+    const o = this.w.enemies.outpost;
+    if (!o || !Array.isArray(o.squads)) return;
+    const p = this.w.player.position;
+    let best: Soldier | null = null;
+    let near = FIX_ANSWER_RANGE * FIX_ANSWER_RANGE;
+    for (const q of o.squads) {
+      for (let i = 0; i < 2; i++) {
+        const m = i === 0 ? q.radioman : q.leader;
+        if (!m || !m.fighting || !m.e.alive || m.voice === 0 || !this.canSay('fixAck', m)) continue;
+        const d = m.e.position.distanceToSquared(p);
+        if (d < near) {
+          near = d;
+          best = m;
+        }
+      }
+    }
+    if (!best) return;
+    this.queue('fixAck', best, null, { slots: { squad: best.squad.name } }, until + 0.3, until + 0.3, true);
+    this.holdFloor(best.squad, until + 0.3 + ANSWER_WAIT);
   }
 
   /** Words the caller chose, on the same feed. `who` names a voice that belongs to nobody on the map. */

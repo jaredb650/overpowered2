@@ -464,3 +464,22 @@ then new: two seconds of full auto into concrete, fx update 0.69 / 0.23 ms a fra
 the new one is one record a shot). Frame time 16.7 ms in every case (vsync-bound); the live range's full-auto magazine 16.6 ms
 average, 16.8 worst, either build.
 
+
+
+## The Mattock slug's world impact (2026-12-04)
+
+The slug stopped by a wall, cover or the floor is its own small artillery-style burst (owner: "a micro artillery hit that kicks
+up a lot of dirt"), not the bullet impact at a bigger scale: `fx/recipes/slugImpact.ts`, `slugImpact(core, point, normal,
+surface, scale = 1)`, in game code `ctx.fx.slugImpact(point, normal, surface)`. Built from the 105's `fountain` brought down to
+one round: a dense pop at the hole, a jet of 12 to 13 dust knots thrown 17 to 18 m/s straight out of the face (about 1 m each,
+three tones, braked hard), a spray of 40 to 44 grit specks up and out, 10 to 12 real chunks on high arcs that land and bounce, a
+faint ring of 16 dust puffs rolling out along the face, two haze veils left hanging, and a 0.34 m bullet hole (on concrete a
+0.8 m `crack` round it; no crater, which is for blasts of 3 m and up). Per surface (`SLUG_LOOKS`): dirt throws brown earth that
+falls back, concrete grey grit and a paler dust that hangs, metal, grate and armour a cold white spark spray and a thin soot
+wisp, glass a frost of shards; flesh goes to the blood hit, energy and lava to the ordinary impact at 2.2. No fire, no warm
+colour. Caps (`SLUG_CAPS`, tested): 34 smoke, 64 chips, 24 sparks, 2 decals for one hit; past 3 slug hits in one frame each
+further one is the ordinary impact at 2.2, and a spot struck again within 1.2 m and 0.8 s drops its ring, haze and crack.
+Everything goes into the fixed rings; nothing is allocated. Co-op: watchers re-run the shooter's ray (`mattockSlug` is a `round`
+look in `weapons/watch.ts`), so a call made where that ray stops on the world is drawn on every screen with nothing sent. Gallery:
+`/?sandbox=fx&effect=slug-concrete` (also `slugwall-*`, with `heavy-*`, `buck-*` and `grenade-floor` beside it to compare).
+Test: `fx/recipes/slugImpact.test.ts`.

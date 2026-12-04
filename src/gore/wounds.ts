@@ -64,6 +64,8 @@ const BITES: Record<string, Bite> = {
   tacker: SHRED,
   metalstorm: { entry: 0.0135, exit: 0.028, limbExit: 0.024, depth: 0.065, ragged: 0.6, breaks: 0.7 },
   awl: { entry: 0.032, exit: 0.068, limbExit: 0.048, depth: 0.14, ragged: 0.85, breaks: 0.9 },
+  // The Mattock's slug (its pellets take the pellet path): a cannonball's crater in and a wide exit out of every body it skewers.
+  mattock: { entry: 0.04, exit: 0.1, limbExit: 0.085, depth: 0.16, ragged: 0.9, breaks: 2.6 },
   howitzer: { entry: 0.065, exit: 0.15, limbExit: 0.12, depth: 0.16, ragged: 1, breaks: 4 },
   mgl: { entry: 0.036, exit: 0, limbExit: 0.045, depth: 0.1, ragged: 0.9, breaks: 2.2 },
   satchel: { entry: 0.04, exit: 0, limbExit: 0.05, depth: 0.1, ragged: 0.85, breaks: 2.4 },

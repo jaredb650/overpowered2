@@ -21,6 +21,12 @@ import {
   ENDLESS_WAR_NORTH_YAW,
   ENDLESS_WAR_VEHICLE_PAD,
 } from '../../world/map/endlessWar/plan';
+import {
+  AIRFIELD_SPEC,
+  HELIPAD_SPEC,
+  PROVING_QUAD_SPAWN,
+  PROVING_QUAD_YAW,
+} from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
 import { HIJACK_MAP, type DriveVehicleId } from './types';
 import { DriveableVehicle } from './vehicle';
@@ -109,6 +115,8 @@ const _pos = new THREE.Vector3();
 
 export class DriveableManager {
   readonly vehicles: DriveableVehicle[] = [];
+  /** Vehicles The Sandbox's terminals spawned (src/proving), oldest first: `spawnCapped` keeps their number down. */
+  private readonly capped: DriveableVehicle[] = [];
   private hijackHoldId = -1;
   private hijackHoldElapsed = 0;
   private reboardCooldown = 0;
@@ -159,7 +167,29 @@ export class DriveableManager {
 
     ctx.events.on('run:start', () => {
       this.clear();
+      const onProving = ACTIVE.map === 'proving_ground';
       if (VEHICLE_ASKED) {
+        if (onProving) {
+          const def = DRIVE_VEHICLES[VEHICLE_ASKED];
+          let pos: THREE.Vector3;
+          let yaw: number;
+          if (def.category === 'jet') {
+            const p = AIRFIELD_SPEC.runway.takeoffSpawn;
+            pos = new THREE.Vector3(p[0], p[1], p[2]);
+            yaw = AIRFIELD_SPEC.runway.takeoffYaw;
+          } else if (def.category === 'helicopter') {
+            const pad = HELIPAD_SPEC.pads[0];
+            pos = new THREE.Vector3(pad.at[0], pad.at[1], pad.at[2]);
+            yaw = pad.yaw;
+          } else {
+            const spawn = ctx.world.playerSpawns[0];
+            pos = spawn ? spawn.position.clone() : new THREE.Vector3(0, 0, 0);
+            yaw = PROVING_QUAD_YAW;
+          }
+          const v = this.spawn(VEHICLE_ASKED, pos, yaw);
+          v.board(0);
+          return;
+        }
         const spawn = ctx.world.playerSpawns[0];
         if (spawn) {
           const v = this.spawn(VEHICLE_ASKED, spawn.position, spawn.yaw);
@@ -167,7 +197,13 @@ export class DriveableManager {
         }
         return;
       }
-      if (ACTIVE.def.id === 'dogfight') {
+      if (onProving) {
+        this.spawn(
+          'quad',
+          new THREE.Vector3(PROVING_QUAD_SPAWN[0], PROVING_QUAD_SPAWN[1], PROVING_QUAD_SPAWN[2]),
+          PROVING_QUAD_YAW,
+        );
+      } else if (ACTIVE.def.id === 'dogfight') {
         this.stageCarrierJet('hornet', false);
       } else if (ON_RANGE) {
         this.stagePool(RANGE_MOTOR_POOL);
@@ -358,6 +394,33 @@ export class DriveableManager {
       if (typeof gy === 'number' && Number.isFinite(gy)) _pos.y = gy;
       this.spawn(s.id, _pos, s.yaw, { poolSlot: s.slot });
     }
+  }
+
+  /**
+   * The Sandbox's terminals (src/proving/sandbox.ts): spawns `id` at `position` facing `yaw` and, with `board`, puts the player in
+   * it when they are free to get in. At most `cap` of these stand at once: past it the oldest one nobody is in is removed first.
+   */
+  spawnCapped(id: DriveVehicleId, position: THREE.Vector3, yaw: number, cap: number, board = false): DriveableVehicle {
+    for (let i = this.capped.length - 1; i >= 0; i--) if (!this.vehicles.includes(this.capped[i]!)) this.capped.splice(i, 1);
+    while (this.capped.length >= cap) {
+      const i = this.capped.findIndex(v => !v.occupied);
+      if (i < 0) break;
+      const old = this.capped.splice(i, 1)[0]!;
+      const idx = this.vehicles.indexOf(old);
+      if (idx >= 0) this.vehicles.splice(idx, 1);
+      old.dispose();
+    }
+    const v = this.spawn(id, position, yaw, { poolSlot: null });
+    this.capped.push(v);
+    if (board && !this.seats.occupied && this.ctx.player.alive) v.board(0);
+    return v;
+  }
+
+  /** How many of `spawnCapped`'s vehicles still stand. */
+  get cappedCount(): number {
+    let n = 0;
+    for (const v of this.capped) if (this.vehicles.includes(v)) n++;
+    return n;
   }
 
   /** Spawns a driveable vehicle at `position` facing `yaw`. Enforces cap by retiring oldest unoccupied non-pool vehicle. */
@@ -589,6 +652,7 @@ export class DriveableManager {
     this.clearPrompt();
     for (const v of this.vehicles) v.dispose();
     this.vehicles.length = 0;
+    this.capped.length = 0;
     this.hijackHoldId = -1;
     this.hijackHoldElapsed = 0;
     this.reboardCooldown = 0;

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type RayHit } from '../../core/contracts';
 import type { ExplosionSpec, ShotSpec } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
+import { spindownOffset } from '../../audio/minigun';
 import { AC130 } from '../../progression/callins/ac130Data';
 import type { Round40 } from '../../progression/callins/ac130Guns';
 import { flakCone } from '../../progression/callins/ac130Rounds';
@@ -454,7 +455,7 @@ export class Vulcan30ArmGun implements FrameArmGun {
     } else if (!want && this.spinLoop) {
       this.spinLoop.stop(0.2);
       this.spinLoop = null;
-      audio.play('minigun_spindown', { offset: (1 - this.clock.spin) * VULCAN30.spinDown, pitch: 0.78 });
+      audio.play('minigun_spindown', { offset: spindownOffset(this.clock.spin), pitch: 0.78 });
     }
     this.spinLoop?.setPitch(SPIN_PITCH_MIN + SPIN_PITCH_SPAN * this.clock.spin, 0.04);
   }

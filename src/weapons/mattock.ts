@@ -68,10 +68,23 @@ export function flingTorque(distance: number, bonus = 0): number {
  */
 export const PULL_CAP = 520;
 
-/** The share of its damage each of `count` pellets of `damage` keeps on one body: 1 up to `PULL_CAP` together. */
-export function pelletShare(count: number, damage: number): number {
+/**
+ * The most one pull puts into a boss while a row lifts `PULL_CAP` (the Pound of Flesh choke, owner 2026-12-04: "a pound of
+ * flesh" into one man): 900, what an instakill does to a boss (data.ts `bossHit`, the autocannon's `bossDamage`). A
+ * Juggernaut (2,600 at wave 1) takes three pulls of the beam where the round cone takes five.
+ */
+export const BOSS_PULL_CAP = 900;
+
+/** The cap on one body of one pull: `PULL_CAP` unless the row lifts it (`pullCap`), and then a boss at `BOSS_PULL_CAP`. */
+export function pullCapOf(pullCap: number | undefined, boss: boolean): number {
+  if (pullCap === undefined) return PULL_CAP;
+  return boss ? Math.min(pullCap, BOSS_PULL_CAP) : pullCap;
+}
+
+/** The share of its damage each of `count` pellets of `damage` keeps on one body: 1 up to `cap` (`PULL_CAP`) together. */
+export function pelletShare(count: number, damage: number, cap: number = PULL_CAP): number {
   const total = count * damage;
-  return total <= PULL_CAP ? 1 : PULL_CAP / total;
+  return total <= cap ? 1 : cap / total;
 }
 
 /** Pellets a body needs of a pull of `pellets` before it takes the spin. */
@@ -91,6 +104,59 @@ export function rumbleAt(t: number, scale: number): number {
   if (t < 0 || t >= RUMBLE.seconds) return 0;
   const left = 1 - t / RUMBLE.seconds;
   return RUMBLE.amp * scale * left * left * Math.sin(2 * Math.PI * RUMBLE.hz * t);
+}
+
+/**
+ * The slug (owner, 2026-12-04: "a giant cannonball"): one 23 mm lead round.
+ * - Skewers `pierce` bodies and stops in the next (five men), keeping `keep` of its damage past each (520, 458, 403, 354,
+ *   312): every one of them takes the whole wound, a hole you can see through (gore/openings.ts `BORE.slug`) and the biggest
+ *   swell in the game (gore/cavitation.ts `CAVITY.mattock`). Never through cover: its wall budget is 0.
+ * - Its wave (`slugWave`): the living it passes within `flat` m of are knocked flat away from its line, within `wave` m they
+ *   stagger (`daze` s); no damage. A man in its line within `bowl` m past where it stopped, `lane` m either side, is knocked
+ *   flat down the line at `bowlSpeed` m/s: the body it threw bowls him over.
+ * - The shooter, on the ground and in no move, is shoved `push` m/s back along the aim, level: felt, not travelled; never in
+ *   the air, so it is no jump.
+ */
+export const SLUG = {
+  pierce: 4, keep: 0.88, flat: 1.6, wave: 2.2, skewered: 0.45, daze: 0.7, bowl: 2.5, lane: 0.7, bowlSpeed: 3.5, push: 1.4,
+  /** A kill's throw (`slugThrow`): m/s up close, its share at range, the lift, and the body's weight it is reckoned at. */
+  throw: 19, throwFloor: 0.5, throwLift: 0.3, throwMass: 80,
+} as const;
+
+/** Whether a hit is the Mattock slug's (its pellets are 'pellet'; the rubber and flash rounds have their load). */
+export function isSlugHit(d: { type: string; source: string; load?: AmmoLoad }): boolean {
+  return d.type === 'bullet' && d.source === 'mattock' && d.load === undefined;
+}
+
+/**
+ * The throw a slug kill gets, as the body's speed (m/s, before its weight): `SLUG.throw` up close, falling with the distance
+ * fling (`flingAt`) to `SLUG.throwFloor` of it at range. A round's own push tops out at a few m/s on a body it kills
+ * outright (buckshot's throw comes from the spin its first pellets put on the living man), so the kill throws the body
+ * whole (Gore.fling), down the shot and a little up.
+ */
+export function slugThrow(distance: number): number {
+  return SLUG.throw * Math.max(SLUG.throwFloor, flingAt(distance));
+}
+
+/** Whether a man at `to` stands in the slug's line `dir` past `from`, within `SLUG.bowl` and `SLUG.lane`. */
+export function inBowlingLane(fx: number, fz: number, tx: number, tz: number, dx: number, dz: number): boolean {
+  const l = Math.hypot(dx, dz) || 1;
+  const ux = dx / l, uz = dz / l;
+  const rx = tx - fx, rz = tz - fz;
+  const along = rx * ux + rz * uz;
+  if (along <= 0 || along > SLUG.bowl) return false;
+  return Math.abs(rx * uz - rz * ux) <= SLUG.lane;
+}
+
+/**
+ * Level distance from (`px`, `pz`) to the slug's path from (`ax`, `az`) to (`bx`, `bz`), and how far along it (0 to 1): what
+ * the wave reads.
+ */
+export function pathDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): { d: number; t: number } {
+  const vx = bx - ax, vz = bz - az;
+  const l2 = vx * vx + vz * vz;
+  const t = l2 > 1e-9 ? Math.min(1, Math.max(0, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0;
+  return { d: Math.hypot(px - (ax + vx * t), pz - (az + vz * t)), t };
 }
 
 /** The momentum bleed. */

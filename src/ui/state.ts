@@ -8,6 +8,7 @@
 import type { ChipBadge } from '../contracts/chips';
 import { familyOfSlot } from '../weapons/families';
 import { rulesCustom } from '../contracts/crucible';
+import { ACTIVE } from '../contracts/select';
 import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import type { Ctx } from '../core/contracts';
@@ -146,7 +147,8 @@ export class HudState {
     this.aim = num(w.aim, 0);
     this.grenades = num(w.grenades, 0);
     this.charge = num(w.charge, 0);
-    this.spread = WEAPONS[this.weapon].spread;
+    // The fitted gun's cone (a barrel or a choke changes it), so the true-cone brackets close on the Pound of Flesh's beam.
+    this.spread = num(w.spreadAngle, WEAPONS[this.weapon].spread);
     const shape = w.spreadShape as { x?: unknown; y?: unknown } | undefined;
     this.spreadX = num(shape?.x, 1);
     this.spreadY = num(shape?.y, 1);
@@ -163,7 +165,7 @@ export class HudState {
     this.score = num(g.score, 0);
     this.kills = num(g.kills, 0);
     this.highScore = num(g.highScore, 0);
-    this.customRules = rulesCustom();
+    this.customRules = rulesCustom() || !ACTIVE.ranked;
     this.combo = num(g.combo, 0);
     this.comboTimer = num(g.comboTimer, 0);
     this.multiplier = num(g.multiplier, 1);

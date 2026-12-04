@@ -41,6 +41,9 @@ import type { WorldContext, WorldModule } from './context';
 import type { Late } from './late';
 import { validVec, type Vec } from './wire';
 
+/** The most rounds one shot told by a teammate may hold (`FireEvent.n`): 140 Mattock darts tripled is 420. */
+export const MAX_RAYS = 512;
+
 /**
  * `slot` is stamped by the host. `k`: what the shot is when not the gun's ordinary round (FireKind). `f`: bit 1 the left
  * hand's gun, bit 2 the gun's second kind of round, the rest the barrel. `n`: hitscan rounds (unset: one; 0: none, the round
@@ -551,8 +554,8 @@ export class RemoteFire implements WorldModule {
     note.left = (flags & 1) !== 0;
     note.alt = (flags & 2) !== 0;
     note.barrel = flags >> 2;
-    // No more rounds than the biggest scatter in the game fires at once (a quad of flechettes, with a pellet perk).
-    note.rays = event.n === undefined ? 1 : finite(event.n, 0, 256) ? Math.floor(event.n) : 0;
+    // No more rounds than the biggest scatter in the game fires at once (the Mattock's 140 darts under a pellet perk's triple).
+    note.rays = event.n === undefined ? 1 : finite(event.n, 0, MAX_RAYS) ? Math.floor(event.n) : 0;
     note.cone = finite(event.c, 0, 1.2) ? event.c : 0;
     note.seed = finite(event.s, 0, 0xffffffff) ? event.s >>> 0 : 0;
     note.aimed = false;

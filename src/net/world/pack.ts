@@ -49,6 +49,7 @@ export const WORDS = new Words([
   'hornet', 'harrier', 'warthog', 'lancer', 'raptor', 'jackal', 'aegis', 'kestrel', 'viper', 'bastion', 'valkyrie', 'quad', 'moto',
   'strip', 'handL', 'handR', 'footL', 'footR',
   'mattock', 'rubber', 'flash', 'tacker',
+  'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
 ]);
 
 /** Every world event as a packed tree. An event the tree cannot carry exactly as JSON would (none today) goes as JSON. */
