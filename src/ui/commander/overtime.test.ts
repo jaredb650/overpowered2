@@ -65,7 +65,7 @@ describe('the answers', () => {
   it('accept: one choice, Overtime entered once, and a 60 s break', () => {
     const { host, seen, enterOvertime, waves } = party('intermission', 41);
     acceptOvertime(host, null);
-    expect(seen).toEqual([{ type: 'overtime:choice', payload: { accepted: true, round: FINAL_WAVE, by: null } }]);
+    expect(seen).toEqual([{ type: 'overtime:choice', payload: { answer: 'accept', by: null } }]);
     expect(enterOvertime).toHaveBeenCalledTimes(1);
     expect(waves.nextWaveIn).toBe(60);
   });
@@ -78,16 +78,13 @@ describe('the answers', () => {
     const bare = party('intermission', 12, false);
     expect(() => acceptOvertime(bare.host, 'KESTREL')).not.toThrow();
     expect(bare.waves.nextWaveIn).toBe(60);
-    expect(bare.seen[0]!.payload).toEqual({ accepted: true, round: FINAL_WAVE, by: 'KESTREL' });
+    expect(bare.seen[0]!.payload).toEqual({ answer: 'accept', by: 'KESTREL' });
   });
 
-  it('clock out: the win, the run ended as clocked out, and the waves untouched', () => {
+  it('clock out: the win, the waves untouched, and no Overtime ending (Overtime only ends in death)', () => {
     const { host, seen, enterOvertime, waves } = party('intermission', 41);
     clockOut(host, null);
-    expect(seen).toEqual([
-      { type: 'overtime:choice', payload: { accepted: false, round: FINAL_WAVE, by: null } },
-      { type: 'overtime:ended', payload: { round: FINAL_WAVE, how: 'clockedOut' } },
-    ]);
+    expect(seen).toEqual([{ type: 'overtime:choice', payload: { answer: 'clockOut', by: null } }]);
     expect(enterOvertime).not.toHaveBeenCalled();
     expect(waves.nextWaveIn).toBe(41);
   });
@@ -149,8 +146,10 @@ describe('score and pay in Overtime', () => {
 
 describe('the banner and the end', () => {
   it('reads ROUND n · OVERTIME, and its rate', () => {
-    expect(overtimeBanner(11, 30)).toEqual({ title: 'ROUND 11 · OVERTIME', sub: '30 hostile · time and a half' });
+    expect(overtimeBanner(11, 30)).toEqual({ title: 'ROUND 11 · OVERTIME', sub: '30 hostile · time and a half', boss: false });
     expect(overtimeBanner(21, 70).sub).toBe('70 hostile · double time');
+    expect([18, 24, 30].map(r => overtimeBanner(r, 40).boss)).toEqual([true, true, true]);
+    expect([17, 19, 23].map(r => overtimeBanner(r, 40).boss)).toEqual([false, false, false]);
   });
 
   it('ends a death in round 12 as OVERTIME ENDED, ROUND 12', () => {

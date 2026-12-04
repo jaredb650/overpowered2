@@ -166,8 +166,8 @@ export class CommanderHud {
       if (!MISSION_ID && !this.overtime) this.onBark(PLAYER_DOWN[0]!.id);
     });
     events.on('overtime:choice', e => {
-      if (e.accepted) this.overtime = true;
-      this.say(e.accepted ? acceptedPages() : clockedOutPages());
+      if (e.answer === 'accept') this.overtime = true;
+      this.say(e.answer === 'accept' ? acceptedPages() : clockedOutPages());
     });
     events.on('overtime:entered', () => { this.overtime = true; });
     events.on('overtime:ended', e => { if (e.how === 'died') this.say(diedPages()); });

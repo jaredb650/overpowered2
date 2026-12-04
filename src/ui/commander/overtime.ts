@@ -11,8 +11,7 @@
  * "Theatre" or "the General"; his name is only on the name plate (`THEATRE`), so a rename is one word here.
  */
 import type { ContractId } from '../../contracts/data';
-import { FINAL_WAVE } from '../../enemies/commander/adaptations';
-import { ACCEPT_BREAK_SECONDS, type OvertimeWaves } from '../../enemies/outpost/overtime/plan';
+import { ACCEPT_BREAK_SECONDS, isBossRound, type OvertimeWaves } from '../../enemies/outpost/overtime/plan';
 import { DOUBLE_TIME_ROUND } from '../../progression/overtime';
 import type { Ctx } from '../../core/contracts';
 import type { WavePhase } from '../../core/gameplay';
@@ -107,9 +106,16 @@ export function offersOvertime(contract: ContractId, mission: string | null, coo
 
 export { isOvertimeRound, overtimeRate } from '../../progression/overtime';
 
-/** The round banner's lines. */
-export function overtimeBanner(round: number, hostile: number): { title: string; sub: string } {
-  return { title: `ROUND ${round} · OVERTIME`, sub: `${hostile} hostile · ${round >= DOUBLE_TIME_ROUND ? 'double time' : 'time and a half'}` };
+/**
+ * The round banner's lines. A boss round (18, 24, 30…) takes the boss band, as a Crucible boss wave does; its boss bar is the
+ * HUD's ordinary one, raised by the boss itself when the boss stage builds it.
+ */
+export function overtimeBanner(round: number, hostile: number): { title: string; sub: string; boss: boolean } {
+  return {
+    title: `ROUND ${round} · OVERTIME`,
+    sub: `${hostile} hostile · ${round >= DOUBLE_TIME_ROUND ? 'double time' : 'time and a half'}`,
+    boss: isBossRound(round),
+  };
 }
 
 /** The headline when the contractor dies in Overtime. The contract was already fulfilled, so it is still a win. */
@@ -128,13 +134,15 @@ interface Host {
  * brought: a supply pod lasts the break it came in. If round 10 is not clear yet, the Commander's last break is 60 s already.
  */
 export function acceptOvertime(host: Host, by: string | null): void {
-  host.events.emit('overtime:choice', { accepted: true, round: FINAL_WAVE, by });
+  host.events.emit('overtime:choice', { answer: 'accept', by });
   host.waves.enterOvertime?.();
   if (host.waves.phase === 'intermission') host.waves.nextWaveIn = ACCEPT_BREAK_SECONDS;
 }
 
-/** The form's "Clock out": the win, as the run ended before Overtime existed. The waves are left alone. */
+/**
+ * The form's "Clock out": the win, as the run ended before Overtime existed. The waves are left alone. Overtime never began, so
+ * no `overtime:ended` is raised: the only Overtime ending is a death.
+ */
 export function clockOut(host: Host, by: string | null): void {
-  host.events.emit('overtime:choice', { accepted: false, round: FINAL_WAVE, by });
-  host.events.emit('overtime:ended', { round: FINAL_WAVE, how: 'clockedOut' });
+  host.events.emit('overtime:choice', { answer: 'clockOut', by });
 }

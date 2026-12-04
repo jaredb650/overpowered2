@@ -478,7 +478,7 @@ export class Hud implements HudSystem {
   private onWaveStart(wave: number, total: number, boss: boolean): void {
     if (isOvertimeRound(ACTIVE.def.id, wave)) {
       const band = overtimeBanner(wave, total);
-      this.bannerLanes.showBand('hard', band.title, band.sub);
+      this.bannerLanes.showBand(boss || band.boss ? 'boss' : 'hard', band.title, band.sub);
       return;
     }
     const hard = wave >= 10;
@@ -534,7 +534,7 @@ export class Hud implements HudSystem {
     this.screens.show('overtime');
     // A player tapping E through the handover must not answer the form with the same finger.
     this.screens.holdInput(FORM_HOLD);
-    this.ctx.events.emit('overtime:offered', { round: this.ctx.waves.wave, first: true });
+    this.ctx.events.emit('overtime:offered', {});
   }
 
   /** The form's answer. Accept: the 60 s break and then round 11. Clock out: the run ends as it did before Overtime. */
