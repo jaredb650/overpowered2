@@ -22,8 +22,10 @@ import { streamOf } from './kilnMods';
 import { HIT_STOP, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, SWORD, TUNING, WEAPONS, WEAPON_ORDER, shellReloadPlan, type FireSelect, type ReloadCue, type SoundLayer, type WeaponDef } from './data';
 import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
-import { Handling, holdSpeed } from './handling';
+import { Handling, holdSpeed, inMove } from './handling';
 import { MattockFire } from './mattockFire';
+import { augerPush, augerWave } from './augerFire';
+import { AUGER, braceStep, standsStill } from './auger';
 import { backblast, fillShot } from './shot';
 import { extraDamage } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -50,6 +52,8 @@ import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
+/** The AUGER's clank home: one options object for every shot. */
+const AUGER_CLANK = { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch };
 
 interface Slot {
   def: WeaponDef;
@@ -162,6 +166,10 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly handling = new Handling();
   /** The Mattock's momentum bleed, distance fling, rubber round and flash shell (mattockFire.ts). */
   private mattockFire: MattockFire | null = null;
+  /** The men the AUGER's crack looks through (augerFire.ts `augerWave`). */
+  private readonly augerFound: EnemyInstance[] = [];
+  /** The bipod's brace on the gun in hand, 0 to 1 (`WeaponDef.brace`, auger.ts `braceStep`); braced at 1. The model's legs follow it. */
+  private braceLevel = 0;
   private streamOn = false;
   private loop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
@@ -1179,6 +1187,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'satchel') {
       c.viewmodel.setCharge(this.combat.projectiles.stickyCount('satchel') > 0 ? 1 : 0);
     }
+    this.updateBrace(dt);
     this.updateAim(dt);
     if (c.player.alive === false) return;
 
@@ -1421,7 +1430,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.endContinuous();
     this.chargeLevel = 0;
     this.chargeFull = false;
-    this.ctx.viewmodel.setCharge(0);
+    // A bipod stays down through a reload while the shooter stands still: the model's legs keep the brace's level.
+    this.ctx.viewmodel.setCharge(s.def.brace ? this.braceLevel : 0);
     this.clearScope(true);
     const boost = clamp(this.modifiers.fireRate, 1, MAX_RELOAD_BOOST);
     this.reloadCue = 0;
@@ -1591,7 +1601,35 @@ export class Weapons implements WeaponSystem, Guard {
   // -------------------------------------------------------------------------------------------
 
   private interval(def: WeaponDef): number {
-    return Math.max(def.cycleTime ?? 0, def.interval / Math.max(this.modifiers.fireRate, 0.01));
+    const base = this.braced(def) ? def.brace!.interval : def.interval;
+    return Math.max(def.cycleTime ?? 0, base / Math.max(this.modifiers.fireRate, 0.01));
+  }
+
+  /** Whether `def` is the gun in hand with its bipod braced (`WeaponDef.brace`). */
+  private braced(def: WeaponDef): boolean {
+    return def.brace !== undefined && this.braceLevel >= 1 && this.slots[this.current].def === def;
+  }
+
+  /**
+   * The bipod's brace (the AUGER's `augerBipod`): standing still on the ground for `settle` s swings the legs down and braces
+   * the gun; any move lifts them at once. The level goes to the model as its charge (the legs' swing).
+   */
+  private updateBrace(dt: number): void {
+    const c = this.ctx;
+    const brace = this.slots[this.current].def.brace;
+    if (!brace) {
+      if (this.braceLevel !== 0) {
+        this.braceLevel = 0;
+        c.viewmodel.setCharge(0);
+      }
+      return;
+    }
+    const p = c.player;
+    const still = !this.holstered && standsStill(p.grounded, inMove(p), Math.hypot(p.velocity.x, p.velocity.z), brace.speed);
+    // Sent every frame, not only on a change: whatever else set the charge this frame (a reload, a draw), the legs the model
+    // shows are the brace the shots go by.
+    this.braceLevel = braceStep(this.braceLevel, dt, still, brace.settle);
+    c.viewmodel.setCharge(this.braceLevel);
   }
 
   /**
@@ -2419,6 +2457,8 @@ export class Weapons implements WeaponSystem, Guard {
     const c = this.ctx;
     // Aimed, the gun is in the shoulder: less kick, climb and shake. The flash and the sound are the same gun.
     const steady = lerp(1, TUNING.ads.recoil, this.aim);
+    // The bipod braced: the gun is on its legs, so less kick, shake and punch (auger.ts `AUGER_BRACE`).
+    const brace = this.braced(def) ? def.brace! : null;
     const strength = shot * steady;
     // A held gun that builds a rumble: this round's shake, kick and punch grow with it (rumble.ts).
     const rs = def.rumble;
@@ -2447,10 +2487,11 @@ export class Weapons implements WeaponSystem, Guard {
     if (def.kick > 0) {
       const side = left ? -1 : 1;
       const kick = def.kick * (rs ? 1 + rs.kick * level : 1);
-      c.camera.kick(kick * strength, (Math.random() - 0.5) * def.kick * 0.6 * side * steady, 0);
+      const braceKick = brace ? brace.kick : 1;
+      c.camera.kick(kick * strength * braceKick, (Math.random() - 0.5) * def.kick * 0.6 * side * steady * braceKick, 0);
     }
-    this.combat.feel.shake(def.shake * strength * (rs ? 1 + rs.shake * level : 1));
-    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength * (rs ? 1 + rs.fov * level : 1), 0.12);
+    this.combat.feel.shake(def.shake * strength * (rs ? 1 + rs.shake * level : 1) * (brace ? brace.shake : 1));
+    if (def.fovPunch > 0) c.camera.fovPunch(def.fovPunch * strength * (rs ? 1 + rs.fov * level : 1) * (brace ? brace.fovPunch : 1), 0.12);
     // A hand-cycled gun's shell stays in the chamber until the pump comes back (updateCycle).
     if (def.casing && !def.cycleFoley) this.eject(def);
 
@@ -2555,6 +2596,8 @@ export class Weapons implements WeaponSystem, Guard {
     const lock = def.round ? null : this.smartLock(left);
     // Co-op: the others draw the same rounds from the shooter's body. A cone's spread comes from a seed they are sent.
     let random = Math.random;
+    // The AUGER's fragments: drawn from a seed the others are sent, so every screen throws the same cones (solo: Math.random).
+    let spallSeed = 0;
     if (!def.round) {
       note.rays = pellets;
       note.cone = cone;
@@ -2565,6 +2608,10 @@ export class Weapons implements WeaponSystem, Guard {
       } else if (cone > 0 && this.ctx.coop) {
         note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
         random = this.spreadRng.seed(note.seed);
+      }
+      if (def.spall && this.ctx.coop) {
+        if (note.seed === 0) note.seed = (Math.random() * 0xffffffff) >>> 0 || 1;
+        spallSeed = note.seed;
       }
     } else note.alt = grapple || this.altLoaded.has(def.id);
     this.shotFeedback(def, left, two ? 1 + (two.kick - 1) * (barrels - 1) : 1, barrel);
@@ -2581,12 +2628,19 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
+    shot.spallSeed = spallSeed;
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
     if (mattock && def.bleed) mattock.bleed(c.player);
     // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
     if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
+    // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), and its barrel clanks home a moment
+    // after the shot.
+    if (def.spall) {
+      augerPush(c.player, this.braced(def));
+      c.audio.play(AUGER.clank.id, AUGER_CLANK);
+    }
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;
       const t = TUNING.shotgun;
@@ -2614,6 +2668,8 @@ export class Weapons implements WeaponSystem, Guard {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
         if (planned > 0) mattock!.after(i, res, def);
+        // The AUGER's crack beside its path is the host's (a guest's round is waved by the host's watcher, watch.ts).
+        if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
     }
   }

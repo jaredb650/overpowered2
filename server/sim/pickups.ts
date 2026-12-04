@@ -125,7 +125,7 @@ export interface DroppedWeapon {
 const WEAPON_NAMES: Readonly<Record<PvpPickupWeaponId, string>> = {
   awl: 'AWL', mgl: 'MGL', satchel: 'SATCHEL CHARGES', kiln: 'KILN', stakegun: 'STAKEGUN', gaff: 'GAFF', rocket: 'ROCKET LAUNCHER',
   quiver: 'QUIVER', piledriver: 'PILEDRIVER', buzzsaw: 'TROMMEL', autoclave: 'AUTOCLAVE', sabot: 'SABOT', autocannon: 'AUTOCANNON',
-  lance: 'LANCE', howitzer: 'HOWITZER', metalstorm: 'METALSTORM', mattock: 'MATTOCK',
+  lance: 'LANCE', howitzer: 'HOWITZER', metalstorm: 'METALSTORM', mattock: 'MATTOCK', auger: 'AUGER',
 };
 
 const near = (a: readonly number[], b: readonly number[], radius: number, height: number): boolean =>

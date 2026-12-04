@@ -25,6 +25,8 @@ export const BORE = {
   hyper: 0.03,
   /** The Ultra Mag: 5 cm. */
   ultramag: 0.025,
+  /** The AUGER's Tungsten core (only: the plain round bores nothing): 5 cm, told apart by its force under `AUGER_TUNGSTEN_FORCE`. */
+  auger: 0.025,
   /**
    * The Mattock's slug: a 23 mm lead cannonball, a hole 17 cm across you can see right through the torso, the biggest bore
    * (owner, 2026-12-04: 15 to 20 cm). Kept under the 0.09 a worsening trunk's widest cavity already opens (`CAVITY.wider`).
@@ -36,6 +38,9 @@ export const BORE = {
    */
   ap: 0.017,
 } as const;
+
+/** The AUGER's Tungsten core is told apart by its force (200 against the plain round's 300): the force is in the wire's hit. */
+export const AUGER_TUNGSTEN_FORCE = 250;
 
 /** The Hyper Mag barrel is told apart by its force (560 against the Ultra Mag's 120): the force is in the wire's hit. */
 export const HYPER_FORCE = 300;
@@ -50,6 +55,8 @@ export function boreOf(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 'force' 
     case 'ultramag': return d.force >= HYPER_FORCE ? BORE.hyper : d.load === 'ap' ? Math.max(BORE.ultramag, BORE.ap) : BORE.ultramag;
     // A Mattock round is a slug (its pellets are 'pellet'), unless it is the rubber or flash load (and those wound nothing).
     case 'mattock': return d.load === undefined ? BORE.slug : 0;
+    // The AUGER's plain round (force 300) and Scab round (380) bore nothing; the Tungsten core (200) a clean 5 cm hole.
+    case 'auger': return d.force < AUGER_TUNGSTEN_FORCE ? BORE.auger : 0;
     default: return d.load === 'ap' ? BORE.ap : 0;
   }
 }

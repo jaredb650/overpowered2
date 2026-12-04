@@ -11,6 +11,7 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
+import type { SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
@@ -46,7 +47,10 @@ export type WeaponId =
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
   | 'shear'
   // The giga pump shotgun (KS-23 inspired) on key 2, after the Billhook: four fat shells, a slow pump, bodies thrown hard up close.
-  | 'mattock';
+  | 'mattock'
+  // The 20 mm anti-tank rifle on key 4 after the Awl (docs/proposals/auger.md): a solid shot that throws a cone of fragments
+  // out of every body and wall it leaves.
+  | 'auger';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -124,7 +128,9 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
   | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
-  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
+  // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
+  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank';
 
 export type Team = 'player' | 'enemy';
 
@@ -478,8 +484,15 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
-  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /**
+   * A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts). Noted during the ray and
+   * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
+   */
+  spall?: SpallSpec;
+  /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
+  spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;
