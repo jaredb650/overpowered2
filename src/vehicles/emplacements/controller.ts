@@ -291,6 +291,10 @@ export class EmplacementController {
     if (!this.inspectHands) this.shared.arms.hide();
   }
 
+  hideHands(): void {
+    this.shared.arms.hide();
+  }
+
   setDestroyed(destroyed: boolean): void {
     this.rig.base.visible = !destroyed;
     this.rig.turret.visible = !destroyed;

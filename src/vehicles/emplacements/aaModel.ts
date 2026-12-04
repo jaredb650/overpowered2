@@ -35,15 +35,15 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
     m.use(EMP_F.oliveDark);
     m.at([0, 0, 0], [-Math.PI / 2, 0, 0], () => {
       m.lathe([
-        [0, 0.0, 0],
-        [0.58, 0.0, 0.012],
-        [0.58, 0.055, 0.008],
-        [0.50, 0.095, 0.010],
-        [0.46, 0.16, 0.008],
-        [0.42, 0.19, 0.006],
-        [0.34, 0.19, 0.006],
-        [0.34, 0.07, 0],
         [0, 0.07, 0],
+        [0.34, 0.07, 0],
+        [0.34, 0.19, 0.006],
+        [0.42, 0.19, 0.006],
+        [0.46, 0.16, 0.008],
+        [0.50, 0.095, 0.010],
+        [0.58, 0.055, 0.008],
+        [0.58, 0.0, 0.012],
+        [0, 0.0, 0],
       ], 28);
     });
 
@@ -209,21 +209,21 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
         m.at([sx, 0.02, -0.44], null, () => {
           m.cyl(0.056, 0.34, 16, 0.008);
         });
-        // Outer olive side ammo feed hoppers (holding 30 mm clips!).
+        // Outer olive side ammo feed hoppers (holding 30 mm clips, cleared below 1P sightline).
         m.use(EMP_F.olive);
-        m.at([sx * 2.15, 0.16, -0.04], [0, 0, sx > 0 ? -0.22 : 0.22], () => {
+        m.at([sx * 2.30, 0.04, -0.04], [0, 0, sx > 0 ? -0.26 : 0.26], () => {
           m.front(poly([
-            [-0.08, -0.14],
-            [0.08, -0.14],
-            [0.10, 0.16],
-            [-0.10, 0.16],
+            [-0.075, -0.13],
+            [0.075, -0.13],
+            [0.095, 0.13],
+            [-0.095, 0.13],
           ], 0.010), 0.24, { bevel: 0.006 });
         });
         // Brass 30 mm shell clips visible inside top of each ammo hopper!
         m.use(EMP_F.brass);
         for (let c = 0; c < 4; c++) {
-          m.at([sx * 2.10, 0.30, -0.11 + c * 0.046], [0, 0, sx > 0 ? -0.22 : 0.22], () => {
-            m.cyl(0.015, 0.038, 8, 0.002);
+          m.at([sx * 2.26, 0.16, -0.11 + c * 0.046], [0, 0, sx > 0 ? -0.26 : 0.26], () => {
+            m.cyl(0.015, 0.036, 8, 0.002);
           });
         }
         m.use(EMP_F.olive);
