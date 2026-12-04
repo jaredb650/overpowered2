@@ -216,6 +216,8 @@ export class Soldier {
   aidStage: AidStage = 'none';
   aidUntil = 0;
   aidStalls = 0;
+  /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
+  bounty: number | null = null;
 
   /** Back to a blank man for the pool. */
   clear(): void {
@@ -299,6 +301,7 @@ export class Soldier {
     this.reloadSince = this.spokeAt = -99;
     this.recruitAt = -1;
     this.foe = null;
+    this.bounty = null;
   }
 
   get callsign(): string {

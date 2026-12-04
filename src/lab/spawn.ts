@@ -9,6 +9,7 @@ import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTrooper';
 import { VEHICLES } from '../enemies/vehicles';
+import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
@@ -325,6 +326,22 @@ export class LabSpawner {
       outpost.optic.enlist(s);
     } else {
       dressOptic(e, this.ctx);
+    }
+    return e;
+  }
+
+  /** Spawns an Overtime Morale Officer at the crosshair (dresses him on Test Range, and enlists his aura/speeches in Outpost). */
+  moraleOfficer(ai: AiMode): Enemy | null {
+    this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', _at, ai);
+    if (!e) return null;
+    const outpost = this.enemies.outpost;
+    if (outpost) {
+      const s = outpost.soldierOf(e);
+      if (s) outpost.moraleOfficers.enlist(s);
+      else dressMoraleOfficer(e, this.ctx);
+    } else {
+      dressMoraleOfficer(e, this.ctx);
     }
     return e;
   }

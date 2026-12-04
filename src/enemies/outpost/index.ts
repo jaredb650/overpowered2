@@ -76,6 +76,7 @@ import { MISSION_ID } from '../../campaign/select';
 import { OvertimeNet, type NetBus } from './overtime/netTalk';
 import { OutpostNetVoice } from './overtime/netVoice';
 import { OpticSystem } from './overtime/troops/optic';
+import { MoraleOfficerManager } from './overtime/troops/moraleOfficer';
 
 export { soldierOf } from './soldier';
 export type { PatrolPoint, PatrolRoute, StealthArc, StealthHudSnapshot, StealthState } from './stealth';
@@ -188,6 +189,8 @@ export class Outpost {
   readonly overtimeNet: OvertimeNet;
   /** Endless Humans Overtime: Optic cybernetic spotter (1-wall/smoke shared fix + live commentary). */
   readonly optic: OpticSystem;
+  /** Overtime Morale Officers: 14 m anti-break aura, collapse on fall, megaphone speeches (overtime/troops/moraleOfficer.ts). */
+  readonly moraleOfficers: MoraleOfficerManager;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -295,6 +298,7 @@ export class Outpost {
     this.commander = new Commander(w, this, manager);
     this.overtimeNet = new OvertimeNet(w.ctx.events as unknown as NetBus, new OutpostNetVoice(w.ctx, this), () => ACTIVE.def.id === 'outpost' && !MISSION_ID);
     this.optic = new OpticSystem(this);
+    this.moraleOfficers = new MoraleOfficerManager(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
@@ -427,6 +431,10 @@ export class Outpost {
     });
     events.on('weapon:reload', r => { if (r.phase === 'start') this.seizeOpening('opening', RELOAD_OPENING, undefined, this.own()); });
     events.on('player:damaged', () => this.onPlayerHurt());
+    events.on('prisoner:secured', p => {
+      const s = soldierOf(p.enemy);
+      if (s) this.moraleOfficers.onCaptured(s, this.w.now);
+    });
   }
 
   // -------------------------------------------------------------------------------------------
@@ -526,6 +534,7 @@ export class Outpost {
   reset(): void {
     this.overtimeNet.reset();
     this.optic.reset();
+    this.moraleOfficers.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -758,6 +767,7 @@ export class Outpost {
     this.flushLeaving();
     this.comms.update();
     if (!this.guest()) this.overtimeNet.update(dt);
+    if (!this.guest()) this.moraleOfficers.update(dt, now);
     this.vehicles.update();
     this.dread.update(dt);
     // Co-op host: every player has their own motion and their own stillness, and each man looks for the one he is after.
@@ -964,6 +974,7 @@ export class Outpost {
   /** Soldiers leave the roster a frame late, because `enemy:killed` still reads them after the body has gone. */
   private flushLeaving(): void {
     for (const s of this.leaving) {
+      this.moraleOfficers.onRelease(s, this.w.now);
       this.names.free(s);
       // The pool can hand his body to a new man before this runs, and that man keeps his place.
       if (soldierOf(s.e) === s) discharge(s.e);
@@ -1473,7 +1484,7 @@ export class Outpost {
         if (s.morale < ceiling) s.morale = Math.min(ceiling, s.morale + recoverRate(near) * MORALE_TICK);
       }
       const was = s.state;
-      s.state = moraleState(s.morale, dread);
+      s.state = this.moraleOfficers ? this.moraleOfficers.moraleStateOf(s, dread) : moraleState(s.morale, dread);
       this.captives.judge(s, now);
       if (s.state === was || !s.fighting) continue;
       if (s.state === 'broken') {
@@ -1574,7 +1585,7 @@ export class Outpost {
 
   /** He is finished as a soldier: the gun goes down and he runs, or he gives up. */
   collapse(s: Soldier, fate: 'surrender' | 'flee'): void {
-    if (!s.fighting || s.holdout || (!this.commanderDisabled && this.commander.feign(s))) return;
+    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && this.commander.feign(s))) return;
     const { w } = this;
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);
@@ -1695,6 +1706,7 @@ export class Outpost {
     s.judgeAt = this.w.now + SECOND_THOUGHTS;
     s.rearmCheckAt = 0;
     this.prisoners++;
+    this.moraleOfficers.onSurrender(s, this.w.now);
     this.w.ctx.events.emit('enemy:surrendered', { enemy: s.e });
     if (this.prisoners > MAX_PRISONERS) this.releaseOldest();
   }
@@ -1766,6 +1778,7 @@ export class Outpost {
       w.ctx.events.emit('enemy:executed', { kill: k });
     }
     else if (!s.surrendered) s.squad.onLoss(k, s.wasLeader);
+    this.moraleOfficers.onKilled(s, w.now);
     this.adoptOrphans(s.squad);
   }
 
@@ -1796,7 +1809,10 @@ export class Outpost {
     s.alertUntil = w.now + 6;
     s.hitAt = w.now;
     s.squad.fired();
-    if (res.dealt > 0 && !res.blocked) this.scare(s, (res.dealt / e.maxHealth) * FEAR.wound);
+    if (res.dealt > 0 && !res.blocked) {
+      this.scare(s, (res.dealt / e.maxHealth) * FEAR.wound);
+      this.moraleOfficers.onHit(s, res.dealt, w.now);
+    }
     if (s.fighting && !s.sees && d.source in ROLE_OF === false) {
       // Rounds have a direction. He knows roughly where that came from even if he never saw it.
       _a.copy(d.point).addScaledVector(d.dir, -Math.min(e.dist, 30));

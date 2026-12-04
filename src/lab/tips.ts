@@ -28,6 +28,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'CHOPPER': 'Places a helicopter at the crosshair.',
   'Spawn TIAMAT': 'Drops TIAMAT, the robot ally boss that fights on its own, at the crosshair. Press again to redeploy it.',
   'Flame Trooper': 'Overtime troop (round 13+): walks in behind a shield man and hoses rooms out to 10 m; hit his back tanks from behind to burst them (6 m fire blast).',
+  'Morale Officer': 'Spawns an Overtime Morale Officer (peaked cap, clipboard, square megaphone, 14 m anti-break aura, 900 cr capture bounty) at the crosshair.',
   'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
   'Linked Pair': 'Spawns two matching troopers linked on one nerve circuit at the crosshair: hit one to stagger both, kill both within 3 s for Clean Disconnect.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
