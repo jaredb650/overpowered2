@@ -53,6 +53,15 @@ describe('picking a contract', () => {
     expect(pickContract('crucible', 'killhouse')).toEqual({ def: DEFAULT_CONTRACT, map: 'killhouse', ranked: false });
   });
 
+  it('plays The Sandbox on its own map only, so its free shop and terminals never reach another map', () => {
+    for (const map of ['killhouse', 'crucible', 'range', 'outpost', 'endless_war']) {
+      expect(pickContract('proving_ground', map)).toMatchObject({ map: 'proving_ground', def: { id: 'proving_ground' } });
+    }
+    expect(pickContract(null, 'proving_ground')).toMatchObject({ map: 'proving_ground', def: { id: 'proving_ground' } });
+    // Another contract's rules on The Sandbox's ground stay that contract's: no Sandbox features (they read the contract).
+    expect(pickContract('crucible', 'proving_ground')).toMatchObject({ map: 'proving_ground', def: { id: 'crucible' }, ranked: false });
+  });
+
   it('ignores what is not a map or a contract, such as the movement sandbox\'s ?map=1', () => {
     expect(pickContract('nonsense', '1')).toEqual({ def: DEFAULT_CONTRACT, map: 'crucible', ranked: true });
   });

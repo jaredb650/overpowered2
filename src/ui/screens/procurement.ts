@@ -14,7 +14,7 @@ import '../css/implants-v2.css';
 import type { Ctx } from '../../core/contracts';
 import type { ModId, WeaponId } from '../../core/gameplay';
 import { ACTIVE } from '../../contracts/select';
-import { SHOP_COPY, SUPPLY_WARES, lockWave, type SupplyId } from '../../contracts/shop/data';
+import { SHOP_COPY, SHOP_FREE, SUPPLY_WARES, lockWave, priceOf, type SupplyId } from '../../contracts/shop/data';
 import { issued, type ShopAct, type ShopOffer } from '../../contracts/shop/rules';
 import { WEAPONS as DEFS, type WeaponDef } from '../../weapons/data';
 import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
@@ -378,7 +378,9 @@ export class ProcurementScreen implements Screen {
     const left = Math.max(0, Math.ceil(waves.nextWaveIn));
     const rest = this.ctx.coop?.world?.team.rest;
     if (!rest) {
-      this.phase.set(`Break. Wave ${waves.wave + 1} in ${left} s, when you leave.`);
+      // The Sandbox before Wave Control starts anything: there is no wave to count down to.
+      const idle = SHOP_FREE && (waves as { active?: boolean }).active !== true;
+      this.phase.set(idle ? 'Waves on standby. Everything here is free of charge.' : `Break. Wave ${waves.wave + 1} in ${left} s, when you leave.`);
       return;
     }
     // Co-op: nothing waits under the shop. The clock is the team's and it is running; the key readies up from here too.
@@ -723,14 +725,14 @@ export class ProcurementScreen implements Screen {
       return;
     }
     if (o.locked) {
-      foot.replaceChildren(span('pc-tile-w', markup(LOCK_ICON), `After wave ${o.ware.wave} · ${credits(o.ware.price)}`));
+      foot.replaceChildren(span('pc-tile-w', markup(LOCK_ICON), `After wave ${o.ware.wave} · ${credits(priceOf(o.ware))}`));
       return;
     }
     if (poor) {
-      foot.replaceChildren(span('pc-tile-v', credits(o.ware.price)), span('pc-tile-w', o.why ?? ''));
+      foot.replaceChildren(span('pc-tile-v', credits(priceOf(o.ware))), span('pc-tile-w', o.why ?? ''));
       return;
     }
-    foot.replaceChildren(span('pc-tile-v', credits(o.ware.price)));
+    foot.replaceChildren(span('pc-tile-v', credits(priceOf(o.ware))));
   }
 
   /** Updates `.leaving` dashed outline across tiles whenever hover changes. */
@@ -849,7 +851,7 @@ export class ProcurementScreen implements Screen {
     this.cat.cardLore.set(o.ware.lore);
 
     // Price & action line
-    const priceText = o.fitted ? 'Fitted' : o.owned ? 'Bought' : credits(o.ware.price);
+    const priceText = o.fitted ? 'Fitted' : o.owned ? 'Bought' : credits(priceOf(o.ware));
     let actionText: string;
     if (o.why !== null) {
       actionText = o.why;
@@ -882,7 +884,7 @@ export class ProcurementScreen implements Screen {
         const open = i < rack.slots;
         const w = CHIP_SLOT_WARES[i]!;
         const wave = lockWave(ACTIVE.def.id, w.wave);
-        const text = open ? (id ? CHIPS[id].name : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const text = open ? (id ? CHIPS[id].name : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(priceOf(w));
         const box = div('pc-slot', span('pc-slot-n', `Brain chip ${i + 1}`), span('pc-slot-v', text));
         box.classList.toggle('open', open);
         box.classList.toggle('worn', !!id);
@@ -899,7 +901,7 @@ export class ProcurementScreen implements Screen {
         const id = fitted[i];
         const open = i < openCount;
         const wave = lockWave(ACTIVE.def.id, w.wave);
-        const text = open ? (id ? implantName(id) : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(w.price);
+        const text = open ? (id ? implantName(id) : 'Empty') : !wavesUnlocked && wave > cleared ? `Wave ${wave}` : credits(priceOf(w));
         const box = div('pc-slot', span('pc-slot-n', `${prefix} ${i + 1}`), span('pc-slot-v', text));
         box.classList.toggle('open', open);
         box.classList.toggle('worn', !!id);
@@ -943,7 +945,7 @@ export class ProcurementScreen implements Screen {
     const chip = o.act.kind === 'chip' ? o.act.id : null;
     const right = o.fitted ? 'Fitted' : o.locked ? `Wave ${o.ware.wave}`
       : o.replacesChip && o.why === null ? `Replaces ${CHIPS[o.replacesChip].name}`
-        : o.owned ? (chip ? 'Fit' : 'Open') : credits(o.ware.price);
+        : o.owned ? (chip ? 'Fit' : 'Open') : credits(priceOf(o.ware));
     const makerTag = chip && CHIPS[chip].maker ? MAKER_SHORT[CHIPS[chip].maker!] : (chip ? 'Brain chip' : 'Slot');
     const ico = span('pc-ico pc-cls', makerTag);
     if (chip) ico.style.color = CHIPS[chip].color;
@@ -990,7 +992,7 @@ export class ProcurementScreen implements Screen {
     c.lore.set(o.ware.lore);
     const verb = o.fitted ? 'Take out' : o.replacesChip ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${CHIPS[o.replacesChip].name}`
       : o.owned ? 'Fit' : chip ? 'Buy and fit' : 'Buy';
-    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : chip ? 'Bought' : 'Open') : credits(o.ware.price));
+    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : chip ? 'Bought' : 'Open') : credits(priceOf(o.ware)));
     c.state.set(o.why ?? `Enter: ${verb}`);
     c.buy.classList.toggle('locked', o.locked);
     c.buy.classList.toggle('ready', o.why === null);
@@ -1019,7 +1021,7 @@ export class ProcurementScreen implements Screen {
 
     const right = o.fitted ? 'Fitted' : o.locked ? `Wave ${o.ware.wave}`
       : o.replaces && o.why === null ? `Replaces ${implantName(o.replaces)}`
-        : o.owned ? (imp ? (isUp ? 'Done' : 'Fit') : 'Open') : credits(o.ware.price);
+        : o.owned ? (imp ? (isUp ? 'Done' : 'Fit') : 'Open') : credits(priceOf(o.ware));
 
     const tag = isUp ? TIER_ROMAN[nextTier]
       : def?.offLabel ? 'OFF-LBL'
@@ -1043,7 +1045,7 @@ export class ProcurementScreen implements Screen {
     const [tag, color] = SUPPLY_TAG[id];
     const ico = span('pc-ico pc-cls', tag);
     ico.style.color = color;
-    const el = div('pc-row', ico, span('pc-k', SUPPLY_WARES[id].name), span('pc-v', o.why === 'Full' ? 'Full' : credits(o.ware.price)));
+    const el = div('pc-row', ico, span('pc-k', SUPPLY_WARES[id].name), span('pc-v', o.why === 'Full' ? 'Full' : credits(priceOf(o.ware))));
     el.classList.toggle('owned', o.why === 'Full');
     el.classList.toggle('poor', standing(o.why) === 1);
     return { el, activate: () => this.choose(o), focused: () => this.select(o) };
@@ -1063,7 +1065,7 @@ export class ProcurementScreen implements Screen {
     c.role.set('Resupply. Bought as often as it is needed, between waves.');
     c.stats.replaceChildren(line('Does', SUPPLY_WARES[id].does), line('Now', now));
     c.lore.set(o.ware.lore);
-    c.price.set(credits(o.ware.price));
+    c.price.set(credits(priceOf(o.ware)));
     c.state.set(o.why ?? 'Enter: Buy');
     c.buy.classList.toggle('locked', false);
     c.buy.classList.toggle('ready', o.why === null);
@@ -1088,7 +1090,7 @@ export class ProcurementScreen implements Screen {
       }
     } else {
       right = o.fitted ? 'Fitted' : o.owned ? (o.act.kind === 'mod' ? 'Fit' : issued(o.ware) ? 'Issued' : 'Owned')
-        : o.locked ? `Wave ${o.ware.wave}` : credits(o.ware.price);
+        : o.locked ? `Wave ${o.ware.wave}` : credits(priceOf(o.ware));
     }
     const el = div('pc-row',
       span('pc-ico', markup(weaponIcon(gun))),
@@ -1164,7 +1166,7 @@ export class ProcurementScreen implements Screen {
       : o.fitted ? 'Take off'
         : o.replaces ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${implantName(o.replaces)}`
           : o.owned ? 'Fit' : imp ? 'Buy and fit' : 'Buy';
-    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : imp ? 'Bought' : 'Open') : credits(o.ware.price));
+    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : imp ? 'Bought' : 'Open') : credits(priceOf(o.ware)));
     c.state.set(o.why ?? `Enter: ${verb}`);
     c.buy.classList.toggle('locked', o.locked);
     c.buy.classList.toggle('ready', o.why === null);
@@ -1224,7 +1226,7 @@ export class ProcurementScreen implements Screen {
         c.mods.replaceChildren(span('pc-gun-mods-h', 'No weapon mods'));
       }
     } else if (sum.total > 0) {
-      const fromText = sum.minPrice !== null ? ` · from ${credits(sum.minPrice)}` : '';
+      const fromText = sum.minPrice !== null ? ` · from ${credits(SHOP_FREE ? 0 : sum.minPrice)}` : '';
       c.mods.replaceChildren(
         span('pc-gun-mods-h', `${sum.total} mod${sum.total === 1 ? '' : 's'} across ${sum.slots.length} slot${sum.slots.length === 1 ? '' : 's'}${fromText} · buy gun to fit mods`),
         div('pc-gun-mods-tags', ...sum.slots.map(s => span('pc-mtag', `${s.title} (${s.count})`))),
@@ -1236,7 +1238,7 @@ export class ProcurementScreen implements Screen {
     c.lore.set(o.ware.lore);
     this.renderBars(c.stats, DEFS[id], built);
 
-    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : 'Owned') : credits(o.ware.price));
+    c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : 'Owned') : credits(priceOf(o.ware)));
     const canConfigure = o.owned && sum.total > 0;
     c.state.set(canConfigure ? 'Enter: Configure mods' : (o.why ?? 'Enter: Buy'));
     c.buy.classList.toggle('locked', o.locked);
@@ -1334,7 +1336,7 @@ export class ProcurementScreen implements Screen {
    * already is free and happens at once, and a row that cannot be had says why at once.
    */
   private choose(o: ShopOffer): void {
-    if (o.why !== null || o.owned || o.ware.price <= 0) {
+    if (o.why !== null || o.owned || priceOf(o.ware) <= 0) {
       this.buy(o);
       return;
     }
@@ -1348,7 +1350,7 @@ export class ProcurementScreen implements Screen {
       if (rep.length) note = `Replaces ${names(rep)} (${rep.length > 1 ? 'they stay' : 'stays'} bought; fitting back is free).${clashNote(act.id, rep) ? ` ${clashNote(act.id, rep)}` : ''}`;
     }
     this.ctx.audio.play?.('ui_click');
-    this.confirm.ask({ what, price: `${credits(o.ware.price)} credits`, note, yes: () => this.buy(o) });
+    this.confirm.ask({ what, price: `${credits(priceOf(o.ware))} credits`, note, yes: () => this.buy(o) });
   }
 
   private buy(o: ShopOffer): void {

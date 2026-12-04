@@ -52,6 +52,8 @@ export interface ShopView {
   full?: ReadonlySet<SupplyId>;
   /** Cheat: every wave lock in the shop (weapons, mods, implants, brain chips, slots, upgrades) is lifted. */
   wavesUnlocked?: boolean;
+  /** The free shop (data.ts `SHOP_FREE`, The Sandbox): everything can be had with no credits, and nothing is charged. */
+  free?: boolean;
 }
 
 export interface ShopOffer {
@@ -78,7 +80,7 @@ export interface ShopOffer {
 }
 
 const between = (v: ShopView): string | null => (v.inBreak ? null : 'Between waves only');
-const afford = (price: number, v: ShopView): string | null => (price > v.credits ? `Need ${price - v.credits} more` : null);
+const afford = (price: number, v: ShopView): string | null => (!v.free && price > v.credits ? `Need ${price - v.credits} more` : null);
 const lockOf = (w: Ware, v: ShopView): boolean => !v.wavesUnlocked && w.wave > v.cleared;
 const lockLine = (w: Ware): string => `Released after wave ${w.wave}`;
 
@@ -109,7 +111,7 @@ export const SELL_RATE = 0.5;
 export function refundFor(id: WeaponId, v: ShopView, wares = WEAPON_WARES): number {
   let paid = wares[id]!.price;
   for (const m of MOD_ORDER) if (MODS[m].weapon === id && v.mods.has(m)) paid += MOD_WARES[m].price;
-  return issued(wares[id]!) ? 0 : Math.floor(paid * SELL_RATE);
+  return issued(wares[id]!) || v.free ? 0 : Math.floor(paid * SELL_RATE);
 }
 
 /** Why `id` cannot be sold back now, or null: it must be owned, bought (not issued), not the last gun, and in a break. */
