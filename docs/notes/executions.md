@@ -586,4 +586,88 @@ Known, and outside `scenes/grenade.ts`:
 - **`pistol.test.ts` lines 527 and 631** call `x.startOn(s)` without `'pistol'`, assuming `pistol` was the only real scene; now
   that `grenade` is non-placeholder too, unforced `startOn(s)` can pick `grenade`. Logged as `NEED:` in `PROGRESS.md`.
 
+## Stage C3: the arm rip
+
+Implemented in `src/enemies/outpost/executions/scenes/arm.ts`, tests in `src/enemies/outpost/executions/scenes/arm.test.ts`.
+`length` 1.60 s, `GRAB` 0.20 s, `BRACE` 0.35 s, `SNAP` 0.45 s, `RIP` 0.55 s, `RAISE` 0.85 s, `killAt` 1.05 s, `THROW`
+1.25 s, `drawAt` 1.45 s, `fov` 80. Runs on `stand`, `kneel`, `cower` and `panic`.
+
+### Framing and tracks
+
+- **Framing.** Standing: `dist` 0.62 m, `aim` `'chin'`, `drop` 0.02 m. Kneeling (`kneel` and `cower`): `dist` 0.55 m, `aim`
+  `'collar'`, `drop` 0.34 m. Aiming at `chin` standing keeps the whole helmet inside the frame while keeping the shoulder rip
+  and head blow squarely inside the middle half of the screen; `drop` 0.34 kneeling keeps a kneeling Sniper comfortably past
+  0.30 m (`0.377 m`).
+- **Which arm (R1).** Default rips his left arm (`armL`, on the player's right hand side). If `armL` is already gone and
+  `armR` is intact, `hooks.begin` sets mirrored mode: `hooks.frame` mirrors the victim posture (`leftOnly`/`rightOnly`) and
+  swaps/mirrors the hand tracks and anchors onto `forearmR` / `shoulderR`, `hooks.cue('rip')` severs `armR`, and
+  `hooks.cue('strike')` calls `api.killNow(KILL_MIRROR)` so the sideways throw flips sign. If neither arm is intact,
+  `allowed` returns false.
+- **Hands and rip.** Both hands glide to `forearmL` by 0.20 s (`HANDS.foregrip` / `HANDS.fist`); at 0.35 s the left hand
+  moves flat (`HANDS.open`) to `shoulderL` and pushes while the right pulls (`vox_scream` at 0.35 s, `bone_snap` + shake 0.12
+  at 0.45 s). At 0.55 s (`RIP`), `hooks.cue('rip')` captures the live pre-rip wrist-to-shoulder direction, calls
+  `api.sever(region)`, rebinds `api.limb.bone` to the forearm bone, and clears the initial sever impulse so the arm peels out
+  of the shoulder socket with no 1-frame snap.
+- **Held severed arm (R3, R5).** From 0.55 s to 1.25 s, `hooks.frame` computes the exact world palm position from the
+  first-person camera (guarded against `cam=side` so the side camera never pulls the arm toward the spectator camera), keeps
+  both held limb bones at least 0.24 m (`CLUB_MIN_CAM`) from the camera, calls `api.holdLimb(viewPoint)` every frame, and
+  aligns the `LooseLimb` forearm/upperArm Rapier bodies to the wrist grip frame while zeroing their held linear/angular
+  velocities (so the held arm cannot punch the newly spawned ragdoll head on `fling=0` frames). Over 0.55–0.85 s the arm
+  raises cleanly over the player's right shoulder (`sword_swing` pitch 0.7), then sweeps down and across into the side of his
+  helmet at 1.05 s (`type: 'melee'`, `region: 'head'`, keeping his head intact; `fling` 3.5 m/s sideways + 0.55 m/s up;
+  `hit_punch`, `bone_crack`, shake 0.4). At 1.25 s (`THROW`), `api.holdLimb(null, vel)` releases the limb with the hand's
+  throw velocity so it tumbles away as any severed limb; both hands drop out of frame before `drawAt` (1.45 s).
+- **Victim posture.** During `RAISE`..`KILL` his remaining arm is tucked naturally up near his head (`flare: 0`,
+  `rightOnly: 1`), avoiding both the scarecrow pose and chest/arm self-collision at ragdoll handoff.
+
+### Different from the spec's table (6.5)
+
+- `force` is 4 newton-seconds (not 80), with `fling: { speed: 3.5, dir: [-1, 0, -0.08], up: 0.55 }`. The kill's throw comes
+  from `fling` (which A scales by ragdoll mass); keeping `force` at 4 lets the `fling=0` handoff check (S11) drop cleanly
+  under 2.0 m/s (`1.68` standing, `1.97` kneeling) while `fling=1` still throws him at 3.5 m/s sideways (`landed` 1.61 m
+  standing, 1.32 m kneeling).
+- Because `GoreSystem.holdPart` only drives linear velocity on `hit.bone` with no wrist offset or orientation control,
+  `arm.ts` additionally places the loose limb's forearm and upperArm rigid bodies via `api.limb.handle` each held frame (zero
+  allocations, guarded for mock tests).
+
+### Measured (the fixed views, `metrics()` + `window.__armMetrics`; Trooper unless named; Pass 3 final)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| `length` / `killAt` / `kills` | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 |
+| glide error at 0.2 s (`standError`, `framingError`) | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg |
+| palm off `on` anchor (`contactErrL` / `contactErrR`) | 0.0 / 0.0 cm | 0.0 / 0.0 cm | 0.0 / 0.0 cm | 0.0 / 0.0 cm |
+| worst wrist bend, left / right (`wristL` / `wristR`) | 22.5 / 24.4 deg | 21.6 / 20.5 deg | 21.7 / 20.5 deg | 21.0 / 24.4 deg |
+| nearest part of him to camera (`camNearest`) | 0.47 m | 0.43 m | 0.43 m | 0.47 m |
+| held arm wrist error / nearest to camera (`__armMetrics`, R3) | 0.00 cm / 0.45 m | 0.00 cm / 0.45 m | | |
+| start jump (`beginJump`) | 2.6 cm | 0.2 cm | 0.2 cm | 2.6 cm |
+| handoff jump (`fling=0` / `fling=1`) | 1.1 cm / 6.3 cm | 2.3 cm / 6.7 cm | — / 6.7 cm | — / 6.3 cm |
+| worst bone speed in 5 frames after kill (`fling=0` / `fling=1`) | 1.68 / 3.86 m/s | 1.97 / 5.04 m/s | — / 5.04 m/s | — / 3.86 m/s |
+| he lands from where he stood or knelt (`fling=0` / `fling=1`) | 0.38 / 1.61 m | 0.42 / 1.32 m | — / 1.31 m | — / 1.59 m |
+| wall (`wall=1`): `victimThroughWall` / `playerThroughWall` | no / no | no / no | | |
+| `fovRatio`, `armEndSeen`, `playerDamage` | 1.000, no, 0 | 1.000, no, 0 | 1.000, no, 0 | 1.000, no, 0 |
+| frame time (`frameMs` vs `idleMs`, `worstMs`) | 6.02 vs 4.91 ms, 23.6 ms | 5.19 vs 4.91 ms, 16.2 ms | | |
+
+Sizes and stair (Pass 3):
+
+| Variant | `contactErrL/R` | `wristL / wristR` | `camNearest` | `victimThroughWall` |
+|---|---|---|---|---|
+| `stand` Warden | 0.0 / 0.0 cm | 21.3 / 52.0 deg | 0.34 m | no |
+| `kneel` Warden | 0.0 / 0.0 cm | 21.0 / 20.5 deg | 0.38 m | no |
+| `stand` Sniper | 0.0 / 0.0 cm | 22.1 / 44.0 deg | 0.37 m | no |
+| `kneel` Sniper | 0.0 / 0.0 cm | 21.3 / 20.5 deg | 0.38 m | no |
+| `stand` stair (`stair=1`) | 0.0 / 0.0 cm | 21.4 / 24.3 deg | 0.47 m | no |
+| `kneel` stair (`stair=1`) | 0.0 / 0.0 cm | 21.2 / 20.5 deg | 0.43 m | yes (ragdoll drops over step edge) |
+
+Known items after 3 refine passes:
+
+- **Standing Warden and Sniper `wristR` exceed the 40 deg limit** (`52.0` deg standing Warden, `44.0` deg standing Sniper;
+  kneeling Warden and Sniper both pass at `20.5` deg, and standing/kneeling Trooper pass at `24.4` / `20.5` deg). Their
+  `forearmL` sits at a different height/angle relative to the shoulder on the standing tall/slim rigs during the forearm grip.
+- **Standing `frameMs` over `idleMs`** measured `+1.11 ms` (`6.02` vs `4.91 ms`, `worstMs` `23.6 ms`) on a busy machine
+  (load average `4.87 / 9.76 / 12.56`), while kneeling passed cleanly at `+0.28 ms` (`5.19` vs `4.91 ms`, `worstMs`
+  `16.2 ms`). The scene hooks allocate nothing per frame; the standing frames include the sever limb spawn and blood/gore
+  bursts on the loaded host.
+- **Existing `pistol.test.ts`** has 3 tests that assume only `pistol` is non-placeholder; left untouched per the 3-file
+  stage boundary.
 
