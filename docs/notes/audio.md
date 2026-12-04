@@ -579,6 +579,41 @@ The plain Awl's `awl_shot.mp3` (2026-11-16) has a brick-wall cut at about 16.5 k
 -34 dB, 17–18 kHz -93 dB of the whole); `awl_suppressed_shot.mp3` cuts at about 18.5 kHz. The owner's originals (`scoutShot.mp3`,
 `scoutSuppressedShot.mp3`) are not on this machine, so those two are unchanged until they are supplied again.
 
+**The brighter bare .50, and both back to mono (2026-12-03, later).** The owner sent a brighter take of the bare shot
+(`Awl50MoreHi.mp3`, 320 kbit/s 44.1 kHz stereo MP3, 3.97 s, +0.6 dBFS, -11.2 LUFS, left/right correlation 0.97; "maybe it needs more
+highs to sound loud") and then asked for the usual small files ("we don't want to bloat the game with large sfx"), so the stereo
+320 kbit/s files above are gone. Both .50 shots are now mono 44.1 kHz 160 kbit/s MP3s, 53,334 bytes each (the stereo ones were
+106,623): same 48 ms lead-in cut (this take's first sound is also at 49 ms), 1 ms fade-in, 2.0–2.6 s fade-out, 2.64 s, no EQ or
+compression, peaks -1.0 (bare) and -1.1 dBFS (suppressed), nothing clipped. Each is the original's right channel, not a mid mix.
+Share of the energy above 4 / 8 / 12 / 16 kHz (against 0–1 kHz) against the owner's stereo original:
+
+| Downmix | bare: >4k / >8k / >12k / >16k | suppressed: >4k / >8k / >12k / >16k |
+|---|---|---|
+| mid (L+R)/2 | -0.5 / -0.8 / -1.1 / -1.1 dB | -2.5 / -2.7 / -2.1 / -1.9 dB |
+| left only | -0.1 / -0.2 / 0.0 / -0.5 dB | -0.2 / -0.1 / -0.3 / -0.5 dB |
+| right only (used), as encoded | +0.1 / +0.2 / 0.0 / +0.6 dB | +0.2 / +0.1 / +0.3 / +0.7 dB |
+
+(LAME's own 160 kbit/s mono low-pass did not cut these: setting its cut-off to 20 kHz changed nothing.) Against the previous bare
+file the new one has +3.4 dB more of its energy above 4 kHz, +5.7 dB above 8 kHz, +7.6 dB above 12 kHz. Measured loudness: bare
+0.351, suppressed 0.275. Levels set in the browser (one analyser per channel after the limiter and clipper, plain and K-weighted
+as LUFS weighs, three shots each, loudest 50 ms / 400 ms), live build (9d75fd22, stereo) against this:
+
+| Fit | Into the limiter, 50 ms | Heard, 50 / 400 ms | Heard K-weighted, 50 / 400 ms |
+|---|---|---|---|
+| `awl50`, live (0.56) | -2.0 dB | -6.1 / -7.7 dB | -5.7 / -7.1 dB |
+| `awl50`, brighter take at 0.56 | -4.8 dB | -7.7 / -8.9 dB | |
+| `awl50`, brighter take at 0.75 (used) | -2.4 dB | -7.4 / -8.3 dB | -6.2 / -7.3 dB |
+| `awl50`, brighter take at 0.9 | -1.0 dB | -7.2 / -8.2 dB | |
+| `awl50` + `awlCan`, live / now (0.6) | -5.8 / -5.9 dB | -9.2 / -9.2, -10.8 / -10.9 dB | -8.3 / -8.3, -10.1 / -10.2 dB |
+| plain Awl / `awlCan` (unchanged) | -11.4 / -15.4 dB | -12.0 / -13.6 dB (50 ms) | -10.5 / -12.1 dB (50 ms) |
+| Awl bolt open / close alone | | | -16.9 to -18.9 dB (50 ms) |
+
+The bright take reads higher on the game's meter for the same body, so at the old 0.56 it played 1.6 dB quieter; 0.75 brings it
+back to the ceiling. There it sits 0.2–0.5 dB under the previous take K-weighted (1.3 dB under on plain 50 ms power): a peakier,
+brighter shot carries less power under the same limiter ceiling, and 0.9 adds 1.4 dB into the limiter for 0.2 dB out. The
+suppressed .50 is unchanged as heard, 2.1–2.8 dB under the bare one K-weighted; both stay 4–5 dB over the plain Awl and 10–12 dB
+over its bolt.
+
 **The Autoraffica's shot** (2026-11-16, the owner's `newAutoRafficaShot.mp3`, weapons-update plan section 14; the older
 `autoRafficaShotSuppressed.mp3` is not used). `autoraffica_shot` is every round of the machine pistol, which is always suppressed. It
 was a 1 s stereo WAV at 40 kHz inside an `.mp3` name with no lead-in to cut (a click from the first sample, the report at 45 to
