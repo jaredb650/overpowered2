@@ -554,6 +554,8 @@ export interface CharacterLibrary extends GameSystem {
   spawn(archetype: string): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];
+  /** This model is loaded and can be spawned now: any of the cast, or an on-request model (`archetypes.ts`) once named to `load`. */
+  has?(archetype: string): boolean;
 }
 
 export interface CapsuleHit {

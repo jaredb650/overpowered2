@@ -30,6 +30,8 @@ const VEHICLE_ORDER: readonly VehicleKind[] = ['humvee', 'truck', 'tank', 'chopp
 const ENEMY_LIST: readonly EnemyId[] = [
   'husk', 'trooper', 'gunner', 'brute', 'stalker', 'rocketeer', 'sniper', 'riot',
   'leaper', 'bomber', 'burner', 'warden', 'skitter', 'drone', 'juggernaut', 'titan',
+  // Tallow zombies (the Crucible's since 2026-12-04). Never the Sump's bosses.
+  'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
 ];
 const AI_MODES: readonly (readonly [AiMode, string])[] = [['off', 'AI off'], ['patrol', 'Walking'], ['on', 'AI on']];
 const SPEEDS = [1, 0.5, 0.25, 0.1, 0.05] as const;

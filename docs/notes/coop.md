@@ -513,6 +513,12 @@ vehicle proof drives a scout car and a tank).
 Before this, everything an enemy did existed only on the host: a guest fought silent enemies with no wind-up, flash, laser or
 sound, and several dangers hurt only the host. Now an enemy attacks the same way on every screen and every player is in the same danger.
 
+**The Tallow zombies (2026-12-04).** The Sump's seven regular enemies joined the Crucible (`docs/notes/enemies.md`, "Tallow
+zombies in the Crucible"): their ids are appended to `ENEMY_IDS` (`wire.ts`) and the `pack.ts` words, the Bile Spitter's glob
+is a wire projectile kind (`acid`, `enemyFire.ts`), a relayed acid `boom` leaves a cosmetic puddle on guests (`booms.ts`), and
+the host's acid puddle burns every player through `hostPlayers()` (`weapons/acid.ts`). Proof: `coop-tallow.mjs`
+(`coop-all` case `attacks-tallow`).
+
 **How an attack reaches a guest.** An attack is data the enemy's brain runs (`AttackDef`, `src/enemies/brain.ts`): `begin` (pose,
 voice, muzzle star, laser), `windupTick` (the laser following its target), `fire` (swing, flash, shot, sound), `activeTick`, `end`.
 The host runs it for real and sends three small events on the reliable lane (`src/net/world/attacks.ts`):

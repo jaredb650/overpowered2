@@ -289,7 +289,7 @@ host's, and guests see it as they see any movement and attack. What watching a b
 |---|---|
 | `data.ts` rows | HP, speed, poise, limb pools, attack numbers, `mass`, `contactRadius`, `footfall`, `voice` |
 | `data.ts` `waveScale` | Health, damage and speed per wave |
-| `waves.ts` | `ROSTER` (first wave, weight, pack, cap, escort), `COUNT_SCALE`, `BOSS_WAVE_ESCORT`, intermissions |
+| `rules.ts` `ROSTER`, `waves.ts` | `ROSTER` (first wave, weight, pack, cap, escort; the Tallow rows at its end), `COUNT_SCALE`, `BOSS_WAVE_ESCORT`, intermissions |
 | `waves.ts` `rosterWeight` | How fast fodder gives way to older types |
 | `director.ts` `setWave` | Simultaneous attackers and the gaps between them. This drives lethality more than raw damage |
 | `EnemyManager.ts` `EVASION_FROM`, `EVASION_SPAN` | Speed to `evasion`, which every aimed attack reads. Full at 11.5 m/s, just under the player's 12.5 m/s run. Retune if `runSpeed` moves |
@@ -302,25 +302,79 @@ host's, and guests see it as they see any movement and attack. What watching a b
 
 ## Difficulty curve
 
-Averages over 300 rolls of `composeWave`. Wave size is `(10 + 2 x wave) x COUNT_SCALE`, cut by `BOSS_WAVE_ESCORT` on boss waves.
+Averages over 300 rolls of `composeWave` on the standard rules (remeasured 2026-12-04 with the Tallow zombies in; "before" is
+the same rules with the seven off, the old game). Wave size is `(10 + 2 x wave) x COUNT_SCALE`, cut by `BOSS_WAVE_ESCORT` on
+boss waves. The Tallow types take budget from the wave, not add to it, so the size is unchanged; they are tougher per body.
 
-| Wave | Size | New type | HP x | Damage x | Total HP |
-|---|---|---|---|---|---|
-| 1 | 24 | husk, trooper | 1.00 | 1.00 | 1,272 |
-| 2 | 28 | gunner | 1.08 | 1.05 | 1,829 |
-| 3 | 32 | bomber | 1.17 | 1.10 | 2,086 |
-| 4 | 36 | brute | 1.25 | 1.15 | 2,950 |
-| 5 | 18 | **Juggernaut** | 1.34 | 1.20 | 1,478 + boss |
-| 6 | 44 | stalker | 1.43 | 1.25 | 4,082 |
-| 7 | 48 | rocketeer | 1.51 | 1.30 | 4,742 |
-| 8 | 52 | skitter | 1.60 | 1.35 | 4,440 |
-| 9 | 56 | leaper | 1.68 | 1.40 | 5,830 |
-| 10 | 27 | **Titan** | 1.77 | 1.45 | 2,974 + boss |
-| 11 | 64 | riot | 1.85 | 1.50 | 7,983 |
-| 12 | 68 | sniper | 1.94 | 1.55 | 8,456 |
-| 13 | 72 | drone | 2.02 | 1.60 | 9,658 |
-| 14 | 76 | burner | 2.10 | 1.65 | 10,863 |
-| 15 | 36 | warden, 2 Juggernauts | 2.19 | 1.70 | 5,663 + bosses |
+| Wave | Size | New type | HP x | Damage x | Total HP | Before Tallow |
+|---|---|---|---|---|---|---|
+| 1 | 24 | husk, trooper | 1.00 | 1.00 | 1,269 | 1,275 |
+| 2 | 28 | gunner | 1.08 | 1.05 | 1,810 | 1,820 |
+| 3 | 32 | bomber, *Turned Bailiff* | 1.17 | 1.10 | 2,354 | 2,081 |
+| 4 | 36 | brute | 1.25 | 1.15 | 3,076 | 2,939 |
+| 5 | 18 | **Juggernaut**, *Slag Hound* | 1.34 | 1.20 | 1,766 + boss | 1,507 + boss |
+| 6 | 44 | stalker, *Bile Spitter* | 1.43 | 1.25 | 4,491 | 4,095 |
+| 7 | 48 | rocketeer | 1.51 | 1.30 | 5,195 | 4,715 |
+| 8 | 52 | skitter, *Vat Bloater* | 1.60 | 1.35 | 5,352 | 4,383 |
+| 9 | 56 | leaper | 1.68 | 1.40 | 6,520 | 5,891 |
+| 10 | 27 | **Titan**, *Pipe Lurker* | 1.77 | 1.45 | 3,482 + boss | 2,954 + boss |
+| 11 | 64 | riot | 1.85 | 1.50 | 8,882 | 7,888 |
+| 12 | 68 | sniper, *Static Howler* | 1.94 | 1.55 | 9,689 | 8,544 |
+| 13 | 72 | drone | 2.02 | 1.60 | 10,701 | 9,635 |
+| 14 | 76 | burner, *Hook Butcher* | 2.10 | 1.65 | 13,394 | 10,982 |
+| 15 | 36 | warden, 2 Juggernauts | 2.19 | 1.70 | 6,205 + bosses | 5,635 + bosses |
+
+## Tallow zombies in the Crucible
+
+The Sump's seven regular enemies from planet Tallow are in the standard Crucible roster since 2026-12-04 (owner: "put all the
+new non-boss enemies in Crucible mode, mix them in"). `TALLOW_IDS` in `rules.ts`; rows at the end of `ROSTER`, so each is a
+type on the rules screen (under "From Tallow") like any other. Never in it: the Sump bosses (`damaged_titan`, `misprint`,
+`remainder`, broken) and the Haywire Clone (a human). `tallow.test.ts` holds all of this.
+
+| Type | First wave | Weight | Pack | Cap | Escort | Shares its wave with |
+|---|---|---|---|---|---|---|
+| Turned Bailiff | 3 | 1.3 | 2-3 | 6 | | bomber |
+| Slag Hound | 5 | 1.4 | 2-4 | 8 | | the first Juggernaut |
+| Bile Spitter | 6 | 1.1 | 1-2 | 4 | | stalker |
+| Vat Bloater | 8 | 0.8 | 1 | 2 | 2 husks | skitter |
+| Pipe Lurker | 10 | 1.2 | 1-3 | 5 | | the first Titan |
+| Static Howler | 12 | 0.7 | 1 | 2 | 3 husks | sniper |
+| Hook Butcher | 14 | 0.8 | 1 | 2 | | burner |
+
+- Weakest first; weights inside the old specials' range (0.5 to 2.2), each about as common as the old type it plays like. They
+  make about 15 % of the bodies from wave 6 on (10 % on wave 3, 29 % on wave 5, where the hounds lead a boss wave's small
+  escort). Caps grow with the wave as every cap does.
+- Every wave from 1 to 15 already brought a type, so each shares a wave: an old type keeps the lead and its big debut squad,
+  the Tallow type comes second with its small pack. `Waves.begin` names both ("NEW THREAT: BOMBER", "NEW THREAT: TURNED
+  BAILIFF"); on wave 5 and 10 the Tallow type leads the boss's escort. Husk and trooper are never named beside another type.
+- The old game is the standard rules with the seven off: `rules.test.ts` still plays it draw for draw against the frozen copy
+  of the old director.
+
+**Models.** They are on-request archetypes (`characters/archetypes.ts`), outside the cast boot loads. `EnemyManager.init`
+loads all seven on the Crucible contract (boot waits; host and guests alike) and `LabSpawner` loads them on any map. The
+spawner used to test `archetypes()` (the cast only), so these always wore their stand-in (`fallbackArchetype`: bomber,
+skitter, brute, husk, leaper, trooper), in the Sump too; it now asks the library `has(id)`. One still loading wears its
+stand-in. The hound's rig is a quadruped's: `characters/animation/index.ts` now gives it the Sump's `HoundAnimator`
+(it was built but never wired, so the humanoid animator folded the dog up).
+
+**Away from the Sump.** Every one runs on the shared enemy code (`data.ts` rows, `behaviours.ts`, `roles.ts`, `attacks.ts`);
+the controllers in `campaign/sump/enemies/` are specs and tests that nothing in the game imports, and the Sump director only
+counts Bailiffs and plays a Lurker drop sound. Checked on the Crucible map (`tools/scripts/tallow-crucible.mjs`,
+`tallow-deaths.mjs`): all load their own model, attack, and die by head shot, a severed leg and a blast without errors.
+- Turned Bailiff: trooper band, takes cover, bursts and an offhand pistol.
+- Slag Hound: pounce from 3.5-9.5 m, maul. Legs sever (hound rig regions).
+- Bile Spitter: acid lob (`acidLob`, `weapons/acid.ts`); puddles burn 12 a second; its back sac bursts.
+- Vat Bloater: belly slam; belly and chest tank blows on death (6 m, 115).
+- Pipe Lurker: the leaper's `wallCling` and `pounce`: any wall in 11 m works (no Sump pipes needed); with none it runs in and slashes.
+- Static Howler: the warden's `support` ward on up to 4 neighbours, keeps 14 m away; its head bursts. Howlers ward each
+  other, so a warded one shrugs off one hit of any size (as a Warden's friends do).
+- Hook Butcher: cleave and a 5-16 m hook lunge; chest tank.
+
+**Co-op.** `net/world/wire.ts` `ENEMY_IDS` and the `pack.ts` words have the seven (appended, older indices unmoved; a type
+missing from `ENEMY_IDS` was drawn as a husk on guests). The Spitter's glob flies on guests (`enemyFire.ts` kind `acid`), a
+relayed acid blast leaves a harmless puddle there (`booms.ts`), and the host's puddle burns every player in it through
+`hostPlayers()` (`acid.ts`), so a guest standing in acid takes its 12 a second. Proof: `tools/scripts/coop-tallow.mjs`
+(`coop-all` case `attacks-tallow`).
 
 ## Measured
 

@@ -21,7 +21,8 @@ import type { WorldContext } from './context';
 import type { PlayerTarget, Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
 
-const PROJECTILE_KINDS = ['bullet', 'rocket', 'grenade', 'shell', 'plasma', 'stake'] as const;
+// `acid`: the Bile Spitter's glob (enemies/attacks.ts acidLob), flown on guests since it came to the Crucible (2026-12-04).
+const PROJECTILE_KINDS = ['bullet', 'rocket', 'grenade', 'shell', 'plasma', 'stake', 'acid'] as const;
 type WireKind = typeof PROJECTILE_KINDS[number];
 const TRAILS: readonly ProjectileTrail[] = ['none', 'smoke', 'big', 'hellfire', 'rings', 'sparks', 'swarm', 'plasma', 'missile'];
 const TRACERS: readonly TracerKind[] = ['scout', 'bullet', 'heavy', 'hellfire', 'bloodthirst', 'berserk', 'plasma', 'rail', 'enemy', 'carbine', 'pistol',
