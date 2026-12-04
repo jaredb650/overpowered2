@@ -29,6 +29,7 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Spawn TIAMAT': 'Drops TIAMAT, the robot ally boss that fights on its own, at the crosshair. Press again to redeploy it.',
   'Spawn Optic': 'Places an Overtime Optic cybernetic spotter at the crosshair: half-shaved head, jar-lid steel lens, telemetry pack, and 40 m through-wall white eye glow.',
   'Linked Pair': 'Spawns two matching troopers linked on one nerve circuit at the crosshair: hit one to stagger both, kill both within 3 s for Clean Disconnect.',
+  'Item 9': 'Spawns Item 9, the Overtime cyborg: five independent parts with body-mounted status lights, frontal pulse shield, arm cannon, 12 m leap, and armoured back core.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',

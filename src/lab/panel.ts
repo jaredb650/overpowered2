@@ -93,6 +93,8 @@ export interface PanelActions {
   tiamat(): void;
   /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
   optic(): void;
+  /** Spawns Item 9, the Overtime cyborg (Stage 3F), at the crosshair. */
+  item9(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -284,6 +286,7 @@ export class LabPanel {
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
     this.button(allyRow, 'Spawn Optic', () => this.on.optic());
     this.button(allyRow, 'Linked Pair', () => this.on.linkedPair());
+    this.button(allyRow, 'Item 9', () => this.on.item9());
     this.el.append(driveRow1, driveRow2, allyRow);
     const clear = el('div', 'lab-row');
     this.button(clear, 'Mounted gun', () => this.on.emplacement());

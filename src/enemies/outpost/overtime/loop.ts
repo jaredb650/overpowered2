@@ -38,6 +38,7 @@ import { retireCommander } from './retire';
 import { SkySlots } from './sky';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 import './troops/linkedPair';
+import './troops/item9';
 
 /** Seconds between men through a gate, and between squads going out (Dread stretches the second, as in rounds 1 to 10). */
 const MAN_GAP = 0.55;

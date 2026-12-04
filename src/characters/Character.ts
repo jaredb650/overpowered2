@@ -1979,10 +1979,12 @@ export class Character implements CharacterInstance {
     }
     this.mesh.geometry = this.a.model.lods[0]!;
     this.mesh.material = this.a.material;
+    this.mesh.visible = true;
     this.lod = 0;
     this.anim.reset();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
+    this.root.scale.set(1, 1, 1);
     this.root.visible = true;
     this.skeletonDirty = true;
     this.boneTextureUploaded = false;

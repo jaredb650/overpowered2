@@ -1,0 +1,217 @@
+{
+  "troop": "item9",
+  "stage": "3F",
+  "concept": "ot.item9",
+  "note": "Staged dialogue for Stage 3W Net Writer (do NOT merge into chatter/lines.json directly). Item 9's own voiced lines live in src/enemies/commander/overtimeLines.ts + item9Talk.ts; this file stages squad trooper chatter about Item 9 (>=10 lines), platoon-leader & General Whitcombe net exchanges (>=4 exchanges), and cut-off lines.",
+  "squadLines": [
+    {
+      "id": "ch.garrison.ot3f.item9.vet.1",
+      "concept": "otTroopNear",
+      "personality": "veteran",
+      "criteria": { "item9Out": true, "near": true },
+      "text": "Item Nine's through the gate. Clear his lane — he walks straight through anybody in front of him.",
+      "direction": "low, weary warning, stepping off the centre line"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.stick.1",
+      "concept": "otTroopNear",
+      "personality": "stickler",
+      "criteria": { "item9Out": true, "near": true },
+      "text": "Item Nine is loose in the yard. Do not expect flanking support — he ignores squad orders.",
+      "direction": "clipped, procedural, faintly resentful"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.rook.1",
+      "concept": "otTroopNear",
+      "personality": "rookie",
+      "criteria": { "item9Out": true, "near": true },
+      "text": "Is that... is he still wearing a payroll badge around his neck? Nobody told me about him.",
+      "direction": "uneasy, quiet, staring as Item 9 strides past"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.wise.1",
+      "concept": "otTroopNear",
+      "personality": "wiseguy",
+      "criteria": { "item9Out": true, "near": true },
+      "text": "Accounting's here in person. Try not to ask him about your overtime slip.",
+      "direction": "dry gallows humour under gunfire"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.vet.2",
+      "concept": "otTroopAction",
+      "personality": "veteran",
+      "criteria": { "item9Out": true, "shield": true },
+      "text": "He just caught a rocket on that left arm! Keep feeding him cover while the shield recharges!",
+      "direction": "urgent callout over blast echo"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.stick.2",
+      "concept": "otTroopAction",
+      "personality": "stickler",
+      "criteria": { "item9Out": true, "limbLost": true },
+      "text": "Item Nine lost a limb and his back shutters popped open — flank him before the hostile gets behind him!",
+      "direction": "sharp tactical report, watching the white core light come up"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.rook.2",
+      "concept": "otTroopAction",
+      "personality": "rookie",
+      "criteria": { "item9Out": true, "legsGone": true },
+      "text": "His legs are gone and he's dragging himself across the concrete still shooting!",
+      "direction": "horrified disbelief, backing up a pace"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.wise.2",
+      "concept": "otTroopAction",
+      "personality": "wiseguy",
+      "criteria": { "item9Out": true, "headGone": true },
+      "text": "Head light's out — he's hunting by noise now! Watch where you drop brass near him!",
+      "direction": "tight, half-laughing, half-worried"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.vet.3",
+      "concept": "otTroopDown",
+      "personality": "veteran",
+      "criteria": { "item9Out": false, "justDied": true },
+      "text": "Item Nine's out. All five lights dark. Back to doing this the hard way.",
+      "direction": "grim exhale, checking mag"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.stick.3",
+      "concept": "otTroopDown",
+      "personality": "stickler",
+      "criteria": { "item9Out": false, "justDied": true },
+      "text": "Unit Zero-Nine is offline. Core breached. Log the chassis for salvage after clear.",
+      "direction": "flat, by-the-book report"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.rook.3",
+      "concept": "otTroopRumour",
+      "personality": "rookie",
+      "criteria": { "item9Out": true, "rumour": true },
+      "text": "He said excuse me when he stepped over my pack. That's worse than if he didn't talk.",
+      "direction": "rattled, muttering to a squadmate behind cover"
+    },
+    {
+      "id": "ch.garrison.ot3f.item9.wise.3",
+      "concept": "otTroopDown",
+      "personality": "wiseguy",
+      "criteria": { "item9Out": false, "justDied": true },
+      "text": "Well, there goes the only bloke in the building who never called in sick.",
+      "direction": "dark humour, eyes still on the yard"
+    }
+  ],
+  "netExchanges": [
+    {
+      "id": "ot.item9.net.release",
+      "context": "Platoon leader questions Item 9 walking unannounced through the far gate",
+      "turns": [
+        {
+          "speaker": "platoonLeader",
+          "text": "Theatre, we have Item Nine walking through the far gate. Nobody briefed my sections.",
+          "direction": "tense, clipped, trying to keep squads clear of his path"
+        },
+        {
+          "speaker": "gwhit",
+          "text": "You were not required to brief them, Lieutenant. Give him room and let him work the shortest line.",
+          "direction": "cool, administrative, General Whitcombe on Theatre net"
+        },
+        {
+          "speaker": "platoonLeader",
+          "text": "Understood, sir. Pulling Bravo off the centre lane.",
+          "direction": "tight resignation"
+        }
+      ]
+    },
+    {
+      "id": "ot.item9.net.coreOpen",
+      "context": "Platoon leader reports Item 9's back core shutters opening after a limb breaks",
+      "turns": [
+        {
+          "speaker": "platoonLeader",
+          "text": "Theatre, hostile just blew one of Nine's limbs off. His back casing is wide open.",
+          "direction": "urgent, shouting over rifles"
+        },
+        {
+          "speaker": "gwhit",
+          "text": "Expected fail-safe venting. Keep the hostile's eyes to his front; he will not turn back for repairs.",
+          "direction": "utterly unbothered, reading from a technical sheet"
+        }
+      ]
+    },
+    {
+      "id": "ot.item9.net.blind",
+      "context": "Platoon leader reports Item 9's head sensor destroyed, switching to sound-only hunting",
+      "turns": [
+        {
+          "speaker": "platoonLeader",
+          "text": "Theatre, Nine's head optic is dark. He's walking straight toward grenade echoes.",
+          "direction": "strained, watching Item 9 get led off course"
+        },
+        {
+          "speaker": "gwhit",
+          "text": "Acoustic fallback is working as specified. Tell your men to mind their muzzle discipline.",
+          "direction": "dry, faintly amused, cold"
+        }
+      ]
+    },
+    {
+      "id": "ot.item9.net.payroll",
+      "context": "Quiet beat on command channel regarding Item 9's lanyard and former post",
+      "turns": [
+        {
+          "speaker": "platoonLeader",
+          "text": "Sir... the men keep asking why he still has his old payroll lanyard on.",
+          "direction": "hesitant, slightly uncomfortable"
+        },
+        {
+          "speaker": "gwhit",
+          "text": "Because taking it off upset his calibration in trials, Lieutenant. Leave it alone.",
+          "direction": "flat, final, ending the subject"
+        }
+      ]
+    },
+    {
+      "id": "ot.item9.net.down",
+      "context": "Platoon leader confirms Item 9 destroyed without fanfare",
+      "turns": [
+        {
+          "speaker": "platoonLeader",
+          "text": "Theatre, Item Nine is down in the yard. Core's dark, no movement.",
+          "direction": "sombre, reporting over static"
+        },
+        {
+          "speaker": "gwhit",
+          "text": "Logged. Mark the lanyard and the arm cannon for recovery once the yard clears. Next section in.",
+          "direction": "crisp, impersonal, already turning the page"
+        }
+      ]
+    }
+  ],
+  "cutOffLines": [
+    {
+      "id": "ot.item9.cut.1",
+      "speaker": "platoonLeader",
+      "text": "Everybody off the centre aisle, Nine is leaping straight—",
+      "direction": "cut short by heavy metallic landing thud and gunfire"
+    },
+    {
+      "id": "ot.item9.cut.2",
+      "speaker": "trooper",
+      "text": "Watch his right arm, the coil's glowing bright—",
+      "direction": "interrupted mid-warning by three-round cannon burst"
+    },
+    {
+      "id": "ot.item9.cut.3",
+      "speaker": "trooper",
+      "text": "Wait, his chest plate isn't even scratching, aim for the—",
+      "direction": "clipped off cleanly on impact"
+    },
+    {
+      "id": "ot.item9.cut.4",
+      "speaker": "item9",
+      "text": "Excuse me, I believe my left actuator is still—",
+      "direction": "polite office-clerk cadence severed mid-word by heavy hit"
+    }
+  ]
+}

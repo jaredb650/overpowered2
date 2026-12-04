@@ -320,6 +320,32 @@ export class LabSpawner {
     return e;
   }
 
+  /** Spawns Item 9, the Overtime cyborg (Stage 3F), at the crosshair (or `at`). */
+  item9(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(0.45, _at);
+    const e = this.enemies.item9.spawn(pos, 'gate', { allowMultiple: true });
+    if (!e) return null;
+    const { player } = this.ctx;
+    e.yaw = Math.atan2(player.position.x - pos.x, player.position.z - pos.z);
+    if (ai === 'on') return e;
+    e.attacks = [];
+    e.barkAt = Infinity;
+    if (ai === 'patrol') {
+      _right.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
+      routes.set(e, {
+        a: pos.clone().addScaledVector(_right, PATROL_HALF),
+        b: pos.clone().addScaledVector(_right, -PATROL_HALF),
+      });
+      e.behaviours = PATROLLING;
+      return e;
+    }
+    e.behaviours = NO_BEHAVIOURS;
+    e.mode = 'hold';
+    e.face = 'lock';
+    e.dummy = true;
+    return e;
+  }
+
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
   emplacement(): void {
     const { player, progression } = this.ctx;
