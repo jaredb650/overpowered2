@@ -2,15 +2,15 @@
 import { expect, it } from 'vitest';
 import { allMarks, markSuite } from '../overtimeMarks.testkit';
 
-markSuite('office', async () => (await import('./plan')).OFFICE_MARKS, async () => (await import('./plan')).OFFICE_MECH_PADS, get => {
+markSuite('office', async () => (await import('./plan')).OFFICE_MARKS, get => {
   it('has marks (Frame pads too: it cannot come inside) on the ground, the building\'s roof and the car park roof, each inside its own place', async () => {
     const { B, LV, PARK } = await import('./plan');
-    const { marks, mech } = get();
-    const all = allMarks(marks, mech);
+    const { marks } = get();
+    const all = allMarks(marks);
     for (const level of ['ground', 'roof', 'carPark'] as const) {
       expect(marks.hover.some(m => m.level === level), `a hover point on ${level}`).toBe(true);
       expect(marks.drop.some(m => m.level === level), `a drop point on ${level}`).toBe(true);
-      expect(mech.some(m => m.level === level), `a Frame pad on ${level}`).toBe(true);
+      expect(marks.mechPads.some(m => m.level === level), `a Frame pad on ${level}`).toBe(true);
     }
     const inside = (r: { x0: number; z0: number; x1: number; z1: number }, x: number, z: number) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
     for (const m of all) {

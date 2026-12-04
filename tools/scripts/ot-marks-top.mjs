@@ -13,8 +13,7 @@ export default async function (page, { sleep, shot }) {
     const world = window.__op2.world;
     const id = world.def.id;
     const plan = id === 'office' ? await import('/src/world/map/office/plan.ts') : await import('/src/world/map/killhouse/plan.ts');
-    const marks = { ...(id === 'office' ? plan.OFFICE_MARKS : plan.KILLHOUSE_MARKS) };
-    marks.mechPads = marks.mechPads ?? (id === 'office' ? plan.OFFICE_MECH_PADS : plan.KILLHOUSE_MECH_PADS) ?? [];
+    const marks = id === 'office' ? plan.OFFICE_MARKS : plan.KILLHOUSE_MARKS;
     const render = world.ctx.render;
     const cam = render.camera;
     if (render.scene.fog) render.scene.fog = null;
@@ -83,8 +82,8 @@ export default async function (page, { sleep, shot }) {
     for (const f of m.mechPads) {
       const [sx, sy] = P(f.x, f.y, f.z), k = mpp(f.x, f.y, f.z);
       g.strokeStyle = '#ff50e0'; g.lineWidth = 2; g.setLineDash([10, 5]);
-      g.beginPath(); g.arc(sx, sy, 3.5 * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-      label(`F ${f.id}`, sx - 3.5 * k, sy + 3.5 * k + 13, '#ff9cf0');
+      g.beginPath(); g.arc(sx, sy, f.radius * k, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+      label(`F ${f.id}`, sx - f.radius * k, sy + f.radius * k + 13, '#ff9cf0');
     }
     for (const d of m.drop) {
       const [sx, sy] = P(d.x, d.y, d.z), k = mpp(d.x, d.y, d.z);

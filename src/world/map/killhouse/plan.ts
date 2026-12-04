@@ -11,7 +11,7 @@
  *
  * Quarter frames: everything below is authored on the north side, and `rot(i)` carries it clockwise.
  */
-import type { DropMark, HoverMark, MarkPoint, OvertimeMarks, TankPad } from '../../../enemies/outpost/overtime/plan';
+import type { DropMark, HoverMark, MechPad, OvertimeMarks, TankPad } from '../../../enemies/outpost/overtime/plan';
 import type { Mat } from '../../kit/geo';
 
 export const KH = {
@@ -273,13 +273,13 @@ function xz([x, z]: [number, number]): { x: number; z: number } { return { x, z 
  * between its T-walls holds one, so it walks the ring and shoots over the 4.2 m walls into the roofless rooms; two halls have
  * the room as well. The court would suit it, but the player starts there, inside the 15 m rule.
  */
-export const KILLHOUSE_MECH_PADS: MarkPoint[] = [
-  ...[0, 1, 2, 3].flatMap(i => [-6.5, 6.5, 19].map((u, j): MarkPoint => {
+const KH_MECH: MechPad[] = [
+  ...[0, 1, 2, 3].flatMap(i => [-6.5, 6.5, 19].map((u, j): MechPad => {
     const [x, z] = yardAt(i, u);
-    return { id: `yard-${SIDE[i]}${'abc'[j]}`, level: 'ground', x, y: 0, z };
+    return { id: `yard-${SIDE[i]}${'abc'[j]}`, level: 'ground', x, y: 0, z, radius: 3.5 };
   })),
-  { id: 'room2', level: 'ground', x: -10, y: 0, z: -21 },
-  { id: 'room8', level: 'ground', x: -21, y: 0, z: 9.5 },
+  { id: 'room2', level: 'ground', x: -10, y: 0, z: -21, radius: 3.5 },
+  { id: 'room8', level: 'ground', x: -21, y: 0, z: 9.5, radius: 3.5 },
 ];
 
 export const KILLHOUSE_MARKS: OvertimeMarks = {
@@ -288,6 +288,7 @@ export const KILLHOUSE_MARKS: OvertimeMarks = {
   hover: KH_HOVER,
   drop: KH_DROP,
   pads: KH_PADS,
+  mechPads: KH_MECH,
   // The square map has no long axis: one heading along each, all at 28 m, over the 26 m containment and the 18 m tower.
   approaches: [0, -Math.PI / 2, Math.PI, Math.PI / 2].map((yaw, i) => ({ id: `from-${SIDE[(i + 2) & 3]}`, yaw, altitude: 28 })),
 };

@@ -39,12 +39,10 @@ const SKY_MASK = CG.World | CG.Air;
 
 export type Mark = MarkPoint & { kind: 'hover' | 'drop' | 'pad' | 'mech'; reach: number };
 
-/** The captured Frame's standing circle, metres across (the plan's 2.8). */
-export const MECH_PAD = 7;
 
-export function allMarks(m: OvertimeMarks, mech: readonly MarkPoint[] = []): Mark[] {
+export function allMarks(m: OvertimeMarks): Mark[] {
   return [
-    ...mech.map(p => ({ ...p, kind: 'mech' as const, reach: MECH_PAD / 2 })),
+    ...m.mechPads.map(p => ({ ...p, kind: 'mech' as const, reach: p.radius })),
     ...m.hover.map(h => ({ ...h, kind: 'hover' as const, reach: ROPE_SPREAD })),
     ...m.drop.map(d => ({ ...d, kind: 'drop' as const, reach: d.radius })),
     ...m.pads.map(p => ({ ...p, kind: 'pad' as const, reach: Math.hypot(MARK_RULES.padBox.w, MARK_RULES.padBox.l) / 2 })),
@@ -185,15 +183,13 @@ export const turnBetween = (a: number, b: number): number => {
  * The finish line for one map, as tests: counts, open sky to the ceiling, a walkable floor within 3 m, a walking route both
  * ways to the map's hub, 15 m or more from the player's start, the pads' clear box, and the approach lines.
  */
-export function markSuite(map: OvertimeMarks['map'], load: () => Promise<OvertimeMarks>, loadMech: () => Promise<readonly MarkPoint[]>, extra?: (get: () => { w: MarkWorld; marks: OvertimeMarks; mech: readonly MarkPoint[]; checks: MarkChecks }) => void): void {
+export function markSuite(map: OvertimeMarks['map'], load: () => Promise<OvertimeMarks>, extra?: (get: () => { w: MarkWorld; marks: OvertimeMarks; checks: MarkChecks }) => void): void {
   let w: MarkWorld;
-  let mech: readonly MarkPoint[];
   let marks: OvertimeMarks;
   let checks: MarkChecks;
   beforeAll(async () => {
     w = await buildMarkWorld(map);
     marks = await load();
-    mech = await loadMech();
     checks = new MarkChecks(w, marks);
   }, 180000);
 
@@ -205,23 +201,24 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
       expect(marks.drop.length).toBeGreaterThanOrEqual(MARK_RULES.minDrop);
       expect(marks.pads.length).toBeGreaterThanOrEqual(MARK_RULES.minPads);
       expect(marks.approaches.length).toBeGreaterThanOrEqual(MARK_RULES.minApproaches);
-      for (const list of [marks.hover, marks.drop, marks.pads, marks.approaches]) {
+      for (const list of [marks.hover, marks.drop, marks.pads, marks.approaches, marks.mechPads]) {
         const ids = list.map(m => m.id);
         expect(new Set(ids).size, ids.join()).toBe(ids.length);
       }
-      expect(mech.length, 'Frame pads').toBeGreaterThanOrEqual(8);
-      expect(new Set(mech.map(m => m.id)).size).toBe(mech.length);
+      expect(marks.mechPads.length, 'Frame pads').toBeGreaterThanOrEqual(MARK_RULES.minMechPads);
       for (const d of marks.drop) expect(d.radius, d.id).toBeGreaterThan(0);
+      // The whole 7 m circle is what the sky and floor checks cover, so a pad may not claim less.
+      for (const f of marks.mechPads) expect(f.radius * 2, f.id).toBeGreaterThanOrEqual(MARK_RULES.mechPadAcross);
       for (const p of marks.pads) expect(p.label.length, p.id).toBeGreaterThan(0);
     });
 
     it('has open sky to the ceiling over every mark, its rope spread, drop circle, pad, Frame circle and rotor', () => {
-      expect(allMarks(marks, mech).flatMap(m => checks.skyFaults(m))).toEqual([]);
+      expect(allMarks(marks).flatMap(m => checks.skyFaults(m))).toEqual([]);
     });
 
     it('has floor at the mark\'s height wherever men land, and a walkable floor within 3 m of every mark', () => {
-      const bad = allMarks(marks, mech).flatMap(m => checks.floorFaults(m));
-      for (const m of allMarks(marks, mech)) if (!checks.navNear(m)) bad.push(`${m.kind} ${m.id}: no walkable floor within ${MARK_RULES.floorWithin} m`);
+      const bad = allMarks(marks).flatMap(m => checks.floorFaults(m));
+      for (const m of allMarks(marks)) if (!checks.navNear(m)) bad.push(`${m.kind} ${m.id}: no walkable floor within ${MARK_RULES.floorWithin} m`);
       expect(bad).toEqual([]);
     });
 
@@ -229,7 +226,7 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
       const hub = w.world.def.navHub;
       const far = 400;
       const bad: string[] = [];
-      for (const m of allMarks(marks, mech)) {
+      for (const m of allMarks(marks)) {
         const at = checks.navNear(m);
         if (!at) { bad.push(`${m.kind} ${m.id}: off the nav`); continue; }
         const out = checks.route(at, hub), back = checks.route(hub, at);
@@ -241,7 +238,7 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
 
     it('keeps every mark 15 m or more from the player\'s start, across the ground', () => {
       expect(w.world.playerSpawns.length).toBeGreaterThan(0);
-      const near = allMarks(marks, mech).filter(m => checks.fromStart(m) < MARK_RULES.fromStart).map(m => `${m.kind} ${m.id} ${checks.fromStart(m).toFixed(1)} m`);
+      const near = allMarks(marks).filter(m => checks.fromStart(m) < MARK_RULES.fromStart).map(m => `${m.kind} ${m.id} ${checks.fromStart(m).toFixed(1)} m`);
       expect(near).toEqual([]);
     });
 
@@ -270,13 +267,13 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
 
     it('puts every mark at its level\'s floor height', () => {
       const bad: string[] = [];
-      for (const m of allMarks(marks, mech)) {
+      for (const m of allMarks(marks)) {
         const f = checks.floorUnder(m.x, m.y, m.z);
         if (f === null || Math.abs(f - m.y) > 0.15) bad.push(`${m.kind} ${m.id}: y ${m.y} but floor ${f}`);
       }
       expect(bad).toEqual([]);
     });
 
-    extra?.(() => ({ w, marks, mech, checks }));
+    extra?.(() => ({ w, marks, checks }));
   });
 }

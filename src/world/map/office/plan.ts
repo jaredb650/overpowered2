@@ -5,7 +5,7 @@
  * Walls are centred on whole metres. Nav cells are 1 m with centres on the half metre, so a wall blocks the cells on both of its
  * sides and no drop link (two cells out, no wall test) can reach through one.
  */
-import type { MarkPoint, OvertimeMarks } from '../../../enemies/outpost/overtime/plan';
+import type { MechPad, OvertimeMarks } from '../../../enemies/outpost/overtime/plan';
 import type { Mat } from '../../kit/geo';
 
 export type Rgb = readonly [number, number, number];
@@ -236,19 +236,19 @@ export const PICKUPS_IN: readonly (readonly [number, number, number])[] = [
  * Where the captured Frame (6.2 m tall) stands and lands: a clear circle 7 m across under open sky. It cannot come inside, so it
  * stands off on the plaza, the street, the yard and the alley, and jets up onto the building's roof and the car park roof.
  */
-export const OFFICE_MECH_PADS: readonly MarkPoint[] = [
-  { id: 'plaza-w', level: 'ground', x: -26, y: LV.g, z: 32 },
-  { id: 'plaza-e', level: 'ground', x: 36, y: LV.g, z: 32 },
-  { id: 'street-w', level: 'ground', x: -22, y: LV.g, z: 52 },
-  { id: 'street-e', level: 'ground', x: 38, y: LV.g, z: 51 },
-  { id: 'yard', level: 'ground', x: -50, y: LV.g, z: 2 },
-  { id: 'alley-w', level: 'ground', x: 0, y: LV.g, z: -30 },
-  { id: 'alley-e', level: 'ground', x: 40, y: LV.g, z: -30 },
-  { id: 'roof-w', level: 'roof', x: -18, y: LV.roof, z: 12 },
-  { id: 'roof-e', level: 'roof', x: 22, y: LV.roof, z: -3 },
-  { id: 'park-roof-n', level: 'carPark', x: 63, y: LV.roof, z: -4 },
-  { id: 'park-roof-s', level: 'carPark', x: 60, y: LV.roof, z: 12 },
-  { id: 'park-roof-w', level: 'carPark', x: 45.5, y: LV.roof, z: 8 },
+const OFFICE_MECH: readonly MechPad[] = [
+  { id: 'plaza-w', level: 'ground', x: -26, y: LV.g, z: 32, radius: 3.5 },
+  { id: 'plaza-e', level: 'ground', x: 36, y: LV.g, z: 32, radius: 3.5 },
+  { id: 'street-w', level: 'ground', x: -22, y: LV.g, z: 52, radius: 3.5 },
+  { id: 'street-e', level: 'ground', x: 38, y: LV.g, z: 51, radius: 3.5 },
+  { id: 'yard', level: 'ground', x: -50, y: LV.g, z: 2, radius: 3.5 },
+  { id: 'alley-w', level: 'ground', x: 0, y: LV.g, z: -30, radius: 3.5 },
+  { id: 'alley-e', level: 'ground', x: 40, y: LV.g, z: -30, radius: 3.5 },
+  { id: 'roof-w', level: 'roof', x: -18, y: LV.roof, z: 12, radius: 3.5 },
+  { id: 'roof-e', level: 'roof', x: 22, y: LV.roof, z: -3, radius: 3.5 },
+  { id: 'park-roof-n', level: 'carPark', x: 63, y: LV.roof, z: -4, radius: 3.5 },
+  { id: 'park-roof-s', level: 'carPark', x: 60, y: LV.roof, z: 12, radius: 3.5 },
+  { id: 'park-roof-w', level: 'carPark', x: 45.5, y: LV.roof, z: 8, radius: 3.5 },
 ];
 
 /**
@@ -293,4 +293,5 @@ export const OFFICE_MARKS: OvertimeMarks = {
     { id: 'from-s', yaw: 0, altitude: 30 },
     { id: 'from-n', yaw: Math.PI, altitude: 30 },
   ],
+  mechPads: OFFICE_MECH,
 };
