@@ -99,7 +99,7 @@ def same_words(t):
 
 
 def norm_heard(h):
-    h = h.replace('Item 9', 'Item nine').replace('item 9', 'item nine')
+    h = h.replace('Item 9', 'Item nine').replace('item 9', 'item nine').replace('call signs', 'callsigns').replace('call sign', 'callsign').replace('hardcover', 'hard cover')
     for us, uk in US_UK: h = h.replace(us, uk)
     return h
 

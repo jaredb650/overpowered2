@@ -237,7 +237,9 @@ export const ordersStandStamp = (round: number): string => `ORDERS STAND · THEA
 /** What Item 9 can be saying. His builder calls `Item9Talk.say(kind)`; limb and death lines also follow the events. */
 export type Item9Kind =
   | 'arrive' | 'hunt' | 'leap' | 'charge' | 'shieldRocket' | 'limbHurt' | 'leftArm' | 'rightArm' | 'legs' | 'head' | 'bySound'
-  | 'coreOpen' | 'mending' | 'past' | 'downsPlayer' | 'dying';
+  | 'coreOpen' | 'mending' | 'past' | 'downsPlayer' | 'dying'
+  /** His answer when a trooper speaks to him ("Excuse me, sir— er, Item?", a trooper row, section 4k). */
+  | 'answer';
 
 const ITEM9_LINES: Readonly<Record<Item9Kind, readonly (readonly [string, string?])[]>> = {
   arrive: [['Good afternoon. I\'ve been asked to come and see you.'], ['Item 9, on site. I\'m sorry about this.']],
@@ -269,6 +271,7 @@ const ITEM9_LINES: Readonly<Record<Item9Kind, readonly (readonly [string, string
     ['Oh. Thank you. I think. Please return me to stores.', 'fading, gentle, a little relieved'],
     ['Tell payroll I\'m— no. They\'d only file it.', 'fading, gentle, giving up on a thought'],
   ],
+  answer: [['Item is fine. I\'m not a sir any more.', 'mild, polite, a small correction']],
 };
 
 /** One exchange between the General and Item 9 on the net: steps in order. */

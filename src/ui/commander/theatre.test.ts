@@ -166,13 +166,13 @@ describe('the Overtime lines', () => {
     expect(handoverPages()[0]!.parts.map(p => p.clip)).toEqual(['ot.theatre.handover.dead', 'ot.theatre.handover.reports']);
   });
 
-  it('has the script\'s counts: 4 handover, 15 authorisation, 2 notice, 50 between rounds and the closing, 34 for Item 9 and his net', () => {
+  it('has the script\'s counts: 4 handover, 15 authorisation, 2 notice, 50 between rounds and the closing, 34 for Item 9 and his net, and his answer to a trooper (4k)', () => {
     const count = (re: RegExp) => OT_LINES.filter(l => re.test(l.id)).length;
     expect(count(/^ot\.theatre\.handover\./)).toBe(4);
     expect(count(/^ot\.theatre\.auth\./)).toBe(15);
     expect(count(/^ot\.theatre\.item9Notice\./)).toBe(2);
     expect(count(/^ot\.theatre\.break\./)).toBe(51);
-    expect(count(/^ot\.item9\./) + count(/^ot\.net\.item9\./)).toBe(34);
+    expect(count(/^ot\.item9\./) + count(/^ot\.net\.item9\./)).toBe(35);
     expect(count(/^ot\.council\./)).toBe(6);
   });
 

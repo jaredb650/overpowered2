@@ -89,7 +89,7 @@ the handover (`ot.theatre.handover.*`, 4), the Council's objection and answers (
 Council session), Theatre's answers (`ot.theatre.answer.*`, 3), the six authorisations (`ot.theatre.auth.<troop>.<n>`, 15, each
 with its printed stamp code OT-11, OT-12, OT-12A, OT-13, OT-15, OT-16), Item 9's notice (`ot.theatre.item9Notice.*`, 2), the
 between-round lines (`ot.theatre.break.<band>.<n>`: measured 9, committed 9, everything 12, total 20, and `ot.theatre.break.closing`),
-Item 9's own (`ot.item9.<kind>.<n>`, 27) and his exchanges with the General on the net (`ot.net.item9.<key>.<n>`, 7). Each line has
+Item 9's own (`ot.item9.<kind>.<n>`, 28, with his answer when a trooper speaks to him, 4k) and his exchanges with the General on the net (`ot.net.item9.<key>.<n>`, 7). Each line has
 a voice `direction`; Whitcombe's follows his mood (`WHITCOMBE_DIRECTION`). The form's printed words stay in
 `ui/commander/overtime.ts` (`OVERTIME_TEXT.form`); its spoken words are read from the table.
 
@@ -121,7 +121,7 @@ the end, since co-op sends the index.
 direction, cfg 2.0, up to five takes, every take read back by faster-whisper large-v3 as the player hears it):
 - Whitcombe's 75 box lines: `public/audio/voice/<id>.mp3`, through the radio band (300 Hz to 3.2 kHz, baked in), levelled to the
   Commander's clips (-21.7 LUFS, the mean of 20 of his, measured), 64 kbit/s.
-- Item 9's 29 field lines: `public/audio/chatter/<id>.i9.mp3`, with the script's "faint mechanical edge" (the voice job's comb,
+- Item 9's 30 field lines: `public/audio/chatter/<id>.i9.mp3`, with the script's "faint mechanical edge" (the voice job's comb,
   flanger and bit reduction under the dry voice), -18 LUFS (the chatter's level), 32 kbit/s. The General's 5 net lines in his
   exchanges with Item 9: `<id>.gwhit.mp3`, radio band, -18 LUFS.
 - `--recheck` reads every shipped file back: 109 of 109 word for word, 5 of them by spelling or a sound-alike ("theater", "ton",
@@ -136,3 +136,29 @@ decks, cut), and `ui/commander/overtime.test.ts` (Theatre's handover lines carry
 Browser proof `tools/scripts/overtime-lines.mjs` (Kill House, round 10, dpr 2, 1440x900): the four handover clips, "Sixty
 seconds", a synthetic Flame Trooper commitment's two clips with the OT-13 stamp and then a between-round line, each started and
 played to its end.
+
+### The trooper rows (staged, not yet in `lines.json`)
+
+Section 4 of the script, with the troopers' net lines of sections 1.3 and 2: **189 rows** in `tools/voice/overtime-rows.json`,
+written by `tools/voice/overtime-rows.py` (`--append` adds them to the end of `chatter/lines.json` once, refusing if any id is
+already there, every existing row left byte for byte). They wait for `chatter-fire`'s rows (2819 to 3197) to be merged first, since
+co-op sends row indexes. Concepts `ot*` (to be added to `CommsKind` with them): the handover's survivors (`otHandover`,
+`otHandoverHush`), the authorisations' orders and answers (`otAuthOrder`, `otAuthReply`, `otAuthReply2`), round 11's briefing in four
+takes (`otBrief`, `otBriefAsk`, `otBriefAnswer`, `otBriefMore`), Theatre on the net in eight exchanges (`otNetAsk`/`otNetReply`,
+`otNetCall`/`otNetAnswer`/`otNetClose`), his six orders by drill (`otOrder`, `{squad}`) and the squad's `otOrderAck`, the different
+fear (`otFear`, `otFearAnswer`, criterion `theatreHeard`), "they keep sending us" (`otSending`, `otSendingAnswer`, `overtimeLate`), and
+each troop's rumour, near, down, taken and burst rows (`otTroop*`, criteria the troop and the moment). 153 are personality rows
+(V t2, S t3, R t4, W t5), 36 shared. The General's 21 carry `"voice": "gwhit"`: said by Theatre on the net, voiced only in his voice;
+they are voiced already (91 clips, `{squad}` once per callsign, `<id>[~<callsign>].gwhit.mp3`, radio band, -18 LUFS). An opener whose
+answer must be its own names the answer's flag in `follow`; only the answer requires it.
+
+**The triggers** (`enemies/outpost/overtime/netTalk.ts`, `OvertimeNet`), wired to the events and facts and tested through a stand-in
+voice that picks from the staged rows (`netTalk.test.ts`): survivors on the net 11 s after the Commander's death; each authorised troop's
+order on the net the first time it arrives, answered by its man (and a team's second man); one Theatre exchange in 40 % of rounds, 30 to
+90 s in; `order(squad, drill)` and `obeyed(id)` for an orders driver; near lines every 35 to 60 s per living troop (its fact on), down,
+taken, the gun set up or taken, a pair's clean or broken disconnect, a flamer's tanks (`burst`); `flags()` for the briefing and quiet
+moments (`overtime`, the run's `otTake<n>`, `theatreHeard`, `overtimeLate` from round 13, the troops in the round). After the merge:
+the rows appended, the `ot*` concepts in `CommsKind` and their classes in `condition.ts`, an adapter over `Comms.say` and a Theatre
+speaker, `flags()` read by the briefing (`arrivals.ts`) and the quiet moments, the orders driver re-armed in Overtime with
+`OvertimeNet.order`, the chatter generator told to skip `voice: gwhit` rows, and the trooper voices made with
+`tools/voice/chatter-breeze.py`.

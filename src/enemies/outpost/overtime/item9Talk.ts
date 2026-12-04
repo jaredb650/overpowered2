@@ -20,7 +20,7 @@ import type { Item9Part } from './plan';
 /** Seconds before the same kind may be said again. Limb and death lines are events, said every time. */
 export const ITEM9_KIND_GAP: Readonly<Record<Item9Kind, number>> = {
   arrive: 0, hunt: 14, leap: 6, charge: 8, shieldRocket: 10, limbHurt: 7, leftArm: 0, rightArm: 0, legs: 0, head: 0, bySound: 14,
-  coreOpen: 0, mending: 10, past: 30, downsPlayer: 4, dying: 0,
+  coreOpen: 0, mending: 10, past: 30, downsPlayer: 4, dying: 0, answer: 0,
 };
 /** Seconds of quiet after any of his lines before a chosen (not event) one. */
 const AFTER_LINE = 1.2;
