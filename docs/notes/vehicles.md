@@ -216,7 +216,9 @@ manned camera sees them: they hide when nobody is on the gun.
 | HP | 220 | 360 | 260 |
 
 - **Mortar ring:** an amber 8 m ring and a cyan 5 m ring draped on the ground where the shell will land, plus a faint arc, shown
-  only while manned. The landing point is sampled straight down from 140 m above, so it sits on roofs and slopes.
+  only while manned. The landing point is sampled straight down from 140 m above, so it sits on roofs and slopes. Until
+  2026-12-04 it never drew (its first-update check compared against NaN) and, once drawn, could be culled after a range change
+  (stale bounding sphere); both fixed, with a unit check.
 - **AA lead markers:** one per enemy aircraft (choppers, transports, door gunners, drones; at most 6), where to aim for a 240 m/s
   round. The fuze bursts when a round passes within 6 m of an aircraft's centre.
 - **Damage to them:** enemies shoot and blast them through the same path as the mounted gun (`Emplacements` is
