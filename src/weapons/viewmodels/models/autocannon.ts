@@ -17,7 +17,7 @@ import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, slot, slotRow, type V2 } from '../kit/shapes';
 import { coil, hexBolt, hexX, knurl, rail, rivet, screwX, screwY } from '../kit/details';
-import { bump, hold, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
+import { bump, hold, inCubic, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { drawCount, pullTrigger } from './common';
@@ -603,20 +603,40 @@ function buildCannon(kit: Kit): Model {
 }
 
 /**
- * Where the barrel is in its long recoil, 0 home to 1 right back, `t` seconds after the shot. It is driven back in 0.02 s,
- * rebounds 7 % off the buffer, hangs there to 0.09 s, and the spring runs it home ever faster to hit battery at 0.25 s,
- * where it overshoots 4 % forward and settles by 0.3 s, the gun's refire time.
+ * Where the barrel is in its long recoil, 0 home to 1 right back, `t` seconds after the shot. It is driven back in 0.014 s
+ * (inside the first frame), rebounds 9 % off the buffer, hangs there to 0.1 s, and the spring runs it home ever faster to
+ * hit battery at 0.27 s, where it overshoots 6 % forward, bounces once and is still by 0.36 s; the gun fires every 0.45 s.
  */
 export function cannonSlam(t: number): number {
   if (t < 0) return 0;
-  if (t < 0.02) return outQuad(t / 0.02);
-  if (t < 0.09) return 1 - 0.07 * bump(t, 0.02, 0.09);
-  if (t < 0.25) return 1 - inQuad(seg(t, 0.09, 0.25));
-  if (t < 0.3) return -0.04 * bump(t, 0.25, 0.3);
+  if (t < 0.014) return outQuad(t / 0.014);
+  if (t < 0.1) return 1 - 0.09 * bump(t, 0.014, 0.1);
+  if (t < 0.27) return 1 - inCubic(seg(t, 0.1, 0.27));
+  if (t < 0.36) {
+    const u = seg(t, 0.27, 0.36);
+    return -0.06 * Math.sin(u * Math.PI * 3) * (1 - u) ** 2;
+  }
   return 0;
 }
 
-/** Long recoil: the barrel is back in the jacket within a frame of the shot, hangs on the buffer, and the spring slams it home. */
+/**
+ * The shot's blow through the whole gun, on top of the rig's recoil spring: `cannonHit` is the shove (full inside the first
+ * frame, then gone by about 0.35 s), `cannonShudder` a hard 22 Hz judder that dies in about 0.2 s. Both are 0 by 0.4 s.
+ */
+export function cannonHit(t: number): number {
+  if (t < 0 || t >= 0.4) return 0;
+  return t < 0.012 ? outQuad(t / 0.012) : Math.exp(-(t - 0.012) * 16);
+}
+export function cannonShudder(t: number, hz = 22): number {
+  if (t < 0 || t >= 0.24) return 0;
+  return Math.exp(-t * 20) * Math.sin(t * Math.PI * 2 * hz) * (1 - seg(t, 0.18, 0.24));
+}
+
+/**
+ * Long recoil, and a cannon going off at the shoulder: the barrel is back in the jacket within a frame of the shot, hangs on
+ * the buffer, and the spring slams it home; the whole gun is shoved back and up, judders, and takes both of the barrel's
+ * stops. Only shoves, climbs and up-down or side judder: no roll and no twist.
+ */
 function cannonAnim(a: Anim): void {
   const P = a.parts;
   pullTrigger(a, 0.08);
@@ -624,10 +644,21 @@ function cannonAnim(a: Anim): void {
   const kick = cannonSlam(t);
   P.barrel!.position.z += kick * SLAM;
   P.spring!.scale.z *= (SPRING - kick * SLAM) / SPRING;
-  // The gun takes the barrel's two stops: back onto the buffer, and forward into battery.
-  a.gunP.z += bump(t, 0.02, 0.09) * 0.012 - bump(t, 0.25, 0.3) * 0.008;
-  a.gunR.x -= bump(t, 0.25, 0.3) * 0.006;
-  P.charge!.position.z += (t < 0.14 ? bump(t, 0, 0.14) : 0) * 0.05;
+  const k = a.strength;
+  // The blow: 3 cm more into the shoulder and 0.05 rad of climb on the rig's spring, then a hard judder up-down and sideways.
+  const hit = cannonHit(t) * k;
+  const judder = cannonShudder(t) * k;
+  a.gunP.z += hit * 0.03;
+  a.gunP.y += hit * 0.01 + judder * 0.01;
+  a.gunR.x += hit * 0.05 + judder * 0.018;
+  a.gunP.x += cannonShudder(t, 27) * k * 0.005;
+  // The gun takes the barrel's two stops: back onto the buffer, and forward into battery with a heavier thud and a last tremor.
+  const home = bump(t, 0.27, 0.33);
+  const tremor = t >= 0.27 && t < 0.4 ? Math.exp(-(t - 0.27) * 30) * Math.sin((t - 0.27) * Math.PI * 2 * 26) : 0;
+  a.gunP.z += bump(t, 0.014, 0.1) * 0.018 - home * 0.014;
+  a.gunR.x -= home * 0.012;
+  a.gunP.y -= tremor * 0.004;
+  P.charge!.position.z += (t < 0.16 ? bump(t, 0, 0.16) : 0) * 0.06;
   a.glow('scope', 1);
 
   // The clip strips from the bottom: the round that fed is gone at once and the ones above drop into its place.
@@ -983,8 +1014,9 @@ export function autocannonDef(kit: Kit): ViewDef {
     rot: [0.012, 0.05, 0],
     // The sight's eyepiece, so the scope comes up through it.
     scopeEye: [SIGHT_X, SIGHT_Y, SIGHT_EYE],
-    // Back into the shoulder with a slight tip, not a muzzle flip (owner, 2026-11-13); harder still on 2026-11-15.
-    recoil: { back: 0.21, lift: 0.016, pitch: 0.06, yaw: 0.022, roll: 0.07, omega: 24, zeta: 0.48 },
+    // Back into the shoulder with a slight tip, not a muzzle flip (owner, 2026-11-13); harder still on 2026-11-15, and a cannon
+    // at the shoulder on 2026-12-03 (more back and climb, a stiffer spring, less roll); the shove and judder are in cannonAnim.
+    recoil: { back: 0.25, lift: 0.028, pitch: 0.1, yaw: 0.022, roll: 0.03, omega: 26, zeta: 0.5 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.foregrip },
     heatPerShot: 0.22,

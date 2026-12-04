@@ -808,6 +808,9 @@ const gunShots: SoundDef[] = [
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
+  // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
+  // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
+  shot('autocannon_boom', 'guns/autocannon_boom.mp3', 'gun', 0.43, 0.568, { send: 0.22 }),
   // The 105 mm Howitzer (mech, AC-130, and shoulder-fired): heavy artillery report on top of the gun ladder.
   shot('howitzer_shot', 'guns/howitzer_shot.mp3', 'gunHeavy', 0.48, 0.378, { send: 0.32, near: 20, far: 260, pitchJitter: 0.03 }),
   // The Stakegun (2026-11-15): its shot, the string drawn back after each shot and on a reload (foley, at the pump's

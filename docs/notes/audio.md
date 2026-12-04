@@ -304,7 +304,8 @@ the whizz, with little reverb.
   2D, over the hit markers' 0.066 to 0.114), then in the world `sabot_shield_pierce` 0.24, `sabot_on_vehicle` 0.26 and
   `armour_crunch` 0.36, heard to 120 m. The crunch plays whenever a direct rocket or shell tears armour off a body
 - Guns: `sabot_shot` (replaces `sabot_fire` on the Sabot), `autocannon_blast` (replaces `autocannon_shot` on the autocannon).
-  Their files moved to `sfx/guns` on 2026-11-14 with the owner's newer recordings (see the gun sound update)
+  Their files moved to `sfx/guns` on 2026-11-14 with the owner's newer recordings (see the gun sound update); since 2026-12-03 the autocannon fires
+  `autocannon_boom` and `autocannon_blast` is left to the thermobaric rocket (see "The autocannon's new shot")
 
 **The wound and gore update** (`sfx/gore2`, the owner's own generated recordings; plan and wiring in
 `docs/proposals/gore-sounds.md`). Every file trimmed of lead-in silence, mono, 44.1 kHz, peaks to -1 dB; the long 2D ones cut
@@ -448,6 +449,17 @@ Gimlet's 0.155 and under the shotguns' 0.2 to 0.25: one heavy round where the ri
 step heavier; its draw `weapon_draw_heavy`. The belt-fed reload is existing foley: `revolver_open` (feed cover up), `reload_mag_out`
 (box off), `reload_mag_in` (box on), `reload_shell_in` (belt laid on the tray), `revolver_close` (cover down), `reload_bolt` (the
 charging handle). The stand-in shot was later replaced by the owner's own `flail_shot` (`flailShot.mp3` 2026-11-27, then `flail2Sound.wav` 2026-12-03; see the list under "Progress and UI").
+
+**The autocannon's new shot** (2026-12-03, the owner's `autocannonNewShot.wav`). `autocannon_boom` (`guns/autocannon_boom.mp3`)
+replaces `autocannon_blast` on the autocannon (`WEAPONS.autocannon.sounds`); other players hear it from the same row through the
+Watcher. `autocannon_blast` stays in the catalog for the thermobaric rocket's crack (pitch 0.72). The source was a 4.01 s 44.1 kHz
+stereo 16-bit WAV, clipped flat at 0 dBFS for its first 0.7 s, with 4 ms of lead-in. Made: the 4 ms cut, the two channels averaged
+to mono (the mono sum peaks at -3 dB, as they are partly out of phase), +2 dB to peak at -1 dB, a cosine fade-out from 2.2 s and
+cut at 3.0 s (the tail is down at -27 dB there), 160 kbit/s. The audio report (the game's own decode and `analyze.ts` `loudness`)
+measures its loudest 50 ms at 0.568 (the old `autocannon_blast` at 0.260, as its row says), so the row is loudness 0.568 at the same
+0.43 on the `gun` ladder (`send` 0.22): its loudest moment lands as loud as the old shot's. It is a long blast where the old one was a
+sharp crack, so integrated it is louder: -9.8 LUFS against -22.1 in the files, about 5.5 LU over the old shot as played. The report
+also finds it clipped (1,845 samples at full scale: the owner's file is clipped flat for its first 0.7 s) and an attack of 61 ms. The gun mix's four voices hold it at the 0.45 s refire.
 
 **The Awl's shots** (2026-11-16, the owner's `scoutShot.mp3` and `scoutSuppressedShot.mp3`). `awl_shot` replaces the stand-in
 `harrow_shot` at pitch 0.88, `awl_suppressed_shot` (the `awlCan` mod) the stand-in `gimlet_suppressed_shot` at 0.8; both play at

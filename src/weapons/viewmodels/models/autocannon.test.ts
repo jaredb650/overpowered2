@@ -5,7 +5,7 @@ import { WEAPONS } from '../../data';
 import { Anim, type ViewDef } from '../def';
 import { Kit } from '../kit/kit';
 import type { VmMaterials } from '../kit/materials';
-import { autocannonDef, cannonSlam } from './autocannon';
+import { autocannonDef, cannonHit, cannonShudder, cannonSlam } from './autocannon';
 
 let cannon: ViewDef;
 beforeAll(() => {
@@ -52,17 +52,18 @@ function size(part: THREE.Object3D): THREE.Vector3 {
 describe('the autocannon\'s long recoil', () => {
   it('is right back within a frame, hangs on the buffer, and is home again before the next shot', () => {
     expect(cannonSlam(0)).toBe(0);
-    expect(cannonSlam(0.02)).toBeCloseTo(1, 5);
-    for (let t = 0.02; t <= 0.09; t += 0.005) expect(cannonSlam(t)).toBeGreaterThan(0.9);
-    let last = cannonSlam(0.09);
-    for (let t = 0.1; t <= 0.25; t += 0.01) {
+    expect(cannonSlam(0.014)).toBeCloseTo(1, 5);
+    for (let t = 0.014; t <= 0.1; t += 0.005) expect(cannonSlam(t)).toBeGreaterThan(0.9);
+    let last = cannonSlam(0.1);
+    for (let t = 0.11; t <= 0.27; t += 0.01) {
       const now = cannonSlam(t);
       expect(now).toBeLessThan(last);
       last = now;
     }
     // Into battery with a small overshoot forward, and still by the time the gun can fire again.
-    expect(Math.min(...[0.26, 0.27, 0.28, 0.29].map(cannonSlam))).toBeLessThan(0);
-    expect(Math.min(...[0.26, 0.27, 0.28, 0.29].map(cannonSlam))).toBeGreaterThan(-0.06);
+    expect(Math.min(...[0.28, 0.29, 0.3].map(cannonSlam))).toBeLessThan(0);
+    expect(Math.min(...[0.28, 0.29, 0.3].map(cannonSlam))).toBeGreaterThan(-0.07);
+    expect(cannonSlam(0.36)).toBe(0);
     expect(cannonSlam(WEAPONS.autocannon.interval)).toBe(0);
   });
 
@@ -71,13 +72,38 @@ describe('the autocannon\'s long recoil', () => {
     pose(99);
     const rest = parts.barrel!.position.z;
     expect(parts.spring!.scale.z).toBeCloseTo(1, 5);
-    pose(0.02);
+    pose(0.014);
     expect(parts.barrel!.position.z - rest).toBeCloseTo(0.23, 4);
     expect(parts.spring!.scale.z).toBeGreaterThan(0.08);
     expect(parts.spring!.scale.z).toBeLessThan(0.2);
     // Both barrels ride it.
     expect(parts.longBarrel!.parent).toBe(parts.barrel);
     expect(parts.stdBrake!.parent).toBe(parts.barrel);
+  });
+});
+
+describe('the autocannon\'s blow', () => {
+  it('shoves and judders the whole gun on the shot, and has it all back before the next one', () => {
+    expect(cannonHit(0.012)).toBeCloseTo(1, 5);
+    expect(cannonHit(0.1)).toBeGreaterThan(0.2);
+    expect(Math.max(...[0.01, 0.02, 0.03, 0.04].map(t => Math.abs(cannonShudder(t))))).toBeGreaterThan(0.4);
+    for (let t = 0.4; t <= WEAPONS.autocannon.interval; t += 0.01) {
+      expect(cannonHit(t)).toBe(0);
+      expect(cannonShudder(t)).toBe(0);
+    }
+    // No roll or twist from the model's own motion: only the rig's small random spring may tip it.
+    for (let t = 0; t <= 0.45; t += 0.005) {
+      const a = pose(t);
+      expect(Math.abs(a.gunR.y)).toBeLessThan(1e-9);
+      expect(Math.abs(a.gunR.z)).toBeLessThan(1e-9);
+    }
+    const rest = pose(WEAPONS.autocannon.interval);
+    expect(rest.gunP.length()).toBeLessThan(1e-6);
+    expect(Math.abs(rest.gunR.x)).toBeLessThan(1e-6);
+  });
+
+  it('fires 2.2 shells a second', () => {
+    expect(WEAPONS.autocannon.interval).toBe(0.45);
   });
 });
 

@@ -694,11 +694,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   autocannon: {
     ...BASE, id: 'autocannon', name: 'AUTOCANNON', slot: 4, mode: 'semi', round: 'shell',
     magSize: 3, reserve: 42, maxReserve: 84, reloadTime: 1.0, drawTime: 0.28,
-    interval: 0.3, damage: 99999, force: 90,
+    interval: 0.45, damage: 99999, force: 90,
     muzzle: 'autocannon', tracer: 'heavy', casing: 'cannon',
-    sounds: [{ id: 'autocannon_blast' }],
+    sounds: [{ id: 'autocannon_boom' }],
     drawSound: 'weapon_draw_heavy', scope: true,
-    recoil: 1, kick: 0.045, shake: 0.06, fovPunch: 4,
+    // A cannon at the shoulder (owner, 2026-12-03): kick 0.045, shake 0.06 and punch 4 until then.
+    recoil: 1, kick: 0.065, shake: 0.085, fovPunch: 5.5,
   },
   sword: {
     ...BASE, id: 'sword', name: 'SWORD', slot: 5, mode: 'melee',
