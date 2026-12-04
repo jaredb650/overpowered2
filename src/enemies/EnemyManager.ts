@@ -32,8 +32,10 @@ import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { LinkedPairSystem, setActiveLinkedPairSystem } from './outpost/overtime/troops/linkedPair';
+import { peekStandaloneFrameController } from './outpost/overtime/bosses/capturedFrame';
 import { resetAirRadio } from './outpost/chatter/airRadio';
 import { clearStandaloneOptics, updateOpticGlows } from './outpost/overtime/troops/optic';
+import type { OvertimeBossHud } from '../ui/state';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
@@ -341,9 +343,23 @@ export class EnemyManager implements EnemySystem {
     this.spawner.reset();
     this.outpost?.reset();
     this.linkedPairs.reset();
+    peekStandaloneFrameController(this)?.reset();
     resetAirRadio();
     this.vehicles?.reset();
     this.alwaysOn.reset();
+  }
+
+  /** Active Overtime boss HUD snapshot (Captured Frame hull + 6 part pips, or compact W.O. Rook bar). */
+  overtimeBossHud(): OvertimeBossHud | null {
+    const waves = this.ctx.waves as {
+      overtime?: boolean;
+      overtimeLoop?: { capturedFrames?: { hudState(): OvertimeBossHud | null } };
+    } | undefined;
+    if (waves?.overtime) {
+      const ot = waves.overtimeLoop?.capturedFrames?.hudState() ?? null;
+      if (ot) return ot;
+    }
+    return peekStandaloneFrameController(this)?.hudState() ?? null;
   }
 
   /** The AI's view of the game, for co-op's copies of attacks and warnings (net/world/attacks.ts, warnings.ts). */
@@ -581,6 +597,7 @@ export class EnemyManager implements EnemySystem {
     this.outpost?.update(dt);
     updateOpticGlows(this.ctx);
     this.linkedPairs.update(dt);
+    peekStandaloneFrameController(this)?.update(dt);
     // Ahead of the men, so a gunner stands on this frame's truck and not last frame's.
     this.vehicles?.update(dt);
     this.thinks = 0;
@@ -1863,6 +1880,7 @@ export class EnemyManager implements EnemySystem {
       this.model.kill(e, t, 'chest', null);
     }
     this.vehicles?.killAll(source);
+    peekStandaloneFrameController(this)?.reset();
   }
 
   /** The Titan's death takes the field with it. */

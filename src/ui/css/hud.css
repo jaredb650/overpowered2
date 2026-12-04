@@ -450,10 +450,14 @@
 /* --- Boss --- */
 
 .boss { display: none; position: absolute; top: 5.8rem; left: 50%; width: 54rem; margin-left: -27rem; }
+.boss.compact { width: 28rem; margin-left: -14rem; }
+.boss.compact .bs-name { font-size: 1.7rem; }
+.boss.compact .bs-bar { height: 1.05rem; }
 .bs-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 0.2rem; }
 .bs-name { font: 2.4rem/1 var(--display); text-transform: uppercase; text-shadow: var(--edge-big); }
 .bs-limbs { display: flex; gap: 0.25rem; }
 .bs-limb { padding: 0 0.4rem; background: var(--blood); color: #000; font-weight: 800; }
+.bs-limb.dmg { background: var(--amber); color: #000; }
 .bs-limb.gone { background: var(--plate); color: var(--dim); text-decoration: line-through; }
 .bs-bar { position: relative; height: 1.5rem; overflow: hidden; box-shadow: 0 0 0 0.09rem #000; }
 .bs-back, .bs-fill, .bs-lag, .bs-armor { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: 0 50%; }

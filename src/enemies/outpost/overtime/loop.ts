@@ -37,6 +37,7 @@ import {
 import { retireCommander } from './retire';
 import { SkySlots } from './sky';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
+import { CapturedFrameController } from './bosses/capturedFrame';
 import './troops/flameTrooper';
 import './troops/linkedPair';
 import './troops/moraleOfficer';
@@ -152,6 +153,8 @@ export class OvertimeLoop {
   readonly hooks: OvertimeHooks[] = [];
   /** What is up in the sky, from every piece (sky.ts). Later stages register their aircraft here. */
   readonly sky = new SkySlots();
+  /** Stage 4A: Captured Frame & Warrant Officer Rook boss controller (rounds 18, 30, 42...). */
+  readonly capturedFrames: CapturedFrameController;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -177,7 +180,20 @@ export class OvertimeLoop {
   constructor(private readonly ctx: Ctx, private readonly o: Outpost, private readonly manager: EnemyManager) {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
+    this.capturedFrames = new CapturedFrameController(ctx, o, manager);
+    this.addHooks({
+      boss: r => {
+        if (r.boss?.kind === 'capturedFrame') this.capturedFrames.onBossRound(r);
+      },
+      holdsClear: () => this.capturedFrames.holdsClear(),
+      update: dt => this.capturedFrames.update(dt),
+    });
     ctx.events.on('enemy:spawned', e => this.onSpawned(e.enemy as Enemy));
+  }
+
+  /** Open-ground herd target for Stage 2C's platoon to push players into an active Captured Frame's line of fire. */
+  get herdTarget(): Point | null {
+    return this.capturedFrames.herdTarget;
   }
 
   reset(): void {
@@ -193,6 +209,7 @@ export class OvertimeLoop {
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
     this.sky.reset();
+    this.capturedFrames.reset();
     this.ledger.reset();
     this.o.gradeRoll = null;
     setSquadCap(0);
@@ -516,7 +533,7 @@ export class OvertimeLoop {
 
   /** Every soldier spawned while Overtime runs: which arrival he is, his seat, and his troop seat if he sits in one. */
   private onSpawned(e: Enemy): void {
-    if (!this.entered || !this.round) return;
+    if (!this.entered || !this.round || this.capturedFrames.spawningRook) return;
     const s = soldierOf(e);
     if (!s) return;
     if (!this.bySquad.has(s.squad)) {

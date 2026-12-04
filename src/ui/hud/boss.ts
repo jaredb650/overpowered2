@@ -4,7 +4,7 @@ import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, damp } from '../../core/math';
 import { Flag, Label, Meter, Shown, div, span } from '../dom';
 import { ENEMY_NAMES } from '../data';
-import type { HudState } from '../state';
+import type { HudState, OvertimeBossHud, OvertimeBossPip } from '../state';
 
 const LIMBS: readonly { label: string; regions: readonly GoreRegion[] }[] = [
   { label: 'L arm', regions: ['armL', 'forearmL'] },
@@ -13,6 +13,13 @@ const LIMBS: readonly { label: string; regions: readonly GoreRegion[] }[] = [
   { label: 'R leg', regions: ['legR', 'shinR'] },
 ];
 
+interface CustomPip {
+  el: HTMLElement;
+  label: Label;
+  gone: Flag;
+  dmg: Flag;
+}
+
 export class BossBar {
   readonly el: HTMLElement;
   private name: Label;
@@ -20,10 +27,15 @@ export class BossBar {
   private lag: Meter;
   private armor: Meter;
   private visible: Shown;
+  private compact: Flag;
   private limbsRow: Shown;
   private limbs: Flag[] = [];
+  private customRow: Shown;
+  private customEl: HTMLElement;
+  private customPips: CustomPip[] = [];
   private lagValue = 1;
   private target: EnemyInstance | null = null;
+  private otId: string | null = null;
   private clock = 0;
 
   constructor() {
@@ -37,8 +49,9 @@ export class BossBar {
       limbs.append(pip);
       this.limbs.push(new Flag(pip, 'gone'));
     }
+    const custom = div('bs-limbs');
     this.el = div('boss',
-      div('bs-head', name, limbs),
+      div('bs-head', name, limbs, custom),
       div('bs-bar', div('bs-back'), lag, fill, armor),
     );
     this.name = new Label(name);
@@ -46,7 +59,11 @@ export class BossBar {
     this.lag = new Meter(lag);
     this.armor = new Meter(armor);
     this.visible = new Shown(this.el, 'block');
+    this.compact = new Flag(this.el, 'compact');
     this.limbsRow = new Shown(limbs, 'flex');
+    this.customEl = custom;
+    this.customRow = new Shown(custom, 'flex');
+    this.customRow.set(false);
   }
 
   private pick(s: HudState): EnemyInstance | null {
@@ -55,7 +72,64 @@ export class BossBar {
     return null;
   }
 
+  private syncCustomPips(pips: readonly OvertimeBossPip[]): void {
+    while (this.customPips.length < pips.length) {
+      const pip = span('bs-limb');
+      this.customEl.append(pip);
+      this.customPips.push({
+        el: pip,
+        label: new Label(pip),
+        gone: new Flag(pip, 'gone'),
+        dmg: new Flag(pip, 'dmg'),
+      });
+    }
+    for (let i = 0; i < this.customPips.length; i++) {
+      const slot = this.customPips[i]!;
+      if (i >= pips.length) {
+        slot.el.style.display = 'none';
+        continue;
+      }
+      slot.el.style.display = '';
+      const p = pips[i]!;
+      slot.label.set(p.stage ? `${p.label} ${p.stage}` : p.label);
+      slot.gone.set(p.broken);
+      slot.dmg.set(!p.broken && p.health < p.maxHealth);
+    }
+  }
+
+  private updateOvertime(ot: OvertimeBossHud, dt: number): void {
+    this.target = null;
+    if (ot.id !== this.otId) {
+      this.otId = ot.id;
+      this.lagValue = 1;
+    }
+    this.visible.set(true);
+    this.compact.set(ot.compact === true);
+    this.name.set(ot.name);
+    this.limbsRow.set(false);
+    const hasPips = ot.pips.length > 0;
+    this.customRow.set(hasPips);
+    if (hasPips) this.syncCustomPips(ot.pips);
+
+    const frac = clamp(ot.health / Math.max(1, ot.maxHealth));
+    this.fill.set(frac);
+    this.lagValue = frac >= this.lagValue ? frac : damp(this.lagValue, frac, 3.5, dt);
+    this.lag.set(this.lagValue);
+    this.armor.set((ot.armor ?? 0) / Math.max(1, ot.maxHealth));
+  }
+
   update(s: HudState, dt: number): void {
+    const ot = s.overtimeBoss;
+    if (ot) {
+      this.updateOvertime(ot, dt);
+      return;
+    }
+    if (this.otId !== null) {
+      this.otId = null;
+      this.compact.set(false);
+      this.customRow.set(false);
+    }
+
     const boss = this.pick(s);
     if (boss !== this.target) {
       this.target = boss;
@@ -87,6 +161,9 @@ export class BossBar {
 
   reset(): void {
     this.target = null;
+    this.otId = null;
+    this.compact.set(false);
+    this.customRow.set(false);
     this.visible.set(false);
   }
 }
