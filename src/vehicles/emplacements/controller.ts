@@ -54,6 +54,20 @@ const _casing = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _leadOut = new THREE.Vector3();
 
+/**
+ * The manned camera of each mount: eye relative to the gun's pivot along the aim (right, up, back, as `SeatPlan.eye`),
+ * and the field of view. The eye orbits the pivot with the aim, so the elevating gun and the hands on it hold still on
+ * screen. Each is set so the barrel or tube and both hands sit in the lower third and the rest of the view is open.
+ */
+export const MOUNT_VIEW: Readonly<Record<ExtendedEmplacementKind, { eye: readonly [number, number, number]; fov: number }>> = {
+  // Kneeling behind and left of the tube: the tube rises through the bottom of the view, hands on the wheel and clamp.
+  mortar: { eye: [-0.1, 0.58, 1.0], fov: 74 },
+  // Seated: eye just over the low cradle so both barrels show, the ring sight round the aim, hands on the two grips.
+  aa: { eye: [0, 0.25, 0.94], fov: 72 },
+  // Crouched behind the spade grips, looking over the short rear sight down the barrel.
+  gl: { eye: [0, 0.27, 1.0], fov: 72 },
+};
+
 export interface ExtendedEmplacementMeta {
   readonly label: string;
   readonly prompt: string;
@@ -205,7 +219,7 @@ export class EmplacementController {
         label: this.meta.label,
         tone: 'mount',
         seconds: Infinity,
-        fov: 74,
+        fov: MOUNT_VIEW.mortar.fov,
         zoomFov: 44,
         aimZooms: true,
         arcCenter: 0,
@@ -214,7 +228,7 @@ export class EmplacementController {
         pitchMax: MORTAR_PITCH_MAX,
         lock: 0,
         roll: 0,
-        eye: [0, 0.72, 1.32],
+        eye: [...MOUNT_VIEW.mortar.eye],
         reach: 400,
         grade: null,
         enemyColor: '#ff7a30',
@@ -228,7 +242,7 @@ export class EmplacementController {
         label: this.meta.label,
         tone: 'mount',
         seconds: Infinity,
-        fov: 72,
+        fov: MOUNT_VIEW.aa.fov,
         zoomFov: 38,
         aimZooms: true,
         arcCenter: 0,
@@ -237,7 +251,7 @@ export class EmplacementController {
         pitchMax: 1.32,
         lock: 0,
         roll: 0,
-        eye: [0, 0.28, 0.62],
+        eye: [...MOUNT_VIEW.aa.eye],
         reach: 800,
         grade: null,
         enemyColor: '#ff7a30',
@@ -250,7 +264,7 @@ export class EmplacementController {
       label: this.meta.label,
       tone: 'mount',
       seconds: Infinity,
-      fov: 72,
+      fov: MOUNT_VIEW.gl.fov,
       zoomFov: 42,
       aimZooms: true,
       arcCenter: 0,
@@ -259,7 +273,7 @@ export class EmplacementController {
       pitchMax: 0.62,
       lock: 0,
       roll: 0,
-      eye: [0, 0.21, 0.72],
+      eye: [...MOUNT_VIEW.gl.eye],
       reach: 300,
       grade: null,
       enemyColor: '#ff7a30',
@@ -347,6 +361,25 @@ export class EmplacementController {
   mortarPitchForRange(): number {
     const u = clamp((this.mortarRangeM - MORTAR_MIN_RANGE) / (MORTAR_MAX_RANGE - MORTAR_MIN_RANGE), 0, 1);
     return MORTAR_PITCH_MIN + u * (MORTAR_PITCH_MAX - MORTAR_PITCH_MIN);
+  }
+
+  /**
+   * The manned camera's position for a yaw and pitch, exactly as `GunnerSeat` places it (the eye orbits the pivot along
+   * the aim). Used for the arms under sandbox inspection, and by the studio page so its first-person views are the game's.
+   */
+  eyeFor(yaw: number, pitch: number, out: THREE.Vector3): THREE.Vector3 {
+    const e = MOUNT_VIEW[this.kind].eye;
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const sy = Math.sin(yaw);
+    const cy = Math.cos(yaw);
+    // aim = (-sy cp, sp, -cy cp), right = (cy, 0, -sy), up = right x aim = (sy sp, cp, cy sp).
+    out.set(
+      this.basePos.x + cy * e[0] + sy * sp * e[1] + sy * cp * e[2],
+      this.basePos.y + this.meta.pivotY + cp * e[1] - sp * e[2],
+      this.basePos.z - sy * e[0] + cy * sp * e[1] + cy * cp * e[2],
+    );
+    return out;
   }
 
   private solveMortar(yaw: number): void {
@@ -480,18 +513,17 @@ export class EmplacementController {
     if (seat || this.inspectHands) {
       this.rig.root.updateMatrixWorld(true);
       if (seat) _eye.copy(seat.view.position);
-      else _eye.set(this.basePos.x + Math.sin(yaw) * 0.85, this.basePos.y + 1.48, this.basePos.z + Math.cos(yaw) * 0.85);
+      else this.eyeFor(yaw, pitch, _eye);
       this.shared.arms.update({
         eye: _eye,
-        yaw,
+        yaw: seat ? seat.view.yaw : yaw,
+        pitch: seat ? seat.view.pitch : pitch,
         leftSocket: this.rig.sockets.handL!,
         rightSocket: this.rig.sockets.handR!,
         rightAltSocket: this.rig.sockets.handRDrop,
         rightAltBlend: rightDropBlend,
         leftPose: 'foregrip',
         rightPose: rightDropBlend > 0.25 ? 'cup' : 'foregrip',
-        shoulderDrop: 0.28,
-        shoulderBack: 0.08,
       });
     }
 
@@ -578,16 +610,15 @@ export class EmplacementController {
     if (seat || this.inspectHands) {
       this.rig.root.updateMatrixWorld(true);
       if (seat) _eye.copy(seat.view.position);
-      else _eye.set(this.basePos.x + Math.sin(yaw) * 0.62, this.basePos.y + AA_PIVOT_Y + 0.28, this.basePos.z + Math.cos(yaw) * 0.62);
+      else this.eyeFor(yaw, pitch, _eye);
       this.shared.arms.update({
         eye: _eye,
-        yaw,
+        yaw: seat ? seat.view.yaw : yaw,
+        pitch: seat ? seat.view.pitch : pitch,
         leftSocket: this.rig.sockets.handL!,
         rightSocket: this.rig.sockets.handR!,
         leftPose: 'foregrip',
         rightPose: 'foregrip',
-        shoulderDrop: 0.22,
-        shoulderBack: 0.04,
       });
     }
 
@@ -784,18 +815,17 @@ export class EmplacementController {
     if (seat || this.inspectHands) {
       this.rig.root.updateMatrixWorld(true);
       if (seat) _eye.copy(seat.view.position);
-      else _eye.set(this.basePos.x + Math.sin(yaw) * 0.72, this.basePos.y + GL_PIVOT_Y + 0.21, this.basePos.z + Math.cos(yaw) * 0.72);
+      else this.eyeFor(yaw, pitch, _eye);
       this.shared.arms.update({
         eye: _eye,
-        yaw,
+        yaw: seat ? seat.view.yaw : yaw,
+        pitch: seat ? seat.view.pitch : pitch,
         leftSocket: this.rig.sockets.handL!,
         rightSocket: this.rig.sockets.handR!,
         leftAltSocket: this.rig.sockets.handLCan,
         leftAltBlend: leftCanBlend,
         leftPose: leftCanBlend > 0.25 ? 'cup' : 'foregrip',
         rightPose: 'foregrip',
-        shoulderDrop: 0.22,
-        shoulderBack: 0.04,
       });
     }
 

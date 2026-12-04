@@ -4,7 +4,8 @@
  * URL params:
  *   ?kind=mortar|aa|gl|all       which emplacement to focus (default 'mortar')
  *   ?view=front34|side|rear34|top|1p|hands|action  camera angle (default 'front34')
- *   ?hands=0|1                   force hands on controls in exterior views (default 1 for 1p/hands/action, 0 for turnarounds)
+ *   ?hands=0|1                   force the arms on in exterior views (default: arms only in the 1p and hands views, which
+ *                                use the game's own manned camera; the player never sees the arms from outside)
  *   ?range=<m>                   initial mortar range in metres (default 90)
  *
  * Exposes `window.__op2 = true` and `window.__emp` for `tools/shot.mjs` and `tools/sheet.mjs`.
@@ -25,7 +26,7 @@ import {
   solveLeadPoint,
 } from '../vehicles/emplacements/ballistics';
 import { getEmplacementKit } from '../vehicles/emplacements/kit';
-import type { ExtendedEmplacementKind } from '../vehicles/emplacements/controller';
+import { MOUNT_VIEW, type ExtendedEmplacementKind } from '../vehicles/emplacements/controller';
 import type { SeatRig } from '../vehicles/seat';
 
 interface Puff {
@@ -299,7 +300,25 @@ export default async function run(params: URLSearchParams): Promise<void> {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x233040);
-  scene.fog = new THREE.Fog(0x233040, 120, 420);
+  // Cold sky dome: pale at the horizon, deep blue overhead, so the manned views read as open sky, not a flat backdrop.
+  {
+    const skyGeo = new THREE.SphereGeometry(600, 32, 16);
+    const pos = skyGeo.getAttribute('position');
+    const col = new Float32Array(pos.count * 3);
+    const lo = new THREE.Color(0x9fb8cf);
+    const hi = new THREE.Color(0x2c4766);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const t = THREE.MathUtils.clamp(pos.getY(i) / 600, 0, 1);
+      c.copy(lo).lerp(hi, Math.pow(t, 0.55));
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    skyGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+    sky.renderOrder = -1;
+    scene.add(sky);
+  }
+  scene.fog = new THREE.Fog(0x9fb8cf, 140, 460);
 
   // Studio PMREM lighting matching OP2's cold-blue proving ground palette.
   const env = new THREE.Scene();
@@ -357,7 +376,8 @@ export default async function run(params: URLSearchParams): Promise<void> {
     scene.add(strip);
   }
 
-  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 800);
+  // Near plane as the game camera (0.1), so anything that would clip into the manned view clips here too.
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 800);
   const vfx = new StudioVfx(scene);
   const targetChopper = buildTargetChopper(scene);
   const aircraftTargets: VehicleRadarTarget[] = [];
@@ -372,7 +392,10 @@ export default async function run(params: URLSearchParams): Promise<void> {
   hudStatus.style.cssText = 'position:absolute;bottom:28px;left:50%;transform:translateX(-50%);padding:6px 16px;background:rgba(8,14,22,0.72);border:1px solid rgba(110,220,255,0.45);font-size:16px;letter-spacing:0.1em;';
   const leadPipEl = document.createElement('div');
   leadPipEl.style.cssText = 'display:none;position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #6ef29e;border-radius:50%;box-shadow:0 0 10px rgba(110,242,158,0.8);';
-  overlay.append(hudTitle, hudStatus, leadPipEl);
+  // The aim point of the manned views (the game draws its own reticle there).
+  const aimEl = document.createElement('div');
+  aimEl.style.cssText = 'display:none;position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#dff6ff;box-shadow:0 0 0 1px rgba(0,0,0,0.6);';
+  overlay.append(hudTitle, hudStatus, leadPipEl, aimEl);
   document.body.appendChild(overlay);
 
   let elapsed = 0;
@@ -539,10 +562,40 @@ export default async function run(params: URLSearchParams): Promise<void> {
     applyView(activeView);
   }
 
+  /** The pitch the studio holds each mount at when it is not firing (see `step`). */
+  function restPitch(k: ExtendedEmplacementKind): number {
+    return k === 'mortar' ? mounts.mortar.controller!.mortarPitchForRange() : k === 'aa' ? 0.22 : 0.04;
+  }
+
+  const _eyeV = new THREE.Vector3();
+  const _lookV = new THREE.Vector3();
+  const _handV = new THREE.Vector3();
+  /** The game's own manned camera (`GunnerSeat.placeEye`), or from the same eye a look down at the hands. */
+  function mannedCamera(k: ExtendedEmplacementKind, hands: boolean): void {
+    const ctrl = mounts[k].controller!;
+    const pitch = restPitch(k);
+    ctrl.eyeFor(0, pitch, _eyeV);
+    camera.position.copy(_eyeV);
+    if (hands) {
+      ctrl.rig.root.updateMatrixWorld(true);
+      ctrl.rig.sockets.handL!.getWorldPosition(_lookV);
+      ctrl.rig.sockets.handR!.getWorldPosition(_handV);
+      _lookV.add(_handV).multiplyScalar(0.5);
+      // Aim a little above the wrists so the grips and fingers sit in the middle of the frame.
+      _lookV.y += 0.05;
+      camera.fov = 40;
+      camera.lookAt(_lookV);
+    } else {
+      camera.fov = MOUNT_VIEW[k].fov;
+      _lookV.set(0, Math.sin(pitch), -Math.cos(pitch)).add(_eyeV);
+      camera.lookAt(_lookV);
+    }
+  }
+
   function applyView(view: string): void {
     activeView = view;
     const k: ExtendedEmplacementKind = activeKind === 'all' ? 'aa' : activeKind;
-    const showHands = forceHands || view === '1p' || view === 'hands' || view === 'action';
+    const showHands = forceHands || view === '1p' || view === 'hands';
     if (!showHands) {
       mounts[k].controller!.hideHands();
     }
@@ -553,6 +606,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
     hudTitle.style.display = view === '1p' || view === 'action' ? 'block' : 'none';
     hudStatus.style.display = view === '1p' || view === 'action' ? 'block' : 'none';
     leadPipEl.style.display = 'none';
+    aimEl.style.display = view === '1p' ? 'block' : 'none';
 
     if (activeKind === 'all') {
       camera.fov = 48;
@@ -572,10 +626,8 @@ export default async function run(params: URLSearchParams): Promise<void> {
         camera.fov = 42; camera.position.set(-1.55, 1.28, 1.75); camera.lookAt(0, 0.58, -0.15);
       } else if (view === 'top') {
         camera.fov = 42; camera.position.set(0.05, 2.55, 0.45); camera.lookAt(0, 0.35, -0.2);
-      } else if (view === '1p') {
-        camera.fov = 68; camera.position.set(0, 1.78, 1.32); camera.lookAt(0, 0.72, -3.5);
-      } else if (view === 'hands') {
-        camera.fov = 38; camera.position.set(-0.62, 1.34, 0.28); camera.lookAt(-0.02, 0.78, -0.22);
+      } else if (view === '1p' || view === 'hands') {
+        mannedCamera(k, view === 'hands');
       } else if (view === 'action') {
         camera.fov = 52; camera.position.set(1.85, 1.65, 2.25); camera.lookAt(0, 0.95, -0.8);
       }
@@ -588,10 +640,8 @@ export default async function run(params: URLSearchParams): Promise<void> {
         camera.fov = 44; camera.position.set(-2.35, 1.85, 2.55); camera.lookAt(0, 1.0, -0.1);
       } else if (view === 'top') {
         camera.fov = 48; camera.position.set(0.05, 4.75, 0.65); camera.lookAt(0, 0.65, -0.55);
-      } else if (view === '1p') {
-        camera.fov = 68; camera.position.set(0, 1.56, 0.62); camera.lookAt(0, 1.54, -4.0);
-      } else if (view === 'hands') {
-        camera.fov = 42; camera.position.set(-0.82, 1.58, 0.96); camera.lookAt(0, 1.18, 0.16);
+      } else if (view === '1p' || view === 'hands') {
+        mannedCamera(k, view === 'hands');
       } else if (view === 'action') {
         camera.fov = 52; camera.position.set(2.2, 1.85, 2.1); camera.lookAt(0, 1.55, -2.2);
       }
@@ -605,10 +655,8 @@ export default async function run(params: URLSearchParams): Promise<void> {
         camera.fov = 42; camera.position.set(-1.68, 1.25, 1.85); camera.lookAt(0, 0.82, 0.0);
       } else if (view === 'top') {
         camera.fov = 44; camera.position.set(0.05, 2.95, 0.55); camera.lookAt(0, 0.65, -0.15);
-      } else if (view === '1p') {
-        camera.fov = 66; camera.position.set(0, 1.22, 0.72); camera.lookAt(0, 1.12, -4.0);
-      } else if (view === 'hands') {
-        camera.fov = 38; camera.position.set(0.62, 1.44, 0.88); camera.lookAt(0, 0.96, 0.34);
+      } else if (view === '1p' || view === 'hands') {
+        mannedCamera(k, view === 'hands');
       } else if (view === 'action') {
         camera.fov = 44; camera.position.set(-1.45, 1.38, 1.35); camera.lookAt(-0.1, 0.96, 0.02);
       }

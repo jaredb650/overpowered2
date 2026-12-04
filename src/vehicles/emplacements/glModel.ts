@@ -22,6 +22,17 @@ import type { EmplacementModelRig } from './types';
 
 /** Receiver centerline height above the ground (~1.0 m as specified). */
 export const GL_PIVOT_Y = 1.0;
+/** Barrel axis above the trunnion: high in the receiver, so the barrel shows past the flat feed cover from the grips. */
+const GL_BARREL_Y = 0.045;
+/** Spade grips: half spacing, grip radius and length (big enough to read from every side). */
+const GRIP_X = 0.135;
+const GRIP_R = 0.03;
+const GRIP_LEN = 0.24;
+/** Grips' distance behind the trunnion. */
+const GRIP_Z = 0.51;
+/** Ammo can hung out on the left, low, so the belt runs up out of it and over into the feedway. */
+const GL_CAN_X = -0.31;
+const GL_CAN_Y = -0.15;
 
 export function buildGlModel(kit: Kit): EmplacementModelRig {
   const m = kit.mesher();
@@ -132,10 +143,18 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
           m.side(rect(-0.23, -0.055, 0.23, 0.055, 0.008), 0.016, { bevel: 0.003 });
         });
       }
-      // Left-side steel feed throat guide + ammo can hanger bracket.
+      // Left-side steel feed throat guide + ammo can hanger bracket reaching out to the hung can.
       m.use(EMP_F.steelDark);
-      m.at([-0.145, -0.02, -0.04], null, () => {
-        m.box(0.11, 0.065, 0.18, 0.005);
+      m.at([-0.13, 0.01, -0.04], null, () => {
+        m.box(0.08, 0.07, 0.18, 0.005);
+      });
+      m.at([-0.2, -0.13, -0.04], null, () => {
+        m.side(poly([
+          [-0.11, -0.02],
+          [0.11, -0.02],
+          [0.08, 0.1],
+          [-0.08, 0.1],
+        ], 0.006), 0.022, { bevel: 0.003, holes: [rect(-0.04, 0.01, 0.04, 0.07, 0.01)] });
       });
       // Right-side charging handle & lower casing ejection chute.
       m.use(EMP_F.steelBright);
@@ -152,7 +171,7 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
       });
 
       // ---- Recoiling 40 mm heavy barrel & muzzle shroud (`parts.recoil`) ----
-      m.part('recoil', [0, 0.015, -0.32], () => {
+      m.part('recoil', [0, GL_BARREL_Y, -0.32], () => {
         // Perforated barrel jacket + stepped heavy 40 mm barrel + flared flash hider.
         m.use(EMP_F.gunmetal);
         m.lathe([
@@ -196,14 +215,15 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
       // ---- Hinged top feed cover + flip-up ladder sight (`parts.feedCover`) ----
       // Pivots at front hinge [0, 0.095, -0.24] so positive X rotation flips the cover open upward on reload!
       m.part('feedCover', [0, 0.095, -0.24], () => {
+        // Flat, low cover: from the grips the barrel shows over its front edge.
         m.use(EMP_F.oliveDark);
-        m.at([0, 0.015, 0.24], null, () => {
+        m.at([0, 0.004, 0.24], null, () => {
           m.side(poly([
-            [-0.24, -0.015],
-            [0.24, -0.015],
-            [0.22, 0.024],
-            [-0.20, 0.024],
-          ], 0.005), 0.175, { bevel: 0.004 });
+            [-0.24, -0.012],
+            [0.24, -0.012],
+            [0.22, 0.01],
+            [-0.18, 0.01],
+          ], 0.004), 0.175, { bevel: 0.003 });
         });
         // Steel hinge knuckles at front and rear latch tab.
         m.use(EMP_F.steelDark);
@@ -211,74 +231,99 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
           m.cyl(0.016, 0.18, 10, 0.003);
         });
         m.use(EMP_F.steelBright);
-        m.at([0, 0.032, 0.45], null, () => {
-          m.box(0.056, 0.018, 0.034, 0.003);
+        m.at([0, 0.018, 0.45], null, () => {
+          m.box(0.056, 0.014, 0.034, 0.003);
         });
 
-        // ---- Graduated flip-up ladder sight mounted on top of the feed cover ----
-        m.at([0, 0.036, 0.34], null, () => {
+        // ---- Short graduated ladder sight on the left of the cover, beside the bore line, below the aim point ----
+        m.at([-0.07, 0.02, 0.34], null, () => {
           // Sight base ears.
           m.use(EMP_F.steelDark);
-          m.box(0.072, 0.024, 0.054, 0.003);
-          // Twin vertical ladder rails (height 0.145 m).
+          m.box(0.06, 0.018, 0.05, 0.003);
+          // Twin vertical ladder rails (height 0.085 m).
           m.use(EMP_F.gunmetal);
-          for (const sx of [-0.028, 0.028]) {
-            m.at([sx, 0.082, 0], null, () => {
-              m.box(0.009, 0.15, 0.012, 0.002);
+          for (const sx of [-0.022, 0.022]) {
+            m.at([sx, 0.05, 0], null, () => {
+              m.box(0.008, 0.088, 0.012, 0.002);
             });
           }
-          // Top bridge & 4 graduated range rungs (50 / 100 / 150 / 200 m).
-          m.at([0, 0.154, 0], null, () => {
-            m.box(0.065, 0.010, 0.012, 0.002);
+          // Top bridge & 3 graduated range rungs.
+          m.at([0, 0.094, 0], null, () => {
+            m.box(0.052, 0.009, 0.012, 0.002);
           });
           m.use(EMP_F.steelBright);
-          for (let r = 0; r < 4; r++) {
-            const ry = 0.042 + r * 0.028;
-            m.at([0, ry, 0], null, () => {
-              m.box(0.048, 0.0045, 0.006, 0.001);
+          for (let r = 0; r < 3; r++) {
+            m.at([0, 0.03 + r * 0.02, 0], null, () => {
+              m.box(0.038, 0.004, 0.006, 0.001);
             });
           }
-          // Thin inset cold-cyan optical notch reference tick on the sliding aperture bar.
+          // Thin inset cold-cyan reference tick on the aperture bar.
           m.glow('cyan', () => {
-            m.at([0, 0.098, 0.004], null, () => {
-              m.box(0.022, 0.0035, 0.003);
+            m.at([0, 0.07, 0.004], null, () => {
+              m.box(0.018, 0.003, 0.003);
             });
           });
         });
       });
 
       // ---- Rear twin spade grips + central brass thumb trigger ----
+      // Heavy rear backplate with a bevelled profile and two lightening cut-outs.
       m.use(EMP_F.steelDark);
-      // Heavy rear backplate & horizontal cross-bars connecting the two spade grips.
-      m.at([0, 0.0, 0.42], null, () => {
-        m.box(0.26, 0.032, 0.036, 0.005);
+      m.at([0, 0.0, 0.415], null, () => {
+        m.front(poly([
+          [-0.15, -0.075],
+          [0.15, -0.075],
+          [0.17, -0.03],
+          [0.17, 0.05],
+          [0.13, 0.085],
+          [-0.13, 0.085],
+          [-0.17, 0.05],
+          [-0.17, -0.03],
+        ], 0.008), 0.03, {
+          bevel: 0.005,
+          holes: [rect(-0.11, -0.035, -0.04, 0.04, 0.008), rect(0.04, -0.035, 0.11, 0.04, 0.008)],
+        });
       });
-      m.at([0, 0.078, 0.45], null, () => {
-        m.box(0.26, 0.018, 0.032, 0.004);
-      });
-      m.at([0, -0.078, 0.45], null, () => {
-        m.box(0.26, 0.018, 0.032, 0.004);
-      });
-      // Matte black rubber vertical spade grip handles (x = ±0.115, y = 0.0, z = +0.465).
-      for (const sx of [-0.115, 0.115]) {
+      // Spade-grip frames: a top and a bottom arm from the backplate round each grip, so each grip sits in its own loop.
+      for (const sx of [-1, 1]) {
+        for (const gy of [-1, 1]) {
+          m.use(EMP_F.gunmetal);
+          strutBetween(m, [sx * 0.1, gy * 0.07, 0.43], [sx * GRIP_X, gy * (GRIP_LEN * 0.5 + 0.012), GRIP_Z], 0.012, 0.011, 10);
+        }
+        // Grip ferrules top and bottom.
+        m.use(EMP_F.steelBright);
+        for (const gy of [-1, 1]) {
+          m.at([sx * GRIP_X, gy * (GRIP_LEN * 0.5 + 0.006), GRIP_Z], [-Math.PI / 2, 0, 0], () => {
+            m.cyl(GRIP_R + 0.006, 0.016, 14, 0.003);
+          });
+        }
+        // Matte black rubber spade grip: thick, waisted and ribbed for the fingers.
         m.use(EMP_F.rubber);
-        m.at([sx, 0.0, 0.465], [-Math.PI / 2, 0, 0], () => {
-          m.cyl(0.020, 0.152, 12, 0.005);
+        m.at([sx * GRIP_X, 0, GRIP_Z], [-Math.PI / 2, 0, 0], () => {
+          const h = GRIP_LEN * 0.5;
+          const prof: [number, number, number][] = [[0, h, 0], [GRIP_R * 0.9, h, 0.004], [GRIP_R, h - 0.02, 0.004]];
+          // Four finger ribs down the grip, then a flared heel.
+          for (let k = 0; k < 4; k++) {
+            const y0 = h - 0.045 - k * ((GRIP_LEN - 0.09) / 4);
+            prof.push([GRIP_R * 0.86, y0, 0.003], [GRIP_R * 0.98, y0 - (GRIP_LEN - 0.09) / 8, 0.003]);
+          }
+          prof.push([GRIP_R * 1.08, -h + 0.02, 0.004], [GRIP_R * 0.9, -h, 0.004], [0, -h, 0]);
+          m.lathe(prof, 16);
         });
       }
-      // Central brass butterfly / thumb trigger bar right between the two spade grips!
+      // Central brass butterfly / thumb trigger plate between the two grips.
       m.use(EMP_F.brass);
-      m.at([0, 0.022, 0.455], null, () => {
+      m.at([0, 0.03, 0.455], null, () => {
         m.front(poly([
-          [-0.042, -0.024],
-          [0.042, -0.024],
-          [0.034, 0.026],
-          [-0.034, 0.026],
-        ], 0.005), 0.022, { bevel: 0.003 });
+          [-0.05, -0.022],
+          [0.05, -0.022],
+          [0.04, 0.026],
+          [-0.04, 0.026],
+        ], 0.005), 0.02, { bevel: 0.003 });
       });
 
       // ---- Removable left-side 48-round olive ammo can (`parts.ammoCan`) ----
-      m.part('ammoCan', [-0.25, -0.10, -0.04], () => {
+      m.part('ammoCan', [GL_CAN_X, GL_CAN_Y, -0.04], () => {
         // Bevelled steel 40 mm ammo box with vertical ribs, lid latch & wire carry handle.
         m.use(EMP_F.olive);
         m.box(0.16, 0.25, 0.34, 0.008);
@@ -305,27 +350,40 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
         });
       });
 
-      // ---- Visible curving belt of 40 mm grenades (`parts.belt`) feeding from can into receiver ----
+      // ---- Linked belt of 40 mm grenades (`parts.belt`): out of the can, up over an arch, down into the feedway ----
       m.part('belt', [0, 0, -0.04], () => {
-        const rounds = 7;
-        for (let i = 0; i < rounds; i++) {
-          const t = i / (rounds - 1);
-          // Smooth catenary curve from top of ammo can (-0.23, 0.02) up into left feedway (-0.10, 0.045).
-          const bx = -0.23 + t * 0.135;
-          const by = 0.015 + Math.sin(t * Math.PI * 0.82) * 0.055 + t * 0.018;
-          const roll = -0.68 + t * 0.62;
-          m.at([bx, by, 0], [0, 0, roll], () => {
-            // Steel disintegrating belt link collar.
+        const path = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(GL_CAN_X + 0.01, GL_CAN_Y + 0.11, 0),
+          new THREE.Vector3(GL_CAN_X + 0.0, GL_CAN_Y + 0.2, 0),
+          new THREE.Vector3(GL_CAN_X + 0.04, 0.11, 0),
+          new THREE.Vector3(-0.235, 0.135, 0),
+          new THREE.Vector3(-0.17, 0.1, 0),
+          new THREE.Vector3(-0.12, 0.055, 0),
+        ]);
+        const spacing = 0.04;
+        const rounds = Math.floor(path.getLength() / spacing) + 1;
+        const pts = path.getSpacedPoints(rounds - 1);
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i]!;
+          const q = pts[Math.min(pts.length - 1, i + 1)]!;
+          const o = pts[Math.max(0, i - 1)]!;
+          // Roll so the link's local +X runs along the belt and local -Y faces the outside of the curve.
+          const roll = Math.atan2(q.y - o.y, q.x - o.x);
+          m.at([p.x, p.y, 0], [0, 0, roll], () => {
+            // Steel link: a band round the case and a flat strap to the next round.
             m.use(EMP_F.steelDark);
-            m.at([0, 0, 0.015], null, () => {
-              m.box(0.044, 0.022, 0.042, 0.002);
+            m.at([0, 0, 0.02], [0, 0, 0], () => {
+              m.pipe(0.0205, 0.0175, 0.018, 12);
+            });
+            m.at([spacing * 0.5, -0.019, 0.02], null, () => {
+              m.box(spacing * 0.9, 0.005, 0.03, 0.0015);
             });
             // 40 mm brass cartridge casing.
             m.use(EMP_F.brass);
             m.at([0, 0, 0.045], null, () => {
               m.cyl(0.018, 0.058, 10, 0.003);
             });
-            // Olive skirt + gold-anodized HE grenade dome nose pointing downrange (-Z).
+            // Gold-anodized HE grenade dome nose pointing downrange (-Z).
             m.use(EMP_F.fuze);
             m.at([0, 0, -0.022], null, () => {
               m.lathe([
@@ -349,8 +407,8 @@ export function buildGlModel(kit: Kit): EmplacementModelRig {
 
   // Hand sockets authored via `Model.grasp`:
   // Left & right hands wrap around the rear spade grips (`elevation` space), thumbs facing up toward the brass thumb trigger!
-  model.grasp('handL', [-0.115, 0.0, 0.465], [1, 0, 0], [0, 0, -1], 'elevation');
-  model.grasp('handR', [0.115, 0.0, 0.465], [-1, 0, 0], [0, 0, -1], 'elevation');
+  model.grasp('handL', [-GRIP_X, 0.0, GRIP_Z], [1, 0, 0], [0, 0, -1], 'elevation');
+  model.grasp('handR', [GRIP_X, 0.0, GRIP_Z], [-1, 0, 0], [0, 0, -1], 'elevation');
   // Alternate left-hand socket on the ammo can outer side/top during the 4 s reload can swap!
   model.grasp('handLCan', [-0.08, 0.08, 0.06], [1, -0.35, 0], [0, 0.2, -0.95], 'ammoCan');
 

@@ -234,10 +234,17 @@ export function collectEnemyAircraft(ctx: Ctx, pool: readonly AircraftTrack[]): 
   let count = 0;
 
   // 1. Live airborne vehicles & extras via VehicleSystem.listTargets
-  const vs = (ctx.enemies as { vehicles?: { listTargets?: (out: VehicleRadarTarget[]) => number } | null } | undefined)?.vehicles;
+  const vs = (ctx.enemies as {
+    vehicles?: {
+      listTargets?: (out: VehicleRadarTarget[]) => number;
+      listTargetsPooled?: (out: VehicleRadarTarget[]) => number;
+    } | null;
+  } | undefined)?.vehicles;
   if (vs?.listTargets) {
     _radarScratch.length = 0;
-    vs.listTargets(_radarScratch);
+    // Called up to twice a frame (lead pips, flak fuzes): the pooled list allocates nothing.
+    if (vs.listTargetsPooled) vs.listTargetsPooled(_radarScratch);
+    else vs.listTargets(_radarScratch);
     for (let i = 0; i < _radarScratch.length && count < pool.length; i++) {
       const rt = _radarScratch[i]!;
       if (!rt.airborne) continue;

@@ -3,12 +3,13 @@
  *
  * Features:
  * - Heavy circular bolted turntable pedestal (1.16 m diameter) with geared azimuth ring & ground outriggers.
- * - Traversing turret carriage with contoured rubber-cushioned gunner seat, backrest, footrests,
- *   angled side armored cheek plates, and dual ammo hoppers.
+ * - Traversing turret carriage: trunnion cheeks with lightening cut-outs, bent splash-shield wings, two spoked
+ *   handwheels, a tubular seat frame with cushioned pan and backrest under the gunner's eye, and footrests.
+ * - Low chamfered twin-breech cradle with cut-out side armour and two slanted box magazines.
  * - Elevating twin-breech receiver with two independently recoiling finned/fluted barrels (`barrelL`, `barrelR`)
  *   1.70 m long with perforated muzzle brakes.
- * - Large concentric spider-web ring sight mounted directly in the gunner's sightline (thin cyan glow center ring).
- * - Dual ergonomic vertical/angled hand cranks & grips (`handL`, `handR`) positioned for clear first-person and close-up grips.
+ * - Open-centre ring sight on the gunner's eye line, so it frames the aim point (thin cyan lead ring, clear middle).
+ * - Handlebar with two ribbed vertical grips (`handL`, `handR`).
  *
  * Convention: `root` sits on the floor (`y = 0`), downrange at `yaw = 0` is `-Z`, right `+X`, up `+Y`.
  */
@@ -25,6 +26,13 @@ export const AA_PIVOT_Y = 1.18;
 export const AA_BARREL_X = 0.165;
 /** Barrel length forward of the trunnion pivot. */
 export const AA_BARREL_LEN = 1.72;
+/** Ring sight centre above the trunnion: on the gunner's eye line (`MOUNT_VIEW.aa.eye[1]`), so it frames the aim. */
+const AA_SIGHT_Y = 0.25;
+const AA_SIGHT_R = 0.1;
+/** Grips: half spacing, height and distance behind the trunnion. */
+const AA_GRIP_X = 0.24;
+const AA_GRIP_Y = -0.04;
+const AA_GRIP_Z = 0.36;
 
 export function buildAaModel(kit: Kit): EmplacementModelRig {
   const m = kit.mesher();
@@ -90,13 +98,19 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
 
   // ---- Traversing turret carriage (rotates on Y with AA yaw) ------------------------------------
   m.part('turret', [0, 0, 0], () => {
-    // Rotating turntable deck plate.
+    // Rotating turntable deck plate with a raised rim.
     m.use(EMP_F.olive);
     m.at([0, 0.195, 0], [-Math.PI / 2, 0, 0], () => {
-      m.cyl(0.45, 0.048, 24, 0.008);
+      m.lathe([
+        [0, 0.03, 0],
+        [0.4, 0.03, 0.006],
+        [0.45, 0.012, 0.006],
+        [0.45, -0.024, 0.006],
+        [0, -0.024, 0],
+      ], 28);
     });
 
-    // Twin heavy bevelled trunnion cheek cheeks rising from turntable up to AA_PIVOT_Y (1.18 m).
+    // Twin trunnion cheeks rising from the deck to the trunnions, each with two lightening cut-outs.
     for (const sx of [-1, 1]) {
       m.use(EMP_F.olive);
       m.at([sx * 0.255, 0.68, -0.02], null, () => {
@@ -107,131 +121,220 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
           [0.14, 0.54],
           [-0.14, 0.54],
           [-0.22, 0.08],
-        ], 0.018), 0.058, { bevel: 0.007 });
+        ], 0.018), 0.05, {
+          bevel: 0.007,
+          holes: [
+            poly([[-0.12, -0.34], [0.2, -0.34], [0.08, -0.06], [-0.08, -0.06]], 0.025),
+            poly([[-0.07, 0.1], [0.07, 0.1], [0.05, 0.3], [-0.05, 0.3]], 0.02),
+          ],
+        });
       });
-      // Structural lightening cut-out recess plate & steel trunnion bearing cap at top.
-      m.use(EMP_F.oliveDark);
-      m.at([sx * 0.285, 0.64, 0.0], null, () => {
-        m.side(poly([
-          [-0.10, -0.22],
-          [0.16, -0.22],
-          [0.09, 0.22],
-          [-0.08, 0.22],
-        ], 0.012), 0.014, { bevel: 0.003 });
-      });
+      // Steel edge doubler along the cheek's rear edge.
       m.use(EMP_F.steelDark);
+      strutBetween(m, [sx * 0.285, 0.24, 0.3], [sx * 0.285, 0.76, 0.2], 0.016, 0.014, 8);
+      // Trunnion bearing cap with a bolt circle.
       m.at([sx * 0.27, AA_PIVOT_Y, 0], [0, Math.PI / 2, 0], () => {
         m.cyl(0.072, 0.084, 16, 0.008);
       });
-      // Forward angled side splash-shield wings protecting the turret cradle.
-      m.use(EMP_F.oliveDark);
-      m.at([sx * 0.34, 0.88, -0.20], [0, sx * 0.22, 0], () => {
-        m.box(0.032, 0.52, 0.26, 0.006);
+      m.use(EMP_F.steelBright);
+      for (let b = 0; b < 6; b++) {
+        const ang = (b / 6) * Math.PI * 2;
+        m.at([sx * 0.316, AA_PIVOT_Y + Math.sin(ang) * 0.05, Math.cos(ang) * 0.05], [0, Math.PI / 2, 0], () => {
+          m.cyl(0.009, 0.012, 6, 0.002);
+        });
+      }
+
+      // Bent splash-shield wing outboard of each cheek: a rear plate square to the side and a front plate angled in,
+      // both with a bevelled profile, a sighting slot and a stiffening lip.
+      m.at([sx * 0.44, 0.66, -0.06], [0, sx * 0.1, 0], () => {
+        m.use(EMP_F.oliveDark);
+        m.side(poly([
+          [-0.02, -0.25],
+          [0.26, -0.25],
+          [0.26, 0.2],
+          [0.16, 0.3],
+          [-0.02, 0.3],
+        ], 0.012), 0.024, { bevel: 0.006, holes: [rect(0.05, 0.08, 0.2, 0.13, 0.02)] });
+        m.at([0, 0, -0.02], [0, sx * 0.42, 0], () => {
+          m.side(poly([
+            [-0.24, -0.22],
+            [0.0, -0.25],
+            [0.0, 0.3],
+            [-0.12, 0.3],
+            [-0.24, 0.16],
+          ], 0.012), 0.024, { bevel: 0.006 });
+        });
+        m.use(EMP_F.steelDark);
+        strutBetween(m, [0, 0.31, 0.25], [0, 0.31, -0.01], 0.01, 0.01, 6);
+      });
+      // Mounting arms from the cheek to the wing.
+      m.use(EMP_F.gunmetal);
+      strutBetween(m, [sx * 0.28, 0.5, -0.02], [sx * 0.43, 0.56, 0.02], 0.016, 0.014, 8);
+      strutBetween(m, [sx * 0.28, 0.82, 0.04], [sx * 0.43, 0.86, 0.06], 0.016, 0.014, 8);
+
+      // Spoked handwheel on the outside of each cheek: elevation on the left, traverse on the right.
+      m.at([sx * 0.33, 0.9, 0.2], [0, sx * Math.PI / 2, 0], () => {
+        m.use(EMP_F.steelDark);
+        m.pipe(0.085, 0.07, 0.018, 20);
+        m.cyl(0.022, 0.04, 10, 0.004);
+        for (let k = 0; k < 4; k++) {
+          const ang = (k / 4) * Math.PI * 2 + 0.4;
+          strutBetween(m, [0, 0, 0], [Math.cos(ang) * 0.075, Math.sin(ang) * 0.075, 0], 0.007, 0.006, 6);
+        }
+        m.use(EMP_F.rubber);
+        m.at([Math.cos(0.4) * 0.078, Math.sin(0.4) * 0.078, 0.035], null, () => {
+          m.cyl(0.012, 0.055, 10, 0.004);
+        });
       });
     }
 
-    // Cross-beam tie plate linking the two trunnion cheeks.
+    // Front tie plate linking the cheeks: a bevelled web with a cut-out, below the barrels' lowest line.
     m.use(EMP_F.gunmetal);
-    m.at([0, 0.56, -0.06], null, () => {
-      m.box(0.46, 0.14, 0.24, 0.008);
+    m.at([0, 0.56, -0.12], null, () => {
+      m.front(poly([
+        [-0.25, -0.12],
+        [0.25, -0.12],
+        [0.25, 0.06],
+        [0.18, 0.11],
+        [-0.18, 0.11],
+        [-0.25, 0.06],
+      ], 0.01), 0.05, { bevel: 0.007, holes: [poly([[-0.12, -0.06], [0.12, -0.06], [0.08, 0.05], [-0.08, 0.05]], 0.015)] });
+    });
+    m.at([0, 0.33, 0.05], null, () => {
+      m.box(0.5, 0.06, 0.3, 0.008);
     });
 
-    // ---- Gunner's contoured seat, support post, backrest & footrests (behind carriage, z ≈ +0.58) ----
+    // ---- Gunner's seat: tubular frame from the deck back to the pan, backrest and footrests ----
     m.use(EMP_F.gunmetal);
-    // Swept rear seat boom arm from turntable deck back to seat pan.
-    strutBetween(m, [0, 0.24, 0.16], [0, 0.54, 0.56], 0.042, 0.036, 12);
-    strutBetween(m, [-0.14, 0.24, 0.18], [-0.12, 0.54, 0.52], 0.022, 0.020, 8);
-    strutBetween(m, [0.14, 0.24, 0.18], [0.12, 0.54, 0.52], 0.022, 0.020, 8);
-    // Seat pan frame (steel shell).
-    m.use(EMP_F.oliveDark);
-    m.at([0, 0.56, 0.58], null, () => {
-      m.top(poly([
-        [-0.21, -0.17],
-        [0.21, -0.17],
-        [0.23, 0.15],
-        [0.14, 0.20],
-        [-0.14, 0.20],
-        [-0.23, 0.15],
-      ], 0.024), 0.042, { bevel: 0.008 });
-    });
-    // Matte rubber seat cushion & lumbar backrest.
-    m.use(EMP_F.rubber);
-    m.at([0, 0.595, 0.57], null, () => {
-      m.box(0.38, 0.042, 0.32, 0.012);
-    });
-    // Backrest support stalks + contoured padded backrest.
-    m.use(EMP_F.gunmetal);
-    for (const sx of [-0.11, 0.11]) {
-      strutBetween(m, [sx, 0.58, 0.74], [sx, 0.90, 0.80], 0.015, 0.014, 8);
+    for (const sx of [-1, 1]) {
+      // Two bent side rails: up off the deck, then back to the seat pan.
+      strutBetween(m, [sx * 0.15, 0.24, 0.22], [sx * 0.15, 0.48, 0.5], 0.02, 0.019, 10);
+      strutBetween(m, [sx * 0.15, 0.48, 0.5], [sx * 0.15, 0.56, 0.84], 0.019, 0.018, 10);
+      // Backrest stanchions.
+      strutBetween(m, [sx * 0.13, 0.56, 0.96], [sx * 0.13, 0.98, 1.04], 0.015, 0.014, 8);
     }
-    m.use(EMP_F.rubber);
-    m.at([0, 0.88, 0.78], [-0.16, 0, 0], () => {
-      m.box(0.36, 0.24, 0.052, 0.014);
+    // Cross tubes under the pan.
+    m.use(EMP_F.steelDark);
+    strutBetween(m, [-0.15, 0.48, 0.5], [0.15, 0.48, 0.5], 0.014, 0.014, 8);
+    strutBetween(m, [-0.15, 0.55, 0.8], [0.15, 0.55, 0.8], 0.014, 0.014, 8);
+    // Seat pan shell.
+    m.use(EMP_F.oliveDark);
+    m.at([0, 0.575, 0.86], null, () => {
+      m.top(poly([
+        [-0.2, -0.15],
+        [0.2, -0.15],
+        [0.22, 0.12],
+        [0.14, 0.17],
+        [-0.14, 0.17],
+        [-0.22, 0.12],
+      ], 0.024), 0.036, { bevel: 0.008 });
     });
-    // Left & right footrest stirrups ahead of the seat.
+    // Rubber seat cushion and contoured backrest pad.
+    m.use(EMP_F.rubber);
+    m.at([0, 0.605, 0.86], null, () => {
+      m.top(poly([
+        [-0.18, -0.13],
+        [0.18, -0.13],
+        [0.2, 0.1],
+        [0.12, 0.15],
+        [-0.12, 0.15],
+        [-0.2, 0.1],
+      ], 0.03), 0.035, { bevel: 0.012 });
+    });
+    m.at([0, 0.86, 1.03], [-0.18, 0, 0], () => {
+      m.front(poly([
+        [-0.17, -0.1],
+        [0.17, -0.1],
+        [0.19, 0.06],
+        [0.12, 0.12],
+        [-0.12, 0.12],
+        [-0.19, 0.06],
+      ], 0.025), 0.05, { bevel: 0.014 });
+    });
+    // Footrest stirrups ahead of the seat.
     m.use(EMP_F.steelDark);
     for (const sx of [-1, 1]) {
-      strutBetween(m, [sx * 0.22, 0.30, 0.24], [sx * 0.29, 0.25, 0.36], 0.016, 0.016, 8);
-      m.at([sx * 0.30, 0.24, 0.37], [0.2, 0, 0], () => {
+      strutBetween(m, [sx * 0.2, 0.3, 0.26], [sx * 0.27, 0.25, 0.42], 0.016, 0.016, 8);
+      m.at([sx * 0.28, 0.24, 0.43], [0.2, 0, 0], () => {
         m.box(0.11, 0.022, 0.16, 0.004);
       });
     }
 
-    // Traverse gearbox & elevation gear sector arc.
-    m.use(EMP_F.steelBright);
-    m.at([0.21, 0.96, 0.08], [0, Math.PI / 2, 0], () => {
-      m.cyl(0.045, 0.04, 16, 0.004);
-    });
-
     // ---- Elevating twin-cannon assembly (pivots at [0, AA_PIVOT_Y, 0]) ----
     m.part('elevation', [0, AA_PIVOT_Y, 0], () => {
-      // Heavy bevelled twin-breech main cradle housing.
+      // Low, chamfered twin-breech cradle: the gunner sees both barrels over it.
       m.use(EMP_F.gunmetal);
       m.at([0, 0, -0.02], null, () => {
         m.side(poly([
-          [-0.32, -0.14],
-          [0.36, -0.14],
-          [0.38, 0.06],
-          [0.24, 0.145],
-          [-0.24, 0.145],
-          [-0.36, 0.05],
-        ], 0.014), 0.44, { bevel: 0.009 });
+          [-0.36, -0.05],
+          [-0.3, -0.12],
+          [0.26, -0.12],
+          [0.32, -0.05],
+          [0.3, 0.05],
+          [0.22, 0.085],
+          [-0.26, 0.085],
+          [-0.36, 0.03],
+        ], 0.012), 0.4, { bevel: 0.009 });
       });
-
-      // Top armored breech dust covers & shell ejection chutes on underside.
+      // Olive side armour plates on the cradle with two cut-outs each.
       m.use(EMP_F.olive);
+      for (const sx of [-1, 1]) {
+        m.at([sx * 0.207, -0.01, -0.03], null, () => {
+          m.side(poly([
+            [-0.3, -0.08],
+            [0.24, -0.08],
+            [0.26, 0.04],
+            [0.2, 0.07],
+            [-0.26, 0.07],
+            [-0.32, 0.0],
+          ], 0.01), 0.014, {
+            bevel: 0.003,
+            holes: [rect(-0.22, -0.04, -0.06, 0.035, 0.012), rect(0.0, -0.04, 0.16, 0.035, 0.012)],
+          });
+        });
+      }
+
       for (const sx of [-AA_BARREL_X, AA_BARREL_X]) {
-        m.at([sx, 0.15, 0.0], null, () => {
-          m.box(0.11, 0.036, 0.48, 0.006);
+        // Flat breech dust cover over each breech.
+        m.use(EMP_F.oliveDark);
+        m.at([sx, 0.092, 0.0], null, () => {
+          m.box(0.12, 0.018, 0.44, 0.005);
         });
         // Heavy recoil buffer spring sleeve around each barrel root.
         m.use(EMP_F.steelDark);
-        m.at([sx, 0.02, -0.44], null, () => {
+        m.at([sx, 0.0, -0.44], null, () => {
           m.cyl(0.056, 0.34, 16, 0.008);
         });
-        // Outer olive side ammo feed hoppers (holding 30 mm clips, cleared below 1P sightline).
-        m.use(EMP_F.olive);
-        m.at([sx * 2.30, 0.04, -0.04], [0, 0, sx > 0 ? -0.26 : 0.26], () => {
+        // Curved box magazine on the outside of each breech, slanted out, brass rounds showing at its lips.
+        const out = sx > 0 ? 1 : -1;
+        m.at([out * 0.29, 0.0, -0.36], [0, 0, -out * 0.22], () => {
+          m.use(EMP_F.olive);
           m.front(poly([
-            [-0.075, -0.13],
-            [0.075, -0.13],
-            [0.095, 0.13],
-            [-0.095, 0.13],
-          ], 0.010), 0.24, { bevel: 0.006 });
+            [-0.05, -0.1],
+            [0.05, -0.1],
+            [0.06, 0.06],
+            [0.035, 0.085],
+            [-0.035, 0.085],
+            [-0.06, 0.06],
+          ], 0.01), 0.2, { bevel: 0.005 });
+          m.use(EMP_F.oliveDark);
+          for (const rz of [-0.06, 0.0, 0.06]) {
+            m.at([out * 0.062, -0.01, rz], null, () => {
+              m.box(0.008, 0.14, 0.016, 0.002);
+            });
+          }
+          m.use(EMP_F.brass);
+          for (let c = 0; c < 4; c++) {
+            m.at([0, 0.09, -0.075 + c * 0.05], null, () => {
+              m.cyl(0.015, 0.04, 8, 0.002);
+            });
+          }
         });
-        // Brass 30 mm shell clips visible inside top of each ammo hopper!
-        m.use(EMP_F.brass);
-        for (let c = 0; c < 4; c++) {
-          m.at([sx * 2.26, 0.16, -0.11 + c * 0.046], [0, 0, sx > 0 ? -0.26 : 0.26], () => {
-            m.cyl(0.015, 0.036, 8, 0.002);
-          });
-        }
-        m.use(EMP_F.olive);
       }
 
       // ---- Left & right independently recoiling 30 mm barrels ----
       const buildBarrel = (name: 'barrelL' | 'barrelR', sx: number) => {
-        m.part(name, [sx, 0.02, -0.32], () => {
+        m.part(name, [sx, 0.0, -0.32], () => {
           // Heavy stepped fluted barrel tube (1.40 m ahead of collar -> total muzzle at z = -1.72 m).
           m.use(EMP_F.gunmetal);
           m.lathe([
@@ -272,64 +375,79 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
       buildBarrel('barrelL', -AA_BARREL_X);
       buildBarrel('barrelR', AA_BARREL_X);
 
-      // ---- Large spider-web concentric ring sight (centered in gunner's sightline!) ----
-      m.at([0, 0.28, -0.22], null, () => {
-        // Sight stalk & elevation clamp from top of receiver.
+      // ---- Ring sight round the aim point: open centre, on a short stalk below the ring ----
+      m.at([0, AA_SIGHT_Y, -0.3], null, () => {
         m.use(EMP_F.steelDark);
-        strutBetween(m, [0, -0.14, 0.04], [0, -0.02, 0], 0.014, 0.012, 8);
-        // Outer spider-web ring (diameter 0.24 m) + inner lead ring (diameter 0.12 m).
+        // Stalk from the cradle top up to the bottom of the ring.
+        strutBetween(m, [0, 0.09 - AA_SIGHT_Y, 0.03], [0, -AA_SIGHT_R, 0], 0.012, 0.01, 8);
         const addRing = (radius: number, thick: number) => {
           const pts: [number, number, number][] = [];
-          for (let i = 0; i <= 24; i++) {
-            const a = (i / 24) * Math.PI * 2;
+          for (let i = 0; i <= 32; i++) {
+            const a = (i / 32) * Math.PI * 2;
             pts.push([Math.cos(a) * radius, Math.sin(a) * radius, 0]);
           }
           m.tube(pts, thick, { seg: 8, closed: true });
         };
         m.use(EMP_F.gunmetal);
-        addRing(0.118, 0.0065);
-        addRing(0.062, 0.0042);
-        // Four radial spider-web cross-wires.
+        addRing(AA_SIGHT_R, 0.0055);
+        // Four short spokes from the outer ring to the lead ring; the middle stays clear.
         m.use(EMP_F.steelBright);
-        strutBetween(m, [-0.118, 0, 0], [-0.016, 0, 0], 0.0025, 0.0025, 6);
-        strutBetween(m, [0.016, 0, 0], [0.118, 0, 0], 0.0025, 0.0025, 6);
-        strutBetween(m, [0, -0.118, 0], [0, -0.016, 0], 0.0025, 0.0025, 6);
-        strutBetween(m, [0, 0.016, 0], [0, 0.118, 0], 0.0025, 0.0025, 6);
-        // Thin inset cold-cyan optical aiming ring & center pip.
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+          strutBetween(
+            m,
+            [Math.cos(a) * AA_SIGHT_R, Math.sin(a) * AA_SIGHT_R, 0],
+            [Math.cos(a) * AA_SIGHT_R * 0.5, Math.sin(a) * AA_SIGHT_R * 0.5, 0],
+            0.0022,
+            0.0022,
+            6,
+          );
+        }
+        // Thin inset cold-cyan lead ring.
         m.glow('cyan', () => {
-          addRing(0.024, 0.0028);
+          addRing(AA_SIGHT_R * 0.5, 0.0024);
         });
       });
 
-      // ---- Dual control yokes & ergonomic rubberized firing grips (at rear of cradle) ----
-      // Positioned at x = ±0.22, y = -0.02, z = +0.44: right in front of the seated gunner!
+      // ---- Handlebar: two vertical rubber grips on a bent bar behind the cradle ----
       m.use(EMP_F.steelDark);
-      m.at([0, -0.04, 0.38], null, () => {
-        m.box(0.48, 0.036, 0.042, 0.006);
-      });
       for (const sx of [-1, 1]) {
-        // Horizontal support yoke arm back from breech to grip bar.
-        m.use(EMP_F.gunmetal);
-        strutBetween(m, [sx * 0.18, -0.04, 0.24], [sx * 0.22, -0.04, 0.42], 0.018, 0.016, 8);
-        // Guard hoop around each grip.
-        m.use(EMP_F.steelDark);
-        m.at([sx * 0.22, 0.085, 0.43], null, () => {
-          m.box(0.036, 0.014, 0.052, 0.003);
-        });
-        m.at([sx * 0.22, -0.105, 0.43], null, () => {
-          m.box(0.036, 0.014, 0.052, 0.003);
-        });
-        // Matte black rubber vertical grip cylinder (gripped by left & right hands).
+        // Arm from the cradle's rear corner out and back to the grip.
+        strutBetween(m, [sx * 0.17, -0.06, 0.26], [sx * AA_GRIP_X, AA_GRIP_Y - 0.1, AA_GRIP_Z], 0.016, 0.015, 10);
+        strutBetween(m, [sx * 0.17, 0.04, 0.26], [sx * AA_GRIP_X, AA_GRIP_Y + 0.1, AA_GRIP_Z], 0.013, 0.012, 10);
+        // Grip ferrules.
+        m.use(EMP_F.steelBright);
+        for (const gy of [-1, 1]) {
+          m.at([sx * AA_GRIP_X, AA_GRIP_Y + gy * 0.095, AA_GRIP_Z], [-Math.PI / 2, 0, 0], () => {
+            m.cyl(0.03, 0.016, 14, 0.003);
+          });
+        }
+        // Ribbed rubber grip.
         m.use(EMP_F.rubber);
-        m.at([sx * 0.22, -0.01, 0.44], [-Math.PI / 2, 0, 0], () => {
-          m.cyl(0.021, 0.165, 12, 0.006);
+        m.at([sx * AA_GRIP_X, AA_GRIP_Y, AA_GRIP_Z], [-Math.PI / 2, 0, 0], () => {
+          m.lathe([
+            [0, 0.088, 0],
+            [0.022, 0.088, 0.004],
+            [0.025, 0.07, 0.003],
+            [0.021, 0.045, 0.003],
+            [0.025, 0.02, 0.003],
+            [0.021, -0.005, 0.003],
+            [0.025, -0.03, 0.003],
+            [0.021, -0.055, 0.003],
+            [0.026, -0.075, 0.003],
+            [0.022, -0.088, 0.004],
+            [0, -0.088, 0],
+          ], 16);
         });
-        // Brass thumb/trigger paddle at top inner side of grip.
+        // Brass thumb trigger on the inside top of each grip.
         m.use(EMP_F.brass);
-        m.at([sx * 0.195, 0.048, 0.425], null, () => {
-          m.box(0.022, 0.028, 0.018, 0.003);
+        m.at([sx * (AA_GRIP_X - 0.03), AA_GRIP_Y + 0.07, AA_GRIP_Z - 0.01], null, () => {
+          m.box(0.022, 0.024, 0.018, 0.003);
         });
+        m.use(EMP_F.steelDark);
       }
+      // Cross bar tying the two grips below the hands.
+      strutBetween(m, [-AA_GRIP_X, AA_GRIP_Y - 0.1, AA_GRIP_Z], [AA_GRIP_X, AA_GRIP_Y - 0.1, AA_GRIP_Z], 0.013, 0.013, 10);
     });
   });
 
@@ -340,8 +458,8 @@ export function buildAaModel(kit: Kit): EmplacementModelRig {
   model.socket('muzzleR', [0, 0, -1.42], [0, 0, 0], 'barrelR');
 
   // Hand sockets authored via `Model.grasp` directly on the left & right vertical rubber grips (`elevation` space).
-  model.grasp('handL', [-0.22, -0.01, 0.44], [1, 0, 0], [0, 0, -1], 'elevation');
-  model.grasp('handR', [0.22, -0.01, 0.44], [-1, 0, 0], [0, 0, -1], 'elevation');
+  model.grasp('handL', [-AA_GRIP_X, AA_GRIP_Y, AA_GRIP_Z], [1, 0, 0], [0, 0, -1], 'elevation');
+  model.grasp('handR', [AA_GRIP_X, AA_GRIP_Y, AA_GRIP_Z], [-1, 0, 0], [0, 0, -1], 'elevation');
 
   // ---- Charred wreck silhouette ----
   const wm = kit.mesher();
