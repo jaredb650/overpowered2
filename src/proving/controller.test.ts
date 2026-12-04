@@ -247,3 +247,87 @@ describe('a teleport', () => {
     expect(seen.size).toBeLessThanOrEqual(51);
   });
 });
+
+describe('Phase 4 audio cues, teleport pad VFX, and settings teardown', () => {
+  it('plays procedural terminal open and teleport transit audio cues', async () => {
+    const played: string[] = [];
+    const { terminals, frame } = await rig();
+    ((terminals as unknown as { ctx: Ctx }).ctx.audio as unknown as { play: (id: string) => void }).play = id => { played.push(id); };
+    terminals.openMenu('settings');
+    expect(played).toContain('proving_terminal_open');
+    terminals.teleport('airfield');
+    expect(played).toContain('proving_teleport');
+    frame(FADE_OUT + FADE_IN + 0.1);
+    terminals.dispose();
+  });
+
+  it('clears invulnerable and bottomlessMag on dispose() without clearing an active effectInvulnerable', async () => {
+    const { terminals, player } = await rig();
+    const ctx = (terminals as unknown as { ctx: Ctx }).ctx;
+    let effectInvuln = false;
+    Object.defineProperty(ctx.progression, 'effectInvulnerable', {
+      get: () => effectInvuln,
+      configurable: true,
+    });
+    terminals.sandbox.setGod(true);
+    terminals.sandbox.setInfiniteAmmo(true);
+    terminals.sandbox.hold();
+    expect(player.modifiers.invulnerable).toBe(true);
+    expect((ctx.weapons.modifiers as { bottomlessMag?: boolean }).bottomlessMag).toBe(true);
+
+    terminals.dispose();
+    expect(terminals.sandbox.god).toBe(false);
+    expect(terminals.sandbox.infiniteAmmo).toBe(false);
+    expect(player.modifiers.invulnerable).toBe(false);
+    expect((ctx.weapons.modifiers as { bottomlessMag?: boolean }).bottomlessMag).toBe(false);
+
+    // When an external effect holds invulnerability, dispose() leaves player.modifiers.invulnerable true.
+    const r2 = await rig();
+    const ctx2 = (r2.terminals as unknown as { ctx: Ctx }).ctx;
+    effectInvuln = true;
+    Object.defineProperty(ctx2.progression, 'effectInvulnerable', {
+      get: () => effectInvuln,
+      configurable: true,
+    });
+    r2.terminals.sandbox.setGod(true);
+    r2.terminals.dispose();
+    expect(r2.terminals.sandbox.god).toBe(false);
+    expect(r2.player.modifiers.invulnerable).toBe(true);
+
+    // Outside proving_ground, hold() does not write invulnerable or bottomlessMag.
+    const r3 = await rig();
+    const ctx3 = (r3.terminals as unknown as { ctx: Ctx }).ctx;
+    (ctx3.world as unknown as { def: { id: string } }).def = { id: 'arena' };
+    r3.terminals.sandbox.god = true;
+    r3.terminals.sandbox.infiniteAmmo = true;
+    r3.terminals.sandbox.hold();
+    expect(r3.player.modifiers.invulnerable).toBe(false);
+    expect((ctx3.weapons.modifiers as { bottomlessMag?: boolean }).bottomlessMag).toBeUndefined();
+    r3.terminals.dispose();
+  });
+
+  it('attaches 2 instanced TeleportPadVfx meshes for all 7 pads, brightens near a pad, and cleanly disposes', async () => {
+    const { TeleportPadVfx } = await import('./padVfx');
+    const { PROVING_TELEPORT_PAD_LIST } = await import('../world/map/proving/plan');
+    const scene = new THREE.Scene();
+    const vfx = new TeleportPadVfx({ render: { scene } } as unknown as Ctx);
+    expect(vfx.attached).toBe(true);
+    expect(scene.children).toHaveLength(2);
+    const rings = scene.children[0] as THREE.InstancedMesh;
+    expect(rings.count).toBe(PROVING_TELEPORT_PAD_LIST.length);
+
+    const pad0 = PROVING_TELEPORT_PAD_LIST[0]!.at;
+    const farColor = new THREE.Color();
+    const nearColor = new THREE.Color();
+    vfx.update(0.1, pad0[0] + 100, pad0[2] + 100);
+    rings.getColorAt(0, farColor);
+    vfx.update(0, pad0[0] + 1, pad0[2] + 1);
+    rings.getColorAt(0, nearColor);
+    expect(nearColor.b).toBeGreaterThan(farColor.b);
+
+    vfx.dispose();
+    expect(vfx.attached).toBe(false);
+    expect(scene.children).toHaveLength(0);
+  });
+});
+

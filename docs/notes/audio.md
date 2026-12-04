@@ -899,6 +899,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`
+- **The Sandbox (`proving_ground`):** `proving_teleport` (sci-fi transit whoosh/chime on teleport fade), `proving_terminal_open` (tactical terminal PA click/chime on opening a kiosk or pad menu), `proving_range_clear` (short range-clear buzzer on clearing Shooting Range targets), `proving_air_raid` (distant air-raid siren pulse when Bombing Range air defences go Live)
 
 ### World
 

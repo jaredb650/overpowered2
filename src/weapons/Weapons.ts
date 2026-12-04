@@ -1187,6 +1187,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.cooking) {
       this.cooking = false;
       this.grenades = Math.min(TUNING.grenade.max, this.grenades + 1);
+      this.ctx.viewmodel?.cancelGrenade?.();
     }
     this.lance.cancel();
     this.stopEverything();

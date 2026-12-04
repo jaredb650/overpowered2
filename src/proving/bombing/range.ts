@@ -353,9 +353,11 @@ export class BombingRange {
 
   /** All four pads up (built if missing) and `mode`: live (they engage aircraft, the mortar shells the ground) or hold (targets only). */
   setDefences(mode: 'live' | 'hold'): void {
+    const wasLive = this.defenceMode === 'live';
     if (!this.defence) this.buildDefences();
     else for (const pad of BOMBING_RANGE_SPEC.airDefensePads) if (!this.defence.getSite(pad.id)) this.addSite(pad.id);
     this.defenceMode = mode;
+    if (mode === 'live' && !wasLive) this.ctx.audio?.play?.('proving_air_raid');
   }
 
   /** One pad back to whole (the rest as they are). */

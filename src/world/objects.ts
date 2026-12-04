@@ -437,6 +437,15 @@ export class Objects implements WorldObjects {
     forwardDir: THREE.Vector3,
   ): import('../core/contracts').VehicleRamResult {
     if (!collider) return { hit: false, breached: false, speedRetain: 1 };
+    const e = this.byCollider.get(collider.handle);
+    if (e && e.alive) {
+      if (speed >= 4.5) {
+        if (this.link?.guest) this.link.hit('x', e.id, e.hp + 10, 'vehicle_ram');
+        this.hurt(e, e.hp + 10, 'vehicle_ram');
+        return { hit: true, breached: true, speedRetain: ramClass === 'heavy' ? 0.96 : ramClass === 'medium' ? 0.9 : 0.82 };
+      }
+      return { hit: true, breached: false, speedRetain: 0.65 };
+    }
     const dRes = this.destruction.tryVehicleRam(collider, ramClass, speed, hitPoint, forwardDir);
     if (dRes.hit) return dRes;
     return this.walls.tryVehicleRam(collider, ramClass, speed, hitPoint, forwardDir);
@@ -990,7 +999,8 @@ export class Objects implements WorldObjects {
     }
   }
 
-  reset(): void {
+  /** Restores explosives, destructible walls/stalls, breakable props, and fire without removing runtime destruction clusters (e.g. Mock Town). */
+  resetProps(): void {
     this.chain.length = 0;
     for (const e of this.explosives) {
       if (!e.alive) this.restore(e);
@@ -1001,12 +1011,16 @@ export class Objects implements WorldObjects {
         e.nextJet = 0;
       }
     }
-    this.setReactorState('stable');
-    this.reactorHeat = 0;
     this.walls.reset();
     this.props.reset();
-    this.destruction.reset();
     this.fire.reset();
+  }
+
+  reset(): void {
+    this.resetProps();
+    this.setReactorState('stable');
+    this.reactorHeat = 0;
+    this.destruction.reset();
   }
 
   dispose(): void {

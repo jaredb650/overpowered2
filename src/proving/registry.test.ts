@@ -18,7 +18,7 @@ describe('terminal registry', () => {
     expect(pagesFor('air_support').map(p => p.id)).toEqual(['air_support', 'teleport']);
     expect(hasOwnPages('wave_control')).toBe(true);
     expect(pagesFor('wave_control').map(p => p.id)).toEqual(['waves', 'custom', 'teleport']);
-    expect(pagesFor('settings').map(p => p.id)).toEqual(['settings', 'teleport']);
+    expect(pagesFor('settings').map(p => p.id)).toEqual(['settings', 'scenarios', 'teleport']);
     expect(hasOwnPages('range')).toBe(true);
     expect(pagesFor('range').map(p => p.id)).toEqual(['range_targets', 'range_squads', 'range_emplacements', 'range_readout', 'teleport']);
     expect(pagesFor('motor_pool').map(p => p.id)).toEqual(['vehicles', 'opposition', 'teleport']);

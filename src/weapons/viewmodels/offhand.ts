@@ -80,6 +80,10 @@ export class Offhand {
     return this.state === 'cook';
   }
 
+  get throwing(): boolean {
+    return this.state === 'throw';
+  }
+
   reset(): void {
     this.state = 'none';
     this.t = 0;
@@ -103,6 +107,15 @@ export class Offhand {
     if (this.state !== 'cook') return;
     this.state = 'throw';
     this.t = 0;
+  }
+
+  /** Puts a cooked grenade back without playing the throw animation (e.g. Weapons.standDown when opening a terminal). */
+  cancelGrenade(): void {
+    if (this.state !== 'cook') return;
+    this.state = 'none';
+    this.t = 0;
+    this.set.grenade.root.visible = false;
+    if (this.deviceW < 0.002 && this.tapT < 0 && this.stimT < 0) this.leftWeight = 0;
   }
 
   device(d: Device | null): void {

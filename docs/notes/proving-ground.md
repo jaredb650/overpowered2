@@ -312,6 +312,34 @@ canceling a second attempt. The proof used normal movement through the start arc
 
 ---
 
+## Polish & Scenario Presets (phase 4)
+
+| File | Responsibility |
+| --- | --- |
+| `src/proving/scenarios.ts` | Registers the **Scenarios** tab on Hub kiosk #4 (`settings`, order `1`): `runCasStrikeDrill`, `runArmorBrawl`, `runCrucibleStressTest`, `runRangeQualification`, `runFullSandboxReset`. |
+| `src/proving/padVfx.ts` | `TeleportPadVfx`: 2 shared `InstancedMesh` layers (hover ring + additive energy curtain, 2 draw calls total across all 7 pads) pulsing at `0.8 Hz` and brightening smoothly within `8 m`. |
+| `src/audio/synth/recipes/rewards.ts` | Four 100% procedural Sandbox cues (`proving_teleport`, `proving_terminal_open`, `proving_range_clear`, `proving_air_raid`) registered in `src/audio/catalog.ts` (`RENDER_TIERS[0]`). |
+| `src/world/objects.ts` | Explosive-barrel vehicle ramming (`tryVehicleRam` at speed `>= 4.5 m/s`) and `resetProps()` (restores Driving Course barrels, barricades, and shack without disturbing runtime `DestructionManager` clusters such as Mock Town). |
+| `src/weapons/viewmodels/offhand.ts` | `Offhand.cancelGrenade()` called via `Rig.cancelGrenade()` from `Weapons.standDown()` so opening a terminal while cooking a grenade puts it back cleanly without playing a phantom throw animation. |
+
+- **Hub Scenario Presets (`settings` → `Scenarios`, order `1`):** Each preset initializes its remote range cleanly without requiring prior visits to kiosks #3, #5, or #9, and clears prior hostiles silently via `SandboxActions.withdrawEnemies()` so resetting never awards phantom combos, Blood Thirst, killstreaks, or radio chatter:
+  - **CAS Strike Drill:** Builds Mock Town + fighting garrison (`94` buildings, `32` soldiers), arms all 4 Bombing Range air-defence pads **Live / Weapons Free** (playing `proving_air_raid`), spawns a 6-vehicle parked convoy on the bombing road, and stages a **Warthog** (`warthog`) on the runway (`Launch & fly` or `Launch`, refusing boarding if already seated).
+  - **Armor Brawl:** Silently withdraws prior opposition, spawns 6 hostile battle tanks (`tank`, AI on) across `PROVING_ENEMY_VEHICLE_SPAWNS`, and stages an **Aegis** (`aegis`) tank at the Motor Pool (`Launch & drive` or `Launch`).
+  - **Crucible Stress Test:** Starts `ProvingGroundWaves` on **Crucible rules** from **Wave 10** across **all 8 gates** (Crucible bosses only — never Sump bosses).
+  - **Range Qualification:** Clears prior Shooting Range targets, zeroes the readout, and places 4 tiered dummies (25 m & 50 m unarmoured, 100 m armoured, 200 m heavy) plus a 75 m moving rail target (`2.5 m/s`) in lane 5 (`Stage & transit` or `Stage course`).
+  - **Full Sandbox Reset:** Stops waves (`clearAlive: false`), resets Bombing Range and Shooting Range if initialized (without initializing untouched ones), cancels active Parkour attempts while preserving PB, silently withdraws all living enemies/vehicles, clears wrecks & bodies, and restores Driving Course props.
+- **Destructible Driving Course Props (`src/world/map/proving/south.ts`):** 16 destructible objects (10 explosive fuel barrels, 5 wooden barricades/stalls, 1 timber test shack) along Crush Row east flank and Skidpad north rim — ram-able, shootable, and restorable via **Settings → Reset driving props** or **Full Sandbox Reset**.
+- **Aerial Night Readability Polish:** Static merged `Kit` emissive zone corner L-brackets on all 8 `PROVING_ZONES`, runway threshold/centerline/approach bars, helipad rings & H bars, bombing bullseye rings & Mock Town corner brackets, driving bowl/skidpad/oval/ramp-lip markers, hub spawn ring, and shooting range distance ticks (`+998` triangles, `+0` colliders, `+0` lights, `0` extra static meshes; `132,278` total triangles).
+- **Settings Teardown Hygiene:** `SandboxActions.dispose()` clears `god` (respecting `progression.effectInvulnerable`) and `infiniteAmmo` (`bottomlessMag`) on `ProvingTerminals.dispose()` and `Progression.dispose()`; `SandboxActions.hold()` guards on `world.def.id === 'proving_ground'`.
+- **Phase 4 Measured Browser Proof (`1440×900`, `dpr 2`):**
+  - Aerial 210 m vantage (`/?sandbox=map&map=proving_ground`): `186` draw calls, `142,471` tris, `16.7 ms` median frame time (`0` errors).
+  - Hub teleport pad proximity (`< 8 m`): `134` draw calls, `139,829` tris, `16.8 ms` median frame time.
+  - CAS Strike Drill active (94 buildings, 32 garrison, 6 parked convoy, 4 live AD pads, Warthog): `221` draw calls, `318,403` tris, `16.5 ms` median frame time.
+  - Driving Course destructible props (Skidpad north rim): `199` draw calls, `185,330` tris, `16.6 ms` median frame time (`4.2 ms` CPU).
+  - All 5 scenarios + `Launch & fly` boarding + `Full Sandbox Reset` (`0` residual vehicles, `0` phantom call-ins) + `motor_pool` teleport transit verified live; audio `running clock 1.00 under 0% | thinned 0 refused 0`.
+
+---
+
 ## Measured Performance & Memory
 
 ### Frame Cost & GPU Budget (`1440×900`, `dpr 2`, 60 frames at spawn)

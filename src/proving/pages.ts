@@ -21,6 +21,7 @@ import './waves/page';
 import './range/pages';
 import './bombing/page';
 import './parkour/page';
+import './scenarios';
 
 type Api = TerminalApi<SandboxActions>;
 
@@ -166,6 +167,10 @@ registerTerminalPage<SandboxActions>({
       row('Clear bodies', 'Corpses, limbs, blood and debris.', [button('Clear', () => {
         void sandbox.clearBodies().then(() => api.note('Site swept.', 'ok'));
       }, 'warn')]),
+      row('Reset driving props', 'Rebuilds destructible fuel barrels and barricades on the Driving Course.', [button('Reset', () => {
+        sandbox.resetDrivingProps();
+        api.note('Driving Course props restored.', 'ok');
+      })]),
     );
   },
 });

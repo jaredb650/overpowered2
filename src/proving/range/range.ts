@@ -351,7 +351,7 @@ export class RangeControl {
    * the guns on the pads (anyone on one is put off it) and the fortifications with their shells in the air. Then corpses, limbs,
    * blood and debris are swept, site-wide, as Settings' "Clear bodies" does. Returns how many things went.
    */
-  clear(): number {
+  clear(silent = false): number {
     let n = 0;
     for (const o of [...this.dummies, ...this.squad]) {
       if (!this.standing(o)) continue;
@@ -378,6 +378,7 @@ export class RangeControl {
     gore.clear();
     render.decals.clear();
     this.enemies.debris?.clear();
+    if (!silent) this.ctx.audio?.play?.('proving_range_clear');
     return n;
   }
 
@@ -432,4 +433,9 @@ export function rangeFor(ctx: Ctx): RangeControl {
     if (typeof window !== 'undefined') (window as unknown as { __range: RangeControl }).__range = r;
   }
   return r;
+}
+
+/** Returns the RangeControl for `ctx` if already initialized, or null without creating one. */
+export function peekRange(ctx: Ctx): RangeControl | null {
+  return instances.get(ctx) ?? null;
 }

@@ -38,6 +38,11 @@ export function bombingRangeFor(sandbox: SandboxActions): BombingRange {
   return made;
 }
 
+/** Returns the BombingRange for `sandbox` if it has been initialized, or null without creating one. */
+export function peekBombingRange(sandbox: SandboxActions): BombingRange | null {
+  return ranges.get(sandbox) ?? null;
+}
+
 const lede = (text: string): HTMLElement => div('pt-lede', text);
 const group = (text: string): HTMLElement => div('pt-group', text);
 const count = (n: number | string): HTMLElement => span('pt-tag', String(n));

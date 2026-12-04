@@ -76,7 +76,7 @@ class Progression implements ProgressionSystem {
   private pickupsManager!: Pickups;
   private pods!: DropPods;
   /** The Sandbox's terminals (src/proving), loaded on `proving_ground` only. */
-  private proving: { update(): void } | null = null;
+  private proving: { update(): void; dispose?(): void } | null = null;
   private stimKit!: Stims;
   private hardwareRuntime!: HardwareRuntime;
   private streaksV2!: StreaksV2Runtime;
@@ -596,6 +596,11 @@ class Progression implements ProgressionSystem {
     // In co-op every player has their own pickups, caches and supply pod: what one picks up is theirs alone.
     this.pickupsManager.update(real, this.perks.isActive('magnet'));
     this.pods.update(real);
+    const worldId = (this.ctx.world as { def?: { id?: string } } | undefined)?.def?.id;
+    if (this.proving && worldId && worldId !== 'proving_ground') {
+      this.proving.dispose?.();
+      this.proving = null;
+    }
     this.proving?.update();
 
     if (this.perks.isActive('regen')) {
@@ -606,6 +611,11 @@ class Progression implements ProgressionSystem {
         this.ctx.weapons.addAmmo(REGEN.ammoPerSecond * REGEN.tick);
       }
     }
+  }
+
+  dispose(): void {
+    this.proving?.dispose?.();
+    this.proving = null;
   }
 
   reset(): void {

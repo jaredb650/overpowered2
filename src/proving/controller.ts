@@ -15,6 +15,7 @@ import {
   type ProvingTerminalDef,
 } from '../world/map/proving/plan';
 import { TerminalMenu } from './menu';
+import { TeleportPadVfx } from './padVfx';
 import { PARKOUR_RESTART_CODE, ParkourHud } from './parkour/hud';
 import { PARKOUR_START, inParkourArea, type ParkourTimer } from './parkour/timer';
 import { SandboxActions } from './sandbox';
@@ -77,6 +78,7 @@ export class ProvingTerminals {
   private fadeStep = -1;
   private readonly fadeEl: HTMLElement;
   private readonly parkourHud = new ParkourHud();
+  private readonly padVfx: TeleportPadVfx;
   private readonly offState: () => void;
   private readonly offRun: () => void;
   private parkourKeyFree = true;
@@ -110,6 +112,7 @@ export class ProvingTerminals {
 
   constructor(private readonly ctx: Ctx) {
     this.sandbox = new SandboxActions(ctx);
+    this.padVfx = new TeleportPadVfx(ctx);
     this.sandbox.teleporter = id => this.teleport(id);
     this.sandbox.teleportToParkourStart = () => this.startFade(START_ARRIVAL);
     this.parkourKeyFree = this.parkourRestartKeyFree();
@@ -139,6 +142,7 @@ export class ProvingTerminals {
       this.onPad = null;
       this.sandbox.parkour.resetAttempt();
       this.parkourHud.hide();
+      this.padVfx.reset();
     });
   }
 
@@ -152,7 +156,7 @@ export class ProvingTerminals {
     this.takeControls();
     this.menu.show(terminal, page);
     this.parkourHud.hide();
-    this.ctx.audio.play?.('ui_click');
+    this.ctx.audio?.play?.('proving_terminal_open');
   }
 
   /**
@@ -194,7 +198,7 @@ export class ProvingTerminals {
     this.fade.arrival = arrival;
     this.fade.moved = false;
     this.fadeEl.classList.add('on');
-    this.ctx.audio.play?.('ui_confirm');
+    this.ctx.audio?.play?.('proving_teleport');
     return null;
   }
 
@@ -251,6 +255,7 @@ export class ProvingTerminals {
   update(): void {
     const { player, input, time } = this.ctx;
     this.sandbox.hold();
+    this.padVfx.update(time.realDt, player.position.x, player.position.z);
     const { parkour, seated } = this.sandbox;
     parkour.update(time.playerDt, player.position, player.teleportRevision, !player.alive || seated || this.fade.on);
     if (this.fade.on) {
@@ -340,7 +345,8 @@ export class ProvingTerminals {
     this.menu.dispose();
     this.fadeEl.remove();
     this.parkourHud.dispose();
-    this.sandbox.parkour.resetAttempt();
+    this.padVfx.dispose();
+    this.sandbox.dispose();
     if (window.__parkour === this.sandbox.parkour) delete window.__parkour;
   }
 }

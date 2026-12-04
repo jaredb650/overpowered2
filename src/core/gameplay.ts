@@ -499,6 +499,8 @@ export interface ViewmodelRig extends GameSystem {
   reload(seconds: number, meta?: ReloadMeta): void;
   /** Cancels any active reload animation immediately (or smoothly over `fadeSeconds` on a shotgun interrupt). */
   cancelReload?(fadeSeconds?: number): void;
+  /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
+  cancelGrenade?(): void;
   swing(move: SwordMove, seconds: number): void;
   /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
   kick?(move: KickMove, seconds: number): void;
