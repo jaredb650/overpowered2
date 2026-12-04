@@ -10,15 +10,12 @@
 // the nearest man wherever he is, so a round always ends (the waves are under test, not the bot's aim). One JSON line a round.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { it } from 'vitest';
+import { expect, it } from 'vitest';
 
-const rounds = (process.env.OT_ROUNDS ?? '11,14,20,26,30').split(',').map(Number);
-const seed = Number(process.env.OT_SEED ?? 7);
-const map = process.env.OT_MAP ?? 'killhouse';
-const scenario = process.env.OT_SCENARIO ?? 'rounds';
-const ROUND_CAP = Number(process.env.OT_ROUND_CAP ?? 420);
+type Line = Record<string, any>;
 
-it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () => {
+/** Builds the map once per file (its contract and map are read at import) and plays the rounds. One JSON line a round. */
+async function simulate(rounds: readonly number[], seed: number, map: string, scenario: string, ROUND_CAP: number): Promise<Line[]> {
   const globals = globalThis as unknown as Record<string, unknown>;
   globals.location = { search: `?contract=outpost&map=${map}` };
   const gradient = { addColorStop() {} };
@@ -61,7 +58,10 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
   ctx.render.decals = noop('decals');
   ctx.characters = { spawn: fakeCharacter };
   ctx.hud = noop('hud');
-  ctx.progression = noop('progression');
+  // The stand-in answers every property: the AI then reads a player vehicle (`driveables.active`) with no velocity, and the NaN
+  // spreads to every man who touches the player. So no vehicle and no Frame.
+  const prog = noop('progression') as Record<string, unknown>;
+  ctx.progression = new Proxy(prog, { get: (t, k) => (k === 'driveables' || k === 'frame' ? undefined : t[k as string]) });
   ctx.weapons = noop('weapons');
   ctx.campaign = noop('campaign');
   ctx.combat = { spawnProjectile() {}, enemyMuzzle() {}, explode() {}, fireRay() { return null; } };
@@ -88,12 +88,7 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
     amount, type: 'bullet', point: e.center.clone(), dir: e.center.clone().sub(player.eye).normalize(), force: 0, source: 'smg', region: 'chest',
   });
 
-  if (process.env.OT_TRAP) ctx.events.on('enemy:spawned', (ev: any) => {
-    const p = ev.enemy.position;
-    let x = p.x;
-    if (Object.getOwnPropertyDescriptor(p, 'x')?.get) return;
-    Object.defineProperty(p, 'x', { configurable: true, get: () => x, set: (v: number) => { if (Number.isNaN(v) && !Number.isNaN(x)) { console.error('NaN set', new Error().stack?.split('\n').slice(1, 9).join('\n')); } x = v; } });
-  });
+  let nanPlayer = 0;
   let lastKill = 0;
   ctx.events.on('enemy:killed', () => { lastKill = ctx.time.elapsed; });
   let clearedAt = -1;
@@ -101,12 +96,17 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
   const arrivals: { way: string; men: number }[] = [];
   ctx.events.on('overtime:arrival', (e: { way: string; men: number }) => arrivals.push({ way: e.way, men: e.men }));
   const retiredSeen: Record<string, number> = {};
+  let orders = 0;
+  ctx.events.on('commander:order', () => { orders++; });
 
   function step(): void {
     // The bot holds its spot, as outpost-sim's stations do: a shoved stand-in player's speed goes NaN, and men touching it follow.
     player.teleport(centre, 0);
     ctx.time.tick(dt);
     player.update();
+    // Its speed goes NaN in the headless harness once men shove it, and contact turns that into NaN men: a still bot has none.
+    if (!Number.isFinite(player.velocity.x + player.velocity.z)) nanPlayer++;
+    player.velocity.set(0, 0, 0);
     manager.update();
     waves.update();
     world.update();
@@ -139,7 +139,11 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
     fireClock = 0.16;
     ctx.events.emit('weapon:fired', { weapon: 'smg', origin: player.eye.clone(), dir: best.center.clone().sub(player.eye).normalize() });
     // A killing shot: a wounding one goes through the stagger code, which turns the harness's stand-in bones into NaN positions.
-    if (Math.random() < 0.9) manager.applyDamage(best, damage(best, best.health + 1) as never);
+    // Straight through the model's kill (as `killAll` does), so plates and shields do not turn the shot.
+    if (Math.random() < 0.9) {
+      const m = manager as any;
+      m.model.kill(best, m.statusDamage(best, 'smg', 'true', best.health * 2 + 1), 'chest', null);
+    }
   }
 
   function runRound(n: number): Record<string, unknown> {
@@ -151,9 +155,9 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
     const start = ctx.time.elapsed;
     // Drills: per squad, when it first had contact, and whether a drill was running within 3 s of it.
     const contact = new Map<any, { at: number; drilled: boolean; size: number }>();
-    let lastHostileZeroAt = -1;
+    let lastHostileAt = start;
+    orders = 0;
     let maxFighting = 0;
-    const nanSeen = new Set<number>();
     const nanMen = new Set<number>();
     let frames = 0;
     while (ctx.time.elapsed - start < ROUND_CAP) {
@@ -163,9 +167,8 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
       const now = ctx.time.elapsed;
       maxFighting = Math.max(maxFighting, outpost.hostile);
     for (const e of manager.alive as any[]) if (Number.isNaN(e.position.x)) nanMen.add(e.uid);
-    if (process.env.OT_DEBUG) for (const e of manager.alive as any[]) if (Number.isNaN(e.position.x) && !nanSeen.has(e.uid)) { nanSeen.add(e.uid); console.error('NaN', now.toFixed(2), e.id, e.uid, e.mode, e.behaviour?.name, soldierOf(e)?.task, soldierOf(e)?.stage, e.velocity.toArray(), e.groundY); }
-      if (waves.wave === n && waves.phase !== 'intermission' && ot.allIn && outpost.hostile === 0 && lastHostileZeroAt < 0) lastHostileZeroAt = now;
-      if (outpost.hostile > 0) lastHostileZeroAt = -1;
+      // The last frame anyone was still fighting (or still to come): the clear is measured from the frame after it.
+      if (clearedAt < 0 && (outpost.hostile > 0 || !ot.allIn)) lastHostileAt = now;
       for (const q of outpost.squads) {
         if (q.seenAt <= start) continue;
         let c = contact.get(q);
@@ -186,25 +189,27 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
       round: n, seed, map,
       men: r.men, entered, lostAboard: s.lostAboard, atOnce: r.atOnce, peakHostile: s.peakHostile, maxFighting, peakAlive: s.peakAlive,
       unbound: s.unbound, cleared: clearedAt >= 0, seconds: +(ctx.time.elapsed - start).toFixed(1),
-      clearDelay: clearedAt >= 0 && lastHostileZeroAt >= 0 ? +(clearedAt - lastHostileZeroAt).toFixed(2) : null,
+      clearDelay: clearedAt >= 0 ? +(clearedAt - lastHostileAt).toFixed(2) : null, commanderOrders: orders,
       longestWait: +s.longestWait.toFixed(2), fallbacks: s.fallbacks,
       squads: arrivals.length, ways: shares, wantShares: r.shares,
       bigSquads: big.length, bigDrilled: big.filter(c => c.drilled).length,
-      item9: s.item9Rolled, nanMen: nanMen.size,
+      item9: s.item9Rolled, nanMen: nanMen.size, nanPlayer,
       left: clearedAt >= 0 ? [] : manager.alive.map((e: any) => ({ id: e.id, pinned: e.pinned, hp: Math.round(e.health), at: e.position.toArray().map((v: number) => +v.toFixed(1)), sur: soldierOf(e)?.surrendered, fate: soldierOf(e)?.fate, mode: e.mode })),
       phase: waves.phase, allIn: ot.allIn, hostile: outpost.hostile, prisoners: outpost.prisoners, queued: manager.queued,
     };
   }
 
   mkdirSync('tools/out/ot-1b', { recursive: true });
-  const out: unknown[] = [];
+  const out: Line[] = [];
 
   if (scenario === 'retire') {
     // Round 10, every answer and trick fielded, everything laid that can be laid between waves.
     const c = outpost.commander;
     waves.jumpTo(10);
     step();
-    for (const a of ADAPTATIONS) c.adopt(a.id);
+    // Everything but `noSurrender`, so his ordered false surrender is what turned surrender off, and the handover turns it back on.
+    for (const a of ADAPTATIONS) if (a.id !== 'noSurrender') c.adopt(a.id);
+    const surrenderBefore = outpost.doctrine.surrender;
     for (const t of TRICKS) (c as any).tricks.add(t.id);
     c.traps.layout(3);
     c.barricades.drop(2);
@@ -215,14 +220,14 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
     for (let i = 0; i < 60; i++) step();
     waves.enterOvertime();
     const after = retiredLeft(c);
-    const line = { scenario, before, after, surrender: outpost.doctrine.surrender, radioSilence: outpost.doctrine.radioSilence };
+    const line = { scenario, before, after, surrenderBefore, surrender: outpost.doctrine.surrender, radioSilence: outpost.doctrine.radioSilence };
     console.log(JSON.stringify(line));
     out.push(line);
     const r11 = runRound(11);
     console.log(JSON.stringify({ ...r11, retiredSeenDuring11: retiredSeen }));
     out.push({ ...r11, retiredSeenDuring11: retiredSeen });
   } else {
-    if (!process.env.OT_PLAIN) waves.enterOvertime();
+    waves.enterOvertime();
     for (const n of rounds) {
       const line = runRound(n);
       console.log(JSON.stringify(line));
@@ -230,5 +235,26 @@ it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim', async () =
     }
   }
   writeFileSync(`tools/out/ot-1b/sim-${scenario}-${map}-${seed}.json`, JSON.stringify(out, null, 1));
+  return out;
+}
 
+it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim (probe)', async () => {
+  const rounds = (process.env.OT_ROUNDS ?? '11,14,20,26,30').split(',').map(Number);
+  await simulate(rounds, Number(process.env.OT_SEED ?? 7), process.env.OT_MAP ?? 'killhouse', process.env.OT_SCENARIO ?? 'rounds', Number(process.env.OT_ROUND_CAP ?? 420));
 });
+
+// Always on: one forced round on the real Kill House, held to piece 1B's finish line (a few seconds).
+it.skipIf(!!process.env.OT_SIM)('a forced round 26 brings its men by gate, rope and canopy, under the caps, and clears', async () => {
+  const [r] = await simulate([26], 7, 'killhouse', 'rounds', 420);
+  expect(r!.entered).toBe(r!.men);
+  expect(r!.unbound).toBe(0);
+  expect(r!.nanMen).toBe(0);
+  expect(r!.peakHostile).toBeLessThanOrEqual(r!.atOnce);
+  expect(r!.peakAlive).toBeLessThanOrEqual(48);
+  expect(r!.cleared).toBe(true);
+  expect(r!.clearDelay).toBeLessThanOrEqual(10);
+  expect(r!.longestWait).toBeLessThanOrEqual(20);
+  expect(r!.ways.rope).toBeGreaterThan(0);
+  expect(r!.ways.parachute).toBeGreaterThan(0);
+  expect(r!.commanderOrders).toBe(0);
+}, 120000);
