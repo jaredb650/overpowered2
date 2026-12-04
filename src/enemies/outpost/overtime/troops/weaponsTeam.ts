@@ -299,7 +299,12 @@ export function dressWeaponsTeamMember(
 ): WeaponsTeamVisuals {
   const existing = visualsByEnemy.get(e);
   if (existing && existing.role === role && existing.persistentGroup.parent) {
-    existing.carriedGroup.visible = carrying;
+    if (existing.carriedGroup.visible !== carrying) {
+      existing.carriedGroup.visible = carrying;
+      const anim = e.char.anim as unknown as PostureAnim | undefined;
+      if (carrying) anim?.disarm?.();
+      else anim?.rearm?.();
+    }
     return existing;
   }
   const visuals = buildWeaponsTeamVisuals(role, ctx);
@@ -763,6 +768,25 @@ export class WeaponsTeamSystem {
     return this.deployedGuns;
   }
 
+  /** Co-op host snapshot of living Weapons Team crew members, their role, and whether they still carry packed gear. */
+  snapshotCrew(): { uid: number; role: WeaponsTeamRole; carrying: boolean }[] {
+    const out: { uid: number; role: WeaponsTeamRole; carrying: boolean }[] = [];
+    for (let i = 0; i < this.teams.length; i++) {
+      const t = this.teams[i]!;
+      const carrying = t.state === 'moving' || t.state === 'setting_up';
+      for (const m of [t.gunner, t.loader]) {
+        if (!m || m.enemy.uid !== m.uid || !m.enemy.alive) continue;
+        out.push({ uid: m.uid, role: m.role, carrying: carrying && m.visuals.carriedGroup.visible });
+      }
+    }
+    return out;
+  }
+
+  /** Read-only view of deployed Weapons Team guns (for Stage 3N co-op gun replication). */
+  get allDeployedGuns(): readonly DeployedWeaponsGun[] {
+    return this.deployedGuns;
+  }
+
   /** Number of non-aborted Weapons Teams currently moving, unpacking, or manning a gun. */
   get activeTeamCount(): number {
     let n = 0;
@@ -1035,8 +1059,9 @@ export class WeaponsTeamSystem {
         team.loader = null;
       }
 
-      // Loader replaces dead Gunner if the gun is not already manned by the player.
-      if (!team.gunner && team.loader && loaderOk && gun.occupant !== 'player') {
+      // Loader replaces dead Gunner if the gun is not already manned by a player (local or co-op guest).
+      const playerOnThisGun = gun.occupant === 'player' || (gun.occupant !== null && gun.remote && !gun.hostile);
+      if (!team.gunner && team.loader && loaderOk && !playerOnThisGun) {
         team.gunner = team.loader;
         team.loader = null;
         (team.gunner.enemy.char.anim as unknown as PostureAnim | undefined)?.disarm?.();
@@ -1044,12 +1069,12 @@ export class WeaponsTeamSystem {
 
       // If no crew remains alive & fighting, leave the gun intact and unoccupied for the player to press E!
       if (!team.gunner) {
-        if (gun.occupant && gun.occupant !== 'player') gun.vacate(gun.occupant);
+        if (gun.occupant && gun.occupant !== 'player' && !playerOnThisGun) gun.vacate(gun.occupant);
         return;
       }
 
-      // If player already took the gun, let surviving enemy crew fall back to personal rifle.
-      if (gun.occupant === 'player') {
+      // If a player (host or guest) already took the gun, let surviving enemy crew fall back to personal rifle.
+      if (playerOnThisGun) {
         this.releaseCrewToInfantry(team);
         return;
       }
@@ -1128,9 +1153,9 @@ export class WeaponsTeamSystem {
       if (this.deployedGuns[i]!.gun.destroyed) this.deployedGuns.splice(i, 1);
     }
     while (this.deployedGuns.length >= WEAPONS_TEAM_GUNS_ON_MAP) {
-      // Prefer evicting the oldest unmanned gun; otherwise oldest gun not manned by the player; else oldest.
+      // Prefer evicting the oldest unmanned gun; otherwise oldest gun not manned by a player; else oldest.
       let evictIdx = this.deployedGuns.findIndex(r => r.gun.occupant === null);
-      if (evictIdx < 0) evictIdx = this.deployedGuns.findIndex(r => r.gun.occupant !== 'player');
+      if (evictIdx < 0) evictIdx = this.deployedGuns.findIndex(r => r.gun.occupant !== 'player' && !(r.gun.occupant !== null && r.gun.remote && !r.gun.hostile));
       if (evictIdx < 0) evictIdx = 0;
 
       const evicted = this.deployedGuns.splice(evictIdx, 1)[0]!;
@@ -1239,9 +1264,10 @@ export class WeaponsTeamSystem {
     if (team.gunner === member) team.gunner = null;
     if (team.loader === member) team.loader = null;
 
+    const playerOnGun = gun !== null && (gun.occupant === 'player' || (gun.occupant !== null && gun.remote && !gun.hostile));
     if (team.state === 'moving' || team.state === 'setting_up') {
       this.abortTeam(team);
-    } else if (team.state === 'deployed' && !team.gunner && isMemberActive(team.loader) && gun && !gun.destroyed && gun.occupant !== 'player') {
+    } else if (team.state === 'deployed' && !team.gunner && isMemberActive(team.loader) && gun && !gun.destroyed && !playerOnGun) {
       // Promote Loader immediately onto the gun.
       team.gunner = team.loader;
       team.loader = null;
@@ -1275,7 +1301,7 @@ export class WeaponsTeamSystem {
     for (let i = 0; i < this.deployedGuns.length; i++) {
       const gun = this.deployedGuns[i]!.gun;
       if (gun.destroyed) continue;
-      if (gun.occupant === 'player') {
+      if (gun.occupant === 'player' || (gun.occupant !== null && gun.remote && !gun.hostile)) {
         playerOnGun = true;
       } else if (gun.occupant !== null) {
         enemyGunUp = true;

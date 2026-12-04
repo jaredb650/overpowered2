@@ -44,8 +44,8 @@ export const CLEAN_DISCONNECT_COLOR = '#39e0ff';
 export const LINKED_COLLAPSE_SOURCE = 'linkedPairCollapse';
 
 /** Normal linked pulse frequency (Hz) and frantic berserk strobe frequency (Hz). */
-const LINKED_PULSE_HZ = 1.25;
-const BERSERK_PULSE_HZ = 5.6;
+export const LINKED_PULSE_HZ = 1.25;
+export const BERSERK_PULSE_HZ = 5.6;
 /** Seconds between automatic split-sentence combat callouts for a live pair. */
 const CALLOUT_GAP_MIN = 8.5;
 const CALLOUT_GAP_MAX = 13.5;
@@ -133,7 +133,7 @@ export const LINKED_SPLIT_CALLOUTS: readonly SplitCallout[] = [
 // Visual rig: brushed-steel ear plates + occipital bus + synchronized thin glowing neck/collar light strip
 // ---------------------------------------------------------------------------------------------------------------------------
 
-interface LinkedGearRig {
+export interface LinkedGearRig {
   stripMat: THREE.MeshStandardMaterial;
   haloMat: THREE.MeshBasicMaterial;
   mode: LinkVisualMode;
@@ -304,6 +304,10 @@ export function attachLinkedGear(char: CharacterInstance): LinkedGearRig {
   char.attachProp(B.chest, chestRig, true);
 
   return { stripMat, haloMat, mode: 'linked', intensity: 3.0, phase: 0 };
+}
+
+export function applyLinkedRigVisual(rig: LinkedGearRig, mode: LinkVisualMode, phase: number, shockFlash = 0): void {
+  applyRigVisual(rig, mode, phase, shockFlash);
 }
 
 function applyRigVisual(rig: LinkedGearRig, mode: LinkVisualMode, phase: number, shockFlash: number): void {
@@ -524,6 +528,21 @@ export class LinkedPairSystem {
     this.ctx.events.emit('overtime:troop', { troop: 'linkedPair', id: a.uid, state: 'arrived' });
     this.syncTwinsFact();
     return pair;
+  }
+
+  /** Co-op host snapshot of tracked Linked Pair members (alive or recently dead), their pair id, visual mode, and shock state. */
+  snapshot(): { uid: number; pairId: number; mode: LinkVisualMode; shock: boolean }[] {
+    const out: { uid: number; pairId: number; mode: LinkVisualMode; shock: boolean }[] = [];
+    for (let i = 0; i < this.pairs.length; i++) {
+      const p = this.pairs[i]!;
+      for (const m of [p.a, p.b]) {
+        if (!m || m.enemy.uid !== m.uid) continue;
+        const alive = this.isMemberAlive(m);
+        const mode: LinkVisualMode = !alive ? 'dead' : m.berserk ? 'berserk' : 'linked';
+        out.push({ uid: m.uid, pairId: p.id, mode, shock: alive && p.shockFlash > 0.25 });
+      }
+    }
+    return out;
   }
 
   /**

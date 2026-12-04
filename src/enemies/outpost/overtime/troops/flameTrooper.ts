@@ -839,6 +839,29 @@ export function isFlameTrooper(e: Enemy | EnemyInstance): boolean {
   return !!rec && rec.e === e && e.alive;
 }
 
+/** Co-op host snapshot of active Flame Troopers and their tank state. */
+export function snapshotFlameTroopers(): { uid: number; tanksBurst: boolean }[] {
+  pruneDead();
+  const out: { uid: number; tanksBurst: boolean }[] = [];
+  for (const [uid, rec] of activeTroopers) {
+    out.push({ uid, tanksBurst: Boolean(rec.e.tankBlown) });
+  }
+  return out;
+}
+
+/** Co-op guest helper: toggle twin fuel tanks visibility on a Flame Trooper replica (hidden after rear tank burst). */
+export function setFlameTrooperTanksVisible(char: CharacterInstance | null | undefined, visible: boolean): void {
+  if (!char) return;
+  const dressed = dressedByChar.get(char);
+  if (dressed) dressed.tanks.visible = visible;
+}
+
+/** Co-op guest helper: strip default trooper plates and dress a Flame Trooper replica with quilted coat, tanks, hood & lance. */
+export function dressFlameTrooperReplica(e: Enemy, ctx?: Ctx): FlameTrooperParts {
+  stripDefaultPlates(e);
+  return dressFlameTrooperChar(e.char, ctx);
+}
+
 /** Resets active Flame Trooper tracking (for tests and run resets). */
 export function resetFlameTroopers(events?: Ctx['events']): void {
   const wasOn = ourFlamerState;

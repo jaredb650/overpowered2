@@ -28,11 +28,12 @@ const SAFE_CLIP = /^[\w.~-]+$/;
 export class Chatter {
   constructor(private readonly w: WorldContext, private readonly replicas: Replicas) {
     if (w.hosting) {
-      // Every player hears the same man say the same words. Hand-written lines without a clip stay the host's.
+      // Every player hears the same man say the same words, including Overtime troop bubbles & custom radio relays.
       w.listen('comms:line', line => {
         const isRow = line.row !== undefined && line.row >= 0;
-        const isRelay = !isRow && typeof line.clip === 'string' && line.clip.length > 0;
-        if (!isRow && !isRelay) return;
+        const hasClip = typeof line.clip === 'string' && line.clip.length > 0;
+        const isTextRelay = !isRow && typeof line.text === 'string' && line.text.length > 0 && (!!line.enemy || line.radio === true || hasClip);
+        if (!isRow && !isTextRelay) return;
         const soldier = line.enemy ? soldierOf(line.enemy) : undefined;
         const rank = soldier?.rank;
         const radio = (isRow && RULES[line.row!]?.radio === true) || line.radio === true;
@@ -47,8 +48,8 @@ export class Chatter {
           squad: line.squad,
           voice: line.voice ?? -1,
           ...(isRow && line.slots ? { slots: line.slots } : {}),
-          ...(isRelay ? { clip: line.clip!.slice(0, 64), text: line.text.slice(0, 160) } : {}),
-          ...(!line.enemy && line.speaker ? { speaker: line.speaker } : {}),
+          ...(isTextRelay ? { text: line.text.slice(0, 160), ...(hasClip ? { clip: line.clip!.slice(0, 64) } : {}) } : {}),
+          ...(line.speaker && (!line.enemy || isTextRelay) ? { speaker: line.speaker.slice(0, 48) } : {}),
           ...(line.radio ? { radio: true } : {}),
           ...(line.ally ? { ally: true } : {}),
         });
@@ -69,21 +70,18 @@ export class Chatter {
       // A man this guest just killed (its own predicted kill) has left the drawn ones before the host's cut arrives: his kept
       // body is still the one whose line is on the feed and in the ears.
       const enemy = value.uid ? replicas.enemy(value.uid) ?? replicas.body(value.uid) ?? null : null;
-      const speaker = !value.uid && typeof value.speaker === 'string' && value.speaker.length <= 40 ? value.speaker : null;
+      const speaker = !value.uid && typeof value.speaker === 'string' && value.speaker.length <= 48 ? value.speaker : null;
       if (enemy || speaker) w.ctx.events.emit('comms:cut', { enemy, ...(speaker ? { speaker } : {}), at: value.at, radio: value.radio === true });
     });
   }
 
   private hear(value: Extract<ChatterEvent, { t: 'chatter' }>): void {
     const { ctx } = this.w;
-    const isRelay = value.line === -1
-      && typeof value.clip === 'string'
-      && value.clip.length > 0
-      && value.clip.length <= 64
-      && SAFE_CLIP.test(value.clip);
+    const hasClip = typeof value.clip === 'string' && value.clip.length > 0;
+    if (hasClip && (value.clip!.length > 64 || !SAFE_CLIP.test(value.clip!))) return;
+    const isRelay = value.line === -1 && typeof value.text === 'string' && value.text.length > 0 && value.text.length <= 160;
     const row = !isRelay && Number.isInteger(value.line) ? RULES[value.line] : undefined;
     if ((!row && !isRelay) || typeof value.squad !== 'string' || value.squad.length > 24) return;
-    if (isRelay && (typeof value.text !== 'string' || value.text.length > 160)) return;
     // A burnt man's last words come after his kill, when his copy has left the drawn ones.
     const enemy = value.uid ? this.replicas.enemy(value.uid) ?? (row && BURN_CONCEPTS.has(row.concept) ? this.replicas.body(value.uid) : undefined) ?? null : null;
     const radio = (row?.radio === true) || value.radio === true;
@@ -99,7 +97,8 @@ export class Chatter {
       if (dead >= 0) slots.dead = NAME_LIST[dead]!;
     }
     const cleanSlots = Object.keys(slots).length ? slots : null;
-    const airSpeaker = !value.uid && typeof value.speaker === 'string' && value.speaker.length <= 40 ? value.speaker : null;
+    const customSpeaker = typeof value.speaker === 'string' && value.speaker.length > 0 && value.speaker.length <= 48 ? value.speaker : null;
+    const airSpeaker = !value.uid ? customSpeaker : null;
     const line: CommsLine = {
       kind: row ? row.concept : 'order',
       row: isRelay ? -1 : value.line,
@@ -109,10 +108,14 @@ export class Chatter {
       why: '',
       // The same man in the same voice on every machine.
       voice: Number.isInteger(value.voice) && value.voice! >= 0 && value.voice! < ALL_VOICE_COUNT ? value.voice! : -1,
-      clip: isRelay ? value.clip! : null,
+      clip: isRelay && hasClip ? value.clip! : null,
       text: isRelay ? value.text! : lineText(value.line, slots),
       squad: value.uid || airSpeaker ? value.squad : 'Command',
-      speaker: value.uid ? speakerTag(name, rank ? RANKS[rank].label : '', value.squad) : airSpeaker,
+      speaker: isRelay && customSpeaker
+        ? customSpeaker
+        : value.uid
+          ? speakerTag(name, rank ? RANKS[rank].label : '', value.squad)
+          : airSpeaker,
       enemy,
       position: (enemy?.center ?? ctx.player.position).clone(),
       radio: value.radio === true,

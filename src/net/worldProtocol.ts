@@ -5,6 +5,8 @@
  */
 import type { MissionEvent } from './mission';
 import { OVERTIME_AIR_WIRE, type OvertimeAirEvent } from './world/overtime';
+import { OVERTIME_TROOPS_WIRE, type OvertimeTroopsEvent } from './world/overtimeTroops';
+import { OVERTIME_STRIKES_WIRE, type OvertimeStrikesEvent } from './world/overtimeStrikes';
 import type { TeamEvent } from './team';
 import type { AirliftEvent } from './world/airlift';
 import type { AlliesEvent } from './world/allies';
@@ -120,6 +122,8 @@ export type WorldEvent =
   | AlliesEvent     // world/allies.ts: allies, ashot, aorder, arefund
   | CrowdEvent      // world/crowd.ts: note, jam
   | OvertimeAirEvent // world/overtime.ts: otair
+  | OvertimeTroopsEvent // world/overtimeTroops.ts: ottroop, otgun
+  | OvertimeStrikesEvent // world/overtimeStrikes.ts: otstrike
   | TeamEvent       // team.ts: life, card, team, revive, up, wave, over, restore, kit, ready, vote, sync, mark
   | MissionEvent    // mission.ts: mission, gather
   | TiamatEvent     // world/tiamat.ts: tlife, tfx, tloop, tcue, tsay, ttalk, tshot
@@ -163,6 +167,8 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...WARNINGS_WIRE,
   ...TEAM_WIRE,
   ...OVERTIME_AIR_WIRE,
+  ...OVERTIME_TROOPS_WIRE,
+  ...OVERTIME_STRIKES_WIRE,
   ...MISSION_WIRE,
   ...CROWD_WIRE,
   ...TIAMAT_WIRE,
