@@ -107,19 +107,18 @@ export function offersOvertime(contract: ContractId, mission: string | null, coo
 export { isOvertimeRound, overtimeRate } from '../../progression/overtime';
 
 /**
- * The round banner's lines. A boss round (18, 24, 30…) takes the boss band, as a Crucible boss wave does; its boss bar is the
- * HUD's ordinary one, raised by the boss itself when the boss stage builds it.
+ * The round banner's lines. The band is a fixed width with its words centred, sized for "WAVE 10", so the title stays that short
+ * and Overtime and the rate go on the line under it. A boss round (18, 24, 30…) takes the boss band, as a Crucible boss wave
+ * does; its boss bar is the HUD's ordinary one, raised by the boss itself when the boss stage builds it.
  */
 export function overtimeBanner(round: number, hostile: number): { title: string; sub: string; boss: boolean } {
-  return {
-    title: `ROUND ${round} · OVERTIME`,
-    sub: `${hostile} hostile · ${round >= DOUBLE_TIME_ROUND ? 'double time' : 'time and a half'}`,
-    boss: isBossRound(round),
-  };
+  return { title: `ROUND ${round}`, sub: `overtime · ${hostile} hostile · ${round >= DOUBLE_TIME_ROUND ? '×2' : '×1.5'}`, boss: isBossRound(round) };
 }
 
-/** The headline when the contractor dies in Overtime. The contract was already fulfilled, so it is still a win. */
-export const overtimeEndedHeadline = (round: number): string => `OVERTIME ENDED, ROUND ${round}`;
+/** The ending when the contractor dies in Overtime. The contract was already fulfilled, so it is still a win. */
+export const overtimeEndedBand = (round: number): { title: string; sub: string } => ({ title: 'OVERTIME ENDED', sub: `round ${round} · contract fulfilled` });
+/** The end screen's line under "Run over". */
+export const overtimeEndedLine = (round: number): string => `Contract fulfilled · Overtime ended, round ${round}`;
 
 /** What the choice needs of the wave loop. The break's length is written as the shop and the cheats write it. */
 export type OvertimeLoop = { readonly phase: WavePhase; nextWaveIn: number } & Partial<OvertimeWaves>;

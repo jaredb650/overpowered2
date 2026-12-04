@@ -52,7 +52,7 @@ import { MISSION_ID } from '../campaign/select';
 import { crucibleRules, refreshRules } from '../contracts/crucible';
 import { ACTIVE } from '../contracts/select';
 import { CommanderHud } from './commander';
-import { acceptOvertime, clockOut, isOvertimeRound, overtimeBanner, overtimeEndedHeadline, type OvertimeLoop } from './commander/overtime';
+import { acceptOvertime, clockOut, isOvertimeRound, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
 import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
@@ -507,7 +507,8 @@ export class Hud implements HudSystem {
     if (this.won || overtime) this.contractDone = true;
     if (overtime) {
       this.overtimeEnd = round;
-      this.bannerLanes.showBand('dead', overtimeEndedHeadline(round), 'contract fulfilled');
+      const band = overtimeEndedBand(round);
+      this.bannerLanes.showBand('dead', band.title, band.sub);
       this.ctx.events.emit('overtime:ended', { round, how: 'died' });
       return;
     }
@@ -788,7 +789,7 @@ export class Hud implements HudSystem {
     this.screens.holdInput(GAME_OVER_HOLD);
     if (this.contractDone) {
       const by = this.screens.el.querySelector('.go-by');
-      if (by) by.textContent = this.overtimeEnd > 0 ? `Contract fulfilled · Overtime ended, round ${this.overtimeEnd}` : 'Contract fulfilled';
+      if (by) by.textContent = this.overtimeEnd > 0 ? overtimeEndedLine(this.overtimeEnd) : 'Contract fulfilled';
       this.contractDone = false;
     }
   }

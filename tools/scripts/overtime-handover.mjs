@@ -31,30 +31,61 @@ export default async function overtime(page, h) {
     window.__hurt = P.takeDamage.bind(P);
     P.takeDamage = () => {};
     window.__log = [];
+    // The band is a fixed width with its words centred: true when the words are inside it.
+    window.__fits = () => {
+      const band = document.querySelector('.band');
+      const words = band?.querySelector('.band-in');
+      return !!band && !!words && words.scrollWidth <= band.clientWidth + 1;
+    };
+    // Every change of game state, with where it came from: the form must hold the run paused until it is answered.
+    window.__states = [];
+    ctx.events.on('game:state', e => window.__states.push([Math.round(performance.now()), e.from, e.to, String(new Error().stack).split('\n').slice(2, 8).join(' | ')]));
     const at = () => Math.round(performance.now());
+    // Each page of the box as it comes up: who, and its first words.
+    window.__pages = [];
+    const box = document.querySelector('.cmd-box');
+    if (box) new MutationObserver(() => {
+      const name = box.querySelector('.cmd-name')?.textContent ?? '';
+      const on = box.classList.contains('on');
+      const last = window.__pages[window.__pages.length - 1];
+      const key = `${on ? name : '(closed)'}|${box.className}`;
+      if (!last || last.key !== key) window.__pages.push({ key, t: at() });
+    }).observe(box, { attributes: true, attributeFilter: ['class'] });
     for (const ev of ['commander:fulfilled', 'commander:done', 'overtime:offered', 'overtime:choice', 'overtime:ended', 'wave:start', 'wave:clear', 'run:end']) {
       ctx.events.on(ev, p => window.__log.push({ ev, t: at(), p: JSON.parse(JSON.stringify(p ?? {})) }));
     }
   });
   // Round 10 is up (cmdwave=10). Bring him down now, clear the field, and kill him.
   await until(() => window.__ctx.waves.wave === 10, 20000);
-  await page.evaluate(() => window.__c.person.summon());
-  await until(() => !!window.__c.person.body, 15000);
+  await h.sleep(1500);
   await page.evaluate(() => {
     const ctx = window.__ctx;
-    // The rest of round 10 is still queued outside the wire: send nobody else, so the round clears once he is down.
+    // The rest of round 10 is still queued outside the wire: send nobody else, kill who is here, so the round clears once he is down.
     const w = ctx.waves;
     w.cursor = w.queue.length;
     w.seat = 0;
     ctx.enemies.queued = 0;
-    for (const e of [...ctx.enemies.alive]) if (e !== window.__c.person.body) e.health = 0;
-    const e = window.__c.person.body;
-    e.armor = 0;
-    if (e.plates) e.plates.length = 0;
-    e.health = 5;
-    ctx.enemies.applyDamage(e, { amount: 9999, type: 'bullet', point: e.center.clone(), dir: e.center.clone().setY(0).normalize(), force: 0, source: 'smg', region: 'chest' });
+    ctx.enemies.killAll('test');
+    window.__c.person.summon();
   });
-  out.dead = await until(() => window.__c.person.dead, 5000);
+  await until(() => !!window.__c.person.body, 15000);
+  // His suit takes a hit at a time through its armour stages: hit him until he is down.
+  const t0 = Date.now();
+  out.hits = 0;
+  while (Date.now() - t0 < 20000 && !(await page.evaluate(() => window.__c.person.dead))) {
+    await page.evaluate(() => {
+      const e = window.__c.person.body;
+      if (!e || !e.alive) return;
+      e.armor = 0;
+      if (e.plates) e.plates.length = 0;
+      e.health = Math.min(e.health, 5);
+      window.__ctx.enemies.applyDamage(e, { amount: 9999, type: 'bullet', point: e.center.clone(), dir: e.center.clone().setY(0).normalize(), force: 0, source: 'smg', region: 'chest' });
+    });
+    out.hits++;
+    await h.sleep(250);
+  }
+  out.dead = await page.evaluate(() => window.__c.person.dead);
+  if (!out.dead) throw new Error(`the Commander would not die: ${JSON.stringify(out)}`);
   out.cleared10 = await until(() => window.__log.some(l => l.ev === 'wave:clear' && l.p.wave === 10), 15000);
   const tDead = Date.now();
   // The handover: his last words, the Council's receipt, Theatre Command, the objection. Read, or pressed through.
@@ -93,8 +124,29 @@ export default async function overtime(page, h) {
   out.scoreAtForm = await page.evaluate(() => window.__ctx.progression.score);
   await shot('form');
 
+  if (!formUp) throw new Error(`no form within 90 s of his death: ${JSON.stringify(out)}`);
+  // It waits for an answer: still up, the run still paused, five seconds on.
+  await h.sleep(5000);
+  out.stillUpAfter5s = await page.evaluate(() => ({
+    state: window.__op2.game.state,
+    form: document.querySelector('.scr-overtime')?.style.display !== 'none',
+    stateChanges: window.__states.length,
+  }));
+  out.states = await page.evaluate(() => window.__states.slice(-4).map(x => x.slice(0, 3)));
+  // Seconds from his death to each step of the handover.
+  out.timeline = await page.evaluate(() => {
+    const t0 = window.__log.find(l => l.ev === 'commander:fulfilled')?.t ?? 0;
+    return window.__log.filter(l => l.ev !== 'run:end').map(l => `${l.ev} ${((l.t - t0) / 1000).toFixed(1)}`)
+      .concat(window.__pages.filter(p => p.t >= t0 - 100).map(p => `page ${p.key.split('|')[0]} ${p.key.split('|')[1].replace('cmd-box', '').trim()} ${((p.t - t0) / 1000).toFixed(1)}`));
+  });
+  if (!out.stillUpAfter5s.form || out.stillUpAfter5s.state !== 'paused') throw new Error(`the form went before it was answered: ${JSON.stringify(out)}`);
   const buttons = await page.$$('.scr-overtime .mi');
   out.buttons = await Promise.all(buttons.map(b => b.textContent()));
+  if (answer === 'none') {
+    await h.sleep(3000);
+    out.later = await page.evaluate(() => ({ state: window.__op2.game.state, states: window.__states.slice(-4), form: document.querySelector('.scr-overtime')?.style.display }));
+    return out;
+  }
   await h.sleep(700);
   if (answer === 'clockout') {
     await buttons[1].click();
@@ -129,11 +181,12 @@ export default async function overtime(page, h) {
   // Through the break to round 11 (the break runs out on its own; shortened here to keep the run short).
   await page.evaluate(() => { window.__ctx.waves.nextWaveIn = 2; });
   await until(() => window.__ctx.waves.wave === 11, 10000);
-  await h.sleep(350);
+  await h.sleep(900);
   out.round11 = await page.evaluate(() => ({
     wave: window.__ctx.waves.wave,
     band: document.querySelector('.band .band-t, .band-title, .band b')?.textContent ?? document.querySelector('.band')?.textContent ?? '',
     chip: document.querySelector('.cmd-chip.overtime.on')?.textContent ?? '',
+    fits: window.__fits(),
   }));
   await shot('round11');
 
@@ -148,7 +201,8 @@ export default async function overtime(page, h) {
   out.scoreBeforeDeath = await page.evaluate(() => window.__ctx.progression.score);
   await page.evaluate(() => window.__hurt({ amount: 1e6, type: 'true', source: 'rifle' }));
   await h.sleep(500);
-  out.deathBand = await page.evaluate(() => document.querySelector('.band')?.textContent ?? '');
+  out.deathBand = await page.evaluate(() => ({ text: document.querySelector('.band')?.textContent ?? '', fits: window.__fits() }));
+  await shot('deathband');
   await until(() => window.__op2.game.state === 'gameover', 10000);
   await h.sleep(900);
   out.died = await page.evaluate(() => ({

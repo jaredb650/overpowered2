@@ -11,7 +11,7 @@ import { chipOffers, implantOffers, modOffers, supplyOffers, weaponOffers, type 
 import { STARTING_WEAPONS } from '../../weapons/data';
 import {
   acceptedPages, acceptOvertime, clockedOutPages, clockOut, diedPages, handoverPages, isOvertimeRound, offersOvertime, OVERTIME_TEXT,
-  overtimeBanner, overtimeEndedHeadline, overtimeRate, THEATRE, type OvertimeLoop,
+  overtimeBanner, overtimeEndedBand, overtimeEndedLine, overtimeRate, THEATRE, type OvertimeLoop,
 } from './overtime';
 
 const party = (phase: WavePhase = 'intermission', nextWaveIn = 41, withLoop = true) => {
@@ -145,14 +145,15 @@ describe('score and pay in Overtime', () => {
 });
 
 describe('the banner and the end', () => {
-  it('reads ROUND n · OVERTIME, and its rate', () => {
-    expect(overtimeBanner(11, 30)).toEqual({ title: 'ROUND 11 · OVERTIME', sub: '30 hostile · time and a half', boss: false });
-    expect(overtimeBanner(21, 70).sub).toBe('70 hostile · double time');
+  it('reads ROUND n over overtime, the men and the rate, short enough for the band', () => {
+    expect(overtimeBanner(11, 30)).toEqual({ title: 'ROUND 11', sub: 'overtime · 30 hostile · ×1.5', boss: false });
+    expect(overtimeBanner(21, 70).sub).toBe('overtime · 70 hostile · ×2');
     expect([18, 24, 30].map(r => overtimeBanner(r, 40).boss)).toEqual([true, true, true]);
     expect([17, 19, 23].map(r => overtimeBanner(r, 40).boss)).toEqual([false, false, false]);
   });
 
-  it('ends a death in round 12 as OVERTIME ENDED, ROUND 12', () => {
-    expect(overtimeEndedHeadline(12)).toBe('OVERTIME ENDED, ROUND 12');
+  it('ends a death in round 12 as OVERTIME ENDED, round 12, contract fulfilled', () => {
+    expect(overtimeEndedBand(12)).toEqual({ title: 'OVERTIME ENDED', sub: 'round 12 · contract fulfilled' });
+    expect(overtimeEndedLine(12)).toBe('Contract fulfilled · Overtime ended, round 12');
   });
 });
