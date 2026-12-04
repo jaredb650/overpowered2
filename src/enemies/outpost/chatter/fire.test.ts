@@ -307,9 +307,9 @@ describe('grief by how he died', () => {
 });
 
 describe('grenades sent back', () => {
-  it('the thrower says it is his ("He kicked my grenade!"); the same kick raised twice is said once', () => {
+  it('the thrower says it is his ("He kicked my grenade!"); the same kick raised twice is said once; the old punt is not heard', () => {
     const roll = vi.spyOn(Math, 'random').mockReturnValue(0.1);
-    const { heard, rescuer, comms, run } = squadOf();
+    const { heard, rescuer, comms, run, events } = squadOf();
     const pos = rescuer.e.position.clone().add(new THREE.Vector3(3, 0, 0));
     expect(comms.talk.returns.returned({ how: 'kick', thrower: rescuer.e.uid, kind: 'frag', pos })).toBe(true);
     expect(comms.talk.returns.returned({ how: 'kick', thrower: rescuer.e.uid, kind: 'frag', pos })).toBe(false);
@@ -321,6 +321,25 @@ describe('grenades sent back', () => {
     expect(rowOf(back[0]!).criteria.kick).toBe(true);
     expect(rowOf(back[0]!).criteria.mine).toBe(true);
     expect(comms.talk.notice.known.has('grenadeKick')).toBe(true);
+    // The kick's old event carries no thrower: it is not listened to.
+    const before = comms.talk.returns.stats.heard;
+    (events as unknown as { emit(n: string, p: unknown): void }).emit('player:punt', { position: pos });
+    expect(comms.talk.returns.stats.heard).toBe(before);
+  });
+
+  it('"With a sword." only when the player who cut it holds a sword', () => {
+    for (const held of ['sword', 'shovel']) {
+      const roll = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+      const { heard, rescuer, comms, run, w } = squadOf();
+      (w.ctx as unknown as { weapons: unknown }).weapons = { current: held, fitted: new Set() };
+      (w.ctx.player as unknown as { position: THREE.Vector3 }).position = rescuer.e.position.clone();
+      comms.talk.returns.returned({ how: 'slice', thrower: rescuer.e.uid, kind: 'frag', pos: rescuer.e.position.clone() });
+      run(6);
+      roll.mockRestore();
+      const reply = heard.find(l => l.kind === 'grenadeBackReply');
+      if (reply && held === 'shovel') expect(reply.text).not.toContain('sword');
+      if (held === 'sword') expect(heard.some(l => l.kind === 'grenadeBack')).toBe(true);
+    }
   });
 
   it('sliced and shot are said by the nearest man when the thrower is gone, through the event the grenade code raises', () => {

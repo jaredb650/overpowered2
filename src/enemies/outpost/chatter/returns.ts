@@ -3,9 +3,10 @@
  * out of the air!"). Host only; every line an ordinary row.
  *
  * The event is `grenade:returned` { how: 'throw' | 'kick' | 'slice' | 'shot', thrower: the enemy uid that threw it or null, kind:
- * 'frag' | 'flash' | ..., pos }, raised on the host by the grenade code (the `flash-eyes` job). Until it exists the kick's own
- * `player:punt` stands in for a kick (the same kick raising both is said once). The man who threw it says it ("my grenade") when
- * he is near enough; else the nearest man to it. A squadmate sometimes answers.
+ * 'frag' | 'flash', pos }, raised in solo and on the co-op host by the grenade code (weapons/Projectiles.ts, the `flash-eyes` job;
+ * a guest's return reaches the host first). `slice` is any melee swing, and the Distraint Frame's punt is a `kick`. The kick's old
+ * `player:punt` is not listened to: it carries no thrower. The man who threw it says it ("my grenade") when he is near enough;
+ * else the nearest man to it. A squadmate sometimes answers; "With a sword." only when the player nearest it holds one.
  */
 import type * as THREE from 'three';
 import type { AiWorld } from '../../aiWorld';
@@ -48,16 +49,32 @@ export class Returns {
     // Loosely typed: the event is declared by the grenade code's own job; a missing or malformed one is ignored.
     const ev = w.ctx.events as unknown as Loose;
     ev.on('grenade:returned', p => this.returned(p as GrenadeReturned));
-    ev.on('player:punt', p => {
-      const at = (p as { position?: THREE.Vector3 }).position;
-      if (at) this.returned({ how: 'kick', thrower: null, kind: 'frag', pos: at });
-    });
   }
 
   reset(): void {
     this.saidAt = this.lastAt = -99;
     this.lastHow = '';
     this.stats.heard = this.stats.said = 0;
+  }
+
+  /** Holding the sword: the player nearest the grenade (the host, or a guest by their watcher's word). */
+  private swordNear(p: { x: number; y: number; z: number }): boolean {
+    const ctx = this.w.ctx as unknown as {
+      weapons?: { current?: string };
+      player?: { position?: THREE.Vector3 };
+      coop?: { remotes?: { values(): Iterable<{ watcher: { held: boolean; holding: string }; char: { root: { position: THREE.Vector3 } } }> } } | null;
+    };
+    let best = ctx.player?.position ? Math.hypot(ctx.player.position.x - p.x, ctx.player.position.z - p.z) : Infinity;
+    let sword = ctx.weapons?.current === 'sword';
+    for (const r of ctx.coop?.remotes?.values() ?? []) {
+      const at = r.char.root.position;
+      const d = Math.hypot(at.x - p.x, at.z - p.z);
+      if (d < best) {
+        best = d;
+        sword = r.watcher.held && r.watcher.holding === 'sword';
+      }
+    }
+    return sword;
   }
 
   returned(r: GrenadeReturned): boolean {
@@ -107,6 +124,7 @@ export class Returns {
     flags[r.how] = true;
     if (mine) flags.mine = true;
     if (r.kind === 'flash' || r.kind === 'flashbang') flags.flash = true;
+    if (r.how === 'slice' && this.swordNear(r.pos)) flags.sword = true;
     const said = { ...flags };
     c.step('a', 'grenadeBack', { essential: true, flags: () => said, patience: 1 });
     if (b) c.step('b', 'grenadeBackReply', { personal: true, flags: () => said, patience: 3 });

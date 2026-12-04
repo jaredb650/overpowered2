@@ -292,7 +292,7 @@ ROWS = [
     ('grenadeBackReply', 'stick', 'A', ST, {}, 'Cease grenade use. He returns them.', 'urgent', 'clipped'),
     ('grenadeBackReply', 'rook', 'A', R, {}, 'Can he do that? Is that allowed?', 'afraid', 'young, confused'),
     ('grenadeBackReply', 'wise', 'A', W, {}, 'Keep your grenades. He likes them.', 'cocky', 'dry, sarcastic'),
-    ('grenadeBackReply', 'slice', 'A', None, {'slice': True}, 'He cut a grenade. With a sword.', 'afraid', 'stunned, flat'),
+    ('grenadeBackReply', 'slice', 'A', None, {'slice': True, 'sword': True}, 'He cut a grenade. With a sword.', 'afraid', 'stunned, flat'),
     ('grenadeBackReply', 'shot', 'A', None, {'shot': True}, 'Nobody shoots that well. Nobody.', 'afraid', 'stunned'),
 
     # ================= Grenade etiquette (conversations.ts): sorry, and angry at a throw too close
