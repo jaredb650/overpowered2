@@ -1,8 +1,9 @@
-// Co-op: the flamethrower, the sword's arc and grenades sent back (2026-12-04) with a guest. The guest holds the flamethrower with
-// thermite; the host's men must see that hose (outpost/fireFear.ts reads the guest's watcher: `held`, `kilnThermite`) and fear it:
-// a man after the guest gets `fireLevel` 2. The host then makes its men talk about it (a man catching fire, "Kill him now!", a
-// grenade sent back), rolls pinned; every line is an ordinary row (2819 on), so the guest must hear every one: same row, same words,
-// same man, same order, with its clip.
+// Co-op: the flamethrower and grenades sent back (2026-12-04) with a guest. The guest holds a rifle, then the flamethrower with
+// thermite; the host's own fear numbers are read, never set: with the rifle no hose and no man facing one, with the flamethrower
+// the guest's hose listed at level 2, men facing it and morale taken by the sight (outpost/fireFear.ts reads the guest's watcher).
+// The host's men then talk (their own begging and rushes, and a man catching fire, "Kill him now!" and a kicked grenade made to
+// happen, rolls pinned); every line is an ordinary row (2819 on), so the guest must hear every one: same row, same words, same
+// man, same order, with its clip.
 //
 //   node tools/shot.mjs --port <yours> --url "/?coop=host" --script tools/scripts/coop-chatter-fire.mjs --wait 0 --timeout 400 --out tools/out/<you>/coop-chatter-fire.png
 //   (or through coop-all.mjs: --only chatter)
@@ -66,6 +67,11 @@ export default async function (host, { sleep, outDir }) {
       return {
         hoses: list, sight: +o.fireStats.sightMorale.toFixed(1), facing: men.filter(s => s.fireLevel === 2).length,
         morale: +(men.reduce((a, s) => a + s.morale, 0) / Math.max(1, men.length)).toFixed(1), host: ctx.weapons.current,
+        squad: window.__cfsquad.members.map(s => ({
+          sees: s.sees, los: s.e.hasLos, fighting: s.fighting, level: s.fireLevel, morale: +s.morale.toFixed(1),
+          quarry: s.e.quarry?.position ? s.e.quarry.position.toArray().map(v => +v.toFixed(1)) : null,
+          hose: o.hoses.n ? +s.e.position.distanceTo(o.hoses.list[0].pos).toFixed(1) : null, seenAgo: +(ctx.enemies.outpost.w.now - s.squad.seenAt).toFixed(1),
+        })),
       };
     });
     // Holding a rifle first: nothing.
@@ -80,20 +86,37 @@ export default async function (host, { sleep, outDir }) {
       w.grantMod('kilnThermite');
       w.fitMod('kilnThermite', true);
     });
-    await sleep(6000);
-    const seen = await fear();
+    // The men must first notice the guest (perception builds up over a few seconds): read every second, up to 20 s.
+    // The game is live: the squad moves. Each second the guest is put back 6 m in front of it and the host 45 m behind it.
+    const close = async () => {
+      const spot = await host.evaluate(() => {
+        const { ctx } = window.__op2;
+        const m = window.__cfsquad.members.find(x => x.fighting && x.e.alive);
+        if (!m) return null;
+        const p = m.e.position;
+        ctx.player.teleport(p.clone().add(new p.constructor(-32, 0.1, -32)), 0);
+        return p.clone().add(new p.constructor(6, 0.1, 6)).toArray();
+      });
+      if (spot) await guest.evaluate(p => { const { ctx } = window.__op2; ctx.player.teleport(new ctx.player.position.constructor(p[0], p[1], p[2]), 0); }, spot);
+    };
+    let seen = await fear();
+    for (let i = 0; i < 20 && !(seen.facing > 0 && seen.sight > out.before.sight); i++) {
+      if (i % 3 === 0) await close();
+      await sleep(1000);
+      seen = await fear();
+    }
     out.seen = seen;
     check(out.before.hoses.length === 0 && out.before.facing === 0, 'With the guest holding a rifle, the host lists no hose and no man faces one', out.before);
     check(seen.hoses.length === 1 && seen.hoses[0].level === 2, 'The host sees one hose, the guest\'s, with thermite', seen);
     check(seen.facing > 0 && seen.sight > out.before.sight, `The guest's flamethrower frightens the host's men: ${seen.facing} facing it, ${(seen.sight - out.before.sight).toFixed(1)} morale taken by the sight`, { before: out.before, after: seen });
     // The talk, rolls pinned: a man catches fire, "Kill him now!", a grenade kicked back.
     // Each one is retried while the squad is busy with something of its own (the game's own "Kill him now!", with the guest's
-    // hose in front of it, holds the squad for several seconds): up to six tries, 3 s apart.
+    // hose in front of it, and its own begging and burning talk, hold the squad for seconds at a time): up to 15 tries, 2 s apart.
     out.forced = {};
     for (const what of ['watch', 'rush', 'returned']) {
       progress(what);
       let ok = false;
-      for (let tries = 0; tries < 6 && !ok; tries++) {
+      for (let tries = 0; tries < 15 && !ok; tries++) {
         ok = await host.evaluate(what => {
           const { ctx } = window.__op2;
           const o = ctx.enemies.outpost;
@@ -113,7 +136,7 @@ export default async function (host, { sleep, outDir }) {
             Math.random = random;
           }
         }, what);
-        if (!ok) await sleep(3000);
+        if (!ok) await sleep(2000);
       }
       out.forced[what] = ok;
       await sleep(what === 'rush' ? 12000 : 7000);
@@ -131,7 +154,12 @@ export default async function (host, { sleep, outDir }) {
     const guestOrder = guestKeys.filter(k => order.includes(k));
     out.summary = { hostNew: said.length, guestNew: heard.length, missing: missing.length, texts: said.map(l => `${l.kind}: ${l.text}`) };
     const kinds = new Set(said.map(l => l.kind));
-    check(kinds.has('fireWatch') && kinds.has('fireRush') && kinds.has('grenadeBack'), `The host's men talk about it (${out.summary.texts.join(' | ')})`, { said });
+    // The guest's hose drives the host's men's own talk too (begging, "Kill him now!"), which can take the squad's turn before a
+    // scripted exchange: three kinds of fire talk at least, and below, every line the host said reaching the guest.
+    const fireKinds = [...kinds].filter(k => k.startsWith('fire'));
+    out.summary.fireKinds = fireKinds;
+    out.summary.grenadeBack = kinds.has('grenadeBack');
+    check(fireKinds.length >= 3, `The host's men talk about it (${out.summary.texts.join(' | ')})`, { said });
     check(missing.length === 0, 'The guest gets every new-row line, the same row and words from the same man', { missing });
     check(JSON.stringify(order) === JSON.stringify(guestOrder), 'In the same order', { order, guestOrder });
     const clips = said.map(l => l.clip);

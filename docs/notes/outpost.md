@@ -162,11 +162,15 @@ Each morale tick the players holding the Kiln are listed (`Hoses`: the host from
 `held` word, thermite from `kilnThermite`), and a fighting man after one of them within `sightRange` 30 m has `fireLevel` 1 (2 with
 thermite) while he sees him (`sees`) or his squad did in the last 3 s.
 - **Sight.** Seeing the hose costs `seen` 2.4 morale a second, `close` 5 inside its reach (13 m), times 1.6 with thermite, times the
-  rank's `fear`. The sight alone stops at `floor` 24 (panicked, not broken; thermite 14): breaking takes what always broke men,
+  rank's `fear`. The sight alone stops at `fireFloor`: 24 (thermite 14), and never lower than one point above the morale at
+  which this Dread breaks a man (`brokenBar`: 12 + 0.3 x Dread, so 43 at full Dread), so it never breaks him: breaking takes what always broke men,
   watching them burn and die. Watching a man burn with thermite on him (`burnRate` above 1) is 1.6 times `burnFear`.
-- **Distance.** A frightened man (not determined) will not go inside `KEEP` 14 m of the hose: `Outpost.order` stops any order at
-  that line (`keepOut`, the point pushed out along the line from the hose, snapped to the navmesh; the cover spot dropped), and a
-  man already inside it with no order backs out to the line (every 2.5 s at most).
+- **Distance.** A frightened man (not determined) will not go inside `KEEP` 14 m of the hose: `Outpost.order` stops an order his
+  squad gives while it plans its own drills (`squadPlanning`, set around `OutpostSquad.think`) at that line (`keepOut`, the point
+  pushed out along the line from the hose, snapped to the navmesh; the cover spot dropped). Never an objective: an alarm run and
+  anything else stealth drives, a Commander's post, a mission's order, a directed squad, or anything in stealth mode is carried out
+  (a frightened guard still reaches the panel; `Soldier.squadOrder` marks which orders fear may change). A man inside the line
+  with no order, or on one his own squad or fear gave him, backs out to the line (every 1.5 s at most).
 - **Breaking.** His squad falls back sooner: `fallBack` 12 is added to both of `shouldFallBack`'s morale bars. Facing the hose is a
   sixth sign for the surrender judge (`Prisoners.signs`) and adds 0.12 to his willingness (0.22 with thermite).
 - **Resolve.** Leaders and the Veteran personality are determined (`isDetermined`): they take `grit` 0.3 of the sight fear and are

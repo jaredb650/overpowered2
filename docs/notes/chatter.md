@@ -925,9 +925,12 @@ every round. Now:
   men), `tally` (20 or more dead this match), `again` (wave 3 on: "They keep sending us."), `late` (wave 7 on), `clean` (nobody
   lost). Of those, the one used least this match that still has an opener nobody has said, for this speaker and this map
   (`freshOpener`); ties in list order. Every angle has rows on both maps (the Office's in shift words).
-- *Fresh*: the opener, the question and the answer are said with `SayWith.fresh` (a step's `fresh`): `ChatterMemory.pick` leaves
-  out rows said this match while one that is not can be said, over specificity; when every one has been said, the usual pick (the
-  one said longest ago). So a mode that goes past round ten never runs dry.
+- *Fresh*: every part (the opener, the question, the answer and the one more thing) is said with `SayWith.fresh` (a step's
+  `fresh`): `ChatterMemory.pick` leaves out rows said this match while one that is not can be said, over specificity. The
+  question, the answer and the one more thing are said only when such a line exists for that man (`Arrivals.freshFor`; the one
+  more thing needs one about its own fact), else that part is left out: no part repeats in a match. The opener's angle is chosen
+  so it has one; when every opener has been said (far past round ten), the usual pick (the one said longest ago), so the briefing
+  never runs dry.
 - `Arrivals.angles` lists the angle of each briefing (the probe reads it).
 
 **The briefing in the browser** (`tools/scripts/chatter-briefs.mjs`: ten rounds of Endless Humans, the men kept from seeing the
@@ -958,10 +961,20 @@ numbers, the floor, determined men, the hose's line, the player table). Changed:
 has its third turn, and the thrower owning up), `notice.test.ts` (the kill count runs 8 s a kill, room for the shovel's turn),
 `review.test.ts` (34 Wiseguy rows said straight, was 12).
 
-Co-op proof `tools/scripts/coop-chatter-fire.mjs` (`coop-all.mjs --only chatter-fire`): a guest holds the flamethrower with thermite;
-the host's player table shows one hose, the guest's, at level 2; a man catching fire, "Kill him now!" in four turns and a kicked
-grenade said by its thrower all reach the guest, same row, words, man and order, each with its clip. (The game itself ordered a
-rush at the guest's hose during the proof, so each scripted exchange waits for the squad to be free.)
+Integration test `outpost/fireFear.integration.test.ts`: the Outpost's real morale tick, `order`, the squad's fall-back bar and the
+surrender judge on a stand-in Outpost with a player holding the Kiln (no `fireLevel` set by hand): morale drops (more with thermite,
+less for the leader, none for a rifle); never broken by the sight at Dread 0, 60 or 100; the squad's order stopped at 14 m, the
+leader's not, a man inside backed out; an alarm run and stealth-mode orders carried out to the panel for a minute of fear; the
+fall-back bar and the surrender signs and willingness moved; "Kill him now!" once, then not again inside 22 s. With the fear tick
+disconnected five of its six tests fail. `chatter/fire.test.ts` also plays ten rounds with the same losses and flamethrower kills
+every wave on both maps: no briefing line twice (four repeated before `freshFor`).
+
+Co-op proof `tools/scripts/coop-chatter-fire.mjs` (`coop-all.mjs --only chatter-fire`): the guest holds a rifle (the host lists no
+hose, no man faces one), then the flamethrower with thermite: the host lists the guest's hose at level 2, its men face it and the
+sight takes their morale (read from the host, never set); the men's own begging and rushes follow, with a man catching fire,
+"Kill him now!" and a kicked grenade made to happen; every line reaches the guest, same row, words, man and order, with its clip.
+The game is live, so the guest is put back in front of the squad each few seconds and each scripted exchange waits for the squad
+to be free.
 
 **Voices** (`docs/notes/voices.md`): the 379 rows in the four voices, 1,212 clips (shared rows in all four, personality rows in
 their own), the same generator and pipeline as talk 2 (`tools/voice/chatter-breeze.py --rows-from`, `--post-check`), one Breeze
