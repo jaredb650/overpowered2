@@ -77,29 +77,37 @@ export default async function (host, { sleep, outDir }) {
     out.seen = seen;
     check(seen.hoses.length === 1 && seen.hoses[0].level === 2, 'The host sees one hose, the guest\'s, with thermite', seen);
     // The talk, rolls pinned: a man catches fire, "Kill him now!", a grenade kicked back.
+    // Each one is retried while the squad is busy with something of its own (the game's own "Kill him now!", with the guest's
+    // hose in front of it, holds the squad for several seconds): up to six tries, 3 s apart.
+    out.forced = {};
     for (const what of ['watch', 'rush', 'returned']) {
       progress(what);
-      await host.evaluate(what => {
-        const { ctx } = window.__op2;
-        const o = ctx.enemies.outpost;
-        const squad = window.__cfsquad;
-        const men = squad.members.filter(m => m.fighting && m.e.alive);
-        const random = Math.random;
-        Math.random = () => 0.1;
-        try {
-          if (what === 'watch') o.comms.talk.fire.watch(men[men.length - 1], true);
-          if (what === 'rush') {
-            for (const m of men) m.fireLevel = 2;
-            o.comms.talk.fire.rush(squad, 2);
-          }
-          if (what === 'returned') {
+      let ok = false;
+      for (let tries = 0; tries < 6 && !ok; tries++) {
+        ok = await host.evaluate(what => {
+          const { ctx } = window.__op2;
+          const o = ctx.enemies.outpost;
+          const squad = window.__cfsquad;
+          const men = squad.members.filter(m => m.fighting && m.e.alive);
+          if (men.length === 0 || o.comms.talk.busy(squad)) return false;
+          const random = Math.random;
+          Math.random = () => 0.1;
+          try {
+            if (what === 'watch') return o.comms.talk.fire.watch(men[men.length - 1], true);
+            if (what === 'rush') {
+              for (const m of men) m.fireLevel = 2;
+              return o.comms.talk.fire.rush(squad, 2);
+            }
             const s = men[0];
             ctx.events.emit('grenade:returned', { how: 'kick', thrower: s.e.uid, kind: 'frag', pos: s.e.position.clone() });
+            return o.comms.talk.returns.stats.said > 0;
+          } finally {
+            Math.random = random;
           }
-        } finally {
-          Math.random = random;
-        }
-      }, what);
+        }, what);
+        if (!ok) await sleep(3000);
+      }
+      out.forced[what] = ok;
       await sleep(what === 'rush' ? 12000 : 7000);
     }
     await sleep(2000);
