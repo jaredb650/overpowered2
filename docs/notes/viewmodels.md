@@ -664,10 +664,12 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   lug under it, a steel butt plate with a bright worn rim and a heel tang. Receiver: a turned front ring, open top between a
   scalloped left wall and a lower right wall, the bolt riding through it, a rear bridge with a slotted clip guide (ears top at
   y 0.0596, under the sight line), floor plate, trigger guard with its bow cut out. Lathe barrel stepped from Ø 28 to Ø 17 mm.
-  Rear sight at z −0.235: a folded leaf with a slot cut through it and plain range lines (no numerals), a slider, and a notch
-  block of two convex ears whose flat tops sit exactly on the sight line around a 3.2 mm U-notch (a concave notch outline's cap
-  fills the notch, as the Mattock found). Front post 2.4 mm at the tip under a round hood at z −0.755. Bright bolt, turned-down
-  handle, Ø 22 mm knob; the cocking piece is dark steel so it does not flare under the eye when aimed.
+  Raised irons, as rifles of that era carried them, so aimed the action sits low and small: a standing leaf at z −0.237
+  with a slot cut through it and plain range lines (no numerals), a slider at its foot, and across its head a 40 mm notch bar
+  of two convex ears whose flat tops sit on the sight line (`SIGHT_H` 46 mm over the bore) round a 4.4 mm U-notch (a concave
+  notch outline's cap fills the notch, as the Mattock found). Front post 3 mm at the tip (`POST_H` 47 mm) on a tall ramp under
+  a round hood at z −0.755; the cut-down's brazed block and bead stand to the same line. Bright bolt, handle turned well down,
+  Ø 22 mm knob at `BORE` − 29 mm; the cocking piece is dark steel so it does not flare under the eye when aimed.
 - **Finishes.** Walnut `0x85522f` (rough 0.6, `Kind.wood` grain along the stock), darker walnut in the grooves, blued steel,
   bright brushed steel, dark steel for screws and swivels; brass only on cartridges and the scope drum; pale raw wood and bare
   steel on the cut-down's sawn ends; cloth tape on its stub grip. No glow: the scope reticle uses a black `stadia` material.
@@ -676,23 +678,27 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   `barrelTip`, moves the bayonet −0.16), `sawn` (`furrowSawn`, hides the standard fore-end, butt and barrels), `scope` with
   `scopeFront` (`furrowScope`, 24 mm left of the bore and 52 above, so the strip still loads; built on `acog()`'s pattern).
   Lengths from the visible bounds: 1,110 mm plain, 1,270 long, 471 cut-down, 1,505 with the bayonet, blade 400.
-- **Aim.** `sight` the post tip `[0, BORE + 0.022, −0.755]`, `rear` the notch `[0, BORE + 0.021, −0.235]`, `relief` 0.96 (eye
-  0.44 m behind the notch, as on rifles of the time: a small notch and a hooded post). Long `relief` 1.12, cut-down 0.55, the
-  scope its own `sight` and `relief`. Measured aimed: post 0.44 px, cut-down bead 0.44 px, scope post 0.81 px from the centre.
-- **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.275
-  (`HANDS.support`; the first build's own support pose stood the thumb straight up). Palm gaps along the palm normal: 2.6 mm
-  left, 0.8 right; cut-down (`gripLSawn`, `gripRSawn`) 2.4 and 0.2. `boltHold` on the knob (rides `bolt`, the Awl's frame);
-  `stripHold` pinches the strip's top from above and to the left so the rounds show under the hand, `stripPush` rides `rounds`;
-  `roundHold` is the Mattock's shell frame.
+- **Aim.** `sight` the post tip `[0, BORE + POST_H, −0.755]`, `rear` the notch `[0, BORE + SIGHT_H, −0.235]`; every barrel's
+  `relief` is `EYE_Z` (0.34, the eye behind the wrist) minus its post's z: 1.095 plain, 1.255 long, 0.685 cut-down. The scope
+  has its own `sight` and `relief`. The first irons (notch 21 mm over the bore, eye at 0.205) put the bolt's rear end, the knob
+  and the hands round a tiny notch: raising the line 25 mm and moving the eye back 13.5 cm is what made the picture read.
+- **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.32
+  (`HANDS.support`; the first build's own support pose stood the thumb straight up; forward of the rear sight so its fingers
+  stay under the notch when aimed). Cut-down: `gripLSawn` at z −0.26, `gripRSawn` on the taped stub. `boltHold` on the knob
+  (rides `bolt`, the Awl's frame). `stripHold` and `roundHold` hold the strip and a round from their left side, palm toward them
+  and fingers up and forward (`model.grasp`), so the forearm comes in from below and the brass faces the eye; `stripPush` rides
+  `rounds` down.
 - **Clip.** Position and pitch only: `gunR.y` and `gunR.z` stay 0 in every clip (tested). Bolt cycle on `boltPose` (lift
   0.085–0.20, pull to 0.34, push 0.47–0.62, lock 0.66–0.76 s). Strip reload: bolt open by 0.14 and the hand back by 0.18; left
   hand to the pouch 0.20–0.245 and on the strip by 0.27, carried in to seat at 0.39; rounds down 50 mm 0.44–0.60; bolt shut at
-  0.79, the empty strip knocked up and right and hidden by 0.90; the rifle comes 6 cm toward the middle and only 1.8 cm down so
-  the action stays on screen. Single rounds read `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in
-  the fingers. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab forward 22 cm peaking at `BAYONET.stab`'s
-  0.06 s; lunge forward 30 cm in 0.08 s, held, wrenched back 12 cm from the thrust (never behind rest) and home; downward stab
-  pitched 0.5 rad and driven 20 cm. Thrust forward, the stock's end comes into view under the right hand: that is the rifle
-  moving as it should.
+  0.79, the empty strip knocked up and right and hidden by 0.90. Both reloads carry the rifle 10 cm toward the middle, 4.5 cm
+  down, 5 cm nearer and 0.22 rad muzzle-down (`LOAD_*`), so the eye looks down into the open action. Single rounds read
+  `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in the fingers and is carried nose-up so its
+  length shows. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab peaking at `BAYONET.stab`'s 0.06 s and
+  lunge in 0.08 s, held, wrenched back (never behind rest) and home. The plan's 22 and 30 cm of travel brought the stock's end
+  into the middle of the view, so the travel is `STAB_REACH` 12 cm and `LUNGE_REACH` 16 cm (wrench 7) and the rest is
+  `THRUST_LIFT` 0.14 rad of muzzle lift on a line 3.5–4 cm right and 2–2.5 cm lower: the blade stands up into the view and the
+  stock stays at the lower right. Downward stab pitched 0.5 rad and driven 20 cm.
 - **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
   hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
   copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.

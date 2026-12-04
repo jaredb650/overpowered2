@@ -10,6 +10,8 @@ import {
   BAYONET_BLADE_END,
   BAYONET_BLADE_START,
   BORE,
+  LUNGE_REACH,
+  STAB_REACH,
   boltPose,
   furrowDef,
 } from './furrow';
@@ -234,7 +236,7 @@ describe('Furrow viewmodel', () => {
       a.swingP = peakP;
       a.swingSeconds = BAYONET.stab.seconds;
     });
-    expect(stabPeak.gunP.z).toBeCloseTo(-0.22, 3);
+    expect(stabPeak.gunP.z).toBeCloseTo(-STAB_REACH, 3);
 
     // Without `furrowBayonet`, bayonet moves are ignored.
     const noBayo = stepAnim(a => {
@@ -247,8 +249,8 @@ describe('Furrow viewmodel', () => {
     expect(noBayo.gunP.z).toBe(0);
     expect(noBayo.gunR.x).toBe(0);
 
-    // The lunge's wrench pulls the blade back 12 cm from the thrust (to 18 cm forward), never behind rest, so the stock
-    // never comes back through the camera.
+    // The lunge's wrench pulls the blade back from the thrust, never behind rest, so the stock never comes back through the
+    // camera.
     let fwdMin = 0;
     let backMax = 0;
     for (let i = 0; i <= 100; i++) {
@@ -261,7 +263,7 @@ describe('Furrow viewmodel', () => {
       fwdMin = Math.min(fwdMin, a.gunP.z);
       backMax = Math.max(backMax, a.gunP.z);
     }
-    expect(fwdMin).toBeCloseTo(-0.30, 2);
+    expect(fwdMin).toBeCloseTo(-LUNGE_REACH, 2);
     expect(backMax).toBeLessThanOrEqual(0.0001);
   });
 

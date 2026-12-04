@@ -9,6 +9,9 @@ import { join } from 'node:path';
 import { layout, sheetHtml } from '../lib/sheet-layout.mjs';
 
 const BORE = 0.042;
+// The raised irons (models/furrow.ts SIGHT_H, POST_H).
+const SIGHT_H = 0.046;
+const POST_H = 0.047;
 
 export default async function furrowVm(page, helpers) {
   await page.waitForFunction(() => !!window.__vm, { timeout: 60000 });
@@ -152,8 +155,8 @@ export default async function furrowVm(page, helpers) {
 
   await page.evaluate(() => { window.__vm.rig.setAim(1); });
   await step(0.8);
-  aimMeasurements.S2_frontPost = await projectPoint([0, BORE + 0.022, -0.755]);
-  aimMeasurements.S2_rearNotch = await projectPoint([0, BORE + 0.021, -0.235]);
+  aimMeasurements.S2_frontPost = await projectPoint([0, BORE + POST_H, -0.755]);
+  aimMeasurements.S2_rearNotch = await projectPoint([0, BORE + SIGHT_H, -0.235]);
   await cross(true);
   await capture('s02', 'S2 Aimed irons (plain)');
   await cross(false);
@@ -195,8 +198,8 @@ export default async function furrowVm(page, helpers) {
 
   await page.evaluate(() => { window.__vm.rig.setAim(1); });
   await step(0.8);
-  aimMeasurements.S14_sawnBead = await projectPoint([0, BORE + 0.0215, -0.345]);
-  aimMeasurements.S14_rearNotch = await projectPoint([0, BORE + 0.021, -0.235]);
+  aimMeasurements.S14_sawnBead = await projectPoint([0, BORE + SIGHT_H + 0.0005, -0.345]);
+  aimMeasurements.S14_rearNotch = await projectPoint([0, BORE + SIGHT_H, -0.235]);
   await cross(true);
   await capture('s14', 'S14 Aimed (cut-down)');
   await cross(false);
