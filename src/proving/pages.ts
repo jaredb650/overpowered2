@@ -1,7 +1,7 @@
 /**
  * The Sandbox's terminal pages as built in phase 2 (docs/notes/proving-ground.md, "Terminals"): Teleport on every kiosk, Shop (#1),
  * Air Support (#2), Settings (#4), and the vehicle consoles Motor Pool (#6, with Opposition), Hangar (#7) and Helipad (#8).
- * Wave Control (#3), Range (#5) and Bombing Range (#9) register their own pages. Parkour (#10) shows the registry's pending line.
+ * Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10) register their own pages.
  * Importing this file registers them.
  */
 import type { CallInId, EnemyId } from '../core/gameplay';
@@ -20,6 +20,7 @@ import { vehiclesFor, type VehicleBay } from './spots';
 import './waves/page';
 import './range/pages';
 import './bombing/page';
+import './parkour/page';
 
 type Api = TerminalApi<SandboxActions>;
 

@@ -1187,6 +1187,8 @@ export interface PlayerSystem extends GameSystem {
   launch(velocity: THREE.Vector3): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
+  /** Increments on a teleport, including relocations too short to infer from position. */
+  readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */
   push(velocity: THREE.Vector3): void;
   /** Horizontal speed in m/s. */

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../core/contracts';
 import type { ProvingTerminals } from './controller';
+import { PARKOUR_START } from './parkour/timer';
 import { FADE_IN, FADE_OUT } from './teleport';
 
 /** Just enough of the DOM for the menu panel and the fade. */
@@ -39,10 +40,12 @@ class FakeEl {
 const made: FakeEl[] = [];
 const windowKeys: ((e: KeyboardEvent) => void)[] = [];
 const g = globalThis as Record<string, unknown>;
-const saved = { document: g.document, window: g.window };
+const saved = { document: g.document, window: g.window, HTMLElement: g.HTMLElement };
 
 beforeAll(() => {
+  g.HTMLElement = FakeEl;
   g.document = {
+    createTextNode: (data: string) => ({ data }),
     createElement: () => {
       const el = new FakeEl();
       made.push(el);
@@ -60,6 +63,7 @@ beforeAll(() => {
 afterAll(() => {
   g.document = saved.document;
   g.window = saved.window;
+  g.HTMLElement = saved.HTMLElement;
 });
 
 function events() {
@@ -82,13 +86,17 @@ async function rig() {
   const player = {
     alive: true,
     parked: false,
+    yaw: 0,
+    teleportRevision: 0,
     position: new THREE.Vector3(),
     forward: new THREE.Vector3(0, 0, -1),
     velocity: new THREE.Vector3(),
     modifiers: { invulnerable: false },
-    teleport: (p: THREE.Vector3) => {
+    teleport: (p: THREE.Vector3, yaw?: number) => {
       log.push('moved');
       player.position.copy(p);
+      player.teleportRevision++;
+      if (yaw !== undefined) player.yaw = yaw;
     },
   };
   const bus = events();
@@ -97,12 +105,16 @@ async function rig() {
     if (type === 'proving:modal') log.push(`modal:${(e as { open: boolean }).open}`);
     emit(type, e);
   };
-  const time = { realDt: 1 / 60 };
+  const time = { realDt: 1 / 60, playerDt: 1 / 60 };
+  let boundKey = '';
   const ctx = {
     events: bus,
     player,
     time,
     input: {
+      locked: true,
+      isDown: () => false,
+      conflicts: (key: string) => key === boundKey ? ['reload'] : [],
       reset: () => log.push('input reset'),
       labelFor: () => 'E',
       bindingsFor: () => ['KeyE'],
@@ -128,7 +140,7 @@ async function rig() {
     windowKeys[windowKeys.length - 1]!(e);
     return r;
   };
-  return { terminals, log, player, bus, fadeEl, frame, key };
+  return { terminals, log, player, bus, fadeEl, frame, key, bind: (code: string) => { boundKey = code; } };
 }
 
 describe('opening a terminal', () => {
@@ -138,6 +150,28 @@ describe('opening a terminal', () => {
     expect(log).toEqual(['call-in cancelled', 'weapons stand down', 'input reset', 'modal:true']);
     expect(terminals.menu.open).toBe(true);
   });
+});
+
+it('restarts from the east-facing approach without auto-starting, and yields to a rebound key', async () => {
+  const { terminals, player, frame, key, bind } = await rig();
+  const y = 0.05;
+  player.position.set(PARKOUR_START.x, y, PARKOUR_START.z);
+  frame(1 / 60);
+  player.position.x += 6;
+  frame(1 / 60);
+  expect(terminals.sandbox.parkour.status).toBe('Running');
+  bind('Backspace');
+  expect(key('Backspace').stopped).toBe(false);
+  expect(terminals.transiting).toBe(false);
+  bind('');
+  expect(key('Backspace').stopped).toBe(true);
+  frame(FADE_OUT + FADE_IN + 0.1);
+  expect(player.position.toArray()).toEqual([PARKOUR_START.x, y, PARKOUR_START.z]);
+  expect(player.yaw).toBe(-Math.PI / 2);
+  expect(terminals.sandbox.parkour.status).toBe('Idle');
+  player.position.x += 6;
+  frame(1 / 60);
+  expect(terminals.sandbox.parkour.status).toBe('Running');
 });
 
 describe('a teleport', () => {

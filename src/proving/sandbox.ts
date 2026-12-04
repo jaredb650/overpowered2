@@ -19,6 +19,7 @@ import type { DriveableManager } from '../vehicles/drive/manager';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import { TUNING } from '../weapons/data';
 import { PROVING_ENEMY_VEHICLE_SPAWNS } from '../world/map/proving/plan';
+import { ParkourTimer } from './parkour/timer';
 import { BAY_CLEARANCE, BAY_SPOTS, bayFor, ENEMY_SPOT_CLEARANCE, pickFreeSpot, pickSpot, TERMINAL_VEHICLE_CAP } from './spots';
 import type { ProvingTeleportId } from '../world/map/proving/plan';
 
@@ -43,6 +44,7 @@ const _p = new THREE.Vector3();
 const _stop = new THREE.Vector3();
 
 export class SandboxActions {
+  readonly parkour = new ParkourTimer();
   /** Player switches (Settings terminal). Held every frame by `hold`, so a restart or a perk ending cannot undo them. */
   god = false;
   infiniteAmmo = false;
@@ -51,6 +53,7 @@ export class SandboxActions {
 
   /** Set by the terminals' controller: moves the player to a pad (with the fade). Returns why not, or null. */
   teleporter: (id: ProvingTeleportId) => string | null = () => 'Transit offline';
+  teleportToParkourStart: () => string | null = () => 'Transit offline';
 
   constructor(private readonly ctx: Ctx) {}
 

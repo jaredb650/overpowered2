@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx } from '../core/contracts';
+import { isTextField } from '../input';
 import {
   PROVING_TELEPORT_PAD_LIST,
   PROVING_TELEPORT_PADS,
@@ -14,6 +15,8 @@ import {
   type ProvingTerminalDef,
 } from '../world/map/proving/plan';
 import { TerminalMenu } from './menu';
+import { PARKOUR_RESTART_CODE, ParkourHud } from './parkour/hud';
+import { PARKOUR_START, inParkourArea, type ParkourTimer } from './parkour/timer';
 import { SandboxActions } from './sandbox';
 import { FADE_IN, FADE_OUT, padAt, teleportTarget } from './teleport';
 import './pages';
@@ -42,7 +45,19 @@ const _down = new THREE.Vector3(0, -1, 0);
 
 /** Each kiosk's prompt anchor and each pad's arrival, made once: entering a kiosk's reach or arriving allocates nothing. */
 const KIOSK_PROMPT_AT = new Map(PROVING_TERMINAL_LIST.map(t => [t.id, new THREE.Vector3(t.at[0], t.at[1] + 2.2, t.at[2])] as const));
-const ARRIVALS = new Map(PROVING_TELEPORT_PAD_LIST.map(p => [p.id, { target: teleportTarget(p.id), feed: `TRANSIT: ${p.label}` }] as const));
+interface Arrival {
+  readonly target: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
+  readonly pad: ProvingTeleportId | null;
+  readonly feed: string;
+}
+const ARRIVALS = new Map<ProvingTeleportId, Arrival>(PROVING_TELEPORT_PAD_LIST.map(p => [
+  p.id, { target: teleportTarget(p.id), pad: p.id, feed: `TRANSIT: ${p.label}` },
+]));
+const START_ARRIVAL: Arrival = { target: PARKOUR_START, pad: null, feed: 'TRANSIT: PARKOUR START' };
+
+declare global {
+  interface Window { __parkour?: ParkourTimer }
+}
 
 /** What opening a terminal reaches beyond `Ctx`: the gun's stand-down and the call-ins' cancel (Weapons.ts, progression/index.ts). */
 interface Settle {
@@ -58,29 +73,46 @@ export class ProvingTerminals {
   /** The pad the feet are on now: a pad opens its list on the step onto it, not while stood on. */
   private onPad: ProvingTeleportId | null = null;
   /** The teleport under way: from the menu closing, through the move at black, to the fade back in. The keys stay with it throughout. */
-  private readonly fade = { on: false, t: 0, target: 'hub' as ProvingTeleportId, moved: false };
+  private readonly fade = { on: false, t: 0, arrival: START_ARRIVAL, moved: false };
   private fadeStep = -1;
   private readonly fadeEl: HTMLElement;
+  private readonly parkourHud = new ParkourHud();
+  private readonly offState: () => void;
+  private readonly offRun: () => void;
+  private parkourKeyFree = true;
   /** Each kiosk's prompt text and the interact key it was made with: remade only when the key is rebound. */
   private readonly prompts = new Map<ProvingTerminalDef['id'], { key: string; text: string }>();
   /** Teleports done this page, for the proofs. */
   teleports = 0;
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (!this.menu.open && !this.fade.on) return;
-    // Every key stays with the menu, and with a teleport until it is done: none reaches the game's input under it.
-    e.stopPropagation();
-    if (e.repeat || !this.menu.open) return;
-    const interact = this.ctx.input.bindingsFor?.('interact') ?? ['KeyE'];
-    if (e.code === 'Escape' || interact.includes(e.code)) {
+    if (this.menu.open || this.fade.on) {
+      // Every key stays with the menu, and with a teleport until it is done.
+      e.stopPropagation();
+      if (e.repeat || !this.menu.open) return;
+      const interact = this.ctx.input.bindingsFor?.('interact') ?? ['KeyE'];
+      if (e.code === 'Escape' || interact.includes(e.code)) {
+        e.preventDefault();
+        this.menu.close(true);
+      }
+      return;
+    }
+    if (e.code !== PARKOUR_RESTART_CODE || e.repeat || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+    const { input, player, time } = this.ctx;
+    if (time.paused || !input.locked || !player.alive || this.sandbox.seated || input.isDown('scoreboard') || isTextField(e.target)) return;
+    if (this.sandbox.parkour.status !== 'Running' && !inParkourArea(player.position.x, player.position.z)) return;
+    if (this.parkourRestartKeyFree()) {
       e.preventDefault();
-      this.menu.close(true);
+      e.stopPropagation();
+      this.sandbox.teleportToParkourStart();
     }
   };
 
   constructor(private readonly ctx: Ctx) {
     this.sandbox = new SandboxActions(ctx);
     this.sandbox.teleporter = id => this.teleport(id);
+    this.sandbox.teleportToParkourStart = () => this.startFade(START_ARRIVAL);
+    this.parkourKeyFree = this.parkourRestartKeyFree();
     this.menu = new TerminalMenu(this.sandbox, relock => this.closed(relock));
     this.fadeEl = document.createElement('div');
     this.fadeEl.className = 'pt-fade';
@@ -89,18 +121,29 @@ export class ProvingTerminals {
     this.fadeEl.addEventListener('contextmenu', e => e.preventDefault());
     document.body.appendChild(this.fadeEl);
     window.addEventListener('keydown', this.onKey, true);
-    ctx.events.on('game:state', e => {
-      if (e.to === 'playing') return;
+    this.offState = ctx.events.on('game:state', e => {
+      if (e.to === 'playing') {
+        this.parkourKeyFree = this.parkourRestartKeyFree();
+        return;
+      }
       this.menu.close(false);
       // A pause at black still lands the player where they asked (the pause screen then hands the mouse back on Resume); a quit or
       // the end of the run drops the teleport. Either way the black goes, so it never sits over the pause screen or the next run.
       if (this.fade.on) this.endFade(e.to === 'paused' && this.ctx.player.alive);
+      this.parkourHud.hide();
+      if (e.to !== 'paused') this.sandbox.parkour.resetAttempt();
     });
-    ctx.events.on('run:start', () => {
+    this.offRun = ctx.events.on('run:start', () => {
       this.menu.close(false);
       this.endFade(false);
       this.onPad = null;
+      this.sandbox.parkour.resetAttempt();
+      this.parkourHud.hide();
     });
+  }
+
+  private parkourRestartKeyFree(): boolean {
+    return !this.ctx.input.conflicts?.(PARKOUR_RESTART_CODE).length;
   }
 
   /** Opens `terminal`'s menu (null: the pad's teleport list) on `page`. */
@@ -108,6 +151,7 @@ export class ProvingTerminals {
     this.clearPrompt();
     this.takeControls();
     this.menu.show(terminal, page);
+    this.parkourHud.hide();
     this.ctx.audio.play?.('ui_click');
   }
 
@@ -133,15 +177,21 @@ export class ProvingTerminals {
    * (`endFade`): nothing can be boarded, fired or walked into on the way. Returns why not, or null.
    */
   teleport(id: ProvingTeleportId): string | null {
+    return this.startFade(ARRIVALS.get(id)!);
+  }
+
+  private startFade(arrival: Arrival): string | null {
     if (!this.ctx.player.alive) return 'Transit is not available to the deceased.';
     if (this.sandbox.seated) return 'Transit refused: dismount first. The network carries contractors, not vehicles.';
     if (this.fade.on) return 'Transit already in progress.';
     if (this.menu.open) this.menu.close(false);
     else this.takeControls();
+    if (arrival === START_ARRIVAL || this.sandbox.parkour.status === 'Running') this.sandbox.parkour.resetAttempt();
+    this.parkourHud.hide();
     this.clearPrompt();
     this.fade.on = true;
     this.fade.t = 0;
-    this.fade.target = id;
+    this.fade.arrival = arrival;
     this.fade.moved = false;
     this.fadeEl.classList.add('on');
     this.ctx.audio.play?.('ui_confirm');
@@ -165,7 +215,7 @@ export class ProvingTerminals {
     }
     if (land && !f.moved) {
       f.moved = true;
-      this.arrive(f.target);
+      this.arrive(f.arrival);
     }
     f.on = false;
     this.fadeEl.classList.remove('on');
@@ -181,10 +231,9 @@ export class ProvingTerminals {
     this.fadeEl.style.opacity = FADE_OPACITY[step]!;
   }
 
-  /** The player on the target pad: just off its centre, facing away from it, standing still. */
-  private arrive(id: ProvingTeleportId): void {
+  /** Places a standing player on the arrival point's ground. */
+  private arrive(a: Arrival): void {
     const { physics, player, world } = this.ctx;
-    const a = ARRIVALS.get(id)!;
     const t = a.target;
     _p.set(t.x, t.y + 4, t.z);
     const hit = physics.raycast(_p, _down, 10, CG.World);
@@ -194,7 +243,7 @@ export class ProvingTerminals {
     _p.set(t.x, y + 0.05, t.z);
     player.teleport(_p, t.yaw);
     player.velocity.set(0, 0, 0);
-    this.onPad = id;
+    this.onPad = a.pad;
     this.teleports++;
     this.ctx.hud.feed?.(a.feed, PROMPT_COLOR);
   }
@@ -202,6 +251,8 @@ export class ProvingTerminals {
   update(): void {
     const { player, input, time } = this.ctx;
     this.sandbox.hold();
+    const { parkour, seated } = this.sandbox;
+    parkour.update(time.playerDt, player.position, player.teleportRevision, !player.alive || seated || this.fade.on);
     if (this.fade.on) {
       const f = this.fade;
       // Death on the way: no move, the death screen takes over.
@@ -213,18 +264,21 @@ export class ProvingTerminals {
         if (!f.moved && f.t >= FADE_OUT) {
           f.moved = true;
           // Seated somehow on the way (nothing should allow it): the seat is never moved, the teleport is dropped.
-          if (!this.sandbox.seated) this.arrive(f.target);
+          if (!seated) this.arrive(f.arrival);
         }
         if (f.t >= FADE_OUT + FADE_IN) this.endFade(true);
         else this.setFade(f.t < FADE_OUT ? f.t / FADE_OUT : 1 - (f.t - FADE_OUT) / FADE_IN);
       }
     }
+    this.parkourHud.update(parkour,
+      player.alive && !this.fade.on && !this.menu.open && (parkour.status === 'Running' || inParkourArea(player.position.x, player.position.z)),
+      !seated && this.parkourKeyFree);
     if (this.menu.open) {
       if (!player.alive) this.menu.close(false);
       this.clearPrompt();
       return;
     }
-    if (!player.alive || this.fade.on || this.sandbox.seated) {
+    if (!player.alive || this.fade.on || seated) {
       this.clearPrompt();
       return;
     }
@@ -279,9 +333,14 @@ export class ProvingTerminals {
   }
 
   dispose(): void {
+    this.offState();
+    this.offRun();
     window.removeEventListener('keydown', this.onKey, true);
     this.clearPrompt();
     this.menu.dispose();
     this.fadeEl.remove();
+    this.parkourHud.dispose();
+    this.sandbox.parkour.resetAttempt();
+    if (window.__parkour === this.sandbox.parkour) delete window.__parkour;
   }
 }

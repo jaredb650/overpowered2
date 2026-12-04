@@ -110,8 +110,7 @@ registerTerminalPage<SandboxActions>({
 ```
 
 `api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
-`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. At Parkour (#10),
-`PENDING_LINE` appears over the Teleport page.
+`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. All ten kiosks have their own pages.
 
 **Pages built.**
 
@@ -288,6 +287,28 @@ player uses the terminal.
 - **Air defences vs player Kestrel helicopter (`y = 88 m`):** Hold fire (12 s) → **0** shots, **0** SAMs, **0** RWR, **0** hits; Live
   (20 s) → SAM **3** missiles, Flak **7** bursts, **672** RWR frames, **3** hits (**285** damage); returned to Hold fire (12 s) → **0**
   additional shots, lock reset to `0`, **0** additional hits.
+
+---
+
+## Parkour timer (kiosk #10)
+
+Open the **Timer** tab at the Parkour kiosk to see the current status, last completed run, personal best, run count and all seven
+section times. **Teleport to Start Gate** lands 6 m west of the arch facing east. **Backspace** takes the same route when on foot in
+the Parkour area or during a run with the mouse locked. Binding Backspace to another action gives that action the key. The kiosk's
+**Restart at Start Gate** and **Abort Run** actions are available during an attempt.
+
+Crossing the start arch starts or restarts the timer at `00:00.000`. It uses the player clock and checks the path of the feet between
+frames. Complete Vault, Slide, Wall-Run, Climb Tower, Bunny-Hop, Jump-Jet and Finish in order. A missed checkpoint requires a return
+to that checkpoint. The tower splits are at the **14 m** crown and the **24 m** Jump-Jet deck. Fit the Jump Jet implant in Procurement.
+Boarding a vehicle, teleporting or dying cancels an active run.
+
+The HUD shows the next section and the last cleared section's delta against its previous best. A finish freezes the clock and shows
+the result. `op2.proving.parkour.v1` saves the fastest run, each fastest section and completed run count. **Reset Personal Best** clears
+those records and keeps the last run visible for the current session.
+
+The browser proof at 1440 × 900, DPR 2, recorded all seven sections in **14.999 s** of player time. In course order, the splits were
+**2.133, 1.467, 2.316, 2.100, 3.283, 2.034 and 1.666 s**. It verified the saved record, the HUD disappearing at the hub and Quad boarding
+canceling a second attempt. The proof used normal movement through the start arch and scripted waypoint movement through the sections.
 
 ---
 
