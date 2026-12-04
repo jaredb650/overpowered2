@@ -24,6 +24,7 @@ import {
   MORTAR_BLAST_RADIUS,
   MORTAR_CYCLE_SECONDS,
   MORTAR_DROP_DELAY,
+  MortarLandingRing,
   mortarFlightTime,
   sampleParabola,
   solveLeadPoint,
@@ -511,5 +512,37 @@ describe('Extended Player-Usable Emplacements (Mortar, AA Gun, GL Mount)', () =>
       expect(emp.controller!.rig.wreck.visible).toBe(false);
       expect(emp.controller!.rig.turret.visible).toBe(true);
     }
+  });
+
+  it('draws the mortar landing ring round the target on its first update and follows a new range', () => {
+    const scene = new THREE.Scene();
+    const ring = new MortarLandingRing(scene);
+    const ctx = { physics: {}, world: { nav: { groundHeight: () => 0 } } } as unknown as Ctx;
+    const muzzle = new THREE.Vector3(0, 1.2, 0);
+    const outer = () => (ring.group.children[0] as THREE.LineLoop).geometry.getAttribute('position');
+    const centre = (attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => {
+      let x = 0;
+      let z = 0;
+      for (let i = 0; i < attr.count; i++) {
+        x += attr.getX(i);
+        z += attr.getZ(i);
+      }
+      return [x / attr.count, z / attr.count];
+    };
+    for (const range of [85, 300]) {
+      const target = new THREE.Vector3(0, 0, -range);
+      ring.update(ctx, muzzle, target, new THREE.Vector3(0, 30, -range / 6), mortarFlightTime(range));
+      expect(ring.group.visible).toBe(true);
+      const [cx, cz] = centre(outer());
+      expect(cx).toBeCloseTo(0, 3);
+      expect(cz).toBeCloseTo(-range, 3);
+      // Every point sits on the 8 m blast radius round the target.
+      const a = outer();
+      for (let i = 0; i < a.count; i++) {
+        expect(Math.hypot(a.getX(i), a.getZ(i) + range)).toBeCloseTo(MORTAR_BLAST_RADIUS, 3);
+      }
+    }
+    // The lines are rewritten in place, so they must not be culled by a stale bounding sphere.
+    for (const line of ring.group.children) expect(line.frustumCulled).toBe(false);
   });
 });

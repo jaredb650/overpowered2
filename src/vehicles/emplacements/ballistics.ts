@@ -282,9 +282,11 @@ export class MortarLandingRing {
   private readonly innerLine: THREE.LineLoop;
   private readonly arcLine: THREE.Line;
   private readonly samplePt = new THREE.Vector3();
-  private lastX = NaN;
-  private lastZ = NaN;
-  private lastTof = NaN;
+  // Infinity, not NaN: every comparison with NaN is false, so the first update never counted as a move and the ring's
+  // points were never written (it sat as a dot at the world origin).
+  private lastX = Infinity;
+  private lastZ = Infinity;
+  private lastTof = Infinity;
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'mortar-landing-ring';
