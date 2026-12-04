@@ -776,7 +776,9 @@ const gunShots: SoundDef[] = [
   // the room; through its can ~3.6 dB under.
   shot('awl_shot', 'guns/awl_shot.mp3', 'gun', 0.38, 0.24, { send: 0.26 }),
   shot('awl_suppressed_shot', 'guns/awl_suppressed_shot.mp3', 'gun', 0.25, 0.461, { send: 0.08 }),
-  // The .50 Cal Awl bare (the owner's, 2026-11-23): anti-materiel .50 BMG report on top of the small-arms ladder beside the Sabot.
+  // The .50 Cal Awl bare (the owner's, re-recorded 2026-12-03): anti-materiel .50 BMG report on top of the small-arms ladder beside the Sabot.
+  // The file is levelled to the old take's -22.3 LUFS; 0.314 is the old take's loudness, kept so it plays exactly as loud integrated
+  // (the new take is squashed and long, so its loudest-50 ms reads only 0.135: dividing by that would play it ~7 dB hotter).
   shot('awl50_shot', 'guns/awl50_shot.mp3', 'gunHeavy', 0.45, 0.314, { send: 0.36, duck: [0.22, 0.35] }),
   // The .50 Cal Awl through its can (the owner's, 2026-11-23): deep suppressed .50 BMG thump, fuller than awl_suppressed_shot, under bare awl50_shot.
   shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.31, 0.18, { send: 0.1 }),
