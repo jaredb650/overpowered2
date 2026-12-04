@@ -6,6 +6,7 @@
  *   ?map=killhouse                  The contract that plays there, or the default if none does, as on ?map=range
  *   ?contract=crucible&map=killhouse  Those rules on that map. Unranked, so a test cannot set a record
  *   ?contract=crucible&map=office     A map the contract also plays on (`alsoOn`): ranked, with that map's own record
+ *   ?contract=proving_ground&map=…    The map is ignored: The Sandbox plays on its own map only (`OWN_MAP_ONLY`)
  *   ?unlock=1                       Every locked contract is open, for this page and any it moves on to. The dev server opens them anyway
  *   ?unlock=0                       On the dev server, the locks stay as a new player has them
  *   ?dev=1                          The dev panel (F1 or backquote), in any build, the public site included
@@ -34,13 +35,20 @@ const MAP_IDS: Record<MapId, true> = { crucible: true, killhouse: true, outpost:
 /** Is this the id of a map this build can load? (ARBITRATION asks before it follows a server to its next map.) */
 export const isMapId = (id: string | null | undefined): id is MapId => typeof id === 'string' && Object.hasOwn(MAP_IDS, id);
 
+/**
+ * Contracts built round one map that never play anywhere else: `?map=` is ignored for them. The Sandbox's free shop, terminals and
+ * teleports read the contract and are laid out on its own map's coordinates (src/proving), so this is the one gate that keeps them
+ * off every other map.
+ */
+export const OWN_MAP_ONLY: ReadonlySet<ContractId> = new Set<ContractId>(['proving_ground']);
+
 export function pickContract(contract: string | null, map: string | null): ActiveContract {
   const namedMap = map !== null && map in MAP_IDS ? (map as MapId) : null;
   // The Test Range is the lab's, whoever borrows it: `?map=range` stays the Crucible's rules.
   const owner = namedMap === 'range' || namedMap === null ? undefined
     : CONTRACTS.find(c => c.map === namedMap) ?? CONTRACTS.find(c => playsOn(c, namedMap));
   const def = CONTRACTS.find(c => c.id === contract) ?? owner ?? DEFAULT_CONTRACT;
-  const resolved = namedMap ?? def.map;
+  const resolved = OWN_MAP_ONLY.has(def.id) ? def.map : namedMap ?? def.map;
   return { def, map: resolved, ranked: !def.unranked && playsOn(def, resolved) };
 }
 

@@ -3,6 +3,7 @@
  * credits, and in a break where the shop is (the supply pod, marked on the map) and the key that starts the next wave now.
  */
 import type { Ctx } from '../../core/contracts';
+import { SHOP_FREE } from '../../contracts/shop/data';
 import { Label, Shown, div, span } from '../dom';
 
 export class ShopHud {
@@ -32,7 +33,9 @@ export class ShopHud {
     if (shop.inBreak) {
       // Co-op: the key is a vote, and the co-op HUD shows the count (net/coopHud.ts).
       const early = this.ctx.coop?.world ? '' : this.ctx.waves.nextWaveIn > 3 ? `  ·  ${this.ctx.input.labelFor?.('nextWave') ?? 'L'}: START NOW` : '';
-      this.hint.set(`Shop: the supply pod, ${this.ctx.input.labelFor?.('interact') ?? 'E'} at it${early}`);
+      // The Sandbox has no supply pod: its shop is a terminal at the hub (src/proving).
+      const where = SHOP_FREE ? 'terminal 1 at the hub' : 'the supply pod';
+      this.hint.set(`Shop: ${where}, ${this.ctx.input.labelFor?.('interact') ?? 'E'} at it${early}`);
     }
   }
 }

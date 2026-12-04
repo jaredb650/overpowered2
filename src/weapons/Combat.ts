@@ -758,6 +758,7 @@ export class Combat implements CombatSystem {
         if (spec.shock && !res.blocked) this.arc(h.point, h.enemy, dealt * SHOCK.damage, spec);
         if (pierce > 0) {
           pierce--;
+          if (spec.pierceKeep !== undefined) damage *= spec.pierceKeep;
           continue;
         }
         // Read now: a burst below strikes other bodies, and the results come from a ring.
@@ -807,7 +808,11 @@ export class Combat implements CombatSystem {
       }
       st.end.copy(wall.point);
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
-      this.impact(wall.point, wall.normal, wall.surface, scale);
+      // The slug's own burst where the world stops it (fx/recipes/slugImpact.ts); a watcher's copy re-runs the same spec.
+      if (spec.impactFx === 'slug') {
+        c.fx.slugImpact(wall.point, wall.normal, wall.surface);
+        this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06);
+      } else this.impact(wall.point, wall.normal, wall.surface, scale);
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);

@@ -4,7 +4,13 @@
 //   node tools/shot.mjs --port 5281 --url "/?map=range" --script tools/scripts/mattock-solo-throw.mjs --out tools/out/mattock-wall/solo.png
 const D = Number(process.env.SOLO_D ?? 3);
 const REPS = Number(process.env.SOLO_REPS ?? 5);
+// The lane: SOLO_X=37 is the range's open one (its middle has a wall at 20 m that stops a long throw).
+const X = Number(process.env.SOLO_X ?? 0);
 const PATCH = process.env.SOLO_PATCH ? JSON.parse(process.env.SOLO_PATCH) : null;
+// SOLO_MODS=mattockSlug fits mods first.
+const MODS = (process.env.SOLO_MODS ?? '').split(',').filter(Boolean);
+// SOLO_MODPATCH='{"mattockSlug":{"pierce":0}}' patches mods' rows in the page first.
+const MODPATCH = process.env.SOLO_MODPATCH ? JSON.parse(process.env.SOLO_MODPATCH) : null;
 
 export default async function soloThrow(page, h) {
   for (let i = 0; i < 240; i++) {
@@ -16,9 +22,15 @@ export default async function soloThrow(page, h) {
     const { WEAPONS } = await import('/src/weapons/data.ts');
     Object.assign(WEAPONS.mattock, PATCH);
   }, PATCH);
+  if (MODPATCH) {
+    await page.evaluate(async MODPATCH => {
+      const { MODS } = await import('/src/weapons/mods.ts');
+      for (const [id, p] of Object.entries(MODPATCH)) Object.assign(MODS[id].patch, p);
+    }, MODPATCH);
+  }
   const out = [];
   for (let r = 0; r < REPS; r++) {
-    await page.evaluate(D => {
+    await page.evaluate(({ D, MODS, X }) => {
       const lab = window.__lab;
       const { ctx } = window.__op2;
       const V = ctx.player.position.constructor;
@@ -26,17 +38,18 @@ export default async function soloThrow(page, h) {
       P.modifiers.invulnerable = true;
       ctx.enemies.reset();
       lab.spawner.clearBodies();
-      P.teleport(new V(0, 0.1, 0), 0);
+      P.teleport(new V(X, 0.1, 0), 0);
       const w = ctx.weapons;
       w.give('mattock');
       w.switchTo('mattock');
       for (const id of [...w.fitted]) if (id.startsWith('mattock')) w.fitMod(id, false);
-      w.addAmmo(1);
-      window.__man = lab.spawner.place('trooper', new V(0, 0, -D), 'off');
-      window.__aim = () => { P.teleport(new V(0, 0.1, 0), 0); P.velocity.set(0, 0, 0); P.yaw = 0; P.pitch = Math.atan2(1.25 - P.eye.y, D); };
+      for (const id of MODS) { w.grantMod(id); w.fitMod(id, true); }
+      w.refillMagazines();
+      window.__man = lab.spawner.place('trooper', new V(X, 0, -D), 'off');
+      window.__aim = () => { P.teleport(new V(X, 0.1, 0), 0); P.velocity.set(0, 0, 0); P.yaw = 0; P.pitch = Math.atan2(1.25 - P.eye.y, D); };
       window.__aim();
-    }, D);
-    await h.sleep(700);
+    }, { D, MODS, X });
+    await h.sleep(1100);
     await page.evaluate(() => { window.__aim(); window.__op2.ctx.input.simulate('fire', true); });
     await h.sleep(40);
     await page.evaluate(() => window.__op2.ctx.input.simulate('fire', false));

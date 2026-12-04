@@ -727,9 +727,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockSlug: {
     id: 'mattockSlug', weapon: 'mattock', name: 'Slugs', slot: 'ammo',
     patch: {
-      // It skewers men and stops in the next, and never goes through cover (mattock.ts SLUG): the pressure wave, the bowling
-      // and the push back go by `slug`.
-      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0, pierce: SLUG.pierce, slug: true, severMult: 3.2, force: 40, gib: 0.1,
+      // A cannonball (mattock.ts SLUG): it skewers five men, losing 12% at each, and never goes through cover; the wave, the
+      // bowling and the push back go by `slug`. Force 75 a hit (buckshot's killing pellet 42): the dead are thrown further.
+      pellets: 1, spread: 0, damage: 520, armour: 'heavy', penetration: 0, pierce: SLUG.pierce, pierceKeep: SLUG.keep, slug: true, impactFx: 'slug',
+      severMult: 3.2, force: 75, gib: 0.1,
       tracer: 'mattockSlug', impactScale: 2.2, falloff: { from: 30, to: 70, floor: 0.6 },
     },
   },

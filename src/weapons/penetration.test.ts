@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ShotSpec } from '../core/gameplay';
 import { rangeFalloff } from './Combat';
 import { PENETRATION, TUNING, WEAPONS } from './data';
+import { moddedDef } from './mods';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit } from './penetration';
 import { makeRange, type Range } from './testkit';
 
@@ -533,5 +534,29 @@ describe('projectiles', () => {
     expect(behind.hits.length).toBe(1);
     // 0.1 left after the wall is not a body's worth, so it stopped in this one.
     expect(r.combat.projectiles.count).toBe(0);
+  });
+});
+
+describe('the Mattock slug (owner, 2026-12-04: bodies only, never cover)', () => {
+  const slugShot = () => {
+    const def = moddedDef('mattock', new Set(['mattockSlug']));
+    return shot({ damage: def.damage, pierce: def.pierce, pierceKeep: def.pierceKeep, penetrate: def.penetration, type: 'bullet' });
+  };
+
+  it('skewers a file of five, 12% less at each, and stops in the fifth', () => {
+    const line = [-10, -11, -12, -13, -14, -15].map(z => r.enemies.add(0, z, 100000));
+    r.combat.fireRay(r.player.eye, DOWN_RANGE, slugShot());
+    expect(line.map(d => d.hits.length)).toEqual([1, 1, 1, 1, 1, 0]);
+    const amounts = line.slice(0, 5).map(d => d.hits[0]!.amount);
+    for (let i = 1; i < 5; i++) expect(amounts[i]! / amounts[i - 1]!).toBeCloseTo(0.88, 6);
+  });
+
+  it('is stopped by a wall, however thin, with a man close behind it', () => {
+    r.wall(-12, 0.1);
+    const front = r.enemies.add(0, -10, 100000);
+    const behind = r.enemies.add(0, -13, 100000);
+    r.combat.fireRay(r.player.eye, DOWN_RANGE, slugShot());
+    expect(front.hits.length).toBe(1);
+    expect(behind.hits.length).toBe(0);
   });
 });

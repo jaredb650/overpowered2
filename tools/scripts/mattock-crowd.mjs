@@ -63,6 +63,10 @@ export default async function crowd(page, h) {
       window.__rays.push(performance.now() - t);
       return r;
     };
+    // The living knocked flat (the slug's wave and bowling).
+    window.__downs = new Set();
+    const knock = ctx.enemies.knockdown.bind(ctx.enemies);
+    ctx.enemies.knockdown = (e, dir, speed) => { const ok = knock(e, dir, speed); if (ok) window.__downs.add(e); return ok; };
     window.__frames = [];
     let last = performance.now();
     const tick = () => { const n = performance.now(); window.__frames.push(n - last); last = n; requestAnimationFrame(tick); };
@@ -110,7 +114,7 @@ export default async function crowd(page, h) {
   }, { gun, D, COLS, ROWS, HP, solo, GAP, ROW_GAP, MODS });
 
   const blast = async () => {
-    await page.evaluate(() => { window.__aim(); window.__frames.length = 0; window.__rays.length = 0; });
+    await page.evaluate(() => { window.__aim(); window.__frames.length = 0; window.__rays.length = 0; window.__downs.clear(); });
     await h.sleep(40);
     await page.evaluate(() => window.__op2.ctx.input.simulate('fire', true));
     await h.sleep(40);
@@ -125,14 +129,15 @@ export default async function crowd(page, h) {
       const frames = window.__frames.slice(1);
       const worst = frames.length ? Math.max(...frames) : 0;
       const rays = window.__rays;
-      return { killed, hit, pull, worst, n: crowd.length, rays: rays.length, rayMs: rays.reduce((a, b) => a + b, 0), rayMax: Math.max(0, ...rays) };
+      const downs = crowd.filter(e => e.alive && window.__downs.has(e)).length;
+      return { killed, hit, downs, pull, worst, n: crowd.length, rays: rays.length, rayMs: rays.reduce((a, b) => a + b, 0), rayMax: Math.max(0, ...rays) };
     });
   };
 
   const rows = [];
   for (const gun of GUNS) {
     for (const D of DISTS) {
-      let killed = 0, hit = 0, n = 0;
+      let killed = 0, hit = 0, n = 0, downs = 0;
       const kills = [], pulls = [], worsts = [], rayMs = [], rayMax = [];
       const median = a => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0;
       // A blast first that is not counted: the first of a gun compiles shaders and fills pools.
@@ -143,11 +148,11 @@ export default async function crowd(page, h) {
         n = await setup(gun, D, false);
         await h.sleep(500);
         const res = await blast();
-        killed += res.killed; hit += res.hit; pulls.push(res.pull); worsts.push(res.worst); rayMs.push(res.rayMs); rayMax.push(res.rayMax);
+        killed += res.killed; hit += res.hit; downs += res.downs; pulls.push(res.pull); worsts.push(res.worst); rayMs.push(res.rayMs); rayMax.push(res.rayMax);
         kills.push(res.killed);
         if (r === 0 && D === DISTS[0]) await h.shot(`${gun}-${D}m`);
       }
-      rows.push({ gun, D, crowd: n, killed: +(killed / REPS).toFixed(1), hit: +(hit / REPS).toFixed(1), kills: kills.join(' '), pullMs: +median(pulls).toFixed(1), pullMaxMs: +Math.max(...pulls).toFixed(1), raysMs: +median(rayMs).toFixed(1), slowestRayMs: +median(rayMax).toFixed(1), worstFrameMs: +median(worsts).toFixed(1) });
+      rows.push({ gun, D, crowd: n, killed: +(killed / REPS).toFixed(1), hit: +(hit / REPS).toFixed(1), downs: +(downs / REPS).toFixed(1), kills: kills.join(' '), pullMs: +median(pulls).toFixed(1), pullMaxMs: +Math.max(...pulls).toFixed(1), raysMs: +median(rayMs).toFixed(1), slowestRayMs: +median(rayMax).toFixed(1), worstFrameMs: +median(worsts).toFixed(1) });
     }
     if (SOLO) {
       let kills = 0;

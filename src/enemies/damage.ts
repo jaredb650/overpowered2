@@ -27,7 +27,7 @@ import { STUMP_FITS } from '../gore/stumps';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
-import { isBlunt } from '../weapons/mattock';
+import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { BLAST, OUTCOME_COUNT, OUTCOMES, rollBlast, tearsWaist, type BlastBody, type BlastOutcome, type BlastRoll, type OutcomeRule } from './blast';
 import { CHECK_CARRY, CHECK_MIN, CHECK_TOPPLE_MAX, CHECK_TOPPLE_MIN, checkStrength, SLIDE_KICK, SLIDE_TOPPLE } from './contact';
 import { ENEMIES, REGION_DAMAGE } from './data';
@@ -1716,6 +1716,16 @@ export class DamageModel {
       // Section 14.1: what kills a man all at once drops him where he is. Only a clock gives him time to go.
       if (!blownUp && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
       else this.ragdoll(e, d, force, twitch);
+      // The Mattock slug throws what it kills whole, further than buckshot (weapons/mattock.ts `slugThrow`), on every screen.
+      if (isSlugHit(d) && !e.def.machine && !e.isBoss) {
+        const speed = slugThrow(e.position.distanceTo(d.from ?? player.position));
+        _v.set(d.dir.x, 0, d.dir.z);
+        if (_v.lengthSq() > 1e-6) {
+          _v.normalize();
+          _v.y = SLUG.throwLift;
+          ctx.gore.fling?.(e.char, _v.normalize().multiplyScalar(speed * SLUG.throwMass));
+        }
+      }
     }
 
     // The Bellows throws what it kills: the corpse leaves whole, at the speed the shockwave gives its weight.

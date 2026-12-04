@@ -16,7 +16,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
-import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
+import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
@@ -30,7 +30,7 @@ import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
-import { flashBurst } from './mattockFire';
+import { flashBurst, slugWave } from './mattockFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
@@ -278,7 +278,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   shearMagwell: { look: 'none', sees: MAGWELL },
   shearLight: { look: 'light', sees: LIGHT },
   shearLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
-  mattockSlug: { look: 'round', sees: 'one heavy slug tracer and a big wall impact in place of the pellets' },
+  mattockSlug: { look: 'round', sees: 'one round through a file of men, a hole through each and the biggest swell, the men beside its line knocked flat (the host\'s knockdowns), the dead thrown down the line' },
   mattockRubber: { look: 'round', sees: 'one round, no blood where it lands, the report a little higher' },
   mattockFlash: { look: 'round', sees: 'one round and a white flash burst with a crack where it lands' },
   mattockDragon: { look: 'pellets', sees: 'a tongue of flame, wide shower of glowing sparks, orange tracers and scorches' },
@@ -351,7 +351,7 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
-  shots: 0, rays: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
+  shots: 0, rays: 0, slugWaves: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
   raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
@@ -360,6 +360,8 @@ export class Watcher {
   private def: WeaponDef = WEAPONS.smg;
   private weapon: WeaponId = 'smg';
   private readonly mods = new Set<ModId>();
+  /** The bodies near a teammate's slug, for its wave (host only). */
+  private readonly found: EnemyInstance[] = [];
   private puppet: Lance | null = null;
   private raufoss: Raufoss | null = null;
   private readonly shot: ShotSpec = { damage: 0, source: '', team: 'player' };
@@ -519,6 +521,11 @@ export class Watcher {
           if (def.load === 'flash') {
             flashBurst(this.ctx, res.end);
             WATCHED.flashBursts++;
+          }
+          // A teammate's slug: its wave is the host's to throw (mattockFire.ts `slugWave`), which every screen then shows.
+          if (def.slug && this.ctx.coop?.hosting) {
+            WATCHED.slugWaves++;
+            slugWave(this.ctx, origin, res.end, d, this.found);
           }
         }
         WATCHED.rays++;
