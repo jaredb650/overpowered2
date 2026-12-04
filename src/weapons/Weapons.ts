@@ -130,6 +130,10 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly recall = (slot: number): WeaponId | undefined => this.slotLast.get(slot);
   private drawLeft = 0;
   private holstered = false;
+  /** Optional single-slot weapon restriction (e.g. slot 6 pistols while driving a Quad/Moto in 1P). */
+  private _allowedSlot: number | null = null;
+  /** Weapon held before `setAllowedSlot` switched into the restricted slot, restored if lifted while holstered. */
+  private preRestrictWeapon: WeaponId | null = null;
   /** Executions' hold on the melee key (enemies/outpost/executions): set by that system. Null: F kicks on the press. */
   meleeHold: MeleeHold | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
@@ -509,6 +513,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.lastGun = STARTING_LOADOUT[0]!;
     this.pendingSwitch = null;
     this.holstered = false;
+    this._allowedSlot = null;
+    this.preRestrictWeapon = null;
     this.occupied = 0;
     this.meleeHeldT = -1;
     this.sword.reset();
@@ -985,10 +991,20 @@ export class Weapons implements WeaponSystem, Guard {
     // A key draws the first weapon the loadout names on it, so a mission that hands out the autocannon gets the
     // autocannon on 4, not the Sabot that now comes first there.
     for (const id of weapons) if (!this.slotLast.has(WEAPONS[id].slot)) this.slotLast.set(WEAPONS[id].slot, id);
+    this.preRestrictWeapon = null;
+    if (this._allowedSlot !== null) {
+      const allowed = this.ownedInSlot(this._allowedSlot);
+      if (allowed.length > 0) {
+        this.current = allowed[0]!;
+        this.slotLast.set(this._allowedSlot, this.current);
+      } else {
+        this._allowedSlot = null;
+      }
+    }
     if (this.holstered) {
       this.ctx.viewmodel.holster?.(0.01);
     } else {
-      this.ctx.viewmodel.equip?.(first, 0.01);
+      this.ctx.viewmodel.equip?.(this.current, 0.01);
     }
   }
 
@@ -1022,7 +1038,7 @@ export class Weapons implements WeaponSystem, Guard {
   /** The drop key's part: the gun in hand, unless the hands are busy with it (a reload, a draw, a swing, a grenade, a Gun Kata). */
   dropHeld(): GunKit | null {
     const busy = this.reloading || this.drawLeft > 0 || this.holstered || this.occupied > 0 || this.cooking || this.glUp || this.pendingSwitch !== null
-      || this.sword.committed || this.kicker.active || this.bayonet.busy || this.salvoLeft > 0 || this.kataQueue.length > 0;
+      || this.sword.committed || this.kicker.active || this.bayonet.busy || this.salvoLeft > 0 || this.kataQueue.length > 0 || this._allowedSlot !== null;
     return busy ? null : this.part(this.current);
   }
 
@@ -1103,7 +1119,64 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.viewmodel.holster(0.18);
     } else {
       this.beginDraw(this.current);
+      if (this.ammoEmpty(this.current)) this.autoReload = TUNING.autoReloadDelay;
     }
+  }
+
+  get allowedSlot(): number | null {
+    return this._allowedSlot;
+  }
+
+  private ownedInSlot(slot: number): WeaponId[] {
+    const family = familyOfSlot(slot);
+    const out: WeaponId[] = [];
+    for (let i = 0; i < family.length; i++) {
+      const id = family[i]!;
+      if (this.owned.has(id)) out.push(id);
+    }
+    for (let i = 0; i < WEAPON_ORDER.length; i++) {
+      const id = WEAPON_ORDER[i]!;
+      if (WEAPONS[id].slot === slot && this.owned.has(id) && !out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+
+  setAllowedSlot(slot: number | null): boolean {
+    if (slot === null) {
+      if (this._allowedSlot === null) return true;
+      this._allowedSlot = null;
+      const restore = this.preRestrictWeapon;
+      this.preRestrictWeapon = null;
+      // Restore the pre-vehicle weapon silently when holstered (e.g. returning to 3P); if unholstered
+      // (bailing out or switching straight to passenger while shooting), keep the held pistol in hand.
+      if (this.holstered && restore && restore !== this.current && this.owned.has(restore)) {
+        this.current = restore;
+      }
+      return true;
+    }
+
+    const candidates = this.ownedInSlot(slot);
+    if (candidates.length === 0) return false;
+
+    const alreadyInSlot = WEAPONS[this.current].slot === slot && this.owned.has(this.current);
+    if (!alreadyInSlot && this._allowedSlot === null) {
+      this.preRestrictWeapon = this.current;
+    }
+    this._allowedSlot = slot;
+
+    if (!alreadyInSlot) {
+      const remembered = this.slotLast.get(slot);
+      const pick = remembered !== undefined && candidates.includes(remembered) ? remembered : candidates[0]!;
+      if (this.holstered) {
+        this.pendingSwitch = null;
+        this.glUp = false;
+        this.current = pick;
+        this.slotLast.set(slot, pick);
+      } else {
+        this.switchTo(pick);
+      }
+    }
+    return true;
   }
 
   /**
@@ -1306,7 +1379,7 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     this.readSwitch();
-    this.updateGrenade(dt);
+    if (this._allowedSlot === null) this.updateGrenade(dt);
     this.updateZoom();
     this.updateLaser();
     this.updateDrySwap(dt);
@@ -1331,7 +1404,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.drawLeft > 0) return;
     }
 
-    if (c.input.pressed('melee') && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
+    if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
       this.meleePress();
       return;
     }
@@ -1435,12 +1508,17 @@ export class Weapons implements WeaponSystem, Guard {
   private readSwitch(): void {
     const { input } = this.ctx;
     for (let i = 0; i < SLOT_ACTIONS.length; i++) {
+      if (this._allowedSlot !== null && i !== this._allowedSlot) continue;
       if (!input.pressed(SLOT_ACTIONS[i]!)) continue;
       // The key of the slot in hand steps through its family. Any other key draws what was last held there.
       const id = pressSlot(i, this.pendingSwitch ?? this.current, this.owned, this.slotLast.get(i));
       if (id) this.switchTo(id);
     }
-    if (input.pressed('weaponLast')) this.switchTo(this.lastWeapon);
+    if (input.pressed('weaponLast')) {
+      if (this._allowedSlot === null || WEAPONS[this.lastWeapon].slot === this._allowedSlot) {
+        this.switchTo(this.lastWeapon);
+      }
+    }
     // While the Bellows carries something the wheel is its reach, not the next gun.
     if (!this.bellows.holding) {
       if (input.pressed('weaponNext')) this.cycle(1);
@@ -1455,12 +1533,22 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** The wheel walks number keys, not weapons: each notch lands on the member last held on the next key along. */
   private cycle(step: number): void {
+    if (this._allowedSlot !== null) {
+      const candidates = this.ownedInSlot(this._allowedSlot);
+      if (candidates.length > 1) {
+        const at = candidates.indexOf(this.current);
+        const next = candidates[((at < 0 ? 0 : at) + step + candidates.length) % candidates.length];
+        if (next) this.switchTo(next);
+      }
+      return;
+    }
     const id = wheelSlot(this.current, step, this.owned, this.recall);
     if (id) this.switchTo(id);
   }
 
   switchTo(id: WeaponId): void {
     if (id === this.current || !this.owned.has(id)) return;
+    if (this._allowedSlot !== null && WEAPONS[id].slot !== this._allowedSlot) return;
     // The blast is already swung. Taking it away now is the first game's slam sound with no slam.
     if (this.sword.committed) {
       this.pendingSwitch = id;
@@ -1944,6 +2032,14 @@ export class Weapons implements WeaponSystem, Guard {
    * the list, which is base weapons, each one's family members taking their turn straight after it.
    */
   private nextLoaded(): WeaponId {
+    if (this._allowedSlot !== null) {
+      const candidates = this.ownedInSlot(this._allowedSlot);
+      for (let k = 0; k < candidates.length; k++) {
+        const id = candidates[k]!;
+        if (id !== this.current && this.hasRounds(id)) return id;
+      }
+      return this.current;
+    }
     const own = familyOf(this.current);
     for (let k = 0; k < own.length; k++) if (own[k] !== this.current && this.hasRounds(own[k]!)) return own[k]!;
     const order = TUNING.ammo.fallback;
