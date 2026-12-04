@@ -327,6 +327,10 @@ export class MortarLandingRing {
     this.arcLine.frustumCulled = false;
 
     this.group.add(this.outerLine, this.innerLine, this.arcLine);
+    // The lines are rewritten in place as the range changes, so their bounding spheres would stay where the ring first was
+    // and cull it once it moves out of that spot's view (the arc is already exempt). Two lines are never worth culling.
+    this.outerLine.frustumCulled = false;
+    this.innerLine.frustumCulled = false;
     scene.add(this.group);
   }
 

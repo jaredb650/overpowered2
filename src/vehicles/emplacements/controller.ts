@@ -171,6 +171,8 @@ export class EmplacementController {
 
   /** Optional inspection override so sandbox contact sheets can pose the hands even outside a seat. */
   inspectHands = false;
+  /** Sandbox only: show the mortar's landing ring with nobody on the gun (the studio's outside shots). */
+  inspectRing = false;
 
   constructor(
     private readonly ctx: Ctx,
@@ -498,7 +500,7 @@ export class EmplacementController {
     }
 
     // Update landing ring while manned or under sandbox inspection.
-    if (seat || this.inspectHands) {
+    if (seat || this.inspectHands || this.inspectRing) {
       this.rig.root.updateMatrixWorld(true);
       this.rig.sockets.muzzle!.getWorldPosition(_muzzle);
       this.shared.landingRing.update(this.ctx, _muzzle, this.mortarTarget, this.mortarLaunchVel, this.mortarTofS);

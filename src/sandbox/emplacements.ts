@@ -189,7 +189,7 @@ class StudioVfx {
         if (p.active) continue;
         p.active = true;
         p.age = 0;
-        p.maxAge = 0.32 + Math.random() * 0.2;
+        p.maxAge = 0.55 + Math.random() * 0.3;
         p.startScale = radius * 0.22;
         p.endScale = radius * (0.55 + Math.random() * 0.25);
         const a = Math.random() * Math.PI * 2;
@@ -212,7 +212,7 @@ class StudioVfx {
         if (p.active) continue;
         p.active = true;
         p.age = 0;
-        p.maxAge = k === 0 ? 0.6 : 1.6;
+        p.maxAge = k === 0 ? 0.9 : 1.8;
         p.startScale = radius * (k === 0 ? 0.35 : 0.45);
         p.endScale = radius * (k === 0 ? 1.15 : 1.45);
         p.vel.set(0, k === 0 ? 1.6 : 2.6, 0);
@@ -739,6 +739,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
       const ctrl = mounts.mortar.controller!;
       ctrl.reset(0);
       ctrl.setMortarRange(65, 0);
+      ctrl.inspectRing = true;
       applyView('action');
       hudTitle.textContent = '81MM MORTAR // BALLISTIC ARC & LANDING RING';
     } else if (action === 'aa_burst') {
@@ -878,6 +879,8 @@ export default async function run(params: URLSearchParams): Promise<void> {
       mounts[k].heat.overheated = false;
     }
     mounts.mortar.controller!.setMortarRange(initRange, 0);
+    mounts.mortar.controller!.inspectRing = false;
+    mounts.mortar.controller!.onLeave(null);
     mounts.mortar.controller!.hideHands();
   }
 
