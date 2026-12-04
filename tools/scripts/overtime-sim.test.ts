@@ -15,7 +15,7 @@ import { expect, it } from 'vitest';
 type Line = Record<string, any>;
 
 /** Builds the map once per file (its contract and map are read at import) and plays the rounds. One JSON line a round. */
-async function simulate(rounds: readonly number[], seed: number, map: string, scenario: string, ROUND_CAP: number): Promise<Line[]> {
+async function simulate(rounds: readonly number[], seed: number, map: string, scenario: string, ROUND_CAP: number, withHooks = false): Promise<Line[]> {
   const globals = globalThis as unknown as Record<string, unknown>;
   globals.location = { search: `?contract=outpost&map=${map}` };
   const gradient = { addColorStop() {} };
@@ -146,8 +146,22 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
     }
   }
 
+  // Stage 2's hooks, exercised: hold every squad for the round's first 3 s, put rope squads on the second hover mark when it is
+  // free, and count what the squad and man hooks are told.
+  const hooked = { squads: 0, men: 0, leaders: 0, radios: 0, firstOut: -1, placed: 0, roundAt: 0 };
+  if (withHooks) waves.overtimeLoop.addHooks({
+    round: () => { hooked.roundAt = ctx.time.elapsed; hooked.firstOut = -1; },
+    holdsArrivals: () => ctx.time.elapsed - hooked.roundAt < 3,
+    place: (_sq, way, marks) => (way === 'rope' && marks ? { mark: marks.hover[1]!.id } : null),
+    squad: () => { hooked.squads++; if (hooked.firstOut < 0) hooked.firstOut = ctx.time.elapsed - hooked.roundAt; },
+    man: (_s, _os, seat) => { hooked.men++; if (seat === 'leader') hooked.leaders++; if (seat === 'radio') hooked.radios++; },
+  });
+  ctx.events.on('overtime:arrival', (e: { mark: string | null }) => { if (withHooks && e.mark === marksOf()?.hover[1]?.id) hooked.placed++; });
+  const marksOf = () => (waves.overtimeLoop as any).marks as { hover: { id: string }[] } | null;
+
   function runRound(n: number): Record<string, unknown> {
     const ot = waves.overtimeLoop;
+    for (const k of ['squads', 'men', 'leaders', 'radios', 'placed'] as const) hooked[k] = 0;
     waves.jumpTo(n);
     clearedAt = -1;
     arrivals.length = 0;
@@ -193,7 +207,8 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
       longestWait: +s.longestWait.toFixed(2), fallbacks: s.fallbacks,
       squads: arrivals.length, ways: shares, wantShares: r.shares,
       bigSquads: big.length, bigDrilled: big.filter(c => c.drilled).length,
-      item9: s.item9Rolled, nanMen: nanMen.size, nanPlayer,
+      item9: s.item9Rolled, nanMen: nanMen.size, nanPlayer, queuedDrift: s.queuedDrift, lateBinds: s.lateBinds,
+      hooks: withHooks ? { ...hooked } : null,
       left: clearedAt >= 0 ? [] : manager.alive.map((e: any) => ({ id: e.id, pinned: e.pinned, hp: Math.round(e.health), at: e.position.toArray().map((v: number) => +v.toFixed(1)), sur: soldierOf(e)?.surrendered, fate: soldierOf(e)?.fate, mode: e.mode, air: e.airborne, downed: e.downed, carried: e.carried, beh: e.behaviour?.name, task: soldierOf(e)?.task, stage: soldierOf(e)?.stage, dying: e.dying, health: e.health, ground: e.groundY, vs: e.verticalSpeed })),
       phase: waves.phase, allIn: ot.allIn, hostile: outpost.hostile, prisoners: outpost.prisoners, queued: manager.queued,
     };
@@ -238,23 +253,48 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
   return out;
 }
 
+/** Piece 1B's finish line for one simulated round. */
+function holds(r: Line): void {
+  const at = `round ${r.round} seed ${r.seed} ${r.map}`;
+  expect(r.entered, at).toBe(r.men);
+  expect(r.unbound, at).toBe(0);
+  expect(r.nanMen, at).toBe(0);
+  expect(r.peakHostile, at).toBeLessThanOrEqual(r.atOnce);
+  expect(r.peakAlive, at).toBeLessThanOrEqual(48);
+  expect(r.cleared, at).toBe(true);
+  expect(r.clearDelay, at).toBeLessThanOrEqual(10);
+  expect(r.longestWait, at).toBeLessThanOrEqual(20);
+  expect(r.commanderOrders, at).toBe(0);
+  expect(r.queuedDrift, at).toBe(0);
+  expect(r.lateBinds, at).toBe(0);
+}
+
+// Opt-in: any rounds, seeds and map, every round held to the finish line (a broken invariant fails the run).
 it.skipIf(!process.env.OT_SIM)('overtime rounds in the headless sim (probe)', async () => {
   const rounds = (process.env.OT_ROUNDS ?? '11,14,20,26,30').split(',').map(Number);
-  await simulate(rounds, Number(process.env.OT_SEED ?? 7), process.env.OT_MAP ?? 'killhouse', process.env.OT_SCENARIO ?? 'rounds', Number(process.env.OT_ROUND_CAP ?? 900));
+  const scenario = process.env.OT_SCENARIO ?? 'rounds';
+  const out = await simulate(rounds, Number(process.env.OT_SEED ?? 7), process.env.OT_MAP ?? 'killhouse', scenario, Number(process.env.OT_ROUND_CAP ?? 900));
+  if (scenario === 'retire') {
+    expect(Object.keys(out[0]!.before).length).toBeGreaterThan(20);
+    expect(out[0]!.after).toEqual({});
+    expect(out[0]!.surrender).toBe(true);
+    expect(out[1]!.retiredSeenDuring11).toEqual({});
+    holds(out[1]!);
+  } else for (const r of out) holds(r);
 });
 
 // Always on: one forced round on the real Kill House, held to piece 1B's finish line (a few seconds).
 it.skipIf(!!process.env.OT_SIM)('a forced round 26 brings its men by gate, rope and canopy, under the caps, and clears', async () => {
-  const [r] = await simulate([26], 7, 'killhouse', 'rounds', 420);
-  expect(r!.entered).toBe(r!.men);
-  expect(r!.unbound).toBe(0);
-  expect(r!.nanMen).toBe(0);
-  expect(r!.peakHostile).toBeLessThanOrEqual(r!.atOnce);
-  expect(r!.peakAlive).toBeLessThanOrEqual(48);
-  expect(r!.cleared).toBe(true);
-  expect(r!.clearDelay).toBeLessThanOrEqual(10);
-  expect(r!.longestWait).toBeLessThanOrEqual(20);
+  const [r] = await simulate([26], 7, 'killhouse', 'rounds', 600, true);
+  holds(r!);
   expect(r!.ways.rope).toBeGreaterThan(0);
   expect(r!.ways.parachute).toBeGreaterThan(0);
-  expect(r!.commanderOrders).toBe(0);
+  // Stage 2's hooks: held 3 s, every squad and man reported, a leader and a radio man in every regular squad, rope on the asked mark.
+  const h = r!.hooks;
+  expect(h.firstOut).toBeGreaterThanOrEqual(3);
+  expect(h.squads).toBe(r!.squads);
+  expect(h.men).toBe(r!.men);
+  expect(h.leaders).toBe(r!.squads);
+  expect(h.radios).toBeGreaterThanOrEqual(r!.squads - 1);
+  expect(h.placed).toBeGreaterThan(0);
 }, 120000);

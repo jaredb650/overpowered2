@@ -22,37 +22,39 @@ import { ACTIVE } from '../../../contracts/select';
 import type { Enemy } from '../../Enemy';
 import type { EnemyManager } from '../../EnemyManager';
 import { ParatrooperSystem } from '../../rooftop/paratroopers';
-import { FastRopeHeli } from '../../vehicles/transport';
+import type { FastRopeHeli } from '../../vehicles/transport';
 import type { Outpost } from '../index';
 import { RANK_ORDER, type Rank } from '../rank';
-import { soldierOf } from '../soldier';
+import { soldierOf, type Soldier } from '../soldier';
 import { setSquadCap } from '../squad';
 import type { OutpostSquad } from '../squad';
-import { composeOvertimeRound, type OtSquad, type OtWave } from './compose';
+import { composeOvertimeRound, type OtSquad, type OtWave, type Seat } from './compose';
 import { approachFrom, marksFor, pickMark } from './marks';
 import {
-  ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, nextItem9Chance, OT_MAX_ALIVE, overtimeRound, sheetOf, statWave,
-  type OvertimeMarks, type OvertimeRound, type RetiredId, type Way,
+  ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, ITEM9_CHANCE, OT_MAX_ALIVE, overtimeRound, statWave, type DropMark, type HoverMark,
+  type OvertimeMarks, type OvertimeRound, type Point, type RetiredId, type Way,
 } from './plan';
 import { retireCommander } from './retire';
-import { builderOf, troopSeats, TroopLedger } from './troops';
+import { SkySlots } from './sky';
+import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 
 /** Seconds between men through a gate, and between squads going out (Dread stretches the second, as in rounds 1 to 10). */
 const MAN_GAP = 0.55;
 const SQUAD_GAP = 3.2;
-/** Break between Overtime rounds before the supply pod stretches it: the Commander's briefing break (8 + 5). */
-export const OT_BREAK = 13;
-/** Transports and drop planes out at once (Rooftop's rule). */
-export const MAX_TRANSPORTS = 2;
-export const MAX_DROP_PLANES = 2;
+/**
+ * Seconds of break between Overtime rounds, before the supply pod stretches it (to 25 s alone; co-op's team break is its own).
+ * The Commander's briefing break (8 + 5), so Whitcombe's commitments have time to be read. A number to tune after playtesting.
+ */
+export const OT_BREAK_S = 13;
 /** Squads looked at past a blocked one. */
 const LOOKAHEAD = 5;
 /** Seconds with room on the field and no way free before a squad walks in by gate instead. */
 const FALLBACK_AFTER = 8;
 /** Metres a transport starts out along its approach heading. */
 const APPROACH_DIST = 125;
-/** A man spawning this close to one of our transports came down its rope. */
-const ROPE_BIND = 10;
+/** Where a later stage wants a squad to land: one of the map's marks by id (rope: a hover mark, parachute: a drop mark), or a
+ * point on the ground for a squad walking in (a gate of its choosing, the boss's entrance). */
+export type Placement = { mark: string } | { at: Point };
 
 /**
  * Where stage 2 (the smarter squads: a platoon leader and schemes) and the later boss stage plug in. All optional. The loop calls
@@ -61,8 +63,15 @@ const ROPE_BIND = 10;
 export interface OvertimeHooks {
   /** A round starts, after its squads are composed. Whitcombe's intent and the platoon's plan start here. */
   round?(r: OvertimeRound, wave: OtWave): void;
-  /** A squad has formed for its arrival, before its first man is on the field. */
+  /** A squad has formed for its arrival, before its first man is on the field (a rope squad: as its transport comes to the hover). */
   squad?(os: OutpostSquad, sq: OtSquad): void;
+  /** A man of the round is on the field, in his seat (compose.ts `Seat`; stage 2 deals the platoon's seats in `round`). */
+  man?(s: Soldier, os: OutpostSquad, seat: Seat, index: number): void;
+  /** Where this squad lands (the reserve's spot, the one exit left open, a boss's entrance); null leaves it to the loop. A mark
+   * that is busy or not of the squad's way is ignored. */
+  place?(sq: OtSquad, way: Way, marks: OvertimeMarks | null): Placement | null;
+  /** True while no squad may go out (a scheme waiting for its moment). Waiting while held is not counted as a gap. */
+  holdsArrivals?(): boolean;
   /** Every frame while Overtime runs. */
   update?(dt: number): void;
   /** The round's boss slot (`r.boss`): the boss stage brings him. Called once as the round starts. */
@@ -90,6 +99,8 @@ interface GateStream {
   seat: number;
   clock: number;
   at: THREE.Vector3;
+  /** `at` is a later stage's chosen entrance, not yet the first man's gate. */
+  chosen: boolean;
 }
 
 export interface OvertimeStats {
@@ -108,6 +119,10 @@ export interface OvertimeStats {
   /** Longest stretch, in seconds, with a squad waiting, room for it on the field, and nothing sent. */
   longestWait: number;
   item9Rolled: boolean;
+  /** Most the enemies-left count (`manager.queued`) ever differed from the men still to come. Must stay 0. */
+  queuedDrift: number;
+  /** Squads bound only as their first man appeared (the `squad` hook came late). Must stay 0. */
+  lateBinds: number;
 }
 
 const freshStats = (): OvertimeStats => ({
@@ -120,10 +135,9 @@ const freshStats = (): OvertimeStats => ({
   peakAlive: 0,
   longestWait: 0,
   item9Rolled: false,
+  queuedDrift: 0,
+  lateBinds: 0,
 });
-
-/** Aircraft models waiting to leave the scene before their geometry is freed. More than this and the oldest are let go. */
-const MAX_PENDING_MODELS = 32;
 
 const _v = new THREE.Vector3();
 const _from = new THREE.Vector3();
@@ -133,6 +147,10 @@ export class OvertimeLoop {
   readonly ledger = new TroopLedger();
   readonly paratroopers: ParatrooperSystem;
   readonly hooks: OvertimeHooks[] = [];
+  /** What is up in the sky, from every piece (sky.ts). Later stages register their aircraft here. */
+  readonly sky = new SkySlots();
+  /** Item 9 came this round (his builder brought him). */
+  private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
   entered = false;
   round: OvertimeRound | null = null;
@@ -148,13 +166,6 @@ export class OvertimeLoop {
   private readonly air: Arrival[] = [];
   private readonly bySquad = new WeakMap<OutpostSquad, Arrival>();
   private readonly markUsedAt = new Map<string, number>();
-  /**
-   * Transports and drop planes build their model's geometry fresh each time (Airframe, warthogModel) and never free it, which a
-   * Rooftop run hardly notices and an Overtime run of 10 rounds does (soak: buffers kept growing). The loop frees each one's own
-   * geometry once it has left the scene. Shared pieces (the floodlight cone) are skipped. The real fix belongs in
-   * vehicles/transport.ts and rooftop/paratroopers.ts.
-   */
-  private readonly models: { root: THREE.Object3D; keep: THREE.BufferGeometry | null }[] = [];
   private clock = 0;
   private waited = 0;
   private stuck = 0;
@@ -178,7 +189,7 @@ export class OvertimeLoop {
     this.markUsedAt.clear();
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
-    this.freeModels(true);
+    this.sky.reset();
     this.ledger.reset();
     this.o.gradeRoll = null;
     setSquadCap(0);
@@ -217,19 +228,21 @@ export class OvertimeLoop {
     o.setWave(n);
 
     // Item 9: a chance on every ordinary round from 15 (the table's base is 0 on machine and boss rounds), growing while he does
-    // not come; never two at once.
-    const ordinary = r.item9Chance > 0;
-    this.item9Chance = ordinary ? this.item9Running : 0;
+    // not come; never two at once; and nothing at all until his builder exists (troops.ts `item9Roll`).
+    const i9 = item9Roll(r.item9Chance, this.item9Running, isBuilt('item9'), this.ledger.alive('item9'), this.roll);
+    this.item9Chance = i9.chance;
+    this.item9Running = i9.next;
+    this.item9Brought = false;
     const c = this.o.commander;
     const wave = composeOvertimeRound(r, {
       roll: this.roll,
       have: new Set(c.fielded.filter(id => c.has(id))),
       seat: sq => this.ledger.seat(sq),
-      item9Chance: this.ledger.alive('item9') > 0 ? 0 : this.item9Chance,
+      item9Chance: 0,
     });
+    wave.item9 = i9.comes;
     this.wave = wave;
     this.stats.item9Rolled = wave.item9;
-    if (ordinary) this.item9Running = nextItem9Chance(this.item9Running, wave.item9);
 
     // The Commander's kept teams take their posts through his units, by the squad's place in the round.
     c.units.setPlans(wave.squads.map(s => s.plan));
@@ -268,12 +281,15 @@ export class OvertimeLoop {
   /** Every frame, in a round or a break. */
   update(dt: number, spawning: boolean): void {
     this.paratroopers.update(dt);
+    this.bindMusters();
     this.pruneAir();
     if (spawning && this.round) {
       this.feed(dt);
       const s = this.stats;
       s.peakHostile = Math.max(s.peakHostile, this.o.hostile);
       s.peakAlive = Math.max(s.peakAlive, this.manager.alive.length);
+      // The enemies-left count must be exactly the men still to come, whatever way they come by.
+      s.queuedDrift = Math.max(s.queuedDrift, Math.abs(this.manager.queued - this.inbound));
     }
     for (const h of this.hooks) h.update?.(dt);
   }
@@ -311,6 +327,8 @@ export class OvertimeLoop {
   private feed(dt: number): void {
     this.streamGate(dt);
     if (this.queue.length === 0) return;
+    // A later stage holding every squad for its moment: not a gap, and nothing goes.
+    for (const h of this.hooks) if (h.holdsArrivals?.()) return;
     this.clock -= dt;
     const room = this.roomFor();
     // The longest a waiting squad that fits stood with nothing sent (the finish line's "no gap over 20 s").
@@ -326,6 +344,7 @@ export class OvertimeLoop {
       if (a.sq.members.length > room || !this.wayOpen(a.way)) continue;
       this.queue.splice(i, 1);
       this.dispatch(a, a.way);
+      if (this.wave?.item9 && !this.item9Brought) this.item9Brought = this.bringItem9();
       return;
     }
     // Room, but every way that fits is busy. After a while the first that fits walks in instead.
@@ -363,17 +382,30 @@ export class OvertimeLoop {
     return n;
   }
 
+  /** Marks with an arrival still on them (a transport with men aboard or on the ropes, men still coming down): a hard no. */
+  private busyMarks(): Set<string> {
+    const busy = new Set<string>();
+    for (const a of this.air) if (a.mark) busy.add(a.mark);
+    return busy;
+  }
+
   private wayOpen(way: Way): boolean {
     if (way === 'gate') return this.stream === null;
     if (!this.marks || !this.manager.vehicles) return false;
-    if (way === 'rope') return this.transports() < MAX_TRANSPORTS && this.marks.hover.length > 0;
-    return this.paratroopers.activeJets < MAX_DROP_PLANES && this.marks.drop.length > 0;
+    const busy = this.busyMarks();
+    if (way === 'rope') return this.sky.room('transport') && this.marks.hover.some(m => !busy.has(m.id));
+    return this.sky.room('dropPlane') && this.marks.drop.some(m => !busy.has(m.id));
   }
 
-  private transports(): number {
-    let n = 0;
-    for (const a of this.air) if (a.heli && a.heli.alive && !a.heli.retired && a.heli.hasActivePayload) n++;
-    return n;
+  /** A later stage's choice of mark for this squad, if it names a free mark of the right kind. */
+  private placed<T extends HoverMark | DropMark>(a: Arrival, way: Way, list: readonly T[], busy: ReadonlySet<string>): T | null {
+    for (const h of this.hooks) {
+      const p = h.place?.(a.sq, way, this.marks);
+      if (!p || !('mark' in p)) continue;
+      const m = list.find(k => k.id === p.mark);
+      if (m && !busy.has(m.id)) return m;
+    }
+    return null;
   }
 
   private dispatch(a: Arrival, way: Way): void {
@@ -383,16 +415,19 @@ export class OvertimeLoop {
     this.waited = this.stuck = 0;
     this.clock = SQUAD_GAP * o.dread.hesitation;
     const marks = this.marks;
+    const busy = this.busyMarks();
+    const near = (k: HoverMark | DropMark): number => o.playerDistance(_v.set(k.x, k.y, k.z));
     let sent = false;
     if (way === 'rope' && marks && this.manager.vehicles) {
-      const m = pickMark(marks.hover, k => o.playerDistance(_v.set(k.x, k.y, k.z)), this.markUsedAt, now, this.roll);
+      const m = this.placed(a, way, marks.hover, busy) ?? pickMark(marks.hover, near, this.markUsedAt, now, this.roll, busy);
       if (m) {
         const ap = marks.approaches[Math.floor(this.roll() * marks.approaches.length)]!;
         const from = approachFrom(ap, m.x, m.z, APPROACH_DIST);
         _from.set(from.x, Math.max(from.y, m.y + m.hover + 8), from.z);
         _lz.set(m.x, m.y, m.z);
-        a.heli = this.manager.vehicles.spawnTransport(_from, _lz, m.y + m.hover, a.sq.members, null);
-        this.watchModel(a.heli['frame'].root, (a.heli['floodlight'] as THREE.Mesh).geometry);
+        const heli = this.manager.vehicles.spawnTransport(_from, _lz, m.y + m.hover, a.sq.members, null);
+        a.heli = heli;
+        this.sky.add('transport', () => heli.alive && !heli.retired && heli.hasActivePayload);
         a.mark = m.id;
         this.markUsedAt.set(m.id, now);
         this.air.push(a);
@@ -400,27 +435,33 @@ export class OvertimeLoop {
         sent = true;
       }
     } else if (way === 'parachute' && marks) {
-      const m = pickMark(marks.drop, k => o.playerDistance(_v.set(k.x, k.y, k.z)), this.markUsedAt, now, this.roll);
+      const m = this.placed(a, way, marks.drop, busy) ?? pickMark(marks.drop, near, this.markUsedAt, now, this.roll, busy);
       if (m) {
         const ap = marks.approaches[Math.floor(this.roll() * marks.approaches.length)]!;
         // `launchDrop` takes the plane's travel as a bearing in the ground plane; an approach mark's yaw travels (-sin, -cos).
         const bearing = Math.atan2(-Math.cos(ap.yaw), -Math.sin(ap.yaw));
         const before = o.squads.length;
         this.paratroopers.launchDrop(m, a.sq.members, bearing);
-        const drops = this.paratroopers['drops'];
-        const jet = drops[drops.length - 1]?.jet;
-        if (jet) this.watchModel(jet, null);
         a.mark = m.id;
         this.markUsedAt.set(m.id, now);
         if (o.squads.length > before) this.bind(o.squads[o.squads.length - 1]!, a);
         this.air.push(a);
+        this.sky.add('dropPlane', () => this.air.includes(a) && a.entered < a.sq.members.length);
         sent = true;
       }
     }
     if (!sent) {
       if (way !== 'gate') this.stats.fallbacks++;
       a.way = 'gate';
-      this.stream = { arrival: a, seat: 0, clock: 0, at: new THREE.Vector3() };
+      let at: THREE.Vector3 | null = null;
+      for (const h of this.hooks) {
+        const p = h.place?.(a.sq, 'gate', marks);
+        if (p && 'at' in p) {
+          at = new THREE.Vector3(p.at.x, p.at.y, p.at.z);
+          break;
+        }
+      }
+      this.stream = { arrival: a, seat: 0, clock: 0, at: at ?? new THREE.Vector3(), chosen: at !== null };
       this.streamGate(0);
     }
     this.stats.squads[a.way]++;
@@ -439,7 +480,8 @@ export class OvertimeLoop {
     const a = st.arrival;
     const id: EnemyId = a.sq.members[st.seat]!;
     if (st.seat === 0) {
-      o.formSquad(a.sq.members.length);
+      // A later stage's own entrance (`place` with a point), or a gate out of sight.
+      o.formSquad(a.sq.members.length, st.chosen ? st.at : undefined);
       const os = o.squads[o.squads.length - 1]!;
       this.bind(os, a);
       o.commander.units.onSquadFormed(a.sq.plan ? a.index : -1);
@@ -464,54 +506,34 @@ export class OvertimeLoop {
     for (const h of this.hooks) h.squad?.(os, a.sq);
   }
 
-  /** Every soldier spawned while Overtime runs: which arrival he is, and his troop seat if he sits in one. */
+  /** A transport that has come to the hover has mustered its squad: bound now, before its first man is on the rope. */
+  private bindMusters(): void {
+    for (const a of this.air) if (a.heli && !a.os && a.heli.mustered) this.bind(a.heli.mustered, a);
+  }
+
+  /** Every soldier spawned while Overtime runs: which arrival he is, his seat, and his troop seat if he sits in one. */
   private onSpawned(e: Enemy): void {
     if (!this.entered || !this.round) return;
     const s = soldierOf(e);
     if (!s) return;
-    let a = this.bySquad.get(s.squad);
-    if (!a) {
-      // A rope man: his squad was mustered by the transport as it came to the hover. Bind it by the rope he came down.
-      for (const x of this.air) {
-        if (!x.heli || x.os || x.heli.retired) continue;
-        if (x.heli.center.distanceTo(e.position) <= ROPE_BIND) {
-          this.bind(s.squad, x);
-          a = x;
-          break;
-        }
-      }
+    if (!this.bySquad.has(s.squad)) {
+      // Should never be needed (`update` binds a transport's squad the frame it musters); counted so a test can say so.
+      this.bindMusters();
+      if (this.bySquad.has(s.squad)) this.stats.lateBinds++;
     }
+    const a = this.bySquad.get(s.squad);
     if (!a) {
       this.stats.unbound++;
       return;
     }
     const seat = a.entered++;
     this.stats.entered[a.way]++;
-    const troop = a.sq.troop;
-    if (troop && troopSeats(a.sq.members, sheetOf(troop)?.men ?? 1).includes(seat)) this.ledger.claim(troop, s, s.squad);
-  }
-
-  private watchModel(root: THREE.Object3D, keep: THREE.BufferGeometry | null): void {
-    if (this.models.length >= MAX_PENDING_MODELS) this.models.shift();
-    this.models.push({ root, keep });
-  }
-
-  /** Frees the geometry of aircraft models that have left the scene (or all of them, at a reset). */
-  private freeModels(all = false): void {
-    for (let i = this.models.length - 1; i >= 0; i--) {
-      const m = this.models[i]!;
-      if (m.root.parent && !all) continue;
-      m.root.removeFromParent();
-      m.root.traverse(o => {
-        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
-        if ((o as THREE.Mesh).isMesh && g && g !== m.keep) g.dispose();
-      });
-      this.models.splice(i, 1);
-    }
+    const name = a.sq.seats[seat] ?? 'member';
+    if (a.sq.troop && name === 'troop') this.ledger.claim(a.sq.troop, s, s.squad);
+    for (const h of this.hooks) h.man?.(s, s.squad, name, seat);
   }
 
   private pruneAir(): void {
-    this.freeModels();
     for (let i = this.air.length - 1; i >= 0; i--) {
       const a = this.air[i]!;
       if (a.heli) {
@@ -534,6 +556,10 @@ export class OvertimeLoop {
     const b = builderOf('item9');
     if (!b?.arrive || !this.wave?.item9) return false;
     if (!this.o.commander.farGate(_v)) return false;
-    return b.arrive(_v, 'gate') !== null;
+    const e = b.arrive(_v, 'gate');
+    if (!e) return false;
+    // On the field he counts against his own alive cap, so no round rolls a second while he lives.
+    this.ledger.loose('item9', e);
+    return true;
   }
 }

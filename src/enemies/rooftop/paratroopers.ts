@@ -132,6 +132,15 @@ function buildCanopyMesh(): THREE.Group {
   return group;
 }
 
+/** The drop plane is built fresh for each drop (warthogModel), so its geometry goes with it. */
+function freeJet(jet: THREE.Group): void {
+  jet.removeFromParent();
+  jet.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) m.geometry.dispose();
+  });
+}
+
 const _pos = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _look = new THREE.Vector3();
@@ -227,7 +236,7 @@ export class ParatrooperSystem {
       if (d.along >= JET_EXIT_DIST) {
         // Safety net: if a very large dt jumped past exit before deploying all troops, release remaining cleanly.
         while (d.remaining.length > 0) this.deployParatrooper(d);
-        d.jet.removeFromParent();
+        freeJet(d.jet);
         this.drops.splice(i, 1);
       }
     }
@@ -357,7 +366,7 @@ export class ParatrooperSystem {
         this.manager.queued = Math.max(0, this.manager.queued - d.remaining.length);
         d.remaining.length = 0;
       }
-      d.jet.removeFromParent();
+      freeJet(d.jet);
     }
     this.drops.length = 0;
 

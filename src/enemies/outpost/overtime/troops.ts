@@ -13,7 +13,7 @@
 import type { Enemy } from '../../Enemy';
 import type { Soldier } from '../soldier';
 import type { OtSquad } from './compose';
-import { sheetOf, type OvertimeRound, type TroopId, type TroopOpen, type Way } from './plan';
+import { nextItem9Chance, sheetOf, type OvertimeRound, type TroopId, type TroopOpen, type Way } from './plan';
 
 /** What a stage-2 troop gives the loop. Everything else about him lives in his own file. */
 export interface TroopBuilder {
@@ -140,6 +140,12 @@ export class TroopLedger {
     return true;
   }
 
+  /** A troop with no squad seat (Item 9) has arrived: on the field, he counts against his own alive cap. */
+  loose(id: TroopId, e: Enemy): void {
+    this.units.push({ troop: id, men: [e], uids: [e.uid] });
+    this.unitOf.set(e, this.units[this.units.length - 1]!);
+  }
+
   /** The troop a body is, or null. */
   troopOf(e: Enemy): TroopId | null {
     const u = this.unitOf.get(e);
@@ -176,4 +182,15 @@ export function troopSeats(members: readonly string[], men: number): number[] {
   const out: number[] = [];
   for (let i = members.length - 1; i >= 1 && out.length < men; i--) if (members[i] === 'trooper') out.push(i);
   return out;
+}
+
+/**
+ * Item 9's roll for one round. `base` is the round's table chance (0 before round 15 and on machine and boss rounds); `running` the
+ * chance with its pity so far. Nothing is rolled and the pity does not move until his builder exists, so `comes` is never true for a
+ * man who cannot come; and never while one is already out (never two).
+ */
+export function item9Roll(base: number, running: number, built: boolean, aliveNow: number, roll: () => number): { chance: number; comes: boolean; next: number } {
+  if (!built || base <= 0 || aliveNow > 0) return { chance: 0, comes: false, next: running };
+  const comes = roll() < running;
+  return { chance: running, comes, next: nextItem9Chance(running, comes) };
 }

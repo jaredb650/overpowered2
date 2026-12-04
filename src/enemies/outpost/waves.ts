@@ -9,7 +9,7 @@ import { Commander } from '../commander';
 import { composeOutpostWave, MAX_HOSTILE } from './doctrine';
 import type { Outpost } from './index';
 import { forcedOvertime } from './overtime/dev';
-import { OT_BREAK, OvertimeLoop } from './overtime/loop';
+import { OT_BREAK_S, OvertimeLoop } from './overtime/loop';
 import { FIRST_OT_ROUND } from './overtime/plan';
 
 const INTERMISSION = 8;
@@ -179,7 +179,7 @@ export class OutpostWaves implements WaveSystem {
       this.phase = 'intermission';
       ctx.events.emit('wave:clear', { wave: this.wave, bonus: ot.round.clearScore });
       ot.cleared(this.wave);
-      this.nextWaveIn = OT_BREAK;
+      this.nextWaveIn = OT_BREAK_S;
       return;
     }
     if (this.cursor < this.queue.length || manager.queued > 0 || this.o.hostile > 0 || this.o.commander.person.pending) return;

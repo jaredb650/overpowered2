@@ -17,20 +17,25 @@ export const LAND_CLEAR = 15;
 /** Seconds a mark rests after use, so two squads do not land on each other's heads. */
 export const MARK_REST = 14;
 
+const NONE: ReadonlySet<string> = new Set();
+
 interface Scored<T> {
   mark: T;
   score: number;
 }
 
 /**
- * The best mark for an arrival: clear of every player, rested, and in a fighting band (not across the map), with a little chance
+ * The best mark for an arrival: not busy, clear of every player, rested, and in a fighting band (not across the map), with a little chance
  * so a round does not use one corner. `near` is the distance to the nearest player; `usedAt` the last use by id.
  */
 export function pickMark<T extends HoverMark | DropMark>(
   marks: readonly T[], near: (m: T) => number, usedAt: ReadonlyMap<string, number>, now: number, roll: () => number,
+  busy: ReadonlySet<string> = NONE,
 ): T | null {
   let best: Scored<T> | null = null;
   for (const m of marks) {
+    // An arrival still on it (a transport hovering, men still coming down): never two on one mark.
+    if (busy.has(m.id)) continue;
     const d = near(m);
     if (d < LAND_CLEAR) continue;
     const rested = now - (usedAt.get(m.id) ?? -Infinity) > MARK_REST;

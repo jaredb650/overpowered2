@@ -11,8 +11,13 @@ import { approachFrom, LAND_CLEAR, marksFor, pickMark } from './marks';
 import {
   AFTER_ROUND_10, ITEM9_CHANCE, MARK_RULES, nextItem9Chance, OT_MAX_ALIVE, overtimeRound, RETIRED, statWave, WAYS, type Way,
 } from './plan';
-import { RETIRED_JOBS } from './retire';
-import { registerTroop, troopSeats, TroopLedger, unregisterTroop } from './troops';
+import { RETIRED_JOBS, retireCommander } from './retire';
+import { SKY_LIMITS, SkySlots } from './sky';
+import { item9Roll, registerTroop, troopSeats, TroopLedger, unregisterTroop } from './troops';
+import type { Commander } from '../../commander';
+import type { Outpost } from '../index';
+import type { Enemy } from '../../Enemy';
+import { seatsOf } from './compose';
 
 const ROUNDS = [11, 12, 13, 14, 15, 17, 18, 20, 24, 25, 26, 30, 34, 40];
 const ALL_HAVE = new Set<AdaptationId>(ADAPTATIONS.map(a => a.id));
@@ -241,5 +246,129 @@ describe('the marks (1C\'s, read from the map plans)', () => {
 describe('caps', () => {
   it('no round asks for more at once than the 48 bodies allow', () => {
     for (let n = 11; n <= 60; n++) expect(overtimeRound(n).atOnce).toBeLessThan(OT_MAX_ALIVE);
+  });
+});
+
+describe('fix pass (Fable review)', () => {
+  it('never lands two arrivals on one mark: a busy mark is a hard no, whatever its score', () => {
+    const m = marksFor('killhouse')!;
+    const busy = new Set(m.hover.slice(0, m.hover.length - 1).map(h => h.id));
+    for (let seed = 1; seed <= 40; seed++) {
+      const p = pickMark(m.hover, () => 30, new Map(), 0, mulberry32(seed), busy);
+      expect(p!.id).toBe(m.hover[m.hover.length - 1]!.id);
+    }
+    expect(pickMark(m.hover, () => 30, new Map(), 0, mulberry32(1), new Set(m.hover.map(h => h.id)))).toBeNull();
+  });
+
+  it('rolls Item 9 only once he is built, keeps the pity still until then, and never while one is out', () => {
+    // Not built: no roll, no pity, never coming.
+    for (let seed = 1; seed <= 50; seed++) expect(item9Roll(0.3, 0.5, false, 0, mulberry32(seed))).toEqual({ chance: 0, comes: false, next: 0.5 });
+    // Built, one already out: never two.
+    for (let seed = 1; seed <= 50; seed++) expect(item9Roll(0.3, 0.6, true, 1, mulberry32(seed)).comes).toBe(false);
+    // Machine and boss rounds (base 0): nothing.
+    expect(item9Roll(0, 0.6, true, 0, () => 0).comes).toBe(false);
+    // Built and clear: the running chance, with pity growing and resetting.
+    expect(item9Roll(0.3, 0.4, true, 0, () => 0.99)).toEqual({ chance: 0.4, comes: false, next: 0.5 });
+    expect(item9Roll(0.3, 0.4, true, 0, () => 0.1)).toEqual({ chance: 0.4, comes: true, next: 0.3 });
+  });
+
+  it('records Item 9 in the ledger when he arrives, so his alive cap holds', () => {
+    const ledger = new TroopLedger();
+    ledger.begin(overtimeRound(15));
+    const body = { alive: true, uid: 77 } as unknown as Enemy;
+    expect(ledger.alive('item9')).toBe(0);
+    ledger.loose('item9', body);
+    expect(ledger.alive('item9')).toBe(1);
+    expect(ledger.troopOf(body)).toBe('item9');
+    (body as { alive: boolean }).alive = false;
+    expect(ledger.alive('item9')).toBe(0);
+  });
+
+  it('counts every aircraft up in one shared sky, by kind and in all', () => {
+    const sky = new SkySlots();
+    let a = true, b = true;
+    sky.add('transport', () => a);
+    expect(sky.room('transport')).toBe(true);
+    sky.add('transport', () => b);
+    expect(sky.count('transport')).toBe(2);
+    expect(sky.room('transport')).toBe(false);
+    // Another piece's machines fill the whole sky: no drop plane either.
+    for (let i = 0; i < SKY_LIMITS.total - 2; i++) sky.add('helicopter', () => true);
+    expect(sky.room('dropPlane')).toBe(false);
+    a = false;
+    expect(sky.count('transport')).toBe(1);
+    expect(sky.room('dropPlane')).toBe(true);
+    b = false;
+    sky.reset();
+    expect(sky.count()).toBe(0);
+  });
+
+  it('seats every squad: a leader first, a radio man on the first other rifle, a troop in its own seats', () => {
+    expect(seatsOf({ members: ['trooper', 'gunner', 'trooper', 'brute', 'trooper'], troop: null })).toEqual(['leader', 'member', 'radio', 'member', 'member']);
+    expect(seatsOf({ members: ['trooper', 'trooper', 'gunner', 'trooper'], troop: 'moraleOfficer' })).toEqual(['leader', 'radio', 'member', 'troop']);
+    for (const s of composeOvertimeRound(overtimeRound(20), { roll: mulberry32(4) }).squads) {
+      expect(s.seats).toHaveLength(s.members.length);
+      expect(s.seats[0]).toBe('leader');
+    }
+  });
+
+  it('keeps each way within one squad of its share in every round, not only over many', () => {
+    for (const n of [11, 12, 13, 14, 15, 16, 19, 21, 25, 27, 30, 33, 40]) {
+      const r = overtimeRound(n);
+      for (let seed = 1; seed <= 10; seed++) {
+        const w = composeOvertimeRound(r, { roll: mulberry32(seed) });
+        const total = w.squads.length;
+        for (const way of WAYS) {
+          const got = w.squads.filter(s => s.way === way).length;
+          expect(Math.abs(got - (total * r.shares[way]) / 100), `round ${n} seed ${seed} ${way}`).toBeLessThan(1);
+        }
+        if (r.firstWay) expect(w.squads[0]!.way).toBe(r.firstWay);
+      }
+    }
+  });
+});
+
+describe('retireCommander', () => {
+  /** The parts of the Commander and the Outpost the retirement touches, standing in, with a record of what was cleared. */
+  function fake(fielded: readonly (AdaptationId | TrickId)[]) {
+    const cleared: string[] = [];
+    const have = new Set<string>(fielded.filter(id => ADAPTATIONS.some(a => a.id === id)));
+    const tricks = new Set<string>(fielded.filter(id => TRICKS.some(t => t.id === id)));
+    const units = { list: [] as { kind: string; s: object }[], drop(s: object) { this.list = this.list.filter(u => u.s !== s); }, setPlans(p: unknown[]) { cleared.push(`plans:${p.length}`); } };
+    for (const kind of ['spotter', 'mortar', 'manpads', 'hider', 'possum', 'feign', 'sniper']) units.list.push({ kind, s: { kind } });
+    const part = (name: string) => ({ reset: () => cleared.push(name), clear: () => cleared.push(name) });
+    const orders = { ...part('orders'), nextAt: 0 };
+    const c = {
+      have, tricks, units, orders, devices: part('devices'), traps: part('traps'), barricades: part('barricades'), mortars: part('mortars'), jam: part('jam'),
+      has: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
+    };
+    const o = { doctrine: { radioSilence: fielded.includes('radioSilence'), surrender: !(fielded.includes('noSurrender') || fielded.includes('falseSurrender')) } };
+    return { c, o, cleared, orders, units };
+  }
+
+  it('retires the 21, keeps the 9, clears everything he laid and stops his orders', () => {
+    const all = [...ADAPTATIONS.map(a => a.id), ...TRICKS.map(t => t.id)].filter(id => id !== 'noSurrender');
+    const { c, o, cleared, orders, units } = fake(all);
+    const out = retireCommander(c as unknown as Commander, o as unknown as Outpost);
+    expect(out).toHaveLength(21);
+    for (const id of RETIRED) {
+      expect(c.has(id), id).toBe(false);
+      expect(c.hasTrick(id), id).toBe(false);
+    }
+    for (const id of ['snipers', 'hiders', 'crossfire', 'smoke', 'spread', 'shotguns', 'manpads', 'helmets'] as const) expect(c.has(id), id).toBe(true);
+    for (const part of ['devices', 'traps', 'barricades', 'mortars', 'jam', 'orders']) expect(cleared, part).toContain(part);
+    expect(orders.nextAt).toBe(Infinity);
+    expect(units.list.map(u => u.kind).sort()).toEqual(['hider', 'manpads', 'sniper']);
+    expect(o.doctrine.radioSilence).toBe(false);
+    // His ordered false surrender is gone, so surrender is back on.
+    expect(o.doctrine.surrender).toBe(true);
+  });
+
+  it('leaves surrender off when he had turned it off for good (noSurrender stays)', () => {
+    const { c, o } = fake(['noSurrender', 'falseSurrender', 'mines']);
+    retireCommander(c as unknown as Commander, o as unknown as Outpost);
+    expect(c.has('noSurrender')).toBe(true);
+    expect(c.has('falseSurrender')).toBe(false);
+    expect(o.doctrine.surrender).toBe(false);
   });
 });

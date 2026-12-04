@@ -13,11 +13,20 @@ import type { EnemyId } from '../../../core/gameplay';
 import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { plansFor, type SquadPlan } from '../../commander/director';
 import { MIN_SQUAD, SQUAD_TEMPLATES } from '../doctrine';
-import { AFTER_ROUND_10, WAYS, type OvertimeRound, type TroopId, type Way } from './plan';
+import { AFTER_ROUND_10, sheetOf, WAYS, type OvertimeRound, type TroopId, type Way } from './plan';
+import { troopSeats } from './troops';
+
+/**
+ * What each seat of a squad is for, as the men arrive (the loop's `man` hook is told). Compose deals the defaults; stage 2 rewrites
+ * them in its `round` hook before anyone arrives (the platoon leader and his radio man ride in one squad's seats).
+ */
+export type Seat = 'leader' | 'radio' | 'troop' | 'member' | 'platoonLeader' | 'platoonRadio';
 
 export interface OtSquad {
   /** In seat order. */
   members: EnemyId[];
+  /** One a member, in the same order. */
+  seats: Seat[];
   way: Way;
   /** The Commander's kept team this squad is (it takes posts and comes by gate), or null for a squad that thinks for itself. */
   plan: SquadPlan | null;
@@ -187,12 +196,12 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   const order = dealWays(left, rest.length, r.firstWay, roll);
 
   const squads: OtSquad[] = [];
-  for (let i = 0; i < plans.length; i++) squads.push({ members: [...plans[i]!.members], way: 'gate', plan: plans[i]!, troop: null });
+  for (let i = 0; i < plans.length; i++) squads.push({ members: [...plans[i]!.members], seats: [], way: 'gate', plan: plans[i]!, troop: null });
   const regular: OtSquad[] = [];
   for (let i = 0; i < rest.length; i++) {
     const members = buildSquad(rest[i]!, r.round, roll);
     if (have.has('shotguns')) shotgunPairs(members);
-    regular.push({ members, way: order[i]!, plan: null, troop: null });
+    regular.push({ members, seats: [], way: order[i]!, plan: null, troop: null });
   }
   // Regular squads come first (the round opens on a fight, and on its first way), then a kept team every few squads.
   const out: OtSquad[] = [];
@@ -204,11 +213,22 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   }
   while (t < squads.length) out.push(squads[t++]!);
   if (opts.seat) for (const s of out) if (!s.plan) s.troop = opts.seat(s);
+  for (const s of out) s.seats = seatsOf(s);
 
   let men = 0;
   for (const s of out) men += s.members.length;
   const chance = opts.item9Chance ?? r.item9Chance;
   return { round: r.round, squads: out, men, item9: chance > 0 && roll() < chance };
+}
+
+/** The default seats: the first man leads, the first rifle after him carries the radio, a troop's seats are its own. */
+export function seatsOf(sq: Pick<OtSquad, 'members' | 'troop'>): Seat[] {
+  const seats: Seat[] = sq.members.map((_, i) => (i === 0 ? 'leader' : 'member'));
+  const troop = sq.troop ? troopSeats(sq.members, sheetOf(sq.troop)?.men ?? 1) : [];
+  for (const i of troop) seats[i] = 'troop';
+  const radio = sq.members.findIndex((m, i) => i > 0 && m === 'trooper' && seats[i] === 'member');
+  if (radio > 0) seats[radio] = 'radio';
+  return seats;
 }
 
 function teamFor(p: SquadPlan): AdaptationId | null {
